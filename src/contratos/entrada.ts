@@ -1,0 +1,42 @@
+// Contrato del nodo `entrada-controles` (MAPA.md, D-8): acciones abstractas por cuadro.
+
+export const EJES = ['acelerar', 'girar', 'cabeceo', 'alabeo', 'guinada', 'empuje', 'camaraX', 'camaraY'] as const;
+export type EjeEntrada = (typeof EJES)[number];
+
+export const BOTONES = ['frenar', 'colocar', 'quitar', 'rotar', 'deshacer', 'rehacer', 'siguientePunto', 'anteriorPunto', 'reiniciar'] as const;
+export type BotonEntrada = (typeof BOTONES)[number];
+
+export type ModoJuego = 'taller' | 'manejo';
+export type TipoVehiculo = 'tierra' | 'aire' | 'cohete' | 'tren';
+
+export interface PerfilEntrada {
+  modo: ModoJuego;
+  vehiculo: TipoVehiculo;
+}
+
+export type FuenteEntrada = 'teclado' | 'toque' | 'raton' | 'ninguna';
+
+export interface AccionesEntrada {
+  cuadro: number;
+  /** Cada eje va de -1 a 1. Si un dedo sale del área táctil o la pestaña pierde el foco, todos vuelven a 0. */
+  ejes: Record<EjeEntrada, number>;
+  /** Botón mantenido. */
+  botones: Record<BotonEntrada, boolean>;
+  /** Botón que bajó en este cuadro (flanco). */
+  pulsados: Record<BotonEntrada, boolean>;
+  perfil: PerfilEntrada;
+  /** La última fuente que movió algo. */
+  fuente: FuenteEntrada;
+}
+
+export function ejesEnCero(): Record<EjeEntrada, number> {
+  return Object.fromEntries(EJES.map((e) => [e, 0])) as Record<EjeEntrada, number>;
+}
+
+export function botonesSueltos(): Record<BotonEntrada, boolean> {
+  return Object.fromEntries(BOTONES.map((b) => [b, false])) as Record<BotonEntrada, boolean>;
+}
+
+export function accionesVacias(perfil: PerfilEntrada, cuadro = 0): AccionesEntrada {
+  return { cuadro, ejes: ejesEnCero(), botones: botonesSueltos(), pulsados: botonesSueltos(), perfil, fuente: 'ninguna' };
+}

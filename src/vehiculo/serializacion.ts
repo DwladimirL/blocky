@@ -1,0 +1,66 @@
+// Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
+import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
+import { FORMATO_GRAFO, VERSION_GRAFO } from '../contratos/vehiculo';
+
+export function serializarGrafo(grafo: GrafoVehiculo): GrafoSerializado {
+  return { formato: FORMATO_GRAFO, version: VERSION_GRAFO, grafo: structuredClone(grafo) };
+}
+
+export function aTexto(grafo: GrafoVehiculo): string {
+  return JSON.stringify(serializarGrafo(grafo));
+}
+
+/** Migraciones de versión en versión: `MIGRACIONES[n]` pasa de n a n+1. Vacío mientras solo exista la 1. */
+const MIGRACIONES: Record<number, (g: unknown) => unknown> = {};
+
+function esGrafo(x: unknown): x is GrafoVehiculo {
+  if (!x || typeof x !== 'object') return false;
+  const g = x as Record<string, unknown>;
+  return Array.isArray(g.piezas) && Array.isArray(g.uniones) && Array.isArray(g.cables) && Array.isArray(g.controles);
+}
+
+/**
+ * Lee un vehículo. Una pieza cuyo tipo ya no está en el catálogo se carga como «pieza faltante» (Fallos del nodo).
+ * Una versión más nueva que la del juego se abre en solo lectura con el motivo.
+ */
+export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean): ResultadoLectura {
+  let obj: unknown = datos;
+  if (typeof datos === 'string') {
+    try {
+      obj = JSON.parse(datos);
+    } catch {
+      return { ok: false, motivo: 'el archivo no es JSON válido' };
+    }
+  }
+  if (!obj || typeof obj !== 'object' || (obj as { formato?: unknown }).formato !== FORMATO_GRAFO) {
+    return { ok: false, motivo: 'no es un vehículo de Blocky' };
+  }
+  const s = obj as GrafoSerializado;
+  let version = Number(s.version);
+  let grafo: unknown = s.grafo;
+  let migrado = false;
+  let soloLectura = false;
+  let motivo: string | undefined;
+  if (!Number.isInteger(version) || version < 1) return { ok: false, motivo: 'versión desconocida' };
+  if (version > VERSION_GRAFO) {
+    soloLectura = true;
+    motivo = `el plano es de una versión más nueva (${version}) que la del juego (${VERSION_GRAFO})`;
+  }
+  while (version < VERSION_GRAFO) {
+    const m = MIGRACIONES[version];
+    if (!m) {
+      soloLectura = true;
+      motivo = `no hay migración de la versión ${version}`;
+      break;
+    }
+    grafo = m(grafo);
+    version++;
+    migrado = true;
+  }
+  if (!esGrafo(grafo)) return { ok: false, motivo: 'al vehículo le faltan piezas, uniones, cables o controles' };
+  const g = structuredClone(grafo);
+  const faltantes = g.piezas.filter((p) => !tipoExiste(p.tipo)).map((p) => p.uid);
+  return motivo !== undefined
+    ? { ok: true, grafo: g, faltantes, migrado, soloLectura, motivo }
+    : { ok: true, grafo: g, faltantes, migrado, soloLectura };
+}

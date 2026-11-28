@@ -1,0 +1,33 @@
+# Blocky · convenciones del código
+
+Sandbox 3D de vehículos en el navegador. Mapa de nodos y decisiones: `/mnt/project-files/BL/MAPA.md` (fuera del repo, en la carpeta del proyecto).
+
+## Pila (D-1, D-2)
+TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vitest. Build estático en `dist/`. La interfaz es HTML y CSS sobre el lienzo 3D (D-3).
+
+## Carpetas: una por nodo de nivel 1 del mapa
+`src/catalogo` (catalogo-piezas) · `src/vehiculo` (modelo-vehiculo) · `src/editor` (editor-construccion) · `src/stats` (calculo-stats) · `src/fisica` (simulacion-fisica) · `src/energia` (red-energia) · `src/entrada` (entrada-controles) · `src/manejo` (manejo-vehiculo) · `src/render` (render-escena) · `src/ui` (interfaz-informacion) · `src/mundo` (mundo-pruebas) · `src/planos` (guardado-planos) · `src/desafios` · `src/primeros-pasos` · `src/estilo` (estilo-visual) · `src/rendimiento` (presupuesto-rendimiento).
+
+- `src/contratos/`: los contratos entre nodos, un archivo por contrato, solo tipos y validadores puros. Sus datos de ejemplo están en `src/contratos/ejemplos/` para trabajar un nodo sin los demás. Cambiar un contrato es un cambio de contrato: se pide en la entrega, no se hace en silencio.
+- Archivos comunes: `src/main.ts` (arranque y registro, un punto por nodo), `src/bucle.ts` (paso fijo de física con acumulador y dibujo interpolado), `src/estilo/tokens.css` (tokens de diseño), `index.html`, `package.json`.
+- Un nodo lee de otro solo lo que exporta; nadie modifica el grafo del vehículo fuera de `ModeloVehiculo` (`src/vehiculo/modelo.ts`).
+
+## Nombres
+- Archivos en español, en minúsculas y con guiones: `controles-tactiles.ts`.
+- Tipos e interfaces en PascalCase y en español: `GrafoVehiculo`, `HojaStats`. Funciones y variables en camelCase: `calcularHoja`.
+- Unidades en el nombre cuando no son obvias: `potenciaW`, `cargaWh`, `densidadKgM3`, `tiempoPasoMs`.
+- Ejes: X a la izquierda del vehículo, Y arriba, Z adelante. Grilla de 0,5 m (`CELDA_M`). Rotaciones en grados, en pasos de 15°.
+
+## Reglas que no se rompen
+- **Toda cifra en pantalla lleva unidad y dice qué la sube o la baja** (tipo `Cifra` de `src/contratos/stats.ts`). Lo que no se puede calcular sale «—» con su motivo, nunca 0.
+- **Todo control funciona con teclado y con toque.** La entrada pasa por `src/entrada/` como acciones abstractas; ningún sistema lee teclas directamente. Si un dedo sale del área o la pestaña pierde el foco, los ejes vuelven a 0.
+- Probar el vehículo no modifica el grafo (D-11): la física trabaja sobre una copia.
+- Los colores y medidas de la interfaz salen de `src/estilo/tokens.css`; no se escriben a mano en otro lado.
+- **Cada sesión escribe solo en su territorio; lo demás se pide en la entrega.**
+
+## Cómo se prueba
+- `npm test`: Vitest en Node. Al menos una prueba por contrato en `tests/unit/`.
+- `npm run build`: `tsc --noEmit` y `vite build`. Debe quedar sin errores.
+- `npm run capturas`: la rebanada de punta a punta en Chromium (Playwright ya instalado en la máquina), en 1280 × 800 y en 390 × 844 con toque; capturas en `tests/capturas/`. No corre en el CI.
+- CI (`.github/workflows/ci.yml`): instalar, `tsc --noEmit`, `vitest run`, `vite build` en cada PR y en `develop`.
+- `npm run dev -- --host` abre el servidor a la red de casa para probar en tablet y teléfono.

@@ -1,0 +1,154 @@
+// Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
+// El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
+import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
+import { BOTONES, botonesSueltos, ejesEnCero } from '../contratos/entrada';
+
+type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
+
+const MANEJO: Record<string, Mapeo> = {
+  KeyW: { eje: 'acelerar', valor: 1 },
+  ArrowUp: { eje: 'acelerar', valor: 1 },
+  KeyS: { eje: 'acelerar', valor: -1 },
+  ArrowDown: { eje: 'acelerar', valor: -1 },
+  KeyA: { eje: 'girar', valor: -1 },
+  ArrowLeft: { eje: 'girar', valor: -1 },
+  KeyD: { eje: 'girar', valor: 1 },
+  ArrowRight: { eje: 'girar', valor: 1 },
+  Space: { boton: 'frenar' },
+  KeyR: { boton: 'reiniciar' },
+};
+
+const TALLER: Record<string, Mapeo> = {
+  Enter: { boton: 'colocar' },
+  NumpadEnter: { boton: 'colocar' },
+  Delete: { boton: 'quitar' },
+  Backspace: { boton: 'quitar' },
+  KeyR: { boton: 'rotar' },
+  BracketRight: { boton: 'siguientePunto' },
+  BracketLeft: { boton: 'anteriorPunto' },
+  KeyA: { eje: 'camaraX', valor: -1 },
+  ArrowLeft: { eje: 'camaraX', valor: -1 },
+  KeyD: { eje: 'camaraX', valor: 1 },
+  ArrowRight: { eje: 'camaraX', valor: 1 },
+  KeyW: { eje: 'camaraY', valor: 1 },
+  ArrowUp: { eje: 'camaraY', valor: 1 },
+  KeyS: { eje: 'camaraY', valor: -1 },
+  ArrowDown: { eje: 'camaraY', valor: -1 },
+};
+
+export interface Modificadores {
+  ctrl: boolean;
+  shift: boolean;
+}
+
+export class EstadoEntrada {
+  perfil: PerfilEntrada = { modo: 'taller', vehiculo: 'tierra' };
+  private teclas = new Map<string, Mapeo>();
+  private botonesTactiles = new Set<BotonEntrada>();
+  private botonesUnaVez = new Set<BotonEntrada>();
+  private ejeTactil: Partial<Record<EjeEntrada, number>> = {};
+  private previos = botonesSueltos();
+  private fuente: FuenteEntrada = 'ninguna';
+
+  /** Devuelve true si la tecla tiene uso en el perfil actual (para evitar el desplazamiento de la página). */
+  procesarTecla(codigo: string, bajando: boolean, mod: Modificadores = { ctrl: false, shift: false }): boolean {
+    if (bajando && mod.ctrl && this.perfil.modo === 'taller') {
+      if (codigo === 'KeyZ') {
+        this.botonesUnaVez.add(mod.shift ? 'rehacer' : 'deshacer');
+        this.fuente = 'teclado';
+        return true;
+      }
+      if (codigo === 'KeyY') {
+        this.botonesUnaVez.add('rehacer');
+        this.fuente = 'teclado';
+        return true;
+      }
+    }
+    const tabla = this.perfil.modo === 'manejo' ? MANEJO : TALLER;
+    const m = tabla[codigo];
+    if (!m) return false;
+    if (bajando) this.teclas.set(codigo, m);
+    else this.teclas.delete(codigo);
+    this.fuente = 'teclado';
+    return true;
+  }
+
+  /** El joystick virtual o el arrastre táctil fijan un eje. */
+  fijarEje(eje: EjeEntrada, valor: number, fuente: FuenteEntrada = 'toque'): void {
+    this.ejeTactil[eje] = Math.max(-1, Math.min(1, valor));
+    this.fuente = fuente;
+  }
+
+  /** Un botón en pantalla que se mantiene (frenar). */
+  botonTactil(b: BotonEntrada, abajo: boolean): void {
+    if (abajo) this.botonesTactiles.add(b);
+    else this.botonesTactiles.delete(b);
+    this.fuente = 'toque';
+  }
+
+  /** Un toque o clic en un botón de la interfaz que cuenta una sola vez (colocar, deshacer…). */
+  pulsarUnaVez(b: BotonEntrada, fuente: FuenteEntrada = 'toque'): void {
+    this.botonesUnaVez.add(b);
+    this.fuente = fuente;
+  }
+
+  /** Un dedo que sale, la pestaña que pierde el foco o un cambio de modo: todo vuelve a 0. */
+  soltarTodo(): void {
+    this.teclas.clear();
+    this.botonesTactiles.clear();
+    this.ejeTactil = {};
+  }
+
+  cambiarPerfil(perfil: PerfilEntrada): void {
+    this.perfil = perfil;
+    this.soltarTodo();
+  }
+
+  leer(cuadro: number): AccionesEntrada {
+    const ejes = ejesEnCero();
+    for (const m of this.teclas.values()) if ('eje' in m) ejes[m.eje] += m.valor;
+    for (const [e, v] of Object.entries(this.ejeTactil) as [EjeEntrada, number][]) ejes[e] += v;
+    for (const e of Object.keys(ejes) as EjeEntrada[]) ejes[e] = Math.max(-1, Math.min(1, ejes[e]));
+
+    const botones = botonesSueltos();
+    for (const m of this.teclas.values()) if ('boton' in m) botones[m.boton] = true;
+    for (const b of this.botonesTactiles) botones[b] = true;
+    const pulsados = botonesSueltos();
+    for (const b of BOTONES) pulsados[b] = botones[b] && !this.previos[b];
+    for (const b of this.botonesUnaVez) pulsados[b] = true;
+    this.botonesUnaVez.clear();
+    this.previos = { ...botones };
+    return { cuadro, ejes, botones, pulsados, perfil: { ...this.perfil }, fuente: this.fuente };
+  }
+}
+
+/** Ata el teclado y la pérdida de foco del navegador al estado. Devuelve la función para soltar. */
+export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => void {
+  const esCampo = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+  const abajo = (e: KeyboardEvent) => {
+    if (esCampo(e.target)) return;
+    if (e.repeat && !(e.ctrlKey || e.metaKey)) {
+      if (estado.procesarTecla(e.code, true)) e.preventDefault();
+      return;
+    }
+    if (estado.procesarTecla(e.code, true, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })) e.preventDefault();
+  };
+  const arriba = (e: KeyboardEvent) => {
+    if (esCampo(e.target)) return;
+    estado.procesarTecla(e.code, false);
+  };
+  const soltar = () => estado.soltarTodo();
+  const visibilidad = () => {
+    if (document.visibilityState !== 'visible') estado.soltarTodo();
+  };
+  ventana.addEventListener('keydown', abajo);
+  ventana.addEventListener('keyup', arriba);
+  ventana.addEventListener('blur', soltar);
+  document.addEventListener('visibilitychange', visibilidad);
+  return () => {
+    ventana.removeEventListener('keydown', abajo);
+    ventana.removeEventListener('keyup', arriba);
+    ventana.removeEventListener('blur', soltar);
+    document.removeEventListener('visibilitychange', visibilidad);
+  };
+}

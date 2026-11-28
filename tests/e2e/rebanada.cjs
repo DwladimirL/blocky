@@ -1,0 +1,306 @@
+// Rebanada de punta a punta en Chromium (Playwright): armar el carro, ver stats y vista previa, probar,
+// manejar, volver intacto, guardar y cargar el plano. En laptop (1280 × 800, ratón y teclado) y en teléfono
+// (390 × 844, toque emulado). Capturas en tests/capturas/. Uso: npm run capturas
+const { chromium } = require('playwright');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const RAIZ = path.resolve(__dirname, '..', '..');
+const CAPTURAS = path.join(RAIZ, 'tests', 'capturas');
+const PUERTO = 4179;
+const URL_JUEGO = `http://localhost:${PUERTO}/`;
+const resultados = { laptop: {}, telefono: {}, errores: [] };
+
+function esperar(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function afirmar(cond, msg) {
+  if (!cond) throw new Error('FALLA: ' + msg);
+  console.log('  ✓ ' + msg);
+}
+
+async function servir() {
+  const p = spawn(process.execPath, [path.join(RAIZ, 'node_modules', 'vite', 'bin', 'vite.js'), 'preview', '--port', String(PUERTO), '--strictPort'], { cwd: RAIZ, stdio: 'pipe' });
+  for (let i = 0; i < 50; i++) {
+    try {
+      const r = await fetch(URL_JUEGO);
+      if (r.ok) return p;
+    } catch {}
+    await esperar(200);
+  }
+  throw new Error('vite preview no arrancó');
+}
+
+function crearKit(page, nombre, tactil) {
+  let n = 0;
+  const kit = {
+    async captura(paso) {
+      n++;
+      const archivo = `${nombre}-${String(n).padStart(2, '0')}-${paso}.jpg`;
+      await esperar(250);
+      await page.screenshot({ path: path.join(CAPTURAS, archivo), type: 'jpeg', quality: 82 });
+      console.log('  📷 ' + archivo);
+    },
+    estado: () => page.evaluate(() => window.__blocky.estado()),
+    enPantalla: (uid, punto) => page.evaluate(([u, p]) => window.__blocky.enPantalla(u, p), [uid, punto]),
+    suelo: (x, z) => page.evaluate(([a, b]) => window.__blocky.escena.aPantalla([a, 0, b]), [x, z]),
+    async tocar(sel) {
+      if (tactil) await page.tap(sel);
+      else await page.click(sel);
+    },
+    async apuntar(p) {
+      if (tactil) await page.touchscreen.tap(p.x, p.y);
+      else await page.mouse.move(p.x, p.y, { steps: 3 });
+      await esperar(120);
+    },
+    async aplicar(p) {
+      if (tactil) {
+        if (await page.locator('[data-prueba="confirmar"]').isVisible()) await page.tap('[data-prueba="confirmar"]');
+      } else {
+        await page.mouse.click(p.x, p.y);
+      }
+      await esperar(150);
+    },
+    /** Arrastre de un dedo (CDP) o del ratón, para girar la cámara. */
+    async arrastrar(desde, hasta, pasos = 12) {
+      if (!tactil) {
+        await page.mouse.move(desde.x, desde.y);
+        await page.mouse.down();
+        for (let i = 1; i <= pasos; i++) await page.mouse.move(desde.x + ((hasta.x - desde.x) * i) / pasos, desde.y + ((hasta.y - desde.y) * i) / pasos);
+        await page.mouse.up();
+        return;
+      }
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: desde.x, y: desde.y, id: 1 }] });
+      for (let i = 1; i <= pasos; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: desde.x + ((hasta.x - desde.x) * i) / pasos, y: desde.y + ((hasta.y - desde.y) * i) / pasos, id: 1 }] });
+        await esperar(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+    },
+  };
+  return kit;
+}
+
+async function colocar(kit, page, tipo, punto, esperado) {
+  const antes = (await kit.estado()).grafo.piezas.length;
+  await kit.apuntar(punto);
+  let e = await kit.estado();
+  afirmar(e.candidata && e.candidata.valida, `candidata válida para ${tipo} en ${esperado}`);
+  const vp = await page.locator('[data-prueba="vista-previa"]').isVisible();
+  afirmar(vp, 'la vista previa se ve al pasar la candidata');
+  await kit.aplicar(punto);
+  e = await kit.estado();
+  afirmar(e.grafo.piezas.length === antes + 1, `${tipo} colocada (${e.grafo.piezas.length} piezas)`);
+  return e;
+}
+
+async function construir(kit, page, tactil) {
+  // Chasis 2 × 3 de bloques: el primero va al suelo; los demás, a puntos de unión visibles.
+  await kit.tocar('[data-prueba="pieza-bloque"]');
+  const p0 = await kit.suelo(-0.25, 0.5);
+  await kit.apuntar(p0);
+  await kit.captura('candidata-primer-bloque');
+  await kit.aplicar(p0);
+  afirmar((await kit.estado()).grafo.piezas.length === 1, 'primer bloque en el suelo');
+  await colocar(kit, page, 'bloque', await kit.enPantalla('b1', 'x+'), 'b1.x+');
+  await colocar(kit, page, 'bloque', await kit.enPantalla('b1', 'z-'), 'b1.z-');
+  await colocar(kit, page, 'bloque', await kit.enPantalla('b2', 'z-'), 'b2.z-');
+  await colocar(kit, page, 'bloque', await kit.enPantalla('b3', 'z-'), 'b3.z-');
+  await kit.apuntar(await kit.enPantalla('b4', 'z-'));
+  await kit.captura('vista-previa-bloque');
+  await kit.aplicar(await kit.enPantalla('b4', 'z-'));
+  let e = await kit.estado();
+  afirmar(e.grafo.piezas.length === 6, 'chasis de 6 bloques');
+  afirmar(e.grafo.uniones.length === 7, `chasis con 7 uniones fijas (tiene ${e.grafo.uniones.length})`);
+  await kit.captura('chasis');
+
+  // Ruedas del lado izquierdo (+X), que se ven desde la cámara inicial.
+  await kit.tocar('[data-prueba="pieza-rueda"]');
+  await kit.apuntar(await kit.enPantalla('b2', 'x+'));
+  await kit.captura('vista-previa-rueda');
+  await kit.aplicar(await kit.enPantalla('b2', 'x+'));
+  afirmar((await kit.estado()).grafo.piezas.length === 7, 'rueda delantera izquierda');
+  await colocar(kit, page, 'rueda', await kit.enPantalla('b6', 'x+'), 'b6.x+');
+
+  // Girar la cámara para ver el lado derecho (−X).
+  const vp = page.viewportSize();
+  await kit.arrastrar({ x: vp.width * 0.5, y: vp.height * 0.3 }, { x: vp.width * 0.5 - vp.height * 0.5, y: vp.height * 0.3 }, 16);
+  await esperar(600);
+  await kit.captura('camara-girada');
+  await colocar(kit, page, 'rueda', await kit.enPantalla('b1', 'x-'), 'b1.x-');
+  await colocar(kit, page, 'rueda', await kit.enPantalla('b5', 'x-'), 'b5.x-');
+  e = await kit.estado();
+  afirmar(e.grafo.uniones.filter((u) => u.tipo === 'bisagra').length === 4, '4 ruedas en bisagra (D-5)');
+
+  // Motor y batería arriba.
+  await kit.tocar('[data-prueba="pieza-motor-electrico"]');
+  await kit.apuntar(await kit.enPantalla('b3', 'y+'));
+  await kit.captura('vista-previa-motor');
+  await kit.aplicar(await kit.enPantalla('b3', 'y+'));
+  await colocar(kit, page, 'bateria', (await (async () => {
+    await kit.tocar('[data-prueba="pieza-bateria"]');
+    return kit.enPantalla('b4', 'y+');
+  })()), 'b4.y+');
+  e = await kit.estado();
+  afirmar(e.hoja.potencia.valor === null, 'sin cable, la potencia sale «—» con motivo: ' + e.hoja.potencia.motivo);
+  await kit.captura('motor-sin-energia');
+
+  // Cable: batería → motor, con vista previa del balance.
+  const motor = e.grafo.piezas.find((p) => p.tipo === 'motor-electrico').uid;
+  const bat = e.grafo.piezas.find((p) => p.tipo === 'bateria').uid;
+  await kit.tocar('[data-prueba="herramienta-cable"]');
+  const pb = await kit.enPantalla(bat);
+  await kit.apuntar(pb);
+  await kit.aplicar(pb);
+  const pm = await kit.enPantalla(motor);
+  await kit.apuntar(pm);
+  await kit.captura('vista-previa-cable');
+  await kit.aplicar(pm);
+  e = await kit.estado();
+  afirmar(e.grafo.cables.length === 1, 'batería cableada al motor');
+  afirmar(e.hoja.potencia.valor === 8000, 'potencia 8000 W tras cablear');
+  afirmar(e.hoja.velocidadMax.valor > 30, `velocidad máxima estimada ${Math.round(e.hoja.velocidadMax.valor)} km/h`);
+  await kit.tocar('[data-prueba="herramienta-cable"]');
+  if (tactil) {
+    await page.tap('.bl-stats__titulo');
+  }
+  await kit.captura('carro-armado-stats');
+  if (tactil) await page.tap('.bl-stats__titulo');
+  // Toda cifra en pantalla lleva unidad y su línea de qué la mueve.
+  const sinUnidad = await page.evaluate(() =>
+    [...document.querySelectorAll('.bl-cifra')].filter((c) => !c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || !c.getAttribute('data-mueve')).length,
+  );
+  afirmar(sinUnidad === 0, 'toda cifra del panel tiene unidad y «qué la mueve»');
+  return e;
+}
+
+async function manejar(kit, page, tactil, res) {
+  const antes = JSON.stringify((await kit.estado()).grafo);
+  await kit.tocar('[data-prueba="probar"]');
+  await esperar(500);
+  let e = await kit.estado();
+  afirmar(e.modo === 'manejo', 'modo manejo');
+  await kit.captura('prueba-inicio');
+  if (!tactil) {
+    await page.keyboard.down('KeyW');
+    await esperar(3000);
+    e = await kit.estado();
+    await kit.captura('manejo-acelerando');
+    await page.keyboard.down('KeyD');
+    await esperar(1500);
+    await page.keyboard.up('KeyD');
+    await page.keyboard.up('KeyW');
+  } else {
+    const j = await page.locator('[data-prueba="joystick"]').boundingBox();
+    const c = { x: j.x + j.width / 2, y: j.y + j.height / 2 };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y, id: 7 }] });
+    for (let i = 0; i < 180; i++) {
+      const dx = i > 120 ? 40 : 0;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c.x + dx + (i % 2), y: c.y - 60, id: 7 }] });
+      await esperar(16);
+      if (i === 70) {
+        e = await kit.estado();
+        await kit.captura('manejo-joystick');
+      }
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  }
+  const vel = e.telemetria.velocidadKmh;
+  // Con render por CPU (~10 FPS) la física va más lenta que el reloj (máx. 4 pasos por cuadro): el umbral es bajo a propósito.
+  afirmar(vel > 8, `acelera: ${vel.toFixed(1)} km/h`);
+  // FPS durante 3 s.
+  await esperar(3000);
+  e = await kit.estado();
+  res.fps = e.fps;
+  res.velocidadKmh = Math.round(vel * 10) / 10;
+  res.energiaWh = Math.round(e.balance.cargaTotalWh * 10) / 10;
+  afirmar(e.balance.cargaTotalWh < 500, `gasta energía: quedan ${res.energiaWh} Wh`);
+  console.log(`  FPS medidos: ${e.fps}`);
+  const hud = await page.evaluate(() => [...document.querySelectorAll('.bl-hud .bl-cifra')].map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
+  console.log('  HUD: ' + hud.join(' | '));
+  afirmar(hud.some((t) => t.includes('km/h')) && hud.some((t) => t.includes('Wh')) && hud.some((t) => t.includes('FPS')), 'HUD con km/h, Wh y FPS');
+  await kit.captura('manejo-hud');
+  await kit.tocar('[data-prueba="volver"]');
+  await esperar(400);
+  e = await kit.estado();
+  afirmar(e.modo === 'taller', 'de vuelta en el taller');
+  afirmar(JSON.stringify(e.grafo) === antes, 'el vehículo vuelve intacto (D-11)');
+  await kit.captura('vuelta-al-taller');
+}
+
+async function planos(kit, page, tactil) {
+  await kit.tocar('[data-prueba="planos"]');
+  await page.fill('[data-prueba="nombre-plano"]', 'Carro T0');
+  await kit.tocar('[data-prueba="guardar-plano"]');
+  await page.waitForSelector('[data-prueba="plano"]');
+  await kit.captura('plano-guardado');
+  await kit.tocar('[data-accion="cerrar-planos"]');
+  const guardado = JSON.stringify((await kit.estado()).grafo);
+
+  // Cambiar el vehículo (quitar una rueda) y luego cargar el plano.
+  const e = await kit.estado();
+  const rueda = e.grafo.piezas.find((p) => p.tipo === 'rueda').uid;
+  await kit.tocar('[data-prueba="herramienta-quitar"]');
+  const pr = await kit.enPantalla(rueda);
+  await kit.apuntar(pr);
+  await kit.captura('vista-previa-quitar');
+  await kit.aplicar(pr);
+  afirmar((await kit.estado()).grafo.piezas.length === 11, 'rueda quitada');
+  await kit.tocar('[data-prueba="herramienta-quitar"]');
+
+  // Recargar la página: el plano sigue en IndexedDB.
+  await page.reload();
+  await page.waitForFunction(() => window.__blocky);
+  await kit.tocar('[data-prueba="planos"]');
+  await page.waitForSelector('[data-prueba="plano"]');
+  await kit.captura('lista-planos-tras-recargar');
+  await kit.tocar('[data-prueba="cargar-plano"]');
+  await esperar(400);
+  afirmar(JSON.stringify((await kit.estado()).grafo) === guardado, 'el plano cargado es igual al guardado');
+  await kit.captura('plano-cargado');
+}
+
+async function correr(browser, nombre, opciones, tactil) {
+  console.log(`\n== ${nombre} ==`);
+  const ctx = await browser.newContext(opciones);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => resultados.errores.push(`${nombre}: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') resultados.errores.push(`${nombre} consola: ${m.text()}`);
+  });
+  await page.goto(URL_JUEGO);
+  await page.waitForFunction(() => window.__blocky, null, { timeout: 30000 });
+  const kit = crearKit(page, nombre, tactil);
+  await kit.captura('taller-vacio');
+  await construir(kit, page, tactil);
+  await manejar(kit, page, tactil, resultados[nombre]);
+  await planos(kit, page, tactil);
+  await ctx.close();
+}
+
+(async () => {
+  fs.mkdirSync(CAPTURAS, { recursive: true });
+  for (const f of fs.readdirSync(CAPTURAS)) if (f.endsWith('.jpg')) fs.unlinkSync(path.join(CAPTURAS, f));
+  const servidor = await servir();
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  let ok = true;
+  try {
+    await correr(browser, 'laptop', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }, false);
+    await correr(browser, 'telefono', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true);
+  } catch (e) {
+    ok = false;
+    console.error(e);
+  } finally {
+    await browser.close();
+    servidor.kill();
+  }
+  console.log('\nResultados:', JSON.stringify(resultados, null, 2));
+  fs.writeFileSync(path.join(CAPTURAS, 'resultados.json'), JSON.stringify(resultados, null, 2));
+  if (!ok || resultados.errores.length) process.exit(1);
+})();

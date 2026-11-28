@@ -1,0 +1,248 @@
+// Arranque de Blocky y registro de sistemas: un punto por nodo de MAPA.md.
+// Cada bloque trabaja en su carpeta; si un nodo nuevo necesita engancharse aquí, se pide en la entrega.
+import { Bucle } from './bucle';
+import { cargarCatalogo } from './catalogo';
+import type { PerfilEntrada } from './contratos/entrada';
+import { registrarDesafios } from './desafios';
+import { Taller, type Herramienta } from './editor/taller';
+import { consumidoresConFuente, esConsumidor } from './energia/red';
+import { conectarTeclado, EstadoEntrada } from './entrada/entrada';
+import { crearControlesTactiles } from './entrada/controles-tactiles';
+import { iniciarRapier } from './fisica/simulacion';
+import { puedeManejarse } from './manejo/ordenes';
+import { SesionPrueba } from './manejo/prueba';
+import { SUELO_CON_RAMPA } from './mundo/escenarios';
+import { AlmacenPlanos, crearPlano, exportarArchivo } from './planos/almacen';
+import { registrarPrimerosPasos } from './primeros-pasos';
+import { Escena } from './render/escena';
+import { MedidorFps } from './rendimiento/medidor';
+import { calcularHoja } from './stats/calculo';
+import { Interfaz } from './ui/interfaz';
+import { ModeloVehiculo } from './vehiculo/modelo';
+import { puntosEnVehiculo } from './vehiculo/geometria';
+import { leerGrafo } from './vehiculo/serializacion';
+
+async function arrancar(): Promise<void> {
+  const raiz = document.getElementById('bl-app')!;
+  const lienzo = document.getElementById('bl-lienzo') as HTMLCanvasElement;
+
+  // — catalogo-piezas —
+  const catalogo = cargarCatalogo();
+  const def = catalogo.obtener;
+
+  // — modelo-vehiculo —
+  const modelo = new ModeloVehiculo();
+
+  // — simulacion-fisica — (carga el WebAssembly de Rapier)
+  await iniciarRapier();
+
+  // — mundo-pruebas —
+  const escenario = SUELO_CON_RAMPA;
+
+  // — render-escena —
+  const escena = new Escena(lienzo);
+  escena.construirMundo(escenario);
+
+  // — entrada-controles —
+  const entrada = new EstadoEntrada();
+  conectarTeclado(entrada, window);
+  const tactil = crearControlesTactiles(raiz, entrada);
+  const esTactil = () => window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+
+  // — presupuesto-rendimiento —
+  const medidor = new MedidorFps();
+
+  // — guardado-planos —
+  let almacen: AlmacenPlanos | null = null;
+  try {
+    almacen = new AlmacenPlanos();
+  } catch {
+    almacen = null;
+  }
+
+  // — manejo-vehiculo —
+  let prueba: SesionPrueba | null = null;
+
+  // — interfaz-informacion —
+  let taller: Taller;
+  const ui: Interfaz = new Interfaz(raiz, catalogo.datos.piezas, {
+    elegir: (h: Herramienta) => taller.elegir(h),
+    probar: () => entrarPrueba(),
+    volver: () => volverAlTaller(),
+    reiniciar: () => entrada.pulsarUnaVez('reiniciar'),
+    deshacer: () => modelo.deshacer(),
+    rehacer: () => modelo.rehacer(),
+    confirmarVistaPrevia: () => taller.aplicar('toque'),
+    cancelarVistaPrevia: () => taller.elegir(taller.herramienta),
+    abrirPlanos: () => void abrirPlanos(),
+    guardarPlano: (nombre) => void guardarPlano(nombre),
+    cargarPlano: (id) => void cargarPlano(id),
+    exportarPlano: (id) => void exportarPlano(id),
+    importarArchivo: (f) => void importar(f),
+    borrarPlano: (id) => void borrarPlano(id),
+  });
+
+  // — editor-construccion —
+  taller = new Taller(modelo, def, escena, {
+    alCambiarGrafo: (g) => {
+      const conFuente = consumidoresConFuente(g, def);
+      ui.mostrarHoja(calcularHoja(g, def), {
+        piezas: g.piezas.length,
+        sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
+        sueltas: modelo.sueltas().length,
+      });
+      ui.habilitarDeshacer(modelo.puedeDeshacer(), modelo.puedeRehacer());
+    },
+    alVistaPrevia: (v) => ui.mostrarVistaPrevia(v),
+    alAviso: (t) => ui.aviso(t),
+    alCambiarHerramienta: (h) => ui.marcarHerramienta(h),
+  });
+  taller.refrescar();
+  ui.mostrarHoja(calcularHoja(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
+  ui.habilitarDeshacer(false, false);
+  ui.fijarModo('taller');
+
+  // — desafios — y — primeros-pasos —: huecos reservados para sus bloques.
+  registrarDesafios();
+  registrarPrimerosPasos();
+
+  // — estilo-visual —: los tokens están en src/estilo/tokens.css (provisionales, TODO(spec)).
+
+  const perfil = (modo: PerfilEntrada['modo']): PerfilEntrada => ({ modo, vehiculo: 'tierra' });
+
+  function entrarPrueba(): void {
+    const g = modelo.grafo;
+    const ok = puedeManejarse(g, def);
+    if (!ok.ok) {
+      ui.aviso(ok.motivo, 'mal');
+      return;
+    }
+    taller.activar(false);
+    entrada.cambiarPerfil(perfil('manejo'));
+    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t));
+    bucle.reiniciarAcumulador();
+    ui.fijarModo('manejo');
+    tactil.mostrar(esTactil());
+    lienzo.focus();
+  }
+
+  function volverAlTaller(): void {
+    if (!prueba) return;
+    prueba.salir();
+    prueba = null;
+    entrada.cambiarPerfil(perfil('taller'));
+    tactil.mostrar(false);
+    escena.fijarCielo(escenario.franjasAltitud[0]!.colorCielo);
+    ui.fijarModo('taller');
+    taller.activar(true);
+    taller.refrescar();
+  }
+
+  async function abrirPlanos(): Promise<void> {
+    if (!almacen) return ui.aviso('Este navegador no deja guardar planos (IndexedDB).', 'mal');
+    ui.abrirPlanos(modelo.vista.nombre, await almacen.listar());
+  }
+
+  async function guardarPlano(nombre: string): Promise<void> {
+    if (!almacen) return;
+    modelo.renombrar(nombre);
+    const previo = await almacen.porNombre(nombre);
+    const plano = crearPlano(modelo.grafo, nombre, escena.miniatura(), previo?.id, previo?.creado);
+    await almacen.guardar(plano);
+    ui.mostrarPlanos(await almacen.listar());
+    ui.aviso(`Plano «${nombre}» guardado en este navegador. Exportar deja una copia en archivo.`);
+  }
+
+  async function cargarPlano(id: string): Promise<void> {
+    if (!almacen) return;
+    const p = await almacen.cargar(id);
+    if (!p) return ui.aviso('No encontré ese plano.', 'mal');
+    abrirGrafo(p.vehiculo, p.nombre);
+  }
+
+  function abrirGrafo(datos: unknown, nombre: string): void {
+    const r = leerGrafo(datos, (t) => !!def(t));
+    if (!r.ok) return ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
+    modelo.reemplazar(r.grafo);
+    escena.centrarOrbita(r.grafo, def);
+    if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven en magenta.`, 'mal');
+    if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
+    else ui.aviso(`Plano «${nombre}» cargado.`);
+  }
+
+  async function exportarPlano(id: string): Promise<void> {
+    const p = await almacen?.cargar(id);
+    if (p) exportarArchivo(p);
+  }
+
+  async function importar(f: File): Promise<void> {
+    abrirGrafo(await f.text(), f.name.replace(/\.blocky\.json$|\.json$/, ''));
+    ui.cerrarPlanos();
+  }
+
+  async function borrarPlano(id: string): Promise<void> {
+    if (!almacen) return;
+    await almacen.borrar(id);
+    ui.mostrarPlanos(await almacen.listar());
+  }
+
+  // — bucle —
+  let cuadro = 0;
+  let ultimoHud = 0;
+  const bucle = new Bucle({
+    alCuadro: (dt) => {
+      const a = entrada.leer(cuadro++);
+      if (prueba) prueba.fijarAcciones(a);
+      else taller.procesar(a, dt);
+    },
+    alPaso: (dt) => prueba?.avanzar(dt),
+    alDibujar: (alfa, dt) => {
+      const ahora = performance.now();
+      medidor.marcar(ahora);
+      prueba?.dibujar(alfa, dt);
+      escena.dibujar();
+      if (prueba && ahora - ultimoHud > 100) {
+        ultimoHud = ahora;
+        ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
+      }
+    },
+  });
+
+  const redimensionar = () => escena.ajustarTamano();
+  window.addEventListener('resize', redimensionar);
+  redimensionar();
+  bucle.iniciar();
+
+  // Gancho para las pruebas automáticas y la depuración (sin efecto en el juego).
+  (window as unknown as Record<string, unknown>).__blocky = {
+    estado: () => ({
+      modo: prueba ? 'manejo' : 'taller',
+      grafo: modelo.grafo,
+      hoja: calcularHoja(modelo.grafo, def),
+      telemetria: prueba?.telemetria ?? null,
+      balance: prueba?.balance ?? null,
+      fps: medidor.fps,
+      candidata: taller.estadoCandidata,
+    }),
+    /** Dónde está en pantalla un punto de unión (o el centro de una pieza si no se da punto). */
+    enPantalla: (uid: string, punto?: string) => {
+      const p = modelo.vista.piezas.find((x) => x.uid === uid);
+      const d = p && def(p.tipo);
+      if (!p || !d) return null;
+      if (!punto) return escena.aPantalla(p.posicion);
+      const pt = puntosEnVehiculo(d, p).find((x) => x.id === punto);
+      if (!pt) return null;
+      // Un poco hacia adentro de la cara, para que el raycast toque esa cara.
+      return escena.aPantalla(pt.posicion.clone().addScaledVector(pt.normal, -0.02));
+    },
+    escena,
+  };
+}
+
+arrancar().catch((e) => {
+  console.error(e);
+  const div = document.createElement('div');
+  div.className = 'bl-error';
+  div.textContent = `Blocky no pudo arrancar: ${e instanceof Error ? e.message : String(e)}`;
+  document.body.appendChild(div);
+});

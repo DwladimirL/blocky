@@ -1,0 +1,174 @@
+// Nodo `calculo-stats` (D-6): stats estimados del grafo, sin simular, y la diferencia entre dos grafos.
+import { Vector3 } from 'three';
+import type { CambioStat, ClaveStat, CifraStat, DiferenciaStats, HojaStats, MejorSi, Sentido } from '../contratos/stats';
+import { CLAVES_STAT } from '../contratos/stats';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { consumidoresConFuente } from '../energia/red';
+import { areaFrontalM2, COEF_ARRASTRE, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
+import type { BuscarDef } from '../vehiculo/geometria';
+import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
+
+/** Velocidad de referencia para la sustentación, en km/h. */
+export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
+
+interface Plantilla {
+  nombre: string;
+  unidad: string;
+  queLaMueve: string;
+  mejorSi: MejorSi;
+  decimales: number;
+}
+
+const PLANTILLAS: Record<ClaveStat, Plantilla> = {
+  masa: { nombre: 'Masa', unidad: 'kg', queLaMueve: 'Sube con cada pieza y con la densidad; baja al quitar piezas o usar materiales ligeros.', mejorSi: 'baja', decimales: 0 },
+  centroMasaAltura: { nombre: 'Centro de masa (altura)', unidad: 'm', queLaMueve: 'Sube con piezas pesadas arriba; baja con peso cerca del suelo (más estable).', mejorSi: 'baja', decimales: 2 },
+  potencia: { nombre: 'Potencia', unidad: 'W', queLaMueve: 'Sube con motores cableados a una batería; baja si un motor queda sin cable.', mejorSi: 'sube', decimales: 0 },
+  empuje: { nombre: 'Empuje', unidad: 'N', queLaMueve: 'Sube con propulsores cableados; baja si les falta energía.', mejorSi: 'sube', decimales: 0 },
+  empujePeso: { nombre: 'Empuje / peso', unidad: '×', queLaMueve: 'Sube con más empuje; baja con más masa. Más de 1 despega en vertical.', mejorSi: 'sube', decimales: 2 },
+  balanceEnergia: { nombre: 'Balance de energía', unidad: 'W', queLaMueve: 'Sube con baterías o generadores; baja con cada consumidor a pleno.', mejorSi: 'sube', decimales: 0 },
+  autonomia: { nombre: 'Autonomía a pleno', unidad: 'min', queLaMueve: 'Sube con capacidad de batería; baja con consumidores más potentes.', mejorSi: 'sube', decimales: 1 },
+  velocidadMax: { nombre: 'Velocidad máxima', unidad: 'km/h', queLaMueve: 'Sube con potencia y ruedas grandes; baja con masa y área frontal (arrastre).', mejorSi: 'sube', decimales: 0 },
+  sustentacion: { nombre: `Sustentación a ${VELOCIDAD_REF_SUSTENTACION_KMH} km/h`, unidad: 'N', queLaMueve: 'Sube con alas más grandes y más velocidad; baja con alas pequeñas.', mejorSi: 'sube', decimales: 0 },
+};
+
+function cifra(clave: ClaveStat, valor: number | null, motivo?: string): CifraStat {
+  const p = PLANTILLAS[clave];
+  const c: CifraStat = { clave, nombre: p.nombre, valor, unidad: p.unidad, estimada: true, queLaMueve: p.queLaMueve, mejorSi: p.mejorSi, decimales: p.decimales };
+  if (valor === null) c.motivo = motivo ?? 'no se puede calcular';
+  return c;
+}
+
+function stat(def: BuscarDef, tipo: string, clave: string): number | undefined {
+  return def(tipo)?.stats.find((s) => s.clave === clave)?.valor;
+}
+
+/** Velocidad en m/s donde la potencia iguala a rodadura + arrastre: P = Crr·m·g·v + ½·ρ·Cd·A·v³. */
+export function velocidadEquilibrio(potenciaW: number, masa: number, cdA: number, rho = DENSIDAD_AIRE_NIVEL_MAR): number {
+  const f = (v: number) => COEF_RODADURA * masa * GRAVEDAD_REF * v + 0.5 * rho * cdA * v ** 3 - potenciaW;
+  let lo = 0;
+  let hi = 400;
+  if (f(hi) < 0) return hi;
+  for (let i = 0; i < 60; i++) {
+    const m = (lo + hi) / 2;
+    if (f(m) > 0) hi = m;
+    else lo = m;
+  }
+  return (lo + hi) / 2;
+}
+
+export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
+  let masa = 0;
+  const com = new Vector3();
+  for (const p of grafo.piezas) {
+    const d = def(p.tipo);
+    if (!d) continue;
+    const m = masaKg(d, p);
+    masa += m;
+    com.addScaledVector(new Vector3(...p.posicion), m);
+  }
+  const caja = cajaVehiculo(grafo, def);
+  const hoja = {} as HojaStats;
+
+  hoja.masa = grafo.piezas.length ? cifra('masa', masa) : cifra('masa', null, 'no hay piezas');
+  if (masa > 0) {
+    com.divideScalar(masa);
+    hoja.centroMasaAltura = cifra('centroMasaAltura', com.y - caja.min.y);
+  } else hoja.centroMasaAltura = cifra('centroMasaAltura', null, 'no hay piezas');
+
+  const conFuente = consumidoresConFuente(grafo, def);
+  const motores = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor');
+  const motoresConEnergia = motores.filter((p) => conFuente.has(p.uid));
+  const potencia = motoresConEnergia.reduce((s, p) => s + (stat(def, p.tipo, 'potencia') ?? 0), 0);
+  hoja.potencia =
+    motores.length === 0
+      ? cifra('potencia', null, 'no hay motor')
+      : motoresConEnergia.length === 0
+        ? cifra('potencia', null, 'el motor no tiene cable a una batería')
+        : cifra('potencia', potencia);
+
+  const propulsores = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'propulsor' && conFuente.has(p.uid));
+  const empuje = propulsores.reduce((s, p) => s + (stat(def, p.tipo, 'empuje') ?? 0), 0);
+  hoja.empuje = propulsores.length ? cifra('empuje', empuje) : cifra('empuje', null, 'no hay propulsores con energía');
+  hoja.empujePeso =
+    propulsores.length && masa > 0 ? cifra('empujePeso', empuje / (masa * GRAVEDAD_REF)) : cifra('empujePeso', null, 'no hay empuje');
+
+  let produccion = 0;
+  let capacidad = 0;
+  let consumo = 0;
+  let consumoTotal = 0;
+  let hayEnergia = false;
+  for (const p of grafo.piezas) {
+    const e = def(p.tipo)?.energia;
+    if (!e) continue;
+    if (e.produccionW > 0 || e.consumoW > 0) hayEnergia = true;
+    produccion += e.produccionW;
+    capacidad += e.capacidadWh;
+    consumoTotal += e.consumoW;
+    if (conFuente.has(p.uid)) consumo += e.consumoW;
+  }
+  hoja.balanceEnergia = hayEnergia ? cifra('balanceEnergia', produccion - consumoTotal) : cifra('balanceEnergia', null, 'no hay piezas de energía');
+  hoja.autonomia =
+    capacidad <= 0
+      ? cifra('autonomia', null, 'no hay batería')
+      : consumo <= 0
+        ? cifra('autonomia', null, 'nada consume energía todavía')
+        : cifra('autonomia', (capacidad / Math.min(consumo, produccion)) * 60);
+
+  const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
+  if (motoresConEnergia.length === 0) hoja.velocidadMax = cifra('velocidadMax', null, hoja.potencia.motivo ?? 'sin motor con energía');
+  else if (ruedas.length === 0) hoja.velocidadMax = cifra('velocidadMax', null, 'no hay ruedas');
+  else {
+    const util = consumo > produccion ? potencia * (produccion / consumo) : potencia;
+    const cdA = COEF_ARRASTRE * areaFrontalM2(caja);
+    let v = velocidadEquilibrio(util, masa, cdA);
+    const radio = Math.min(...ruedas.map((r) => stat(def, r.tipo, 'radio') ?? 0.3));
+    const rpm = Math.min(...motoresConEnergia.map((m) => stat(def, m.tipo, 'rpmMax') ?? Infinity));
+    if (Number.isFinite(rpm)) v = Math.min(v, ((rpm * 2 * Math.PI) / 60) * radio);
+    hoja.velocidadMax = cifra('velocidadMax', v * 3.6);
+  }
+
+  const alas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'ala');
+  if (alas.length === 0) hoja.sustentacion = cifra('sustentacion', null, 'no hay alas');
+  else {
+    const v = VELOCIDAD_REF_SUSTENTACION_KMH / 3.6;
+    const total = alas.reduce((s, a) => s + 0.5 * DENSIDAD_AIRE_NIVEL_MAR * v * v * (stat(def, a.tipo, 'area') ?? 0) * (stat(def, a.tipo, 'cl') ?? 1), 0);
+    hoja.sustentacion = cifra('sustentacion', total);
+  }
+  return hoja;
+}
+
+function sentidoDe(a: number | null, b: number | null): Sentido {
+  if (a === null && b !== null) return 'aparece';
+  if (a !== null && b === null) return 'desaparece';
+  if (a === null || b === null) return 'igual';
+  const tol = Math.max(1e-9, Math.abs(a) * 1e-6);
+  return b > a + tol ? 'sube' : b < a - tol ? 'baja' : 'igual';
+}
+
+function esMejorDe(s: Sentido, mejorSi: MejorSi): boolean | null {
+  if (mejorSi === 'neutro' || s === 'igual') return null;
+  if (s === 'aparece') return mejorSi === 'sube';
+  if (s === 'desaparece') return mejorSi !== 'sube';
+  return s === mejorSi;
+}
+
+export function diferenciaStats(antes: HojaStats, despues: HojaStats): DiferenciaStats {
+  const cambios: CambioStat[] = CLAVES_STAT.map((clave) => {
+    const a = antes[clave];
+    const b = despues[clave];
+    const sentido = sentidoDe(a.valor, b.valor);
+    return {
+      clave,
+      antes: a,
+      despues: b,
+      delta: a.valor !== null && b.valor !== null ? b.valor - a.valor : null,
+      sentido,
+      esMejor: esMejorDe(sentido, a.mejorSi),
+    };
+  });
+  return { antes, despues, cambios };
+}
+
+export function diferenciaGrafos(antes: GrafoVehiculo, despues: GrafoVehiculo, def: BuscarDef): DiferenciaStats {
+  return diferenciaStats(calcularHoja(antes, def), calcularHoja(despues, def));
+}
