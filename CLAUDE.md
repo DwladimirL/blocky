@@ -1,6 +1,6 @@
 # Blocky · convenciones del código
 
-Sandbox 3D de vehículos en el navegador. Mapa de nodos y decisiones: `/mnt/project-files/BL/MAPA.md` (fuera del repo, en la carpeta del proyecto).
+Sandbox 3D de vehículos en el navegador. Mapa de nodos y decisiones: `MAPA.md`, fuera del repo, en la carpeta del proyecto.
 
 ## Pila (D-1, D-2)
 TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vitest. Build estático en `dist/`. La interfaz es HTML y CSS sobre el lienzo 3D (D-3).

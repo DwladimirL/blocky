@@ -1,5 +1,5 @@
 // Nodo `presupuesto-rendimiento`: mide cuadros por segundo y tiempos. La meta queda «sin medir» hasta medir
-// en el iPhone 12 de Wlady (Fallos del nodo): por eso el aviso de fluidez no se activa todavía.
+// en el teléfono más débil de prueba (iPhone 12) (Fallos del nodo): por eso el aviso de fluidez no se activa todavía.
 export const META_FPS: number | null = null; // sin medir
 
 export class MedidorFps {
