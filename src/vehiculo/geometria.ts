@@ -4,6 +4,7 @@ import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { DefinicionPieza, FormaCollider, TipoUnion } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import { esParametrica, masaForma, medidasForma, parametrosEfectivos, puntosUnionForma, volumenForma } from '../catalogo/parametricas/forma';
 
 export const GRAVEDAD_REF = 9.81;
 
@@ -23,6 +24,13 @@ export function gradosDe(q: Quaternion, paso = 15): Vec3 {
   return [r(e.x), r(e.y), r(e.z)];
 }
 
+/** Lleva un ángulo a (−180, 180]. */
+export function normalizarGrados(a: number): number {
+  let r = ((((a + 180) % 360) + 360) % 360) - 180;
+  if (r === -180) r = 180;
+  return Object.is(r, -0) ? 0 : r;
+}
+
 export function escalaDe(p: PiezaColocada): Vec3 {
   return p.parametros?.escala ?? [1, 1, 1];
 }
@@ -31,10 +39,16 @@ export function matrizPieza(p: PiezaColocada): Matrix4 {
   return new Matrix4().compose(new Vector3(...p.posicion), cuaternionDe(p.rotacion), new Vector3(1, 1, 1));
 }
 
-/** El collider con la escala de los parámetros aplicada. */
+/** El collider con la escala de los parámetros aplicada (la envolvente: con ahusado, la caja completa). */
 export function colliderEscalado(def: DefinicionPieza, p: PiezaColocada): FormaCollider {
-  const [sx, sy, sz] = escalaDe(p);
   const c = def.collider;
+  if (esParametrica(def)) {
+    // Parámetros ya recortados al rango: un archivo con valores fuera de rango no da una forma degenerada.
+    const m = medidasForma(def, parametrosEfectivos(def, p.parametros));
+    if (c.tipo === 'caja') return { tipo: 'caja', medidas: m };
+    if (c.tipo === 'esfera') return { tipo: 'esfera', radio: m[0] / 2 };
+  }
+  const [sx, sy, sz] = escalaDe(p);
   if (c.tipo === 'caja') return { tipo: 'caja', medidas: [c.medidas[0] * sx, c.medidas[1] * sy, c.medidas[2] * sz] };
   if (c.tipo === 'esfera') return { tipo: 'esfera', radio: c.radio * Math.max(sx, sy, sz) };
   return { ...c };
@@ -51,6 +65,7 @@ export function medidasLocales(c: FormaCollider): Vec3 {
 }
 
 export function volumenM3(def: DefinicionPieza, p: PiezaColocada): number {
+  if (esParametrica(def)) return volumenForma(def, parametrosEfectivos(def, p.parametros));
   const c = colliderEscalado(def, p);
   const ahusado = p.parametros?.ahusado ?? 0;
   if (c.tipo === 'caja') {
@@ -67,6 +82,7 @@ export function volumenM3(def: DefinicionPieza, p: PiezaColocada): number {
 /** Masa en kg: fija, o volumen × densidad (D-19). */
 export function masaKg(def: DefinicionPieza, p: PiezaColocada): number {
   if (def.masa.modo === 'fija') return def.masa.kg;
+  if (esParametrica(def)) return masaForma(def, parametrosEfectivos(def, p.parametros));
   const densidad = p.parametros?.densidadKgM3 ?? def.masa.densidadKgM3;
   return volumenM3(def, p) * densidad;
 }
@@ -84,10 +100,13 @@ export function puntosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): PuntoE
   const q = cuaternionDe(p.rotacion);
   const s = escalaDe(p);
   const origen = new Vector3(...p.posicion);
-  return def.puntosUnion.map((pu) => ({
+  // Pieza paramétrica: los puntos se recalculan con su escala y su ahusado (`piezas-parametricas`).
+  const puntos = esParametrica(def) ? puntosUnionForma(def, parametrosEfectivos(def, p.parametros)) : def.puntosUnion;
+  const e: Vec3 = esParametrica(def) ? [1, 1, 1] : s;
+  return puntos.map((pu) => ({
     pieza: p.uid,
     id: pu.id,
-    posicion: new Vector3(pu.posicion[0] * s[0], pu.posicion[1] * s[1], pu.posicion[2] * s[2]).applyQuaternion(q).add(origen),
+    posicion: new Vector3(pu.posicion[0] * e[0], pu.posicion[1] * e[1], pu.posicion[2] * e[2]).applyQuaternion(q).add(origen),
     normal: new Vector3(...pu.normal).applyQuaternion(q).normalize(),
     tipos: pu.tipos,
   }));
@@ -121,6 +140,42 @@ export function seSolapan(a: Box3, b: Box3, margen = 0.01): boolean {
     a.min.z < b.max.z - margen &&
     a.max.z > b.min.z + margen
   );
+}
+
+/** Caja orientada: centro, ejes locales (unitarios) y semimedidas. Sirve para chocar piezas giradas sin falsos choques. */
+export interface CajaOrientada {
+  centro: Vector3;
+  ejes: [Vector3, Vector3, Vector3];
+  mitad: Vec3;
+}
+
+export function cajaOrientada(def: DefinicionPieza, p: PiezaColocada): CajaOrientada {
+  const m = medidasLocales(colliderEscalado(def, p));
+  const q = cuaternionDe(p.rotacion);
+  return {
+    centro: new Vector3(...p.posicion),
+    ejes: [new Vector3(1, 0, 0).applyQuaternion(q), new Vector3(0, 1, 0).applyQuaternion(q), new Vector3(0, 0, 1).applyQuaternion(q)],
+    mitad: [m[0] / 2, m[1] / 2, m[2] / 2],
+  };
+}
+
+/**
+ * true si dos cajas orientadas se meten una en la otra más que `margen` m (teorema del eje separador, 15 ejes).
+ * Tocarse por una cara o una arista no cuenta.
+ */
+export function cajasOrientadasSolapan(a: CajaOrientada, b: CajaOrientada, margen = 0.01): boolean {
+  const t = b.centro.clone().sub(a.centro);
+  const ejes: Vector3[] = [...a.ejes, ...b.ejes];
+  for (const x of a.ejes) for (const y of b.ejes) {
+    const c = new Vector3().crossVectors(x, y);
+    if (c.lengthSq() > 1e-8) ejes.push(c.normalize());
+  }
+  const radio = (c: CajaOrientada, eje: Vector3) => c.mitad[0] * Math.abs(c.ejes[0].dot(eje)) + c.mitad[1] * Math.abs(c.ejes[1].dot(eje)) + c.mitad[2] * Math.abs(c.ejes[2].dot(eje));
+  for (const eje of ejes) {
+    // Separadas si la distancia entre centros sobre el eje supera la suma de radios menos el margen.
+    if (Math.abs(t.dot(eje)) >= radio(a, eje) + radio(b, eje) - margen) return false;
+  }
+  return true;
 }
 
 export function v3(v: Vector3): Vec3 {

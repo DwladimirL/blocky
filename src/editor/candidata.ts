@@ -6,7 +6,7 @@ import type { AsignacionControl, GrafoVehiculo, PiezaColocada, Union } from '../
 import { CELDA_M } from '../contratos/vehiculo';
 import { controlesPorDefecto } from '../manejo/ordenes';
 import type { BuscarDef, PuntoEnVehiculo } from '../vehiculo/geometria';
-import { cajaPieza, cuaternionDe, gradosDe, medidasLocales, colliderEscalado, puntosEnVehiculo, seSolapan, v3 } from '../vehiculo/geometria';
+import { cajaOrientada, cajasOrientadasSolapan, cuaternionDe, gradosDe, medidasLocales, normalizarGrados, colliderEscalado, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 
 export interface Candidata {
@@ -38,22 +38,37 @@ export function puntosLibres(grafo: GrafoVehiculo, def: BuscarDef): PuntoEnVehic
 }
 
 /** Tipo de unión que hace falta para enganchar una pieza de esta categoría. */
-function tipoUnionPara(categoria: string): TipoUnion {
+export function tipoUnionPara(categoria: string): TipoUnion {
   return categoria === 'rueda' || categoria === 'rueda-tren' ? 'bisagra' : 'fija';
 }
 
-function validar(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColocada): { valida: boolean; motivo?: string } {
-  const d = def(pieza.tipo)!;
-  const caja = cajaPieza(d, pieza);
+/** ¿Choca la pieza con alguna otra? Con cajas orientadas: una pieza girada no choca por la esquina de su caja alineada. */
+export function chocaConAlguna(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColocada, ignorar: ReadonlySet<Uid> = new Set()): boolean {
+  const d = def(pieza.tipo);
+  if (!d) return false;
+  const caja = cajaOrientada(d, pieza);
   for (const otra of grafo.piezas) {
+    if (otra.uid === pieza.uid || ignorar.has(otra.uid)) continue;
     const od = def(otra.tipo);
-    if (od && seSolapan(caja, cajaPieza(od, otra))) return { valida: false, motivo: 'choca con otra pieza' };
+    if (od && cajasOrientadasSolapan(caja, cajaOrientada(od, otra))) return true;
   }
-  if (caja.min.y < -0.001 && grafo.piezas.length === 0) return { valida: false, motivo: 'queda bajo el suelo' };
+  return false;
+}
+
+/** El punto más bajo de la pieza, en m (el suelo es y = 0). */
+export function alturaMinima(def: BuscarDef, pieza: PiezaColocada): number {
+  const d = def(pieza.tipo)!;
+  const c = cajaOrientada(d, pieza);
+  return c.centro.y - (c.mitad[0] * Math.abs(c.ejes[0].y) + c.mitad[1] * Math.abs(c.ejes[1].y) + c.mitad[2] * Math.abs(c.ejes[2].y));
+}
+
+function validar(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColocada): { valida: boolean; motivo?: string } {
+  if (chocaConAlguna(grafo, def, pieza)) return { valida: false, motivo: 'choca con otra pieza' };
+  if (alturaMinima(def, pieza) < -0.001 && grafo.piezas.length === 0) return { valida: false, motivo: 'queda bajo el suelo' };
   return { valida: true };
 }
 
-function controlesDe(pieza: PiezaColocada, categoria: string): AsignacionControl[] {
+export function controlesDe(pieza: PiezaColocada, categoria: string): AsignacionControl[] {
   return controlesPorDefecto(categoria).map((accion) => ({ pieza: pieza.uid, accion, invertir: false }));
 }
 
@@ -83,7 +98,7 @@ function unionesVecinas(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColoca
  * Candidata enganchada a un punto de unión del vehículo. La pieza nueva gira para que su punto mire al punto
  * objetivo (normales opuestas) y se desplaza para que los dos coincidan. `giroExtra` (grados) la gira sobre esa normal.
  */
-export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, objetivo: PuntoEnVehiculo, giroExtra = 0): Candidata | null {
+export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, objetivo: PuntoEnVehiculo, giroExtra: number | Vec3 = 0): Candidata | null {
   const d = def(tipo);
   if (!d) return null;
   const tipoUnion = tipoUnionPara(d.categoria);
@@ -96,8 +111,11 @@ export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
   if (!mio) return null;
 
   const q = new Quaternion().setFromUnitVectors(new Vector3(...mio.normal).normalize(), haciaObjetivo);
-  if (giroExtra) q.premultiply(new Quaternion().setFromAxisAngle(objetivo.normal, (giroExtra * Math.PI) / 180));
-  const rot = gradosDe(q);
+  // Giro extra: un número gira sobre la normal del punto; un vector suma grados a los ángulos X, Y, Z de la pieza
+  // (la pieza pivota sobre su punto de unión, que sigue coincidiendo con el del vehículo).
+  if (typeof giroExtra === 'number' && giroExtra) q.premultiply(new Quaternion().setFromAxisAngle(objetivo.normal, (giroExtra * Math.PI) / 180));
+  let rot = gradosDe(q);
+  if (Array.isArray(giroExtra)) rot = rot.map((r, i) => normalizarGrados(r + giroExtra[i]!)) as Vec3;
   const qs = cuaternionDe(rot);
   const desplaz = new Vector3(...mio.posicion).applyQuaternion(qs);
   const pos = objetivo.posicion.clone().sub(desplaz);
@@ -116,11 +134,14 @@ export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
   return c;
 }
 
-/** La primera pieza va al suelo, en la grilla. Con el vehículo ya empezado, el suelo no vale: hay que unirla. */
-export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, punto: Vector3): Candidata | null {
+/** La primera pieza va al suelo, en la grilla. Con el vehículo ya empezado, el suelo no vale: hay que unirla. `rot` la gira antes de apoyarla. */
+export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, punto: Vector3, rot: Vec3 = [0, 0, 0]): Candidata | null {
   const d = def(tipo);
   if (!d) return null;
-  const m = medidasLocales(colliderEscalado(d, { uid: '', tipo, posicion: [0, 0, 0], rotacion: [0, 0, 0], enGrilla: true }));
+  const base: PiezaColocada = { uid: '', tipo, posicion: [0, 0, 0], rotacion: rot, enGrilla: true };
+  // Con giro, la pieza ocupa la caja alineada que la envuelve: de ella salen su medida en cada eje y la altura a la que se apoya.
+  const c = cajaOrientada(d, base);
+  const extension = (i: number) => c.mitad[0] * Math.abs(c.ejes[0].getComponent(i)) + c.mitad[1] * Math.abs(c.ejes[1].getComponent(i)) + c.mitad[2] * Math.abs(c.ejes[2].getComponent(i));
   const ajustar = (x: number, medida: number) => {
     const n = Math.max(1, Math.round(medida / CELDA_M));
     const off = n % 2 === 1 ? CELDA_M / 2 : 0;
@@ -129,8 +150,8 @@ export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
   const pieza: PiezaColocada = {
     uid: nuevoUid(grafo, tipo === 'bloque' ? 'b' : tipo.slice(0, 1)),
     tipo,
-    posicion: [ajustar(punto.x, m[0]), redondear(m[1] / 2), ajustar(punto.z, m[2])],
-    rotacion: [0, 0, 0],
+    posicion: [ajustar(punto.x, 2 * extension(0)), redondear(extension(1)), ajustar(punto.z, 2 * extension(2))],
+    rotacion: [...rot],
     enGrilla: true,
   };
   if (grafo.piezas.length > 0) {

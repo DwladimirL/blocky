@@ -1,0 +1,103 @@
+// Nodo `editor-construccion`: dar forma a una pieza de estructura ya colocada (escala por eje, ahusado, densidad).
+// Puro: calcula el grafo nuevo y lo que cambia; no toca el modelo. El taller lo usa para la vista previa y para aplicar.
+import { Vector3 } from 'three';
+import type { Uid } from '../contratos/comunes';
+import type { GrafoVehiculo, ParametrosForma, PiezaColocada } from '../contratos/vehiculo';
+import type { CambioForma, Recorte } from '../catalogo/parametricas/forma';
+import { esParametrica, recortarParametros, sonDeFabrica } from '../catalogo/parametricas/forma';
+import type { BuscarDef } from '../vehiculo/geometria';
+import { puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import { estaSoldada } from '../vehiculo/soldadura';
+import { chocaConAlguna } from './candidata';
+
+export interface ResultadoForma {
+  /** false si la forma no se puede aplicar (`motivo`); el grafo vuelve igual para dibujar el fantasma en rojo. */
+  ok: boolean;
+  grafo: GrafoVehiculo;
+  parametros: ParametrosForma | null;
+  recortes: Recorte[];
+  motivo?: string;
+  /** Piezas que se corrieron para seguir pegadas a la pieza que cambió. */
+  desplazadas: Uid[];
+  /** Uniones que quedan con las dos piezas separadas por más de 2 cm (un anillo de uniones no se puede acomodar entero). */
+  estiradas: number;
+}
+
+const TOLERANCIA_UNION_M = 0.02;
+
+function distanciaUnion(g: GrafoVehiculo, def: BuscarDef, u: GrafoVehiculo['uniones'][number]): number {
+  const punto = (e: typeof u.a) => {
+    const p = g.piezas.find((x) => x.uid === e.pieza);
+    const d = p && def(p.tipo);
+    return d && p ? puntosEnVehiculo(d, p).find((x) => x.id === e.punto)?.posicion : undefined;
+  };
+  const a = punto(u.a);
+  const b = punto(u.b);
+  return a && b ? a.distanceTo(b) : 0;
+}
+
+/**
+ * Cambia la forma de una pieza de estructura. Cada valor fuera de rango se recorta al límite (y se avisa en `recortes`).
+ * Las piezas que cuelgan de ella se corren lo que se corrió el punto de unión, para seguir pegadas; si una pieza
+ * queda alcanzable por dos lados, sigue al primero y la unión de cierre queda «estirada» (se cuenta en `estiradas`).
+ */
+export function cambiarForma(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, cambio: CambioForma): ResultadoForma {
+  const vacio = (motivo: string): ResultadoForma => ({ ok: false, grafo, parametros: null, recortes: [], motivo, desplazadas: [], estiradas: 0 });
+  const original = grafo.piezas.find((p) => p.uid === uid);
+  const d = original && def(original.tipo);
+  if (!original || !d) return vacio('esa pieza ya no existe');
+  if (!esParametrica(d)) return vacio(`${d.nombre} no tiene forma ajustable: solo las piezas de estructura`);
+  if (estaSoldada(grafo, uid)) return vacio('está soldada: ajusta su forma antes de soldar, o sepárala');
+
+  const { parametros, recortes } = recortarParametros(d, cambio, original.parametros);
+  const nueva: PiezaColocada = structuredClone(original);
+  if (sonDeFabrica(d, parametros)) delete nueva.parametros;
+  else nueva.parametros = parametros;
+
+  const g = structuredClone(grafo);
+  g.piezas = g.piezas.map((p) => (p.uid === uid ? nueva : p));
+
+  // Cuánto se corrió cada punto de unión de la pieza.
+  const antes = new Map(puntosEnVehiculo(d, original).map((p) => [p.id, p.posicion]));
+  const despues = new Map(puntosEnVehiculo(d, nueva).map((p) => [p.id, p.posicion]));
+  const visitadas = new Set<Uid>([uid]);
+  const corridas = new Map<Uid, Vector3>();
+  for (const u of grafo.uniones) {
+    const mio = u.a.pieza === uid ? u.a : u.b.pieza === uid ? u.b : null;
+    if (!mio) continue;
+    const otro = mio === u.a ? u.b : u.a;
+    if (visitadas.has(otro.pieza)) continue;
+    const a = antes.get(mio.punto);
+    const b = despues.get(mio.punto);
+    if (!a || !b) continue;
+    const delta = b.clone().sub(a);
+    if (delta.length() < 1e-6) continue;
+    // Todo lo que cuelga de ese vecino, sin pasar por la pieza que cambió.
+    const cola = [otro.pieza];
+    visitadas.add(otro.pieza);
+    while (cola.length) {
+      const x = cola.pop()!;
+      corridas.set(x, delta);
+      for (const v of grafo.uniones) {
+        const sig = v.a.pieza === x ? v.b.pieza : v.b.pieza === x ? v.a.pieza : null;
+        if (sig && !visitadas.has(sig)) (visitadas.add(sig), cola.push(sig));
+      }
+    }
+  }
+  for (const p of g.piezas) {
+    const dl = corridas.get(p.uid);
+    if (dl) p.posicion = v3(new Vector3(...p.posicion).add(dl)).map((x) => Math.round(x * 10000) / 10000) as PiezaColocada['posicion'];
+  }
+
+  // La pieza que cambió y las que se corrieron no pueden meterse en otras.
+  const tocadas = new Set<Uid>([uid, ...corridas.keys()]);
+  for (const uidT of tocadas) {
+    const p = g.piezas.find((x) => x.uid === uidT)!;
+    const ignorar = new Set<Uid>(corridas.has(uidT) ? corridas.keys() : []);
+    if (chocaConAlguna(g, def, p, ignorar)) {
+      return { ok: false, grafo: g, parametros, recortes, motivo: 'con esa forma choca con otra pieza', desplazadas: [...corridas.keys()], estiradas: 0 };
+    }
+  }
+  const estiradas = g.uniones.filter((u) => distanciaUnion(grafo, def, u) <= TOLERANCIA_UNION_M && distanciaUnion(g, def, u) > TOLERANCIA_UNION_M).length;
+  return { ok: true, grafo: g, parametros, recortes, desplazadas: [...corridas.keys()], estiradas };
+}

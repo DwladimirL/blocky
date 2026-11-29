@@ -74,6 +74,8 @@ export class Interfaz {
           .join('')}
         <button type="button" class="bl-herramienta" data-herramienta="cable" data-prueba="herramienta-cable" title="Toca una batería y luego un consumidor"><span aria-hidden="true">〰</span>Cable</button>
         <button type="button" class="bl-herramienta" data-herramienta="quitar" data-prueba="herramienta-quitar" title="Toca una pieza para quitarla (Supr)"><span aria-hidden="true">✕</span>Quitar</button>
+        <button type="button" class="bl-herramienta" data-herramienta="forma" data-prueba="herramienta-forma" title="Elige una pieza para ajustar su escala, ahusado y densidad, o girarla de 15° en 15°"><span aria-hidden="true">◪</span>Forma</button>
+        <button type="button" class="bl-herramienta" data-herramienta="soldar" data-prueba="herramienta-soldar" title="Elige varias piezas unidas y fúndelas en una sola"><span aria-hidden="true">⌁</span>Soldar</button>
         <span class="bl-paleta__sep"></span>
         <button type="button" class="bl-herramienta" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
         <button type="button" class="bl-herramienta" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y)"><span aria-hidden="true">↷</span>Rehacer</button>
@@ -141,7 +143,7 @@ export class Interfaz {
     const pieza = t.dataset.pieza;
     const herr = t.dataset.herramienta;
     if (pieza) return this.alternar({ tipo: 'pieza', id: pieza }, t);
-    if (herr === 'cable' || herr === 'quitar') return this.alternar({ tipo: herr }, t);
+    if (herr === 'cable' || herr === 'quitar' || herr === 'forma' || herr === 'soldar') return this.alternar({ tipo: herr }, t);
     switch (t.dataset.accion) {
       case 'probar':
         return this.acciones.probar();
@@ -243,14 +245,15 @@ export class Interfaz {
     const botones = v.pideConfirmar
       ? `<div class="bl-vista__botones">
           <button type="button" class="bl-boton" data-accion="cancelar">Cancelar</button>
-          <button type="button" class="bl-boton bl-boton--primario" data-accion="confirmar" data-prueba="confirmar" ${v.valida ? '' : 'disabled'}>${v.titulo.startsWith('Quitar') ? 'Quitar' : v.titulo.startsWith('Cable') ? 'Cablear' : 'Colocar'}</button>
+          <button type="button" class="bl-boton bl-boton--primario" data-accion="confirmar" data-prueba="confirmar" ${v.valida ? '' : 'disabled'}>${v.etiquetaConfirmar ?? (v.titulo.startsWith('Quitar') ? 'Quitar' : v.titulo.startsWith('Cable') ? 'Cablear' : 'Colocar')}</button>
         </div>`
-      : `<p class="bl-vista__ayuda">${v.valida ? 'Clic para aplicar · Enter' : 'No se puede aplicar aquí'}</p>`;
+      : `<p class="bl-vista__ayuda">${v.ayuda ?? (v.valida ? 'Clic para aplicar · Enter' : 'No se puede aplicar aquí')}</p>`;
+    const nota = v.nota ? `<p class="bl-vista__nota" data-prueba="vista-nota">${v.nota}</p>` : '';
     this.vista.hidden = false;
     this.vista.classList.toggle('bl-vista--invalida', !v.valida);
     this.vista.innerHTML = `<h3>${v.titulo} <span class="bl-vista__etiqueta">vista previa ≈</span></h3>
       <table><thead><tr><th></th><th>antes</th><th></th><th>después</th></tr></thead><tbody>${filas.map(fila).join('')}</tbody></table>
-      ${motivo}${botones}`;
+      ${motivo}${nota}${botones}`;
   }
 
   /** HUD de manejo. */
