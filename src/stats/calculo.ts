@@ -8,6 +8,7 @@ import { areaFrontalM2, COEF_ARRASTRE, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } 
 import { parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
+import { cifrasCarro } from './carro';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
@@ -20,7 +21,10 @@ interface Plantilla {
   decimales: number;
 }
 
-const PLANTILLAS: Record<ClaveStat, Plantilla> = {
+/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro`: no tienen plantilla aquí. */
+type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro'>;
+
+const PLANTILLAS: Record<ClaveConPlantilla, Plantilla> = {
   masa: { nombre: 'Masa', unidad: 'kg', queLaMueve: 'Sube con cada pieza y con la densidad; baja al quitar piezas o usar materiales ligeros.', mejorSi: 'baja', decimales: 0 },
   centroMasaAltura: { nombre: 'Centro de masa (altura)', unidad: 'm', queLaMueve: 'Sube con piezas pesadas arriba; baja con peso cerca del suelo (más estable).', mejorSi: 'baja', decimales: 2 },
   potencia: { nombre: 'Potencia', unidad: 'W', queLaMueve: 'Sube con motores cableados a una batería; baja si un motor queda sin cable.', mejorSi: 'sube', decimales: 0 },
@@ -32,7 +36,7 @@ const PLANTILLAS: Record<ClaveStat, Plantilla> = {
   sustentacion: { nombre: `Sustentación a ${VELOCIDAD_REF_SUSTENTACION_KMH} km/h`, unidad: 'N', queLaMueve: 'Sube con alas más grandes y más velocidad; baja con alas pequeñas.', mejorSi: 'sube', decimales: 0 },
 };
 
-function cifra(clave: ClaveStat, valor: number | null, motivo?: string): CifraStat {
+function cifra(clave: ClaveConPlantilla, valor: number | null, motivo?: string): CifraStat {
   const p = PLANTILLAS[clave];
   const c: CifraStat = { clave, nombre: p.nombre, valor, unidad: p.unidad, estimada: true, queLaMueve: p.queLaMueve, mejorSi: p.mejorSi, decimales: p.decimales };
   if (valor === null) c.motivo = motivo ?? 'no se puede calcular';
@@ -68,7 +72,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
     com.addScaledVector(new Vector3(...p.posicion), m);
   }
   const caja = cajaVehiculo(grafo, def);
-  const hoja = {} as HojaStats;
+  const hoja = { ...cifrasCarro(grafo, def) } as HojaStats;
 
   hoja.masa = grafo.piezas.length ? cifra('masa', masa) : cifra('masa', null, 'no hay piezas');
   if (masa > 0) {
@@ -146,8 +150,15 @@ function sentidoDe(a: number | null, b: number | null): Sentido {
   return b > a + tol ? 'sube' : b < a - tol ? 'baja' : 'igual';
 }
 
-function esMejorDe(s: Sentido, mejorSi: MejorSi): boolean | null {
+/** Cifras donde «—» quiere decir «no se puede calcular» (sin freno, sin dirección), no «cero»: perderlas nunca es una mejora. */
+const CLAVES_SIN_DATO_ES_PEOR: ReadonlySet<ClaveStat> = new Set<ClaveStat>(['distanciaFrenado', 'radioGiro']);
+
+function esMejorDe(s: Sentido, mejorSi: MejorSi, clave?: ClaveStat): boolean | null {
   if (mejorSi === 'neutro' || s === 'igual') return null;
+  if (clave && CLAVES_SIN_DATO_ES_PEOR.has(clave)) {
+    if (s === 'aparece') return true;
+    if (s === 'desaparece') return false;
+  }
   if (s === 'aparece') return mejorSi === 'sube';
   if (s === 'desaparece') return mejorSi !== 'sube';
   return s === mejorSi;
@@ -164,7 +175,7 @@ export function diferenciaStats(antes: HojaStats, despues: HojaStats): Diferenci
       despues: b,
       delta: a.valor !== null && b.valor !== null ? b.valor - a.valor : null,
       sentido,
-      esMejor: esMejorDe(sentido, a.mejorSi),
+      esMejor: esMejorDe(sentido, a.mejorSi, clave),
     };
   });
   return { antes, despues, cambios };

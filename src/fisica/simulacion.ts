@@ -3,12 +3,14 @@
 // El taller y la prueba son mundos separados (D-11): esta clase nunca toca el grafo que recibe.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
+import { esParametrica, medidasForma, parametrosEfectivos, verticesTronco } from '../catalogo/parametricas/forma';
+import type { DefinicionPieza } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { RepartoEnergia } from '../contratos/energia';
 import type { AvisoFisica, EstadoCuerpo, EstadoFisico, FuerzaPieza, Contacto, Telemetria } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas } from '../contratos/ordenes';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { condicionesEn } from '../mundo/escenarios';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, masaKg, puntosEnVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
@@ -133,7 +135,7 @@ function aVec(r: { x: number; y: number; z: number }): Vector3 {
   return new Vector3(r.x, r.y, r.z);
 }
 
-/** Agrupa piezas por uniones fijas (union-find). */
+/** Agrupa piezas por uniones fijas y por soldadura (union-find): cada grupo es un solo cuerpo. */
 function gruposFijos(grafo: GrafoVehiculo): Uid[][] {
   const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
   const raiz = (x: Uid): Uid => {
@@ -144,12 +146,34 @@ function gruposFijos(grafo: GrafoVehiculo): Uid[][] {
     if (u.tipo !== 'fija' || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
     padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
   }
+  // Las piezas con el mismo `soldadura` van en un solo cuerpo aunque el plano no traiga todas sus uniones fijas (D-25).
+  const primeraDeSoldadura = new Map<string, Uid>();
+  for (const p of grafo.piezas) {
+    if (!p.soldadura) continue;
+    const primera = primeraDeSoldadura.get(p.soldadura);
+    if (primera === undefined) primeraDeSoldadura.set(p.soldadura, p.uid);
+    else padre.set(raiz(p.uid), raiz(primera));
+  }
   const grupos = new Map<Uid, Uid[]>();
   for (const p of grafo.piezas) {
     const r = raiz(p.uid);
     grupos.set(r, [...(grupos.get(r) ?? []), p.uid]);
   }
   return [...grupos.values()];
+}
+
+/**
+ * El collider de una pieza con forma de caja. Con ahusado es el casco convexo del tronco (`verticesTronco`), no el cubo que
+ * lo envuelve: así una pieza apoyada sobre su punta cae y no queda flotando sobre un cubo invisible (D-25). La escala ya viene
+ * en `medidas`. Si el casco no se puede armar, cae al cubo.
+ */
+function colliderDeCaja(d: DefinicionPieza, p: PiezaColocada, medidas: Vec3): RAPIER.ColliderDesc {
+  const cubo = () => RAPIER.ColliderDesc.cuboid(medidas[0] / 2, medidas[1] / 2, medidas[2] / 2);
+  if (!esParametrica(d)) return cubo();
+  const par = parametrosEfectivos(d, p.parametros);
+  if (par.ahusado <= 0) return cubo();
+  const vertices = verticesTronco(medidasForma(d, par), par.ahusado);
+  return RAPIER.ColliderDesc.convexHull(new Float32Array(vertices.flat())) ?? cubo();
 }
 
 export class SimulacionVehiculo {
@@ -240,7 +264,7 @@ export class SimulacionVehiculo {
         const c = colliderEscalado(d, p);
         const qp = cuaternionDe(p.rotacion);
         let cd: RAPIER.ColliderDesc;
-        if (c.tipo === 'caja') cd = RAPIER.ColliderDesc.cuboid(c.medidas[0] / 2, c.medidas[1] / 2, c.medidas[2] / 2);
+        if (c.tipo === 'caja') cd = colliderDeCaja(d, p, c.medidas);
         else if (c.tipo === 'esfera') cd = RAPIER.ColliderDesc.ball(c.radio);
         else {
           cd = RAPIER.ColliderDesc.roundCylinder(c.alto / 2 - 0.03, c.radio - 0.03, 0.03);
@@ -515,7 +539,7 @@ export class SimulacionVehiculo {
         if (mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax) r.omega += ((Math.sign(mando) * Math.min(par / n, 1e9)) / inercia) * dt * Math.abs(mando);
         r.omega *= 1 - Math.min(1, (0.5 + 8 * Math.max(0, frenar)) * dt);
         r.compresion = 0;
-        for (let k = 0; k < ORDEN_FUERZAS_RUEDA.length; k++) fuerzas.push({ pieza: r.uid, fuerza: [0, 0, 0], torque: [0, 0, 0], punto: aV3(ancla) });
+        for (const tipo of ORDEN_FUERZAS_RUEDA) fuerzas.push({ pieza: r.uid, fuerza: [0, 0, 0], torque: [0, 0, 0], punto: aV3(ancla), tipo });
       }
       r.contacto = contacto;
       r.giroRad += r.omega * dt;
@@ -574,8 +598,8 @@ export class SimulacionVehiculo {
         { cuerpo: cuerpoApoyo, impulso: fLong.clone().multiplyScalar(dt), punto: puntoLong },
         { cuerpo: cuerpoApoyo, impulso: fLat.clone().multiplyScalar(dt), punto: puntoLat },
       );
-      const en = (vec: Vector3): FuerzaPieza => ({ pieza: r.uid, fuerza: [vec.x, vec.y, vec.z], torque: [0, 0, 0], punto: aV3(punto) });
-      fuerzas.push(en(fSusp), en(adelante.clone().multiplyScalar(f.traccionN)), en(adelante.clone().multiplyScalar(f.frenoN)), en(fLat));
+      const en = (vec: Vector3, tipo: NonNullable<FuerzaPieza['tipo']>): FuerzaPieza => ({ pieza: r.uid, fuerza: [vec.x, vec.y, vec.z], torque: [0, 0, 0], punto: aV3(punto), tipo });
+      fuerzas.push(en(fSusp, 'suspension'), en(adelante.clone().multiplyScalar(f.traccionN), 'traccion'), en(adelante.clone().multiplyScalar(f.frenoN), 'freno'), en(fLat, 'lateral'));
     }
 
     for (const i of impulsos) i.cuerpo.applyImpulseAtPoint(v(i.impulso), v(i.punto), true);

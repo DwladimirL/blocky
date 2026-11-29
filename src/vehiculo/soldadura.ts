@@ -1,18 +1,15 @@
 // Soldar (weld / compound merge): varias piezas de estructura unidas fijas pasan a ser una sola pieza para el editor
 // (se eligen, giran y quitan juntas) y para la física (un cuerpo con un collider convexo por pieza, y una unión que no se rompe).
 //
-// Representación: cada pieza soldada lleva el mismo `soldadura` (id del grupo) en su `PiezaColocada`. El campo no está
-// en `src/contratos/vehiculo.ts` todavía: se declara aquí como extensión, viaja en el JSON del plano y se pide
-// en la entrega como cambio de contrato (`soldadura?: string` en `PiezaColocada`). Un plano sin él sigue cargando.
+// Representación: cada pieza soldada lleva el mismo `soldadura` (id del grupo) en su `PiezaColocada` (contrato, D-25).
+// Viaja en el JSON del plano; un plano sin él sigue cargando.
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import type { BuscarDef } from './geometria';
 import { masaKg, volumenM3 } from './geometria';
 
-export type PiezaConSoldadura = PiezaColocada & { soldadura?: string };
-
 export function grupoDe(p: PiezaColocada): string | undefined {
-  return (p as PiezaConSoldadura).soldadura;
+  return p.soldadura;
 }
 
 /** Grupos soldados con al menos dos piezas: id del grupo → uids de sus piezas. */
@@ -92,7 +89,7 @@ export function soldar(grafo: GrafoVehiculo, def: BuscarDef, uids: Uid[]): { ok:
   const g = structuredClone(grafo);
   const grupo = nuevoGrupo(g);
   const conjunto = new Set(ev.piezas);
-  for (const p of g.piezas) if (conjunto.has(p.uid)) (p as PiezaConSoldadura).soldadura = grupo;
+  for (const p of g.piezas) if (conjunto.has(p.uid)) p.soldadura = grupo;
   return { ok: true, grafo: g, grupo, piezas: ev.piezas };
 }
 
@@ -102,7 +99,7 @@ export function desoldar(grafo: GrafoVehiculo, uid: Uid): { ok: true; grafo: Gra
   if (miembros.length < 2) return { ok: false, motivo: 'esa pieza no está soldada' };
   const g = structuredClone(grafo);
   const conjunto = new Set(miembros);
-  for (const p of g.piezas) if (conjunto.has(p.uid)) delete (p as PiezaConSoldadura).soldadura;
+  for (const p of g.piezas) if (conjunto.has(p.uid)) delete p.soldadura;
   return { ok: true, grafo: g, piezas: miembros };
 }
 

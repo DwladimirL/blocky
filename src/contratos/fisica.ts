@@ -18,6 +18,8 @@ export interface FuerzaPieza {
   /** En N·m, marco del mundo. */
   torque: Vec3;
   punto: Vec3;
+  /** Qué fuerza de la rueda es (D-24). Ausente en las que no son de una rueda, como el arrastre del aire. */
+  tipo?: 'suspension' | 'traccion' | 'freno' | 'lateral';
 }
 
 export interface Contacto {

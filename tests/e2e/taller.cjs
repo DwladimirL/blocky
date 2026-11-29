@@ -216,18 +216,16 @@ async function recorrido(kit, page, tactil, res) {
   await kit.captura('forma-recorte');
 
   // 5 · Girar 45° en pasos de 15° (eje X: sobre la unión con b1; girar sobre Y metería la caja en b1).
+  // Con teclado, la acción abstracta rotarX (tecla X) gira +15° sobre X sin elegir el eje antes; con toque, eje X y ↻ +15°.
   if (tactil) await kit.tocar('[data-prueba="eje-x"]');
-  else {
-    for (let i = 0; i < 3 && (await page.locator('[data-prueba="eje-x"]').getAttribute('aria-checked')) !== 'true'; i++) await tecla(page, 'BracketLeft'); // eje anterior (Z → Y → X)
-  }
-  afirmar((await page.locator('[data-prueba="eje-x"]').getAttribute('aria-checked')) === 'true', 'eje de giro X elegido');
   for (let i = 0; i < 3; i++) {
-    if (tactil || i === 2) await kit.tocar('[data-prueba="girar-mas"]');
+    if (tactil) await kit.tocar('[data-prueba="girar-mas"]');
     else {
-      await tecla(page, 'KeyR');
+      await tecla(page, 'KeyX');
       await esperar(150);
     }
   }
+  afirmar((await page.locator('[data-prueba="eje-x"]').getAttribute('aria-checked')) === 'true', 'eje de giro X elegido');
   e = await kit.estado();
   afirmar(JSON.stringify(pieza(e, 'b2').rotacion) === '[45,0,0]', `b2 girada 45° en X: ${JSON.stringify(pieza(e, 'b2').rotacion)} (3 pasos de 15°)`);
   afirmar((await kit.texto('[data-prueba="giro"]')).includes('X 45°'), 'el panel dice «X 45°»');

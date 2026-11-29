@@ -11,12 +11,12 @@ import { crearControlesTactiles } from './entrada/controles-tactiles';
 import { iniciarRapier } from './fisica/simulacion';
 import { puedeManejarse } from './manejo/ordenes';
 import { SesionPrueba } from './manejo/prueba';
-import { SUELO_CON_RAMPA } from './mundo/escenarios';
+import { escenarioPorId } from './mundo/escenarios';
 import { AlmacenPlanos, crearPlano, exportarArchivo } from './planos/almacen';
 import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
 import { MedidorFps } from './rendimiento/medidor';
-import { calcularHoja } from './stats/calculo';
+import { calcularHojaCarro } from './stats/carro';
 import { Interfaz } from './ui/interfaz';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { puntosEnVehiculo } from './vehiculo/geometria';
@@ -37,7 +37,8 @@ async function arrancar(): Promise<void> {
   await iniciarRapier();
 
   // — mundo-pruebas —
-  const escenario = SUELO_CON_RAMPA;
+  // `?escenario=lomas-y-tramo` en la dirección elige el terreno; sin él, o con un id que no existe, el de F0.
+  const escenario = escenarioPorId(new URLSearchParams(location.search).get('escenario'));
 
   // — render-escena —
   const escena = new Escena(lienzo);
@@ -86,7 +87,7 @@ async function arrancar(): Promise<void> {
   taller = new Taller(modelo, def, escena, {
     alCambiarGrafo: (g) => {
       const conFuente = consumidoresConFuente(g, def);
-      ui.mostrarHoja(calcularHoja(g, def), {
+      ui.mostrarHoja(calcularHojaCarro(g, def), {
         piezas: g.piezas.length,
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
         sueltas: modelo.sueltas().length,
@@ -96,9 +97,10 @@ async function arrancar(): Promise<void> {
     alVistaPrevia: (v) => ui.mostrarVistaPrevia(v),
     alAviso: (t) => ui.aviso(t),
     alCambiarHerramienta: (h) => ui.marcarHerramienta(h),
+    alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
   });
   taller.refrescar();
-  ui.mostrarHoja(calcularHoja(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
+  ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
   ui.habilitarDeshacer(false, false);
   ui.fijarModo('taller');
 
@@ -218,7 +220,7 @@ async function arrancar(): Promise<void> {
     estado: () => ({
       modo: prueba ? 'manejo' : 'taller',
       grafo: modelo.grafo,
-      hoja: calcularHoja(modelo.grafo, def),
+      hoja: calcularHojaCarro(modelo.grafo, def),
       telemetria: prueba?.telemetria ?? null,
       balance: prueba?.balance ?? null,
       fps: medidor.fps,

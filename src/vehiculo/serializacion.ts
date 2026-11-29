@@ -59,6 +59,8 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
   }
   if (!esGrafo(grafo)) return { ok: false, motivo: 'al vehículo le faltan piezas, uniones, cables o controles' };
   const g = structuredClone(grafo);
+  // `soldadura` es el id de un grupo (texto): cualquier otra cosa en ese campo se descarta y la pieza queda sin soldar.
+  for (const p of g.piezas) if (p.soldadura !== undefined && (typeof p.soldadura !== 'string' || p.soldadura === '')) delete p.soldadura;
   const faltantes = g.piezas.filter((p) => !tipoExiste(p.tipo)).map((p) => p.uid);
   return motivo !== undefined
     ? { ok: true, grafo: g, faltantes, migrado, soloLectura, motivo }

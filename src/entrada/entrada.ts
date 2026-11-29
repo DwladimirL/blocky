@@ -24,6 +24,9 @@ const TALLER: Record<string, Mapeo> = {
   Delete: { boton: 'quitar' },
   Backspace: { boton: 'quitar' },
   KeyR: { boton: 'rotar' },
+  KeyX: { boton: 'rotarX' },
+  KeyY: { boton: 'rotarY' },
+  KeyZ: { boton: 'rotarZ' },
   BracketRight: { boton: 'siguientePunto' },
   BracketLeft: { boton: 'anteriorPunto' },
   KeyA: { eje: 'camaraX', valor: -1 },
@@ -67,6 +70,8 @@ export class EstadoEntrada {
     const tabla = this.perfil.modo === 'manejo' ? MANEJO : TALLER;
     const m = tabla[codigo];
     if (!m) return false;
+    // Con Ctrl, X, Y y Z son del navegador o de deshacer/rehacer, no giros.
+    if (mod.ctrl && 'boton' in m && (m.boton === 'rotarX' || m.boton === 'rotarY' || m.boton === 'rotarZ')) return false;
     if (bajando) this.teclas.set(codigo, m);
     else this.teclas.delete(codigo);
     this.fuente = 'teclado';

@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "capturas": "npm run build && node tests/e2e/rebanada.cjs"
+    "capturas": "npm run build && node tests/e2e/rebanada.cjs",
+    "carro": "node tests/e2e/carro.cjs",
+    "taller": "node tests/e2e/taller.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

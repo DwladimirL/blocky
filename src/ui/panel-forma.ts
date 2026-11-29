@@ -106,7 +106,7 @@ export class PanelForma {
           <button type="button" class="bl-boton" data-prueba="girar-menos" aria-label="Girar −15°" title="Girar −15°">↺ −15°</button>
           <button type="button" class="bl-boton" data-prueba="girar-mas" aria-label="Girar +15°" title="Girar +15° (R)">↻ +15°</button>
         </div>
-        <small class="bl-forma__mueve" data-campo="giro-ayuda">Teclado: R gira +15° sobre el eje elegido; [ y ] cambian de eje.</small>
+        <small class="bl-forma__mueve" data-campo="giro-ayuda">Teclado: X, Y o Z giran +15° sobre ese eje; R gira sobre el eje elegido.</small>
       </section>
       <section class="bl-forma__seccion" data-seccion="soldar">
         <div class="bl-forma__resumen" data-campo="soldar-resumen" data-prueba="soldar-resumen"></div>

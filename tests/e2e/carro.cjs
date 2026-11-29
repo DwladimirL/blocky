@@ -3,8 +3,7 @@
 // (joystick y botón de freno) en 390 × 844. Capturas en tests/capturas/carro/.
 // Uso: node tests/e2e/carro.cjs   (no hace falta construir: levanta Vite en modo desarrollo)
 //
-// main.ts está fuera del territorio de esta prueba, así que el escenario se cambia con un plugin de Vite en
-// memoria que sustituye el escenario de F0 por el nuevo al servir main.ts; no se escribe nada en src/.
+// El escenario se elige con `?escenario=lomas-y-tramo` en la dirección (src/main.ts).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,7 +11,7 @@ const path = require('node:path');
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'carro');
 const PUERTO = 4181;
-const URL_JUEGO = `http://localhost:${PUERTO}/`;
+const URL_JUEGO = `http://localhost:${PUERTO}/?escenario=lomas-y-tramo`;
 const resultados = { laptop: {}, telefono: {}, errores: [] };
 const VELOCIDAD_OBJETIVO_KMH = 28;
 const LIMITE_MS = 120000;
@@ -24,20 +23,10 @@ function afirmar(cond, msg) {
   console.log('  ✓ ' + msg);
 }
 
-/** Vite en modo desarrollo con el escenario de lomas en lugar del de F0, y el carro de prueba ya serializado. */
+/** Vite en modo desarrollo y el carro de prueba ya serializado. */
 async function servir() {
   const { createServer } = await import('vite');
-  const cambio = {
-    name: 'escenario-lomas-para-e2e',
-    enforce: 'pre',
-    transform(code, id) {
-      if (!id.split('?')[0].endsWith('/src/main.ts')) return null;
-      const viejo = "import { SUELO_CON_RAMPA } from './mundo/escenarios';";
-      if (!code.includes(viejo)) throw new Error('main.ts ya no importa SUELO_CON_RAMPA así: actualizar el plugin de tests/e2e/carro.cjs');
-      return { code: code.replace(viejo, "import { LOMAS_Y_TRAMO as SUELO_CON_RAMPA } from './mundo/escenarios';"), map: null };
-    },
-  };
-  const servidor = await createServer({ root: RAIZ, logLevel: 'error', server: { port: PUERTO, strictPort: true, host: '127.0.0.1' }, plugins: [cambio] });
+  const servidor = await createServer({ root: RAIZ, logLevel: 'error', server: { port: PUERTO, strictPort: true, host: '127.0.0.1' } });
   await servidor.listen();
   const serial = await servidor.ssrLoadModule('/src/vehiculo/serializacion.ts');
   const ayudas = await servidor.ssrLoadModule('/tests/unit/carro/ayudas.ts');
