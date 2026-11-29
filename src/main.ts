@@ -9,7 +9,7 @@ import { consumidoresConFuente, esConsumidor } from './energia/red';
 import { conectarTeclado, EstadoEntrada } from './entrada/entrada';
 import { crearControlesTactiles } from './entrada/controles-tactiles';
 import { iniciarRapier } from './fisica/simulacion';
-import { puedeManejarse } from './manejo/ordenes';
+import { puedeManejarse, tipoVehiculoDe } from './manejo/ordenes';
 import { SesionPrueba } from './manejo/prueba';
 import { escenarioPorId } from './mundo/escenarios';
 import { AlmacenPlanos, crearPlano, exportarArchivo } from './planos/almacen';
@@ -17,7 +17,7 @@ import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
 import { MedidorFps } from './rendimiento/medidor';
 import { calcularHojaCarro } from './stats/carro';
-import { tienePropulsor } from './ui/hud-vuelo';
+import { crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { puntosEnVehiculo } from './vehiculo/geometria';
@@ -64,6 +64,8 @@ async function arrancar(): Promise<void> {
 
   // — manejo-vehiculo —
   let prueba: SesionPrueba | null = null;
+  /** HUD de vuelo: solo con un vehículo con propulsor (null con un carro). */
+  let vuelo: SeguidorVuelo | null = null;
 
   // — interfaz-informacion —
   let taller: Taller;
@@ -112,7 +114,7 @@ async function arrancar(): Promise<void> {
 
   // — estilo-visual —: los tokens están en src/estilo/tokens.css (provisionales, TODO(spec)).
 
-  const perfil = (modo: PerfilEntrada['modo']): PerfilEntrada => ({ modo, vehiculo: 'tierra' });
+  const perfil = (modo: PerfilEntrada['modo'], vehiculo: PerfilEntrada['vehiculo'] = 'tierra'): PerfilEntrada => ({ modo, vehiculo });
 
   function entrarPrueba(): void {
     const g = modelo.grafo;
@@ -122,8 +124,10 @@ async function arrancar(): Promise<void> {
       return;
     }
     taller.activar(false);
-    entrada.cambiarPerfil(perfil('manejo'));
+    // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
+    entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));
     prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t));
+    vuelo = crearSeguidorVuelo(g, def);
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
     tactil.mostrar(esTactil());
@@ -134,6 +138,7 @@ async function arrancar(): Promise<void> {
     if (!prueba) return;
     prueba.salir();
     prueba = null;
+    vuelo = null;
     entrada.cambiarPerfil(perfil('taller'));
     tactil.mostrar(false);
     escena.fijarCielo(escenario.franjasAltitud[0]!.colorCielo);
@@ -207,6 +212,7 @@ async function arrancar(): Promise<void> {
       escena.dibujar();
       if (prueba && ahora - ultimoHud > 100) {
         ultimoHud = ahora;
+        ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
       }
     },

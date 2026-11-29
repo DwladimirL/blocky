@@ -1,5 +1,5 @@
 // Nodo `manejo-vehiculo`: acciones del jugador → órdenes por pieza activa y su demanda de energía.
-import type { AccionesEntrada } from '../contratos/entrada';
+import type { AccionesEntrada, TipoVehiculo } from '../contratos/entrada';
 import type { OrdenesPiezas, OrdenPieza, ResultadoManejo } from '../contratos/ordenes';
 import type { AccionControl, GrafoVehiculo } from '../contratos/vehiculo';
 import { ruedasDelanteras } from '../fisica/ruedas';
@@ -12,6 +12,11 @@ export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef): ResultadoM
   const controladas = new Set(grafo.controles.map((c) => c.pieza));
   const hay = grafo.piezas.some((p) => controladas.has(p.uid) && MOTRICES.has(def(p.tipo)?.categoria ?? ''));
   return hay ? { ok: true } : { ok: false, motivo: 'Este vehículo no tiene motor ni control.' };
+}
+
+/** El perfil de entrada del vehículo al probarlo: con un propulsor, `cohete` (segundo joystick y teclas de vuelo); si no, `tierra`. */
+export function tipoVehiculoDe(grafo: GrafoVehiculo, def: BuscarDef): TipoVehiculo {
+  return grafo.piezas.some((p) => def(p.tipo)?.categoria === 'propulsor') ? 'cohete' : 'tierra';
 }
 
 /** Controles que el editor asigna por defecto al colocar una pieza de esta categoría. */
