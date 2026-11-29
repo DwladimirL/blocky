@@ -6,13 +6,14 @@ import { CARRO_EJEMPLO } from '../../../src/contratos/ejemplos';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
 import { AlmacenPlanos, crearPlano } from '../../../src/planos/almacen';
 import { leerGrafo, serializarGrafo } from '../../../src/vehiculo/serializacion';
+import type { PiezaConSoldadura } from '../../../src/vehiculo/soldadura';
 
 const grafoConTaller = (): GrafoVehiculo => {
   const g = structuredClone(CARRO_EJEMPLO);
   const [a, b] = g.piezas.filter((p) => p.tipo === 'bloque');
   a!.parametros = { escala: [2, 1, 1], ahusado: 0.4, densidadKgM3: 300 };
-  a!.soldadura = 's1';
-  b!.soldadura = 's1';
+  (a as PiezaConSoldadura).soldadura = 's1';
+  (b as PiezaConSoldadura).soldadura = 's1';
   return g;
 };
 
@@ -29,7 +30,7 @@ describe('planos con parámetros y soldaduras', () => {
     expect(r.grafo.piezas).toEqual(g.piezas);
     const bloques = r.grafo.piezas.filter((p) => p.tipo === 'bloque');
     expect(bloques[0]!.parametros).toEqual({ escala: [2, 1, 1], ahusado: 0.4, densidadKgM3: 300 });
-    expect(bloques.filter((p) => p.soldadura === 's1')).toHaveLength(2);
+    expect(bloques.filter((p) => (p as PiezaConSoldadura).soldadura === 's1')).toHaveLength(2);
   });
 
   it('un plano F0 (sin parámetros ni soldadura) sigue cargando tal cual', () => {
