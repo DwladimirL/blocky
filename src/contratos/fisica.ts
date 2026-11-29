@@ -18,8 +18,8 @@ export interface FuerzaPieza {
   /** En N·m, marco del mundo. */
   torque: Vec3;
   punto: Vec3;
-  /** Qué fuerza de la rueda es (D-24). Ausente en las que no son de una rueda, como el arrastre del aire. */
-  tipo?: 'suspension' | 'traccion' | 'freno' | 'lateral';
+  /** Qué fuerza de la rueda es (D-24), o del cohete (D-26: `empuje` del propulsor, `arrastre` del aire sobre cuerpo, cono o aleta). Ausente en el arrastre del aire de un vehículo sin propulsor. */
+  tipo?: 'suspension' | 'traccion' | 'freno' | 'lateral' | 'empuje' | 'arrastre';
 }
 
 export interface Contacto {

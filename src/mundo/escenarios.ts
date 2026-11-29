@@ -1,6 +1,6 @@
 // Nodo `mundo-pruebas`: escenarios y condiciones por altitud (D-15).
 import { Color } from 'three';
-import type { CondicionesAltitud, ElementoMundo, EscenarioMundo } from '../contratos/mundo';
+import type { CondicionesAltitud, ElementoMundo, EscenarioMundo, FranjaAltitud } from '../contratos/mundo';
 
 /** Franjas del cielo al espacio, sin órbitas. Valores simplificados. */
 export const FRANJAS_ESTANDAR = [
@@ -107,19 +107,43 @@ export const LOMAS_Y_TRAMO: EscenarioMundo = {
   limites: { radioM: 190, alturaMinM: -20 },
 };
 
-/** Todos los escenarios que se pueden elegir para probar el vehículo. El primero es el de F0. */
+/**
+ * Plataforma de lanzamiento (F2): una base plana de 14 m de lado a 0,5 m sobre un suelo enorme, sin rampas.
+ * Los límites dejan subir: sin techo, y un radio horizontal de 500 km para que un cohete que se tuerce no «salga del mapa» a los pocos segundos.
+ * El vehículo aparece en el centro de la base, con su fondo apoyado en ella (la cara de arriba de la base está a y = 0).
+ */
+export const PLATAFORMA_LANZAMIENTO: EscenarioMundo = {
+  id: 'plataforma-lanzamiento',
+  nombre: 'Plataforma de lanzamiento',
+  geometria: [
+    { id: 'suelo', tipo: 'suelo', posicion: [0, -1, 0], medidas: [4000, 1, 4000], rotacion: [0, 0, 0], friccion: 1 },
+    { id: 'base', tipo: 'plataforma', posicion: [0, -0.25, 0], medidas: [14, 0.5, 14], rotacion: [0, 0, 0], friccion: 1 },
+  ],
+  apariciones: [{ id: 'inicio', posicion: [0, 0, 0], rumboGrados: 0 }],
+  franjasAltitud: FRANJAS_ESTANDAR,
+  limites: { radioM: 500000, alturaMinM: -20 },
+};
+
+/** Los escenarios de tierra para probar un carro. El primero es el de F0. */
 export const ESCENARIOS: readonly EscenarioMundo[] = [SUELO_CON_RAMPA, LOMAS_Y_TRAMO];
 
-/** El escenario con ese id, o el primero si no existe. */
+/** Los escenarios de vuelo (F2): se eligen igual, con `?escenario=<id>`. Van aparte para no cambiar la lista del carro. */
+export const ESCENARIOS_DE_VUELO: readonly EscenarioMundo[] = [PLATAFORMA_LANZAMIENTO];
+
+/** El escenario con ese id (de tierra o de vuelo), o el primero de tierra si no existe. */
 export function escenarioPorId(id: string | null | undefined): EscenarioMundo {
-  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS[0]!;
+  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS[0]!;
 }
 
 const suave = (t: number) => t * t * (3 - 2 * t);
 
 /** Gravedad, aire y cielo a una altitud: interpolación suave entre franjas, nunca a saltos. */
 export function condicionesEn(escenario: EscenarioMundo, altitudM: number): CondicionesAltitud {
-  const f = escenario.franjasAltitud;
+  return condicionesEnFranjas(escenario.franjasAltitud, altitudM);
+}
+
+/** Lo mismo con las franjas sueltas (las estimaciones de `calculo-stats` no tienen un escenario entero). */
+export function condicionesEnFranjas(f: readonly FranjaAltitud[], altitudM: number): CondicionesAltitud {
   const primera = f[0]!;
   if (altitudM <= primera.desdeM || f.length === 1) {
     return { gravedadMs2: primera.gravedadMs2, densidadAireKgM3: primera.densidadAireKgM3, colorCielo: primera.colorCielo };

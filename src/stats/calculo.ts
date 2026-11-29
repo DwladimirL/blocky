@@ -9,6 +9,7 @@ import { parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
 import { cifrasCarro } from './carro';
+import { empujeEfectivoN } from './cohete';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
@@ -92,7 +93,8 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
         : cifra('potencia', potencia);
 
   const propulsores = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'propulsor' && conFuente.has(p.uid));
-  const empuje = propulsores.reduce((s, p) => s + (stat(def, p.tipo, 'empuje') ?? 0), 0);
+  // Con la salida de las baterías corta, los propulsores reciben una fracción de lo que piden (reparto proporcional) y empujan esa fracción.
+  const empuje = propulsores.length ? empujeEfectivoN(grafo, def) : 0;
   hoja.empuje = propulsores.length ? cifra('empuje', empuje) : cifra('empuje', null, 'no hay propulsores con energía');
   hoja.empujePeso =
     propulsores.length && masa > 0 ? cifra('empujePeso', empuje / (masa * GRAVEDAD_REF)) : cifra('empujePeso', null, 'no hay empuje');

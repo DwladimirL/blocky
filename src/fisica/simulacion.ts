@@ -23,9 +23,15 @@ import {
   COEF_RODADURA,
   FACTOR_AGARRE_LATERAL_TRASERO,
   PAR_FRENO_NM,
+  CN_CUERPO,
   PASO_FISICA_S,
+  RESPUESTA_CONTROL_S,
+  VELOCIDAD_EXPLOSION_COHETE_MS,
+  VELOCIDAD_GIRO_CONTROL_RAD_S,
   VELOCIDAD_VOLANTE_GRADOS_S,
 } from './constantes';
+import type { DatosCohete, OrdenVuelo } from './cohete';
+import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
 import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, parametrosDeRueda, ruedasDelanteras } from './ruedas';
 
 let listo: Promise<void> | null = null;
@@ -196,6 +202,11 @@ export class SimulacionVehiculo {
   /** Distancia entre ejes y agarre más bajo de las ruedas: topan el ángulo del volante a velocidad. */
   private distanciaEjesM: number | null = null;
   private agarreMinimo = 1;
+  /** Los propulsores, aletas y conos del vehículo, o null si no hay propulsor (un carro, por ejemplo). */
+  private cohete: DatosCohete | null = null;
+  /** Inercia del vehículo al girar sobre su eje de cabeceo (X) y de guiñada, en kg·m² (masas puntuales alrededor del centro de masa). */
+  private inerciaCabeceo = 1;
+  private inerciaGuinada = 1;
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -224,6 +235,8 @@ export class SimulacionVehiculo {
     this.origen.set(ap.posicion[0], ap.posicion[1] + elevar, ap.posicion[2]);
     this.rumbo = cuaternionDe([0, ap.rumboGrados, 0]);
     this.cdA = COEF_ARRASTRE * areaFrontalM2(caja);
+    this.cohete = datosCohete(this.grafo, this.def);
+    if (this.cohete) this.calcularInerciaDeControl(this.cohete);
 
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
     const grupos = gruposFijos(this.grafo);
@@ -414,7 +427,11 @@ export class SimulacionVehiculo {
     return { d: golpe.timeOfImpact, normal: aVec(golpe.normal), friccion: golpe.collider.friction() };
   }
 
-  avanzar(ordenes: OrdenesPiezas, reparto: RepartoEnergia): ResultadoPaso {
+  /**
+   * Un paso de física. `vuelo` trae las órdenes de cabeceo y guiñada (el contrato `ordenes` aún no las lleva: ver la entrega);
+   * sin ellas, el empuje sale recto.
+   */
+  avanzar(ordenes: OrdenesPiezas, reparto: RepartoEnergia, vuelo: readonly OrdenVuelo[] = []): ResultadoPaso {
     const avisos: AvisoFisica[] = [];
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     const fuerzas: FuerzaPieza[] = [];
@@ -612,10 +629,13 @@ export class SimulacionVehiculo {
       chasis.applyTorqueImpulse(v(arriba.multiplyScalar(-g * AYUDA_GIRO_NM_POR_KG * this.masaTotal * dt)), true);
     }
 
-    // Arrastre: ½·ρ·Cd·A·v², contra la velocidad (D-9).
+    // Cohete: empuje de cada propulsor con energía, y el aire sobre el cuerpo, los conos y las aletas.
+    if (this.cohete) this.aplicarCohete(ordenes, reparto, vuelo, cond.densidadAireKgM3, fuerzas);
+
+    // Arrastre: ½·ρ·Cd·A·v², contra la velocidad (D-9). Un cohete lo calcula aparte, por pieza (arriba).
     const vel = velChasis;
     const rapidez = rapidezChasis;
-    if (rapidez > 0.01 && this.cdA > 0) {
+    if (!this.cohete && rapidez > 0.01 && this.cdA > 0) {
       const f = vel.clone().normalize().multiplyScalar(-0.5 * cond.densidadAireKgM3 * this.cdA * rapidez * rapidez);
       chasis.applyImpulse(v(f.clone().multiplyScalar(dt)), true);
       fuerzas.push({ pieza: this.cuerpos[this.chasis]!.piezas[0]!, fuerza: [f.x, f.y, f.z], torque: [0, 0, 0], punto: aV3(com) });
@@ -630,7 +650,7 @@ export class SimulacionVehiculo {
     const nv = chasis.linvel();
     const np = chasis.worldCom();
     const rap = Math.hypot(nv.x, nv.y, nv.z);
-    if (!Number.isFinite(rap) || rap > VELOCIDAD_EXPLOSION_MS) {
+    if (!Number.isFinite(rap) || rap > (this.cohete ? VELOCIDAD_EXPLOSION_COHETE_MS : VELOCIDAD_EXPLOSION_MS)) {
       avisos.push('reaparicion-explosion');
       this.reaparecer();
     } else if (Math.hypot(np.x, np.z) > this.escenario.limites.radioM || np.y < this.escenario.limites.alturaMinM) {
@@ -642,6 +662,168 @@ export class SimulacionVehiculo {
     if (ms > PASO_FISICA_S * 1000 * 0.5) avisos.push('paso-lento');
     this.guardarPoses();
     return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(ms), avisos, ruedas: salidaRuedas };
+  }
+
+
+  /** Inercia de cabeceo y de guiñada con las piezas como masas puntuales alrededor del centro de masa (lo justo para el control arcade). */
+  private calcularInerciaDeControl(dc: DatosCohete): void {
+    const piezas = this.grafo.piezas.flatMap((p) => {
+      const d = this.def(p.tipo);
+      return d ? [{ m: masaKg(d, p), r: new Vector3(...p.posicion) }] : [];
+    });
+    const masa = piezas.reduce((s, x) => s + x.m, 0);
+    if (masa <= 0) return;
+    const centro = piezas.reduce((c, x) => c.addScaledVector(x.r, x.m), new Vector3()).divideScalar(masa);
+    const alrededor = (eje: Vector3) => piezas.reduce((s, x) => {
+      const r = x.r.clone().sub(centro);
+      return s + x.m * (r.lengthSq() - r.dot(eje) ** 2);
+    }, 0);
+    const guinada = new Vector3().crossVectors(new Vector3(1, 0, 0), dc.ejeLocal);
+    if (guinada.lengthSq() < 1e-6) guinada.set(0, 0, 1);
+    this.inerciaCabeceo = Math.max(1, alrededor(new Vector3(1, 0, 0)));
+    this.inerciaGuinada = Math.max(1, alrededor(guinada.normalize()));
+  }
+
+  /**
+   * Fuerzas del cohete en un paso (contrato `fuerzas-de-piezas`):
+   * - por propulsor: empuje en N a lo largo de su eje (girado por cabeceo y guiñada), solo con energía; `tipo: 'empuje'`;
+   * - por cono, aleta y cuerpo: arrastre del aire (½·ρ·CdA·v²) y, en las aletas y el cuerpo, la fuerza lateral que alinea el cohete
+   *   con su velocidad; `tipo: 'arrastre'`. El torque de cada fuerza sale de su brazo respecto del centro de masa.
+   * Todo se aplica como impulso en el punto de la pieza: el torque que estabiliza (o desestabiliza) sale de la física, no de un truco.
+   */
+  private aplicarCohete(ordenes: OrdenesPiezas, reparto: RepartoEnergia, vuelo: readonly OrdenVuelo[], rho: number, fuerzas: FuerzaPieza[]): void {
+    const dc = this.cohete!;
+    const dt = PASO_FISICA_S;
+    const principal = this.cuerpos[this.chasis];
+    if (!principal) return;
+    const com = aVec(principal.cuerpo.worldCom());
+    const cuerpoDe = (uid: Uid) => this.cuerpos[this.cuerpoDePieza.get(uid) ?? -1]?.cuerpo;
+    const registrar = (pieza: Uid, f: Vector3, punto: Vector3, tipo: 'empuje' | 'arrastre') => {
+      const torque = new Vector3().crossVectors(punto.clone().sub(com), f);
+      fuerzas.push({ pieza, fuerza: [f.x, f.y, f.z], torque: [torque.x, torque.y, torque.z], punto: aV3(punto), tipo });
+    };
+    const mundoDe = (cuerpo: RAPIER.RigidBody, local: Vector3) => {
+      const qr = cuerpo.rotation();
+      return local.clone().applyQuaternion(new Quaternion(qr.x, qr.y, qr.z, qr.w)).add(aVec(cuerpo.translation()));
+    };
+    const rotarA = (cuerpo: RAPIER.RigidBody, local: Vector3) => {
+      const qr = cuerpo.rotation();
+      return local.clone().applyQuaternion(new Quaternion(qr.x, qr.y, qr.z, qr.w));
+    };
+
+    // Empuje de cada propulsor: lo mandado (0 a 1), sin pasarse de lo que se pidió a la red, por la fracción que la red repartió: sin energía, 0.
+    const mando = new Map<Uid, { cabeceo: number | null; guinada: number | null }>();
+    for (const o of vuelo) {
+      const m = mando.get(o.pieza) ?? { cabeceo: null, guinada: null };
+      const i = Math.max(-1, Math.min(1, o.intensidad));
+      if (o.tipo === 'cabeceo') m.cabeceo = i;
+      else m.guinada = i;
+      mando.set(o.pieza, m);
+    }
+    const empujes = dc.propulsores.map((pr) => {
+      const orden = ordenes.ordenes.find((o) => o.pieza === pr.uid && o.tipo === 'empujar');
+      const nivel = orden ? Math.min(Math.max(0, orden.intensidad), pr.consumoW > 0 ? Math.max(0, orden.demandaW) / pr.consumoW : 0) : 0;
+      return pr.empujeN * nivel * Math.max(0, Math.min(1, reparto.fracciones[pr.uid] ?? 0));
+    });
+
+    // Control (cabeceo y guiñada), arcade: el mando pide una velocidad de giro y el empuje se orienta (hasta el tope del cardán de cada
+    // propulsor) para llevar el giro hasta ella; con el mando suelto, frena el giro. Sin empuje no hay control: el torque sale del empuje.
+    const qPrincipal = principal.cuerpo.rotation();
+    const rotacion = new Quaternion(qPrincipal.x, qPrincipal.y, qPrincipal.z, qPrincipal.w);
+    const omega = aVec(principal.cuerpo.angvel());
+    const ejeCabeceo = new Vector3(1, 0, 0).applyQuaternion(rotacion);
+    const ejeGuinada = new Vector3().crossVectors(new Vector3(1, 0, 0), dc.ejeLocal);
+    if (ejeGuinada.lengthSq() < 1e-6) ejeGuinada.set(0, 0, 1);
+    ejeGuinada.normalize().applyQuaternion(rotacion);
+    const brazos = dc.propulsores.map((pr, i) => {
+      const cuerpo = cuerpoDe(pr.uid);
+      if (!cuerpo) return 0;
+      const dir = rotarA(cuerpo, pr.dirLocal);
+      return mundoDe(cuerpo, pr.posLocal).sub(com).dot(dir); // distancia a lo largo del eje desde el centro de masa; negativa si el propulsor va detrás
+    });
+    const giro = (tipo: 'cabeceo' | 'guinada', eje: Vector3, inercia: number): number => {
+      let topeNm = 0;
+      let pedido = 0;
+      let n = 0;
+      dc.propulsores.forEach((pr, i) => {
+        const c = mando.get(pr.uid)?.[tipo];
+        if (c === null || c === undefined) return;
+        topeNm += empujes[i]! * Math.abs(brazos[i]!) * Math.sin(pr.cardanRad);
+        pedido += c;
+        n++;
+      });
+      if (n === 0 || topeNm <= 0) return 0;
+      const deseada = (pedido / n) * VELOCIDAD_GIRO_CONTROL_RAD_S;
+      const necesario = (inercia * (deseada - omega.dot(eje))) / RESPUESTA_CONTROL_S;
+      return Math.max(-1, Math.min(1, necesario / topeNm));
+    };
+    const fCabeceo = giro('cabeceo', ejeCabeceo, this.inerciaCabeceo);
+    const fGuinada = giro('guinada', ejeGuinada, this.inerciaGuinada);
+
+    dc.propulsores.forEach((pr, i) => {
+      const cuerpo = cuerpoDe(pr.uid);
+      if (!cuerpo) return;
+      const m = mando.get(pr.uid);
+      // Un propulsor detrás del centro de masa gira la nariz hacia donde empuja hacia el lado contrario; delante, al revés.
+      const signo = (brazos[i] ?? 0) <= 0 ? 1 : -1;
+      const cabeceo = m?.cabeceo === null || m?.cabeceo === undefined ? 0 : fCabeceo * signo;
+      const guinada = m?.guinada === null || m?.guinada === undefined ? 0 : fGuinada * signo;
+      const dir = rotarA(cuerpo, direccionEmpuje(pr.dirLocal, cabeceo, guinada, pr.cardanRad));
+      const f = dir.multiplyScalar(empujes[i]!);
+      const punto = mundoDe(cuerpo, pr.posLocal);
+      if (empujes[i]! > 0) cuerpo.applyImpulseAtPoint(v(f.clone().multiplyScalar(dt)), v(punto), true);
+      registrar(pr.uid, f, punto, 'empuje');
+    });
+    if (rho <= 0) return;
+
+    // Aire: contra la velocidad del punto de cada pieza. Un impulso nunca quita más cantidad de movimiento de la que lleva la velocidad.
+    const masa = this.masaTotal;
+    const aplicar = (cuerpo: RAPIER.RigidBody, pieza: Uid, f: Vector3, punto: Vector3, vRef: number) => {
+      const tope = (masa * Math.abs(vRef)) / dt;
+      if (f.length() > tope && tope > 0) f.multiplyScalar(tope / f.length());
+      cuerpo.applyImpulseAtPoint(v(f.clone().multiplyScalar(dt)), v(punto), true);
+      registrar(pieza, f, punto, 'arrastre');
+    };
+    const principalCuerpo = principal.cuerpo;
+    const eje = rotarA(principalCuerpo, dc.ejeLocal).normalize();
+    const velEnEje = (cuerpo: RAPIER.RigidBody, punto: Vector3) => {
+      const vp = aVec(cuerpo.velocityAtPoint(v(punto)));
+      return { vp, ax: vp.dot(eje) };
+    };
+
+    // Cuerpo: arrastre de frente en el centro de masa y fuerza lateral en el centro de presión (la caja del cuerpo, sin aletas).
+    const piezaCuerpo = principal.piezas[0]!;
+    {
+      const { vp, ax } = velEnEje(principalCuerpo, com);
+      const fAx = eje.clone().multiplyScalar(-0.5 * rho * cdACuerpoM2(dc) * Math.abs(ax) * ax);
+      if (cdACuerpoM2(dc) > 0) aplicar(principalCuerpo, piezaCuerpo, fAx, com, ax);
+      const cp = mundoDe(principalCuerpo, dc.cpLocal);
+      const v2 = velEnEje(principalCuerpo, cp);
+      const lat = v2.vp.clone().addScaledVector(eje, -v2.ax);
+      const vl = lat.length();
+      if (vl > 1e-3 && dc.areaLateralM2 > 0) aplicar(principalCuerpo, piezaCuerpo, lat.multiplyScalar(-0.5 * rho * CN_CUERPO * dc.areaLateralM2 * vl), cp, vl);
+      void vp;
+    }
+    for (const c of dc.conos) {
+      const cuerpo = cuerpoDe(c.uid);
+      if (!cuerpo) continue;
+      const punto = mundoDe(cuerpo, c.posLocal);
+      const { ax } = velEnEje(cuerpo, punto);
+      aplicar(cuerpo, c.uid, eje.clone().multiplyScalar(-0.5 * rho * cdAConoM2(c) * Math.abs(ax) * ax), punto, ax);
+    }
+    for (const a of dc.aletas) {
+      const cuerpo = cuerpoDe(a.uid);
+      if (!cuerpo) continue;
+      const punto = mundoDe(cuerpo, a.posLocal);
+      const normal = rotarA(cuerpo, a.normalLocal).normalize();
+      const { vp, ax } = velEnEje(cuerpo, punto);
+      // Fuerza lateral: contra la parte de la velocidad que cruza la placa, y proporcional al ángulo (como una aleta de verdad:
+      // ½·ρ·CN·A·|v|·v_n). Así, con el cohete apenas torcido, ya empuja de vuelta. Arrastre de canto: contra la parte a lo largo del eje.
+      const vn = vp.dot(normal);
+      const lateral = normal.clone().multiplyScalar(-0.5 * rho * a.cn * a.areaM2 * vp.length() * vn);
+      const canto = eje.clone().multiplyScalar(-0.5 * rho * cdAAletaM2(a) * Math.abs(ax) * ax);
+      aplicar(cuerpo, a.uid, lateral.add(canto), punto, vp.length());
+    }
   }
 
   /** Pone cada rueda de rayo donde la dejan la suspensión, la dirección y su giro (el dibujo lee estos cuerpos). */
