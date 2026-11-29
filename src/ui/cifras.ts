@@ -25,8 +25,19 @@ export function nombreCorto(nombre: string): string {
   return nombre;
 }
 
+/**
+ * Cuántos caracteres de ancho reserva el número de una cifra del HUD, para que la placa no cambie de tamaño (ni de alto en el teléfono)
+ * cuando la velocidad pasa de 99 a 100 km/h: se reserva lo que ocupa el valor más largo que puede tener. Una altitud llega a «18.731» m;
+ * una velocidad vertical a «−150,3» m/s; el resto, a tres cifras (más los decimales).
+ */
+export function anchoNumeroCh(c: Pick<Cifra, 'nombre' | 'decimales'>): number {
+  if (c.nombre.startsWith('Altitud')) return 6;
+  const decimales = c.decimales > 0 ? c.decimales + 1 : 0;
+  return (c.nombre.startsWith('Velocidad vertical') ? 4 : 3) + decimales;
+}
+
 /** Una cifra completa: nombre, valor, unidad, «≈» si es estimada, y su línea de qué la mueve (detalle progresivo). */
-export function htmlCifra(c: Cifra, opciones: { conDetalle?: boolean; clase?: string; nombreCorto?: boolean } = {}): string {
+export function htmlCifra(c: Cifra, opciones: { conDetalle?: boolean; clase?: string; nombreCorto?: boolean; anchoNumero?: number } = {}): string {
   const valor = formatear(c.valor, c.decimales);
   const estimada = c.estimada && c.valor !== null ? '<span class="bl-cifra__estimada" title="Estimada con fórmulas, sin simular">≈</span>' : '';
   const motivo = c.valor === null && c.motivo ? `<span class="bl-cifra__motivo">${escapar(c.motivo)}</span>` : '';
@@ -39,7 +50,7 @@ export function htmlCifra(c: Cifra, opciones: { conDetalle?: boolean; clase?: st
   const titulo = opciones.nombreCorto && corto !== c.nombre ? `${c.nombre}. ${c.queLaMueve}` : c.queLaMueve;
   return `<div class="bl-cifra ${opciones.clase ?? ''}" data-mueve="${escapar(c.queLaMueve)}" title="${escapar(titulo)}">
     ${nombre}
-    <span class="bl-cifra__valor">${estimada}<span class="bl-cifra__numero">${valor}</span> <span class="bl-cifra__unidad">${escapar(c.unidad)}</span></span>
+    <span class="bl-cifra__valor">${estimada}<span class="bl-cifra__numero"${opciones.anchoNumero ? ` style="min-width:${opciones.anchoNumero}ch"` : ''}>${valor}</span> <span class="bl-cifra__unidad">${escapar(c.unidad)}</span></span>
     ${motivo}${detalle}
   </div>`;
 }
