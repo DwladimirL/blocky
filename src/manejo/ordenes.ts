@@ -2,6 +2,7 @@
 import type { AccionesEntrada } from '../contratos/entrada';
 import type { OrdenesPiezas, OrdenPieza, ResultadoManejo } from '../contratos/ordenes';
 import type { AccionControl, GrafoVehiculo } from '../contratos/vehiculo';
+import { ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 
 const MOTRICES = new Set(['motor', 'propulsor']);
@@ -25,6 +26,8 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
   const ordenes: OrdenPieza[] = [];
   const tipoDe = new Map(grafo.piezas.map((p) => [p.uid, p.tipo]));
   const { ejes, botones } = acciones;
+  // Con ruedas delanteras que giran, la dirección no pide energía al motor; sin ellas el carro gira como un tanque y sí.
+  const girarComoTanque = ejes.girar !== 0 && ruedasDelanteras(grafo, def).length === 0;
   for (const c of grafo.controles) {
     const tipo = tipoDe.get(c.pieza);
     if (tipo === undefined) continue;
@@ -35,8 +38,8 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
     switch (c.accion) {
       case 'acelerar': {
         const i = ejes.acelerar * signo;
-        // Girar en el sitio también pide energía al motor (las ruedas de cada lado giran al revés).
-        const pide = Math.max(Math.abs(i), 0.6 * Math.abs(ejes.girar));
+        // Girar como tanque también pide energía al motor (las ruedas de cada lado giran al revés).
+        const pide = Math.max(Math.abs(i), girarComoTanque ? 0.6 * Math.abs(ejes.girar) : 0);
         ordenes.push({ pieza: c.pieza, tipo: 'acelerar', intensidad: i, demandaW: consumo * pide });
         break;
       }

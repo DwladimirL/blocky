@@ -33,13 +33,14 @@ const bloque: DefinicionPieza = {
 const rueda: DefinicionPieza = {
   id: 'rueda',
   nombre: 'Rueda',
-  descripcion: 'Rueda de 0,35 m de radio. Se une con bisagra y gira con el par del motor.',
+  descripcion: 'Rueda de 0,35 m de radio con suspensión. Se une con bisagra; las delanteras giran con la dirección y todas frenan.',
   categoria: 'rueda',
   masa: { modo: 'fija', kg: 15 },
   collider: { tipo: 'cilindro', radio: 0.35, alto: 0.25, eje: 'x' },
   puntosUnion: [{ id: 'eje', posicion: [0.125, 0, 0], normal: [1, 0, 0], tipos: ['bisagra'] }],
   stats: [
-    { clave: 'radio', nombre: 'Radio', valor: 0.35, unidad: 'm' },
+    { clave: 'rigidez', nombre: 'Rigidez de suspensión', valor: 30000, unidad: 'N/m' },
+    { clave: 'recorrido', nombre: 'Recorrido de suspensión', valor: 0.2, unidad: 'm' },
     { clave: 'agarre', nombre: 'Agarre', valor: 1.1, unidad: 'μ' },
   ],
   energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },

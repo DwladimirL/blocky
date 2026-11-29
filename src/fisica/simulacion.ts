@@ -3,16 +3,30 @@
 // El taller y la prueba son mundos separados (D-11): esta clase nunca toca el grafo que recibe.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
+import { esParametrica, medidasForma, parametrosEfectivos, verticesTronco } from '../catalogo/parametricas/forma';
+import type { DefinicionPieza } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { RepartoEnergia } from '../contratos/energia';
 import type { AvisoFisica, EstadoCuerpo, EstadoFisico, FuerzaPieza, Contacto, Telemetria } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas } from '../contratos/ordenes';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { condicionesEn } from '../mundo/escenarios';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, masaKg, puntosEnVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
-import { areaFrontalM2, COEF_ARRASTRE, PASO_FISICA_S } from './constantes';
+import {
+  ALTURA_FUERZA_LATERAL,
+  ALTURA_FUERZA_LONGITUDINAL,
+  AMORTIGUAMIENTO_RELATIVO,
+  areaFrontalM2,
+  COEF_ARRASTRE,
+  COEF_RODADURA,
+  FACTOR_AGARRE_LATERAL_TRASERO,
+  PAR_FRENO_NM,
+  PASO_FISICA_S,
+  VELOCIDAD_VOLANTE_GRADOS_S,
+} from './constantes';
+import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, parametrosDeRueda, ruedasDelanteras } from './ruedas';
 
 let listo: Promise<void> | null = null;
 
@@ -27,23 +41,71 @@ const GRUPO_MUNDO = (0x0001 << 16) | 0xffff;
 const GRUPO_VEHICULO = (0x0002 << 16) | 0x0001;
 
 const VELOCIDAD_EXPLOSION_MS = 150;
+// Sin ruedas delanteras que giren, el carro gira como un tanque: par distinto a cada lado y una ayuda de guiñada.
 const AYUDA_GIRO_NM_POR_KG = 2.2;
 const DIFERENCIAL_GIRO = 0.6;
-const PAR_FRENO_NM = 700;
+const AGARRE_LATERAL_SIN_DIRECCION = 0.35;
+const ARRIBA = new Vector3(0, 1, 0);
+// Grupos de los rayos de las ruedas: ven solo el mundo, nunca al vehículo.
+const GRUPO_RAYO = (0x0004 << 16) | 0x0001;
 
 export interface Pose {
   posicion: Vector3;
   rotacion: Quaternion;
 }
 
+/** Fuerzas de una rueda en un paso, en N: lo que verifican las pruebas del contrato `fuerzas-de-piezas` (solo carro). */
+export interface FuerzasRueda {
+  pieza: Uid;
+  /** true si el rayo de la rueda toca el suelo. */
+  enSuelo: boolean;
+  /** Carga que el resorte y el amortiguador ponen sobre el chasis, hacia arriba del vehículo. */
+  suspensionN: number;
+  /** Tracción a lo largo de la rueda (positiva = hacia adelante). */
+  traccionN: number;
+  /** Freno (opuesto a la velocidad). */
+  frenoN: number;
+  /** Agarre lateral del neumático (positiva = hacia la izquierda de la rueda). */
+  lateralN: number;
+  /** Resistencia a la rodadura (opuesta a la velocidad). No sale en `fuerzas` del estado: es de unos pocos N. */
+  rodaduraN: number;
+  /** Cuánto se comprime el resorte, en m (0 = extendido del todo). */
+  compresionM: number;
+  /** Ángulo de la rueda respecto del chasis, en grados (positivo = hacia la izquierda). */
+  anguloGiroGrados: number;
+  /** true si el neumático llegó a su tope de agarre. */
+  derrapa: boolean;
+}
+
+/** Qué fuerza es cada entrada de `fuerzas` por rueda, en orden: suspensión, tracción, freno, lateral. */
+export const ORDEN_FUERZAS_RUEDA = ['suspension', 'traccion', 'freno', 'lateral'] as const;
+
 interface RuedaFisica {
   uid: Uid;
+  /** Cuerpo de la rueda (cinemático: se coloca cada paso desde la suspensión y el giro). */
   cuerpo: number;
+  /** Cuerpo al que se une la rueda y que recibe sus fuerzas. */
   chasis: number;
   /** Eje de giro en el marco del vehículo, con el sentido que empuja hacia +Z. */
   eje: Vector3;
   lado: number;
   radio: number;
+  /** Centro de la rueda en el marco del vehículo (donde el taller la dibuja). */
+  posLocal: Vector3;
+  rigidez: number;
+  recorrido: number;
+  amort: number;
+  mu: number;
+  masaRuedaKg: number;
+  /** Compresión del resorte con el carro quieto: la rueda está en `posLocal` cuando se comprime esto. */
+  compresionReposo: number;
+  delantera: boolean;
+  // Estado entre pasos.
+  compresion: number;
+  contacto: boolean;
+  volanteRad: number;
+  giroRad: number;
+  omega: number;
 }
 
 interface CuerpoArmado {
@@ -57,6 +119,8 @@ export interface ResultadoPaso {
   estado: EstadoFisico;
   telemetria: Telemetria;
   avisos: AvisoFisica[];
+  /** Fuerzas de cada rueda de este paso (vacío si el carro no tiene ruedas con rayo). */
+  ruedas: FuerzasRueda[];
 }
 
 function v(x: Vec3 | Vector3): RAPIER.Vector3 {
@@ -67,7 +131,11 @@ function aV3(r: { x: number; y: number; z: number }): Vec3 {
   return [r.x, r.y, r.z];
 }
 
-/** Agrupa piezas por uniones fijas (union-find). */
+function aVec(r: { x: number; y: number; z: number }): Vector3 {
+  return new Vector3(r.x, r.y, r.z);
+}
+
+/** Agrupa piezas por uniones fijas y por soldadura (union-find): cada grupo es un solo cuerpo. */
 function gruposFijos(grafo: GrafoVehiculo): Uid[][] {
   const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
   const raiz = (x: Uid): Uid => {
@@ -78,12 +146,34 @@ function gruposFijos(grafo: GrafoVehiculo): Uid[][] {
     if (u.tipo !== 'fija' || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
     padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
   }
+  // Las piezas con el mismo `soldadura` van en un solo cuerpo aunque el plano no traiga todas sus uniones fijas (D-25).
+  const primeraDeSoldadura = new Map<string, Uid>();
+  for (const p of grafo.piezas) {
+    if (!p.soldadura) continue;
+    const primera = primeraDeSoldadura.get(p.soldadura);
+    if (primera === undefined) primeraDeSoldadura.set(p.soldadura, p.uid);
+    else padre.set(raiz(p.uid), raiz(primera));
+  }
   const grupos = new Map<Uid, Uid[]>();
   for (const p of grafo.piezas) {
     const r = raiz(p.uid);
     grupos.set(r, [...(grupos.get(r) ?? []), p.uid]);
   }
   return [...grupos.values()];
+}
+
+/**
+ * El collider de una pieza con forma de caja. Con ahusado es el casco convexo del tronco (`verticesTronco`), no el cubo que
+ * lo envuelve: así una pieza apoyada sobre su punta cae y no queda flotando sobre un cubo invisible (D-25). La escala ya viene
+ * en `medidas`. Si el casco no se puede armar, cae al cubo.
+ */
+function colliderDeCaja(d: DefinicionPieza, p: PiezaColocada, medidas: Vec3): RAPIER.ColliderDesc {
+  const cubo = () => RAPIER.ColliderDesc.cuboid(medidas[0] / 2, medidas[1] / 2, medidas[2] / 2);
+  if (!esParametrica(d)) return cubo();
+  const par = parametrosEfectivos(d, p.parametros);
+  if (par.ahusado <= 0) return cubo();
+  const vertices = verticesTronco(medidasForma(d, par), par.ahusado);
+  return RAPIER.ColliderDesc.convexHull(new Float32Array(vertices.flat())) ?? cubo();
 }
 
 export class SimulacionVehiculo {
@@ -100,8 +190,12 @@ export class SimulacionVehiculo {
   private origen = new Vector3();
   private rumbo = new Quaternion();
   private previas = new Map<number, Pose>();
-  private ruedaEnSuelo = new Map<Uid, boolean>();
   private actuales = new Map<number, Pose>();
+  /** true si alguna rueda delantera tiene orden de girar: entonces se gira con la dirección y no como tanque. */
+  private conDireccion = false;
+  /** Distancia entre ejes y agarre más bajo de las ruedas: topan el ángulo del volante a velocidad. */
+  private distanciaEjesM: number | null = null;
+  private agarreMinimo = 1;
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -132,16 +226,32 @@ export class SimulacionVehiculo {
     this.cdA = COEF_ARRASTRE * areaFrontalM2(caja);
 
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
+    const grupos = gruposFijos(this.grafo);
+    const grupoDe = new Map<Uid, number>();
+    grupos.forEach((g, i) => g.forEach((uid) => grupoDe.set(uid, i)));
+
+    // Una rueda sola, unida con bisagra a otro cuerpo, no es un cuerpo con collider: es una rueda de rayo (suspensión y agarre).
+    // Una rueda suelta, sin unión, queda como cualquier otra pieza.
+    const ruedaDeRayo = new Set<Uid>();
+    for (const g of grupos) {
+      const uid = g[0]!;
+      if (g.length !== 1 || this.def(porUid.get(uid)!.tipo)?.categoria !== 'rueda') continue;
+      const u = this.grafo.uniones.find((x) => x.tipo === 'bisagra' && (x.a.pieza === uid || x.b.pieza === uid));
+      const otro = u && (u.a.pieza === uid ? u.b.pieza : u.a.pieza);
+      if (otro !== undefined && grupoDe.has(otro) && grupoDe.get(otro) !== grupoDe.get(uid)) ruedaDeRayo.add(uid);
+    }
+
     let id = 0;
     let masaMayor = -1;
     this.masaTotal = 0;
-    for (const grupo of gruposFijos(this.grafo)) {
-      const desc = RAPIER.RigidBodyDesc.dynamic()
+    for (const grupo of grupos) {
+      const esRayo = grupo.length === 1 && ruedaDeRayo.has(grupo[0]!);
+      const desc = (esRayo ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic())
         .setTranslation(this.origen.x, this.origen.y, this.origen.z)
         .setRotation({ x: this.rumbo.x, y: this.rumbo.y, z: this.rumbo.z, w: this.rumbo.w })
         .setAngularDamping(0.05)
         .setLinearDamping(0)
-        .setCcdEnabled(true);
+        .setCcdEnabled(!esRayo);
       const cuerpo = this.mundo.createRigidBody(desc);
       const colliders: RAPIER.Collider[] = [];
       let masaGrupo = 0;
@@ -149,10 +259,12 @@ export class SimulacionVehiculo {
         const p = porUid.get(uid)!;
         const d = this.def(p.tipo);
         if (!d) continue;
+        this.cuerpoDePieza.set(uid, id);
+        if (esRayo) continue;
         const c = colliderEscalado(d, p);
         const qp = cuaternionDe(p.rotacion);
         let cd: RAPIER.ColliderDesc;
-        if (c.tipo === 'caja') cd = RAPIER.ColliderDesc.cuboid(c.medidas[0] / 2, c.medidas[1] / 2, c.medidas[2] / 2);
+        if (c.tipo === 'caja') cd = colliderDeCaja(d, p, c.medidas);
         else if (c.tipo === 'esfera') cd = RAPIER.ColliderDesc.ball(c.radio);
         else {
           cd = RAPIER.ColliderDesc.roundCylinder(c.alto / 2 - 0.03, c.radio - 0.03, 0.03);
@@ -172,7 +284,6 @@ export class SimulacionVehiculo {
           .setRestitution(0)
           .setCollisionGroups(GRUPO_VEHICULO);
         colliders.push(this.mundo.createCollider(cd, cuerpo));
-        this.cuerpoDePieza.set(uid, id);
       }
       this.masaTotal += masaGrupo;
       if (masaGrupo > masaMayor) {
@@ -183,9 +294,9 @@ export class SimulacionVehiculo {
       id++;
     }
 
-    // Bisagras entre cuerpos distintos.
+    // Bisagras entre cuerpos distintos (las ruedas de rayo no llevan: su giro lo da el modelo de rueda).
     for (const u of this.grafo.uniones) {
-      if (u.tipo !== 'bisagra') continue;
+      if (u.tipo !== 'bisagra' || ruedaDeRayo.has(u.a.pieza) || ruedaDeRayo.has(u.b.pieza)) continue;
       const ca = this.cuerpoDePieza.get(u.a.pieza);
       const cb = this.cuerpoDePieza.get(u.b.pieza);
       if (ca === undefined || cb === undefined || ca === cb) continue;
@@ -198,31 +309,60 @@ export class SimulacionVehiculo {
       this.mundo.createImpulseJoint(datos, this.cuerpos[ca]!.cuerpo, this.cuerpos[cb]!.cuerpo, true);
     }
 
-    // Ruedas: su eje y su lado respecto del centro de masa.
-    const centro = this.cuerpos[this.chasis]?.cuerpo.worldCom();
-    const centroLocal = centro ? new Vector3(centro.x, centro.y, centro.z).sub(this.origen).applyQuaternion(this.rumbo.clone().invert()) : new Vector3();
+    // Ruedas de rayo: la masa de cada una se suma al cuerpo donde se apoya (su collider no choca con nada).
+    const apoyoDe = (uid: Uid): { otro: Uid; punto: string } => {
+      const u = this.grafo.uniones.find((x) => x.tipo === 'bisagra' && (x.a.pieza === uid || x.b.pieza === uid))!;
+      return u.a.pieza === uid ? { otro: u.b.pieza, punto: u.a.punto } : { otro: u.a.pieza, punto: u.b.punto };
+    };
     for (const p of this.grafo.piezas) {
-      const d = this.def(p.tipo);
-      if (!d || d.categoria !== 'rueda') continue;
-      const cuerpo = this.cuerpoDePieza.get(p.uid);
-      const u = this.grafo.uniones.find((x) => x.tipo === 'bisagra' && (x.a.pieza === p.uid || x.b.pieza === p.uid));
-      if (cuerpo === undefined || !u) continue;
-      const otro = u.a.pieza === p.uid ? u.b.pieza : u.a.pieza;
-      const chasis = this.cuerpoDePieza.get(otro);
-      if (chasis === undefined) continue;
-      const pr = puntosEnVehiculo(d, p).find((x) => x.id === (u.a.pieza === p.uid ? u.a.punto : u.b.punto));
+      if (!ruedaDeRayo.has(p.uid)) continue;
+      const mRueda = masaKg(this.def(p.tipo)!, p);
+      this.mundo.createCollider(
+        RAPIER.ColliderDesc.ball(0.01).setTranslation(...p.posicion).setMass(mRueda).setCollisionGroups(0),
+        this.cuerpos[this.cuerpoDePieza.get(apoyoDe(p.uid).otro)!]!.cuerpo,
+      );
+      this.masaTotal += mRueda;
+    }
+
+    // Parámetros de cada rueda: eje, lado, suspensión y agarre.
+    const centro = centroDeMasa(this.grafo, this.def);
+    const delanteras = new Set(ruedasDelanteras(this.grafo, this.def));
+    this.conDireccion = delanteras.size > 0;
+    this.distanciaEjesM = distanciaEntreEjesM(this.grafo, this.def);
+    this.agarreMinimo = Math.min(1e9, ...[...ruedaDeRayo].map((u) => parametrosDeRueda(this.def, this.grafo, u)?.agarreMu ?? 1));
+    const nRuedas = Math.max(1, ruedaDeRayo.size);
+    const masaPorRueda = this.masaTotal / nRuedas;
+    for (const p of this.grafo.piezas) {
+      if (!ruedaDeRayo.has(p.uid)) continue;
+      const d = this.def(p.tipo)!;
+      const par = parametrosDeRueda(this.def, this.grafo, p.uid)!;
+      const { otro, punto } = apoyoDe(p.uid);
+      const pr = puntosEnVehiculo(d, p).find((x) => x.id === punto);
       if (!pr) continue;
       const eje = pr.normal.clone();
       // Adelante = eje × Y; si apunta hacia −Z, se invierte el eje.
-      if (new Vector3().crossVectors(eje, new Vector3(0, 1, 0)).z < 0) eje.negate();
-      const c = colliderEscalado(d, p);
+      if (new Vector3().crossVectors(eje, ARRIBA).z < 0) eje.negate();
+      const reposo = Math.min(Math.max((masaPorRueda * GRAVEDAD_REF) / par.rigidezNm, 0.1 * par.recorridoM), 0.85 * par.recorridoM);
       this.ruedas.push({
         uid: p.uid,
-        cuerpo,
-        chasis,
+        cuerpo: this.cuerpoDePieza.get(p.uid)!,
+        chasis: this.cuerpoDePieza.get(otro)!,
         eje,
-        lado: Math.sign(p.posicion[0] - centroLocal.x) || 0,
-        radio: c.tipo === 'cilindro' ? c.radio : 0.3,
+        lado: Math.sign(p.posicion[0] - centro.x) || 0,
+        radio: par.radioM,
+        posLocal: new Vector3(...p.posicion),
+        rigidez: par.rigidezNm,
+        recorrido: par.recorridoM,
+        amort: amortiguamientoNsm(par.rigidezNm, masaPorRueda, AMORTIGUAMIENTO_RELATIVO),
+        mu: par.agarreMu,
+        masaRuedaKg: masaPorRueda,
+        compresionReposo: reposo,
+        delantera: delanteras.has(p.uid),
+        compresion: reposo,
+        contacto: false,
+        volanteRad: 0,
+        giroRad: 0,
+        omega: 0,
       });
     }
     this.guardarPoses(true);
@@ -261,7 +401,17 @@ export class SimulacionVehiculo {
     this.cuerpos = [];
     this.cuerpoDePieza.clear();
     this.ruedas = [];
+    this.velAnterior.set(0, 0, 0);
+    this.aceleracionG = 0;
     this.armarVehiculo();
+  }
+
+  /** Un rayo hacia abajo del vehículo desde el anclaje de la rueda: distancia, normal y fricción del suelo. */
+  private rayoDeRueda(r: RuedaFisica, origen: Vector3, abajo: Vector3): { d: number; normal: Vector3; friccion: number } | null {
+    const rayo = new RAPIER.Ray(v(origen), v(abajo));
+    const golpe = this.mundo.castRayAndGetNormal(rayo, r.recorrido + r.radio, true, undefined, GRUPO_RAYO);
+    if (!golpe) return null;
+    return { d: golpe.timeOfImpact, normal: aVec(golpe.normal), friccion: golpe.collider.friction() };
   }
 
   avanzar(ordenes: OrdenesPiezas, reparto: RepartoEnergia): ResultadoPaso {
@@ -269,11 +419,13 @@ export class SimulacionVehiculo {
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     const fuerzas: FuerzaPieza[] = [];
     const contactos: Contacto[] = [];
-    if (!chasis) return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(0), avisos };
+    const salidaRuedas: FuerzasRueda[] = [];
+    if (!chasis) return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(0), avisos, ruedas: salidaRuedas };
 
     const com = chasis.worldCom();
     const cond = condicionesEn(this.escenario, com.y);
     this.mundo.gravity = new RAPIER.Vector3(0, -cond.gravedadMs2, 0);
+    const dt = PASO_FISICA_S;
 
     // Potencia y par disponibles: suma de motores, según lo que pidieron y lo que les dio la red.
     let potencia = 0;
@@ -294,71 +446,178 @@ export class SimulacionVehiculo {
       if (rpm) omegaMax = Math.min(omegaMax, (rpm * 2 * Math.PI) / 60);
     }
 
-    const rotChasis = chasis.rotation();
-    const qChasis = new Quaternion(rotChasis.x, rotChasis.y, rotChasis.z, rotChasis.w);
+    const velChasis = aVec(chasis.linvel());
+    const rapidezChasis = velChasis.length();
     const motrices = this.ruedas.filter((r) => ordenesDe.get(r.uid)?.has('acelerar'));
     const n = Math.max(1, motrices.length);
+    const paso = (VELOCIDAD_VOLANTE_GRADOS_S * Math.PI) / 180 * dt;
     let girarTotal = 0;
+    let algunaEnSuelo = false;
+    const impulsos: { cuerpo: RAPIER.RigidBody; impulso: Vector3; punto: Vector3 }[] = [];
+
+    // Pasada 1: dirección, rayo y carga de cada rueda, con la velocidad del inicio del paso.
+    interface Contacto1 {
+      r: RuedaFisica;
+      cuerpoApoyo: RAPIER.RigidBody;
+      salida: FuerzasRueda;
+      arriba: Vector3;
+      punto: Vector3;
+      normal: Vector3;
+      friccion: number;
+      adelante: Vector3;
+      izquierda: Vector3;
+      vAdelante: number;
+      vLateral: number;
+      carga: number;
+      frenar: number;
+      girar: number;
+      mando: number;
+    }
+    const enContacto: Contacto1[] = [];
     for (const r of this.ruedas) {
-      const cuerpo = this.cuerpos[r.cuerpo]?.cuerpo;
-      if (!cuerpo) continue;
+      const cuerpoApoyo = this.cuerpos[r.chasis]?.cuerpo;
+      if (!cuerpoApoyo) continue;
       const o = ordenesDe.get(r.uid);
       const acel = o?.get('acelerar') ?? 0;
       const girar = o?.get('girar') ?? 0;
       const frenar = o?.get('frenar') ?? 0;
       girarTotal += girar;
-      const ejeMundo = r.eje.clone().applyQuaternion(qChasis);
-      const w = cuerpo.angvel();
-      const wc = chasis.angvel();
-      const omega = (w.x - wc.x) * ejeMundo.x + (w.y - wc.y) * ejeMundo.y + (w.z - wc.z) * ejeMundo.z;
-      let mando = Math.max(-1, Math.min(1, acel + girar * DIFERENCIAL_GIRO * r.lado));
-      if (Math.abs(omega) >= omegaMax && Math.sign(omega) === Math.sign(mando)) mando = 0;
-      let torque = 0;
-      if (mando !== 0 && potencia > 0) {
-        const porRueda = Math.min(par / n, potencia / n / Math.max(Math.abs(omega), 1));
-        torque = Math.sign(mando) * Math.abs(mando) * porRueda;
+
+      // Dirección: las ruedas delanteras giran hasta un ángulo que baja con la velocidad.
+      const objetivo = this.conDireccion && r.delantera ? (-girar * anguloGiroEfectivoGrados(rapidezChasis, this.distanciaEjesM, this.agarreMinimo) * Math.PI) / 180 : 0;
+      r.volanteRad += Math.max(-paso, Math.min(paso, objetivo - r.volanteRad));
+
+      const t = aVec(cuerpoApoyo.translation());
+      const qr = cuerpoApoyo.rotation();
+      const q = new Quaternion(qr.x, qr.y, qr.z, qr.w);
+      const arriba = ARRIBA.clone().applyQuaternion(q);
+      // El anclaje está arriba del recorrido: con la compresión de reposo, la rueda queda donde el taller la dibuja.
+      const ancla = r.posLocal.clone().addScaledVector(ARRIBA, r.recorrido - r.compresionReposo).applyQuaternion(q).add(t);
+      const golpe = this.rayoDeRueda(r, ancla, arriba.clone().negate());
+      const compresion = golpe ? r.recorrido + r.radio - golpe.d : 0;
+      const contacto = !!golpe && compresion > 0;
+      const velCompresion = contacto && r.contacto ? Math.max(-3, Math.min(3, (compresion - r.compresion) / dt)) : 0;
+
+      const salida: FuerzasRueda = {
+        pieza: r.uid,
+        enSuelo: contacto,
+        suspensionN: 0,
+        traccionN: 0,
+        frenoN: 0,
+        lateralN: 0,
+        rodaduraN: 0,
+        compresionM: Math.max(0, Math.min(r.recorrido, contacto ? compresion : 0)),
+        anguloGiroGrados: (r.volanteRad * 180) / Math.PI,
+        derrapa: false,
+      };
+      salidaRuedas.push(salida);
+
+      if (contacto && golpe) {
+        algunaEnSuelo = true;
+        const punto = ancla.clone().addScaledVector(arriba, -golpe.d);
+        const carga = fuerzaSuspensionN(compresion, velCompresion, r.recorrido, r.rigidez, r.amort);
+        salida.suspensionN = carga;
+
+        // Direcciones en el plano del suelo: adelante (con el giro de la rueda) y a la izquierda.
+        const adelanteChasis = new Vector3(0, 0, 1).applyAxisAngle(ARRIBA, r.volanteRad).applyQuaternion(q);
+        const adelante = adelanteChasis.clone().addScaledVector(golpe.normal, -adelanteChasis.dot(golpe.normal));
+        if (adelante.lengthSq() < 1e-6) adelante.set(0, 0, 1).applyQuaternion(q);
+        adelante.normalize();
+        const izquierda = new Vector3().crossVectors(golpe.normal, adelante).normalize();
+        const vPunto = aVec(cuerpoApoyo.velocityAtPoint(v(punto)));
+        const vAdelante = vPunto.dot(adelante);
+        r.omega = vAdelante / r.radio;
+        let mando = Math.max(-1, Math.min(1, acel + (this.conDireccion ? 0 : girar * DIFERENCIAL_GIRO * r.lado)));
+        if (Math.abs(r.omega) >= omegaMax && Math.sign(r.omega) === Math.sign(mando)) mando = 0;
+        enContacto.push({ r, cuerpoApoyo, salida, arriba, punto, normal: golpe.normal, friccion: golpe.friccion, adelante, izquierda, vAdelante, vLateral: vPunto.dot(izquierda), carga, frenar, girar, mando });
+        contactos.push({ cuerpo: r.cuerpo, punto: aV3(punto), normal: [golpe.normal.x, golpe.normal.y, golpe.normal.z] });
+        r.compresion = compresion;
+      } else {
+        // En el aire la rueda gira con el motor y se frena sola; el resorte se estira.
+        const inercia = 0.5 * 15 * r.radio * r.radio;
+        const mando = Math.max(-1, Math.min(1, acel));
+        if (mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax) r.omega += ((Math.sign(mando) * Math.min(par / n, 1e9)) / inercia) * dt * Math.abs(mando);
+        r.omega *= 1 - Math.min(1, (0.5 + 8 * Math.max(0, frenar)) * dt);
+        r.compresion = 0;
+        for (const tipo of ORDEN_FUERZAS_RUEDA) fuerzas.push({ pieza: r.uid, fuerza: [0, 0, 0], torque: [0, 0, 0], punto: aV3(ancla), tipo });
       }
-      if (frenar > 0) torque += -Math.sign(omega) * Math.min(PAR_FRENO_NM * frenar, Math.abs(omega) * 40);
-      if (torque !== 0) {
-        const t = ejeMundo.clone().multiplyScalar(torque * PASO_FISICA_S);
-        cuerpo.applyTorqueImpulse(v(t), true);
-        // Reacción en el chasis solo en el aire: sin ella, girar las ruedas en el aire haría rotar todo el vehículo.
-        // En el suelo se omite (arcade): evita caballitos que el jugador no pidió.
-        if (!this.ruedaEnSuelo.get(r.uid)) this.cuerpos[r.chasis]?.cuerpo.applyTorqueImpulse(v(t.clone().negate()), true);
-        const pc = cuerpo.translation();
-        fuerzas.push({ pieza: r.uid, fuerza: [0, 0, 0], torque: [ejeMundo.x * torque, ejeMundo.y * torque, ejeMundo.z * torque], punto: aV3(pc) });
-      }
-      const antes = contactos.length;
-      for (const col of this.cuerpos[r.cuerpo]!.colliders) {
-        this.mundo.contactPairsWith(col, (otro) => {
-          if (otro.parent() !== null) return;
-          this.mundo.contactPair(col, otro, (m) => {
-            if (m.numContacts() === 0) return;
-            const nr = m.normal();
-            const t = cuerpo.translation();
-            contactos.push({ cuerpo: r.cuerpo, punto: [t.x, t.y - r.radio, t.z], normal: [nr.x, nr.y, nr.z] });
-          });
-        });
-      }
-      this.ruedaEnSuelo.set(r.uid, contactos.length > antes);
+      r.contacto = contacto;
+      r.giroRad += r.omega * dt;
     }
 
-    // Ayuda de giro (arcade): un torque de guiñada en el chasis, solo con alguna rueda en el suelo.
-    const enSuelo = contactos.length > 0;
-    if (enSuelo && girarTotal !== 0 && this.ruedas.length > 0) {
+    // Tracción: lo que pide el motor a cada rueda (par y potencia repartidos en partes iguales)...
+    const pedida = new Map<Uid, number>();
+    let pedidaTotal = 0;
+    let cargaMotriz = 0;
+    for (const c of enContacto) {
+      let f = 0;
+      if (c.mando !== 0 && potencia > 0) {
+        const porRueda = Math.min(par / n, potencia / n / Math.max(Math.abs(c.r.omega), 1));
+        f = (Math.sign(c.mando) * Math.abs(c.mando) * porRueda) / c.r.radio;
+      }
+      pedida.set(c.r.uid, f);
+      pedidaTotal += f;
+      if (f !== 0) cargaMotriz += c.carga;
+    }
+
+    // Pasada 2: fuerzas del neumático. Con dirección, la tracción total se reparte según la carga de cada rueda (así un carro
+    // con el peso descentrado no se va de lado al acelerar); como tanque, cada rueda recibe lo suyo (par distinto a cada lado).
+    for (const c of enContacto) {
+      const { r, cuerpoApoyo, salida, arriba, punto, adelante, izquierda } = c;
+      const propia = pedida.get(r.uid) ?? 0;
+      const traccionPedida = this.conDireccion && cargaMotriz > 0 && propia !== 0 ? (pedidaTotal * c.carga) / cargaMotriz : propia;
+      const f = fuerzasNeumatico({
+        vAdelanteMs: c.vAdelante,
+        vLateralMs: c.vLateral,
+        cargaN: c.carga,
+        mu: r.mu * c.friccion,
+        factorLateral: this.conDireccion && !r.delantera ? FACTOR_AGARRE_LATERAL_TRASERO : 1,
+        traccionPedidaN: traccionPedida,
+        frenoPedidoN: (PAR_FRENO_NM / r.radio) * Math.max(0, Math.min(1, c.frenar)),
+        masaRuedaKg: r.masaRuedaKg,
+        dt,
+        rodadura: COEF_RODADURA,
+      });
+      salida.traccionN = f.traccionN;
+      salida.frenoN = f.frenoN;
+      salida.rodaduraN = f.rodaduraN;
+      salida.lateralN = f.lateralN * (this.conDireccion || c.girar === 0 ? 1 : AGARRE_LATERAL_SIN_DIRECCION);
+      salida.derrapa = f.derrapa;
+
+      // Las fuerzas del neumático actúan a la altura del centro de masa (un poco menos las laterales): sin cabeceo exagerado.
+      const cm = aVec(cuerpoApoyo.worldCom());
+      const altura = Math.max(0, cm.clone().sub(punto).dot(arriba));
+      const puntoLong = punto.clone().addScaledVector(arriba, altura * ALTURA_FUERZA_LONGITUDINAL);
+      const puntoLat = punto.clone().addScaledVector(arriba, altura * ALTURA_FUERZA_LATERAL);
+      const fLong = adelante.clone().multiplyScalar(f.traccionN + f.frenoN + f.rodaduraN);
+      const fLat = izquierda.clone().multiplyScalar(salida.lateralN);
+      const fSusp = arriba.clone().multiplyScalar(c.carga);
+      // Los impulsos se aplican al terminar con todas las ruedas: cada una ve la velocidad del inicio del paso, no la que dejó la anterior.
+      impulsos.push(
+        { cuerpo: cuerpoApoyo, impulso: fSusp.clone().multiplyScalar(dt), punto },
+        { cuerpo: cuerpoApoyo, impulso: fLong.clone().multiplyScalar(dt), punto: puntoLong },
+        { cuerpo: cuerpoApoyo, impulso: fLat.clone().multiplyScalar(dt), punto: puntoLat },
+      );
+      const en = (vec: Vector3, tipo: NonNullable<FuerzaPieza['tipo']>): FuerzaPieza => ({ pieza: r.uid, fuerza: [vec.x, vec.y, vec.z], torque: [0, 0, 0], punto: aV3(punto), tipo });
+      fuerzas.push(en(fSusp, 'suspension'), en(adelante.clone().multiplyScalar(f.traccionN), 'traccion'), en(adelante.clone().multiplyScalar(f.frenoN), 'freno'), en(fLat, 'lateral'));
+    }
+
+    for (const i of impulsos) i.cuerpo.applyImpulseAtPoint(v(i.impulso), v(i.punto), true);
+
+    // Sin ruedas delanteras que giren, el carro gira como un tanque: un torque de guiñada ayuda al par distinto de cada lado.
+    if (!this.conDireccion && algunaEnSuelo && girarTotal !== 0 && this.ruedas.length > 0) {
       const g = girarTotal / this.ruedas.length;
-      const arriba = new Vector3(0, 1, 0).applyQuaternion(qChasis);
-      const t = arriba.multiplyScalar(-g * AYUDA_GIRO_NM_POR_KG * this.masaTotal * PASO_FISICA_S);
-      chasis.applyTorqueImpulse(v(t), true);
+      const rot = chasis.rotation();
+      const arriba = ARRIBA.clone().applyQuaternion(new Quaternion(rot.x, rot.y, rot.z, rot.w));
+      chasis.applyTorqueImpulse(v(arriba.multiplyScalar(-g * AYUDA_GIRO_NM_POR_KG * this.masaTotal * dt)), true);
     }
 
     // Arrastre: ½·ρ·Cd·A·v², contra la velocidad (D-9).
-    const lv = chasis.linvel();
-    const vel = new Vector3(lv.x, lv.y, lv.z);
-    const rapidez = vel.length();
+    const vel = velChasis;
+    const rapidez = rapidezChasis;
     if (rapidez > 0.01 && this.cdA > 0) {
       const f = vel.clone().normalize().multiplyScalar(-0.5 * cond.densidadAireKgM3 * this.cdA * rapidez * rapidez);
-      chasis.applyImpulse(v(f.clone().multiplyScalar(PASO_FISICA_S)), true);
+      chasis.applyImpulse(v(f.clone().multiplyScalar(dt)), true);
       fuerzas.push({ pieza: this.cuerpos[this.chasis]!.piezas[0]!, fuerza: [f.x, f.y, f.z], torque: [0, 0, 0], punto: aV3(com) });
     }
 
@@ -377,10 +636,32 @@ export class SimulacionVehiculo {
     } else if (Math.hypot(np.x, np.z) > this.escenario.limites.radioM || np.y < this.escenario.limites.alturaMinM) {
       avisos.push('reaparicion-borde');
       this.reaparecer();
+    } else {
+      this.colocarRuedas();
     }
     if (ms > PASO_FISICA_S * 1000 * 0.5) avisos.push('paso-lento');
     this.guardarPoses();
-    return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(ms), avisos };
+    return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(ms), avisos, ruedas: salidaRuedas };
+  }
+
+  /** Pone cada rueda de rayo donde la dejan la suspensión, la dirección y su giro (el dibujo lee estos cuerpos). */
+  private colocarRuedas(): void {
+    for (const r of this.ruedas) {
+      const apoyo = this.cuerpos[r.chasis]?.cuerpo;
+      const rueda = this.cuerpos[r.cuerpo]?.cuerpo;
+      if (!apoyo || !rueda) continue;
+      const t = aVec(apoyo.translation());
+      const qr = apoyo.rotation();
+      const qApoyo = new Quaternion(qr.x, qr.y, qr.z, qr.w);
+      const centro = r.posLocal.clone().addScaledVector(ARRIBA, r.compresion - r.compresionReposo).applyQuaternion(qApoyo).add(t);
+      const qRueda = qApoyo
+        .clone()
+        .multiply(new Quaternion().setFromAxisAngle(ARRIBA, r.volanteRad))
+        .multiply(new Quaternion().setFromAxisAngle(r.eje, r.giroRad));
+      const origen = centro.sub(r.posLocal.clone().applyQuaternion(qRueda));
+      rueda.setTranslation(v(origen), false);
+      rueda.setRotation({ x: qRueda.x, y: qRueda.y, z: qRueda.z, w: qRueda.w }, false);
+    }
   }
 
   private estado(fuerzas: FuerzaPieza[], contactos: Contacto[]): EstadoFisico {

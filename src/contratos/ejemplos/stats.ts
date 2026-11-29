@@ -23,4 +23,6 @@ export const HOJA_EJEMPLO: HojaStats = {
   autonomia: c('autonomia', 'Autonomía a pleno', 3.8, 'min', 'sube'),
   velocidadMax: c('velocidadMax', 'Velocidad máxima', 90, 'km/h', 'sube'),
   sustentacion: c('sustentacion', 'Sustentación a 100 km/h', null, 'N', 'sube', 'no hay alas'),
+  distanciaFrenado: c('distanciaFrenado', 'Distancia de frenado desde 60 km/h', 24, 'm', 'baja'),
+  radioGiro: c('radioGiro', 'Radio de giro con el volante a tope a 10 km/h', null, 'm', 'baja', 'ninguna rueda delantera gira'),
 };

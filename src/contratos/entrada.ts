@@ -3,7 +3,7 @@
 export const EJES = ['acelerar', 'girar', 'cabeceo', 'alabeo', 'guinada', 'empuje', 'camaraX', 'camaraY'] as const;
 export type EjeEntrada = (typeof EJES)[number];
 
-export const BOTONES = ['frenar', 'colocar', 'quitar', 'rotar', 'deshacer', 'rehacer', 'siguientePunto', 'anteriorPunto', 'reiniciar'] as const;
+export const BOTONES = ['frenar', 'colocar', 'quitar', 'rotar', 'rotarX', 'rotarY', 'rotarZ', 'deshacer', 'rehacer', 'siguientePunto', 'anteriorPunto', 'reiniciar'] as const;
 export type BotonEntrada = (typeof BOTONES)[number];
 
 export type ModoJuego = 'taller' | 'manejo';

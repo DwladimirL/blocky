@@ -1,0 +1,9 @@
+{
+  "laptop": {
+    "piezas": 2
+  },
+  "telefono": {
+    "piezas": 2
+  },
+  "errores": []
+}

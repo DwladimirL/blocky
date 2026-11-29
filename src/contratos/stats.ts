@@ -10,6 +10,8 @@ export const CLAVES_STAT = [
   'autonomia',
   'velocidadMax',
   'sustentacion',
+  'distanciaFrenado',
+  'radioGiro',
 ] as const;
 export type ClaveStat = (typeof CLAVES_STAT)[number];
 

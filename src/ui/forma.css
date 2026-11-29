@@ -1,0 +1,61 @@
+/* Nodo `interfaz-informacion`: panel de forma y herramientas del taller. Todo sale de los tokens de src/estilo/tokens.css. */
+.bl-forma {
+  position: absolute; left: calc(var(--space-3) + 176px); top: 64px; width: var(--panel-w); max-height: calc(100% - 80px); overflow-y: auto;
+  background: var(--surface); color: var(--ink); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+  padding: var(--space-3); z-index: var(--z-sheet); user-select: none;
+}
+.bl-forma__titulo { margin: 0 0 var(--space-1); font-family: var(--font-display); font-size: 16px; line-height: 22px; font-weight: 600; }
+.bl-forma__ayuda { margin: 0 0 var(--space-2); color: var(--ink-muted); font-size: 12px; line-height: 16px; }
+.bl-forma__seccion { padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.bl-forma__seccion[hidden] { display: none; }
+.bl-forma__linea { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
+.bl-forma__nombre { font-size: 14px; font-weight: 600; }
+.bl-forma__valor { font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bl-forma__unidad, .bl-forma__medida { font-weight: 400; color: var(--ink-muted); font-size: 12px; }
+.bl-forma__fila { display: grid; grid-template-columns: var(--touch-min) 1fr var(--touch-min); grid-template-areas: "linea linea linea" "menos desliz mas"; column-gap: var(--space-2); align-items: center; }
+.bl-forma__fila .bl-forma__linea { grid-area: linea; }
+.bl-forma__menos { grid-area: menos; }
+.bl-forma__deslizador { grid-area: desliz; }
+.bl-forma__mas { grid-area: mas; }
+.bl-forma__paso { min-width: var(--touch-min); min-height: var(--touch-min); padding: 0; font-size: 20px; line-height: 1; flex: none; }
+.bl-forma__deslizador { flex: 1; min-width: 0; height: var(--touch-min); accent-color: var(--accent-edge); touch-action: none; cursor: pointer; }
+.bl-forma__mueve { display: none; color: var(--ink-muted); font-size: 11px; line-height: 14px; }
+.bl-forma__seccion[data-seccion="giro"] .bl-forma__mueve { display: block; }
+/* El «qué la mueve» del parámetro que se toca va en una línea fija (sin saltos de diseño); cada fila lo trae también en su tooltip. */
+.bl-forma__mueve-activo { display: block; min-height: 30px; margin-top: var(--space-1); color: var(--ink-muted); font-size: 11px; line-height: 14px; }
+.bl-forma__resumen { margin-bottom: var(--space-2); }
+.bl-forma__cifras { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.bl-forma__cifra { border: 0 !important; padding: 0 !important; display: block !important; }
+.bl-forma__cifra .bl-cifra__nombre { display: block; font-size: 11px; }
+.bl-forma__motivo { margin: var(--space-1) 0; color: var(--worse); font-size: 12px; line-height: 16px; }
+.bl-forma__linea-texto { margin: 0 0 var(--space-1); font-size: 13px; }
+.bl-forma__giro { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; flex-wrap: wrap; }
+.bl-forma__ejes { display: flex; gap: var(--space-1); }
+.bl-forma__eje { min-width: var(--touch-min); font-weight: 700; }
+.bl-forma__libre { width: 100%; display: flex; align-items: center; gap: var(--space-2); justify-content: flex-start; }
+.bl-forma__estado { margin-left: auto; font-size: 12px; font-weight: 400; }
+.bl-forma__fabrica { width: 100%; margin-top: var(--space-1); font-size: 13px; }
+.bl-forma__botones { display: flex; gap: var(--space-2); }
+.bl-forma__botones .bl-boton { flex: 1; }
+
+/* Con el panel abierto, la vista previa del cambio queda a su lado en pantallas anchas. */
+.bl-con-forma .bl-vista { right: calc(var(--panel-w) + 2 * var(--space-3)); }
+.bl-con-forma .bl-vista__nota { margin: var(--space-2) 0 0; color: var(--warn); font-size: 12px; line-height: 16px; }
+
+/* Teléfono: el panel es una hoja sobre la paleta (cada parámetro en una sola línea); la vista previa pasa arriba. */
+@media (max-width: 640px) {
+  .bl-forma { left: var(--space-2); right: var(--space-2); top: auto; bottom: 84px; width: auto; max-height: 52%; padding: var(--space-2) var(--space-3); }
+  .bl-forma__ayuda, .bl-forma__resumen, .bl-forma__seccion[data-seccion="giro"] .bl-forma__mueve, .bl-forma__mueve-activo { display: none; }
+  .bl-forma__titulo { margin: 0; font-size: 14px; line-height: 20px; }
+  .bl-forma__seccion { padding: var(--space-1) 0; }
+  .bl-forma__fila { grid-template-columns: 104px var(--touch-min) 1fr var(--touch-min); grid-template-areas: "linea menos desliz mas"; }
+  .bl-forma__fila .bl-forma__linea { flex-direction: column; align-items: flex-start; gap: 0; }
+  .bl-forma__nombre { font-size: 13px; line-height: 16px; }
+  .bl-forma__valor { font-size: 12px; }
+  .bl-forma__fabrica { display: none; }
+  .bl-con-forma .bl-vista { top: 52px; bottom: auto; left: var(--space-2); right: var(--space-2); max-height: 38%; overflow-y: auto; }
+  .bl-con-forma .bl-stats { display: none; }
+}
+@media (min-width: 641px) and (max-width: 1024px) {
+  .bl-con-forma .bl-vista { right: var(--space-3); bottom: auto; top: auto; bottom: var(--space-3); }
+}

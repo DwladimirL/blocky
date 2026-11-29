@@ -27,6 +27,8 @@ export interface PiezaColocada {
   /** true si está en la grilla; false si se colocó libre (free placement). */
   enGrilla: boolean;
   parametros?: ParametrosForma;
+  /** Id del grupo soldado (D-25): las piezas con el mismo id se mueven y se quitan juntas y son un solo cuerpo en la física. Ausente si no está soldada. */
+  soldadura?: string;
 }
 
 export interface ExtremoUnion {
