@@ -126,6 +126,11 @@ export class ModeloVehiculo {
     this.aplicar((actual) => Object.assign(actual, clonarGrafo(g)));
   }
 
+  /** Aplica un grafo ya calculado (forma, giro, soldadura) como un solo paso de deshacer. */
+  aplicarCambio(g: GrafoVehiculo): void {
+    this.aplicar((actual) => Object.assign(actual, clonarGrafo(g)));
+  }
+
   puedeDeshacer(): boolean {
     return this.pilaDeshacer.length > 0;
   }

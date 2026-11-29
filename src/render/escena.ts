@@ -31,12 +31,15 @@ import {
   type Material,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { esParametrica, geometriaForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
+import { contornoSoldadura } from './contorno';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, colliderEscalado, cuaternionDe } from '../vehiculo/geometria';
+import { gruposSoldados } from '../vehiculo/soldadura';
 
 function token(nombre: string, porDefecto: string): string {
   if (typeof document === 'undefined') return porDefecto;
@@ -51,6 +54,8 @@ export interface Marcas {
   resaltada?: Uid | null;
   aQuitar?: Uid | null;
   origenCable?: Uid | null;
+  /** Piezas elegidas con la herramienta de forma o de soldar: se tiñen con el acento. */
+  seleccion?: Uid[];
 }
 
 export interface Impacto {
@@ -61,26 +66,19 @@ export interface Impacto {
   normal: Vector3;
 }
 
-function geometriaDe(c: FormaCollider, ahusado = 0): Geo {
-  if (c.tipo === 'caja') {
-    const g = new BoxGeometry(...c.medidas);
-    if (ahusado > 0) {
-      const pos = g.getAttribute('position');
-      for (let i = 0; i < pos.count; i++) {
-        if (pos.getY(i) > 0) {
-          pos.setX(i, pos.getX(i) * (1 - ahusado));
-          pos.setZ(i, pos.getZ(i) * (1 - ahusado));
-        }
-      }
-      g.computeVertexNormals();
-    }
-    return g;
-  }
+function geometriaDe(c: FormaCollider): Geo {
+  if (c.tipo === 'caja') return new BoxGeometry(...c.medidas);
   if (c.tipo === 'esfera') return new SphereGeometry(c.radio, 20, 14);
   const g = new CylinderGeometry(c.radio, c.radio, c.alto, 24);
   if (c.eje === 'x') g.rotateZ(Math.PI / 2);
   if (c.eje === 'z') g.rotateX(Math.PI / 2);
   return g;
+}
+
+/** La malla de una pieza: toda forma nueva sale de una forma base con parámetros (`piezas-parametricas`). */
+function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo {
+  if (def && esParametrica(def)) return geometriaForma(def, parametrosEfectivos(def, p.parametros));
+  return geometriaDe(def ? colliderEscalado(def, p) : { tipo: 'caja', medidas: [0.5, 0.5, 0.5] });
 }
 
 export class Escena {
@@ -123,6 +121,7 @@ export class Escena {
       suelo: new Color(token('--bl-suelo', '#c8cfc4')),
       sueloLinea: new Color(token('--bl-suelo-linea', '#aab3a6')),
       rampa: new Color(token('--bl-rampa', '#b9a98c')),
+      seleccion: new Color(token('--bl-color-acento', '#f2b705')),
     };
     this.scene.background = new Color('#a9cde6');
 
@@ -153,6 +152,8 @@ export class Escena {
     });
   }
 
+  private reserva = { arriba: 0, abajo: 0 };
+
   ajustarTamano(): void {
     const w = this.lienzo.clientWidth || window.innerWidth;
     const h = this.lienzo.clientHeight || window.innerHeight;
@@ -161,6 +162,25 @@ export class Escena {
       c.aspect = w / Math.max(1, h);
       c.updateProjectionMatrix();
     }
+    this.aplicarReserva();
+  }
+
+  /**
+   * Deja libre una franja arriba y otra abajo del lienzo (paneles que tapan): el centro de la vista del taller se corre
+   * al centro de lo que queda visible, así el vehículo no queda detrás de un panel. Solo mueve la proyección: el raycast sigue exacto.
+   */
+  reservarEspacio(arribaPx: number, abajoPx: number): void {
+    this.reserva = { arriba: Math.max(0, arribaPx), abajo: Math.max(0, abajoPx) };
+    this.aplicarReserva();
+  }
+
+  private aplicarReserva(): void {
+    const w = this.lienzo.clientWidth || window.innerWidth;
+    const h = this.lienzo.clientHeight || window.innerHeight;
+    const { arriba, abajo } = this.reserva;
+    if (arriba === 0 && abajo === 0) this.camaraTaller.clearViewOffset();
+    else this.camaraTaller.setViewOffset(w, h, 0, (abajo - arriba) / 2, w, h);
+    this.camaraTaller.updateProjectionMatrix();
   }
 
   construirMundo(esc: EscenarioMundo): void {
@@ -191,16 +211,22 @@ export class Escena {
     return l;
   }
 
+  private contornoSoldado(segmentos: number[]): LineSegments {
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(segmentos, 3));
+    return new LineSegments(geo, new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }));
+  }
+
   private mallaPieza(p: PiezaColocada, def: DefinicionPieza | undefined, marcas: Marcas): Mesh {
-    const forma: FormaCollider = def ? colliderEscalado(def, p) : { tipo: 'caja', medidas: [0.5, 0.5, 0.5] };
     let color = this.colorDe(def).clone();
     if (!def || marcas.faltantes?.includes(p.uid)) color = new Color('#ff00aa');
     if (marcas.sinEnergia?.includes(p.uid)) color.lerp(new Color('#7a7a7a'), 0.45);
     if (marcas.resaltada === p.uid) color.lerp(new Color('#ffffff'), 0.35);
     if (marcas.origenCable === p.uid) color.lerp(this.colores.cable!, 0.6);
+    if (marcas.seleccion?.includes(p.uid)) color.lerp(this.colores.seleccion!, 0.65);
     if (marcas.aQuitar === p.uid) color = this.colores.invalido!.clone();
     const mat = new MeshToonMaterial({ color, transparent: marcas.sueltas?.includes(p.uid) ?? false, opacity: marcas.sueltas?.includes(p.uid) ? 0.6 : 1 });
-    const m = new Mesh(geometriaDe(forma, p.parametros?.ahusado ?? 0), mat);
+    const m = new Mesh(geometriaPieza(def, p), mat);
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
     m.userData.uid = p.uid;
@@ -224,10 +250,22 @@ export class Escena {
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
     this.mallas.clear();
+    const soldadas = gruposSoldados(grafo);
+    const enSoldadura = new Set([...soldadas.values()].flat());
     for (const p of grafo.piezas) {
       const m = this.mallaPieza(p, def(p.tipo), marcas);
       this.mallas.set(p.uid, m);
-      this.grupoTaller.add(m, this.contorno(m));
+      // Las piezas soldadas se dibujan como una sola: su contorno es uno para todo el grupo.
+      if (enSoldadura.has(p.uid)) this.grupoTaller.add(m);
+      else this.grupoTaller.add(m, this.contorno(m));
+    }
+    for (const uids of soldadas.values()) {
+      const partes = uids.flatMap((uid) => {
+        const pieza = grafo.piezas.find((x) => x.uid === uid)!;
+        const d = def(pieza.tipo);
+        return d ? [{ def: d, pieza }] : [];
+      });
+      this.grupoTaller.add(this.contornoSoldado(contornoSoldadura(partes)));
     }
     // Cables: una línea de la fuente al consumidor, por arriba.
     for (const c of grafo.cables) {
@@ -256,7 +294,7 @@ export class Escena {
     this.vaciar(this.fantasma);
     if (!p || !def) return;
     const color = valida ? this.colores.valido! : this.colores.invalido!;
-    const m = new Mesh(geometriaDe(colliderEscalado(def, p)), new MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
+    const m = new Mesh(geometriaPieza(def, p), new MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
     this.fantasma.add(m, this.contorno(m));
