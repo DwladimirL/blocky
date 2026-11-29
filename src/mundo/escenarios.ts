@@ -1,6 +1,6 @@
 // Nodo `mundo-pruebas`: escenarios y condiciones por altitud (D-15).
 import { Color } from 'three';
-import type { CondicionesAltitud, EscenarioMundo } from '../contratos/mundo';
+import type { CondicionesAltitud, ElementoMundo, EscenarioMundo } from '../contratos/mundo';
 
 /** Franjas del cielo al espacio, sin órbitas. Valores simplificados. */
 export const FRANJAS_ESTANDAR = [
@@ -26,6 +26,94 @@ export const SUELO_CON_RAMPA: EscenarioMundo = {
   franjasAltitud: FRANJAS_ESTANDAR,
   limites: { radioM: 190, alturaMinM: -20 },
 };
+
+// — Terreno con desniveles (F1): lomas suaves y un tramo irregular, además de la rampa de F0. —
+
+const GROSOR_LOSA_M = 0.4;
+const ANCHO_PISTA_M = 10;
+
+/**
+ * Una loma de media onda (sube y baja con pendiente suave) hecha con `tramos` losas inclinadas que se solapan,
+ * de `ancho` m de ancho centrada en `xCentroM`.
+ */
+function loma(id: string, zInicioM: number, largoM: number, altoM: number, tramos = 8, anchoM = ANCHO_PISTA_M, xCentroM = 0): ElementoMundo[] {
+  const altura = (t: number) => altoM * Math.sin(Math.PI * t) ** 2;
+  const losas: ElementoMundo[] = [];
+  for (let i = 0; i < tramos; i++) {
+    const z0 = zInicioM + (largoM * i) / tramos;
+    const z1 = zInicioM + (largoM * (i + 1)) / tramos;
+    const h0 = altura(i / tramos);
+    const h1 = altura((i + 1) / tramos);
+    const angulo = Math.atan2(h1 - h0, z1 - z0);
+    const largo = Math.hypot(z1 - z0, h1 - h0);
+    // El centro de la losa queda medio grosor por debajo del punto medio de su cara de arriba (hacia su normal).
+    const zm = (z0 + z1) / 2 + Math.sin(angulo) * (GROSOR_LOSA_M / 2);
+    const ym = (h0 + h1) / 2 - Math.cos(angulo) * (GROSOR_LOSA_M / 2);
+    losas.push({
+      id: `${id}-${i + 1}`,
+      tipo: 'rampa',
+      posicion: [round(xCentroM), round(ym), round(zm)],
+      medidas: [round(anchoM), GROSOR_LOSA_M, round(largo + 0.1)],
+      rotacion: [round((-angulo * 180) / Math.PI), 0, 0],
+      friccion: 1,
+    });
+  }
+  return losas;
+}
+
+function round(x: number): number {
+  return Math.round(x * 1000) / 1000;
+}
+
+/** Generador fijo (siempre sale el mismo terreno): números pseudoaleatorios sin depender de Math.random. */
+function semilla(valor: number): () => number {
+  let s = valor >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** Un tramo irregular: muchas lomitas de 3 a 7 cm, de 1 a 3 m de largo y ancho, repartidas por la pista para sacudir cada rueda distinto. */
+function tramoIrregular(zInicioM: number, largoM: number): ElementoMundo[] {
+  const azar = semilla(20261128);
+  const bultos: ElementoMundo[] = [];
+  const cantidad = Math.round(largoM * 1.4);
+  for (let i = 0; i < cantidad; i++) {
+    const largo = 1.2 + azar() * 1.6;
+    const alto = 0.03 + azar() * 0.04;
+    const ancho = 1.2 + azar() * 2;
+    const x = (azar() - 0.5) * (ANCHO_PISTA_M - ancho);
+    const z = zInicioM + azar() * (largoM - largo);
+    bultos.push(...loma(`bulto-${i + 1}`, z, largo, alto, 4, ancho, x));
+  }
+  return bultos;
+}
+
+/**
+ * Terreno de F1: la rampa de F0, cuatro lomas suaves de 14 m y 0,7 m de alto, y un tramo irregular de 30 m.
+ * Todo en el eje Z, de 24 m a 190 m; el punto de aparición es el mismo que en F0.
+ */
+export const LOMAS_Y_TRAMO: EscenarioMundo = {
+  id: 'lomas-y-tramo',
+  nombre: 'Lomas y tramo irregular',
+  geometria: [
+    ...SUELO_CON_RAMPA.geometria,
+    ...[0, 1, 2, 3].flatMap((i) => loma(`loma-${i + 1}`, 72 + i * 18, 14, 0.7)),
+    ...tramoIrregular(150, 30),
+  ],
+  apariciones: [{ id: 'inicio', posicion: [0, 0, 0], rumboGrados: 0 }],
+  franjasAltitud: FRANJAS_ESTANDAR,
+  limites: { radioM: 190, alturaMinM: -20 },
+};
+
+/** Todos los escenarios que se pueden elegir para probar el vehículo. El primero es el de F0. */
+export const ESCENARIOS: readonly EscenarioMundo[] = [SUELO_CON_RAMPA, LOMAS_Y_TRAMO];
+
+/** El escenario con ese id, o el primero si no existe. */
+export function escenarioPorId(id: string | null | undefined): EscenarioMundo {
+  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS[0]!;
+}
 
 const suave = (t: number) => t * t * (3 - 2 * t);
 
