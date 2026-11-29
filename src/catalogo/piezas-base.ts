@@ -80,7 +80,63 @@ const bateria: DefinicionPieza = {
   accion: 'ninguna',
 };
 
+// — Cohete (BL-T2-COHETE): propulsor, cono y aleta. El eje de empuje del propulsor es su +Y local: sin girar, empuja hacia arriba. —
+
+const propulsor: DefinicionPieza = {
+  id: 'propulsor',
+  nombre: 'Propulsor',
+  descripcion: 'Empuja a lo largo de su eje (hacia arriba si no lo giras) mientras recibe energía por un cable. Sin energía no empuja. Orienta el empuje para cabeceo y guiñada.',
+  categoria: 'propulsor',
+  masa: { modo: 'fija', kg: 40 },
+  collider: { tipo: 'cilindro', radio: 0.2, alto: 0.5, eje: 'y' },
+  puntosUnion: [
+    { id: 'y+', posicion: [0, 0.25, 0], normal: [0, 1, 0], tipos: ['fija'] },
+    { id: 'x+', posicion: [0.2, 0, 0], normal: [1, 0, 0], tipos: ['fija'] },
+    { id: 'x-', posicion: [-0.2, 0, 0], normal: [-1, 0, 0], tipos: ['fija'] },
+    { id: 'z+', posicion: [0, 0, 0.2], normal: [0, 0, 1], tipos: ['fija'] },
+    { id: 'z-', posicion: [0, 0, -0.2], normal: [0, 0, -1], tipos: ['fija'] },
+  ],
+  stats: [
+    { clave: 'empuje', nombre: 'Empuje', valor: 4000, unidad: 'N' },
+    { clave: 'cardan', nombre: 'Giro del empuje (cabeceo y guiñada)', valor: 6, unidad: '°' },
+  ],
+  energia: { produccionW: 0, consumoW: 20000, capacidadWh: 0 },
+  accion: 'empujar',
+};
+
+const cono: DefinicionPieza = {
+  id: 'cono',
+  nombre: 'Cono de nariz',
+  descripcion: 'Bloque ahusable para la punta del cohete. Con la punta hacia donde va, baja el arrastre del aire: cuanto más ahusado, menos arrastre.',
+  categoria: 'estructura',
+  masa: { modo: 'parametrica', densidadKgM3: 150, rangos: { escala: [0.25, 4], densidadKgM3: [50, 8000], ahusado: [0, 0.9] } },
+  collider: { tipo: 'caja', medidas: [0.5, 0.5, 0.5] },
+  puntosUnion: puntosDeCaja([0.5, 0.5, 0.5]),
+  stats: [
+    { clave: 'densidad', nombre: 'Densidad', valor: 150, unidad: 'kg/m³' },
+    { clave: 'reduccionArrastre', nombre: 'Menos arrastre con la punta a tope', valor: 75, unidad: '%' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+};
+
+const aleta: DefinicionPieza = {
+  id: 'aleta',
+  nombre: 'Aleta',
+  descripcion: 'Placa fina que estabiliza: el aire empuja contra su cara y alinea el cohete con su velocidad. Ponla abajo, con su cara a lo largo del cohete.',
+  categoria: 'control',
+  masa: { modo: 'fija', kg: 4 },
+  collider: { tipo: 'caja', medidas: [0.5, 0.5, 0.05] },
+  puntosUnion: [{ id: 'x-', posicion: [-0.25, 0, 0], normal: [-1, 0, 0], tipos: ['fija'] }],
+  stats: [
+    { clave: 'cn', nombre: 'Fuerza lateral del aire', valor: 2, unidad: '×' },
+    { clave: 'cdCanto', nombre: 'Arrastre de canto', valor: 0.05, unidad: '×' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+};
+
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,
-  piezas: [bloque, rueda, motor, bateria],
+  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta],
 };

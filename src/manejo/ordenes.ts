@@ -2,6 +2,7 @@
 import type { AccionesEntrada } from '../contratos/entrada';
 import type { OrdenesPiezas, OrdenPieza, ResultadoManejo } from '../contratos/ordenes';
 import type { AccionControl, GrafoVehiculo } from '../contratos/vehiculo';
+import type { OrdenVuelo } from '../fisica/cohete';
 import { ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 
@@ -18,7 +19,7 @@ export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef): ResultadoM
 export function controlesPorDefecto(categoria: string): AccionControl[] {
   if (categoria === 'motor') return ['acelerar'];
   if (categoria === 'rueda' || categoria === 'rueda-tren') return ['acelerar', 'girar', 'frenar'];
-  if (categoria === 'propulsor') return ['empujar'];
+  if (categoria === 'propulsor') return ['empujar', 'cabeceo', 'guinada'];
   return [];
 }
 
@@ -59,4 +60,32 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
     }
   }
   return { paso, ordenes, demandaTotalW: ordenes.reduce((s, o) => s + o.demandaW, 0) };
+}
+
+const limitar = (x: number) => Math.max(-1, Math.min(1, x));
+
+/**
+ * Cabeceo y guiñada del mando para un cohete (vehículo con propulsor y sin ruedas), de −1 a 1.
+ * Ejes propios (`cabeceo`, `guinada`) primero; mientras la entrada no los mapee, el mismo mando de siempre:
+ * `girar` (A/D, joystick a los lados) hace la guiñada; `acelerar` hacia atrás (S) hace cabeceo −1 y `frenar` (Espacio, botón Freno), cabeceo +1.
+ */
+export function mandoDeVuelo(acciones: AccionesEntrada, grafo: GrafoVehiculo, def: BuscarDef): { cabeceo: number; guinada: number } {
+  const { ejes, botones } = acciones;
+  const sinRuedas = !grafo.piezas.some((p) => def(p.tipo)?.categoria === 'rueda');
+  const respaldo = sinRuedas ? ejes.girar : 0;
+  const cabeceoRespaldo = sinRuedas ? Math.min(0, ejes.acelerar) + (botones.frenar ? 1 : 0) : 0;
+  return { cabeceo: limitar(ejes.cabeceo + cabeceoRespaldo), guinada: limitar(ejes.guinada + respaldo) };
+}
+
+/** Las órdenes de cabeceo y guiñada de las piezas con ese control asignado (se las lleva `SimulacionVehiculo.avanzar`). */
+export function generarOrdenesVuelo(acciones: AccionesEntrada, grafo: GrafoVehiculo, def: BuscarDef): OrdenVuelo[] {
+  const vuelo: OrdenVuelo[] = [];
+  const mando = mandoDeVuelo(acciones, grafo, def);
+  const existe = new Set(grafo.piezas.map((p) => p.uid));
+  for (const c of grafo.controles) {
+    if (!existe.has(c.pieza) || (c.accion !== 'cabeceo' && c.accion !== 'guinada')) continue;
+    const signo = c.invertir ? -1 : 1;
+    vuelo.push({ pieza: c.pieza, tipo: c.accion, intensidad: (c.accion === 'cabeceo' ? mando.cabeceo : mando.guinada) * signo });
+  }
+  return vuelo;
 }

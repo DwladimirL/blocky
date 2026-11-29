@@ -55,3 +55,26 @@ export const ALTURA_FUERZA_LATERAL = 0.45;
 /** Velocidad de referencia para la distancia de frenado y el radio de giro, en km/h. */
 export const VELOCIDAD_FRENADO_REF_KMH = 60;
 export const VELOCIDAD_GIRO_CIFRA_KMH = 10;
+
+// — Cohete (BL-T2-COHETE): empuje, aire y control. Las usan la física y las cifras de stats (misma fórmula para estimar y medir). —
+
+/** Un vehículo con propulsor puede ir mucho más rápido que un carro: la simulación no se «dispara» antes de esta velocidad, en m/s. */
+export const VELOCIDAD_EXPLOSION_COHETE_MS = 5000;
+/** Fuerza lateral del aire sobre el cuerpo (flujo cruzado): la fuerza es ½·ρ·CN·área lateral·v_lateral². Un cilindro de lado vale cerca de 1. */
+export const CN_CUERPO = 0.8;
+/** Cuánto baja el arrastre un cono con la punta a tope (ahusado 0,9): fracción del coeficiente de arrastre del cuerpo. */
+export const REDUCCION_CONO_MAX = 0.75;
+/** Ahusado con el que un cono llega a su reducción máxima (el tope de la pieza). */
+export const AHUSADO_CONO_MAX = 0.9;
+/** El eje de un cono cuenta si apunta al del cohete con este coseno o más (unos 26°): al revés o de lado no ayuda. */
+export const COSENO_CONO_ALINEADO = 0.9;
+/** Desalineación fija del empuje de cada propulsor, en grados: nada es perfecto. Sin aletas ni control, el cohete se va torciendo. */
+export const DESALINEACION_EMPUJE_GRADOS = 0.02;
+/** Un paso de la estimación de la altitud máxima, en s. */
+export const PASO_ESTIMACION_S = 0.05;
+/** La estimación de la altitud no sigue más allá de este tiempo de vuelo, en s. */
+export const TIEMPO_MAX_ESTIMACION_S = 1800;
+/** Velocidad de giro que pide el mando a tope (cabeceo o guiñada), en rad/s: unos 29 °/s. Soltar el mando frena el giro (control arcade). */
+export const VELOCIDAD_GIRO_CONTROL_RAD_S = 0.5;
+/** En cuánto tiempo el control lleva la velocidad de giro a la pedida, en s. */
+export const RESPUESTA_CONTROL_S = 0.25;
