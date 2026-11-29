@@ -6,18 +6,39 @@ export function formatear(valor: number | null, decimales: number): string {
   return valor.toLocaleString('es-ES', { minimumFractionDigits: decimales, maximumFractionDigits: decimales, useGrouping: true });
 }
 
-function escapar(t: string): string {
+export function escapar(t: string): string {
   return t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 
+/**
+ * Nombre corto para el HUD del teléfono, donde las columnas son de 40 a 60 px y un nombre largo se parte en cinco líneas.
+ * El nombre completo queda en el `title` de la cifra. Un nombre que no está aquí se usa tal cual.
+ */
+export function nombreCorto(nombre: string): string {
+  if (nombre.startsWith('Distancia de frenado')) return 'Frenado';
+  if (nombre.startsWith('Radio de giro')) return 'Giro';
+  if (nombre.startsWith('Velocidad vertical')) return 'Vel. vertical';
+  if (nombre.startsWith('Energía restante')) return 'Energía';
+  if (nombre.startsWith('Tiempo de empuje')) return 'T. empuje';
+  if (nombre.startsWith('Altitud máxima')) return 'Alt. máx.';
+  if (nombre.startsWith('Empuje / peso')) return 'Empuje/peso';
+  return nombre;
+}
+
 /** Una cifra completa: nombre, valor, unidad, «≈» si es estimada, y su línea de qué la mueve (detalle progresivo). */
-export function htmlCifra(c: Cifra, opciones: { conDetalle?: boolean; clase?: string } = {}): string {
+export function htmlCifra(c: Cifra, opciones: { conDetalle?: boolean; clase?: string; nombreCorto?: boolean } = {}): string {
   const valor = formatear(c.valor, c.decimales);
   const estimada = c.estimada && c.valor !== null ? '<span class="bl-cifra__estimada" title="Estimada con fórmulas, sin simular">≈</span>' : '';
   const motivo = c.valor === null && c.motivo ? `<span class="bl-cifra__motivo">${escapar(c.motivo)}</span>` : '';
   const detalle = opciones.conDetalle === false ? '' : `<small class="bl-cifra__mueve">${escapar(c.queLaMueve)}</small>`;
-  return `<div class="bl-cifra ${opciones.clase ?? ''}" data-mueve="${escapar(c.queLaMueve)}" title="${escapar(c.queLaMueve)}">
-    <span class="bl-cifra__nombre">${escapar(c.nombre)}</span>
+  // Con `nombreCorto`, el HUD lleva las dos formas y el CSS elige: nombre largo en pantallas anchas, corto en el teléfono.
+  const corto = nombreCorto(c.nombre);
+  const nombre = opciones.nombreCorto && corto !== c.nombre
+    ? `<span class="bl-cifra__nombre bl-cifra__nombre--largo">${escapar(c.nombre)}</span><span class="bl-cifra__nombre bl-cifra__nombre--corto" aria-hidden="true">${escapar(corto)}</span>`
+    : `<span class="bl-cifra__nombre">${escapar(c.nombre)}</span>`;
+  const titulo = opciones.nombreCorto && corto !== c.nombre ? `${c.nombre}. ${c.queLaMueve}` : c.queLaMueve;
+  return `<div class="bl-cifra ${opciones.clase ?? ''}" data-mueve="${escapar(c.queLaMueve)}" title="${escapar(titulo)}">
+    ${nombre}
     <span class="bl-cifra__valor">${estimada}<span class="bl-cifra__numero">${valor}</span> <span class="bl-cifra__unidad">${escapar(c.unidad)}</span></span>
     ${motivo}${detalle}
   </div>`;

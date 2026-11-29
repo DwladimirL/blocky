@@ -2,11 +2,15 @@
 // del cambio en verde o rojo, HUD de manejo, avisos y la pantalla de planos. Se adapta a teléfono, tablet y laptop.
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { ResumenPlano } from '../contratos/planos';
-import type { CambioStat, Cifra, ClaveStat, HojaStats } from '../contratos/stats';
+import type { Cifra, HojaStats } from '../contratos/stats';
 import { CLAVES_STAT } from '../contratos/stats';
 import type { Herramienta, VistaPrevia } from '../editor/taller';
-import { formatear, htmlCifra } from './cifras';
+import { htmlCifra } from './cifras';
+import { vigilarEspacioVista } from './espacio-vista';
+import { htmlHudVuelo, sinRepetirVuelo, type DatosVuelo } from './hud-vuelo';
+import { htmlVistaPrevia } from './vista-previa';
 import './estilos.css';
+
 
 export interface AccionesInterfaz {
   elegir(h: Herramienta): void;
@@ -24,9 +28,6 @@ export interface AccionesInterfaz {
   importarArchivo(archivo: File): void;
   borrarPlano(id: string): void;
 }
-
-/** Las cifras que la vista previa muestra siempre (las otras, solo si cambian). */
-const SIEMPRE: ClaveStat[] = ['masa', 'potencia', 'balanceEnergia', 'velocidadMax'];
 
 const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮' };
 
@@ -49,6 +50,7 @@ export class Interfaz {
   private listaPlanos: HTMLElement;
   private nombrePlano: HTMLInputElement;
   private borrando: string | null = null;
+  private vuelo: HTMLElement;
 
   constructor(
     readonly raiz: HTMLElement,
@@ -86,9 +88,12 @@ export class Interfaz {
       </aside>
       <section class="bl-vista" data-prueba="vista-previa" hidden aria-live="polite"></section>
       <section class="bl-hud" data-prueba="hud" hidden>
-        <div class="bl-hud__cifras"></div>
-        <button type="button" class="bl-boton" data-accion="reiniciar" data-prueba="reiniciar" title="Volver al punto de inicio (R)" aria-label="Volver al punto de inicio">⟲</button>
-        <button type="button" class="bl-boton" data-accion="volver" data-prueba="volver">◀ Taller</button>
+        <div class="bl-hud__fila">
+          <div class="bl-hud__cifras"></div>
+          <button type="button" class="bl-boton bl-hud__boton" data-accion="reiniciar" data-prueba="reiniciar" title="Volver al punto de inicio (R)" aria-label="Volver al punto de inicio">⟲</button>
+          <button type="button" class="bl-boton bl-hud__boton" data-accion="volver" data-prueba="volver" title="Volver al taller">◀ Taller</button>
+        </div>
+        <div class="bl-vuelo" data-prueba="hud-vuelo" hidden aria-label="Vuelo"></div>
       </section>
       <div class="bl-avisos" aria-live="polite"></div>
       <div class="bl-modal" data-prueba="modal-planos" hidden>
@@ -111,10 +116,13 @@ export class Interfaz {
     this.cuerpoStats = el(raiz, '.bl-stats__cuerpo');
     this.vista = el(raiz, '.bl-vista');
     this.hud = el(raiz, '.bl-hud');
+    this.vuelo = el(raiz, '.bl-vuelo');
     this.avisos = el(raiz, '.bl-avisos');
     this.modal = el(raiz, '.bl-modal');
     this.listaPlanos = el(raiz, '.bl-planos__lista');
     this.nombrePlano = el(raiz, '[name="nombre"]');
+
+    vigilarEspacioVista(raiz, this.vista);
 
     // En pantallas chicas, el panel de stats empieza plegado para no tapar el vehículo.
     if (window.matchMedia('(max-width: 640px)').matches) this.plegarStats(true);
@@ -204,6 +212,7 @@ export class Interfaz {
     this.paleta.hidden = modo !== 'taller';
     this.stats.hidden = modo !== 'taller';
     this.hud.hidden = modo !== 'manejo';
+    if (modo !== 'manejo') this.mostrarHUDVuelo(null);
     if (modo !== 'taller') this.mostrarVistaPrevia(null);
   }
 
@@ -223,42 +232,35 @@ export class Interfaz {
       CLAVES_STAT.map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila' })).join('');
   }
 
-  /** Vista previa del cambio: antes y después, en verde si mejora y en rojo si empeora. */
+  /** Vista previa del cambio: antes y después, en verde si mejora y en rojo si empeora (sin color si se ven iguales). */
   mostrarVistaPrevia(v: VistaPrevia | null): void {
     if (!v) {
       this.vista.hidden = true;
       this.vista.innerHTML = '';
       return;
     }
-    const filas = v.diferencia.cambios.filter((c) => SIEMPRE.includes(c.clave) || c.sentido !== 'igual');
-    const fila = (c: CambioStat) => {
-      const clase = c.esMejor === true ? 'bl-mejor' : c.esMejor === false ? 'bl-peor' : '';
-      const flecha = c.sentido === 'sube' || c.sentido === 'aparece' ? '▲' : c.sentido === 'baja' || c.sentido === 'desaparece' ? '▼' : '＝';
-      return `<tr class="bl-vista__fila ${clase}" data-clave="${c.clave}" data-mueve="${c.antes.queLaMueve}" title="${c.antes.queLaMueve}">
-        <th scope="row">${c.antes.nombre}</th>
-        <td class="bl-vista__antes">${formatear(c.antes.valor, c.antes.decimales)}</td>
-        <td class="bl-vista__flecha" aria-hidden="true">${flecha}</td>
-        <td class="bl-vista__despues">${formatear(c.despues.valor, c.despues.decimales)} <span class="bl-cifra__unidad">${c.despues.unidad}</span></td>
-      </tr>`;
-    };
-    const motivo = v.motivo ? `<p class="bl-vista__motivo">${v.valida ? '' : '✕ '}${v.motivo}</p>` : '';
-    const botones = v.pideConfirmar
-      ? `<div class="bl-vista__botones">
-          <button type="button" class="bl-boton" data-accion="cancelar">Cancelar</button>
-          <button type="button" class="bl-boton bl-boton--primario" data-accion="confirmar" data-prueba="confirmar" ${v.valida ? '' : 'disabled'}>${v.etiquetaConfirmar ?? (v.titulo.startsWith('Quitar') ? 'Quitar' : v.titulo.startsWith('Cable') ? 'Cablear' : 'Colocar')}</button>
-        </div>`
-      : `<p class="bl-vista__ayuda">${v.ayuda ?? (v.valida ? 'Clic para aplicar · Enter' : 'No se puede aplicar aquí')}</p>`;
-    const nota = v.nota ? `<p class="bl-vista__nota" data-prueba="vista-nota">${v.nota}</p>` : '';
     this.vista.hidden = false;
     this.vista.classList.toggle('bl-vista--invalida', !v.valida);
-    this.vista.innerHTML = `<h3>${v.titulo} <span class="bl-vista__etiqueta">vista previa ≈</span></h3>
-      <table><thead><tr><th></th><th>antes</th><th></th><th>después</th></tr></thead><tbody>${filas.map(fila).join('')}</tbody></table>
-      ${motivo}${nota}${botones}`;
+    this.vista.innerHTML = htmlVistaPrevia(v);
   }
 
-  /** HUD de manejo. */
+  /**
+   * HUD de manejo. En el teléfono los nombres largos se acortan («Frenado», «Giro»); el nombre completo queda en el `title`.
+   * Con el HUD de vuelo a la vista, Altitud y Energía salen solo en él (con su barra), sin repetirse aquí.
+   */
   mostrarHUD(cifras: Cifra[]): void {
-    el(this.hud, '.bl-hud__cifras').innerHTML = cifras.map((c) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra' })).join('');
+    el(this.hud, '.bl-hud__cifras').innerHTML = sinRepetirVuelo(cifras, !this.vuelo.hidden).map((c) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra', nombreCorto: true })).join('');
+  }
+
+  /** HUD de vuelo, debajo del HUD de manejo: altitud, velocidad vertical, empuje/peso y energía. `null` lo oculta (vehículo sin propulsor). */
+  mostrarHUDVuelo(datos: DatosVuelo | null): void {
+    if (!datos) {
+      this.vuelo.hidden = true;
+      this.vuelo.innerHTML = '';
+      return;
+    }
+    this.vuelo.hidden = false;
+    this.vuelo.innerHTML = htmlHudVuelo(datos);
   }
 
   aviso(texto: string, tipo: 'info' | 'mal' = 'info'): void {

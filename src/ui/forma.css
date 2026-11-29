@@ -42,7 +42,7 @@
 .bl-con-forma .bl-vista { right: calc(var(--panel-w) + 2 * var(--space-3)); }
 .bl-con-forma .bl-vista__nota { margin: var(--space-2) 0 0; color: var(--warn); font-size: 12px; line-height: 16px; }
 
-/* Teléfono: el panel es una hoja sobre la paleta (cada parámetro en una sola línea); la vista previa pasa arriba. */
+/* Teléfono: el panel es una hoja sobre la paleta (cada parámetro en una sola línea); la vista previa va justo encima. */
 @media (max-width: 640px) {
   .bl-forma { left: var(--space-2); right: var(--space-2); top: auto; bottom: 84px; width: auto; max-height: 52%; padding: var(--space-2) var(--space-3); }
   .bl-forma__ayuda, .bl-forma__resumen, .bl-forma__seccion[data-seccion="giro"] .bl-forma__mueve, .bl-forma__mueve-activo { display: none; }
@@ -53,8 +53,9 @@
   .bl-forma__nombre { font-size: 13px; line-height: 16px; }
   .bl-forma__valor { font-size: 12px; }
   .bl-forma__fabrica { display: none; }
-  .bl-con-forma .bl-vista { top: 52px; bottom: auto; left: var(--space-2); right: var(--space-2); max-height: 38%; overflow-y: auto; }
   .bl-con-forma .bl-stats { display: none; }
+  /* La vista previa va abajo, sobre este panel (--bl-forma-alto lo fija espacio-vista.ts): arriba tapaba la pieza candidata. */
+  .bl-con-forma .bl-vista { left: var(--space-2); right: var(--space-2); width: auto; top: auto; bottom: calc(84px + var(--bl-forma-alto, 0px) + var(--space-1)); max-height: 42%; overflow-y: auto; }
 }
 @media (min-width: 641px) and (max-width: 1024px) {
   .bl-con-forma .bl-vista { right: var(--space-3); bottom: auto; top: auto; bottom: var(--space-3); }

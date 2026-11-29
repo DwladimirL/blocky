@@ -33,6 +33,10 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { esParametrica, geometriaForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
+import { CamaraSeguimiento } from './camara-seguimiento';
+import { Cielo } from './cielo';
+import { EVENTO_ESPACIO_VISTA } from '../ui/espacio-vista';
+import { tienePropulsor } from '../ui/hud-vuelo';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { EscenarioMundo } from '../contratos/mundo';
@@ -101,6 +105,11 @@ export class Escena {
   private planoSuelo = new Plane(new Vector3(0, 1, 0), 0);
   private colores: Record<string, Color>;
   private ultimoGrafo: { grafo: GrafoVehiculo; def: BuscarDef; marcas: Marcas } | null = null;
+  private readonly seguimiento = new CamaraSeguimiento();
+  private cielo!: Cielo;
+  private ultimoDibujoMs = 0;
+  /** Espacio que tapa la vista previa abajo en el teléfono (lo avisa `ui/espacio-vista`). */
+  private reservaVistaPx = 0;
   tiempoCuadroMs = 0;
   /** Se llama cuando el contexto WebGL vuelve tras perderse: hay que reconstruir desde el grafo. */
   alRecuperarContexto: (() => void) | null = null;
@@ -124,6 +133,13 @@ export class Escena {
       seleccion: new Color(token('--bl-color-acento', '#f2b705')),
     };
     this.scene.background = new Color('#a9cde6');
+    this.cielo = new Cielo(this.scene.background);
+    if (typeof document !== 'undefined') {
+      document.addEventListener(EVENTO_ESPACIO_VISTA, (e) => {
+        this.reservaVistaPx = Math.max(0, (e as CustomEvent<{ abajoPx: number }>).detail.abajoPx);
+        this.aplicarReserva();
+      });
+    }
 
     this.camaraTaller = new PerspectiveCamera(50, 1, 0.05, 500);
     this.camaraTaller.position.set(3.2, 2.6, -3.6);
@@ -177,7 +193,9 @@ export class Escena {
   private aplicarReserva(): void {
     const w = this.lienzo.clientWidth || window.innerWidth;
     const h = this.lienzo.clientHeight || window.innerHeight;
-    const { arriba, abajo } = this.reserva;
+    // La vista previa ya no va arriba (va abajo, sobre el panel): arriba solo se reserva la barra. Abajo, lo que tape más.
+    const arriba = Math.min(this.reserva.arriba, 64);
+    const abajo = Math.max(this.reserva.abajo, this.reservaVistaPx);
     if (arriba === 0 && abajo === 0) this.camaraTaller.clearViewOffset();
     else this.camaraTaller.setViewOffset(w, h, 0, (abajo - arriba) / 2, w, h);
     this.camaraTaller.updateProjectionMatrix();
@@ -391,7 +409,8 @@ export class Escena {
       const m = this.mallaPieza(p, def(p.tipo), {});
       g.add(m, this.contorno(m));
     }
-    this.camaraManejo.position.set(0, 3, -7);
+    this.seguimiento.reiniciar(tienePropulsor(grafo, def));
+    this.camaraManejo.position.copy(this.seguimiento.posicion);
   }
 
   moverCuerpo(id: number, posicion: Vector3, rotacion: Quaternion): void {
@@ -401,16 +420,14 @@ export class Escena {
     g.quaternion.copy(rotacion);
   }
 
-  /** Cámara de persecución: detrás y arriba del chasis, siguiendo solo su rumbo. */
+  /**
+   * Cámara de persecución. Carro: detrás y arriba del chasis, siguiendo su rumbo. Con propulsor: se aleja con la velocidad y la
+   * altitud y mira hacia arriba al subir, sin perder el vehículo (`camara-seguimiento.ts`).
+   */
   seguir(posicion: Vector3, rotacion: Quaternion, dt: number, alinear = false): void {
-    const adelante = new Vector3(0, 0, 1).applyQuaternion(rotacion);
-    adelante.y = 0;
-    if (adelante.lengthSq() < 1e-4) adelante.set(0, 0, 1);
-    adelante.normalize();
-    const deseada = posicion.clone().addScaledVector(adelante, -6.5).add(new Vector3(0, 2.6, 0));
-    const k = alinear ? 1 : 1 - Math.exp(-dt * 4);
-    this.camaraManejo.position.lerp(deseada, k);
-    this.camaraManejo.lookAt(posicion.clone().add(new Vector3(0, 0.6, 0)));
+    this.seguimiento.actualizar(posicion, rotacion, dt, alinear);
+    this.camaraManejo.position.copy(this.seguimiento.posicion);
+    this.camaraManejo.lookAt(this.seguimiento.mira);
   }
 
   salirManejo(): void {
@@ -422,12 +439,15 @@ export class Escena {
     this.rejilla.visible = true;
   }
 
-  fijarCielo(color: string): void {
-    (this.scene.background as Color).set(color);
+  /** El color del cielo a la altitud de ahora. Llega con suavidad (`cielo.ts`); `inmediato` lo pone de golpe (arranque). */
+  fijarCielo(color: string, inmediato = false): void {
+    this.cielo.fijar(color, inmediato);
   }
 
   dibujar(): void {
     const t0 = performance.now();
+    this.cielo.avanzar(this.ultimoDibujoMs === 0 ? 0 : Math.min(0.25, (t0 - this.ultimoDibujoMs) / 1000));
+    this.ultimoDibujoMs = t0;
     if (this.modo === 'taller') this.orbita.update();
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
     this.tiempoCuadroMs = performance.now() - t0;
