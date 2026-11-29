@@ -1,0 +1,299 @@
+// Nodo `interfaz-informacion`: el panel de la herramienta «Ajustar». Una sola tarjeta que cambia con la pieza elegida:
+// - el motor de cilindros (D-32): cuántos cilindros y, por cilindro, posición, ángulo, diámetro y carrera;
+// - el material (D-31) de las piezas que lo admiten, con lo que aguantan.
+// Arriba, siempre a la vista, la vista previa ▲▼ de antes y después (cilindrada, par, potencia, rpm, consumo en L/h y masa; o masa y capacidad).
+// Todo se maneja con ratón, con toque (zonas de `--touch-min` o más) y con teclado. Toda cifra lleva unidad y dice qué la sube o la baja.
+import type { IdMaterial } from '../contratos/catalogo';
+import type { CambioStat } from '../contratos/stats';
+import type { CampoCilindro, OpcionMaterial } from '../editor/motor';
+import { CAMPOS_CILINDRO, rangoDeCampo, TEXTOS_CAMPO } from '../editor/motor';
+import { escapar, formatear } from './cifras';
+import './motor.css';
+import { motivoFila, resumenFila } from './vista-previa';
+
+/** El material de fábrica (el de la definición de la pieza, sin elegir uno) se llama «fabrica»; los otros, su id. */
+export type MaterialElegido = IdMaterial | 'fabrica';
+export const MAX_CILINDROS_PANEL = 12;
+
+export interface EstadoPanelMotor {
+  /** false si la herramienta «Ajustar» no está activa: el panel se cierra. */
+  abierto: boolean;
+  /** La pieza elegida; null si todavía no se tocó ninguna. */
+  pieza: null | {
+    nombre: string;
+    tipo: 'motor' | 'material' | 'ninguno';
+    /** Para `ninguno`: por qué esta pieza no tiene nada que ajustar. */
+    motivo?: string;
+  };
+  /** Las filas ▲▼ de la vista previa (la del cambio en curso, o la del último que se aplicó). */
+  filas: CambioStat[];
+  /** Título de la vista previa: «Vista previa», o «Último cambio» cuando ya se aplicó. */
+  etiquetaVista: string;
+  material: null | {
+    /** El material guardado en la pieza: null = el de fábrica. */
+    elegido: MaterialElegido;
+    /** El que se está mirando (el cursor encima, o el primer toque en el teléfono) y todavía no se aplicó; null si ninguno. */
+    pendiente: MaterialElegido | null;
+    opciones: OpcionMaterial[];
+    /** Nombre del material de fábrica de la pieza (para el chip «De fábrica»). */
+    deFabrica: string;
+    puedeElegir: boolean;
+    nota?: string;
+  };
+  motor: null | {
+    cilindros: { posicionMm: number; anguloBancadaGrados: number; diametroMm: number; carreraMm: number }[];
+    elegido: number;
+    valida: boolean;
+    motivo?: string;
+    notas: string[];
+  };
+}
+
+export interface AccionesPanelMotor {
+  fijarCilindros(n: number): void;
+  elegirCilindro(i: number): void;
+  previsualizarCampo(i: number, campo: CampoCilindro, valor: number): void;
+  aplicarCampo(i: number, campo: CampoCilindro, valor: number): void;
+  cancelarPrevia(): void;
+  /** Mirar un material (cursor encima o foco) o dejar de mirarlo (`null`). */
+  verMaterial(m: MaterialElegido | null): void;
+  /** Elegir un material: `confirmar` es false con un dedo (el primer toque solo muestra la vista previa). */
+  elegirMaterial(m: MaterialElegido, confirmar: boolean): void;
+  aplicarMaterial(): void;
+}
+
+function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
+  const e = raiz.querySelector<T>(sel);
+  if (!e) throw new Error(`falta ${sel}`);
+  return e;
+}
+
+/** Una fila ▲▼ de la vista previa: antes, flecha y después con su unidad; «—» con su motivo si no se puede calcular. */
+export function htmlFilaCambio(c: CambioStat): string {
+  const { flecha, clase } = resumenFila(c);
+  const motivo = motivoFila(c);
+  const fila = `<tr class="bl-motor__fila ${clase}" data-clave="${c.clave}" data-mueve="${escapar(c.antes.queLaMueve)}" title="${escapar(c.antes.queLaMueve)}">
+      <th scope="row">${escapar(c.antes.nombre)}</th>
+      <td class="bl-vista__antes">${formatear(c.antes.valor, c.antes.decimales)}</td>
+      <td class="bl-vista__flecha" aria-hidden="true">${flecha}</td>
+      <td class="bl-vista__despues">${formatear(c.despues.valor, c.despues.decimales)} <span class="bl-cifra__unidad">${escapar(c.despues.unidad)}</span></td>
+    </tr>`;
+  return motivo ? `${fila}<tr class="bl-motor__sub"><td colspan="4">${escapar(motivo)}</td></tr>` : fila;
+}
+
+/** Los textos del panel de material: nombre y densidad de un chip. */
+export function textoChipMaterial(o: OpcionMaterial): string {
+  return `${o.nombre} · ${formatear(o.densidadKgM3, 0)} kg/m³ · ${formatear(o.resistenciaMPa, 0)} MPa`;
+}
+
+export class PanelMotor {
+  private readonly caja: HTMLElement;
+  private estado: EstadoPanelMotor | null = null;
+  private arrastrando: CampoCilindro | null = null;
+
+  constructor(
+    private readonly raiz: HTMLElement,
+    private readonly acciones: AccionesPanelMotor,
+  ) {
+    const chipsMaterial = (['fabrica', 'madera', 'aluminio', 'acero', 'fibra'] as MaterialElegido[])
+      .map((m) => `<button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="false" data-material="${m}" data-prueba="material-${m}"><span data-campo="nombre"></span><small data-campo="detalle"></small></button>`)
+      .join('');
+    const chipsCilindro = Array.from({ length: MAX_CILINDROS_PANEL }, (_, i) => `<button type="button" class="bl-boton bl-motor__chip bl-motor__chip--num" role="radio" aria-checked="false" data-cilindro="${i}" data-prueba="cilindro-${i}" aria-label="Cilindro ${i + 1}">${i + 1}</button>`).join('');
+    const filas = CAMPOS_CILINDRO.map((k) => {
+      const t = TEXTOS_CAMPO[k];
+      return `<div class="bl-forma__fila" data-prueba="motor-${k}" data-clave="${k}" title="${escapar(t.queLaMueve)}">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">${t.nombre}</span><span class="bl-forma__valor"><span class="bl-forma__numero" data-campo="valor"></span> <span class="bl-forma__unidad">${t.unidad}</span></span></div>
+        <button type="button" class="bl-boton bl-forma__paso bl-forma__menos" data-paso="-1" aria-label="Menos ${t.nombre.toLowerCase()}">−</button>
+        <input type="range" class="bl-forma__deslizador" aria-label="${t.nombre} (${t.unidad})" />
+        <button type="button" class="bl-boton bl-forma__paso bl-forma__mas" data-paso="1" aria-label="Más ${t.nombre.toLowerCase()}">+</button>
+      </div>`;
+    }).join('');
+    this.caja = document.createElement('aside');
+    this.caja.className = 'bl-forma bl-motor';
+    this.caja.dataset.prueba = 'panel-motor';
+    this.caja.hidden = true;
+    this.caja.setAttribute('aria-label', 'Motor y material');
+    this.caja.innerHTML = `
+      <h3 class="bl-forma__titulo" data-campo="titulo"></h3>
+      <p class="bl-forma__ayuda" data-campo="ayuda"></p>
+      <section class="bl-motor__vista" data-seccion="vista" data-prueba="motor-vista" aria-live="polite">
+        <div class="bl-motor__etiqueta" data-campo="etiqueta-vista"></div>
+        <table class="bl-motor__tabla"><thead><tr><th></th><th>antes</th><th></th><th>después</th></tr></thead><tbody data-campo="filas-vista"></tbody></table>
+        <p class="bl-forma__motivo" data-campo="motivo" data-prueba="motor-motivo"></p>
+        <p class="bl-motor__nota" data-campo="notas" data-prueba="motor-notas"></p>
+      </section>
+      <section class="bl-forma__seccion" data-seccion="motor">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">Cilindros</span><span class="bl-forma__valor" data-campo="n-cilindros" data-prueba="n-cilindros"></span></div>
+        <div class="bl-motor__cuenta">
+          <button type="button" class="bl-boton bl-forma__paso" data-prueba="menos-cilindros" aria-label="Quitar un cilindro" title="Quitar el último cilindro">−</button>
+          <div class="bl-motor__chips" role="radiogroup" aria-label="Cilindro que estás ajustando">${chipsCilindro}</div>
+          <button type="button" class="bl-boton bl-forma__paso" data-prueba="mas-cilindros" aria-label="Sumar un cilindro" title="Sumar un cilindro: busca un hueco donde no choque">+</button>
+        </div>
+        <div data-campo="filas-cilindro">${filas}</div>
+        <small class="bl-forma__mueve-activo" data-campo="mueve-activo" data-prueba="motor-mueve"></small>
+      </section>
+      <section class="bl-forma__seccion" data-seccion="material">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">Material</span><span class="bl-forma__valor" data-campo="material-actual" data-prueba="material-actual"></span></div>
+        <div class="bl-motor__chips bl-motor__chips--material" role="radiogroup" aria-label="Material">${chipsMaterial}</div>
+        <p class="bl-motor__nota" data-campo="material-nota" data-prueba="material-nota"></p>
+        <button type="button" class="bl-boton bl-boton--primario bl-motor__aplicar" data-prueba="aplicar-material" hidden></button>
+      </section>`;
+    raiz.appendChild(this.caja);
+
+    el(this.caja, '[data-campo="mueve-activo"]').textContent = TEXTOS_CAMPO.diametroMm.queLaMueve;
+    for (const fila of this.caja.querySelectorAll<HTMLElement>('.bl-forma__fila')) {
+      const campo = fila.dataset.clave as CampoCilindro;
+      const decir = () => (el(this.caja, '[data-campo="mueve-activo"]').textContent = `${TEXTOS_CAMPO[campo].nombre}: ${TEXTOS_CAMPO[campo].queLaMueve}`);
+      fila.addEventListener('pointerenter', decir);
+      fila.addEventListener('focusin', decir);
+      const r = el<HTMLInputElement>(fila, 'input');
+      r.addEventListener('input', () => {
+        this.arrastrando = campo;
+        el(fila, '[data-campo="valor"]').textContent = formatear(Number(r.value), 0);
+        this.acciones.previsualizarCampo(this.indice(), campo, Number(r.value));
+      });
+      r.addEventListener('change', () => {
+        this.arrastrando = null;
+        this.acciones.aplicarCampo(this.indice(), campo, Number(r.value));
+      });
+    }
+    this.caja.addEventListener('click', (e) => this.alClic(e));
+    // Un material se mira antes de elegirlo: con el cursor encima o con el foco del teclado (con un dedo, el primer toque).
+    for (const chip of this.caja.querySelectorAll<HTMLElement>('[data-material]')) {
+      const m = chip.dataset.material as MaterialElegido;
+      chip.addEventListener('pointerenter', (e) => (e as PointerEvent).pointerType === 'mouse' && this.acciones.verMaterial(m));
+      chip.addEventListener('pointerleave', (e) => (e as PointerEvent).pointerType === 'mouse' && this.acciones.verMaterial(null));
+      chip.addEventListener('focus', () => this.acciones.verMaterial(m));
+      chip.addEventListener('blur', () => this.acciones.verMaterial(null));
+    }
+  }
+
+  private indice(): number {
+    return this.estado?.motor?.elegido ?? 0;
+  }
+
+  /** Alto, en px, que el panel tapa desde el borde de abajo de la pantalla (0 si está cerrado). */
+  espacioAbajoPx(): number {
+    if (this.caja.hidden) return 0;
+    return Math.max(0, window.innerHeight - this.caja.getBoundingClientRect().top);
+  }
+
+  private alClic(e: Event): void {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('button');
+    if (!t || !this.estado) return;
+    if (t.dataset.cilindro !== undefined) return this.acciones.elegirCilindro(Number(t.dataset.cilindro));
+    if (t.dataset.material) {
+      const tipo = (e as PointerEvent).pointerType;
+      // Un clic con teclado no trae tipo de puntero: se aplica. Un dedo o un lápiz primero miran, y el segundo toque aplica.
+      return this.acciones.elegirMaterial(t.dataset.material as MaterialElegido, tipo !== 'touch' && tipo !== 'pen');
+    }
+    switch (t.dataset.prueba) {
+      case 'aplicar-material':
+        return this.acciones.aplicarMaterial();
+      case 'mas-cilindros':
+        return this.acciones.fijarCilindros((this.estado.motor?.cilindros.length ?? 0) + 1);
+      case 'menos-cilindros':
+        return this.acciones.fijarCilindros((this.estado.motor?.cilindros.length ?? 0) - 1);
+      default:
+        break;
+    }
+    if (t.dataset.paso && this.estado.motor) {
+      const fila = t.closest<HTMLElement>('.bl-forma__fila');
+      if (!fila) return;
+      const campo = fila.dataset.clave as CampoCilindro;
+      const c = this.estado.motor.cilindros[this.indice()];
+      if (!c) return;
+      const r = rangoDeCampo(campo, c);
+      this.acciones.aplicarCampo(this.indice(), campo, c[campo] + Number(t.dataset.paso) * r.paso);
+    }
+  }
+
+  // ——— Pintar ———
+
+  actualizar(e: EstadoPanelMotor): void {
+    this.estado = e;
+    this.caja.hidden = !e.abierto;
+    this.raiz.classList.toggle('bl-con-motor', e.abierto);
+    if (!e.abierto) return;
+    const campo = (c: string) => el(this.caja, `[data-campo="${c}"]`);
+    const seccion = (s: string, ver: boolean) => (el(this.caja, `[data-seccion="${s}"]`).hidden = !ver);
+    const p = e.pieza;
+
+    campo('titulo').textContent = !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : `Ajustar · ${p.nombre}`;
+    campo('ayuda').textContent = !p
+      ? 'Toca un motor de cilindros para armar sus cilindros, o una pieza para ver y elegir su material.'
+      : p.tipo === 'ninguno'
+        ? (p.motivo ?? 'Esta pieza no tiene nada que ajustar.')
+        : 'Mueve un deslizador: ves el cambio antes de soltar. Deshacer lo revierte.';
+
+    seccion('vista', !!p && p.tipo !== 'ninguno' && e.filas.length > 0);
+    campo('etiqueta-vista').textContent = e.etiquetaVista;
+    campo('filas-vista').innerHTML = e.filas.map(htmlFilaCambio).join('');
+    const motivo = e.motor && !e.motor.valida ? `✕ ${e.motor.motivo ?? 'no se puede aplicar'}` : '';
+    campo('motivo').textContent = motivo;
+    campo('motivo').hidden = motivo === '';
+    const notas = e.motor?.notas ?? [];
+    campo('notas').textContent = notas.join(' ');
+    campo('notas').hidden = notas.length === 0;
+
+    seccion('motor', !!e.motor);
+    if (e.motor) this.pintarMotor(e.motor);
+    seccion('material', !!e.material);
+    if (e.material) this.pintarMaterial(e.material);
+  }
+
+  private pintarMotor(m: NonNullable<EstadoPanelMotor['motor']>): void {
+    const n = m.cilindros.length;
+    el(this.caja, '[data-campo="n-cilindros"]').textContent = `${n} de ${MAX_CILINDROS_PANEL}`;
+    el<HTMLButtonElement>(this.caja, '[data-prueba="menos-cilindros"]').disabled = n <= 1;
+    el<HTMLButtonElement>(this.caja, '[data-prueba="mas-cilindros"]').disabled = n >= MAX_CILINDROS_PANEL;
+    for (const chip of this.caja.querySelectorAll<HTMLElement>('[data-cilindro]')) {
+      const i = Number(chip.dataset.cilindro);
+      chip.hidden = i >= n;
+      chip.setAttribute('aria-checked', String(i === m.elegido));
+      chip.classList.toggle('bl-herramienta--activa', i === m.elegido);
+    }
+    const c = m.cilindros[m.elegido];
+    el(this.caja, '[data-campo="filas-cilindro"]').hidden = !c;
+    if (!c) return;
+    for (const k of CAMPOS_CILINDRO) {
+      const fila = el(this.caja, `[data-clave="${k}"]`);
+      const r = el<HTMLInputElement>(fila, 'input');
+      if (this.arrastrando !== k) {
+        const rango = rangoDeCampo(k, c);
+        r.min = String(rango.min);
+        r.max = String(rango.max);
+        r.step = String(rango.paso);
+        r.value = String(c[k]);
+        el(fila, '[data-campo="valor"]').textContent = formatear(c[k], 0);
+      }
+    }
+  }
+
+  private pintarMaterial(m: NonNullable<EstadoPanelMotor['material']>): void {
+    const mirado = m.pendiente ?? m.elegido;
+    const nombreDe = (id: MaterialElegido) => (id === 'fabrica' ? `De fábrica (${m.deFabrica})` : (m.opciones.find((o) => o.id === id)?.nombre ?? id));
+    el(this.caja, '[data-campo="material-actual"]').textContent = nombreDe(m.elegido);
+    const grupo = el(this.caja, '.bl-motor__chips--material');
+    grupo.hidden = !m.puedeElegir;
+    for (const chip of this.caja.querySelectorAll<HTMLButtonElement>('[data-material]')) {
+      const id = chip.dataset.material as MaterialElegido;
+      const op = id === 'fabrica' ? null : m.opciones.find((o) => o.id === id);
+      const permitido = id === 'fabrica' || !!op?.permitido;
+      chip.disabled = !permitido;
+      chip.setAttribute('aria-checked', String(id === mirado));
+      chip.classList.toggle('bl-herramienta--activa', id === mirado);
+      chip.classList.toggle('bl-motor__chip--pendiente', id === m.pendiente && id !== m.elegido);
+      el(chip, '[data-campo="nombre"]').textContent = id === 'fabrica' ? 'De fábrica' : (op?.nombre ?? id);
+      el(chip, '[data-campo="detalle"]').textContent = id === 'fabrica' ? m.deFabrica : op ? `${formatear(op.densidadKgM3, 0)} kg/m³` : '';
+      chip.title = id === 'fabrica' ? `El material con el que viene la pieza (${m.deFabrica}) y la densidad de su forma.` : op ? (permitido ? `${textoChipMaterial(op)}. Más denso pesa más; más resistencia aguanta más par y carga.` : `${op.nombre}: esta pieza no lo admite.`) : '';
+    }
+    const nota = el(this.caja, '[data-campo="material-nota"]');
+    nota.textContent = m.nota ?? '';
+    nota.hidden = !m.nota;
+    const aplicar = el<HTMLButtonElement>(this.caja, '[data-prueba="aplicar-material"]');
+    const hayPendiente = m.pendiente !== null && m.pendiente !== m.elegido;
+    aplicar.hidden = !hayPendiente;
+    if (hayPendiente) aplicar.textContent = `Aplicar ${nombreDe(m.pendiente!).toLowerCase()}`;
+  }
+}

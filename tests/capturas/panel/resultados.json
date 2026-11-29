@@ -1,0 +1,41 @@
+{
+  "laptop": {
+    "pasosDeshacer": 9,
+    "masaFabricaKg": 95.4,
+    "masaFinalKg": 183.6,
+    "cilindros": 4,
+    "diametroCilindro1Mm": 95,
+    "material": "acero",
+    "altoHudVueloPx": [
+      112,
+      113
+    ],
+    "altoHudCifrasPx": 113,
+    "altitudMaxVistaM": 328,
+    "altitudAlcanzadaHudM": 328,
+    "estimadaHud": "Si vuela recto ≈331 m",
+    "avisoFinal": "Batería vacía",
+    "energiaInicialWh": 50,
+    "energiaAlVaciarWh": 0
+  },
+  "telefono": {
+    "pasosDeshacer": 9,
+    "masaFabricaKg": 95.4,
+    "masaFinalKg": 183.6,
+    "cilindros": 4,
+    "diametroCilindro1Mm": 95,
+    "material": "acero",
+    "altoHudVueloPx": [
+      104,
+      105
+    ],
+    "altoHudCifrasPx": 105,
+    "altitudMaxVistaM": 285,
+    "altitudAlcanzadaHudM": 285,
+    "estimadaHud": "Si vuela recto ≈331 m",
+    "avisoFinal": "Batería vacía",
+    "energiaInicialWh": 50,
+    "energiaAlVaciarWh": 0
+  },
+  "errores": []
+}

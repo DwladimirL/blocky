@@ -1,0 +1,36 @@
+/* Nodo `interfaz-informacion`: panel «Ajustar» (motor de cilindros y material). Reusa las clases de `forma.css` (`.bl-forma`, filas con − deslizador +);
+   todo sale de los tokens de src/estilo/tokens.css. */
+.bl-forma.bl-motor { padding-top: 0; }
+.bl-motor .bl-forma__titulo { padding-top: var(--space-3); }
+
+/* La vista previa ▲▼ se queda arriba mientras se desplaza el panel: se ve el cambio mientras se arrastra un deslizador. */
+.bl-motor__vista { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: var(--space-1) 0 var(--space-2); border-bottom: 1px solid var(--line); }
+.bl-motor__etiqueta { font-size: 11px; line-height: 14px; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 2px; }
+.bl-motor__tabla { width: 100%; border-collapse: collapse; font-size: var(--bl-texto-chico); }
+.bl-motor__tabla th { text-align: left; font-weight: 400; color: var(--ink-muted); }
+.bl-motor__tabla thead th { font-size: 11px; text-align: right; }
+.bl-motor__tabla thead th:first-child { text-align: left; }
+.bl-motor__tabla td { font-family: var(--font-data); text-align: right; padding: 1px 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bl-motor__tabla .bl-vista__flecha { text-align: center; width: 20px; }
+.bl-motor__sub td { text-align: left; color: var(--warn); font-size: 11px; white-space: normal; }
+.bl-motor__nota { margin: var(--space-1) 0 0; color: var(--warn); font-size: 12px; line-height: 16px; }
+.bl-motor .bl-forma__motivo { margin: var(--space-1) 0 0; }
+
+.bl-motor__cuenta { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-1) 0 var(--space-2); }
+.bl-motor__chips { display: flex; flex-wrap: wrap; gap: var(--space-1); flex: 1; min-width: 0; }
+.bl-motor__chip { min-width: var(--touch-min); min-height: var(--touch-min); font-weight: 600; }
+.bl-motor__chip--num { padding: 0; }
+.bl-motor__chips--material { margin: var(--space-1) 0; }
+.bl-motor__chips--material .bl-motor__chip { flex: 1 1 calc(33% - var(--space-1)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; line-height: 1.15; padding: 2px var(--space-1); }
+.bl-motor__chip small { font-weight: 400; font-size: 11px; opacity: 0.85; }
+.bl-motor__chip--pendiente { outline: 2px dashed var(--accent-edge); outline-offset: 1px; }
+.bl-motor__aplicar { width: 100%; margin-top: var(--space-1); }
+
+/* Con el panel abierto no se muestra el panel de stats en el teléfono: no hay sitio (igual que con el de forma). */
+@media (max-width: 640px) {
+  .bl-forma.bl-motor { max-height: 60%; padding-top: 0; }
+  .bl-con-motor .bl-stats { display: none; }
+  .bl-motor .bl-forma__titulo { padding-top: var(--space-2); }
+  .bl-motor__chips--material .bl-motor__chip small { display: none; }
+  .bl-motor__chips--material .bl-motor__chip { min-height: var(--touch-min); }
+}

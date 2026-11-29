@@ -1,5 +1,6 @@
 // Estado propio del nodo `modelo-vehiculo`: el vehículo en edición y su pila de deshacer.
 // Solo cambia por las operaciones de esta clase.
+import type { ConfiguracionMotorCilindros, IdMaterial } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { AsignacionControl, Cable, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { grafoVacio } from '../contratos/vehiculo';
@@ -124,6 +125,41 @@ export class ModeloVehiculo {
   /** Reemplaza todo (al cargar un plano). Se puede deshacer. */
   reemplazar(g: GrafoVehiculo): void {
     this.aplicar((actual) => Object.assign(actual, clonarGrafo(g)));
+  }
+
+  /**
+   * Cambia el material y/o el motor de una pieza como UN solo paso de deshacer (D-31, D-32, D-33). `null` quita el campo (la pieza vuelve al de su definición);
+   * un campo que no se nombra no se toca. No hace nada, ni deja paso de deshacer, si la pieza no existe o el cambio no cambia nada.
+   * Quien llama valida antes (material permitido, motor dentro de los rangos): aquí solo se guarda.
+   */
+  ajustarPieza(uid: Uid, cambios: { material?: IdMaterial | null; motor?: ConfiguracionMotorCilindros | null }): boolean {
+    const p = this.actual.piezas.find((x) => x.uid === uid);
+    if (!p) return false;
+    const mismoMaterial = cambios.material === undefined || (cambios.material ?? undefined) === p.material;
+    const mismoMotor = cambios.motor === undefined || JSON.stringify(cambios.motor ?? undefined) === JSON.stringify(p.motor);
+    if (mismoMaterial && mismoMotor) return false;
+    this.aplicar((g) => {
+      const q = g.piezas.find((x) => x.uid === uid)!;
+      if (cambios.material !== undefined) {
+        if (cambios.material === null) delete q.material;
+        else q.material = cambios.material;
+      }
+      if (cambios.motor !== undefined) {
+        if (cambios.motor === null) delete q.motor;
+        else q.motor = structuredClone(cambios.motor);
+      }
+    });
+    return true;
+  }
+
+  /** El material de una pieza (D-31). `null` la devuelve al de su definición. Un solo paso de deshacer. */
+  fijarMaterial(uid: Uid, material: IdMaterial | null): boolean {
+    return this.ajustarPieza(uid, { material });
+  }
+
+  /** La configuración del motor de cilindros de una pieza (D-32). `null` la devuelve a la de su definición. Un solo paso de deshacer. */
+  fijarMotor(uid: Uid, motor: ConfiguracionMotorCilindros | null): boolean {
+    return this.ajustarPieza(uid, { motor });
   }
 
   /** Aplica un grafo ya calculado (forma, giro, soldadura) como un solo paso de deshacer. */

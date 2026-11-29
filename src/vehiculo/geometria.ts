@@ -1,11 +1,12 @@
 // Geometría del grafo (nodo `modelo-vehiculo`): poses, puntos de unión en el marco del vehículo,
 // cajas envolventes, volumen y masa. Puro: sin WebGL, se prueba en Node.
 import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
-import type { DefinicionPieza, FormaCollider, TipoUnion } from '../contratos/catalogo';
+import type { ConfiguracionMotorCilindros, DefinicionPieza, FormaCollider, TipoUnion } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { PiezaEsculpida } from '../catalogo/parametricas/esculpido';
 import { admiteMaterial, masaDeVolumen } from '../catalogo/materiales';
+import { calcularMotorCilindros } from '../catalogo/motor/calculo';
 import { construirEsculpido } from '../catalogo/parametricas/esculpido';
 import { esParametrica, masaForma, medidasForma, parametrosEfectivos, puntosUnionForma, volumenForma } from '../catalogo/parametricas/forma';
 
@@ -103,6 +104,7 @@ export function volumenM3(def: DefinicionPieza, p: PiezaColocada): number {
  * Sin `material` nada cambia: sigue la densidad de los parámetros, como antes.
  */
 export function masaKg(def: DefinicionPieza, p: PiezaColocada): number {
+  if (def.categoria === 'motor-cilindros') return masaDeMotorKg(def, p);
   if (def.masa.modo === 'fija') return def.masa.kg;
   if (p.material && admiteMaterial(def, p.material)) return masaDeVolumen(volumenM3(def, p), p.material);
   const esculpida = esculpidaDe(def, p);
@@ -110,6 +112,25 @@ export function masaKg(def: DefinicionPieza, p: PiezaColocada): number {
   if (esParametrica(def)) return masaForma(def, parametrosEfectivos(def, p.parametros));
   const densidad = p.parametros?.densidadKgM3 ?? def.masa.densidadKgM3;
   return volumenM3(def, p) * densidad;
+}
+
+/**
+ * La configuración con la que se arma el motor de una pieza colocada (D-32, D-33): la suya (`p.motor`) o la de su definición,
+ * y el material del bloque es el que se eligió para la pieza si su definición lo admite.
+ */
+export function configuracionDeMotorPieza(def: DefinicionPieza, p: PiezaColocada): ConfiguracionMotorCilindros {
+  const base = p.motor ?? def.motorCilindros ?? { cilindros: [] };
+  const material = p.material && admiteMaterial(def, p.material) ? p.material : base.material;
+  return material ? { ...base, material } : base;
+}
+
+/**
+ * Masa de un motor de cilindros en kg. Sin motor ni material elegidos, la masa fija de su definición (la del motor base);
+ * con ellos, la del motor armado (más cilindrada, más metal) con su material, redondeada a 0,1 kg como la de la definición.
+ */
+export function masaDeMotorKg(def: DefinicionPieza, p: PiezaColocada): number {
+  if (!p.motor && !p.material) return def.masa.modo === 'fija' ? def.masa.kg : calcularMotorCilindros(configuracionDeMotorPieza(def, p)).masaKg;
+  return Math.round(calcularMotorCilindros(configuracionDeMotorPieza(def, p)).masaKg * 10) / 10;
 }
 
 export interface PuntoEnVehiculo {
