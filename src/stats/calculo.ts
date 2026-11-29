@@ -149,7 +149,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   return hoja;
 }
 
-function sentidoDe(a: number | null, b: number | null): Sentido {
+export function sentidoDe(a: number | null, b: number | null): Sentido {
   if (a === null && b !== null) return 'aparece';
   if (a !== null && b === null) return 'desaparece';
   if (a === null || b === null) return 'igual';
@@ -160,7 +160,7 @@ function sentidoDe(a: number | null, b: number | null): Sentido {
 /** Cifras donde «—» quiere decir «no se puede calcular» (sin freno, sin dirección), no «cero»: perderlas nunca es una mejora. */
 const CLAVES_SIN_DATO_ES_PEOR: ReadonlySet<ClaveStat> = new Set<ClaveStat>(['distanciaFrenado', 'radioGiro']);
 
-function esMejorDe(s: Sentido, mejorSi: MejorSi, clave?: ClaveStat): boolean | null {
+export function esMejorDe(s: Sentido, mejorSi: MejorSi, clave?: ClaveStat): boolean | null {
   if (mejorSi === 'neutro' || s === 'igual') return null;
   if (clave && CLAVES_SIN_DATO_ES_PEOR.has(clave)) {
     if (s === 'aparece') return true;

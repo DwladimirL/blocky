@@ -13,7 +13,9 @@ export type CategoriaPieza =
   | 'generador'
   | 'cable'
   | 'control'
-  | 'rueda-tren';
+  | 'rueda-tren'
+  | 'tanque'
+  | 'motor-cilindros';
 
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
@@ -63,6 +65,108 @@ export interface EnergiaPieza {
   capacidadWh: number;
 }
 
+// — Materiales y capacidad (D-31, `capacidad-carga`). Todo lo de este bloque es aditivo: una pieza sin estos campos sigue siendo válida. —
+
+export const IDS_MATERIAL = ['madera', 'aluminio', 'acero', 'fibra'] as const;
+export type IdMaterial = (typeof IDS_MATERIAL)[number];
+
+/** Una fila de la tabla de materiales (D-31). La resistencia es el esfuerzo que aguanta el material, en MPa. */
+export interface MaterialPieza {
+  id: IdMaterial;
+  nombre: string;
+  densidadKgM3: number;
+  resistenciaMPa: number;
+}
+
+/** Sección de una pieza, en m, perpendicular al eje por el que pasa el par o la carga. */
+export type SeccionPieza = { forma: 'redonda'; diametroM: number } | { forma: 'rectangular'; anchoM: number; altoM: number };
+
+/** Lo que una pieza aguanta según su material y su sección. Pasarse no la rompe (D-17): limita lo que transmite. */
+export interface CapacidadPieza {
+  parMaxNm: number;
+  cargaMaxKg: number;
+  /** Área de la sección, en m². */
+  areaM2: number;
+}
+
+/** Cuánto de una capacidad se está usando (par en N·m o carga en kg). */
+export interface UsoCapacidad {
+  /** Lo que pide el vehículo, en las unidades de la capacidad. */
+  pedido: number;
+  /** Lo que aguanta la pieza, en las mismas unidades. */
+  limite: number;
+  /** Lo que la pieza deja pasar: el pedido, recortado al límite. */
+  transmitido: number;
+  /** De 0 a 1: la fracción del límite que se usa. Se queda en 1 (100 %) aunque se pida más. */
+  uso: number;
+  /** true si el pedido supera el límite y la pieza lo recorta. */
+  limitada: boolean;
+  /** pedido ÷ límite (5 = se pide cinco veces lo que aguanta); null si el límite es 0. */
+  exceso: number | null;
+}
+
+// — Motor de cilindros (D-32, `motor-cilindros`). —
+
+/** Un cilindro del motor. Lo único que se elige: dónde está, hacia dónde apunta y su tamaño. */
+export interface CilindroMotor {
+  /** Dónde está a lo largo del cigüeñal, en mm desde el extremo del bloque (el centro del cilindro). */
+  posicionMm: number;
+  /** Ángulo de la bancada respecto a la vertical, en grados y en pasos de 15° (0 = en línea; ±45° = V a 90°; ±90° = bóxer). */
+  anguloBancadaGrados: number;
+  diametroMm: number;
+  carreraMm: number;
+}
+
+export interface ConfiguracionMotorCilindros {
+  cilindros: CilindroMotor[];
+  /** Material del bloque. Si falta, aluminio. */
+  material?: IdMaterial;
+}
+
+/** Hasta dónde se puede mover cada elección (los rangos del catálogo). */
+export interface RangosMotorCilindros {
+  cilindros: [number, number];
+  diametroMm: [number, number];
+  carreraMm: [number, number];
+  anguloBancadaGrados: [number, number];
+  pasoAnguloGrados: number;
+  /** Largo del bloque a lo largo del cigüeñal, en mm. */
+  largoBloqueMm: number;
+}
+
+export type TipoAvisoMotor = 'recortado' | 'choca' | 'sobra';
+
+export interface AvisoMotor {
+  /** Posición del cilindro en la configuración que se pidió. */
+  cilindro: number;
+  tipo: TipoAvisoMotor;
+  /** Una línea para la pantalla. */
+  mensaje: string;
+}
+
+/** Lo que sale de armar un motor de cilindros. */
+export interface ResultadoMotorCilindros {
+  /** Los cilindros que quedaron, ya recortados; los que chocan o sobran no entran. */
+  cilindros: CilindroMotor[];
+  avisos: AvisoMotor[];
+  cilindradaCm3: number;
+  parMaxNm: number;
+  potenciaKW: number;
+  rpmMax: number;
+  /** A plena carga, en L/h. */
+  consumoLh: number;
+  /** Al ralentí (sin carga), en L/h. */
+  consumoRalentiLh: number;
+  masaKg: number;
+  /** Si el motor no da par, por qué. */
+  motivoSinPar?: string;
+}
+
+/** Un tanque: cuánto combustible guarda (D-32). */
+export interface CombustiblePieza {
+  capacidadL: number;
+}
+
 export interface DefinicionPieza {
   id: string;
   nombre: string;
@@ -75,6 +179,14 @@ export interface DefinicionPieza {
   stats: StatPieza[];
   energia: EnergiaPieza;
   accion: AccionPieza;
+  /** Material por defecto (D-31). Sin él no se puede decir cuánto aguanta la pieza. */
+  material?: IdMaterial;
+  /** Materiales entre los que se puede elegir. Si falta, solo el de `material`. */
+  materialesPermitidos?: IdMaterial[];
+  /** Solo tanques (D-32). */
+  combustible?: CombustiblePieza;
+  /** Solo motores de cilindros: la configuración con la que se coloca. */
+  motorCilindros?: ConfiguracionMotorCilindros;
 }
 
 export interface CatalogoPiezas {
@@ -104,6 +216,11 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
   }
   if (p.masa.modo === 'fija' && !(p.masa.kg > 0)) errores.push('masa fija no positiva');
   if (p.masa.modo === 'parametrica' && !(p.masa.densidadKgM3 > 0)) errores.push('densidad no positiva');
+  if (p.combustible && !(p.combustible.capacidadL > 0)) errores.push('capacidad de combustible no positiva');
+  if (p.material && p.materialesPermitidos && !p.materialesPermitidos.includes(p.material)) errores.push('el material por defecto no está entre los permitidos');
+  for (const m of [p.material, ...(p.materialesPermitidos ?? [])]) {
+    if (m !== undefined && !(IDS_MATERIAL as readonly string[]).includes(m)) errores.push(`material desconocido «${m}»`);
+  }
   return errores;
 }
 

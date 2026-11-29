@@ -28,6 +28,8 @@ const bloque: DefinicionPieza = {
   stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 200, unidad: 'kg/m³' }],
   energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
   accion: 'ninguna',
+  material: 'madera',
+  materialesPermitidos: ['madera', 'aluminio', 'acero', 'fibra'],
 };
 
 const rueda: DefinicionPieza = {
@@ -45,6 +47,7 @@ const rueda: DefinicionPieza = {
   ],
   energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
   accion: 'girar',
+  material: 'acero',
 };
 
 const motor: DefinicionPieza = {
@@ -62,6 +65,7 @@ const motor: DefinicionPieza = {
   ],
   energia: { produccionW: 0, consumoW: 8000, capacidadWh: 0 },
   accion: 'girar',
+  material: 'acero',
 };
 
 const bateria: DefinicionPieza = {
@@ -78,6 +82,7 @@ const bateria: DefinicionPieza = {
   ],
   energia: { produccionW: 10000, consumoW: 0, capacidadWh: 500 },
   accion: 'ninguna',
+  material: 'aluminio',
 };
 
 // — Cohete (BL-T2-COHETE): propulsor, cono y aleta. El eje de empuje del propulsor es su +Y local: sin girar, empuja hacia arriba. —
@@ -102,6 +107,7 @@ const propulsor: DefinicionPieza = {
   ],
   energia: { produccionW: 0, consumoW: 20000, capacidadWh: 0 },
   accion: 'empujar',
+  material: 'acero',
 };
 
 const cono: DefinicionPieza = {
@@ -118,6 +124,8 @@ const cono: DefinicionPieza = {
   ],
   energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
   accion: 'ninguna',
+  material: 'fibra',
+  materialesPermitidos: ['madera', 'aluminio', 'acero', 'fibra'],
 };
 
 const aleta: DefinicionPieza = {
@@ -134,9 +142,31 @@ const aleta: DefinicionPieza = {
   ],
   energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
   accion: 'ninguna',
+  material: 'aluminio',
+};
+
+// — Combustible (BL-T3-MOTOR, D-32): el tanque alimenta a los motores de cilindros por cable. —
+
+const tanque: DefinicionPieza = {
+  id: 'tanque-combustible',
+  nombre: 'Tanque de combustible',
+  descripcion: 'Guarda combustible en litros y lo entrega por cable a los motores de cilindros. Sin combustible, el motor se detiene.',
+  categoria: 'tanque',
+  masa: { modo: 'fija', kg: 12 },
+  collider: { tipo: 'caja', medidas: [0.4, 0.3, 0.5] },
+  puntosUnion: [
+    { id: 'base', posicion: [0, -0.15, 0], normal: [0, -1, 0], tipos: ['fija'] },
+    { id: 'z+', posicion: [0, 0, 0.25], normal: [0, 0, 1], tipos: ['fija'] },
+    { id: 'z-', posicion: [0, 0, -0.25], normal: [0, 0, -1], tipos: ['fija'] },
+  ],
+  stats: [{ clave: 'capacidadCombustible', nombre: 'Capacidad de combustible', valor: 60, unidad: 'L' }],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'aluminio',
+  combustible: { capacidadL: 60 },
 };
 
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,
-  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta],
+  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque],
 };

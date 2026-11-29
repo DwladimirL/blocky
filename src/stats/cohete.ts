@@ -140,11 +140,12 @@ export function cifrasCohete(grafo: GrafoVehiculo, def: BuscarDef, franjas: read
   };
   if (tiempo.valor === null) tiempo.motivo = e.motivoTiempo ?? 'no se puede calcular';
   const altitud: Cifra = {
-    nombre: 'Altitud máxima estimada',
+    // D-28: la cifra supone que el cohete sube derecho; volado a mano se inclina y llega menos arriba.
+    nombre: 'Altitud máxima si vuela recto',
     valor: e.altitudMaxM,
     unidad: 'm',
     estimada: true,
-    queLaMueve: 'Sube con más empuje, más energía y un cono en la punta; baja con más masa, más arrastre y más gravedad.',
+    queLaMueve: 'Sube con más empuje, más energía y un cono en la punta; baja con más masa, más arrastre y más gravedad. Inclinarse la baja.',
     decimales: 0,
   };
   if (altitud.valor === null) altitud.motivo = e.motivoAltitud ?? 'no se puede calcular';
