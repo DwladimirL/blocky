@@ -1,0 +1,23 @@
+{
+  "laptop": {
+    "empujePesoEstimado": 1.64,
+    "inclinacionAntesDeInclinarGrados": 0.6,
+    "altitudMaxM": 63,
+    "inclinacionMaxGrados": 14,
+    "energiaGastadaWh": 34.6,
+    "tiempoPasoRapierMsMedia": 0.121,
+    "tiempoPasoRapierMsMax": 0.2,
+    "fpsMedia": 8
+  },
+  "telefono": {
+    "empujePesoEstimado": 1.64,
+    "inclinacionAntesDeInclinarGrados": 0.7,
+    "altitudMaxM": 52,
+    "inclinacionMaxGrados": 13,
+    "energiaGastadaWh": 30.6,
+    "tiempoPasoRapierMsMedia": 0.14,
+    "tiempoPasoRapierMsMax": 0.2,
+    "fpsMedia": 25
+  },
+  "errores": []
+}
