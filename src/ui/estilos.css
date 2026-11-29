@@ -25,7 +25,12 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
   pointer-events: none;
 }
 .bl-barra > * { pointer-events: auto; }
-.bl-marca { font-weight: 800; font-size: var(--bl-texto-grande); letter-spacing: 0.02em; }
+.bl-marca {
+  font-weight: 800; font-size: var(--bl-texto-grande); letter-spacing: 0.02em; line-height: 1.2;
+  /* El cielo 3D no cambia con el tema (claro de día, negro en el espacio): la marca lleva su propia placa del HUD,
+     que se lee sobre cualquiera (contraste de --hud-ink sobre --hud-bg ≥ 4,5:1 también con el cielo más claro). */
+  color: var(--hud-ink); background: var(--hud-bg); padding: 2px var(--bl-espacio-3); border-radius: var(--radius-pill);
+}
 .bl-modo { padding: 2px var(--bl-espacio-2); border-radius: 999px; background: var(--bl-color-panel); border: 1px solid var(--bl-color-borde); font-size: var(--bl-texto-chico); }
 .bl-separador { flex: 1; pointer-events: none; }
 
@@ -78,13 +83,31 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-vista__botones { display: flex; gap: var(--bl-espacio-2); justify-content: flex-end; margin-top: var(--bl-espacio-2); }
 
 .bl-hud {
-  position: absolute; top: 60px; left: 50%; transform: translateX(-50%); display: flex; gap: var(--bl-espacio-3); align-items: center;
+  position: absolute; top: 60px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: stretch; gap: var(--bl-espacio-2);
+  /* `max-content` + tope: sin esto, con `left: 50%` el HUD solo dispone de la mitad del ancho y sus cifras se apilan en una columna. */
+  width: max-content; max-width: calc(100% - 2 * var(--bl-espacio-2));
   background: var(--bl-color-panel); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra); padding: var(--bl-espacio-2) var(--bl-espacio-3);
 }
-.bl-hud__cifras { display: flex; gap: var(--bl-espacio-4); }
-.bl-hud__cifra { border: 0; display: flex; flex-direction: column; align-items: center; padding: 0; }
+.bl-hud__fila { display: flex; gap: var(--bl-espacio-3); align-items: center; }
+.bl-hud__cifras { display: flex; gap: var(--bl-espacio-4); min-width: 0; }
+.bl-hud__cifra { border: 0; display: flex; flex-direction: column; align-items: center; padding: 0; min-width: 0; }
 .bl-hud__cifra .bl-cifra__nombre { font-size: var(--bl-texto-chico); }
 .bl-hud__cifra .bl-cifra__valor { font-size: var(--bl-texto-grande); min-width: 5.5ch; }
+/* Los botones del HUD no se encogen: el texto no toca el borde. */
+.bl-hud__boton { flex: none; white-space: nowrap; padding: 0 var(--bl-espacio-3); }
+/* Nombre largo en pantallas anchas, corto en el teléfono (el largo queda en el title de la cifra). */
+.bl-cifra__nombre--corto { display: none; }
+
+/* HUD de vuelo: altitud, velocidad vertical, empuje/peso y la barra de energía. Solo con propulsor. */
+.bl-vuelo { display: flex; flex-direction: column; gap: var(--bl-espacio-2); border-top: 1px solid var(--bl-color-borde); padding-top: var(--bl-espacio-2); }
+.bl-vuelo__cifras { display: flex; gap: var(--bl-espacio-4); justify-content: space-around; }
+.bl-vuelo__energia { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: var(--bl-espacio-2); }
+.bl-vuelo__energia .bl-cifra__motivo { grid-column: 1 / -1; }
+.bl-vuelo__energia .bl-cifra__valor { white-space: nowrap; }
+.bl-vuelo__medidor { display: block; height: 10px; min-width: 80px; border-radius: var(--radius-pill); background: var(--surface-sunken); border: 1px solid var(--bl-color-borde); overflow: hidden; }
+.bl-vuelo__relleno { display: block; height: 100%; background: var(--accent); }
+.bl-vuelo__energia--baja .bl-vuelo__relleno { background: var(--bl-color-peor); }
+.bl-vuelo__energia--baja .bl-cifra__valor { color: var(--bl-color-peor); }
 
 .bl-avisos { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); display: flex; flex-direction: column; gap: var(--bl-espacio-1); align-items: center; pointer-events: none; }
 .bl-aviso { margin: 0; padding: var(--bl-espacio-2) var(--bl-espacio-3); border-radius: var(--bl-radio); background: var(--bl-color-texto); color: var(--bl-color-panel-solido); box-shadow: var(--bl-sombra); font-size: var(--bl-texto-chico); max-width: 90vw; }
@@ -92,10 +115,16 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 
 .bl-tactil { position: absolute; inset: auto 0 0 0; height: 0; }
 .bl-joystick {
-  position: absolute; left: max(24px, env(safe-area-inset-left)); bottom: max(28px, env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%;
+  position: absolute; left: max(24px, env(safe-area-inset-left)); bottom: max(28px, env(safe-area-inset-bottom)); width: var(--joystick); height: var(--joystick); border-radius: 24%;
   background: rgba(255, 255, 255, 0.35); border: 2px solid rgba(0, 0, 0, 0.25); touch-action: none;
 }
+.bl-joystick__rotulo { display: none; position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 0 var(--bl-espacio-2); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); font-size: 11px; line-height: 16px; font-weight: 600; pointer-events: none; }
+.bl-tactil--vuelo .bl-joystick__rotulo { display: block; }
+/* Con un cohete: el segundo joystick (cabeceo y guiñada) abajo a la derecha y el freno encima de él. */
+.bl-joystick--vuelo { left: auto; right: max(24px, env(safe-area-inset-right)); }
+.bl-tactil--vuelo .bl-boton--freno { bottom: calc(max(28px, env(safe-area-inset-bottom)) + var(--joystick) + var(--space-6) + var(--space-2)); width: 72px; height: 72px; }
 .bl-joystick__perilla { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: var(--bl-color-panel-solido); box-shadow: var(--bl-sombra); pointer-events: none; }
+.bl-boton--freno:active, .bl-boton--presionado { background: var(--bl-color-acento); color: var(--bl-color-acento-texto); border-color: transparent; }
 .bl-boton--freno { position: absolute; right: max(24px, env(safe-area-inset-right)); bottom: max(40px, env(safe-area-inset-bottom)); width: 96px; height: 96px; border-radius: 50%; font-weight: 700; touch-action: none; }
 
 .bl-modal { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; padding: var(--bl-espacio-4); }
@@ -123,10 +152,22 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
   .bl-paleta__sep { width: 1px; height: auto; margin: 0 var(--bl-espacio-1); }
   .bl-stats { top: 56px; width: min(280px, calc(100% - 24px)); max-height: calc(100% - 200px); }
   .bl-stats--plegado { width: auto; }
-  .bl-vista { left: var(--bl-espacio-2); right: var(--bl-espacio-2); width: auto; bottom: 84px; padding: var(--bl-espacio-2); }
-  .bl-hud { top: 52px; padding: var(--bl-espacio-1) var(--bl-espacio-2); gap: var(--bl-espacio-2); }
-  .bl-hud__cifras { gap: var(--bl-espacio-2); }
-  .bl-hud__cifra .bl-cifra__valor { font-size: var(--bl-texto-normal); min-width: 4.5ch; }
+  /* La vista previa va abajo, sobre el panel de forma (si está abierto) y la paleta: arriba tapaba la pieza candidata. */
+  .bl-vista { left: var(--bl-espacio-2); right: var(--bl-espacio-2); width: auto; bottom: calc(84px + var(--bl-forma-alto, 0px) + var(--bl-espacio-1)); padding: var(--bl-espacio-2); max-height: 42%; overflow-y: auto; }
+  .bl-vista h3 { margin-bottom: var(--bl-espacio-1); }
+  .bl-vista__etiqueta, .bl-vista thead, .bl-vista__fila--igual { display: none; }
+  .bl-vista td { padding: 0; }
+  .bl-vista__botones { margin-top: var(--bl-espacio-1); }
+  .bl-hud { top: 52px; padding: var(--bl-espacio-1) var(--bl-espacio-2); gap: var(--bl-espacio-1); }
+  .bl-hud__fila { gap: var(--bl-espacio-2); }
+  .bl-hud__cifras { gap: var(--bl-espacio-1) var(--bl-espacio-3); flex: 1; justify-content: space-around; flex-wrap: wrap; }
+  .bl-hud__cifra .bl-cifra__valor { font-size: var(--bl-texto-normal); min-width: 0; white-space: nowrap; }
+  .bl-hud__cifra .bl-cifra__nombre { font-size: 11px; line-height: 1.2; white-space: nowrap; }
+  .bl-cifra__nombre--largo { display: none; }
+  .bl-cifra__nombre--corto { display: inline; }
+  .bl-hud__boton { min-width: var(--bl-toque-min); padding: 0 var(--bl-espacio-2); }
+  .bl-vuelo__cifras { gap: var(--bl-espacio-2); flex-wrap: wrap; }
+  .bl-vuelo__medidor { min-width: 48px; }
   .bl-avisos { bottom: 170px; }
 }
 @media (min-width: 641px) and (max-width: 1024px) {
