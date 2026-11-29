@@ -11,7 +11,7 @@ import { crearControlesTactiles } from './entrada/controles-tactiles';
 import { iniciarRapier } from './fisica/simulacion';
 import { puedeManejarse } from './manejo/ordenes';
 import { SesionPrueba } from './manejo/prueba';
-import { SUELO_CON_RAMPA } from './mundo/escenarios';
+import { escenarioPorId } from './mundo/escenarios';
 import { AlmacenPlanos, crearPlano, exportarArchivo } from './planos/almacen';
 import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
@@ -37,7 +37,8 @@ async function arrancar(): Promise<void> {
   await iniciarRapier();
 
   // — mundo-pruebas —
-  const escenario = SUELO_CON_RAMPA;
+  // `?escenario=lomas-y-tramo` en la dirección elige el terreno; sin él, o con un id que no existe, el de F0.
+  const escenario = escenarioPorId(new URLSearchParams(location.search).get('escenario'));
 
   // — render-escena —
   const escena = new Escena(lienzo);
