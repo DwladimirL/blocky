@@ -5,6 +5,7 @@ import { cargarCatalogo } from './catalogo';
 import type { PerfilEntrada } from './contratos/entrada';
 import { registrarDesafios } from './desafios';
 import { Taller, type Herramienta } from './editor/taller';
+import { esMotorCilindros } from './energia/combustible';
 import { consumidoresConFuente, esConsumidor } from './energia/red';
 import { conectarTeclado, EstadoEntrada } from './entrada/entrada';
 import { crearControlesTactiles } from './entrada/controles-tactiles';
@@ -95,6 +96,7 @@ async function arrancar(): Promise<void> {
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
         sueltas: modelo.sueltas().length,
         conPropulsor: tienePropulsor(g, def),
+        conMotor: g.piezas.some((p) => esMotorCilindros(p.tipo, def)),
       });
       ui.habilitarDeshacer(modelo.puedeDeshacer(), modelo.puedeRehacer());
     },

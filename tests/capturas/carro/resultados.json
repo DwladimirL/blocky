@@ -6,19 +6,19 @@
     "inclinacionMaxGrados": 11,
     "lomasCruzadas": 4,
     "aceleracionRectaG": 0.29,
-    "aceleracionGiroG": 0.88,
-    "frenadoDesdeKmh": 30.4,
+    "aceleracionGiroG": 0.82,
+    "frenadoDesdeKmh": 30.5,
     "velocidadTrasFrenarKmh": 0.2
   },
   "telefono": {
     "velocidadMaxEstimadaKmh": 75.4,
-    "velocidadMaxKmh": 35.5,
-    "alturaMaxM": 2.53,
+    "velocidadMaxKmh": 35.2,
+    "alturaMaxM": 2.51,
     "inclinacionMaxGrados": 11,
     "lomasCruzadas": 4,
     "aceleracionRectaG": 0.23,
-    "aceleracionGiroG": 0.54,
-    "frenadoDesdeKmh": 30.6,
+    "aceleracionGiroG": 0.56,
+    "frenadoDesdeKmh": 31,
     "velocidadTrasFrenarKmh": 0.2
   },
   "errores": []

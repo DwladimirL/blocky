@@ -5,6 +5,7 @@ import type { DefinicionPieza, FormaCollider, TipoUnion } from '../contratos/cat
 import type { Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { PiezaEsculpida } from '../catalogo/parametricas/esculpido';
+import { admiteMaterial, masaDeVolumen } from '../catalogo/materiales';
 import { construirEsculpido } from '../catalogo/parametricas/esculpido';
 import { esParametrica, masaForma, medidasForma, parametrosEfectivos, puntosUnionForma, volumenForma } from '../catalogo/parametricas/forma';
 
@@ -96,9 +97,14 @@ export function volumenM3(def: DefinicionPieza, p: PiezaColocada): number {
   return Math.PI * c.radio ** 2 * c.alto;
 }
 
-/** Masa en kg: fija, o volumen × densidad (D-19). */
+/**
+ * Masa en kg: fija, o volumen × densidad (D-19). Si la pieza trae `material` (D-31, D-33) y su definición lo admite,
+ * la densidad es la del material: volumen × densidad, sea la caja, la forma ahusada o la forma esculpida.
+ * Sin `material` nada cambia: sigue la densidad de los parámetros, como antes.
+ */
 export function masaKg(def: DefinicionPieza, p: PiezaColocada): number {
   if (def.masa.modo === 'fija') return def.masa.kg;
+  if (p.material && admiteMaterial(def, p.material)) return masaDeVolumen(volumenM3(def, p), p.material);
   const esculpida = esculpidaDe(def, p);
   if (esculpida) return esculpida.volumenM3 * parametrosEfectivos(def, p.parametros).densidadKgM3;
   if (esParametrica(def)) return masaForma(def, parametrosEfectivos(def, p.parametros));

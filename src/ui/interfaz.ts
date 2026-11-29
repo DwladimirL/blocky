@@ -223,14 +223,14 @@ export class Interfaz {
   }
 
   /** Panel fijo de stats. */
-  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas: number; conPropulsor?: boolean }): void {
+  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas: number; conPropulsor?: boolean; conMotor?: boolean }): void {
     const avisos: string[] = [];
     if (extra.sinEnergia > 0) avisos.push(`<p class="bl-aviso-linea bl-aviso-linea--mal">${extra.sinEnergia} pieza(s) sin energía: cablea una batería.</p>`);
     if (extra.sueltas > 0) avisos.push(`<p class="bl-aviso-linea">${extra.sueltas} pieza(s) suelta(s), sin unión con el resto.</p>`);
     this.cuerpoStats.innerHTML =
       `<p class="bl-stats__piezas">${extra.piezas} pieza(s) · ≈ estimado sin simular</p>` +
       avisos.join('') +
-      clavesDelPanel(extra.conPropulsor ?? false)
+      clavesDelPanel(extra.conPropulsor ?? false, extra.conMotor ?? false)
         .map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila' }))
         .join('');
   }
