@@ -34,4 +34,6 @@ export const HOJA_EJEMPLO: HojaStats = {
   consumoMotor: c('consumoMotor', 'Consumo a pleno', null, 'L/h', 'baja', 'no hay motor de cilindros'),
   combustibleRestante: c('combustibleRestante', 'Combustible restante', null, 'L', 'sube', 'no hay motor de cilindros'),
   autonomiaCombustible: c('autonomiaCombustible', 'Autonomía a pleno', null, 'min', 'sube', 'no hay motor de cilindros'),
+  parRueda: c('parRueda', 'Par en las ruedas motrices', null, 'N·m', 'sube', 'no hay motor de cilindros'),
+  aceleracion: c('aceleracion', 'Tiempo de 0 a 30 km/h', null, 's', 'baja', 'no hay motor de cilindros'),
 };

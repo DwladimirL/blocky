@@ -8,7 +8,10 @@ export const CLAVES_DE_COHETE: readonly ClaveStat[] = ['tiempoEmpuje', 'altitudM
 /** Las siete cifras del motor de cilindros (D-33): solo tienen sentido con un motor de cilindros, así que el panel las oculta sin él. */
 export const CLAVES_DE_MOTOR: readonly ClaveStat[] = ['cilindrada', 'parMotor', 'potenciaMotor', 'rpmMotor', 'consumoMotor', 'combustibleRestante', 'autonomiaCombustible'];
 
-/** Las claves del panel, en el orden del contrato; con `conPropulsor` falso se omiten las del cohete y con `conMotor` falso las del motor de cilindros. */
+/** Las dos cifras del tren motriz (D-34): como las del motor, solo tienen sentido con un motor de cilindros. */
+export const CLAVES_DE_TREN: readonly ClaveStat[] = ['parRueda', 'aceleracion'];
+
+/** Las claves del panel, en el orden del contrato; con `conPropulsor` falso se omiten las del cohete y con `conMotor` falso las del motor de cilindros y las del tren motriz. */
 export function clavesDelPanel(conPropulsor: boolean, conMotor = true): ClaveStat[] {
-  return CLAVES_STAT.filter((k) => (conPropulsor || !CLAVES_DE_COHETE.includes(k)) && (conMotor || !CLAVES_DE_MOTOR.includes(k)));
+  return CLAVES_STAT.filter((k) => (conPropulsor || !CLAVES_DE_COHETE.includes(k)) && (conMotor || !(CLAVES_DE_MOTOR.includes(k) || CLAVES_DE_TREN.includes(k))));
 }
