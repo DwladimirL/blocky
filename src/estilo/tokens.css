@@ -1,49 +1,193 @@
+/* Blocky — tokens del sistema de diseño BL-P1 v1 · 2026-11-28 · fuente: artefacto «Blocky · Taller». Reemplaza src/estilo/tokens.css. */
+:root, [data-theme="light"] {
+  --bg: #e3e6e8;
+  --surface: #f3f5f6;
+  --surface-raised: #ffffff;
+  --surface-sunken: #d7dbde;
+  --ink: #1a2026;
+  --ink-muted: #4a545e;
+  --line: #c2c8cd;
+  --line-strong: #6e7883;
+  --accent: #f2b705;
+  --accent-edge: #b78700;
+  --on-accent: #1a2026;
+  --focus: #1a2026;
+  --energy: #1f5fae;
+  --energy-tint: #dbe8f7;
+  --better: #16693a;
+  --better-tint: #dcf1e3;
+  --worse: #b3261e;
+  --worse-tint: #fbe3e0;
+  --warn: #7d5300;
+  --warn-tint: #fcefc6;
+  --hud-bg: rgba(14, 18, 22, 0.80);
+  --hud-ink: #f4f6f7;
+  --hud-muted: #c3ccd4;
+  --hud-line: rgba(244, 246, 247, 0.55);
+  --world-outline: #1a2026;
+  --world-floor: #cdd2cf;
+  --world-grid-minor: #b4bcb7;
+  --world-grid-major: #8d9792;
+  --piece-structure: #d8cfc0;
+  --piece-wheel: #3a4046;
+  --piece-motor: #e06f2a;
+  --piece-battery: #2a8a96;
+  --piece-wing: #eef0ee;
+  --piece-thruster: #c63f2e;
+  --piece-control: #f2b705;
+  --piece-cable: #2e6fe0;
+  --joint-free: #f2b705;
+  --joint-used: #1a2026;
+  --ghost-valid: #1fa187;
+  --ghost-invalid: #e0412f;
+  --force-thrust: #e06f2a;
+  --force-weight: #5b4fc4;
+  --force-drag: #6a7684;
+  --force-lift: #19a3c4;
+  --com-a: #1a2026;
+  --com-b: #f2b705;
+  --sky-0-zenith: #86b6e2;
+  --sky-0-horizon: #d3e5ef;
+  --sky-10k: #3f6fb0;
+  --sky-30k: #1b2c5c;
+  --sky-space: #0a0f24;
+  --sky-star: #e8ecff;
+  --shadow-panel: 0 1px 0 rgba(26, 32, 38, 0.06), 0 8px 24px rgba(26, 32, 38, 0.14);
+  --shadow-block: 0 3px 0 #b78700;
+}
+[data-theme="dark"] {
+  --bg: #11161b;
+  --surface: #192027;
+  --surface-raised: #212a33;
+  --surface-sunken: #0c1014;
+  --ink: #ecf0f2;
+  --ink-muted: #a8b3bd;
+  --line: #33404b;
+  --line-strong: #7b8894;
+  --accent-edge: #9c7300;
+  --on-accent: #11161b;
+  --focus: #f2b705;
+  --energy: #79b8f5;
+  --energy-tint: #172c44;
+  --better: #6ad08b;
+  --better-tint: #15301f;
+  --worse: #ff8f80;
+  --worse-tint: #3d1c18;
+  --warn: #f3c654;
+  --warn-tint: #3a2e10;
+  --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-block: 0 3px 0 #9c7300;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161b;
+    --surface: #192027;
+    --surface-raised: #212a33;
+    --surface-sunken: #0c1014;
+    --ink: #ecf0f2;
+    --ink-muted: #a8b3bd;
+    --line: #33404b;
+    --line-strong: #7b8894;
+    --accent-edge: #9c7300;
+    --on-accent: #11161b;
+    --focus: #f2b705;
+    --energy: #79b8f5;
+    --energy-tint: #172c44;
+    --better: #6ad08b;
+    --better-tint: #15301f;
+    --worse: #ff8f80;
+    --worse-tint: #3d1c18;
+    --warn: #f3c654;
+    --warn-tint: #3a2e10;
+    --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow-block: 0 3px 0 #9c7300;
+    color-scheme: dark;
+  }
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius-s: 4px;
+  --radius-m: 8px;
+  --radius-l: 14px;
+  --radius-pill: 999px;
+  --touch-min: 44px;
+  --touch-action: 64px;
+  --joystick: 132px;
+  --panel-w: 304px;
+  --catalog-w: 232px;
+  --outline-ui: 1.5px;
+  --z-hud: 10;
+  --z-sheet: 20;
+  --z-tooltip: 30;
+  --z-toast: 40;
+  --font-display: Rubik, "Arial Rounded MT Bold", system-ui, sans-serif;
+  --font-body: Barlow, "Segoe UI", system-ui, sans-serif;
+  --font-data: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+}
+.display { font-family: var(--font-display); font-size: 39px; line-height: 44px; font-weight: 700; letter-spacing: -0.01em; }
+.title { font-family: var(--font-display); font-size: 25px; line-height: 30px; font-weight: 600; }
+.heading { font-family: var(--font-display); font-size: 20px; line-height: 26px; font-weight: 600; }
+.body { font-family: var(--font-body); font-size: 16px; line-height: 24px; font-weight: 400; }
+.body-sm { font-family: var(--font-body); font-size: 14px; line-height: 20px; font-weight: 400; }
+.label { font-family: var(--font-body); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.button { font-family: var(--font-body); font-size: 15px; line-height: 20px; font-weight: 600; }
+.stat { font-family: var(--font-data); font-size: 20px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hud { font-family: var(--font-data); font-size: 39px; line-height: 40px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.unit { font-family: var(--font-data); font-size: 14px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
 /*
- * Tokens provisionales y neutros (nodo `estilo-visual`).
- * Cada valor está marcado TODO(spec): los reemplaza el sistema de diseño de BL-P1 (cola del integrador).
- * El código lee estos nombres; al cambiar los valores no hay que tocar nada más.
+ * Alias de compatibilidad (cierre de la tanda 0).
+ * El código de la rebanada todavía lee los nombres `--bl-*`; cada uno apunta al token del diseño.
+ * Cuando el código migre a los nombres nuevos, estos alias se borran.
  */
 :root {
   /* Superficies y texto */
-  --bl-color-fondo: #e9ecef; /* TODO(spec) */
-  --bl-color-panel: rgba(255, 255, 255, 0.92); /* TODO(spec) */
-  --bl-color-panel-solido: #ffffff; /* TODO(spec) */
-  --bl-color-texto: #1d2329; /* TODO(spec) */
-  --bl-color-texto-suave: #5b6670; /* TODO(spec) */
-  --bl-color-borde: #c9d0d6; /* TODO(spec) */
-  --bl-color-acento: #2f6fdf; /* TODO(spec) */
-  --bl-color-acento-texto: #ffffff; /* TODO(spec) */
-  --bl-color-mejor: #1f8a4c; /* TODO(spec) verde de la vista previa */
-  --bl-color-peor: #c4382e; /* TODO(spec) rojo de la vista previa */
-  --bl-color-aviso: #b7791f; /* TODO(spec) */
+  --bl-color-fondo: var(--bg);
+  --bl-color-panel: var(--surface);
+  --bl-color-panel-solido: var(--surface-raised);
+  --bl-color-texto: var(--ink);
+  --bl-color-texto-suave: var(--ink-muted);
+  --bl-color-borde: var(--line-strong);
+  --bl-color-acento: var(--accent);
+  --bl-color-acento-texto: var(--on-accent);
+  --bl-color-mejor: var(--better);
+  --bl-color-peor: var(--worse);
+  --bl-color-aviso: var(--warn);
 
-  /* Piezas en 3D (clay render, D-22) */
-  --bl-pieza-estructura: #d9d4c7; /* TODO(spec) */
-  --bl-pieza-rueda: #3b3f45; /* TODO(spec) */
-  --bl-pieza-motor: #e07a3f; /* TODO(spec) */
-  --bl-pieza-bateria: #3f9bd9; /* TODO(spec) */
-  --bl-pieza-otro: #9aa5b1; /* TODO(spec) */
-  --bl-pieza-contorno: #22262b; /* TODO(spec) */
-  --bl-fantasma-valido: #36c275; /* TODO(spec) */
-  --bl-fantasma-invalido: #e5483d; /* TODO(spec) */
-  --bl-cable: #f2c230; /* TODO(spec) */
-  --bl-suelo: #c8cfc4; /* TODO(spec) */
-  --bl-suelo-linea: #aab3a6; /* TODO(spec) */
-  --bl-rampa: #b9a98c; /* TODO(spec) */
+  /* Piezas y mundo en 3D (los lee src/render/escena.ts con getComputedStyle) */
+  --bl-pieza-estructura: var(--piece-structure);
+  --bl-pieza-rueda: var(--piece-wheel);
+  --bl-pieza-motor: var(--piece-motor);
+  --bl-pieza-bateria: var(--piece-battery);
+  --bl-pieza-otro: #9aa5b1; /* sin equivalente en el diseño */
+  --bl-pieza-contorno: var(--world-outline);
+  --bl-fantasma-valido: var(--ghost-valid);
+  --bl-fantasma-invalido: var(--ghost-invalid);
+  --bl-cable: var(--piece-cable);
+  --bl-suelo: var(--world-floor);
+  --bl-suelo-linea: var(--world-grid-minor);
+  --bl-rampa: #b9a98c; /* sin equivalente en el diseño */
 
   /* Tipografía */
-  --bl-fuente: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; /* TODO(spec) */
-  --bl-fuente-numeros: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; /* TODO(spec) */
-  --bl-texto-chico: 12px; /* TODO(spec) */
-  --bl-texto-normal: 14px; /* TODO(spec) */
-  --bl-texto-grande: 20px; /* TODO(spec) */
+  --bl-fuente: var(--font-body);
+  --bl-fuente-numeros: var(--font-data);
+  --bl-texto-chico: 12px; /* sin equivalente en el diseño: la escala fija 12/14/20 px pero solo como clases (.label, .body-sm, .heading), no como variable */
+  --bl-texto-normal: 14px; /* sin equivalente en el diseño (ver arriba) */
+  --bl-texto-grande: 20px; /* sin equivalente en el diseño (ver arriba) */
 
   /* Forma y espacio */
-  --bl-radio: 10px; /* TODO(spec) */
-  --bl-sombra: 0 2px 10px rgba(0, 0, 0, 0.12); /* TODO(spec) */
-  --bl-espacio-1: 4px; /* TODO(spec) */
-  --bl-espacio-2: 8px; /* TODO(spec) */
-  --bl-espacio-3: 12px; /* TODO(spec) */
-  --bl-espacio-4: 16px; /* TODO(spec) */
-  --bl-toque-min: 44px; /* TODO(spec) zona de toque mínima */
+  --bl-radio: var(--radius-m);
+  --bl-sombra: var(--shadow-panel);
+  --bl-espacio-1: var(--space-1);
+  --bl-espacio-2: var(--space-2);
+  --bl-espacio-3: var(--space-3);
+  --bl-espacio-4: var(--space-4);
+  --bl-toque-min: var(--touch-min);
 }
