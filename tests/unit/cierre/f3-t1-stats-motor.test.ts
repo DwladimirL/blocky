@@ -12,7 +12,7 @@ import { CLAVES_DE_MOTOR, clavesDelPanel } from '../../../src/ui/claves-panel';
 import { carroDeFilas } from '../carro/ayudas';
 import { def as defBase } from '../cohete/ayudas';
 
-const def = cargarCatalogo({ ...CATALOGO_BASE, piezas: [...CATALOGO_BASE.piezas, PIEZA_MOTOR_CILINDROS] }).obtener;
+const def = cargarCatalogo(CATALOGO_BASE).obtener;
 const pieza = (uid: string, tipo: string, x: number, extra: Partial<PiezaColocada> = {}): PiezaColocada => ({ uid, tipo, posicion: [x, 0, 0], rotacion: [0, 0, 0], enGrilla: true, ...extra });
 const conMotor = (motor?: ConfiguracionMotorCilindros): GrafoVehiculo => ({
   nombre: 'motor',

@@ -5,7 +5,7 @@ import type { AccionControl, GrafoVehiculo } from '../contratos/vehiculo';
 import { ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 
-const MOTRICES = new Set(['motor', 'propulsor']);
+const MOTRICES = new Set(['motor', 'motor-cilindros', 'propulsor']);
 
 /** Un vehículo sin ninguna pieza controlable no entra en modo manejo (Fallos del nodo). */
 export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef): ResultadoManejo {
@@ -21,7 +21,7 @@ export function tipoVehiculoDe(grafo: GrafoVehiculo, def: BuscarDef): TipoVehicu
 
 /** Controles que el editor asigna por defecto al colocar una pieza de esta categoría. */
 export function controlesPorDefecto(categoria: string): AccionControl[] {
-  if (categoria === 'motor') return ['acelerar'];
+  if (categoria === 'motor' || categoria === 'motor-cilindros') return ['acelerar'];
   if (categoria === 'rueda' || categoria === 'rueda-tren') return ['acelerar', 'girar', 'frenar'];
   if (categoria === 'propulsor') return ['empujar', 'cabeceo', 'guinada'];
   return [];

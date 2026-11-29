@@ -8,7 +8,7 @@ import { cohete } from '../cohete/ayudas';
 import { cifrasCohete } from '../../../src/stats/cohete';
 import { CLAVES_MOTOR, cifrasMotor, diferenciaMotor } from '../../../src/stats/motor';
 
-const def = cargarCatalogo({ ...CATALOGO_BASE, piezas: [...CATALOGO_BASE.piezas, PIEZA_MOTOR_CILINDROS] }).obtener;
+const def = cargarCatalogo(CATALOGO_BASE).obtener;
 const pieza = (uid: string, tipo: string, x: number): PiezaColocada => ({ uid, tipo, posicion: [x, 0, 0], rotacion: [0, 0, 0], enGrilla: true });
 function grafo(motores: string[], tanques: string[], cables: Array<[string, string]>): GrafoVehiculo {
   return {

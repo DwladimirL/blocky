@@ -43,7 +43,20 @@ export interface Telemetria {
   inclinacionGrados: number;
   /** Lo que tardó el último paso de física, en ms. */
   tiempoPasoMs: number;
+  /**
+   * Lo que limita al tren motriz en este paso (D-31, D-17: limita, no rompe). `motor-ahogado`: `uid` es la pieza del camino que menos aguanta
+   * (el eje, la caja o el propio motor) y el motor baja a lo que ella aguanta. `rueda-patina`: `uid` es la rueda y el agarre (μ × carga) no alcanza.
+   * `pedidoNm` y `capacidadNm` van en N·m, en esa pieza. Ausente (o vacío) si nada limita.
+   */
+  limites?: { uid: string; tipo: 'motor-ahogado' | 'rueda-patina'; pedidoNm: number; capacidadNm: number }[];
+  /** Motores de cilindros sin combustible en este paso: se detienen y dan 0 de par (D-32). Ausente si no hay motores de cilindros. */
+  sinCombustible?: string[];
+  /** Motores de cilindros sin camino de transmisión a ninguna rueda (D-30): no mueven el vehículo. Ausente si no hay motores de cilindros. */
+  sinCamino?: string[];
 }
 
-/** Avisos que la simulación da a la interfaz. */
-export type AvisoFisica = 'reaparicion-explosion' | 'reaparicion-borde' | 'paso-lento';
+/** Un límite del tren motriz (una entrada de `Telemetria.limites`). */
+export type LimiteFisica = NonNullable<Telemetria['limites']>[number];
+
+/** Avisos que la simulación da a la interfaz. `motor-ahogado` y `rueda-patina` salen una vez, cuando empieza el límite. */
+export type AvisoFisica = 'reaparicion-explosion' | 'reaparicion-borde' | 'paso-lento' | 'motor-ahogado' | 'rueda-patina';

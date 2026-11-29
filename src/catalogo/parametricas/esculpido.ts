@@ -18,7 +18,7 @@ import { medidasForma, parametrosEfectivos, verticesTronco } from './forma';
  * ¿La física arma ya los colliders convexos de las piezas esculpidas? Mientras sea `false`, el choque usa la caja que envuelve a la pieza
  * y el panel lo dice. Cuando `src/fisica/` use `convexosDePieza` (src/vehiculo/colliders-esculpidos.ts), se pasa a `true`.
  */
-export const FISICA_USA_CONVEXOS_ESCULPIDOS = false;
+export const FISICA_USA_CONVEXOS_ESCULPIDOS = true;
 
 /** Más colliders convexos que esto es mucho para un teléfono: se usa la envolvente (un solo convexo) y se avisa. */
 export const TOPE_CONVEXOS = 12;
@@ -274,6 +274,8 @@ export interface PiezaEsculpida {
   /** Triángulos de la malla final (con los huecos restados), en el marco local de la pieza, frente hacia afuera. */
   triangulos: [Vec3, Vec3, Vec3][];
   volumenM3: number;
+  /** Centro de masa de la forma (con los huecos restados), en m, en el marco local de la pieza: lo que usan la física y las cifras de stats. */
+  centroideM: Vec3;
   /** Medidas de la caja centrada en el origen que envuelve a la pieza (la que usan la física y la colocación). */
   envolvente: Vec3;
   /** Puntos de unión en la cara que siguen (los de una cara perdida por un hueco no están). */
@@ -289,6 +291,22 @@ export interface PiezaEsculpida {
 
 const CACHE = new Map<string, PiezaEsculpida>();
 
+/**
+ * Centro de masa de un sólido cerrado con el frente hacia afuera (teorema de la divergencia): Σ Vᵢ·(a+b+c)/4 ÷ Σ Vᵢ, con Vᵢ = a·(b×c)/6.
+ * Con huecos restados es el de la forma que queda. Sin volumen, el origen.
+ */
+export function centroideDeTriangulos(tris: readonly [Vec3, Vec3, Vec3][]): Vec3 {
+  let v = 0;
+  let c: Vec3 = [0, 0, 0];
+  for (const [a, b, d] of tris) {
+    const vi = dot(a, cruz(b, d)) / 6;
+    v += vi;
+    c = suma(c, por(suma(suma(a, b), d), vi / 4));
+  }
+  if (!(Math.abs(v) > 1e-12)) return [0, 0, 0];
+  return [redondear(c[0] / v, 1e6), redondear(c[1] / v, 1e6), redondear(c[2] / v, 1e6)];
+}
+
 /** Un resultado inválido (sin malla): el motivo en una línea. */
 function invalida(topologia: Topologia, motivo: string): PiezaEsculpida {
   const vacio = () => new BufferGeometry();
@@ -299,6 +317,7 @@ function invalida(topologia: Topologia, motivo: string): PiezaEsculpida {
     puntos: [],
     triangulos: [],
     volumenM3: 0,
+    centroideM: [0, 0, 0],
     envolvente: [0.5, 0.5, 0.5],
     puntosUnion: [],
     perdidos: [],
@@ -502,6 +521,7 @@ function armar(def: DefinicionPieza, e: Esculpido): PiezaEsculpida {
     puntos: todosPuntos,
     triangulos: triangulosFinales,
     volumenM3: volumen,
+    centroideM: centroideDeTriangulos(triangulosFinales),
     envolvente,
     puntosUnion,
     perdidos,

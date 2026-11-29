@@ -124,15 +124,52 @@ export const PLATAFORMA_LANZAMIENTO: EscenarioMundo = {
   limites: { radioM: 500000, alturaMinM: -20 },
 };
 
+/**
+ * Una rampa de `anguloGrados` y `largoM` de largo, de ancho `anchoM`: su cara de arriba empieza en el suelo (y = 0) a `zInicioM` y sube hacia +Z.
+ * La losa queda medio grosor por debajo de su cara de arriba.
+ */
+function cuesta(id: string, zInicioM: number, largoM: number, anguloGrados: number, anchoM = 8): ElementoMundo {
+  const a = (anguloGrados * Math.PI) / 180;
+  const zc = zInicioM + (largoM / 2) * Math.cos(a) + (GROSOR_LOSA_M / 2) * Math.sin(a);
+  const yc = (largoM / 2) * Math.sin(a) - (GROSOR_LOSA_M / 2) * Math.cos(a);
+  return { id, tipo: 'rampa', posicion: [0, round(yc), round(zc)], medidas: [anchoM, GROSOR_LOSA_M, largoM], rotacion: [-anguloGrados, 0, 0], friccion: 1 };
+}
+
+/**
+ * Escenario de carga (F3, BL-T3-TREN, `?escenario=carga`): suelo plano de 10 m para arrancar, una cuesta de 14° (25 % de pendiente) y 30 m, y una meseta arriba.
+ * Sirve para ver cuánto empuja el tren motriz: el camión de referencia con un motor no la sube; con dos, sí.
+ */
+export const CARGA: EscenarioMundo = (() => {
+  const angulo = 14;
+  const largo = 30;
+  const alza = largo * Math.sin((angulo * Math.PI) / 180);
+  const fin = 10 + largo * Math.cos((angulo * Math.PI) / 180);
+  return {
+    id: 'carga',
+    nombre: 'Cuesta de carga',
+    geometria: [
+      { id: 'suelo', tipo: 'suelo', posicion: [0, -0.5, 0], medidas: [400, 1, 400], rotacion: [0, 0, 0], friccion: 1 },
+      cuesta('cuesta', 10, largo, angulo),
+      { id: 'meseta', tipo: 'plataforma', posicion: [0, round(alza / 2), round(fin + 20)], medidas: [8, round(alza), 40], rotacion: [0, 0, 0], friccion: 1 },
+    ],
+    apariciones: [{ id: 'inicio', posicion: [0, 0, 0], rumboGrados: 0 }],
+    franjasAltitud: FRANJAS_ESTANDAR,
+    limites: { radioM: 190, alturaMinM: -20 },
+  };
+})();
+
 /** Los escenarios de tierra para probar un carro. El primero es el de F0. */
 export const ESCENARIOS: readonly EscenarioMundo[] = [SUELO_CON_RAMPA, LOMAS_Y_TRAMO];
 
 /** Los escenarios de vuelo (F2): se eligen igual, con `?escenario=<id>`. Van aparte para no cambiar la lista del carro. */
 export const ESCENARIOS_DE_VUELO: readonly EscenarioMundo[] = [PLATAFORMA_LANZAMIENTO];
 
+/** Los escenarios de carga (F3): también con `?escenario=<id>`; aparte para no cambiar la lista del carro. */
+export const ESCENARIOS_DE_CARGA: readonly EscenarioMundo[] = [CARGA];
+
 /** El escenario con ese id (de tierra o de vuelo), o el primero de tierra si no existe. */
 export function escenarioPorId(id: string | null | undefined): EscenarioMundo {
-  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS[0]!;
+  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS_DE_CARGA.find((e) => e.id === id) ?? ESCENARIOS[0]!;
 }
 
 const suave = (t: number) => t * t * (3 - 2 * t);

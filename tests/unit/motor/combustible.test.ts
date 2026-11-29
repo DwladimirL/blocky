@@ -7,7 +7,7 @@ import type { GrafoVehiculo, PiezaColocada } from '../../../src/contratos/vehicu
 import { litrosIniciales, repartirCombustible } from '../../../src/energia/combustible';
 import { cargasIniciales, repartirEnergia } from '../../../src/energia/red';
 
-const def = cargarCatalogo({ ...CATALOGO_BASE, piezas: [...CATALOGO_BASE.piezas, PIEZA_MOTOR_CILINDROS] }).obtener;
+const def = cargarCatalogo(CATALOGO_BASE).obtener;
 
 const pieza = (uid: string, tipo: string, x: number): PiezaColocada => ({ uid, tipo, posicion: [x, 0, 0], rotacion: [0, 0, 0], enGrilla: true });
 /** Un grafo con motores de cilindros (m1…), tanques (t1…) y los cables dados «desde → hasta». */

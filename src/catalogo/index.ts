@@ -21,6 +21,7 @@ export function cargarCatalogo(datos: CatalogoPiezas = CATALOGO_BASE): Catalogo 
 
 export { CATALOGO_BASE };
 
-// Materiales y capacidad (D-31) y motor de cilindros (D-32). `PIEZA_MOTOR_CILINDROS` se exporta pero no entra a `CATALOGO_BASE` hasta la tanda 2.
+// Materiales y capacidad (D-31), motor de cilindros (D-32) y piezas de transmisión (D-30). Las piezas del motor y de la transmisión entran a `CATALOGO_BASE`.
 export * from './materiales';
 export * from './motor';
+export * from './transmision';

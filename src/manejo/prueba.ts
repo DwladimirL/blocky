@@ -2,11 +2,13 @@
 // la entrada en órdenes, reparte energía y avanza la simulación. Al salir se descarta todo: el grafo queda intacto.
 import type { Uid } from '../contratos/comunes';
 import type { AccionesEntrada } from '../contratos/entrada';
-import type { BalanceEnergia } from '../contratos/energia';
+import type { BalanceCombustible, BalanceEnergia } from '../contratos/energia';
 import type { AvisoFisica, Telemetria } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
+import { esMotorCilindros, litrosIniciales, repartirCombustible } from '../energia/combustible';
 import { cargasIniciales, repartirEnergia } from '../energia/red';
 import { datosCohete } from '../fisica/cohete';
 import { SimulacionVehiculo } from '../fisica/simulacion';
@@ -21,6 +23,9 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'reaparicion-explosion': 'La simulación se disparó: el vehículo volvió al inicio.',
   'reaparicion-borde': 'Saliste del mapa: el vehículo volvió al inicio.',
   'paso-lento': '',
+  // El límite del tren motriz sale por `telemetria.limites`; el panel lo muestra con su cifra (BL-T3-PANEL), aquí no hay aviso de texto.
+  'motor-ahogado': '',
+  'rueda-patina': '',
 };
 
 export class SesionPrueba {
@@ -30,6 +35,11 @@ export class SesionPrueba {
   private acciones: AccionesEntrada | null = null;
   telemetria: Telemetria = { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: 0 };
   balance: BalanceEnergia;
+  /** Combustible de cada tanque (D-32), en L, y su balance: el panel y el HUD lo leen. */
+  private litros: Record<Uid, number>;
+  balanceCombustible: BalanceCombustible;
+  /** true si el vehículo tiene un motor de cilindros: el HUD suma el combustible. */
+  readonly conMotorCilindros: boolean;
   private primerCuadro = true;
   /** Distancia de frenado y radio de giro del grafo probado: no cambian mientras se maneja, se calculan una vez. */
   private readonly cifrasEstimadas: Cifra[];
@@ -52,6 +62,10 @@ export class SesionPrueba {
     this.carga = cargasIniciales(this.grafo, def);
     const total = Object.values(this.carga).reduce((s, x) => s + x, 0);
     this.balance = { produccionW: 0, consumoW: 0, faltanteW: 0, cargaWh: { ...this.carga }, cargaTotalWh: total, capacidadTotalWh: total };
+    this.litros = litrosIniciales(this.grafo, def);
+    const litrosTotal = Object.values(this.litros).reduce((s, x) => s + x, 0);
+    this.balanceCombustible = { consumoLh: 0, faltanteLh: 0, litros: { ...this.litros }, litrosTotal, capacidadTotalL: litrosTotal, sinCombustible: [] };
+    this.conMotorCilindros = this.grafo.piezas.some((p) => esMotorCilindros(p.tipo, def));
     escena.entrarManejo(this.grafo, def, (uid) => this.sim.cuerpoDe(uid));
   }
 
@@ -61,6 +75,8 @@ export class SesionPrueba {
       this.sim.reaparecer();
       // Un cohete vuelve con las baterías llenas: sin esto, tras un lanzamiento no habría con qué volver a intentarlo.
       if (this.esCohete) this.carga = cargasIniciales(this.grafo, this.def);
+      // Un vehículo de combustible vuelve con los tanques llenos: sin esto, quedarse sin gasolina no tendría salida.
+      this.litros = litrosIniciales(this.grafo, this.def);
       this.altitudMaxM = 0;
       this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
       this.primerCuadro = true;
@@ -73,12 +89,25 @@ export class SesionPrueba {
     const r = repartirEnergia(this.grafo, this.def, ordenes, this.carga, dt);
     this.carga = r.cargaWh;
     this.balance = r.balance;
-    const res = this.sim.avanzar(ordenes, r.reparto);
+    // Combustible (D-32): cada motor de cilindros pide según su acelerador; sin combustible recibe 0 y se detiene.
+    const cargas: Record<Uid, number> = {};
+    const configs: Record<Uid, ConfiguracionMotorCilindros> = {};
+    for (const p of this.grafo.piezas) {
+      if (!esMotorCilindros(p.tipo, this.def)) continue;
+      cargas[p.uid] = Math.min(1, Math.abs(ordenes.ordenes.find((o) => o.pieza === p.uid && o.tipo === 'acelerar')?.intensidad ?? 0));
+      if (p.motor) configs[p.uid] = p.motor;
+    }
+    const comb = this.conMotorCilindros ? repartirCombustible(this.grafo, this.def, this.litros, dt, { cargas, configs }) : null;
+    if (comb) {
+      this.litros = comb.litros;
+      this.balanceCombustible = comb.balance;
+    }
+    const res = this.sim.avanzar(ordenes, comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto);
     this.telemetria = res.telemetria;
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
     for (const a of res.avisos) {
       if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
-      if (a !== 'paso-lento') {
+      if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
         this.primerCuadro = true;
       }
@@ -126,9 +155,26 @@ export class SesionPrueba {
     return [
       { nombre: 'Velocidad', valor: this.telemetria.velocidadKmh, unidad: 'km/h', estimada: false, decimales: 0, queLaMueve: 'Sube al acelerar y con más potencia; baja con masa, arrastre, cuesta y freno.' },
       { nombre: 'Energía', valor: this.balance.cargaTotalWh, unidad: 'Wh', estimada: false, decimales: 1, queLaMueve: 'Baja al acelerar (el motor consume); sube con más capacidad de batería.' },
+      ...this.cifrasCombustible(),
       { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },
       ...this.cifrasEstimadas,
     ];
+  }
+
+  /** El combustible que queda, medido (L), si el vehículo tiene un motor de cilindros; sin tanque cableado el motor da 0 y sale «—» con su motivo. */
+  private cifrasCombustible(): Cifra[] {
+    if (!this.conMotorCilindros) return [];
+    const sinTanque = this.balanceCombustible.capacidadTotalL <= 0;
+    const c: Cifra = {
+      nombre: 'Combustible',
+      valor: sinTanque ? null : this.balanceCombustible.litrosTotal,
+      unidad: 'L',
+      estimada: false,
+      decimales: 1,
+      queLaMueve: 'Baja mientras el motor de cilindros gira (más cuanto más aceleras); sube con tanques más grandes. Con 0 L el motor se detiene.',
+    };
+    if (sinTanque) c.motivo = 'el vehículo no tiene tanque de combustible';
+    return [c];
   }
 
   salir(): void {

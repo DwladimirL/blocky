@@ -5,7 +5,9 @@ import { Vector3 } from 'three';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { colliderEscalado, masaKg } from '../vehiculo/geometria';
+import { colliderEscalado, cuaternionDe, esculpidaDe, masaKg } from '../vehiculo/geometria';
+import type { DefinicionPieza } from '../contratos/catalogo';
+import type { PiezaColocada } from '../contratos/vehiculo';
 import {
   AGARRE_DEFECTO,
   ANGULO_GIRO_MAX_GRADOS,
@@ -147,6 +149,17 @@ export interface RuedaDelantera {
   uid: Uid;
 }
 
+/**
+ * Dónde está el centro de masa de una pieza colocada, en el marco del vehículo: su centro, salvo una pieza esculpida, donde es el de la forma
+ * que queda con sus puntos movidos y sus huecos (D-29).
+ */
+export function centroDePieza(d: DefinicionPieza, p: PiezaColocada): Vector3 {
+  const centro = new Vector3(...p.posicion);
+  const esculpida = esculpidaDe(d, p);
+  if (!esculpida) return centro;
+  return centro.add(new Vector3(...esculpida.centroideM).applyQuaternion(cuaternionDe(p.rotacion)));
+}
+
 /** Centro de masa del grafo en el marco del vehículo (suma de masas de todas las piezas). */
 export function centroDeMasa(grafo: GrafoVehiculo, def: BuscarDef): Vector3 {
   const c = new Vector3();
@@ -156,7 +169,7 @@ export function centroDeMasa(grafo: GrafoVehiculo, def: BuscarDef): Vector3 {
     if (!d) continue;
     const k = masaKg(d, p);
     m += k;
-    c.addScaledVector(new Vector3(...p.posicion), k);
+    c.addScaledVector(centroDePieza(d, p), k);
   }
   return m > 0 ? c.divideScalar(m) : c;
 }
