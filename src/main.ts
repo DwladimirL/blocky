@@ -97,6 +97,7 @@ async function arrancar(): Promise<void> {
     alVistaPrevia: (v) => ui.mostrarVistaPrevia(v),
     alAviso: (t) => ui.aviso(t),
     alCambiarHerramienta: (h) => ui.marcarHerramienta(h),
+    alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
   });
   taller.refrescar();
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });

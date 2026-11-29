@@ -4,7 +4,7 @@ import type { Vector3 } from 'three';
 import type { CambioForma } from '../catalogo/parametricas/forma';
 import { esParametrica, parametrosEfectivos, parametrosPorDefecto, rangosDe } from '../catalogo/parametricas/forma';
 import type { Uid, Vec3 } from '../contratos/comunes';
-import type { AccionesEntrada } from '../contratos/entrada';
+import type { AccionesEntrada, BotonEntrada } from '../contratos/entrada';
 import type { DiferenciaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { consumidoresConFuente, esConsumidor, esFuente } from '../energia/red';
@@ -45,7 +45,11 @@ export interface OyentesTaller {
   alVistaPrevia(v: VistaPrevia | null): void;
   alAviso(texto: string): void;
   alCambiarHerramienta(h: Herramienta): void;
+  /** Un botón de la interfaz que pasa por las acciones abstractas (`entrada-controles`): el giro con toque. */
+  alPulsarAccion?(accion: BotonEntrada): void;
 }
+
+const ACCION_DE_EJE: Record<EjeGiro, BotonEntrada> = { x: 'rotarX', y: 'rotarY', z: 'rotarZ' };
 
 const MOVIMIENTO_TOQUE_PX = 8;
 const DURACION_TOQUE_MS = 350;
@@ -92,7 +96,7 @@ export class Taller {
     });
     this.panel = new PanelForma(escena.lienzo.parentElement ?? document.body, {
       elegirEje: (e) => this.elegirEje(e),
-      girar: (sentido) => this.girarPor(sentido),
+      girar: (sentido) => (sentido === 1 && this.oyentes.alPulsarAccion ? this.oyentes.alPulsarAccion(ACCION_DE_EJE[this.eje]) : this.girarPor(sentido)),
       fijarLibre: (si) => this.fijarLibre(si),
       previsualizarForma: (c) => this.previsualizarForma(c),
       aplicarForma: (c) => this.aplicarForma(c),
@@ -386,13 +390,12 @@ export class Taller {
     if (a.pulsados.rehacer) this.modelo.rehacer();
     const tipo = this.herramienta?.tipo;
     if (tipo === 'pieza' || tipo === 'forma' || tipo === 'soldar') {
-      // [ y ] cambian de punto de unión en grilla; en libre y con las herramientas de forma y soldar, cambian de eje de giro.
-      if (a.pulsados.siguientePunto || a.pulsados.anteriorPunto) {
-        const paso = a.pulsados.siguientePunto ? 1 : -1;
-        if (tipo === 'pieza' && !this.libre) this.ciclarPunto(paso);
-        else this.elegirEje(EJES_GIRO[(EJES_GIRO.indexOf(this.eje) + paso + 3) % 3]!);
-      }
-      if (a.pulsados.rotar) this.girarPor(1);
+      // [ y ] cambian de punto de unión al colocar en la grilla.
+      if ((a.pulsados.siguientePunto || a.pulsados.anteriorPunto) && tipo === 'pieza' && !this.libre) this.ciclarPunto(a.pulsados.siguientePunto ? 1 : -1);
+      // X, Y y Z giran +15° sobre ese eje; R gira sobre el eje que está elegido en el panel.
+      const eje = EJES_GIRO.find((e) => a.pulsados[ACCION_DE_EJE[e]]);
+      if (eje) this.elegirEje(eje);
+      if (eje || a.pulsados.rotar) this.girarPor(1);
     }
     if (a.pulsados.colocar) this.aplicar('teclado');
     if (a.pulsados.quitar && this.herramienta?.tipo === 'quitar') this.aplicar('teclado');
