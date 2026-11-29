@@ -16,6 +16,12 @@ const MANEJO: Record<string, Mapeo> = {
   ArrowRight: { eje: 'girar', valor: 1 },
   Space: { boton: 'frenar' },
   KeyR: { boton: 'reiniciar' },
+  // Vuelo (D-27): teclas propias de cabeceo (I: la nariz hacia adelante, K: hacia atrás) y de guiñada (E: a la derecha, Q: a la izquierda).
+  // El respaldo de siempre (A/D, S y Espacio) sigue sumando: no choca con estas y un cohete se maneja con cualquiera de los dos.
+  KeyI: { eje: 'cabeceo', valor: 1 },
+  KeyK: { eje: 'cabeceo', valor: -1 },
+  KeyE: { eje: 'guinada', valor: 1 },
+  KeyQ: { eje: 'guinada', valor: -1 },
 };
 
 const TALLER: Record<string, Mapeo> = {
