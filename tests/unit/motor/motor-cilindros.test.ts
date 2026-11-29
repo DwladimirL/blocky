@@ -18,7 +18,7 @@ describe('motor-cilindros: cifras desde la configuración', () => {
     expect(cilindradaDeCilindroCm3(80, 80)).toBeCloseTo(402.12, 1);
   });
 
-  it('el motor base (4 cilindros en línea de 80 × 80) da ≈1 609 cm³, ≈177 N·m, ≈7 500 rpm, ≈ 66 kW y se calcula sin avisos', () => {
+  it('el motor base (4 cilindros en línea de 80 × 80) da ≈1 609 cm³, ≈177 N·m, 7 500 rpm, ≈111 kW y se calcula sin avisos', () => {
     const r = calcularMotorCilindros(CONFIGURACION_MOTOR_BASE);
     expect(r.avisos).toEqual([]);
     expect(r.cilindros).toHaveLength(4);
@@ -28,7 +28,7 @@ describe('motor-cilindros: cifras desde la configuración', () => {
     // rpm = 30 · 20 m/s ÷ 0,08 m
     expect(r.rpmMax).toBeCloseTo(7500, 6);
     expect(r.potenciaKW).toBeCloseTo((r.parMaxNm * ((7500 * 0.8 * 2 * Math.PI) / 60)) / 1000, 6);
-    expect(r.potenciaKW).toBeGreaterThan(100);
+    expect(r.potenciaKW).toBeCloseTo(111.2, 0);
     expect(r.consumoLh).toBeCloseTo(r.potenciaKW * 0.3, 6);
     expect(r.motivoSinPar).toBeUndefined();
   });
