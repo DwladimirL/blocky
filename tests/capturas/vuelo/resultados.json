@@ -1,0 +1,517 @@
+{
+  "corridas": {
+    "laptop-claro": {
+      "motivosPrimerBloque": [
+        {
+          "de": "masa",
+          "texto": "antes: no hay piezas"
+        },
+        {
+          "de": "centroMasaAltura",
+          "texto": "antes: no hay piezas"
+        },
+        {
+          "de": "potencia",
+          "texto": "no hay motor"
+        },
+        {
+          "de": "balanceEnergia",
+          "texto": "no hay piezas de energía"
+        },
+        {
+          "de": "velocidadMax",
+          "texto": "no hay motor"
+        }
+      ],
+      "filasVistaBateria": [
+        "masa: 380 ▲ 410 kg rojo",
+        "centroMasaAltura: 0,42 ▲ 0,44 m rojo",
+        "potencia: 8.000 ＝ 8.000 W ",
+        "balanceEnergia: 2.000 ▲ 12.000 W verde",
+        "autonomia: 3,8 ▲ 7,5 min verde",
+        "velocidadMax: 75 ＝ 75 km/h ",
+        "distanciaFrenado: 12,4 ＝ 12,4 m ",
+        "radioGiro: 4,0 ＝ 4,0 m "
+      ],
+      "hudCarro": {
+        "cortas": [],
+        "largas": [
+          "Distancia de frenado desde 60 km/h",
+          "Radio de giro con el volante a tope a 10 km/h"
+        ],
+        "titulos": [
+          "Sube al acelerar y con más potencia; baja con masa, arrastre, cuesta y freno.",
+          "Baja al acelerar (el motor consume); sube con más capacidad de batería.",
+          "Baja con más piezas y efectos; sube en un equipo más rápido.",
+          "Distancia de frenado desde 60 km/h. Baja con más agarre en las ruedas y con más ruedas con freno; sube con más masa y velocidad.",
+          "Radio de giro con el volante a tope a 10 km/h. Baja con menos distancia entre ejes y menos anchura; sube si el agarre no alcanza y el carro derrapa."
+        ],
+        "margenBoton": {
+          "izq": 13,
+          "der": 13
+        },
+        "tocaCifras": [
+          {
+            "l": 185.0390625,
+            "r": 257.6015625,
+            "sw": 73,
+            "cw": 73
+          },
+          {
+            "l": 273.6015625,
+            "r": 367.6171875,
+            "sw": 94,
+            "cw": 94
+          },
+          {
+            "l": 383.6171875,
+            "r": 456.1796875,
+            "sw": 73,
+            "cw": 73
+          },
+          {
+            "l": 472.1796875,
+            "r": 678.2890625,
+            "sw": 206,
+            "cw": 206
+          },
+          {
+            "l": 694.2890625,
+            "r": 948.1015625,
+            "sw": 254,
+            "cw": 254
+          }
+        ],
+        "vuelo": false
+      },
+      "hudRect": {
+        "x": 173.0390625,
+        "y": 60,
+        "w": 933.921875,
+        "h": 60,
+        "l": 173.0390625,
+        "r": 1106.9609375,
+        "t": 60,
+        "b": 120
+      },
+      "hudVuelo": {
+        "texto": "Altitud 1.234 m Velocidad vertical 48,3 m/s Empuje / peso ≈1,80 × Energía restante 380 Wh · 76 %",
+        "manejo": "Velocidad 312 km/h Tiempo de empuje ≈41 s Altitud máxima estimada ≈18.731 m Fluidez 58 FPS",
+        "rect": {
+          "l": 328.953125,
+          "r": 951.046875,
+          "t": 60,
+          "b": 201
+        },
+        "barra": "76%",
+        "titulos": [
+          "Sube mientras el empuje supera al peso; baja si el empuje cae o se acaba la energía.",
+          "Velocidad vertical. Sube con más empuje que peso; es negativa cuando el vehículo cae y se frena con el arrastre del aire.",
+          "Empuje / peso. Sube con más empuje; baja con más masa. Más de 1 despega en vertical.",
+          "Estimada con fórmulas, sin simular",
+          "Energía restante. Baja con el empuje que gasta cada propulsor; sube con baterías de más capacidad."
+        ],
+        "fuera": [],
+        "cortadas": []
+      }
+    },
+    "telefono-claro": {
+      "motivosPrimerBloque": [
+        {
+          "de": "masa",
+          "texto": "antes: no hay piezas"
+        },
+        {
+          "de": "centroMasaAltura",
+          "texto": "antes: no hay piezas"
+        },
+        {
+          "de": "potencia",
+          "texto": "no hay motor"
+        },
+        {
+          "de": "balanceEnergia",
+          "texto": "no hay piezas de energía"
+        },
+        {
+          "de": "velocidadMax",
+          "texto": "no hay motor"
+        }
+      ],
+      "filasVistaBateria": [
+        "masa: 380 ▲ 410 kg rojo",
+        "centroMasaAltura: 0,42 ▲ 0,44 m rojo",
+        "potencia: 8.000 ＝ 8.000 W ",
+        "balanceEnergia: 2.000 ▲ 12.000 W verde",
+        "autonomia: 3,8 ▲ 7,5 min verde",
+        "velocidadMax: 75 ＝ 75 km/h ",
+        "distanciaFrenado: 12,4 ＝ 12,4 m ",
+        "radioGiro: 4,0 ＝ 4,0 m "
+      ],
+      "telefono": {
+        "vista": {
+          "x": 8,
+          "y": 433,
+          "w": 374,
+          "h": 157,
+          "l": 8,
+          "r": 382,
+          "t": 433,
+          "b": 590
+        },
+        "paleta": {
+          "x": 0,
+          "y": 778.015625,
+          "w": 390,
+          "h": 65.984375,
+          "l": 0,
+          "r": 390,
+          "t": 778.015625,
+          "b": 844
+        },
+        "candidata": {
+          "x": 60.08544692867976,
+          "y": 170.57380441929325
+        }
+      },
+      "hudCarro": {
+        "cortas": [
+          "Frenado",
+          "Giro"
+        ],
+        "largas": [],
+        "titulos": [
+          "Sube al acelerar y con más potencia; baja con masa, arrastre, cuesta y freno.",
+          "Baja al acelerar (el motor consume); sube con más capacidad de batería.",
+          "Baja con más piezas y efectos; sube en un equipo más rápido.",
+          "Distancia de frenado desde 60 km/h. Baja con más agarre en las ruedas y con más ruedas con freno; sube con más masa y velocidad.",
+          "Radio de giro con el volante a tope a 10 km/h. Baja con menos distancia entre ejes y menos anchura; sube si el agarre no alcanza y el carro derrapa."
+        ],
+        "margenBoton": {
+          "izq": 9,
+          "der": 9
+        },
+        "tocaCifras": [
+          {
+            "l": 22.421875,
+            "r": 73.734375,
+            "sw": 51,
+            "cw": 51
+          },
+          {
+            "l": 98.59375,
+            "r": 164.40625,
+            "sw": 66,
+            "cw": 66
+          },
+          {
+            "l": 189.28125,
+            "r": 236.703125,
+            "sw": 47,
+            "cw": 47
+          },
+          {
+            "l": 43.515625,
+            "r": 99.171875,
+            "sw": 56,
+            "cw": 56
+          },
+          {
+            "l": 166.21875,
+            "r": 215.609375,
+            "sw": 49,
+            "cw": 49
+          }
+        ],
+        "vuelo": false
+      },
+      "hudRect": {
+        "x": 8,
+        "y": 52,
+        "w": 374,
+        "h": 72.375,
+        "l": 8,
+        "r": 382,
+        "t": 52,
+        "b": 124.375
+      },
+      "hudVuelo": {
+        "texto": "Altitud 1.234 m Vel. vertical 48,3 m/s Empuje/peso ≈1,80 × Energía 380 Wh · 76 %",
+        "manejo": "Velocidad 312 km/h T. empuje ≈41 s Alt. máx. ≈18.731 m Fluidez 58 FPS",
+        "rect": {
+          "l": 8,
+          "r": 382,
+          "t": 52,
+          "b": 192.5625
+        },
+        "barra": "76%",
+        "titulos": [
+          "Sube mientras el empuje supera al peso; baja si el empuje cae o se acaba la energía.",
+          "Velocidad vertical. Sube con más empuje que peso; es negativa cuando el vehículo cae y se frena con el arrastre del aire.",
+          "Empuje / peso. Sube con más empuje; baja con más masa. Más de 1 despega en vertical.",
+          "Estimada con fórmulas, sin simular",
+          "Energía restante. Baja con el empuje que gasta cada propulsor; sube con baterías de más capacidad."
+        ],
+        "fuera": [],
+        "cortadas": []
+      }
+    },
+    "laptop-oscuro": {
+      "motivosPrimerBloque": [
+        {
+          "de": "masa",
+          "texto": "antes: no hay piezas"
+        },
+        {
+          "de": "centroMasaAltura",
+          "texto": "antes: no hay piezas"
+        },
+        {
+          "de": "potencia",
+          "texto": "no hay motor"
+        },
+        {
+          "de": "balanceEnergia",
+          "texto": "no hay piezas de energía"
+        },
+        {
+          "de": "velocidadMax",
+          "texto": "no hay motor"
+        }
+      ],
+      "filasVistaBateria": [
+        "masa: 380 ▲ 410 kg rojo",
+        "centroMasaAltura: 0,42 ▲ 0,44 m rojo",
+        "potencia: 8.000 ＝ 8.000 W ",
+        "balanceEnergia: 2.000 ▲ 12.000 W verde",
+        "autonomia: 3,8 ▲ 7,5 min verde",
+        "velocidadMax: 75 ＝ 75 km/h ",
+        "distanciaFrenado: 12,4 ＝ 12,4 m ",
+        "radioGiro: 4,0 ＝ 4,0 m "
+      ],
+      "hudCarro": {
+        "cortas": [],
+        "largas": [
+          "Distancia de frenado desde 60 km/h",
+          "Radio de giro con el volante a tope a 10 km/h"
+        ],
+        "titulos": [
+          "Sube al acelerar y con más potencia; baja con masa, arrastre, cuesta y freno.",
+          "Baja al acelerar (el motor consume); sube con más capacidad de batería.",
+          "Baja con más piezas y efectos; sube en un equipo más rápido.",
+          "Distancia de frenado desde 60 km/h. Baja con más agarre en las ruedas y con más ruedas con freno; sube con más masa y velocidad.",
+          "Radio de giro con el volante a tope a 10 km/h. Baja con menos distancia entre ejes y menos anchura; sube si el agarre no alcanza y el carro derrapa."
+        ],
+        "margenBoton": {
+          "izq": 13,
+          "der": 13
+        },
+        "tocaCifras": [
+          {
+            "l": 185.0390625,
+            "r": 257.6015625,
+            "sw": 73,
+            "cw": 73
+          },
+          {
+            "l": 273.6015625,
+            "r": 367.6171875,
+            "sw": 94,
+            "cw": 94
+          },
+          {
+            "l": 383.6171875,
+            "r": 456.1796875,
+            "sw": 73,
+            "cw": 73
+          },
+          {
+            "l": 472.1796875,
+            "r": 678.2890625,
+            "sw": 206,
+            "cw": 206
+          },
+          {
+            "l": 694.2890625,
+            "r": 948.1015625,
+            "sw": 254,
+            "cw": 254
+          }
+        ],
+        "vuelo": false
+      },
+      "hudRect": {
+        "x": 173.0390625,
+        "y": 60,
+        "w": 933.921875,
+        "h": 60,
+        "l": 173.0390625,
+        "r": 1106.9609375,
+        "t": 60,
+        "b": 120
+      },
+      "hudVuelo": {
+        "texto": "Altitud 1.234 m Velocidad vertical 48,3 m/s Empuje / peso ≈1,80 × Energía restante 380 Wh · 76 %",
+        "manejo": "Velocidad 312 km/h Tiempo de empuje ≈41 s Altitud máxima estimada ≈18.731 m Fluidez 58 FPS",
+        "rect": {
+          "l": 328.953125,
+          "r": 951.046875,
+          "t": 60,
+          "b": 201
+        },
+        "barra": "76%",
+        "titulos": [
+          "Sube mientras el empuje supera al peso; baja si el empuje cae o se acaba la energía.",
+          "Velocidad vertical. Sube con más empuje que peso; es negativa cuando el vehículo cae y se frena con el arrastre del aire.",
+          "Empuje / peso. Sube con más empuje; baja con más masa. Más de 1 despega en vertical.",
+          "Estimada con fórmulas, sin simular",
+          "Energía restante. Baja con el empuje que gasta cada propulsor; sube con baterías de más capacidad."
+        ],
+        "fuera": [],
+        "cortadas": []
+      }
+    },
+    "telefono-oscuro": {
+      "motivosPrimerBloque": [
+        {
+          "de": "masa",
+          "texto": "antes: no hay piezas"
+        },
+        {
+          "de": "centroMasaAltura",
+          "texto": "antes: no hay piezas"
+        },
+        {
+          "de": "potencia",
+          "texto": "no hay motor"
+        },
+        {
+          "de": "balanceEnergia",
+          "texto": "no hay piezas de energía"
+        },
+        {
+          "de": "velocidadMax",
+          "texto": "no hay motor"
+        }
+      ],
+      "filasVistaBateria": [
+        "masa: 380 ▲ 410 kg rojo",
+        "centroMasaAltura: 0,42 ▲ 0,44 m rojo",
+        "potencia: 8.000 ＝ 8.000 W ",
+        "balanceEnergia: 2.000 ▲ 12.000 W verde",
+        "autonomia: 3,8 ▲ 7,5 min verde",
+        "velocidadMax: 75 ＝ 75 km/h ",
+        "distanciaFrenado: 12,4 ＝ 12,4 m ",
+        "radioGiro: 4,0 ＝ 4,0 m "
+      ],
+      "telefono": {
+        "vista": {
+          "x": 8,
+          "y": 433,
+          "w": 374,
+          "h": 157,
+          "l": 8,
+          "r": 382,
+          "t": 433,
+          "b": 590
+        },
+        "paleta": {
+          "x": 0,
+          "y": 778.015625,
+          "w": 390,
+          "h": 65.984375,
+          "l": 0,
+          "r": 390,
+          "t": 778.015625,
+          "b": 844
+        },
+        "candidata": {
+          "x": 60.08544692867976,
+          "y": 170.57380441929325
+        }
+      },
+      "hudCarro": {
+        "cortas": [
+          "Frenado",
+          "Giro"
+        ],
+        "largas": [],
+        "titulos": [
+          "Sube al acelerar y con más potencia; baja con masa, arrastre, cuesta y freno.",
+          "Baja al acelerar (el motor consume); sube con más capacidad de batería.",
+          "Baja con más piezas y efectos; sube en un equipo más rápido.",
+          "Distancia de frenado desde 60 km/h. Baja con más agarre en las ruedas y con más ruedas con freno; sube con más masa y velocidad.",
+          "Radio de giro con el volante a tope a 10 km/h. Baja con menos distancia entre ejes y menos anchura; sube si el agarre no alcanza y el carro derrapa."
+        ],
+        "margenBoton": {
+          "izq": 9,
+          "der": 9
+        },
+        "tocaCifras": [
+          {
+            "l": 22.578125,
+            "r": 73.890625,
+            "sw": 51,
+            "cw": 51
+          },
+          {
+            "l": 99.046875,
+            "r": 164.859375,
+            "sw": 66,
+            "cw": 66
+          },
+          {
+            "l": 190.03125,
+            "r": 236.5625,
+            "sw": 47,
+            "cw": 47
+          },
+          {
+            "l": 43.515625,
+            "r": 99.171875,
+            "sw": 56,
+            "cw": 56
+          },
+          {
+            "l": 166.21875,
+            "r": 215.609375,
+            "sw": 49,
+            "cw": 49
+          }
+        ],
+        "vuelo": false
+      },
+      "hudRect": {
+        "x": 8,
+        "y": 52,
+        "w": 374,
+        "h": 72.375,
+        "l": 8,
+        "r": 382,
+        "t": 52,
+        "b": 124.375
+      },
+      "hudVuelo": {
+        "texto": "Altitud 1.234 m Vel. vertical 48,3 m/s Empuje/peso ≈1,80 × Energía 380 Wh · 76 %",
+        "manejo": "Velocidad 312 km/h T. empuje ≈41 s Alt. máx. ≈18.731 m Fluidez 58 FPS",
+        "rect": {
+          "l": 8,
+          "r": 382,
+          "t": 52,
+          "b": 192.5625
+        },
+        "barra": "76%",
+        "titulos": [
+          "Sube mientras el empuje supera al peso; baja si el empuje cae o se acaba la energía.",
+          "Velocidad vertical. Sube con más empuje que peso; es negativa cuando el vehículo cae y se frena con el arrastre del aire.",
+          "Empuje / peso. Sube con más empuje; baja con más masa. Más de 1 despega en vertical.",
+          "Estimada con fórmulas, sin simular",
+          "Energía restante. Baja con el empuje que gasta cada propulsor; sube con baterías de más capacidad."
+        ],
+        "fuera": [],
+        "cortadas": []
+      }
+    }
+  },
+  "errores": []
+}

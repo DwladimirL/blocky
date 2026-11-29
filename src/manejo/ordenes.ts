@@ -1,5 +1,5 @@
 // Nodo `manejo-vehiculo`: acciones del jugador → órdenes por pieza activa y su demanda de energía.
-import type { AccionesEntrada } from '../contratos/entrada';
+import type { AccionesEntrada, TipoVehiculo } from '../contratos/entrada';
 import type { OrdenesPiezas, OrdenPieza, ResultadoManejo } from '../contratos/ordenes';
 import type { AccionControl, GrafoVehiculo } from '../contratos/vehiculo';
 import { ruedasDelanteras } from '../fisica/ruedas';
@@ -14,11 +14,16 @@ export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef): ResultadoM
   return hay ? { ok: true } : { ok: false, motivo: 'Este vehículo no tiene motor ni control.' };
 }
 
+/** El perfil de entrada del vehículo al probarlo: con un propulsor, `cohete` (segundo joystick y teclas de vuelo); si no, `tierra`. */
+export function tipoVehiculoDe(grafo: GrafoVehiculo, def: BuscarDef): TipoVehiculo {
+  return grafo.piezas.some((p) => def(p.tipo)?.categoria === 'propulsor') ? 'cohete' : 'tierra';
+}
+
 /** Controles que el editor asigna por defecto al colocar una pieza de esta categoría. */
 export function controlesPorDefecto(categoria: string): AccionControl[] {
   if (categoria === 'motor') return ['acelerar'];
   if (categoria === 'rueda' || categoria === 'rueda-tren') return ['acelerar', 'girar', 'frenar'];
-  if (categoria === 'propulsor') return ['empujar'];
+  if (categoria === 'propulsor') return ['empujar', 'cabeceo', 'guinada'];
   return [];
 }
 
@@ -28,6 +33,7 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
   const { ejes, botones } = acciones;
   // Con ruedas delanteras que giran, la dirección no pide energía al motor; sin ellas el carro gira como un tanque y sí.
   const girarComoTanque = ejes.girar !== 0 && ruedasDelanteras(grafo, def).length === 0;
+  const mando = mandoDeVuelo(acciones, grafo, def);
   for (const c of grafo.controles) {
     const tipo = tipoDe.get(c.pieza);
     if (tipo === undefined) continue;
@@ -54,9 +60,30 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
         ordenes.push({ pieza: c.pieza, tipo: 'empujar', intensidad: i, demandaW: consumo * Math.abs(i) });
         break;
       }
+      case 'cabeceo':
+        ordenes.push({ pieza: c.pieza, tipo: 'cabeceo', intensidad: mando.cabeceo * signo, demandaW: 0 });
+        break;
+      case 'guinada':
+        ordenes.push({ pieza: c.pieza, tipo: 'guinada', intensidad: mando.guinada * signo, demandaW: 0 });
+        break;
       default:
         break;
     }
   }
   return { paso, ordenes, demandaTotalW: ordenes.reduce((s, o) => s + o.demandaW, 0) };
+}
+
+const limitar = (x: number) => Math.max(-1, Math.min(1, x));
+
+/**
+ * Cabeceo y guiñada del mando para un cohete (vehículo con propulsor y sin ruedas), de −1 a 1.
+ * Ejes propios (`cabeceo`, `guinada`) primero; mientras la entrada no los mapee, el mismo mando de siempre:
+ * `girar` (A/D, joystick a los lados) hace la guiñada; `acelerar` hacia atrás (S) hace cabeceo −1 y `frenar` (Espacio, botón Freno), cabeceo +1.
+ */
+export function mandoDeVuelo(acciones: AccionesEntrada, grafo: GrafoVehiculo, def: BuscarDef): { cabeceo: number; guinada: number } {
+  const { ejes, botones } = acciones;
+  const sinRuedas = !grafo.piezas.some((p) => def(p.tipo)?.categoria === 'rueda');
+  const respaldo = sinRuedas ? ejes.girar : 0;
+  const cabeceoRespaldo = sinRuedas ? Math.min(0, ejes.acelerar) + (botones.frenar ? 1 : 0) : 0;
+  return { cabeceo: limitar(ejes.cabeceo + cabeceoRespaldo), guinada: limitar(ejes.guinada + respaldo) };
 }

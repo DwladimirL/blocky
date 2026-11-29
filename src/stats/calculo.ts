@@ -9,6 +9,7 @@ import { parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
 import { cifrasCarro } from './carro';
+import { cifrasCohete, empujeEfectivoN } from './cohete';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
@@ -21,8 +22,8 @@ interface Plantilla {
   decimales: number;
 }
 
-/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro`: no tienen plantilla aquí. */
-type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro'>;
+/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro` y las dos del cohete (`tiempoEmpuje`, `altitudMax`) de `./cohete`: no tienen plantilla aquí. */
+type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro' | 'tiempoEmpuje' | 'altitudMax'>;
 
 const PLANTILLAS: Record<ClaveConPlantilla, Plantilla> = {
   masa: { nombre: 'Masa', unidad: 'kg', queLaMueve: 'Sube con cada pieza y con la densidad; baja al quitar piezas o usar materiales ligeros.', mejorSi: 'baja', decimales: 0 },
@@ -92,7 +93,8 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
         : cifra('potencia', potencia);
 
   const propulsores = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'propulsor' && conFuente.has(p.uid));
-  const empuje = propulsores.reduce((s, p) => s + (stat(def, p.tipo, 'empuje') ?? 0), 0);
+  // Con la salida de las baterías corta, los propulsores reciben una fracción de lo que piden (reparto proporcional) y empujan esa fracción.
+  const empuje = propulsores.length ? empujeEfectivoN(grafo, def) : 0;
   hoja.empuje = propulsores.length ? cifra('empuje', empuje) : cifra('empuje', null, 'no hay propulsores con energía');
   hoja.empujePeso =
     propulsores.length && masa > 0 ? cifra('empujePeso', empuje / (masa * GRAVEDAD_REF)) : cifra('empujePeso', null, 'no hay empuje');
@@ -139,6 +141,11 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
     const total = alas.reduce((s, a) => s + 0.5 * DENSIDAD_AIRE_NIVEL_MAR * v * v * (stat(def, a.tipo, 'area') ?? 0) * (stat(def, a.tipo, 'cl') ?? 1), 0);
     hoja.sustentacion = cifra('sustentacion', total);
   }
+
+  // Las dos cifras del cohete (D-27): sin propulsor salen «—» con su motivo y el panel del taller las oculta.
+  const cohete = cifrasCohete(grafo, def);
+  hoja.tiempoEmpuje = { ...cohete.tiempoEmpuje, clave: 'tiempoEmpuje', mejorSi: 'sube' };
+  hoja.altitudMax = { ...cohete.altitudMax, clave: 'altitudMax', mejorSi: 'sube' };
   return hoja;
 }
 
