@@ -9,13 +9,6 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaPieza, colliderEscalado, cuaternionDe } from '../vehiculo/geometria';
 import { AHUSADO_CONO_MAX, COEF_ARRASTRE, COSENO_CONO_ALINEADO, DESALINEACION_EMPUJE_GRADOS, REDUCCION_CONO_MAX } from './constantes';
 
-/** Una orden de vuelo: cabeceo o guiñada de una pieza controlada, de −1 a 1. (El contrato `ordenes` solo trae `empujar`: ver la entrega.) */
-export interface OrdenVuelo {
-  pieza: Uid;
-  tipo: 'cabeceo' | 'guinada';
-  intensidad: number;
-}
-
 export interface PropulsorDatos {
   uid: Uid;
   /** Empuje con la energía y el mando a tope, en N. */

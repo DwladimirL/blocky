@@ -2,7 +2,6 @@
 import type { AccionesEntrada } from '../contratos/entrada';
 import type { OrdenesPiezas, OrdenPieza, ResultadoManejo } from '../contratos/ordenes';
 import type { AccionControl, GrafoVehiculo } from '../contratos/vehiculo';
-import type { OrdenVuelo } from '../fisica/cohete';
 import { ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 
@@ -29,6 +28,7 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
   const { ejes, botones } = acciones;
   // Con ruedas delanteras que giran, la dirección no pide energía al motor; sin ellas el carro gira como un tanque y sí.
   const girarComoTanque = ejes.girar !== 0 && ruedasDelanteras(grafo, def).length === 0;
+  const mando = mandoDeVuelo(acciones, grafo, def);
   for (const c of grafo.controles) {
     const tipo = tipoDe.get(c.pieza);
     if (tipo === undefined) continue;
@@ -55,6 +55,12 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
         ordenes.push({ pieza: c.pieza, tipo: 'empujar', intensidad: i, demandaW: consumo * Math.abs(i) });
         break;
       }
+      case 'cabeceo':
+        ordenes.push({ pieza: c.pieza, tipo: 'cabeceo', intensidad: mando.cabeceo * signo, demandaW: 0 });
+        break;
+      case 'guinada':
+        ordenes.push({ pieza: c.pieza, tipo: 'guinada', intensidad: mando.guinada * signo, demandaW: 0 });
+        break;
       default:
         break;
     }
@@ -75,17 +81,4 @@ export function mandoDeVuelo(acciones: AccionesEntrada, grafo: GrafoVehiculo, de
   const respaldo = sinRuedas ? ejes.girar : 0;
   const cabeceoRespaldo = sinRuedas ? Math.min(0, ejes.acelerar) + (botones.frenar ? 1 : 0) : 0;
   return { cabeceo: limitar(ejes.cabeceo + cabeceoRespaldo), guinada: limitar(ejes.guinada + respaldo) };
-}
-
-/** Las órdenes de cabeceo y guiñada de las piezas con ese control asignado (se las lleva `SimulacionVehiculo.avanzar`). */
-export function generarOrdenesVuelo(acciones: AccionesEntrada, grafo: GrafoVehiculo, def: BuscarDef): OrdenVuelo[] {
-  const vuelo: OrdenVuelo[] = [];
-  const mando = mandoDeVuelo(acciones, grafo, def);
-  const existe = new Set(grafo.piezas.map((p) => p.uid));
-  for (const c of grafo.controles) {
-    if (!existe.has(c.pieza) || (c.accion !== 'cabeceo' && c.accion !== 'guinada')) continue;
-    const signo = c.invertir ? -1 : 1;
-    vuelo.push({ pieza: c.pieza, tipo: c.accion, intensidad: (c.accion === 'cabeceo' ? mando.cabeceo : mando.guinada) * signo });
-  }
-  return vuelo;
 }

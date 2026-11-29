@@ -1,7 +1,7 @@
 // F2 · cohete: cabeceo y guiñada (control), y qué pasa sin aletas ni control.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { accionesVacias } from '../../../src/contratos/entrada';
-import { controlesPorDefecto, generarOrdenes, generarOrdenesVuelo, mandoDeVuelo, puedeManejarse } from '../../../src/manejo/ordenes';
+import { controlesPorDefecto, generarOrdenes, mandoDeVuelo, puedeManejarse } from '../../../src/manejo/ordenes';
 import { Banco, cohete, def, iniciarRapier, nariz, pilotoVertical } from './ayudas';
 
 const acciones = () => accionesVacias({ modo: 'manejo', vehiculo: 'cohete' });
@@ -113,7 +113,7 @@ describe('manejo: órdenes del cohete', () => {
     const a = acciones();
     a.ejes.acelerar = 1;
     const o = generarOrdenes(a, cohete(), def, 0);
-    expect(o.ordenes).toEqual([{ pieza: 'p1', tipo: 'empujar', intensidad: 1, demandaW: 20000 }]);
+    expect(o.ordenes.filter((x) => x.tipo === 'empujar')).toEqual([{ pieza: 'p1', tipo: 'empujar', intensidad: 1, demandaW: 20000 }]);
     a.ejes.acelerar = 0.5;
     expect(generarOrdenes(a, cohete(), def, 0).demandaTotalW).toBe(10000);
     expect(generarOrdenes(acciones(), cohete(), def, 0).demandaTotalW).toBe(0);
@@ -123,9 +123,10 @@ describe('manejo: órdenes del cohete', () => {
     const a = acciones();
     a.ejes.cabeceo = 0.5;
     a.ejes.guinada = -1;
-    expect(generarOrdenesVuelo(a, cohete(), def)).toEqual([
-      { pieza: 'p1', tipo: 'cabeceo', intensidad: 0.5 },
-      { pieza: 'p1', tipo: 'guinada', intensidad: -1 },
+    const o = generarOrdenes(a, cohete(), def, 0).ordenes.filter((x) => x.tipo === 'cabeceo' || x.tipo === 'guinada');
+    expect(o).toEqual([
+      { pieza: 'p1', tipo: 'cabeceo', intensidad: 0.5, demandaW: 0 },
+      { pieza: 'p1', tipo: 'guinada', intensidad: -1, demandaW: 0 },
     ]);
   });
 
@@ -134,7 +135,7 @@ describe('manejo: órdenes del cohete', () => {
     g.controles.find((c) => c.accion === 'cabeceo')!.invertir = true;
     const a = acciones();
     a.ejes.cabeceo = 1;
-    expect(generarOrdenesVuelo(a, g, def).find((o) => o.tipo === 'cabeceo')!.intensidad).toBe(-1);
+    expect(generarOrdenes(a, g, def, 0).ordenes.find((o) => o.tipo === 'cabeceo')!.intensidad).toBe(-1);
   });
 
   it('con el teclado y el toque de hoy: A/D o el joystick a los lados dan guiñada; S, cabeceo −1; Espacio o el botón Freno, cabeceo +1', () => {
@@ -157,6 +158,6 @@ describe('manejo: órdenes del cohete', () => {
     const a = acciones();
     a.ejes.girar = 1;
     const carro = { nombre: 'x', piezas: [], uniones: [], cables: [], controles: [{ pieza: 'm1', accion: 'acelerar' as const, invertir: false }] };
-    expect(generarOrdenesVuelo(a, carro, def)).toEqual([]);
+    expect(generarOrdenes(a, carro, def, 0).ordenes.filter((o) => o.tipo === 'cabeceo' || o.tipo === 'guinada')).toEqual([]);
   });
 });
