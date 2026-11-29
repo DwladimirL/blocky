@@ -16,7 +16,7 @@ import { AlmacenPlanos, crearPlano, exportarArchivo } from './planos/almacen';
 import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
 import { MedidorFps } from './rendimiento/medidor';
-import { calcularHoja } from './stats/calculo';
+import { calcularHojaCarro } from './stats/carro';
 import { Interfaz } from './ui/interfaz';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { puntosEnVehiculo } from './vehiculo/geometria';
@@ -87,7 +87,7 @@ async function arrancar(): Promise<void> {
   taller = new Taller(modelo, def, escena, {
     alCambiarGrafo: (g) => {
       const conFuente = consumidoresConFuente(g, def);
-      ui.mostrarHoja(calcularHoja(g, def), {
+      ui.mostrarHoja(calcularHojaCarro(g, def), {
         piezas: g.piezas.length,
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
         sueltas: modelo.sueltas().length,
@@ -99,7 +99,7 @@ async function arrancar(): Promise<void> {
     alCambiarHerramienta: (h) => ui.marcarHerramienta(h),
   });
   taller.refrescar();
-  ui.mostrarHoja(calcularHoja(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
+  ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
   ui.habilitarDeshacer(false, false);
   ui.fijarModo('taller');
 
@@ -219,7 +219,7 @@ async function arrancar(): Promise<void> {
     estado: () => ({
       modo: prueba ? 'manejo' : 'taller',
       grafo: modelo.grafo,
-      hoja: calcularHoja(modelo.grafo, def),
+      hoja: calcularHojaCarro(modelo.grafo, def),
       telemetria: prueba?.telemetria ?? null,
       balance: prueba?.balance ?? null,
       fps: medidor.fps,

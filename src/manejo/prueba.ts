@@ -12,6 +12,7 @@ import { SimulacionVehiculo } from '../fisica/simulacion';
 import { condicionesEn } from '../mundo/escenarios';
 import type { Escena } from '../render/escena';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { cifrasEstimadasHUD } from './cifras-hud';
 import { generarOrdenes } from './ordenes';
 
 const TEXTO_AVISO: Record<AvisoFisica, string> = {
@@ -28,6 +29,8 @@ export class SesionPrueba {
   telemetria: Telemetria = { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: 0 };
   balance: BalanceEnergia;
   private primerCuadro = true;
+  /** Distancia de frenado y radio de giro del grafo probado: no cambian mientras se maneja, se calculan una vez. */
+  private readonly cifrasEstimadas: Cifra[];
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -38,6 +41,7 @@ export class SesionPrueba {
   ) {
     this.grafo = structuredClone(grafo);
     this.sim = new SimulacionVehiculo(this.grafo, def, escenario);
+    this.cifrasEstimadas = cifrasEstimadasHUD(this.grafo, def);
     this.carga = cargasIniciales(this.grafo, def);
     const total = Object.values(this.carga).reduce((s, x) => s + x, 0);
     this.balance = { produccionW: 0, consumoW: 0, faltanteW: 0, cargaWh: { ...this.carga }, cargaTotalWh: total, capacidadTotalWh: total };
@@ -88,12 +92,13 @@ export class SesionPrueba {
     this.escena.fijarCielo(condicionesEn(this.escenario, this.telemetria.altitudM).colorCielo);
   }
 
-  /** Cifras del HUD: medidas de la simulación (no estimadas), cada una con unidad y qué la mueve. */
+  /** Cifras del HUD, cada una con unidad y qué la mueve: velocidad, energía y fluidez se miden; frenado y giro son estimadas (≈). */
   cifrasHUD(fps: number): Cifra[] {
     return [
       { nombre: 'Velocidad', valor: this.telemetria.velocidadKmh, unidad: 'km/h', estimada: false, decimales: 0, queLaMueve: 'Sube al acelerar y con más potencia; baja con masa, arrastre, cuesta y freno.' },
       { nombre: 'Energía', valor: this.balance.cargaTotalWh, unidad: 'Wh', estimada: false, decimales: 1, queLaMueve: 'Baja al acelerar (el motor consume); sube con más capacidad de batería.' },
       { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },
+      ...this.cifrasEstimadas,
     ];
   }
 
