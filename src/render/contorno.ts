@@ -5,7 +5,7 @@ import { Quaternion, Vector3 } from 'three';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import { collidersConvexos, parametrosEfectivos } from '../catalogo/parametricas/forma';
-import { cuaternionDe } from '../vehiculo/geometria';
+import { cuaternionDe, esculpidaDe } from '../vehiculo/geometria';
 
 /** Caras del casco de 8 vértices de `verticesTronco`: índice = (arriba ? 4 : 0) + (+x ? 2 : 0) + (+z ? 1 : 0). */
 const CARAS = [
@@ -25,6 +25,8 @@ interface Cara {
 }
 
 function carasDe(def: DefinicionPieza, p: PiezaColocada): Cara[] {
+  // Una pieza esculpida dibuja su propio contorno (escena.ts): sus caras no son las de la caja base.
+  if (esculpidaDe(def, p)) return [];
   const [c] = collidersConvexos(def, parametrosEfectivos(def, p.parametros));
   if (!c) return [];
   const q: Quaternion = cuaternionDe(p.rotacion);

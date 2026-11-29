@@ -1,0 +1,37 @@
+/* Nodo `interfaz-informacion`: panel de la herramienta de esculpir. Todo sale de los tokens de src/estilo/tokens.css. */
+.bl-esc__cifras { margin-bottom: var(--space-2); }
+.bl-esc__cifra { display: flex; flex-direction: column; gap: 2px; }
+.bl-esc__delta { font-family: var(--font-data); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.bl-esc__delta.bl-mejor { color: var(--better); }
+.bl-esc__delta.bl-peor { color: var(--worse); }
+.bl-esc__ayuda { margin: var(--space-1) 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
+.bl-esc__fila { display: flex; gap: var(--space-1); flex-wrap: wrap; margin: var(--space-1) 0; }
+.bl-esc__chico { flex: 1 1 auto; min-height: var(--touch-min); font-size: 13px; padding: 0 var(--space-2); }
+.bl-esc__chips { display: flex; gap: var(--space-1); flex-wrap: wrap; margin: var(--space-1) 0; }
+.bl-esc__chip { min-height: var(--touch-min); min-width: var(--touch-min); font-size: 12px; padding: 0 var(--space-2); }
+.bl-esc__ejes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); margin: var(--space-1) 0; }
+.bl-esc__paso { display: grid; grid-template-columns: 1fr 1fr; grid-template-areas: "nombre nombre" "valor valor" "menos mas"; gap: 2px var(--space-1); align-items: center; min-width: 0; }
+.bl-esc__nombre { grid-area: nombre; font-size: 12px; font-weight: 600; line-height: 16px; overflow-wrap: anywhere; }
+.bl-esc__valor { grid-area: valor; font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bl-esc__unidad { font-weight: 400; color: var(--ink-muted); font-size: 12px; }
+.bl-esc__paso .bl-esc__boton:nth-of-type(1) { grid-area: menos; }
+.bl-esc__paso .bl-esc__boton:nth-of-type(2) { grid-area: mas; }
+.bl-esc__boton { min-width: var(--touch-min); min-height: var(--touch-min); padding: 0; font-size: 20px; line-height: 1; }
+.bl-esc__editor { margin-top: var(--space-1); padding-top: var(--space-1); border-top: 1px dashed var(--line); }
+.bl-esc__choque { margin: var(--space-2) 0 0; padding: var(--space-1) var(--space-2); background: var(--warn-tint); color: var(--warn); border-radius: var(--radius-s, 6px); font-size: 12px; line-height: 16px; }
+
+.bl-esc__tabs { display: none; }
+
+@media (max-width: 640px) {
+  .bl-esc__tabs { display: flex; gap: var(--space-1); margin-bottom: var(--space-1); }
+  .bl-esc__tab { flex: 1; min-height: var(--touch-min); font-size: 13px; }
+  .bl-esculpir .bl-forma__seccion[data-activa="false"] { display: none; }
+  .bl-esculpir .bl-esc__chips { flex-wrap: nowrap; overflow-x: auto; }
+  .bl-esculpir .bl-esc__chip { flex: none; }
+  .bl-esculpir .bl-forma__cifras { margin-bottom: var(--space-1); }
+  /* Teléfono: la hoja deja ver el vehículo; las explicaciones largas quedan en el title de cada cifra. */
+  .bl-esculpir .bl-esc__ayuda { display: none; }
+  .bl-esculpir .bl-forma__cifras { grid-template-columns: 1fr 1fr; }
+  .bl-esculpir .bl-forma__fabrica { display: block; }
+  .bl-esculpir .bl-esc__nombre { font-size: 11px; }
+}

@@ -21,8 +21,8 @@ export function vigilarEspacioVista(raiz: HTMLElement, vista: HTMLElement): void
   if (typeof ResizeObserver === 'undefined') return;
   let ultimo = -1;
   const medir = () => {
-    const forma = raiz.querySelector<HTMLElement>('.bl-forma');
-    raiz.style.setProperty('--bl-forma-alto', forma && !forma.hidden ? `${forma.offsetHeight}px` : '0px');
+    const forma = [...raiz.querySelectorAll<HTMLElement>('.bl-forma')].find((f) => !f.hidden);
+    raiz.style.setProperty('--bl-forma-alto', forma ? `${forma.offsetHeight}px` : '0px');
     const px = espacioQueTapa(vista);
     if (px === ultimo) return;
     ultimo = px;
@@ -32,8 +32,8 @@ export function vigilarEspacioVista(raiz: HTMLElement, vista: HTMLElement): void
   observador.observe(vista);
   const enganchadas = new WeakSet<Element>();
   const enganchar = () => {
-    const forma = raiz.querySelector('.bl-forma');
-    if (forma && !enganchadas.has(forma)) {
+    for (const forma of raiz.querySelectorAll('.bl-forma')) {
+      if (enganchadas.has(forma)) continue;
       enganchadas.add(forma);
       observador.observe(forma);
     }

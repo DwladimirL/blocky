@@ -1,6 +1,6 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { FORMATO_GRAFO, VERSION_GRAFO } from '../contratos/vehiculo';
+import { esculpidoBienFormado, FORMATO_GRAFO, VERSION_GRAFO } from '../contratos/vehiculo';
 
 export function serializarGrafo(grafo: GrafoVehiculo): GrafoSerializado {
   return { formato: FORMATO_GRAFO, version: VERSION_GRAFO, grafo: structuredClone(grafo) };
@@ -61,8 +61,12 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
   const g = structuredClone(grafo);
   // `soldadura` es el id de un grupo (texto): cualquier otra cosa en ese campo se descarta y la pieza queda sin soldar.
   for (const p of g.piezas) if (p.soldadura !== undefined && (typeof p.soldadura !== 'string' || p.soldadura === '')) delete p.soldadura;
+  // `esculpido` es opcional (D-29): un plano de antes no lo trae; si viene mal armado, la pieza se abre sin esculpir.
+  const esculpidosDescartados: string[] = [];
+  for (const p of g.piezas) {
+    if (p.esculpido !== undefined && !esculpidoBienFormado(p.esculpido)) (delete p.esculpido, esculpidosDescartados.push(p.uid));
+  }
   const faltantes = g.piezas.filter((p) => !tipoExiste(p.tipo)).map((p) => p.uid);
-  return motivo !== undefined
-    ? { ok: true, grafo: g, faltantes, migrado, soloLectura, motivo }
-    : { ok: true, grafo: g, faltantes, migrado, soloLectura };
+  const base = { ok: true as const, grafo: g, faltantes, migrado, soloLectura, ...(esculpidosDescartados.length ? { esculpidosDescartados } : {}) };
+  return motivo !== undefined ? { ...base, motivo } : base;
 }

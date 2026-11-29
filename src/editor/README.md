@@ -1,1 +1,6 @@
 Carpeta del nodo `editor-construccion` de MAPA.md.
+
+## Esculpir (`esculpido-piezas`, D-29)
+- `esculpir.ts`: funciones puras que calculan el grafo nuevo al mover o sumar un punto de control, restar un hueco de caja o de cilindro, o volver a la forma de fábrica. Rechazan una cara invertida, un hueco que parte la pieza y la cara de una unión que se pierde; no tocan el modelo.
+- `taller.ts` (herramienta «Esculpir»): arrastre de puntos con ratón o dedo (grilla de 0,125 m o libre de 0,01 m), botones − y + como alternativa de teclado y toque, y un solo paso de deshacer por gesto.
+- `forma.ts`: `reemplazarYAcomodar` compartido con el esculpido (las piezas pegadas se corren con los puntos de unión).
