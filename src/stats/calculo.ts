@@ -5,6 +5,7 @@ import { CLAVES_STAT } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { consumidoresConFuente } from '../energia/red';
 import { areaFrontalM2, COEF_ARRASTRE, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
+import { parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
 
@@ -121,7 +122,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
     const util = consumo > produccion ? potencia * (produccion / consumo) : potencia;
     const cdA = COEF_ARRASTRE * areaFrontalM2(caja);
     let v = velocidadEquilibrio(util, masa, cdA);
-    const radio = Math.min(...ruedas.map((r) => stat(def, r.tipo, 'radio') ?? 0.3));
+    const radio = Math.min(...ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.radioM ?? 0.3));
     const rpm = Math.min(...motoresConEnergia.map((m) => stat(def, m.tipo, 'rpmMax') ?? Infinity));
     if (Number.isFinite(rpm)) v = Math.min(v, ((rpm * 2 * Math.PI) / 60) * radio);
     hoja.velocidadMax = cifra('velocidadMax', v * 3.6);
