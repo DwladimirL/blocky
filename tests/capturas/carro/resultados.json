@@ -12,13 +12,13 @@
   },
   "telefono": {
     "velocidadMaxEstimadaKmh": 75.4,
-    "velocidadMaxKmh": 35.4,
-    "alturaMaxM": 2.51,
+    "velocidadMaxKmh": 35.5,
+    "alturaMaxM": 2.53,
     "inclinacionMaxGrados": 11,
     "lomasCruzadas": 4,
     "aceleracionRectaG": 0.23,
-    "aceleracionGiroG": 0.55,
-    "frenadoDesdeKmh": 30.8,
+    "aceleracionGiroG": 0.54,
+    "frenadoDesdeKmh": 30.6,
     "velocidadTrasFrenarKmh": 0.2
   },
   "errores": []
