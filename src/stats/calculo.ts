@@ -10,6 +10,8 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
 import { cifrasCarro } from './carro';
 import { cifrasCohete, empujeEfectivoN } from './cohete';
+import type { ClaveMotor } from './motor';
+import { cifrasMotor } from './motor';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
@@ -22,8 +24,8 @@ interface Plantilla {
   decimales: number;
 }
 
-/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro` y las dos del cohete (`tiempoEmpuje`, `altitudMax`) de `./cohete`: no tienen plantilla aquí. */
-type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro' | 'tiempoEmpuje' | 'altitudMax'>;
+/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro` las dos del cohete (`tiempoEmpuje`, `altitudMax`) de `./cohete` y las siete del motor de cilindros de `./motor`: no tienen plantilla aquí. */
+type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro' | 'tiempoEmpuje' | 'altitudMax' | ClaveMotor>;
 
 const PLANTILLAS: Record<ClaveConPlantilla, Plantilla> = {
   masa: { nombre: 'Masa', unidad: 'kg', queLaMueve: 'Sube con cada pieza y con la densidad; baja al quitar piezas o usar materiales ligeros.', mejorSi: 'baja', decimales: 0 },
@@ -146,6 +148,9 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   const cohete = cifrasCohete(grafo, def);
   hoja.tiempoEmpuje = { ...cohete.tiempoEmpuje, clave: 'tiempoEmpuje', mejorSi: 'sube' };
   hoja.altitudMax = { ...cohete.altitudMax, clave: 'altitudMax', mejorSi: 'sube' };
+  // Las siete cifras del motor de cilindros (D-33): cada motor se calcula con la configuración que guarda su pieza (`motor`) o, si no la trae, con la de su definición.
+  const configs = Object.fromEntries(grafo.piezas.filter((p) => p.motor).map((p) => [p.uid, p.motor!]));
+  Object.assign(hoja, cifrasMotor(grafo, def, { configs }));
   return hoja;
 }
 
