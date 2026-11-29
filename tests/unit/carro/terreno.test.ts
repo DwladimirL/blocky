@@ -43,7 +43,8 @@ describe('escenario «Lomas y tramo irregular»', () => {
   });
 
   it('se elige desde la lista de escenarios y conserva la rampa de F0 y el punto de aparición', () => {
-    expect(ESCENARIOS.map((e) => e.id)).toEqual(['suelo-con-rampa', 'lomas-y-tramo']);
+    // No fija la lista exacta: los escenarios de otras fases se pueden sumar; aquí solo cuentan los del carro.
+    expect(ESCENARIOS.map((e) => e.id)).toEqual(expect.arrayContaining(['suelo-con-rampa', 'lomas-y-tramo']));
     expect(escenarioPorId('lomas-y-tramo')).toBe(LOMAS_Y_TRAMO);
     expect(escenarioPorId('no-existe')).toBe(SUELO_CON_RAMPA);
     expect(escenarioPorId(null)).toBe(SUELO_CON_RAMPA);

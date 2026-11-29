@@ -30,7 +30,7 @@ import {
   VELOCIDAD_GIRO_CONTROL_RAD_S,
   VELOCIDAD_VOLANTE_GRADOS_S,
 } from './constantes';
-import type { DatosCohete, OrdenVuelo } from './cohete';
+import type { DatosCohete } from './cohete';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
 import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, parametrosDeRueda, ruedasDelanteras } from './ruedas';
 
@@ -428,10 +428,9 @@ export class SimulacionVehiculo {
   }
 
   /**
-   * Un paso de física. `vuelo` trae las órdenes de cabeceo y guiñada (el contrato `ordenes` aún no las lleva: ver la entrega);
-   * sin ellas, el empuje sale recto.
+   * Un paso de física. Las órdenes de cabeceo y guiñada viajan en `ordenes` como las demás (D-27); sin ellas, el empuje sale recto.
    */
-  avanzar(ordenes: OrdenesPiezas, reparto: RepartoEnergia, vuelo: readonly OrdenVuelo[] = []): ResultadoPaso {
+  avanzar(ordenes: OrdenesPiezas, reparto: RepartoEnergia): ResultadoPaso {
     const avisos: AvisoFisica[] = [];
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     const fuerzas: FuerzaPieza[] = [];
@@ -630,7 +629,7 @@ export class SimulacionVehiculo {
     }
 
     // Cohete: empuje de cada propulsor con energía, y el aire sobre el cuerpo, los conos y las aletas.
-    if (this.cohete) this.aplicarCohete(ordenes, reparto, vuelo, cond.densidadAireKgM3, fuerzas);
+    if (this.cohete) this.aplicarCohete(ordenes, reparto, cond.densidadAireKgM3, fuerzas);
 
     // Arrastre: ½·ρ·Cd·A·v², contra la velocidad (D-9). Un cohete lo calcula aparte, por pieza (arriba).
     const vel = velChasis;
@@ -691,7 +690,7 @@ export class SimulacionVehiculo {
    *   con su velocidad; `tipo: 'arrastre'`. El torque de cada fuerza sale de su brazo respecto del centro de masa.
    * Todo se aplica como impulso en el punto de la pieza: el torque que estabiliza (o desestabiliza) sale de la física, no de un truco.
    */
-  private aplicarCohete(ordenes: OrdenesPiezas, reparto: RepartoEnergia, vuelo: readonly OrdenVuelo[], rho: number, fuerzas: FuerzaPieza[]): void {
+  private aplicarCohete(ordenes: OrdenesPiezas, reparto: RepartoEnergia, rho: number, fuerzas: FuerzaPieza[]): void {
     const dc = this.cohete!;
     const dt = PASO_FISICA_S;
     const principal = this.cuerpos[this.chasis];
@@ -713,7 +712,8 @@ export class SimulacionVehiculo {
 
     // Empuje de cada propulsor: lo mandado (0 a 1), sin pasarse de lo que se pidió a la red, por la fracción que la red repartió: sin energía, 0.
     const mando = new Map<Uid, { cabeceo: number | null; guinada: number | null }>();
-    for (const o of vuelo) {
+    for (const o of ordenes.ordenes) {
+      if (o.tipo !== 'cabeceo' && o.tipo !== 'guinada') continue;
       const m = mando.get(o.pieza) ?? { cabeceo: null, guinada: null };
       const i = Math.max(-1, Math.min(1, o.intensidad));
       if (o.tipo === 'cabeceo') m.cabeceo = i;

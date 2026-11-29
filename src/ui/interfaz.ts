@@ -3,9 +3,9 @@
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { ResumenPlano } from '../contratos/planos';
 import type { Cifra, HojaStats } from '../contratos/stats';
-import { CLAVES_STAT } from '../contratos/stats';
 import type { Herramienta, VistaPrevia } from '../editor/taller';
 import { htmlCifra } from './cifras';
+import { clavesDelPanel } from './claves-panel';
 import { vigilarEspacioVista } from './espacio-vista';
 import { htmlHudVuelo, sinRepetirVuelo, type DatosVuelo } from './hud-vuelo';
 import { htmlVistaPrevia } from './vista-previa';
@@ -222,14 +222,16 @@ export class Interfaz {
   }
 
   /** Panel fijo de stats. */
-  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas: number }): void {
+  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas: number; conPropulsor?: boolean }): void {
     const avisos: string[] = [];
     if (extra.sinEnergia > 0) avisos.push(`<p class="bl-aviso-linea bl-aviso-linea--mal">${extra.sinEnergia} pieza(s) sin energía: cablea una batería.</p>`);
     if (extra.sueltas > 0) avisos.push(`<p class="bl-aviso-linea">${extra.sueltas} pieza(s) suelta(s), sin unión con el resto.</p>`);
     this.cuerpoStats.innerHTML =
       `<p class="bl-stats__piezas">${extra.piezas} pieza(s) · ≈ estimado sin simular</p>` +
       avisos.join('') +
-      CLAVES_STAT.map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila' })).join('');
+      clavesDelPanel(extra.conPropulsor ?? false)
+        .map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila' }))
+        .join('');
   }
 
   /** Vista previa del cambio: antes y después, en verde si mejora y en rojo si empeora (sin color si se ven iguales). */

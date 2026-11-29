@@ -1,7 +1,7 @@
 // Contrato del nodo `manejo-vehiculo` (MAPA.md): órdenes por pieza activa en cada paso.
 import type { Uid } from './comunes';
 
-export type TipoOrden = 'acelerar' | 'frenar' | 'girar' | 'empujar';
+export type TipoOrden = 'acelerar' | 'frenar' | 'girar' | 'empujar' | 'cabeceo' | 'guinada';
 
 export interface OrdenPieza {
   pieza: Uid;

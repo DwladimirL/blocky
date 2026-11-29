@@ -15,7 +15,7 @@ import type { Escena } from '../render/escena';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cifrasEstimadasHUD } from './cifras-hud';
 import { cifrasCohete } from '../stats/cohete';
-import { generarOrdenes, generarOrdenesVuelo } from './ordenes';
+import { generarOrdenes } from './ordenes';
 
 const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'reaparicion-explosion': 'La simulación se disparó: el vehículo volvió al inicio.',
@@ -73,7 +73,7 @@ export class SesionPrueba {
     const r = repartirEnergia(this.grafo, this.def, ordenes, this.carga, dt);
     this.carga = r.cargaWh;
     this.balance = r.balance;
-    const res = this.sim.avanzar(ordenes, r.reparto, generarOrdenesVuelo(this.acciones, this.grafo, this.def));
+    const res = this.sim.avanzar(ordenes, r.reparto);
     this.telemetria = res.telemetria;
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
     for (const a of res.avisos) {
