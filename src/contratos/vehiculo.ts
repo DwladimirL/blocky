@@ -1,5 +1,6 @@
 // Contrato del nodo `modelo-vehiculo` (MAPA.md, D-10): el grafo del vehículo y su JSON versionado.
-import type { TipoUnion } from './catalogo';
+import type { ConfiguracionMotorCilindros, IdMaterial, TipoUnion } from './catalogo';
+import { IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 
 export const VERSION_GRAFO = 1;
@@ -54,6 +55,10 @@ export interface PiezaColocada {
    * puntos y los huecos; `parametros` solo aporta la densidad (la escala y el ahusado quedaron horneados en los puntos).
    */
   esculpido?: Esculpido;
+  /** Material elegido para la pieza (D-31). Si falta, la pieza sigue con su densidad de siempre (D-33: campo añadido, opcional). */
+  material?: IdMaterial;
+  /** Configuración del motor de cilindros de esta pieza (D-32). Si falta, la de su definición (D-33: campo añadido, opcional). */
+  motor?: ConfiguracionMotorCilindros;
   /** Id del grupo soldado (D-25): las piezas con el mismo id se mueven y se quitan juntas y son un solo cuerpo en la física. Ausente si no está soldada. */
   soldadura?: string;
 }
@@ -110,6 +115,8 @@ export type ResultadoLectura =
       faltantes: Uid[];
       /** Piezas cuya forma esculpida venía rota (puntos que no son números, huecos sin medidas…): se abren sin esculpir. */
       esculpidosDescartados?: Uid[];
+      /** Piezas cuyo material o cuyo motor venían mal armados: se abren sin ese campo. */
+      camposDescartados?: Uid[];
       /** true si vino de una versión anterior y se migró. */
       migrado: boolean;
       /** true si no se pudo migrar: se abre en solo lectura con `motivo`. */
@@ -156,4 +163,31 @@ export function esculpidoBienFormado(x: unknown): x is Esculpido {
     } else return false;
   }
   return true;
+}
+
+/** ¿Es un id de material de la tabla de D-31? */
+export function materialBienFormado(x: unknown): x is IdMaterial {
+  return typeof x === 'string' && (IDS_MATERIAL as readonly string[]).includes(x);
+}
+
+const esNumeroEn = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
+
+/** Tope de cilindros que acepta un archivo (el rango del catálogo es 1–12; aquí solo se corta lo absurdo). */
+const MAX_CILINDROS_ARCHIVO = 16;
+
+/** ¿Es la configuración de un motor de cilindros bien armada? Valida la forma del dato (números finitos y acotados), no los rangos del catálogo. */
+export function motorBienFormado(x: unknown): x is ConfiguracionMotorCilindros {
+  if (!x || typeof x !== 'object') return false;
+  const m = x as Partial<ConfiguracionMotorCilindros>;
+  if (!Array.isArray(m.cilindros) || m.cilindros.length > MAX_CILINDROS_ARCHIVO) return false;
+  if (m.material !== undefined && !materialBienFormado(m.material)) return false;
+  return m.cilindros.every(
+    (c) =>
+      !!c &&
+      typeof c === 'object' &&
+      esNumeroEn(c.posicionMm, 0, 10000) &&
+      esNumeroEn(c.anguloBancadaGrados, -180, 180) &&
+      esNumeroEn(c.diametroMm, 1, 1000) &&
+      esNumeroEn(c.carreraMm, 1, 1000),
+  );
 }
