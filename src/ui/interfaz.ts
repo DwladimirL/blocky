@@ -262,11 +262,11 @@ export class Interfaz {
 
   /**
    * HUD de vuelo, debajo del HUD de manejo: altitud, velocidad vertical, inclinación, empuje/peso, altitud alcanzada y estimada, energía, y los avisos
-   * de capacidad. `null` lo oculta (vehículo sin propulsor ni motor de cilindros). Un carro con motor de cilindros solo lo muestra si hay un aviso de capacidad.
+   * de capacidad. `null` lo oculta (vehículo sin propulsor ni motor de cilindros). Un vehículo sin propulsor solo lo muestra si hay un aviso de capacidad o del tren motriz.
    */
   mostrarHUDVuelo(datos: DatosVuelo | null): void {
     this.vueloCompleto = !!datos?.conVuelo;
-    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0)) {
+    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0)) {
       this.vuelo.hidden = true;
       this.vuelo.innerHTML = '';
       return;
