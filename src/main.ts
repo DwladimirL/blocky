@@ -17,6 +17,7 @@ import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
 import { MedidorFps } from './rendimiento/medidor';
 import { calcularHojaCarro } from './stats/carro';
+import { tienePropulsor } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { puntosEnVehiculo } from './vehiculo/geometria';
@@ -91,6 +92,7 @@ async function arrancar(): Promise<void> {
         piezas: g.piezas.length,
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
         sueltas: modelo.sueltas().length,
+        conPropulsor: tienePropulsor(g, def),
       });
       ui.habilitarDeshacer(modelo.puedeDeshacer(), modelo.puedeRehacer());
     },
