@@ -77,6 +77,7 @@ export class Interfaz {
         <button type="button" class="bl-herramienta" data-herramienta="cable" data-prueba="herramienta-cable" title="Toca una batería y luego un consumidor"><span aria-hidden="true">〰</span>Cable</button>
         <button type="button" class="bl-herramienta" data-herramienta="quitar" data-prueba="herramienta-quitar" title="Toca una pieza para quitarla (Supr)"><span aria-hidden="true">✕</span>Quitar</button>
         <button type="button" class="bl-herramienta" data-herramienta="forma" data-prueba="herramienta-forma" title="Elige una pieza para ajustar su escala, ahusado y densidad, o girarla de 15° en 15°"><span aria-hidden="true">◪</span>Forma</button>
+        <button type="button" class="bl-herramienta" data-herramienta="esculpir" data-prueba="herramienta-esculpir" title="Elige un bloque y dale forma: mueve y suma puntos de control, o ábrele huecos de caja o cilindro"><span aria-hidden="true">◈</span>Esculpir</button>
         <button type="button" class="bl-herramienta" data-herramienta="soldar" data-prueba="herramienta-soldar" title="Elige varias piezas unidas y fúndelas en una sola"><span aria-hidden="true">⌁</span>Soldar</button>
         <span class="bl-paleta__sep"></span>
         <button type="button" class="bl-herramienta" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
@@ -151,7 +152,7 @@ export class Interfaz {
     const pieza = t.dataset.pieza;
     const herr = t.dataset.herramienta;
     if (pieza) return this.alternar({ tipo: 'pieza', id: pieza }, t);
-    if (herr === 'cable' || herr === 'quitar' || herr === 'forma' || herr === 'soldar') return this.alternar({ tipo: herr }, t);
+    if (herr === 'cable' || herr === 'quitar' || herr === 'forma' || herr === 'esculpir' || herr === 'soldar') return this.alternar({ tipo: herr }, t);
     switch (t.dataset.accion) {
       case 'probar':
         return this.acciones.probar();

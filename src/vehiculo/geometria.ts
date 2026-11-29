@@ -4,6 +4,8 @@ import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { DefinicionPieza, FormaCollider, TipoUnion } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import type { PiezaEsculpida } from '../catalogo/parametricas/esculpido';
+import { construirEsculpido } from '../catalogo/parametricas/esculpido';
 import { esParametrica, masaForma, medidasForma, parametrosEfectivos, puntosUnionForma, volumenForma } from '../catalogo/parametricas/forma';
 
 export const GRAVEDAD_REF = 9.81;
@@ -31,6 +33,16 @@ export function normalizarGrados(a: number): number {
   return Object.is(r, -0) ? 0 : r;
 }
 
+/**
+ * La forma esculpida de una pieza (`esculpido-piezas`, D-29), o null si no está esculpida o su forma no es válida
+ * (un archivo con una cara invertida se dibuja y se simula como la caja de sus parámetros, nunca rota).
+ */
+export function esculpidaDe(def: DefinicionPieza, p: PiezaColocada): PiezaEsculpida | null {
+  if (!p.esculpido || !esParametrica(def) || def.collider.tipo !== 'caja') return null;
+  const r = construirEsculpido(def, p.esculpido);
+  return r.valido ? r : null;
+}
+
 export function escalaDe(p: PiezaColocada): Vec3 {
   return p.parametros?.escala ?? [1, 1, 1];
 }
@@ -42,6 +54,9 @@ export function matrizPieza(p: PiezaColocada): Matrix4 {
 /** El collider con la escala de los parámetros aplicada (la envolvente: con ahusado, la caja completa). */
 export function colliderEscalado(def: DefinicionPieza, p: PiezaColocada): FormaCollider {
   const c = def.collider;
+  // Pieza esculpida: la caja que la envuelve (la física y la colocación usan esta; los convexos exactos están en `convexosDePieza`).
+  const esculpida = esculpidaDe(def, p);
+  if (esculpida) return { tipo: 'caja', medidas: esculpida.envolvente };
   if (esParametrica(def)) {
     // Parámetros ya recortados al rango: un archivo con valores fuera de rango no da una forma degenerada.
     const m = medidasForma(def, parametrosEfectivos(def, p.parametros));
@@ -65,6 +80,8 @@ export function medidasLocales(c: FormaCollider): Vec3 {
 }
 
 export function volumenM3(def: DefinicionPieza, p: PiezaColocada): number {
+  const esculpida = esculpidaDe(def, p);
+  if (esculpida) return esculpida.volumenM3;
   if (esParametrica(def)) return volumenForma(def, parametrosEfectivos(def, p.parametros));
   const c = colliderEscalado(def, p);
   const ahusado = p.parametros?.ahusado ?? 0;
@@ -82,6 +99,8 @@ export function volumenM3(def: DefinicionPieza, p: PiezaColocada): number {
 /** Masa en kg: fija, o volumen × densidad (D-19). */
 export function masaKg(def: DefinicionPieza, p: PiezaColocada): number {
   if (def.masa.modo === 'fija') return def.masa.kg;
+  const esculpida = esculpidaDe(def, p);
+  if (esculpida) return esculpida.volumenM3 * parametrosEfectivos(def, p.parametros).densidadKgM3;
   if (esParametrica(def)) return masaForma(def, parametrosEfectivos(def, p.parametros));
   const densidad = p.parametros?.densidadKgM3 ?? def.masa.densidadKgM3;
   return volumenM3(def, p) * densidad;
@@ -101,7 +120,8 @@ export function puntosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): PuntoE
   const s = escalaDe(p);
   const origen = new Vector3(...p.posicion);
   // Pieza paramétrica: los puntos se recalculan con su escala y su ahusado (`piezas-parametricas`).
-  const puntos = esParametrica(def) ? puntosUnionForma(def, parametrosEfectivos(def, p.parametros)) : def.puntosUnion;
+  const esculpida = esculpidaDe(def, p);
+  const puntos = esculpida ? esculpida.puntosUnion : esParametrica(def) ? puntosUnionForma(def, parametrosEfectivos(def, p.parametros)) : def.puntosUnion;
   const e: Vec3 = esParametrica(def) ? [1, 1, 1] : s;
   return puntos.map((pu) => ({
     pieza: p.uid,

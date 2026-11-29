@@ -48,15 +48,34 @@ export function cambiarForma(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, cam
   if (!original || !d) return vacio('esa pieza ya no existe');
   if (!esParametrica(d)) return vacio(`${d.nombre} no tiene forma ajustable: solo las piezas de estructura`);
   if (estaSoldada(grafo, uid)) return vacio('está soldada: ajusta su forma antes de soldar, o sepárala');
+  // Una pieza esculpida ya tiene la escala y el ahusado en sus puntos de control: solo se le puede cambiar la densidad.
+  if (original.esculpido && (cambio.escala || cambio.ahusado !== undefined)) return vacio('está esculpida: su escala y su ahusado ya están en sus puntos; usa «Forma de fábrica» en Esculpir para volver a ajustarlos');
 
   const { parametros, recortes } = recortarParametros(d, cambio, original.parametros);
   const nueva: PiezaColocada = structuredClone(original);
   if (sonDeFabrica(d, parametros)) delete nueva.parametros;
   else nueva.parametros = parametros;
+  const r = reemplazarYAcomodar(grafo, def, original, nueva);
+  return { ok: r.ok, grafo: r.grafo, parametros, recortes, ...(r.motivo ? { motivo: r.motivo } : {}), desplazadas: r.desplazadas, estiradas: r.estiradas };
+}
 
+export interface ResultadoAcomodo {
+  ok: boolean;
+  grafo: GrafoVehiculo;
+  motivo?: string;
+  desplazadas: Uid[];
+  estiradas: number;
+}
+
+/**
+ * Pone `nueva` en lugar de `original` en una copia del grafo y corre las piezas que cuelgan de ella lo que se corrieron sus puntos de unión,
+ * para seguir pegadas (también lo usa el esculpido). Si la pieza o las corridas chocan con otra, `ok` es false con el motivo.
+ */
+export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, original: PiezaColocada, nueva: PiezaColocada): ResultadoAcomodo {
+  const uid = original.uid;
+  const d = def(original.tipo)!;
   const g = structuredClone(grafo);
   g.piezas = g.piezas.map((p) => (p.uid === uid ? nueva : p));
-
   // Cuánto se corrió cada punto de unión de la pieza.
   const antes = new Map(puntosEnVehiculo(d, original).map((p) => [p.id, p.posicion]));
   const despues = new Map(puntosEnVehiculo(d, nueva).map((p) => [p.id, p.posicion]));
@@ -95,9 +114,9 @@ export function cambiarForma(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, cam
     const p = g.piezas.find((x) => x.uid === uidT)!;
     const ignorar = new Set<Uid>(corridas.has(uidT) ? corridas.keys() : []);
     if (chocaConAlguna(g, def, p, ignorar)) {
-      return { ok: false, grafo: g, parametros, recortes, motivo: 'con esa forma choca con otra pieza', desplazadas: [...corridas.keys()], estiradas: 0 };
+      return { ok: false, grafo: g, motivo: 'con esa forma choca con otra pieza', desplazadas: [...corridas.keys()], estiradas: 0 };
     }
   }
   const estiradas = g.uniones.filter((u) => distanciaUnion(grafo, def, u) <= TOLERANCIA_UNION_M && distanciaUnion(g, def, u) > TOLERANCIA_UNION_M).length;
-  return { ok: true, grafo: g, parametros, recortes, desplazadas: [...corridas.keys()], estiradas };
+  return { ok: true, grafo: g, desplazadas: [...corridas.keys()], estiradas };
 }
