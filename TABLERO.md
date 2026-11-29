@@ -1,9 +1,11 @@
-# Tablero — copia del repo · tanda 0 de F0
+# Tablero — copia del repo · F1 Taller y carro
 
 | Etiqueta | Bloque | Fase | Tanda | Rama | Estado |
 |---|---|---|---|---|---|
-| BL-P1 | Dirección visual y sistema de diseño | F0 | previo | sin rama (tokens aplicados por el cierre) | integrado |
-| BL-T0 | Vértebra y rebanada | F0 | 0 | bloque/t0-vertebra (PR #1) | integrado |
-| BL-T0-CIERRE | Cierre de la tanda 0 | F0 | 0 | cierre/t0 | entregado · PR develop → main abierto, sin fusionar |
+| BL-P1 | Dirección visual y sistema de diseño | F0 | previo | sin rama | integrado |
+| BL-T0 | Vértebra y rebanada | F0 | 0 | PR #1 | integrado |
+| BL-T1-CARRO | Mecánicas del carro | F1 | 1 | PR #4 | integrado |
+| BL-T1-TALLER | Herramientas del taller | F1 | 1 | PR #5 | integrado |
+| BL-T1-CIERRE | Cierre de la tanda 1 | F1 | 1 | cierre/t1 | entregado · PR develop → main abierto, sin fusionar |
 
 El registro completo vive fuera del repo, en la carpeta del proyecto.
