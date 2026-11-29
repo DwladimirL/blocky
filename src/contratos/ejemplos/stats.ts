@@ -26,7 +26,7 @@ export const HOJA_EJEMPLO: HojaStats = {
   distanciaFrenado: c('distanciaFrenado', 'Distancia de frenado desde 60 km/h', 24, 'm', 'baja'),
   radioGiro: c('radioGiro', 'Radio de giro con el volante a tope a 10 km/h', null, 'm', 'baja', 'ninguna rueda delantera gira'),
   tiempoEmpuje: c('tiempoEmpuje', 'Tiempo de empuje', null, 's', 'sube', 'no hay propulsores'),
-  altitudMax: c('altitudMax', 'Altitud máxima estimada', null, 'm', 'sube', 'no hay propulsores'),
+  altitudMax: c('altitudMax', 'Altitud máxima si vuela recto', null, 'm', 'sube', 'no hay propulsores'),
   cilindrada: c('cilindrada', 'Cilindrada', null, 'cm³', 'neutro', 'no hay motor de cilindros'),
   parMotor: c('parMotor', 'Par máximo del motor', null, 'N·m', 'sube', 'no hay motor de cilindros'),
   potenciaMotor: c('potenciaMotor', 'Potencia del motor', null, 'kW', 'sube', 'no hay motor de cilindros'),
