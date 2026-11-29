@@ -21,3 +21,17 @@ export interface BalanceEnergia {
   cargaTotalWh: number;
   capacidadTotalWh: number;
 }
+
+/** Balance del combustible (D-32): tanques en litros que alimentan motores de cilindros. Aparte del eléctrico. */
+export interface BalanceCombustible {
+  /** Lo que gastan los motores ahora, en L/h. */
+  consumoLh: number;
+  /** Lo que falta si los tanques no alcanzan, en L/h (0 si alcanza). */
+  faltanteLh: number;
+  /** Combustible restante de cada tanque, en L. */
+  litros: Record<Uid, number>;
+  litrosTotal: number;
+  capacidadTotalL: number;
+  /** Motores de cilindros sin cable a un tanque con combustible: dan 0 y el panel los marca. */
+  sinCombustible: Uid[];
+}

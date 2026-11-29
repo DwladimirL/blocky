@@ -6,7 +6,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 
 /** Grupos de piezas unidas por cables (componentes conexas). */
-function gruposPorCable(grafo: GrafoVehiculo): Map<Uid, number> {
+export function gruposPorCable(grafo: GrafoVehiculo): Map<Uid, number> {
   const padre = new Map<Uid, Uid>();
   const raiz = (x: Uid): Uid => {
     let r = x;
