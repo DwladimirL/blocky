@@ -1,0 +1,26 @@
+// Datos de ejemplo de `HojaStats`: valores redondos para probar la interfaz sin el nodo `calculo-stats`.
+import type { ClaveStat, CifraStat, HojaStats } from '../stats';
+
+const c = (clave: ClaveStat, nombre: string, valor: number | null, unidad: string, mejorSi: CifraStat['mejorSi'], motivo?: string): CifraStat => ({
+  clave,
+  nombre,
+  valor,
+  unidad,
+  estimada: true,
+  queLaMueve: `Sube o baja con las piezas que cambian ${nombre.toLowerCase()}.`,
+  mejorSi,
+  decimales: 0,
+  ...(motivo ? { motivo } : {}),
+});
+
+export const HOJA_EJEMPLO: HojaStats = {
+  masa: c('masa', 'Masa', 280, 'kg', 'baja'),
+  centroMasaAltura: c('centroMasaAltura', 'Centro de masa (altura)', 0.4, 'm', 'baja'),
+  potencia: c('potencia', 'Potencia', 8000, 'W', 'sube'),
+  empuje: c('empuje', 'Empuje', null, 'N', 'sube', 'no hay propulsores con energía'),
+  empujePeso: c('empujePeso', 'Empuje / peso', null, '×', 'sube', 'no hay empuje'),
+  balanceEnergia: c('balanceEnergia', 'Balance de energía', 2000, 'W', 'sube'),
+  autonomia: c('autonomia', 'Autonomía a pleno', 3.8, 'min', 'sube'),
+  velocidadMax: c('velocidadMax', 'Velocidad máxima', 90, 'km/h', 'sube'),
+  sustentacion: c('sustentacion', 'Sustentación a 100 km/h', null, 'N', 'sube', 'no hay alas'),
+};

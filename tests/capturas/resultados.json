@@ -1,0 +1,13 @@
+{
+  "laptop": {
+    "fps": 9,
+    "velocidadKmh": 14.1,
+    "energiaWh": 492.3
+  },
+  "telefono": {
+    "fps": 22,
+    "velocidadKmh": 27.8,
+    "energiaWh": 464.1
+  },
+  "errores": []
+}

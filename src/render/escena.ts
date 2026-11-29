@@ -1,0 +1,419 @@
+// Nodo `render-escena`: dibuja el mundo y el vehículo, con la cámara orbital del taller y la de persecución.
+// El aspecto final lo fija `estilo-visual` (D-22); aquí, formas simples con toon shading y contorno de aristas.
+import {
+  AmbientLight,
+  BoxGeometry,
+  BufferGeometry,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  EdgesGeometry,
+  Float32BufferAttribute,
+  GridHelper,
+  Group,
+  HemisphereLight,
+  Line,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  MeshToonMaterial,
+  PerspectiveCamera,
+  Plane,
+  Quaternion,
+  Raycaster,
+  Scene,
+  SphereGeometry,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+  type BufferGeometry as Geo,
+  type Material,
+} from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
+import type { Uid, Vec3 } from '../contratos/comunes';
+import type { EscenarioMundo } from '../contratos/mundo';
+import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import type { BuscarDef } from '../vehiculo/geometria';
+import { cajaVehiculo, colliderEscalado, cuaternionDe } from '../vehiculo/geometria';
+
+function token(nombre: string, porDefecto: string): string {
+  if (typeof document === 'undefined') return porDefecto;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(nombre).trim();
+  return v || porDefecto;
+}
+
+export interface Marcas {
+  sueltas?: Uid[];
+  sinEnergia?: Uid[];
+  faltantes?: Uid[];
+  resaltada?: Uid | null;
+  aQuitar?: Uid | null;
+  origenCable?: Uid | null;
+}
+
+export interface Impacto {
+  pieza: Uid;
+  /** Punto en el marco del vehículo. */
+  punto: Vector3;
+  /** Normal de la cara tocada, en el marco del vehículo. */
+  normal: Vector3;
+}
+
+function geometriaDe(c: FormaCollider, ahusado = 0): Geo {
+  if (c.tipo === 'caja') {
+    const g = new BoxGeometry(...c.medidas);
+    if (ahusado > 0) {
+      const pos = g.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) > 0) {
+          pos.setX(i, pos.getX(i) * (1 - ahusado));
+          pos.setZ(i, pos.getZ(i) * (1 - ahusado));
+        }
+      }
+      g.computeVertexNormals();
+    }
+    return g;
+  }
+  if (c.tipo === 'esfera') return new SphereGeometry(c.radio, 20, 14);
+  const g = new CylinderGeometry(c.radio, c.radio, c.alto, 24);
+  if (c.eje === 'x') g.rotateZ(Math.PI / 2);
+  if (c.eje === 'z') g.rotateX(Math.PI / 2);
+  return g;
+}
+
+export class Escena {
+  readonly renderer: WebGLRenderer;
+  readonly scene = new Scene();
+  readonly camaraTaller: PerspectiveCamera;
+  readonly camaraManejo: PerspectiveCamera;
+  readonly orbita: OrbitControls;
+  private modo: 'taller' | 'manejo' = 'taller';
+  private grupoTaller = new Group();
+  private grupoManejo = new Group();
+  private gruposCuerpo = new Map<number, Group>();
+  private mallas = new Map<Uid, Mesh>();
+  private fantasma = new Group();
+  private marcadores = new Group();
+  private cables = new Group();
+  private mundo = new Group();
+  private rejilla: GridHelper;
+  private raycaster = new Raycaster();
+  private planoSuelo = new Plane(new Vector3(0, 1, 0), 0);
+  private colores: Record<string, Color>;
+  private ultimoGrafo: { grafo: GrafoVehiculo; def: BuscarDef; marcas: Marcas } | null = null;
+  tiempoCuadroMs = 0;
+  /** Se llama cuando el contexto WebGL vuelve tras perderse: hay que reconstruir desde el grafo. */
+  alRecuperarContexto: (() => void) | null = null;
+
+  constructor(readonly lienzo: HTMLCanvasElement) {
+    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.colores = {
+      estructura: new Color(token('--bl-pieza-estructura', '#d9d4c7')),
+      rueda: new Color(token('--bl-pieza-rueda', '#3b3f45')),
+      motor: new Color(token('--bl-pieza-motor', '#e07a3f')),
+      bateria: new Color(token('--bl-pieza-bateria', '#3f9bd9')),
+      otro: new Color(token('--bl-pieza-otro', '#9aa5b1')),
+      contorno: new Color(token('--bl-pieza-contorno', '#22262b')),
+      valido: new Color(token('--bl-fantasma-valido', '#36c275')),
+      invalido: new Color(token('--bl-fantasma-invalido', '#e5483d')),
+      cable: new Color(token('--bl-cable', '#f2c230')),
+      suelo: new Color(token('--bl-suelo', '#c8cfc4')),
+      sueloLinea: new Color(token('--bl-suelo-linea', '#aab3a6')),
+      rampa: new Color(token('--bl-rampa', '#b9a98c')),
+    };
+    this.scene.background = new Color('#a9cde6');
+
+    this.camaraTaller = new PerspectiveCamera(50, 1, 0.05, 500);
+    this.camaraTaller.position.set(3.2, 2.6, -3.6);
+    this.camaraManejo = new PerspectiveCamera(60, 1, 0.1, 800);
+    this.orbita = new OrbitControls(this.camaraTaller, lienzo);
+    this.orbita.target.set(0, 0.4, 0);
+    this.orbita.enableDamping = true;
+    this.orbita.minDistance = 1.2;
+    this.orbita.maxDistance = 25;
+    this.orbita.maxPolarAngle = Math.PI * 0.49;
+    this.orbita.update();
+
+    const hemi = new HemisphereLight('#ffffff', '#8a8f84', 1.6);
+    const sol = new DirectionalLight('#ffffff', 2.2);
+    sol.position.set(6, 12, -4);
+    this.scene.add(hemi, sol, new AmbientLight('#ffffff', 0.25));
+
+    this.rejilla = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
+    this.rejilla.position.y = 0.002;
+    this.scene.add(this.mundo, this.rejilla, this.grupoTaller, this.grupoManejo, this.fantasma, this.marcadores, this.cables);
+
+    lienzo.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    lienzo.addEventListener('webglcontextrestored', () => {
+      if (this.ultimoGrafo) this.construirTaller(this.ultimoGrafo.grafo, this.ultimoGrafo.def, this.ultimoGrafo.marcas);
+      this.alRecuperarContexto?.();
+    });
+  }
+
+  ajustarTamano(): void {
+    const w = this.lienzo.clientWidth || window.innerWidth;
+    const h = this.lienzo.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    for (const c of [this.camaraTaller, this.camaraManejo]) {
+      c.aspect = w / Math.max(1, h);
+      c.updateProjectionMatrix();
+    }
+  }
+
+  construirMundo(esc: EscenarioMundo): void {
+    this.mundo.clear();
+    for (const e of esc.geometria) {
+      const color = e.tipo === 'suelo' ? this.colores.suelo! : this.colores.rampa!;
+      const m = new Mesh(new BoxGeometry(...e.medidas), new MeshToonMaterial({ color }));
+      m.position.set(...e.posicion);
+      m.quaternion.copy(cuaternionDe(e.rotacion));
+      this.mundo.add(m);
+      if (e.tipo !== 'suelo') this.mundo.add(this.contorno(m));
+    }
+    // Marcas cada 10 m para que se note la velocidad.
+    const lineas = new GridHelper(400, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
+    lineas.position.y = 0.001;
+    this.mundo.add(lineas);
+  }
+
+  private colorDe(def: DefinicionPieza | undefined): Color {
+    if (!def) return this.colores.otro!;
+    return this.colores[def.categoria] ?? this.colores.otro!;
+  }
+
+  private contorno(m: Mesh): LineSegments {
+    const l = new LineSegments(new EdgesGeometry(m.geometry, 30), new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }));
+    l.position.copy(m.position);
+    l.quaternion.copy(m.quaternion);
+    return l;
+  }
+
+  private mallaPieza(p: PiezaColocada, def: DefinicionPieza | undefined, marcas: Marcas): Mesh {
+    const forma: FormaCollider = def ? colliderEscalado(def, p) : { tipo: 'caja', medidas: [0.5, 0.5, 0.5] };
+    let color = this.colorDe(def).clone();
+    if (!def || marcas.faltantes?.includes(p.uid)) color = new Color('#ff00aa');
+    if (marcas.sinEnergia?.includes(p.uid)) color.lerp(new Color('#7a7a7a'), 0.45);
+    if (marcas.resaltada === p.uid) color.lerp(new Color('#ffffff'), 0.35);
+    if (marcas.origenCable === p.uid) color.lerp(this.colores.cable!, 0.6);
+    if (marcas.aQuitar === p.uid) color = this.colores.invalido!.clone();
+    const mat = new MeshToonMaterial({ color, transparent: marcas.sueltas?.includes(p.uid) ?? false, opacity: marcas.sueltas?.includes(p.uid) ? 0.6 : 1 });
+    const m = new Mesh(geometriaDe(forma, p.parametros?.ahusado ?? 0), mat);
+    m.position.set(...p.posicion);
+    m.quaternion.copy(cuaternionDe(p.rotacion));
+    m.userData.uid = p.uid;
+    return m;
+  }
+
+  private vaciar(g: Group): void {
+    g.traverse((o) => {
+      const m = o as Mesh;
+      if (m.geometry) m.geometry.dispose();
+      const mat = m.material as Material | Material[] | undefined;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else mat?.dispose();
+    });
+    g.clear();
+  }
+
+  /** Reconstruye el vehículo del taller desde el grafo. */
+  construirTaller(grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas = {}): void {
+    this.ultimoGrafo = { grafo, def, marcas };
+    this.vaciar(this.grupoTaller);
+    this.vaciar(this.cables);
+    this.mallas.clear();
+    for (const p of grafo.piezas) {
+      const m = this.mallaPieza(p, def(p.tipo), marcas);
+      this.mallas.set(p.uid, m);
+      this.grupoTaller.add(m, this.contorno(m));
+    }
+    // Cables: una línea de la fuente al consumidor, por arriba.
+    for (const c of grafo.cables) {
+      const a = grafo.piezas.find((p) => p.uid === c.desde);
+      const b = grafo.piezas.find((p) => p.uid === c.hasta);
+      if (!a || !b) continue;
+      const pa = new Vector3(...a.posicion);
+      const pb = new Vector3(...b.posicion);
+      const medio = pa.clone().add(pb).multiplyScalar(0.5);
+      medio.y += 0.35;
+      const puntos: number[] = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        const q = pa.clone().multiplyScalar((1 - t) ** 2).add(medio.clone().multiplyScalar(2 * t * (1 - t))).add(pb.clone().multiplyScalar(t * t));
+        puntos.push(q.x, q.y, q.z);
+      }
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new Float32BufferAttribute(puntos, 3));
+      const linea = new Line(geo, new LineBasicMaterial({ color: this.colores.cable! }));
+      this.cables.add(linea);
+    }
+  }
+
+  /** Muestra la pieza candidata como fantasma verde (válida) o rojo (inválida). */
+  mostrarFantasma(p: PiezaColocada | null, def: DefinicionPieza | undefined, valida: boolean): void {
+    this.vaciar(this.fantasma);
+    if (!p || !def) return;
+    const color = valida ? this.colores.valido! : this.colores.invalido!;
+    const m = new Mesh(geometriaDe(colliderEscalado(def, p)), new MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
+    m.position.set(...p.posicion);
+    m.quaternion.copy(cuaternionDe(p.rotacion));
+    this.fantasma.add(m, this.contorno(m));
+  }
+
+  /** Puntitos en los puntos de unión libres; el elegido, más grande. */
+  mostrarPuntos(puntos: { posicion: Vector3 }[], elegido: Vector3 | null): void {
+    this.vaciar(this.marcadores);
+    for (const p of puntos) {
+      const m = new Mesh(new SphereGeometry(0.035, 8, 6), new MeshBasicMaterial({ color: this.colores.cable! }));
+      m.position.copy(p.posicion);
+      this.marcadores.add(m);
+    }
+    if (elegido) {
+      const m = new Mesh(new SphereGeometry(0.07, 12, 8), new MeshBasicMaterial({ color: this.colores.valido! }));
+      m.position.copy(elegido);
+      this.marcadores.add(m);
+    }
+  }
+
+  centrarOrbita(grafo: GrafoVehiculo, def: BuscarDef): void {
+    const caja = cajaVehiculo(grafo, def);
+    if (caja.isEmpty()) return;
+    const c = caja.getCenter(new Vector3());
+    const delta = c.clone().sub(this.orbita.target);
+    this.orbita.target.copy(c);
+    this.camaraTaller.position.add(delta);
+    this.orbita.update();
+  }
+
+  /** Gira la cámara del taller con el teclado (ejes de -1 a 1). */
+  girarOrbita(dx: number, dy: number, dt: number): void {
+    if (dx === 0 && dy === 0) return;
+    const off = this.camaraTaller.position.clone().sub(this.orbita.target);
+    off.applyAxisAngle(new Vector3(0, 1, 0), -dx * dt * 1.8);
+    const lado = new Vector3().crossVectors(off, new Vector3(0, 1, 0)).normalize();
+    const nuevo = off.clone().applyAxisAngle(lado, dy * dt * 1.2);
+    const polar = nuevo.angleTo(new Vector3(0, 1, 0));
+    if (polar > 0.15 && polar < Math.PI * 0.49) off.copy(nuevo);
+    this.camaraTaller.position.copy(this.orbita.target).add(off);
+    this.orbita.update();
+  }
+
+  private ndc(x: number, y: number): Vector2 {
+    const r = this.lienzo.getBoundingClientRect();
+    return new Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+  }
+
+  /** Qué pieza hay bajo el cursor o el dedo (raycast de selección). */
+  raycastPiezas(x: number, y: number): Impacto | null {
+    this.raycaster.setFromCamera(this.ndc(x, y), this.camaraTaller);
+    const hits = this.raycaster.intersectObjects([...this.mallas.values()], false);
+    const h = hits[0];
+    if (!h || !h.face) return null;
+    const m = h.object as Mesh;
+    const normal = h.face.normal.clone().applyQuaternion(m.quaternion).normalize();
+    return { pieza: m.userData.uid as Uid, punto: h.point.clone(), normal };
+  }
+
+  raycastSuelo(x: number, y: number): Vector3 | null {
+    this.raycaster.setFromCamera(this.ndc(x, y), this.camaraTaller);
+    return this.raycaster.ray.intersectPlane(this.planoSuelo, new Vector3());
+  }
+
+  /** Posición en pantalla (px del documento) de un punto del vehículo en el taller. */
+  aPantalla(p: Vec3 | Vector3): { x: number; y: number } {
+    const v = Array.isArray(p) ? new Vector3(...p) : p.clone();
+    v.project(this.camaraTaller);
+    const r = this.lienzo.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
+
+  // ——— Manejo ———
+
+  /** Pasa al modo manejo: una malla por pieza, colgada del grupo de su cuerpo físico. */
+  entrarManejo(grafo: GrafoVehiculo, def: BuscarDef, cuerpoDe: (uid: Uid) => number | undefined): void {
+    this.modo = 'manejo';
+    this.grupoTaller.visible = false;
+    this.cables.visible = false;
+    this.rejilla.visible = false;
+    this.vaciar(this.fantasma);
+    this.vaciar(this.marcadores);
+    this.vaciar(this.grupoManejo);
+    this.gruposCuerpo.clear();
+    for (const p of grafo.piezas) {
+      const id = cuerpoDe(p.uid);
+      if (id === undefined) continue;
+      let g = this.gruposCuerpo.get(id);
+      if (!g) {
+        g = new Group();
+        this.gruposCuerpo.set(id, g);
+        this.grupoManejo.add(g);
+      }
+      const m = this.mallaPieza(p, def(p.tipo), {});
+      g.add(m, this.contorno(m));
+    }
+    this.camaraManejo.position.set(0, 3, -7);
+  }
+
+  moverCuerpo(id: number, posicion: Vector3, rotacion: Quaternion): void {
+    const g = this.gruposCuerpo.get(id);
+    if (!g) return;
+    g.position.copy(posicion);
+    g.quaternion.copy(rotacion);
+  }
+
+  /** Cámara de persecución: detrás y arriba del chasis, siguiendo solo su rumbo. */
+  seguir(posicion: Vector3, rotacion: Quaternion, dt: number, alinear = false): void {
+    const adelante = new Vector3(0, 0, 1).applyQuaternion(rotacion);
+    adelante.y = 0;
+    if (adelante.lengthSq() < 1e-4) adelante.set(0, 0, 1);
+    adelante.normalize();
+    const deseada = posicion.clone().addScaledVector(adelante, -6.5).add(new Vector3(0, 2.6, 0));
+    const k = alinear ? 1 : 1 - Math.exp(-dt * 4);
+    this.camaraManejo.position.lerp(deseada, k);
+    this.camaraManejo.lookAt(posicion.clone().add(new Vector3(0, 0.6, 0)));
+  }
+
+  salirManejo(): void {
+    this.modo = 'taller';
+    this.vaciar(this.grupoManejo);
+    this.gruposCuerpo.clear();
+    this.grupoTaller.visible = true;
+    this.cables.visible = true;
+    this.rejilla.visible = true;
+  }
+
+  fijarCielo(color: string): void {
+    (this.scene.background as Color).set(color);
+  }
+
+  dibujar(): void {
+    const t0 = performance.now();
+    if (this.modo === 'taller') this.orbita.update();
+    this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
+    this.tiempoCuadroMs = performance.now() - t0;
+  }
+
+  /** Miniatura del taller como data URL, para la lista de planos. */
+  miniatura(ancho = 192, alto = 120): string | null {
+    try {
+      this.vaciar(this.fantasma);
+      this.vaciar(this.marcadores);
+      this.renderer.render(this.scene, this.camaraTaller);
+      const c = document.createElement('canvas');
+      c.width = ancho;
+      c.height = alto;
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      const src = this.renderer.domElement;
+      const escala = Math.max(ancho / src.width, alto / src.height);
+      const w = src.width * escala;
+      const h = src.height * escala;
+      ctx.drawImage(src, (ancho - w) / 2, (alto - h) / 2, w, h);
+      return c.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }
+}
