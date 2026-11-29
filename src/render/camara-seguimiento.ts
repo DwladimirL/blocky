@@ -14,14 +14,14 @@ export const CAMARA = {
   carroDetrasM: 6.5,
   carroArribaM: 2.6,
   /** Vuelo: distancia mínima, lo que suma la velocidad (hasta) y lo que suma la altitud (hasta). */
-  vueloDistanciaM: 8,
-  vueloPorVelocidadM: 18,
+  vueloDistanciaM: 7,
+  vueloPorVelocidadM: 10,
   velocidadEscalaMs: 120,
-  vueloPorAltitudM: 16,
+  vueloPorAltitudM: 10,
   altitudEscalaM: 1500,
-  /** Ángulo máximo con que la cámara mira hacia arriba (rad) y hacia abajo al caer. */
-  maxMirarArriba: 0.9,
-  maxMirarAbajo: 0.5,
+  /** Ángulo máximo con que la cámara mira hacia arriba (rad, ≈ 29°: el horizonte sigue cerca del borde de abajo) y hacia abajo al caer. */
+  maxMirarArriba: 0.5,
+  maxMirarAbajo: 0.4,
   /** Cuánto se adelanta la mira sobre el vehículo al subir (fracción de la distancia): el cohete queda un poco abajo del centro. */
   ventajaArriba: 0.14,
   /** La cámara no baja de esta altura: bajo el suelo se vería su cara de abajo. */

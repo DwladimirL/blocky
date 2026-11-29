@@ -84,7 +84,7 @@ describe('cámara de vuelo: mira hacia arriba al subir y no pierde el vehículo'
     const pose = poseVuelo({ posicion: p, velocidad: new Vector3(0, 100, 0), rumbo });
     expect(pose.posicion.y).toBeLessThan(p.y);
     const miraY = pose.mira.clone().sub(pose.posicion).normalize().y;
-    expect(miraY).toBeGreaterThan(0.5); // inclinación de más de 30° hacia arriba
+    expect(miraY).toBeGreaterThan(0.4); // inclinación de más de 23° hacia arriba
   });
 
   it('en descenso la cámara queda por encima, mirando hacia abajo, pero menos que al subir', () => {
