@@ -53,3 +53,15 @@ describe('cifras del carro en pantalla', () => {
     expect(d.cambios.find((c) => c.clave === 'radioGiro')).toBeDefined();
   });
 });
+
+describe('colores de la vista previa con las cifras del carro', () => {
+  it('quitar el freno (la distancia pasa a «—») sale en rojo; ponerlo, en verde; y la masa sigue como antes', () => {
+    const con = carroDeFilas(5);
+    const sin = sinControl(con, 'frenar');
+    expect(diferenciaGrafos(con, sin, def).cambios.find((c) => c.clave === 'distanciaFrenado')!.esMejor).toBe(false);
+    expect(diferenciaGrafos(sin, con, def).cambios.find((c) => c.clave === 'distanciaFrenado')!.esMejor).toBe(true);
+    // Las demás cifras que bajan siguen en verde (masa: menos es mejor).
+    const menos = { ...con, piezas: con.piezas.slice(0, -1) };
+    expect(diferenciaGrafos(con, menos, def).cambios.find((c) => c.clave === 'masa')!.esMejor).toBe(true);
+  });
+});

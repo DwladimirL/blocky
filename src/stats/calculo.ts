@@ -150,8 +150,15 @@ function sentidoDe(a: number | null, b: number | null): Sentido {
   return b > a + tol ? 'sube' : b < a - tol ? 'baja' : 'igual';
 }
 
-function esMejorDe(s: Sentido, mejorSi: MejorSi): boolean | null {
+/** Cifras donde «—» quiere decir «no se puede calcular» (sin freno, sin dirección), no «cero»: perderlas nunca es una mejora. */
+const CLAVES_SIN_DATO_ES_PEOR: ReadonlySet<ClaveStat> = new Set<ClaveStat>(['distanciaFrenado', 'radioGiro']);
+
+function esMejorDe(s: Sentido, mejorSi: MejorSi, clave?: ClaveStat): boolean | null {
   if (mejorSi === 'neutro' || s === 'igual') return null;
+  if (clave && CLAVES_SIN_DATO_ES_PEOR.has(clave)) {
+    if (s === 'aparece') return true;
+    if (s === 'desaparece') return false;
+  }
   if (s === 'aparece') return mejorSi === 'sube';
   if (s === 'desaparece') return mejorSi !== 'sube';
   return s === mejorSi;
@@ -168,7 +175,7 @@ export function diferenciaStats(antes: HojaStats, despues: HojaStats): Diferenci
       despues: b,
       delta: a.valor !== null && b.valor !== null ? b.valor - a.valor : null,
       sentido,
-      esMejor: esMejorDe(sentido, a.mejorSi),
+      esMejor: esMejorDe(sentido, a.mejorSi, clave),
     };
   });
   return { antes, despues, cambios };
