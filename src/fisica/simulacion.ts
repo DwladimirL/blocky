@@ -515,7 +515,7 @@ export class SimulacionVehiculo {
         if (mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax) r.omega += ((Math.sign(mando) * Math.min(par / n, 1e9)) / inercia) * dt * Math.abs(mando);
         r.omega *= 1 - Math.min(1, (0.5 + 8 * Math.max(0, frenar)) * dt);
         r.compresion = 0;
-        for (let k = 0; k < ORDEN_FUERZAS_RUEDA.length; k++) fuerzas.push({ pieza: r.uid, fuerza: [0, 0, 0], torque: [0, 0, 0], punto: aV3(ancla) });
+        for (const tipo of ORDEN_FUERZAS_RUEDA) fuerzas.push({ pieza: r.uid, fuerza: [0, 0, 0], torque: [0, 0, 0], punto: aV3(ancla), tipo });
       }
       r.contacto = contacto;
       r.giroRad += r.omega * dt;
@@ -574,8 +574,8 @@ export class SimulacionVehiculo {
         { cuerpo: cuerpoApoyo, impulso: fLong.clone().multiplyScalar(dt), punto: puntoLong },
         { cuerpo: cuerpoApoyo, impulso: fLat.clone().multiplyScalar(dt), punto: puntoLat },
       );
-      const en = (vec: Vector3): FuerzaPieza => ({ pieza: r.uid, fuerza: [vec.x, vec.y, vec.z], torque: [0, 0, 0], punto: aV3(punto) });
-      fuerzas.push(en(fSusp), en(adelante.clone().multiplyScalar(f.traccionN)), en(adelante.clone().multiplyScalar(f.frenoN)), en(fLat));
+      const en = (vec: Vector3, tipo: NonNullable<FuerzaPieza['tipo']>): FuerzaPieza => ({ pieza: r.uid, fuerza: [vec.x, vec.y, vec.z], torque: [0, 0, 0], punto: aV3(punto), tipo });
+      fuerzas.push(en(fSusp, 'suspension'), en(adelante.clone().multiplyScalar(f.traccionN), 'traccion'), en(adelante.clone().multiplyScalar(f.frenoN), 'freno'), en(fLat, 'lateral'));
     }
 
     for (const i of impulsos) i.cuerpo.applyImpulseAtPoint(v(i.impulso), v(i.punto), true);
