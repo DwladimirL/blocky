@@ -1,0 +1,193 @@
+/* Blocky — tokens del sistema de diseño BL-P1 v1 · 2026-11-28 · fuente: artefacto «Blocky · Taller». Reemplaza src/estilo/tokens.css. */
+:root, [data-theme="light"] {
+  --bg: #e3e6e8;
+  --surface: #f3f5f6;
+  --surface-raised: #ffffff;
+  --surface-sunken: #d7dbde;
+  --ink: #1a2026;
+  --ink-muted: #4a545e;
+  --line: #c2c8cd;
+  --line-strong: #6e7883;
+  --accent: #f2b705;
+  --accent-edge: #b78700;
+  --on-accent: #1a2026;
+  --focus: #1a2026;
+  --energy: #1f5fae;
+  --energy-tint: #dbe8f7;
+  --better: #16693a;
+  --better-tint: #dcf1e3;
+  --worse: #b3261e;
+  --worse-tint: #fbe3e0;
+  --warn: #7d5300;
+  --warn-tint: #fcefc6;
+  --hud-bg: rgba(14, 18, 22, 0.80);
+  --hud-ink: #f4f6f7;
+  --hud-muted: #c3ccd4;
+  --hud-line: rgba(244, 246, 247, 0.55);
+  --world-outline: #1a2026;
+  --world-floor: #cdd2cf;
+  --world-grid-minor: #b4bcb7;
+  --world-grid-major: #8d9792;
+  --piece-structure: #d8cfc0;
+  --piece-wheel: #3a4046;
+  --piece-motor: #e06f2a;
+  --piece-battery: #2a8a96;
+  --piece-wing: #eef0ee;
+  --piece-thruster: #c63f2e;
+  --piece-control: #f2b705;
+  --piece-cable: #2e6fe0;
+  --joint-free: #f2b705;
+  --joint-used: #1a2026;
+  --ghost-valid: #1fa187;
+  --ghost-invalid: #e0412f;
+  --force-thrust: #e06f2a;
+  --force-weight: #5b4fc4;
+  --force-drag: #6a7684;
+  --force-lift: #19a3c4;
+  --com-a: #1a2026;
+  --com-b: #f2b705;
+  --sky-0-zenith: #86b6e2;
+  --sky-0-horizon: #d3e5ef;
+  --sky-10k: #3f6fb0;
+  --sky-30k: #1b2c5c;
+  --sky-space: #0a0f24;
+  --sky-star: #e8ecff;
+  --shadow-panel: 0 1px 0 rgba(26, 32, 38, 0.06), 0 8px 24px rgba(26, 32, 38, 0.14);
+  --shadow-block: 0 3px 0 #b78700;
+}
+[data-theme="dark"] {
+  --bg: #11161b;
+  --surface: #192027;
+  --surface-raised: #212a33;
+  --surface-sunken: #0c1014;
+  --ink: #ecf0f2;
+  --ink-muted: #a8b3bd;
+  --line: #33404b;
+  --line-strong: #7b8894;
+  --accent-edge: #9c7300;
+  --on-accent: #11161b;
+  --focus: #f2b705;
+  --energy: #79b8f5;
+  --energy-tint: #172c44;
+  --better: #6ad08b;
+  --better-tint: #15301f;
+  --worse: #ff8f80;
+  --worse-tint: #3d1c18;
+  --warn: #f3c654;
+  --warn-tint: #3a2e10;
+  --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-block: 0 3px 0 #9c7300;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11161b;
+    --surface: #192027;
+    --surface-raised: #212a33;
+    --surface-sunken: #0c1014;
+    --ink: #ecf0f2;
+    --ink-muted: #a8b3bd;
+    --line: #33404b;
+    --line-strong: #7b8894;
+    --accent-edge: #9c7300;
+    --on-accent: #11161b;
+    --focus: #f2b705;
+    --energy: #79b8f5;
+    --energy-tint: #172c44;
+    --better: #6ad08b;
+    --better-tint: #15301f;
+    --worse: #ff8f80;
+    --worse-tint: #3d1c18;
+    --warn: #f3c654;
+    --warn-tint: #3a2e10;
+    --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow-block: 0 3px 0 #9c7300;
+    color-scheme: dark;
+  }
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius-s: 4px;
+  --radius-m: 8px;
+  --radius-l: 14px;
+  --radius-pill: 999px;
+  --touch-min: 44px;
+  --touch-action: 64px;
+  --joystick: 132px;
+  --panel-w: 304px;
+  --catalog-w: 232px;
+  --outline-ui: 1.5px;
+  --z-hud: 10;
+  --z-sheet: 20;
+  --z-tooltip: 30;
+  --z-toast: 40;
+  --font-display: Rubik, "Arial Rounded MT Bold", system-ui, sans-serif;
+  --font-body: Barlow, "Segoe UI", system-ui, sans-serif;
+  --font-data: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+}
+.display { font-family: var(--font-display); font-size: 39px; line-height: 44px; font-weight: 700; letter-spacing: -0.01em; }
+.title { font-family: var(--font-display); font-size: 25px; line-height: 30px; font-weight: 600; }
+.heading { font-family: var(--font-display); font-size: 20px; line-height: 26px; font-weight: 600; }
+.body { font-family: var(--font-body); font-size: 16px; line-height: 24px; font-weight: 400; }
+.body-sm { font-family: var(--font-body); font-size: 14px; line-height: 20px; font-weight: 400; }
+.label { font-family: var(--font-body); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.button { font-family: var(--font-body); font-size: 15px; line-height: 20px; font-weight: 600; }
+.stat { font-family: var(--font-data); font-size: 20px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hud { font-family: var(--font-data); font-size: 39px; line-height: 40px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.unit { font-family: var(--font-data); font-size: 14px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/*
+ * Alias de compatibilidad (cierre de la tanda 0).
+ * El código de la rebanada todavía lee los nombres `--bl-*`; cada uno apunta al token del diseño.
+ * Cuando el código migre a los nombres nuevos, estos alias se borran.
+ */
+:root {
+  /* Superficies y texto */
+  --bl-color-fondo: var(--bg);
+  --bl-color-panel: var(--surface);
+  --bl-color-panel-solido: var(--surface-raised);
+  --bl-color-texto: var(--ink);
+  --bl-color-texto-suave: var(--ink-muted);
+  --bl-color-borde: var(--line-strong);
+  --bl-color-acento: var(--accent);
+  --bl-color-acento-texto: var(--on-accent);
+  --bl-color-mejor: var(--better);
+  --bl-color-peor: var(--worse);
+  --bl-color-aviso: var(--warn);
+
+  /* Piezas y mundo en 3D (los lee src/render/escena.ts con getComputedStyle) */
+  --bl-pieza-estructura: var(--piece-structure);
+  --bl-pieza-rueda: var(--piece-wheel);
+  --bl-pieza-motor: var(--piece-motor);
+  --bl-pieza-bateria: var(--piece-battery);
+  --bl-pieza-otro: #9aa5b1; /* sin equivalente en el diseño */
+  --bl-pieza-contorno: var(--world-outline);
+  --bl-fantasma-valido: var(--ghost-valid);
+  --bl-fantasma-invalido: var(--ghost-invalid);
+  --bl-cable: var(--piece-cable);
+  --bl-suelo: var(--world-floor);
+  --bl-suelo-linea: var(--world-grid-minor);
+  --bl-rampa: #b9a98c; /* sin equivalente en el diseño */
+
+  /* Tipografía */
+  --bl-fuente: var(--font-body);
+  --bl-fuente-numeros: var(--font-data);
+  --bl-texto-chico: 12px; /* sin equivalente en el diseño: la escala fija 12/14/20 px pero solo como clases (.label, .body-sm, .heading), no como variable */
+  --bl-texto-normal: 14px; /* sin equivalente en el diseño (ver arriba) */
+  --bl-texto-grande: 20px; /* sin equivalente en el diseño (ver arriba) */
+
+  /* Forma y espacio */
+  --bl-radio: var(--radius-m);
+  --bl-sombra: var(--shadow-panel);
+  --bl-espacio-1: var(--space-1);
+  --bl-espacio-2: var(--space-2);
+  --bl-espacio-3: var(--space-3);
+  --bl-espacio-4: var(--space-4);
+  --bl-toque-min: var(--touch-min);
+}
