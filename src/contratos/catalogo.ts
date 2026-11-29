@@ -15,7 +15,8 @@ export type CategoriaPieza =
   | 'control'
   | 'rueda-tren'
   | 'tanque'
-  | 'motor-cilindros';
+  | 'motor-cilindros'
+  | 'transmision';
 
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
@@ -167,6 +168,19 @@ export interface CombustiblePieza {
   capacidadL: number;
 }
 
+/**
+ * Solo piezas de transmisión (D-30): lo que hacen con el par que les llega. Un eje tiene relación 1; una caja de cambios de relación fija
+ * multiplica el par por `relacion` y divide el giro por lo mismo (potencia igual, menos pérdidas que no se modelan).
+ */
+export interface TransmisionPieza {
+  /** Par de salida ÷ par de entrada. 3 = triplica el par y baja el giro a un tercio. Mayor que 0. */
+  relacion: number;
+  /** Id del punto de unión por donde entra el par. Si falta, entra por cualquiera (relación hacia la rueda). */
+  entrada?: string;
+  /** Id del punto de unión por donde sale. Si el par entra por aquí, la relación se invierte (1 ÷ relación). */
+  salida?: string;
+}
+
 export interface DefinicionPieza {
   id: string;
   nombre: string;
@@ -187,6 +201,8 @@ export interface DefinicionPieza {
   combustible?: CombustiblePieza;
   /** Solo motores de cilindros: la configuración con la que se coloca. */
   motorCilindros?: ConfiguracionMotorCilindros;
+  /** Solo piezas de transmisión (categoría `transmision`). */
+  transmision?: TransmisionPieza;
 }
 
 export interface CatalogoPiezas {
@@ -217,6 +233,13 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
   if (p.masa.modo === 'fija' && !(p.masa.kg > 0)) errores.push('masa fija no positiva');
   if (p.masa.modo === 'parametrica' && !(p.masa.densidadKgM3 > 0)) errores.push('densidad no positiva');
   if (p.combustible && !(p.combustible.capacidadL > 0)) errores.push('capacidad de combustible no positiva');
+  if (p.categoria === 'transmision' && !p.transmision) errores.push('una pieza de transmisión necesita su `transmision` (relación)');
+  if (p.transmision) {
+    if (!(Number.isFinite(p.transmision.relacion) && p.transmision.relacion > 0)) errores.push('la relación de la transmisión no es positiva');
+    for (const id of [p.transmision.entrada, p.transmision.salida]) {
+      if (id !== undefined && !p.puntosUnion.some((u) => u.id === id)) errores.push(`el punto «${id}» de la transmisión no existe`);
+    }
+  }
   if (p.material && p.materialesPermitidos && !p.materialesPermitidos.includes(p.material)) errores.push('el material por defecto no está entre los permitidos');
   for (const m of [p.material, ...(p.materialesPermitidos ?? [])]) {
     if (m !== undefined && !(IDS_MATERIAL as readonly string[]).includes(m)) errores.push(`material desconocido «${m}»`);

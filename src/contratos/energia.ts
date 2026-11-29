@@ -7,6 +7,11 @@ export interface RepartoEnergia {
   fracciones: Record<Uid, number>;
   /** Consumidores sin cable a ninguna fuente con carga: reciben 0 y el panel los marca. */
   sinEnergia: Uid[];
+  /**
+   * Fracción de 0 a 1 del combustible pedido que recibe cada motor de cilindros (D-32, `repartirCombustible`); 0 = sin combustible, se detiene.
+   * Ausente si no se repartió combustible: la física toma 1 (hay combustible). Es un campo añadido; el reparto eléctrico no cambia.
+   */
+  fraccionesCombustible?: Record<Uid, number>;
 }
 
 export interface BalanceEnergia {

@@ -1,6 +1,8 @@
 // Catálogo del juego (nodo `catalogo-piezas`). Una pieza nueva es una fila de datos (D-10).
 import type { CatalogoPiezas, DefinicionPieza, PuntoUnion, TipoUnion } from '../contratos/catalogo';
 import { VERSION_CATALOGO } from '../contratos/catalogo';
+import { PIEZA_MOTOR_CILINDROS } from './motor/pieza';
+import { PIEZAS_TRANSMISION } from './transmision/piezas';
 
 const AMBAS: TipoUnion[] = ['fija', 'bisagra'];
 
@@ -168,5 +170,5 @@ const tanque: DefinicionPieza = {
 
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,
-  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque],
+  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION],
 };
