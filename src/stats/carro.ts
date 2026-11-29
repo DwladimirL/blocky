@@ -1,8 +1,7 @@
 // Nodo `calculo-stats`, parte del carro: distancia de frenado y radio de giro, estimados sin simular (D-6).
-// El contrato `stats` (CLAVES_STAT) aún no las lista: hasta que se amplíe (pedido en la entrega de BL-T1-CARRO),
-// salen aquí, con la misma forma que cualquier otra cifra de la hoja.
+// Son dos claves más de `CLAVES_STAT` (D-24): `calcularHoja` las incluye con las que vienen de aquí.
 import { Vector3 } from 'three';
-import type { Cifra, HojaStats, MejorSi } from '../contratos/stats';
+import type { CifraStat, ClaveStat, HojaStats, MejorSi } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import {
   areaFrontalM2,
@@ -18,14 +17,12 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
 import { calcularHoja } from './calculo';
 
-export type ClaveStatCarro = 'distanciaFrenado' | 'radioGiro';
+export type ClaveStatCarro = Extract<ClaveStat, 'distanciaFrenado' | 'radioGiro'>;
 
-export interface CifraStatCarro extends Cifra {
-  clave: ClaveStatCarro;
-  mejorSi: MejorSi;
-}
+export type CifraStatCarro = CifraStat & { clave: ClaveStatCarro };
 
-export type HojaStatsCarro = HojaStats & Record<ClaveStatCarro, CifraStatCarro>;
+/** Desde D-24 la hoja del contrato ya lleva las dos cifras del carro. */
+export type HojaStatsCarro = HojaStats;
 
 /** Cuánto agranda el radio de giro la anchura del carro respecto de su distancia entre ejes (medido en el banco de pruebas). */
 const FACTOR_ANCHURA_RADIO = 0.2;
@@ -83,28 +80,33 @@ export function radioGiroM(grafo: GrafoVehiculo, def: BuscarDef, vKmh = VELOCIDA
   return { valor: Math.max(geometrico, (v * v) / (mu * GRAVEDAD_REF)) };
 }
 
-/** La hoja de stats con las cifras del carro: las del contrato más distancia de frenado y radio de giro. */
-export function calcularHojaCarro(grafo: GrafoVehiculo, def: BuscarDef): HojaStatsCarro {
-  const hoja = calcularHoja(grafo, def) as HojaStatsCarro;
+/** Solo las dos cifras del carro, para que `calcularHoja` las sume a las demás. */
+export function cifrasCarro(grafo: GrafoVehiculo, def: BuscarDef): Record<ClaveStatCarro, CifraStatCarro> {
   const d = distanciaFrenadoM(grafo, def);
-  hoja.distanciaFrenado = cifra(
-    'distanciaFrenado',
-    `Distancia de frenado desde ${VELOCIDAD_FRENADO_REF_KMH} km/h`,
-    'm',
-    'Baja con más agarre en las ruedas y con más ruedas con freno; sube con más masa y velocidad.',
-    'baja',
-    d,
-    'ninguna rueda tiene freno',
-  );
   const r = radioGiroM(grafo, def);
-  hoja.radioGiro = cifra(
-    'radioGiro',
-    `Radio de giro con el volante a tope a ${VELOCIDAD_GIRO_CIFRA_KMH} km/h`,
-    'm',
-    'Baja con menos distancia entre ejes y menos anchura; sube si el agarre no alcanza y el carro derrapa.',
-    'baja',
-    r.valor,
-    r.motivo,
-  );
-  return hoja;
+  return {
+    distanciaFrenado: cifra(
+      'distanciaFrenado',
+      `Distancia de frenado desde ${VELOCIDAD_FRENADO_REF_KMH} km/h`,
+      'm',
+      'Baja con más agarre en las ruedas y con más ruedas con freno; sube con más masa y velocidad.',
+      'baja',
+      d,
+      'ninguna rueda tiene freno',
+    ),
+    radioGiro: cifra(
+      'radioGiro',
+      `Radio de giro con el volante a tope a ${VELOCIDAD_GIRO_CIFRA_KMH} km/h`,
+      'm',
+      'Baja con menos distancia entre ejes y menos anchura; sube si el agarre no alcanza y el carro derrapa.',
+      'baja',
+      r.valor,
+      r.motivo,
+    ),
+  };
+}
+
+/** La hoja de stats completa (las del contrato, con distancia de frenado y radio de giro): lo que usan el panel, el HUD y la vista previa. */
+export function calcularHojaCarro(grafo: GrafoVehiculo, def: BuscarDef): HojaStatsCarro {
+  return calcularHoja(grafo, def);
 }
