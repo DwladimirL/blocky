@@ -202,9 +202,11 @@ async function arrancar(): Promise<void> {
   // — bucle —
   let cuadro = 0;
   let ultimoHud = 0;
+  let aceleradorHud = 0;
   const bucle = new Bucle({
     alCuadro: (dt) => {
       const a = entrada.leer(cuadro++);
+      aceleradorHud = a.ejes.acelerar;
       if (prueba) prueba.fijarAcciones(a);
       else taller.procesar(a, dt);
     },
@@ -216,7 +218,7 @@ async function arrancar(): Promise<void> {
       escena.dibujar();
       if (prueba && ahora - ultimoHud > 100) {
         ultimoHud = ahora;
-        ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora) : null);
+        ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
       }
     },

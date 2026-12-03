@@ -1,10 +1,11 @@
 // Nodo `interfaz-informacion`: el HUD de vuelo (altitud, velocidad vertical, inclinación, empuje/peso, altitud alcanzada y estimada, energía restante)
-// y los avisos de capacidad («Motor ahogado», «Rueda patina»). El de vuelo solo sale cuando el vehículo tiene un propulsor; el HUD del carro no cambia.
+// y los avisos de capacidad («Motor ahogado», «Rueda patina») y de diagnóstico («Falta fuerza», D-36). El de vuelo solo sale cuando el vehículo tiene un propulsor; el HUD del carro no cambia.
 // Puro (sin DOM) para probarlo en Node. Toda cifra lleva unidad y dice qué la sube o la baja (RD-10); lo que no se puede calcular sale «—» con su motivo.
 import type { BalanceEnergia } from '../contratos/energia';
 import type { Telemetria } from '../contratos/fisica';
 import type { Cifra, HojaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { datosCuesta, DetectorFaltaFuerza, type AvisoFaltaFuerza, type DatosCuesta } from '../diagnostico/falta-fuerza';
 import { esMotorCilindros } from '../energia/combustible';
 import { calcularHojaCarro } from '../stats/carro';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -180,6 +181,14 @@ export function textoAvisoCapacidad(a: AvisoCapacidad): string {
   return `${a.titulo}${mas}: pide ${formatear(a.pedidoNm, 0)} N·m · aguanta ${formatear(a.capacidadNm, 0)} N·m`;
 }
 
+/** El texto del aviso «Falta fuerza» (D-36): «Falta fuerza: necesitas 838 N·m, tienes 531 N·m». La pedida se redondea hacia arriba (con ella, sube)
+ * y la disponible como en el panel de stats; sin cifra, «—» con su motivo (RD-10). */
+export function textoFaltaFuerza(a: AvisoFaltaFuerza): string {
+  if (!a.deficit) return `${a.titulo}: — (${a.motivo ?? 'no se puede calcular'})`;
+  const d = a.deficit;
+  return `${a.titulo}: necesitas ${formatear(Math.ceil(d.pedido), 0)} ${d.unidad}, tienes ${formatear(Math.round(d.disponible), 0)} ${d.unidad}`;
+}
+
 /** El aviso de la barra de energía: «Quedan N min» mientras hay carga, «Batería vacía» en 0 Wh. */
 export interface AvisoEnergia {
   tipo: 'quedan' | 'vacia';
@@ -213,6 +222,8 @@ export interface DatosVuelo {
   capacidad: AvisoCapacidad[];
   /** «Sin combustible» y «Motor sin camino a las ruedas», con cuántos motores. */
   tren: AvisoTren[];
+  /** «Falta fuerza: necesitas X N·m, tienes Y N·m» (D-36), o null si no hay atasco en una cuesta. Ausente en lecturas sin seguidor. */
+  faltaFuerza?: AvisoFaltaFuerza | null;
 }
 
 export interface EntradaVuelo {
@@ -224,6 +235,8 @@ export interface EntradaVuelo {
   /** `tiempoEmpuje` y `altitudMax` son opcionales: sin ellos no hay «Quedan N min» ni altitud estimada. */
   hoja: Pick<HojaStats, 'empujePeso'> & Partial<Pick<HojaStats, 'tiempoEmpuje' | 'altitudMax'>>;
   conVuelo?: boolean;
+  /** El aviso «Falta fuerza» de esta lectura (lo calcula el seguidor, que lleva el tiempo atascado). */
+  faltaFuerza?: AvisoFaltaFuerza | null;
 }
 
 /** «Quedan 3 min» o, bajo el minuto, «Quedan 40 s»: el tiempo de empuje a pleno que queda, redondeado como se lee. */
@@ -318,6 +331,7 @@ export function datosVuelo(e: EntradaVuelo): DatosVuelo {
     },
     capacidad: avisosDeCapacidad(e.telemetria),
     tren: avisosDeTren(e.telemetria),
+    faltaFuerza: e.faltaFuerza ?? null,
   };
 }
 
@@ -333,19 +347,37 @@ export class SeguidorVuelo {
   private readonly vertical = new SeguidorVertical();
   private altitudMaxM = 0;
   private cargaWh: number | null = null;
+  private readonly faltaFuerza: DetectorFaltaFuerza | null;
 
   constructor(
     private readonly hoja: HojaVuelo,
     /** false: sin propulsor (solo avisos de capacidad). */
     readonly conVuelo = true,
-  ) {}
+    /** Masa, radio y par en las ruedas del vehículo para el aviso «Falta fuerza» (D-36); sin ellos no hay aviso. */
+    cuesta?: DatosCuesta,
+  ) {
+    this.faltaFuerza = cuesta ? new DetectorFaltaFuerza(cuesta) : null;
+  }
 
-  leer(telemetria: Pick<Telemetria, 'altitudM'> & Partial<Pick<Telemetria, 'inclinacionGrados'>>, balance: Pick<BalanceEnergia, 'cargaTotalWh' | 'capacidadTotalWh'>, ahoraMs: number): DatosVuelo {
+  /**
+   * Una lectura del HUD. `acelerador` es la fracción del eje `acelerar` de la entrada (de -1 a 1), que llega como dato: sin él (o en 0) no hay
+   * aviso «Falta fuerza», que solo sale a fondo.
+   */
+  leer(
+    telemetria: Pick<Telemetria, 'altitudM'> & Partial<Pick<Telemetria, 'inclinacionGrados' | 'velocidadKmh'>>,
+    balance: Pick<BalanceEnergia, 'cargaTotalWh' | 'capacidadTotalWh'>,
+    ahoraMs: number,
+    acelerador = 0,
+  ): DatosVuelo {
     const v = this.vertical.actualizar(telemetria.altitudM, ahoraMs);
     const recargo = this.cargaWh !== null && balance.cargaTotalWh > this.cargaWh + 1;
-    this.altitudMaxM = this.vertical.huboSalto || recargo ? telemetria.altitudM : Math.max(this.altitudMaxM, telemetria.altitudM);
+    const reaparecio = this.vertical.huboSalto || recargo;
+    this.altitudMaxM = reaparecio ? telemetria.altitudM : Math.max(this.altitudMaxM, telemetria.altitudM);
     this.cargaWh = balance.cargaTotalWh;
-    return datosVuelo({ telemetria, velocidadVerticalMs: v, altitudMaxM: this.altitudMaxM, balance, hoja: this.hoja, conVuelo: this.conVuelo });
+    if (reaparecio) this.faltaFuerza?.reiniciar();
+    const faltaFuerza =
+      this.faltaFuerza?.leer({ acelerador, inclinacionGrados: telemetria.inclinacionGrados ?? NaN, velocidadKmh: telemetria.velocidadKmh ?? NaN, velocidadVerticalMs: v, ahoraMs }) ?? null;
+    return datosVuelo({ telemetria, velocidadVerticalMs: v, altitudMaxM: this.altitudMaxM, balance, hoja: this.hoja, conVuelo: this.conVuelo, faltaFuerza });
   }
 }
 
@@ -356,7 +388,8 @@ export class SeguidorVuelo {
 export function crearSeguidorVuelo(grafo: GrafoVehiculo, def: BuscarDef): SeguidorVuelo | null {
   const vuelo = tienePropulsor(grafo, def);
   if (!vuelo && !tieneMotorCilindros(grafo, def)) return null;
-  return new SeguidorVuelo(calcularHojaCarro(grafo, def), vuelo);
+  const hoja = calcularHojaCarro(grafo, def);
+  return new SeguidorVuelo(hoja, vuelo, datosCuesta(grafo, def, hoja));
 }
 
 /**
@@ -364,19 +397,27 @@ export function crearSeguidorVuelo(grafo: GrafoVehiculo, def: BuscarDef): Seguid
  * de la física («Motor ahogado», «Rueda patina», «Sin combustible», «Motor sin camino a las ruedas»), así salen en el HUD de manejo de todo vehículo.
  */
 export function crearSeguidorAvisos(grafo: GrafoVehiculo, def: BuscarDef): SeguidorVuelo {
-  return new SeguidorVuelo(calcularHojaCarro(grafo, def), false);
+  const hoja = calcularHojaCarro(grafo, def);
+  return new SeguidorVuelo(hoja, false, datosCuesta(grafo, def, hoja));
 }
 
-/** El HTML de los avisos de capacidad y del tren (vacío si no hay ninguno). */
-export function htmlAvisosCapacidad(avisos: AvisoCapacidad[], tren: AvisoTren[] = []): string {
-  if (avisos.length === 0 && tren.length === 0) return '';
+/** El HTML de los avisos de capacidad, del tren y «Falta fuerza» (vacío si no hay ninguno). */
+export function htmlAvisosCapacidad(avisos: AvisoCapacidad[], tren: AvisoTren[] = [], faltaFuerza: AvisoFaltaFuerza | null = null): string {
+  if (avisos.length === 0 && tren.length === 0 && !faltaFuerza) return '';
+  const falta = faltaFuerza
+    ? [
+        `<p class="bl-alerta bl-alerta--falta-fuerza" role="status" data-prueba="aviso-falta-fuerza" data-tipo="falta-fuerza"${
+          faltaFuerza.deficit ? ` data-pedido-nm="${Math.ceil(faltaFuerza.deficit.pedido)}" data-disponible-nm="${Math.round(faltaFuerza.deficit.disponible)}"` : ''
+        } data-mueve="${escapar(faltaFuerza.queLoMueve)}" title="${escapar(faltaFuerza.titulo + '. ' + faltaFuerza.queLoMueve)}">${escapar(textoFaltaFuerza(faltaFuerza))}</p>`,
+      ]
+    : [];
   const capacidad = avisos.map(
     (a) => `<p class="bl-alerta bl-alerta--${a.tipo}" role="status" data-prueba="aviso-capacidad" data-tipo="${a.tipo}" data-mueve="${escapar(a.queLoMueve)}" title="${escapar(a.titulo + '. ' + a.queLoMueve)}">${escapar(textoAvisoCapacidad(a))}</p>`,
   );
   const delTren = tren.map(
     (a) => `<p class="bl-alerta bl-alerta--${a.tipo}" role="status" data-prueba="aviso-tren" data-tipo="${a.tipo}" data-mueve="${escapar(a.queLoMueve)}" title="${escapar(a.titulo + '. ' + a.queLoMueve)}">${escapar(textoAvisoTren(a))}</p>`,
   );
-  return `<div class="bl-vuelo__alertas" data-prueba="avisos-capacidad">${[...capacidad, ...delTren].join('')}</div>`;
+  return `<div class="bl-vuelo__alertas" data-prueba="avisos-capacidad">${[...falta, ...capacidad, ...delTren].join('')}</div>`;
 }
 
 /** El HTML de una altitud en la línea de apogeo: nombre corto, valor con su unidad y «≈» si es estimada; «—» con su motivo. */
@@ -388,7 +429,7 @@ function htmlAltitudLinea(c: Cifra, corto: string, clase: string): string {
 
 /** El HTML del HUD de vuelo: cuatro cifras, la altitud alcanzada junto a la estimada, la barra de energía con su aviso y los avisos de capacidad. */
 export function htmlHudVuelo(d: DatosVuelo): string {
-  const alertas = htmlAvisosCapacidad(d.capacidad, d.tren);
+  const alertas = htmlAvisosCapacidad(d.capacidad, d.tren, d.faltaFuerza ?? null);
   if (!d.conVuelo) return alertas;
   const cifra = (c: Cifra) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra', nombreCorto: true, anchoNumero: anchoNumeroCh(c) });
   const e = d.energia;

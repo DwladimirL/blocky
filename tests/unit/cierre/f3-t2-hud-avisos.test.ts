@@ -67,7 +67,7 @@ describe('main.ts', () => {
   it('crea el seguidor de vuelo y, si no hay, el de avisos, sin quitar la línea de la prueba de F2', () => {
     expect(main).toContain('vuelo = crearSeguidorVuelo(g, def);');
     expect(main).toContain('vuelo ??= crearSeguidorAvisos(g, def);');
-    expect(main).toContain('ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora) : null);');
+    expect(main).toContain('ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);');
   });
 
   it('`__blocky.estado()` expone `balanceCombustible`', () => {
