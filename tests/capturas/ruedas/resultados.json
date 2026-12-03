@@ -1,0 +1,89 @@
+{
+  "laptop": {
+    "carro035": {
+      "masaKg": 280,
+      "frecuenciaHz": 3.29,
+      "hundimientoCm": 2.29,
+      "velocidadMaxKmh": 76.4,
+      "distanciaFrenadoM": 12.3,
+      "velocidadMaxMedidaKmh": 42.6,
+      "alturaCentroM": 0.45,
+      "diagnostico": {
+        "marcadas": [
+          "e1:amarillo:80%"
+        ],
+        "causantes": [],
+        "sinCifra": []
+      }
+    },
+    "carro06": {
+      "masaKg": 384.6,
+      "frecuenciaHz": 2.81,
+      "hundimientoCm": 3.14,
+      "velocidadMaxKmh": 75.3,
+      "distanciaFrenadoM": 11.1,
+      "velocidadMaxMedidaKmh": 25.8,
+      "alturaCentroM": 0.67,
+      "diagnostico": {
+        "marcadas": [
+          "e1:amarillo:80%"
+        ],
+        "causantes": [],
+        "sinCifra": []
+      }
+    },
+    "camion1": {
+      "tallerCausante": "motor-a",
+      "causante": "motor-a",
+      "recurso": "par",
+      "pedidoNm": 821,
+      "disponibleNm": 531,
+      "relojS": 16.5,
+      "alturaM": 3.87
+    }
+  },
+  "telefono": {
+    "carro035": {
+      "masaKg": 280,
+      "frecuenciaHz": 3.29,
+      "hundimientoCm": 2.29,
+      "velocidadMaxKmh": 76.4,
+      "distanciaFrenadoM": 12.3,
+      "velocidadMaxMedidaKmh": 41.4,
+      "alturaCentroM": 0.45,
+      "diagnostico": {
+        "marcadas": [
+          "e1:amarillo:80%"
+        ],
+        "causantes": [],
+        "sinCifra": []
+      }
+    },
+    "carro06": {
+      "masaKg": 384.6,
+      "frecuenciaHz": 2.81,
+      "hundimientoCm": 3.14,
+      "velocidadMaxKmh": 75.3,
+      "distanciaFrenadoM": 11.1,
+      "velocidadMaxMedidaKmh": 26.4,
+      "alturaCentroM": 0.67,
+      "diagnostico": {
+        "marcadas": [
+          "e1:amarillo:80%"
+        ],
+        "causantes": [],
+        "sinCifra": []
+      }
+    },
+    "camion1": {
+      "tallerCausante": "motor-a",
+      "causante": "motor-a",
+      "recurso": "par",
+      "pedidoNm": 821,
+      "disponibleNm": 531,
+      "relojS": 10.5,
+      "alturaM": 2.76
+    }
+  },
+  "errores": []
+}
