@@ -15,88 +15,83 @@
       "ejesBanco": [
         {
           "uid": "a1",
-          "rpm": 2.2,
-          "parNm": 2.3,
-          "potenciaKW": 0.001
+          "rpm": 15,
+          "parNm": 0.1,
+          "potenciaKW": 0
         },
         {
           "uid": "r1",
-          "rpm": 894.5,
+          "rpm": 727.3,
           "parNm": 100,
-          "potenciaKW": 9.367
+          "potenciaKW": 7.617
         },
         {
           "uid": "r2",
-          "rpm": 894.5,
+          "rpm": 727.3,
           "parNm": 100,
-          "potenciaKW": 9.367
+          "potenciaKW": 7.617
         },
         {
           "uid": "r3",
-          "rpm": 894.5,
+          "rpm": 727.3,
           "parNm": 100,
-          "potenciaKW": 9.367
+          "potenciaKW": 7.617
         },
         {
           "uid": "r4",
-          "rpm": 894.5,
+          "rpm": 727.3,
           "parNm": 100,
-          "potenciaKW": 9.367
+          "potenciaKW": 7.617
         }
       ]
     }
   },
   "telefono": {
     "puerta": {
-      "puertaPulsado": "estado de entrada (botón táctil aún sin pantalla)",
-      "puertaAbiertaGrados": 88.3,
-      "puertaCerradaGrados": 1.6
+      "puertaPulsado": "botón en pantalla",
+      "puertaAbiertaGrados": 88.2,
+      "puertaCerradaGrados": 1.8
     },
     "aleron": {
-      "aleronPulsado": "estado de entrada (botón táctil aún sin pantalla)",
-      "aleronAbiertaGrados": 78.5,
-      "aleronCerradaGrados": 1.4
+      "aleronPulsado": "botón en pantalla",
+      "aleronAbiertaGrados": 78.7,
+      "aleronCerradaGrados": 1.5
     },
     "banco": {
       "sinAnclaMotivoVisible": true,
       "ejesBanco": [
         {
           "uid": "a1",
-          "rpm": 0.5,
+          "rpm": 0.6,
           "parNm": 0.3,
           "potenciaKW": 0
         },
         {
           "uid": "r1",
-          "rpm": 1049.3,
+          "rpm": 1190.8,
           "parNm": 100,
-          "potenciaKW": 10.988
+          "potenciaKW": 12.47
         },
         {
           "uid": "r2",
-          "rpm": 1049.3,
+          "rpm": 1190.8,
           "parNm": 100,
-          "potenciaKW": 10.988
+          "potenciaKW": 12.47
         },
         {
           "uid": "r3",
-          "rpm": 1049.3,
+          "rpm": 1190.8,
           "parNm": 100,
-          "potenciaKW": 10.988
+          "potenciaKW": 12.47
         },
         {
           "uid": "r4",
-          "rpm": 1049.3,
+          "rpm": 1190.8,
           "parNm": 100,
-          "potenciaKW": 10.988
+          "potenciaKW": 12.47
         }
       ]
     }
   },
-  "errores": [],
-  "parches": {
-    "escenarioEnPuedeManejarse": true,
-    "entradaEnBlocky": true,
-    "teclas": true
-  }
+  "errores": []
 }

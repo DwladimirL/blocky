@@ -2,11 +2,8 @@
 // en el grupo 2 se abren y se cierran con el teclado (1280 × 800) y con toque (390 × 844); el banco (`?escenario=banco`) no arranca sin la pieza de
 // ancla, dice por qué, y con ancla mide los ejes. Capturas en tests/capturas/actuadores/.
 //
-// Lo que esta prueba arregla por su cuenta, dentro del servidor de prueba y sin tocar el repo, porque son archivos de otras sesiones (la entrega los pide):
-//   1. src/entrada/entrada.ts aún no mapea las teclas 1 a 9 a `grupo1..9`: aquí se añaden en memoria (Digit1..Digit9 y Numpad1..Numpad9).
-//   2. src/main.ts llama `puedeManejarse(g, def)` sin el escenario: aquí se le pasa `escenario`, para que el banco pida su ancla.
-//   3. src/main.ts no expone la entrada en `__blocky`: aquí se añade `entrada`, para que el toque pulse el botón `grupoN` (aún no hay botón de grupo en pantalla).
-// Si esos tres cambios ya están en el repo, los parches no hacen nada y la prueba usa lo real.
+// Desde el cierre de la tanda 2 (BL-T4-T2-CIERRE) usa lo real: las teclas 1 a 9 de src/entrada/entrada.ts, `puedeManejarse(g, def, escenario)` de src/main.ts
+// y, con toque, el botón en pantalla `accion-grupo-N` de src/entrada/controles-tactiles.ts (ya no hay parches en memoria).
 // Uso: node tests/e2e/actuadores.cjs   (no hace falta construir: levanta Vite en modo desarrollo)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -16,7 +13,7 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'actuadores');
 const PUERTO = 4191;
 const BASE = `http://localhost:${PUERTO}/`;
-const resultados = { laptop: {}, telefono: {}, errores: [], parches: {} };
+const resultados = { laptop: {}, telefono: {}, errores: [] };
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -25,41 +22,10 @@ function afirmar(cond, msg) {
   console.log('  ✓ ' + msg);
 }
 
-/** Parches en memoria del servidor de prueba (ver arriba). */
-function parches() {
-  return {
-    name: 'e2e-actuadores',
-    enforce: 'pre',
-    transform(code, id) {
-      const limpio = id.split('?')[0];
-      if (limpio.endsWith('/src/entrada/entrada.ts') && !code.includes('Digit1')) {
-        const teclas = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `  Digit${n}: { boton: 'grupo${n}' },\n  Numpad${n}: { boton: 'grupo${n}' },\n`).join('');
-        const marca = "  KeyW: { eje: 'acelerar', valor: 1 },\n";
-        if (!code.includes(marca)) return null;
-        resultados.parches.teclas = true;
-        return { code: code.replace(marca, marca + teclas), map: null };
-      }
-      if (limpio.endsWith('/src/main.ts')) {
-        let nuevo = code;
-        if (nuevo.includes('puedeManejarse(g, def)')) {
-          nuevo = nuevo.replace('puedeManejarse(g, def)', 'puedeManejarse(g, def, escenario)');
-          resultados.parches.escenarioEnPuedeManejarse = true;
-        }
-        if (!/__blocky[\s\S]*\bentrada,/.test(nuevo) && nuevo.includes('    escena,\n  };')) {
-          nuevo = nuevo.replace('    escena,\n  };', '    escena,\n    entrada,\n  };');
-          resultados.parches.entradaEnBlocky = true;
-        }
-        return nuevo === code ? null : { code: nuevo, map: null };
-      }
-      return null;
-    },
-  };
-}
-
 /** Vite en modo desarrollo y los dos vehículos de prueba serializados: la puerta (grupo 1) y el alerón (grupo 2). */
 async function servir() {
   const { createServer } = await import('vite');
-  const servidor = await createServer({ root: RAIZ, logLevel: 'error', plugins: [parches()], server: { port: PUERTO, strictPort: true, host: '127.0.0.1' } });
+  const servidor = await createServer({ root: RAIZ, logLevel: 'error', server: { port: PUERTO, strictPort: true, host: '127.0.0.1' } });
   await servidor.listen();
   const serial = await servidor.ssrLoadModule('/src/vehiculo/serializacion.ts');
   const ejemplos = await servidor.ssrLoadModule('/src/contratos/ejemplos/index.ts');
@@ -126,30 +92,14 @@ async function probar(page, tactil) {
   await esperar(700);
 }
 
-/** Pulsa el grupo `n`: con teclado, la tecla del número; con toque, el botón `grupoN` del estado de entrada (aún no hay botón en pantalla). */
+/** Pulsa el grupo `n`: con teclado, la tecla del número; con toque, el botón en pantalla `accion-grupo-N` (src/entrada/controles-tactiles.ts). */
 async function pulsarGrupo(page, tactil, n) {
   if (!tactil) {
     await page.keyboard.press(`Digit${n}`);
     return 'teclado';
   }
-  const hay = await page.evaluate(() => Boolean(document.querySelector('[data-prueba="grupo-1"], [data-prueba^="boton-grupo"], [data-boton="grupo1"]')));
-  if (hay) {
-    await page.tap(`[data-prueba="grupo-${n}"], [data-prueba="boton-grupo-${n}"], [data-boton="grupo${n}"]`);
-    return 'botón en pantalla';
-  }
-  const ok = await page.evaluate(
-    async (g) => {
-      const entrada = window.__blocky.entrada;
-      if (!entrada) return false;
-      entrada.botonTactil(`grupo${g}`, true);
-      await new Promise((r) => setTimeout(r, 120));
-      entrada.botonTactil(`grupo${g}`, false);
-      return true;
-    },
-    n,
-  );
-  afirmar(ok, 'hay forma de pulsar el botón de grupo con toque (estado de entrada)');
-  return 'estado de entrada (botón táctil aún sin pantalla)';
+  await page.tap(`[data-prueba="accion-grupo-${n}"]`);
+  return 'botón en pantalla';
 }
 
 async function esperarPosicion(kit, uid, objetivo, tolerancia, limiteMs = 6000) {

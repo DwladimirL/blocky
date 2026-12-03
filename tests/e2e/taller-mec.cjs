@@ -239,19 +239,22 @@ async function taller(kit, page, tactil, res) {
       if (!hallada) return null;
       hallada.updateWorldMatrix(true, false);
       const m = hallada.matrixWorld.elements;
-      return [m[12], m[13], m[14]];
+      return [m[12], m[13], m[14], m[0], m[1], m[2]];
     }, uid);
   const antesDeGirar = await dibujada(puerta);
   const piezaPuerta = (await kit.estado()).grafo.piezas.find((p) => p.uid === puerta).posicion;
   const piezaBisagra = (await kit.estado()).grafo.piezas.find((p) => p.uid === bisagra).posicion;
-  afirmar(antesDeGirar && antesDeGirar.every((v, i) => Math.abs(v - piezaPuerta[i]) < 1e-3), `con el reposo en 0° la puerta se dibuja donde está en el grafo (${antesDeGirar?.map((v) => v.toFixed(2)).join(', ')})`);
+  afirmar(antesDeGirar && antesDeGirar.slice(0, 3).every((v, i) => Math.abs(v - piezaPuerta[i]) < 1e-3), `con el reposo en 0° la puerta se dibuja donde está en el grafo (${antesDeGirar?.slice(0, 3).map((v) => v.toFixed(2)).join(', ')})`);
   await deslizar(page, 'reposo', 30, true);
   e = await kit.estado();
   afirmar(delTipo(e, 'bisagra-motor')[0].actuador.reposo === 30, 'reposo = 30° aplicado');
   const girada = await dibujada(puerta);
-  const r = piezaPuerta[1] - piezaBisagra[1];
-  const esperada = [piezaPuerta[0], piezaBisagra[1] + r * Math.cos(Math.PI / 6), piezaBisagra[2] + r * Math.sin(Math.PI / 6)];
-  afirmar(girada && girada.every((v, i) => Math.abs(v - esperada[i]) < 0.02), `con el reposo en 30° la puerta se dibuja girada alrededor del pasador: (${girada?.map((v) => v.toFixed(2)).join(', ')}) y se esperaba (${esperada.map((v) => v.toFixed(2)).join(', ')})`);
+  // La bisagra gira alrededor de su eje Y (de la base a la salida), como la unión revoluta de la física: la puerta encima del eje no se desplaza, gira 30°
+  // a derechas alrededor de +Y; su eje X local pasa a (cos 30°, 0, −sen 30°). Prueba unitaria del mismo eje contra la física: tests/unit/cierre-f4/bisagra-alineada.test.ts.
+  const r = [piezaPuerta[0] - piezaBisagra[0], piezaPuerta[2] - piezaBisagra[2]];
+  const c = Math.cos(Math.PI / 6), s30 = Math.sin(Math.PI / 6);
+  const esperada = [piezaBisagra[0] + r[0] * c + r[1] * s30, piezaPuerta[1], piezaBisagra[2] - r[0] * s30 + r[1] * c, c, 0, -s30];
+  afirmar(girada && girada.every((v, i) => Math.abs(v - esperada[i]) < 0.02), `con el reposo en 30° la puerta se dibuja girada alrededor del eje de la bisagra: (${girada?.map((v) => v.toFixed(2)).join(', ')}) y se esperaba (${esperada.map((v) => v.toFixed(2)).join(', ')})`);
   afirmar(JSON.stringify(e.grafo.piezas.find((p) => p.uid === puerta).posicion) === JSON.stringify(piezaPuerta), 'el grafo no mueve la puerta de sitio (solo el dibujo la muestra en su reposo)');
   res.puertaDibujada = { reposo0: antesDeGirar.map((v) => Math.round(v * 100) / 100), reposo30: girada.map((v) => Math.round(v * 100) / 100) };
   await kit.captura('puerta-en-reposo-30');
@@ -290,11 +293,13 @@ async function manejo(kit, page, tactil, res, servidor) {
     window.__teclas = [];
     window.addEventListener('keydown', (ev) => window.__teclas.push({ code: ev.code, prevenida: ev.defaultPrevented }));
   });
-  // Un vehículo de solo puerta y bisagra no tiene motor ni control: hoy no entra en manejo (lo decide `puedeManejarse`, en el territorio de ACTUADORES).
+  // Un vehículo de solo puerta y bisagra (sin motor) entra en manejo si el actuador tiene grupo: `puedeManejarse` lo acepta desde ACTUADORES (BL-T4-T2-CIERRE).
   await kit.tocar('[data-prueba="probar"]');
-  await esperar(500);
-  afirmar((await kit.estado()).modo === 'taller', 'hoy un vehículo de solo bisagra y puerta no entra en manejo (sin motor ni control): se pide a ACTUADORES en la entrega');
-  res.sinMotorNoEntraEnManejo = true;
+  await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 15000 });
+  afirmar((await kit.estado()).modo === 'manejo', 'un vehículo de solo bisagra y puerta, con su grupo, entra en manejo para probar el mecanismo');
+  await kit.tocar('[data-prueba="volver"]');
+  await page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 10000 });
+  res.soloMecanismoEntraEnManejo = true;
   // Se importa el carro con puerta de los ejemplos (con motor, ruedas, bisagra en el grupo 1 y una cámara).
   await kit.tocar('[data-prueba="planos"]');
   await page.setInputFiles('.bl-planos__importar input', { name: 'carro-con-puerta.json', mimeType: 'application/json', buffer: Buffer.from(servidor.puertaJson) });

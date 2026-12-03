@@ -42,6 +42,8 @@
   --ghost-invalid: #e0412f;
   --force-thrust: #e06f2a;
   --force-weight: #5b4fc4;
+  --piece-mechanism: #5b4fc4;
+  --piece-camera: #f2b705;
   --force-drag: #6a7684;
   --force-lift: #19a3c4;
   --com-a: #1a2026;
@@ -168,6 +170,8 @@
   --bl-pieza-bateria: var(--piece-battery);
   --bl-pieza-otro: #9aa5b1; /* sin equivalente en el diseño */
   --bl-pieza-contorno: var(--world-outline);
+  --bl-pieza-mecanismo: var(--piece-mechanism);
+  --bl-pieza-camara: var(--piece-camera);
   --bl-fantasma-valido: var(--ghost-valid);
   --bl-fantasma-invalido: var(--ghost-invalid);
   --bl-cable: var(--piece-cable);

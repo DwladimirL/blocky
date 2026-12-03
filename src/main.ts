@@ -120,7 +120,7 @@ async function arrancar(): Promise<void> {
 
   function entrarPrueba(): void {
     const g = modelo.grafo;
-    const ok = puedeManejarse(g, def);
+    const ok = puedeManejarse(g, def, escenario);
     if (!ok.ok) {
       ui.aviso(ok.motivo, 'mal');
       return;
@@ -231,6 +231,8 @@ async function arrancar(): Promise<void> {
 
   // Gancho para las pruebas automáticas y la depuración (sin efecto en el juego).
   (window as unknown as Record<string, unknown>).__blocky = {
+    /** El estado de entrada, para que las pruebas pulsen botones de grupo (`botonTactil('grupoN', true)`). */
+    entrada,
     estado: () => ({
       modo: prueba ? 'manejo' : 'taller',
       grafo: modelo.grafo,

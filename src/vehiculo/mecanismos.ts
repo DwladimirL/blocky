@@ -11,8 +11,11 @@ import { cuaternionDe, type BuscarDef } from './geometria';
 export const PUNTO_BASE = 'base';
 /** El punto de unión que se mueve: la salida de la bisagra o la punta del pistón. */
 export const PUNTO_MOVIL: Record<'bisagra-motor' | 'piston', string> = { 'bisagra-motor': 'salida', piston: 'punta' };
-/** Eje local (en el marco de la pieza) sobre el que gira la bisagra con motor: X, horizontal si la pieza está derecha, como el pasador de una puerta. El pistón se mueve a lo largo de su eje Y. */
-export const EJE_BISAGRA_LOCAL = new Vector3(1, 0, 0);
+/**
+ * Eje local (en el marco de la pieza) sobre el que gira la bisagra con motor: Y, la línea de la base a la salida, igual que la física (la unión revoluta usa la normal
+ * del punto `salida`; src/fisica/simulacion.ts). Ángulo positivo = giro a derechas alrededor de ese eje, como en Rapier. El pistón se mueve a lo largo de su eje Y.
+ */
+export const EJE_BISAGRA_LOCAL = new Vector3(0, 1, 0);
 export const EJE_PISTON_LOCAL = new Vector3(0, 1, 0);
 
 /**
