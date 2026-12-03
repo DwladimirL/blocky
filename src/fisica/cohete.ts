@@ -7,6 +7,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { esParametrica, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaPieza, colliderEscalado, cuaternionDe } from '../vehiculo/geometria';
+import { datosDeAleta } from './aletas';
 import { AHUSADO_CONO_MAX, COEF_ARRASTRE, COSENO_CONO_ALINEADO, DESALINEACION_EMPUJE_GRADOS, REDUCCION_CONO_MAX } from './constantes';
 
 export interface PropulsorDatos {
@@ -80,7 +81,6 @@ export function datosCohete(grafo: GrafoVehiculo, def: BuscarDef): DatosCohete |
     const q = cuaternionDe(p.rotacion);
     const pos = new Vector3(...p.posicion);
     const empuje = d.categoria === 'propulsor' ? stat(def, p.tipo, 'empuje') : undefined;
-    const cn = stat(def, p.tipo, 'cn');
     const reduccionCono = stat(def, p.tipo, 'reduccionArrastre');
     if (empuje !== undefined) {
       propulsores.push({
@@ -92,14 +92,9 @@ export function datosCohete(grafo: GrafoVehiculo, def: BuscarDef): DatosCohete |
         dirLocal: EJE_Y.clone().applyQuaternion(q),
       });
     }
-    if (cn !== undefined) {
-      // Una placa: su normal es el lado más fino del collider; su área, el producto de los otros dos.
-      const c = colliderEscalado(d, p);
-      const m = c.tipo === 'caja' ? c.medidas : ([0.5, 0.5, 0.05] as const);
-      const fino = m[0] <= m[1] && m[0] <= m[2] ? 0 : m[1] <= m[2] ? 1 : 2;
-      const normal = new Vector3(fino === 0 ? 1 : 0, fino === 1 ? 1 : 0, fino === 2 ? 1 : 0).applyQuaternion(q);
-      const area = fino === 0 ? m[1] * m[2] : fino === 1 ? m[0] * m[2] : m[0] * m[1];
-      aletas.push({ uid: p.uid, posLocal: pos, normalLocal: normal, areaM2: area, cn, cdCanto: stat(def, p.tipo, 'cdCanto') ?? 0 });
+    const aleta = datosDeAleta(d, p);
+    if (aleta) {
+      aletas.push(aleta);
       continue; // las aletas no cuentan para la forma del cuerpo
     }
     if (reduccionCono !== undefined && esParametrica(d)) {
