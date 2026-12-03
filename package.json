@@ -16,7 +16,9 @@
     "taller": "node tests/e2e/taller.cjs",
     "cohete": "node tests/e2e/cohete.cjs",
     "vuelo": "node tests/e2e/vuelo.cjs",
-    "forma": "node tests/e2e/forma.cjs"
+    "forma": "node tests/e2e/forma.cjs",
+    "tren": "node tests/e2e/tren.cjs",
+    "panel": "node tests/e2e/panel.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

@@ -22,6 +22,9 @@ export const CLAVES_STAT = [
   'consumoMotor',
   'combustibleRestante',
   'autonomiaCombustible',
+  // Las dos cifras del tren motriz (D-30, D-34): par en las ruedas motrices y tiempo de 0 a 30 km/h. Mismo comportamiento que las del motor: «—» con su motivo sin motor de cilindros.
+  'parRueda',
+  'aceleracion',
 ] as const;
 export type ClaveStat = (typeof CLAVES_STAT)[number];
 

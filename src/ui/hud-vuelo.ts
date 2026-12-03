@@ -137,6 +137,43 @@ export function avisosDeCapacidad(telemetria: unknown): AvisoCapacidad[] {
   });
 }
 
+/** Un aviso del tren motriz que no es de capacidad: motores de cilindros sin combustible o sin camino hasta las ruedas (`Telemetria.sinCombustible` y `sinCamino`). */
+export interface AvisoTren {
+  tipo: 'sin-combustible' | 'sin-camino';
+  titulo: string;
+  /** Cuántos motores de cilindros están en ese caso. */
+  motores: number;
+  /** Una línea: qué lo causa y qué lo arregla. */
+  queLoMueve: string;
+}
+
+const TITULO_TREN: Record<AvisoTren['tipo'], string> = { 'sin-combustible': 'Sin combustible', 'sin-camino': 'Motor sin camino a las ruedas' };
+const QUE_MUEVE_TREN: Record<AvisoTren['tipo'], string> = {
+  'sin-combustible': 'Sube cuando el tanque cableado al motor se vacía; baja al reiniciar (R) o volver al taller con el tanque lleno, o con un tanque más grande. El motor se detiene y da 0 de par.',
+  'sin-camino': 'Sube cuando ninguna cadena de uniones, ejes o cajas lleva el giro del motor a una rueda; baja al unir el motor a una rueda en el taller. El motor no mueve el vehículo.',
+};
+
+const listaDeUids = (x: unknown): number => (Array.isArray(x) ? new Set(x.filter((u) => typeof u === 'string')).size : 0);
+
+/**
+ * Los avisos de combustible y de camino de una lectura de telemetría. Como `avisosDeCapacidad`, lee los campos de forma opcional:
+ * sin ellos, o con listas vacías o mal formadas, no hay avisos.
+ */
+export function avisosDeTren(telemetria: unknown): AvisoTren[] {
+  const t = telemetria as { sinCombustible?: unknown; sinCamino?: unknown } | null | undefined;
+  const cuentas: [AvisoTren['tipo'], number][] = [
+    ['sin-combustible', listaDeUids(t?.sinCombustible)],
+    ['sin-camino', listaDeUids(t?.sinCamino)],
+  ];
+  return cuentas.filter(([, n]) => n > 0).map(([tipo, motores]) => ({ tipo, titulo: TITULO_TREN[tipo], motores, queLoMueve: QUE_MUEVE_TREN[tipo] }));
+}
+
+/** El texto de un aviso del tren: «Sin combustible: 2 motores detenidos». */
+export function textoAvisoTren(a: AvisoTren): string {
+  const motores = a.motores === 1 ? '1 motor' : `${a.motores} motores`;
+  return a.tipo === 'sin-combustible' ? `${a.titulo}: ${motores} ${a.motores === 1 ? 'detenido' : 'detenidos'}` : `${a.titulo}: ${motores} sin mover el vehículo`;
+}
+
 /** El texto de un aviso de capacidad: el par pedido y el que aguanta, en N·m. */
 export function textoAvisoCapacidad(a: AvisoCapacidad): string {
   const mas = a.piezas > 1 ? ` (+${a.piezas - 1} más)` : '';
@@ -174,6 +211,8 @@ export interface DatosVuelo {
   };
   /** «Motor ahogado» y «Rueda patina», con el par pedido y el que aguanta. */
   capacidad: AvisoCapacidad[];
+  /** «Sin combustible» y «Motor sin camino a las ruedas», con cuántos motores. */
+  tren: AvisoTren[];
 }
 
 export interface EntradaVuelo {
@@ -278,6 +317,7 @@ export function datosVuelo(e: EntradaVuelo): DatosVuelo {
       aviso,
     },
     capacidad: avisosDeCapacidad(e.telemetria),
+    tren: avisosDeTren(e.telemetria),
   };
 }
 
@@ -319,12 +359,24 @@ export function crearSeguidorVuelo(grafo: GrafoVehiculo, def: BuscarDef): Seguid
   return new SeguidorVuelo(calcularHojaCarro(grafo, def), vuelo);
 }
 
-/** El HTML de los avisos de capacidad (vacío si no hay ninguno). */
-export function htmlAvisosCapacidad(avisos: AvisoCapacidad[]): string {
-  if (avisos.length === 0) return '';
-  return `<div class="bl-vuelo__alertas" data-prueba="avisos-capacidad">${avisos
-    .map((a) => `<p class="bl-alerta bl-alerta--${a.tipo}" role="status" data-prueba="aviso-capacidad" data-tipo="${a.tipo}" data-mueve="${escapar(a.queLoMueve)}" title="${escapar(a.titulo + '. ' + a.queLoMueve)}">${escapar(textoAvisoCapacidad(a))}</p>`)
-    .join('')}</div>`;
+/**
+ * El seguidor de los avisos para un vehículo que no tiene HUD de vuelo (`crearSeguidorVuelo` da `null`: un carro eléctrico): solo lleva los avisos
+ * de la física («Motor ahogado», «Rueda patina», «Sin combustible», «Motor sin camino a las ruedas»), así salen en el HUD de manejo de todo vehículo.
+ */
+export function crearSeguidorAvisos(grafo: GrafoVehiculo, def: BuscarDef): SeguidorVuelo {
+  return new SeguidorVuelo(calcularHojaCarro(grafo, def), false);
+}
+
+/** El HTML de los avisos de capacidad y del tren (vacío si no hay ninguno). */
+export function htmlAvisosCapacidad(avisos: AvisoCapacidad[], tren: AvisoTren[] = []): string {
+  if (avisos.length === 0 && tren.length === 0) return '';
+  const capacidad = avisos.map(
+    (a) => `<p class="bl-alerta bl-alerta--${a.tipo}" role="status" data-prueba="aviso-capacidad" data-tipo="${a.tipo}" data-mueve="${escapar(a.queLoMueve)}" title="${escapar(a.titulo + '. ' + a.queLoMueve)}">${escapar(textoAvisoCapacidad(a))}</p>`,
+  );
+  const delTren = tren.map(
+    (a) => `<p class="bl-alerta bl-alerta--${a.tipo}" role="status" data-prueba="aviso-tren" data-tipo="${a.tipo}" data-mueve="${escapar(a.queLoMueve)}" title="${escapar(a.titulo + '. ' + a.queLoMueve)}">${escapar(textoAvisoTren(a))}</p>`,
+  );
+  return `<div class="bl-vuelo__alertas" data-prueba="avisos-capacidad">${[...capacidad, ...delTren].join('')}</div>`;
 }
 
 /** El HTML de una altitud en la línea de apogeo: nombre corto, valor con su unidad y «≈» si es estimada; «—» con su motivo. */
@@ -336,7 +388,7 @@ function htmlAltitudLinea(c: Cifra, corto: string, clase: string): string {
 
 /** El HTML del HUD de vuelo: cuatro cifras, la altitud alcanzada junto a la estimada, la barra de energía con su aviso y los avisos de capacidad. */
 export function htmlHudVuelo(d: DatosVuelo): string {
-  const alertas = htmlAvisosCapacidad(d.capacidad);
+  const alertas = htmlAvisosCapacidad(d.capacidad, d.tren);
   if (!d.conVuelo) return alertas;
   const cifra = (c: Cifra) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra', nombreCorto: true, anchoNumero: anchoNumeroCh(c) });
   const e = d.energia;

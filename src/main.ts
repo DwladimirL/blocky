@@ -18,7 +18,7 @@ import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
 import { MedidorFps } from './rendimiento/medidor';
 import { calcularHojaCarro } from './stats/carro';
-import { crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
+import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { puntosEnVehiculo } from './vehiculo/geometria';
@@ -130,6 +130,8 @@ async function arrancar(): Promise<void> {
     entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));
     prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t));
     vuelo = crearSeguidorVuelo(g, def);
+    // Un vehículo sin propulsor ni motor de cilindros (un carro eléctrico) no tiene HUD de vuelo, pero sí los avisos de la física (D-31, D-32).
+    vuelo ??= crearSeguidorAvisos(g, def);
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
     tactil.mostrar(esTactil());
@@ -233,6 +235,7 @@ async function arrancar(): Promise<void> {
       hoja: calcularHojaCarro(modelo.grafo, def),
       telemetria: prueba?.telemetria ?? null,
       balance: prueba?.balance ?? null,
+      balanceCombustible: prueba?.balanceCombustible ?? null,
       fps: medidor.fps,
       candidata: taller.estadoCandidata,
     }),
