@@ -16,7 +16,10 @@ export type CategoriaPieza =
   | 'rueda-tren'
   | 'tanque'
   | 'motor-cilindros'
-  | 'transmision';
+  | 'transmision'
+  // F4 (D-39, D-42): actuadores (bisagra con motor, pistón) y piezas cámara.
+  | 'mecanismo'
+  | 'camara';
 
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
@@ -181,6 +184,41 @@ export interface TransmisionPieza {
   salida?: string;
 }
 
+// — Mecanismos, cámaras y ruedas de medida variable (F4). Todo aditivo: una pieza sin estos campos sigue siendo válida. —
+
+/**
+ * Un actuador (D-39): en la física, una unión revoluta (`bisagra-motor`) o prismática (`piston`) de Rapier con motor de posición y fuerza limitada.
+ * Unidades según el tipo: en la bisagra, grados, N·m y °/s; en el pistón, m, N y m/s.
+ */
+export interface ActuadorPieza {
+  tipo: 'bisagra-motor' | 'piston';
+  /** [mínimo, máximo] de la posición: grados en la bisagra, m en el pistón. mínimo < máximo. */
+  recorrido: [number, number];
+  /** Lo más que empuja: N·m en la bisagra, N en el pistón. Si la carga pide más, no llega (aviso `actuador-sin-fuerza`). */
+  esfuerzoMax: number;
+  /** Lo más rápido que se mueve: °/s en la bisagra, m/s en el pistón. */
+  velocidadMax: number;
+  /** Lo que gasta mientras se mueve, en W (D-7). */
+  consumoW: number;
+}
+
+/** Unidad de la posición de un actuador, según su tipo. */
+export function unidadActuador(tipo: ActuadorPieza['tipo']): 'grados' | 'm' {
+  return tipo === 'bisagra-motor' ? 'grados' : 'm';
+}
+
+/** Una pieza cámara (D-42): una vista que se coloca en el vehículo. */
+export interface CamaraPieza {
+  /** Campo de visión vertical, en grados (entre 10 y 150). */
+  campoVisionGrados: number;
+}
+
+/** Hasta dónde se pueden ajustar el radio y el ancho de una rueda (D-43), en m. */
+export interface RangosRueda {
+  radioM: [number, number];
+  anchoM: [number, number];
+}
+
 export interface DefinicionPieza {
   id: string;
   nombre: string;
@@ -203,6 +241,12 @@ export interface DefinicionPieza {
   motorCilindros?: ConfiguracionMotorCilindros;
   /** Solo piezas de transmisión (categoría `transmision`). */
   transmision?: TransmisionPieza;
+  /** Solo actuadores (categoría `mecanismo`, D-39). */
+  actuador?: ActuadorPieza;
+  /** Solo piezas cámara (categoría `camara`, D-42). */
+  camara?: CamaraPieza;
+  /** Solo ruedas cuyo radio y ancho se ajustan (D-43). Si falta, la rueda tiene la medida de su collider. */
+  rangosRueda?: RangosRueda;
 }
 
 export interface CatalogoPiezas {
@@ -240,10 +284,35 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
       if (id !== undefined && !p.puntosUnion.some((u) => u.id === id)) errores.push(`el punto «${id}» de la transmisión no existe`);
     }
   }
+  if (p.categoria === 'mecanismo' && !p.actuador) errores.push('un mecanismo necesita su `actuador`');
+  if (p.actuador) for (const e of erroresDeActuador(p.actuador)) errores.push(e);
+  if (p.categoria === 'camara' && !p.camara) errores.push('una pieza cámara necesita su `camara` (campo de visión)');
+  if (p.camara && !(Number.isFinite(p.camara.campoVisionGrados) && p.camara.campoVisionGrados >= 10 && p.camara.campoVisionGrados <= 150)) {
+    errores.push('el campo de visión de la cámara no está entre 10° y 150°');
+  }
+  if (p.rangosRueda) {
+    for (const [nombre, r] of [['radio', p.rangosRueda.radioM], ['ancho', p.rangosRueda.anchoM]] as const) {
+      if (!esRango(r) || r[0] <= 0) errores.push(`el rango de ${nombre} de la rueda no es [mínimo, máximo] positivo`);
+    }
+  }
   if (p.material && p.materialesPermitidos && !p.materialesPermitidos.includes(p.material)) errores.push('el material por defecto no está entre los permitidos');
   for (const m of [p.material, ...(p.materialesPermitidos ?? [])]) {
     if (m !== undefined && !(IDS_MATERIAL as readonly string[]).includes(m)) errores.push(`material desconocido «${m}»`);
   }
+  return errores;
+}
+
+const esRango = (r: unknown): r is [number, number] =>
+  Array.isArray(r) && r.length === 2 && r.every((n) => typeof n === 'number' && Number.isFinite(n)) && r[0] < r[1];
+
+/** Errores de la definición de un actuador (D-39): recorrido con mínimo menor que máximo y esfuerzo, velocidad y consumo positivos. */
+export function erroresDeActuador(a: ActuadorPieza): string[] {
+  const errores: string[] = [];
+  if (a.tipo !== 'bisagra-motor' && a.tipo !== 'piston') errores.push(`tipo de actuador desconocido «${String(a.tipo)}»`);
+  if (!esRango(a.recorrido)) errores.push('el recorrido del actuador no es [mínimo, máximo] con mínimo menor');
+  if (!(Number.isFinite(a.esfuerzoMax) && a.esfuerzoMax > 0)) errores.push('el esfuerzo máximo del actuador no es positivo');
+  if (!(Number.isFinite(a.velocidadMax) && a.velocidadMax > 0)) errores.push('la velocidad máxima del actuador no es positiva');
+  if (!(Number.isFinite(a.consumoW) && a.consumoW >= 0)) errores.push('el consumo del actuador es negativo');
   return errores;
 }
 

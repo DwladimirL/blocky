@@ -36,4 +36,13 @@ export const HOJA_EJEMPLO: HojaStats = {
   autonomiaCombustible: c('autonomiaCombustible', 'Autonomía a pleno', null, 'min', 'sube', 'no hay motor de cilindros'),
   parRueda: c('parRueda', 'Par en las ruedas motrices', null, 'N·m', 'sube', 'no hay motor de cilindros'),
   aceleracion: c('aceleracion', 'Tiempo de 0 a 30 km/h', null, 's', 'baja', 'no hay motor de cilindros'),
+  tiempoDespliegue: c('tiempoDespliegue', 'Tiempo de despliegue', null, 's', 'baja', 'no hay mecanismos'),
+  frecuenciaSuspension: c('frecuenciaSuspension', 'Frecuencia de la suspensión', null, 'Hz', 'neutro', 'llega con las ruedas técnicas'),
+  hundimientoSuspension: c('hundimientoSuspension', 'Hundimiento en reposo', null, 'cm', 'baja', 'llega con las ruedas técnicas'),
+};
+
+/** La misma hoja con un mecanismo (D-39): la puerta de `PUERTA_EJEMPLO` tarda 1 s en abrir. */
+export const HOJA_MECANISMO_EJEMPLO: HojaStats = {
+  ...HOJA_EJEMPLO,
+  tiempoDespliegue: c('tiempoDespliegue', 'Tiempo de despliegue', 1, 's', 'baja'),
 };

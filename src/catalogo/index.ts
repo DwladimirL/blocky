@@ -1,7 +1,7 @@
 // Punto de entrada del nodo `catalogo-piezas`.
 import type { CatalogoPiezas, DefinicionPieza } from '../contratos/catalogo';
 import { validarCatalogo } from '../contratos/catalogo';
-import { CATALOGO_BASE } from './piezas-base';
+import { CATALOGO_BASE, PIEZAS_F4 } from './piezas-base';
 
 export interface Catalogo {
   datos: CatalogoPiezas;
@@ -19,7 +19,7 @@ export function cargarCatalogo(datos: CatalogoPiezas = CATALOGO_BASE): Catalogo 
   return { datos, porId, obtener: (id) => porId.get(id) };
 }
 
-export { CATALOGO_BASE };
+export { CATALOGO_BASE, PIEZAS_F4 };
 
 // Materiales y capacidad (D-31), motor de cilindros (D-32) y piezas de transmisión (D-30). Las piezas del motor y de la transmisión entran a `CATALOGO_BASE`.
 export * from './materiales';

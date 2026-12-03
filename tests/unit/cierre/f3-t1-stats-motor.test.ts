@@ -8,7 +8,7 @@ import { CLAVES_STAT } from '../../../src/contratos/stats';
 import type { GrafoVehiculo, PiezaColocada } from '../../../src/contratos/vehiculo';
 import { calcularHoja, diferenciaGrafos } from '../../../src/stats/calculo';
 import { CLAVES_MOTOR } from '../../../src/stats/motor';
-import { CLAVES_DE_MOTOR, clavesDelPanel } from '../../../src/ui/claves-panel';
+import { CLAVES_DE_MOTOR, clavesDelPanel, CLAVES_SOLO_CON_VALOR } from '../../../src/ui/claves-panel';
 import { carroDeFilas } from '../carro/ayudas';
 import { def as defBase } from '../cohete/ayudas';
 
@@ -63,8 +63,8 @@ describe('contrato stats con las siete cifras del motor', () => {
       expect(h[k].motivo, k).toBeTruthy();
     }
     expect(clavesDelPanel(false, false).some((k) => CLAVES_MOTOR.includes(k as never))).toBe(false);
-    expect(clavesDelPanel(true, true)).toEqual([...CLAVES_STAT]);
-    expect(clavesDelPanel(true)).toEqual([...CLAVES_STAT]);
+    expect(clavesDelPanel(true, true)).toEqual(CLAVES_STAT.filter((k) => !CLAVES_SOLO_CON_VALOR.includes(k)));
+    expect(clavesDelPanel(true)).toEqual(CLAVES_STAT.filter((k) => !CLAVES_SOLO_CON_VALOR.includes(k)));
   });
 
   it('la vista previa compara las cifras del motor: al sumar el motor aparecen', () => {

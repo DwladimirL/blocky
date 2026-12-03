@@ -49,3 +49,23 @@ export const CARRO_EJEMPLO: GrafoVehiculo = {
 };
 
 export const CARRO_EJEMPLO_JSON: GrafoSerializado = { formato: FORMATO_GRAFO, version: VERSION_GRAFO, grafo: CARRO_EJEMPLO };
+
+/**
+ * El carro de ejemplo con lo de F4 (D-39, D-42, D-43, D-44): una bisagra con motor (`a1`, grupo 1, de 0° a 90°) que levanta una puerta (`b7`),
+ * una cámara (`k1`) mirando adelante, las ruedas de 0,4 m de radio y anclado a la mesa del banco por `b3`.
+ */
+export const PUERTA_EJEMPLO: GrafoVehiculo = {
+  ...CARRO_EJEMPLO,
+  nombre: 'Carro con puerta de ejemplo',
+  piezas: [
+    ...CARRO_EJEMPLO.piezas.map((p) => (p.tipo === 'rueda' ? { ...p, rueda: { radioM: 0.4, anchoM: 0.25 } } : p)),
+    { uid: 'a1', tipo: 'bisagra-motor', posicion: [-0.25, 0.625, -0.5], rotacion: [0, 0, 0], enGrilla: true, actuador: { grupo: 1, modo: 'alternar', reposo: 0, activo: 90 } },
+    { uid: 'b7', tipo: 'bloque', posicion: [-0.25, 1, -0.5], rotacion: [0, 0, 0], enGrilla: true },
+    { uid: 'k1', tipo: 'camara', posicion: [0.25, 0.6, -0.5], rotacion: [0, 0, 0], enGrilla: false },
+  ],
+  uniones: [...CARRO_EJEMPLO.uniones, fija('u14', 'b6', 'y+', 'a1', 'base'), fija('u15', 'a1', 'salida', 'b7', 'y-'), fija('u16', 'b5', 'y+', 'k1', 'base')],
+  cables: [...CARRO_EJEMPLO.cables, { uid: 'c2', desde: 'e1', hasta: 'a1' }],
+  anclaBanco: 'b3',
+};
+
+export const PUERTA_EJEMPLO_JSON: GrafoSerializado = { formato: FORMATO_GRAFO, version: VERSION_GRAFO, grafo: PUERTA_EJEMPLO };
