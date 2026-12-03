@@ -152,9 +152,9 @@ export class Escena {
       sueloLinea: new Color(token('--bl-suelo-linea', '#aab3a6')),
       rampa: new Color(token('--bl-rampa', '#b9a98c')),
       seleccion: new Color(token('--bl-color-acento', '#f2b705')),
-      // F4: los mecanismos y las cámaras toman los colores de las piezas de control y de fuerza del diseño hasta que tengan los suyos (se pide en la entrega).
-      mecanismo: new Color(token('--force-weight', '#5b4fc4')),
-      camara: new Color(token('--piece-control', '#f2b705')),
+      // F4: mecanismos y cámaras con sus tokens (`--piece-mechanism`, `--piece-camera`).
+      mecanismo: new Color(token('--bl-pieza-mecanismo', '#5b4fc4')),
+      camara: new Color(token('--bl-pieza-camara', '#f2b705')),
       lente: new Color(token('--world-outline', '#1a2026')),
     };
     this.scene.background = new Color('#a9cde6');

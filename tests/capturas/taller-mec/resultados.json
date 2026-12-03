@@ -1,6 +1,6 @@
 {
   "laptop": {
-    "fpsTaller": 9,
+    "fpsTaller": 8,
     "panel": {
       "x": 256,
       "y": 64,
@@ -12,12 +12,18 @@
       "reposo0": [
         -0.25,
         1,
-        0.25
+        0.25,
+        1,
+        0,
+        0
       ],
       "reposo30": [
         -0.25,
-        0.95,
-        0.44
+        1,
+        0.25,
+        0.87,
+        0,
+        -0.5
       ]
     },
     "pasosDeshacer": 12,
@@ -25,12 +31,12 @@
       "bisagra": "b2",
       "puerta": "b3"
     },
-    "sinMotorNoEntraEnManejo": true,
+    "soloMecanismoEntraEnManejo": true,
     "uidPuerta": "a1",
     "teclasRecibidas": "Digit1 Numpad1 KeyC KeyC"
   },
   "telefono": {
-    "fpsTaller": 30,
+    "fpsTaller": 33,
     "panel": {
       "x": 8,
       "y": 457,
@@ -42,12 +48,18 @@
       "reposo0": [
         -0.25,
         1,
-        0.25
+        0.25,
+        1,
+        0,
+        0
       ],
       "reposo30": [
         -0.25,
-        0.95,
-        0.44
+        1,
+        0.25,
+        0.87,
+        0,
+        -0.5
       ]
     },
     "pasosDeshacer": 12,
@@ -55,7 +67,7 @@
       "bisagra": "b2",
       "puerta": "b3"
     },
-    "sinMotorNoEntraEnManejo": true,
+    "soloMecanismoEntraEnManejo": true,
     "uidPuerta": "a1"
   },
   "errores": []

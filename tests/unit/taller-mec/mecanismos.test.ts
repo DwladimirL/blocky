@@ -55,24 +55,23 @@ describe('posesDeReposo (la puerta se ve en su reposo en el taller)', () => {
     expect(posesDeReposo(puerta(), def).size).toBe(0);
   });
 
-  it('con reposo en 45° la puerta gira alrededor del pasador y el carro no se mueve', () => {
+  it('con reposo en 45° la puerta gira alrededor del eje de la bisagra (Y, de la base a la salida, como en la física) y el carro no se mueve', () => {
     const poses = posesDeReposo(puertaCon({ reposo: 45 }), def);
     expect([...poses.keys()]).toEqual(['b7']);
-    const centroPasador = [-0.25, 0.625, -0.5] as const;
-    const antes = new Vector3(-0.25, 1, -0.5);
-    const despues = donde(poses.get('b7')!, [antes.x, antes.y, antes.z]);
-    // El radio al pasador se conserva y el pasador (eje X) no se mueve.
-    expect(despues.distanceTo(new Vector3(...centroPasador))).toBeCloseTo(antes.distanceTo(new Vector3(...centroPasador)), 6);
-    expect(despues.x).toBeCloseTo(-0.25, 6);
-    expect(despues.y).toBeCloseTo(0.625 + 0.375 * Math.cos(Math.PI / 4), 6);
-    expect(donde(poses.get('b7')!, [...centroPasador])).toEqual(new Vector3(...centroPasador));
+    const centro = [-0.25, 0.625, -0.5] as const;
+    // Un punto de la puerta a 0,5 m del eje, hacia +X: gira a derechas alrededor de +Y (hacia −Z) y conserva su altura y su radio.
+    const despues = donde(poses.get('b7')!, [0.25, 1, -0.5]);
+    expect(despues.y).toBeCloseTo(1, 6);
+    expect(despues.x).toBeCloseTo(-0.25 + 0.5 * Math.cos(Math.PI / 4), 6);
+    expect(despues.z).toBeCloseTo(-0.5 - 0.5 * Math.sin(Math.PI / 4), 6);
+    expect(donde(poses.get('b7')!, [...centro]).distanceTo(new Vector3(...centro))).toBeLessThan(1e-9);
   });
 
   it('un valor por actuador distinto (el de la prueba) manda sobre el reposo', () => {
     const poses = posesDeReposo(puertaCon({ reposo: 45 }), def, () => 90);
-    const despues = donde(poses.get('b7')!, [-0.25, 1, -0.5]);
-    expect(despues.y).toBeCloseTo(0.625, 6);
-    expect(despues.z).toBeCloseTo(-0.5 + 0.375, 6);
+    const despues = donde(poses.get('b7')!, [0.25, 1, -0.5]);
+    expect(despues.x).toBeCloseTo(-0.25, 6);
+    expect(despues.z).toBeCloseTo(-0.5 - 0.5, 6);
   });
 
   it('transformacionDeActuador: el pistón desplaza a lo largo de su eje local Y, girado con la pieza', () => {
