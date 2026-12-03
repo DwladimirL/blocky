@@ -10,6 +10,7 @@ import { esMotorCilindros } from '../energia/combustible';
 import { calcularHojaCarro } from '../stats/carro';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { anchoNumeroCh, escapar, formatear, htmlCifra, nombreCorto } from './cifras';
+import { htmlMecanismos, infoActuadores, SeguidorMecanismos, type DatosMecanismos } from './hud-mecanismos';
 
 /** Bajo esta fracción de energía el medidor pasa a color de aviso (umbral provisional, TODO(spec) en el contrato de HUD). */
 export const UMBRAL_ENERGIA_BAJA = 0.1;
@@ -224,6 +225,8 @@ export interface DatosVuelo {
   tren: AvisoTren[];
   /** «Falta fuerza: necesitas X N·m, tienes Y N·m» (D-36), o null si no hay atasco en una cuesta. Ausente en lecturas sin seguidor. */
   faltaFuerza?: AvisoFaltaFuerza | null;
+  /** Los mecanismos y el banco (F4): una línea por actuador con grupo, sus avisos y las medidas del banco. Ausente si el vehículo no tiene actuadores ni banco. */
+  mecanismos?: DatosMecanismos;
 }
 
 export interface EntradaVuelo {
@@ -355,6 +358,8 @@ export class SeguidorVuelo {
     readonly conVuelo = true,
     /** Masa, radio y par en las ruedas del vehículo para el aviso «Falta fuerza» (D-36); sin ellos no hay aviso. */
     cuesta?: DatosCuesta,
+    /** Los mecanismos del vehículo y su banco (F4): sin él no hay líneas de actuador ni avisos de mecanismo. */
+    private readonly mecanismos: SeguidorMecanismos | null = null,
   ) {
     this.faltaFuerza = cuesta ? new DetectorFaltaFuerza(cuesta) : null;
   }
@@ -364,7 +369,7 @@ export class SeguidorVuelo {
    * aviso «Falta fuerza», que solo sale a fondo.
    */
   leer(
-    telemetria: Pick<Telemetria, 'altitudM'> & Partial<Pick<Telemetria, 'inclinacionGrados' | 'velocidadKmh'>>,
+    telemetria: Pick<Telemetria, 'altitudM'> & Partial<Pick<Telemetria, 'inclinacionGrados' | 'velocidadKmh' | 'actuadores' | 'ejesBanco'>>,
     balance: Pick<BalanceEnergia, 'cargaTotalWh' | 'capacidadTotalWh'>,
     ahoraMs: number,
     acelerador = 0,
@@ -374,10 +379,15 @@ export class SeguidorVuelo {
     const reaparecio = this.vertical.huboSalto || recargo;
     this.altitudMaxM = reaparecio ? telemetria.altitudM : Math.max(this.altitudMaxM, telemetria.altitudM);
     this.cargaWh = balance.cargaTotalWh;
-    if (reaparecio) this.faltaFuerza?.reiniciar();
+    if (reaparecio) {
+      this.faltaFuerza?.reiniciar();
+      this.mecanismos?.reiniciar();
+    }
     const faltaFuerza =
       this.faltaFuerza?.leer({ acelerador, inclinacionGrados: telemetria.inclinacionGrados ?? NaN, velocidadKmh: telemetria.velocidadKmh ?? NaN, velocidadVerticalMs: v, ahoraMs }) ?? null;
-    return datosVuelo({ telemetria, velocidadVerticalMs: v, altitudMaxM: this.altitudMaxM, balance, hoja: this.hoja, conVuelo: this.conVuelo, faltaFuerza });
+    const datos = datosVuelo({ telemetria, velocidadVerticalMs: v, altitudMaxM: this.altitudMaxM, balance, hoja: this.hoja, conVuelo: this.conVuelo, faltaFuerza });
+    if (this.mecanismos) datos.mecanismos = this.mecanismos.leer(telemetria, ahoraMs);
+    return datos;
   }
 }
 
@@ -389,7 +399,7 @@ export function crearSeguidorVuelo(grafo: GrafoVehiculo, def: BuscarDef): Seguid
   const vuelo = tienePropulsor(grafo, def);
   if (!vuelo && !tieneMotorCilindros(grafo, def)) return null;
   const hoja = calcularHojaCarro(grafo, def);
-  return new SeguidorVuelo(hoja, vuelo, datosCuesta(grafo, def, hoja));
+  return new SeguidorVuelo(hoja, vuelo, datosCuesta(grafo, def, hoja), seguidorDeMecanismos(grafo, def));
 }
 
 /**
@@ -398,7 +408,13 @@ export function crearSeguidorVuelo(grafo: GrafoVehiculo, def: BuscarDef): Seguid
  */
 export function crearSeguidorAvisos(grafo: GrafoVehiculo, def: BuscarDef): SeguidorVuelo {
   const hoja = calcularHojaCarro(grafo, def);
-  return new SeguidorVuelo(hoja, false, datosCuesta(grafo, def, hoja));
+  return new SeguidorVuelo(hoja, false, datosCuesta(grafo, def, hoja), seguidorDeMecanismos(grafo, def));
+}
+
+/** El seguidor de los mecanismos y del banco de un vehículo (D-39, D-44): con los nombres de sus piezas para las filas del banco. */
+export function seguidorDeMecanismos(grafo: GrafoVehiculo, def: BuscarDef): SeguidorMecanismos {
+  const nombres = new Map(grafo.piezas.map((p) => [p.uid, def(p.tipo)?.nombre ?? p.tipo] as const));
+  return new SeguidorMecanismos(infoActuadores(grafo, def), nombres);
 }
 
 /** El HTML de los avisos de capacidad, del tren y «Falta fuerza» (vacío si no hay ninguno). */
@@ -429,7 +445,7 @@ function htmlAltitudLinea(c: Cifra, corto: string, clase: string): string {
 
 /** El HTML del HUD de vuelo: cuatro cifras, la altitud alcanzada junto a la estimada, la barra de energía con su aviso y los avisos de capacidad. */
 export function htmlHudVuelo(d: DatosVuelo): string {
-  const alertas = htmlAvisosCapacidad(d.capacidad, d.tren, d.faltaFuerza ?? null);
+  const alertas = htmlAvisosCapacidad(d.capacidad, d.tren, d.faltaFuerza ?? null) + (d.mecanismos ? htmlMecanismos(d.mecanismos) : '');
   if (!d.conVuelo) return alertas;
   const cifra = (c: Cifra) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra', nombreCorto: true, anchoNumero: anchoNumeroCh(c) });
   const e = d.energia;

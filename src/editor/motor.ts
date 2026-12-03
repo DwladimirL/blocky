@@ -160,12 +160,13 @@ export function puedeElegirMaterial(def: DefinicionPieza): boolean {
 
 // ——— Qué se puede ajustar ———
 
-export type TipoAjuste = 'motor' | 'material' | 'ninguno';
+export type TipoAjuste = 'motor' | 'material' | 'actuador' | 'ninguno';
 
-/** Qué muestra el panel para esta pieza: el motor de cilindros (y su material), el material, o nada. */
+/** Qué muestra el panel para esta pieza: el motor de cilindros (y su material), el mecanismo (D-39), el material, o nada. */
 export function tipoDeAjuste(def: DefinicionPieza | undefined): TipoAjuste {
   if (!def) return 'ninguno';
   if (def.categoria === 'motor-cilindros') return 'motor';
+  if (def.actuador) return 'actuador';
   return def.material || (def.materialesPermitidos?.length ?? 0) > 0 ? 'material' : 'ninguno';
 }
 

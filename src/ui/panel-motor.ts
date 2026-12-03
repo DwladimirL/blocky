@@ -5,10 +5,12 @@
 // Todo se maneja con ratón, con toque (zonas de `--touch-min` o más) y con teclado. Toda cifra lleva unidad y dice qué la sube o la baja.
 import type { IdMaterial } from '../contratos/catalogo';
 import type { CambioStat } from '../contratos/stats';
+import type { CampoPosicion } from '../editor/actuador';
 import type { CampoCilindro, OpcionMaterial } from '../editor/motor';
 import { CAMPOS_CILINDRO, rangoDeCampo, TEXTOS_CAMPO } from '../editor/motor';
 import { escapar, formatear } from './cifras';
 import './motor.css';
+import './mecanismos.css';
 import { motivoFila, resumenFila } from './vista-previa';
 
 /** El material de fábrica (el de la definición de la pieza, sin elegir uno) se llama «fabrica»; los otros, su id. */
@@ -21,7 +23,7 @@ export interface EstadoPanelMotor {
   /** La pieza elegida; null si todavía no se tocó ninguna. */
   pieza: null | {
     nombre: string;
-    tipo: 'motor' | 'material' | 'ninguno';
+    tipo: 'motor' | 'material' | 'actuador' | 'ninguno';
     /** Para `ninguno`: por qué esta pieza no tiene nada que ajustar. */
     motivo?: string;
   };
@@ -39,6 +41,27 @@ export interface EstadoPanelMotor {
     deFabrica: string;
     puedeElegir: boolean;
     nota?: string;
+  };
+  /** El mecanismo (bisagra con motor, pistón; D-39): grupo, modo, reposo y activo. Null si la pieza no es un actuador. */
+  actuador: null | {
+    unidad: '°' | 'm';
+    recorrido: [number, number];
+    paso: number;
+    decimales: number;
+    grupo: number | null;
+    modo: 'alternar' | 'mantener';
+    reposo: number;
+    activo: number;
+    /** Otros mecanismos que se mueven con el mismo grupo. */
+    tambienMueve: string[];
+    notas: string[];
+  };
+  /** Anclar la pieza a la mesa del banco de pruebas (D-44). Null si no hay pieza elegida. */
+  banco: null | {
+    /** true si esta pieza es la anclada. */
+    anclada: boolean;
+    /** El nombre de otra pieza ya anclada (anclar esta la reemplaza), o null. */
+    otra: string | null;
   };
   motor: null | {
     cilindros: { posicionMm: number; anguloBancadaGrados: number; diametroMm: number; carreraMm: number }[];
@@ -60,6 +83,14 @@ export interface AccionesPanelMotor {
   /** Elegir un material: `confirmar` es false con un dedo (el primer toque solo muestra la vista previa). */
   elegirMaterial(m: MaterialElegido, confirmar: boolean): void;
   aplicarMaterial(): void;
+  /** Mecanismo (D-39): elegir el grupo (1 a 9) o ninguno (`null`), y alternar o mantener. */
+  fijarGrupo(grupo: number | null): void;
+  fijarModo(modo: 'alternar' | 'mantener'): void;
+  /** Mover el deslizador de reposo o de activo (vista previa) y soltarlo o pulsar − y + (aplicar). */
+  previsualizarPosicion(campo: CampoPosicion, valor: number): void;
+  aplicarPosicion(campo: CampoPosicion, valor: number): void;
+  /** Anclar la pieza a la mesa del banco (D-44), o soltarla. */
+  anclarAlBanco(si: boolean): void;
 }
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
@@ -90,6 +121,10 @@ export class PanelMotor {
   private readonly caja: HTMLElement;
   private estado: EstadoPanelMotor | null = null;
   private arrastrando: CampoCilindro | null = null;
+  private arrastrandoPosicion: CampoPosicion | null = null;
+  /** En el teléfono el mecanismo empieza plegado: solo título y vista previa (el vehículo queda a la vista). */
+  /** En el teléfono el cuerpo del mecanismo empieza plegado (deja ver el vehículo); el botón «Ajustar mecanismo» lo abre. */
+  private mecanismoPlegado = true;
 
   constructor(
     private readonly raiz: HTMLElement,
@@ -108,6 +143,22 @@ export class PanelMotor {
         <button type="button" class="bl-boton bl-forma__paso bl-forma__mas" data-paso="1" aria-label="Más ${t.nombre.toLowerCase()}">+</button>
       </div>`;
     }).join('');
+    const chipsGrupo = [null, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+      .map((n) => `<button type="button" class="bl-boton bl-motor__chip bl-motor__chip--num" role="radio" aria-checked="false" data-grupo="${n ?? ''}" data-prueba="grupo-${n ?? 'ninguno'}" aria-label="${n === null ? 'Sin grupo' : `Grupo ${n}`}">${n ?? '—'}</button>`)
+      .join('');
+    const chipsModo = [['alternar', 'Alternar'], ['mantener', 'Mantener']]
+      .map(([id, texto]) => `<button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="false" data-modo="${id}" data-prueba="modo-${id}" title="${id === 'alternar' ? 'Cada pulsación lleva el mecanismo de reposo a activo y de vuelta.' : 'Va a activo mientras mantienes la tecla o el botón, y vuelve a reposo al soltar.'}">${texto}</button>`)
+      .join('');
+    const filasPosicion = (['reposo', 'activo'] as const)
+      .map(
+        (k) => `<div class="bl-forma__fila" data-prueba="posicion-${k}" data-posicion="${k}">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">${k === 'reposo' ? 'Reposo' : 'Activo'}</span><span class="bl-forma__valor"><span class="bl-forma__numero" data-campo="valor"></span> <span class="bl-forma__unidad" data-campo="unidad"></span></span></div>
+        <button type="button" class="bl-boton bl-forma__paso bl-forma__menos" data-pos-paso="-1" aria-label="Menos ${k}">−</button>
+        <input type="range" class="bl-forma__deslizador" aria-label="${k === 'reposo' ? 'Reposo' : 'Activo'}" />
+        <button type="button" class="bl-boton bl-forma__paso bl-forma__mas" data-pos-paso="1" aria-label="Más ${k}">+</button>
+      </div>`,
+      )
+      .join('');
     this.caja = document.createElement('aside');
     this.caja.className = 'bl-forma bl-motor';
     this.caja.dataset.prueba = 'panel-motor';
@@ -121,6 +172,23 @@ export class PanelMotor {
         <table class="bl-motor__tabla"><thead><tr><th></th><th>antes</th><th></th><th>después</th></tr></thead><tbody data-campo="filas-vista"></tbody></table>
         <p class="bl-forma__motivo" data-campo="motivo" data-prueba="motor-motivo"></p>
         <p class="bl-motor__nota" data-campo="notas" data-prueba="motor-notas"></p>
+      </section>
+      <section class="bl-forma__seccion" data-seccion="actuador" data-prueba="seccion-actuador">
+        <button type="button" class="bl-boton bl-motor__plegar" data-prueba="plegar-mecanismo" aria-expanded="true">Ajustar mecanismo <span aria-hidden="true">▾</span></button>
+        <div data-campo="cuerpo-actuador">
+          <div class="bl-forma__linea"><span class="bl-forma__nombre">Grupo</span><span class="bl-forma__valor" data-campo="grupo-actual" data-prueba="grupo-actual"></span></div>
+          <div class="bl-motor__chips" role="radiogroup" aria-label="Grupo de acción (tecla 1 a 9)">${chipsGrupo}</div>
+          <p class="bl-motor__nota" data-campo="tambien-mueve" data-prueba="tambien-mueve"></p>
+          <div class="bl-forma__linea"><span class="bl-forma__nombre">Modo</span></div>
+          <div class="bl-motor__chips bl-motor__chips--modo" role="radiogroup" aria-label="Modo del grupo">${chipsModo}</div>
+          ${filasPosicion}
+          <small class="bl-forma__mueve-activo" data-campo="mueve-actuador" data-prueba="mecanismo-mueve"></small>
+        </div>
+      </section>
+      <section class="bl-forma__seccion bl-motor__banco" data-seccion="banco" data-prueba="seccion-banco">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">Banco de pruebas</span><span class="bl-forma__valor" data-campo="banco-estado" data-prueba="banco-estado"></span></div>
+        <button type="button" class="bl-boton bl-motor__anclar" data-prueba="anclar-banco"></button>
+        <p class="bl-motor__nota bl-motor__nota--suave" data-campo="banco-nota" data-prueba="banco-nota"></p>
       </section>
       <section class="bl-forma__seccion" data-seccion="motor">
         <div class="bl-forma__linea"><span class="bl-forma__nombre">Cilindros</span><span class="bl-forma__valor" data-campo="n-cilindros" data-prueba="n-cilindros"></span></div>
@@ -141,7 +209,7 @@ export class PanelMotor {
     raiz.appendChild(this.caja);
 
     el(this.caja, '[data-campo="mueve-activo"]').textContent = TEXTOS_CAMPO.diametroMm.queLaMueve;
-    for (const fila of this.caja.querySelectorAll<HTMLElement>('.bl-forma__fila')) {
+    for (const fila of this.caja.querySelectorAll<HTMLElement>('.bl-forma__fila[data-clave]')) {
       const campo = fila.dataset.clave as CampoCilindro;
       const decir = () => (el(this.caja, '[data-campo="mueve-activo"]').textContent = `${TEXTOS_CAMPO[campo].nombre}: ${TEXTOS_CAMPO[campo].queLaMueve}`);
       fila.addEventListener('pointerenter', decir);
@@ -155,6 +223,20 @@ export class PanelMotor {
       r.addEventListener('change', () => {
         this.arrastrando = null;
         this.acciones.aplicarCampo(this.indice(), campo, Number(r.value));
+      });
+    }
+    el(this.caja, '[data-campo="mueve-actuador"]').textContent = 'Reposo: donde queda el mecanismo al armarlo y al soltar. Activo: adonde va al pulsar su tecla. Tarda |activo − reposo| ÷ su velocidad máxima.';
+    for (const fila of this.caja.querySelectorAll<HTMLElement>('[data-posicion]')) {
+      const campo = fila.dataset.posicion as CampoPosicion;
+      const r = el<HTMLInputElement>(fila, 'input');
+      r.addEventListener('input', () => {
+        this.arrastrandoPosicion = campo;
+        this.mostrarValorPosicion(fila, Number(r.value));
+        this.acciones.previsualizarPosicion(campo, Number(r.value));
+      });
+      r.addEventListener('change', () => {
+        this.arrastrandoPosicion = null;
+        this.acciones.aplicarPosicion(campo, Number(r.value));
       });
     }
     this.caja.addEventListener('click', (e) => this.alClic(e));
@@ -182,6 +264,18 @@ export class PanelMotor {
     const t = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (!t || !this.estado) return;
     if (t.dataset.cilindro !== undefined) return this.acciones.elegirCilindro(Number(t.dataset.cilindro));
+    if (t.dataset.grupo !== undefined) return this.acciones.fijarGrupo(t.dataset.grupo === '' ? null : Number(t.dataset.grupo));
+    if (t.dataset.modo) return this.acciones.fijarModo(t.dataset.modo as 'alternar' | 'mantener');
+    if (t.dataset.posPaso && this.estado.actuador) {
+      const campo = t.closest<HTMLElement>('[data-posicion]')!.dataset.posicion as CampoPosicion;
+      const a = this.estado.actuador;
+      return this.acciones.aplicarPosicion(campo, a[campo] + Number(t.dataset.posPaso) * a.paso);
+    }
+    if (t.dataset.prueba === 'plegar-mecanismo') {
+      this.mecanismoPlegado = !this.mecanismoPlegado;
+      return this.pintarActuador(this.estado.actuador);
+    }
+    if (t.dataset.prueba === 'anclar-banco') return this.acciones.anclarAlBanco(!this.estado.banco?.anclada);
     if (t.dataset.material) {
       const tipo = (e as PointerEvent).pointerType;
       // Un clic con teclado no trae tipo de puntero: se aplica. Un dedo o un lápiz primero miran, y el segundo toque aplica.
@@ -219,9 +313,9 @@ export class PanelMotor {
     const seccion = (s: string, ver: boolean) => (el(this.caja, `[data-seccion="${s}"]`).hidden = !ver);
     const p = e.pieza;
 
-    campo('titulo').textContent = !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : `Ajustar · ${p.nombre}`;
+    campo('titulo').textContent = !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : p.tipo === 'actuador' ? `Mecanismo · ${p.nombre}` : `Ajustar · ${p.nombre}`;
     campo('ayuda').textContent = !p
-      ? 'Toca un motor de cilindros para armar sus cilindros, o una pieza para ver y elegir su material.'
+      ? 'Toca un motor de cilindros, un mecanismo (bisagra con motor, pistón) o una pieza para ver y elegir su material.'
       : p.tipo === 'ninguno'
         ? (p.motivo ?? 'Esta pieza no tiene nada que ajustar.')
         : 'Mueve un deslizador: ves el cambio antes de soltar. Deshacer lo revierte.';
@@ -236,10 +330,72 @@ export class PanelMotor {
     campo('notas').textContent = notas.join(' ');
     campo('notas').hidden = notas.length === 0;
 
+    seccion('actuador', !!e.actuador);
+    this.pintarActuador(e.actuador);
+    seccion('banco', !!e.banco);
+    if (e.banco) this.pintarBanco(e.banco);
     seccion('motor', !!e.motor);
     if (e.motor) this.pintarMotor(e.motor);
     seccion('material', !!e.material);
     if (e.material) this.pintarMaterial(e.material);
+  }
+
+  private mostrarValorPosicion(fila: HTMLElement, valor: number): void {
+    const a = this.estado?.actuador;
+    if (a) el(fila, '[data-campo="valor"]').textContent = formatear(valor, a.decimales);
+  }
+
+  private pintarActuador(a: EstadoPanelMotor['actuador']): void {
+    if (!a) return;
+    const grupo = el(this.caja, '[data-campo="grupo-actual"]');
+    grupo.textContent = a.grupo === null ? 'ninguno' : `tecla ${a.grupo}`;
+    for (const chip of this.caja.querySelectorAll<HTMLElement>('[data-grupo]')) {
+      const n = chip.dataset.grupo === '' ? null : Number(chip.dataset.grupo);
+      chip.setAttribute('aria-checked', String(n === a.grupo));
+      chip.classList.toggle('bl-herramienta--activa', n === a.grupo);
+    }
+    for (const chip of this.caja.querySelectorAll<HTMLElement>('[data-modo]')) {
+      const activo = chip.dataset.modo === a.modo;
+      chip.setAttribute('aria-checked', String(activo));
+      chip.classList.toggle('bl-herramienta--activa', activo);
+    }
+    const tambien = el(this.caja, '[data-campo="tambien-mueve"]');
+    tambien.textContent = a.tambienMueve.length ? `También mueve: ${a.tambienMueve.join(', ')}.` : '';
+    tambien.hidden = a.tambienMueve.length === 0;
+    for (const fila of this.caja.querySelectorAll<HTMLElement>('[data-posicion]')) {
+      const campo = fila.dataset.posicion as CampoPosicion;
+      const r = el<HTMLInputElement>(fila, 'input');
+      el(fila, '[data-campo="unidad"]').textContent = a.unidad;
+      if (this.arrastrandoPosicion !== campo) {
+        r.min = String(a.recorrido[0]);
+        r.max = String(a.recorrido[1]);
+        r.step = String(a.paso);
+        r.value = String(a[campo]);
+        this.mostrarValorPosicion(fila, a[campo]);
+      }
+      const rango = a.recorrido;
+      el<HTMLButtonElement>(fila, '.bl-forma__menos').disabled = a[campo] <= rango[0] + 1e-9;
+      el<HTMLButtonElement>(fila, '.bl-forma__mas').disabled = a[campo] >= rango[1] - 1e-9;
+    }
+    // En el teléfono el cuerpo del mecanismo empieza plegado; el botón lo abre. Fuera del teléfono el botón no se ve y todo está abierto.
+    const telefono = window.matchMedia('(max-width: 640px)').matches;
+    const plegar = el<HTMLButtonElement>(this.caja, '[data-prueba="plegar-mecanismo"]');
+    plegar.hidden = !telefono;
+    plegar.setAttribute('aria-expanded', String(!this.mecanismoPlegado));
+    el(this.caja, '[data-campo="cuerpo-actuador"]').hidden = telefono && this.mecanismoPlegado;
+  }
+
+  private pintarBanco(b: NonNullable<EstadoPanelMotor['banco']>): void {
+    el(this.caja, '[data-campo="banco-estado"]').textContent = b.anclada ? 'anclada a la mesa' : 'sin anclar';
+    const boton = el<HTMLButtonElement>(this.caja, '[data-prueba="anclar-banco"]');
+    boton.textContent = b.anclada ? 'Quitar del banco' : 'Anclar al banco';
+    boton.classList.toggle('bl-boton--primario', !b.anclada);
+    boton.setAttribute('aria-pressed', String(b.anclada));
+    el(this.caja, '[data-campo="banco-nota"]').textContent = b.anclada
+      ? 'Esta pieza queda fija a la mesa en «?escenario=banco»; lo demás gira o se mueve a su alrededor.'
+      : b.otra
+        ? `Ahora está anclada «${b.otra}»; anclar esta la reemplaza. Solo se usa en «?escenario=banco».`
+        : 'En «?escenario=banco» la creación queda fija a la mesa por la pieza que elijas.';
   }
 
   private pintarMotor(m: NonNullable<EstadoPanelMotor['motor']>): void {

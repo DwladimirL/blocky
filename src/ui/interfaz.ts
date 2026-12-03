@@ -7,6 +7,9 @@ import type { Herramienta, VistaPrevia } from '../editor/taller';
 import { htmlCifra } from './cifras';
 import { clavesDelPanel } from './claves-panel';
 import { vigilarEspacioVista } from './espacio-vista';
+import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, type DetalleCamaraActiva, type DetalleResaltar } from '../vehiculo/mecanismos';
+import { MedidorFps } from '../rendimiento/medidor';
+import { hayDatosMecanismos } from './hud-mecanismos';
 import { htmlHudVuelo, sinCifrasMuertas, sinRepetirVuelo, type DatosVuelo } from './hud-vuelo';
 import { htmlVistaPrevia } from './vista-previa';
 import './estilos.css';
@@ -30,7 +33,7 @@ export interface AccionesInterfaz {
 }
 
 /** El ícono de cada categoría de la paleta. El tanque y la transmisión (ejes y cajas) llevan su ícono en forma de texto (`\uFE0E`): sin ella algunos sistemas lo pintan como emoji de color. */
-export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E' };
+export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉' };
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
   const e = raiz.querySelector<T>(sel);
@@ -54,6 +57,7 @@ export class Interfaz {
   private vuelo: HTMLElement;
   /** true si el HUD de vuelo completo está a la vista (con propulsor): entonces el de manejo no repite altitud ni energía. */
   private vueloCompleto = false;
+  private firmaResaltadas = '';
 
   constructor(
     readonly raiz: HTMLElement,
@@ -66,6 +70,7 @@ export class Interfaz {
       <header class="bl-barra">
         <span class="bl-marca">Blocky</span>
         <span class="bl-modo" data-prueba="modo">Taller</span>
+        <span class="bl-fps" data-prueba="fps" title="Cuadros por segundo. Sube en un equipo más rápido o con menos piezas; baja con más piezas y efectos.">— <span class="bl-fps__unidad">FPS</span></span>
         <span class="bl-separador"></span>
         <button type="button" class="bl-boton" data-accion="planos" data-prueba="planos">Planos</button>
         <button type="button" class="bl-boton bl-boton--primario" data-accion="probar" data-prueba="probar">Probar ▶</button>
@@ -98,6 +103,7 @@ export class Interfaz {
           <button type="button" class="bl-boton bl-hud__boton" data-accion="reiniciar" data-prueba="reiniciar" title="Volver al punto de inicio (R)" aria-label="Volver al punto de inicio">⟲</button>
           <button type="button" class="bl-boton bl-hud__boton" data-accion="volver" data-prueba="volver" title="Volver al taller">◀ Taller</button>
         </div>
+        <p class="bl-camara-activa" data-prueba="camara-activa" hidden aria-live="polite"></p>
         <div class="bl-vuelo" data-prueba="hud-vuelo" hidden aria-label="Vuelo"></div>
       </section>
       <div class="bl-avisos" aria-live="polite"></div>
@@ -128,6 +134,15 @@ export class Interfaz {
     this.nombrePlano = el(raiz, '[name="nombre"]');
 
     vigilarEspacioVista(raiz, this.vista);
+    this.iniciarFps();
+    // La cámara activa (D-42): el dibujo avisa con un evento del documento cuando cambia de cámara.
+    const rotulo = el<HTMLElement>(raiz, '.bl-camara-activa');
+    document.addEventListener(EVENTO_CAMARA_ACTIVA, (e) => {
+      const d = (e as CustomEvent<DetalleCamaraActiva>).detail;
+      rotulo.hidden = d.texto === null;
+      rotulo.textContent = d.texto ?? '';
+      rotulo.dataset.indice = String(d.indice);
+    });
 
     // En pantallas chicas, el panel de stats empieza plegado para no tapar el vehículo.
     if (window.matchMedia('(max-width: 640px)').matches) this.plegarStats(true);
@@ -221,6 +236,24 @@ export class Interfaz {
     if (modo !== 'taller') this.mostrarVistaPrevia(null);
   }
 
+  /** Un medidor de cuadros por segundo propio (cuenta los cuadros del navegador, también en el taller): se ve siempre en la barra (F4, criterio 12c). */
+  private iniciarFps(): void {
+    const chip = el<HTMLElement>(this.raiz, '.bl-fps');
+    const medidor = new MedidorFps();
+    let ultimoTexto = 0;
+    const cuadro = (ahora: number) => {
+      medidor.marcar(ahora);
+      if (ahora - ultimoTexto > 500) {
+        ultimoTexto = ahora;
+        const n = Math.round(medidor.fps);
+        chip.dataset.fps = String(n);
+        chip.innerHTML = `${n > 0 ? n : '—'} <span class="bl-fps__unidad">FPS</span>`;
+      }
+      requestAnimationFrame(cuadro);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(cuadro);
+  }
+
   habilitarDeshacer(deshacer: boolean, rehacer: boolean): void {
     el<HTMLButtonElement>(this.paleta, '[data-accion="deshacer"]').disabled = !deshacer;
     el<HTMLButtonElement>(this.paleta, '[data-accion="rehacer"]').disabled = !rehacer;
@@ -234,7 +267,7 @@ export class Interfaz {
     this.cuerpoStats.innerHTML =
       `<p class="bl-stats__piezas">${extra.piezas} pieza(s) · ≈ estimado sin simular</p>` +
       avisos.join('') +
-      clavesDelPanel(extra.conPropulsor ?? false, extra.conMotor ?? false)
+      clavesDelPanel(extra.conPropulsor ?? false, extra.conMotor ?? false, hoja)
         .map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila' }))
         .join('');
   }
@@ -266,13 +299,23 @@ export class Interfaz {
    */
   mostrarHUDVuelo(datos: DatosVuelo | null): void {
     this.vueloCompleto = !!datos?.conVuelo;
-    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0 && !datos.faltaFuerza)) {
+    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0 && !datos.faltaFuerza && !hayDatosMecanismos(datos.mecanismos))) {
       this.vuelo.hidden = true;
       this.vuelo.innerHTML = '';
+      this.resaltar([]);
       return;
     }
     this.vuelo.hidden = false;
     this.vuelo.innerHTML = htmlHudVuelo(datos);
+    this.resaltar(datos.mecanismos?.resaltadas ?? []);
+  }
+
+  /** Pide al dibujo resaltar las piezas de los avisos de mecanismo; solo avisa cuando la lista cambia. */
+  private resaltar(piezas: { uid: string; nivel: 'rojo' | 'amarillo' }[]): void {
+    const firma = piezas.map((p) => `${p.uid}:${p.nivel}`).sort().join(',');
+    if (firma === this.firmaResaltadas) return;
+    this.firmaResaltadas = firma;
+    document.dispatchEvent(new CustomEvent<DetalleResaltar>(EVENTO_RESALTAR_PIEZAS, { detail: { piezas: piezas.map((p) => ({ uid: p.uid, nivel: p.nivel === 'rojo' ? 'rojo' : 'amarillo' })) } }));
   }
 
   aviso(texto: string, tipo: 'info' | 'mal' = 'info'): void {
