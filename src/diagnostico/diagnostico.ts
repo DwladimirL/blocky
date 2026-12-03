@@ -1,0 +1,332 @@
+// Nodo `diagnostico-fallas` (MAPA.md, D-35, D-45): en cada paso de una prueba, y estimado en el taller, qué piezas van en amarillo o en rojo y quién es
+// el causante principal con su cifra. Nada se rompe (D-17): solo se marca.
+//
+// Dos reglas (D-45):
+// - Una pieza va en amarillo desde `UMBRAL_AMARILLO` (80 %) de lo que aguanta o de lo que necesita, y en rojo al pasarlo.
+// - El causante principal es lo más pasado: una pieza sobre su capacidad, o un recurso (par, energía, combustible, fuerza de un actuador) que no
+//   alcanza. Para compararlos se pasa todo a fracción de lo pedido: `1 − 1 ÷ uso` en una pieza (el 150 % deja sin pasar un tercio de lo pedido) y
+//   `fraccionDeficit` en un recurso. Si dos quedan a menos de 2 puntos de distancia, van los dos; nunca se inventa un orden.
+// Lo que no se puede calcular no lleva cifra: va en `sinCifra` con su motivo («—» en la pantalla), nunca como 0.
+//
+// Puro, salvo por una memoria por vehículo que `diagnosticarPrueba` necesita para la espera de 1 s del «Falta fuerza» (D-36): ver `memoriaDePrueba`.
+import type { Causante, DeficitRecurso, Diagnostico, NivelMarca, PiezaMarcada } from '../contratos/diagnostico';
+import { fraccionDeficit, nivelDeUso } from '../contratos/diagnostico';
+import type { Uid } from '../contratos/comunes';
+import type { EstadoActuador, Telemetria } from '../contratos/fisica';
+import type { HojaStats } from '../contratos/stats';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { calcularTren, planTren } from '../fisica/tren-motriz';
+import { parametrosDeRueda } from '../fisica/ruedas';
+import { motoresConCombustible } from '../stats/tren';
+import type { BuscarDef } from '../vehiculo/geometria';
+import type { DatosCuesta } from './falta-fuerza';
+import { calcularFaltaFuerza, datosCuesta, DetectorFaltaFuerza } from './falta-fuerza';
+
+/** La cuesta de referencia del taller, en grados: la del escenario `carga` (`?escenario=carga`). */
+export const CUESTA_REFERENCIA_GRADOS = 14;
+
+/** Un recurso que no se pudo calcular, con su motivo: la pantalla muestra «—» y el motivo, nunca 0. */
+export interface SinCifra {
+  recurso: DeficitRecurso['recurso'];
+  motivo: string;
+}
+
+/** El diagnóstico del contrato más lo que no se pudo calcular. Es asignable a `Diagnostico`: quien no lo mire no pierde nada. */
+export interface DiagnosticoCalculado extends Diagnostico {
+  sinCifra: SinCifra[];
+}
+
+/** Dos causas empatan si su fracción de lo pedido queda a menos de este margen (2 puntos, D-45). */
+export const MARGEN_EMPATE = 0.02;
+
+interface Candidata {
+  /** Fracción de lo pedido que no pasa: 0 si todo pasa, 1 si no pasa nada. */
+  puntaje: number;
+  causante: Causante;
+}
+
+interface Marca {
+  uso: number;
+  motivo: string;
+}
+
+const formato = (n: number, decimales = 0): string => n.toLocaleString('es', { minimumFractionDigits: decimales, maximumFractionDigits: decimales });
+const porcentaje = (uso: number): string => `${formato(Math.round(uso * 100))} %`;
+const nombreDe = (grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): string => {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  return p ? (def(p.tipo)?.nombre ?? p.tipo) : uid;
+};
+
+/** Junta las marcas: una pieza marcada por varias razones queda con la de más uso. */
+class Marcas {
+  private readonly porUid = new Map<Uid, Marca>();
+
+  poner(uid: Uid, uso: number, motivo: string): void {
+    if (!Number.isFinite(uso) || uso <= 0) return;
+    const antes = this.porUid.get(uid);
+    if (!antes || uso > antes.uso) this.porUid.set(uid, { uso, motivo });
+  }
+
+  lista(): PiezaMarcada[] {
+    const out: PiezaMarcada[] = [];
+    for (const [uid, m] of this.porUid) {
+      const nivel: NivelMarca | null = nivelDeUso(m.uso);
+      if (nivel) out.push({ uid, nivel, uso: m.uso, motivo: m.motivo });
+    }
+    // Las rojas primero y, dentro de cada nivel, la más pasada primero: así el orden de la pantalla es el de la gravedad.
+    return out.sort((a, b) => (a.nivel === b.nivel ? b.uso - a.uso : a.nivel === 'rojo' ? -1 : 1));
+  }
+}
+
+/** Una pieza sobre su capacidad como candidata a causante: pasa `1 ÷ uso` de lo pedido. */
+function candidataDePieza(uid: Uid, uso: number, motivo: string): Candidata | null {
+  return uso > 1 ? { puntaje: 1 - 1 / uso, causante: { uid, motivo } } : null;
+}
+
+function candidataDeDeficit(deficit: DeficitRecurso, motivo: string, uid?: Uid): Candidata | null {
+  const puntaje = fraccionDeficit(deficit);
+  return puntaje > 0 ? { puntaje, causante: { ...(uid !== undefined ? { uid } : {}), deficit, motivo } } : null;
+}
+
+/** Elige al causante principal: el de más puntaje, y el segundo si queda a menos de `MARGEN_EMPATE` (D-45). Vacío si nadie falla. */
+export function elegirCausantes(candidatas: readonly (Candidata | null)[]): Causante[] {
+  const orden = candidatas.filter((c): c is Candidata => c !== null && c.puntaje > 0).sort((a, b) => b.puntaje - a.puntaje);
+  if (orden.length === 0) return [];
+  const [primera, segunda] = orden;
+  return segunda && primera!.puntaje - segunda.puntaje < MARGEN_EMPATE ? [primera!.causante, segunda.causante] : [primera!.causante];
+}
+
+// — Déficits de recurso (par, energía, combustible, fuerza de un actuador) —
+
+/** El motor (de cilindros o eléctrico) que da el par que la cuesta pide: sus uids, para marcarlos. */
+function motoresDelPar(grafo: GrafoVehiculo, def: BuscarDef): Uid[] {
+  return grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' || def(p.tipo)?.categoria === 'motor-cilindros').map((p) => p.uid);
+}
+
+/** El par que los motores eléctricos con energía dan a las ruedas, en N·m (el stat `par` de cada uno). */
+function parElectricoNm(hoja: Pick<HojaStats, 'potencia'>, grafo: GrafoVehiculo, def: BuscarDef): number | null {
+  if (hoja.potencia.valor === null) return null;
+  const par = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor').reduce((s, p) => s + (def(p.tipo)?.stats.find((x) => x.clave === 'par')?.valor ?? 0), 0);
+  return par > 0 ? par : null;
+}
+
+/**
+ * Los datos para calcular el par que pide una cuesta: los de «Falta fuerza» (`datosCuesta`), con dos ayudas para un vehículo eléctrico, que no tiene
+ * `parRueda` en la hoja: el par es el de sus motores con energía y el radio, el de su rueda más chica.
+ */
+export function datosDeCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats): DatosCuesta {
+  const base = datosCuesta(grafo, def, hoja);
+  const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
+  if (base.parRuedaNm !== null && base.radioM !== null) return base;
+  const radios = ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.radioM ?? 0).filter((r) => r > 0);
+  const par = base.parRuedaNm ?? parElectricoNm(hoja, grafo, def);
+  return {
+    ...base,
+    radioM: base.radioM ?? (radios.length ? Math.min(...radios) : null),
+    parRuedaNm: par,
+    ruedasMotrices: base.ruedasMotrices || (par !== null ? ruedas.length : 0),
+    ...(par === null ? { motivoPar: hoja.potencia.motivo ?? hoja.parRueda.motivo ?? 'no hay motor con energía' } : {}),
+  };
+}
+
+/** Marca los motores y nombra al causante cuando falta par en una cuesta (`par` es el déficit que dio `calcularFaltaFuerza`, con o sin falta). */
+function aplicarPar(par: DeficitRecurso, falta: boolean, grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas, candidatas: (Candidata | null)[]): void {
+  const uso = par.disponible > 0 ? par.pedido / par.disponible : 99;
+  const motores = motoresDelPar(grafo, def);
+  const cifras = `${formato(Math.ceil(par.pedido))} N·m pide la cuesta y ${formato(Math.round(par.disponible))} N·m hay en las ruedas`;
+  const motivo = falta ? `Falta fuerza: necesitas ${formato(Math.ceil(par.pedido))} N·m, tienes ${formato(Math.round(par.disponible))} N·m en las ruedas` : `Va justo en la cuesta: ${cifras} (${porcentaje(uso)})`;
+  for (const uid of motores) marcas.poner(uid, uso, `${nombreDe(grafo, def, uid)}: ${motivo}`);
+  // Con un solo motor, el motor es el causante (además del recurso «par»); con varios, el recurso, que es de todos.
+  if (falta) candidatas.push(candidataDeDeficit(par, motivo, motores.length === 1 ? motores[0] : undefined));
+}
+
+/** El par que pide una cuesta contra el que dan las ruedas, estimado con la hoja (taller). Sin cifra, el motivo. */
+function parDeCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, inclinacionGrados: number, marcas: Marcas, candidatas: (Candidata | null)[], sinCifra: SinCifra[]): void {
+  const r = calcularFaltaFuerza(datosDeCuesta(grafo, def, hoja), inclinacionGrados);
+  if (r.tipo === 'sin-cifra') sinCifra.push({ recurso: 'par', motivo: r.motivo });
+  else aplicarPar(r.deficit, r.tipo === 'deficit', grafo, def, marcas, candidatas);
+}
+
+/** La energía: lo que piden los consumidores contra lo que dan las fuentes, en W (D-7). Marca las fuentes. */
+function energia(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, marcas: Marcas, candidatas: (Candidata | null)[], sinCifra: SinCifra[]): void {
+  if (hoja.balanceEnergia.valor === null) {
+    if (grafo.piezas.some((p) => (def(p.tipo)?.energia.consumoW ?? 0) > 0)) sinCifra.push({ recurso: 'energia', motivo: hoja.balanceEnergia.motivo ?? 'no se puede calcular el balance de energía' });
+    return;
+  }
+  let produccionW = 0;
+  let consumoW = 0;
+  for (const p of grafo.piezas) {
+    const e = def(p.tipo)?.energia;
+    if (!e) continue;
+    produccionW += e.produccionW;
+    consumoW += e.consumoW;
+  }
+  if (!(consumoW > 0)) return;
+  const deficit: DeficitRecurso = { recurso: 'energia', pedido: consumoW, disponible: produccionW, unidad: 'W' };
+  const uso = produccionW > 0 ? consumoW / produccionW : 99;
+  const cifras = `los consumidores piden ${formato(Math.ceil(consumoW))} W y las fuentes dan ${formato(Math.round(produccionW))} W`;
+  const motivo = consumoW > produccionW ? `Falta energía: ${cifras}` : `Va justo de energía (${porcentaje(uso)}): ${cifras}`;
+  for (const p of grafo.piezas) if ((def(p.tipo)?.energia.produccionW ?? 0) > 0) marcas.poner(p.uid, uso, `${nombreDe(grafo, def, p.uid)}: ${motivo}`);
+  if (consumoW > produccionW) {
+    if (produccionW <= 0) {
+      // Sin fuente no hay a quién marcar: el recurso es el causante.
+      candidatas.push(candidataDeDeficit(deficit, motivo));
+    } else {
+      const fuentes = grafo.piezas.filter((p) => (def(p.tipo)?.energia.produccionW ?? 0) > 0);
+      candidatas.push(candidataDeDeficit(deficit, motivo, fuentes.length === 1 ? fuentes[0]!.uid : undefined));
+    }
+  }
+}
+
+/** El combustible: motores de cilindros que no reciben nada. `sinCombustible` son los uids de la telemetría; sin él, se estima con los tanques con cable. */
+function combustible(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, sin: readonly Uid[], marcas: Marcas, candidatas: (Candidata | null)[], sinCifra: SinCifra[]): void {
+  const consumo = hoja.consumoMotor;
+  for (const uid of sin) {
+    const nombre = nombreDe(grafo, def, uid);
+    if (consumo.valor === null || !(consumo.valor > 0)) {
+      sinCifra.push({ recurso: 'combustible', motivo: consumo.motivo ?? 'no se puede calcular el consumo del motor' });
+      marcas.poner(uid, 1, `${nombre}: sin combustible`);
+      candidatas.push(candidataDePieza(uid, 99, `${nombre}: sin combustible`));
+      continue;
+    }
+    const deficit: DeficitRecurso = { recurso: 'combustible', pedido: consumo.valor, disponible: 0, unidad: consumo.unidad };
+    const motivo = `${nombre}: sin combustible, pide ${formato(consumo.valor, 1)} ${consumo.unidad} y no le llega nada`;
+    marcas.poner(uid, 99, motivo);
+    candidatas.push(candidataDeDeficit(deficit, motivo, uid));
+  }
+}
+
+// — Uso de capacidad de las piezas del camino de fuerza —
+
+function usoDePiezas(grafo: GrafoVehiculo, def: BuscarDef, uso: readonly { uid: string; uso: number }[], limites: Telemetria['limites'], marcas: Marcas, candidatas: (Candidata | null)[]): void {
+  for (const u of uso) {
+    const nombre = nombreDe(grafo, def, u.uid);
+    const l = limites?.find((x) => x.uid === u.uid);
+    const cifra = l ? ` (${formato(Math.round(l.pedidoNm))} N·m de ${formato(Math.round(l.capacidadNm))} N·m)` : '';
+    const motivo = u.uso > 1 ? `${nombre} pasa lo que aguanta: usa el ${porcentaje(u.uso)}${cifra}` : `${nombre} usa el ${porcentaje(u.uso)} de lo que aguanta${cifra}`;
+    marcas.poner(u.uid, u.uso, motivo);
+    candidatas.push(candidataDePieza(u.uid, u.uso, motivo));
+  }
+}
+
+/** Un actuador que no levanta su carga: `fuerza-actuador`, con lo que pide la carga y lo que da el actuador. */
+function usoDeActuadores(grafo: GrafoVehiculo, def: BuscarDef, actuadores: readonly EstadoActuador[], marcas: Marcas, candidatas: (Candidata | null)[]): void {
+  for (const a of actuadores) {
+    if (a.esfuerzoPedido === undefined || !(a.esfuerzoMax > 0)) continue;
+    const unidad = a.unidad === 'grados' ? 'N·m' : 'N';
+    const uso = a.esfuerzoPedido / a.esfuerzoMax;
+    const nombre = nombreDe(grafo, def, a.uid);
+    const motivo = `${nombre}: necesita ${formato(Math.ceil(a.esfuerzoPedido))} ${unidad} y da ${formato(Math.round(a.esfuerzoMax))} ${unidad}`;
+    marcas.poner(a.uid, uso, motivo);
+    if (uso > 1) candidatas.push(candidataDeDeficit({ recurso: 'fuerza-actuador', pedido: a.esfuerzoPedido, disponible: a.esfuerzoMax, unidad }, motivo, a.uid));
+  }
+}
+
+function armar(marcas: Marcas, candidatas: (Candidata | null)[], sinCifra: SinCifra[]): DiagnosticoCalculado {
+  return { marcadas: marcas.lista(), causantes: elegirCausantes(candidatas), sinCifra };
+}
+
+// — En el taller —
+
+/**
+ * Lo que el taller puede decir sin simular (D-35, D-6): con la hoja y el grafo, ¿alcanza el par para la cuesta de referencia de 14°?, ¿aguantan las
+ * piezas del camino de fuerza a pleno acelerador?, ¿alcanza la energía?, ¿hay combustible al motor? Marca las piezas y nombra al causante.
+ * No puede estimar un actuador (su carga sale de la física): para eso hay que probar.
+ */
+export function diagnosticarTaller(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats): DiagnosticoCalculado {
+  const marcas = new Marcas();
+  const candidatas: (Candidata | null)[] = [];
+  const sinCifra: SinCifra[] = [];
+
+  // Piezas del camino de fuerza: el par que les toca a pleno acelerador, de arranque (las ruedas aún no giran).
+  const plan = planTren(grafo, def);
+  if (plan.motores.length > 0) {
+    const conComb = motoresConCombustible(grafo, def);
+    const acelerador: Record<Uid, number> = {};
+    const combustibleMotor: Record<Uid, number> = {};
+    for (const m of plan.motores) {
+      acelerador[m.uid] = 1;
+      combustibleMotor[m.uid] = conComb.has(m.uid) ? 1 : 0;
+    }
+    const salida = calcularTren(plan, { acelerador, combustible: combustibleMotor });
+    usoDePiezas(grafo, def, salida.usoCapacidad, salida.limites.map((l) => ({ uid: l.uid, tipo: 'motor-ahogado' as const, pedidoNm: l.pedidoNm, capacidadNm: l.capacidadNm })), marcas, candidatas);
+    combustible(grafo, def, hoja, salida.sinCombustible, marcas, candidatas, sinCifra);
+  }
+
+  parDeCuesta(grafo, def, hoja, CUESTA_REFERENCIA_GRADOS, marcas, candidatas, sinCifra);
+  energia(grafo, def, hoja, marcas, candidatas, sinCifra);
+  return armar(marcas, candidatas, sinCifra);
+}
+
+// — En una prueba —
+
+/** Lo que `diagnosticarPrueba` recuerda de un vehículo entre un paso y el siguiente: la espera de 1 s del «Falta fuerza» (D-36) y la subida. */
+interface MemoriaPrueba {
+  detector: DetectorFaltaFuerza;
+  ultimoMs: number;
+  ultimaAltitudM: number;
+  velocidadVerticalMs: number;
+}
+
+const memorias = new WeakMap<GrafoVehiculo, MemoriaPrueba>();
+
+/**
+ * La memoria de un vehículo en prueba. Se crea con el primer paso y se reinicia cuando el tiempo retrocede (una prueba nueva del mismo vehículo) o
+ * cuando la altitud da un salto imposible (el vehículo reapareció): así el cierre solo llama a la función, sin guardar nada.
+ */
+function memoriaDePrueba(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, t: Telemetria, tiempoMs: number): MemoriaPrueba {
+  let m = memorias.get(grafo);
+  const salto = m !== undefined && Math.abs(t.altitudM - m.ultimaAltitudM) > 20;
+  if (!m || tiempoMs < m.ultimoMs || salto) {
+    m = { detector: new DetectorFaltaFuerza(datosDeCuesta(grafo, def, hoja)), ultimoMs: tiempoMs, ultimaAltitudM: t.altitudM, velocidadVerticalMs: 0 };
+    memorias.set(grafo, m);
+    return m;
+  }
+  const dt = (tiempoMs - m.ultimoMs) / 1000;
+  // La velocidad vertical se suaviza (la altitud viene del centro de masa y tiembla con la suspensión): sin suavizar, un camión que sube parece quieto.
+  if (dt > 0) m.velocidadVerticalMs = 0.8 * m.velocidadVerticalMs + 0.2 * ((t.altitudM - m.ultimaAltitudM) / dt);
+  m.ultimoMs = tiempoMs;
+  m.ultimaAltitudM = t.altitudM;
+  return m;
+}
+
+/** Olvida lo que `diagnosticarPrueba` recuerda de un vehículo (al empezar una prueba nueva con el mismo grafo). */
+export function reiniciarDiagnosticoDePrueba(grafo: GrafoVehiculo): void {
+  memorias.delete(grafo);
+}
+
+export interface EntradaDiagnosticoPrueba {
+  grafo: GrafoVehiculo;
+  def: BuscarDef;
+  telemetria: Telemetria;
+  hoja: HojaStats;
+  /** Fracción del eje `acelerar` de la entrada, de −1 a 1. */
+  acelerador: number;
+  /** Tiempo de la prueba, en ms: sirve para la espera de 1 s del «Falta fuerza» y para saber cuánto sube el vehículo. */
+  tiempoMs: number;
+}
+
+/**
+ * El diagnóstico de un paso de la prueba (D-35, D-45): las piezas del camino de fuerza por su uso de capacidad (`Telemetria.usoCapacidad`), los
+ * actuadores por lo que pide su carga (`esfuerzoPedido`), los motores sin combustible, la energía por la hoja y «Falta fuerza» (D-36) como el déficit
+ * de `par`, con su espera de 1 s a fondo en la cuesta.
+ */
+export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalculado {
+  const { grafo, def, telemetria: t, hoja } = e;
+  const marcas = new Marcas();
+  const candidatas: (Candidata | null)[] = [];
+  const sinCifra: SinCifra[] = [];
+
+  usoDePiezas(grafo, def, t.usoCapacidad ?? [], t.limites, marcas, candidatas);
+  usoDeActuadores(grafo, def, t.actuadores ?? [], marcas, candidatas);
+  combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
+  energia(grafo, def, hoja, marcas, candidatas, sinCifra);
+
+  const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
+  const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs });
+  if (aviso) {
+    if (aviso.deficit) aplicarPar(aviso.deficit, true, grafo, def, marcas, candidatas);
+    else sinCifra.push({ recurso: 'par', motivo: aviso.motivo ?? 'no se puede calcular el par que pide la cuesta' });
+  }
+  return armar(marcas, candidatas, sinCifra);
+}

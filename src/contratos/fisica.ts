@@ -55,6 +55,11 @@ export interface Telemetria {
   sinCamino?: string[];
   /** Estado de cada actuador en este paso (D-39). Ausente si el vehículo no tiene actuadores. */
   actuadores?: EstadoActuador[];
+  /**
+   * Cuánto de lo que aguanta usa cada pieza del camino de fuerza en este paso (D-35, D-45): `uso` es una fracción (0,9 = 90 %; 1,4 = se le pide el 140 %
+   * y limita). Lleva las piezas del tren motriz (por su par máximo) y las ruedas motrices (por su agarre, μ × carga). Ausente si ninguna pieza carga.
+   */
+  usoCapacidad?: { uid: string; uso: number }[];
   /** Solo en el banco de pruebas (D-44): lo que mide el freno en cada eje frenado. Ausente fuera del banco. */
   ejesBanco?: { uid: string; rpm: number; parNm: number; potenciaKW: number }[];
 }
@@ -71,6 +76,8 @@ export interface EstadoActuador {
   velocidad: number;
   esfuerzo: number;
   esfuerzoMax: number;
+  /** Lo que pide la carga solo para sostenerse (peso y aire sobre lo que mueve), en N·m o N, en la misma unidad que `esfuerzo`. Si pasa de `esfuerzoMax`, no llega. */
+  esfuerzoPedido?: number;
   /** true si la posición está en el objetivo (dentro de la tolerancia de la física). */
   llego: boolean;
 }

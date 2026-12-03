@@ -112,12 +112,12 @@ describe('bisagra con motor', () => {
     m.liberar();
   });
 
-  it('el estado trae las ocho cifras del contrato con su unidad', () => {
+  it('el estado trae las nueve cifras del contrato con su unidad', () => {
     const m = new Mesa(carroConBrazo());
     m.correr(30, { a1: 30 });
     const a = m.actuador('a1');
-    expect(Object.keys(a)).toHaveLength(9);
-    expect(Object.keys(a)).toEqual(expect.arrayContaining(['uid', 'unidad', 'posicion', 'objetivo', 'velocidad', 'esfuerzo', 'esfuerzoMax', 'llego', 'pedido']));
+    expect(Object.keys(a)).toHaveLength(10);
+    expect(Object.keys(a)).toEqual(expect.arrayContaining(['uid', 'unidad', 'posicion', 'objetivo', 'velocidad', 'esfuerzo', 'esfuerzoMax', 'llego', 'pedido', 'esfuerzoPedido']));
     expect(m.ultimo.telemetria.ejesBanco).toBeUndefined(); // fuera del banco no hay ejes de banco
     m.liberar();
   });

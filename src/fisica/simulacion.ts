@@ -17,7 +17,7 @@ import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { condicionesEn } from '../mundo/escenarios';
 import { convexosDePieza } from '../vehiculo/colliders-esculpidos';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, colliderEscalado, cuaternionDe, masaKg, puntosEnVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
+import { cajaVehiculo, colliderEscalado, cuaternionDe, puntosEnVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import {
   ALTURA_FUERZA_LATERAL,
   ALTURA_FUERZA_LONGITUDINAL,
@@ -36,7 +36,7 @@ import {
 } from './constantes';
 import type { AletaDatos, DatosCohete } from './cohete';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
-import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, centroDePieza, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, parametrosDeRueda, ruedasDelanteras } from './ruedas';
+import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, centroDePieza, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from './ruedas';
 import { Actuadores } from './actuadores';
 import type { AvisoActuador, EntradaActuador, EstadoActuadorFisica, FuerzaAplicada } from './actuadores';
 import { datosAletas } from './aletas';
@@ -112,6 +112,8 @@ interface RuedaFisica {
   amort: number;
   mu: number;
   masaRuedaKg: number;
+  /** Masa de la propia rueda (con su medida), en kg: su inercia al girar en el aire. */
+  masaPropiaKg: number;
   /** Compresión del resorte con el carro quieto: la rueda está en `posLocal` cuando se comprime esto. */
   compresionReposo: number;
   delantera: boolean;
@@ -244,6 +246,8 @@ export class SimulacionVehiculo {
   private plan: PlanTren | null = null;
   /** Lo que limitó al tren en el último paso y lo que ya se avisó (un aviso sale cuando el límite empieza, no en cada paso). */
   private limitesPaso: LimiteFisica[] = [];
+  /** Uso de capacidad de cada pieza del camino de fuerza en el último paso (el mayor de lo que dan el tren y el agarre de la rueda). */
+  private usoPaso = new Map<Uid, number>();
   private limitesAvisados = new Set<string>();
   private sinCombustiblePaso: Uid[] = [];
   private sinCaminoPaso: Uid[] = [];
@@ -334,7 +338,7 @@ export class SimulacionVehiculo {
         if (esRayo) continue;
         const c = colliderEscalado(d, p);
         const qp = cuaternionDe(p.rotacion);
-        const m = masaKg(d, p);
+        const m = masaPiezaKg(d, p);
         const agarre = d.stats.find((s) => s.clave === 'agarre')?.valor ?? 0.6;
         // Pieza esculpida: los colliders salen de sus convexos (BL-T3-FORMA, `convexosDePieza`), no de la caja que la envuelve. La masa de la pieza
         // se reparte entre ellos según su volumen (Rapier lo calcula con densidad 1).
@@ -431,7 +435,7 @@ export class SimulacionVehiculo {
     };
     for (const p of this.grafo.piezas) {
       if (!ruedaDeRayo.has(p.uid)) continue;
-      const mRueda = masaKg(this.def(p.tipo)!, p);
+      const mRueda = masaPiezaKg(this.def(p.tipo)!, p);
       this.mundo.createCollider(
         RAPIER.ColliderDesc.ball(0.01).setTranslation(...p.posicion).setMass(mRueda).setCollisionGroups(0),
         this.cuerpos[this.cuerpoDePieza.get(apoyoDe(p.uid).otro)!]!.cuerpo,
@@ -471,6 +475,7 @@ export class SimulacionVehiculo {
         amort: amortiguamientoNsm(par.rigidezNm, masaPorRueda, AMORTIGUAMIENTO_RELATIVO),
         mu: par.agarreMu,
         masaRuedaKg: masaPorRueda,
+        masaPropiaKg: par.masaKg,
         compresionReposo: reposo,
         delantera: delanteras.has(p.uid),
         compresion: reposo,
@@ -520,6 +525,7 @@ export class SimulacionVehiculo {
     this.velAnterior.set(0, 0, 0);
     this.aceleracionG = 0;
     this.limitesPaso = [];
+    this.usoPaso = new Map();
     this.limitesAvisados = new Set();
     this.aire = [];
     this.armarVehiculo();
@@ -584,6 +590,11 @@ export class SimulacionVehiculo {
     }
     const parTrenDe = (uid: Uid) => tren?.parRuedaNm.get(uid) ?? 0;
     const patinan: LimiteFisica[] = [];
+    const uso = new Map<Uid, number>();
+    const sumarUso = (uid: Uid, x: number) => {
+      if (Number.isFinite(x) && x > 0) uso.set(uid, Math.max(uso.get(uid) ?? 0, x));
+    };
+    for (const u of tren?.usoCapacidad ?? []) sumarUso(u.uid, u.uso);
 
     const velChasis = aVec(chasis.linvel());
     const rapidezChasis = velChasis.length();
@@ -674,7 +685,7 @@ export class SimulacionVehiculo {
         r.compresion = compresion;
       } else {
         // En el aire la rueda gira con el motor y se frena sola; el resorte se estira.
-        const inercia = 0.5 * 15 * r.radio * r.radio;
+        const inercia = 0.5 * r.masaPropiaKg * r.radio * r.radio;
         const mando = Math.max(-1, Math.min(1, acel));
         const parMotor = mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax ? Math.abs(mando) * Math.min(par / n, 1e9) : 0;
         if (parMotor > 0) r.omega += ((Math.sign(mando) * parMotor) / inercia) * dt;
@@ -724,6 +735,8 @@ export class SimulacionVehiculo {
         dt,
         rodadura: COEF_RODADURA,
       });
+      // Uso del agarre de esta rueda: lo que pide el motor sobre lo que deja μ × carga (D-35). Pasa de 1 si patina.
+      if (Math.abs(traccionPedida) > 1 && c.carga > 0) sumarUso(r.uid, Math.abs(traccionPedida) / (r.mu * c.friccion * c.carga));
       salida.traccionN = f.traccionN;
       r.parNm = Math.abs(f.traccionN) * r.radio;
       salida.frenoN = f.frenoN;
@@ -757,6 +770,7 @@ export class SimulacionVehiculo {
 
     // Telemetría del tren: lo que limita y lo que se detuvo. Un aviso sale una vez, cuando el límite empieza.
     this.limitesPaso = [...(tren?.limites ?? []), ...patinan];
+    this.usoPaso = uso;
     this.sinCombustiblePaso = tren?.sinCombustible ?? [];
     this.sinCaminoPaso = tren?.sinCamino ?? [];
     const claves = new Set(this.limitesPaso.map((l) => `${l.tipo}:${l.uid}`));
@@ -857,7 +871,7 @@ export class SimulacionVehiculo {
   private calcularInerciaDeControl(dc: DatosCohete): void {
     const piezas = this.grafo.piezas.flatMap((p) => {
       const d = this.def(p.tipo);
-      return d ? [{ m: masaKg(d, p), r: centroDePieza(d, p) }] : [];
+      return d ? [{ m: masaPiezaKg(d, p), r: centroDePieza(d, p) }] : [];
     });
     const masa = piezas.reduce((s, x) => s + x.m, 0);
     if (masa <= 0) return;
@@ -1065,10 +1079,11 @@ export class SimulacionVehiculo {
   private telemetria(ms: number): Telemetria {
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     if (!chasis) return { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: ms };
-    const tren: Pick<Telemetria, 'limites' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco'> = {};
+    const tren: Pick<Telemetria, 'limites' | 'usoCapacidad' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco'> = {};
     if (this.actuadores) tren.actuadores = this.actuadores.estados(PASO_FISICA_S);
     if (this.escenario.banco) tren.ejesBanco = this.ejesBanco();
     if (this.limitesPaso.length > 0) tren.limites = this.limitesPaso.map((l) => ({ ...l }));
+    if (this.usoPaso.size > 0) tren.usoCapacidad = [...this.usoPaso].map(([uid, uso]) => ({ uid, uso }));
     if (this.plan) {
       tren.sinCombustible = [...this.sinCombustiblePaso];
       tren.sinCamino = [...this.sinCaminoPaso];

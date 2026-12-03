@@ -77,6 +77,11 @@ export interface SalidaTren {
   implicito: { parNm: number; potenciaW: number; omegaMaxRadS: number };
   motores: SalidaMotorTren[];
   limites: LimiteTren[];
+  /**
+   * Cuánto de lo que aguanta usa cada pieza de los caminos en este paso (D-31, D-35): par que le toca ÷ par que aguanta. Pasa de 1 cuando el motor se
+   * ahoga (la pieza limita al motor a lo que aguanta). No lleva las piezas cuya capacidad no se puede calcular (sin material) ni las que no cargan nada.
+   */
+  usoCapacidad: { uid: Uid; uso: number }[];
   sinCombustible: Uid[];
   sinCamino: Uid[];
 }
@@ -223,6 +228,11 @@ export function calcularTren(plan: PlanTren, entrada: EntradaTren): SalidaTren {
   // 3. Cada motor baja a lo que aguanta la pieza más débil de sus caminos (D-17: limita, no rompe).
   const limites = new Map<Uid, LimiteTren>();
   const motores: SalidaMotorTren[] = [];
+  const usoCapacidad: { uid: Uid; uso: number }[] = [];
+  for (const [uid, c] of carga) {
+    const cap = plan.capacidadNm.get(uid) ?? Infinity;
+    if (c > 0 && Number.isFinite(cap) && cap > 0) usoCapacidad.push({ uid, uso: c / cap });
+  }
   for (const m of plan.motores) {
     const t = parMotor.get(m.uid) ?? 0;
     let permitido = 1;
@@ -241,5 +251,5 @@ export function calcularTren(plan: PlanTren, entrada: EntradaTren): SalidaTren {
     const dir = signo(entrada.acelerador[m.uid] ?? 0);
     for (const r of m.ramas) parRuedaNm.set(r.rueda, (parRuedaNm.get(r.rueda) ?? 0) + (dir * t * permitido * r.ganancia) / m.ramas.length);
   }
-  return { parRuedaNm, implicito, motores, limites: [...limites.values()], sinCombustible, sinCamino };
+  return { parRuedaNm, implicito, motores, limites: [...limites.values()], usoCapacidad, sinCombustible, sinCamino };
 }

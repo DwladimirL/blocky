@@ -8,10 +8,10 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { esMotorCilindros, esTanque, litrosIniciales } from '../energia/combustible';
 import { consumidoresConFuente, gruposPorCable } from '../energia/red';
 import { areaFrontalM2, COEF_ARRASTRE, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
-import { parametrosDeRueda } from '../fisica/ruedas';
+import { masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
 import { calcularTren, planTren } from '../fisica/tren-motriz';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
+import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 
 export const CLAVES_TREN = ['parRueda', 'aceleracion'] as const;
 export type ClaveTren = (typeof CLAVES_TREN)[number];
@@ -198,7 +198,7 @@ export function cifrasTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren
   const parRueda = cifra('parRueda', parNm);
 
   const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
-  const masa = grafo.piezas.reduce((s, p) => s + (def(p.tipo) ? masaKg(def(p.tipo)!, p) : 0), 0);
+  const masa = grafo.piezas.reduce((s, p) => s + (def(p.tipo) ? masaPiezaKg(def(p.tipo)!, p) : 0), 0);
   if (ruedas.length === 0 || masa <= 0) return { parRueda, aceleracion: cifra('aceleracion', null, ruedas.length === 0 ? 'no hay ruedas' : 'no hay piezas') };
   const radio = a.radioM ?? Math.min(...ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.radioM ?? 0.3));
   const mu = Math.min(...ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.agarreMu ?? 1));
