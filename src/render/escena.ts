@@ -17,6 +17,7 @@ import {
   LineSegments,
   Mesh,
   MeshBasicMaterial,
+  OctahedronGeometry,
   MeshToonMaterial,
   PerspectiveCamera,
   Plane,
@@ -42,7 +43,7 @@ import type { Uid, Vec3 } from '../contratos/comunes';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, colliderEscalado, cuaternionDe } from '../vehiculo/geometria';
+import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
 
 function token(nombre: string, porDefecto: string): string {
@@ -81,6 +82,8 @@ function geometriaDe(c: FormaCollider): Geo {
 
 /** La malla de una pieza: toda forma nueva sale de una forma base con parámetros (`piezas-parametricas`). */
 function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo {
+  const esculpida = def ? esculpidaDe(def, p) : null;
+  if (esculpida) return esculpida.malla();
   if (def && esParametrica(def)) return geometriaForma(def, parametrosEfectivos(def, p.parametros));
   return geometriaDe(def ? colliderEscalado(def, p) : { tipo: 'caja', medidas: [0.5, 0.5, 0.5] });
 }
@@ -99,6 +102,8 @@ export class Escena {
   private fantasma = new Group();
   private marcadores = new Group();
   private cables = new Group();
+  /** Puntos de control, marcas de arista y el hueco elegido de la herramienta de esculpir. */
+  private controles = new Group();
   private mundo = new Group();
   private rejilla: GridHelper;
   private raycaster = new Raycaster();
@@ -159,7 +164,7 @@ export class Escena {
 
     this.rejilla = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejilla.position.y = 0.002;
-    this.scene.add(this.mundo, this.rejilla, this.grupoTaller, this.grupoManejo, this.fantasma, this.marcadores, this.cables);
+    this.scene.add(this.mundo, this.rejilla, this.grupoTaller, this.grupoManejo, this.fantasma, this.marcadores, this.cables, this.controles);
 
     lienzo.addEventListener('webglcontextlost', (e) => e.preventDefault());
     lienzo.addEventListener('webglcontextrestored', () => {
@@ -190,7 +195,19 @@ export class Escena {
     this.aplicarReserva();
   }
 
+  private reservaCongelada = false;
+
+  /**
+   * Mientras se arrastra un punto de control, la vista no se corre aunque aparezca la vista previa o cambie el panel: el punto que el
+   * dedo lleva no debe saltar de lugar. Al soltar (`false`) se aplica lo que se acumuló.
+   */
+  congelarReserva(si: boolean): void {
+    this.reservaCongelada = si;
+    if (!si) this.aplicarReserva();
+  }
+
   private aplicarReserva(): void {
+    if (this.reservaCongelada) return;
     const w = this.lienzo.clientWidth || window.innerWidth;
     const h = this.lienzo.clientHeight || window.innerHeight;
     // La vista previa ya no va arriba (va abajo, sobre el panel): arriba solo se reserva la barra. Abajo, lo que tape más.
@@ -283,7 +300,21 @@ export class Escena {
         const d = def(pieza.tipo);
         return d ? [{ def: d, pieza }] : [];
       });
-      this.grupoTaller.add(this.contornoSoldado(contornoSoldadura(partes)));
+      const segmentos = contornoSoldadura(partes);
+      // Una pieza esculpida dentro de una soldadura aporta sus propias aristas (no tiene las caras de la caja base).
+      for (const { def: d, pieza } of partes) {
+        const esculpida = esculpidaDe(d, pieza);
+        if (!esculpida) continue;
+        const aristas = new EdgesGeometry(esculpida.malla(), 30);
+        const pos = aristas.getAttribute('position');
+        const q = cuaternionDe(pieza.rotacion);
+        for (let i = 0; i < pos.count; i++) {
+          const v = new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyQuaternion(q).add(new Vector3(...pieza.posicion));
+          segmentos.push(v.x, v.y, v.z);
+        }
+        aristas.dispose();
+      }
+      this.grupoTaller.add(this.contornoSoldado(segmentos));
     }
     // Cables: una línea de la fuente al consumidor, por arriba.
     for (const c of grafo.cables) {
@@ -331,6 +362,45 @@ export class Escena {
       m.position.copy(elegido);
       this.marcadores.add(m);
     }
+  }
+
+  /**
+   * Los puntos de control de la pieza que se esculpe (esferas; el elegido, más grande y blanco), las marcas del medio de cada arista
+   * (cuando se está sumando un punto) y el hueco elegido como cuadrícula de alambre. Todo en el marco del vehículo; `null` lo quita.
+   * Se dibujan por encima de la malla para que se puedan tocar desde cualquier lado.
+   */
+  mostrarControles(c: { puntos: { posicion: Vec3; elegido: boolean }[]; marcas: Vec3[]; hueco: number[] | null } | null): void {
+    this.vaciar(this.controles);
+    if (!c) return;
+    const poner = (m: Mesh | LineSegments) => {
+      m.renderOrder = 10;
+      this.controles.add(m);
+    };
+    for (const p of c.puntos) {
+      const m = new Mesh(new SphereGeometry(p.elegido ? 0.07 : 0.045, 14, 10), new MeshBasicMaterial({ color: p.elegido ? new Color('#ffffff') : this.colores.contorno!, depthTest: false }));
+      m.position.set(...p.posicion);
+      m.userData.control = true;
+      poner(m);
+    }
+    for (const q of c.marcas) {
+      const m = new Mesh(new OctahedronGeometry(0.05), new MeshBasicMaterial({ color: this.colores.bateria!, depthTest: false }));
+      m.position.set(...q);
+      poner(m);
+    }
+    if (c.hueco && c.hueco.length) {
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new Float32BufferAttribute(c.hueco, 3));
+      poner(new LineSegments(geo, new LineBasicMaterial({ color: this.colores.bateria!, depthTest: false })));
+    }
+  }
+
+  /** Dónde cae, en el marco del vehículo, el punto de la pantalla (x, y) sobre el plano que mira a la cámara y pasa por `por`. Para arrastrar un punto. */
+  puntoEnPlanoCamara(x: number, y: number, por: Vec3): Vec3 | null {
+    this.raycaster.setFromCamera(this.ndc(x, y), this.camaraTaller);
+    const normal = this.camaraTaller.getWorldDirection(new Vector3());
+    const plano = new Plane().setFromNormalAndCoplanarPoint(normal, new Vector3(...por));
+    const p = this.raycaster.ray.intersectPlane(plano, new Vector3());
+    return p ? [p.x, p.y, p.z] : null;
   }
 
   centrarOrbita(grafo: GrafoVehiculo, def: BuscarDef): void {
@@ -395,6 +465,7 @@ export class Escena {
     this.rejilla.visible = false;
     this.vaciar(this.fantasma);
     this.vaciar(this.marcadores);
+    this.vaciar(this.controles);
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     for (const p of grafo.piezas) {
@@ -458,6 +529,7 @@ export class Escena {
     try {
       this.vaciar(this.fantasma);
       this.vaciar(this.marcadores);
+      this.vaciar(this.controles);
       this.renderer.render(this.scene, this.camaraTaller);
       const c = document.createElement('canvas');
       c.width = ancho;

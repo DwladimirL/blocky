@@ -3,13 +3,18 @@ import { Vector3 } from 'three';
 import type { CambioStat, ClaveStat, CifraStat, DiferenciaStats, HojaStats, MejorSi, Sentido } from '../contratos/stats';
 import { CLAVES_STAT } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { esMotorCilindros } from '../energia/combustible';
 import { consumidoresConFuente } from '../energia/red';
 import { areaFrontalM2, COEF_ARRASTRE, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
-import { parametrosDeRueda } from '../fisica/ruedas';
+import { centroDePieza, parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
 import { cifrasCarro } from './carro';
 import { cifrasCohete, empujeEfectivoN } from './cohete';
+import type { ClaveMotor } from './motor';
+import { cifrasMotor } from './motor';
+import type { ClaveTren } from './tren';
+import { aporteTren, CLAVES_TREN, cifrasTren, velocidadConParTopeMs } from './tren';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
@@ -22,8 +27,8 @@ interface Plantilla {
   decimales: number;
 }
 
-/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro` y las dos del cohete (`tiempoEmpuje`, `altitudMax`) de `./cohete`: no tienen plantilla aquí. */
-type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro' | 'tiempoEmpuje' | 'altitudMax'>;
+/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro` las dos del cohete (`tiempoEmpuje`, `altitudMax`) de `./cohete` las siete del motor de cilindros de `./motor` y las dos del tren motriz de `./tren`: no tienen plantilla aquí. */
+type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro' | 'tiempoEmpuje' | 'altitudMax' | ClaveMotor | ClaveTren>;
 
 const PLANTILLAS: Record<ClaveConPlantilla, Plantilla> = {
   masa: { nombre: 'Masa', unidad: 'kg', queLaMueve: 'Sube con cada pieza y con la densidad; baja al quitar piezas o usar materiales ligeros.', mejorSi: 'baja', decimales: 0 },
@@ -70,7 +75,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
     if (!d) continue;
     const m = masaKg(d, p);
     masa += m;
-    com.addScaledVector(new Vector3(...p.posicion), m);
+    com.addScaledVector(centroDePieza(d, p), m);
   }
   const caja = cajaVehiculo(grafo, def);
   const hoja = { ...cifrasCarro(grafo, def) } as HojaStats;
@@ -122,15 +127,25 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
         : cifra('autonomia', (capacidad / Math.min(consumo, produccion)) * 60);
 
   const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
-  if (motoresConEnergia.length === 0) hoja.velocidadMax = cifra('velocidadMax', null, hoja.potencia.motivo ?? 'sin motor con energía');
-  else if (ruedas.length === 0) hoja.velocidadMax = cifra('velocidadMax', null, 'no hay ruedas');
+  // Los motores de cilindros (D-30, D-32) suman su potencia si tienen combustible y camino a las ruedas; su tope de giro baja con la relación de las cajas.
+  const tren = aporteTren(grafo, def);
+  if (motoresConEnergia.length === 0 && tren.motores === 0) {
+    const motivoTren = motores.length === 0 && tren.motivo !== 'no hay motor de cilindros' ? tren.motivo : undefined;
+    hoja.velocidadMax = cifra('velocidadMax', null, motivoTren ?? hoja.potencia.motivo ?? 'sin motor con energía');
+  } else if (ruedas.length === 0) hoja.velocidadMax = cifra('velocidadMax', null, 'no hay ruedas');
   else {
-    const util = consumo > produccion ? potencia * (produccion / consumo) : potencia;
+    const util = (consumo > produccion ? potencia * (produccion / consumo) : potencia) + tren.potenciaW;
     const cdA = COEF_ARRASTRE * areaFrontalM2(caja);
     let v = velocidadEquilibrio(util, masa, cdA);
     const radio = Math.min(...ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.radioM ?? 0.3));
+    // Con motores de cilindros, a media velocidad manda el tope de par, no la potencia: se resuelve con la fuerza en la rueda.
+    if (tren.motores > 0) {
+      const parElectrico = motoresConEnergia.reduce((s, p) => s + (stat(def, p.tipo, 'par') ?? 0), 0);
+      v = Math.min(v, velocidadConParTopeMs({ masaKg: masa, parNm: tren.parNm + parElectrico, potenciaW: util, radioM: tren.radioM ?? radio, cdA }));
+    }
     const rpm = Math.min(...motoresConEnergia.map((m) => stat(def, m.tipo, 'rpmMax') ?? Infinity));
     if (Number.isFinite(rpm)) v = Math.min(v, ((rpm * 2 * Math.PI) / 60) * radio);
+    if (Number.isFinite(tren.omegaRuedaMaxRadS)) v = Math.min(v, tren.omegaRuedaMaxRadS * radio);
     hoja.velocidadMax = cifra('velocidadMax', v * 3.6);
   }
 
@@ -146,10 +161,17 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   const cohete = cifrasCohete(grafo, def);
   hoja.tiempoEmpuje = { ...cohete.tiempoEmpuje, clave: 'tiempoEmpuje', mejorSi: 'sube' };
   hoja.altitudMax = { ...cohete.altitudMax, clave: 'altitudMax', mejorSi: 'sube' };
+  // Las siete cifras del motor de cilindros (D-33): cada motor se calcula con la configuración que guarda su pieza (`motor`) o, si no la trae, con la de su definición.
+  const configs = Object.fromEntries(grafo.piezas.filter((p) => p.motor).map((p) => [p.uid, p.motor!]));
+  Object.assign(hoja, cifrasMotor(grafo, def, { configs }));
+  // Las dos cifras del tren motriz (D-34): par en las ruedas y 0 a 30 km/h, con las mismas configuraciones; sin motor de cilindros salen «—» con su motivo y el panel las oculta.
+  const conCilindros = grafo.piezas.some((p) => esMotorCilindros(p.tipo, def));
+  const t = cifrasTren(grafo, def, { configs });
+  for (const k of CLAVES_TREN) hoja[k] = conCilindros ? t[k] : { ...t[k], valor: null, motivo: 'no hay motor de cilindros' };
   return hoja;
 }
 
-function sentidoDe(a: number | null, b: number | null): Sentido {
+export function sentidoDe(a: number | null, b: number | null): Sentido {
   if (a === null && b !== null) return 'aparece';
   if (a !== null && b === null) return 'desaparece';
   if (a === null || b === null) return 'igual';
@@ -160,7 +182,7 @@ function sentidoDe(a: number | null, b: number | null): Sentido {
 /** Cifras donde «—» quiere decir «no se puede calcular» (sin freno, sin dirección), no «cero»: perderlas nunca es una mejora. */
 const CLAVES_SIN_DATO_ES_PEOR: ReadonlySet<ClaveStat> = new Set<ClaveStat>(['distanciaFrenado', 'radioGiro']);
 
-function esMejorDe(s: Sentido, mejorSi: MejorSi, clave?: ClaveStat): boolean | null {
+export function esMejorDe(s: Sentido, mejorSi: MejorSi, clave?: ClaveStat): boolean | null {
   if (mejorSi === 'neutro' || s === 'igual') return null;
   if (clave && CLAVES_SIN_DATO_ES_PEOR.has(clave)) {
     if (s === 'aparece') return true;

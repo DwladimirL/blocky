@@ -52,32 +52,32 @@
         },
         "tocaCifras": [
           {
-            "l": 185.0390625,
-            "r": 257.6015625,
+            "l": 185.1796875,
+            "r": 257.7421875,
             "sw": 73,
             "cw": 73
           },
           {
-            "l": 273.6015625,
-            "r": 367.6171875,
+            "l": 273.7421875,
+            "r": 367.4765625,
             "sw": 94,
             "cw": 94
           },
           {
-            "l": 383.6171875,
-            "r": 456.1796875,
+            "l": 383.4765625,
+            "r": 456.0390625,
             "sw": 73,
             "cw": 73
           },
           {
-            "l": 472.1796875,
-            "r": 678.2890625,
+            "l": 472.0390625,
+            "r": 678.1484375,
             "sw": 206,
             "cw": 206
           },
           {
-            "l": 694.2890625,
-            "r": 948.1015625,
+            "l": 694.1484375,
+            "r": 947.9609375,
             "sw": 254,
             "cw": 254
           }
@@ -85,30 +85,33 @@
         "vuelo": false
       },
       "hudRect": {
-        "x": 173.0390625,
+        "x": 173.1796875,
         "y": 60,
-        "w": 933.921875,
+        "w": 933.640625,
         "h": 60,
-        "l": 173.0390625,
-        "r": 1106.9609375,
+        "l": 173.1796875,
+        "r": 1106.8203125,
         "t": 60,
         "b": 120
       },
       "hudVuelo": {
-        "texto": "Altitud 1.234 m Velocidad vertical 48,3 m/s Empuje / peso ≈1,80 × Energía restante 380 Wh · 76 %",
-        "manejo": "Velocidad 312 km/h Tiempo de empuje ≈41 s Altitud máxima estimada ≈18.731 m Fluidez 58 FPS",
+        "texto": "Altitud 1.234 m Velocidad vertical 48,3 m/s Inclinación — ° sin lectura de inclinación Empuje / peso ≈1,80 × Alcanzada 1.234 m Si vuela recto — sin estimación Energía restante 380 Wh · 76 %",
+        "manejo": "Velocidad 312 km/h Tiempo de empuje ≈41 s Fluidez 58 FPS",
         "rect": {
-          "l": 328.953125,
-          "r": 951.046875,
+          "l": 329.25,
+          "r": 950.75,
           "t": 60,
-          "b": 201
+          "b": 242
         },
         "barra": "76%",
         "titulos": [
           "Sube mientras el empuje supera al peso; baja si el empuje cae o se acaba la energía.",
           "Velocidad vertical. Sube con más empuje que peso; es negativa cuando el vehículo cae y se frena con el arrastre del aire.",
+          "Sube al cabecear o guiñar el empuje; baja al enderezar con el cabeceo contrario o con aletas más grandes. Inclinado, la altitud que alcanzas es menor.",
           "Empuje / peso. Sube con más empuje; baja con más masa. Más de 1 despega en vertical.",
           "Estimada con fórmulas, sin simular",
+          "Altitud alcanzada. Sube cuando pasas tu punto más alto de esta prueba; no baja hasta que reinicias. Inclinarte la deja por debajo de la estimada.",
+          "Altitud máxima si vuela recto. Supone que el cohete sube derecho: inclinarse la baja.",
           "Energía restante. Baja con el empuje que gasta cada propulsor; sube con baterías de más capacidad."
         ],
         "fuera": [],
@@ -193,32 +196,32 @@
         },
         "tocaCifras": [
           {
-            "l": 22.421875,
-            "r": 73.734375,
+            "l": 103.9140625,
+            "r": 155.2265625,
             "sw": 51,
             "cw": 51
           },
           {
-            "l": 98.59375,
-            "r": 164.40625,
+            "l": 96.7578125,
+            "r": 162.3671875,
             "sw": 66,
             "cw": 66
           },
           {
-            "l": 189.28125,
-            "r": 236.703125,
-            "sw": 47,
-            "cw": 47
+            "l": 105.6328125,
+            "r": 153.4921875,
+            "sw": 48,
+            "cw": 48
           },
           {
-            "l": 43.515625,
-            "r": 99.171875,
-            "sw": 56,
-            "cw": 56
+            "l": 100.4921875,
+            "r": 158.6484375,
+            "sw": 58,
+            "cw": 58
           },
           {
-            "l": 166.21875,
-            "r": 215.609375,
+            "l": 105.0234375,
+            "r": 154.1171875,
             "sw": 49,
             "cw": 49
           }
@@ -226,30 +229,33 @@
         "vuelo": false
       },
       "hudRect": {
-        "x": 8,
+        "x": 84.5703125,
         "y": 52,
-        "w": 374,
-        "h": 72.375,
-        "l": 8,
-        "r": 382,
+        "w": 220.859375,
+        "h": 174.9375,
+        "l": 84.5703125,
+        "r": 305.4296875,
         "t": 52,
-        "b": 124.375
+        "b": 226.9375
       },
       "hudVuelo": {
-        "texto": "Altitud 1.234 m Vel. vertical 48,3 m/s Empuje/peso ≈1,80 × Energía 380 Wh · 76 %",
-        "manejo": "Velocidad 312 km/h T. empuje ≈41 s Alt. máx. ≈18.731 m Fluidez 58 FPS",
+        "texto": "Altitud 1.234 m Vel. vertical 48,3 m/s Inclinación — ° sin lectura de inclinación Empuje/peso ≈1,80 × Alcanzada 1.234 m Si vuela recto — sin estimación Energía 380 Wh · 76 %",
+        "manejo": "Velocidad 312 km/h T. empuje ≈41 s Fluidez 58 FPS",
         "rect": {
           "l": 8,
           "r": 382,
           "t": 52,
-          "b": 192.5625
+          "b": 233.5625
         },
         "barra": "76%",
         "titulos": [
           "Sube mientras el empuje supera al peso; baja si el empuje cae o se acaba la energía.",
           "Velocidad vertical. Sube con más empuje que peso; es negativa cuando el vehículo cae y se frena con el arrastre del aire.",
+          "Sube al cabecear o guiñar el empuje; baja al enderezar con el cabeceo contrario o con aletas más grandes. Inclinado, la altitud que alcanzas es menor.",
           "Empuje / peso. Sube con más empuje; baja con más masa. Más de 1 despega en vertical.",
           "Estimada con fórmulas, sin simular",
+          "Altitud alcanzada. Sube cuando pasas tu punto más alto de esta prueba; no baja hasta que reinicias. Inclinarte la deja por debajo de la estimada.",
+          "Altitud máxima si vuela recto. Supone que el cohete sube derecho: inclinarse la baja.",
           "Energía restante. Baja con el empuje que gasta cada propulsor; sube con baterías de más capacidad."
         ],
         "fuera": [],
@@ -308,32 +314,32 @@
         },
         "tocaCifras": [
           {
-            "l": 185.0390625,
-            "r": 257.6015625,
+            "l": 185.1796875,
+            "r": 257.7421875,
             "sw": 73,
             "cw": 73
           },
           {
-            "l": 273.6015625,
-            "r": 367.6171875,
+            "l": 273.7421875,
+            "r": 367.4765625,
             "sw": 94,
             "cw": 94
           },
           {
-            "l": 383.6171875,
-            "r": 456.1796875,
+            "l": 383.4765625,
+            "r": 456.0390625,
             "sw": 73,
             "cw": 73
           },
           {
-            "l": 472.1796875,
-            "r": 678.2890625,
+            "l": 472.0390625,
+            "r": 678.1484375,
             "sw": 206,
             "cw": 206
           },
           {
-            "l": 694.2890625,
-            "r": 948.1015625,
+            "l": 694.1484375,
+            "r": 947.9609375,
             "sw": 254,
             "cw": 254
           }
@@ -341,30 +347,33 @@
         "vuelo": false
       },
       "hudRect": {
-        "x": 173.0390625,
+        "x": 173.1796875,
         "y": 60,
-        "w": 933.921875,
+        "w": 933.640625,
         "h": 60,
-        "l": 173.0390625,
-        "r": 1106.9609375,
+        "l": 173.1796875,
+        "r": 1106.8203125,
         "t": 60,
         "b": 120
       },
       "hudVuelo": {
-        "texto": "Altitud 1.234 m Velocidad vertical 48,3 m/s Empuje / peso ≈1,80 × Energía restante 380 Wh · 76 %",
-        "manejo": "Velocidad 312 km/h Tiempo de empuje ≈41 s Altitud máxima estimada ≈18.731 m Fluidez 58 FPS",
+        "texto": "Altitud 1.234 m Velocidad vertical 48,3 m/s Inclinación — ° sin lectura de inclinación Empuje / peso ≈1,80 × Alcanzada 1.234 m Si vuela recto — sin estimación Energía restante 380 Wh · 76 %",
+        "manejo": "Velocidad 312 km/h Tiempo de empuje ≈41 s Fluidez 58 FPS",
         "rect": {
-          "l": 328.953125,
-          "r": 951.046875,
+          "l": 329.25,
+          "r": 950.75,
           "t": 60,
-          "b": 201
+          "b": 242
         },
         "barra": "76%",
         "titulos": [
           "Sube mientras el empuje supera al peso; baja si el empuje cae o se acaba la energía.",
           "Velocidad vertical. Sube con más empuje que peso; es negativa cuando el vehículo cae y se frena con el arrastre del aire.",
+          "Sube al cabecear o guiñar el empuje; baja al enderezar con el cabeceo contrario o con aletas más grandes. Inclinado, la altitud que alcanzas es menor.",
           "Empuje / peso. Sube con más empuje; baja con más masa. Más de 1 despega en vertical.",
           "Estimada con fórmulas, sin simular",
+          "Altitud alcanzada. Sube cuando pasas tu punto más alto de esta prueba; no baja hasta que reinicias. Inclinarte la deja por debajo de la estimada.",
+          "Altitud máxima si vuela recto. Supone que el cohete sube derecho: inclinarse la baja.",
           "Energía restante. Baja con el empuje que gasta cada propulsor; sube con baterías de más capacidad."
         ],
         "fuera": [],
@@ -449,32 +458,32 @@
         },
         "tocaCifras": [
           {
-            "l": 22.578125,
-            "r": 73.890625,
+            "l": 103.9140625,
+            "r": 155.2265625,
             "sw": 51,
             "cw": 51
           },
           {
-            "l": 99.046875,
-            "r": 164.859375,
+            "l": 96.7578125,
+            "r": 162.3671875,
             "sw": 66,
             "cw": 66
           },
           {
-            "l": 190.03125,
-            "r": 236.5625,
-            "sw": 47,
-            "cw": 47
+            "l": 105.6328125,
+            "r": 153.4921875,
+            "sw": 48,
+            "cw": 48
           },
           {
-            "l": 43.515625,
-            "r": 99.171875,
-            "sw": 56,
-            "cw": 56
+            "l": 100.4921875,
+            "r": 158.6484375,
+            "sw": 58,
+            "cw": 58
           },
           {
-            "l": 166.21875,
-            "r": 215.609375,
+            "l": 105.0234375,
+            "r": 154.1171875,
             "sw": 49,
             "cw": 49
           }
@@ -482,30 +491,33 @@
         "vuelo": false
       },
       "hudRect": {
-        "x": 8,
+        "x": 84.5703125,
         "y": 52,
-        "w": 374,
-        "h": 72.375,
-        "l": 8,
-        "r": 382,
+        "w": 220.859375,
+        "h": 174.9375,
+        "l": 84.5703125,
+        "r": 305.4296875,
         "t": 52,
-        "b": 124.375
+        "b": 226.9375
       },
       "hudVuelo": {
-        "texto": "Altitud 1.234 m Vel. vertical 48,3 m/s Empuje/peso ≈1,80 × Energía 380 Wh · 76 %",
-        "manejo": "Velocidad 312 km/h T. empuje ≈41 s Alt. máx. ≈18.731 m Fluidez 58 FPS",
+        "texto": "Altitud 1.234 m Vel. vertical 48,3 m/s Inclinación — ° sin lectura de inclinación Empuje/peso ≈1,80 × Alcanzada 1.234 m Si vuela recto — sin estimación Energía 380 Wh · 76 %",
+        "manejo": "Velocidad 312 km/h T. empuje ≈41 s Fluidez 58 FPS",
         "rect": {
           "l": 8,
           "r": 382,
           "t": 52,
-          "b": 192.5625
+          "b": 233.5625
         },
         "barra": "76%",
         "titulos": [
           "Sube mientras el empuje supera al peso; baja si el empuje cae o se acaba la energía.",
           "Velocidad vertical. Sube con más empuje que peso; es negativa cuando el vehículo cae y se frena con el arrastre del aire.",
+          "Sube al cabecear o guiñar el empuje; baja al enderezar con el cabeceo contrario o con aletas más grandes. Inclinado, la altitud que alcanzas es menor.",
           "Empuje / peso. Sube con más empuje; baja con más masa. Más de 1 despega en vertical.",
           "Estimada con fórmulas, sin simular",
+          "Altitud alcanzada. Sube cuando pasas tu punto más alto de esta prueba; no baja hasta que reinicias. Inclinarte la deja por debajo de la estimada.",
+          "Altitud máxima si vuela recto. Supone que el cohete sube derecho: inclinarse la baja.",
           "Energía restante. Baja con el empuje que gasta cada propulsor; sube con baterías de más capacidad."
         ],
         "fuera": [],

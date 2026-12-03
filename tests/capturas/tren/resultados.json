@@ -1,0 +1,43 @@
+{
+  "laptop": {
+    "2Motor": {
+      "velocidadMaxEstimadaKmh": 195.7,
+      "masaKg": 1022,
+      "alturaMaxM": 6.57,
+      "velocidadMaxKmh": 29.8,
+      "relojS": 10.7,
+      "limitesVistos": 0,
+      "pasosConMotorSinCombustible": 0
+    },
+    "1Motor": {
+      "velocidadMaxEstimadaKmh": 140.1,
+      "masaKg": 951,
+      "alturaMaxM": 3.87,
+      "velocidadMaxKmh": 18.2,
+      "relojS": 25.2,
+      "limitesVistos": 0,
+      "pasosConMotorSinCombustible": 0
+    }
+  },
+  "telefono": {
+    "2Motor": {
+      "velocidadMaxEstimadaKmh": 195.7,
+      "masaKg": 1022,
+      "alturaMaxM": 6.58,
+      "velocidadMaxKmh": 25.4,
+      "relojS": 6.8,
+      "limitesVistos": 0,
+      "pasosConMotorSinCombustible": 0
+    },
+    "1Motor": {
+      "velocidadMaxEstimadaKmh": 140.1,
+      "masaKg": 951,
+      "alturaMaxM": 3.05,
+      "velocidadMaxKmh": 17.2,
+      "relojS": 25.2,
+      "limitesVistos": 0,
+      "pasosConMotorSinCombustible": 0
+    }
+  },
+  "errores": []
+}

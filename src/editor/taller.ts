@@ -1,29 +1,40 @@
 // Nodo `editor-construccion`: el taller. Coloca, quita, cablea y deshace sobre el grafo de `modelo-vehiculo`,
 // con la pieza candidata bajo el cursor o el dedo. En táctil, un toque corto no se confunde con girar la cámara.
-import type { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import type { CambioForma } from '../catalogo/parametricas/forma';
+import { PASO_LIBRE_M, PASO_PUNTO_M, textoChoque } from '../catalogo/parametricas/esculpido';
 import { esParametrica, parametrosEfectivos, parametrosPorDefecto, rangosDe } from '../catalogo/parametricas/forma';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { AccionesEntrada, BotonEntrada } from '../contratos/entrada';
-import type { DiferenciaStats } from '../contratos/stats';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { CambioStat, DiferenciaStats } from '../contratos/stats';
+import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../contratos/vehiculo';
+import { MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
 import { consumidoresConFuente, esConsumidor, esFuente } from '../energia/red';
 import type { Escena } from '../render/escena';
 import { diferenciaGrafos } from '../stats/calculo';
 import type { BuscarDef, PuntoEnVehiculo } from '../vehiculo/geometria';
-import { colliderEscalado, medidasLocales, masaKg, volumenM3 } from '../vehiculo/geometria';
+import { colliderEscalado, cuaternionDe, esculpidaDe, medidasLocales, masaKg, volumenM3 } from '../vehiculo/geometria';
 import type { ModeloVehiculo } from '../vehiculo/modelo';
 import { desoldar, estaSoldada, evaluarSoldadura, miembrosDe, resumenDe, soldar } from '../vehiculo/soldadura';
+import { PanelEsculpir } from '../ui/panel-esculpir';
+import type { EstadoEsculpir, Paso } from '../ui/panel-esculpir';
 import { PanelForma } from '../ui/panel-forma';
 import type { EstadoPanel } from '../ui/panel-forma';
+import { PanelMotor } from '../ui/panel-motor';
+import type { EstadoPanelMotor, MaterialElegido } from '../ui/panel-motor';
+import { material as materialDe } from '../catalogo/materiales';
 import type { Candidata } from './candidata';
 import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres } from './candidata';
+import { aristasConCentro, cambiarHueco, esculpidoActual, moverPunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto } from './esculpir';
+import type { ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
+import type { CambioConfig, CampoCilindro } from './motor';
+import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMaterial, filasDeMotor, fijarNumeroDeCilindros, grafoConMaterial, grafoConMotor, opcionesDeMaterial, puedeElegirMaterial, tipoDeAjuste } from './motor';
 import type { EjeGiro } from './giro';
 import { EJES_GIRO, girarPieza, sumarGiro } from './giro';
 import { candidataLibre } from './libre';
 
-export type Herramienta = { tipo: 'pieza'; id: string } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | null;
+export type Herramienta = { tipo: 'pieza'; id: string } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | null;
 
 export interface VistaPrevia {
   titulo: string;
@@ -69,6 +80,29 @@ export class Taller {
   private seleccion: Uid[] = [];
   private ultimoApunte: { impacto: { pieza: Uid; punto: Vector3; normal: Vector3 } | null; suelo: Vector3 | null } | null = null;
   private readonly panel: PanelForma;
+  private readonly panelEsc: PanelEsculpir;
+  private readonly panelMotor: PanelMotor;
+  // — ajustar (panel del motor y del material, D-31 a D-33) —
+  /** El cilindro del motor que se está ajustando (0 es el primero). */
+  private cilindroSel = 0;
+  /** El motor que se está arrastrando (aún sin aplicar). */
+  private previaMotor: CambioConfig | null = null;
+  /** El material que el cursor o el foco están mirando, y el que un dedo tocó una vez (espera confirmación). */
+  private materialMirado: MaterialElegido | null = null;
+  private materialPendiente: MaterialElegido | null = null;
+  /** La pieza elegida tal como estaba en la última pintada del panel, y las filas ▲▼ de lo último que le cambió (aplicar, deshacer o rehacer). */
+  private piezaVista: PiezaColocada | null = null;
+  private filasUltimas: CambioStat[] | null = null;
+  // — esculpir (`esculpido-piezas`) —
+  private puntoSel: string | null = null;
+  private huecoSel: string | null = null;
+  private modoSumar = false;
+  private paso: Paso = 'grilla';
+  /** Masa y volumen de antes del último gesto, para los ▲▼ del panel. */
+  private referencia: { masaKg: number; volumenM3: number } | null = null;
+  /** El resultado de lo que se está arrastrando (aún sin aplicar). */
+  private previaEsc: ResultadoEsculpir | null = null;
+  private arrastre: { tipo: 'punto'; id: string; pointerId: number; x: number; y: number; movido: boolean; base: GrafoVehiculo; origenMundo: Vec3; desfase: Vec3 } | { tipo: 'marca'; arista: [string, string]; pointerId: number; x: number; y: number; movido: boolean } | null = null;
   private activo = true;
   private ultimoTipoPuntero: string = 'mouse';
   private abajo: { x: number; y: number; t: number; id: number } | null = null;
@@ -94,6 +128,25 @@ export class Taller {
     lienzo.addEventListener('pointerleave', () => {
       if (this.ultimoTipoPuntero === 'mouse') this.limpiarCandidata();
     });
+    // Los puntos de control se agarran antes que la cámara: en la fase de captura del contenedor, para que la órbita no gire con ellos.
+    const contenedor = lienzo.parentElement ?? lienzo;
+    contenedor.addEventListener('pointerdown', (e) => this.alBajarControl(e as PointerEvent), true);
+    contenedor.addEventListener('pointermove', (e) => this.alMoverControl(e as PointerEvent), true);
+    contenedor.addEventListener('pointerup', (e) => this.alSubirControl(e as PointerEvent), true);
+    contenedor.addEventListener('pointercancel', (e) => this.alCancelarControl(e as PointerEvent), true);
+    this.panelEsc = new PanelEsculpir(escena.lienzo.parentElement ?? document.body, {
+      elegirPaso: (p) => ((this.paso = p), this.sincronizarPanel()),
+      alternarSumar: () => ((this.modoSumar = !this.modoSumar), this.sincronizarPanel()),
+      elegirPunto: (id) => ((this.puntoSel = id), (this.modoSumar = false), this.sincronizarPanel()),
+      empujarPunto: (eje, sentido) => this.empujarPunto(eje, sentido),
+      quitarPunto: () => this.quitarPuntoElegido(),
+      sumarHueco: (tipo) => this.sumarHueco(tipo),
+      elegirHueco: (id) => ((this.huecoSel = id), this.sincronizarPanel()),
+      empujarHueco: (campo, sentido) => this.empujarHueco(campo, sentido),
+      ejeHueco: (eje) => this.cambiarHuecoElegido({ eje }),
+      quitarHueco: () => this.quitarHuecoElegido(),
+      restablecer: () => this.restablecerEscultura(),
+    });
     this.panel = new PanelForma(escena.lienzo.parentElement ?? document.body, {
       elegirEje: (e) => this.elegirEje(e),
       girar: (sentido) => (sentido === 1 && this.oyentes.alPulsarAccion ? this.oyentes.alPulsarAccion(ACCION_DE_EJE[this.eje]) : this.girarPor(sentido)),
@@ -105,10 +158,21 @@ export class Taller {
       separar: () => this.separarSeleccion(),
       restablecerForma: () => this.restablecerForma(),
     });
+    this.panelMotor = new PanelMotor(escena.lienzo.parentElement ?? document.body, {
+      fijarCilindros: (n) => this.fijarCilindros(n),
+      elegirCilindro: (i) => ((this.cilindroSel = i), (this.previaMotor = null), this.sincronizarPanel()),
+      previsualizarCampo: (i, campo, valor) => this.previsualizarCampoMotor(i, campo, valor),
+      aplicarCampo: (i, campo, valor) => this.aplicarCampoMotor(i, campo, valor),
+      cancelarPrevia: () => ((this.previaMotor = null), this.sincronizarPanel()),
+      verMaterial: (m) => ((this.materialMirado = m), this.sincronizarPanel()),
+      elegirMaterial: (m, confirmar) => this.elegirMaterial(m, confirmar),
+      aplicarMaterial: () => this.materialPendiente && this.aplicarMaterial(this.materialPendiente),
+    });
     modelo.alCambiar(() => {
       this.versionGrafo++;
       // Una pieza elegida que ya no existe (deshacer, quitar, cargar un plano) deja de estar elegida.
       this.seleccion = this.seleccion.filter((u) => this.modelo.vista.piezas.some((p) => p.uid === u));
+      this.registrarCambioAjuste();
       this.refrescar();
       this.oyentes.alCambiarGrafo(this.modelo.grafo);
       this.sincronizarPanel();
@@ -126,6 +190,8 @@ export class Taller {
     this.indicePunto = -1;
     this.giroCandidata = [0, 0, 0];
     this.seleccion = [];
+    this.reiniciarEsculpir();
+    this.reiniciarAjustar();
     this.ultimoApunte = null;
     this.limpiarCandidata();
     this.oyentes.alCambiarHerramienta(h);
@@ -193,7 +259,7 @@ export class Taller {
     const duro = performance.now() - a.t;
     // Si fue arrastre (girar la cámara) o fue largo, es ambiguo: no se coloca nada.
     if (movido > MOVIMIENTO_TOQUE_PX || duro > DURACION_TOQUE_MS) return;
-    if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar') {
+    if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar') {
       // Elegir piezas no cambia el vehículo: se aplica con el primer toque o clic, también en táctil.
       this.tocarSeleccion(e.clientX, e.clientY);
       return;
@@ -348,7 +414,7 @@ export class Taller {
       return;
     }
     if (h.tipo === 'soldar') return this.soldarSeleccion();
-    if (h.tipo === 'forma') return;
+    if (h.tipo === 'forma' || h.tipo === 'esculpir' || h.tipo === 'ajustar') return;
     if (h.tipo === 'quitar') {
       const uid = this.aQuitar;
       if (!uid) return;
@@ -473,9 +539,11 @@ export class Taller {
 
   private tocarSeleccion(x: number, y: number): void {
     const imp = this.escena.raycastPiezas(x, y);
-    if (this.herramienta?.tipo === 'forma') this.seleccion = imp ? [imp.pieza] : [];
+    if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar') this.seleccion = imp ? [imp.pieza] : [];
     else if (imp) this.seleccion = this.seleccion.includes(imp.pieza) ? this.seleccion.filter((u) => u !== imp.pieza) : [...this.seleccion, imp.pieza];
     this.cancelarPrevia();
+    if (this.herramienta?.tipo === 'esculpir') this.reiniciarEsculpir();
+    if (this.herramienta?.tipo === 'ajustar') this.reiniciarAjustar();
     this.refrescar();
     this.sincronizarPanel();
     this.vistaPreviaSoldar();
@@ -638,15 +706,537 @@ export class Taller {
       };
     }
     this.panel.actualizar(estado);
+    this.panelEsc.actualizar(h === 'esculpir' ? this.estadoEsculpir() : null);
+    this.panelMotor.actualizar(this.estadoAjustar());
+    const sel = this.piezaElegida();
+    this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
+    this.refrescarControles();
     this.reservarPantalla();
   }
 
   /** En teléfono, con el panel abierto, el vehículo se centra en lo que queda libre entre la vista previa y el panel. */
   private reservarPantalla(): void {
     const chico = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
-    const abajo = this.panel.espacioAbajoPx();
+    const abajo = Math.max(this.panel.espacioAbajoPx(), this.panelEsc.espacioAbajoPx(), this.panelMotor.espacioAbajoPx());
     if (!chico || abajo === 0) this.escena.reservarEspacio(0, 0);
     else this.escena.reservarEspacio(150, abajo);
+  }
+
+  // ——— Ajustar: motor de cilindros y material (D-31, D-32, D-33) ———
+
+  private reiniciarAjustar(): void {
+    this.cilindroSel = 0;
+    this.previaMotor = null;
+    this.materialMirado = null;
+    this.materialPendiente = null;
+    this.piezaVista = null;
+    this.filasUltimas = null;
+  }
+
+  /** Guarda qué le cambió a la pieza elegida con lo último que pasó en el modelo (aplicar, deshacer o rehacer): son las filas ▲▼ de «Último cambio». */
+  private registrarCambioAjuste(): void {
+    if (this.herramienta?.tipo !== 'ajustar') return;
+    const e = this.piezaElegida();
+    const antes = this.piezaVista;
+    if (!e?.d || !antes || antes.uid !== e.p.uid) {
+      this.filasUltimas = null;
+      return;
+    }
+    if (JSON.stringify(antes) === JSON.stringify(e.p)) return;
+    this.previaMotor = null;
+    this.materialMirado = null;
+    this.materialPendiente = null;
+    this.filasUltimas = tipoDeAjuste(e.d) === 'motor' ? filasDeMotor(this.def, antes, e.p) : filasDeMaterial(this.def, antes, e.p);
+  }
+
+  /** La pieza elegida con la configuración de motor o el material que se está mirando, sin aplicar. */
+  private piezaConPrevia(): PiezaColocada | null {
+    const e = this.piezaElegida();
+    if (!e?.d) return null;
+    const mirado = this.materialPendiente ?? this.materialMirado;
+    const g = this.modelo.grafo;
+    if (this.previaMotor) {
+      const r = grafoConMotor(g, this.def, e.p.uid, this.previaMotor.config);
+      return r.grafo.piezas.find((p) => p.uid === e.p.uid) ?? null;
+    }
+    if (mirado) {
+      const r = grafoConMaterial(g, this.def, e.p.uid, mirado === 'fabrica' ? null : mirado);
+      return r.ok ? (r.grafo.piezas.find((p) => p.uid === e.p.uid) ?? null) : null;
+    }
+    return null;
+  }
+
+  private estadoAjustar(): EstadoPanelMotor {
+    const vacio: EstadoPanelMotor = { abierto: this.herramienta?.tipo === 'ajustar', pieza: null, filas: [], etiquetaVista: 'Ahora', material: null, motor: null };
+    const e = this.piezaElegida();
+    if (!vacio.abierto || !e?.d) return vacio;
+    const d = e.d;
+    const tipo = tipoDeAjuste(d);
+    const previa = this.piezaConPrevia();
+    const hayPrevia = previa !== null && JSON.stringify(previa) !== JSON.stringify(e.p);
+    const filasDe = (a: PiezaColocada, b: PiezaColocada) => (tipo === 'motor' ? filasDeMotor(this.def, a, b) : filasDeMaterial(this.def, a, b));
+    const estado: EstadoPanelMotor = {
+      ...vacio,
+      pieza: { nombre: d.nombre, tipo, ...(tipo === 'ninguno' ? { motivo: `${d.nombre} no tiene material ni motor que ajustar.` } : {}) },
+      filas: tipo === 'ninguno' ? [] : hayPrevia ? filasDe(e.p, previa!) : (this.filasUltimas ?? filasDe(e.p, e.p)),
+      etiquetaVista: hayPrevia ? 'Vista previa · antes de aplicar' : this.filasUltimas ? 'Último cambio' : 'Ahora',
+    };
+    if (tipo === 'motor') {
+      const config = this.previaMotor?.config ?? configuracionDe(d, e.p);
+      const ev = evaluarMotor(config);
+      this.cilindroSel = Math.min(this.cilindroSel, Math.max(0, config.cilindros.length - 1));
+      estado.motor = { cilindros: config.cilindros, elegido: this.cilindroSel, valida: ev.valida, ...(ev.motivo ? { motivo: ev.motivo } : {}), notas: [...(this.previaMotor?.notas ?? []), ...ev.notas] };
+    }
+    if (tipo !== 'ninguno') {
+      const opciones = opcionesDeMaterial(d);
+      const puedeElegir = puedeElegirMaterial(d);
+      const deFabrica = d.material ? (materialDe(d.material)?.nombre ?? d.material) : '—';
+      const pendiente = this.materialPendiente ?? this.materialMirado;
+      const nota = !puedeElegir
+        ? `Esta pieza viene en ${deFabrica.toLowerCase()} y no admite otro material.`
+        : esParametrica(d) && e.p.material
+          ? 'Con material elegido, la masa usa la densidad del material: el deslizador de densidad de «Forma» no cuenta.'
+          : undefined;
+      estado.material = { elegido: e.p.material ?? 'fabrica', pendiente, opciones, deFabrica, puedeElegir, ...(nota ? { nota } : {}) };
+    }
+    return estado;
+  }
+
+  private previsualizarCampoMotor(i: number, campo: CampoCilindro, valor: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d || tipoDeAjuste(e.d) !== 'motor') return;
+    this.previaMotor = cambiarCilindro(configuracionDe(e.d, e.p), i, campo, valor);
+    this.sincronizarPanel();
+  }
+
+  private aplicarConfigMotor(c: CambioConfig): void {
+    const e = this.piezaElegida();
+    this.previaMotor = null;
+    if (!e?.d) return this.sincronizarPanel();
+    const r = grafoConMotor(this.modelo.grafo, this.def, e.p.uid, c.config);
+    for (const n of c.notas) this.oyentes.alAviso(n);
+    if (!r.ok) {
+      this.oyentes.alAviso(`No se puede aplicar: ${r.motivo}.`);
+      return this.sincronizarPanel();
+    }
+    const a = ajusteDe(r.grafo, e.p.uid);
+    if (!a || !this.modelo.fijarMotor(e.p.uid, a.motor)) this.sincronizarPanel();
+  }
+
+  private aplicarCampoMotor(i: number, campo: CampoCilindro, valor: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d || tipoDeAjuste(e.d) !== 'motor') return;
+    this.aplicarConfigMotor(cambiarCilindro(configuracionDe(e.d, e.p), i, campo, valor));
+  }
+
+  private fijarCilindros(n: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d || tipoDeAjuste(e.d) !== 'motor') return;
+    const c = fijarNumeroDeCilindros(configuracionDe(e.d, e.p), n);
+    if (c.config.cilindros.length === configuracionDe(e.d, e.p).cilindros.length) {
+      for (const nota of c.notas) this.oyentes.alAviso(nota);
+      return this.sincronizarPanel();
+    }
+    // El cilindro nuevo queda elegido; al quitar, el último que queda.
+    this.cilindroSel = n > configuracionDe(e.d, e.p).cilindros.length ? c.config.cilindros.length - 1 : Math.min(this.cilindroSel, c.config.cilindros.length - 1);
+    this.aplicarConfigMotor(c);
+  }
+
+  /** Con el ratón o el teclado se aplica de una vez; con un dedo, el primer toque muestra la vista previa y el segundo (o «Aplicar») la aplica. */
+  private elegirMaterial(m: MaterialElegido, confirmar: boolean): void {
+    if (!confirmar && this.materialPendiente !== m) {
+      this.materialPendiente = m;
+      return this.sincronizarPanel();
+    }
+    this.aplicarMaterial(m);
+  }
+
+  private aplicarMaterial(m: MaterialElegido): void {
+    const e = this.piezaElegida();
+    this.materialPendiente = null;
+    this.materialMirado = null;
+    if (!e?.d) return this.sincronizarPanel();
+    const r = grafoConMaterial(this.modelo.grafo, this.def, e.p.uid, m === 'fabrica' ? null : m);
+    if (!r.ok) {
+      this.oyentes.alAviso(`No se puede aplicar: ${r.motivo}.`);
+      return this.sincronizarPanel();
+    }
+    const a = ajusteDe(r.grafo, e.p.uid);
+    if (!a) return this.sincronizarPanel();
+    const cambio: { material: typeof a.material; motor?: typeof a.motor } = { material: a.material };
+    if (a.motor || e.p.motor) cambio.motor = a.motor;
+    if (this.modelo.ajustarPieza(e.p.uid, cambio)) this.oyentes.alAviso(`${e.d.nombre}: material ${m === 'fabrica' ? 'de fábrica' : (materialDe(m)?.nombre.toLowerCase() ?? m)}.`);
+    else this.sincronizarPanel();
+  }
+
+
+  // ——— Esculpir (`esculpido-piezas`, D-29) ———
+
+  private esTelefono(): boolean {
+    return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
+  }
+
+  private reiniciarEsculpir(): void {
+    this.puntoSel = null;
+    this.huecoSel = null;
+    this.modoSumar = false;
+    this.referencia = null;
+    this.previaEsc = null;
+    this.arrastre = null;
+  }
+
+  private piezaParaEsculpir(): { p: PiezaColocada; nombre: string } | null {
+    const e = this.piezaElegida();
+    return e?.d ? { p: e.p, nombre: e.d.nombre } : null;
+  }
+
+  private estaEsculpiendo(): boolean {
+    const e = this.piezaParaEsculpir();
+    return this.herramienta?.tipo === 'esculpir' && !!e && motivoNoEsculpible(this.modelo.vista as GrafoVehiculo, this.def, e.p.uid) === null;
+  }
+
+  /** La forma que se muestra ahora: la que se está arrastrando, o la de la pieza. */
+  private esculpidoMostrado(): Esculpido | null {
+    if (this.previaEsc?.esculpido) return this.previaEsc.esculpido;
+    const e = this.piezaParaEsculpir();
+    return e ? esculpidoActual(this.modelo.vista as GrafoVehiculo, this.def, e.p.uid) : null;
+  }
+
+  private aMundo(p: PiezaColocada, local: Vec3): Vec3 {
+    const v = new Vector3(...local).applyQuaternion(cuaternionDe(p.rotacion)).add(new Vector3(...p.posicion));
+    return [v.x, v.y, v.z];
+  }
+
+  private aLocal(p: PiezaColocada, mundo: Vec3): Vec3 {
+    const v = new Vector3(...mundo).sub(new Vector3(...p.posicion)).applyQuaternion(cuaternionDe(p.rotacion).invert());
+    return [v.x, v.y, v.z];
+  }
+
+  private snap(v: number, libre = this.paso === 'libre'): number {
+    const paso = libre ? PASO_LIBRE_M : PASO_PUNTO_M;
+    return Math.round(Math.round(v / paso) * paso * 1e4) / 1e4;
+  }
+
+  /** Los puntos de control, las marcas de arista y el hueco elegido, en la escena. */
+  private refrescarControles(): void {
+    const e = this.piezaParaEsculpir();
+    const esc = this.herramienta?.tipo === 'esculpir' && e && this.estaEsculpiendo() ? this.esculpidoMostrado() : null;
+    if (!e || !esc) {
+      this.escena.mostrarControles(null);
+      return;
+    }
+    const h = esc.huecos.find((x) => x.id === this.huecoSel);
+    const seg: number[] = [];
+    if (h) {
+      const l = segmentosHueco(h);
+      for (let i = 0; i < l.length; i += 3) seg.push(...this.aMundo(e.p, [l[i]!, l[i + 1]!, l[i + 2]!]));
+    }
+    this.escena.mostrarControles({
+      puntos: esc.puntos.map((pt) => ({ posicion: this.aMundo(e.p, pt.posicion), elegido: pt.id === this.puntoSel })),
+      marcas: this.modoSumar ? aristasConCentro(esc).map((a) => this.aMundo(e.p, a.centro)) : [],
+      hueco: seg.length ? seg : null,
+    });
+  }
+
+  private estadoEsculpir(): EstadoEsculpir {
+    const e = this.piezaParaEsculpir();
+    const g = this.modelo.vista as GrafoVehiculo;
+    const base: EstadoEsculpir = {
+      nombre: e?.nombre ?? '',
+      esculpible: false,
+      masaKg: 0,
+      volumenM3: 0,
+      antes: null,
+      paso: this.paso,
+      pasoM: this.paso === 'libre' ? PASO_LIBRE_M : PASO_PUNTO_M,
+      puntos: [],
+      puntoElegido: null,
+      modoSumar: false,
+      huecos: [],
+      huecoElegido: null,
+      esculpida: false,
+      choque: null,
+      puedeSumarPunto: false,
+      puedeSumarHueco: false,
+    };
+    if (!e) return { ...base, nombre: '', motivo: 'Toca un bloque para esculparlo.' };
+    const no = motivoNoEsculpible(g, this.def, e.p.uid);
+    if (no) return { ...base, motivo: `${e.nombre}: ${no}.` };
+    const d = this.def(e.p.tipo)!;
+    const esc = this.esculpidoMostrado()!;
+    const mostrada = this.previaEsc?.ok ? (this.previaEsc.grafo.piezas.find((x) => x.uid === e.p.uid) ?? e.p) : e.p;
+    const hecha = esculpidaDe(d, mostrada);
+    return {
+      ...base,
+      esculpible: true,
+      masaKg: masaKg(d, mostrada),
+      volumenM3: volumenM3(d, mostrada),
+      antes: this.referencia ? { masaKg: this.referencia.masaKg, volumenM3: this.referencia.volumenM3 } : null,
+      puntos: esc.puntos.map((p) => ({ id: p.id, posicion: p.posicion, sumado: !!p.arista })),
+      puntoElegido: this.puntoSel && esc.puntos.some((p) => p.id === this.puntoSel) ? this.puntoSel : null,
+      modoSumar: this.modoSumar,
+      huecos: esc.huecos,
+      huecoElegido: this.huecoSel && esc.huecos.some((h) => h.id === this.huecoSel) ? this.huecoSel : null,
+      esculpida: !!mostrada.esculpido,
+      choque: hecha ? textoChoque(hecha.colliders()) : null,
+      puedeSumarPunto: esc.puntos.length < MAX_PUNTOS_CONTROL,
+      puedeSumarHueco: esc.huecos.length < MAX_HUECOS,
+    };
+  }
+
+  /** Qué hay bajo el dedo o el cursor: un punto de control (o, sumando, el medio de una arista). */
+  private controlCerca(x: number, y: number, radio: number): { tipo: 'punto'; id: string } | { tipo: 'marca'; arista: [string, string] } | null {
+    const e = this.piezaParaEsculpir();
+    const esc = this.esculpidoMostrado();
+    if (!e || !esc) return null;
+    const cerca = (mundo: Vec3) => {
+      const s = this.escena.aPantalla(mundo);
+      return Math.hypot(s.x - x, s.y - y);
+    };
+    let mejor: { d: number; r: { tipo: 'punto'; id: string } | { tipo: 'marca'; arista: [string, string] } } | null = null;
+    if (this.modoSumar) {
+      for (const a of aristasConCentro(esc)) {
+        const d = cerca(this.aMundo(e.p, a.centro));
+        if (d <= radio && (!mejor || d < mejor.d)) mejor = { d, r: { tipo: 'marca', arista: a.arista } };
+      }
+      if (mejor) return mejor.r;
+    }
+    for (const pt of esc.puntos) {
+      const d = cerca(this.aMundo(e.p, pt.posicion));
+      if (d <= radio && (!mejor || d < mejor.d)) mejor = { d, r: { tipo: 'punto', id: pt.id } };
+    }
+    return mejor?.r ?? null;
+  }
+
+  private alBajarControl(e: PointerEvent): void {
+    if (!this.activo || e.target !== this.escena.lienzo || !this.estaEsculpiendo() || this.arrastre) return;
+    this.ultimoTipoPuntero = e.pointerType;
+    const c = this.controlCerca(e.clientX, e.clientY, e.pointerType === 'mouse' ? 16 : 30);
+    if (!c) return;
+    e.stopPropagation();
+    e.preventDefault();
+    this.escena.congelarReserva(true);
+    try {
+      this.escena.lienzo.setPointerCapture(e.pointerId);
+    } catch {
+      /* sin captura, el arrastre sigue por los eventos del contenedor */
+    }
+    if (c.tipo === 'marca') {
+      this.arrastre = { tipo: 'marca', arista: c.arista, pointerId: e.pointerId, x: e.clientX, y: e.clientY, movido: false };
+      return;
+    }
+    const p = this.piezaParaEsculpir()!.p;
+    const pt = this.esculpidoMostrado()!.puntos.find((x) => x.id === c.id)!;
+    const mundo = this.aMundo(p, pt.posicion);
+    this.puntoSel = c.id;
+    this.modoSumar = false;
+    // Los ▲▼ del panel comparan con lo que había antes de este gesto.
+    this.referencia = this.valoresDe(this.modelo.vista as GrafoVehiculo, p.uid);
+    const bajo = this.escena.puntoEnPlanoCamara(e.clientX, e.clientY, mundo) ?? mundo;
+    this.arrastre = {
+      tipo: 'punto',
+      id: c.id,
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      movido: false,
+      base: this.modelo.grafo,
+      origenMundo: mundo,
+      desfase: [mundo[0] - bajo[0], mundo[1] - bajo[1], mundo[2] - bajo[2]],
+    };
+    this.sincronizarPanel();
+  }
+
+  private alMoverControl(e: PointerEvent): void {
+    const a = this.arrastre;
+    if (!a || e.pointerId !== a.pointerId) return;
+    e.stopPropagation();
+    if (!a.movido && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 5) return;
+    a.movido = true;
+    if (a.tipo !== 'punto') return;
+    const pieza = this.piezaParaEsculpir();
+    if (!pieza) return;
+    const bajo = this.escena.puntoEnPlanoCamara(e.clientX, e.clientY, a.origenMundo);
+    if (!bajo) return;
+    const mundo: Vec3 = [bajo[0] + a.desfase[0], bajo[1] + a.desfase[1], bajo[2] + a.desfase[2]];
+    const local = this.aLocal(pieza.p, mundo).map((v) => this.snap(v)) as Vec3;
+    this.previsualizarEscultura(moverPunto(a.base, this.def, pieza.p.uid, a.id, local), `Mover el punto ${a.id}`);
+  }
+
+  private alSubirControl(e: PointerEvent): void {
+    const a = this.arrastre;
+    if (!a || e.pointerId !== a.pointerId) return;
+    e.stopPropagation();
+    this.arrastre = null;
+    this.escena.congelarReserva(false);
+    try {
+      this.escena.lienzo.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ya soltado */
+    }
+    const pieza = this.piezaParaEsculpir();
+    if (!pieza) return;
+    if (a.tipo === 'marca') {
+      if (!a.movido) this.sumarEnArista(a.arista);
+      return;
+    }
+    const previa = this.previaEsc;
+    this.previaEsc = null;
+    if (!a.movido || !previa) {
+      this.refrescarControles();
+      return;
+    }
+    this.aplicarEscultura(previa, `Mover el punto ${a.id}`, a.base);
+  }
+
+  private alCancelarControl(e: PointerEvent): void {
+    const a = this.arrastre;
+    if (!a || e.pointerId !== a.pointerId) return;
+    this.arrastre = null;
+    this.escena.congelarReserva(false);
+    this.previaEsc = null;
+    this.cancelarPrevia();
+    this.sincronizarPanel();
+  }
+
+  private valoresDe(g: GrafoVehiculo, uid: Uid): { masaKg: number; volumenM3: number } | null {
+    const p = g.piezas.find((x) => x.uid === uid);
+    const d = p && this.def(p.tipo);
+    return p && d ? { masaKg: masaKg(d, p), volumenM3: volumenM3(d, p) } : null;
+  }
+
+  /** Mientras se arrastra: el fantasma de la forma que quedaría, la vista previa con ▲▼ y el panel con la masa y el volumen de antes y después. */
+  private previsualizarEscultura(r: ResultadoEsculpir, titulo: string): void {
+    this.previaEsc = r;
+    const pieza = this.piezaParaEsculpir();
+    if (!pieza) return;
+    const d = this.def(pieza.p.tipo)!;
+    const nueva = r.grafo.piezas.find((x) => x.uid === pieza.p.uid) ?? pieza.p;
+    this.escena.mostrarFantasma(nueva, d, r.ok);
+    const g = this.arrastre?.tipo === 'punto' ? this.arrastre.base : this.modelo.grafo;
+    const v: VistaPrevia = {
+      titulo: `${titulo} · ${pieza.nombre}`,
+      diferencia: diferenciaGrafos(g, r.grafo, this.def),
+      valida: r.ok,
+      pideConfirmar: false,
+      ayuda: r.ok ? 'Suelta para aplicar. Deshacer lo revierte.' : 'Así no se puede aplicar.',
+    };
+    if (r.motivo) v.motivo = r.motivo;
+    if (r.avisos.length) v.nota = r.avisos.join(' ');
+    // En el teléfono la tarjeta taparía el vehículo: el panel de esculpir ya muestra la masa y el volumen con ▲▼.
+    if (!this.esTelefono()) this.oyentes.alVistaPrevia(v);
+    this.panelEsc.actualizar(this.estadoEsculpir());
+    this.refrescarControles();
+  }
+
+  /** Aplica un cambio de la forma esculpida como un solo paso de deshacer, y muestra lo que cambió (▲▼). */
+  private aplicarEscultura(r: ResultadoEsculpir, titulo: string, antes: GrafoVehiculo = this.modelo.grafo): void {
+    const pieza = this.piezaParaEsculpir();
+    this.cancelarPrevia();
+    this.previaEsc = null;
+    for (const a of r.avisos) this.oyentes.alAviso(a);
+    if (!r.ok) {
+      this.oyentes.alAviso(`No se puede aplicar: ${r.motivo ?? 'esa forma no es válida'}.`);
+      this.sincronizarPanel();
+      return;
+    }
+    if (pieza && !this.referencia) this.referencia = this.valoresDe(antes, pieza.p.uid);
+    if (r.id && r.esculpido?.puntos.some((p) => p.id === r.id)) this.puntoSel = r.id;
+    if (r.id && r.esculpido?.huecos.some((h) => h.id === r.id)) this.huecoSel = r.id;
+    this.modelo.aplicarCambio(r.grafo);
+    if (pieza && !this.esTelefono()) {
+      this.oyentes.alVistaPrevia({
+        titulo: `${titulo} · ${pieza.nombre}`,
+        diferencia: diferenciaGrafos(antes, r.grafo, this.def),
+        valida: true,
+        pideConfirmar: false,
+        ayuda: 'Hecho. Deshacer lo revierte.',
+        ...(r.avisos.length ? { nota: r.avisos.join(' ') } : {}),
+      });
+    }
+  }
+
+  /** Un botón del panel: calcula, y si es válido aplica (cada pulsación es un paso de deshacer). */
+  private gestoEscultura(titulo: string, hacer: (g: GrafoVehiculo, uid: Uid) => ResultadoEsculpir): void {
+    const pieza = this.piezaParaEsculpir();
+    if (!pieza || !this.estaEsculpiendo()) return;
+    const g = this.modelo.grafo;
+    this.referencia = this.valoresDe(g, pieza.p.uid);
+    this.aplicarEscultura(hacer(g, pieza.p.uid), titulo, g);
+  }
+
+  private empujarPunto(eje: 0 | 1 | 2, sentido: 1 | -1): void {
+    const id = this.puntoSel;
+    const esc = this.esculpidoMostrado();
+    const pt = esc?.puntos.find((x) => x.id === id);
+    if (!id || !pt) return this.oyentes.alAviso('Elige un punto de control.');
+    const paso = this.paso === 'libre' ? PASO_LIBRE_M : PASO_PUNTO_M;
+    const v = pt.posicion[eje]!;
+    // Siempre se mueve al menos un paso: de un valor fuera de la grilla, al siguiente punto de la grilla en ese sentido.
+    const k = v / paso;
+    const nuevo = (sentido > 0 ? Math.floor(k + 1e-9) + 1 : Math.ceil(k - 1e-9) - 1) * paso;
+    const pos = [...pt.posicion] as Vec3;
+    pos[eje] = Math.round(nuevo * 1e4) / 1e4;
+    this.gestoEscultura(`Mover el punto ${id}`, (g, uid) => moverPunto(g, this.def, uid, id, pos));
+  }
+
+  private sumarEnArista(arista: [string, string]): void {
+    this.modoSumar = false;
+    this.gestoEscultura('Sumar un punto', (g, uid) => sumarPunto(g, this.def, uid, arista));
+  }
+
+  private quitarPuntoElegido(): void {
+    const id = this.puntoSel;
+    if (!id) return;
+    this.puntoSel = null;
+    this.gestoEscultura('Quitar un punto', (g, uid) => quitarPunto(g, this.def, uid, id));
+  }
+
+  private sumarHueco(tipo: 'caja' | 'cilindro'): void {
+    this.gestoEscultura(tipo === 'caja' ? 'Hueco de caja' : 'Hueco de cilindro', (g, uid) => ponerHueco(g, this.def, uid, tipo));
+  }
+
+  private huecoActual(): Hueco | null {
+    return this.esculpidoMostrado()?.huecos.find((h) => h.id === this.huecoSel) ?? null;
+  }
+
+  private empujarHueco(campo: 'pos0' | 'pos1' | 'pos2' | 'med0' | 'med1' | 'med2' | 'radio' | 'largo', sentido: 1 | -1): void {
+    const h = this.huecoActual();
+    if (!h) return this.oyentes.alAviso('Elige un hueco.');
+    const paso = 0.05 * sentido;
+    if (campo.startsWith('pos')) {
+      const pos = [...h.posicion] as Vec3;
+      pos[Number(campo[3])] = Math.round((pos[Number(campo[3])]! + paso) * 1e3) / 1e3;
+      return this.cambiarHuecoElegido({ posicion: pos });
+    }
+    if (campo.startsWith('med') && h.tipo === 'caja') {
+      const m = [...h.medidas] as Vec3;
+      m[Number(campo[3])] = Math.round((m[Number(campo[3])]! + paso) * 1e3) / 1e3;
+      return this.cambiarHuecoElegido({ medidas: m });
+    }
+    if (h.tipo === 'cilindro') {
+      if (campo === 'radio') return this.cambiarHuecoElegido({ radio: Math.round((h.radio + 0.01 * sentido) * 1e3) / 1e3 });
+      if (campo === 'largo') return this.cambiarHuecoElegido({ largo: Math.round((h.largo + paso) * 1e3) / 1e3 });
+    }
+  }
+
+  private cambiarHuecoElegido(c: Parameters<typeof cambiarHueco>[4]): void {
+    const id = this.huecoSel;
+    if (!id) return;
+    this.gestoEscultura('Mover o medir el hueco', (g, uid) => cambiarHueco(g, this.def, uid, id, c));
+  }
+
+  private quitarHuecoElegido(): void {
+    const id = this.huecoSel;
+    if (!id) return;
+    this.huecoSel = null;
+    this.gestoEscultura('Quitar el hueco', (g, uid) => quitarHueco(g, this.def, uid, id));
+  }
+
+  private restablecerEscultura(): void {
+    this.puntoSel = null;
+    this.huecoSel = null;
+    this.gestoEscultura('Forma de fábrica', (g, uid) => restablecerEsculpido(g, this.def, uid));
   }
 
   /** Para las pruebas automáticas. */

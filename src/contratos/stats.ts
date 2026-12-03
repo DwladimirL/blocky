@@ -14,6 +14,17 @@ export const CLAVES_STAT = [
   'radioGiro',
   'tiempoEmpuje',
   'altitudMax',
+  // Las siete cifras del motor de cilindros (D-32, D-33). Salen «—» con su motivo si el vehículo no tiene motor de cilindros.
+  'cilindrada',
+  'parMotor',
+  'potenciaMotor',
+  'rpmMotor',
+  'consumoMotor',
+  'combustibleRestante',
+  'autonomiaCombustible',
+  // Las dos cifras del tren motriz (D-30, D-34): par en las ruedas motrices y tiempo de 0 a 30 km/h. Mismo comportamiento que las del motor: «—» con su motivo sin motor de cilindros.
+  'parRueda',
+  'aceleracion',
 ] as const;
 export type ClaveStat = (typeof CLAVES_STAT)[number];
 

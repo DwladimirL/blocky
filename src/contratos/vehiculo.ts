@@ -1,5 +1,6 @@
 // Contrato del nodo `modelo-vehiculo` (MAPA.md, D-10): el grafo del vehículo y su JSON versionado.
-import type { TipoUnion } from './catalogo';
+import type { ConfiguracionMotorCilindros, IdMaterial, TipoUnion } from './catalogo';
+import { IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 
 export const VERSION_GRAFO = 1;
@@ -16,6 +17,28 @@ export interface ParametrosForma {
   densidadKgM3: number;
 }
 
+/**
+ * Un punto de control de la forma esculpida (`esculpido-piezas`, D-29), en m, en el marco local de la pieza.
+ * Las esquinas de la caja base son `v0`…`v7` (índice = arriba ? 4 : 0, +x ? 2 : 0, +z ? 1 : 0); los puntos sumados se llaman `p1`, `p2`…
+ */
+export interface PuntoControl {
+  id: string;
+  posicion: Vec3;
+  /** Solo en un punto sumado: los ids de los dos extremos de la arista en la que se sumó (al sumarlo). */
+  arista?: [string, string];
+}
+
+/** Un hueco restado de la pieza (D-29): una caja o un cilindro alineados con los ejes de la pieza. Medidas y posición en m. */
+export type Hueco =
+  | { id: string; tipo: 'caja'; posicion: Vec3; medidas: Vec3 }
+  | { id: string; tipo: 'cilindro'; posicion: Vec3; radio: number; largo: number; eje: 'x' | 'y' | 'z' };
+
+/** La forma esculpida de una pieza de estructura: sus puntos de control y sus huecos. Ausente si la pieza tiene su forma de fábrica o solo parámetros. */
+export interface Esculpido {
+  puntos: PuntoControl[];
+  huecos: Hueco[];
+}
+
 export interface PiezaColocada {
   uid: Uid;
   /** id de la `DefinicionPieza`. */
@@ -27,6 +50,15 @@ export interface PiezaColocada {
   /** true si está en la grilla; false si se colocó libre (free placement). */
   enGrilla: boolean;
   parametros?: ParametrosForma;
+  /**
+   * Forma esculpida (D-29, campo opcional: un plano anterior sigue cargando). Con ella, la malla, el volumen y la masa salen de los
+   * puntos y los huecos; `parametros` solo aporta la densidad (la escala y el ahusado quedaron horneados en los puntos).
+   */
+  esculpido?: Esculpido;
+  /** Material elegido para la pieza (D-31). Si falta, la pieza sigue con su densidad de siempre (D-33: campo añadido, opcional). */
+  material?: IdMaterial;
+  /** Configuración del motor de cilindros de esta pieza (D-32). Si falta, la de su definición (D-33: campo añadido, opcional). */
+  motor?: ConfiguracionMotorCilindros;
   /** Id del grupo soldado (D-25): las piezas con el mismo id se mueven y se quitan juntas y son un solo cuerpo en la física. Ausente si no está soldada. */
   soldadura?: string;
 }
@@ -81,6 +113,10 @@ export type ResultadoLectura =
       grafo: GrafoVehiculo;
       /** Piezas cuyo tipo ya no está en el catálogo: se cargan como «pieza faltante», visibles. */
       faltantes: Uid[];
+      /** Piezas cuya forma esculpida venía rota (puntos que no son números, huecos sin medidas…): se abren sin esculpir. */
+      esculpidosDescartados?: Uid[];
+      /** Piezas cuyo material o cuyo motor venían mal armados: se abren sin ese campo. */
+      camposDescartados?: Uid[];
       /** true si vino de una versión anterior y se migró. */
       migrado: boolean;
       /** true si no se pudo migrar: se abre en solo lectura con `motivo`. */
@@ -91,4 +127,67 @@ export type ResultadoLectura =
 
 export function grafoVacio(nombre = 'Vehículo sin nombre'): GrafoVehiculo {
   return { nombre, piezas: [], uniones: [], cables: [], controles: [] };
+}
+
+const esVec3 = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100);
+const esTexto = (t: unknown): t is string => typeof t === 'string' && t.length > 0 && t.length <= 16;
+
+/** Tope de puntos de control y de huecos por pieza (el teléfono tiene que aguantar la malla y los colliders). */
+export const MAX_PUNTOS_CONTROL = 24;
+export const MAX_HUECOS = 4;
+
+/**
+ * ¿Es una forma esculpida bien armada? Valida solo la forma del dato (números finitos, ids únicos, ocho esquinas, medidas positivas);
+ * si la forma geométrica es válida (sin caras invertidas) lo dice `construirEsculpido`.
+ */
+export function esculpidoBienFormado(x: unknown): x is Esculpido {
+  if (!x || typeof x !== 'object') return false;
+  const e = x as Partial<Esculpido>;
+  if (!Array.isArray(e.puntos) || !Array.isArray(e.huecos)) return false;
+  if (e.puntos.length < 8 || e.puntos.length > MAX_PUNTOS_CONTROL || e.huecos.length > MAX_HUECOS) return false;
+  const ids = new Set<string>();
+  for (const p of e.puntos) {
+    if (!p || typeof p !== 'object' || !esTexto(p.id) || !esVec3(p.posicion) || ids.has(p.id)) return false;
+    ids.add(p.id);
+    if (p.arista !== undefined && !(Array.isArray(p.arista) && p.arista.length === 2 && p.arista.every(esTexto))) return false;
+  }
+  for (let i = 0; i < 8; i++) if (!ids.has(`v${i}`)) return false;
+  const idsHueco = new Set<string>();
+  for (const h of e.huecos) {
+    if (!h || typeof h !== 'object' || !esTexto(h.id) || idsHueco.has(h.id) || !esVec3(h.posicion)) return false;
+    idsHueco.add(h.id);
+    if (h.tipo === 'caja') {
+      if (!esVec3(h.medidas) || h.medidas.some((m) => !(m > 0))) return false;
+    } else if (h.tipo === 'cilindro') {
+      if (!(Number.isFinite(h.radio) && h.radio > 0 && Number.isFinite(h.largo) && h.largo > 0) || !['x', 'y', 'z'].includes(h.eje)) return false;
+    } else return false;
+  }
+  return true;
+}
+
+/** ¿Es un id de material de la tabla de D-31? */
+export function materialBienFormado(x: unknown): x is IdMaterial {
+  return typeof x === 'string' && (IDS_MATERIAL as readonly string[]).includes(x);
+}
+
+const esNumeroEn = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
+
+/** Tope de cilindros que acepta un archivo (el rango del catálogo es 1–12; aquí solo se corta lo absurdo). */
+const MAX_CILINDROS_ARCHIVO = 16;
+
+/** ¿Es la configuración de un motor de cilindros bien armada? Valida la forma del dato (números finitos y acotados), no los rangos del catálogo. */
+export function motorBienFormado(x: unknown): x is ConfiguracionMotorCilindros {
+  if (!x || typeof x !== 'object') return false;
+  const m = x as Partial<ConfiguracionMotorCilindros>;
+  if (!Array.isArray(m.cilindros) || m.cilindros.length > MAX_CILINDROS_ARCHIVO) return false;
+  if (m.material !== undefined && !materialBienFormado(m.material)) return false;
+  return m.cilindros.every(
+    (c) =>
+      !!c &&
+      typeof c === 'object' &&
+      esNumeroEn(c.posicionMm, 0, 10000) &&
+      esNumeroEn(c.anguloBancadaGrados, -180, 180) &&
+      esNumeroEn(c.diametroMm, 1, 1000) &&
+      esNumeroEn(c.carreraMm, 1, 1000),
+  );
 }

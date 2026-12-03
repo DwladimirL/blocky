@@ -3,15 +3,18 @@
 // El taller y la prueba son mundos separados (D-11): esta clase nunca toca el grafo que recibe.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
+import { FISICA_USA_CONVEXOS_ESCULPIDOS } from '../catalogo/parametricas/esculpido';
 import { esParametrica, medidasForma, parametrosEfectivos, verticesTronco } from '../catalogo/parametricas/forma';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { RepartoEnergia } from '../contratos/energia';
 import type { AvisoFisica, EstadoCuerpo, EstadoFisico, FuerzaPieza, Contacto, Telemetria } from '../contratos/fisica';
+import type { LimiteFisica } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas } from '../contratos/ordenes';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { condicionesEn } from '../mundo/escenarios';
+import { convexosDePieza } from '../vehiculo/colliders-esculpidos';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, masaKg, puntosEnVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import {
@@ -32,7 +35,9 @@ import {
 } from './constantes';
 import type { DatosCohete } from './cohete';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
-import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, parametrosDeRueda, ruedasDelanteras } from './ruedas';
+import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, centroDePieza, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, parametrosDeRueda, ruedasDelanteras } from './ruedas';
+import type { PlanTren, SalidaTren } from './tren-motriz';
+import { calcularTren, planTren } from './tren-motriz';
 
 let listo: Promise<void> | null = null;
 
@@ -207,6 +212,13 @@ export class SimulacionVehiculo {
   /** Inercia del vehículo al girar sobre su eje de cabeceo (X) y de guiñada, en kg·m² (masas puntuales alrededor del centro de masa). */
   private inerciaCabeceo = 1;
   private inerciaGuinada = 1;
+  /** Los caminos de fuerza de los motores de cilindros (D-30), o null si el vehículo no tiene ninguno. */
+  private plan: PlanTren | null = null;
+  /** Lo que limitó al tren en el último paso y lo que ya se avisó (un aviso sale cuando el límite empieza, no en cada paso). */
+  private limitesPaso: LimiteFisica[] = [];
+  private limitesAvisados = new Set<string>();
+  private sinCombustiblePaso: Uid[] = [];
+  private sinCaminoPaso: Uid[] = [];
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -216,6 +228,8 @@ export class SimulacionVehiculo {
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
     this.mundo = new RAPIER.World(new RAPIER.Vector3(0, -g0, 0));
     this.mundo.timestep = PASO_FISICA_S;
+    const plan = planTren(grafo, def);
+    this.plan = plan.motores.length > 0 ? plan : null;
     for (const e of escenario.geometria) {
       const q = cuaternionDe(e.rotacion);
       const desc = RAPIER.ColliderDesc.cuboid(e.medidas[0] / 2, e.medidas[1] / 2, e.medidas[2] / 2)
@@ -276,6 +290,25 @@ export class SimulacionVehiculo {
         if (esRayo) continue;
         const c = colliderEscalado(d, p);
         const qp = cuaternionDe(p.rotacion);
+        const m = masaKg(d, p);
+        const agarre = d.stats.find((s) => s.clave === 'agarre')?.valor ?? 0.6;
+        // Pieza esculpida: los colliders salen de sus convexos (BL-T3-FORMA, `convexosDePieza`), no de la caja que la envuelve. La masa de la pieza
+        // se reparte entre ellos según su volumen (Rapier lo calcula con densidad 1).
+        const convexos = FISICA_USA_CONVEXOS_ESCULPIDOS ? convexosDePieza(d, p) : null;
+        const descConvexos = (convexos?.convexos ?? []).map((vs) => RAPIER.ColliderDesc.convexHull(new Float32Array(vs.flat()))).filter((x): x is RAPIER.ColliderDesc => x !== null);
+        if (convexos && descConvexos.length > 0) {
+          masaGrupo += m;
+          const creados = descConvexos.map((cd2) =>
+            this.mundo.createCollider(
+              cd2.setDensity(1).setTranslation(...p.posicion).setRotation({ x: qp.x, y: qp.y, z: qp.z, w: qp.w }).setFriction(agarre).setRestitution(0).setCollisionGroups(GRUPO_VEHICULO),
+              cuerpo,
+            ),
+          );
+          const total = creados.reduce((sum, col) => sum + col.mass(), 0);
+          for (const col of creados) col.setMass(total > 0 ? (m * col.mass()) / total : m / creados.length);
+          colliders.push(...creados);
+          continue;
+        }
         let cd: RAPIER.ColliderDesc;
         if (c.tipo === 'caja') cd = colliderDeCaja(d, p, c.medidas);
         else if (c.tipo === 'esfera') cd = RAPIER.ColliderDesc.ball(c.radio);
@@ -287,9 +320,7 @@ export class SimulacionVehiculo {
           if (c.eje === 'z') ajuste.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
           qp.multiply(ajuste);
         }
-        const m = masaKg(d, p);
         masaGrupo += m;
-        const agarre = d.stats.find((s) => s.clave === 'agarre')?.valor ?? 0.6;
         cd.setTranslation(...p.posicion)
           .setRotation({ x: qp.x, y: qp.y, z: qp.z, w: qp.w })
           .setMass(m)
@@ -416,6 +447,8 @@ export class SimulacionVehiculo {
     this.ruedas = [];
     this.velAnterior.set(0, 0, 0);
     this.aceleracionG = 0;
+    this.limitesPaso = [];
+    this.limitesAvisados = new Set();
     this.armarVehiculo();
   }
 
@@ -461,6 +494,20 @@ export class SimulacionVehiculo {
       const rpm = d.stats.find((s) => s.clave === 'rpmMax')?.valor;
       if (rpm) omegaMax = Math.min(omegaMax, (rpm * 2 * Math.PI) / 60);
     }
+
+    // Tren motriz (D-30): el par de los motores de cilindros, por el camino que los une a las ruedas o, sin caminos, en el montón común de arriba.
+    let tren: SalidaTren | null = null;
+    if (this.plan) {
+      const acelerador: Record<Uid, number> = {};
+      for (const m of this.plan.motores) acelerador[m.uid] = ordenesDe.get(m.uid)?.get('acelerar') ?? 0;
+      const omegaRueda = new Map(this.ruedas.map((r) => [r.uid, r.omega]));
+      tren = calcularTren(this.plan, { acelerador, combustible: reparto.fraccionesCombustible, omegaRueda });
+      par += tren.implicito.parNm;
+      potencia += tren.implicito.potenciaW;
+      omegaMax = Math.min(omegaMax, tren.implicito.omegaMaxRadS);
+    }
+    const parTrenDe = (uid: Uid) => tren?.parRuedaNm.get(uid) ?? 0;
+    const patinan: LimiteFisica[] = [];
 
     const velChasis = aVec(chasis.linvel());
     const rapidezChasis = velChasis.length();
@@ -553,6 +600,7 @@ export class SimulacionVehiculo {
         const inercia = 0.5 * 15 * r.radio * r.radio;
         const mando = Math.max(-1, Math.min(1, acel));
         if (mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax) r.omega += ((Math.sign(mando) * Math.min(par / n, 1e9)) / inercia) * dt * Math.abs(mando);
+        r.omega += (parTrenDe(r.uid) / inercia) * dt;
         r.omega *= 1 - Math.min(1, (0.5 + 8 * Math.max(0, frenar)) * dt);
         r.compresion = 0;
         for (const tipo of ORDEN_FUERZAS_RUEDA) fuerzas.push({ pieza: r.uid, fuerza: [0, 0, 0], torque: [0, 0, 0], punto: aV3(ancla), tipo });
@@ -575,13 +623,15 @@ export class SimulacionVehiculo {
       pedidaTotal += f;
       if (f !== 0) cargaMotriz += c.carga;
     }
+    // El par que llega por un camino de uniones no se reparte según la carga: es el de esa rueda (un eje rígido).
 
     // Pasada 2: fuerzas del neumático. Con dirección, la tracción total se reparte según la carga de cada rueda (así un carro
     // con el peso descentrado no se va de lado al acelerar); como tanque, cada rueda recibe lo suyo (par distinto a cada lado).
     for (const c of enContacto) {
       const { r, cuerpoApoyo, salida, arriba, punto, adelante, izquierda } = c;
       const propia = pedida.get(r.uid) ?? 0;
-      const traccionPedida = this.conDireccion && cargaMotriz > 0 && propia !== 0 ? (pedidaTotal * c.carga) / cargaMotriz : propia;
+      const porCable = this.conDireccion && cargaMotriz > 0 && propia !== 0 ? (pedidaTotal * c.carga) / cargaMotriz : propia;
+      const traccionPedida = porCable + parTrenDe(r.uid) / r.radio;
       const f = fuerzasNeumatico({
         vAdelanteMs: c.vAdelante,
         vLateralMs: c.vLateral,
@@ -599,6 +649,10 @@ export class SimulacionVehiculo {
       salida.rodaduraN = f.rodaduraN;
       salida.lateralN = f.lateralN * (this.conDireccion || c.girar === 0 ? 1 : AGARRE_LATERAL_SIN_DIRECCION);
       salida.derrapa = f.derrapa;
+      // La rueda patina si el agarre (μ × carga) no deja pasar lo que pide el motor: se publica con su cifra, sin frenar y sin romper (D-17).
+      if (this.plan && c.frenar <= 0 && Math.abs(traccionPedida) > 1 && Math.abs(f.traccionN) < Math.abs(traccionPedida) * 0.999) {
+        patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm: Math.abs(traccionPedida) * r.radio, capacidadNm: Math.abs(f.traccionN + f.frenoN + f.rodaduraN) * r.radio });
+      }
 
       // Las fuerzas del neumático actúan a la altura del centro de masa (un poco menos las laterales): sin cabeceo exagerado.
       const cm = aVec(cuerpoApoyo.worldCom());
@@ -619,6 +673,16 @@ export class SimulacionVehiculo {
     }
 
     for (const i of impulsos) i.cuerpo.applyImpulseAtPoint(v(i.impulso), v(i.punto), true);
+
+    // Telemetría del tren: lo que limita y lo que se detuvo. Un aviso sale una vez, cuando el límite empieza.
+    this.limitesPaso = [...(tren?.limites ?? []), ...patinan];
+    this.sinCombustiblePaso = tren?.sinCombustible ?? [];
+    this.sinCaminoPaso = tren?.sinCamino ?? [];
+    const claves = new Set(this.limitesPaso.map((l) => `${l.tipo}:${l.uid}`));
+    const nuevos = new Set<AvisoFisica>();
+    for (const l of this.limitesPaso) if (!this.limitesAvisados.has(`${l.tipo}:${l.uid}`)) nuevos.add(l.tipo);
+    avisos.push(...nuevos);
+    this.limitesAvisados = claves;
 
     // Sin ruedas delanteras que giren, el carro gira como un tanque: un torque de guiñada ayuda al par distinto de cada lado.
     if (!this.conDireccion && algunaEnSuelo && girarTotal !== 0 && this.ruedas.length > 0) {
@@ -668,7 +732,7 @@ export class SimulacionVehiculo {
   private calcularInerciaDeControl(dc: DatosCohete): void {
     const piezas = this.grafo.piezas.flatMap((p) => {
       const d = this.def(p.tipo);
-      return d ? [{ m: masaKg(d, p), r: new Vector3(...p.posicion) }] : [];
+      return d ? [{ m: masaKg(d, p), r: centroDePieza(d, p) }] : [];
     });
     const masa = piezas.reduce((s, x) => s + x.m, 0);
     if (masa <= 0) return;
@@ -865,6 +929,12 @@ export class SimulacionVehiculo {
   private telemetria(ms: number): Telemetria {
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     if (!chasis) return { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: ms };
+    const tren: Pick<Telemetria, 'limites' | 'sinCombustible' | 'sinCamino'> = {};
+    if (this.limitesPaso.length > 0) tren.limites = this.limitesPaso.map((l) => ({ ...l }));
+    if (this.plan) {
+      tren.sinCombustible = [...this.sinCombustiblePaso];
+      tren.sinCamino = [...this.sinCaminoPaso];
+    }
     const lv = chasis.linvel();
     const vel = new Vector3(lv.x, lv.y, lv.z);
     const a = vel.clone().sub(this.velAnterior).length() / PASO_FISICA_S / GRAVEDAD_REF;
@@ -878,6 +948,7 @@ export class SimulacionVehiculo {
       aceleracionG: this.aceleracionG,
       inclinacionGrados: (Math.acos(Math.max(-1, Math.min(1, arriba.y))) * 180) / Math.PI,
       tiempoPasoMs: ms,
+      ...tren,
     };
   }
 

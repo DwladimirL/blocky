@@ -7,7 +7,7 @@ import type { Herramienta, VistaPrevia } from '../editor/taller';
 import { htmlCifra } from './cifras';
 import { clavesDelPanel } from './claves-panel';
 import { vigilarEspacioVista } from './espacio-vista';
-import { htmlHudVuelo, sinRepetirVuelo, type DatosVuelo } from './hud-vuelo';
+import { htmlHudVuelo, sinCifrasMuertas, sinRepetirVuelo, type DatosVuelo } from './hud-vuelo';
 import { htmlVistaPrevia } from './vista-previa';
 import './estilos.css';
 
@@ -29,7 +29,8 @@ export interface AccionesInterfaz {
   borrarPlano(id: string): void;
 }
 
-const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮' };
+/** El ícono de cada categoría de la paleta. El tanque y la transmisión (ejes y cajas) llevan su ícono en forma de texto (`\uFE0E`): sin ella algunos sistemas lo pintan como emoji de color. */
+export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E' };
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
   const e = raiz.querySelector<T>(sel);
@@ -51,6 +52,8 @@ export class Interfaz {
   private nombrePlano: HTMLInputElement;
   private borrando: string | null = null;
   private vuelo: HTMLElement;
+  /** true si el HUD de vuelo completo está a la vista (con propulsor): entonces el de manejo no repite altitud ni energía. */
+  private vueloCompleto = false;
 
   constructor(
     readonly raiz: HTMLElement,
@@ -77,6 +80,8 @@ export class Interfaz {
         <button type="button" class="bl-herramienta" data-herramienta="cable" data-prueba="herramienta-cable" title="Toca una batería y luego un consumidor"><span aria-hidden="true">〰</span>Cable</button>
         <button type="button" class="bl-herramienta" data-herramienta="quitar" data-prueba="herramienta-quitar" title="Toca una pieza para quitarla (Supr)"><span aria-hidden="true">✕</span>Quitar</button>
         <button type="button" class="bl-herramienta" data-herramienta="forma" data-prueba="herramienta-forma" title="Elige una pieza para ajustar su escala, ahusado y densidad, o girarla de 15° en 15°"><span aria-hidden="true">◪</span>Forma</button>
+        <button type="button" class="bl-herramienta" data-herramienta="esculpir" data-prueba="herramienta-esculpir" title="Elige un bloque y dale forma: mueve y suma puntos de control, o ábrele huecos de caja o cilindro"><span aria-hidden="true">◈</span>Esculpir</button>
+        <button type="button" class="bl-herramienta" data-herramienta="ajustar" data-prueba="herramienta-ajustar" title="Elige un motor de cilindros para armar sus cilindros, o una pieza para ver y elegir su material (madera, aluminio, acero o fibra)"><span aria-hidden="true">⚒</span>Ajustar</button>
         <button type="button" class="bl-herramienta" data-herramienta="soldar" data-prueba="herramienta-soldar" title="Elige varias piezas unidas y fúndelas en una sola"><span aria-hidden="true">⌁</span>Soldar</button>
         <span class="bl-paleta__sep"></span>
         <button type="button" class="bl-herramienta" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
@@ -151,7 +156,7 @@ export class Interfaz {
     const pieza = t.dataset.pieza;
     const herr = t.dataset.herramienta;
     if (pieza) return this.alternar({ tipo: 'pieza', id: pieza }, t);
-    if (herr === 'cable' || herr === 'quitar' || herr === 'forma' || herr === 'soldar') return this.alternar({ tipo: herr }, t);
+    if (herr === 'cable' || herr === 'quitar' || herr === 'forma' || herr === 'esculpir' || herr === 'soldar' || herr === 'ajustar') return this.alternar({ tipo: herr }, t);
     switch (t.dataset.accion) {
       case 'probar':
         return this.acciones.probar();
@@ -222,14 +227,14 @@ export class Interfaz {
   }
 
   /** Panel fijo de stats. */
-  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas: number; conPropulsor?: boolean }): void {
+  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas: number; conPropulsor?: boolean; conMotor?: boolean }): void {
     const avisos: string[] = [];
     if (extra.sinEnergia > 0) avisos.push(`<p class="bl-aviso-linea bl-aviso-linea--mal">${extra.sinEnergia} pieza(s) sin energía: cablea una batería.</p>`);
     if (extra.sueltas > 0) avisos.push(`<p class="bl-aviso-linea">${extra.sueltas} pieza(s) suelta(s), sin unión con el resto.</p>`);
     this.cuerpoStats.innerHTML =
       `<p class="bl-stats__piezas">${extra.piezas} pieza(s) · ≈ estimado sin simular</p>` +
       avisos.join('') +
-      clavesDelPanel(extra.conPropulsor ?? false)
+      clavesDelPanel(extra.conPropulsor ?? false, extra.conMotor ?? false)
         .map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila' }))
         .join('');
   }
@@ -248,15 +253,20 @@ export class Interfaz {
 
   /**
    * HUD de manejo. En el teléfono los nombres largos se acortan («Frenado», «Giro»); el nombre completo queda en el `title`.
-   * Con el HUD de vuelo a la vista, Altitud y Energía salen solo en él (con su barra), sin repetirse aquí.
+   * Con el HUD de vuelo a la vista, Altitud y Energía salen solo en él (con su barra), sin repetirse aquí; con la batería en 0 Wh se esconden
+   * el tiempo de empuje y el empuje/peso, que ya no dicen nada.
    */
   mostrarHUD(cifras: Cifra[]): void {
-    el(this.hud, '.bl-hud__cifras').innerHTML = sinRepetirVuelo(cifras, !this.vuelo.hidden).map((c) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra', nombreCorto: true })).join('');
+    el(this.hud, '.bl-hud__cifras').innerHTML = sinRepetirVuelo(sinCifrasMuertas(cifras), this.vueloCompleto).map((c) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra', nombreCorto: true })).join('');
   }
 
-  /** HUD de vuelo, debajo del HUD de manejo: altitud, velocidad vertical, empuje/peso y energía. `null` lo oculta (vehículo sin propulsor). */
+  /**
+   * HUD de vuelo, debajo del HUD de manejo: altitud, velocidad vertical, inclinación, empuje/peso, altitud alcanzada y estimada, energía, y los avisos
+   * de capacidad. `null` lo oculta (vehículo sin propulsor ni motor de cilindros). Un vehículo sin propulsor solo lo muestra si hay un aviso de capacidad o del tren motriz.
+   */
   mostrarHUDVuelo(datos: DatosVuelo | null): void {
-    if (!datos) {
+    this.vueloCompleto = !!datos?.conVuelo;
+    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0)) {
       this.vuelo.hidden = true;
       this.vuelo.innerHTML = '';
       return;
