@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeficitRecurso, Diagnostico } from '../../../src/contratos/diagnostico';
 import { deficitBienFormado, diagnosticoBienFormado, erroresDiagnostico, fraccionDeficit, nivelDeUso, UMBRAL_AMARILLO } from '../../../src/contratos/diagnostico';
+import type { DeficitRecurso as DeficitDeFaltaFuerza } from '../../../src/diagnostico/falta-fuerza';
 import { DIAGNOSTICO_EJEMPLO, DIAGNOSTICO_EMPATE_EJEMPLO, DIAGNOSTICO_VACIO } from '../../../src/contratos/ejemplos';
 
 /** La forma estrecha que exporta BL-VR-1 en src/diagnostico/falta-fuerza.ts (D-36): tiene que poder asignarse a la ancha. */
@@ -21,6 +22,10 @@ describe('contrato diagnostico', () => {
   it('el DeficitRecurso de «Falta fuerza» es asignable al del contrato', () => {
     const estrecho: DeficitFaltaFuerza = { recurso: 'par', pedido: 1450, disponible: 1100, unidad: 'N·m' };
     const ancho: DeficitRecurso = estrecho;
+    // El tipo real que exporta BL-VR-1 (tsc lo comprueba al compilar las pruebas).
+    const real: DeficitDeFaltaFuerza = estrecho;
+    const anchoReal: DeficitRecurso = real;
+    expect(anchoReal).toBe(estrecho);
     expect(deficitBienFormado(ancho)).toBe(true);
     expect(fraccionDeficit(ancho)).toBeCloseTo(350 / 1450, 9);
   });
