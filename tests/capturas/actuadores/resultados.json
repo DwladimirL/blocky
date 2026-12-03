@@ -1,0 +1,102 @@
+{
+  "laptop": {
+    "puerta": {
+      "puertaPulsado": "teclado",
+      "puertaAbiertaGrados": 88.5,
+      "puertaCerradaGrados": 1.5
+    },
+    "aleron": {
+      "aleronPulsado": "teclado",
+      "aleronAbiertaGrados": 78.5,
+      "aleronCerradaGrados": 1.8
+    },
+    "banco": {
+      "sinAnclaMotivoVisible": true,
+      "ejesBanco": [
+        {
+          "uid": "a1",
+          "rpm": 2.2,
+          "parNm": 2.3,
+          "potenciaKW": 0.001
+        },
+        {
+          "uid": "r1",
+          "rpm": 894.5,
+          "parNm": 100,
+          "potenciaKW": 9.367
+        },
+        {
+          "uid": "r2",
+          "rpm": 894.5,
+          "parNm": 100,
+          "potenciaKW": 9.367
+        },
+        {
+          "uid": "r3",
+          "rpm": 894.5,
+          "parNm": 100,
+          "potenciaKW": 9.367
+        },
+        {
+          "uid": "r4",
+          "rpm": 894.5,
+          "parNm": 100,
+          "potenciaKW": 9.367
+        }
+      ]
+    }
+  },
+  "telefono": {
+    "puerta": {
+      "puertaPulsado": "estado de entrada (botón táctil aún sin pantalla)",
+      "puertaAbiertaGrados": 88.3,
+      "puertaCerradaGrados": 1.6
+    },
+    "aleron": {
+      "aleronPulsado": "estado de entrada (botón táctil aún sin pantalla)",
+      "aleronAbiertaGrados": 78.5,
+      "aleronCerradaGrados": 1.4
+    },
+    "banco": {
+      "sinAnclaMotivoVisible": true,
+      "ejesBanco": [
+        {
+          "uid": "a1",
+          "rpm": 0.5,
+          "parNm": 0.3,
+          "potenciaKW": 0
+        },
+        {
+          "uid": "r1",
+          "rpm": 1049.3,
+          "parNm": 100,
+          "potenciaKW": 10.988
+        },
+        {
+          "uid": "r2",
+          "rpm": 1049.3,
+          "parNm": 100,
+          "potenciaKW": 10.988
+        },
+        {
+          "uid": "r3",
+          "rpm": 1049.3,
+          "parNm": 100,
+          "potenciaKW": 10.988
+        },
+        {
+          "uid": "r4",
+          "rpm": 1049.3,
+          "parNm": 100,
+          "potenciaKW": 10.988
+        }
+      ]
+    }
+  },
+  "errores": [],
+  "parches": {
+    "escenarioEnPuedeManejarse": true,
+    "entradaEnBlocky": true,
+    "teclas": true
+  }
+}
