@@ -1,7 +1,7 @@
 // Ayudas de las pruebas de actuadores: un banco de paso fijo que manda órdenes `actuador` y reparte la energía, y grafos pequeños (puerta, brazo, pistón, alerón).
 import { Quaternion, Vector3 } from 'three';
 import { cargarCatalogo } from '../../../src/catalogo';
-import { accionesVacias } from '../../../src/contratos/entrada';
+import { accionesVacias, BOTONES_GRUPO } from '../../../src/contratos/entrada';
 import { CARRO_EJEMPLO } from '../../../src/contratos/ejemplos';
 import type { EscenarioMundo } from '../../../src/contratos/mundo';
 import type { OrdenesPiezas } from '../../../src/contratos/ordenes';
@@ -9,9 +9,10 @@ import type { GrafoVehiculo, PiezaColocada, Union } from '../../../src/contratos
 import { cargasIniciales, repartirEnergia } from '../../../src/energia/red';
 import type { ResultadoPaso } from '../../../src/fisica/simulacion';
 import { iniciarRapier, SimulacionVehiculo } from '../../../src/fisica/simulacion';
+import { MandoActuadores } from '../../../src/manejo/actuadores';
 import { generarOrdenes } from '../../../src/manejo/ordenes';
 import { SUELO_CON_RAMPA } from '../../../src/mundo/escenarios';
-import type { EstadoActuadorFisica } from '../../../src/fisica/actuadores';
+import type { AvisoActuador, EstadoActuadorFisica } from '../../../src/fisica/actuadores';
 
 export const catalogo = cargarCatalogo();
 export const def = catalogo.obtener;
@@ -41,6 +42,7 @@ export class Mesa {
   private n = 0;
   ultimo!: ResultadoPaso;
   avisos: string[] = [];
+  avisosActuador: AvisoActuador[] = [];
 
   constructor(
     readonly grafo: GrafoVehiculo,
@@ -71,6 +73,7 @@ export class Mesa {
     this.carga = r.cargaWh;
     this.ultimo = this.sim.avanzar(o, r.reparto);
     this.avisos.push(...this.ultimo.avisos);
+    this.avisosActuador.push(...this.ultimo.avisosActuador);
     return this.ultimo;
   }
 
@@ -117,7 +120,7 @@ export function carroCon(piezas: PiezaColocada[], uniones: Union[], cables: Graf
 export function carroConBrazo(opciones: { material?: 'madera' | 'aluminio' | 'acero'; densidad?: number; conCable?: boolean; activo?: number } = {}): GrafoVehiculo {
   const carga: PiezaColocada = { uid: 'c1', tipo: 'bloque', posicion: [-0.25, 0.625, -1.0], rotacion: [0, 0, 0], enGrilla: true };
   if (opciones.material) carga.material = opciones.material;
-  if (opciones.densidad !== undefined) carga.parametros = { escala: [1, 1, 1], densidadKgM3: opciones.densidad, ahusado: 0 } as never;
+  if (opciones.densidad !== undefined) carga.parametros = { escala: [1, 1, 1], densidadKgM3: opciones.densidad, ahusado: 0 };
   return carroCon(
     [
       { uid: 'a1', tipo: 'bisagra-motor', posicion: [-0.25, 0.625, -0.5], rotacion: [0, 0, -90], enGrilla: true, actuador: { grupo: 1, modo: 'alternar', reposo: 0, activo: opciones.activo ?? 60 } },
@@ -126,4 +129,69 @@ export function carroConBrazo(opciones: { material?: 'madera' | 'aluminio' | 'ac
     [fija('ua1', 'b6', 'y+', 'a1', 'base'), fija('ua2', 'a1', 'salida', 'c1', 'z+')],
     opciones.conCable === false ? [] : [{ uid: 'cb1', desde: 'e1', hasta: 'a1' }],
   );
+}
+
+/** Como la sesión de prueba, sin pantalla: botones de grupo → `MandoActuadores` → órdenes → energía → física. Un «cuadro» es una lectura de la entrada y varios pasos de física. */
+export class Manejo {
+  readonly sim: SimulacionVehiculo;
+  readonly mando = new MandoActuadores();
+  private carga: Record<string, number>;
+  private n = 0;
+  private cuadroN = 0;
+  ultimo!: ResultadoPaso;
+  avisos: string[] = [];
+  avisosActuador: AvisoActuador[] = [];
+
+  constructor(
+    readonly grafo: GrafoVehiculo,
+    readonly escenario: EscenarioMundo = suelo(),
+  ) {
+    this.sim = new SimulacionVehiculo(grafo, def, escenario);
+    this.carga = cargasIniciales(grafo, def);
+  }
+
+  /** Carga de la batería `uid` en Wh. */
+  cargaWh(uid: string): number {
+    return this.carga[uid] ?? 0;
+  }
+
+  /** Un cuadro de entrada con `pulsar` (flanco: botones de grupo que bajan en este cuadro) y `mantener` (botones sostenidos), y `pasos` pasos de física. */
+  cuadro(opciones: { pulsar?: number[]; mantener?: number[]; acelerar?: number } = {}, pasos = 1): ResultadoPaso {
+    const a = accionesVacias({ modo: 'manejo', vehiculo: 'tierra' }, this.cuadroN++);
+    a.ejes.acelerar = opciones.acelerar ?? 0;
+    for (const g of opciones.pulsar ?? []) {
+      a.pulsados[BOTONES_GRUPO[g - 1]!] = true;
+      a.botones[BOTONES_GRUPO[g - 1]!] = true;
+    }
+    for (const g of opciones.mantener ?? []) a.botones[BOTONES_GRUPO[g - 1]!] = true;
+    this.mando.procesar(a, this.grafo, def);
+    for (let i = 0; i < pasos; i++) {
+      const o = generarOrdenes(a, this.grafo, def, this.n++, this.mando);
+      const r = repartirEnergia(this.grafo, def, o, this.carga, DT);
+      this.carga = r.cargaWh;
+      this.ultimo = this.sim.avanzar(o, r.reparto);
+      this.mando.registrarEstado(this.ultimo.telemetria.actuadores);
+      this.avisos.push(...this.ultimo.avisos);
+      this.avisosActuador.push(...this.ultimo.avisosActuador);
+    }
+    return this.ultimo;
+  }
+
+  /** `cuadros` cuadros sin tocar ningún botón (cada uno con 1 paso). */
+  esperar(pasos: number, opciones: { mantener?: number[]; acelerar?: number } = {}): ResultadoPaso {
+    return this.cuadro(opciones, pasos);
+  }
+
+  actuador(uid: string): EstadoActuadorFisica {
+    return this.ultimo.telemetria.actuadores!.find((a) => a.uid === uid) as EstadoActuadorFisica;
+  }
+
+  cuerpoDe(pieza: string) {
+    const id = this.sim.cuerpoDe(pieza)!;
+    return this.ultimo.estado.cuerpos.find((c) => c.id === id)!;
+  }
+
+  liberar(): void {
+    this.sim.liberar();
+  }
 }

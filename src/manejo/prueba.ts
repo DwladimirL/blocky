@@ -17,7 +17,9 @@ import type { Escena } from '../render/escena';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cifrasEstimadasHUD } from './cifras-hud';
 import { cifrasCohete } from '../stats/cohete';
+import { MandoActuadores } from './actuadores';
 import { generarOrdenes } from './ordenes';
+import { textoAvisoActuador } from './avisos-actuador';
 
 const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'reaparicion-explosion': 'La simulación se disparó: el vehículo volvió al inicio.',
@@ -26,7 +28,7 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   // El límite del tren motriz sale por `telemetria.limites`; el panel lo muestra con su cifra (BL-T3-PANEL), aquí no hay aviso de texto.
   'motor-ahogado': '',
   'rueda-patina': '',
-  // F4 (D-39): los avisos de los actuadores los escribe BL-T4-ACTUADORES; hasta entonces no hay texto.
+  // F4 (D-39): los avisos de los actuadores llevan el nombre de la pieza y sus cifras: salen de `textoAvisoActuador`, no de esta tabla.
   'actuador-sin-fuerza': '',
   'objetivo-recortado': '',
   'actuador-sin-energia': '',
@@ -45,6 +47,8 @@ export class SesionPrueba {
   /** true si el vehículo tiene un motor de cilindros: el HUD suma el combustible. */
   readonly conMotorCilindros: boolean;
   private primerCuadro = true;
+  /** Los botones de grupo 1 a 9 y el estado de cada actuador (D-39): vive en la sesión, nunca en el grafo (D-11). */
+  private readonly actuadores = new MandoActuadores();
   /** Distancia de frenado y radio de giro del grafo probado: no cambian mientras se maneja, se calculan una vez. */
   private readonly cifrasEstimadas: Cifra[];
   /** true si el vehículo tiene propulsor: el HUD muestra altitud y las cifras del cohete en vez de las del carro. */
@@ -75,7 +79,9 @@ export class SesionPrueba {
 
   fijarAcciones(a: AccionesEntrada): void {
     this.acciones = a;
+    this.actuadores.procesar(a, this.grafo, this.def);
     if (a.pulsados.reiniciar) {
+      this.actuadores.reiniciar();
       this.sim.reaparecer();
       // Un cohete vuelve con las baterías llenas: sin esto, tras un lanzamiento no habría con qué volver a intentarlo.
       if (this.esCohete) this.carga = cargasIniciales(this.grafo, this.def);
@@ -89,7 +95,7 @@ export class SesionPrueba {
 
   avanzar(dt: number): void {
     if (!this.acciones) return;
-    const ordenes = generarOrdenes(this.acciones, this.grafo, this.def, this.paso++);
+    const ordenes = generarOrdenes(this.acciones, this.grafo, this.def, this.paso++, this.actuadores);
     const r = repartirEnergia(this.grafo, this.def, ordenes, this.carga, dt);
     this.carga = r.cargaWh;
     this.balance = r.balance;
@@ -108,6 +114,11 @@ export class SesionPrueba {
     }
     const res = this.sim.avanzar(ordenes, comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto);
     this.telemetria = res.telemetria;
+    this.actuadores.registrarEstado(res.telemetria.actuadores);
+    for (const a of res.avisosActuador) {
+      const texto = textoAvisoActuador(a, this.grafo, this.def, res.telemetria.actuadores);
+      if (texto) this.avisar(texto);
+    }
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
     for (const a of res.avisos) {
       if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
