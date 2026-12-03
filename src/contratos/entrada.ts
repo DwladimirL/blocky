@@ -3,7 +3,31 @@
 export const EJES = ['acelerar', 'girar', 'cabeceo', 'alabeo', 'guinada', 'empuje', 'camaraX', 'camaraY'] as const;
 export type EjeEntrada = (typeof EJES)[number];
 
-export const BOTONES = ['frenar', 'colocar', 'quitar', 'rotar', 'rotarX', 'rotarY', 'rotarZ', 'deshacer', 'rehacer', 'siguientePunto', 'anteriorPunto', 'reiniciar'] as const;
+export const BOTONES = [
+  'frenar',
+  'colocar',
+  'quitar',
+  'rotar',
+  'rotarX',
+  'rotarY',
+  'rotarZ',
+  'deshacer',
+  'rehacer',
+  'siguientePunto',
+  'anteriorPunto',
+  'reiniciar',
+  // F4 (D-39, D-42): los grupos de acción 1 a 9 mueven los actuadores asignados a ese grupo; `camaraSiguiente` pasa a la próxima pieza cámara. Aditivo: ningún botón de antes cambia.
+  'grupo1',
+  'grupo2',
+  'grupo3',
+  'grupo4',
+  'grupo5',
+  'grupo6',
+  'grupo7',
+  'grupo8',
+  'grupo9',
+  'camaraSiguiente',
+] as const;
 export type BotonEntrada = (typeof BOTONES)[number];
 
 export type ModoJuego = 'taller' | 'manejo';
@@ -40,3 +64,6 @@ export function botonesSueltos(): Record<BotonEntrada, boolean> {
 export function accionesVacias(perfil: PerfilEntrada, cuadro = 0): AccionesEntrada {
   return { cuadro, ejes: ejesEnCero(), botones: botonesSueltos(), pulsados: botonesSueltos(), perfil, fuente: 'ninguna' };
 }
+
+/** Los nueve botones de grupo de acción, en orden: `BOTONES_GRUPO[n - 1]` es el del grupo n (D-39). */
+export const BOTONES_GRUPO = ['grupo1', 'grupo2', 'grupo3', 'grupo4', 'grupo5', 'grupo6', 'grupo7', 'grupo8', 'grupo9'] as const satisfies readonly BotonEntrada[];

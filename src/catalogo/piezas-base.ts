@@ -50,6 +50,8 @@ const rueda: DefinicionPieza = {
   energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
   accion: 'girar',
   material: 'acero',
+  // D-43: radio y ancho ajustables. La física usa aún la medida del collider; la tanda 3 de F4 lee `PiezaColocada.rueda`.
+  rangosRueda: { radioM: [0.2, 0.8], anchoM: [0.1, 0.6] },
 };
 
 const motor: DefinicionPieza = {
@@ -168,7 +170,74 @@ const tanque: DefinicionPieza = {
   combustible: { capacidadL: 60 },
 };
 
+// — Mecanismos y cámaras (F4, D-39, D-42). Hasta la tanda 2 de F4 la física los trata como piezas rígidas: el actuador no se mueve todavía. —
+
+const bisagraMotor: DefinicionPieza = {
+  id: 'bisagra-motor',
+  nombre: 'Bisagra con motor',
+  descripcion: 'Gira lo que tiene encima entre reposo y activo, de −90° a 90°, al pulsar su grupo (1 a 9). Gasta energía por cable mientras se mueve.',
+  categoria: 'mecanismo',
+  masa: { modo: 'fija', kg: 6 },
+  collider: { tipo: 'caja', medidas: [0.5, 0.25, 0.5] },
+  puntosUnion: [
+    { id: 'base', posicion: [0, -0.125, 0], normal: [0, -1, 0], tipos: ['fija'] },
+    { id: 'salida', posicion: [0, 0.125, 0], normal: [0, 1, 0], tipos: ['fija'] },
+  ],
+  stats: [
+    { clave: 'esfuerzoMax', nombre: 'Par máximo', valor: 200, unidad: 'N·m' },
+    { clave: 'velocidadMax', nombre: 'Velocidad de giro', valor: 90, unidad: '°/s' },
+    { clave: 'consumo', nombre: 'Consumo al moverse', valor: 40, unidad: 'W' },
+  ],
+  energia: { produccionW: 0, consumoW: 40, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'acero',
+  actuador: { tipo: 'bisagra-motor', recorrido: [-90, 90], esfuerzoMax: 200, velocidadMax: 90, consumoW: 40 },
+};
+
+const piston: DefinicionPieza = {
+  id: 'piston',
+  nombre: 'Pistón',
+  descripcion: 'Empuja lo que tiene en la punta a lo largo de su eje, de 0 a 0,5 m, al pulsar su grupo (1 a 9). Gasta energía por cable mientras se mueve.',
+  categoria: 'mecanismo',
+  masa: { modo: 'fija', kg: 8 },
+  collider: { tipo: 'cilindro', radio: 0.1, alto: 0.5, eje: 'y' },
+  puntosUnion: [
+    { id: 'base', posicion: [0, -0.25, 0], normal: [0, -1, 0], tipos: ['fija'] },
+    { id: 'punta', posicion: [0, 0.25, 0], normal: [0, 1, 0], tipos: ['fija'] },
+  ],
+  stats: [
+    { clave: 'esfuerzoMax', nombre: 'Fuerza máxima', valor: 2000, unidad: 'N' },
+    { clave: 'velocidadMax', nombre: 'Velocidad', valor: 0.25, unidad: 'm/s' },
+    { clave: 'consumo', nombre: 'Consumo al moverse', valor: 60, unidad: 'W' },
+  ],
+  energia: { produccionW: 0, consumoW: 60, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'acero',
+  actuador: { tipo: 'piston', recorrido: [0, 0.5], esfuerzoMax: 2000, velocidadMax: 0.25, consumoW: 60 },
+};
+
+const camara: DefinicionPieza = {
+  id: 'camara',
+  nombre: 'Cámara',
+  descripcion: 'Una vista desde el vehículo: mira hacia donde apunta su frente (+Z). En marcha, la tecla C pasa de una cámara a otra.',
+  categoria: 'camara',
+  masa: { modo: 'fija', kg: 0.2 },
+  collider: { tipo: 'caja', medidas: [0.2, 0.2, 0.3] },
+  puntosUnion: [
+    { id: 'base', posicion: [0, -0.1, 0], normal: [0, -1, 0], tipos: ['fija'] },
+    { id: 'z-', posicion: [0, 0, -0.15], normal: [0, 0, -1], tipos: ['fija'] },
+  ],
+  stats: [{ clave: 'campoVision', nombre: 'Campo de visión', valor: 70, unidad: '°' }],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'aluminio',
+  camara: { campoVisionGrados: 70 },
+};
+
+/** Las tres piezas de F4 (D-39, D-42), en el orden en que entran a `CATALOGO_BASE`. */
+export const PIEZAS_F4: DefinicionPieza[] = [bisagraMotor, piston, camara];
+
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,
-  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION],
+  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION, ...PIEZAS_F4],
 };

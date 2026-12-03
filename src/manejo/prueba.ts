@@ -26,6 +26,10 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   // El límite del tren motriz sale por `telemetria.limites`; el panel lo muestra con su cifra (BL-T3-PANEL), aquí no hay aviso de texto.
   'motor-ahogado': '',
   'rueda-patina': '',
+  // F4 (D-39): los avisos de los actuadores los escribe BL-T4-ACTUADORES; hasta entonces no hay texto.
+  'actuador-sin-fuerza': '',
+  'objetivo-recortado': '',
+  'actuador-sin-energia': '',
 };
 
 export class SesionPrueba {

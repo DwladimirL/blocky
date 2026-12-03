@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CLAVES_STAT } from '../../../src/contratos/stats';
 import { HOJA_EJEMPLO } from '../../../src/contratos/ejemplos/stats';
 import { calcularHoja, diferenciaGrafos } from '../../../src/stats/calculo';
-import { clavesDelPanel } from '../../../src/ui/claves-panel';
+import { clavesDelPanel, CLAVES_SOLO_CON_VALOR } from '../../../src/ui/claves-panel';
 import { tienePropulsor } from '../../../src/ui/hud-vuelo';
 import { carroDeFilas } from '../carro/ayudas';
 import { cohete, def } from '../cohete/ayudas';
@@ -41,12 +41,12 @@ describe('contrato stats con las cifras del cohete', () => {
       expect(h[k].motivo).toBeTruthy();
     }
     expect(tienePropulsor(g, def)).toBe(false);
-    expect(clavesDelPanel(false)).toEqual(CLAVES_STAT.filter((k) => k !== 'tiempoEmpuje' && k !== 'altitudMax'));
+    expect(clavesDelPanel(false)).toEqual(CLAVES_STAT.filter((k) => k !== 'tiempoEmpuje' && k !== 'altitudMax' && !CLAVES_SOLO_CON_VALOR.includes(k)));
   });
 
   it('con un propulsor el panel las lista, y la vista previa las compara', () => {
     expect(tienePropulsor(cohete(), def)).toBe(true);
-    expect(clavesDelPanel(true)).toEqual([...CLAVES_STAT]);
+    expect(clavesDelPanel(true)).toEqual(CLAVES_STAT.filter((k) => !CLAVES_SOLO_CON_VALOR.includes(k)));
     const d = diferenciaGrafos(carroDeFilas(3), cohete(), def);
     const c = d.cambios.find((x) => x.clave === 'altitudMax')!;
     expect(c.sentido).toBe('aparece');

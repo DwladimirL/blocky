@@ -10,3 +10,10 @@ export const ORDENES_EJEMPLO: OrdenesPiezas = {
   ],
   demandaTotalW: 8000,
 };
+
+/** Una orden de actuador (D-39): la bisagra `a1` de `PUERTA_EJEMPLO` va a 90° pidiendo sus 40 W. */
+export const ORDENES_ACTUADOR_EJEMPLO: OrdenesPiezas = {
+  paso: 1,
+  ordenes: [{ pieza: 'a1', tipo: 'actuador', intensidad: 1, demandaW: 40, objetivo: 90 }],
+  demandaTotalW: 40,
+};

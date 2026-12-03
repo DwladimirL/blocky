@@ -1,5 +1,5 @@
 // Contrato del nodo `modelo-vehiculo` (MAPA.md, D-10): el grafo del vehículo y su JSON versionado.
-import type { ConfiguracionMotorCilindros, IdMaterial, TipoUnion } from './catalogo';
+import type { ConfiguracionMotorCilindros, IdMaterial, RangosRueda, TipoUnion } from './catalogo';
 import { IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 
@@ -39,6 +39,25 @@ export interface Esculpido {
   huecos: Hueco[];
 }
 
+/**
+ * Cómo se maneja un actuador colocado (D-39). `reposo` y `activo` van en la unidad de su actuador (grados en la bisagra con motor, m en el pistón)
+ * y dentro de su recorrido. Con `alternar`, cada pulsación del botón del grupo lo lleva de una a otra; con `mantener`, va a `activo` mientras se sostiene
+ * y vuelve a `reposo` al soltar.
+ */
+export interface ConfiguracionActuador {
+  /** Grupo de acción, de 1 a 9 (botones `grupo1`…`grupo9`); null si ningún botón lo mueve. */
+  grupo: number | null;
+  modo: 'alternar' | 'mantener';
+  reposo: number;
+  activo: number;
+}
+
+/** Medida elegida para una rueda (D-43), en m, dentro de los `rangosRueda` de su definición. */
+export interface ConfiguracionRueda {
+  radioM: number;
+  anchoM: number;
+}
+
 export interface PiezaColocada {
   uid: Uid;
   /** id de la `DefinicionPieza`. */
@@ -61,6 +80,10 @@ export interface PiezaColocada {
   motor?: ConfiguracionMotorCilindros;
   /** Id del grupo soldado (D-25): las piezas con el mismo id se mueven y se quitan juntas y son un solo cuerpo en la física. Ausente si no está soldada. */
   soldadura?: string;
+  /** Solo actuadores (D-39, D-33: campo añadido, opcional). Si falta: sin grupo, `alternar`, reposo en el mínimo del recorrido y activo en el máximo. */
+  actuador?: ConfiguracionActuador;
+  /** Solo ruedas con `rangosRueda` (D-43, campo añadido, opcional). Si falta, la medida del collider de su definición. */
+  rueda?: ConfiguracionRueda;
 }
 
 export interface ExtremoUnion {
@@ -97,6 +120,8 @@ export interface GrafoVehiculo {
   uniones: Union[];
   cables: Cable[];
   controles: AsignacionControl[];
+  /** Solo en el banco de pruebas (D-44): el uid de la pieza que queda fija a la mesa. Ausente fuera del banco o si no se eligió. */
+  anclaBanco?: Uid;
 }
 
 /** Forma del JSON guardado. `version` sube cuando cambia el grafo; los planos viejos se migran al cargar. */
@@ -115,7 +140,7 @@ export type ResultadoLectura =
       faltantes: Uid[];
       /** Piezas cuya forma esculpida venía rota (puntos que no son números, huecos sin medidas…): se abren sin esculpir. */
       esculpidosDescartados?: Uid[];
-      /** Piezas cuyo material o cuyo motor venían mal armados: se abren sin ese campo. */
+      /** Piezas cuyo material, motor, actuador o medida de rueda venían mal armados: se abren sin ese campo. */
       camposDescartados?: Uid[];
       /** true si vino de una versión anterior y se migró. */
       migrado: boolean;
@@ -190,4 +215,38 @@ export function motorBienFormado(x: unknown): x is ConfiguracionMotorCilindros {
       esNumeroEn(c.diametroMm, 1, 1000) &&
       esNumeroEn(c.carreraMm, 1, 1000),
   );
+}
+
+/** Grupos de acción válidos (D-39): de 1 a 9, uno por botón `grupo1`…`grupo9`. */
+export const GRUPO_MIN = 1;
+export const GRUPO_MAX = 9;
+
+/** Tope de lo que acepta un archivo en `reposo` y `activo` (grados o m): solo corta lo absurdo; el recorrido lo comprueba quien tiene el catálogo. */
+const MAX_POSICION_ARCHIVO = 360;
+
+/**
+ * ¿Es la configuración de un actuador bien armada? (D-39). Valida la forma del dato: grupo entero de 1 a 9 o null, modo conocido y `reposo` y `activo` finitos.
+ * Con `recorrido` (el de la definición) comprueba además que los dos queden dentro.
+ */
+export function actuadorBienFormado(x: unknown, recorrido?: [number, number]): x is ConfiguracionActuador {
+  if (!x || typeof x !== 'object') return false;
+  const a = x as Partial<ConfiguracionActuador>;
+  if (!(a.grupo === null || (Number.isInteger(a.grupo) && (a.grupo as number) >= GRUPO_MIN && (a.grupo as number) <= GRUPO_MAX))) return false;
+  if (a.modo !== 'alternar' && a.modo !== 'mantener') return false;
+  const [min, max] = recorrido ?? [-MAX_POSICION_ARCHIVO, MAX_POSICION_ARCHIVO];
+  return esNumeroEn(a.reposo, min, max) && esNumeroEn(a.activo, min, max);
+}
+
+/** Tope de radio y ancho que acepta un archivo, en m (el rango del catálogo es más estrecho). */
+const MAX_MEDIDA_RUEDA_ARCHIVO = 5;
+
+/**
+ * ¿Es la medida de una rueda bien armada? (D-43). Valida radio y ancho positivos y finitos; con `rangos` (los de la definición) comprueba además que queden dentro.
+ */
+export function ruedaBienFormada(x: unknown, rangos?: RangosRueda): x is ConfiguracionRueda {
+  if (!x || typeof x !== 'object') return false;
+  const r = x as Partial<ConfiguracionRueda>;
+  const radio = rangos?.radioM ?? [Number.MIN_VALUE, MAX_MEDIDA_RUEDA_ARCHIVO];
+  const ancho = rangos?.anchoM ?? [Number.MIN_VALUE, MAX_MEDIDA_RUEDA_ARCHIVO];
+  return esNumeroEn(r.radioM, radio[0], radio[1]) && esNumeroEn(r.anchoM, ancho[0], ancho[1]);
 }

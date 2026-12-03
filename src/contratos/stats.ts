@@ -25,6 +25,11 @@ export const CLAVES_STAT = [
   // Las dos cifras del tren motriz (D-30, D-34): par en las ruedas motrices y tiempo de 0 a 30 km/h. Mismo comportamiento que las del motor: «—» con su motivo sin motor de cilindros.
   'parRueda',
   'aceleracion',
+  // F4. `tiempoDespliegue` (D-39): lo que tarda el mecanismo más lento en ir de reposo a activo; «—» sin actuadores.
+  // `frecuenciaSuspension` y `hundimientoSuspension` (D-43): salen «—» hasta que la tanda 3 traiga las ruedas técnicas. El panel las oculta mientras salgan «—».
+  'tiempoDespliegue',
+  'frecuenciaSuspension',
+  'hundimientoSuspension',
 ] as const;
 export type ClaveStat = (typeof CLAVES_STAT)[number];
 
