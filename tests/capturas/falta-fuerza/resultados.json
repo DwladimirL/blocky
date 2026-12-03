@@ -1,0 +1,55 @@
+{
+  "laptop": {
+    "1Motor": {
+      "masaKg": 951,
+      "parRuedaNm": 531,
+      "alturaMaxM": 3.94,
+      "relojS": 16.6,
+      "aviso": {
+        "texto": "Falta fuerza: necesitas 822 N·m, tienes 531 N·m",
+        "pedidoNm": 822,
+        "disponibleNm": 531,
+        "mueve": "Sube con la pendiente y la masa del vehículo, y con ruedas más grandes; baja con más motores, más cilindrada o una caja de cambios de más relación. Pon en las ruedas motrices el par que pide y sube.",
+        "alturaM": 3.93,
+        "velocidadKmh": 0.7,
+        "relojS": 15.5
+      },
+      "lecturasConAviso": 1
+    },
+    "2Motor": {
+      "masaKg": 1022,
+      "parRuedaNm": 1062,
+      "alturaMaxM": 6.61,
+      "relojS": 9,
+      "aviso": null,
+      "lecturasConAviso": 0
+    }
+  },
+  "telefono": {
+    "1Motor": {
+      "masaKg": 951,
+      "parRuedaNm": 531,
+      "alturaMaxM": 3.11,
+      "relojS": 10.5,
+      "aviso": {
+        "texto": "Falta fuerza: necesitas 822 N·m, tienes 531 N·m",
+        "pedidoNm": 822,
+        "disponibleNm": 531,
+        "mueve": "Sube con la pendiente y la masa del vehículo, y con ruedas más grandes; baja con más motores, más cilindrada o una caja de cambios de más relación. Pon en las ruedas motrices el par que pide y sube.",
+        "alturaM": 2.96,
+        "velocidadKmh": 3.6,
+        "relojS": 9.9
+      },
+      "lecturasConAviso": 1
+    },
+    "2Motor": {
+      "masaKg": 1022,
+      "parRuedaNm": 1062,
+      "alturaMaxM": 6.63,
+      "relojS": 6.8,
+      "aviso": null,
+      "lecturasConAviso": 0
+    }
+  },
+  "errores": []
+}

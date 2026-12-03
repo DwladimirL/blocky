@@ -23,7 +23,7 @@ describe('perfil de entrada y HUD de vuelo', () => {
   it('main.ts conecta el HUD de vuelo: lo crea al probar, lo suelta al salir y lo dibuja cada 100 ms', () => {
     expect(main).toContain('vuelo = crearSeguidorVuelo(g, def);');
     expect(main).toContain('vuelo = null;');
-    expect(main).toContain('ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora) : null);');
+    expect(main).toContain('ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);');
   });
 
   it('package.json trae los scripts cohete y vuelo, y los de antes', () => {

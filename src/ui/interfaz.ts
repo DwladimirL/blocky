@@ -266,7 +266,7 @@ export class Interfaz {
    */
   mostrarHUDVuelo(datos: DatosVuelo | null): void {
     this.vueloCompleto = !!datos?.conVuelo;
-    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0)) {
+    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0 && !datos.faltaFuerza)) {
       this.vuelo.hidden = true;
       this.vuelo.innerHTML = '';
       return;
