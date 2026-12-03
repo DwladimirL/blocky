@@ -1,6 +1,6 @@
 /* Nodo `interfaz-informacion`: panel de forma y herramientas del taller. Todo sale de los tokens de src/estilo/tokens.css. */
 .bl-forma {
-  position: absolute; left: calc(var(--space-3) + 176px); top: 64px; width: var(--panel-w); max-height: calc(100% - 80px); overflow-y: auto;
+  position: absolute; left: calc(var(--space-3) + var(--catalog-w) + var(--space-3)); top: 64px; width: var(--panel-w); max-height: calc(100% - 80px); overflow-y: auto;
   background: var(--surface); color: var(--ink); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
   padding: var(--space-3); z-index: var(--z-sheet); user-select: none;
 }

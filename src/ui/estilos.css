@@ -35,7 +35,7 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-separador { flex: 1; pointer-events: none; }
 
 .bl-paleta {
-  position: absolute; left: var(--bl-espacio-3); top: 64px; display: flex; flex-direction: column; gap: var(--bl-espacio-2);
+  position: absolute; left: var(--bl-espacio-3); top: 64px; display: flex; flex-direction: column; gap: var(--bl-espacio-2); width: var(--catalog-w);
   padding: var(--bl-espacio-2); background: var(--bl-color-panel); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra); max-height: calc(100% - 80px); overflow-y: auto;
 }
 .bl-herramienta { display: flex; align-items: center; gap: var(--bl-espacio-2); justify-content: flex-start; text-align: left; white-space: nowrap; }

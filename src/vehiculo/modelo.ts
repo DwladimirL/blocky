@@ -2,7 +2,7 @@
 // Solo cambia por las operaciones de esta clase.
 import type { ConfiguracionMotorCilindros, IdMaterial } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
-import type { AsignacionControl, Cable, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import type { AsignacionControl, Cable, ConfiguracionActuador, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { grafoVacio } from '../contratos/vehiculo';
 
 export function clonarGrafo(g: GrafoVehiculo): GrafoVehiculo {
@@ -89,6 +89,8 @@ export class ModeloVehiculo {
       g.uniones = g.uniones.filter((u) => u.a.pieza !== uid && u.b.pieza !== uid);
       g.cables = g.cables.filter((c) => c.desde !== uid && c.hasta !== uid);
       g.controles = g.controles.filter((c) => c.pieza !== uid);
+      // La pieza anclada a la mesa del banco ya no está: el banco queda sin ancla (D-44).
+      if (g.anclaBanco === uid) delete g.anclaBanco;
     });
   }
 
@@ -124,20 +126,27 @@ export class ModeloVehiculo {
 
   /** Reemplaza todo (al cargar un plano). Se puede deshacer. */
   reemplazar(g: GrafoVehiculo): void {
-    this.aplicar((actual) => Object.assign(actual, clonarGrafo(g)));
+    this.aplicar((actual) => this.copiarEn(actual, g));
+  }
+
+  /** Copia `g` sobre `actual`; un campo opcional que `g` no trae (`anclaBanco`) también se quita de `actual`, no queda el de antes. */
+  private copiarEn(actual: GrafoVehiculo, g: GrafoVehiculo): void {
+    Object.assign(actual, clonarGrafo(g));
+    if (g.anclaBanco === undefined) delete actual.anclaBanco;
   }
 
   /**
-   * Cambia el material y/o el motor de una pieza como UN solo paso de deshacer (D-31, D-32, D-33). `null` quita el campo (la pieza vuelve al de su definición);
+   * Cambia el material, el motor y/o el actuador de una pieza como UN solo paso de deshacer (D-31, D-32, D-33, D-39). `null` quita el campo (la pieza vuelve al de su definición);
    * un campo que no se nombra no se toca. No hace nada, ni deja paso de deshacer, si la pieza no existe o el cambio no cambia nada.
-   * Quien llama valida antes (material permitido, motor dentro de los rangos): aquí solo se guarda.
+   * Quien llama valida antes (material permitido, motor y actuador dentro de los rangos): aquí solo se guarda.
    */
-  ajustarPieza(uid: Uid, cambios: { material?: IdMaterial | null; motor?: ConfiguracionMotorCilindros | null }): boolean {
+  ajustarPieza(uid: Uid, cambios: { material?: IdMaterial | null; motor?: ConfiguracionMotorCilindros | null; actuador?: ConfiguracionActuador | null }): boolean {
     const p = this.actual.piezas.find((x) => x.uid === uid);
     if (!p) return false;
     const mismoMaterial = cambios.material === undefined || (cambios.material ?? undefined) === p.material;
     const mismoMotor = cambios.motor === undefined || JSON.stringify(cambios.motor ?? undefined) === JSON.stringify(p.motor);
-    if (mismoMaterial && mismoMotor) return false;
+    const mismoActuador = cambios.actuador === undefined || JSON.stringify(cambios.actuador ?? undefined) === JSON.stringify(p.actuador);
+    if (mismoMaterial && mismoMotor && mismoActuador) return false;
     this.aplicar((g) => {
       const q = g.piezas.find((x) => x.uid === uid)!;
       if (cambios.material !== undefined) {
@@ -147,6 +156,10 @@ export class ModeloVehiculo {
       if (cambios.motor !== undefined) {
         if (cambios.motor === null) delete q.motor;
         else q.motor = structuredClone(cambios.motor);
+      }
+      if (cambios.actuador !== undefined) {
+        if (cambios.actuador === null) delete q.actuador;
+        else q.actuador = { ...cambios.actuador };
       }
     });
     return true;
@@ -162,9 +175,27 @@ export class ModeloVehiculo {
     return this.ajustarPieza(uid, { motor });
   }
 
+  /** La configuración de un actuador (grupo, modo, reposo y activo; D-39). `null` la devuelve a la de su definición. Un solo paso de deshacer. */
+  fijarActuador(uid: Uid, actuador: ConfiguracionActuador | null): boolean {
+    return this.ajustarPieza(uid, { actuador });
+  }
+
+  /**
+   * La pieza que queda fija a la mesa del banco de pruebas (D-44). `null` la suelta. Un solo paso de deshacer; no hace nada si la pieza no existe o ya es la anclada.
+   */
+  fijarAnclaBanco(uid: Uid | null): boolean {
+    if (uid !== null && !this.actual.piezas.some((p) => p.uid === uid)) return false;
+    if ((uid ?? undefined) === this.actual.anclaBanco) return false;
+    this.aplicar((g) => {
+      if (uid === null) delete g.anclaBanco;
+      else g.anclaBanco = uid;
+    });
+    return true;
+  }
+
   /** Aplica un grafo ya calculado (forma, giro, soldadura) como un solo paso de deshacer. */
   aplicarCambio(g: GrafoVehiculo): void {
-    this.aplicar((actual) => Object.assign(actual, clonarGrafo(g)));
+    this.aplicar((actual) => this.copiarEn(actual, g));
   }
 
   puedeDeshacer(): boolean {

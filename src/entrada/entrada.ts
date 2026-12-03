@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, botonesSueltos, ejesEnCero } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, botonesSueltos, ejesEnCero } from '../contratos/entrada';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -23,6 +23,16 @@ const MANEJO: Record<string, Mapeo> = {
   KeyE: { eje: 'guinada', valor: 1 },
   KeyQ: { eje: 'guinada', valor: -1 },
 };
+
+// F4 (D-39, D-42): las teclas 1 a 9 (fila de arriba y teclado numérico) son los grupos de acción; C pasa a la cámara siguiente.
+for (let n = 1; n <= 9; n++) {
+  MANEJO[`Digit${n}`] = { boton: BOTONES_GRUPO[n - 1]! };
+  MANEJO[`Numpad${n}`] = { boton: BOTONES_GRUPO[n - 1]! };
+}
+MANEJO.KeyC = { boton: 'camaraSiguiente' };
+
+/** Evento del documento con que la entrada avisa que se pulsó «cámara siguiente» (el dibujo lo oye sin depender del nodo de entrada). `detail.fuente` es 'teclado' o 'toque'. */
+export const EVENTO_CAMARA_SIGUIENTE = 'bl:camara-siguiente';
 
 const TALLER: Record<string, Mapeo> = {
   Enter: { boton: 'colocar' },
@@ -54,10 +64,16 @@ export class EstadoEntrada {
   perfil: PerfilEntrada = { modo: 'taller', vehiculo: 'tierra' };
   private teclas = new Map<string, Mapeo>();
   private botonesTactiles = new Set<BotonEntrada>();
+  /** Un botón táctil que bajó cuenta al menos un cuadro, aunque el dedo lo suelte antes de que se lea: un toque rápido no se pierde. */
+  private retenidos = new Set<BotonEntrada>();
   private botonesUnaVez = new Set<BotonEntrada>();
   private ejeTactil: Partial<Record<EjeEntrada, number>> = {};
   private previos = botonesSueltos();
   private fuente: FuenteEntrada = 'ninguna';
+  /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
+  alPulsarBoton: ((b: BotonEntrada, fuente: FuenteEntrada) => void) | null = (b, fuente) => {
+    if (b === 'camaraSiguiente' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_SIGUIENTE, { detail: { fuente } }));
+  };
 
   /** Devuelve true si la tecla tiene uso en el perfil actual (para evitar el desplazamiento de la página). */
   procesarTecla(codigo: string, bajando: boolean, mod: Modificadores = { ctrl: false, shift: false }): boolean {
@@ -92,8 +108,10 @@ export class EstadoEntrada {
 
   /** Un botón en pantalla que se mantiene (frenar). */
   botonTactil(b: BotonEntrada, abajo: boolean): void {
-    if (abajo) this.botonesTactiles.add(b);
-    else this.botonesTactiles.delete(b);
+    if (abajo) {
+      this.botonesTactiles.add(b);
+      this.retenidos.add(b);
+    } else this.botonesTactiles.delete(b);
     this.fuente = 'toque';
   }
 
@@ -107,6 +125,7 @@ export class EstadoEntrada {
   soltarTodo(): void {
     this.teclas.clear();
     this.botonesTactiles.clear();
+    this.retenidos.clear();
     this.ejeTactil = {};
   }
 
@@ -124,11 +143,14 @@ export class EstadoEntrada {
     const botones = botonesSueltos();
     for (const m of this.teclas.values()) if ('boton' in m) botones[m.boton] = true;
     for (const b of this.botonesTactiles) botones[b] = true;
+    for (const b of this.retenidos) botones[b] = true;
+    this.retenidos.clear();
     const pulsados = botonesSueltos();
     for (const b of BOTONES) pulsados[b] = botones[b] && !this.previos[b];
     for (const b of this.botonesUnaVez) pulsados[b] = true;
     this.botonesUnaVez.clear();
     this.previos = { ...botones };
+    if (this.alPulsarBoton && pulsados.camaraSiguiente) this.alPulsarBoton('camaraSiguiente', this.fuente);
     return { cuadro, ejes, botones, pulsados, perfil: { ...this.perfil }, fuente: this.fuente };
   }
 }

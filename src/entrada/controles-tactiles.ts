@@ -1,5 +1,7 @@
 // Joystick virtual y botones en pantalla para el manejo táctil (nodo `entrada-controles`, RD-9).
-import type { EjeEntrada } from '../contratos/entrada';
+import type { BotonEntrada, EjeEntrada } from '../contratos/entrada';
+import { BOTONES_GRUPO } from '../contratos/entrada';
+import { EVENTO_VEHICULO_EN_MANEJO, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
 import type { EstadoEntrada } from './entrada';
 
 /** El dedo se suelta (los ejes vuelven a 0) si se aleja más de este múltiplo del radio de la base. */
@@ -90,6 +92,33 @@ function enlazarJoystick(base: HTMLElement, perilla: HTMLElement, aplicar: (lect
   return soltar;
 }
 
+/**
+ * Un botón que se mantiene mientras el dedo está encima (grupos de acción y cámara): se ve presionado y dice `aria-pressed`.
+ * Si el dedo sale, el puntero se cancela o la pestaña pierde el foco, vuelve a 0 (D-8). Devuelve la función que lo suelta.
+ */
+function enlazarBotonMantenido(boton: HTMLElement, estado: EstadoEntrada, accion: BotonEntrada): () => void {
+  const marcar = (presionado: boolean) => {
+    boton.classList.toggle('bl-boton--presionado', presionado);
+    boton.setAttribute('aria-pressed', String(presionado));
+    estado.botonTactil(accion, presionado);
+  };
+  boton.setAttribute('aria-pressed', 'false');
+  boton.addEventListener('pointerdown', (e) => {
+    boton.setPointerCapture(e.pointerId);
+    marcar(true);
+    e.preventDefault();
+  });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) boton.addEventListener(t, () => marcar(false));
+  // Con el teclado (Intro o Espacio sobre el botón con el foco) cuenta como una pulsación.
+  boton.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      estado.pulsarUnaVez(accion, 'teclado');
+      e.preventDefault();
+    }
+  });
+  return () => marcar(false);
+}
+
 export function crearControlesTactiles(contenedor: HTMLElement, estado: EstadoEntrada): ControlesTactiles {
   const raiz = document.createElement('div');
   raiz.className = 'bl-tactil';
@@ -103,7 +132,8 @@ export function crearControlesTactiles(contenedor: HTMLElement, estado: EstadoEn
       <span class="bl-joystick__rotulo" aria-hidden="true">Inclinar</span>
       <div class="bl-joystick__perilla"></div>
     </div>
-    <button type="button" class="bl-boton bl-boton--freno" data-prueba="freno" aria-label="Frenar (Espacio)">Freno</button>`;
+    <button type="button" class="bl-boton bl-boton--freno" data-prueba="freno" aria-label="Frenar (Espacio)">Freno</button>
+    <div class="bl-acciones" data-prueba="acciones" role="group" aria-label="Mecanismos y cámara" hidden></div>`;
   contenedor.appendChild(raiz);
 
   const base = raiz.querySelector<HTMLElement>('.bl-joystick:not(.bl-joystick--vuelo)')!;
@@ -138,6 +168,39 @@ export function crearControlesTactiles(contenedor: HTMLElement, estado: EstadoEn
     freno.addEventListener(t, () => marcarFreno(false));
   }
 
+  // Un botón por grupo de acción que el vehículo usa (solo esos) y uno de cámara si tiene piezas cámara (D-39, D-42). El dibujo avisa qué vehículo entró.
+  const acciones = raiz.querySelector<HTMLElement>('.bl-acciones')!;
+  let soltarAcciones: (() => void)[] = [];
+  const armarAcciones = (d: DetalleVehiculoEnManejo) => {
+    for (const s of soltarAcciones) s();
+    soltarAcciones = [];
+    acciones.replaceChildren();
+    for (const n of d.grupos) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'bl-boton bl-boton--accion';
+      b.dataset.prueba = `accion-grupo-${n}`;
+      b.textContent = String(n);
+      b.setAttribute('aria-label', `Grupo ${n} (tecla ${n})`);
+      soltarAcciones.push(enlazarBotonMantenido(b, estado, BOTONES_GRUPO[n - 1]!));
+      acciones.appendChild(b);
+    }
+    if (d.camaras > 0) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'bl-boton bl-boton--accion bl-boton--camara';
+      b.dataset.prueba = 'accion-camara';
+      b.textContent = 'Cám.';
+      b.setAttribute('aria-label', 'Cámara siguiente (tecla C)');
+      soltarAcciones.push(enlazarBotonMantenido(b, estado, 'camaraSiguiente'));
+      acciones.appendChild(b);
+    }
+    acciones.hidden = acciones.childElementCount === 0;
+  };
+  document.addEventListener(EVENTO_VEHICULO_EN_MANEJO, (e) => armarAcciones((e as CustomEvent<DetalleVehiculoEnManejo>).detail));
+  // La pestaña que pierde el foco suelta todos los botones: sin esto un dedo que se fue con la pestaña dejaría el grupo apretado.
+  window.addEventListener('blur', () => soltarAcciones.forEach((s) => s()));
+
   return {
     raiz,
     mostrar(visible) {
@@ -150,6 +213,7 @@ export function crearControlesTactiles(contenedor: HTMLElement, estado: EstadoEn
         soltarMarcha();
         soltarVuelo();
         marcarFreno(false);
+        soltarAcciones.forEach((s) => s());
       }
     },
   };

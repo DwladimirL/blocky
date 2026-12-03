@@ -1,0 +1,46 @@
+/* Nodo `interfaz-informacion`: mecanismos, cámaras, banco y medidor de FPS (F4). Todo sale de los tokens de src/estilo/tokens.css. */
+
+/* Medidor de FPS en la barra, siempre a la vista: discreto, con la placa del HUD. */
+.bl-fps { padding: 2px var(--space-2); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); font-family: var(--font-data); font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 58px; text-align: center; }
+.bl-fps__unidad { color: var(--hud-muted); font-weight: 400; }
+
+/* Cámara activa (D-42): una línea bajo las cifras del HUD, solo si hay piezas cámara. */
+.bl-camara-activa { margin: 0; font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); text-align: center; }
+
+/* Líneas de actuador del HUD: grupo, pieza, posición → objetivo, y si llegó. */
+.bl-mec { display: flex; flex-direction: column; gap: var(--space-1); border-top: 1px solid var(--bl-color-borde); padding-top: var(--space-2); }
+.bl-mec__linea { margin: 0; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--space-2); font-size: var(--bl-texto-chico); line-height: 18px; border-radius: var(--radius-s); padding: 1px var(--space-1); }
+.bl-mec__linea--amarillo { background: var(--warn-tint); color: var(--warn); font-weight: 600; }
+.bl-mec__linea--rojo { background: var(--worse-tint); color: var(--worse); font-weight: 600; }
+.bl-mec__grupo { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--radius-s); background: var(--accent); color: var(--on-accent); font-family: var(--font-data); font-weight: 700; }
+.bl-mec__nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-mec__valor { font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bl-mec__estado { min-width: 6ch; text-align: right; color: var(--bl-color-texto-suave); }
+.bl-mec__linea--amarillo .bl-mec__estado, .bl-mec__linea--rojo .bl-mec__estado { color: inherit; }
+.bl-mec__mas { margin: 0; font-size: 11px; color: var(--bl-color-texto-suave); text-align: right; }
+.bl-mec__avisos { margin-bottom: 0; }
+/* Un aviso de mecanismo: texto y borde, nunca solo color. Rojo si no llega, amarillo si queda quieto o se recorta. */
+.bl-alerta--amarillo { border-color: var(--warn); background: var(--warn-tint); color: var(--warn); }
+.bl-alerta--rojo { border-color: var(--worse); background: var(--worse-tint); color: var(--worse); }
+
+/* Panel del banco de pruebas en el HUD: rpm, N·m y kW por eje. */
+.bl-banco { border-top: 1px solid var(--bl-color-borde); padding-top: var(--space-2); }
+.bl-banco table { width: 100%; border-collapse: collapse; font-size: var(--bl-texto-chico); }
+.bl-banco th { text-align: left; font-weight: 400; color: var(--bl-color-texto-suave); }
+.bl-banco thead th { font-size: 11px; text-align: right; }
+.bl-banco thead th:first-child { text-align: left; }
+.bl-banco td { font-family: var(--font-data); font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bl-banco .bl-cifra__numero { display: inline-block; min-width: 4ch; text-align: right; }
+
+/* Botones en pantalla de los grupos y la cámara (D-39, D-42): encima del freno, a su izquierda no se mete con el joystick. */
+.bl-acciones { position: absolute; right: max(24px, env(safe-area-inset-right)); bottom: calc(max(40px, env(safe-area-inset-bottom)) + 96px + var(--space-2)); display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: var(--space-2); max-width: calc(4 * var(--touch-min) + 3 * var(--space-2)); }
+.bl-tactil--vuelo .bl-acciones { bottom: calc(max(28px, env(safe-area-inset-bottom)) + var(--joystick) + var(--space-6) + 72px + var(--space-4)); }
+.bl-boton--accion { width: var(--touch-min); height: var(--touch-min); padding: 0; border-radius: 50%; font-family: var(--font-data); font-weight: 700; font-size: 16px; touch-action: none; background: var(--hud-bg); color: var(--hud-ink); border-color: var(--hud-line); }
+.bl-boton--camara { font-size: 11px; font-family: var(--font-body); }
+.bl-boton--accion.bl-boton--presionado { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+/* Panel «Ajustar» con mecanismo: chips de grupo y de modo, y el banco. */
+.bl-motor__chips--modo .bl-motor__chip { flex: 1 1 calc(50% - var(--space-1)); }
+.bl-motor__plegar { width: 100%; display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: var(--space-1); }
+.bl-motor__anclar { width: 100%; margin-top: var(--space-1); font-weight: 600; }
+.bl-motor__nota--suave { color: var(--ink-muted); }
