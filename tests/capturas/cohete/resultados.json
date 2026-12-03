@@ -2,22 +2,22 @@
   "laptop": {
     "empujePesoEstimado": 1.64,
     "inclinacionAntesDeInclinarGrados": 0.6,
-    "altitudMaxM": 69,
+    "altitudMaxM": 63,
     "inclinacionMaxGrados": 15,
-    "energiaGastadaWh": 35.8,
-    "tiempoPasoRapierMsMedia": 0.118,
+    "energiaGastadaWh": 34.5,
+    "tiempoPasoRapierMsMedia": 0.107,
     "tiempoPasoRapierMsMax": 0.2,
-    "fpsMedia": 14
+    "fpsMedia": 15
   },
   "telefono": {
     "empujePesoEstimado": 1.64,
-    "inclinacionAntesDeInclinarGrados": 0.6,
-    "altitudMaxM": 49,
+    "inclinacionAntesDeInclinarGrados": 0.7,
+    "altitudMaxM": 50,
     "inclinacionMaxGrados": 15,
-    "energiaGastadaWh": 29.6,
-    "tiempoPasoRapierMsMedia": 0.162,
-    "tiempoPasoRapierMsMax": 0.3,
-    "fpsMedia": 36
+    "energiaGastadaWh": 29.7,
+    "tiempoPasoRapierMsMedia": 0.143,
+    "tiempoPasoRapierMsMax": 0.2,
+    "fpsMedia": 47
   },
   "errores": []
 }
