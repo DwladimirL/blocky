@@ -1,5 +1,5 @@
-// BL-T4-CONTRATOS: hasta la tanda 2 de F4 la física trata la bisagra con motor, el pistón y la cámara como piezas rígidas.
-// Un vehículo con ellas arranca, se maneja y no se dispara; el grafo no cambia al probar (D-11).
+// BL-T4-CONTRATOS: un vehículo con bisagra con motor, pistón y cámara arranca, se maneja y no se dispara; el grafo no cambia al probar (D-11).
+// Desde BL-T4-ACTUADORES la cara móvil de un mecanismo es otro cuerpo (la puerta ya no va con el chasis).
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
 import { PUERTA_EJEMPLO } from '../../../src/contratos/ejemplos';
@@ -24,8 +24,9 @@ describe('manejo con piezas de F4', () => {
     expect(Number.isFinite(avance)).toBe(true);
     expect(avance).toBeGreaterThan(5);
     expect(avisos.filter((a) => a.startsWith('reaparicion'))).toEqual([]);
-    // Rígidas: la puerta, el pistón y la cámara van en el mismo cuerpo que el chasis.
-    expect(b.chasis.piezas).toEqual(expect.arrayContaining(['a1', 'b7', 'k1', 'p1']));
+    // La bisagra con motor, el pistón y la cámara van en el cuerpo del chasis por su cara base; la puerta cuelga de la cara móvil (BL-T4-ACTUADORES, D-39).
+    expect(b.chasis.piezas).toEqual(expect.arrayContaining(['a1', 'k1', 'p1']));
+    expect(b.chasis.piezas).not.toContain('b7');
     expect(g).toEqual(antes);
     b.liberar();
   });

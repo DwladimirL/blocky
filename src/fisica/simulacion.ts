@@ -1,5 +1,6 @@
 // Nodo `simulacion-fisica`: arma el mundo de Rapier desde el grafo y lo avanza paso a paso.
-// Uniones fijas → un cuerpo compuesto; bisagras → uniones revolutas de Rapier (D-5). Indestructible (D-17).
+// Uniones fijas → un cuerpo compuesto; bisagras → uniones revolutas de Rapier (D-5); la cara móvil de una bisagra con motor o de un pistón
+// parte el vehículo en dos cuerpos con un actuador entre ellos (D-39). Indestructible (D-17).
 // El taller y la prueba son mundos separados (D-11): esta clase nunca toca el grafo que recibe.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
@@ -33,9 +34,12 @@ import {
   VELOCIDAD_GIRO_CONTROL_RAD_S,
   VELOCIDAD_VOLANTE_GRADOS_S,
 } from './constantes';
-import type { DatosCohete } from './cohete';
+import type { AletaDatos, DatosCohete } from './cohete';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
 import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, centroDePieza, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, parametrosDeRueda, ruedasDelanteras } from './ruedas';
+import { Actuadores } from './actuadores';
+import type { AvisoActuador, EntradaActuador, EstadoActuadorFisica, FuerzaAplicada } from './actuadores';
+import { datosAletas } from './aletas';
 import type { PlanTren, SalidaTren } from './tren-motriz';
 import { calcularTren, planTren } from './tren-motriz';
 
@@ -117,6 +121,8 @@ interface RuedaFisica {
   volanteRad: number;
   giroRad: number;
   omega: number;
+  /** Par que la rueda recibió en el último paso, en N·m (tracción por el radio en el suelo; el del motor en el aire). Lo lee el banco. */
+  parNm: number;
 }
 
 interface CuerpoArmado {
@@ -132,6 +138,8 @@ export interface ResultadoPaso {
   avisos: AvisoFisica[];
   /** Fuerzas de cada rueda de este paso (vacío si el carro no tiene ruedas con rayo). */
   ruedas: FuerzasRueda[];
+  /** Los avisos de actuador de este paso con la pieza que los causó (los mismos de `avisos`, para escribir el texto con su nombre). */
+  avisosActuador: AvisoActuador[];
 }
 
 function v(x: Vec3 | Vector3): RAPIER.Vector3 {
@@ -146,15 +154,35 @@ function aVec(r: { x: number; y: number; z: number }): Vector3 {
   return new Vector3(r.x, r.y, r.z);
 }
 
-/** Agrupa piezas por uniones fijas y por soldadura (union-find): cada grupo es un solo cuerpo. */
-function gruposFijos(grafo: GrafoVehiculo): Uid[][] {
+/** ¿Este punto de un mecanismo es de su lado móvil? Todo punto que no es la `base` (la `salida` de la bisagra, la `punta` del pistón). */
+export function esPuntoMovil(def: BuscarDef, grafo: GrafoVehiculo, pieza: Uid, punto: string): boolean {
+  const p = grafo.piezas.find((x) => x.uid === pieza);
+  return !!p && !!def(p.tipo)?.actuador && punto !== 'base';
+}
+
+/**
+ * Agrupa piezas por uniones fijas y por soldadura (union-find): cada grupo es un solo cuerpo. La unión fija que sale del lado móvil de un
+ * mecanismo no junta: lo que cuelga de ahí es otro cuerpo, unido al primero por el actuador (D-39). Lo que cuelga de varias uniones móviles
+ * de un mismo mecanismo va junto.
+ */
+function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef): Uid[][] {
   const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
   const raiz = (x: Uid): Uid => {
     while (padre.get(x) !== x) x = padre.get(x)!;
     return x;
   };
+  const primeraMovil = new Map<Uid, Uid>();
   for (const u of grafo.uniones) {
     if (u.tipo !== 'fija' || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
+    const movilA = esPuntoMovil(def, grafo, u.a.pieza, u.a.punto);
+    const movilB = esPuntoMovil(def, grafo, u.b.pieza, u.b.punto);
+    if (movilA || movilB) {
+      const [mecanismo, colgada] = movilA ? [u.a.pieza, u.b.pieza] : [u.b.pieza, u.a.pieza];
+      const primera = primeraMovil.get(mecanismo);
+      if (primera === undefined) primeraMovil.set(mecanismo, colgada);
+      else padre.set(raiz(colgada), raiz(primera));
+      continue;
+    }
     padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
   }
   // Las piezas con el mismo `soldadura` van en un solo cuerpo aunque el plano no traiga todas sus uniones fijas (D-25).
@@ -219,6 +247,16 @@ export class SimulacionVehiculo {
   private limitesAvisados = new Set<string>();
   private sinCombustiblePaso: Uid[] = [];
   private sinCaminoPaso: Uid[] = [];
+  /** Los actuadores del vehículo (bisagras con motor y pistones, D-39), o null si no hay ninguno. */
+  private actuadores: Actuadores | null = null;
+  /** Las aletas de un vehículo de tierra (en un cohete las lleva `cohete`): el aire las empuja según la orientación real de su cuerpo. */
+  private aletasTierra: AletaDatos[] = [];
+  /** Fuerzas del aire de este paso sobre cada cuerpo: el servo de un actuador las cuenta como carga de lo que mueve. */
+  private aire: FuerzaAplicada[] = [];
+  /** true si el vehículo está anclado a la mesa del banco (D-44): su cuerpo no se mueve y las ruedas giran en el aire. */
+  private anclado = false;
+  /** Ruedas que recibieron orden de acelerar en el último paso (las motrices del banco). */
+  private motrizPaso = new Set<Uid>();
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -245,15 +283,20 @@ export class SimulacionVehiculo {
   private armarVehiculo(): void {
     const ap = this.escenario.apariciones[0] ?? { posicion: [0, 0, 0] as Vec3, rumboGrados: 0 };
     const caja = cajaVehiculo(this.grafo, this.def);
-    const elevar = caja.isEmpty() ? 0.5 : -caja.min.y + 0.05;
+    // En el banco (D-44) la pieza ancla queda fija a la mesa: el vehículo se apoya en ella sin holgura.
+    const ancla = this.escenario.banco ? this.grafo.anclaBanco : undefined;
+    this.anclado = ancla !== undefined && this.grafo.piezas.some((p) => p.uid === ancla);
+    const elevar = caja.isEmpty() ? 0.5 : -caja.min.y + (this.anclado ? 0 : 0.05);
     this.origen.set(ap.posicion[0], ap.posicion[1] + elevar, ap.posicion[2]);
     this.rumbo = cuaternionDe([0, ap.rumboGrados, 0]);
     this.cdA = COEF_ARRASTRE * areaFrontalM2(caja);
     this.cohete = datosCohete(this.grafo, this.def);
     if (this.cohete) this.calcularInerciaDeControl(this.cohete);
+    this.aletasTierra = this.cohete ? [] : datosAletas(this.grafo, this.def);
+    this.actuadores = null;
 
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
-    const grupos = gruposFijos(this.grafo);
+    const grupos = gruposFijos(this.grafo, this.def);
     const grupoDe = new Map<Uid, number>();
     grupos.forEach((g, i) => g.forEach((uid) => grupoDe.set(uid, i)));
 
@@ -273,7 +316,8 @@ export class SimulacionVehiculo {
     this.masaTotal = 0;
     for (const grupo of grupos) {
       const esRayo = grupo.length === 1 && ruedaDeRayo.has(grupo[0]!);
-      const desc = (esRayo ? RAPIER.RigidBodyDesc.kinematicPositionBased() : RAPIER.RigidBodyDesc.dynamic())
+      const anclaAqui = this.anclado && grupo.includes(this.grafo.anclaBanco!);
+      const desc = (esRayo ? RAPIER.RigidBodyDesc.kinematicPositionBased() : anclaAqui ? RAPIER.RigidBodyDesc.fixed() : RAPIER.RigidBodyDesc.dynamic())
         .setTranslation(this.origen.x, this.origen.y, this.origen.z)
         .setRotation({ x: this.rumbo.x, y: this.rumbo.y, z: this.rumbo.z, w: this.rumbo.w })
         .setAngularDamping(0.05)
@@ -353,6 +397,33 @@ export class SimulacionVehiculo {
       this.mundo.createImpulseJoint(datos, this.cuerpos[ca]!.cuerpo, this.cuerpos[cb]!.cuerpo, true);
     }
 
+    // Actuadores (D-39): entre el cuerpo de la cara base y el de la cara móvil va una unión revoluta (bisagra con motor) o prismática (pistón).
+    const entradas: EntradaActuador[] = [];
+    for (const p of this.grafo.piezas) {
+      const d = this.def(p.tipo);
+      const a = d?.actuador;
+      if (!d || !a) continue;
+      const union = this.grafo.uniones.find((x) => x.tipo === 'fija' && ((x.a.pieza === p.uid && x.a.punto !== 'base') || (x.b.pieza === p.uid && x.b.punto !== 'base')));
+      if (!union) continue;
+      const [punto, colgada] = union.a.pieza === p.uid ? [union.a.punto, union.b.pieza] : [union.b.punto, union.a.pieza];
+      const base = this.cuerpoDePieza.get(p.uid);
+      const movil = this.cuerpoDePieza.get(colgada);
+      const pu = puntosEnVehiculo(d, p).find((x) => x.id === punto);
+      if (base === undefined || movil === undefined || base === movil || !pu) continue;
+      entradas.push({
+        uid: p.uid,
+        tipo: a.tipo,
+        padre: this.cuerpos[base]!.cuerpo,
+        hijo: this.cuerpos[movil]!.cuerpo,
+        ancla: new Vector3(...p.posicion),
+        eje: pu.normal.clone(),
+        recorrido: [a.recorrido[0], a.recorrido[1]],
+        esfuerzoMax: a.esfuerzoMax,
+        velocidadMax: a.velocidadMax,
+      });
+    }
+    if (entradas.length > 0) this.actuadores = new Actuadores(this.mundo, entradas);
+
     // Ruedas de rayo: la masa de cada una se suma al cuerpo donde se apoya (su collider no choca con nada).
     const apoyoDe = (uid: Uid): { otro: Uid; punto: string } => {
       const u = this.grafo.uniones.find((x) => x.tipo === 'bisagra' && (x.a.pieza === uid || x.b.pieza === uid))!;
@@ -407,6 +478,7 @@ export class SimulacionVehiculo {
         volanteRad: 0,
         giroRad: 0,
         omega: 0,
+        parNm: 0,
       });
     }
     this.guardarPoses(true);
@@ -449,11 +521,14 @@ export class SimulacionVehiculo {
     this.aceleracionG = 0;
     this.limitesPaso = [];
     this.limitesAvisados = new Set();
+    this.aire = [];
     this.armarVehiculo();
   }
 
   /** Un rayo hacia abajo del vehículo desde el anclaje de la rueda: distancia, normal y fricción del suelo. */
   private rayoDeRueda(r: RuedaFisica, origen: Vector3, abajo: Vector3): { d: number; normal: Vector3; friccion: number } | null {
+    // Anclado a la mesa del banco (D-44), las ruedas no tocan el suelo: giran libres y se miden.
+    if (this.anclado) return null;
     const rayo = new RAPIER.Ray(v(origen), v(abajo));
     const golpe = this.mundo.castRayAndGetNormal(rayo, r.recorrido + r.radio, true, undefined, GRUPO_RAYO);
     if (!golpe) return null;
@@ -469,12 +544,13 @@ export class SimulacionVehiculo {
     const fuerzas: FuerzaPieza[] = [];
     const contactos: Contacto[] = [];
     const salidaRuedas: FuerzasRueda[] = [];
-    if (!chasis) return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(0), avisos, ruedas: salidaRuedas };
+    if (!chasis) return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(0), avisos, ruedas: salidaRuedas, avisosActuador: [] };
 
     const com = chasis.worldCom();
     const cond = condicionesEn(this.escenario, com.y);
     this.mundo.gravity = new RAPIER.Vector3(0, -cond.gravedadMs2, 0);
     const dt = PASO_FISICA_S;
+    this.aire = [];
 
     // Potencia y par disponibles: suma de motores, según lo que pidieron y lo que les dio la red.
     let potencia = 0;
@@ -512,6 +588,7 @@ export class SimulacionVehiculo {
     const velChasis = aVec(chasis.linvel());
     const rapidezChasis = velChasis.length();
     const motrices = this.ruedas.filter((r) => ordenesDe.get(r.uid)?.has('acelerar'));
+    this.motrizPaso = new Set(motrices.map((r) => r.uid));
     const n = Math.max(1, motrices.length);
     const paso = (VELOCIDAD_VOLANTE_GRADOS_S * Math.PI) / 180 * dt;
     let girarTotal = 0;
@@ -599,13 +676,16 @@ export class SimulacionVehiculo {
         // En el aire la rueda gira con el motor y se frena sola; el resorte se estira.
         const inercia = 0.5 * 15 * r.radio * r.radio;
         const mando = Math.max(-1, Math.min(1, acel));
-        if (mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax) r.omega += ((Math.sign(mando) * Math.min(par / n, 1e9)) / inercia) * dt * Math.abs(mando);
+        const parMotor = mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax ? Math.abs(mando) * Math.min(par / n, 1e9) : 0;
+        if (parMotor > 0) r.omega += ((Math.sign(mando) * parMotor) / inercia) * dt;
         r.omega += (parTrenDe(r.uid) / inercia) * dt;
+        r.parNm = parMotor + Math.abs(parTrenDe(r.uid));
         r.omega *= 1 - Math.min(1, (0.5 + 8 * Math.max(0, frenar)) * dt);
         r.compresion = 0;
         for (const tipo of ORDEN_FUERZAS_RUEDA) fuerzas.push({ pieza: r.uid, fuerza: [0, 0, 0], torque: [0, 0, 0], punto: aV3(ancla), tipo });
       }
       r.contacto = contacto;
+      if (contacto) r.parNm = 0;
       r.giroRad += r.omega * dt;
     }
 
@@ -645,6 +725,7 @@ export class SimulacionVehiculo {
         rodadura: COEF_RODADURA,
       });
       salida.traccionN = f.traccionN;
+      r.parNm = Math.abs(f.traccionN) * r.radio;
       salida.frenoN = f.frenoN;
       salida.rodaduraN = f.rodaduraN;
       salida.lateralN = f.lateralN * (this.conDireccion || c.girar === 0 ? 1 : AGARRE_LATERAL_SIN_DIRECCION);
@@ -704,6 +785,12 @@ export class SimulacionVehiculo {
       fuerzas.push({ pieza: this.cuerpos[this.chasis]!.piezas[0]!, fuerza: [f.x, f.y, f.z], torque: [0, 0, 0], punto: aV3(com) });
     }
 
+    // Aletas de un vehículo de tierra y actuadores (D-39): el aire sobre cada aleta usa la orientación real de su cuerpo en este paso,
+    // y los actuadores llevan lo que mueven al objetivo con la carga (peso y aire) ya conocida.
+    if (this.aletasTierra.length > 0) this.aplicarAletasTierra(cond.densidadAireKgM3, fuerzas);
+    const avisosActuador = this.actuadores ? this.actuadores.avanzar(ordenes, reparto, this.aire, cond.gravedadMs2, dt) : [];
+    for (const a of avisosActuador) if (!avisos.includes(a.aviso)) avisos.push(a.aviso);
+
     const t0 = performance.now();
     this.mundo.step();
     const ms = performance.now() - t0;
@@ -724,9 +811,47 @@ export class SimulacionVehiculo {
     }
     if (ms > PASO_FISICA_S * 1000 * 0.5) avisos.push('paso-lento');
     this.guardarPoses();
-    return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(ms), avisos, ruedas: salidaRuedas };
+    return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(ms), avisos, ruedas: salidaRuedas, avisosActuador };
   }
 
+
+  /**
+   * El aire sobre las aletas de un vehículo de tierra (el alerón de `RD-20`): la fuerza lateral contra la parte de la velocidad que cruza la placa
+   * (½·ρ·CN·A·|v|·v_n) y, de canto, un arrastre contra la velocidad. La normal sale del cuerpo en que va la aleta, girado como esté en ESTE paso:
+   * una aleta sobre una bisagra con motor, plegada casi no frena y desplegada sí. Cada fuerza se aplica en el punto de la aleta y queda anotada
+   * como carga del actuador que la mueve.
+   */
+  private aplicarAletasTierra(rho: number, fuerzas: FuerzaPieza[]): void {
+    if (rho <= 0) return;
+    const dt = PASO_FISICA_S;
+    for (const a of this.aletasTierra) {
+      const id = this.cuerpoDePieza.get(a.uid);
+      const cuerpo = id === undefined ? undefined : this.cuerpos[id]?.cuerpo;
+      if (!cuerpo) continue;
+      const qr = cuerpo.rotation();
+      const q = new Quaternion(qr.x, qr.y, qr.z, qr.w);
+      const punto = a.posLocal.clone().applyQuaternion(q).add(aVec(cuerpo.translation()));
+      const normal = a.normalLocal.clone().applyQuaternion(q).normalize();
+      const vp = aVec(cuerpo.velocityAtPoint(v(punto)));
+      const rapidez = vp.length();
+      if (rapidez < 0.01) continue;
+      const lateral = normal.clone().multiplyScalar(-0.5 * rho * a.cn * a.areaM2 * rapidez * vp.dot(normal));
+      const canto = vp.clone().multiplyScalar(-0.5 * rho * a.cdCanto * a.areaM2 * rapidez);
+      const f = lateral.add(canto);
+      // Un impulso nunca quita más cantidad de movimiento de la que lleva el cuerpo.
+      const tope = (cuerpo.mass() * rapidez) / dt;
+      if (f.length() > tope && tope > 0) f.multiplyScalar(tope / f.length());
+      cuerpo.applyImpulseAtPoint(v(f.clone().multiplyScalar(dt)), v(punto), true);
+      this.aire.push({ cuerpo: cuerpo.handle, fuerza: f.clone(), punto });
+      fuerzas.push({ pieza: a.uid, fuerza: [f.x, f.y, f.z], torque: [0, 0, 0], punto: aV3(punto), tipo: 'arrastre' });
+    }
+  }
+
+  /** Pone el vehículo en marcha a esta velocidad (todos sus cuerpos, en m/s, marco del mundo): para pruebas y para el banco. */
+  fijarVelocidad(vel: Vec3): void {
+    for (const c of this.cuerpos) if (c.cuerpo.isDynamic()) c.cuerpo.setLinvel(v(vel), true);
+    this.velAnterior.set(vel[0], vel[1], vel[2]);
+  }
 
   /** Inercia de cabeceo y de guiñada con las piezas como masas puntuales alrededor del centro de masa (lo justo para el control arcade). */
   private calcularInerciaDeControl(dc: DatosCohete): void {
@@ -926,10 +1051,23 @@ export class SimulacionVehiculo {
     return { paso: this.paso, tiempoS: this.paso * PASO_FISICA_S, cuerpos, fuerzas, contactos };
   }
 
+  /** Lo que mide el banco (D-44): rpm, par en N·m y potencia en kW de cada actuador y de cada rueda motriz (la que recibe la orden de acelerar). */
+  private ejesBanco(): NonNullable<Telemetria['ejesBanco']> {
+    const ejes = this.actuadores ? this.actuadores.ejesBanco(PASO_FISICA_S) : [];
+    for (const r of this.ruedas) {
+      if (!this.motrizPaso.has(r.uid)) continue;
+      const omega = Math.abs(r.omega);
+      ejes.push({ uid: r.uid, rpm: (omega * 60) / (2 * Math.PI), parNm: r.parNm, potenciaKW: (r.parNm * omega) / 1000 });
+    }
+    return ejes;
+  }
+
   private telemetria(ms: number): Telemetria {
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     if (!chasis) return { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: ms };
-    const tren: Pick<Telemetria, 'limites' | 'sinCombustible' | 'sinCamino'> = {};
+    const tren: Pick<Telemetria, 'limites' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco'> = {};
+    if (this.actuadores) tren.actuadores = this.actuadores.estados(PASO_FISICA_S);
+    if (this.escenario.banco) tren.ejesBanco = this.ejesBanco();
     if (this.limitesPaso.length > 0) tren.limites = this.limitesPaso.map((l) => ({ ...l }));
     if (this.plan) {
       tren.sinCombustible = [...this.sinCombustiblePaso];
