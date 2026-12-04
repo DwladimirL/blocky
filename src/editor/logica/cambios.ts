@@ -2,6 +2,7 @@
 // Cada cambio deja la regla bien formada (un número dentro de su recorrido, una orden que la pieza acepta, un modo que existe) o la deja «sin completar»
 // (una pieza sin elegir), que `validarLogica` dice y la regla muestra marcada.
 import type { Uid } from '../../contratos/comunes';
+import type { ActuadorPieza } from '../../contratos/catalogo';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { OperadorComparar, UnidadLogica } from '../../contratos/logica';
 import type { TipoOrden } from '../../contratos/ordenes';
@@ -30,9 +31,18 @@ export function contextoCambios(grafo: GrafoVehiculo, def: BuscarDef, modos: rea
       const a = p && def(p.tipo)?.actuador;
       if (!p || !a) return null;
       const c = configuracionDeActuador(p, a);
-      return { min: a.recorrido[0], max: a.recorrido[1], paso: pasoDeActuador(a), unidad: unidadPosicion(a) as UnidadLogica, decimales: decimalesDeActuador(a), reposo: c.reposo, activo: c.activo };
+      return { min: a.recorrido[0], max: a.recorrido[1], paso: pasoEnLogica(a), unidad: unidadPosicion(a) as UnidadLogica, decimales: decimalesDeActuador(a), reposo: c.reposo, activo: c.activo };
     },
   };
+}
+
+/**
+ * Paso de la barra de un actuador en el editor de lógica (modo Botones): 5° en la bisagra (decidido el 2026-12-04: llega a 70° y se ajusta fino;
+ * con 15° el 70° del ejemplo no se podía poner), el del panel del actuador en el pistón. El panel del actuador en el taller sigue con su paso de 1°.
+ */
+export const PASO_BISAGRA_LOGICA_GRADOS = 5;
+function pasoEnLogica(a: ActuadorPieza): number {
+  return a.tipo === 'bisagra-motor' ? PASO_BISAGRA_LOGICA_GRADOS : pasoDeActuador(a);
 }
 
 const redondear = (x: number, paso: number) => Math.round(Math.round(x / paso) * paso * 10000) / 10000;

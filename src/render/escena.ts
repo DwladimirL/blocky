@@ -32,6 +32,7 @@ import {
   SpriteMaterial,
   Vector2,
   Vector3,
+  Box3,
   WebGLRenderer,
   type BufferGeometry as Geo,
   type Material,
@@ -39,7 +40,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { esParametrica, geometriaForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
-import { CamaraSeguimiento } from './camara-seguimiento';
+import { CamaraSeguimiento, factorAlejar } from './camara-seguimiento';
 import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCamaras, piezasQueEnvuelven, textoCamaraActiva, type CamaraVehiculo } from './camaras';
 import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, EVENTO_VEHICULO_EN_MANEJO, gruposUsados, posesDeReposo, type DetalleCamaraActiva, type DetalleResaltar, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
@@ -767,8 +768,9 @@ export class Escena {
    * altitud y mira hacia arriba al subir, sin perder el vehículo (`camara-seguimiento.ts`).
    */
   seguir(posicion: Vector3, rotacion: Quaternion, dt: number, alinear = false): void {
-    this.seguimiento.actualizar(posicion, rotacion, dt, alinear);
     const activa = this.camaras[this.camaraActiva];
+    if (!activa?.pieza) this.encuadrarAlto(posicion, dt, alinear);
+    this.seguimiento.actualizar(posicion, rotacion, dt, alinear);
     const grupo = activa?.pieza ? this.piezasManejo.get(activa.pieza.uid)?.grupo : undefined;
     if (activa?.pieza && grupo) {
       // Una pieza cámara va donde la lleve su cuerpo y mira hacia su cara delantera (D-42).
@@ -780,6 +782,42 @@ export class Escena {
     }
     this.camaraManejo.position.copy(this.seguimiento.posicion);
     this.camaraManejo.lookAt(this.seguimiento.mira);
+  }
+
+  private readonly cajaVehiculo = new Box3();
+  private readonly esquina = new Vector3();
+  private cuadrosEncuadre = 0;
+
+  /**
+   * Que un vehículo alto quepa en la zona libre (defecto 2 de la revisión en vivo de F5: en el teléfono vertical el monitor tapaba la punta del brazo).
+   * Cada pocos cuadros mide la caja del vehículo: sube la mira a su centro si queda más alto que la de siempre y aleja la cámara lo justo (`factorAlejar`).
+   * Un vehículo que ya cabía no cambia: la mira no baja de la de siempre y la cámara no se acerca más que la de siempre.
+   */
+  private encuadrarAlto(posicion: Vector3, dt: number, alinear: boolean): void {
+    if (!alinear && this.cuadrosEncuadre++ % 4 !== 0) return;
+    if (this.grupoManejo.children.length === 0) return;
+    const caja = this.cajaVehiculo.setFromObject(this.grupoManejo);
+    if (caja.isEmpty()) return;
+    const k = alinear ? 1 : 1 - Math.exp(-Math.max(dt, 1 / 60) * 4 * 3);
+    const elevar = Math.max(0, (caja.min.y + caja.max.y) / 2 - posicion.y - 0.6);
+    this.seguimiento.elevarMiraM += (elevar - this.seguimiento.elevarMiraM) * k;
+    const h = this.lienzo.clientHeight || window.innerHeight;
+    const cam = this.camaraManejo;
+    cam.updateMatrixWorld();
+    let arriba = Infinity;
+    let abajo = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      this.esquina.set(i & 1 ? caja.max.x : caja.min.x, i & 2 ? caja.max.y : caja.min.y, i & 4 ? caja.max.z : caja.min.z).project(cam);
+      // Una esquina detrás de la cámara no cuenta (su proyección se da vuelta).
+      if (this.esquina.z > 1) continue;
+      const y = ((1 - this.esquina.y) / 2) * h;
+      arriba = Math.min(arriba, y);
+      abajo = Math.max(abajo, y);
+    }
+    if (!Number.isFinite(arriba)) return;
+    const zona = { arriba: this.reserva.arriba, abajo: h - this.reserva.abajo };
+    const objetivo = factorAlejar(this.seguimiento.alejar, { arriba, abajo }, zona, Math.round(h * 0.03));
+    this.seguimiento.alejar += (objetivo - this.seguimiento.alejar) * k;
   }
 
   salirManejo(): void {
