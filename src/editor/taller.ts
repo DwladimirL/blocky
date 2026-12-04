@@ -49,6 +49,8 @@ import { nombresDePiezas } from '../contratos/nombres';
 import { HerramientaUnir } from './herramienta-unir';
 import { NOMBRE_UNION } from './unir';
 import { PanelUnir } from '../ui/panel-unir';
+import { PanelGrupo, type EstadoPanelGrupo } from '../ui/panel-grupo';
+import { conectadas, duplicarGrupo, girarGrupo, grupoDe, moverGrupo, type ResultadoGrupo } from './grupo';
 import { fijarMecanismosEnVivo, mecanismosEnVivo } from '../rendimiento/ajustes';
 import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
@@ -57,7 +59,7 @@ import type { IdVista } from '../render/vistas-taller';
 import { cajaPieza, cajaVehiculo } from '../vehiculo/geometria';
 
 /** `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. `unir` (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas. */
-export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | null;
+export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'mover' } | null;
 
 export interface VistaPrevia {
   titulo: string;
@@ -112,6 +114,11 @@ export class Taller {
   // — unir (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas —
   private readonly unirH = new HerramientaUnir();
   private readonly panelUnir: PanelUnir;
+  /** BL-MOD parte 5: «Mover», varias piezas como una. */
+  private readonly panelGrupo: PanelGrupo;
+  private pasoGrupoM = 0.1;
+  /** Ctrl+C con «Mover»: las piezas del grupo copiado (se duplican al pegar). */
+  private grupoCopiado: Uid[] | null = null;
   private readonly panelMotor: PanelMotor;
   private readonly editorLogica: EditorLogica;
   /** Quien espera el próximo toque sobre una pieza (el editor de lógica, al elegir la salida de una regla), o null. */
@@ -192,6 +199,17 @@ export class Taller {
         this.oyentes.alAviso(si ? 'Mecanismos en vivo: lo que unes también se mueve al probar el vehículo. Pide una computadora potente.' : 'Mecanismos solo en el banco: en el vehículo cuentan rígidos.');
         this.sincronizarUnir();
       },
+    });
+    this.panelGrupo = new PanelGrupo(escena.lienzo.parentElement ?? document.body, {
+      elegirPaso: (m) => ((this.pasoGrupoM = m), this.sincronizarPanel()),
+      mover: (eje, sentido) => this.moverSeleccion(eje, sentido),
+      girar: (eje, sentido) => this.girarSeleccion(eje, sentido),
+      duplicar: () => this.duplicar(),
+      copiar: () => void this.copiar(),
+      pegar: () => this.pegar(),
+      loUnido: () => this.elegirGrupo(conectadas(this.modelo.grafo, this.seleccion)),
+      todo: () => this.elegirGrupo(this.modelo.grafo.piezas.map((p) => p.uid)),
+      ninguna: () => this.elegirGrupo([]),
     });
     this.panelEsc = new PanelEsculpir(escena.lienzo.parentElement ?? document.body, {
       elegirPaso: (p) => ((this.paso = p), this.sincronizarPanel()),
@@ -305,6 +323,7 @@ export class Taller {
       // Al probar el vehículo los paneles de ajustes se cierran (no quedan encima de los controles); `refrescar` los reabre al volver.
       this.panelEsc.actualizar(null);
       this.panelUnir.actualizar(null);
+      this.panelGrupo.actualizar(null);
       this.panelMotor.actualizar({ ...this.estadoAjustar(), abierto: false });
     }
   }
@@ -404,7 +423,7 @@ export class Taller {
       this.sincronizarUnir();
       return;
     }
-    if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar') {
+    if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar' || this.herramienta?.tipo === 'mover') {
       // Elegir piezas no cambia el vehículo: se aplica con el primer toque o clic, también en táctil.
       this.tocarSeleccion(e.clientX, e.clientY);
       return;
@@ -563,7 +582,7 @@ export class Taller {
     }
     if (h.tipo === 'soldar') return this.soldarSeleccion();
     if (h.tipo === 'unir') return this.confirmarUnir();
-    if (h.tipo === 'forma' || h.tipo === 'esculpir' || h.tipo === 'ajustar') return;
+    if (h.tipo === 'forma' || h.tipo === 'esculpir' || h.tipo === 'ajustar' || h.tipo === 'mover') return;
     if (h.tipo === 'quitar') {
       const uid = this.aQuitar;
       if (!uid) return;
@@ -622,6 +641,11 @@ export class Taller {
       const eje = EJES_GIRO.find((e) => a.pulsados[ACCION_DE_EJE[e]]);
       if (eje) this.elegirEje(eje);
       if (eje || a.pulsados.rotar) this.girarPor(1);
+    }
+    if (tipo === 'mover') {
+      // X, Y y Z giran el grupo +15° sobre ese eje del vehículo.
+      const eje = EJES_GIRO.find((e) => a.pulsados[ACCION_DE_EJE[e]]);
+      if (eje) this.girarSeleccion(eje, 1);
     }
     if (a.pulsados.colocar) this.aplicar('teclado');
     if (a.pulsados.quitar && this.herramienta?.tipo === 'quitar') this.aplicar('teclado');
@@ -760,6 +784,16 @@ export class Taller {
 
   /** Ctrl+C: copia la pieza elegida o la que está bajo el cursor. */
   copiar(): boolean {
+    if (this.herramienta?.tipo === 'mover') {
+      if (!this.seleccion.length) {
+        this.oyentes.alAviso('No se copió: elige una o más piezas.');
+        return false;
+      }
+      this.grupoCopiado = grupoDe(this.modelo.grafo, this.seleccion);
+      this.oyentes.alAviso(`Copiadas ${this.grupoCopiado.length} piezas como grupo. Ctrl+V (o «Pegar») las duplica al lado.`);
+      this.sincronizarPanel();
+      return true;
+    }
     const r = copiarPieza(this.modelo.vista as GrafoVehiculo, this.def, this.piezaEnFoco());
     if (!r.ok) {
       this.oyentes.alAviso(`No se copió: ${r.motivo}.`);
@@ -772,6 +806,11 @@ export class Taller {
 
   /** Ctrl+V: la copia queda como candidata, con su forma y ajustes; se coloca como cualquier pieza (clic, o «Colocar» en táctil). */
   pegar(): void {
+    if (this.herramienta?.tipo === 'mover') {
+      const copia = this.grupoCopiado?.filter((u) => this.modelo.grafo.piezas.some((p) => p.uid === u));
+      if (!copia?.length) return this.oyentes.alAviso('No hay grupo copiado: elige piezas y usa Ctrl+C (o «Copiar»).');
+      return this.aplicarGrupo(duplicarGrupo(this.modelo.grafo, this.def, copia), 'Pegadas');
+    }
     const c = this.portapapeles;
     if (!c) return this.oyentes.alAviso('No hay nada copiado: elige una pieza y usa Ctrl+C (o «Copiar»).');
     if (!this.def(c.tipo)) return this.oyentes.alAviso('La pieza copiada ya no está en el catálogo.');
@@ -782,7 +821,48 @@ export class Taller {
 
   /** Ctrl+D: copiar y pegar de una vez. */
   duplicar(): void {
+    if (this.herramienta?.tipo === 'mover') {
+      if (!this.seleccion.length) return this.oyentes.alAviso('No se duplicó: elige una o más piezas.');
+      return this.aplicarGrupo(duplicarGrupo(this.modelo.grafo, this.def, this.seleccion), 'Duplicadas');
+    }
     if (this.copiar()) this.pegar();
+  }
+
+  // ——— Mover: varias piezas como una (BL-MOD parte 5) ———
+
+  private elegirGrupo(uids: Uid[]): void {
+    this.seleccion = uids;
+    this.refrescar();
+    this.sincronizarPanel();
+  }
+
+  private aplicarGrupo(r: ResultadoGrupo, hecho: string): void {
+    if (!r.ok) return this.oyentes.alAviso(`No se puede: ${r.motivo}.`);
+    this.modelo.aplicarCambio(r.grafo);
+    this.seleccion = r.piezas;
+    this.refrescar();
+    this.sincronizarPanel();
+    this.oyentes.alAviso(`${hecho} ${r.piezas.length} ${r.piezas.length === 1 ? 'pieza' : 'piezas'}.${r.avisos.length ? ` ${r.avisos.join(' ')}` : ''}`);
+  }
+
+  moverSeleccion(eje: EjeGiro, sentido: 1 | -1): void {
+    if (!this.seleccion.length) return;
+    const m = this.pasoGrupoM * sentido;
+    const delta: Vec3 = [eje === 'x' ? m : 0, eje === 'y' ? m : 0, eje === 'z' ? m : 0];
+    this.aplicarGrupo(moverGrupo(this.modelo.grafo, this.def, this.seleccion, delta), `Movidas ${sentido > 0 ? '+' : '−'}${this.pasoGrupoM.toLocaleString('es-ES')} m en ${eje.toUpperCase()}:`);
+  }
+
+  girarSeleccion(eje: EjeGiro, sentido: 1 | -1): void {
+    if (!this.seleccion.length) return;
+    this.aplicarGrupo(girarGrupo(this.modelo.grafo, this.def, this.seleccion, eje, 15 * sentido), `Giradas ${sentido > 0 ? '+' : '−'}15° en ${eje.toUpperCase()}:`);
+  }
+
+  private estadoGrupo(): EstadoPanelGrupo {
+    const g = this.modelo.vista as GrafoVehiculo;
+    const piezas = grupoDe(g, this.seleccion);
+    const caja = this.cajaDe(piezas);
+    const t = caja.isEmpty() ? null : caja.getSize(new Vector3());
+    return { elegidas: this.seleccion.length, piezas: piezas.length, medidas: t ? [t.x, t.y, t.z] : null, pasoM: this.pasoGrupoM, hayCopia: !!this.grupoCopiado?.length };
   }
 
   private extrasCopia() {
@@ -992,6 +1072,7 @@ export class Taller {
     this.panel.actualizar(estado);
     this.panelEsc.actualizar(h === 'esculpir' ? this.estadoEsculpir() : null);
     this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo());
+    this.panelGrupo.actualizar(h === 'mover' ? this.estadoGrupo() : null);
     this.panelMotor.actualizar(this.estadoAjustar());
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;

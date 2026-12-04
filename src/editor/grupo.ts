@@ -1,0 +1,206 @@
+// Nodo `editor-construccion` (BL-MOD parte 5): varias piezas como una. Elegir varias, moverlas, girarlas y duplicarlas juntas (group transform).
+// Puro: calcula el grafo nuevo; no toca el modelo. Las uniones de adentro del grupo se quedan; las que lo unen con el resto se rehacen por
+// contacto después de moverlo: donde una cara del grupo queda apoyada sobre una cara de afuera, se une fija. Si no toca nada, queda suelto y se avisa.
+import { Quaternion, Vector3 } from 'three';
+import type { Uid, Vec3 } from '../contratos/comunes';
+import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import type { BuscarDef } from '../vehiculo/geometria';
+import { cajaOrientada, cuaternionDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import { nuevoUid } from '../vehiculo/modelo';
+import { ampliarConGrupos } from '../vehiculo/soldadura';
+import { chocaConAlguna, tipoUnionPara } from './candidata';
+import type { EjeGiro } from './giro';
+
+export interface ResultadoGrupo {
+  ok: boolean;
+  grafo: GrafoVehiculo;
+  motivo?: string;
+  avisos: string[];
+  /** Las piezas del grupo en el grafo nuevo (en un duplicado, las copias). */
+  piezas: Uid[];
+}
+
+/** Pasos para mover un grupo, en m. */
+export const PASOS_GRUPO_M = [0.05, 0.1, 0.25, 0.5] as const;
+
+/** Margen para decir que dos caras se tocan, en m. */
+const CONTACTO_M = 0.02;
+
+const redondear = (x: number) => Math.round(x * 10000) / 10000;
+
+/** Las piezas que se mueven juntas: las elegidas y sus grupos soldados. */
+export function grupoDe(grafo: GrafoVehiculo, uids: readonly Uid[]): Uid[] {
+  return ampliarConGrupos(grafo, [...uids]).filter((u) => grafo.piezas.some((p) => p.uid === u));
+}
+
+/** Las piezas unidas (por cualquier unión, en cadena) con las elegidas: «elegir lo que cuelga». */
+export function conectadas(grafo: GrafoVehiculo, uids: readonly Uid[]): Uid[] {
+  const visto = new Set(uids);
+  const cola = [...uids];
+  while (cola.length) {
+    const x = cola.pop()!;
+    for (const u of grafo.uniones) {
+      const o = u.a.pieza === x ? u.b.pieza : u.b.pieza === x ? u.a.pieza : null;
+      if (o && !visto.has(o)) (visto.add(o), cola.push(o));
+    }
+  }
+  return grupoDe(grafo, [...visto]);
+}
+
+/** ¿Está el punto sobre la superficie de la caja de la pieza (a menos de `margen`)? */
+function sobreSuperficie(p: Vector3, pieza: PiezaColocada, def: BuscarDef, margen: number): boolean {
+  const c = cajaOrientada(def(pieza.tipo)!, pieza);
+  const rel = p.clone().sub(c.centro);
+  const fuera = c.ejes.map((e, i) => Math.abs(rel.dot(e)) - c.mitad[i]!);
+  const max = Math.max(...fuera);
+  return max <= margen && max >= -margen;
+}
+
+/**
+ * Uniones fijas por contacto entre las piezas de `grupo` y las de afuera: una cara del grupo apoyada sobre una cara de afuera (normales
+ * opuestas, en el mismo plano y con el punto de una dentro de la otra). Solo piezas que se unen fijas (estructura, motores…), no ruedas ni actuadores.
+ */
+export function unionesPorContacto(grafo: GrafoVehiculo, def: BuscarDef, grupo: ReadonlySet<Uid>): Union[] {
+  const r: Union[] = [];
+  const g2 = structuredClone(grafo);
+  const usados = new Set(grafo.uniones.flatMap((u) => [`${u.a.pieza}|${u.a.punto}`, `${u.b.pieza}|${u.b.punto}`]));
+  for (const p of grafo.piezas) {
+    if (!grupo.has(p.uid)) continue;
+    const dp = def(p.tipo);
+    if (!dp || tipoUnionPara(dp.categoria) !== 'fija') continue;
+    for (const mio of puntosEnVehiculo(dp, p)) {
+      if (usados.has(`${p.uid}|${mio.id}`) || !mio.tipos.includes('fija')) continue;
+      for (const q of grafo.piezas) {
+        if (grupo.has(q.uid)) continue;
+        const dq = def(q.tipo);
+        if (!dq || tipoUnionPara(dq.categoria) !== 'fija') continue;
+        const suyo = puntosEnVehiculo(dq, q).find(
+          (x) => x.tipos.includes('fija') && x.normal.dot(mio.normal) < -0.9 && Math.abs(mio.posicion.clone().sub(x.posicion).dot(x.normal)) <= CONTACTO_M && (sobreSuperficie(mio.posicion, q, def, CONTACTO_M) || sobreSuperficie(x.posicion, p, def, CONTACTO_M)),
+        );
+        if (!suyo) continue;
+        const u: Union = { uid: nuevoUid(g2, 'u'), tipo: 'fija', a: { pieza: q.uid, punto: suyo.id }, b: { pieza: p.uid, punto: mio.id } };
+        g2.uniones.push(u);
+        r.push(u);
+        usados.add(`${p.uid}|${mio.id}`);
+        break;
+      }
+    }
+  }
+  return r;
+}
+
+/** Pone las piezas transformadas, quita las uniones hacia afuera, rehace las de contacto y comprueba choques. */
+function cerrar(grafo: GrafoVehiculo, def: BuscarDef, g: GrafoVehiculo, grupo: Set<Uid>, titulo: string): ResultadoGrupo {
+  const piezas = [...grupo];
+  for (const uid of grupo) {
+    const p = g.piezas.find((x) => x.uid === uid)!;
+    if (chocaConAlguna(g, def, p, grupo)) return { ok: false, grafo: g, motivo: `${titulo}: choca con otra pieza`, avisos: [], piezas };
+  }
+  const externasAntes = grafo.uniones.filter((u) => grupo.has(u.a.pieza) !== grupo.has(u.b.pieza)).length;
+  g.uniones = g.uniones.filter((u) => grupo.has(u.a.pieza) === grupo.has(u.b.pieza));
+  const nuevas = unionesPorContacto(g, def, grupo);
+  g.uniones.push(...nuevas);
+  // El banco y los controles siguen igual; la lógica cita piezas por uid y no cambia.
+  const avisos: string[] = [];
+  const quedanFuera = g.piezas.length > grupo.size;
+  if (quedanFuera && nuevas.length === 0) avisos.push('El grupo quedó suelto: no se apoya en ninguna cara del resto. Al probar, cae por su cuenta; muévelo hasta que toque.');
+  else if (externasAntes && nuevas.length !== externasAntes) avisos.push(`Uniones con el resto: ${externasAntes} antes, ${nuevas.length} ahora (por las caras que se tocan).`);
+  return { ok: true, grafo: g, avisos, piezas };
+}
+
+/** Mueve las piezas (y sus grupos soldados) `delta` m en el marco del vehículo. */
+export function moverGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[], delta: Vec3): ResultadoGrupo {
+  const grupo = new Set(grupoDe(grafo, uids));
+  if (!grupo.size) return { ok: false, grafo, motivo: 'elige una o más piezas', avisos: [], piezas: [] };
+  const g = structuredClone(grafo);
+  for (const p of g.piezas) if (grupo.has(p.uid)) (p.posicion = p.posicion.map((x, i) => redondear(x + delta[i]!)) as Vec3), (p.enGrilla = false);
+  return cerrar(grafo, def, g, grupo, 'al moverlo');
+}
+
+/** El centro de la caja que envuelve a las piezas, en el marco del vehículo. */
+export function centroDe(grafo: GrafoVehiculo, def: BuscarDef, uids: Iterable<Uid>): Vector3 {
+  const min = new Vector3(Infinity, Infinity, Infinity);
+  const max = new Vector3(-Infinity, -Infinity, -Infinity);
+  for (const uid of uids) {
+    const p = grafo.piezas.find((x) => x.uid === uid);
+    const d = p && def(p.tipo);
+    if (!p || !d) continue;
+    const c = cajaOrientada(d, p);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+      const v = c.centro.clone().addScaledVector(c.ejes[0], sx * c.mitad[0]).addScaledVector(c.ejes[1], sy * c.mitad[1]).addScaledVector(c.ejes[2], sz * c.mitad[2]);
+      min.min(v);
+      max.max(v);
+    }
+  }
+  return min.add(max).multiplyScalar(0.5);
+}
+
+/** Gira el grupo `grados` (múltiplo de 15) sobre un eje del vehículo que pasa por su centro. */
+export function girarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[], eje: EjeGiro, grados: number): ResultadoGrupo {
+  const grupo = new Set(grupoDe(grafo, uids));
+  if (!grupo.size) return { ok: false, grafo, motivo: 'elige una o más piezas', avisos: [], piezas: [] };
+  const pivote = centroDe(grafo, def, grupo);
+  const ejeV = new Vector3(eje === 'x' ? 1 : 0, eje === 'y' ? 1 : 0, eje === 'z' ? 1 : 0);
+  const q = new Quaternion().setFromAxisAngle(ejeV, (grados * Math.PI) / 180);
+  const g = structuredClone(grafo);
+  for (const p of g.piezas) {
+    if (!grupo.has(p.uid)) continue;
+    p.posicion = v3(new Vector3(...p.posicion).sub(pivote).applyQuaternion(q).add(pivote)).map(redondear) as Vec3;
+    p.rotacion = gradosDe(q.clone().multiply(cuaternionDe(p.rotacion))).map((x) => normalizarGrados(Math.round(x * 1000) / 1000)) as Vec3;
+    p.enGrilla = false;
+  }
+  return cerrar(grafo, def, g, grupo, 'al girarlo');
+}
+
+/**
+ * Duplica el grupo `delta` m más allá (por defecto, justo al lado en +X): copias con uids nuevos, con sus uniones de adentro, su soldadura
+ * (con un id nuevo) y todo lo que llevan; sin nombre (se les da uno nuevo). Se apoyan por contacto como un grupo movido.
+ */
+export function duplicarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[], delta?: Vec3): ResultadoGrupo {
+  const grupo = grupoDe(grafo, uids);
+  if (!grupo.length) return { ok: false, grafo, motivo: 'elige una o más piezas', avisos: [], piezas: [] };
+  let d = delta;
+  if (!d) {
+    // Justo al lado en +X: el ancho del grupo.
+    let min = Infinity;
+    let max = -Infinity;
+    for (const uid of grupo) {
+      const p = grafo.piezas.find((x) => x.uid === uid)!;
+      const c = cajaOrientada(def(p.tipo)!, p);
+      const ext = c.mitad[0] * Math.abs(c.ejes[0].x) + c.mitad[1] * Math.abs(c.ejes[1].x) + c.mitad[2] * Math.abs(c.ejes[2].x);
+      min = Math.min(min, c.centro.x - ext);
+      max = Math.max(max, c.centro.x + ext);
+    }
+    d = [redondear(max - min), 0, 0];
+  }
+  const g = structuredClone(grafo);
+  const mapa = new Map<Uid, Uid>();
+  const soldaduras = new Map<string, string>();
+  for (const uid of grupo) {
+    const p = grafo.piezas.find((x) => x.uid === uid)!;
+    const nuevo = nuevoUid(g, p.tipo === 'bloque' ? 'b' : p.tipo.slice(0, 1));
+    mapa.set(uid, nuevo);
+    const copia: PiezaColocada = { ...structuredClone(p), uid: nuevo, posicion: p.posicion.map((x, i) => redondear(x + d![i]!)) as Vec3, enGrilla: false };
+    delete copia.nombre;
+    if (p.soldadura) {
+      if (!soldaduras.has(p.soldadura)) soldaduras.set(p.soldadura, nuevoUid(g, 's'));
+      copia.soldadura = soldaduras.get(p.soldadura)!;
+    }
+    g.piezas.push(copia);
+  }
+  for (const u of grafo.uniones) {
+    const a = mapa.get(u.a.pieza);
+    const b = mapa.get(u.b.pieza);
+    if (!a || !b) continue;
+    const nu: Union = { ...structuredClone(u), uid: nuevoUid(g, 'u'), a: { ...u.a, pieza: a }, b: { ...u.b, pieza: b } };
+    if (u.ancla) nu.ancla = u.ancla.map((x, i) => redondear(x + d![i]!)) as Vec3;
+    g.uniones.push(nu);
+  }
+  // Los controles de cada pieza copiada (acelerar, girar…) van con ella.
+  for (const c of grafo.controles) {
+    const n = mapa.get(c.pieza);
+    if (n) g.controles.push({ ...c, pieza: n });
+  }
+  const r = cerrar(grafo, def, g, new Set(mapa.values()), 'al duplicarlo');
+  return { ...r, piezas: [...mapa.values()] };
+}

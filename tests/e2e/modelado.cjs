@@ -1,6 +1,7 @@
 // BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
 // libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
 // Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: corte plano y cortar con línea en la vista de frente. Parte 4: colocar libre con paso de 0,1 m.
+// Parte 5: «Mover» elige todo, lo mueve, lo gira y lo duplica como una sola pieza.
 // En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
@@ -267,6 +268,28 @@ async function recorrido(kit, page, tactil, res) {
   e = await kit.estado();
   afirmar(e.grafo.piezas.length === 3, 'se coloca: tres piezas');
   await kit.tocar('[data-prueba="pieza-bloque"]');
+
+  // 10 · Parte 5: «Mover» varias piezas como una: elegir todo, moverlo 0,5 m en Z, girarlo 15° y duplicarlo.
+  await kit.tocar('[data-prueba="herramienta-mover"]');
+  await kit.tocar('[data-prueba="grupo-todo"]');
+  afirmar((await kit.texto('[data-prueba="grupo-cuenta"]')).startsWith('3 piezas'), 'elige las tres piezas');
+  const antes = (await kit.estado()).grafo.piezas.map((p) => p.posicion);
+  await kit.tocar('[data-prueba="grupo-paso-0.5"]');
+  await kit.tocar('[data-prueba="grupo-mover-z-mas"]');
+  e = await kit.estado();
+  afirmar(e.grafo.piezas.every((p, i) => Math.abs(p.posicion[2] - antes[i][2] - 0.5) < 1e-6 && Math.abs(p.posicion[0] - antes[i][0]) < 1e-6), 'las tres se mueven juntas 0,5 m en Z');
+  afirmar(e.grafo.uniones.length >= 2, `siguen unidas entre sí (${e.grafo.uniones.length} uniones)`);
+  await kit.tocar('[data-prueba="grupo-girar-y-mas"]');
+  e = await kit.estado();
+  afirmar(e.grafo.piezas.every((p) => Math.abs(p.rotacion[1] - 15) < 1e-3), 'giran juntas 15° en Y');
+  await kit.tocar('[data-prueba="grupo-duplicar"]');
+  e = await kit.estado();
+  afirmar(e.grafo.piezas.length === 6, 'duplicar el grupo deja seis piezas');
+  afirmar((await kit.texto('[data-prueba="grupo-cuenta"]')).startsWith('3 piezas'), 'quedan elegidas las copias');
+  await kit.tocar('[data-prueba="herramienta-mover"]');
+  await page.keyboard.press('Home');
+  await esperar(500);
+  await kit.captura('mover-grupo');
 
   res.puntos = pieza(e, a).esculpido.puntos.length;
   res.masaFinal = e.hoja.masa.valor;
