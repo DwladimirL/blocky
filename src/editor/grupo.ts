@@ -8,6 +8,7 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaOrientada, cuaternionDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 import { ampliarConGrupos } from '../vehiculo/soldadura';
+import { parametrosEfectivos, rangosDe } from '../catalogo/parametricas/forma';
 import { chocaConAlguna, tipoUnionPara } from './candidata';
 import type { EjeGiro } from './giro';
 
@@ -21,7 +22,13 @@ export interface ResultadoGrupo {
 }
 
 /** Pasos para mover un grupo, en m. */
-export const PASOS_GRUPO_M = [0.05, 0.1, 0.25, 0.5] as const;
+export const PASOS_GRUPO_M = [0.01, 0.05, 0.1, 0.25, 0.5] as const;
+
+/** Pasos para girar un grupo, en grados (BL-MOD parte 6: giro libre, sin el paso fijo de 15°). */
+export const PASOS_GIRO_GRUPO = [1, 5, 15, 45, 90] as const;
+
+/** Factores para escalar un grupo entero. */
+export const FACTORES_ESCALA = [0.5, 0.9, 1.1, 2] as const;
 
 /** Margen para decir que dos caras se tocan, en m. */
 const CONTACTO_M = 0.02;
@@ -146,7 +153,7 @@ export function girarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly 
   for (const p of g.piezas) {
     if (!grupo.has(p.uid)) continue;
     p.posicion = v3(new Vector3(...p.posicion).sub(pivote).applyQuaternion(q).add(pivote)).map(redondear) as Vec3;
-    p.rotacion = gradosDe(q.clone().multiply(cuaternionDe(p.rotacion))).map((x) => normalizarGrados(Math.round(x * 1000) / 1000)) as Vec3;
+    p.rotacion = gradosDe(q.clone().multiply(cuaternionDe(p.rotacion)), 0.001).map((x) => normalizarGrados(Math.round(x * 1000) / 1000)) as Vec3;
     p.enGrilla = false;
   }
   return cerrar(grafo, def, g, grupo, 'al girarlo');
@@ -203,4 +210,55 @@ export function duplicarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readon
   }
   const r = cerrar(grafo, def, g, new Set(mapa.values()), 'al duplicarlo');
   return { ...r, piezas: [...mapa.values()] };
+}
+
+/**
+ * Escala el grupo entero `factor` veces alrededor de su centro (BL-MOD parte 6): las distancias entre piezas y el tamaño de las piezas de
+ * estructura (su escala, o sus puntos y huecos si están esculpidas) y de las ruedas (radio y ancho). Las piezas de tamaño fijo (motor,
+ * batería…) solo se corren y se avisa. Si una pieza pasaría su escala mínima o máxima, no se escala nada.
+ */
+export function escalarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[], factor: number): ResultadoGrupo {
+  const grupo = new Set(grupoDe(grafo, uids));
+  if (!grupo.size) return { ok: false, grafo, motivo: 'elige una o más piezas', avisos: [], piezas: [] };
+  if (!(factor > 0) || !Number.isFinite(factor)) return { ok: false, grafo, motivo: 'el factor debe ser mayor que 0', avisos: [], piezas: [...grupo] };
+  const c = centroDe(grafo, def, grupo);
+  const g = structuredClone(grafo);
+  const fijas: string[] = [];
+  const f = (x: number) => redondear(x * factor);
+  for (const p of g.piezas) {
+    if (!grupo.has(p.uid)) continue;
+    const d = def(p.tipo)!;
+    p.posicion = v3(new Vector3(...p.posicion).sub(c).multiplyScalar(factor).add(c)).map(redondear) as Vec3;
+    p.enGrilla = false;
+    const rangos = rangosDe(d);
+    if (p.esculpido) {
+      for (const q of p.esculpido.puntos) q.posicion = q.posicion.map(f) as Vec3;
+      for (const h of p.esculpido.huecos) {
+        h.posicion = h.posicion.map(f) as Vec3;
+        if (h.tipo === 'caja') h.medidas = h.medidas.map(f) as Vec3;
+        if (h.tipo === 'cilindro') (h.radio = f(h.radio), (h.largo = f(h.largo)));
+      }
+    } else if (rangos) {
+      const par = parametrosEfectivos(d, p.parametros);
+      const escala = par.escala.map((x) => redondear(x * factor)) as Vec3;
+      if (escala.some((x) => x < rangos.escala[0] - 1e-9 || x > rangos.escala[1] + 1e-9)) {
+        return { ok: false, grafo, motivo: `${d.nombre} llegaría a su escala ${factor < 1 ? 'mínima' : 'máxima'} (de ${rangos.escala[0]}× a ${rangos.escala[1]}×)`, avisos: [], piezas: [...grupo] };
+      }
+      p.parametros = { ...par, escala };
+    } else if (d.rangosRueda) {
+      const r = p.rueda ?? { radioM: d.collider.tipo === 'cilindro' ? d.collider.radio : d.rangosRueda.radioM[0], anchoM: d.collider.tipo === 'cilindro' ? d.collider.alto : d.rangosRueda.anchoM[0] };
+      const radioM = f(r.radioM);
+      const anchoM = f(r.anchoM);
+      const [rmin, rmax] = d.rangosRueda.radioM;
+      const [amin, amax] = d.rangosRueda.anchoM;
+      if (radioM < rmin - 1e-9 || radioM > rmax + 1e-9 || anchoM < amin - 1e-9 || anchoM > amax + 1e-9) {
+        return { ok: false, grafo, motivo: `la rueda llegaría a su medida ${factor < 1 ? 'mínima' : 'máxima'} (radio de ${rmin} a ${rmax} m, ancho de ${amin} a ${amax} m)`, avisos: [], piezas: [...grupo] };
+      }
+      p.rueda = { ...r, radioM, anchoM };
+    } else fijas.push(d.nombre);
+  }
+  for (const u of g.uniones) if (u.ancla && grupo.has(u.a.pieza) && grupo.has(u.b.pieza)) u.ancla = v3(new Vector3(...u.ancla).sub(c).multiplyScalar(factor).add(c)).map(redondear) as Vec3;
+  const r = cerrar(grafo, def, g, grupo, 'al escalarlo');
+  if (r.ok && fijas.length) r.avisos.unshift(`${[...new Set(fijas)].join(', ')} no cambia${fijas.length > 1 ? 'n' : ''} de tamaño: solo se corre${fijas.length > 1 ? 'n' : ''} con el grupo.`);
+  return r;
 }

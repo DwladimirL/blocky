@@ -1,7 +1,7 @@
 // Nodo `interfaz-informacion` (BL-MOD parte 5): el panel de la herramienta «Mover»: varias piezas como una. Usa la tarjeta y los estilos del
 // panel de forma (`forma.css`): no trae colores ni medidas propias. Todo con ratón, teclado (botones) y toque.
 import type { EjeGiro } from '../editor/giro';
-import { PASOS_GRUPO_M } from '../editor/grupo';
+import { FACTORES_ESCALA, PASOS_GIRO_GRUPO, PASOS_GRUPO_M } from '../editor/grupo';
 import { formatear } from './cifras';
 import './forma.css';
 
@@ -13,11 +13,14 @@ export interface EstadoPanelGrupo {
   /** Medidas de la caja del grupo, en m (X, Y, Z). */
   medidas: [number, number, number] | null;
   pasoM: number;
+  pasoGiro: number;
   hayCopia: boolean;
 }
 
 export interface AccionesPanelGrupo {
   elegirPaso(m: number): void;
+  elegirPasoGiro(grados: number): void;
+  escalar(factor: number): void;
   mover(eje: EjeGiro, sentido: 1 | -1): void;
   girar(eje: EjeGiro, sentido: 1 | -1): void;
   duplicar(): void;
@@ -49,8 +52,8 @@ export class PanelGrupo {
         <span class="bl-forma__botones">
           <button type="button" class="bl-boton" data-mover="${eje}" data-sentido="-1" data-prueba="grupo-mover-${eje}-menos" aria-label="Mover en ${NOMBRE_EJE[eje]}: menos">${eje.toUpperCase()}−</button>
           <button type="button" class="bl-boton" data-mover="${eje}" data-sentido="1" data-prueba="grupo-mover-${eje}-mas" aria-label="Mover en ${NOMBRE_EJE[eje]}: más">${eje.toUpperCase()}+</button>
-          <button type="button" class="bl-boton" data-girar="${eje}" data-sentido="-1" data-prueba="grupo-girar-${eje}-menos" aria-label="Girar en ${NOMBRE_EJE[eje]}: menos 15°">↺</button>
-          <button type="button" class="bl-boton" data-girar="${eje}" data-sentido="1" data-prueba="grupo-girar-${eje}-mas" aria-label="Girar en ${NOMBRE_EJE[eje]}: más 15°">↻</button>
+          <button type="button" class="bl-boton" data-girar="${eje}" data-sentido="-1" data-prueba="grupo-girar-${eje}-menos" aria-label="Girar en ${NOMBRE_EJE[eje]}: menos un paso de giro">↺</button>
+          <button type="button" class="bl-boton" data-girar="${eje}" data-sentido="1" data-prueba="grupo-girar-${eje}-mas" aria-label="Girar en ${NOMBRE_EJE[eje]}: más un paso de giro">↻</button>
         </span>
       </div>`;
     this.caja = document.createElement('aside');
@@ -75,8 +78,19 @@ export class PanelGrupo {
         <div class="bl-forma__ejes" role="radiogroup" aria-label="Paso al mover">
           ${PASOS_GRUPO_M.map((m) => `<button type="button" class="bl-boton" data-paso="${m}" data-prueba="grupo-paso-${m}" role="radio" aria-checked="false">${formatear(m, 2)} m</button>`).join('')}
         </div>
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">Giro</span></div>
+        <div class="bl-forma__ejes" role="radiogroup" aria-label="Paso al girar">
+          ${PASOS_GIRO_GRUPO.map((g) => `<button type="button" class="bl-boton" data-paso-giro="${g}" data-prueba="grupo-giro-${g}" role="radio" aria-checked="false">${g}°</button>`).join('')}
+        </div>
         ${fila('x')}${fila('y')}${fila('z')}
-        <small class="bl-forma__mueve">Mover y girar (15°) es sobre los ejes del vehículo, alrededor del centro del grupo. Al soltarlo, lo que quede apoyado en otra pieza se une fijo; si no toca nada, queda suelto.</small>
+        <small class="bl-forma__mueve">Arrastra una pieza elegida para mover todo el grupo sobre el plano de la pantalla (en una vista exacta, 1–6, sobre ese plano), con el paso elegido. Mover y girar es sobre los ejes del vehículo, alrededor del centro del grupo. Al soltarlo, lo que quede apoyado en otra pieza se une fijo; si no toca nada, queda suelto.</small>
+      </section>
+      <section class="bl-forma__seccion">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">Tamaño</span></div>
+        <div class="bl-forma__botones">
+          ${FACTORES_ESCALA.map((f) => `<button type="button" class="bl-boton" data-escala="${f}" data-prueba="grupo-escala-${f}" aria-label="Escalar el grupo ×${String(f).replace('.', ',')}">${f === 0.5 ? '×½' : f === 2 ? '×2' : f < 1 ? '−10 %' : '+10 %'}</button>`).join('')}
+        </div>
+        <small class="bl-forma__mueve">Agranda o achica todo el grupo: distancias, bloques (también esculpidos) y ruedas. Motores y baterías no cambian de tamaño, solo se corren.</small>
       </section>
       <div class="bl-forma__botones">
         <button type="button" class="bl-boton bl-boton--primario" data-accion-grupo="duplicar" data-prueba="grupo-duplicar" title="Ctrl+D">Duplicar</button>
@@ -91,6 +105,8 @@ export class PanelGrupo {
       if (!t || t.disabled || performance.now() - this.ultimoToqueEscenaMs < 450) return;
       const s = Number(t.dataset.sentido) as 1 | -1;
       if (t.dataset.paso) return this.acciones.elegirPaso(Number(t.dataset.paso));
+      if (t.dataset.pasoGiro) return this.acciones.elegirPasoGiro(Number(t.dataset.pasoGiro));
+      if (t.dataset.escala) return this.acciones.escalar(Number(t.dataset.escala));
       if (t.dataset.mover) return this.acciones.mover(t.dataset.mover as EjeGiro, s);
       if (t.dataset.girar) return this.acciones.girar(t.dataset.girar as EjeGiro, s);
       switch (t.dataset.accionGrupo) {
@@ -115,8 +131,9 @@ export class PanelGrupo {
       : 'Ninguna pieza elegida.';
     el(this.caja, '[data-campo="medidas"]').textContent = e.medidas ? `Grupo: ${e.medidas.map((m) => formatear(m, 2)).join(' × ')} m (X × Y × Z)` : '';
     for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-paso]')) b.setAttribute('aria-checked', String(Number(b.dataset.paso) === e.pasoM));
+    for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-paso-giro]')) b.setAttribute('aria-checked', String(Number(b.dataset.pasoGiro) === e.pasoGiro));
     const sin = e.elegidas === 0;
-    for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-mover], [data-girar], [data-accion-grupo="duplicar"], [data-accion-grupo="copiar"], [data-accion-grupo="unido"], [data-accion-grupo="ninguna"]')) b.disabled = sin;
+    for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-mover], [data-girar], [data-escala], [data-accion-grupo="duplicar"], [data-accion-grupo="copiar"], [data-accion-grupo="unido"], [data-accion-grupo="ninguna"]')) b.disabled = sin;
     el<HTMLButtonElement>(this.caja, '[data-accion-grupo="pegar"]').disabled = !e.hayCopia;
   }
 }

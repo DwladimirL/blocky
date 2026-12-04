@@ -50,7 +50,7 @@ import { HerramientaUnir } from './herramienta-unir';
 import { NOMBRE_UNION } from './unir';
 import { PanelUnir } from '../ui/panel-unir';
 import { PanelGrupo, type EstadoPanelGrupo } from '../ui/panel-grupo';
-import { conectadas, duplicarGrupo, girarGrupo, grupoDe, moverGrupo, type ResultadoGrupo } from './grupo';
+import { conectadas, duplicarGrupo, escalarGrupo, girarGrupo, grupoDe, moverGrupo, type ResultadoGrupo } from './grupo';
 import { fijarMecanismosEnVivo, mecanismosEnVivo } from '../rendimiento/ajustes';
 import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
@@ -117,6 +117,9 @@ export class Taller {
   /** BL-MOD parte 5: «Mover», varias piezas como una. */
   private readonly panelGrupo: PanelGrupo;
   private pasoGrupoM = 0.1;
+  private pasoGiroGrupo = 15;
+  /** Arrastrar el grupo con el dedo o el ratón (BL-MOD parte 6). */
+  private arrastreGrupo: { pointerId: number; x: number; y: number; movido: boolean; base: GrafoVehiculo; origen: Vec3; delta: Vec3; previa: ResultadoGrupo | null } | null = null;
   /** Ctrl+C con «Mover»: las piezas del grupo copiado (se duplican al pegar). */
   private grupoCopiado: Uid[] | null = null;
   private readonly panelMotor: PanelMotor;
@@ -202,6 +205,8 @@ export class Taller {
     });
     this.panelGrupo = new PanelGrupo(escena.lienzo.parentElement ?? document.body, {
       elegirPaso: (m) => ((this.pasoGrupoM = m), this.sincronizarPanel()),
+      elegirPasoGiro: (g) => ((this.pasoGiroGrupo = g), this.sincronizarPanel()),
+      escalar: (f) => this.escalarSeleccion(f),
       mover: (eje, sentido) => this.moverSeleccion(eje, sentido),
       girar: (eje, sentido) => this.girarSeleccion(eje, sentido),
       duplicar: () => this.duplicar(),
@@ -854,7 +859,71 @@ export class Taller {
 
   girarSeleccion(eje: EjeGiro, sentido: 1 | -1): void {
     if (!this.seleccion.length) return;
-    this.aplicarGrupo(girarGrupo(this.modelo.grafo, this.def, this.seleccion, eje, 15 * sentido), `Giradas ${sentido > 0 ? '+' : '−'}15° en ${eje.toUpperCase()}:`);
+    const g = this.pasoGiroGrupo;
+    this.aplicarGrupo(girarGrupo(this.modelo.grafo, this.def, this.seleccion, eje, g * sentido), `Giradas ${sentido > 0 ? '+' : '−'}${g}° en ${eje.toUpperCase()}:`);
+  }
+
+  escalarSeleccion(factor: number): void {
+    if (!this.seleccion.length) return;
+    this.aplicarGrupo(escalarGrupo(this.modelo.grafo, this.def, this.seleccion, factor), `Escaladas ×${factor.toLocaleString('es-ES')}:`);
+  }
+
+  /** Con «Mover»: bajar sobre una pieza del grupo empieza a arrastrarlo; sin moverse, es un toque que suma o quita la pieza. */
+  private bajarGrupo(e: PointerEvent): boolean {
+    if (this.herramienta?.tipo !== 'mover' || !this.seleccion.length || this.arrastreGrupo) return false;
+    const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
+    const g = this.modelo.grafo;
+    if (!imp || !grupoDe(g, this.seleccion).includes(imp.pieza)) return false;
+    e.stopPropagation();
+    e.preventDefault();
+    this.ultimoTipoPuntero = e.pointerType;
+    this.escena.congelarReserva(true);
+    try {
+      this.escena.lienzo.setPointerCapture(e.pointerId);
+    } catch {
+      /* sin captura */
+    }
+    this.arrastreGrupo = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, movido: false, base: g, origen: [imp.punto.x, imp.punto.y, imp.punto.z], delta: [0, 0, 0], previa: null };
+    return true;
+  }
+
+  private moverArrastreGrupo(e: PointerEvent): boolean {
+    const a = this.arrastreGrupo;
+    if (!a || e.pointerId !== a.pointerId) return false;
+    e.stopPropagation();
+    if (!a.movido && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 5) return true;
+    a.movido = true;
+    const bajo = this.escena.puntoEnPlanoCamara(e.clientX, e.clientY, a.origen);
+    if (!bajo) return true;
+    const paso = this.pasoGrupoM;
+    const delta = bajo.map((v, i) => Math.round((v - a.origen[i]!) / paso) * paso).map((v) => Math.round(v * 10000) / 10000 || 0) as Vec3;
+    if (delta.every((v, i) => v === a.delta[i])) return true;
+    a.delta = delta;
+    a.previa = delta.every((v) => v === 0) ? null : moverGrupo(a.base, this.def, this.seleccion, delta);
+    this.escena.construirTaller(a.previa?.ok ? a.previa.grafo : a.base, this.def, { sueltas: [], sinEnergia: [], faltantes: [], aQuitar: null, origenCable: null, resaltada: null, seleccion: this.seleccion, reposo: false, ancla: a.base.anclaBanco ?? null });
+    this.firmaEscena = '';
+    if (a.previa && !a.previa.ok) this.oyentes.alAviso(`No se puede: ${a.previa.motivo}.`);
+    return true;
+  }
+
+  private subirArrastreGrupo(e: PointerEvent, cancelado: boolean): boolean {
+    const a = this.arrastreGrupo;
+    if (!a || e.pointerId !== a.pointerId) return false;
+    e.stopPropagation();
+    this.arrastreGrupo = null;
+    this.escena.congelarReserva(false);
+    try {
+      this.escena.lienzo.releasePointerCapture(e.pointerId);
+    } catch {
+      /* ya soltado */
+    }
+    if (!a.movido && !cancelado) {
+      this.tocarSeleccion(e.clientX, e.clientY);
+      return true;
+    }
+    if (!cancelado && a.previa?.ok) this.aplicarGrupo(a.previa, `Movidas ${a.delta.map((v) => v.toLocaleString('es-ES')).join(' · ')} m:`);
+    else this.refrescar();
+    return true;
   }
 
   private estadoGrupo(): EstadoPanelGrupo {
@@ -862,7 +931,7 @@ export class Taller {
     const piezas = grupoDe(g, this.seleccion);
     const caja = this.cajaDe(piezas);
     const t = caja.isEmpty() ? null : caja.getSize(new Vector3());
-    return { elegidas: this.seleccion.length, piezas: piezas.length, medidas: t ? [t.x, t.y, t.z] : null, pasoM: this.pasoGrupoM, hayCopia: !!this.grupoCopiado?.length };
+    return { elegidas: this.seleccion.length, piezas: piezas.length, medidas: t ? [t.x, t.y, t.z] : null, pasoM: this.pasoGrupoM, pasoGiro: this.pasoGiroGrupo, hayCopia: !!this.grupoCopiado?.length };
   }
 
   private extrasCopia() {
@@ -1504,6 +1573,7 @@ export class Taller {
   }
 
   private alBajarControl(e: PointerEvent): void {
+    if (this.activo && e.target === this.escena.lienzo && this.bajarGrupo(e)) return;
     if (!this.activo || e.target !== this.escena.lienzo || !this.estaEsculpiendo() || this.arrastre) return;
     this.ultimoTipoPuntero = e.pointerType;
     if (this.modoLinea) {
@@ -1563,6 +1633,7 @@ export class Taller {
   }
 
   private alMoverControl(e: PointerEvent): void {
+    if (this.moverArrastreGrupo(e)) return;
     const a = this.arrastre;
     if (!a || e.pointerId !== a.pointerId) return;
     e.stopPropagation();
@@ -1587,6 +1658,7 @@ export class Taller {
   }
 
   private alSubirControl(e: PointerEvent): void {
+    if (this.subirArrastreGrupo(e, false)) return;
     const a = this.arrastre;
     if (!a || e.pointerId !== a.pointerId) return;
     e.stopPropagation();
@@ -1621,6 +1693,7 @@ export class Taller {
   }
 
   private alCancelarControl(e: PointerEvent): void {
+    if (this.subirArrastreGrupo(e, true)) return;
     const a = this.arrastre;
     if (!a || e.pointerId !== a.pointerId) return;
     this.arrastre = null;
