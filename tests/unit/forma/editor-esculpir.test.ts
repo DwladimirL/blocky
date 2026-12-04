@@ -245,11 +245,11 @@ describe('editor · las uniones siguen la forma', () => {
     expect(centroUnion(r.grafo, 'a', 'y+').distanceTo(centroUnion(r.grafo, 'b', 'y-'))).toBeLessThan(0.02);
   });
 
-  it('esculpir una pieza soldada no se deja; las que no son bloques de estructura tampoco', () => {
+  it('una pieza soldada se esculpe (BL-MOD parte 2: en conjunto con su grupo); las que no son bloques de estructura no', () => {
     const g = torre();
     pieza(g, 'a').soldadura = 's1';
     pieza(g, 'b').soldadura = 's1';
-    expect(motivoNoEsculpible(g, def, 'a')).toMatch(/soldada/);
+    expect(motivoNoEsculpible(g, def, 'a')).toBeNull();
     const c = { ...grafoVacio('c'), piezas: [{ uid: 'r', tipo: 'rueda', posicion: [0, 0.35, 0] as Vec3, rotacion: [0, 0, 0] as Vec3, enGrilla: true }] };
     expect(motivoNoEsculpible(c, def, 'r')).toMatch(/no se puede esculpir/);
     expect(motivoNoEsculpible(solo(), def, 'a')).toBeNull();

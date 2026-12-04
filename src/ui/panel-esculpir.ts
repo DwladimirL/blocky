@@ -30,6 +30,8 @@ export interface EstadoEsculpir {
   vecinas: 'apoyar' | 'quietas';
   /** true si la pieza tiene piezas unidas (si no, el selector de vecinas no hace falta). */
   conVecinas: boolean;
+  /** BL-MOD parte 2: con cuántas piezas está soldada (0 si no): el grupo se esculpe en conjunto. */
+  soldadaCon: number;
   huecos: Hueco[];
   huecoElegido: string | null;
   esculpida: boolean;
@@ -198,6 +200,7 @@ export class PanelEsculpir {
       <div class="bl-forma__linea"><span class="bl-forma__nombre">Puntos de control</span><span class="bl-forma__valor" data-prueba="num-puntos">${e.puntos.length}</span></div>
       <p class="bl-esc__ayuda">Arrastra un punto (o elígelo en la lista) para darle forma (${pasoTxt}) o usa − y +. Con «Sumar punto» toca la pieza donde lo quieras: sobre una arista o libre dentro de una cara (o el rombo azul del medio de una arista).</p>
       ${botonesPaso}
+      ${e.soldadaCon ? `<p class="bl-esc__conjunto" data-prueba="esc-conjunto" title="Un punto que comparten (una esquina de la cara pegada) se mueve en todas a la vez, sin abrir grietas.">Soldada con ${e.soldadaCon} pieza(s): se esculpen en conjunto.</p>` : ''}
       ${
         e.conVecinas
           ? `<div class="bl-esc__fila" role="radiogroup" aria-label="Piezas unidas al esculpir">
