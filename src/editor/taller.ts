@@ -102,6 +102,8 @@ export class Taller {
   private giroCandidata: Vec3 = [0, 0, 0];
   private eje: EjeGiro = 'y';
   private libre = false;
+  /** BL-MOD parte 4: paso del imán al colocar libre, en m (0 = exacto). */
+  private pasoLibreM = 0;
   /** Piezas elegidas con la herramienta de forma (una) o de soldar (varias). */
   private seleccion: Uid[] = [];
   private ultimoApunte: { impacto: { pieza: Uid; punto: Vector3; normal: Vector3 } | null; suelo: Vector3 | null } | null = null;
@@ -211,6 +213,12 @@ export class Taller {
       elegirEje: (e) => this.elegirEje(e),
       girar: (sentido) => (sentido === 1 && this.oyentes.alPulsarAccion ? this.oyentes.alPulsarAccion(ACCION_DE_EJE[this.eje]) : this.girarPor(sentido)),
       fijarLibre: (si) => this.fijarLibre(si),
+      elegirPasoLibre: (m) => {
+        this.pasoLibreM = m;
+        const h = this.herramienta;
+        if (h?.tipo === 'pieza' && this.libre) this.fijarCandidata(this.candidataLibreAhora(h.id));
+        this.sincronizarPanel();
+      },
       previsualizarForma: (c) => this.previsualizarForma(c),
       aplicarForma: (c) => this.aplicarForma(c),
       cancelarPrevia: () => this.cancelarPrevia(),
@@ -459,7 +467,7 @@ export class Taller {
   private candidataLibreAhora(tipo: string): Candidata | null {
     const a = this.ultimoApunte;
     if (!a) return null;
-    return candidataLibre(this.modelo.grafo, this.def, tipo, this.giroCandidata, a.impacto, a.suelo, this.extrasCopia());
+    return candidataLibre(this.modelo.grafo, this.def, tipo, this.giroCandidata, a.impacto, a.suelo, this.extrasCopia(), { pasoM: this.pasoLibreM });
   }
 
   private fijarCandidata(c: Candidata | null): void {
@@ -933,7 +941,7 @@ export class Taller {
   /** Lleva al panel lo que hay que mostrar con la herramienta y la elección de ahora. */
   private sincronizarPanel(): void {
     const h = this.herramienta?.tipo;
-    const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, eje: this.eje, giro: null, forma: null, soldar: null };
+    const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null };
     const g = this.modelo.vista as GrafoVehiculo;
     if (h === 'pieza') estado.giro = [...this.giroCandidata];
     if (h === 'forma') {

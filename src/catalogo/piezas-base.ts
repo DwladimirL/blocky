@@ -24,7 +24,8 @@ const bloque: DefinicionPieza = {
   nombre: 'Bloque',
   descripcion: 'Cubo de estructura de 0,5 m. Su masa es volumen × densidad.',
   categoria: 'estructura',
-  masa: { modo: 'parametrica', densidadKgM3: 200, rangos: { escala: [0.25, 4], densidadKgM3: [50, 8000], ahusado: [0, 0.9] } },
+  // BL-MOD parte 4: hasta 0,1× (5 cm) para piezas finas, que se ponen con «Colocar libre» y su paso de 0,05 o 0,1 m.
+  masa: { modo: 'parametrica', densidadKgM3: 200, rangos: { escala: [0.1, 4], densidadKgM3: [50, 8000], ahusado: [0, 0.9] } },
   collider: { tipo: 'caja', medidas: [0.5, 0.5, 0.5] },
   puntosUnion: puntosDeCaja([0.5, 0.5, 0.5]),
   stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 200, unidad: 'kg/m³' }],

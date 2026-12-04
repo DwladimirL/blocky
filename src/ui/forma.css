@@ -59,3 +59,8 @@
   body[data-compacto] .bl-con-forma .bl-vista { left: var(--space-2); right: var(--space-2); width: auto; top: auto; bottom: calc(84px + var(--bl-forma-alto, 0px) + var(--space-1)); max-height: 42%; overflow-y: auto; }
 /* Tableta vertical (M): ver clase-tamano.ts. */
   body[data-clase="M"] .bl-con-forma .bl-vista { right: var(--space-3); bottom: auto; top: auto; bottom: var(--space-3); }
+
+/* BL-MOD parte 4: pasos del imán al colocar libre. */
+.bl-forma__pasos { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
+.bl-forma__pasos[hidden] { display: none; }
+.bl-forma__paso-libre { min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 13px; }
