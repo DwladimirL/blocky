@@ -16,6 +16,11 @@ export interface OrdenPieza {
    * dentro del recorrido de su definición (si se pide fuera, la física la recorta y avisa `objetivo-recortado`).
    */
   objetivo?: number;
+  /**
+   * De dónde viene la orden (F5, D-38): `directa` es la acción del jugador (un eje, un control, un botón de grupo) y `logica` la manda una salida de su lógica; el HUD dice «la regla manda» en esta última.
+   * Ausente = `directa`: lo que genera `manejo-vehiculo` hoy no cambia.
+   */
+  origen?: 'directa' | 'logica';
 }
 
 export interface OrdenesPiezas {

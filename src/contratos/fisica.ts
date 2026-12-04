@@ -60,6 +60,10 @@ export interface Telemetria {
    * y limita). Lleva las piezas del tren motriz (por su par máximo) y las ruedas motrices (por su agarre, μ × carga). Ausente si ninguna pieza carga.
    */
   usoCapacidad?: { uid: string; uso: number }[];
+  /** Revoluciones por minuto del motor que más gira (F5, sensor `rpm` de la lógica), en rpm. Ausente sin motor. Lo llena BL-T5-LOGICA. */
+  rpmMotor?: number;
+  /** Lo que queda de la energía del vehículo, de 0 a 1 (F5, sensor `energia` de la lógica, que lo lee en %). Ausente sin batería ni tanque. Lo llena BL-T5-LOGICA. */
+  energiaFraccion?: number;
   /** Solo en el banco de pruebas (D-44): lo que mide el freno en cada eje frenado. Ausente fuera del banco. */
   ejesBanco?: { uid: string; rpm: number; parNm: number; potenciaKW: number }[];
 }
