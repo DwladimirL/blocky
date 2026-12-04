@@ -7,7 +7,7 @@ import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo'
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaOrientada, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
-import type { Candidata } from './candidata';
+import type { Candidata, ExtrasPieza } from './candidata';
 import { alturaMinima, chocaConAlguna, controlesDe, puntosLibres, tipoUnionPara } from './candidata';
 
 /** Distancia a la que un punto de unión del vehículo cuenta como «tocado» por la pieza libre, en m. */
@@ -22,9 +22,9 @@ export interface ImpactoLibre {
 const redondear = (x: number) => Math.round(x * 1000) / 1000;
 
 /** Cuánto sobresale la caja de la pieza, girada, en la dirección `n` (semiancho proyectado). */
-function extension(def: BuscarDef, tipo: string, rot: Vec3, n: Vector3): number {
+function extension(def: BuscarDef, tipo: string, rot: Vec3, n: Vector3, extras?: ExtrasPieza): number {
   const d = def(tipo)!;
-  const c = cajaOrientada(d, { uid: '', tipo, posicion: [0, 0, 0], rotacion: rot, enGrilla: false });
+  const c = cajaOrientada(d, { ...structuredClone(extras ?? {}), uid: '', tipo, posicion: [0, 0, 0], rotacion: rot, enGrilla: false });
   return c.mitad[0] * Math.abs(c.ejes[0].dot(n)) + c.mitad[1] * Math.abs(c.ejes[1].dot(n)) + c.mitad[2] * Math.abs(c.ejes[2].dot(n));
 }
 
@@ -43,14 +43,15 @@ function distanciaASuperficie(p: Vector3, pieza: PiezaColocada, def: BuscarDef):
  * Candidata libre. `impacto` es la cara del vehículo que apunta el cursor; sin vehículo, `suelo` es el punto del suelo.
  * `rotacion` es el giro absoluto de la pieza (X, Y, Z en grados, pasos de 15°).
  */
-export function candidataLibre(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, rotacion: Vec3, impacto: ImpactoLibre | null, suelo: Vector3 | null): Candidata | null {
+export function candidataLibre(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, rotacion: Vec3, impacto: ImpactoLibre | null, suelo: Vector3 | null, extras?: ExtrasPieza): Candidata | null {
   const d = def(tipo);
   if (!d) return null;
   const punto = impacto ? impacto.punto : suelo;
   if (!punto) return null;
   const n = impacto ? impacto.normal.clone().normalize() : new Vector3(0, 1, 0);
-  const centro = punto.clone().addScaledVector(n, extension(def, tipo, rotacion, n));
+  const centro = punto.clone().addScaledVector(n, extension(def, tipo, rotacion, n, extras));
   const pieza: PiezaColocada = {
+    ...structuredClone(extras ?? {}),
     uid: nuevoUid(grafo, tipo === 'bloque' ? 'b' : tipo.slice(0, 1)),
     tipo,
     posicion: v3(centro).map(redondear) as Vec3,

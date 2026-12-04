@@ -15,14 +15,17 @@ const DE_F4 = [
 describe('contrato entrada (F5)', () => {
   it('BOTONES suma modoSiguiente al final y no mueve ni quita ninguno de antes', () => {
     expect(BOTONES.slice(0, DE_F4.length)).toEqual(DE_F4);
-    expect(BOTONES.slice(DE_F4.length)).toEqual(['modoSiguiente']);
+    // BL-VR-4 sumó después los botones de la cámara del taller, copiar y pegar y el frente: también al final, sin mover modoSiguiente.
+    expect(BOTONES.slice(DE_F4.length, DE_F4.length + 1)).toEqual(['modoSiguiente']);
+    expect(BOTONES.slice(0, DE_F4.length)).toEqual(DE_F4);
   });
 
   it('las acciones vacías traen modoSiguiente suelto, y sin pulsar', () => {
     const a = accionesVacias({ modo: 'manejo', vehiculo: 'tierra' });
     expect(a.botones.modoSiguiente).toBe(false);
     expect(a.pulsados.modoSiguiente).toBe(false);
-    expect(Object.keys(botonesSueltos())).toHaveLength(DE_F4.length + 1);
+    expect(Object.keys(botonesSueltos())).toHaveLength(BOTONES.length);
+    expect(BOTONES.length).toBeGreaterThanOrEqual(DE_F4.length + 1);
   });
 });
 

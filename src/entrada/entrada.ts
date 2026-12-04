@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, botonesSueltos, ejesEnCero } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero } from '../contratos/entrada';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -55,7 +55,23 @@ const TALLER: Record<string, Mapeo> = {
   ArrowUp: { eje: 'camaraY', valor: 1 },
   KeyS: { eje: 'camaraY', valor: -1 },
   ArrowDown: { eje: 'camaraY', valor: -1 },
+  // BL-VR-4: F enfoca la pieza elegida (o la que está bajo el cursor); Inicio encuadra todo el vehículo.
+  KeyF: { boton: 'enfocar' },
+  Home: { boton: 'verTodo' },
+  // 0 (o 5 del teclado numérico) vuelve a la vista libre en perspectiva.
+  Digit0: { boton: 'vistaLibre' },
+  Numpad0: { boton: 'vistaLibre' },
+  Numpad5: { boton: 'vistaLibre' },
 };
+
+// BL-VR-4: las teclas 1 a 6 (fila de arriba y teclado numérico) son las vistas exactas: Frente, Atrás, Izquierda, Derecha, Arriba, Abajo.
+for (let n = 1; n <= 6; n++) {
+  TALLER[`Digit${n}`] = { boton: BOTONES_VISTA[n - 1]! };
+  if (n !== 5) TALLER[`Numpad${n}`] = { boton: BOTONES_VISTA[n - 1]! };
+}
+
+/** Con Ctrl (o Cmd) en el taller: copiar, pegar y duplicar la pieza (BL-VR-4), además de deshacer y rehacer. */
+const TALLER_CTRL: Record<string, BotonEntrada> = { KeyC: 'copiar', KeyV: 'pegar', KeyD: 'duplicar' };
 
 export interface Modificadores {
   ctrl: boolean;
@@ -90,14 +106,23 @@ export class EstadoEntrada {
         this.fuente = 'teclado';
         return true;
       }
+      const b = TALLER_CTRL[codigo];
+      if (b) {
+        this.botonesUnaVez.add(b);
+        this.fuente = 'teclado';
+        return true;
+      }
     }
     const tabla = this.perfil.modo === 'manejo' ? MANEJO : TALLER;
     const m = tabla[codigo];
     if (!m) return false;
-    // Con Ctrl, X, Y y Z son del navegador o de deshacer/rehacer, no giros.
-    if (mod.ctrl && 'boton' in m && (m.boton === 'rotarX' || m.boton === 'rotarY' || m.boton === 'rotarZ')) return false;
-    if (bajando) this.teclas.set(codigo, m);
-    else this.teclas.delete(codigo);
+    // Con Ctrl, X, Y y Z son del navegador o de deshacer/rehacer, no giros; Ctrl+1…6 cambia de pestaña en el navegador, no de vista.
+    if (mod.ctrl && 'boton' in m && (m.boton === 'rotarX' || m.boton === 'rotarY' || m.boton === 'rotarZ' || m.boton.startsWith('vista') || m.boton === 'enfocar')) return false;
+    if (bajando) {
+      this.teclas.set(codigo, m);
+      // Una tecla que baja y sube entre dos cuadros (un toque rápido con pocos FPS) cuenta igual un cuadro, como un botón táctil.
+      if ('boton' in m) this.retenidos.add(m.boton);
+    } else this.teclas.delete(codigo);
     this.fuente = 'teclado';
     return true;
   }

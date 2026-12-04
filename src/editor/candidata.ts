@@ -21,6 +21,19 @@ export interface Candidata {
 
 const redondear = (x: number) => Math.round(x * 10000) / 10000;
 
+/**
+ * Lo que una pieza copiada lleva consigo además de su tipo (BL-VR-4): forma, escultura, material, motor, mecanismo y rueda.
+ * No lleva uid, lugar, giro, nombre ni soldadura: la copia es una pieza nueva que se coloca como cualquier otra.
+ */
+export type ExtrasPieza = Pick<PiezaColocada, 'parametros' | 'esculpido' | 'material' | 'motor' | 'actuador' | 'rueda'>;
+
+/** Los puntos de unión de una pieza con esos extras, en su propio marco (con su escala y su escultura). Sin extras, los del catálogo. */
+export function puntosUnionCon(d: DefinicionPieza, tipo: string, extras?: ExtrasPieza): PuntoUnion[] {
+  if (!extras) return d.puntosUnion;
+  const enOrigen: PiezaColocada = { ...structuredClone(extras), uid: '', tipo, posicion: [0, 0, 0], rotacion: [0, 0, 0], enGrilla: true };
+  return puntosEnVehiculo(d, enOrigen).map((p) => ({ id: p.id, posicion: v3(p.posicion), normal: v3(p.normal), tipos: p.tipos }));
+}
+
 /** Puntos de unión que no usa ninguna unión. */
 export function puntosLibres(grafo: GrafoVehiculo, def: BuscarDef): PuntoEnVehiculo[] {
   const usados = new Set<string>();
@@ -147,14 +160,14 @@ export function orientarEnPunto(puntos: readonly PuntoUnion[], normalObjetivo: V
  * Candidata enganchada a un punto de unión del vehículo. La pieza nueva gira para que su punto mire al punto
  * objetivo (normales opuestas) y se desplaza para que los dos coincidan. `giroExtra` (grados) la gira sobre esa normal.
  */
-export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, objetivo: PuntoEnVehiculo, giroExtra: number | Vec3 = 0): Candidata | null {
+export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, objetivo: PuntoEnVehiculo, giroExtra: number | Vec3 = 0, extras?: ExtrasPieza): Candidata | null {
   const d = def(tipo);
   if (!d) return null;
   const tipoUnion = tipoUnionPara(d.categoria);
   const uid = nuevoUid(grafo, tipo === 'bloque' ? 'b' : tipo.slice(0, 1));
   const base: Omit<Candidata, 'valida' | 'pieza'> = { uniones: [], controles: [], objetivo: { pieza: objetivo.pieza, punto: objetivo.id } };
   const padre = grafo.piezas.find((x) => x.uid === objetivo.pieza);
-  const orientado = orientarEnPunto(d.puntosUnion.filter((p) => p.tipos.includes(tipoUnion)), objetivo.normal, padre ? cuaternionDe(padre.rotacion) : new Quaternion(), typeof giroExtra === 'number' ? giroExtra : 0);
+  const orientado = orientarEnPunto(puntosUnionCon(d, tipo, extras).filter((p) => p.tipos.includes(tipoUnion)), objetivo.normal, padre ? cuaternionDe(padre.rotacion) : new Quaternion(), typeof giroExtra === 'number' ? giroExtra : 0);
   if (!orientado) return null;
   const { mio } = orientado;
   // Giro extra como vector: suma grados a los ángulos X, Y, Z de la pieza
@@ -164,7 +177,7 @@ export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
   const qs = cuaternionDe(rot);
   const desplaz = new Vector3(...mio.posicion).applyQuaternion(qs);
   const pos = objetivo.posicion.clone().sub(desplaz);
-  const pieza: PiezaColocada = { uid, tipo, posicion: v3(pos).map(redondear) as Vec3, rotacion: rot, enGrilla: true };
+  const pieza: PiezaColocada = { ...structuredClone(extras ?? {}), uid, tipo, posicion: v3(pos).map(redondear) as Vec3, rotacion: rot, enGrilla: true };
 
   if (!objetivo.tipos.includes(tipoUnion)) {
     return { ...base, pieza, valida: false, motivo: tipoUnion === 'bisagra' ? 'ese punto no admite bisagra' : 'ese punto solo admite bisagra (rueda)' };
@@ -180,10 +193,10 @@ export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
 }
 
 /** La primera pieza va al suelo, en la grilla. Con el vehículo ya empezado, el suelo no vale: hay que unirla. `rot` la gira antes de apoyarla. */
-export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, punto: Vector3, rot: Vec3 = [0, 0, 0]): Candidata | null {
+export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, punto: Vector3, rot: Vec3 = [0, 0, 0], extras?: ExtrasPieza): Candidata | null {
   const d = def(tipo);
   if (!d) return null;
-  const base: PiezaColocada = { uid: '', tipo, posicion: [0, 0, 0], rotacion: rot, enGrilla: true };
+  const base: PiezaColocada = { ...structuredClone(extras ?? {}), uid: '', tipo, posicion: [0, 0, 0], rotacion: rot, enGrilla: true };
   // Con giro, la pieza ocupa la caja alineada que la envuelve: de ella salen su medida en cada eje y la altura a la que se apoya.
   const c = cajaOrientada(d, base);
   const extension = (i: number) => c.mitad[0] * Math.abs(c.ejes[0].getComponent(i)) + c.mitad[1] * Math.abs(c.ejes[1].getComponent(i)) + c.mitad[2] * Math.abs(c.ejes[2].getComponent(i));
@@ -193,6 +206,7 @@ export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
     return redondear(Math.round((x - off) / CELDA_M) * CELDA_M + off);
   };
   const pieza: PiezaColocada = {
+    ...structuredClone(extras ?? {}),
     uid: nuevoUid(grafo, tipo === 'bloque' ? 'b' : tipo.slice(0, 1)),
     tipo,
     posicion: [ajustar(punto.x, 2 * extension(0)), redondear(extension(1)), ajustar(punto.z, 2 * extension(2))],
