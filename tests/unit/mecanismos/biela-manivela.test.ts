@@ -1,8 +1,9 @@
-// BL-MEC · parte 1: una biela-manivela armada con piezas sueltas se mueve en el banco como dice la fórmula; fuera del banco queda rígida (decisión b de Wlady, D-47).
+// BL-MEC · parte 1: una biela-manivela armada con piezas sueltas se mueve en el banco como dice la fórmula; fuera del banco queda rígida (D-47), salvo con el ajuste «Mecanismos en vivo».
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BANCO } from '../../../src/mundo/escenarios';
 import { iniciarRapier, Mesa, suelo } from '../actuadores/ayudas';
 import { bielaManivela, desplazamientoTeorico } from './ayudas';
+import { mecanismosEnVivo } from '../../../src/rendimiento/ajustes';
 
 const R = 0.2;
 const L = 0.7;
@@ -60,5 +61,19 @@ describe('biela-manivela armada con «Unir»', () => {
     expect(Math.abs(y1 - y0)).toBeLessThan(0.01);
     expect(m.sim.cuerpoDe('p1')).toBe(m.sim.cuerpoDe('b1'));
     m.liberar();
+  });
+
+  it('con «Mecanismos en vivo» (ajuste de rendimiento) se mueve también fuera del banco', () => {
+    const m = new Mesa(bielaManivela(), suelo(), { mecanismosEnVivo: true });
+    expect(m.sim.cuerpoDe('p1')).not.toBe(m.sim.cuerpoDe('b1'));
+    m.correr(30);
+    const a0 = m.actuador('m1').posicion;
+    m.correr(240, { m1: 0 });
+    expect(Math.abs(m.actuador('m1').posicion - a0)).toBeGreaterThan(180);
+    m.liberar();
+  });
+
+  it('el ajuste vale apagado sin navegador (Node)', () => {
+    expect(mecanismosEnVivo()).toBe(false);
   });
 });

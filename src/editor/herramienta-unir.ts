@@ -112,7 +112,7 @@ export class HerramientaUnir {
     if (!this.b) return { ...base, paso: 'elegir-b', ayuda: `Ahora toca la pieza que se mueve respecto de ${base.nombreA}.`, puede: false };
     const r = this.probar(grafo, def);
     const accion = previa ? `Cambia la unión ${NOMBRE_TIPO[previa.tipo]} por ${NOMBRE_TIPO[this.tipo]}.` : `Une con ${NOMBRE_TIPO[this.tipo]}.`;
-    return { ...base, paso: 'listo', ayuda: r.ok ? `${accion} Se mueve solo en el banco; en el vehículo cuenta rígida.` : `No se puede: ${r.motivo}.`, puede: r.ok };
+    return { ...base, paso: 'listo', ayuda: r.ok ? `${accion} Se mueve en el banco; en el vehículo, solo con «Mecanismos en vivo».` : `No se puede: ${r.motivo}.`, puede: r.ok };
   }
 
   private probar(grafo: GrafoVehiculo, def: BuscarDef): ResultadoUnir {

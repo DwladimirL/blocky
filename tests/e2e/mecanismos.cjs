@@ -66,6 +66,11 @@ async function correr(browser, datos, nombre, opciones, tactil) {
   await tocar('[data-prueba="unir-tipo-corredera"]');
   afirmar(await page.isVisible('[data-prueba="unir-recorrido-0"]'), 'con corredera aparece el recorrido');
   await captura('unir-panel');
+  afirmar((await page.getAttribute('[data-prueba="mecanismos-en-vivo"]', 'aria-pressed')) === 'false', '«Mecanismos en vivo» empieza apagado');
+  await tocar('[data-prueba="mecanismos-en-vivo"]');
+  afirmar((await page.getAttribute('[data-prueba="mecanismos-en-vivo"]', 'aria-pressed')) === 'true', 'se enciende con un toque');
+  afirmar((await page.evaluate(() => localStorage.getItem('blocky.mecanismosEnVivo'))) === '1', 'y queda guardado en el navegador');
+  await tocar('[data-prueba="mecanismos-en-vivo"]');
   await tocar('[data-prueba="unir-de-nuevo"]');
   await tocar('[data-prueba="herramienta-unir"]');
 

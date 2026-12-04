@@ -47,6 +47,7 @@ import { unidadLogicaDeActuador } from '../contratos/logica';
 import { nombresDePiezas } from '../contratos/nombres';
 import { HerramientaUnir } from './herramienta-unir';
 import { PanelUnir } from '../ui/panel-unir';
+import { fijarMecanismosEnVivo, mecanismosEnVivo } from '../rendimiento/ajustes';
 import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
 import { BOTONES_VISTA } from '../contratos/entrada';
@@ -178,6 +179,11 @@ export class Taller {
       unir: () => this.confirmarUnir(),
       quitar: () => this.quitarUnion(),
       deNuevo: () => (this.unirH.reiniciar(), this.sincronizarUnir()),
+      fijarEnVivo: (si) => {
+        fijarMecanismosEnVivo(si);
+        this.oyentes.alAviso(si ? 'Mecanismos en vivo: lo que unes también se mueve al probar el vehículo. Pide una computadora potente.' : 'Mecanismos solo en el banco: en el vehículo cuentan rígidos.');
+        this.sincronizarUnir();
+      },
     });
     this.panelEsc = new PanelEsculpir(escena.lienzo.parentElement ?? document.body, {
       elegirPaso: (p) => ((this.paso = p), this.sincronizarPanel()),
@@ -862,7 +868,7 @@ export class Taller {
   private sincronizarUnir(): void {
     this.seleccion = this.unirH.elegidas;
     this.refrescar();
-    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null);
+    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo());
   }
 
   confirmarUnir(): void {
@@ -874,7 +880,7 @@ export class Taller {
     }
     this.modelo.aplicarCambio(r.grafo);
     const nombre = { fija: 'fija', bisagra: 'bisagra', corredera: 'corredera', rotula: 'rótula' }[tipo];
-    this.oyentes.alAviso(`${r.cambiada ? 'Unión cambiada a' : 'Unidas con'} ${nombre}. Se mueve en el banco (Probar en ?escenario=banco).${r.notas.length ? ` ${r.notas.join(' ')}` : ''}`);
+    this.oyentes.alAviso(`${r.cambiada ? 'Unión cambiada a' : 'Unidas con'} ${nombre}. Se mueve en el banco${mecanismosEnVivo() ? ' y en el vehículo (mecanismos en vivo)' : ''}.${r.notas.length ? ` ${r.notas.join(' ')}` : ''}`);
     this.sincronizarUnir();
   }
 
@@ -968,7 +974,7 @@ export class Taller {
     }
     this.panel.actualizar(estado);
     this.panelEsc.actualizar(h === 'esculpir' ? this.estadoEsculpir() : null);
-    this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null);
+    this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo());
     this.panelMotor.actualizar(this.estadoAjustar());
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
