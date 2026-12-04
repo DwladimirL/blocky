@@ -106,11 +106,24 @@ function geometriaDe(c: FormaCollider): Geo {
   return g;
 }
 
+/**
+ * Una rueda (BL-MOD parte 7): la goma y, si tiene llanta, el aro del centro un poco más ancho que la goma y la maza; así se lee como rueda y no
+ * como un disco o un engranaje. Una sola geometría (un material): sus bordes dibujan los círculos de la llanta.
+ */
+function geometriaRueda(radioM: number, anchoM: number, eje: 'x' | 'y' | 'z', llantaPct: number): Geo {
+  const goma = geometriaDe({ tipo: 'cilindro', radio: radioM, alto: anchoM, eje });
+  if (llantaPct <= 0) return goma;
+  const r = (radioM * llantaPct) / 100;
+  const aro = geometriaDe({ tipo: 'cilindro', radio: r, alto: anchoM * 1.08, eje });
+  const maza = geometriaDe({ tipo: 'cilindro', radio: Math.max(r * 0.3, 0.005), alto: anchoM * 1.16, eje });
+  return mergeGeometries([goma.toNonIndexed(), aro.toNonIndexed(), maza.toNonIndexed()]) ?? goma;
+}
+
 /** La malla de una pieza: toda forma nueva sale de una forma base con parámetros (`piezas-parametricas`). */
 function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo {
   // Una rueda con medida elegida se dibuja con ese radio y ese ancho (D-43), los mismos que usa la física.
   const rueda = medidaDeRuedaDibujada(def, p);
-  if (rueda) return geometriaDe({ tipo: 'cilindro', radio: rueda.radioM, alto: rueda.anchoM, eje: rueda.eje });
+  if (rueda) return geometriaRueda(rueda.radioM, rueda.anchoM, rueda.eje, rueda.llantaPct);
   const esculpida = def ? esculpidaDe(def, p) : null;
   if (esculpida) return esculpida.malla();
   if (def && esParametrica(def)) return geometriaForma(def, parametrosEfectivos(def, p.parametros));

@@ -71,10 +71,11 @@ export interface EstadoPanelMotor {
   rueda?: {
     radioM: number;
     anchoM: number;
+    /** La llanta, en % del radio (BL-MOD parte 7). */
+    llantaPct: number;
     radio: RangoMedida;
     ancho: RangoMedida;
-    /** De cuánto en cuánto mueven − y +, en m. */
-    paso: number;
+    llanta: RangoMedida;
   };
   /** Anclar la pieza a la mesa del banco de pruebas (D-44). Null si no hay pieza elegida. */
   banco: null | {
@@ -316,7 +317,7 @@ export class PanelMotor {
       const r = el<HTMLInputElement>(fila, 'input');
       r.addEventListener('input', () => {
         this.arrastrandoRueda = campo;
-        el(fila, '[data-campo="valor"]').textContent = formatear(Number(r.value), 2);
+        el(fila, '[data-campo="valor"]').textContent = formatear(Number(r.value), campo === 'llantaPct' ? 0 : 2);
         this.acciones.previsualizarRueda(campo, Number(r.value));
       });
       r.addEventListener('change', () => {
@@ -429,7 +430,8 @@ export class PanelMotor {
     if (t.dataset.ruedaPaso && this.estado.rueda) {
       const campo = t.closest<HTMLElement>('[data-rueda]')!.dataset.rueda as CampoRueda;
       const w = this.estado.rueda;
-      return this.acciones.aplicarRueda(campo, w[campo] + Number(t.dataset.ruedaPaso) * w.paso);
+      const rango = campo === 'radioM' ? w.radio : campo === 'anchoM' ? w.ancho : w.llanta;
+      return this.acciones.aplicarRueda(campo, w[campo] + Number(t.dataset.ruedaPaso) * rango.paso);
     }
     if (t.dataset.prueba === 'plegar-mecanismo') {
       this.mecanismoPlegado = !this.mecanismoPlegado;
@@ -583,20 +585,20 @@ export class PanelMotor {
     let aviso = '';
     for (const fila of this.caja.querySelectorAll<HTMLElement>('[data-rueda]')) {
       const campo = fila.dataset.rueda as CampoRueda;
-      const rango = campo === 'radioM' ? w.radio : w.ancho;
+      const rango = campo === 'radioM' ? w.radio : campo === 'anchoM' ? w.ancho : w.llanta;
       const r = el<HTMLInputElement>(fila, 'input');
       if (this.arrastrandoRueda !== campo) {
         r.min = String(rango.min);
         r.max = String(rango.max);
         r.step = String(rango.paso);
         r.value = String(w[campo]);
-        el(fila, '[data-campo="valor"]').textContent = formatear(w[campo], 2);
+        el(fila, '[data-campo="valor"]').textContent = formatear(w[campo], campo === 'llantaPct' ? 0 : 2);
       }
       const enMin = w[campo] <= rango.min + 1e-9;
       const enMax = w[campo] >= rango.max - 1e-9;
       el<HTMLButtonElement>(fila, '.bl-forma__menos').disabled = enMin;
       el<HTMLButtonElement>(fila, '.bl-forma__mas').disabled = enMax;
-      if ((enMin || enMax) && !aviso) aviso = `${campo === 'radioM' ? 'El radio va' : 'El ancho va'} de ${formatear(rango.min, 1)} a ${formatear(rango.max, 1)} m.`;
+      if ((enMin || enMax) && !aviso) aviso = campo === 'llantaPct' ? `La llanta va de 0 a ${rango.max} % del radio.` : `${campo === 'radioM' ? 'El radio va' : 'El ancho va'} de ${formatear(rango.min, 2)} a ${formatear(rango.max, 2)} m.`;
     }
     const nota = el(this.caja, '[data-campo="rueda-aviso"]');
     nota.textContent = aviso;

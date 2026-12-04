@@ -52,7 +52,7 @@ const rueda: DefinicionPieza = {
   accion: 'girar',
   material: 'acero',
   // D-43: radio y ancho ajustables. La física usa aún la medida del collider; la tanda 3 de F4 lee `PiezaColocada.rueda`.
-  rangosRueda: { radioM: [0.2, 0.8], anchoM: [0.1, 0.6] },
+  rangosRueda: { radioM: [0.05, 0.8], anchoM: [0.03, 0.6] },
 };
 
 const motor: DefinicionPieza = {

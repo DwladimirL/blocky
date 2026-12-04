@@ -31,7 +31,7 @@ import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarE
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
 import type { CambioConfig, CampoCilindro } from './motor';
-import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, PASO_RUEDA_M, rangoDeRueda, type CampoRueda } from './rueda';
+import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, rangoDeRueda, type CampoRueda } from './rueda';
 import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMaterial, filasDeMotor, fijarNumeroDeCilindros, grafoConMaterial, grafoConMotor, opcionesDeMaterial, puedeElegirMaterial, tipoDeAjuste } from './motor';
 import type { EjeGiro } from './giro';
 import { EJES_GIRO, girarPieza, sumarGiro } from './giro';
@@ -1270,9 +1270,8 @@ export class Taller {
     }
     if (tipo === 'rueda' && esRuedaAjustable(d)) {
       const m = this.previaRueda ?? medidaActualDeRueda(d, e.p);
-      const rr = rangoDeRueda(d, 'radioM');
-      const ra = rangoDeRueda(d, 'anchoM');
-      estado.rueda = { radioM: m.radioM, anchoM: m.anchoM, radio: rr, ancho: ra, paso: PASO_RUEDA_M };
+      const llantaPct = this.previaRueda?.llantaPct ?? medidaActualDeRueda(d, e.p).llantaPct;
+      estado.rueda = { radioM: m.radioM, anchoM: m.anchoM, llantaPct, radio: rangoDeRueda(d, 'radioM'), ancho: rangoDeRueda(d, 'anchoM'), llanta: rangoDeRueda(d, 'llantaPct') };
     }
     if (tipo === 'material' || tipo === 'motor' || tipo === 'rueda') {
       const opciones = opcionesDeMaterial(d);
