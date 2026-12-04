@@ -1,0 +1,3 @@
+/* Nodo `interfaz-informacion` (D-43): el panel de la rueda dentro de «Ajustar». Radio y ancho con deslizador, − y +; todo sale de los tokens de src/estilo/tokens.css. */
+.bl-rueda .bl-forma__deslizador { accent-color: var(--accent-edge); min-height: var(--touch-min); }
+.bl-rueda__aviso { margin: var(--space-1) 0 0; color: var(--warn); font-weight: 600; }

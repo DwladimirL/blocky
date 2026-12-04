@@ -12,8 +12,19 @@ import { MedidorFps } from '../rendimiento/medidor';
 import { hayDatosMecanismos } from './hud-mecanismos';
 import { htmlHudVuelo, sinCifrasMuertas, sinRepetirVuelo, type DatosVuelo } from './hud-vuelo';
 import { htmlVistaPrevia } from './vista-previa';
+import type { Diagnostico } from '../contratos/diagnostico';
+import { EVENTO_DIAGNOSTICO, htmlDiagnostico, sinAvisosDeActuador, type DetalleDiagnostico, type DiagnosticoConSinCifra } from './diagnostico-html';
 import './estilos.css';
+import './diagnostico.css';
 
+
+/** Cuánto espera un aviso emergente de la prueba antes de salir, para ver si el HUD ya dice lo mismo (el HUD se pinta cada 100 ms). */
+export const ESPERA_AVISO_REPETIDO_MS = 220;
+
+/** La clave con que se compara un aviso emergente con uno del HUD: el mismo texto sin sus números (el HUD lleva la cifra de ahora; el emergente, la del instante en que empezó). */
+export function claveDeAviso(texto: string): string {
+  return texto.replace(/\d+(?:[.,]\d+)?/g, '#');
+}
 
 export interface AccionesInterfaz {
   elegir(h: Herramienta): void;
@@ -58,6 +69,13 @@ export class Interfaz {
   /** true si el HUD de vuelo completo está a la vista (con propulsor): entonces el de manejo no repite altitud ni energía. */
   private vueloCompleto = false;
   private firmaResaltadas = '';
+  /** El aviso de diagnóstico (D-35): vive bajo el HUD en la prueba y arriba del panel de stats en el taller. */
+  private diag: HTMLElement;
+  private ultimoDiag: DiagnosticoConSinCifra | null = null;
+  private diagAbierto = false;
+  private firmaDiag = '';
+  /** Los textos de los avisos de mecanismo que el HUD muestra ahora: un aviso emergente con el mismo texto no se repite (una sola vez). */
+  private textosHud = new Set<string>();
 
   constructor(
     readonly raiz: HTMLElement,
@@ -129,10 +147,15 @@ export class Interfaz {
     this.hud = el(raiz, '.bl-hud');
     this.vuelo = el(raiz, '.bl-vuelo');
     this.avisos = el(raiz, '.bl-avisos');
+    this.diag = document.createElement('div');
+    this.diag.className = 'bl-diag-caja';
+    this.diag.hidden = true;
+    this.colocarDiagnostico('taller');
     this.modal = el(raiz, '.bl-modal');
     this.listaPlanos = el(raiz, '.bl-planos__lista');
     this.nombrePlano = el(raiz, '[name="nombre"]');
 
+    document.addEventListener(EVENTO_DIAGNOSTICO, (e) => this.mostrarDiagnostico((e as CustomEvent<DetalleDiagnostico>).detail.diagnostico));
     vigilarEspacioVista(raiz, this.vista);
     this.iniciarFps();
     // La cámara activa (D-42): el dibujo avisa con un evento del documento cuando cambia de cámara.
@@ -168,6 +191,13 @@ export class Interfaz {
   private alClic(e: Event): void {
     const t = (e.target as HTMLElement).closest<HTMLElement>('button, [data-accion]');
     if (!t) return;
+    // Tocar el aviso de diagnóstico lo abre entero (en el teléfono se ve en una línea) o lo cierra.
+    if (t.classList.contains('bl-diag__cabeza')) {
+      this.diagAbierto = !this.diagAbierto;
+      this.firmaDiag = '';
+      this.mostrarDiagnostico(this.ultimoDiag);
+      return;
+    }
     const pieza = t.dataset.pieza;
     const herr = t.dataset.herramienta;
     if (pieza) return this.alternar({ tipo: 'pieza', id: pieza }, t);
@@ -232,8 +262,33 @@ export class Interfaz {
     this.paleta.hidden = modo !== 'taller';
     this.stats.hidden = modo !== 'taller';
     this.hud.hidden = modo !== 'manejo';
+    this.colocarDiagnostico(modo);
     if (modo !== 'manejo') this.mostrarHUDVuelo(null);
     if (modo !== 'taller') this.mostrarVistaPrevia(null);
+  }
+
+  /** El aviso de diagnóstico va bajo el HUD en la prueba y arriba de las stats en el taller. */
+  private colocarDiagnostico(modo: 'taller' | 'manejo'): void {
+    if (modo === 'manejo') this.hud.appendChild(this.diag);
+    else this.stats.insertBefore(this.diag, this.cuerpoStats);
+    this.firmaDiag = '';
+    this.diag.dataset.modo = modo;
+  }
+
+  /**
+   * El aviso de diagnóstico (D-35, D-45): las piezas que limitan y el causante principal, con su cifra y unidad. `null` (o nada que decir) lo oculta.
+   * En el taller es un estimado sin simular («≈»); en la prueba, en vivo. Puro de cálculo: recibe el diagnóstico ya hecho, y solo repinta si cambió.
+   */
+  mostrarDiagnostico(d: Diagnostico | null): void {
+    this.ultimoDiag = d;
+    const estimado = this.raiz.dataset.modo !== 'manejo';
+    // En la prueba, el actuador sin fuerza ya sale en el HUD de mecanismos: no se repite aquí (una sola vez).
+    const html = htmlDiagnostico(d && !estimado ? sinAvisosDeActuador(d) : d, estimado, this.diagAbierto);
+    const firma = `${estimado}|${this.diagAbierto}|${html}`;
+    if (firma === this.firmaDiag) return;
+    this.firmaDiag = firma;
+    this.diag.hidden = html === '';
+    this.diag.innerHTML = html;
   }
 
   /** Un medidor de cuadros por segundo propio (cuenta los cuadros del navegador, también en el taller): se ve siempre en la barra (F4, criterio 12c). */
@@ -300,6 +355,7 @@ export class Interfaz {
   mostrarHUDVuelo(datos: DatosVuelo | null): void {
     this.vueloCompleto = !!datos?.conVuelo;
     if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0 && !datos.faltaFuerza && !hayDatosMecanismos(datos.mecanismos))) {
+      this.textosHud.clear();
       this.vuelo.hidden = true;
       this.vuelo.innerHTML = '';
       this.resaltar([]);
@@ -307,6 +363,7 @@ export class Interfaz {
     }
     this.vuelo.hidden = false;
     this.vuelo.innerHTML = htmlHudVuelo(datos);
+    this.quitarEmergentesRepetidos(datos.mecanismos?.avisos.map((a) => a.texto) ?? []);
     this.resaltar(datos.mecanismos?.resaltadas ?? []);
   }
 
@@ -318,7 +375,27 @@ export class Interfaz {
     document.dispatchEvent(new CustomEvent<DetalleResaltar>(EVENTO_RESALTAR_PIEZAS, { detail: { piezas: piezas.map((p) => ({ uid: p.uid, nivel: p.nivel === 'rojo' ? 'rojo' : 'amarillo' })) } }));
   }
 
+  /** Una vez que el HUD muestra un aviso de mecanismo, el aviso emergente con su mismo texto (el que da la física al empezar) sobra: se quita. */
+  private quitarEmergentesRepetidos(textos: string[]): void {
+    this.textosHud = new Set(textos.map(claveDeAviso));
+    for (const p of [...this.avisos.children]) if (this.textosHud.has(claveDeAviso(p.textContent ?? ''))) p.remove();
+  }
+
+  /**
+   * Un aviso emergente. En la prueba espera `ESPERA_AVISO_REPETIDO_MS` (un poco más que el cuadro del HUD, 100 ms): si en ese tiempo el HUD ya muestra un aviso de
+   * mecanismo con el mismo texto, no se saca de nuevo (los avisos de mecanismos salen una sola vez: en el HUD, con su cifra, de la física).
+   */
   aviso(texto: string, tipo: 'info' | 'mal' = 'info'): void {
+    if (this.raiz.dataset.modo === 'manejo') {
+      setTimeout(() => {
+        if (!this.textosHud.has(claveDeAviso(texto))) this.sacarAviso(texto, tipo);
+      }, ESPERA_AVISO_REPETIDO_MS);
+      return;
+    }
+    this.sacarAviso(texto, tipo);
+  }
+
+  private sacarAviso(texto: string, tipo: 'info' | 'mal'): void {
     const p = document.createElement('p');
     p.className = `bl-aviso bl-aviso--${tipo}`;
     p.textContent = texto;

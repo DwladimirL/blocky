@@ -2,7 +2,7 @@
 // Solo cambia por las operaciones de esta clase.
 import type { ConfiguracionMotorCilindros, IdMaterial } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
-import type { AsignacionControl, Cable, ConfiguracionActuador, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import type { AsignacionControl, Cable, ConfiguracionActuador, ConfiguracionRueda, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { grafoVacio } from '../contratos/vehiculo';
 
 export function clonarGrafo(g: GrafoVehiculo): GrafoVehiculo {
@@ -136,17 +136,18 @@ export class ModeloVehiculo {
   }
 
   /**
-   * Cambia el material, el motor y/o el actuador de una pieza como UN solo paso de deshacer (D-31, D-32, D-33, D-39). `null` quita el campo (la pieza vuelve al de su definición);
+   * Cambia el material, el motor, el actuador y/o la rueda de una pieza como UN solo paso de deshacer (D-31, D-32, D-33, D-39, D-43). `null` quita el campo (la pieza vuelve al de su definición);
    * un campo que no se nombra no se toca. No hace nada, ni deja paso de deshacer, si la pieza no existe o el cambio no cambia nada.
    * Quien llama valida antes (material permitido, motor y actuador dentro de los rangos): aquí solo se guarda.
    */
-  ajustarPieza(uid: Uid, cambios: { material?: IdMaterial | null; motor?: ConfiguracionMotorCilindros | null; actuador?: ConfiguracionActuador | null }): boolean {
+  ajustarPieza(uid: Uid, cambios: { material?: IdMaterial | null; motor?: ConfiguracionMotorCilindros | null; actuador?: ConfiguracionActuador | null; rueda?: ConfiguracionRueda | null }): boolean {
     const p = this.actual.piezas.find((x) => x.uid === uid);
     if (!p) return false;
     const mismoMaterial = cambios.material === undefined || (cambios.material ?? undefined) === p.material;
     const mismoMotor = cambios.motor === undefined || JSON.stringify(cambios.motor ?? undefined) === JSON.stringify(p.motor);
     const mismoActuador = cambios.actuador === undefined || JSON.stringify(cambios.actuador ?? undefined) === JSON.stringify(p.actuador);
-    if (mismoMaterial && mismoMotor && mismoActuador) return false;
+    const mismaRueda = cambios.rueda === undefined || JSON.stringify(cambios.rueda ?? undefined) === JSON.stringify(p.rueda);
+    if (mismoMaterial && mismoMotor && mismoActuador && mismaRueda) return false;
     this.aplicar((g) => {
       const q = g.piezas.find((x) => x.uid === uid)!;
       if (cambios.material !== undefined) {
@@ -160,6 +161,10 @@ export class ModeloVehiculo {
       if (cambios.actuador !== undefined) {
         if (cambios.actuador === null) delete q.actuador;
         else q.actuador = { ...cambios.actuador };
+      }
+      if (cambios.rueda !== undefined) {
+        if (cambios.rueda === null) delete q.rueda;
+        else q.rueda = { ...cambios.rueda };
       }
     });
     return true;
@@ -178,6 +183,11 @@ export class ModeloVehiculo {
   /** La configuración de un actuador (grupo, modo, reposo y activo; D-39). `null` la devuelve a la de su definición. Un solo paso de deshacer. */
   fijarActuador(uid: Uid, actuador: ConfiguracionActuador | null): boolean {
     return this.ajustarPieza(uid, { actuador });
+  }
+
+  /** La medida de una rueda, radio y ancho en m (D-43). `null` la devuelve a la de su collider. Un solo paso de deshacer; quien llama valida que esté dentro de `rangosRueda`. */
+  fijarRueda(uid: Uid, rueda: ConfiguracionRueda | null): boolean {
+    return this.ajustarPieza(uid, { rueda });
   }
 
   /**

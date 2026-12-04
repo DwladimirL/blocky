@@ -1,0 +1,19 @@
+/* Nodo `interfaz-informacion` (D-35, D-45): el aviso de diagnóstico, con la señal que no depende del color (insignia, texto con cifra, contorno). Todo sale de src/estilo/tokens.css. */
+.bl-diag-caja { margin: var(--space-2) 0 0; min-width: 0; }
+.bl-diag-caja[data-modo='taller'] { margin: 0 0 var(--space-2); }
+.bl-diag { border: 2px solid var(--line-strong); border-radius: var(--radius-m); font-size: var(--bl-texto-chico); line-height: 18px; overflow: hidden; }
+.bl-diag--cerca { border-color: var(--warn); background: var(--warn-tint); color: var(--warn); }
+.bl-diag--pasado { border-color: var(--worse); border-width: 3px; background: var(--worse-tint); color: var(--worse); }
+.bl-diag__cabeza { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch-min); padding: var(--space-1) var(--space-2); border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.bl-diag__texto { min-width: 0; }
+.bl-diag__insignia { flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--world-outline); color: var(--hud-ink); font-family: var(--font-data); font-weight: 800; font-size: 13px; line-height: 1; }
+.bl-diag--cerca .bl-diag__insignia { background: none; color: var(--warn); border: 2px solid var(--warn); }
+.bl-diag__estimado { margin: 0; padding: 0 var(--space-2) var(--space-1); font-size: 11px; font-weight: 400; opacity: 0.85; }
+.bl-diag__lista { margin: 0; padding: 0 var(--space-2) var(--space-2); list-style: none; display: none; gap: var(--space-1); flex-direction: column; }
+.bl-diag--abierto .bl-diag__lista { display: flex; }
+.bl-diag__pieza { display: flex; gap: var(--space-2); align-items: flex-start; }
+.bl-diag__sin { color: var(--bl-color-texto-suave); }
+/* Teléfono: una línea bajo el HUD, con elipsis; al tocar se abre entera. */
+@media (max-width: 640px) {
+  .bl-diag:not(.bl-diag--abierto) .bl-diag__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

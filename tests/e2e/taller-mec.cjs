@@ -407,14 +407,14 @@ async function hudMecanismos(kit, page, res, bisagra) {
   await page.evaluate((uid) => {
     window.__resaltos = [];
     document.addEventListener('bl:resaltar-piezas', (e) => window.__resaltos.push(JSON.stringify(e.detail.piezas)));
-    window.__telemetriaFalsa = { actuadores: [{ uid, unidad: 'grados', posicion: 38, objetivo: 90, velocidad: 0, esfuerzo: 200, esfuerzoMax: 200, llego: false }] };
+    window.__telemetriaFalsa = { actuadores: [{ uid, unidad: 'grados', posicion: 38, objetivo: 90, velocidad: 0, esfuerzo: 200, esfuerzoMax: 200, esfuerzoPedido: 248, llego: false }] };
   }, bisagra);
   await esperar(900);
   const aviso = await page.evaluate(() => {
     const a = document.querySelector('[data-prueba="aviso-mecanismo"][data-tipo="sin-fuerza"]');
     return a ? { texto: a.textContent.trim(), rojo: a.classList.contains('bl-alerta--rojo'), mueve: a.dataset.mueve } : null;
   });
-  afirmar(!!aviso && aviso.rojo && /Sin fuerza/.test(aviso.texto) && /38 °/.test(aviso.texto) && /200 de 200 N·m/.test(aviso.texto), `el aviso «sin fuerza» sale en rojo con sus cifras («${aviso?.texto}»)`);
+  afirmar(!!aviso && aviso.rojo && /Falta fuerza en/.test(aviso.texto) && /necesitas 248 N·m/.test(aviso.texto) && /tienes 200 N·m/.test(aviso.texto), `el aviso «sin fuerza» sale en rojo con sus cifras («${aviso?.texto}»)`);
   afirmar(aviso.mueve.length > 20, 'y dice qué lo sube o lo baja');
   const resaltos = await page.evaluate(() => window.__resaltos);
   afirmar(resaltos.some((r) => r.includes(bisagra) && r.includes('rojo')), 'la pieza se resalta en rojo en el visor');
@@ -425,7 +425,7 @@ async function hudMecanismos(kit, page, res, bisagra) {
   }, bisagra);
   await esperar(1100);
   const sinEnergia = await page.evaluate(() => document.querySelector('[data-prueba="aviso-mecanismo"][data-tipo="sin-energia"]')?.textContent.trim() ?? null);
-  afirmar(/Sin energía/.test(sinEnergia ?? ''), `el aviso «sin energía» sale cuando está quieto sin empujar («${sinEnergia}»)`);
+  afirmar(/no recibe energía/.test(sinEnergia ?? ''), `el aviso «sin energía» sale cuando está quieto sin empujar («${sinEnergia}»)`);
   // Se apaga solo al volver a moverse.
   await page.evaluate((uid) => {
     window.__telemetriaFalsa = { actuadores: [{ uid, unidad: 'grados', posicion: 60, objetivo: 90, velocidad: 45, esfuerzo: 60, esfuerzoMax: 200, llego: false }] };
