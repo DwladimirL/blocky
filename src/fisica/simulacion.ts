@@ -261,6 +261,8 @@ export class SimulacionVehiculo {
   private anclado = false;
   /** Ruedas que recibieron orden de acelerar en el último paso (las motrices del banco). */
   private motrizPaso = new Set<Uid>();
+  /** true si el vehículo tiene algún motor (eléctrico o de cilindros): sin él, el sensor `rpm` de la lógica no tiene dato. Se calcula una vez. */
+  private readonly conMotor: boolean;
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -272,6 +274,10 @@ export class SimulacionVehiculo {
     this.mundo.timestep = PASO_FISICA_S;
     const plan = planTren(grafo, def);
     this.plan = plan.motores.length > 0 ? plan : null;
+    this.conMotor = grafo.piezas.some((p) => {
+      const c = def(p.tipo)?.categoria;
+      return c === 'motor' || c === 'motor-cilindros';
+    });
     for (const e of escenario.geometria) {
       const q = cuaternionDe(e.rotacion);
       const desc = RAPIER.ColliderDesc.cuboid(e.medidas[0] / 2, e.medidas[1] / 2, e.medidas[2] / 2)
@@ -1076,10 +1082,28 @@ export class SimulacionVehiculo {
     return ejes;
   }
 
+  /**
+   * Las rpm del motor que más gira, en rpm (F5, sensor `rpm` de la lógica). Es una estimación desde el giro de las ruedas, que es lo que la física calcula:
+   * un motor de cilindros con camino a las ruedas gira lo que su rueda por lo que multiplica el camino (`ganancia`); cualquier otro motor, lo que gira su rueda motriz (la que recibió la orden de acelerar).
+   * Un motor que no mueve ninguna rueda da 0.
+   */
+  private rpmMotor(): number {
+    const aRpm = (omega: number) => (Math.abs(omega) * 60) / (2 * Math.PI);
+    const omegaDe = new Map(this.ruedas.map((r) => [r.uid, r.omega]));
+    let mayor = 0;
+    for (const r of this.ruedas) if (this.motrizPaso.has(r.uid)) mayor = Math.max(mayor, aRpm(r.omega));
+    for (const m of this.plan?.motores ?? []) {
+      if (m.ramas.length === 0) continue;
+      const omega = m.ramas.reduce((suma, r) => suma + Math.abs(omegaDe.get(r.rueda) ?? 0) * r.ganancia, 0) / m.ramas.length;
+      mayor = Math.max(mayor, aRpm(omega));
+    }
+    return mayor;
+  }
+
   private telemetria(ms: number): Telemetria {
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     if (!chasis) return { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: ms };
-    const tren: Pick<Telemetria, 'limites' | 'usoCapacidad' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco'> = {};
+    const tren: Pick<Telemetria, 'limites' | 'usoCapacidad' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco' | 'rpmMotor'> = {};
     if (this.actuadores) tren.actuadores = this.actuadores.estados(PASO_FISICA_S);
     if (this.escenario.banco) tren.ejesBanco = this.ejesBanco();
     if (this.limitesPaso.length > 0) tren.limites = this.limitesPaso.map((l) => ({ ...l }));
@@ -1088,6 +1112,7 @@ export class SimulacionVehiculo {
       tren.sinCombustible = [...this.sinCombustiblePaso];
       tren.sinCamino = [...this.sinCaminoPaso];
     }
+    if (this.conMotor) tren.rpmMotor = this.rpmMotor();
     const lv = chasis.linvel();
     const vel = new Vector3(lv.x, lv.y, lv.z);
     const a = vel.clone().sub(this.velAnterior).length() / PASO_FISICA_S / GRAVEDAD_REF;
