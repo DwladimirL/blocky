@@ -35,9 +35,12 @@ export function suspensionDeVehiculo(grafo: GrafoVehiculo, def: BuscarDef): { fr
   };
 }
 
-/** La configuración con la que se maneja un actuador: la de su pieza o, si no la trae, sin grupo, `alternar`, reposo en el mínimo y activo en el máximo del recorrido. */
+/**
+ * La configuración con la que se maneja un actuador: la de su pieza o, si no la trae, sin grupo, `alternar`, reposo en 0 (o lo más cerca que deje el recorrido)
+ * y activo en el máximo. Es la misma con la que el taller coloca un actuador nuevo (`configuracionInicial` en `src/editor/actuador.ts`), así lo que se ve es lo que corre.
+ */
 export function configuracionDeActuador(pieza: PiezaColocada, actuador: ActuadorPieza): ConfiguracionActuador {
-  return pieza.actuador ?? { grupo: null, modo: 'alternar', reposo: actuador.recorrido[0], activo: actuador.recorrido[1] };
+  return pieza.actuador ?? { grupo: null, modo: 'alternar', reposo: Math.min(actuador.recorrido[1], Math.max(actuador.recorrido[0], 0)), activo: actuador.recorrido[1] };
 }
 
 /** Lo que tarda en ir de reposo a activo a su velocidad máxima, en s: |activo − reposo| / velocidadMax (sin carga: con carga puede tardar más o no llegar). */

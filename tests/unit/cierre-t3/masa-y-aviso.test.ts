@@ -5,6 +5,8 @@ import { cargarCatalogo } from '../../../src/catalogo';
 import { masaPiezaKg } from '../../../src/fisica/ruedas';
 import { textoAvisoActuador } from '../../../src/manejo/avisos-actuador';
 import { masaKg } from '../../../src/vehiculo/geometria';
+import { configuracionInicial } from '../../../src/editor/actuador';
+import { configuracionDeActuador } from '../../../src/stats/mecanismo';
 import type { PiezaColocada } from '../../../src/contratos/vehiculo';
 
 const def = cargarCatalogo().obtener;
@@ -38,5 +40,25 @@ describe('aviso «Falta fuerza» del actuador', () => {
   it('sin esfuerzoPedido cae a pedido', () => {
     const t = textoAvisoActuador(aviso, grafo, buscar, [{ uid: 'a1', unidad: 'N·m', pedido: 90, esfuerzoMax: 200 }] as never);
     expect(t).toContain('90');
+  });
+});
+
+describe('actuador sin configurar (decidido por Wlady, 2026-12-03, opción 2a)', () => {
+  const act = (recorrido: [number, number]) => ({ tipo: 'bisagra-motor', recorrido }) as never;
+  const pieza = { uid: 'a1', tipo: 'bisagra-motor' } as never;
+  it('la física lo arma con reposo en 0 y activo en el máximo, como lo coloca el taller', () => {
+    expect(configuracionDeActuador(pieza, act([-90, 90]))).toMatchObject({ grupo: null, modo: 'alternar', reposo: 0, activo: 90 });
+    expect(configuracionDeActuador(pieza, act([0, 1]))).toMatchObject({ reposo: 0, activo: 1 });
+  });
+  it('si el recorrido no incluye el 0 va a lo más cercano', () => {
+    expect(configuracionDeActuador(pieza, act([10, 80])).reposo).toBe(10);
+    expect(configuracionDeActuador(pieza, act([-80, -10])).reposo).toBe(-10);
+  });
+  it('coincide con la configuración inicial del taller', () => {
+    for (const id of ['bisagra-motor', 'piston']) {
+      const d = def(id);
+      expect(d?.actuador, id).toBeTruthy();
+      expect(configuracionDeActuador({ uid: 'a1', tipo: id } as never, d!.actuador!), id).toEqual(configuracionInicial(d!));
+    }
   });
 });
