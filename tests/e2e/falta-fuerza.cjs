@@ -64,12 +64,21 @@ async function cargarCamion(page, kit, tactil, camion, nombre) {
  * Conduce a fondo: `mando(gas)` pone o quita el acelerador (tecla W o joystick arriba). Con `hasta`, para al llegar a esa altura;
  * si no, sigue `duracionMs`. Guarda lo que mide por el camino.
  */
-/** Lee el aviso «Falta fuerza» del HUD, si está a la vista: su texto y sus dos cifras. */
+/**
+ * Lee el aviso «Falta fuerza» de la prueba, si está a la vista: su texto y sus dos cifras. Desde BL-T4-INTERFAZ sale UNA vez, en la banda del diagnóstico
+ * («Falta fuerza: necesitas X N·m, tienes Y N·m en las ruedas»); el aviso rojo del HUD ya no se repite. Si alguna vez saliera también en el HUD, `dosVeces` lo dice.
+ */
 async function leerAviso(page) {
   return page.evaluate((sel) => {
-    const el = document.querySelector(sel);
-    if (!el || el.getClientRects().length === 0) return null;
-    return { texto: el.textContent, pedidoNm: Number(el.dataset.pedidoNm), disponibleNm: Number(el.dataset.disponibleNm), mueve: el.dataset.mueve };
+    const visible = (el) => el && el.getClientRects().length > 0;
+    const hud = document.querySelector(sel);
+    const banda = document.querySelector('[data-prueba="diagnostico"]');
+    const resumen = banda && banda.querySelector('[data-campo="resumen"]');
+    const enBanda = visible(banda) && resumen && /^Falta fuerza/.test(resumen.textContent.trim());
+    if (!enBanda) return visible(hud) ? { texto: hud.textContent, pedidoNm: Number(hud.dataset.pedidoNm), disponibleNm: Number(hud.dataset.disponibleNm), mueve: hud.dataset.mueve, dosVeces: false } : null;
+    const m = /necesitas ([\d.]+) N·m, tienes ([\d.]+) N·m/.exec(resumen.textContent);
+    const n = (s) => Number(s.replace(/\./g, ''));
+    return { texto: resumen.textContent.trim().replace(/ en las ruedas$/, ''), pedidoNm: m ? n(m[1]) : NaN, disponibleNm: m ? n(m[2]) : NaN, mueve: banda.dataset.mueve, dosVeces: visible(hud) };
   }, AVISO);
 }
 
@@ -171,6 +180,7 @@ async function correr(browser, nombre, opciones, tactil, motores, datos) {
     afirmar(!!m, 'el texto es «Falta fuerza: necesitas X N·m, tienes Y N·m»');
     const x = Number(m[1].replace(/\./g, ''));
     const y = Number(m[2].replace(/\./g, ''));
+    afirmar(aviso.dosVeces === false, 'sale UNA sola vez: el HUD no repite el aviso de la banda');
     afirmar(x === aviso.pedidoNm && y === aviso.disponibleNm, `las cifras del texto son las del aviso: X = ${x} N·m, Y = ${y} N·m`);
     afirmar(x > 800 && x < 845, `X está donde lo pone la fórmula para 14° (≈ 822 a 838 N·m): ${x} N·m`);
     afirmar(y === Math.round(res.parRuedaNm), `Y es el par en rueda de la hoja con un motor: ${y} N·m`);

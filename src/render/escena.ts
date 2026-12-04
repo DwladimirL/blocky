@@ -44,7 +44,7 @@ import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCam
 import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, EVENTO_VEHICULO_EN_MANEJO, gruposUsados, posesDeReposo, type DetalleCamaraActiva, type DetalleResaltar, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
 import { Cielo } from './cielo';
-import { EVENTO_ESPACIO_VISTA } from '../ui/espacio-vista';
+import { desplazamientoDeVista, EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import { tienePropulsor } from '../ui/hud-vuelo';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
@@ -145,7 +145,6 @@ export class Escena {
   private cielo!: Cielo;
   private ultimoDibujoMs = 0;
   /** Espacio que tapa la vista previa abajo en el teléfono (lo avisa `ui/espacio-vista`). */
-  private reservaVistaPx = 0;
   tiempoCuadroMs = 0;
   /** Se llama cuando el contexto WebGL vuelve tras perderse: hay que reconstruir desde el grafo. */
   alRecuperarContexto: (() => void) | null = null;
@@ -178,9 +177,10 @@ export class Escena {
     this.scene.background = new Color('#a9cde6');
     this.cielo = new Cielo(this.scene.background);
     if (typeof document !== 'undefined') {
-      document.addEventListener(EVENTO_ESPACIO_VISTA, (e) => {
-        this.reservaVistaPx = Math.max(0, (e as CustomEvent<{ abajoPx: number }>).detail.abajoPx);
-        this.aplicarReserva();
+      // La interfaz avisa qué lados tapan sus paneles (paleta, hoja, panel lateral): el vehículo se centra en lo que queda libre.
+      document.addEventListener(EVENTO_ZONA_LIBRE, (e) => {
+        const r = (e as CustomEvent<Reserva>).detail;
+        this.reservarEspacio(r.arriba, r.abajo, r.izquierda, r.derecha);
       });
     }
 
@@ -218,7 +218,12 @@ export class Escena {
     });
   }
 
-  private reserva = { arriba: 0, abajo: 0 };
+  private reserva: Reserva = { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 };
+
+  /** Lo que los paneles tapan en cada lado ahora, en px: el e2e y el medidor de BL-T4-INTERFAZ lo leen. */
+  get zonaReservada(): Reserva {
+    return { ...this.reserva };
+  }
 
   ajustarTamano(): void {
     const w = this.lienzo.clientWidth || window.innerWidth;
@@ -232,11 +237,12 @@ export class Escena {
   }
 
   /**
-   * Deja libre una franja arriba y otra abajo del lienzo (paneles que tapan): el centro de la vista del taller se corre
-   * al centro de lo que queda visible, así el vehículo no queda detrás de un panel. Solo mueve la proyección: el raycast sigue exacto.
+   * Deja libre una franja en cada lado del lienzo (paneles que tapan): el centro de la vista se corre al centro de lo que queda visible, así el vehículo
+   * no queda detrás de un panel (`Distribucion.md`, zona libre). Solo mueve la proyección (`camera.setViewOffset`): el raycast sigue exacto.
    */
-  reservarEspacio(arribaPx: number, abajoPx: number): void {
-    this.reserva = { arriba: Math.max(0, arribaPx), abajo: Math.max(0, abajoPx) };
+  reservarEspacio(arribaPx: number, abajoPx: number, izquierdaPx = 0, derechaPx = 0): void {
+    const n = (x: number) => (Number.isFinite(x) ? Math.max(0, x) : 0);
+    this.reserva = { arriba: n(arribaPx), abajo: n(abajoPx), izquierda: n(izquierdaPx), derecha: n(derechaPx) };
     this.aplicarReserva();
   }
 
@@ -255,12 +261,15 @@ export class Escena {
     if (this.reservaCongelada) return;
     const w = this.lienzo.clientWidth || window.innerWidth;
     const h = this.lienzo.clientHeight || window.innerHeight;
-    // La vista previa ya no va arriba (va abajo, sobre el panel): arriba solo se reserva la barra. Abajo, lo que tape más.
-    const arriba = Math.min(this.reserva.arriba, 64);
-    const abajo = Math.max(this.reserva.abajo, this.reservaVistaPx);
-    if (arriba === 0 && abajo === 0) this.camaraTaller.clearViewOffset();
-    else this.camaraTaller.setViewOffset(w, h, 0, (abajo - arriba) / 2, w, h);
-    this.camaraTaller.updateProjectionMatrix();
+    const { arriba, abajo, izquierda, derecha } = this.reserva;
+    for (const c of [this.camaraTaller, this.camaraManejo]) {
+      if (arriba === 0 && abajo === 0 && izquierda === 0 && derecha === 0) c.clearViewOffset();
+      else {
+        const d = desplazamientoDeVista(this.reserva);
+        c.setViewOffset(w, h, d.x, d.y, w, h);
+      }
+      c.updateProjectionMatrix();
+    }
   }
 
   construirMundo(esc: EscenarioMundo): void {

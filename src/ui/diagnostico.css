@@ -14,6 +14,8 @@
 .bl-diag__pieza { display: flex; gap: var(--space-2); align-items: flex-start; }
 .bl-diag__sin { color: var(--bl-color-texto-suave); }
 /* Teléfono: una línea bajo el HUD, con elipsis; al tocar se abre entera. */
-@media (max-width: 640px) {
-  .bl-diag:not(.bl-diag--abierto) .bl-diag__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-}
+/* Reglas del teléfono (CV y CH): ahora por clase de tamaño (body[data-compacto]), ver clase-tamano.ts. */
+  body[data-compacto] .bl-diag:not(.bl-diag--abierto) .bl-diag__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.bl-diag__mueve { display: none; margin: 0; padding: 0 var(--space-2) var(--space-2); font-size: 11px; line-height: 14px; font-weight: 400; }
+.bl-diag--abierto .bl-diag__mueve { display: block; }

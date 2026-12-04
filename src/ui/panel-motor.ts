@@ -14,6 +14,7 @@ import { escapar, formatear } from './cifras';
 import './motor.css';
 import './mecanismos.css';
 import './rueda.css';
+import { esTelefono } from './clase-tamano';
 import { motivoFila, resumenFila } from './vista-previa';
 
 /** El material de fábrica (el de la definición de la pieza, sin elegir uno) se llama «fabrica»; los otros, su id. */
@@ -235,7 +236,7 @@ export class PanelMotor {
         <p class="bl-motor__nota" data-campo="material-nota" data-prueba="material-nota"></p>
         <button type="button" class="bl-boton bl-boton--primario bl-motor__aplicar" data-prueba="aplicar-material" hidden></button>
       </section>`;
-    raiz.appendChild(this.caja);
+    (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
 
     el(this.caja, '[data-campo="mueve-activo"]').textContent = TEXTOS_CAMPO.diametroMm.queLaMueve;
     for (const fila of this.caja.querySelectorAll<HTMLElement>('.bl-forma__fila[data-clave]')) {
@@ -431,7 +432,7 @@ export class PanelMotor {
       el<HTMLButtonElement>(fila, '.bl-forma__mas').disabled = a[campo] >= rango[1] - 1e-9;
     }
     // En el teléfono el cuerpo del mecanismo empieza plegado; el botón lo abre. Fuera del teléfono el botón no se ve y todo está abierto.
-    const telefono = window.matchMedia('(max-width: 640px)').matches;
+    const telefono = esTelefono();
     const plegar = el<HTMLButtonElement>(this.caja, '[data-prueba="plegar-mecanismo"]');
     plegar.hidden = !telefono;
     plegar.setAttribute('aria-expanded', String(!this.mecanismoPlegado));

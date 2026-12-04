@@ -27,10 +27,9 @@
 .bl-motor__aplicar { width: 100%; margin-top: var(--space-1); }
 
 /* Con el panel abierto no se muestra el panel de stats en el teléfono: no hay sitio (igual que con el de forma). */
-@media (max-width: 640px) {
-  .bl-forma.bl-motor { max-height: 60%; padding-top: 0; }
-  .bl-con-motor .bl-stats { display: none; }
-  .bl-motor .bl-forma__titulo { padding-top: var(--space-2); }
-  .bl-motor__chips--material .bl-motor__chip small { display: none; }
-  .bl-motor__chips--material .bl-motor__chip { min-height: var(--touch-min); }
-}
+/* Reglas del teléfono (CV y CH): ahora por clase de tamaño (body[data-compacto]), ver clase-tamano.ts. */
+  body[data-compacto] .bl-forma.bl-motor { max-height: 60%; padding-top: 0; }
+  body[data-compacto] .bl-con-motor .bl-stats { display: none; }
+  body[data-compacto] .bl-motor .bl-forma__titulo { padding-top: var(--space-2); }
+  body[data-compacto] .bl-motor__chips--material .bl-motor__chip small { display: none; }
+  body[data-compacto] .bl-motor__chips--material .bl-motor__chip { min-height: var(--touch-min); }

@@ -22,16 +22,15 @@
 
 .bl-esc__tabs { display: none; }
 
-@media (max-width: 640px) {
-  .bl-esc__tabs { display: flex; gap: var(--space-1); margin-bottom: var(--space-1); }
-  .bl-esc__tab { flex: 1; min-height: var(--touch-min); font-size: 13px; }
-  .bl-esculpir .bl-forma__seccion[data-activa="false"] { display: none; }
-  .bl-esculpir .bl-esc__chips { flex-wrap: nowrap; overflow-x: auto; }
-  .bl-esculpir .bl-esc__chip { flex: none; }
-  .bl-esculpir .bl-forma__cifras { margin-bottom: var(--space-1); }
+/* Reglas del teléfono (CV y CH): ahora por clase de tamaño (body[data-compacto]), ver clase-tamano.ts. */
+  body[data-compacto] .bl-esc__tabs { display: flex; gap: var(--space-1); margin-bottom: var(--space-1); }
+  body[data-compacto] .bl-esc__tab { flex: 1; min-height: var(--touch-min); font-size: 13px; }
+  body[data-compacto] .bl-esculpir .bl-forma__seccion[data-activa="false"] { display: none; }
+  body[data-compacto] .bl-esculpir .bl-esc__chips { flex-wrap: nowrap; overflow-x: auto; }
+  body[data-compacto] .bl-esculpir .bl-esc__chip { flex: none; }
+  body[data-compacto] .bl-esculpir .bl-forma__cifras { margin-bottom: var(--space-1); }
   /* Teléfono: la hoja deja ver el vehículo; las explicaciones largas quedan en el title de cada cifra. */
-  .bl-esculpir .bl-esc__ayuda { display: none; }
-  .bl-esculpir .bl-forma__cifras { grid-template-columns: 1fr 1fr; }
-  .bl-esculpir .bl-forma__fabrica { display: block; }
-  .bl-esculpir .bl-esc__nombre { font-size: 11px; }
-}
+  body[data-compacto] .bl-esculpir .bl-esc__ayuda { display: none; }
+  body[data-compacto] .bl-esculpir .bl-forma__cifras { grid-template-columns: 1fr 1fr; }
+  body[data-compacto] .bl-esculpir .bl-forma__fabrica { display: block; }
+  body[data-compacto] .bl-esculpir .bl-esc__nombre { font-size: 11px; }

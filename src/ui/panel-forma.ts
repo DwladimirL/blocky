@@ -87,7 +87,7 @@ export class PanelForma {
       <h3 class="bl-forma__titulo" data-campo="titulo"></h3>
       <p class="bl-forma__ayuda" data-campo="ayuda"></p>
       <section class="bl-forma__seccion" data-seccion="libre">
-        <button type="button" class="bl-boton bl-forma__libre" data-prueba="libre" aria-pressed="false" title="Colocar fuera de la grilla de 0,5 m, pegado a la cara que apuntas"><span aria-hidden="true">⌖</span> Colocar libre <span class="bl-forma__estado" data-campo="libre-estado">grilla</span></button>
+        <button type="button" class="bl-boton bl-forma__libre" data-prueba="libre" aria-pressed="false" title="Colocar fuera de la grilla de 0,5 m, pegado a la cara que apuntas"><span aria-hidden="true">⌖</span> <span class="bl-forma__libre-texto">Colocar libre</span> <span class="bl-forma__estado" data-campo="libre-estado">grilla</span></button>
       </section>
       <section class="bl-forma__seccion" data-seccion="forma">
         <div class="bl-forma__resumen" data-campo="resumen"></div>
@@ -115,7 +115,7 @@ export class PanelForma {
           <button type="button" class="bl-boton" data-prueba="separar" data-accion-panel="separar">Separar</button>
         </div>
       </section>`;
-    raiz.appendChild(this.caja);
+    (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
 
     // Un toque sobre la escena que abre el panel termina en un «clic» fantasma sobre lo que quedó bajo el dedo: se ignora.
     document.addEventListener('pointerup', (e) => { if (!this.caja.contains(e.target as Node)) this.ultimoToqueEscenaMs = performance.now(); }, true);
