@@ -26,7 +26,7 @@ import type { EstadoPanelMotor, MaterialElegido } from '../ui/panel-motor';
 import { material as materialDe } from '../catalogo/materiales';
 import type { Candidata } from './candidata';
 import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres } from './candidata';
-import { aristasConCentro, cambiarHueco, esculpidoActual, lugarEnPieza, moverPunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
+import { aristasConCentro, cambiarHueco, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
 import type { CambioConfig, CampoCilindro } from './motor';
@@ -1336,6 +1336,7 @@ export class Taller {
       modoSumar: false,
       vecinas: this.vecinas,
       conVecinas: false,
+      soldadaCon: 0,
       huecos: [],
       huecoElegido: null,
       esculpida: false,
@@ -1360,6 +1361,7 @@ export class Taller {
       puntoElegido: this.puntoSel && esc.puntos.some((p) => p.id === this.puntoSel) ? this.puntoSel : null,
       modoSumar: this.modoSumar,
       conVecinas: g.uniones.some((u) => u.a.pieza === e.p.uid || u.b.pieza === e.p.uid),
+      soldadaCon: miembrosDe(g, e.p.uid).length - 1,
       huecos: esc.huecos,
       huecoElegido: this.huecoSel && esc.huecos.some((h) => h.id === this.huecoSel) ? this.huecoSel : null,
       esculpida: !!mostrada.esculpido,
@@ -1455,7 +1457,7 @@ export class Taller {
     if (!bajo) return;
     const mundo: Vec3 = [bajo[0] + a.desfase[0], bajo[1] + a.desfase[1], bajo[2] + a.desfase[2]];
     const local = this.aLocal(pieza.p, mundo).map((v) => this.snap(v)) as Vec3;
-    this.previsualizarEscultura(moverPunto(a.base, this.def, pieza.p.uid, a.id, local, this.opEsc()), `Mover el punto ${a.id}`);
+    this.previsualizarEscultura(moverPuntoEnConjunto(a.base, this.def, pieza.p.uid, a.id, local, this.opEsc()), `Mover el punto ${a.id}`);
   }
 
   private alSubirControl(e: PointerEvent): void {
@@ -1572,7 +1574,7 @@ export class Taller {
     const nuevo = (sentido > 0 ? Math.floor(k + 1e-9) + 1 : Math.ceil(k - 1e-9) - 1) * paso;
     const pos = [...pt.posicion] as Vec3;
     pos[eje] = Math.round(nuevo * 1e4) / 1e4;
-    this.gestoEscultura(`Mover el punto ${id}`, (g, uid) => moverPunto(g, this.def, uid, id, pos, this.opEsc()));
+    this.gestoEscultura(`Mover el punto ${id}`, (g, uid) => moverPuntoEnConjunto(g, this.def, uid, id, pos, this.opEsc()));
   }
 
   /** BL-MOD: dónde toca la pieza elegida el rayo de la pantalla (marco local) y a qué distancia de la cámara (m). */

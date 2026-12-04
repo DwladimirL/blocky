@@ -42,7 +42,7 @@ function distanciaUnion(g: GrafoVehiculo, def: BuscarDef, u: GrafoVehiculo['unio
  * Cuánto se corre una pieza vecina unida por el punto `id`. `ancla` es el punto de unión de la vecina; `antes` y `despues`, el punto de la pieza
  * que cambió. Sin otra regla, la vecina sigue al punto entero (`despues − antes`).
  */
-export type SeguirUnion = (id: string, ancla: PuntoEnVehiculo, antes: PuntoEnVehiculo, despues: PuntoEnVehiculo, vecina: CajaOrientada | null) => Vector3;
+export type SeguirUnion = (id: string, ancla: PuntoEnVehiculo, antes: PuntoEnVehiculo, despues: PuntoEnVehiculo, vecina: CajaOrientada | null, uidVecina: Uid) => Vector3;
 
 export interface OpcionesAcomodo {
   /** Regla propia para las vecinas. Con ella, las uniones de la pieza que cambió no cuentan como estiradas: la regla ya deja a cada vecina apoyada. */
@@ -107,7 +107,7 @@ export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, origin
     const ancla = opciones.seguir ? puntoDe(grafo, def, otro) : undefined;
     const vecina = grafo.piezas.find((x) => x.uid === otro.pieza);
     const dv = vecina && def(vecina.tipo);
-    const delta = opciones.seguir && ancla ? opciones.seguir(mio.punto, ancla, a, b, dv && vecina ? cajaParaChoque(dv, vecina) : null) : b.posicion.clone().sub(a.posicion);
+    const delta = opciones.seguir && ancla ? opciones.seguir(mio.punto, ancla, a, b, dv && vecina ? cajaParaChoque(dv, vecina) : null, otro.pieza) : b.posicion.clone().sub(a.posicion);
     if (delta.length() < 1e-6) continue;
     // Todo lo que cuelga de ese vecino, sin pasar por la pieza que cambió.
     const cola = [otro.pieza];

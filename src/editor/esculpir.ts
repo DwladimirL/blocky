@@ -10,7 +10,7 @@ import type { Uid, Vec3 } from '../contratos/comunes';
 import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../contratos/vehiculo';
 import { MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
 import { cajasOrientadasSolapan, esculpidaDe, type BuscarDef } from '../vehiculo/geometria';
-import { estaSoldada } from '../vehiculo/soldadura';
+import { miembrosDe } from '../vehiculo/soldadura';
 import { reemplazarYAcomodar, type SeguirUnion } from './forma';
 import { cajaParaChoque } from './candidata';
 import { Vector3 } from 'three';
@@ -45,6 +45,8 @@ export type ModoVecinas = 'apoyar' | 'quietas';
 
 export interface OpcionesEsculpir {
   vecinas?: ModoVecinas;
+  /** BL-MOD parte 2 (interno): piezas que no siguen a la que cambia (las de su grupo soldado, que se esculpen en conjunto). */
+  quietasSiempre?: ReadonlySet<Uid>;
 }
 
 /** Las piezas del mismo cuerpo rígido que `uid`: unidas por uniones fijas (en cadena) o soldadas con ella. Sin `uid`. */
@@ -84,7 +86,6 @@ export function motivoNoEsculpible(grafo: GrafoVehiculo, def: BuscarDef, uid: Ui
   const d = p && def(p.tipo);
   if (!p || !d) return 'esa pieza ya no existe';
   if (!esParametrica(d) || d.collider.tipo !== 'caja') return `${d.nombre} no se puede esculpir: solo los bloques de estructura`;
-  if (estaSoldada(grafo, uid)) return 'está soldada: esculpe antes de soldar, o sepárala';
   return null;
 }
 
@@ -124,7 +125,19 @@ export function cambiarEsculpido(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid,
   else nueva.parametros = par;
   const quietas = op.vecinas === 'quietas';
   const cuerpo = quietas ? mismoCuerpo(grafo, uid) : new Set<Uid>();
-  const a = reemplazarYAcomodar(grafo, def, original, nueva, quietas ? { seguir: () => new Vector3(), ignorarChoque: cuerpo } : { seguir: seguirPorContacto(nueva, r.esculpido, pieza) });
+  // Una pieza soldada puede quedar encimada con su grupo mientras se esculpe en conjunto: son un solo cuerpo.
+  const grupo = new Set(miembrosDe(grafo, uid).filter((x) => x !== uid));
+  const fijas = op.quietasSiempre ?? new Set<Uid>();
+  const contacto = seguirPorContacto(nueva, r.esculpido, pieza);
+  const a = reemplazarYAcomodar(
+    grafo,
+    def,
+    original,
+    nueva,
+    quietas
+      ? { seguir: () => new Vector3(), ignorarChoque: cuerpo }
+      : { seguir: (...x) => (fijas.has(x[5]) ? new Vector3() : contacto(...x)), ignorarChoque: grupo },
+  );
   const avisos = [...(r.avisos ?? [])];
   if (quietas && a.ok) {
     const caja = cajaParaChoque(d, nueva);
@@ -226,6 +239,60 @@ export function moverPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPun
     }) as Vec3;
     return { esculpido: conPuntoMovido(e, idPunto, p), avisos };
   });
+}
+
+/** BL-MOD parte 2: margen para decir que dos puntos de control de piezas soldadas son el mismo, en m. */
+export const MISMO_PUNTO_M = 0.002;
+
+/**
+ * Los puntos de control que se mueven juntos con `idPunto` al esculpir en conjunto: el mismo punto en las demás piezas soldadas con esta
+ * (las esquinas que comparten una cara pegada, por ejemplo). Incluye el propio. Sin soldadura, solo el propio.
+ */
+export function puntosEnConjunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPunto: string): { uid: Uid; id: string }[] {
+  const propio = { uid, id: idPunto };
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  const e = esculpidoActual(grafo, def, uid);
+  const pt = e?.puntos.find((x) => x.id === idPunto);
+  if (!p || !pt) return [propio];
+  const w = aMundo(p, pt.posicion);
+  const r = [propio];
+  for (const m of miembrosDe(grafo, uid)) {
+    if (m === uid || motivoNoEsculpible(grafo, def, m)) continue;
+    const pm = grafo.piezas.find((x) => x.uid === m)!;
+    for (const q of esculpidoActual(grafo, def, m)?.puntos ?? []) if (aMundo(pm, q.posicion).distanceTo(w) <= MISMO_PUNTO_M) r.push({ uid: m, id: q.id });
+  }
+  return r;
+}
+
+const aMundo = (p: PiezaColocada, l: Vec3) => new Vector3(...l).applyQuaternion(cuaternionDe(p.rotacion)).add(new Vector3(...p.posicion));
+const aLocal = (p: PiezaColocada, w: Vector3): Vec3 => {
+  const v = w.clone().sub(new Vector3(...p.posicion)).applyQuaternion(cuaternionDe(p.rotacion).invert());
+  return [v.x, v.y, v.z];
+};
+
+/**
+ * BL-MOD parte 2: mueve un punto de control y, si la pieza está soldada, el mismo punto en las demás piezas del grupo, para que el grupo
+ * se esculpa como una sola forma (sin grietas entre las piezas). Dentro del grupo nadie sigue a nadie; las vecinas de afuera siguen la regla de `op`.
+ */
+export function moverPuntoEnConjunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPunto: string, posicion: Vec3, op: OpcionesEsculpir = {}): ResultadoEsculpir & { movidos: number } {
+  const juntos = puntosEnConjunto(grafo, def, uid, idPunto);
+  const opGrupo: OpcionesEsculpir = { ...op, quietasSiempre: new Set(miembrosDe(grafo, uid)) };
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  const primero = moverPunto(grafo, def, uid, idPunto, posicion, juntos.length > 1 ? opGrupo : op);
+  if (!primero.ok || juntos.length < 2 || !p) return { ...primero, movidos: primero.ok ? 1 : 0 };
+  const w = aMundo(p, (primero.esculpido?.puntos.find((x) => x.id === idPunto)?.posicion ?? posicion) as Vec3);
+  let r = primero;
+  const avisos = new Set(primero.avisos);
+  const desplazadas = new Set(primero.desplazadas);
+  for (const j of juntos.slice(1)) {
+    const pj = r.grafo.piezas.find((x) => x.uid === j.uid)!;
+    const s = moverPunto(r.grafo, def, j.uid, j.id, aLocal(pj, w), opGrupo);
+    if (!s.ok) return { ...s, grafo: r.grafo, motivo: `en la pieza soldada de al lado: ${s.motivo ?? 'esa forma no es válida'}`, movidos: 0 };
+    s.avisos.forEach((x) => avisos.add(x));
+    s.desplazadas.forEach((x) => desplazadas.add(x));
+    r = s;
+  }
+  return { ...primero, grafo: r.grafo, avisos: [...avisos, `Se movió junto con ${juntos.length - 1} punto(s) de las piezas soldadas: el grupo se esculpe como una sola forma.`], desplazadas: [...desplazadas], estiradas: primero.estiradas + r.estiradas, movidos: juntos.length };
 }
 
 /** Suma un punto de control en el medio de una arista (par de ids de `topologiaDe(...).aristas`). */

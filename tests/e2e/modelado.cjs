@@ -1,5 +1,6 @@
 // BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
 // libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
+// Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez.
 // En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
@@ -197,6 +198,25 @@ async function recorrido(kit, page, tactil, res) {
   await kit.tocar('[data-prueba="mas-punto1"]');
   e = await kit.estado();
   afirmar(pieza(e, b).posicion[1] > JSON.parse(posB)[1], `con «Vecinas se apoyan» el de arriba sube a ${pieza(e, b).posicion[1]} m`);
+  // 7 · Parte 2: soldar los dos y esculpir en conjunto: la esquina que comparten se mueve en los dos bloques.
+  await kit.tocar('[data-prueba="herramienta-soldar"]');
+  await kit.tocarEn(await local(page, a, [0, -0.1, 0]));
+  e = await kit.estado();
+  await kit.tocarEn(await local(page, b, [0, 0, 0]));
+  await kit.tocar('[data-prueba="soldar"]');
+  e = await kit.estado();
+  afirmar(!!pieza(e, a).soldadura && pieza(e, a).soldadura === pieza(e, b).soldadura, 'los dos bloques quedan soldados');
+  await kit.tocar('[data-prueba="herramienta-esculpir"]');
+  await kit.tocarEn(await local(page, a, [0, -0.1, 0]));
+  afirmar(await page.locator('[data-prueba="esc-conjunto"]').isVisible(), 'el panel dice que se esculpen en conjunto');
+  await kit.tocar('[data-prueba="punto-v7"]');
+  await kit.tocar('[data-prueba="mas-punto0"]');
+  e = await kit.estado();
+  const va = pieza(e, a).esculpido.puntos.find((p) => p.id === 'v7').posicion;
+  const vb = pieza(e, b).esculpido?.puntos.find((p) => p.id === 'v3')?.posicion;
+  afirmar(Math.abs(va[0] - 0.375) < 1e-9 && vb && Math.abs(vb[0] - 0.375) < 1e-9, `la esquina compartida se movió en los dos: a.v7 x = ${va[0]}, b.v3 x = ${vb?.[0]}`);
+  await kit.captura('fusionadas-en-conjunto');
+
   res.puntos = pieza(e, a).esculpido.puntos.length;
   res.masaFinal = e.hoja.masa.valor;
 }
