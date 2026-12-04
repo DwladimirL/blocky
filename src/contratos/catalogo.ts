@@ -24,7 +24,31 @@ export type CategoriaPieza =
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
 
-export type TipoUnion = 'fija' | 'bisagra';
+/**
+ * Cómo se unen dos piezas. `fija`: un solo cuerpo. `bisagra`: giran sobre un eje (unión revoluta). BL-MEC (campos añadidos): `corredera`, se deslizan a lo largo
+ * de un eje dentro de un recorrido (unión prismática, guía lineal); `rotula`, giran libres alrededor de un punto (unión esférica). Ninguna lleva motor: lo da un actuador.
+ */
+export type TipoUnion = 'fija' | 'bisagra' | 'corredera' | 'rotula' | 'engranaje' | 'correa' | 'leva';
+
+/** Las uniones móviles que se arman a mano con la herramienta «Unir» (BL-MEC). Un punto que admite `bisagra` admite también estas. */
+export const UNIONES_LIBRES: readonly TipoUnion[] = ['bisagra', 'corredera', 'rotula'];
+
+/**
+ * BL-MEC parte 2 (D-40): uniones de acople. No juntan dos piezas por un punto: acoplan el giro de dos piezas que ya giran cada una sobre su eje.
+ * `engranaje`: dos engranajes que se tocan (giran al revés) o un piñón y una cremallera (giro ↔ avance). `correa`: dos poleas o engranajes con una correa (giran igual).
+ * Solo entre piezas con `acople`; no dependen de los puntos de unión.
+ */
+export const UNIONES_ACOPLE: readonly TipoUnion[] = ['engranaje', 'correa', 'leva'];
+/** Las que acoplan: engranaje, correa y (parte 3) `leva`, una leva que gira y empuja a un seguidor que desliza en su guía. */
+export type TipoAcople = 'engranaje' | 'correa' | 'leva';
+export const esUnionAcople = (tipo: TipoUnion): tipo is TipoAcople => tipo === 'engranaje' || tipo === 'correa' || tipo === 'leva';
+
+/** ¿Admite este punto ese tipo de unión? `corredera` y `rotula` entran donde entra `bisagra` (BL-MEC: no hace falta tocar el catálogo). */
+export function admiteUnion(tipos: readonly TipoUnion[], tipo: TipoUnion): boolean {
+  if (esUnionAcople(tipo)) return false; // los acoples van por la pieza (`acople`), no por un punto
+  if (tipos.includes(tipo)) return true;
+  return (tipo === 'corredera' || tipo === 'rotula') && tipos.includes('bisagra');
+}
 
 /** Forma del collider en el marco local de la pieza, con escala 1. Los cilindros van a lo largo del eje dado. */
 export type FormaCollider =
@@ -219,6 +243,37 @@ export interface RangosRueda {
   anchoM: [number, number];
 }
 
+/**
+ * Agujeros de una pieza de armar con agujeros (BL-MEC): una fila de agujeros cada `pasoM` a lo largo de `a lo largo`, centrada, que crece con el largo de la pieza.
+ * Cada agujero es un punto de anclaje de «Unir»: tocar cerca de uno pega ahí el giro de la unión, con su eje en `eje`. No cambian los puntos de unión de fábrica.
+ */
+export interface AgujerosPieza {
+  pasoM: number;
+  aLoLargo: 'x' | 'y' | 'z';
+  /** Eje del agujero (por donde pasa un eje o un pasador), en el marco de la pieza. */
+  eje: 'x' | 'y' | 'z';
+  radioM: number;
+}
+
+/** Módulo de los engranajes (BL-MEC parte 2), en m: radio primitivo = dientes × módulo ÷ 2. Con 0,025 m, un engranaje de 8 y uno de 24 engranan a 0,4 m: dos agujeros de viga. */
+export const MODULO_ENGRANAJE_M = 0.025;
+
+/**
+ * Lo que acopla una pieza con otra (BL-MEC parte 2, D-40). `engranaje`: radio primitivo = dientes × `MODULO_ENGRANAJE_M` ÷ 2, gira sobre su eje Z local.
+ * `polea`: solo con correa, de radio `radioM`, gira sobre su eje Z local. `cremallera`: se desliza a lo largo de su eje X local; los dientes en su cara +Y.
+ * `parMaxNm`: el par que aguantan sus dientes; pasarse no la rompe (D-17): el acople patina hasta que la carga baja y después se pone al día.
+ */
+export interface AcoplePieza {
+  clase: 'engranaje' | 'polea' | 'cremallera' | 'leva';
+  /** Solo leva (BL-MEC parte 3): cuánto se corre su disco del eje de giro, en m, hacia su +X local. El seguidor sube y baja el doble. */
+  excentricidadM?: number;
+  /** Solo engranaje. */
+  dientes?: number;
+  /** Polea: su radio. Engranaje: se deduce de los dientes (si viene, debe coincidir). Cremallera: no aplica. */
+  radioM?: number;
+  parMaxNm: number;
+}
+
 export interface DefinicionPieza {
   id: string;
   nombre: string;
@@ -247,6 +302,17 @@ export interface DefinicionPieza {
   camara?: CamaraPieza;
   /** Solo ruedas cuyo radio y ancho se ajustan (D-43). Si falta, la rueda tiene la medida de su collider. */
   rangosRueda?: RangosRueda;
+  /** Solo piezas de armar con agujeros con agujeros (BL-MEC, campo añadido, opcional). */
+  agujeros?: AgujerosPieza;
+  /** Solo engranajes, poleas y cremalleras (BL-MEC parte 2, campo añadido, opcional). */
+  acople?: AcoplePieza;
+}
+
+/** El radio primitivo de una pieza con acople, en m (null en una cremallera o sin acople). */
+export function radioAcopleM(a: AcoplePieza | undefined): number | null {
+  if (!a || a.clase === 'cremallera' || a.clase === 'leva') return null;
+  if (a.clase === 'engranaje') return ((a.dientes ?? 0) * MODULO_ENGRANAJE_M) / 2;
+  return a.radioM ?? null;
 }
 
 export interface CatalogoPiezas {
@@ -286,6 +352,18 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
   }
   if (p.categoria === 'mecanismo' && !p.actuador) errores.push('un mecanismo necesita su `actuador`');
   if (p.actuador) for (const e of erroresDeActuador(p.actuador)) errores.push(e);
+  if (p.agujeros && !(p.agujeros.pasoM > 0 && p.agujeros.radioM > 0 && p.agujeros.radioM < p.agujeros.pasoM / 2 && p.agujeros.aLoLargo !== p.agujeros.eje)) {
+    errores.push('los agujeros necesitan paso y radio positivos (radio menor que medio paso) y un eje distinto de la fila');
+  }
+  if (p.acople) {
+    const a = p.acople;
+    if (!(Number.isFinite(a.parMaxNm) && a.parMaxNm > 0)) errores.push('el par máximo del acople no es positivo');
+    if (a.clase === 'engranaje' && !(Number.isInteger(a.dientes) && a.dientes! >= 6)) errores.push('un engranaje necesita 6 dientes o más');
+    if (a.clase === 'polea' && !(Number.isFinite(a.radioM) && a.radioM! > 0)) errores.push('una polea necesita su radio');
+    if (a.clase === 'leva' && !(Number.isFinite(a.excentricidadM) && a.excentricidadM! > 0 && Number.isFinite(a.radioM) && a.radioM! > a.excentricidadM!)) {
+      errores.push('una leva necesita su excentricidad y un radio mayor que ella');
+    }
+  }
   if (p.categoria === 'camara' && !p.camara) errores.push('una pieza cámara necesita su `camara` (campo de visión)');
   if (p.camara && !(Number.isFinite(p.camara.campoVisionGrados) && p.camara.campoVisionGrados >= 10 && p.camara.campoVisionGrados <= 150)) {
     errores.push('el campo de visión de la cámara no está entre 10° y 150°');

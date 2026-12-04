@@ -61,7 +61,7 @@ export function evaluarSoldadura(grafo: GrafoVehiculo, def: BuscarDef, uids: Uid
   }
   const conjunto = new Set(piezas);
   const internas = grafo.uniones.filter((u) => conjunto.has(u.a.pieza) && conjunto.has(u.b.pieza));
-  if (internas.some((u) => u.tipo === 'bisagra')) return { ok: false, motivo: 'una bisagra no se puede soldar: perdería el giro' };
+  if (internas.some((u) => u.tipo !== 'fija')) return { ok: false, motivo: 'una bisagra, corredera o rótula no se puede soldar: perdería su movimiento' };
   // Conexión por uniones fijas dentro de la elección.
   const vecinos = new Map<Uid, Uid[]>(piezas.map((u) => [u, []]));
   for (const u of internas) {

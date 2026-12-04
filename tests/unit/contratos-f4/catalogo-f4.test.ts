@@ -10,7 +10,9 @@ const pieza = (id: string): DefinicionPieza => cat.obtener(id)!;
 describe('las tres piezas de F4 en CATALOGO_BASE', () => {
   it('entran al final, el catálogo sigue validando y las de antes no cambian de orden', () => {
     expect(PIEZAS_F4.map((p) => p.id)).toEqual(['bisagra-motor', 'piston', 'camara']);
-    expect(CATALOGO_BASE.piezas.slice(-3)).toEqual(PIEZAS_F4);
+    // BL-MEC: después de las de F4 entran las piezas estilo Technic (PIEZAS_MEC); las de F4 siguen juntas y en su orden.
+    const i = CATALOGO_BASE.piezas.findIndex((p) => p.id === 'bisagra-motor');
+    expect(CATALOGO_BASE.piezas.slice(i, i + 3)).toEqual(PIEZAS_F4);
     expect(CATALOGO_BASE.piezas.slice(0, 8).map((p) => p.id)).toEqual(['bloque', 'rueda', 'motor-electrico', 'bateria', 'propulsor', 'cono', 'aleta', 'tanque-combustible']);
     expect(validarCatalogo(CATALOGO_BASE).ok).toBe(true);
   });
@@ -48,8 +50,8 @@ describe('las tres piezas de F4 en CATALOGO_BASE', () => {
     }
   });
 
-  it('la rueda de siempre declara sus rangos: radio 0,2–0,8 m y ancho 0,1–0,6 m (D-43)', () => {
-    expect(pieza('rueda').rangosRueda).toEqual({ radioM: [0.2, 0.8], anchoM: [0.1, 0.6] });
+  it('la rueda de siempre declara sus rangos: radio 0,05–0,8 m y ancho 0,03–0,6 m (D-43, BL-MOD parte 7)', () => {
+    expect(pieza('rueda').rangosRueda).toEqual({ radioM: [0.05, 0.8], anchoM: [0.03, 0.6] });
   });
 });
 

@@ -1,6 +1,6 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { actuadorBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO } from '../contratos/vehiculo';
+import { actuadorBienFormado, camposUnionBienFormados, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO } from '../contratos/vehiculo';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
 
@@ -85,6 +85,10 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
     if (p.actuador !== undefined && !actuadorBienFormado(p.actuador)) (delete p.actuador, (descartado = true));
     if (p.rueda !== undefined && !ruedaBienFormada(p.rueda)) (delete p.rueda, (descartado = true));
     if (descartado) camposDescartados.push(p.uid);
+  }
+  // Campos BL-MEC de una unión (`ancla`, `eje`, `recorrido`): opcionales; si vienen mal armados, la unión se abre sin ellos (con su punto y su normal).
+  for (const u of g.uniones) {
+    if (!camposUnionBienFormados(u)) (delete u.ancla, delete u.eje, delete u.recorrido);
   }
   // `logica` (F5, D-38) es opcional: un plano de F4 no la trae y se abre igual. Una lógica mal armada se descarta entera y el plano abre sin ella, avisándolo.
   let logicaDescartada = false;

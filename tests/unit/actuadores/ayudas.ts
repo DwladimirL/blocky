@@ -47,8 +47,9 @@ export class Mesa {
   constructor(
     readonly grafo: GrafoVehiculo,
     readonly escenario: EscenarioMundo = suelo(),
+    opciones: { mecanismosEnVivo?: boolean } = {},
   ) {
-    this.sim = new SimulacionVehiculo(grafo, def, escenario);
+    this.sim = new SimulacionVehiculo(grafo, def, escenario, opciones);
     this.carga = cargasIniciales(grafo, def);
   }
 
@@ -145,8 +146,9 @@ export class Manejo {
   constructor(
     readonly grafo: GrafoVehiculo,
     readonly escenario: EscenarioMundo = suelo(),
+    opciones: { mecanismosEnVivo?: boolean } = {},
   ) {
-    this.sim = new SimulacionVehiculo(grafo, def, escenario);
+    this.sim = new SimulacionVehiculo(grafo, def, escenario, opciones);
     this.carga = cargasIniciales(grafo, def);
   }
 

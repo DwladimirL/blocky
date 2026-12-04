@@ -64,15 +64,18 @@ export interface EstadoPanelMotor {
     /** Otros mecanismos que se mueven con el mismo grupo. */
     tambienMueve: string[];
     notas: string[];
+    /** BL-MEC, solo la bisagra con motor: `rpm` del giro continuo (null = va de reposo a activo) y lo más rápido que gira. */
+    giro?: { rpm: number | null; rpmMax: number };
   };
   /** El radio y el ancho de una rueda (D-43), en m, con su rango. Ausente si la pieza no es una rueda ajustable. */
   rueda?: {
     radioM: number;
     anchoM: number;
+    /** La llanta, en % del radio (BL-MOD parte 7). */
+    llantaPct: number;
     radio: RangoMedida;
     ancho: RangoMedida;
-    /** De cuánto en cuánto mueven − y +, en m. */
-    paso: number;
+    llanta: RangoMedida;
   };
   /** Anclar la pieza a la mesa del banco de pruebas (D-44). Null si no hay pieza elegida. */
   banco: null | {
@@ -104,6 +107,8 @@ export interface AccionesPanelMotor {
   /** Mecanismo (D-39): elegir el grupo (1 a 9) o ninguno (`null`), y alternar o mantener. */
   fijarGrupo(grupo: number | null): void;
   fijarModo(modo: 'alternar' | 'mantener'): void;
+  /** BL-MEC: rpm del giro continuo de la bisagra con motor (null: vuelve a ir de reposo a activo). */
+  fijarGiro(rpm: number | null): void;
   /** Mover el deslizador de reposo o de activo (vista previa) y soltarlo o pulsar − y + (aplicar). */
   previsualizarPosicion(campo: CampoPosicion, valor: number): void;
   aplicarPosicion(campo: CampoPosicion, valor: number): void;
@@ -225,7 +230,22 @@ export class PanelMotor {
           <p class="bl-motor__nota" data-campo="tambien-mueve" data-prueba="tambien-mueve"></p>
           <div class="bl-forma__linea"><span class="bl-forma__nombre">Modo</span></div>
           <div class="bl-motor__chips bl-motor__chips--modo" role="radiogroup" aria-label="Modo del grupo">${chipsModo}</div>
-          ${filasPosicion}
+          <div data-campo="giro" data-prueba="giro-continuo" hidden>
+            <div class="bl-forma__linea"><span class="bl-forma__nombre">Movimiento</span></div>
+            <div class="bl-motor__chips" role="radiogroup" aria-label="Movimiento de la bisagra">
+              <button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="true" data-giro="no" data-prueba="giro-no" title="Va de reposo a activo y vuelve, entre sus topes.">Va y vuelve</button>
+              <button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="false" data-giro="si" data-prueba="giro-si" title="Gira sin tope mientras su tecla la enciende: para una manivela o un eje.">Gira sin tope</button>
+            </div>
+            <div class="bl-forma__linea" data-campo="giro-fila" title="Vueltas por minuto con la tecla encendida; el signo es el sentido. Más rpm = la manivela gira más rápido y el pistón va y viene más veces por segundo; no pasa de la velocidad de la pieza.">
+              <span class="bl-forma__nombre">Velocidad de giro</span>
+              <span class="bl-forma__valor"><span data-campo="giro-rpm" data-prueba="giro-rpm"></span> <span class="bl-forma__unidad">rpm</span></span>
+            </div>
+            <div class="bl-forma__botones" data-campo="giro-botones">
+              <button type="button" class="bl-boton" data-giro-paso="-1" data-prueba="giro-menos" aria-label="Menos rpm">−</button>
+              <button type="button" class="bl-boton" data-giro-paso="1" data-prueba="giro-mas" aria-label="Más rpm">+</button>
+            </div>
+          </div>
+          <div data-campo="filas-posicion">${filasPosicion}</div>
           <small class="bl-forma__mueve-activo" data-campo="mueve-actuador" data-prueba="mecanismo-mueve"></small>
         </div>
       </section>
@@ -297,7 +317,7 @@ export class PanelMotor {
       const r = el<HTMLInputElement>(fila, 'input');
       r.addEventListener('input', () => {
         this.arrastrandoRueda = campo;
-        el(fila, '[data-campo="valor"]').textContent = formatear(Number(r.value), 2);
+        el(fila, '[data-campo="valor"]').textContent = formatear(Number(r.value), campo === 'llantaPct' ? 0 : 2);
         this.acciones.previsualizarRueda(campo, Number(r.value));
       });
       r.addEventListener('change', () => {
@@ -395,6 +415,13 @@ export class PanelMotor {
     if (t.dataset.cilindro !== undefined) return this.acciones.elegirCilindro(Number(t.dataset.cilindro));
     if (t.dataset.grupo !== undefined) return this.acciones.fijarGrupo(t.dataset.grupo === '' ? null : Number(t.dataset.grupo));
     if (t.dataset.modo) return this.acciones.fijarModo(t.dataset.modo as 'alternar' | 'mantener');
+    if (t.dataset.giro && this.estado.actuador?.giro) return this.acciones.fijarGiro(t.dataset.giro === 'si' ? (this.estado.actuador.giro.rpm ?? this.estado.actuador.giro.rpmMax) : null);
+    if (t.dataset.giroPaso && this.estado.actuador?.giro?.rpm != null) {
+      // Al cruzar el 0 se salta al otro sentido (0 rpm no gira: se para soltando la tecla).
+      const g = this.estado.actuador.giro;
+      const rpm = g.rpm! + Number(t.dataset.giroPaso);
+      return this.acciones.fijarGiro(rpm === 0 ? Number(t.dataset.giroPaso) : rpm);
+    }
     if (t.dataset.posPaso && this.estado.actuador) {
       const campo = t.closest<HTMLElement>('[data-posicion]')!.dataset.posicion as CampoPosicion;
       const a = this.estado.actuador;
@@ -403,7 +430,8 @@ export class PanelMotor {
     if (t.dataset.ruedaPaso && this.estado.rueda) {
       const campo = t.closest<HTMLElement>('[data-rueda]')!.dataset.rueda as CampoRueda;
       const w = this.estado.rueda;
-      return this.acciones.aplicarRueda(campo, w[campo] + Number(t.dataset.ruedaPaso) * w.paso);
+      const rango = campo === 'radioM' ? w.radio : campo === 'anchoM' ? w.ancho : w.llanta;
+      return this.acciones.aplicarRueda(campo, w[campo] + Number(t.dataset.ruedaPaso) * rango.paso);
     }
     if (t.dataset.prueba === 'plegar-mecanismo') {
       this.mecanismoPlegado = !this.mecanismoPlegado;
@@ -510,6 +538,23 @@ export class PanelMotor {
       chip.setAttribute('aria-checked', String(activo));
       chip.classList.toggle('bl-herramienta--activa', activo);
     }
+    // BL-MEC: giro continuo de la bisagra con motor. Con él, reposo y activo no cuentan y se esconden.
+    const giro = el(this.caja, '[data-campo="giro"]');
+    giro.hidden = !a.giro;
+    const girando = !!a.giro && a.giro.rpm !== null;
+    for (const chip of this.caja.querySelectorAll<HTMLElement>('[data-giro]')) {
+      const activo = (chip.dataset.giro === 'si') === girando;
+      chip.setAttribute('aria-checked', String(activo));
+      chip.classList.toggle('bl-herramienta--activa', activo);
+    }
+    el(this.caja, '[data-campo="giro-fila"]').hidden = !girando;
+    el(this.caja, '[data-campo="giro-botones"]').hidden = !girando;
+    if (girando) {
+      el(this.caja, '[data-campo="giro-rpm"]').textContent = formatear(a.giro!.rpm!, 0);
+      el<HTMLButtonElement>(this.caja, '[data-prueba="giro-menos"]').disabled = a.giro!.rpm! <= -a.giro!.rpmMax;
+      el<HTMLButtonElement>(this.caja, '[data-prueba="giro-mas"]').disabled = a.giro!.rpm! >= a.giro!.rpmMax;
+    }
+    el(this.caja, '[data-campo="filas-posicion"]').hidden = girando;
     const tambien = el(this.caja, '[data-campo="tambien-mueve"]');
     tambien.textContent = a.tambienMueve.length ? `También mueve: ${a.tambienMueve.join(', ')}.` : '';
     tambien.hidden = a.tambienMueve.length === 0;
@@ -540,20 +585,20 @@ export class PanelMotor {
     let aviso = '';
     for (const fila of this.caja.querySelectorAll<HTMLElement>('[data-rueda]')) {
       const campo = fila.dataset.rueda as CampoRueda;
-      const rango = campo === 'radioM' ? w.radio : w.ancho;
+      const rango = campo === 'radioM' ? w.radio : campo === 'anchoM' ? w.ancho : w.llanta;
       const r = el<HTMLInputElement>(fila, 'input');
       if (this.arrastrandoRueda !== campo) {
         r.min = String(rango.min);
         r.max = String(rango.max);
         r.step = String(rango.paso);
         r.value = String(w[campo]);
-        el(fila, '[data-campo="valor"]').textContent = formatear(w[campo], 2);
+        el(fila, '[data-campo="valor"]').textContent = formatear(w[campo], campo === 'llantaPct' ? 0 : 2);
       }
       const enMin = w[campo] <= rango.min + 1e-9;
       const enMax = w[campo] >= rango.max - 1e-9;
       el<HTMLButtonElement>(fila, '.bl-forma__menos').disabled = enMin;
       el<HTMLButtonElement>(fila, '.bl-forma__mas').disabled = enMax;
-      if ((enMin || enMax) && !aviso) aviso = `${campo === 'radioM' ? 'El radio va' : 'El ancho va'} de ${formatear(rango.min, 1)} a ${formatear(rango.max, 1)} m.`;
+      if ((enMin || enMax) && !aviso) aviso = campo === 'llantaPct' ? `La llanta va de 0 a ${rango.max} % del radio.` : `${campo === 'radioM' ? 'El radio va' : 'El ancho va'} de ${formatear(rango.min, 2)} a ${formatear(rango.max, 2)} m.`;
     }
     const nota = el(this.caja, '[data-campo="rueda-aviso"]');
     nota.textContent = aviso;

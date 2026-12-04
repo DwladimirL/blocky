@@ -1,6 +1,6 @@
 // Catálogo del juego (nodo `catalogo-piezas`). Una pieza nueva es una fila de datos (D-10).
 import type { CatalogoPiezas, DefinicionPieza, PuntoUnion, TipoUnion } from '../contratos/catalogo';
-import { VERSION_CATALOGO } from '../contratos/catalogo';
+import { MODULO_ENGRANAJE_M, VERSION_CATALOGO } from '../contratos/catalogo';
 import { PIEZA_MOTOR_CILINDROS } from './motor/pieza';
 import { PIEZAS_TRANSMISION } from './transmision/piezas';
 
@@ -24,7 +24,8 @@ const bloque: DefinicionPieza = {
   nombre: 'Bloque',
   descripcion: 'Cubo de estructura de 0,5 m. Su masa es volumen × densidad.',
   categoria: 'estructura',
-  masa: { modo: 'parametrica', densidadKgM3: 200, rangos: { escala: [0.25, 4], densidadKgM3: [50, 8000], ahusado: [0, 0.9] } },
+  // BL-MOD parte 4: hasta 0,1× (5 cm) para piezas finas, que se ponen con «Colocar libre» y su paso de 0,05 o 0,1 m.
+  masa: { modo: 'parametrica', densidadKgM3: 200, rangos: { escala: [0.1, 4], densidadKgM3: [50, 8000], ahusado: [0, 0.9] } },
   collider: { tipo: 'caja', medidas: [0.5, 0.5, 0.5] },
   puntosUnion: puntosDeCaja([0.5, 0.5, 0.5]),
   stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 200, unidad: 'kg/m³' }],
@@ -51,7 +52,7 @@ const rueda: DefinicionPieza = {
   accion: 'girar',
   material: 'acero',
   // D-43: radio y ancho ajustables. La física usa aún la medida del collider; la tanda 3 de F4 lee `PiezaColocada.rueda`.
-  rangosRueda: { radioM: [0.2, 0.8], anchoM: [0.1, 0.6] },
+  rangosRueda: { radioM: [0.05, 0.8], anchoM: [0.03, 0.6] },
 };
 
 const motor: DefinicionPieza = {
@@ -237,7 +238,139 @@ const camara: DefinicionPieza = {
 /** Las tres piezas de F4 (D-39, D-42), en el orden en que entran a `CATALOGO_BASE`. */
 export const PIEZAS_F4: DefinicionPieza[] = [bisagraMotor, piston, camara];
 
+// — Piezas de armar con agujeros (BL-MEC): estructura ajustable con agujeros para armar mecanismos con «Unir». —
+
+const viga: DefinicionPieza = {
+  id: 'viga',
+  nombre: 'Viga con agujeros',
+  descripcion: 'Viga de 1 m con un agujero cada 0,2 m. Alárgala con Forma: los agujeros crecen con ella. Con Unir, un agujero es el eje de una bisagra.',
+  categoria: 'estructura',
+  masa: { modo: 'parametrica', densidadKgM3: 600, rangos: { escala: [0.4, 4], densidadKgM3: [50, 8000], ahusado: [0, 0] } },
+  collider: { tipo: 'caja', medidas: [1, 0.2, 0.1] },
+  puntosUnion: puntosDeCaja([1, 0.2, 0.1]),
+  stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 600, unidad: 'kg/m³' }],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'madera',
+  materialesPermitidos: ['madera', 'aluminio', 'acero', 'fibra'],
+  agujeros: { pasoM: 0.2, aLoLargo: 'x', eje: 'z', radioM: 0.04 },
+};
+
+const varilla: DefinicionPieza = {
+  id: 'varilla',
+  nombre: 'Varilla',
+  descripcion: 'Barra de acero de 1 m para pasar por los agujeros: une con bisagra lo que gira sobre ella. Alárgala con Forma.',
+  categoria: 'estructura',
+  masa: { modo: 'parametrica', densidadKgM3: 7850, rangos: { escala: [0.2, 4], densidadKgM3: [50, 8000], ahusado: [0, 0] } },
+  collider: { tipo: 'caja', medidas: [1, 0.06, 0.06] },
+  puntosUnion: puntosDeCaja([1, 0.06, 0.06]),
+  stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 7850, unidad: 'kg/m³' }],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'acero',
+  materialesPermitidos: ['aluminio', 'acero', 'fibra'],
+};
+
+// — Engranajes, polea y cremallera (BL-MEC parte 2, D-40): se acoplan con «Unir» (engranaje o correa); la física acopla sus giros por relación, sin dientes que choquen. —
+
+/** Espesor de engranajes y poleas, en m: el de la viga, para que queden a ras de ella. */
+const ESPESOR_ENGRANAJE_M = 0.1;
+
+function engranaje(dientes: number, parMaxNm: number): DefinicionPieza {
+  const r = (dientes * MODULO_ENGRANAJE_M) / 2;
+  const h = ESPESOR_ENGRANAJE_M / 2;
+  // Acero de 7850 kg/m³, con la mitad del disco hueco (rayos y agujero).
+  const kg = Math.round(7850 * Math.PI * r * r * ESPESOR_ENGRANAJE_M * 0.5 * 100) / 100;
+  return {
+    id: `engranaje-${dientes}`,
+    nombre: `Engranaje de ${dientes}`,
+    descripcion: `Engranaje de ${dientes} dientes (radio ${String(r).replace('.', ',')} m). Ponlo en un agujero para que gire; con Unir → Engranaje, mueve a otro que lo toque o a una cremallera.`,
+    categoria: 'estructura',
+    masa: { modo: 'fija', kg },
+    collider: { tipo: 'cilindro', radio: r, alto: ESPESOR_ENGRANAJE_M, eje: 'z' },
+    puntosUnion: [
+      { id: 'z+', posicion: [0, 0, h], normal: [0, 0, 1], tipos: AMBAS },
+      { id: 'z-', posicion: [0, 0, -h], normal: [0, 0, -1], tipos: AMBAS },
+    ],
+    stats: [
+      { clave: 'dientes', nombre: 'Dientes', valor: dientes, unidad: 'dientes' },
+      { clave: 'radio', nombre: 'Radio', valor: r, unidad: 'm' },
+      { clave: 'parMax', nombre: 'Par máximo', valor: parMaxNm, unidad: 'N·m' },
+    ],
+    energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+    accion: 'ninguna',
+    material: 'acero',
+    acople: { clase: 'engranaje', dientes, parMaxNm },
+    agujeros: { pasoM: 2 * r, aLoLargo: 'x', eje: 'z', radioM: Math.min(0.04, r / 3) },
+  };
+}
+
+const polea: DefinicionPieza = {
+  id: 'polea',
+  nombre: 'Polea',
+  descripcion: 'Polea de 0,15 m de radio. Ponla en un agujero para que gire; con Unir → Correa, mueve a otra polea o engranaje a cualquier distancia, en el mismo sentido.',
+  categoria: 'estructura',
+  masa: { modo: 'fija', kg: 14 },
+  collider: { tipo: 'cilindro', radio: 0.15, alto: ESPESOR_ENGRANAJE_M, eje: 'z' },
+  puntosUnion: [
+    { id: 'z+', posicion: [0, 0, ESPESOR_ENGRANAJE_M / 2], normal: [0, 0, 1], tipos: AMBAS },
+    { id: 'z-', posicion: [0, 0, -ESPESOR_ENGRANAJE_M / 2], normal: [0, 0, -1], tipos: AMBAS },
+  ],
+  stats: [
+    { clave: 'radio', nombre: 'Radio', valor: 0.15, unidad: 'm' },
+    { clave: 'parMax', nombre: 'Par máximo', valor: 60, unidad: 'N·m' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'aluminio',
+  acople: { clase: 'polea', radioM: 0.15, parMaxNm: 60 },
+  agujeros: { pasoM: 0.3, aLoLargo: 'x', eje: 'z', radioM: 0.04 },
+};
+
+const cremallera: DefinicionPieza = {
+  id: 'cremallera',
+  nombre: 'Cremallera',
+  descripcion: 'Barra dentada de 1 m: con Unir → Corredera sobre su guía y Unir → Engranaje con un engranaje que la toque, el giro se vuelve avance. Alárgala con Forma.',
+  categoria: 'estructura',
+  masa: { modo: 'parametrica', densidadKgM3: 7850, rangos: { escala: [0.4, 4], densidadKgM3: [50, 8000], ahusado: [0, 0] } },
+  collider: { tipo: 'caja', medidas: [1, 0.1, 0.1] },
+  puntosUnion: puntosDeCaja([1, 0.1, 0.1]),
+  stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 7850, unidad: 'kg/m³' }],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'acero',
+  materialesPermitidos: ['aluminio', 'acero', 'fibra'],
+  acople: { clase: 'cremallera', parMaxNm: 400 },
+};
+
+const leva: DefinicionPieza = {
+  id: 'leva',
+  nombre: 'Leva',
+  descripcion: 'Disco de 0,15 m de radio corrido 0,08 m de su eje: al girar empuja a un seguidor que desliza en su guía, 0,16 m arriba y abajo por vuelta. Ponla en un agujero; con Unir → Leva, toca la leva y después el seguidor.',
+  categoria: 'estructura',
+  masa: { modo: 'fija', kg: 18 },
+  // El collider es el cubo del eje; el disco corrido lo dibuja la escena (las piezas del vehículo no chocan entre sí).
+  collider: { tipo: 'cilindro', radio: 0.06, alto: ESPESOR_ENGRANAJE_M, eje: 'z' },
+  puntosUnion: [
+    { id: 'z+', posicion: [0, 0, ESPESOR_ENGRANAJE_M / 2], normal: [0, 0, 1], tipos: AMBAS },
+    { id: 'z-', posicion: [0, 0, -ESPESOR_ENGRANAJE_M / 2], normal: [0, 0, -1], tipos: AMBAS },
+  ],
+  stats: [
+    { clave: 'excentricidad', nombre: 'Excentricidad', valor: 0.08, unidad: 'm' },
+    { clave: 'carrera', nombre: 'Carrera del seguidor', valor: 0.16, unidad: 'm' },
+    { clave: 'parMax', nombre: 'Par máximo', valor: 120, unidad: 'N·m' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'acero',
+  acople: { clase: 'leva', excentricidadM: 0.08, radioM: 0.15, parMaxNm: 120 },
+  agujeros: { pasoM: 0.12, aLoLargo: 'x', eje: 'z', radioM: 0.03 },
+};
+
+/** Las piezas de armar (BL-MEC), en el orden en que entran a `CATALOGO_BASE`. */
+export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), engranaje(16, 80), engranaje(24, 120), engranaje(40, 200), polea, cremallera, leva];
+
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,
-  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION, ...PIEZAS_F4],
+  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION, ...PIEZAS_F4, ...PIEZAS_MEC],
 };

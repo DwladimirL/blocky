@@ -5,6 +5,7 @@
 .bl-esc__delta.bl-mejor { color: var(--better); }
 .bl-esc__delta.bl-peor { color: var(--worse); }
 .bl-esc__ayuda { margin: var(--space-1) 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
+.bl-esc__conjunto { margin: var(--space-1) 0; color: var(--ink); font-size: 12px; line-height: 16px; }
 .bl-esc__fila { display: flex; gap: var(--space-1); flex-wrap: wrap; margin: var(--space-1) 0; }
 .bl-esc__chico { flex: 1 1 auto; min-height: var(--touch-min); font-size: 13px; padding: 0 var(--space-2); }
 .bl-esc__chips { display: flex; gap: var(--space-1); flex-wrap: wrap; margin: var(--space-1) 0; }

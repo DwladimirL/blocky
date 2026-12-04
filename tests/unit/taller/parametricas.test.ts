@@ -75,8 +75,9 @@ describe('piezas-parametricas: volumen y masa contra su fórmula', () => {
 
 describe('piezas-parametricas: recorte al rango', () => {
   it('un valor fuera de rango se recorta al límite y se avisa', () => {
+    // BL-MOD parte 4: el bloque baja hasta 0,1× (5 cm).
     const r = recortarParametros(bloque, { escala: [10, 0.01, 1], ahusado: 0.95, densidadKgM3: 20 });
-    expect(r.parametros.escala).toEqual([4, 0.25, 1]);
+    expect(r.parametros.escala).toEqual([4, 0.1, 1]);
     expect(r.parametros.ahusado).toBe(0.9);
     expect(r.parametros.densidadKgM3).toBe(50);
     expect(r.recortes.map((x) => x.clave)).toEqual(['escalaX', 'escalaY', 'ahusado', 'densidadKgM3']);
@@ -95,7 +96,7 @@ describe('piezas-parametricas: recorte al rango', () => {
 
   it('un archivo con valores fuera de rango o NaN nunca da una forma degenerada', () => {
     const p = parametrosEfectivos(bloque, { escala: [0, 99, Number.NaN], ahusado: 5, densidadKgM3: -1 });
-    expect(p).toEqual({ escala: [0.25, 4, 1], ahusado: 0.9, densidadKgM3: 50 });
+    expect(p).toEqual({ escala: [0.1, 4, 1], ahusado: 0.9, densidadKgM3: 50 });
     expect(masaKg(bloque, pieza({ escala: [0, 0, 0], ahusado: 0, densidadKgM3: 200 }))).toBeGreaterThan(0);
   });
 

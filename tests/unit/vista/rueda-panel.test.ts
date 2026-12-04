@@ -9,29 +9,31 @@ if (!esRuedaAjustable(rueda)) throw new Error('la rueda del catálogo debe tener
 const pieza = () => carro().piezas.find((p) => p.tipo === 'rueda')!;
 
 describe('radio y ancho dentro de los rangos', () => {
-  it('los rangos son los de rangosRueda (0,2 a 0,8 m de radio, 0,1 a 0,6 m de ancho) y se mueven de a 5 cm', () => {
-    expect(rangoDeRueda(rueda, 'radioM')).toEqual({ min: 0.2, max: 0.8, paso: 0.05 });
-    expect(rangoDeRueda(rueda, 'anchoM')).toEqual({ min: 0.1, max: 0.6, paso: 0.05 });
+  it('los rangos son los de rangosRueda (0,05 a 0,8 m de radio, 0,03 a 0,6 m de ancho) y se mueven de a 1 cm; la llanta de 0 a 85 % de a 5', () => {
+    expect(rangoDeRueda(rueda, 'radioM')).toEqual({ min: 0.05, max: 0.8, paso: 0.01 });
+    expect(rangoDeRueda(rueda, 'anchoM')).toEqual({ min: 0.03, max: 0.6, paso: 0.01 });
+    expect(rangoDeRueda(rueda, 'llantaPct')).toEqual({ min: 0, max: 85, paso: 5 });
   });
 
   it('sin medida elegida la rueda está en la de su collider: 0,35 m de radio y 0,25 m de ancho', () => {
-    expect(medidaActualDeRueda(rueda, pieza())).toEqual({ radioM: 0.35, anchoM: 0.25 });
+    expect(medidaActualDeRueda(rueda, pieza())).toEqual({ radioM: 0.35, anchoM: 0.25, llantaPct: 60 });
   });
 
   it('pedir un valor lo ajusta al paso y deja el otro campo como estaba', () => {
-    const r = cambiarRueda(rueda, pieza(), 'radioM', 0.52);
-    expect(r.config).toEqual({ radioM: 0.5, anchoM: 0.25 });
+    const r = cambiarRueda(rueda, pieza(), 'radioM', 0.524);
+    expect(r.config).toEqual({ radioM: 0.52, anchoM: 0.25, llantaPct: 60 });
     expect(r.aviso).toBeUndefined();
-    expect(cambiarRueda(rueda, pieza(), 'anchoM', 0.4).config).toEqual({ radioM: 0.35, anchoM: 0.4 });
+    expect(cambiarRueda(rueda, pieza(), 'anchoM', 0.4).config).toEqual({ radioM: 0.35, anchoM: 0.4, llantaPct: 60 });
+    expect(cambiarRueda(rueda, pieza(), 'llantaPct', 72).config).toEqual({ radioM: 0.35, anchoM: 0.25, llantaPct: 70 });
   });
 
-  it('fuera de rango se recorta y avisa con el rango («El radio va de 0,2 a 0,8 m.»); un valor que no es número no cambia nada', () => {
+  it('fuera de rango se recorta y avisa con el rango («El radio va de 0,05 a 0,8 m.»); un valor que no es número no cambia nada', () => {
     const alto = cambiarRueda(rueda, pieza(), 'radioM', 5);
     expect(alto.config.radioM).toBe(0.8);
-    expect(alto.aviso).toBe('El radio va de 0,2 a 0,8 m.');
-    expect(cambiarRueda(rueda, pieza(), 'radioM', 0.05).config.radioM).toBe(0.2);
-    expect(cambiarRueda(rueda, pieza(), 'anchoM', 9).aviso).toBe('El ancho va de 0,1 a 0,6 m.');
-    expect(cambiarRueda(rueda, pieza(), 'radioM', Number.NaN).config).toEqual({ radioM: 0.35, anchoM: 0.25 });
+    expect(alto.aviso).toBe('El radio va de 0,05 a 0,8 m.');
+    expect(cambiarRueda(rueda, pieza(), 'radioM', 0.01).config.radioM).toBe(0.05);
+    expect(cambiarRueda(rueda, pieza(), 'anchoM', 9).aviso).toBe('El ancho va de 0,03 a 0,6 m.');
+    expect(cambiarRueda(rueda, pieza(), 'radioM', Number.NaN).config).toEqual({ radioM: 0.35, anchoM: 0.25, llantaPct: 60 });
   });
 
   it('cada campo dice su unidad y qué lo sube o lo baja', () => {

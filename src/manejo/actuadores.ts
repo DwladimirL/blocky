@@ -19,6 +19,8 @@ export class MandoActuadores {
   private objetivos = new Map<Uid, number>();
   /** Lo último que dijo la física de cada actuador: sirve para pedir energía solo mientras se mueve. */
   private estado = new Map<Uid, EstadoActuador>();
+  /** BL-MEC: las piezas cuyo botón está en `activo` (para el giro continuo, que no distingue reposo de activo por la posición). */
+  private encendidos = new Set<Uid>();
 
   /** Una vez por cuadro de entrada (no por paso de física): los flancos de los botones pasan una sola vez. */
   procesar(acciones: AccionesEntrada, grafo: GrafoVehiculo, def: BuscarDef): void {
@@ -37,6 +39,8 @@ export class MandoActuadores {
         }
       }
       this.objetivos.set(p.uid, activo ? cfg.activo : cfg.reposo);
+      if (activo) this.encendidos.add(p.uid);
+      else this.encendidos.delete(p.uid);
     }
   }
 
@@ -50,6 +54,7 @@ export class MandoActuadores {
   reiniciar(): void {
     this.alternados.clear();
     this.objetivos.clear();
+    this.encendidos.clear();
     this.estado.clear();
   }
 
@@ -63,6 +68,12 @@ export class MandoActuadores {
       const actuador = def(p.tipo)?.actuador;
       if (!actuador) continue;
       const cfg = configuracionDeActuador(p, actuador);
+      // BL-MEC, giro continuo: encendido (botón en `activo`) gira y gasta su consumo; apagado se para. Sin `objetivo`: no tiene posición a la que ir.
+      if (actuador.tipo === 'bisagra-motor' && cfg.giro) {
+        const encendido = this.encendidos.has(p.uid);
+        ordenes.push({ pieza: p.uid, tipo: 'actuador', intensidad: encendido ? 1 : 0, demandaW: encendido ? actuador.consumoW : 0 });
+        continue;
+      }
       const objetivo = this.objetivos.get(p.uid) ?? cfg.reposo;
       const [min, max] = actuador.recorrido;
       const alcanzable = Math.max(min, Math.min(max, objetivo));

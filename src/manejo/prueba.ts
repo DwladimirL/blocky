@@ -68,9 +68,11 @@ export class SesionPrueba {
     private readonly escenario: EscenarioMundo,
     private readonly escena: Escena,
     private readonly avisar: (texto: string) => void,
+    /** BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco. */
+    private readonly opciones: { mecanismosEnVivo?: boolean } = {},
   ) {
     this.grafo = structuredClone(grafo);
-    this.sim = new SimulacionVehiculo(this.grafo, def, escenario);
+    this.sim = new SimulacionVehiculo(this.grafo, def, escenario, opciones);
     this.logica = this.grafo.logica && this.grafo.logica.bloques.length > 0 ? new InterpreteLogica(this.grafo.logica, this.grafo, def) : null;
     this.esCohete = datosCohete(this.grafo, def) !== null;
     this.cifrasEstimadas = this.esCohete ? this.cifrasDelCohete() : cifrasEstimadasHUD(this.grafo, def);

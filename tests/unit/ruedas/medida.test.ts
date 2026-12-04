@@ -25,9 +25,9 @@ describe('parametrosDeRueda con la medida elegida', () => {
     expect(p.anchoM).toBe(0.4);
   });
 
-  it('recorta a `rangosRueda` (radio de 0,2 a 0,8 m, ancho de 0,1 a 0,6 m): lo que se pasa del rango queda en el borde', () => {
+  it('recorta a `rangosRueda` (radio de 0,05 a 0,8 m, ancho de 0,03 a 0,6 m): lo que se pasa del rango queda en el borde', () => {
     expect(parametros(5, 5)).toMatchObject({ radioM: 0.8, anchoM: 0.6 });
-    expect(parametros(0.01, 0.01)).toMatchObject({ radioM: 0.2, anchoM: 0.1 });
+    expect(parametros(0.01, 0.01)).toMatchObject({ radioM: 0.05, anchoM: 0.03 });
   });
 
   it('un valor que no es número cae a la medida del catálogo, no a NaN', () => {

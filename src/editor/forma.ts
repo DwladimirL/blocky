@@ -6,9 +6,10 @@ import type { GrafoVehiculo, ParametrosForma, PiezaColocada } from '../contratos
 import type { CambioForma, Recorte } from '../catalogo/parametricas/forma';
 import { esParametrica, recortarParametros, sonDeFabrica } from '../catalogo/parametricas/forma';
 import type { BuscarDef } from '../vehiculo/geometria';
+import type { CajaOrientada, PuntoEnVehiculo } from '../vehiculo/geometria';
 import { puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { estaSoldada } from '../vehiculo/soldadura';
-import { chocaConAlguna } from './candidata';
+import { cajaParaChoque, chocaConAlguna } from './candidata';
 
 export interface ResultadoForma {
   /** false si la forma no se puede aplicar (`motivo`); el grafo vuelve igual para dibujar el fantasma en rojo. */
@@ -25,15 +26,29 @@ export interface ResultadoForma {
 
 const TOLERANCIA_UNION_M = 0.02;
 
+function puntoDe(g: GrafoVehiculo, def: BuscarDef, e: { pieza: Uid; punto: string }): PuntoEnVehiculo | undefined {
+  const p = g.piezas.find((x) => x.uid === e.pieza);
+  const d = p && def(p.tipo);
+  return d && p ? puntosEnVehiculo(d, p).find((x) => x.id === e.punto) : undefined;
+}
+
 function distanciaUnion(g: GrafoVehiculo, def: BuscarDef, u: GrafoVehiculo['uniones'][number]): number {
-  const punto = (e: typeof u.a) => {
-    const p = g.piezas.find((x) => x.uid === e.pieza);
-    const d = p && def(p.tipo);
-    return d && p ? puntosEnVehiculo(d, p).find((x) => x.id === e.punto)?.posicion : undefined;
-  };
-  const a = punto(u.a);
-  const b = punto(u.b);
-  return a && b ? a.distanceTo(b) : 0;
+  const a = puntoDe(g, def, u.a);
+  const b = puntoDe(g, def, u.b);
+  return a && b ? a.posicion.distanceTo(b.posicion) : 0;
+}
+
+/**
+ * Cuánto se corre una pieza vecina unida por el punto `id`. `ancla` es el punto de unión de la vecina; `antes` y `despues`, el punto de la pieza
+ * que cambió. Sin otra regla, la vecina sigue al punto entero (`despues − antes`).
+ */
+export type SeguirUnion = (id: string, ancla: PuntoEnVehiculo, antes: PuntoEnVehiculo, despues: PuntoEnVehiculo, vecina: CajaOrientada | null, uidVecina: Uid) => Vector3;
+
+export interface OpcionesAcomodo {
+  /** Regla propia para las vecinas. Con ella, las uniones de la pieza que cambió no cuentan como estiradas: la regla ya deja a cada vecina apoyada. */
+  seguir?: SeguirUnion;
+  /** BL-MOD: piezas con las que la pieza que cambió puede quedar encimada sin que se rechace (las de su mismo cuerpo rígido). */
+  ignorarChoque?: ReadonlySet<Uid>;
 }
 
 /**
@@ -71,14 +86,14 @@ export interface ResultadoAcomodo {
  * Pone `nueva` en lugar de `original` en una copia del grafo y corre las piezas que cuelgan de ella lo que se corrieron sus puntos de unión,
  * para seguir pegadas (también lo usa el esculpido). Si la pieza o las corridas chocan con otra, `ok` es false con el motivo.
  */
-export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, original: PiezaColocada, nueva: PiezaColocada): ResultadoAcomodo {
+export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, original: PiezaColocada, nueva: PiezaColocada, opciones: OpcionesAcomodo = {}): ResultadoAcomodo {
   const uid = original.uid;
   const d = def(original.tipo)!;
   const g = structuredClone(grafo);
   g.piezas = g.piezas.map((p) => (p.uid === uid ? nueva : p));
   // Cuánto se corrió cada punto de unión de la pieza.
-  const antes = new Map(puntosEnVehiculo(d, original).map((p) => [p.id, p.posicion]));
-  const despues = new Map(puntosEnVehiculo(d, nueva).map((p) => [p.id, p.posicion]));
+  const antes = new Map(puntosEnVehiculo(d, original).map((p) => [p.id, p]));
+  const despues = new Map(puntosEnVehiculo(d, nueva).map((p) => [p.id, p]));
   const visitadas = new Set<Uid>([uid]);
   const corridas = new Map<Uid, Vector3>();
   for (const u of grafo.uniones) {
@@ -89,7 +104,10 @@ export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, origin
     const a = antes.get(mio.punto);
     const b = despues.get(mio.punto);
     if (!a || !b) continue;
-    const delta = b.clone().sub(a);
+    const ancla = opciones.seguir ? puntoDe(grafo, def, otro) : undefined;
+    const vecina = grafo.piezas.find((x) => x.uid === otro.pieza);
+    const dv = vecina && def(vecina.tipo);
+    const delta = opciones.seguir && ancla ? opciones.seguir(mio.punto, ancla, a, b, dv && vecina ? cajaParaChoque(dv, vecina) : null, otro.pieza) : b.posicion.clone().sub(a.posicion);
     if (delta.length() < 1e-6) continue;
     // Todo lo que cuelga de ese vecino, sin pasar por la pieza que cambió.
     const cola = [otro.pieza];
@@ -113,10 +131,12 @@ export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, origin
   for (const uidT of tocadas) {
     const p = g.piezas.find((x) => x.uid === uidT)!;
     const ignorar = new Set<Uid>(corridas.has(uidT) ? corridas.keys() : []);
+    if (uidT === uid) for (const x of opciones.ignorarChoque ?? []) ignorar.add(x);
     if (chocaConAlguna(g, def, p, ignorar)) {
       return { ok: false, grafo: g, motivo: 'con esa forma choca con otra pieza', desplazadas: [...corridas.keys()], estiradas: 0 };
     }
   }
-  const estiradas = g.uniones.filter((u) => distanciaUnion(grafo, def, u) <= TOLERANCIA_UNION_M && distanciaUnion(g, def, u) > TOLERANCIA_UNION_M).length;
+  const propia = (u: GrafoVehiculo['uniones'][number]) => !!opciones.seguir && (u.a.pieza === uid || u.b.pieza === uid);
+  const estiradas = g.uniones.filter((u) => !propia(u) && distanciaUnion(grafo, def, u) <= TOLERANCIA_UNION_M && distanciaUnion(g, def, u) > TOLERANCIA_UNION_M).length;
   return { ok: true, grafo: g, desplazadas: [...corridas.keys()], estiradas };
 }

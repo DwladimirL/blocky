@@ -24,19 +24,29 @@ export interface ParametrosForma {
 
 /**
  * Un punto de control de la forma esculpida (`esculpido-piezas`, D-29), en m, en el marco local de la pieza.
- * Las esquinas de la caja base son `v0`…`v7` (índice = arriba ? 4 : 0, +x ? 2 : 0, +z ? 1 : 0); los puntos sumados se llaman `p1`, `p2`…
+ * Las esquinas de la caja base son `v0`…`v7` (índice = arriba ? 4 : 0, +x ? 2 : 0, +z ? 1 : 0); los puntos sumados (en una arista o libres en una cara) se llaman `p1`, `p2`…
  */
 export interface PuntoControl {
   id: string;
   posicion: Vec3;
   /** Solo en un punto sumado: los ids de los dos extremos de la arista en la que se sumó (al sumarlo). */
   arista?: [string, string];
+  /**
+   * BL-MOD (campo añadido, opcional): un punto libre dentro de una cara, que la parte en triángulos. Es el id de la cara de la caja base
+   * (`x+`, `x-`, `y+`, `y-`, `z+`, `z-`). Un punto lleva `arista` o `cara`, nunca los dos.
+   */
+  cara?: string;
 }
 
-/** Un hueco restado de la pieza (D-29): una caja o un cilindro alineados con los ejes de la pieza. Medidas y posición en m. */
+/**
+ * Un hueco restado de la pieza (D-29): una caja o un cilindro alineados con los ejes de la pieza. Medidas y posición en m.
+ * BL-MOD (variante añadida): `corte`, un corte plano que quita todo lo que queda del lado de `normal` (vector unitario, marco de la pieza)
+ * del plano que pasa por `posicion`.
+ */
 export type Hueco =
   | { id: string; tipo: 'caja'; posicion: Vec3; medidas: Vec3 }
-  | { id: string; tipo: 'cilindro'; posicion: Vec3; radio: number; largo: number; eje: 'x' | 'y' | 'z' };
+  | { id: string; tipo: 'cilindro'; posicion: Vec3; radio: number; largo: number; eje: 'x' | 'y' | 'z' }
+  | { id: string; tipo: 'corte'; posicion: Vec3; normal: Vec3 };
 
 /** La forma esculpida de una pieza de estructura: sus puntos de control y sus huecos. Ausente si la pieza tiene su forma de fábrica o solo parámetros. */
 export interface Esculpido {
@@ -55,12 +65,19 @@ export interface ConfiguracionActuador {
   modo: 'alternar' | 'mantener';
   reposo: number;
   activo: number;
+  /**
+   * Solo la bisagra con motor (BL-MEC, campo añadido, opcional): con él la bisagra gira sin tope, a `rpm` vueltas por minuto (el signo es el sentido), y no va de reposo a activo.
+   * Con `alternar`, cada pulsación del botón la arranca o la para; con `mantener`, gira mientras se sostiene. Parada, sostiene donde quedó. `rpm` no pasa de la velocidad de la pieza.
+   */
+  giro?: { rpm: number };
 }
 
 /** Medida elegida para una rueda (D-43), en m, dentro de los `rangosRueda` de su definición. */
 export interface ConfiguracionRueda {
   radioM: number;
   anchoM: number;
+  /** BL-MOD parte 7 (aditivo): el radio de la llanta (el aro del centro), en % del radio de la rueda, de 0 a 85. Solo se ve: no cambia la física. Ausente: 60 %. */
+  llantaPct?: number;
 }
 
 export interface PiezaColocada {
@@ -106,6 +123,29 @@ export interface Union {
   tipo: TipoUnion;
   a: ExtremoUnion;
   b: ExtremoUnion;
+  /**
+   * BL-MEC (campos añadidos, opcionales; solo uniones móviles hechas con «Unir»). `ancla`: el punto de giro o de arranque, en m en el marco del vehículo tal como se armó;
+   * si falta, la posición del punto `a`. `eje`: la dirección de la bisagra o de la corredera (vector unitario en el marco del vehículo); si falta, la normal del punto `a`.
+   */
+  ancla?: Vec3;
+  eje?: Vec3;
+  /** Solo `corredera`: [mínimo, máximo] de lo que se desliza la pieza `b` respecto de la `a`, en m, desde como se armó (0). mínimo ≤ 0 ≤ máximo. */
+  recorrido?: [number, number];
+}
+
+/** Tope del recorrido de una corredera que acepta un archivo, en m. */
+export const MAX_RECORRIDO_CORREDERA_M = 10;
+
+/** ¿Son bien armados los campos BL-MEC de una unión (`ancla`, `eje`, `recorrido`)? Los que falten no cuentan. Valida la forma del dato, no si el lazo se puede cerrar. */
+export function camposUnionBienFormados(u: Pick<Union, 'tipo' | 'ancla' | 'eje' | 'recorrido'>): boolean {
+  if (u.ancla !== undefined && !esVec3(u.ancla)) return false;
+  if (u.eje !== undefined && !(esVec3(u.eje) && Math.abs(Math.hypot(...u.eje) - 1) < 1e-3)) return false;
+  if (u.recorrido !== undefined) {
+    const r = u.recorrido;
+    if (u.tipo !== 'corredera' || !Array.isArray(r) || r.length !== 2) return false;
+    if (!esNumeroEn(r[0], -MAX_RECORRIDO_CORREDERA_M, 0) || !esNumeroEn(r[1], 0, MAX_RECORRIDO_CORREDERA_M) || !(r[1] > r[0])) return false;
+  }
+  return true;
 }
 
 /** Cable de energía de una fuente (batería o generador) a un consumidor. */
@@ -183,6 +223,8 @@ const esTexto = (t: unknown): t is string => typeof t === 'string' && t.length >
 /** Tope de puntos de control y de huecos por pieza (el teléfono tiene que aguantar la malla y los colliders). */
 export const MAX_PUNTOS_CONTROL = 24;
 export const MAX_HUECOS = 4;
+/** BL-MOD: tope de cortes planos por pieza (no cuentan entre los `MAX_HUECOS`: un corte no reparte el choque en más formas). */
+export const MAX_CORTES = 6;
 
 /**
  * ¿Es una forma esculpida bien armada? Valida solo la forma del dato (números finitos, ids únicos, ocho esquinas, medidas positivas);
@@ -192,12 +234,14 @@ export function esculpidoBienFormado(x: unknown): x is Esculpido {
   if (!x || typeof x !== 'object') return false;
   const e = x as Partial<Esculpido>;
   if (!Array.isArray(e.puntos) || !Array.isArray(e.huecos)) return false;
-  if (e.puntos.length < 8 || e.puntos.length > MAX_PUNTOS_CONTROL || e.huecos.length > MAX_HUECOS) return false;
+  if (e.puntos.length < 8 || e.puntos.length > MAX_PUNTOS_CONTROL || e.huecos.length > MAX_HUECOS + MAX_CORTES) return false;
+  if (e.huecos.filter((h) => h?.tipo === 'corte').length > MAX_CORTES || e.huecos.filter((h) => h?.tipo !== 'corte').length > MAX_HUECOS) return false;
   const ids = new Set<string>();
   for (const p of e.puntos) {
     if (!p || typeof p !== 'object' || !esTexto(p.id) || !esVec3(p.posicion) || ids.has(p.id)) return false;
     ids.add(p.id);
     if (p.arista !== undefined && !(Array.isArray(p.arista) && p.arista.length === 2 && p.arista.every(esTexto))) return false;
+    if (p.cara !== undefined && !(esTexto(p.cara) && p.arista === undefined)) return false;
   }
   for (let i = 0; i < 8; i++) if (!ids.has(`v${i}`)) return false;
   const idsHueco = new Set<string>();
@@ -208,6 +252,8 @@ export function esculpidoBienFormado(x: unknown): x is Esculpido {
       if (!esVec3(h.medidas) || h.medidas.some((m) => !(m > 0))) return false;
     } else if (h.tipo === 'cilindro') {
       if (!(Number.isFinite(h.radio) && h.radio > 0 && Number.isFinite(h.largo) && h.largo > 0) || !['x', 'y', 'z'].includes(h.eje)) return false;
+    } else if (h.tipo === 'corte') {
+      if (!(esVec3(h.normal) && Math.abs(Math.hypot(...h.normal) - 1) < 1e-3)) return false;
     } else return false;
   }
   return true;
@@ -244,6 +290,9 @@ export function motorBienFormado(x: unknown): x is ConfiguracionMotorCilindros {
 export const GRUPO_MIN = 1;
 export const GRUPO_MAX = 9;
 
+/** Tope de las rpm del giro continuo que acepta un archivo (BL-MEC). */
+const MAX_RPM_ARCHIVO = 10000;
+
 /** Tope de lo que acepta un archivo en `reposo` y `activo` (grados o m): solo corta lo absurdo; el recorrido lo comprueba quien tiene el catálogo. */
 const MAX_POSICION_ARCHIVO = 360;
 
@@ -257,8 +306,13 @@ export function actuadorBienFormado(x: unknown, recorrido?: [number, number]): x
   if (!(a.grupo === null || (Number.isInteger(a.grupo) && (a.grupo as number) >= GRUPO_MIN && (a.grupo as number) <= GRUPO_MAX))) return false;
   if (a.modo !== 'alternar' && a.modo !== 'mantener') return false;
   const [min, max] = recorrido ?? [-MAX_POSICION_ARCHIVO, MAX_POSICION_ARCHIVO];
+  if (a.giro !== undefined && !(a.giro && typeof a.giro === 'object' && esNumeroEn(a.giro.rpm, -MAX_RPM_ARCHIVO, MAX_RPM_ARCHIVO) && a.giro.rpm !== 0)) return false;
   return esNumeroEn(a.reposo, min, max) && esNumeroEn(a.activo, min, max);
 }
+
+/** La llanta de una rueda, en % de su radio (BL-MOD parte 7): sin elegir, 60 %; como mucho 85 % (queda goma a la vista). */
+export const LLANTA_DEFECTO_PCT = 60;
+export const LLANTA_MAX_PCT = 85;
 
 /** Tope de radio y ancho que acepta un archivo, en m (el rango del catálogo es más estrecho). */
 const MAX_MEDIDA_RUEDA_ARCHIVO = 5;
@@ -271,5 +325,6 @@ export function ruedaBienFormada(x: unknown, rangos?: RangosRueda): x is Configu
   const r = x as Partial<ConfiguracionRueda>;
   const radio = rangos?.radioM ?? [Number.MIN_VALUE, MAX_MEDIDA_RUEDA_ARCHIVO];
   const ancho = rangos?.anchoM ?? [Number.MIN_VALUE, MAX_MEDIDA_RUEDA_ARCHIVO];
+  if (r.llantaPct !== undefined && !esNumeroEn(r.llantaPct, 0, LLANTA_MAX_PCT)) return false;
   return esNumeroEn(r.radioM, radio[0], radio[1]) && esNumeroEn(r.anchoM, ancho[0], ancho[1]);
 }

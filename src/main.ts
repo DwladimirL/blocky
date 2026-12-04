@@ -14,6 +14,7 @@ import { iniciarRapier } from './fisica/simulacion';
 import { puedeManejarse, tipoVehiculoDe } from './manejo/ordenes';
 import { SesionPrueba } from './manejo/prueba';
 import { escenarioPorId } from './mundo/escenarios';
+import { mecanismosEnVivo } from './rendimiento/ajustes';
 import { AlmacenPlanos, crearPlano, exportarArchivo } from './planos/almacen';
 import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
@@ -22,7 +23,9 @@ import { calcularHojaCarro } from './stats/carro';
 import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
+import { CamaraTallerUI } from './ui/camara-taller';
 import { ModeloVehiculo } from './vehiculo/modelo';
+import { bielaManivela, ID_EJEMPLO_BIELA } from './editor/ejemplos-mecanismos';
 import { puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
 
@@ -123,7 +126,14 @@ async function arrancar(): Promise<void> {
     alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
   });
   taller.refrescar();
+  // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
+  const camaraUI = new CamaraTallerUI(raiz, (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'), escena.zonaReservada);
+  // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
+  if (new URLSearchParams(location.search).get('ejemplo') === ID_EJEMPLO_BIELA) {
+    modelo.reemplazar(bielaManivela(def));
+    taller.refrescar();
+  }
   ui.habilitarDeshacer(false, false);
   ui.fijarModo('taller');
 
@@ -145,7 +155,8 @@ async function arrancar(): Promise<void> {
     taller.activar(false);
     // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
     entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));
-    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t));
+    // BL-MEC: «Mecanismos en vivo» (ajuste de rendimiento) mueve los mecanismos armados también fuera del banco.
+    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), { mecanismosEnVivo: mecanismosEnVivo() });
     pruebaGrafo = g;
     pruebaHoja = calcularHojaCarro(g, def);
     reiniciarDiagnosticoDePrueba(g);
@@ -157,6 +168,7 @@ async function arrancar(): Promise<void> {
     vuelo ??= crearSeguidorAvisos(g, def);
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
+    camaraUI.mostrar(false);
     tactil.mostrar(esTactil());
     lienzo.focus();
   }
@@ -174,6 +186,7 @@ async function arrancar(): Promise<void> {
     tactil.mostrar(false);
     escena.fijarCielo(escenario.franjasAltitud[0]!.colorCielo);
     ui.fijarModo('taller');
+    camaraUI.mostrar(true);
     taller.activar(true);
     taller.refrescar();
     mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def)));
