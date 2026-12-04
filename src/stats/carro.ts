@@ -12,9 +12,9 @@ import {
   VELOCIDAD_FRENADO_REF_KMH,
   VELOCIDAD_GIRO_CIFRA_KMH,
 } from '../fisica/constantes';
-import { anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, parametrosDeRueda, ruedasDelanteras } from '../fisica/ruedas';
+import { anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
+import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import { calcularHoja } from './calculo';
 
 export type ClaveStatCarro = Extract<ClaveStat, 'distanciaFrenado' | 'radioGiro'>;
@@ -45,7 +45,7 @@ export function distanciaFrenadoM(grafo: GrafoVehiculo, def: BuscarDef, v0Kmh = 
   const conFreno = new Set(grafo.controles.filter((c) => c.accion === 'frenar').map((c) => c.pieza));
   const frenadas = ruedas.filter((r) => conFreno.has(r.uid));
   if (frenadas.length === 0) return null;
-  const masa = grafo.piezas.reduce((s, p) => s + (def(p.tipo) ? masaKg(def(p.tipo)!, p) : 0), 0);
+  const masa = grafo.piezas.reduce((s, p) => s + (def(p.tipo) ? masaPiezaKg(def(p.tipo)!, p) : 0), 0);
   if (masa <= 0) return null;
   const cargaPorRueda = (masa * GRAVEDAD_REF) / ruedas.length;
   let freno = 0;

@@ -6,14 +6,17 @@ import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { colliderEscalado, cuaternionDe, esculpidaDe, masaKg } from '../vehiculo/geometria';
+import type { ConfiguracionRueda } from '../contratos/vehiculo';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import {
   AGARRE_DEFECTO,
   ANGULO_GIRO_MAX_GRADOS,
   DESLIZAMIENTO_PICO,
+  factorAgarrePorAncho,
   FACTOR_GIRO_AGARRE,
   FACTOR_TOPE,
+  masaRuedaPorMedidaKg,
   PISO_LONGITUDINAL,
   RECORRIDO_DEFECTO_M,
   RIGIDEZ_DEFECTO_NM,
@@ -22,12 +25,55 @@ import {
   VELOCIDAD_MIN_DESLIZAMIENTO_MS,
 } from './constantes';
 
-/** Lo que una rueda declara en el catálogo (stats `rigidez`, `recorrido`, `agarre`) más su radio. */
+/** Lo que una rueda declara en el catálogo (stats `rigidez`, `recorrido`, `agarre`) más su medida (D-43). */
 export interface ParametrosRueda {
   radioM: number;
+  /** Ancho de la rueda, en m. */
+  anchoM: number;
   rigidezNm: number;
   recorridoM: number;
+  /** μ del neumático: el del catálogo por el factor de su ancho (`factorAgarrePorAncho`). */
   agarreMu: number;
+  /** Masa de la rueda con su medida, en kg (`masaRuedaPorMedidaKg`). */
+  masaKg: number;
+}
+
+/** El radio y el ancho de referencia de la definición de una rueda, en m: los de su collider (cilindro de eje X: radio y alto). */
+function medidaBase(d: DefinicionPieza, p: PiezaColocada): { radioM: number; anchoM: number } {
+  const c = colliderEscalado(d, p);
+  if (c.tipo === 'cilindro') return { radioM: c.radio, anchoM: c.alto };
+  if (c.tipo === 'esfera') return { radioM: c.radio, anchoM: c.radio * 2 };
+  return { radioM: 0.3, anchoM: 0.25 };
+}
+
+const recortar = (x: number, [a, b]: [number, number]) => Math.min(b, Math.max(a, x));
+
+/**
+ * La medida con que se usa una rueda (D-43): la elegida (`PiezaColocada.rueda`) recortada a `rangosRueda`, o la de su collider si no trae medida
+ * elegida o su definición no tiene rangos. Un valor que no es número también cae a la medida del collider.
+ */
+export function medidaDeRueda(d: DefinicionPieza, p: PiezaColocada): { radioM: number; anchoM: number } {
+  const base = medidaBase(d, p);
+  const r = d.rangosRueda;
+  const cfg: Partial<ConfiguracionRueda> | undefined = p.rueda;
+  if (!r || !cfg) return base;
+  const bien = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+  return {
+    radioM: bien(cfg.radioM) ? recortar(cfg.radioM, r.radioM) : base.radioM,
+    anchoM: bien(cfg.anchoM) ? recortar(cfg.anchoM, r.anchoM) : base.anchoM,
+  };
+}
+
+/**
+ * Masa de una pieza colocada, en kg. Igual que `masaKg` salvo en una rueda con medida elegida: su masa crece con el radio y el ancho (D-43).
+ * Es la que usan la física y las cifras de stats; quien muestre la masa de una rueda en otro lado debe usarla también (ver la entrega).
+ */
+export function masaPiezaKg(d: DefinicionPieza, p: PiezaColocada): number {
+  const m = masaKg(d, p);
+  if (d.categoria !== 'rueda' || !p.rueda || !d.rangosRueda) return m;
+  const base = medidaBase(d, p);
+  const medida = medidaDeRueda(d, p);
+  return masaRuedaPorMedidaKg(m, medida.radioM, medida.anchoM, base.radioM, base.anchoM);
 }
 
 export function parametrosDeRueda(def: BuscarDef, grafo: GrafoVehiculo, uid: Uid): ParametrosRueda | undefined {
@@ -35,12 +81,15 @@ export function parametrosDeRueda(def: BuscarDef, grafo: GrafoVehiculo, uid: Uid
   const d = p && def(p.tipo);
   if (!p || !d || d.categoria !== 'rueda') return undefined;
   const stat = (clave: string) => d.stats.find((s) => s.clave === clave)?.valor;
-  const c = colliderEscalado(d, p);
+  const base = medidaBase(d, p);
+  const medida = medidaDeRueda(d, p);
   return {
-    radioM: c.tipo === 'cilindro' ? c.radio : c.tipo === 'esfera' ? c.radio : 0.3,
+    radioM: medida.radioM,
+    anchoM: medida.anchoM,
     rigidezNm: stat('rigidez') ?? RIGIDEZ_DEFECTO_NM,
     recorridoM: stat('recorrido') ?? RECORRIDO_DEFECTO_M,
-    agarreMu: stat('agarre') ?? AGARRE_DEFECTO,
+    agarreMu: (stat('agarre') ?? AGARRE_DEFECTO) * factorAgarrePorAncho(medida.anchoM, base.anchoM),
+    masaKg: masaPiezaKg(d, p),
   };
 }
 
@@ -167,7 +216,7 @@ export function centroDeMasa(grafo: GrafoVehiculo, def: BuscarDef): Vector3 {
   for (const p of grafo.piezas) {
     const d = def(p.tipo);
     if (!d) continue;
-    const k = masaKg(d, p);
+    const k = masaPiezaKg(d, p);
     m += k;
     c.addScaledVector(centroDePieza(d, p), k);
   }

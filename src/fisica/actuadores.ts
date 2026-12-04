@@ -285,6 +285,7 @@ export class Actuadores {
         esfuerzoMax: a.esfuerzoMax,
         llego: Math.abs(a.objetivoI * k - pos * k) <= tol,
         pedido: a.pedido,
+        esfuerzoPedido: a.pedido,
       };
     });
   }

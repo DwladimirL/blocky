@@ -52,6 +52,29 @@ export const PISO_LONGITUDINAL = 0.25;
 export const ALTURA_FUERZA_LONGITUDINAL = 1;
 export const ALTURA_FUERZA_LATERAL = 0.45;
 
+// — Ruedas técnicas (BL-T4-RUEDAS, D-43): cómo el radio y el ancho de cada rueda cambian su masa y su agarre. Las usan la física y las cifras de stats. —
+
+/** Cuánto sube el agarre (μ) con cada unidad de ancho relativo sobre el de referencia: 1 + K·(ancho ÷ ancho de referencia − 1). Un neumático el doble de ancho agarra un 40 % más (modelo simple, declarado). */
+export const AGARRE_POR_ANCHO = 0.4;
+/** Tope del factor de agarre por ancho: una rueda muy fina no pierde más de un 30 % de μ, una muy gorda no gana más de un 40 %. */
+export const FACTOR_AGARRE_ANCHO_MIN = 0.7;
+export const FACTOR_AGARRE_ANCHO_MAX = 1.4;
+
+/** Factor sobre el agarre (μ) de una rueda según su ancho frente al de referencia (el de su collider en el catálogo). 1 con el ancho de referencia. */
+export function factorAgarrePorAncho(anchoM: number, anchoRefM: number): number {
+  if (!(anchoRefM > 0) || !(anchoM > 0)) return 1;
+  return Math.min(FACTOR_AGARRE_ANCHO_MAX, Math.max(FACTOR_AGARRE_ANCHO_MIN, 1 + AGARRE_POR_ANCHO * (anchoM / anchoRefM - 1)));
+}
+
+/**
+ * Masa de una rueda con su medida, en kg: la de referencia por (radio ÷ radio de referencia) × (ancho ÷ ancho de referencia). Es la masa de un
+ * neumático hueco (cáscara cuya superficie crece con el radio y con el ancho), no la de un disco macizo, que crecería con el cuadrado del radio.
+ */
+export function masaRuedaPorMedidaKg(masaRefKg: number, radioM: number, anchoM: number, radioRefM: number, anchoRefM: number): number {
+  if (!(radioRefM > 0) || !(anchoRefM > 0)) return masaRefKg;
+  return masaRefKg * (radioM / radioRefM) * (anchoM / anchoRefM);
+}
+
 /** Velocidad de referencia para la distancia de frenado y el radio de giro, en km/h. */
 export const VELOCIDAD_FRENADO_REF_KMH = 60;
 export const VELOCIDAD_GIRO_CIFRA_KMH = 10;

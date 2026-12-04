@@ -56,10 +56,10 @@ describe('las tres claves nuevas de la hoja', () => {
     expect(calcularHoja(conPiston, def).tiempoDespliegue.valor).toBeCloseTo(2, 9);
   });
 
-  it('sin mecanismos sale «—» con su motivo, nunca 0; la suspensión sale «—» «llega con las ruedas técnicas»', () => {
-    const h = calcularHoja(CARRO_EJEMPLO, def);
-    expect(h.tiempoDespliegue.valor).toBeNull();
-    expect(h.tiempoDespliegue.motivo).toBe('no hay mecanismos');
+  it('sin mecanismos sale «—» con su motivo, nunca 0; sin ruedas con suspensión, la suspensión sale «—» con su motivo (BL-T4-RUEDAS: con ruedas ya tiene valor)', () => {
+    expect(calcularHoja(CARRO_EJEMPLO, def).tiempoDespliegue.valor).toBeNull();
+    expect(calcularHoja(CARRO_EJEMPLO, def).tiempoDespliegue.motivo).toBe('no hay mecanismos');
+    const h = calcularHoja({ nombre: 'Solo un bloque', piezas: [colocada('bloque')], uniones: [], cables: [], controles: [] }, def);
     for (const k of ['frecuenciaSuspension', 'hundimientoSuspension'] as const) {
       expect(h[k].valor).toBeNull();
       expect(h[k].motivo).toBe(MOTIVO_SUSPENSION);
@@ -76,13 +76,14 @@ describe('las tres claves nuevas de la hoja', () => {
 });
 
 describe('el panel', () => {
-  it('oculta tiempoDespliegue sin actuadores y las dos de la suspensión mientras salgan «—»', () => {
-    const sin = clavesDelPanel(false, false, calcularHoja(CARRO_EJEMPLO, def));
+  it('oculta tiempoDespliegue sin actuadores y las dos de la suspensión mientras salgan «—» (sin ruedas con suspensión); con ruedas las muestra', () => {
+    const sinRuedas = { nombre: 'Solo un bloque', piezas: [colocada('bloque')], uniones: [], cables: [], controles: [] };
+    const sin = clavesDelPanel(false, false, calcularHoja(sinRuedas, def));
     for (const k of CLAVES_SOLO_CON_VALOR) expect(sin).not.toContain(k);
     const con = clavesDelPanel(false, false, calcularHoja(PUERTA_EJEMPLO, def));
     expect(con).toContain('tiempoDespliegue');
-    expect(con).not.toContain('frecuenciaSuspension');
-    expect(con).not.toContain('hundimientoSuspension');
+    expect(con).toContain('frecuenciaSuspension');
+    expect(con).toContain('hundimientoSuspension');
   });
 
   it('sin hoja (como lo llama hoy la interfaz) no muestra ninguna de las tres', () => {

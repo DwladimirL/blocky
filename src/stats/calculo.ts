@@ -6,9 +6,9 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { esMotorCilindros } from '../energia/combustible';
 import { consumidoresConFuente } from '../energia/red';
 import { areaFrontalM2, COEF_ARRASTRE, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
-import { centroDePieza, parametrosDeRueda } from '../fisica/ruedas';
+import { centroDePieza, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
+import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import { cifrasCarro } from './carro';
 import { cifrasCohete, empujeEfectivoN } from './cohete';
 import type { ClaveMotor } from './motor';
@@ -75,7 +75,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   for (const p of grafo.piezas) {
     const d = def(p.tipo);
     if (!d) continue;
-    const m = masaKg(d, p);
+    const m = masaPiezaKg(d, p);
     masa += m;
     com.addScaledVector(centroDePieza(d, p), m);
   }
