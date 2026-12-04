@@ -11,6 +11,7 @@
 // que pasan por ella bajan en la misma proporción hasta lo que aguanta: el motor «se ahoga». Nada se rompe (D-17).
 import { admiteMaterial, capacidadDePieza } from '../catalogo/materiales';
 import { salidaMotor, calcularMotorCilindros } from '../catalogo/motor/calculo';
+import { parACurvaNm } from '../catalogo/motor/mecanica';
 import type { ConfiguracionMotorCilindros, ResultadoMotorCilindros } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
@@ -64,7 +65,7 @@ export interface EntradaTren {
 export interface SalidaMotorTren {
   uid: Uid;
   modo: ModoMotor;
-  /** Par que da el motor en su cigüeñal tras el acelerador, el combustible y la curva de potencia, en N·m. */
+  /** Par que da el motor en su cigüeñal tras el acelerador, el combustible y su curva a las rpm que lleva, en N·m. */
   parMotorNm: number;
   /** De 0 a 1: cuánto del par se deja pasar por lo que aguantan las piezas del camino. */
   fraccionPermitida: number;
@@ -182,7 +183,8 @@ const omegaDe = (o: EntradaTren['omegaRueda'], uid: Uid): number => {
 
 /**
  * El tren motriz de un paso: de lo que pide el acelerador y lo que dio el combustible, el par que llega a cada rueda y lo que limita.
- * El par de un motor es el de `salidaMotor` (acelerador × combustible) recortado por su curva de potencia: no más de P ÷ ω a las rpm que lleva.
+ * El par de un motor a las rpm que lleva es el de su curva a esas rpm (`parACurvaNm`, F6 criterio 3) por el acelerador y por el combustible que recibió.
+ * Sin `mecanica` la curva es la de antes de F6 (el par máximo, sin pasar de P ÷ ω), así que da lo mismo que antes; desde las rpm máximas, 0.
  */
 export function calcularTren(plan: PlanTren, entrada: EntradaTren): SalidaTren {
   const parRuedaNm = new Map<Uid, number>();
@@ -212,9 +214,9 @@ export function calcularTren(plan: PlanTren, entrada: EntradaTren): SalidaTren {
     }
     // Giro del motor: el de cada rueda por lo que multiplica el par en su camino.
     const omegaMotor = m.ramas.reduce((s, r) => s + Math.abs(omegaDe(entrada.omegaRueda, r.rueda)) * r.ganancia, 0) / m.ramas.length;
-    const s = salidaMotor(m.resultado, Math.abs(a), f);
-    const omegaTope = (m.resultado.rpmMax * 2 * Math.PI) / 60;
-    parMotor.set(m.uid, omegaMotor >= omegaTope ? 0 : Math.min(s.parNm, (s.potenciaKW * 1000) / Math.max(omegaMotor, 1)));
+    const fraccion = Math.min(1, Math.max(0, f));
+    const rpmMotor = (omegaMotor * 60) / (2 * Math.PI);
+    parMotor.set(m.uid, Math.abs(a) * fraccion * parACurvaNm(m.resultado, rpmMotor));
   }
 
   // 2. Lo que lleva cada pieza del camino, sumando los motores que pasan por ella.
