@@ -10,7 +10,7 @@ import { esMotorCilindros } from '../energia/combustible';
 import { calcularHojaCarro } from '../stats/carro';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { anchoNumeroCh, escapar, formatear, htmlCifra, nombreCorto } from './cifras';
-import { htmlMecanismos, infoActuadores, SeguidorMecanismos, type DatosMecanismos } from './hud-mecanismos';
+import { htmlMecanismos, infoActuadores, SeguidorMecanismos, textoDeAvisosFisica, type DatosMecanismos } from './hud-mecanismos';
 
 /** Bajo esta fracción de energía el medidor pasa a color de aviso (umbral provisional, TODO(spec) en el contrato de HUD). */
 export const UMBRAL_ENERGIA_BAJA = 0.1;
@@ -414,7 +414,7 @@ export function crearSeguidorAvisos(grafo: GrafoVehiculo, def: BuscarDef): Segui
 /** El seguidor de los mecanismos y del banco de un vehículo (D-39, D-44): con los nombres de sus piezas para las filas del banco. */
 export function seguidorDeMecanismos(grafo: GrafoVehiculo, def: BuscarDef): SeguidorMecanismos {
   const nombres = new Map(grafo.piezas.map((p) => [p.uid, def(p.tipo)?.nombre ?? p.tipo] as const));
-  return new SeguidorMecanismos(infoActuadores(grafo, def), nombres);
+  return new SeguidorMecanismos(infoActuadores(grafo, def), nombres, textoDeAvisosFisica(grafo, def));
 }
 
 /** El HTML de los avisos de capacidad, del tren y «Falta fuerza» (vacío si no hay ninguno). */

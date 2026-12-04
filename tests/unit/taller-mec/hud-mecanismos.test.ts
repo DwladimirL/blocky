@@ -11,13 +11,14 @@ import {
   MAX_LINEAS_ACTUADOR,
   QUE_MUEVE_MECANISMO,
   SeguidorMecanismos,
+  textoDeAvisosFisica,
 } from '../../../src/ui/hud-mecanismos';
 import { crearSeguidorAvisos, htmlHudVuelo } from '../../../src/ui/hud-vuelo';
 import { calcularHojaCarro } from '../../../src/stats/carro';
 import { def, puerta, puertaCon } from './ayudas';
 
 const estado = (c: Partial<EstadoActuador> = {}): EstadoActuador => ({ uid: 'a1', unidad: 'grados', posicion: 0, objetivo: 90, velocidad: 0, esfuerzo: 0, esfuerzoMax: 200, llego: false, ...c });
-const seguidor = (g = puerta()) => new SeguidorMecanismos(infoActuadores(g, def), new Map(g.piezas.map((p) => [p.uid, def(p.tipo)!.nombre])));
+const seguidor = (g = puerta()) => new SeguidorMecanismos(infoActuadores(g, def), new Map(g.piezas.map((p) => [p.uid, def(p.tipo)!.nombre])), textoDeAvisosFisica(g, def));
 
 describe('líneas por actuador', () => {
   it('un actuador con grupo sale con su posición en °, su objetivo y si llegó', () => {
@@ -70,16 +71,16 @@ describe('líneas por actuador', () => {
 });
 
 describe('avisos', () => {
-  it('«sin fuerza»: en rojo, con la posición, el objetivo, el esfuerzo y su unidad, la pieza resaltada y qué lo sube o lo baja; solo tras la espera', () => {
+  it('«sin fuerza»: en rojo y en cuanto la física lo dice (la carga pide más de lo que da), con el texto de la física: nombre, N·m pedidos y N·m que hay; pieza resaltada y qué lo sube o lo baja', () => {
     const s = seguidor();
-    const atascado = estado({ posicion: 38, objetivo: 90, esfuerzo: 200, velocidad: 0 });
-    expect(s.leer({ actuadores: [atascado] }, 0).avisos).toEqual([]);
-    expect(s.leer({ actuadores: [atascado] }, ESPERA_AVISO_MS - 1).avisos).toEqual([]);
-    const d = s.leer({ actuadores: [atascado] }, ESPERA_AVISO_MS + 10);
+    // BL-T4-VISTA: una sola fuente. Con la carga bajo el máximo no hay aviso aunque el actuador esté a tope y quieto.
+    expect(s.leer({ actuadores: [estado({ posicion: 38, esfuerzo: 200, esfuerzoPedido: 150 })] }, 0).avisos).toEqual([]);
+    const atascado = estado({ posicion: 38, objetivo: 90, esfuerzo: 200, velocidad: 0, esfuerzoPedido: 248 });
+    const d = s.leer({ actuadores: [atascado] }, 0);
     expect(d.avisos).toHaveLength(1);
     const a = d.avisos[0]!;
     expect(a).toMatchObject({ tipo: 'sin-fuerza', nivel: 'rojo', uid: 'a1' });
-    expect(a.texto).toBe('Sin fuerza: Bisagra con motor se queda en 38 ° de 90 ° · usa 200 de 200 N·m');
+    expect(a.texto).toBe('Falta fuerza en Bisagra con motor: necesitas 248 N·m, tienes 200 N·m. Se queda donde llega.');
     expect(a.queLoMueve).toBe(QUE_MUEVE_MECANISMO['sin-fuerza']);
     expect(d.resaltadas).toContainEqual({ uid: 'a1', nivel: 'rojo' });
     const html = htmlMecanismos(d);
@@ -90,8 +91,8 @@ describe('avisos', () => {
 
   it('un mecanismo que se mueve, o que llegó, no avisa; y el aviso se apaga solo cuando vuelve a moverse', () => {
     const s = seguidor();
-    s.leer({ actuadores: [estado({ esfuerzo: 200 })] }, 0);
-    expect(s.leer({ actuadores: [estado({ esfuerzo: 200, velocidad: 45 })] }, 1000).avisos).toEqual([]);
+    s.leer({ actuadores: [estado({ esfuerzo: 200, esfuerzoPedido: 150 })] }, 0);
+    expect(s.leer({ actuadores: [estado({ esfuerzo: 200, velocidad: 45, esfuerzoPedido: 150 })] }, 1000).avisos).toEqual([]);
     expect(s.leer({ actuadores: [estado({ posicion: 90, llego: true, esfuerzo: 10 })] }, 2000).avisos).toEqual([]);
   });
 
@@ -100,7 +101,7 @@ describe('avisos', () => {
     s.leer({ actuadores: [estado({ esfuerzo: 0 })] }, 0);
     const d = s.leer({ actuadores: [estado({ esfuerzo: 0 })] }, ESPERA_AVISO_MS + 10);
     expect(d.avisos[0]).toMatchObject({ tipo: 'sin-energia', nivel: 'amarillo' });
-    expect(d.avisos[0]!.texto).toContain('Sin energía');
+    expect(d.avisos[0]!.texto).toBe('Bisagra con motor no recibe energía y se queda quieto: únelo con un cable a una batería.');
     expect(d.resaltadas).toContainEqual({ uid: 'a1', nivel: 'amarillo' });
   });
 
@@ -108,7 +109,7 @@ describe('avisos', () => {
     const g = puertaCon({ activo: 120 });
     const d = seguidor(g).leer({ actuadores: [estado({ objetivo: 90, posicion: 90, llego: true })] }, 0);
     expect(d.avisos[0]).toMatchObject({ tipo: 'objetivo-recortado', nivel: 'amarillo' });
-    expect(d.avisos[0]!.texto).toBe('Objetivo recortado: Bisagra con motor pedía 120 ° y va a 90 °');
+    expect(d.avisos[0]!.texto).toBe('Bisagra con motor: el objetivo está fuera de su recorrido (de -90° a 90°); va hasta el límite.');
   });
 
   it('desde el 80 % del esfuerzo máximo la línea pasa a amarillo y la pieza se resalta', () => {
@@ -123,9 +124,9 @@ describe('avisos', () => {
     const s = crearSeguidorAvisos(g, def);
     const hoja = calcularHojaCarro(g, def);
     expect(hoja).toBeTruthy();
-    const datos = s.leer({ altitudM: 0, actuadores: [estado({ esfuerzo: 200 })] }, { cargaTotalWh: 0, capacidadTotalWh: 0 }, 0);
+    const datos = s.leer({ altitudM: 0, actuadores: [estado({ esfuerzo: 200, esfuerzoPedido: 250 })] }, { cargaTotalWh: 0, capacidadTotalWh: 0 }, 0);
     expect(datos.mecanismos?.lineas).toHaveLength(1);
-    const despues = s.leer({ altitudM: 0, actuadores: [estado({ esfuerzo: 200 })] }, { cargaTotalWh: 0, capacidadTotalWh: 0 }, ESPERA_AVISO_MS + 50);
+    const despues = s.leer({ altitudM: 0, actuadores: [estado({ esfuerzo: 200, esfuerzoPedido: 250 })] }, { cargaTotalWh: 0, capacidadTotalWh: 0 }, ESPERA_AVISO_MS + 50);
     expect(htmlHudVuelo(despues)).toContain('data-tipo="sin-fuerza"');
     expect(htmlHudVuelo(despues)).toContain('data-prueba="linea-actuador"');
   });

@@ -7,3 +7,5 @@ Carpeta del nodo `modelo-vehiculo` de MAPA.md.
 
 ## F4 · mecanismos (BL-T4-TALLER)
 `mecanismos.ts`: `ladosDeActuador` (qué se queda con la base y qué se mueve), `gruposUsados`, `posesDeReposo` (la pose de reposo que dibuja el taller), y los eventos del documento `bl:vehiculo-en-manejo`, `bl:resaltar-piezas` y `bl:camara-activa`. `ModeloVehiculo` suma `fijarActuador` y `fijarAnclaBanco` (un paso de deshacer cada uno).
+
+`ModeloVehiculo.fijarRueda(uid, rueda | null)` (BL-T4-VISTA): la medida de una rueda (D-43), un solo paso de deshacer; `ajustarPieza` acepta `rueda`.

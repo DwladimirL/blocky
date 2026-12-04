@@ -7,3 +7,6 @@ Carpeta del nodo `editor-construccion` de MAPA.md.
 
 ## F4 · actuador (BL-T4-TALLER)
 `actuador.ts` (puro): `cambiarActuador` (grupo 1–9 o ninguno, modo, reposo y activo recortados al recorrido), `filasDeActuador` (▲▼ de recorrido, esfuerzo y tiempo de despliegue), `tambienMueve`. Una pieza actuador nueva se coloca con su configuración escrita (`configuracionInicial`).
+
+## F4 · rueda (BL-T4-VISTA)
+`rueda.ts` (puro): `cambiarRueda` (radio y ancho dentro de `rangosRueda`, de a 5 cm, con el aviso «El radio va de 0,2 a 0,8 m.»), `cifrasDeRueda` y `filasDeRueda` (▲▼ de par, fuerza en el suelo, aceleración, velocidad, frecuencia y hundimiento). «Ajustar» una rueda abre su sección en el panel; el cambio entra por `ModeloVehiculo.fijarRueda`, un solo paso de deshacer.

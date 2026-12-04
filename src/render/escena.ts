@@ -3,7 +3,9 @@
 import {
   AmbientLight,
   BoxGeometry,
+  BackSide,
   BufferGeometry,
+  CanvasTexture,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -26,6 +28,8 @@ import {
   Raycaster,
   Scene,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -47,6 +51,10 @@ import type { Uid, Vec3 } from '../contratos/comunes';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { medidaDeRuedaDibujada } from './rueda-dibujo';
+import { ESCALA_CONTORNO_MARCADO, firmaDeMarcas, marcasDeDiagnostico, type MarcaPieza } from './marcas-diagnostico';
+import type { Diagnostico } from '../contratos/diagnostico';
+import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../ui/diagnostico-html';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
 
@@ -90,6 +98,9 @@ function geometriaDe(c: FormaCollider): Geo {
 
 /** La malla de una pieza: toda forma nueva sale de una forma base con parámetros (`piezas-parametricas`). */
 function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo {
+  // Una rueda con medida elegida se dibuja con ese radio y ese ancho (D-43), los mismos que usa la física.
+  const rueda = medidaDeRuedaDibujada(def, p);
+  if (rueda) return geometriaDe({ tipo: 'cilindro', radio: rueda.radioM, alto: rueda.anchoM, eje: rueda.eje });
   const esculpida = def ? esculpidaDe(def, p) : null;
   if (esculpida) return esculpida.malla();
   if (def && esParametrica(def)) return geometriaForma(def, parametrosEfectivos(def, p.parametros));
@@ -125,6 +136,10 @@ export class Escena {
   private manejoGrafo: { grafo: GrafoVehiculo; def: BuscarDef } | null = null;
   private piezasManejo = new Map<Uid, { malla: Mesh; contorno: LineSegments; grupo: Group }>();
   private resaltadas = new Map<Uid, 'amarillo' | 'rojo'>();
+  /** Lo que el diagnóstico marca (D-35, D-45), por uid: lo pintan el taller (estimado) y la prueba (en vivo). */
+  private marcasDiag = new Map<Uid, MarcaPieza>();
+  private firmaDiag = '';
+  private texturaInsignia: CanvasTexture | null = null;
   private transparentes = new Set<Uid>();
   private campoVisionActual = CAMPO_PERSECUCION_GRADOS;
   private cielo!: Cielo;
@@ -156,6 +171,9 @@ export class Escena {
       mecanismo: new Color(token('--bl-pieza-mecanismo', '#5b4fc4')),
       camara: new Color(token('--bl-pieza-camara', '#f2b705')),
       lente: new Color(token('--world-outline', '#1a2026')),
+      // Diagnóstico (D-35): `--diag-cerca` y `--diag-pasado` llegan con la tanda 4 (BL-T4-INTERFAZ); mientras, sus alias más cercanos del diseño.
+      diagCerca: new Color(token('--diag-cerca', token('--accent-edge', '#b78700'))),
+      diagPasado: new Color(token('--diag-pasado', token('--worse', '#b3261e'))),
     };
     this.scene.background = new Color('#a9cde6');
     this.cielo = new Cielo(this.scene.background);
@@ -169,6 +187,7 @@ export class Escena {
     if (typeof document !== 'undefined') {
       // «Cámara siguiente» (tecla C o botón en pantalla) y el resaltado de piezas de los avisos llegan como eventos del documento, sin que este nodo dependa de la entrada ni de la interfaz.
       document.addEventListener(EVENTO_CAMARA_SIGUIENTE, () => this.siguienteCamara());
+      document.addEventListener(EVENTO_DIAGNOSTICO, (e) => this.marcarPiezas((e as CustomEvent<DetalleDiagnostico>).detail.diagnostico));
       document.addEventListener(EVENTO_RESALTAR_PIEZAS, (e) => this.resaltarManejo((e as CustomEvent<DetalleResaltar>).detail.piezas));
     }
 
@@ -407,6 +426,8 @@ export class Escena {
       const linea = new Line(geo, new LineBasicMaterial({ color: this.colores.cable! }));
       this.cables.add(linea);
     }
+    // Las marcas del diagnóstico siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
+    for (const uid of this.marcasDiag.keys()) this.repintar(uid);
   }
 
   /** Muestra la pieza candidata como fantasma verde (válida) o rojo (inválida). */
@@ -563,6 +584,7 @@ export class Escena {
     this.camaraManejo.position.copy(this.seguimiento.posicion);
     // Cámaras (D-42): la de persecución y cada pieza cámara. Al reaparecer (R) se conserva la que se estaba usando; al entrar de nuevo se empieza en la de persecución.
     this.resaltarManejo(pedido);
+    for (const uid of this.marcasDiag.keys()) this.repintar(uid);
     this.manejoGrafo = { grafo, def };
     this.camaras = listaDeCamaras(grafo, def);
     if (!yaEnManejo || this.camaraActiva >= this.camaras.length) this.camaraActiva = 0;
@@ -640,17 +662,88 @@ export class Escena {
    */
   resaltarManejo(piezas: { uid: Uid; nivel: 'amarillo' | 'rojo' }[]): void {
     const nuevo = new Map(piezas.map((p) => [p.uid, p.nivel] as const));
-    for (const uid of new Set([...this.resaltadas.keys(), ...nuevo.keys()])) {
-      if (this.resaltadas.get(uid) === nuevo.get(uid)) continue;
-      const e = this.piezasManejo.get(uid);
-      if (!e) continue;
-      const base = e.malla.userData.colorBase as Color;
-      const nivel = nuevo.get(uid);
-      const mat = e.malla.material as MeshToonMaterial;
-      if (!nivel) mat.color.copy(base);
-      else mat.color.copy(base).lerp(nivel === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
-    }
+    const antes = this.resaltadas;
     this.resaltadas = nuevo;
+    for (const uid of new Set([...antes.keys(), ...nuevo.keys()])) {
+      if (antes.get(uid) === nuevo.get(uid)) continue;
+      this.repintar(uid);
+    }
+  }
+
+  /**
+   * Marca en la escena lo que dice un diagnóstico (D-35, D-45): amarillo desde el 80 %, rojo al pasar, y el causante con la insignia «!» además.
+   * `null` quita todas las marcas. Sirve igual al taller (estimado) y a la prueba (en vivo): busca cada pieza por su `uid`, esté en el cuerpo que esté.
+   * Solo repinta cuando algo cambia, así que se puede llamar en cada cuadro.
+   */
+  marcarPiezas(d: Diagnostico | null): void {
+    const nuevo = marcasDeDiagnostico(d);
+    const firma = firmaDeMarcas(nuevo);
+    if (firma === this.firmaDiag) return;
+    const antes = this.marcasDiag;
+    this.marcasDiag = nuevo;
+    this.firmaDiag = firma;
+    for (const uid of new Set([...antes.keys(), ...nuevo.keys()])) this.repintar(uid);
+  }
+
+  /** Las marcas puestas ahora, por uid (para las pruebas y la depuración). */
+  get marcasDeDiagnostico(): ReadonlyMap<Uid, MarcaPieza> {
+    return this.marcasDiag;
+  }
+
+  /** La insignia «!» del causante: un círculo del color del contorno con el signo en blanco. Una sola textura para todas. */
+  private insignia(): Sprite {
+    if (!this.texturaInsignia && typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      if (g) {
+        g.fillStyle = `#${this.colores.lente!.getHexString()}`;
+        g.beginPath();
+        g.arc(32, 32, 30, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#ffffff';
+        g.font = '700 40px system-ui, sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText('!', 32, 35);
+      }
+      this.texturaInsignia = new CanvasTexture(c);
+    }
+    const s = new Sprite(new SpriteMaterial({ map: this.texturaInsignia, depthTest: false, transparent: true }));
+    s.scale.setScalar(0.34);
+    s.renderOrder = 20;
+    s.userData.insignia = true;
+    return s;
+  }
+
+  /**
+   * Pinta una pieza con lo que le toca ahora, en este orden: su marca de diagnóstico (color del token, contorno grueso, insignia si es causante), luego el resalte
+   * de un aviso de mecanismo (solo en la prueba), y si no, su color de siempre. Funciona en el taller y en la prueba.
+   */
+  private repintar(uid: Uid): void {
+    const malla = this.modo === 'manejo' ? this.piezasManejo.get(uid)?.malla : this.mallas.get(uid);
+    if (!malla) return;
+    const base = malla.userData.colorBase as Color | undefined;
+    if (!base) return;
+    const mat = malla.material as MeshToonMaterial;
+    const marca = this.marcasDiag.get(uid);
+    const aviso = this.modo === 'manejo' ? this.resaltadas.get(uid) : undefined;
+    if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
+    else if (aviso) mat.color.copy(base).lerp(aviso === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
+    else mat.color.copy(base);
+    // Contorno más grueso (casco invertido a 1,10) e insignia: la señal no depende solo del color.
+    const quitar = malla.children.filter((h) => h.userData.diagnostico || h.userData.insignia);
+    for (const h of quitar) {
+      malla.remove(h);
+      const m = h as Mesh;
+      (m.material as Material | undefined)?.dispose();
+    }
+    if (!marca) return;
+    const casco = new Mesh(malla.geometry, new MeshBasicMaterial({ color: this.colores.lente!, side: BackSide }));
+    casco.scale.setScalar(ESCALA_CONTORNO_MARCADO);
+    casco.userData.diagnostico = true;
+    malla.add(casco);
+    if (marca.causante) malla.add(this.insignia());
   }
 
   moverCuerpo(id: number, posicion: Vector3, rotacion: Quaternion): void {

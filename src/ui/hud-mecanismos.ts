@@ -1,19 +1,25 @@
 // Nodo `interfaz-informacion` (D-35, D-39, D-44): lo que el HUD dice de los mecanismos y del banco de pruebas. Puro (sin DOM) para probarlo en Node.
 // - Una línea por actuador con grupo: su posición en ° o m, adónde va y si llegó (el ángulo del alerón se lee aquí).
-// - Los avisos «sin fuerza», «objetivo recortado» y «sin energía», cada uno con su cifra y la pieza que resaltar.
+// - Los avisos «sin fuerza», «objetivo recortado» y «sin energía», cada uno con su cifra y la pieza que resaltar. Una sola fuente (F4, BL-T4-VISTA): la física.
+//   El criterio de «sin fuerza» es el de la física (`esfuerzoPedido` pasa de `esfuerzoMax` por el mismo margen) y el texto es el de `textoAvisoActuador`
+//   (`src/manejo/avisos-actuador.ts`), el mismo que la física da en sus avisos: el HUD no escribe ni deduce otro.
 // - Las medidas del banco (rpm, N·m, kW) por eje.
 // Toda cifra lleva unidad y dice qué la sube o la baja (RD-10); lo que no se puede calcular sale «—» con su motivo.
 import type { Uid } from '../contratos/comunes';
-import type { EstadoActuador, Telemetria } from '../contratos/fisica';
+import type { AvisoFisica, EstadoActuador, Telemetria } from '../contratos/fisica';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { AvisoActuador, EstadoActuadorFisica } from '../fisica/actuadores';
+import { textoAvisoActuador } from '../manejo/avisos-actuador';
 import { configuracionDeActuador } from '../stats/mecanismo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { escapar, formatear } from './cifras';
 
 /** Desde esta fracción de su esfuerzo máximo, un mecanismo se marca en amarillo (D-35, igual que el resto de las piezas). */
 export const UMBRAL_AMARILLO_MECANISMO = 0.8;
-/** Cuánto debe durar una situación (sin fuerza, sin energía) antes de avisarla: un mecanismo que arranca no está «sin fuerza». */
+/** Cuánto debe durar «sin energía» antes de avisarla (la telemetría no trae la fracción de energía de la física: se deduce de un actuador quieto que no empuja). */
 export const ESPERA_AVISO_MS = 400;
+/** La carga cuenta como «más de lo que da» solo pasado este margen: el mismo de la física (`MARGEN_CARGA` en `src/fisica/actuadores.ts`), para que el HUD y la física digan lo mismo. */
+export const MARGEN_CARGA_FISICA = 1.001;
 /** Bajo esta fracción de su velocidad máxima, un mecanismo que no llegó se considera detenido. */
 const FRACCION_DETENIDO = 0.05;
 /** Por debajo de esta fracción de su esfuerzo máximo, el motor del mecanismo no está empujando. */
@@ -89,7 +95,7 @@ export interface AvisoMecanismo {
   uid: Uid;
   nombre: string;
   nivel: 'rojo' | 'amarillo';
-  /** «Sin fuerza: Bisagra con motor se queda en 38 ° de 90 ° · usa 200 de 200 N·m». */
+  /** El texto de la física (`textoAvisoActuador`): «Falta fuerza en Bisagra con motor: necesitas 248 N·m, tienes 200 N·m. Se queda donde llega.». */
   texto: string;
   queLoMueve: string;
 }
@@ -126,14 +132,23 @@ const QUE_MUEVE_POTENCIA = 'Es par × rpm ÷ 9.549: sube con cualquiera de los d
 const redondeo = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
 const dentro = (v: number, [min, max]: [number, number]) => Math.min(max, Math.max(min, v));
 
-function textoPos(info: InfoActuador, valor: number): string {
-  return `${formatear(valor, info.decimales)} ${info.unidad}`;
-}
-
 /**
- * Sigue los mecanismos de una prueba. Guarda cuánto lleva cada actuador sin llegar (con el tiempo que le da el HUD) para no avisar «sin fuerza» a un mecanismo que apenas arranca.
+ * Sigue los mecanismos de una prueba. Guarda cuánto lleva cada actuador en «sin energía» (con el tiempo que le da el HUD) para no avisarlo a un mecanismo que apenas arranca.
  * La telemetría de actuadores y de banco es opcional (`Telemetria.actuadores`, `Telemetria.ejesBanco`): sin ella no hay líneas ni filas.
  */
+/** Escribe el texto de un aviso de actuador: el de la física. `seguidorDeMecanismos` lo arma con el grafo y el catálogo de la prueba. */
+export type TextoAvisoFisica = (aviso: AvisoFisica, uid: Uid, estado: EstadoActuador) => string;
+
+/** El texto de la física para un aviso de un actuador (`textoAvisoActuador`), con lo que la carga pide leído de `esfuerzoPedido` (o `pedido`, de la física). */
+export function textoDeAvisosFisica(grafo: GrafoVehiculo, def: BuscarDef): TextoAvisoFisica {
+  return (aviso, uid, estado) => {
+    const pedido = estado.esfuerzoPedido ?? (estado as Partial<EstadoActuadorFisica>).pedido ?? 0;
+    const e: EstadoActuadorFisica = { ...estado, pedido };
+    const a: AvisoActuador = { aviso, uid };
+    return textoAvisoActuador(a, grafo, def, [e]);
+  };
+}
+
 export class SeguidorMecanismos {
   private readonly desde = new Map<string, { tipo: TipoAvisoMecanismo; ms: number }>();
   private readonly porUid: Map<Uid, InfoActuador>;
@@ -142,6 +157,8 @@ export class SeguidorMecanismos {
     private readonly info: InfoActuador[],
     /** Nombre de cada pieza del vehículo por uid (para las filas del banco). */
     private readonly nombres: Map<Uid, string> = new Map(),
+    /** El texto de cada aviso: el de la física (`textoDeAvisosFisica`). */
+    private readonly texto: TextoAvisoFisica = () => '',
   ) {
     this.porUid = new Map(info.map((i) => [i.uid, i]));
   }
@@ -201,11 +218,17 @@ export class SeguidorMecanismos {
     };
   }
 
-  /** `sin-fuerza` y `sin-energia` solo avisan cuando llevan `ESPERA_AVISO_MS` sin cambiar. */
+  /**
+   * `sin-fuerza` sale en cuanto la física lo dice: lo que la carga pide (`esfuerzoPedido`) pasa de lo que el actuador da (`esfuerzoMax`). Es el mismo criterio de
+   * `src/fisica/actuadores.ts`, así que HUD y física nunca discrepan. `sin-energia` se deduce de un actuador quieto que no empuja (la telemetría no trae la fracción
+   * de energía) y espera `ESPERA_AVISO_MS`: un mecanismo que arranca no está «sin energía».
+   */
   private avisoDe(info: InfoActuador, e: EstadoActuador, ahoraMs: number): AvisoMecanismo | null {
+    const pedido = e.esfuerzoPedido ?? (e as Partial<EstadoActuadorFisica>).pedido ?? 0;
+    const sinFuerza = pedido > e.esfuerzoMax * MARGEN_CARGA_FISICA;
     const detenido = !e.llego && Math.abs(e.velocidad) <= info.velocidadMax * FRACCION_DETENIDO;
     const sinEmpuje = Math.abs(e.esfuerzo) <= e.esfuerzoMax * FRACCION_SIN_EMPUJE;
-    const tipo: TipoAvisoMecanismo | null = !detenido ? null : sinEmpuje ? 'sin-energia' : Math.abs(e.esfuerzo) >= e.esfuerzoMax * 0.95 ? 'sin-fuerza' : null;
+    const tipo: TipoAvisoMecanismo | null = sinFuerza ? 'sin-fuerza' : detenido && sinEmpuje ? 'sin-energia' : null;
     const previo = this.desde.get(e.uid);
     if (!tipo) {
       this.desde.delete(e.uid);
@@ -213,28 +236,18 @@ export class SeguidorMecanismos {
     }
     const desde = previo && previo.tipo === tipo ? previo.ms : ahoraMs;
     this.desde.set(e.uid, { tipo, ms: desde });
-    if (ahoraMs - desde < ESPERA_AVISO_MS) return null;
-    if (tipo === 'sin-fuerza') {
-      return {
-        tipo,
-        uid: info.uid,
-        nombre: info.nombre,
-        nivel: 'rojo',
-        texto: `Sin fuerza: ${info.nombre} se queda en ${textoPos(info, e.posicion)} de ${textoPos(info, e.objetivo)} · usa ${formatear(Math.abs(e.esfuerzo), 0)} de ${formatear(e.esfuerzoMax, 0)} ${info.unidadEsfuerzo}`,
-        queLoMueve: QUE_MUEVE_MECANISMO[tipo],
-      };
-    }
+    if (tipo === 'sin-energia' && ahoraMs - desde < ESPERA_AVISO_MS) return null;
     return {
       tipo,
       uid: info.uid,
       nombre: info.nombre,
-      nivel: 'amarillo',
-      texto: `Sin energía: ${info.nombre} queda quieto en ${textoPos(info, e.posicion)}`,
+      nivel: tipo === 'sin-fuerza' ? 'rojo' : 'amarillo',
+      texto: this.texto(tipo === 'sin-fuerza' ? 'actuador-sin-fuerza' : 'actuador-sin-energia', info.uid, e),
       queLoMueve: QUE_MUEVE_MECANISMO[tipo],
     };
   }
 
-  /** Reposo o activo que piden más que el recorrido: la física los recorta, y el objetivo de ahora es el límite. */
+  /** Reposo o activo que piden más que el recorrido: la física los recorta (`objetivo-recortado`), y el objetivo de ahora es el límite. */
   private recorteDe(info: InfoActuador, e: EstadoActuador): AvisoMecanismo | null {
     for (const pedido of [info.activo, info.reposo]) {
       if (pedido >= info.recorrido[0] && pedido <= info.recorrido[1]) continue;
@@ -245,7 +258,7 @@ export class SeguidorMecanismos {
         uid: info.uid,
         nombre: info.nombre,
         nivel: 'amarillo',
-        texto: `Objetivo recortado: ${info.nombre} pedía ${textoPos(info, pedido)} y va a ${textoPos(info, limite)}`,
+        texto: this.texto('objetivo-recortado', info.uid, e),
         queLoMueve: QUE_MUEVE_MECANISMO['objetivo-recortado'],
       };
     }
