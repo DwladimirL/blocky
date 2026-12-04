@@ -20,7 +20,8 @@
     "tren": "node tests/e2e/tren.cjs",
     "panel": "node tests/e2e/panel.cjs",
     "camara": "node tests/e2e/camara.cjs",
-    "mcp:build": "vite build --config tools/mcp/vite.config.ts"
+    "mcp:build": "vite build --config tools/mcp/vite.config.ts",
+    "modelado": "node tests/e2e/modelado.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

@@ -13,6 +13,8 @@ import type { Poligono } from './csg';
 import { poligono, restar, solidoCaja, solidoCilindro, triangulos, volumenPoligonos } from './csg';
 import type { ColliderConvexo } from './forma';
 import { medidasForma, parametrosEfectivos, verticesTronco } from './forma';
+import type { P2 } from './triangular';
+import { triangularCara } from './triangular';
 
 /**
  * ¿La física arma ya los colliders convexos de las piezas esculpidas? Mientras sea `false`, el choque usa la caja que envuelve a la pieza
@@ -71,6 +73,7 @@ const CARAS_BASE = (() => {
 })();
 
 export const IDS_CARAS = CARAS_BASE.map((c) => c.id);
+const IDS_CARAS_BASE = new Set(IDS_CARAS);
 
 export interface CaraEsculpida {
   /** Id del punto de unión de la caja base que vive en esta cara (`x+`, `x-`, `y+`, `y-`, `z+`, `z-`). */
@@ -85,13 +88,21 @@ export interface Topologia {
   aristas: [string, string][];
   /** Ids de puntos sumados cuya arista no existe (archivo roto): se ignoran. */
   huerfanos: string[];
+  /** BL-MOD: puntos libres dentro de cada cara (id de cara → ids, en el orden en que se sumaron). */
+  interiores: Record<string, string[]>;
 }
 
 /** Reconstruye las caras: las de la caja base con cada punto sumado insertado en su arista, en el orden en que se sumaron. */
 export function topologiaDe(e: Esculpido): Topologia {
   const caras: CaraEsculpida[] = CARAS_BASE.map((c) => ({ id: c.id, ids: [...c.ciclo] }));
   const huerfanos: string[] = [];
+  const interiores: Record<string, string[]> = {};
   for (const p of e.puntos) {
+    if (p.cara !== undefined) {
+      if (p.arista || !IDS_CARAS_BASE.has(p.cara)) huerfanos.push(p.id);
+      else (interiores[p.cara] ??= []).push(p.id);
+      continue;
+    }
     if (!p.arista) continue;
     const [a, b] = p.arista;
     let puesto = false;
@@ -119,7 +130,7 @@ export function topologiaDe(e: Esculpido): Topologia {
       if (!vistas.has(k)) (vistas.add(k), aristas.push([x, y]));
     }
   }
-  return { caras, aristas, huerfanos };
+  return { caras, aristas, huerfanos, interiores };
 }
 
 // ——— De la forma paramétrica a la esculpida ———
@@ -284,6 +295,8 @@ export interface PiezaEsculpida {
   perdidos: string[];
   /** Cuánto queda libre de huecos de cada cara (0 a 1), por id de cara. */
   carasLibres: Record<string, number>;
+  /** BL-MOD: los triángulos de cada cara sin los huecos (marco local, frente hacia afuera): para tocar la superficie y apoyar a las vecinas. */
+  trisCara: Record<string, [Vec3, Vec3, Vec3][]>;
   /** La malla como geometría de three (normales planas, para el toon shading). */
   malla(): BufferGeometry;
   colliders(): ResultadoColliders;
@@ -322,6 +335,7 @@ function invalida(topologia: Topologia, motivo: string): PiezaEsculpida {
     puntosUnion: [],
     perdidos: [],
     carasLibres: {},
+    trisCara: {},
     malla: vacio,
     colliders: () => ({ modo: 'envolvente', convexos: [], aproximado: true, aviso: motivo }),
   };
@@ -394,13 +408,11 @@ function pedazos(puntos: Vec3[], dentro: (q: Vec3) => boolean, huecos: Hueco[]):
   return tamanos.filter((t) => t >= minimo).length;
 }
 
-/** Puntos de muestra de una cara (abanico desde su centro): 16 por triángulo. */
-function muestrasDeCara(c: Vec3, borde: Vec3[]): Vec3[] {
+/** Puntos de muestra de una cara (de sus triángulos; sin puntos libres, el abanico desde su centro): 16 por triángulo. */
+function muestrasDeCara(trisCara: [Vec3, Vec3, Vec3][]): Vec3[] {
   const m = 4;
   const r: Vec3[] = [];
-  for (let t = 0; t < borde.length; t++) {
-    const a = borde[t]!;
-    const b = borde[(t + 1) % borde.length]!;
+  for (const [c, a, b] of trisCara) {
     for (let i = 0; i < m; i++)
       for (let j = 0; j < m - i; j++) {
         for (const [u, v] of [[(i + 1 / 3) / m, (j + 1 / 3) / m], ...(i + j < m - 1 ? [[(i + 2 / 3) / m, (j + 2 / 3) / m]] : [])] as [number, number][]) {
@@ -409,6 +421,51 @@ function muestrasDeCara(c: Vec3, borde: Vec3[]): Vec3[] {
       }
   }
   return r;
+}
+
+/** Triangula una cara con puntos libres: se proyecta a su plano (normal de Newell) y se triangula en 2D. Los triángulos salen hacia afuera. */
+function trianguladaConLibres(borde: Vec3[], libres: Vec3[]): { tris: [Vec3, Vec3, Vec3][] } | { error: 'borde' | 'fuera'; indice: number } {
+  const n0 = newell(borde);
+  const ln = largo(n0);
+  if (ln < 1e-12) return { error: 'borde', indice: -1 };
+  const n = por(n0, 1 / ln);
+  const ayuda: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const u0 = cruz(ayuda, n);
+  const u = por(u0, 1 / largo(u0));
+  const v = cruz(n, u);
+  const todos = [...borde, ...libres];
+  const pts: P2[] = todos.map((p) => [dot(p, u), dot(p, v)]);
+  const r = triangularCara(pts, borde.map((_, i) => i), libres.map((_, i) => borde.length + i));
+  if ('error' in r) return r.error === 'fuera' ? { error: 'fuera', indice: r.punto - borde.length } : { error: 'borde', indice: -1 };
+  return { tris: r.tris.map(([a, b, c]) => [todos[a]!, todos[b]!, todos[c]!]) };
+}
+
+/** Dónde corta la recta que pasa por `c` con dirección `n` a unos triángulos (el corte más cercano a `c`); null si no los corta. */
+export function cortarCara(c: Vec3, n: Vec3, tris: readonly [Vec3, Vec3, Vec3][]): Vec3 | null {
+  let mejor: number | null = null;
+  for (const t of tris) {
+    const s = rayoTriangulo(c, n, t, true);
+    if (s !== null && (mejor === null || Math.abs(s) < Math.abs(mejor))) mejor = s;
+  }
+  return mejor === null ? null : suma(c, por(n, mejor));
+}
+
+/** Möller–Trumbore: el parámetro s del corte de origen + s·dir con el triángulo, o null. Con `doble`, también hacia atrás (s < 0). */
+export function rayoTriangulo(origen: Vec3, dir: Vec3, [a, b, c]: readonly [Vec3, Vec3, Vec3], doble = false): number | null {
+  const e1 = resta(b, a);
+  const e2 = resta(c, a);
+  const p = cruz(dir, e2);
+  const det = dot(e1, p);
+  if (Math.abs(det) < 1e-12) return null;
+  const inv = 1 / det;
+  const t = resta(origen, a);
+  const uu = dot(t, p) * inv;
+  if (uu < -1e-7 || uu > 1 + 1e-7) return null;
+  const q = cruz(t, e1);
+  const vv = dot(dir, q) * inv;
+  if (vv < -1e-7 || uu + vv > 1 + 1e-7) return null;
+  const s = dot(e2, q) * inv;
+  return doble || s >= 0 ? s : null;
 }
 
 /** De cuánto queda libre de huecos una cara que se pierde (menos que esto, el punto de unión se retira). */
@@ -437,9 +494,11 @@ function armar(def: DefinicionPieza, e: Esculpido): PiezaEsculpida {
   const pos = new Map(e.puntos.map((p) => [p.id, p.posicion]));
   if (e.puntos.some((p) => !p.posicion.every((x) => Number.isFinite(x)))) return invalida(topo, 'un punto tiene una posición que no es un número');
 
-  // Caras y triángulos (abanico desde el centro de cada cara).
+  // Caras y triángulos: abanico desde el centro de cada cara; una cara con puntos libres adentro (BL-MOD) se triangula con ellos.
   const centros: Record<string, Vec3> = {};
   const bordes: Record<string, Vec3[]> = {};
+  const trisCara: Record<string, [Vec3, Vec3, Vec3][]> = {};
+  const apoyos: Record<string, Vec3> = {};
   const tris: [Vec3, Vec3, Vec3][] = [];
   const caraDeTri: string[] = [];
   for (const cara of topo.caras) {
@@ -447,7 +506,22 @@ function armar(def: DefinicionPieza, e: Esculpido): PiezaEsculpida {
     const c = media(borde);
     centros[cara.id] = c;
     bordes[cara.id] = borde;
-    for (let i = 0; i < borde.length; i++) (tris.push([c, borde[i]!, borde[(i + 1) % borde.length]!]), caraDeTri.push(cara.id));
+    const libres = topo.interiores[cara.id] ?? [];
+    let propios: [Vec3, Vec3, Vec3][];
+    if (!libres.length) {
+      propios = borde.map((b, i) => [c, b, borde[(i + 1) % borde.length]!] as [Vec3, Vec3, Vec3]);
+      apoyos[cara.id] = c;
+    } else {
+      const r = trianguladaConLibres(borde, libres.map((id) => pos.get(id)!));
+      if ('error' in r) {
+        const id = r.error === 'fuera' ? libres[r.indice] : undefined;
+        return invalida(topo, id ? `el punto ${id} se salió de la cara ${nombreCara(cara.id)}: llévalo de vuelta hacia el centro de esa cara` : `la cara ${nombreCara(cara.id)} se dobló sobre sí misma: mueve menos sus esquinas`);
+      }
+      propios = r.tris;
+      apoyos[cara.id] = cortarCara(c, newell(borde), propios) ?? c;
+    }
+    trisCara[cara.id] = propios;
+    for (const t of propios) (tris.push(t), caraDeTri.push(cara.id));
   }
   const puntosControl = e.puntos.map((p) => p.posicion);
   // La forma tiene que ser una estrella: un punto K desde el que se ven todas las caras por afuera. Se prueban el promedio de los puntos y el
@@ -487,10 +561,10 @@ function armar(def: DefinicionPieza, e: Esculpido): PiezaEsculpida {
   const carasLibres: Record<string, number> = {};
   const reubicado = new Map<string, Vec3>();
   for (const cara of topo.caras) {
-    const muestras = muestrasDeCara(centros[cara.id]!, bordes[cara.id]!);
+    const muestras = muestrasDeCara(trisCara[cara.id]!);
     const libres = muestras.filter((q) => !e.huecos.some((h) => enHueco(h, q, 1e-4)));
     carasLibres[cara.id] = muestras.length ? libres.length / muestras.length : 1;
-    const c = centros[cara.id]!;
+    const c = apoyos[cara.id]!;
     if (e.huecos.some((h) => enHueco(h, c, 1e-4)) && libres.length) {
       // El centro quedó en el hueco: el punto se corre al lugar libre más cercano de la misma cara.
       reubicado.set(cara.id, libres.reduce((mejor, q) => (largo(resta(q, c)) < largo(resta(mejor, c)) ? q : mejor), libres[0]!));
@@ -509,7 +583,7 @@ function armar(def: DefinicionPieza, e: Esculpido): PiezaEsculpida {
     }
     const n = newell(bordes[pu.id]!);
     const l = largo(n) || 1;
-    const p = reubicado.get(pu.id) ?? centros[pu.id]!;
+    const p = reubicado.get(pu.id) ?? apoyos[pu.id]!;
     puntosUnion.push({ ...pu, posicion: [redondear(p[0]), redondear(p[1]), redondear(p[2])], normal: [redondear(n[0] / l, 1e5), redondear(n[1] / l, 1e5), redondear(n[2] / l, 1e5)] });
   }
 
@@ -526,6 +600,7 @@ function armar(def: DefinicionPieza, e: Esculpido): PiezaEsculpida {
     puntosUnion,
     perdidos,
     carasLibres,
+    trisCara,
     malla: () => {
       if (!memoMalla) {
         const g = new BufferGeometry();
@@ -538,7 +613,7 @@ function armar(def: DefinicionPieza, e: Esculpido): PiezaEsculpida {
       }
       return memoMalla.clone();
     },
-    colliders: () => (memoColliders ??= calcularColliders(e, topo, todosPuntos, bordes, centros, K)),
+    colliders: () => (memoColliders ??= calcularColliders(e, topo, todosPuntos, trisCara, K)),
   };
 }
 
@@ -558,16 +633,12 @@ function esConvexa(tris: [Vec3, Vec3, Vec3][], puntos: Vec3[]): boolean {
   return true;
 }
 
-function calcularColliders(e: Esculpido, topo: Topologia, puntos: Vec3[], bordes: Record<string, Vec3[]>, centros: Record<string, Vec3>, K: Vec3): ResultadoColliders {
+function calcularColliders(e: Esculpido, topo: Topologia, puntos: Vec3[], trisCara: Record<string, [Vec3, Vec3, Vec3][]>, K: Vec3): ResultadoColliders {
   const envolvente = (aviso: string): ResultadoColliders => ({ modo: 'envolvente', convexos: [{ vertices: soloCasco(depurar(puntos)) }], aproximado: true, aviso });
   // Convexos de la forma sin huecos: uno solo si la forma es convexa; si no, una pirámide por cara desde el centro de la forma.
-  const tris: [Vec3, Vec3, Vec3][] = [];
-  for (const cara of topo.caras) {
-    const b = bordes[cara.id]!;
-    for (let i = 0; i < b.length; i++) tris.push([centros[cara.id]!, b[i]!, b[(i + 1) % b.length]!]);
-  }
+  const tris = topo.caras.flatMap((c) => trisCara[c.id]!);
   const convexa = esConvexa(tris, puntos);
-  let partes: Vec3[][] = convexa ? [soloCasco(depurar(puntos))] : topo.caras.map((c) => soloCasco(depurar([K, centros[c.id]!, ...bordes[c.id]!])));
+  let partes: Vec3[][] = convexa ? [soloCasco(depurar(puntos))] : topo.caras.map((c) => soloCasco(depurar([K, ...trisCara[c.id]!.flat()])));
   for (const h of e.huecos) {
     const caja = cajaDeHueco(h);
     partes = partes.flatMap((p) => restarCaja(p, caja));
@@ -603,7 +674,7 @@ export function idNuevo(ids: string[], prefijo: string): string {
 }
 
 /** Suma un punto en el medio de una arista (par de ids de `topologiaDe(e).aristas`). null si la arista no existe o ya hay demasiados puntos. */
-export function conPuntoSumado(e: Esculpido, arista: [string, string]): { esculpido: Esculpido; id: string } | null {
+export function conPuntoSumado(e: Esculpido, arista: [string, string], posicion?: Vec3): { esculpido: Esculpido; id: string } | null {
   if (e.puntos.length >= MAX_PUNTOS_CONTROL) return null;
   const a = e.puntos.find((p) => p.id === arista[0]);
   const b = e.puntos.find((p) => p.id === arista[1]);
@@ -611,7 +682,15 @@ export function conPuntoSumado(e: Esculpido, arista: [string, string]): { esculp
   const topo = topologiaDe(e);
   if (!topo.aristas.some(([x, y]) => (x === a.id && y === b.id) || (x === b.id && y === a.id))) return null;
   const id = idNuevo(e.puntos.map((p) => p.id), 'p');
-  const punto: PuntoControl = { id, posicion: media([a.posicion, b.posicion]).map((x) => redondear(x)) as Vec3, arista: [a.id, b.id] };
+  const punto: PuntoControl = { id, posicion: (posicion ?? media([a.posicion, b.posicion])).map((x) => redondear(x)) as Vec3, arista: [a.id, b.id] };
+  return { esculpido: { ...e, puntos: [...e.puntos, punto] }, id };
+}
+
+/** BL-MOD: suma un punto libre dentro de una cara (`x+`…`z-`), en la posición dada (marco local). null si la cara no existe o ya hay demasiados puntos. */
+export function conPuntoEnCara(e: Esculpido, cara: string, posicion: Vec3): { esculpido: Esculpido; id: string } | null {
+  if (e.puntos.length >= MAX_PUNTOS_CONTROL || !IDS_CARAS_BASE.has(cara)) return null;
+  const id = idNuevo(e.puntos.map((p) => p.id), 'p');
+  const punto: PuntoControl = { id, posicion: posicion.map((x) => redondear(x)) as Vec3, cara };
   return { esculpido: { ...e, puntos: [...e.puntos, punto] }, id };
 }
 

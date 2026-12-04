@@ -3,7 +3,7 @@
 import { Box3, Quaternion, Vector3 } from 'three';
 import { esTelefono } from '../ui/clase-tamano';
 import type { CambioForma } from '../catalogo/parametricas/forma';
-import { PASO_LIBRE_M, PASO_PUNTO_M, textoChoque } from '../catalogo/parametricas/esculpido';
+import { construirEsculpido, PASO_LIBRE_M, PASO_PUNTO_M, textoChoque } from '../catalogo/parametricas/esculpido';
 import { esParametrica, parametrosEfectivos, parametrosPorDefecto, rangosDe } from '../catalogo/parametricas/forma';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { AccionesEntrada, BotonEntrada } from '../contratos/entrada';
@@ -26,8 +26,8 @@ import type { EstadoPanelMotor, MaterialElegido } from '../ui/panel-motor';
 import { material as materialDe } from '../catalogo/materiales';
 import type { Candidata } from './candidata';
 import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres } from './candidata';
-import { aristasConCentro, cambiarHueco, esculpidoActual, moverPunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto } from './esculpir';
-import type { ResultadoEsculpir } from './esculpir';
+import { aristasConCentro, cambiarHueco, esculpidoActual, lugarEnPieza, moverPunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
+import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
 import type { CambioConfig, CampoCilindro } from './motor';
 import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, PASO_RUEDA_M, rangoDeRueda, type CampoRueda } from './rueda';
@@ -132,6 +132,8 @@ export class Taller {
   private puntoSel: string | null = null;
   private huecoSel: string | null = null;
   private modoSumar = false;
+  /** BL-MOD: qué hacen las piezas unidas al esculpir. */
+  private vecinas: ModoVecinas = 'apoyar';
   private paso: Paso = 'grilla';
   /** Masa y volumen de antes del último gesto, para los ▲▼ del panel. */
   private referencia: { masaKg: number; volumenM3: number } | null = null;
@@ -189,6 +191,7 @@ export class Taller {
     this.panelEsc = new PanelEsculpir(escena.lienzo.parentElement ?? document.body, {
       elegirPaso: (p) => ((this.paso = p), this.sincronizarPanel()),
       alternarSumar: () => ((this.modoSumar = !this.modoSumar), this.sincronizarPanel()),
+      elegirVecinas: (v) => ((this.vecinas = v), this.sincronizarPanel()),
       elegirPunto: (id) => ((this.puntoSel = id), (this.modoSumar = false), this.sincronizarPanel()),
       empujarPunto: (eje, sentido) => this.empujarPunto(eje, sentido),
       quitarPunto: () => this.quitarPuntoElegido(),
@@ -1251,6 +1254,10 @@ export class Taller {
     return esTelefono();
   }
 
+  private opEsc(): { vecinas: ModoVecinas } {
+    return { vecinas: this.vecinas };
+  }
+
   private reiniciarEsculpir(): void {
     this.puntoSel = null;
     this.huecoSel = null;
@@ -1327,6 +1334,8 @@ export class Taller {
       puntos: [],
       puntoElegido: null,
       modoSumar: false,
+      vecinas: this.vecinas,
+      conVecinas: false,
       huecos: [],
       huecoElegido: null,
       esculpida: false,
@@ -1350,6 +1359,7 @@ export class Taller {
       puntos: esc.puntos.map((p) => ({ id: p.id, posicion: p.posicion, sumado: !!p.arista })),
       puntoElegido: this.puntoSel && esc.puntos.some((p) => p.id === this.puntoSel) ? this.puntoSel : null,
       modoSumar: this.modoSumar,
+      conVecinas: g.uniones.some((u) => u.a.pieza === e.p.uid || u.b.pieza === e.p.uid),
       huecos: esc.huecos,
       huecoElegido: this.huecoSel && esc.huecos.some((h) => h.id === this.huecoSel) ? this.huecoSel : null,
       esculpida: !!mostrada.esculpido,
@@ -1370,11 +1380,18 @@ export class Taller {
     };
     let mejor: { d: number; r: { tipo: 'punto'; id: string } | { tipo: 'marca'; arista: [string, string] } } | null = null;
     if (this.modoSumar) {
+      // BL-MOD: un rombo tapado por la propia pieza (del otro lado) no se toca.
+      const r = this.escena.rayoPantalla(x, y);
+      const hasta = this.tocarSuperficie(x, y)?.distancia ?? Infinity;
+      const visible = (m: Vec3) => Math.hypot(m[0] - r.origen[0], m[1] - r.origen[1], m[2] - r.origen[2]) <= hasta + 0.03;
+      // BL-MOD: el rombo del medio de una arista gana solo si se toca casi encima; si no, el toque suma el punto donde cae (sumarDondeToca).
       for (const a of aristasConCentro(esc)) {
-        const d = cerca(this.aMundo(e.p, a.centro));
-        if (d <= radio && (!mejor || d < mejor.d)) mejor = { d, r: { tipo: 'marca', arista: a.arista } };
+        const m = this.aMundo(e.p, a.centro);
+        const d = cerca(m);
+        if (d <= radio * 0.6 && visible(m) && (!mejor || d < mejor.d)) mejor = { d, r: { tipo: 'marca', arista: a.arista } };
       }
-      if (mejor) return mejor.r;
+      // Sumando, un toque sobre la pieza suma ahí (o elige el punto que esté a menos de 4 cm): no se toman los puntos por cercanía en pantalla.
+      return mejor?.r ?? null;
     }
     for (const pt of esc.puntos) {
       const d = cerca(this.aMundo(e.p, pt.posicion));
@@ -1387,7 +1404,10 @@ export class Taller {
     if (!this.activo || e.target !== this.escena.lienzo || !this.estaEsculpiendo() || this.arrastre) return;
     this.ultimoTipoPuntero = e.pointerType;
     const c = this.controlCerca(e.clientX, e.clientY, e.pointerType === 'mouse' ? 16 : 30);
-    if (!c) return;
+    if (!c) {
+      if (this.modoSumar && this.sumarDondeToca(e.clientX, e.clientY)) (e.stopPropagation(), e.preventDefault());
+      return;
+    }
     e.stopPropagation();
     e.preventDefault();
     this.escena.congelarReserva(true);
@@ -1435,7 +1455,7 @@ export class Taller {
     if (!bajo) return;
     const mundo: Vec3 = [bajo[0] + a.desfase[0], bajo[1] + a.desfase[1], bajo[2] + a.desfase[2]];
     const local = this.aLocal(pieza.p, mundo).map((v) => this.snap(v)) as Vec3;
-    this.previsualizarEscultura(moverPunto(a.base, this.def, pieza.p.uid, a.id, local), `Mover el punto ${a.id}`);
+    this.previsualizarEscultura(moverPunto(a.base, this.def, pieza.p.uid, a.id, local, this.opEsc()), `Mover el punto ${a.id}`);
   }
 
   private alSubirControl(e: PointerEvent): void {
@@ -1552,23 +1572,56 @@ export class Taller {
     const nuevo = (sentido > 0 ? Math.floor(k + 1e-9) + 1 : Math.ceil(k - 1e-9) - 1) * paso;
     const pos = [...pt.posicion] as Vec3;
     pos[eje] = Math.round(nuevo * 1e4) / 1e4;
-    this.gestoEscultura(`Mover el punto ${id}`, (g, uid) => moverPunto(g, this.def, uid, id, pos));
+    this.gestoEscultura(`Mover el punto ${id}`, (g, uid) => moverPunto(g, this.def, uid, id, pos, this.opEsc()));
+  }
+
+  /** BL-MOD: dónde toca la pieza elegida el rayo de la pantalla (marco local) y a qué distancia de la cámara (m). */
+  private tocarSuperficie(x: number, y: number): { lugar: LugarEnPieza; distancia: number } | null {
+    const e = this.piezaParaEsculpir();
+    const esc = this.esculpidoMostrado();
+    const d = e && this.def(e.p.tipo);
+    if (!e || !esc || !d) return null;
+    const forma = construirEsculpido(d, esc);
+    if (!forma.valido) return null;
+    const r = this.escena.rayoPantalla(x, y);
+    const origen = this.aLocal(e.p, r.origen);
+    const dir = new Vector3(...r.dir).applyQuaternion(cuaternionDe(e.p.rotacion).invert());
+    const lugar = lugarEnPieza(forma, esc, origen, [dir.x, dir.y, dir.z]);
+    if (!lugar) return null;
+    const golpe = lugar.posicion;
+    // La distancia del golpe real (no la del punto o la arista a la que se imanta) es la del rayo hasta la cara; basta la del lugar.
+    return { lugar, distancia: Math.hypot(golpe[0] - origen[0], golpe[1] - origen[1], golpe[2] - origen[2]) };
+  }
+
+  /** BL-MOD: con «Sumar punto», tocar la pieza suma un punto ahí (sobre la arista o libre en la cara). true si tocó la pieza. */
+  private sumarDondeToca(x: number, y: number): boolean {
+    const lugar = this.tocarSuperficie(x, y)?.lugar;
+    if (!lugar) return false;
+    if (lugar.tipo === 'punto') {
+      this.puntoSel = lugar.id;
+      this.modoSumar = false;
+      this.sincronizarPanel();
+      return true;
+    }
+    this.modoSumar = false;
+    this.gestoEscultura(lugar.tipo === 'arista' ? 'Sumar un punto en la arista' : 'Sumar un punto libre', (g, uid) => sumarPuntoEn(g, this.def, uid, lugar, this.opEsc()));
+    return true;
   }
 
   private sumarEnArista(arista: [string, string]): void {
     this.modoSumar = false;
-    this.gestoEscultura('Sumar un punto', (g, uid) => sumarPunto(g, this.def, uid, arista));
+    this.gestoEscultura('Sumar un punto', (g, uid) => sumarPunto(g, this.def, uid, arista, this.opEsc()));
   }
 
   private quitarPuntoElegido(): void {
     const id = this.puntoSel;
     if (!id) return;
     this.puntoSel = null;
-    this.gestoEscultura('Quitar un punto', (g, uid) => quitarPunto(g, this.def, uid, id));
+    this.gestoEscultura('Quitar un punto', (g, uid) => quitarPunto(g, this.def, uid, id, this.opEsc()));
   }
 
   private sumarHueco(tipo: 'caja' | 'cilindro'): void {
-    this.gestoEscultura(tipo === 'caja' ? 'Hueco de caja' : 'Hueco de cilindro', (g, uid) => ponerHueco(g, this.def, uid, tipo));
+    this.gestoEscultura(tipo === 'caja' ? 'Hueco de caja' : 'Hueco de cilindro', (g, uid) => ponerHueco(g, this.def, uid, tipo, 'z', this.opEsc()));
   }
 
   private huecoActual(): Hueco | null {
@@ -1598,14 +1651,14 @@ export class Taller {
   private cambiarHuecoElegido(c: Parameters<typeof cambiarHueco>[4]): void {
     const id = this.huecoSel;
     if (!id) return;
-    this.gestoEscultura('Mover o medir el hueco', (g, uid) => cambiarHueco(g, this.def, uid, id, c));
+    this.gestoEscultura('Mover o medir el hueco', (g, uid) => cambiarHueco(g, this.def, uid, id, c, this.opEsc()));
   }
 
   private quitarHuecoElegido(): void {
     const id = this.huecoSel;
     if (!id) return;
     this.huecoSel = null;
-    this.gestoEscultura('Quitar el hueco', (g, uid) => quitarHueco(g, this.def, uid, id));
+    this.gestoEscultura('Quitar el hueco', (g, uid) => quitarHueco(g, this.def, uid, id, this.opEsc()));
   }
 
   private restablecerEscultura(): void {
