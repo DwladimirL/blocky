@@ -28,7 +28,7 @@ export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
  * Cómo se unen dos piezas. `fija`: un solo cuerpo. `bisagra`: giran sobre un eje (unión revoluta). BL-MEC (campos añadidos): `corredera`, se deslizan a lo largo
  * de un eje dentro de un recorrido (unión prismática, guía lineal); `rotula`, giran libres alrededor de un punto (unión esférica). Ninguna lleva motor: lo da un actuador.
  */
-export type TipoUnion = 'fija' | 'bisagra' | 'corredera' | 'rotula' | 'engranaje' | 'correa';
+export type TipoUnion = 'fija' | 'bisagra' | 'corredera' | 'rotula' | 'engranaje' | 'correa' | 'leva';
 
 /** Las uniones móviles que se arman a mano con la herramienta «Unir» (BL-MEC). Un punto que admite `bisagra` admite también estas. */
 export const UNIONES_LIBRES: readonly TipoUnion[] = ['bisagra', 'corredera', 'rotula'];
@@ -38,8 +38,10 @@ export const UNIONES_LIBRES: readonly TipoUnion[] = ['bisagra', 'corredera', 'ro
  * `engranaje`: dos engranajes que se tocan (giran al revés) o un piñón y una cremallera (giro ↔ avance). `correa`: dos poleas o engranajes con una correa (giran igual).
  * Solo entre piezas con `acople`; no dependen de los puntos de unión.
  */
-export const UNIONES_ACOPLE: readonly TipoUnion[] = ['engranaje', 'correa'];
-export const esUnionAcople = (tipo: TipoUnion): boolean => tipo === 'engranaje' || tipo === 'correa';
+export const UNIONES_ACOPLE: readonly TipoUnion[] = ['engranaje', 'correa', 'leva'];
+/** Las que acoplan: engranaje, correa y (parte 3) `leva`, una leva que gira y empuja a un seguidor que desliza en su guía. */
+export type TipoAcople = 'engranaje' | 'correa' | 'leva';
+export const esUnionAcople = (tipo: TipoUnion): tipo is TipoAcople => tipo === 'engranaje' || tipo === 'correa' || tipo === 'leva';
 
 /** ¿Admite este punto ese tipo de unión? `corredera` y `rotula` entran donde entra `bisagra` (BL-MEC: no hace falta tocar el catálogo). */
 export function admiteUnion(tipos: readonly TipoUnion[], tipo: TipoUnion): boolean {
@@ -262,7 +264,9 @@ export const MODULO_ENGRANAJE_M = 0.025;
  * `parMaxNm`: el par que aguantan sus dientes; pasarse no la rompe (D-17): el acople patina hasta que la carga baja y después se pone al día.
  */
 export interface AcoplePieza {
-  clase: 'engranaje' | 'polea' | 'cremallera';
+  clase: 'engranaje' | 'polea' | 'cremallera' | 'leva';
+  /** Solo leva (BL-MEC parte 3): cuánto se corre su disco del eje de giro, en m, hacia su +X local. El seguidor sube y baja el doble. */
+  excentricidadM?: number;
   /** Solo engranaje. */
   dientes?: number;
   /** Polea: su radio. Engranaje: se deduce de los dientes (si viene, debe coincidir). Cremallera: no aplica. */
@@ -306,7 +310,7 @@ export interface DefinicionPieza {
 
 /** El radio primitivo de una pieza con acople, en m (null en una cremallera o sin acople). */
 export function radioAcopleM(a: AcoplePieza | undefined): number | null {
-  if (!a || a.clase === 'cremallera') return null;
+  if (!a || a.clase === 'cremallera' || a.clase === 'leva') return null;
   if (a.clase === 'engranaje') return ((a.dientes ?? 0) * MODULO_ENGRANAJE_M) / 2;
   return a.radioM ?? null;
 }
@@ -356,6 +360,9 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
     if (!(Number.isFinite(a.parMaxNm) && a.parMaxNm > 0)) errores.push('el par máximo del acople no es positivo');
     if (a.clase === 'engranaje' && !(Number.isInteger(a.dientes) && a.dientes! >= 6)) errores.push('un engranaje necesita 6 dientes o más');
     if (a.clase === 'polea' && !(Number.isFinite(a.radioM) && a.radioM! > 0)) errores.push('una polea necesita su radio');
+    if (a.clase === 'leva' && !(Number.isFinite(a.excentricidadM) && a.excentricidadM! > 0 && Number.isFinite(a.radioM) && a.radioM! > a.excentricidadM!)) {
+      errores.push('una leva necesita su excentricidad y un radio mayor que ella');
+    }
   }
   if (p.categoria === 'camara' && !p.camara) errores.push('una pieza cámara necesita su `camara` (campo de visión)');
   if (p.camara && !(Number.isFinite(p.camara.campoVisionGrados) && p.camara.campoVisionGrados >= 10 && p.camara.campoVisionGrados <= 150)) {

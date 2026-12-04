@@ -581,7 +581,7 @@ export class SimulacionVehiculo {
     const entradas: EntradaAcople[] = [];
     for (const u of this.grafo.uniones) {
       if (!esUnionAcople(u.tipo)) continue;
-      const r = relacionAcople(this.grafo, this.def, u.a.pieza, u.b.pieza, u.tipo as 'engranaje' | 'correa');
+      const r = relacionAcople(this.grafo, this.def, u.a.pieza, u.b.pieza, u.tipo);
       if (!r.ok) continue;
       const ejeDe = (uid: Uid, ejePieza: Vector3, desliza: boolean): EjeAcople | null => {
         const c = this.cuerpoDePieza.get(uid);
@@ -605,8 +605,9 @@ export class SimulacionVehiculo {
       const a = ejeDe(u.a.pieza, r.ejeA, r.deslizaA);
       const b = ejeDe(u.b.pieza, r.ejeB, r.deslizaB);
       if (!a || !b) continue;
-      const esfuerzoMaxB = Math.min(r.parMaxB, r.parMaxA / Math.abs(r.relacion));
-      entradas.push({ uid: u.uid, a, b, relacion: r.relacion, esfuerzoMaxB });
+      // Con leva, la fuerza sobre el seguidor la limita el par de la leva sobre su excentricidad.
+      const esfuerzoMaxB = r.perfil ? r.parMaxA / Math.max(0.01, Math.abs(r.perfil.amplitudM)) : Math.min(r.parMaxB, r.parMaxA / Math.abs(r.relacion));
+      entradas.push({ uid: u.uid, a, b, relacion: r.relacion, esfuerzoMaxB, ...(r.perfil ? { perfil: r.perfil } : {}) });
     }
     return entradas.length > 0 ? new Acoples(entradas) : null;
   }

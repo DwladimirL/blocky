@@ -25,6 +25,8 @@ export interface EntradaAcople {
   relacion: number;
   /** El esfuerzo máximo del acople del lado de b (N·m si gira, N si desliza). */
   esfuerzoMaxB: number;
+  /** Solo leva (parte 3): b va a `amplitudM · (cos(θa + fase) − cos fase)`; la relación de cada paso es su derivada. */
+  perfil?: { amplitudM: number; fase: number };
 }
 
 /** Fracción del error de posición que se corrige en cada paso. */
@@ -90,6 +92,7 @@ interface Acople {
   b: Medidor;
   relacion: number;
   esfuerzoMaxB: number;
+  perfil?: { amplitudM: number; fase: number };
   /** Posición de cada lado al empezar (siempre 0: los cuerpos nacen juntos; se guarda por si un día no). */
   ceroA: number;
   ceroB: number;
@@ -106,7 +109,7 @@ export class Acoples {
     this.items = entradas.map((e) => {
       const a = new Medidor(e.a);
       const b = new Medidor(e.b);
-      return { uid: e.uid, a, b, relacion: e.relacion, esfuerzoMaxB: e.esfuerzoMaxB, ceroA: a.posicion(), ceroB: b.posicion(), error: 0, impulso: 0 };
+      return { uid: e.uid, a, b, relacion: e.relacion, esfuerzoMaxB: e.esfuerzoMaxB, ...(e.perfil ? { perfil: e.perfil } : {}), ceroA: a.posicion(), ceroB: b.posicion(), error: 0, impulso: 0 };
     });
   }
 
@@ -117,6 +120,9 @@ export class Acoples {
   /** Aplica los impulsos del paso (antes de `world.step()`). */
   aplicar(dt: number): void {
     for (const it of this.items) {
+      // Con perfil (leva), la relación cambia con el giro: es la pendiente del perfil donde está ahora la leva.
+      const thetaA = it.a.posicion() - it.ceroA;
+      if (it.perfil) it.relacion = -it.perfil.amplitudM * Math.sin(thetaA + it.perfil.fase);
       const filas = [...it.b.filas(1), ...it.a.filas(-it.relacion)];
       // Junta las filas de un mismo cuerpo (dos engranajes en el mismo soporte) y quita las de cuerpos que no se mueven.
       const porCuerpo = new Map<number, Fila>();
@@ -138,7 +144,8 @@ export class Acoples {
         k += f.lin.x * f.lin.x * im.x + f.lin.y * f.lin.y * im.y + f.lin.z * f.lin.z * im.z + w.dot(Iw);
       }
       if (!(k > 1e-12)) continue;
-      it.error = it.b.posicion() - it.ceroB - it.relacion * (it.a.posicion() - it.ceroA);
+      const objetivoB = it.perfil ? it.perfil.amplitudM * (Math.cos(thetaA + it.perfil.fase) - Math.cos(it.perfil.fase)) : it.relacion * thetaA;
+      it.error = it.b.posicion() - it.ceroB - objetivoB;
       const max = it.esfuerzoMaxB * dt;
       const lambda = Math.max(-max, Math.min(max, -(vel + (BAUMGARTE / dt) * it.error) / k));
       it.impulso = lambda;

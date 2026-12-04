@@ -25,6 +25,7 @@ import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorV
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
 import { ModeloVehiculo } from './vehiculo/modelo';
+import { bielaManivela, ID_EJEMPLO_BIELA } from './editor/ejemplos-mecanismos';
 import { puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
 
@@ -127,7 +128,12 @@ async function arrancar(): Promise<void> {
   taller.refrescar();
   // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
   const camaraUI = new CamaraTallerUI(raiz, (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'), escena.zonaReservada);
+  // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
+  if (new URLSearchParams(location.search).get('ejemplo') === ID_EJEMPLO_BIELA) {
+    modelo.reemplazar(bielaManivela(def));
+    taller.refrescar();
+  }
   ui.habilitarDeshacer(false, false);
   ui.fijarModo('taller');
 

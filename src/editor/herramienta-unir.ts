@@ -83,7 +83,8 @@ export class HerramientaUnir {
     // BL-MEC parte 2: dos piezas con acople se acoplan (engranaje, o correa si una es polea) en vez de unirse por un punto.
     const acopleA = def(grafo.piezas.find((x) => x.uid === this.a!.uid)?.tipo ?? '')?.acople;
     const acopleB = d.acople;
-    if (acopleA && acopleB && (!previa || previa.tipo === 'fija')) this.tipo = acopleA.clase === 'polea' || acopleB.clase === 'polea' ? 'correa' : 'engranaje';
+    if (acopleA?.clase === 'leva' && (!previa || previa.tipo === 'fija')) this.tipo = 'leva';
+    else if (acopleA && acopleB && (!previa || previa.tipo === 'fija')) this.tipo = acopleA.clase === 'polea' || acopleB.clase === 'polea' ? 'correa' : 'engranaje';
     if (previa && previa.tipo !== 'fija') {
       // Ya estaban unidas con movimiento: se parte de esa unión (su giro, su eje y su recorrido), no del punto tocado.
       if (previa.ancla) this.a = { ...this.a, ancla: [...previa.ancla], agujero: false };
