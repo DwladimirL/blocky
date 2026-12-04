@@ -1,0 +1,23 @@
+/* BL-VR-4: botones de la cámara del taller. Colores y medidas de src/estilo/tokens.css. */
+.bl-camara-taller { position: absolute; display: flex; align-items: flex-start; gap: var(--space-2); z-index: var(--z-hud); pointer-events: none; }
+.bl-camara-taller[hidden] { display: none; }
+.bl-camara-taller > * { pointer-events: auto; }
+.bl-camara-taller__columna { display: flex; flex-direction: column; gap: var(--space-1); }
+.bl-camara-taller__boton { padding: 0; font-size: var(--bl-texto-grande); line-height: 1; box-shadow: var(--bl-sombra); }
+.bl-camara-taller__vistas { font-size: var(--bl-texto-chico); font-weight: 700; }
+.bl-camara-taller[data-vista]:not([data-vista="libre"]) .bl-camara-taller__vistas { background: var(--bl-color-acento); color: var(--bl-color-acento-texto); border-color: transparent; }
+.bl-camara-taller__hoja {
+  background: var(--bl-color-panel-solido); border: 1px solid var(--bl-color-borde); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra);
+  padding: var(--space-3); width: min(300px, calc(100vw - var(--bl-toque-min) - 3 * var(--space-3))); max-height: 70vh; overflow-y: auto;
+}
+.bl-camara-taller__hoja[hidden] { display: none; }
+.bl-camara-taller__titulo { margin: var(--space-2) 0 var(--space-1); font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); text-transform: uppercase; letter-spacing: 0.04em; }
+.bl-camara-taller__titulo:first-child { margin-top: 0; }
+.bl-camara-taller__cubo { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, auto); gap: var(--space-1); }
+.bl-camara-taller__cubo .bl-boton, .bl-camara-taller__ancho { padding: 0 var(--space-1); font-size: var(--bl-texto-chico); }
+.bl-camara-taller__ancho { width: 100%; margin-top: var(--space-1); }
+.bl-camara-taller [aria-pressed="true"] { background: var(--bl-color-acento); color: var(--bl-color-acento-texto); border-color: transparent; font-weight: 600; }
+.bl-camara-taller kbd { font: inherit; font-size: 0.85em; opacity: 0.7; }
+.bl-camara-taller__nota { margin: 0 0 var(--space-1); font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); }
+.bl-camara-taller__fila { display: flex; gap: var(--space-1); }
+.bl-camara-taller__fila .bl-boton { flex: 1; padding: 0 var(--space-1); font-size: var(--bl-texto-chico); }

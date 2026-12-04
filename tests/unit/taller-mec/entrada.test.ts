@@ -43,10 +43,13 @@ describe('teclas de los grupos y de la cámara', () => {
     expect(avisos).toEqual(['camaraSiguiente', 'camaraSiguiente']);
   });
 
-  it('las teclas de grupo y C no hacen nada en el taller (allí son de otras cosas o de ninguna)', () => {
+  it('las teclas de grupo y C no mueven grupos en el taller (allí 1 a 6 son las vistas exactas de BL-VR-4)', () => {
     const e = new EstadoEntrada();
-    expect(e.procesarTecla('Digit1', true)).toBe(false);
-    expect(e.leer(1).botones.grupo1).toBe(false);
+    e.procesarTecla('Digit1', true);
+    const a = e.leer(1);
+    expect(a.botones.grupo1).toBe(false);
+    expect(a.pulsados.vistaFrente).toBe(true);
+    expect(e.procesarTecla('KeyC', true)).toBe(false);
   });
 });
 

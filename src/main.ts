@@ -22,6 +22,7 @@ import { calcularHojaCarro } from './stats/carro';
 import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
+import { CamaraTallerUI } from './ui/camara-taller';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
@@ -123,6 +124,8 @@ async function arrancar(): Promise<void> {
     alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
   });
   taller.refrescar();
+  // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
+  const camaraUI = new CamaraTallerUI(raiz, (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'), escena.zonaReservada);
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
   ui.habilitarDeshacer(false, false);
   ui.fijarModo('taller');
@@ -157,6 +160,7 @@ async function arrancar(): Promise<void> {
     vuelo ??= crearSeguidorAvisos(g, def);
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
+    camaraUI.mostrar(false);
     tactil.mostrar(esTactil());
     lienzo.focus();
   }
@@ -174,6 +178,7 @@ async function arrancar(): Promise<void> {
     tactil.mostrar(false);
     escena.fijarCielo(escenario.franjasAltitud[0]!.colorCielo);
     ui.fijarModo('taller');
+    camaraUI.mostrar(true);
     taller.activar(true);
     taller.refrescar();
     mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def)));

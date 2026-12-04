@@ -1,6 +1,6 @@
 // Nodo `editor-construccion`: el taller. Coloca, quita, cablea y deshace sobre el grafo de `modelo-vehiculo`,
 // con la pieza candidata bajo el cursor o el dedo. En táctil, un toque corto no se confunde con girar la cámara.
-import { Quaternion, Vector3 } from 'three';
+import { Box3, Quaternion, Vector3 } from 'three';
 import { esTelefono } from '../ui/clase-tamano';
 import type { CambioForma } from '../catalogo/parametricas/forma';
 import { PASO_LIBRE_M, PASO_PUNTO_M, textoChoque } from '../catalogo/parametricas/esculpido';
@@ -47,8 +47,14 @@ import { unidadLogicaDeActuador } from '../contratos/logica';
 import { nombresDePiezas } from '../contratos/nombres';
 import { HerramientaUnir } from './herramienta-unir';
 import { PanelUnir } from '../ui/panel-unir';
+import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
+import { girarFrente, textoFrente, type SentidoFrente } from './frente';
+import { BOTONES_VISTA } from '../contratos/entrada';
+import type { IdVista } from '../render/vistas-taller';
+import { cajaPieza, cajaVehiculo } from '../vehiculo/geometria';
 
-export type Herramienta = { tipo: 'pieza'; id: string } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | null;
+/** `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. `unir` (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas. */
+export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | null;
 
 export interface VistaPrevia {
   titulo: string;
@@ -75,6 +81,9 @@ export interface OyentesTaller {
 }
 
 const ACCION_DE_EJE: Record<EjeGiro, BotonEntrada> = { x: 'rotarX', y: 'rotarY', z: 'rotarZ' };
+
+/** El botón de cada vista exacta (BL-VR-4), en el orden de `BOTONES_VISTA`. */
+const VISTA_DE_BOTON: readonly IdVista[] = ['frente', 'atras', 'izquierda', 'derecha', 'arriba', 'abajo'];
 
 const MOVIMIENTO_TOQUE_PX = 8;
 const DURACION_TOQUE_MS = 350;
@@ -132,6 +141,10 @@ export class Taller {
   private abajo: { x: number; y: number; t: number; id: number } | null = null;
   private punteros = new Set<number>();
   private versionGrafo = 0;
+  /** La pieza copiada con Ctrl+C o «Copiar» (BL-VR-4); se pega como candidata. */
+  private portapapeles: PiezaCopiada | null = null;
+  /** Dónde estuvo el cursor del ratón la última vez, para copiar o enfocar la pieza que está debajo sin elegirla. */
+  private ultimoCursor: { x: number; y: number } | null = null;
   private firmaEscena = '';
   private firmaPuntos = '';
 
@@ -341,6 +354,7 @@ export class Taller {
 
   private alMover(e: PointerEvent): void {
     this.ultimoTipoPuntero = e.pointerType;
+    if (e.pointerType === 'mouse') this.ultimoCursor = { x: e.clientX, y: e.clientY };
     if (!this.activo || e.pointerType !== 'mouse' || this.punteros.size > 0) return;
     this.apuntar(e.clientX, e.clientY);
   }
@@ -417,12 +431,12 @@ export class Taller {
       if (p) {
         const libres = puntosLibres(g, this.def);
         this.indicePunto = libres.findIndex((q) => q.pieza === p.pieza && q.id === p.id);
-        c = candidataEnPunto(g, this.def, h.id, p, this.giroCandidata);
+        c = candidataEnPunto(g, this.def, h.id, p, this.giroCandidata, h.copia?.extras);
       }
     } else if (g.piezas.length === 0) {
       const s = this.escena.raycastSuelo(x, y);
       this.ultimoApunte = { impacto: null, suelo: s };
-      if (s) c = candidataEnSuelo(g, this.def, h.id, s, this.giroCandidata);
+      if (s) c = candidataEnSuelo(g, this.def, h.id, s, this.giroCandidata, h.copia?.extras);
     }
     this.fijarCandidata(c);
   }
@@ -430,7 +444,7 @@ export class Taller {
   private candidataLibreAhora(tipo: string): Candidata | null {
     const a = this.ultimoApunte;
     if (!a) return null;
-    return candidataLibre(this.modelo.grafo, this.def, tipo, this.giroCandidata, a.impacto, a.suelo);
+    return candidataLibre(this.modelo.grafo, this.def, tipo, this.giroCandidata, a.impacto, a.suelo, this.extrasCopia());
   }
 
   private fijarCandidata(c: Candidata | null): void {
@@ -446,7 +460,7 @@ export class Taller {
     this.escena.mostrarFantasma(c.pieza, this.def(c.pieza.tipo), c.valida);
     const g = this.modelo.grafo;
     const v: VistaPrevia = {
-      titulo: `Colocar ${this.def(c.pieza.tipo)?.nombre ?? c.pieza.tipo}`,
+      titulo: `${this.herramienta?.tipo === 'pieza' && this.herramienta.copia ? 'Pegar' : 'Colocar'} ${this.def(c.pieza.tipo)?.nombre ?? c.pieza.tipo}`,
       diferencia: diferenciaGrafos(g, grafoCon(g, c), this.def),
       valida: c.valida,
       pideConfirmar: this.ultimoTipoPuntero !== 'mouse',
@@ -564,6 +578,17 @@ export class Taller {
   procesar(a: AccionesEntrada, dt: number): void {
     if (!this.activo) return;
     this.escena.girarOrbita(a.ejes.camaraX, a.ejes.camaraY, dt);
+    // BL-VR-4: cámara, vistas exactas, copiar y pegar, y el frente del vehículo.
+    if (a.pulsados.enfocar) this.enfocar();
+    if (a.pulsados.verTodo) this.verTodo();
+    const vista = BOTONES_VISTA.findIndex((b) => a.pulsados[b]);
+    if (vista >= 0) this.ponerVista(VISTA_DE_BOTON[vista]!);
+    if (a.pulsados.vistaLibre) this.escena.verVistaLibre();
+    if (a.pulsados.copiar) this.copiar();
+    if (a.pulsados.pegar) this.pegar();
+    if (a.pulsados.duplicar) this.duplicar();
+    if (a.pulsados.frenteIzquierda) this.girarFrente(-90);
+    if (a.pulsados.frenteDerecha) this.girarFrente(90);
     if (a.pulsados.deshacer) this.modelo.deshacer();
     if (a.pulsados.rehacer) this.modelo.rehacer();
     const tipo = this.herramienta?.tipo;
@@ -589,7 +614,7 @@ export class Taller {
     const libres = this.libresOrdenados();
     if (libres.length === 0) {
       if (this.modelo.vista.piezas.length === 0) {
-        this.fijarCandidata(candidataEnSuelo(this.modelo.grafo, this.def, h.id, { x: 0, y: 0, z: 0 } as Vector3));
+        this.fijarCandidata(candidataEnSuelo(this.modelo.grafo, this.def, h.id, { x: 0, y: 0, z: 0 } as Vector3, [0, 0, 0], h.copia?.extras));
       }
       return;
     }
@@ -603,7 +628,7 @@ export class Taller {
     const libres = this.libresOrdenados();
     const p = libres[this.indicePunto];
     if (!p) return;
-    this.fijarCandidata(candidataEnPunto(this.modelo.grafo, this.def, h.id, p, this.giroCandidata));
+    this.fijarCandidata(candidataEnPunto(this.modelo.grafo, this.def, h.id, p, this.giroCandidata, h.copia?.extras));
   }
 
   // ——— Giro, colocar libre, forma y soldar ———
@@ -633,7 +658,7 @@ export class Taller {
       if (this.libre) this.fijarCandidata(this.candidataLibreAhora(h.id));
       else if (this.candidata?.objetivo) this.recalcularEnPunto();
       else if (this.ultimoApunte?.suelo && this.modelo.vista.piezas.length === 0) {
-        this.fijarCandidata(candidataEnSuelo(this.modelo.grafo, this.def, h.id, this.ultimoApunte.suelo, this.giroCandidata));
+        this.fijarCandidata(candidataEnSuelo(this.modelo.grafo, this.def, h.id, this.ultimoApunte.suelo, this.giroCandidata, h.copia?.extras));
       }
       this.sincronizarPanel();
       return;
@@ -659,6 +684,97 @@ export class Taller {
     this.refrescar();
     this.sincronizarPanel();
     this.vistaPreviaSoldar();
+    // BL-VR-4: el centro de la vista se corre a lo elegido (sin acercar): la cámara gira alrededor de la pieza con que se trabaja.
+    if (imp) this.escena.enfocar(this.cajaDe(this.seleccion), false);
+  }
+
+  // ——— Cámara, vistas, copiar y frente (BL-VR-4) ———
+
+  /** La caja de esas piezas en el marco del vehículo (vacía si no hay ninguna). */
+  private cajaDe(uids: readonly Uid[]): Box3 {
+    const caja = new Box3();
+    for (const uid of uids) {
+      const p = this.modelo.vista.piezas.find((x) => x.uid === uid);
+      const d = p && this.def(p.tipo);
+      if (p && d) caja.union(cajaPieza(d, p as PiezaColocada));
+    }
+    return caja;
+  }
+
+  /** La pieza con que se trabaja: la elegida, o la que está bajo el cursor del ratón. */
+  private piezaEnFoco(): Uid | null {
+    if (this.seleccion.length) return this.seleccion[0]!;
+    if (this.ultimoCursor && this.ultimoTipoPuntero === 'mouse') return this.escena.raycastPiezas(this.ultimoCursor.x, this.ultimoCursor.y)?.pieza ?? null;
+    return null;
+  }
+
+  /** Lo que se enfoca: la selección, la pieza bajo el cursor o, sin nada, el vehículo entero. */
+  private cajaEnFoco(): Box3 {
+    const uids = this.seleccion.length ? this.seleccion : [this.piezaEnFoco()].filter((u): u is Uid => !!u);
+    const caja = this.cajaDe(uids);
+    return caja.isEmpty() ? cajaVehiculo(this.modelo.vista as GrafoVehiculo, this.def) : caja;
+  }
+
+  /** F: acerca la cámara y la centra en lo que se trabaja (frame selected). */
+  enfocar(): void {
+    const caja = this.cajaEnFoco();
+    if (caja.isEmpty()) return this.oyentes.alAviso('No hay nada que enfocar todavía.');
+    this.escena.enfocar(caja, true);
+  }
+
+  /** Inicio: encuadra el vehículo entero. */
+  verTodo(): void {
+    const caja = cajaVehiculo(this.modelo.vista as GrafoVehiculo, this.def);
+    if (caja.isEmpty()) return;
+    this.escena.enfocar(caja, true);
+  }
+
+  /** Una vista exacta, centrada en las piezas elegidas o, sin elegir nada, en todo el vehículo (la pieza bajo el cursor no cuenta: la vista es para ver el conjunto). */
+  ponerVista(id: IdVista): void {
+    const elegidas = this.cajaDe(this.seleccion);
+    this.escena.ponerVista(id, elegidas.isEmpty() ? cajaVehiculo(this.modelo.vista as GrafoVehiculo, this.def) : elegidas);
+  }
+
+  /** Ctrl+C: copia la pieza elegida o la que está bajo el cursor. */
+  copiar(): boolean {
+    const r = copiarPieza(this.modelo.vista as GrafoVehiculo, this.def, this.piezaEnFoco());
+    if (!r.ok) {
+      this.oyentes.alAviso(`No se copió: ${r.motivo}.`);
+      return false;
+    }
+    this.portapapeles = r.copia;
+    this.oyentes.alAviso(`${textoCopia(r.copia)}. Ctrl+V la pega: engánchala a un punto de unión.`);
+    return true;
+  }
+
+  /** Ctrl+V: la copia queda como candidata, con su forma y ajustes; se coloca como cualquier pieza (clic, o «Colocar» en táctil). */
+  pegar(): void {
+    const c = this.portapapeles;
+    if (!c) return this.oyentes.alAviso('No hay nada copiado: elige una pieza y usa Ctrl+C (o «Copiar»).');
+    if (!this.def(c.tipo)) return this.oyentes.alAviso('La pieza copiada ya no está en el catálogo.');
+    this.elegir({ tipo: 'pieza', id: c.tipo, copia: c });
+    if (this.libre) this.giroCandidata = [...c.rotacion];
+    if (this.ultimoCursor && this.ultimoTipoPuntero === 'mouse') this.apuntar(this.ultimoCursor.x, this.ultimoCursor.y);
+  }
+
+  /** Ctrl+D: copiar y pegar de una vez. */
+  duplicar(): void {
+    if (this.copiar()) this.pegar();
+  }
+
+  private extrasCopia() {
+    const h = this.herramienta;
+    return h?.tipo === 'pieza' ? h.copia?.extras : undefined;
+  }
+
+  /** Gira el vehículo 90° para que su lado izquierdo (−90) o derecho (+90) quede de frente (+Z). Se deshace con Ctrl+Z. */
+  girarFrente(sentido: SentidoFrente): void {
+    const r = girarFrente(this.modelo.grafo, this.def, sentido);
+    if (!r.ok) return this.oyentes.alAviso(`No se giró: ${r.motivo}.`);
+    this.limpiarCandidata();
+    this.modelo.aplicarCambio(r.grafo);
+    this.escena.centrarOrbita(r.grafo, this.def);
+    this.oyentes.alAviso(textoFrente(sentido));
   }
 
   private piezaElegida() {
