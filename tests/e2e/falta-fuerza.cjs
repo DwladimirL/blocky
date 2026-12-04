@@ -78,7 +78,7 @@ async function leerAviso(page) {
     if (!enBanda) return visible(hud) ? { texto: hud.textContent, pedidoNm: Number(hud.dataset.pedidoNm), disponibleNm: Number(hud.dataset.disponibleNm), mueve: hud.dataset.mueve, dosVeces: false } : null;
     const m = /necesitas ([\d.]+) N·m, tienes ([\d.]+) N·m/.exec(resumen.textContent);
     const n = (s) => Number(s.replace(/\./g, ''));
-    return { texto: resumen.textContent.trim().replace(/ en las ruedas$/, ''), pedidoNm: m ? n(m[1]) : NaN, disponibleNm: m ? n(m[2]) : NaN, mueve: banda.dataset.mueve, dosVeces: visible(hud) };
+    return { texto: resumen.textContent.trim().replace(/ \((≈ )?[\d.]+ %\)$/, '').replace(/ en las ruedas$/, ''), pedidoNm: m ? n(m[1]) : NaN, disponibleNm: m ? n(m[2]) : NaN, mueve: banda.dataset.mueve, dosVeces: visible(hud) };
   }, AVISO);
 }
 
