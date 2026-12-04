@@ -1,0 +1,121 @@
+// Nodo `interfaz-informacion` (BL-VR-4): los botones de la cámara del taller, para toque y ratón (las teclas hacen lo mismo).
+// Una columna en la esquina de arriba a la izquierda de la zona libre: Enfocar (F), Todo (Inicio), Vistas y Duplicar (Ctrl+D).
+// «Vistas» abre una hoja chica con las seis vistas exactas, la vista libre, el frente del vehículo y copiar/pegar.
+// Cada botón pasa por las acciones abstractas de `entrada-controles` (`pulsar`): ningún botón mueve la cámara por su cuenta.
+import './camara-taller.css';
+import type { BotonEntrada } from '../contratos/entrada';
+import { EVENTO_VISTA_TALLER, VISTAS, type DetalleVistaTaller, type IdVista } from '../render/vistas-taller';
+import { claseTamano, esTelefonoClase } from './clase-tamano';
+import { EVENTO_ZONA_LIBRE, type Reserva } from './zona-libre';
+
+const BOTON_DE_VISTA: Record<IdVista, BotonEntrada> = {
+  frente: 'vistaFrente',
+  atras: 'vistaAtras',
+  izquierda: 'vistaIzquierda',
+  derecha: 'vistaDerecha',
+  arriba: 'vistaArriba',
+  abajo: 'vistaAbajo',
+};
+
+/** Dónde va cada vista en la cuadrícula de 3 × 3 (fila, columna), como un cubo de vistas desplegado: arriba y abajo en la columna del medio. */
+const LUGAR: Record<IdVista, [number, number]> = { arriba: [1, 2], izquierda: [2, 1], frente: [2, 2], derecha: [2, 3], abajo: [3, 2], atras: [3, 3] };
+
+/** El rótulo del botón «Vistas»: «3D» en la vista libre, el nombre de la vista exacta si hay una. */
+export function rotuloVista(vista: IdVista | null): string {
+  return vista ? VISTAS.find((v) => v.id === vista)!.nombre : '3D';
+}
+
+/** Dónde poner la columna: dentro de la zona libre, a `margen` px de su esquina de arriba a la izquierda. */
+export function lugarColumna(r: Reserva, margen = 8): { izquierda: number; arriba: number } {
+  return { izquierda: Math.round(r.izquierda + margen), arriba: Math.round(r.arriba + margen) };
+}
+
+export class CamaraTallerUI {
+  private readonly raiz: HTMLElement;
+  private readonly hoja: HTMLElement;
+  private readonly botonVistas: HTMLButtonElement;
+
+  constructor(
+    contenedor: HTMLElement,
+    private readonly pulsar: (b: BotonEntrada) => void,
+    reservaInicial: Reserva,
+  ) {
+    this.raiz = document.createElement('div');
+    this.raiz.className = 'bl-camara-taller';
+    this.raiz.dataset.prueba = 'camara-taller';
+    this.raiz.setAttribute('role', 'toolbar');
+    this.raiz.setAttribute('aria-label', 'Cámara del taller');
+    const vistas = VISTAS.map((v) => {
+      const [f, c] = LUGAR[v.id];
+      return `<button type="button" class="bl-boton bl-camara-taller__vista" style="grid-row:${f};grid-column:${c}" data-boton="${BOTON_DE_VISTA[v.id]}" data-vista="${v.id}" data-prueba="vista-${v.id}" aria-pressed="false" title="Vista ${v.nombre.toLowerCase()}, exacta y sin perspectiva (tecla ${v.tecla})">${v.nombre} <kbd>${v.tecla}</kbd></button>`;
+    }).join('');
+    this.raiz.innerHTML = `
+      <div class="bl-camara-taller__columna">
+        <button type="button" class="bl-boton bl-camara-taller__boton" data-boton="enfocar" data-prueba="enfocar" title="Enfocar: acerca y centra la cámara en la pieza elegida o la que está bajo el cursor (F)" aria-label="Enfocar la pieza"><span aria-hidden="true">⌖</span></button>
+        <button type="button" class="bl-boton bl-camara-taller__boton" data-boton="verTodo" data-prueba="ver-todo" title="Ver todo el vehículo (Inicio)" aria-label="Ver todo el vehículo"><span aria-hidden="true">⤢</span></button>
+        <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__vistas" data-abrir="vistas" data-prueba="vistas" aria-expanded="false" title="Vistas exactas, frente del vehículo y copiar o pegar" aria-label="Vistas: 3D"><span class="bl-camara-taller__rotulo">3D</span></button>
+        <button type="button" class="bl-boton bl-camara-taller__boton" data-boton="duplicar" data-prueba="duplicar" title="Duplicar la pieza elegida: la copia queda lista para enganchar (Ctrl+D)" aria-label="Duplicar la pieza"><span aria-hidden="true">⧉</span></button>
+      </div>
+      <section class="bl-camara-taller__hoja" data-prueba="hoja-vistas" hidden aria-label="Vistas y frente">
+        <h3 class="bl-camara-taller__titulo">Vistas exactas</h3>
+        <div class="bl-camara-taller__cubo">${vistas}</div>
+        <button type="button" class="bl-boton bl-camara-taller__ancho" data-boton="vistaLibre" data-prueba="vista-libre" data-vista="libre" aria-pressed="true" title="Volver a la vista libre en perspectiva (tecla 0)">3D libre <kbd>0</kbd></button>
+        <h3 class="bl-camara-taller__titulo">Frente del vehículo</h3>
+        <p class="bl-camara-taller__nota">El frente es hacia donde apunta la flecha del suelo. Si armaste mirando a otro lado, gira el vehículo:</p>
+        <div class="bl-camara-taller__fila">
+          <button type="button" class="bl-boton" data-boton="frenteIzquierda" data-prueba="frente-izquierda" title="Gira el vehículo 90°: su lado izquierdo pasa a ser el frente (se deshace con Ctrl+Z)">⟲ Izquierda al frente</button>
+          <button type="button" class="bl-boton" data-boton="frenteDerecha" data-prueba="frente-derecha" title="Gira el vehículo 90°: su lado derecho pasa a ser el frente (se deshace con Ctrl+Z)">Derecha al frente ⟳</button>
+        </div>
+        <h3 class="bl-camara-taller__titulo">Piezas</h3>
+        <div class="bl-camara-taller__fila">
+          <button type="button" class="bl-boton" data-boton="copiar" data-prueba="copiar" title="Copiar la pieza elegida, con su forma y ajustes (Ctrl+C)">Copiar</button>
+          <button type="button" class="bl-boton" data-boton="pegar" data-prueba="pegar" title="Pegar: la copia queda lista para enganchar a un punto de unión (Ctrl+V)">Pegar</button>
+        </div>
+      </section>`;
+    contenedor.appendChild(this.raiz);
+    this.hoja = this.raiz.querySelector<HTMLElement>('.bl-camara-taller__hoja')!;
+    this.botonVistas = this.raiz.querySelector<HTMLButtonElement>('[data-abrir="vistas"]')!;
+    this.raiz.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+      if (!b) return;
+      if (b.dataset.abrir) {
+        this.abrirHoja(this.hoja.hidden !== false);
+        return;
+      }
+      const accion = b.dataset.boton as BotonEntrada | undefined;
+      if (accion) this.pulsar(accion);
+      // Elegir una vista o copiar cierra la hoja en el teléfono (tapa escena); en pantallas grandes queda abierta para cambiar de vista seguido.
+      if (accion && esTelefonoClase(claseTamano()) && accion !== 'frenteIzquierda' && accion !== 'frenteDerecha') this.abrirHoja(false);
+    });
+    // Que tocar los botones no gire la cámara ni elija piezas debajo.
+    this.raiz.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.colocar(reservaInicial);
+    document.addEventListener(EVENTO_ZONA_LIBRE, (e) => this.colocar((e as CustomEvent<Reserva>).detail));
+    document.addEventListener(EVENTO_VISTA_TALLER, (e) => this.marcar((e as CustomEvent<DetalleVistaTaller>).detail.vista));
+  }
+
+  private abrirHoja(si: boolean): void {
+    this.hoja.hidden = !si;
+    this.botonVistas.setAttribute('aria-expanded', String(si));
+  }
+
+  private colocar(r: Reserva): void {
+    const l = lugarColumna(r);
+    this.raiz.style.left = `${l.izquierda}px`;
+    this.raiz.style.top = `${l.arriba}px`;
+  }
+
+  /** Marca la vista puesta en la hoja y en el rótulo del botón «Vistas». */
+  marcar(vista: IdVista | null): void {
+    for (const b of this.raiz.querySelectorAll<HTMLElement>('[data-vista]')) b.setAttribute('aria-pressed', String((b.dataset.vista === 'libre' && !vista) || b.dataset.vista === vista));
+    this.raiz.querySelector('.bl-camara-taller__rotulo')!.textContent = rotuloVista(vista);
+    this.botonVistas.setAttribute('aria-label', `Vistas: ${rotuloVista(vista)}`);
+    this.raiz.dataset.vista = vista ?? 'libre';
+  }
+
+  /** Solo en el taller: al probar el vehículo se esconde. */
+  mostrar(si: boolean): void {
+    this.raiz.hidden = !si;
+    if (!si) this.abrirHoja(false);
+  }
+}

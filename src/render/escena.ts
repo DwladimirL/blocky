@@ -9,6 +9,7 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
+  DoubleSide,
   EdgesGeometry,
   Float32BufferAttribute,
   GridHelper,
@@ -22,7 +23,11 @@ import {
   MeshBasicMaterial,
   OctahedronGeometry,
   MeshToonMaterial,
+  MOUSE,
+  OrthographicCamera,
   PerspectiveCamera,
+  PlaneGeometry,
+  TOUCH,
   Plane,
   Quaternion,
   Raycaster,
@@ -58,6 +63,7 @@ import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../ui/diagnostico-html';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
+import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
 
 function token(nombre: string, porDefecto: string): string {
   if (typeof document === 'undefined') return porDefecto;
@@ -111,7 +117,20 @@ function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo
 export class Escena {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
-  readonly camaraTaller: PerspectiveCamera;
+  /** La cámara del taller en perspectiva (la vista libre de siempre). */
+  private readonly camaraPersp: PerspectiveCamera;
+  /** La cámara del taller ortográfica, para las vistas exactas (BL-VR-4): sin perspectiva, las medidas se leen derechas contra la rejilla. */
+  private readonly camaraOrto: OrthographicCamera;
+  /** La vista exacta puesta, o null en la vista libre. */
+  private vista: IdVista | null = null;
+  /** Medio alto de la cámara ortográfica sin zoom, en m. */
+  private medioAltoOrto = 2;
+  /** Una rejilla de 0,5 m en el plano de la vista, detrás del vehículo (frente, atrás, izquierda, derecha). */
+  private rejillaVista: GridHelper;
+  /** La flecha en el suelo que marca el frente del vehículo (+Z) en el taller. */
+  private flechaFrente = new Group();
+  /** El viaje de la cámara al enfocar o al cambiar de vista: el centro y la posición van de un lado a otro con suavidad. */
+  private viaje: { desdeCentro: Vector3; haciaCentro: Vector3; desdePos: Vector3; haciaPos: Vector3; inicioMs: number; duracionMs: number } | null = null;
   readonly camaraManejo: PerspectiveCamera;
   readonly orbita: OrbitControls;
   private modo: 'taller' | 'manejo' = 'taller';
@@ -192,15 +211,22 @@ export class Escena {
       document.addEventListener(EVENTO_RESALTAR_PIEZAS, (e) => this.resaltarManejo((e as CustomEvent<DetalleResaltar>).detail.piezas));
     }
 
-    this.camaraTaller = new PerspectiveCamera(50, 1, 0.05, 500);
-    this.camaraTaller.position.set(3.2, 2.6, -3.6);
+    this.camaraPersp = new PerspectiveCamera(50, 1, 0.02, 500);
+    this.camaraPersp.position.set(3.2, 2.6, -3.6);
+    this.camaraOrto = new OrthographicCamera(-2, 2, 2, -2, -200, 400);
     this.camaraManejo = new PerspectiveCamera(60, 1, 0.1, 800);
-    this.orbita = new OrbitControls(this.camaraTaller, lienzo);
+    this.orbita = new OrbitControls(this.camaraPersp, lienzo);
     this.orbita.target.set(0, 0.4, 0);
     this.orbita.enableDamping = true;
-    this.orbita.minDistance = 1.2;
-    this.orbita.maxDistance = 25;
+    // BL-VR-4: para el trabajo de detalle la cámara se acerca hasta 30 cm, y la rueda acerca hacia donde apunta el cursor (no hacia el centro).
+    this.orbita.minDistance = 0.3;
+    this.orbita.maxDistance = 40;
+    this.orbita.zoomToCursor = true;
     this.orbita.maxPolarAngle = Math.PI * 0.49;
+    this.orbita.minZoom = 0.2;
+    this.orbita.maxZoom = 20;
+    // Tocar o arrastrar el centro a mano corta el viaje de la cámara.
+    this.orbita.addEventListener('start', () => (this.viaje = null));
     this.orbita.update();
 
     const hemi = new HemisphereLight('#ffffff', '#8a8f84', 1.6);
@@ -210,7 +236,10 @@ export class Escena {
 
     this.rejilla = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejilla.position.y = 0.002;
-    this.scene.add(this.mundo, this.rejilla, this.grupoTaller, this.grupoManejo, this.fantasma, this.marcadores, this.cables, this.controles);
+    this.rejillaVista = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
+    this.rejillaVista.visible = false;
+    this.armarFlechaFrente();
+    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.marcadores, this.cables, this.controles);
 
     lienzo.addEventListener('webglcontextlost', (e) => e.preventDefault());
     lienzo.addEventListener('webglcontextrestored', () => {
@@ -230,10 +259,11 @@ export class Escena {
     const w = this.lienzo.clientWidth || window.innerWidth;
     const h = this.lienzo.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
-    for (const c of [this.camaraTaller, this.camaraManejo]) {
+    for (const c of [this.camaraPersp, this.camaraManejo]) {
       c.aspect = w / Math.max(1, h);
       c.updateProjectionMatrix();
     }
+    this.ajustarOrto();
     this.aplicarReserva();
   }
 
@@ -263,7 +293,7 @@ export class Escena {
     const w = this.lienzo.clientWidth || window.innerWidth;
     const h = this.lienzo.clientHeight || window.innerHeight;
     const { arriba, abajo, izquierda, derecha } = this.reserva;
-    for (const c of [this.camaraTaller, this.camaraManejo]) {
+    for (const c of [this.camaraPersp, this.camaraOrto, this.camaraManejo]) {
       if (arriba === 0 && abajo === 0 && izquierda === 0 && derecha === 0) c.clearViewOffset();
       else {
         const d = desplazamientoDeVista(this.reserva);
@@ -438,6 +468,7 @@ export class Escena {
     }
     // Las marcas del diagnóstico siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
     for (const uid of this.marcasDiag.keys()) this.repintar(uid);
+    this.colocarFlechaFrente(grafo, def);
   }
 
   /** Muestra la pieza candidata como fantasma verde (válida) o rojo (inválida). */
@@ -510,14 +541,223 @@ export class Escena {
     if (caja.isEmpty()) return;
     const c = caja.getCenter(new Vector3());
     const delta = c.clone().sub(this.orbita.target);
+    this.viaje = null;
     this.orbita.target.copy(c);
     this.camaraTaller.position.add(delta);
     this.orbita.update();
   }
 
+  // ——— Cámara del taller (BL-VR-4): enfocar, vistas exactas y el frente ———
+
+  /** La cámara del taller que se usa ahora: la ortográfica en una vista exacta, la de perspectiva en la vista libre. */
+  get camaraTaller(): PerspectiveCamera | OrthographicCamera {
+    return this.vista ? this.camaraOrto : this.camaraPersp;
+  }
+
+  /** La vista exacta puesta, o null en la vista libre. */
+  get vistaActual(): IdVista | null {
+    return this.vista;
+  }
+
+  /** El centro de la órbita (lo que la cámara mira y alrededor de lo que gira), en el marco del vehículo. */
+  get centroOrbita(): Vector3 {
+    return this.orbita.target.clone();
+  }
+
+  /** ¿Va la cámara de viaje (enfocando o cambiando de vista)? */
+  get enViaje(): boolean {
+    return this.viaje !== null;
+  }
+
+  /**
+   * Lleva el centro de la órbita al centro de la caja, con un viaje corto (frame selected). Con `acercar`, también la distancia: la caja entra entera
+   * en la pantalla, con aire. Sin `acercar` la cámara conserva su distancia y su ángulo: solo se corre para girar alrededor de lo elegido.
+   */
+  enfocar(caja: Box3, acercar: boolean, duracionMs = 280): void {
+    if (caja.isEmpty()) return;
+    const centro = caja.getCenter(new Vector3());
+    const cam = this.camaraTaller;
+    const off = cam.position.clone().sub(this.orbita.target);
+    if (acercar) {
+      const libre = this.libreVisible();
+      if (this.vista) {
+        const v = vistaPorId(this.vista);
+        this.medioAltoOrto = medioAltoOrtografico(caja, v, libre.aspecto) / libre.fraccionAlto;
+        this.camaraOrto.zoom = 1;
+        this.ajustarOrto();
+      } else {
+        // El campo de visión que queda en la zona libre (sin lo que tapan los paneles) es el que tiene que alcanzar.
+        const fovLibre = (2 * Math.atan(Math.tan((this.camaraPersp.fov * Math.PI) / 360) * libre.fraccionAlto) * 180) / Math.PI;
+        const d = Math.min(this.orbita.maxDistance, Math.max(this.orbita.minDistance, distanciaParaEncuadrar(radioDe(caja), fovLibre, libre.aspecto)));
+        off.setLength(d);
+      }
+    }
+    this.viajar(centro, centro.clone().add(off), duracionMs);
+    if (this.vista) this.colocarRejillaVista(caja);
+  }
+
+  /**
+   * Pone una vista exacta (ortográfica): Frente, Atrás, Izquierda, Derecha, Arriba o Abajo, centrada en `caja` (lo elegido o todo el vehículo).
+   * En estas vistas no se gira: arrastrar desplaza y la rueda o el pellizco acercan. El terreno se esconde para que nada tape el vehículo (también desde abajo).
+   */
+  ponerVista(id: IdVista, caja: Box3): void {
+    const v = vistaPorId(id);
+    const centro = caja.isEmpty() ? this.orbita.target.clone() : caja.getCenter(new Vector3());
+    this.viaje = null;
+    this.vista = id;
+    this.orbita.object = this.camaraOrto;
+    this.orbita.enableRotate = false;
+    this.orbita.mouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
+    this.orbita.touches = { ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_PAN };
+    this.orbita.maxPolarAngle = Math.PI;
+    const libre = this.libreVisible();
+    this.medioAltoOrto = medioAltoOrtografico(caja, v, libre.aspecto) / libre.fraccionAlto;
+    this.camaraOrto.zoom = 1;
+    this.orbita.target.copy(centro);
+    this.camaraOrto.position.copy(centro).addScaledVector(v.direccion, 30);
+    this.camaraOrto.lookAt(centro);
+    this.ajustarOrto();
+    this.aplicarReserva();
+    this.mundo.visible = false;
+    this.colocarRejillaVista(caja);
+    this.orbita.update();
+    this.avisarVista();
+  }
+
+  private avisarVista(): void {
+    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_VISTA_TALLER, { detail: { vista: this.vista } satisfies DetalleVistaTaller }));
+  }
+
+  /** Vuelve a la vista libre en perspectiva, mirando desde donde miraba la vista exacta (un poco levantada, para que se note el volumen). */
+  verVistaLibre(): void {
+    if (!this.vista) return;
+    const v = vistaPorId(this.vista);
+    const dist = Math.min(this.orbita.maxDistance, Math.max(this.orbita.minDistance, (this.medioAltoOrto / this.camaraOrto.zoom) / Math.tan((this.camaraPersp.fov * Math.PI) / 360)));
+    const dir = v.direccion.clone();
+    // Arriba y abajo no se pueden ver en la órbita libre (no pasa bajo el suelo): se vuelve desde atrás y arriba.
+    if (Math.abs(dir.y) > 0.5) dir.set(0.55, 0.6, -0.6);
+    else dir.y += 0.35;
+    dir.normalize();
+    this.vista = null;
+    this.orbita.object = this.camaraPersp;
+    this.orbita.enableRotate = true;
+    this.orbita.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
+    this.orbita.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
+    this.orbita.maxPolarAngle = Math.PI * 0.49;
+    this.camaraPersp.position.copy(this.orbita.target).addScaledVector(dir, dist);
+    this.mundo.visible = true;
+    this.rejillaVista.visible = false;
+    this.aplicarReserva();
+    this.orbita.update();
+    this.avisarVista();
+  }
+
+  /** La parte de la pantalla que no tapan los paneles: qué fracción del alto es y su ancho entre su alto. El encuadre se hace para que todo entre ahí. */
+  private libreVisible(): { fraccionAlto: number; aspecto: number } {
+    const w = this.lienzo.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1);
+    const h = this.lienzo.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 1);
+    const r = this.reserva;
+    const altoLibre = Math.max(h * 0.25, h - r.arriba - r.abajo);
+    const anchoLibre = Math.max(w * 0.25, w - r.izquierda - r.derecha);
+    return { fraccionAlto: altoLibre / Math.max(1, h), aspecto: anchoLibre / Math.max(1, altoLibre) };
+  }
+
+  private aspecto(): number {
+    const w = this.lienzo.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1);
+    const h = this.lienzo.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 1);
+    return w / Math.max(1, h);
+  }
+
+  private ajustarOrto(): void {
+    const a = this.aspecto();
+    const h = this.medioAltoOrto;
+    this.camaraOrto.left = -h * a;
+    this.camaraOrto.right = h * a;
+    this.camaraOrto.top = h;
+    this.camaraOrto.bottom = -h;
+    this.camaraOrto.updateProjectionMatrix();
+  }
+
+  /** La rejilla de 0,5 m en el plano de la vista, detrás del vehículo: así una forma se calca contra cuadros de la misma medida que la grilla. */
+  private colocarRejillaVista(caja: Box3): void {
+    const v = this.vista ? vistaPorId(this.vista) : null;
+    const pos = v ? posicionRejilla(caja, v) : null;
+    if (!v || !pos) {
+      this.rejillaVista.visible = false;
+      return;
+    }
+    this.rejillaVista.position.copy(pos);
+    this.rejillaVista.rotation.set(0, 0, 0);
+    // GridHelper está en el plano XZ: se para de frente (plano XY) o de lado (plano ZY).
+    if (v.ejeRejilla === 'z') this.rejillaVista.rotation.x = Math.PI / 2;
+    else this.rejillaVista.rotation.z = Math.PI / 2;
+    // Que el borde de abajo quede en el suelo: la rejilla mide 20 m, su centro va a 10 m de alto.
+    this.rejillaVista.position.y = 10;
+    this.rejillaVista.visible = this.modo === 'taller';
+  }
+
+  private viajar(haciaCentro: Vector3, haciaPos: Vector3, duracionMs: number): void {
+    const cam = this.camaraTaller;
+    this.viaje = { desdeCentro: this.orbita.target.clone(), haciaCentro, desdePos: cam.position.clone(), haciaPos, inicioMs: performance.now(), duracionMs };
+    if (duracionMs <= 0) this.avanzarViaje(performance.now());
+  }
+
+  private avanzarViaje(ahora: number): void {
+    const v = this.viaje;
+    if (!v) return;
+    const t = pasoTransicion(ahora - v.inicioMs, v.duracionMs);
+    this.orbita.target.lerpVectors(v.desdeCentro, v.haciaCentro, t);
+    this.camaraTaller.position.lerpVectors(v.desdePos, v.haciaPos, t);
+    if (t >= 1) this.viaje = null;
+  }
+
+  /** La flecha del frente: un chevrón de acento en el suelo, delante del vehículo (+Z), con la palabra «FRENTE». */
+  private armarFlechaFrente(): void {
+    const forma = new BufferGeometry();
+    // Un chevrón plano de 0,6 m de ancho que apunta a +Z: dos triángulos, uno por ala.
+    forma.setAttribute('position', new Float32BufferAttribute([-0.3, 0, 0, 0, 0, 0.32, 0, 0, 0.14, 0.3, 0, 0, 0, 0, 0.14, 0, 0, 0.32], 3));
+    const mat = new MeshBasicMaterial({ color: this.colores.seleccion!, side: DoubleSide, transparent: true, opacity: 0.9, depthWrite: false });
+    const punta = new Mesh(forma, mat);
+    punta.position.y = 0.004;
+    punta.renderOrder = 1;
+    this.flechaFrente.add(punta);
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      if (ctx) {
+        ctx.font = '700 40px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = token('--ink', '#1a2026');
+        ctx.fillText('FRENTE', 128, 34);
+        const tex = new CanvasTexture(c);
+        const rotulo = new Mesh(new PlaneGeometry(0.8, 0.2), new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: DoubleSide }));
+        // Acostado en el suelo, legible desde atrás del vehículo (como se mira al armar).
+        rotulo.rotation.x = -Math.PI / 2;
+        rotulo.rotation.z = Math.PI;
+        rotulo.position.set(0, 0.005, 0.48);
+        this.flechaFrente.add(rotulo);
+      }
+    }
+    this.flechaFrente.userData.flecha = true;
+  }
+
+  /** Pone la flecha del frente delante del vehículo (o en el origen si está vacío). Se ve solo en el taller. */
+  private colocarFlechaFrente(grafo: GrafoVehiculo, def: BuscarDef): void {
+    const caja = cajaVehiculo(grafo, def);
+    const c = caja.isEmpty() ? new Vector3() : caja.getCenter(new Vector3());
+    this.flechaFrente.position.set(c.x, 0, caja.isEmpty() ? 0.6 : caja.max.z + 0.25);
+    this.flechaFrente.visible = this.modo === 'taller' && grafo.piezas.length > 0;
+  }
+
   /** Gira la cámara del taller con el teclado (ejes de -1 a 1). */
   girarOrbita(dx: number, dy: number, dt: number): void {
     if (dx === 0 && dy === 0) return;
+    // En una vista exacta no se gira: girar con el teclado vuelve a la vista libre desde ahí.
+    if (this.vista) this.verVistaLibre();
+    this.viaje = null;
     const off = this.camaraTaller.position.clone().sub(this.orbita.target);
     off.applyAxisAngle(new Vector3(0, 1, 0), -dx * dt * 1.8);
     const lado = new Vector3().crossVectors(off, new Vector3(0, 1, 0)).normalize();
@@ -562,7 +802,12 @@ export class Escena {
   /** Pasa al modo manejo: una malla por pieza, colgada del grupo de su cuerpo físico. */
   entrarManejo(grafo: GrafoVehiculo, def: BuscarDef, cuerpoDe: (uid: Uid) => number | undefined): void {
     const yaEnManejo = this.modo === 'manejo';
+    // Al probar se maneja en el mundo: se sale de la vista exacta (que esconde el terreno) y se apaga lo que es solo del taller.
+    this.verVistaLibre();
+    this.viaje = null;
     this.modo = 'manejo';
+    this.flechaFrente.visible = false;
+    this.rejillaVista.visible = false;
     this.grupoTaller.visible = false;
     this.cables.visible = false;
     this.rejilla.visible = false;
@@ -838,6 +1083,7 @@ export class Escena {
     this.grupoTaller.visible = true;
     this.cables.visible = true;
     this.rejilla.visible = true;
+    if (this.ultimoGrafo) this.colocarFlechaFrente(this.ultimoGrafo.grafo, this.ultimoGrafo.def);
   }
 
   /** El color del cielo a la altitud de ahora. Llega con suavidad (`cielo.ts`); `inmediato` lo pone de golpe (arranque). */
@@ -849,7 +1095,10 @@ export class Escena {
     const t0 = performance.now();
     this.cielo.avanzar(this.ultimoDibujoMs === 0 ? 0 : Math.min(0.25, (t0 - this.ultimoDibujoMs) / 1000));
     this.ultimoDibujoMs = t0;
-    if (this.modo === 'taller') this.orbita.update();
+    if (this.modo === 'taller') {
+      this.avanzarViaje(t0);
+      this.orbita.update();
+    }
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
     this.tiempoCuadroMs = performance.now() - t0;
   }

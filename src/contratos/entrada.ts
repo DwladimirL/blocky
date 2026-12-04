@@ -29,6 +29,22 @@ export const BOTONES = [
   'camaraSiguiente',
   // F5 (D-38): pasa al modo siguiente de la lógica del vehículo. La tecla (M en manejo) y el botón táctil los pone BL-T5-EDITOR; aditivo: ningún botón de antes cambia.
   'modoSiguiente',
+  // BL-VR-4: cámara del taller (enfocar la selección, ver todo, vistas exactas), copiar y pegar piezas y elegir el frente del vehículo.
+  // Aditivo: ningún botón de antes cambia. Teclas en `src/entrada/entrada.ts`; los botones en pantalla, en `src/ui/camara-taller.ts`.
+  'enfocar',
+  'verTodo',
+  'vistaFrente',
+  'vistaAtras',
+  'vistaIzquierda',
+  'vistaDerecha',
+  'vistaArriba',
+  'vistaAbajo',
+  'vistaLibre',
+  'copiar',
+  'pegar',
+  'duplicar',
+  'frenteIzquierda',
+  'frenteDerecha',
 ] as const;
 export type BotonEntrada = (typeof BOTONES)[number];
 
@@ -69,3 +85,6 @@ export function accionesVacias(perfil: PerfilEntrada, cuadro = 0): AccionesEntra
 
 /** Los nueve botones de grupo de acción, en orden: `BOTONES_GRUPO[n - 1]` es el del grupo n (D-39). */
 export const BOTONES_GRUPO = ['grupo1', 'grupo2', 'grupo3', 'grupo4', 'grupo5', 'grupo6', 'grupo7', 'grupo8', 'grupo9'] as const satisfies readonly BotonEntrada[];
+
+/** Las seis vistas exactas del taller (BL-VR-4), en orden de tecla: 1 Frente, 2 Atrás, 3 Izquierda, 4 Derecha, 5 Arriba, 6 Abajo. */
+export const BOTONES_VISTA = ['vistaFrente', 'vistaAtras', 'vistaIzquierda', 'vistaDerecha', 'vistaArriba', 'vistaAbajo'] as const satisfies readonly BotonEntrada[];
