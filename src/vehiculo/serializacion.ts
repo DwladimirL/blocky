@@ -1,6 +1,8 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { actuadorBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, motorBienFormado, ruedaBienFormada, VERSION_GRAFO } from '../contratos/vehiculo';
+import { actuadorBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO } from '../contratos/vehiculo';
+import { logicaBienFormada } from '../contratos/logica';
+import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
 
 export function serializarGrafo(grafo: GrafoVehiculo): GrafoSerializado {
   return { formato: FORMATO_GRAFO, version: VERSION_GRAFO, grafo: structuredClone(grafo) };
@@ -68,8 +70,15 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
   }
   // `material` y `motor` son opcionales (D-33): un plano de antes no los trae y se abre igual; si vienen mal armados, la pieza se abre sin ellos.
   const camposDescartados: string[] = [];
+  // `nombre` (F5, D-38) es opcional y único en el vehículo: uno mal armado, vacío o repetido (gana la primera pieza que lo lleva) se descarta en esa pieza.
+  const nombresUsados = new Set<string>();
   for (const p of g.piezas) {
     let descartado = false;
+    if (p.nombre !== undefined) {
+      const norm = nombrePiezaBienFormado(p.nombre) ? normalizarNombre(p.nombre) : null;
+      if (norm === null || nombresUsados.has(norm)) (delete p.nombre, (descartado = true));
+      else nombresUsados.add(norm);
+    }
     if (p.material !== undefined && !materialBienFormado(p.material)) (delete p.material, (descartado = true));
     if (p.motor !== undefined && !motorBienFormado(p.motor)) (delete p.motor, (descartado = true));
     // `actuador` (D-39) y `rueda` (D-43) siguen el mismo patrón: opcionales, y si vienen mal armados la pieza se abre sin ellos.
@@ -77,9 +86,12 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
     if (p.rueda !== undefined && !ruedaBienFormada(p.rueda)) (delete p.rueda, (descartado = true));
     if (descartado) camposDescartados.push(p.uid);
   }
+  // `logica` (F5, D-38) es opcional: un plano de F4 no la trae y se abre igual. Una lógica mal armada se descarta entera y el plano abre sin ella, avisándolo.
+  let logicaDescartada = false;
+  if (g.logica !== undefined && !logicaBienFormada(g.logica)) (delete g.logica, (logicaDescartada = true), camposDescartados.push(UID_LOGICA_DESCARTADA));
   // `anclaBanco` (D-44) es opcional: si no es el uid de una pieza del vehículo, se descarta y el vehículo queda suelto en la mesa.
   if (g.anclaBanco !== undefined && !(typeof g.anclaBanco === 'string' && g.piezas.some((p) => p.uid === g.anclaBanco))) delete g.anclaBanco;
   const faltantes = g.piezas.filter((p) => !tipoExiste(p.tipo)).map((p) => p.uid);
-  const base = { ok: true as const, grafo: g, faltantes, migrado, soloLectura, ...(esculpidosDescartados.length ? { esculpidosDescartados } : {}), ...(camposDescartados.length ? { camposDescartados } : {}) };
+  const base = { ok: true as const, grafo: g, faltantes, migrado, soloLectura, ...(esculpidosDescartados.length ? { esculpidosDescartados } : {}), ...(camposDescartados.length ? { camposDescartados } : {}), ...(logicaDescartada ? { logicaDescartada } : {}) };
   return motivo !== undefined ? { ...base, motivo } : base;
 }
