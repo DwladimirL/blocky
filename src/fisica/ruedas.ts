@@ -5,8 +5,7 @@ import { Vector3 } from 'three';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { colliderEscalado, cuaternionDe, esculpidaDe, masaKg } from '../vehiculo/geometria';
-import type { ConfiguracionRueda } from '../contratos/vehiculo';
+import { cuaternionDe, esculpidaDe, masaKg, medidaBaseDeRueda, medidaDeRueda } from '../vehiculo/geometria';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import {
@@ -16,7 +15,6 @@ import {
   factorAgarrePorAncho,
   FACTOR_GIRO_AGARRE,
   FACTOR_TOPE,
-  masaRuedaPorMedidaKg,
   PISO_LONGITUDINAL,
   RECORRIDO_DEFECTO_M,
   RIGIDEZ_DEFECTO_NM,
@@ -38,50 +36,21 @@ export interface ParametrosRueda {
   masaKg: number;
 }
 
-/** El radio y el ancho de referencia de la definición de una rueda, en m: los de su collider (cilindro de eje X: radio y alto). */
-function medidaBase(d: DefinicionPieza, p: PiezaColocada): { radioM: number; anchoM: number } {
-  const c = colliderEscalado(d, p);
-  if (c.tipo === 'cilindro') return { radioM: c.radio, anchoM: c.alto };
-  if (c.tipo === 'esfera') return { radioM: c.radio, anchoM: c.radio * 2 };
-  return { radioM: 0.3, anchoM: 0.25 };
-}
-
-const recortar = (x: number, [a, b]: [number, number]) => Math.min(b, Math.max(a, x));
-
 /**
- * La medida con que se usa una rueda (D-43): la elegida (`PiezaColocada.rueda`) recortada a `rangosRueda`, o la de su collider si no trae medida
- * elegida o su definición no tiene rangos. Un valor que no es número también cae a la medida del collider.
- */
-export function medidaDeRueda(d: DefinicionPieza, p: PiezaColocada): { radioM: number; anchoM: number } {
-  const base = medidaBase(d, p);
-  const r = d.rangosRueda;
-  const cfg: Partial<ConfiguracionRueda> | undefined = p.rueda;
-  if (!r || !cfg) return base;
-  const bien = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-  return {
-    radioM: bien(cfg.radioM) ? recortar(cfg.radioM, r.radioM) : base.radioM,
-    anchoM: bien(cfg.anchoM) ? recortar(cfg.anchoM, r.anchoM) : base.anchoM,
-  };
-}
-
-/**
- * Masa de una pieza colocada, en kg. Igual que `masaKg` salvo en una rueda con medida elegida: su masa crece con el radio y el ancho (D-43).
- * Es la que usan la física y las cifras de stats; quien muestre la masa de una rueda en otro lado debe usarla también (ver la entrega).
+ * Masa de una pieza colocada, en kg: la de `masaKg` (que ya cuenta la medida elegida de una rueda, D-43). Se conserva con este nombre para la física y stats.
  */
 export function masaPiezaKg(d: DefinicionPieza, p: PiezaColocada): number {
-  const m = masaKg(d, p);
-  if (d.categoria !== 'rueda' || !p.rueda || !d.rangosRueda) return m;
-  const base = medidaBase(d, p);
-  const medida = medidaDeRueda(d, p);
-  return masaRuedaPorMedidaKg(m, medida.radioM, medida.anchoM, base.radioM, base.anchoM);
+  return masaKg(d, p);
 }
+
+export { medidaDeRueda };
 
 export function parametrosDeRueda(def: BuscarDef, grafo: GrafoVehiculo, uid: Uid): ParametrosRueda | undefined {
   const p = grafo.piezas.find((x) => x.uid === uid);
   const d = p && def(p.tipo);
   if (!p || !d || d.categoria !== 'rueda') return undefined;
   const stat = (clave: string) => d.stats.find((s) => s.clave === clave)?.valor;
-  const base = medidaBase(d, p);
+  const base = medidaBaseDeRueda(d, p);
   const medida = medidaDeRueda(d, p);
   return {
     radioM: medida.radioM,

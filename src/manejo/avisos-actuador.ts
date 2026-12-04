@@ -23,7 +23,7 @@ export function textoAvisoActuador(a: AvisoActuador, grafo: GrafoVehiculo, def: 
   const e = estados?.find((x) => x.uid === a.uid) as EstadoActuadorFisica | undefined;
   const textos: Partial<Record<AvisoFisica, () => string>> = {
     'actuador-sin-fuerza': () =>
-      e ? `Falta fuerza en ${nombre}: necesitas ${cifra(e.pedido, e.unidad, true)}, tienes ${cifra(e.esfuerzoMax, e.unidad, true)}. Se queda donde llega.` : `Falta fuerza en ${nombre}: se queda donde llega.`,
+      e ? `Falta fuerza en ${nombre}: necesitas ${cifra(e.esfuerzoPedido ?? e.pedido, e.unidad, true)}, tienes ${cifra(e.esfuerzoMax, e.unidad, true)}. Se queda donde llega.` : `Falta fuerza en ${nombre}: se queda donde llega.`,
     'objetivo-recortado': () => {
       const [min, max] = d?.actuador?.recorrido ?? [0, 0];
       const u = e?.unidad ?? 'grados';
