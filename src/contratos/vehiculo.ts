@@ -55,6 +55,11 @@ export interface ConfiguracionActuador {
   modo: 'alternar' | 'mantener';
   reposo: number;
   activo: number;
+  /**
+   * Solo la bisagra con motor (BL-MEC, campo añadido, opcional): con él la bisagra gira sin tope, a `rpm` vueltas por minuto (el signo es el sentido), y no va de reposo a activo.
+   * Con `alternar`, cada pulsación del botón la arranca o la para; con `mantener`, gira mientras se sostiene. Parada, sostiene donde quedó. `rpm` no pasa de la velocidad de la pieza.
+   */
+  giro?: { rpm: number };
 }
 
 /** Medida elegida para una rueda (D-43), en m, dentro de los `rangosRueda` de su definición. */
@@ -106,6 +111,29 @@ export interface Union {
   tipo: TipoUnion;
   a: ExtremoUnion;
   b: ExtremoUnion;
+  /**
+   * BL-MEC (campos añadidos, opcionales; solo uniones móviles hechas con «Unir»). `ancla`: el punto de giro o de arranque, en m en el marco del vehículo tal como se armó;
+   * si falta, la posición del punto `a`. `eje`: la dirección de la bisagra o de la corredera (vector unitario en el marco del vehículo); si falta, la normal del punto `a`.
+   */
+  ancla?: Vec3;
+  eje?: Vec3;
+  /** Solo `corredera`: [mínimo, máximo] de lo que se desliza la pieza `b` respecto de la `a`, en m, desde como se armó (0). mínimo ≤ 0 ≤ máximo. */
+  recorrido?: [number, number];
+}
+
+/** Tope del recorrido de una corredera que acepta un archivo, en m. */
+export const MAX_RECORRIDO_CORREDERA_M = 10;
+
+/** ¿Son bien armados los campos BL-MEC de una unión (`ancla`, `eje`, `recorrido`)? Los que falten no cuentan. Valida la forma del dato, no si el lazo se puede cerrar. */
+export function camposUnionBienFormados(u: Pick<Union, 'tipo' | 'ancla' | 'eje' | 'recorrido'>): boolean {
+  if (u.ancla !== undefined && !esVec3(u.ancla)) return false;
+  if (u.eje !== undefined && !(esVec3(u.eje) && Math.abs(Math.hypot(...u.eje) - 1) < 1e-3)) return false;
+  if (u.recorrido !== undefined) {
+    const r = u.recorrido;
+    if (u.tipo !== 'corredera' || !Array.isArray(r) || r.length !== 2) return false;
+    if (!esNumeroEn(r[0], -MAX_RECORRIDO_CORREDERA_M, 0) || !esNumeroEn(r[1], 0, MAX_RECORRIDO_CORREDERA_M) || !(r[1] > r[0])) return false;
+  }
+  return true;
 }
 
 /** Cable de energía de una fuente (batería o generador) a un consumidor. */
@@ -244,6 +272,9 @@ export function motorBienFormado(x: unknown): x is ConfiguracionMotorCilindros {
 export const GRUPO_MIN = 1;
 export const GRUPO_MAX = 9;
 
+/** Tope de las rpm del giro continuo que acepta un archivo (BL-MEC). */
+const MAX_RPM_ARCHIVO = 10000;
+
 /** Tope de lo que acepta un archivo en `reposo` y `activo` (grados o m): solo corta lo absurdo; el recorrido lo comprueba quien tiene el catálogo. */
 const MAX_POSICION_ARCHIVO = 360;
 
@@ -257,6 +288,7 @@ export function actuadorBienFormado(x: unknown, recorrido?: [number, number]): x
   if (!(a.grupo === null || (Number.isInteger(a.grupo) && (a.grupo as number) >= GRUPO_MIN && (a.grupo as number) <= GRUPO_MAX))) return false;
   if (a.modo !== 'alternar' && a.modo !== 'mantener') return false;
   const [min, max] = recorrido ?? [-MAX_POSICION_ARCHIVO, MAX_POSICION_ARCHIVO];
+  if (a.giro !== undefined && !(a.giro && typeof a.giro === 'object' && esNumeroEn(a.giro.rpm, -MAX_RPM_ARCHIVO, MAX_RPM_ARCHIVO) && a.giro.rpm !== 0)) return false;
   return esNumeroEn(a.reposo, min, max) && esNumeroEn(a.activo, min, max);
 }
 

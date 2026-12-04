@@ -13,7 +13,7 @@ import type { AvisoFisica, EstadoCuerpo, EstadoFisico, FuerzaPieza, Contacto, Te
 import type { LimiteFisica } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas } from '../contratos/ordenes';
-import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { condicionesEn } from '../mundo/escenarios';
 import { convexosDePieza } from '../vehiculo/colliders-esculpidos';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -167,7 +167,15 @@ export function esPuntoMovil(def: BuscarDef, grafo: GrafoVehiculo, pieza: Uid, p
  * mecanismo no junta: lo que cuelga de ahí es otro cuerpo, unido al primero por el actuador (D-39). Lo que cuelga de varias uniones móviles
  * de un mismo mecanismo va junto.
  */
-function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef): Uid[][] {
+/**
+ * ¿Es una unión de mecanismo armado a mano (BL-MEC: corredera, rótula o una bisagra hecha con «Unir», que trae su `ancla`)? Esas solo se mueven en el banco:
+ * en el vehículo cuentan sus cifras y la unión queda rígida, como fija (decisión de Wlady, 2026-12-04, que mantiene D-47).
+ */
+export function esUnionDeMecanismo(u: Union): boolean {
+  return u.tipo === 'corredera' || u.tipo === 'rotula' || (u.tipo === 'bisagra' && u.ancla !== undefined);
+}
+
+function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false): Uid[][] {
   const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
   const raiz = (x: Uid): Uid => {
     while (padre.get(x) !== x) x = padre.get(x)!;
@@ -175,7 +183,8 @@ function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef): Uid[][] {
   };
   const primeraMovil = new Map<Uid, Uid>();
   for (const u of grafo.uniones) {
-    if (u.tipo !== 'fija' || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
+    const rigida = u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u));
+    if (!rigida || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
     const movilA = esPuntoMovil(def, grafo, u.a.pieza, u.a.punto);
     const movilB = esPuntoMovil(def, grafo, u.b.pieza, u.b.punto);
     if (movilA || movilB) {
@@ -306,7 +315,9 @@ export class SimulacionVehiculo {
     this.actuadores = null;
 
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
-    const grupos = gruposFijos(this.grafo, this.def);
+    // BL-MEC: los mecanismos armados a mano se mueven solo en el banco; fuera de él sus uniones son rígidas.
+    const mecanismosRigidos = !this.escenario.banco;
+    const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos);
     const grupoDe = new Map<Uid, number>();
     grupos.forEach((g, i) => g.forEach((uid) => grupoDe.set(uid, i)));
 
@@ -392,19 +403,32 @@ export class SimulacionVehiculo {
       id++;
     }
 
-    // Bisagras entre cuerpos distintos (las ruedas de rayo no llevan: su giro lo da el modelo de rueda).
+    // Uniones móviles entre cuerpos distintos (las ruedas de rayo no llevan: su giro lo da el modelo de rueda). Bisagra → revoluta; BL-MEC: corredera →
+    // prismática con su recorrido como topes; rótula → esférica. El ancla y el eje salen de la unión (herramienta «Unir») o, si no los trae, del punto `a`.
+    // Un lazo cerrado (biela → pistón → guía) es solo una unión más entre cuerpos que ya estaban unidos por otro camino: Rapier lo resuelve igual.
     for (const u of this.grafo.uniones) {
-      if (u.tipo !== 'bisagra' || ruedaDeRayo.has(u.a.pieza) || ruedaDeRayo.has(u.b.pieza)) continue;
+      if (u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u)) || ruedaDeRayo.has(u.a.pieza) || ruedaDeRayo.has(u.b.pieza)) continue;
       const ca = this.cuerpoDePieza.get(u.a.pieza);
       const cb = this.cuerpoDePieza.get(u.b.pieza);
       if (ca === undefined || cb === undefined || ca === cb) continue;
       const pa = porUid.get(u.a.pieza)!;
       const da = this.def(pa.tipo);
       const punto = da && puntosEnVehiculo(da, pa).find((x) => x.id === u.a.punto);
-      if (!punto) continue;
+      if (!punto && (!u.ancla || (!u.eje && u.tipo !== 'rotula'))) continue;
       // Todos los cuerpos nacen con el mismo origen y giro, así que el ancla local es la misma en los dos.
-      const datos = RAPIER.JointData.revolute(v(punto.posicion), v(punto.posicion), v(punto.normal));
-      this.mundo.createImpulseJoint(datos, this.cuerpos[ca]!.cuerpo, this.cuerpos[cb]!.cuerpo, true);
+      const ancla = u.ancla ? new Vector3(...u.ancla) : punto!.posicion;
+      const eje = u.eje ? new Vector3(...u.eje).normalize() : punto!.normal;
+      const datos =
+        u.tipo === 'rotula'
+          ? RAPIER.JointData.spherical(v(ancla), v(ancla))
+          : u.tipo === 'corredera'
+            ? RAPIER.JointData.prismatic(v(ancla), v(ancla), v(eje))
+            : RAPIER.JointData.revolute(v(ancla), v(ancla), v(eje));
+      const junta = this.mundo.createImpulseJoint(datos, this.cuerpos[ca]!.cuerpo, this.cuerpos[cb]!.cuerpo, true);
+      if (u.tipo === 'corredera') {
+        const [min, max] = u.recorrido ?? [0, 0.5];
+        (junta as RAPIER.UnitImpulseJoint).setLimits(min, max);
+      }
     }
 
     // Actuadores (D-39): entre el cuerpo de la cara base y el de la cara móvil va una unión revoluta (bisagra con motor) o prismática (pistón).
@@ -430,6 +454,8 @@ export class SimulacionVehiculo {
         recorrido: [a.recorrido[0], a.recorrido[1]],
         esfuerzoMax: a.esfuerzoMax,
         velocidadMax: a.velocidadMax,
+        // BL-MEC: la bisagra con motor en giro continuo (sin topes).
+        ...(a.tipo === 'bisagra-motor' && p.actuador?.giro ? { giroRpm: p.actuador.giro.rpm } : {}),
       });
     }
     if (entradas.length > 0) this.actuadores = new Actuadores(this.mundo, entradas);

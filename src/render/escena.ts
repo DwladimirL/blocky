@@ -38,7 +38,9 @@ import {
   type Material,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { esParametrica, geometriaForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { agujerosLocales } from '../vehiculo/agujeros';
+import { esParametrica, geometriaForma, medidasForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
 import { CamaraSeguimiento, factorAlejar } from './camara-seguimiento';
 import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCamaras, piezasQueEnvuelven, textoCamaraActiva, type CamaraVehiculo } from './camaras';
@@ -326,8 +328,34 @@ export class Escena {
     m.userData.colorBase = color.clone();
     // Una pieza cámara se dibuja como una cámara pequeña: el cuerpo (su caja) y un objetivo cilíndrico en la cara delantera (+Z), hacia donde mira (D-42).
     if (def?.camara) m.add(this.lenteDeCamara(def));
+    // BL-MEC: una pieza de armar con agujeros muestra sus agujeros (un solo dibujo para todos, para no sumar llamadas en el teléfono).
+    if (def?.agujeros) {
+      const a = this.agujerosDibujo(def, p);
+      if (a) m.add(a);
+    }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
     return m;
+  }
+
+  /** Los agujeros de una pieza de armar con agujeros (BL-MEC): cilindros oscuros que la atraviesan, juntos en una sola malla. null si no tiene. */
+  private agujerosDibujo(def: DefinicionPieza, p: PiezaColocada): Mesh | null {
+    const a = def.agujeros;
+    const centros = agujerosLocales(def, p);
+    if (!a || centros.length === 0) return null;
+    const medidas = medidasForma(def, parametrosEfectivos(def, p.parametros));
+    const espesor = medidas[a.eje === 'x' ? 0 : a.eje === 'y' ? 1 : 2];
+    const partes = centros.map((c) => {
+      const g = new CylinderGeometry(a.radioM, a.radioM, espesor + 0.004, 16);
+      if (a.eje === 'x') g.rotateZ(Math.PI / 2);
+      if (a.eje === 'z') g.rotateX(Math.PI / 2);
+      return g.translate(...c);
+    });
+    const unida = mergeGeometries(partes);
+    for (const g of partes) g.dispose();
+    if (!unida) return null;
+    const malla = new Mesh(unida, new MeshBasicMaterial({ color: this.colores.lente! }));
+    malla.userData.esAgujero = true;
+    return malla;
   }
 
   /** El objetivo de una pieza cámara: un cilindro corto sobre la cara +Z de su caja, con un aro más claro alrededor. */
