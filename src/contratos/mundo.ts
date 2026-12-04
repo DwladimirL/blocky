@@ -39,8 +39,11 @@ export interface EscenarioMundo {
   franjasAltitud: FranjaAltitud[];
   /** Más allá de este radio horizontal o por debajo de esta altura, el vehículo reaparece con aviso. */
   limites: { radioM: number; alturaMinM: number };
-  /** Solo el banco de pruebas (D-44): `mesa` es el id del elemento de tipo `mesa` de `geometria`. */
-  banco?: { mesa: string };
+  /**
+   * Solo el banco de pruebas (D-44): `mesa` es el id del elemento de tipo `mesa` de `geometria`.
+   * `dinamometro` (F6, aditivo, opcional): true si el jugador encendió el freno variable que mide la curva del motor anclado; ausente o false, el banco frena como antes.
+   */
+  banco?: { mesa: string; dinamometro?: boolean };
 }
 
 /** ¿El banco del escenario apunta a una mesa que existe? true si el escenario no es un banco (D-44). */

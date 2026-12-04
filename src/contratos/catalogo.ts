@@ -149,6 +149,143 @@ export interface ConfiguracionMotorCilindros {
   cilindros: CilindroMotor[];
   /** Material del bloque. Si falta, aluminio. */
   material?: IdMaterial;
+  /**
+   * El motor por dentro (F6, `mecanica-motor`, D-47; D-33: campo añadido, opcional). Sin él, el motor se calcula como antes de F6 (criterio 3: mismas cifras ±1 %).
+   * Con él, la curva de par y potencia, el consumo y la detonación salen de estos cuatro parámetros. Uno fuera de `RANGOS_MECANICA` se recorta con aviso `recortado`.
+   */
+  mecanica?: MecanicaMotor;
+}
+
+// — Motor por dentro (F6, `mecanica-motor`, D-47). Todo aditivo: un motor sin `mecanica` se calcula como antes. —
+
+/**
+ * Lo que se elige del motor por dentro. Un solo juego por motor (todos sus cilindros comparten biela, compresión, mezcla y encendido).
+ * - `largoBielaMm`: largo de la biela, de centro a centro, en mm. Con la carrera fija la relación biela ÷ carrera (λ del mecanismo = manivela ÷ biela = carrera ÷ (2 × biela)).
+ * - `compresion`: relación de compresión, adimensional (10 = 10:1). Más alta, más par y más riesgo de detonar.
+ * - `mezcla`: aire ÷ combustible respecto de la justa, como λ (1 = justa; menos de 1 = rica, más combustible; más de 1 = pobre).
+ * - `avanceGrados`: avance de encendido, en grados de cigüeñal antes del punto muerto superior. Más avance, más par hasta un punto y más riesgo de detonar.
+ * No depende de la pieza `motor-cilindros`: un motor armado a mano con piezas de BL-MEC y reconocido como tal (tanda 3, si se hace) llevará esta misma `MecanicaMotor`
+ * y dará `PuntoCurvaMotor`, `DetonacionMotor` y `PoseCilindro` con estas mismas formas; dónde guarda su mecánica lo añade ese bloque, aditivo.
+ */
+export interface MecanicaMotor {
+  largoBielaMm: number;
+  compresion: number;
+  mezcla: number;
+  avanceGrados: number;
+}
+
+/**
+ * Hasta dónde se puede mover cada parámetro de `MecanicaMotor` ([mínimo, máximo], en las unidades de su campo).
+ * `relacionBielaCarrera`: biela ÷ carrera, adimensional; la biela tiene que cumplirla con cada cilindro del motor (si no, se recorta al valor posible más cercano, con aviso).
+ */
+export interface RangosMecanicaMotor {
+  largoBielaMm: [number, number];
+  relacionBielaCarrera: [number, number];
+  compresion: [number, number];
+  mezcla: [number, number];
+  avanceGrados: [number, number];
+}
+
+/**
+ * Rangos del motor por dentro. Biela: 1,6 a 2,2 veces la carrera (motores de calle y de carrera); con carreras de 40 a 120 mm (`RANGOS_MOTOR`), de 64 a 264 mm.
+ * Compresión de 6:1 (motor viejo o turbo de mucha presión) a 14:1 (atmosférico de alta compresión). Mezcla de λ 0,8 (rica) a 1,2 (pobre). Avance de 0° a 40°.
+ */
+export const RANGOS_MECANICA: RangosMecanicaMotor = {
+  largoBielaMm: [64, 264],
+  relacionBielaCarrera: [1.6, 2.2],
+  compresion: [6, 14],
+  mezcla: [0.8, 1.2],
+  avanceGrados: [0, 40],
+};
+
+/** Biela ÷ carrera con la que `mecanicaPorDefecto` arma la biela (la mitad del rango; motores de calle). */
+export const RELACION_BIELA_CARRERA_DEFECTO = 1.8;
+
+/**
+ * Los valores de referencia: con ellos, el motor da las cifras de antes de F6 (par máximo, potencia, rpm máx. y consumo; criterio 3), así que la mecánica
+ * solo cambia algo cuando el jugador se aparta de aquí. 144 mm = 1,8 × la carrera de 80 mm del motor del catálogo; 10:1, λ 1 y 15° son un motor de gasolina de calle
+ * que no detona. Para un motor de otra carrera usa `mecanicaPorDefecto(config)`, que ajusta la biela.
+ */
+export const MECANICA_POR_DEFECTO: MecanicaMotor = { largoBielaMm: 144, compresion: 10, mezcla: 1, avanceGrados: 15 };
+
+/**
+ * La mecánica de referencia para un motor dado: `MECANICA_POR_DEFECTO` con la biela a 1,8 × la carrera más larga de sus cilindros, llevada a lo que cumple la
+ * relación con todos (y a `RANGOS_MECANICA.largoBielaMm`). Sin cilindros, `MECANICA_POR_DEFECTO`. Pura.
+ */
+export function mecanicaPorDefecto(config: Pick<ConfiguracionMotorCilindros, 'cilindros'>): MecanicaMotor {
+  const carreras = config.cilindros.map((c) => c.carreraMm).filter((c) => Number.isFinite(c) && c > 0);
+  if (carreras.length === 0) return { ...MECANICA_POR_DEFECTO };
+  const [rMin, rMax] = RANGOS_MECANICA.relacionBielaCarrera;
+  const [bMin, bMax] = RANGOS_MECANICA.largoBielaMm;
+  const minimo = Math.max(bMin, rMin * Math.max(...carreras));
+  const maximo = Math.min(bMax, rMax * Math.min(...carreras));
+  const pedido = RELACION_BIELA_CARRERA_DEFECTO * Math.max(...carreras);
+  const largoBielaMm = minimo <= maximo ? Math.min(maximo, Math.max(minimo, pedido)) : Math.min(bMax, Math.max(bMin, pedido));
+  return { ...MECANICA_POR_DEFECTO, largoBielaMm };
+}
+
+/** Un punto de la curva del motor a plena carga: a `rpm` vueltas por minuto, da `parNm` (N·m) y `potenciaKW` (kW) = par × rpm × 2π ÷ 60 ÷ 1000. */
+export interface PuntoCurvaMotor {
+  rpm: number;
+  parNm: number;
+  potenciaKW: number;
+}
+
+/** El giro del motor al ralentí, en rpm: donde empieza la curva. */
+export const RPM_RALENTI = 800;
+
+/** Cuántos puntos lleva `ResultadoMotorCilindros.curva`: de `RPM_RALENTI` a `rpmMax`, los dos incluidos, repartidos parejos (12 tramos). */
+export const PUNTOS_CURVA_MOTOR = 13;
+
+/** Las rpm del punto `i` (de 0 a `PUNTOS_CURVA_MOTOR` − 1) de la curva de un motor de `rpmMax`. Pura. */
+export function rpmDePuntoCurva(i: number, rpmMax: number): number {
+  return RPM_RALENTI + ((rpmMax - RPM_RALENTI) * i) / (PUNTOS_CURVA_MOTOR - 1);
+}
+
+/** Potencia de un punto de la curva, en kW, a partir del par (N·m) y las rpm. */
+export const potenciaDeParKW = (parNm: number, rpm: number): number => (parNm * rpm * 2 * Math.PI) / 60 / 1000;
+
+/** Qué causa la detonación: la compresión alta, el avance de más o la mezcla pobre. */
+export type CausaDetonacion = 'compresion' | 'avance' | 'mezcla';
+
+/**
+ * El riesgo de detonación del motor (F6, D-17, D-35: falla sin romper). `ninguna`: nada. `leve`: avisa y baja un poco el par. `fuerte`: baja el par, el motor sale en rojo.
+ * `causa`: la que más pesa (ausente con `ninguna`). `mensaje`: una línea para la pantalla, con qué bajar.
+ */
+export interface DetonacionMotor {
+  nivel: 'ninguna' | 'leve' | 'fuerte';
+  causa?: CausaDetonacion;
+  mensaje: string;
+}
+
+/**
+ * La posición de un cilindro a un ángulo del cigüeñal (F6, `mecanica-motor`; la anima `banco-pruebas`). Misma cinemática que `cifrasBielaManivela` sin desfase:
+ * con r = carrera ÷ 2, L = biela y θ = ángulo del cigüeñal de ese cilindro desde su punto muerto superior, el bulón queda a x = r·cos θ + √(L² − r²·sin² θ) del eje del cigüeñal.
+ * - `cilindro`: índice en `ResultadoMotorCilindros.cilindros` (los que entraron).
+ * - `anguloCiguenalGrados`: θ de este cilindro, de 0 a 360 (0 = punto muerto superior).
+ * - `pistonM`: lo que bajó el pistón desde el punto muerto superior, en m (0 arriba, la carrera abajo): (r + L) − x.
+ * - `bielaAnguloGrados`: cuánto se inclina la biela respecto del eje del cilindro, en grados, asin(r·sin θ ÷ L); positivo hacia donde gira el cigüeñal.
+ */
+export interface PoseCilindro {
+  cilindro: number;
+  anguloCiguenalGrados: number;
+  pistonM: number;
+  bielaAnguloGrados: number;
+}
+
+/**
+ * Firma (solo tipo): la pose de cada cilindro con el cigüeñal en `anguloCiguenalGrados`. La implementa BL-T6-MOTOR; la anima BL-T6-BANCO.
+ * Desfase: el del encendido parejo de un motor de cuatro tiempos (`desfaseCilindroGrados`): el cilindro i va (720 ÷ n) × i grados detrás del primero; el orden de encendido es el de la lista.
+ */
+export type PosesMotor = (config: ConfiguracionMotorCilindros, anguloCiguenalGrados: number) => PoseCilindro[];
+
+/**
+ * Cuánto va el cilindro `i` de `n` detrás del primero, en grados de cigüeñal, de 0 a 360: (720 ÷ n) × i, módulo 360 (cuatro tiempos: una explosión cada 720 ÷ n grados).
+ * Con 4 cilindros: 0, 180, 0, 180 (el de cuatro en línea de siempre); con 6: 0, 120, 240, 0, 120, 240. Pura.
+ */
+export function desfaseCilindroGrados(i: number, n: number): number {
+  if (!(n > 0)) return 0;
+  return (((720 / n) * i) % 360 + 360) % 360;
 }
 
 /** Hasta dónde se puede mover cada elección (los rangos del catálogo). */
@@ -162,7 +299,8 @@ export interface RangosMotorCilindros {
   largoBloqueMm: number;
 }
 
-export type TipoAvisoMotor = 'recortado' | 'choca' | 'sobra';
+/** `detona` (F6): la combinación de compresión, avance y mezcla detona; el mensaje dice la causa. Va con `cilindro` 0 (es de todo el motor). */
+export type TipoAvisoMotor = 'recortado' | 'choca' | 'sobra' | 'detona';
 
 export interface AvisoMotor {
   /** Posición del cilindro en la configuración que se pidió. */
@@ -188,6 +326,14 @@ export interface ResultadoMotorCilindros {
   masaKg: number;
   /** Si el motor no da par, por qué. */
   motivoSinPar?: string;
+  /**
+   * F6 (aditivo): la curva a plena carga, `PUNTOS_CURVA_MOTOR` puntos de `RPM_RALENTI` a `rpmMax` (ver `rpmDePuntoCurva`). La llena BL-T6-MOTOR, con y sin `mecanica`.
+   * Ningún punto pasa de `parMaxNm` ni de `potenciaKW` (pueden quedar algo por debajo: los puntos van parejos y el pico puede caer entre dos). Vacía si el motor no da par
+   * (con `motivoSinPar`). Ausente en lo calculado antes de F6.
+   */
+  curva?: PuntoCurvaMotor[];
+  /** F6 (aditivo): el riesgo de detonación con la `mecanica` dada. Ausente sin `mecanica` (un motor de antes no detona). */
+  detonacion?: DetonacionMotor;
 }
 
 /** Un tanque: cuánto combustible guarda (D-32). */
@@ -272,6 +418,46 @@ export interface AcoplePieza {
   /** Polea: su radio. Engranaje: se deduce de los dientes (si viene, debe coincidir). Cremallera: no aplica. */
   radioM?: number;
   parMaxNm: number;
+  /**
+   * F6 (D-40, aditivo, opcional): solo `engranaje`. La pieza es además un escape: una rueda de escape de `dientes` dientes, frenada por un péndulo de `largoPenduloM` m,
+   * que deja girar su eje un diente por cada período del péndulo (`periodoPenduloS`): 2π ÷ (`dientes` × período) rad/s, ni más ni menos.
+   * Engrana con el resto por sus dientes de engranaje (`dientes` de arriba) con una unión `engranaje` de siempre: no hay unión nueva. Estos son los valores de fábrica;
+   * cada pieza colocada los ajusta con `PiezaColocada.escape`.
+   */
+  escape?: EscapePieza;
+}
+
+// — Escape (F6, D-40, `trenes-engranajes`). —
+
+/** Un escape: el largo del péndulo, en m, y los dientes de su rueda de escape (avanza un diente por período). */
+export interface EscapePieza {
+  largoPenduloM: number;
+  dientes: number;
+}
+
+/** Hasta dónde se ajusta un escape: el péndulo de 0,05 a 2 m (de 0,45 s a 2,84 s de período) y la rueda de 15 a 60 dientes (entero). */
+export const RANGOS_ESCAPE: { largoPenduloM: [number, number]; dientes: [number, number] } = {
+  largoPenduloM: [0.05, 2],
+  dientes: [15, 60],
+};
+
+/** Gravedad con la que se calcula el péndulo si no se da otra, en m/s². */
+export const GRAVEDAD_PENDULO_MS2 = 9.81;
+
+/** Período de un péndulo simple de largo `largoM` (m) con gravedad `g` (m/s²), en s: T = 2π·√(L ÷ g). NaN si el largo o la gravedad no son positivos. Pura. */
+export function periodoPenduloS(largoM: number, g: number = GRAVEDAD_PENDULO_MS2): number {
+  if (!(largoM > 0) || !(g > 0)) return Number.NaN;
+  return 2 * Math.PI * Math.sqrt(largoM / g);
+}
+
+/** Errores de un escape (vacío si está bien): largo y dientes dentro de `RANGOS_ESCAPE`, dientes entero. */
+export function erroresDeEscape(e: EscapePieza): string[] {
+  const errores: string[] = [];
+  const [lMin, lMax] = RANGOS_ESCAPE.largoPenduloM;
+  const [dMin, dMax] = RANGOS_ESCAPE.dientes;
+  if (!(Number.isFinite(e?.largoPenduloM) && e.largoPenduloM >= lMin && e.largoPenduloM <= lMax)) errores.push(`el largo del péndulo no está entre ${lMin} y ${lMax} m`);
+  if (!(Number.isInteger(e?.dientes) && e.dientes >= dMin && e.dientes <= dMax)) errores.push(`la rueda de escape no tiene entre ${dMin} y ${dMax} dientes`);
+  return errores;
 }
 
 export interface DefinicionPieza {
@@ -363,7 +549,12 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
     if (a.clase === 'leva' && !(Number.isFinite(a.excentricidadM) && a.excentricidadM! > 0 && Number.isFinite(a.radioM) && a.radioM! > a.excentricidadM!)) {
       errores.push('una leva necesita su excentricidad y un radio mayor que ella');
     }
+    if (a.escape) {
+      if (a.clase !== 'engranaje') errores.push('solo un engranaje puede ser escape');
+      for (const e of erroresDeEscape(a.escape)) errores.push(e);
+    }
   }
+  if (p.motorCilindros?.mecanica) for (const e of erroresDeMecanica(p.motorCilindros.mecanica)) errores.push(e);
   if (p.categoria === 'camara' && !p.camara) errores.push('una pieza cámara necesita su `camara` (campo de visión)');
   if (p.camara && !(Number.isFinite(p.camara.campoVisionGrados) && p.camara.campoVisionGrados >= 10 && p.camara.campoVisionGrados <= 150)) {
     errores.push('el campo de visión de la cámara no está entre 10° y 150°');
@@ -391,6 +582,23 @@ export function erroresDeActuador(a: ActuadorPieza): string[] {
   if (!(Number.isFinite(a.esfuerzoMax) && a.esfuerzoMax > 0)) errores.push('el esfuerzo máximo del actuador no es positivo');
   if (!(Number.isFinite(a.velocidadMax) && a.velocidadMax > 0)) errores.push('la velocidad máxima del actuador no es positiva');
   if (!(Number.isFinite(a.consumoW) && a.consumoW >= 0)) errores.push('el consumo del actuador es negativo');
+  return errores;
+}
+
+/** Errores de una `MecanicaMotor` (vacío si está bien): los cuatro números finitos y dentro de `RANGOS_MECANICA` (la relación con la carrera la recorta el cálculo). */
+export function erroresDeMecanica(m: MecanicaMotor): string[] {
+  const errores: string[] = [];
+  const campos: [keyof MecanicaMotor, string, string][] = [
+    ['largoBielaMm', 'el largo de la biela', 'mm'],
+    ['compresion', 'la relación de compresión', ':1'],
+    ['mezcla', 'la mezcla (λ)', ''],
+    ['avanceGrados', 'el avance de encendido', '°'],
+  ];
+  for (const [campo, nombre, unidad] of campos) {
+    const [min, max] = RANGOS_MECANICA[campo];
+    const v = m?.[campo];
+    if (!(typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max)) errores.push(`${nombre} no está entre ${min} y ${max}${unidad ? ' ' + unidad : ''}`);
+  }
   return errores;
 }
 

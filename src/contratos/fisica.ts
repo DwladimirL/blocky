@@ -1,4 +1,5 @@
 // Contrato del nodo `simulacion-fisica` (MAPA.md, D-5, D-17): estado de cada paso y telemetría.
+import type { PuntoCurvaMotor } from './catalogo';
 import type { Quat, Uid, Vec3 } from './comunes';
 
 export interface EstadoCuerpo {
@@ -66,6 +67,19 @@ export interface Telemetria {
   energiaFraccion?: number;
   /** Solo en el banco de pruebas (D-44): lo que mide el freno en cada eje frenado. Ausente fuera del banco. */
   ejesBanco?: { uid: string; rpm: number; parNm: number; potenciaKW: number }[];
+  /**
+   * Solo en el banco (F6, D-40): cada escape del vehículo. `uid`: la pieza con escape. `periodoS`: el período de su péndulo en este paso, en s (sale de `periodoPenduloS`
+   * con su largo ya recortado y la gravedad del lugar). `dientesAvanzados`: dientes que avanzó su rueda desde que empezó la prueba (entero, sube uno por período).
+   * Ausente fuera del banco o sin escapes. Lo llena BL-T6-RELOJ.
+   */
+  escapesBanco?: { uid: string; periodoS: number; dientesAvanzados: number }[];
+  /**
+   * Solo en el banco con dinamómetro (F6, `EscenarioMundo.banco.dinamometro`): el freno variable sobre el motor anclado.
+   * `uid`: el motor medido. `cargaNm`: el par que pide el freno (N·m, la orden `OrdenPieza.cargaNm`). `rpm`, `parNm` y `potenciaKW`: lo que da el motor en este paso.
+   * `curvaMedida`: los puntos que ya midió en esta prueba, uno por cada rpm de la curva calculada donde el motor quedó estable (`rpmDePuntoCurva`), ordenados por rpm;
+   * vacía si todavía no midió ninguno o si el motor no tiene combustible (entonces el motivo va en `Telemetria.sinCombustible`). Lo llena BL-T6-BANCO.
+   */
+  dinamometro?: { uid: string; cargaNm: number; rpm: number; parNm: number; potenciaKW: number; curvaMedida: PuntoCurvaMotor[] };
 }
 
 /**

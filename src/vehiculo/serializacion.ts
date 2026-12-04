@@ -1,6 +1,6 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { actuadorBienFormado, camposUnionBienFormados, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO } from '../contratos/vehiculo';
+import { actuadorBienFormado, camposUnionBienFormados, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO } from '../contratos/vehiculo';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
 
@@ -80,7 +80,11 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
       else nombresUsados.add(norm);
     }
     if (p.material !== undefined && !materialBienFormado(p.material)) (delete p.material, (descartado = true));
+    // `motor.mecanica` (F6) es opcional: si viene mal armada, se descarta solo ella y el motor se abre con sus cilindros (calculado como antes de F6).
+    if (p.motor && typeof p.motor === 'object' && p.motor.mecanica !== undefined && !mecanicaBienFormada(p.motor.mecanica)) (delete p.motor.mecanica, (descartado = true));
     if (p.motor !== undefined && !motorBienFormado(p.motor)) (delete p.motor, (descartado = true));
+    // `escape` (F6, D-40) sigue el mismo patrón.
+    if (p.escape !== undefined && !escapeBienFormado(p.escape)) (delete p.escape, (descartado = true));
     // `actuador` (D-39) y `rueda` (D-43) siguen el mismo patrón: opcionales, y si vienen mal armados la pieza se abre sin ellos.
     if (p.actuador !== undefined && !actuadorBienFormado(p.actuador)) (delete p.actuador, (descartado = true));
     if (p.rueda !== undefined && !ruedaBienFormada(p.rueda)) (delete p.rueda, (descartado = true));
