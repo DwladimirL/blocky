@@ -30,6 +30,8 @@ for (let n = 1; n <= 9; n++) {
   MANEJO[`Numpad${n}`] = { boton: BOTONES_GRUPO[n - 1]! };
 }
 MANEJO.KeyC = { boton: 'camaraSiguiente' };
+// F5 (D-38): M pasa al modo siguiente de la lógica del vehículo (sin modos no hace nada).
+MANEJO.KeyM = { boton: 'modoSiguiente' };
 
 /** Evento del documento con que la entrada avisa que se pulsó «cámara siguiente» (el dibujo lo oye sin depender del nodo de entrada). `detail.fuente` es 'teclado' o 'toque'. */
 export const EVENTO_CAMARA_SIGUIENTE = 'bl:camara-siguiente';

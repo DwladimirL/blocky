@@ -40,6 +40,10 @@ export interface EntradaReserva {
   controles?: Caja[];
   /** Los paneles sueltos que se abren junto a la paleta o a los stats (forma, esculpir, motor) en pantalla ancha (A): también tapan escena. */
   flotantes?: Caja[];
+  /** El editor de lógica (F5) cuando está abierto: pantalla entera (CV, sin escena que cuidar), strip abajo al elegir una pieza (CV) o columna a la derecha (CH, M, A). */
+  editor?: Caja | null;
+  /** El monitor de la lógica abierto (F5, prueba): una tarjeta bajo el HUD (CV) o a la derecha (CH, M, A) que tampoco debe tapar el vehículo. */
+  monitor?: Caja | null;
 }
 
 /** Aire entre un control (joystick, freno) y el vehículo, en px. */
@@ -52,6 +56,19 @@ const positivo = (n: number) => Math.max(0, Math.round(n));
  * filas no cambia dónde se centra el vehículo (sería un salto de cámara en mitad de una prueba).
  */
 export function reservaDe(e: EntradaReserva): Reserva {
+  const base = reservaBase(e);
+  if (e.modo === 'manejo') {
+    if (!e.monitor) return base;
+    if (e.clase === 'CV') return { ...base, arriba: Math.max(base.arriba, positivo(e.monitor.abajo)) };
+    return { ...base, derecha: Math.max(base.derecha, positivo(e.ancho - e.monitor.izquierda)) };
+  }
+  if (!e.editor) return base;
+  // Con el editor abierto, la hoja de abajo y la paleta están escondidas y el editor es lo que tapa.
+  if (e.clase === 'CV') return { ...base, abajo: e.editor.arriba > e.alto / 2 ? positivo(e.alto - e.editor.arriba) : base.abajo };
+  return { ...base, derecha: Math.max(base.derecha, positivo(e.ancho - e.editor.izquierda)) };
+}
+
+function reservaBase(e: EntradaReserva): Reserva {
   if (e.modo === 'manejo') {
     // En la prueba solo cuenta el teléfono horizontal (el ancho que queda entre los controles y el panel lateral); la cámara de seguimiento ya centra el vehículo.
     if (e.clase !== 'CH') return SIN_RESERVA;
@@ -132,6 +149,8 @@ export function vigilarZonaLibre(raiz: HTMLElement): void {
       lateral: cajaDe(raiz.querySelector('.bl-hud .bl-vuelo, .bl-lateral')),
       flotantes: [...raiz.querySelectorAll('.bl-hojas > :not([hidden]):not(.bl-vista):not(.bl-stats)')].map(cajaDe).filter((c): c is Caja => c !== null),
       controles: [...raiz.querySelectorAll('.bl-tactil .bl-joystick, .bl-tactil .bl-boton--freno')].map(cajaDe).filter((c): c is Caja => c !== null),
+      editor: cajaDe(raiz.querySelector('.bl-logica')),
+      monitor: cajaDe(raiz.querySelector('.bl-monitor')),
     });
     const f = `${r.arriba},${r.abajo},${r.izquierda},${r.derecha}`;
     if (f === firma) return;
@@ -144,7 +163,7 @@ export function vigilarZonaLibre(raiz: HTMLElement): void {
   if (typeof ResizeObserver !== 'undefined') {
     const obs = new ResizeObserver(medir);
     const enganchar = () => {
-      for (const e of raiz.querySelectorAll('.bl-barra, .bl-paleta, .bl-hojas, .bl-stats, .bl-vista, .bl-forma, .bl-hud, .bl-vuelo, .bl-tactil, .bl-joystick, .bl-boton--freno')) obs.observe(e);
+      for (const e of raiz.querySelectorAll('.bl-barra, .bl-paleta, .bl-hojas, .bl-stats, .bl-vista, .bl-forma, .bl-hud, .bl-logica, .bl-monitor, .bl-vuelo, .bl-tactil, .bl-joystick, .bl-boton--freno')) obs.observe(e);
     };
     new MutationObserver(() => {
       enganchar();
