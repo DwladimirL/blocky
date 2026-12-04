@@ -17,5 +17,6 @@
     "resolveJsonModule": true,
     "allowImportingTsExtensions": false
   },
-  "include": ["src", "tests/unit", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "tests/unit", "tools/mcp", "vite.config.ts", "vitest.config.ts"],
+  "exclude": ["tools/mcp/dist"]
 }
