@@ -21,6 +21,12 @@ export interface OrdenPieza {
    * Ausente = `directa`: lo que genera `manejo-vehiculo` hoy no cambia.
    */
   origen?: 'directa' | 'logica';
+  /**
+   * Solo en el banco con dinamómetro (F6, aditivo): la carga que el freno variable pone al eje del motor anclado, en N·m (0 o más). Va en una orden `frenar` cuya `pieza`
+   * es ese motor; con ella la `intensidad` no cuenta. La pide el jugador desde el panel del banco (tecla o toque, por `src/entrada/`) y la física la aplica tal cual.
+   * Ausente: el banco frena como antes de F6.
+   */
+  cargaNm?: number;
 }
 
 export interface OrdenesPiezas {
