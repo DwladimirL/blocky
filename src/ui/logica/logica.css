@@ -193,3 +193,81 @@ body[data-clase="M"] .bl-monitor, body[data-clase="A"] .bl-monitor { position: a
 /* ——— Botón de modo entre los botones de grupo (ControlesTactiles.md v3): cuadrado redondeado, primero del grupo ——— */
 body .bl-boton--accion.bl-grupo--modo, body[data-clase] .bl-boton--accion.bl-grupo--modo { width: 60px; height: var(--touch-grupo, 52px); border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0 2px; font-size: 16px; line-height: 1; }
 .bl-grupo--modo .bl-grupo__modo { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-body); font-size: 11px; font-weight: 600; line-height: 14px; }
+
+/* ——— Modo Texto (BL-T5-TEXTO, `EditorLogica.md` § Modo Texto, L6–L11) ———
+   El área de texto va encima de su espejo: el espejo pinta los números de línea, el resaltado y los errores; el área (texto transparente, cursor visible)
+   recibe lo que se escribe. Los dos tienen la misma fuente, el mismo ancho y el mismo ajuste de línea, así que las líneas caen en el mismo sitio. */
+.bl-texto-modo { display: contents; }
+.bl-texto-modo__cuerpo { padding-top: var(--space-2); }
+.bl-texto {
+  --canal: calc(4ch + var(--space-2));
+  position: relative; min-height: calc(8 * 24px + 2 * var(--space-2)); border: 1px solid var(--line-strong); border-radius: var(--radius-m);
+  background: var(--surface-raised) linear-gradient(to right, var(--surface-sunken) var(--canal), transparent var(--canal)); overflow: hidden;
+}
+.bl-texto:focus-within { outline: 3px solid var(--focus); outline-offset: 1px; }
+.bl-texto__espejo, .bl-texto__area {
+  box-sizing: border-box; margin: 0; width: 100%; padding: var(--space-2) var(--space-2) var(--space-2) calc(var(--canal) + var(--space-2));
+  font-family: var(--font-code); font-size: 16px; line-height: 24px; font-weight: 400; letter-spacing: 0; tab-size: 2;
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; border: 0;
+}
+.bl-texto__espejo { position: relative; color: var(--ink); pointer-events: none; }
+.bl-texto__area {
+  position: absolute; inset: 0; height: 100%; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: var(--ink);
+  outline: none; -webkit-user-select: text; user-select: text; -webkit-text-fill-color: transparent;
+}
+.bl-texto__area::placeholder { color: var(--ink-muted); -webkit-text-fill-color: var(--ink-muted); font-style: italic; }
+.bl-texto__area::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.bl-texto__linea { position: relative; min-height: 24px; }
+.bl-texto__linea--mal { background: var(--worse-tint); margin-left: calc(-1 * var(--space-2)); padding-left: var(--space-2); }
+.bl-texto__num { position: absolute; left: calc(-1 * var(--canal) - var(--space-2)); width: var(--canal); padding-right: var(--space-1); box-sizing: border-box; text-align: right; line-height: 24px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.bl-texto__linea--mal .bl-texto__num { left: calc(-1 * var(--canal)); text-align: center; font-weight: 700; color: var(--surface); background: var(--worse); border-radius: var(--radius-s); width: calc(var(--canal) - var(--space-1)); }
+.bl-c--palabra { color: var(--code-palabra); font-weight: 600; }
+.bl-c--numero { color: var(--code-numero); }
+.bl-c--nombre { color: var(--code-nombre); text-decoration: underline dotted; text-underline-offset: 4px; }
+.bl-c--comentario { color: var(--ink-muted); font-style: italic; }
+.bl-c--falta { color: var(--worse); font-weight: 700; }
+.bl-c--mal { text-decoration: underline wavy var(--worse); text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.bl-c--hueco { display: inline-block; width: 1ch; }
+
+.bl-texto__errores { margin-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-texto__errores[hidden] { display: none; }
+.bl-texto__error { padding: var(--space-2) var(--space-3); background: var(--worse-tint); border-left: 4px solid var(--worse); border-radius: var(--radius-s); color: var(--ink); font-size: 14px; line-height: 20px; }
+.bl-texto__error p { margin: 0 0 var(--space-1); -webkit-user-select: text; user-select: text; }
+.bl-texto__error .bl-boton { margin: var(--space-1) var(--space-2) 0 0; }
+.bl-texto__error [data-a="usar"] { font-family: var(--font-code); }
+
+/* Ayuda con ejemplos (L9) */
+.bl-ayuda-logica { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
+.bl-ayuda-logica[hidden] { display: none; }
+.bl-ayuda-logica__cab { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.bl-ayuda-logica__cab h3 { margin: 0; font-family: var(--font-display); font-size: 16px; }
+.bl-ayuda-logica__nota { margin: var(--space-1) 0; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.bl-ayuda-logica__codigo { margin: var(--space-1) 0 0; padding: var(--space-1) var(--space-2); background: var(--surface-sunken); border-radius: var(--radius-s); font-family: var(--font-code); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.bl-ayuda-logica__palabras { margin-top: var(--space-2); border-top: 1px solid var(--line); padding-top: var(--space-2); font-size: 13px; line-height: 18px; }
+.bl-ayuda-logica__palabras summary { min-height: var(--touch-min); display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.bl-ayuda-logica__palabras p { margin: var(--space-1) 0; }
+.bl-ayuda-logica__palabras code { display: inline; padding: 0 var(--space-1); }
+.bl-ejemplo--texto { align-items: flex-start; }
+.bl-ejemplo__falta { color: var(--warn) !important; font-weight: 600; }
+
+/* Fila de símbolos sobre el teclado del sistema (L10): fija encima del teclado; el editor termina donde ella empieza. */
+.bl-texto__accesorio {
+  position: fixed; left: 0; right: 0; bottom: var(--bl-teclado-alto, 0px); z-index: calc(var(--z-sheet) + 3); height: var(--accesorio-teclado);
+  display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); overflow-x: auto; overscroll-behavior: contain;
+  background: var(--surface-raised); border-top: 1px solid var(--line-strong); box-shadow: var(--shadow-panel);
+}
+.bl-texto__accesorio[hidden] { display: none; }
+.bl-texto__tecla { flex: none; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--space-2); font-family: var(--font-code); font-size: 16px; touch-action: manipulation; }
+.bl-texto__tecla--nombre { color: var(--code-nombre); text-decoration: underline dotted; text-underline-offset: 4px; }
+.bl-texto__accesorio .bl-boton--primario { margin-left: auto; font-family: var(--font-body); }
+.bl-logica[data-teclado] { bottom: calc(var(--bl-teclado-alto, 0px) + var(--accesorio-teclado)); }
+body[data-clase="CV"] .bl-logica[data-teclado] .bl-logica__pie, body[data-clase="CV"] .bl-logica[data-teclado] .bl-logica__estado,
+body[data-clase="M"] .bl-logica[data-teclado] .bl-logica__pie, body[data-clase="M"] .bl-logica[data-teclado] .bl-logica__estado,
+body[data-clase="CH"] .bl-logica[data-teclado] .bl-logica__pie, body[data-clase="CH"] .bl-logica[data-teclado] .bl-logica__estado { display: none; }
+body[data-clase="CH"] .bl-logica[data-teclado] { left: 0; width: auto; padding-left: max(var(--space-3), var(--sa-l, 0px)); }
+body[data-clase="CH"] .bl-logica[data-teclado] .bl-logica__cab { display: none; }
+
+/* Cambiar a Botones con errores (L11) */
+.bl-texto__dialogo { position: absolute; left: var(--space-3); right: var(--space-3); bottom: calc(var(--touch-min) * 2 + var(--space-3)); z-index: 2; padding: var(--space-3); background: var(--surface-raised); border: 2px solid var(--warn); border-radius: var(--radius-m); box-shadow: var(--shadow-panel); }
+.bl-texto__dialogo p { margin: 0 0 var(--space-2); font-size: 14px; line-height: 20px; }
+.bl-texto__dialogo-botones { display: flex; flex-wrap: wrap; gap: var(--space-2); }

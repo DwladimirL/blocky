@@ -8,6 +8,7 @@ import type { ReglaAst } from './ast';
 import { Bajador, ErrorBajar } from './bajar';
 import { logicaATexto } from './imprimir';
 import { lexLinea } from './lexico';
+import { COMILLAS } from './palabras';
 import { ErrorLinea, parsearLinea } from './parser';
 import { lineasDeNota, subirLogica } from './subir';
 
@@ -25,13 +26,17 @@ interface ReglaLeida {
  */
 export const textoABloques: TextoABloques = (texto, grafo, def) => {
   const errores: ErrorTexto[] = [];
-  const falla = (linea: number, columna: number, mensaje: string, sugerencia?: string) => {
+  const lineas = String(texto).split(/\r\n|\r|\n/);
+  const falla = (linea: number, columna: number, mensaje: string, sugerencia?: string, cambio?: { largo?: number; reemplazo?: string }) => {
     const e: ErrorTexto = { linea, columna, mensaje };
     if (sugerencia) e.sugerencia = sugerencia;
+    // Cuánto subrayar: lo que dice quien encontró el error o, si no lo dice, la palabra, el número o el nombre entre comillas que empieza en esa columna.
+    const largo = cambio?.largo ?? largoEnColumna(lineas[linea - 1] ?? '', columna);
+    if (largo !== undefined) e.largo = largo;
+    if (cambio?.reemplazo !== undefined) e.reemplazo = cambio.reemplazo;
     errores.push(e);
   };
 
-  const lineas = String(texto).split(/\r\n|\r|\n/);
   const reglas: ReglaLeida[] = [];
   let modos: string[] = [];
   let lineaModos = 0;
@@ -41,7 +46,7 @@ export const textoABloques: TextoABloques = (texto, grafo, def) => {
     const linea = k + 1;
     const lx = lexLinea(cruda);
     if (lx.error) {
-      falla(linea, lx.error.columna, lx.error.mensaje, lx.error.sugerencia);
+      falla(linea, lx.error.columna, lx.error.mensaje, lx.error.sugerencia, lx.error.mensaje.startsWith('Carácter') ? { largo: 1 } : undefined);
       pendientes = [];
       return;
     }
@@ -82,7 +87,7 @@ export const textoABloques: TextoABloques = (texto, grafo, def) => {
       reglas.push({ linea, regla: { ...r.regla, notas } });
     } catch (e) {
       if (!(e instanceof ErrorLinea)) throw e;
-      falla(linea, e.columna, e.mensaje, e.sugerencia);
+      falla(linea, e.columna, e.mensaje, e.sugerencia, e.cambio);
       pendientes = [];
     }
   });
@@ -94,7 +99,7 @@ export const textoABloques: TextoABloques = (texto, grafo, def) => {
       ids.push({ id: bajador.regla(regla, linea), linea });
     } catch (e) {
       if (!(e instanceof ErrorBajar)) throw e;
-      falla(e.pos.linea, e.pos.columna, e.mensaje, e.sugerencia);
+      falla(e.pos.linea, e.pos.columna, e.mensaje, e.sugerencia, e.cambio);
     }
   }
   // Un comentario que quedó sin regla debajo se guarda con la última regla (si no hay ninguna, no se guarda).
@@ -134,6 +139,28 @@ export const textoABloques: TextoABloques = (texto, grafo, def) => {
  * Lo que no se puede decir (una ranura vacía, una pieza que ya no está) sale como «???».
  */
 export const bloquesATexto: BloquesATexto = (logica, grafo, def) => logicaATexto(logica.modos, subirLogica(logica, grafo, def));
+
+/**
+ * Cuántos caracteres ocupa lo que empieza en `columna` (desde 1): un nombre entre comillas (hasta la que cierra, o hasta el final si falta), un número, una palabra
+ * o un símbolo. `undefined` si en esa columna no hay nada (el final de la línea o un espacio): ahí el error señala un lugar, no un trozo.
+ */
+export function largoEnColumna(linea: string, columna: number): number | undefined {
+  const i = columna - 1;
+  const c = linea[i];
+  if (c === undefined || /\s/.test(c) || c === '#') return undefined;
+  if (COMILLAS.includes(c)) {
+    for (let j = i + 1; j < linea.length; j++) {
+      if (linea[j] === '\\') {
+        j++;
+        continue;
+      }
+      if (COMILLAS.includes(linea[j] as string)) return j + 1 - i;
+    }
+    return linea.length - i;
+  }
+  const m = /^(?:[-−]?\d+(?:[.,]\d+)?|[\p{L}_][\p{L}\p{N}_]*(?:\/\p{L}+)?|\?+|>=|<=|==)/u.exec(linea.slice(i));
+  return m ? m[0].length : 1;
+}
 
 /** El texto normalizado de un texto (texto → bloques → texto), o sus errores. */
 export function normalizarTexto(texto: string, grafo: GrafoVehiculo, def: BuscarDef): { ok: true; texto: string } | { ok: false; errores: ErrorTexto[] } {

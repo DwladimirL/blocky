@@ -22,6 +22,8 @@ export class ErrorLinea {
     public sugerencia?: string,
     /** El lugar (índice de token) donde falló; el analizador lo usa para quedarse con el error que llegó más lejos. */
     public idx = 0,
+    /** Cuántos caracteres señalar desde `columna` y qué poner en su lugar si el jugador acepta la sugerencia (`ErrorTexto.largo` y `.reemplazo`). */
+    public cambio?: { largo?: number; reemplazo?: string },
   ) {}
 }
 
@@ -65,8 +67,8 @@ class Analizador {
   private dice(t: Tok): string {
     return t.tipo === 'fin' ? 'el final de la línea' : `«${t.crudo}»`;
   }
-  private falla(t: Tok, mensaje: string, sugerencia?: string): never {
-    throw new ErrorLinea(t.columna, mensaje, sugerencia, t.idx);
+  private falla(t: Tok, mensaje: string, sugerencia?: string, cambio?: { largo?: number; reemplazo?: string }): never {
+    throw new ErrorLinea(t.columna, mensaje, sugerencia, t.idx, cambio);
   }
   private esperaPal(n: string, texto: string, sugerencia?: string): Tok {
     const t = this.t();
@@ -89,13 +91,20 @@ class Analizador {
    * sin ella, hacen falta dos). Devuelve el nombre para sugerirlo entre comillas, o undefined.
    */
   private pistaComillas(primera?: Tok): string | undefined {
+    return this.pistaComillasHasta(primera)?.texto;
+  }
+
+  /** Lo mismo que `pistaComillas`, con la columna justo después de la última palabra (para reemplazar el trozo por el nombre entre comillas). */
+  private pistaComillasHasta(primera?: Tok): { texto: string; fin: number } | undefined {
     const partes: string[] = primera ? [primera.crudo] : [];
+    let fin = primera?.fin ?? 0;
     for (let k = 0; k < 5; k++) {
       const t = this.t(k);
       if (t.tipo !== 'pal' || esReservada(t.n)) break;
       partes.push(t.texto);
+      fin = t.fin;
     }
-    return partes.length > 1 ? partes.join(' ') : undefined;
+    return partes.length > 1 ? { texto: partes.join(' '), fin } : undefined;
   }
 
   // — Línea —
@@ -209,7 +218,7 @@ class Analizador {
     if (t.tipo !== 'num') this.falla(t, `Después de «${despuesDe}» va un tiempo con su unidad, por ejemplo «1 s».`);
     this.i++;
     const u = this.unidad();
-    if (u === null) this.falla({ ...t, columna: t.fin } as Tok, 'Falta la unidad: ¿s?', 'El tiempo va en segundos: ' + t.crudo + ' s');
+    if (u === null) this.falla({ ...t, columna: t.fin } as Tok, 'Falta la unidad: ¿s?', 'El tiempo va en segundos: ' + t.crudo + ' s', { largo: 0, reemplazo: ' s' });
     if (u !== 's') this.falla(this.toks[this.i - 1] as Tok, `El tiempo va en s (segundos), no en ${u}.`);
     if (t.valor < 0) this.falla(t, 'El tiempo no puede ser negativo.');
     return { k: 'num', valor: t.valor, unidad: 's', pos: this.pos(t), fin: { linea: this.linea, columna: t.fin } };
@@ -274,13 +283,14 @@ class Analizador {
         this.i += 2;
         return { k: 'llego', pieza: { texto: t.texto, pos: this.pos(t) }, pos: this.pos(t) };
       }
-      const junto = t.tipo === 'pal' ? this.pistaComillas() : undefined;
-      if (junto) this.falla(t, `Los nombres con espacios van entre comillas: "${junto}".`, `Por ejemplo: "${junto}" llegó`);
+      const junto = t.tipo === 'pal' ? this.pistaComillasHasta() : undefined;
+      if (junto) this.falla(t, `Los nombres con espacios van entre comillas: "${junto.texto}".`, `Por ejemplo: "${junto.texto}" llegó`, { largo: junto.fin - t.columna, reemplazo: `"${junto.texto}"` });
       const p = t.tipo === 'pal' ? masParecido(t.texto, [...PALABRAS_SENSOR, 'tecla', 'modo']) : undefined;
       this.falla(
         t,
         t.tipo === 'str' ? `Después de ${this.dice(t)} va «llegó» (la pieza llegó a su objetivo).` : `«${t.crudo}» no es una palabra de condición. Si es una pieza, escribe «${t.crudo} llegó».`,
         p ? `¿Quisiste decir «${p}»?` : 'Las condiciones son: tecla N, mientras tecla N, modo X, pieza llegó, y comparaciones como velocidad > 200 km/h.',
+        p ? { largo: t.fin - t.columna, reemplazo: p } : undefined,
       );
     }
     this.falla(t, `Aquí va una condición; se encontró ${this.dice(t)}.`, 'Las condiciones son: tecla N, mientras tecla N, modo X, pieza llegó, y comparaciones como velocidad > 200 km/h.');
@@ -412,6 +422,7 @@ class Analizador {
       t,
       `Después de ${despuesDe} va un valor: un número con su unidad (45°, 200 km/h), un sensor (velocidad, energía…) o «posición de» una pieza; se encontró ${this.dice(t)}.`,
       p ? `¿Quisiste decir «${p}»?` : esNombre ? `Si quieres la posición de la pieza, escribe «posición de ${t.tipo === 'str' ? t.crudo : t.texto}».` : undefined,
+      p ? { largo: t.fin - t.columna, reemplazo: p } : undefined,
     );
   }
 
@@ -428,7 +439,10 @@ class Analizador {
         this.i++;
         return u;
       }
-      if (!esReservada(t.n)) this.falla(t, `«${t.crudo}» no es una unidad. Las unidades son ${LISTA_UNIDADES}.`, masParecidoUnidad(t.n));
+      if (!esReservada(t.n)) {
+        const m = unidadParecida(t.n);
+        this.falla(t, `«${t.crudo}» no es una unidad. Las unidades son ${LISTA_UNIDADES}.`, masParecidoUnidad(t.n), m ? { largo: t.fin - t.columna, reemplazo: m } : undefined);
+      }
     }
     return null;
   }
@@ -471,7 +485,11 @@ class Analizador {
   }
 }
 
+function unidadParecida(n: string): string | undefined {
+  return masParecido(n, ['km/h', 'm', 'g', 'rpm', 's', 'grados']);
+}
+
 function masParecidoUnidad(n: string): string | undefined {
-  const m = masParecido(n, ['km/h', 'm', 'g', 'rpm', 's', 'grados']);
+  const m = unidadParecida(n);
   return m ? `¿Quisiste decir «${m}»?` : undefined;
 }
