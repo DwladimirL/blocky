@@ -70,6 +70,8 @@ export class Interfaz {
   private hud: HTMLElement;
   private monitorLogica: MonitorLogica;
   private ultimoModoLogica: string | null | undefined = undefined;
+  /** Un estado de la lógica puesto con `__blockyLogica.mostrar` (pruebas de punta a punta): el intérprete no lo pisa. */
+  private logicaFijada = false;
   private avisos: HTMLElement;
   private modal: HTMLElement;
   private listaPlanos: HTMLElement;
@@ -164,8 +166,14 @@ export class Interfaz {
     this.vista = el(raiz, '.bl-vista');
     this.hud = el(raiz, '.bl-hud');
     this.monitorLogica = new MonitorLogica(this.hud);
-    // Para las pruebas de punta a punta y para quien engancha el intérprete: el monitor también se alimenta desde la consola (`__blockyLogica.mostrar(estado)`).
-    (window as unknown as Record<string, unknown>).__blockyLogica = { mostrar: (e: EstadoLogica | null) => this.mostrarEstadoLogica(e) };
+    // Para las pruebas de punta a punta: un estado puesto desde la consola (`__blockyLogica.mostrar(estado)`) queda fijo y el del intérprete (que `main.ts` manda cada 100 ms)
+    // no lo pisa hasta `__blockyLogica.mostrar(null)` o hasta que la prueba empieza o termina. Sin efecto en el juego.
+    (window as unknown as Record<string, unknown>).__blockyLogica = {
+      mostrar: (e: EstadoLogica | null) => {
+        this.logicaFijada = e !== null;
+        this.pintarEstadoLogica(e);
+      },
+    };
     this.vuelo = el(raiz, '.bl-vuelo');
     this.avisos = el(raiz, '.bl-avisos');
     this.diag = document.createElement('div');
@@ -411,6 +419,13 @@ export class Interfaz {
 
   /** El monitor de la lógica al probar (D-38): recibe el `EstadoLogica` de cada paso (lo engancha el cierre en `main.ts`); `null` lo deja en «—». Solo lee. */
   mostrarEstadoLogica(estado: EstadoLogica | null): void {
+    // `null` (empezar o terminar la prueba) suelta un estado fijado desde la consola; uno del intérprete no lo pisa.
+    if (estado === null) this.logicaFijada = false;
+    else if (this.logicaFijada) return;
+    this.pintarEstadoLogica(estado);
+  }
+
+  private pintarEstadoLogica(estado: EstadoLogica | null): void {
     this.monitorLogica.mostrar(estado);
     // El botón táctil de modo escribe el modo activo; solo avisa cuando cambia.
     const modo = estado?.modo ?? null;

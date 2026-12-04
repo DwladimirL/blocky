@@ -371,10 +371,18 @@ export function logicaBienFormada(x: unknown): x is LogicaVehiculo {
 
 // — Sentido (`validarLogica`) —
 
-/** Un problema de una lógica: el bloque donde está (`''` si es de la lógica entera) y el motivo en español, para el jugador. */
+/**
+ * Qué parámetro de un bloque tiene el problema, para que el editor marque esa ficha sin leer el motivo: la pieza (falta, ya no está, no es actuador, no recibe esa orden),
+ * el objetivo o la intensidad (falta, fuera de recorrido, unidad del valor conectado), la orden, el modo, una entrada (falta, no existe, tipo o unidad que no casa)
+ * o el bloque entero (identificador repetido, ciclo).
+ */
+export type CampoProblema = 'pieza' | 'objetivo' | 'intensidad' | 'orden' | 'modo' | 'entrada' | 'bloque';
+
+/** Un problema de una lógica: el bloque donde está (`''` si es de la lógica entera), el motivo en español, para el jugador, y qué parámetro lo tiene (`campo`, aditivo en el cierre de la tanda 2 de F5). */
 export interface ProblemaLogica {
   bloque: string;
   motivo: string;
+  campo?: CampoProblema;
 }
 
 const textoUnidad = (u: UnidadLogica): string => (u === '' ? 'sin unidad' : u);
@@ -393,7 +401,7 @@ export function validarLogica(logica: LogicaVehiculo, grafo: GrafoVehiculo, def:
   const modos = new Set(logica.modos.map(normalizarNombre));
   const porId = new Map<string, BloqueLogica>();
   for (const b of logica.bloques) {
-    if (porId.has(b.id)) problemas.push({ bloque: b.id, motivo: 'Hay otro bloque con el mismo identificador: uno de los dos sobra.' });
+    if (porId.has(b.id)) problemas.push({ bloque: b.id, motivo: 'Hay otro bloque con el mismo identificador: uno de los dos sobra.', campo: 'bloque' });
     else porId.set(b.id, b);
   }
 
@@ -453,18 +461,18 @@ export function validarLogica(logica: LogicaVehiculo, grafo: GrafoVehiculo, def:
   const piezaDe = (b: BloqueLogica, uid: string | undefined): { nombre: string; d: DefinicionPieza } | null => {
     const E = ETIQUETAS_BLOQUE[b.tipo];
     if (!uid) {
-      problemas.push({ bloque: b.id, motivo: `${E}: falta elegir la pieza.` });
+      problemas.push({ bloque: b.id, motivo: `${E}: falta elegir la pieza.`, campo: 'pieza' });
       return null;
     }
     const p = piezas.get(uid);
     if (!p) {
-      problemas.push({ bloque: b.id, motivo: `${E}: la pieza «${uid}» ya no está en el vehículo; elige otra.` });
+      problemas.push({ bloque: b.id, motivo: `${E}: la pieza «${uid}» ya no está en el vehículo; elige otra.`, campo: 'pieza' });
       return null;
     }
     const nombre = nombres.get(uid) ?? uid;
     const d = def(p.tipo);
     if (!d) {
-      problemas.push({ bloque: b.id, motivo: `${E}: «${nombre}» es de un tipo que ya no existe en el catálogo.` });
+      problemas.push({ bloque: b.id, motivo: `${E}: «${nombre}» es de un tipo que ya no existe en el catálogo.`, campo: 'pieza' });
       return null;
     }
     return { nombre, d };
@@ -472,93 +480,93 @@ export function validarLogica(logica: LogicaVehiculo, grafo: GrafoVehiculo, def:
 
   for (const b of logica.bloques) {
     const E = ETIQUETAS_BLOQUE[b.tipo];
-    const dic = (motivo: string) => problemas.push({ bloque: b.id, motivo: `${E}: ${motivo}` });
+    const dic = (motivo: string, campo: CampoProblema) => problemas.push({ bloque: b.id, motivo: `${E}: ${motivo}`, campo });
 
     // Entradas: cuántas, si existen y si traen lo que la ranura espera.
     const { min, max } = ARIDAD_ENTRADAS[b.tipo];
-    if (b.entradas.length > max) dic(max === 0 ? 'este bloque no recibe entradas.' : `recibe ${b.entradas.length} entradas y solo admite ${max}.`);
+    if (b.entradas.length > max) dic(max === 0 ? 'este bloque no recibe entradas.' : `recibe ${b.entradas.length} entradas y solo admite ${max}.`, 'entrada');
     const recibidas: (SenalLogica | null)[] = [];
     for (let i = 0; i < Math.max(min, Math.min(b.entradas.length, max)); i++) {
       const ranura = ranuraDe(b.tipo, i);
       const origen = b.entradas[i] ?? '';
       if (origen === '') {
-        if (i < min) dic(`falta conectar la entrada «${ranura?.nombre ?? i + 1}».`);
+        if (i < min) dic(`falta conectar la entrada «${ranura?.nombre ?? i + 1}».`, 'entrada');
         recibidas.push(null);
         continue;
       }
       const fuente = porId.get(origen);
       if (!fuente) {
-        dic(`la entrada «${ranura?.nombre ?? i + 1}» viene de un bloque que ya no existe.`);
+        dic(`la entrada «${ranura?.nombre ?? i + 1}» viene de un bloque que ya no existe.`, 'entrada');
         recibidas.push(null);
         continue;
       }
       if (esSalida(fuente)) {
-        dic(`la entrada «${ranura?.nombre ?? i + 1}» no puede venir de una salida (${ETIQUETAS_BLOQUE[fuente.tipo]}).`);
+        dic(`la entrada «${ranura?.nombre ?? i + 1}» no puede venir de una salida (${ETIQUETAS_BLOQUE[fuente.tipo]}).`, 'entrada');
         recibidas.push(null);
         continue;
       }
       const s = senalDe(fuente);
       recibidas.push(s);
       if (s && ranura && s.clase !== ranura.clase) {
-        dic(`«${ranura.nombre}» espera ${ranura.clase === 'logica' ? 'un sí/no' : 'un número'} y recibe ${textoSenal(s)}.`);
+        dic(`«${ranura.nombre}» espera ${ranura.clase === 'logica' ? 'un sí/no' : 'un número'} y recibe ${textoSenal(s)}.`, 'entrada');
       }
     }
     const num = (i: number): Extract<SenalLogica, { clase: 'numero' }> | null => (recibidas[i]?.clase === 'numero' ? (recibidas[i] as Extract<SenalLogica, { clase: 'numero' }>) : null);
 
     switch (b.tipo) {
       case 'modo-es':
-        if (!modos.has(normalizarNombre(b.parametros.modo))) dic(`el modo «${b.parametros.modo}» no existe${logica.modos.length ? `; los modos son: ${logica.modos.join(', ')}` : ' (esta lógica no tiene modos)'}.`);
+        if (!modos.has(normalizarNombre(b.parametros.modo))) dic(`el modo «${b.parametros.modo}» no existe${logica.modos.length ? `; los modos son: ${logica.modos.join(', ')}` : ' (esta lógica no tiene modos)'}.`, 'modo');
         break;
       case 'sensor': {
         if (b.parametros.sensor === 'posicion' || b.parametros.sensor === 'llego') {
           const r = piezaDe(b, b.parametros.pieza);
-          if (r && !r.d.actuador) dic(`«${r.nombre}» no es un actuador: solo una bisagra con motor o un pistón tiene posición.`);
+          if (r && !r.d.actuador) dic(`«${r.nombre}» no es un actuador: solo una bisagra con motor o un pistón tiene posición.`, 'pieza');
         }
         break;
       }
       case 'comparar': {
         const a = num(0);
         const c = num(1);
-        if (a && c && a.unidad !== c.unidad) dic(`compara ${textoUnidad(a.unidad)} con ${textoUnidad(c.unidad)}: las dos entradas tienen que estar en la misma unidad.`);
+        if (a && c && a.unidad !== c.unidad) dic(`compara ${textoUnidad(a.unidad)} con ${textoUnidad(c.unidad)}: las dos entradas tienen que estar en la misma unidad.`, 'entrada');
         break;
       }
       case 'elegir': {
         const a = num(1);
         const c = num(2);
-        if (a && c && a.unidad !== c.unidad) dic(`«entonces» está en ${textoUnidad(a.unidad)} y «si no» en ${textoUnidad(c.unidad)}: tienen que estar en la misma unidad.`);
+        if (a && c && a.unidad !== c.unidad) dic(`«entonces» está en ${textoUnidad(a.unidad)} y «si no» en ${textoUnidad(c.unidad)}: tienen que estar en la misma unidad.`, 'entrada');
         break;
       }
       case 'mover-actuador': {
         const r = piezaDe(b, b.parametros.pieza);
         const dinamico = b.entradas.length >= 2;
-        if (dinamico && b.parametros.objetivo !== undefined) dic('tiene un objetivo fijo y también uno que viene de un bloque: deja solo uno.');
-        if (!dinamico && b.parametros.objetivo === undefined) dic('falta el objetivo: escribe uno o conecta un valor.');
+        if (dinamico && b.parametros.objetivo !== undefined) dic('tiene un objetivo fijo y también uno que viene de un bloque: deja solo uno.', 'objetivo');
+        if (!dinamico && b.parametros.objetivo === undefined) dic('falta el objetivo: escribe uno o conecta un valor.', 'objetivo');
         if (!r) break;
         if (!r.d.actuador) {
-          dic(`«${r.nombre}» no es un actuador: solo una bisagra con motor o un pistón se mueve a una posición.`);
+          dic(`«${r.nombre}» no es un actuador: solo una bisagra con motor o un pistón se mueve a una posición.`, 'pieza');
           break;
         }
         const unidad = unidadLogicaDeActuador(r.d.actuador.tipo);
         const [mn, mx] = r.d.actuador.recorrido;
         if (!dinamico && b.parametros.objetivo !== undefined && (b.parametros.objetivo < mn || b.parametros.objetivo > mx)) {
-          dic(`el objetivo ${b.parametros.objetivo} ${unidad} queda fuera del recorrido de «${r.nombre}» (de ${mn} a ${mx} ${unidad}).`);
+          dic(`el objetivo ${b.parametros.objetivo} ${unidad} queda fuera del recorrido de «${r.nombre}» (de ${mn} a ${mx} ${unidad}).`, 'objetivo');
         }
         const v = num(1);
-        if (dinamico && v && v.unidad !== unidad) dic(`«${r.nombre}» se mueve en ${unidad} y el valor conectado está en ${textoUnidad(v.unidad)}.`);
+        if (dinamico && v && v.unidad !== unidad) dic(`«${r.nombre}» se mueve en ${unidad} y el valor conectado está en ${textoUnidad(v.unidad)}.`, 'objetivo');
         break;
       }
       case 'mandar-pieza': {
         const r = piezaDe(b, b.parametros.pieza);
         const dinamico = b.entradas.length >= 2;
-        if (dinamico && b.parametros.intensidad !== undefined) dic('tiene una intensidad fija y también una que viene de un bloque: deja solo una.');
-        if (!dinamico && b.parametros.intensidad === undefined) dic('falta la intensidad: escribe una de −1 a 1 o conecta un valor.');
+        if (dinamico && b.parametros.intensidad !== undefined) dic('tiene una intensidad fija y también una que viene de un bloque: deja solo una.', 'intensidad');
+        if (!dinamico && b.parametros.intensidad === undefined) dic('falta la intensidad: escribe una de −1 a 1 o conecta un valor.', 'intensidad');
         if (b.parametros.orden === 'actuador') {
-          dic('para mover un actuador a una posición usa «Mover actuador».');
+          dic('para mover un actuador a una posición usa «Mover actuador».', 'orden');
           break;
         }
-        if (b.parametros.orden === 'frenar' && b.parametros.intensidad !== undefined && b.parametros.intensidad < 0) dic('frenar va de 0 a 1.');
+        if (b.parametros.orden === 'frenar' && b.parametros.intensidad !== undefined && b.parametros.intensidad < 0) dic('frenar va de 0 a 1.', 'intensidad');
         const v = num(1);
-        if (dinamico && v && v.unidad !== '') dic(`la intensidad es un número sin unidad y el valor conectado está en ${textoUnidad(v.unidad)}.`);
+        if (dinamico && v && v.unidad !== '') dic(`la intensidad es un número sin unidad y el valor conectado está en ${textoUnidad(v.unidad)}.`, 'intensidad');
         if (!r) break;
         const aceptadas = ordenesQueAcepta(r.d);
         if (!aceptadas.includes(b.parametros.orden)) {
@@ -566,14 +574,15 @@ export function validarLogica(logica: LogicaVehiculo, grafo: GrafoVehiculo, def:
             aceptadas.length === 0
               ? `«${r.nombre}» no recibe órdenes.`
               : `«${r.nombre}» no recibe la orden «${b.parametros.orden}»; acepta: ${aceptadas.join(', ')}.`,
+            'pieza',
           );
         }
         break;
       }
       case 'cambiar-modo': {
         if (b.parametros.a !== undefined) {
-          if (!modos.has(normalizarNombre(b.parametros.a))) dic(`el modo «${b.parametros.a}» no existe${logica.modos.length ? `; los modos son: ${logica.modos.join(', ')}` : ' (esta lógica no tiene modos)'}.`);
-        } else if (logica.modos.length === 0) dic('no hay modos a los que pasar: crea al menos uno.');
+          if (!modos.has(normalizarNombre(b.parametros.a))) dic(`el modo «${b.parametros.a}» no existe${logica.modos.length ? `; los modos son: ${logica.modos.join(', ')}` : ' (esta lógica no tiene modos)'}.`, 'modo');
+        } else if (logica.modos.length === 0) dic('no hay modos a los que pasar: crea al menos uno.', 'modo');
         break;
       }
       default:
@@ -582,7 +591,7 @@ export function validarLogica(logica: LogicaVehiculo, grafo: GrafoVehiculo, def:
   }
 
   // Ciclos: cada bloque que forma parte de uno (componente fuertemente conexo de más de un bloque, o un bloque que se cita a sí mismo).
-  for (const id of bloquesEnCiclo(porId)) problemas.push({ bloque: id, motivo: `${ETIQUETAS_BLOQUE[porId.get(id)!.tipo]}: forma parte de un ciclo (alguna de sus entradas vuelve a depender de él); rompe el círculo.` });
+  for (const id of bloquesEnCiclo(porId)) problemas.push({ bloque: id, motivo: `${ETIQUETAS_BLOQUE[porId.get(id)!.tipo]}: forma parte de un ciclo (alguna de sus entradas vuelve a depender de él); rompe el círculo.`, campo: 'bloque' });
   return problemas;
 }
 
@@ -694,6 +703,22 @@ export interface EstadoLogica {
   /** Cuántos bloques se evaluaron en este paso (de 0 a `TOPE_BLOQUES_POR_PASO`). */
   bloquesEvaluados: number;
   mandos: MandoEstado[];
+  /** Lo que llevan dentro los bloques con memoria evaluados en este paso (umbral, temporizador, rampa), para que el monitor diga «esperando · 0,4 s» y no solo «apagada». Aditivo (cierre de la tanda 2 de F5). */
+  internos?: InternoEstado[];
+}
+
+/**
+ * Un bloque con memoria en este paso. `valor`: en `umbral` y `temporizador`, 1 o 0 (encendido o no, unidad `''`); en `rampa`, el valor por donde va, en la unidad de su entrada.
+ * `null` (se muestra «—») si su entrada no tiene dato. `faltaS`: en `temporizador`, los s que faltan para cambiar mientras la señal espera su retardo; ausente si no espera.
+ * `haciaValor`: en `rampa`, el valor al que va.
+ */
+export interface InternoEstado {
+  bloque: string;
+  tipo: 'umbral' | 'temporizador' | 'rampa';
+  valor: number | null;
+  unidad: UnidadLogica;
+  faltaS?: number;
+  haciaValor?: number;
 }
 
 // — Para el lenguaje de texto (`lenguaje-dsl`, D-37) —
@@ -704,6 +729,10 @@ export interface ErrorTexto {
   columna: number;
   mensaje: string;
   sugerencia?: string;
+  /** Cuántos caracteres, desde `columna`, ocupa lo que está mal (para subrayarlo); ausente = hasta el final de la palabra. Aditivo (cierre de la tanda 2 de F5). */
+  largo?: number;
+  /** El texto que va en lugar de esos `largo` caracteres si el jugador acepta la sugerencia (por ejemplo `"Aleta 1"`); ausente si la sugerencia no es un reemplazo directo. Aditivo. */
+  reemplazo?: string;
 }
 
 export type ResultadoTexto = { ok: true; logica: LogicaVehiculo } | { ok: false; errores: ErrorTexto[] };

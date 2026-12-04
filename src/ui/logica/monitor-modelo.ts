@@ -5,7 +5,7 @@ import type { EstadoLogica, LogicaVehiculo, UnidadLogica } from '../../contratos
 import { TOPE_BLOQUES_POR_PASO, UNIDAD_DE_SENSOR } from '../../contratos/logica';
 import type { ContextoFrase } from '../../editor/logica/frases';
 import { fichasAvanzada, fichasRegla, textoValor } from '../../editor/logica/frases';
-import { listarReglas, NOMBRE_SENSOR } from '../../editor/logica/regla';
+import { bloquesDeRegla, listarReglas, NOMBRE_SENSOR } from '../../editor/logica/regla';
 import type { SensorNumerico } from '../../editor/logica/regla';
 
 export interface ContextoMonitor extends ContextoFrase {
@@ -54,6 +54,21 @@ function textoLectura(logica: LogicaVehiculo, id: string, estado: EstadoLogica, 
   return `${nombre} ${textoValor(l.valor, unidad)}`;
 }
 
+/** Lo que llevan dentro el temporizador y la rampa de una regla (`EstadoLogica.internos`): «esperando · faltan 0,4 s», «rampa 12 ° → 30 °». Un umbral no añade nada: ya se ve en encendida o apagada. */
+function textosInternos(logica: LogicaVehiculo, idSalida: string, estado: EstadoLogica): string[] {
+  if (!estado.internos?.length) return [];
+  const mios = bloquesDeRegla(logica, idSalida);
+  const out: string[] = [];
+  for (const n of estado.internos) {
+    if (!mios.has(n.bloque)) continue;
+    if (n.tipo === 'temporizador' && n.faltaS !== undefined) out.push(`esperando · faltan ${textoValor(n.faltaS, 's', 1)}`);
+    else if (n.tipo === 'rampa' && n.valor !== null && n.haciaValor !== undefined && Math.abs(n.haciaValor - n.valor) > 1e-6) {
+      out.push(`rampa ${textoValor(n.valor, n.unidad)} → ${textoValor(n.haciaValor, n.unidad)}`);
+    }
+  }
+  return out;
+}
+
 /** Arma el resumen de un paso. Sin lógica o sin estado no hay nada que mostrar (`filas` vacío, 0 de 0). */
 export function resumenMonitor(logica: LogicaVehiculo | null, estado: EstadoLogica | null, c: ContextoMonitor): ResumenMonitor {
   const modoInicial = estado ? estado.modo : (logica?.modos[0] ?? null);
@@ -72,7 +87,7 @@ export function resumenMonitor(logica: LogicaVehiculo | null, estado: EstadoLogi
       numero: i + 1,
       encendida: !!s?.activa,
       frase: fichas.map((f) => f.texto).join(' '),
-      lecturas: estado && s ? s.decididaPor.map((id) => textoLectura(logica, id, estado, c)).filter((t): t is string => t !== null) : [],
+      lecturas: estado && s ? [...s.decididaPor.map((id) => textoLectura(logica, id, estado, c)).filter((t): t is string => t !== null), ...textosInternos(logica, it.id, estado)] : [],
       etiqueta: gana ? 'gana' : pierde ? `pierde con la ${numeroDe.get(mando!.gana) ?? '?'}` : '',
       gana,
     };

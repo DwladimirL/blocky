@@ -4,7 +4,7 @@
 //  · 390 × 844 con toque: lo mismo con el dedo (el editor a pantalla entera con «◀ Taller», el botón de modo, la tecla 2 como botón en pantalla).
 //  · Los 7 tamaños de BL-P2 (CV 390 × 844 y 430 × 932; CH 844 × 390 y 932 × 430; M 810 × 1080; A 1080 × 810 y 1280 × 800): editor, regla abierta, elegir pieza y monitor,
 //    con zonas de toque ≥ 44 px, el centro de cada control libre (`elementFromPoint`), sin desborde y sin que nada tape el vehículo. Capturas en tests/capturas/editor-logica/.
-// El intérprete de reglas (BL-T5-LOGICA) todavía no está en esta rama: el e2e no pide que la aleta se mueva; el monitor se alimenta con `window.__blockyLogica.mostrar(estado)`.
+// Con el intérprete ya integrado (cierre de la tanda 2), un estado puesto con `window.__blockyLogica.mostrar(estado)` queda fijo hasta `mostrar(null)` o hasta salir de la prueba; la aleta movida por el intérprete real la comprueba tests/e2e/cierre-t5-t2.cjs.
 // Uso: node tests/e2e/editor-logica.cjs   (no hace falta construir: levanta Vite en modo desarrollo)
 const { chromium } = require('playwright');
 const fs = require('node:fs');

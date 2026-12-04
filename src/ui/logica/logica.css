@@ -1,28 +1,13 @@
 /* Nodo `interfaz-informacion` (F5): editor de lógica (modo Botones), monitor, placa del HUD y avisos del actuador. Contratos: BL/diseno/contratos/EditorLogica.md, MonitorLogica.md, PanelActuador.md.
-   Todo sale de los tokens de src/estilo/tokens.css. Los tokens nuevos de BL-P3 (`--editor-w`, `--editor-w-compacto`, `--code-*`, `--font-code`, `--tarjeta-hud-w`) todavía no están ahí (se piden en la entrega):
-   hasta entonces cada uno lleva su valor de respaldo, en UN solo lugar, aquí abajo. */
-
-:root {
-  --l-editor-w: var(--editor-w, 400px);
-  --l-editor-w-compacto: var(--editor-w-compacto, 440px);
-  --l-tarjeta-hud-w: var(--tarjeta-hud-w, 340px);
-  --l-code-palabra: var(--code-palabra, #8a3b12);
-  --l-code-numero: var(--code-numero, #0b6670);
-  --l-code-nombre: var(--code-nombre, #5a3cb5);
-  --l-font-code: var(--font-code, ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace);
-}
-[data-theme="dark"] { --l-code-palabra: var(--code-palabra, #ffad7a); --l-code-numero: var(--code-numero, #6fd3dc); --l-code-nombre: var(--code-nombre, #b7a6ff); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --l-code-palabra: var(--code-palabra, #ffad7a); --l-code-numero: var(--code-numero, #6fd3dc); --l-code-nombre: var(--code-nombre, #b7a6ff); }
-}
+   Todo sale de los tokens de src/estilo/tokens.css, también los de BL-P3 (`--editor-w`, `--editor-w-compacto`, `--code-*`, `--font-code`, `--tarjeta-hud-w`), que el cierre de la tanda 2 de F5 pasó ahí. */
 
 /* ——— El editor: una caja a la derecha (A, M), de arriba abajo (CH) o a pantalla entera (CV) ——— */
 .bl-logica {
-  position: absolute; z-index: calc(var(--z-sheet) + 2); right: 0; top: calc(var(--d-barra-alto, 52px) + var(--sa-t, 0px)); bottom: 0; width: var(--l-editor-w);
+  position: absolute; z-index: calc(var(--z-sheet) + 2); right: 0; top: calc(var(--d-barra-alto, 52px) + var(--sa-t, 0px)); bottom: 0; width: var(--editor-w);
   display: flex; flex-direction: column; min-height: 0; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-panel);
   padding: 0 var(--space-3) 0; padding-right: max(var(--space-3), var(--sa-r, 0px)); user-select: none; -webkit-user-select: none;
 }
-body[data-clase="CH"] .bl-logica { top: 0; width: var(--l-editor-w-compacto); padding-top: var(--sa-t, 0px); }
+body[data-clase="CH"] .bl-logica { top: 0; width: var(--editor-w-compacto); padding-top: var(--sa-t, 0px); }
 body[data-clase="CV"] .bl-logica { top: 0; left: 0; width: auto; padding-left: max(var(--space-3), var(--sa-l, 0px)); padding-top: var(--sa-t, 0px); box-shadow: none; }
 
 .bl-logica__cab { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: 56px; border-bottom: 1px solid var(--line); }
@@ -92,9 +77,9 @@ body[data-clase="CV"] .bl-logica__titulo, body[data-clase="CH"] .bl-logica__titu
 /* Fichas: nunca solo color (llevan texto, subrayado o borde) */
 .bl-ficha { display: inline-block; padding: 0 var(--space-2); border-radius: var(--radius-s); background: var(--surface-sunken); font-family: var(--font-data); font-weight: 600; font-size: 14px; white-space: nowrap; }
 .bl-ficha--texto { padding: 0; background: transparent; font-family: var(--font-body); font-weight: 400; white-space: normal; }
-.bl-ficha--cifra, .bl-ficha--numero { color: var(--l-code-numero); }
-.bl-ficha--pieza, .bl-ficha--nombre, .bl-ficha--modo { color: var(--l-code-nombre); text-decoration: underline dotted; text-underline-offset: 3px; }
-.bl-ficha--palabra, .bl-ficha--tecla { color: var(--l-code-palabra); }
+.bl-ficha--cifra, .bl-ficha--numero { color: var(--code-numero); }
+.bl-ficha--pieza, .bl-ficha--nombre, .bl-ficha--modo { color: var(--code-nombre); text-decoration: underline dotted; text-underline-offset: 3px; }
+.bl-ficha--palabra, .bl-ficha--tecla { color: var(--code-palabra); }
 .bl-ficha--falta { border: 1px dashed var(--worse); color: var(--worse); background: var(--worse-tint); text-decoration: none; }
 
 .bl-regla__cuerpo { padding: 0 var(--space-3) var(--space-3); border-top: 1px solid var(--line); }
@@ -119,7 +104,7 @@ body[data-clase="CV"] .bl-logica__titulo, body[data-clase="CH"] .bl-logica__titu
 .bl-barra-valor { display: grid; grid-template-columns: var(--touch-min) minmax(0, 1fr) var(--touch-min); grid-template-areas: "linea linea linea" "menos desliz mas" "nota nota nota"; column-gap: var(--space-2); align-items: center; margin: var(--space-1) 0; }
 .bl-barra-valor__linea { grid-area: linea; display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
 .bl-barra-valor__nombre { font-size: 13px; font-weight: 600; }
-.bl-barra-valor__cifra { font-family: var(--font-data); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--l-code-numero); white-space: nowrap; }
+.bl-barra-valor__cifra { font-family: var(--font-data); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--code-numero); white-space: nowrap; }
 .bl-barra-valor > .bl-boton:first-of-type { grid-area: menos; }
 .bl-barra-valor > input { grid-area: desliz; }
 .bl-barra-valor > .bl-boton:last-of-type { grid-area: mas; }
@@ -203,7 +188,7 @@ body[data-clase="CH"] .bl-hud__aviso-logica { position: absolute; z-index: var(-
 body[data-clase="CH"] .bl-hud:has(.bl-hud__logica:not([hidden])) .bl-vuelo:not([hidden]) { top: calc(var(--sa-t, 0px) + var(--d-barra-alto, 52px) + var(--space-3) + var(--touch-min) + var(--space-2)); max-height: calc(100% - var(--sa-t, 0px) - var(--d-barra-alto, 52px) - var(--sa-b, 0px) - 124px - var(--touch-min) - var(--space-2)); }
 body[data-clase="CH"] .bl-hud:has(.bl-hud__logica[data-abierto="si"]) .bl-vuelo { display: none; }
 body[data-clase="CH"] .bl-monitor { position: absolute; z-index: var(--z-hud); right: max(var(--space-2), var(--sa-r, 0px)); top: calc(var(--sa-t, 0px) + var(--d-barra-alto, 52px) + var(--space-3) + var(--touch-min) + var(--space-2)); width: var(--d-panel-lateral, 288px); max-height: calc(100% - var(--d-barra-alto, 52px) - 200px); }
-body[data-clase="M"] .bl-monitor, body[data-clase="A"] .bl-monitor { position: absolute; right: max(var(--space-3), var(--sa-r, 0px)); top: calc(var(--sa-t, 0px) + var(--d-barra-alto, 52px) + 160px); width: var(--l-tarjeta-hud-w); max-height: 42vh; z-index: var(--z-hud); }
+body[data-clase="M"] .bl-monitor, body[data-clase="A"] .bl-monitor { position: absolute; right: max(var(--space-3), var(--sa-r, 0px)); top: calc(var(--sa-t, 0px) + var(--d-barra-alto, 52px) + 160px); width: var(--tarjeta-hud-w); max-height: 42vh; z-index: var(--z-hud); }
 
 /* ——— Botón de modo entre los botones de grupo (ControlesTactiles.md v3): cuadrado redondeado, primero del grupo ——— */
 body .bl-boton--accion.bl-grupo--modo, body[data-clase] .bl-boton--accion.bl-grupo--modo { width: 60px; height: var(--touch-grupo, 52px); border-radius: 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0 2px; font-size: 16px; line-height: 1; }
