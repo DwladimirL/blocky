@@ -29,6 +29,17 @@ export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef, escenario?:
   return { ok: true };
 }
 
+/** Las categorías que el joystick y el freno mandan (acelerar, girar, frenar, empujar). */
+const MANDADAS_POR_JOYSTICK = new Set(['motor', 'motor-cilindros', 'propulsor', 'rueda', 'rueda-tren']);
+
+/**
+ * ¿Hay algo que el joystick o el freno muevan? Un mecanismo sin ruedas ni motores (una biela con su bisagra con motor) solo se manda con los botones
+ * de grupo: en el banco (D-44, `Distribucion.md` D8) el joystick y el freno se esconden. Un carro anclado al banco sí los usa (acelera sus ruedas en el aire).
+ */
+export function usaJoystick(grafo: GrafoVehiculo, def: BuscarDef): boolean {
+  return grafo.piezas.some((p) => MANDADAS_POR_JOYSTICK.has(def(p.tipo)?.categoria ?? ''));
+}
+
 /** El perfil de entrada del vehículo al probarlo: con un propulsor, `cohete` (segundo joystick y teclas de vuelo); si no, `tierra`. */
 export function tipoVehiculoDe(grafo: GrafoVehiculo, def: BuscarDef): TipoVehiculo {
   return grafo.piezas.some((p) => def(p.tipo)?.categoria === 'propulsor') ? 'cohete' : 'tierra';

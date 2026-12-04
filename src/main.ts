@@ -11,7 +11,7 @@ import { diagnosticarPrueba, diagnosticarTaller, reiniciarDiagnosticoDePrueba, t
 import { conectarTeclado, EstadoEntrada } from './entrada/entrada';
 import { crearControlesTactiles } from './entrada/controles-tactiles';
 import { iniciarRapier } from './fisica/simulacion';
-import { puedeManejarse, tipoVehiculoDe } from './manejo/ordenes';
+import { puedeManejarse, tipoVehiculoDe, usaJoystick } from './manejo/ordenes';
 import { SesionPrueba } from './manejo/prueba';
 import { escenarioPorId } from './mundo/escenarios';
 import { mecanismosEnVivo } from './rendimiento/ajustes';
@@ -169,7 +169,8 @@ async function arrancar(): Promise<void> {
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
     camaraUI.mostrar(false);
-    tactil.mostrar(esTactil());
+    // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
+    tactil.mostrar(esTactil(), { sinMarcha: !!escenario.banco && !usaJoystick(g, def) });
     lienzo.focus();
   }
 

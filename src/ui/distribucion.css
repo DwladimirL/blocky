@@ -191,6 +191,8 @@ body[data-clase="CH"] .bl-tactil--vuelo .bl-boton--freno { width: var(--d-freno-
 body[data-clase="CV"] .bl-acciones {
   position: fixed; flex-direction: column; justify-content: flex-start; align-items: flex-end; top: calc(var(--sa-t) + var(--space-2) + 33% + var(--space-2)); right: max(var(--space-2), var(--sa-r)); bottom: calc(max(var(--space-4), var(--sa-b)) + 96px + var(--space-3)); max-width: none; overflow-y: auto; overflow-x: hidden; gap: var(--space-2);
 }
+/* Sin joystick ni freno (un mecanismo en el banco, D8): la columna de grupos baja hasta el borde. */
+body[data-clase="CV"] .bl-tactil--sin-marcha .bl-acciones { bottom: max(var(--space-4), var(--sa-b)); }
 body[data-clase="CV"] .bl-tactil--vuelo .bl-acciones { bottom: calc(max(var(--space-4), var(--sa-b)) + var(--joystick) + 72px + var(--space-4)); }
 body[data-clase="CH"] .bl-acciones, body[data-clase="M"] .bl-acciones, body[data-clase="A"] .bl-acciones {
   flex-direction: row; justify-content: center; left: 50%; right: auto; transform: translateX(-50%); bottom: max(var(--space-4), var(--sa-b)); top: auto; max-width: calc(100% - 2 * (var(--joystick) + 3 * var(--space-5))); overflow-x: auto; overflow-y: hidden;

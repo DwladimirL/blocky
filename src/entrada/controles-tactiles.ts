@@ -49,7 +49,8 @@ export const EJES_JOYSTICK = {
 
 export interface ControlesTactiles {
   raiz: HTMLElement;
-  mostrar(visible: boolean): void;
+  /** `sinMarcha`: el vehículo no tiene nada que acelerar ni frenar (un mecanismo en el banco): sin joystick ni freno, solo los botones de grupo. */
+  mostrar(visible: boolean, opciones?: { sinMarcha?: boolean }): void;
 }
 
 /**
@@ -231,8 +232,17 @@ export function crearControlesTactiles(contenedor: HTMLElement, estado: EstadoEn
 
   return {
     raiz,
-    mostrar(visible) {
+    mostrar(visible, opciones = {}) {
       raiz.hidden = !visible;
+      // Sin nada que acelerar ni frenar (un mecanismo en el banco, D8 de Distribucion.md) quedan solo los botones de grupo.
+      const sinMarcha = visible && opciones.sinMarcha === true;
+      base.hidden = sinMarcha;
+      freno.hidden = sinMarcha;
+      raiz.classList.toggle('bl-tactil--sin-marcha', sinMarcha);
+      if (sinMarcha) {
+        soltarMarcha();
+        marcarFreno(false);
+      }
       // El segundo joystick solo con un cohete (el perfil lo pone `main.ts` antes de mostrar los controles).
       const vuelo = visible && estado.perfil.vehiculo === 'cohete';
       baseVuelo.hidden = !vuelo;
