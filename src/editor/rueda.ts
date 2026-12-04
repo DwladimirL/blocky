@@ -5,17 +5,23 @@ import type { DefinicionPieza, RangosRueda } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { CambioStat, Cifra, MejorSi } from '../contratos/stats';
 import type { ConfiguracionRueda, GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import { LLANTA_DEFECTO_PCT, LLANTA_MAX_PCT } from '../contratos/vehiculo';
 import { datosDeCuesta } from '../diagnostico/diagnostico';
 import { medidaDeRueda } from '../fisica/ruedas';
 import { calcularHoja } from '../stats/calculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { filaDeCambio } from './motor';
 
-export type CampoRueda = 'radioM' | 'anchoM';
-export const CAMPOS_RUEDA: readonly CampoRueda[] = ['radioM', 'anchoM'];
+export type CampoRueda = 'radioM' | 'anchoM' | 'llantaPct';
+export const CAMPOS_RUEDA: readonly CampoRueda[] = ['radioM', 'anchoM', 'llantaPct'];
 
-/** De cuánto en cuánto se mueven el radio y el ancho con − y +, en m (la grilla del juego es de 0,5 m; la rueda se afina de a 5 cm). */
-export const PASO_RUEDA_M = 0.05;
+/** Medida completa de una rueda: radio, ancho y llanta. */
+export type MedidaRueda = Required<ConfiguracionRueda>;
+
+/** De cuánto en cuánto se mueven el radio y el ancho con − y +, en m (BL-MOD parte 7: de a 1 cm, para ruedas chicas). */
+export const PASO_RUEDA_M = 0.01;
+/** De cuánto en cuánto se mueve la llanta, en % del radio. */
+export const PASO_LLANTA_PCT = 5;
 
 export interface TextoCampoRueda {
   nombre: string;
@@ -35,6 +41,11 @@ export const TEXTOS_RUEDA: Record<CampoRueda, TextoCampoRueda> = {
     unidad: 'm',
     queLaMueve: 'Sube el agarre (frena y gira mejor) y la masa de la rueda; baja la frecuencia de la suspensión y sube el hundimiento por el peso extra.',
   },
+  llantaPct: {
+    nombre: 'Llanta',
+    unidad: '% del radio',
+    queLaMueve: 'Solo se ve: más llanta sube el aro del centro y baja la goma a la vista; menos, al revés. No cambia la masa, el agarre ni la velocidad.',
+  },
 };
 
 /** ¿Tiene esta pieza radio y ancho que ajustar? (D-43: solo una rueda con `rangosRueda`.) */
@@ -49,6 +60,7 @@ export interface RangoMedida {
 }
 
 export function rangoDeRueda(def: DefinicionPieza & { rangosRueda: RangosRueda }, campo: CampoRueda): RangoMedida {
+  if (campo === 'llantaPct') return { min: 0, max: LLANTA_MAX_PCT, paso: PASO_LLANTA_PCT };
   const [min, max] = campo === 'radioM' ? def.rangosRueda.radioM : def.rangosRueda.anchoM;
   return { min, max, paso: PASO_RUEDA_M };
 }
@@ -57,12 +69,13 @@ export function rangoDeRueda(def: DefinicionPieza & { rangosRueda: RangosRueda }
 const aCm = (x: number) => Math.round(x * 100) / 100;
 
 /** La medida con que está esa rueda ahora: la elegida (recortada a sus rangos) o la de su collider. */
-export function medidaActualDeRueda(def: DefinicionPieza, p: PiezaColocada): ConfiguracionRueda {
-  return medidaDeRueda(def, p);
+export function medidaActualDeRueda(def: DefinicionPieza, p: PiezaColocada): MedidaRueda {
+  const l = p.rueda?.llantaPct;
+  return { ...medidaDeRueda(def, p), llantaPct: typeof l === 'number' && Number.isFinite(l) ? Math.min(LLANTA_MAX_PCT, Math.max(0, l)) : LLANTA_DEFECTO_PCT };
 }
 
 export interface CambioRueda {
-  config: ConfiguracionRueda;
+  config: MedidaRueda;
   /** Si el valor pedido estaba fuera de rango y se recortó: «El radio va de 0,2 a 0,8 m.». */
   aviso?: string;
 }
@@ -80,13 +93,13 @@ export function cambiarRueda(def: DefinicionPieza & { rangosRueda: RangosRueda }
   const t = TEXTOS_RUEDA[campo];
   return {
     config: { ...actual, [campo]: ajustado },
-    ...(fuera ? { aviso: `${campo === 'radioM' ? 'El radio va' : 'El ancho va'} de ${coma(r.min)} a ${coma(r.max)} ${t.unidad}.` } : {}),
+    ...(fuera ? { aviso: `${campo === 'radioM' ? 'El radio va' : campo === 'anchoM' ? 'El ancho va' : 'La llanta va'} de ${coma(r.min)} a ${coma(r.max)} ${t.unidad}.` } : {}),
   };
 }
 
 /** ¿Es la misma medida? (a 1 mm). */
 export function mismaMedida(a: ConfiguracionRueda, b: ConfiguracionRueda): boolean {
-  return Math.abs(a.radioM - b.radioM) < 1e-3 && Math.abs(a.anchoM - b.anchoM) < 1e-3;
+  return Math.abs(a.radioM - b.radioM) < 1e-3 && Math.abs(a.anchoM - b.anchoM) < 1e-3 && (a.llantaPct ?? LLANTA_DEFECTO_PCT) === (b.llantaPct ?? LLANTA_DEFECTO_PCT);
 }
 
 /** El grafo con esa medida en esa rueda (`null` la devuelve a la de su collider). No toca el original. */
@@ -95,7 +108,7 @@ export function grafoConRueda(grafo: GrafoVehiculo, uid: Uid, config: Configurac
   const p = g.piezas.find((x) => x.uid === uid);
   if (!p) return g;
   if (config === null) delete p.rueda;
-  else p.rueda = { radioM: config.radioM, anchoM: config.anchoM };
+  else p.rueda = { radioM: config.radioM, anchoM: config.anchoM, ...(config.llantaPct !== undefined ? { llantaPct: config.llantaPct } : {}) };
   return g;
 }
 

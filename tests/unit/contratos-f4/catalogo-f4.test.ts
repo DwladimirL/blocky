@@ -50,8 +50,8 @@ describe('las tres piezas de F4 en CATALOGO_BASE', () => {
     }
   });
 
-  it('la rueda de siempre declara sus rangos: radio 0,2–0,8 m y ancho 0,1–0,6 m (D-43)', () => {
-    expect(pieza('rueda').rangosRueda).toEqual({ radioM: [0.2, 0.8], anchoM: [0.1, 0.6] });
+  it('la rueda de siempre declara sus rangos: radio 0,05–0,8 m y ancho 0,03–0,6 m (D-43, BL-MOD parte 7)', () => {
+    expect(pieza('rueda').rangosRueda).toEqual({ radioM: [0.05, 0.8], anchoM: [0.03, 0.6] });
   });
 });
 

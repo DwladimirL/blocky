@@ -1,7 +1,7 @@
 // BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
 // libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
 // Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: corte plano y cortar con línea en la vista de frente. Parte 4: colocar libre con paso de 0,1 m.
-// Parte 6: giro de 5°, escala ×½ y ×2, arrastre en la vista de frente. Parte 5: «Mover» elige todo, lo mueve, lo gira y lo duplica como una sola pieza.
+// Parte 7: rueda chica (0,1 m) con llanta 55 % en «Ajustar». Parte 6: giro de 5°, escala ×½ y ×2, arrastre en la vista de frente. Parte 5: «Mover» elige todo, lo mueve, lo gira y lo duplica como una sola pieza.
 // En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
@@ -316,6 +316,36 @@ async function recorrido(kit, page, tactil, res) {
   await page.keyboard.press('Home');
   await esperar(500);
   await kit.captura('mover-grupo');
+
+  // 12 · Parte 7: una rueda chica con llanta: radio 0,1 m (de a 1 cm) y llanta 55 % en «Ajustar».
+  await kit.tocar('[data-prueba="pieza-rueda"]');
+  if ((await page.locator('[data-prueba="libre"]').getAttribute('aria-pressed')) === 'true') await kit.tocar('[data-prueba="libre"]');
+  await page.keyboard.press(']');
+  await esperar(250);
+  await page.keyboard.press('Enter');
+  await esperar(300);
+  e = await kit.estado();
+  const rueda = e.grafo.piezas.find((p) => p.tipo === 'rueda');
+  afirmar(!!rueda, 'se pone una rueda');
+  await kit.tocar('[data-prueba="herramienta-ajustar"]');
+  await kit.tocarEn(await kit.enPantalla(rueda.uid));
+  afirmar(await page.locator('[data-prueba="rueda-llantaPct"]').isVisible(), 'el panel de la rueda trae la fila «Llanta»');
+  await page.evaluate(() => {
+    const r = document.querySelector('[data-prueba="rueda-radioM"] input');
+    r.value = '0.1';
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    r.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await esperar(250);
+  const menos = page.locator('[data-prueba="rueda-llantaPct"] [data-rueda-paso="-1"]');
+  if (tactil) await menos.tap();
+  else await menos.click();
+  await esperar(250);
+  e = await kit.estado();
+  const r2 = e.grafo.piezas.find((p) => p.uid === rueda.uid).rueda;
+  afirmar(r2 && r2.radioM === 0.1 && r2.llantaPct === 55, `la rueda queda de 0,1 m de radio y llanta 55 %: ${JSON.stringify(r2)}`);
+  await kit.captura('rueda-chica');
+  await kit.tocar('[data-prueba="herramienta-ajustar"]');
 
   res.puntos = pieza(e, a).esculpido.puntos.length;
   res.masaFinal = e.hoja.masa.valor;

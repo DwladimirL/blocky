@@ -25,14 +25,15 @@ describe('medida de dibujo de una rueda', () => {
     const p = g.piezas.find((x) => x.tipo === 'rueda')!;
     p.rueda = { radioM: 3, anchoM: 0.01 };
     const dibujo = medidaDeRuedaDibujada(def('rueda'), p)!;
-    expect(dibujo).toMatchObject({ radioM: 0.8, anchoM: 0.1 });
-    expect(parametrosDeRueda(def, g, p.uid)).toMatchObject({ radioM: 0.8, anchoM: 0.1 });
+    expect(dibujo).toMatchObject({ radioM: 0.8, anchoM: 0.03 });
+    expect(parametrosDeRueda(def, g, p.uid)).toMatchObject({ radioM: 0.8, anchoM: 0.03 });
   });
 
-  it('sin medida elegida (o una pieza que no es rueda) no cambia nada: se dibuja con su collider de siempre', () => {
+  it('sin medida elegida se dibuja con la de su collider y la llanta por defecto (60 %); una pieza que no es rueda, con su collider de siempre', () => {
     const g = carro();
     const rueda = g.piezas.find((p) => p.tipo === 'rueda')!;
-    expect(medidaDeRuedaDibujada(def('rueda'), rueda)).toBeNull();
+    expect(medidaDeRuedaDibujada(def('rueda'), rueda)).toMatchObject({ radioM: 0.35, anchoM: 0.25, llantaPct: 60 });
+    expect(medidaDeRuedaDibujada(def('rueda'), { ...rueda, rueda: { radioM: 0.1, anchoM: 0.05, llantaPct: 0 } })).toMatchObject({ radioM: 0.1, anchoM: 0.05, llantaPct: 0 });
     const motor = g.piezas.find((p) => p.tipo === 'motor-electrico')!;
     expect(medidaDeRuedaDibujada(def('motor-electrico'), motor)).toBeNull();
     expect(medidaDeRuedaDibujada(undefined, rueda)).toBeNull();

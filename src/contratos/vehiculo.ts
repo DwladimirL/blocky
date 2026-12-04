@@ -76,6 +76,8 @@ export interface ConfiguracionActuador {
 export interface ConfiguracionRueda {
   radioM: number;
   anchoM: number;
+  /** BL-MOD parte 7 (aditivo): el radio de la llanta (el aro del centro), en % del radio de la rueda, de 0 a 85. Solo se ve: no cambia la física. Ausente: 60 %. */
+  llantaPct?: number;
 }
 
 export interface PiezaColocada {
@@ -308,6 +310,10 @@ export function actuadorBienFormado(x: unknown, recorrido?: [number, number]): x
   return esNumeroEn(a.reposo, min, max) && esNumeroEn(a.activo, min, max);
 }
 
+/** La llanta de una rueda, en % de su radio (BL-MOD parte 7): sin elegir, 60 %; como mucho 85 % (queda goma a la vista). */
+export const LLANTA_DEFECTO_PCT = 60;
+export const LLANTA_MAX_PCT = 85;
+
 /** Tope de radio y ancho que acepta un archivo, en m (el rango del catálogo es más estrecho). */
 const MAX_MEDIDA_RUEDA_ARCHIVO = 5;
 
@@ -319,5 +325,6 @@ export function ruedaBienFormada(x: unknown, rangos?: RangosRueda): x is Configu
   const r = x as Partial<ConfiguracionRueda>;
   const radio = rangos?.radioM ?? [Number.MIN_VALUE, MAX_MEDIDA_RUEDA_ARCHIVO];
   const ancho = rangos?.anchoM ?? [Number.MIN_VALUE, MAX_MEDIDA_RUEDA_ARCHIVO];
+  if (r.llantaPct !== undefined && !esNumeroEn(r.llantaPct, 0, LLANTA_MAX_PCT)) return false;
   return esNumeroEn(r.radioM, radio[0], radio[1]) && esNumeroEn(r.anchoM, ancho[0], ancho[1]);
 }
