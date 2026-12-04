@@ -2,6 +2,11 @@
 import type { ConfiguracionMotorCilindros, IdMaterial, RangosRueda, TipoUnion } from './catalogo';
 import { IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
+import type { LogicaVehiculo } from './logica';
+
+// F5 (D-38): el nombre de una pieza y el validador de la lógica viven en sus archivos y se reexportan aquí, que es donde se busca todo lo del grafo.
+export { nombrePieza, nombresDePiezas, nombrePiezaBienFormado, normalizarNombre, uidDePiezaPorNombre, LARGO_MAX_NOMBRE_PIEZA } from './nombres';
+export { logicaBienFormada } from './logica';
 
 export const VERSION_GRAFO = 1;
 export const FORMATO_GRAFO = 'blocky.vehiculo';
@@ -84,6 +89,11 @@ export interface PiezaColocada {
   actuador?: ConfiguracionActuador;
   /** Solo ruedas con `rangosRueda` (D-43, campo añadido, opcional). Si falta, la medida del collider de su definición. */
   rueda?: ConfiguracionRueda;
+  /**
+   * El nombre que el jugador da a la pieza (F5, D-38, D-33: campo añadido, opcional), único en el vehículo; hasta 24 caracteres. La lógica y su texto citan la pieza por él.
+   * Si falta, `nombrePieza` da uno estable por defecto: `<nombre del tipo> <n>`. Un nombre repetido o vacío se descarta al leer el plano.
+   */
+  nombre?: string;
 }
 
 export interface ExtremoUnion {
@@ -122,6 +132,11 @@ export interface GrafoVehiculo {
   controles: AsignacionControl[];
   /** Solo en el banco de pruebas (D-44): el uid de la pieza que queda fija a la mesa. Ausente fuera del banco o si no se eligió. */
   anclaBanco?: Uid;
+  /**
+   * La lógica programable del jugador (F5, D-38, D-33: campo añadido, opcional): un grafo de bloques que cita las piezas por `uid`. Solo cambia por `ModeloVehiculo`;
+   * probar el vehículo no la modifica (D-11). Ausente si el vehículo no tiene lógica; un plano de F4 sigue cargando igual y `VERSION_GRAFO` no sube.
+   */
+  logica?: LogicaVehiculo;
 }
 
 /** Forma del JSON guardado. `version` sube cuando cambia el grafo; los planos viejos se migran al cargar. */
@@ -140,8 +155,13 @@ export type ResultadoLectura =
       faltantes: Uid[];
       /** Piezas cuya forma esculpida venía rota (puntos que no son números, huecos sin medidas…): se abren sin esculpir. */
       esculpidosDescartados?: Uid[];
-      /** Piezas cuyo material, motor, actuador o medida de rueda venían mal armados: se abren sin ese campo. */
+      /**
+       * Piezas cuyo material, motor, actuador, medida de rueda o nombre venían mal armados (el nombre, también si estaba vacío o repetido: gana la primera pieza): se abren sin ese campo.
+       * Si la lógica venía mal armada y se descartó entera, la lista lleva además `UID_LOGICA_DESCARTADA` (no es el uid de ninguna pieza).
+       */
       camposDescartados?: Uid[];
+      /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
+      logicaDescartada?: boolean;
       /** true si vino de una versión anterior y se migró. */
       migrado: boolean;
       /** true si no se pudo migrar: se abre en solo lectura con `motivo`. */
@@ -149,6 +169,9 @@ export type ResultadoLectura =
       motivo?: string;
     }
   | { ok: false; motivo: string };
+
+/** Lo que `leerGrafo` añade a `camposDescartados` cuando descarta la lógica entera (F5): un marcador, no el uid de una pieza. */
+export const UID_LOGICA_DESCARTADA = '#logica';
 
 export function grafoVacio(nombre = 'Vehículo sin nombre'): GrafoVehiculo {
   return { nombre, piezas: [], uniones: [], cables: [], controles: [] };

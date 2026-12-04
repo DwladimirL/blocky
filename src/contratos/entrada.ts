@@ -27,6 +27,8 @@ export const BOTONES = [
   'grupo8',
   'grupo9',
   'camaraSiguiente',
+  // F5 (D-38): pasa al modo siguiente de la lógica del vehículo. La tecla (M en manejo) y el botón táctil los pone BL-T5-EDITOR; aditivo: ningún botón de antes cambia.
+  'modoSiguiente',
 ] as const;
 export type BotonEntrada = (typeof BOTONES)[number];
 

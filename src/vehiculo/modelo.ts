@@ -2,8 +2,13 @@
 // Solo cambia por las operaciones de esta clase.
 import type { ConfiguracionMotorCilindros, IdMaterial } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
+import type { BloqueLogica, LogicaVehiculo } from '../contratos/logica';
+import { esSalida, LARGO_MAX_MODO, logicaBienFormada, MAX_MODOS } from '../contratos/logica';
+import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
 import type { AsignacionControl, Cable, ConfiguracionActuador, ConfiguracionRueda, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { grafoVacio } from '../contratos/vehiculo';
+import type { BuscarDef } from './geometria';
+import { comprobarNombrePieza } from './nombres-pieza';
 
 export function clonarGrafo(g: GrafoVehiculo): GrafoVehiculo {
   return structuredClone(g);
@@ -133,6 +138,7 @@ export class ModeloVehiculo {
   private copiarEn(actual: GrafoVehiculo, g: GrafoVehiculo): void {
     Object.assign(actual, clonarGrafo(g));
     if (g.anclaBanco === undefined) delete actual.anclaBanco;
+    if (g.logica === undefined) delete actual.logica;
   }
 
   /**
@@ -199,6 +205,134 @@ export class ModeloVehiculo {
     this.aplicar((g) => {
       if (uid === null) delete g.anclaBanco;
       else g.anclaBanco = uid;
+    });
+    return true;
+  }
+
+  // — Lógica programable (F5, D-38) y nombres de pieza: nadie más cambia `grafo.logica` ni `PiezaColocada.nombre` —
+
+  /** Una copia de la lógica del vehículo (`null` si no tiene). */
+  get logica(): LogicaVehiculo | null {
+    return this.actual.logica ? structuredClone(this.actual.logica) : null;
+  }
+
+  /**
+   * Reemplaza la lógica entera como UN solo paso de deshacer. `null`, o una lógica sin modos ni bloques, la quita (un vehículo sin reglas no guarda el campo).
+   * Rechaza (devuelve false, sin paso de deshacer) una lógica mal armada (`logicaBienFormada`) o igual a la que ya hay. Quien llama puede dejarla con problemas de sentido: eso lo dice `validarLogica`, no se impide.
+   */
+  fijarLogica(logica: LogicaVehiculo | null): boolean {
+    const vacia = logica === null || (logica.modos.length === 0 && logica.bloques.length === 0);
+    if (!vacia && !logicaBienFormada(logica)) return false;
+    const nueva = vacia ? undefined : structuredClone(logica!);
+    if (JSON.stringify(nueva) === JSON.stringify(this.actual.logica)) return false;
+    this.aplicar((g) => {
+      if (nueva === undefined) delete g.logica;
+      else g.logica = nueva;
+    });
+    return true;
+  }
+
+  private cambiarLogica(cambio: (l: LogicaVehiculo) => boolean | void): boolean {
+    const base: LogicaVehiculo = this.logica ?? { modos: [], bloques: [] };
+    if (cambio(base) === false) return false;
+    return this.fijarLogica(base);
+  }
+
+  /** Añade un bloque al final de la lista, o justo antes de `antesDe`. Falla (false) si su `id` ya existe. */
+  anadirBloque(bloque: BloqueLogica, antesDe?: string): boolean {
+    return this.cambiarLogica((l) => {
+      if (l.bloques.some((b) => b.id === bloque.id)) return false;
+      const i = antesDe === undefined ? -1 : l.bloques.findIndex((b) => b.id === antesDe);
+      l.bloques.splice(i < 0 ? l.bloques.length : i, 0, structuredClone(bloque));
+    });
+  }
+
+  /** Cambia parámetros, entradas o nota de un bloque (`nota: null` la quita). Un parámetro `undefined` se quita. */
+  cambiarBloque(id: string, cambios: { parametros?: Record<string, unknown>; entradas?: string[]; nota?: string | null }): boolean {
+    return this.cambiarLogica((l) => {
+      const b = l.bloques.find((x) => x.id === id);
+      if (!b) return false;
+      if (cambios.parametros) {
+        const p = b.parametros as Record<string, unknown>;
+        for (const [k, v] of Object.entries(cambios.parametros)) {
+          if (v === undefined) delete p[k];
+          else p[k] = v;
+        }
+      }
+      if (cambios.entradas) b.entradas = [...cambios.entradas];
+      if (cambios.nota !== undefined) {
+        if (cambios.nota === null || cambios.nota === '') delete b.nota;
+        else b.nota = cambios.nota;
+      }
+    });
+  }
+
+  /** Quita un bloque; los que lo citaban quedan con la ranura sin conectar (`''`), que `validarLogica` dice. */
+  quitarBloque(id: string): boolean {
+    return this.cambiarLogica((l) => {
+      if (!l.bloques.some((b) => b.id === id)) return false;
+      l.bloques = l.bloques.filter((b) => b.id !== id);
+      for (const b of l.bloques) b.entradas = b.entradas.map((e) => (e === id ? '' : e));
+    });
+  }
+
+  /** Mueve una salida a otro lugar entre las salidas (`lugar` desde 0): el orden de las salidas es su prioridad (la de más abajo gana). */
+  reordenarSalida(id: string, lugar: number): boolean {
+    return this.cambiarLogica((l) => {
+      const salidas = l.bloques.filter(esSalida);
+      const de = salidas.findIndex((b) => b.id === id);
+      if (de < 0) return false;
+      const a = Math.max(0, Math.min(salidas.length - 1, Math.round(lugar)));
+      if (a === de) return false;
+      const [s] = salidas.splice(de, 1);
+      salidas.splice(a, 0, s!);
+      let k = 0;
+      l.bloques = l.bloques.map((b) => (esSalida(b) ? salidas[k++]! : b));
+    });
+  }
+
+  /** Cambia la lista de modos (el primero es con el que arranca la prueba). Falla si pasa de `MAX_MODOS`, hay uno vacío o largo, o dos iguales ignorando mayúsculas. */
+  definirModos(modos: string[]): boolean {
+    const limpios = modos.map((m) => m.trim());
+    const vistos = new Set(limpios.map(normalizarNombre));
+    if (limpios.length > MAX_MODOS || vistos.size !== limpios.length || limpios.some((m) => m.length === 0 || m.length > LARGO_MAX_MODO)) return false;
+    return this.cambiarLogica((l) => {
+      l.modos = limpios;
+    });
+  }
+
+  /** Renombra un modo y las reglas que lo citan (`modo-es`, `cambiar-modo`) lo siguen. Falla si el nombre nuevo ya existe en otro modo o no es válido. */
+  renombrarModo(de: string, a: string): boolean {
+    const nuevo = a.trim();
+    const objetivo = normalizarNombre(de);
+    return this.cambiarLogica((l) => {
+      const i = l.modos.findIndex((m) => normalizarNombre(m) === objetivo);
+      if (i < 0 || nuevo.length === 0 || nuevo.length > LARGO_MAX_MODO) return false;
+      if (l.modos.some((m, j) => j !== i && normalizarNombre(m) === normalizarNombre(nuevo))) return false;
+      l.modos[i] = nuevo;
+      for (const b of l.bloques) {
+        if (b.tipo === 'modo-es' && normalizarNombre(b.parametros.modo) === objetivo) b.parametros.modo = nuevo;
+        if (b.tipo === 'cambiar-modo' && b.parametros.a !== undefined && normalizarNombre(b.parametros.a) === objetivo) b.parametros.a = nuevo;
+      }
+    });
+  }
+
+  /** El nombre de una pieza (`null` la devuelve al de por defecto), como UN paso de deshacer. Con `def` también rechaza el nombre por defecto de otra pieza; sin él, solo los nombres propios. */
+  nombrarPieza(uid: Uid, nombre: string | null, def?: BuscarDef): boolean {
+    const p = this.actual.piezas.find((x) => x.uid === uid);
+    if (!p) return false;
+    if (nombre === null) {
+      if (p.nombre === undefined) return false;
+      this.aplicar((g) => delete g.piezas.find((x) => x.uid === uid)!.nombre);
+      return true;
+    }
+    const r = def ? comprobarNombrePieza(this.actual, uid, nombre, def) : null;
+    if (r ? !r.ok : !nombrePiezaBienFormado(nombre)) return false;
+    const limpio = r && r.ok ? r.nombre : nombre.trim();
+    if (!def && this.actual.piezas.some((x) => x.uid !== uid && x.nombre !== undefined && normalizarNombre(x.nombre) === normalizarNombre(limpio))) return false;
+    if (p.nombre === limpio) return false;
+    this.aplicar((g) => {
+      g.piezas.find((x) => x.uid === uid)!.nombre = limpio;
     });
     return true;
   }

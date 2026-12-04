@@ -9,7 +9,8 @@ const DE_ANTES = ['frenar', 'colocar', 'quitar', 'rotar', 'rotarX', 'rotarY', 'r
 describe('contrato entrada (F4)', () => {
   it('BOTONES suma grupo1 a grupo9 y camaraSiguiente sin mover ni quitar los de antes', () => {
     expect(BOTONES.slice(0, DE_ANTES.length)).toEqual(DE_ANTES);
-    expect(BOTONES.slice(DE_ANTES.length)).toEqual(['grupo1', 'grupo2', 'grupo3', 'grupo4', 'grupo5', 'grupo6', 'grupo7', 'grupo8', 'grupo9', 'camaraSiguiente']);
+    // F5 (BL-T5-CONTRATOS) añade `modoSiguiente` al final: lo de F4 sigue en su sitio y en su orden.
+    expect(BOTONES.slice(DE_ANTES.length, DE_ANTES.length + 10)).toEqual(['grupo1', 'grupo2', 'grupo3', 'grupo4', 'grupo5', 'grupo6', 'grupo7', 'grupo8', 'grupo9', 'camaraSiguiente']);
     expect(BOTONES_GRUPO.map((b, i) => [b, i + 1])).toEqual(Array.from({ length: 9 }, (_, i) => [`grupo${i + 1}`, i + 1]));
   });
 

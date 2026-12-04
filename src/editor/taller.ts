@@ -38,6 +38,13 @@ import { candidataLibre } from './libre';
 import { cambiarActuador, configuracionInicial, decimalesDeActuador, filasDeActuador, grafoConActuador, mismaConfiguracion, pasoDeActuador, tambienMueve, unidadPosicion, type CampoPosicion } from './actuador';
 import type { ConfiguracionActuador, ConfiguracionRueda } from '../contratos/vehiculo';
 import { configuracionDeActuador } from '../stats/mecanismo';
+import { nombrePieza } from '../contratos/nombres';
+import { comprobarNombrePieza } from '../vehiculo/nombres-pieza';
+import { avisoDeActuador } from './carga-actuador';
+import { EditorLogica } from '../ui/logica/editor-logica';
+import { fijarContextoLogica } from '../ui/logica/contexto-logica';
+import { unidadLogicaDeActuador } from '../contratos/logica';
+import { nombresDePiezas } from '../contratos/nombres';
 
 export type Herramienta = { tipo: 'pieza'; id: string } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | null;
 
@@ -87,6 +94,9 @@ export class Taller {
   private readonly panel: PanelForma;
   private readonly panelEsc: PanelEsculpir;
   private readonly panelMotor: PanelMotor;
+  private readonly editorLogica: EditorLogica;
+  /** Quien espera el próximo toque sobre una pieza (el editor de lógica, al elegir la salida de una regla), o null. */
+  private pedidoPieza: ((uid: Uid | null) => void) | null = null;
   // — ajustar (panel del motor y del material, D-31 a D-33) —
   /** El cilindro del motor que se está ajustando (0 es el primero). */
   private cilindroSel = 0;
@@ -183,6 +193,43 @@ export class Taller {
       anclarAlBanco: (si) => this.anclarAlBanco(si),
       previsualizarRueda: (campo, valor) => this.previsualizarRueda(campo, valor),
       aplicarRueda: (campo, valor) => this.aplicarRueda(campo, valor),
+      comprobarNombre: (texto) => {
+        const e = this.piezaElegida();
+        if (!e) return 'Elige una pieza.';
+        const r = comprobarNombrePieza(this.modelo.vista as GrafoVehiculo, e.p.uid, texto, this.def);
+        return r.ok ? null : r.motivo;
+      },
+      fijarNombre: (texto) => {
+        const e = this.piezaElegida();
+        if (e) this.modelo.nombrarPieza(e.p.uid, texto, this.def);
+      },
+    });
+    this.editorLogica = new EditorLogica(escena.lienzo.parentElement ?? document.body, modelo, def, {
+      pedirPieza: (cb) => (this.pedidoPieza = cb),
+      alAbrir: () => {
+        // Una sola hoja a la vez: se suelta la herramienta que hubiera.
+        if (this.herramienta !== null) this.elegir(null);
+      },
+      aPantalla: (uid) => {
+        const p = this.modelo.vista.piezas.find((x) => x.uid === uid);
+        return p ? this.escena.aPantalla(p.posicion) : null;
+      },
+    });
+    // El monitor de la prueba pregunta aquí la lógica del vehículo y cómo se llaman sus piezas (la lógica no cambia al probar: D-11).
+    fijarContextoLogica(() => {
+      const g = this.modelo.vista as GrafoVehiculo;
+      const nombres = nombresDePiezas(g, this.def);
+      return {
+        logica: g.logica ?? null,
+        contexto: {
+          nombre: (uid) => nombres.get(uid),
+          unidad: (uid) => {
+            const a = this.def(g.piezas.find((p) => p.uid === uid)?.tipo ?? '')?.actuador;
+            return a ? unidadLogicaDeActuador(a.tipo) : '';
+          },
+          grupo: (uid) => g.piezas.find((p) => p.uid === uid)?.actuador?.grupo ?? null,
+        },
+      };
     });
     modelo.alCambiar(() => {
       this.versionGrafo++;
@@ -195,9 +242,15 @@ export class Taller {
     });
   }
 
+  /** Se cargó otro plano: el editor de lógica tira el borrador del vehículo anterior y vuelve a Botones. */
+  alCargarPlano(): void {
+    this.editorLogica.alCargarPlano();
+  }
+
   activar(si: boolean): void {
     this.activo = si;
     if (!si) {
+      this.editorLogica.cerrar();
       this.limpiarCandidata();
       // Al probar el vehículo los paneles de ajustes se cierran (no quedan encima de los controles); `refrescar` los reabre al volver.
       this.panelEsc.actualizar(null);
@@ -285,6 +338,12 @@ export class Taller {
     const duro = performance.now() - a.t;
     // Si fue arrastre (girar la cámara) o fue largo, es ambiguo: no se coloca nada.
     if (movido > MOVIMIENTO_TOQUE_PX || duro > DURACION_TOQUE_MS) return;
+    // El editor de lógica pidió una pieza (la salida de una regla): este toque es suyo y no cambia el vehículo.
+    if (this.pedidoPieza) {
+      const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
+      this.pedidoPieza(imp?.pieza ?? null);
+      return;
+    }
     if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar') {
       // Elegir piezas no cambia el vehículo: se aplica con el primer toque o clic, también en táctil.
       this.tocarSeleccion(e.clientX, e.clientY);
@@ -823,7 +882,18 @@ export class Taller {
     const ancla = g.anclaBanco ? g.piezas.find((x) => x.uid === g.anclaBanco) : undefined;
     const estado: EstadoPanelMotor = {
       ...vacio,
-      pieza: { nombre: d.nombre, tipo, ...(tipo === 'ninguno' ? { motivo: `${d.nombre} no tiene material, motor ni mecanismo que ajustar.` } : {}) },
+      pieza: {
+        nombre: d.nombre,
+        tipo,
+        nombreDePieza: {
+          uid: e.p.uid,
+          actual: nombrePieza(this.modelo.vista as GrafoVehiculo, e.p.uid, this.def),
+          propio: e.p.nombre !== undefined,
+          sub: tipo === 'actuador' && d.actuador ? `${d.nombre} · ${configuracionDeActuador(e.p, d.actuador).grupo === null ? 'sin tecla' : `tecla ${configuracionDeActuador(e.p, d.actuador).grupo}`}` : d.nombre,
+        },
+        ...(tipo === 'ninguno' ? { motivo: `${d.nombre} no tiene material, motor ni mecanismo que ajustar.` } : {}),
+      },
+      aviso: tipo === 'actuador' ? avisoDeActuador(this.modelo.vista as GrafoVehiculo, this.def, e.p.uid) : null,
       banco: { anclada: g.anclaBanco === e.p.uid, otra: ancla && ancla.uid !== e.p.uid ? (this.def(ancla.tipo)?.nombre ?? null) : null },
       filas: tipo === 'ninguno' ? [] : hayPrevia ? filasDe(e.p, previa!) : (this.filasUltimas ?? filasDe(e.p, e.p)),
       etiquetaVista: hayPrevia ? 'Vista previa · antes de aplicar' : this.filasUltimas ? 'Último cambio' : 'Ahora',

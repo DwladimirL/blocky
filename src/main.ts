@@ -150,6 +150,8 @@ async function arrancar(): Promise<void> {
     pruebaHoja = calcularHojaCarro(g, def);
     reiniciarDiagnosticoDePrueba(g);
     mostrarDiag(null);
+    // El monitor de la lógica (D-38) empieza en «—»; cada 100 ms recibe el `EstadoLogica` del intérprete.
+    ui.mostrarEstadoLogica(null);
     vuelo = crearSeguidorVuelo(g, def);
     // Un vehículo sin propulsor ni motor de cilindros (un carro eléctrico) no tiene HUD de vuelo, pero sí los avisos de la física (D-31, D-32).
     vuelo ??= crearSeguidorAvisos(g, def);
@@ -167,6 +169,7 @@ async function arrancar(): Promise<void> {
     pruebaGrafo = null;
     pruebaHoja = null;
     vuelo = null;
+    ui.mostrarEstadoLogica(null);
     entrada.cambiarPerfil(perfil('taller'));
     tactil.mostrar(false);
     escena.fijarCielo(escenario.franjasAltitud[0]!.colorCielo);
@@ -202,6 +205,7 @@ async function arrancar(): Promise<void> {
     const r = leerGrafo(datos, (t) => !!def(t));
     if (!r.ok) return ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
     modelo.reemplazar(r.grafo);
+    taller.alCargarPlano();
     escena.centrarOrbita(r.grafo, def);
     if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven en magenta.`, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
@@ -247,6 +251,8 @@ async function arrancar(): Promise<void> {
         ultimoHud = ahora;
         ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
+        // Monitor de reglas, modo activo y «la regla manda» (D-38): `null` si el vehículo no tiene lógica.
+        ui.mostrarEstadoLogica(prueba.estadoLogica);
         if (pruebaGrafo && pruebaHoja) {
           mostrarDiag(diagnosticarPrueba({ grafo: pruebaGrafo, def, telemetria: prueba.telemetria, hoja: pruebaHoja, acelerador: aceleradorHud, tiempoMs: ahora }));
         }
@@ -273,6 +279,8 @@ async function arrancar(): Promise<void> {
       fps: medidor.fps,
       candidata: taller.estadoCandidata,
       diagnostico,
+      /** El estado de la lógica en el último paso (reglas, lecturas, mandos y modo), o `null` sin lógica o en el taller. */
+      logica: prueba?.estadoLogica ?? null,
     }),
     /** Dónde está en pantalla un punto de unión (o el centro de una pieza si no se da punto). */
     enPantalla: (uid: string, punto?: string) => {

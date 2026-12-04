@@ -26,6 +26,14 @@ export const EVENTO_VEHICULO_EN_MANEJO = 'bl:vehiculo-en-manejo';
 export interface DetalleVehiculoEnManejo {
   grupos: number[];
   camaras: number;
+  /** F5 (D-38): los modos de la lógica del vehículo, en orden (el primero es el de arranque). Ausente o vacío: sin botón de modo. */
+  modos?: string[];
+}
+
+/** Evento del documento con que se avisa el modo activo de la lógica al probar (`detail`: `{ modo: string | null }`); lo oye el botón táctil de modo. Lo dispara `Interfaz.mostrarEstadoLogica`. */
+export const EVENTO_MODO_LOGICA = 'bl:modo-logica';
+export interface DetalleModoLogica {
+  modo: string | null;
 }
 
 /** Evento del documento con que la interfaz pide resaltar piezas en la prueba (avisos de mecanismo, D-35). `detail`: `{ piezas: { uid: string; nivel: 'amarillo' | 'rojo' }[] }`; lista vacía las apaga. */
@@ -101,9 +109,10 @@ export function actuadoresDe(grafo: GrafoVehiculo, def: BuscarDef): PiezaColocad
   return grafo.piezas.filter((p) => !!def(p.tipo)?.actuador);
 }
 
-/** Los grupos de acción (1 a 9) que algún actuador del vehículo usa, de menor a mayor. Un botón táctil por cada uno. */
+/** Los grupos de acción (1 a 9) que algún actuador del vehículo usa, o que una regla de la lógica cita con un bloque `tecla`, de menor a mayor. Un botón táctil por cada uno. */
 export function gruposUsados(grafo: GrafoVehiculo, def: BuscarDef): number[] {
   const grupos = new Set<number>();
+  for (const b of grafo.logica?.bloques ?? []) if (b.tipo === 'tecla') grupos.add(b.parametros.grupo);
   for (const p of actuadoresDe(grafo, def)) {
     const g = configuracionDeActuador(p, def(p.tipo)!.actuador!).grupo;
     if (g !== null) grupos.add(g);

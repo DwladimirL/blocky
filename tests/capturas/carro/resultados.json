@@ -17,8 +17,8 @@
     "inclinacionMaxGrados": 11,
     "lomasCruzadas": 4,
     "aceleracionRectaG": 0.23,
-    "aceleracionGiroG": 0.58,
-    "frenadoDesdeKmh": 31.4,
+    "aceleracionGiroG": 0.55,
+    "frenadoDesdeKmh": 30.6,
     "velocidadTrasFrenarKmh": 0.2
   },
   "errores": []

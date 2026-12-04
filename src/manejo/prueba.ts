@@ -4,6 +4,7 @@ import type { Uid } from '../contratos/comunes';
 import type { AccionesEntrada } from '../contratos/entrada';
 import type { BalanceCombustible, BalanceEnergia } from '../contratos/energia';
 import type { AvisoFisica, Telemetria } from '../contratos/fisica';
+import type { EstadoLogica } from '../contratos/logica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
@@ -12,6 +13,7 @@ import { esMotorCilindros, litrosIniciales, repartirCombustible } from '../energ
 import { cargasIniciales, repartirEnergia } from '../energia/red';
 import { datosCohete } from '../fisica/cohete';
 import { SimulacionVehiculo } from '../fisica/simulacion';
+import { InterpreteLogica } from '../logica/interprete';
 import { condicionesEn } from '../mundo/escenarios';
 import type { Escena } from '../render/escena';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -48,6 +50,11 @@ export class SesionPrueba {
   private primerCuadro = true;
   /** Los botones de grupo 1 a 9 y el estado de cada actuador (D-39): vive en la sesión, nunca en el grafo (D-11). */
   private readonly actuadores = new MandoActuadores();
+  /**
+   * La lógica del jugador corriendo (D-38), o null si el vehículo no tiene (o la tiene vacía). Vive en la sesión de prueba: el modo, las teclas alternadas y los temporizadores nunca
+   * se escriben en el grafo (D-11).
+   */
+  readonly logica: InterpreteLogica | null;
   /** Distancia de frenado y radio de giro del grafo probado: no cambian mientras se maneja, se calculan una vez. */
   private readonly cifrasEstimadas: Cifra[];
   /** true si el vehículo tiene propulsor: el HUD muestra altitud y las cifras del cohete en vez de las del carro. */
@@ -64,6 +71,7 @@ export class SesionPrueba {
   ) {
     this.grafo = structuredClone(grafo);
     this.sim = new SimulacionVehiculo(this.grafo, def, escenario);
+    this.logica = this.grafo.logica && this.grafo.logica.bloques.length > 0 ? new InterpreteLogica(this.grafo.logica, this.grafo, def) : null;
     this.esCohete = datosCohete(this.grafo, def) !== null;
     this.cifrasEstimadas = this.esCohete ? this.cifrasDelCohete() : cifrasEstimadasHUD(this.grafo, def);
     this.carga = cargasIniciales(this.grafo, def);
@@ -79,8 +87,11 @@ export class SesionPrueba {
   fijarAcciones(a: AccionesEntrada): void {
     this.acciones = a;
     this.actuadores.procesar(a, this.grafo, this.def);
+    this.logica?.fijarAcciones(a);
     if (a.pulsados.reiniciar) {
       this.actuadores.reiniciar();
+      this.logica?.reiniciar();
+      this.estadoLogica = null;
       this.sim.reaparecer();
       // Un cohete vuelve con las baterías llenas: sin esto, tras un lanzamiento no habría con qué volver a intentarlo.
       if (this.esCohete) this.carga = cargasIniciales(this.grafo, this.def);
@@ -94,7 +105,14 @@ export class SesionPrueba {
 
   avanzar(dt: number): void {
     if (!this.acciones) return;
-    const ordenes = generarOrdenes(this.acciones, this.grafo, this.def, this.paso++, this.actuadores);
+    const directas = generarOrdenes(this.acciones, this.grafo, this.def, this.paso++, this.actuadores);
+    // Las salidas activas de la lógica mandan sobre las acciones directas de la misma pieza (D-38); apagadas, la pieza vuelve a lo que haga el jugador.
+    let ordenes = directas;
+    if (this.logica) {
+      const r = this.logica.avanzar(this.telemetria, directas.ordenes, dt);
+      this.estadoLogica = r.estado;
+      ordenes = { paso: directas.paso, ordenes: r.ordenes, demandaTotalW: r.ordenes.reduce((suma, o) => suma + o.demandaW, 0) };
+    }
     const r = repartirEnergia(this.grafo, this.def, ordenes, this.carga, dt);
     this.carga = r.cargaWh;
     this.balance = r.balance;
@@ -113,6 +131,7 @@ export class SesionPrueba {
     }
     const res = this.sim.avanzar(ordenes, comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto);
     this.telemetria = res.telemetria;
+    this.telemetria.energiaFraccion = this.energiaFraccion();
     this.actuadores.registrarEstado(res.telemetria.actuadores);
     // Los avisos de los actuadores ya no salen como aviso emergente (BL-T4-INTERFAZ): el HUD de mecanismos y la banda del diagnóstico los dicen, con su cifra, una sola vez.
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
@@ -141,6 +160,20 @@ export class SesionPrueba {
       this.primerCuadro = false;
     }
     this.escena.fijarCielo(condicionesEn(this.escenario, this.telemetria.altitudM).colorCielo);
+  }
+
+  /** Lo último que publicó la lógica (sensores leídos, salidas activas, quién ganó a quién): el monitor y el HUD lo leen. null si el vehículo no tiene lógica o aún no corrió ningún paso. */
+  estadoLogica: EstadoLogica | null = null;
+
+  /**
+   * Lo que queda de la energía del vehículo, de 0 a 1 (sensor `energia` de la lógica): la carga de las baterías sobre su capacidad y, en un motor de cilindros, los litros sobre la capacidad de los tanques.
+   * Con las dos, la que está más baja (lo primero que se acaba). undefined sin batería ni tanque.
+   */
+  private energiaFraccion(): number | undefined {
+    const fracciones: number[] = [];
+    if (this.balance.capacidadTotalWh > 0) fracciones.push(this.balance.cargaTotalWh / this.balance.capacidadTotalWh);
+    if (this.balanceCombustible.capacidadTotalL > 0) fracciones.push(this.balanceCombustible.litrosTotal / this.balanceCombustible.capacidadTotalL);
+    return fracciones.length > 0 ? Math.max(0, Math.min(1, Math.min(...fracciones))) : undefined;
   }
 
   /** Tiempo de empuje y altitud máxima del cohete, estimados sobre el grafo de la prueba (no cambian mientras se vuela). */
