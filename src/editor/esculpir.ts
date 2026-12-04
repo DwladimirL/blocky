@@ -8,7 +8,7 @@ import { conPuntoEnCara, conPuntoMovido, conPuntoSumado, construirEsculpido, cor
 import { esParametrica, parametrosPorDefecto, sonDeFabrica } from '../catalogo/parametricas/forma';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../contratos/vehiculo';
-import { MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
+import { MAX_CORTES, MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
 import { cajasOrientadasSolapan, esculpidaDe, type BuscarDef } from '../vehiculo/geometria';
 import { miembrosDe } from '../vehiculo/soldadura';
 import { reemplazarYAcomodar, type SeguirUnion } from './forma';
@@ -374,16 +374,29 @@ export function quitarPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPu
   });
 }
 
-/** Un hueco nuevo, de caja o de cilindro, en el centro de la pieza y atravesándola (medidas y posición se ajustan después). */
-export function ponerHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, tipo: 'caja' | 'cilindro', eje: 'x' | 'y' | 'z' = 'z', op: OpcionesEsculpir = {}): ResultadoEsculpir {
+/**
+ * Un hueco nuevo, de caja o de cilindro, en el centro de la pieza y atravesándola (medidas y posición se ajustan después). BL-MOD: `corte`,
+ * un corte plano que quita la cuarta parte de arriba (después se inclina, se gira y se corre).
+ */
+export function ponerHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, tipo: 'caja' | 'cilindro' | 'corte', eje: 'x' | 'y' | 'z' = 'z', op: OpcionesEsculpir = {}): ResultadoEsculpir {
   return cambiarEsculpido(grafo, def, uid, op, (e, pieza) => {
-    if (e.huecos.length >= MAX_HUECOS) return { error: `ya tiene ${MAX_HUECOS} huecos, el máximo (cuesta en el teléfono)` };
-    const id = idNuevo(e.huecos.map((h) => h.id), 'h');
-    return { esculpido: { ...e, huecos: [...e.huecos, huecoPorDefecto(tipo, id, pieza.envolvente, eje)] }, id };
+    if (tipo === 'corte' && e.huecos.filter((h) => h.tipo === 'corte').length >= MAX_CORTES) return { error: `ya tiene ${MAX_CORTES} cortes, el máximo` };
+    if (tipo !== 'corte' && e.huecos.filter((h) => h.tipo !== 'corte').length >= MAX_HUECOS) return { error: `ya tiene ${MAX_HUECOS} huecos, el máximo (cuesta en el teléfono)` };
+    const id = idNuevo(e.huecos.map((h) => h.id), tipo === 'corte' ? 'c' : 'h');
+    let hueco = huecoPorDefecto(tipo, id, pieza.envolvente, eje);
+    if (hueco.tipo === 'corte') {
+      // El corte nuevo va en la primera cara sin unión (arriba, costados, frente y atrás, abajo): no se come una unión al nacer.
+      const unidas = new Set(grafo.uniones.flatMap((u) => [u.a, u.b]).filter((x) => x.pieza === uid).map((x) => x.punto));
+      const caras: [string, Vec3, number][] = [['y+', [0, 1, 0], 1], ['x+', [1, 0, 0], 0], ['x-', [-1, 0, 0], 0], ['z+', [0, 0, 1], 2], ['z-', [0, 0, -1], 2], ['y-', [0, -1, 0], 1]];
+      const libre = caras.find(([c]) => !unidas.has(c)) ?? caras[0]!;
+      const k = redondear(pieza.envolvente[libre[2]]! / 4, 1000);
+      hueco = { ...hueco, normal: libre[1], posicion: libre[1].map((x) => x * k) as Vec3 };
+    }
+    return { esculpido: { ...e, huecos: [...e.huecos, hueco] }, id };
   });
 }
 
-export type CambioHueco = { posicion?: Vec3; medidas?: Vec3; radio?: number; largo?: number; eje?: 'x' | 'y' | 'z' };
+export type CambioHueco = { posicion?: Vec3; medidas?: Vec3; radio?: number; largo?: number; eje?: 'x' | 'y' | 'z'; normal?: Vec3 };
 
 /** Cambia la posición o las medidas de un hueco; fuera de rango se recorta al límite y se avisa. */
 export function cambiarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idHueco: string, c: CambioHueco, op: OpcionesEsculpir = {}): ResultadoEsculpir {
@@ -398,7 +411,12 @@ export function cambiarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idH
     };
     const posicion = c.posicion ? (c.posicion.map((v) => ajustar(v, LIMITES_HUECO.posicion, 'La posición')) as Vec3) : h.posicion;
     let nuevo: Hueco;
-    if (h.tipo === 'caja') {
+    if (h.tipo === 'corte') {
+      const n = c.normal ?? h.normal;
+      const l = Math.hypot(...n);
+      if (!(l > 1e-9)) return { error: 'el corte necesita una dirección' };
+      nuevo = { ...h, posicion, normal: n.map((x) => redondear(x / l, 1e6)) as Vec3 };
+    } else if (h.tipo === 'caja') {
       nuevo = { ...h, posicion, medidas: c.medidas ? (c.medidas.map((v) => ajustar(v, LIMITES_HUECO.medida, 'La medida')) as Vec3) : h.medidas };
     } else {
       nuevo = {
@@ -411,6 +429,42 @@ export function cambiarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idH
     }
     return { esculpido: { ...e, huecos: e.huecos.map((x) => (x.id === idHueco ? nuevo : x)) }, avisos };
   });
+}
+
+/**
+ * BL-MOD parte 3: un corte plano trazado con una línea en una vista exacta. `a` y `b` son los extremos de la línea y `vista` la dirección en
+ * que mira la cámara, todo en el marco del vehículo. El plano contiene la línea y la dirección de la vista (corta «de lado a lado» de lo que
+ * se ve). Se quita el lado más chico; `invertir` quita el otro.
+ */
+export function cortarConLinea(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, a: Vec3, b: Vec3, vista: Vec3, invertir = false, op: OpcionesEsculpir = {}): ResultadoEsculpir {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  const fallo = (motivo: string): ResultadoEsculpir => ({ ok: false, grafo, esculpido: null, pieza: null, motivo, avisos: [], desplazadas: [], estiradas: 0 });
+  if (!p) return fallo('esa pieza ya no existe');
+  const qi = cuaternionDe(p.rotacion).invert();
+  const la = new Vector3(...a).sub(new Vector3(...p.posicion)).applyQuaternion(qi);
+  const lb = new Vector3(...b).sub(new Vector3(...p.posicion)).applyQuaternion(qi);
+  const lv = new Vector3(...vista).applyQuaternion(qi).normalize();
+  const linea = lb.clone().sub(la);
+  // Solo cuenta lo que la línea avanza de través a la vista.
+  linea.addScaledVector(lv, -linea.dot(lv));
+  if (linea.length() < 0.02) return fallo('traza una línea más larga (al menos 2 cm) sobre la pieza');
+  const n = linea.clone().cross(lv).normalize();
+  const probar = (signo: 1 | -1) => {
+    const normal = n.clone().multiplyScalar(signo);
+    return cambiarEsculpido(grafo, def, uid, op, (e) => {
+      if (e.huecos.filter((h) => h.tipo === 'corte').length >= MAX_CORTES) return { error: `ya tiene ${MAX_CORTES} cortes, el máximo` };
+      const id = idNuevo(e.huecos.map((h) => h.id), 'c');
+      const corte: Hueco = { id, tipo: 'corte', posicion: [redondear(la.x), redondear(la.y), redondear(la.z)], normal: [redondear(normal.x, 1e6), redondear(normal.y, 1e6), redondear(normal.z, 1e6)] };
+      return { esculpido: { ...e, huecos: [...e.huecos, corte] }, id };
+    });
+  };
+  const r1 = probar(1);
+  const r2 = probar(-1);
+  const vol = (r: ResultadoEsculpir) => (r.ok && r.pieza ? r.pieza.volumenM3 : -1);
+  // Se queda el lado más grande (se quita el más chico), salvo que se pida el otro.
+  const mayor = vol(r1) >= vol(r2) ? r1 : r2;
+  const menor = mayor === r1 ? r2 : r1;
+  return invertir ? menor : mayor;
 }
 
 export function quitarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idHueco: string, op: OpcionesEsculpir = {}): ResultadoEsculpir {
@@ -460,6 +514,23 @@ export function segmentosHueco(h: Hueco): number[] {
       seg(v(a, -1, b), v(a, 1, b));
       seg(v(a, b, -1), v(a, b, 1));
     }
+    return r;
+  }
+  if (h.tipo === 'corte') {
+    // El plano del corte (un cuadrado de 1,2 m) y una flecha hacia el lado que se quita.
+    const n = h.normal;
+    const ayuda: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const u = new Vector3(...ayuda).cross(new Vector3(...n)).normalize();
+    const v = new Vector3(...n).cross(u);
+    const en = (a: number, b: number, k = 0): Vec3 => [c[0] + u.x * a + v.x * b + n[0] * k, c[1] + u.y * a + v.y * b + n[1] * k, c[2] + u.z * a + v.z * b + n[2] * k];
+    const L = 0.6;
+    const esq = [en(-L, -L), en(L, -L), en(L, L), en(-L, L)];
+    for (let k = 0; k < 4; k++) seg(esq[k]!, esq[(k + 1) % 4]!);
+    seg(en(-L, 0), en(L, 0));
+    seg(en(0, -L), en(0, L));
+    seg(en(0, 0), en(0, 0, 0.25));
+    seg(en(0, 0, 0.25), en(0.06, 0, 0.18));
+    seg(en(0, 0, 0.25), en(-0.06, 0, 0.18));
     return r;
   }
   const i = h.eje === 'x' ? 0 : h.eje === 'y' ? 1 : 2;

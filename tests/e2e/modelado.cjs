@@ -1,6 +1,6 @@
 // BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
 // libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
-// Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez.
+// Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: corte plano y cortar con línea en la vista de frente.
 // En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
@@ -216,6 +216,34 @@ async function recorrido(kit, page, tactil, res) {
   const vb = pieza(e, b).esculpido?.puntos.find((p) => p.id === 'v3')?.posicion;
   afirmar(Math.abs(va[0] - 0.375) < 1e-9 && vb && Math.abs(vb[0] - 0.375) < 1e-9, `la esquina compartida se movió en los dos: a.v7 x = ${va[0]}, b.v3 x = ${vb?.[0]}`);
   await kit.captura('fusionadas-en-conjunto');
+
+  // 8 · Parte 3: corte plano y cortar con línea en la vista de frente (tecla 1).
+  if (tactil) await kit.tocar('[data-prueba="pestana-huecos"]');
+  const masaAntesCorte = (await kit.estado()).hoja.masa.valor;
+  await kit.tocar('[data-prueba="hueco-corte"]');
+  e = await kit.estado();
+  afirmar(pieza(e, a).esculpido.huecos.some((h) => h.tipo === 'corte'), '«Corte plano» suma un corte');
+  afirmar(e.hoja.masa.valor < masaAntesCorte, `el corte baja la masa: ${masaAntesCorte.toFixed(2)} → ${e.hoja.masa.valor.toFixed(2)} kg`);
+  await kit.tocar('[data-prueba="mas-incl"]');
+  e = await kit.estado();
+  const ci = pieza(e, a).esculpido.huecos.find((h) => h.tipo === 'corte');
+  // La cara de arriba está unida: el corte nació de costado (inclinación 90°) y «+» lo lleva a 105°.
+  afirmar(Math.abs(ci.normal[1] - Math.cos((105 * Math.PI) / 180)) < 1e-4, `nace en una cara sin unión y «+» en Inclinación lo inclina 15° (normal ${JSON.stringify(ci.normal)})`);
+  await kit.captura('corte-plano');
+  await page.keyboard.press('1');
+  await esperar(700);
+  await kit.tocar('[data-prueba="cortar-linea"]');
+  const izq = await local(page, a, [0.35, -0.15, 0]);
+  const der = await local(page, a, [-0.35, -0.1, 0]);
+  const masaAntesLinea = (await kit.estado()).hoja.masa.valor;
+  await kit.arrastrar(izq, der, 8);
+  e = await kit.estado();
+  const cortes = pieza(e, a).esculpido.huecos.filter((h) => h.tipo === 'corte');
+  afirmar(cortes.length === 2, `cortar con línea suma un segundo corte (normal ${JSON.stringify(cortes[1]?.normal)})`);
+  afirmar(e.hoja.masa.valor < masaAntesLinea, `y quita el lado más chico: ${masaAntesLinea.toFixed(2)} → ${e.hoja.masa.valor.toFixed(2)} kg`);
+  await kit.captura('cortar-con-linea');
+  await page.keyboard.press('0');
+  await esperar(500);
 
   res.puntos = pieza(e, a).esculpido.puntos.length;
   res.masaFinal = e.hoja.masa.valor;
