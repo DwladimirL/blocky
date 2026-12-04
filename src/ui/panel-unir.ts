@@ -22,6 +22,8 @@ const TIPOS: { tipo: TipoUnion; texto: string; ayuda: string }[] = [
   { tipo: 'bisagra', texto: 'Bisagra', ayuda: 'Giran sobre un eje que pasa por el giro (una manivela, una biela, una puerta).' },
   { tipo: 'corredera', texto: 'Corredera', ayuda: 'La segunda se desliza a lo largo del eje, dentro de su recorrido (un pistón en su cilindro, una guía).' },
   { tipo: 'rotula', texto: 'Rótula', ayuda: 'Giran libres en todas direcciones alrededor del giro (una articulación de bola).' },
+  { tipo: 'engranaje', texto: 'Engranaje', ayuda: 'Dos engranajes que se tocan giran al revés, con la relación de sus dientes; un engranaje con una cremallera la hace avanzar.' },
+  { tipo: 'correa', texto: 'Correa', ayuda: 'Dos poleas o engranajes con una correa giran en el mismo sentido, con la relación de sus radios, a cualquier distancia.' },
   { tipo: 'fija', texto: 'Fija', ayuda: 'Vuelven a ser un solo cuerpo.' },
 ];
 
@@ -113,10 +115,10 @@ export class PanelUnir {
     this.raiz.classList.add('bl-con-forma');
     el(this.caja, '[data-campo="ayuda"]').textContent = e.ayuda;
     el(this.caja, '[data-campo="piezas"]').textContent = e.nombreA ? `${e.nombreA}${e.nombreB ? ` ↔ ${e.nombreB}` : ' ↔ …'}${e.existente ? ` (ya unidas: ${TIPOS.find((t) => t.tipo === e.existente)!.texto.toLowerCase()})` : ''}` : 'Ninguna pieza elegida.';
-    el(this.caja, '[data-campo="ancla"]').textContent = e.ancla ? `Giro ${e.enAgujero ? 'en un agujero' : 'en'}: ${e.ancla.map((x) => formatear(x, 2)).join(' · ')} m` : '';
+    el(this.caja, '[data-campo="ancla"]').textContent = e.tipo === 'engranaje' || e.tipo === 'correa' ? '' : e.ancla ? `Giro ${e.enAgujero ? 'en un agujero' : 'en'}: ${e.ancla.map((x) => formatear(x, 2)).join(' · ')} m` : '';
     for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-tipo]')) b.setAttribute('aria-checked', String(b.dataset.tipo === e.tipo));
     el(this.caja, '[data-campo="tipo-ayuda"]').textContent = TIPOS.find((t) => t.tipo === e.tipo)!.ayuda;
-    el(this.caja, '[data-seccion="eje"]').hidden = e.tipo === 'rotula' || e.tipo === 'fija';
+    el(this.caja, '[data-seccion="eje"]').hidden = e.tipo === 'rotula' || e.tipo === 'fija' || e.tipo === 'engranaje' || e.tipo === 'correa';
     for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-eje]')) b.setAttribute('aria-checked', String(b.dataset.eje === e.eje));
     el(this.caja, '[data-seccion="recorrido"]').hidden = e.tipo !== 'corredera';
     el(this.caja, '[data-campo="recorrido-0"]').textContent = formatear(e.recorrido[0], 2);

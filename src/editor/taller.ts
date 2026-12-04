@@ -46,6 +46,7 @@ import { fijarContextoLogica } from '../ui/logica/contexto-logica';
 import { unidadLogicaDeActuador } from '../contratos/logica';
 import { nombresDePiezas } from '../contratos/nombres';
 import { HerramientaUnir } from './herramienta-unir';
+import { NOMBRE_UNION } from './unir';
 import { PanelUnir } from '../ui/panel-unir';
 import { fijarMecanismosEnVivo, mecanismosEnVivo } from '../rendimiento/ajustes';
 import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
@@ -879,7 +880,7 @@ export class Taller {
       return;
     }
     this.modelo.aplicarCambio(r.grafo);
-    const nombre = { fija: 'fija', bisagra: 'bisagra', corredera: 'corredera', rotula: 'rótula' }[tipo];
+    const nombre = NOMBRE_UNION[tipo];
     this.oyentes.alAviso(`${r.cambiada ? 'Unión cambiada a' : 'Unidas con'} ${nombre}. Se mueve en el banco${mecanismosEnVivo() ? ' y en el vehículo (mecanismos en vivo)' : ''}.${r.notas.length ? ` ${r.notas.join(' ')}` : ''}`);
     this.sincronizarUnir();
   }
