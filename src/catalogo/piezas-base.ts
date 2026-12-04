@@ -343,8 +343,32 @@ const cremallera: DefinicionPieza = {
   acople: { clase: 'cremallera', parMaxNm: 400 },
 };
 
+const leva: DefinicionPieza = {
+  id: 'leva',
+  nombre: 'Leva',
+  descripcion: 'Disco de 0,15 m de radio corrido 0,08 m de su eje: al girar empuja a un seguidor que desliza en su guía, 0,16 m arriba y abajo por vuelta. Ponla en un agujero; con Unir → Leva, toca la leva y después el seguidor.',
+  categoria: 'estructura',
+  masa: { modo: 'fija', kg: 18 },
+  // El collider es el cubo del eje; el disco corrido lo dibuja la escena (las piezas del vehículo no chocan entre sí).
+  collider: { tipo: 'cilindro', radio: 0.06, alto: ESPESOR_ENGRANAJE_M, eje: 'z' },
+  puntosUnion: [
+    { id: 'z+', posicion: [0, 0, ESPESOR_ENGRANAJE_M / 2], normal: [0, 0, 1], tipos: AMBAS },
+    { id: 'z-', posicion: [0, 0, -ESPESOR_ENGRANAJE_M / 2], normal: [0, 0, -1], tipos: AMBAS },
+  ],
+  stats: [
+    { clave: 'excentricidad', nombre: 'Excentricidad', valor: 0.08, unidad: 'm' },
+    { clave: 'carrera', nombre: 'Carrera del seguidor', valor: 0.16, unidad: 'm' },
+    { clave: 'parMax', nombre: 'Par máximo', valor: 120, unidad: 'N·m' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'acero',
+  acople: { clase: 'leva', excentricidadM: 0.08, radioM: 0.15, parMaxNm: 120 },
+  agujeros: { pasoM: 0.12, aLoLargo: 'x', eje: 'z', radioM: 0.03 },
+};
+
 /** Las piezas de armar (BL-MEC), en el orden en que entran a `CATALOGO_BASE`. */
-export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), engranaje(16, 80), engranaje(24, 120), engranaje(40, 200), polea, cremallera];
+export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), engranaje(16, 80), engranaje(24, 120), engranaje(40, 200), polea, cremallera, leva];
 
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,

@@ -48,6 +48,8 @@ import { unidadLogicaDeActuador } from '../contratos/logica';
 import { nombresDePiezas } from '../contratos/nombres';
 import { HerramientaUnir } from './herramienta-unir';
 import { NOMBRE_UNION } from './unir';
+import { bielaManivela } from './ejemplos-mecanismos';
+import { reconocerMecanismos } from '../vehiculo/reconocer-mecanismos';
 import { PanelUnir } from '../ui/panel-unir';
 import { PanelGrupo, type EstadoPanelGrupo } from '../ui/panel-grupo';
 import { PanelBoceto, type EstadoPanelBoceto } from '../ui/panel-boceto';
@@ -206,6 +208,13 @@ export class Taller {
       unir: () => this.confirmarUnir(),
       quitar: () => this.quitarUnion(),
       deNuevo: () => (this.unirH.reiniciar(), this.sincronizarUnir()),
+      cargarEjemplo: () => {
+        // BL-MEC parte 3: «Mi primera biela» reemplaza el vehículo en un solo paso de deshacer.
+        this.modelo.aplicarCambio(bielaManivela(this.def));
+        this.unirH.reiniciar();
+        this.oyentes.alAviso('Ejemplo «Mi primera biela» cargado. Deshacer vuelve a tu vehículo. Pruébalo en el banco y pulsa 1.');
+        this.sincronizarUnir();
+      },
       fijarEnVivo: (si) => {
         fijarMecanismosEnVivo(si);
         this.oyentes.alAviso(si ? 'Mecanismos en vivo: lo que unes también se mueve al probar el vehículo. Pide una computadora potente.' : 'Mecanismos solo en el banco: en el vehículo cuentan rígidos.');
@@ -1140,7 +1149,7 @@ export class Taller {
   private sincronizarUnir(): void {
     this.seleccion = this.unirH.elegidas;
     this.refrescar();
-    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo());
+    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo(), this.herramienta?.tipo === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
   }
 
   confirmarUnir(): void {
@@ -1246,7 +1255,7 @@ export class Taller {
     }
     this.panel.actualizar(estado);
     this.panelEsc.actualizar(h === 'esculpir' ? this.estadoEsculpir() : null);
-    this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo());
+    this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo(), h === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
     this.panelGrupo.actualizar(h === 'mover' ? this.estadoGrupo() : null);
     this.panelBoceto.actualizar(h === 'boceto' ? this.estadoBoceto() : null);
     this.panelMotor.actualizar(this.estadoAjustar());

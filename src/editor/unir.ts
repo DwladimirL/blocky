@@ -3,7 +3,7 @@
 // Puro: devuelve el grafo nuevo y quien llama lo aplica con `ModeloVehiculo.aplicarCambio` (un solo paso de deshacer).
 import { Vector3 } from 'three';
 import type { TipoUnion } from '../contratos/catalogo';
-import { admiteUnion, esUnionAcople } from '../contratos/catalogo';
+import { admiteUnion, esUnionAcople, type TipoAcople } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, Union } from '../contratos/vehiculo';
 import { MAX_RECORRIDO_CORREDERA_M } from '../contratos/vehiculo';
@@ -13,7 +13,7 @@ import { clonarGrafo, nuevoUid } from '../vehiculo/modelo';
 
 export type EjeVehiculo = 'x' | 'y' | 'z';
 /** El nombre de cada tipo de unión en una frase («Unidas con bisagra»). */
-export const NOMBRE_UNION: Record<TipoUnion, string> = { fija: 'fija', bisagra: 'bisagra', corredera: 'corredera', rotula: 'rótula', engranaje: 'engranaje', correa: 'correa' };
+export const NOMBRE_UNION: Record<TipoUnion, string> = { fija: 'fija', bisagra: 'bisagra', corredera: 'corredera', rotula: 'rótula', engranaje: 'engranaje', correa: 'correa', leva: 'leva' };
 export const VECTOR_EJE: Record<EjeVehiculo, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
 /** El paso con que se ajusta un recorrido de corredera, en m, y el que se le da a una nueva: de 0 a 0,5 m. */
@@ -72,7 +72,7 @@ export function unir(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid, op: O
   const db = pb && def(pb.tipo);
   if (!pa || !pb || !da || !db) return { ok: false, motivo: 'una de las dos piezas no está en el vehículo' };
   if (pa.soldadura && pa.soldadura === pb.soldadura) return { ok: false, motivo: 'están soldadas en una sola pieza: sepáralas antes de unirlas con movimiento' };
-  if (esUnionAcople(op.tipo)) return acoplar(grafo, def, a, b, op.tipo as 'engranaje' | 'correa');
+  if (esUnionAcople(op.tipo)) return acoplar(grafo, def, a, b, op.tipo);
   const ptsA = puntosEnVehiculo(da, pa).filter((p) => admiteUnion(p.tipos, op.tipo));
   const ptsB = puntosEnVehiculo(db, pb).filter((p) => admiteUnion(p.tipos, op.tipo));
   const nombreTipo = op.tipo === 'fija' ? 'unión fija' : NOMBRE_UNION[op.tipo];
@@ -105,7 +105,7 @@ export function unir(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid, op: O
  * BL-MEC parte 2 (D-40): acopla dos engranajes, dos poleas o un piñón con su cremallera. No mueve ni junta las piezas: cada una sigue girando (o deslizando) sobre
  * su propio eje, y la física acopla sus giros con la relación de `relacionAcople`. Si una de las dos todavía no gira sobre nada, lo dice en una nota.
  */
-function acoplar(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid, tipo: 'engranaje' | 'correa'): ResultadoUnir {
+function acoplar(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid, tipo: TipoAcople): ResultadoUnir {
   const r = relacionAcople(grafo, def, a, b, tipo);
   if (!r.ok) return r;
   const g = clonarGrafo(grafo);

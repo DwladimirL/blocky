@@ -411,6 +411,12 @@ export class Escena {
         g.translate((i - (n - 1) / 2) * paso, medidas[1] / 2 + alto / 2 - MODULO_ENGRANAJE_M * 0.4, 0);
         partes.push(g);
       }
+    } else if (a.clase === 'leva') {
+      // El disco corrido de su eje (+X local) y una marca oscura en su borde más lejano: así se ve cuándo empuja.
+      const e = a.excentricidadM ?? 0;
+      const disco = new CylinderGeometry(a.radioM ?? 0.15, a.radioM ?? 0.15, 0.09, 32).rotateX(Math.PI / 2);
+      disco.translate(e, 0, 0);
+      partes.push(disco);
     } else {
       const r = radioAcopleM(a)!;
       const g = new BoxGeometry(r * 0.9, 0.03, 0.104);

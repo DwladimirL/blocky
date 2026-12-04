@@ -4,7 +4,7 @@
 // - engranaje y correa: rad de `b` por rad de `a` (con signo: negativo, giran al revés);
 // - piñón → cremallera: m de la cremallera por rad del piñón; cremallera → piñón: rad por m.
 import { Vector3 } from 'three';
-import type { AcoplePieza, DefinicionPieza } from '../contratos/catalogo';
+import type { AcoplePieza, DefinicionPieza, TipoAcople } from '../contratos/catalogo';
 import { radioAcopleM } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
@@ -18,7 +18,7 @@ export const TOLERANCIA_CREMALLERA_M = 0.08;
 /** Dos ejes son paralelos si el coseno entre ellos pasa de esto. */
 const PARALELOS = 0.99;
 
-export type ClaseAcople = 'engranaje' | 'correa' | 'cremallera';
+export type ClaseAcople = 'engranaje' | 'correa' | 'cremallera' | 'leva';
 
 export type RelacionAcople =
   | {
@@ -35,6 +35,11 @@ export type RelacionAcople =
       parMaxB: number;
       /** Una línea para el panel: la relación con su unidad y qué la cambia. */
       texto: string;
+      /**
+       * Solo leva (BL-MEC parte 3): la relación no es fija. El seguidor (b) va a `amplitud · (cos(θ + fase) − cos fase)` m sobre `ejeB` cuando la leva (a) giró θ rad
+       * sobre `ejeA` desde como se armó. `relacion` es entonces la del primer instante.
+       */
+      perfil?: { amplitudM: number; fase: number };
     }
   | { ok: false; motivo: string };
 
@@ -67,12 +72,15 @@ function textoRelacion(r: number): string {
 }
 
 /** La relación del acople entre `a` y `b` (BL-MEC parte 2), o por qué no engranan. */
-export function relacionAcople(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid, clase: 'engranaje' | 'correa'): RelacionAcople {
+export function relacionAcople(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid, clase: TipoAcople): RelacionAcople {
   if (a === b) return { ok: false, motivo: 'elige dos piezas distintas' };
+  if (clase === 'leva') return relacionLeva(grafo, def, a, b);
   const la = lado(grafo, def, a);
   if (typeof la === 'string') return { ok: false, motivo: la };
+  if (la.a.clase === 'leva') return { ok: false, motivo: 'una leva empuja a un seguidor: únelas con «Leva»' };
   const lb = lado(grafo, def, b);
   if (typeof lb === 'string') return { ok: false, motivo: lb };
+  if (lb.a.clase === 'leva') return { ok: false, motivo: 'una leva empuja a un seguidor: únelas con «Leva»' };
   const cremA = la.a.clase === 'cremallera';
   const cremB = lb.a.clase === 'cremallera';
   if (cremA && cremB) return { ok: false, motivo: 'dos cremalleras no se acoplan: una de las dos debe ser un engranaje' };
@@ -122,4 +130,59 @@ export function relacionAcople(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: 
   const sentido = clase === 'engranaje' ? 'al revés' : 'en el mismo sentido';
   const texto = `Relación ${textoRelacion(relacion)}: la segunda gira ${como}, ${sentido}. Sube con una primera más grande o una segunda más chica.`;
   return { ok: true, clase, relacion, ...base, texto };
+}
+
+/** El eje por el que desliza una pieza (su corredera, o el pistón del que cuelga), en el marco del vehículo; null si no desliza. */
+export function ejeDeslizar(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): Vector3 | null {
+  for (const u of grafo.uniones) {
+    if (u.a.pieza !== uid && u.b.pieza !== uid) continue;
+    if (u.tipo === 'corredera' && u.eje) return new Vector3(...u.eje).normalize();
+    if (u.tipo !== 'fija') continue;
+    const [otro, punto] = u.a.pieza === uid ? [u.b.pieza, u.b.punto] : [u.a.pieza, u.a.punto];
+    const p = grafo.piezas.find((x) => x.uid === otro);
+    if (p && def(p.tipo)?.actuador?.tipo === 'piston' && punto !== 'base') return new Vector3(0, 1, 0).applyQuaternion(cuaternionDe(p.rotacion)).normalize();
+  }
+  return null;
+}
+
+/**
+ * Leva excéntrica (BL-MEC parte 3): un disco corrido `e` de su eje empuja a un seguidor que desliza en su guía, de frente a la leva. El seguidor sube y baja 2·e
+ * por vuelta (carrera), siguiendo cos θ. Es una leva de ranura: el seguidor la sigue al subir y al bajar, sin resorte.
+ */
+function relacionLeva(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): RelacionAcople {
+  const la = lado(grafo, def, a);
+  if (typeof la === 'string') return { ok: false, motivo: la };
+  if (la.a.clase !== 'leva') return { ok: false, motivo: `${la.d.nombre} no es una leva: elige primero la leva y después lo que empuja` };
+  const pb = grafo.piezas.find((x) => x.uid === b);
+  const db = pb && def(pb.tipo);
+  if (!pb || !db) return { ok: false, motivo: 'una de las dos piezas no está en el vehículo' };
+  const desliza = ejeDeslizar(grafo, def, b);
+  if (!desliza) return { ok: false, motivo: `${db.nombre} no desliza: únela antes con corredera a su guía` };
+  const n = la.eje;
+  // De la leva hacia el seguidor, de través al eje de la leva: por ahí empuja.
+  const d = new Vector3(...pb.posicion).sub(la.centro);
+  d.addScaledVector(n, -d.dot(n));
+  if (d.length() < 1e-3) return { ok: false, motivo: 'el seguidor está sobre el eje de la leva: ponlo a un lado de ella' };
+  d.normalize();
+  const alineado = d.dot(desliza);
+  if (Math.abs(alineado) < 0.9) return { ok: false, motivo: 'la guía del seguidor debe apuntar a la leva (su corredera, hacia el centro de la leva)' };
+  const e = la.a.excentricidadM!;
+  // Hacia dónde está corrido el disco (+X local de la leva) y su ángulo desde `d`, medido alrededor del eje.
+  const x = new Vector3(1, 0, 0).applyQuaternion(cuaternionDe(la.p.rotacion));
+  const fase = Math.atan2(d.clone().cross(x).dot(n), d.dot(x));
+  const amplitudM = e * Math.sign(alineado);
+  const texto = `Carrera ${fmt(2 * e)} m por vuelta (el doble de lo que se corre el disco): sube con una leva más excéntrica, baja con una más centrada.`;
+  return {
+    ok: true,
+    clase: 'leva',
+    relacion: -amplitudM * Math.sin(fase),
+    ejeA: n.clone(),
+    ejeB: desliza.clone(),
+    deslizaA: false,
+    deslizaB: true,
+    parMaxA: la.a.parMaxNm,
+    parMaxB: Infinity,
+    texto,
+    perfil: { amplitudM, fase },
+  };
 }
