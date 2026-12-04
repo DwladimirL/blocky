@@ -19,8 +19,13 @@ export class ErrorBajar {
     public pos: Pos,
     public mensaje: string,
     public sugerencia?: string,
+    /** Cuántos caracteres señalar desde `pos` y qué poner en su lugar si el jugador acepta la sugerencia (`ErrorTexto.largo` y `.reemplazo`). */
+    public cambio?: { largo?: number; reemplazo?: string },
   ) {}
 }
+
+/** Lo que se inserta justo después de un número para darle su unidad, como lo escribe el texto normalizado: «°» pegado, las demás con un espacio («200» → «200 km/h»). */
+export const unidadQueFalta = (u: UnidadLogica): string => (u === '°' ? u : ` ${u}`);
 
 /** El resultado de bajar un valor: un número escrito sin bloque todavía (`lit`) o el bloque que lo da. */
 interface VR {
@@ -60,8 +65,8 @@ export class Bajador {
   }
 
   // — Nombres —
-  private error(pos: Pos | undefined, mensaje: string, sugerencia?: string): never {
-    throw new ErrorBajar(pos ?? this.aqui, mensaje, sugerencia);
+  private error(pos: Pos | undefined, mensaje: string, sugerencia?: string, cambio?: ErrorBajar['cambio']): never {
+    throw new ErrorBajar(pos ?? this.aqui, mensaje, sugerencia, cambio);
   }
 
   private pieza(nom: Nom): { uid: Uid; nombre: string; d: DefinicionPieza | undefined } {
@@ -82,6 +87,7 @@ export class Bajador {
           : todos.length === 0
             ? 'Este vehículo no tiene piezas.'
             : `Las piezas de este vehículo son: ${todos.slice(0, 6).map((x) => `«${x}»`).join(', ')}${todos.length > 6 ? '…' : ''}.`,
+        p ? { reemplazo: nombreATexto(p) } : undefined,
       );
     }
     const pieza = this.piezas.get(uid);
@@ -105,6 +111,7 @@ export class Bajador {
         nom.pos,
         this.modos.length === 0 ? `No hay un modo llamado «${nom.texto}»: esta lógica no tiene modos.` : `No hay un modo llamado «${nom.texto}».`,
         p ? `¿Quisiste decir «${p}»?` : this.modos.length === 0 ? 'Escribe al principio una línea con los modos, por ejemplo: modos: normal, sport' : `Los modos son: ${this.modos.map((x) => `«${x}»`).join(', ')}.`,
+        p ? { reemplazo: nombreATexto(p) } : undefined,
       );
     }
     return hallado;
@@ -129,7 +136,7 @@ export class Bajador {
     const l = v.lit as NonNullable<VR['lit']>;
     let u = l.unidad;
     if (u === null) {
-      if (esperada !== null && esperada !== '') this.error(l.fin, `Falta la unidad: ¿${esperada}?`, `Escribe el valor con su unidad, por ejemplo ${ejemploDeUnidad(esperada, l.valor)}.`);
+      if (esperada !== null && esperada !== '') this.error(l.fin, `Falta la unidad: ¿${esperada}?`, `Escribe el valor con su unidad, por ejemplo ${ejemploDeUnidad(esperada, l.valor)}.`, { largo: 0, reemplazo: unidadQueFalta(esperada) });
       u = '';
     }
     return this.crear('numero', { valor: l.valor, unidad: u });
@@ -152,7 +159,7 @@ export class Bajador {
   private fijo(v: Val, unidad: UnidadLogica, que: string): number {
     if (v.k !== 'num') this.error(v.pos, `${que} lleva un número fijo con su unidad.`);
     if (v.unidad === null) {
-      if (unidad !== '') this.error(v.fin, `Falta la unidad: ¿${unidad}?`, `Escribe el valor con su unidad, por ejemplo ${ejemploDeUnidad(unidad, v.valor)}.`);
+      if (unidad !== '') this.error(v.fin, `Falta la unidad: ¿${unidad}?`, `Escribe el valor con su unidad, por ejemplo ${ejemploDeUnidad(unidad, v.valor)}.`, { largo: 0, reemplazo: unidadQueFalta(unidad) });
     } else if (v.unidad !== unidad) {
       this.error(v.pos, `${que} está en ${textoUnidad(v.unidad)} pero lo que se mide va en ${textoUnidad(unidad)}.`, `Escríbelo en ${textoUnidad(unidad)}: ${ejemploDeUnidad(unidad, v.valor)}.`);
     }
@@ -284,7 +291,7 @@ export class Bajador {
     const v = this.val(valor);
     if (v.lit) {
       const l = v.lit;
-      if (l.unidad === null) this.error(l.fin, `Falta la unidad: ¿${unidad}?`, `«${p.nombre}» se mueve en ${unidad}: «${nombreATexto(p.nombre)} a ${ejemploDeUnidad(unidad, l.valor)}»`);
+      if (l.unidad === null) this.error(l.fin, `Falta la unidad: ¿${unidad}?`, `«${p.nombre}» se mueve en ${unidad}: «${nombreATexto(p.nombre)} a ${ejemploDeUnidad(unidad, l.valor)}»`, { largo: 0, reemplazo: unidadQueFalta(unidad) });
       if (l.unidad !== unidad) {
         this.error(
           v.pos,

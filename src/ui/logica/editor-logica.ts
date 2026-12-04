@@ -1,5 +1,5 @@
-// Nodo `interfaz-informacion` (F5, D-37, D-38): el editor de lógica en modo sencillo («Botones»). Una lista de reglas «cuando → entonces» armadas solo con botones,
-// listas y barras (`EditorLogica.md`). Lo que se guarda son los bloques canónicos: este panel es una vista y no cambia nada fuera de `ModeloVehiculo`.
+// Nodo `interfaz-informacion` (F5, D-37, D-38): el editor de lógica en sus dos modos. «Botones»: una lista de reglas «cuando → entonces» armadas solo con botones,
+// listas y barras (`EditorLogica.md`). «Texto»: el lenguaje propio, en `texto-logica.ts`. Los dos muestran la misma lógica. Lo que se guarda son los bloques canónicos: este panel es una vista y no cambia nada fuera de `ModeloVehiculo`.
 // Todo se maneja con teclado, ratón y toque (zonas de `--touch-min` o más); cada cifra lleva su unidad.
 import type { Uid } from '../../contratos/comunes';
 import type { LogicaVehiculo, ProblemaLogica } from '../../contratos/logica';
@@ -36,6 +36,7 @@ import type { BuscarDef } from '../../vehiculo/geometria';
 import type { ModeloVehiculo } from '../../vehiculo/modelo';
 import { unidadLogicaDeActuador } from '../../contratos/logica';
 import { escapar } from '../cifras';
+import { ModoTexto } from './texto-logica';
 import './logica.css';
 
 /** El evento del documento con que la barra pide abrir o cerrar el editor (el botón «Lógica» vive en `Interfaz`). */
@@ -102,6 +103,9 @@ export class EditorLogica {
   private modoSel: { nombre: string | null; error: string } | null = null;
   private verEjemplos = false;
   private raf = 0;
+  /** Cómo se edita: con botones o escribiendo (`EditorLogica.md` § Modo Texto). */
+  private modoEdicion: 'botones' | 'texto' = 'botones';
+  private readonly texto: ModoTexto;
 
   constructor(
     private readonly raiz: HTMLElement,
@@ -120,10 +124,12 @@ export class EditorLogica {
     this.etiquetas.hidden = true;
     this.etiquetas.setAttribute('aria-hidden', 'true');
     raiz.append(this.caja, this.etiquetas);
+    this.texto = new ModoTexto(modelo, def, { aBotones: () => this.ponerModoEdicion('botones'), probar: () => this.probar() }, this.caja);
 
     this.caja.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
-      if (b && !(b instanceof HTMLInputElement)) this.alAccion(b);
+      // Los botones del modo Texto los atiende `ModoTexto`.
+      if (b && !(b instanceof HTMLInputElement) && !this.texto.elemento.contains(b)) this.alAccion(b);
     });
     // Mientras se arrastra una barra solo cambia la cifra; al soltar (`change`) se guarda.
     this.caja.addEventListener('input', (e) => {
@@ -164,6 +170,7 @@ export class EditorLogica {
   cerrar(): void {
     if (!this.abierto) return;
     this.cancelarElegir();
+    this.texto.salir();
     this.abierto = false;
     this.caja.hidden = true;
     this.etiquetas.hidden = true;
@@ -226,8 +233,11 @@ export class EditorLogica {
       case 'rehacer':
         return this.modelo.rehacer();
       case 'probar':
-        this.cerrar();
-        return void this.raiz.querySelector<HTMLElement>('[data-accion="probar"]')?.click();
+        return this.probar();
+      case 'modo-edicion':
+        if (v === this.modoEdicion) return;
+        if (v === 'botones') return this.texto.pedirBotones();
+        return this.ponerModoEdicion('texto');
       case 'abrir':
         this.reglaAbierta = this.reglaAbierta === id ? null : id;
         this.verEjemplos = false;
@@ -320,6 +330,34 @@ export class EditorLogica {
       default:
         return;
     }
+  }
+
+  private probar(): void {
+    this.cerrar();
+    this.raiz.querySelector<HTMLElement>('[data-accion="probar"]')?.click();
+  }
+
+  /** Pasa a Botones o a Texto. Al entrar a Texto, el área muestra la lógica que corre como texto (`bloquesATexto`). */
+  private ponerModoEdicion(m: 'botones' | 'texto'): void {
+    if (m === this.modoEdicion) return;
+    this.modoEdicion = m;
+    this.caja.dataset.modo = m;
+    if (m === 'texto') {
+      this.cancelarElegir();
+      this.reglaAbierta = null;
+      this.modoSel = null;
+      this.verEjemplos = false;
+      this.texto.entrar();
+    } else {
+      this.texto.salir();
+    }
+    this.renderizar(m === 'texto' ? undefined : 'modo-edicion');
+    if (m === 'texto') this.caja.querySelector<HTMLElement>('[data-a="modo-edicion"][data-v="texto"]')?.focus({ preventScroll: true });
+  }
+
+  /** Qué modo de edición está a la vista. */
+  get modoDeEdicion(): 'botones' | 'texto' {
+    return this.modoEdicion;
   }
 
   /** La regla abierta cambiada por `f`; se guarda como un solo paso de deshacer. */
@@ -520,6 +558,15 @@ export class EditorLogica {
   /** Vuelve a pintar todo y devuelve el foco al mismo control (por su acción y valor) o a `foco`. */
   private renderizar(foco?: string): void {
     if (!this.abierto) return;
+    if (this.modoEdicion === 'texto') {
+      // El área de texto no se vuelve a crear (perdería el cursor y el foco): solo la cabecera la primera vez, y el resto se pone al día.
+      if (!this.caja.contains(this.texto.elemento)) {
+        this.caja.innerHTML = this.htmlCab();
+        this.caja.append(this.texto.elemento);
+      }
+      this.texto.refrescar();
+      return;
+    }
     const activo = document.activeElement as HTMLElement | null;
     const clave = activo && this.caja.contains(activo) ? `${activo.dataset.a ?? ''}|${activo.dataset.c ?? ''}|${activo.dataset.v ?? ''}|${activo.dataset.id ?? ''}|${activo.closest<HTMLElement>('[data-t]')?.dataset.t ?? ''}` : null;
     const cuerpoAntes = this.caja.querySelector<HTMLElement>('.bl-logica__cuerpo');
@@ -552,14 +599,7 @@ export class EditorLogica {
         : malas > 0
           ? `! ${malas} regla${malas === 1 ? '' : 's'} no corre${malas === 1 ? '' : 'n'} · las demás sí`
           : `✓ ${items.length} regla${items.length === 1 ? '' : 's'} · ${modos.length} modo${modos.length === 1 ? '' : 's'} · ${items.length === 1 ? 'corre' : 'todas corren'}`;
-    const cab = `<header class="bl-logica__cab">
-      <button type="button" class="bl-boton bl-logica__volver" data-a="cerrar" data-prueba="logica-cerrar" title="Volver al taller">◀ Taller</button>
-      <h2 class="bl-logica__titulo">Lógica</h2>
-      <div class="bl-segmento bl-logica__modo" role="group" aria-label="Cómo editar">
-        <button type="button" class="bl-segmento__op" aria-pressed="true" data-prueba="logica-botones">Botones</button>
-        <button type="button" class="bl-segmento__op" aria-pressed="false" disabled title="El modo texto llega en la próxima entrega" data-prueba="logica-texto">Texto</button>
-      </div>
-    </header>`;
+    const cab = this.htmlCab();
     const fila = `<div class="bl-logica__modos" data-prueba="logica-modos">
       <span class="bl-logica__rotulo">MODOS</span>
       ${modos.map((m, i) => `<button type="button" class="bl-chip bl-chip--modo" data-a="modo-menu" data-v="${escapar(m)}" aria-expanded="${this.modoSel?.nombre === m}">${escapar(m)}${i === 0 ? '<small>al empezar</small>' : ''}</button>`).join('')}
@@ -590,6 +630,18 @@ export class EditorLogica {
         <button type="button" class="bl-boton" data-a="ejemplos" aria-pressed="${this.verEjemplos}">Ejemplos</button>
         <button type="button" class="bl-boton bl-boton--primario" data-a="probar" data-prueba="logica-probar">Probar ▶</button>
       </footer>`;
+  }
+
+  private htmlCab(): string {
+    const t = this.modoEdicion === 'texto';
+    return `<header class="bl-logica__cab">
+      <button type="button" class="bl-boton bl-logica__volver" data-a="cerrar" data-prueba="logica-cerrar" title="Volver al taller">◀ Taller</button>
+      <h2 class="bl-logica__titulo">Lógica</h2>
+      <div class="bl-segmento bl-logica__modo" role="group" aria-label="Cómo editar">
+        <button type="button" class="bl-segmento__op" aria-pressed="${!t}" data-a="modo-edicion" data-v="botones" data-prueba="logica-botones">Botones</button>
+        <button type="button" class="bl-segmento__op" aria-pressed="${t}" data-a="modo-edicion" data-v="texto" data-prueba="logica-texto">Texto</button>
+      </div>
+    </header>`;
   }
 
   private htmlModoMenu(modos: string[]): string {
