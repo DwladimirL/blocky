@@ -205,6 +205,7 @@ async function arrancar(): Promise<void> {
     const r = leerGrafo(datos, (t) => !!def(t));
     if (!r.ok) return ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
     modelo.reemplazar(r.grafo);
+    taller.alCargarPlano();
     escena.centrarOrbita(r.grafo, def);
     if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven en magenta.`, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');

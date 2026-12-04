@@ -73,6 +73,23 @@ export function poseCarro(posicion: Vector3, rumbo: Vector3): PoseCamara {
   };
 }
 
+/** Lo más que se aleja la cámara de persecución para que quepa un vehículo alto (veces la distancia de siempre). */
+export const ALEJAR_MAX = 3;
+
+/**
+ * Cuánto alejar la cámara de persecución (veces la distancia de siempre, de 1 a `ALEJAR_MAX`) para que el vehículo quepa en alto dentro de la zona libre
+ * (`zona-libre.ts`): en el teléfono vertical el monitor de la lógica tapa la parte de arriba de la pantalla y un vehículo alto (el brazo) se salía por arriba.
+ * `bordes` son el borde de arriba y de abajo del vehículo en px de pantalla con la cámara de ahora (alejada `actual` veces); `zona`, la franja libre en px.
+ * La mira cae en el centro de la zona (`camera.setViewOffset`) y lo que se ve se achica como 1 / distancia, así que basta una regla de tres.
+ */
+export function factorAlejar(actual: number, bordes: { arriba: number; abajo: number }, zona: { arriba: number; abajo: number }, margenPx: number): number {
+  const centro = (zona.arriba + zona.abajo) / 2;
+  const medioLibre = (zona.abajo - zona.arriba) / 2 - margenPx;
+  const medioVehiculo = Math.max(centro - bordes.arriba, bordes.abajo - centro);
+  if (!(medioLibre > 1) || !Number.isFinite(medioVehiculo)) return acotar(actual, 1, ALEJAR_MAX);
+  return acotar((actual * medioVehiculo) / medioLibre, 1, ALEJAR_MAX);
+}
+
 /** Rumbo horizontal del chasis a partir de su giro (si apunta recto arriba o abajo, el de siempre: +Z). */
 export function rumboDeChasis(rotacion: Quaternion): Vector3 {
   const adelante = new Vector3(0, 0, 1).applyQuaternion(rotacion);
@@ -87,6 +104,10 @@ export class CamaraSeguimiento {
   readonly mira = new Vector3();
   /** true con un vehículo con propulsor: cámara de vuelo. Se fija al entrar a la prueba. */
   vuelo = false;
+  /** Veces la distancia de siempre (1 = la de siempre): la fija `Escena` para que un vehículo alto quepa en la zona libre (`factorAlejar`). */
+  alejar = 1;
+  /** Cuánto se sube la mira (y la cámara con ella), en m, cuando el centro del vehículo queda más alto que la mira de siempre (un brazo levantado). */
+  elevarMiraM = 0;
   private previa: Vector3 | null = null;
   private readonly velocidad = new Vector3();
   private readonly rumbo = new Vector3(0, 0, 1);
@@ -97,12 +118,26 @@ export class CamaraSeguimiento {
     this.previa = null;
     this.velocidad.set(0, 0, 0);
     this.posicion.set(0, 3, -7);
+    this.alejar = 1;
+    this.elevarMiraM = 0;
+  }
+
+  /** La pose con la mira subida `elevarMiraM` y la cámara alejada `alejar` veces de la mira, en la misma dirección. */
+  private ajustar(pose: PoseCamara): PoseCamara {
+    if (this.alejar === 1 && this.elevarMiraM === 0) return pose;
+    const mira = pose.mira.clone();
+    mira.y += this.elevarMiraM;
+    const posicion = pose.posicion.clone();
+    posicion.y += this.elevarMiraM;
+    posicion.sub(mira).multiplyScalar(this.alejar).add(mira);
+    posicion.y = Math.max(posicion.y, CAMARA.alturaMinimaM);
+    return { posicion, mira };
   }
 
   actualizar(posicion: Vector3, rotacion: Quaternion, dt: number, alinear = false): void {
     const rumboChasis = rumboDeChasis(rotacion);
     if (!this.vuelo) {
-      const pose = poseCarro(posicion, rumboChasis);
+      const pose = this.ajustar(poseCarro(posicion, rumboChasis));
       const k = alinear ? 1 : 1 - Math.exp(-dt * 4);
       this.posicion.lerp(pose.posicion, k);
       this.mira.copy(pose.mira);
@@ -122,7 +157,7 @@ export class CamaraSeguimiento {
     this.rumbo.lerp(objetivo, alinear ? 1 : 1 - Math.exp(-dt * 3));
     if (this.rumbo.lengthSq() < 1e-6) this.rumbo.copy(rumboChasis);
     this.rumbo.normalize();
-    const pose = poseVuelo({ posicion, velocidad: this.velocidad, rumbo: this.rumbo });
+    const pose = this.ajustar(poseVuelo({ posicion, velocidad: this.velocidad, rumbo: this.rumbo }));
     const k = alinear ? 1 : 1 - Math.exp(-dt * (4 + this.velocidad.length() * 0.04));
     this.posicion.lerp(pose.posicion, k);
     this.mira.copy(pose.mira);

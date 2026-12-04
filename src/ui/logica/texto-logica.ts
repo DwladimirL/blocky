@@ -173,6 +173,14 @@ export class ModoTexto {
     this.pintarAyuda();
   }
 
+  /** Se cargó otro vehículo (un plano): el borrador y sus errores eran del anterior y se tiran sin aplicar; el área vuelve a la lógica que corre. */
+  descartar(): void {
+    this.textoCorre = this.textoDeLogica(this.modelo.logica);
+    this.area.value = this.textoCorre;
+    this.cerrarDialogo();
+    this.analizar();
+  }
+
   /** Pedir pasar a Botones: sin cambios o sin errores, aplica y pasa; con errores, el diálogo de L11. */
   pedirBotones(): void {
     if (!this.cambiado) return this.ganchos.aBotones();

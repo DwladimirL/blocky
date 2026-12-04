@@ -242,6 +242,11 @@ export class Taller {
     });
   }
 
+  /** Se cargó otro plano: el editor de lógica tira el borrador del vehículo anterior y vuelve a Botones. */
+  alCargarPlano(): void {
+    this.editorLogica.alCargarPlano();
+  }
+
   activar(si: boolean): void {
     this.activo = si;
     if (!si) {

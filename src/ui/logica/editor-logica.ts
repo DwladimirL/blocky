@@ -355,6 +355,24 @@ export class EditorLogica {
     if (m === 'texto') this.caja.querySelector<HTMLElement>('[data-a="modo-edicion"][data-v="texto"]')?.focus({ preventScroll: true });
   }
 
+  /**
+   * Se cargó otro plano: lo que se estaba editando era del vehículo anterior. El borrador de Texto se descarta sin aplicar
+   * y el editor vuelve a Botones, con ninguna regla abierta (defecto 1 de la revisión en vivo de F5).
+   */
+  alCargarPlano(): void {
+    this.cancelarElegir();
+    this.reglaAbierta = null;
+    this.modoSel = null;
+    this.verEjemplos = false;
+    this.texto.descartar();
+    if (this.modoEdicion === 'texto') {
+      this.texto.salir();
+      this.modoEdicion = 'botones';
+      this.caja.dataset.modo = 'botones';
+    }
+    if (this.abierto) this.renderizar();
+  }
+
   /** Qué modo de edición está a la vista. */
   get modoDeEdicion(): 'botones' | 'texto' {
     return this.modoEdicion;
