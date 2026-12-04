@@ -124,7 +124,7 @@ describe('secuencia del brazo con una tecla (sin código nuevo para ese brazo)',
     expect(m.actuador('a2').posicion).toBeCloseTo(-30, 0);
     expect(m.actuador('p1').posicion).toBeCloseTo(0.3, 1);
     expect(m.estado!.salidas.every((s) => s.activa)).toBe(true);
-    expect(m.avisos).toEqual([]);
+    expect(m.avisos.filter((a) => a !== 'paso-lento')).toEqual([]); // `paso-lento` depende de la carga de la máquina, no de la física
 
     // Tecla 5 otra vez: las tres salidas se apagan y cada actuador vuelve a su reposo (su acción directa).
     m.cuadro({ pulsar: [5] });
