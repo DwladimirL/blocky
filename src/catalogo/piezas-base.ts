@@ -1,6 +1,6 @@
 // Catálogo del juego (nodo `catalogo-piezas`). Una pieza nueva es una fila de datos (D-10).
 import type { CatalogoPiezas, DefinicionPieza, PuntoUnion, TipoUnion } from '../contratos/catalogo';
-import { VERSION_CATALOGO } from '../contratos/catalogo';
+import { MODULO_ENGRANAJE_M, VERSION_CATALOGO } from '../contratos/catalogo';
 import { PIEZA_MOTOR_CILINDROS } from './motor/pieza';
 import { PIEZAS_TRANSMISION } from './transmision/piezas';
 
@@ -270,8 +270,80 @@ const varilla: DefinicionPieza = {
   materialesPermitidos: ['aluminio', 'acero', 'fibra'],
 };
 
-/** Las piezas de armar con agujeros (BL-MEC), en el orden en que entran a `CATALOGO_BASE`. */
-export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla];
+// — Engranajes, polea y cremallera (BL-MEC parte 2, D-40): se acoplan con «Unir» (engranaje o correa); la física acopla sus giros por relación, sin dientes que choquen. —
+
+/** Espesor de engranajes y poleas, en m: el de la viga, para que queden a ras de ella. */
+const ESPESOR_ENGRANAJE_M = 0.1;
+
+function engranaje(dientes: number, parMaxNm: number): DefinicionPieza {
+  const r = (dientes * MODULO_ENGRANAJE_M) / 2;
+  const h = ESPESOR_ENGRANAJE_M / 2;
+  // Acero de 7850 kg/m³, con la mitad del disco hueco (rayos y agujero).
+  const kg = Math.round(7850 * Math.PI * r * r * ESPESOR_ENGRANAJE_M * 0.5 * 100) / 100;
+  return {
+    id: `engranaje-${dientes}`,
+    nombre: `Engranaje de ${dientes}`,
+    descripcion: `Engranaje de ${dientes} dientes (radio ${String(r).replace('.', ',')} m). Ponlo en un agujero para que gire; con Unir → Engranaje, mueve a otro que lo toque o a una cremallera.`,
+    categoria: 'estructura',
+    masa: { modo: 'fija', kg },
+    collider: { tipo: 'cilindro', radio: r, alto: ESPESOR_ENGRANAJE_M, eje: 'z' },
+    puntosUnion: [
+      { id: 'z+', posicion: [0, 0, h], normal: [0, 0, 1], tipos: AMBAS },
+      { id: 'z-', posicion: [0, 0, -h], normal: [0, 0, -1], tipos: AMBAS },
+    ],
+    stats: [
+      { clave: 'dientes', nombre: 'Dientes', valor: dientes, unidad: 'dientes' },
+      { clave: 'radio', nombre: 'Radio', valor: r, unidad: 'm' },
+      { clave: 'parMax', nombre: 'Par máximo', valor: parMaxNm, unidad: 'N·m' },
+    ],
+    energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+    accion: 'ninguna',
+    material: 'acero',
+    acople: { clase: 'engranaje', dientes, parMaxNm },
+    agujeros: { pasoM: 2 * r, aLoLargo: 'x', eje: 'z', radioM: Math.min(0.04, r / 3) },
+  };
+}
+
+const polea: DefinicionPieza = {
+  id: 'polea',
+  nombre: 'Polea',
+  descripcion: 'Polea de 0,15 m de radio. Ponla en un agujero para que gire; con Unir → Correa, mueve a otra polea o engranaje a cualquier distancia, en el mismo sentido.',
+  categoria: 'estructura',
+  masa: { modo: 'fija', kg: 14 },
+  collider: { tipo: 'cilindro', radio: 0.15, alto: ESPESOR_ENGRANAJE_M, eje: 'z' },
+  puntosUnion: [
+    { id: 'z+', posicion: [0, 0, ESPESOR_ENGRANAJE_M / 2], normal: [0, 0, 1], tipos: AMBAS },
+    { id: 'z-', posicion: [0, 0, -ESPESOR_ENGRANAJE_M / 2], normal: [0, 0, -1], tipos: AMBAS },
+  ],
+  stats: [
+    { clave: 'radio', nombre: 'Radio', valor: 0.15, unidad: 'm' },
+    { clave: 'parMax', nombre: 'Par máximo', valor: 60, unidad: 'N·m' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'aluminio',
+  acople: { clase: 'polea', radioM: 0.15, parMaxNm: 60 },
+  agujeros: { pasoM: 0.3, aLoLargo: 'x', eje: 'z', radioM: 0.04 },
+};
+
+const cremallera: DefinicionPieza = {
+  id: 'cremallera',
+  nombre: 'Cremallera',
+  descripcion: 'Barra dentada de 1 m: con Unir → Corredera sobre su guía y Unir → Engranaje con un engranaje que la toque, el giro se vuelve avance. Alárgala con Forma.',
+  categoria: 'estructura',
+  masa: { modo: 'parametrica', densidadKgM3: 7850, rangos: { escala: [0.4, 4], densidadKgM3: [50, 8000], ahusado: [0, 0] } },
+  collider: { tipo: 'caja', medidas: [1, 0.1, 0.1] },
+  puntosUnion: puntosDeCaja([1, 0.1, 0.1]),
+  stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 7850, unidad: 'kg/m³' }],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'acero',
+  materialesPermitidos: ['aluminio', 'acero', 'fibra'],
+  acople: { clase: 'cremallera', parMaxNm: 400 },
+};
+
+/** Las piezas de armar (BL-MEC), en el orden en que entran a `CATALOGO_BASE`. */
+export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), engranaje(16, 80), engranaje(24, 120), engranaje(40, 200), polea, cremallera];
 
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,

@@ -7,6 +7,7 @@ import { Quaternion, Vector3 } from 'three';
 import { FISICA_USA_CONVEXOS_ESCULPIDOS } from '../catalogo/parametricas/esculpido';
 import { esParametrica, medidasForma, parametrosEfectivos, verticesTronco } from '../catalogo/parametricas/forma';
 import type { DefinicionPieza } from '../contratos/catalogo';
+import { esUnionAcople } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { RepartoEnergia } from '../contratos/energia';
 import type { AvisoFisica, EstadoCuerpo, EstadoFisico, FuerzaPieza, Contacto, Telemetria } from '../contratos/fisica';
@@ -38,6 +39,8 @@ import type { AletaDatos, DatosCohete } from './cohete';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
 import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, centroDePieza, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from './ruedas';
 import { Actuadores } from './actuadores';
+import { Acoples, type EjeAcople, type EntradaAcople } from './acoples';
+import { relacionAcople } from '../vehiculo/acoples';
 import type { AvisoActuador, EntradaActuador, EstadoActuadorFisica, FuerzaAplicada } from './actuadores';
 import { datosAletas } from './aletas';
 import type { PlanTren, SalidaTren } from './tren-motriz';
@@ -172,7 +175,7 @@ export function esPuntoMovil(def: BuscarDef, grafo: GrafoVehiculo, pieza: Uid, p
  * en el vehículo cuentan sus cifras y la unión queda rígida, como fija (decisión de Wlady, 2026-12-04, que mantiene D-47).
  */
 export function esUnionDeMecanismo(u: Union): boolean {
-  return u.tipo === 'corredera' || u.tipo === 'rotula' || (u.tipo === 'bisagra' && u.ancla !== undefined);
+  return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined);
 }
 
 function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false): Uid[][] {
@@ -226,6 +229,15 @@ function colliderDeCaja(d: DefinicionPieza, p: PiezaColocada, medidas: Vec3): RA
   return RAPIER.ColliderDesc.convexHull(new Float32Array(vertices.flat())) ?? cubo();
 }
 
+/** Una junta que gira o desliza entre dos cuerpos (por índice), con su eje y ancla en el marco del vehículo (BL-MEC parte 2: para los acoples). */
+interface JuntaAnotada {
+  ca: number;
+  cb: number;
+  eje: Vector3;
+  ancla: Vector3;
+  desliza: boolean;
+}
+
 export class SimulacionVehiculo {
   readonly mundo: RAPIER.World;
   private cuerpos: CuerpoArmado[] = [];
@@ -262,6 +274,8 @@ export class SimulacionVehiculo {
   private sinCaminoPaso: Uid[] = [];
   /** Los actuadores del vehículo (bisagras con motor y pistones, D-39), o null si no hay ninguno. */
   private actuadores: Actuadores | null = null;
+  /** BL-MEC parte 2: engranajes, correas y cremalleras acoplados (null si no hay o si los mecanismos van rígidos). */
+  private acoples: Acoples | null = null;
   /** Las aletas de un vehículo de tierra (en un cohete las lleva `cohete`): el aire las empuja según la orientación real de su cuerpo. */
   private aletasTierra: AletaDatos[] = [];
   /** Fuerzas del aire de este paso sobre cada cuerpo: el servo de un actuador las cuenta como carga de lo que mueve. */
@@ -411,8 +425,10 @@ export class SimulacionVehiculo {
     // Uniones móviles entre cuerpos distintos (las ruedas de rayo no llevan: su giro lo da el modelo de rueda). Bisagra → revoluta; BL-MEC: corredera →
     // prismática con su recorrido como topes; rótula → esférica. El ancla y el eje salen de la unión (herramienta «Unir») o, si no los trae, del punto `a`.
     // Un lazo cerrado (biela → pistón → guía) es solo una unión más entre cuerpos que ya estaban unidos por otro camino: Rapier lo resuelve igual.
+    // BL-MEC parte 2: cada junta que gira o desliza queda anotada, para que un acople (engranaje, correa, cremallera) encuentre el eje de sus piezas.
+    const juntas: JuntaAnotada[] = [];
     for (const u of this.grafo.uniones) {
-      if (u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u)) || ruedaDeRayo.has(u.a.pieza) || ruedaDeRayo.has(u.b.pieza)) continue;
+      if (u.tipo === 'fija' || esUnionAcople(u.tipo) || (mecanismosRigidos && esUnionDeMecanismo(u)) || ruedaDeRayo.has(u.a.pieza) || ruedaDeRayo.has(u.b.pieza)) continue;
       const ca = this.cuerpoDePieza.get(u.a.pieza);
       const cb = this.cuerpoDePieza.get(u.b.pieza);
       if (ca === undefined || cb === undefined || ca === cb) continue;
@@ -430,6 +446,7 @@ export class SimulacionVehiculo {
             ? RAPIER.JointData.prismatic(v(ancla), v(ancla), v(eje))
             : RAPIER.JointData.revolute(v(ancla), v(ancla), v(eje));
       const junta = this.mundo.createImpulseJoint(datos, this.cuerpos[ca]!.cuerpo, this.cuerpos[cb]!.cuerpo, true);
+      if (u.tipo !== 'rotula') juntas.push({ ca, cb, eje: eje.clone().normalize(), ancla: ancla.clone(), desliza: u.tipo === 'corredera' });
       if (u.tipo === 'corredera') {
         const [min, max] = u.recorrido ?? [0, 0.5];
         (junta as RAPIER.UnitImpulseJoint).setLimits(min, max);
@@ -449,6 +466,7 @@ export class SimulacionVehiculo {
       const movil = this.cuerpoDePieza.get(colgada);
       const pu = puntosEnVehiculo(d, p).find((x) => x.id === punto);
       if (base === undefined || movil === undefined || base === movil || !pu) continue;
+      juntas.push({ ca: base, cb: movil, eje: pu.normal.clone().normalize(), ancla: new Vector3(...p.posicion), desliza: a.tipo === 'piston' });
       entradas.push({
         uid: p.uid,
         tipo: a.tipo,
@@ -464,6 +482,7 @@ export class SimulacionVehiculo {
       });
     }
     if (entradas.length > 0) this.actuadores = new Actuadores(this.mundo, entradas);
+    this.acoples = mecanismosRigidos ? null : this.armarAcoples(juntas);
 
     // Ruedas de rayo: la masa de cada una se suma al cuerpo donde se apoya (su collider no choca con nada).
     const apoyoDe = (uid: Uid): { otro: Uid; punto: string } => {
@@ -554,6 +573,49 @@ export class SimulacionVehiculo {
   }
 
   /** Vuelve a poner el vehículo en el punto de aparición. */
+  /**
+   * BL-MEC parte 2 (D-40): los acoples del grafo (engranaje, correa) con el eje de cada pieza: la junta que la deja girar (o deslizar, una cremallera) respecto de
+   * otro cuerpo, paralela a su propio eje. Una pieza sin esa junta no se acopla (el taller ya lo avisó al unir).
+   */
+  private armarAcoples(juntas: JuntaAnotada[]): Acoples | null {
+    const entradas: EntradaAcople[] = [];
+    for (const u of this.grafo.uniones) {
+      if (!esUnionAcople(u.tipo)) continue;
+      const r = relacionAcople(this.grafo, this.def, u.a.pieza, u.b.pieza, u.tipo as 'engranaje' | 'correa');
+      if (!r.ok) continue;
+      const ejeDe = (uid: Uid, ejePieza: Vector3, desliza: boolean): EjeAcople | null => {
+        const c = this.cuerpoDePieza.get(uid);
+        const p = this.grafo.piezas.find((x) => x.uid === uid);
+        if (c === undefined || !p) return null;
+        const centro = new Vector3(...p.posicion);
+        let mejor: { j: JuntaAnotada; d: number } | null = null;
+        for (const j of juntas) {
+          if ((j.ca !== c && j.cb !== c) || j.ca === j.cb || j.desliza !== desliza || Math.abs(j.eje.dot(ejePieza)) < 0.99) continue;
+          const fuera = centro.clone().sub(j.ancla);
+          fuera.addScaledVector(j.eje, -fuera.dot(j.eje));
+          const d = desliza ? 0 : fuera.length();
+          if (!mejor || d < mejor.d) mejor = { j, d };
+        }
+        if (!mejor) return null;
+        const otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
+        // El eje de la junta, con el sentido del eje de la pieza (la relación se mide sobre ese).
+        const eje = mejor.j.eje.clone().multiplyScalar(Math.sign(mejor.j.eje.dot(ejePieza)));
+        return { cuerpo: this.cuerpos[c]!.cuerpo, otro: this.cuerpos[otro]!.cuerpo, eje, ancla: mejor.j.ancla.clone(), desliza };
+      };
+      const a = ejeDe(u.a.pieza, r.ejeA, r.deslizaA);
+      const b = ejeDe(u.b.pieza, r.ejeB, r.deslizaB);
+      if (!a || !b) continue;
+      const esfuerzoMaxB = Math.min(r.parMaxB, r.parMaxA / Math.abs(r.relacion));
+      entradas.push({ uid: u.uid, a, b, relacion: r.relacion, esfuerzoMaxB });
+    }
+    return entradas.length > 0 ? new Acoples(entradas) : null;
+  }
+
+  /** Para pruebas y el banco: cuánto giró (o avanzó) cada lado de cada acople y su desfase. */
+  estadosAcoples(): ReturnType<Acoples['estados']> {
+    return this.acoples ? this.acoples.estados() : [];
+  }
+
   reaparecer(): void {
     for (const c of this.cuerpos) this.mundo.removeRigidBody(c.cuerpo);
     this.cuerpos = [];
@@ -842,6 +904,7 @@ export class SimulacionVehiculo {
     const avisosActuador = this.actuadores ? this.actuadores.avanzar(ordenes, reparto, this.aire, cond.gravedadMs2, dt) : [];
     for (const a of avisosActuador) if (!avisos.includes(a.aviso)) avisos.push(a.aviso);
 
+    if (this.acoples) this.acoples.aplicar(dt);
     const t0 = performance.now();
     this.mundo.step();
     const ms = performance.now() - t0;

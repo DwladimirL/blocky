@@ -8,6 +8,7 @@ import { controlesPorDefecto } from '../manejo/ordenes';
 import type { BuscarDef, CajaOrientada, PuntoEnVehiculo } from '../vehiculo/geometria';
 import { cajaOrientada, cajasOrientadasSolapan, cuaternionDe, esculpidaDe, gradosDe, medidasLocales, normalizarGrados, colliderEscalado, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
+import { agujeroCercano } from '../vehiculo/agujeros';
 
 export interface Candidata {
   pieza: PiezaColocada;
@@ -184,12 +185,33 @@ export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
   }
   const v = validar(grafo, def, pieza);
   const principal: Union = { uid: nuevoUid(grafo, 'u'), tipo: tipoUnion, a: { pieza: objetivo.pieza, punto: objetivo.id }, b: { pieza: uid, punto: mio.id } };
+  // BL-MEC parte 2: un engranaje o una polea puesto en un agujero gira en él (bisagra con su giro en el agujero), como en un juego de armar.
+  const enAgujero = d.acople && d.acople.clase !== 'cremallera' && padre ? agujeroDebajo(def, padre, objetivo) : null;
+  if (enAgujero) {
+    principal.tipo = 'bisagra';
+    principal.ancla = v3(enAgujero.posicion).map(redondear) as Vec3;
+    principal.eje = v3(enAgujero.eje).map(redondear) as Vec3;
+  }
   const g2 = structuredClone(grafo);
   g2.uniones.push(principal);
   const extra = unionesVecinas(g2, def, pieza, mio.id, `${objetivo.pieza}/${objetivo.id}`);
   const c: Candidata = { ...base, pieza, uniones: [principal, ...extra], controles: controlesDe(pieza, d.categoria), valida: v.valida };
   if (v.motivo) c.motivo = v.motivo;
   return c;
+}
+
+/** El agujero de la pieza `padre` donde cae el punto objetivo (con su eje), o null si el punto no está en un agujero. */
+function agujeroDebajo(def: BuscarDef, padre: PiezaColocada, objetivo: PuntoEnVehiculo): { posicion: Vector3; eje: Vector3 } | null {
+  const dp = def(padre.tipo);
+  if (!dp?.agujeros) return null;
+  const h = agujeroCercano(dp, padre, objetivo.posicion);
+  if (!h) return null;
+  const fuera = objetivo.posicion.clone().sub(h.posicion);
+  fuera.addScaledVector(h.eje, -fuera.dot(h.eje));
+  if (fuera.length() > 1e-3) return null;
+  const eje = h.eje.clone();
+  if (eje.dot(objetivo.normal) < 0) eje.negate();
+  return { posicion: h.posicion, eje };
 }
 
 /** La primera pieza va al suelo, en la grilla. Con el vehículo ya empezado, el suelo no vale: hay que unirla. `rot` la gira antes de apoyarla. */

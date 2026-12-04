@@ -180,6 +180,34 @@ export interface PuntoEnVehiculo {
   tipos: TipoUnion[];
 }
 
+const INDICE_EJE = { x: 0, y: 1, z: 2 } as const;
+
+/**
+ * Los puntos de unión de los agujeros de una pieza (BL-MEC parte 2), en su marco y ya escalados: `agujero-<n>+` y `agujero-<n>-` en las dos caras que atraviesa
+ * cada agujero, con la normal a lo largo del agujero. Se saltan los que caen donde ya hay un punto de fábrica (el agujero del centro de una viga es su `z+`/`z-`).
+ */
+export function puntosDeAgujeros(def: DefinicionPieza, p: PiezaColocada, deFabrica: readonly { posicion: Vec3 }[] = []): { id: string; posicion: Vec3; normal: Vec3; tipos: TipoUnion[] }[] {
+  const a = def.agujeros;
+  if (!a) return [];
+  const medidas = esParametrica(def) ? medidasForma(def, parametrosEfectivos(def, p.parametros)) : medidasLocales(colliderEscalado(def, p));
+  const largo = medidas[INDICE_EJE[a.aLoLargo]];
+  const mitad = medidas[INDICE_EJE[a.eje]] / 2;
+  const n = Math.max(1, Math.floor(largo / a.pasoM + 1e-6));
+  const r: { id: string; posicion: Vec3; normal: Vec3; tipos: TipoUnion[] }[] = [];
+  for (let i = 0; i < n; i++) {
+    for (const lado of [1, -1] as const) {
+      const pos: Vec3 = [0, 0, 0];
+      pos[INDICE_EJE[a.aLoLargo]] = Math.round((i - (n - 1) / 2) * a.pasoM * 10000) / 10000;
+      pos[INDICE_EJE[a.eje]] = lado * mitad;
+      const normal: Vec3 = [0, 0, 0];
+      normal[INDICE_EJE[a.eje]] = lado;
+      if (deFabrica.some((f) => Math.hypot(f.posicion[0] - pos[0], f.posicion[1] - pos[1], f.posicion[2] - pos[2]) < 1e-3)) continue;
+      r.push({ id: `agujero-${i}${lado > 0 ? '+' : '-'}`, posicion: pos, normal, tipos: ['fija', 'bisagra'] });
+    }
+  }
+  return r;
+}
+
 /** Puntos de unión de una pieza colocada, en el marco del vehículo. */
 export function puntosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): PuntoEnVehiculo[] {
   const q = cuaternionDe(p.rotacion);
@@ -187,8 +215,10 @@ export function puntosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): PuntoE
   const origen = new Vector3(...p.posicion);
   // Pieza paramétrica: los puntos se recalculan con su escala y su ahusado (`piezas-parametricas`).
   const esculpida = esculpidaDe(def, p);
-  const puntos = esculpida ? esculpida.puntosUnion : esParametrica(def) ? puntosUnionForma(def, parametrosEfectivos(def, p.parametros)) : def.puntosUnion;
+  let puntos = esculpida ? esculpida.puntosUnion : esParametrica(def) ? puntosUnionForma(def, parametrosEfectivos(def, p.parametros)) : def.puntosUnion;
   const e: Vec3 = esParametrica(def) ? [1, 1, 1] : s;
+  // BL-MEC parte 2: cada agujero es también un punto de unión, en las dos caras que atraviesa (para poner un engranaje o una pieza en él).
+  if (def.agujeros && !esculpida) puntos = [...puntos, ...puntosDeAgujeros(def, p, puntos)];
   return puntos.map((pu) => ({
     pieza: p.uid,
     id: pu.id,

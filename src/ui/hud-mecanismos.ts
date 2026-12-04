@@ -40,6 +40,8 @@ export interface InfoActuador {
   unidad: '°' | 'm';
   unidadEsfuerzo: 'N·m' | 'N';
   decimales: number;
+  /** BL-MEC: rpm con signo si la bisagra gira sin tope; ausente si va de reposo a activo. */
+  giroRpm?: number;
 }
 
 /** Los actuadores del grafo con lo que el HUD necesita de cada uno. */
@@ -68,6 +70,7 @@ export function infoActuadores(grafo: GrafoVehiculo, def: BuscarDef): InfoActuad
       unidad: bisagra ? '°' : 'm',
       unidadEsfuerzo: bisagra ? 'N·m' : 'N',
       decimales: bisagra ? 0 : 2,
+      ...(bisagra && p.actuador?.giro ? { giroRpm: p.actuador.giro.rpm } : {}),
     });
   }
   return lista;
@@ -82,6 +85,8 @@ export interface LineaActuador {
   unidad: '°' | 'm';
   decimales: number;
   llego: boolean;
+  /** BL-MEC: en giro continuo, las rpm medidas (sin signo); la línea dice «girando · N rpm» o «quieta» en vez de «→ objetivo». */
+  giroRpm?: number;
   /** `rojo` si se queda sin llegar; `amarillo` si usa desde el 80 % de su esfuerzo máximo; vacío si va holgado. */
   nivel: 'rojo' | 'amarillo' | null;
   /** Una línea que dice por qué o qué lo mueve (title). */
@@ -125,6 +130,10 @@ export const QUE_MUEVE_MECANISMO: Record<TipoAvisoMecanismo, string> = {
 
 const QUE_MUEVE_POSICION =
   'Sube hacia el objetivo mientras el mecanismo tenga fuerza y energía; vuelve a reposo al soltar (modo mantener) o con otra pulsación (modo alternar).';
+const QUE_MUEVE_GIRO =
+  'Gira sin tope a las rpm que fijaste en «Ajustar» mientras su grupo está encendido; baja si la carga pide más par del que da el motor, y se detiene al apagar el grupo.';
+/** Bajo estas rpm, una bisagra en giro continuo se dice «quieta». */
+const RPM_QUIETA = 0.5;
 const QUE_MUEVE_RPM = 'Sube con más par del motor y menos freno en el eje; baja al frenar el eje o soltar el acelerador.';
 const QUE_MUEVE_PAR = 'Sube cuando el freno del banco aguanta más el giro; baja al aflojarlo o con un motor más débil.';
 const QUE_MUEVE_POTENCIA = 'Es par × rpm ÷ 9.549: sube con cualquiera de los dos y baja si uno cae.';
@@ -214,7 +223,8 @@ export class SeguidorMecanismos {
       decimales: info.decimales,
       llego: e.llego,
       nivel: fraccion >= UMBRAL_AMARILLO_MECANISMO ? 'amarillo' : null,
-      queLoMueve: QUE_MUEVE_POSICION,
+      queLoMueve: info.giroRpm !== undefined ? QUE_MUEVE_GIRO : QUE_MUEVE_POSICION,
+      ...(info.giroRpm !== undefined ? { giroRpm: Number.isFinite(e.velocidad) ? Math.abs(e.velocidad) / 6 : 0 } : {}),
     };
   }
 
@@ -249,6 +259,7 @@ export class SeguidorMecanismos {
 
   /** Reposo o activo que piden más que el recorrido: la física los recorta (`objetivo-recortado`), y el objetivo de ahora es el límite. */
   private recorteDe(info: InfoActuador, e: EstadoActuador): AvisoMecanismo | null {
+    if (info.giroRpm !== undefined) return null; // sin topes: no hay recorrido que recortar
     for (const pedido of [info.activo, info.reposo]) {
       if (pedido >= info.recorrido[0] && pedido <= info.recorrido[1]) continue;
       const limite = dentro(pedido, info.recorrido);
@@ -270,6 +281,7 @@ export class SeguidorMecanismos {
 
 /** La línea de un actuador: «[1] Bisagra con motor · 37 ° → 90 ° · en camino». */
 export function htmlLineaActuador(l: LineaActuador): string {
+  if (l.giroRpm !== undefined) return htmlLineaGiro(l);
   const pos = l.posicion === null ? '—' : `${formatear(redondeo(l.posicion, l.decimales), l.decimales)}`;
   const obj = l.objetivo === null ? '—' : `${formatear(redondeo(l.objetivo, l.decimales), l.decimales)}`;
   const estado = l.llego ? 'llegó' : 'en camino';
@@ -279,6 +291,18 @@ export function htmlLineaActuador(l: LineaActuador): string {
     <span class="bl-mec__nombre">${escapar(l.nombre)}</span>
     <span class="bl-mec__valor"><span class="bl-cifra__numero">${pos}</span> <span class="bl-cifra__unidad">${l.unidad}</span> → <span class="bl-cifra__numero">${obj}</span> <span class="bl-cifra__unidad">${l.unidad}</span></span>
     <span class="bl-mec__estado">${estado}</span></p>`;
+}
+
+/** BL-MEC: la línea de una bisagra en giro continuo: «[1] Bisagra con motor · girando · 15 rpm». */
+function htmlLineaGiro(l: LineaActuador): string {
+  const rpm = l.giroRpm ?? 0;
+  const gira = rpm >= RPM_QUIETA;
+  const nivel = l.nivel ? ` bl-mec__linea--${l.nivel}` : '';
+  return `<p class="bl-mec__linea${nivel}" data-prueba="linea-actuador" data-uid="${escapar(l.uid)}" data-grupo="${l.grupo ?? ''}" data-giro="${gira}" data-mueve="${escapar(l.queLoMueve)}" title="${escapar(l.nombre + '. ' + l.queLoMueve)}">
+    <span class="bl-mec__grupo" aria-label="Grupo ${l.grupo ?? 'ninguno'}">${l.grupo ?? '—'}</span>
+    <span class="bl-mec__nombre">${escapar(l.nombre)}</span>
+    <span class="bl-mec__valor"><span class="bl-cifra__numero">${formatear(Math.round(rpm), 0)}</span> <span class="bl-cifra__unidad">rpm</span></span>
+    <span class="bl-mec__estado">${gira ? 'girando' : 'quieta'}</span></p>`;
 }
 
 export function htmlAvisoMecanismo(a: AvisoMecanismo): string {

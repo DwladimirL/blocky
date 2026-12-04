@@ -55,6 +55,7 @@ import { Cielo } from './cielo';
 import { desplazamientoDeVista, EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import { tienePropulsor } from '../ui/hud-vuelo';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
+import { MODULO_ENGRANAJE_M, radioAcopleM } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
@@ -363,8 +364,53 @@ export class Escena {
       const a = this.agujerosDibujo(def, p);
       if (a) m.add(a);
     }
+    // BL-MEC parte 2: dientes de engranaje y cremallera, y una marca en la polea, para ver el giro (una sola malla por pieza, del color de la pieza).
+    if (def?.acople) {
+      const d = this.dientesDibujo(def, p, mat);
+      if (d) m.add(d);
+    }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
     return m;
+  }
+
+  /** Dientes (engranaje: alrededor del borde; cremallera: en su cara +Y) o una marca radial (polea), juntos en una sola malla. */
+  private dientesDibujo(def: DefinicionPieza, p: PiezaColocada, mat: MeshToonMaterial): Mesh | null {
+    const a = def.acople!;
+    const partes: BufferGeometry[] = [];
+    const alto = MODULO_ENGRANAJE_M * 1.6;
+    if (a.clase === 'engranaje') {
+      const r = radioAcopleM(a)!;
+      const n = a.dientes ?? 8;
+      const ancho = ((2 * Math.PI * r) / n) * 0.5;
+      for (let i = 0; i < n; i++) {
+        const ang = (i / n) * Math.PI * 2;
+        const g = new BoxGeometry(alto, ancho, 0.09);
+        g.translate(r + alto / 2 - MODULO_ENGRANAJE_M * 0.4, 0, 0);
+        g.rotateZ(ang);
+        partes.push(g);
+      }
+    } else if (a.clase === 'cremallera') {
+      const medidas = medidasForma(def, parametrosEfectivos(def, p.parametros));
+      const paso = Math.PI * MODULO_ENGRANAJE_M;
+      const n = Math.floor(medidas[0] / paso);
+      for (let i = 0; i < n; i++) {
+        const g = new BoxGeometry(paso * 0.5, alto, medidas[2] * 0.9);
+        g.translate((i - (n - 1) / 2) * paso, medidas[1] / 2 + alto / 2 - MODULO_ENGRANAJE_M * 0.4, 0);
+        partes.push(g);
+      }
+    } else {
+      const r = radioAcopleM(a)!;
+      const g = new BoxGeometry(r * 0.9, 0.03, 0.104);
+      g.translate(r * 0.5, 0, 0);
+      partes.push(g);
+    }
+    if (partes.length === 0) return null;
+    const unida = mergeGeometries(partes);
+    for (const g of partes) g.dispose();
+    if (!unida) return null;
+    const malla = new Mesh(unida, a.clase === 'polea' ? new MeshBasicMaterial({ color: this.colores.lente! }) : mat);
+    malla.userData.esDiente = true;
+    return malla;
   }
 
   /** Los agujeros de una pieza de armar con agujeros (BL-MEC): cilindros oscuros que la atraviesan, juntos en una sola malla. null si no tiene. */

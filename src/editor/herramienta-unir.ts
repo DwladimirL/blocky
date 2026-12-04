@@ -4,12 +4,13 @@
 // Puro: sin DOM ni escena (el taller le pasa el impacto del toque).
 import { Vector3 } from 'three';
 import type { TipoUnion } from '../contratos/catalogo';
+import { esUnionAcople } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import { agujeroCercano } from '../vehiculo/agujeros';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { acotarRecorrido, desunir, ejeMasCercano, PASO_ANCLA_M, PASO_RECORRIDO_M, RECORRIDO_INICIAL_M, unionEntre, unir, type EjeVehiculo, type ResultadoUnir } from './unir';
+import { acotarRecorrido, desunir, NOMBRE_UNION, ejeMasCercano, PASO_ANCLA_M, PASO_RECORRIDO_M, RECORRIDO_INICIAL_M, unionEntre, unir, type EjeVehiculo, type ResultadoUnir } from './unir';
 
 export interface ToqueUnir {
   pieza: Uid;
@@ -34,7 +35,7 @@ export interface EstadoHerramientaUnir {
   puede: boolean;
 }
 
-const NOMBRE_TIPO: Record<TipoUnion, string> = { fija: 'fija', bisagra: 'bisagra', corredera: 'corredera', rotula: 'rótula' };
+const NOMBRE_TIPO = NOMBRE_UNION;
 const redondear = (x: number, paso: number) => Math.round(Math.round(x / paso) * paso * 10000) / 10000;
 
 export class HerramientaUnir {
@@ -79,6 +80,10 @@ export class HerramientaUnir {
     // Si el giro no quedó en un agujero de `a` y se tocó un agujero de `b`, el giro va a ese agujero (un eje pasado por el agujero de la segunda pieza).
     if (!this.a.agujero && agujero) this.a = { ...this.a, ancla: agujero.posicion.toArray().map((x) => redondear(x, 0.0001)) as Vec3, eje: ejeMasCercano(agujero.eje), agujero: true };
     const previa = unionEntre(grafo, this.a.uid, this.b);
+    // BL-MEC parte 2: dos piezas con acople se acoplan (engranaje, o correa si una es polea) en vez de unirse por un punto.
+    const acopleA = def(grafo.piezas.find((x) => x.uid === this.a!.uid)?.tipo ?? '')?.acople;
+    const acopleB = d.acople;
+    if (acopleA && acopleB && (!previa || previa.tipo === 'fija')) this.tipo = acopleA.clase === 'polea' || acopleB.clase === 'polea' ? 'correa' : 'engranaje';
     if (previa && previa.tipo !== 'fija') {
       // Ya estaban unidas con movimiento: se parte de esa unión (su giro, su eje y su recorrido), no del punto tocado.
       if (previa.ancla) this.a = { ...this.a, ancla: [...previa.ancla], agujero: false };
@@ -111,8 +116,9 @@ export class HerramientaUnir {
     if (!this.a) return { ...base, paso: 'elegir-a', ayuda: 'Toca la primera pieza donde va el giro (si tiene agujeros, se pega al más cercano).', puede: false };
     if (!this.b) return { ...base, paso: 'elegir-b', ayuda: `Ahora toca la pieza que se mueve respecto de ${base.nombreA}.`, puede: false };
     const r = this.probar(grafo, def);
-    const accion = previa ? `Cambia la unión ${NOMBRE_TIPO[previa.tipo]} por ${NOMBRE_TIPO[this.tipo]}.` : `Une con ${NOMBRE_TIPO[this.tipo]}.`;
-    return { ...base, paso: 'listo', ayuda: r.ok ? `${accion} Se mueve en el banco; en el vehículo, solo con «Mecanismos en vivo».` : `No se puede: ${r.motivo}.`, puede: r.ok };
+    const accion = !previa ? `Une con ${NOMBRE_TIPO[this.tipo]}.` : previa.tipo === this.tipo ? `Ya están unidas con ${NOMBRE_TIPO[this.tipo]}.` : `Cambia la unión ${NOMBRE_TIPO[previa.tipo]} por ${NOMBRE_TIPO[this.tipo]}.`;
+    const extra = r.ok && esUnionAcople(this.tipo) ? ` ${r.notas.join(' ')}` : '';
+    return { ...base, paso: 'listo', ayuda: r.ok ? `${accion}${extra} Se mueve en el banco; en el vehículo, solo con «Mecanismos en vivo».` : `No se puede: ${r.motivo}.`, puede: r.ok };
   }
 
   private probar(grafo: GrafoVehiculo, def: BuscarDef): ResultadoUnir {
