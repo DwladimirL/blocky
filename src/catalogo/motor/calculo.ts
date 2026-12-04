@@ -1,7 +1,9 @@
 // `motor-cilindros` (D-32): de la configuración de cilindros salen cilindrada, par, potencia, rpm, consumo y masa.
 // Función pura. Fórmulas simplificadas (RD-7): una constante de par por litro, un tope de velocidad del pistón y un gasto por kW; sin termodinámica a la vista.
+// F6 (`mecanica-motor`, D-47): con `mecanica`, sus factores (`mecanica.ts`) cambian el par, las rpm y el consumo, y salen la curva y la detonación.
 import type { AvisoMotor, CilindroMotor, ConfiguracionMotorCilindros, IdMaterial, ResultadoMotorCilindros } from '../../contratos/catalogo';
 import { MATERIAL_POR_DEFECTO, esIdMaterial, material } from '../materiales';
+import { curvaMotor, factorParBiela, factorRpmBiela, factoresMecanica, recortarMecanica, relacionBiela } from './mecanica';
 import { PARED_ENTRE_CILINDROS_MM, RADIO_DEL_BLOQUE_MM, RANGOS_MOTOR } from './rangos';
 
 /** Par por litro de cilindrada con un cilindro cuadrado (carrera = diámetro), en N·m/L. */
@@ -71,11 +73,8 @@ function vacio(avisos: AvisoMotor[], motivo: string): ResultadoMotorCilindros {
   return { cilindros: [], avisos, cilindradaCm3: 0, parMaxNm: 0, potenciaKW: 0, rpmMax: 0, consumoLh: 0, consumoRalentiLh: 0, masaKg: BASE_FIJA_KG, motivoSinPar: motivo };
 }
 
-/**
- * Arma el motor: recorta lo que sale de rango (con aviso), rechaza el cilindro que choca con uno anterior y el que pasa de 12,
- * y calcula las cifras de lo que quedó. Sin cilindros no hay par, y `motivoSinPar` dice por qué.
- */
-export function calcularMotorCilindros(config: ConfiguracionMotorCilindros): ResultadoMotorCilindros {
+/** Recorta cada cilindro y deja fuera el que choca con uno anterior y el que pasa de 12. Devuelve los que entran, sus avisos y su posición en la lista pedida. */
+function armarCilindros(config: ConfiguracionMotorCilindros): { aceptados: CilindroMotor[]; avisos: AvisoMotor[] } {
   const avisos: AvisoMotor[] = [];
   const aceptados: CilindroMotor[] = [];
   /** Posición en la lista pedida de cada cilindro aceptado: los avisos usan los números que el jugador ve. */
@@ -97,13 +96,41 @@ export function calcularMotorCilindros(config: ConfiguracionMotorCilindros): Res
     aceptados.push(cilindro);
     origen.push(i);
   });
+  return { aceptados, avisos };
+}
 
-  if (aceptados.length === 0) return vacio(avisos, config.cilindros.length === 0 ? 'el motor no tiene cilindros' : 'ningún cilindro entró: todos chocan o salen del bloque');
+/** Los cilindros que entran al motor (recortados), los mismos que `calcularMotorCilindros` deja en `cilindros`. */
+export const cilindrosQueEntran = (config: ConfiguracionMotorCilindros): CilindroMotor[] => armarCilindros(config).aceptados;
+
+/**
+ * Arma el motor: recorta lo que sale de rango (con aviso), rechaza el cilindro que choca con uno anterior y el que pasa de 12,
+ * y calcula las cifras de lo que quedó. Sin cilindros no hay par, y `motivoSinPar` dice por qué.
+ */
+export function calcularMotorCilindros(config: ConfiguracionMotorCilindros): ResultadoMotorCilindros {
+  const { aceptados, avisos } = armarCilindros(config);
+
+  if (aceptados.length === 0) {
+    const r = vacio(avisos, config.cilindros.length === 0 ? 'el motor no tiene cilindros' : 'ningún cilindro entró: todos chocan o salen del bloque');
+    // Con mecánica, la curva va vacía (el motor no da par) y no hay detonación que avisar.
+    if (config.mecanica) {
+      r.curva = [];
+      r.detonacion = { nivel: 'ninguna', mensaje: 'Sin cilindros no hay combustión.' };
+    }
+    return r;
+  }
 
   const idMaterial: IdMaterial = esIdMaterial(config.material) ? config.material : MATERIAL_POR_DEFECTO;
   const densidad = material(idMaterial)!.densidadKgM3;
 
+  // La mecánica, si la hay, recortada a sus rangos y a la carrera de estos cilindros (con aviso), y sus factores. Sin ella, todo vale 1 (como antes de F6).
+  const recorte = config.mecanica ? recortarMecanica(config.mecanica, aceptados) : undefined;
+  if (recorte) avisos.push(...recorte.avisos);
+  const mecanica = recorte?.mecanica;
+  const factores = mecanica ? factoresMecanica(mecanica) : undefined;
+
   let cilindradaCm3 = 0;
+  /** Par sin la mecánica (el del aire que entra): de él sale el consumo, que no depende de cuánto de ese aire se vuelve par. */
+  let parAireNm = 0;
   let parMaxNm = 0;
   let masaKg = BASE_FIJA_KG;
   let rpmMax = RPM_TOPE;
@@ -111,23 +138,40 @@ export function calcularMotorCilindros(config: ConfiguracionMotorCilindros): Res
     const cm3 = cilindradaDeCilindroCm3(c.diametroMm, c.carreraMm);
     cilindradaCm3 += cm3;
     const factorPar = FACTOR_PAR_BASE + FACTOR_PAR_PENDIENTE * (c.carreraMm / c.diametroMm);
-    parMaxNm += (cm3 / 1000) * PAR_POR_LITRO_NM * factorPar;
+    const parCilindro = (cm3 / 1000) * PAR_POR_LITRO_NM * factorPar;
+    // La biela va por cilindro: cada uno tiene su carrera, así que su relación biela ÷ carrera es propia.
+    const rel = mecanica ? relacionBiela(mecanica.largoBielaMm, c.carreraMm) : undefined;
+    parAireNm += parCilindro;
+    parMaxNm += parCilindro * (rel === undefined ? 1 : factorParBiela(rel));
     // Metal del bloque: un múltiplo de la cilindrada (m³) por la densidad del material.
     masaKg += cm3 * 1e-6 * METAL_POR_CILINDRADA * densidad + cm3 * MOVILES_KG_POR_CM3 + BASE_POR_CILINDRO_KG;
-    rpmMax = Math.min(rpmMax, (30 * VELOCIDAD_PISTON_MAX_MS) / (c.carreraMm / 1000));
+    const rpmCilindro = (30 * VELOCIDAD_PISTON_MAX_MS) / (c.carreraMm / 1000);
+    rpmMax = Math.min(rpmMax, rpmCilindro * (rel === undefined ? 1 : factorRpmBiela(rel)));
   }
-  const potenciaKW = (parMaxNm * ((rpmMax * FRACCION_RPM_POTENCIA * 2 * Math.PI) / 60)) / 1000;
-  return {
+  parMaxNm *= factores?.par ?? 1;
+  const omegaPotencia = (rpmMax * FRACCION_RPM_POTENCIA * 2 * Math.PI) / 60;
+  const potenciaKW = (parMaxNm * omegaPotencia) / 1000;
+  // Consumo: el combustible que se le echa al aire que entra (par del aire × giro de la potencia máxima), por 1 ÷ λ. La compresión y el avance no cambian
+  // cuánto se gasta sino cuánto par sale de eso: con más compresión el mismo gasto da más potencia.
+  const consumoLh = ((parAireNm * omegaPotencia) / 1000) * CONSUMO_L_POR_KWH * (factores?.consumo ?? 1);
+  const resultado: ResultadoMotorCilindros = {
     cilindros: aceptados,
     avisos,
     cilindradaCm3,
     parMaxNm,
     potenciaKW,
     rpmMax,
-    consumoLh: potenciaKW * CONSUMO_L_POR_KWH,
-    consumoRalentiLh: (cilindradaCm3 / 1000) * RALENTI_L_POR_LITRO,
+    consumoLh,
+    consumoRalentiLh: (cilindradaCm3 / 1000) * RALENTI_L_POR_LITRO * (factores?.consumo ?? 1),
     masaKg,
   };
+  // La curva y la detonación salen solo con mecánica: un motor de antes de F6 queda como estaba (su par por rpm lo da `parACurvaNm` sin curva).
+  if (factores) {
+    resultado.curva = curvaMotor(resultado, true);
+    resultado.detonacion = factores.detonacion;
+    if (factores.detonacion.nivel !== 'ninguna') avisos.push({ cilindro: 0, tipo: 'detona', mensaje: factores.detonacion.mensaje });
+  }
+  return resultado;
 }
 
 /** Consumo con una carga de 0 a 1, en L/h: va del ralentí a plena carga. Sin cilindros, 0. */

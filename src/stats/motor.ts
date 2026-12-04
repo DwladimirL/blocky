@@ -30,10 +30,10 @@ interface Plantilla {
 
 const PLANTILLAS: Record<ClaveMotor, Plantilla> = {
   cilindrada: { nombre: 'Cilindrada', unidad: 'cm³', queLaMueve: 'Sube con más cilindros y con cilindros más anchos o de carrera más larga; baja al quitarlos o achicarlos.', mejorSi: 'neutro', decimales: 0 },
-  parMotor: { nombre: 'Par máximo del motor', unidad: 'N·m', queLaMueve: 'Sube con más cilindrada y con carreras largas; baja con menos cilindros o carreras cortas.', mejorSi: 'sube', decimales: 0 },
-  potenciaMotor: { nombre: 'Potencia del motor', unidad: 'kW', queLaMueve: 'Sube con más par y con carreras cortas (más rpm); baja con carreras largas.', mejorSi: 'sube', decimales: 0 },
-  rpmMotor: { nombre: 'Giro máximo del motor', unidad: 'rpm', queLaMueve: 'Sube con carreras cortas; baja con carreras largas.', mejorSi: 'sube', decimales: 0 },
-  consumoMotor: { nombre: 'Consumo a pleno', unidad: 'L/h', queLaMueve: 'Sube con más potencia (más cilindrada o más rpm); baja con menos cilindros.', mejorSi: 'baja', decimales: 1 },
+  parMotor: { nombre: 'Par máximo del motor', unidad: 'N·m', queLaMueve: 'Sube con más cilindrada, carreras largas, más compresión, mezcla algo rica y el avance cerca de 25°; baja con menos cilindros, mezcla pobre o detonación.', mejorSi: 'sube', decimales: 0 },
+  potenciaMotor: { nombre: 'Potencia del motor', unidad: 'kW', queLaMueve: 'Sube con más par y con carreras cortas (más rpm); baja con carreras largas, biela larga o detonación.', mejorSi: 'sube', decimales: 0 },
+  rpmMotor: { nombre: 'Giro máximo del motor', unidad: 'rpm', queLaMueve: 'Sube con carreras cortas y biela corta; baja con carreras largas y biela larga.', mejorSi: 'sube', decimales: 0 },
+  consumoMotor: { nombre: 'Consumo a pleno', unidad: 'L/h', queLaMueve: 'Sube con más cilindrada, más rpm o mezcla rica (λ < 1); baja con menos cilindros o mezcla pobre.', mejorSi: 'baja', decimales: 1 },
   combustibleRestante: { nombre: 'Combustible restante', unidad: 'L', queLaMueve: 'Sube con tanques más grandes o más tanques cableados al motor; baja al gastar.', mejorSi: 'sube', decimales: 0 },
   autonomiaCombustible: { nombre: 'Autonomía a pleno', unidad: 'min', queLaMueve: 'Sube con más combustible; baja con un motor que consume más.', mejorSi: 'sube', decimales: 0 },
 };
