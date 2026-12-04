@@ -1,0 +1,182 @@
+{
+  "laptop": {
+    "nombreRepetido": "Ya hay una pieza llamada «aleta». Elige otro nombre.",
+    "medidaVacio": true,
+    "escenaLibreAlto": 100,
+    "seLee": "Se lee: Cuando la tecla 2 está encendida (cada pulsación la alterna), «aleta» va a 70°. Si deja de cumplirse, vuelve a lo que diga su tecla.",
+    "medidaRegla": true,
+    "placaModoAlEmpezar": "Modo normal",
+    "modoSiguiente": true,
+    "medidaMonitor": true,
+    "avisoCortada": "Lógica cortada en este paso: pasó el tope de 512 bloques (512 de 512). El vehículo sigue; simplifica las reglas.",
+    "d11": true,
+    "avisoE4": "! Sin energía: cablea una batería.Sin cable no se mueve, ni con su tecla ni con una regla.",
+    "avisoE3": "! Falta fuerza: necesitas ≈ 3610 N·m, tienes 200 N·m. Se queda donde llega.Estimado sin simular. Sube con más par máximo o una pieza más liviana."
+  },
+  "telefono": {
+    "medidaVacio": true,
+    "escenaLibreAlto": 85,
+    "seLee": "Se lee: Cuando la tecla 2 está encendida (cada pulsación la alterna), «Bisagra con motor 1» va a 70°. Si deja de cumplirse, vuelve a lo que diga su tecla.",
+    "medidaRegla": true,
+    "placaModoAlEmpezar": "Modo normal",
+    "modoSiguiente": true,
+    "medidaMonitor": true,
+    "avisoCortada": "Lógica cortada en este paso: pasó el tope de 512 bloques (512 de 512). El vehículo sigue; simplifica las reglas.",
+    "d11": true
+  },
+  "tamanos": {
+    "CV-390x844": {
+      "clase": "CV",
+      "editor": {
+        "ancho": 390,
+        "alto": 844,
+        "izq": 0,
+        "arr": 0
+      },
+      "medidaEditor": true,
+      "medidaRegla": true,
+      "medidaReglaDesplazada": true,
+      "escenaAlto": 85,
+      "escenaArea": 85,
+      "medidaElegir": true,
+      "vehiculoLibreElegir": true,
+      "medidaPlaca": true,
+      "medidaMonitor": true,
+      "escenaConMonitorAlto": 46,
+      "escenaConMonitorArea": 46,
+      "monitorAlto": 253
+    },
+    "CV-430x932": {
+      "clase": "CV",
+      "editor": {
+        "ancho": 430,
+        "alto": 932,
+        "izq": 0,
+        "arr": 0
+      },
+      "medidaEditor": true,
+      "medidaRegla": true,
+      "medidaReglaDesplazada": true,
+      "escenaAlto": 86,
+      "escenaArea": 86,
+      "medidaElegir": true,
+      "vehiculoLibreElegir": true,
+      "medidaPlaca": true,
+      "medidaMonitor": true,
+      "escenaConMonitorAlto": 52,
+      "escenaConMonitorArea": 52,
+      "monitorAlto": 241
+    },
+    "CH-844x390": {
+      "clase": "CH",
+      "editor": {
+        "ancho": 440,
+        "alto": 390,
+        "izq": 404,
+        "arr": 0
+      },
+      "medidaEditor": true,
+      "vehiculoLibre": true,
+      "medidaRegla": true,
+      "medidaReglaDesplazada": true,
+      "escenaAlto": 87,
+      "escenaArea": 41,
+      "medidaElegir": true,
+      "vehiculoLibreElegir": true,
+      "medidaPlaca": true,
+      "medidaMonitor": true,
+      "escenaConMonitorAlto": 100,
+      "escenaConMonitorArea": 48,
+      "monitorAlto": 138
+    },
+    "CH-932x430": {
+      "clase": "CH",
+      "editor": {
+        "ancho": 440,
+        "alto": 430,
+        "izq": 492,
+        "arr": 0
+      },
+      "medidaEditor": true,
+      "vehiculoLibre": true,
+      "medidaRegla": true,
+      "medidaReglaDesplazada": true,
+      "escenaAlto": 88,
+      "escenaArea": 46,
+      "medidaElegir": true,
+      "vehiculoLibreElegir": true,
+      "medidaPlaca": true,
+      "medidaMonitor": true,
+      "escenaConMonitorAlto": 100,
+      "escenaConMonitorArea": 53,
+      "monitorAlto": 178
+    },
+    "M-810x1080": {
+      "clase": "M",
+      "editor": {
+        "ancho": 400,
+        "alto": 1028,
+        "izq": 410,
+        "arr": 52
+      },
+      "medidaEditor": true,
+      "vehiculoLibre": true,
+      "medidaRegla": true,
+      "medidaReglaDesplazada": true,
+      "escenaAlto": 94,
+      "escenaArea": 48,
+      "medidaElegir": true,
+      "vehiculoLibreElegir": true,
+      "medidaPlaca": true,
+      "medidaMonitor": true,
+      "escenaConMonitorAlto": 100,
+      "escenaConMonitorArea": 57,
+      "monitorAlto": 241
+    },
+    "A-1080x810": {
+      "clase": "A",
+      "editor": {
+        "ancho": 400,
+        "alto": 758,
+        "izq": 680,
+        "arr": 52
+      },
+      "medidaEditor": true,
+      "vehiculoLibre": true,
+      "medidaRegla": true,
+      "medidaReglaDesplazada": true,
+      "escenaAlto": 100,
+      "escenaArea": 63,
+      "medidaElegir": true,
+      "vehiculoLibreElegir": true,
+      "medidaPlaca": true,
+      "medidaMonitor": true,
+      "escenaConMonitorAlto": 100,
+      "escenaConMonitorArea": 67,
+      "monitorAlto": 241
+    },
+    "A-1280x800": {
+      "clase": "A",
+      "editor": {
+        "ancho": 400,
+        "alto": 748,
+        "izq": 880,
+        "arr": 52
+      },
+      "medidaEditor": true,
+      "vehiculoLibre": true,
+      "medidaRegla": true,
+      "medidaReglaDesplazada": true,
+      "escenaAlto": 100,
+      "escenaArea": 69,
+      "medidaElegir": true,
+      "vehiculoLibreElegir": true,
+      "medidaPlaca": true,
+      "medidaMonitor": true,
+      "escenaConMonitorAlto": 100,
+      "escenaConMonitorArea": 73,
+      "monitorAlto": 241
+    }
+  },
+  "errores": []
+}

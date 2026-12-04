@@ -1,7 +1,7 @@
 // Joystick virtual y botones en pantalla para el manejo táctil (nodo `entrada-controles`, RD-9).
 import type { BotonEntrada, EjeEntrada } from '../contratos/entrada';
 import { BOTONES_GRUPO } from '../contratos/entrada';
-import { EVENTO_VEHICULO_EN_MANEJO, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
+import { EVENTO_MODO_LOGICA, EVENTO_VEHICULO_EN_MANEJO, type DetalleModoLogica, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
 import type { EstadoEntrada } from './entrada';
 
 /** El dedo se suelta (los ejes vuelven a 0) si se aleja más de este múltiplo del radio de la base. */
@@ -96,6 +96,19 @@ function enlazarJoystick(base: HTMLElement, perilla: HTMLElement, aplicar: (lect
  * Un botón que se mantiene mientras el dedo está encima (grupos de acción y cámara): se ve presionado y dice `aria-pressed`.
  * Si el dedo sale, el puntero se cancela o la pestaña pierde el foco, vuelve a 0 (D-8). Devuelve la función que lo suelta.
  */
+/** El botón de modo: ícono ⟳ y el nombre del modo activo; el nombre entero va en el `aria-label`. */
+function rotularModo(b: HTMLElement, modo: string): void {
+  b.replaceChildren();
+  const icono = document.createElement('span');
+  icono.setAttribute('aria-hidden', 'true');
+  icono.textContent = '⟳';
+  const nombre = document.createElement('span');
+  nombre.className = 'bl-grupo__modo';
+  nombre.textContent = modo;
+  b.append(icono, nombre);
+  b.setAttribute('aria-label', `Modo siguiente: ahora ${modo} (tecla M)`);
+}
+
 function enlazarBotonMantenido(boton: HTMLElement, estado: EstadoEntrada, accion: BotonEntrada): () => void {
   const marcar = (presionado: boolean) => {
     boton.classList.toggle('bl-boton--presionado', presionado);
@@ -175,6 +188,16 @@ export function crearControlesTactiles(contenedor: HTMLElement, estado: EstadoEn
     for (const s of soltarAcciones) s();
     soltarAcciones = [];
     acciones.replaceChildren();
+    // F5 (D-38): el botón de modo va primero, solo si el vehículo tiene modos. Un toque, un cambio (la entrada cuenta el flanco); la tecla M hace lo mismo.
+    if (d.modos && d.modos.length > 0) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'bl-boton bl-boton--accion bl-grupo--modo';
+      b.dataset.prueba = 'accion-modo';
+      rotularModo(b, d.modos[0]!);
+      soltarAcciones.push(enlazarBotonMantenido(b, estado, 'modoSiguiente'));
+      acciones.appendChild(b);
+    }
     for (const n of d.grupos) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -197,6 +220,11 @@ export function crearControlesTactiles(contenedor: HTMLElement, estado: EstadoEn
     }
     acciones.hidden = acciones.childElementCount === 0;
   };
+  document.addEventListener(EVENTO_MODO_LOGICA, (e) => {
+    const modo = (e as CustomEvent<DetalleModoLogica>).detail.modo;
+    const b = acciones.querySelector<HTMLElement>('.bl-grupo--modo');
+    if (b && modo !== null) rotularModo(b, modo);
+  });
   document.addEventListener(EVENTO_VEHICULO_EN_MANEJO, (e) => armarAcciones((e as CustomEvent<DetalleVehiculoEnManejo>).detail));
   // La pestaña que pierde el foco suelta todos los botones: sin esto un dedo que se fue con la pestaña dejaría el grupo apretado.
   window.addEventListener('blur', () => soltarAcciones.forEach((s) => s()));

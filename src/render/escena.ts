@@ -598,7 +598,7 @@ export class Escena {
     this.camaras = listaDeCamaras(grafo, def);
     if (!yaEnManejo || this.camaraActiva >= this.camaras.length) this.camaraActiva = 0;
     this.aplicarCamara();
-    const detalle: DetalleVehiculoEnManejo = { grupos: gruposUsados(grafo, def), camaras: this.camaras.length - 1 };
+    const detalle: DetalleVehiculoEnManejo = { grupos: gruposUsados(grafo, def), camaras: this.camaras.length - 1, modos: [...(grafo.logica?.modos ?? [])] };
     if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_VEHICULO_EN_MANEJO, { detail: detalle }));
   }
 

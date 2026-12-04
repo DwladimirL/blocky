@@ -6,6 +6,7 @@
 import type { IdMaterial } from '../contratos/catalogo';
 import type { CambioStat } from '../contratos/stats';
 import type { CampoPosicion } from '../editor/actuador';
+import type { AvisoPanelActuador } from '../editor/carga-actuador';
 import type { CampoRueda, RangoMedida } from '../editor/rueda';
 import { CAMPOS_RUEDA, TEXTOS_RUEDA } from '../editor/rueda';
 import type { CampoCilindro, OpcionMaterial } from '../editor/motor';
@@ -28,6 +29,8 @@ export interface EstadoPanelMotor {
   pieza: null | {
     nombre: string;
     tipo: 'motor' | 'material' | 'actuador' | 'rueda' | 'ninguno';
+    /** El nombre de la pieza en el vehículo (F5, `PanelActuador.md` v2): el título del panel. Ausente: el título es el de siempre («Mecanismo · Bisagra con motor»). */
+    nombreDePieza?: { uid: string; actual: string; propio: boolean; sub: string };
     /** Para `ninguno`: por qué esta pieza no tiene nada que ajustar. */
     motivo?: string;
   };
@@ -46,6 +49,8 @@ export interface EstadoPanelMotor {
     puedeElegir: boolean;
     nota?: string;
   };
+  /** E3 y E4 del actuador (condición 4 de la puerta de F4): falta de fuerza (estimada sin simular) o sin energía. Ausente o null: sin aviso. */
+  aviso?: AvisoPanelActuador | null;
   /** El mecanismo (bisagra con motor, pistón; D-39): grupo, modo, reposo y activo. Null si la pieza no es un actuador. */
   actuador: null | {
     unidad: '°' | 'm';
@@ -107,6 +112,9 @@ export interface AccionesPanelMotor {
   /** Rueda (D-43): mover el deslizador de radio o de ancho (vista previa) y soltarlo o pulsar − y + (aplicar). */
   previsualizarRueda(campo: CampoRueda, valor: number): void;
   aplicarRueda(campo: CampoRueda, valor: number): void;
+  /** Nombre de la pieza (F5): por qué un texto no se puede usar (`null` si se puede), y guardarlo (`null` devuelve el nombre por defecto). */
+  comprobarNombre?(texto: string): string | null;
+  fijarNombre?(texto: string | null): void;
 }
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
@@ -190,7 +198,18 @@ export class PanelMotor {
     this.caja.hidden = true;
     this.caja.setAttribute('aria-label', 'Motor y material');
     this.caja.innerHTML = `
-      <h3 class="bl-forma__titulo" data-campo="titulo"></h3>
+      <div class="bl-forma__cabeza">
+        <h3 class="bl-forma__titulo" data-campo="titulo"></h3>
+        <button type="button" class="bl-boton bl-boton--renombrar" data-prueba="renombrar-pieza" aria-label="Ponerle nombre a la pieza" title="Ponerle nombre" hidden>✎</button>
+      </div>
+      <p class="bl-motor__sub" data-campo="subtitulo" hidden></p>
+      <form class="bl-actuador__nombre" data-prueba="nombre-pieza" hidden novalidate>
+        <label class="bl-actuador__etiqueta">Nombre de la pieza <input type="text" class="bl-actuador__campo" data-prueba="nombre-campo" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /></label>
+        <button type="submit" class="bl-boton bl-boton--primario" data-prueba="nombre-listo">Listo</button>
+        <p class="bl-motor__nota bl-motor__nota--suave">Las reglas la citan por este nombre; si lo cambias, las reglas lo siguen.</p>
+        <p class="bl-actuador__error" data-prueba="nombre-error" role="alert" hidden></p>
+      </form>
+      <div class="bl-actuador__aviso" data-prueba="aviso-actuador" role="alert" hidden><strong data-campo="aviso-titulo"></strong><small data-campo="aviso-detalle"></small></div>
       <p class="bl-forma__ayuda" data-campo="ayuda"></p>
       <section class="bl-motor__vista" data-seccion="vista" data-prueba="motor-vista" aria-live="polite">
         <div class="bl-motor__etiqueta" data-campo="etiqueta-vista"></div>
@@ -287,6 +306,7 @@ export class PanelMotor {
       });
     }
     this.caja.addEventListener('click', (e) => this.alClic(e));
+    this.iniciarNombre();
     // Un material se mira antes de elegirlo: con el cursor encima o con el foco del teclado (con un dedo, el primer toque).
     for (const chip of this.caja.querySelectorAll<HTMLElement>('[data-material]')) {
       const m = chip.dataset.material as MaterialElegido;
@@ -299,6 +319,68 @@ export class PanelMotor {
 
   private indice(): number {
     return this.estado?.motor?.elegido ?? 0;
+  }
+
+  // ——— Nombre de la pieza (F5, `PanelActuador.md` v2: ✎, E6 a E8) ———
+
+  /** true mientras el campo de nombre está abierto; se cierra al elegir otra pieza. */
+  private renombrando = false;
+  private uidRenombrando: string | null = null;
+
+  private iniciarNombre(): void {
+    const campo = el<HTMLInputElement>(this.caja, '[data-prueba="nombre-campo"]');
+    const revisar = () => {
+      const motivo = this.acciones.comprobarNombre?.(campo.value) ?? null;
+      const error = el(this.caja, '[data-prueba="nombre-error"]');
+      error.textContent = motivo ?? '';
+      error.hidden = motivo === null;
+      campo.classList.toggle('bl-actuador__campo--mal', motivo !== null);
+      campo.setAttribute('aria-invalid', String(motivo !== null));
+      el<HTMLButtonElement>(this.caja, '[data-prueba="nombre-listo"]').disabled = motivo !== null;
+      return motivo === null;
+    };
+    const guardar = () => {
+      if (!revisar()) return;
+      this.acciones.fijarNombre?.(campo.value);
+      this.cerrarNombre();
+    };
+    campo.addEventListener('input', revisar);
+    // Enter y «Listo» envían el formulario (así no se leen teclas aquí: la entrada es de `src/entrada/`).
+    el(this.caja, '[data-prueba="nombre-pieza"]').addEventListener('submit', (e) => {
+      e.preventDefault();
+      guardar();
+    });
+    el(this.caja, '[data-prueba="renombrar-pieza"]').addEventListener('click', () => {
+      this.renombrando = !this.renombrando;
+      this.uidRenombrando = this.estado?.pieza?.nombreDePieza?.uid ?? null;
+      campo.value = this.estado?.pieza?.nombreDePieza?.propio ? this.estado.pieza.nombreDePieza.actual : '';
+      this.pintarNombre();
+      if (this.renombrando) {
+        campo.focus();
+        revisar();
+        el<HTMLButtonElement>(this.caja, '[data-prueba="nombre-listo"]').disabled = campo.value === '';
+        el(this.caja, '[data-prueba="nombre-error"]').hidden = true;
+      }
+    });
+  }
+
+  private cerrarNombre(): void {
+    this.renombrando = false;
+    this.uidRenombrando = null;
+    this.pintarNombre();
+  }
+
+  private pintarNombre(): void {
+    const n = this.estado?.pieza?.nombreDePieza;
+    if (this.renombrando && this.uidRenombrando !== (n?.uid ?? null)) {
+      this.renombrando = false;
+      this.uidRenombrando = null;
+    }
+    el(this.caja, '[data-prueba="nombre-pieza"]').hidden = !(this.renombrando && n);
+    el(this.caja, '[data-prueba="renombrar-pieza"]').hidden = !n;
+    el(this.caja, '[data-prueba="renombrar-pieza"]').setAttribute('aria-expanded', String(this.renombrando));
+    // Mientras se escribe el nombre, las cifras se esconden (E7): queda el campo y lo que escribes.
+    this.caja.classList.toggle('bl-motor--nombrando', this.renombrando && !!n);
   }
 
   /** Alto, en px, que el panel tapa desde el borde de abajo de la pantalla (0 si está cerrado). */
@@ -365,7 +447,22 @@ export class PanelMotor {
     const seccion = (s: string, ver: boolean) => (el(this.caja, `[data-seccion="${s}"]`).hidden = !ver);
     const p = e.pieza;
 
-    campo('titulo').textContent = !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : p.tipo === 'actuador' ? `Mecanismo · ${p.nombre}` : p.tipo === 'rueda' ? `Rueda · ${p.nombre}` : `Ajustar · ${p.nombre}`;
+    const np = p?.nombreDePieza;
+    this.caja.classList.toggle('bl-actuador', p?.tipo === 'actuador');
+    campo('titulo').textContent = np ? np.actual : !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : p.tipo === 'actuador' ? `Mecanismo · ${p.nombre}` : p.tipo === 'rueda' ? `Rueda · ${p.nombre}` : `Ajustar · ${p.nombre}`;
+    const sub = campo('subtitulo');
+    sub.textContent = np ? `${np.sub}${np.propio ? '' : ' · nombre por defecto'}` : '';
+    sub.hidden = !np;
+    if (np) this.caja.dataset.nombreDefecto = np.propio ? 'no' : 'si';
+    else delete this.caja.dataset.nombreDefecto;
+    const aviso = e.aviso ?? null;
+    const cajaAviso = el(this.caja, '[data-prueba="aviso-actuador"]');
+    cajaAviso.hidden = aviso === null;
+    cajaAviso.dataset.clase = aviso?.clase ?? '';
+    campo('aviso-titulo').textContent = aviso ? `! ${aviso.titulo}` : '';
+    campo('aviso-detalle').textContent = aviso?.detalle ?? '';
+    this.caja.classList.toggle('bl-motor--sin-energia', aviso?.clase === 'sin-energia');
+    this.pintarNombre();
     campo('ayuda').textContent = !p
       ? 'Toca un motor de cilindros, un mecanismo (bisagra con motor, pistón), una rueda o una pieza para ver y elegir su material.'
       : p.tipo === 'ninguno'

@@ -10,7 +10,7 @@ import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano
 import { vigilarPaleta } from './paleta-mas';
 import { vigilarZonaLibre } from './zona-libre';
 import { ayudaDeResumen, resumenDeHoja } from './resumen-hoja';
-import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, type DetalleCamaraActiva, type DetalleResaltar } from '../vehiculo/mecanismos';
+import { EVENTO_CAMARA_ACTIVA, EVENTO_MODO_LOGICA, EVENTO_RESALTAR_PIEZAS, type DetalleCamaraActiva, type DetalleModoLogica, type DetalleResaltar } from '../vehiculo/mecanismos';
 import { MedidorFps } from '../rendimiento/medidor';
 import { hayDatosMecanismos } from './hud-mecanismos';
 import { htmlHudVuelo, sinCifrasMuertas, sinRepetirVuelo, type DatosVuelo } from './hud-vuelo';
@@ -18,6 +18,9 @@ import { htmlVistaPrevia } from './vista-previa';
 import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, htmlDiagnostico, sinAvisosDeActuador, type DetalleDiagnostico, type DiagnosticoConSinCifra } from './diagnostico-html';
 import { diagnosticoDiceFaltaFuerza, SELECTOR_FALTA_FUERZA_HUD, sinFaltaFuerzaRepetida } from './un-aviso';
+import { EVENTO_LOGICA_ALTERNAR, EVENTO_LOGICA_ESTADO, type DetalleLogicaEstado } from './logica/editor-logica';
+import { MonitorLogica } from './logica/monitor-logica';
+import type { EstadoLogica } from '../contratos/logica';
 import './estilos.css';
 import './diagnostico.css';
 import './distribucion.css';
@@ -65,6 +68,8 @@ export class Interfaz {
   private cuerpoStats: HTMLElement;
   private vista: HTMLElement;
   private hud: HTMLElement;
+  private monitorLogica: MonitorLogica;
+  private ultimoModoLogica: string | null | undefined = undefined;
   private avisos: HTMLElement;
   private modal: HTMLElement;
   private listaPlanos: HTMLElement;
@@ -98,6 +103,7 @@ export class Interfaz {
         <span class="bl-modo" data-prueba="modo">Taller</span>
         <span class="bl-fps" data-prueba="fps" title="Cuadros por segundo. Sube en un equipo más rápido o con menos piezas; baja con más piezas y efectos.">— <span class="bl-fps__unidad">FPS</span></span>
         <span class="bl-separador"></span>
+        <button type="button" class="bl-boton bl-boton--planos bl-boton--logica" data-accion="logica" data-prueba="logica" aria-pressed="false" aria-label="Lógica: reglas del vehículo" title="Lógica: reglas del vehículo (qué hace cada pieza y cuándo)"><span class="bl-boton__icono" aria-hidden="true">⑂</span><span class="bl-boton__texto">Lógica</span></button>
         <button type="button" class="bl-boton bl-boton--planos" data-accion="planos" data-prueba="planos" aria-label="Planos"><span class="bl-boton__icono" aria-hidden="true">▤</span><span class="bl-boton__texto">Planos</span></button>
         <button type="button" class="bl-boton bl-boton--primario" data-accion="probar" data-prueba="probar">Probar ▶</button>
       </header>
@@ -157,6 +163,9 @@ export class Interfaz {
     this.cuerpoStats = el(raiz, '.bl-stats__cuerpo');
     this.vista = el(raiz, '.bl-vista');
     this.hud = el(raiz, '.bl-hud');
+    this.monitorLogica = new MonitorLogica(this.hud);
+    // Para las pruebas de punta a punta y para quien engancha el intérprete: el monitor también se alimenta desde la consola (`__blockyLogica.mostrar(estado)`).
+    (window as unknown as Record<string, unknown>).__blockyLogica = { mostrar: (e: EstadoLogica | null) => this.mostrarEstadoLogica(e) };
     this.vuelo = el(raiz, '.bl-vuelo');
     this.avisos = el(raiz, '.bl-avisos');
     this.diag = document.createElement('div');
@@ -167,6 +176,14 @@ export class Interfaz {
     this.listaPlanos = el(raiz, '.bl-planos__lista');
     this.nombrePlano = el(raiz, '[name="nombre"]');
 
+    // El editor de lógica avisa si se abrió o cerró y si alguna regla no corre: el botón de la barra lo marca (`aria-pressed` y la insignia «!»).
+    document.addEventListener(EVENTO_LOGICA_ESTADO, (e) => {
+      const d = (e as CustomEvent<DetalleLogicaEstado>).detail;
+      const b = el<HTMLElement>(raiz, '[data-accion="logica"]');
+      b.setAttribute('aria-pressed', String(d.abierto));
+      if (d.conProblemas) b.dataset.insignia = '!';
+      else delete b.dataset.insignia;
+    });
     document.addEventListener(EVENTO_DIAGNOSTICO, (e) => this.mostrarDiagnostico((e as CustomEvent<DetalleDiagnostico>).detail.diagnostico));
     this.iniciarFps();
     document.addEventListener('bl:clase-tamano', () => this.colocarFps());
@@ -245,6 +262,9 @@ export class Interfaz {
         return this.acciones.confirmarVistaPrevia();
       case 'cancelar':
         return this.acciones.cancelarVistaPrevia();
+      case 'logica':
+        document.dispatchEvent(new CustomEvent(EVENTO_LOGICA_ALTERNAR));
+        return;
       case 'planos':
         return this.acciones.abrirPlanos();
       case 'cerrar-planos':
@@ -289,6 +309,9 @@ export class Interfaz {
     this.raiz.dataset.modo = modo;
     this.barraModo.textContent = modo === 'taller' ? 'Taller' : 'Prueba';
     this.botonProbar.hidden = modo !== 'taller';
+    el<HTMLElement>(this.raiz, '[data-accion="logica"]').hidden = modo !== 'taller';
+    this.monitorLogica.reiniciar();
+    this.ultimoModoLogica = undefined;
     this.paleta.hidden = modo !== 'taller';
     this.stats.hidden = modo !== 'taller';
     this.hud.hidden = modo !== 'manejo';
@@ -384,6 +407,17 @@ export class Interfaz {
     this.vista.hidden = false;
     this.vista.classList.toggle('bl-vista--invalida', !v.valida);
     this.vista.innerHTML = htmlVistaPrevia(v);
+  }
+
+  /** El monitor de la lógica al probar (D-38): recibe el `EstadoLogica` de cada paso (lo engancha el cierre en `main.ts`); `null` lo deja en «—». Solo lee. */
+  mostrarEstadoLogica(estado: EstadoLogica | null): void {
+    this.monitorLogica.mostrar(estado);
+    // El botón táctil de modo escribe el modo activo; solo avisa cuando cambia.
+    const modo = estado?.modo ?? null;
+    if (modo !== this.ultimoModoLogica) {
+      this.ultimoModoLogica = modo;
+      document.dispatchEvent(new CustomEvent<DetalleModoLogica>(EVENTO_MODO_LOGICA, { detail: { modo } }));
+    }
   }
 
   /**
