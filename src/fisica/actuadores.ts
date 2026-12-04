@@ -20,12 +20,18 @@ export const TOLERANCIA_GRADOS = 1;
 export const TOLERANCIA_M = 0.01;
 /** Velocidad que se pide por unidad de error (1/s): al acercarse al objetivo frena de forma suave, sin pasarse. */
 const GANANCIA_POSICION_S = 8;
-/** Fracción de la diferencia de velocidad que el servo cierra en un paso (por debajo de 1: estable aunque la inercia se calcule algo corta). */
-const RELAJACION = 0.6;
+/**
+ * Fracción de la diferencia de velocidad que el servo cierra en un paso. Con la inercia de todo el vehículo del lado base y de todo el brazo del lado móvil,
+ * el lazo oscila (en cadenas con un padre liviano) por encima de ~0,45: el ruido de medida del ángulo relativo se amplifica por 1/(inercia·dt²). Se deja en 0,4.
+ */
+const RELAJACION = 0.4;
 /** Ganancia del término integral sobre el error de velocidad (1/s²): con ella el servo carga con el peso de lo que mueve en unas décimas de segundo. */
-const GANANCIA_INTEGRAL = 240;
+const GANANCIA_INTEGRAL = 165;
 /** La carga cuenta como «más de lo que da» solo pasado este margen, para que el redondeo no dispare el aviso. */
 const MARGEN_CARGA = 1.001;
+/** Fracción del par que sobra que se cuenta para frenar (el resto es margen), y mínimo de par de frenado como fracción del tope. */
+const FRACCION_FRENO = 0.6;
+const FRACCION_FRENO_MIN = 0.1;
 const RAD = Math.PI / 180;
 
 /** Estado de un actuador como lo publica la física: el del contrato más lo que la carga le pide (`pedido`, en N·m o en N). */
@@ -73,6 +79,8 @@ interface Actuador extends EntradaActuador {
   /** Cuerpos que el actuador carga: el hijo y los que cuelgan de él por otros actuadores. */
   carga: Set<number>;
   cuerpoCarga: RAPIER.RigidBody[];
+  /** Todo lo demás del vehículo (cuerpos dinámicos que no cuelgan del actuador): el lado que recibe la reacción del motor. */
+  cuerpoResto: RAPIER.RigidBody[];
   // Estado entre pasos.
   posI: number;
   objetivoI: number;
@@ -123,6 +131,7 @@ export class Actuadores {
         junta,
         carga: new Set([e.hijo.handle]),
         cuerpoCarga: [e.hijo],
+        cuerpoResto: [],
         posI: 0,
         objetivoI: 0,
         posBloqueoI: null,
@@ -148,6 +157,11 @@ export class Actuadores {
         }
       }
     }
+    const dinamicos: RAPIER.RigidBody[] = [];
+    mundo.forEachRigidBody((c) => {
+      if (c.isDynamic()) dinamicos.push(c);
+    });
+    for (const a of this.items) a.cuerpoResto = dinamicos.filter((c) => !a.carga.has(c.handle));
   }
 
   get cantidad(): number {
@@ -232,8 +246,12 @@ export class Actuadores {
       const meta = a.posBloqueoI ?? a.objetivoI;
       const error = meta - pos;
       const velMax = a.velMaxI * limitar(fraccion, 0, 1);
-      const quiere = limitar(GANANCIA_POSICION_S * error, -velMax, velMax);
-      const invEfectiva = this.inversaEfectiva(a, ejeMundo, anclaMundo);
+      const { lazo: invEfectiva, freno: invFreno } = this.inversaEfectiva(a, ejeMundo, anclaMundo);
+      // Perfil de frenado: no pedir más velocidad de la que el par que sobra (tope menos lo que ya pide la carga) alcanza a detener antes del objetivo.
+      // Sin esto, un brazo con inercia llega rápido, no frena a tiempo y se pasa de largo.
+      const sobra = Math.max(FRACCION_FRENO_MIN * a.esfuerzoMax, a.esfuerzoMax - a.pedido);
+      const frenado = invFreno > 0 ? Math.sqrt(2 * FRACCION_FRENO * sobra * invFreno * Math.abs(error)) : velMax;
+      const quiere = Math.sign(error) * Math.min(GANANCIA_POSICION_S * Math.abs(error), velMax, frenado);
       const dinamico = invEfectiva > 0 ? (RELAJACION * (quiere - vel)) / (invEfectiva * dt) : 0;
       const bruto = a.integral + dinamico;
       const aplicado = limitar(bruto, -a.esfuerzoMax, a.esfuerzoMax);
@@ -254,13 +272,21 @@ export class Actuadores {
     return this.avisos;
   }
 
-  /** Cuánto cambia la velocidad relativa por unidad de impulso, a lo largo del eje: 1/I de cada cuerpo (o 1/m), 0 para el que no se mueve. */
-  private inversaEfectiva(a: Actuador, ejeMundo: Vector3, anclaMundo: Vector3): number {
-    const inv = (c: RAPIER.RigidBody) => {
-      if (!c.isDynamic()) return 0;
-      return 1 / (a.esBisagra ? inerciaEnEje(c, ejeMundo, anclaMundo) : Math.max(1e-3, c.mass()));
+  /**
+   * Cuánto cambia la velocidad relativa por unidad de impulso, a lo largo del eje: 1/I (o 1/m) del lado móvil más 1/I del lado base.
+   * El lado móvil es TODO lo que cuelga del actuador (su hijo y lo que otros actuadores cargan en él) y el lado base es todo el resto del vehículo:
+   * contar solo el cuerpo hijo y el cuerpo padre subestima la inercia de un brazo encadenado (una bisagra sobre otra, un pistón en la punta, un padre
+   * liviano que cuelga de otra unión) y el servo acelera sin freno hasta pasarse del objetivo y no sostiene la carga. `freno` es solo el lado móvil:
+   * la estimación que frena antes.
+   */
+  private inversaEfectiva(a: Actuador, ejeMundo: Vector3, anclaMundo: Vector3): { lazo: number; freno: number } {
+    const inv = (cuerpos: RAPIER.RigidBody[]) => {
+      let total = 0;
+      for (const c of cuerpos) total += a.esBisagra ? inerciaEnEje(c, ejeMundo, anclaMundo) : Math.max(1e-3, c.mass());
+      return total > 0 ? 1 / total : 0;
     };
-    return inv(a.padre) + inv(a.hijo);
+    const movil = inv(a.cuerpoCarga);
+    return { lazo: inv(a.cuerpoResto) + movil, freno: movil };
   }
 
   private aviso(a: Actuador, bandera: 'avisoFuerza' | 'avisoRecorte' | 'avisoEnergia', hay: boolean, aviso: AvisoFisica): void {
