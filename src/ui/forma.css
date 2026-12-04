@@ -64,3 +64,5 @@
 .bl-forma__pasos { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
 .bl-forma__pasos[hidden] { display: none; }
 .bl-forma__paso-libre { min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 13px; }
+/* BL-VIVO: en Unir («Lo que armaste»), Boceto y Mover la línea de qué sube o baja cada cifra se ve siempre (en Forma la muestra la fila activa). */
+.bl-unir .bl-forma__mueve, .bl-boceto .bl-forma__mueve, .bl-grupo .bl-forma__mueve { display: block; margin: 0 0 var(--space-1); }
