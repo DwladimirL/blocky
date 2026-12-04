@@ -4,8 +4,9 @@
 // - engranaje y correa: rad de `b` por rad de `a` (con signo: negativo, giran al revés);
 // - piñón → cremallera: m de la cremallera por rad del piñón; cremallera → piñón: rad por m.
 import { Vector3 } from 'three';
-import type { AcoplePieza, DefinicionPieza, TipoAcople } from '../contratos/catalogo';
-import { radioAcopleM } from '../contratos/catalogo';
+import type { AcoplePieza, DefinicionPieza, EscapePieza, TipoAcople } from '../contratos/catalogo';
+import { periodoPenduloS, radioAcopleM, RANGOS_ESCAPE } from '../contratos/catalogo';
+import type { Cifra } from '../contratos/stats';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { medidasForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
@@ -184,5 +185,52 @@ function relacionLeva(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): Rel
     parMaxB: Infinity,
     texto,
     perfil: { amplitudM, fase },
+  };
+}
+
+// — Escape (F6, D-50, D-64): una pieza engranaje que además regula su eje, un diente de su rueda de escape por período del péndulo. —
+
+export interface EscapeDePieza {
+  /** El escape con el que corre: el de la pieza (`PiezaColocada.escape`) o el de su definición, recortado a `RANGOS_ESCAPE`. */
+  escape: EscapePieza;
+  /** Período del péndulo con la gravedad de la Tierra, en s. */
+  periodoS: number;
+  /** Cuánto gira su eje por segundo, en grados/s (360° ÷ dientes ÷ período). */
+  gradosPorS: number;
+  /** El eje de giro de la pieza (su Z local), en el marco del vehículo. */
+  ejePieza: Vector3;
+  /** Si hubo que recortar el escape de la pieza: qué se recortó. */
+  aviso?: string;
+  /** Las cifras para el panel: período en s y tiempo por vuelta de su eje en s, con qué las sube o las baja. */
+  cifras: Cifra[];
+}
+
+const recortar = (x: number, [a, b]: [number, number]) => Math.min(b, Math.max(a, x));
+
+/** El escape de una pieza colocada, o null si su pieza no es un escape. Puro. */
+export function escapeDePieza(p: PiezaColocada, d: DefinicionPieza): EscapeDePieza | null {
+  const base = d.acople?.clase === 'engranaje' ? d.acople.escape : undefined;
+  if (!base) return null;
+  const pedido = p.escape ?? base;
+  const escape: EscapePieza = {
+    largoPenduloM: recortar(Number.isFinite(pedido.largoPenduloM) ? pedido.largoPenduloM : base.largoPenduloM, RANGOS_ESCAPE.largoPenduloM),
+    dientes: Math.round(recortar(Number.isFinite(pedido.dientes) ? pedido.dientes : base.dientes, RANGOS_ESCAPE.dientes)),
+  };
+  const recortes: string[] = [];
+  if (escape.largoPenduloM !== pedido.largoPenduloM) recortes.push(`péndulo de ${fmt(pedido.largoPenduloM)} m → ${fmt(escape.largoPenduloM)} m`);
+  if (escape.dientes !== pedido.dientes) recortes.push(`${fmt(pedido.dientes)} dientes → ${escape.dientes}`);
+  const periodoS = periodoPenduloS(escape.largoPenduloM);
+  const vueltaS = periodoS * escape.dientes;
+  const cifras: Cifra[] = [
+    { nombre: 'Período del péndulo', valor: periodoS, unidad: 's', estimada: true, decimales: 3, queLaMueve: 'Sube con un péndulo más largo, baja con uno más corto (T = 2π·√(largo ÷ g)).' },
+    { nombre: 'Vuelta de su eje', valor: vueltaS, unidad: 's', estimada: true, decimales: 1, queLaMueve: 'Sube con más dientes en la rueda de escape o un péndulo más largo; avanza un diente por período.' },
+  ];
+  return {
+    escape,
+    periodoS,
+    gradosPorS: 360 / vueltaS,
+    ejePieza: new Vector3(0, 0, 1).applyQuaternion(cuaternionDe(p.rotacion)).normalize(),
+    ...(recortes.length > 0 ? { aviso: `${d.nombre}: escape fuera de rango, se usa ${recortes.join(' y ')}.` } : {}),
+    cifras,
   };
 }
