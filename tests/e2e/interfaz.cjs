@@ -407,7 +407,8 @@ async function correrFaltaFuerza(browser, servido, t) {
 }
 
 (async () => {
-  fs.rmSync(CAPTURAS, { recursive: true, force: true });
+  fs.mkdirSync(CAPTURAS, { recursive: true });
+  for (const f of fs.readdirSync(CAPTURAS)) if (/\.(png|json)$/.test(f)) fs.unlinkSync(path.join(CAPTURAS, f));
   fs.mkdirSync(CAPTURAS, { recursive: true });
   const servido = await servir();
   const browser = await chromium.launch();
