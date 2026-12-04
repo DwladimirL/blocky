@@ -1,7 +1,7 @@
 // BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
 // libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
 // Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: corte plano y cortar con línea en la vista de frente. Parte 4: colocar libre con paso de 0,1 m.
-// Parte 7: rueda chica (0,1 m) con llanta 55 % en «Ajustar». Parte 6: giro de 5°, escala ×½ y ×2, arrastre en la vista de frente. Parte 5: «Mover» elige todo, lo mueve, lo gira y lo duplica como una sola pieza.
+// Parte 8: boceto en la vista de arriba y extruir. Parte 7: rueda chica (0,1 m) con llanta 55 % en «Ajustar». Parte 6: giro de 5°, escala ×½ y ×2, arrastre en la vista de frente. Parte 5: «Mover» elige todo, lo mueve, lo gira y lo duplica como una sola pieza.
 // En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
@@ -346,6 +346,31 @@ async function recorrido(kit, page, tactil, res) {
   afirmar(r2 && r2.radioM === 0.1 && r2.llantaPct === 55, `la rueda queda de 0,1 m de radio y llanta 55 %: ${JSON.stringify(r2)}`);
   await kit.captura('rueda-chica');
   await kit.tocar('[data-prueba="herramienta-ajustar"]');
+
+  // 13 · Parte 8: boceto en la vista de arriba (un triángulo y un cuadrado = 4 puntos) y extruir 0,2 m: sale una pieza nueva apoyada arriba.
+  await kit.tocar('[data-prueba="herramienta-boceto"]');
+  await kit.tocar('[data-prueba="boceto-vista-arriba"]');
+  await esperar(900);
+  afirmar((await kit.texto('[data-prueba="boceto-vista"]')) === 'Arriba', 'el boceto se dibuja en la vista de arriba');
+  await kit.tocar('[data-prueba="boceto-paso-0.1"]');
+  const antesB = (await kit.estado()).grafo.piezas.length;
+  const c0 = await page.evaluate(() => window.__blocky.escena.centroOrbita.toArray());
+  for (const [dx, dz] of [[-0.3, -0.2], [0.3, -0.2], [0.3, 0.2], [0, 0.4], [-0.3, 0.2]]) await kit.tocarEn(await page.evaluate(([x, y, z]) => window.__blocky.escena.aPantalla([x, y, z]), [c0[0] + dx, c0[1], c0[2] + dz]));
+  afirmar((await kit.texto('[data-prueba="boceto-puntos"]')).startsWith('5 puntos'), `cinco puntos: ${await kit.texto('[data-prueba="boceto-puntos"]')}`);
+  await kit.tocar('[data-prueba="boceto-alto-mas"]');
+  afirmar(/^0,20?$/.test(await kit.texto('[data-prueba="boceto-alto"]')), 'alto 0,2 m');
+  await kit.captura('boceto');
+  await kit.tocar('[data-prueba="boceto-extruir"]');
+  e = await kit.estado();
+  const nuevasB = e.grafo.piezas.slice(antesB);
+  afirmar(nuevasB.length >= 2 && nuevasB.every((p) => p.esculpido && p.soldadura === nuevasB[0].soldadura), `sale una pieza de ${nuevasB.length} bloques soldados`);
+  const avB = await kit.avisos();
+  afirmar(avB.some((t) => /Pieza nueva/.test(t)), 'avisa la pieza nueva');
+  await page.keyboard.press('0');
+  await page.keyboard.press('Home');
+  await esperar(700);
+  await kit.captura('extruida');
+  await kit.tocar('[data-prueba="herramienta-boceto"]');
 
   res.puntos = pieza(e, a).esculpido.puntos.length;
   res.masaFinal = e.hoja.masa.valor;
