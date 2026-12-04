@@ -1,12 +1,12 @@
 // Nodo `editor-construccion`: la pieza candidata, con grid snapping y attachment points. Puro: se prueba en Node.
 import { Quaternion, Vector3 } from 'three';
-import type { TipoUnion } from '../contratos/catalogo';
+import type { DefinicionPieza, PuntoUnion, TipoUnion } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { AsignacionControl, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { CELDA_M } from '../contratos/vehiculo';
 import { controlesPorDefecto } from '../manejo/ordenes';
-import type { BuscarDef, PuntoEnVehiculo } from '../vehiculo/geometria';
-import { cajaOrientada, cajasOrientadasSolapan, cuaternionDe, gradosDe, medidasLocales, normalizarGrados, colliderEscalado, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import type { BuscarDef, CajaOrientada, PuntoEnVehiculo } from '../vehiculo/geometria';
+import { cajaOrientada, cajasOrientadasSolapan, cuaternionDe, esculpidaDe, gradosDe, medidasLocales, normalizarGrados, colliderEscalado, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 
 export interface Candidata {
@@ -42,15 +42,30 @@ export function tipoUnionPara(categoria: string): TipoUnion {
   return categoria === 'rueda' || categoria === 'rueda-tren' ? 'bisagra' : 'fija';
 }
 
+/**
+ * Caja orientada para ver choques en el taller. Una pieza esculpida usa la caja justa de sus puntos (de su mínimo a su máximo en
+ * cada eje), no la envolvente centrada de la física, que crece para los dos lados: bajar una esquina de abajo no la hace chocar
+ * con la pieza de arriba.
+ */
+export function cajaParaChoque(d: DefinicionPieza, p: PiezaColocada): CajaOrientada {
+  const caja = cajaOrientada(d, p);
+  const esculpida = esculpidaDe(d, p);
+  if (!esculpida) return caja;
+  const min = [0, 1, 2].map((i) => Math.min(...esculpida.puntos.map((x) => x[i]!)));
+  const max = [0, 1, 2].map((i) => Math.max(...esculpida.puntos.map((x) => x[i]!)));
+  const medio = new Vector3((min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2, (min[2]! + max[2]!) / 2).applyQuaternion(cuaternionDe(p.rotacion));
+  return { centro: caja.centro.clone().add(medio), ejes: caja.ejes, mitad: [(max[0]! - min[0]!) / 2, (max[1]! - min[1]!) / 2, (max[2]! - min[2]!) / 2] };
+}
+
 /** ¿Choca la pieza con alguna otra? Con cajas orientadas: una pieza girada no choca por la esquina de su caja alineada. */
 export function chocaConAlguna(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColocada, ignorar: ReadonlySet<Uid> = new Set()): boolean {
   const d = def(pieza.tipo);
   if (!d) return false;
-  const caja = cajaOrientada(d, pieza);
+  const caja = cajaParaChoque(d, pieza);
   for (const otra of grafo.piezas) {
     if (otra.uid === pieza.uid || ignorar.has(otra.uid)) continue;
     const od = def(otra.tipo);
-    if (od && cajasOrientadasSolapan(caja, cajaOrientada(od, otra))) return true;
+    if (od && cajasOrientadasSolapan(caja, cajaParaChoque(od, otra))) return true;
   }
   return false;
 }
@@ -94,6 +109,40 @@ function unionesVecinas(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColoca
   return r;
 }
 
+/** Ángulo entre dos giros, en grados. */
+const anguloEntre = (a: Quaternion, b: Quaternion) => (2 * Math.acos(Math.min(1, Math.abs(a.dot(b)))) * 180) / Math.PI;
+
+/**
+ * Giro de una pieza nueva que se engancha a un punto (snap to local axes). Se alinea en los ejes de la pieza objetivo, no en los
+ * del vehículo: así un bloque sobre una pieza inclinada queda inclinado igual, cara con cara. Su punto de unión mira de frente al
+ * objetivo (normales opuestas) y `giroGrados` lo gira sobre esa normal. Como la rotación se guarda en ángulos XYZ de a 15° (D-21),
+ * se busca el giro sobre la normal más cercano al pedido que se puede escribir así sin error; si ninguno sirve, el que menos se
+ * aparta. `puntos` va ordenado como en la definición; se prueba primero el que pide menos giro.
+ */
+export function orientarEnPunto(puntos: readonly PuntoUnion[], normalObjetivo: Vector3, qPadre: Quaternion, giroGrados = 0): { mio: PuntoUnion; rotacion: Vec3; errorGrados: number } | null {
+  if (!puntos.length) return null;
+  const inv = qPadre.clone().invert();
+  // La normal del objetivo en el marco de su pieza: en un bloque girado sigue siendo un eje (±X, ±Y, ±Z).
+  const local = normalObjetivo.clone().applyQuaternion(inv).normalize();
+  const hacia = local.clone().negate();
+  const orden = [...puntos].sort((a, b) => new Vector3(...b.normal).dot(hacia) - new Vector3(...a.normal).dot(hacia));
+  let mejor: { mio: PuntoUnion; rotacion: Vec3; errorGrados: number } | null = null;
+  for (const mio of orden) {
+    const alinear = new Quaternion().setFromUnitVectors(new Vector3(...mio.normal).normalize(), hacia);
+    for (let k = 0; k <= 12; k++) {
+      for (const signo of k === 0 || k === 12 ? [1] : [1, -1]) {
+        const giro = giroGrados + signo * k * 15;
+        const q = qPadre.clone().multiply(new Quaternion().setFromAxisAngle(local, (giro * Math.PI) / 180).multiply(alinear));
+        const rotacion = gradosDe(q);
+        const errorGrados = anguloEntre(cuaternionDe(rotacion), q);
+        if (errorGrados < 0.01) return { mio, rotacion, errorGrados: 0 };
+        if (!mejor || errorGrados < mejor.errorGrados - 1e-9) mejor = { mio, rotacion, errorGrados };
+      }
+    }
+  }
+  return mejor;
+}
+
 /**
  * Candidata enganchada a un punto de unión del vehículo. La pieza nueva gira para que su punto mire al punto
  * objetivo (normales opuestas) y se desplaza para que los dos coincidan. `giroExtra` (grados) la gira sobre esa normal.
@@ -104,17 +153,13 @@ export function candidataEnPunto(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
   const tipoUnion = tipoUnionPara(d.categoria);
   const uid = nuevoUid(grafo, tipo === 'bloque' ? 'b' : tipo.slice(0, 1));
   const base: Omit<Candidata, 'valida' | 'pieza'> = { uniones: [], controles: [], objetivo: { pieza: objetivo.pieza, punto: objetivo.id } };
-  // De los puntos compatibles, el que pide menos giro (su normal ya mira hacia el punto objetivo).
-  const haciaObjetivo = objetivo.normal.clone().negate();
-  const compatibles = d.puntosUnion.filter((p) => p.tipos.includes(tipoUnion));
-  const mio = compatibles.sort((a, b) => new Vector3(...b.normal).dot(haciaObjetivo) - new Vector3(...a.normal).dot(haciaObjetivo))[0];
-  if (!mio) return null;
-
-  const q = new Quaternion().setFromUnitVectors(new Vector3(...mio.normal).normalize(), haciaObjetivo);
-  // Giro extra: un número gira sobre la normal del punto; un vector suma grados a los ángulos X, Y, Z de la pieza
+  const padre = grafo.piezas.find((x) => x.uid === objetivo.pieza);
+  const orientado = orientarEnPunto(d.puntosUnion.filter((p) => p.tipos.includes(tipoUnion)), objetivo.normal, padre ? cuaternionDe(padre.rotacion) : new Quaternion(), typeof giroExtra === 'number' ? giroExtra : 0);
+  if (!orientado) return null;
+  const { mio } = orientado;
+  // Giro extra como vector: suma grados a los ángulos X, Y, Z de la pieza
   // (la pieza pivota sobre su punto de unión, que sigue coincidiendo con el del vehículo).
-  if (typeof giroExtra === 'number' && giroExtra) q.premultiply(new Quaternion().setFromAxisAngle(objetivo.normal, (giroExtra * Math.PI) / 180));
-  let rot = gradosDe(q);
+  let rot = orientado.rotacion;
   if (Array.isArray(giroExtra)) rot = rot.map((r, i) => normalizarGrados(r + giroExtra[i]!)) as Vec3;
   const qs = cuaternionDe(rot);
   const desplaz = new Vector3(...mio.posicion).applyQuaternion(qs);

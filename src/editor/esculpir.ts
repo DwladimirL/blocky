@@ -11,7 +11,9 @@ import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../contrato
 import { MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
 import { esculpidaDe, type BuscarDef } from '../vehiculo/geometria';
 import { estaSoldada } from '../vehiculo/soldadura';
-import { reemplazarYAcomodar } from './forma';
+import { reemplazarYAcomodar, type SeguirUnion } from './forma';
+import { Vector3 } from 'three';
+import { cuaternionDe } from '../vehiculo/geometria';
 
 /** Hasta dónde se puede llevar un punto de control desde el centro de la pieza, en m. */
 export const LIMITE_PUNTO_M = 2.5;
@@ -90,7 +92,7 @@ export function cambiarEsculpido(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid,
   const par = parametrosHorneados(d, original.parametros);
   if (sonDeFabrica(d, par)) delete nueva.parametros;
   else nueva.parametros = par;
-  const a = reemplazarYAcomodar(grafo, def, original, nueva);
+  const a = reemplazarYAcomodar(grafo, def, original, nueva, { seguir: seguirPorContacto(nueva, r.esculpido) });
   const avisos = [...(r.avisos ?? [])];
   if (a.desplazadas.length) avisos.push(`${a.desplazadas.length} pieza(s) se corren para seguir pegadas.`);
   if (a.estiradas) avisos.push(`${a.estiradas} unión(es) quedan estiradas: hay un anillo de uniones que no se puede acomodar entero.`);
@@ -99,6 +101,64 @@ export function cambiarEsculpido(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid,
   if (a.motivo) salida.motivo = a.motivo;
   if (r.id) salida.id = r.id;
   return salida;
+}
+
+/** Margen para decir que un punto cae dentro de una cara, en m. */
+const MARGEN_CARA_M = 0.005;
+
+function dentroDeTriangulo(p: Vector3, a: Vector3, b: Vector3, c: Vector3): boolean {
+  const n = new Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a));
+  const area2 = n.length();
+  if (area2 < 1e-12) return false;
+  n.divideScalar(area2);
+  // Cada borde deja el punto de su lado (o a menos del margen afuera).
+  for (const [u, v] of [[a, b], [b, c], [c, a]] as const) {
+    const borde = v.clone().sub(u);
+    const lado = new Vector3().crossVectors(borde, p.clone().sub(u)).dot(n) / (borde.length() || 1);
+    if (lado < -MARGEN_CARA_M) return false;
+  }
+  return true;
+}
+
+/**
+ * Regla de las piezas vecinas al esculpir (pivote fijo): la vecina no sigue al centro de la cara, que se corre con cada punto que se
+ * mueve. Se queda donde está y solo avanza o retrocede por su propio eje de unión (el contrario de la normal de su punto) lo justo
+ * para quedar apoyada sobre el punto más alto de la cara nueva que tiene debajo (surface snapping). Si la cara ya no queda debajo
+ * de la vecina, si se dio vuelta o si un hueco corrió el punto de unión, la vecina sigue al punto como antes.
+ */
+function seguirPorContacto(nueva: PiezaColocada, esculpido: Esculpido): SeguirUnion {
+  const q = cuaternionDe(nueva.rotacion);
+  const origen = new Vector3(...nueva.posicion);
+  const pos = new Map(esculpido.puntos.map((p) => [p.id, p.posicion]));
+  const caras = new Map(topologiaDe(esculpido).caras.map((c) => [c.id, c.ids]));
+  return (id, ancla, antes, despues, vecina) => {
+    const entero = despues.posicion.clone().sub(antes.posicion);
+    const ids = caras.get(id);
+    if (!ids) return entero;
+    const borde = ids.map((x) => pos.get(x)).filter((x): x is Vec3 => !!x).map((x) => new Vector3(...x).applyQuaternion(q).add(origen));
+    if (borde.length < 3) return entero;
+    const centro = borde.reduce((s, x) => s.add(x), new Vector3()).divideScalar(borde.length);
+    if (despues.posicion.distanceTo(centro) > 1e-3) return entero; // un hueco corrió el punto de unión
+    const eje = ancla.normal.clone().negate();
+    const den = eje.dot(despues.normal);
+    if (den < 0.5) return entero;
+    // Dónde corta el eje de la vecina a la cara nueva: tiene que caer dentro de la cara.
+    const s0 = centro.clone().sub(ancla.posicion).dot(despues.normal) / den;
+    const apoyo = ancla.posicion.clone().addScaledVector(eje, s0);
+    let dentro = false;
+    for (let i = 0; i < borde.length && !dentro; i++) dentro = dentroDeTriangulo(apoyo, centro, borde[i]!, borde[(i + 1) % borde.length]!);
+    if (!dentro) return entero;
+    // Una cara que ya no es plana (una esquina subida) se apoya en su punto más alto bajo la vecina: la vecina sube hasta ahí y no se mete.
+    let alto = s0;
+    if (vecina) {
+      for (const v of [centro, ...borde]) {
+        const rel = v.clone().sub(vecina.centro);
+        const debajo = vecina.ejes.every((e, i) => Math.abs(e.dot(eje)) > 0.99 || Math.abs(rel.dot(e)) <= vecina.mitad[i]! + MARGEN_CARA_M);
+        if (debajo) alto = Math.max(alto, v.clone().sub(ancla.posicion).dot(eje));
+      }
+    }
+    return eje.multiplyScalar(Math.abs(alto) < 1e-6 ? 0 : alto);
+  };
 }
 
 /** Mueve un punto de control a una posición del marco local de la pieza (m). Más allá del límite se recorta y se avisa. */

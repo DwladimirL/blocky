@@ -161,17 +161,65 @@ describe('editor · huecos de caja y de cilindro', () => {
 });
 
 describe('editor · las uniones siguen la forma', () => {
-  it('al mover una esquina de arriba, la pieza pegada a esa cara se corre con el punto de unión y sigue pegada', () => {
+  it('al mover una esquina de arriba de lado, la pieza pegada a esa cara no se mueve: el pivote queda fijo (BL-VR-3)', () => {
     const g = torre();
     const r = moverPunto(g, def, 'a', 'v7', [0.375, 0.25, 0.25]);
     expect(r.ok).toBe(true);
-    expect(r.desplazadas).toContain('b');
-    // El punto y2 de a (centro de su cara de arriba) y el de b (centro de su cara de abajo) quedan en el mismo lugar.
-    const pa = centroUnion(r.grafo, 'a', 'y+');
-    const pb = centroUnion(r.grafo, 'b', 'y-');
-    expect(pa.distanceTo(pb)).toBeLessThan(0.02);
-    expect(pieza(r.grafo, 'b').posicion[0]).toBeCloseTo(0.125 / 4, 3); // el centro de la cara de arriba se corrió un cuarto del paso
+    expect(r.desplazadas).toEqual([]);
+    expect(r.estiradas).toBe(0);
+    expect(r.avisos.join(' ')).not.toMatch(/se corren/);
+    expect(pieza(r.grafo, 'b').posicion).toEqual([0, 0.75, 0]);
+    expect(pieza(r.grafo, 'a').posicion).toEqual([0, 0.25, 0]);
     expect(r.grafo.uniones).toHaveLength(1);
+  });
+
+  it('al subir una esquina de la cara unida, la vecina solo sube hasta apoyarse en esa esquina, sin correrse de lado (BL-VR-3)', () => {
+    const r = moverPunto(torre(), def, 'a', 'v7', [0.25, 0.375, 0.25]);
+    expect(r.ok).toBe(true);
+    const b = pieza(r.grafo, 'b').posicion;
+    expect(b[0]).toBe(0);
+    expect(b[2]).toBe(0);
+    expect(b[1]).toBeCloseTo(0.75 + 0.125, 4); // la esquina subida es lo más alto debajo de la vecina: ahí se apoya, sin meterse
+    expect(r.estiradas).toBe(0);
+  });
+
+  it('subir las cuatro esquinas de arriba, una por una, lleva la vecina arriba con la cara entera y sigue pegada', () => {
+    let g = torre();
+    const arriba = esculpidoActual(g, def, 'a')!.puntos.filter((p) => p.posicion[1] > 0);
+    expect(arriba).toHaveLength(4);
+    for (const p of arriba) {
+      const r = moverPunto(g, def, 'a', p.id, [p.posicion[0], p.posicion[1] + 0.25, p.posicion[2]]);
+      expect(r.ok).toBe(true);
+      g = r.grafo;
+    }
+    expect(pieza(g, 'b').posicion[0]).toBeCloseTo(0, 6);
+    expect(pieza(g, 'b').posicion[1]).toBeCloseTo(1, 4);
+    expect(pieza(g, 'b').posicion[2]).toBeCloseTo(0, 6);
+    expect(centroUnion(g, 'a', 'y+').distanceTo(centroUnion(g, 'b', 'y-'))).toBeLessThan(0.02);
+  });
+
+  it('esculpir una esquina del chasis no corre el resto del vehículo (lo que cuelga de otras caras se queda en su lugar)', () => {
+    // Chasis «a» con un bloque arriba, uno a cada lado y uno adelante; se baja una esquina de abajo (antes la envolvente centrada crecía
+    // también hacia arriba y chocaba con «b», o el centro de las caras corría a todos).
+    const g: GrafoVehiculo = {
+      ...grafoVacio('chasis'),
+      piezas: [bloque('a', [0, 0.25, 0]), bloque('b', [0, 0.75, 0]), bloque('c', [0.5, 0.25, 0]), bloque('d', [-0.5, 0.25, 0]), bloque('e', [0, 0.25, 0.5])],
+      uniones: [
+        { uid: 'u1', tipo: 'fija', a: { pieza: 'a', punto: 'y+' }, b: { pieza: 'b', punto: 'y-' } },
+        { uid: 'u2', tipo: 'fija', a: { pieza: 'a', punto: 'x+' }, b: { pieza: 'c', punto: 'x-' } },
+        { uid: 'u3', tipo: 'fija', a: { pieza: 'a', punto: 'x-' }, b: { pieza: 'd', punto: 'x+' } },
+        { uid: 'u4', tipo: 'fija', a: { pieza: 'a', punto: 'z+' }, b: { pieza: 'e', punto: 'z-' } },
+      ],
+    };
+    const abajo = esculpidoActual(g, def, 'a')!.puntos.find((p) => p.posicion[1] < 0 && p.posicion[0] < 0 && p.posicion[2] < 0)!;
+    let h = g;
+    for (const paso of [0.125, 0.25]) {
+      const r = moverPunto(h, def, 'a', abajo.id, [abajo.posicion[0], abajo.posicion[1] - paso, abajo.posicion[2]]);
+      expect(r.motivo).toBeUndefined();
+      expect(r.desplazadas).toEqual([]);
+      h = r.grafo;
+    }
+    for (const uid of ['a', 'b', 'c', 'd', 'e']) expect(pieza(h, uid).posicion).toEqual(pieza(g, uid).posicion);
   });
 
   it('un hueco que se come la cara de una unión se rechaza y dice con qué pieza está unida', () => {
