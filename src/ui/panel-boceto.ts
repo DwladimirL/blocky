@@ -79,7 +79,7 @@ export class PanelBoceto {
         <button type="button" class="bl-boton bl-boton--primario" data-accion-boceto="extruir" data-prueba="boceto-extruir" title="Enter">Extruir</button>
       </div>`;
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
-    document.addEventListener('pointerup', (e) => { if (!this.caja.contains(e.target as Node)) this.ultimoToqueEscenaMs = performance.now(); }, true);
+    document.addEventListener('pointerup', (e) => { if (e.target instanceof HTMLCanvasElement) this.ultimoToqueEscenaMs = performance.now(); }, true);
     this.caja.addEventListener('click', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
       if (!t || t.disabled || performance.now() - this.ultimoToqueEscenaMs < 450) return;

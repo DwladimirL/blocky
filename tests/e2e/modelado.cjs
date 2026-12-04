@@ -357,6 +357,8 @@ async function recorrido(kit, page, tactil, res) {
   const c0 = await page.evaluate(() => window.__blocky.escena.centroOrbita.toArray());
   for (const [dx, dz] of [[-0.3, -0.2], [0.3, -0.2], [0.3, 0.2], [0, 0.4], [-0.3, 0.2]]) await kit.tocarEn(await page.evaluate(([x, y, z]) => window.__blocky.escena.aPantalla([x, y, z]), [c0[0] + dx, c0[1], c0[2] + dz]));
   afirmar((await kit.texto('[data-prueba="boceto-puntos"]')).startsWith('5 puntos'), `cinco puntos: ${await kit.texto('[data-prueba="boceto-puntos"]')}`);
+  // El panel ignora un toque dentro de 450 ms del último toque en la escena (clic fantasma): se espera como lo haría un dedo.
+  await esperar(500);
   await kit.tocar('[data-prueba="boceto-alto-mas"]');
   afirmar(/^0,20?$/.test(await kit.texto('[data-prueba="boceto-alto"]')), 'alto 0,2 m');
   await kit.captura('boceto');

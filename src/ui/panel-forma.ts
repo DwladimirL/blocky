@@ -123,7 +123,8 @@ export class PanelForma {
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
 
     // Un toque sobre la escena que abre el panel termina en un «clic» fantasma sobre lo que quedó bajo el dedo: se ignora.
-    document.addEventListener('pointerup', (e) => { if (!this.caja.contains(e.target as Node)) this.ultimoToqueEscenaMs = performance.now(); }, true);
+    // Solo cuenta un toque sobre la escena (el lienzo): uno en la paleta o en los botones de cámara no se come el primer toque del panel.
+    document.addEventListener('pointerup', (e) => { if (e.target instanceof HTMLCanvasElement) this.ultimoToqueEscenaMs = performance.now(); }, true);
     this.caja.addEventListener('click', (e) => this.alClic(e));
     const mueve = el(this.caja, '[data-campo="mueve-activo"]');
     mueve.textContent = TEXTOS_PARAMETROS.escalaX.queLaMueve;
