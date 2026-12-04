@@ -12,10 +12,13 @@ import type { ParametrosForma } from '../contratos/vehiculo';
 import type { EjeGiro } from '../editor/giro';
 import { formatear, htmlCifra } from './cifras';
 import './forma.css';
+import { PASOS_LIBRE_M } from '../editor/libre';
 
 export interface EstadoPanel {
   herramienta: 'pieza' | 'forma' | 'soldar' | null;
   libre: boolean;
+  /** BL-MOD parte 4: paso del imán al colocar libre, en m (0 = exacto). */
+  pasoLibreM: number;
   eje: EjeGiro;
   /** Giro actual (de la candidata o de la pieza elegida): X, Y, Z en grados. null si no hay nada que girar. */
   giro: Vec3 | null;
@@ -37,6 +40,7 @@ export interface AccionesPanel {
   elegirEje(e: EjeGiro): void;
   girar(sentido: 1 | -1): void;
   fijarLibre(si: boolean): void;
+  elegirPasoLibre(m: number): void;
   previsualizarForma(c: CambioForma): void;
   aplicarForma(c: CambioForma): void;
   cancelarPrevia(): void;
@@ -88,6 +92,7 @@ export class PanelForma {
       <p class="bl-forma__ayuda" data-campo="ayuda"></p>
       <section class="bl-forma__seccion" data-seccion="libre">
         <button type="button" class="bl-boton bl-forma__libre" data-prueba="libre" aria-pressed="false" title="Colocar fuera de la grilla de 0,5 m, pegado a la cara que apuntas"><span aria-hidden="true">⌖</span> <span class="bl-forma__libre-texto">Colocar libre</span> <span class="bl-forma__estado" data-campo="libre-estado">grilla</span></button>
+        <div class="bl-forma__pasos" data-campo="pasos-libre" role="radiogroup" aria-label="Paso del imán al colocar libre" hidden>${PASOS_LIBRE_M.map((m) => `<button type="button" class="bl-boton bl-forma__paso-libre" role="radio" data-paso-libre="${m}" data-prueba="paso-libre-${m}" title="${m ? `La pieza salta de ${formatear(m, 2)} m en ${formatear(m, 2)} m sobre la cara, desde el centro de la pieza apuntada` : 'Donde apuntas, al milímetro'}">${m ? `${formatear(m, 2)} m` : 'exacto'}</button>`).join('')}</div>
       </section>
       <section class="bl-forma__seccion" data-seccion="forma">
         <div class="bl-forma__resumen" data-campo="resumen"></div>
@@ -198,6 +203,7 @@ export class PanelForma {
     if (!t) return;
     if (performance.now() - this.ultimoToqueEscenaMs < 450) return;
     if (t.dataset.eje) return this.acciones.elegirEje(t.dataset.eje as EjeGiro);
+    if (t.dataset.pasoLibre !== undefined) return this.acciones.elegirPasoLibre(Number(t.dataset.pasoLibre));
     switch (t.dataset.prueba) {
       case 'girar-menos':
         return this.acciones.girar(-1);
@@ -248,7 +254,13 @@ export class PanelForma {
     const libre = el<HTMLButtonElement>(this.caja, '[data-prueba="libre"]');
     libre.setAttribute('aria-pressed', String(e.libre));
     libre.classList.toggle('bl-herramienta--activa', e.libre);
-    campo('libre-estado').textContent = e.libre ? 'libre' : 'grilla';
+    campo('libre-estado').textContent = e.libre ? (e.pasoLibreM ? `libre · ${formatear(e.pasoLibreM, 2)} m` : 'libre') : 'grilla';
+    campo('pasos-libre').hidden = !e.libre;
+    for (const b of this.caja.querySelectorAll<HTMLElement>('[data-paso-libre]')) {
+      const si = Number(b.dataset.pasoLibre) === e.pasoLibreM;
+      b.setAttribute('aria-checked', String(si));
+      b.classList.toggle('bl-herramienta--activa', si);
+    }
 
     seccion('giro', e.giro !== null);
     if (e.giro) campo('giro').textContent = `X ${e.giro[0]}° · Y ${e.giro[1]}° · Z ${e.giro[2]}°`;

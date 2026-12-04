@@ -1,6 +1,6 @@
 // BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
 // libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
-// Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: corte plano y cortar con línea en la vista de frente.
+// Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: corte plano y cortar con línea en la vista de frente. Parte 4: colocar libre con paso de 0,1 m.
 // En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
@@ -244,6 +244,29 @@ async function recorrido(kit, page, tactil, res) {
   await kit.captura('cortar-con-linea');
   await page.keyboard.press('0');
   await esperar(500);
+  // «Inicio» encuadra todo el vehículo otra vez.
+  await page.keyboard.press('Home');
+  await esperar(700);
+
+  // 9 · Parte 4: colocar libre con paso de 0,1 m: la pieza cae en la sub-grilla de la cara apuntada.
+  await kit.tocar('[data-prueba="pieza-bloque"]');
+  await kit.tocar('[data-prueba="libre"]');
+  await kit.tocar('[data-prueba="paso-libre-0.1"]');
+  afirmar((await page.locator('[data-prueba="paso-libre-0.1"]').getAttribute('aria-checked')) === 'true', 'el paso de 0,1 m queda elegido');
+  const pb = pieza(await kit.estado(), b).posicion;
+  const sobre = await local(page, b, [0.13, 0.25, -0.07]);
+  if (tactil) await kit.tocarEn(sobre);
+  else (await page.mouse.move(sobre.x, sobre.y, { steps: 3 }), await esperar(250));
+  const cand = (await kit.estado()).candidata;
+  const rel = [cand.pieza.posicion[0] - pb[0], cand.pieza.posicion[2] - pb[2]];
+  afirmar(cand.valida && rel.every((v) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-6), `la candidata cae en la sub-grilla de 0,1 m: ${JSON.stringify(rel.map((v) => Math.round(v * 1000) / 1000))} m desde el centro`);
+  await kit.captura('paso-libre');
+  if (tactil) await page.tap('[data-prueba="confirmar"]');
+  else await page.mouse.click(sobre.x, sobre.y);
+  await esperar(250);
+  e = await kit.estado();
+  afirmar(e.grafo.piezas.length === 3, 'se coloca: tres piezas');
+  await kit.tocar('[data-prueba="pieza-bloque"]');
 
   res.puntos = pieza(e, a).esculpido.puntos.length;
   res.masaFinal = e.hoja.masa.valor;
