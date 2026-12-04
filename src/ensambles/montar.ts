@@ -1,0 +1,205 @@
+// Nodo `ensambles` (D-48): montar un ensamble en otra creación como copia. Puro: calcula el grafo nuevo y no toca el modelo
+// (quien llama lo aplica con `ModeloVehiculo.aplicarCambio`, un paso de deshacer). La copia lleva uids nuevos, sus uniones de adentro,
+// su soldadura con un id nuevo, sus cables, sus controles y su lógica con los uids traducidos, y se une al destino por un punto de montaje.
+// Si no encaja (choca, el punto no admite la unión, ya está ocupado), no se aplica nada y el fantasma se muestra en rojo con el motivo.
+import { Quaternion, Vector3 } from 'three';
+import type { Uid, Vec3 } from '../contratos/comunes';
+import type { BuscarDefinicion, DondeMontar, EnsambleGuardado, MontarEnsamble, PuntoMontaje } from '../contratos/ensambles';
+import { normalizarNombre } from '../contratos/nombres';
+import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import { chocaConAlguna, orientarEnPunto, tipoUnionPara } from '../editor/candidata';
+import { unionesPorContacto } from '../editor/grupo';
+import { cajaOrientada, cuaternionDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import { nuevoUid } from '../vehiculo/modelo';
+import { sumarLogica } from './logica';
+
+const redondear = (x: number) => Math.round(x * 10000) / 10000 || 0;
+
+/** Lo que dice el montaje para la hoja: el fantasma (puesto aunque no encaje), por qué no encaja y por qué puntos encaja. */
+export interface CalculoMontaje {
+  ok: boolean;
+  /** El destino con la copia puesta (válida o no): es lo que se dibuja como fantasma. Sin él (no se pudo ni poner), null. */
+  fantasma: GrafoVehiculo | null;
+  /** Uids de las piezas de la copia en `fantasma`. */
+  piezas: Uid[];
+  motivo?: string;
+  /** Los puntos de montaje del ensamble que quedan unidos al destino (el elegido y los que encajan por contacto), por índice en `montaje`. */
+  encajan: number[];
+  /** Uids (en la copia) de las piezas que ya no están en el catálogo: van como «pieza faltante». */
+  faltantes: Uid[];
+  /** Avisos que no impiden montar (un nombre repetido que se quitó, la lógica que no se pudo sumar). */
+  avisos: string[];
+}
+
+/** Texto de un tipo de punto de montaje, con su glifo (como en la lámina): «◆ Montaje», «⊙ Eje de salida»… */
+export const GLIFO_MONTAJE: Record<PuntoMontaje['tipo'], string> = { montaje: '◆', 'eje-salida': '⊙', energia: '⚡', combustible: '⛽' };
+export const NOMBRE_MONTAJE: Record<PuntoMontaje['tipo'], string> = { montaje: 'Montaje', 'eje-salida': 'Eje de salida', energia: 'Energía', combustible: 'Combustible' };
+
+/** El prefijo de uid que usa el editor para una pieza de este tipo (como `duplicarGrupo`). */
+const prefijo = (tipo: string) => (tipo === 'bloque' ? 'b' : tipo.slice(0, 1) || 'p');
+
+/**
+ * Copia el contenido del ensamble en `destino` con la transformación `q` (giro) y `t` (traslado): uids nuevos, soldadura nueva, uniones, cables,
+ * controles y lógica traducidos. No comprueba choques ni une al destino.
+ */
+function copiarEn(destino: GrafoVehiculo, ensamble: EnsambleGuardado, q: Quaternion, t: Vector3, tipoExiste: (tipo: string) => boolean): { g: GrafoVehiculo; mapa: Map<Uid, Uid>; avisos: string[]; faltantes: Uid[] } {
+  const g = structuredClone(destino);
+  const c = ensamble.contenido.grafo;
+  const mapa = new Map<Uid, Uid>();
+  const soldaduras = new Map<string, string>();
+  const avisos: string[] = [];
+  const faltantes: Uid[] = [];
+  // Los ids de soldadura son de su propio espacio: los nuevos no chocan con los del destino.
+  const soldUsadas = new Set(destino.piezas.map((p) => p.soldadura).filter((x): x is string => !!x));
+  const nombresDestino = new Set(destino.piezas.map((p) => p.nombre).filter((n): n is string => typeof n === 'string').map(normalizarNombre));
+  const llevar = (v: Vec3) => v3(new Vector3(...v).applyQuaternion(q).add(t)).map(redondear) as Vec3;
+  for (const p of c.piezas) {
+    const nuevo = nuevoUid(g, prefijo(p.tipo));
+    mapa.set(p.uid, nuevo);
+    const copia: PiezaColocada = {
+      ...structuredClone(p),
+      uid: nuevo,
+      posicion: llevar(p.posicion),
+      rotacion: gradosDe(q.clone().multiply(cuaternionDe(p.rotacion)), 0.001).map((x) => normalizarGrados(Math.round(x * 1000) / 1000)) as Vec3,
+      enGrilla: false,
+    };
+    if (p.soldadura) {
+      if (!soldaduras.has(p.soldadura)) {
+        let n = 1;
+        while (soldUsadas.has(`s${n}`)) n++;
+        soldUsadas.add(`s${n}`);
+        soldaduras.set(p.soldadura, `s${n}`);
+      }
+      copia.soldadura = soldaduras.get(p.soldadura)!;
+    }
+    if (copia.nombre !== undefined && nombresDestino.has(normalizarNombre(copia.nombre))) {
+      avisos.push(`«${copia.nombre}» ya existe en esta creación: la copia queda con su nombre por defecto.`);
+      delete copia.nombre;
+    }
+    if (!tipoExiste(p.tipo)) faltantes.push(nuevo);
+    g.piezas.push(copia);
+  }
+  for (const u of c.uniones) {
+    const a = mapa.get(u.a.pieza);
+    const b = mapa.get(u.b.pieza);
+    if (!a || !b) continue;
+    const nu: Union = { ...structuredClone(u), uid: nuevoUid(g, 'u'), a: { ...u.a, pieza: a }, b: { ...u.b, pieza: b } };
+    if (u.ancla) nu.ancla = llevar(u.ancla);
+    if (u.eje) nu.eje = v3(new Vector3(...u.eje).applyQuaternion(q).normalize()).map(redondear) as Vec3;
+    g.uniones.push(nu);
+  }
+  for (const k of c.cables) {
+    const desde = mapa.get(k.desde);
+    const hasta = mapa.get(k.hasta);
+    if (desde && hasta) g.cables.push({ uid: nuevoUid(g, 'c'), desde, hasta });
+  }
+  for (const k of c.controles) {
+    const pieza = mapa.get(k.pieza);
+    if (pieza) g.controles.push({ ...k, pieza });
+  }
+  const l = sumarLogica(g.logica, c.logica, mapa);
+  if (l.ok) {
+    if (l.logica) g.logica = l.logica;
+    else delete g.logica;
+  } else avisos.push(`La lógica del ensamble no se copió: ${l.motivo}.`);
+  return { g, mapa, avisos, faltantes };
+}
+
+/** Los puntos de montaje que quedaron unidos a una pieza del destino, por índice en `montaje`. */
+function puntosQueEncajan(g: GrafoVehiculo, ensamble: EnsambleGuardado, mapa: ReadonlyMap<Uid, Uid>, def: BuscarDefinicion): number[] {
+  const nuevas = new Set(mapa.values());
+  const r: number[] = [];
+  ensamble.montaje.forEach((m, i) => {
+    const uid = mapa.get(m.pieza);
+    const p = ensamble.contenido.grafo.piezas.find((x) => x.uid === m.pieza);
+    const id = p && def(p.tipo)?.puntosUnion[m.punto]?.id;
+    if (!uid || !id) return;
+    const unido = g.uniones.some((u) => (u.a.pieza === uid && u.a.punto === id && !nuevas.has(u.b.pieza)) || (u.b.pieza === uid && u.b.punto === id && !nuevas.has(u.a.pieza)));
+    if (unido) r.push(i);
+  });
+  return r;
+}
+
+/**
+ * Calcula el montaje del ensamble en `destino` por `donde`, con `giroGrados` (múltiplo de 15) sobre la normal del punto. Devuelve también el fantasma
+ * cuando no encaja, para dibujarlo en rojo. `tipoExiste` dice qué piezas siguen en el catálogo (por defecto, las que `def` conoce).
+ */
+export function calcularMontaje(destino: GrafoVehiculo, def: BuscarDefinicion, ensamble: EnsambleGuardado, donde: DondeMontar, giroGrados = 0): CalculoMontaje {
+  const mal = (motivo: string, fantasma: GrafoVehiculo | null = null, piezas: Uid[] = [], faltantes: Uid[] = []): CalculoMontaje => ({ ok: false, fantasma, piezas, motivo, encajan: [], faltantes, avisos: [] });
+  const tipoExiste = (tipo: string) => def(tipo) !== undefined;
+  const m = ensamble.montaje[donde.montaje];
+  if (!m) return mal('ese punto de montaje no está en el ensamble');
+  const pe = ensamble.contenido.grafo.piezas.find((x) => x.uid === m.pieza);
+  const de = pe && def(pe.tipo);
+  if (!pe) return mal('el punto de montaje nombra una pieza que no está en el ensamble');
+  if (!de) return mal(`la pieza del punto de montaje («${pe.tipo}») ya no existe en el juego: elige otro punto de montaje`);
+  const idMio = de.puntosUnion[m.punto]?.id;
+  const mio = idMio ? puntosEnVehiculo(de, pe).find((x) => x.id === idMio) : undefined;
+  if (!mio) return mal('ese punto de montaje ya no existe en su pieza');
+
+  const pd = destino.piezas.find((x) => x.uid === donde.pieza);
+  const dd = pd && def(pd.tipo);
+  if (!pd || !dd) return mal('elige una pieza de esta creación para montarlo');
+  const idSuyo = dd.puntosUnion[donde.punto]?.id;
+  const suyo = idSuyo ? puntosEnVehiculo(dd, pd).find((x) => x.id === idSuyo) : undefined;
+  if (!suyo) return mal('ese punto de unión no existe en la pieza');
+  if (destino.uniones.some((u) => (u.a.pieza === pd.uid && u.a.punto === suyo.id) || (u.b.pieza === pd.uid && u.b.punto === suyo.id))) {
+    return mal('ese punto de unión ya está ocupado: llévalo a un punto amarillo (libre)');
+  }
+
+  // Giro: el punto de montaje mira de frente al punto del destino, alineado con los ejes de la pieza destino (snap to local axes, D-21), más `giroGrados`.
+  const or = orientarEnPunto([{ id: mio.id, posicion: v3(mio.posicion), normal: v3(mio.normal), tipos: mio.tipos }], suyo.normal, cuaternionDe(pd.rotacion), giroGrados);
+  if (!or) return mal('no se pudo orientar el ensamble en ese punto');
+  const q = cuaternionDe(or.rotacion);
+  const t = suyo.posicion.clone().sub(mio.posicion.clone().applyQuaternion(q));
+  const { g, mapa, avisos, faltantes } = copiarEn(destino, ensamble, q, t, tipoExiste);
+  const nuevas = new Set(mapa.values());
+  const piezas = [...nuevas];
+  const uidMio = mapa.get(m.pieza)!;
+
+  const tipo = tipoUnionPara(de.categoria);
+  const etiqueta = `${GLIFO_MONTAJE[m.tipo]} ${NOMBRE_MONTAJE[m.tipo].toLowerCase()}`;
+  if (!mio.tipos.includes(tipo)) return mal(`el punto de montaje ${etiqueta} no admite una unión ${tipo}`, g, piezas, faltantes);
+  if (!suyo.tipos.includes(tipo)) return mal(tipo === 'bisagra' ? 'ese punto del destino no admite bisagra' : 'ese punto del destino solo admite bisagra (rueda)', g, piezas, faltantes);
+
+  for (const uid of piezas) {
+    const p = g.piezas.find((x) => x.uid === uid)!;
+    if (!def(p.tipo)) continue;
+    if (chocaConAlguna(g, def, p, nuevas)) {
+      const otra = g.piezas.find((x) => !nuevas.has(x.uid) && def(x.tipo) && chocaConAlguna({ ...g, piezas: [x] }, def, p));
+      return mal(`choca con ${otra ? `«${otra.nombre ?? def(otra.tipo)!.nombre}»` : 'otra pieza'}: gíralo 15° o llévalo a otro punto`, g, piezas, faltantes);
+    }
+  }
+  const principal: Union = { uid: nuevoUid(g, 'u'), tipo, a: { pieza: pd.uid, punto: suyo.id }, b: { pieza: uidMio, punto: mio.id } };
+  g.uniones.push(principal);
+  // Lo demás que quede apoyado cara con cara también se une fijo (como un grupo movido).
+  g.uniones.push(...unionesPorContacto(g, def, nuevas));
+  return { ok: true, fantasma: g, piezas, encajan: puntosQueEncajan(g, ensamble, mapa, def), faltantes, avisos };
+}
+
+/** Monta una copia del ensamble en `destino`, unida por `donde`. Cumple `MontarEnsamble` (`giroGrados` es opcional y extra: −15°/+15° de la hoja). */
+export function montarEnsamble(destino: GrafoVehiculo, def: BuscarDefinicion, ensamble: EnsambleGuardado, donde: DondeMontar, giroGrados = 0): ReturnType<MontarEnsamble> {
+  const r = calcularMontaje(destino, def, ensamble, donde, giroGrados);
+  if (!r.ok || !r.fantasma) return { ok: false, motivo: r.motivo ?? 'no encaja', fantasma: true };
+  return { ok: true, grafo: r.fantasma, piezas: r.piezas };
+}
+/** Comprobación de tipo: `montarEnsamble` cumple la firma del contrato. */
+export const MONTAR_ENSAMBLE: MontarEnsamble = montarEnsamble;
+
+/**
+ * Monta el ensamble en una creación vacía (el banco de pruebas o un vehículo nuevo): sin girar, centrado en X y Z y apoyado en el suelo.
+ * Con piezas en el destino no se usa: hay que elegir un punto (`montarEnsamble`).
+ */
+export function montarEnVacio(destino: GrafoVehiculo, def: BuscarDefinicion, ensamble: EnsambleGuardado): { ok: true; grafo: GrafoVehiculo; piezas: Uid[] } | { ok: false; motivo: string } {
+  if (destino.piezas.length) return { ok: false, motivo: 'esta creación ya tiene piezas: elige un punto de unión para montarlo' };
+  let minY = Infinity;
+  for (const p of ensamble.contenido.grafo.piezas) {
+    const d = def(p.tipo);
+    if (!d) continue;
+    const c = cajaOrientada(d, p);
+    minY = Math.min(minY, c.centro.y - (c.mitad[0] * Math.abs(c.ejes[0].y) + c.mitad[1] * Math.abs(c.ejes[1].y) + c.mitad[2] * Math.abs(c.ejes[2].y)));
+  }
+  if (!Number.isFinite(minY)) return { ok: false, motivo: 'ninguna pieza del ensamble existe en el juego' };
+  const { g, mapa } = copiarEn(destino, ensamble, new Quaternion(), new Vector3(0, -minY, 0), (t) => def(t) !== undefined);
+  return { ok: true, grafo: g, piezas: [...mapa.values()] };
+}
