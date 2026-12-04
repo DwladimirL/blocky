@@ -1,6 +1,6 @@
-// Nodo `presupuesto-rendimiento`: mide cuadros por segundo y tiempos. La meta queda «sin medir» hasta medir
-// en el teléfono más débil de prueba (iPhone 12) (Fallos del nodo): por eso el aviso de fluidez no se activa todavía.
-export const META_FPS: number | null = null; // sin medir
+// Nodo `presupuesto-rendimiento`: mide cuadros por segundo y tiempos. La meta es 60 FPS: los cuatro aparatos de prueba
+// (iPhone 12, iPhone 18 Pro Max, un iPad más nuevo y la laptop) dan unos 61 FPS con la build de F4 (medido a mano, 2026-12-03).
+export const META_FPS: number | null = 60;
 
 export class MedidorFps {
   private marcas: number[] = [];

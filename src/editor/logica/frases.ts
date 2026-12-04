@@ -172,11 +172,15 @@ export function problemasDeRegla(logica: LogicaVehiculo, idSalida: string, probl
 }
 
 /**
- * Qué ficha de la regla señala un problema. `ProblemaLogica` no trae `campo` todavía (pedido al contrato): se deduce del bloque y del motivo
- * (la salida habla de su pieza o de su objetivo; un bloque de la condición, de su término). `'regla'` si no se puede saber.
+ * Qué ficha de la regla señala un problema. Sobre la salida, manda `ProblemaLogica.campo` (pieza, objetivo, intensidad o modo; la orden va con la pieza);
+ * si un problema no lo trae, se deduce del motivo. Un bloque de la condición señala «cuándo». `'regla'` si no se puede saber.
  */
 export function campoDeProblema(logica: LogicaVehiculo, idSalida: string, p: ProblemaLogica): string {
   const salida = logica.bloques.find((b) => b.id === idSalida);
+  if (p.bloque === idSalida && p.campo !== undefined) {
+    if (p.campo === 'pieza' || p.campo === 'orden') return 'pieza';
+    if (p.campo === 'objetivo' || p.campo === 'intensidad' || p.campo === 'modo') return p.campo;
+  }
   if (p.bloque === idSalida) {
     const m = p.motivo.toLowerCase();
     if (/pieza|actuador|recibe órdenes|ya no está|catálogo|no recibe/.test(m)) return 'pieza';

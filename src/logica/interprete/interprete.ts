@@ -7,7 +7,7 @@ import type { Uid } from '../../contratos/comunes';
 import type { AccionesEntrada, BotonEntrada } from '../../contratos/entrada';
 import { BOTONES_GRUPO } from '../../contratos/entrada';
 import type { Telemetria } from '../../contratos/fisica';
-import type { BloqueLogica, BuscarDef, EstadoLogica, LecturaEstado, LogicaVehiculo, MandoEstado, ProblemaLogica, SalidaEstado, UnidadLogica } from '../../contratos/logica';
+import type { BloqueLogica, BuscarDef, EstadoLogica, InternoEstado, LecturaEstado, LogicaVehiculo, MandoEstado, ProblemaLogica, SalidaEstado, UnidadLogica } from '../../contratos/logica';
 import { esSalida, salidasEjecutables, TOLERANCIA_IGUAL, TOPE_BLOQUES_POR_PASO, UNIDAD_DE_SENSOR, unidadLogicaDeActuador, validarLogica } from '../../contratos/logica';
 import { normalizarNombre } from '../../contratos/nombres';
 import type { OrdenPieza } from '../../contratos/ordenes';
@@ -571,7 +571,33 @@ export class InterpreteLogica {
       if (motivo !== undefined) l.motivo = motivo;
       lecturas.push(l);
     }
-    return { paso: this.paso, modo: this.modo, salidas, lecturas, cortada, bloquesEvaluados: evaluadas.length, mandos };
+    const internos: InternoEstado[] = [];
+    for (const i of evaluadas) {
+      const b = this.bloques[i]!.b;
+      if (b.tipo !== 'umbral' && b.tipo !== 'temporizador' && b.tipo !== 'rampa') continue;
+      // `est` ya es lo que quedó de este paso (se intercambió con `sig` en `avanzar`).
+      const o = i * LUGARES;
+      const dato = this.val[i]!;
+      const n: InternoEstado = { bloque: b.id, tipo: b.tipo, valor: Number.isNaN(dato) ? null : dato, unidad: b.tipo === 'rampa' ? this.unidadSenal(i) : '' };
+      if (b.tipo === 'temporizador' && n.valor !== null && this.est[o + 1]! > 0) {
+        const retardo = this.est[o]! === 1 ? b.parametros.retardoApagadoS : b.parametros.retardoEncendidoS;
+        n.faltaS = Math.max(0, retardo - this.est[o + 1]!);
+      }
+      if (b.tipo === 'rampa' && this.est[o + 3]! === 1) n.haciaValor = this.est[o + 1]!;
+      internos.push(n);
+    }
+    return { paso: this.paso, modo: this.modo, salidas, lecturas, cortada, bloquesEvaluados: evaluadas.length, mandos, internos };
+  }
+
+  /** La unidad del número que sale del bloque `i` (sensor, número, rampa o elegir), siguiendo sus entradas; `''` si no se sabe. */
+  private unidadSenal(i: number, hondo = 0): UnidadLogica {
+    const c = this.bloques[i];
+    if (!c || hondo > 64) return '';
+    const b = c.b;
+    if (b.tipo === 'sensor') return this.unidadDe(b);
+    if (b.tipo === 'numero') return b.parametros.unidad;
+    const j = b.tipo === 'rampa' ? c.ent[0] : b.tipo === 'elegir' ? (c.ent[1]! >= 0 ? c.ent[1] : c.ent[2]) : -1;
+    return j !== undefined && j >= 0 ? this.unidadSenal(j, hondo + 1) : '';
   }
 
   private unidadDe(b: Extract<BloqueLogica, { tipo: 'sensor' }>): UnidadLogica {
@@ -585,7 +611,7 @@ export class InterpreteLogica {
   }
 
   private estadoVacio(): EstadoLogica {
-    return { paso: 0, modo: this.modo, salidas: [], lecturas: [], cortada: false, bloquesEvaluados: 0, mandos: [] };
+    return { paso: 0, modo: this.modo, salidas: [], lecturas: [], cortada: false, bloquesEvaluados: 0, mandos: [], internos: [] };
   }
 
   /** Las salidas de la lógica que no corren (con su problema): para el monitor. */
