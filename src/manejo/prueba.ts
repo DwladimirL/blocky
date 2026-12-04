@@ -17,7 +17,7 @@ import { InterpreteLogica } from '../logica/interprete';
 import { condicionesEn } from '../mundo/escenarios';
 import type { Escena } from '../render/escena';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cifrasEstimadasHUD } from './cifras-hud';
+import { cifrasBancoHUD, cifrasEstimadasHUD } from './cifras-hud';
 import { cifrasCohete } from '../stats/cohete';
 import { MandoActuadores } from './actuadores';
 import { generarOrdenes } from './ordenes';
@@ -189,6 +189,15 @@ export class SesionPrueba {
    * Un cohete cambia las dos estimadas por su altitud medida, el tiempo de empuje y la altitud máxima estimada.
    */
   cifrasHUD(fps: number): Cifra[] {
+    // En el banco (D-44) el vehículo está anclado: la velocidad es 0 y frenado y giro de carro no dicen nada; se muestra lo que mide la mesa.
+    if (this.escenario.banco) {
+      return [
+        { nombre: 'Energía', valor: this.balance.cargaTotalWh, unidad: 'Wh', estimada: false, decimales: 1, queLaMueve: 'Baja mientras los motores y actuadores trabajan; sube con más capacidad de batería.' },
+        ...this.cifrasCombustible(),
+        ...cifrasBancoHUD(this.telemetria.ejesBanco),
+        { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },
+      ];
+    }
     if (this.esCohete) {
       return [
         { nombre: 'Altitud', valor: this.telemetria.altitudM, unidad: 'm', estimada: false, decimales: 0, queLaMueve: 'Sube mientras el empuje venza al peso; baja al quedarse sin energía.' },
