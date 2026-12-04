@@ -36,6 +36,19 @@ describe('líneas por actuador', () => {
     expect(llego).toContain('data-llego="true"');
   });
 
+  it('BL-MEC: una bisagra en giro continuo dice «girando · N rpm», no «→ objetivo · en camino»', () => {
+    const g = puertaCon({ giro: { rpm: 15 } });
+    const html = htmlMecanismos(seguidor(g).leer({ actuadores: [estado({ posicion: 400, objetivo: 400, velocidad: 90, esfuerzo: 20 })] }, 0));
+    expect(html).toContain('girando');
+    expect(html).toContain('bl-cifra__unidad">rpm<');
+    expect(html).toContain('>15<');
+    expect(html).not.toContain('en camino');
+    expect(html).not.toContain('→');
+    const quieta = htmlMecanismos(seguidor(g).leer({ actuadores: [estado({ posicion: 400, objetivo: 400, velocidad: 0, llego: true })] }, 0));
+    expect(quieta).toContain('quieta');
+    expect(quieta).toContain('data-giro="false"');
+  });
+
   it('un pistón se lee en m con dos decimales', () => {
     const g = puerta();
     g.piezas.push({ uid: 'p9', tipo: 'piston', posicion: [1, 1, 1], rotacion: [0, 0, 0], enGrilla: true, actuador: { grupo: 2, modo: 'mantener', reposo: 0, activo: 0.5 } });
