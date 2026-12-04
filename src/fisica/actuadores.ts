@@ -67,10 +67,17 @@ export interface EntradaActuador {
   esfuerzoMax: number;
   /** °/s en la bisagra, m/s en el pistón. */
   velocidadMax: number;
+  /**
+   * BL-MEC: solo la bisagra con motor en giro continuo. rpm con signo (el sentido); sin topes de recorrido. Con la orden `actuador` en intensidad ≠ 0 gira a esas rpm
+   * (sin pasar de `velocidadMax`); en 0, se para y sostiene donde quedó.
+   */
+  giroRpm?: number;
 }
 
 interface Actuador extends EntradaActuador {
   esBisagra: boolean;
+  /** BL-MEC: giro continuo (sin topes), con el sentido de sus rpm (1 o −1). 0 si va de reposo a activo como siempre. */
+  sentidoGiro: number;
   /** Recorrido y velocidad en la unidad interna (radianes o m). */
   minI: number;
   maxI: number;
@@ -89,6 +96,8 @@ interface Actuador extends EntradaActuador {
   integral: number;
   /** false hasta el primer paso: sin orden, el actuador sostiene la posición con que nació. */
   iniciado: boolean;
+  /** BL-MEC: si en el paso anterior estaba girando (al pararse, sostiene donde quedó). */
+  girabaAntes: boolean;
   esfuerzo: number;
   pedido: number;
   avisoFuerza: boolean;
@@ -120,14 +129,17 @@ export class Actuadores {
       const datos = esBisagra ? RAPIER.JointData.revolute(v(e.ancla), v(e.ancla), v(eje)) : RAPIER.JointData.prismatic(v(e.ancla), v(e.ancla), v(eje));
       const junta = mundo.createImpulseJoint(datos, e.padre, e.hijo, true);
       const k = esBisagra ? RAD : 1;
-      (junta as RAPIER.UnitImpulseJoint).setLimits(e.recorrido[0] * k, e.recorrido[1] * k);
+      const continuo = esBisagra && e.giroRpm !== undefined && e.giroRpm !== 0;
+      if (!continuo) (junta as RAPIER.UnitImpulseJoint).setLimits(e.recorrido[0] * k, e.recorrido[1] * k);
       this.items.push({
         ...e,
         eje,
         esBisagra,
+        sentidoGiro: continuo ? Math.sign(e.giroRpm!) : 0,
         minI: e.recorrido[0] * k,
         maxI: e.recorrido[1] * k,
-        velMaxI: e.velocidadMax * k,
+        // En giro continuo la velocidad es la de sus rpm (6 °/s por rpm), sin pasar de la de la pieza.
+        velMaxI: (continuo ? Math.min(e.velocidadMax, Math.abs(e.giroRpm!) * 6) : e.velocidadMax) * k,
         junta,
         carga: new Set([e.hijo.handle]),
         cuerpoCarga: [e.hijo],
@@ -137,6 +149,7 @@ export class Actuadores {
         posBloqueoI: null,
         integral: 0,
         iniciado: false,
+        girabaAntes: false,
         esfuerzo: 0,
         pedido: 0,
         avisoFuerza: false,
@@ -206,8 +219,13 @@ export class Actuadores {
       const vel = a.iniciado ? (pos - a.posI) / dt : 0;
       a.posI = pos;
 
-      // Objetivo: el pedido, dentro del recorrido (si se pasa, se recorta y se avisa); sin orden, donde está.
-      if (orden?.objetivo !== undefined && Number.isFinite(orden.objetivo)) {
+      // BL-MEC, giro continuo: con la orden encendida gira a sus rpm; apagada, el objetivo es donde está y la sostiene ahí.
+      const girando = a.sentidoGiro !== 0 && (orden?.intensidad ?? 0) !== 0;
+      if (a.sentidoGiro !== 0) {
+        if (girando || !a.iniciado || a.girabaAntes) a.objetivoI = pos;
+        a.girabaAntes = girando;
+        a.avisoRecorte = false;
+      } else if (orden?.objetivo !== undefined && Number.isFinite(orden.objetivo)) {
         const k = a.esBisagra ? RAD : 1;
         const pedido = orden.objetivo * k;
         a.objetivoI = limitar(pedido, a.minI, a.maxI);
@@ -220,7 +238,7 @@ export class Actuadores {
 
       // Energía: sin nada, el actuador se queda donde estaba; con una parte, se mueve más despacio (la misma fuerza con menos potencia).
       const tol = (a.esBisagra ? TOLERANCIA_GRADOS * RAD : TOLERANCIA_M);
-      const queMoverse = Math.abs(a.objetivoI - pos) > tol;
+      const queMoverse = girando || Math.abs(a.objetivoI - pos) > tol;
       const fraccion = reparto.fracciones[a.uid] ?? 1;
       const sinEnergia = queMoverse && fraccion <= 0;
       this.aviso(a, 'avisoEnergia', sinEnergia, 'actuador-sin-energia');
@@ -251,7 +269,7 @@ export class Actuadores {
       // Sin esto, un brazo con inercia llega rápido, no frena a tiempo y se pasa de largo.
       const sobra = Math.max(FRACCION_FRENO_MIN * a.esfuerzoMax, a.esfuerzoMax - a.pedido);
       const frenado = invFreno > 0 ? Math.sqrt(2 * FRACCION_FRENO * sobra * invFreno * Math.abs(error)) : velMax;
-      const quiere = Math.sign(error) * Math.min(GANANCIA_POSICION_S * Math.abs(error), velMax, frenado);
+      const quiere = girando && !sinEnergia ? a.sentidoGiro * velMax : Math.sign(error) * Math.min(GANANCIA_POSICION_S * Math.abs(error), velMax, frenado);
       const dinamico = invEfectiva > 0 ? (RELAJACION * (quiere - vel)) / (invEfectiva * dt) : 0;
       const bruto = a.integral + dinamico;
       const aplicado = limitar(bruto, -a.esfuerzoMax, a.esfuerzoMax);

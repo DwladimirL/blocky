@@ -35,7 +35,7 @@ import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMateri
 import type { EjeGiro } from './giro';
 import { EJES_GIRO, girarPieza, sumarGiro } from './giro';
 import { candidataLibre } from './libre';
-import { cambiarActuador, configuracionInicial, decimalesDeActuador, filasDeActuador, grafoConActuador, mismaConfiguracion, pasoDeActuador, tambienMueve, unidadPosicion, type CampoPosicion } from './actuador';
+import { cambiarActuador, configuracionInicial, decimalesDeActuador, filasDeActuador, grafoConActuador, mismaConfiguracion, pasoDeActuador, rpmMaxDeActuador, tambienMueve, unidadPosicion, type CambioActuador, type CampoPosicion } from './actuador';
 import type { ConfiguracionActuador, ConfiguracionRueda } from '../contratos/vehiculo';
 import { configuracionDeActuador } from '../stats/mecanismo';
 import { nombrePieza } from '../contratos/nombres';
@@ -45,14 +45,16 @@ import { EditorLogica } from '../ui/logica/editor-logica';
 import { fijarContextoLogica } from '../ui/logica/contexto-logica';
 import { unidadLogicaDeActuador } from '../contratos/logica';
 import { nombresDePiezas } from '../contratos/nombres';
+import { HerramientaUnir } from './herramienta-unir';
+import { PanelUnir } from '../ui/panel-unir';
 import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
 import { BOTONES_VISTA } from '../contratos/entrada';
 import type { IdVista } from '../render/vistas-taller';
 import { cajaPieza, cajaVehiculo } from '../vehiculo/geometria';
 
-/** `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. */
-export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | null;
+/** `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. `unir` (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas. */
+export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | null;
 
 export interface VistaPrevia {
   titulo: string;
@@ -102,6 +104,9 @@ export class Taller {
   private ultimoApunte: { impacto: { pieza: Uid; punto: Vector3; normal: Vector3 } | null; suelo: Vector3 | null } | null = null;
   private readonly panel: PanelForma;
   private readonly panelEsc: PanelEsculpir;
+  // — unir (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas —
+  private readonly unirH = new HerramientaUnir();
+  private readonly panelUnir: PanelUnir;
   private readonly panelMotor: PanelMotor;
   private readonly editorLogica: EditorLogica;
   /** Quien espera el próximo toque sobre una pieza (el editor de lógica, al elegir la salida de una regla), o null. */
@@ -166,6 +171,14 @@ export class Taller {
     contenedor.addEventListener('pointermove', (e) => this.alMoverControl(e as PointerEvent), true);
     contenedor.addEventListener('pointerup', (e) => this.alSubirControl(e as PointerEvent), true);
     contenedor.addEventListener('pointercancel', (e) => this.alCancelarControl(e as PointerEvent), true);
+    this.panelUnir = new PanelUnir(escena.lienzo.parentElement ?? document.body, {
+      fijarTipo: (t) => (this.unirH.fijarTipo(t), this.sincronizarUnir()),
+      fijarEje: (e) => (this.unirH.fijarEje(e), this.sincronizarUnir()),
+      empujarRecorrido: (extremo, sentido) => (this.unirH.empujarRecorrido(extremo, sentido), this.sincronizarUnir()),
+      unir: () => this.confirmarUnir(),
+      quitar: () => this.quitarUnion(),
+      deNuevo: () => (this.unirH.reiniciar(), this.sincronizarUnir()),
+    });
     this.panelEsc = new PanelEsculpir(escena.lienzo.parentElement ?? document.body, {
       elegirPaso: (p) => ((this.paso = p), this.sincronizarPanel()),
       alternarSumar: () => ((this.modoSumar = !this.modoSumar), this.sincronizarPanel()),
@@ -203,6 +216,7 @@ export class Taller {
       fijarModo: (modo) => this.aplicarActuador({ modo }),
       previsualizarPosicion: (campo, valor) => this.previsualizarPosicion(campo, valor),
       aplicarPosicion: (campo, valor) => this.aplicarActuador({ [campo]: valor }),
+      fijarGiro: (rpm) => this.aplicarActuador({ giroRpm: rpm }),
       anclarAlBanco: (si) => this.anclarAlBanco(si),
       previsualizarRueda: (campo, valor) => this.previsualizarRueda(campo, valor),
       aplicarRueda: (campo, valor) => this.aplicarRueda(campo, valor),
@@ -267,6 +281,7 @@ export class Taller {
       this.limpiarCandidata();
       // Al probar el vehículo los paneles de ajustes se cierran (no quedan encima de los controles); `refrescar` los reabre al volver.
       this.panelEsc.actualizar(null);
+      this.panelUnir.actualizar(null);
       this.panelMotor.actualizar({ ...this.estadoAjustar(), abierto: false });
     }
   }
@@ -279,6 +294,7 @@ export class Taller {
     this.seleccion = [];
     this.reiniciarEsculpir();
     this.reiniciarAjustar();
+    this.unirH.reiniciar();
     this.ultimoApunte = null;
     this.limpiarCandidata();
     this.oyentes.alCambiarHerramienta(h);
@@ -356,6 +372,13 @@ export class Taller {
     if (this.pedidoPieza) {
       const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
       this.pedidoPieza(imp?.pieza ?? null);
+      return;
+    }
+    if (this.herramienta?.tipo === 'unir') {
+      // BL-MEC: elegir las piezas y el giro no cambia el vehículo; se aplica con «Unir» o Enter.
+      const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
+      this.unirH.tocar(this.modelo.grafo, this.def, imp);
+      this.sincronizarUnir();
       return;
     }
     if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar') {
@@ -516,6 +539,7 @@ export class Taller {
       return;
     }
     if (h.tipo === 'soldar') return this.soldarSeleccion();
+    if (h.tipo === 'unir') return this.confirmarUnir();
     if (h.tipo === 'forma' || h.tipo === 'esculpir' || h.tipo === 'ajustar') return;
     if (h.tipo === 'quitar') {
       const uid = this.aQuitar;
@@ -832,6 +856,39 @@ export class Taller {
     this.oyentes.alVistaPrevia(v);
   }
 
+  // ——— Unir (BL-MEC) ———
+
+  /** Tiñe las piezas elegidas y pone el panel al día. */
+  private sincronizarUnir(): void {
+    this.seleccion = this.unirH.elegidas;
+    this.refrescar();
+    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null);
+  }
+
+  confirmarUnir(): void {
+    const tipo = this.unirH.tipo;
+    const r = this.unirH.confirmar(this.modelo.grafo, this.def);
+    if (!r.ok) {
+      this.oyentes.alAviso(`No se puede unir: ${r.motivo}.`);
+      return;
+    }
+    this.modelo.aplicarCambio(r.grafo);
+    const nombre = { fija: 'fija', bisagra: 'bisagra', corredera: 'corredera', rotula: 'rótula' }[tipo];
+    this.oyentes.alAviso(`${r.cambiada ? 'Unión cambiada a' : 'Unidas con'} ${nombre}. Se mueve en el banco (Probar en ?escenario=banco).${r.notas.length ? ` ${r.notas.join(' ')}` : ''}`);
+    this.sincronizarUnir();
+  }
+
+  quitarUnion(): void {
+    const r = this.unirH.quitar(this.modelo.grafo);
+    if (!r.ok) {
+      this.oyentes.alAviso(`No se puede quitar: ${r.motivo}.`);
+      return;
+    }
+    this.modelo.aplicarCambio(r.grafo);
+    this.oyentes.alAviso('Unión quitada. Si una pieza quedó suelta, se ve transparente.');
+    this.sincronizarUnir();
+  }
+
   soldarSeleccion(): void {
     const r = soldar(this.modelo.grafo, this.def, this.seleccion);
     if (!r.ok) {
@@ -911,6 +968,7 @@ export class Taller {
     }
     this.panel.actualizar(estado);
     this.panelEsc.actualizar(h === 'esculpir' ? this.estadoEsculpir() : null);
+    this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null);
     this.panelMotor.actualizar(this.estadoAjustar());
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
@@ -1033,6 +1091,8 @@ export class Taller {
         activo: config.activo,
         tambienMueve: tambienMueve(this.modelo.vista as GrafoVehiculo, this.def, e.p, config),
         notas: [],
+        // BL-MEC: la bisagra con motor puede girar sin tope (para una manivela).
+        ...(rpmMaxDeActuador(d.actuador) > 0 ? { giro: { rpm: config.giro?.rpm ?? null, rpmMax: rpmMaxDeActuador(d.actuador) } } : {}),
       };
     }
     if (tipo === 'rueda' && esRuedaAjustable(d)) {
@@ -1067,7 +1127,7 @@ export class Taller {
   }
 
   /** Aplica un cambio de grupo, modo, reposo o activo como UN paso de deshacer. Un valor fuera del recorrido se recorta y se avisa. */
-  private aplicarActuador(cambio: { grupo?: number | null; modo?: 'alternar' | 'mantener'; reposo?: number; activo?: number }): void {
+  private aplicarActuador(cambio: CambioActuador): void {
     const e = this.piezaElegida();
     this.previaActuador = null;
     if (!e?.d?.actuador) return this.sincronizarPanel();

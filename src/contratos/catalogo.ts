@@ -24,7 +24,20 @@ export type CategoriaPieza =
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
 
-export type TipoUnion = 'fija' | 'bisagra';
+/**
+ * Cómo se unen dos piezas. `fija`: un solo cuerpo. `bisagra`: giran sobre un eje (unión revoluta). BL-MEC (campos añadidos): `corredera`, se deslizan a lo largo
+ * de un eje dentro de un recorrido (unión prismática, guía lineal); `rotula`, giran libres alrededor de un punto (unión esférica). Ninguna lleva motor: lo da un actuador.
+ */
+export type TipoUnion = 'fija' | 'bisagra' | 'corredera' | 'rotula';
+
+/** Las uniones móviles que se arman a mano con la herramienta «Unir» (BL-MEC). Un punto que admite `bisagra` admite también estas. */
+export const UNIONES_LIBRES: readonly TipoUnion[] = ['bisagra', 'corredera', 'rotula'];
+
+/** ¿Admite este punto ese tipo de unión? `corredera` y `rotula` entran donde entra `bisagra` (BL-MEC: no hace falta tocar el catálogo). */
+export function admiteUnion(tipos: readonly TipoUnion[], tipo: TipoUnion): boolean {
+  if (tipos.includes(tipo)) return true;
+  return (tipo === 'corredera' || tipo === 'rotula') && tipos.includes('bisagra');
+}
 
 /** Forma del collider en el marco local de la pieza, con escala 1. Los cilindros van a lo largo del eje dado. */
 export type FormaCollider =
@@ -219,6 +232,18 @@ export interface RangosRueda {
   anchoM: [number, number];
 }
 
+/**
+ * Agujeros de una pieza de armar con agujeros (BL-MEC): una fila de agujeros cada `pasoM` a lo largo de `a lo largo`, centrada, que crece con el largo de la pieza.
+ * Cada agujero es un punto de anclaje de «Unir»: tocar cerca de uno pega ahí el giro de la unión, con su eje en `eje`. No cambian los puntos de unión de fábrica.
+ */
+export interface AgujerosPieza {
+  pasoM: number;
+  aLoLargo: 'x' | 'y' | 'z';
+  /** Eje del agujero (por donde pasa un eje o un pasador), en el marco de la pieza. */
+  eje: 'x' | 'y' | 'z';
+  radioM: number;
+}
+
 export interface DefinicionPieza {
   id: string;
   nombre: string;
@@ -247,6 +272,8 @@ export interface DefinicionPieza {
   camara?: CamaraPieza;
   /** Solo ruedas cuyo radio y ancho se ajustan (D-43). Si falta, la rueda tiene la medida de su collider. */
   rangosRueda?: RangosRueda;
+  /** Solo piezas de armar con agujeros con agujeros (BL-MEC, campo añadido, opcional). */
+  agujeros?: AgujerosPieza;
 }
 
 export interface CatalogoPiezas {
@@ -286,6 +313,9 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
   }
   if (p.categoria === 'mecanismo' && !p.actuador) errores.push('un mecanismo necesita su `actuador`');
   if (p.actuador) for (const e of erroresDeActuador(p.actuador)) errores.push(e);
+  if (p.agujeros && !(p.agujeros.pasoM > 0 && p.agujeros.radioM > 0 && p.agujeros.radioM < p.agujeros.pasoM / 2 && p.agujeros.aLoLargo !== p.agujeros.eje)) {
+    errores.push('los agujeros necesitan paso y radio positivos (radio menor que medio paso) y un eje distinto de la fila');
+  }
   if (p.categoria === 'camara' && !p.camara) errores.push('una pieza cámara necesita su `camara` (campo de visión)');
   if (p.camara && !(Number.isFinite(p.camara.campoVisionGrados) && p.camara.campoVisionGrados >= 10 && p.camara.campoVisionGrados <= 150)) {
     errores.push('el campo de visión de la cámara no está entre 10° y 150°');

@@ -1,0 +1,5 @@
+/* BL-MEC: panel «Unir». Sobre la tarjeta del panel de forma; solo marca la opción elegida (tipo y eje) y deja pasar los botones a otra línea. */
+.bl-unir .bl-forma__ejes { flex-wrap: wrap; }
+.bl-unir [role="radio"][aria-checked="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
+.bl-unir .bl-forma__linea-texto { margin: 0 0 var(--space-1); font-size: 13px; line-height: 18px; }
+.bl-unir .bl-forma__botones { flex-wrap: wrap; margin-top: var(--space-2); }

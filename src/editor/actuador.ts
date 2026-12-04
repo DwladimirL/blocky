@@ -52,6 +52,13 @@ export interface CambioActuador {
   modo?: ConfiguracionActuador['modo'];
   reposo?: number;
   activo?: number;
+  /** BL-MEC, solo la bisagra con motor: rpm del giro continuo (el signo es el sentido); null vuelve a ir de reposo a activo. */
+  giroRpm?: number | null;
+}
+
+/** Lo más rápido que gira una bisagra con motor en giro continuo, en rpm: su velocidad máxima (°/s) ÷ 6. 0 si no es una bisagra con motor. */
+export function rpmMaxDeActuador(a: ActuadorPieza): number {
+  return a.tipo === 'bisagra-motor' ? Math.floor(a.velocidadMax / 6) : 0;
 }
 
 export interface ResultadoActuador {
@@ -77,6 +84,16 @@ export function cambiarActuador(def: DefinicionPieza, pieza: PiezaColocada, camb
     config[campo] = r.valor;
     if (r.recortado) notas.push(`${campo === 'reposo' ? 'Reposo' : 'Activo'} se recortó al recorrido (${a.recorrido[0]} a ${a.recorrido[1]} ${unidadPosicion(a)}).`);
   }
+  if (cambio.giroRpm !== undefined) {
+    const max = rpmMaxDeActuador(a);
+    if (cambio.giroRpm === null || max <= 0) delete config.giro;
+    else {
+      const pedido = Number.isFinite(cambio.giroRpm) ? Math.round(cambio.giroRpm) : max;
+      const rpm = Math.max(-max, Math.min(max, pedido === 0 ? Math.sign(cambio.giroRpm) || 1 : pedido));
+      if (rpm !== pedido) notas.push(`El giro se recortó a ${rpm} rpm (de −${max} a ${max} rpm, sin 0: para pararla, suelta su tecla).`);
+      config.giro = { rpm };
+    }
+  }
   return { config, notas };
 }
 
@@ -96,7 +113,7 @@ export function grafoConActuador(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid,
 
 /** ¿Es lo mismo? (para no dejar un paso de deshacer cuando nada cambia). */
 export function mismaConfiguracion(a: ConfiguracionActuador, b: ConfiguracionActuador): boolean {
-  return a.grupo === b.grupo && a.modo === b.modo && a.reposo === b.reposo && a.activo === b.activo;
+  return a.grupo === b.grupo && a.modo === b.modo && a.reposo === b.reposo && a.activo === b.activo && a.giro?.rpm === b.giro?.rpm;
 }
 
 /** Antes → después del mecanismo: recorrido, esfuerzo máximo y tiempo de despliegue (este baja si reposo y activo están más cerca). */

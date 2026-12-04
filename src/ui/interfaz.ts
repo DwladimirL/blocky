@@ -122,6 +122,7 @@ export class Interfaz {
         <button type="button" class="bl-herramienta" data-herramienta="esculpir" data-prueba="herramienta-esculpir" title="Elige un bloque y dale forma: mueve y suma puntos de control, o ábrele huecos de caja o cilindro"><span aria-hidden="true">◈</span>Esculpir</button>
         <button type="button" class="bl-herramienta" data-herramienta="ajustar" data-prueba="herramienta-ajustar" title="Elige un motor de cilindros para armar sus cilindros, o una pieza para ver y elegir su material (madera, aluminio, acero o fibra)"><span aria-hidden="true">⚒</span>Ajustar</button>
         <button type="button" class="bl-herramienta" data-herramienta="soldar" data-prueba="herramienta-soldar" title="Elige varias piezas unidas y fúndelas en una sola"><span aria-hidden="true">⌁</span>Soldar</button>
+        <button type="button" class="bl-herramienta" data-herramienta="unir" data-prueba="herramienta-unir" title="Une dos piezas ya puestas con bisagra, corredera o rótula: toca donde va el giro y luego la otra pieza"><span aria-hidden="true">⚭</span>Unir</button>
         <span class="bl-paleta__sep"></span>
         <button type="button" class="bl-herramienta" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
         <button type="button" class="bl-herramienta" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y)"><span aria-hidden="true">↷</span>Rehacer</button>
@@ -254,7 +255,7 @@ export class Interfaz {
     const pieza = t.dataset.pieza;
     const herr = t.dataset.herramienta;
     if (pieza) return this.alternar({ tipo: 'pieza', id: pieza }, t);
-    if (herr === 'cable' || herr === 'quitar' || herr === 'forma' || herr === 'esculpir' || herr === 'soldar' || herr === 'ajustar') return this.alternar({ tipo: herr }, t);
+    if (herr === 'cable' || herr === 'quitar' || herr === 'forma' || herr === 'esculpir' || herr === 'soldar' || herr === 'ajustar' || herr === 'unir') return this.alternar({ tipo: herr }, t);
     switch (t.dataset.accion) {
       case 'probar':
         return this.acciones.probar();

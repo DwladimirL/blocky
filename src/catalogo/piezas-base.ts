@@ -237,7 +237,43 @@ const camara: DefinicionPieza = {
 /** Las tres piezas de F4 (D-39, D-42), en el orden en que entran a `CATALOGO_BASE`. */
 export const PIEZAS_F4: DefinicionPieza[] = [bisagraMotor, piston, camara];
 
+// — Piezas de armar con agujeros (BL-MEC): estructura ajustable con agujeros para armar mecanismos con «Unir». —
+
+const viga: DefinicionPieza = {
+  id: 'viga',
+  nombre: 'Viga con agujeros',
+  descripcion: 'Viga de 1 m con un agujero cada 0,2 m. Alárgala con Forma: los agujeros crecen con ella. Con Unir, un agujero es el eje de una bisagra.',
+  categoria: 'estructura',
+  masa: { modo: 'parametrica', densidadKgM3: 600, rangos: { escala: [0.4, 4], densidadKgM3: [50, 8000], ahusado: [0, 0] } },
+  collider: { tipo: 'caja', medidas: [1, 0.2, 0.1] },
+  puntosUnion: puntosDeCaja([1, 0.2, 0.1]),
+  stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 600, unidad: 'kg/m³' }],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'madera',
+  materialesPermitidos: ['madera', 'aluminio', 'acero', 'fibra'],
+  agujeros: { pasoM: 0.2, aLoLargo: 'x', eje: 'z', radioM: 0.04 },
+};
+
+const varilla: DefinicionPieza = {
+  id: 'varilla',
+  nombre: 'Varilla',
+  descripcion: 'Barra de acero de 1 m para pasar por los agujeros: une con bisagra lo que gira sobre ella. Alárgala con Forma.',
+  categoria: 'estructura',
+  masa: { modo: 'parametrica', densidadKgM3: 7850, rangos: { escala: [0.2, 4], densidadKgM3: [50, 8000], ahusado: [0, 0] } },
+  collider: { tipo: 'caja', medidas: [1, 0.06, 0.06] },
+  puntosUnion: puntosDeCaja([1, 0.06, 0.06]),
+  stats: [{ clave: 'densidad', nombre: 'Densidad', valor: 7850, unidad: 'kg/m³' }],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'acero',
+  materialesPermitidos: ['aluminio', 'acero', 'fibra'],
+};
+
+/** Las piezas de armar con agujeros (BL-MEC), en el orden en que entran a `CATALOGO_BASE`. */
+export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla];
+
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,
-  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION, ...PIEZAS_F4],
+  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION, ...PIEZAS_F4, ...PIEZAS_MEC],
 };
