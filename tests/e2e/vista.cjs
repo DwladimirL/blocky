@@ -243,21 +243,11 @@ async function probarDiagnostico(browser, nombre, opciones, tactil, datos) {
   });
   afirmar((await marcas()).length === m1.length, 'al reconstruir el taller las marcas siguen');
 
-  // — Prueba: en vivo —
+  // — Prueba —: desde el cierre de la tanda 3, `src/main.ts` calcula el diagnóstico en vivo cada 100 ms (`diagnosticarPrueba`) y pisa el que se inyecta
+  // por el evento; el en vivo con un causante real lo cubre tests/e2e/cierre-t3.cjs. Aquí se comprueba que al entrar a probar el aviso del taller se limpia.
   await kit.tocar('[data-prueba="probar"]');
   await esperar(900);
-  await inyectar(d);
-  await esperar(300);
-  afirmar((await aviso.getAttribute('data-estimado')) === null, 'en la prueba el aviso ya no es estimado (en vivo)');
-  const enPrueba = await page.evaluate((u) => {
-    const e = window.__blocky.escena.piezasManejo.get(u);
-    return e ? { insignia: e.malla.children.some((h) => h.userData.insignia), color: e.malla.material.color.getHexString() } : null;
-  }, uidCausa);
-  afirmar(!!enPrueba && enPrueba.insignia, `en la prueba la pieza causante (${uidCausa}) también lleva la insignia y su color (#${enPrueba?.color})`);
-  await kit.captura('02-prueba-en-vivo');
-  await inyectar(null);
-  await esperar(250);
-  afirmar((await marcas()).length === 0 && !(await aviso.isVisible()), 'sin diagnóstico no hay marcas ni aviso');
+  afirmar((await marcas()).length === 0 && !(await aviso.isVisible()), 'al entrar a probar, sin causante real, no quedan marcas ni aviso del taller (lo calcula main.ts)');
   await ctx.close();
 }
 

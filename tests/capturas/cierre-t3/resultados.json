@@ -1,0 +1,27 @@
+{
+  "resultados": {
+    "laptop": {
+      "bandaTaller": "Falta fuerza: necesitas 838 N·m, tienes 531 N·m en las ruedas (≈ 158 %)",
+      "prueba": {
+        "causante": "motor-a",
+        "recurso": "par",
+        "pedidoNm": 821,
+        "disponibleNm": 531,
+        "inclinacion": 13.7
+      },
+      "bandaPrueba": "Falta fuerza: necesitas 822 N·m, tienes 531 N·m en las ruedas (155 %)"
+    },
+    "telefono": {
+      "bandaTaller": "Falta fuerza: necesitas 838 N·m, tienes 531 N·m en las ruedas (≈ 158 %)",
+      "prueba": {
+        "causante": "motor-a",
+        "recurso": "par",
+        "pedidoNm": 821,
+        "disponibleNm": 531,
+        "inclinacion": 13.7
+      },
+      "bandaPrueba": "Falta fuerza: necesitas 822 N·m, tienes 531 N·m en las ruedas (155 %)"
+    }
+  },
+  "errores": []
+}
