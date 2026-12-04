@@ -1,0 +1,148 @@
+// Nodo `diagnostico-fallas` (MAPA.md, D-36): el aviso «Falta fuerza». Cuando el motor no alcanza para subir una cuesta, dice cuánto par
+// pide la cuesta en las ruedas motrices y cuánto da el tren motriz, para que el jugador sepa qué cambiar. Puro (sin Rapier ni DOM).
+// Si no se puede calcular lo que falta (sin pendiente medible, sin ruedas motrices), no inventa una cifra: «—» con su motivo (RD-10).
+import type { HojaStats } from '../contratos/stats';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { COEF_RODADURA } from '../fisica/constantes';
+import { aporteTren } from '../stats/tren';
+import { GRAVEDAD_REF } from '../vehiculo/geometria';
+import type { BuscarDef } from '../vehiculo/geometria';
+
+/**
+ * Un recurso que no alcanza: lo que se pide y lo que hay, en la misma unidad. F4 lo sube a contrato tal cual (`D-45`: el mayor déficit
+ * entre lo pedido y lo disponible es el causante principal cuando ninguna pieza pasa su capacidad).
+ */
+export interface DeficitRecurso {
+  recurso: 'par';
+  pedido: number;
+  disponible: number;
+  unidad: 'N·m';
+}
+
+/** Acelerador desde el que se considera que el jugador pide todo (fracción de 0 a 1). */
+export const ACELERADOR_A_FONDO = 0.9;
+/** Bajo esta inclinación no hay cuesta que medir, en grados. */
+export const CUESTA_MIN_GRADOS = 3;
+/** Bajo esta velocidad el vehículo está detenido en la cuesta, en km/h. */
+export const VELOCIDAD_DETENIDO_KMH = 2;
+/** Tiempo seguido detenido (o cayendo hacia atrás) a fondo antes de que salga el aviso, en ms. */
+export const ESPERA_AVISO_MS = 1000;
+/**
+ * Velocidad vertical, en m/s, bajo la cual el vehículo no está ganando altura. Un camión que sube despacio pero sube supera esta cifra;
+ * uno detenido la ronda y uno que cae hacia atrás está muy por debajo.
+ */
+export const SUBE_MIN_MS = 0.05;
+
+/**
+ * El par que pide una cuesta en las ruedas motrices, sumado entre todas, en N·m: peso por la componente de la pendiente más la resistencia
+ * a la rodadura, por el radio de la rueda: `m · g · (sen θ + Crr · cos θ) · r`. Crr es `COEF_RODADURA` de la física (0,015), la misma
+ * que usa la simulación en cada neumático, así que la cifra y la cuesta salen de la misma fórmula.
+ */
+export function parPedidoCuestaNm(masaKg: number, radioM: number, inclinacionGrados: number, crr = COEF_RODADURA, g = GRAVEDAD_REF): number {
+  const a = (inclinacionGrados * Math.PI) / 180;
+  return masaKg * g * (Math.sin(a) + crr * Math.cos(a)) * radioM;
+}
+
+/** Lo que el cálculo necesita del vehículo: sale de la hoja de stats y del tren motriz, una vez al entrar a la prueba. */
+export interface DatosCuesta {
+  /** Masa total en kg, o null si no se puede calcular. */
+  masaKg: number | null;
+  /** Radio de la rueda motriz más chica, en m, o null si no hay ruedas motrices. */
+  radioM: number | null;
+  /** Par en las ruedas motrices, sumado (`parRueda` de la hoja), o null con su motivo. */
+  parRuedaNm: number | null;
+  /** Por qué no hay par en las ruedas (lo da la hoja), si no lo hay. */
+  motivoPar?: string;
+  ruedasMotrices: number;
+}
+
+/** Los datos del vehículo para el cálculo, leídos de lo que exportan `src/stats/` (hoja y tren motriz). */
+export function datosCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: Pick<HojaStats, 'masa' | 'parRueda'>): DatosCuesta {
+  const tren = aporteTren(grafo, def);
+  const masa = hoja.masa.valor;
+  const par = hoja.parRueda.valor;
+  return {
+    masaKg: masa !== null && Number.isFinite(masa) && masa > 0 ? masa : null,
+    radioM: tren.radioM !== null && tren.radioM > 0 ? tren.radioM : null,
+    parRuedaNm: par !== null && Number.isFinite(par) ? par : null,
+    ...(par === null && hoja.parRueda.motivo ? { motivoPar: hoja.parRueda.motivo } : {}),
+    ruedasMotrices: tren.ruedasMotrices,
+  };
+}
+
+/** El resultado del cálculo: un déficit con su cifra, «—» con su motivo, o que el par alcanza. */
+export type ResultadoFaltaFuerza = { tipo: 'deficit'; deficit: DeficitRecurso } | { tipo: 'sin-cifra'; motivo: string } | { tipo: 'alcanza'; deficit: DeficitRecurso };
+
+/**
+ * Cuánto par falta para subir esta cuesta. «Sin cifra» cuando no se puede calcular (sin pendiente medible, sin ruedas motrices, sin masa):
+ * el HUD dice «—» con el motivo, nunca un número inventado.
+ */
+export function calcularFaltaFuerza(d: DatosCuesta, inclinacionGrados: number | null | undefined): ResultadoFaltaFuerza {
+  if (inclinacionGrados === null || inclinacionGrados === undefined || !Number.isFinite(inclinacionGrados) || inclinacionGrados <= CUESTA_MIN_GRADOS)
+    return { tipo: 'sin-cifra', motivo: 'sin pendiente medible' };
+  if (d.ruedasMotrices === 0 || d.radioM === null) return { tipo: 'sin-cifra', motivo: 'no hay ruedas motrices' };
+  if (d.masaKg === null) return { tipo: 'sin-cifra', motivo: 'no se puede calcular la masa' };
+  if (d.parRuedaNm === null) return { tipo: 'sin-cifra', motivo: d.motivoPar ?? 'no se puede calcular el par en las ruedas' };
+  const deficit: DeficitRecurso = { recurso: 'par', pedido: parPedidoCuestaNm(d.masaKg, d.radioM, inclinacionGrados), disponible: d.parRuedaNm, unidad: 'N·m' };
+  return deficit.pedido > deficit.disponible ? { tipo: 'deficit', deficit } : { tipo: 'alcanza', deficit };
+}
+
+/** Una lectura para el detector: lo que el jugador pide y lo que hace el vehículo. */
+export interface LecturaFaltaFuerza {
+  /** Fracción del acelerador (eje `acelerar` de la entrada), de -1 a 1. */
+  acelerador: number;
+  inclinacionGrados: number;
+  velocidadKmh: number;
+  /** Velocidad vertical en m/s (positiva al subir). */
+  velocidadVerticalMs: number;
+  ahoraMs: number;
+}
+
+/** El aviso «Falta fuerza» listo para el HUD. Con `deficit` lleva las dos cifras; sin él, `motivo` dice por qué no hay cifra. */
+export interface AvisoFaltaFuerza {
+  tipo: 'falta-fuerza';
+  titulo: 'Falta fuerza';
+  deficit: DeficitRecurso | null;
+  motivo?: string;
+  queLoMueve: string;
+}
+
+export const QUE_MUEVE_FALTA_FUERZA =
+  'Sube con la pendiente y la masa del vehículo, y con ruedas más grandes; baja con más motores, más cilindrada o una caja de cambios de más relación. Pon en las ruedas motrices el par que pide y sube.';
+
+/**
+ * Cuándo sale el aviso (D-36): acelerador a fondo (≥ 0,9), en una cuesta de más de 3°, sin avanzar — bajo 2 km/h sin ganar altura, o cayendo
+ * hacia atrás — durante más de 1 s seguido. Se va en cuanto el vehículo avanza (gana altura) o el jugador suelta el acelerador.
+ */
+export class DetectorFaltaFuerza {
+  private desdeMs: number | null = null;
+
+  constructor(private readonly datos: DatosCuesta) {}
+
+  /** ¿El vehículo está atascado en la cuesta en esta lectura? */
+  static atascado(l: Omit<LecturaFaltaFuerza, 'ahoraMs'>): boolean {
+    if (!(l.acelerador >= ACELERADOR_A_FONDO) || !(l.inclinacionGrados > CUESTA_MIN_GRADOS)) return false;
+    const cae = l.velocidadVerticalMs < -SUBE_MIN_MS;
+    const detenido = l.velocidadKmh < VELOCIDAD_DETENIDO_KMH && l.velocidadVerticalMs <= SUBE_MIN_MS;
+    return cae || detenido;
+  }
+
+  leer(l: LecturaFaltaFuerza): AvisoFaltaFuerza | null {
+    if (!DetectorFaltaFuerza.atascado(l)) {
+      this.desdeMs = null;
+      return null;
+    }
+    this.desdeMs ??= l.ahoraMs;
+    if (l.ahoraMs - this.desdeMs <= ESPERA_AVISO_MS) return null;
+    const r = calcularFaltaFuerza(this.datos, l.inclinacionGrados);
+    // Si el par alcanza y aun así no avanza, la causa es otra (agarre, capacidad): la dicen «Rueda patina» o «Motor ahogado», no este aviso.
+    if (r.tipo === 'alcanza') return null;
+    return r.tipo === 'deficit'
+      ? { tipo: 'falta-fuerza', titulo: 'Falta fuerza', deficit: r.deficit, queLoMueve: QUE_MUEVE_FALTA_FUERZA }
+      : { tipo: 'falta-fuerza', titulo: 'Falta fuerza', deficit: null, motivo: r.motivo, queLoMueve: QUE_MUEVE_FALTA_FUERZA };
+  }
+
+  reiniciar(): void {
+    this.desdeMs = null;
+  }
+}

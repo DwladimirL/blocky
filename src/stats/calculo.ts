@@ -6,13 +6,15 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { esMotorCilindros } from '../energia/combustible';
 import { consumidoresConFuente } from '../energia/red';
 import { areaFrontalM2, COEF_ARRASTRE, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
-import { centroDePieza, parametrosDeRueda } from '../fisica/ruedas';
+import { centroDePieza, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, GRAVEDAD_REF, masaKg } from '../vehiculo/geometria';
+import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import { cifrasCarro } from './carro';
 import { cifrasCohete, empujeEfectivoN } from './cohete';
 import type { ClaveMotor } from './motor';
 import { cifrasMotor } from './motor';
+import type { ClaveMecanismo } from './mecanismo';
+import { cifrasHojaMecanismo } from './mecanismo';
 import type { ClaveTren } from './tren';
 import { aporteTren, CLAVES_TREN, cifrasTren, velocidadConParTopeMs } from './tren';
 
@@ -27,8 +29,8 @@ interface Plantilla {
   decimales: number;
 }
 
-/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro` las dos del cohete (`tiempoEmpuje`, `altitudMax`) de `./cohete` las siete del motor de cilindros de `./motor` y las dos del tren motriz de `./tren`: no tienen plantilla aquí. */
-type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro' | 'tiempoEmpuje' | 'altitudMax' | ClaveMotor | ClaveTren>;
+/** Las dos cifras del carro (`distanciaFrenado`, `radioGiro`) salen de `./carro` las dos del cohete (`tiempoEmpuje`, `altitudMax`) de `./cohete` las siete del motor de cilindros de `./motor`, las dos del tren motriz de `./tren` y las tres de F4 de `./mecanismo`: no tienen plantilla aquí. */
+type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro' | 'tiempoEmpuje' | 'altitudMax' | ClaveMotor | ClaveTren | ClaveMecanismo>;
 
 const PLANTILLAS: Record<ClaveConPlantilla, Plantilla> = {
   masa: { nombre: 'Masa', unidad: 'kg', queLaMueve: 'Sube con cada pieza y con la densidad; baja al quitar piezas o usar materiales ligeros.', mejorSi: 'baja', decimales: 0 },
@@ -73,7 +75,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   for (const p of grafo.piezas) {
     const d = def(p.tipo);
     if (!d) continue;
-    const m = masaKg(d, p);
+    const m = masaPiezaKg(d, p);
     masa += m;
     com.addScaledVector(centroDePieza(d, p), m);
   }
@@ -168,6 +170,8 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   const conCilindros = grafo.piezas.some((p) => esMotorCilindros(p.tipo, def));
   const t = cifrasTren(grafo, def, { configs });
   for (const k of CLAVES_TREN) hoja[k] = conCilindros ? t[k] : { ...t[k], valor: null, motivo: 'no hay motor de cilindros' };
+  // Las cifras de F4 (D-39, D-43): el tiempo de despliegue del mecanismo más lento («—» sin mecanismos) y las dos de la suspensión, «—» hasta la tanda 3.
+  Object.assign(hoja, cifrasHojaMecanismo(grafo, def));
   return hoja;
 }
 

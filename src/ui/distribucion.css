@@ -1,0 +1,283 @@
+/* Nodo `interfaz-informacion` · BL-P2 / BL-T4-INTERFAZ: la distribución por clase de tamaño (`Distribucion.md`).
+   Las cuatro clases las pone `src/ui/clase-tamano.ts` en <body> (`data-clase` = CH · CV · M · A, `data-tactil`, `data-compacto` en teléfono): aquí no se repite ningún corte de ancho ni de alto.
+   Sin clase (laptop, A) el resto de las hojas de estilo ya dice cómo se ve; este archivo cambia lo que cambia en las demás.
+   Los tokens nuevos de BL-P2 todavía no están en src/estilo/tokens.css (se piden en la entrega): hasta entonces cada uno lleva su valor de respaldo, en UN solo lugar, aquí abajo. */
+
+:root {
+  --d-barra-alto: var(--barra-alto, 52px);
+  --d-paleta-tira: var(--paleta-tira, 64px);
+  --d-paleta-tira-tableta: var(--paleta-tira-tableta, 84px);
+  --d-paleta-riel: var(--paleta-riel, 80px);
+  --d-catalogo-tableta: var(--catalog-w-tableta, 200px);
+  --d-panel-tableta: var(--panel-w-tableta, 280px);
+  --d-panel-lateral: var(--panel-lateral, 288px);
+  --d-tarjeta-tableta: var(--tarjeta-w-tableta, 360px);
+  --d-toque-grupo: var(--touch-grupo, 52px);
+  --d-joystick-compacto: var(--joystick-compacto, 120px);
+  --d-freno-compacto: var(--freno-compacto, 80px);
+  --d-fps-w: var(--fps-w, 64px);
+  --d-diag-cerca: var(--diag-cerca, var(--accent-edge));
+  --d-diag-pasado: var(--diag-pasado, var(--worse));
+  /* Áreas seguras (la muesca y la barra de inicio del iPhone cuando se abre como app): en Safari valen 0. Una variable propia deja medirlas en las pruebas. */
+  --sa-t: env(safe-area-inset-top, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px);
+  --sa-l: env(safe-area-inset-left, 0px);
+  --sa-r: env(safe-area-inset-right, 0px);
+}
+
+/* ——— Comunes ——— */
+.bl-fps { min-width: var(--d-fps-w); }
+.bl-boton--planos .bl-boton__icono { display: none; }
+.bl-barra { padding-left: max(var(--space-3), var(--sa-l)); padding-right: max(var(--space-3), var(--sa-r)); }
+.bl-hojas { display: contents; }
+.bl-stats__corto, .bl-stats__resumen { display: none; }
+.bl-cifra__rotulo { display: contents; }
+.bl-cifra__info { display: none; }
+.bl-paleta__mas { display: none; }
+.bl-diag__texto { min-width: 0; }
+
+/* La placa «+N» y el degradado de la paleta: solo cuando algo queda sin ver. */
+.bl-paleta { scrollbar-width: none; }
+.bl-paleta::-webkit-scrollbar { display: none; }
+.bl-modal { padding: max(var(--space-4), var(--sa-t)) max(var(--space-4), var(--sa-r)) max(var(--space-4), var(--sa-b)) max(var(--space-4), var(--sa-l)); }
+
+/* ——— A con toque (iPad horizontal): las columnas se angostan ——— */
+body[data-clase="A"][data-tactil="si"] { --catalog-w: var(--d-catalogo-tableta); }
+body[data-clase="A"][data-tactil="si"] .bl-stats { width: var(--d-panel-tableta); }
+body[data-clase="A"][data-tactil="si"] .bl-vista { right: calc(var(--d-panel-tableta) + 2 * var(--space-3)); }
+body[data-clase="A"] .bl-paleta__mas, body[data-clase="M"] .bl-paleta__mas, body[data-compacto] .bl-paleta__mas { display: block; position: sticky; flex: none; overflow: visible; pointer-events: none; }
+body[data-clase="A"] .bl-paleta__mas { bottom: 0; height: 0; width: 100%; }
+body[data-clase="A"] .bl-paleta__placa { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; background: linear-gradient(to bottom, transparent, var(--surface) 70%); font-family: var(--font-data); font-weight: 700; font-size: 12px; color: var(--ink); }
+
+/* ——— M · tableta vertical (810 × 1080) ——— */
+body[data-clase="M"] .bl-paleta {
+  top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: none; height: calc(var(--d-paleta-tira-tableta) + var(--sa-b));
+  flex-direction: row; overflow-x: auto; overflow-y: hidden; border-radius: 0; padding: var(--space-2) max(var(--space-3), var(--sa-r)) calc(var(--space-2) + var(--sa-b)) max(var(--space-3), var(--sa-l)); align-items: stretch;
+}
+body[data-clase="M"] .bl-herramienta { flex: none; flex-direction: column; justify-content: center; align-items: center; gap: 2px; width: 84px; min-width: 84px; max-width: 84px; height: 62px; padding: 2px; font-size: 12px; line-height: 1.1; text-align: center; white-space: normal; }
+body[data-clase="M"] .bl-paleta__sep { width: 1px; height: auto; margin: 0 var(--space-1); flex: none; }
+body[data-clase="M"] .bl-stats { top: calc(var(--d-barra-alto) + var(--space-3)); right: max(var(--space-3), var(--sa-r)); width: 300px; max-height: 40%; }
+body[data-clase="M"] .bl-vista { left: max(var(--space-3), var(--sa-l)); right: auto; bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); width: var(--d-tarjeta-tableta); max-height: 40%; overflow-y: auto; }
+body[data-clase="M"] .bl-forma { left: auto; right: max(var(--space-3), var(--sa-r)); top: auto; bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); width: var(--d-tarjeta-tableta); max-height: 40%; }
+body[data-clase="M"] .bl-con-forma .bl-vista { left: max(var(--space-3), var(--sa-l)); right: auto; bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); max-height: 40%; }
+body[data-clase="M"] .bl-paleta__mas { right: 0; top: 0; bottom: 0; width: 0; height: auto; }
+body[data-clase="M"] .bl-paleta__placa, body[data-clase="CV"] .bl-paleta__placa { position: absolute; right: calc(-1 * var(--space-3)); top: calc(-1 * var(--space-2)); bottom: calc(-1 * var(--space-2)); width: 56px; display: flex; align-items: center; justify-content: flex-end; padding-right: var(--space-3); background: linear-gradient(to right, transparent, var(--surface) 60%); font-family: var(--font-data); font-weight: 700; font-size: 13px; color: var(--ink); }
+body[data-clase="M"] .bl-hud, body[data-clase="M"] .bl-banco { max-width: 900px; }
+
+/* ——— CV · teléfono vertical (390 × 844) ——— */
+body[data-clase="CV"] .bl-barra, body[data-clase="CH"] .bl-barra { height: calc(var(--d-barra-alto) + var(--sa-t)); padding-top: var(--sa-t); padding-bottom: 0; }
+body[data-compacto] .bl-modo { display: none; }
+body[data-compacto] .bl-boton--planos { min-width: var(--touch-min); padding: 0; }
+body[data-compacto] .bl-boton--planos .bl-boton__icono { display: inline; font-size: 20px; }
+body[data-compacto] .bl-boton--planos .bl-boton__texto { display: none; }
+body[data-compacto] .bl-boton--primario[data-accion="probar"] { white-space: nowrap; }
+
+body[data-clase="CV"] .bl-paleta {
+  top: auto; bottom: 0; left: 0; right: 0; width: auto; height: calc(var(--d-paleta-tira) + var(--sa-b)); max-height: none; border-radius: 0; flex-direction: row; align-items: stretch; gap: var(--space-1);
+  overflow-x: auto; overflow-y: hidden; padding: var(--space-1) max(var(--space-2), var(--sa-r)) calc(var(--space-1) + var(--sa-b)) max(var(--space-2), var(--sa-l));
+}
+body[data-clase="CV"] .bl-herramienta { flex: none; width: 68px; min-width: 68px; max-width: 68px; height: 48px; min-height: 48px; padding: 2px; font-size: 11px; line-height: 1.1; justify-content: center; align-items: center; }
+body[data-clase="CV"] .bl-paleta__sep { flex: none; width: 1px; margin: 0 var(--space-1); }
+body[data-clase="CV"] .bl-paleta__mas { right: 0; top: 0; bottom: 0; width: 0; height: auto; }
+
+/* La hoja de abajo: una sola columna sobre la paleta con todo lo que se abre (vista previa, forma, stats), con tope de alto para que quede libre ≥ 55 % de la escena. */
+body[data-clase="CV"] .bl-hojas {
+  display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-1); pointer-events: none;
+  position: absolute; left: 0; right: 0; bottom: calc(var(--d-paleta-tira) + var(--sa-b)); padding: 0 var(--space-2) var(--space-1);
+  max-height: calc(44% - var(--d-barra-alto) - var(--d-paleta-tira) - var(--sa-t) - var(--sa-b)); overflow: hidden;
+}
+body[data-clase="CV"] .bl-hojas:not(:has(> :not([hidden]))) { display: none; }
+body[data-clase="CV"] .bl-hojas > * {
+  position: static; left: auto; right: auto; top: auto; bottom: auto; width: auto; max-height: none; margin: 0; pointer-events: auto; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+}
+body[data-clase="CV"] .bl-hojas > .bl-vista { padding: var(--space-2) var(--space-3); }
+body[data-clase="CV"] .bl-hojas > .bl-forma { padding: var(--space-1) var(--space-3); }
+body[data-clase="CV"] .bl-hojas > .bl-forma.bl-motor, body[data-clase="CV"] .bl-hojas > .bl-forma.bl-esculpir { padding-top: 0; }
+body[data-clase="CV"] .bl-con-forma .bl-hojas > .bl-stats, body[data-clase="CV"] .bl-con-motor .bl-hojas > .bl-stats { display: none; }
+body[data-clase="CV"] .bl-vista__fila--igual { display: none; }
+/* Panel «Ajustar» (rueda, actuador, motor) en la hoja de 170 px del teléfono vertical: la vista previa «AHORA» no queda fija arriba; si lo hiciera ocuparía toda la hoja y los controles pasarían por debajo sin poder tocarse (BL-F4-VIVO, 390 × 844). */
+body[data-clase="CV"] .bl-motor__vista { position: static; }
+
+/* Stats: una hoja asomada («Vehículo · 173,5 kg · 2 000 W · 15 min ⌃»); al tocar sube hasta el tope de la hoja. */
+body[data-clase="CV"] .bl-stats__nombre { display: none; }
+body[data-clase="CV"] .bl-stats__corto { display: inline; font-weight: 700; }
+body[data-clase="CV"] .bl-stats__resumen { display: inline; flex: 1; min-width: 0; font-family: var(--font-data); font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body[data-clase="CV"] .bl-stats__titulo { align-items: center; justify-content: flex-start; gap: var(--space-2); min-height: 56px; padding: var(--space-2) var(--space-3); }
+body[data-clase="CV"] .bl-stats__flecha { margin-left: auto; transition: transform 0.15s; }
+body[data-clase="CV"] .bl-stats--plegado .bl-stats__flecha { transform: rotate(180deg); }
+body[data-clase="CV"] .bl-stats__cuerpo { padding-bottom: var(--space-2); }
+
+/* Cifras compactas: «qué la mueve» a un toque del ⓘ, una a la vez; en las demás clases sigue a la vista. */
+body[data-clase="CV"] .bl-stats .bl-cifra__rotulo { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
+body[data-clase="CV"] .bl-stats .bl-cifra__info {
+  display: inline-grid; place-items: center; flex: none; width: var(--touch-min); height: var(--touch-min); margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) calc(-1 * var(--space-2));
+  border: 0; background: none; color: var(--ink-muted); font-size: 16px; line-height: 1; cursor: pointer; touch-action: manipulation;
+}
+body[data-clase="CV"] .bl-stats .bl-cifra__info[aria-expanded="true"] { color: var(--ink); }
+body[data-clase="CV"] .bl-stats .bl-cifra__mueve { display: none; }
+body[data-clase="CV"] .bl-stats .bl-cifra--abierta .bl-cifra__mueve { display: block; }
+body[data-clase="CV"] .bl-stats .bl-cifra { padding: var(--space-2) 0; }
+
+/* El aviso emergente del taller va bajo la barra: abajo estaría detrás de las hojas. */
+body[data-clase="CV"] .bl-avisos { bottom: auto; top: calc(var(--d-barra-alto) + var(--sa-t) + var(--space-2)); }
+body[data-clase="CV"][data-compacto] .bl-barra .bl-separador { min-width: 0; }
+
+/* ——— CH · teléfono horizontal (844 × 390): riel a la izquierda, panel lateral a la derecha ——— */
+body[data-clase="CH"] .bl-paleta {
+  top: calc(var(--d-barra-alto) + var(--sa-t)); bottom: 0; left: 0; right: auto; width: calc(var(--d-paleta-riel) + var(--sa-l)); height: auto; max-height: none; border-radius: 0; flex-direction: column; align-items: stretch; gap: var(--space-1);
+  overflow-y: auto; overflow-x: hidden; padding: var(--space-1) var(--space-1) calc(var(--space-1) + var(--sa-b)) calc(var(--space-1) + var(--sa-l));
+}
+body[data-clase="CH"] .bl-herramienta { flex: none; flex-direction: column; justify-content: center; align-items: center; gap: 0; width: 100%; min-width: 0; max-width: none; height: 54px; min-height: 54px; padding: 2px; font-size: 11px; line-height: 1.1; text-align: center; white-space: normal; }
+body[data-clase="CH"] .bl-herramienta span[aria-hidden] { width: auto; font-size: 16px; }
+body[data-clase="CH"] .bl-paleta__sep { flex: none; width: auto; height: 1px; margin: var(--space-1) 0; }
+body[data-clase="CH"] .bl-paleta__mas { bottom: 0; left: 0; right: 0; width: 100%; height: 0; }
+body[data-clase="CH"] .bl-paleta__placa { position: absolute; left: calc(-1 * var(--space-1)); right: calc(-1 * var(--space-1)); bottom: calc(-1 * var(--space-1)); height: 40px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; background: linear-gradient(to bottom, transparent, var(--surface) 70%); font-family: var(--font-data); font-weight: 700; font-size: 12px; color: var(--ink); }
+
+body[data-clase="CH"] .bl-hojas {
+  display: flex; flex-direction: column; gap: var(--space-1); pointer-events: none;
+  position: absolute; top: calc(var(--d-barra-alto) + var(--sa-t) + var(--space-1)); right: max(var(--space-2), var(--sa-r)); width: var(--d-panel-lateral); max-height: calc(100% - var(--d-barra-alto) - var(--sa-t) - var(--sa-b) - var(--space-2)); overflow-y: auto;
+}
+body[data-clase="CH"] .bl-hojas:not(:has(> :not([hidden]))) { display: none; }
+body[data-clase="CH"] .bl-hojas > * { position: static; left: auto; right: auto; top: auto; bottom: auto; width: auto; max-height: none; margin: 0; pointer-events: auto; flex: none; overflow: visible; }
+body[data-clase="CH"] .bl-hojas > .bl-forma { padding: var(--space-2) var(--space-3); }
+body[data-clase="CH"] .bl-hojas > .bl-vista { padding: var(--space-2) var(--space-3); }
+body[data-clase="CH"] .bl-stats__corto { display: inline; font-weight: 700; }
+body[data-clase="CH"] .bl-stats__nombre { display: none; }
+body[data-clase="CH"] .bl-stats__titulo { min-height: var(--touch-min); }
+body[data-clase="CH"] .bl-stats--plegado .bl-stats__flecha { transform: rotate(-90deg); }
+body[data-clase="CH"] .bl-avisos { bottom: var(--space-3); }
+body[data-clase="CH"] .bl-vista__fila--igual { display: none; }
+
+/* ——— El aviso de diagnóstico: en el teléfono hasta dos líneas (la cifra nunca se corta) y un toque lo abre ——— */
+body[data-compacto] .bl-diag:not(.bl-diag--abierto) .bl-diag__texto { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
+.bl-diag--cerca { border-color: var(--d-diag-cerca); }
+.bl-diag--pasado { border-color: var(--d-diag-pasado); }
+
+/* ——— Manejo (la prueba) ——— */
+/* El medidor de FPS pasa al HUD en el teléfono: la barra de arriba no se usa mientras se maneja. */
+body[data-compacto] [data-modo="manejo"] .bl-barra { display: none; }
+body[data-compacto] .bl-hud__fila .bl-fps { flex: none; }
+
+body[data-clase="CV"] .bl-hud { top: calc(var(--sa-t) + var(--space-2)); left: max(var(--space-2), var(--sa-l)); right: max(var(--space-2), var(--sa-r)); width: auto; max-width: none; transform: none; max-height: 33%; overflow-y: auto; }
+body[data-clase="M"] .bl-hud, body[data-clase="A"] .bl-hud { max-width: min(900px, calc(100% - 2 * var(--space-4))); max-height: 30%; overflow-y: auto; }
+
+body[data-clase="CH"] .bl-hud:not([hidden]) { display: contents; }
+body[data-clase="CH"] .bl-hud__fila {
+  position: absolute; top: calc(var(--sa-t) + var(--space-1)); left: max(var(--space-2), var(--sa-l)); right: max(var(--space-2), var(--sa-r)); z-index: var(--z-hud);
+  padding: var(--space-1) var(--space-2); background: var(--bl-color-panel); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra); align-items: center;
+}
+body[data-clase="CH"] .bl-hud__cifras { display: flex; gap: var(--space-3); flex: 1; justify-content: space-around; }
+body[data-clase="CH"] .bl-hud__cifra { flex-direction: row; align-items: baseline; gap: var(--space-1); }
+body[data-clase="CH"] .bl-hud__cifra .bl-cifra__valor { min-width: 0; }
+body[data-clase="CH"] .bl-camara-activa:not([hidden]) { position: absolute; top: calc(var(--sa-t) + var(--d-barra-alto) + var(--space-1)); left: 50%; transform: translateX(-50%); padding: 2px var(--space-3); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); white-space: nowrap; }
+body[data-clase="CH"] .bl-vuelo:not([hidden]) {
+  position: absolute; top: calc(var(--sa-t) + var(--d-barra-alto) + var(--space-3)); right: max(var(--space-2), var(--sa-r)); width: var(--d-panel-lateral); max-height: calc(100% - var(--sa-t) - var(--d-barra-alto) - var(--sa-b) - 124px); overflow-y: auto;
+  padding: var(--space-2) var(--space-3); border-top: 0; background: var(--bl-color-panel); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra); z-index: var(--z-hud);
+}
+body[data-clase="CH"] .bl-diag-caja[data-modo="manejo"] { position: absolute; top: calc(var(--sa-t) + var(--d-barra-alto) + var(--space-3)); left: max(var(--space-2), var(--sa-l)); width: 46%; max-width: 380px; margin: 0; z-index: var(--z-hud); background: var(--bl-color-panel); border-radius: var(--radius-m); }
+body[data-clase="CH"] .bl-diag-caja[data-modo="manejo"][hidden] { display: none; }
+
+/* Joystick, freno y botones de grupo */
+body[data-clase="CV"] .bl-joystick, body[data-clase="CH"] .bl-joystick { left: max(var(--space-4), var(--sa-l)); bottom: max(var(--space-4), var(--sa-b)); }
+body[data-clase="CV"] .bl-joystick--vuelo, body[data-clase="CH"] .bl-joystick--vuelo { left: auto; right: max(var(--space-4), var(--sa-r)); }
+body[data-clase="CV"] .bl-boton--freno { right: max(var(--space-4), var(--sa-r)); bottom: max(var(--space-4), var(--sa-b)); width: 96px; height: 96px; }
+body[data-clase="CV"] .bl-tactil--vuelo .bl-boton--freno { width: 72px; height: 72px; bottom: calc(max(var(--space-4), var(--sa-b)) + var(--joystick) + var(--space-2)); }
+body[data-clase="CH"] .bl-joystick { width: var(--d-joystick-compacto); height: var(--d-joystick-compacto); }
+body[data-clase="CH"] .bl-boton--freno { right: max(var(--space-4), var(--sa-r)); bottom: max(var(--space-4), var(--sa-b)); width: var(--d-freno-compacto); height: var(--d-freno-compacto); }
+body[data-clase="CH"] .bl-tactil--vuelo .bl-boton--freno { width: var(--d-freno-compacto); height: var(--d-freno-compacto); bottom: calc(max(var(--space-4), var(--sa-b)) + var(--d-joystick-compacto) + var(--space-2)); }
+
+/* Botones de grupo: columna en el borde derecho (CV, debajo del HUD: su tope es el del HUD, `max-height: 33%`; si no, el primero queda tapado), fila abajo al centro (CH, M, A); nunca se parten en dos filas: si no caben, se desplazan. */
+.bl-acciones { flex-wrap: nowrap; }
+body[data-clase="CV"] .bl-acciones {
+  position: fixed; flex-direction: column; justify-content: flex-start; align-items: flex-end; top: calc(var(--sa-t) + var(--space-2) + 33% + var(--space-2)); right: max(var(--space-2), var(--sa-r)); bottom: calc(max(var(--space-4), var(--sa-b)) + 96px + var(--space-3)); max-width: none; overflow-y: auto; overflow-x: hidden; gap: var(--space-2);
+}
+body[data-clase="CV"] .bl-tactil--vuelo .bl-acciones { bottom: calc(max(var(--space-4), var(--sa-b)) + var(--joystick) + 72px + var(--space-4)); }
+body[data-clase="CH"] .bl-acciones, body[data-clase="M"] .bl-acciones, body[data-clase="A"] .bl-acciones {
+  flex-direction: row; justify-content: center; left: 50%; right: auto; transform: translateX(-50%); bottom: max(var(--space-4), var(--sa-b)); top: auto; max-width: calc(100% - 2 * (var(--joystick) + 3 * var(--space-5))); overflow-x: auto; overflow-y: hidden;
+}
+body[data-clase="CH"] .bl-acciones { max-width: calc(100% - 2 * (var(--d-joystick-compacto) + 3 * var(--space-5))); }
+body[data-clase="CV"] .bl-boton--accion, body[data-clase="CH"] .bl-boton--accion, body[data-clase="M"] .bl-boton--accion, body[data-clase="A"] .bl-boton--accion { flex: none; width: var(--d-toque-grupo); height: var(--d-toque-grupo); }
+body[data-clase="M"] .bl-joystick, body[data-clase="A"] .bl-joystick { left: max(var(--space-5), var(--sa-l)); bottom: max(var(--space-5), var(--sa-b)); }
+body[data-clase="M"] .bl-boton--freno, body[data-clase="A"] .bl-boton--freno { right: max(var(--space-5), var(--sa-r)); bottom: max(var(--space-5), var(--sa-b)); }
+
+/* El aviso emergente de la prueba: sobre los controles, nunca sobre el vehículo. */
+body[data-compacto] [data-modo="manejo"] .bl-avisos { top: auto; bottom: calc(max(var(--space-4), var(--sa-b)) + var(--joystick) + var(--space-4)); }
+body[data-clase="CH"] [data-modo="manejo"] .bl-avisos { bottom: auto; top: calc(var(--sa-t) + var(--d-barra-alto) + var(--space-5)); }
+
+/* ——— La hoja de colocar (CV): vista previa y giro en UNA sola hoja ———
+   Título y «⌖ Colocar libre» y «Cancelar» arriba; las cifras que cambian en dos columnas y una línea para las que no se pueden calcular; abajo, una fila:
+   X Y Z, −15°, +15° y «Colocar». Cabe en lo que deja el tope del 44 % de la pantalla (BL-P2). */
+.bl-vista__sin-calculo { display: none; }
+body[data-compacto] .bl-vista__sub { display: none; }
+body[data-compacto] .bl-vista__sin-calculo { display: block; margin: var(--space-1) 0 0; font-size: 11px; line-height: 14px; color: var(--worse); }
+body[data-clase="CV"] .bl-vista__cuerpo, body[data-clase="CH"] .bl-vista__cuerpo { min-height: 0; }
+body[data-clase="CV"] .bl-vista table, body[data-clase="CV"] .bl-vista tbody { display: block; }
+body[data-clase="CV"] .bl-vista tbody { display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--space-3); }
+body[data-clase="CV"] .bl-vista tr { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; }
+body[data-clase="CV"] .bl-vista th { flex: 1; min-width: 0; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body[data-clase="CV"] .bl-vista td { font-size: 11px; }
+body[data-clase="CV"] .bl-vista__flecha { width: auto !important; }
+body[data-clase="CV"] .bl-vista__ayuda { display: none; }
+
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) {
+  display: grid; grid-template-columns: auto auto auto minmax(0, 1fr) var(--touch-min); grid-template-areas: "tit tit tit libre cancel" "cif cif cif cif cif" "ejes menos mas ok ok"; align-items: center; gap: var(--space-1) var(--space-1);
+  margin: 0 var(--space-2) var(--space-1); left: 0; right: 0; padding: var(--space-2) var(--space-2) var(--space-2); background: var(--surface-raised); border: 2px solid var(--bl-fantasma-valido); border-radius: var(--radius-m);
+  box-shadow: var(--shadow-panel); pointer-events: auto; overflow: hidden;
+}
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista--invalida:not([hidden])) { border-color: var(--bl-fantasma-invalido); }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) > * { display: contents; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) > .bl-vista[hidden] { display: none; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) > .bl-stats { display: none; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) > .bl-forma[hidden] { display: none; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-vista > h3 { grid-area: tit; margin: 0; min-width: 0; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-vista__cuerpo { display: block; grid-area: cif; min-width: 0; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-vista__botones { display: contents; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-vista__botones > [data-accion="cancelar"] { grid-area: cancel; justify-self: end; font-size: 0; padding: 0; min-width: var(--touch-min); }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-vista__botones > [data-accion="cancelar"]::before { content: "✕"; font-size: 16px; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-vista__botones > [data-accion="confirmar"] { grid-area: ok; justify-self: stretch; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__titulo,
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__ayuda,
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__linea,
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__mueve { display: none; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__seccion { display: contents; border: 0; padding: 0; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__seccion[hidden] { display: none; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__libre { grid-area: libre; justify-self: end; width: auto; gap: var(--space-1); padding: 0 var(--space-2); font-size: 12px; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__giro { display: contents; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) .bl-forma__ejes { grid-area: ejes; }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) [data-prueba="girar-menos"] { grid-area: menos; padding: 0 var(--space-2); }
+body[data-clase="CV"] #bl-app[data-herramienta="pieza"] .bl-hojas:has(> .bl-vista:not([hidden])) [data-prueba="girar-mas"] { grid-area: mas; padding: 0 var(--space-2); }
+body[data-clase="CV"] .bl-forma__eje { min-width: var(--touch-min); padding: 0; }
+
+/* Las vistas previas que no son de colocar (forma, ajustar…) y el panel solo: tarjeta con desplazamiento y el pie a la vista. */
+body[data-clase="CV"] .bl-vista { display: flex; flex-direction: column; }
+body[data-clase="CV"] .bl-vista > h3 { flex: none; }
+body[data-clase="CV"] .bl-vista > .bl-vista__cuerpo { flex: 1 1 auto; overflow-y: auto; min-height: 0; }
+body[data-clase="CV"] .bl-vista > .bl-vista__botones { flex: none; }
+
+/* ——— El HUD del teléfono vertical: una fila de mandos y debajo las cifras; el aviso de diagnóstico va primero (no se pierde al desplazar) ——— */
+body[data-clase="CV"] .bl-hud__fila { display: grid; grid-template-columns: auto 1fr auto auto; grid-template-areas: "fps . reiniciar taller" "cifras cifras cifras cifras"; align-items: center; gap: var(--space-1) var(--space-2); }
+body[data-clase="CV"] .bl-hud__fila > .bl-fps { grid-area: fps; }
+body[data-clase="CV"] .bl-hud__fila > [data-accion="reiniciar"] { grid-area: reiniciar; }
+body[data-clase="CV"] .bl-hud__fila > [data-accion="volver"] { grid-area: taller; }
+body[data-clase="CV"] .bl-hud__fila > .bl-hud__cifras { grid-area: cifras; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
+.bl-hud > .bl-hud__fila { order: 0; }
+.bl-hud > .bl-diag-caja { order: 1; }
+.bl-hud > :not(.bl-hud__fila):not(.bl-diag-caja) { order: 2; }
+.bl-hud > .bl-diag-caja[data-modo="manejo"] { margin-top: 0; }
+
+/* Teléfono: solo las filas que caben en la hoja (las demás siguen en laptop y tableta). */
+body[data-compacto] .bl-vista tr[data-compacta="no"], body[data-compacto] .bl-vista tr.bl-vista__sub { display: none; }
+body[data-clase="CV"] .bl-forma__libre, body[data-clase="CV"] .bl-vista__botones .bl-boton { white-space: nowrap; }
+body[data-clase="CV"] .bl-forma__libre .bl-forma__estado { display: none; }
+body[data-clase="CV"] .bl-hojas { min-width: 0; }
+
+/* ——— Ajustes de la revisión con capturas ——— */
+/* Los avisos emergentes del taller van bajo la barra en todas las clases (abajo tapaban «Colocar» y la paleta). */
+body[data-clase="M"] .bl-avisos, body[data-clase="A"] .bl-avisos, body[data-clase="CH"] .bl-avisos { bottom: auto; top: calc(var(--d-barra-alto) + var(--sa-t) + var(--space-2)); }
+body[data-clase="M"] [data-modo="manejo"] .bl-avisos, body[data-clase="A"] [data-modo="manejo"] .bl-avisos { top: auto; bottom: 120px; }
+body[data-clase="CH"] [data-modo="manejo"] .bl-avisos { top: calc(var(--sa-t) + var(--d-barra-alto) + var(--space-5)); }
+/* Teléfono horizontal: la hoja de colocar cabe sin desplazarse (nombres en una línea, sin título ni explicación de giro). */
+body[data-clase="CH"] .bl-vista th { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body[data-clase="CH"] .bl-vista__etiqueta { display: none; }
+body[data-clase="CH"] #bl-app[data-herramienta="pieza"] .bl-forma__titulo, body[data-clase="CH"] #bl-app[data-herramienta="pieza"] .bl-forma__ayuda, body[data-clase="CH"] #bl-app[data-herramienta="pieza"] .bl-forma__linea, body[data-clase="CH"] #bl-app[data-herramienta="pieza"] .bl-forma__mueve { display: none; }
+body[data-clase="CH"] .bl-diag-caja[data-modo="manejo"] { width: min(46%, 330px); }

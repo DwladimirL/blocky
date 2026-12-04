@@ -1,17 +1,32 @@
 // Nodo `manejo-vehiculo`: acciones del jugador → órdenes por pieza activa y su demanda de energía.
 import type { AccionesEntrada, TipoVehiculo } from '../contratos/entrada';
+import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas, OrdenPieza, ResultadoManejo } from '../contratos/ordenes';
 import type { AccionControl, GrafoVehiculo } from '../contratos/vehiculo';
 import { ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { configuracionDeActuador } from '../stats/mecanismo';
+import type { MandoActuadores } from './actuadores';
 
 const MOTRICES = new Set(['motor', 'motor-cilindros', 'propulsor']);
 
-/** Un vehículo sin ninguna pieza controlable no entra en modo manejo (Fallos del nodo). */
-export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef): ResultadoManejo {
+/** El motivo con que el banco de pruebas (D-44) no deja empezar sin la pieza que se ancla a la mesa. */
+export const MOTIVO_SIN_ANCLA_BANCO = 'Elige la pieza que se ancla a la mesa.';
+
+/**
+ * Un vehículo sin ninguna pieza controlable no entra en modo manejo (Fallos del nodo). Controlable: un motor con control, o un actuador con grupo (D-39).
+ * En el escenario del banco (D-44) hace falta además la pieza que se ancla a la mesa: sin ella la prueba no arranca.
+ */
+export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef, escenario?: EscenarioMundo): ResultadoManejo {
   const controladas = new Set(grafo.controles.map((c) => c.pieza));
-  const hay = grafo.piezas.some((p) => controladas.has(p.uid) && MOTRICES.has(def(p.tipo)?.categoria ?? ''));
-  return hay ? { ok: true } : { ok: false, motivo: 'Este vehículo no tiene motor ni control.' };
+  const conGrupo = (p: GrafoVehiculo['piezas'][number]) => {
+    const a = def(p.tipo)?.actuador;
+    return a !== undefined && configuracionDeActuador(p, a).grupo !== null;
+  };
+  const hay = grafo.piezas.some((p) => (controladas.has(p.uid) && MOTRICES.has(def(p.tipo)?.categoria ?? '')) || conGrupo(p));
+  if (!hay) return { ok: false, motivo: 'Este vehículo no tiene motor ni control.' };
+  if (escenario?.banco && !(grafo.anclaBanco !== undefined && grafo.piezas.some((p) => p.uid === grafo.anclaBanco))) return { ok: false, motivo: MOTIVO_SIN_ANCLA_BANCO };
+  return { ok: true };
 }
 
 /** El perfil de entrada del vehículo al probarlo: con un propulsor, `cohete` (segundo joystick y teclas de vuelo); si no, `tierra`. */
@@ -27,7 +42,10 @@ export function controlesPorDefecto(categoria: string): AccionControl[] {
   return [];
 }
 
-export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, def: BuscarDef, paso: number): OrdenesPiezas {
+/**
+ * Las órdenes de este paso. Con `actuadores` (la sesión de prueba lo trae), se suman las órdenes `actuador` de los botones de grupo (D-39); sin él, las de siempre y nada más.
+ */
+export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, def: BuscarDef, paso: number, actuadores?: MandoActuadores): OrdenesPiezas {
   const ordenes: OrdenPieza[] = [];
   const tipoDe = new Map(grafo.piezas.map((p) => [p.uid, p.tipo]));
   const { ejes, botones } = acciones;
@@ -70,6 +88,7 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
         break;
     }
   }
+  if (actuadores) ordenes.push(...actuadores.ordenes(grafo, def));
   return { paso, ordenes, demandaTotalW: ordenes.reduce((s, o) => s + o.demandaW, 0) };
 }
 

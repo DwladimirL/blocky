@@ -10,7 +10,8 @@ import { cdAAxialM2, datosCohete } from '../fisica/cohete';
 import { PASO_ESTIMACION_S, TIEMPO_MAX_ESTIMACION_S } from '../fisica/constantes';
 import { condicionesEnFranjas, FRANJAS_ESTANDAR } from '../mundo/escenarios';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, masaKg } from '../vehiculo/geometria';
+import { cajaVehiculo } from '../vehiculo/geometria';
+import { masaPiezaKg } from '../fisica/ruedas';
 
 export interface EstimacionCohete {
   /** Empuje con todo a pleno y la energía que llega, en N (suma de los grupos de cables). */
@@ -75,7 +76,7 @@ export function estimarCohete(grafo: GrafoVehiculo, def: BuscarDef, franjas: rea
   for (const p of grafo.piezas) {
     const d = def(p.tipo);
     if (!d) continue;
-    const m = masaKg(d, p);
+    const m = masaPiezaKg(d, p);
     masa += m;
     com.addScaledVector(new Vector3(...p.posicion), m);
   }

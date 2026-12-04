@@ -35,7 +35,7 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-separador { flex: 1; pointer-events: none; }
 
 .bl-paleta {
-  position: absolute; left: var(--bl-espacio-3); top: 64px; display: flex; flex-direction: column; gap: var(--bl-espacio-2);
+  position: absolute; left: var(--bl-espacio-3); top: 64px; display: flex; flex-direction: column; gap: var(--bl-espacio-2); width: var(--catalog-w);
   padding: var(--bl-espacio-2); background: var(--bl-color-panel); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra); max-height: calc(100% - 80px); overflow-y: auto;
 }
 .bl-herramienta { display: flex; align-items: center; gap: var(--bl-espacio-2); justify-content: flex-start; text-align: left; white-space: nowrap; }
@@ -159,36 +159,34 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-planos__importar { display: inline-flex; align-items: center; margin-top: var(--bl-espacio-3); }
 
 /* Teléfono: la paleta pasa abajo en una tira, los stats se pliegan arriba a la derecha y la vista previa va sobre la paleta. */
-@media (max-width: 640px) {
-  .bl-marca { font-size: var(--bl-texto-normal); }
-  .bl-paleta { top: auto; bottom: 0; left: 0; right: 0; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-radius: 0; padding-bottom: max(var(--bl-espacio-2), env(safe-area-inset-bottom)); max-height: none; }
-  .bl-herramienta { flex-direction: column; gap: 0; font-size: 11px; line-height: 1.1; padding: 2px var(--bl-espacio-1); min-width: 64px; max-width: 72px; justify-content: center; text-align: center; white-space: normal; }
-  .bl-paleta__sep { width: 1px; height: auto; margin: 0 var(--bl-espacio-1); }
-  .bl-stats { top: 56px; width: min(280px, calc(100% - 24px)); max-height: calc(100% - 200px); }
-  .bl-stats--plegado { width: auto; }
+/* Reglas del teléfono (CV y CH): ahora por clase de tamaño (body[data-compacto]), ver clase-tamano.ts. */
+  body[data-compacto] .bl-marca { font-size: var(--bl-texto-normal); }
+  body[data-compacto] .bl-paleta { top: auto; bottom: 0; left: 0; right: 0; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-radius: 0; padding-bottom: max(var(--bl-espacio-2), env(safe-area-inset-bottom)); max-height: none; }
+  body[data-compacto] .bl-herramienta { flex-direction: column; gap: 0; font-size: 11px; line-height: 1.1; padding: 2px var(--bl-espacio-1); min-width: 64px; max-width: 72px; justify-content: center; text-align: center; white-space: normal; }
+  body[data-compacto] .bl-paleta__sep { width: 1px; height: auto; margin: 0 var(--bl-espacio-1); }
+  body[data-compacto] .bl-stats { top: 56px; width: min(280px, calc(100% - 24px)); max-height: calc(100% - 200px); }
+  body[data-compacto] .bl-stats--plegado { width: auto; }
   /* La vista previa va abajo, sobre el panel de forma (si está abierto) y la paleta: arriba tapaba la pieza candidata. */
-  .bl-vista { left: var(--bl-espacio-2); right: var(--bl-espacio-2); width: auto; bottom: calc(84px + var(--bl-forma-alto, 0px) + var(--bl-espacio-1)); padding: var(--bl-espacio-2); max-height: 42%; overflow-y: auto; }
-  .bl-vista h3 { margin-bottom: var(--bl-espacio-1); }
-  .bl-vista__etiqueta, .bl-vista thead, .bl-vista__fila--igual { display: none; }
-  .bl-vista td { padding: 0; }
-  .bl-vista__botones { margin-top: var(--bl-espacio-1); }
-  .bl-hud { top: 52px; padding: var(--bl-espacio-1) var(--bl-espacio-2); gap: var(--bl-espacio-1); }
-  .bl-hud__fila { gap: var(--bl-espacio-2); }
+  body[data-compacto] .bl-vista { left: var(--bl-espacio-2); right: var(--bl-espacio-2); width: auto; bottom: calc(84px + var(--bl-forma-alto, 0px) + var(--bl-espacio-1)); padding: var(--bl-espacio-2); max-height: 42%; overflow-y: auto; }
+  body[data-compacto] .bl-vista h3 { margin-bottom: var(--bl-espacio-1); }
+  body[data-compacto] .bl-vista__etiqueta, body[data-compacto] .bl-vista thead, body[data-compacto] .bl-vista__fila--igual { display: none; }
+  body[data-compacto] .bl-vista td { padding: 0; }
+  body[data-compacto] .bl-vista__botones { margin-top: var(--bl-espacio-1); }
+  body[data-compacto] .bl-hud { top: 52px; padding: var(--bl-espacio-1) var(--bl-espacio-2); gap: var(--bl-espacio-1); }
+  body[data-compacto] .bl-hud__fila { gap: var(--bl-espacio-2); }
   /* Columnas de ancho fijo en vez de «flex-wrap»: si la velocidad pasa a tres cifras la placa no salta de alto (revisión en vivo de F2). */
-  .bl-hud__cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: var(--bl-espacio-1) var(--bl-espacio-2); flex: 1; justify-items: center; min-width: 0; }
-  .bl-hud__cifra .bl-cifra__valor { font-size: var(--bl-texto-normal); min-width: 0; white-space: nowrap; }
-  .bl-hud__cifra .bl-cifra__nombre { font-size: 11px; line-height: 1.2; white-space: nowrap; }
-  .bl-cifra__nombre--largo { display: none; }
-  .bl-cifra__nombre--corto { display: inline; }
-  .bl-hud__boton { min-width: var(--bl-toque-min); padding: 0 var(--bl-espacio-2); }
-  .bl-vuelo__cifras { gap: var(--bl-espacio-1); }
-  .bl-vuelo__apogeo { flex-wrap: nowrap; }
-  .bl-vuelo__medidor { min-width: 48px; }
-  .bl-avisos { bottom: 170px; }
-}
-@media (min-width: 641px) and (max-width: 1024px) {
-  .bl-stats { width: 260px; }
-  .bl-vista { right: calc(260px + 2 * var(--bl-espacio-3)); width: 300px; }
-}
+  body[data-compacto] .bl-hud__cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: var(--bl-espacio-1) var(--bl-espacio-2); flex: 1; justify-items: center; min-width: 0; }
+  body[data-compacto] .bl-hud__cifra .bl-cifra__valor { font-size: var(--bl-texto-normal); min-width: 0; white-space: nowrap; }
+  body[data-compacto] .bl-hud__cifra .bl-cifra__nombre { font-size: 11px; line-height: 1.2; white-space: nowrap; }
+  body[data-compacto] .bl-cifra__nombre--largo { display: none; }
+  body[data-compacto] .bl-cifra__nombre--corto { display: inline; }
+  body[data-compacto] .bl-hud__boton { min-width: var(--bl-toque-min); padding: 0 var(--bl-espacio-2); }
+  body[data-compacto] .bl-vuelo__cifras { gap: var(--bl-espacio-1); }
+  body[data-compacto] .bl-vuelo__apogeo { flex-wrap: nowrap; }
+  body[data-compacto] .bl-vuelo__medidor { min-width: 48px; }
+  body[data-compacto] .bl-avisos { bottom: 170px; }
+/* Tableta vertical (M): ver clase-tamano.ts. */
+  body[data-clase="M"] .bl-stats { width: 260px; }
+  body[data-clase="M"] .bl-vista { right: calc(260px + 2 * var(--bl-espacio-3)); width: 300px; }
 
 .bl-error { position: fixed; inset: auto 16px 16px 16px; padding: var(--bl-espacio-3); background: var(--bl-color-peor); color: #fff; border-radius: var(--bl-radio); font-weight: 600; }

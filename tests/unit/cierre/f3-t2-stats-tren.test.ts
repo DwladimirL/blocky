@@ -5,7 +5,7 @@ import { CLAVES_STAT } from '../../../src/contratos/stats';
 import { camionDeReferencia } from '../../../src/mundo/camion-referencia';
 import { calcularHoja, diferenciaGrafos } from '../../../src/stats/calculo';
 import { CLAVES_TREN, cifrasTren } from '../../../src/stats/tren';
-import { CLAVES_DE_TREN, clavesDelPanel } from '../../../src/ui/claves-panel';
+import { CLAVES_DE_TREN, clavesDelPanel, CLAVES_SOLO_CON_VALOR } from '../../../src/ui/claves-panel';
 import { carroDeFilas } from '../carro/ayudas';
 import { def } from '../tren/ayudas';
 
@@ -43,7 +43,7 @@ describe('contrato stats con las dos cifras del tren motriz', () => {
       expect(h[k].motivo, k).toBeTruthy();
     }
     expect(clavesDelPanel(false, false).some((k) => CLAVES_TREN.includes(k as never))).toBe(false);
-    expect(clavesDelPanel(true, true)).toEqual([...CLAVES_STAT]);
+    expect(clavesDelPanel(true, true)).toEqual(CLAVES_STAT.filter((k) => !CLAVES_SOLO_CON_VALOR.includes(k)));
   });
 
   it('la vista previa compara las cifras del tren: al pasar de uno a dos motores el par en rueda sube y el tiempo de 0 a 30 km/h baja', () => {

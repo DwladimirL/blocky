@@ -7,6 +7,7 @@ import { registrarDesafios } from './desafios';
 import { Taller, type Herramienta } from './editor/taller';
 import { esMotorCilindros } from './energia/combustible';
 import { consumidoresConFuente, esConsumidor } from './energia/red';
+import { diagnosticarPrueba, diagnosticarTaller, reiniciarDiagnosticoDePrueba, type DiagnosticoCalculado } from './diagnostico/diagnostico';
 import { conectarTeclado, EstadoEntrada } from './entrada/entrada';
 import { crearControlesTactiles } from './entrada/controles-tactiles';
 import { iniciarRapier } from './fisica/simulacion';
@@ -18,6 +19,7 @@ import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
 import { MedidorFps } from './rendimiento/medidor';
 import { calcularHojaCarro } from './stats/carro';
+import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { ModeloVehiculo } from './vehiculo/modelo';
@@ -67,10 +69,22 @@ async function arrancar(): Promise<void> {
   let prueba: SesionPrueba | null = null;
   /** HUD de vuelo: solo con un vehículo con propulsor (null con un carro). */
   let vuelo: SeguidorVuelo | null = null;
+  /** El grafo y la hoja con que corre la prueba actual: el diagnóstico en vivo lee de aquí (la hoja no cambia mientras se prueba, D-11). */
+  let pruebaGrafo: GrafoVehiculo | null = null;
+  let pruebaHoja: ReturnType<typeof calcularHojaCarro> | null = null;
+  /** El último diagnóstico (D-35, D-45): estimado en el taller, en vivo en la prueba. Lo muestran la interfaz y la escena; `__blocky.estado()` lo expone. */
+  let diagnostico: DiagnosticoCalculado | null = null;
 
   // — interfaz-informacion —
+  /** Muestra un diagnóstico en la banda de la pantalla y pinta las piezas en la escena (`null` limpia las dos). */
+  let ui: Interfaz;
+  function mostrarDiag(d: DiagnosticoCalculado | null): void {
+    diagnostico = d;
+    ui.mostrarDiagnostico(d);
+    escena.marcarPiezas(d);
+  }
   let taller: Taller;
-  const ui: Interfaz = new Interfaz(raiz, catalogo.datos.piezas, {
+  ui = new Interfaz(raiz, catalogo.datos.piezas, {
     elegir: (h: Herramienta) => taller.elegir(h),
     probar: () => entrarPrueba(),
     volver: () => volverAlTaller(),
@@ -91,7 +105,10 @@ async function arrancar(): Promise<void> {
   taller = new Taller(modelo, def, escena, {
     alCambiarGrafo: (g) => {
       const conFuente = consumidoresConFuente(g, def);
-      ui.mostrarHoja(calcularHojaCarro(g, def), {
+      const hoja = calcularHojaCarro(g, def);
+      // En el taller el diagnóstico es un estimado sin simular; en la prueba lo da la telemetría (el bucle).
+      if (!prueba) mostrarDiag(diagnosticarTaller(g, def, hoja));
+      ui.mostrarHoja(hoja, {
         piezas: g.piezas.length,
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
         sueltas: modelo.sueltas().length,
@@ -120,7 +137,7 @@ async function arrancar(): Promise<void> {
 
   function entrarPrueba(): void {
     const g = modelo.grafo;
-    const ok = puedeManejarse(g, def);
+    const ok = puedeManejarse(g, def, escenario);
     if (!ok.ok) {
       ui.aviso(ok.motivo, 'mal');
       return;
@@ -129,6 +146,10 @@ async function arrancar(): Promise<void> {
     // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
     entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));
     prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t));
+    pruebaGrafo = g;
+    pruebaHoja = calcularHojaCarro(g, def);
+    reiniciarDiagnosticoDePrueba(g);
+    mostrarDiag(null);
     vuelo = crearSeguidorVuelo(g, def);
     // Un vehículo sin propulsor ni motor de cilindros (un carro eléctrico) no tiene HUD de vuelo, pero sí los avisos de la física (D-31, D-32).
     vuelo ??= crearSeguidorAvisos(g, def);
@@ -141,7 +162,10 @@ async function arrancar(): Promise<void> {
   function volverAlTaller(): void {
     if (!prueba) return;
     prueba.salir();
+    if (pruebaGrafo) reiniciarDiagnosticoDePrueba(pruebaGrafo);
     prueba = null;
+    pruebaGrafo = null;
+    pruebaHoja = null;
     vuelo = null;
     entrada.cambiarPerfil(perfil('taller'));
     tactil.mostrar(false);
@@ -149,6 +173,7 @@ async function arrancar(): Promise<void> {
     ui.fijarModo('taller');
     taller.activar(true);
     taller.refrescar();
+    mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def)));
   }
 
   async function abrirPlanos(): Promise<void> {
@@ -202,9 +227,13 @@ async function arrancar(): Promise<void> {
   // — bucle —
   let cuadro = 0;
   let ultimoHud = 0;
+  let aceleradorHud = 0;
   const bucle = new Bucle({
     alCuadro: (dt) => {
       const a = entrada.leer(cuadro++);
+      aceleradorHud = a.ejes.acelerar;
+      // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
+      if (prueba && pruebaGrafo && a.pulsados.reiniciar) reiniciarDiagnosticoDePrueba(pruebaGrafo);
       if (prueba) prueba.fijarAcciones(a);
       else taller.procesar(a, dt);
     },
@@ -216,8 +245,11 @@ async function arrancar(): Promise<void> {
       escena.dibujar();
       if (prueba && ahora - ultimoHud > 100) {
         ultimoHud = ahora;
-        ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora) : null);
+        ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
+        if (pruebaGrafo && pruebaHoja) {
+          mostrarDiag(diagnosticarPrueba({ grafo: pruebaGrafo, def, telemetria: prueba.telemetria, hoja: pruebaHoja, acelerador: aceleradorHud, tiempoMs: ahora }));
+        }
       }
     },
   });
@@ -229,6 +261,8 @@ async function arrancar(): Promise<void> {
 
   // Gancho para las pruebas automáticas y la depuración (sin efecto en el juego).
   (window as unknown as Record<string, unknown>).__blocky = {
+    /** El estado de entrada, para que las pruebas pulsen botones de grupo (`botonTactil('grupoN', true)`). */
+    entrada,
     estado: () => ({
       modo: prueba ? 'manejo' : 'taller',
       grafo: modelo.grafo,
@@ -238,6 +272,7 @@ async function arrancar(): Promise<void> {
       balanceCombustible: prueba?.balanceCombustible ?? null,
       fps: medidor.fps,
       candidata: taller.estadoCandidata,
+      diagnostico,
     }),
     /** Dónde está en pantalla un punto de unión (o el centro de una pieza si no se da punto). */
     enPantalla: (uid: string, punto?: string) => {

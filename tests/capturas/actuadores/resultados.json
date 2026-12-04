@@ -1,0 +1,97 @@
+{
+  "laptop": {
+    "puerta": {
+      "puertaPulsado": "teclado",
+      "puertaAbiertaGrados": 88.5,
+      "puertaCerradaGrados": 1.5
+    },
+    "aleron": {
+      "aleronPulsado": "teclado",
+      "aleronAbiertaGrados": 78.4,
+      "aleronCerradaGrados": 1.8
+    },
+    "banco": {
+      "sinAnclaMotivoVisible": true,
+      "ejesBanco": [
+        {
+          "uid": "a1",
+          "rpm": 15,
+          "parNm": 0.1,
+          "potenciaKW": 0
+        },
+        {
+          "uid": "r1",
+          "rpm": 487.3,
+          "parNm": 100,
+          "potenciaKW": 5.103
+        },
+        {
+          "uid": "r2",
+          "rpm": 487.3,
+          "parNm": 100,
+          "potenciaKW": 5.103
+        },
+        {
+          "uid": "r3",
+          "rpm": 487.3,
+          "parNm": 100,
+          "potenciaKW": 5.103
+        },
+        {
+          "uid": "r4",
+          "rpm": 487.3,
+          "parNm": 100,
+          "potenciaKW": 5.103
+        }
+      ]
+    }
+  },
+  "telefono": {
+    "puerta": {
+      "puertaPulsado": "botón en pantalla",
+      "puertaAbiertaGrados": 88.3,
+      "puertaCerradaGrados": 1.5
+    },
+    "aleron": {
+      "aleronPulsado": "botón en pantalla",
+      "aleronAbiertaGrados": 79.1,
+      "aleronCerradaGrados": 1.5
+    },
+    "banco": {
+      "sinAnclaMotivoVisible": true,
+      "ejesBanco": [
+        {
+          "uid": "a1",
+          "rpm": 0.5,
+          "parNm": 0.3,
+          "potenciaKW": 0
+        },
+        {
+          "uid": "r1",
+          "rpm": 821.6,
+          "parNm": 100,
+          "potenciaKW": 8.604
+        },
+        {
+          "uid": "r2",
+          "rpm": 821.6,
+          "parNm": 100,
+          "potenciaKW": 8.604
+        },
+        {
+          "uid": "r3",
+          "rpm": 821.6,
+          "parNm": 100,
+          "potenciaKW": 8.604
+        },
+        {
+          "uid": "r4",
+          "rpm": 821.6,
+          "parNm": 100,
+          "potenciaKW": 8.604
+        }
+      ]
+    }
+  },
+  "errores": []
+}

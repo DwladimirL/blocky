@@ -1,4 +1,4 @@
-/* Blocky — tokens del sistema de diseño BL-P1 v1 · 2026-11-28 · fuente: artefacto «Blocky · Taller». Reemplaza src/estilo/tokens.css. */
+/* Blocky — tokens del sistema de diseño BL-P1 v1 (2026-11-28) + BL-P2 (2026-12-03) · fuente: artefacto «Blocky · Taller». Reemplaza src/estilo/tokens.css. */
 :root, [data-theme="light"] {
   --bg: #e3e6e8;
   --surface: #f3f5f6;
@@ -42,6 +42,8 @@
   --ghost-invalid: #e0412f;
   --force-thrust: #e06f2a;
   --force-weight: #5b4fc4;
+  --piece-mechanism: #5b4fc4;
+  --piece-camera: #f2b705;
   --force-drag: #6a7684;
   --force-lift: #19a3c4;
   --com-a: #1a2026;
@@ -130,6 +132,24 @@
   --font-display: Rubik, "Arial Rounded MT Bold", system-ui, sans-serif;
   --font-body: Barlow, "Segoe UI", system-ui, sans-serif;
   --font-data: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+  /* BL-P2 (2026-12-03): distribución por clases de tamaño y diagnóstico */
+  --diag-cerca: #f2b705;
+  --diag-pasado: #e0412f;
+  --barra-alto: 52px;
+  --barra-alto-amplio: 60px;
+  --paleta-tira: 64px;
+  --paleta-tira-tableta: 84px;
+  --paleta-riel: 80px;
+  --catalog-w-tableta: 200px;
+  --panel-w-tableta: 280px;
+  --panel-lateral: 288px;
+  --tarjeta-w: 344px;
+  --tarjeta-w-tableta: 360px;
+  --escena-min: 55%;
+  --touch-grupo: 52px;
+  --joystick-compacto: 120px;
+  --freno-compacto: 80px;
+  --fps-w: 64px;
 }
 .display { font-family: var(--font-display); font-size: 39px; line-height: 44px; font-weight: 700; letter-spacing: -0.01em; }
 .title { font-family: var(--font-display); font-size: 25px; line-height: 30px; font-weight: 600; }
@@ -168,6 +188,8 @@
   --bl-pieza-bateria: var(--piece-battery);
   --bl-pieza-otro: #9aa5b1; /* sin equivalente en el diseño */
   --bl-pieza-contorno: var(--world-outline);
+  --bl-pieza-mecanismo: var(--piece-mechanism);
+  --bl-pieza-camara: var(--piece-camera);
   --bl-fantasma-valido: var(--ghost-valid);
   --bl-fantasma-invalido: var(--ghost-invalid);
   --bl-cable: var(--piece-cable);

@@ -3,7 +3,9 @@
 import {
   AmbientLight,
   BoxGeometry,
+  BackSide,
   BufferGeometry,
+  CanvasTexture,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -12,6 +14,7 @@ import {
   GridHelper,
   Group,
   HemisphereLight,
+  Matrix4,
   Line,
   LineBasicMaterial,
   LineSegments,
@@ -25,6 +28,8 @@ import {
   Raycaster,
   Scene,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -35,15 +40,22 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { esParametrica, geometriaForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
 import { CamaraSeguimiento } from './camara-seguimiento';
+import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCamaras, piezasQueEnvuelven, textoCamaraActiva, type CamaraVehiculo } from './camaras';
+import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
+import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, EVENTO_VEHICULO_EN_MANEJO, gruposUsados, posesDeReposo, type DetalleCamaraActiva, type DetalleResaltar, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
 import { Cielo } from './cielo';
-import { EVENTO_ESPACIO_VISTA } from '../ui/espacio-vista';
+import { desplazamientoDeVista, EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import { tienePropulsor } from '../ui/hud-vuelo';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe } from '../vehiculo/geometria';
+import { medidaDeRuedaDibujada } from './rueda-dibujo';
+import { ESCALA_CONTORNO_MARCADO, firmaDeMarcas, marcasDeDiagnostico, type MarcaPieza } from './marcas-diagnostico';
+import type { Diagnostico } from '../contratos/diagnostico';
+import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../ui/diagnostico-html';
+import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
 
 function token(nombre: string, porDefecto: string): string {
@@ -61,6 +73,10 @@ export interface Marcas {
   origenCable?: Uid | null;
   /** Piezas elegidas con la herramienta de forma o de soldar: se tiñen con el acento. */
   seleccion?: Uid[];
+  /** Dibuja el lado móvil de cada actuador en su posición de reposo (D-39), en vez de como se armó. */
+  reposo?: boolean;
+  /** La pieza anclada a la mesa del banco (D-44): se ve con un aro de acento. */
+  ancla?: Uid | null;
 }
 
 export interface Impacto {
@@ -82,6 +98,9 @@ function geometriaDe(c: FormaCollider): Geo {
 
 /** La malla de una pieza: toda forma nueva sale de una forma base con parámetros (`piezas-parametricas`). */
 function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo {
+  // Una rueda con medida elegida se dibuja con ese radio y ese ancho (D-43), los mismos que usa la física.
+  const rueda = medidaDeRuedaDibujada(def, p);
+  if (rueda) return geometriaDe({ tipo: 'cilindro', radio: rueda.radioM, alto: rueda.anchoM, eje: rueda.eje });
   const esculpida = def ? esculpidaDe(def, p) : null;
   if (esculpida) return esculpida.malla();
   if (def && esParametrica(def)) return geometriaForma(def, parametrosEfectivos(def, p.parametros));
@@ -111,10 +130,21 @@ export class Escena {
   private colores: Record<string, Color>;
   private ultimoGrafo: { grafo: GrafoVehiculo; def: BuscarDef; marcas: Marcas } | null = null;
   private readonly seguimiento = new CamaraSeguimiento();
+  // — manejo: cámaras (D-42), piezas y resaltado (D-35) —
+  private camaras: CamaraVehiculo[] = [];
+  private camaraActiva = 0;
+  private manejoGrafo: { grafo: GrafoVehiculo; def: BuscarDef } | null = null;
+  private piezasManejo = new Map<Uid, { malla: Mesh; contorno: LineSegments; grupo: Group }>();
+  private resaltadas = new Map<Uid, 'amarillo' | 'rojo'>();
+  /** Lo que el diagnóstico marca (D-35, D-45), por uid: lo pintan el taller (estimado) y la prueba (en vivo). */
+  private marcasDiag = new Map<Uid, MarcaPieza>();
+  private firmaDiag = '';
+  private texturaInsignia: CanvasTexture | null = null;
+  private transparentes = new Set<Uid>();
+  private campoVisionActual = CAMPO_PERSECUCION_GRADOS;
   private cielo!: Cielo;
   private ultimoDibujoMs = 0;
   /** Espacio que tapa la vista previa abajo en el teléfono (lo avisa `ui/espacio-vista`). */
-  private reservaVistaPx = 0;
   tiempoCuadroMs = 0;
   /** Se llama cuando el contexto WebGL vuelve tras perderse: hay que reconstruir desde el grafo. */
   alRecuperarContexto: (() => void) | null = null;
@@ -136,14 +166,29 @@ export class Escena {
       sueloLinea: new Color(token('--bl-suelo-linea', '#aab3a6')),
       rampa: new Color(token('--bl-rampa', '#b9a98c')),
       seleccion: new Color(token('--bl-color-acento', '#f2b705')),
+      // F4: mecanismos y cámaras con sus tokens (`--piece-mechanism`, `--piece-camera`).
+      mecanismo: new Color(token('--bl-pieza-mecanismo', '#5b4fc4')),
+      camara: new Color(token('--bl-pieza-camara', '#f2b705')),
+      lente: new Color(token('--world-outline', '#1a2026')),
+      // Diagnóstico (D-35): `--diag-cerca` y `--diag-pasado` llegan con la tanda 4 (BL-T4-INTERFAZ); mientras, sus alias más cercanos del diseño.
+      diagCerca: new Color(token('--diag-cerca', token('--accent-edge', '#b78700'))),
+      diagPasado: new Color(token('--diag-pasado', token('--worse', '#b3261e'))),
     };
     this.scene.background = new Color('#a9cde6');
     this.cielo = new Cielo(this.scene.background);
     if (typeof document !== 'undefined') {
-      document.addEventListener(EVENTO_ESPACIO_VISTA, (e) => {
-        this.reservaVistaPx = Math.max(0, (e as CustomEvent<{ abajoPx: number }>).detail.abajoPx);
-        this.aplicarReserva();
+      // La interfaz avisa qué lados tapan sus paneles (paleta, hoja, panel lateral): el vehículo se centra en lo que queda libre.
+      document.addEventListener(EVENTO_ZONA_LIBRE, (e) => {
+        const r = (e as CustomEvent<Reserva>).detail;
+        this.reservarEspacio(r.arriba, r.abajo, r.izquierda, r.derecha);
       });
+    }
+
+    if (typeof document !== 'undefined') {
+      // «Cámara siguiente» (tecla C o botón en pantalla) y el resaltado de piezas de los avisos llegan como eventos del documento, sin que este nodo dependa de la entrada ni de la interfaz.
+      document.addEventListener(EVENTO_CAMARA_SIGUIENTE, () => this.siguienteCamara());
+      document.addEventListener(EVENTO_DIAGNOSTICO, (e) => this.marcarPiezas((e as CustomEvent<DetalleDiagnostico>).detail.diagnostico));
+      document.addEventListener(EVENTO_RESALTAR_PIEZAS, (e) => this.resaltarManejo((e as CustomEvent<DetalleResaltar>).detail.piezas));
     }
 
     this.camaraTaller = new PerspectiveCamera(50, 1, 0.05, 500);
@@ -173,7 +218,12 @@ export class Escena {
     });
   }
 
-  private reserva = { arriba: 0, abajo: 0 };
+  private reserva: Reserva = { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 };
+
+  /** Lo que los paneles tapan en cada lado ahora, en px: el e2e y el medidor de BL-T4-INTERFAZ lo leen. */
+  get zonaReservada(): Reserva {
+    return { ...this.reserva };
+  }
 
   ajustarTamano(): void {
     const w = this.lienzo.clientWidth || window.innerWidth;
@@ -187,11 +237,12 @@ export class Escena {
   }
 
   /**
-   * Deja libre una franja arriba y otra abajo del lienzo (paneles que tapan): el centro de la vista del taller se corre
-   * al centro de lo que queda visible, así el vehículo no queda detrás de un panel. Solo mueve la proyección: el raycast sigue exacto.
+   * Deja libre una franja en cada lado del lienzo (paneles que tapan): el centro de la vista se corre al centro de lo que queda visible, así el vehículo
+   * no queda detrás de un panel (`Distribucion.md`, zona libre). Solo mueve la proyección (`camera.setViewOffset`): el raycast sigue exacto.
    */
-  reservarEspacio(arribaPx: number, abajoPx: number): void {
-    this.reserva = { arriba: Math.max(0, arribaPx), abajo: Math.max(0, abajoPx) };
+  reservarEspacio(arribaPx: number, abajoPx: number, izquierdaPx = 0, derechaPx = 0): void {
+    const n = (x: number) => (Number.isFinite(x) ? Math.max(0, x) : 0);
+    this.reserva = { arriba: n(arribaPx), abajo: n(abajoPx), izquierda: n(izquierdaPx), derecha: n(derechaPx) };
     this.aplicarReserva();
   }
 
@@ -210,12 +261,15 @@ export class Escena {
     if (this.reservaCongelada) return;
     const w = this.lienzo.clientWidth || window.innerWidth;
     const h = this.lienzo.clientHeight || window.innerHeight;
-    // La vista previa ya no va arriba (va abajo, sobre el panel): arriba solo se reserva la barra. Abajo, lo que tape más.
-    const arriba = Math.min(this.reserva.arriba, 64);
-    const abajo = Math.max(this.reserva.abajo, this.reservaVistaPx);
-    if (arriba === 0 && abajo === 0) this.camaraTaller.clearViewOffset();
-    else this.camaraTaller.setViewOffset(w, h, 0, (abajo - arriba) / 2, w, h);
-    this.camaraTaller.updateProjectionMatrix();
+    const { arriba, abajo, izquierda, derecha } = this.reserva;
+    for (const c of [this.camaraTaller, this.camaraManejo]) {
+      if (arriba === 0 && abajo === 0 && izquierda === 0 && derecha === 0) c.clearViewOffset();
+      else {
+        const d = desplazamientoDeVista(this.reserva);
+        c.setViewOffset(w, h, d.x, d.y, w, h);
+      }
+      c.updateProjectionMatrix();
+    }
   }
 
   construirMundo(esc: EscenarioMundo): void {
@@ -236,6 +290,8 @@ export class Escena {
 
   private colorDe(def: DefinicionPieza | undefined): Color {
     if (!def) return this.colores.otro!;
+    if (def.categoria === 'mecanismo') return this.colores.mecanismo!;
+    if (def.categoria === 'camara') return this.colores.camara!;
     return this.colores[def.categoria] ?? this.colores.otro!;
   }
 
@@ -260,12 +316,41 @@ export class Escena {
     if (marcas.origenCable === p.uid) color.lerp(this.colores.cable!, 0.6);
     if (marcas.seleccion?.includes(p.uid)) color.lerp(this.colores.seleccion!, 0.65);
     if (marcas.aQuitar === p.uid) color = this.colores.invalido!.clone();
+    if (marcas.ancla === p.uid) color.lerp(this.colores.seleccion!, 0.35);
     const mat = new MeshToonMaterial({ color, transparent: marcas.sueltas?.includes(p.uid) ?? false, opacity: marcas.sueltas?.includes(p.uid) ? 0.6 : 1 });
     const m = new Mesh(geometriaPieza(def, p), mat);
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
     m.userData.uid = p.uid;
+    m.userData.colorBase = color.clone();
+    // Una pieza cámara se dibuja como una cámara pequeña: el cuerpo (su caja) y un objetivo cilíndrico en la cara delantera (+Z), hacia donde mira (D-42).
+    if (def?.camara) m.add(this.lenteDeCamara(def));
+    if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
     return m;
+  }
+
+  /** El objetivo de una pieza cámara: un cilindro corto sobre la cara +Z de su caja, con un aro más claro alrededor. */
+  private lenteDeCamara(def: DefinicionPieza): Group {
+    const c = def.collider;
+    const [ancho, alto, largo] = c.tipo === 'caja' ? c.medidas : [0.2, 0.2, 0.3];
+    const radio = Math.min(ancho, alto) * 0.34;
+    const g = new Group();
+    const tubo = new Mesh(new CylinderGeometry(radio, radio, 0.06, 20).rotateX(Math.PI / 2), new MeshToonMaterial({ color: this.colores.lente! }));
+    tubo.position.z = largo / 2 + 0.03;
+    const cristal = new Mesh(new CylinderGeometry(radio * 0.62, radio * 0.62, 0.012, 20).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: this.colores.bateria! }));
+    cristal.position.z = largo / 2 + 0.066;
+    g.add(tubo, cristal);
+    g.userData.lente = true;
+    return g;
+  }
+
+  /** El aro de la pieza anclada al banco: las aristas de su forma en el color de acento, un poco más grandes, para que se vea desde cualquier lado. */
+  private aroDeAncla(geo: Geo): LineSegments {
+    const aro = new LineSegments(new EdgesGeometry(geo, 30), new LineBasicMaterial({ color: this.colores.seleccion!, depthTest: false }));
+    aro.scale.setScalar(1.08);
+    aro.renderOrder = 9;
+    aro.userData.aro = true;
+    return aro;
   }
 
   private vaciar(g: Group): void {
@@ -287,8 +372,12 @@ export class Escena {
     this.mallas.clear();
     const soldadas = gruposSoldados(grafo);
     const enSoldadura = new Set([...soldadas.values()].flat());
+    // El lado móvil de cada actuador se ve donde lo deja su posición de reposo (D-39); sin la opción, todo como se armó.
+    const reposo = marcas.reposo ? posesDeReposo(grafo, def) : new Map<Uid, Matrix4>();
     for (const p of grafo.piezas) {
       const m = this.mallaPieza(p, def(p.tipo), marcas);
+      const pose = reposo.get(p.uid);
+      if (pose) pose.clone().multiply(matrizPieza(p)).decompose(m.position, m.quaternion, new Vector3());
       this.mallas.set(p.uid, m);
       // Las piezas soldadas se dibujan como una sola: su contorno es uno para todo el grupo.
       if (enSoldadura.has(p.uid)) this.grupoTaller.add(m);
@@ -314,6 +403,16 @@ export class Escena {
         }
         aristas.dispose();
       }
+      // Una soldadura entera del lado móvil de un actuador lleva su contorno a donde están sus piezas.
+      const poseSoldadura = reposo.get(uids[0]!);
+      if (poseSoldadura) {
+        for (let i = 0; i + 2 < segmentos.length; i += 3) {
+          const v = new Vector3(segmentos[i], segmentos[i + 1], segmentos[i + 2]).applyMatrix4(poseSoldadura);
+          segmentos[i] = v.x;
+          segmentos[i + 1] = v.y;
+          segmentos[i + 2] = v.z;
+        }
+      }
       this.grupoTaller.add(this.contornoSoldado(segmentos));
     }
     // Cables: una línea de la fuente al consumidor, por arriba.
@@ -336,6 +435,8 @@ export class Escena {
       const linea = new Line(geo, new LineBasicMaterial({ color: this.colores.cable! }));
       this.cables.add(linea);
     }
+    // Las marcas del diagnóstico siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
+    for (const uid of this.marcasDiag.keys()) this.repintar(uid);
   }
 
   /** Muestra la pieza candidata como fantasma verde (válida) o rojo (inválida). */
@@ -459,6 +560,7 @@ export class Escena {
 
   /** Pasa al modo manejo: una malla por pieza, colgada del grupo de su cuerpo físico. */
   entrarManejo(grafo: GrafoVehiculo, def: BuscarDef, cuerpoDe: (uid: Uid) => number | undefined): void {
+    const yaEnManejo = this.modo === 'manejo';
     this.modo = 'manejo';
     this.grupoTaller.visible = false;
     this.cables.visible = false;
@@ -468,6 +570,11 @@ export class Escena {
     this.vaciar(this.controles);
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
+    this.piezasManejo.clear();
+    // Al reaparecer (R) las mallas se arman de nuevo: el resaltado que seguía pedido se vuelve a pintar.
+    const pedido = yaEnManejo ? [...this.resaltadas].map(([uid, nivel]) => ({ uid, nivel })) : [];
+    this.resaltadas.clear();
+    this.transparentes.clear();
     for (const p of grafo.piezas) {
       const id = cuerpoDe(p.uid);
       if (id === undefined) continue;
@@ -478,10 +585,174 @@ export class Escena {
         this.grupoManejo.add(g);
       }
       const m = this.mallaPieza(p, def(p.tipo), {});
-      g.add(m, this.contorno(m));
+      const contorno = this.contorno(m);
+      g.add(m, contorno);
+      this.piezasManejo.set(p.uid, { malla: m, contorno, grupo: g });
     }
     this.seguimiento.reiniciar(tienePropulsor(grafo, def));
     this.camaraManejo.position.copy(this.seguimiento.posicion);
+    // Cámaras (D-42): la de persecución y cada pieza cámara. Al reaparecer (R) se conserva la que se estaba usando; al entrar de nuevo se empieza en la de persecución.
+    this.resaltarManejo(pedido);
+    for (const uid of this.marcasDiag.keys()) this.repintar(uid);
+    this.manejoGrafo = { grafo, def };
+    this.camaras = listaDeCamaras(grafo, def);
+    if (!yaEnManejo || this.camaraActiva >= this.camaras.length) this.camaraActiva = 0;
+    this.aplicarCamara();
+    const detalle: DetalleVehiculoEnManejo = { grupos: gruposUsados(grafo, def), camaras: this.camaras.length - 1 };
+    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_VEHICULO_EN_MANEJO, { detail: detalle }));
+  }
+
+  /** La cámara que se está usando en la prueba (0 = persecución). */
+  get indiceCamara(): number {
+    return this.camaraActiva;
+  }
+
+  get listaCamaras(): readonly CamaraVehiculo[] {
+    return this.camaras;
+  }
+
+  /** «Cámara siguiente» (tecla C o botón): pasa a la próxima cámara de la lista y da la vuelta. */
+  siguienteCamara(): void {
+    if (this.modo !== 'manejo' || this.camaras.length <= 1) return;
+    this.camaraActiva = camaraSiguiente(this.camaraActiva, this.camaras.length);
+    this.aplicarCamara();
+  }
+
+  /** Lleva a la pantalla la cámara activa: la pieza cámara no se dibuja (sería lo primero que se ve), lo que la envuelve se ve transparente y el campo de visión es el suyo. */
+  private aplicarCamara(): void {
+    for (const e of this.piezasManejo.values()) {
+      e.malla.visible = true;
+      e.contorno.visible = true;
+    }
+    for (const uid of this.transparentes) this.ponerTransparente(uid, false);
+    this.transparentes.clear();
+    const c = this.camaras[this.camaraActiva];
+    if (c?.pieza && this.manejoGrafo) {
+      const propia = this.piezasManejo.get(c.pieza.uid);
+      if (propia) {
+        propia.malla.visible = false;
+        propia.contorno.visible = false;
+      }
+      for (const uid of piezasQueEnvuelven(this.manejoGrafo.grafo, this.manejoGrafo.def, c.pieza.uid)) {
+        this.transparentes.add(uid);
+        this.ponerTransparente(uid, true);
+      }
+    }
+    this.fijarCampoVision(c?.campoVisionGrados ?? CAMPO_PERSECUCION_GRADOS);
+    if (typeof document !== 'undefined') {
+      const detalle: DetalleCamaraActiva = { texto: textoCamaraActiva(this.camaras, this.camaraActiva), indice: this.camaraActiva, total: this.camaras.length };
+      document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_ACTIVA, { detail: detalle }));
+    }
+  }
+
+  private fijarCampoVision(grados: number): void {
+    if (grados === this.campoVisionActual && this.camaraManejo.fov === grados) return;
+    this.campoVisionActual = grados;
+    this.camaraManejo.fov = grados;
+    this.camaraManejo.updateProjectionMatrix();
+  }
+
+  /** Una pieza que envuelve a la cámara activa se ve casi invisible (sin escribir en el z-buffer); al cambiar de cámara vuelve como era. */
+  private ponerTransparente(uid: Uid, si: boolean): void {
+    const e = this.piezasManejo.get(uid);
+    if (!e) return;
+    const mat = e.malla.material as MeshToonMaterial;
+    mat.transparent = si;
+    mat.opacity = si ? 0.16 : 1;
+    mat.depthWrite = !si;
+    mat.needsUpdate = true;
+    const lin = e.contorno.material as LineBasicMaterial;
+    lin.opacity = si ? 0.12 : 0.55;
+  }
+
+  /**
+   * Resalta piezas en la prueba (avisos de mecanismo, D-35): amarillo desde que el mecanismo usa lo que puede, rojo si no llega. Cada llamada reemplaza
+   * a la anterior; una lista vacía apaga todo. El color base de cada pieza se guarda al armarla.
+   */
+  resaltarManejo(piezas: { uid: Uid; nivel: 'amarillo' | 'rojo' }[]): void {
+    const nuevo = new Map(piezas.map((p) => [p.uid, p.nivel] as const));
+    const antes = this.resaltadas;
+    this.resaltadas = nuevo;
+    for (const uid of new Set([...antes.keys(), ...nuevo.keys()])) {
+      if (antes.get(uid) === nuevo.get(uid)) continue;
+      this.repintar(uid);
+    }
+  }
+
+  /**
+   * Marca en la escena lo que dice un diagnóstico (D-35, D-45): amarillo desde el 80 %, rojo al pasar, y el causante con la insignia «!» además.
+   * `null` quita todas las marcas. Sirve igual al taller (estimado) y a la prueba (en vivo): busca cada pieza por su `uid`, esté en el cuerpo que esté.
+   * Solo repinta cuando algo cambia, así que se puede llamar en cada cuadro.
+   */
+  marcarPiezas(d: Diagnostico | null): void {
+    const nuevo = marcasDeDiagnostico(d);
+    const firma = firmaDeMarcas(nuevo);
+    if (firma === this.firmaDiag) return;
+    const antes = this.marcasDiag;
+    this.marcasDiag = nuevo;
+    this.firmaDiag = firma;
+    for (const uid of new Set([...antes.keys(), ...nuevo.keys()])) this.repintar(uid);
+  }
+
+  /** Las marcas puestas ahora, por uid (para las pruebas y la depuración). */
+  get marcasDeDiagnostico(): ReadonlyMap<Uid, MarcaPieza> {
+    return this.marcasDiag;
+  }
+
+  /** La insignia «!» del causante: un círculo del color del contorno con el signo en blanco. Una sola textura para todas. */
+  private insignia(): Sprite {
+    if (!this.texturaInsignia && typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      if (g) {
+        g.fillStyle = `#${this.colores.lente!.getHexString()}`;
+        g.beginPath();
+        g.arc(32, 32, 30, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#ffffff';
+        g.font = '700 40px system-ui, sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText('!', 32, 35);
+      }
+      this.texturaInsignia = new CanvasTexture(c);
+    }
+    const s = new Sprite(new SpriteMaterial({ map: this.texturaInsignia, depthTest: false, transparent: true }));
+    s.scale.setScalar(0.34);
+    s.renderOrder = 20;
+    s.userData.insignia = true;
+    return s;
+  }
+
+  /**
+   * Pinta una pieza con lo que le toca ahora, en este orden: su marca de diagnóstico (color del token, contorno grueso, insignia si es causante), luego el resalte
+   * de un aviso de mecanismo (solo en la prueba), y si no, su color de siempre. Funciona en el taller y en la prueba.
+   */
+  private repintar(uid: Uid): void {
+    const malla = this.modo === 'manejo' ? this.piezasManejo.get(uid)?.malla : this.mallas.get(uid);
+    if (!malla) return;
+    const base = malla.userData.colorBase as Color | undefined;
+    if (!base) return;
+    const mat = malla.material as MeshToonMaterial;
+    const marca = this.marcasDiag.get(uid);
+    const aviso = this.modo === 'manejo' ? this.resaltadas.get(uid) : undefined;
+    if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
+    else if (aviso) mat.color.copy(base).lerp(aviso === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
+    else mat.color.copy(base);
+    // Contorno más grueso (casco invertido a 1,10) e insignia: la señal no depende solo del color.
+    const quitar = malla.children.filter((h) => h.userData.diagnostico || h.userData.insignia);
+    for (const h of quitar) {
+      malla.remove(h);
+      const m = h as Mesh;
+      (m.material as Material | undefined)?.dispose();
+    }
+    if (!marca) return;
+    const casco = new Mesh(malla.geometry, new MeshBasicMaterial({ color: this.colores.lente!, side: BackSide }));
+    casco.scale.setScalar(ESCALA_CONTORNO_MARCADO);
+    casco.userData.diagnostico = true;
+    malla.add(casco);
+    if (marca.causante) malla.add(this.insignia());
   }
 
   moverCuerpo(id: number, posicion: Vector3, rotacion: Quaternion): void {
@@ -497,6 +768,16 @@ export class Escena {
    */
   seguir(posicion: Vector3, rotacion: Quaternion, dt: number, alinear = false): void {
     this.seguimiento.actualizar(posicion, rotacion, dt, alinear);
+    const activa = this.camaras[this.camaraActiva];
+    const grupo = activa?.pieza ? this.piezasManejo.get(activa.pieza.uid)?.grupo : undefined;
+    if (activa?.pieza && grupo) {
+      // Una pieza cámara va donde la lleve su cuerpo y mira hacia su cara delantera (D-42).
+      grupo.updateMatrixWorld(true);
+      const e = encuadreDeCamara(activa.pieza, grupo.matrixWorld);
+      this.camaraManejo.position.copy(e.posicion);
+      this.camaraManejo.quaternion.copy(e.rotacion);
+      return;
+    }
     this.camaraManejo.position.copy(this.seguimiento.posicion);
     this.camaraManejo.lookAt(this.seguimiento.mira);
   }
@@ -505,6 +786,17 @@ export class Escena {
     this.modo = 'taller';
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
+    this.piezasManejo.clear();
+    this.resaltadas.clear();
+    this.transparentes.clear();
+    this.camaras = [];
+    this.camaraActiva = 0;
+    this.manejoGrafo = null;
+    this.fijarCampoVision(CAMPO_PERSECUCION_GRADOS);
+    if (typeof document !== 'undefined') {
+      document.dispatchEvent(new CustomEvent(EVENTO_VEHICULO_EN_MANEJO, { detail: { grupos: [], camaras: 0 } satisfies DetalleVehiculoEnManejo }));
+      document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_ACTIVA, { detail: { texto: null, indice: 0, total: 1 } satisfies DetalleCamaraActiva }));
+    }
     this.grupoTaller.visible = true;
     this.cables.visible = true;
     this.rejilla.visible = true;

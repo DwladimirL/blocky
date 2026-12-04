@@ -133,7 +133,8 @@ describe('el material', () => {
   it('qué muestra el panel: el motor de cilindros, el material, o nada', () => {
     expect(tipoDeAjuste(def('motor-cilindros'))).toBe('motor');
     expect(tipoDeAjuste(def('bloque'))).toBe('material');
-    expect(tipoDeAjuste(def('rueda'))).toBe('material');
+    // La rueda tiene radio y ancho que ajustar (D-43): su panel es el de «rueda», y su material sigue ahí también (BL-T4-VISTA).
+    expect(tipoDeAjuste(def('rueda'))).toBe('rueda');
     expect(tipoDeAjuste(undefined)).toBe('ninguno');
   });
 

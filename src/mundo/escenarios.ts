@@ -158,6 +158,25 @@ export const CARGA: EscenarioMundo = (() => {
   };
 })();
 
+/**
+ * Banco de pruebas (F4, D-44, `?escenario=banco`): una mesa maciza de 4 × 0,8 × 3 m con una caja de 0,5 m al alcance, sobre un suelo grande.
+ * La creación aparece sobre la mesa, con la pieza `anclaBanco` fija a ella: lo demás (la puerta, el pistón, las ruedas) se mueve y se mide.
+ * La caja es del mundo: no se mueve, pero la puerta o el pistón chocan con ella.
+ */
+export const BANCO: EscenarioMundo = {
+  id: 'banco',
+  nombre: 'Banco de pruebas',
+  geometria: [
+    { id: 'suelo', tipo: 'suelo', posicion: [0, -0.5, 0], medidas: [400, 1, 400], rotacion: [0, 0, 0], friccion: 1 },
+    { id: 'mesa', tipo: 'mesa', posicion: [0, 0.4, 0], medidas: [4, 0.8, 3], rotacion: [0, 0, 0], friccion: 1 },
+    { id: 'caja', tipo: 'caja', posicion: [1.3, 1.05, 0], medidas: [0.5, 0.5, 0.5], rotacion: [0, 0, 0], friccion: 1 },
+  ],
+  apariciones: [{ id: 'inicio', posicion: [0, 0.8, 0], rumboGrados: 0 }],
+  franjasAltitud: FRANJAS_ESTANDAR,
+  limites: { radioM: 190, alturaMinM: -20 },
+  banco: { mesa: 'mesa' },
+};
+
 /** Los escenarios de tierra para probar un carro. El primero es el de F0. */
 export const ESCENARIOS: readonly EscenarioMundo[] = [SUELO_CON_RAMPA, LOMAS_Y_TRAMO];
 
@@ -167,9 +186,12 @@ export const ESCENARIOS_DE_VUELO: readonly EscenarioMundo[] = [PLATAFORMA_LANZAM
 /** Los escenarios de carga (F3): también con `?escenario=<id>`; aparte para no cambiar la lista del carro. */
 export const ESCENARIOS_DE_CARGA: readonly EscenarioMundo[] = [CARGA];
 
-/** El escenario con ese id (de tierra o de vuelo), o el primero de tierra si no existe. */
+/** Los escenarios del banco (F4): también con `?escenario=<id>`. */
+export const ESCENARIOS_DE_BANCO: readonly EscenarioMundo[] = [BANCO];
+
+/** El escenario con ese id (de tierra, de vuelo, de carga o de banco), o el primero de tierra si no existe. */
 export function escenarioPorId(id: string | null | undefined): EscenarioMundo {
-  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS_DE_CARGA.find((e) => e.id === id) ?? ESCENARIOS[0]!;
+  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS_DE_CARGA.find((e) => e.id === id) ?? ESCENARIOS_DE_BANCO.find((e) => e.id === id) ?? ESCENARIOS[0]!;
 }
 
 const suave = (t: number) => t * t * (3 - 2 * t);

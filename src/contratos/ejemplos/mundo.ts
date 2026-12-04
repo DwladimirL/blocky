@@ -15,3 +15,17 @@ export const ESCENARIO_EJEMPLO: EscenarioMundo = {
   ],
   limites: { radioM: 95, alturaMinM: -20 },
 };
+
+/** El banco de pruebas (D-44): suelo y una mesa, con la creación anclada a la mesa. */
+export const BANCO_EJEMPLO: EscenarioMundo = {
+  ...ESCENARIO_EJEMPLO,
+  id: 'banco',
+  nombre: 'Banco de pruebas de ejemplo',
+  geometria: [
+    { id: 'suelo', tipo: 'suelo', posicion: [0, -0.5, 0], medidas: [40, 1, 40], rotacion: [0, 0, 0], friccion: 1 },
+    { id: 'mesa', tipo: 'mesa', posicion: [0, 0.5, 0], medidas: [3, 1, 3], rotacion: [0, 0, 0], friccion: 1 },
+  ],
+  apariciones: [{ id: 'mesa', posicion: [0, 1, 0], rumboGrados: 0 }],
+  limites: { radioM: 19, alturaMinM: -20 },
+  banco: { mesa: 'mesa' },
+};

@@ -1,0 +1,12 @@
+BL-T4-INTERFAZ · pedido para index.html (dentro de <head>, después de <meta name="theme-color">):
+
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/icon-180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Blocky" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+Archivos que copiar a public/ (Vite los sirve en la raíz): pedidos/manifest.webmanifest → public/manifest.webmanifest;
+iconos/icon-180.png, icon-192.png, icon-512.png → public/icons/. Sin service worker (decisión de Wlady, 2026-12-03).
+Con la etiqueta de la barra de estado «default» no hay barra translúcida sobre la escena: las áreas seguras (--sa-*) ya cubren la muesca y la barra inferior.

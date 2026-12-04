@@ -35,19 +35,46 @@ export function motivoFila(c: CambioStat): string {
   return '';
 }
 
-export function htmlFilaVista(c: CambioStat): string {
+/** Cuántas filas caben en la hoja del teléfono (dos columnas de dos): `Distribucion.md`, «las cifras que cambian (máx. 4)». */
+export const MAX_FILAS_COMPACTAS = 4;
+
+/**
+ * Las claves de las filas que se ven en la hoja del teléfono: primero las que cambian y se pueden calcular (lo que le importa a quien coloca), y si sobra sitio
+ * las demás en su orden. Las otras quedan en la tarjeta (con `data-compacta="no"`) y se ven en laptop y tableta; ninguna cifra se pierde: solo cambia dónde se ve.
+ */
+export function clavesCompactas(cambios: CambioStat[], max = MAX_FILAS_COMPACTAS): Set<string> {
+  const cambia = (c: CambioStat) => c.sentido !== 'igual' && c.antes.valor !== null && c.despues.valor !== null && !resumenFila(c).igualEnPantalla;
+  const orden = [...cambios.filter(cambia), ...cambios.filter((c) => !cambia(c))];
+  return new Set(orden.slice(0, max).map((c) => c.clave));
+}
+
+export function htmlFilaVista(c: CambioStat, compacta = true): string {
   const { flecha, clase, igualEnPantalla } = resumenFila(c);
   const motivo = motivoFila(c);
   // En el teléfono se esconden las filas que no cambian (y no tienen motivo que contar): la tarjeta debe ser chica.
   const igual = igualEnPantalla && !motivo ? ' bl-vista__fila--igual' : '';
-  const principal = `<tr class="bl-vista__fila ${clase}${igual}" data-clave="${c.clave}" data-mueve="${escapar(c.antes.queLaMueve)}" title="${escapar(c.antes.queLaMueve)}">
+  const principal = `<tr class="bl-vista__fila ${clase}${igual}" data-clave="${c.clave}" data-compacta="${compacta ? 'si' : 'no'}" data-mueve="${escapar(c.antes.queLaMueve)}" title="${escapar(c.antes.queLaMueve)}">
         <th scope="row">${escapar(c.antes.nombre)}</th>
         <td class="bl-vista__antes">${formatear(c.antes.valor, c.antes.decimales)}</td>
         <td class="bl-vista__flecha" aria-hidden="true">${flecha}</td>
         <td class="bl-vista__despues">${formatear(c.despues.valor, c.despues.decimales)} <span class="bl-cifra__unidad">${escapar(c.despues.unidad)}</span></td>
       </tr>`;
   if (!motivo) return principal;
-  return `${principal}<tr class="bl-vista__sub" data-motivo-de="${c.clave}"><td colspan="4" class="bl-vista__motivo-fila">${escapar(motivo)}</td></tr>`;
+  return `${principal}<tr class="bl-vista__sub" data-motivo-de="${c.clave}" data-compacta="${compacta ? 'si' : 'no'}"><td colspan="4" class="bl-vista__motivo-fila">${escapar(motivo)}</td></tr>`;
+}
+
+/**
+ * La línea única de lo que no se pudo calcular, para el teléfono (una hoja chica no cabe con una línea de motivo por cifra): «— Potencia y Balance de energía: no hay motor».
+ * Agrupa las cifras que salen «—» por el mismo motivo. Vacía si todas se calculan. Nunca inventa un valor: es el motivo de cada «—» dicho una sola vez.
+ */
+export function resumenSinCalculo(cambios: CambioStat[]): string {
+  const grupos = new Map<string, string[]>();
+  for (const c of cambios) {
+    const m = motivoFila(c);
+    if (!m) continue;
+    grupos.set(m, [...(grupos.get(m) ?? []), c.antes.nombre]);
+  }
+  return [...grupos.entries()].map(([motivo, nombres]) => `— ${nombres.join(', ')}: ${motivo}`).join(' · ');
 }
 
 /** El contenido completo de la tarjeta: título, tabla, motivo, nota y botones. */
@@ -61,7 +88,11 @@ export function htmlVistaPrevia(v: VistaPrevia): string {
         </div>`
     : `<p class="bl-vista__ayuda">${v.ayuda ?? (v.valida ? 'Clic para aplicar · Enter' : 'No se puede aplicar aquí')}</p>`;
   const nota = v.nota ? `<p class="bl-vista__nota" data-prueba="vista-nota">${v.nota}</p>` : '';
+  const sinCalculo = resumenSinCalculo(filas);
+  const compactas = clavesCompactas(filas);
+  const resumen = sinCalculo ? `<p class="bl-vista__sin-calculo" data-prueba="vista-sin-calculo">${escapar(sinCalculo)}</p>` : '';
   return `<h3>${v.titulo} <span class="bl-vista__etiqueta">vista previa ≈</span></h3>
-      <table><thead><tr><th></th><th>antes</th><th></th><th>después</th></tr></thead><tbody>${filas.map(htmlFilaVista).join('')}</tbody></table>
-      ${motivo}${nota}${botones}`;
+      <div class="bl-vista__cuerpo"><table><thead><tr><th></th><th>antes</th><th></th><th>después</th></tr></thead><tbody>${filas.map((c) => htmlFilaVista(c, compactas.has(c.clave))).join('')}</tbody></table>
+      ${resumen}${motivo}${nota}</div>
+      ${botones}`;
 }

@@ -53,10 +53,46 @@ export interface Telemetria {
   sinCombustible?: string[];
   /** Motores de cilindros sin camino de transmisión a ninguna rueda (D-30): no mueven el vehículo. Ausente si no hay motores de cilindros. */
   sinCamino?: string[];
+  /** Estado de cada actuador en este paso (D-39). Ausente si el vehículo no tiene actuadores. */
+  actuadores?: EstadoActuador[];
+  /**
+   * Cuánto de lo que aguanta usa cada pieza del camino de fuerza en este paso (D-35, D-45): `uso` es una fracción (0,9 = 90 %; 1,4 = se le pide el 140 %
+   * y limita). Lleva las piezas del tren motriz (por su par máximo) y las ruedas motrices (por su agarre, μ × carga). Ausente si ninguna pieza carga.
+   */
+  usoCapacidad?: { uid: string; uso: number }[];
+  /** Solo en el banco de pruebas (D-44): lo que mide el freno en cada eje frenado. Ausente fuera del banco. */
+  ejesBanco?: { uid: string; rpm: number; parNm: number; potenciaKW: number }[];
+}
+
+/**
+ * Un actuador en marcha (D-39). Unidades según `unidad`: en grados, °/s y N·m en una bisagra con motor; en m, m/s y N en un pistón.
+ * `esfuerzo` es lo que está haciendo y `esfuerzoMax` lo más que puede: si la carga pide más, no llega (`llego` false, aviso `actuador-sin-fuerza`).
+ */
+export interface EstadoActuador {
+  uid: string;
+  unidad: 'grados' | 'm';
+  posicion: number;
+  objetivo: number;
+  velocidad: number;
+  esfuerzo: number;
+  esfuerzoMax: number;
+  /** Lo que pide la carga solo para sostenerse (peso y aire sobre lo que mueve), en N·m o N, en la misma unidad que `esfuerzo`. Si pasa de `esfuerzoMax`, no llega. */
+  esfuerzoPedido?: number;
+  /** true si la posición está en el objetivo (dentro de la tolerancia de la física). */
+  llego: boolean;
 }
 
 /** Un límite del tren motriz (una entrada de `Telemetria.limites`). */
 export type LimiteFisica = NonNullable<Telemetria['limites']>[number];
 
 /** Avisos que la simulación da a la interfaz. `motor-ahogado` y `rueda-patina` salen una vez, cuando empieza el límite. */
-export type AvisoFisica = 'reaparicion-explosion' | 'reaparicion-borde' | 'paso-lento' | 'motor-ahogado' | 'rueda-patina';
+export type AvisoFisica =
+  | 'reaparicion-explosion'
+  | 'reaparicion-borde'
+  | 'paso-lento'
+  | 'motor-ahogado'
+  | 'rueda-patina'
+  // F4 (D-39): el actuador no tiene fuerza para mover su carga, se le pidió un objetivo fuera de su recorrido (se recorta) o no le llega energía.
+  | 'actuador-sin-fuerza'
+  | 'objetivo-recortado'
+  | 'actuador-sin-energia';

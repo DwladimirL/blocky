@@ -1,7 +1,8 @@
 // Contrato del nodo `manejo-vehiculo` (MAPA.md): órdenes por pieza activa en cada paso.
 import type { Uid } from './comunes';
 
-export type TipoOrden = 'acelerar' | 'frenar' | 'girar' | 'empujar' | 'cabeceo' | 'guinada';
+/** `actuador` (F4, D-39): lleva una bisagra con motor o un pistón a `objetivo`. */
+export type TipoOrden = 'acelerar' | 'frenar' | 'girar' | 'empujar' | 'cabeceo' | 'guinada' | 'actuador';
 
 export interface OrdenPieza {
   pieza: Uid;
@@ -10,6 +11,11 @@ export interface OrdenPieza {
   intensidad: number;
   /** Energía que pide esta orden, en W (0 si la pieza no consume). */
   demandaW: number;
+  /**
+   * Solo en órdenes `actuador` (D-39): la posición a la que va el actuador, en grados en una bisagra con motor y en m en un pistón,
+   * dentro del recorrido de su definición (si se pide fuera, la física la recorta y avisa `objetivo-recortado`).
+   */
+  objetivo?: number;
 }
 
 export interface OrdenesPiezas {

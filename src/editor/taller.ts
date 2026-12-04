@@ -1,6 +1,7 @@
 // Nodo `editor-construccion`: el taller. Coloca, quita, cablea y deshace sobre el grafo de `modelo-vehiculo`,
 // con la pieza candidata bajo el cursor o el dedo. En táctil, un toque corto no se confunde con girar la cámara.
 import { Quaternion, Vector3 } from 'three';
+import { esTelefono } from '../ui/clase-tamano';
 import type { CambioForma } from '../catalogo/parametricas/forma';
 import { PASO_LIBRE_M, PASO_PUNTO_M, textoChoque } from '../catalogo/parametricas/esculpido';
 import { esParametrica, parametrosEfectivos, parametrosPorDefecto, rangosDe } from '../catalogo/parametricas/forma';
@@ -29,10 +30,14 @@ import { aristasConCentro, cambiarHueco, esculpidoActual, moverPunto, motivoNoEs
 import type { ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
 import type { CambioConfig, CampoCilindro } from './motor';
+import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, PASO_RUEDA_M, rangoDeRueda, type CampoRueda } from './rueda';
 import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMaterial, filasDeMotor, fijarNumeroDeCilindros, grafoConMaterial, grafoConMotor, opcionesDeMaterial, puedeElegirMaterial, tipoDeAjuste } from './motor';
 import type { EjeGiro } from './giro';
 import { EJES_GIRO, girarPieza, sumarGiro } from './giro';
 import { candidataLibre } from './libre';
+import { cambiarActuador, configuracionInicial, decimalesDeActuador, filasDeActuador, grafoConActuador, mismaConfiguracion, pasoDeActuador, tambienMueve, unidadPosicion, type CampoPosicion } from './actuador';
+import type { ConfiguracionActuador, ConfiguracionRueda } from '../contratos/vehiculo';
+import { configuracionDeActuador } from '../stats/mecanismo';
 
 export type Herramienta = { tipo: 'pieza'; id: string } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | null;
 
@@ -90,6 +95,10 @@ export class Taller {
   /** El material que el cursor o el foco están mirando, y el que un dedo tocó una vez (espera confirmación). */
   private materialMirado: MaterialElegido | null = null;
   private materialPendiente: MaterialElegido | null = null;
+  /** La configuración del mecanismo que el deslizador está moviendo (aún sin aplicar). */
+  private previaActuador: ConfiguracionActuador | null = null;
+  /** La medida de la rueda que el deslizador está moviendo (aún sin aplicar). */
+  private previaRueda: ConfiguracionRueda | null = null;
   /** La pieza elegida tal como estaba en la última pintada del panel, y las filas ▲▼ de lo último que le cambió (aplicar, deshacer o rehacer). */
   private piezaVista: PiezaColocada | null = null;
   private filasUltimas: CambioStat[] | null = null;
@@ -167,6 +176,13 @@ export class Taller {
       verMaterial: (m) => ((this.materialMirado = m), this.sincronizarPanel()),
       elegirMaterial: (m, confirmar) => this.elegirMaterial(m, confirmar),
       aplicarMaterial: () => this.materialPendiente && this.aplicarMaterial(this.materialPendiente),
+      fijarGrupo: (grupo) => this.aplicarActuador({ grupo }),
+      fijarModo: (modo) => this.aplicarActuador({ modo }),
+      previsualizarPosicion: (campo, valor) => this.previsualizarPosicion(campo, valor),
+      aplicarPosicion: (campo, valor) => this.aplicarActuador({ [campo]: valor }),
+      anclarAlBanco: (si) => this.anclarAlBanco(si),
+      previsualizarRueda: (campo, valor) => this.previsualizarRueda(campo, valor),
+      aplicarRueda: (campo, valor) => this.aplicarRueda(campo, valor),
     });
     modelo.alCambiar(() => {
       this.versionGrafo++;
@@ -181,7 +197,12 @@ export class Taller {
 
   activar(si: boolean): void {
     this.activo = si;
-    if (!si) this.limpiarCandidata();
+    if (!si) {
+      this.limpiarCandidata();
+      // Al probar el vehículo los paneles de ajustes se cierran (no quedan encima de los controles); `refrescar` los reabre al volver.
+      this.panelEsc.actualizar(null);
+      this.panelMotor.actualizar({ ...this.estadoAjustar(), abierto: false });
+    }
   }
 
   elegir(h: Herramienta): void {
@@ -202,7 +223,10 @@ export class Taller {
   refrescar(): void {
     const g = this.modelo.vista;
     // Solo se reconstruye lo que cambió: mover el cursor no debe rehacer todas las mallas.
-    const firma = [this.versionGrafo, this.aQuitar, this.origenCable, this.destinoCable, this.seleccion.join(',')].join('|');
+    // El lado móvil de un actuador se ve en su posición de reposo salvo al colocar, cablear, quitar, soldar o esculpir: ahí todo se mide sobre la pieza como se armó.
+    const tipoHerramienta = this.herramienta?.tipo;
+    const verReposo = !tipoHerramienta || tipoHerramienta === 'ajustar' || tipoHerramienta === 'forma';
+    const firma = [this.versionGrafo, this.aQuitar, this.origenCable, this.destinoCable, this.seleccion.join(','), verReposo, g.anclaBanco ?? ''].join('|');
     if (firma !== this.firmaEscena) {
       this.firmaEscena = firma;
       const conFuente = consumidoresConFuente(g, this.def);
@@ -215,6 +239,8 @@ export class Taller {
         origenCable: this.origenCable,
         resaltada: this.destinoCable,
         seleccion: this.seleccion,
+        reposo: verReposo,
+        ancla: g.anclaBanco ?? null,
       });
     }
     const obj = this.candidata?.objetivo ?? null;
@@ -410,7 +436,10 @@ export class Taller {
       this.candidata = null;
       this.escena.mostrarFantasma(null, undefined, false);
       this.oyentes.alVistaPrevia(null);
-      this.modelo.colocar(c.pieza, c.uniones, c.controles);
+      // Un mecanismo nuevo llega con su configuración escrita (sin grupo, alternar, reposo en 0 y activo en el máximo): lo que se ve en el taller es lo que la física lee.
+      const d = this.def(c.pieza.tipo);
+      const inicial = d && !c.pieza.actuador ? configuracionInicial(d) : null;
+      this.modelo.colocar(inicial ? { ...c.pieza, actuador: inicial } : c.pieza, c.uniones, c.controles);
       return;
     }
     if (h.tipo === 'soldar') return this.soldarSeleccion();
@@ -711,15 +740,6 @@ export class Taller {
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
     this.refrescarControles();
-    this.reservarPantalla();
-  }
-
-  /** En teléfono, con el panel abierto, el vehículo se centra en lo que queda libre entre la vista previa y el panel. */
-  private reservarPantalla(): void {
-    const chico = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
-    const abajo = Math.max(this.panel.espacioAbajoPx(), this.panelEsc.espacioAbajoPx(), this.panelMotor.espacioAbajoPx());
-    if (!chico || abajo === 0) this.escena.reservarEspacio(0, 0);
-    else this.escena.reservarEspacio(150, abajo);
   }
 
   // ——— Ajustar: motor de cilindros y material (D-31, D-32, D-33) ———
@@ -729,6 +749,8 @@ export class Taller {
     this.previaMotor = null;
     this.materialMirado = null;
     this.materialPendiente = null;
+    this.previaActuador = null;
+    this.previaRueda = null;
     this.piezaVista = null;
     this.filasUltimas = null;
   }
@@ -744,9 +766,19 @@ export class Taller {
     }
     if (JSON.stringify(antes) === JSON.stringify(e.p)) return;
     this.previaMotor = null;
+    this.previaActuador = null;
+    this.previaRueda = null;
     this.materialMirado = null;
     this.materialPendiente = null;
-    this.filasUltimas = tipoDeAjuste(e.d) === 'motor' ? filasDeMotor(this.def, antes, e.p) : filasDeMaterial(this.def, antes, e.p);
+    const tipoCambio = tipoDeAjuste(e.d);
+    this.filasUltimas =
+      tipoCambio === 'motor'
+        ? filasDeMotor(this.def, antes, e.p)
+        : tipoCambio === 'actuador'
+          ? filasDeActuador(e.d, antes, e.p)
+          : tipoCambio === 'rueda'
+            ? filasDeRueda(this.modelo.grafo, this.def, e.p.uid, medidaActualDeRueda(e.d, antes), medidaActualDeRueda(e.d, e.p))
+            : filasDeMaterial(this.def, antes, e.p);
   }
 
   /** La pieza elegida con la configuración de motor o el material que se está mirando, sin aplicar. */
@@ -755,6 +787,11 @@ export class Taller {
     if (!e?.d) return null;
     const mirado = this.materialPendiente ?? this.materialMirado;
     const g = this.modelo.grafo;
+    if (this.previaRueda) return { ...structuredClone(e.p), rueda: { ...this.previaRueda } };
+    if (this.previaActuador) {
+      const r = grafoConActuador(g, this.def, e.p.uid, this.previaActuador);
+      return r?.piezas.find((p) => p.uid === e.p.uid) ?? null;
+    }
     if (this.previaMotor) {
       const r = grafoConMotor(g, this.def, e.p.uid, this.previaMotor.config);
       return r.grafo.piezas.find((p) => p.uid === e.p.uid) ?? null;
@@ -767,17 +804,27 @@ export class Taller {
   }
 
   private estadoAjustar(): EstadoPanelMotor {
-    const vacio: EstadoPanelMotor = { abierto: this.herramienta?.tipo === 'ajustar', pieza: null, filas: [], etiquetaVista: 'Ahora', material: null, motor: null };
+    const vacio: EstadoPanelMotor = { abierto: this.herramienta?.tipo === 'ajustar', pieza: null, filas: [], etiquetaVista: 'Ahora', material: null, motor: null, actuador: null, banco: null };
     const e = this.piezaElegida();
     if (!vacio.abierto || !e?.d) return vacio;
     const d = e.d;
     const tipo = tipoDeAjuste(d);
     const previa = this.piezaConPrevia();
     const hayPrevia = previa !== null && JSON.stringify(previa) !== JSON.stringify(e.p);
-    const filasDe = (a: PiezaColocada, b: PiezaColocada) => (tipo === 'motor' ? filasDeMotor(this.def, a, b) : filasDeMaterial(this.def, a, b));
+    const filasDe = (a: PiezaColocada, b: PiezaColocada) =>
+      tipo === 'motor'
+        ? filasDeMotor(this.def, a, b)
+        : tipo === 'actuador'
+          ? filasDeActuador(d, a, b)
+          : tipo === 'rueda'
+            ? filasDeRueda(this.modelo.grafo, this.def, a.uid, medidaActualDeRueda(d, a), medidaActualDeRueda(d, b))
+            : filasDeMaterial(this.def, a, b);
+    const g = this.modelo.vista;
+    const ancla = g.anclaBanco ? g.piezas.find((x) => x.uid === g.anclaBanco) : undefined;
     const estado: EstadoPanelMotor = {
       ...vacio,
-      pieza: { nombre: d.nombre, tipo, ...(tipo === 'ninguno' ? { motivo: `${d.nombre} no tiene material ni motor que ajustar.` } : {}) },
+      pieza: { nombre: d.nombre, tipo, ...(tipo === 'ninguno' ? { motivo: `${d.nombre} no tiene material, motor ni mecanismo que ajustar.` } : {}) },
+      banco: { anclada: g.anclaBanco === e.p.uid, otra: ancla && ancla.uid !== e.p.uid ? (this.def(ancla.tipo)?.nombre ?? null) : null },
       filas: tipo === 'ninguno' ? [] : hayPrevia ? filasDe(e.p, previa!) : (this.filasUltimas ?? filasDe(e.p, e.p)),
       etiquetaVista: hayPrevia ? 'Vista previa · antes de aplicar' : this.filasUltimas ? 'Último cambio' : 'Ahora',
     };
@@ -787,7 +834,28 @@ export class Taller {
       this.cilindroSel = Math.min(this.cilindroSel, Math.max(0, config.cilindros.length - 1));
       estado.motor = { cilindros: config.cilindros, elegido: this.cilindroSel, valida: ev.valida, ...(ev.motivo ? { motivo: ev.motivo } : {}), notas: [...(this.previaMotor?.notas ?? []), ...ev.notas] };
     }
-    if (tipo !== 'ninguno') {
+    if (tipo === 'actuador' && d.actuador) {
+      const config = this.previaActuador ?? configuracionDeActuador(e.p, d.actuador);
+      estado.actuador = {
+        unidad: unidadPosicion(d.actuador),
+        recorrido: [...d.actuador.recorrido],
+        paso: pasoDeActuador(d.actuador),
+        decimales: decimalesDeActuador(d.actuador),
+        grupo: config.grupo,
+        modo: config.modo,
+        reposo: config.reposo,
+        activo: config.activo,
+        tambienMueve: tambienMueve(this.modelo.vista as GrafoVehiculo, this.def, e.p, config),
+        notas: [],
+      };
+    }
+    if (tipo === 'rueda' && esRuedaAjustable(d)) {
+      const m = this.previaRueda ?? medidaActualDeRueda(d, e.p);
+      const rr = rangoDeRueda(d, 'radioM');
+      const ra = rangoDeRueda(d, 'anchoM');
+      estado.rueda = { radioM: m.radioM, anchoM: m.anchoM, radio: rr, ancho: ra, paso: PASO_RUEDA_M };
+    }
+    if (tipo === 'material' || tipo === 'motor' || tipo === 'rueda') {
       const opciones = opcionesDeMaterial(d);
       const puedeElegir = puedeElegirMaterial(d);
       const deFabrica = d.material ? (materialDe(d.material)?.nombre ?? d.material) : '—';
@@ -800,6 +868,60 @@ export class Taller {
       estado.material = { elegido: e.p.material ?? 'fabrica', pendiente, opciones, deFabrica, puedeElegir, ...(nota ? { nota } : {}) };
     }
     return estado;
+  }
+
+  // ——— Ajustar: mecanismos (D-39) y banco (D-44) ———
+
+  /** Mientras se arrastra un deslizador de reposo o activo: se ve el antes y después y el mecanismo, sin aplicar. */
+  private previsualizarPosicion(campo: CampoPosicion, valor: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d?.actuador) return;
+    this.previaActuador = cambiarActuador(e.d, e.p, { [campo]: valor }).config;
+    this.sincronizarPanel();
+  }
+
+  /** Aplica un cambio de grupo, modo, reposo o activo como UN paso de deshacer. Un valor fuera del recorrido se recorta y se avisa. */
+  private aplicarActuador(cambio: { grupo?: number | null; modo?: 'alternar' | 'mantener'; reposo?: number; activo?: number }): void {
+    const e = this.piezaElegida();
+    this.previaActuador = null;
+    if (!e?.d?.actuador) return this.sincronizarPanel();
+    const r = cambiarActuador(e.d, e.p, cambio);
+    for (const n of r.notas) this.oyentes.alAviso(n);
+    if (!mismaConfiguracion(configuracionDeActuador(e.p, e.d.actuador), r.config) || !e.p.actuador) {
+      if (!this.modelo.fijarActuador(e.p.uid, r.config)) this.sincronizarPanel();
+    } else this.sincronizarPanel();
+  }
+
+  // ——— Ajustar: radio y ancho de la rueda (D-43) ———
+
+  /** Mientras se arrastra un deslizador de radio o de ancho: se ven las cifras de antes y después, sin aplicar. */
+  private previsualizarRueda(campo: CampoRueda, valor: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d || !esRuedaAjustable(e.d)) return;
+    this.previaRueda = cambiarRueda(e.d, e.p, campo, valor).config;
+    this.sincronizarPanel();
+  }
+
+  /** Aplica el radio o el ancho como UN paso de deshacer. Un valor fuera de rango se recorta y se avisa en el panel. */
+  private aplicarRueda(campo: CampoRueda, valor: number): void {
+    const e = this.piezaElegida();
+    const base = this.previaRueda;
+    this.previaRueda = null;
+    if (!e?.d || !esRuedaAjustable(e.d)) return this.sincronizarPanel();
+    // Si el deslizador ya movió el otro campo en la vista previa, se parte de ahí: no se pierde.
+    const pieza = base ? { ...e.p, rueda: base } : e.p;
+    const r = cambiarRueda(e.d, pieza, campo, valor);
+    if (r.aviso) this.oyentes.alAviso(r.aviso);
+    if (mismaMedida(r.config, medidaActualDeRueda(e.d, e.p))) return this.sincronizarPanel();
+    if (!this.modelo.fijarRueda(e.p.uid, r.config)) this.sincronizarPanel();
+  }
+
+  /** Ancla la pieza elegida a la mesa del banco de pruebas, o la suelta. Un solo paso de deshacer; reemplaza a la que estuviera anclada. */
+  private anclarAlBanco(si: boolean): void {
+    const e = this.piezaElegida();
+    if (!e?.d) return;
+    if (!this.modelo.fijarAnclaBanco(si ? e.p.uid : null)) return this.sincronizarPanel();
+    this.oyentes.alAviso(si ? `${e.d.nombre} anclada a la mesa del banco.` : `${e.d.nombre} ya no está anclada al banco.`);
   }
 
   private previsualizarCampoMotor(i: number, campo: CampoCilindro, valor: number): void {
@@ -873,7 +995,7 @@ export class Taller {
   // ——— Esculpir (`esculpido-piezas`, D-29) ———
 
   private esTelefono(): boolean {
-    return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
+    return esTelefono();
   }
 
   private reiniciarEsculpir(): void {

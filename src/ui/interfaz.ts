@@ -6,11 +6,30 @@ import type { Cifra, HojaStats } from '../contratos/stats';
 import type { Herramienta, VistaPrevia } from '../editor/taller';
 import { htmlCifra } from './cifras';
 import { clavesDelPanel } from './claves-panel';
-import { vigilarEspacioVista } from './espacio-vista';
+import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano';
+import { vigilarPaleta } from './paleta-mas';
+import { vigilarZonaLibre } from './zona-libre';
+import { ayudaDeResumen, resumenDeHoja } from './resumen-hoja';
+import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, type DetalleCamaraActiva, type DetalleResaltar } from '../vehiculo/mecanismos';
+import { MedidorFps } from '../rendimiento/medidor';
+import { hayDatosMecanismos } from './hud-mecanismos';
 import { htmlHudVuelo, sinCifrasMuertas, sinRepetirVuelo, type DatosVuelo } from './hud-vuelo';
 import { htmlVistaPrevia } from './vista-previa';
+import type { Diagnostico } from '../contratos/diagnostico';
+import { EVENTO_DIAGNOSTICO, htmlDiagnostico, sinAvisosDeActuador, type DetalleDiagnostico, type DiagnosticoConSinCifra } from './diagnostico-html';
+import { diagnosticoDiceFaltaFuerza, SELECTOR_FALTA_FUERZA_HUD, sinFaltaFuerzaRepetida } from './un-aviso';
 import './estilos.css';
+import './diagnostico.css';
+import './distribucion.css';
 
+
+/** Cuánto espera un aviso emergente de la prueba antes de salir, para ver si el HUD ya dice lo mismo (el HUD se pinta cada 100 ms). */
+export const ESPERA_AVISO_REPETIDO_MS = 220;
+
+/** La clave con que se compara un aviso emergente con uno del HUD: el mismo texto sin sus números (el HUD lleva la cifra de ahora; el emergente, la del instante en que empezó). */
+export function claveDeAviso(texto: string): string {
+  return texto.replace(/\d+(?:[.,]\d+)?/g, '#');
+}
 
 export interface AccionesInterfaz {
   elegir(h: Herramienta): void;
@@ -30,7 +49,7 @@ export interface AccionesInterfaz {
 }
 
 /** El ícono de cada categoría de la paleta. El tanque y la transmisión (ejes y cajas) llevan su ícono en forma de texto (`\uFE0E`): sin ella algunos sistemas lo pintan como emoji de color. */
-export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E' };
+export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉' };
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
   const e = raiz.querySelector<T>(sel);
@@ -54,20 +73,32 @@ export class Interfaz {
   private vuelo: HTMLElement;
   /** true si el HUD de vuelo completo está a la vista (con propulsor): entonces el de manejo no repite altitud ni energía. */
   private vueloCompleto = false;
+  private firmaResaltadas = '';
+  /** El aviso de diagnóstico (D-35): vive bajo el HUD en la prueba y arriba del panel de stats en el taller. */
+  private diag: HTMLElement;
+  private ultimoDiag: DiagnosticoConSinCifra | null = null;
+  private diagAbierto = false;
+  private firmaDiag = '';
+  /** Lo que sube o baja «Falta fuerza» (lo dice el seguidor del HUD): va en la banda del diagnóstico cuando el HUD ya no repite el aviso. */
+  private queMueveFaltaFuerza = '';
+  /** Los textos de los avisos de mecanismo que el HUD muestra ahora: un aviso emergente con el mismo texto no se repite (una sola vez). */
+  private textosHud = new Set<string>();
 
   constructor(
     readonly raiz: HTMLElement,
     piezas: DefinicionPieza[],
     private readonly acciones: AccionesInterfaz,
   ) {
+    iniciarClaseTamano();
     raiz.insertAdjacentHTML(
       'beforeend',
       `
       <header class="bl-barra">
         <span class="bl-marca">Blocky</span>
         <span class="bl-modo" data-prueba="modo">Taller</span>
+        <span class="bl-fps" data-prueba="fps" title="Cuadros por segundo. Sube en un equipo más rápido o con menos piezas; baja con más piezas y efectos.">— <span class="bl-fps__unidad">FPS</span></span>
         <span class="bl-separador"></span>
-        <button type="button" class="bl-boton" data-accion="planos" data-prueba="planos">Planos</button>
+        <button type="button" class="bl-boton bl-boton--planos" data-accion="planos" data-prueba="planos" aria-label="Planos"><span class="bl-boton__icono" aria-hidden="true">▤</span><span class="bl-boton__texto">Planos</span></button>
         <button type="button" class="bl-boton bl-boton--primario" data-accion="probar" data-prueba="probar">Probar ▶</button>
       </header>
       <nav class="bl-paleta" aria-label="Piezas y herramientas">
@@ -86,18 +117,22 @@ export class Interfaz {
         <span class="bl-paleta__sep"></span>
         <button type="button" class="bl-herramienta" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
         <button type="button" class="bl-herramienta" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y)"><span aria-hidden="true">↷</span>Rehacer</button>
+        <span class="bl-paleta__mas" data-prueba="paleta-mas" aria-hidden="true" hidden><span class="bl-paleta__placa"></span></span>
       </nav>
-      <aside class="bl-stats" data-prueba="panel-stats" aria-label="Stats del vehículo">
-        <button type="button" class="bl-stats__titulo" aria-expanded="true">Stats del vehículo <span class="bl-stats__flecha">▾</span></button>
-        <div class="bl-stats__cuerpo"></div>
-      </aside>
-      <section class="bl-vista" data-prueba="vista-previa" hidden aria-live="polite"></section>
+      <div class="bl-hojas" data-prueba="hojas">
+        <section class="bl-vista" data-prueba="vista-previa" hidden aria-live="polite"></section>
+        <aside class="bl-stats" data-prueba="panel-stats" aria-label="Stats del vehículo">
+          <button type="button" class="bl-stats__titulo" aria-expanded="true"><span class="bl-stats__nombre">Stats del vehículo</span><span class="bl-stats__corto">Vehículo</span> <span class="bl-stats__resumen" data-prueba="resumen-stats"></span> <span class="bl-stats__flecha">▾</span></button>
+          <div class="bl-stats__cuerpo"></div>
+        </aside>
+      </div>
       <section class="bl-hud" data-prueba="hud" hidden>
         <div class="bl-hud__fila">
           <div class="bl-hud__cifras"></div>
           <button type="button" class="bl-boton bl-hud__boton" data-accion="reiniciar" data-prueba="reiniciar" title="Volver al punto de inicio (R)" aria-label="Volver al punto de inicio">⟲</button>
           <button type="button" class="bl-boton bl-hud__boton" data-accion="volver" data-prueba="volver" title="Volver al taller">◀ Taller</button>
         </div>
+        <p class="bl-camara-activa" data-prueba="camara-activa" hidden aria-live="polite"></p>
         <div class="bl-vuelo" data-prueba="hud-vuelo" hidden aria-label="Vuelo"></div>
       </section>
       <div class="bl-avisos" aria-live="polite"></div>
@@ -109,6 +144,7 @@ export class Interfaz {
             <button type="submit" class="bl-boton bl-boton--primario" data-prueba="guardar-plano">Guardar</button>
           </form>
           <p class="bl-planos__nota">Se guardan en este navegador. El navegador puede borrarlos: <strong>Exportar</strong> deja una copia en un archivo.</p>
+          <p class="bl-planos__nota" data-prueba="nota-app">Si abres Blocky desde «Agregar a inicio», los planos se guardan aparte de los de Safari: pásalos con <strong>Exportar</strong> e <strong>Importar</strong>.</p>
           <ul class="bl-planos__lista" data-prueba="lista-planos"></ul>
           <label class="bl-boton bl-planos__importar">Importar archivo… <input type="file" accept=".json,application/json" hidden /></label>
         </div>
@@ -123,14 +159,30 @@ export class Interfaz {
     this.hud = el(raiz, '.bl-hud');
     this.vuelo = el(raiz, '.bl-vuelo');
     this.avisos = el(raiz, '.bl-avisos');
+    this.diag = document.createElement('div');
+    this.diag.className = 'bl-diag-caja';
+    this.diag.hidden = true;
+    this.colocarDiagnostico('taller');
     this.modal = el(raiz, '.bl-modal');
     this.listaPlanos = el(raiz, '.bl-planos__lista');
     this.nombrePlano = el(raiz, '[name="nombre"]');
 
-    vigilarEspacioVista(raiz, this.vista);
+    document.addEventListener(EVENTO_DIAGNOSTICO, (e) => this.mostrarDiagnostico((e as CustomEvent<DetalleDiagnostico>).detail.diagnostico));
+    this.iniciarFps();
+    document.addEventListener('bl:clase-tamano', () => this.colocarFps());
+    // La cámara activa (D-42): el dibujo avisa con un evento del documento cuando cambia de cámara.
+    const rotulo = el<HTMLElement>(raiz, '.bl-camara-activa');
+    document.addEventListener(EVENTO_CAMARA_ACTIVA, (e) => {
+      const d = (e as CustomEvent<DetalleCamaraActiva>).detail;
+      rotulo.hidden = d.texto === null;
+      rotulo.textContent = d.texto ?? '';
+      rotulo.dataset.indice = String(d.indice);
+    });
 
     // En pantallas chicas, el panel de stats empieza plegado para no tapar el vehículo.
-    if (window.matchMedia('(max-width: 640px)').matches) this.plegarStats(true);
+    if (esTelefonoClase(claseTamano())) this.plegarStats(true);
+    vigilarPaleta(this.paleta);
+    vigilarZonaLibre(raiz);
 
     raiz.addEventListener('click', (e) => this.alClic(e));
     el<HTMLButtonElement>(raiz, '.bl-stats__titulo').addEventListener('click', () => this.plegarStats(!this.stats.classList.contains('bl-stats--plegado')));
@@ -153,6 +205,27 @@ export class Interfaz {
   private alClic(e: Event): void {
     const t = (e.target as HTMLElement).closest<HTMLElement>('button, [data-accion]');
     if (!t) return;
+    // El ⓘ de una cifra abre su «qué la mueve» (una a la vez): se cierra la que estaba abierta.
+    if (t.dataset.info !== undefined) {
+      const cifra = t.closest<HTMLElement>('.bl-cifra');
+      const abrir = !cifra?.classList.contains('bl-cifra--abierta');
+      for (const c of this.stats.querySelectorAll('.bl-cifra--abierta')) {
+        c.classList.remove('bl-cifra--abierta');
+        c.querySelector('[data-info]')?.setAttribute('aria-expanded', 'false');
+      }
+      if (cifra && abrir) {
+        cifra.classList.add('bl-cifra--abierta');
+        t.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
+    // Tocar el aviso de diagnóstico lo abre entero (en el teléfono se ve en una línea) o lo cierra.
+    if (t.classList.contains('bl-diag__cabeza')) {
+      this.diagAbierto = !this.diagAbierto;
+      this.firmaDiag = '';
+      this.mostrarDiagnostico(this.ultimoDiag);
+      return;
+    }
     const pieza = t.dataset.pieza;
     const herr = t.dataset.herramienta;
     if (pieza) return this.alternar({ tipo: 'pieza', id: pieza }, t);
@@ -203,6 +276,8 @@ export class Interfaz {
   }
 
   marcarHerramienta(h: Herramienta): void {
+    // El CSS del teléfono vertical junta la vista previa y el panel de colocar en una sola hoja cuando se está colocando una pieza.
+    this.raiz.dataset.herramienta = h?.tipo ?? '';
     for (const b of this.paleta.querySelectorAll<HTMLElement>('.bl-herramienta')) {
       const activa = h !== null && ((h.tipo === 'pieza' && b.dataset.pieza === h.id) || (h.tipo !== 'pieza' && b.dataset.herramienta === h.tipo));
       b.classList.toggle('bl-herramienta--activa', activa);
@@ -217,8 +292,65 @@ export class Interfaz {
     this.paleta.hidden = modo !== 'taller';
     this.stats.hidden = modo !== 'taller';
     this.hud.hidden = modo !== 'manejo';
+    this.colocarDiagnostico(modo);
+    this.colocarFps();
     if (modo !== 'manejo') this.mostrarHUDVuelo(null);
     if (modo !== 'taller') this.mostrarVistaPrevia(null);
+  }
+
+  /**
+   * El medidor de FPS siempre está a la vista (F4, criterio 12c): en la barra del taller; en la prueba, en el teléfono, la barra se esconde y el medidor
+   * pasa a la fila del HUD (junto a «◀ Taller»). Se reubica al cambiar de modo y al girar el teléfono.
+   */
+  private colocarFps(): void {
+    const chip = el<HTMLElement>(this.raiz, '.bl-fps');
+    const enHud = this.raiz.dataset.modo === 'manejo' && esTelefonoClase(claseTamano());
+    if (enHud) el(this.hud, '.bl-hud__fila').insertBefore(chip, el(this.hud, '.bl-hud__fila').firstChild);
+    else el(this.raiz, '.bl-barra').insertBefore(chip, el(this.raiz, '.bl-separador'));
+  }
+
+  /** El aviso de diagnóstico va bajo el HUD en la prueba y arriba de las stats en el taller. */
+  private colocarDiagnostico(modo: 'taller' | 'manejo'): void {
+    if (modo === 'manejo') this.hud.appendChild(this.diag);
+    else this.stats.insertBefore(this.diag, this.cuerpoStats);
+    this.firmaDiag = '';
+    this.diag.dataset.modo = modo;
+  }
+
+  /**
+   * El aviso de diagnóstico (D-35, D-45): las piezas que limitan y el causante principal, con su cifra y unidad. `null` (o nada que decir) lo oculta.
+   * En el taller es un estimado sin simular («≈»); en la prueba, en vivo. Puro de cálculo: recibe el diagnóstico ya hecho, y solo repinta si cambió.
+   */
+  mostrarDiagnostico(d: Diagnostico | null): void {
+    this.ultimoDiag = d;
+    const estimado = this.raiz.dataset.modo !== 'manejo';
+    // En la prueba, el actuador sin fuerza ya sale en el HUD de mecanismos: no se repite aquí (una sola vez).
+    const html = htmlDiagnostico(d && !estimado ? sinAvisosDeActuador(d) : d, estimado, this.diagAbierto, !estimado && diagnosticoDiceFaltaFuerza(d) ? this.queMueveFaltaFuerza : '');
+    const firma = `${estimado}|${this.diagAbierto}|${html}`;
+    if (firma === this.firmaDiag) return;
+    this.firmaDiag = firma;
+    this.diag.hidden = html === '';
+    this.diag.innerHTML = html;
+    // La banda acaba de decir «Falta fuerza»: el aviso del HUD (el mismo déficit) sale sin esperar al próximo cuadro del HUD.
+    if (!estimado && diagnosticoDiceFaltaFuerza(d)) for (const a of this.vuelo.querySelectorAll(SELECTOR_FALTA_FUERZA_HUD)) a.remove();
+  }
+
+  /** Un medidor de cuadros por segundo propio (cuenta los cuadros del navegador, también en el taller): se ve siempre en la barra (F4, criterio 12c). */
+  private iniciarFps(): void {
+    const chip = el<HTMLElement>(this.raiz, '.bl-fps');
+    const medidor = new MedidorFps();
+    let ultimoTexto = 0;
+    const cuadro = (ahora: number) => {
+      medidor.marcar(ahora);
+      if (ahora - ultimoTexto > 500) {
+        ultimoTexto = ahora;
+        const n = Math.round(medidor.fps);
+        chip.dataset.fps = String(n);
+        chip.innerHTML = `${n > 0 ? n : '—'} <span class="bl-fps__unidad">FPS</span>`;
+      }
+      requestAnimationFrame(cuadro);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(cuadro);
   }
 
   habilitarDeshacer(deshacer: boolean, rehacer: boolean): void {
@@ -231,11 +363,14 @@ export class Interfaz {
     const avisos: string[] = [];
     if (extra.sinEnergia > 0) avisos.push(`<p class="bl-aviso-linea bl-aviso-linea--mal">${extra.sinEnergia} pieza(s) sin energía: cablea una batería.</p>`);
     if (extra.sueltas > 0) avisos.push(`<p class="bl-aviso-linea">${extra.sueltas} pieza(s) suelta(s), sin unión con el resto.</p>`);
+    const resumen = el<HTMLElement>(this.stats, '.bl-stats__resumen');
+    resumen.textContent = resumenDeHoja(hoja);
+    resumen.title = ayudaDeResumen(hoja);
     this.cuerpoStats.innerHTML =
       `<p class="bl-stats__piezas">${extra.piezas} pieza(s) · ≈ estimado sin simular</p>` +
       avisos.join('') +
-      clavesDelPanel(extra.conPropulsor ?? false, extra.conMotor ?? false)
-        .map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila' }))
+      clavesDelPanel(extra.conPropulsor ?? false, extra.conMotor ?? false, hoja)
+        .map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila', conInfo: true }))
         .join('');
   }
 
@@ -264,18 +399,57 @@ export class Interfaz {
    * HUD de vuelo, debajo del HUD de manejo: altitud, velocidad vertical, inclinación, empuje/peso, altitud alcanzada y estimada, energía, y los avisos
    * de capacidad. `null` lo oculta (vehículo sin propulsor ni motor de cilindros). Un vehículo sin propulsor solo lo muestra si hay un aviso de capacidad o del tren motriz.
    */
-  mostrarHUDVuelo(datos: DatosVuelo | null): void {
+  mostrarHUDVuelo(datosHud: DatosVuelo | null): void {
+    // «Falta fuerza» sale una vez: si la banda del diagnóstico ya dice el mismo déficit, el HUD no lo repite.
+    const ff = (datosHud as { faltaFuerza?: { queLoMueve?: string } | null } | null)?.faltaFuerza;
+    if (ff?.queLoMueve && ff.queLoMueve !== this.queMueveFaltaFuerza) {
+      this.queMueveFaltaFuerza = ff.queLoMueve;
+      this.firmaDiag = '';
+    }
+    const datos = datosHud && this.raiz.dataset.modo === 'manejo' ? sinFaltaFuerzaRepetida(datosHud, this.ultimoDiag) : datosHud;
     this.vueloCompleto = !!datos?.conVuelo;
-    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0)) {
+    if (!datos || (!datos.conVuelo && datos.capacidad.length === 0 && datos.tren.length === 0 && !datos.faltaFuerza && !hayDatosMecanismos(datos.mecanismos))) {
+      this.textosHud.clear();
       this.vuelo.hidden = true;
       this.vuelo.innerHTML = '';
+      this.resaltar([]);
       return;
     }
     this.vuelo.hidden = false;
     this.vuelo.innerHTML = htmlHudVuelo(datos);
+    this.quitarEmergentesRepetidos(datos.mecanismos?.avisos.map((a) => a.texto) ?? []);
+    this.resaltar(datos.mecanismos?.resaltadas ?? []);
   }
 
+  /** Pide al dibujo resaltar las piezas de los avisos de mecanismo; solo avisa cuando la lista cambia. */
+  private resaltar(piezas: { uid: string; nivel: 'rojo' | 'amarillo' }[]): void {
+    const firma = piezas.map((p) => `${p.uid}:${p.nivel}`).sort().join(',');
+    if (firma === this.firmaResaltadas) return;
+    this.firmaResaltadas = firma;
+    document.dispatchEvent(new CustomEvent<DetalleResaltar>(EVENTO_RESALTAR_PIEZAS, { detail: { piezas: piezas.map((p) => ({ uid: p.uid, nivel: p.nivel === 'rojo' ? 'rojo' : 'amarillo' })) } }));
+  }
+
+  /** Una vez que el HUD muestra un aviso de mecanismo, el aviso emergente con su mismo texto (el que da la física al empezar) sobra: se quita. */
+  private quitarEmergentesRepetidos(textos: string[]): void {
+    this.textosHud = new Set(textos.map(claveDeAviso));
+    for (const p of [...this.avisos.children]) if (this.textosHud.has(claveDeAviso(p.textContent ?? ''))) p.remove();
+  }
+
+  /**
+   * Un aviso emergente. En la prueba espera `ESPERA_AVISO_REPETIDO_MS` (un poco más que el cuadro del HUD, 100 ms): si en ese tiempo el HUD ya muestra un aviso de
+   * mecanismo con el mismo texto, no se saca de nuevo (los avisos de mecanismos salen una sola vez: en el HUD, con su cifra, de la física).
+   */
   aviso(texto: string, tipo: 'info' | 'mal' = 'info'): void {
+    if (this.raiz.dataset.modo === 'manejo') {
+      setTimeout(() => {
+        if (!this.textosHud.has(claveDeAviso(texto))) this.sacarAviso(texto, tipo);
+      }, ESPERA_AVISO_REPETIDO_MS);
+      return;
+    }
+    this.sacarAviso(texto, tipo);
+  }
+
+  private sacarAviso(texto: string, tipo: 'info' | 'mal'): void {
     const p = document.createElement('p');
     p.className = `bl-aviso bl-aviso--${tipo}`;
     p.textContent = texto;

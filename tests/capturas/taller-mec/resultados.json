@@ -1,0 +1,74 @@
+{
+  "laptop": {
+    "fpsTaller": 8,
+    "panel": {
+      "x": 256,
+      "y": 64,
+      "w": 304,
+      "h": 672,
+      "paletaDerecha": 244
+    },
+    "puertaDibujada": {
+      "reposo0": [
+        -0.25,
+        1,
+        0.25,
+        1,
+        0,
+        0
+      ],
+      "reposo30": [
+        -0.25,
+        1,
+        0.25,
+        0.87,
+        0,
+        -0.5
+      ]
+    },
+    "pasosDeshacer": 12,
+    "uid": {
+      "bisagra": "b2",
+      "puerta": "b3"
+    },
+    "soloMecanismoEntraEnManejo": true,
+    "uidPuerta": "a1",
+    "teclasRecibidas": "Digit1 Numpad1 KeyC KeyC"
+  },
+  "telefono": {
+    "fpsTaller": 23,
+    "panel": {
+      "x": 8,
+      "y": 457,
+      "w": 374,
+      "h": 303,
+      "paletaDerecha": 232
+    },
+    "puertaDibujada": {
+      "reposo0": [
+        -0.25,
+        1,
+        0.25,
+        1,
+        0,
+        0
+      ],
+      "reposo30": [
+        -0.25,
+        1,
+        0.25,
+        0.87,
+        0,
+        -0.5
+      ]
+    },
+    "pasosDeshacer": 12,
+    "uid": {
+      "bisagra": "b2",
+      "puerta": "b3"
+    },
+    "soloMecanismoEntraEnManejo": true,
+    "uidPuerta": "a1"
+  },
+  "errores": []
+}
