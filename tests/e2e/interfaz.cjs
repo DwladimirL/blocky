@@ -89,7 +89,7 @@ function medirEnPagina(opciones) {
     }
     return r;
   };
-  const sal = { toques: [], filas: [], desbordes: [], cruces: [], paleta: { total: 0, noAlcanzan: [] }, fps: null, libre: null, libreDom: null, vehiculo: null, textoCortado: [] };
+  const sal = { tapados: [], toques: [], filas: [], desbordes: [], cruces: [], paleta: { total: 0, noAlcanzan: [] }, fps: null, libre: null, libreDom: null, vehiculo: null, textoCortado: [] };
 
   // — Zonas de toque —
   const interactivos = document.querySelectorAll('button, .bl-joystick, input[type="range"], label.bl-boton, [role="button"]');
@@ -98,6 +98,17 @@ function medirEnPagina(opciones) {
     if (e.closest('.bl-paleta__mas')) continue;
     const r = rect(e);
     if (r.w < 43.5 || r.h < 43.5) sal.toques.push(`${e.dataset.prueba || e.className.toString().slice(0, 40) || e.tagName}:${r.w.toFixed(0)}x${r.h.toFixed(0)}`);
+  }
+
+  // — Botones de grupo y de cámara: lo que hay encima de su centro tiene que ser el botón mismo (el HUD no los tapa; BL-F4-VIVO: en iPhone vertical el del grupo 1 quedaba bajo el HUD) —
+  for (const e of document.querySelectorAll('[data-prueba^="accion-"]')) {
+    if (!visible(e)) continue;
+    const r = rect(e);
+    const cx = r.l + r.w / 2;
+    const cy = r.t + r.h / 2;
+    if (cx < 0 || cy < 0 || cx > W || cy > H) continue;
+    const arriba = document.elementFromPoint(cx, cy);
+    if (arriba !== e && !(arriba && e.contains(arriba))) sal.tapados.push(`${e.dataset.prueba} (${cx.toFixed(0)},${cy.toFixed(0)}) tapado por ${arriba ? arriba.tagName + '.' + arriba.className.toString().slice(0, 30) : 'nada'}`);
   }
 
   // — Grupos de botones: en una sola fila (o una sola columna en el borde derecho del teléfono vertical) —
@@ -242,6 +253,7 @@ async function correrTamano(browser, servido, t, modoNav) {
     filas.push(fila);
     const pref = `${etiqueta} · ${nombre}`;
     afirmar(clase === t.clase, `${pref}: clase ${clase} (esperada ${t.clase})`);
+    afirmar(m.tapados.length === 0, `${pref}: ningún botón de grupo ni de cámara queda tapado${m.tapados.length ? ' → ' + m.tapados.join(' | ') : ''}`);
     afirmar(m.toques.length === 0, `${pref}: 0 zonas de toque bajo 44 px${m.toques.length ? ' → ' + m.toques.slice(0, 6).join(', ') : ''}`);
     afirmar(m.filas.length === 0, `${pref}: 0 grupos de botones partidos${m.filas.length ? ' → ' + m.filas.join(' | ') : ''}`);
     afirmar(m.desbordes.length === 0, `${pref}: 0 desbordes horizontales${m.desbordes.length ? ' → ' + m.desbordes.slice(0, 4).join(' | ') : ''}`);
@@ -366,6 +378,7 @@ async function correrPuerta(browser, servido, t) {
   const f = await captura('banco');
   filas.push({ tamano: t.id, modoNav: 'app', estado: 'banco-actuador', clase: await page.evaluate(() => document.body.dataset.clase), ...m, captura: f });
   const pref = `${etiqueta} · banco`;
+  afirmar(m.tapados.length === 0, `${pref}: ningún botón de grupo ni de cámara queda tapado${m.tapados.length ? ' → ' + m.tapados.join(' | ') : ''}`);
   afirmar(m.toques.length === 0, `${pref}: 0 zonas de toque bajo 44 px${m.toques.length ? ' → ' + m.toques.slice(0, 6).join(', ') : ''}`);
   afirmar(m.filas.length === 0, `${pref}: 0 grupos de botones partidos${m.filas.length ? ' → ' + m.filas.join(' | ') : ''}`);
   afirmar(m.desbordes.length === 0, `${pref}: 0 desbordes horizontales${m.desbordes.length ? ' → ' + m.desbordes.slice(0, 4).join(' | ') : ''}`);

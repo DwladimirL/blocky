@@ -95,6 +95,8 @@ body[data-clase="CV"] .bl-hojas > .bl-forma { padding: var(--space-1) var(--spac
 body[data-clase="CV"] .bl-hojas > .bl-forma.bl-motor, body[data-clase="CV"] .bl-hojas > .bl-forma.bl-esculpir { padding-top: 0; }
 body[data-clase="CV"] .bl-con-forma .bl-hojas > .bl-stats, body[data-clase="CV"] .bl-con-motor .bl-hojas > .bl-stats { display: none; }
 body[data-clase="CV"] .bl-vista__fila--igual { display: none; }
+/* Panel «Ajustar» (rueda, actuador, motor) en la hoja de 170 px del teléfono vertical: la vista previa «AHORA» no queda fija arriba; si lo hiciera ocuparía toda la hoja y los controles pasarían por debajo sin poder tocarse (BL-F4-VIVO, 390 × 844). */
+body[data-clase="CV"] .bl-motor__vista { position: static; }
 
 /* Stats: una hoja asomada («Vehículo · 173,5 kg · 2 000 W · 15 min ⌃»); al tocar sube hasta el tope de la hoja. */
 body[data-clase="CV"] .bl-stats__nombre { display: none; }
@@ -184,10 +186,10 @@ body[data-clase="CH"] .bl-joystick { width: var(--d-joystick-compacto); height: 
 body[data-clase="CH"] .bl-boton--freno { right: max(var(--space-4), var(--sa-r)); bottom: max(var(--space-4), var(--sa-b)); width: var(--d-freno-compacto); height: var(--d-freno-compacto); }
 body[data-clase="CH"] .bl-tactil--vuelo .bl-boton--freno { width: var(--d-freno-compacto); height: var(--d-freno-compacto); bottom: calc(max(var(--space-4), var(--sa-b)) + var(--d-joystick-compacto) + var(--space-2)); }
 
-/* Botones de grupo: columna en el borde derecho (CV), fila abajo al centro (CH, M, A); nunca se parten en dos filas: si no caben, se desplazan. */
+/* Botones de grupo: columna en el borde derecho (CV, debajo del HUD: su tope es el del HUD, `max-height: 33%`; si no, el primero queda tapado), fila abajo al centro (CH, M, A); nunca se parten en dos filas: si no caben, se desplazan. */
 .bl-acciones { flex-wrap: nowrap; }
 body[data-clase="CV"] .bl-acciones {
-  position: fixed; flex-direction: column; justify-content: flex-start; align-items: flex-end; top: 32%; right: max(var(--space-2), var(--sa-r)); bottom: calc(max(var(--space-4), var(--sa-b)) + 96px + var(--space-3)); max-width: none; overflow-y: auto; overflow-x: hidden; gap: var(--space-2);
+  position: fixed; flex-direction: column; justify-content: flex-start; align-items: flex-end; top: calc(var(--sa-t) + var(--space-2) + 33% + var(--space-2)); right: max(var(--space-2), var(--sa-r)); bottom: calc(max(var(--space-4), var(--sa-b)) + 96px + var(--space-3)); max-width: none; overflow-y: auto; overflow-x: hidden; gap: var(--space-2);
 }
 body[data-clase="CV"] .bl-tactil--vuelo .bl-acciones { bottom: calc(max(var(--space-4), var(--sa-b)) + var(--joystick) + 72px + var(--space-4)); }
 body[data-clase="CH"] .bl-acciones, body[data-clase="M"] .bl-acciones, body[data-clase="A"] .bl-acciones {
