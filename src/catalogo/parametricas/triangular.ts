@@ -42,7 +42,8 @@ export function orejas(pts: readonly P2[], borde: readonly number[]): Tri[] | nu
         if (j === ia || j === ib || j === ic) continue;
         const p = pts[j]!;
         // Un punto del borde que toca el triángulo (aunque sea en su borde) impide la oreja, salvo que coincida con un vértice.
-        if (area2(a, b, p) > EPS && area2(b, c, p) > EPS && area2(c, a, p) > EPS) {
+        const enVertice = (q: P2) => Math.abs(q[0] - p[0]) < EPS && Math.abs(q[1] - p[1]) < EPS;
+        if (dentroTri(p, a, b, c) && !enVertice(a) && !enVertice(b) && !enVertice(c)) {
           vacia = false;
           break;
         }

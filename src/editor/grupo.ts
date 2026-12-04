@@ -82,7 +82,7 @@ export function unionesPorContacto(grafo: GrafoVehiculo, def: BuscarDef, grupo: 
         const dq = def(q.tipo);
         if (!dq || tipoUnionPara(dq.categoria) !== 'fija') continue;
         const suyo = puntosEnVehiculo(dq, q).find(
-          (x) => x.tipos.includes('fija') && x.normal.dot(mio.normal) < -0.9 && Math.abs(mio.posicion.clone().sub(x.posicion).dot(x.normal)) <= CONTACTO_M && (sobreSuperficie(mio.posicion, q, def, CONTACTO_M) || sobreSuperficie(x.posicion, p, def, CONTACTO_M)),
+          (x) => x.tipos.includes('fija') && x.normal.dot(mio.normal) < -0.9 && Math.abs(mio.posicion.clone().sub(x.posicion).dot(x.normal)) <= CONTACTO_M && (mio.posicion.distanceTo(x.posicion) <= CONTACTO_M || sobreSuperficie(mio.posicion, q, def, CONTACTO_M) || sobreSuperficie(x.posicion, p, def, CONTACTO_M)),
         );
         if (!suyo) continue;
         const u: Union = { uid: nuevoUid(g2, 'u'), tipo: 'fija', a: { pieza: q.uid, punto: suyo.id }, b: { pieza: p.uid, punto: mio.id } };

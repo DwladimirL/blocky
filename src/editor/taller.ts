@@ -50,6 +50,9 @@ import { HerramientaUnir } from './herramienta-unir';
 import { NOMBRE_UNION } from './unir';
 import { PanelUnir } from '../ui/panel-unir';
 import { PanelGrupo, type EstadoPanelGrupo } from '../ui/panel-grupo';
+import { PanelBoceto, type EstadoPanelBoceto } from '../ui/panel-boceto';
+import { ALTO_EXTRUIR_M, ejeDeVista, extruirBoceto, problemaDeBoceto } from './boceto';
+import { vistaPorId } from '../render/vistas-taller';
 import { conectadas, duplicarGrupo, escalarGrupo, girarGrupo, grupoDe, moverGrupo, type ResultadoGrupo } from './grupo';
 import { fijarMecanismosEnVivo, mecanismosEnVivo } from '../rendimiento/ajustes';
 import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
@@ -59,7 +62,7 @@ import type { IdVista } from '../render/vistas-taller';
 import { cajaPieza, cajaVehiculo } from '../vehiculo/geometria';
 
 /** `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. `unir` (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas. */
-export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'mover' } | null;
+export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'mover' } | { tipo: 'boceto' } | null;
 
 export interface VistaPrevia {
   titulo: string;
@@ -116,6 +119,12 @@ export class Taller {
   private readonly panelUnir: PanelUnir;
   /** BL-MOD parte 5: «Mover», varias piezas como una. */
   private readonly panelGrupo: PanelGrupo;
+  /** BL-MOD parte 8: «Boceto», dibujar un contorno en una vista exacta y extruirlo. */
+  private readonly panelBoceto: PanelBoceto;
+  private puntosBoceto: Vec3[] = [];
+  private vistaBoceto: IdVista | null = null;
+  private pasoBocetoM = 0.05;
+  private altoBocetoM: number = ALTO_EXTRUIR_M.porDefecto;
   private pasoGrupoM = 0.1;
   private pasoGiroGrupo = 15;
   /** Arrastrar el grupo con el dedo o el ratón (BL-MOD parte 6). */
@@ -215,6 +224,18 @@ export class Taller {
       loUnido: () => this.elegirGrupo(conectadas(this.modelo.grafo, this.seleccion)),
       todo: () => this.elegirGrupo(this.modelo.grafo.piezas.map((p) => p.uid)),
       ninguna: () => this.elegirGrupo([]),
+    });
+    this.panelBoceto = new PanelBoceto(escena.lienzo.parentElement ?? document.body, {
+      ponerVista: (id) => this.ponerVista(id),
+      elegirPaso: (m) => ((this.pasoBocetoM = m), this.sincronizarPanel()),
+      empujarAlto: (s) => {
+        const paso = Math.max(this.pasoBocetoM, ALTO_EXTRUIR_M.min);
+        this.altoBocetoM = Math.min(ALTO_EXTRUIR_M.max, Math.max(ALTO_EXTRUIR_M.min, Math.round((this.altoBocetoM + s * paso) * 100) / 100));
+        this.sincronizarPanel();
+      },
+      quitarUltimo: () => (this.puntosBoceto.pop(), this.sincronizarPanel()),
+      borrar: () => ((this.puntosBoceto = []), this.sincronizarPanel()),
+      extruir: () => this.extruir(),
     });
     this.panelEsc = new PanelEsculpir(escena.lienzo.parentElement ?? document.body, {
       elegirPaso: (p) => ((this.paso = p), this.sincronizarPanel()),
@@ -329,6 +350,7 @@ export class Taller {
       this.panelEsc.actualizar(null);
       this.panelUnir.actualizar(null);
       this.panelGrupo.actualizar(null);
+      this.panelBoceto.actualizar(null);
       this.panelMotor.actualizar({ ...this.estadoAjustar(), abierto: false });
     }
   }
@@ -421,6 +443,7 @@ export class Taller {
       this.pedidoPieza(imp?.pieza ?? null);
       return;
     }
+    if (this.herramienta?.tipo === 'boceto') return this.tocarBoceto(e.clientX, e.clientY);
     if (this.herramienta?.tipo === 'unir') {
       // BL-MEC: elegir las piezas y el giro no cambia el vehículo; se aplica con «Unir» o Enter.
       const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
@@ -587,6 +610,7 @@ export class Taller {
     }
     if (h.tipo === 'soldar') return this.soldarSeleccion();
     if (h.tipo === 'unir') return this.confirmarUnir();
+    if (h.tipo === 'boceto') return this.extruir();
     if (h.tipo === 'forma' || h.tipo === 'esculpir' || h.tipo === 'ajustar' || h.tipo === 'mover') return;
     if (h.tipo === 'quitar') {
       const uid = this.aQuitar;
@@ -631,6 +655,7 @@ export class Taller {
     const vista = BOTONES_VISTA.findIndex((b) => a.pulsados[b]);
     if (vista >= 0) this.ponerVista(VISTA_DE_BOTON[vista]!);
     if (a.pulsados.vistaLibre) this.escena.verVistaLibre();
+    if ((vista >= 0 || a.pulsados.vistaLibre) && this.herramienta?.tipo === 'boceto') this.sincronizarPanel();
     if (a.pulsados.copiar) this.copiar();
     if (a.pulsados.pegar) this.pegar();
     if (a.pulsados.duplicar) this.duplicar();
@@ -785,6 +810,7 @@ export class Taller {
   ponerVista(id: IdVista): void {
     const elegidas = this.cajaDe(this.seleccion);
     this.escena.ponerVista(id, elegidas.isEmpty() ? cajaVehiculo(this.modelo.vista as GrafoVehiculo, this.def) : elegidas);
+    if (this.herramienta?.tipo === 'boceto') this.sincronizarPanel();
   }
 
   /** Ctrl+C: copia la pieza elegida o la que está bajo el cursor. */
@@ -924,6 +950,86 @@ export class Taller {
     if (!cancelado && a.previa?.ok) this.aplicarGrupo(a.previa, `Movidas ${a.delta.map((v) => v.toLocaleString('es-ES')).join(' · ')} m:`);
     else this.refrescar();
     return true;
+  }
+
+  // ——— Boceto y extruir (BL-MOD parte 8) ———
+
+  /** La normal de la vista exacta puesta (hacia la cámara), o null en la vista libre. */
+  private normalBoceto(): Vec3 | null {
+    const v = this.escena.vistaActual;
+    if (!v) return null;
+    const d = vistaPorId(v).direccion;
+    return ejeDeVista([d.x, d.y, d.z]);
+  }
+
+  /** Un toque en la escena con «Boceto»: suma un punto sobre el plano de la vista, con el imán. */
+  private tocarBoceto(x: number, y: number): void {
+    const n = this.normalBoceto();
+    const v = this.escena.vistaActual;
+    if (!n || !v) return this.oyentes.alAviso('Para dibujar, pon una vista exacta: Frente, Izquierda o Arriba en el panel (o teclas 1–6).');
+    if (this.vistaBoceto !== v) {
+      if (this.puntosBoceto.length) this.oyentes.alAviso('Cambiaste de vista: el boceto empieza de nuevo en este plano.');
+      this.puntosBoceto = [];
+      this.vistaBoceto = v;
+    }
+    const c = this.escena.centroOrbita;
+    const por: Vec3 = this.puntosBoceto[0] ?? [c.x, c.y, c.z];
+    const p = this.escena.puntoEnPlanoCamara(x, y, por);
+    if (!p) return;
+    const eje = n.findIndex((k) => k !== 0);
+    const paso = this.pasoBocetoM;
+    const q = p.map((v2, i) => (i === eje ? por[i]! : Math.round(Math.round(v2 / paso) * paso * 10000) / 10000)) as Vec3;
+    const ultimo = this.puntosBoceto[this.puntosBoceto.length - 1];
+    if (ultimo && ultimo.every((v2, i) => Math.abs(v2 - q[i]!) < 1e-6)) return;
+    this.puntosBoceto.push(q);
+    this.sincronizarPanel();
+  }
+
+  private puntos2dBoceto(): [number, number][] {
+    const n = this.normalBoceto();
+    if (!n) return [];
+    const eje = n.findIndex((k) => k !== 0);
+    const [a, b] = [0, 1, 2].filter((i) => i !== eje) as [number, number];
+    return this.puntosBoceto.map((p) => [p[a]!, p[b]!]);
+  }
+
+  private estadoBoceto(): EstadoPanelBoceto {
+    const v = this.escena.vistaActual;
+    if (v && this.vistaBoceto && v !== this.vistaBoceto) {
+      this.puntosBoceto = [];
+      this.vistaBoceto = v;
+    }
+    const pts = this.puntos2dBoceto();
+    let area = 0;
+    for (let i = 0; i < pts.length; i++) area += pts[i]![0] * pts[(i + 1) % pts.length]![1] - pts[(i + 1) % pts.length]![0] * pts[i]![1];
+    return {
+      vista: v ? vistaPorId(v).nombre : null,
+      puntos: this.puntosBoceto.length,
+      pasoM: this.pasoBocetoM,
+      altoM: this.altoBocetoM,
+      areaM2: pts.length >= 3 ? Math.abs(area) / 2 : null,
+      motivo: !v ? 'pon una vista exacta' : problemaDeBoceto(pts),
+    };
+  }
+
+  /** Los puntos del boceto y sus líneas (cerrando en el primero), por encima de todo. */
+  private dibujarBoceto(): void {
+    const pts = this.puntosBoceto;
+    if (!pts.length || !this.escena.vistaActual) return this.escena.mostrarControles(null);
+    const seg: number[] = [];
+    for (let i = 0; i < pts.length - 1 || (pts.length >= 3 && i === pts.length - 1); i++) seg.push(...pts[i]!, ...pts[(i + 1) % pts.length]!);
+    this.escena.mostrarControles({ puntos: pts.map((posicion, i) => ({ posicion, elegido: i === pts.length - 1 })), marcas: [], hueco: seg });
+  }
+
+  extruir(): void {
+    const n = this.normalBoceto();
+    if (!n) return this.oyentes.alAviso('Para extruir, pon una vista exacta y dibuja el contorno.');
+    const r = extruirBoceto(this.modelo.grafo, this.def, this.puntosBoceto, n, this.altoBocetoM);
+    if (!r.ok) return this.oyentes.alAviso(`No se puede extruir: ${r.motivo}.`);
+    this.modelo.aplicarCambio(r.grafo);
+    this.puntosBoceto = [];
+    this.sincronizarPanel();
+    this.oyentes.alAviso(`Pieza nueva de ${r.piezas.length} ${r.piezas.length === 1 ? 'bloque' : 'bloques soldados'}, ${this.altoBocetoM.toLocaleString('es-ES')} m de alto.${r.avisos.length ? ` ${r.avisos.join(' ')}` : ''} Puedes esculpirla, moverla o unirla.`);
   }
 
   private estadoGrupo(): EstadoPanelGrupo {
@@ -1142,6 +1248,7 @@ export class Taller {
     this.panelEsc.actualizar(h === 'esculpir' ? this.estadoEsculpir() : null);
     this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo());
     this.panelGrupo.actualizar(h === 'mover' ? this.estadoGrupo() : null);
+    this.panelBoceto.actualizar(h === 'boceto' ? this.estadoBoceto() : null);
     this.panelMotor.actualizar(this.estadoAjustar());
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
@@ -1464,6 +1571,7 @@ export class Taller {
 
   /** Los puntos de control, las marcas de arista y el hueco elegido, en la escena. */
   private refrescarControles(): void {
+    if (this.herramienta?.tipo === 'boceto') return this.dibujarBoceto();
     const e = this.piezaParaEsculpir();
     const esc = this.herramienta?.tipo === 'esculpir' && e && this.estaEsculpiendo() ? this.esculpidoMostrado() : null;
     if (!e || !esc) {
