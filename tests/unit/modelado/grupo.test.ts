@@ -1,11 +1,12 @@
 // BL-MOD parte 5: varias piezas como una. Mover, girar y duplicar un grupo; las uniones con el resto se rehacen por contacto.
 import { describe, expect, it } from 'vitest';
 import { cargarCatalogo } from '../../../src/catalogo';
+import { esculpidoInicial } from '../../../src/catalogo/parametricas/esculpido';
 import type { Vec3 } from '../../../src/contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../../../src/contratos/vehiculo';
 import { grafoVacio } from '../../../src/contratos/vehiculo';
 import { leerGrafo, serializarGrafo } from '../../../src/vehiculo/serializacion';
-import { conectadas, duplicarGrupo, girarGrupo, grupoDe, moverGrupo } from '../../../src/editor/grupo';
+import { conectadas, duplicarGrupo, escalarGrupo, girarGrupo, grupoDe, moverGrupo } from '../../../src/editor/grupo';
 
 const def = cargarCatalogo().obtener;
 const bloque = (uid: string, posicion: Vec3, extra: Partial<PiezaColocada> = {}): PiezaColocada => ({ uid, tipo: 'bloque', posicion, rotacion: [0, 0, 0], enGrilla: true, ...extra });
@@ -74,5 +75,37 @@ describe('modelado · varias piezas como una', () => {
   });
   it('sin piezas elegidas no hace nada', () => {
     expect(moverGrupo(torre(), def, [], [1, 0, 0]).ok).toBe(false);
+  });
+
+  it('girar libre: 5° en Y queda en 5°, no se redondea a 15°', () => {
+    const r = girarGrupo(torre(), def, ['b', 'c'], 'y', 5);
+    expect(r.ok, r.motivo).toBe(true);
+    expect(r.grafo.piezas.find((p) => p.uid === 'b')!.rotacion[1]).toBeCloseTo(5, 3);
+  });
+  it('escalar b y c ×½ alrededor de su centro: medio tamaño, siguen una sobre otra', () => {
+    const r = escalarGrupo(torre(), def, ['b', 'c'], 0.5);
+    expect(r.ok, r.motivo).toBe(true);
+    const b = r.grafo.piezas.find((p) => p.uid === 'b')!;
+    const c = r.grafo.piezas.find((p) => p.uid === 'c')!;
+    expect(b.parametros!.escala).toEqual([0.5, 0.5, 0.5]);
+    expect(b.posicion[1]).toBeCloseTo(0.875, 6);
+    expect(c.posicion[1]).toBeCloseTo(1.125, 6);
+    expect(r.grafo.uniones.some((u) => u.uid === 'u2')).toBe(true);
+  });
+  it('escalar una pieza esculpida escala sus puntos', () => {
+    const g = torre();
+    g.piezas[3]!.esculpido = { ...esculpidoInicial(def('bloque')!), huecos: [{ id: 'h1', tipo: 'cilindro', posicion: [0, 0, 0], radio: 0.1, largo: 0.5, eje: 'y' }] };
+    const r = escalarGrupo(g, def, ['d'], 2);
+    expect(r.ok, r.motivo).toBe(true);
+    const d = r.grafo.piezas.find((p) => p.uid === 'd')!;
+    expect(d.esculpido!.puntos[0]!.posicion).toEqual([-0.5, -0.5, -0.5]);
+    expect(d.esculpido!.huecos[0]).toMatchObject({ radio: 0.2, largo: 1 });
+  });
+  it('no escala por debajo de la escala mínima del bloque', () => {
+    const g = torre();
+    g.piezas[3]!.parametros = { escala: [0.1, 0.1, 0.1], ahusado: 0, densidadKgM3: 200 };
+    const r = escalarGrupo(g, def, ['d'], 0.5);
+    expect(r.ok).toBe(false);
+    expect(r.motivo).toMatch(/mínima/);
   });
 });

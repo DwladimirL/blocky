@@ -1,7 +1,7 @@
 // BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
 // libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
 // Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: corte plano y cortar con línea en la vista de frente. Parte 4: colocar libre con paso de 0,1 m.
-// Parte 5: «Mover» elige todo, lo mueve, lo gira y lo duplica como una sola pieza.
+// Parte 6: giro de 5°, escala ×½ y ×2, arrastre en la vista de frente. Parte 5: «Mover» elige todo, lo mueve, lo gira y lo duplica como una sola pieza.
 // En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
@@ -282,6 +282,32 @@ async function recorrido(kit, page, tactil, res) {
   await kit.tocar('[data-prueba="grupo-girar-y-mas"]');
   e = await kit.estado();
   afirmar(e.grafo.piezas.every((p) => Math.abs(p.rotacion[1] - 15) < 1e-3), 'giran juntas 15° en Y');
+
+  // 11 · Parte 6: giro libre de 5°, escala del grupo y arrastre en la vista de frente.
+  await kit.tocar('[data-prueba="grupo-giro-5"]');
+  await kit.tocar('[data-prueba="grupo-girar-y-mas"]');
+  e = await kit.estado();
+  afirmar(e.grafo.piezas.every((p) => Math.abs(p.rotacion[1] - 20) < 1e-3), 'con paso de 5° giran a 20° (sin redondear a 15°)');
+  const medir = async () => (await kit.texto('[data-prueba="grupo-medidas"]')).match(/[\d,]+/g).slice(0, 3).map((t) => Number(t.replace(',', '.')));
+  const m0 = await medir();
+  await kit.tocar('[data-prueba="grupo-escala-0.5"]');
+  const m1 = await medir();
+  afirmar(m1.every((v, i) => Math.abs(v - m0[i] / 2) <= 0.011), `×½ deja el grupo a la mitad: ${m0.join(' × ')} → ${m1.join(' × ')} m`);
+  await kit.tocar('[data-prueba="grupo-escala-2"]');
+  const m2 = await medir();
+  afirmar(m2.every((v, i) => Math.abs(v - m0[i]) <= 0.011), `×2 lo devuelve: ${m2.join(' × ')} m`);
+  await page.keyboard.press('1');
+  await esperar(900);
+  await kit.tocar('[data-prueba="grupo-paso-0.1"]');
+  const antesArr = (await kit.estado()).grafo.piezas.map((p) => p.posicion);
+  const desde = await local(page, b, [0, 0, 0]);
+  await kit.arrastrar(desde, { x: desde.x + 70, y: desde.y }, 8);
+  e = await kit.estado();
+  const dx = e.grafo.piezas.map((p, i) => p.posicion[0] - antesArr[i][0]);
+  afirmar(Math.abs(dx[0]) >= 0.099 && dx.every((v) => Math.abs(v - dx[0]) < 1e-6) && Math.abs(dx[0] * 10 - Math.round(dx[0] * 10)) < 1e-6, `arrastrar en la vista de frente corre todo el grupo ${Math.round(dx[0] * 100) / 100} m en X, en pasos de 0,1 m`);
+  afirmar(e.grafo.piezas.every((p, i) => Math.abs(p.posicion[1] - antesArr[i][1]) < 1e-6), 'sin cambiar la altura');
+  await page.keyboard.press('0');
+  await esperar(500);
   await kit.tocar('[data-prueba="grupo-duplicar"]');
   e = await kit.estado();
   afirmar(e.grafo.piezas.length === 6, 'duplicar el grupo deja seis piezas');
