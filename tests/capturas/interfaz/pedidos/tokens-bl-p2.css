@@ -1,0 +1,18 @@
+/* BL-T4-INTERFAZ · pedido: los 17 tokens de BL-P2 que aún no están en src/estilo/tokens.css (pegar dentro de :root, tal como vienen en BL/diseno/tokens.css). */
+  --diag-cerca: #f2b705;
+  --diag-pasado: #e0412f;
+  --barra-alto: 52px;
+  --barra-alto-amplio: 60px;
+  --paleta-tira: 64px;
+  --paleta-tira-tableta: 84px;
+  --paleta-riel: 80px;
+  --catalog-w-tableta: 200px;
+  --panel-w-tableta: 280px;
+  --panel-lateral: 288px;
+  --tarjeta-w: 344px;
+  --tarjeta-w-tableta: 360px;
+  --escena-min: 55%;
+  --touch-grupo: 52px;
+  --joystick-compacto: 120px;
+  --freno-compacto: 80px;
+  --fps-w: 64px;

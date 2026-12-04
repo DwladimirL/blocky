@@ -29,7 +29,8 @@
 .bl-forma__cifra .bl-cifra__nombre { display: block; font-size: 11px; }
 .bl-forma__motivo { margin: var(--space-1) 0; color: var(--worse); font-size: 12px; line-height: 16px; }
 .bl-forma__linea-texto { margin: 0 0 var(--space-1); font-size: 13px; }
-.bl-forma__giro { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; flex-wrap: wrap; }
+.bl-forma__giro { display: flex; align-items: center; gap: var(--space-1); margin: var(--space-1) 0; flex-wrap: nowrap; }
+.bl-forma__giro > .bl-boton { flex: 1 1 auto; min-width: var(--touch-min); padding: 0 var(--space-1); white-space: nowrap; }
 .bl-forma__ejes { display: flex; gap: var(--space-1); }
 .bl-forma__eje { min-width: var(--touch-min); font-weight: 700; }
 .bl-forma__libre { width: 100%; display: flex; align-items: center; gap: var(--space-2); justify-content: flex-start; }
@@ -43,20 +44,18 @@
 .bl-con-forma .bl-vista__nota { margin: var(--space-2) 0 0; color: var(--warn); font-size: 12px; line-height: 16px; }
 
 /* Teléfono: el panel es una hoja sobre la paleta (cada parámetro en una sola línea); la vista previa va justo encima. */
-@media (max-width: 640px) {
-  .bl-forma { left: var(--space-2); right: var(--space-2); top: auto; bottom: 84px; width: auto; max-height: 52%; padding: var(--space-2) var(--space-3); }
-  .bl-forma__ayuda, .bl-forma__resumen, .bl-forma__seccion[data-seccion="giro"] .bl-forma__mueve, .bl-forma__mueve-activo { display: none; }
-  .bl-forma__titulo { margin: 0; font-size: 14px; line-height: 20px; }
-  .bl-forma__seccion { padding: var(--space-1) 0; }
-  .bl-forma__fila { grid-template-columns: 104px var(--touch-min) 1fr var(--touch-min); grid-template-areas: "linea menos desliz mas"; }
-  .bl-forma__fila .bl-forma__linea { flex-direction: column; align-items: flex-start; gap: 0; }
-  .bl-forma__nombre { font-size: 13px; line-height: 16px; }
-  .bl-forma__valor { font-size: 12px; }
-  .bl-forma__fabrica { display: none; }
-  .bl-con-forma .bl-stats { display: none; }
+/* Reglas del teléfono (CV y CH): ahora por clase de tamaño (body[data-compacto]), ver clase-tamano.ts. */
+  body[data-compacto] .bl-forma { left: var(--space-2); right: var(--space-2); top: auto; bottom: 84px; width: auto; max-height: 52%; padding: var(--space-2) var(--space-3); }
+  body[data-compacto] .bl-forma__ayuda, body[data-compacto] .bl-forma__resumen, body[data-compacto] .bl-forma__seccion[data-seccion="giro"] .bl-forma__mueve, body[data-compacto] .bl-forma__mueve-activo { display: none; }
+  body[data-compacto] .bl-forma__titulo { margin: 0; font-size: 14px; line-height: 20px; }
+  body[data-compacto] .bl-forma__seccion { padding: var(--space-1) 0; }
+  body[data-compacto] .bl-forma__fila { grid-template-columns: 104px var(--touch-min) 1fr var(--touch-min); grid-template-areas: "linea menos desliz mas"; }
+  body[data-compacto] .bl-forma__fila .bl-forma__linea { flex-direction: column; align-items: flex-start; gap: 0; }
+  body[data-compacto] .bl-forma__nombre { font-size: 13px; line-height: 16px; }
+  body[data-compacto] .bl-forma__valor { font-size: 12px; }
+  body[data-compacto] .bl-forma__fabrica { display: none; }
+  body[data-compacto] .bl-con-forma .bl-stats { display: none; }
   /* La vista previa va abajo, sobre este panel (--bl-forma-alto lo fija espacio-vista.ts): arriba tapaba la pieza candidata. */
-  .bl-con-forma .bl-vista { left: var(--space-2); right: var(--space-2); width: auto; top: auto; bottom: calc(84px + var(--bl-forma-alto, 0px) + var(--space-1)); max-height: 42%; overflow-y: auto; }
-}
-@media (min-width: 641px) and (max-width: 1024px) {
-  .bl-con-forma .bl-vista { right: var(--space-3); bottom: auto; top: auto; bottom: var(--space-3); }
-}
+  body[data-compacto] .bl-con-forma .bl-vista { left: var(--space-2); right: var(--space-2); width: auto; top: auto; bottom: calc(84px + var(--bl-forma-alto, 0px) + var(--space-1)); max-height: 42%; overflow-y: auto; }
+/* Tableta vertical (M): ver clase-tamano.ts. */
+  body[data-clase="M"] .bl-con-forma .bl-vista { right: var(--space-3); bottom: auto; top: auto; bottom: var(--space-3); }

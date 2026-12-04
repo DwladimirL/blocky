@@ -73,7 +73,7 @@ export function resumenDiagnostico(d: Diagnostico, estimado: boolean): string {
 const NIVEL_TEXTO: Record<NivelMarca, string> = { amarillo: 'cerca del límite', rojo: 'pasada de su límite' };
 
 /** El HTML del aviso de diagnóstico (E2 a E5 del contrato visual), o '' si no hay nada que decir. `estimado` es true en el taller (sin simular). */
-export function htmlDiagnostico(d: DiagnosticoConSinCifra | null, estimado: boolean, abierto = false): string {
+export function htmlDiagnostico(d: DiagnosticoConSinCifra | null, estimado: boolean, abierto = false, queMueveExtra = ''): string {
   const nivel = nivelDeAviso(d);
   if (!d || !nivel) return '';
   const resumen = resumenDiagnostico(d, estimado);
@@ -86,12 +86,17 @@ export function htmlDiagnostico(d: DiagnosticoConSinCifra | null, estimado: bool
   const sinCifra = (d.sinCifra ?? []).map((s) => `<li class="bl-diag__sin" data-recurso="${escapar(s.recurso)}">— ${escapar(s.motivo)}</li>`);
   const lista = [...filas, ...sinCifra].join('');
   const estimadoNota = estimado ? '<p class="bl-diag__estimado">estimado sin simular</p>' : '';
-  return `<div class="bl-diag bl-diag--${nivel}${abierto ? ' bl-diag--abierto' : ''}" role="status" data-prueba="diagnostico" data-mueve="${escapar(QUE_MUEVE_DIAGNOSTICO)}" title="${escapar(QUE_MUEVE_DIAGNOSTICO)}"${estimado ? ' data-estimado' : ''}>
+  // «Qué la sube o la baja» de «Falta fuerza» (D-36): lo dice el seguidor del HUD y ya no sale en un aviso aparte, así que va aquí, a la vista cuando la banda se abre
+  // (en el teléfono no hay tooltip) y en el `title`/`data-mueve` de siempre.
+  const mueveTexto = queMueveExtra ? `${queMueveExtra} ${QUE_MUEVE_DIAGNOSTICO}` : QUE_MUEVE_DIAGNOSTICO;
+  const mueve = queMueveExtra ? `<p class="bl-diag__mueve" data-prueba="diag-mueve">${escapar(queMueveExtra)}</p>` : '';
+  return `<div class="bl-diag bl-diag--${nivel}${abierto ? ' bl-diag--abierto' : ''}" role="status" data-prueba="diagnostico" data-mueve="${escapar(mueveTexto)}" title="${escapar(mueveTexto)}"${estimado ? ' data-estimado' : ''}>
     <button type="button" class="bl-diag__cabeza" aria-expanded="${abierto}" aria-label="Diagnóstico: tocar para ver todas las piezas">
       <span class="bl-diag__insignia" aria-hidden="true">${nivel === 'pasado' ? '!' : '≈'}</span>
       <span class="bl-diag__texto" data-campo="resumen">${escapar(resumen)}</span>
     </button>
     ${estimadoNota}
     <ul class="bl-diag__lista" aria-label="Piezas marcadas">${lista}</ul>
+    ${mueve}
   </div>`;
 }

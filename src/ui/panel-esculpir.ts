@@ -97,7 +97,7 @@ export class PanelEsculpir {
     this.caja.dataset.prueba = 'panel-esculpir';
     this.caja.hidden = true;
     this.caja.setAttribute('aria-label', 'Esculpir');
-    raiz.appendChild(this.caja);
+    (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
     this.caja.addEventListener('click', (e) => this.alClic(e));
   }
 

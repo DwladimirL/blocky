@@ -19,7 +19,6 @@ import { cifrasEstimadasHUD } from './cifras-hud';
 import { cifrasCohete } from '../stats/cohete';
 import { MandoActuadores } from './actuadores';
 import { generarOrdenes } from './ordenes';
-import { textoAvisoActuador } from './avisos-actuador';
 
 const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'reaparicion-explosion': 'La simulación se disparó: el vehículo volvió al inicio.',
@@ -115,10 +114,7 @@ export class SesionPrueba {
     const res = this.sim.avanzar(ordenes, comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto);
     this.telemetria = res.telemetria;
     this.actuadores.registrarEstado(res.telemetria.actuadores);
-    for (const a of res.avisosActuador) {
-      const texto = textoAvisoActuador(a, this.grafo, this.def, res.telemetria.actuadores);
-      if (texto) this.avisar(texto);
-    }
+    // Los avisos de los actuadores ya no salen como aviso emergente (BL-T4-INTERFAZ): el HUD de mecanismos y la banda del diagnóstico los dicen, con su cifra, una sola vez.
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
     for (const a of res.avisos) {
       if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);

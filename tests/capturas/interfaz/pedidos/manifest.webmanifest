@@ -1,0 +1,16 @@
+{
+  "name": "Blocky",
+  "short_name": "Blocky",
+  "description": "Arma vehículos con bloques y piezas y manéjalos en el navegador.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e9ecef",
+  "theme_color": "#e9ecef",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

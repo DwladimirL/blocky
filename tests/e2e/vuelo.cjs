@@ -128,7 +128,9 @@ async function correr(browser, nombre, opciones, tactil, datos) {
   res.filasVistaBateria = filas.map((f) => `${f.clave}: ${f.antes} ${f.flecha} ${f.despues} ${f.color}`);
   const mentirosas = filas.filter((f) => f.antes === f.despues.replace(/ \S+$/, '') && (f.flecha !== '＝' || f.color !== ''));
   afirmar(mentirosas.length === 0, `ninguna fila muestra el mismo número con flecha o color (${filas.length} filas; ${filas.filter((f) => f.flecha === '＝').length} con «＝»)`);
-  const vista = await rect(page, '.bl-vista');
+  // Desde BL-T4-INTERFAZ, en el teléfono vertical la vista previa vive dentro de la hoja única `.bl-hojas` (`.bl-vista` es `display: contents`): se mide la hoja.
+  let vista = await rect(page, '.bl-vista');
+  if (tactil && vista.h === 0 && vista.w === 0) vista = await rect(page, '.bl-hojas');
   if (tactil) {
     const pos = await page.evaluate((p) => window.__blocky.escena.aPantalla(p), cand.pieza.posicion);
     const paleta = await rect(page, '.bl-paleta');

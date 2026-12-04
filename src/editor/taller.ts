@@ -1,6 +1,7 @@
 // Nodo `editor-construccion`: el taller. Coloca, quita, cablea y deshace sobre el grafo de `modelo-vehiculo`,
 // con la pieza candidata bajo el cursor o el dedo. En táctil, un toque corto no se confunde con girar la cámara.
 import { Quaternion, Vector3 } from 'three';
+import { esTelefono } from '../ui/clase-tamano';
 import type { CambioForma } from '../catalogo/parametricas/forma';
 import { PASO_LIBRE_M, PASO_PUNTO_M, textoChoque } from '../catalogo/parametricas/esculpido';
 import { esParametrica, parametrosEfectivos, parametrosPorDefecto, rangosDe } from '../catalogo/parametricas/forma';
@@ -739,15 +740,6 @@ export class Taller {
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
     this.refrescarControles();
-    this.reservarPantalla();
-  }
-
-  /** En teléfono, con el panel abierto, el vehículo se centra en lo que queda libre entre la vista previa y el panel. */
-  private reservarPantalla(): void {
-    const chico = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
-    const abajo = Math.max(this.panel.espacioAbajoPx(), this.panelEsc.espacioAbajoPx(), this.panelMotor.espacioAbajoPx());
-    if (!chico || abajo === 0) this.escena.reservarEspacio(0, 0);
-    else this.escena.reservarEspacio(150, abajo);
   }
 
   // ——— Ajustar: motor de cilindros y material (D-31, D-32, D-33) ———
@@ -1003,7 +995,7 @@ export class Taller {
   // ——— Esculpir (`esculpido-piezas`, D-29) ———
 
   private esTelefono(): boolean {
-    return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
+    return esTelefono();
   }
 
   private reiniciarEsculpir(): void {
