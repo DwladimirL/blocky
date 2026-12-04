@@ -47,6 +47,8 @@ export type SeguirUnion = (id: string, ancla: PuntoEnVehiculo, antes: PuntoEnVeh
 export interface OpcionesAcomodo {
   /** Regla propia para las vecinas. Con ella, las uniones de la pieza que cambió no cuentan como estiradas: la regla ya deja a cada vecina apoyada. */
   seguir?: SeguirUnion;
+  /** BL-MOD: piezas con las que la pieza que cambió puede quedar encimada sin que se rechace (las de su mismo cuerpo rígido). */
+  ignorarChoque?: ReadonlySet<Uid>;
 }
 
 /**
@@ -129,6 +131,7 @@ export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, origin
   for (const uidT of tocadas) {
     const p = g.piezas.find((x) => x.uid === uidT)!;
     const ignorar = new Set<Uid>(corridas.has(uidT) ? corridas.keys() : []);
+    if (uidT === uid) for (const x of opciones.ignorarChoque ?? []) ignorar.add(x);
     if (chocaConAlguna(g, def, p, ignorar)) {
       return { ok: false, grafo: g, motivo: 'con esa forma choca con otra pieza', desplazadas: [...corridas.keys()], estiradas: 0 };
     }

@@ -24,13 +24,18 @@ export interface ParametrosForma {
 
 /**
  * Un punto de control de la forma esculpida (`esculpido-piezas`, D-29), en m, en el marco local de la pieza.
- * Las esquinas de la caja base son `v0`…`v7` (índice = arriba ? 4 : 0, +x ? 2 : 0, +z ? 1 : 0); los puntos sumados se llaman `p1`, `p2`…
+ * Las esquinas de la caja base son `v0`…`v7` (índice = arriba ? 4 : 0, +x ? 2 : 0, +z ? 1 : 0); los puntos sumados (en una arista o libres en una cara) se llaman `p1`, `p2`…
  */
 export interface PuntoControl {
   id: string;
   posicion: Vec3;
   /** Solo en un punto sumado: los ids de los dos extremos de la arista en la que se sumó (al sumarlo). */
   arista?: [string, string];
+  /**
+   * BL-MOD (campo añadido, opcional): un punto libre dentro de una cara, que la parte en triángulos. Es el id de la cara de la caja base
+   * (`x+`, `x-`, `y+`, `y-`, `z+`, `z-`). Un punto lleva `arista` o `cara`, nunca los dos.
+   */
+  cara?: string;
 }
 
 /** Un hueco restado de la pieza (D-29): una caja o un cilindro alineados con los ejes de la pieza. Medidas y posición en m. */
@@ -226,6 +231,7 @@ export function esculpidoBienFormado(x: unknown): x is Esculpido {
     if (!p || typeof p !== 'object' || !esTexto(p.id) || !esVec3(p.posicion) || ids.has(p.id)) return false;
     ids.add(p.id);
     if (p.arista !== undefined && !(Array.isArray(p.arista) && p.arista.length === 2 && p.arista.every(esTexto))) return false;
+    if (p.cara !== undefined && !(esTexto(p.cara) && p.arista === undefined)) return false;
   }
   for (let i = 0; i < 8; i++) if (!ids.has(`v${i}`)) return false;
   const idsHueco = new Set<string>();

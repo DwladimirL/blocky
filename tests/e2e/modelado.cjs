@@ -1,0 +1,247 @@
+// BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
+// libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
+// En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
+const { chromium } = require('playwright');
+const { spawn, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const RAIZ = path.resolve(__dirname, '..', '..');
+const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'modelado');
+const PUERTO = 4191;
+const URL_JUEGO = `http://localhost:${PUERTO}/`;
+const resultados = { laptop: {}, telefono: {}, errores: [] };
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function afirmar(cond, msg) {
+  if (!cond) throw new Error('FALLA: ' + msg);
+  console.log('  ✓ ' + msg);
+}
+
+function construir() {
+  const r = spawnSync(process.execPath, [path.join(RAIZ, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'], { cwd: RAIZ, stdio: 'pipe' });
+  if (r.status !== 0) throw new Error('vite build falló:\n' + r.stdout + r.stderr);
+}
+
+async function servir() {
+  const p = spawn(process.execPath, [path.join(RAIZ, 'node_modules', 'vite', 'bin', 'vite.js'), 'preview', '--port', String(PUERTO), '--strictPort'], { cwd: RAIZ, stdio: 'pipe' });
+  for (let i = 0; i < 50; i++) {
+    try {
+      if ((await fetch(URL_JUEGO)).ok) return p;
+    } catch {}
+    await esperar(200);
+  }
+  throw new Error('vite preview no arrancó');
+}
+
+function crearKit(page, nombre, tactil) {
+  let n = 0;
+  return {
+    async captura(paso) {
+      n++;
+      const archivo = `${nombre}-${String(n).padStart(2, '0')}-${paso}.jpg`;
+      await esperar(350);
+      // Chromium sin GPU (la máquina de pruebas) deja un rectángulo gris sobre el lienzo cuando la hoja con scroll cambia de alto; el vehículo sí se dibuja
+      // (con un recorte parcial se ve). Sin scroll en la hoja durante la captura el lienzo sale completo.
+      await page.evaluate(() => document.querySelectorAll('.bl-forma').forEach((f) => (f.style.overflowY = 'hidden')));
+      await esperar(150);
+      // Con `clip` (toda la ventana) Chromium sin GPU pinta el lienzo WebGL completo; sin él, a veces deja un rectángulo gris en el teléfono.
+      const v = page.viewportSize();
+      await page.screenshot({ path: path.join(CAPTURAS, archivo), type: 'jpeg', quality: 82, clip: { x: 0, y: 0, width: v.width, height: v.height } });
+      await page.evaluate(() => document.querySelectorAll('.bl-forma').forEach((f) => (f.style.overflowY = '')));
+      console.log('  📷 ' + archivo);
+    },
+    estado: () => page.evaluate(() => window.__blocky.estado()),
+    enPantalla: (uid, punto) => page.evaluate(([u, p]) => window.__blocky.enPantalla(u, p), [uid, punto]),
+    suelo: (x, z) => page.evaluate(([a, b]) => window.__blocky.escena.aPantalla([a, 0, b]), [x, z]),
+    /** Dónde está en pantalla un punto de la pieza (marco local → marco del vehículo, sin giro) o el medio de dos puntos. */
+    puntoPantalla: (uid, ids) =>
+      page.evaluate(
+        ([u, lista]) => {
+          const e = window.__blocky.estado();
+          const p = e.grafo.piezas.find((x) => x.uid === u);
+          const base = (id) => {
+            const i = Number(id.slice(1));
+            return [(i & 2 ? 1 : -1) * 0.25, (i & 4 ? 1 : -1) * 0.25, (i & 1 ? 1 : -1) * 0.25];
+          };
+          const pos = (id) => (p.esculpido ? p.esculpido.puntos.find((q) => q.id === id).posicion : base(id));
+          const m = lista.map(pos).reduce((a, b) => a.map((v, k) => v + b[k] / lista.length), [0, 0, 0]);
+          return window.__blocky.escena.aPantalla([p.posicion[0] + m[0], p.posicion[1] + m[1], p.posicion[2] + m[2]]);
+        },
+        [uid, Array.isArray(ids) ? ids : [ids]],
+      ),
+    async tocar(sel) {
+      if (tactil) await page.tap(sel);
+      else await page.click(sel);
+      await esperar(150);
+    },
+    async tocarEn(p) {
+      if (tactil) await page.touchscreen.tap(p.x, p.y);
+      else await page.mouse.click(p.x, p.y);
+      await esperar(250);
+    },
+    async arrastrar(desde, hasta, pasos = 10) {
+      if (!tactil) {
+        await page.mouse.move(desde.x, desde.y);
+        await page.mouse.down();
+        for (let i = 1; i <= pasos; i++) await page.mouse.move(desde.x + ((hasta.x - desde.x) * i) / pasos, desde.y + ((hasta.y - desde.y) * i) / pasos);
+        await esperar(150);
+        await page.mouse.up();
+        await esperar(250);
+        return;
+      }
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: desde.x, y: desde.y, id: 1 }] });
+      for (let i = 1; i <= pasos; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: desde.x + ((hasta.x - desde.x) * i) / pasos, y: desde.y + ((hasta.y - desde.y) * i) / pasos, id: 1 }] });
+        await esperar(30);
+      }
+      await esperar(150);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await cdp.detach();
+      await esperar(250);
+    },
+    texto: (sel) => page.locator(sel).first().innerText(),
+    avisos: () => page.evaluate(() => [...document.querySelectorAll('.bl-aviso')].map((a) => a.textContent)),
+  };
+}
+
+const pieza = (e, uid) => e.grafo.piezas.find((p) => p.uid === uid);
+
+/** En pantalla, un punto del marco local de una pieza sin giro. */
+const local = (page, uid, l) =>
+  page.evaluate(
+    ([u, q]) => {
+      const p = window.__blocky.estado().grafo.piezas.find((x) => x.uid === u);
+      return window.__blocky.escena.aPantalla([p.posicion[0] + q[0], p.posicion[1] + q[1], p.posicion[2] + q[2]]);
+    },
+    [uid, l],
+  );
+
+async function poner(kit, page, tactil, p) {
+  if (tactil) {
+    await kit.tocarEn(p);
+    await page.tap('[data-prueba="confirmar"]');
+    await esperar(250);
+  } else {
+    await page.mouse.move(p.x, p.y, { steps: 3 });
+    await esperar(150);
+    await page.mouse.click(p.x, p.y);
+    await esperar(200);
+  }
+}
+
+async function recorrido(kit, page, tactil, res) {
+  // 1 · Dos bloques: uno en el suelo y otro encima (unidos por la cara de arriba).
+  await kit.tocar('[data-prueba="pieza-bloque"]');
+  await poner(kit, page, tactil, await kit.suelo(-0.25, 0.25));
+  let e = await kit.estado();
+  const a = e.grafo.piezas[0].uid;
+  await poner(kit, page, tactil, await local(page, a, [0, 0.25, 0]));
+  await kit.tocar('[data-prueba="pieza-bloque"]');
+  e = await kit.estado();
+  afirmar(e.grafo.piezas.length === 2 && e.grafo.uniones.length === 1, 'dos bloques apilados, unidos');
+  const b = e.grafo.piezas.find((p) => p.uid !== a).uid;
+  const posB = JSON.stringify(pieza(e, b).posicion);
+
+  // 2 · Esculpir el de abajo: el selector de vecinas aparece porque tiene una pieza unida.
+  await kit.tocar('[data-prueba="herramienta-esculpir"]');
+  await kit.tocarEn(await local(page, a, [0, -0.1, 0]));
+  e = await kit.estado();
+  afirmar(await page.locator('[data-prueba="vecinas-quietas"]').isVisible(), 'el panel ofrece «Vecinas se apoyan» y «Vecinas quietas»');
+
+  // 3 · «Sumar punto» y tocar una cara de costado que mire a la cámara: queda un punto libre en esa cara.
+  const cara = await page.evaluate((u) => {
+    const q = window.__blocky.estado().grafo.piezas.find((x) => x.uid === u).posicion;
+    const k = window.__blocky.escena.camaraTaller.position;
+    const c = { x: k.x - q[0], z: k.z - q[2] };
+    const op = [['x+', [1, 0, 0]], ['x-', [-1, 0, 0]], ['z+', [0, 0, 1]], ['z-', [0, 0, -1]]];
+    return op.sort((p, q) => q[1][0] * c.x + q[1][2] * c.z - (p[1][0] * c.x + p[1][2] * c.z))[0];
+  }, a);
+  const [id, n] = cara;
+  const lugar = [n[0] * 0.25 + (n[0] ? 0 : 0.06), -0.06, n[2] * 0.25 + (n[2] ? 0 : 0.06)];
+  await kit.tocar('[data-prueba="sumar-punto"]');
+  const masa0 = e.hoja.masa.valor;
+  await kit.tocarEn(await local(page, a, lugar));
+  e = await kit.estado();
+  const libre = pieza(e, a).esculpido?.puntos.find((p) => p.cara);
+  afirmar(!!libre && libre.cara === id, `tocar la cara ${id} suma el punto libre ${libre?.id} en ${JSON.stringify(libre?.posicion)}`);
+  afirmar(Math.abs(e.hoja.masa.valor - masa0) < 1e-6, 'sin moverlo, la masa no cambia');
+  afirmar((await page.locator(`[data-prueba="punto-${libre.id}"]`).getAttribute('aria-pressed')) === 'true', 'el punto nuevo queda elegido');
+  await kit.captura('punto-libre');
+
+  // 4 · Sacarlo hacia afuera con − / + en el eje de su cara: la masa sube (una pirámide en la cara).
+  const eje = n[0] ? 0 : 2;
+  const signo = (n[0] || n[2]) > 0 ? 'mas' : 'menos';
+  await kit.tocar(`[data-prueba="${signo}-punto${eje}"]`);
+  e = await kit.estado();
+  afirmar(e.hoja.masa.valor > masa0, `sacar el punto libre sube la masa: ${masa0.toFixed(2)} → ${e.hoja.masa.valor.toFixed(2)} kg`);
+  afirmar(JSON.stringify(pieza(e, b).posicion) === posB, 'el bloque de arriba no se movió');
+  await kit.captura('punto-libre-afuera');
+
+  // 5 · «Vecinas quietas» y subir una esquina de arriba: el de arriba se queda quieto y avisa que quedan encimadas.
+  await kit.tocar('[data-prueba="vecinas-quietas"]');
+  await kit.tocar('[data-prueba="punto-v7"]');
+  await kit.tocar('[data-prueba="mas-punto1"]');
+  e = await kit.estado();
+  const v7 = pieza(e, a).esculpido.puntos.find((p) => p.id === 'v7').posicion;
+  afirmar(Math.abs(v7[1] - 0.375) < 1e-9, `v7 subió a ${v7[1]} m`);
+  afirmar(JSON.stringify(pieza(e, b).posicion) === posB, `con «Vecinas quietas» el de arriba sigue en ${posB}`);
+  const avisos = (await kit.avisos()).join(' ');
+  afirmar(/encimada/.test(avisos), 'avisa que quedan encimadas sin chocar');
+  await kit.captura('vecinas-quietas');
+
+  // 6 · Con «Vecinas se apoyan», la misma subida corre al de arriba por su eje de unión.
+  await kit.tocar('[data-prueba="vecinas-apoyar"]');
+  await kit.tocar('[data-prueba="mas-punto1"]');
+  e = await kit.estado();
+  afirmar(pieza(e, b).posicion[1] > JSON.parse(posB)[1], `con «Vecinas se apoyan» el de arriba sube a ${pieza(e, b).posicion[1]} m`);
+  res.puntos = pieza(e, a).esculpido.puntos.length;
+  res.masaFinal = e.hoja.masa.valor;
+}
+
+async function correr(browser, nombre, opciones, tactil) {
+  console.log(`\n== ${nombre} ==`);
+  const ctx = await browser.newContext(opciones);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => resultados.errores.push(`${nombre}: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error') resultados.errores.push(`${nombre} consola: ${m.text()}`);
+  });
+  await page.goto(URL_JUEGO);
+  await page.waitForFunction(() => window.__blocky, null, { timeout: 30000 });
+  const kit = crearKit(page, nombre, tactil);
+  await kit.captura('taller-vacio');
+  try {
+    await recorrido(kit, page, tactil, resultados[nombre]);
+  } catch (err) {
+    await kit.captura('FALLA').catch(() => {});
+    throw err;
+  } finally {
+    await ctx.close();
+  }
+}
+
+(async () => {
+  fs.mkdirSync(CAPTURAS, { recursive: true });
+  for (const f of fs.readdirSync(CAPTURAS)) if (f.endsWith('.jpg')) fs.unlinkSync(path.join(CAPTURAS, f));
+  construir();
+  const servidor = await servir();
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  let ok = true;
+  try {
+    const solo = process.env.SOLO;
+    if (!solo || solo === 'laptop') await correr(browser, 'laptop', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }, false);
+    if (!solo || solo === 'telefono') await correr(browser, 'telefono', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, true);
+  } catch (e) {
+    ok = false;
+    console.error(e);
+  } finally {
+    await browser.close();
+    servidor.kill();
+  }
+  console.log('\nResultados:', JSON.stringify(resultados, null, 2));
+  fs.writeFileSync(path.join(CAPTURAS, 'resultados.json'), JSON.stringify(resultados, null, 2));
+  if (!ok || resultados.errores.length) process.exit(1);
+})();

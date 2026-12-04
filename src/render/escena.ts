@@ -812,6 +812,13 @@ export class Escena {
     return { pieza: m.userData.uid as Uid, punto: h.point.clone(), normal };
   }
 
+  /** BL-MOD: el rayo de la cámara del taller que pasa por un punto de la pantalla (origen y dirección unitaria, marco del vehículo). */
+  rayoPantalla(x: number, y: number): { origen: Vec3; dir: Vec3 } {
+    this.raycaster.setFromCamera(this.ndc(x, y), this.camaraTaller);
+    const { origin: o, direction: d } = this.raycaster.ray;
+    return { origen: [o.x, o.y, o.z], dir: [d.x, d.y, d.z] };
+  }
+
   raycastSuelo(x: number, y: number): Vector3 | null {
     this.raycaster.setFromCamera(this.ndc(x, y), this.camaraTaller);
     return this.raycaster.ray.intersectPlane(this.planoSuelo, new Vector3());

@@ -4,14 +4,15 @@
 // Las uniones siguen: los puntos de unión van en su cara, las piezas que cuelgan se corren con ellos, y un cambio que se come la cara
 // de una unión se rechaza con el motivo (nunca rompe el vehículo).
 import type { PiezaEsculpida } from '../catalogo/parametricas/esculpido';
-import { conPuntoMovido, conPuntoSumado, construirEsculpido, esculpidoInicial, huecoPorDefecto, idNuevo, LIMITES_HUECO, parametrosHorneados, sinPunto, topologiaDe } from '../catalogo/parametricas/esculpido';
+import { conPuntoEnCara, conPuntoMovido, conPuntoSumado, construirEsculpido, cortarCara, rayoTriangulo, esculpidoInicial, huecoPorDefecto, idNuevo, LIMITES_HUECO, parametrosHorneados, sinPunto, topologiaDe } from '../catalogo/parametricas/esculpido';
 import { esParametrica, parametrosPorDefecto, sonDeFabrica } from '../catalogo/parametricas/forma';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../contratos/vehiculo';
 import { MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
-import { esculpidaDe, type BuscarDef } from '../vehiculo/geometria';
+import { cajasOrientadasSolapan, esculpidaDe, type BuscarDef } from '../vehiculo/geometria';
 import { estaSoldada } from '../vehiculo/soldadura';
 import { reemplazarYAcomodar, type SeguirUnion } from './forma';
+import { cajaParaChoque } from './candidata';
 import { Vector3 } from 'three';
 import { cuaternionDe } from '../vehiculo/geometria';
 
@@ -33,6 +34,35 @@ export interface ResultadoEsculpir {
   id?: string;
   desplazadas: Uid[];
   estiradas: number;
+}
+
+/**
+ * BL-MOD: qué hacen las piezas unidas mientras se esculpe. `apoyar` (de siempre): cada vecina se queda en su lugar y solo sube o baja por su
+ * eje de unión para seguir apoyada. `quietas`: nadie se mueve; la pieza puede quedar encimada con las de su mismo cuerpo rígido (unidas
+ * fijas o soldadas), que en la física son un solo cuerpo y no chocan entre sí; con las demás sigue sin poder chocar.
+ */
+export type ModoVecinas = 'apoyar' | 'quietas';
+
+export interface OpcionesEsculpir {
+  vecinas?: ModoVecinas;
+}
+
+/** Las piezas del mismo cuerpo rígido que `uid`: unidas por uniones fijas (en cadena) o soldadas con ella. Sin `uid`. */
+export function mismoCuerpo(grafo: GrafoVehiculo, uid: Uid): Set<Uid> {
+  const visto = new Set<Uid>([uid]);
+  const cola = [uid];
+  while (cola.length) {
+    const x = cola.pop()!;
+    const px = grafo.piezas.find((p) => p.uid === x);
+    for (const u of grafo.uniones) {
+      if (u.tipo !== 'fija') continue;
+      const otro = u.a.pieza === x ? u.b.pieza : u.b.pieza === x ? u.a.pieza : null;
+      if (otro && !visto.has(otro)) (visto.add(otro), cola.push(otro));
+    }
+    if (px?.soldadura) for (const p of grafo.piezas) if (p.soldadura === px.soldadura && !visto.has(p.uid)) (visto.add(p.uid), cola.push(p.uid));
+  }
+  visto.delete(uid);
+  return visto;
 }
 
 export type CambioEsculpido = (actual: Esculpido, pieza: PiezaEsculpida) => { esculpido: Esculpido; avisos?: string[]; id?: string } | { error: string };
@@ -62,7 +92,7 @@ export function motivoNoEsculpible(grafo: GrafoVehiculo, def: BuscarDef, uid: Ui
  * Cambia la forma esculpida de una pieza. `cambio` recibe la forma de ahora y devuelve la nueva (o un error).
  * Se rechaza una cara invertida, un hueco que parte o se come la pieza, la cara de una unión que se pierde, y un choque con otra pieza.
  */
-export function cambiarEsculpido(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, cambio: CambioEsculpido): ResultadoEsculpir {
+export function cambiarEsculpido(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, op: OpcionesEsculpir, cambio: CambioEsculpido): ResultadoEsculpir {
   const falla = (motivo: string, esculpido: Esculpido | null = null, pieza: PiezaEsculpida | null = null): ResultadoEsculpir => ({ ok: false, grafo, esculpido, pieza, motivo, avisos: [], desplazadas: [], estiradas: 0 });
   const no = motivoNoEsculpible(grafo, def, uid);
   if (no) return falla(no);
@@ -92,8 +122,20 @@ export function cambiarEsculpido(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid,
   const par = parametrosHorneados(d, original.parametros);
   if (sonDeFabrica(d, par)) delete nueva.parametros;
   else nueva.parametros = par;
-  const a = reemplazarYAcomodar(grafo, def, original, nueva, { seguir: seguirPorContacto(nueva, r.esculpido) });
+  const quietas = op.vecinas === 'quietas';
+  const cuerpo = quietas ? mismoCuerpo(grafo, uid) : new Set<Uid>();
+  const a = reemplazarYAcomodar(grafo, def, original, nueva, quietas ? { seguir: () => new Vector3(), ignorarChoque: cuerpo } : { seguir: seguirPorContacto(nueva, r.esculpido, pieza) });
   const avisos = [...(r.avisos ?? [])];
+  if (quietas && a.ok) {
+    const caja = cajaParaChoque(d, nueva);
+    const encimadas = [...cuerpo].filter((x) => {
+      const o = grafo.piezas.find((p) => p.uid === x);
+      const od = o && def(o.tipo);
+      return !!o && !!od && cajasOrientadasSolapan(caja, cajaParaChoque(od, o));
+    }).length;
+    if (encimadas) avisos.push(`Queda encimada con ${encimadas} pieza(s) de su mismo cuerpo: se ve una dentro de la otra, pero no chocan (son un solo cuerpo en la física).`);
+  }
+  if (!a.ok && !quietas && a.motivo) a.motivo += '; prueba con «Vecinas quietas»';
   if (a.desplazadas.length) avisos.push(`${a.desplazadas.length} pieza(s) se corren para seguir pegadas.`);
   if (a.estiradas) avisos.push(`${a.estiradas} unión(es) quedan estiradas: hay un anillo de uniones que no se puede acomodar entero.`);
   for (const id of pieza.perdidos) avisos.push(`La cara «${id}» se perdió por un hueco: ya no ofrece su punto de unión.`);
@@ -126,32 +168,43 @@ function dentroDeTriangulo(p: Vector3, a: Vector3, b: Vector3, c: Vector3): bool
  * para quedar apoyada sobre el punto más alto de la cara nueva que tiene debajo (surface snapping). Si la cara ya no queda debajo
  * de la vecina, si se dio vuelta o si un hueco corrió el punto de unión, la vecina sigue al punto como antes.
  */
-function seguirPorContacto(nueva: PiezaColocada, esculpido: Esculpido): SeguirUnion {
+function seguirPorContacto(nueva: PiezaColocada, esculpido: Esculpido, pieza: PiezaEsculpida): SeguirUnion {
   const q = cuaternionDe(nueva.rotacion);
   const origen = new Vector3(...nueva.posicion);
+  const aMundo = (x: Vec3) => new Vector3(...x).applyQuaternion(q).add(origen);
+  const caras = new Map(pieza.topologia.caras.map((c) => [c.id, c.ids]));
   const pos = new Map(esculpido.puntos.map((p) => [p.id, p.posicion]));
-  const caras = new Map(topologiaDe(esculpido).caras.map((c) => [c.id, c.ids]));
   return (id, ancla, antes, despues, vecina) => {
     const entero = despues.posicion.clone().sub(antes.posicion);
-    const ids = caras.get(id);
-    if (!ids) return entero;
-    const borde = ids.map((x) => pos.get(x)).filter((x): x is Vec3 => !!x).map((x) => new Vector3(...x).applyQuaternion(q).add(origen));
+    const tris = pieza.trisCara[id];
+    if (!caras.has(id) || !tris?.length) return entero;
+    const mundo = tris.map((t) => t.map(aMundo) as [Vector3, Vector3, Vector3]);
+    const vertices = mundo.flat();
+    const centro = vertices.reduce((s, x) => s.add(x), new Vector3()).divideScalar(vertices.length);
+    // ¿Sigue el punto de unión donde corta la normal de la cara? Si un hueco lo corrió, la vecina sigue al punto como antes.
+    const local = mundo.map((t) => t.map((v) => [v.x, v.y, v.z]) as [Vec3, Vec3, Vec3]);
+    const n: Vec3 = [despues.normal.x, despues.normal.y, despues.normal.z];
+    const borde = caras.get(id)!.map((x) => pos.get(x)).filter((x): x is Vec3 => !!x).map(aMundo);
     if (borde.length < 3) return entero;
-    const centro = borde.reduce((s, x) => s.add(x), new Vector3()).divideScalar(borde.length);
-    if (despues.posicion.distanceTo(centro) > 1e-3) return entero; // un hueco corrió el punto de unión
+    const cb = borde.reduce((s, x) => s.add(x), new Vector3()).divideScalar(borde.length);
+    const corte = cortarCara([cb.x, cb.y, cb.z], n, local);
+    if (!corte || despues.posicion.distanceTo(new Vector3(...corte)) > 1e-3) return entero;
     const eje = ancla.normal.clone().negate();
     const den = eje.dot(despues.normal);
     if (den < 0.5) return entero;
     // Dónde corta el eje de la vecina a la cara nueva: tiene que caer dentro de la cara.
-    const s0 = centro.clone().sub(ancla.posicion).dot(despues.normal) / den;
-    const apoyo = ancla.posicion.clone().addScaledVector(eje, s0);
-    let dentro = false;
-    for (let i = 0; i < borde.length && !dentro; i++) dentro = dentroDeTriangulo(apoyo, centro, borde[i]!, borde[(i + 1) % borde.length]!);
-    if (!dentro) return entero;
-    // Una cara que ya no es plana (una esquina subida) se apoya en su punto más alto bajo la vecina: la vecina sube hasta ahí y no se mete.
+    const o: Vec3 = [ancla.posicion.x, ancla.posicion.y, ancla.posicion.z];
+    const dir: Vec3 = [eje.x, eje.y, eje.z];
+    let s0: number | null = null;
+    for (const t of local) {
+      const s = rayoTriangulo(o, dir, t, true);
+      if (s !== null && (s0 === null || Math.abs(s) < Math.abs(s0))) s0 = s;
+    }
+    if (s0 === null) return entero;
+    // Una cara que ya no es plana (una esquina subida, un punto libre sacado) se apoya en su punto más alto bajo la vecina.
     let alto = s0;
     if (vecina) {
-      for (const v of [centro, ...borde]) {
+      for (const v of [centro, ...vertices]) {
         const rel = v.clone().sub(vecina.centro);
         const debajo = vecina.ejes.every((e, i) => Math.abs(e.dot(eje)) > 0.99 || Math.abs(rel.dot(e)) <= vecina.mitad[i]! + MARGEN_CARA_M);
         if (debajo) alto = Math.max(alto, v.clone().sub(ancla.posicion).dot(eje));
@@ -162,8 +215,8 @@ function seguirPorContacto(nueva: PiezaColocada, esculpido: Esculpido): SeguirUn
 }
 
 /** Mueve un punto de control a una posición del marco local de la pieza (m). Más allá del límite se recorta y se avisa. */
-export function moverPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPunto: string, posicion: Vec3): ResultadoEsculpir {
-  return cambiarEsculpido(grafo, def, uid, (e) => {
+export function moverPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPunto: string, posicion: Vec3, op: OpcionesEsculpir = {}): ResultadoEsculpir {
+  return cambiarEsculpido(grafo, def, uid, op, (e) => {
     if (!e.puntos.some((p) => p.id === idPunto)) return { error: `no existe el punto ${idPunto}` };
     const avisos: string[] = [];
     const p = posicion.map((v) => {
@@ -176,25 +229,87 @@ export function moverPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPun
 }
 
 /** Suma un punto de control en el medio de una arista (par de ids de `topologiaDe(...).aristas`). */
-export function sumarPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, arista: [string, string]): ResultadoEsculpir {
-  return cambiarEsculpido(grafo, def, uid, (e) => {
+export function sumarPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, arista: [string, string], op: OpcionesEsculpir = {}): ResultadoEsculpir {
+  return cambiarEsculpido(grafo, def, uid, op, (e) => {
     if (e.puntos.length >= MAX_PUNTOS_CONTROL) return { error: `ya tiene ${MAX_PUNTOS_CONTROL} puntos de control, el máximo (cuesta en el teléfono)` };
     const r = conPuntoSumado(e, arista);
     return r ? { esculpido: r.esculpido, id: r.id } : { error: 'esa arista no existe' };
   });
 }
 
+/** Lo que hay donde se toca la pieza (marco local): un punto de control cerca, una arista cerca, o un lugar dentro de una cara. */
+export type LugarEnPieza =
+  | { tipo: 'punto'; id: string; posicion: Vec3 }
+  | { tipo: 'arista'; arista: [string, string]; posicion: Vec3 }
+  | { tipo: 'cara'; cara: string; posicion: Vec3 };
+
+/** Cerca de un punto o de una arista: hasta esto, en m (o el 12 % del largo de la arista, si es menos). */
+export const IMAN_PUNTO_M = 0.04;
+
+/**
+ * BL-MOD: qué hay donde un rayo (marco local de la pieza) toca la forma: el corte más cercano con las caras (sin los huecos). Si cae cerca de un
+ * punto de control, ese punto; si cae cerca de una arista del borde de la cara, ese lugar sobre la arista; si no, el lugar dentro de la cara.
+ */
+export function lugarEnPieza(pieza: PiezaEsculpida, esculpido: Esculpido, origen: Vec3, dir: Vec3): LugarEnPieza | null {
+  let mejor: { s: number; cara: string } | null = null;
+  for (const [cara, tris] of Object.entries(pieza.trisCara)) {
+    for (const t of tris) {
+      const s = rayoTriangulo(origen, dir, t);
+      if (s !== null && (!mejor || s < mejor.s)) mejor = { s, cara };
+    }
+  }
+  if (!mejor) return null;
+  const p: Vec3 = [origen[0] + dir[0] * mejor.s, origen[1] + dir[1] * mejor.s, origen[2] + dir[2] * mejor.s];
+  const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const pos = new Map(esculpido.puntos.map((x) => [x.id, x.posicion]));
+  const cerca = esculpido.puntos.filter((x) => dist(x.posicion, p) <= IMAN_PUNTO_M).sort((a, b) => dist(a.posicion, p) - dist(b.posicion, p))[0];
+  if (cerca) return { tipo: 'punto', id: cerca.id, posicion: cerca.posicion };
+  const ids = pieza.topologia.caras.find((c) => c.id === mejor!.cara)?.ids ?? [];
+  let arista: { par: [string, string]; d: number; q: Vec3 } | null = null;
+  for (let i = 0; i < ids.length; i++) {
+    const ia = ids[i]!;
+    const ib = ids[(i + 1) % ids.length]!;
+    const a = pos.get(ia);
+    const b = pos.get(ib);
+    if (!a || !b) continue;
+    const ab: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+    if (l2 < 1e-10) continue;
+    const t = Math.min(1, Math.max(0, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / l2));
+    if (t <= 0.05 || t >= 0.95) continue;
+    const q: Vec3 = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t];
+    const d = dist(p, q);
+    if (d <= Math.min(IMAN_PUNTO_M, 0.12 * Math.sqrt(l2)) && (!arista || d < arista.d)) arista = { par: [ia, ib], d, q };
+  }
+  if (arista) return { tipo: 'arista', arista: arista.par, posicion: arista.q };
+  return { tipo: 'cara', cara: mejor.cara, posicion: p };
+}
+
+/**
+ * BL-MOD: suma un punto propio donde se tocó la pieza: sobre la arista (en el lugar tocado, no en el medio) o libre dentro de la cara.
+ * `lugar` sale de `lugarEnPieza`; un `punto` no suma nada (ya existe).
+ */
+export function sumarPuntoEn(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, lugar: LugarEnPieza, op: OpcionesEsculpir = {}): ResultadoEsculpir {
+  return cambiarEsculpido(grafo, def, uid, op, (e) => {
+    if (lugar.tipo === 'punto') return { error: `ahí ya está el punto ${lugar.id}` };
+    if (e.puntos.length >= MAX_PUNTOS_CONTROL) return { error: `ya tiene ${MAX_PUNTOS_CONTROL} puntos de control, el máximo (cuesta en el teléfono)` };
+    const posicion = lugar.posicion.map((x) => redondear(x)) as Vec3;
+    const r = lugar.tipo === 'arista' ? conPuntoSumado(e, lugar.arista, posicion) : conPuntoEnCara(e, lugar.cara, posicion);
+    return r ? { esculpido: r.esculpido, id: r.id } : { error: lugar.tipo === 'arista' ? 'esa arista no existe' : 'esa cara no existe' };
+  });
+}
+
 /** Quita un punto sumado (las esquinas no se quitan). */
-export function quitarPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPunto: string): ResultadoEsculpir {
-  return cambiarEsculpido(grafo, def, uid, (e) => {
+export function quitarPunto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idPunto: string, op: OpcionesEsculpir = {}): ResultadoEsculpir {
+  return cambiarEsculpido(grafo, def, uid, op, (e) => {
     const r = sinPunto(e, idPunto);
     return r ? { esculpido: r } : { error: /^v[0-7]$/.test(idPunto) ? 'las ocho esquinas no se quitan' : `no existe el punto ${idPunto}` };
   });
 }
 
 /** Un hueco nuevo, de caja o de cilindro, en el centro de la pieza y atravesándola (medidas y posición se ajustan después). */
-export function ponerHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, tipo: 'caja' | 'cilindro', eje: 'x' | 'y' | 'z' = 'z'): ResultadoEsculpir {
-  return cambiarEsculpido(grafo, def, uid, (e, pieza) => {
+export function ponerHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, tipo: 'caja' | 'cilindro', eje: 'x' | 'y' | 'z' = 'z', op: OpcionesEsculpir = {}): ResultadoEsculpir {
+  return cambiarEsculpido(grafo, def, uid, op, (e, pieza) => {
     if (e.huecos.length >= MAX_HUECOS) return { error: `ya tiene ${MAX_HUECOS} huecos, el máximo (cuesta en el teléfono)` };
     const id = idNuevo(e.huecos.map((h) => h.id), 'h');
     return { esculpido: { ...e, huecos: [...e.huecos, huecoPorDefecto(tipo, id, pieza.envolvente, eje)] }, id };
@@ -204,8 +319,8 @@ export function ponerHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, tipo:
 export type CambioHueco = { posicion?: Vec3; medidas?: Vec3; radio?: number; largo?: number; eje?: 'x' | 'y' | 'z' };
 
 /** Cambia la posición o las medidas de un hueco; fuera de rango se recorta al límite y se avisa. */
-export function cambiarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idHueco: string, c: CambioHueco): ResultadoEsculpir {
-  return cambiarEsculpido(grafo, def, uid, (e) => {
+export function cambiarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idHueco: string, c: CambioHueco, op: OpcionesEsculpir = {}): ResultadoEsculpir {
+  return cambiarEsculpido(grafo, def, uid, op, (e) => {
     const h = e.huecos.find((x) => x.id === idHueco);
     if (!h) return { error: `no existe el hueco ${idHueco}` };
     const avisos: string[] = [];
@@ -231,8 +346,8 @@ export function cambiarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idH
   });
 }
 
-export function quitarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idHueco: string): ResultadoEsculpir {
-  return cambiarEsculpido(grafo, def, uid, (e) => (e.huecos.some((h) => h.id === idHueco) ? { esculpido: { ...e, huecos: e.huecos.filter((h) => h.id !== idHueco) } } : { error: `no existe el hueco ${idHueco}` }));
+export function quitarHueco(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, idHueco: string, op: OpcionesEsculpir = {}): ResultadoEsculpir {
+  return cambiarEsculpido(grafo, def, uid, op, (e) => (e.huecos.some((h) => h.id === idHueco) ? { esculpido: { ...e, huecos: e.huecos.filter((h) => h.id !== idHueco) } } : { error: `no existe el hueco ${idHueco}` }));
 }
 
 /** Vuelve a la forma de fábrica: sin puntos movidos ni huecos, con la escala y el ahusado de fábrica. Las uniones siguen en su cara. */

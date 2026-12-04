@@ -26,6 +26,10 @@ export interface EstadoEsculpir {
   puntos: { id: string; posicion: Vec3; sumado: boolean }[];
   puntoElegido: string | null;
   modoSumar: boolean;
+  /** BL-MOD: qué hacen las piezas unidas al esculpir: se apoyan (suben o bajan por su eje) o se quedan quietas. */
+  vecinas: 'apoyar' | 'quietas';
+  /** true si la pieza tiene piezas unidas (si no, el selector de vecinas no hace falta). */
+  conVecinas: boolean;
   huecos: Hueco[];
   huecoElegido: string | null;
   esculpida: boolean;
@@ -40,6 +44,7 @@ export type CampoHueco = 'pos0' | 'pos1' | 'pos2' | 'med0' | 'med1' | 'med2' | '
 export interface AccionesEsculpir {
   elegirPaso(p: Paso): void;
   alternarSumar(): void;
+  elegirVecinas(v: 'apoyar' | 'quietas'): void;
   elegirPunto(id: string): void;
   empujarPunto(eje: 0 | 1 | 2, sentido: 1 | -1): void;
   quitarPunto(): void;
@@ -128,6 +133,10 @@ export class PanelEsculpir {
         return a.elegirPaso('libre');
       case 'sumar-punto':
         return a.alternarSumar();
+      case 'vecinas-apoyar':
+        return a.elegirVecinas('apoyar');
+      case 'vecinas-quietas':
+        return a.elegirVecinas('quietas');
       case 'quitar-punto':
         return a.quitarPunto();
       case 'elegir-punto':
@@ -187,10 +196,18 @@ export class PanelEsculpir {
     </div>`;
     const puntos = `<section class="bl-forma__seccion" data-seccion="puntos" data-activa="${this.pestana === 'puntos'}">
       <div class="bl-forma__linea"><span class="bl-forma__nombre">Puntos de control</span><span class="bl-forma__valor" data-prueba="num-puntos">${e.puntos.length}</span></div>
-      <p class="bl-esc__ayuda">Arrastra un punto (o elígelo en la lista) para darle forma (${pasoTxt}) o usa − y +. Con «Sumar punto» toca el rombo azul del medio de una arista.</p>
+      <p class="bl-esc__ayuda">Arrastra un punto (o elígelo en la lista) para darle forma (${pasoTxt}) o usa − y +. Con «Sumar punto» toca la pieza donde lo quieras: sobre una arista o libre dentro de una cara (o el rombo azul del medio de una arista).</p>
       ${botonesPaso}
+      ${
+        e.conVecinas
+          ? `<div class="bl-esc__fila" role="radiogroup" aria-label="Piezas unidas al esculpir">
+        <button type="button" role="radio" class="bl-boton bl-esc__chico ${e.vecinas === 'apoyar' ? 'bl-herramienta--activa' : ''}" aria-checked="${e.vecinas === 'apoyar'}" data-accion-esc="vecinas-apoyar" data-prueba="vecinas-apoyar" title="Las piezas unidas se quedan en su lugar y solo suben o bajan por su unión para seguir apoyadas">Vecinas se apoyan</button>
+        <button type="button" role="radio" class="bl-boton bl-esc__chico ${e.vecinas === 'quietas' ? 'bl-herramienta--activa' : ''}" aria-checked="${e.vecinas === 'quietas'}" data-accion-esc="vecinas-quietas" data-prueba="vecinas-quietas" title="Nadie se mueve: la pieza puede meterse en las unidas fijas (son un solo cuerpo y no chocan entre sí)">Vecinas quietas</button>
+      </div>`
+          : ''
+      }
       <div class="bl-esc__fila">
-        <button type="button" class="bl-boton bl-esc__chico ${e.modoSumar ? 'bl-herramienta--activa' : ''}" data-accion-esc="sumar-punto" data-prueba="sumar-punto" aria-pressed="${e.modoSumar}" ${e.puedeSumarPunto ? '' : 'disabled'} title="Muestra el medio de cada arista: toca uno para sumar un punto ahí">＋ Sumar punto</button>
+        <button type="button" class="bl-boton bl-esc__chico ${e.modoSumar ? 'bl-herramienta--activa' : ''}" data-accion-esc="sumar-punto" data-prueba="sumar-punto" aria-pressed="${e.modoSumar}" ${e.puedeSumarPunto ? '' : 'disabled'} title="Toca la pieza donde quieras un punto nuevo: sobre una arista o libre dentro de una cara">＋ Sumar punto</button>
         <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="quitar-punto" data-prueba="quitar-punto" ${sel?.sumado ? '' : 'disabled'} title="Quita el punto sumado que está elegido (las ocho esquinas no se quitan)">Quitar punto</button>
       </div>
       <div class="bl-esc__chips" role="group" aria-label="Elegir punto">${e.puntos
