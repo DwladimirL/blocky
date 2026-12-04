@@ -277,6 +277,11 @@ export class SimulacionVehiculo {
     private readonly grafo: GrafoVehiculo,
     private readonly def: BuscarDef,
     private readonly escenario: EscenarioMundo,
+    /**
+     * BL-MEC (enmienda a D-47): `mecanismosEnVivo` simula los mecanismos armados a mano también fuera del banco (ajuste de rendimiento para computadoras potentes,
+     * `src/rendimiento/ajustes.ts`). Sin él, fuera del banco quedan rígidos.
+     */
+    private readonly opciones: { mecanismosEnVivo?: boolean } = {},
   ) {
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
     this.mundo = new RAPIER.World(new RAPIER.Vector3(0, -g0, 0));
@@ -315,8 +320,8 @@ export class SimulacionVehiculo {
     this.actuadores = null;
 
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
-    // BL-MEC: los mecanismos armados a mano se mueven solo en el banco; fuera de él sus uniones son rígidas.
-    const mecanismosRigidos = !this.escenario.banco;
+    // BL-MEC: los mecanismos armados a mano se mueven en el banco; fuera de él sus uniones son rígidas, salvo con el ajuste «Mecanismos en vivo».
+    const mecanismosRigidos = !this.escenario.banco && !this.opciones.mecanismosEnVivo;
     const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos);
     const grupoDe = new Map<Uid, number>();
     grupos.forEach((g, i) => g.forEach((uid) => grupoDe.set(uid, i)));

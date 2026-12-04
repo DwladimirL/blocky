@@ -14,6 +14,7 @@ import { iniciarRapier } from './fisica/simulacion';
 import { puedeManejarse, tipoVehiculoDe } from './manejo/ordenes';
 import { SesionPrueba } from './manejo/prueba';
 import { escenarioPorId } from './mundo/escenarios';
+import { mecanismosEnVivo } from './rendimiento/ajustes';
 import { AlmacenPlanos, crearPlano, exportarArchivo } from './planos/almacen';
 import { registrarPrimerosPasos } from './primeros-pasos';
 import { Escena } from './render/escena';
@@ -148,7 +149,8 @@ async function arrancar(): Promise<void> {
     taller.activar(false);
     // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
     entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));
-    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t));
+    // BL-MEC: «Mecanismos en vivo» (ajuste de rendimiento) mueve los mecanismos armados también fuera del banco.
+    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), { mecanismosEnVivo: mecanismosEnVivo() });
     pruebaGrafo = g;
     pruebaHoja = calcularHojaCarro(g, def);
     reiniciarDiagnosticoDePrueba(g);

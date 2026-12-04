@@ -14,6 +14,8 @@ export interface AccionesPanelUnir {
   unir(): void;
   quitar(): void;
   deNuevo(): void;
+  /** BL-MEC: enciende o apaga «Mecanismos en vivo» (ajuste de rendimiento). */
+  fijarEnVivo(si: boolean): void;
 }
 
 const TIPOS: { tipo: TipoUnion; texto: string; ayuda: string }[] = [
@@ -77,6 +79,11 @@ export class PanelUnir {
         ${recorrido(1, 'Recorrido máximo')}
         <small class="bl-forma__mueve">Lo que se desliza la segunda pieza desde como está armada (0 m). Más recorrido deja más carrera; un tope corto la frena antes.</small>
       </section>
+      <section class="bl-forma__seccion" data-seccion="en-vivo">
+        <button type="button" class="bl-boton bl-forma__libre" data-prueba="mecanismos-en-vivo" aria-pressed="false" title="Apagado: lo que unes se mueve solo en el banco (?escenario=banco) y en el vehículo cuenta rígido, para que el teléfono vaya fluido. Encendido: también se mueve al probar el vehículo; pide una computadora potente (baja los FPS con muchos mecanismos).">
+          <span aria-hidden="true">⚙</span> <span class="bl-forma__libre-texto">Mecanismos en vivo al probar</span> <span class="bl-forma__estado" data-campo="en-vivo-estado">solo banco</span>
+        </button>
+      </section>
       <div class="bl-forma__botones">
         <button type="button" class="bl-boton bl-boton--primario" data-prueba="unir-confirmar" data-accion-unir="unir">Unir</button>
         <button type="button" class="bl-boton" data-prueba="unir-quitar" data-accion-unir="quitar">Quitar unión</button>
@@ -94,11 +101,12 @@ export class PanelUnir {
       if (t.dataset.accionUnir === 'unir') return this.acciones.unir();
       if (t.dataset.accionUnir === 'quitar') return this.acciones.quitar();
       if (t.dataset.accionUnir === 'de-nuevo') return this.acciones.deNuevo();
+      if (t.dataset.prueba === 'mecanismos-en-vivo') return this.acciones.fijarEnVivo(t.getAttribute('aria-pressed') !== 'true');
     });
   }
 
   /** null cierra el panel (otra herramienta). */
-  actualizar(e: EstadoHerramientaUnir | null): void {
+  actualizar(e: EstadoHerramientaUnir | null, enVivo = false): void {
     this.caja.hidden = e === null;
     if (!e) return;
     // Como el panel de forma: en el teléfono esconde la hoja de stats y deja la vista previa encima (distribucion.css y forma.css). Al cambiar de herramienta lo apaga el panel de forma.
@@ -114,6 +122,8 @@ export class PanelUnir {
     el(this.caja, '[data-campo="recorrido-0"]').textContent = formatear(e.recorrido[0], 2);
     el(this.caja, '[data-campo="recorrido-1"]').textContent = formatear(e.recorrido[1], 2);
     el<HTMLButtonElement>(this.caja, '[data-prueba="unir-confirmar"]').disabled = !e.puede;
+    el(this.caja, '[data-prueba="mecanismos-en-vivo"]').setAttribute('aria-pressed', String(enVivo));
+    el(this.caja, '[data-campo="en-vivo-estado"]').textContent = enVivo ? 'también en el vehículo' : 'solo banco';
     el<HTMLButtonElement>(this.caja, '[data-prueba="unir-quitar"]').disabled = e.existente === null;
   }
 }
