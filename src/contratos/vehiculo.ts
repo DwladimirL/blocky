@@ -38,10 +38,15 @@ export interface PuntoControl {
   cara?: string;
 }
 
-/** Un hueco restado de la pieza (D-29): una caja o un cilindro alineados con los ejes de la pieza. Medidas y posición en m. */
+/**
+ * Un hueco restado de la pieza (D-29): una caja o un cilindro alineados con los ejes de la pieza. Medidas y posición en m.
+ * BL-MOD (variante añadida): `corte`, un corte plano que quita todo lo que queda del lado de `normal` (vector unitario, marco de la pieza)
+ * del plano que pasa por `posicion`.
+ */
 export type Hueco =
   | { id: string; tipo: 'caja'; posicion: Vec3; medidas: Vec3 }
-  | { id: string; tipo: 'cilindro'; posicion: Vec3; radio: number; largo: number; eje: 'x' | 'y' | 'z' };
+  | { id: string; tipo: 'cilindro'; posicion: Vec3; radio: number; largo: number; eje: 'x' | 'y' | 'z' }
+  | { id: string; tipo: 'corte'; posicion: Vec3; normal: Vec3 };
 
 /** La forma esculpida de una pieza de estructura: sus puntos de control y sus huecos. Ausente si la pieza tiene su forma de fábrica o solo parámetros. */
 export interface Esculpido {
@@ -216,6 +221,8 @@ const esTexto = (t: unknown): t is string => typeof t === 'string' && t.length >
 /** Tope de puntos de control y de huecos por pieza (el teléfono tiene que aguantar la malla y los colliders). */
 export const MAX_PUNTOS_CONTROL = 24;
 export const MAX_HUECOS = 4;
+/** BL-MOD: tope de cortes planos por pieza (no cuentan entre los `MAX_HUECOS`: un corte no reparte el choque en más formas). */
+export const MAX_CORTES = 6;
 
 /**
  * ¿Es una forma esculpida bien armada? Valida solo la forma del dato (números finitos, ids únicos, ocho esquinas, medidas positivas);
@@ -225,7 +232,8 @@ export function esculpidoBienFormado(x: unknown): x is Esculpido {
   if (!x || typeof x !== 'object') return false;
   const e = x as Partial<Esculpido>;
   if (!Array.isArray(e.puntos) || !Array.isArray(e.huecos)) return false;
-  if (e.puntos.length < 8 || e.puntos.length > MAX_PUNTOS_CONTROL || e.huecos.length > MAX_HUECOS) return false;
+  if (e.puntos.length < 8 || e.puntos.length > MAX_PUNTOS_CONTROL || e.huecos.length > MAX_HUECOS + MAX_CORTES) return false;
+  if (e.huecos.filter((h) => h?.tipo === 'corte').length > MAX_CORTES || e.huecos.filter((h) => h?.tipo !== 'corte').length > MAX_HUECOS) return false;
   const ids = new Set<string>();
   for (const p of e.puntos) {
     if (!p || typeof p !== 'object' || !esTexto(p.id) || !esVec3(p.posicion) || ids.has(p.id)) return false;
@@ -242,6 +250,8 @@ export function esculpidoBienFormado(x: unknown): x is Esculpido {
       if (!esVec3(h.medidas) || h.medidas.some((m) => !(m > 0))) return false;
     } else if (h.tipo === 'cilindro') {
       if (!(Number.isFinite(h.radio) && h.radio > 0 && Number.isFinite(h.largo) && h.largo > 0) || !['x', 'y', 'z'].includes(h.eje)) return false;
+    } else if (h.tipo === 'corte') {
+      if (!(esVec3(h.normal) && Math.abs(Math.hypot(...h.normal) - 1) < 1e-3)) return false;
     } else return false;
   }
   return true;

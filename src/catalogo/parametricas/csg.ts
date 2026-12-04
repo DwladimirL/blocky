@@ -233,3 +233,15 @@ export function solidoCilindro(c: Vec3, radio: number, largo: number, eje: 'x' |
   }
   return prisma(base, eje === 'x' ? [largo, 0, 0] : eje === 'y' ? [0, largo, 0] : [0, 0, largo]);
 }
+
+/** BL-MOD: el semiespacio del lado de `n` (unitario) del plano que pasa por `p`, como un bloque grande de lado 2·`L` (más que cualquier pieza). */
+export function solidoSemiespacio(p: Vec3, n: Vec3, L = 8): Poligono[] {
+  const ayuda: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const u0 = cruz(ayuda, n);
+  const lu = Math.hypot(...u0);
+  const u: Vec3 = [u0[0] / lu, u0[1] / lu, u0[2] / lu];
+  const v = cruz(n, u);
+  const en = (a: number, b: number): Vec3 => [p[0] + u[0] * a + v[0] * b, p[1] + u[1] * a + v[1] * b, p[2] + u[2] * a + v[2] * b];
+  // Antihoraria vista desde +n (u × v = n).
+  return prisma([en(-L, -L), en(L, -L), en(L, L), en(-L, L)], [n[0] * L, n[1] * L, n[2] * L]);
+}

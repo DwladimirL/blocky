@@ -9,7 +9,7 @@ import type { Uid, Vec3 } from '../contratos/comunes';
 import type { AccionesEntrada, BotonEntrada } from '../contratos/entrada';
 import type { CambioStat, DiferenciaStats } from '../contratos/stats';
 import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../contratos/vehiculo';
-import { MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
+import { MAX_CORTES, MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
 import { consumidoresConFuente, esConsumidor, esFuente } from '../energia/red';
 import type { Escena } from '../render/escena';
 import { diferenciaGrafos } from '../stats/calculo';
@@ -18,7 +18,8 @@ import { colliderEscalado, cuaternionDe, esculpidaDe, medidasLocales, masaKg, vo
 import type { ModeloVehiculo } from '../vehiculo/modelo';
 import { desoldar, estaSoldada, evaluarSoldadura, miembrosDe, resumenDe, soldar } from '../vehiculo/soldadura';
 import { PanelEsculpir } from '../ui/panel-esculpir';
-import type { EstadoEsculpir, Paso } from '../ui/panel-esculpir';
+import type { CampoHueco, EstadoEsculpir, Paso } from '../ui/panel-esculpir';
+import { angulosCorte, normalCorte } from '../ui/panel-esculpir';
 import { PanelForma } from '../ui/panel-forma';
 import type { EstadoPanel } from '../ui/panel-forma';
 import { PanelMotor } from '../ui/panel-motor';
@@ -26,7 +27,7 @@ import type { EstadoPanelMotor, MaterialElegido } from '../ui/panel-motor';
 import { material as materialDe } from '../catalogo/materiales';
 import type { Candidata } from './candidata';
 import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres } from './candidata';
-import { aristasConCentro, cambiarHueco, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
+import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
 import type { CambioConfig, CampoCilindro } from './motor';
@@ -139,7 +140,9 @@ export class Taller {
   private referencia: { masaKg: number; volumenM3: number } | null = null;
   /** El resultado de lo que se está arrastrando (aún sin aplicar). */
   private previaEsc: ResultadoEsculpir | null = null;
-  private arrastre: { tipo: 'punto'; id: string; pointerId: number; x: number; y: number; movido: boolean; base: GrafoVehiculo; origenMundo: Vec3; desfase: Vec3 } | { tipo: 'marca'; arista: [string, string]; pointerId: number; x: number; y: number; movido: boolean } | null = null;
+  private arrastre: { tipo: 'punto'; id: string; pointerId: number; x: number; y: number; movido: boolean; base: GrafoVehiculo; origenMundo: Vec3; desfase: Vec3 } | { tipo: 'marca'; arista: [string, string]; pointerId: number; x: number; y: number; movido: boolean } | { tipo: 'linea'; pointerId: number; x: number; y: number; movido: boolean; desde: Vec3; hasta: Vec3; vista: Vec3; base: GrafoVehiculo } | null = null;
+  /** BL-MOD parte 3: «Cortar con línea» activo. */
+  private modoLinea = false;
   private activo = true;
   private ultimoTipoPuntero: string = 'mouse';
   private abajo: { x: number; y: number; t: number; id: number } | null = null;
@@ -200,6 +203,8 @@ export class Taller {
       empujarHueco: (campo, sentido) => this.empujarHueco(campo, sentido),
       ejeHueco: (eje) => this.cambiarHuecoElegido({ eje }),
       quitarHueco: () => this.quitarHuecoElegido(),
+      alternarLinea: () => ((this.modoLinea = !this.modoLinea), (this.modoSumar = false), this.sincronizarPanel()),
+      invertirCorte: () => this.invertirCorte(),
       restablecer: () => this.restablecerEscultura(),
     });
     this.panel = new PanelForma(escena.lienzo.parentElement ?? document.body, {
@@ -1262,6 +1267,7 @@ export class Taller {
     this.puntoSel = null;
     this.huecoSel = null;
     this.modoSumar = false;
+    this.modoLinea = false;
     this.referencia = null;
     this.previaEsc = null;
     this.arrastre = null;
@@ -1313,6 +1319,8 @@ export class Taller {
       const l = segmentosHueco(h);
       for (let i = 0; i < l.length; i += 3) seg.push(...this.aMundo(e.p, [l[i]!, l[i + 1]!, l[i + 2]!]));
     }
+    const a = this.arrastre;
+    if (a?.tipo === 'linea' && a.movido) seg.push(...a.desde, ...a.hasta);
     this.escena.mostrarControles({
       puntos: esc.puntos.map((pt) => ({ posicion: this.aMundo(e.p, pt.posicion), elegido: pt.id === this.puntoSel })),
       marcas: this.modoSumar ? aristasConCentro(esc).map((a) => this.aMundo(e.p, a.centro)) : [],
@@ -1343,6 +1351,8 @@ export class Taller {
       choque: null,
       puedeSumarPunto: false,
       puedeSumarHueco: false,
+      puedeSumarCorte: false,
+      modoLinea: false,
     };
     if (!e) return { ...base, nombre: '', motivo: 'Toca un bloque para esculparlo.' };
     const no = motivoNoEsculpible(g, this.def, e.p.uid);
@@ -1367,7 +1377,9 @@ export class Taller {
       esculpida: !!mostrada.esculpido,
       choque: hecha ? textoChoque(hecha.colliders()) : null,
       puedeSumarPunto: esc.puntos.length < MAX_PUNTOS_CONTROL,
-      puedeSumarHueco: esc.huecos.length < MAX_HUECOS,
+      puedeSumarHueco: esc.huecos.filter((h) => h.tipo !== 'corte').length < MAX_HUECOS,
+      puedeSumarCorte: esc.huecos.filter((h) => h.tipo === 'corte').length < MAX_CORTES,
+      modoLinea: this.modoLinea,
     };
   }
 
@@ -1405,6 +1417,23 @@ export class Taller {
   private alBajarControl(e: PointerEvent): void {
     if (!this.activo || e.target !== this.escena.lienzo || !this.estaEsculpiendo() || this.arrastre) return;
     this.ultimoTipoPuntero = e.pointerType;
+    if (this.modoLinea) {
+      // BL-MOD parte 3: la línea del corte se traza sobre el plano de la cámara que pasa por el centro de la pieza.
+      const p = this.piezaParaEsculpir()!.p;
+      const desde = this.escena.puntoEnPlanoCamara(e.clientX, e.clientY, p.posicion);
+      if (!desde) return;
+      e.stopPropagation();
+      e.preventDefault();
+      this.escena.congelarReserva(true);
+      try {
+        this.escena.lienzo.setPointerCapture(e.pointerId);
+      } catch {
+        /* sin captura */
+      }
+      this.arrastre = { tipo: 'linea', pointerId: e.pointerId, x: e.clientX, y: e.clientY, movido: false, desde, hasta: desde, vista: this.escena.rayoPantalla(e.clientX, e.clientY).dir, base: this.modelo.grafo };
+      this.referencia = this.valoresDe(this.modelo.grafo, p.uid);
+      return;
+    }
     const c = this.controlCerca(e.clientX, e.clientY, e.pointerType === 'mouse' ? 16 : 30);
     if (!c) {
       if (this.modoSumar && this.sumarDondeToca(e.clientX, e.clientY)) (e.stopPropagation(), e.preventDefault());
@@ -1450,6 +1479,14 @@ export class Taller {
     e.stopPropagation();
     if (!a.movido && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 5) return;
     a.movido = true;
+    if (a.tipo === 'linea') {
+      const pieza = this.piezaParaEsculpir();
+      const hasta = pieza && this.escena.puntoEnPlanoCamara(e.clientX, e.clientY, pieza.p.posicion);
+      if (!pieza || !hasta) return;
+      a.hasta = hasta;
+      this.previsualizarEscultura(cortarConLinea(a.base, this.def, pieza.p.uid, a.desde, a.hasta, a.vista, false, this.opEsc()), 'Cortar con línea');
+      return;
+    }
     if (a.tipo !== 'punto') return;
     const pieza = this.piezaParaEsculpir();
     if (!pieza) return;
@@ -1475,6 +1512,14 @@ export class Taller {
     if (!pieza) return;
     if (a.tipo === 'marca') {
       if (!a.movido) this.sumarEnArista(a.arista);
+      return;
+    }
+    if (a.tipo === 'linea') {
+      const previa = this.previaEsc;
+      this.previaEsc = null;
+      if (!a.movido || !previa) return this.refrescarControles();
+      this.modoLinea = false;
+      this.aplicarEscultura(previa, 'Cortar con línea', a.base);
       return;
     }
     const previa = this.previaEsc;
@@ -1622,18 +1667,34 @@ export class Taller {
     this.gestoEscultura('Quitar un punto', (g, uid) => quitarPunto(g, this.def, uid, id, this.opEsc()));
   }
 
-  private sumarHueco(tipo: 'caja' | 'cilindro'): void {
-    this.gestoEscultura(tipo === 'caja' ? 'Hueco de caja' : 'Hueco de cilindro', (g, uid) => ponerHueco(g, this.def, uid, tipo, 'z', this.opEsc()));
+  private invertirCorte(): void {
+    const h = this.huecoActual();
+    if (h?.tipo !== 'corte') return;
+    // El mismo plano, mirando al otro lado: se quita la otra parte.
+    this.cambiarHuecoElegido({ normal: h.normal.map((x) => -x) as Vec3 });
+  }
+
+  private sumarHueco(tipo: 'caja' | 'cilindro' | 'corte'): void {
+    this.gestoEscultura(tipo === 'caja' ? 'Hueco de caja' : tipo === 'cilindro' ? 'Hueco de cilindro' : 'Corte plano', (g, uid) => ponerHueco(g, this.def, uid, tipo, 'z', this.opEsc()));
   }
 
   private huecoActual(): Hueco | null {
     return this.esculpidoMostrado()?.huecos.find((h) => h.id === this.huecoSel) ?? null;
   }
 
-  private empujarHueco(campo: 'pos0' | 'pos1' | 'pos2' | 'med0' | 'med1' | 'med2' | 'radio' | 'largo', sentido: 1 | -1): void {
+  private empujarHueco(campo: CampoHueco, sentido: 1 | -1): void {
     const h = this.huecoActual();
     if (!h) return this.oyentes.alAviso('Elige un hueco.');
     const paso = 0.05 * sentido;
+    if (h.tipo === 'corte') {
+      // BL-MOD parte 3: el corte se corre por su normal (0,025 m) y se inclina o se gira de 15° en 15°.
+      if (campo === 'dist') return this.cambiarHuecoElegido({ posicion: h.posicion.map((x, i) => Math.round((x + 0.025 * sentido * h.normal[i]!) * 1e4) / 1e4) as Vec3 });
+      const { inclinacion, rumbo } = angulosCorte(h.normal);
+      const pasoAng = (v: number) => (sentido > 0 ? Math.floor(v / 15 + 1e-6) + 1 : Math.ceil(v / 15 - 1e-6) - 1) * 15;
+      if (campo === 'incl') return this.cambiarHuecoElegido({ normal: normalCorte(Math.min(180, Math.max(0, pasoAng(inclinacion))), rumbo) });
+      if (campo === 'rumbo') return this.cambiarHuecoElegido({ normal: normalCorte(inclinacion, pasoAng(rumbo)) });
+      return;
+    }
     if (campo.startsWith('pos')) {
       const pos = [...h.posicion] as Vec3;
       pos[Number(campo[3])] = Math.round((pos[Number(campo[3])]! + paso) * 1e3) / 1e3;

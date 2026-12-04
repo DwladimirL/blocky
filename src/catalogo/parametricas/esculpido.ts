@@ -8,9 +8,9 @@ import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
 import type { DefinicionPieza, PuntoUnion } from '../../contratos/catalogo';
 import type { Vec3 } from '../../contratos/comunes';
 import type { Esculpido, Hueco, ParametrosForma, PuntoControl } from '../../contratos/vehiculo';
-import { MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../../contratos/vehiculo';
+import { MAX_CORTES, MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../../contratos/vehiculo';
 import type { Poligono } from './csg';
-import { poligono, restar, solidoCaja, solidoCilindro, triangulos, volumenPoligonos } from './csg';
+import { poligono, restar, solidoCaja, solidoCilindro, solidoSemiespacio, triangulos, volumenPoligonos } from './csg';
 import type { ColliderConvexo } from './forma';
 import { medidasForma, parametrosEfectivos, verticesTronco } from './forma';
 import type { P2 } from './triangular';
@@ -153,8 +153,10 @@ export function parametrosHorneados(def: DefinicionPieza, parametros?: Parametro
 /** Límites de las medidas de un hueco, en m. */
 export const LIMITES_HUECO = { medida: [0.02, 4] as [number, number], radio: [0.02, 2] as [number, number], posicion: [-2.5, 2.5] as [number, number] };
 
-export function huecoPorDefecto(tipo: 'caja' | 'cilindro', id: string, envolvente: Vec3, eje: 'x' | 'y' | 'z' = 'z'): Hueco {
+export function huecoPorDefecto(tipo: 'caja' | 'cilindro' | 'corte', id: string, envolvente: Vec3, eje: 'x' | 'y' | 'z' = 'z'): Hueco {
   const i = eje === 'x' ? 0 : eje === 'y' ? 1 : 2;
+  // BL-MOD: un corte plano de arriba que quita la cuarta parte de la altura (después se inclina y se corre).
+  if (tipo === 'corte') return { id, tipo, posicion: [0, redondear(envolvente[1]! / 4, 1000), 0], normal: [0, 1, 0] };
   // Un poco más largo que la pieza para que la atraviese sin dejar una cara pegada a la otra.
   const pasa = redondear(envolvente[i]! + 0.04, 100);
   if (tipo === 'caja') {
@@ -169,6 +171,7 @@ export function huecoPorDefecto(tipo: 'caja' | 'cilindro', id: string, envolvent
 /** ¿Está el punto dentro del hueco? `margen` > 0 agranda el hueco. */
 export function enHueco(h: Hueco, p: Vec3, margen = 0): boolean {
   const d = resta(p, h.posicion);
+  if (h.tipo === 'corte') return dot(d, h.normal) >= -margen;
   if (h.tipo === 'caja') return Math.abs(d[0]) <= h.medidas[0] / 2 + margen && Math.abs(d[1]) <= h.medidas[1] / 2 + margen && Math.abs(d[2]) <= h.medidas[2] / 2 + margen;
   const i = h.eje === 'x' ? 0 : h.eje === 'y' ? 1 : 2;
   const a = (i + 1) % 3;
@@ -177,11 +180,12 @@ export function enHueco(h: Hueco, p: Vec3, margen = 0): boolean {
 }
 
 function solidoHueco(h: Hueco): Poligono[] {
+  if (h.tipo === 'corte') return solidoSemiespacio(h.posicion, h.normal);
   return h.tipo === 'caja' ? solidoCaja(h.posicion, h.medidas) : solidoCilindro(h.posicion, h.radio, h.largo, h.eje);
 }
 
 /** La caja que usa el collider para un hueco: la del hueco de caja, o la de igual área que el cilindro (un cuadrado de lado r·√π). */
-function cajaDeHueco(h: Hueco): { min: Vec3; max: Vec3 } {
+function cajaDeHueco(h: Exclude<Hueco, { tipo: 'corte' }>): { min: Vec3; max: Vec3 } {
   if (h.tipo === 'caja') return { min: resta(h.posicion, por(h.medidas, 0.5)), max: suma(h.posicion, por(h.medidas, 0.5)) };
   const lado = h.radio * Math.sqrt(Math.PI);
   const m: Vec3 = [lado, lado, lado];
@@ -210,6 +214,22 @@ function recortarConvexo(v: Vec3[], eje: 0 | 1 | 2, valor: number, lado: 'menor'
       const b = v[j]!;
       if (dentro(a) === dentro(b)) continue;
       const t = (valor - a[eje]!) / (b[eje]! - a[eje]!);
+      if (t > 0 && t < 1) r.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+    }
+  }
+  return soloCasco(depurar(r));
+}
+
+/** BL-MOD: recorta un convexo con el semiespacio n · p ≤ w (lo que queda adentro de un corte plano). */
+function recortarPlano(v: Vec3[], n: Vec3, w: number): Vec3[] {
+  const dentro = (p: Vec3) => dot(n, p) <= w + 1e-9;
+  const r: Vec3[] = v.filter(dentro);
+  for (let i = 0; i < v.length; i++) {
+    for (let j = i + 1; j < v.length; j++) {
+      const a = v[i]!;
+      const b = v[j]!;
+      if (dentro(a) === dentro(b)) continue;
+      const t = (w - dot(n, a)) / (dot(n, b) - dot(n, a));
       if (t > 0 && t < 1) r.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
     }
   }
@@ -489,7 +509,8 @@ export function construirEsculpido(def: DefinicionPieza, esculpido: Esculpido): 
 function armar(def: DefinicionPieza, e: Esculpido): PiezaEsculpida {
   const topo = topologiaDe(e);
   if (e.puntos.length > MAX_PUNTOS_CONTROL) return invalida(topo, `tiene más de ${MAX_PUNTOS_CONTROL} puntos de control`);
-  if (e.huecos.length > MAX_HUECOS) return invalida(topo, `tiene más de ${MAX_HUECOS} huecos`);
+  if (e.huecos.filter((h) => h.tipo !== 'corte').length > MAX_HUECOS) return invalida(topo, `tiene más de ${MAX_HUECOS} huecos`);
+  if (e.huecos.filter((h) => h.tipo === 'corte').length > MAX_CORTES) return invalida(topo, `tiene más de ${MAX_CORTES} cortes`);
   if (topo.huerfanos.length) return invalida(topo, `el punto ${topo.huerfanos[0]} no está sobre una arista`);
   const pos = new Map(e.puntos.map((p) => [p.id, p.posicion]));
   if (e.puntos.some((p) => !p.posicion.every((x) => Number.isFinite(x)))) return invalida(topo, 'un punto tiene una posición que no es un número');
@@ -640,12 +661,18 @@ function calcularColliders(e: Esculpido, topo: Topologia, puntos: Vec3[], trisCa
   const convexa = esConvexa(tris, puntos);
   let partes: Vec3[][] = convexa ? [soloCasco(depurar(puntos))] : topo.caras.map((c) => soloCasco(depurar([K, ...trisCara[c.id]!.flat()])));
   for (const h of e.huecos) {
+    if (h.tipo === 'corte') {
+      // Un corte plano deja de cada convexo solo el lado de adentro: no suma formas.
+      const w = dot(h.normal, h.posicion);
+      partes = partes.map((p) => recortarPlano(p, h.normal, w)).filter(conGrosor);
+      continue;
+    }
     const caja = cajaDeHueco(h);
     partes = partes.flatMap((p) => restarCaja(p, caja));
     if (partes.length > TOPE_CONVEXOS) return envolvente(`El choque es aproximado: la forma necesitaría ${partes.length} formas convexas (más de ${TOPE_CONVEXOS}) y se usa una sola que la envuelve; los huecos no se notan al chocar.`);
   }
   if (partes.length > TOPE_CONVEXOS) return envolvente(`El choque es aproximado: la forma necesitaría ${partes.length} formas convexas (más de ${TOPE_CONVEXOS}) y se usa una sola que la envuelve.`);
-  const aproximado = e.huecos.length > 0 || !convexa;
+  const aproximado = e.huecos.some((h) => h.tipo !== 'corte') || !convexa;
   return {
     modo: 'convexos',
     convexos: partes.map((vertices) => ({ vertices })),
