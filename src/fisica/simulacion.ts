@@ -23,8 +23,7 @@ import {
   ALTURA_FUERZA_LATERAL,
   ALTURA_FUERZA_LONGITUDINAL,
   AMORTIGUAMIENTO_RELATIVO,
-  areaFrontalM2,
-  COEF_ARRASTRE,
+  cdACuerpoVehiculoM2,
   COEF_RODADURA,
   FACTOR_AGARRE_LATERAL_TRASERO,
   PAR_FRENO_NM,
@@ -349,7 +348,8 @@ export class SimulacionVehiculo {
     const elevar = caja.isEmpty() ? 0.5 : -caja.min.y + (this.anclado ? 0 : 0.05);
     this.origen.set(ap.posicion[0], ap.posicion[1] + elevar, ap.posicion[2]);
     this.rumbo = cuaternionDe([0, ap.rumboGrados, 0]);
-    this.cdA = COEF_ARRASTRE * areaFrontalM2(caja);
+    // Arrastre del cuerpo (BL-T8-AIRE): sin las aletas ni las alas, que llevan el suyo (`aplicarAletasTierra`).
+    this.cdA = cdACuerpoVehiculoM2(this.grafo, this.def);
     this.cohete = datosCohete(this.grafo, this.def);
     if (this.cohete) this.calcularInerciaDeControl(this.cohete);
     this.aletasTierra = this.cohete ? [] : datosAletas(this.grafo, this.def);

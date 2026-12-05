@@ -4,8 +4,7 @@ import { Vector3 } from 'three';
 import type { CifraStat, ClaveStat, HojaStats, MejorSi } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import {
-  areaFrontalM2,
-  COEF_ARRASTRE,
+  cdACuerpoVehiculoM2,
   COEF_RODADURA,
   DENSIDAD_AIRE_NIVEL_MAR,
   PAR_FRENO_NM,
@@ -14,7 +13,7 @@ import {
 } from '../fisica/constantes';
 import { anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
+import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import { calcularHoja } from './calculo';
 
 export type ClaveStatCarro = Extract<ClaveStat, 'distanciaFrenado' | 'radioGiro'>;
@@ -54,7 +53,7 @@ export function distanciaFrenadoM(grafo: GrafoVehiculo, def: BuscarDef, v0Kmh = 
     freno += Math.min(PAR_FRENO_NM / par.radioM, par.agarreMu * cargaPorRueda);
   }
   const constante = freno + COEF_RODADURA * masa * GRAVEDAD_REF;
-  const k = 0.5 * DENSIDAD_AIRE_NIVEL_MAR * COEF_ARRASTRE * areaFrontalM2(cajaVehiculo(grafo, def));
+  const k = 0.5 * DENSIDAD_AIRE_NIVEL_MAR * cdACuerpoVehiculoM2(grafo, def);
   const v0 = v0Kmh / 3.6;
   return k > 0 ? (masa / (2 * k)) * Math.log(1 + (k * v0 * v0) / constante) : (masa * v0 * v0) / (2 * constante);
 }

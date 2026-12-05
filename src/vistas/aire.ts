@@ -13,7 +13,7 @@ import type { BuscarDefinicion, CalcularAire, CapaAire } from '../contratos/vist
 import { centroDePresion, descomponerAire, esFuerzaAerodinamica, LINEAS_AIRE_MIN, LINEAS_AIRE_POR_DEFECTO } from '../contratos/vistas';
 import { datosAletas } from '../fisica/aletas';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete } from '../fisica/cohete';
-import { areaFrontalM2, CN_CUERPO, COEF_ARRASTRE, DENSIDAD_AIRE_NIVEL_MAR, PASO_FISICA_S } from '../fisica/constantes';
+import { cdACuerpoVehiculoM2, CN_CUERPO, DENSIDAD_AIRE_NIVEL_MAR, PASO_FISICA_S } from '../fisica/constantes';
 import { centroDeMasa, masaPiezaKg } from '../fisica/ruedas';
 import { cajaPieza, cajaVehiculo } from '../vehiculo/geometria';
 import type { FuenteDesvio } from './lineas';
@@ -50,7 +50,7 @@ function piezaDelCuerpo(grafo: GrafoVehiculo, def: BuscarDefinicion): Uid {
 
 /**
  * Las fuerzas del aire en el taller, con el vehículo moviéndose a `vel` (m/s, marco del vehículo) en aire de densidad `rho`: las mismas fórmulas que la física.
- * - Sin propulsor: cada aleta, normal −½·ρ·CN·A·|v|·(v·n)·n y de canto −½·ρ·Cd·A·|v|·v; el vehículo, −½·ρ·CdA·|v|·v en su centro de masa (CdA = 0,9 × área de frente).
+ * - Sin propulsor: cada aleta, normal −½·ρ·CN·A·|v|·(v·n)·n y de canto −½·ρ·Cd·A·|v|·v; el vehículo, −½·ρ·CdA·|v|·v en su centro de masa (CdA = 0,9 × área de frente del cuerpo, sin aletas ni alas: `areaFrontalCuerpoM2`).
  * - Con propulsor (cohete): el cuerpo (de frente en el centro de masa y de lado en su centro de presión), cada cono y cada aleta, como `aplicarCohete`.
  */
 export function fuerzasAireTaller(grafo: GrafoVehiculo, def: BuscarDefinicion, vel: Vector3, rho: number): FuerzaAire[] {
@@ -66,7 +66,7 @@ export function fuerzasAireTaller(grafo: GrafoVehiculo, def: BuscarDefinicion, v
       const f = n.multiplyScalar(-0.5 * rho * a.cn * a.areaM2 * rapidez * vel.dot(a.normalLocal.clone().normalize())).add(vel.clone().multiplyScalar(-0.5 * rho * a.cdCanto * a.areaM2 * rapidez));
       out.push({ uid: a.uid, fuerza: aV(f), punto: aV(a.posLocal), delCuerpo: false });
     }
-    const cdA = COEF_ARRASTRE * areaFrontalM2(cajaVehiculo(grafo, def));
+    const cdA = cdACuerpoVehiculoM2(grafo, def);
     if (cdA > 0) out.push({ uid: cuerpo, fuerza: aV(vel.clone().multiplyScalar(-0.5 * rho * cdA * rapidez)), punto: aV(com), delCuerpo: true });
     return out;
   }
