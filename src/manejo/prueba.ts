@@ -2,8 +2,9 @@
 // la entrada en órdenes, reparte energía y avanza la simulación. Al salir se descarta todo: el grafo queda intacto.
 import type { Uid } from '../contratos/comunes';
 import type { AccionesEntrada } from '../contratos/entrada';
-import type { BalanceCombustible, BalanceEnergia } from '../contratos/energia';
-import type { AvisoFisica, Telemetria } from '../contratos/fisica';
+import type { BalanceCombustible, BalanceEnergia, RepartoEnergia } from '../contratos/energia';
+import type { OrdenesPiezas } from '../contratos/ordenes';
+import type { AvisoFisica, EstadoFisico, Telemetria } from '../contratos/fisica';
 import type { EstadoLogica } from '../contratos/logica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { Cifra } from '../contratos/stats';
@@ -43,6 +44,10 @@ export class SesionPrueba {
   private carga: Record<Uid, number>;
   private paso = 0;
   private acciones: AccionesEntrada | null = null;
+  /** F7: estado físico, reparto y órdenes del último paso; null antes del primero. Las capas de análisis los leen. */
+  estadoFisico: EstadoFisico | null = null;
+  reparto: RepartoEnergia | null = null;
+  ordenes: OrdenesPiezas | null = null;
   telemetria: Telemetria = { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: 0 };
   balance: BalanceEnergia;
   /** Combustible de cada tanque (D-32), en L, y su balance: el panel y el HUD lo leen. */
@@ -177,7 +182,12 @@ export class SesionPrueba {
       this.litros = comb.litros;
       this.balanceCombustible = comb.balance;
     }
-    const res = this.sim.avanzar(ordenes, comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto);
+    const reparto = comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto;
+    const res = this.sim.avanzar(ordenes, reparto);
+    // F7 (capas de aire y flujo): el último paso, solo para leer (D-11).
+    this.estadoFisico = res.estado;
+    this.reparto = reparto;
+    this.ordenes = ordenes;
     this.telemetria = res.telemetria;
     this.telemetria.energiaFraccion = this.energiaFraccion();
     this.actuadores.registrarEstado(res.telemetria.actuadores);
