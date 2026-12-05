@@ -15,7 +15,7 @@ import type { LimiteFisica } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas } from '../contratos/ordenes';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
-import type { EstadoTren, GuiaRuedaTren, MotivoSinGuia, PosicionEnVia, ViaPreparada } from '../contratos/rieles';
+import type { CreacionEnVia, EstadoEnganche, EstadoTren, ExtremoEnganche, GuiaRuedaTren, MotivoSinGuia, PosicionEnVia, ViaPreparada } from '../contratos/rieles';
 import { avanzarEnVia, muestrearVia, prepararVia } from '../contratos/rieles';
 import {
   contactoConRiel,
@@ -34,6 +34,8 @@ import {
   ruedaEnRiel,
   seguirEnVia,
 } from '../rieles/guia';
+import { EnganchePrueba } from '../rieles/enganche';
+import { cadenaEnganchada } from '../rieles/convoy';
 import { condicionesEn } from '../mundo/escenarios';
 import { convexosDePieza } from '../vehiculo/colliders-esculpidos';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -180,6 +182,13 @@ interface GuiaTrenFisica {
   tangente: Vec3;
 }
 
+/** F8 (BL-T8-ENGANCHE): un extremo de una creación para el enganche: en qué cuerpo está, el punto y hacia dónde mira hacia afuera, en el marco del cuerpo (el del vehículo). */
+interface ExtremoFisico {
+  cuerpo: number;
+  punto: Vector3;
+  afuera: Vector3;
+}
+
 interface CuerpoArmado {
   id: number;
   cuerpo: RAPIER.RigidBody;
@@ -321,6 +330,36 @@ interface JuntaAnotada {
   desliza: boolean;
 }
 
+/**
+ * F8: la pose de un cuerpo con ruedas de tren propias sobre la vía, desde `origen` (el centro de su creación sobre la vía): el centro de sus ruedas sobre la vía y
+ * mirando por la cuerda entre sus ruedas de más atrás y de más adelante (así en una curva o en el quiebre de una cuesta todas tocan su riel), con la altura suavizada
+ * en los quiebres, la misma que usa el contacto con el riel: así ninguna rueda empieza hundida en él.
+ */
+function poseEnVia(
+  via: ViaPreparada,
+  origen: PosicionEnVia,
+  ruedas: { posLocal: Vector3; radio: number }[],
+): { traslacion: Vector3; rotacion: Quaternion; pos: PosicionEnVia; centroZ: number } {
+  const enVia = (z: number) => {
+    const pos = avanzarEnVia(via, origen, z).posicion;
+    const m = muestraSuavizada(via, pos, muestrearVia(via, pos)!);
+    return { p: new Vector3(...m.posicion), m };
+  };
+  const c = ruedas.reduce((acc, r) => acc.add(r.posLocal), new Vector3()).divideScalar(ruedas.length);
+  const radio = ruedas.reduce((acc, r) => acc + r.radio, 0) / ruedas.length;
+  const zs = ruedas.map((r) => r.posLocal.z);
+  const [zMin, zMax] = [Math.min(...zs), Math.max(...zs)];
+  const pos = avanzarEnVia(via, origen, c.z).posicion;
+  const m = enVia(c.z).m;
+  const t = zMax - zMin > 0.1 ? enVia(zMax).p.sub(enVia(zMin).p).normalize() : new Vector3(...m.tangente);
+  const izq = new Vector3(t.z, 0, -t.x).normalize();
+  const n = new Vector3().crossVectors(t, izq).normalize();
+  if (zMax - zMin > 0.1) m.posicion = enVia(zMax).p.add(enVia(zMin).p).multiplyScalar(0.5).toArray() as Vec3;
+  const q = new Quaternion().setFromEuler(new Euler(-Math.asin(Math.max(-1, Math.min(1, t.y))), Math.atan2(t.x, t.z), 0, 'YXZ'));
+  const destino = new Vector3(...m.posicion).addScaledVector(izq, c.x).addScaledVector(n, radio);
+  return { traslacion: destino.sub(c.clone().applyQuaternion(q)), rotacion: q, pos, centroZ: c.z };
+}
+
 export class SimulacionVehiculo {
   readonly mundo: RAPIER.World;
   private cuerpos: CuerpoArmado[] = [];
@@ -393,6 +432,16 @@ export class SimulacionVehiculo {
   motivoFin: 'fin-de-via' | 'tramo-sin-guia' = 'fin-de-via';
   /** F8 (D-78): true si al armar quedó rígido algún mecanismo armado a mano (fuera del banco y sin «Mecanismos en vivo»). */
   private rigidosQuedan = false;
+  /**
+   * F8 (BL-T8-ENGANCHE, PA-18): con un convoy en el escenario, el grafo trae varias creaciones; `creacionDe` dice de cuál es cada pieza (lo arma `armarGrafoConvoy`).
+   * Vacío sin convoy: todo es una sola creación, como siempre.
+   */
+  private readonly creacionDe: ReadonlyMap<Uid, string>;
+  /** F8: la masa de cada creación del convoy, en kg (para `masaTotalKg` de la cadena enganchada). */
+  private masaCreacion = new Map<string, number>();
+  /** F8: los enganches entre creaciones, uniones propias de la prueba (no del grafo), con sus dos extremos. */
+  private enganches: { e: EnganchePrueba; a: ExtremoFisico; b: ExtremoFisico }[] = [];
+  private soltadosPaso: { id: string; fuerzaN: number; fuerzaMaxN: number }[] = [];
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -402,8 +451,9 @@ export class SimulacionVehiculo {
      * BL-MEC (enmienda a D-47): `mecanismosEnVivo` simula los mecanismos armados a mano también fuera del banco (ajuste de rendimiento para computadoras potentes,
      * `src/rendimiento/ajustes.ts`). Sin él, fuera del banco quedan rígidos.
      */
-    private readonly opciones: { mecanismosEnVivo?: boolean } = {},
+    private readonly opciones: { mecanismosEnVivo?: boolean; creacionDe?: ReadonlyMap<Uid, string> } = {},
   ) {
+    this.creacionDe = escenario.convoy && escenario.via ? (opciones.creacionDe ?? new Map()) : new Map();
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
     this.mundo = new RAPIER.World(new RAPIER.Vector3(0, -g0, 0));
     this.mundo.timestep = PASO_FISICA_S;
@@ -475,6 +525,10 @@ export class SimulacionVehiculo {
     let id = 0;
     let masaMayor = -1;
     this.masaTotal = 0;
+    this.masaCreacion = new Map();
+    // F8: en un convoy, el chasis (lo que sigue la cámara y mide la telemetría) es el cuerpo más pesado de la primera creación, la que se maneja.
+    const primera = this.escenario.convoy?.creaciones[0]?.id;
+    const creacion = (uid: Uid) => this.creacionDe.get(uid) ?? primera ?? '';
     for (const grupo of grupos) {
       const esRayo = grupo.length === 1 && ruedaDeRayo.has(grupo[0]!);
       const anclaAqui = this.anclado && grupo.includes(this.grafo.anclaBanco!);
@@ -535,7 +589,8 @@ export class SimulacionVehiculo {
         colliders.push(this.mundo.createCollider(cd, cuerpo));
       }
       this.masaTotal += masaGrupo;
-      if (masaGrupo > masaMayor) {
+      this.masaCreacion.set(creacion(grupo[0]!), (this.masaCreacion.get(creacion(grupo[0]!)) ?? 0) + masaGrupo);
+      if (masaGrupo > masaMayor && (this.creacionDe.size === 0 || creacion(grupo[0]!) === primera)) {
         masaMayor = masaGrupo;
         this.chasis = id;
       }
@@ -618,6 +673,7 @@ export class SimulacionVehiculo {
         this.cuerpos[this.cuerpoDePieza.get(apoyoDe(p.uid).otro)!]!.cuerpo,
       );
       this.masaTotal += mRueda;
+      this.masaCreacion.set(creacion(p.uid), (this.masaCreacion.get(creacion(p.uid)) ?? 0) + mRueda);
     }
 
     // Parámetros de cada rueda: eje, lado, suspensión y agarre.
@@ -627,9 +683,14 @@ export class SimulacionVehiculo {
     this.distanciaEjesM = distanciaEntreEjesM(this.grafo, this.def);
     this.agarreMinimo = Math.min(1e9, ...[...ruedaDeRayo].map((u) => parametrosDeRueda(this.def, this.grafo, u)?.agarreMu ?? 1));
     const nRuedas = Math.max(1, ruedaDeRayo.size);
-    const masaPorRueda = this.masaTotal / nRuedas;
+    // F8: en un convoy, cada rueda sostiene la masa de su creación (una locomotora pesada y un vagón liviano no se reparten el peso entre sí).
+    const ruedasDe = new Map<string, number>();
+    for (const uid of ruedaDeRayo) ruedasDe.set(creacion(uid), (ruedasDe.get(creacion(uid)) ?? 0) + 1);
+    const masaPorRuedaDe = (uid: Uid) =>
+      this.creacionDe.size === 0 ? this.masaTotal / nRuedas : (this.masaCreacion.get(creacion(uid)) ?? 0) / Math.max(1, ruedasDe.get(creacion(uid)) ?? 1);
     for (const p of this.grafo.piezas) {
       if (!ruedaDeRayo.has(p.uid)) continue;
+      const masaPorRueda = masaPorRuedaDe(p.uid);
       const d = this.def(p.tipo)!;
       const par = parametrosDeRueda(this.def, this.grafo, p.uid)!;
       const { otro, punto } = apoyoDe(p.uid);
@@ -678,6 +739,7 @@ export class SimulacionVehiculo {
       });
     }
     if (this.via && this.ruedas.some((r) => r.tren)) this.ponerEnVia();
+    this.armarEnganches();
     this.guardarPoses(true);
   }
 
@@ -688,48 +750,41 @@ export class SimulacionVehiculo {
    */
   private ponerEnVia(): void {
     const via = this.via!;
-    const caja = cajaVehiculo(this.grafo, this.def);
     const ap = this.escenario.apariciones[0] ?? { posicion: [0, 0, 0] as Vec3, rumboGrados: 0 };
-    const inicio = this.escenario.convoy?.creaciones[0]?.inicio;
-    const origen = posicionInicial(via, inicio ? { inicio } : { cerca: ap.posicion, rumboGrados: ap.rumboGrados }, caja.isEmpty() ? 0 : -caja.min.z, caja.isEmpty() ? 0 : caja.max.z);
-    if (!origen) return;
+    // F8 (BL-T8-ENGANCHE): con un convoy, cada creación empieza en su `inicio`; sin él, la creación sola empieza en el de la primera o en la aparición.
+    const convoy: (CreacionEnVia | null)[] = this.creacionDe.size > 0 ? this.escenario.convoy!.creaciones : [this.escenario.convoy?.creaciones[0] ?? null];
+    const primera = this.escenario.convoy?.creaciones[0]?.id ?? '';
+    const creacionDeCuerpo = (id: number) => (this.creacionDe.size === 0 ? null : (this.creacionDe.get(this.cuerpos[id]!.piezas[0]!) ?? primera));
     const porCuerpo = new Map<number, RuedaFisica[]>();
     for (const r of this.ruedas) if (r.tren) porCuerpo.set(r.chasis, [...(porCuerpo.get(r.chasis) ?? []), r]);
-    // Cada cuerpo mira por la cuerda entre sus ruedas de más atrás y de más adelante (así en una curva o en el quiebre de una cuesta todas tocan su riel).
-    // Con la altura suavizada en los quiebres, la misma que usa el contacto con el riel: así ninguna rueda empieza hundida en él.
-    const enVia = (z: number) => {
-      const pos = avanzarEnVia(via, origen, z).posicion;
-      const m = muestraSuavizada(via, pos, muestrearVia(via, pos)!);
-      return { p: new Vector3(...m.posicion), m };
-    };
-    const pose = (ruedas: RuedaFisica[]) => {
-      const c = ruedas.reduce((acc, r) => acc.add(r.posLocal), new Vector3()).divideScalar(ruedas.length);
-      const radio = ruedas.reduce((acc, r) => acc + r.radio, 0) / ruedas.length;
-      const zs = ruedas.map((r) => r.posLocal.z);
-      const [zMin, zMax] = [Math.min(...zs), Math.max(...zs)];
-      const pos = avanzarEnVia(via, origen, c.z).posicion;
-      const m = enVia(c.z).m;
-      const t = zMax - zMin > 0.1 ? enVia(zMax).p.sub(enVia(zMin).p).normalize() : new Vector3(...m.tangente);
-      const izq = new Vector3(t.z, 0, -t.x).normalize();
-      const n = new Vector3().crossVectors(t, izq).normalize();
-      if (zMax - zMin > 0.1) m.posicion = enVia(zMax).p.add(enVia(zMin).p).multiplyScalar(0.5).toArray() as Vec3;
-      const q = new Quaternion().setFromEuler(new Euler(-Math.asin(Math.max(-1, Math.min(1, t.y))), Math.atan2(t.x, t.z), 0, 'YXZ'));
-      const destino = new Vector3(...m.posicion).addScaledVector(izq, c.x).addScaledVector(n, radio);
-      return { traslacion: destino.sub(c.clone().applyQuaternion(q)), rotacion: q, pos, centroZ: c.z };
-    };
-    const primero = porCuerpo.get(this.chasis) ?? [...porCuerpo.values()][0]!;
-    const base = pose(primero);
-    const poses = new Map([...porCuerpo].map(([id, ruedas]) => [id, pose(ruedas)] as const));
+    const poses = new Map<number, ReturnType<typeof poseEnVia>>();
+    for (const c of convoy) {
+      // Sin convoy armado (`creacionDe` vacío) todo es una sola creación, aunque su inicio salga del convoy.
+      const id = this.creacionDe.size > 0 ? (c?.id ?? null) : null;
+      const deEsta = (uid: Uid) => id === null || (this.creacionDe.get(uid) ?? primera) === id;
+      const caja = cajaVehiculo({ ...this.grafo, piezas: this.grafo.piezas.filter((p) => deEsta(p.uid)) }, this.def);
+      const origen = posicionInicial(via, c ? { inicio: c.inicio } : { cerca: ap.posicion, rumboGrados: ap.rumboGrados }, caja.isEmpty() ? 0 : -caja.min.z, caja.isEmpty() ? 0 : caja.max.z);
+      if (!origen) continue;
+      const cuerpos = [...porCuerpo].filter(([cid]) => creacionDeCuerpo(cid) === id);
+      if (cuerpos.length === 0) continue;
+      for (const [cid, ruedas] of cuerpos) poses.set(cid, poseEnVia(via, origen, ruedas));
+      // Los cuerpos sin ruedas de tren de esta creación van con el de su chasis (o, en un vagón, con su primer cuerpo con ruedas).
+      const base = poses.get(this.chasis) && creacionDeCuerpo(this.chasis) === id ? poses.get(this.chasis)! : poses.get(cuerpos[0]![0])!;
+      for (const k of this.cuerpos) if (!poses.has(k.id) && creacionDeCuerpo(k.id) === id) poses.set(k.id, base);
+    }
+    if (poses.size === 0) return;
     for (const c of this.cuerpos) {
       if (!c.cuerpo.isDynamic() && !c.cuerpo.isKinematic()) continue;
-      const p = poses.get(c.id) ?? base;
+      const p = poses.get(c.id);
+      if (!p) continue;
       c.cuerpo.setTranslation(v(p.traslacion), true);
       c.cuerpo.setRotation({ x: p.rotacion.x, y: p.rotacion.y, z: p.rotacion.z, w: p.rotacion.w }, true);
       c.cuerpo.setLinvel(new RAPIER.Vector3(0, 0, 0), true);
       c.cuerpo.setAngvel(new RAPIER.Vector3(0, 0, 0), true);
     }
     for (const [id, ruedas] of porCuerpo) {
-      const p = poses.get(id)!;
+      const p = poses.get(id);
+      if (!p) continue;
       for (const r of ruedas) {
         const desde = avanzarEnVia(via, p.pos, r.posLocal.z - p.centroZ).posicion;
         const centro = r.posLocal.clone().applyQuaternion(p.rotacion).add(p.traslacion);
@@ -741,6 +796,124 @@ export class SimulacionVehiculo {
       }
     }
     this.colocarRuedas();
+  }
+
+  /**
+   * F8 (BL-T8-ENGANCHE): los extremos de cada enganche del convoy. `delante` es el punto más adelantado de la creación (+Z de su marco), `atras` el más atrasado;
+   * de lado, en el centro de sus ruedas de tren (el eje de la vía), y de alto, a la altura de su centro de masa (así tirar no la hace cabecear). El cuerpo es el de la
+   * pieza más adelantada (o atrasada), o el de `pieza` si el enganche la elige. Las ruedas de rayo no cuentan: no tienen cuerpo que empujar.
+   */
+  private armarEnganches(): void {
+    this.enganches = [];
+    const convoy = this.escenario.convoy;
+    if (!convoy || this.creacionDe.size === 0) return;
+    const primera = convoy.creaciones[0]?.id ?? '';
+    const rayo = new Set(this.ruedas.map((r) => r.uid));
+    const extremo = (x: ExtremoEnganche): ExtremoFisico | null => {
+      const piezas = this.grafo.piezas.filter((p) => (this.creacionDe.get(p.uid) ?? primera) === x.creacion);
+      const solidas = piezas.filter((p) => !rayo.has(p.uid) && this.cuerpoDePieza.has(p.uid));
+      if (solidas.length === 0) return null;
+      const sub = { ...this.grafo, piezas };
+      const caja = cajaVehiculo(sub, this.def);
+      const signo = x.lado === 'delante' ? 1 : -1;
+      const elegida = x.pieza ? solidas.find((p) => p.uid === x.pieza) : undefined;
+      const pieza =
+        elegida ??
+        solidas.reduce((mejor, p) => {
+          const d = this.def(p.tipo);
+          const z = d ? centroDePieza(d, p).z * signo : -Infinity;
+          const zm = this.def(mejor.tipo) ? centroDePieza(this.def(mejor.tipo)!, mejor).z * signo : -Infinity;
+          return z > zm ? p : mejor;
+        });
+      const ruedasTren = this.ruedas.filter((r) => r.tren && (this.creacionDe.get(r.uid) ?? primera) === x.creacion);
+      const centroX = ruedasTren.length > 0 ? ruedasTren.reduce((s2, r) => s2 + r.posLocal.x, 0) / ruedasTren.length : (caja.min.x + caja.max.x) / 2;
+      const cm = centroDeMasa(sub, this.def);
+      return {
+        cuerpo: this.cuerpoDePieza.get(pieza.uid)!,
+        punto: new Vector3(centroX, cm.y, signo > 0 ? caja.max.z : caja.min.z),
+        afuera: new Vector3(0, 0, signo),
+      };
+    };
+    for (const g of convoy.enganches) {
+      const a = extremo(g.a);
+      const b = extremo(g.b);
+      if (a && b && a.cuerpo !== b.cuerpo) this.enganches.push({ e: new EnganchePrueba(g), a, b });
+    }
+  }
+
+  /**
+   * F8 (BL-T8-ENGANCHE): un paso de cada enganche. Mide la separación firmada entre los dos extremos (negativa si quedaron encimados) y su ritmo, y aplica la fuerza
+   * del resorte a lo largo de la línea que los une, en los dos cuerpos (tira o empuja). Devuelve si alguno se soltó en este paso (aviso `enganche-suelto`).
+   */
+  private pasoEnganches(dt: number): boolean {
+    this.soltadosPaso = [];
+    for (const { e, a, b } of this.enganches) {
+      const ca = this.cuerpos[a.cuerpo]?.cuerpo;
+      const cb = this.cuerpos[b.cuerpo]?.cuerpo;
+      if (!ca || !cb) continue;
+      const enMundo = (c: RAPIER.RigidBody, local: Vector3) => {
+        const q = c.rotation();
+        return local.clone().applyQuaternion(new Quaternion(q.x, q.y, q.z, q.w)).add(aVec(c.translation()));
+      };
+      const rotar = (c: RAPIER.RigidBody, local: Vector3) => {
+        const q = c.rotation();
+        return local.clone().applyQuaternion(new Quaternion(q.x, q.y, q.z, q.w));
+      };
+      const pa = enMundo(ca, a.punto);
+      const pb = enMundo(cb, b.punto);
+      const afueraA = rotar(ca, a.afuera);
+      // Se mide y se empuja a lo largo de la vía, sin la parte de arriba-abajo (la normal media de los dos cuerpos): dos creaciones con su centro de masa a distinta
+      // altura no se levantan una a la otra al tirar.
+      const arriba = rotar(ca, ARRIBA).add(rotar(cb, ARRIBA)).normalize();
+      const d = pb.clone().sub(pa);
+      d.addScaledVector(arriba, -d.dot(arriba));
+      const largo = d.length();
+      const signo = d.dot(afueraA) >= 0 ? 1 : -1;
+      // La dirección del enganche: de A hacia afuera, por la línea entre los dos extremos (en una curva es la cuerda, no la tangente).
+      const dir = largo > 1e-3 ? d.clone().multiplyScalar(signo / largo) : afueraA.clone().normalize();
+      const separacion = signo * largo;
+      const vRel = aVec(cb.velocityAtPoint(v(pb))).sub(aVec(ca.velocityAtPoint(v(pa))));
+      const r = e.paso({ separacionM: separacion, ritmoMs: vRel.dot(dir), masaAKg: ca.mass(), masaBKg: cb.mass(), dt });
+      if (r.seSolto) this.soltadosPaso.push({ id: e.id, fuerzaN: e.fuerzaAlSoltarN ?? 0, fuerzaMaxN: e.def.fuerzaMaxN });
+      const f = r.fuerzaN !== 0 ? r.fuerzaN : (r.topeN ?? 0);
+      if (f === 0) continue;
+      // Positiva tira: A hacia B (a lo largo de `dir`) y B hacia A. Negativa (empuje o topes) los separa.
+      const imp = dir.clone().multiplyScalar(f * dt);
+      ca.applyImpulseAtPoint(v(imp), v(pa), true);
+      cb.applyImpulseAtPoint(v(imp.clone().negate()), v(pb), true);
+    }
+    return this.soltadosPaso.length > 0;
+  }
+
+  /** F8: los enganches que se soltaron en el último paso, con la fuerza que los soltó y su máximo (en N): el aviso los dice con su cifra. */
+  get enganchesSoltados(): readonly { id: string; fuerzaN: number; fuerzaMaxN: number }[] {
+    return this.soltadosPaso;
+  }
+
+  /** F8: la masa de la creación que se maneja más la de las enganchadas a ella (la cadena entera), en kg. Sin convoy, la del vehículo. */
+  private masaEnganchadaKg(): number {
+    const convoy = this.escenario.convoy;
+    if (!convoy || this.creacionDe.size === 0) return this.masaTotal;
+    const estado = new Map(this.enganches.map((x) => [x.e.id, x.e.estado]));
+    const cadena = cadenaEnganchada(convoy, convoy.creaciones[0]!.id, (id) => estado.get(id) === 'enganchado');
+    return [...cadena].reduce((s2, c) => s2 + (this.masaCreacion.get(c) ?? 0), 0);
+  }
+
+  /** F8: dónde está cada enganche en el mundo (sus dos extremos, en m) y su estado, para dibujar la barra y su chip (`src/render/enganche.ts`). */
+  puntosEnganches(): { id: string; a: Vec3; b: Vec3; estado: EstadoEnganche }[] {
+    return this.enganches.map(({ e, a, b }) => {
+      const punto = (x: ExtremoFisico): Vec3 => {
+        const c = this.cuerpos[x.cuerpo]!.cuerpo;
+        const q = c.rotation();
+        return aV3(x.punto.clone().applyQuaternion(new Quaternion(q.x, q.y, q.z, q.w)).add(aVec(c.translation())));
+      };
+      return { id: e.id, a: punto(a), b: punto(b), estado: e.leer() };
+    });
+  }
+
+  /** F8: el estado de cada enganche (`Telemetria.enganches`). */
+  estadosEnganches(): EstadoEnganche[] {
+    return this.enganches.map((x) => x.e.leer());
   }
 
   /** F8 (D-78): true si algún mecanismo armado a mano quedó rígido en esta prueba (fuera del banco y sin «Mecanismos en vivo»): la pantalla lo avisa. */
@@ -1095,6 +1268,12 @@ export class SimulacionVehiculo {
     const pedida = new Map<Uid, number>();
     let pedidaTotal = 0;
     let cargaMotriz = 0;
+    // F8 (BL-T8-ENGANCHE): las ruedas de tren guiadas llevan su propio montón. Sobre el riel no se gira con par distinto a cada lado (la curva la da la vía, `girar` vale 0),
+    // así que el reparto en partes iguales del modo tanque no tiene razón de ser: se reparte según la carga de cada una, como un eje rígido. Sin esto, en una curva o en el
+    // quiebre de una cuesta la rueda que lleva menos carga recibe lo mismo que las otras y pasa su agarre (el «111 %» del cierre de la tanda 3), aunque el tren entero no lo pase.
+    let pedidaRiel = 0;
+    let cargaRiel = 0;
+    const enRiel = (c: { guiaN?: number }) => c.guiaN !== undefined;
     for (const c of enContacto) {
       let f = 0;
       if (c.mando !== 0 && potencia > 0) {
@@ -1102,6 +1281,11 @@ export class SimulacionVehiculo {
         f = (Math.sign(c.mando) * Math.abs(c.mando) * porRueda) / c.r.radio;
       }
       pedida.set(c.r.uid, f);
+      if (enRiel(c)) {
+        pedidaRiel += f;
+        if (f !== 0) cargaRiel += c.carga;
+        continue;
+      }
       pedidaTotal += f;
       if (f !== 0) cargaMotriz += c.carga;
     }
@@ -1112,7 +1296,13 @@ export class SimulacionVehiculo {
     for (const c of enContacto) {
       const { r, cuerpoApoyo, salida, arriba, punto, adelante, izquierda } = c;
       const propia = pedida.get(r.uid) ?? 0;
-      const porCable = this.conDireccion && cargaMotriz > 0 && propia !== 0 ? (pedidaTotal * c.carga) / cargaMotriz : propia;
+      const porCable = enRiel(c)
+        ? cargaRiel > 0 && propia !== 0
+          ? (pedidaRiel * c.carga) / cargaRiel
+          : propia
+        : this.conDireccion && cargaMotriz > 0 && propia !== 0
+          ? (pedidaTotal * c.carga) / cargaMotriz
+          : propia;
       let traccionPedida = porCable + parTrenDe(r.uid) / r.radio;
       // F8: tampoco el tren motriz empuja hacia el final de la vía cuando está cerca.
       if (r.tren?.pos && ((traccionPedida > 0 && fin.adelante) || (traccionPedida < 0 && fin.atras))) traccionPedida = 0;
@@ -1162,6 +1352,8 @@ export class SimulacionVehiculo {
     }
 
     for (const i of impulsos) i.cuerpo.applyImpulseAtPoint(v(i.impulso), v(i.punto), true);
+    // F8 (BL-T8-ENGANCHE): los enganches entre creaciones del convoy (tiran, empujan o se sueltan).
+    if (this.enganches.length > 0 && this.pasoEnganches(dt)) avisos.push('enganche-suelto');
 
     // F8: el estado del tren (HUD y «Falta fuerza») y el aviso de una rueda que salió de la vía (una vez, hasta que todas vuelven).
     if (this.via && this.ruedas.some((r) => r.tren)) {
@@ -1559,7 +1751,7 @@ export class SimulacionVehiculo {
     return {
       pendientePct: Number.isFinite(pendiente) ? pendiente : 0,
       traccionN: traccion,
-      masaTotalKg: this.masaTotal,
+      masaTotalKg: this.masaEnganchadaKg(),
       ruedasEnVia: trenes.filter((r) => r.tren!.enVia).length,
       ruedasTren: trenes.length,
     };
@@ -1571,8 +1763,10 @@ export class SimulacionVehiculo {
       .filter((r) => r.tren)
       .map((r) => {
         const g = r.tren!;
+        const creacion = this.creacionDe.get(r.uid);
         return {
           uid: r.uid,
+          ...(creacion !== undefined && creacion !== this.escenario.convoy?.creaciones[0]?.id ? { creacion } : {}),
           tramo: g.pos?.tramo ?? null,
           distanciaM: g.pos?.distanciaM ?? 0,
           recorridoM: g.recorridoM,
@@ -1699,6 +1893,7 @@ export class SimulacionVehiculo {
       via.ruedasTren = this.guiasRuedasTren();
       if (this.estadoTren) via.tren = { ...this.estadoTren };
     }
+    const enganches: Pick<Telemetria, 'enganches'> = this.enganches.length > 0 ? { enganches: this.estadosEnganches() } : {};
     const lv = chasis.linvel();
     const vel = new Vector3(lv.x, lv.y, lv.z);
     const a = vel.clone().sub(this.velAnterior).length() / PASO_FISICA_S / GRAVEDAD_REF;
@@ -1714,6 +1909,7 @@ export class SimulacionVehiculo {
       tiempoPasoMs: ms,
       ...tren,
       ...via,
+      ...enganches,
     };
   }
 

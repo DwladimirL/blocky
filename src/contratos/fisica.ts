@@ -136,4 +136,6 @@ export type AvisoFisica =
   | 'actuador-sin-energia'
   // F8 (BL-T8-VIA, `AvisoVia` de `src/contratos/rieles.ts`, aditivo): el tren llegó al final de la vía (o a un tramo que no guía) y frena; una rueda de tren salió de la vía.
   | 'fin-de-via'
-  | 'fuera-de-via';
+  | 'fuera-de-via'
+  // F8 (BL-T8-ENGANCHE, `AvisoVia`, aditivo): un enganche entre creaciones pasó su fuerza máxima y se soltó (no se rompe, D-17; se vuelve a enganchar al tocarse).
+  | 'enganche-suelto';
