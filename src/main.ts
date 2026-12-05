@@ -35,6 +35,7 @@ import { leerGrafo } from './vehiculo/serializacion';
 import { AlmacenEnsambles } from './ensambles';
 import { BibliotecaEnsambles, pestanasPlanos } from './ui/biblioteca-ensambles';
 import { CapasUI } from './ui/capas';
+import { calcularAire, calcularEsfuerzo, calcularFlujo } from './vistas';
 import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
 import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from './contratos/vistas';
 
@@ -178,17 +179,15 @@ async function arrancar(): Promise<void> {
   });
   const camaraUI = new CamaraTallerUI(raiz, (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'), escena.zonaReservada);
   // — vistas-analisis — (F7, BL-T7-CAPAS): botón «Capas», leyendas, túnel y dibujo. Solo leen (D-11): el grafo no cambia.
-  // El cálculo lo conecta el cierre de la tanda con UNA línea: `capas.ponerProveedor({ esfuerzo: calcularEsfuerzo, aire: calcularAire, flujo: calcularFlujo })`
-  // (de `src/vistas/`); sin proveedor cada capa sale «—» con su motivo.
+  // El cálculo sale de `src/vistas/` (BL-T7-T2-CIERRE); `?ejemplo=capas-*` lo cambia por el de ejemplo más abajo.
   capas = new CapasUI(raiz, escena, {
     pulsar: (b, fuente) => entrada.pulsarUnaVez(b, fuente),
     contexto: () => ({
       grafo: prueba && pruebaGrafo ? pruebaGrafo : modelo.grafo,
       def,
       telemetria: prueba?.telemetria ?? null,
-      // `SesionPrueba` no guarda el estado físico, el reparto ni las órdenes del paso: se piden en la entrega de BL-T7-CAPAS.
-      estado: null,
-      datosFlujo: { reparto: null, ordenes: null, balance: prueba?.balance ?? null, combustible: prueba?.balanceCombustible ?? null },
+      estado: prueba?.estadoFisico ?? null,
+      datosFlujo: { reparto: prueba?.reparto ?? null, ordenes: prueba?.ordenes ?? null, balance: prueba?.balance ?? null, combustible: prueba?.balanceCombustible ?? null },
       causantes: (diagnostico?.causantes ?? []).flatMap((c) => (c.uid ? [c.uid] : [])),
       fps: medidor.fps,
       fluidezBaja: medidor.fluidezBaja(),
@@ -198,6 +197,7 @@ async function arrancar(): Promise<void> {
     esTactil,
     avisar: (t) => ui.aviso(t, 'mal'),
   });
+  capas.ponerProveedor({ esfuerzo: calcularEsfuerzo, aire: calcularAire, flujo: calcularFlujo });
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
   // F6: `?ejemplo=primer-reloj` abre «Mi primer reloj» (escape + engranajes) del mismo modo.
