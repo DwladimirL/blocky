@@ -4,17 +4,16 @@ import { Vector3 } from 'three';
 import type { CifraStat, ClaveStat, HojaStats, MejorSi } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import {
-  areaFrontalM2,
-  COEF_ARRASTRE,
+  cdACuerpoVehiculoM2,
   COEF_RODADURA,
   DENSIDAD_AIRE_NIVEL_MAR,
   PAR_FRENO_NM,
   VELOCIDAD_FRENADO_REF_KMH,
   VELOCIDAD_GIRO_CIFRA_KMH,
 } from '../fisica/constantes';
-import { anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from '../fisica/ruedas';
+import { anguloGiroEfectivoGrados, centroDeMasa, distanciaEntreEjesM, esCategoriaRueda, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
+import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import { calcularHoja } from './calculo';
 
 export type ClaveStatCarro = Extract<ClaveStat, 'distanciaFrenado' | 'radioGiro'>;
@@ -36,7 +35,7 @@ function cifra(clave: ClaveStatCarro, nombre: string, unidad: string, queLaMueve
 /** Ruedas unidas con bisagra a otra pieza: las únicas que tocan el suelo con suspensión y agarre. */
 function ruedasConBisagra(grafo: GrafoVehiculo, def: BuscarDef) {
   const bis = new Set(grafo.uniones.filter((u) => u.tipo === 'bisagra').flatMap((u) => [u.a.pieza, u.b.pieza]));
-  return grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda' && bis.has(p.uid));
+  return grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria) && bis.has(p.uid));
 }
 
 /** Distancia (m) para parar desde `v0Kmh` con el freno a fondo: freno limitado por el agarre + rodadura, y el arrastre del aire. */
@@ -54,7 +53,7 @@ export function distanciaFrenadoM(grafo: GrafoVehiculo, def: BuscarDef, v0Kmh = 
     freno += Math.min(PAR_FRENO_NM / par.radioM, par.agarreMu * cargaPorRueda);
   }
   const constante = freno + COEF_RODADURA * masa * GRAVEDAD_REF;
-  const k = 0.5 * DENSIDAD_AIRE_NIVEL_MAR * COEF_ARRASTRE * areaFrontalM2(cajaVehiculo(grafo, def));
+  const k = 0.5 * DENSIDAD_AIRE_NIVEL_MAR * cdACuerpoVehiculoM2(grafo, def);
   const v0 = v0Kmh / 3.6;
   return k > 0 ? (masa / (2 * k)) * Math.log(1 + (k * v0 * v0) / constante) : (masa * v0 * v0) / (2 * constante);
 }
@@ -65,6 +64,8 @@ export function distanciaFrenadoM(grafo: GrafoVehiculo, def: BuscarDef, v0Kmh = 
  */
 export function radioGiroM(grafo: GrafoVehiculo, def: BuscarDef, vKmh = VELOCIDAD_GIRO_CIFRA_KMH): { valor: number | null; motivo?: string } {
   const delanteras = ruedasDelanteras(grafo, def);
+  // F8: un tren no gira con volante: la curva la da la vía (su radio mínimo es `RADIO_MIN_M` del contrato de la vía).
+  if (delanteras.length === 0 && grafo.piezas.some((p) => def(p.tipo)?.categoria === 'rueda-tren')) return { valor: null, motivo: 'un tren no gira con volante: la curva la da la vía' };
   if (delanteras.length === 0) return { valor: null, motivo: 'ninguna rueda delantera gira: el carro giraría sobre su eje' };
   const largo = distanciaEntreEjesM(grafo, def);
   if (largo === null || largo <= 0.05) return { valor: null, motivo: 'no hay ruedas traseras que fijen la distancia entre ejes' };

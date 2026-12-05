@@ -39,6 +39,11 @@
   --joint-free: #f2b705;
   --joint-used: #1a2026;
   --ghost-valid: #1fa187;
+  /* F8 (BL-P6, `ModoVia.md`): la vía. Iguales en oscuro. */
+  --riel: #9aa3ab;
+  --durmiente: #9a6a42;
+  --balasto: #b3aa9b;
+  --via-no-guia: #f08a24;
   --ghost-invalid: #e0412f;
   --force-thrust: #e06f2a;
   --force-weight: #5b4fc4;
@@ -140,6 +145,8 @@
   --radius-l: 14px;
   --radius-pill: 999px;
   --touch-min: 44px;
+  /* F8 (BL-P6, `TrenEnVia.md`): la palanca adelante–atrás del tren. */
+  --palanca-via: 64px;
   --touch-action: 64px;
   --joystick: 132px;
   --panel-w: 304px;

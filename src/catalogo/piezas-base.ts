@@ -56,6 +56,29 @@ const rueda: DefinicionPieza = {
   rangosRueda: { radioM: [0.05, 0.8], anchoM: [0.03, 0.6] },
 };
 
+/**
+ * F8 (BL-T8-VIA, D-14): la rueda de tren. Acero con pestaña: sobre una vía la guía el riel (`src/rieles/guia.ts`); fuera de la vía rueda como una rueda común,
+ * con el agarre del acero. Mide como la rueda de siempre de ancho (0,25 m): un chasis de 2 celdas con una a cada costado calza en `ANCHO_VIA_M`.
+ */
+const ruedaTren: DefinicionPieza = {
+  id: 'rueda-tren',
+  nombre: 'Rueda de tren',
+  descripcion: 'Rueda de acero con pestaña: la vía la guía. Se une con bisagra a un costado, como la rueda de siempre.',
+  categoria: 'rueda-tren',
+  masa: { modo: 'fija', kg: 40 },
+  collider: { tipo: 'cilindro', radio: 0.3, alto: 0.25, eje: 'x' },
+  puntosUnion: [{ id: 'eje', posicion: [0.125, 0, 0], normal: [1, 0, 0], tipos: ['bisagra'] }],
+  stats: [
+    { clave: 'rigidez', nombre: 'Rigidez de suspensión', valor: 60000, unidad: 'N/m' },
+    { clave: 'recorrido', nombre: 'Recorrido de suspensión', valor: 0.05, unidad: 'm' },
+    { clave: 'agarre', nombre: 'Agarre', valor: 0.35, unidad: 'μ' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'girar',
+  material: 'acero',
+  ruedaTren: { alturaPestanaM: 0.03 },
+};
+
 const motor: DefinicionPieza = {
   id: 'motor-electrico',
   nombre: 'Motor eléctrico',
@@ -441,5 +464,5 @@ export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), e
 
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,
-  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION, ...PIEZAS_F4, ...PIEZAS_MEC],
+  piezas: [bloque, rueda, motor, bateria, propulsor, cono, aleta, tanque, PIEZA_MOTOR_CILINDROS, ...PIEZAS_TRANSMISION, ...PIEZAS_F4, ...PIEZAS_MEC, ruedaTren],
 };

@@ -5,6 +5,7 @@ import type { HojaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { COEF_RODADURA } from '../fisica/constantes';
 import { aporteTren } from '../stats/tren';
+import { datosTrenVia } from '../stats/tren-via';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import type { BuscarDef } from '../vehiculo/geometria';
 
@@ -58,6 +59,17 @@ export interface DatosCuesta {
 
 /** Los datos del vehículo para el cálculo, leídos de lo que exportan `src/stats/` (hoja y tren motriz). */
 export function datosCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: Pick<HojaStats, 'masa' | 'parRueda'>): DatosCuesta {
+  // F8 (cierre de la tanda 3): un tren sobre ruedas de tren toma masa (con sus vagones), radio y par de `datosTrenVia`, como la hoja del tren:
+  // sin esto, un tren eléctrico salía sin radio y «Falta fuerza» sin cifra.
+  const via = datosTrenVia(grafo, def);
+  if (via.ruedasTren > 0)
+    return {
+      masaKg: via.masaKg,
+      radioM: via.radioM,
+      parRuedaNm: via.parRuedaNm,
+      ...(via.parRuedaNm === null && via.motivoPar ? { motivoPar: via.motivoPar } : {}),
+      ruedasMotrices: via.ruedasMotrices,
+    };
   const tren = aporteTren(grafo, def);
   const masa = hoja.masa.valor;
   const par = hoja.parRueda.valor;
@@ -96,6 +108,16 @@ export interface LecturaFaltaFuerza {
   /** Velocidad vertical en m/s (positiva al subir). */
   velocidadVerticalMs: number;
   ahoraMs: number;
+  /**
+   * F8 (BL-T8-ENGANCHE, criterio 10b): la masa que arrastra en este paso, en kg: la de la creación que se maneja más la de todas las enganchadas a ella
+   * (`Telemetria.tren.masaTotalKg`). Si llega, manda sobre la masa de `DatosCuesta` (un vagón que se soltó ya no cuenta). Ausente: la de `DatosCuesta`.
+   */
+  masaKg?: number;
+}
+
+/** F8: los datos de la cuesta con la masa del convoy enganchado (`Telemetria.tren.masaTotalKg`), si se conoce y es válida. */
+export function conMasaConvoy(d: DatosCuesta, masaKg: number | null | undefined): DatosCuesta {
+  return masaKg !== null && masaKg !== undefined && Number.isFinite(masaKg) && masaKg > 0 ? { ...d, masaKg } : d;
 }
 
 /** El aviso «Falta fuerza» listo para el HUD. Con `deficit` lleva las dos cifras; sin él, `motivo` dice por qué no hay cifra. */
@@ -134,7 +156,7 @@ export class DetectorFaltaFuerza {
     }
     this.desdeMs ??= l.ahoraMs;
     if (l.ahoraMs - this.desdeMs <= ESPERA_AVISO_MS) return null;
-    const r = calcularFaltaFuerza(this.datos, l.inclinacionGrados);
+    const r = calcularFaltaFuerza(conMasaConvoy(this.datos, l.masaKg), l.inclinacionGrados);
     // Si el par alcanza y aun así no avanza, la causa es otra (agarre, capacidad): la dicen «Rueda patina» o «Motor ahogado», no este aviso.
     if (r.tipo === 'alcanza') return null;
     return r.tipo === 'deficit'

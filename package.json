@@ -23,7 +23,8 @@
     "mcp:build": "vite build --config tools/mcp/vite.config.ts",
     "modelado": "node tests/e2e/modelado.cjs",
     "banco-telefono": "node tests/e2e/banco-telefono.cjs",
-    "capas": "node tests/e2e/capas.cjs"
+    "capas": "node tests/e2e/capas.cjs",
+    "via": "node tests/e2e/via.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

@@ -61,6 +61,16 @@ export const BOTONES = [
   'alternarCapaFlujo',
   'vientoSubir',
   'vientoBajar',
+  // F8 (BL-T8-CONTRATOS, `rieles`): el modo «Vía», aparte del taller y de la prueba: colocar el tramo, girarlo 15°, quitarlo, cambiar su forma
+  // (recto → curva → pendiente → libre) y añadir un punto al trazo libre. Aditivo: ningún botón de antes cambia. Teclas propuestas en `TECLAS_VIA`
+  // (`src/contratos/rieles.ts`); las pone BL-T8-EDITOR-VIA en `src/entrada/entrada.ts` (el punto libre, BL-T8-TRAZO).
+  'viaColocarTramo',
+  'viaGirar',
+  'viaQuitar',
+  'viaCambiarForma',
+  'viaAnadirPunto',
+  // F8 (BL-P6, `ModoVia.md`): entrar o salir del modo «Vía» (tecla V propuesta en `TECLAS_VIA`), también desde la prueba. Aditivo.
+  'modoVia',
 ] as const;
 export type BotonEntrada = (typeof BOTONES)[number];
 

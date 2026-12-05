@@ -38,6 +38,23 @@ import { CapasUI } from './ui/capas';
 import { calcularAire, calcularEsfuerzo, calcularFlujo } from './vistas';
 import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
 import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from './contratos/vistas';
+import type { EscenarioMundo } from './contratos/mundo';
+import { validarVia, type Via } from './contratos/rieles';
+import { LOCOMOTORA_EJEMPLO, OVALO_EJEMPLO, TREN_ROTULA_EJEMPLO } from './contratos/ejemplos/rieles';
+import { EditorVia } from './rieles/editor-via';
+import { AlmacenVias, idViaDeEscenario } from './rieles/almacen';
+import { DibujoVia } from './render/via';
+import { ModoViaUI } from './ui/modo-via';
+import { ModoVia } from './editor/modo-via';
+import { PantallaConvoy, filaDePlano, masaGrafoKg, textoPlacaTren } from './ui/convoy';
+import { cifrasTrenEnVia } from './stats/tren-via';
+import { DibujoEnganches } from './render/enganche';
+import { convoyEnFila, posicionInicial, type CreacionElegida } from './rieles';
+import { prepararVia, type ConvoyEnVia } from './contratos/rieles';
+import { PLANOS_CONVOY_EJEMPLO } from './contratos/ejemplos/rieles';
+import type { PlanoGuardado } from './contratos/planos';
+import { cajaVehiculo } from './vehiculo/geometria';
+import { esUnionDeMecanismo, rotulasEntreRuedas } from './fisica/simulacion';
 
 async function arrancar(): Promise<void> {
   const raiz = document.getElementById('bl-app')!;
@@ -198,6 +215,169 @@ async function arrancar(): Promise<void> {
     avisar: (t) => ui.aviso(t, 'mal'),
   });
   capas.ponerProveedor({ esfuerzo: calcularEsfuerzo, aire: calcularAire, flujo: calcularFlujo });
+
+  // — rieles — (F8, BL-T8-EDITOR-VIA): el modo «Vía», herramienta del mundo sobre el taller (no es un `ModoJuego`). La vía se guarda con el escenario
+  // en su propia base IndexedDB (`blocky-vias`, aparte de los planos) y va a la prueba por `EscenarioMundo.via`. `?via=ovalo` abre el óvalo del contrato.
+  const dibujoVia = new DibujoVia(escena.scene);
+  dibujoVia.mostrarEditor(false);
+  let almacenVias: AlmacenVias | null = null;
+  try {
+    almacenVias = new AlmacenVias();
+  } catch {
+    almacenVias = null;
+  }
+  const idVia = idViaDeEscenario(escenario.id);
+  let temporizadorVia: ReturnType<typeof setTimeout> | null = null;
+  /** La vía cambió: se redibuja (con los tramos que no guían discontinuos) y se guarda un momento después (varios cambios seguidos, una escritura). */
+  const alCambiarVia = (v: Via) => {
+    dibujoVia.dibujar(v, new Set(validarVia(v).map((f) => f.tramo)));
+    if (!almacenVias) return;
+    if (temporizadorVia) clearTimeout(temporizadorVia);
+    temporizadorVia = setTimeout(() => {
+      temporizadorVia = null;
+      void almacenVias?.guardar(idVia, v).catch(() => ui.aviso('No se pudo guardar la vía en este navegador (IndexedDB).', 'mal'));
+    }, 200);
+  };
+  const editorVia = new EditorVia(escenario.via ?? { id: idVia, nombre: 'Mi vía', tramos: [] }, alCambiarVia);
+  const modoViaUI = new ModoViaUI(raiz, {
+    boton: (n) => modoVia.boton(n),
+    entrar: () => entrarVia(),
+    salir: () => salirVia(),
+    probar: () => probarEnVia(),
+    tren: () => alternarHojaConvoy(),
+  });
+  const modoVia = new ModoVia(editorVia, escena, lienzo, modoViaUI, dibujoVia);
+  dibujoVia.dibujar(editorVia.via, new Set(validarVia(editorVia.via).map((f) => f.tramo)));
+  /** La vía de la prueba: la del modo «Vía» si tiene tramos (la física la usa por `EscenarioMundo.via`, BL-T8-VIA). */
+  const escenarioDePrueba = (): EscenarioMundo => (editorVia.via.tramos.length > 0 ? { ...escenario, via: structuredClone(editorVia.via) } : escenario);
+  /** Se termina de cargar la vía guardada (o el ejemplo): el modo «Vía» abierto se repinta. */
+  let viaCargada: Promise<void> = Promise.resolve();
+  if (new URLSearchParams(location.search).get('via') === 'ovalo') editorVia.reemplazar({ ...structuredClone(OVALO_EJEMPLO), id: idVia });
+  else if (almacenVias && !escenario.via) {
+    viaCargada = almacenVias
+      .cargar(idVia)
+      .then((v) => {
+        if (v && editorVia.via.tramos.length === 0) {
+          editorVia.reemplazar(v);
+          modoVia.refrescar();
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  // — F8 tanda 4 (BL-T8-ENGANCHE, opción 4b): el convoy. En el modo «Vía», «Vagones» abre la hoja «Poner en la vía» con las creaciones guardadas en Planos;
+  // las elegidas van enganchadas detrás de la creación del taller (la que se maneja, siempre la primera y sin prefijo, PA-18). La prueba arma un solo grafo
+  // copia (D-11: ni el taller ni los planos cambian). `?convoy=2` (con `&ejemplo=locomotora&via=ovalo`) suma el vagón del contrato dos veces, para la revisión en vivo.
+  const pantallaConvoy = new PantallaConvoy(raiz, { alCambiar: () => refrescarStatsTren() });
+  /** BL-T8-CIERRE (`TrenEnVia.md` T8): «Masa del tren» y «Sube hasta» de la creación del taller con lo elegido en «Poner en la vía». */
+  function refrescarStatsTren(): void {
+    modoViaUI.fijarCifrasTren(cifrasTrenEnVia(modelo.grafo, def, { creaciones: pantallaConvoy.elegidasAhora.length, masaKg: pantallaConvoy.masaElegidasKg }));
+  }
+  let dibujoEnganches: DibujoEnganches | null = null;
+  /** Los planos que la hoja ofrece (los guardados y, con `?convoy=`, los de ejemplo), por id: la prueba los lee de aquí. */
+  let planosConvoy = new Map<string, PlanoGuardado>();
+  const convoyEjemplo = Number(new URLSearchParams(location.search).get('convoy') ?? 0);
+
+  async function cargarPlanosConvoy(): Promise<PlanoGuardado[]> {
+    const lista: PlanoGuardado[] = convoyEjemplo > 0 ? structuredClone(PLANOS_CONVOY_EJEMPLO) : [];
+    if (almacen) {
+      try {
+        for (const r of await almacen.listar()) {
+          const p = await almacen.cargar(r.id);
+          if (p && !lista.some((x) => x.id === p.id)) lista.push(p);
+        }
+      } catch {
+        // Sin IndexedDB la hoja ofrece solo lo de ejemplo (o nada): lo dice su texto.
+      }
+    }
+    planosConvoy = new Map(lista.map((p) => [p.id, p]));
+    return lista;
+  }
+
+  async function alternarHojaConvoy(): Promise<void> {
+    if (!pantallaConvoy.hoja.hidden) return pantallaConvoy.esconderHoja();
+    const lista = await cargarPlanosConvoy();
+    if (!modoVia.abierto) return;
+    pantallaConvoy.mostrarHoja(lista, def, pantallaConvoy.elegidasAhora);
+    pantallaConvoy.hoja.querySelector<HTMLElement>('button')?.focus();
+  }
+
+  if (convoyEjemplo > 0) {
+    // `?convoy=N`: N vagones del contrato ya elegidos (sin abrir la hoja), para probar el convoy con una dirección.
+    const elegidas = Array.from({ length: Math.min(convoyEjemplo, 8) }, (_, i) => ({ id: i === 0 ? 'plano-vagon' : `plano-vagon-${i + 1}`, plano: 'plano-vagon' }));
+    void cargarPlanosConvoy().then((lista) => {
+      pantallaConvoy.cargarFilas(lista, def, elegidas);
+      refrescarStatsTren();
+    });
+  }
+
+  /** El convoy de la prueba: la creación del taller adelante y las elegidas detrás, en fila desde la aparición proyectada a la vía. null sin nada elegido. */
+  function convoyDePrueba(esc: EscenarioMundo, g: GrafoVehiculo): ConvoyEnVia | null {
+    const elegidas = pantallaConvoy.elegidasAhora.filter((e) => planosConvoy.has(e.plano));
+    if (!esc.via || elegidas.length === 0) return null;
+    const prep = prepararVia(esc.via);
+    const caja = cajaVehiculo(g, def);
+    const taller: CreacionElegida = { id: 'mi-creacion', plano: null, atrasM: caja.isEmpty() ? 0 : Math.max(0, -caja.min.z), adelanteM: caja.isEmpty() ? 0 : Math.max(0, caja.max.z) };
+    const filas: CreacionElegida[] = [taller];
+    for (const e of elegidas) {
+      const f = filaDePlano(planosConvoy.get(e.plano)!, def);
+      if (f.motivo) continue;
+      filas.push({ id: e.id, plano: e.plano, atrasM: f.atrasM, adelanteM: f.adelanteM });
+    }
+    if (filas.length < 2) return null;
+    const ap = esc.apariciones[0] ?? { posicion: [0, 0, 0] as [number, number, number], rumboGrados: 0 };
+    // El tren entero tiene que caber detrás de la primera: se pide el inicio con el largo de todo el convoy hacia atrás.
+    const largoAtras = filas.reduce((s, f, i) => s + (i === 0 ? f.atrasM : f.adelanteM + f.atrasM + 0.15), 0);
+    const inicio = posicionInicial(prep, { cerca: ap.posicion, rumboGrados: ap.rumboGrados }, largoAtras, taller.adelanteM);
+    return inicio ? convoyEnFila(prep, inicio, filas) : null;
+  }
+
+  function entrarVia(): void {
+    if (modoVia.abierto) return;
+    if (prueba) volverAlTaller();
+    taller.elegir(null);
+    taller.activar(false);
+    entrada.fijarModoVia(true);
+    camaraUI.mostrar(true);
+    modoVia.abrir();
+    refrescarStatsTren();
+  }
+
+  function salirVia(): void {
+    if (!modoVia.abierto) return;
+    pantallaConvoy.esconderHoja();
+    modoVia.cerrar();
+    entrada.fijarModoVia(false);
+    taller.activar(true);
+    taller.refrescar();
+    ui.fijarModo('taller');
+    modoViaUI.fijarModoJuego('taller');
+    escena.centrarOrbita(modelo.grafo, def);
+  }
+
+  function probarEnVia(): void {
+    salirVia();
+    entrarPrueba();
+  }
+
+  /**
+   * D-78: cuántos mecanismos quedan rígidos en esta prueba porque «Mecanismos en vivo» está apagado. La prueba dice si quedó alguno
+   * (`SesionPrueba.mecanismosQuedanRigidos`, BL-T8-VIA); la cuenta descuenta las rótulas entre partes con ruedas propias (los vagones), que se simulan siempre.
+   */
+  /** Cuántos cuerpos con ruedas de tren tiene la creación en la prueba (los que une una rótula se mueven aparte: el tren de 3 cuerpos da 3). */
+  function cuerposDeTren(sesion: SesionPrueba, g: GrafoVehiculo): number {
+    // Cada rueda es un rayo con su propio id: cuenta el cuerpo de la pieza a la que va unida con bisagra.
+    const ruedas = new Set(g.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda-tren').map((p) => p.uid));
+    const apoyos = g.uniones.filter((u) => u.tipo === 'bisagra' && (ruedas.has(u.a.pieza) !== ruedas.has(u.b.pieza))).map((u) => (ruedas.has(u.a.pieza) ? u.b.pieza : u.a.pieza));
+    const ids = new Set(apoyos.map((uid) => sesion.sim.cuerpoDe(uid)).filter((x) => x !== undefined));
+    return Math.max(1, ids.size);
+  }
+
+  function mecanismosRigidos(sesion: SesionPrueba, g: GrafoVehiculo): number {
+    if (!sesion.mecanismosQuedanRigidos) return 0;
+    const vivas = rotulasEntreRuedas(g, def);
+    return Math.max(1, g.uniones.filter((u) => esUnionDeMecanismo(u) && !vivas.has(u.uid)).length);
+  }
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
   // F6: `?ejemplo=primer-reloj` abre «Mi primer reloj» (escape + engranajes) del mismo modo.
@@ -209,6 +389,9 @@ async function arrancar(): Promise<void> {
     [ID_EJEMPLO_RELOJ]: () => primerReloj(def),
     [ID_EJEMPLO_MOTOR_BANCO]: () => motorEnBanco(),
     [ID_EJEMPLO_MOTOR]: () => primerMotor(),
+    // F8 (cierre de la tanda 3): `?ejemplo=locomotora` y `?ejemplo=tren` abren los trenes del contrato; con `&via=ovalo` se prueban en la vía.
+    locomotora: () => structuredClone(LOCOMOTORA_EJEMPLO),
+    tren: () => structuredClone(TREN_ROTULA_EJEMPLO),
     // F7 (BL-T7-CAPAS): `?ejemplo=capas-carro`, `capas-avion`, `capas-red` (y sus variantes) abren el vehículo de ejemplo del contrato con sus datos de capa.
     ...Object.fromEntries(Object.entries(EJEMPLOS_CAPAS).map(([id, j]) => [id, j.grafo])),
   };
@@ -226,6 +409,7 @@ async function arrancar(): Promise<void> {
   }
   ui.habilitarDeshacer(false, false);
   ui.fijarModo('taller');
+  modoViaUI.fijarModoJuego('taller');
 
   // — desafios — y — primeros-pasos —: huecos reservados para sus bloques.
   registrarDesafios();
@@ -237,6 +421,13 @@ async function arrancar(): Promise<void> {
 
   function entrarPrueba(): void {
     const g = modelo.grafo;
+    // F8 (`ModoVia.md`, V1): «Probar ▶» con un tren y sin vía abre el modo «Vía» vacío.
+    if (editorVia.via.tramos.length === 0 && g.piezas.some((p) => p.tipo === 'rueda-tren' || def(p.tipo)?.categoria === 'rueda-tren')) {
+      entrarVia();
+      ui.aviso('Tu tren necesita vía: arma una con Recto, Curva o Pendiente y toca «Probar en la vía».');
+      return;
+    }
+    let escenario = escenarioDePrueba();
     const ok = puedeManejarse(g, def, escenario);
     if (!ok.ok) {
       ui.aviso(ok.motivo, 'mal');
@@ -246,7 +437,24 @@ async function arrancar(): Promise<void> {
     // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
     entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));
     // BL-MEC: «Mecanismos en vivo» (ajuste de rendimiento) mueve los mecanismos armados también fuera del banco.
-    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), { mecanismosEnVivo: mecanismosEnVivo() });
+    // F8 (cierre de la tanda 3): la vía del modo «Vía» va a la prueba por `opciones.via`; la prueba la copia (D-11) y pone el tren sobre ella.
+    // F8 (cierre de la tanda 4): con vagones elegidos en «Poner en la vía», el escenario lleva el convoy y la prueba lee sus planos (copias, D-11).
+    const convoy = convoyDePrueba(escenario, g);
+    if (pantallaConvoy.elegidasAhora.length > 0 && escenario.via && !convoy) ui.aviso('Los vagones elegidos no caben en esta vía: pruebas tu creación sola.', 'mal');
+    if (convoy) escenario = { ...escenario, convoy };
+    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), {
+      mecanismosEnVivo: mecanismosEnVivo(),
+      ...(escenario.via ? { via: escenario.via } : {}),
+      planos: (id) => planosConvoy.get(id)?.vehiculo.grafo ?? null,
+    });
+    if (convoy && prueba.convoy) {
+      pantallaConvoy.empezarPrueba(convoy, prueba.convoy);
+      dibujoEnganches = new DibujoEnganches(escena.scene);
+    } else {
+      if (prueba.erroresConvoy.length > 0) ui.aviso(`El tren no se armó (${prueba.erroresConvoy[0]}): pruebas tu creación sola.`, 'mal');
+      // BL-T8-CIERRE (BL-F8-VIVO 3): en la vía, la placa sale también con la creación sola (y sus cuerpos, si lleva rótulas: `TrenEnVia.md` T4).
+      if (escenario.via) pantallaConvoy.mostrarPlaca(textoPlacaTren([{ masaKg: masaGrafoKg(g, def) }], cuerposDeTren(prueba, g)));
+    }
     pruebaGrafo = g;
     pruebaHoja = calcularHojaCarro(g, def);
     reiniciarDiagnosticoDePrueba(g);
@@ -258,6 +466,8 @@ async function arrancar(): Promise<void> {
     vuelo ??= crearSeguidorAvisos(g, def);
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
+    modoViaUI.fijarModoJuego('manejo');
+    modoViaUI.mostrarAvisoRigidos(mecanismosRigidos(prueba, g));
     camaraUI.mostrar(false);
     capas?.fijarModo('manejo');
     // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
@@ -270,6 +480,9 @@ async function arrancar(): Promise<void> {
   function volverAlTaller(): void {
     if (!prueba) return;
     prueba.salir();
+    pantallaConvoy.salirPrueba();
+    dibujoEnganches?.quitar();
+    dibujoEnganches = null;
     panelBanco.actualizar(null);
     entrada.fijarEje('aceleradorBanco', 0, 'ninguna');
     if (pruebaGrafo) reiniciarDiagnosticoDePrueba(pruebaGrafo);
@@ -282,6 +495,7 @@ async function arrancar(): Promise<void> {
     tactil.mostrar(false);
     escena.fijarCielo(escenario.franjasAltitud[0]!.colorCielo);
     ui.fijarModo('taller');
+    modoViaUI.fijarModoJuego('taller');
     camaraUI.mostrar(true);
     capas?.fijarModo('taller');
     taller.activar(true);
@@ -353,6 +567,16 @@ async function arrancar(): Promise<void> {
       aceleradorBanco = a.ejes.aceleradorBanco;
       // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
       if (prueba && pruebaGrafo && a.pulsados.reiniciar) reiniciarDiagnosticoDePrueba(pruebaGrafo);
+      // F8: V (o el botón Vía) abre o cierra el modo «Vía», también desde la prueba.
+      if (a.pulsados.modoVia) {
+        if (modoVia.abierto) salirVia();
+        else entrarVia();
+        return;
+      }
+      if (modoVia.abierto) {
+        modoVia.procesar(a, dt);
+        return;
+      }
       capas?.procesar(a);
       if (prueba) prueba.fijarAcciones(a);
       else taller.procesar(a, dt);
@@ -362,12 +586,15 @@ async function arrancar(): Promise<void> {
       const ahora = performance.now();
       medidor.marcar(ahora);
       prueba?.dibujar(alfa, dt);
+      if (prueba && dibujoEnganches) dibujoEnganches.actualizar(prueba.sim.puntosEnganches());
       capas?.actualizar(ahora);
+      modoVia.cuadro();
       escena.dibujar();
       if (prueba && ahora - ultimoHud > 100) {
         ultimoHud = ahora;
         ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
+        if (prueba.convoy) pantallaConvoy.actualizar(prueba.telemetria.enganches ?? []);
         if (escenario.banco) {
           const b = prueba.banco;
           const mb = prueba.motorBanco;
@@ -401,7 +628,9 @@ async function arrancar(): Promise<void> {
     /** El estado de entrada, para que las pruebas pulsen botones de grupo (`botonTactil('grupoN', true)`). */
     entrada,
     estado: () => ({
-      modo: prueba ? 'manejo' : 'taller',
+      modo: modoVia.abierto ? 'via' : prueba ? 'manejo' : 'taller',
+      /** F8: la vía del modo «Vía» (la que va a la prueba), su estado en pantalla, sus fallos y si está cerrada. */
+      via: { via: editorVia.via, estado: editorVia.estado, fallos: editorVia.fallos, cerrada: editorVia.cerrada, libres: editorVia.libres.length, herramienta: editorVia.herramienta },
       grafo: modelo.grafo,
       hoja: calcularHojaCarro(modelo.grafo, def),
       telemetria: prueba?.telemetria ?? null,
@@ -412,6 +641,10 @@ async function arrancar(): Promise<void> {
       diagnostico,
       /** El estado de la lógica en el último paso (reglas, lecturas, mandos y modo), o `null` sin lógica o en el taller. */
       logica: prueba?.estadoLogica ?? null,
+      /** F8 (cierre de la tanda 4): el convoy de la prueba (creaciones y enganches) y lo elegido en «Poner en la vía». */
+      convoy: prueba?.convoy ?? null,
+      erroresConvoy: prueba?.erroresConvoy ?? [],
+      elegidasConvoy: pantallaConvoy.elegidasAhora,
     }),
     /** Dónde está en pantalla un punto de unión (o el centro de una pieza si no se da punto). */
     enPantalla: (uid: string, punto?: string) => {
@@ -425,6 +658,20 @@ async function arrancar(): Promise<void> {
       return escena.aPantalla(pt.posicion.clone().addScaledVector(pt.normal, -0.02));
     },
     escena,
+    /** F8: el modo «Vía» para las pruebas: dónde queda en pantalla un punto del mundo o un extremo libre, y la vía guardada ya leída. */
+    via: {
+      aPantalla: (p: [number, number, number]) => escena.aPantalla(p),
+      extremosEnPantalla: () => editorVia.libres.map((e) => ({ tramo: e.tramo, lado: e.lado, posicion: e.posicion, ...escena.aPantalla(e.posicion) })),
+      cargada: () => viaCargada,
+      guardarYa: async () => {
+        if (temporizadorVia) clearTimeout(temporizadorVia);
+        temporizadorVia = null;
+        await almacenVias?.guardar(idVia, editorVia.via);
+      },
+      triangulos: () => dibujoVia.triangulos,
+      /** Un toque en el suelo en ese punto del mundo (como un dedo: apunta o marca, sin colocar). */
+      tocarSuelo: (p: [number, number, number]) => modoVia.tocar(p, true),
+    },
     /** F7: las capas de análisis (encendidas, túnel, objetos en la escena, piezas pintadas, etiquetas y los datos que se dibujan). */
     capas: () => capas?.resumen() ?? null,
   };
