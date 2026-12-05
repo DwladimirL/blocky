@@ -102,7 +102,7 @@ export interface EmpujeCombustion {
 export interface LecturaMotorArmado {
   uid: Uid;
   rpm: number;
-  /** Par medio de la combustión sobre el cigüeñal en este paso, en N·m (sin el arranque). */
+  /** Par medio de la combustión sobre el cigüeñal en los últimos ≈ 0,5 s (`TAU_PAR_LEIDO_S`), en N·m (sin el arranque). */
   parNm: number;
   potenciaKW: number;
   /** true mientras el motor de arranque empuja. */
@@ -135,7 +135,15 @@ interface MotorFisico {
   tanques: Uid[];
   /** Ángulo acumulado del cigüeñal del primer cilindro, en grados (sin dar la vuelta a 360). */
   angulo: number | null;
+  /** Par medio de la combustión de los últimos ≈ `TAU_PAR_LEIDO_S`, en N·m (lo que lee el banco). */
+  parLeido: number;
 }
+
+/**
+ * Constante de tiempo del par que lee el banco, en s (BL-T6-CIERRE, BL-F6-VIVO hallazgo 3). Cerca del tope de rpm del banco el motor enciende a ratos:
+ * el par de un solo paso salta entre 0 y el de la curva y el HUD mostraba 0,0 N·m girando. El banco lee la media de los últimos ≈ 0,5 s, como un dinamómetro.
+ */
+export const TAU_PAR_LEIDO_S = 0.5;
 
 /**
  * La combustión de los motores armados de un vehículo. `activa` es false fuera del banco sin «Mecanismos en vivo» (D-47): ahí el mecanismo es rígido y el
@@ -178,7 +186,7 @@ export class CombustionArmada {
       });
       const tanques = [...new Set(m.cilindros.flatMap((c) => tanquesCableados(grafo, esTanque, c.cilindro)))];
       for (const t of tanques) if (!this.litros.has(t)) this.litros.set(t, def(grafo.piezas.find((p) => p.uid === t)!.tipo)?.combustible?.capacidadL ?? 0);
-      this.motores.push({ motor: m, res, n, cilindros, tanques, angulo: null });
+      this.motores.push({ motor: m, res, n, cilindros, tanques, angulo: null, parLeido: 0 });
     }
   }
 
@@ -219,6 +227,7 @@ export class CombustionArmada {
       const rpmCorte = Math.min(m.res.rpmMax, this.opciones.rpmTope ?? RPM_TOPE_BANCO_ARMADO);
       const enciende = pedido > 0 && conCombustible && rpm < rpmCorte;
       const parMedio = enciende ? parCurvaNm(m.res, Math.abs(rpm)) * pedido : 0;
+      m.parLeido += (parMedio - m.parLeido) * Math.min(1, dtS / TAU_PAR_LEIDO_S);
       const arranque = pedido > 0 && conCombustible && rpm < RPM_ARRANQUE;
       const resuelto = (Math.abs(omega) * dtS * 180) / Math.PI <= GRADOS_POR_PASO_RESUELTO;
       if (parMedio > 0 && resuelto) {
@@ -252,8 +261,8 @@ export class CombustionArmada {
       this.ultimas.push({
         uid: c0.cilindro,
         rpm: Math.abs(rpm),
-        parNm: parMedio,
-        potenciaKW: (parMedio * Math.abs(omega)) / 1000,
+        parNm: m.parLeido,
+        potenciaKW: (m.parLeido * Math.abs(omega)) / 1000,
         arranque,
         litros: m.tanques.reduce((s, t) => s + (this.litros.get(t) ?? 0), 0),
         cicloGrados: mod(m.angulo, 720),

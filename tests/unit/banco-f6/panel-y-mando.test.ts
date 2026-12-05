@@ -142,6 +142,12 @@ describe('hoja del banco (estadoPanelBanco)', () => {
     expect(d.aviso!.titulo).toBe('Sin combustible');
     const parado = estadoPanelBanco({ telemetria, motor: { ...motor, acelerador: 1, freno: { freno: 'mano', cargaManoNm: 300, barrido: null } }, tiempoS: 0 })!.dino!;
     expect(parado.aviso).toMatchObject({ clase: 'worse', titulo: 'El motor se paró' });
+    // BL-T6-CIERRE: con el acelerador al 60 %, el par que se compara es el 60 % del de la curva, y lo dice.
+    const parBajo = estadoPanelBanco({ telemetria, motor: { ...motor, acelerador: 1, freno: { freno: 'mano', cargaManoNm: 300, barrido: null } }, tiempoS: 0 })!.dino!.aviso!.detalle;
+    const parcial = estadoPanelBanco({ telemetria, motor: { ...motor, acelerador: 0.6, freno: { freno: 'mano', cargaManoNm: 105, barrido: null } }, tiempoS: 0 })!.dino!.aviso!.detalle;
+    const n = (t: string) => Number(/\(([\d.]+) N·m/.exec(t)![1]!.replace('.', ''));
+    expect(parcial).toMatch(/con el acelerador al 60 %/);
+    expect(n(parcial)).toBe(Math.round(n(parBajo) * 0.6));
   });
 
   it('la línea de la pausa sale de posesMotor (BM4)', () => {

@@ -54,7 +54,7 @@ body[data-clase="CV"] .bl-curva svg, body[data-clase="CH"] .bl-curva svg { heigh
 .bl-curva__ley { margin: 0; font-size: 11px; display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .bl-curva__ley-par { color: var(--curva-par); font-weight: 700; }
 .bl-curva__ley-pot { color: var(--curva-potencia); font-weight: 700; }
-.bl-curva__ley-antes { color: var(--curva-antes); }
+.bl-curva__ley-antes { color: var(--ink-muted); } /* BL-T6-CIERRE: texto en un color de texto (curva-antes daba 4,11:1 a 11 px); la línea de la curva sigue en curva-antes. */
 .bl-curva__ley-medido { color: var(--ink); }
 
 /* Distribución: tableta y laptop, tarjeta a la derecha; teléfono horizontal, panel lateral; teléfono vertical, hoja abajo de hasta 45 %. */
@@ -62,3 +62,10 @@ body[data-clase="CH"] .bl-banco6 { width: var(--d-panel-lateral, 288px); top: ca
 body[data-clase="CV"] .bl-banco6 { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 45%; border-radius: var(--radius-m) var(--radius-m) 0 0; padding-bottom: calc(var(--space-2) + var(--sa-b, 0px)); }
 body[data-clase="CV"] .bl-banco6__mueve, body[data-clase="CV"] .bl-banco6__teclas { display: none; }
 body[data-clase="CV"] .bl-banco6__aviso { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* BL-T6-CIERRE (BL-F6-VIVO 1): en CV la escena pide ≥ 55 % (BancoMotor.md). Sección y Vista comparten una fila (sin rótulo; el de cada botón basta). */
+body[data-clase="CV"] .bl-banco6__motor { flex-direction: row; flex-wrap: wrap; }
+body[data-clase="CV"] .bl-banco6__motor > * { flex: 1 1 100%; min-width: 0; }
+body[data-clase="CV"] .bl-banco6__motor > [data-fila="seccion"], body[data-clase="CV"] .bl-banco6__motor > [data-fila="vista"] { flex: 1 1 0; flex-wrap: nowrap; }
+body[data-clase="CV"] .bl-banco6__motor > [data-fila] .bl-banco6__etq { display: none; }
+body[data-clase="CV"] .bl-banco6__motor > [data-fila] .bl-banco6__op { padding: 0 var(--space-1); font-size: 12px; line-height: 14px; }

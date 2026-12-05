@@ -84,7 +84,8 @@ export function estadoPanelBanco(d: DatosBanco): EstadoPanelBanco | null {
       aviso = {
         clase: 'worse',
         titulo: 'El motor se paró',
-        detalle: `La carga de ${miles(m.freno.cargaManoNm)} N·m pasa su par${parBajo ? ` a ${miles(parBajo.rpm)} rpm (${miles(parBajo.parNm)} N·m)` : ''}. Baja la carga o usa el barrido.`,
+        // BL-T6-CIERRE (BL-F6-VIVO hallazgo 9): el par que se compara es el del acelerador de ahora (con 60 % decía «105 N·m pasa su par (133 N·m)»).
+        detalle: `La carga de ${miles(m.freno.cargaManoNm)} N·m pasa su par${parBajo ? ` a ${miles(parBajo.rpm)} rpm (${miles(Math.round(parBajo.parNm * m.acelerador))} N·m${m.acelerador < 1 ? ` con el acelerador al ${Math.round(m.acelerador * 100)} %` : ''})` : ''}. Baja la carga, sube el acelerador o usa el barrido.`,
       };
     const b = m.freno.barrido;
     e.dino = {

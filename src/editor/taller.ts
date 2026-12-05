@@ -152,6 +152,8 @@ export class Taller {
   private pestanaMotor: 'cilindros' | 'por-dentro' = 'cilindros';
   private previaMecanica: CambioMecanica | null = null;
   private recorteMecanica: string | null = null;
+  /** Lo recortado al abrir el último plano, por pieza (se olvida al mover una barra de esa pieza). */
+  private recortesAlCargar = new Map<Uid, string>();
   /** El material que el cursor o el foco están mirando, y el que un dedo tocó una vez (espera confirmación). */
   private materialMirado: MaterialElegido | null = null;
   private materialPendiente: MaterialElegido | null = null;
@@ -374,8 +376,10 @@ export class Taller {
   }
 
   /** Se cargó otro plano: el editor de lógica tira el borrador del vehículo anterior y vuelve a Botones. */
-  alCargarPlano(): void {
+  /** `recortes`: por pieza, lo que se recortó de su mecánica al abrir el plano (criterio 4 de F6); «Por dentro» lo avisa al abrir esa pieza. */
+  alCargarPlano(recortes: ReadonlyMap<Uid, string> = new Map()): void {
     this.editorLogica.alCargarPlano();
+    this.recortesAlCargar = new Map(recortes);
   }
 
   activar(si: boolean): void {
@@ -1434,7 +1438,7 @@ export class Taller {
           datos,
           rangos: Object.fromEntries(BARRAS_MECANICA.map((b) => [b, rangoDeBarra(b, actual)])) as Record<BarraMecanica, ReturnType<typeof rangoDeBarra>>,
           previa: this.previaMecanica !== null,
-          recortado: this.previaMecanica?.recortado ?? this.recorteMecanica,
+          recortado: this.previaMecanica?.recortado ?? this.recorteMecanica ?? this.recortesAlCargar.get(e.p.uid) ?? null,
           colorEscena: nivel === 'fuerte' ? 'En rojo en la escena: detona fuerte.' : nivel === 'leve' ? 'En amarillo en la escena: detona un poco.' : 'Con su color de siempre en la escena.',
         };
       }
@@ -1604,6 +1608,7 @@ export class Taller {
     if (!e?.d || tipoDeAjuste(e.d) !== 'motor') return this.sincronizarPanel();
     const c = cambiarMecanica(configuracionDe(e.d, e.p), barra, valor);
     this.recorteMecanica = c.recortado ?? null;
+    this.recortesAlCargar.delete(e.p.uid);
     if (JSON.stringify(c.config.mecanica) === JSON.stringify(configuracionDe(e.d, e.p).mecanica)) {
       if (c.recortado) this.oyentes.alAviso(c.recortado);
       return this.sincronizarPanel();
@@ -2392,6 +2397,8 @@ export class Taller {
     const conHuecos = p.faltantes.length > 0;
     this.montando = null;
     this.mostrarMontaje();
+    // BL-T6-CIERRE (BL-F6-VIVO hallazgo 12): montado el ensamble, la paleta vuelve a «Piezas» (seguir armando); «Ensambles» está a un toque para montar otro.
+    this.paletaEns?.elegirPestana('piezas');
     this.modelo.aplicarCambio(p.fantasma);
     this.seleccion = p.piezas.filter((u) => this.modelo.vista.piezas.some((x) => x.uid === u));
     void this.refrescarPaletaEnsambles();

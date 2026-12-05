@@ -44,6 +44,9 @@ async function montar(page) {
     const avisos = [];
     const hojaG = new ui.HojaGuardarEnsamble(raiz, { cambiarNombre() {}, guardar() {}, reemplazar() {}, cancelar() {}, quitarPunto() {}, sumarPunto() {}, terminarPunto() {} });
     const hojaM = new ui.HojaMontarEnsamble(raiz, { girar() {}, montar() {}, cancelar() {}, quitarHueco() {} });
+    // El taller ya engancha sus pestañas «Piezas · Ensambles» en la paleta (BL-T6-T2-CIERRE): se quitan antes de montar las de la prueba, para no tener dos
+    // (con las dos, las de la prueba quedaban corridas fuera de la tira en el teléfono vertical: la falla EM3/EM5 de BL-F6-VIVO era de la prueba, no de la app).
+    for (const v of document.querySelectorAll('.bl-paleta > .bl-ens-pestanas, .bl-paleta > .bl-ens-lista')) v.remove();
     const paleta = new ui.PaletaEnsambles(document.querySelector('.bl-paleta'), { cambiarPestana() {}, elegir() {}, abrirBiblioteca() {} });
     const modal = document.querySelector('[data-prueba="modal-planos"]');
     const caja = modal.querySelector('.bl-modal__caja');

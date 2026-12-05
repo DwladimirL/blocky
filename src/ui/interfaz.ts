@@ -4,7 +4,7 @@ import type { DefinicionPieza } from '../contratos/catalogo';
 import type { ResumenPlano } from '../contratos/planos';
 import type { Cifra, HojaStats } from '../contratos/stats';
 import type { Herramienta, VistaPrevia } from '../editor/taller';
-import { htmlCifra } from './cifras';
+import { htmlCifra, htmlMotivoComun, motivosComunes } from './cifras';
 import { clavesDelPanel } from './claves-panel';
 import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano';
 import { vigilarPaleta } from './paleta-mas';
@@ -444,7 +444,8 @@ export class Interfaz {
    * el tiempo de empuje y el empuje/peso, que ya no dicen nada.
    */
   mostrarHUD(cifras: Cifra[]): void {
-    el(this.hud, '.bl-hud__cifras').innerHTML = sinRepetirVuelo(sinCifrasMuertas(cifras), this.vueloCompleto).map((c) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra', nombreCorto: true })).join('');
+    const { cifras: sinRepetir, lineas } = motivosComunes(sinRepetirVuelo(sinCifrasMuertas(cifras), this.vueloCompleto));
+    el(this.hud, '.bl-hud__cifras').innerHTML = sinRepetir.map((c) => htmlCifra(c, { conDetalle: false, clase: 'bl-hud__cifra', nombreCorto: true })).join('') + lineas.map(htmlMotivoComun).join('');
   }
 
   /**
