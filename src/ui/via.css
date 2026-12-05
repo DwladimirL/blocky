@@ -65,3 +65,26 @@ body[data-clase="CV"] .bl-hoja--via .bl-vista__cuerpo th, body[data-clase="CV"] 
 
 /* CV: con la hoja de colocar o de quitar abierta, los stats de la vía se esconden (como los del taller con «Forma»): la hoja usa toda la altura que le toca. */
 body[data-clase="CV"][data-modo="via"] .bl-hojas:has(> .bl-hoja--via:not([hidden])) > .bl-stats--via { display: none; }
+
+/* F8 tanda 4 (BL-T8-TRAZO, `ModoVia.md` V4 y V5): los puntos del trazo libre, discos `--joint-free` de 14 px con su número; el elegido con anillo
+   discontinuo `--world-outline`; el siguiente, fantasma `--ghost-valid`. La zona de toque (44 px) la mide `ModoVia` por distancia, no el disco. */
+.bl-via-puntos { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: var(--z-hud); }
+.bl-via-puntos[hidden] { display: none; }
+.bl-via-punto {
+  position: absolute; left: 0; top: 0; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box;
+  background: var(--joint-free); border: 2px solid var(--world-outline);
+}
+.bl-via-punto__numero {
+  position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -2px); padding: 0 4px; border-radius: 999px;
+  font-family: var(--font-data); font-weight: 700; font-size: 11px; line-height: 15px; background: var(--surface-raised); color: var(--ink); border: 1px solid var(--world-outline);
+}
+.bl-via-punto--otro { opacity: 0.7; }
+.bl-via-punto--elegido { outline: 2px dashed var(--world-outline); outline-offset: 3px; }
+.bl-via-punto--fantasma { background: var(--ghost-valid); opacity: 0.8; border-style: dashed; }
+.bl-herramienta--trazo[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-via-trazo-cifras { margin: var(--space-1) 0; }
+.bl-via-trazo-cifras .bl-peor .bl-cifra__valor, .bl-via-trazo-cifras .bl-peor { color: var(--worse); }
+.bl-via-punto-elegido .bl-via-paso__valor { min-width: 5ch; }
+/* Las cuatro cifras del trazo en dos columnas: la hoja no crece hasta tapar la escena (cada una conserva su unidad y qué la mueve). */
+.bl-via-trazo-cifras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-3); }
+.bl-via-trazo-cifras .bl-cifra__mueve { font-size: 11px; }

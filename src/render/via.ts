@@ -124,7 +124,9 @@ export class DibujoVia {
   private fantasma = new Group();
   private extremos = new Group();
   private quitar = new Group();
-  private mat: Record<'balasto' | 'durmientes' | 'rieles' | 'noGuia' | 'fantasma' | 'quitar' | 'extremo' | 'borde', Material>;
+  /** F8 tanda 4: los segmentos de un trazo libre que no guían, con una franja `--via-no-guia` bajo la vía. */
+  private segmentos = new Group();
+  private mat: Record<'balasto' | 'durmientes' | 'rieles' | 'noGuia' | 'fantasma' | 'quitar' | 'extremo' | 'borde' | 'segmento', Material>;
   private caja = new Box3();
   /** Cuántos triángulos tiene la vía dibujada (las pruebas y el medidor lo leen). */
   triangulos = 0;
@@ -140,10 +142,11 @@ export class DibujoVia {
       quitar: new MeshBasicMaterial({ color: new Color(token('--worse', '#b3261e')), side: DoubleSide }),
       extremo: new MeshBasicMaterial({ color: new Color(token('--joint-free', '#f2b705')), side: DoubleSide }),
       borde: new MeshBasicMaterial({ color: new Color(token('--world-outline', '#1a2026')), side: DoubleSide }),
+      segmento: new MeshBasicMaterial({ color: new Color(token('--via-no-guia', '#f08a24')), side: DoubleSide, transparent: true, opacity: 0.75 }),
     };
     // El fantasma va encima de todo: siempre se ve aunque cruce otro tramo.
     this.fantasma.renderOrder = 2;
-    this.grupo.add(this.via, this.quitar, this.fantasma, this.extremos);
+    this.grupo.add(this.via, this.quitar, this.segmentos, this.fantasma, this.extremos);
     this.grupo.name = 'via';
     scene.add(this.grupo);
   }
@@ -208,8 +211,17 @@ export class DibujoVia {
     this.quitar.add(new Mesh(geometria(pos), this.mat.quitar));
   }
 
+  /** Los segmentos de un trazo que no guían (`ModoVia.md` V5): una franja `--via-no-guia` más ancha que el balasto, de `desdeM` a `hastaM` sobre el tramo. */
+  marcarSegmentos(rangos: readonly { tramo: TramoVia; desdeM: number; hastaM: number }[]): void {
+    this.vaciar(this.segmentos);
+    const pos: number[] = [];
+    for (const r of rangos) cinta(pos, muestras(r.tramo).filter((m) => m.s >= r.desdeM - DIBUJO_VIA.pasoM && m.s <= r.hastaM + DIBUJO_VIA.pasoM), 0, DIBUJO_VIA.anchoBalastoM + 0.5, DIBUJO_VIA.altoBalastoM + 0.01, false);
+    if (pos.length) this.segmentos.add(new Mesh(geometria(pos), this.mat.segmento));
+  }
+
   /** Lo del editor (fantasma, extremos, marca) solo se ve en el modo «Vía»; la vía, siempre que haya. */
   mostrarEditor(si: boolean): void {
+    this.segmentos.visible = si;
     this.fantasma.visible = si;
     this.extremos.visible = si;
     this.quitar.visible = si;
