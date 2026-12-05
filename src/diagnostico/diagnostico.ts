@@ -16,7 +16,7 @@ import type { EstadoActuador, Telemetria } from '../contratos/fisica';
 import type { HojaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { calcularTren, planTren } from '../fisica/tren-motriz';
-import { parametrosDeRueda } from '../fisica/ruedas';
+import { esCategoriaRueda, parametrosDeRueda } from '../fisica/ruedas';
 import { motoresConCombustible } from '../stats/tren';
 import type { BuscarDef } from '../vehiculo/geometria';
 import type { DatosCuesta } from './falta-fuerza';
@@ -116,7 +116,8 @@ function parElectricoNm(hoja: Pick<HojaStats, 'potencia'>, grafo: GrafoVehiculo,
  */
 export function datosDeCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats): DatosCuesta {
   const base = datosCuesta(grafo, def, hoja);
-  const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
+  // F8: las ruedas de tren también cuentan (BL-T8-VIA pidió `esCategoriaRueda`).
+  const ruedas = grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria));
   if (base.parRuedaNm !== null && base.radioM !== null) return base;
   const radios = ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.radioM ?? 0).filter((r) => r > 0);
   const par = base.parRuedaNm ?? parElectricoNm(hoja, grafo, def);

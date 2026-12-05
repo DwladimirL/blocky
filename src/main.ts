@@ -40,13 +40,13 @@ import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
 import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from './contratos/vistas';
 import type { EscenarioMundo } from './contratos/mundo';
 import { validarVia, type Via } from './contratos/rieles';
-import { OVALO_EJEMPLO } from './contratos/ejemplos/rieles';
+import { LOCOMOTORA_EJEMPLO, OVALO_EJEMPLO, TREN_ROTULA_EJEMPLO } from './contratos/ejemplos/rieles';
 import { EditorVia } from './rieles/editor-via';
 import { AlmacenVias, idViaDeEscenario } from './rieles/almacen';
 import { DibujoVia } from './render/via';
 import { ModoViaUI } from './ui/modo-via';
 import { ModoVia } from './editor/modo-via';
-import { esUnionDeMecanismo } from './fisica/simulacion';
+import { esUnionDeMecanismo, rotulasEntreRuedas } from './fisica/simulacion';
 
 async function arrancar(): Promise<void> {
   const raiz = document.getElementById('bl-app')!;
@@ -283,16 +283,13 @@ async function arrancar(): Promise<void> {
   }
 
   /**
-   * D-78: cuántos mecanismos quedan rígidos en esta prueba porque «Mecanismos en vivo» está apagado. Lee el dato que expone la prueba (BL-T8-VIA:
-   * `mecanismosQuedanRigidos`, número o sí/no); mientras no esté, lo estima del grafo con la regla de hoy (`esUnionDeMecanismo` fuera del banco).
-   * TODO(cierre BL-T8): si BL-T8-VIA expone el dato con otro nombre, cambiar esta línea; el estimado no descuenta la rótula entre partes con ruedas propias de D-78.
+   * D-78: cuántos mecanismos quedan rígidos en esta prueba porque «Mecanismos en vivo» está apagado. La prueba dice si quedó alguno
+   * (`SesionPrueba.mecanismosQuedanRigidos`, BL-T8-VIA); la cuenta descuenta las rótulas entre partes con ruedas propias (los vagones), que se simulan siempre.
    */
-  function mecanismosRigidos(sesion: SesionPrueba, g: GrafoVehiculo, esc: EscenarioMundo): number {
-    const dato = (sesion as unknown as { mecanismosQuedanRigidos?: boolean | number }).mecanismosQuedanRigidos;
-    const enGrafo = () => g.uniones.filter((u) => esUnionDeMecanismo(u)).length;
-    if (typeof dato === 'number') return dato;
-    if (typeof dato === 'boolean') return dato ? Math.max(1, enGrafo()) : 0;
-    return esc.banco || mecanismosEnVivo() ? 0 : enGrafo();
+  function mecanismosRigidos(sesion: SesionPrueba, g: GrafoVehiculo): number {
+    if (!sesion.mecanismosQuedanRigidos) return 0;
+    const vivas = rotulasEntreRuedas(g, def);
+    return Math.max(1, g.uniones.filter((u) => esUnionDeMecanismo(u) && !vivas.has(u.uid)).length);
   }
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
@@ -305,6 +302,9 @@ async function arrancar(): Promise<void> {
     [ID_EJEMPLO_RELOJ]: () => primerReloj(def),
     [ID_EJEMPLO_MOTOR_BANCO]: () => motorEnBanco(),
     [ID_EJEMPLO_MOTOR]: () => primerMotor(),
+    // F8 (cierre de la tanda 3): `?ejemplo=locomotora` y `?ejemplo=tren` abren los trenes del contrato; con `&via=ovalo` se prueban en la vía.
+    locomotora: () => structuredClone(LOCOMOTORA_EJEMPLO),
+    tren: () => structuredClone(TREN_ROTULA_EJEMPLO),
     // F7 (BL-T7-CAPAS): `?ejemplo=capas-carro`, `capas-avion`, `capas-red` (y sus variantes) abren el vehículo de ejemplo del contrato con sus datos de capa.
     ...Object.fromEntries(Object.entries(EJEMPLOS_CAPAS).map(([id, j]) => [id, j.grafo])),
   };
@@ -350,7 +350,8 @@ async function arrancar(): Promise<void> {
     // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
     entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));
     // BL-MEC: «Mecanismos en vivo» (ajuste de rendimiento) mueve los mecanismos armados también fuera del banco.
-    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), { mecanismosEnVivo: mecanismosEnVivo() });
+    // F8 (cierre de la tanda 3): la vía del modo «Vía» va a la prueba por `opciones.via`; la prueba la copia (D-11) y pone el tren sobre ella.
+    prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), { mecanismosEnVivo: mecanismosEnVivo(), ...(escenario.via ? { via: escenario.via } : {}) });
     pruebaGrafo = g;
     pruebaHoja = calcularHojaCarro(g, def);
     reiniciarDiagnosticoDePrueba(g);
@@ -363,7 +364,7 @@ async function arrancar(): Promise<void> {
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
     modoViaUI.fijarModoJuego('manejo');
-    modoViaUI.mostrarAvisoRigidos(mecanismosRigidos(prueba, g, escenario));
+    modoViaUI.mostrarAvisoRigidos(mecanismosRigidos(prueba, g));
     camaraUI.mostrar(false);
     capas?.fijarModo('manejo');
     // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
