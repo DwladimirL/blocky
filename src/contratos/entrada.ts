@@ -1,6 +1,10 @@
 // Contrato del nodo `entrada-controles` (MAPA.md, D-8): acciones abstractas por cuadro.
 
-export const EJES = ['acelerar', 'girar', 'cabeceo', 'alabeo', 'guinada', 'empuje', 'camaraX', 'camaraY'] as const;
+/**
+ * F6 (BL-T6-BANCO, aditivo al final): `aceleradorBanco` es la barra «Acelerador» del banco (0 a 1, `BancoMotor.md`): un motor anclado no tiene joystick. Queda donde se dejó
+ * mientras la pestaña tiene el foco y vuelve a 0 como los demás ejes; se suma al eje `acelerar` (W y S siguen funcionando).
+ */
+export const EJES = ['acelerar', 'girar', 'cabeceo', 'alabeo', 'guinada', 'empuje', 'camaraX', 'camaraY', 'aceleradorBanco'] as const;
 export type EjeEntrada = (typeof EJES)[number];
 
 export const BOTONES = [
@@ -45,6 +49,11 @@ export const BOTONES = [
   'duplicar',
   'frenteIzquierda',
   'frenteDerecha',
+  // F6 (BL-T6-BANCO, `BancoMotor.md`): el motor por dentro en el banco. P pausa el dibujo (o lo reanuda); [ y ] mueven el cigüeñal 15° en pausa.
+  // Aditivo: ningún botón de antes cambia. Teclas en `src/entrada/entrada.ts` (solo en manejo); botones en la pestaña Motor del banco.
+  'bancoPausa',
+  'bancoAtras15',
+  'bancoAdelante15',
 ] as const;
 export type BotonEntrada = (typeof BOTONES)[number];
 

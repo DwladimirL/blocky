@@ -32,6 +32,10 @@ for (let n = 1; n <= 9; n++) {
 MANEJO.KeyC = { boton: 'camaraSiguiente' };
 // F5 (D-38): M pasa al modo siguiente de la lógica del vehículo (sin modos no hace nada).
 MANEJO.KeyM = { boton: 'modoSiguiente' };
+// F6 (BL-T6-BANCO): P pausa el motor por dentro del banco; [ y ] lo mueven 15° en pausa (sin motor en el banco no hacen nada).
+MANEJO.KeyP = { boton: 'bancoPausa' };
+MANEJO.BracketLeft = { boton: 'bancoAtras15' };
+MANEJO.BracketRight = { boton: 'bancoAdelante15' };
 
 /** Evento del documento con que la entrada avisa que se pulsó «cámara siguiente» (el dibujo lo oye sin depender del nodo de entrada). `detail.fuente` es 'teclado' o 'toque'. */
 export const EVENTO_CAMARA_SIGUIENTE = 'bl:camara-siguiente';

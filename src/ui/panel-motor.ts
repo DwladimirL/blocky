@@ -84,6 +84,9 @@ export interface EstadoPanelMotor {
     /** El nombre de otra pieza ya anclada (anclar esta la reemplaza), o null. */
     otra: string | null;
   };
+  /** F6 (`PanelMotor.md`): la pestaña del motor que se ve («Cilindros» o «Por dentro») y lo que muestra «Por dentro». Ausente: sin pestañas, como antes. */
+  pestanaMotor?: 'cilindros' | 'por-dentro';
+  porDentro?: EstadoPorDentro | null;
   motor: null | {
     cilindros: { posicionMm: number; anguloBancadaGrados: number; diametroMm: number; carreraMm: number }[];
     elegido: number;
@@ -119,8 +122,15 @@ export interface AccionesPanelMotor {
   aplicarRueda(campo: CampoRueda, valor: number): void;
   /** Nombre de la pieza (F5): por qué un texto no se puede usar (`null` si se puede), y guardarlo (`null` devuelve el nombre por defecto). */
   comprobarNombre?(texto: string): string | null;
+  /** F6: pasar entre «Cilindros» y «Por dentro», y mover una barra de la mecánica (vista previa al arrastrar, aplicar al soltar o con − y +). */
+  elegirPestanaMotor?(p: 'cilindros' | 'por-dentro'): void;
+  previsualizarMecanica?(barra: BarraMecanica, valor: number): void;
+  aplicarMecanica?(barra: BarraMecanica, valor: number): void;
   fijarNombre?(texto: string | null): void;
 }
+
+import { VistaPorDentro, type EstadoPorDentro } from './panel-por-dentro';
+import type { BarraMecanica } from '../editor/motor';
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
   const e = raiz.querySelector<T>(sel);
@@ -155,6 +165,7 @@ export class PanelMotor {
   /** En el teléfono el mecanismo empieza plegado: solo título y vista previa (el vehículo queda a la vista). */
   /** En el teléfono el cuerpo del mecanismo empieza plegado (deja ver el vehículo); el botón «Ajustar mecanismo» lo abre. */
   private mecanismoPlegado = true;
+  private porDentro!: VistaPorDentro;
 
   constructor(
     private readonly raiz: HTMLElement,
@@ -259,6 +270,12 @@ export class PanelMotor {
         <button type="button" class="bl-boton bl-motor__anclar" data-prueba="anclar-banco"></button>
         <p class="bl-motor__nota bl-motor__nota--suave" data-campo="banco-nota" data-prueba="banco-nota"></p>
       </section>
+      <div class="bl-pd__pestanas" role="tablist" aria-label="Qué ajustar del motor" data-campo="pestanas-motor" hidden>
+        <button type="button" class="bl-boton bl-pd__volver" data-prueba="volver-taller-motor" aria-label="Volver al taller">◀ Taller</button>
+        <button type="button" class="bl-boton" role="tab" aria-selected="true" data-pestana-motor="cilindros" data-prueba="tab-cilindros">Cilindros</button>
+        <button type="button" class="bl-boton" role="tab" aria-selected="false" data-pestana-motor="por-dentro" data-prueba="tab-por-dentro">Por dentro</button>
+      </div>
+      <section class="bl-forma__seccion bl-pd" data-seccion="por-dentro" data-prueba="por-dentro" hidden></section>
       <section class="bl-forma__seccion" data-seccion="motor">
         <div class="bl-forma__linea"><span class="bl-forma__nombre">Cilindros</span><span class="bl-forma__valor" data-campo="n-cilindros" data-prueba="n-cilindros"></span></div>
         <div class="bl-motor__cuenta">
@@ -276,6 +293,12 @@ export class PanelMotor {
         <button type="button" class="bl-boton bl-boton--primario bl-motor__aplicar" data-prueba="aplicar-material" hidden></button>
       </section>`;
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
+    this.porDentro = new VistaPorDentro(el(this.caja, '[data-seccion="por-dentro"]'), {
+      previsualizar: (b, v) => this.acciones.previsualizarMecanica?.(b, v),
+      aplicar: (b, v) => this.acciones.aplicarMecanica?.(b, v),
+    });
+    for (const b of this.caja.querySelectorAll<HTMLElement>('[data-pestana-motor]')) b.addEventListener('click', () => this.acciones.elegirPestanaMotor?.(b.dataset.pestanaMotor as 'cilindros' | 'por-dentro'));
+    el(this.caja, '[data-prueba="volver-taller-motor"]').addEventListener('click', () => this.acciones.elegirPestanaMotor?.('cilindros'));
 
     el(this.caja, '[data-campo="mueve-activo"]').textContent = TEXTOS_CAMPO.diametroMm.queLaMueve;
     for (const fila of this.caja.querySelectorAll<HTMLElement>('.bl-forma__fila[data-clave]')) {
@@ -513,9 +536,18 @@ export class PanelMotor {
     if (e.rueda) this.pintarRueda(e.rueda);
     seccion('banco', !!e.banco);
     if (e.banco) this.pintarBanco(e.banco);
-    seccion('motor', !!e.motor);
+    // F6: con «Por dentro» elegido se esconden los cilindros, el material y la vista previa de siempre (las cifras ▲▼ van en la pestaña).
+    const conPestanas = !!e.motor && e.pestanaMotor !== undefined && !!this.acciones.elegirPestanaMotor;
+    const dentro = conPestanas && e.pestanaMotor === 'por-dentro' && !!e.porDentro;
+    el(this.caja, '[data-campo="pestanas-motor"]').hidden = !conPestanas;
+    for (const b of this.caja.querySelectorAll<HTMLElement>('[data-pestana-motor]')) b.setAttribute('aria-selected', String((b.dataset.pestanaMotor === 'por-dentro') === dentro));
+    this.caja.classList.toggle('bl-motor--por-dentro', dentro);
+    seccion('por-dentro', dentro);
+    if (dentro) this.porDentro.actualizar(e.porDentro!);
+    if (dentro) seccion('vista', false);
+    seccion('motor', !!e.motor && !dentro);
     if (e.motor) this.pintarMotor(e.motor);
-    seccion('material', !!e.material);
+    seccion('material', !!e.material && !dentro);
     if (e.material) this.pintarMaterial(e.material);
   }
 

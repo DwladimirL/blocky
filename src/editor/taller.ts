@@ -30,7 +30,8 @@ import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, 
 import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
-import type { CambioConfig, CampoCilindro } from './motor';
+import type { BarraMecanica, CambioConfig, CambioMecanica, CampoCilindro } from './motor';
+import { BARRAS_MECANICA, cambiarMecanica, datosPorDentro, detonacionesDeGrafo, rangoDeBarra, tieneTanqueCableado } from './motor';
 import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, rangoDeRueda, type CampoRueda } from './rueda';
 import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMaterial, filasDeMotor, fijarNumeroDeCilindros, grafoConMaterial, grafoConMotor, opcionesDeMaterial, puedeElegirMaterial, tipoDeAjuste } from './motor';
 import type { EjeGiro } from './giro';
@@ -146,6 +147,10 @@ export class Taller {
   private cilindroSel = 0;
   /** El motor que se está arrastrando (aún sin aplicar). */
   private previaMotor: CambioConfig | null = null;
+  /** F6 (`PanelMotor.md`): la pestaña del motor que se ve, la barra que se arrastra (vista previa) y el último recorte avisado. */
+  private pestanaMotor: 'cilindros' | 'por-dentro' = 'cilindros';
+  private previaMecanica: CambioMecanica | null = null;
+  private recorteMecanica: string | null = null;
   /** El material que el cursor o el foco están mirando, y el que un dedo tocó una vez (espera confirmación). */
   private materialMirado: MaterialElegido | null = null;
   private materialPendiente: MaterialElegido | null = null;
@@ -295,6 +300,9 @@ export class Taller {
     });
     this.panelMotor = new PanelMotor(escena.lienzo.parentElement ?? document.body, {
       fijarCilindros: (n) => this.fijarCilindros(n),
+      elegirPestanaMotor: (pm) => ((this.pestanaMotor = pm), (this.previaMecanica = null), (this.recorteMecanica = null), this.sincronizarPanel()),
+      previsualizarMecanica: (b, v) => this.previsualizarMecanica(b, v),
+      aplicarMecanica: (b, v) => this.aplicarMecanica(b, v),
       elegirCilindro: (i) => ((this.cilindroSel = i), (this.previaMotor = null), this.sincronizarPanel()),
       previsualizarCampo: (i, campo, valor) => this.previsualizarCampoMotor(i, campo, valor),
       aplicarCampo: (i, campo, valor) => this.aplicarCampoMotor(i, campo, valor),
@@ -1290,6 +1298,10 @@ export class Taller {
     this.panelGrupo.actualizar(h === 'mover' && !this.guardando ? this.estadoGrupo() : null);
     this.panelBoceto.actualizar(h === 'boceto' ? this.estadoBoceto() : null);
     this.panelMotor.actualizar(this.estadoAjustar());
+    // F6 (D-35): los motores que detonan se ven en amarillo o en rojo en la escena, también mientras se arrastra una barra.
+    const elegida = this.piezaElegida();
+    const previaDet = this.previaMecanica && elegida ? { uid: elegida.p.uid, config: this.previaMecanica.config } : null;
+    this.escena.marcarDetonacion(detonacionesDeGrafo(this.modelo.grafo, this.def, previaDet));
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
     this.refrescarControles();
@@ -1397,6 +1409,21 @@ export class Taller {
       const ev = evaluarMotor(config);
       this.cilindroSel = Math.min(this.cilindroSel, Math.max(0, config.cilindros.length - 1));
       estado.motor = { cilindros: config.cilindros, elegido: this.cilindroSel, valida: ev.valida, ...(ev.motivo ? { motivo: ev.motivo } : {}), notas: [...(this.previaMotor?.notas ?? []), ...ev.notas] };
+      // F6: «Por dentro» (curva, cifras, detonación y barras), con la de antes mientras se arrastra una barra.
+      estado.pestanaMotor = this.pestanaMotor;
+      if (this.pestanaMotor === 'por-dentro') {
+        const aplicada = configuracionDe(d, e.p);
+        const actual = this.previaMecanica?.config ?? aplicada;
+        const datos = datosPorDentro(actual, { antes: this.previaMecanica ? aplicada : null, sinCombustible: !tieneTanqueCableado(this.modelo.grafo, this.def, e.p.uid) });
+        const nivel = datos.detonacion.nivel;
+        estado.porDentro = {
+          datos,
+          rangos: Object.fromEntries(BARRAS_MECANICA.map((b) => [b, rangoDeBarra(b, actual)])) as Record<BarraMecanica, ReturnType<typeof rangoDeBarra>>,
+          previa: this.previaMecanica !== null,
+          recortado: this.previaMecanica?.recortado ?? this.recorteMecanica,
+          colorEscena: nivel === 'fuerte' ? 'En rojo en la escena: detona fuerte.' : nivel === 'leve' ? 'En amarillo en la escena: detona un poco.' : 'Con su color de siempre en la escena.',
+        };
+      }
     }
     if (tipo === 'actuador' && d.actuador) {
       const config = this.previaActuador ?? configuracionDeActuador(e.p, d.actuador);
@@ -1508,6 +1535,28 @@ export class Taller {
     }
     const a = ajusteDe(r.grafo, e.p.uid);
     if (!a || !this.modelo.fijarMotor(e.p.uid, a.motor)) this.sincronizarPanel();
+  }
+
+  /** F6: mientras se arrastra una barra de «Por dentro»: la curva de antes y la de ahora, sin aplicar. */
+  private previsualizarMecanica(barra: BarraMecanica, valor: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d || tipoDeAjuste(e.d) !== 'motor') return;
+    this.previaMecanica = cambiarMecanica(configuracionDe(e.d, e.p), barra, valor);
+    this.sincronizarPanel();
+  }
+
+  /** F6: aplica una barra de «Por dentro» como UN paso de deshacer (por `ModeloVehiculo.fijarMotor`). Un valor fuera de rango se recorta y se avisa. */
+  private aplicarMecanica(barra: BarraMecanica, valor: number): void {
+    const e = this.piezaElegida();
+    this.previaMecanica = null;
+    if (!e?.d || tipoDeAjuste(e.d) !== 'motor') return this.sincronizarPanel();
+    const c = cambiarMecanica(configuracionDe(e.d, e.p), barra, valor);
+    this.recorteMecanica = c.recortado ?? null;
+    if (JSON.stringify(c.config.mecanica) === JSON.stringify(configuracionDe(e.d, e.p).mecanica)) {
+      if (c.recortado) this.oyentes.alAviso(c.recortado);
+      return this.sincronizarPanel();
+    }
+    this.aplicarConfigMotor(c);
   }
 
   private aplicarCampoMotor(i: number, campo: CampoCilindro, valor: number): void {

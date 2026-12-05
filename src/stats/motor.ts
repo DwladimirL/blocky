@@ -72,7 +72,7 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
   let hayCilindros = false;
   const porMotor = new Map<Uid, number>();
   for (const m of motores) {
-    const r = calcularMotorCilindros(configuracionDeMotor(m.tipo, def, opciones.configs, m.uid));
+    const r = calcularMotorCilindros(configuracionDeMotor(m.tipo, def, opciones.configs, m.uid, grafo));
     if (r.cilindros.length === 0) continue;
     hayCilindros = true;
     cilindrada += r.cilindradaCm3;
