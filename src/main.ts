@@ -27,6 +27,7 @@ import { CamaraTallerUI } from './ui/camara-taller';
 import { PanelBanco } from './ui/panel-banco';
 import { estadoPanelBanco } from './ui/estado-banco';
 import { ID_EJEMPLO_MOTOR_BANCO, motorEnBanco } from './editor/motor';
+import { ID_EJEMPLO_MOTOR, primerMotor } from './contratos/ejemplos/motor-armado';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { bielaManivela, ID_EJEMPLO_BIELA, ID_EJEMPLO_RELOJ, primerReloj } from './editor/ejemplos-mecanismos';
 import { puntosEnVehiculo } from './vehiculo/geometria';
@@ -175,8 +176,16 @@ async function arrancar(): Promise<void> {
   // F6: `?ejemplo=primer-reloj` abre «Mi primer reloj» (escape + engranajes) del mismo modo.
   const ejemplo = new URLSearchParams(location.search).get('ejemplo');
   // F6 (BL-T6-BANCO): `?ejemplo=motor-banco` abre un motor de 4 cilindros con su tanque, anclado al banco.
-  if (ejemplo === ID_EJEMPLO_BIELA || ejemplo === ID_EJEMPLO_RELOJ || ejemplo === ID_EJEMPLO_MOTOR_BANCO) {
-    modelo.reemplazar(ejemplo === ID_EJEMPLO_BIELA ? bielaManivela(def) : ejemplo === ID_EJEMPLO_RELOJ ? primerReloj(def) : motorEnBanco());
+  // F6 (BL-T6-T3-CIERRE): `?ejemplo=primer-motor` abre «Mi primer motor» (un cilindro armado a mano con Unir, D-63).
+  const ejemplos: Record<string, () => GrafoVehiculo> = {
+    [ID_EJEMPLO_BIELA]: () => bielaManivela(def),
+    [ID_EJEMPLO_RELOJ]: () => primerReloj(def),
+    [ID_EJEMPLO_MOTOR_BANCO]: () => motorEnBanco(),
+    [ID_EJEMPLO_MOTOR]: () => primerMotor(),
+  };
+  const abrirEjemplo = ejemplo ? ejemplos[ejemplo] : undefined;
+  if (abrirEjemplo) {
+    modelo.reemplazar(abrirEjemplo());
     taller.refrescar();
   }
   ui.habilitarDeshacer(false, false);

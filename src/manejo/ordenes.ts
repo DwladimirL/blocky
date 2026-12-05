@@ -8,7 +8,8 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { configuracionDeActuador } from '../stats/mecanismo';
 import type { MandoActuadores } from './actuadores';
 
-const MOTRICES = new Set(['motor', 'motor-cilindros', 'propulsor']);
+// F6 (D-63): el cilindro armado a mano, con su control de acelerar, también mueve el vehículo.
+const MOTRICES = new Set(['motor', 'motor-cilindros', 'propulsor', 'cilindro']);
 
 /** El motivo con que el banco de pruebas (D-44) no deja empezar sin la pieza que se ancla a la mesa. */
 export const MOTIVO_SIN_ANCLA_BANCO = 'Elige la pieza que se ancla a la mesa.';
@@ -32,7 +33,7 @@ export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef, escenario?:
 }
 
 /** Las categorías que el joystick y el freno mandan (acelerar, girar, frenar, empujar). */
-const MANDADAS_POR_JOYSTICK = new Set(['motor', 'motor-cilindros', 'propulsor', 'rueda', 'rueda-tren']);
+const MANDADAS_POR_JOYSTICK = new Set(['motor', 'motor-cilindros', 'cilindro', 'propulsor', 'rueda', 'rueda-tren']);
 
 /**
  * ¿Hay algo que el joystick o el freno muevan? Un mecanismo sin ruedas ni motores (una biela con su bisagra con motor) solo se manda con los botones
