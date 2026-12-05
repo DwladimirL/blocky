@@ -3,10 +3,14 @@
 //   da la vuelta (biela corta) o si el recorrido de la corredera corta la carrera.
 // - Trenes de engranajes y correas: a cuántas rpm gira cada eje movido por un motor en giro continuo.
 // - Levas: la carrera de su seguidor.
+// - Motor armado a mano (F6 tanda 3, D-63): una biela-manivela cuya guía es la corredera de un cilindro de combustión pegado a la bancada. Da su motor paramétrico
+//   equivalente (`MotorArmado.configuracion`) y sus cifras con las mismas fórmulas (`mecanica-motor`). Varios cilindros sobre la misma manivela son un solo motor.
 // Puro: sin física. Lee la geometría tal como se armó (las uniones con su ancla y su eje).
 import { Vector3 } from 'three';
+import { ajusteDeCilindro, cifrasMotorArmado, configuracionEquivalente, esCilindroCombustion, tanquesCableados } from '../catalogo/motor/armado';
+import type { CilindroArmado, MotorArmado } from '../contratos/catalogo';
 import { esUnionAcople } from '../contratos/catalogo';
-import type { Uid } from '../contratos/comunes';
+import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { relacionAcople } from './acoples';
 import { cuaternionDe, puntosEnVehiculo, type BuscarDef } from './geometria';
@@ -23,6 +27,27 @@ interface Junta {
   /** La pieza que gira por sí misma (bisagra con motor). */
   motor?: Uid;
   rpm?: number;
+  /** Solo las uniones del grafo: las dos piezas que une (a, b). */
+  piezas?: [Uid, Uid];
+}
+
+/** Lo medido de una biela-manivela, antes de volverse cifras: con esto se reconoce además si es un cilindro de un motor armado. */
+interface BielaMedida {
+  bancada: number;
+  manivela: number;
+  biela: number;
+  piston: number;
+  guia: Junta;
+  eje0: Junta;
+  pasador: Junta;
+  /** Eje del cigüeñal (unitario) y dirección de la guía del eje hacia el pistón, en el marco del vehículo. */
+  n: Vector3;
+  haciaPiston: Vector3;
+  radio: number;
+  L: number;
+  e: number;
+  carreraM: number;
+  daLaVuelta: boolean;
 }
 
 export interface CifraMecanismo {
@@ -34,12 +59,14 @@ export interface CifraMecanismo {
 }
 
 export interface MecanismoReconocido {
-  tipo: 'biela-manivela' | 'tren' | 'leva';
+  tipo: 'biela-manivela' | 'tren' | 'leva' | 'motor-armado';
   titulo: string;
   piezas: Uid[];
   cifras: CifraMecanismo[];
   /** Lo que impide que funcione o lo que lo frena, en una frase cada uno. */
   avisos: string[];
+  /** Solo `motor-armado` (F6, D-63): el motor reconocido, con su configuración paramétrica equivalente. */
+  motor?: MotorArmado;
 }
 
 const fmt = (x: number, dec = 2) => (Math.round(x * 10 ** dec) / 10 ** dec).toLocaleString('es', { maximumFractionDigits: dec, minimumFractionDigits: 0 });
@@ -96,7 +123,7 @@ function juntasDelGrafo(grafo: GrafoVehiculo, def: BuscarDef, deLaPieza: Map<Uid
     const ancla = u.ancla ? new Vector3(...u.ancla) : punto?.posicion;
     const eje = u.eje ? new Vector3(...u.eje).normalize() : punto?.normal;
     if (!ancla || !eje) continue;
-    juntas.push({ a, b, ancla, eje, desliza: u.tipo === 'corredera', ...(u.recorrido ? { recorrido: [...u.recorrido] as [number, number] } : {}) });
+    juntas.push({ a, b, ancla, eje, desliza: u.tipo === 'corredera', piezas: [u.a.pieza, u.b.pieza], ...(u.recorrido ? { recorrido: [...u.recorrido] as [number, number] } : {}) });
   }
   for (const p of grafo.piezas) {
     const a = def(p.tipo)?.actuador;
@@ -150,7 +177,7 @@ export function cifrasBielaManivela(r: number, L: number, e: number): { carreraM
   return { carreraM: xMax - xMin, xMin, xMax, daLaVuelta };
 }
 
-function bielasManivela(grafo: GrafoVehiculo, def: BuscarDef, cuerpos: Uid[][], juntas: Junta[]): MecanismoReconocido[] {
+function bielasManivela(grafo: GrafoVehiculo, def: BuscarDef, cuerpos: Uid[][], juntas: Junta[], medidas: BielaMedida[] = []): MecanismoReconocido[] {
   const r: MecanismoReconocido[] = [];
   const nombre = (c: number) => {
     const p = grafo.piezas.find((x) => x.uid === cuerpos[c]![0]);
@@ -185,6 +212,7 @@ function bielasManivela(grafo: GrafoVehiculo, def: BuscarDef, cuerpos: Uid[][], 
           if (!(radio > 1e-3 && L > 1e-3)) continue;
           const c = cifrasBielaManivela(radio, L, e);
           const x0 = rel(bulon.ancla).dot(u);
+          medidas.push({ bancada, manivela, biela, piston, guia, eje0, pasador, n, haciaPiston: u.clone().multiplyScalar(x0 < 0 ? -1 : 1), radio, L, e, carreraM: c.carreraM, daLaVuelta: c.daLaVuelta });
           const avisos: string[] = [];
           if (!c.daLaVuelta) {
             avisos.push(`Lazo imposible para dar la vuelta: la biela (${fmt(L)} m) es más corta que la manivela más el desfase (${fmt(radio + Math.abs(e))} m). Alarga la biela o acorta la manivela: la manivela se traba.`);
@@ -277,9 +305,131 @@ function levas(grafo: GrafoVehiculo, def: BuscarDef): MecanismoReconocido[] {
     });
 }
 
-/** Todos los mecanismos reconocidos en el vehículo, en el orden biela-manivela, levas, trenes. */
+const aVec3 = (v: Vector3): Vec3 => [v.x, v.y, v.z];
+const EJE_LOCAL: Record<'x' | 'y' | 'z', Vector3> = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(0, 0, 1) };
+
+/** El cilindro de combustión que hace de guía de esta biela-manivela: una pieza cilindro en la bancada, unida al pistón por la corredera, con su eje a lo largo de ella. */
+function cilindroDeLaGuia(grafo: GrafoVehiculo, def: BuscarDef, cuerpos: Uid[][], b: BielaMedida): Uid | undefined {
+  for (const uid of b.guia.piezas ?? []) {
+    if (!cuerpos[b.bancada]!.includes(uid)) continue;
+    const p = grafo.piezas.find((x) => x.uid === uid)!;
+    const d = def(p.tipo);
+    if (!esCilindroCombustion(d)) continue;
+    const eje = EJE_LOCAL[d.cilindro.ejeLocal].clone().applyQuaternion(cuaternionDe(p.rotacion));
+    if (Math.abs(eje.dot(b.guia.eje)) > 0.99) return uid;
+  }
+  return undefined;
+}
+
+/**
+ * Los motores armados a mano: cada biela-manivela que da la vuelta y cuya guía es un cilindro de combustión, juntas por cigüeñal (la misma manivela en la misma bancada).
+ * Un cilindro solo cuenta una vez (el primer lazo que lo usa).
+ */
+function motoresDeLasBielas(grafo: GrafoVehiculo, def: BuscarDef, cuerpos: Uid[][], medidas: BielaMedida[]): { motor: MotorArmado; avisos: string[] }[] {
+  const porCiguenal = new Map<string, { b: BielaMedida; cilindro: Uid }[]>();
+  const usados = new Set<Uid>();
+  for (const b of medidas) {
+    if (!b.daLaVuelta) continue;
+    const cilindro = cilindroDeLaGuia(grafo, def, cuerpos, b);
+    if (!cilindro || usados.has(cilindro)) continue;
+    usados.add(cilindro);
+    const clave = `${b.bancada}:${b.manivela}`;
+    porCiguenal.set(clave, [...(porCiguenal.get(clave) ?? []), { b, cilindro }]);
+  }
+  const r: { motor: MotorArmado; avisos: string[] }[] = [];
+  for (const lista of porCiguenal.values()) {
+    const primero = lista[0]!.b;
+    const n = primero.n;
+    const O = primero.eje0.ancla;
+    const brazo = (b: BielaMedida) => b.pasador.ancla.clone().sub(O).addScaledVector(n, -b.pasador.ancla.clone().sub(O).dot(n));
+    const ref = brazo(primero);
+    const avisos: string[] = [];
+    const ajustes = lista.map(({ cilindro }) => {
+      const p = grafo.piezas.find((x) => x.uid === cilindro)!;
+      return ajusteDeCilindro(def(p.tipo)!, p);
+    });
+    const cilindros: CilindroArmado[] = lista.map(({ b, cilindro }) => {
+      const v = brazo(b);
+      const ang = (Math.atan2(n.dot(ref.clone().cross(v)), ref.dot(v)) * 180) / Math.PI;
+      return {
+        cilindro,
+        piston: [...cuerpos[b.piston]!],
+        biela: [...cuerpos[b.biela]!],
+        carreraMm: Math.round(b.carreraM * 1e4) / 10,
+        largoBielaMm: Math.round(b.L * 1e4) / 10,
+        lambda: b.radio / b.L,
+        desfaseMm: Math.abs(b.e) * 1000,
+        anguloPasadorGrados: ((ang % 360) + 360) % 360,
+        guia: aVec3(b.haciaPiston),
+        pasador: aVec3(b.pasador.ancla),
+      };
+    });
+    const m0 = ajustes[0]!.mecanica;
+    if (ajustes.some((a) => a.mecanica.compresion !== m0.compresion || a.mecanica.mezcla !== m0.mezcla || a.mecanica.avanceGrados !== m0.avanceGrados)) {
+      avisos.push('Los cilindros de un motor comparten compresión, mezcla y avance: se usan los del cilindro 1. Ajusta los demás igual.');
+    }
+    if (cilindros.some((c) => Math.abs(c.largoBielaMm - cilindros[0]!.largoBielaMm) > 1)) {
+      avisos.push(`Las bielas no miden lo mismo: el motor se calcula con la del cilindro 1 (${fmt(cilindros[0]!.largoBielaMm / 1000, 3)} m).`);
+    }
+    const configuracion = configuracionEquivalente(
+      cilindros.map((c, i) => ({ diametroMm: ajustes[i]!.diametroMm, carreraMm: c.carreraMm, largoBielaMm: c.largoBielaMm })),
+      ajustes[0]!,
+    );
+    const motor: MotorArmado = {
+      ciguenal: [...cuerpos[primero.manivela]!],
+      bancada: [...cuerpos[primero.bancada]!],
+      eje: aVec3(n),
+      ancla: aVec3(O),
+      cilindros,
+      configuracion,
+    };
+    const sinTanque = cilindros.filter((c) => tanquesCableados(grafo, (t) => (def(t)?.combustible?.capacidadL ?? 0) > 0, c.cilindro).length === 0);
+    if (sinTanque.length > 0) avisos.push('Sin tanque cableado al cilindro: no tiene combustible y no arranca. Pon un tanque y únelo con un cable.');
+    r.push({ motor, avisos });
+  }
+  return r;
+}
+
+function mecanismoDeMotor(grafo: GrafoVehiculo, def: BuscarDef, motor: MotorArmado, avisosArmado: string[]): MecanismoReconocido {
+  const res = cifrasMotorArmado(motor);
+  const n = motor.cilindros.length;
+  const nombreCil = (uid: Uid) => {
+    const p = grafo.piezas.find((x) => x.uid === uid);
+    return p ? (p.nombre ?? def(p.tipo)?.nombre ?? p.tipo) : '—';
+  };
+  const sinPar = res.cilindros.length === 0;
+  const motivo = `no se puede calcular: ${res.motivoSinPar ?? 'el motor no da par'}`;
+  const cifra = (nombre: string, valor: number, dec: number, unidad: string, queLaMueve: string) => ({ nombre, valor: sinPar ? '—' : fmt(valor, dec), unidad, queLaMueve: sinPar ? motivo : queLaMueve });
+  return {
+    tipo: 'motor-armado',
+    titulo: `Motor armado de ${n} cilindro${n === 1 ? '' : 's'} (${motor.cilindros.map((c) => nombreCil(c.cilindro)).join(' · ')})`,
+    piezas: [...new Set([...motor.ciguenal, ...motor.cilindros.flatMap((c) => [c.cilindro, ...c.piston, ...c.biela])])],
+    cifras: [
+      cifra('Cilindrada', res.cilindradaCm3, 0, 'cm³', 'Sube con más diámetro en el cilindro o una manivela más larga (más carrera), y con más cilindros en el mismo cigüeñal.'),
+      cifra('Par máximo', res.parMaxNm, 1, 'N·m', 'Sube con más cilindrada, más compresión, la mezcla un poco rica y el avance cerca de 25°; baja si detona.'),
+      cifra('Potencia', res.potenciaKW, 1, 'kW', 'Par por giro: sube con más par y con una carrera más corta (el motor gira más rápido).'),
+      cifra('Giro máximo', res.rpmMax, 0, 'rpm', 'Baja con una carrera más larga (el pistón corre más por vuelta) y con una biela más larga.'),
+      cifra('Consumo a pleno', res.consumoLh, 2, 'L/h', 'Sube con más cilindrada y con mezcla rica (λ menor que 1).'),
+    ],
+    avisos: [...avisosArmado, ...res.avisos.map((a) => a.mensaje)],
+    motor,
+  };
+}
+
+/** Los motores armados a mano del vehículo (D-63), con su configuración paramétrica equivalente. Puro: lo usan las cifras, la física del banco y el vehículo. */
+export function motoresArmados(grafo: GrafoVehiculo, def: BuscarDef): MotorArmado[] {
+  const { cuerpos, deLaPieza } = cuerposDelGrafo(grafo, def);
+  const medidas: BielaMedida[] = [];
+  bielasManivela(grafo, def, cuerpos, juntasDelGrafo(grafo, def, deLaPieza), medidas);
+  return motoresDeLasBielas(grafo, def, cuerpos, medidas).map((m) => m.motor);
+}
+
+/** Todos los mecanismos reconocidos en el vehículo, en el orden biela-manivela, motores armados, levas, trenes. */
 export function reconocerMecanismos(grafo: GrafoVehiculo, def: BuscarDef): MecanismoReconocido[] {
   const { cuerpos, deLaPieza } = cuerposDelGrafo(grafo, def);
   const juntas = juntasDelGrafo(grafo, def, deLaPieza);
-  return [...bielasManivela(grafo, def, cuerpos, juntas), ...levas(grafo, def), ...trenes(grafo, def, cuerpos, deLaPieza, juntas)];
+  const medidas: BielaMedida[] = [];
+  const bielas = bielasManivela(grafo, def, cuerpos, juntas, medidas);
+  const motores = motoresDeLasBielas(grafo, def, cuerpos, medidas).map(({ motor, avisos }) => mecanismoDeMotor(grafo, def, motor, avisos));
+  return [...bielas, ...motores, ...levas(grafo, def), ...trenes(grafo, def, cuerpos, deLaPieza, juntas)];
 }

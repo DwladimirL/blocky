@@ -2,6 +2,7 @@
 import type { CatalogoPiezas, DefinicionPieza, PuntoUnion, TipoUnion } from '../contratos/catalogo';
 import { MODULO_ENGRANAJE_M, periodoPenduloS, VERSION_CATALOGO } from '../contratos/catalogo';
 import { PIEZA_MOTOR_CILINDROS } from './motor/pieza';
+import { RANGOS_MOTOR } from './motor/rangos';
 import { PIEZAS_TRANSMISION } from './transmision/piezas';
 
 const AMBAS: TipoUnion[] = ['fija', 'bisagra'];
@@ -400,7 +401,43 @@ const escape: DefinicionPieza = (() => {
   };
 })();
 
-export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), engranaje(16, 80), engranaje(24, 120), engranaje(40, 200), polea, cremallera, leva, escape];
+// — Motor armado a mano (F6 tanda 3, D-63): el cilindro de combustión. Pistón, biela y manivela se arman con piezas comunes y «Unir» (D-52). —
+
+/** Alto y radio exterior del cilindro, en m: una camisa de 0,16 m con pared alrededor del diámetro más grande (120 mm). */
+const ALTO_CILINDRO_M = 0.16;
+const RADIO_CILINDRO_M = 0.07;
+
+const cilindroCombustion: DefinicionPieza = {
+  id: 'cilindro-combustion',
+  nombre: 'Cilindro de combustión',
+  descripcion:
+    'Cilindro donde se quema la mezcla y empuja al pistón. Pon un pistón encima con Unir → Corredera a lo largo del cilindro, únelo con una biela a una manivela que gire en la bancada, ' +
+    'y el juego lo reconoce como motor: la carrera la da la manivela y la biela la que armaste. Más diámetro da más cilindrada, más par y más consumo. Gasta combustible de un tanque cableado.',
+  categoria: 'cilindro',
+  masa: { modo: 'fija', kg: 3 },
+  collider: { tipo: 'cilindro', radio: RADIO_CILINDRO_M, alto: ALTO_CILINDRO_M, eje: 'y' },
+  puntosUnion: [
+    // Arriba, la boca: ahí va la corredera del pistón (a lo largo de +Y de la pieza).
+    { id: 'piston', posicion: [0, ALTO_CILINDRO_M / 2, 0], normal: [0, 1, 0], tipos: ['corredera'] },
+    { id: 'base', posicion: [0, -ALTO_CILINDRO_M / 2, 0], normal: [0, -1, 0], tipos: ['fija'] },
+    { id: 'x+', posicion: [RADIO_CILINDRO_M, 0, 0], normal: [1, 0, 0], tipos: ['fija'] },
+    { id: 'x-', posicion: [-RADIO_CILINDRO_M, 0, 0], normal: [-1, 0, 0], tipos: ['fija'] },
+    { id: 'z+', posicion: [0, 0, RADIO_CILINDRO_M], normal: [0, 0, 1], tipos: ['fija'] },
+    { id: 'z-', posicion: [0, 0, -RADIO_CILINDRO_M], normal: [0, 0, -1], tipos: ['fija'] },
+  ],
+  stats: [
+    { clave: 'diametro', nombre: 'Diámetro', valor: 80, unidad: 'mm' },
+    { clave: 'compresion', nombre: 'Compresión', valor: 10, unidad: ':1' },
+    { clave: 'avance', nombre: 'Avance de encendido', valor: 15, unidad: '°' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'aluminio',
+  materialesPermitidos: ['aluminio', 'acero'],
+  cilindro: { diametroMm: 80, rangoDiametroMm: [...RANGOS_MOTOR.diametroMm], puntoPiston: 'piston', ejeLocal: 'y' },
+};
+
+export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), engranaje(16, 80), engranaje(24, 120), engranaje(40, 200), polea, cremallera, leva, escape, cilindroCombustion];
 
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,

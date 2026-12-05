@@ -1,5 +1,5 @@
 // Contrato del nodo `catalogo-piezas` (MAPA.md): la tabla versionada de definiciones de pieza.
-import type { Vec3 } from './comunes';
+import type { Uid, Vec3 } from './comunes';
 
 export const VERSION_CATALOGO = 1;
 
@@ -19,7 +19,9 @@ export type CategoriaPieza =
   | 'transmision'
   // F4 (D-39, D-42): actuadores (bisagra con motor, pistón) y piezas cámara.
   | 'mecanismo'
-  | 'camara';
+  | 'camara'
+  // F6 tanda 3 (D-63, aditivo): el cilindro de combustión del motor armado a mano. No es un motor por sí solo: lo es con su pistón, su biela y su manivela.
+  | 'cilindro';
 
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
@@ -460,6 +462,71 @@ export function erroresDeEscape(e: EscapePieza): string[] {
   return errores;
 }
 
+// — Motor armado a mano (F6 tanda 3, D-63, `reconocer-mecanismos` + `mecanica-motor`). Todo aditivo. —
+
+/**
+ * Lo que declara la pieza cilindro de combustión. Su pistón es otra pieza (un bloque, una varilla) unida al cilindro con «Unir → Corredera» en `puntoPiston`,
+ * a lo largo del eje del cilindro (`ejeLocal`); con una biela y una manivela armadas con BL-MEC, `reconocer-mecanismos` lo reconoce como motor (`MotorArmado`).
+ * - `diametroMm`: el diámetro de fábrica; se ajusta por pieza dentro de `rangoDiametroMm` (los de `RANGOS_MOTOR`).
+ * La carrera no se elige: la da la manivela armada (2 × su radio). La biela tampoco: la da la biela armada.
+ *
+ * Ajuste por pieza: va en `PiezaColocada.motor` (el campo de siempre, sin cambiar el contrato del vehículo). En una pieza cilindro solo cuentan
+ * `motor.cilindros[0].diametroMm` y `motor.mecanica` (compresión, mezcla y avance; su `largoBielaMm` no cuenta, lo da la biela armada) y `motor.material`;
+ * lo demás lo pone el mecanismo. Si falta, el diámetro de fábrica y `MECANICA_POR_DEFECTO`.
+ */
+export interface CilindroCombustion {
+  diametroMm: number;
+  rangoDiametroMm: [number, number];
+  /** Id del punto de unión donde va la corredera del pistón. */
+  puntoPiston: string;
+  /** Eje del cilindro en el marco de la pieza: el pistón se aleja del fondo hacia + este eje. */
+  ejeLocal: 'x' | 'y' | 'z';
+}
+
+/** Un cilindro de un motor armado: qué piezas lo forman y lo que mide su biela-manivela. */
+export interface CilindroArmado {
+  /** La pieza cilindro de combustión. */
+  cilindro: Uid;
+  /** Las piezas del pistón, de la biela y de la manivela (cada una, un cuerpo: lo que la física mueve junto). */
+  piston: Uid[];
+  biela: Uid[];
+  /** Carrera de la biela-manivela, en mm (2 × manivela si la guía pasa por el eje). */
+  carreraMm: number;
+  /** Largo de la biela, de pasador a bulón, en mm. */
+  largoBielaMm: number;
+  /** λ = manivela ÷ biela, adimensional. */
+  lambda: number;
+  /** Desfase de la guía respecto del eje del cigüeñal, en mm (0 si la guía pasa por el eje). */
+  desfaseMm: number;
+  /**
+   * Ángulo del pasador de este cilindro en el cigüeñal, en grados de 0 a 360, medido desde el del primer cilindro en el sentido de la mano derecha sobre `MotorArmado.eje`.
+   * Con un cigüeñal compartido, de él sale el orden de encendido.
+   */
+  anguloPasadorGrados: number;
+  /** Dirección de la guía del pistón en el marco del vehículo (unitaria), del eje del cigüeñal hacia el pistón: el punto muerto superior es el pasador apuntando hacia aquí. */
+  guia: Vec3;
+  /** Dónde está el pasador de la manivela tal como se armó, en m en el marco del vehículo. */
+  pasador: Vec3;
+}
+
+/**
+ * Un motor armado a mano y reconocido (D-63): uno o más cilindros de combustión con su pistón, biela y manivela, sobre el mismo cigüeñal (la manivela que gira en la bancada).
+ * `configuracion` es su motor paramétrico equivalente: con ella `calcularMotorCilindros` da su par, potencia, curva, consumo y detonación con las mismas fórmulas
+ * que el motor por parámetros (criterio 9b de F6: mismas medidas, mismo par máximo ±5 %). Cada cilindro lleva su diámetro, la carrera de su manivela y la biela
+ * del primero; la mecánica (compresión, mezcla, avance) es la del primer cilindro (un motor comparte una sola, como el paramétrico). Puro: es un dato.
+ */
+export interface MotorArmado {
+  /** Las piezas del cigüeñal (el cuerpo de la manivela). */
+  ciguenal: Uid[];
+  /** Las piezas de la bancada (el cuerpo que no gira: el cilindro va pegado a ella). */
+  bancada: Uid[];
+  /** Eje y punto de giro del cigüeñal en el marco del vehículo (vector unitario; m). */
+  eje: Vec3;
+  ancla: Vec3;
+  cilindros: CilindroArmado[];
+  configuracion: ConfiguracionMotorCilindros;
+}
+
 export interface DefinicionPieza {
   id: string;
   nombre: string;
@@ -492,6 +559,8 @@ export interface DefinicionPieza {
   agujeros?: AgujerosPieza;
   /** Solo engranajes, poleas y cremalleras (BL-MEC parte 2, campo añadido, opcional). */
   acople?: AcoplePieza;
+  /** Solo el cilindro de combustión del motor armado a mano (F6, D-63, campo añadido, opcional). */
+  cilindro?: CilindroCombustion;
 }
 
 /** El radio primitivo de una pieza con acople, en m (null en una cremallera o sin acople). */
@@ -555,6 +624,15 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
     }
   }
   if (p.motorCilindros?.mecanica) for (const e of erroresDeMecanica(p.motorCilindros.mecanica)) errores.push(e);
+  if (p.categoria === 'cilindro' && !p.cilindro) errores.push('un cilindro de combustión necesita su `cilindro` (diámetro y punto del pistón)');
+  if (p.cilindro) {
+    const c = p.cilindro;
+    if (!esRango(c.rangoDiametroMm) || c.rangoDiametroMm[0] <= 0) errores.push('el rango de diámetro del cilindro no es [mínimo, máximo] positivo');
+    else if (!(c.diametroMm >= c.rangoDiametroMm[0] && c.diametroMm <= c.rangoDiametroMm[1])) errores.push('el diámetro del cilindro no está dentro de su rango');
+    const punto = p.puntosUnion.find((u) => u.id === c.puntoPiston);
+    if (!punto) errores.push(`el punto «${c.puntoPiston}» del pistón no existe`);
+    else if (!admiteUnion(punto.tipos, 'corredera')) errores.push(`el punto «${c.puntoPiston}» del pistón no admite corredera`);
+  }
   if (p.categoria === 'camara' && !p.camara) errores.push('una pieza cámara necesita su `camara` (campo de visión)');
   if (p.camara && !(Number.isFinite(p.camara.campoVisionGrados) && p.camara.campoVisionGrados >= 10 && p.camara.campoVisionGrados <= 150)) {
     errores.push('el campo de visión de la cámara no está entre 10° y 150°');
