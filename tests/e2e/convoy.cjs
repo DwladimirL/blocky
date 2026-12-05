@@ -2,6 +2,7 @@
 // del juego (el enganche a `src/main.ts` lo hace el cierre de la tanda), elige los planos de ejemplo (locomotora + 2 vagones), corre `SesionPrueba` con ese convoy en
 // el óvalo y pinta cada cuadro `Telemetria.enganches`: comprueba la placa del tren, los chips con la fuerza en N y el detalle, con teclado (Tab, Enter, Escape) en
 // 1280 × 800 y con toque en 390 × 844 (zonas de 44 px como mínimo). Capturas en tests/capturas/convoy/.
+// BL-T8-CIERRE: desde el cierre de la tanda 4 la app ya monta su propia pantalla del convoy: los selectores van dentro de `.bl-convoy-e2e`.
 // Uso: node tests/e2e/convoy.cjs   (no hace falta construir: levanta Vite en modo desarrollo). No corre en el CI.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -106,12 +107,12 @@ async function recorrido(browser, { nombre, ancho, alto, tactil }) {
   await page.evaluate(() => window.__convoy.mostrar());
   await captura('hoja');
 
-  const filas = await medir(page, '.bl-convoy-fila');
+  const filas = await medir(page, '.bl-convoy-e2e .bl-convoy-fila');
   afirmar(filas.length >= 2, `la hoja lista los planos guardados (${filas.length} filas)`);
   afirmar(filas.every((f) => /kg|t/.test(f.texto)), 'cada fila dice su masa con unidad');
 
   // Elegir: locomotora y dos vagones.
-  const botones = await page.$$('.bl-convoy-poner');
+  const botones = await page.$$('.bl-convoy-e2e .bl-convoy-poner');
   const nombres = await Promise.all(botones.map((b) => b.getAttribute('aria-label')));
   const loco = nombres.findIndex((t) => /Locomotora/.test(t));
   const vagon = nombres.findIndex((t) => /Vagón/.test(t));
@@ -134,10 +135,10 @@ async function recorrido(browser, { nombre, ancho, alto, tactil }) {
   } else await pulsar(nthPoner(vagon));
   const elegidas = await page.evaluate(() => window.__convoy.pantalla.elegidasAhora.map((e) => e.plano));
   afirmar(elegidas.length === 3, `tres creaciones elegidas en orden (${elegidas.join(', ')})`);
-  const quitar = await medir(page, '.bl-convoy-quitar');
+  const quitar = await medir(page, '.bl-convoy-e2e .bl-convoy-quitar');
   afirmar(quitar.length === 3, 'cada creación elegida tiene su «Quitar»');
   if (tactil) {
-    const tactiles = await medir(page, '.bl-convoy-poner, .bl-convoy-quitar');
+    const tactiles = await medir(page, '.bl-convoy-e2e .bl-convoy-poner, .bl-convoy-e2e .bl-convoy-quitar');
     const minimo = Math.min(...tactiles.map((b) => Math.min(b.alto, b.ancho)));
     afirmar(minimo >= 44, `zonas de toque de la hoja ≥ 44 px (mínimo ${minimo.toFixed(0)} px)`);
   }
@@ -149,33 +150,33 @@ async function recorrido(browser, { nombre, ancho, alto, tactil }) {
   afirmar(r.creaciones === 3 && r.enganches.length === 2, `3 creaciones y 2 enganches en la prueba`);
   afirmar(r.enganches.every((e) => e.estado === 'enganchado'), 'los dos enganches siguen enganchados tras 4 s a fondo');
   afirmar(r.enVia, 'el tren sigue en la vía');
-  const placa = await page.$eval('.bl-placa-tren', (e) => e.textContent.trim());
+  const placa = await page.$eval('.bl-convoy-e2e .bl-placa-tren', (e) => e.textContent.trim());
   afirmar(/3 creaciones/.test(placa) && /(t|kg)$/.test(placa), `la placa del tren: «${placa}»`);
-  const chips = await medir(page, '.bl-chip-enganche');
+  const chips = await medir(page, '.bl-convoy-e2e .bl-chip-enganche');
   afirmar(chips.length === 2, 'un chip por enganche');
   afirmar(chips.every((c) => /\d.*N/.test(c.texto)), `cada chip dice la fuerza en N (${chips.map((c) => c.texto).join(' | ')})`);
-  const titulos = await page.$$eval('.bl-chip-enganche', (els) => els.map((e) => e.getAttribute('title') ?? ''));
+  const titulos = await page.$$eval('.bl-convoy-e2e .bl-chip-enganche', (els) => els.map((e) => e.getAttribute('title') ?? ''));
   afirmar(titulos.every((t) => t.length > 10), 'cada chip dice qué sube o baja la fuerza (title)');
   if (tactil) afirmar(Math.min(...chips.map((c) => c.alto)) >= 44, 'chips de 44 px de alto como mínimo');
   await captura('prueba');
 
   // El detalle: abrir y cerrar.
-  if (tactil) await page.tap('.bl-chip-enganche >> nth=0');
+  if (tactil) await page.tap('.bl-convoy-e2e .bl-chip-enganche >> nth=0');
   else {
-    await page.focus('.bl-chip-enganche >> nth=0');
+    await page.focus('.bl-convoy-e2e .bl-chip-enganche >> nth=0');
     await page.keyboard.press('Enter');
   }
-  await page.waitForSelector('.bl-hoja--enganche:not([hidden])');
-  const detalle = await page.$eval('.bl-hoja--enganche', (e) => e.textContent.replace(/\s+/g, ' ').trim());
+  await page.waitForSelector('.bl-convoy-e2e .bl-hoja--enganche:not([hidden])');
+  const detalle = await page.$eval('.bl-convoy-e2e .bl-hoja--enganche', (e) => e.textContent.replace(/\s+/g, ' ').trim());
   afirmar(/Aguanta/.test(detalle) && /N/.test(detalle) && /Arrastra/.test(detalle), `el detalle dice fuerza, lo que aguanta y lo que arrastra`);
   await captura('detalle');
-  if (tactil) await page.tap('.bl-hoja--enganche [data-cerrar]');
+  if (tactil) await page.tap('.bl-convoy-e2e .bl-hoja--enganche [data-cerrar]');
   else {
     const foco = await page.evaluate(() => document.activeElement?.hasAttribute('data-cerrar'));
     afirmar(foco, 'al abrir el detalle el foco va a «Cerrar»');
     await page.keyboard.press('Escape');
   }
-  await page.waitForSelector('.bl-hoja--enganche', { state: 'hidden' });
+  await page.waitForSelector('.bl-convoy-e2e .bl-hoja--enganche', { state: 'hidden' });
   afirmar(true, 'el detalle se cierra');
   if (!tactil) {
     const vuelve = await page.evaluate(() => !!document.activeElement?.dataset?.enganche);

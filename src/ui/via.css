@@ -88,3 +88,14 @@ body[data-clase="CV"][data-modo="via"] .bl-hojas:has(> .bl-hoja--via:not([hidden
 /* Las cuatro cifras del trazo en dos columnas: la hoja no crece hasta tapar la escena (cada una conserva su unidad y qué la mueve). */
 .bl-via-trazo-cifras { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-3); }
 .bl-via-trazo-cifras .bl-cifra__mueve { font-size: 11px; }
+
+/* BL-T8-CIERRE (BL-F8-VIVO 6): con el botón Vía la barra del taller no cabía en 390 px y el «▶» de «Probar ▶» se salía del botón. En los teléfonos angostos la
+   barra junta sus botones (espacio 1 en vez de 2) y se acerca a los bordes. */
+@media (max-width: 400px) {
+  body[data-clase="CV"] .bl-barra { gap: var(--space-1); padding-left: max(var(--space-2), var(--sa-l)); padding-right: max(var(--space-2), var(--sa-r)); }
+}
+
+/* BL-T8-CIERRE (BL-F8-VIVO 7): el «☷» del botón Vía (barra del taller y HUD) es lo único que lo nombra en el teléfono: va en `--ink-muted` (≥ 3:1 contra el botón,
+   claro y oscuro), no en `--riel` (2,56:1). Pulsado toma el color del botón. Los íconos de la paleta llevan su nombre debajo y siguen en `--riel`. */
+.bl-boton--via .bl-via-icono, .bl-via-hud .bl-via-icono { color: var(--ink-muted); }
+.bl-boton--via[aria-pressed="true"] .bl-via-icono { color: inherit; }

@@ -81,19 +81,19 @@ async function laptop(browser) {
   await tecla('KeyF', 3); // pendiente
   await page.waitForSelector('.bl-hoja[data-tramo="pendiente"]');
   await tecla('Enter');
-  await tecla('KeyF'); // recto
+  await tecla('KeyF', 2); // recto (F cicla recto → curva → pendiente → trazo)
   await tecla('Enter');
   await tecla('KeyF'); // curva
   await page.waitForSelector('.bl-hoja[data-tramo="curva"]');
   await foto(page, 'laptop-v2-colocando-curva');
   afirmar(await page.isVisible('[data-prueba="chip-encaja"]'), 'colocando (V2): chip «Encaja ✓» junto al fantasma');
   await tecla('Enter', 2);
-  await tecla('KeyF', 2); // recto
+  await tecla('KeyF', 3); // recto
   await tecla('Enter');
   await tecla('KeyF', 2); // pendiente
   for (let i = 0; i < 3; i++) await page.click('[data-via="desnivel-menos"]');
   await tecla('Enter');
-  await tecla('KeyF', 2); // curva
+  await tecla('KeyF', 3); // curva
   await tecla('Enter', 2);
   await page.click('[data-prueba="tramo-curva"]'); // soltar la herramienta
   await esperar(200);

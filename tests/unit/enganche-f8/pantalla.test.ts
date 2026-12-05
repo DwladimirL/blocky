@@ -77,7 +77,7 @@ describe('elegir las creaciones', () => {
     expect(html).toContain('— sin ruedas de tren: no sigue la vía');
     expect(html).not.toContain('data-poner="carro"');
     expect(html).toContain('data-poner="plano-vagon"');
-    expect(html).toContain('380 kg · 4 ruedas de tren · 1 en la vía');
+    expect(html).toContain('430 kg · 4 ruedas de tren · 1 en la vía');
     expect(html).toContain('data-quitar="plano-locomotora"');
   });
 

@@ -116,6 +116,9 @@ function cuerpo(p: string, dz: number, motor: boolean): Pick<GrafoVehiculo, 'pie
   ];
   const ruedas = ['r1', 'r2', 'r3', 'r4'].map((r) => p + r);
   if (!motor) return { piezas, uniones, cables: [], controles: ruedas.flatMap((r) => controles(r, ['frenar'])) };
+  // BL-T8-CIERRE (BL-F8-VIVO 2): el piso bajo el motor y la batería va lastrado (400 kg/m³, +50 kg): el motor de 400 N·m sobre ruedas de 0,3 m pide 1333 N y, sin lastre,
+  // el agarre del acero (0,35 × su peso) daba ~1300 N: la rueda de tren marcaba 102–104 % a fondo en cualquier tramo. Con lastre queda en ~90 %.
+  for (const uid of ['b3', 'b4']) piezas.find((x) => x.uid === p + uid)!.parametros = { escala: [1, 1, 1], ahusado: 0, densidadKgM3: 400 };
   piezas.push(
     { uid: p + 'm1', tipo: 'motor-electrico', posicion: [-0.25, 0.65, dz], rotacion: [0, 0, 0], enGrilla: true },
     { uid: p + 'e1', tipo: 'bateria', posicion: [0.25, 0.625, dz], rotacion: [0, 0, 0], enGrilla: true },

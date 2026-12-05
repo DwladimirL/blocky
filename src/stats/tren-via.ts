@@ -123,3 +123,36 @@ export function cifrasTrenVia(grafo: GrafoVehiculo, def: BuscarDef): { masaTren:
     ),
   };
 }
+
+/**
+ * BL-T8-CIERRE (BL-F8-VIVO pregunta 1, opción a): las dos cifras del tren en las stats «Vía y tren» del modo Vía (`TrenEnVia.md` T8): «Masa del tren» (la creación
+ * del taller más lo enganchado detrás) y «Sube hasta» (la cuesta más empinada que sube con todo eso, con la tracción de sus ruedas de tren motrices). Vacío si la
+ * creación no tiene ruedas de tren: entonces no es un tren y la hoja de la vía no las muestra.
+ */
+export function cifrasTrenEnVia(grafo: GrafoVehiculo, def: BuscarDef, arrastradas: { creaciones: number; masaKg: number } = { creaciones: 0, masaKg: 0 }): Cifra[] {
+  const d = datosTrenVia(grafo, def);
+  if (d.ruedasTren === 0) return [];
+  const masa = d.masaKg === null ? null : d.masaKg + arrastradas.masaKg;
+  const t = traccionMaxRielN(d);
+  const cuesta = t.valor !== null && masa !== null ? cuestaMaxPct(t.valor, masa) : null;
+  const con = arrastradas.creaciones > 0 ? ` con ${arrastradas.creaciones === 1 ? 'la creación enganchada' : `las ${arrastradas.creaciones} creaciones enganchadas`}` : '';
+  const masaTren: Cifra = {
+    nombre: 'Masa del tren',
+    valor: masa,
+    unidad: 'kg',
+    estimada: true,
+    decimales: 0,
+    queLaMueve: `Tu creación${con}. Sube con cada vagón y cada pieza; con más masa la cuesta pide más fuerza y el tren tarda más en frenar.`,
+  };
+  if (masa === null) masaTren.motivo = 'no tiene piezas';
+  const subeHasta: Cifra = {
+    nombre: 'Sube hasta',
+    valor: cuesta === null ? null : Number.isFinite(cuesta) ? Math.min(cuesta, 100) : 100,
+    unidad: '%',
+    estimada: true,
+    decimales: 1,
+    queLaMueve: `La cuesta más empinada que sube a paso lento${con}. Sube con más par en las ruedas de tren motrices y más peso sobre ellas; baja con cada vagón. La vía no deja cuestas de más de ${PENDIENTE_MAX_PCT} %.`,
+  };
+  if (subeHasta.valor === null) subeHasta.motivo = t.motivo ?? 'no se puede calcular la masa';
+  return [masaTren, subeHasta];
+}

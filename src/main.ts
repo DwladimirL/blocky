@@ -46,7 +46,8 @@ import { AlmacenVias, idViaDeEscenario } from './rieles/almacen';
 import { DibujoVia } from './render/via';
 import { ModoViaUI } from './ui/modo-via';
 import { ModoVia } from './editor/modo-via';
-import { PantallaConvoy, filaDePlano } from './ui/convoy';
+import { PantallaConvoy, filaDePlano, masaGrafoKg, textoPlacaTren } from './ui/convoy';
+import { cifrasTrenEnVia } from './stats/tren-via';
 import { DibujoEnganches } from './render/enganche';
 import { convoyEnFila, posicionInicial, type CreacionElegida } from './rieles';
 import { prepararVia, type ConvoyEnVia } from './contratos/rieles';
@@ -267,7 +268,11 @@ async function arrancar(): Promise<void> {
   // — F8 tanda 4 (BL-T8-ENGANCHE, opción 4b): el convoy. En el modo «Vía», «Vagones» abre la hoja «Poner en la vía» con las creaciones guardadas en Planos;
   // las elegidas van enganchadas detrás de la creación del taller (la que se maneja, siempre la primera y sin prefijo, PA-18). La prueba arma un solo grafo
   // copia (D-11: ni el taller ni los planos cambian). `?convoy=2` (con `&ejemplo=locomotora&via=ovalo`) suma el vagón del contrato dos veces, para la revisión en vivo.
-  const pantallaConvoy = new PantallaConvoy(raiz);
+  const pantallaConvoy = new PantallaConvoy(raiz, { alCambiar: () => refrescarStatsTren() });
+  /** BL-T8-CIERRE (`TrenEnVia.md` T8): «Masa del tren» y «Sube hasta» de la creación del taller con lo elegido en «Poner en la vía». */
+  function refrescarStatsTren(): void {
+    modoViaUI.fijarCifrasTren(cifrasTrenEnVia(modelo.grafo, def, { creaciones: pantallaConvoy.elegidasAhora.length, masaKg: pantallaConvoy.masaElegidasKg }));
+  }
   let dibujoEnganches: DibujoEnganches | null = null;
   /** Los planos que la hoja ofrece (los guardados y, con `?convoy=`, los de ejemplo), por id: la prueba los lee de aquí. */
   let planosConvoy = new Map<string, PlanoGuardado>();
@@ -301,8 +306,8 @@ async function arrancar(): Promise<void> {
     // `?convoy=N`: N vagones del contrato ya elegidos (sin abrir la hoja), para probar el convoy con una dirección.
     const elegidas = Array.from({ length: Math.min(convoyEjemplo, 8) }, (_, i) => ({ id: i === 0 ? 'plano-vagon' : `plano-vagon-${i + 1}`, plano: 'plano-vagon' }));
     void cargarPlanosConvoy().then((lista) => {
-      pantallaConvoy.mostrarHoja(lista, def, elegidas);
-      pantallaConvoy.esconderHoja();
+      pantallaConvoy.cargarFilas(lista, def, elegidas);
+      refrescarStatsTren();
     });
   }
 
@@ -335,6 +340,7 @@ async function arrancar(): Promise<void> {
     entrada.fijarModoVia(true);
     camaraUI.mostrar(true);
     modoVia.abrir();
+    refrescarStatsTren();
   }
 
   function salirVia(): void {
@@ -358,6 +364,15 @@ async function arrancar(): Promise<void> {
    * D-78: cuántos mecanismos quedan rígidos en esta prueba porque «Mecanismos en vivo» está apagado. La prueba dice si quedó alguno
    * (`SesionPrueba.mecanismosQuedanRigidos`, BL-T8-VIA); la cuenta descuenta las rótulas entre partes con ruedas propias (los vagones), que se simulan siempre.
    */
+  /** Cuántos cuerpos con ruedas de tren tiene la creación en la prueba (los que une una rótula se mueven aparte: el tren de 3 cuerpos da 3). */
+  function cuerposDeTren(sesion: SesionPrueba, g: GrafoVehiculo): number {
+    // Cada rueda es un rayo con su propio id: cuenta el cuerpo de la pieza a la que va unida con bisagra.
+    const ruedas = new Set(g.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda-tren').map((p) => p.uid));
+    const apoyos = g.uniones.filter((u) => u.tipo === 'bisagra' && (ruedas.has(u.a.pieza) !== ruedas.has(u.b.pieza))).map((u) => (ruedas.has(u.a.pieza) ? u.b.pieza : u.a.pieza));
+    const ids = new Set(apoyos.map((uid) => sesion.sim.cuerpoDe(uid)).filter((x) => x !== undefined));
+    return Math.max(1, ids.size);
+  }
+
   function mecanismosRigidos(sesion: SesionPrueba, g: GrafoVehiculo): number {
     if (!sesion.mecanismosQuedanRigidos) return 0;
     const vivas = rotulasEntreRuedas(g, def);
@@ -435,7 +450,11 @@ async function arrancar(): Promise<void> {
     if (convoy && prueba.convoy) {
       pantallaConvoy.empezarPrueba(convoy, prueba.convoy);
       dibujoEnganches = new DibujoEnganches(escena.scene);
-    } else if (prueba.erroresConvoy.length > 0) ui.aviso(`El tren no se armó (${prueba.erroresConvoy[0]}): pruebas tu creación sola.`, 'mal');
+    } else {
+      if (prueba.erroresConvoy.length > 0) ui.aviso(`El tren no se armó (${prueba.erroresConvoy[0]}): pruebas tu creación sola.`, 'mal');
+      // BL-T8-CIERRE (BL-F8-VIVO 3): en la vía, la placa sale también con la creación sola (y sus cuerpos, si lleva rótulas: `TrenEnVia.md` T4).
+      if (escenario.via) pantallaConvoy.mostrarPlaca(textoPlacaTren([{ masaKg: masaGrafoKg(g, def) }], cuerposDeTren(prueba, g)));
+    }
     pruebaGrafo = g;
     pruebaHoja = calcularHojaCarro(g, def);
     reiniciarDiagnosticoDePrueba(g);

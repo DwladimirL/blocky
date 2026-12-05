@@ -42,7 +42,7 @@ const afirmar = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m); if (!c) 
     console.log(nombre, 'barras visibles', barras);
     afirmar(st.convoy && st.convoy.creaciones.length === 3, `${nombre}: la prueba arma el convoy de 3 creaciones`);
     afirmar((st2.telemetria?.enganches ?? []).every((e) => e.estado === 'enganchado') && (st2.telemetria?.enganches ?? []).length === 2, `${nombre}: los 2 enganches siguen enganchados`);
-    afirmar(st2.telemetria?.tren?.masaTotalKg === 1000, `${nombre}: masa del tren 1000 kg`);
+    afirmar(st2.telemetria?.tren?.masaTotalKg === 1050, `${nombre}: masa del tren 1050 kg (locomotora lastrada, BL-T8-CIERRE)`);
     afirmar(barras === 2, `${nombre}: 2 barras de enganche en la escena`);
     afirmar(errs.length === 0, `${nombre}: sin errores en la página`);
     await page.screenshot({ path: out + nombre + '-2-prueba.png' });

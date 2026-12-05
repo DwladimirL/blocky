@@ -99,6 +99,8 @@ const VELOCIDAD_EXPLOSION_MS = 150;
 const AYUDA_GIRO_NM_POR_KG = 2.2;
 const DIFERENCIAL_GIRO = 0.6;
 const AGARRE_LATERAL_SIN_DIRECCION = 0.35;
+/** BL-T8-CIERRE: constante de tiempo, en s, del uso sostenido que se publica para una rueda de tren guiada (filtra el rebote de un paso en las uniones de tramos). */
+export const TAU_USO_RIEL_S = 0.5;
 const ARRIBA = new Vector3(0, 1, 0);
 // Grupos de los rayos de las ruedas: ven solo el mundo, nunca al vehículo.
 const GRUPO_RAYO = (0x0004 << 16) | 0x0001;
@@ -391,6 +393,8 @@ export class SimulacionVehiculo {
   private limitesPaso: LimiteFisica[] = [];
   /** Uso de capacidad de cada pieza del camino de fuerza en el último paso (el mayor de lo que dan el tren y el agarre de la rueda). */
   private usoPaso = new Map<Uid, number>();
+  /** BL-T8-CIERRE: el uso sostenido de cada rueda de tren guiada (ver `TAU_USO_RIEL_S`). */
+  private usoRiel = new Map<Uid, number>();
   private limitesAvisados = new Set<string>();
   private sinCombustiblePaso: Uid[] = [];
   private sinCaminoPaso: Uid[] = [];
@@ -1009,6 +1013,7 @@ export class SimulacionVehiculo {
     this.aceleracionG = 0;
     this.limitesPaso = [];
     this.usoPaso = new Map();
+    this.usoRiel = new Map();
     this.limitesAvisados = new Set();
     this.aire = [];
     for (const e of this.ejesMotor) e.reiniciar();
@@ -1320,7 +1325,19 @@ export class SimulacionVehiculo {
         rodadura: COEF_RODADURA,
       });
       // Uso del agarre de esta rueda: lo que pide el motor sobre lo que deja μ × carga (D-35). Pasa de 1 si patina.
-      if (Math.abs(traccionPedida) > 1 && c.carga > 0) sumarUso(r.uid, Math.abs(traccionPedida) / (r.mu * c.friccion * c.carga));
+      if (c.guiaN !== undefined) {
+        // BL-T8-CIERRE (BL-F8-VIVO 2): sobre el riel, la carga de una rueda salta un paso o dos en cada unión de tramos (la suspensión rebota en el quiebre) y el uso
+        // de ese paso llegaba a 200–250 % sin que la rueda patinara de verdad. El uso que se publica de una rueda de tren guiada es el sostenido (filtro de primer
+        // orden de `TAU_USO_RIEL_S`); la fuerza de cada paso sigue topada por su agarre como siempre.
+        const crudo = Math.abs(traccionPedida) > 1 && c.carga > 0 ? Math.abs(traccionPedida) / (r.mu * c.friccion * c.carga) : 0;
+        const antes = this.usoRiel.get(r.uid) ?? 0;
+        const suave = antes + (crudo - antes) * Math.min(1, dt / TAU_USO_RIEL_S);
+        this.usoRiel.set(r.uid, suave);
+        if (suave > 0.01) sumarUso(r.uid, suave);
+      } else {
+        this.usoRiel.delete(r.uid);
+        if (Math.abs(traccionPedida) > 1 && c.carga > 0) sumarUso(r.uid, Math.abs(traccionPedida) / (r.mu * c.friccion * c.carga));
+      }
       salida.traccionN = f.traccionN;
       r.parNm = Math.abs(f.traccionN) * r.radio;
       salida.frenoN = f.frenoN;
