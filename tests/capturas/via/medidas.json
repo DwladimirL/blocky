@@ -1,0 +1,317 @@
+[
+  {
+    "tamano": "iphone-v",
+    "estado": "vacio",
+    "clase": "CV",
+    "escenaLibrePct": 80.9,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-v",
+    "estado": "cerrada",
+    "clase": "CV",
+    "escenaLibrePct": 60.7,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-v",
+    "estado": "quitar",
+    "clase": "CV",
+    "escenaLibrePct": 75.2,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-v",
+    "estado": "colocando",
+    "clase": "CV",
+    "escenaLibrePct": 59.6,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-v",
+    "estado": "aviso",
+    "clase": "CV",
+    "escenaLibrePct": 65.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-v",
+    "estado": "vacio",
+    "clase": "CV",
+    "escenaLibrePct": 82.7,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-v",
+    "estado": "cerrada",
+    "clase": "CV",
+    "escenaLibrePct": 64.4,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-v",
+    "estado": "quitar",
+    "clase": "CV",
+    "escenaLibrePct": 77.6,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-v",
+    "estado": "colocando",
+    "clase": "CV",
+    "escenaLibrePct": 63.4,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-v",
+    "estado": "aviso",
+    "clase": "CV",
+    "escenaLibrePct": 68.8,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-h",
+    "estado": "vacio",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-h",
+    "estado": "cerrada",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-h",
+    "estado": "quitar",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-h",
+    "estado": "colocando",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-h",
+    "estado": "aviso",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-h",
+    "estado": "vacio",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-h",
+    "estado": "cerrada",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-h",
+    "estado": "quitar",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-h",
+    "estado": "colocando",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-h",
+    "estado": "aviso",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-v",
+    "estado": "vacio",
+    "clase": "M",
+    "escenaLibrePct": 78.1,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-v",
+    "estado": "cerrada",
+    "clase": "M",
+    "escenaLibrePct": 0.4,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-v",
+    "estado": "quitar",
+    "clase": "M",
+    "escenaLibrePct": 0.4,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-v",
+    "estado": "colocando",
+    "clase": "M",
+    "escenaLibrePct": 0.4,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-v",
+    "estado": "aviso",
+    "clase": "M",
+    "escenaLibrePct": 0.4,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-h",
+    "estado": "vacio",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-h",
+    "estado": "cerrada",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-h",
+    "estado": "quitar",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-h",
+    "estado": "colocando",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-h",
+    "estado": "aviso",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "laptop",
+    "estado": "vacio",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "laptop",
+    "estado": "cerrada",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "laptop",
+    "estado": "quitar",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "laptop",
+    "estado": "colocando",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "laptop",
+    "estado": "aviso",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  }
+]

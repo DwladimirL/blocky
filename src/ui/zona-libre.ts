@@ -143,9 +143,10 @@ export function vigilarZonaLibre(raiz: HTMLElement): void {
       ancho: window.innerWidth,
       alto: window.innerHeight,
       barra: cajaDe(raiz.querySelector('.bl-barra')),
-      paleta: cajaDe(raiz.querySelector('.bl-paleta')),
+      // F8: el modo «Vía» tiene su paleta y sus stats al lado de los del taller (uno de los dos está escondido): se mide el que se ve.
+      paleta: cajaDe(raiz.querySelector('.bl-paleta:not([hidden])')),
       hojas: cajaDe(raiz.querySelector('.bl-hojas')),
-      stats: cajaDe(raiz.querySelector('.bl-stats')),
+      stats: cajaDe(raiz.querySelector('.bl-stats:not([hidden])')),
       lateral: cajaDe(raiz.querySelector('.bl-hud .bl-vuelo, .bl-lateral')),
       flotantes: [...raiz.querySelectorAll('.bl-hojas > :not([hidden]):not(.bl-vista):not(.bl-stats)')].map(cajaDe).filter((c): c is Caja => c !== null),
       controles: [...raiz.querySelectorAll('.bl-tactil .bl-joystick, .bl-tactil .bl-boton--freno')].map(cajaDe).filter((c): c is Caja => c !== null),
