@@ -9,6 +9,7 @@ import type { EstadoLogica } from '../contratos/logica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { Via } from '../contratos/rieles';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import { esMotorCilindros, litrosIniciales, repartirCombustible } from '../energia/combustible';
 import { cargasIniciales, repartirEnergia } from '../energia/red';
@@ -37,7 +38,13 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'actuador-sin-fuerza': '',
   'objetivo-recortado': '',
   'actuador-sin-energia': '',
+  // F8 (BL-T8-VIA): la vía. El chip de la vía y el HUD del tren dicen el resto con su cifra (BL-P6 `TrenEnVia.md`).
+  'fin-de-via': 'Fin de la vía: el tren se detuvo.',
+  'fuera-de-via': 'El tren se salió de la vía: una rueda quedó lejos de su riel. Reinicia para volver a ponerlo en la vía.',
 };
+
+/** F8: el aviso cuando el tren se detiene antes de un tramo que no guía (por un fallo: no conecta, curva muy cerrada, pendiente excesiva). */
+export const TEXTO_TRAMO_SIN_GUIA = 'El tramo siguiente no guía: el tren se detuvo. Toca el tramo marcado para ver su motivo.';
 
 export class SesionPrueba {
   readonly sim: SimulacionVehiculo;
@@ -83,10 +90,16 @@ export class SesionPrueba {
     private readonly escenario: EscenarioMundo,
     private readonly escena: Escena,
     private readonly avisar: (texto: string) => void,
-    /** BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco. */
-    private readonly opciones: { mecanismosEnVivo?: boolean } = {},
+    /**
+     * BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco.
+     * F8 (BL-T8-VIA): `via`, la vía del jugador (la del almacén de vías, aparte de los planos): se copia a `EscenarioMundo.via` de esta prueba y el tren empieza sobre ella.
+     */
+    private readonly opciones: { mecanismosEnVivo?: boolean; via?: Via } = {},
   ) {
     this.grafo = structuredClone(grafo);
+    // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).
+    if (opciones.via) this.escenario = { ...escenario, via: structuredClone(opciones.via) };
+    escenario = this.escenario;
     this.sim = new SimulacionVehiculo(this.grafo, def, escenario, opciones);
     this.logica = this.grafo.logica && this.grafo.logica.bloques.length > 0 ? new InterpreteLogica(this.grafo.logica, this.grafo, def) : null;
     this.esCohete = datosCohete(this.grafo, def) !== null;
@@ -194,7 +207,9 @@ export class SesionPrueba {
     // Los avisos de los actuadores ya no salen como aviso emergente (BL-T4-INTERFAZ): el HUD de mecanismos y la banda del diagnóstico los dicen, con su cifra, una sola vez.
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
     for (const a of res.avisos) {
-      if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
+      // F8: si el tren paró antes de un tramo con fallo, el aviso lo dice (BL-P6 `TrenEnVia.md`).
+      if (a === 'fin-de-via' && this.sim.motivoFin === 'tramo-sin-guia') this.avisar(TEXTO_TRAMO_SIN_GUIA);
+      else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
         this.armarCortes();
@@ -230,6 +245,19 @@ export class SesionPrueba {
         this.escena.moverMotorCorte?.(c.uid, { anguloGrados: angulo, seccion: v?.seccion ?? 'todo', cilindro: v?.cilindro ?? 0, detonacion: c.detonacion });
       }
     }
+  }
+
+  /**
+   * F8 (D-78): true si algún mecanismo armado a mano quedó rígido en esta prueba por tener «Mecanismos en vivo» apagado (fuera del banco). La pantalla lo avisa;
+   * las rótulas entre partes con ruedas propias (los vagones) se simulan siempre y no cuentan.
+   */
+  get mecanismosQuedanRigidos(): boolean {
+    return this.sim.mecanismosQuedanRigidos;
+  }
+
+  /** F8: true si el vehículo anda sobre una vía (tiene ruedas de tren y la prueba trae vía): el HUD muestra las cifras del tren. */
+  get enVia(): boolean {
+    return this.telemetria.tren !== undefined;
   }
 
   /** F6: segundos simulados desde que empezó la prueba (o desde el último reinicio). */
@@ -283,6 +311,25 @@ export class SesionPrueba {
         // F6: con un escape y sin motor de cilindros, el HUD dice el reloj (Período · Avanzó · Marca); con motor, el período va al lado de lo que mide la mesa.
         ...(this.telemetria.escapesBanco?.length && !this.conMotorCilindros ? [] : cifrasBancoHUD(this.telemetria.ejesBanco)),
         ...(this.conMotorCilindros ? cifrasRelojHUD(this.telemetria.escapesBanco).slice(0, 1) : cifrasRelojHUD(this.telemetria.escapesBanco)),
+        { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },
+      ];
+    }
+    // F8 (BL-P6 `TrenEnVia.md`): en la vía, Altitud pasa a Pendiente y se suma Tracción. Frenado y giro estimados no dicen nada de un tren (la curva la da la vía).
+    const tren = this.telemetria.tren;
+    if (tren && !this.esCohete) {
+      return [
+        { nombre: 'Velocidad', valor: this.telemetria.velocidadKmh, unidad: 'km/h', estimada: false, decimales: 0, queLaMueve: 'Sube al acelerar y con más potencia; baja con la masa de todo el tren, la cuesta y el freno.' },
+        {
+          nombre: 'Tracción',
+          valor: tren.traccionN,
+          unidad: 'N',
+          estimada: false,
+          decimales: 0,
+          queLaMueve: 'La fuerza que empujan ahora las ruedas motrices sobre el riel: sube con más par y más ruedas motrices; el agarre del acero la limita (negativa: frena).',
+        },
+        { nombre: 'Pendiente', valor: tren.pendientePct, unidad: '%', estimada: false, decimales: 1, queLaMueve: 'La de la vía bajo el tren, en su marcha: positiva sube y pide más tracción; negativa baja.' },
+        { nombre: 'Energía', valor: this.balance.cargaTotalWh, unidad: 'Wh', estimada: false, decimales: 1, queLaMueve: 'Baja al acelerar (el motor consume); sube con más capacidad de batería.' },
+        ...this.cifrasCombustible(),
         { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },
       ];
     }

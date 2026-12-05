@@ -3,7 +3,7 @@
 // parte el vehículo en dos cuerpos con un actuador entre ellos (D-39). Indestructible (D-17).
 // El taller y la prueba son mundos separados (D-11): esta clase nunca toca el grafo que recibe.
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Quaternion, Vector3 } from 'three';
+import { Euler, Quaternion, Vector3 } from 'three';
 import { FISICA_USA_CONVEXOS_ESCULPIDOS } from '../catalogo/parametricas/esculpido';
 import { esParametrica, medidasForma, parametrosEfectivos, verticesTronco } from '../catalogo/parametricas/forma';
 import type { DefinicionPieza } from '../contratos/catalogo';
@@ -15,6 +15,25 @@ import type { LimiteFisica } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas } from '../contratos/ordenes';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import type { EstadoTren, GuiaRuedaTren, MotivoSinGuia, PosicionEnVia, ViaPreparada } from '../contratos/rieles';
+import { avanzarEnVia, muestrearVia, prepararVia } from '../contratos/rieles';
+import {
+  contactoConRiel,
+  distanciaParaFrenarM,
+  esFinal,
+  extremosHaciaSinGuia,
+  finDentroDe,
+  fuerzaGuiaN,
+  fuerzaTopeN,
+  MARGEN_FIN_M,
+  REARME_AVISO_FIN_M,
+  motivoDeFinal,
+  muestraSuavizada,
+  pendientePct,
+  posicionInicial,
+  ruedaEnRiel,
+  seguirEnVia,
+} from '../rieles/guia';
 import { condicionesEn } from '../mundo/escenarios';
 import { convexosDePieza } from '../vehiculo/colliders-esculpidos';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -36,7 +55,20 @@ import {
 } from './constantes';
 import type { AletaDatos, DatosCohete } from './cohete';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
-import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, centroDePieza, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from './ruedas';
+import {
+  amortiguamientoNsm,
+  anguloGiroEfectivoGrados,
+  centroDeMasa,
+  centroDePieza,
+  distanciaEntreEjesM,
+  esCategoriaRueda,
+  fuerzasNeumatico,
+  fuerzaSuspensionN,
+  masaPiezaKg,
+  parametrosDeRueda,
+  parametrosDeRuedaTren,
+  ruedasDelanteras,
+} from './ruedas';
 import { Actuadores } from './actuadores';
 import { Acoples, entradasEscape, type EjeAcople, type EntradaAcople } from './acoples';
 import { relacionAcople } from '../vehiculo/acoples';
@@ -130,6 +162,22 @@ interface RuedaFisica {
   omega: number;
   /** Par que la rueda recibió en el último paso, en N·m (tracción por el radio en el suelo; el del motor en el aire). Lo lee el banco. */
   parNm: number;
+  /** F8 (BL-T8-VIA): solo las ruedas de tren en una prueba con vía; dónde está sobre ella y si la guía. */
+  tren?: GuiaTrenFisica;
+}
+
+/** El estado de la guía de una rueda de tren entre pasos (F8). `pos` null: no está sobre ninguna vía (`sin-via`). */
+interface GuiaTrenFisica {
+  pos: PosicionEnVia | null;
+  /** De qué riel es: +1 el de la izquierda de su marcha, −1 el de la derecha. */
+  lado: 1 | -1;
+  alturaPestanaM: number;
+  recorridoM: number;
+  desvioLateralM: number;
+  enVia: boolean;
+  motivo?: MotivoSinGuia;
+  /** Tangente de la vía bajo la rueda en el último paso, en el sentido de la marcha de su cuerpo (para la pendiente). */
+  tangente: Vec3;
 }
 
 interface CuerpoArmado {
@@ -180,7 +228,40 @@ export function esUnionDeMecanismo(u: Union): boolean {
   return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined);
 }
 
-function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false): Uid[][] {
+/**
+ * D-78 (F8): las rótulas que unen dos partes con ruedas propias. Fuera del banco y sin «Mecanismos en vivo» se simulan igual (los vagones de un tren toman las curvas);
+ * todo otro mecanismo queda rígido (enmienda de D-47). Regla por forma, no por tren (RD-30): una parte es lo que queda unido sin pasar por esas rótulas, y tiene ruedas
+ * si lleva alguna rueda o rueda de tren. Una rótula que no cumple cuenta rígida, y eso puede juntar partes: se repite hasta que nada cambia.
+ */
+export function rotulasEntreRuedas(grafo: GrafoVehiculo, def: BuscarDef): Set<Uid> {
+  const vivas = new Set(grafo.uniones.filter((u) => u.tipo === 'rotula').map((u) => u.uid));
+  const esRueda = (uid: Uid) => esCategoriaRueda(def(grafo.piezas.find((p) => p.uid === uid)?.tipo ?? '')?.categoria);
+  for (let cambio = true; cambio && vivas.size > 0; ) {
+    cambio = false;
+    const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
+    const raiz = (x: Uid): Uid => {
+      while (padre.get(x) !== x) x = padre.get(x)!;
+      return x;
+    };
+    for (const u of grafo.uniones) {
+      if (vivas.has(u.uid) || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
+      padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
+    }
+    const conRuedas = new Set(grafo.piezas.filter((p) => esRueda(p.uid)).map((p) => raiz(p.uid)));
+    for (const u of grafo.uniones) {
+      if (!vivas.has(u.uid)) continue;
+      const a = padre.has(u.a.pieza) ? raiz(u.a.pieza) : null;
+      const b = padre.has(u.b.pieza) ? raiz(u.b.pieza) : null;
+      if (a === null || b === null || a === b || !conRuedas.has(a) || !conRuedas.has(b)) {
+        vivas.delete(u.uid);
+        cambio = true;
+      }
+    }
+  }
+  return vivas;
+}
+
+function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false, vivas: ReadonlySet<Uid> = new Set()): Uid[][] {
   const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
   const raiz = (x: Uid): Uid => {
     while (padre.get(x) !== x) x = padre.get(x)!;
@@ -188,7 +269,7 @@ function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = f
   };
   const primeraMovil = new Map<Uid, Uid>();
   for (const u of grafo.uniones) {
-    const rigida = u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u));
+    const rigida = u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u) && !vivas.has(u.uid));
     if (!rigida || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
     const movilA = esPuntoMovil(def, grafo, u.a.pieza, u.a.punto);
     const movilB = esPuntoMovil(def, grafo, u.b.pieza, u.b.punto);
@@ -300,6 +381,18 @@ export class SimulacionVehiculo {
   private dinoActivo = false;
   /** Ángulo del cigüeñal (0 a 720°) de los motores del banco con camino a las ruedas: sale del giro de sus ruedas. */
   private angulosMotor = new Map<Uid, number>();
+  /** F8 (BL-T8-VIA): la vía de la prueba, preparada una vez (null sin vía), y los extremos que dan a un tramo con fallo. */
+  private readonly via: ViaPreparada | null;
+  private readonly haciaSinGuia: Set<string>;
+  /** F8: el aviso de final de vía y el de salida de la vía ya salieron (se repiten solo después de alejarse del final o de volver todas a la vía). */
+  private finAvisado = false;
+  private fueraAvisado = false;
+  /** F8: el estado del tren en el último paso (null sin vía o sin ruedas de tren). */
+  private estadoTren: EstadoTren | null = null;
+  /** F8: por qué paró el tren la última vez que llegó a un final: `fin-de-via` o `tramo-sin-guia` (el tramo siguiente tiene un fallo). Lo lee el texto del aviso. */
+  motivoFin: 'fin-de-via' | 'tramo-sin-guia' = 'fin-de-via';
+  /** F8 (D-78): true si al armar quedó rígido algún mecanismo armado a mano (fuera del banco y sin «Mecanismos en vivo»). */
+  private rigidosQuedan = false;
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -321,6 +414,8 @@ export class SimulacionVehiculo {
       this.dino = this.ejesMotor[0] ? new Dinamometro(this.ejesMotor[0]) : null;
       this.dinoActivo = !!escenario.banco.dinamometro;
     }
+    this.via = escenario.via ? prepararVia(escenario.via) : null;
+    this.haciaSinGuia = this.via ? extremosHaciaSinGuia(this.via) : new Set();
     this.conMotor = grafo.piezas.some((p) => {
       const c = def(p.tipo)?.categoria;
       return c === 'motor' || c === 'motor-cilindros' || c === 'cilindro';
@@ -358,7 +453,11 @@ export class SimulacionVehiculo {
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
     // BL-MEC: los mecanismos armados a mano se mueven en el banco; fuera de él sus uniones son rígidas, salvo con el ajuste «Mecanismos en vivo».
     const mecanismosRigidos = !this.escenario.banco && !this.opciones.mecanismosEnVivo;
-    const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos);
+    // D-78: la rótula entre dos partes con ruedas propias se simula siempre; las demás uniones de mecanismo siguen rígidas.
+    const vivas = mecanismosRigidos ? rotulasEntreRuedas(this.grafo, this.def) : new Set<Uid>();
+    this.rigidosQuedan = mecanismosRigidos && this.grafo.uniones.some((u) => esUnionDeMecanismo(u) && !vivas.has(u.uid));
+    const rigidaDeMecanismo = (u: Union) => mecanismosRigidos && esUnionDeMecanismo(u) && !vivas.has(u.uid);
+    const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos, vivas);
     const grupoDe = new Map<Uid, number>();
     grupos.forEach((g, i) => g.forEach((uid) => grupoDe.set(uid, i)));
 
@@ -367,7 +466,7 @@ export class SimulacionVehiculo {
     const ruedaDeRayo = new Set<Uid>();
     for (const g of grupos) {
       const uid = g[0]!;
-      if (g.length !== 1 || this.def(porUid.get(uid)!.tipo)?.categoria !== 'rueda') continue;
+      if (g.length !== 1 || !esCategoriaRueda(this.def(porUid.get(uid)!.tipo)?.categoria)) continue;
       const u = this.grafo.uniones.find((x) => x.tipo === 'bisagra' && (x.a.pieza === uid || x.b.pieza === uid));
       const otro = u && (u.a.pieza === uid ? u.b.pieza : u.a.pieza);
       if (otro !== undefined && grupoDe.has(otro) && grupoDe.get(otro) !== grupoDe.get(uid)) ruedaDeRayo.add(uid);
@@ -450,7 +549,7 @@ export class SimulacionVehiculo {
     // BL-MEC parte 2: cada junta que gira o desliza queda anotada, para que un acople (engranaje, correa, cremallera) encuentre el eje de sus piezas.
     const juntas: JuntaAnotada[] = [];
     for (const u of this.grafo.uniones) {
-      if (u.tipo === 'fija' || esUnionAcople(u.tipo) || (mecanismosRigidos && esUnionDeMecanismo(u)) || ruedaDeRayo.has(u.a.pieza) || ruedaDeRayo.has(u.b.pieza)) continue;
+      if (u.tipo === 'fija' || esUnionAcople(u.tipo) || rigidaDeMecanismo(u) || ruedaDeRayo.has(u.a.pieza) || ruedaDeRayo.has(u.b.pieza)) continue;
       const ca = this.cuerpoDePieza.get(u.a.pieza);
       const cb = this.cuerpoDePieza.get(u.b.pieza);
       if (ca === undefined || cb === undefined || ca === cb) continue;
@@ -562,9 +661,91 @@ export class SimulacionVehiculo {
         giroRad: 0,
         omega: 0,
         parNm: 0,
+        ...(this.via && d.categoria === 'rueda-tren'
+          ? {
+              tren: {
+                pos: null,
+                lado: 1 as const,
+                alturaPestanaM: parametrosDeRuedaTren(this.def, this.grafo, p.uid)?.alturaPestanaM ?? 0.03,
+                recorridoM: 0,
+                desvioLateralM: 0,
+                enVia: false,
+                motivo: 'sin-via' as const,
+                tangente: [0, 0, 1] as Vec3,
+              },
+            }
+          : {}),
       });
     }
+    if (this.via && this.ruedas.some((r) => r.tren)) this.ponerEnVia();
     this.guardarPoses(true);
+  }
+
+  /**
+   * F8 (BL-T8-VIA): pone la creación sobre la vía al empezar (y al reaparecer): cada cuerpo con ruedas de tren propias, con el centro de sus ruedas sobre la vía y mirando
+   * por ella (así los vagones de un tren con rótulas empiezan cada uno en su tramo de curva); los cuerpos sin ruedas de tren, con el del chasis. El punto de partida es el
+   * `inicio` del convoy, si el escenario lo trae, o el punto de aparición proyectado a la vía, corrido para que la creación quepa antes de un final.
+   */
+  private ponerEnVia(): void {
+    const via = this.via!;
+    const caja = cajaVehiculo(this.grafo, this.def);
+    const ap = this.escenario.apariciones[0] ?? { posicion: [0, 0, 0] as Vec3, rumboGrados: 0 };
+    const inicio = this.escenario.convoy?.creaciones[0]?.inicio;
+    const origen = posicionInicial(via, inicio ? { inicio } : { cerca: ap.posicion, rumboGrados: ap.rumboGrados }, caja.isEmpty() ? 0 : -caja.min.z, caja.isEmpty() ? 0 : caja.max.z);
+    if (!origen) return;
+    const porCuerpo = new Map<number, RuedaFisica[]>();
+    for (const r of this.ruedas) if (r.tren) porCuerpo.set(r.chasis, [...(porCuerpo.get(r.chasis) ?? []), r]);
+    // Cada cuerpo mira por la cuerda entre sus ruedas de más atrás y de más adelante (así en una curva o en el quiebre de una cuesta todas tocan su riel).
+    // Con la altura suavizada en los quiebres, la misma que usa el contacto con el riel: así ninguna rueda empieza hundida en él.
+    const enVia = (z: number) => {
+      const pos = avanzarEnVia(via, origen, z).posicion;
+      const m = muestraSuavizada(via, pos, muestrearVia(via, pos)!);
+      return { p: new Vector3(...m.posicion), m };
+    };
+    const pose = (ruedas: RuedaFisica[]) => {
+      const c = ruedas.reduce((acc, r) => acc.add(r.posLocal), new Vector3()).divideScalar(ruedas.length);
+      const radio = ruedas.reduce((acc, r) => acc + r.radio, 0) / ruedas.length;
+      const zs = ruedas.map((r) => r.posLocal.z);
+      const [zMin, zMax] = [Math.min(...zs), Math.max(...zs)];
+      const pos = avanzarEnVia(via, origen, c.z).posicion;
+      const m = enVia(c.z).m;
+      const t = zMax - zMin > 0.1 ? enVia(zMax).p.sub(enVia(zMin).p).normalize() : new Vector3(...m.tangente);
+      const izq = new Vector3(t.z, 0, -t.x).normalize();
+      const n = new Vector3().crossVectors(t, izq).normalize();
+      if (zMax - zMin > 0.1) m.posicion = enVia(zMax).p.add(enVia(zMin).p).multiplyScalar(0.5).toArray() as Vec3;
+      const q = new Quaternion().setFromEuler(new Euler(-Math.asin(Math.max(-1, Math.min(1, t.y))), Math.atan2(t.x, t.z), 0, 'YXZ'));
+      const destino = new Vector3(...m.posicion).addScaledVector(izq, c.x).addScaledVector(n, radio);
+      return { traslacion: destino.sub(c.clone().applyQuaternion(q)), rotacion: q, pos, centroZ: c.z };
+    };
+    const primero = porCuerpo.get(this.chasis) ?? [...porCuerpo.values()][0]!;
+    const base = pose(primero);
+    const poses = new Map([...porCuerpo].map(([id, ruedas]) => [id, pose(ruedas)] as const));
+    for (const c of this.cuerpos) {
+      if (!c.cuerpo.isDynamic() && !c.cuerpo.isKinematic()) continue;
+      const p = poses.get(c.id) ?? base;
+      c.cuerpo.setTranslation(v(p.traslacion), true);
+      c.cuerpo.setRotation({ x: p.rotacion.x, y: p.rotacion.y, z: p.rotacion.z, w: p.rotacion.w }, true);
+      c.cuerpo.setLinvel(new RAPIER.Vector3(0, 0, 0), true);
+      c.cuerpo.setAngvel(new RAPIER.Vector3(0, 0, 0), true);
+    }
+    for (const [id, ruedas] of porCuerpo) {
+      const p = poses.get(id)!;
+      for (const r of ruedas) {
+        const desde = avanzarEnVia(via, p.pos, r.posLocal.z - p.centroZ).posicion;
+        const centro = r.posLocal.clone().applyQuaternion(p.rotacion).add(p.traslacion);
+        const seg = seguirEnVia(via, desde, [centro.x, centro.y, centro.z]);
+        if (!seg) continue;
+        const lado = Math.sign(new Vector3(...seg.muestra.izquierda).dot(centro.clone().sub(new Vector3(...seg.muestra.posicion)))) || 1;
+        r.tren = { ...r.tren!, pos: seg.posicion, lado: lado as 1 | -1, enVia: true, tangente: seg.muestra.tangente };
+        delete r.tren.motivo;
+      }
+    }
+    this.colocarRuedas();
+  }
+
+  /** F8 (D-78): true si algún mecanismo armado a mano quedó rígido en esta prueba (fuera del banco y sin «Mecanismos en vivo»): la pantalla lo avisa. */
+  get mecanismosQuedanRigidos(): boolean {
+    return this.rigidosQuedan;
   }
 
   private guardarPoses(inicial = false): void {
@@ -660,6 +841,9 @@ export class SimulacionVehiculo {
     for (const e of this.ejesMotor) e.reiniciar();
     this.dino?.olvidar();
     this.angulosMotor.clear();
+    this.finAvisado = false;
+    this.fueraAvisado = false;
+    this.estadoTren = null;
     this.armarVehiculo();
   }
 
@@ -784,6 +968,11 @@ export class SimulacionVehiculo {
     let algunaEnSuelo = false;
     const impulsos: { cuerpo: RAPIER.RigidBody; impulso: Vector3; punto: Vector3 }[] = [];
 
+    // F8 (BL-T8-VIA): antes del final de la vía (o de un tramo que no guía) el tren frena solo y no acelera hacia allá; si una rueda se pasa, un tope la devuelve.
+    const fin = this.finCerca(chasis, cond.gravedadMs2);
+    if (fin.frenar && !this.finAvisado) avisos.push('fin-de-via');
+    this.finAvisado = fin.cerca ? this.finAvisado || fin.frenar : false;
+
     // Pasada 1: dirección, rayo y carga de cada rueda, con la velocidad del inicio del paso.
     interface Contacto1 {
       r: RuedaFisica;
@@ -801,15 +990,23 @@ export class SimulacionVehiculo {
       frenar: number;
       girar: number;
       mando: number;
+      /** F8: la fuerza de la pestaña contra el riel, en N, a lo largo de `izquierda` (solo rueda de tren guiada); reemplaza el agarre lateral del neumático. */
+      guiaN?: number;
     }
     const enContacto: Contacto1[] = [];
     for (const r of this.ruedas) {
       const cuerpoApoyo = this.cuerpos[r.chasis]?.cuerpo;
       if (!cuerpoApoyo) continue;
       const o = ordenesDe.get(r.uid);
-      const acel = o?.get('acelerar') ?? 0;
-      const girar = o?.get('girar') ?? 0;
-      const frenar = o?.get('frenar') ?? 0;
+      let acel = o?.get('acelerar') ?? 0;
+      let girar = o?.get('girar') ?? 0;
+      let frenar = o?.get('frenar') ?? 0;
+      // F8: una rueda de tren sobre la vía no gira (la curva la da el riel); cerca del final no acelera hacia él y frena si va hacia él.
+      if (r.tren?.pos) {
+        girar = 0;
+        if ((acel > 0 && fin.adelante) || (acel < 0 && fin.atras)) acel = 0;
+        if (fin.frenar) frenar = 1;
+      }
       girarTotal += girar;
 
       // Dirección: las ruedas delanteras giran hasta un ángulo que baja con la velocidad.
@@ -822,7 +1019,9 @@ export class SimulacionVehiculo {
       const arriba = ARRIBA.clone().applyQuaternion(q);
       // El anclaje está arriba del recorrido: con la compresión de reposo, la rueda queda donde el taller la dibuja.
       const ancla = r.posLocal.clone().addScaledVector(ARRIBA, r.recorrido - r.compresionReposo).applyQuaternion(q).add(t);
-      const golpe = this.rayoDeRueda(r, ancla, arriba.clone().negate());
+      // F8: una rueda de tren sobre la vía se apoya en su riel (y la pestaña la guía); fuera de la vía, en el suelo como cualquier rueda.
+      const guia = r.tren?.pos ? this.guiaDeRueda(r, ancla, arriba, q, t) : null;
+      const golpe = guia ? guia.golpe : this.rayoDeRueda(r, ancla, arriba.clone().negate());
       const compresion = golpe ? r.recorrido + r.radio - golpe.d : 0;
       const contacto = !!golpe && compresion > 0;
       const velCompresion = contacto && r.contacto ? Math.max(-3, Math.min(3, (compresion - r.compresion) / dt)) : 0;
@@ -849,19 +1048,33 @@ export class SimulacionVehiculo {
 
         // Direcciones en el plano del suelo: adelante (con el giro de la rueda) y a la izquierda.
         const adelanteChasis = new Vector3(0, 0, 1).applyAxisAngle(ARRIBA, r.volanteRad).applyQuaternion(q);
-        const adelante = adelanteChasis.clone().addScaledVector(golpe.normal, -adelanteChasis.dot(golpe.normal));
+        const adelante = guia ? guia.adelante : adelanteChasis.clone().addScaledVector(golpe.normal, -adelanteChasis.dot(golpe.normal));
         if (adelante.lengthSq() < 1e-6) adelante.set(0, 0, 1).applyQuaternion(q);
         adelante.normalize();
-        const izquierda = new Vector3().crossVectors(golpe.normal, adelante).normalize();
+        const izquierda = guia ? guia.izquierda : new Vector3().crossVectors(golpe.normal, adelante).normalize();
         const vPunto = aVec(cuerpoApoyo.velocityAtPoint(v(punto)));
         const vAdelante = vPunto.dot(adelante);
+        const guiaN = guia ? fuerzaGuiaN(guia.desvioLateralM, vPunto.dot(izquierda), r.masaRuedaKg, cond.gravedadMs2).fuerzaN : undefined;
+        // F8: una rueda que se pasó del final de la vía: el tope la empuja de vuelta (nunca jala), así el tren no cae.
+        if (guia && guia.sobranteFinM > 0) {
+          const tope = fuerzaTopeN(guia.sobranteFinM, vPunto.dot(guia.haciaAfuera), r.masaRuedaKg);
+          impulsos.push({ cuerpo: cuerpoApoyo, impulso: guia.haciaAfuera.clone().multiplyScalar(-tope * dt), punto: punto.clone() });
+        }
         r.omega = vAdelante / r.radio;
         let mando = Math.max(-1, Math.min(1, acel + (this.conDireccion ? 0 : girar * DIFERENCIAL_GIRO * r.lado)));
         if (Math.abs(r.omega) >= omegaMax && Math.sign(r.omega) === Math.sign(mando)) mando = 0;
-        enContacto.push({ r, cuerpoApoyo, salida, arriba, punto, normal: golpe.normal, friccion: golpe.friccion, adelante, izquierda, vAdelante, vLateral: vPunto.dot(izquierda), carga, frenar, girar, mando });
+        enContacto.push({ r, cuerpoApoyo, salida, arriba, punto, normal: golpe.normal, friccion: golpe.friccion, adelante, izquierda, vAdelante, vLateral: vPunto.dot(izquierda), carga, frenar, girar, mando, ...(guiaN !== undefined ? { guiaN } : {}) });
         contactos.push({ cuerpo: r.cuerpo, punto: aV3(punto), normal: [golpe.normal.x, golpe.normal.y, golpe.normal.z] });
         r.compresion = compresion;
       } else {
+        // F8: una rueda de tren apenas sobre el riel (menos que su pestaña) sigue sujeta de lado.
+        if (guia && guia.pestanaToca) {
+          const izq = guia.izquierda;
+          const vLat = aVec(cuerpoApoyo.velocityAtPoint(v(ancla))).dot(izq);
+          const f = fuerzaGuiaN(guia.desvioLateralM, vLat, r.masaRuedaKg, cond.gravedadMs2).fuerzaN;
+          const cm = aVec(cuerpoApoyo.worldCom());
+          impulsos.push({ cuerpo: cuerpoApoyo, impulso: izq.clone().multiplyScalar(f * dt), punto: ancla.clone().addScaledVector(arriba, Math.max(0, cm.clone().sub(ancla).dot(arriba))) });
+        }
         // En el aire la rueda gira con el motor y se frena sola; el resorte se estira.
         const inercia = 0.5 * r.masaPropiaKg * r.radio * r.radio;
         const mando = Math.max(-1, Math.min(1, acel));
@@ -900,10 +1113,13 @@ export class SimulacionVehiculo {
       const { r, cuerpoApoyo, salida, arriba, punto, adelante, izquierda } = c;
       const propia = pedida.get(r.uid) ?? 0;
       const porCable = this.conDireccion && cargaMotriz > 0 && propia !== 0 ? (pedidaTotal * c.carga) / cargaMotriz : propia;
-      const traccionPedida = porCable + parTrenDe(r.uid) / r.radio;
+      let traccionPedida = porCable + parTrenDe(r.uid) / r.radio;
+      // F8: tampoco el tren motriz empuja hacia el final de la vía cuando está cerca.
+      if (r.tren?.pos && ((traccionPedida > 0 && fin.adelante) || (traccionPedida < 0 && fin.atras))) traccionPedida = 0;
       const f = fuerzasNeumatico({
         vAdelanteMs: c.vAdelante,
-        vLateralMs: c.vLateral,
+        // F8: la rueda de tren guiada no derrapa de lado: la sostiene la pestaña (`guiaN`), no el agarre.
+        vLateralMs: c.guiaN !== undefined ? 0 : c.vLateral,
         cargaN: c.carga,
         mu: r.mu * c.friccion,
         factorLateral: this.conDireccion && !r.delantera ? FACTOR_AGARRE_LATERAL_TRASERO : 1,
@@ -919,7 +1135,7 @@ export class SimulacionVehiculo {
       r.parNm = Math.abs(f.traccionN) * r.radio;
       salida.frenoN = f.frenoN;
       salida.rodaduraN = f.rodaduraN;
-      salida.lateralN = f.lateralN * (this.conDireccion || c.girar === 0 ? 1 : AGARRE_LATERAL_SIN_DIRECCION);
+      salida.lateralN = c.guiaN ?? f.lateralN * (this.conDireccion || c.girar === 0 ? 1 : AGARRE_LATERAL_SIN_DIRECCION);
       salida.derrapa = f.derrapa;
       // La rueda patina si el agarre (μ × carga) no deja pasar lo que pide el motor: se publica con su cifra, sin frenar y sin romper (D-17).
       if (this.plan && c.frenar <= 0 && Math.abs(traccionPedida) > 1 && Math.abs(f.traccionN) < Math.abs(traccionPedida) * 0.999) {
@@ -930,7 +1146,8 @@ export class SimulacionVehiculo {
       const cm = aVec(cuerpoApoyo.worldCom());
       const altura = Math.max(0, cm.clone().sub(punto).dot(arriba));
       const puntoLong = punto.clone().addScaledVector(arriba, altura * ALTURA_FUERZA_LONGITUDINAL);
-      const puntoLat = punto.clone().addScaledVector(arriba, altura * ALTURA_FUERZA_LATERAL);
+      // F8: la pestaña empuja a la altura del centro de masa: el riel guía la curva sin volcar el tren (a mucha velocidad se sale por el tope de la pestaña, no vuelca).
+      const puntoLat = punto.clone().addScaledVector(arriba, altura * (c.guiaN !== undefined ? 1 : ALTURA_FUERZA_LATERAL));
       const fLong = adelante.clone().multiplyScalar(f.traccionN + f.frenoN + f.rodaduraN);
       const fLat = izquierda.clone().multiplyScalar(salida.lateralN);
       const fSusp = arriba.clone().multiplyScalar(c.carga);
@@ -945,6 +1162,14 @@ export class SimulacionVehiculo {
     }
 
     for (const i of impulsos) i.cuerpo.applyImpulseAtPoint(v(i.impulso), v(i.punto), true);
+
+    // F8: el estado del tren (HUD y «Falta fuerza») y el aviso de una rueda que salió de la vía (una vez, hasta que todas vuelven).
+    if (this.via && this.ruedas.some((r) => r.tren)) {
+      this.estadoTren = this.calcularEstadoTren(chasis, salidaRuedas);
+      const fuera = this.ruedas.some((r) => r.tren?.motivo === 'fuera-de-via');
+      if (fuera && !this.fueraAvisado) avisos.push('fuera-de-via');
+      this.fueraAvisado = fuera;
+    }
 
     // Telemetría del tren: lo que limita y lo que se detuvo. Un aviso sale una vez, cuando el límite empieza.
     this.limitesPaso = [...(tren?.limites ?? []), ...patinan];
@@ -1209,6 +1434,155 @@ export class SimulacionVehiculo {
     }
   }
 
+  /**
+   * F8 (BL-T8-VIA): la guía de una rueda de tren en este paso. Sigue la vía desde donde estaba (`seguirEnVia`), apoya la rueda en el plano de su riel y mide su desvío.
+   * null si salió de la vía (más lejos del riel que `TOLERANCIA_ANCHO_M`, o más alta que su pestaña): entonces rueda en el suelo como cualquier rueda.
+   */
+  private guiaDeRueda(
+    r: RuedaFisica,
+    ancla: Vector3,
+    arriba: Vector3,
+    q: Quaternion,
+    t: Vector3,
+  ): {
+    golpe: { d: number; normal: Vector3; friccion: number };
+    adelante: Vector3;
+    izquierda: Vector3;
+    desvioLateralM: number;
+    pestanaToca: boolean;
+    sobranteFinM: number;
+    haciaAfuera: Vector3;
+  } | null {
+    const g = r.tren!;
+    const via = this.via!;
+    const centro = r.posLocal.clone().applyQuaternion(q).add(t);
+    const seg = seguirEnVia(via, g.pos!, [centro.x, centro.y, centro.z]);
+    if (!seg) {
+      g.enVia = false;
+      g.motivo = 'sin-via';
+      return null;
+    }
+    // Una rueda muy lejos de la vía (descarrilada) deja de seguirla: su posición queda donde salió.
+    const lejos = Math.hypot(...([0, 1, 2] as const).map((i) => [centro.x, centro.y, centro.z][i]! - seg.muestra.posicion[i]!)) > 2;
+    if (lejos) {
+      g.enVia = false;
+      g.motivo = 'fuera-de-via';
+      return null;
+    }
+    if (g.enVia) g.recorridoM += Math.abs(seg.avanceM);
+    g.pos = seg.posicion;
+    const tangente = new Vector3(...seg.muestra.tangente);
+    const adelanteCuerpo = new Vector3(0, 0, 1).applyQuaternion(q);
+    const adelante = tangente.clone().multiplyScalar(tangente.dot(adelanteCuerpo) >= 0 ? 1 : -1);
+    g.tangente = [adelante.x, adelante.y, adelante.z];
+    const abajo = arriba.clone().negate();
+    const k = contactoConRiel(muestraSuavizada(via, seg.posicion, seg.muestra), g.lado, [ancla.x, ancla.y, ancla.z], [abajo.x, abajo.y, abajo.z]);
+    // Se sale de la vía si queda de lado más lejos que la tolerancia. Más alta que su pestaña (en el quiebre de una cuesta, por ejemplo) sigue sobre su riel,
+    // pero ya no la sujeta de lado (`pestanaToca`); si en el aire se corre más allá de la tolerancia, se sale.
+    const alturaSobreRielM = k ? k.d - (r.recorrido + r.radio) : Infinity;
+    if (!k || !ruedaEnRiel(k.desvioLateralM, 0, g.alturaPestanaM)) {
+      if (k) g.desvioLateralM = k.desvioLateralM;
+      g.enVia = false;
+      g.motivo = 'fuera-de-via';
+      return null;
+    }
+    g.desvioLateralM = k.desvioLateralM;
+    const haciaFuera: 1 | -1 = seg.sobranteM >= 0 ? 1 : -1;
+    const enFinal = Math.abs(seg.sobranteM) > 1e-3 && esFinal(via, seg.posicion, haciaFuera);
+    if (enFinal) {
+      g.enVia = false;
+      g.motivo = motivoDeFinal(via, seg.posicion, this.haciaSinGuia);
+    } else {
+      g.enVia = true;
+      delete g.motivo;
+    }
+    return {
+      golpe: { d: k.d, normal: new Vector3(...k.normal), friccion: 1 },
+      adelante,
+      izquierda: new Vector3(...seg.muestra.izquierda),
+      desvioLateralM: k.desvioLateralM,
+      pestanaToca: alturaSobreRielM <= g.alturaPestanaM,
+      sobranteFinM: enFinal ? Math.abs(seg.sobranteM) : 0,
+      haciaAfuera: tangente.clone().multiplyScalar(haciaFuera),
+    };
+  }
+
+  /**
+   * F8: ¿hay un final de vía (o un tramo que no guía) cerca, adelante o atrás de la marcha? Se mira lo que el tren necesita para frenar a su velocidad
+   * (`distanciaParaFrenarM`) desde cada rueda de tren sobre la vía. `frenar`: va hacia ese final.
+   */
+  private finCerca(chasis: RAPIER.RigidBody, g: number): { adelante: boolean; atras: boolean; frenar: boolean; cerca: boolean } {
+    const nada = { adelante: false, atras: false, frenar: false, cerca: false };
+    if (!this.via) return nada;
+    const ruedas = this.ruedas.filter((r) => r.tren?.pos && r.tren.motivo !== 'fuera-de-via');
+    if (ruedas.length === 0) return nada;
+    const qr = chasis.rotation();
+    const vF = aVec(chasis.linvel()).dot(new Vector3(0, 0, 1).applyQuaternion(new Quaternion(qr.x, qr.y, qr.z, qr.w)));
+    const mu = Math.min(...ruedas.map((r) => r.mu));
+    const frenada = distanciaParaFrenarM(Math.abs(vF), mu, g);
+    // Se mira desde la rueda más adelantada (hacia adelante) y desde la más atrasada (hacia atrás), medidas a lo largo del chasis: dos búsquedas por paso.
+    const adelanteChasis = new Vector3(0, 0, 1).applyQuaternion(new Quaternion(qr.x, qr.y, qr.z, qr.w));
+    const avance = (r: RuedaFisica) => {
+      const c = this.cuerpos[r.chasis]!.cuerpo;
+      const q = c.rotation();
+      return r.posLocal.clone().applyQuaternion(new Quaternion(q.x, q.y, q.z, q.w)).add(aVec(c.translation())).dot(adelanteChasis);
+    };
+    const orden = ruedas.map((r) => ({ r, z: avance(r) })).sort((a, b) => a.z - b.z);
+    const finAdelante = finDentroDe(this.via, orden[orden.length - 1]!.r.tren!.pos!, 1, vF > 0 ? frenada : MARGEN_FIN_M);
+    const finAtras = finDentroDe(this.via, orden[0]!.r.tren!.pos!, -1, vF < 0 ? frenada : MARGEN_FIN_M);
+    const frenar = (!!finAdelante && vF > 0.05) || (!!finAtras && vF < -0.05);
+    const hacia = vF >= 0 ? (finAdelante ?? finAtras) : (finAtras ?? finAdelante);
+    if (hacia) this.motivoFin = motivoDeFinal(this.via, hacia, this.haciaSinGuia) === 'tramo-sin-guia' ? 'tramo-sin-guia' : 'fin-de-via';
+    // El aviso se rearma solo cuando el tren queda más lejos del final que su distancia de frenada más `REARME_AVISO_FIN_M` (si no, al frenar en el borde de esa distancia se repetiría cada pocos pasos).
+    const cerca =
+      !!finAdelante ||
+      !!finAtras ||
+      (this.finAvisado &&
+        (!!finDentroDe(this.via, orden[orden.length - 1]!.r.tren!.pos!, 1, (vF > 0 ? frenada : MARGEN_FIN_M) + REARME_AVISO_FIN_M) ||
+          !!finDentroDe(this.via, orden[0]!.r.tren!.pos!, -1, (vF < 0 ? frenada : MARGEN_FIN_M) + REARME_AVISO_FIN_M)));
+    return { adelante: !!finAdelante, atras: !!finAtras, frenar, cerca };
+  }
+
+  /** F8: el tren en este paso (`Telemetria.tren`): pendiente bajo el chasis en su marcha, tracción de sus ruedas de tren motrices, masa y ruedas en la vía. */
+  private calcularEstadoTren(chasis: RAPIER.RigidBody, salidas: FuerzasRueda[]): EstadoTren {
+    const trenes = this.ruedas.filter((r) => r.tren);
+    const bajo = trenes.filter((r) => r.chasis === this.chasis && r.tren!.pos && r.tren!.motivo !== 'fuera-de-via');
+    const qr = chasis.rotation();
+    const vF = aVec(chasis.linvel()).dot(new Vector3(0, 0, 1).applyQuaternion(new Quaternion(qr.x, qr.y, qr.z, qr.w)));
+    let pendiente = 0;
+    if (bajo.length > 0) {
+      const t = bajo.reduce((acc, r) => acc.add(new Vector3(...r.tren!.tangente)), new Vector3());
+      pendiente = pendientePct([t.x, t.y, t.z]) * (vF < -0.1 ? -1 : 1);
+    }
+    const porUid = new Map(salidas.map((s) => [s.pieza, s]));
+    const traccion = trenes.filter((r) => this.motrizPaso.has(r.uid)).reduce((suma, r) => suma + (porUid.get(r.uid)?.traccionN ?? 0) + (porUid.get(r.uid)?.frenoN ?? 0), 0);
+    return {
+      pendientePct: Number.isFinite(pendiente) ? pendiente : 0,
+      traccionN: traccion,
+      masaTotalKg: this.masaTotal,
+      ruedasEnVia: trenes.filter((r) => r.tren!.enVia).length,
+      ruedasTren: trenes.length,
+    };
+  }
+
+  /** F8: la guía de cada rueda de tren (`Telemetria.ruedasTren`). */
+  private guiasRuedasTren(): GuiaRuedaTren[] {
+    return this.ruedas
+      .filter((r) => r.tren)
+      .map((r) => {
+        const g = r.tren!;
+        return {
+          uid: r.uid,
+          tramo: g.pos?.tramo ?? null,
+          distanciaM: g.pos?.distanciaM ?? 0,
+          recorridoM: g.recorridoM,
+          desvioLateralM: g.desvioLateralM,
+          enVia: g.enVia,
+          ...(g.enVia ? {} : { motivo: g.motivo ?? 'sin-via' }),
+        };
+      });
+  }
+
   /** Pone cada rueda de rayo donde la dejan la suspensión, la dirección y su giro (el dibujo lee estos cuerpos). */
   private colocarRuedas(): void {
     for (const r of this.ruedas) {
@@ -1320,6 +1694,11 @@ export class SimulacionVehiculo {
       tren.sinCamino = [...this.sinCaminoPaso];
     }
     if (this.conMotor) tren.rpmMotor = this.rpmMotor();
+    const via: Pick<Telemetria, 'ruedasTren' | 'tren'> = {};
+    if (this.via && this.ruedas.some((r) => r.tren)) {
+      via.ruedasTren = this.guiasRuedasTren();
+      if (this.estadoTren) via.tren = { ...this.estadoTren };
+    }
     const lv = chasis.linvel();
     const vel = new Vector3(lv.x, lv.y, lv.z);
     const a = vel.clone().sub(this.velAnterior).length() / PASO_FISICA_S / GRAVEDAD_REF;
@@ -1334,6 +1713,7 @@ export class SimulacionVehiculo {
       inclinacionGrados: (Math.acos(Math.max(-1, Math.min(1, arriba.y))) * 180) / Math.PI,
       tiempoPasoMs: ms,
       ...tren,
+      ...via,
     };
   }
 

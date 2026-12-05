@@ -133,4 +133,7 @@ export type AvisoFisica =
   // F4 (D-39): el actuador no tiene fuerza para mover su carga, se le pidió un objetivo fuera de su recorrido (se recorta) o no le llega energía.
   | 'actuador-sin-fuerza'
   | 'objetivo-recortado'
-  | 'actuador-sin-energia';
+  | 'actuador-sin-energia'
+  // F8 (BL-T8-VIA, `AvisoVia` de `src/contratos/rieles.ts`, aditivo): el tren llegó al final de la vía (o a un tramo que no guía) y frena; una rueda de tren salió de la vía.
+  | 'fin-de-via'
+  | 'fuera-de-via';

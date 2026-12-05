@@ -8,7 +8,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { esMotorCilindros, esTanque, litrosIniciales } from '../energia/combustible';
 import { consumidoresConFuente, gruposPorCable } from '../energia/red';
 import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
-import { masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
+import { esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
 import { calcularTren, planTren } from '../fisica/tren-motriz';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
@@ -135,7 +135,7 @@ export function aporteTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren
     return vacio(sinComb ? 'ningún tanque con combustible tiene cable al motor de cilindros' : sinCamino ? 'el motor de cilindros no tiene camino de uniones hasta ninguna rueda' : 'el motor de cilindros no tiene cilindros');
   }
   if (plan.implicito) {
-    const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
+    const ruedas = grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria));
     for (const r of ruedas) {
       const radio = parametrosDeRueda(def, grafo, r.uid)?.radioM;
       if (radio) radios.push(radio);
@@ -197,7 +197,7 @@ export function cifrasTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren
   const potenciaW = a.potenciaW + potenciaElectrica;
   const parRueda = cifra('parRueda', parNm);
 
-  const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
+  const ruedas = grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria));
   const masa = grafo.piezas.reduce((s, p) => s + (def(p.tipo) ? masaPiezaKg(def(p.tipo)!, p) : 0), 0);
   if (ruedas.length === 0 || masa <= 0) return { parRueda, aceleracion: cifra('aceleracion', null, ruedas.length === 0 ? 'no hay ruedas' : 'no hay piezas') };
   const radio = a.radioM ?? Math.min(...ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.radioM ?? 0.3));

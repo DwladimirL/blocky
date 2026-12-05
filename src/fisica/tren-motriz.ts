@@ -18,6 +18,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { escalaDe } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
+import { esCategoriaRueda } from './ruedas';
 
 export type ModoMotor = 'implicito' | 'directo' | 'transmision' | 'sin-camino';
 
@@ -149,7 +150,7 @@ export function planTren(grafo: GrafoVehiculo, def: BuscarDef, configs: Record<U
 
   // ¿Mandan las uniones? Si hay una pieza de transmisión o un motor unido a una rueda, sí (D-30).
   const hayTransmision = grafo.piezas.some((p) => def(p.tipo)?.categoria === 'transmision');
-  const motorUnidoARueda = fuentes.some((m) => m.salidas.some((s) => (ady.get(s) ?? []).some((v) => categoria(v.otro) === 'rueda')));
+  const motorUnidoARueda = fuentes.some((m) => m.salidas.some((s) => (ady.get(s) ?? []).some((v) => esCategoriaRueda(categoria(v.otro)))));
   const explicito = hayTransmision || motorUnidoARueda;
 
   const capacidadNm = new Map<Uid, number>();
@@ -172,7 +173,8 @@ export function planTren(grafo: GrafoVehiculo, def: BuscarDef, configs: Record<U
       for (const v of ady.get(n.uid) ?? []) {
         if (visitados.has(v.otro)) continue;
         const cat = categoria(v.otro);
-        if (cat === 'rueda') {
+        // F8: también una rueda de tren: el tren usa el tren motriz de siempre.
+        if (esCategoriaRueda(cat)) {
           visitados.add(v.otro);
           ramas.push({ rueda: v.otro, piezas: [...n.camino, v.otro], ganancia: n.ganancia, gananciaEnPieza: [...n.mayor, n.ganancia] });
         } else if (cat && CATEGORIA_CAMINO.has(cat)) {
