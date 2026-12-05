@@ -3,6 +3,7 @@
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
 import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
+import { TECLAS_VIA } from '../contratos/rieles';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -84,6 +85,31 @@ for (const [boton, teclas] of Object.entries(TECLAS_VISTAS) as [BotonEntrada, re
   }
 }
 
+/**
+ * F8 (BL-T8-EDITOR-VIA, `TECLAS_VIA` de `src/contratos/rieles.ts`): el modo «Vía» es una herramienta del mundo sobre el perfil del taller (`ModoJuego` no tiene `via`),
+ * con su propia tabla: Intro coloca el tramo, R lo gira 15°, Supr o Retroceso quita, F cambia la forma, [ y ] pasan al extremo libre anterior o siguiente,
+ * W A S D y las flechas mueven la cámara, Inicio encuadra la vía y V sale. Ctrl+Z y Ctrl+Y deshacen y rehacen como en el taller.
+ */
+const VIA: Record<string, Mapeo> = {
+  BracketRight: { boton: 'siguientePunto' },
+  BracketLeft: { boton: 'anteriorPunto' },
+  KeyA: { eje: 'camaraX', valor: -1 },
+  ArrowLeft: { eje: 'camaraX', valor: -1 },
+  KeyD: { eje: 'camaraX', valor: 1 },
+  ArrowRight: { eje: 'camaraX', valor: 1 },
+  KeyW: { eje: 'camaraY', valor: 1 },
+  ArrowUp: { eje: 'camaraY', valor: 1 },
+  KeyS: { eje: 'camaraY', valor: -1 },
+  ArrowDown: { eje: 'camaraY', valor: -1 },
+  Home: { boton: 'verTodo' },
+};
+for (const [boton, teclas] of Object.entries(TECLAS_VIA) as [BotonEntrada, readonly string[]][]) for (const t of teclas) VIA[t] = { boton };
+// V entra o sale del modo «Vía» desde el taller y desde la prueba (BL-P6); en el taller solo Ctrl+V es pegar, y en la prueba la V estaba libre.
+for (const t of TECLAS_VIA.modoVia) {
+  TALLER[t] = { boton: 'modoVia' };
+  MANEJO[t] = { boton: 'modoVia' };
+}
+
 /** Con Ctrl (o Cmd) en el taller: copiar, pegar y duplicar la pieza (BL-VR-4), además de deshacer y rehacer. */
 const TALLER_CTRL: Record<string, BotonEntrada> = { KeyC: 'copiar', KeyV: 'pegar', KeyD: 'duplicar' };
 
@@ -94,6 +120,8 @@ export interface Modificadores {
 
 export class EstadoEntrada {
   perfil: PerfilEntrada = { modo: 'taller', vehiculo: 'tierra' };
+  /** F8: el modo «Vía» está abierto (sobre el perfil del taller): las teclas salen de su tabla. */
+  private modoVia = false;
   private teclas = new Map<string, Mapeo>();
   private botonesTactiles = new Set<BotonEntrada>();
   /** Un botón táctil que bajó cuenta al menos un cuadro, aunque el dedo lo suelte antes de que se lea: un toque rápido no se pierde. */
@@ -127,7 +155,7 @@ export class EstadoEntrada {
         return true;
       }
     }
-    const tabla = this.perfil.modo === 'manejo' ? MANEJO : TALLER;
+    const tabla = this.perfil.modo === 'manejo' ? MANEJO : this.modoVia ? VIA : TALLER;
     const m = tabla[codigo];
     if (!m) return false;
     // Con Ctrl, X, Y y Z son del navegador o de deshacer/rehacer, no giros; Ctrl+1…6 cambia de pestaña en el navegador, no de vista.
@@ -170,6 +198,16 @@ export class EstadoEntrada {
     this.botonesTactiles.clear();
     this.retenidos.clear();
     this.ejeTactil = {};
+  }
+
+  /** F8: abre o cierra el modo «Vía» (sus teclas). Como todo cambio de modo, suelta lo que estaba apretado. */
+  fijarModoVia(si: boolean): void {
+    this.modoVia = si;
+    this.soltarTodo();
+  }
+
+  get enModoVia(): boolean {
+    return this.modoVia;
   }
 
   cambiarPerfil(perfil: PerfilEntrada): void {

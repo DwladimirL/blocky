@@ -38,6 +38,15 @@ import { CapasUI } from './ui/capas';
 import { calcularAire, calcularEsfuerzo, calcularFlujo } from './vistas';
 import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
 import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from './contratos/vistas';
+import type { EscenarioMundo } from './contratos/mundo';
+import { validarVia, type Via } from './contratos/rieles';
+import { OVALO_EJEMPLO } from './contratos/ejemplos/rieles';
+import { EditorVia } from './rieles/editor-via';
+import { AlmacenVias, idViaDeEscenario } from './rieles/almacen';
+import { DibujoVia } from './render/via';
+import { ModoViaUI } from './ui/modo-via';
+import { ModoVia } from './editor/modo-via';
+import { esUnionDeMecanismo } from './fisica/simulacion';
 
 async function arrancar(): Promise<void> {
   const raiz = document.getElementById('bl-app')!;
@@ -198,6 +207,93 @@ async function arrancar(): Promise<void> {
     avisar: (t) => ui.aviso(t, 'mal'),
   });
   capas.ponerProveedor({ esfuerzo: calcularEsfuerzo, aire: calcularAire, flujo: calcularFlujo });
+
+  // — rieles — (F8, BL-T8-EDITOR-VIA): el modo «Vía», herramienta del mundo sobre el taller (no es un `ModoJuego`). La vía se guarda con el escenario
+  // en su propia base IndexedDB (`blocky-vias`, aparte de los planos) y va a la prueba por `EscenarioMundo.via`. `?via=ovalo` abre el óvalo del contrato.
+  const dibujoVia = new DibujoVia(escena.scene);
+  dibujoVia.mostrarEditor(false);
+  let almacenVias: AlmacenVias | null = null;
+  try {
+    almacenVias = new AlmacenVias();
+  } catch {
+    almacenVias = null;
+  }
+  const idVia = idViaDeEscenario(escenario.id);
+  let temporizadorVia: ReturnType<typeof setTimeout> | null = null;
+  /** La vía cambió: se redibuja (con los tramos que no guían discontinuos) y se guarda un momento después (varios cambios seguidos, una escritura). */
+  const alCambiarVia = (v: Via) => {
+    dibujoVia.dibujar(v, new Set(validarVia(v).map((f) => f.tramo)));
+    if (!almacenVias) return;
+    if (temporizadorVia) clearTimeout(temporizadorVia);
+    temporizadorVia = setTimeout(() => {
+      temporizadorVia = null;
+      void almacenVias?.guardar(idVia, v).catch(() => ui.aviso('No se pudo guardar la vía en este navegador (IndexedDB).', 'mal'));
+    }, 200);
+  };
+  const editorVia = new EditorVia(escenario.via ?? { id: idVia, nombre: 'Mi vía', tramos: [] }, alCambiarVia);
+  const modoViaUI = new ModoViaUI(raiz, {
+    boton: (n) => modoVia.boton(n),
+    entrar: () => entrarVia(),
+    salir: () => salirVia(),
+    probar: () => probarEnVia(),
+  });
+  const modoVia = new ModoVia(editorVia, escena, lienzo, modoViaUI, dibujoVia);
+  dibujoVia.dibujar(editorVia.via, new Set(validarVia(editorVia.via).map((f) => f.tramo)));
+  /** La vía de la prueba: la del modo «Vía» si tiene tramos (la física la usa por `EscenarioMundo.via`, BL-T8-VIA). */
+  const escenarioDePrueba = (): EscenarioMundo => (editorVia.via.tramos.length > 0 ? { ...escenario, via: structuredClone(editorVia.via) } : escenario);
+  /** Se termina de cargar la vía guardada (o el ejemplo): el modo «Vía» abierto se repinta. */
+  let viaCargada: Promise<void> = Promise.resolve();
+  if (new URLSearchParams(location.search).get('via') === 'ovalo') editorVia.reemplazar({ ...structuredClone(OVALO_EJEMPLO), id: idVia });
+  else if (almacenVias && !escenario.via) {
+    viaCargada = almacenVias
+      .cargar(idVia)
+      .then((v) => {
+        if (v && editorVia.via.tramos.length === 0) {
+          editorVia.reemplazar(v);
+          modoVia.refrescar();
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  function entrarVia(): void {
+    if (modoVia.abierto) return;
+    if (prueba) volverAlTaller();
+    taller.elegir(null);
+    taller.activar(false);
+    entrada.fijarModoVia(true);
+    camaraUI.mostrar(true);
+    modoVia.abrir();
+  }
+
+  function salirVia(): void {
+    if (!modoVia.abierto) return;
+    modoVia.cerrar();
+    entrada.fijarModoVia(false);
+    taller.activar(true);
+    taller.refrescar();
+    ui.fijarModo('taller');
+    modoViaUI.fijarModoJuego('taller');
+    escena.centrarOrbita(modelo.grafo, def);
+  }
+
+  function probarEnVia(): void {
+    salirVia();
+    entrarPrueba();
+  }
+
+  /**
+   * D-78: cuántos mecanismos quedan rígidos en esta prueba porque «Mecanismos en vivo» está apagado. Lee el dato que expone la prueba (BL-T8-VIA:
+   * `mecanismosQuedanRigidos`, número o sí/no); mientras no esté, lo estima del grafo con la regla de hoy (`esUnionDeMecanismo` fuera del banco).
+   * TODO(cierre BL-T8): si BL-T8-VIA expone el dato con otro nombre, cambiar esta línea; el estimado no descuenta la rótula entre partes con ruedas propias de D-78.
+   */
+  function mecanismosRigidos(sesion: SesionPrueba, g: GrafoVehiculo, esc: EscenarioMundo): number {
+    const dato = (sesion as unknown as { mecanismosQuedanRigidos?: boolean | number }).mecanismosQuedanRigidos;
+    const enGrafo = () => g.uniones.filter((u) => esUnionDeMecanismo(u)).length;
+    if (typeof dato === 'number') return dato;
+    if (typeof dato === 'boolean') return dato ? Math.max(1, enGrafo()) : 0;
+    return esc.banco || mecanismosEnVivo() ? 0 : enGrafo();
+  }
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
   // F6: `?ejemplo=primer-reloj` abre «Mi primer reloj» (escape + engranajes) del mismo modo.
@@ -226,6 +322,7 @@ async function arrancar(): Promise<void> {
   }
   ui.habilitarDeshacer(false, false);
   ui.fijarModo('taller');
+  modoViaUI.fijarModoJuego('taller');
 
   // — desafios — y — primeros-pasos —: huecos reservados para sus bloques.
   registrarDesafios();
@@ -237,6 +334,13 @@ async function arrancar(): Promise<void> {
 
   function entrarPrueba(): void {
     const g = modelo.grafo;
+    // F8 (`ModoVia.md`, V1): «Probar ▶» con un tren y sin vía abre el modo «Vía» vacío.
+    if (editorVia.via.tramos.length === 0 && g.piezas.some((p) => p.tipo === 'rueda-tren' || def(p.tipo)?.categoria === 'rueda-tren')) {
+      entrarVia();
+      ui.aviso('Tu tren necesita vía: arma una con Recto, Curva o Pendiente y toca «Probar en la vía».');
+      return;
+    }
+    const escenario = escenarioDePrueba();
     const ok = puedeManejarse(g, def, escenario);
     if (!ok.ok) {
       ui.aviso(ok.motivo, 'mal');
@@ -258,6 +362,8 @@ async function arrancar(): Promise<void> {
     vuelo ??= crearSeguidorAvisos(g, def);
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
+    modoViaUI.fijarModoJuego('manejo');
+    modoViaUI.mostrarAvisoRigidos(mecanismosRigidos(prueba, g, escenario));
     camaraUI.mostrar(false);
     capas?.fijarModo('manejo');
     // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
@@ -282,6 +388,7 @@ async function arrancar(): Promise<void> {
     tactil.mostrar(false);
     escena.fijarCielo(escenario.franjasAltitud[0]!.colorCielo);
     ui.fijarModo('taller');
+    modoViaUI.fijarModoJuego('taller');
     camaraUI.mostrar(true);
     capas?.fijarModo('taller');
     taller.activar(true);
@@ -353,6 +460,16 @@ async function arrancar(): Promise<void> {
       aceleradorBanco = a.ejes.aceleradorBanco;
       // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
       if (prueba && pruebaGrafo && a.pulsados.reiniciar) reiniciarDiagnosticoDePrueba(pruebaGrafo);
+      // F8: V (o el botón Vía) abre o cierra el modo «Vía», también desde la prueba.
+      if (a.pulsados.modoVia) {
+        if (modoVia.abierto) salirVia();
+        else entrarVia();
+        return;
+      }
+      if (modoVia.abierto) {
+        modoVia.procesar(a, dt);
+        return;
+      }
       capas?.procesar(a);
       if (prueba) prueba.fijarAcciones(a);
       else taller.procesar(a, dt);
@@ -363,6 +480,7 @@ async function arrancar(): Promise<void> {
       medidor.marcar(ahora);
       prueba?.dibujar(alfa, dt);
       capas?.actualizar(ahora);
+      modoVia.cuadro();
       escena.dibujar();
       if (prueba && ahora - ultimoHud > 100) {
         ultimoHud = ahora;
@@ -401,7 +519,9 @@ async function arrancar(): Promise<void> {
     /** El estado de entrada, para que las pruebas pulsen botones de grupo (`botonTactil('grupoN', true)`). */
     entrada,
     estado: () => ({
-      modo: prueba ? 'manejo' : 'taller',
+      modo: modoVia.abierto ? 'via' : prueba ? 'manejo' : 'taller',
+      /** F8: la vía del modo «Vía» (la que va a la prueba), su estado en pantalla, sus fallos y si está cerrada. */
+      via: { via: editorVia.via, estado: editorVia.estado, fallos: editorVia.fallos, cerrada: editorVia.cerrada, libres: editorVia.libres.length, herramienta: editorVia.herramienta },
       grafo: modelo.grafo,
       hoja: calcularHojaCarro(modelo.grafo, def),
       telemetria: prueba?.telemetria ?? null,
@@ -425,6 +545,20 @@ async function arrancar(): Promise<void> {
       return escena.aPantalla(pt.posicion.clone().addScaledVector(pt.normal, -0.02));
     },
     escena,
+    /** F8: el modo «Vía» para las pruebas: dónde queda en pantalla un punto del mundo o un extremo libre, y la vía guardada ya leída. */
+    via: {
+      aPantalla: (p: [number, number, number]) => escena.aPantalla(p),
+      extremosEnPantalla: () => editorVia.libres.map((e) => ({ tramo: e.tramo, lado: e.lado, posicion: e.posicion, ...escena.aPantalla(e.posicion) })),
+      cargada: () => viaCargada,
+      guardarYa: async () => {
+        if (temporizadorVia) clearTimeout(temporizadorVia);
+        temporizadorVia = null;
+        await almacenVias?.guardar(idVia, editorVia.via);
+      },
+      triangulos: () => dibujoVia.triangulos,
+      /** Un toque en el suelo en ese punto del mundo (como un dedo: apunta o marca, sin colocar). */
+      tocarSuelo: (p: [number, number, number]) => modoVia.tocar(p, true),
+    },
     /** F7: las capas de análisis (encendidas, túnel, objetos en la escena, piezas pintadas, etiquetas y los datos que se dibujan). */
     capas: () => capas?.resumen() ?? null,
   };

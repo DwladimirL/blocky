@@ -1,0 +1,67 @@
+/* Nodo `interfaz-informacion` · F8 (BL-T8-EDITOR-VIA): el modo «Vía» (`ModoVia.md`). Solo lo que cambia: la paleta, la hoja y los stats son los del taller.
+   Colores y medidas de src/estilo/tokens.css (`--riel`, `--durmiente`, `--via-no-guia`, `--ghost-valid`, `--warn`, `--warn-tint`, `--accent`). */
+
+/* La placa «Vía» en la barra, en todas las clases (también CV y CH): se sabe en qué modo se está. */
+.bl-modo.bl-modo--via, body[data-compacto] .bl-modo.bl-modo--via {
+  display: inline-block; background: var(--accent); color: var(--on-accent); border: 2px solid var(--world-outline); font-weight: 700; padding: 2px var(--space-3);
+}
+.bl-via-volver { min-width: var(--touch-min); padding: 0; }
+.bl-via-volver[hidden], .bl-via-probar[hidden], .bl-boton--via[hidden] { display: none; }
+body[data-modo="via"] .bl-marca { display: none; }
+body[data-compacto] .bl-via-probar__largo { display: none; }
+body[data-compacto] .bl-boton--via .bl-boton__icono { display: inline; font-size: 20px; }
+body[data-compacto] .bl-boton--via .bl-boton__texto { display: none; }
+.bl-boton--via[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* Ícono de los tramos: cuadro `--riel` con rayas `--durmiente`. */
+.bl-via-icono {
+  display: inline-grid; place-items: center; min-width: 1.4em; border-radius: 3px; color: var(--riel);
+  background: repeating-linear-gradient(90deg, transparent 0 3px, var(--durmiente) 3px 5px); font-weight: 700;
+}
+.bl-herramienta--hundida { background: var(--surface-sunken); }
+
+/* En el modo «Vía» no van el diagnóstico del vehículo ni lo de la columna de cámara que es de piezas (duplicar, frente, copiar). */
+body[data-modo="via"] .bl-diag-caja,
+body[data-modo="via"] .bl-camara-taller [data-boton="duplicar"],
+body[data-modo="via"] .bl-camara-taller__nota,
+body[data-modo="via"] .bl-camara-taller__fila,
+body[data-modo="via"] .bl-camara-taller__titulo:not(:first-child) { display: none; }
+
+/* La hoja de colocar un tramo: la de siempre (`.bl-vista`) con su forma, el aviso y el pie. */
+.bl-hoja--via[hidden] { display: none; }
+.bl-hoja--via h3 { margin: 0 0 var(--space-1); }
+.bl-via-forma { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: center; margin-bottom: var(--space-1); }
+.bl-via-forma[data-oculta="si"] { display: none; }
+.bl-via-segmentado { display: flex; gap: 2px; flex-wrap: wrap; }
+.bl-via-seg { min-width: var(--touch-min); padding: 0 var(--space-2); font-family: var(--font-data); }
+.bl-via-seg[aria-checked="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 700; }
+.bl-via-paso { display: flex; align-items: center; gap: var(--space-1); }
+.bl-via-paso__rotulo { font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); }
+.bl-via-paso__valor { min-width: 7ch; text-align: center; font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; }
+.bl-via-paso .bl-boton { min-width: var(--touch-min); padding: 0; }
+.bl-via-pie { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: flex-end; }
+.bl-via-pie .bl-boton { min-width: var(--touch-min); }
+.bl-hoja--aviso { border: 2px solid var(--warn); }
+.bl-via-aviso { margin: var(--space-1) 0; padding: var(--space-1) var(--space-2); background: var(--warn-tint); border: 1px solid var(--warn); border-radius: var(--bl-radio); color: var(--ink); font-size: var(--bl-texto-chico); }
+
+/* En el teléfono vertical la hoja tiene desplazamiento propio y el pie queda fijo abajo (`position: sticky`, como en la lámina). */
+body[data-clase="CV"] .bl-hoja--via .bl-via-pie { position: sticky; bottom: 0; background: var(--bl-color-panel-solido); padding-top: var(--space-1); }
+body[data-clase="CV"] .bl-hoja--via .bl-vista__cuerpo th, body[data-clase="CV"] .bl-hoja--via .bl-vista__cuerpo td { font-size: 11px; }
+
+/* Los chips sobre la escena: el motivo con su cifra (no guía), «Encaja ✓» y la pendiente. */
+.bl-via-chips { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: var(--z-hud); }
+.bl-via-chips[hidden] { display: none; }
+.bl-via-chip {
+  position: absolute; left: 0; top: 0; padding: 2px var(--space-2); border-radius: 999px; white-space: nowrap;
+  font-family: var(--font-data); font-weight: 700; font-size: 12px; border: 1px solid var(--world-outline);
+}
+.bl-via-chip--no-guia { background: var(--via-no-guia); color: var(--world-outline); }
+.bl-via-chip--encaja { background: var(--ghost-valid); color: var(--on-accent); }
+.bl-via-chip--pendiente { background: var(--surface-raised); color: var(--ink); }
+
+/* D-78: mecanismos rígidos en la prueba. */
+.bl-aviso-rigidos { margin: var(--space-1) 0 0; padding: var(--space-1) var(--space-2); background: var(--warn-tint); border: 1px solid var(--warn); border-radius: var(--bl-radio); color: var(--ink); font-size: var(--bl-texto-chico); pointer-events: auto; }
+.bl-aviso-rigidos[hidden] { display: none; }
+
+/* CV: con la hoja de colocar o de quitar abierta, los stats de la vía se esconden (como los del taller con «Forma»): la hoja usa toda la altura que le toca. */
+body[data-clase="CV"][data-modo="via"] .bl-hojas:has(> .bl-hoja--via:not([hidden])) > .bl-stats--via { display: none; }
