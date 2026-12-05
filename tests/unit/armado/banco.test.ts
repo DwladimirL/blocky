@@ -54,3 +54,27 @@ describe.skipIf(!enganchada)('motor armado en el banco (con el enganche en simul
     m.liberar();
   });
 });
+
+// BL-T6-CIERRE (BL-F6-VIVO hallazgo 3): girando en el banco, «Mi primer motor» da par y potencia (no 0,0 N·m / 0,00 kW) en lo que lee el banco y en el HUD.
+describe.skipIf(!enganchada)('cifras del motor armado en el banco', () => {
+  beforeAll(async () => {
+    await iniciarRapier();
+  });
+
+  it('el par y la potencia leídos no son 0 mientras gira, y la potencia es par × giro', () => {
+    const m = new Mesa(primerMotor(), BANCO);
+    m.correr(30);
+    let parMin = Infinity;
+    m.correr(180, {}, 1, (_r, i) => {
+      if (i < 60) return;
+      parMin = Math.min(parMin, lectura(m)!.parNm);
+    });
+    const l = lectura(m)!;
+    console.log(`[armado] banco: ${l.rpm.toFixed(0)} rpm · par leído ${l.parNm.toFixed(2)} N·m (mínimo ${parMin.toFixed(2)}) · ${l.potenciaKW.toFixed(3)} kW`);
+    expect(l.rpm).toBeGreaterThan(150);
+    // Sin carga, al tope de 300 rpm del banco, el motor solo vence el roce: el par medio es chico pero no 0 (antes el HUD decía 0,0 N·m).
+    expect(parMin).toBeGreaterThan(0.2);
+    expect(l.potenciaKW).toBeCloseTo((l.parNm * l.rpm * 2 * Math.PI) / 60 / 1000, 6);
+    m.liberar();
+  });
+});

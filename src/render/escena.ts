@@ -38,6 +38,7 @@ import {
   Vector2,
   Vector3,
   Box3,
+  Sphere,
   WebGLRenderer,
   type BufferGeometry as Geo,
   type Material,
@@ -48,7 +49,7 @@ import { agujerosLocales } from '../vehiculo/agujeros';
 import { esParametrica, geometriaForma, medidasForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
 import { bordeHueco, signoHueco } from './hueco-faltante';
-import { CamaraSeguimiento, factorAlejar } from './camara-seguimiento';
+import { CAMARA, CamaraSeguimiento, factorAlejar } from './camara-seguimiento';
 import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCamaras, piezasQueEnvuelven, textoCamaraActiva, type CamaraVehiculo } from './camaras';
 import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, EVENTO_VEHICULO_EN_MANEJO, gruposUsados, posesDeReposo, type DetalleCamaraActiva, type DetalleResaltar, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
@@ -70,6 +71,10 @@ import { gruposSoldados } from '../vehiculo/soldadura';
 import { MotorCorte, OPACIDAD_CARCASA, type EstadoCorte } from './motor-corte';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
+
+/** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
+export const FRACCION_ENCUADRE_BANCO = 0.55;
+const DIRECCION_ENCUADRE_BANCO = new Vector3(-0.55, 0.45, 0.7).normalize();
 
 function token(nombre: string, porDefecto: string): string {
   if (typeof document === 'undefined') return porDefecto;
@@ -163,6 +168,11 @@ export class Escena {
   /** Puntos de control, marcas de arista y el hueco elegido de la herramienta de esculpir. */
   private controles = new Group();
   private mundo = new Group();
+  /**
+   * Lo del banco que no es el suelo (la mesa y su caja): solo se ve al probar. En el taller el vehículo se arma sobre el suelo (y = 0)
+   * y la mesa del banco (0,8 m) lo tapaba (BL-F6-VIVO hallazgo 5): en el taller no se dibuja.
+   */
+  private obstaculosMundo = new Group();
   private rejilla: GridHelper;
   private raycaster = new Raycaster();
   private planoSuelo = new Plane(new Vector3(0, 1, 0), 0);
@@ -332,13 +342,17 @@ export class Escena {
 
   construirMundo(esc: EscenarioMundo): void {
     this.mundo.clear();
+    this.obstaculosMundo = new Group();
+    this.obstaculosMundo.visible = this.modo === 'manejo';
+    this.mundo.add(this.obstaculosMundo);
     for (const e of esc.geometria) {
       const color = e.tipo === 'suelo' ? this.colores.suelo! : this.colores.rampa!;
       const m = new Mesh(new BoxGeometry(...e.medidas), new MeshToonMaterial({ color }));
       m.position.set(...e.posicion);
       m.quaternion.copy(cuaternionDe(e.rotacion));
-      this.mundo.add(m);
-      if (e.tipo !== 'suelo') this.mundo.add(this.contorno(m));
+      if (e.tipo === 'suelo') this.mundo.add(m);
+      else if (esc.banco) this.obstaculosMundo.add(m, this.contorno(m));
+      else this.mundo.add(m, this.contorno(m));
     }
     // Marcas cada 10 m para que se note la velocidad.
     const lineas = new GridHelper(400, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
@@ -944,6 +958,7 @@ export class Escena {
     this.verVistaLibre();
     this.viaje = null;
     this.modo = 'manejo';
+    this.obstaculosMundo.visible = true;
     this.flechaFrente.visible = false;
     this.rejillaVista.visible = false;
     this.grupoTaller.visible = false;
@@ -976,6 +991,7 @@ export class Escena {
     }
     this.seguimiento.reiniciar(tienePropulsor(grafo, def));
     this.camaraManejo.position.copy(this.seguimiento.posicion);
+    this.bancoListo = false;
     // Cámaras (D-42): la de persecución y cada pieza cámara. Al reaparecer (R) se conserva la que se estaba usando; al entrar de nuevo se empieza en la de persecución.
     this.resaltarManejo(pedido);
     for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys()])) this.repintar(uid);
@@ -1236,8 +1252,45 @@ export class Escena {
       this.camaraManejo.quaternion.copy(e.rotacion);
       return;
     }
+    if (this.manejoGrafo?.grafo.anclaBanco && this.encuadrarBanco(dt, alinear)) return;
     this.camaraManejo.position.copy(this.seguimiento.posicion);
     this.camaraManejo.lookAt(this.seguimiento.mira);
+  }
+
+  private readonly esferaBanco = new Sphere();
+  private readonly miraBanco = new Vector3();
+  private readonly posBanco = new Vector3();
+  private bancoListo = false;
+
+  /**
+   * BL-T6-CIERRE (BL-F6-VIVO hallazgo 5, criterio 6): en el banco el vehículo no anda y la cámara de persecución (6,5 m atrás) dejaba el motor en ≈ 30 × 50 px.
+   * Encuadra lo que el banco enseña: el motor en corte si hay uno (el pistón, la biela y la chispa se distinguen), si no el vehículo entero, para que ocupe
+   * `FRACCION_ENCUADRE_BANCO` del alto libre. Mira en tres cuartos desde adelante y arriba. Devuelve false si no hay nada que encuadrar.
+   */
+  private encuadrarBanco(dt: number, alinear: boolean): boolean {
+    const corte = this.cortes.keys().next();
+    const objeto = corte.done ? this.grupoManejo : this.piezasManejo.get(corte.value)?.malla;
+    if (!objeto) return false;
+    const caja = this.cajaVehiculo.setFromObject(objeto);
+    if (caja.isEmpty()) return false;
+    caja.getBoundingSphere(this.esferaBanco);
+    const libre = this.libreVisible();
+    const medioFov = (this.camaraManejo.fov * Math.PI) / 360;
+    const radio = Math.max(this.esferaBanco.radius, 0.2);
+    // Que quepa a lo alto (la fracción del alto libre) y a lo ancho (70 % del ancho, para el teléfono vertical).
+    const tanV = Math.tan(medioFov);
+    const aspecto = this.camaraManejo.aspect || 1;
+    const dist = Math.max(radio / tanV / Math.max(0.2, FRACCION_ENCUADRE_BANCO * libre.fraccionAlto), radio / (tanV * aspecto * 0.7));
+    this.posBanco.copy(this.esferaBanco.center).addScaledVector(DIRECCION_ENCUADRE_BANCO, dist);
+    this.posBanco.y = Math.max(this.posBanco.y, CAMARA.alturaMinimaM);
+    const primera = !this.bancoListo || alinear;
+    const k = primera ? 1 : 1 - Math.exp(-Math.max(dt, 1 / 60) * 6);
+    if (primera) this.miraBanco.copy(this.esferaBanco.center);
+    else this.miraBanco.lerp(this.esferaBanco.center, k);
+    this.camaraManejo.position.lerp(this.posBanco, k);
+    this.camaraManejo.lookAt(this.miraBanco);
+    this.bancoListo = true;
+    return true;
   }
 
   private readonly cajaVehiculo = new Box3();
@@ -1278,6 +1331,7 @@ export class Escena {
 
   salirManejo(): void {
     this.modo = 'taller';
+    this.obstaculosMundo.visible = false;
     this.quitarCortes();
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();

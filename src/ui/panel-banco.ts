@@ -117,9 +117,9 @@ export class PanelBanco {
         .join('')}</div>
       <section class="bl-banco6__motor bl-banco__motor" data-pestana="motor" role="tabpanel" hidden>
         <p class="bl-banco6__aviso" data-campo="m-aviso" role="status"></p>
-        <div class="bl-banco6__fila"><span class="bl-banco6__etq">Sección</span>${seg('seccion', [['cilindro', 'Un cilindro'], ['bancada', 'Una bancada'], ['todo', 'Todo el motor']])}</div>
+        <div class="bl-banco6__fila" data-fila="seccion"><span class="bl-banco6__etq">Sección</span>${seg('seccion', [['cilindro', 'Un cilindro'], ['bancada', 'Una bancada'], ['todo', 'Todo el motor']])}</div>
         <div class="bl-banco6__fila" data-campo="m-cil"><button type="button" class="bl-boton bl-banco6__flecha" data-cil="-1" aria-label="Cilindro anterior">‹</button><span data-campo="m-cil-texto" data-prueba="cilindro-elegido">Cil. 1</span><button type="button" class="bl-boton bl-banco6__flecha" data-cil="1" aria-label="Cilindro siguiente">›</button></div>
-        <div class="bl-banco6__fila"><span class="bl-banco6__etq">Vista</span>${seg('vista', [['real', 'Real'], ['lenta', '⅟₁₆', 'Vista a un dieciseisavo'], ['pausa', '❚❚', 'Pausa (P)']])}</div>
+        <div class="bl-banco6__fila" data-fila="vista"><span class="bl-banco6__etq">Vista</span>${seg('vista', [['real', 'Real'], ['lenta', '⅟₁₆', 'Vista a un dieciseisavo'], ['pausa', '❚❚', 'Pausa (P)']])}</div>
         <div class="bl-banco6__fila" data-campo="m-pausa"><button type="button" class="bl-boton bl-banco6__flecha" data-mover="-1" data-prueba="pausa-atras" aria-label="15° atrás ([)">◀ 15°</button><button type="button" class="bl-boton bl-banco6__flecha" data-mover="1" data-prueba="pausa-adelante" aria-label="15° adelante (])">15° ▶</button></div>
         <p class="bl-banco6__nota" data-campo="m-nota" data-prueba="nota-motor"></p>
         ${barra('acelerador', 'Acelerador', '%', 100, 5)}

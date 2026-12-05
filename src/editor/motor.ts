@@ -477,3 +477,24 @@ export function motorEnBanco(config: ConfiguracionMotorCilindros = MOTOR_4_CON_M
     anclaBanco: 'motor',
   };
 }
+
+/**
+ * BL-T6-CIERRE (criterio 4 de F6, BL-F6-VIVO hallazgo 4): un plano guardado o importado con la mecánica de un motor fuera de `RANGOS_MECANICA`
+ * (compresión 16:1, por ejemplo) se recorta al abrirlo, y se dice qué cambió. Vale para el motor de cilindros y para el cilindro armado a mano.
+ * Devuelve el grafo recortado (el mismo objeto si nada cambió) y, por pieza, la frase del recorte para el aviso `[data-recortado]` de «Por dentro».
+ */
+export function recortarMecanicaDeGrafo(g: GrafoVehiculo, def: BuscarDef): { grafo: GrafoVehiculo; recortes: Map<Uid, string> } {
+  const recortes = new Map<Uid, string>();
+  const piezas = g.piezas.map((p) => {
+    const m = p.motor?.mecanica;
+    if (!p.motor || !m) return p;
+    const d = def(p.tipo);
+    // El cilindro armado toma la biela de lo que se armó: aquí solo cuenta el rango propio de cada campo.
+    const cilindros = d?.categoria === 'motor-cilindros' ? cilindrosQueEntran(p.motor) : [];
+    const r = recortarMecanica(m, cilindros);
+    if (r.avisos.length === 0) return p;
+    recortes.set(p.uid, `${r.avisos.map((a) => a.mensaje).join(' ')} El plano pedía un valor fuera de rango.`);
+    return { ...p, motor: { ...p.motor, mecanica: r.mecanica } };
+  });
+  return { grafo: recortes.size ? { ...g, piezas } : g, recortes };
+}

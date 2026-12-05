@@ -50,7 +50,7 @@ export function tipoVehiculoDe(grafo: GrafoVehiculo, def: BuscarDef): TipoVehicu
 
 /** Controles que el editor asigna por defecto al colocar una pieza de esta categoría. */
 export function controlesPorDefecto(categoria: string): AccionControl[] {
-  if (categoria === 'motor' || categoria === 'motor-cilindros') return ['acelerar'];
+  if (categoria === 'motor' || categoria === 'motor-cilindros' || categoria === 'cilindro') return ['acelerar'];
   if (categoria === 'rueda' || categoria === 'rueda-tren') return ['acelerar', 'girar', 'frenar'];
   if (categoria === 'propulsor') return ['empujar', 'cabeceo', 'guinada'];
   return [];

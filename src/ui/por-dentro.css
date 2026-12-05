@@ -47,3 +47,12 @@ body[data-clase="CH"] .bl-motor--por-dentro .bl-pd { display: grid; grid-templat
 body[data-clase="CH"] .bl-motor--por-dentro .bl-pd > :not(.bl-pd__der) { grid-column: 1; }
 body[data-clase="CH"] .bl-motor--por-dentro .bl-pd__der { grid-column: 2; grid-row: 1 / span 6; overflow-y: auto; }
 body[data-clase="CV"] .bl-motor--por-dentro .bl-pd__que, body[data-clase="CH"] .bl-motor--por-dentro .bl-pd__que { font-size: 10px; }
+
+/* BL-T6-CIERRE (BL-F6-VIVO 2): en CH la cabecera se comía el alto y las barras de abajo (Avance) no se alcanzaban. «Banco de pruebas» y sus notas se esconden
+   en «Por dentro» (están en «Cilindros»), el panel no se desborda y cada columna se desplaza sola. */
+body[data-clase="CH"] .bl-motor.bl-motor--por-dentro { display: flex; flex-direction: column; overflow: hidden; }
+body[data-clase="CH"] .bl-motor--por-dentro > :not(.bl-pd) { flex: none; }
+body[data-clase="CH"] .bl-motor--por-dentro .bl-motor__banco, body[data-clase="CH"] .bl-motor--por-dentro .bl-motor__sub, body[data-clase="CH"] .bl-motor--por-dentro .bl-forma__ayuda { display: none; }
+body[data-clase="CH"] .bl-motor--por-dentro .bl-forma__cabeza { margin: 0; }
+body[data-clase="CH"] .bl-motor--por-dentro .bl-pd:not([hidden]) { flex: 1 1 auto; min-height: 0; overflow-y: auto; grid-template-rows: repeat(5, auto) 1fr; align-content: start; }
+body[data-clase="CH"] .bl-motor--por-dentro .bl-pd__der { grid-row: 1 / -1; min-height: 0; max-height: 100%; }

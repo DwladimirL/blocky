@@ -21,7 +21,7 @@
 .bl-ens__chips { list-style: none; margin: var(--space-1) 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .bl-ens__chip { font: inherit; font-size: 13px; min-height: var(--touch-min); padding: 0 var(--space-2); border-radius: var(--radius-pill); border: 1px solid var(--line-strong); background: var(--surface-raised); color: var(--ink); cursor: pointer; }
 .bl-ens__chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.bl-ens__chip--mas { border-style: dashed; color: var(--accent-edge); }
+.bl-ens__chip--mas { border-style: dashed; border-color: var(--accent-edge); color: var(--ink); } /* BL-T6-CIERRE: el texto en `ink` (accent-edge daba 3,24:1); el borde sigue en acento. */
 .bl-ens__pie { position: sticky; bottom: calc(-1 * var(--space-3)); background: var(--surface); padding-top: var(--space-2); margin-top: var(--space-2); }
 .bl-ens__falta { margin: var(--space-1) 0 0; font-size: 12px; font-weight: 600; color: var(--ink); }
 .bl-ens__cambios { list-style: none; margin: var(--space-1) 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }

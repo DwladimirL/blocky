@@ -83,6 +83,12 @@ function medir() {
   }
   // Contraste de texto: color contra el fondo opaco que queda bajo el elemento (suma de capas; sin fondo opaco = sobre la escena, sin medir).
   const analizar = (c) => {
+    // color-mix() sale como color(srgb r g b / a) con canales de 0 a 1.
+    const s = c.match(/color\(srgb ([^)]+)\)/);
+    if (s) {
+      const [r, g, b, a = 1] = s[1].split(/[ /]+/).filter(Boolean).map(Number);
+      return [r * 255, g * 255, b * 255, a];
+    }
     const m = c.match(/rgba?\(([^)]+)\)/);
     if (!m) return [0, 0, 0, 1];
     const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
