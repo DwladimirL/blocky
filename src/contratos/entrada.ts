@@ -54,6 +54,13 @@ export const BOTONES = [
   'bancoPausa',
   'bancoAtras15',
   'bancoAdelante15',
+  // F7 (BL-T7-CONTRATOS, `vistas-analisis`): encender y apagar cada capa de análisis (en el taller y en la prueba) y subir o bajar el túnel de viento (solo en el taller).
+  // Aditivo: ningún botón de antes cambia. Teclas propuestas en `TECLAS_VISTAS` (`src/contratos/vistas.ts`); las pone BL-T7-CAPAS en `src/entrada/entrada.ts`.
+  'alternarCapaEsfuerzo',
+  'alternarCapaAire',
+  'alternarCapaFlujo',
+  'vientoSubir',
+  'vientoBajar',
 ] as const;
 export type BotonEntrada = (typeof BOTONES)[number];
 
