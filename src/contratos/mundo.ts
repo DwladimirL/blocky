@@ -1,5 +1,6 @@
 // Contrato del nodo `mundo-pruebas` (MAPA.md, D-15): escenario, apariciones y franjas por altitud.
 import type { Vec3 } from './comunes';
+import type { ConvoyEnVia, Via } from './rieles';
 
 /** `mesa` (D-44): la mesa del banco de pruebas, donde queda fija la pieza `anclaBanco` del vehículo. */
 export type TipoElementoMundo = 'suelo' | 'rampa' | 'caja' | 'pista' | 'plataforma' | 'mesa';
@@ -44,6 +45,16 @@ export interface EscenarioMundo {
    * `dinamometro` (F6, aditivo, opcional): true si el jugador encendió el freno variable que mide la curva del motor anclado; ausente o false, el banco frena como antes.
    */
   banco?: { mesa: string; dinamometro?: boolean };
+  /**
+   * F8 (BL-T8-CONTRATOS, aditivo, opcional): la vía puesta en este escenario para la prueba (`src/contratos/rieles.ts`). La vía del jugador se guarda aparte
+   * (`ViaGuardada`) y la prueba la copia aquí al empezar; ausente, el escenario no tiene vía y todo sigue como antes.
+   */
+  via?: Via;
+  /**
+   * F8 (aditivo, opcional; solo con `via`): las creaciones que van sobre la vía en la prueba y sus enganches (opción 4b). La primera es la que se maneja;
+   * ausente, la creación del taller aparece donde siempre (`apariciones`) o, si hay vía, sobre ella donde la ponga BL-T8-VIA.
+   */
+  convoy?: ConvoyEnVia;
 }
 
 /** ¿El banco del escenario apunta a una mesa que existe? true si el escenario no es un banco (D-44). */

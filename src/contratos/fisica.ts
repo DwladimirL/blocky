@@ -1,6 +1,7 @@
 // Contrato del nodo `simulacion-fisica` (MAPA.md, D-5, D-17): estado de cada paso y telemetría.
 import type { PuntoCurvaMotor } from './catalogo';
 import type { Quat, Uid, Vec3 } from './comunes';
+import type { EstadoEnganche, GuiaRuedaTren } from './rieles';
 
 export interface EstadoCuerpo {
   id: number;
@@ -84,6 +85,16 @@ export interface Telemetria {
    * vacía si todavía no midió ninguno o si el motor no tiene combustible (entonces el motivo va en `Telemetria.sinCombustible`). Lo llena BL-T6-BANCO.
    */
   dinamometro?: { uid: string; cargaNm: number; rpm: number; parNm: number; potenciaKW: number; curvaMedida: PuntoCurvaMotor[] };
+  /**
+   * F8 (BL-T8-CONTRATOS, aditivo): la guía de cada rueda de tren en este paso (tramo, distancia, recorrido, desvío lateral y si salió de la vía; `GuiaRuedaTren`
+   * en `src/contratos/rieles.ts`). Ausente si la prueba no tiene vía o el vehículo no tiene ruedas de tren. Lo llena BL-T8-VIA.
+   */
+  ruedasTren?: GuiaRuedaTren[];
+  /**
+   * F8 (aditivo): cada enganche entre creaciones de la prueba (estado, fuerza que transmite en N y su máximo; `EstadoEnganche`). Ausente sin convoy.
+   * Va en la telemetría de la creación que se maneja. Lo llena BL-T8-ENGANCHE.
+   */
+  enganches?: EstadoEnganche[];
 }
 
 /**
