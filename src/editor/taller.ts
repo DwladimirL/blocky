@@ -33,7 +33,7 @@ import { cambiarForma } from './forma';
 import type { BarraMecanica, CambioConfig, CambioMecanica, CampoCilindro } from './motor';
 import { BARRAS_MECANICA, cambiarMecanica, datosPorDentro, detonacionesDeGrafo, rangoDeBarra, tieneTanqueCableado } from './motor';
 import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, rangoDeRueda, type CampoRueda } from './rueda';
-import { cambiarAjustePieza, filasAjustePieza, filasDeAjustePieza, grafoConPieza, tipoDeAjustePieza, type CampoAjustePieza } from './ajuste-pieza';
+import { cambiarAjustePieza, filasAjustePieza, filasDeAjustePieza, grafoConPieza, marchaDePieza, tipoDeAjustePieza, type CampoAjustePieza } from './ajuste-pieza';
 import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMaterial, filasDeMotor, fijarNumeroDeCilindros, grafoConMaterial, grafoConMotor, opcionesDeMaterial, puedeElegirMaterial, tipoDeAjuste } from './motor';
 import type { EjeGiro } from './giro';
 import { EJES_GIRO, girarPieza, sumarGiro } from './giro';
@@ -1467,7 +1467,9 @@ export class Taller {
       estado.rueda = { radioM: m.radioM, anchoM: m.anchoM, llantaPct, radio: rangoDeRueda(d, 'radioM'), ancho: rangoDeRueda(d, 'anchoM'), llanta: rangoDeRueda(d, 'llantaPct') };
     }
     if (tipo === 'cilindro' || tipo === 'escape') {
+      const marcha = tipo === 'escape' ? marchaDePieza(d, this.previaAjuste?.uid === e.p.uid ? this.previaAjuste : e.p) : null;
       estado.ajustes = {
+        ...(marcha ? { marcha } : {}),
         filas: filasAjustePieza(d, this.previaAjuste?.uid === e.p.uid ? this.previaAjuste : e.p),
         aviso: this.avisoAjuste,
         nota:

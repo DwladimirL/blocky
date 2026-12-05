@@ -218,7 +218,8 @@ async function arrancar(): Promise<void> {
     taller.refrescar();
   }
   if (ejemplo && ejemplo in EJEMPLOS_CAPAS) {
-    capas.ponerProveedor(proveedorDeEjemplo(ejemplo));
+    // `&calculo=real` deja el cálculo de `src/vistas/` con el vehículo de ejemplo (BL-T7-CIERRE: lo que la revisión en vivo hacía importando un plano).
+    if (new URLSearchParams(location.search).get('calculo') !== 'real') capas.ponerProveedor(proveedorDeEjemplo(ejemplo));
     escena.centrarOrbita(modelo.grafo, def);
     // `&capas=esfuerzo,aire` enciende esas capas al abrir (capturas y pruebas): pasa por la entrada como una tecla.
     for (const c of (new URLSearchParams(location.search).get('capas') ?? '').split(',')) if (CAPAS_VISTA.includes(c as CapaVista)) entrada.pulsarUnaVez(BOTON_CAPA[c as CapaVista], 'ninguna');

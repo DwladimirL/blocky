@@ -86,7 +86,7 @@ body[data-tactil="si"] .bl-capas__tecla { display: none; }
 .bl-leyenda__corta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-data); font-weight: 600; font-size: 14px; }
 .bl-leyenda[data-lugar="fila"] .bl-leyenda__info { color: var(--hud-muted); }
 .bl-leyenda[data-lugar="fila"] .bl-leyenda__pestanas { padding-top: var(--space-1); }
-.bl-leyenda[data-lugar="fila"] .bl-leyenda__pestana { min-height: 32px; font-size: 12px; }
+.bl-leyenda[data-lugar="fila"] .bl-leyenda__pestana { min-height: var(--touch-min); font-size: 12px; } /* BL-F7-VIVO hallazgo 5: antes 32 px */
 .bl-leyenda[data-lugar="fila"] .bl-leyenda__calculo { white-space: normal; border-color: var(--hud-line); padding-bottom: var(--space-2); }
 .bl-leyenda[data-lugar="fila"] .bl-leyenda__calculo .lc-mueve, .bl-leyenda[data-lugar="fila"] .lc-sindato, .bl-leyenda[data-lugar="fila"] .bl-leyenda__formula { color: var(--hud-ink); }
 .bl-capas-fila { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-1); pointer-events: auto; }
@@ -128,8 +128,10 @@ body[data-clase="A"] .bl-capa-detalle[data-lugar="franja"] { left: calc(var(--ca
   padding: 3px 7px; border-radius: var(--radius-s); min-height: 22px;
 }
 .bl-capa-etiqueta[hidden] { display: none; }
+/* BL-F7-VIVO hallazgo 6: la placa mide 22 px, el toque 44 × 44 como mínimo (sin agrandar la placa sobre la escena). */
+.bl-capa-etiqueta::before { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, var(--touch-min)); height: max(100%, var(--touch-min)); transform: translate(-50%, -50%); }
 .bl-capa-etiqueta[tabindex="-1"] { pointer-events: none; cursor: default; }
-.bl-capa-etiqueta--pasado { background: var(--diag-pasado); color: var(--world-outline); outline: 1.5px solid var(--world-outline); }
+.bl-capa-etiqueta--pasado { background: var(--diag-pasado); color: var(--world-outline); outline: 1.5px solid var(--world-outline); font-size: 19px; line-height: 22px; font-weight: 700; } /* BL-F7-VIVO hallazgo 4: texto grande (≥ 18,7 px en negrita) pide 3:1 y da 3,88:1 */
 .bl-capa-etiqueta--sindato { font-weight: 500; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .bl-capa-etiqueta--toque { width: var(--touch-min); height: var(--touch-min); padding: 0; background: transparent; border-radius: 50%; }
 .bl-capa-etiqueta--tunel { font-weight: 700; }

@@ -71,6 +71,14 @@ function usosDeTaller(grafo: GrafoVehiculo, def: BuscarDefinicion): Map<Uid, Uso
   return usos;
 }
 
+/** Lo que dice la leyenda del taller cuando hay motores eléctricos: el taller solo estima el tren de los motores de cilindros (hallazgo 3 de BL-F7-VIVO). */
+export const AVISO_ELECTRICO_TALLER = '≈ En el taller no hay estimación para motores eléctricos: pruébalo para ver su carga.';
+
+/** El aviso de la leyenda de esfuerzo en el taller, o null: hay un motor eléctrico, cuyo par el taller no reparte por las piezas. Puro. */
+export function avisoEsfuerzoTaller(grafo: GrafoVehiculo, def: BuscarDefinicion): string | null {
+  return grafo.piezas.some((p) => def(p.tipo)?.categoria === 'motor') ? AVISO_ELECTRICO_TALLER : null;
+}
+
 /** El motivo si la capacidad de la pieza no se puede calcular; undefined si se puede. */
 export function motivoSinCapacidad(p: PiezaColocada, def: BuscarDefinicion): string | undefined {
   const d = def(p.tipo);
