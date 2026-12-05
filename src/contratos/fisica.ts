@@ -19,8 +19,12 @@ export interface FuerzaPieza {
   /** En N·m, marco del mundo. */
   torque: Vec3;
   punto: Vec3;
-  /** Qué fuerza de la rueda es (D-24), o del cohete (D-26: `empuje` del propulsor, `arrastre` del aire sobre cuerpo, cono o aleta). Ausente en el arrastre del aire de un vehículo sin propulsor. */
-  tipo?: 'suspension' | 'traccion' | 'freno' | 'lateral' | 'empuje' | 'arrastre';
+  /**
+   * Qué fuerza de la rueda es (D-24), o del cohete (D-26: `empuje` del propulsor, `arrastre` del aire sobre cuerpo, cono o aleta). Ausente en el arrastre del aire de un vehículo sin propulsor.
+   * `sustentacion` (F7, BL-T7-CONTRATOS, aditivo): la parte de la fuerza del aire perpendicular al viento, para quien la anote aparte. Hoy la física anota la fuerza
+   * de una aleta (normal y de canto juntas) como `arrastre`; la capa de aire la separa con `descomponerAire` (`src/contratos/vistas.ts`).
+   */
+  tipo?: 'suspension' | 'traccion' | 'freno' | 'lateral' | 'empuje' | 'arrastre' | 'sustentacion';
 }
 
 export interface Contacto {

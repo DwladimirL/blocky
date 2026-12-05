@@ -2,6 +2,7 @@
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
 import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero } from '../contratos/entrada';
+import { TECLAS_VISTAS } from '../contratos/vistas';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -74,6 +75,15 @@ for (let n = 1; n <= 6; n++) {
   if (n !== 5) TALLER[`Numpad${n}`] = { boton: BOTONES_VISTA[n - 1]! };
 }
 
+// F7 (BL-T7-CAPAS, `TECLAS_VISTAS` de `src/contratos/vistas.ts`): G, H y J alternan las capas de esfuerzo, aire y flujo en el taller y en la prueba;
+// − y + (fila de arriba y teclado numérico) mueven el túnel de viento, solo en el taller (en la prueba no hay túnel: el aire sale de la velocidad real).
+for (const [boton, teclas] of Object.entries(TECLAS_VISTAS) as [BotonEntrada, readonly string[]][]) {
+  for (const t of teclas) {
+    TALLER[t] = { boton };
+    if (boton !== 'vientoSubir' && boton !== 'vientoBajar') MANEJO[t] = { boton };
+  }
+}
+
 /** Con Ctrl (o Cmd) en el taller: copiar, pegar y duplicar la pieza (BL-VR-4), además de deshacer y rehacer. */
 const TALLER_CTRL: Record<string, BotonEntrada> = { KeyC: 'copiar', KeyV: 'pegar', KeyD: 'duplicar' };
 
@@ -121,6 +131,8 @@ export class EstadoEntrada {
     const m = tabla[codigo];
     if (!m) return false;
     // Con Ctrl, X, Y y Z son del navegador o de deshacer/rehacer, no giros; Ctrl+1…6 cambia de pestaña en el navegador, no de vista.
+    // Ctrl + − y Ctrl + + son el zoom del navegador, y Ctrl+G/H/J sus atajos: no mueven el túnel ni las capas.
+    if (mod.ctrl && 'boton' in m && (m.boton === 'vientoSubir' || m.boton === 'vientoBajar' || m.boton.startsWith('alternarCapa'))) return false;
     if (mod.ctrl && 'boton' in m && (m.boton === 'rotarX' || m.boton === 'rotarY' || m.boton === 'rotarZ' || m.boton.startsWith('vista') || m.boton === 'enfocar')) return false;
     if (bajando) {
       this.teclas.set(codigo, m);

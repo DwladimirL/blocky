@@ -88,7 +88,7 @@ export interface EstadoPanelMotor {
   pestanaMotor?: 'cilindros' | 'por-dentro';
   porDentro?: EstadoPorDentro | null;
   /** F6 (cierre de la tanda 3): las filas que se ajustan de un cilindro armado a mano o de un escape, y el aviso de un recorte. Ausente: la pieza no es ninguno. */
-  ajustes?: { filas: FilaAjustePieza[]; aviso?: string | null; nota?: string };
+  ajustes?: { filas: FilaAjustePieza[]; aviso?: string | null; nota?: string; marcha?: MarchaEscape };
   motor: null | {
     cilindros: { posicionMm: number; anguloBancadaGrados: number; diametroMm: number; carreraMm: number }[];
     elegido: number;
@@ -136,7 +136,7 @@ export interface AccionesPanelMotor {
 
 import { VistaPorDentro, type EstadoPorDentro } from './panel-por-dentro';
 import type { BarraMecanica } from '../editor/motor';
-import type { CampoAjustePieza, FilaAjustePieza } from '../editor/ajuste-pieza';
+import type { CampoAjustePieza, FilaAjustePieza, MarchaEscape } from '../editor/ajuste-pieza';
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
   const e = raiz.querySelector<T>(sel);
@@ -274,6 +274,7 @@ export class PanelMotor {
       </section>
       <section class="bl-forma__seccion" data-seccion="ajustes" data-prueba="seccion-ajustes" hidden>
         <div data-campo="filas-ajustes"></div>
+        <p class="bl-motor__marcha" data-campo="ajustes-marcha" data-prueba="ajustes-marcha" role="status" hidden><b data-campo="marcha-texto"></b><small class="bl-forma__mueve-activo" data-campo="marcha-mueve"></small></p>
         <p class="bl-rueda__aviso bl-aviso-linea" data-campo="ajustes-aviso" data-prueba="ajustes-aviso" role="status" hidden></p>
         <p class="bl-motor__nota bl-motor__nota--suave" data-campo="ajustes-nota" data-prueba="ajustes-nota" hidden></p>
         <small class="bl-forma__mueve-activo" data-campo="mueve-ajustes" data-prueba="ajustes-mueve"></small>
@@ -689,6 +690,11 @@ export class PanelMotor {
     const aviso = el(this.caja, '[data-campo="ajustes-aviso"]');
     aviso.textContent = a.aviso ?? '';
     aviso.hidden = !a.aviso;
+    const marcha = el(this.caja, '[data-campo="ajustes-marcha"]');
+    marcha.hidden = !a.marcha;
+    marcha.dataset.marcha = a.marcha ? (a.marcha.texto === 'En hora' ? 'en-hora' : a.marcha.segundosPorMinuto > 0 ? 'atrasa' : 'adelanta') : '';
+    el(marcha, '[data-campo="marcha-texto"]').textContent = a.marcha?.texto ?? '';
+    el(marcha, '[data-campo="marcha-mueve"]').textContent = a.marcha ? `${a.marcha.queLaMueve}. ${a.marcha.pista}.` : '';
     const nota = el(this.caja, '[data-campo="ajustes-nota"]');
     nota.textContent = a.nota ?? '';
     nota.hidden = !a.nota;

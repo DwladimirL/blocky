@@ -435,7 +435,15 @@ export interface AcoplePieza {
 export interface EscapePieza {
   largoPenduloM: number;
   dientes: number;
+  /**
+   * F7 (BL-T7-PULIR, aditivo y opcional): la vuelta que debería dar la rueda de escape, en s. Con ella el ajuste dice cuánto atrasa o adelanta el reloj
+   * («Atrasa 5,4 s por minuto», `marchaDelEscape`). Ausente: `META_VUELTA_POR_DEFECTO_S` (un plano de F6 se lee igual).
+   */
+  metaVueltaS?: number;
 }
+
+/** La vuelta que se espera de la rueda de escape si la pieza no dice otra, en s (un minutero: una vuelta por minuto). */
+export const META_VUELTA_POR_DEFECTO_S = 60;
 
 /** Hasta dónde se ajusta un escape: el péndulo de 0,05 a 2 m (de 0,45 s a 2,84 s de período) y la rueda de 15 a 60 dientes (entero). */
 export const RANGOS_ESCAPE: { largoPenduloM: [number, number]; dientes: [number, number] } = {

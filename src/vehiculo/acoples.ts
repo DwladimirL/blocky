@@ -216,6 +216,9 @@ export function escapeDePieza(p: PiezaColocada, d: DefinicionPieza): EscapeDePie
     largoPenduloM: recortar(Number.isFinite(pedido.largoPenduloM) ? pedido.largoPenduloM : base.largoPenduloM, RANGOS_ESCAPE.largoPenduloM),
     dientes: Math.round(recortar(Number.isFinite(pedido.dientes) ? pedido.dientes : base.dientes, RANGOS_ESCAPE.dientes)),
   };
+  // F7 (BL-T7-PULIR): la meta de la vuelta viaja con el escape; sin ella (un plano de F6), la de fábrica o la de por defecto al leerla.
+  const meta = pedido.metaVueltaS ?? base.metaVueltaS;
+  if (meta !== undefined && Number.isFinite(meta) && meta > 0) escape.metaVueltaS = meta;
   const recortes: string[] = [];
   if (escape.largoPenduloM !== pedido.largoPenduloM) recortes.push(`péndulo de ${fmt(pedido.largoPenduloM)} m → ${fmt(escape.largoPenduloM)} m`);
   if (escape.dientes !== pedido.dientes) recortes.push(`${fmt(pedido.dientes)} dientes → ${escape.dientes}`);

@@ -34,6 +34,10 @@ import { puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
 import { AlmacenEnsambles } from './ensambles';
 import { BibliotecaEnsambles, pestanasPlanos } from './ui/biblioteca-ensambles';
+import { CapasUI } from './ui/capas';
+import { calcularAire, calcularEsfuerzo, calcularFlujo } from './vistas';
+import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
+import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from './contratos/vistas';
 
 async function arrancar(): Promise<void> {
   const raiz = document.getElementById('bl-app')!;
@@ -93,6 +97,8 @@ async function arrancar(): Promise<void> {
     escena.marcarPiezas(d);
   }
   let taller: Taller;
+  // F7 (BL-T7-CAPAS): las capas de análisis se crean después del taller; hasta entonces, nada que avisar.
+  let capas: CapasUI | null = null;
   let elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void = () => {};
   ui = new Interfaz(raiz, catalogo.datos.piezas, {
     elegir: (h: Herramienta) => taller.elegir(h),
@@ -115,6 +121,7 @@ async function arrancar(): Promise<void> {
   // — editor-construccion —
   taller = new Taller(modelo, def, escena, {
     alCambiarGrafo: (g) => {
+      capas?.invalidar();
       const conFuente = consumidoresConFuente(g, def);
       const hoja = calcularHojaCarro(g, def);
       // En el taller el diagnóstico es un estimado sin simular; en la prueba lo da la telemetría (el bucle).
@@ -171,6 +178,26 @@ async function arrancar(): Promise<void> {
     },
   });
   const camaraUI = new CamaraTallerUI(raiz, (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'), escena.zonaReservada);
+  // — vistas-analisis — (F7, BL-T7-CAPAS): botón «Capas», leyendas, túnel y dibujo. Solo leen (D-11): el grafo no cambia.
+  // El cálculo sale de `src/vistas/` (BL-T7-T2-CIERRE); `?ejemplo=capas-*` lo cambia por el de ejemplo más abajo.
+  capas = new CapasUI(raiz, escena, {
+    pulsar: (b, fuente) => entrada.pulsarUnaVez(b, fuente),
+    contexto: () => ({
+      grafo: prueba && pruebaGrafo ? pruebaGrafo : modelo.grafo,
+      def,
+      telemetria: prueba?.telemetria ?? null,
+      estado: prueba?.estadoFisico ?? null,
+      datosFlujo: { reparto: prueba?.reparto ?? null, ordenes: prueba?.ordenes ?? null, balance: prueba?.balance ?? null, combustible: prueba?.balanceCombustible ?? null },
+      causantes: (diagnostico?.causantes ?? []).flatMap((c) => (c.uid ? [c.uid] : [])),
+      fps: medidor.fps,
+      fluidezBaja: medidor.fluidezBaja(),
+    }),
+    soltar: () => entrada.soltarTodo(),
+    puedeTocarPieza: () => !!prueba || taller.herramienta === null,
+    esTactil,
+    avisar: (t) => ui.aviso(t, 'mal'),
+  });
+  capas.ponerProveedor({ esfuerzo: calcularEsfuerzo, aire: calcularAire, flujo: calcularFlujo });
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
   // F6: `?ejemplo=primer-reloj` abre «Mi primer reloj» (escape + engranajes) del mismo modo.
@@ -182,11 +209,20 @@ async function arrancar(): Promise<void> {
     [ID_EJEMPLO_RELOJ]: () => primerReloj(def),
     [ID_EJEMPLO_MOTOR_BANCO]: () => motorEnBanco(),
     [ID_EJEMPLO_MOTOR]: () => primerMotor(),
+    // F7 (BL-T7-CAPAS): `?ejemplo=capas-carro`, `capas-avion`, `capas-red` (y sus variantes) abren el vehículo de ejemplo del contrato con sus datos de capa.
+    ...Object.fromEntries(Object.entries(EJEMPLOS_CAPAS).map(([id, j]) => [id, j.grafo])),
   };
   const abrirEjemplo = ejemplo ? ejemplos[ejemplo] : undefined;
   if (abrirEjemplo) {
     modelo.reemplazar(abrirEjemplo());
     taller.refrescar();
+  }
+  if (ejemplo && ejemplo in EJEMPLOS_CAPAS) {
+    // `&calculo=real` deja el cálculo de `src/vistas/` con el vehículo de ejemplo (BL-T7-CIERRE: lo que la revisión en vivo hacía importando un plano).
+    if (new URLSearchParams(location.search).get('calculo') !== 'real') capas.ponerProveedor(proveedorDeEjemplo(ejemplo));
+    escena.centrarOrbita(modelo.grafo, def);
+    // `&capas=esfuerzo,aire` enciende esas capas al abrir (capturas y pruebas): pasa por la entrada como una tecla.
+    for (const c of (new URLSearchParams(location.search).get('capas') ?? '').split(',')) if (CAPAS_VISTA.includes(c as CapaVista)) entrada.pulsarUnaVez(BOTON_CAPA[c as CapaVista], 'ninguna');
   }
   ui.habilitarDeshacer(false, false);
   ui.fijarModo('taller');
@@ -223,6 +259,7 @@ async function arrancar(): Promise<void> {
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
     camaraUI.mostrar(false);
+    capas?.fijarModo('manejo');
     // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
     // F6 (`BancoMotor.md`, Controles): un motor anclado solo tampoco tiene joystick ni freno: el gas va en la barra «Acelerador» y el freno es el del dinamómetro.
     const soloMotor = !!prueba.banco && !g.piezas.some((p) => ['rueda', 'rueda-tren', 'propulsor'].includes(def(p.tipo)?.categoria ?? ''));
@@ -246,6 +283,7 @@ async function arrancar(): Promise<void> {
     escena.fijarCielo(escenario.franjasAltitud[0]!.colorCielo);
     ui.fijarModo('taller');
     camaraUI.mostrar(true);
+    capas?.fijarModo('taller');
     taller.activar(true);
     taller.refrescar();
     mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def)));
@@ -315,6 +353,7 @@ async function arrancar(): Promise<void> {
       aceleradorBanco = a.ejes.aceleradorBanco;
       // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
       if (prueba && pruebaGrafo && a.pulsados.reiniciar) reiniciarDiagnosticoDePrueba(pruebaGrafo);
+      capas?.procesar(a);
       if (prueba) prueba.fijarAcciones(a);
       else taller.procesar(a, dt);
     },
@@ -323,6 +362,7 @@ async function arrancar(): Promise<void> {
       const ahora = performance.now();
       medidor.marcar(ahora);
       prueba?.dibujar(alfa, dt);
+      capas?.actualizar(ahora);
       escena.dibujar();
       if (prueba && ahora - ultimoHud > 100) {
         ultimoHud = ahora;
@@ -385,6 +425,8 @@ async function arrancar(): Promise<void> {
       return escena.aPantalla(pt.posicion.clone().addScaledVector(pt.normal, -0.02));
     },
     escena,
+    /** F7: las capas de análisis (encendidas, túnel, objetos en la escena, piezas pintadas, etiquetas y los datos que se dibujan). */
+    capas: () => capas?.resumen() ?? null,
   };
 }
 

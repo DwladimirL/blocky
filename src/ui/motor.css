@@ -14,6 +14,9 @@
 .bl-motor__tabla .bl-vista__flecha { text-align: center; width: 20px; }
 .bl-motor__sub td { text-align: left; color: var(--warn); font-size: 11px; white-space: normal; }
 .bl-motor__nota { margin: var(--space-1) 0 0; color: var(--warn); font-size: 12px; line-height: 16px; }
+.bl-motor__marcha { margin: var(--space-2) 0 0; font-family: var(--font-data); font-size: 15px; line-height: 20px; color: var(--ink); }
+.bl-motor__marcha[hidden] { display: none; }
+.bl-motor__marcha > small { display: block; font-family: var(--font-body); }
 .bl-motor .bl-forma__motivo { margin: var(--space-1) 0 0; }
 
 .bl-motor__cuenta { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-1) 0 var(--space-2); }
