@@ -1,8 +1,12 @@
 /* Nodo `interfaz-informacion` (F8, BL-T8-ENGANCHE): la pantalla del convoy (BL-P6 `TrenEnVia.md`). Colores y medidas de `src/estilo/tokens.css`. */
 
-/* Hoja «Poner en la vía»: una fila por creación guardada (52 px), la desactivada con su motivo en tinta suave. */
-.bl-hoja--convoy { position: absolute; right: var(--space-2); bottom: var(--space-2); z-index: var(--z-sheet); width: min(360px, calc(100% - 2 * var(--space-2))); max-height: calc(100% - 2 * var(--space-2)); overflow: auto; padding: var(--space-2) var(--space-3); background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--bl-radio); }
-.bl-hoja--convoy[hidden], .bl-hoja--enganche[hidden], .bl-chips-enganche[hidden], .bl-placa-tren[hidden] { display: none; }
+/* Hoja «Poner en la vía»: una fila por creación guardada (52 px), la desactivada con su motivo en tinta suave. BL-T8-CIERRE (BL-F8-VIVO 5): va en el
+   contenedor de hojas, en el lugar de la hoja de la vía (es una `.bl-vista`): ya no flota sobre las stats (CH) ni sobre la paleta (M). */
+.bl-hoja--convoy-suelta { position: absolute; right: var(--space-2); bottom: var(--space-2); z-index: var(--z-sheet); width: min(360px, calc(100% - 2 * var(--space-2))); max-height: calc(100% - 2 * var(--space-2)); overflow: auto; padding: var(--space-2) var(--space-3); background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--bl-radio); }
+.bl-hojas > .bl-hoja--convoy { overflow-y: auto; }
+.bl-hojas:has(> .bl-hoja--convoy:not([hidden])) > .bl-hoja--via { display: none; }
+body[data-clase="CV"] .bl-hojas:has(> .bl-hoja--convoy:not([hidden])) > .bl-stats--via { display: none; }
+.bl-hoja--convoy[hidden], .bl-hoja--enganche[hidden], .bl-chips-enganche[hidden], .bl-placa-tren[hidden], .bl-tren-fila[hidden] { display: none; }
 .bl-hoja--convoy h3, .bl-hoja--enganche h3 { margin: 0; }
 .bl-hoja--convoy h4 { margin: var(--space-2) 0 var(--space-1); font-size: var(--bl-texto-chico); color: var(--ink-muted); }
 .bl-convoy-sub { margin: 0 0 var(--space-1); font-size: var(--bl-texto-chico); color: var(--ink-muted); }
@@ -16,11 +20,15 @@
 .bl-convoy-tren__item .bl-boton { min-width: var(--touch-min); min-height: var(--touch-min); }
 .bl-convoy-tren__vacio { font-size: var(--bl-texto-chico); color: var(--ink-muted); padding: var(--space-1) 0; }
 
-/* Placa del tren y chips de los enganches: sobre la escena, como el HUD (`--hud-bg`, `--hud-ink`). */
-.bl-placa-tren { position: absolute; right: var(--space-2); top: calc(var(--space-2) + 96px); z-index: var(--z-hud); min-height: 36px; display: flex; align-items: center; padding: 0 var(--space-2); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--bl-radio); font-family: var(--font-data); font-weight: 600; }
+/* Placa del tren y chips de los enganches. BL-T8-CIERRE (BL-F8-VIVO 3 y 4): van en una fila dentro del HUD, bajo su aviso (CV, M, A) o bajo la barra del
+   HUD a la derecha (CH, donde el HUD es `display: contents` y el aviso va a la izquierda): no se cruzan con el aviso, el HUD ni el joystick. Los chips van en una sola línea con desplazamiento
+   horizontal: con muchos enganches no hacen columna sobre la escena (el tope es el ancho de la fila; los demás se alcanzan desplazando o con Tab). */
+.bl-tren-fila { display: flex; align-items: center; gap: var(--space-1); min-width: 0; pointer-events: auto; }
+.bl-placa-tren { flex: none; min-height: 36px; display: flex; align-items: center; padding: 0 var(--space-2); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--bl-radio); font-family: var(--font-data); font-weight: 600; white-space: nowrap; }
 .bl-placa-tren--escondida { display: none; }
-.bl-chips-enganche { position: absolute; left: 50%; bottom: calc(var(--space-2) + var(--touch-min) + var(--space-2)); transform: translateX(-50%); z-index: var(--z-hud); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1); max-width: calc(100% - 2 * var(--space-2)); }
-.bl-chip-enganche { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--space-2); border: 2px solid var(--piece-mechanism); border-radius: var(--bl-radio); background: var(--hud-bg); color: var(--hud-ink); font-family: var(--font-data); font-variant-numeric: tabular-nums; cursor: pointer; }
+.bl-chips-enganche { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; gap: var(--space-1); overflow-x: auto; scrollbar-width: thin; }
+body[data-clase="CH"] .bl-tren-fila:not([hidden]) { position: absolute; top: calc(var(--sa-t) + var(--d-barra-alto) + var(--space-1)); right: max(var(--space-2), var(--sa-r)); max-width: calc(52% - var(--space-4)); justify-content: flex-end; z-index: var(--z-hud); }
+.bl-chip-enganche { flex: none; white-space: nowrap; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--space-2); border: 2px solid var(--piece-mechanism); border-radius: var(--bl-radio); background: var(--hud-bg); color: var(--hud-ink); font-family: var(--font-data); font-variant-numeric: tabular-nums; cursor: pointer; }
 .bl-chip-enganche__nombre { font-size: var(--bl-texto-chico); }
 .bl-chip-enganche__valor { font-weight: 700; }
 .bl-chip-enganche--cerca { border-color: var(--diag-cerca); }

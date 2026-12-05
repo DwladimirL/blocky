@@ -114,10 +114,15 @@ export function htmlHojaConvoy(filas: readonly FilaCreacion[], elegidas: readonl
 // — La prueba: placa del tren y enganches —
 
 /** La placa del tren: «1 creación · 380 kg» o «3 creaciones · 1,0 t» (con la masa de todas las creaciones del convoy). */
-export function textoPlacaTren(creaciones: readonly { masaKg: number }[]): string {
+export function textoPlacaTren(creaciones: readonly { masaKg: number }[], cuerpos = 1): string {
   const n = creaciones.length;
   const masa = creaciones.reduce((s, c) => s + c.masaKg, 0);
-  return `${n} ${n === 1 ? 'creación' : 'creaciones'} · ${textoMasa(masa)}`;
+  return `${n} ${n === 1 ? 'creación' : 'creaciones'}${cuerpos > 1 ? ` · ${cuerpos} cuerpos` : ''} · ${textoMasa(masa)}`;
+}
+
+/** La masa de un grafo, en kg (la suma de sus piezas). */
+export function masaGrafoKg(g: GrafoVehiculo, def: BuscarDef): number {
+  return masaDe(g, def);
 }
 
 /** Cuánto arrastra un enganche: las creaciones detrás de él (las del lado `b` en adelante, en el orden del convoy) y su masa. */
@@ -206,6 +211,8 @@ export class PantallaConvoy {
   readonly chips: HTMLElement;
   readonly placa: HTMLElement;
   readonly detalle: HTMLElement;
+  /** La fila del HUD con la placa y los chips. */
+  readonly fila: HTMLElement;
   private filas: FilaCreacion[] = [];
   private elegidas: Elegida[] = [];
   private enganches: { id: string; nombre: string }[] = [];
@@ -218,12 +225,18 @@ export class PantallaConvoy {
     raiz: HTMLElement,
     private readonly avisos: AvisosConvoy = {},
   ) {
-    this.hoja = crear('section', 'bl-hoja bl-hoja--convoy', raiz);
+    // BL-T8-CIERRE (BL-F8-VIVO 3–5): la hoja va en el contenedor de hojas (el lugar de la hoja de la vía, que se esconde mientras está abierta), así no tapa las
+    // stats (CH) ni la paleta (M); la placa y los chips van en una fila dentro del HUD, bajo su aviso: no se cruzan con el aviso, el HUD ni el joystick.
+    const hojas = raiz.querySelector<HTMLElement>('.bl-hojas');
+    this.hoja = crear('section', hojas ? 'bl-vista bl-hoja bl-hoja--convoy' : 'bl-hoja bl-hoja--convoy bl-hoja--convoy-suelta', hojas ?? raiz);
     this.hoja.setAttribute('aria-label', 'Poner en la vía');
     this.hoja.hidden = true;
-    this.placa = crear('div', 'bl-placa-tren', raiz);
+    const hud = raiz.querySelector<HTMLElement>('.bl-hud');
+    this.fila = crear('div', 'bl-tren-fila', hud ?? raiz);
+    this.fila.hidden = true;
+    this.placa = crear('div', 'bl-placa-tren', this.fila);
     this.placa.hidden = true;
-    this.chips = crear('div', 'bl-chips-enganche', raiz);
+    this.chips = crear('div', 'bl-chips-enganche', this.fila);
     this.chips.setAttribute('role', 'group');
     this.chips.setAttribute('aria-label', 'Enganches');
     this.chips.hidden = true;
@@ -258,13 +271,24 @@ export class PantallaConvoy {
   // Elegir
 
   mostrarHoja(planos: readonly PlanoGuardado[], def: BuscarDef, elegidas: readonly Elegida[] = this.elegidas): void {
-    this.filas = planos.map((p) => filaDePlano(p, def));
-    this.elegidas = elegidas.filter((e) => this.filas.some((f) => f.plano === e.plano && !f.motivo));
+    this.cargarFilas(planos, def, elegidas);
     this.hoja.hidden = false;
     this.pintarHoja();
   }
 
+  /** Las filas y lo elegido, sin abrir la hoja (`?convoy=N` y las stats del tren). */
+  cargarFilas(planos: readonly PlanoGuardado[], def: BuscarDef, elegidas: readonly Elegida[] = this.elegidas): void {
+    this.filas = planos.map((p) => filaDePlano(p, def));
+    this.elegidas = elegidas.filter((e) => this.filas.some((f) => f.plano === e.plano && !f.motivo));
+  }
+
+  /** La masa de lo elegido, en kg (lo que va detrás de la creación del taller). */
+  get masaElegidasKg(): number {
+    return this.elegidas.reduce((s, e) => s + (this.filas.find((f) => f.plano === e.plano)?.masaKg ?? 0), 0);
+  }
+
   esconderHoja(): void {
+    if (this.hoja.hidden) return;
     this.hoja.hidden = true;
   }
 
@@ -306,6 +330,7 @@ export class PantallaConvoy {
     this.masas = new Map(info.creaciones.map((c) => [c.id, c.masaKg]));
     this.placa.textContent = textoPlacaTren(info.creaciones);
     this.placa.hidden = false;
+    this.fila.hidden = false;
     this.chips.hidden = this.enganches.length === 0;
     this.estados = [];
     this.pintarChips();
@@ -318,18 +343,41 @@ export class PantallaConvoy {
     if (this.abierto) this.pintarDetalle();
   }
 
+  /** BL-T8-CIERRE (BL-F8-VIVO 3): la placa de una prueba en la vía sin convoy (la creación sola, con sus cuerpos si lleva rótulas): «1 creación · 3 cuerpos · 1,1 t». */
+  mostrarPlaca(texto: string): void {
+    this.convoy = null;
+    this.enganches = [];
+    this.estados = [];
+    this.placa.textContent = texto;
+    this.placa.hidden = false;
+    this.chips.hidden = true;
+    this.fila.hidden = false;
+    this.pintarChips();
+  }
+
   salirPrueba(): void {
     this.abrir(null);
     this.placa.hidden = true;
     this.chips.hidden = true;
+    this.fila.hidden = true;
     this.convoy = null;
   }
 
   private pintarChips(): void {
-    // Repintar los chips no debe robar el foco del teclado: se recuerda cuál lo tenía.
-    const foco = (document.activeElement as HTMLElement | null)?.dataset?.enganche;
-    this.chips.innerHTML = htmlChipsEnganches(this.enganches, this.estados, this.abierto);
-    if (foco) this.chips.querySelector<HTMLElement>(`[data-enganche="${cssEscapar(foco)}"]`)?.focus();
+    // BL-T8-CIERRE (BL-F8-VIVO 1): los chips se repintaban con `innerHTML` en cada telemetría (~15 veces/s) y un clic de ratón de 120 ms no los abría: el botón
+    // que recibía el `pointerdown` ya no existía al `pointerup`. Ahora, si los mismos enganches siguen en el mismo orden, se cambian solo sus atributos y su texto.
+    const plantilla = document.createElement('template');
+    plantilla.innerHTML = htmlChipsEnganches(this.enganches, this.estados, this.abierto);
+    const nuevos = [...plantilla.content.children] as HTMLElement[];
+    const viejos = [...this.chips.children] as HTMLElement[];
+    const mismos = nuevos.length === viejos.length && nuevos.every((n, i) => n.dataset.enganche === viejos[i]!.dataset.enganche);
+    if (!mismos) {
+      // Repintar entero no debe robar el foco del teclado: se recuerda cuál lo tenía.
+      const foco = (document.activeElement as HTMLElement | null)?.dataset?.enganche;
+      this.chips.replaceChildren(...nuevos);
+      if (foco) this.chips.querySelector<HTMLElement>(`[data-enganche="${cssEscapar(foco)}"]`)?.focus();
+    } else nuevos.forEach((n, i) => copiarEnSitio(n, viejos[i]!));
+    this.chips.dataset.cuantos = String(nuevos.length);
   }
 
   private abrir(id: string | null): void {
@@ -352,6 +400,23 @@ export class PantallaConvoy {
     this.detalle.innerHTML = htmlDetalleEnganche(g.nombre, e, arrastra(this.convoy, g.id, (c) => this.masas.get(c) ?? 0));
     if (tenia) this.detalle.querySelector<HTMLElement>('[data-cerrar]')?.focus();
   }
+}
+
+/** Pasa a `viejo` los atributos y el texto de `nuevo` (el mismo chip, otro cuadro) sin reemplazar el elemento: el clic en curso no se pierde. */
+export function copiarEnSitio(nuevo: Element, viejo: Element): void {
+  for (const a of [...viejo.attributes]) if (!nuevo.hasAttribute(a.name)) viejo.removeAttribute(a.name);
+  for (const a of [...nuevo.attributes]) if (viejo.getAttribute(a.name) !== a.value) viejo.setAttribute(a.name, a.value);
+  const hn = [...nuevo.children];
+  const hv = [...viejo.children];
+  if (hn.length !== hv.length || hn.some((h, i) => h.tagName !== hv[i]!.tagName)) {
+    if (viejo.innerHTML !== nuevo.innerHTML) viejo.innerHTML = nuevo.innerHTML;
+    return;
+  }
+  if (hn.length === 0) {
+    if (viejo.textContent !== nuevo.textContent) viejo.textContent = nuevo.textContent;
+    return;
+  }
+  hn.forEach((h, i) => copiarEnSitio(h, hv[i]!));
 }
 
 function crear(tag: string, clase: string, padre: HTMLElement): HTMLElement {

@@ -55,7 +55,7 @@ describe('la rueda de tren en la curva', () => {
       if (Math.max(...laterales) - Math.min(...laterales) < 300) continue;
       comparados++;
       const u = usos.map((x) => x.uso);
-      expect(Math.max(...u) - Math.min(...u)).toBeLessThan(1e-9);
+      expect(Math.max(...u) - Math.min(...u)).toBeLessThan(0.02); // BL-T8-CIERRE: el uso publicado es el sostenido (TAU_USO_RIEL_S): cada rueda arrastra su propia historia, a menos de 2 puntos;
     }
     expect(comparados).toBeGreaterThan(30);
   });

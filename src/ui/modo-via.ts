@@ -302,6 +302,8 @@ export class ModoViaUI {
   private puntos: HTMLElement;
   private puntosActuales: { punto: [number, number, number] }[] = [];
   private firmaHoja = '';
+  private cifrasTren: Cifra[] = [];
+  private ultimaVista: VistaModoVia | null = null;
   abierto = false;
 
   constructor(
@@ -455,7 +457,14 @@ export class ModoViaUI {
     this.hoja.classList.toggle('bl-vista--invalida', false);
     this.stats.hidden = v.tramos === 0;
     this.stats.querySelector<HTMLElement>('[data-prueba="resumen-via"]')!.textContent = resumenVia(v);
-    this.stats.querySelector<HTMLElement>('.bl-stats__cuerpo')!.innerHTML = htmlStatsVia(v);
+    this.ultimaVista = v;
+    this.stats.querySelector<HTMLElement>('.bl-stats__cuerpo')!.innerHTML = htmlStatsVia(v) + this.cifrasTren.map((c) => htmlCifra(c, { clase: 'bl-stats__fila', conInfo: true })).join('');
+  }
+
+  /** BL-T8-CIERRE (`TrenEnVia.md` T8): «Masa del tren» y «Sube hasta» al final de las stats «Vía y tren» (vacío si la creación no es un tren). */
+  fijarCifrasTren(cifras: Cifra[]): void {
+    this.cifrasTren = cifras;
+    if (this.ultimaVista) this.pintar(this.ultimaVista);
   }
 
   /** Los chips sobre la escena (tramos que no guían, «Encaja ✓», pendientes). */
