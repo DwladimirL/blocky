@@ -28,11 +28,11 @@ export function litrosIniciales(grafo: GrafoVehiculo, def: BuscarDef): Record<Ui
 }
 
 /**
- * La configuración con la que se calcula cada motor de cilindros del grafo: la que se pasa por uid o, si falta,
- * la de su definición. (La pieza colocada todavía no guarda su configuración: se pide el campo en la entrega.)
+ * La configuración con la que se calcula cada motor de cilindros del grafo: la que se pasa por uid; si falta, la que guarda la pieza
+ * colocada (`PiezaColocada.motor`, con su mecánica de F6) cuando se da el `grafo`; si tampoco, la de su definición.
  */
-export function configuracionDeMotor(tipo: string, def: BuscarDef, configs: Record<Uid, ConfiguracionMotorCilindros> | undefined, uid: Uid): ConfiguracionMotorCilindros {
-  return configs?.[uid] ?? def(tipo)?.motorCilindros ?? { cilindros: [] };
+export function configuracionDeMotor(tipo: string, def: BuscarDef, configs: Record<Uid, ConfiguracionMotorCilindros> | undefined, uid: Uid, grafo?: GrafoVehiculo): ConfiguracionMotorCilindros {
+  return configs?.[uid] ?? grafo?.piezas.find((p) => p.uid === uid)?.motor ?? def(tipo)?.motorCilindros ?? { cilindros: [] };
 }
 
 export interface PedidoCombustible {
@@ -64,7 +64,7 @@ export function repartirCombustible(grafo: GrafoVehiculo, def: BuscarDef, litros
     const g = grupo.get(p.uid)!;
     if (esTanque(p.tipo, def)) tanquesDe.set(g, [...(tanquesDe.get(g) ?? []), p.uid]);
     if (esMotorCilindros(p.tipo, def)) {
-      const r = calcularMotorCilindros(configuracionDeMotor(p.tipo, def, pedido.configs, p.uid));
+      const r = calcularMotorCilindros(configuracionDeMotor(p.tipo, def, pedido.configs, p.uid, grafo));
       const consumoLh = r.cilindros.length === 0 ? 0 : consumoConCargaLh(r, pedido.cargas?.[p.uid] ?? 0);
       motoresDe.set(g, [...(motoresDe.get(g) ?? []), { uid: p.uid, consumoLh }]);
     }

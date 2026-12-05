@@ -29,6 +29,8 @@ export interface AccionesPanelGrupo {
   loUnido(): void;
   todo(): void;
   ninguna(): void;
+  /** F6 (D-48): abre la hoja «Guardar como ensamble» con lo elegido (con menos de 2 piezas, la hoja lo pide: EG3). */
+  guardarEnsamble(): void;
 }
 
 const el = <T extends HTMLElement>(raiz: ParentNode, sel: string): T => {
@@ -96,6 +98,7 @@ export class PanelGrupo {
         <button type="button" class="bl-boton bl-boton--primario" data-accion-grupo="duplicar" data-prueba="grupo-duplicar" title="Ctrl+D">Duplicar</button>
         <button type="button" class="bl-boton" data-accion-grupo="copiar" data-prueba="grupo-copiar" title="Ctrl+C">Copiar</button>
         <button type="button" class="bl-boton" data-accion-grupo="pegar" data-prueba="grupo-pegar" title="Ctrl+V">Pegar</button>
+        <button type="button" class="bl-boton" data-accion-grupo="ensamble" data-prueba="grupo-ensamble" title="Guarda lo elegido en la biblioteca de ensambles, para montarlo en otra creación">Guardar como ensamble</button>
       </div>`;
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
     // Un toque sobre la escena termina en un «clic» fantasma sobre lo que quedó bajo el dedo: se ignora (igual que en el panel de forma).
@@ -116,6 +119,7 @@ export class PanelGrupo {
         case 'duplicar': return this.acciones.duplicar();
         case 'copiar': return this.acciones.copiar();
         case 'pegar': return this.acciones.pegar();
+        case 'ensamble': return this.acciones.guardarEnsamble();
         default: return;
       }
     });
@@ -133,7 +137,7 @@ export class PanelGrupo {
     for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-paso]')) b.setAttribute('aria-checked', String(Number(b.dataset.paso) === e.pasoM));
     for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-paso-giro]')) b.setAttribute('aria-checked', String(Number(b.dataset.pasoGiro) === e.pasoGiro));
     const sin = e.elegidas === 0;
-    for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-mover], [data-girar], [data-escala], [data-accion-grupo="duplicar"], [data-accion-grupo="copiar"], [data-accion-grupo="unido"], [data-accion-grupo="ninguna"]')) b.disabled = sin;
+    for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-mover], [data-girar], [data-escala], [data-accion-grupo="duplicar"], [data-accion-grupo="copiar"], [data-accion-grupo="unido"], [data-accion-grupo="ninguna"], [data-accion-grupo="ensamble"]')) b.disabled = sin;
     el<HTMLButtonElement>(this.caja, '[data-accion-grupo="pegar"]').disabled = !e.hayCopia;
   }
 }

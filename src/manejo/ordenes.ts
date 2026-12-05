@@ -23,7 +23,9 @@ export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef, escenario?:
     const a = def(p.tipo)?.actuador;
     return a !== undefined && configuracionDeActuador(p, a).grupo !== null;
   };
-  const hay = grafo.piezas.some((p) => (controladas.has(p.uid) && MOTRICES.has(def(p.tipo)?.categoria ?? '')) || conGrupo(p));
+  // F6 (D-64): un escape se mueve solo (su péndulo marca el paso): un vehículo con escape se puede probar sin motor ni control.
+  const seMueveSolo = (p: GrafoVehiculo['piezas'][number]) => def(p.tipo)?.acople?.escape !== undefined;
+  const hay = grafo.piezas.some((p) => (controladas.has(p.uid) && MOTRICES.has(def(p.tipo)?.categoria ?? '')) || conGrupo(p) || seMueveSolo(p));
   if (!hay) return { ok: false, motivo: 'Este vehículo no tiene motor ni control.' };
   if (escenario?.banco && !(grafo.anclaBanco !== undefined && grafo.piezas.some((p) => p.uid === grafo.anclaBanco))) return { ok: false, motivo: MOTIVO_SIN_ANCLA_BANCO };
   return { ok: true };

@@ -1,4 +1,4 @@
-/* Blocky — tokens del sistema de diseño BL-P1 v1 (2026-11-28) + BL-P2 (2026-12-03) + BL-P3 (2026-12-03) · fuente: artefacto «Blocky · Taller». Reemplaza src/estilo/tokens.css. */
+/* Blocky — tokens del sistema de diseño BL-P1 v1 (2026-11-28) + BL-P2 (2026-12-03) + BL-P3 (2026-12-03) + BL-P4 (2026-12-04) · fuente: artefacto «Blocky · Taller». Reemplaza src/estilo/tokens.css. */
 :root, [data-theme="light"] {
   --bg: #e3e6e8;
   --surface: #f3f5f6;
@@ -58,6 +58,10 @@
   --code-palabra: #8a3b12;
   --code-numero: #0b6670;
   --code-nombre: #5a3cb5;
+  /* BL-P4 (2026-12-04): motor por dentro y dinamómetro */
+  --curva-par: #8f3a0c;
+  --curva-potencia: #0b6670;
+  --curva-antes: #6e7883;
   --shadow-panel: 0 1px 0 rgba(26, 32, 38, 0.06), 0 8px 24px rgba(26, 32, 38, 0.14);
   --shadow-block: 0 3px 0 #b78700;
 }
@@ -84,6 +88,9 @@
   --code-palabra: #ffad7a;
   --code-numero: #6fd3dc;
   --code-nombre: #b7a6ff;
+  --curva-par: #ffa66e;
+  --curva-potencia: #6fd3dc;
+  --curva-antes: #7b8894;
   --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
   --shadow-block: 0 3px 0 #9c7300;
   color-scheme: dark;
@@ -112,6 +119,9 @@
     --code-palabra: #ffad7a;
     --code-numero: #6fd3dc;
     --code-nombre: #b7a6ff;
+    --curva-par: #ffa66e;
+    --curva-potencia: #6fd3dc;
+    --curva-antes: #7b8894;
     --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
     --shadow-block: 0 3px 0 #9c7300;
     color-scheme: dark;
@@ -166,6 +176,9 @@
   --accesorio-teclado: 52px;
   --tarjeta-hud-w: 340px;
   --font-code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* BL-P4 (2026-12-04): alto del gráfico de la curva (teléfono y pantallas amplias) */
+  --curva-h: 104px;
+  --curva-h-amplio: 148px;
 }
 .display { font-family: var(--font-display); font-size: 39px; line-height: 44px; font-weight: 700; letter-spacing: -0.01em; }
 .title { font-family: var(--font-display); font-size: 25px; line-height: 30px; font-weight: 600; }

@@ -39,7 +39,7 @@ import type { AletaDatos, DatosCohete } from './cohete';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
 import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, centroDePieza, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from './ruedas';
 import { Actuadores } from './actuadores';
-import { Acoples, type EjeAcople, type EntradaAcople } from './acoples';
+import { Acoples, entradasEscape, type EjeAcople, type EntradaAcople } from './acoples';
 import { relacionAcople } from '../vehiculo/acoples';
 import type { AvisoActuador, EntradaActuador, EstadoActuadorFisica, FuerzaAplicada } from './actuadores';
 import { datosAletas } from './aletas';
@@ -579,29 +579,29 @@ export class SimulacionVehiculo {
    */
   private armarAcoples(juntas: JuntaAnotada[]): Acoples | null {
     const entradas: EntradaAcople[] = [];
+    const ejeDe = (uid: Uid, ejePieza: Vector3, desliza: boolean): EjeAcople | null => {
+      const c = this.cuerpoDePieza.get(uid);
+      const p = this.grafo.piezas.find((x) => x.uid === uid);
+      if (c === undefined || !p) return null;
+      const centro = new Vector3(...p.posicion);
+      let mejor: { j: JuntaAnotada; d: number } | null = null;
+      for (const j of juntas) {
+        if ((j.ca !== c && j.cb !== c) || j.ca === j.cb || j.desliza !== desliza || Math.abs(j.eje.dot(ejePieza)) < 0.99) continue;
+        const fuera = centro.clone().sub(j.ancla);
+        fuera.addScaledVector(j.eje, -fuera.dot(j.eje));
+        const d = desliza ? 0 : fuera.length();
+        if (!mejor || d < mejor.d) mejor = { j, d };
+      }
+      if (!mejor) return null;
+      const otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
+      // El eje de la junta, con el sentido del eje de la pieza (la relación se mide sobre ese).
+      const eje = mejor.j.eje.clone().multiplyScalar(Math.sign(mejor.j.eje.dot(ejePieza)));
+      return { cuerpo: this.cuerpos[c]!.cuerpo, otro: this.cuerpos[otro]!.cuerpo, eje, ancla: mejor.j.ancla.clone(), desliza };
+    };
     for (const u of this.grafo.uniones) {
       if (!esUnionAcople(u.tipo)) continue;
       const r = relacionAcople(this.grafo, this.def, u.a.pieza, u.b.pieza, u.tipo);
       if (!r.ok) continue;
-      const ejeDe = (uid: Uid, ejePieza: Vector3, desliza: boolean): EjeAcople | null => {
-        const c = this.cuerpoDePieza.get(uid);
-        const p = this.grafo.piezas.find((x) => x.uid === uid);
-        if (c === undefined || !p) return null;
-        const centro = new Vector3(...p.posicion);
-        let mejor: { j: JuntaAnotada; d: number } | null = null;
-        for (const j of juntas) {
-          if ((j.ca !== c && j.cb !== c) || j.ca === j.cb || j.desliza !== desliza || Math.abs(j.eje.dot(ejePieza)) < 0.99) continue;
-          const fuera = centro.clone().sub(j.ancla);
-          fuera.addScaledVector(j.eje, -fuera.dot(j.eje));
-          const d = desliza ? 0 : fuera.length();
-          if (!mejor || d < mejor.d) mejor = { j, d };
-        }
-        if (!mejor) return null;
-        const otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
-        // El eje de la junta, con el sentido del eje de la pieza (la relación se mide sobre ese).
-        const eje = mejor.j.eje.clone().multiplyScalar(Math.sign(mejor.j.eje.dot(ejePieza)));
-        return { cuerpo: this.cuerpos[c]!.cuerpo, otro: this.cuerpos[otro]!.cuerpo, eje, ancla: mejor.j.ancla.clone(), desliza };
-      };
       const a = ejeDe(u.a.pieza, r.ejeA, r.deslizaA);
       const b = ejeDe(u.b.pieza, r.ejeB, r.deslizaB);
       if (!a || !b) continue;
@@ -609,12 +609,19 @@ export class SimulacionVehiculo {
       const esfuerzoMaxB = r.perfil ? r.parMaxA / Math.max(0.01, Math.abs(r.perfil.amplitudM)) : Math.min(r.parMaxB, r.parMaxA / Math.abs(r.relacion));
       entradas.push({ uid: u.uid, a, b, relacion: r.relacion, esfuerzoMaxB, ...(r.perfil ? { perfil: r.perfil } : {}) });
     }
-    return entradas.length > 0 ? new Acoples(entradas) : null;
+    // F6 (D-64): los escapes regulan el eje de su pieza; con la misma junta que buscaría un acople.
+    const { escapes } = entradasEscape(this.grafo, this.def, (uid, eje) => ejeDe(uid, eje, false));
+    return entradas.length > 0 || escapes.length > 0 ? new Acoples(entradas, escapes) : null;
   }
 
   /** Para pruebas y el banco: cuánto giró (o avanzó) cada lado de cada acople y su desfase. */
   estadosAcoples(): ReturnType<Acoples['estados']> {
     return this.acoples ? this.acoples.estados() : [];
+  }
+
+  /** F6, para pruebas: el giro, el desfase y si está parado cada escape. */
+  estadosEscapes(): ReturnType<Acoples['estadosEscapes']> {
+    return this.acoples ? this.acoples.estadosEscapes() : [];
   }
 
   reaparecer(): void {
@@ -905,7 +912,7 @@ export class SimulacionVehiculo {
     const avisosActuador = this.actuadores ? this.actuadores.avanzar(ordenes, reparto, this.aire, cond.gravedadMs2, dt) : [];
     for (const a of avisosActuador) if (!avisos.includes(a.aviso)) avisos.push(a.aviso);
 
-    if (this.acoples) this.acoples.aplicar(dt);
+    if (this.acoples) this.acoples.aplicar(dt, cond.gravedadMs2);
     const t0 = performance.now();
     this.mundo.step();
     const ms = performance.now() - t0;
@@ -1198,9 +1205,10 @@ export class SimulacionVehiculo {
   private telemetria(ms: number): Telemetria {
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     if (!chasis) return { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: ms };
-    const tren: Pick<Telemetria, 'limites' | 'usoCapacidad' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco' | 'rpmMotor'> = {};
+    const tren: Pick<Telemetria, 'limites' | 'usoCapacidad' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco' | 'escapesBanco' | 'rpmMotor'> = {};
     if (this.actuadores) tren.actuadores = this.actuadores.estados(PASO_FISICA_S);
     if (this.escenario.banco) tren.ejesBanco = this.ejesBanco();
+    if (this.escenario.banco && this.acoples && this.acoples.cuantosEscapes > 0) tren.escapesBanco = this.acoples.escapesBanco();
     if (this.limitesPaso.length > 0) tren.limites = this.limitesPaso.map((l) => ({ ...l }));
     if (this.usoPaso.size > 0) tren.usoCapacidad = [...this.usoPaso].map(([uid, uso]) => ({ uid, uso }));
     if (this.plan) {

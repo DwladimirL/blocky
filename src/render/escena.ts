@@ -47,6 +47,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { agujerosLocales } from '../vehiculo/agujeros';
 import { esParametrica, geometriaForma, medidasForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
+import { bordeHueco, signoHueco } from './hueco-faltante';
 import { CamaraSeguimiento, factorAlejar } from './camara-seguimiento';
 import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCamaras, piezasQueEnvuelven, textoCamaraActiva, type CamaraVehiculo } from './camaras';
 import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
@@ -209,6 +210,9 @@ export class Escena {
       // Diagnóstico (D-35): `--diag-cerca` y `--diag-pasado` llegan con la tanda 4 (BL-T4-INTERFAZ); mientras, sus alias más cercanos del diseño.
       diagCerca: new Color(token('--diag-cerca', token('--accent-edge', '#b78700'))),
       diagPasado: new Color(token('--diag-pasado', token('--worse', '#b3261e'))),
+      // F6 (BibliotecaEnsambles.md EM4): el hueco «?» de una pieza faltante.
+      huecoRelleno: new Color(token('--warn-tint', '#fcefc6')),
+      huecoBorde: new Color(token('--warn', '#7d5300')),
     };
     this.scene.background = new Color('#a9cde6');
     this.cielo = new Cielo(this.scene.background);
@@ -357,7 +361,9 @@ export class Escena {
 
   private mallaPieza(p: PiezaColocada, def: DefinicionPieza | undefined, marcas: Marcas): Mesh {
     let color = this.colorDe(def).clone();
-    if (!def || marcas.faltantes?.includes(p.uid)) color = new Color('#ff00aa');
+    const faltante = !def || (marcas.faltantes?.includes(p.uid) ?? false);
+    // Una pieza que ya no existe es un hueco «?» del mismo tamaño (EM4): relleno `warn-tint`, borde `warn` discontinuo.
+    if (faltante) color = this.colores.huecoRelleno!.clone();
     if (marcas.sinEnergia?.includes(p.uid)) color.lerp(new Color('#7a7a7a'), 0.45);
     if (marcas.resaltada === p.uid) color.lerp(new Color('#ffffff'), 0.35);
     if (marcas.origenCable === p.uid) color.lerp(this.colores.cable!, 0.6);
@@ -383,6 +389,14 @@ export class Escena {
       if (d) m.add(d);
     }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
+    if (faltante) {
+      m.userData.hueco = true;
+      m.add(bordeHueco(m.geometry, this.colores.huecoBorde!));
+      m.geometry.computeBoundingBox();
+      const alto = m.geometry.boundingBox ? m.geometry.boundingBox.max.y - m.geometry.boundingBox.min.y : 0.5;
+      const signo = signoHueco(this.colores.huecoBorde!, alto);
+      if (signo) m.add(signo);
+    }
     return m;
   }
 
@@ -504,7 +518,8 @@ export class Escena {
       if (pose) pose.clone().multiply(matrizPieza(p)).decompose(m.position, m.quaternion, new Vector3());
       this.mallas.set(p.uid, m);
       // Las piezas soldadas se dibujan como una sola: su contorno es uno para todo el grupo.
-      if (enSoldadura.has(p.uid)) this.grupoTaller.add(m);
+      // El hueco de una pieza faltante ya trae su borde discontinuo.
+      if (enSoldadura.has(p.uid) || m.userData.hueco) this.grupoTaller.add(m);
       else this.grupoTaller.add(m, this.contorno(m));
     }
     for (const uids of soldadas.values()) {
@@ -573,6 +588,22 @@ export class Escena {
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
     this.fantasma.add(m, this.contorno(m));
+  }
+
+  /**
+   * Varias piezas como un solo fantasma (montar un ensamble, F6): verde si encaja, rojo si no. Una pieza sin definición (faltante) va como
+   * hueco de una celda. `null` lo quita.
+   */
+  mostrarFantasmaGrupo(piezas: readonly PiezaColocada[] | null, def: BuscarDef, valida: boolean): void {
+    this.vaciar(this.fantasma);
+    if (!piezas) return;
+    const color = valida ? this.colores.valido! : this.colores.invalido!;
+    for (const p of piezas) {
+      const m = new Mesh(geometriaPieza(def(p.tipo), p), new MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      m.position.set(...p.posicion);
+      m.quaternion.copy(cuaternionDe(p.rotacion));
+      this.fantasma.add(m, this.contorno(m));
+    }
   }
 
   /** Puntitos en los puntos de unión libres; el elegido, más grande. */
