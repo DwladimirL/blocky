@@ -42,6 +42,7 @@ import {
   WebGLRenderer,
   type BufferGeometry as Geo,
   type Material,
+  type Object3D,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -63,6 +64,7 @@ import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { medidaDeRuedaDibujada } from './rueda-dibujo';
+import { materialRayado, type PinturaCapa } from './capa-esfuerzo-material';
 import { ESCALA_CONTORNO_MARCADO, firmaDeMarcas, marcasDeDiagnostico, type MarcaPieza } from './marcas-diagnostico';
 import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../ui/diagnostico-html';
@@ -192,6 +194,11 @@ export class Escena {
   private resaltadas = new Map<Uid, 'amarillo' | 'rojo'>();
   /** Lo que el diagnóstico marca (D-35, D-45), por uid: lo pintan el taller (estimado) y la prueba (en vivo). */
   private marcasDiag = new Map<Uid, MarcaPieza>();
+  /** F7 (BL-T7-CAPAS): cómo pinta la capa de esfuerzo cada pieza; manda sobre el diagnóstico mientras la capa está encendida (mismos colores y umbrales). */
+  private pinturaCapa = new Map<Uid, PinturaCapa>();
+  private firmaCapa = '';
+  /** El grupo del cuerpo con más piezas en la prueba (el chasis): las capas lo siguen. */
+  private grupoChasis: Group | null = null;
   private firmaDiag = '';
   private texturaInsignia: CanvasTexture | null = null;
   private transparentes = new Set<Uid>();
@@ -519,6 +526,7 @@ export class Escena {
       const mat = m.material as Material | Material[] | undefined;
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
       else mat?.dispose();
+      (m.userData?.matBase as Material | undefined)?.dispose();
     });
     g.clear();
   }
@@ -595,8 +603,8 @@ export class Escena {
       const linea = new Line(geo, new LineBasicMaterial({ color: this.colores.cable! }));
       this.cables.add(linea);
     }
-    // Las marcas del diagnóstico siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
-    for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys()])) this.repintar(uid);
+    // Las marcas del diagnóstico (y la capa de esfuerzo, F7) siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
+    for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
     this.colocarFlechaFrente(grafo, def);
   }
 
@@ -994,7 +1002,11 @@ export class Escena {
     this.bancoListo = false;
     // Cámaras (D-42): la de persecución y cada pieza cámara. Al reaparecer (R) se conserva la que se estaba usando; al entrar de nuevo se empieza en la de persecución.
     this.resaltarManejo(pedido);
-    for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys()])) this.repintar(uid);
+    for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
+    // F7: el chasis (el cuerpo con más piezas) lleva los dibujos de las capas.
+    const cuenta = new Map<Group, number>();
+    for (const e of this.piezasManejo.values()) cuenta.set(e.grupo, (cuenta.get(e.grupo) ?? 0) + 1);
+    this.grupoChasis = [...cuenta].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     this.manejoGrafo = { grafo, def };
     this.camaras = listaDeCamaras(grafo, def);
     if (!yaEnManejo || this.camaraActiva >= this.camaras.length) this.camaraActiva = 0;
@@ -1206,11 +1218,22 @@ export class Escena {
     if (!malla) return;
     const base = malla.userData.colorBase as Color | undefined;
     if (!base) return;
+    // F7: la capa de esfuerzo manda mientras está encendida; «sin dato» cambia el material por el rayado y lo devuelve al apagarla.
+    const capa = this.pinturaCapa.get(uid);
+    if (capa?.rayado && !malla.userData.matBase) {
+      malla.userData.matBase = malla.material;
+      malla.material = materialRayado(malla.material as MeshToonMaterial, this.colores.lente!);
+    } else if (!capa?.rayado && malla.userData.matBase) {
+      (malla.material as Material).dispose();
+      malla.material = malla.userData.matBase as Material;
+      delete malla.userData.matBase;
+    }
     const mat = malla.material as MeshToonMaterial;
     const det = this.detonan.get(uid);
     const marca = this.marcasDiag.get(uid) ?? (det ? { uid, nivel: det === 'fuerte' ? ('rojo' as const) : ('amarillo' as const), uso: null, causante: det === 'fuerte' } : undefined);
     const aviso = this.modo === 'manejo' ? this.resaltadas.get(uid) : undefined;
-    if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
+    if (capa) mat.color.copy(capa.color);
+    else if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
     else if (aviso) mat.color.copy(base).lerp(aviso === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
     else mat.color.copy(base);
     // Contorno más grueso (casco invertido a 1,10) e insignia: la señal no depende solo del color.
@@ -1220,12 +1243,79 @@ export class Escena {
       const m = h as Mesh;
       (m.material as Material | undefined)?.dispose();
     }
-    if (!marca) return;
+    const grueso = capa ? capa.grueso : !!marca;
+    if (!grueso) return;
     const casco = new Mesh(malla.geometry, new MeshBasicMaterial({ color: this.colores.lente!, side: BackSide }));
     casco.scale.setScalar(ESCALA_CONTORNO_MARCADO);
     casco.userData.diagnostico = true;
     malla.add(casco);
-    if (marca.causante) malla.add(this.insignia());
+    if (capa ? capa.insignia : marca?.causante) malla.add(this.insignia());
+  }
+
+  /**
+   * F7 (BL-T7-CAPAS): pinta las piezas con la capa de esfuerzo (color del tramo, contorno grueso desde 80 %, insignia del causante, rayado sin dato).
+   * `null` o un mapa vacío devuelve cada pieza a lo que le toque (diagnóstico, aviso o su color). Solo repinta lo que cambió: se puede llamar cada 100 ms.
+   * No toca el grafo: solo el material de las mallas.
+   */
+  pintarCapa(pintura: ReadonlyMap<Uid, PinturaCapa> | null): void {
+    const nuevo = new Map(pintura ?? []);
+    const firma = [...nuevo].map(([u, p]) => `${u}:${p.color.getHexString()}:${p.grueso ? 1 : 0}${p.insignia ? 1 : 0}${p.rayado ? 1 : 0}`).sort().join(',');
+    if (firma === this.firmaCapa) return;
+    const antes = this.pinturaCapa;
+    this.pinturaCapa = nuevo;
+    this.firmaCapa = firma;
+    for (const uid of new Set([...antes.keys(), ...nuevo.keys()])) this.repintar(uid);
+  }
+
+  /** Las piezas pintadas por la capa de esfuerzo ahora (pruebas y depuración). */
+  get piezasPintadasPorCapa(): ReadonlyMap<Uid, PinturaCapa> {
+    return this.pinturaCapa;
+  }
+
+  /** La cámara con que se dibuja ahora (la del taller o la de la prueba). */
+  get camaraActual(): PerspectiveCamera | OrthographicCamera {
+    return this.modo === 'taller' ? this.camaraTaller : this.camaraManejo;
+  }
+
+  /** El modo de la escena: el taller o la prueba. */
+  get modoEscena(): 'taller' | 'manejo' {
+    return this.modo;
+  }
+
+  /**
+   * F7: la matriz que lleva el marco del vehículo (X izquierda, Y arriba, Z adelante) al mundo: la identidad en el taller; en la prueba, la del cuerpo
+   * con más piezas (el chasis). Las capas cuelgan sus dibujos de un grupo con esta matriz.
+   */
+  matrizVehiculo(out: Matrix4): Matrix4 {
+    if (this.modo === 'taller' || !this.grupoChasis) return out.copy(this.grupoTaller.matrixWorld);
+    this.grupoChasis.updateMatrixWorld();
+    return out.copy(this.grupoChasis.matrixWorld);
+  }
+
+  /** F7: dónde está ahora en el mundo el centro de la malla de una pieza (taller o prueba), o null si no se dibuja. */
+  centroPieza(uid: Uid, out: Vector3): Vector3 | null {
+    const malla = this.modo === 'manejo' ? this.piezasManejo.get(uid)?.malla : this.mallas.get(uid);
+    if (!malla) return null;
+    malla.updateWorldMatrix(true, false);
+    if (!malla.geometry.boundingBox) malla.geometry.computeBoundingBox();
+    malla.geometry.boundingBox!.getCenter(out);
+    return out.applyMatrix4(malla.matrixWorld);
+  }
+
+  /** F7: la pieza bajo un punto de la pantalla con la cámara de ahora (taller o prueba), o null. */
+  piezaBajo(x: number, y: number): Uid | null {
+    this.raycaster.setFromCamera(this.ndc(x, y), this.camaraActual);
+    const mallas: Object3D[] = this.modo === 'manejo' ? [...this.piezasManejo.values()].map((e) => e.malla) : [...this.mallas.values()];
+    const h = this.raycaster.intersectObjects(mallas, false)[0];
+    return h ? ((h.object.userData.uid as Uid | undefined) ?? null) : null;
+  }
+
+  /** F7: posición en pantalla (px del documento) de un punto del mundo con la cámara de ahora; null si queda detrás de la cámara. */
+  mundoAPantalla(p: Vector3): { x: number; y: number } | null {
+    const v = p.clone().project(this.camaraActual);
+    if (v.z > 1 || v.z < -1) return null;
+    const r = this.lienzo.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }
 
   moverCuerpo(id: number, posicion: Vector3, rotacion: Quaternion): void {
@@ -1341,6 +1431,7 @@ export class Escena {
     this.camaras = [];
     this.camaraActiva = 0;
     this.manejoGrafo = null;
+    this.grupoChasis = null;
     this.fijarCampoVision(CAMPO_PERSECUCION_GRADOS);
     if (typeof document !== 'undefined') {
       document.dispatchEvent(new CustomEvent(EVENTO_VEHICULO_EN_MANEJO, { detail: { grupos: [], camaras: 0 } satisfies DetalleVehiculoEnManejo }));
