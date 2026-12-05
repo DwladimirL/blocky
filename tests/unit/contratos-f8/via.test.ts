@@ -7,6 +7,7 @@ import {
   CELDA_VIA_M,
   conexionesDeVia,
   extremosDeTramo,
+  extremosLibres,
   largoTramoM,
   medidasDeTramo,
   muestrearTramo,
@@ -190,5 +191,30 @@ describe('vía: unir y quitar', () => {
     const [ini, fin] = extremosDeTramo(recto('a', [0, 0, 0]));
     expect(ini.direccion[2]).toBeCloseTo(-1);
     expect(fin.direccion[2]).toBeCloseTo(1);
+  });
+});
+
+describe('vía: lo que pide el diseño (BL-P6)', () => {
+  it('cada fallo con cifra la trae como número, con su unidad y su límite', () => {
+    const hueco = validarVia(via(recto('a', [0, 0, 0]), recto('b', [0, 0, 2.5])))[0]!;
+    expect(hueco.cifra?.unidad).toBe('m');
+    expect(hueco.cifra?.valor).toBeCloseTo(0.5, 6);
+    expect(hueco.cifra?.limite).toBe(0.05);
+    expect(validarVia(via(recto('a', [0, 0, 0]), recto('b', [0, 0, 2], 90)))[0]!.cifra).toEqual({ valor: 90, unidad: '°', limite: 5 });
+    expect(validarVia(via({ id: 'c', forma: { tipo: 'curva', radioM: 2, anguloGrados: 90 }, posicion: [0, 0, 0], rumboGrados: 0 }))[0]!.cifra).toEqual({ valor: 2, unidad: 'm', limite: RADIO_MIN_M });
+    const pend = validarVia(via({ id: 'p', forma: { tipo: 'pendiente', largoM: 4, desnivelM: 1 }, posicion: [0, 0, 0], rumboGrados: 0 }))[0]!.cifra!;
+    expect(pend.unidad).toBe('%');
+    expect(pend.valor).toBeCloseTo(25, 6);
+    expect(pend.limite).toBe(PENDIENTE_MAX_PCT);
+    expect(validarVia(via(recto('a', [0.3, 0, 0])))[0]!.cifra).toBeUndefined();
+  });
+
+  it('los extremos libres: ninguno en el óvalo cerrado, dos al quitarle un tramo, con su posición y su dirección hacia afuera', () => {
+    expect(extremosLibres(OVALO_EJEMPLO)).toEqual([]);
+    const libres = extremosLibres(quitarTramo(OVALO_EJEMPLO, 'b'));
+    expect(libres.map((e) => `${e.tramo}:${e.lado}`).sort()).toEqual(['a:fin', 'c:inicio']);
+    const finA = libres.find((e) => e.tramo === 'a')!;
+    [0, 0.5, 4].forEach((v, i) => cerca(finA.posicion[i]!, v));
+    expect(finA.direccion[2]).toBeGreaterThan(0.99);
   });
 });

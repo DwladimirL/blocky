@@ -70,11 +70,11 @@ describe('la vía se guarda aparte de los planos', () => {
 });
 
 describe('entrada: botones del modo «Vía»', () => {
-  const nuevos = ['viaColocarTramo', 'viaGirar', 'viaQuitar', 'viaCambiarForma', 'viaAnadirPunto'];
+  const nuevos = ['viaColocarTramo', 'viaGirar', 'viaQuitar', 'viaCambiarForma', 'viaAnadirPunto', 'modoVia'];
 
   it('van al final de BOTONES, después de los de F7, sin mover ninguno de antes', () => {
-    expect(BOTONES.slice(-5)).toEqual(nuevos);
-    expect(BOTONES[BOTONES.length - 6]).toBe('vientoBajar');
+    expect(BOTONES.slice(-6)).toEqual(nuevos);
+    expect(BOTONES[BOTONES.length - 7]).toBe('vientoBajar');
     expect(Object.keys(botonesSueltos())).toHaveLength(BOTONES.length);
   });
 

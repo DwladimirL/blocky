@@ -145,11 +145,24 @@ export const TEXTO_FALLO_VIA: Record<TipoFalloVia, string> = {
   'forma-invalida': 'forma no válida',
 };
 
+/**
+ * La cifra de un fallo, para el chip de la vía (BL-P6 `ModoVia.md`: «No conecta · 0,4 m»): `valor` con su `unidad` y el `limite` que no cumple, en la misma unidad.
+ * `no-conecta`: el hueco en m al extremo más cercano (o el giro en ° si el hueco ya está dentro de la tolerancia); `curva-cerrada`: el radio en m; `pendiente-excesiva`:
+ * la pendiente en % (o el cambio de inclinación en ° de una unión). Ausente en `forma-invalida` y en «no conecta» sin ningún otro tramo cerca.
+ */
+export interface CifraFalloVia {
+  valor: number;
+  unidad: 'm' | '°' | '%';
+  limite: number;
+}
+
 /** Un tramo con un fallo queda marcado y no guía (criterio 9 de F8). `motivo` empieza por `TEXTO_FALLO_VIA[tipo]` y lleva la cifra con su unidad. */
 export interface FalloVia {
   tramo: string;
   tipo: TipoFalloVia;
   motivo: string;
+  /** F8 (aditivo, para el diseño de BL-P6): la misma cifra del motivo, como número. */
+  cifra?: CifraFalloVia;
 }
 
 // — Posición sobre la vía y muestreo —
@@ -218,6 +231,20 @@ export interface GuiaRuedaTren {
  * los suma BL-T8-VIA allí y en `AvisoFisica` junto con su texto (pedido en la entrega de BL-T8-CONTRATOS).
  */
 export type AvisoVia = 'fin-de-via' | 'fuera-de-via' | 'enganche-suelto';
+
+/**
+ * El tren en un paso, para el HUD (BL-P6 `TrenEnVia.md`: Velocidad · Tracción · Pendiente) y para «Falta fuerza» (`Telemetria.tren`, F8, aditivo). Lo llena BL-T8-VIA
+ * (y `masaTotalKg` con enganches, BL-T8-ENGANCHE). `pendientePct`: la de la vía bajo el centro de la creación que se maneja, en % con signo (positiva sube en su sentido de marcha);
+ * `traccionN`: la suma de la fuerza de tracción de sus ruedas de tren motrices sobre el riel, en N (negativa frena); `masaTotalKg`: la de la creación más la de las enganchadas a ella
+ * (cadena entera), en kg; `ruedasEnVia` y `ruedasTren`: cuántas de sus ruedas de tren guía la vía en este paso y cuántas tiene.
+ */
+export interface EstadoTren {
+  pendientePct: number;
+  traccionN: number;
+  masaTotalKg: number;
+  ruedasEnVia: number;
+  ruedasTren: number;
+}
 
 // — Varias creaciones sobre la vía y enganche (opción 4b, tanda 4) —
 
@@ -299,7 +326,7 @@ export type ResultadoLecturaVia = { ok: true; via: Via } | { ok: false; motivo: 
 
 /**
  * Teclas propuestas (`KeyboardEvent.code`) para el modo «Vía», que es aparte del taller y de la prueba: Intro coloca el tramo, R lo gira 15°,
- * Supr o Retroceso lo quita, F cambia la forma (recto → curva → pendiente → libre) y N añade un punto al trazo libre.
+ * Supr o Retroceso lo quita, F cambia la forma (recto → curva → pendiente → libre) y N añade un punto al trazo libre. V entra o sale del modo «Vía» (BL-P6: también desde la prueba).
  */
 export const TECLAS_VIA = {
   viaColocarTramo: ['Enter', 'NumpadEnter'],
@@ -307,6 +334,7 @@ export const TECLAS_VIA = {
   viaQuitar: ['Delete', 'Backspace'],
   viaCambiarForma: ['KeyF'],
   viaAnadirPunto: ['KeyN'],
+  modoVia: ['KeyV'],
 } as const satisfies Partial<Record<BotonEntrada, readonly string[]>>;
 
 // ———————————————————————————— Funciones puras ————————————————————————————
@@ -495,6 +523,12 @@ export function conexionesDeVia(via: Via): ConexionVia[] {
   return conexiones;
 }
 
+/** Los extremos de la vía que no se unen con ningún otro (con su posición y su dirección hacia afuera): donde se encaja el tramo siguiente y donde termina la vía. */
+export function extremosLibres(via: Via): ExtremoTramo[] {
+  const ocupados = new Set(conexionesDeVia(via).flatMap((c) => [`${c.a.tramo}\u0000${c.a.lado}`, `${c.b.tramo}\u0000${c.b.lado}`]));
+  return via.tramos.flatMap(extremosDeTramo).filter((e) => !ocupados.has(`${e.tramo}\u0000${e.lado}`));
+}
+
 const multiplo = (x: number, paso: number) => Math.abs(x / paso - Math.round(x / paso)) < 1e-6;
 
 /** Errores de forma de un tramo (vacío si está bien formado): números, pasos y rangos. No mira la vía entera. */
@@ -584,7 +618,8 @@ const enGrilla = (t: TramoVia) =>
  */
 export function validarVia(via: Via): FalloVia[] {
   const fallos: FalloVia[] = [];
-  const falla = (tramo: string, tipo: TipoFalloVia, detalle: string) => fallos.push({ tramo, tipo, motivo: `${TEXTO_FALLO_VIA[tipo]}: ${detalle}` });
+  const falla = (tramo: string, tipo: TipoFalloVia, detalle: string, cifra?: CifraFalloVia) =>
+    fallos.push({ tramo, tipo, motivo: `${TEXTO_FALLO_VIA[tipo]}: ${detalle}`, ...(cifra ? { cifra } : {}) });
   const ids = new Set<string>();
   const sanos: TramoVia[] = [];
   if (via.tramos.length > MAX_TRAMOS_VIA) falla(via.tramos[MAX_TRAMOS_VIA]!.id, 'forma-invalida', `la vía pasa de ${MAX_TRAMOS_VIA} tramos`);
@@ -610,9 +645,10 @@ export function validarVia(via: Via): FalloVia[] {
       if (!pegado) falla(t.id, 'forma-invalida', 'un tramo fijo va en la grilla (pasos de 0,5 m y de 15°) o pegado al extremo de otro tramo');
     }
     const m = medidasDeTramo(t);
-    if (m.radioMinM < RADIO_MIN_M - 1e-3) falla(t.id, 'curva-cerrada', `radio de ${fmt(m.radioMinM)} m; el mínimo es ${fmt(RADIO_MIN_M)} m`);
+    if (m.radioMinM < RADIO_MIN_M - 1e-3) falla(t.id, 'curva-cerrada', `radio de ${fmt(m.radioMinM)} m; el mínimo es ${fmt(RADIO_MIN_M)} m`, { valor: m.radioMinM, unidad: 'm', limite: RADIO_MIN_M });
     if (m.pendienteMaxPct > PENDIENTE_MAX_PCT + 1e-3) {
-      falla(t.id, 'pendiente-excesiva', Number.isFinite(m.pendienteMaxPct) ? `${fmt(m.pendienteMaxPct)} %; el máximo es ${fmt(PENDIENTE_MAX_PCT)} %` : `sube en vertical; el máximo es ${fmt(PENDIENTE_MAX_PCT)} %`);
+      if (Number.isFinite(m.pendienteMaxPct)) falla(t.id, 'pendiente-excesiva', `${fmt(m.pendienteMaxPct)} %; el máximo es ${fmt(PENDIENTE_MAX_PCT)} %`, { valor: m.pendienteMaxPct, unidad: '%', limite: PENDIENTE_MAX_PCT });
+      else falla(t.id, 'pendiente-excesiva', `sube en vertical; el máximo es ${fmt(PENDIENTE_MAX_PCT)} %`);
     }
     if (sanos.length >= 2 && !unidos.has(t.id)) {
       // El extremo ajeno más cercano, para decir cuánto falta.
@@ -624,14 +660,14 @@ export function validarVia(via: Via): FalloVia[] {
           if (!mejor || d < mejor.d) mejor = { d, otro: e, giro: difAngulo(rumboDe(p.direccion), rumboDe(e.direccion) + 180) };
         }
       }
-      const detalle = !mejor
-        ? 'no toca ningún otro tramo'
-        : mejor.d > TOLERANCIA_CONEXION_M
-          ? `queda a ${fmt(mejor.d, 2)} m de «${mejor.otro.tramo}»; se unen a ${fmt(TOLERANCIA_CONEXION_M, 2)} m o menos`
-          : ocupados.has(`${mejor.otro.tramo}\u0000${mejor.otro.lado}`) && mejor.giro <= TOLERANCIA_CONEXION_GRADOS
-            ? `el extremo de «${mejor.otro.tramo}» ya está unido a otro tramo (los desvíos no están en F8)`
-            : `llega a «${mejor.otro.tramo}» girado ${fmt(mejor.giro)}°; se unen con ${TOLERANCIA_CONEXION_GRADOS}° o menos`;
-      falla(t.id, 'no-conecta', detalle);
+      if (!mejor) falla(t.id, 'no-conecta', 'no toca ningún otro tramo');
+      else if (mejor.d > TOLERANCIA_CONEXION_M) {
+        falla(t.id, 'no-conecta', `queda a ${fmt(mejor.d, 2)} m de «${mejor.otro.tramo}»; se unen a ${fmt(TOLERANCIA_CONEXION_M, 2)} m o menos`, { valor: mejor.d, unidad: 'm', limite: TOLERANCIA_CONEXION_M });
+      } else if (ocupados.has(`${mejor.otro.tramo}\u0000${mejor.otro.lado}`) && mejor.giro <= TOLERANCIA_CONEXION_GRADOS) {
+        falla(t.id, 'no-conecta', `el extremo de «${mejor.otro.tramo}» ya está unido a otro tramo (los desvíos no están en F8)`);
+      } else {
+        falla(t.id, 'no-conecta', `llega a «${mejor.otro.tramo}» girado ${fmt(mejor.giro)}°; se unen con ${TOLERANCIA_CONEXION_GRADOS}° o menos`, { valor: mejor.giro, unidad: '°', limite: TOLERANCIA_CONEXION_GRADOS });
+      }
     }
   }
   for (const c of conexiones) {
@@ -639,7 +675,11 @@ export function validarVia(via: Via): FalloVia[] {
     const eb = extremos.get(c.b.tramo)!.find((e) => e.lado === c.b.lado)!;
     const cambio = Math.abs(inclinacionDe(ea.direccion) + inclinacionDe(eb.direccion));
     if (cambio > CAMBIO_INCLINACION_MAX_GRADOS + 1e-3) {
-      falla(c.b.tramo, 'pendiente-excesiva', `la unión con «${c.a.tramo}» cambia la inclinación ${fmt(cambio)}°; el máximo es ${fmt(CAMBIO_INCLINACION_MAX_GRADOS)}°`);
+      falla(c.b.tramo, 'pendiente-excesiva', `la unión con «${c.a.tramo}» cambia la inclinación ${fmt(cambio)}°; el máximo es ${fmt(CAMBIO_INCLINACION_MAX_GRADOS)}°`, {
+        valor: cambio,
+        unidad: '°',
+        limite: CAMBIO_INCLINACION_MAX_GRADOS,
+      });
     }
   }
   return fallos;

@@ -1,7 +1,7 @@
 // Contrato del nodo `simulacion-fisica` (MAPA.md, D-5, D-17): estado de cada paso y telemetría.
 import type { PuntoCurvaMotor } from './catalogo';
 import type { Quat, Uid, Vec3 } from './comunes';
-import type { EstadoEnganche, GuiaRuedaTren } from './rieles';
+import type { EstadoEnganche, EstadoTren, GuiaRuedaTren } from './rieles';
 
 export interface EstadoCuerpo {
   id: number;
@@ -95,6 +95,11 @@ export interface Telemetria {
    * Va en la telemetría de la creación que se maneja. Lo llena BL-T8-ENGANCHE.
    */
   enganches?: EstadoEnganche[];
+  /**
+   * F8 (aditivo, lo pide BL-P6 para el HUD del tren y «Falta fuerza»): pendiente bajo la creación en %, tracción de sus ruedas de tren en N, masa total enganchada en kg
+   * y cuántas ruedas de tren guía la vía (`EstadoTren`). Ausente sin vía o sin ruedas de tren. Lo llena BL-T8-VIA (la masa con enganches, BL-T8-ENGANCHE).
+   */
+  tren?: EstadoTren;
 }
 
 /**
