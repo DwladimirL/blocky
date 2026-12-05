@@ -180,13 +180,16 @@ describe('modo Vía: cifras y generalidad', () => {
     expect(aGrilla([1.26, 3, -0.74])).toEqual([1.5, 0, -0.5]);
   });
 
-  it('F cambia la forma en orden y R gira de 15° en 15° sin pasar de ±180°', () => {
+  it('F cambia la forma en orden (recto → curva → pendiente → trazo → recto) y R gira de 15° en 15° sin pasar de ±180°', () => {
     const ed = new EditorVia();
     ed.cambiarForma();
     expect(ed.herramienta).toBe('recto');
     ed.cambiarForma();
     ed.cambiarForma();
     expect(ed.herramienta).toBe('pendiente');
+    // Cierre de la tanda 4 de F8: F llega también a «Trazo», como dice el comentario de `TECLAS_VIA`.
+    ed.cambiarForma();
+    expect(ed.herramienta).toBe('trazo');
     ed.cambiarForma();
     expect(ed.herramienta).toBe('recto');
     for (let i = 0; i < 24; i++) ed.girar(1);

@@ -271,12 +271,13 @@ export class EditorVia {
   }
 
   /**
-   * F (teclado): recto → curva → pendiente → recto. Sin nada elegido, elige Recto. El trazo libre se elige con N (que ya suma su primer punto) o con «Trazo»:
-   * el contrato propone que F llegue también a «libre», pero la prueba de la tanda 3 (`tests/unit/editor-via/`) fija el ciclo de tres y no es de este bloque.
+   * F (teclado): recto → curva → pendiente → trazo → recto, como dice `TECLAS_VIA` (cierre de la tanda 4 de F8). Sin nada elegido, elige Recto. Pasar del trazo a
+   * Recto termina el trazo en curso (como «Listo»). N también elige el trazo y ya suma su primer punto.
    */
   cambiarForma(): void {
-    const i = TRAMOS_FIJOS.indexOf(this.herramienta as TipoTramoFijo);
-    this.elegir(TRAMOS_FIJOS[(i + 1) % TRAMOS_FIJOS.length]!);
+    const ciclo: readonly (TipoTramoFijo | 'trazo')[] = [...TRAMOS_FIJOS, 'trazo'];
+    const i = ciclo.indexOf(this.herramienta as TipoTramoFijo | 'trazo');
+    this.elegir(ciclo[(i + 1) % ciclo.length]!);
   }
 
   /** Gira el fantasma 15° (positivo a la izquierda). */

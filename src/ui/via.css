@@ -6,7 +6,7 @@
   display: inline-block; background: var(--accent); color: var(--on-accent); border: 2px solid var(--world-outline); font-weight: 700; padding: 2px var(--space-3);
 }
 .bl-via-volver { min-width: var(--touch-min); padding: 0; }
-.bl-via-volver[hidden], .bl-via-probar[hidden], .bl-boton--via[hidden] { display: none; }
+.bl-via-volver[hidden], .bl-via-probar[hidden], .bl-via-vagones[hidden], .bl-boton--via[hidden] { display: none; }
 body[data-modo="via"] .bl-marca { display: none; }
 body[data-compacto] .bl-via-probar__largo { display: none; }
 body[data-compacto] .bl-boton--via .bl-boton__icono { display: inline; font-size: 20px; }
