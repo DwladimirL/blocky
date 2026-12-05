@@ -9,6 +9,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { configuracionDeMotor, esMotorCilindros, esTanque, litrosIniciales } from '../energia/combustible';
 import { gruposPorCable } from '../energia/red';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import { esMejorDe, sentidoDe } from './calculo';
 
 export const CLAVES_MOTOR = ['cilindrada', 'parMotor', 'potenciaMotor', 'rpmMotor', 'consumoMotor', 'combustibleRestante', 'autonomiaCombustible'] as const;
@@ -30,10 +31,10 @@ interface Plantilla {
 
 const PLANTILLAS: Record<ClaveMotor, Plantilla> = {
   cilindrada: { nombre: 'Cilindrada', unidad: 'cm³', queLaMueve: 'Sube con más cilindros y con cilindros más anchos o de carrera más larga; baja al quitarlos o achicarlos.', mejorSi: 'neutro', decimales: 0 },
-  parMotor: { nombre: 'Par máximo del motor', unidad: 'N·m', queLaMueve: 'Sube con más cilindrada y con carreras largas; baja con menos cilindros o carreras cortas.', mejorSi: 'sube', decimales: 0 },
-  potenciaMotor: { nombre: 'Potencia del motor', unidad: 'kW', queLaMueve: 'Sube con más par y con carreras cortas (más rpm); baja con carreras largas.', mejorSi: 'sube', decimales: 0 },
-  rpmMotor: { nombre: 'Giro máximo del motor', unidad: 'rpm', queLaMueve: 'Sube con carreras cortas; baja con carreras largas.', mejorSi: 'sube', decimales: 0 },
-  consumoMotor: { nombre: 'Consumo a pleno', unidad: 'L/h', queLaMueve: 'Sube con más potencia (más cilindrada o más rpm); baja con menos cilindros.', mejorSi: 'baja', decimales: 1 },
+  parMotor: { nombre: 'Par máximo del motor', unidad: 'N·m', queLaMueve: 'Sube con más cilindrada, carreras largas, más compresión, mezcla algo rica y el avance cerca de 25°; baja con menos cilindros, mezcla pobre o detonación.', mejorSi: 'sube', decimales: 0 },
+  potenciaMotor: { nombre: 'Potencia del motor', unidad: 'kW', queLaMueve: 'Sube con más par y con carreras cortas (más rpm); baja con carreras largas, biela larga o detonación.', mejorSi: 'sube', decimales: 0 },
+  rpmMotor: { nombre: 'Giro máximo del motor', unidad: 'rpm', queLaMueve: 'Sube con carreras cortas y biela corta; baja con carreras largas y biela larga.', mejorSi: 'sube', decimales: 0 },
+  consumoMotor: { nombre: 'Consumo a pleno', unidad: 'L/h', queLaMueve: 'Sube con más cilindrada, más rpm o mezcla rica (λ < 1); baja con menos cilindros o mezcla pobre.', mejorSi: 'baja', decimales: 1 },
   combustibleRestante: { nombre: 'Combustible restante', unidad: 'L', queLaMueve: 'Sube con tanques más grandes o más tanques cableados al motor; baja al gastar.', mejorSi: 'sube', decimales: 0 },
   autonomiaCombustible: { nombre: 'Autonomía a pleno', unidad: 'min', queLaMueve: 'Sube con más combustible; baja con un motor que consume más.', mejorSi: 'sube', decimales: 0 },
 };
@@ -62,7 +63,9 @@ export interface OpcionesCifrasMotor {
  */
 export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: OpcionesCifrasMotor = {}): HojaMotor {
   const motores = grafo.piezas.filter((p) => esMotorCilindros(p.tipo, def));
-  if (motores.length === 0) return hojaSin('no hay motor de cilindros');
+  // F6 (D-47, D-63): cada motor armado a mano cuenta como un motor más, con las cifras de su configuración equivalente (uid: su primer cilindro).
+  const armados = motoresArmados(grafo, def).filter((m) => m.cilindros.length > 0);
+  if (motores.length === 0 && armados.length === 0) return hojaSin('no hay motor de cilindros');
 
   let cilindrada = 0;
   let par = 0;
@@ -72,7 +75,7 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
   let hayCilindros = false;
   const porMotor = new Map<Uid, number>();
   for (const m of motores) {
-    const r = calcularMotorCilindros(configuracionDeMotor(m.tipo, def, opciones.configs, m.uid));
+    const r = calcularMotorCilindros(configuracionDeMotor(m.tipo, def, opciones.configs, m.uid, grafo));
     if (r.cilindros.length === 0) continue;
     hayCilindros = true;
     cilindrada += r.cilindradaCm3;
@@ -81,6 +84,17 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
     rpm = Math.min(rpm, r.rpmMax);
     consumo += r.consumoLh;
     porMotor.set(m.uid, r.consumoLh);
+  }
+  for (const m of armados) {
+    const r = calcularMotorCilindros(m.configuracion);
+    if (r.cilindros.length === 0) continue;
+    hayCilindros = true;
+    cilindrada += r.cilindradaCm3;
+    par += r.parMaxNm;
+    potencia += r.potenciaKW;
+    rpm = Math.min(rpm, r.rpmMax);
+    consumo += r.consumoLh;
+    porMotor.set(m.cilindros[0]!.cilindro, r.consumoLh);
   }
   if (!hayCilindros) return hojaSin('el motor no tiene cilindros');
 

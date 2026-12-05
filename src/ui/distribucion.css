@@ -191,6 +191,8 @@ body[data-clase="CH"] .bl-tactil--vuelo .bl-boton--freno { width: var(--d-freno-
 body[data-clase="CV"] .bl-acciones {
   position: fixed; flex-direction: column; justify-content: flex-start; align-items: flex-end; top: calc(var(--sa-t) + var(--space-2) + 33% + var(--space-2)); right: max(var(--space-2), var(--sa-r)); bottom: calc(max(var(--space-4), var(--sa-b)) + 96px + var(--space-3)); max-width: none; overflow-y: auto; overflow-x: hidden; gap: var(--space-2);
 }
+/* Sin joystick ni freno (un mecanismo en el banco, D8): la columna de grupos baja hasta el borde. */
+body[data-clase="CV"] .bl-tactil--sin-marcha .bl-acciones { bottom: max(var(--space-4), var(--sa-b)); }
 body[data-clase="CV"] .bl-tactil--vuelo .bl-acciones { bottom: calc(max(var(--space-4), var(--sa-b)) + var(--joystick) + 72px + var(--space-4)); }
 body[data-clase="CH"] .bl-acciones, body[data-clase="M"] .bl-acciones, body[data-clase="A"] .bl-acciones {
   flex-direction: row; justify-content: center; left: 50%; right: auto; transform: translateX(-50%); bottom: max(var(--space-4), var(--sa-b)); top: auto; max-width: calc(100% - 2 * (var(--joystick) + 3 * var(--space-5))); overflow-x: auto; overflow-y: hidden;
@@ -281,3 +283,28 @@ body[data-clase="CH"] .bl-vista th { max-width: 130px; overflow: hidden; text-ov
 body[data-clase="CH"] .bl-vista__etiqueta { display: none; }
 body[data-clase="CH"] #bl-app[data-herramienta="pieza"] .bl-forma__titulo, body[data-clase="CH"] #bl-app[data-herramienta="pieza"] .bl-forma__ayuda, body[data-clase="CH"] #bl-app[data-herramienta="pieza"] .bl-forma__linea, body[data-clase="CH"] #bl-app[data-herramienta="pieza"] .bl-forma__mueve { display: none; }
 body[data-clase="CH"] .bl-diag-caja[data-modo="manejo"] { width: min(46%, 330px); }
+
+/* BL-T6-CIERRE (BL-F6-VIVO 1): el motivo común del HUD («— Giro, Par y Potencia: nada gira…») va en una línea; en CV y CH, con elipsis (el texto entero en el title). */
+.bl-hud__cifras > .bl-hud__motivo { grid-column: 1 / -1; margin: 0; }
+body[data-clase="CV"] .bl-hud__cifras > .bl-hud__motivo, body[data-clase="CH"] .bl-hud__cifras > .bl-hud__motivo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+body[data-clase="CH"] .bl-hud__cifras > .bl-hud__motivo { flex: 1 1 0; align-self: center; }
+/* En el teléfono el medidor de FPS ya va en el HUD: la cifra «Fluidez» no se repite. Con un solo eje en el banco, la tabla dice lo mismo que Giro, Par y Potencia: en CV no se repite. */
+body[data-compacto] .bl-hud__cifra[data-nombre="Fluidez"] { display: none; }
+body[data-clase="CV"] .bl-hud .bl-banco:has(tbody > tr:only-child) { display: none; }
+body[data-clase="CV"] .bl-hud__cifras > .bl-hud__motivo { justify-self: stretch; text-align: left; max-width: 100%; }
+body[data-clase="CH"] .bl-hud__cifras:has(> .bl-hud__motivo) { flex-wrap: wrap; row-gap: 0; }
+body[data-clase="CH"] .bl-hud__cifras > .bl-hud__motivo { flex: 1 1 100%; text-align: center; }
+
+/* BL-T6-CIERRE (BL-F6-VIVO hallazgo 6): una hoja con desplazamiento y fondo opaco sobre el lienzo 3D hacía que Chromium dejara de dibujar un rectángulo
+   del lienzo (se veía el fondo de la página, gris, encima de la escena: en 390 × 844 y 810 × 1080). Con el fondo de la hoja apenas translúcido
+   (el mismo token, 99,5 %) el lienzo se dibuja entero; a la vista no cambia. */
+.bl-forma, .bl-banco6 { background-color: color-mix(in srgb, var(--surface) 99.5%, transparent); }
+.bl-stats { background-color: color-mix(in srgb, var(--bl-color-panel) 99.5%, transparent); }
+
+/* BL-T6-CIERRE (BL-F6-VIVO hallazgo 7): la hoja de guardar un ensamble medía 142 px en 390 × 844 y solo dejaba ver el nombre y el pie.
+   BibliotecaEnsambles.md: «hasta 45 % − barra» (la tira de abajo), con el cuerpo que se desplaza y el pie fijo. */
+body[data-clase="CV"] .bl-hojas:has(> .bl-ensamble-guardar:not([hidden])) { max-height: calc(45% - var(--d-paleta-tira) - var(--sa-b)); }
+
+/* BL-T6-CIERRE (BL-F6-VIVO hallazgo 11): los avisos van delante de las tarjetas y hojas (el de «Montar…» quedaba detrás en 1280 × 800). */
+.bl-avisos { z-index: var(--z-toast); }
+body[data-clase="CV"] .bl-hojas:has(> .bl-ensamble-guardar:not([hidden])) > .bl-stats { display: none; }

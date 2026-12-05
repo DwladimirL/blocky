@@ -11,7 +11,7 @@ import { diagnosticarPrueba, diagnosticarTaller, reiniciarDiagnosticoDePrueba, t
 import { conectarTeclado, EstadoEntrada } from './entrada/entrada';
 import { crearControlesTactiles } from './entrada/controles-tactiles';
 import { iniciarRapier } from './fisica/simulacion';
-import { puedeManejarse, tipoVehiculoDe } from './manejo/ordenes';
+import { puedeManejarse, tipoVehiculoDe, usaJoystick } from './manejo/ordenes';
 import { SesionPrueba } from './manejo/prueba';
 import { escenarioPorId } from './mundo/escenarios';
 import { mecanismosEnVivo } from './rendimiento/ajustes';
@@ -24,10 +24,16 @@ import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
+import { PanelBanco } from './ui/panel-banco';
+import { estadoPanelBanco } from './ui/estado-banco';
+import { ID_EJEMPLO_MOTOR_BANCO, motorEnBanco, recortarMecanicaDeGrafo } from './editor/motor';
+import { ID_EJEMPLO_MOTOR, primerMotor } from './contratos/ejemplos/motor-armado';
 import { ModeloVehiculo } from './vehiculo/modelo';
-import { bielaManivela, ID_EJEMPLO_BIELA } from './editor/ejemplos-mecanismos';
+import { bielaManivela, ID_EJEMPLO_BIELA, ID_EJEMPLO_RELOJ, primerReloj } from './editor/ejemplos-mecanismos';
 import { puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
+import { AlmacenEnsambles } from './ensambles';
+import { BibliotecaEnsambles, pestanasPlanos } from './ui/biblioteca-ensambles';
 
 async function arrancar(): Promise<void> {
   const raiz = document.getElementById('bl-app')!;
@@ -87,6 +93,7 @@ async function arrancar(): Promise<void> {
     escena.marcarPiezas(d);
   }
   let taller: Taller;
+  let elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void = () => {};
   ui = new Interfaz(raiz, catalogo.datos.piezas, {
     elegir: (h: Herramienta) => taller.elegir(h),
     probar: () => entrarPrueba(),
@@ -96,7 +103,8 @@ async function arrancar(): Promise<void> {
     rehacer: () => modelo.rehacer(),
     confirmarVistaPrevia: () => taller.aplicar('toque'),
     cancelarVistaPrevia: () => taller.elegir(taller.herramienta),
-    abrirPlanos: () => void abrirPlanos(),
+    // Planos abre en su pestaña «Planos»; «Biblioteca ›» de la paleta la abre en «Ensambles».
+    abrirPlanos: () => void abrirPlanos().then(() => elegirPestanaPlanos('planos')),
     guardarPlano: (nombre) => void guardarPlano(nombre),
     cargarPlano: (id) => void cargarPlano(id),
     exportarPlano: (id) => void exportarPlano(id),
@@ -126,12 +134,58 @@ async function arrancar(): Promise<void> {
     alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
   });
   taller.refrescar();
+
+  // — ensambles — (F6, D-48): biblioteca aparte de los planos (su propia base IndexedDB), pestaña «Ensambles» en Planos y en la paleta.
+  const ensambles = new AlmacenEnsambles((t) => def(t) !== undefined);
+  const cajaPlanos = raiz.querySelector<HTMLElement>('[data-prueba="modal-planos"] .bl-modal__caja')!;
+  cajaPlanos.classList.add('bl-planos');
+  const biblioteca = new BibliotecaEnsambles(cajaPlanos, ensambles, {
+    montar: (id) => {
+      ui.cerrarPlanos();
+      void taller.elegirEnsamble(id);
+    },
+    avisar: (t) => {
+      ui.aviso(t);
+      void taller.refrescarPaletaEnsambles();
+    },
+  });
+  elegirPestanaPlanos = pestanasPlanos(cajaPlanos, biblioteca);
+  taller.usarEnsambles(ensambles, raiz.querySelector<HTMLElement>('.bl-paleta')!, () => {
+    void abrirPlanos().then(() => elegirPestanaPlanos('ensambles'));
+  });
   // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
+  // F6 (BL-T6-BANCO): la hoja del banco con pestañas Motor, Dinamómetro y Reloj. Los controles pasan por la entrada (acelerador, pausa, ±15°) o por el mando del banco de la sesión.
+  const panelBanco = new PanelBanco(raiz, {
+    fijarAcelerador: (v, fuente) => entrada.fijarEje('aceleradorBanco', v, fuente),
+    fijarVista: (v) => prueba?.banco?.fijarVista(v),
+    fijarSeccion: (sec) => prueba?.banco?.fijarSeccion(sec),
+    elegirCilindro: (i) => prueba?.banco?.elegirCilindro(i),
+    mover15: (sentido) => entrada.pulsarUnaVez(sentido < 0 ? 'bancoAtras15' : 'bancoAdelante15', esTactil() ? 'toque' : 'raton'),
+    fijarFreno: (f) => (f === 'barrido' ? prueba?.barrer() : prueba?.banco?.fijarFreno(f)),
+    fijarCarga: (nm) => prueba?.banco?.fijarCargaMano(nm),
+    barrer: () => prueba?.barrer(),
+    parar: () => prueba?.banco?.fijarFreno('libre'),
+    ajustarPendulo: () => {
+      volverAlTaller();
+      ui.aviso('Ajusta el péndulo con «Ajustar»: toca el escape y cambia su largo. Probar no cambia el vehículo.');
+    },
+  });
   const camaraUI = new CamaraTallerUI(raiz, (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'), escena.zonaReservada);
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
-  if (new URLSearchParams(location.search).get('ejemplo') === ID_EJEMPLO_BIELA) {
-    modelo.reemplazar(bielaManivela(def));
+  // F6: `?ejemplo=primer-reloj` abre «Mi primer reloj» (escape + engranajes) del mismo modo.
+  const ejemplo = new URLSearchParams(location.search).get('ejemplo');
+  // F6 (BL-T6-BANCO): `?ejemplo=motor-banco` abre un motor de 4 cilindros con su tanque, anclado al banco.
+  // F6 (BL-T6-T3-CIERRE): `?ejemplo=primer-motor` abre «Mi primer motor» (un cilindro armado a mano con Unir, D-63).
+  const ejemplos: Record<string, () => GrafoVehiculo> = {
+    [ID_EJEMPLO_BIELA]: () => bielaManivela(def),
+    [ID_EJEMPLO_RELOJ]: () => primerReloj(def),
+    [ID_EJEMPLO_MOTOR_BANCO]: () => motorEnBanco(),
+    [ID_EJEMPLO_MOTOR]: () => primerMotor(),
+  };
+  const abrirEjemplo = ejemplo ? ejemplos[ejemplo] : undefined;
+  if (abrirEjemplo) {
+    modelo.reemplazar(abrirEjemplo());
     taller.refrescar();
   }
   ui.habilitarDeshacer(false, false);
@@ -169,13 +223,18 @@ async function arrancar(): Promise<void> {
     bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
     camaraUI.mostrar(false);
-    tactil.mostrar(esTactil());
+    // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
+    // F6 (`BancoMotor.md`, Controles): un motor anclado solo tampoco tiene joystick ni freno: el gas va en la barra «Acelerador» y el freno es el del dinamómetro.
+    const soloMotor = !!prueba.banco && !g.piezas.some((p) => ['rueda', 'rueda-tren', 'propulsor'].includes(def(p.tipo)?.categoria ?? ''));
+    tactil.mostrar(esTactil(), { sinMarcha: !!escenario.banco && (!usaJoystick(g, def) || soloMotor) });
     lienzo.focus();
   }
 
   function volverAlTaller(): void {
     if (!prueba) return;
     prueba.salir();
+    panelBanco.actualizar(null);
+    entrada.fijarEje('aceleradorBanco', 0, 'ninguna');
     if (pruebaGrafo) reiniciarDiagnosticoDePrueba(pruebaGrafo);
     prueba = null;
     pruebaGrafo = null;
@@ -217,10 +276,13 @@ async function arrancar(): Promise<void> {
   function abrirGrafo(datos: unknown, nombre: string): void {
     const r = leerGrafo(datos, (t) => !!def(t));
     if (!r.ok) return ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
-    modelo.reemplazar(r.grafo);
-    taller.alCargarPlano();
+    // Criterio 4 de F6: la mecánica de un motor fuera de rango se recorta al abrir y se avisa (no queda guardada fuera de rango).
+    const rec = recortarMecanicaDeGrafo(r.grafo, def);
+    modelo.reemplazar(rec.grafo);
+    taller.alCargarPlano(rec.recortes);
+    if (rec.recortes.size) ui.aviso(`Motor con valores fuera de rango: ${[...rec.recortes.values()][0]} Ajustar → motor → Por dentro lo muestra.`, 'mal');
     escena.centrarOrbita(r.grafo, def);
-    if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven en magenta.`, 'mal');
+    if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven como un hueco «?».`, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
     else ui.aviso(`Plano «${nombre}» cargado.`);
   }
@@ -245,10 +307,12 @@ async function arrancar(): Promise<void> {
   let cuadro = 0;
   let ultimoHud = 0;
   let aceleradorHud = 0;
+  let aceleradorBanco = 0;
   const bucle = new Bucle({
     alCuadro: (dt) => {
       const a = entrada.leer(cuadro++);
       aceleradorHud = a.ejes.acelerar;
+      aceleradorBanco = a.ejes.aceleradorBanco;
       // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
       if (prueba && pruebaGrafo && a.pulsados.reiniciar) reiniciarDiagnosticoDePrueba(pruebaGrafo);
       if (prueba) prueba.fijarAcciones(a);
@@ -264,6 +328,20 @@ async function arrancar(): Promise<void> {
         ultimoHud = ahora;
         ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
+        if (escenario.banco) {
+          const b = prueba.banco;
+          const mb = prueba.motorBanco;
+          panelBanco.actualizar(
+            estadoPanelBanco({
+              telemetria: prueba.telemetria,
+              tiempoS: prueba.tiempoS,
+              motor:
+                b && mb
+                  ? { uid: b.uid, config: prueba.configMotorBanco!, resultado: b.resultado, vista: b.vista, freno: b.estadoFreno, cargaMaxNm: b.cargaMaxNm, bancadas: b.bancadas, rpm: mb.rpm, acelerador: aceleradorBanco }
+                  : null,
+            }),
+          );
+        }
         // Monitor de reglas, modo activo y «la regla manda» (D-38): `null` si el vehículo no tiene lógica.
         ui.mostrarEstadoLogica(prueba.estadoLogica);
         if (pruebaGrafo && pruebaHoja) {

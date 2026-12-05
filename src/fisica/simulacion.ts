@@ -39,12 +39,15 @@ import type { AletaDatos, DatosCohete } from './cohete';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete, direccionEmpuje } from './cohete';
 import { amortiguamientoNsm, anguloGiroEfectivoGrados, centroDeMasa, centroDePieza, distanciaEntreEjesM, fuerzasNeumatico, fuerzaSuspensionN, masaPiezaKg, parametrosDeRueda, ruedasDelanteras } from './ruedas';
 import { Actuadores } from './actuadores';
-import { Acoples, type EjeAcople, type EntradaAcople } from './acoples';
+import { Acoples, entradasEscape, type EjeAcople, type EntradaAcople } from './acoples';
 import { relacionAcople } from '../vehiculo/acoples';
 import type { AvisoActuador, EntradaActuador, EstadoActuadorFisica, FuerzaAplicada } from './actuadores';
 import { datosAletas } from './aletas';
 import type { PlanTren, SalidaTren } from './tren-motriz';
 import { calcularTren, planTren } from './tren-motriz';
+import { Dinamometro, EjeMotorBanco } from './dinamometro';
+import { CombustionArmada, type PoseCuerpo } from './combustion';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 
 let listo: Promise<void> | null = null;
 
@@ -282,10 +285,22 @@ export class SimulacionVehiculo {
   private aire: FuerzaAplicada[] = [];
   /** true si el vehículo está anclado a la mesa del banco (D-44): su cuerpo no se mueve y las ruedas giran en el aire. */
   private anclado = false;
+  /** F6 tanda 3 (D-63): la combustión de los motores armados a mano. Solo empuja donde el mecanismo se mueve (banco o «Mecanismos en vivo», D-47). */
+  private combustion: CombustionArmada | null = null;
   /** Ruedas que recibieron orden de acelerar en el último paso (las motrices del banco). */
   private motrizPaso = new Set<Uid>();
   /** true si el vehículo tiene algún motor (eléctrico o de cilindros): sin él, el sensor `rpm` de la lógica no tiene dato. Se calcula una vez. */
   private readonly conMotor: boolean;
+  /**
+   * F6 (BL-T6-BANCO): en el banco, el cigüeñal de cada motor de cilindros sin camino a las ruedas (anclado solo) gira con su propia inercia (`EjeMotorBanco`);
+   * el primero lleva el dinamómetro. Vacío fuera del banco: fuera de él el motor por dentro no se simula (criterio 6).
+   */
+  private ejesMotor: EjeMotorBanco[] = [];
+  private dino: Dinamometro | null = null;
+  /** true desde que llegó una orden con `cargaNm` (el jugador abrió el dinamómetro), o si el escenario lo trae encendido. */
+  private dinoActivo = false;
+  /** Ángulo del cigüeñal (0 a 720°) de los motores del banco con camino a las ruedas: sale del giro de sus ruedas. */
+  private angulosMotor = new Map<Uid, number>();
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -302,9 +317,14 @@ export class SimulacionVehiculo {
     this.mundo.timestep = PASO_FISICA_S;
     const plan = planTren(grafo, def);
     this.plan = plan.motores.length > 0 ? plan : null;
+    if (escenario.banco && this.plan) {
+      this.ejesMotor = this.plan.motores.filter((m) => !m.armado && m.ramas.length === 0 && m.resultado.cilindros.length > 0).map((m) => new EjeMotorBanco(m.uid, m.resultado));
+      this.dino = this.ejesMotor[0] ? new Dinamometro(this.ejesMotor[0]) : null;
+      this.dinoActivo = !!escenario.banco.dinamometro;
+    }
     this.conMotor = grafo.piezas.some((p) => {
       const c = def(p.tipo)?.categoria;
-      return c === 'motor' || c === 'motor-cilindros';
+      return c === 'motor' || c === 'motor-cilindros' || c === 'cilindro';
     });
     for (const e of escenario.geometria) {
       const q = cuaternionDe(e.rotacion);
@@ -316,6 +336,8 @@ export class SimulacionVehiculo {
       this.mundo.createCollider(desc);
     }
     this.armarVehiculo();
+    const armados = motoresArmados(grafo, def);
+    if (armados.length > 0) this.combustion = new CombustionArmada(grafo, def, armados, { activa: !!escenario.banco || !!opciones.mecanismosEnVivo });
   }
 
   private armarVehiculo(): void {
@@ -579,29 +601,29 @@ export class SimulacionVehiculo {
    */
   private armarAcoples(juntas: JuntaAnotada[]): Acoples | null {
     const entradas: EntradaAcople[] = [];
+    const ejeDe = (uid: Uid, ejePieza: Vector3, desliza: boolean): EjeAcople | null => {
+      const c = this.cuerpoDePieza.get(uid);
+      const p = this.grafo.piezas.find((x) => x.uid === uid);
+      if (c === undefined || !p) return null;
+      const centro = new Vector3(...p.posicion);
+      let mejor: { j: JuntaAnotada; d: number } | null = null;
+      for (const j of juntas) {
+        if ((j.ca !== c && j.cb !== c) || j.ca === j.cb || j.desliza !== desliza || Math.abs(j.eje.dot(ejePieza)) < 0.99) continue;
+        const fuera = centro.clone().sub(j.ancla);
+        fuera.addScaledVector(j.eje, -fuera.dot(j.eje));
+        const d = desliza ? 0 : fuera.length();
+        if (!mejor || d < mejor.d) mejor = { j, d };
+      }
+      if (!mejor) return null;
+      const otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
+      // El eje de la junta, con el sentido del eje de la pieza (la relación se mide sobre ese).
+      const eje = mejor.j.eje.clone().multiplyScalar(Math.sign(mejor.j.eje.dot(ejePieza)));
+      return { cuerpo: this.cuerpos[c]!.cuerpo, otro: this.cuerpos[otro]!.cuerpo, eje, ancla: mejor.j.ancla.clone(), desliza };
+    };
     for (const u of this.grafo.uniones) {
       if (!esUnionAcople(u.tipo)) continue;
       const r = relacionAcople(this.grafo, this.def, u.a.pieza, u.b.pieza, u.tipo);
       if (!r.ok) continue;
-      const ejeDe = (uid: Uid, ejePieza: Vector3, desliza: boolean): EjeAcople | null => {
-        const c = this.cuerpoDePieza.get(uid);
-        const p = this.grafo.piezas.find((x) => x.uid === uid);
-        if (c === undefined || !p) return null;
-        const centro = new Vector3(...p.posicion);
-        let mejor: { j: JuntaAnotada; d: number } | null = null;
-        for (const j of juntas) {
-          if ((j.ca !== c && j.cb !== c) || j.ca === j.cb || j.desliza !== desliza || Math.abs(j.eje.dot(ejePieza)) < 0.99) continue;
-          const fuera = centro.clone().sub(j.ancla);
-          fuera.addScaledVector(j.eje, -fuera.dot(j.eje));
-          const d = desliza ? 0 : fuera.length();
-          if (!mejor || d < mejor.d) mejor = { j, d };
-        }
-        if (!mejor) return null;
-        const otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
-        // El eje de la junta, con el sentido del eje de la pieza (la relación se mide sobre ese).
-        const eje = mejor.j.eje.clone().multiplyScalar(Math.sign(mejor.j.eje.dot(ejePieza)));
-        return { cuerpo: this.cuerpos[c]!.cuerpo, otro: this.cuerpos[otro]!.cuerpo, eje, ancla: mejor.j.ancla.clone(), desliza };
-      };
       const a = ejeDe(u.a.pieza, r.ejeA, r.deslizaA);
       const b = ejeDe(u.b.pieza, r.ejeB, r.deslizaB);
       if (!a || !b) continue;
@@ -609,12 +631,19 @@ export class SimulacionVehiculo {
       const esfuerzoMaxB = r.perfil ? r.parMaxA / Math.max(0.01, Math.abs(r.perfil.amplitudM)) : Math.min(r.parMaxB, r.parMaxA / Math.abs(r.relacion));
       entradas.push({ uid: u.uid, a, b, relacion: r.relacion, esfuerzoMaxB, ...(r.perfil ? { perfil: r.perfil } : {}) });
     }
-    return entradas.length > 0 ? new Acoples(entradas) : null;
+    // F6 (D-64): los escapes regulan el eje de su pieza; con la misma junta que buscaría un acople.
+    const { escapes } = entradasEscape(this.grafo, this.def, (uid, eje) => ejeDe(uid, eje, false));
+    return entradas.length > 0 || escapes.length > 0 ? new Acoples(entradas, escapes) : null;
   }
 
   /** Para pruebas y el banco: cuánto giró (o avanzó) cada lado de cada acople y su desfase. */
   estadosAcoples(): ReturnType<Acoples['estados']> {
     return this.acoples ? this.acoples.estados() : [];
+  }
+
+  /** F6, para pruebas: el giro, el desfase y si está parado cada escape. */
+  estadosEscapes(): ReturnType<Acoples['estadosEscapes']> {
+    return this.acoples ? this.acoples.estadosEscapes() : [];
   }
 
   reaparecer(): void {
@@ -628,7 +657,40 @@ export class SimulacionVehiculo {
     this.usoPaso = new Map();
     this.limitesAvisados = new Set();
     this.aire = [];
+    for (const e of this.ejesMotor) e.reiniciar();
+    this.dino?.olvidar();
+    this.angulosMotor.clear();
     this.armarVehiculo();
+  }
+
+  /**
+   * F6: los motores de cilindros del banco, con su giro (rpm) y el ángulo de su cigüeñal (0 a 720°), para dibujarlos por dentro. Vacío fuera del banco.
+   * Un motor anclado solo gira con su eje propio; uno con camino a las ruedas, con el giro de ellas por lo que multiplica el camino.
+   */
+  /** F6: el motor anclado solo que mide el dinamómetro, o null si en el banco no hay ninguno. */
+  get uidDinamometro(): Uid | null {
+    return this.dino?.eje.uid ?? null;
+  }
+
+  /** F6: olvida la curva medida por el dinamómetro (al empezar un barrido nuevo). */
+  reiniciarDinamometro(): void {
+    this.dino?.olvidar();
+  }
+
+  motoresBanco(): { uid: Uid; rpm: number; anguloGrados: number }[] {
+    if (!this.escenario.banco || !this.plan) return [];
+    const res = this.ejesMotor.map((e) => ({ uid: e.uid, rpm: e.rpm, anguloGrados: e.anguloGrados }));
+    for (const m of this.plan.motores) {
+      if (m.ramas.length === 0) continue;
+      res.push({ uid: m.uid, rpm: this.rpmDeMotorConRuedas(m), anguloGrados: this.angulosMotor.get(m.uid) ?? 0 });
+    }
+    return res;
+  }
+
+  private rpmDeMotorConRuedas(m: PlanTren['motores'][number]): number {
+    const omegaDe = new Map(this.ruedas.map((r) => [r.uid, r.omega]));
+    const omega = m.ramas.reduce((suma, r) => suma + Math.abs(omegaDe.get(r.rueda) ?? 0) * r.ganancia, 0) / m.ramas.length;
+    return (omega * 60) / (2 * Math.PI);
   }
 
   /** Un rayo hacia abajo del vehículo desde el anclaje de la rueda: distancia, normal y fricción del suelo. */
@@ -689,6 +751,22 @@ export class SimulacionVehiculo {
       omegaMax = Math.min(omegaMax, tren.implicito.omegaMaxRadS);
     }
     const parTrenDe = (uid: Uid) => tren?.parRuedaNm.get(uid) ?? 0;
+
+    // F6 (BL-T6-BANCO): el cigüeñal de cada motor anclado solo, con el freno del dinamómetro si se lo pide (`OrdenPieza.cargaNm` en una orden `frenar` al motor).
+    for (const e of this.ejesMotor) {
+      const carga = ordenes.ordenes.find((o) => o.pieza === e.uid && o.tipo === 'frenar' && o.cargaNm !== undefined)?.cargaNm;
+      if (carga !== undefined && e === this.dino?.eje) this.dinoActivo = true;
+      const combustible = reparto.fraccionesCombustible?.[e.uid] ?? 1;
+      e.avanzar(dt, { acelerador: ordenesDe.get(e.uid)?.get('acelerar') ?? 0, combustible, ...(carga !== undefined ? { cargaNm: carga } : {}) });
+      if (e === this.dino?.eje) this.dino.registrar(dt, combustible);
+    }
+    if (this.escenario.banco && this.plan) {
+      for (const m of this.plan.motores) {
+        if (m.ramas.length === 0) continue;
+        const grados = (this.rpmDeMotorConRuedas(m) * 360 * dt) / 60;
+        this.angulosMotor.set(m.uid, ((this.angulosMotor.get(m.uid) ?? 0) + grados) % 720);
+      }
+    }
     const patinan: LimiteFisica[] = [];
     const uso = new Map<Uid, number>();
     const sumarUso = (uid: Uid, x: number) => {
@@ -905,7 +983,8 @@ export class SimulacionVehiculo {
     const avisosActuador = this.actuadores ? this.actuadores.avanzar(ordenes, reparto, this.aire, cond.gravedadMs2, dt) : [];
     for (const a of avisosActuador) if (!avisos.includes(a.aviso)) avisos.push(a.aviso);
 
-    if (this.acoples) this.acoples.aplicar(dt);
+    if (this.acoples) this.acoples.aplicar(dt, cond.gravedadMs2);
+    if (this.combustion) this.aplicarCombustion(dt, ordenesDe);
     const t0 = performance.now();
     this.mundo.step();
     const ms = performance.now() - t0;
@@ -1166,14 +1245,39 @@ export class SimulacionVehiculo {
     return { paso: this.paso, tiempoS: this.paso * PASO_FISICA_S, cuerpos, fuerzas, contactos };
   }
 
+  /** F6 tanda 3 (D-63): aplica el empuje de la combustión de los motores armados (fuerza sobre cada pistón, o par medio sobre el cigüeñal a mucho giro). */
+  private aplicarCombustion(dt: number, ordenesDe: Map<Uid, Map<string, number>>): void {
+    const cuerpo = (pieza: Uid) => {
+      const i = this.cuerpoDePieza.get(pieza);
+      return i === undefined ? undefined : this.cuerpos[i]?.cuerpo;
+    };
+    const pose = (pieza: Uid): PoseCuerpo | undefined => {
+      const c = cuerpo(pieza);
+      if (!c) return undefined;
+      const t = c.translation();
+      const r = c.rotation();
+      const w = c.angvel();
+      return { posicion: new Vector3(t.x, t.y, t.z), rotacion: new Quaternion(r.x, r.y, r.z, r.w), velAngular: new Vector3(w.x, w.y, w.z) };
+    };
+    for (const e of this.combustion!.paso(dt, pose, (uid) => Math.max(0, ordenesDe.get(uid)?.get('acelerar') ?? 0))) {
+      const c = cuerpo(e.pieza);
+      if (!c) continue;
+      if (e.fuerza && e.punto) c.applyImpulseAtPoint(v(new Vector3(...e.fuerza).multiplyScalar(dt)), v(e.punto), true);
+      if (e.par) c.applyTorqueImpulse(v(new Vector3(...e.par).multiplyScalar(dt)), true);
+    }
+  }
+
   /** Lo que mide el banco (D-44): rpm, par en N·m y potencia en kW de cada actuador y de cada rueda motriz (la que recibe la orden de acelerar). */
   private ejesBanco(): NonNullable<Telemetria['ejesBanco']> {
     const ejes = this.actuadores ? this.actuadores.ejesBanco(PASO_FISICA_S) : [];
+    for (const l of this.combustion?.lecturas() ?? []) ejes.push({ uid: l.uid, rpm: l.rpm, parNm: l.parNm, potenciaKW: l.potenciaKW });
     for (const r of this.ruedas) {
       if (!this.motrizPaso.has(r.uid)) continue;
       const omega = Math.abs(r.omega);
       ejes.push({ uid: r.uid, rpm: (omega * 60) / (2 * Math.PI), parNm: r.parNm, potenciaKW: (r.parNm * omega) / 1000 });
     }
+    // F6: el cigüeñal de cada motor anclado solo, con el par que da el motor en este paso.
+    for (const e of this.ejesMotor) ejes.push({ uid: e.uid, rpm: e.rpm, parNm: e.parMotorNm, potenciaKW: (e.parMotorNm * e.omegaRadS) / 1000 });
     return ejes;
   }
 
@@ -1187,6 +1291,9 @@ export class SimulacionVehiculo {
     const omegaDe = new Map(this.ruedas.map((r) => [r.uid, r.omega]));
     let mayor = 0;
     for (const r of this.ruedas) if (this.motrizPaso.has(r.uid)) mayor = Math.max(mayor, aRpm(r.omega));
+    for (const e of this.ejesMotor) mayor = Math.max(mayor, e.rpm);
+    // F6 (D-63): el cigüeñal de un motor armado que gira en el banco o con «Mecanismos en vivo».
+    for (const l of this.combustion?.lecturas() ?? []) mayor = Math.max(mayor, l.rpm);
     for (const m of this.plan?.motores ?? []) {
       if (m.ramas.length === 0) continue;
       const omega = m.ramas.reduce((suma, r) => suma + Math.abs(omegaDe.get(r.rueda) ?? 0) * r.ganancia, 0) / m.ramas.length;
@@ -1198,9 +1305,14 @@ export class SimulacionVehiculo {
   private telemetria(ms: number): Telemetria {
     const chasis = this.cuerpos[this.chasis]?.cuerpo;
     if (!chasis) return { velocidadKmh: 0, altitudM: 0, aceleracionG: 0, inclinacionGrados: 0, tiempoPasoMs: ms };
-    const tren: Pick<Telemetria, 'limites' | 'usoCapacidad' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco' | 'rpmMotor'> = {};
+    const tren: Pick<Telemetria, 'limites' | 'usoCapacidad' | 'sinCombustible' | 'sinCamino' | 'actuadores' | 'ejesBanco' | 'escapesBanco' | 'rpmMotor' | 'dinamometro'> = {};
     if (this.actuadores) tren.actuadores = this.actuadores.estados(PASO_FISICA_S);
     if (this.escenario.banco) tren.ejesBanco = this.ejesBanco();
+    if (this.escenario.banco && this.acoples && this.acoples.cuantosEscapes > 0) tren.escapesBanco = this.acoples.escapesBanco();
+    if (this.dino && this.dinoActivo) {
+      const e = this.dino.eje;
+      tren.dinamometro = { uid: e.uid, cargaNm: e.cargaPedidaNm, rpm: e.rpm, parNm: e.parMotorNm, potenciaKW: (e.parMotorNm * e.omegaRadS) / 1000, curvaMedida: this.dino.curvaMedida() };
+    }
     if (this.limitesPaso.length > 0) tren.limites = this.limitesPaso.map((l) => ({ ...l }));
     if (this.usoPaso.size > 0) tren.usoCapacidad = [...this.usoPaso].map(([uid, uso]) => ({ uid, uso }));
     if (this.plan) {

@@ -181,7 +181,7 @@ export class SeguidorMecanismos {
     this.desde.clear();
   }
 
-  leer(telemetria: Pick<Telemetria, 'actuadores' | 'ejesBanco'> | null | undefined, ahoraMs: number): DatosMecanismos {
+  leer(telemetria: Pick<Telemetria, 'actuadores' | 'ejesBanco'> & Partial<Pick<Telemetria, 'escapesBanco'>> | null | undefined, ahoraMs: number): DatosMecanismos {
     const estados = telemetria?.actuadores ?? [];
     const lineas: LineaActuador[] = [];
     const avisos: AvisoMecanismo[] = [];
@@ -203,7 +203,9 @@ export class SeguidorMecanismos {
       if (info.grupo !== null) lineas.push(linea);
       else if (linea.nivel === 'rojo' || aviso || recorte) lineas.push(linea);
     }
-    const banco = telemetria?.ejesBanco ? telemetria.ejesBanco.map((f) => ({ uid: f.uid, nombre: this.nombres.get(f.uid) ?? f.uid, rpm: f.rpm, parNm: f.parNm, potenciaKW: f.potenciaKW })) : null;
+    // Un reloj solo (escape sin motor, F6) no tiene ejes que medir y lo dice el HUD (Período · Avanzó · Marca): sin tabla, para no decir «sin ejes» mientras marcha.
+    const soloReloj = !!telemetria?.escapesBanco?.length && !telemetria.ejesBanco?.length;
+    const banco = telemetria?.ejesBanco && !soloReloj ? telemetria.ejesBanco.map((f) => ({ uid: f.uid, nombre: this.nombres.get(f.uid) ?? f.uid, rpm: f.rpm, parNm: f.parNm, potenciaKW: f.potenciaKW })) : null;
     const resaltadas = [
       ...avisos.map((a) => ({ uid: a.uid, nivel: a.nivel })),
       ...lineas.filter((l) => l.nivel && !avisos.some((a) => a.uid === l.uid)).map((l) => ({ uid: l.uid, nivel: l.nivel! })),

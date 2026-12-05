@@ -66,3 +66,6 @@
 .bl-forma__paso-libre { min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 13px; }
 /* BL-VIVO: en Unir («Lo que armaste»), Boceto y Mover la línea de qué sube o baja cada cifra se ve siempre (en Forma la muestra la fila activa). */
 .bl-unir .bl-forma__mueve, .bl-boceto .bl-forma__mueve, .bl-grupo .bl-forma__mueve { display: block; margin: 0 0 var(--space-1); }
+
+/* «Mover»: los cinco pasos (0,01 m … 0,50 m) y los cinco giros en una sola fila, el número junto a su unidad (BL-VR-5): repartidos a partes iguales y con poco relleno, caben en el panel de 304 px (A y M) y en la hoja de 366 px (CV). */
+.bl-grupo .bl-forma__ejes > .bl-boton { flex: 1 1 0; min-width: var(--bl-toque-min); padding: 0 var(--space-1); white-space: nowrap; }

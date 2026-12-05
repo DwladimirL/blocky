@@ -6,8 +6,8 @@ Sandbox 3D de vehículos en el navegador. Mapa de nodos y decisiones: `MAPA.md`,
 TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vitest. Build estático en `dist/`. La interfaz es HTML y CSS sobre el lienzo 3D (D-3).
 
 ## Carpetas: una por nodo de nivel 1 del mapa
-`src/catalogo` (catalogo-piezas) · `src/vehiculo` (modelo-vehiculo) · `src/editor` (editor-construccion) · `src/stats` (calculo-stats) · `src/fisica` (simulacion-fisica) · `src/energia` (red-energia) · `src/entrada` (entrada-controles) · `src/manejo` (manejo-vehiculo) · `src/render` (render-escena) · `src/ui` (interfaz-informacion) · `src/mundo` (mundo-pruebas) · `src/planos` (guardado-planos) · `src/desafios` · `src/primeros-pasos` · `src/estilo` (estilo-visual) · `src/rendimiento` (presupuesto-rendimiento).
-
+`src/catalogo` (catalogo-piezas) · `src/vehiculo` (modelo-vehiculo) · `src/editor` (editor-construccion) · `src/stats` (calculo-stats) · `src/fisica` (simulacion-fisica) · `src/energia` (red-energia) · `src/entrada` (entrada-controles) · `src/manejo` (manejo-vehiculo) · `src/render` (render-escena) · `src/ui` (interfaz-informacion) · `src/mundo` (mundo-pruebas) · `src/planos` (guardado-planos) · `src/desafios` · `src/primeros-pasos` · `src/estilo` (estilo-visual) · `src/rendimiento` (presupuesto-rendimiento) · `src/logica` (logica-programable) · `src/diagnostico` (diagnostico-fallas) · `src/ensambles` (ensambles) · `tools/mcp` (servidor MCP).
+- `mecanismos` no tiene carpeta propia (D-59): su código está repartido en las carpetas de los nodos que toca (física, actuadores, acoples, uniones y reconocimiento).
 - `src/contratos/`: los contratos entre nodos, un archivo por contrato, solo tipos y validadores puros. Sus datos de ejemplo están en `src/contratos/ejemplos/` para trabajar un nodo sin los demás. Cambiar un contrato es un cambio de contrato: se pide en la entrega, no se hace en silencio.
 - Archivos comunes: `src/main.ts` (arranque y registro, un punto por nodo), `src/bucle.ts` (paso fijo de física con acumulador y dibujo interpolado), `src/estilo/tokens.css` (tokens de diseño), `index.html`, `package.json`.
 - Un nodo lee de otro solo lo que exporta; nadie modifica el grafo del vehículo fuera de `ModeloVehiculo` (`src/vehiculo/modelo.ts`).
@@ -16,7 +16,7 @@ TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vites
 - Archivos en español, en minúsculas y con guiones: `controles-tactiles.ts`.
 - Tipos e interfaces en PascalCase y en español: `GrafoVehiculo`, `HojaStats`. Funciones y variables en camelCase: `calcularHoja`.
 - Unidades en el nombre cuando no son obvias: `potenciaW`, `cargaWh`, `densidadKgM3`, `tiempoPasoMs`.
-- Ejes: X a la izquierda del vehículo, Y arriba, Z adelante. Grilla de 0,5 m (`CELDA_M`). Rotaciones en grados, en pasos de 15°.
+- Ejes: X a la izquierda del vehículo, Y arriba, Z adelante. Grilla de 0,5 m (`CELDA_M`). Rotaciones en grados: al colocar, pasos de 15°; al mover un grupo, libre de 1 a 90° (D-49).
 
 ## Reglas que no se rompen
 - **Toda cifra en pantalla lleva unidad y dice qué la sube o la baja** (tipo `Cifra` de `src/contratos/stats.ts`). Lo que no se puede calcular sale «—» con su motivo, nunca 0.

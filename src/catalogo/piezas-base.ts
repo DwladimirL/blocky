@@ -1,7 +1,8 @@
 // Catálogo del juego (nodo `catalogo-piezas`). Una pieza nueva es una fila de datos (D-10).
 import type { CatalogoPiezas, DefinicionPieza, PuntoUnion, TipoUnion } from '../contratos/catalogo';
-import { MODULO_ENGRANAJE_M, VERSION_CATALOGO } from '../contratos/catalogo';
+import { MODULO_ENGRANAJE_M, periodoPenduloS, VERSION_CATALOGO } from '../contratos/catalogo';
 import { PIEZA_MOTOR_CILINDROS } from './motor/pieza';
+import { RANGOS_MOTOR } from './motor/rangos';
 import { PIEZAS_TRANSMISION } from './transmision/piezas';
 
 const AMBAS: TipoUnion[] = ['fija', 'bisagra'];
@@ -368,7 +369,75 @@ const leva: DefinicionPieza = {
 };
 
 /** Las piezas de armar (BL-MEC), en el orden en que entran a `CATALOGO_BASE`. */
-export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), engranaje(16, 80), engranaje(24, 120), engranaje(40, 200), polea, cremallera, leva];
+// — Escape (F6, D-50, D-64): un engranaje de 8 que además regula su eje con una rueda de escape y su péndulo. —
+
+/** El escape de fábrica: péndulo de 0,994 m (período 2,000 s con g = 9,81 m/s²) y rueda de 30 dientes: su eje da una vuelta por minuto, como un segundero. */
+const ESCAPE_DE_FABRICA = { largoPenduloM: 0.994, dientes: 30 };
+/** El par que sostiene el escape, en N·m: con más carga en el tren, el reloj se para (no se rompe). */
+const PAR_ESCAPE_NM = 20;
+
+/**
+ * Escape: un engranaje de 8 dientes (engrana con los de BL-MEC con Unir → Engranaje) con su rueda de escape y su péndulo. Su eje avanza un diente de la rueda de
+ * escape por cada período del péndulo y arrastra al tren. El largo del péndulo y los dientes se ajustan por pieza (`PiezaColocada.escape`).
+ */
+const escape: DefinicionPieza = (() => {
+  const base = engranaje(8, PAR_ESCAPE_NM);
+  const periodoS = Math.round(periodoPenduloS(ESCAPE_DE_FABRICA.largoPenduloM) * 1000) / 1000;
+  return {
+    ...base,
+    id: 'escape',
+    nombre: 'Escape',
+    descripcion:
+      'Rueda de escape con péndulo y un engranaje de 8: su eje avanza un diente por cada ida y vuelta del péndulo y mueve a los engranajes que toque (Unir → Engranaje). ' +
+      'Ponlo en un agujero para que gire. Péndulo más largo: va más lento; más dientes en la rueda: su eje tarda más en dar la vuelta. Con más carga de la que sostiene, se para.',
+    // El engranaje de acero más la lenteja del péndulo, de 1 kg.
+    masa: { modo: 'fija', kg: Math.round(((base.masa as { kg: number }).kg + 1) * 100) / 100 },
+    stats: [
+      { clave: 'periodo', nombre: 'Período del péndulo', valor: periodoS, unidad: 's' },
+      { clave: 'dientesEscape', nombre: 'Dientes de la rueda de escape', valor: ESCAPE_DE_FABRICA.dientes, unidad: 'dientes' },
+      { clave: 'parMax', nombre: 'Par que sostiene', valor: PAR_ESCAPE_NM, unidad: 'N·m' },
+    ],
+    acople: { clase: 'engranaje', dientes: 8, parMaxNm: PAR_ESCAPE_NM, escape: { ...ESCAPE_DE_FABRICA } },
+  };
+})();
+
+// — Motor armado a mano (F6 tanda 3, D-63): el cilindro de combustión. Pistón, biela y manivela se arman con piezas comunes y «Unir» (D-52). —
+
+/** Alto y radio exterior del cilindro, en m: una camisa de 0,16 m con pared alrededor del diámetro más grande (120 mm). */
+const ALTO_CILINDRO_M = 0.16;
+const RADIO_CILINDRO_M = 0.07;
+
+const cilindroCombustion: DefinicionPieza = {
+  id: 'cilindro-combustion',
+  nombre: 'Cilindro de combustión',
+  descripcion:
+    'Cilindro donde se quema la mezcla y empuja al pistón. Pon un pistón encima con Unir → Corredera a lo largo del cilindro, únelo con una biela a una manivela que gire en la bancada, ' +
+    'y el juego lo reconoce como motor: la carrera la da la manivela y la biela la que armaste. Más diámetro da más cilindrada, más par y más consumo. Gasta combustible de un tanque cableado.',
+  categoria: 'cilindro',
+  masa: { modo: 'fija', kg: 3 },
+  collider: { tipo: 'cilindro', radio: RADIO_CILINDRO_M, alto: ALTO_CILINDRO_M, eje: 'y' },
+  puntosUnion: [
+    // Arriba, la boca: ahí va la corredera del pistón (a lo largo de +Y de la pieza).
+    { id: 'piston', posicion: [0, ALTO_CILINDRO_M / 2, 0], normal: [0, 1, 0], tipos: ['corredera'] },
+    { id: 'base', posicion: [0, -ALTO_CILINDRO_M / 2, 0], normal: [0, -1, 0], tipos: ['fija'] },
+    { id: 'x+', posicion: [RADIO_CILINDRO_M, 0, 0], normal: [1, 0, 0], tipos: ['fija'] },
+    { id: 'x-', posicion: [-RADIO_CILINDRO_M, 0, 0], normal: [-1, 0, 0], tipos: ['fija'] },
+    { id: 'z+', posicion: [0, 0, RADIO_CILINDRO_M], normal: [0, 0, 1], tipos: ['fija'] },
+    { id: 'z-', posicion: [0, 0, -RADIO_CILINDRO_M], normal: [0, 0, -1], tipos: ['fija'] },
+  ],
+  stats: [
+    { clave: 'diametro', nombre: 'Diámetro', valor: 80, unidad: 'mm' },
+    { clave: 'compresion', nombre: 'Compresión', valor: 10, unidad: ':1' },
+    { clave: 'avance', nombre: 'Avance de encendido', valor: 15, unidad: '°' },
+  ],
+  energia: { produccionW: 0, consumoW: 0, capacidadWh: 0 },
+  accion: 'ninguna',
+  material: 'aluminio',
+  materialesPermitidos: ['aluminio', 'acero'],
+  cilindro: { diametroMm: 80, rangoDiametroMm: [...RANGOS_MOTOR.diametroMm], puntoPiston: 'piston', ejeLocal: 'y' },
+};
+
+export const PIEZAS_MEC: DefinicionPieza[] = [viga, varilla, engranaje(8, 40), engranaje(16, 80), engranaje(24, 120), engranaje(40, 200), polea, cremallera, leva, escape, cilindroCombustion];
 
 export const CATALOGO_BASE: CatalogoPiezas = {
   version: VERSION_CATALOGO,

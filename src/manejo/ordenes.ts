@@ -8,7 +8,8 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { configuracionDeActuador } from '../stats/mecanismo';
 import type { MandoActuadores } from './actuadores';
 
-const MOTRICES = new Set(['motor', 'motor-cilindros', 'propulsor']);
+// F6 (D-63): el cilindro armado a mano, con su control de acelerar, también mueve el vehículo.
+const MOTRICES = new Set(['motor', 'motor-cilindros', 'propulsor', 'cilindro']);
 
 /** El motivo con que el banco de pruebas (D-44) no deja empezar sin la pieza que se ancla a la mesa. */
 export const MOTIVO_SIN_ANCLA_BANCO = 'Elige la pieza que se ancla a la mesa.';
@@ -23,10 +24,23 @@ export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef, escenario?:
     const a = def(p.tipo)?.actuador;
     return a !== undefined && configuracionDeActuador(p, a).grupo !== null;
   };
-  const hay = grafo.piezas.some((p) => (controladas.has(p.uid) && MOTRICES.has(def(p.tipo)?.categoria ?? '')) || conGrupo(p));
+  // F6 (D-64): un escape se mueve solo (su péndulo marca el paso): un vehículo con escape se puede probar sin motor ni control.
+  const seMueveSolo = (p: GrafoVehiculo['piezas'][number]) => def(p.tipo)?.acople?.escape !== undefined;
+  const hay = grafo.piezas.some((p) => (controladas.has(p.uid) && MOTRICES.has(def(p.tipo)?.categoria ?? '')) || conGrupo(p) || seMueveSolo(p));
   if (!hay) return { ok: false, motivo: 'Este vehículo no tiene motor ni control.' };
   if (escenario?.banco && !(grafo.anclaBanco !== undefined && grafo.piezas.some((p) => p.uid === grafo.anclaBanco))) return { ok: false, motivo: MOTIVO_SIN_ANCLA_BANCO };
   return { ok: true };
+}
+
+/** Las categorías que el joystick y el freno mandan (acelerar, girar, frenar, empujar). */
+const MANDADAS_POR_JOYSTICK = new Set(['motor', 'motor-cilindros', 'cilindro', 'propulsor', 'rueda', 'rueda-tren']);
+
+/**
+ * ¿Hay algo que el joystick o el freno muevan? Un mecanismo sin ruedas ni motores (una biela con su bisagra con motor) solo se manda con los botones
+ * de grupo: en el banco (D-44, `Distribucion.md` D8) el joystick y el freno se esconden. Un carro anclado al banco sí los usa (acelera sus ruedas en el aire).
+ */
+export function usaJoystick(grafo: GrafoVehiculo, def: BuscarDef): boolean {
+  return grafo.piezas.some((p) => MANDADAS_POR_JOYSTICK.has(def(p.tipo)?.categoria ?? ''));
 }
 
 /** El perfil de entrada del vehículo al probarlo: con un propulsor, `cohete` (segundo joystick y teclas de vuelo); si no, `tierra`. */
@@ -36,7 +50,7 @@ export function tipoVehiculoDe(grafo: GrafoVehiculo, def: BuscarDef): TipoVehicu
 
 /** Controles que el editor asigna por defecto al colocar una pieza de esta categoría. */
 export function controlesPorDefecto(categoria: string): AccionControl[] {
-  if (categoria === 'motor' || categoria === 'motor-cilindros') return ['acelerar'];
+  if (categoria === 'motor' || categoria === 'motor-cilindros' || categoria === 'cilindro') return ['acelerar'];
   if (categoria === 'rueda' || categoria === 'rueda-tren') return ['acelerar', 'girar', 'frenar'];
   if (categoria === 'propulsor') return ['empujar', 'cabeceo', 'guinada'];
   return [];
@@ -61,7 +75,8 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
     const consumo = d.energia.consumoW;
     switch (c.accion) {
       case 'acelerar': {
-        const i = ejes.acelerar * signo;
+        // F6: la barra «Acelerador» del banco se suma a W y S (y al joystick).
+        const i = limitar(ejes.acelerar + ejes.aceleradorBanco) * signo;
         // Girar como tanque también pide energía al motor (las ruedas de cada lado giran al revés).
         const pide = Math.max(Math.abs(i), girarComoTanque ? 0.6 * Math.abs(ejes.girar) : 0);
         ordenes.push({ pieza: c.pieza, tipo: 'acelerar', intensidad: i, demandaW: consumo * pide });

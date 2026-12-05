@@ -38,6 +38,7 @@ import {
   Vector2,
   Vector3,
   Box3,
+  Sphere,
   WebGLRenderer,
   type BufferGeometry as Geo,
   type Material,
@@ -47,7 +48,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { agujerosLocales } from '../vehiculo/agujeros';
 import { esParametrica, geometriaForma, medidasForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
-import { CamaraSeguimiento, factorAlejar } from './camara-seguimiento';
+import { bordeHueco, signoHueco } from './hueco-faltante';
+import { CAMARA, CamaraSeguimiento, factorAlejar } from './camara-seguimiento';
 import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCamaras, piezasQueEnvuelven, textoCamaraActiva, type CamaraVehiculo } from './camaras';
 import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, EVENTO_VEHICULO_EN_MANEJO, gruposUsados, posesDeReposo, type DetalleCamaraActiva, type DetalleResaltar, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
@@ -66,7 +68,13 @@ import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../ui/diagnostico-html';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
+import { MotorCorte, OPACIDAD_CARCASA, type EstadoCorte } from './motor-corte';
+import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
+
+/** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
+export const FRACCION_ENCUADRE_BANCO = 0.55;
+const DIRECCION_ENCUADRE_BANCO = new Vector3(-0.55, 0.45, 0.7).normalize();
 
 function token(nombre: string, porDefecto: string): string {
   if (typeof document === 'undefined') return porDefecto;
@@ -160,6 +168,11 @@ export class Escena {
   /** Puntos de control, marcas de arista y el hueco elegido de la herramienta de esculpir. */
   private controles = new Group();
   private mundo = new Group();
+  /**
+   * Lo del banco que no es el suelo (la mesa y su caja): solo se ve al probar. En el taller el vehículo se arma sobre el suelo (y = 0)
+   * y la mesa del banco (0,8 m) lo tapaba (BL-F6-VIVO hallazgo 5): en el taller no se dibuja.
+   */
+  private obstaculosMundo = new Group();
   private rejilla: GridHelper;
   private raycaster = new Raycaster();
   private planoSuelo = new Plane(new Vector3(0, 1, 0), 0);
@@ -171,6 +184,11 @@ export class Escena {
   private camaraActiva = 0;
   private manejoGrafo: { grafo: GrafoVehiculo; def: BuscarDef } | null = null;
   private piezasManejo = new Map<Uid, { malla: Mesh; contorno: LineSegments; grupo: Group }>();
+  /** F6: el motor dibujado en corte en el banco, por uid del motor (solo en la prueba del banco). */
+  private cortes = new Map<Uid, MotorCorte>();
+  /** F6 (D-35): los motores que detonan, para pintarlos aunque el diagnóstico no los marque (leve = amarillo, fuerte = rojo con «!»). */
+  private detonan = new Map<Uid, 'leve' | 'fuerte'>();
+  private firmaDetonan = '';
   private resaltadas = new Map<Uid, 'amarillo' | 'rojo'>();
   /** Lo que el diagnóstico marca (D-35, D-45), por uid: lo pintan el taller (estimado) y la prueba (en vivo). */
   private marcasDiag = new Map<Uid, MarcaPieza>();
@@ -209,6 +227,9 @@ export class Escena {
       // Diagnóstico (D-35): `--diag-cerca` y `--diag-pasado` llegan con la tanda 4 (BL-T4-INTERFAZ); mientras, sus alias más cercanos del diseño.
       diagCerca: new Color(token('--diag-cerca', token('--accent-edge', '#b78700'))),
       diagPasado: new Color(token('--diag-pasado', token('--worse', '#b3261e'))),
+      // F6 (BibliotecaEnsambles.md EM4): el hueco «?» de una pieza faltante.
+      huecoRelleno: new Color(token('--warn-tint', '#fcefc6')),
+      huecoBorde: new Color(token('--warn', '#7d5300')),
     };
     this.scene.background = new Color('#a9cde6');
     this.cielo = new Cielo(this.scene.background);
@@ -321,13 +342,17 @@ export class Escena {
 
   construirMundo(esc: EscenarioMundo): void {
     this.mundo.clear();
+    this.obstaculosMundo = new Group();
+    this.obstaculosMundo.visible = this.modo === 'manejo';
+    this.mundo.add(this.obstaculosMundo);
     for (const e of esc.geometria) {
       const color = e.tipo === 'suelo' ? this.colores.suelo! : this.colores.rampa!;
       const m = new Mesh(new BoxGeometry(...e.medidas), new MeshToonMaterial({ color }));
       m.position.set(...e.posicion);
       m.quaternion.copy(cuaternionDe(e.rotacion));
-      this.mundo.add(m);
-      if (e.tipo !== 'suelo') this.mundo.add(this.contorno(m));
+      if (e.tipo === 'suelo') this.mundo.add(m);
+      else if (esc.banco) this.obstaculosMundo.add(m, this.contorno(m));
+      else this.mundo.add(m, this.contorno(m));
     }
     // Marcas cada 10 m para que se note la velocidad.
     const lineas = new GridHelper(400, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
@@ -357,7 +382,9 @@ export class Escena {
 
   private mallaPieza(p: PiezaColocada, def: DefinicionPieza | undefined, marcas: Marcas): Mesh {
     let color = this.colorDe(def).clone();
-    if (!def || marcas.faltantes?.includes(p.uid)) color = new Color('#ff00aa');
+    const faltante = !def || (marcas.faltantes?.includes(p.uid) ?? false);
+    // Una pieza que ya no existe es un hueco «?» del mismo tamaño (EM4): relleno `warn-tint`, borde `warn` discontinuo.
+    if (faltante) color = this.colores.huecoRelleno!.clone();
     if (marcas.sinEnergia?.includes(p.uid)) color.lerp(new Color('#7a7a7a'), 0.45);
     if (marcas.resaltada === p.uid) color.lerp(new Color('#ffffff'), 0.35);
     if (marcas.origenCable === p.uid) color.lerp(this.colores.cable!, 0.6);
@@ -383,6 +410,14 @@ export class Escena {
       if (d) m.add(d);
     }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
+    if (faltante) {
+      m.userData.hueco = true;
+      m.add(bordeHueco(m.geometry, this.colores.huecoBorde!));
+      m.geometry.computeBoundingBox();
+      const alto = m.geometry.boundingBox ? m.geometry.boundingBox.max.y - m.geometry.boundingBox.min.y : 0.5;
+      const signo = signoHueco(this.colores.huecoBorde!, alto);
+      if (signo) m.add(signo);
+    }
     return m;
   }
 
@@ -504,7 +539,8 @@ export class Escena {
       if (pose) pose.clone().multiply(matrizPieza(p)).decompose(m.position, m.quaternion, new Vector3());
       this.mallas.set(p.uid, m);
       // Las piezas soldadas se dibujan como una sola: su contorno es uno para todo el grupo.
-      if (enSoldadura.has(p.uid)) this.grupoTaller.add(m);
+      // El hueco de una pieza faltante ya trae su borde discontinuo.
+      if (enSoldadura.has(p.uid) || m.userData.hueco) this.grupoTaller.add(m);
       else this.grupoTaller.add(m, this.contorno(m));
     }
     for (const uids of soldadas.values()) {
@@ -560,7 +596,7 @@ export class Escena {
       this.cables.add(linea);
     }
     // Las marcas del diagnóstico siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
-    for (const uid of this.marcasDiag.keys()) this.repintar(uid);
+    for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys()])) this.repintar(uid);
     this.colocarFlechaFrente(grafo, def);
   }
 
@@ -573,6 +609,22 @@ export class Escena {
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
     this.fantasma.add(m, this.contorno(m));
+  }
+
+  /**
+   * Varias piezas como un solo fantasma (montar un ensamble, F6): verde si encaja, rojo si no. Una pieza sin definición (faltante) va como
+   * hueco de una celda. `null` lo quita.
+   */
+  mostrarFantasmaGrupo(piezas: readonly PiezaColocada[] | null, def: BuscarDef, valida: boolean): void {
+    this.vaciar(this.fantasma);
+    if (!piezas) return;
+    const color = valida ? this.colores.valido! : this.colores.invalido!;
+    for (const p of piezas) {
+      const m = new Mesh(geometriaPieza(def(p.tipo), p), new MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      m.position.set(...p.posicion);
+      m.quaternion.copy(cuaternionDe(p.rotacion));
+      this.fantasma.add(m, this.contorno(m));
+    }
   }
 
   /** Puntitos en los puntos de unión libres; el elegido, más grande. */
@@ -906,6 +958,7 @@ export class Escena {
     this.verVistaLibre();
     this.viaje = null;
     this.modo = 'manejo';
+    this.obstaculosMundo.visible = true;
     this.flechaFrente.visible = false;
     this.rejillaVista.visible = false;
     this.grupoTaller.visible = false;
@@ -917,6 +970,7 @@ export class Escena {
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
+    this.quitarCortes();
     // Al reaparecer (R) las mallas se arman de nuevo: el resaltado que seguía pedido se vuelve a pintar.
     const pedido = yaEnManejo ? [...this.resaltadas].map(([uid, nivel]) => ({ uid, nivel })) : [];
     this.resaltadas.clear();
@@ -937,9 +991,10 @@ export class Escena {
     }
     this.seguimiento.reiniciar(tienePropulsor(grafo, def));
     this.camaraManejo.position.copy(this.seguimiento.posicion);
+    this.bancoListo = false;
     // Cámaras (D-42): la de persecución y cada pieza cámara. Al reaparecer (R) se conserva la que se estaba usando; al entrar de nuevo se empieza en la de persecución.
     this.resaltarManejo(pedido);
-    for (const uid of this.marcasDiag.keys()) this.repintar(uid);
+    for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys()])) this.repintar(uid);
     this.manejoGrafo = { grafo, def };
     this.camaras = listaDeCamaras(grafo, def);
     if (!yaEnManejo || this.camaraActiva >= this.camaras.length) this.camaraActiva = 0;
@@ -1040,6 +1095,77 @@ export class Escena {
     for (const uid of new Set([...antes.keys(), ...nuevo.keys()])) this.repintar(uid);
   }
 
+  /**
+   * F6 (BL-T6-BANCO): dibuja un motor de cilindros en corte dentro de su pieza (solo en la prueba; el banco lo pide). La carcasa queda casi transparente con su contorno.
+   * `null` lo quita y devuelve la carcasa. Llamar otra vez con la misma pieza no rearma nada.
+   */
+  mostrarMotorCorte(uid: Uid, config: ConfiguracionMotorCilindros | null): void {
+    const pieza = this.piezasManejo.get(uid);
+    const previo = this.cortes.get(uid);
+    if (!config || !pieza) {
+      if (previo) {
+        previo.liberar();
+        this.cortes.delete(uid);
+      }
+      if (pieza) this.carcasa(pieza.malla, false);
+      return;
+    }
+    if (previo) return;
+    const corte = new MotorCorte(config, {
+      piston: new Color(token('--piece-structure', '#d8cfc0')),
+      biela: new Color(token('--piece-mechanism', '#5b4fc4')),
+      ciguenal: new Color(token('--piece-wheel', '#3a4046')),
+      munon: new Color(token('--accent', '#f2b705')),
+      chispa: new Color(token('--accent', '#f2b705')),
+      detonaLeve: this.colores.diagCerca!,
+      detonaFuerte: this.colores.diagPasado!,
+    });
+    pieza.malla.add(corte.grupo);
+    this.carcasa(pieza.malla, true);
+    this.cortes.set(uid, corte);
+  }
+
+  /** Mueve el motor en corte de esa pieza (ángulo, sección, cilindro elegido y detonación). */
+  moverMotorCorte(uid: Uid, e: EstadoCorte): void {
+    this.cortes.get(uid)?.actualizar(e);
+  }
+
+  /** ¿Hay un motor en corte en esta pieza? (pruebas y depuración). */
+  tieneMotorCorte(uid: Uid): boolean {
+    return this.cortes.has(uid);
+  }
+
+  private carcasa(malla: Mesh, abierta: boolean): void {
+    const mat = malla.material as MeshToonMaterial;
+    mat.transparent = abierta;
+    mat.opacity = abierta ? OPACIDAD_CARCASA : 1;
+    mat.depthWrite = !abierta;
+    mat.needsUpdate = true;
+  }
+
+  private quitarCortes(): void {
+    for (const c of this.cortes.values()) c.liberar();
+    this.cortes.clear();
+  }
+
+  /**
+   * F6 (D-35, `PanelMotor.md` 6): los motores que detonan se pintan en amarillo (leve) o en rojo con la insignia «!» (fuerte), en el taller y en la prueba.
+   * Una marca del diagnóstico en la misma pieza manda sobre esta. Solo repinta lo que cambia.
+   */
+  marcarDetonacion(motores: ReadonlyMap<Uid, 'leve' | 'fuerte'>): void {
+    const firma = [...motores].map(([u, n]) => `${u}:${n}`).sort().join(',');
+    if (firma === this.firmaDetonan) return;
+    const antes = this.detonan;
+    this.detonan = new Map(motores);
+    this.firmaDetonan = firma;
+    for (const uid of new Set([...antes.keys(), ...motores.keys()])) this.repintar(uid);
+  }
+
+  /** Los motores marcados por detonación (pruebas). */
+  get motoresQueDetonan(): ReadonlyMap<Uid, 'leve' | 'fuerte'> {
+    return this.detonan;
+  }
+
   /** Las marcas puestas ahora, por uid (para las pruebas y la depuración). */
   get marcasDeDiagnostico(): ReadonlyMap<Uid, MarcaPieza> {
     return this.marcasDiag;
@@ -1081,7 +1207,8 @@ export class Escena {
     const base = malla.userData.colorBase as Color | undefined;
     if (!base) return;
     const mat = malla.material as MeshToonMaterial;
-    const marca = this.marcasDiag.get(uid);
+    const det = this.detonan.get(uid);
+    const marca = this.marcasDiag.get(uid) ?? (det ? { uid, nivel: det === 'fuerte' ? ('rojo' as const) : ('amarillo' as const), uso: null, causante: det === 'fuerte' } : undefined);
     const aviso = this.modo === 'manejo' ? this.resaltadas.get(uid) : undefined;
     if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
     else if (aviso) mat.color.copy(base).lerp(aviso === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
@@ -1125,8 +1252,45 @@ export class Escena {
       this.camaraManejo.quaternion.copy(e.rotacion);
       return;
     }
+    if (this.manejoGrafo?.grafo.anclaBanco && this.encuadrarBanco(dt, alinear)) return;
     this.camaraManejo.position.copy(this.seguimiento.posicion);
     this.camaraManejo.lookAt(this.seguimiento.mira);
+  }
+
+  private readonly esferaBanco = new Sphere();
+  private readonly miraBanco = new Vector3();
+  private readonly posBanco = new Vector3();
+  private bancoListo = false;
+
+  /**
+   * BL-T6-CIERRE (BL-F6-VIVO hallazgo 5, criterio 6): en el banco el vehículo no anda y la cámara de persecución (6,5 m atrás) dejaba el motor en ≈ 30 × 50 px.
+   * Encuadra lo que el banco enseña: el motor en corte si hay uno (el pistón, la biela y la chispa se distinguen), si no el vehículo entero, para que ocupe
+   * `FRACCION_ENCUADRE_BANCO` del alto libre. Mira en tres cuartos desde adelante y arriba. Devuelve false si no hay nada que encuadrar.
+   */
+  private encuadrarBanco(dt: number, alinear: boolean): boolean {
+    const corte = this.cortes.keys().next();
+    const objeto = corte.done ? this.grupoManejo : this.piezasManejo.get(corte.value)?.malla;
+    if (!objeto) return false;
+    const caja = this.cajaVehiculo.setFromObject(objeto);
+    if (caja.isEmpty()) return false;
+    caja.getBoundingSphere(this.esferaBanco);
+    const libre = this.libreVisible();
+    const medioFov = (this.camaraManejo.fov * Math.PI) / 360;
+    const radio = Math.max(this.esferaBanco.radius, 0.2);
+    // Que quepa a lo alto (la fracción del alto libre) y a lo ancho (70 % del ancho, para el teléfono vertical).
+    const tanV = Math.tan(medioFov);
+    const aspecto = this.camaraManejo.aspect || 1;
+    const dist = Math.max(radio / tanV / Math.max(0.2, FRACCION_ENCUADRE_BANCO * libre.fraccionAlto), radio / (tanV * aspecto * 0.7));
+    this.posBanco.copy(this.esferaBanco.center).addScaledVector(DIRECCION_ENCUADRE_BANCO, dist);
+    this.posBanco.y = Math.max(this.posBanco.y, CAMARA.alturaMinimaM);
+    const primera = !this.bancoListo || alinear;
+    const k = primera ? 1 : 1 - Math.exp(-Math.max(dt, 1 / 60) * 6);
+    if (primera) this.miraBanco.copy(this.esferaBanco.center);
+    else this.miraBanco.lerp(this.esferaBanco.center, k);
+    this.camaraManejo.position.lerp(this.posBanco, k);
+    this.camaraManejo.lookAt(this.miraBanco);
+    this.bancoListo = true;
+    return true;
   }
 
   private readonly cajaVehiculo = new Box3();
@@ -1167,6 +1331,8 @@ export class Escena {
 
   salirManejo(): void {
     this.modo = 'taller';
+    this.obstaculosMundo.visible = false;
+    this.quitarCortes();
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();

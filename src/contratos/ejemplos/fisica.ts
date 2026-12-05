@@ -1,4 +1,5 @@
 // Datos de ejemplo de `EstadoFisico` y `Telemetria`: un cuerpo quieto en el origen.
+import { periodoPenduloS, potenciaDeParKW } from '../catalogo';
 import type { EstadoFisico, Telemetria } from '../fisica';
 
 export const ESTADO_FISICO_EJEMPLO: EstadoFisico = {
@@ -22,4 +23,25 @@ export const TELEMETRIA_BANCO_EJEMPLO: Telemetria = {
   ...TELEMETRIA_EJEMPLO,
   velocidadKmh: 0,
   ejesBanco: [{ uid: 'm1', rpm: 1000, parNm: 60, potenciaKW: (60 * 1000 * 2 * Math.PI) / 60 / 1000 }],
+};
+
+/**
+ * Telemetría del banco con dinamómetro (F6): el motor de cilindros `mc1` frenado con 150 N·m a 4150 rpm, con dos puntos ya medidos de su curva,
+ * y el escape `x1` de 0,994 m que avanzó 15 dientes (≈ 30 s de prueba).
+ */
+export const TELEMETRIA_DINAMOMETRO_EJEMPLO: Telemetria = {
+  ...TELEMETRIA_BANCO_EJEMPLO,
+  ejesBanco: [{ uid: 'mc1', rpm: 4150, parNm: 150, potenciaKW: potenciaDeParKW(150, 4150) }],
+  escapesBanco: [{ uid: 'x1', periodoS: periodoPenduloS(0.994), dientesAvanzados: 15 }],
+  dinamometro: {
+    uid: 'mc1',
+    cargaNm: 150,
+    rpm: 4150,
+    parNm: 150,
+    potenciaKW: potenciaDeParKW(150, 4150),
+    curvaMedida: [
+      { rpm: 800, parNm: 132.5, potenciaKW: potenciaDeParKW(132.5, 800) },
+      { rpm: 4150, parNm: 176.6, potenciaKW: potenciaDeParKW(176.6, 4150) },
+    ],
+  },
 };

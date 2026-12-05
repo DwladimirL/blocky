@@ -1,5 +1,5 @@
 // Contrato del nodo `modelo-vehiculo` (MAPA.md, D-10): el grafo del vehículo y su JSON versionado.
-import type { ConfiguracionMotorCilindros, IdMaterial, RangosRueda, TipoUnion } from './catalogo';
+import type { ConfiguracionMotorCilindros, EscapePieza, IdMaterial, MecanicaMotor, RangosRueda, TipoUnion } from './catalogo';
 import { IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { LogicaVehiculo } from './logica';
@@ -86,7 +86,7 @@ export interface PiezaColocada {
   tipo: string;
   /** Centro de la pieza en el marco del vehículo, en m. */
   posicion: Vec3;
-  /** Rotación en grados, ángulos de Euler XYZ, en pasos de 15° (D-21, angle snapping). */
+  /** Rotación en grados, ángulos de Euler XYZ: al colocar, pasos de 15° (D-21, angle snapping); al mover un grupo, libre de 1 a 90° (D-49). */
   rotacion: Vec3;
   /** true si está en la grilla; false si se colocó libre (free placement). */
   enGrilla: boolean;
@@ -111,6 +111,11 @@ export interface PiezaColocada {
    * Si falta, `nombrePieza` da uno estable por defecto: `<nombre del tipo> <n>`. Un nombre repetido o vacío se descarta al leer el plano.
    */
   nombre?: string;
+  /**
+   * Solo piezas con `acople.escape` (F6, D-40, D-33: campo añadido, opcional): el escape ajustado de esta pieza (largo del péndulo en m y dientes de la rueda de escape).
+   * Si falta, el de su definición. Fuera de `RANGOS_ESCAPE`, la física lo recorta y avisa; mal armado, se descarta al leer el plano.
+   */
+  escape?: EscapePieza;
 }
 
 export interface ExtremoUnion {
@@ -196,7 +201,7 @@ export type ResultadoLectura =
       /** Piezas cuya forma esculpida venía rota (puntos que no son números, huecos sin medidas…): se abren sin esculpir. */
       esculpidosDescartados?: Uid[];
       /**
-       * Piezas cuyo material, motor, actuador, medida de rueda o nombre venían mal armados (el nombre, también si estaba vacío o repetido: gana la primera pieza): se abren sin ese campo.
+       * Piezas cuyo material, motor (o solo su `mecanica`, F6), escape, actuador, medida de rueda o nombre venían mal armados (el nombre, también si estaba vacío o repetido: gana la primera pieza): se abren sin ese campo.
        * Si la lógica venía mal armada y se descartó entera, la lista lleva además `UID_LOGICA_DESCARTADA` (no es el uid de ninguna pieza).
        */
       camposDescartados?: Uid[];
@@ -269,12 +274,36 @@ const esNumeroEn = (n: unknown, min: number, max: number): n is number => typeof
 /** Tope de cilindros que acepta un archivo (el rango del catálogo es 1–12; aquí solo se corta lo absurdo). */
 const MAX_CILINDROS_ARCHIVO = 16;
 
-/** ¿Es la configuración de un motor de cilindros bien armada? Valida la forma del dato (números finitos y acotados), no los rangos del catálogo. */
+/**
+ * ¿Es la mecánica de un motor bien armada? (F6). Valida la forma del dato: los cuatro números finitos y dentro de un tope amplio que solo corta lo absurdo
+ * (biela de 1 a 1000 mm, compresión de 1 a 30, λ de 0,1 a 5, avance de −90° a 90°). Fuera de `RANGOS_MECANICA` no es mal armada: el cálculo la recorta y avisa.
+ */
+export function mecanicaBienFormada(x: unknown): x is MecanicaMotor {
+  if (!x || typeof x !== 'object') return false;
+  const m = x as Partial<MecanicaMotor>;
+  return esNumeroEn(m.largoBielaMm, 1, 1000) && esNumeroEn(m.compresion, 1, 30) && esNumeroEn(m.mezcla, 0.1, 5) && esNumeroEn(m.avanceGrados, -90, 90);
+}
+
+/** Tope del largo del péndulo y de los dientes que acepta un archivo (el rango de juego es `RANGOS_ESCAPE`, que la física recorta con aviso). */
+const MAX_PENDULO_ARCHIVO_M = 100;
+const MAX_DIENTES_ARCHIVO = 1000;
+
+/** ¿Es el escape de una pieza bien armado? (F6, D-40). Largo positivo y finito (hasta 100 m) y dientes enteros de 1 a 1000; con `rangos` comprueba además que queden dentro. */
+export function escapeBienFormado(x: unknown, rangos?: { largoPenduloM: [number, number]; dientes: [number, number] }): x is EscapePieza {
+  if (!x || typeof x !== 'object') return false;
+  const e = x as Partial<EscapePieza>;
+  const largo = rangos?.largoPenduloM ?? [Number.MIN_VALUE, MAX_PENDULO_ARCHIVO_M];
+  const dientes = rangos?.dientes ?? [1, MAX_DIENTES_ARCHIVO];
+  return esNumeroEn(e.largoPenduloM, largo[0], largo[1]) && Number.isInteger(e.dientes) && esNumeroEn(e.dientes, dientes[0], dientes[1]);
+}
+
+/** ¿Es la configuración de un motor de cilindros bien armada? Valida la forma del dato (números finitos y acotados), no los rangos del catálogo. Con `mecanica` (F6), también ella. */
 export function motorBienFormado(x: unknown): x is ConfiguracionMotorCilindros {
   if (!x || typeof x !== 'object') return false;
   const m = x as Partial<ConfiguracionMotorCilindros>;
   if (!Array.isArray(m.cilindros) || m.cilindros.length > MAX_CILINDROS_ARCHIVO) return false;
   if (m.material !== undefined && !materialBienFormado(m.material)) return false;
+  if (m.mecanica !== undefined && !mecanicaBienFormada(m.mecanica)) return false;
   return m.cilindros.every(
     (c) =>
       !!c &&

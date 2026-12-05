@@ -11,11 +11,13 @@
 // que pasan por ella bajan en la misma proporción hasta lo que aguanta: el motor «se ahoga». Nada se rompe (D-17).
 import { admiteMaterial, capacidadDePieza } from '../catalogo/materiales';
 import { salidaMotor, calcularMotorCilindros } from '../catalogo/motor/calculo';
+import { parACurvaNm } from '../catalogo/motor/mecanica';
 import type { ConfiguracionMotorCilindros, ResultadoMotorCilindros } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { escalaDe } from '../vehiculo/geometria';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 
 export type ModoMotor = 'implicito' | 'directo' | 'transmision' | 'sin-camino';
 
@@ -35,6 +37,8 @@ export interface MotorTren {
   resultado: ResultadoMotorCilindros;
   modo: ModoMotor;
   ramas: RamaTren[];
+  /** F6 (D-47, D-63): true si es un motor armado a mano (cilindro + biela-manivela); su uid es el del primer cilindro y su salida, el cigüeñal. */
+  armado?: boolean;
 }
 
 export interface PlanTren {
@@ -64,7 +68,7 @@ export interface EntradaTren {
 export interface SalidaMotorTren {
   uid: Uid;
   modo: ModoMotor;
-  /** Par que da el motor en su cigüeñal tras el acelerador, el combustible y la curva de potencia, en N·m. */
+  /** Par que da el motor en su cigüeñal tras el acelerador, el combustible y su curva a las rpm que lleva, en N·m. */
   parMotorNm: number;
   /** De 0 a 1: cuánto del par se deja pasar por lo que aguantan las piezas del camino. */
   fraccionPermitida: number;
@@ -124,33 +128,45 @@ function adyacencia(grafo: GrafoVehiculo): Map<Uid, Vecino[]> {
  * `configs` da la configuración de cada motor por uid; si falta, la de la pieza (`motor`) y luego la de su definición.
  */
 export function planTren(grafo: GrafoVehiculo, def: BuscarDef, configs: Record<Uid, ConfiguracionMotorCilindros> = {}): PlanTren {
-  const motoresPieza = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor-cilindros');
-  const resultadoDe = (uid: Uid): ResultadoMotorCilindros => {
-    const p = grafo.piezas.find((x) => x.uid === uid)!;
-    return calcularMotorCilindros(configs[uid] ?? p.motor ?? def(p.tipo)?.motorCilindros ?? { cilindros: [] });
-  };
+  // Cada fuente de par: un motor de cilindros (pieza) o un motor armado a mano (D-47: el vehículo cuenta con sus cifras, las de `calcularMotorCilindros`).
+  interface Fuente {
+    uid: Uid;
+    /** Las piezas por donde sale el par (el motor mismo, o el cigüeñal del armado). */
+    salidas: Uid[];
+    resultado: ResultadoMotorCilindros;
+    armado: boolean;
+  }
+  const fuentes: Fuente[] = grafo.piezas
+    .filter((p) => def(p.tipo)?.categoria === 'motor-cilindros')
+    .map((p) => ({ uid: p.uid, salidas: [p.uid], resultado: calcularMotorCilindros(configs[p.uid] ?? p.motor ?? def(p.tipo)?.motorCilindros ?? { cilindros: [] }), armado: false }));
+  for (const m of motoresArmados(grafo, def)) {
+    const uid = m.cilindros[0]?.cilindro;
+    if (!uid || m.ciguenal.length === 0) continue;
+    fuentes.push({ uid, salidas: [...m.ciguenal], resultado: calcularMotorCilindros(m.configuracion), armado: true });
+  }
   const categoria = (uid: Uid) => def(grafo.piezas.find((x) => x.uid === uid)?.tipo ?? '')?.categoria;
   const ady = adyacencia(grafo);
 
   // ¿Mandan las uniones? Si hay una pieza de transmisión o un motor unido a una rueda, sí (D-30).
   const hayTransmision = grafo.piezas.some((p) => def(p.tipo)?.categoria === 'transmision');
-  const motorUnidoARueda = motoresPieza.some((m) => (ady.get(m.uid) ?? []).some((v) => categoria(v.otro) === 'rueda'));
+  const motorUnidoARueda = fuentes.some((m) => m.salidas.some((s) => (ady.get(s) ?? []).some((v) => categoria(v.otro) === 'rueda')));
   const explicito = hayTransmision || motorUnidoARueda;
 
   const capacidadNm = new Map<Uid, number>();
-  const motores: MotorTren[] = motoresPieza.map((m) => {
-    const resultado = resultadoDe(m.uid);
-    if (!explicito) return { uid: m.uid, resultado, modo: 'implicito' as const, ramas: [] };
+  const motores: MotorTren[] = fuentes.map((m) => {
+    const { resultado } = m;
+    const extra = m.armado ? { armado: true } : {};
+    if (!explicito) return { uid: m.uid, resultado, modo: 'implicito' as const, ramas: [], ...extra };
 
     const ramas: RamaTren[] = [];
-    const visitados = new Set<Uid>([m.uid]);
+    const visitados = new Set<Uid>(m.salidas);
     interface Nodo {
       uid: Uid;
       camino: Uid[];
       mayor: number[];
       ganancia: number;
     }
-    const cola: Nodo[] = [{ uid: m.uid, camino: [m.uid], mayor: [1], ganancia: 1 }];
+    const cola: Nodo[] = m.salidas.map((s) => ({ uid: s, camino: [s], mayor: [1], ganancia: 1 }));
     while (cola.length) {
       const n = cola.shift()!;
       for (const v of ady.get(n.uid) ?? []) {
@@ -167,9 +183,11 @@ export function planTren(grafo: GrafoVehiculo, def: BuscarDef, configs: Record<U
         }
       }
     }
+    // Un motor armado sin camino desde su cigüeñal va al montón común (su cigüeñal es rígido con la bancada fuera del banco).
+    if (m.armado && ramas.length === 0) return { uid: m.uid, resultado, modo: 'implicito' as const, ramas: [], ...extra };
     for (const r of ramas) for (const uid of r.piezas) if (!capacidadNm.has(uid)) capacidadNm.set(uid, capacidadParDePiezaNm(grafo, def, uid));
     const modo: ModoMotor = ramas.length === 0 ? 'sin-camino' : ramas.some((r) => r.piezas.length > 2) ? 'transmision' : 'directo';
-    return { uid: m.uid, resultado, modo, ramas };
+    return { uid: m.uid, resultado, modo, ramas, ...extra };
   });
   return { implicito: !explicito, motores, capacidadNm };
 }
@@ -182,7 +200,8 @@ const omegaDe = (o: EntradaTren['omegaRueda'], uid: Uid): number => {
 
 /**
  * El tren motriz de un paso: de lo que pide el acelerador y lo que dio el combustible, el par que llega a cada rueda y lo que limita.
- * El par de un motor es el de `salidaMotor` (acelerador × combustible) recortado por su curva de potencia: no más de P ÷ ω a las rpm que lleva.
+ * El par de un motor a las rpm que lleva es el de su curva a esas rpm (`parACurvaNm`, F6 criterio 3) por el acelerador y por el combustible que recibió.
+ * Sin `mecanica` la curva es la de antes de F6 (el par máximo, sin pasar de P ÷ ω), así que da lo mismo que antes; desde las rpm máximas, 0.
  */
 export function calcularTren(plan: PlanTren, entrada: EntradaTren): SalidaTren {
   const parRuedaNm = new Map<Uid, number>();
@@ -212,9 +231,9 @@ export function calcularTren(plan: PlanTren, entrada: EntradaTren): SalidaTren {
     }
     // Giro del motor: el de cada rueda por lo que multiplica el par en su camino.
     const omegaMotor = m.ramas.reduce((s, r) => s + Math.abs(omegaDe(entrada.omegaRueda, r.rueda)) * r.ganancia, 0) / m.ramas.length;
-    const s = salidaMotor(m.resultado, Math.abs(a), f);
-    const omegaTope = (m.resultado.rpmMax * 2 * Math.PI) / 60;
-    parMotor.set(m.uid, omegaMotor >= omegaTope ? 0 : Math.min(s.parNm, (s.potenciaKW * 1000) / Math.max(omegaMotor, 1)));
+    const fraccion = Math.min(1, Math.max(0, f));
+    const rpmMotor = (omegaMotor * 60) / (2 * Math.PI);
+    parMotor.set(m.uid, Math.abs(a) * fraccion * parACurvaNm(m.resultado, rpmMotor));
   }
 
   // 2. Lo que lleva cada pieza del camino, sumando los motores que pasan por ella.

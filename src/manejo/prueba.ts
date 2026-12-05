@@ -17,10 +17,13 @@ import { InterpreteLogica } from '../logica/interprete';
 import { condicionesEn } from '../mundo/escenarios';
 import type { Escena } from '../render/escena';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cifrasEstimadasHUD } from './cifras-hud';
+import { cifrasBancoHUD, cifrasEstimadasHUD, cifrasRelojHUD } from './cifras-hud';
 import { cifrasCohete } from '../stats/cohete';
 import { MandoActuadores } from './actuadores';
 import { generarOrdenes } from './ordenes';
+import { MandoBanco } from './banco-motor';
+import { calcularMotorCilindros } from '../catalogo/motor';
+import { configuracionDeMotor } from '../energia/combustible';
 
 const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'reaparicion-explosion': 'La simulación se disparó: el vehículo volvió al inicio.',
@@ -59,6 +62,13 @@ export class SesionPrueba {
   private readonly cifrasEstimadas: Cifra[];
   /** true si el vehículo tiene propulsor: el HUD muestra altitud y las cifras del cohete en vez de las del carro. */
   readonly esCohete: boolean;
+  /**
+   * F6 (BL-T6-BANCO): el mando del banco para el motor de cilindros anclado solo (vista por dentro, pausa, freno del dinamómetro). Null fuera del banco o sin ese motor.
+   * Vive en la sesión: nada se escribe en el grafo (D-11).
+   */
+  readonly banco: MandoBanco | null = null;
+  /** F6: los motores de cilindros del banco que se dibujan en corte, con su configuración. */
+  private readonly cortes: { uid: Uid; config: ConfiguracionMotorCilindros; detonacion: 'ninguna' | 'leve' | 'fuerte' }[] = [];
   /** Punto más alto del centro de masa en esta prueba, en m (medido, no estimado). */
   altitudMaxM = 0;
 
@@ -83,12 +93,39 @@ export class SesionPrueba {
     const litrosTotal = Object.values(this.litros).reduce((s, x) => s + x, 0);
     this.balanceCombustible = { consumoLh: 0, faltanteLh: 0, litros: { ...this.litros }, litrosTotal, capacidadTotalL: litrosTotal, sinCombustible: [] };
     this.conMotorCilindros = this.grafo.piezas.some((p) => esMotorCilindros(p.tipo, def));
+    if (escenario.banco) {
+      for (const m of this.sim.motoresBanco()) {
+        const p = this.grafo.piezas.find((x) => x.uid === m.uid);
+        if (!p) continue;
+        const config = configuracionDeMotor(p.tipo, def, undefined, p.uid, this.grafo);
+        const r = calcularMotorCilindros(config);
+        this.cortes.push({ uid: p.uid, config, detonacion: r.detonacion?.nivel ?? 'ninguna' });
+        if (p.uid === this.sim.uidDinamometro) this.banco = new MandoBanco(p.uid, r);
+      }
+    }
     escena.entrarManejo(this.grafo, def, (uid) => this.sim.cuerpoDe(uid));
+    this.armarCortes();
+  }
+
+  /** F6: el motor en corte de cada motor de cilindros del banco (se rearma al reaparecer, cuando la escena rehace las mallas). */
+  private armarCortes(): void {
+    // Sin motor en el banco no hay nada que dibujar (y una escena sin pantalla, la del servidor MCP, no tiene estos métodos).
+    if (this.cortes.length === 0) return;
+    for (const c of this.cortes) this.escena.mostrarMotorCorte?.(c.uid, c.config);
+    this.escena.marcarDetonacion?.(new Map(this.cortes.filter((c) => c.detonacion !== 'ninguna').map((c) => [c.uid, c.detonacion as 'leve' | 'fuerte'])));
+  }
+
+  /** F6: empieza un barrido del dinamómetro desde cero (olvida la curva medida antes). */
+  barrer(): void {
+    if (!this.banco) return;
+    this.sim.reiniciarDinamometro();
+    this.banco.fijarFreno('barrido');
   }
 
   fijarAcciones(a: AccionesEntrada): void {
     this.acciones = a;
     this.actuadores.procesar(a, this.grafo, this.def);
+    this.banco?.procesar(a);
     this.logica?.fijarAcciones(a);
     if (a.pulsados.reiniciar) {
       this.actuadores.reiniciar();
@@ -100,13 +137,17 @@ export class SesionPrueba {
       // Un vehículo de combustible vuelve con los tanques llenos: sin esto, quedarse sin gasolina no tendría salida.
       this.litros = litrosIniciales(this.grafo, this.def);
       this.altitudMaxM = 0;
+      this.pasosDesdeInicio = 0;
       this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
+      this.armarCortes();
       this.primerCuadro = true;
     }
   }
 
   avanzar(dt: number): void {
     if (!this.acciones) return;
+    this.pasosDesdeInicio++;
+    this.pasoS = dt;
     const directas = generarOrdenes(this.acciones, this.grafo, this.def, this.paso++, this.actuadores);
     // Las salidas activas de la lógica mandan sobre las acciones directas de la misma pieza (D-38); apagadas, la pieza vuelve a lo que haga el jugador.
     let ordenes = directas;
@@ -114,6 +155,11 @@ export class SesionPrueba {
       const r = this.logica.avanzar(this.telemetria, directas.ordenes, dt);
       this.estadoLogica = r.estado;
       ordenes = { paso: directas.paso, ordenes: r.ordenes, demandaTotalW: r.ordenes.reduce((suma, o) => suma + o.demandaW, 0) };
+    }
+    // F6: el freno del dinamómetro (a mano o barrido) y, en el barrido, el acelerador a fondo del motor medido.
+    if (this.banco) {
+      const consumo = this.def(this.grafo.piezas.find((p) => p.uid === this.banco!.uid)?.tipo ?? '')?.energia.consumoW ?? 0;
+      ordenes = this.banco.ordenes(ordenes, this.telemetria, dt, consumo);
     }
     const r = repartirEnergia(this.grafo, this.def, ordenes, this.carga, dt);
     this.carga = r.cargaWh;
@@ -141,6 +187,7 @@ export class SesionPrueba {
       if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
+        this.armarCortes();
         this.primerCuadro = true;
       }
     }
@@ -162,6 +209,35 @@ export class SesionPrueba {
       this.primerCuadro = false;
     }
     this.escena.fijarCielo(condicionesEn(this.escenario, this.telemetria.altitudM).colorCielo);
+    // F6: el motor por dentro, al ángulo de la física (o al de la vista lenta o la pausa en el motor medido).
+    if (this.cortes.length > 0) {
+      const motores = new Map(this.sim.motoresBanco().map((m) => [m.uid, m]));
+      for (const c of this.cortes) {
+        const m = motores.get(c.uid);
+        if (!m) continue;
+        const v = this.banco && this.banco.uid === c.uid ? this.banco.vista : null;
+        const angulo = v ? this.banco!.dibujar(m.anguloGrados, m.rpm, dt) : m.anguloGrados;
+        this.escena.moverMotorCorte?.(c.uid, { anguloGrados: angulo, seccion: v?.seccion ?? 'todo', cilindro: v?.cilindro ?? 0, detonacion: c.detonacion });
+      }
+    }
+  }
+
+  /** F6: segundos simulados desde que empezó la prueba (o desde el último reinicio). */
+  get tiempoS(): number {
+    return this.pasosDesdeInicio * this.pasoS;
+  }
+  private pasosDesdeInicio = 0;
+  private pasoS = 1 / 60;
+
+  /** F6: la configuración del motor medido del banco (para la línea de la pausa), o null. */
+  get configMotorBanco(): ConfiguracionMotorCilindros | null {
+    return this.cortes.find((c) => c.uid === this.banco?.uid)?.config ?? null;
+  }
+
+  /** F6: giro (rpm) y ángulo del cigüeñal del motor medido del banco, o null. */
+  get motorBanco(): { uid: Uid; rpm: number; anguloGrados: number } | null {
+    if (!this.banco) return null;
+    return this.sim.motoresBanco().find((m) => m.uid === this.banco!.uid) ?? null;
   }
 
   /** Lo último que publicó la lógica (sensores leídos, salidas activas, quién ganó a quién): el monitor y el HUD lo leen. null si el vehículo no tiene lógica o aún no corrió ningún paso. */
@@ -189,6 +265,17 @@ export class SesionPrueba {
    * Un cohete cambia las dos estimadas por su altitud medida, el tiempo de empuje y la altitud máxima estimada.
    */
   cifrasHUD(fps: number): Cifra[] {
+    // En el banco (D-44) el vehículo está anclado: la velocidad es 0 y frenado y giro de carro no dicen nada; se muestra lo que mide la mesa.
+    if (this.escenario.banco) {
+      return [
+        { nombre: 'Energía', valor: this.balance.cargaTotalWh, unidad: 'Wh', estimada: false, decimales: 1, queLaMueve: 'Baja mientras los motores y actuadores trabajan; sube con más capacidad de batería.' },
+        ...this.cifrasCombustible(),
+        // F6: con un escape y sin motor de cilindros, el HUD dice el reloj (Período · Avanzó · Marca); con motor, el período va al lado de lo que mide la mesa.
+        ...(this.telemetria.escapesBanco?.length && !this.conMotorCilindros ? [] : cifrasBancoHUD(this.telemetria.ejesBanco)),
+        ...(this.conMotorCilindros ? cifrasRelojHUD(this.telemetria.escapesBanco).slice(0, 1) : cifrasRelojHUD(this.telemetria.escapesBanco)),
+        { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },
+      ];
+    }
     if (this.esCohete) {
       return [
         { nombre: 'Altitud', valor: this.telemetria.altitudM, unidad: 'm', estimada: false, decimales: 0, queLaMueve: 'Sube mientras el empuje venza al peso; baja al quedarse sin energía.' },

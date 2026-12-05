@@ -30,8 +30,10 @@ import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, 
 import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
-import type { CambioConfig, CampoCilindro } from './motor';
+import type { BarraMecanica, CambioConfig, CambioMecanica, CampoCilindro } from './motor';
+import { BARRAS_MECANICA, cambiarMecanica, datosPorDentro, detonacionesDeGrafo, rangoDeBarra, tieneTanqueCableado } from './motor';
 import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, rangoDeRueda, type CampoRueda } from './rueda';
+import { cambiarAjustePieza, filasAjustePieza, filasDeAjustePieza, grafoConPieza, tipoDeAjustePieza, type CampoAjustePieza } from './ajuste-pieza';
 import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMaterial, filasDeMotor, fijarNumeroDeCilindros, grafoConMaterial, grafoConMotor, opcionesDeMaterial, puedeElegirMaterial, tipoDeAjuste } from './motor';
 import type { EjeGiro } from './giro';
 import { EJES_GIRO, girarPieza, sumarGiro } from './giro';
@@ -61,7 +63,11 @@ import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
 import { BOTONES_VISTA } from '../contratos/entrada';
 import type { IdVista } from '../render/vistas-taller';
-import { cajaPieza, cajaVehiculo } from '../vehiculo/geometria';
+import { cajaPieza, cajaVehiculo, puntosEnVehiculo } from '../vehiculo/geometria';
+import type { AlmacenEnsambles, CalculoMontaje } from '../ensambles';
+import { calcularMontaje, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
+import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
+import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../ui/biblioteca-ensambles';
 
 /** `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. `unir` (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas. */
 export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'mover' } | { tipo: 'boceto' } | null;
@@ -142,6 +148,12 @@ export class Taller {
   private cilindroSel = 0;
   /** El motor que se está arrastrando (aún sin aplicar). */
   private previaMotor: CambioConfig | null = null;
+  /** F6 (`PanelMotor.md`): la pestaña del motor que se ve, la barra que se arrastra (vista previa) y el último recorte avisado. */
+  private pestanaMotor: 'cilindros' | 'por-dentro' = 'cilindros';
+  private previaMecanica: CambioMecanica | null = null;
+  private recorteMecanica: string | null = null;
+  /** Lo recortado al abrir el último plano, por pieza (se olvida al mover una barra de esa pieza). */
+  private recortesAlCargar = new Map<Uid, string>();
   /** El material que el cursor o el foco están mirando, y el que un dedo tocó una vez (espera confirmación). */
   private materialMirado: MaterialElegido | null = null;
   private materialPendiente: MaterialElegido | null = null;
@@ -149,6 +161,9 @@ export class Taller {
   private previaActuador: ConfiguracionActuador | null = null;
   /** La medida de la rueda que el deslizador está moviendo (aún sin aplicar). */
   private previaRueda: ConfiguracionRueda | null = null;
+  /** F6 (cierre de la tanda 3): la pieza cilindro o escape con el valor que se arrastra (vista previa), y el último recorte avisado. */
+  private previaAjuste: PiezaColocada | null = null;
+  private avisoAjuste: string | null = null;
   /** La pieza elegida tal como estaba en la última pintada del panel, y las filas ▲▼ de lo último que le cambió (aplicar, deshacer o rehacer). */
   private piezaVista: PiezaColocada | null = null;
   private filasUltimas: CambioStat[] | null = null;
@@ -171,6 +186,15 @@ export class Taller {
   private abajo: { x: number; y: number; t: number; id: number } | null = null;
   private punteros = new Set<number>();
   private versionGrafo = 0;
+  // ——— Ensambles (F6, D-48): la biblioteca, la pestaña de la paleta y las hojas de guardar y montar ———
+  private ensambles: AlmacenEnsambles | null = null;
+  private paletaEns: PaletaEnsambles | null = null;
+  private hojaGuardar: HojaGuardarEnsamble | null = null;
+  private hojaMontar: HojaMontarEnsamble | null = null;
+  /** Montando un ensamble: cuál, por qué punto suyo, el giro (−15/+15) y lo calculado en el punto apuntado. */
+  private montando: { ensamble: EnsambleGuardado; montaje: number; giro: number; previa: CalculoMontaje | null; donde: { pieza: Uid; punto: number } | null } | null = null;
+  /** Guardando un ensamble: el borrador (sin guardar todavía), si se está eligiendo un punto en la escena, y el nombre escrito. */
+  private guardando: { borrador: EnsambleGuardado; eligiendoPunto: boolean; nombre: string; usado: boolean; reemplaza: { id: string; creado: string } | null } | null = null;
   /** La pieza copiada con Ctrl+C o «Copiar» (BL-VR-4); se pega como candidata. */
   private portapapeles: PiezaCopiada | null = null;
   /** Dónde estuvo el cursor del ratón la última vez, para copiar o enfocar la pieza que está debajo sin elegirla. */
@@ -233,6 +257,7 @@ export class Taller {
       loUnido: () => this.elegirGrupo(conectadas(this.modelo.grafo, this.seleccion)),
       todo: () => this.elegirGrupo(this.modelo.grafo.piezas.map((p) => p.uid)),
       ninguna: () => this.elegirGrupo([]),
+      guardarEnsamble: () => void this.abrirGuardarEnsamble(),
     });
     this.panelBoceto = new PanelBoceto(escena.lienzo.parentElement ?? document.body, {
       ponerVista: (id) => this.ponerVista(id),
@@ -281,6 +306,9 @@ export class Taller {
     });
     this.panelMotor = new PanelMotor(escena.lienzo.parentElement ?? document.body, {
       fijarCilindros: (n) => this.fijarCilindros(n),
+      elegirPestanaMotor: (pm) => ((this.pestanaMotor = pm), (this.previaMecanica = null), (this.recorteMecanica = null), this.sincronizarPanel()),
+      previsualizarMecanica: (b, v) => this.previsualizarMecanica(b, v),
+      aplicarMecanica: (b, v) => this.aplicarMecanica(b, v),
       elegirCilindro: (i) => ((this.cilindroSel = i), (this.previaMotor = null), this.sincronizarPanel()),
       previsualizarCampo: (i, campo, valor) => this.previsualizarCampoMotor(i, campo, valor),
       aplicarCampo: (i, campo, valor) => this.aplicarCampoMotor(i, campo, valor),
@@ -296,6 +324,8 @@ export class Taller {
       anclarAlBanco: (si) => this.anclarAlBanco(si),
       previsualizarRueda: (campo, valor) => this.previsualizarRueda(campo, valor),
       aplicarRueda: (campo, valor) => this.aplicarRueda(campo, valor),
+      previsualizarAjuste: (campo, valor) => this.previsualizarAjuste(campo, valor),
+      aplicarAjuste: (campo, valor) => this.aplicarAjuste(campo, valor),
       comprobarNombre: (texto) => {
         const e = this.piezaElegida();
         if (!e) return 'Elige una pieza.';
@@ -346,8 +376,10 @@ export class Taller {
   }
 
   /** Se cargó otro plano: el editor de lógica tira el borrador del vehículo anterior y vuelve a Botones. */
-  alCargarPlano(): void {
+  /** `recortes`: por pieza, lo que se recortó de su mecánica al abrir el plano (criterio 4 de F6); «Por dentro» lo avisa al abrir esa pieza. */
+  alCargarPlano(recortes: ReadonlyMap<Uid, string> = new Map()): void {
     this.editorLogica.alCargarPlano();
+    this.recortesAlCargar = new Map(recortes);
   }
 
   activar(si: boolean): void {
@@ -365,6 +397,8 @@ export class Taller {
   }
 
   elegir(h: Herramienta): void {
+    if (this.guardando) this.cerrarGuardar();
+    if (this.montando) this.cancelarMontaje(false);
     this.herramienta = h;
     this.origenCable = null;
     this.indicePunto = -1;
@@ -404,10 +438,10 @@ export class Taller {
       });
     }
     const obj = this.candidata?.objetivo ?? null;
-    const firmaP = [this.versionGrafo, this.herramienta?.tipo ?? '', obj ? `${obj.pieza}/${obj.punto}` : ''].join('|');
+    const firmaP = [this.versionGrafo, this.herramienta?.tipo ?? '', obj ? `${obj.pieza}/${obj.punto}` : '', this.montando ? 'montando' : ''].join('|');
     if (firmaP !== this.firmaPuntos) {
       this.firmaPuntos = firmaP;
-      const libres = this.herramienta?.tipo === 'pieza' ? puntosLibres(g as GrafoVehiculo, this.def) : [];
+      const libres = this.herramienta?.tipo === 'pieza' || this.montando ? puntosLibres(g as GrafoVehiculo, this.def) : [];
       this.escena.mostrarPuntos(libres, obj ? (libres.find((p) => p.pieza === obj.pieza && p.id === obj.punto)?.posicion ?? null) : null);
     }
   }
@@ -434,6 +468,7 @@ export class Taller {
     this.ultimoTipoPuntero = e.pointerType;
     if (e.pointerType === 'mouse') this.ultimoCursor = { x: e.clientX, y: e.clientY };
     if (!this.activo || e.pointerType !== 'mouse' || this.punteros.size > 0) return;
+    if (this.montando) return this.apuntarMontaje(e.clientX, e.clientY);
     this.apuntar(e.clientX, e.clientY);
   }
 
@@ -452,6 +487,13 @@ export class Taller {
       this.pedidoPieza(imp?.pieza ?? null);
       return;
     }
+    // F6: montar un ensamble (un clic monta si encaja; un toque muestra dónde y se monta con «Montar») y «+ Punto» al guardarlo.
+    if (this.montando) {
+      this.apuntarMontaje(e.clientX, e.clientY);
+      if (e.pointerType === 'mouse') this.montarEnsambleAhora();
+      return;
+    }
+    if (this.guardando?.eligiendoPunto) return this.tocarPuntoEnsamble(e.clientX, e.clientY);
     if (this.herramienta?.tipo === 'boceto') return this.tocarBoceto(e.clientX, e.clientY);
     if (this.herramienta?.tipo === 'unir') {
       // BL-MEC: elegir las piezas y el giro no cambia el vehículo; se aplica con «Unir» o Enter.
@@ -672,6 +714,12 @@ export class Taller {
     if (a.pulsados.frenteDerecha) this.girarFrente(90);
     if (a.pulsados.deshacer) this.modelo.deshacer();
     if (a.pulsados.rehacer) this.modelo.rehacer();
+    if (this.montando) {
+      // Montar un ensamble: R gira +15° sobre la normal del punto; Enter (colocar) lo monta.
+      if (a.pulsados.rotar) this.girarMontaje(15);
+      if (a.pulsados.colocar) this.montarEnsambleAhora();
+      return;
+    }
     const tipo = this.herramienta?.tipo;
     if (tipo === 'pieza' || tipo === 'forma' || tipo === 'soldar') {
       // [ y ] cambian de punto de unión al colocar en la grilla.
@@ -1256,9 +1304,14 @@ export class Taller {
     this.panel.actualizar(estado);
     this.panelEsc.actualizar(h === 'esculpir' ? this.estadoEsculpir() : null);
     this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo(), h === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
-    this.panelGrupo.actualizar(h === 'mover' ? this.estadoGrupo() : null);
+    // Con la hoja «Guardar como ensamble» abierta, el panel de Mover se esconde (una hoja a la vez; en el teléfono no caben las dos).
+    this.panelGrupo.actualizar(h === 'mover' && !this.guardando ? this.estadoGrupo() : null);
     this.panelBoceto.actualizar(h === 'boceto' ? this.estadoBoceto() : null);
     this.panelMotor.actualizar(this.estadoAjustar());
+    // F6 (D-35): los motores que detonan se ven en amarillo o en rojo en la escena, también mientras se arrastra una barra.
+    const elegida = this.piezaElegida();
+    const previaDet = this.previaMecanica && elegida ? { uid: elegida.p.uid, config: this.previaMecanica.config } : null;
+    this.escena.marcarDetonacion(detonacionesDeGrafo(this.modelo.grafo, this.def, previaDet));
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
     this.refrescarControles();
@@ -1273,6 +1326,8 @@ export class Taller {
     this.materialPendiente = null;
     this.previaActuador = null;
     this.previaRueda = null;
+    this.previaAjuste = null;
+    this.avisoAjuste = null;
     this.piezaVista = null;
     this.filasUltimas = null;
   }
@@ -1290,6 +1345,7 @@ export class Taller {
     this.previaMotor = null;
     this.previaActuador = null;
     this.previaRueda = null;
+    this.previaAjuste = null;
     this.materialMirado = null;
     this.materialPendiente = null;
     const tipoCambio = tipoDeAjuste(e.d);
@@ -1300,7 +1356,9 @@ export class Taller {
           ? filasDeActuador(e.d, antes, e.p)
           : tipoCambio === 'rueda'
             ? filasDeRueda(this.modelo.grafo, this.def, e.p.uid, medidaActualDeRueda(e.d, antes), medidaActualDeRueda(e.d, e.p))
-            : filasDeMaterial(this.def, antes, e.p);
+            : tipoCambio === 'cilindro' || tipoCambio === 'escape'
+              ? filasDeAjustePieza(this.modelo.grafo, this.def, antes, e.p)
+              : filasDeMaterial(this.def, antes, e.p);
   }
 
   /** La pieza elegida con la configuración de motor o el material que se está mirando, sin aplicar. */
@@ -1310,6 +1368,7 @@ export class Taller {
     const mirado = this.materialPendiente ?? this.materialMirado;
     const g = this.modelo.grafo;
     if (this.previaRueda) return { ...structuredClone(e.p), rueda: { ...this.previaRueda } };
+    if (this.previaAjuste && this.previaAjuste.uid === e.p.uid) return structuredClone(this.previaAjuste);
     if (this.previaActuador) {
       const r = grafoConActuador(g, this.def, e.p.uid, this.previaActuador);
       return r?.piezas.find((p) => p.uid === e.p.uid) ?? null;
@@ -1340,7 +1399,9 @@ export class Taller {
           ? filasDeActuador(d, a, b)
           : tipo === 'rueda'
             ? filasDeRueda(this.modelo.grafo, this.def, a.uid, medidaActualDeRueda(d, a), medidaActualDeRueda(d, b))
-            : filasDeMaterial(this.def, a, b);
+            : tipo === 'cilindro' || tipo === 'escape'
+              ? filasDeAjustePieza(this.modelo.grafo, this.def, a, b)
+              : filasDeMaterial(this.def, a, b);
     const g = this.modelo.vista;
     const ancla = g.anclaBanco ? g.piezas.find((x) => x.uid === g.anclaBanco) : undefined;
     const estado: EstadoPanelMotor = {
@@ -1366,6 +1427,21 @@ export class Taller {
       const ev = evaluarMotor(config);
       this.cilindroSel = Math.min(this.cilindroSel, Math.max(0, config.cilindros.length - 1));
       estado.motor = { cilindros: config.cilindros, elegido: this.cilindroSel, valida: ev.valida, ...(ev.motivo ? { motivo: ev.motivo } : {}), notas: [...(this.previaMotor?.notas ?? []), ...ev.notas] };
+      // F6: «Por dentro» (curva, cifras, detonación y barras), con la de antes mientras se arrastra una barra.
+      estado.pestanaMotor = this.pestanaMotor;
+      if (this.pestanaMotor === 'por-dentro') {
+        const aplicada = configuracionDe(d, e.p);
+        const actual = this.previaMecanica?.config ?? aplicada;
+        const datos = datosPorDentro(actual, { antes: this.previaMecanica ? aplicada : null, sinCombustible: !tieneTanqueCableado(this.modelo.grafo, this.def, e.p.uid) });
+        const nivel = datos.detonacion.nivel;
+        estado.porDentro = {
+          datos,
+          rangos: Object.fromEntries(BARRAS_MECANICA.map((b) => [b, rangoDeBarra(b, actual)])) as Record<BarraMecanica, ReturnType<typeof rangoDeBarra>>,
+          previa: this.previaMecanica !== null,
+          recortado: this.previaMecanica?.recortado ?? this.recorteMecanica ?? this.recortesAlCargar.get(e.p.uid) ?? null,
+          colorEscena: nivel === 'fuerte' ? 'En rojo en la escena: detona fuerte.' : nivel === 'leve' ? 'En amarillo en la escena: detona un poco.' : 'Con su color de siempre en la escena.',
+        };
+      }
     }
     if (tipo === 'actuador' && d.actuador) {
       const config = this.previaActuador ?? configuracionDeActuador(e.p, d.actuador);
@@ -1389,7 +1465,17 @@ export class Taller {
       const llantaPct = this.previaRueda?.llantaPct ?? medidaActualDeRueda(d, e.p).llantaPct;
       estado.rueda = { radioM: m.radioM, anchoM: m.anchoM, llantaPct, radio: rangoDeRueda(d, 'radioM'), ancho: rangoDeRueda(d, 'anchoM'), llanta: rangoDeRueda(d, 'llantaPct') };
     }
-    if (tipo === 'material' || tipo === 'motor' || tipo === 'rueda') {
+    if (tipo === 'cilindro' || tipo === 'escape') {
+      estado.ajustes = {
+        filas: filasAjustePieza(d, this.previaAjuste?.uid === e.p.uid ? this.previaAjuste : e.p),
+        aviso: this.avisoAjuste,
+        nota:
+          tipo === 'cilindro'
+            ? 'La carrera y la biela las da la manivela y la biela que uniste; aquí se ajusta el cilindro. Pruébalo en el banco.'
+            : 'El escape avanza un diente por período del péndulo. Pruébalo en el banco: ahí se ve el período en s.',
+      };
+    }
+    if (tipo === 'material' || tipo === 'motor' || tipo === 'rueda' || tipo === 'cilindro' || tipo === 'escape') {
       const opciones = opcionesDeMaterial(d);
       const puedeElegir = puedeElegirMaterial(d);
       const deFabrica = d.material ? (materialDe(d.material)?.nombre ?? d.material) : '—';
@@ -1450,6 +1536,34 @@ export class Taller {
     if (!this.modelo.fijarRueda(e.p.uid, r.config)) this.sincronizarPanel();
   }
 
+  /** F6: mientras se arrastra un deslizador del cilindro o del escape: las cifras de antes y después, sin aplicar. */
+  private previsualizarAjuste(campo: CampoAjustePieza, valor: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d || !tipoDeAjustePieza(e.d)) return;
+    const base = this.previaAjuste?.uid === e.p.uid ? this.previaAjuste : e.p;
+    this.previaAjuste = cambiarAjustePieza(e.d, base, campo, valor).pieza;
+    this.sincronizarPanel();
+  }
+
+  /** F6: aplica un valor del cilindro (por `fijarMotor`) o del escape como UN paso de deshacer. Fuera de rango se recorta y se avisa. */
+  private aplicarAjuste(campo: CampoAjustePieza, valor: number): void {
+    const e = this.piezaElegida();
+    const base = this.previaAjuste?.uid === e?.p.uid ? this.previaAjuste : null;
+    this.previaAjuste = null;
+    if (!e?.d) return this.sincronizarPanel();
+    const tipo = tipoDeAjustePieza(e.d);
+    if (!tipo) return this.sincronizarPanel();
+    const r = cambiarAjustePieza(e.d, base ?? e.p, campo, valor);
+    this.avisoAjuste = r.aviso ?? null;
+    if (r.aviso) this.oyentes.alAviso(r.aviso);
+    if (tipo === 'cilindro') {
+      if (!r.pieza.motor || !this.modelo.fijarMotor(e.p.uid, r.pieza.motor)) this.sincronizarPanel();
+      return;
+    }
+    if (JSON.stringify(r.pieza.escape) === JSON.stringify(e.p.escape)) return this.sincronizarPanel();
+    this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, r.pieza));
+  }
+
   /** Ancla la pieza elegida a la mesa del banco de pruebas, o la suelta. Un solo paso de deshacer; reemplaza a la que estuviera anclada. */
   private anclarAlBanco(si: boolean): void {
     const e = this.piezaElegida();
@@ -1477,6 +1591,29 @@ export class Taller {
     }
     const a = ajusteDe(r.grafo, e.p.uid);
     if (!a || !this.modelo.fijarMotor(e.p.uid, a.motor)) this.sincronizarPanel();
+  }
+
+  /** F6: mientras se arrastra una barra de «Por dentro»: la curva de antes y la de ahora, sin aplicar. */
+  private previsualizarMecanica(barra: BarraMecanica, valor: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d || tipoDeAjuste(e.d) !== 'motor') return;
+    this.previaMecanica = cambiarMecanica(configuracionDe(e.d, e.p), barra, valor);
+    this.sincronizarPanel();
+  }
+
+  /** F6: aplica una barra de «Por dentro» como UN paso de deshacer (por `ModeloVehiculo.fijarMotor`). Un valor fuera de rango se recorta y se avisa. */
+  private aplicarMecanica(barra: BarraMecanica, valor: number): void {
+    const e = this.piezaElegida();
+    this.previaMecanica = null;
+    if (!e?.d || tipoDeAjuste(e.d) !== 'motor') return this.sincronizarPanel();
+    const c = cambiarMecanica(configuracionDe(e.d, e.p), barra, valor);
+    this.recorteMecanica = c.recortado ?? null;
+    this.recortesAlCargar.delete(e.p.uid);
+    if (JSON.stringify(c.config.mecanica) === JSON.stringify(configuracionDe(e.d, e.p).mecanica)) {
+      if (c.recortado) this.oyentes.alAviso(c.recortado);
+      return this.sincronizarPanel();
+    }
+    this.aplicarConfigMotor(c);
   }
 
   private aplicarCampoMotor(i: number, campo: CampoCilindro, valor: number): void {
@@ -2009,7 +2146,314 @@ export class Taller {
   }
 
   /** Para las pruebas automáticas. */
+  // ——— Ensambles (F6, D-48) ———
+
+  /**
+   * Engancha la biblioteca de ensambles: la pestaña «Ensambles» de la paleta (`paleta`, el elemento `.bl-paleta`) y las hojas de guardar y montar.
+   * `abrirBiblioteca` abre Planos en la pestaña «Ensambles».
+   */
+  usarEnsambles(almacen: AlmacenEnsambles, paleta: HTMLElement, abrirBiblioteca: () => void): void {
+    this.ensambles = almacen;
+    const raiz = this.escena.lienzo.parentElement ?? document.body;
+    this.paletaEns = new PaletaEnsambles(paleta, {
+      cambiarPestana: (p) => p === 'piezas' && this.cancelarMontaje(false),
+      elegir: (id) => void this.elegirEnsamble(id),
+      abrirBiblioteca,
+    });
+    this.hojaGuardar = new HojaGuardarEnsamble(raiz, {
+      cambiarNombre: (n) => void this.cambiarNombreEnsamble(n),
+      guardar: (n) => void this.guardarEnsambleAhora(n, false),
+      reemplazar: (n) => void this.guardarEnsambleAhora(n, true),
+      cancelar: () => this.cerrarGuardar(),
+      quitarPunto: (i) => this.quitarPuntoEnsamble(i),
+      sumarPunto: () => this.guardando && ((this.guardando.eligiendoPunto = true), this.mostrarGuardar()),
+      terminarPunto: () => this.guardando && ((this.guardando.eligiendoPunto = false), this.mostrarGuardar()),
+    });
+    this.hojaMontar = new HojaMontarEnsamble(raiz, {
+      girar: (g) => this.girarMontaje(g),
+      montar: () => this.montarEnsambleAhora(),
+      cancelar: () => this.cancelarMontaje(true),
+      quitarHueco: () => this.quitarHuecos(),
+    });
+    void this.refrescarPaletaEnsambles();
+  }
+
+  /** Vuelve a leer la lista de la pestaña «Ensambles» (tras guardar, importar o borrar en la biblioteca). */
+  async refrescarPaletaEnsambles(): Promise<void> {
+    if (!this.ensambles || !this.paletaEns) return;
+    try {
+      this.paletaEns.mostrar(await this.ensambles.listar(), this.montando?.ensamble.id ?? null);
+    } catch {
+      this.paletaEns.mostrar([]);
+    }
+  }
+
+  /** «Guardar como ensamble» de Mover: arma el borrador con lo elegido (con 1 pieza o ninguna, la hoja pide 2 o más: EG3). */
+  private async abrirGuardarEnsamble(): Promise<void> {
+    if (!this.ensambles || !this.hojaGuardar) return this.oyentes.alAviso('Este navegador no deja guardar ensambles (IndexedDB).');
+    const g = this.modelo.grafo;
+    const piezas = grupoDe(g, this.seleccion);
+    const nombre = this.guardando?.nombre ?? this.nombrePropuesto();
+    if (piezas.length < 2) {
+      this.guardando = null;
+      this.hojaGuardar.mostrar({ piezas: piezas.length, miniatura: null, masaKg: 0, cifras: [], puntos: [], nombre, nombreUsado: false, eligiendoPunto: false, conLogica: false });
+      return;
+    }
+    const r = guardarEnsamble(g, this.def, this.seleccion, nombre);
+    if (!r.ok) return this.oyentes.alAviso(`No se puede guardar como ensamble: ${r.motivo}.`);
+    this.guardando = { borrador: { ...r.ensamble, miniatura: this.escena.miniatura() }, eligiendoPunto: false, nombre, usado: false, reemplaza: null };
+    await this.cambiarNombreEnsamble(nombre);
+  }
+
+  private nombrePropuesto(): string {
+    const g = this.modelo.grafo;
+    const motor = this.seleccion.map((u) => g.piezas.find((p) => p.uid === u)).find((p) => p && this.def(p.tipo)?.categoria === 'motor');
+    return motor ? `${nombrePieza(g, motor.uid, this.def)} y lo suyo` : 'Mi ensamble';
+  }
+
+  private async cambiarNombreEnsamble(nombre: string): Promise<void> {
+    const e = this.guardando;
+    if (!e || !this.ensambles) return;
+    e.nombre = nombre;
+    const previo = nombre.trim() ? await this.ensambles.porNombre(nombre.trim()) : undefined;
+    if (this.guardando !== e) return;
+    e.usado = !!previo;
+    e.reemplaza = previo ? { id: previo.id, creado: previo.creado } : null;
+    this.mostrarGuardar();
+  }
+
+  private mostrarGuardar(): void {
+    const e = this.guardando;
+    if (!this.hojaGuardar) return;
+    this.sincronizarPanel();
+    if (!e) return this.hojaGuardar.mostrar(null);
+    const b = e.borrador;
+    const estado: EstadoHojaGuardar = {
+      piezas: b.contenido.grafo.piezas.length,
+      miniatura: b.miniatura,
+      masaKg: b.masaKg,
+      cifras: b.cifras,
+      puntos: b.montaje.map((m) => this.puntoHoja(b, m)),
+      nombre: e.nombre,
+      nombreUsado: e.usado,
+      eligiendoPunto: e.eligiendoPunto,
+      conLogica: !!b.contenido.grafo.logica,
+    };
+    this.hojaGuardar.mostrar(estado);
+  }
+
+  /** Un punto de montaje como lo lee el jugador: tipo, nombre de su pieza y lugar («abajo», «atrás», «entrada»). */
+  private puntoHoja(b: EnsambleGuardado, m: PuntoMontaje): PuntoHoja {
+    const sub = b.contenido.grafo;
+    const p = sub.piezas.find((x) => x.uid === m.pieza);
+    const d = p && this.def(p.tipo);
+    const pieza = p ? nombrePieza(sub, p.uid, this.def) : m.pieza;
+    if (m.tipo === 'energia' || m.tipo === 'combustible') return { tipo: m.tipo, pieza, lugar: 'entrada' };
+    const id = d?.puntosUnion[m.punto]?.id;
+    const pt = d && p && id ? puntosEnVehiculo(d, p).find((x) => x.id === id) : undefined;
+    return { tipo: m.tipo, pieza, lugar: pt ? lugarDeNormal(pt.normal) : '—' };
+  }
+
+  private async guardarEnsambleAhora(nombre: string, reemplazar: boolean): Promise<void> {
+    const e = this.guardando;
+    if (!e || !this.ensambles) return;
+    const limpio = nombre.trim();
+    if (!limpio) return this.oyentes.alAviso('Ponle un nombre al ensamble.');
+    const ahora = new Date().toISOString();
+    const base = reemplazar && e.reemplaza ? { id: e.reemplaza.id, creado: e.reemplaza.creado } : {};
+    try {
+      await this.ensambles.guardar({ ...e.borrador, ...base, nombre: limpio, actualizado: ahora });
+    } catch (err) {
+      return this.oyentes.alAviso(`No se pudo guardar el ensamble: ${err instanceof Error ? err.message : String(err)}.`);
+    }
+    this.cerrarGuardar();
+    this.oyentes.alAviso(`Ensamble «${limpio}» guardado: está en la pestaña «Ensambles» de la paleta y en Planos.`);
+    await this.refrescarPaletaEnsambles();
+  }
+
+  private cerrarGuardar(): void {
+    const habia = !!this.guardando;
+    this.guardando = null;
+    this.hojaGuardar?.mostrar(null);
+    if (habia) this.sincronizarPanel();
+  }
+
+  private quitarPuntoEnsamble(i: number): void {
+    const e = this.guardando;
+    if (!e) return;
+    const r = conPuntosMontaje(e.borrador, this.def, e.borrador.montaje.filter((_, j) => j !== i));
+    if (!r.ok) return this.oyentes.alAviso(`No se quitó: ${r.motivo}.`);
+    e.borrador = r.ensamble;
+    this.mostrarGuardar();
+  }
+
+  /** «+ Punto»: el toque elige un punto libre de una pieza elegida; se suma al ensamble (en el marco del ensamble, por su uid). */
+  private tocarPuntoEnsamble(x: number, y: number): void {
+    const e = this.guardando;
+    if (!e) return;
+    const imp = this.escena.raycastPiezas(x, y);
+    const g = this.modelo.grafo;
+    const grupo = new Set(grupoDe(g, this.seleccion));
+    if (!imp || !grupo.has(imp.pieza)) return this.oyentes.alAviso('Toca un punto de unión de una de las piezas elegidas.');
+    const pt = puntoBajo(g, this.def, imp.pieza, imp.punto, imp.normal);
+    const pieza = g.piezas.find((p) => p.uid === imp.pieza);
+    const d = pieza && this.def(pieza.tipo);
+    const indice = pt && d ? indicePunto(d, pt.id) : -1;
+    if (!pt || !d || indice < 0) return this.oyentes.alAviso('Ahí no hay un punto de unión de fábrica libre.');
+    const r = conPuntosMontaje(e.borrador, this.def, [...e.borrador.montaje, { pieza: imp.pieza, punto: indice, tipo: esSalidaDeGiro(d, pt.id) ? 'eje-salida' : 'montaje' }]);
+    if (!r.ok) return this.oyentes.alAviso(`No se sumó: ${r.motivo}.`);
+    e.borrador = r.ensamble;
+    e.eligiendoPunto = false;
+    this.mostrarGuardar();
+  }
+
+  /** Elegir un ensamble de la paleta o «Montar» de la biblioteca: entra en modo montar (con la creación vacía, lo monta en el centro). */
+  async elegirEnsamble(id: string): Promise<void> {
+    if (!this.ensambles) return;
+    const c = await this.ensambles.cargar(id);
+    if (!c) return this.oyentes.alAviso('No encontré ese ensamble.');
+    if (this.herramienta !== null) this.elegir(null);
+    this.cerrarGuardar();
+    this.cancelarMontaje(false);
+    this.paletaEns?.elegirPestana('ensambles');
+    const i = c.ensamble.montaje.findIndex((m) => m.tipo === 'montaje');
+    this.montando = { ensamble: c.ensamble, montaje: Math.max(0, i), giro: 0, previa: null, donde: null };
+    void this.refrescarPaletaEnsambles();
+    this.refrescar();
+    if (this.modelo.grafo.piezas.length === 0) {
+      // Creación vacía (el banco o un vehículo nuevo): va centrado y apoyado en el suelo.
+      const r = montarEnVacio(this.modelo.grafo, this.def, c.ensamble);
+      if (!r.ok) return this.oyentes.alAviso(`No se pudo montar: ${r.motivo}.`);
+      const nuevas = new Set(r.piezas);
+      this.montando.previa = { ok: true, fantasma: r.grafo, piezas: r.piezas, encajan: [], faltantes: r.grafo.piezas.filter((p) => nuevas.has(p.uid) && !this.def(p.tipo)).map((p) => p.uid), avisos: [] };
+      this.mostrarMontaje();
+      return;
+    }
+    this.oyentes.alAviso(`Montar «${c.ensamble.nombre}»: lleva el cursor o toca un punto amarillo (libre). R gira 15°.`);
+    this.mostrarMontaje();
+  }
+
+  /** El ensamble que se monta en ese punto de la pantalla: fantasma verde si encaja, rojo con el motivo si no. */
+  private apuntarMontaje(x: number, y: number): void {
+    const m = this.montando;
+    if (!m || this.modelo.grafo.piezas.length === 0) return;
+    const g = this.modelo.grafo;
+    const imp = this.escena.raycastPiezas(x, y);
+    const pt = imp ? puntoBajo(g, this.def, imp.pieza, imp.punto, imp.normal) : null;
+    const pd = pt && g.piezas.find((p) => p.uid === pt.pieza);
+    const dd = pd && this.def(pd.tipo);
+    const indice = pt && dd ? indicePunto(dd, pt.id) : -1;
+    m.donde = pt && indice >= 0 ? { pieza: pt.pieza, punto: indice } : null;
+    this.recalcularMontaje();
+    this.escena.mostrarPuntos(puntosLibres(g, this.def), pt?.posicion ?? null);
+  }
+
+  private recalcularMontaje(): void {
+    const m = this.montando;
+    if (!m) return;
+    m.previa = m.donde ? calcularMontaje(this.modelo.grafo, this.def, m.ensamble, { ...m.donde, montaje: m.montaje }, m.giro) : null;
+    this.mostrarMontaje();
+  }
+
+  private mostrarMontaje(): void {
+    const m = this.montando;
+    if (!this.hojaMontar) return;
+    if (!m) {
+      this.escena.mostrarFantasmaGrupo(null, this.def, false);
+      this.hojaMontar.mostrar(null);
+      return;
+    }
+    const p = m.previa;
+    const nuevas = new Set(p?.piezas ?? []);
+    this.escena.mostrarFantasmaGrupo(p?.fantasma ? p.fantasma.piezas.filter((x) => nuevas.has(x.uid)) : null, this.def, !!p?.ok);
+    const sub = m.ensamble.contenido.grafo;
+    const faltantes = [...new Set(sub.piezas.filter((x) => !this.def(x.tipo)).map((x) => x.tipo))];
+    this.hojaMontar.mostrar({
+      nombre: m.ensamble.nombre,
+      ok: !!p?.ok,
+      motivo: p ? p.motivo : 'lleva el ensamble a un punto amarillo (libre) de tu creación',
+      por: m.ensamble.montaje[m.montaje]?.tipo ?? 'montaje',
+      encajan: (p?.encajan ?? []).map((i) => m.ensamble.montaje[i]!.tipo),
+      total: m.ensamble.montaje.length,
+      cambios: p?.ok && p.fantasma ? diferenciaGrafos(this.modelo.grafo, p.fantasma, this.def).cambios : [],
+      faltantes,
+    });
+  }
+
+  private girarMontaje(grados: number): void {
+    const m = this.montando;
+    if (!m) return;
+    m.giro = (((m.giro + grados) % 360) + 360) % 360;
+    if (this.modelo.grafo.piezas.length === 0) return this.oyentes.alAviso('En una creación vacía se monta sin girar: gíralo después con Mover.');
+    this.recalcularMontaje();
+  }
+
+  /** «Montar» (o clic, o Enter): aplica lo calculado como un solo paso de deshacer y deja elegidas las piezas montadas. */
+  private montarEnsambleAhora(): void {
+    const m = this.montando;
+    const p = m?.previa;
+    if (!m || !p) return;
+    if (!p.ok || !p.fantasma) return this.oyentes.alAviso(`No encaja: ${p.motivo ?? 'elige otro punto'}.`);
+    const conHuecos = p.faltantes.length > 0;
+    this.montando = null;
+    this.mostrarMontaje();
+    // BL-T6-CIERRE (BL-F6-VIVO hallazgo 12): montado el ensamble, la paleta vuelve a «Piezas» (seguir armando); «Ensambles» está a un toque para montar otro.
+    this.paletaEns?.elegirPestana('piezas');
+    this.modelo.aplicarCambio(p.fantasma);
+    this.seleccion = p.piezas.filter((u) => this.modelo.vista.piezas.some((x) => x.uid === u));
+    void this.refrescarPaletaEnsambles();
+    this.refrescar();
+    this.oyentes.alAviso(`Montado «${m.ensamble.nombre}» (${p.piezas.length} piezas). Deshacer lo quita.${p.avisos.length ? ` ${p.avisos.join(' ')}` : ''}`);
+    if (conHuecos) {
+      // EM4: la hoja se queda abierta para «Quitar el hueco».
+      this.huecos = p.faltantes.filter((u) => this.modelo.vista.piezas.some((x) => x.uid === u));
+      this.hojaMontar?.mostrar({ nombre: m.ensamble.nombre, ok: true, por: m.ensamble.montaje[m.montaje]?.tipo ?? 'montaje', encajan: p.encajan.map((i) => m.ensamble.montaje[i]!.tipo), total: m.ensamble.montaje.length, cambios: [], faltantes: [...new Set(this.huecos.map((u) => this.modelo.vista.piezas.find((x) => x.uid === u)!.tipo))] });
+    }
+  }
+
+  /** Huecos «?» que dejó el último montaje (piezas que ya no existen), para «Quitar el hueco». */
+  private huecos: Uid[] = [];
+
+  private quitarHuecos(): void {
+    let g = this.modelo.grafo;
+    const quedan = this.huecos.filter((u) => g.piezas.some((p) => p.uid === u));
+    if (!quedan.length) {
+      this.hojaMontar?.mostrar(null);
+      return;
+    }
+    for (const u of quedan) g = grafoSin(g, u);
+    this.huecos = [];
+    this.montando = null;
+    this.hojaMontar?.mostrar(null);
+    this.modelo.aplicarCambio(g);
+    this.oyentes.alAviso(`${quedan.length === 1 ? 'Hueco quitado' : `${quedan.length} huecos quitados`}. Deshacer lo vuelve a poner.`);
+  }
+
+  /** Sale de montar sin cambiar nada. `aviso`: dice que se canceló. */
+  cancelarMontaje(aviso: boolean): void {
+    const habia = !!this.montando || this.huecos.length > 0;
+    this.montando = null;
+    this.huecos = [];
+    this.escena.mostrarFantasmaGrupo(null, this.def, false);
+    this.hojaMontar?.mostrar(null);
+    if (habia) {
+      this.refrescar();
+      void this.refrescarPaletaEnsambles();
+      if (aviso) this.oyentes.alAviso('Montaje cancelado: nada cambió.');
+    }
+  }
+
   get estadoCandidata(): Candidata | null {
     return this.candidata;
   }
+}
+
+/** El lugar de un punto de montaje por su normal en el marco del ensamble (X a la izquierda, Y arriba, Z adelante). */
+export function lugarDeNormal(n: { x: number; y: number; z: number }): string {
+  const ax = Math.abs(n.x);
+  const ay = Math.abs(n.y);
+  const az = Math.abs(n.z);
+  if (ay >= ax && ay >= az) return n.y < 0 ? 'abajo' : 'arriba';
+  if (az >= ax) return n.z > 0 ? 'adelante' : 'atrás';
+  return n.x > 0 ? 'izquierda' : 'derecha';
 }
