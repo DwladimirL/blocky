@@ -953,7 +953,8 @@ export class Taller {
 
   /** Con «Mover»: bajar sobre una pieza del grupo empieza a arrastrarlo; sin moverse, es un toque que suma o quita la pieza. */
   private bajarGrupo(e: PointerEvent): boolean {
-    if (this.herramienta?.tipo !== 'mover' || !this.seleccion.length || this.arrastreGrupo) return false;
+    // Con «+ Punto» abierto el toque elige un punto del ensamble: no arrastra el grupo ni cambia lo elegido (antes quitaba la pieza tocada).
+    if (this.herramienta?.tipo !== 'mover' || !this.seleccion.length || this.arrastreGrupo || this.guardando?.eligiendoPunto) return false;
     const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
     const g = this.modelo.grafo;
     if (!imp || !grupoDe(g, this.seleccion).includes(imp.pieza)) return false;
