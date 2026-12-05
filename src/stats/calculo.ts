@@ -9,7 +9,7 @@ import { consumidoresConFuente } from '../energia/red';
 import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR, fuerzaAireAletaN } from '../fisica/constantes';
 import { datosAletas } from '../fisica/aletas';
 import { datosCohete } from '../fisica/cohete';
-import { centroDePieza, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
+import { centroDePieza, esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import { cifrasCarro } from './carro';
@@ -171,7 +171,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
         ? cifra('autonomia', null, 'nada consume energía todavía')
         : cifra('autonomia', (capacidad / Math.min(consumo, produccion)) * 60);
 
-  const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
+  const ruedas = grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria));
   // Los motores de cilindros (D-30, D-32) suman su potencia si tienen combustible y camino a las ruedas; su tope de giro baja con la relación de las cajas.
   const tren = aporteTren(grafo, def);
   if (motoresConEnergia.length === 0 && tren.motores === 0) {
