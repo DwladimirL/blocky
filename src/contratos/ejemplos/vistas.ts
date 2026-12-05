@@ -62,6 +62,26 @@ export const ESFUERZO_CARRO_EJEMPLO: EsfuerzoPieza[] = [
   { uid: 'z1', uso: null, motivo: 'Su tipo ya no está en el catálogo: sin material ni sección no se sabe cuánto aguanta.' },
 ];
 
+/**
+ * F7 tanda 2 (BL-T7-DATOS, a pedido de BL-P5): el mismo carro con el eje pasado, para ver el rojo. El motor pide al eje 3 918 N·m y el eje de aluminio
+ * aguanta 3 498 N·m: lo usa al 112 % y el motor se ahoga (D-17: limita, no rompe). Va en rojo, como en el diagnóstico (`nivelDeUso(1,12)`).
+ */
+export const TELEMETRIA_EJE_PASADO_EJEMPLO: Telemetria = {
+  ...TELEMETRIA_EJEMPLO,
+  limites: [{ uid: 'x1', tipo: 'motor-ahogado', pedidoNm: 3918, capacidadNm: 3498 }],
+  usoCapacidad: [
+    { uid: 'x1', uso: 3918 / 3498 },
+    { uid: 'm1', uso: 0.6 },
+    { uid: 'r1', uso: 0.5 },
+    { uid: 'r2', uso: 0.5 },
+  ],
+};
+
+/** Lo que debe dar `CalcularEsfuerzo` con el carro del eje pasado: como `ESFUERZO_CARRO_EJEMPLO`, con `x1` al 112 % y sus cifras para el detalle. */
+export const ESFUERZO_EJE_PASADO_EJEMPLO: EsfuerzoPieza[] = ESFUERZO_CARRO_EJEMPLO.map((e) =>
+  e.uid === 'x1' ? { uid: 'x1', uso: 3918 / 3498, pedido: 3918, capacidad: 3498, unidad: 'N·m' } : e,
+);
+
 // — 2. Aire: un avión con dos alas y una aleta de cola a 100 km/h —
 
 /**

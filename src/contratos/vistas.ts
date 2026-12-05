@@ -84,14 +84,24 @@ export interface EsfuerzoPieza {
   uid: string;
   uso: number | null;
   motivo?: string;
+  /**
+   * F7 tanda 2 (BL-T7-DATOS, a pedido de BL-P5; aditivos y opcionales): las dos cifras de las que sale `uso` (`uso` = `pedido` ÷ `capacidad`), en `unidad`
+   * (`N·m` para el par de una pieza del camino de fuerza o de una bisagra, `N` para un pistón). Sirven para el detalle también por debajo del 80 %, donde el
+   * diagnóstico no da motivo. Ausentes si la fuente no las da (una rueda por su agarre, sin límite en este paso) o si `uso` es null.
+   */
+  pedido?: number;
+  capacidad?: number;
+  unidad?: string;
 }
 
 /**
  * Nombres de token de color de la capa de esfuerzo (el valor lo da BL-P5 en `src/estilo/tokens.css`, como `--<token>`; aquí nunca hex).
  * El amarillo y el rojo son los mismos tokens que ya usa el diagnóstico en la escena (`--diag-cerca`, `--diag-pasado`): así el rojo de la capa es el del diagnóstico.
  * `esfuerzo-bajo` (azul, uso 0) y `esfuerzo-sin-dato` (gris, sin capacidad) son nuevos: los pone BL-P5.
+ * `esfuerzo-1`, `esfuerzo-2` y `esfuerzo-3` (F7 tanda 2, aditivos): los tramos de 20 a 40, 40 a 60 y 60 a 80 % de la rampa por tramos de `CapasAnalisis.md`
+ * (`esfuerzo-bajo` queda de 0 a 20 %). No cambian los umbrales ni `nivel`: el amarillo y el rojo siguen donde los pone `nivelDeUso`.
  */
-export type TokenEsfuerzo = 'esfuerzo-bajo' | 'diag-cerca' | 'diag-pasado' | 'esfuerzo-sin-dato';
+export type TokenEsfuerzo = 'esfuerzo-bajo' | 'esfuerzo-1' | 'esfuerzo-2' | 'esfuerzo-3' | 'diag-cerca' | 'diag-pasado' | 'esfuerzo-sin-dato';
 
 /**
  * El color de una pieza: el tono es la mezcla de `desde` hacia `hasta` en la fracción `t` (0 = todo `desde`, 1 = todo `hasta`), en el espacio que elija el dibujo.
@@ -150,6 +160,13 @@ export interface CapaAire {
   lineasPedidas: number;
   lineasDibujadas: number;
   motivoLineas?: string;
+  /** F7 tanda 2 (aditivo, opcional): el centro de masa de la creación, en m y en el mismo marco, para decir dónde queda el centro de presión respecto de él. */
+  centroMasa?: Vec3;
+  /**
+   * F7 tanda 2 (aditivo, opcional): la sustentación y el arrastre de cada pieza que da fuerza de aire, en N, con la misma descomposición que la suma
+   * (`descomponerAire`); el arrastre del vehículo entero va con el uid de la pieza a la que lo anota la física. Su suma es `sustentacionN` y `arrastreN`.
+   */
+  porPieza?: { uid: string; sustentacionN: number; arrastreN: number }[];
 }
 
 /** Líneas de aire con que arranca la capa. Sin medir en el iPhone 12 (pregunta abierta del nodo, criterio 14): 24 cubre un vehículo de 3 × 3 m con una línea cada ≈ 0,6 m. */
@@ -236,6 +253,8 @@ export interface TramoFlujo {
   caudal: number;
   unidad: 'W' | 'L/h';
   motivo?: string;
+  /** F7 tanda 2 (aditivo, opcional): lo que pide el consumidor de este tramo, en la misma `unidad` («recibe 5 000 de 8 000 W»). Ausente si el tramo no llega a un consumidor. */
+  pedido?: number;
 }
 
 /**
@@ -362,6 +381,8 @@ export function erroresEsfuerzo(x: readonly EsfuerzoPieza[]): string[] {
     if (e.uso === null) {
       if (!esTexto(e.motivo)) errores.push(`«${e.uid}» no tiene uso y no dice por qué`);
     } else if (!esNumero(e.uso) || e.uso < 0) errores.push(`el uso de «${e.uid}» no es un número ≥ 0`);
+    for (const k of ['pedido', 'capacidad'] as const) if (e[k] !== undefined && (!esNumero(e[k]) || e[k]! < 0)) errores.push(`${k} de «${e.uid}» no es un número ≥ 0`);
+    if ((e.pedido !== undefined || e.capacidad !== undefined) && !esTexto(e.unidad)) errores.push(`«${e.uid}» da pedido o capacidad sin unidad`);
   }
   return errores;
 }
@@ -383,6 +404,8 @@ export function erroresCapaAire(x: CapaAire): string[] {
   } else if (!esVec3(x.centroPresion)) errores.push('el centro de presión no es [x, y, z]');
   if (!esNumero(x.sustentacionN)) errores.push('sustentacionN no es un número');
   if (!esNumero(x.arrastreN)) errores.push('arrastreN no es un número');
+  if (x.centroMasa !== undefined && !esVec3(x.centroMasa)) errores.push('el centro de masa no es [x, y, z]');
+  for (const p of x.porPieza ?? []) if (!esTexto(p.uid) || !esNumero(p.sustentacionN) || !esNumero(p.arrastreN)) errores.push(`la fuerza de aire de «${String(p.uid)}» no tiene uid o cifras`);
   if (esEnteroNoNeg(x.lineasDibujadas) && x.lineasDibujadas < x.lineasPedidas && x.centroPresion !== null && !esTexto(x.motivoLineas))
     errores.push('salieron menos líneas de las pedidas y no dice por qué');
   return errores;
@@ -403,6 +426,7 @@ export function erroresCapaFlujo(x: CapaFlujo, grafo?: GrafoVehiculo): string[] 
     unidadDe.set(t.desde, t.unidad);
     if (!esNumero(t.caudal) || t.caudal < 0) errores.push(`el caudal de «${t.cable}» no es un número ≥ 0`);
     else if (t.caudal === 0 && !esTexto(t.motivo)) errores.push(`«${t.cable}» está quieto y no dice por qué`);
+    if (t.pedido !== undefined && (!esNumero(t.pedido) || t.pedido < 0)) errores.push(`lo pedido por «${t.cable}» no es un número ≥ 0`);
     if (grafo) {
       const c = grafo.cables.find((k) => k.uid === t.cable);
       if (!c) errores.push(`el cable «${t.cable}» no está en el grafo`);
