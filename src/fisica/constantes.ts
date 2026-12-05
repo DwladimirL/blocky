@@ -1,6 +1,11 @@
 // Constantes de la física simplificada (D-9). Las usan `simulacion-fisica` y `calculo-stats`,
 // para que la estimación (D-6) y la medida salgan de las mismas fórmulas.
-import type { Box3 } from 'three';
+import { Box3, Vector3 } from 'three';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { BuscarDef } from '../vehiculo/geometria';
+import { cajaPieza } from '../vehiculo/geometria';
+import { datosDeAleta } from './aletas';
+import type { AletaDatos } from './cohete';
 
 export const PASO_FISICA_S = 1 / 60;
 export const DENSIDAD_AIRE_NIVEL_MAR = 1.225;
@@ -13,6 +18,39 @@ export const COEF_ARRASTRE = 0.9;
 export function areaFrontalM2(caja: Box3): number {
   if (caja.isEmpty()) return 0;
   return Math.max(0, caja.max.x - caja.min.x) * Math.max(0, caja.max.y - caja.min.y);
+}
+
+/**
+ * Área de frente del cuerpo del vehículo, en m² (BL-T8-AIRE, decisión 2b, criterio 3 de F8): la de la caja de sus piezas vista desde adelante,
+ * **sin** las piezas que ya llevan su propio arrastre: las aletas (toda pieza que declara `cn`, a las que la física les aplica su fuerza normal y
+ * de canto) y las de categoría `ala`. Es el mismo criterio que el cohete con su cuerpo («las aletas no cuentan para la forma del cuerpo»).
+ * La usan las cuatro lecturas del arrastre del cuerpo: la física (`simulacion.ts`), las stats del carro y del tren (`stats/`) y la capa de aire
+ * del taller (`vistas/aire.ts`). Sin piezas de cuerpo, 0: el aire solo empuja a las aletas.
+ */
+export function areaFrontalCuerpoM2(grafo: GrafoVehiculo, def: BuscarDef): number {
+  const caja = new Box3();
+  for (const p of grafo.piezas) {
+    const d = def(p.tipo);
+    if (!d || d.categoria === 'ala' || datosDeAleta(d, p)) continue;
+    caja.union(cajaPieza(d, p));
+  }
+  return areaFrontalM2(caja);
+}
+
+/** CdA del cuerpo de un vehículo sin propulsor, en m²: `COEF_ARRASTRE` × `areaFrontalCuerpoM2`. */
+export function cdACuerpoVehiculoM2(grafo: GrafoVehiculo, def: BuscarDef): number {
+  return COEF_ARRASTRE * areaFrontalCuerpoM2(grafo, def);
+}
+
+/**
+ * Fuerza del aire sobre una aleta, en N y en el marco en que vienen `vel` (m/s, la de la aleta respecto del aire) y la aleta: la de la física
+ * (`aplicarAletasTierra`) y la capa de aire: normal −½·ρ·CN·A·|v|·(v·n)·n y de canto −½·ρ·Cd·A·|v|·v. La usa la sustentación de las stats.
+ */
+export function fuerzaAireAletaN(a: AletaDatos, vel: Vector3, rho: number): Vector3 {
+  const rapidez = vel.length();
+  if (!(rapidez >= 0.01) || !(rho > 0)) return new Vector3();
+  const n = a.normalLocal.clone().normalize();
+  return n.multiplyScalar(-0.5 * rho * a.cn * a.areaM2 * rapidez * vel.dot(n)).addScaledVector(vel, -0.5 * rho * a.cdCanto * a.areaM2 * rapidez);
 }
 
 // — Carro (BL-T1-CARRO): suspensión, agarre, dirección y freno por rueda. Las usan la física y las cifras de stats. —
