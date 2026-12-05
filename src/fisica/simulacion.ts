@@ -318,13 +318,13 @@ export class SimulacionVehiculo {
     const plan = planTren(grafo, def);
     this.plan = plan.motores.length > 0 ? plan : null;
     if (escenario.banco && this.plan) {
-      this.ejesMotor = this.plan.motores.filter((m) => m.ramas.length === 0 && m.resultado.cilindros.length > 0).map((m) => new EjeMotorBanco(m.uid, m.resultado));
+      this.ejesMotor = this.plan.motores.filter((m) => !m.armado && m.ramas.length === 0 && m.resultado.cilindros.length > 0).map((m) => new EjeMotorBanco(m.uid, m.resultado));
       this.dino = this.ejesMotor[0] ? new Dinamometro(this.ejesMotor[0]) : null;
       this.dinoActivo = !!escenario.banco.dinamometro;
     }
     this.conMotor = grafo.piezas.some((p) => {
       const c = def(p.tipo)?.categoria;
-      return c === 'motor' || c === 'motor-cilindros';
+      return c === 'motor' || c === 'motor-cilindros' || c === 'cilindro';
     });
     for (const e of escenario.geometria) {
       const q = cuaternionDe(e.rotacion);

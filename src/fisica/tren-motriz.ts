@@ -17,6 +17,7 @@ import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { escalaDe } from '../vehiculo/geometria';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 
 export type ModoMotor = 'implicito' | 'directo' | 'transmision' | 'sin-camino';
 
@@ -36,6 +37,8 @@ export interface MotorTren {
   resultado: ResultadoMotorCilindros;
   modo: ModoMotor;
   ramas: RamaTren[];
+  /** F6 (D-47, D-63): true si es un motor armado a mano (cilindro + biela-manivela); su uid es el del primer cilindro y su salida, el cigüeñal. */
+  armado?: boolean;
 }
 
 export interface PlanTren {
@@ -125,33 +128,45 @@ function adyacencia(grafo: GrafoVehiculo): Map<Uid, Vecino[]> {
  * `configs` da la configuración de cada motor por uid; si falta, la de la pieza (`motor`) y luego la de su definición.
  */
 export function planTren(grafo: GrafoVehiculo, def: BuscarDef, configs: Record<Uid, ConfiguracionMotorCilindros> = {}): PlanTren {
-  const motoresPieza = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor-cilindros');
-  const resultadoDe = (uid: Uid): ResultadoMotorCilindros => {
-    const p = grafo.piezas.find((x) => x.uid === uid)!;
-    return calcularMotorCilindros(configs[uid] ?? p.motor ?? def(p.tipo)?.motorCilindros ?? { cilindros: [] });
-  };
+  // Cada fuente de par: un motor de cilindros (pieza) o un motor armado a mano (D-47: el vehículo cuenta con sus cifras, las de `calcularMotorCilindros`).
+  interface Fuente {
+    uid: Uid;
+    /** Las piezas por donde sale el par (el motor mismo, o el cigüeñal del armado). */
+    salidas: Uid[];
+    resultado: ResultadoMotorCilindros;
+    armado: boolean;
+  }
+  const fuentes: Fuente[] = grafo.piezas
+    .filter((p) => def(p.tipo)?.categoria === 'motor-cilindros')
+    .map((p) => ({ uid: p.uid, salidas: [p.uid], resultado: calcularMotorCilindros(configs[p.uid] ?? p.motor ?? def(p.tipo)?.motorCilindros ?? { cilindros: [] }), armado: false }));
+  for (const m of motoresArmados(grafo, def)) {
+    const uid = m.cilindros[0]?.cilindro;
+    if (!uid || m.ciguenal.length === 0) continue;
+    fuentes.push({ uid, salidas: [...m.ciguenal], resultado: calcularMotorCilindros(m.configuracion), armado: true });
+  }
   const categoria = (uid: Uid) => def(grafo.piezas.find((x) => x.uid === uid)?.tipo ?? '')?.categoria;
   const ady = adyacencia(grafo);
 
   // ¿Mandan las uniones? Si hay una pieza de transmisión o un motor unido a una rueda, sí (D-30).
   const hayTransmision = grafo.piezas.some((p) => def(p.tipo)?.categoria === 'transmision');
-  const motorUnidoARueda = motoresPieza.some((m) => (ady.get(m.uid) ?? []).some((v) => categoria(v.otro) === 'rueda'));
+  const motorUnidoARueda = fuentes.some((m) => m.salidas.some((s) => (ady.get(s) ?? []).some((v) => categoria(v.otro) === 'rueda')));
   const explicito = hayTransmision || motorUnidoARueda;
 
   const capacidadNm = new Map<Uid, number>();
-  const motores: MotorTren[] = motoresPieza.map((m) => {
-    const resultado = resultadoDe(m.uid);
-    if (!explicito) return { uid: m.uid, resultado, modo: 'implicito' as const, ramas: [] };
+  const motores: MotorTren[] = fuentes.map((m) => {
+    const { resultado } = m;
+    const extra = m.armado ? { armado: true } : {};
+    if (!explicito) return { uid: m.uid, resultado, modo: 'implicito' as const, ramas: [], ...extra };
 
     const ramas: RamaTren[] = [];
-    const visitados = new Set<Uid>([m.uid]);
+    const visitados = new Set<Uid>(m.salidas);
     interface Nodo {
       uid: Uid;
       camino: Uid[];
       mayor: number[];
       ganancia: number;
     }
-    const cola: Nodo[] = [{ uid: m.uid, camino: [m.uid], mayor: [1], ganancia: 1 }];
+    const cola: Nodo[] = m.salidas.map((s) => ({ uid: s, camino: [s], mayor: [1], ganancia: 1 }));
     while (cola.length) {
       const n = cola.shift()!;
       for (const v of ady.get(n.uid) ?? []) {
@@ -168,9 +183,11 @@ export function planTren(grafo: GrafoVehiculo, def: BuscarDef, configs: Record<U
         }
       }
     }
+    // Un motor armado sin camino desde su cigüeñal va al montón común (su cigüeñal es rígido con la bancada fuera del banco).
+    if (m.armado && ramas.length === 0) return { uid: m.uid, resultado, modo: 'implicito' as const, ramas: [], ...extra };
     for (const r of ramas) for (const uid of r.piezas) if (!capacidadNm.has(uid)) capacidadNm.set(uid, capacidadParDePiezaNm(grafo, def, uid));
     const modo: ModoMotor = ramas.length === 0 ? 'sin-camino' : ramas.some((r) => r.piezas.length > 2) ? 'transmision' : 'directo';
-    return { uid: m.uid, resultado, modo, ramas };
+    return { uid: m.uid, resultado, modo, ramas, ...extra };
   });
   return { implicito: !explicito, motores, capacidadNm };
 }
