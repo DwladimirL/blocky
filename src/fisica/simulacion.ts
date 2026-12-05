@@ -46,6 +46,8 @@ import { datosAletas } from './aletas';
 import type { PlanTren, SalidaTren } from './tren-motriz';
 import { calcularTren, planTren } from './tren-motriz';
 import { Dinamometro, EjeMotorBanco } from './dinamometro';
+import { CombustionArmada, type PoseCuerpo } from './combustion';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 
 let listo: Promise<void> | null = null;
 
@@ -283,6 +285,8 @@ export class SimulacionVehiculo {
   private aire: FuerzaAplicada[] = [];
   /** true si el vehículo está anclado a la mesa del banco (D-44): su cuerpo no se mueve y las ruedas giran en el aire. */
   private anclado = false;
+  /** F6 tanda 3 (D-63): la combustión de los motores armados a mano. Solo empuja donde el mecanismo se mueve (banco o «Mecanismos en vivo», D-47). */
+  private combustion: CombustionArmada | null = null;
   /** Ruedas que recibieron orden de acelerar en el último paso (las motrices del banco). */
   private motrizPaso = new Set<Uid>();
   /** true si el vehículo tiene algún motor (eléctrico o de cilindros): sin él, el sensor `rpm` de la lógica no tiene dato. Se calcula una vez. */
@@ -332,6 +336,8 @@ export class SimulacionVehiculo {
       this.mundo.createCollider(desc);
     }
     this.armarVehiculo();
+    const armados = motoresArmados(grafo, def);
+    if (armados.length > 0) this.combustion = new CombustionArmada(grafo, def, armados, { activa: !!escenario.banco || !!opciones.mecanismosEnVivo });
   }
 
   private armarVehiculo(): void {
@@ -978,6 +984,7 @@ export class SimulacionVehiculo {
     for (const a of avisosActuador) if (!avisos.includes(a.aviso)) avisos.push(a.aviso);
 
     if (this.acoples) this.acoples.aplicar(dt, cond.gravedadMs2);
+    if (this.combustion) this.aplicarCombustion(dt, ordenesDe);
     const t0 = performance.now();
     this.mundo.step();
     const ms = performance.now() - t0;
@@ -1238,9 +1245,32 @@ export class SimulacionVehiculo {
     return { paso: this.paso, tiempoS: this.paso * PASO_FISICA_S, cuerpos, fuerzas, contactos };
   }
 
+  /** F6 tanda 3 (D-63): aplica el empuje de la combustión de los motores armados (fuerza sobre cada pistón, o par medio sobre el cigüeñal a mucho giro). */
+  private aplicarCombustion(dt: number, ordenesDe: Map<Uid, Map<string, number>>): void {
+    const cuerpo = (pieza: Uid) => {
+      const i = this.cuerpoDePieza.get(pieza);
+      return i === undefined ? undefined : this.cuerpos[i]?.cuerpo;
+    };
+    const pose = (pieza: Uid): PoseCuerpo | undefined => {
+      const c = cuerpo(pieza);
+      if (!c) return undefined;
+      const t = c.translation();
+      const r = c.rotation();
+      const w = c.angvel();
+      return { posicion: new Vector3(t.x, t.y, t.z), rotacion: new Quaternion(r.x, r.y, r.z, r.w), velAngular: new Vector3(w.x, w.y, w.z) };
+    };
+    for (const e of this.combustion!.paso(dt, pose, (uid) => Math.max(0, ordenesDe.get(uid)?.get('acelerar') ?? 0))) {
+      const c = cuerpo(e.pieza);
+      if (!c) continue;
+      if (e.fuerza && e.punto) c.applyImpulseAtPoint(v(new Vector3(...e.fuerza).multiplyScalar(dt)), v(e.punto), true);
+      if (e.par) c.applyTorqueImpulse(v(new Vector3(...e.par).multiplyScalar(dt)), true);
+    }
+  }
+
   /** Lo que mide el banco (D-44): rpm, par en N·m y potencia en kW de cada actuador y de cada rueda motriz (la que recibe la orden de acelerar). */
   private ejesBanco(): NonNullable<Telemetria['ejesBanco']> {
     const ejes = this.actuadores ? this.actuadores.ejesBanco(PASO_FISICA_S) : [];
+    for (const l of this.combustion?.lecturas() ?? []) ejes.push({ uid: l.uid, rpm: l.rpm, parNm: l.parNm, potenciaKW: l.potenciaKW });
     for (const r of this.ruedas) {
       if (!this.motrizPaso.has(r.uid)) continue;
       const omega = Math.abs(r.omega);
