@@ -24,7 +24,10 @@ describe('entrada: barra del acelerador del banco, P y [ ] (contrato entrada, ad
   it('EJES y BOTONES suman al final sin mover los de antes', () => {
     expect(EJES[EJES.length - 1]).toBe('aceleradorBanco');
     expect(EJES.slice(0, 8)).toEqual(['acelerar', 'girar', 'cabeceo', 'alabeo', 'guinada', 'empuje', 'camaraX', 'camaraY']);
-    expect(BOTONES.slice(-3)).toEqual(['bancoPausa', 'bancoAtras15', 'bancoAdelante15']);
+    // Al día con F7 (BL-T7-CONTRATOS): los botones de F7 van después; los de F6 siguen juntos, justo tras los de BL-VR-4.
+    const i = BOTONES.indexOf('bancoPausa');
+    expect(BOTONES.slice(i, i + 3)).toEqual(['bancoPausa', 'bancoAtras15', 'bancoAdelante15']);
+    expect(BOTONES[i - 1]).toBe('frenteDerecha');
   });
 
   it('en manejo P, [ y ] son botones abstractos; en el taller [ y ] siguen siendo «punto anterior/siguiente»', () => {
