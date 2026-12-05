@@ -108,6 +108,16 @@ export interface LecturaFaltaFuerza {
   /** Velocidad vertical en m/s (positiva al subir). */
   velocidadVerticalMs: number;
   ahoraMs: number;
+  /**
+   * F8 (BL-T8-ENGANCHE, criterio 10b): la masa que arrastra en este paso, en kg: la de la creación que se maneja más la de todas las enganchadas a ella
+   * (`Telemetria.tren.masaTotalKg`). Si llega, manda sobre la masa de `DatosCuesta` (un vagón que se soltó ya no cuenta). Ausente: la de `DatosCuesta`.
+   */
+  masaKg?: number;
+}
+
+/** F8: los datos de la cuesta con la masa del convoy enganchado (`Telemetria.tren.masaTotalKg`), si se conoce y es válida. */
+export function conMasaConvoy(d: DatosCuesta, masaKg: number | null | undefined): DatosCuesta {
+  return masaKg !== null && masaKg !== undefined && Number.isFinite(masaKg) && masaKg > 0 ? { ...d, masaKg } : d;
 }
 
 /** El aviso «Falta fuerza» listo para el HUD. Con `deficit` lleva las dos cifras; sin él, `motivo` dice por qué no hay cifra. */
@@ -146,7 +156,7 @@ export class DetectorFaltaFuerza {
     }
     this.desdeMs ??= l.ahoraMs;
     if (l.ahoraMs - this.desdeMs <= ESPERA_AVISO_MS) return null;
-    const r = calcularFaltaFuerza(this.datos, l.inclinacionGrados);
+    const r = calcularFaltaFuerza(conMasaConvoy(this.datos, l.masaKg), l.inclinacionGrados);
     // Si el par alcanza y aun así no avanza, la causa es otra (agarre, capacidad): la dicen «Rueda patina» o «Motor ahogado», no este aviso.
     if (r.tipo === 'alcanza') return null;
     return r.tipo === 'deficit'
