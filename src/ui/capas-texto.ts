@@ -99,19 +99,38 @@ export function resumenEsfuerzo(
   lista: readonly EsfuerzoPieza[],
   nombres: ReadonlyMap<string, string>,
   causantes: ReadonlySet<string>,
-): { partes: string[]; sinDato: number; ningunaCalculable: string | null } {
+): { partes: string[]; sinDato: number; sinCarga: number; ningunaCalculable: string | null } {
   const conDato = lista.filter((e) => e.uso !== null && Number.isFinite(e.uso) && e.uso >= 0);
   const sinDato = lista.length - conDato.length;
+  // Decisión 1c de F7 (BL-F7-VIVO): una pieza con capacidad y sin carga va azul 0 % y la leyenda la cuenta aparte; el gris es solo «sin dato».
+  const sinCarga = conDato.filter((e) => esSinCarga(e.uso)).length;
   if (lista.length > 0 && conDato.length === 0) {
     const motivo = lista.find((e) => e.motivo)?.motivo ?? 'ninguna pieza tiene capacidad que medir';
-    return { partes: [], sinDato, ningunaCalculable: `— Ninguna pieza con uso calculable: ${motivo}` };
+    return { partes: [], sinDato, sinCarga, ningunaCalculable: `— Ninguna pieza con uso calculable: ${motivo}` };
   }
   const partes = conDato
     .filter((e) => esfuerzoConEtiqueta(e.uso))
     .sort((a, b) => (b.uso ?? 0) - (a.uso ?? 0))
     .map((e) => `${nombres.get(e.uid) ?? e.uid} ${etiquetaEsfuerzo(e, causantes.has(e.uid))}`);
-  if (lista.length === 0) return { partes, sinDato, ningunaCalculable: '— Ninguna pieza con uso calculable: no hay piezas' };
-  return { partes, sinDato, ningunaCalculable: null };
+  if (lista.length === 0) return { partes, sinDato, sinCarga, ningunaCalculable: '— Ninguna pieza con uso calculable: no hay piezas' };
+  return { partes, sinDato, sinCarga, ningunaCalculable: null };
+}
+
+/** Una pieza con capacidad que no carga: su uso redondea a 0 %. */
+export function esSinCarga(uso: number | null): boolean {
+  return uso !== null && Number.isFinite(uso) && uso >= 0 && uso < 0.005;
+}
+
+/** «1 pieza sin carga», «4 piezas sin carga». */
+export function textoSinCarga(n: number): string {
+  return `${n}${ESPACIO}${n === 1 ? 'pieza' : 'piezas'} sin carga`;
+}
+
+/** La línea de la leyenda de esfuerzo: lo que pasa del 80 %, o «Todas bajo 80 %» si alguna carga; después las piezas sin carga y las sin dato. */
+export function lineaResumenEsfuerzo(r: { partes: string[]; sinDato: number; sinCarga: number }, conDato: number): string {
+  const cargan = conDato - r.sinCarga;
+  const cabeza = r.partes.length ? r.partes : cargan > 0 ? ['Todas bajo 80 %'] : [];
+  return [...cabeza, ...(r.sinCarga ? [textoSinCarga(r.sinCarga)] : []), ...(r.sinDato ? [`${r.sinDato} sin dato`] : [])].join(' · ') || 'Todas bajo 80 %';
 }
 
 /** El motivo de «sin centro de presión», según dónde se mira (taller con túnel o prueba). */
@@ -175,12 +194,17 @@ export function formaCorta(
     const l = datos.esfuerzo;
     if (!l) return '—';
     const al = l.filter((e) => e.uso !== null && esfuerzoConEtiqueta(e.uso)).sort((a, b) => (b.uso ?? 0) - (a.uso ?? 0));
-    if (!al.length) return l.some((e) => e.uso !== null) ? 'todo bajo 80 %' : '— sin dato';
-    return al.map((e) => etiquetaEsfuerzo(e, causantes.has(e.uid))).join(' · ');
+    const sinCarga = l.filter((e) => esSinCarga(e.uso)).length;
+    const cola = sinCarga ? ` · ${sinCarga}${ESPACIO}sin carga` : '';
+    if (!al.length) {
+      if (!l.some((e) => e.uso !== null)) return '— sin dato';
+      return l.some((e) => e.uso !== null && !esSinCarga(e.uso)) ? `todo bajo 80 %${cola}` : textoSinCarga(sinCarga);
+    }
+    return al.map((e) => etiquetaEsfuerzo(e, causantes.has(e.uid))).join(' · ') + cola;
   }
   if (capa === 'aire') {
     const a = datos.aire;
-    if (!a || a.centroPresion === null) return `Sust. —${ESPACIO}N · Arr. —${ESPACIO}N`;
+    if (!a || (a.centroPresion === null && !(a.arrastreN > 0))) return `Sust. —${ESPACIO}N · Arr. —${ESPACIO}N`;
     return `Sust. ${numeroCapa(a.sustentacionN)}${ESPACIO}N · Arr. ${numeroCapa(a.arrastreN)}${ESPACIO}N`;
   }
   const f = datos.flujo;

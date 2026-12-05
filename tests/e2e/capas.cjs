@@ -18,6 +18,8 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const TAMANOS = [
   { id: 'laptop', w: 1280, h: 800, clase: 'A', tactil: false },
   { id: 'iphone-v', w: 390, h: 844, clase: 'CV', tactil: true },
+  // BL-T7-CIERRE: el iPhone horizontal, donde la leyenda de la prueba tapaba el botón (hallazgo 1 de BL-F7-VIVO).
+  { id: 'iphone-h', w: 844, h: 390, clase: 'CH', tactil: true },
 ];
 const TECLA = { esfuerzo: 'KeyG', aire: 'KeyH', flujo: 'KeyJ' };
 
@@ -213,7 +215,21 @@ async function prueba(browser, t) {
     let c = await s.capas();
     const l = await s.leyenda();
     comprobar(t, c.encendidas.includes('esfuerzo') && c.pintadas > 0, `prueba: Esfuerzo encendida ${t.tactil ? 'con toque' : 'con G'}`);
-    comprobar(t, !!l && l.lugar === (t.clase === 'CV' ? 'fila' : 'tarjeta') && /%/.test(l.texto), `prueba: leyenda en su sitio (${l ? l.lugar : '—'}) con su unidad`);
+    comprobar(t, !!l && l.lugar === (t.clase === 'CV' ? 'fila' : t.clase === 'CH' ? 'lado' : 'tarjeta') && /%/.test(l.texto), `prueba: leyenda en su sitio (${l ? l.lugar : '—'}) con su unidad`);
+    // Hallazgo 1 de BL-F7-VIVO: con la leyenda abierta el botón «Capas» sigue a la vista y se puede tocar (criterio 6).
+    const libreBoton = await s.page.evaluate(() => {
+      const b = document.querySelector('.bl-capas').getBoundingClientRect();
+      const l = document.querySelector('.bl-leyenda').getBoundingClientRect();
+      const encima = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return { tocable: !!encima?.closest('.bl-capas'), solapa: !(l.top >= b.bottom || l.bottom <= b.top || l.left >= b.right || l.right <= b.left) };
+    });
+    comprobar(t, libreBoton.tocable && !libreBoton.solapa, `prueba: la leyenda no tapa el botón «Capas» (${JSON.stringify(libreBoton)})`);
+    if (t.tactil) {
+      await s.tocar('[data-prueba="capas"]');
+      comprobar(t, await s.page.isVisible('.bl-capas__menu'), 'prueba: con la leyenda abierta, el menú se abre con toque');
+      await s.page.keyboard.press('Escape');
+      await esperar(200);
+    }
     if (t.clase === 'CV') {
       const libre = await s.page.evaluate(() => (innerHeight - document.querySelector('.bl-hud').getBoundingClientRect().bottom) / innerHeight);
       comprobar(t, libre >= 0.55, `CV prueba: la escena conserva ${(libre * 100).toFixed(1)} % del alto (≥ 55 %)`);

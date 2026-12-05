@@ -34,6 +34,7 @@ import { lineasSegunFluidez, RAMPA_ESFUERZO, tramoEsfuerzo } from '../render/cap
 import type { Escena } from '../render/escena';
 import { escapar } from './cifras';
 import { claseTamano, EVENTO_CLASE_TAMANO, type ClaseTamano } from './clase-tamano';
+import { avisoEsfuerzoTaller } from '../vistas/esfuerzo';
 import { PROVEEDOR_SIN_CALCULO, type CapaAireConExtras, type EsfuerzoConExtras, type ProveedorCapas } from './capas-ejemplos';
 import {
   AVISO_CORTO,
@@ -51,9 +52,25 @@ import {
   porcentajeUso,
   QUE_LA_MUEVE,
   quietosDeFlujo,
+  lineaResumenEsfuerzo,
   resumenEsfuerzo,
   salidasDeFuentes,
 } from './capas-texto';
+
+/**
+ * El borde de abajo del HUD respecto de `caja`, en px. En CH el HUD es `display: contents` (su caja mide 0): cuentan sus hijos de la mitad de arriba
+ * (la barra con el botón «Capas»), no el joystick ni el freno (hallazgo 1 de BL-F7-VIVO).
+ */
+export function bordeInferiorHud(hud: HTMLElement, caja: DOMRect): number {
+  const propia = hud.getBoundingClientRect();
+  if (propia.height > 0) return propia.bottom - caja.top;
+  let abajo = 0;
+  for (const h of hud.children) {
+    const r = h.getBoundingClientRect();
+    if (r.height > 0 && r.top - caja.top < caja.height / 2) abajo = Math.max(abajo, r.bottom - caja.top);
+  }
+  return abajo;
+}
 
 /** Lo que las capas leen de la partida en cada cálculo (lo arma `main.ts`). */
 export interface ContextoCapas {
@@ -486,8 +503,10 @@ export class CapasUI {
         <div class="bl-leyenda__marcas" aria-hidden="true"><span>0</span><span>20</span><span>40</span><span>60</span><b>80</b><b>100+${ESPACIO}%</b><span>—</span></div>`;
       const resumen = r.ningunaCalculable
         ? `<p class="lc-sindato">${escapar(r.ningunaCalculable)}</p>`
-        : `<p class="lc-resumen" data-prueba="resumen-esfuerzo">${escapar(estimado)}${escapar([...r.partes, ...(r.sinDato ? [`${r.sinDato} sin dato`] : [])].join(' · ') || 'Todas bajo 80 %')}</p>`;
-      return `${rampa}${resumen}${mueve(`Uso (%): ${QUE_LA_MUEVE.uso}`)}${avisoFluidez('colores cada 0,5 s. Esta capa casi no cuesta.')}`;
+        : `<p class="lc-resumen" data-prueba="resumen-esfuerzo">${escapar(estimado)}${escapar(lineaResumenEsfuerzo(r, lista.length - r.sinDato))}</p>`;
+      const electrico = this.estado.origen === 'taller' && ctx ? avisoEsfuerzoTaller(ctx.grafo, ctx.def) : null;
+      const nota = electrico ? `<p class="lc-sindato" data-prueba="esfuerzo-electrico">${escapar(electrico)}</p>` : '';
+      return `${rampa}${resumen}${nota}${mueve(`Uso (%): ${QUE_LA_MUEVE.uso}`)}${avisoFluidez('colores cada 0,5 s. Esta capa casi no cuesta.')}`;
     }
     if (capa === 'aire') {
       const a = this.datos.aire;
@@ -496,7 +515,12 @@ export class CapasUI {
       const muestras = `<div class="bl-leyenda__muestras"><span><i class="lc-linea" style="background:var(--aire-0)"></i>poco desvío</span><span><i class="lc-linea" style="background:var(--aire-2)"></i>mucho desvío</span><span><i class="lc-disco lc-disco--cp"></i>centro de presión</span>${a?.centroMasa ? '<span><i class="lc-disco lc-disco--cm"></i>centro de masa</span>' : ''}</div>`;
       if (!a || a.centroPresion === null) {
         const motivo = a ? motivoSinAire(a, this.estado.origen, kmh) : 'Sin datos de aire.';
-        return `${tunel}<p class="lc-cifra">Sustentación <b>—${ESPACIO}N</b> · Arrastre <b>—${ESPACIO}N</b></p><p class="lc-sindato">— Sin centro de presión: ${escapar(motivo)}</p>`;
+        // Sin alas ni aletas el cuerpo igual arrastra: la cifra se da aunque no haya centro de presión (criterio 4).
+        const cifras =
+          a && a.arrastreN > 0
+            ? `${estimado}Sustentación <b>${numeroCapa(a.sustentacionN)}${ESPACIO}N</b> · Arrastre <b>${numeroCapa(a.arrastreN)}${ESPACIO}N</b>`
+            : `Sustentación <b>—${ESPACIO}N</b> · Arrastre <b>—${ESPACIO}N</b>`;
+        return `${tunel}<p class="lc-cifra" data-prueba="aire-cifras">${cifras}</p><p class="lc-sindato">— Sin centro de presión: ${escapar(motivo)}</p>`;
       }
       const cm = a.centroMasa ? `<p class="lc-cifra">Centro de presión: ${escapar(centroRespectoDeMasa(a.centroPresion, a.centroMasa))}</p>` : '<p class="lc-cifra">Centro de presión respecto del de masa: <b>—</b> <small>(los datos no traen el centro de masa)</small></p>';
       const menos = a.lineasDibujadas < LINEAS_AIRE_POR_DEFECTO;
@@ -755,10 +779,19 @@ export class CapasUI {
     }
     const hud = this.raiz.querySelector<HTMLElement>('.bl-hud');
     const caja = this.raiz.getBoundingClientRect();
-    const abajo = hud && !hud.hidden ? hud.getBoundingClientRect().bottom - caja.top : 0;
+    const abajo = hud && !hud.hidden ? bordeInferiorHud(hud, caja) : 0;
     const top = `${Math.round(abajo + 8)}px`;
     if (this.leyenda.style.top !== top) this.leyenda.style.top = top;
     if (this.hojaDetalle.style.top !== top) this.hojaDetalle.style.top = top;
+    // Que no baje hasta el freno ni el joystick de la derecha (CH): se desplaza por dentro.
+    let piso = caja.height - 8;
+    for (const o of this.raiz.querySelectorAll<HTMLElement>('.bl-boton--freno, .bl-joystick--vuelo')) {
+      const r = o.getBoundingClientRect();
+      if (r.width > 0 && r.left - caja.left > caja.width / 2) piso = Math.min(piso, r.top - caja.top - 8);
+    }
+    const alto = `${Math.max(120, Math.round(piso - abajo - 8))}px`;
+    if (this.leyenda.style.maxHeight !== alto) this.leyenda.style.maxHeight = alto;
+    if (this.hojaDetalle.style.maxHeight !== alto) this.hojaDetalle.style.maxHeight = alto;
   }
 
   private colocarMenu(): void {

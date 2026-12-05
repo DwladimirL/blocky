@@ -5,7 +5,7 @@
 import { ajusteDeCilindro } from '../catalogo/motor/armado';
 import { calcularMotorCilindros } from '../catalogo/motor/calculo';
 import type { DefinicionPieza, EscapePieza, MecanicaMotor } from '../contratos/catalogo';
-import { RANGOS_ESCAPE, RANGOS_MECANICA } from '../contratos/catalogo';
+import { GRAVEDAD_PENDULO_MS2, META_VUELTA_POR_DEFECTO_S, periodoPenduloS, RANGOS_ESCAPE, RANGOS_MECANICA } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { CambioStat, Cifra } from '../contratos/stats';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
@@ -141,6 +141,43 @@ function cifrasDelCilindro(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): Cifr
     c('Potencia del motor', r ? r.potenciaKW : null, 'kW', 1, 'Sube con más par y más giro; baja con detonación o mezcla pobre.'),
     c('Consumo a pleno', r ? r.consumoLh : null, 'L/h', 1, 'Sube con más cilindrada o mezcla rica (λ < 1); baja con mezcla pobre.'),
   ];
+}
+
+/** Cuánto atrasa o adelanta un escape contra su meta de vuelta (BL-T7-PULIR, `BancoMotor.md` v3 RJ3). */
+export interface MarchaEscape {
+  /** Segundos por minuto: positivo atrasa, negativo adelanta. `60 · (1 − meta ÷ vuelta)`, con vuelta = dientes × período. */
+  segundosPorMinuto: number;
+  /** «Atrasa 5,4 s por minuto», «Adelanta 3,3 s por minuto» o «En hora». */
+  texto: string;
+  /** Qué lo mueve (RD-10). */
+  queLaMueve: string;
+  /** «En hora con 0,99 m», o qué cambiar si ningún largo del rango lo pone en hora con esos dientes. */
+  pista: string;
+}
+
+/** Bajo este desvío (s por minuto) el reloj va «En hora». */
+export const EN_HORA_S_POR_MIN = 0.05;
+export const TEXTO_MARCHA = 'Lo mueven el largo del péndulo y los dientes de la rueda';
+
+/** La marcha del reloj con ese escape: cuánto atrasa o adelanta por minuto contra `metaVueltaS` (60 s si falta). Pura. */
+export function marchaDelEscape(e: EscapePieza): MarchaEscape {
+  const meta = e.metaVueltaS !== undefined && Number.isFinite(e.metaVueltaS) && e.metaVueltaS > 0 ? e.metaVueltaS : META_VUELTA_POR_DEFECTO_S;
+  const vueltaS = periodoPenduloS(e.largoPenduloM) * e.dientes;
+  const n = 60 * (1 - meta / vueltaS);
+  const texto = !Number.isFinite(n) ? '—' : Math.abs(n) < EN_HORA_S_POR_MIN ? 'En hora' : `${n > 0 ? 'Atrasa' : 'Adelanta'} ${coma(Math.abs(n), 1)} s por minuto`;
+  // El largo que da período = meta ÷ dientes: L = g · (T ÷ 2π)².
+  const largo = GRAVEDAD_PENDULO_MS2 * (meta / e.dientes / (2 * Math.PI)) ** 2;
+  const [lMin, lMax] = RANGOS_ESCAPE.largoPenduloM;
+  const pista =
+    largo >= lMin && largo <= lMax
+      ? `En hora con ${coma(largo, 2)} m`
+      : `Con ${e.dientes} dientes ningún péndulo de ${coma(lMin, 2)} a ${coma(lMax, 2)} m lo pone en hora: cambia los dientes`;
+  return { segundosPorMinuto: n, texto, queLaMueve: TEXTO_MARCHA, pista };
+}
+
+/** La marcha del escape de esa pieza (con su ajuste), o null si no es un escape. */
+export function marchaDePieza(d: DefinicionPieza, p: PiezaColocada): MarchaEscape | null {
+  return tipoDeAjustePieza(d) === 'escape' ? marchaDelEscape(escapeActual(d, p)) : null;
 }
 
 /** Las cifras del escape: período del péndulo en s y vuelta de su eje en s, con qué las mueve. */

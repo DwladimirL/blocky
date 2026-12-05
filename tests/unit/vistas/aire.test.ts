@@ -9,6 +9,7 @@ import { AVION_EJEMPLO, CAPA_AIRE_AVION_EJEMPLO, FUERZAS_AIRE_AVION_EJEMPLO, VEL
 import { CARRO_EJEMPLO } from '../../../src/contratos/ejemplos';
 import { PASO_FISICA_S } from '../../../src/fisica/constantes';
 import { calcularAire, MOTIVO_SIN_AIRE, MOTIVO_SIN_PIEZAS, MOTIVO_SIN_VIENTO } from '../../../src/vistas';
+import { MOTIVO_SOLO_CUERPO } from '../../../src/vistas/aire';
 import { iniciarRapier } from '../tren/ayudas';
 import { cerca, def, distancia, pasoA } from './ayudas';
 
@@ -176,11 +177,12 @@ describe('líneas de aire', () => {
     expect(erroresCapaAire(muchas)).toEqual([]);
   });
 
-  it('un carro de tierra sin aletas también tiene aire: el arrastre del vehículo, su centro de presión en el centro de masa', () => {
+  it('un carro de tierra sin aletas arrastra pero no tiene centro de presión, con su motivo (criterio 4, BL-F7-VIVO hallazgo 2)', () => {
     const c = calcularAire(CARRO_EJEMPLO, def, null, 100, LINEAS_AIRE_POR_DEFECTO);
     expect(erroresCapaAire(c)).toEqual([]);
     expect(c.arrastreN).toBeGreaterThan(0);
     expect(Math.abs(c.sustentacionN)).toBeLessThan(1e-6);
-    expect(distancia(c.centroPresion!, c.centroMasa!)).toBeLessThan(1e-9);
+    expect(c.centroPresion).toBeNull();
+    expect(c.motivo).toBe(MOTIVO_SOLO_CUERPO);
   });
 });

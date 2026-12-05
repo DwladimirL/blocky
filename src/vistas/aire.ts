@@ -33,6 +33,8 @@ export const MOTIVO_SIN_VIENTO = 'Sin viento: a 0 km/h el aire no empuja ninguna
 export const MOTIVO_SIN_AIRE = 'Sin aire: con densidad 0 el aire no empuja ninguna pieza.';
 export const MOTIVO_SIN_PIEZAS = 'Ninguna pieza da fuerza de aire a esta velocidad.';
 export const MOTIVO_SIN_PIEZAS_COLOCADAS = 'No hay piezas: nada que el aire empuje.';
+/** Solo arrastra el cuerpo (sin alas, aletas ni conos): hay arrastre en N pero no centro de presión (criterio 4, hallazgo 2 de BL-F7-VIVO). */
+export const MOTIVO_SOLO_CUERPO = 'Sin alas, aletas ni conos: solo arrastra el cuerpo, que no da centro de presión.';
 export function motivoMenosLineas(dibujadas: number, pedidas: number): string {
   if (dibujadas === 0) return `Con menos de ${LINEAS_AIRE_MIN} líneas no se ve por dónde se desvía el aire: la capa apaga sus líneas para no bajar la fluidez.`;
   if (dibujadas === LINEAS_AIRE_POR_DEFECTO && pedidas > dibujadas) return `Como mucho ${LINEAS_AIRE_POR_DEFECTO} líneas: con más no se distinguen.`;
@@ -207,7 +209,9 @@ export const calcularAire: CalcularAire = (grafo, def, estado, velocidadKmh, lin
   dir.normalize();
   const velocidad: Vec3 = [dir.x * rapidez, dir.y * rapidez, dir.z * rapidez];
 
-  const cp = centroDePresion(fuerzas);
+  // Solo el arrastre del vehículo entero (en su centro de masa) no es un centro de presión: hace falta una pieza que dé fuerza de aire propia.
+  const conPiezas = fuerzas.some((f) => !f.delCuerpo && Math.hypot(...f.fuerza) > 1e-9);
+  const cp = conPiezas ? centroDePresion(fuerzas) : null;
   const { sustentacionN, arrastreN } = descomponerAire(fuerzas, velocidad);
 
   const dibujar = pedidas < LINEAS_AIRE_MIN ? 0 : Math.min(pedidas, LINEAS_AIRE_POR_DEFECTO);
@@ -219,7 +223,7 @@ export const calcularAire: CalcularAire = (grafo, def, estado, velocidadKmh, lin
   return {
     lineas,
     centroPresion: cp,
-    ...(cp === null ? { motivo: MOTIVO_SIN_PIEZAS } : {}),
+    ...(cp === null ? { motivo: !conPiezas && fuerzas.length > 0 ? MOTIVO_SOLO_CUERPO : MOTIVO_SIN_PIEZAS } : {}),
     sustentacionN,
     arrastreN,
     lineasPedidas: pedidas,
