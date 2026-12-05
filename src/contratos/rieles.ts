@@ -73,6 +73,13 @@ export const TOLERANCIA_CONEXION_GRADOS = 5;
 export const RANGO_PUNTOS_LIBRE: [number, number] = [2, 64];
 /** Muestras por segmento de la curva libre para medir su largo, su radio y su pendiente (y para muestrearla). */
 export const MUESTRAS_POR_SEGMENTO = 16;
+/**
+ * El radio de una curva libre se mide con el círculo por tres puntos de la curva separados `MEDIA_CUERDA_RADIO_M` m a lo largo de ella (una cuerda de 2 m, el largo
+ * de un vagón corto), no con la curvatura en un punto. Razón (cierre de la tanda 4 de F8): la Catmull-Rom con la tangente de punta hacia el segundo punto (la que
+ * deja unir un trazo a un tramo sin quiebre) se cierra de más en el primer y el último segmento: puntos exactos sobre un arco de 4 m daban 2,2 m en un punto, menos de
+ * 1 m de largo que ninguna rueda de tren siente. Con la cuerda de 2 m, ese arco mide 3,7 m y una curva de verdad cerrada (radio 1,1 m) sigue midiendo ≈ 1,1 m.
+ */
+export const MEDIA_CUERDA_RADIO_M = 1;
 
 /** Tramos de una vía: hasta 500 (el criterio 15 de F8 mide la guía con 200). */
 export const MAX_TRAMOS_VIA = 500;
@@ -581,7 +588,9 @@ export function medidasDeTramo(t: TramoVia): { radioMinM: number; pendienteMaxPc
     case 'pendiente':
       return { radioMinM: Infinity, pendienteMaxPct: (Math.abs(f.desnivelM) / f.largoM) * 100 };
     case 'libre': {
-      const pts = polilineaLibre(f.puntos).puntos;
+      // Radio: el del círculo por los puntos a ±`MEDIA_CUERDA_RADIO_M` m (recortados a las puntas) de cada muestra; pendiente: la de cada muestra a la siguiente.
+      const poli = polilineaLibre(f.puntos);
+      const pts = poli.puntos;
       let radioMinM = Infinity;
       let pendienteMaxPct = 0;
       for (let i = 1; i < pts.length; i++) {
@@ -589,18 +598,23 @@ export function medidasDeTramo(t: TramoVia): { radioMinM: number; pendienteMaxPc
         const h = Math.hypot(d[0], d[2]);
         if (h > EPS) pendienteMaxPct = Math.max(pendienteMaxPct, (Math.abs(d[1]) / h) * 100);
         else if (Math.abs(d[1]) > EPS) pendienteMaxPct = Infinity;
-        if (i + 1 < pts.length) {
-          // Radio del círculo por tres muestras seguidas: R = abc / (4·área).
-          const a = largo(restar(pts[i]!, pts[i - 1]!));
-          const b = largo(restar(pts[i + 1]!, pts[i]!));
-          const c = largo(restar(pts[i + 1]!, pts[i - 1]!));
-          const cruz = (() => {
-            const u = restar(pts[i]!, pts[i - 1]!);
-            const v = restar(pts[i + 1]!, pts[i - 1]!);
-            return largo([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
-          })();
-          if (cruz > 1e-9) radioMinM = Math.min(radioMinM, (a * b * c) / (2 * cruz));
-        }
+      }
+      const H = MEDIA_CUERDA_RADIO_M;
+      const total = poli.acumulado[poli.acumulado.length - 1] ?? 0;
+      const en = (s: number): Vec3 => muestraLocal(t, Math.min(Math.max(s, 0), total)).p;
+      for (let i = 0; i < pts.length; i++) {
+        const s0 = poli.acumulado[i]!;
+        const p1 = en(s0 - H);
+        const p2 = pts[i]!;
+        const p3 = en(s0 + H);
+        const a = largo(restar(p2, p1));
+        const b = largo(restar(p3, p2));
+        const c = largo(restar(p3, p1));
+        if (a < EPS || b < EPS) continue;
+        const u = restar(p2, p1);
+        const v = restar(p3, p1);
+        const cruz = largo([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
+        if (cruz > 1e-9) radioMinM = Math.min(radioMinM, (a * b * c) / (2 * cruz));
       }
       return { radioMinM, pendienteMaxPct };
     }

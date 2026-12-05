@@ -284,6 +284,8 @@ export interface AccionesModoVia {
   salir(): void;
   probar(): void;
   entrar(): void;
+  /** F8 (cierre de la tanda 4): «Vagones» abre o cierra la hoja «Poner en la vía» del convoy (`src/ui/convoy.ts`). */
+  tren?(): void;
 }
 
 /** El modo «Vía» en el DOM. Se monta una vez; `mostrar` lo abre o lo cierra y `pintar` cambia el contenido. */
@@ -321,6 +323,10 @@ export class ModoViaUI {
       'afterend',
       `<button type="button" class="bl-boton bl-boton--primario bl-via-probar" data-via-barra="probar" data-prueba="via-probar" hidden title="Probar en la vía: el tren sale del principio de la vía">Probar<span class="bl-via-probar__largo"> en la vía</span> ▶</button>`,
     );
+    barra.querySelector('[data-via-barra="probar"]')!.insertAdjacentHTML(
+      'beforebegin',
+      `<button type="button" class="bl-boton bl-via-vagones" data-via-barra="tren" data-prueba="via-vagones" hidden title="Vagones: engancha creaciones guardadas detrás de la tuya" aria-label="Vagones: engancha creaciones guardadas detrás de la tuya">Vagones</button>`,
+    );
     this.botonEntrar = barra.querySelector('[data-via-barra="entrar"]')!;
     barra.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-via-barra]');
@@ -329,6 +335,7 @@ export class ModoViaUI {
       if (a === 'entrar') this.acciones.entrar();
       else if (a === 'salir') this.acciones.salir();
       else if (a === 'probar') this.acciones.probar();
+      else if (a === 'tren') this.acciones.tren?.();
     });
     // El botón Vía también en el HUD de la prueba (BL-P6: entrar desde la prueba).
     const filaHud = raiz.querySelector<HTMLElement>('.bl-hud__fila');
@@ -402,6 +409,7 @@ export class ModoViaUI {
     if (si) modo.textContent = 'Vía';
     this.barra.querySelector<HTMLElement>('[data-via-barra="salir"]')!.hidden = !si;
     this.barra.querySelector<HTMLElement>('[data-via-barra="probar"]')!.hidden = !si;
+    this.barra.querySelector<HTMLElement>('[data-via-barra="tren"]')!.hidden = !si;
     this.botonEntrar.setAttribute('aria-pressed', String(si));
     for (const sel of ['.bl-paleta:not(.bl-paleta--via)', '.bl-stats:not(.bl-stats--via)', '[data-accion="probar"]', '[data-accion="logica"]', '[data-accion="planos"]', '[data-via-barra="entrar"]']) {
       const e = this.raiz.querySelector<HTMLElement>(sel);

@@ -99,10 +99,10 @@ export function htmlHojaConvoy(filas: readonly FilaCreacion[], elegidas: readonl
     ? elegidas
         .map(
           (e, i) =>
-            `<li class="bl-convoy-tren__item"><span>${i === 0 ? 'Adelante: ' : ''}${escapar(nombre(e.plano))}</span><button type="button" class="bl-boton bl-convoy-quitar" data-quitar="${escapar(e.id)}" aria-label="Quitar ${escapar(nombre(e.plano))} (${i + 1}.º)">Quitar</button></li>`,
+            `<li class="bl-convoy-tren__item"><span>${i === 0 ? 'Detrás de la tuya: ' : ''}${escapar(nombre(e.plano))}</span><button type="button" class="bl-boton bl-convoy-quitar" data-quitar="${escapar(e.id)}" aria-label="Quitar ${escapar(nombre(e.plano))} (${i + 1}.º)">Quitar</button></li>`,
         )
         .join('')
-    : '<li class="bl-convoy-tren__vacio">Nada en la vía todavía: pon una creación con ruedas de tren. La primera va adelante y es la que manejas.</li>';
+    : '<li class="bl-convoy-tren__vacio">Nada enganchado todavía: pon una creación con ruedas de tren. Van en fila detrás de la tuya, que es la que manejas.</li>';
   const masa = elegidas.reduce((s, e) => s + (filas.find((f) => f.plano === e.plano)?.masaKg ?? 0), 0);
   return `<h3 id="bl-convoy-titulo">Poner en la vía</h3>
   <p class="bl-convoy-sub">Tus creaciones guardadas en Planos</p>

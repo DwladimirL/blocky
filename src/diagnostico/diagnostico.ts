@@ -324,7 +324,7 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
 
   const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
-  const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs });
+  const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });
   if (aviso) {
     if (aviso.deficit) aplicarPar(aviso.deficit, true, grafo, def, marcas, candidatas);
     else sinCifra.push({ recurso: 'par', motivo: aviso.motivo ?? 'no se puede calcular el par que pide la cuesta' });
