@@ -69,6 +69,8 @@ export const BOTONES = [
   'viaQuitar',
   'viaCambiarForma',
   'viaAnadirPunto',
+  // F8 (BL-P6, `ModoVia.md`): entrar o salir del modo «Vía» (tecla V propuesta en `TECLAS_VIA`), también desde la prueba. Aditivo.
+  'modoVia',
 ] as const;
 export type BotonEntrada = (typeof BOTONES)[number];
 
