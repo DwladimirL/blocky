@@ -1,5 +1,7 @@
 // Contrato del nodo `catalogo-piezas` (MAPA.md): la tabla versionada de definiciones de pieza.
 import type { Uid, Vec3 } from './comunes';
+import type { RuedaTrenPieza } from './rieles';
+import { erroresDeRuedaTren } from './rieles';
 
 export const VERSION_CATALOGO = 1;
 
@@ -569,6 +571,12 @@ export interface DefinicionPieza {
   acople?: AcoplePieza;
   /** Solo el cilindro de combustión del motor armado a mano (F6, D-63, campo añadido, opcional). */
   cilindro?: CilindroCombustion;
+  /**
+   * Solo ruedas de tren (categoría `rueda-tren`, F8, BL-T8-CONTRATOS, campo añadido, opcional): su pestaña (`src/contratos/rieles.ts`). Se une con bisagra como la rueda
+   * de siempre y puede llevar `rangosRueda` y los stats `rigidez`, `recorrido` y `agarre` (sin `agarre`, `AGARRE_RIEL_MU`). La vía la guía si su plano medio cae a
+   * `TOLERANCIA_ANCHO_M` del centro de un riel (`ANCHO_VIA_M`).
+   */
+  ruedaTren?: RuedaTrenPieza;
 }
 
 /** El radio primitivo de una pieza con acople, en m (null en una cremallera o sin acople). */
@@ -640,6 +648,12 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
     const punto = p.puntosUnion.find((u) => u.id === c.puntoPiston);
     if (!punto) errores.push(`el punto «${c.puntoPiston}» del pistón no existe`);
     else if (!admiteUnion(punto.tipos, 'corredera')) errores.push(`el punto «${c.puntoPiston}» del pistón no admite corredera`);
+  }
+  // F8 (aditivo): ninguna pieza de antes es `rueda-tren` (la categoría existía sin piezas), así que ninguna pieza de antes cambia de válida a inválida.
+  if (p.categoria === 'rueda-tren' && !p.ruedaTren) errores.push('una rueda de tren necesita su `ruedaTren` (alto de la pestaña)');
+  if (p.ruedaTren) {
+    if (p.categoria !== 'rueda-tren') errores.push('solo una pieza de categoría `rueda-tren` lleva `ruedaTren`');
+    for (const e of erroresDeRuedaTren(p.ruedaTren)) errores.push(e);
   }
   if (p.categoria === 'camara' && !p.camara) errores.push('una pieza cámara necesita su `camara` (campo de visión)');
   if (p.camara && !(Number.isFinite(p.camara.campoVisionGrados) && p.camara.campoVisionGrados >= 10 && p.camara.campoVisionGrados <= 150)) {
