@@ -86,7 +86,7 @@ export interface PiezaColocada {
   tipo: string;
   /** Centro de la pieza en el marco del vehículo, en m. */
   posicion: Vec3;
-  /** Rotación en grados, ángulos de Euler XYZ, en pasos de 15° (D-21, angle snapping). */
+  /** Rotación en grados, ángulos de Euler XYZ: al colocar, pasos de 15° (D-21, angle snapping); al mover un grupo, libre de 1 a 90° (D-49). */
   rotacion: Vec3;
   /** true si está en la grilla; false si se colocó libre (free placement). */
   enGrilla: boolean;

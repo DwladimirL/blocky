@@ -25,9 +25,11 @@ import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorV
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
 import { ModeloVehiculo } from './vehiculo/modelo';
-import { bielaManivela, ID_EJEMPLO_BIELA } from './editor/ejemplos-mecanismos';
+import { bielaManivela, ID_EJEMPLO_BIELA, ID_EJEMPLO_RELOJ, primerReloj } from './editor/ejemplos-mecanismos';
 import { puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
+import { AlmacenEnsambles } from './ensambles';
+import { BibliotecaEnsambles, pestanasPlanos } from './ui/biblioteca-ensambles';
 
 async function arrancar(): Promise<void> {
   const raiz = document.getElementById('bl-app')!;
@@ -87,6 +89,7 @@ async function arrancar(): Promise<void> {
     escena.marcarPiezas(d);
   }
   let taller: Taller;
+  let elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void = () => {};
   ui = new Interfaz(raiz, catalogo.datos.piezas, {
     elegir: (h: Herramienta) => taller.elegir(h),
     probar: () => entrarPrueba(),
@@ -96,7 +99,8 @@ async function arrancar(): Promise<void> {
     rehacer: () => modelo.rehacer(),
     confirmarVistaPrevia: () => taller.aplicar('toque'),
     cancelarVistaPrevia: () => taller.elegir(taller.herramienta),
-    abrirPlanos: () => void abrirPlanos(),
+    // Planos abre en su pestaña «Planos»; «Biblioteca ›» de la paleta la abre en «Ensambles».
+    abrirPlanos: () => void abrirPlanos().then(() => elegirPestanaPlanos('planos')),
     guardarPlano: (nombre) => void guardarPlano(nombre),
     cargarPlano: (id) => void cargarPlano(id),
     exportarPlano: (id) => void exportarPlano(id),
@@ -126,12 +130,33 @@ async function arrancar(): Promise<void> {
     alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
   });
   taller.refrescar();
+
+  // — ensambles — (F6, D-48): biblioteca aparte de los planos (su propia base IndexedDB), pestaña «Ensambles» en Planos y en la paleta.
+  const ensambles = new AlmacenEnsambles((t) => def(t) !== undefined);
+  const cajaPlanos = raiz.querySelector<HTMLElement>('[data-prueba="modal-planos"] .bl-modal__caja')!;
+  cajaPlanos.classList.add('bl-planos');
+  const biblioteca = new BibliotecaEnsambles(cajaPlanos, ensambles, {
+    montar: (id) => {
+      ui.cerrarPlanos();
+      void taller.elegirEnsamble(id);
+    },
+    avisar: (t) => {
+      ui.aviso(t);
+      void taller.refrescarPaletaEnsambles();
+    },
+  });
+  elegirPestanaPlanos = pestanasPlanos(cajaPlanos, biblioteca);
+  taller.usarEnsambles(ensambles, raiz.querySelector<HTMLElement>('.bl-paleta')!, () => {
+    void abrirPlanos().then(() => elegirPestanaPlanos('ensambles'));
+  });
   // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
   const camaraUI = new CamaraTallerUI(raiz, (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'), escena.zonaReservada);
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
-  if (new URLSearchParams(location.search).get('ejemplo') === ID_EJEMPLO_BIELA) {
-    modelo.reemplazar(bielaManivela(def));
+  // F6: `?ejemplo=primer-reloj` abre «Mi primer reloj» (escape + engranajes) del mismo modo.
+  const ejemplo = new URLSearchParams(location.search).get('ejemplo');
+  if (ejemplo === ID_EJEMPLO_BIELA || ejemplo === ID_EJEMPLO_RELOJ) {
+    modelo.reemplazar(ejemplo === ID_EJEMPLO_BIELA ? bielaManivela(def) : primerReloj(def));
     taller.refrescar();
   }
   ui.habilitarDeshacer(false, false);
@@ -221,7 +246,7 @@ async function arrancar(): Promise<void> {
     modelo.reemplazar(r.grafo);
     taller.alCargarPlano();
     escena.centrarOrbita(r.grafo, def);
-    if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven en magenta.`, 'mal');
+    if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven como un hueco «?».`, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
     else ui.aviso(`Plano «${nombre}» cargado.`);
   }

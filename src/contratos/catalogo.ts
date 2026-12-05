@@ -327,7 +327,7 @@ export interface ResultadoMotorCilindros {
   /** Si el motor no da par, por qué. */
   motivoSinPar?: string;
   /**
-   * F6 (aditivo): la curva a plena carga, `PUNTOS_CURVA_MOTOR` puntos de `RPM_RALENTI` a `rpmMax` (ver `rpmDePuntoCurva`). La llena BL-T6-MOTOR, con y sin `mecanica`.
+   * F6 (aditivo): la curva a plena carga, `PUNTOS_CURVA_MOTOR` puntos de `RPM_RALENTI` a `rpmMax` (ver `rpmDePuntoCurva`). La llena BL-T6-MOTOR solo con `mecanica`; sin ella, el par por rpm lo da `parACurvaNm`.
    * Ningún punto pasa de `parMaxNm` ni de `potenciaKW` (pueden quedar algo por debajo: los puntos van parejos y el pico puede caer entre dos). Vacía si el motor no da par
    * (con `motivoSinPar`). Ausente en lo calculado antes de F6.
    */
