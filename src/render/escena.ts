@@ -67,6 +67,8 @@ import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../ui/diagnostico-html';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
+import { MotorCorte, OPACIDAD_CARCASA, type EstadoCorte } from './motor-corte';
+import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
 
 function token(nombre: string, porDefecto: string): string {
@@ -172,6 +174,11 @@ export class Escena {
   private camaraActiva = 0;
   private manejoGrafo: { grafo: GrafoVehiculo; def: BuscarDef } | null = null;
   private piezasManejo = new Map<Uid, { malla: Mesh; contorno: LineSegments; grupo: Group }>();
+  /** F6: el motor dibujado en corte en el banco, por uid del motor (solo en la prueba del banco). */
+  private cortes = new Map<Uid, MotorCorte>();
+  /** F6 (D-35): los motores que detonan, para pintarlos aunque el diagnóstico no los marque (leve = amarillo, fuerte = rojo con «!»). */
+  private detonan = new Map<Uid, 'leve' | 'fuerte'>();
+  private firmaDetonan = '';
   private resaltadas = new Map<Uid, 'amarillo' | 'rojo'>();
   /** Lo que el diagnóstico marca (D-35, D-45), por uid: lo pintan el taller (estimado) y la prueba (en vivo). */
   private marcasDiag = new Map<Uid, MarcaPieza>();
@@ -575,7 +582,7 @@ export class Escena {
       this.cables.add(linea);
     }
     // Las marcas del diagnóstico siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
-    for (const uid of this.marcasDiag.keys()) this.repintar(uid);
+    for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys()])) this.repintar(uid);
     this.colocarFlechaFrente(grafo, def);
   }
 
@@ -948,6 +955,7 @@ export class Escena {
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
+    this.quitarCortes();
     // Al reaparecer (R) las mallas se arman de nuevo: el resaltado que seguía pedido se vuelve a pintar.
     const pedido = yaEnManejo ? [...this.resaltadas].map(([uid, nivel]) => ({ uid, nivel })) : [];
     this.resaltadas.clear();
@@ -970,7 +978,7 @@ export class Escena {
     this.camaraManejo.position.copy(this.seguimiento.posicion);
     // Cámaras (D-42): la de persecución y cada pieza cámara. Al reaparecer (R) se conserva la que se estaba usando; al entrar de nuevo se empieza en la de persecución.
     this.resaltarManejo(pedido);
-    for (const uid of this.marcasDiag.keys()) this.repintar(uid);
+    for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys()])) this.repintar(uid);
     this.manejoGrafo = { grafo, def };
     this.camaras = listaDeCamaras(grafo, def);
     if (!yaEnManejo || this.camaraActiva >= this.camaras.length) this.camaraActiva = 0;
@@ -1071,6 +1079,77 @@ export class Escena {
     for (const uid of new Set([...antes.keys(), ...nuevo.keys()])) this.repintar(uid);
   }
 
+  /**
+   * F6 (BL-T6-BANCO): dibuja un motor de cilindros en corte dentro de su pieza (solo en la prueba; el banco lo pide). La carcasa queda casi transparente con su contorno.
+   * `null` lo quita y devuelve la carcasa. Llamar otra vez con la misma pieza no rearma nada.
+   */
+  mostrarMotorCorte(uid: Uid, config: ConfiguracionMotorCilindros | null): void {
+    const pieza = this.piezasManejo.get(uid);
+    const previo = this.cortes.get(uid);
+    if (!config || !pieza) {
+      if (previo) {
+        previo.liberar();
+        this.cortes.delete(uid);
+      }
+      if (pieza) this.carcasa(pieza.malla, false);
+      return;
+    }
+    if (previo) return;
+    const corte = new MotorCorte(config, {
+      piston: new Color(token('--piece-structure', '#d8cfc0')),
+      biela: new Color(token('--piece-mechanism', '#5b4fc4')),
+      ciguenal: new Color(token('--piece-wheel', '#3a4046')),
+      munon: new Color(token('--accent', '#f2b705')),
+      chispa: new Color(token('--accent', '#f2b705')),
+      detonaLeve: this.colores.diagCerca!,
+      detonaFuerte: this.colores.diagPasado!,
+    });
+    pieza.malla.add(corte.grupo);
+    this.carcasa(pieza.malla, true);
+    this.cortes.set(uid, corte);
+  }
+
+  /** Mueve el motor en corte de esa pieza (ángulo, sección, cilindro elegido y detonación). */
+  moverMotorCorte(uid: Uid, e: EstadoCorte): void {
+    this.cortes.get(uid)?.actualizar(e);
+  }
+
+  /** ¿Hay un motor en corte en esta pieza? (pruebas y depuración). */
+  tieneMotorCorte(uid: Uid): boolean {
+    return this.cortes.has(uid);
+  }
+
+  private carcasa(malla: Mesh, abierta: boolean): void {
+    const mat = malla.material as MeshToonMaterial;
+    mat.transparent = abierta;
+    mat.opacity = abierta ? OPACIDAD_CARCASA : 1;
+    mat.depthWrite = !abierta;
+    mat.needsUpdate = true;
+  }
+
+  private quitarCortes(): void {
+    for (const c of this.cortes.values()) c.liberar();
+    this.cortes.clear();
+  }
+
+  /**
+   * F6 (D-35, `PanelMotor.md` 6): los motores que detonan se pintan en amarillo (leve) o en rojo con la insignia «!» (fuerte), en el taller y en la prueba.
+   * Una marca del diagnóstico en la misma pieza manda sobre esta. Solo repinta lo que cambia.
+   */
+  marcarDetonacion(motores: ReadonlyMap<Uid, 'leve' | 'fuerte'>): void {
+    const firma = [...motores].map(([u, n]) => `${u}:${n}`).sort().join(',');
+    if (firma === this.firmaDetonan) return;
+    const antes = this.detonan;
+    this.detonan = new Map(motores);
+    this.firmaDetonan = firma;
+    for (const uid of new Set([...antes.keys(), ...motores.keys()])) this.repintar(uid);
+  }
+
+  /** Los motores marcados por detonación (pruebas). */
+  get motoresQueDetonan(): ReadonlyMap<Uid, 'leve' | 'fuerte'> {
+    return this.detonan;
+  }
+
   /** Las marcas puestas ahora, por uid (para las pruebas y la depuración). */
   get marcasDeDiagnostico(): ReadonlyMap<Uid, MarcaPieza> {
     return this.marcasDiag;
@@ -1112,7 +1191,8 @@ export class Escena {
     const base = malla.userData.colorBase as Color | undefined;
     if (!base) return;
     const mat = malla.material as MeshToonMaterial;
-    const marca = this.marcasDiag.get(uid);
+    const det = this.detonan.get(uid);
+    const marca = this.marcasDiag.get(uid) ?? (det ? { uid, nivel: det === 'fuerte' ? ('rojo' as const) : ('amarillo' as const), uso: null, causante: det === 'fuerte' } : undefined);
     const aviso = this.modo === 'manejo' ? this.resaltadas.get(uid) : undefined;
     if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
     else if (aviso) mat.color.copy(base).lerp(aviso === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
@@ -1198,6 +1278,7 @@ export class Escena {
 
   salirManejo(): void {
     this.modo = 'taller';
+    this.quitarCortes();
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();

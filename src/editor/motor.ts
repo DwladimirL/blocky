@@ -2,14 +2,18 @@
 // Puro: calcula el grafo nuevo y las cifras de antes y después; no toca el modelo. El taller lo usa para la vista previa ▲▼ y para aplicar
 // (el cambio entra por `ModeloVehiculo.ajustarPieza`, un solo paso de deshacer).
 import { admiteMaterial, capacidadDePieza, material } from '../catalogo/materiales';
-import { calcularMotorCilindros, cilindrosChocan, recortarCilindro } from '../catalogo/motor/calculo';
+import { calcularMotorCilindros, cilindrosChocan, cilindrosQueEntran, recortarCilindro } from '../catalogo/motor/calculo';
+import { tramosDetonacion } from '../catalogo/motor/ayudas-pantalla';
+import type { TramoDetonacion } from '../catalogo/motor/ayudas-pantalla';
+import { recortarMecanica } from '../catalogo/motor/mecanica';
 import { RANGOS_MOTOR } from '../catalogo/motor/rangos';
-import type { CilindroMotor, ConfiguracionMotorCilindros, DefinicionPieza, IdMaterial } from '../contratos/catalogo';
-import { IDS_MATERIAL } from '../contratos/catalogo';
+import type { CilindroMotor, ConfiguracionMotorCilindros, DefinicionPieza, DetonacionMotor, IdMaterial, MecanicaMotor, PuntoCurvaMotor, ResultadoMotorCilindros } from '../contratos/catalogo';
+import { IDS_MATERIAL, RANGOS_MECANICA, mecanicaPorDefecto } from '../contratos/catalogo';
+import { MOTOR_4_CON_MECANICA_EJEMPLO } from '../contratos/ejemplos/motor';
 import type { Uid } from '../contratos/comunes';
 import type { CambioStat, Cifra, CifraStat, ClaveStat, MejorSi } from '../contratos/stats';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
-import { esMotorCilindros } from '../energia/combustible';
+import { esMotorCilindros, esTanque } from '../energia/combustible';
 import { esMejorDe, sentidoDe } from '../stats/calculo';
 import { cifrasMotor } from '../stats/motor';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -273,4 +277,200 @@ export function filasDeMaterial(def: BuscarDef, antes: PiezaColocada, despues: P
     filaDeCambio('parAguanta', par(antes), par(despues), 'sube'),
     filaDeCambio('cargaAguanta', carga(antes), carga(despues), 'sube'),
   ];
+}
+
+// ——— Por dentro (F6, D-46, D-47; contrato visual `PanelMotor.md`) ———
+
+export type BarraMecanica = keyof MecanicaMotor;
+export const BARRAS_MECANICA: readonly BarraMecanica[] = ['largoBielaMm', 'compresion', 'mezcla', 'avanceGrados'];
+
+export const TEXTOS_BARRA: Record<BarraMecanica, TextoCampo & { decimales: number; corto: string }> = {
+  largoBielaMm: { nombre: 'Largo de biela', corto: 'Biela', unidad: 'mm', decimales: 0, queLaMueve: 'Más larga: menos roce de lado (algo más de par) y menos rpm máximas. Más corta: al revés. No detona.' },
+  compresion: { nombre: 'Compresión', corto: 'Compresión', unidad: ':1', decimales: 1, queLaMueve: 'Más alta: más par con el mismo combustible, y más riesgo de detonar. Más baja: menos par, más tranquilo.' },
+  mezcla: { nombre: 'Mezcla', corto: 'Mezcla', unidad: 'λ', decimales: 2, queLaMueve: 'λ menos de 1 (rica): algo más de par, más consumo y alivia la detonación. Más de 1 (pobre): gasta menos, menos par y detona antes.' },
+  avanceGrados: { nombre: 'Avance de encendido', corto: 'Avance', unidad: '°', decimales: 0, queLaMueve: 'Sube el par hasta 25°; pasado eso enciende antes de tiempo y arriesga detonar. Menos avance: menos par, más seguro.' },
+};
+
+/** La mecánica que el panel muestra: la del motor, o la de referencia (que da las mismas cifras que antes de F6, criterio 3). */
+export function mecanicaDe(config: ConfiguracionMotorCilindros): MecanicaMotor {
+  const cilindros = cilindrosQueEntran(config);
+  return recortarMecanica(config.mecanica ?? mecanicaPorDefecto({ cilindros }), cilindros).mecanica;
+}
+
+/** Hasta dónde se mueve cada barra y de a cuánto. La biela, lo que cumple biela ÷ carrera con todos los cilindros (dentro de `RANGOS_MECANICA`). */
+export function rangoDeBarra(barra: BarraMecanica, config: Pick<ConfiguracionMotorCilindros, 'cilindros'>): RangoCampo {
+  if (barra === 'largoBielaMm') {
+    const carreras = config.cilindros.map((c) => c.carreraMm).filter((c) => c > 0);
+    const [bMin, bMax] = RANGOS_MECANICA.largoBielaMm;
+    const [rMin, rMax] = RANGOS_MECANICA.relacionBielaCarrera;
+    const min = carreras.length ? Math.max(bMin, Math.ceil(rMin * Math.max(...carreras))) : bMin;
+    const max = carreras.length ? Math.min(bMax, Math.floor(rMax * Math.min(...carreras))) : bMax;
+    return min <= max ? { min, max, paso: 2 } : { min: bMin, max: bMax, paso: 2 };
+  }
+  const [min, max] = RANGOS_MECANICA[barra];
+  return { min, max, paso: barra === 'compresion' ? 0.5 : barra === 'mezcla' ? 0.01 : 1 };
+}
+
+const textoValor = (barra: BarraMecanica, v: number) => {
+  const t = TEXTOS_BARRA[barra];
+  const n = v.toFixed(t.decimales).replace('.', ',');
+  return barra === 'compresion' ? `${n}:1` : barra === 'mezcla' ? `λ ${n}` : barra === 'avanceGrados' ? `${n}°` : `${n} ${t.unidad}`;
+};
+
+export interface CambioMecanica extends CambioConfig {
+  /** La frase del recorte si el valor pedido pasaba el rango («Compresión 16:1 pasa el máximo: se usa 14:1.»), para el aviso `[data-recortado]`. */
+  recortado?: string;
+}
+
+/** Cambia una barra del motor por dentro. Un valor fuera de rango se recorta al tope y se avisa; el valor va al paso de la barra. */
+export function cambiarMecanica(config: ConfiguracionMotorCilindros, barra: BarraMecanica, valor: number): CambioMecanica {
+  const actual = mecanicaDe(config);
+  if (!Number.isFinite(valor)) return { config, notas: [] };
+  const r = rangoDeBarra(barra, config);
+  const enPaso = Math.round(valor / r.paso) * r.paso;
+  const v = Math.min(r.max, Math.max(r.min, Number(enPaso.toFixed(4))));
+  let recortado: string | undefined;
+  if (valor > r.max + 1e-9) recortado = `${TEXTOS_BARRA[barra].nombre} ${textoValor(barra, valor)} pasa el máximo: se usa ${textoValor(barra, r.max)}.`;
+  if (valor < r.min - 1e-9) recortado = `${TEXTOS_BARRA[barra].nombre} ${textoValor(barra, valor)} no llega al mínimo: se usa ${textoValor(barra, r.min)}.`;
+  const mecanica = { ...actual, [barra]: v };
+  return { config: { ...config, mecanica }, notas: recortado ? [recortado] : [], ...(recortado ? { recortado } : {}) };
+}
+
+/** Una cifra del panel por dentro, con su clave para la vista previa ▲▼. */
+export interface CifraPorDentro extends Cifra {
+  clave: 'parMax' | 'potenciaMax' | 'consumo';
+  mejorSi: MejorSi;
+}
+
+export interface DatosPorDentro {
+  resultado: ResultadoMotorCilindros;
+  mecanica: MecanicaMotor;
+  /** La curva del motor con esta mecánica (vacía sin combustible: se dibujan los ejes y el motivo). */
+  curva: PuntoCurvaMotor[];
+  /** La de antes del cambio en curso (vista previa), o null. */
+  curvaAntes: PuntoCurvaMotor[] | null;
+  detonacion: DetonacionMotor;
+  /** El aviso escrito: título y detalle, con la barra que baja la detonación y hasta cuánto (o el margen si no detona). */
+  aviso: { nivel: 'ninguna' | 'leve' | 'fuerte' | 'vacia'; titulo: string; detalle: string };
+  tramos: TramoDetonacion[];
+  bajaEsta: BarraMecanica | null;
+  cifras: CifraPorDentro[];
+  /** Las de antes (vista previa), en el mismo orden, o null. */
+  cifrasAntes: CifraPorDentro[] | null;
+  sinCombustible: boolean;
+}
+
+const MOTIVO_SIN_COMBUSTIBLE = 'sin combustible: cablea un tanque al motor';
+
+function cifrasDeResultado(r: ResultadoMotorCilindros, curva: PuntoCurvaMotor[], sinCombustible: boolean): CifraPorDentro[] {
+  const sin = sinCombustible || curva.length === 0;
+  const motivo = sinCombustible ? MOTIVO_SIN_COMBUSTIBLE : (r.motivoSinPar ?? 'el motor no da par');
+  const conMotivo = (c: CifraPorDentro): CifraPorDentro => (sin ? { ...c, valor: null, motivo } : c);
+  return [
+    conMotivo({ clave: 'parMax', mejorSi: 'sube', nombre: 'Par máx.', valor: Math.max(0, ...curva.map((p) => p.parNm)), unidad: 'N·m', estimada: true, decimales: 0, queLaMueve: 'El más alto de la curva. Sube con más compresión, avance cerca de 25°, mezcla algo rica y biela larga; baja si detona fuerte.' }),
+    conMotivo({ clave: 'potenciaMax', mejorSi: 'sube', nombre: 'Potencia máx.', valor: Math.max(0, ...curva.map((p) => p.potenciaKW)), unidad: 'kW', estimada: true, decimales: 0, queLaMueve: 'Par por giro, en su punto más alto. Sube con más par arriba y con biela corta (más rpm); baja si detona fuerte.' }),
+    conMotivo({ clave: 'consumo', mejorSi: 'baja', nombre: 'Consumo a fondo', valor: r.consumoLh, unidad: 'L/h', estimada: true, decimales: 1, queLaMueve: 'Lo que gasta a plena carga. Sube con mezcla rica (λ menor) y más cilindrada; baja con mezcla pobre.' }),
+  ];
+}
+
+function avisoPorDentro(det: DetonacionMotor, mec: MecanicaMotor, tramos: TramoDetonacion[], baja: BarraMecanica | null, sinCombustible: boolean): DatosPorDentro['aviso'] {
+  if (sinCombustible) return { nivel: 'vacia', titulo: 'Curva vacía', detalle: 'Sin combustible: cablea un tanque al motor. Sin él, el motor no da par.' };
+  if (det.nivel === 'ninguna') {
+    // El margen más corto que queda en avance o compresión antes de que empiece a detonar.
+    const avance = tramos.find((t) => t.barra === 'avanceGrados')?.leveDesde;
+    const compresion = tramos.find((t) => t.barra === 'compresion')?.leveDesde;
+    const margen =
+      avance != null
+        ? `${Math.max(0, Math.floor(avance - mec.avanceGrados))}° de avance antes de detonar`
+        : compresion != null
+          ? `${Math.max(0, compresion - mec.compresion).toFixed(1).replace('.', ',')} de compresión antes de detonar`
+          : 'no detona en todo el rango';
+    return { nivel: 'ninguna', titulo: 'Sin detonación', detalle: `Margen: ${margen}.` };
+  }
+  // El remedio con cifra: la barra que sola deja de detonar (la de la causa primero) y hasta cuánto. Si ninguna sola alcanza, se dice.
+  const solas = tramos.filter((t) => t.leveDesde !== null && t.leveDesde > rangoDeBarra(t.barra, { cilindros: [] }).min && mec[t.barra] >= t.leveDesde);
+  const elegida = solas.find((t) => t.barra === baja) ?? solas[0];
+  const cifra = (b: BarraMecanica, v: number) => textoValor(b, b === 'mezcla' ? Math.floor(v * 100) / 100 - 0.01 : b === 'compresion' ? Math.floor(v * 2) / 2 - 0.5 : Math.floor(v) - 1);
+  const remedio = elegida
+    ? ` Baja ${TEXTOS_BARRA[elegida.barra].corto} a ${cifra(elegida.barra, elegida.leveDesde!)} o menos.`
+    : ' Ninguna barra sola lo quita: baja la compresión y el avance, o enriquece la mezcla (λ menor).';
+  return { nivel: det.nivel, titulo: det.nivel === 'fuerte' ? 'Detona fuerte' : 'Detona leve', detalle: `${det.mensaje}${remedio}` };
+}
+
+/**
+ * Todo lo que muestra la pestaña «Por dentro» de un motor: curva, cifras, aviso de detonación con su remedio y el tramo de cada barra que detona.
+ * Con `antes` (la configuración aplicada mientras se arrastra una barra), también la curva y las cifras de antes. Sin combustible, la curva queda vacía con su motivo.
+ */
+export function datosPorDentro(config: ConfiguracionMotorCilindros, opciones: { antes?: ConfiguracionMotorCilindros | null; sinCombustible?: boolean } = {}): DatosPorDentro {
+  const mecanica = mecanicaDe(config);
+  const conMec = { ...config, mecanica };
+  const resultado = calcularMotorCilindros(conMec);
+  const sinCombustible = !!opciones.sinCombustible;
+  const curvaDe = (r: ResultadoMotorCilindros) => (sinCombustible ? [] : (r.curva ?? []));
+  const curva = curvaDe(resultado);
+  const detonacion = resultado.detonacion ?? { nivel: 'ninguna', mensaje: 'Sin detonación.' };
+  const { tramos, bajaEsta } = tramosDetonacion(conMec);
+  let curvaAntes: PuntoCurvaMotor[] | null = null;
+  let cifrasAntes: CifraPorDentro[] | null = null;
+  if (opciones.antes) {
+    const ra = calcularMotorCilindros({ ...opciones.antes, mecanica: mecanicaDe(opciones.antes) });
+    curvaAntes = curvaDe(ra);
+    cifrasAntes = cifrasDeResultado(ra, curvaAntes, sinCombustible);
+  }
+  return {
+    resultado,
+    mecanica,
+    curva,
+    curvaAntes,
+    detonacion,
+    aviso: avisoPorDentro(detonacion, mecanica, tramos, bajaEsta, sinCombustible),
+    tramos,
+    bajaEsta,
+    cifras: cifrasDeResultado(resultado, curva, sinCombustible),
+    cifrasAntes,
+    sinCombustible,
+  };
+}
+
+/** ¿Le llega combustible por cable a este motor? (un cable entre él y un tanque, en cualquier sentido). */
+export function tieneTanqueCableado(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): boolean {
+  const tipoDe = new Map(grafo.piezas.map((p) => [p.uid, p.tipo]));
+  return grafo.cables.some((c) => {
+    const otro = c.desde === uid ? c.hasta : c.hasta === uid ? c.desde : null;
+    const tipo = otro ? tipoDe.get(otro) : undefined;
+    return tipo !== undefined && esTanque(tipo, def);
+  });
+}
+
+/** El nivel de detonación de cada motor de cilindros del grafo (solo los que detonan), para pintarlos en la escena (D-35). */
+export function detonacionesDeGrafo(grafo: GrafoVehiculo, def: BuscarDef, previa?: { uid: Uid; config: ConfiguracionMotorCilindros } | null): Map<Uid, 'leve' | 'fuerte'> {
+  const res = new Map<Uid, 'leve' | 'fuerte'>();
+  for (const p of grafo.piezas) {
+    const d = def(p.tipo);
+    if (!d || !esMotorCilindros(p.tipo, def)) continue;
+    const config = previa && previa.uid === p.uid ? previa.config : configuracionDeMotorPieza(d, p);
+    if (!config.mecanica) continue;
+    const nivel = calcularMotorCilindros(config).detonacion?.nivel;
+    if (nivel === 'leve' || nivel === 'fuerte') res.set(p.uid, nivel);
+  }
+  return res;
+}
+
+// ——— Ejemplo del banco: un motor de 4 cilindros anclado, con su tanque (contrato visual `BancoMotor.md`, «Cómo se abre») ———
+
+export const ID_EJEMPLO_MOTOR_BANCO = 'motor-banco';
+
+/** Un motor de 4 cilindros con mecánica, un tanque cableado debajo y el acelerador asignado; el motor queda anclado a la mesa del banco. Son datos. */
+export function motorEnBanco(config: ConfiguracionMotorCilindros = MOTOR_4_CON_MECANICA_EJEMPLO): GrafoVehiculo {
+  return {
+    nombre: 'Motor en el banco',
+    piezas: [
+      { uid: 'motor', tipo: 'motor-cilindros', posicion: [0, 0.25, 0], rotacion: [0, 0, 0], enGrilla: false, motor: structuredClone(config) },
+      { uid: 'tanque', tipo: 'tanque-combustible', posicion: [0, 0.25, -0.5], rotacion: [0, 0, 0], enGrilla: false },
+    ],
+    uniones: [{ uid: 'u-motor-tanque', tipo: 'fija', a: { pieza: 'motor', punto: 'z-' }, b: { pieza: 'tanque', punto: 'z+' } }],
+    cables: [{ uid: 'c-tanque-motor', desde: 'tanque', hasta: 'motor' }],
+    controles: [{ pieza: 'motor', accion: 'acelerar', invertir: false }],
+    anclaBanco: 'motor',
+  };
 }

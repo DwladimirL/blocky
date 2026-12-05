@@ -24,6 +24,9 @@ import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
+import { PanelBanco } from './ui/panel-banco';
+import { estadoPanelBanco } from './ui/estado-banco';
+import { ID_EJEMPLO_MOTOR_BANCO, motorEnBanco } from './editor/motor';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { bielaManivela, ID_EJEMPLO_BIELA, ID_EJEMPLO_RELOJ, primerReloj } from './editor/ejemplos-mecanismos';
 import { puntosEnVehiculo } from './vehiculo/geometria';
@@ -150,13 +153,30 @@ async function arrancar(): Promise<void> {
     void abrirPlanos().then(() => elegirPestanaPlanos('ensambles'));
   });
   // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
+  // F6 (BL-T6-BANCO): la hoja del banco con pestañas Motor, Dinamómetro y Reloj. Los controles pasan por la entrada (acelerador, pausa, ±15°) o por el mando del banco de la sesión.
+  const panelBanco = new PanelBanco(raiz, {
+    fijarAcelerador: (v, fuente) => entrada.fijarEje('aceleradorBanco', v, fuente),
+    fijarVista: (v) => prueba?.banco?.fijarVista(v),
+    fijarSeccion: (sec) => prueba?.banco?.fijarSeccion(sec),
+    elegirCilindro: (i) => prueba?.banco?.elegirCilindro(i),
+    mover15: (sentido) => entrada.pulsarUnaVez(sentido < 0 ? 'bancoAtras15' : 'bancoAdelante15', esTactil() ? 'toque' : 'raton'),
+    fijarFreno: (f) => (f === 'barrido' ? prueba?.barrer() : prueba?.banco?.fijarFreno(f)),
+    fijarCarga: (nm) => prueba?.banco?.fijarCargaMano(nm),
+    barrer: () => prueba?.barrer(),
+    parar: () => prueba?.banco?.fijarFreno('libre'),
+    ajustarPendulo: () => {
+      volverAlTaller();
+      ui.aviso('Ajusta el péndulo con «Ajustar»: toca el escape y cambia su largo. Probar no cambia el vehículo.');
+    },
+  });
   const camaraUI = new CamaraTallerUI(raiz, (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'), escena.zonaReservada);
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
   // F6: `?ejemplo=primer-reloj` abre «Mi primer reloj» (escape + engranajes) del mismo modo.
   const ejemplo = new URLSearchParams(location.search).get('ejemplo');
-  if (ejemplo === ID_EJEMPLO_BIELA || ejemplo === ID_EJEMPLO_RELOJ) {
-    modelo.reemplazar(ejemplo === ID_EJEMPLO_BIELA ? bielaManivela(def) : primerReloj(def));
+  // F6 (BL-T6-BANCO): `?ejemplo=motor-banco` abre un motor de 4 cilindros con su tanque, anclado al banco.
+  if (ejemplo === ID_EJEMPLO_BIELA || ejemplo === ID_EJEMPLO_RELOJ || ejemplo === ID_EJEMPLO_MOTOR_BANCO) {
+    modelo.reemplazar(ejemplo === ID_EJEMPLO_BIELA ? bielaManivela(def) : ejemplo === ID_EJEMPLO_RELOJ ? primerReloj(def) : motorEnBanco());
     taller.refrescar();
   }
   ui.habilitarDeshacer(false, false);
@@ -195,13 +215,17 @@ async function arrancar(): Promise<void> {
     ui.fijarModo('manejo');
     camaraUI.mostrar(false);
     // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
-    tactil.mostrar(esTactil(), { sinMarcha: !!escenario.banco && !usaJoystick(g, def) });
+    // F6 (`BancoMotor.md`, Controles): un motor anclado solo tampoco tiene joystick ni freno: el gas va en la barra «Acelerador» y el freno es el del dinamómetro.
+    const soloMotor = !!prueba.banco && !g.piezas.some((p) => ['rueda', 'rueda-tren', 'propulsor'].includes(def(p.tipo)?.categoria ?? ''));
+    tactil.mostrar(esTactil(), { sinMarcha: !!escenario.banco && (!usaJoystick(g, def) || soloMotor) });
     lienzo.focus();
   }
 
   function volverAlTaller(): void {
     if (!prueba) return;
     prueba.salir();
+    panelBanco.actualizar(null);
+    entrada.fijarEje('aceleradorBanco', 0, 'ninguna');
     if (pruebaGrafo) reiniciarDiagnosticoDePrueba(pruebaGrafo);
     prueba = null;
     pruebaGrafo = null;
@@ -271,10 +295,12 @@ async function arrancar(): Promise<void> {
   let cuadro = 0;
   let ultimoHud = 0;
   let aceleradorHud = 0;
+  let aceleradorBanco = 0;
   const bucle = new Bucle({
     alCuadro: (dt) => {
       const a = entrada.leer(cuadro++);
       aceleradorHud = a.ejes.acelerar;
+      aceleradorBanco = a.ejes.aceleradorBanco;
       // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
       if (prueba && pruebaGrafo && a.pulsados.reiniciar) reiniciarDiagnosticoDePrueba(pruebaGrafo);
       if (prueba) prueba.fijarAcciones(a);
@@ -290,6 +316,20 @@ async function arrancar(): Promise<void> {
         ultimoHud = ahora;
         ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
+        if (escenario.banco) {
+          const b = prueba.banco;
+          const mb = prueba.motorBanco;
+          panelBanco.actualizar(
+            estadoPanelBanco({
+              telemetria: prueba.telemetria,
+              tiempoS: prueba.tiempoS,
+              motor:
+                b && mb
+                  ? { uid: b.uid, config: prueba.configMotorBanco!, resultado: b.resultado, vista: b.vista, freno: b.estadoFreno, cargaMaxNm: b.cargaMaxNm, bancadas: b.bancadas, rpm: mb.rpm, acelerador: aceleradorBanco }
+                  : null,
+            }),
+          );
+        }
         // Monitor de reglas, modo activo y «la regla manda» (D-38): `null` si el vehículo no tiene lógica.
         ui.mostrarEstadoLogica(prueba.estadoLogica);
         if (pruebaGrafo && pruebaHoja) {

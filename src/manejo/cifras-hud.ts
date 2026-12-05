@@ -52,3 +52,44 @@ export function cifrasBancoHUD(ejes: readonly EjeBanco[] | undefined): Cifra[] {
     }),
   ];
 }
+
+/** Lo que el banco mide de un escape (F6, `Telemetria.escapesBanco`). */
+type EscapeBanco = { uid: string; periodoS: number; dientesAvanzados: number };
+
+/**
+ * Las cifras del reloj en el banco (F6, `BancoMotor.md` pestaña Reloj y RJ1/RJ2): Período (s), Avanzó (dientes) y Marca (s = dientes × período), del primer escape.
+ * Sin escape, ninguna. Marca sale «—» con su motivo hasta que avanza el primer diente.
+ */
+export function cifrasRelojHUD(escapes: readonly EscapeBanco[] | undefined): Cifra[] {
+  const e = escapes?.[0];
+  if (!e) return [];
+  const avanzo = e.dientesAvanzados > 0;
+  const marca: Cifra = {
+    nombre: 'Marca',
+    valor: avanzo ? e.dientesAvanzados * e.periodoS : null,
+    unidad: 's',
+    estimada: false,
+    decimales: 1,
+    queLaMueve: 'Dientes que avanzó por su período: el tiempo que marca el reloj. Sube un período por diente.',
+  };
+  if (!avanzo) marca.motivo = 'todavía no avanzó un diente';
+  return [
+    {
+      nombre: 'Período',
+      valor: e.periodoS,
+      unidad: 's',
+      estimada: false,
+      decimales: 2,
+      queLaMueve: 'Sale del largo del péndulo: más largo, más lento (T = 2π·√(L/g)). Se ajusta en el taller.',
+    },
+    {
+      nombre: 'Avanzó',
+      valor: e.dientesAvanzados,
+      unidad: 'dientes',
+      estimada: false,
+      decimales: 0,
+      queLaMueve: 'Un diente por período. Sube con el tiempo; con más carga de la que sostiene el escape, se para.',
+    },
+    marca,
+  ];
+}

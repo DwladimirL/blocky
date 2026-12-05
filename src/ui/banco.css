@@ -1,0 +1,64 @@
+/* Nodo `interfaz-informacion` (F6, `BancoMotor.md`): la hoja del banco con pestañas y la curva de par y potencia (también la usa «Por dentro»).
+   Todo sale de los tokens de src/estilo/tokens.css; la distribución por clase (A · M · CH · CV) sigue a `Distribucion.md`. */
+.bl-banco6 {
+  position: absolute; right: max(var(--space-3), var(--sa-r, 0px)); bottom: calc(var(--sa-b, 0px) + var(--space-3)); top: auto;
+  width: var(--d-tarjeta-tableta, 360px); max-height: calc(70% - var(--d-barra-alto, 52px)); overflow-y: auto;
+  background: var(--surface); color: var(--ink); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+  padding: var(--space-2) var(--space-3) var(--space-3); z-index: var(--z-sheet); user-select: none; display: flex; flex-direction: column; gap: var(--space-2);
+}
+.bl-banco6[hidden], .bl-banco6 [hidden] { display: none !important; }
+.bl-banco6__tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line); position: sticky; top: calc(-1 * var(--space-2)); background: var(--surface); z-index: 1; }
+.bl-banco6__tab { min-height: var(--touch-min); flex: 1; border-radius: var(--radius-s) var(--radius-s) 0 0; font-weight: 600; }
+.bl-banco6__tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-banco6 section { display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-banco6__fila { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.bl-banco6__etq { font-size: 12px; color: var(--ink-muted); min-width: 6ch; }
+.bl-banco6__seg { display: flex; gap: 2px; flex: 1; }
+.bl-banco6__op { min-height: var(--touch-min); flex: 1; padding: 0 var(--space-2); font-size: 13px; }
+.bl-banco6__op[aria-checked="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.bl-banco6__flecha { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--space-2); }
+.bl-banco6__nota { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.bl-banco6__mueve { display: block; font-size: 11px; line-height: 14px; color: var(--ink-muted); }
+.bl-banco6__teclas { margin: 0; font-size: 11px; color: var(--ink-muted); text-align: center; }
+body[data-tactil="si"] .bl-banco6__teclas { display: none; }
+.bl-banco6__aviso { margin: 0; padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--surface-sunken); font-size: 12px; line-height: 16px; }
+.bl-banco6__aviso[data-nivel="ninguna"] { color: var(--better); }
+.bl-banco6__aviso[data-nivel="leve"], .bl-banco6__aviso[data-nivel="warn"] { color: var(--warn); background: var(--warn-tint); border-color: var(--warn); }
+.bl-banco6__aviso[data-nivel="fuerte"], .bl-banco6__aviso[data-nivel="worse"] { color: var(--worse); background: var(--worse-tint); border-color: var(--worse); }
+.bl-banco6:has([data-state="error"]:not([hidden])) { outline: 2px solid var(--worse); }
+.bl-banco6__cifras { display: flex; flex-direction: column; gap: var(--space-1); }
+.bl-banco6__cifra { display: grid; grid-template-columns: 1fr auto; column-gap: var(--space-2); align-items: baseline; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
+.bl-banco6__cifra > small { grid-column: 1 / -1; }
+body[data-clase="CV"] .bl-banco6__cifras, body[data-clase="CH"] .bl-banco6__cifras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+body[data-clase="CV"] .bl-banco6__cifra, body[data-clase="CH"] .bl-banco6__cifra { grid-template-columns: 1fr; }
+.bl-banco6__nombre { font-size: 11px; color: var(--ink-muted); }
+.bl-banco6__valor { font-family: var(--font-data); font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bl-banco6__unidad { font-weight: 400; font-size: 12px; color: var(--ink-muted); }
+
+/* Curva de par y potencia (PanelMotor.md 2–3, BancoMotor.md Dinamómetro). */
+.bl-curva { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.bl-curva__titulo { font-size: 11px; color: var(--ink-muted); }
+.bl-curva svg { width: 100%; height: var(--curva-h-amplio); background: var(--surface-sunken); border-radius: var(--radius-m); }
+body[data-clase="CV"] .bl-curva svg, body[data-clase="CH"] .bl-curva svg { height: var(--curva-h); }
+.bl-curva__eje { stroke: var(--line-strong); stroke-width: 1; }
+.bl-curva__num { font-size: 8px; fill: var(--ink-muted); font-family: var(--font-data); }
+.bl-curva__par { fill: none; stroke: var(--curva-par); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.bl-curva__pot { fill: none; stroke: var(--curva-potencia); stroke-width: 2.5; stroke-dasharray: 7 4; vector-effect: non-scaling-stroke; }
+.bl-curva__antes { fill: none; stroke: var(--curva-antes); stroke-width: 2; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.bl-curva__etq { font-size: 10px; font-weight: 700; }
+.bl-curva__etq--par { fill: var(--curva-par); }
+.bl-curva__etq--pot { fill: var(--curva-potencia); }
+.bl-curva__vacia { font-size: 11px; fill: var(--ink); }
+.bl-curva__medido { fill: var(--ink); }
+.bl-curva__ahora { stroke: var(--accent-edge); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.bl-curva__ley { margin: 0; font-size: 11px; display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.bl-curva__ley-par { color: var(--curva-par); font-weight: 700; }
+.bl-curva__ley-pot { color: var(--curva-potencia); font-weight: 700; }
+.bl-curva__ley-antes { color: var(--curva-antes); }
+.bl-curva__ley-medido { color: var(--ink); }
+
+/* Distribución: tableta y laptop, tarjeta a la derecha; teléfono horizontal, panel lateral; teléfono vertical, hoja abajo de hasta 45 %. */
+body[data-clase="CH"] .bl-banco6 { width: var(--d-panel-lateral, 288px); top: calc(var(--sa-t, 0px) + 64px); bottom: var(--space-2); max-height: none; }
+body[data-clase="CV"] .bl-banco6 { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 45%; border-radius: var(--radius-m) var(--radius-m) 0 0; padding-bottom: calc(var(--space-2) + var(--sa-b, 0px)); }
+body[data-clase="CV"] .bl-banco6__mueve, body[data-clase="CV"] .bl-banco6__teclas { display: none; }
+body[data-clase="CV"] .bl-banco6__aviso { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

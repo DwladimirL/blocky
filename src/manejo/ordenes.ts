@@ -74,7 +74,8 @@ export function generarOrdenes(acciones: AccionesEntrada, grafo: GrafoVehiculo, 
     const consumo = d.energia.consumoW;
     switch (c.accion) {
       case 'acelerar': {
-        const i = ejes.acelerar * signo;
+        // F6: la barra «Acelerador» del banco se suma a W y S (y al joystick).
+        const i = limitar(ejes.acelerar + ejes.aceleradorBanco) * signo;
         // Girar como tanque también pide energía al motor (las ruedas de cada lado giran al revés).
         const pide = Math.max(Math.abs(i), girarComoTanque ? 0.6 * Math.abs(ejes.girar) : 0);
         ordenes.push({ pieza: c.pieza, tipo: 'acelerar', intensidad: i, demandaW: consumo * pide });
