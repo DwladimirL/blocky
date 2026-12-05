@@ -33,6 +33,7 @@ import { cambiarForma } from './forma';
 import type { BarraMecanica, CambioConfig, CambioMecanica, CampoCilindro } from './motor';
 import { BARRAS_MECANICA, cambiarMecanica, datosPorDentro, detonacionesDeGrafo, rangoDeBarra, tieneTanqueCableado } from './motor';
 import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, rangoDeRueda, type CampoRueda } from './rueda';
+import { cambiarAjustePieza, filasAjustePieza, filasDeAjustePieza, grafoConPieza, tipoDeAjustePieza, type CampoAjustePieza } from './ajuste-pieza';
 import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMaterial, filasDeMotor, fijarNumeroDeCilindros, grafoConMaterial, grafoConMotor, opcionesDeMaterial, puedeElegirMaterial, tipoDeAjuste } from './motor';
 import type { EjeGiro } from './giro';
 import { EJES_GIRO, girarPieza, sumarGiro } from './giro';
@@ -158,6 +159,9 @@ export class Taller {
   private previaActuador: ConfiguracionActuador | null = null;
   /** La medida de la rueda que el deslizador está moviendo (aún sin aplicar). */
   private previaRueda: ConfiguracionRueda | null = null;
+  /** F6 (cierre de la tanda 3): la pieza cilindro o escape con el valor que se arrastra (vista previa), y el último recorte avisado. */
+  private previaAjuste: PiezaColocada | null = null;
+  private avisoAjuste: string | null = null;
   /** La pieza elegida tal como estaba en la última pintada del panel, y las filas ▲▼ de lo último que le cambió (aplicar, deshacer o rehacer). */
   private piezaVista: PiezaColocada | null = null;
   private filasUltimas: CambioStat[] | null = null;
@@ -318,6 +322,8 @@ export class Taller {
       anclarAlBanco: (si) => this.anclarAlBanco(si),
       previsualizarRueda: (campo, valor) => this.previsualizarRueda(campo, valor),
       aplicarRueda: (campo, valor) => this.aplicarRueda(campo, valor),
+      previsualizarAjuste: (campo, valor) => this.previsualizarAjuste(campo, valor),
+      aplicarAjuste: (campo, valor) => this.aplicarAjuste(campo, valor),
       comprobarNombre: (texto) => {
         const e = this.piezaElegida();
         if (!e) return 'Elige una pieza.';
@@ -1316,6 +1322,8 @@ export class Taller {
     this.materialPendiente = null;
     this.previaActuador = null;
     this.previaRueda = null;
+    this.previaAjuste = null;
+    this.avisoAjuste = null;
     this.piezaVista = null;
     this.filasUltimas = null;
   }
@@ -1333,6 +1341,7 @@ export class Taller {
     this.previaMotor = null;
     this.previaActuador = null;
     this.previaRueda = null;
+    this.previaAjuste = null;
     this.materialMirado = null;
     this.materialPendiente = null;
     const tipoCambio = tipoDeAjuste(e.d);
@@ -1343,7 +1352,9 @@ export class Taller {
           ? filasDeActuador(e.d, antes, e.p)
           : tipoCambio === 'rueda'
             ? filasDeRueda(this.modelo.grafo, this.def, e.p.uid, medidaActualDeRueda(e.d, antes), medidaActualDeRueda(e.d, e.p))
-            : filasDeMaterial(this.def, antes, e.p);
+            : tipoCambio === 'cilindro' || tipoCambio === 'escape'
+              ? filasDeAjustePieza(this.modelo.grafo, this.def, antes, e.p)
+              : filasDeMaterial(this.def, antes, e.p);
   }
 
   /** La pieza elegida con la configuración de motor o el material que se está mirando, sin aplicar. */
@@ -1353,6 +1364,7 @@ export class Taller {
     const mirado = this.materialPendiente ?? this.materialMirado;
     const g = this.modelo.grafo;
     if (this.previaRueda) return { ...structuredClone(e.p), rueda: { ...this.previaRueda } };
+    if (this.previaAjuste && this.previaAjuste.uid === e.p.uid) return structuredClone(this.previaAjuste);
     if (this.previaActuador) {
       const r = grafoConActuador(g, this.def, e.p.uid, this.previaActuador);
       return r?.piezas.find((p) => p.uid === e.p.uid) ?? null;
@@ -1383,7 +1395,9 @@ export class Taller {
           ? filasDeActuador(d, a, b)
           : tipo === 'rueda'
             ? filasDeRueda(this.modelo.grafo, this.def, a.uid, medidaActualDeRueda(d, a), medidaActualDeRueda(d, b))
-            : filasDeMaterial(this.def, a, b);
+            : tipo === 'cilindro' || tipo === 'escape'
+              ? filasDeAjustePieza(this.modelo.grafo, this.def, a, b)
+              : filasDeMaterial(this.def, a, b);
     const g = this.modelo.vista;
     const ancla = g.anclaBanco ? g.piezas.find((x) => x.uid === g.anclaBanco) : undefined;
     const estado: EstadoPanelMotor = {
@@ -1447,7 +1461,17 @@ export class Taller {
       const llantaPct = this.previaRueda?.llantaPct ?? medidaActualDeRueda(d, e.p).llantaPct;
       estado.rueda = { radioM: m.radioM, anchoM: m.anchoM, llantaPct, radio: rangoDeRueda(d, 'radioM'), ancho: rangoDeRueda(d, 'anchoM'), llanta: rangoDeRueda(d, 'llantaPct') };
     }
-    if (tipo === 'material' || tipo === 'motor' || tipo === 'rueda') {
+    if (tipo === 'cilindro' || tipo === 'escape') {
+      estado.ajustes = {
+        filas: filasAjustePieza(d, this.previaAjuste?.uid === e.p.uid ? this.previaAjuste : e.p),
+        aviso: this.avisoAjuste,
+        nota:
+          tipo === 'cilindro'
+            ? 'La carrera y la biela las da la manivela y la biela que uniste; aquí se ajusta el cilindro. Pruébalo en el banco.'
+            : 'El escape avanza un diente por período del péndulo. Pruébalo en el banco: ahí se ve el período en s.',
+      };
+    }
+    if (tipo === 'material' || tipo === 'motor' || tipo === 'rueda' || tipo === 'cilindro' || tipo === 'escape') {
       const opciones = opcionesDeMaterial(d);
       const puedeElegir = puedeElegirMaterial(d);
       const deFabrica = d.material ? (materialDe(d.material)?.nombre ?? d.material) : '—';
@@ -1506,6 +1530,34 @@ export class Taller {
     if (r.aviso) this.oyentes.alAviso(r.aviso);
     if (mismaMedida(r.config, medidaActualDeRueda(e.d, e.p))) return this.sincronizarPanel();
     if (!this.modelo.fijarRueda(e.p.uid, r.config)) this.sincronizarPanel();
+  }
+
+  /** F6: mientras se arrastra un deslizador del cilindro o del escape: las cifras de antes y después, sin aplicar. */
+  private previsualizarAjuste(campo: CampoAjustePieza, valor: number): void {
+    const e = this.piezaElegida();
+    if (!e?.d || !tipoDeAjustePieza(e.d)) return;
+    const base = this.previaAjuste?.uid === e.p.uid ? this.previaAjuste : e.p;
+    this.previaAjuste = cambiarAjustePieza(e.d, base, campo, valor).pieza;
+    this.sincronizarPanel();
+  }
+
+  /** F6: aplica un valor del cilindro (por `fijarMotor`) o del escape como UN paso de deshacer. Fuera de rango se recorta y se avisa. */
+  private aplicarAjuste(campo: CampoAjustePieza, valor: number): void {
+    const e = this.piezaElegida();
+    const base = this.previaAjuste?.uid === e?.p.uid ? this.previaAjuste : null;
+    this.previaAjuste = null;
+    if (!e?.d) return this.sincronizarPanel();
+    const tipo = tipoDeAjustePieza(e.d);
+    if (!tipo) return this.sincronizarPanel();
+    const r = cambiarAjustePieza(e.d, base ?? e.p, campo, valor);
+    this.avisoAjuste = r.aviso ?? null;
+    if (r.aviso) this.oyentes.alAviso(r.aviso);
+    if (tipo === 'cilindro') {
+      if (!r.pieza.motor || !this.modelo.fijarMotor(e.p.uid, r.pieza.motor)) this.sincronizarPanel();
+      return;
+    }
+    if (JSON.stringify(r.pieza.escape) === JSON.stringify(e.p.escape)) return this.sincronizarPanel();
+    this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, r.pieza));
   }
 
   /** Ancla la pieza elegida a la mesa del banco de pruebas, o la suelta. Un solo paso de deshacer; reemplaza a la que estuviera anclada. */

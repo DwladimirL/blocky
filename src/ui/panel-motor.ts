@@ -28,7 +28,7 @@ export interface EstadoPanelMotor {
   /** La pieza elegida; null si todavía no se tocó ninguna. */
   pieza: null | {
     nombre: string;
-    tipo: 'motor' | 'material' | 'actuador' | 'rueda' | 'ninguno';
+    tipo: 'motor' | 'material' | 'actuador' | 'rueda' | 'cilindro' | 'escape' | 'ninguno';
     /** El nombre de la pieza en el vehículo (F5, `PanelActuador.md` v2): el título del panel. Ausente: el título es el de siempre («Mecanismo · Bisagra con motor»). */
     nombreDePieza?: { uid: string; actual: string; propio: boolean; sub: string };
     /** Para `ninguno`: por qué esta pieza no tiene nada que ajustar. */
@@ -87,6 +87,8 @@ export interface EstadoPanelMotor {
   /** F6 (`PanelMotor.md`): la pestaña del motor que se ve («Cilindros» o «Por dentro») y lo que muestra «Por dentro». Ausente: sin pestañas, como antes. */
   pestanaMotor?: 'cilindros' | 'por-dentro';
   porDentro?: EstadoPorDentro | null;
+  /** F6 (cierre de la tanda 3): las filas que se ajustan de un cilindro armado a mano o de un escape, y el aviso de un recorte. Ausente: la pieza no es ninguno. */
+  ajustes?: { filas: FilaAjustePieza[]; aviso?: string | null; nota?: string };
   motor: null | {
     cilindros: { posicionMm: number; anguloBancadaGrados: number; diametroMm: number; carreraMm: number }[];
     elegido: number;
@@ -127,10 +129,14 @@ export interface AccionesPanelMotor {
   previsualizarMecanica?(barra: BarraMecanica, valor: number): void;
   aplicarMecanica?(barra: BarraMecanica, valor: number): void;
   fijarNombre?(texto: string | null): void;
+  /** F6 (cierre de la tanda 3): cilindro y escape. Mover el deslizador (vista previa) y soltarlo o pulsar − y + (aplicar). */
+  previsualizarAjuste?(campo: CampoAjustePieza, valor: number): void;
+  aplicarAjuste?(campo: CampoAjustePieza, valor: number): void;
 }
 
 import { VistaPorDentro, type EstadoPorDentro } from './panel-por-dentro';
 import type { BarraMecanica } from '../editor/motor';
+import type { CampoAjustePieza, FilaAjustePieza } from '../editor/ajuste-pieza';
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
   const e = raiz.querySelector<T>(sel);
@@ -162,6 +168,7 @@ export class PanelMotor {
   private arrastrando: CampoCilindro | null = null;
   private arrastrandoPosicion: CampoPosicion | null = null;
   private arrastrandoRueda: CampoRueda | null = null;
+  private arrastrandoAjuste: CampoAjustePieza | null = null;
   /** En el teléfono el mecanismo empieza plegado: solo título y vista previa (el vehículo queda a la vista). */
   /** En el teléfono el cuerpo del mecanismo empieza plegado (deja ver el vehículo); el botón «Ajustar mecanismo» lo abre. */
   private mecanismoPlegado = true;
@@ -264,6 +271,12 @@ export class PanelMotor {
         ${filasRueda}
         <p class="bl-rueda__aviso bl-aviso-linea" data-campo="rueda-aviso" data-prueba="rueda-aviso" role="status" hidden></p>
         <small class="bl-forma__mueve-activo" data-campo="mueve-rueda" data-prueba="rueda-mueve"></small>
+      </section>
+      <section class="bl-forma__seccion" data-seccion="ajustes" data-prueba="seccion-ajustes" hidden>
+        <div data-campo="filas-ajustes"></div>
+        <p class="bl-rueda__aviso bl-aviso-linea" data-campo="ajustes-aviso" data-prueba="ajustes-aviso" role="status" hidden></p>
+        <p class="bl-motor__nota bl-motor__nota--suave" data-campo="ajustes-nota" data-prueba="ajustes-nota" hidden></p>
+        <small class="bl-forma__mueve-activo" data-campo="mueve-ajustes" data-prueba="ajustes-mueve"></small>
       </section>
       <section class="bl-forma__seccion bl-motor__banco" data-seccion="banco" data-prueba="seccion-banco">
         <div class="bl-forma__linea"><span class="bl-forma__nombre">Banco de pruebas</span><span class="bl-forma__valor" data-campo="banco-estado" data-prueba="banco-estado"></span></div>
@@ -450,6 +463,11 @@ export class PanelMotor {
       const a = this.estado.actuador;
       return this.acciones.aplicarPosicion(campo, a[campo] + Number(t.dataset.posPaso) * a.paso);
     }
+    if (t.dataset.ajustePaso && this.estado.ajustes) {
+      const campo = t.closest<HTMLElement>('[data-ajuste]')!.dataset.ajuste as CampoAjustePieza;
+      const f = this.estado.ajustes.filas.find((x) => x.campo === campo);
+      if (f) return this.acciones.aplicarAjuste?.(campo, f.valor + Number(t.dataset.ajustePaso) * f.paso);
+    }
     if (t.dataset.ruedaPaso && this.estado.rueda) {
       const campo = t.closest<HTMLElement>('[data-rueda]')!.dataset.rueda as CampoRueda;
       const w = this.estado.rueda;
@@ -500,7 +518,7 @@ export class PanelMotor {
 
     const np = p?.nombreDePieza;
     this.caja.classList.toggle('bl-actuador', p?.tipo === 'actuador');
-    campo('titulo').textContent = np ? np.actual : !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : p.tipo === 'actuador' ? `Mecanismo · ${p.nombre}` : p.tipo === 'rueda' ? `Rueda · ${p.nombre}` : `Ajustar · ${p.nombre}`;
+    campo('titulo').textContent = np ? np.actual : !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : p.tipo === 'actuador' ? `Mecanismo · ${p.nombre}` : p.tipo === 'rueda' ? `Rueda · ${p.nombre}` : p.tipo === 'cilindro' ? `Cilindro · ${p.nombre}` : p.tipo === 'escape' ? `Escape · ${p.nombre}` : `Ajustar · ${p.nombre}`;
     const sub = campo('subtitulo');
     sub.textContent = np ? `${np.sub}${np.propio ? '' : ' · nombre por defecto'}` : '';
     sub.hidden = !np;
@@ -515,7 +533,7 @@ export class PanelMotor {
     this.caja.classList.toggle('bl-motor--sin-energia', aviso?.clase === 'sin-energia');
     this.pintarNombre();
     campo('ayuda').textContent = !p
-      ? 'Toca un motor de cilindros, un mecanismo (bisagra con motor, pistón), una rueda o una pieza para ver y elegir su material.'
+      ? 'Toca un motor de cilindros, un cilindro, un escape, un mecanismo (bisagra con motor, pistón), una rueda o una pieza para ver y elegir su material.'
       : p.tipo === 'ninguno'
         ? (p.motivo ?? 'Esta pieza no tiene nada que ajustar.')
         : 'Mueve un deslizador: ves el cambio antes de soltar. Deshacer lo revierte.';
@@ -534,6 +552,8 @@ export class PanelMotor {
     this.pintarActuador(e.actuador);
     seccion('rueda', !!e.rueda);
     if (e.rueda) this.pintarRueda(e.rueda);
+    seccion('ajustes', !!e.ajustes);
+    if (e.ajustes) this.pintarAjustes(e.ajustes);
     seccion('banco', !!e.banco);
     if (e.banco) this.pintarBanco(e.banco);
     // F6: con «Por dentro» elegido se esconden los cilindros, el material y la vista previa de siempre (las cifras ▲▼ van en la pestaña).
@@ -611,6 +631,67 @@ export class PanelMotor {
     plegar.hidden = !telefono;
     plegar.setAttribute('aria-expanded', String(!this.mecanismoPlegado));
     el(this.caja, '[data-campo="cuerpo-actuador"]').hidden = telefono && this.mecanismoPlegado;
+  }
+
+  /** F6: las filas del cilindro o del escape. Se arman de nuevo solo si cambian los campos (otra pieza); si no, se pinta encima (no corta un arrastre). */
+  private pintarAjustes(a: NonNullable<EstadoPanelMotor['ajustes']>): void {
+    const caja = el(this.caja, '[data-campo="filas-ajustes"]');
+    const firma = a.filas.map((f) => f.campo).join(',');
+    if (caja.dataset.firma !== firma) {
+      caja.dataset.firma = firma;
+      caja.innerHTML = a.filas
+        .map(
+          (f) => `<div class="bl-forma__fila" data-prueba="ajuste-${f.campo}" data-ajuste="${f.campo}" title="${escapar(f.queLaMueve)}">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">${escapar(f.nombre)}</span><span class="bl-forma__valor"><span class="bl-forma__numero" data-campo="valor"></span> <span class="bl-forma__unidad">${escapar(f.unidad)}</span></span></div>
+        <button type="button" class="bl-boton bl-forma__paso bl-forma__menos" data-ajuste-paso="-1" aria-label="Menos ${escapar(f.nombre.toLowerCase())}">−</button>
+        <input type="range" class="bl-forma__deslizador" aria-label="${escapar(f.nombre)} (${escapar(f.unidad)})" />
+        <button type="button" class="bl-boton bl-forma__paso bl-forma__mas" data-ajuste-paso="1" aria-label="Más ${escapar(f.nombre.toLowerCase())}">+</button>
+      </div>`,
+        )
+        .join('');
+      const mueve = el(this.caja, '[data-campo="mueve-ajustes"]');
+      mueve.textContent = a.filas[0] ? `${a.filas[0].nombre}: ${a.filas[0].queLaMueve}` : '';
+      for (const fila of caja.querySelectorAll<HTMLElement>('[data-ajuste]')) {
+        const campo = fila.dataset.ajuste as CampoAjustePieza;
+        const decir = () => {
+          const f = this.estado?.ajustes?.filas.find((x) => x.campo === campo);
+          if (f) mueve.textContent = `${f.nombre}: ${f.queLaMueve}`;
+        };
+        fila.addEventListener('pointerenter', decir);
+        fila.addEventListener('focusin', decir);
+        const r = el<HTMLInputElement>(fila, 'input');
+        r.addEventListener('input', () => {
+          this.arrastrandoAjuste = campo;
+          const f = this.estado?.ajustes?.filas.find((x) => x.campo === campo);
+          el(fila, '[data-campo="valor"]').textContent = formatear(Number(r.value), f?.decimales ?? 0);
+          this.acciones.previsualizarAjuste?.(campo, Number(r.value));
+        });
+        r.addEventListener('change', () => {
+          this.arrastrandoAjuste = null;
+          this.acciones.aplicarAjuste?.(campo, Number(r.value));
+        });
+      }
+    }
+    for (const fila of caja.querySelectorAll<HTMLElement>('[data-ajuste]')) {
+      const f = a.filas.find((x) => x.campo === fila.dataset.ajuste);
+      if (!f) continue;
+      const r = el<HTMLInputElement>(fila, 'input');
+      if (this.arrastrandoAjuste !== f.campo) {
+        r.min = String(f.min);
+        r.max = String(f.max);
+        r.step = String(f.paso);
+        r.value = String(f.valor);
+        el(fila, '[data-campo="valor"]').textContent = formatear(f.valor, f.decimales);
+      }
+      el<HTMLButtonElement>(fila, '.bl-forma__menos').disabled = f.valor <= f.min + 1e-9;
+      el<HTMLButtonElement>(fila, '.bl-forma__mas').disabled = f.valor >= f.max - 1e-9;
+    }
+    const aviso = el(this.caja, '[data-campo="ajustes-aviso"]');
+    aviso.textContent = a.aviso ?? '';
+    aviso.hidden = !a.aviso;
+    const nota = el(this.caja, '[data-campo="ajustes-nota"]');
+    nota.textContent = a.nota ?? '';
+    nota.hidden = !a.nota;
   }
 
   private pintarRueda(w: NonNullable<EstadoPanelMotor['rueda']>): void {
