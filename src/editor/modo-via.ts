@@ -6,11 +6,23 @@ import { Box3, Vector3 } from 'three';
 import type { AccionesEntrada, BotonEntrada } from '../contratos/entrada';
 import { BOTONES_VISTA } from '../contratos/entrada';
 import type { Vec3 } from '../contratos/comunes';
-import { medidasDeTramo } from '../contratos/rieles';
+import { medidasDeTramo, muestrearTramo, type TramoVia } from '../contratos/rieles';
 import type { IdVista } from '../render/vistas-taller';
 import type { DibujoVia } from '../render/via';
 import { puntoChip } from '../render/via';
-import { ANGULOS_CURVA_HOJA, EditorVia, fmtNum, textoChipFallo, type TipoTramoFijo } from '../rieles/editor-via';
+import {
+  analizarTrazo,
+  ANGULOS_CURVA_HOJA,
+  EditorVia,
+  fmtNum,
+  puntoTrazo,
+  RADIO_TOQUE_PUNTO_PX,
+  textoChipFallo,
+  textoChipMarca,
+  type MarcaTrazo,
+  type PuntoTrazo,
+  type TipoTramoFijo,
+} from '../rieles/editor-via';
 import { vistaDe, type ChipVia, type ModoViaUI } from '../ui/modo-via';
 
 const VISTA_DE_BOTON: readonly IdVista[] = ['frente', 'atras', 'izquierda', 'derecha', 'arriba', 'abajo'];
@@ -36,6 +48,8 @@ export class ModoVia {
   private _abierto = false;
   private abajo: { x: number; y: number; t: number; id: number; tactil: boolean } | null = null;
   private dedos = new Set<number>();
+  /** Un dedo o el ratón que bajó sobre un punto del trazo: si se mueve, lo arrastra; si no, lo elige. */
+  private presion: { id: number; x: number; y: number; punto: PuntoTrazo; movido: boolean } | null = null;
 
   constructor(
     readonly editor: EditorVia,
@@ -53,6 +67,78 @@ export class ModoVia {
     };
     lienzo.addEventListener('pointercancel', cancelar);
     // El ratón que sale del lienzo hacia la hoja o la paleta deja el fantasma donde estaba: así se llega a «Encajar» o «Colocar» sin que cambie.
+    // F8 tanda 4: bajar sobre un punto del trazo lo toma antes que la cámara (fase de captura en el padre del lienzo: la órbita no se entera).
+    (lienzo.parentElement ?? lienzo).addEventListener('pointerdown', (e) => this.alBajarEnPunto(e), { capture: true });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', (e) => this.alMoverPunto(e));
+      window.addEventListener('pointerup', (e) => this.alSoltarPunto(e, true));
+      window.addEventListener('pointercancel', (e) => this.alSoltarPunto(e, false));
+      // La pestaña que pierde el foco suelta el punto donde quedó (como los ejes, que vuelven a 0).
+      window.addEventListener('blur', () => this.soltarPunto());
+    }
+  }
+
+  // — Puntos del trazo: tocar, elegir y arrastrar —
+
+  /** El punto del trazo bajo `(x, y)` de la pantalla, a `RADIO_TOQUE_PUNTO_PX` o menos (el más cercano). Solo con «Trazo» elegido. */
+  puntoEn(x: number, y: number): PuntoTrazo | null {
+    if (this.editor.herramienta !== 'trazo') return null;
+    let mejor: { p: PuntoTrazo; d: number } | null = null;
+    for (const p of this.editor.puntosVisibles()) {
+      const s = this.escena.aPantalla(p.posicion);
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (d <= RADIO_TOQUE_PUNTO_PX && (!mejor || d < mejor.d || (d === mejor.d && p.activo))) mejor = { p, d };
+    }
+    return mejor?.p ?? null;
+  }
+
+  private alBajarEnPunto(e: PointerEvent): void {
+    if (!this._abierto || e.target !== this.lienzo) return;
+    // Un segundo dedo (pellizco) suelta el punto: la cámara manda.
+    if (this.presion) {
+      this.soltarPunto();
+      return;
+    }
+    const p = this.puntoEn(e.clientX, e.clientY);
+    if (!p) return;
+    e.stopPropagation();
+    e.preventDefault();
+    this.presion = { id: e.pointerId, x: e.clientX, y: e.clientY, punto: p, movido: false };
+    if (p.tramo) this.editor.elegirPunto(p.tramo, p.indice);
+    this.refrescar();
+  }
+
+  private alMoverPunto(e: PointerEvent): void {
+    const pr = this.presion;
+    if (!pr || pr.id !== e.pointerId) return;
+    if (!pr.movido && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) <= TOQUE_MAX_PX) return;
+    const suelo = this.enSuelo(e);
+    if (!suelo) return;
+    if (!pr.movido) {
+      pr.movido = true;
+      if (pr.punto.tramo) this.editor.empezarArrastre(pr.punto.tramo, pr.punto.indice);
+    }
+    if (pr.punto.tramo) this.editor.arrastrar(suelo);
+    else if (this.editor.pendiente) {
+      const q = puntoTrazo(suelo);
+      this.editor.pendiente = [q[0], this.editor.pendiente[1], q[2]];
+    }
+    this.refrescar();
+  }
+
+  private alSoltarPunto(e: PointerEvent, _arriba: boolean): void {
+    if (!this.presion || this.presion.id !== e.pointerId) return;
+    this.soltarPunto();
+  }
+
+  /** Suelta el punto que se arrastraba (dedo que sube o sale, pestaña sin foco, segundo dedo): queda donde está, un paso de deshacer. */
+  soltarPunto(): void {
+    if (!this.presion) return;
+    this.presion = null;
+    this.editor.terminarArrastre();
+    this.dedos.clear();
+    this.abajo = null;
+    this.refrescar();
   }
 
   get abierto(): boolean {
@@ -69,6 +155,7 @@ export class ModoVia {
   }
 
   cerrar(): void {
+    this.soltarPunto();
     this._abierto = false;
     this.editor.elegir(null);
     this.editor.apuntar(null);
@@ -76,6 +163,7 @@ export class ModoVia {
     this.dibujo.mostrarEditor(false);
     this.dibujo.mostrarFantasma(null);
     this.dibujo.marcarQuitar(null);
+    this.dibujo.marcarSegmentos([]);
   }
 
   /** La caja de la vía, o 12 m alrededor del origen sin vía. */
@@ -115,7 +203,8 @@ export class ModoVia {
     if (!this._abierto) return;
     // Con el ratón, el fantasma sigue al cursor sin apretar; con el dedo, solo al tocar (un arrastre mueve la cámara).
     if (e.pointerType === 'mouse' && e.buttons === 0) {
-      this.editor.apuntar(this.enSuelo(e));
+      // Con «Trazo», sobre un punto no hay fantasma del siguiente: un clic ahí lo elige (o lo arrastra), no suma otro.
+      this.editor.apuntar(this.puntoEn(e.clientX, e.clientY) ? null : this.enSuelo(e));
       this.refrescar();
     }
   }
@@ -136,7 +225,10 @@ export class ModoVia {
   tocar(p: Vec3 | null, tactil: boolean): void {
     const ed = this.editor;
     if (!p) return;
-    if (ed.herramienta === 'quitar') {
+    if (ed.herramienta === 'trazo') {
+      // Con «Trazo», tocar o hacer clic en el suelo suma un punto al final (`ModoVia.md`), con el ratón y con el dedo.
+      ed.anadirPunto(p);
+    } else if (ed.herramienta === 'quitar') {
       const antes = ed.marcadoQuitar;
       ed.apuntar(p);
       if (!tactil || (antes && antes === ed.marcadoQuitar)) ed.quitar();
@@ -151,8 +243,13 @@ export class ModoVia {
 
   boton(nombre: string): void {
     const ed = this.editor;
-    if (nombre.startsWith('elegir-')) {
-      const h = nombre.slice(7) as TipoTramoFijo | 'quitar';
+    if (nombre.startsWith('punto-') && nombre !== 'punto-mas' && nombre !== 'punto-quitar') {
+      // Pasos del punto elegido: punto-altura-mas, punto-lado-menos, punto-avance-mas…
+      const [, campo, signo] = nombre.split('-');
+      const k = signo === 'mas' ? 1 : -1;
+      ed.desplazarPunto(campo === 'lado' ? k : 0, campo === 'avance' ? k : 0, campo === 'altura' ? k : 0);
+    } else if (nombre.startsWith('elegir-')) {
+      const h = nombre.slice(7) as TipoTramoFijo | 'trazo' | 'quitar';
       ed.elegir(ed.herramienta === h ? null : h);
     } else if (nombre.startsWith('angulo-')) ed.fijarAngulo(Number(nombre.slice(7)) as (typeof ANGULOS_CURVA_HOJA)[number]);
     else
@@ -187,6 +284,17 @@ export class ModoVia {
         case 'desnivel-menos':
           ed.cambiarDesnivel(nombre.endsWith('mas') ? 1 : -1);
           break;
+        case 'punto-mas':
+          // «+ Punto»: con el dedo no hay puntero, así que va más allá del último (o al extremo libre elegido); con el ratón, igual.
+          ed.apuntar(null);
+          ed.anadirPunto();
+          break;
+        case 'punto-quitar':
+          ed.quitarPunto();
+          break;
+        case 'trazo-listo':
+          ed.listo();
+          break;
         case 'deshacer':
           ed.deshacer();
           break;
@@ -211,12 +319,22 @@ export class ModoVia {
         cambio = true;
       }
     };
+    const trazo = ed.herramienta === 'trazo';
     si('viaCambiarForma', () => ed.cambiarForma());
     si('viaGirar', () => ed.girar(1));
-    si('siguientePunto', () => ed.siguienteExtremo(1));
-    si('anteriorPunto', () => ed.siguienteExtremo(-1));
-    si('viaColocarTramo', () => (ed.herramienta === 'quitar' ? ed.quitar() : ed.colocar()));
+    si('viaAnadirPunto', () => {
+      // N suma un punto: donde apunta el ratón, o más allá del último. Sin «Trazo» elegido, lo elige.
+      if (ed.herramienta !== 'trazo') ed.elegir('trazo');
+      ed.anadirPunto();
+    });
+    si('siguientePunto', () => (trazo ? ed.siguientePuntoTrazo(1) : ed.siguienteExtremo(1)));
+    si('anteriorPunto', () => (trazo ? ed.siguientePuntoTrazo(-1) : ed.siguienteExtremo(-1)));
+    si('viaColocarTramo', () => (trazo ? ed.listo() : ed.herramienta === 'quitar' ? ed.quitar() : ed.colocar()));
     si('viaQuitar', () => {
+      if (trazo) {
+        ed.quitarPunto();
+        return;
+      }
       // Supr con un tramo marcado lo quita; si no, quita el último colocado (como deshacer el último, pero queda en el historial).
       if (ed.marcadoQuitar) ed.quitar();
       else ed.quitar(ed.via.tramos[ed.via.tramos.length - 1]?.id ?? null);
@@ -236,11 +354,17 @@ export class ModoVia {
     const ed = this.editor;
     const v = vistaDe(ed);
     const f = v.fantasma;
-    this.dibujo.mostrarFantasma(f?.tramo ?? null);
+    const trazo = ed.herramienta === 'trazo';
+    const fantasmaTrazo = trazo ? ed.fantasmaTrazo() : null;
+    this.dibujo.mostrarFantasma(f?.tramo ?? fantasmaTrazo);
     this.dibujo.mostrarExtremos(ed.libres);
     this.dibujo.marcarQuitar(ed.marcadoQuitar ? (ed.via.tramos.find((t) => t.id === ed.marcadoQuitar) ?? null) : null);
+    const marcas = marcasDeTrazos(ed);
+    this.dibujo.marcarSegmentos(marcas.map((m) => ({ tramo: m.tramo, desdeM: m.marca.desdeM, hastaM: m.marca.hastaM })));
     this.ui.pintar(v);
-    this.ui.fijarChips(chipsDe(ed, f));
+    const fantasmaPunto = fantasmaTrazo && fantasmaTrazo.forma.tipo === 'libre' && ed.apuntado ? puntoTrazo(ed.apuntado) : null;
+    this.ui.fijarPuntos(trazo ? ed.puntosVisibles() : [], fantasmaPunto ? [fantasmaPunto[0], ed.puntosActivos().at(-1)?.[1] ?? 0, fantasmaPunto[2]] : null);
+    this.ui.fijarChips(chipsDe(ed, f, marcas));
     this.cuadro();
   }
 
@@ -250,8 +374,19 @@ export class ModoVia {
   }
 }
 
-/** Los chips de la escena: el fantasma («Encaja ✓» o su motivo), cada tramo que no guía con su cifra, y las pendientes que guían. */
-export function chipsDe(ed: EditorVia, f: ReturnType<EditorVia['fantasma']>): ChipVia[] {
+/** Las marcas de todos los trazos libres que no guían, con su tramo (para la franja y los chips). */
+export function marcasDeTrazos(ed: EditorVia): { tramo: TramoVia; marca: MarcaTrazo }[] {
+  const conFallo = new Set(ed.fallos.map((f) => f.tramo));
+  const r: { tramo: TramoVia; marca: MarcaTrazo }[] = [];
+  for (const t of ed.via.tramos) {
+    if (t.forma.tipo !== 'libre' || !conFallo.has(t.id)) continue;
+    for (const marca of analizarTrazo(ed.via, t.id)?.marcas ?? []) r.push({ tramo: t, marca });
+  }
+  return r;
+}
+
+/** Los chips de la escena: el fantasma («Encaja ✓» o su motivo), cada tramo que no guía con su cifra (en un trazo, cada tramo de puntos que no guía), y las pendientes que guían. */
+export function chipsDe(ed: EditorVia, f: ReturnType<EditorVia['fantasma']>, marcas: { tramo: TramoVia; marca: MarcaTrazo }[] = marcasDeTrazos(ed)): ChipVia[] {
   const chips: ChipVia[] = [];
   if (f) {
     const primero = f.fallos[0];
@@ -259,7 +394,16 @@ export function chipsDe(ed: EditorVia, f: ReturnType<EditorVia['fantasma']>): Ch
     if (!primero && !f.encaja) chips[0]!.texto = 'Suelto';
   }
   const vistos = new Set<string>();
+  // Un trazo: un chip por tramo de puntos que no guía, en su mitad; sus otros fallos (no conecta, forma) van abajo con el chip de siempre.
+  const marcados = new Set<string>();
+  for (const { tramo, marca } of marcas) {
+    if (chips.length >= MAX_CHIPS) break;
+    const p = muestrearTramo(tramo, (marca.desdeM + marca.hastaM) / 2).posicion;
+    chips.push({ texto: textoChipMarca(marca), punto: [p[0], p[1] + 0.4, p[2]], clase: 'no-guia' });
+    marcados.add(`${tramo.id}\u0000${marca.tipo}`);
+  }
   for (const falla of ed.fallos) {
+    if (marcados.has(`${falla.tramo}\u0000${falla.tipo}`) && falla.cifra?.unidad !== '°') continue;
     if (vistos.has(falla.tramo) || chips.length >= MAX_CHIPS) continue;
     vistos.add(falla.tramo);
     const t = ed.via.tramos.find((x) => x.id === falla.tramo);

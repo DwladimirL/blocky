@@ -45,6 +45,24 @@
     "desborde": false
   },
   {
+    "tamano": "iphone-v",
+    "estado": "trazo",
+    "clase": "CV",
+    "escenaLibrePct": 56,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-v",
+    "estado": "trazoAviso",
+    "clase": "CV",
+    "escenaLibrePct": 56,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
     "tamano": "iphone-grande-v",
     "estado": "vacio",
     "clase": "CV",
@@ -90,6 +108,24 @@
     "desborde": false
   },
   {
+    "tamano": "iphone-grande-v",
+    "estado": "trazo",
+    "clase": "CV",
+    "escenaLibrePct": 56,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-v",
+    "estado": "trazoAviso",
+    "clase": "CV",
+    "escenaLibrePct": 56,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
     "tamano": "iphone-h",
     "estado": "vacio",
     "clase": "CH",
@@ -135,6 +171,24 @@
     "desborde": false
   },
   {
+    "tamano": "iphone-h",
+    "estado": "trazo",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-h",
+    "estado": "trazoAviso",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
     "tamano": "iphone-grande-h",
     "estado": "vacio",
     "clase": "CH",
@@ -173,6 +227,24 @@
   {
     "tamano": "iphone-grande-h",
     "estado": "aviso",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-h",
+    "estado": "trazo",
+    "clase": "CH",
+    "escenaLibrePct": 0,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "iphone-grande-h",
+    "estado": "trazoAviso",
     "clase": "CH",
     "escenaLibrePct": 0,
     "chicos": [],
@@ -225,6 +297,24 @@
     "desborde": false
   },
   {
+    "tamano": "ipad-v",
+    "estado": "trazo",
+    "clase": "M",
+    "escenaLibrePct": 0.4,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-v",
+    "estado": "trazoAviso",
+    "clase": "M",
+    "escenaLibrePct": 0.4,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
     "tamano": "ipad-h",
     "estado": "vacio",
     "clase": "A",
@@ -270,6 +360,24 @@
     "desborde": false
   },
   {
+    "tamano": "ipad-h",
+    "estado": "trazo",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "ipad-h",
+    "estado": "trazoAviso",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
     "tamano": "laptop",
     "estado": "vacio",
     "clase": "A",
@@ -308,6 +416,24 @@
   {
     "tamano": "laptop",
     "estado": "aviso",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "laptop",
+    "estado": "trazo",
+    "clase": "A",
+    "escenaLibrePct": 0.5,
+    "chicos": [],
+    "cruces": [],
+    "desborde": false
+  },
+  {
+    "tamano": "laptop",
+    "estado": "trazoAviso",
     "clase": "A",
     "escenaLibrePct": 0.5,
     "chicos": [],

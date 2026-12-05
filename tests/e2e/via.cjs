@@ -29,7 +29,7 @@ async function servir() {
   const servidor = await createServer({ root: RAIZ, logLevel: 'error', server: { port: PUERTO, strictPort: true, host: '127.0.0.1' } });
   await servidor.listen();
   const ej = await servidor.ssrLoadModule('/src/contratos/ejemplos/rieles.ts');
-  contrato = { ovalo: ej.OVALO_EJEMPLO };
+  contrato = { ovalo: ej.OVALO_EJEMPLO, libre: ej.VIA_LIBRE_EJEMPLO };
   return servidor;
 }
 
@@ -192,6 +192,216 @@ async function laptop(browser) {
   afirmar(await page.isVisible('[data-prueba="probar"]') && (await page.$('body[data-modo]')) === null, '◀ vuelve al taller con su barra de siempre');
   const tri = await page.evaluate(() => window.__blocky.via.triangulos());
   afirmar(tri > 0, `la vía sigue dibujada en el taller y en la prueba (${tri} triángulos)`);
+  await ctx.close();
+}
+
+// ——— Trazo libre (F8 tanda 4, BL-T8-TRAZO): dibujar con puntos, mover, marcar, vía mixta ———
+/** Los 5 puntos de la vía libre del ejemplo del contrato, a nivel del suelo (la altura se sube con la hoja: +0,25 m al 3 y otro +0,25 m al 4). */
+const TOQUES_LIBRE = [
+  [20, 0, 0],
+  [20, 0, 5],
+  [22, 0, 10],
+  [22, 0, 15],
+  [20, 0, 20],
+];
+
+/** La cámara del taller mirando desde arriba a `centro`, a `alto` m (para que se vean todos los puntos). */
+async function mirarDesdeArriba(page, centro, alto) {
+  await page.evaluate(
+    ([c, h]) => {
+      const e = window.__blocky.escena;
+      e.orbita.target.set(c[0], c[1], c[2]);
+      e.camaraTaller.position.set(c[0], h, c[2] - h * 0.25);
+      e.orbita.update();
+    },
+    [centro, alto],
+  );
+  await esperar(400);
+}
+
+/** Toca o hace clic en un punto del suelo; si cae bajo un panel, va por el gancho de pruebas (el mismo `ModoVia.tocar`). Devuelve si fue un toque real. */
+async function tocarEn(page, p, tactil) {
+  const s = await enPantalla(page, p);
+  if (s.libre) {
+    if (tactil) await page.touchscreen.tap(s.x, s.y);
+    else await page.mouse.click(s.x, s.y);
+  } else await page.evaluate((q) => window.__blocky.via.tocarSuelo(q), p);
+  await esperar(150);
+  return s.libre;
+}
+
+/** Arrastra de un punto del mundo a otro: con el ratón, o con un dedo (eventos táctiles de Chromium por CDP). */
+async function arrastrar(page, desde, hasta, tactil) {
+  const a = await enPantalla(page, desde);
+  const b = await enPantalla(page, hasta);
+  if (!a.libre || !b.libre) return false;
+  const pasos = 12;
+  if (!tactil) {
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    for (let i = 1; i <= pasos; i++) await page.mouse.move(a.x + ((b.x - a.x) * i) / pasos, a.y + ((b.y - a.y) * i) / pasos);
+    await page.mouse.up();
+  } else {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 3 }] });
+    for (let i = 1; i <= pasos; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((b.x - a.x) * i) / pasos, y: a.y + ((b.y - a.y) * i) / pasos, id: 3 }] });
+      await esperar(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await esperar(250);
+  return true;
+}
+
+const formaYPose = (t) => JSON.stringify({ forma: t.forma, p: t.posicion.map((x) => Math.round(x * 1e6) / 1e6 + 0), r: Math.round(t.rumboGrados) });
+
+/** Dibuja la vía libre del ejemplo: cinco toques o clics y «Altura +» en los puntos 3 y 4. Devuelve cuántos fueron toques reales en el lienzo. */
+async function dibujarLibre(page, tactil) {
+  const pulsar = (sel) => (tactil ? page.tap(sel) : page.click(sel));
+  let reales = 0;
+  for (let i = 0; i < TOQUES_LIBRE.length; i++) {
+    if (await tocarEn(page, TOQUES_LIBRE[i], tactil)) reales++;
+    if (i === 2 || i === 3) {
+      await pulsar('[data-prueba="via-punto-altura-mas"]');
+      await esperar(120);
+    }
+  }
+  return reales;
+}
+
+async function trazo(browser, tactil) {
+  const n = tactil ? 'teléfono' : 'laptop';
+  console.log(`— trazo libre · ${n} —`);
+  const ctx = await browser.newContext(tactil ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errores.push(`trazo ${n}: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && errores.push(`trazo ${n}: ${m.text()}`));
+  const pulsar = (sel) => (tactil ? page.tap(sel) : page.click(sel));
+  await abrir(page);
+  await pulsar('[data-prueba="boton-via"]');
+  await page.waitForSelector('body[data-modo="via"][data-state="vacio"]');
+  await pulsar('[data-prueba="tramo-trazo"]');
+  await page.waitForSelector('body[data-state="trazo"] .bl-hoja--via[data-herramienta="trazo"]');
+  afirmar((await page.textContent('[data-prueba="hoja-via-titulo"]')).includes('Trazo libre · 0 puntos'), `${n}: «Trazo» abre la hoja «Trazo libre · 0 puntos»`);
+  await mirarDesdeArriba(page, tactil ? [21, 0, 8] : [15, 0, 10], tactil ? 34 : 26);
+  const reales = await dibujarLibre(page, tactil);
+  let v = await estadoVia(page);
+  afirmar(v.via.tramos.length === 1 && formaYPose(v.via.tramos[0]) === formaYPose(contrato.libre.tramos[0]) && v.fallos.length === 0, `${n}: los 5 puntos dibujados ${tactil ? 'con el dedo' : 'con el ratón'} son la vía libre del ejemplo, sin fallos (${reales} de 5 en el lienzo)`);
+  afirmar(reales >= 4, `${n}: al menos 4 de los 5 puntos se tocaron de verdad en el lienzo (${reales})`);
+  afirmar((await page.textContent('[data-prueba="hoja-via-titulo"]')).includes('Trazo libre · 5 puntos'), `${n}: la hoja dice «Trazo libre · 5 puntos» (V4)`);
+  const puntos = await page.$$eval('[data-prueba="via-punto"]', (es) => es.map((e) => ({ n: e.dataset.numero, elegido: e.dataset.elegido === 'si' })));
+  afirmar(puntos.length === 5 && puntos[4].elegido, `${n}: cinco discos numerados en la escena, el 5 elegido (con anillo)`);
+  const cifras = await page.textContent('[data-prueba="via-trazo-cifras"]');
+  afirmar(['Vía', 'Puntos', 'Radio mín.', 'Pendiente máx.', ' m', '%'].every((t) => cifras.includes(t)), `${n}: la hoja tiene Vía, Puntos, Radio mín. y Pendiente máx. con su unidad`);
+  await foto(page, `trazo-${tactil ? 'telefono' : 'laptop'}-v4`);
+
+  // Mover el punto 3 hasta cerrar la curva: el trazo queda marcado con su cifra y la hoja dice qué punto mover (V5).
+  const movio = await arrastrar(page, [22, 0.25, 10], [26, 0, 10], tactil);
+  if (!movio) {
+    // Bajo un panel: el mismo cambio con los pasos de la hoja (punto 3 elegido con [ ]).
+    afirmar(false, `${n}: el punto 3 o su destino quedan bajo un panel; no se pudo arrastrar`);
+  }
+  v = await estadoVia(page);
+  const p3 = v.via.tramos[0].forma.puntos[2];
+  afirmar(Math.abs(p3[0] + 20 - 26) < 1e-6 && p3[1] === 0.25, `${n}: arrastrar ${tactil ? 'con el dedo' : 'con el ratón'} mueve el punto 3 a x = 26 m (conserva su altura de 0,25 m)`);
+  afirmar(v.fallos.some((f) => f.tipo === 'curva-cerrada') && v.estado === 'aviso', `${n}: la curva cerrada marca el trazo «curva muy cerrada» con su cifra (${v.fallos.map((f) => f.motivo).join('; ')})`);
+  afirmar(await page.isVisible('.bl-hoja--aviso[data-herramienta="trazo"]'), `${n}: hoja con borde de aviso (V5)`);
+  const aviso = (await page.textContent('[data-prueba="via-aviso"]')).trim();
+  afirmar(/El trazo no guía/.test(aviso) && /entre los puntos \d y \d/.test(aviso) && /separa el punto 3/.test(aviso), `${n}: la hoja dice entre qué puntos y qué punto mover: «${aviso}»`);
+  const chip = (await page.textContent('[data-prueba="chip-no-guia"]')).trim();
+  afirmar(/^Curva muy cerrada · radio [\d,]+ m$/.test(chip), `${n}: el segmento marcado lleva su chip con la cifra: «${chip}»`);
+  afirmar(await page.$eval('[data-prueba="via-trazo-cifras"]', (e) => !!e.querySelector('.bl-peor')), `${n}: Radio mín. en rojo (empeora)`);
+  await foto(page, `trazo-${tactil ? 'telefono' : 'laptop'}-v5`);
+  // Deshacer devuelve el punto en un solo paso.
+  await pulsar('[data-prueba="via-deshacer"]');
+  await esperar(200);
+  v = await estadoVia(page);
+  afirmar(formaYPose(v.via.tramos[0]) === formaYPose(contrato.libre.tramos[0]) && v.fallos.length === 0, `${n}: ↶ Deshacer devuelve el punto 3 en un solo paso`);
+  // Quitar punto (con el 5 elegido) y la tecla Supr en la laptop.
+  await pulsar('[data-prueba="via-punto-quitar"]');
+  await esperar(150);
+  v = await estadoVia(page);
+  afirmar(v.via.tramos[0].forma.puntos.length === 4, `${n}: «Quitar punto» quita el elegido`);
+  if (!tactil) {
+    await page.focus('#bl-lienzo');
+    await page.keyboard.press('KeyN');
+    await esperar(150);
+    afirmar((await estadoVia(page)).via.tramos[0].forma.puntos.length === 5, 'laptop: N suma un punto');
+    await page.keyboard.press('Delete');
+    await esperar(150);
+    afirmar((await estadoVia(page)).via.tramos[0].forma.puntos.length === 4, 'laptop: Supr lo quita');
+  }
+  await ctx.close();
+}
+
+/** Vía mixta: un recto fijo y un trazo que sale de su extremo; se guarda, se recarga igual y la locomotora la recorre de un tramo al otro. */
+async function viaMixta(browser) {
+  console.log('— vía mixta (tramos fijos + trazo) · laptop —');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errores.push(`mixta: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && errores.push(`mixta: ${m.text()}`));
+  await abrir(page, '?ejemplo=locomotora');
+  await page.focus('#bl-lienzo');
+  await page.keyboard.press('KeyV');
+  await page.waitForSelector('body[data-modo="via"]');
+  // Un recto de 4 m con el teclado (F elige Recto, el + de la hoja lo alarga, Intro lo pone en el origen hacia +Z).
+  await page.keyboard.press('KeyF');
+  await esperar(100);
+  for (let i = 0; i < 4; i++) await page.click('[data-via="largo-mas"]');
+  await page.focus('#bl-lienzo');
+  await page.keyboard.press('Enter');
+  await esperar(150);
+  await page.click('[data-prueba="tramo-trazo"]');
+  await mirarDesdeArriba(page, [2, 0, 14], 30);
+  // Con «Trazo»: un clic cerca del extremo libre del recto lo une; después dos puntos más.
+  for (const p of [[0.3, 0, 4.3], [2, 0, 14], [4, 0, 24]]) await tocarEn(page, p, false);
+  await page.click('[data-prueba="via-trazo-listo"]');
+  await esperar(150);
+  let v = await estadoVia(page);
+  const fijo = v.via.tramos.find((t) => t.forma.tipo === 'recto');
+  const libre = v.via.tramos.find((t) => t.forma.tipo === 'libre');
+  afirmar(v.via.tramos.length === 2 && fijo && libre && v.fallos.length === 0 && v.libres === 2, `vía mixta: un recto y un trazo unidos por su extremo, sin fallos y con 2 finales (${v.via.tramos.length} tramos, ${v.libres} extremos libres)`);
+  afirmar(libre && libre.posicion.join() === '0,0,4' && libre.rumboGrados === 0, 'el trazo empieza justo en el extremo del recto, con su rumbo');
+  await foto(page, 'trazo-mixta');
+  const antes = JSON.stringify(v.via);
+  await page.evaluate(() => window.__blocky.via.guardarYa());
+  await page.reload();
+  await page.waitForFunction(() => !!window.__blocky && !!window.__blocky.via, null, { timeout: 30000 });
+  await page.evaluate(() => window.__blocky.via.cargada());
+  await esperar(300);
+  v = await estadoVia(page);
+  afirmar(JSON.stringify(v.via) === antes, 'recargar la página da la misma vía mixta, ida y vuelta igual');
+  // La locomotora la recorre: «Probar en la vía», W, hasta que sus ruedas pasan al trazo.
+  await page.focus('#bl-lienzo');
+  await page.keyboard.press('KeyV');
+  await page.waitForSelector('body[data-modo="via"]');
+  await page.click('[data-prueba="via-probar"]');
+  await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 });
+  await esperar(400);
+  await page.focus('#bl-lienzo');
+  await page.keyboard.down('KeyW');
+  const vistos = new Set();
+  let enVia = 0;
+  let total = 0;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 25000 && !vistos.has(libre.id)) {
+    const r = await page.evaluate(() => window.__blocky.estado().telemetria?.ruedasTren ?? []);
+    for (const g of r) {
+      if (g.tramo) vistos.add(g.tramo);
+      total++;
+      if (g.enVia) enVia++;
+    }
+    await esperar(200);
+  }
+  // Que siga un poco más por el trazo y mirar que va guiado.
+  await esperar(1500);
+  const r = await page.evaluate(() => window.__blocky.estado().telemetria?.ruedasTren ?? []);
+  await page.keyboard.up('KeyW');
+  await foto(page, 'trazo-mixta-tren');
+  afirmar(vistos.has(fijo.id) && vistos.has(libre.id), `la locomotora pasa del recto al trazo (tramos vistos: ${[...vistos].join(', ')})`);
+  afirmar(r.length > 0 && r.every((g) => g.enVia || g.motivo === 'fin-de-via'), `sobre el trazo sus ruedas siguen guiadas (${r.map((g) => `${g.tramo}:${g.enVia ? 'en vía' : g.motivo}`).join(', ')})`);
   await ctx.close();
 }
 
@@ -373,6 +583,35 @@ async function tamanos(browser) {
     afirmar((await page.isVisible('.bl-hoja--aviso')) && (await page.isVisible('[data-prueba="via-encajar"]')), `${t.n}: V3 con aviso y «Encajar»`);
     await foto(page, `${t.n}-v3-no-conecta`);
     estados.aviso = await medir(page);
+    // V4 y V5 (F8 tanda 4), en un contexto nuevo (vía vacía): un trazo suelto en una vía con otros tramos sale «no conecta», que no es el estado de la lámina.
+    const ctx2 = await browser.newContext({ viewport: { width: t.w, height: t.h }, deviceScaleFactor: 1, hasTouch: t.t, isMobile: t.t });
+    const p2 = await ctx2.newPage();
+    p2.on('pageerror', (e) => errores.push(`${t.n} trazo: ${e.message}`));
+    p2.on('console', (m) => m.type() === 'error' && errores.push(`${t.n} trazo: ${m.text()}`));
+    await abrir(p2);
+    await p2.click('[data-prueba="boton-via"]');
+    await p2.waitForSelector('body[data-modo="via"]');
+    await p2.click('[data-prueba="tramo-trazo"]');
+    for (let i = 0; i < TOQUES_LIBRE.length; i++) {
+      await p2.evaluate((q) => window.__blocky.via.tocarSuelo(q), TOQUES_LIBRE[i]);
+      if (i === 2 || i === 3) await p2.click('[data-prueba="via-punto-altura-mas"]');
+    }
+    await p2.focus('#bl-lienzo');
+    await p2.keyboard.press('Home');
+    await esperar(500);
+    afirmar((await p2.$('body[data-state="trazo"] .bl-hoja--via[data-herramienta="trazo"]')) !== null && (await p2.textContent('[data-prueba="hoja-via-titulo"]')).includes('5 puntos'), `${t.n}: V4 «Trazo libre · 5 puntos»`);
+    await foto(p2, `${t.n}-v4-trazo`);
+    estados.trazo = await medir(p2);
+    // V5: [ dos veces elige el punto 3; «Lado +» ocho veces lo lleva 4 m afuera y cierra la curva.
+    await p2.keyboard.press('BracketLeft');
+    await p2.keyboard.press('BracketLeft');
+    await esperar(100);
+    for (let i = 0; i < 8; i++) await p2.click('[data-prueba="via-punto-lado-mas"]');
+    await esperar(300);
+    afirmar((await p2.$('.bl-hoja--aviso[data-herramienta="trazo"]')) !== null && (await p2.isVisible('[data-prueba="chip-no-guia"]')), `${t.n}: V5 trazo marcado, con aviso y chip`);
+    await foto(p2, `${t.n}-v5-trazo-aviso`);
+    estados.trazoAviso = await medir(p2);
+    await ctx2.close();
     for (const [e, m] of Object.entries(estados)) {
       medidas.push({ tamano: t.n, estado: e, ...m });
       afirmar(!m.desborde, `${t.n} ${e}: sin desborde horizontal`);
@@ -389,9 +628,16 @@ async function tamanos(browser) {
   const servidor = await servir();
   const browser = await chromium.launch();
   try {
-    await laptop(browser);
-    await telefono(browser);
-    await tamanos(browser);
+    // VIA_SOLO=trazo corre solo los casos del trazo libre (para iterar); sin él, todo.
+    const solo = process.env.VIA_SOLO;
+    if (!solo) {
+      await laptop(browser);
+      await telefono(browser);
+    }
+    await trazo(browser, false);
+    await trazo(browser, true);
+    await viaMixta(browser);
+    if (!solo) await tamanos(browser);
   } catch (e) {
     fallas.push(`se cortó: ${e.message}`);
     console.log(e);
