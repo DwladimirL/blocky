@@ -1292,6 +1292,8 @@ export class SimulacionVehiculo {
     let mayor = 0;
     for (const r of this.ruedas) if (this.motrizPaso.has(r.uid)) mayor = Math.max(mayor, aRpm(r.omega));
     for (const e of this.ejesMotor) mayor = Math.max(mayor, e.rpm);
+    // F6 (D-63): el cigüeñal de un motor armado que gira en el banco o con «Mecanismos en vivo».
+    for (const l of this.combustion?.lecturas() ?? []) mayor = Math.max(mayor, l.rpm);
     for (const m of this.plan?.motores ?? []) {
       if (m.ramas.length === 0) continue;
       const omega = m.ramas.reduce((suma, r) => suma + Math.abs(omegaDe.get(r.rueda) ?? 0) * r.ganancia, 0) / m.ramas.length;

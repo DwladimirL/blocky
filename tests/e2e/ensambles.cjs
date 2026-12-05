@@ -185,7 +185,8 @@ async function main() {
         for (const id of ids) {
           await page.evaluate((x) => window.__ens.estado(x), id);
           await esperar(250);
-          const ok = await page.locator(SELECTOR[id]).first().isVisible().catch(() => false);
+          // La app monta sus propios componentes (la franja de elegir punto, por ejemplo) además de los de la prueba: cuenta el que se ve, no el primero del DOM.
+          const ok = (await page.locator(`${SELECTOR[id]} >> visible=true`).count().catch(() => 0)) > 0;
           comprobar(t, ok, `${id}: ${SELECTOR[id]} a la vista`);
           if (id !== 'EB5') {
             const m = await medir(page);
