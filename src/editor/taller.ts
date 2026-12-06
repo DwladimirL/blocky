@@ -68,8 +68,27 @@ import type { AlmacenEnsambles, CalculoMontaje } from '../ensambles';
 import { calcularMontaje, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
 import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../ui/biblioteca-ensambles';
+import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaHerramienta } from '../contratos/seleccion';
+import { BOTONES_TALLER_F9, asaPorId, piezasDe } from '../contratos/seleccion';
+import { EditorSeleccion, seleccionDePiezas, type ResultadoAccion } from './seleccion';
+import { EditorGizmo, cantidadDePuntero } from './gizmo';
 
-/** `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. `unir` (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas. */
+/** Boceto deja de ser herramienta (F9, `Herramientas.md`): es la primera pieza del catálogo. Elegir esta «pieza» abre su hoja como la herramienta de antes. */
+export const ID_PIEZA_BOCETO = 'boceto';
+
+/** La herramienta de antes (sus paneles) que abre cada herramienta y pestaña del taller unificado, hasta que el cierre de F9 retire `Herramienta`. */
+export function herramientaViejaDe(h: HerramientaTaller | null, pestana: PestanaHerramienta | null): 'forma' | 'esculpir' | 'unir' | 'soldar' | 'cable' | 'ajustar' | null {
+  if (h === 'ajustar') return 'ajustar';
+  if (h === 'modelar') return pestana === 'puntos' || pestana === 'huecos' ? 'esculpir' : 'forma';
+  if (h === 'conectar') return pestana === 'soldar' ? 'soldar' : pestana === 'cable' ? 'cable' : 'unir';
+  return null;
+}
+const VIEJAS_DEL_TALLER_F9 = new Set(['forma', 'esculpir', 'unir', 'soldar', 'cable', 'ajustar']);
+
+/**
+ * `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. `unir` (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas.
+ * F9: queda exportado hasta el cierre de la tanda 3 (la interfaz compila contra él); el taller unificado usa `HerramientaTaller` de `src/contratos/seleccion.ts`.
+ */
 export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'mover' } | { tipo: 'boceto' } | null;
 
 export interface VistaPrevia {
@@ -117,13 +136,22 @@ export class Taller {
   private libre = false;
   /** BL-MOD parte 4: paso del imán al colocar libre, en m (0 = exacto). */
   private pasoLibreM = 0;
-  /** Piezas elegidas con la herramienta de forma (una) o de soldar (varias). */
-  private seleccion: Uid[] = [];
+  /** F9: la selección única del taller (nada, pieza, punto, grupo, varias), sus herramientas y sus acciones. La lee la barra; solo el editor la escribe. */
+  readonly sel: EditorSeleccion;
+  /** F9: el gizmo de transformación unificado (mover, girar, estirar). */
+  readonly gizmo: EditorGizmo;
+  /** Cómo se ven los ejes del mundo en la pantalla (lo da la escena; lo engancha el cierre): para que las flechas muevan por el eje que se ve. */
+  private ejesPantalla: (() => Record<EjeGizmo, EjeEnPantalla>) | null = null;
+  /** Mientras la selección abre o cierra una herramienta de antes: no se suelta lo elegido ni se reinicia Unir. */
+  private desdeSeleccion = false;
+  private sincronizandoSeleccion = false;
   private ultimoApunte: { impacto: { pieza: Uid; punto: Vector3; normal: Vector3 } | null; suelo: Vector3 | null } | null = null;
   private readonly panel: PanelForma;
   private readonly panelEsc: PanelEsculpir;
   // — unir (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas —
-  private readonly unirH = new HerramientaUnir();
+  private get unirH(): HerramientaUnir {
+    return this.sel.unir;
+  }
   private readonly panelUnir: PanelUnir;
   /** BL-MOD parte 5: «Mover», varias piezas como una. */
   private readonly panelGrupo: PanelGrupo;
@@ -168,7 +196,6 @@ export class Taller {
   private piezaVista: PiezaColocada | null = null;
   private filasUltimas: CambioStat[] | null = null;
   // — esculpir (`esculpido-piezas`) —
-  private puntoSel: string | null = null;
   private huecoSel: string | null = null;
   private modoSumar = false;
   /** BL-MOD: qué hacen las piezas unidas al esculpir. */
@@ -195,8 +222,34 @@ export class Taller {
   private montando: { ensamble: EnsambleGuardado; montaje: number; giro: number; previa: CalculoMontaje | null; donde: { pieza: Uid; punto: number } | null } | null = null;
   /** Guardando un ensamble: el borrador (sin guardar todavía), si se está eligiendo un punto en la escena, y el nombre escrito. */
   private guardando: { borrador: EnsambleGuardado; eligiendoPunto: boolean; nombre: string; usado: boolean; reemplaza: { id: string; creado: string } | null } | null = null;
-  /** La pieza copiada con Ctrl+C o «Copiar» (BL-VR-4); se pega como candidata. */
-  private portapapeles: PiezaCopiada | null = null;
+  /** La pieza copiada con Ctrl+C o «Copiar» (BL-VR-4); se pega como candidata. F9: vive en la selección (Más · Copiar). */
+  private get portapapeles(): PiezaCopiada | null {
+    return this.sel.portapapeles;
+  }
+  private set portapapeles(c: PiezaCopiada | null) {
+    this.sel.ponerCopia(c);
+  }
+  /** Lo elegido como lista de piezas (como antes de F9): se lee y se escribe sobre la selección única. Escribir la misma lista no cambia un punto ni un grupo. */
+  private get seleccion(): Uid[] {
+    return piezasDe(this.sel.seleccion);
+  }
+  private set seleccion(uids: Uid[]) {
+    const ahora = this.seleccion;
+    if (uids.length === ahora.length && uids.every((u, i) => u === ahora[i])) return;
+    this.sel.elegir(seleccionDePiezas(uids));
+  }
+  /** El punto elegido vive solo en la selección (F9), no en Esculpir. */
+  private get puntoSel(): string | null {
+    const s = this.sel.seleccion;
+    return s.tipo === 'punto' ? s.punto : null;
+  }
+  private set puntoSel(id: string | null) {
+    const s = this.sel.seleccion;
+    if (id) {
+      const uid = this.seleccion[0];
+      if (uid) this.sel.elegirPunto(uid, id);
+    } else if (s.tipo === 'punto' && !this.desdeSeleccion) this.sel.elegir({ tipo: 'pieza', pieza: s.pieza });
+  }
   /** Dónde estuvo el cursor del ratón la última vez, para copiar o enfocar la pieza que está debajo sin elegirla. */
   private ultimoCursor: { x: number; y: number } | null = null;
   private firmaEscena = '';
@@ -208,6 +261,25 @@ export class Taller {
     private readonly escena: Escena,
     private readonly oyentes: OyentesTaller,
   ) {
+    this.sel = new EditorSeleccion(modelo, def, {
+      alCambiar: () => this.alCambiarSeleccion(),
+      encuadrar: () => this.enfocar(),
+      guardarEnsamble: () => void this.abrirGuardarEnsamble(),
+      pegar: () => this.pegar(),
+    });
+    this.gizmo = new EditorGizmo(modelo, def, this.sel, {
+      pasoGrupoM: () => this.pasoGrupoM,
+      pasoGiroGrupoGrados: () => this.pasoGiroGrupo,
+      pasoPuntoM: () => (this.paso === 'libre' ? PASO_LIBRE_M : PASO_PUNTO_M),
+      vecinas: () => this.vecinas,
+      colocando: () => (this.herramienta?.tipo === 'pieza' && this.candidata ? { pivote: [...this.candidata.pieza.posicion] as Vec3 } : null),
+      girarColocar: (eje, grados) => {
+        this.eje = eje;
+        const pasos = Math.round(grados / 15);
+        for (let i = 0; i < Math.abs(pasos); i++) this.girarPor(pasos > 0 ? 1 : -1);
+      },
+      alPrevia: (p) => this.previaGizmo(p),
+    });
     const lienzo = escena.lienzo;
     lienzo.addEventListener('pointerdown', (e) => this.alBajar(e));
     lienzo.addEventListener('pointermove', (e) => this.alMover(e));
@@ -366,13 +438,164 @@ export class Taller {
     });
     modelo.alCambiar(() => {
       this.versionGrafo++;
-      // Una pieza elegida que ya no existe (deshacer, quitar, cargar un plano) deja de estar elegida.
-      this.seleccion = this.seleccion.filter((u) => this.modelo.vista.piezas.some((p) => p.uid === u));
+      // Una pieza elegida que ya no existe (deshacer, quitar, cargar un plano) deja de estar elegida: lo hace la selección (`seleccionValida`).
       this.registrarCambioAjuste();
       this.refrescar();
       this.oyentes.alCambiarGrafo(this.modelo.grafo);
       this.sincronizarPanel();
     });
+  }
+
+  // ——— F9: selección única, barra contextual y gizmo ———
+
+  /** La herramienta y la pestaña de la selección la última vez que se miraron (para abrir o cerrar la herramienta de antes solo cuando cambian). */
+  private herrSel: string = '';
+
+  /** Cambió lo elegido o la herramienta de la selección: abre o cierra la herramienta de antes que le corresponde, y repinta. */
+  private alCambiarSeleccion(): void {
+    if (this.sincronizandoSeleccion) return;
+    this.sincronizandoSeleccion = true;
+    try {
+      const clave = `${this.sel.herramienta ?? ''}/${this.sel.pestana ?? ''}`;
+      if (clave !== this.herrSel) {
+        this.herrSel = clave;
+        const vieja = herramientaViejaDe(this.sel.herramienta, this.sel.pestana);
+        const actual = this.herramienta?.tipo ?? null;
+        if (vieja !== actual && (vieja !== null || (actual !== null && VIEJAS_DEL_TALLER_F9.has(actual)))) {
+          this.desdeSeleccion = true;
+          try {
+            this.elegir(vieja ? ({ tipo: vieja } as Herramienta) : null);
+          } finally {
+            this.desdeSeleccion = false;
+          }
+          if (vieja === 'unir') this.panelUnir.actualizar(this.unirH.estado(this.modelo.grafo, this.def), mecanismosEnVivo(), reconocerMecanismos(this.modelo.grafo, this.def));
+        }
+      }
+      this.refrescar();
+      this.sincronizarPanel();
+    } finally {
+      this.sincronizandoSeleccion = false;
+    }
+  }
+
+  /** Aplica una acción de la barra contextual o de su menú «Más» por su `id` (`data-accion`); avisa lo hecho o el motivo. */
+  aplicarAccion(id: IdAccionSeleccion): ResultadoAccion {
+    const r = this.sel.aplicarAccion(id);
+    if (!r.ok) this.oyentes.alAviso(r.motivo);
+    else if (r.aviso) this.oyentes.alAviso(r.aviso);
+    return r;
+  }
+
+  /** Abre una herramienta del taller unificado (Modelar, Conectar, Ajustar) con su pestaña. */
+  abrirHerramienta(h: HerramientaTaller, pestana?: PestanaHerramienta): ResultadoAccion {
+    const r = this.sel.abrirHerramienta(h, pestana);
+    if (!r.ok) this.oyentes.alAviso(r.motivo);
+    return r;
+  }
+
+  elegirPestana(p: PestanaHerramienta): ResultadoAccion {
+    const r = this.sel.elegirPestana(p);
+    if (!r.ok) this.oyentes.alAviso(r.motivo);
+    return r;
+  }
+
+  /**
+   * Esc o «◀ Taller» (`subirNivel`): suelta un nivel — arrastre del gizmo → foco del gizmo → «Elegir más» → herramienta (o la herramienta de antes, la pieza en la
+   * mano, montar o guardar un ensamble) → lo elegido. Devuelve false si no había nada que soltar (para que la prueba y el modo Vía lo usen).
+   */
+  subirNivel(): boolean {
+    if (this.gizmo.pulsar('subirNivel')) return true;
+    if (this.montando) return (this.cancelarMontaje(false), true);
+    if (this.guardando) return (this.cerrarGuardar(), true);
+    if (this.sel.eligiendoMas || this.sel.herramienta || this.sel.seleccion.tipo === 'punto') return this.sel.subirNivel() !== null;
+    if (this.herramienta) return (this.elegir(null), true);
+    return this.sel.subirNivel() !== null;
+  }
+
+  /** Renombrar desde la placa de lo elegido (vacío vuelve al nombre del catálogo). */
+  renombrarElegida(texto: string): ResultadoAccion {
+    const r = this.sel.renombrar(texto);
+    if (!r.ok) this.oyentes.alAviso(r.motivo);
+    return r;
+  }
+
+  /** El estado del gizmo para la escena (null sin nada elegido ni pieza en la mano). */
+  estadoGizmo(): EstadoGizmo | null {
+    return this.activo ? this.gizmo.estado() : null;
+  }
+
+  /** La escena da cómo se ven los tres ejes del mundo (px por m y profundidad): las flechas mueven por el eje que se ve. */
+  ponerProyeccionEjes(f: (() => Record<EjeGizmo, EjeEnPantalla>) | null): void {
+    this.ejesPantalla = f;
+  }
+
+  /** El arrastre de un asa del gizmo (la escena dice qué asa hay bajo el puntero). false si no empieza: entonces el puntero es de la cámara. */
+  empezarArrastreGizmo(asa: IdAsa): boolean {
+    if (!this.activo) return false;
+    return this.gizmo.empezarArrastre(asa);
+  }
+
+  /**
+   * El puntero se movió durante el arrastre: `dx`, `dy` en px desde que empezó; para un anillo, dónde empezó y el centro del gizmo en pantalla. Sin la
+   * proyección de la escena no se puede llevar a metros y no hace nada.
+   */
+  arrastrarGizmo(dx: number, dy: number, anillo?: { desde: [number, number]; pivote: [number, number] }): void {
+    const e = this.gizmo.estado();
+    const ejes = this.ejesPantalla?.();
+    if (!e || !e.activa || !ejes) return;
+    this.gizmo.arrastrar(cantidadDePuntero(asaPorId(e.activa), ejes, dx, dy, anillo));
+  }
+
+  soltarGizmo(): ResultadoAccion {
+    const r = this.gizmo.soltar();
+    if (!r.ok) this.oyentes.alAviso(r.motivo);
+    else if (r.aviso) this.oyentes.alAviso(r.aviso);
+    return r;
+  }
+
+  /** El dedo salió del marco o la pestaña perdió el foco: el arrastre se cancela (regla de los ejes a 0 de `CLAUDE.md`). */
+  cancelarGizmo(): void {
+    this.gizmo.cancelar();
+  }
+
+  /** El grafo como quedaría con el arrastre del gizmo: fantasma de las piezas que se mueven y vista previa ▲▼. */
+  private previaGizmo(p: { grafo: GrafoVehiculo; piezas: Uid[]; valida: boolean } | null): void {
+    if (!p) {
+      this.escena.mostrarFantasmaGrupo(null, this.def, true);
+      this.oyentes.alVistaPrevia(null);
+      return;
+    }
+    const piezas = p.grafo.piezas.filter((x) => p.piezas.includes(x.uid));
+    this.escena.mostrarFantasmaGrupo(piezas, this.def, p.valida);
+    const e = this.gizmo.estado();
+    const v: VistaPrevia = { titulo: e?.lectura ?? 'Gizmo', diferencia: diferenciaGrafos(this.modelo.grafo, p.grafo, this.def), valida: p.valida, pideConfirmar: false, ayuda: p.valida ? 'Suelta para aplicar. Deshacer lo revierte.' : 'Al soltar vuelve a donde estaba.' };
+    if (!p.valida && e?.arrastre?.motivo) v.motivo = e.arrastre.motivo;
+    this.oyentes.alVistaPrevia(v);
+  }
+
+  /** Un botón de entrada del gizmo, de girar o de quitar con lo elegido y sin herramienta de antes abierta. true si lo usó. */
+  private pulsarSeleccion(a: AccionesEntrada): boolean {
+    if (this.sel.seleccion.tipo === 'nada' || this.montando || this.guardando) return false;
+    const vieja = this.herramienta?.tipo ?? null;
+    if (vieja === 'pieza' || vieja === 'boceto' || vieja === 'cable' || vieja === 'quitar' || vieja === 'mover') return false;
+    const ejes = this.ejesPantalla?.() ?? undefined;
+    let uso = false;
+    for (const b of BOTONES_TALLER_F9) {
+      if (b === 'subirNivel' || !a.pulsados[b]) continue;
+      const r = this.gizmo.pulsar(b, ejes);
+      if (r) ((uso = true), r.ok ? r.aviso && this.oyentes.alAviso(r.aviso) : this.oyentes.alAviso(r.motivo));
+    }
+    // R, X, Y y Z giran lo elegido con el gizmo solo sin herramienta abierta (con Forma abierta siguen como antes).
+    if (vieja === null) {
+      for (const b of ['rotarX', 'rotarY', 'rotarZ', 'rotar'] as const) {
+        if (!a.pulsados[b]) continue;
+        const r = this.gizmo.pulsar(b, ejes);
+        if (r) ((uso = true), r.ok ? r.aviso && this.oyentes.alAviso(r.aviso) : this.oyentes.alAviso(r.motivo));
+        break;
+      }
+      if (a.pulsados.quitar) ((uso = true), this.aplicarAccion(this.sel.seleccion.tipo === 'punto' ? 'quitarPunto' : 'quitar'));
+    }
+    return uso;
   }
 
   /** Se cargó otro plano: el editor de lógica tira el borrador del vehículo anterior y vuelve a Botones. */
@@ -396,17 +619,21 @@ export class Taller {
     }
   }
 
-  elegir(h: Herramienta): void {
+  elegir(hPedida: Herramienta): void {
+    // F9: Boceto es la primera pieza del catálogo; elegirla abre su hoja (la herramienta de antes).
+    const h: Herramienta = hPedida?.tipo === 'pieza' && hPedida.id === ID_PIEZA_BOCETO && !hPedida.copia ? { tipo: 'boceto' } : hPedida;
     if (this.guardando) this.cerrarGuardar();
     if (this.montando) this.cancelarMontaje(false);
     this.herramienta = h;
     this.origenCable = null;
     this.indicePunto = -1;
     this.giroCandidata = [0, 0, 0];
-    this.seleccion = [];
+    if (!this.desdeSeleccion) {
+      this.seleccion = [];
+      this.unirH.reiniciar();
+    }
     this.reiniciarEsculpir();
     this.reiniciarAjustar();
-    this.unirH.reiniciar();
     this.ultimoApunte = null;
     this.limpiarCandidata();
     this.oyentes.alCambiarHerramienta(h);
@@ -460,6 +687,8 @@ export class Taller {
 
   private alBajar(e: PointerEvent): void {
     this.punteros.add(e.pointerId);
+    // Un dedo que arrastra un asa del gizmo no es un toque (la escena empieza el arrastre antes).
+    if (this.gizmo.arrastrando) return void (this.abajo = null);
     this.ultimoTipoPuntero = e.pointerType;
     this.abajo = this.punteros.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId } : null;
   }
@@ -505,6 +734,13 @@ export class Taller {
     if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar' || this.herramienta?.tipo === 'mover') {
       // Elegir piezas no cambia el vehículo: se aplica con el primer toque o clic, también en táctil.
       this.tocarSeleccion(e.clientX, e.clientY);
+      return;
+    }
+    if (!this.herramienta) {
+      // F9: sin herramienta, un toque corto elige la pieza (Mayús + clic o «Elegir más» la suman); en el suelo vacío suelta la selección.
+      const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
+      this.sel.tocarPieza(imp?.pieza ?? null, { sumar: e.shiftKey });
+      if (imp) this.escena.enfocar(this.cajaDe(this.seleccion), false);
       return;
     }
     if (e.pointerType === 'mouse') {
@@ -714,6 +950,9 @@ export class Taller {
     if (a.pulsados.frenteDerecha) this.girarFrente(90);
     if (a.pulsados.deshacer) this.modelo.deshacer();
     if (a.pulsados.rehacer) this.modelo.rehacer();
+    // F9: Esc suelta un nivel; las flechas, Tab, R y Supr van a lo elegido (sin nada elegido, las flechas siguen siendo la cámara).
+    if (a.pulsados.subirNivel) this.subirNivel();
+    if (this.pulsarSeleccion(a)) return;
     if (this.montando) {
       // Montar un ensamble: R gira +15° sobre la normal del punto; Enter (colocar) lo monta.
       if (a.pulsados.rotar) this.girarMontaje(15);
@@ -909,6 +1148,8 @@ export class Taller {
 
   /** Ctrl+D: copiar y pegar de una vez. */
   duplicar(): void {
+    // F9: con algo elegido y sin herramienta de antes, Duplicar es la acción de la barra (la copia queda al lado, elegida).
+    if (!this.herramienta && this.sel.seleccion.tipo !== 'nada' && this.sel.seleccion.tipo !== 'punto') return void this.aplicarAccion('duplicar');
     if (this.herramienta?.tipo === 'mover') {
       if (!this.seleccion.length) return this.oyentes.alAviso('No se duplicó: elige una o más piezas.');
       return this.aplicarGrupo(duplicarGrupo(this.modelo.grafo, this.def, this.seleccion), 'Duplicadas');
