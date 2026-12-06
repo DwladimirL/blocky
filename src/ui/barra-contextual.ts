@@ -7,6 +7,13 @@
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import {
+  FACTORES_ESCALA,
+  PASOS_GIRO_GRUPO,
+  PASOS_MOVER_GRUPO_M,
+  PASO_MOVER_GRUPO_MAX_M,
+  PASO_MOVER_GRUPO_MIN_M,
+  PASO_MOVER_GRUPO_POR_DEFECTO_M,
+  acotarPasoMoverM,
   accionesPara,
   nombreDeSeleccion,
   type AccionSeleccion,
@@ -24,6 +31,12 @@ import type { Reserva } from './zona-libre';
 import './barra-contextual.css';
 
 // ——— Eventos que emite (los oye `main.ts` en el cierre) ———
+
+/** BL-T10-PASOS · «Más» · Mover de a: el jugador eligió el paso de mover lo unido o varias. `detail.m` ya va acotado (0,01–10 m, `acotarPasoMoverM`). */
+export const EVENTO_PASO_MOVER = 'bl:paso-mover';
+export interface DetallePasoMover {
+  m: number;
+}
 
 /** Tocar una acción de la barra o del menú «Más»: `detail.id` es el `IdAccionSeleccion` a aplicar. Una acción apagada no se emite. */
 export const EVENTO_ACCION_SELECCION = 'bl:accion-seleccion';
@@ -79,6 +92,9 @@ export const ICONO_ACCION: Record<IdAccionSeleccion, string> = {
   elegirLoUnido: '⛓︎',
   encuadrar: '⌖',
   anclarBanco: '⚓︎',
+  tamano: '⤢',
+  pasoGiro: '⟲',
+  pasoMover: '↔',
 };
 
 /** La tecla que hace lo mismo, para el `title` del botón (la pista). Solo las que ya existen en `src/entrada/`. */
@@ -105,32 +121,48 @@ export function htmlBarraContextual(acciones: readonly AccionSeleccion[]): strin
     .join('');
 }
 
-/** Las filas del menú «Más» (S8): las acciones con `lugar: 'mas'`, filas de 48 px. */
+/** Las acciones de «Más» que no son una fila de menú sino una fila de pasos con su valor (`htmlMenuGrupo`). */
+export const ACCIONES_DE_PASO: readonly IdAccionSeleccion[] = ['tamano', 'pasoGiro', 'pasoMover'];
+
+/** Las filas del menú «Más» (S8): las acciones con `lugar: 'mas'`, filas de 48 px (sin las filas de pasos, que dibuja `htmlMenuGrupo`). */
 export function htmlMenuMas(acciones: readonly AccionSeleccion[]): string {
   return acciones
-    .filter((a) => a.lugar === 'mas')
+    .filter((a) => a.lugar === 'mas' && !ACCIONES_DE_PASO.includes(a.id))
     .map((a) => htmlBoton(a, 'bl-ctx-menu__fila').replace('<button ', '<button role="menuitem" '))
     .join('');
 }
 
-/** «Tamaño» del grupo (`FACTORES_ESCALA` de `src/editor/grupo.ts`, `Gizmo.md` G2) y su paso de giro (`PASOS_GIRO_GRUPO`, D-49). */
-export const TAMANOS_GRUPO = [0.5, 0.9, 1.1, 2] as const;
-export const PASOS_GIRO_MENU = [1, 5, 15, 45, 90] as const;
+/** «Tamaño» del grupo y sus pasos de giro y de mover: las constantes del contrato (`src/contratos/seleccion.ts`, `Gizmo.md` G2, D-49, BL-T10-PASOS). */
+export const TAMANOS_GRUPO = FACTORES_ESCALA;
+export const PASOS_GIRO_MENU = PASOS_GIRO_GRUPO;
+export const PASOS_MOVER_MENU = PASOS_MOVER_GRUPO_M;
 const numero = (n: number): string => n.toLocaleString('es-ES');
+const atributosApagado = (a: AccionSeleccion | undefined): string =>
+  a && !a.disponible ? ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}" title="${escapar(a.motivo ?? '')}"` : '';
 
 /**
- * BL-T9-CIERRE: las dos filas del menú «Más» de lo unido y de varias que pide `Gizmo.md` G2 (sin cubos: estirar un grupo es «Tamaño ×½ … ×2»)
- * y el paso con que lo giran los anillos y R (1–90°). Botones de 44 px; el paso elegido con `aria-pressed`.
+ * Las filas de pasos del menú «Más» de lo unido y de varias que pide `Gizmo.md` G2 (sin cubos: estirar un grupo es «Tamaño ×½ … ×2»): Tamaño, el paso con
+ * que lo giran los anillos y R (1–90°) y, desde BL-T10-PASOS, el paso con que lo mueven las flechas y el asa (botones y un campo libre de 0,01 a 10 m).
+ * Botones de 44 px; el paso elegido con `aria-pressed`. Una acción apagada (`accionesPara`) deja su fila con `aria-disabled` y su motivo.
  */
-export function htmlMenuGrupo(pasoGiro: number): string {
+export function htmlMenuGrupo(pasoGiro: number, pasoMoverM: number = PASO_MOVER_GRUPO_POR_DEFECTO_M, acciones: readonly AccionSeleccion[] = []): string {
+  const de = (id: IdAccionSeleccion) => acciones.find((a) => a.id === id);
+  const apTam = atributosApagado(de('tamano'));
   const tam = TAMANOS_GRUPO.map(
-    (f) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="tamano" data-factor="${f}" data-prueba="ctx-tamano-${f}" aria-label="Tamaño por ${numero(f)}">×${f === 0.5 ? '½' : numero(f)}</button>`,
+    (f) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="tamano" data-factor="${f}" data-prueba="ctx-tamano-${f}" aria-label="Tamaño por ${numero(f)}"${apTam}>×${f === 0.5 ? '½' : numero(f)}</button>`,
   ).join('');
   const giro = PASOS_GIRO_MENU.map(
     (g) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-giro" data-grados="${g}" data-prueba="ctx-paso-giro-${g}" aria-pressed="${g === pasoGiro}" aria-label="Girar de a ${g}°">${g}°</button>`,
   ).join('');
-  return `<div class="bl-ctx-menu__grupo" role="group" aria-label="Tamaño"><span class="bl-ctx-menu__rotulo">Tamaño</span><span class="bl-ctx-menu__chips">${tam}</span></div>
-    <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de giro"><span class="bl-ctx-menu__rotulo">Giro de a</span><span class="bl-ctx-menu__chips">${giro}</span></div>`;
+  const enBoton = (PASOS_MOVER_MENU as readonly number[]).includes(pasoMoverM);
+  const mover = PASOS_MOVER_MENU.map(
+    (m) =>
+      `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-mover" data-m="${m}" data-prueba="ctx-paso-mover-${m}" aria-pressed="${m === pasoMoverM}" aria-label="Mover de a ${numero(m)} m">${numero(m)} m</button>`,
+  ).join('');
+  const campo = `<label class="bl-ctx-menu__libre"><input type="text" inputmode="decimal" class="bl-ctx-menu__campo" data-ctx="paso-mover-libre" data-prueba="ctx-paso-mover-libre" value="${enBoton ? '' : numero(pasoMoverM)}" placeholder="otro" aria-label="Mover de a, en metros, de ${numero(PASO_MOVER_GRUPO_MIN_M)} a ${numero(PASO_MOVER_GRUPO_MAX_M)}" enterkeyhint="done" autocomplete="off" /><span class="bl-ctx-menu__unidad" aria-hidden="true">m</span></label>`;
+  return `<div class="bl-ctx-menu__grupo" role="group" aria-label="Tamaño" data-prueba="ctx-fila-tamano"><span class="bl-ctx-menu__rotulo">Tamaño</span><span class="bl-ctx-menu__chips">${tam}</span></div>
+    <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de giro"><span class="bl-ctx-menu__rotulo">Giro de a</span><span class="bl-ctx-menu__chips">${giro}</span></div>
+    <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de mover" data-prueba="ctx-fila-paso-mover"><span class="bl-ctx-menu__rotulo">Mover de a</span><span class="bl-ctx-menu__chips">${mover}${campo}</span></div>`;
 }
 
 /**
@@ -209,6 +241,8 @@ export interface DatosBarra {
   ancla: { x: number; y: number; radioPx: number } | null;
   /** Lo unido o varias: el paso de giro del grupo (1–90°, D-49) que marca el menú «Más». Sin él, 15°. */
   pasoGiroGrados?: number;
+  /** Lo unido o varias: el paso de mover del grupo (0,01–10 m, BL-T10-PASOS) que marca el menú «Más». Sin él, 0,5 m. */
+  pasoMoverM?: number;
 }
 
 /** Los datos de la barra leídos del contrato (`accionesPara`, `nombreDeSeleccion`): la barra no pregunta nada al editor. */
@@ -238,6 +272,8 @@ export interface OyentesBarra {
   tamano?(factor: number): void;
   /** Lo unido o varias: el paso de giro de los anillos y R (1–90°). */
   pasoGiro?(grados: number): void;
+  /** Lo unido o varias: el paso de mover de las flechas y el asa, en m, ya acotado (también emite `EVENTO_PASO_MOVER`). */
+  pasoMover?(m: number): void;
 }
 
 /** El texto de la pista sin nada elegido (`.bl-pista`, S1). */
@@ -281,6 +317,14 @@ export class BarraContextual {
     raiz.append(this.caja, this.pistaEl);
     this.caja.addEventListener('click', (e) => this.alClic(e));
     this.caja.addEventListener('keydown', (e) => this.alTecla(e));
+    // «Mover de a» libre con toque: el «Listo» del teclado de pantalla (o salir del campo) lo aplica, si cambió.
+    this.caja.addEventListener('change', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.dataset?.ctx !== 'paso-mover-libre') return;
+      const m = acotarPasoMoverM(t.value);
+      if (m !== null && m === this.datos?.pasoMoverM) return;
+      this.elegirPasoMover(t.value, null);
+    });
     // Tocar la barra no gira la cámara ni elige la pieza de abajo.
     this.caja.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.raiz.dataset.sel = 'nada';
@@ -312,7 +356,7 @@ export class BarraContextual {
     this.caja.dataset.tipo = tipo;
     const menuAbierto = !this.menu.hidden;
     this.barra.innerHTML = htmlBarraContextual(datos.acciones);
-    this.menu.innerHTML = htmlMenuMas(datos.acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15) : '');
+    this.menu.innerHTML = htmlMenuMas(datos.acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
     if (menuAbierto) this.abrirMenu(true);
     if (!this.editando) this.placa.innerHTML = htmlPlaca(datos.nombre, datos.detalle, tipo === 'pieza');
     this.colocar();
@@ -387,7 +431,11 @@ export class BarraContextual {
       return;
     }
     if (t.dataset.ctx === 'renombrar') return this.empezarRenombrar();
-    if (t.dataset.ctx === 'tamano') return void this.oyentes.tamano?.(Number(t.dataset.factor));
+    if (t.dataset.ctx === 'tamano') {
+      if (t.getAttribute('aria-disabled') === 'true') return this.decirMotivo(t, t.dataset.motivo ?? '');
+      return void this.oyentes.tamano?.(Number(t.dataset.factor));
+    }
+    if (t.dataset.ctx === 'paso-mover') return this.elegirPasoMover(Number(t.dataset.m), t);
     if (t.dataset.ctx === 'paso-giro') {
       for (const b of this.menu.querySelectorAll('[data-ctx="paso-giro"]')) b.setAttribute('aria-pressed', String(b === t));
       return void this.oyentes.pasoGiro?.(Number(t.dataset.grados));
@@ -405,6 +453,21 @@ export class BarraContextual {
     if (accion.lugar === 'mas') this.abrirMenu(false);
     this.oyentes.accion?.(id);
     this.emitir<DetalleAccionSeleccion>(EVENTO_ACCION_SELECCION, { id });
+  }
+
+  /** «Mover de a»: un botón (`desde`) o el campo libre. Acota con el contrato, marca el elegido y avisa; un texto que no es número dice por qué. */
+  private elegirPasoMover(pedido: number | string, desde: HTMLElement | null): void {
+    const m = acotarPasoMoverM(pedido);
+    const campo = this.menu.querySelector<HTMLInputElement>('[data-ctx="paso-mover-libre"]');
+    if (m === null) {
+      if (campo) this.decirMotivo(campo, 'Escribe los metros con número: de 0,01 a 10, por ejemplo 1,3.');
+      return;
+    }
+    for (const b of this.menu.querySelectorAll('[data-ctx="paso-mover"]')) b.setAttribute('aria-pressed', String(Number((b as HTMLElement).dataset.m) === m));
+    if (campo) campo.value = desde || (PASOS_MOVER_MENU as readonly number[]).includes(m) ? '' : numero(m);
+    if (this.datos) this.datos = { ...this.datos, pasoMoverM: m };
+    this.oyentes.pasoMover?.(m);
+    this.emitir<DetallePasoMover>(EVENTO_PASO_MOVER, { m });
   }
 
   private decirMotivo(boton: HTMLElement, motivo: string): void {
@@ -453,6 +516,13 @@ export class BarraContextual {
     if (this.editando && (e.key === 'Enter' || e.key === 'Escape')) {
       e.preventDefault();
       this.terminarRenombrar(e.key === 'Enter');
+      return;
+    }
+    // «Mover de a» libre: Enter aplica el valor (el teclado del juego no lo ve: la barra corta la propagación arriba).
+    const campo = e.target as HTMLElement;
+    if (e.key === 'Enter' && campo.dataset?.ctx === 'paso-mover-libre') {
+      e.preventDefault();
+      this.elegirPasoMover((campo as HTMLInputElement).value, null);
       return;
     }
     if (e.key === 'Escape' && !this.menu.hidden) {

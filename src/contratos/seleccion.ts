@@ -253,7 +253,11 @@ export type IdAccionSeleccion =
   | 'pegar'
   | 'elegirLoUnido'
   | 'encuadrar'
-  | 'anclarBanco';
+  | 'anclarBanco'
+  // Menú «Más» de lo unido y de varias (`Gizmo.md` G2, BL-T10-PASOS): filas de pasos, no botones sueltos
+  | 'tamano'
+  | 'pasoGiro'
+  | 'pasoMover';
 
 /** Una acción que admite lo elegido. Una acción que aplica pero no se puede hacer ahora sale apagada con su motivo, no desaparece. */
 export interface AccionSeleccion {
@@ -356,7 +360,9 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
  * - punto: Quitar punto · Sumar punto · Más.
  * - grupo (lo unido): Soldar · Guardar · Duplicar · Quitar · Elegir más · Más.
  * - varias: con exactamente 2 que no se tocan, Unir; con 2 que se tocan, Soldar; con 3 o más, Unir apagado y Soldar. Después Guardar · Duplicar · Quitar · Elegir más · Más.
- * Menú «Más»: Copiar · Pegar · Elegir lo unido · Encuadrar · Guardar como ensamble · Anclar al banco (el punto, solo Encuadrar).
+ * Menú «Más»: Copiar · Pegar · Elegir lo unido · Encuadrar · Guardar como ensamble · Anclar al banco (el punto, solo Encuadrar). Lo unido y varias suman
+ *   las filas de pasos Tamaño · Giro de a · Mover de a (`Gizmo.md` G2); Tamaño sale apagado si hay una pieza faltante. Una pieza y un punto no las tienen:
+ *   sus pasos son fijos (`PASO_GIZMO_M`, `PASO_GIRO_GRADOS`, `PASO_PUNTO_*`).
  * Una selección que ya no vale se trata como `seleccionValida` la deja.
  */
 export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionSeleccion[] {
@@ -435,6 +441,10 @@ export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, cat
     elegirLoUnido,
     encuadrar,
     accion('anclarBanco', 'Anclar al banco', 'mas', 'Se ancla una sola pieza: elige solo la que va fija a la mesa.'),
+    // Las tres filas de pasos de `Gizmo.md` G2: la barra las dibuja como fila de botones (y campo, en mover), no como una fila de menú.
+    accion('tamano', 'Tamaño', 'mas', motivoFaltante),
+    accion('pasoGiro', 'Giro de a', 'mas', null),
+    accion('pasoMover', 'Mover de a', 'mas', null),
   );
   return r;
 }
@@ -519,9 +529,33 @@ export type ObjetivoGizmo = 'pieza' | 'grupo' | 'colocar' | 'punto';
 export const PASO_GIZMO_M = CELDA_M;
 /** Paso de girar al colocar y una pieza, en grados (D-49). */
 export const PASO_GIRO_GRADOS = 15;
-/** Giro de un grupo: libre de 1 a 90°, por defecto 15° (D-49, `PASOS_GIRO_GRUPO` de `src/editor/grupo.ts`). */
+/** Giro de un grupo: libre de 1 a 90°, por defecto 15° (D-49, `PASOS_GIRO_GRUPO`). */
 export const GIRO_GRUPO_MIN_GRADOS = 1;
 export const GIRO_GRUPO_MAX_GRADOS = 90;
+/** Los pasos de giro de lo unido y de varias que ofrece «Más» (D-49), en grados. El jugador elige uno; el valor queda en la sesión del taller. */
+export const PASOS_GIRO_GRUPO = [1, 5, 15, 45, 90] as const;
+/** «Tamaño ×½ … ×2» de lo unido y de varias (`Gizmo.md` G2): un grupo no se estira por una cara, se escala entero alrededor de su centro. */
+export const FACTORES_ESCALA = [0.5, 0.9, 1.1, 2] as const;
+/**
+ * BL-T10-PASOS · Cuánto se mueve lo unido o varias con las flechas del teclado y con cada paso del asa del gizmo, en m. Botones de «Más» · Mover de a;
+ * además un valor libre entre `PASO_MOVER_GRUPO_MIN_M` y `PASO_MOVER_GRUPO_MAX_M`. Vive en la sesión del taller, no en el plano (D-11).
+ */
+export const PASOS_MOVER_GRUPO_M = [0.1, 0.25, 0.5, 1] as const;
+export const PASO_MOVER_GRUPO_MIN_M = 0.01;
+export const PASO_MOVER_GRUPO_MAX_M = 10;
+/** El paso de mover lo unido sin elegir otro: una celda de la grilla (`CELDA_M`, 0,5 m). */
+export const PASO_MOVER_GRUPO_POR_DEFECTO_M = CELDA_M;
+
+/**
+ * El paso de mover lo unido que pide el jugador, acotado a 0,01–10 m y redondeado a 0,01 m. Acepta un número o un texto con coma o punto («0,25»).
+ * Por debajo del mínimo (0, negativo, 0,004) da el mínimo; por encima, el máximo. null si no es un número (campo vacío, letras): no cambia nada. Pura.
+ */
+export function acotarPasoMoverM(pedido: number | string): number | null {
+  const n = typeof pedido === 'number' ? pedido : pedido.trim() === '' ? NaN : Number(pedido.trim().replace(',', '.'));
+  if (!Number.isFinite(n)) return null;
+  const acotado = Math.min(PASO_MOVER_GRUPO_MAX_M, Math.max(PASO_MOVER_GRUPO_MIN_M, n));
+  return Math.round(acotado * 100) / 100;
+}
 /** Paso de mover un punto: Grilla 0,125 m o Libre 0,01 m, el que diga la hoja de Modelar · Puntos (`src/editor/esculpir.ts`). */
 export const PASO_PUNTO_GRILLA_M = 0.125;
 export const PASO_PUNTO_LIBRE_M = 0.01;
@@ -591,7 +625,7 @@ export interface EstadoGizmo {
   foco: IdAsa | null;
   /** Dónde se dibuja: el centro de lo elegido (pieza, punto, centro de la caja del grupo), en m en el marco del vehículo; y los ejes del gizmo, en grados de Euler XYZ (hoy [0, 0, 0]: ejes del vehículo). */
   pivote: { posicion: Vec3; orientacionGrados: Vec3 };
-  /** Paso de mover y estirar, en m: `PASO_GIZMO_M` en pieza y colocar, el del grupo (0,01–0,5) en grupo, `PASO_PUNTO_*` en punto. */
+  /** Paso de mover y estirar, en m: `PASO_GIZMO_M` en pieza y colocar, el elegido en «Más» · Mover de a (0,01–10 m, por defecto 0,5; `acotarPasoMoverM`) en grupo, `PASO_PUNTO_*` en punto. */
   pasoM: number;
   /** Paso de girar, en grados: `PASO_GIRO_GRADOS` en pieza y colocar, 1–90 en grupo. */
   pasoGrados: number;
@@ -614,7 +648,7 @@ export function gizmoEnReposo(
 ): EstadoGizmo | null {
   const v = asasDelGizmo(seleccion, grafo, catalogo, op.colocando);
   if (!v) return null;
-  const pasoM = v.objetivo === 'grupo' ? (op.pasoGrupoM ?? PASO_GIZMO_M) : v.objetivo === 'punto' ? (op.pasoPuntoM ?? PASO_PUNTO_GRILLA_M) : PASO_GIZMO_M;
+  const pasoM = v.objetivo === 'grupo' ? (op.pasoGrupoM === undefined ? PASO_MOVER_GRUPO_POR_DEFECTO_M : (acotarPasoMoverM(op.pasoGrupoM) ?? PASO_MOVER_GRUPO_POR_DEFECTO_M)) : v.objetivo === 'punto' ? (op.pasoPuntoM ?? PASO_PUNTO_GRILLA_M) : PASO_GIZMO_M;
   const pasoGrados = v.objetivo === 'grupo' ? Math.min(GIRO_GRUPO_MAX_GRADOS, Math.max(GIRO_GRUPO_MIN_GRADOS, op.pasoGiroGrupoGrados ?? PASO_GIRO_GRADOS)) : PASO_GIRO_GRADOS;
   return { objetivo: v.objetivo, asas: v.asas, activa: null, modo: null, foco: null, pivote, pasoM, pasoGrados, arrastre: null, lectura: null };
 }

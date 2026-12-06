@@ -21,14 +21,8 @@ export interface ResultadoGrupo {
   piezas: Uid[];
 }
 
-/** Pasos para mover un grupo, en m. */
-export const PASOS_GRUPO_M = [0.01, 0.05, 0.1, 0.25, 0.5] as const;
-
-/** Pasos para girar un grupo, en grados (BL-MOD parte 6: giro libre, sin el paso fijo de 15°). */
-export const PASOS_GIRO_GRUPO = [1, 5, 15, 45, 90] as const;
-
-/** Factores para escalar un grupo entero. */
-export const FACTORES_ESCALA = [0.5, 0.9, 1.1, 2] as const;
+/** Los pasos de lo unido viven en el contrato (`src/contratos/seleccion.ts`, BL-T10-PASOS); aquí solo se reexportan para quien ya los importaba de aquí. */
+export { FACTORES_ESCALA, PASOS_GIRO_GRUPO, PASOS_MOVER_GRUPO_M as PASOS_GRUPO_M } from '../contratos/seleccion';
 
 /** Margen para decir que dos caras se tocan, en m. */
 const CONTACTO_M = 0.02;
