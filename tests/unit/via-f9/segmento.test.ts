@@ -119,3 +119,16 @@ describe('el tren en el trazo con un segmento cerrado', () => {
     expect(motivo).toBe('fin-de-via');
   });
 });
+
+describe('la hoja del trazo lo dice', () => {
+  it('con un segmento cerrado y los demás que guían: «no guía en N segmentos…; el resto guía y el tren se para antes»', async () => {
+    const { analizarTrazo } = await import('../../../src/rieles/editor-via');
+    const { lineaAvisoTrazo } = await import('../../../src/ui/modo-via');
+    const a = analizarTrazo(via, 'l')!;
+    expect(a.guiaEnParte).toBe(true);
+    expect(lineaAvisoTrazo(a)).toMatch(/^<strong>El trazo no guía<\/strong> en \d segmentos? fuera de medida; el resto guía y el tren se para antes\./);
+    // Un trazo que no conecta no guía en ninguna parte: el texto de siempre.
+    const suelto: Via = { id: 'v', nombre: 'v', tramos: [TRAZO, { id: 'r', forma: { tipo: 'recto', largoM: 4 }, posicion: [10, 0, 0], rumboGrados: 0 }] };
+    expect(analizarTrazo(suelto, 'l')!.guiaEnParte).toBeUndefined();
+  });
+});
