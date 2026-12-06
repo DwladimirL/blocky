@@ -5,10 +5,13 @@ const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, elegirPieza } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'taller');
 const PUERTO = 4181;
+/** F9: el deslizador de antes → el campo de Modelar · Forma y su valor (escala × 0,5 m del bloque; ahusado en %). */
+const CAMPO_F9 = { escalaX: ['medidaX', (v) => v * 0.5], escalaY: ['medidaY', (v) => v * 0.5], escalaZ: ['medidaZ', (v) => v * 0.5], ahusado: ['ahusado', (v) => Math.round(v * 100)] };
 const URL_JUEGO = `http://localhost:${PUERTO}/`;
 const resultados = { laptop: {}, telefono: {}, errores: [] };
 
@@ -73,20 +76,24 @@ function crearKit(page, nombre, tactil) {
       await esperar(200);
     },
     /** Mueve un deslizador: `soloPrevia` deja el dedo puesto (evento input) y `soltar` lo suelta (evento change). */
+    // F9 (BL-T9-CIERRE): Modelar · Forma ya no tiene deslizadores de escala: las medidas X·Y·Z (m, bloque de 0,5 m) y el ahusado (%) se escriben en
+    // sus campos (`data-campo-forma`); escribir es la vista previa (input) y salir del campo aplica (change), como el deslizador de antes.
     async deslizar(clave, valor, { soloPrevia = false } = {}) {
+      const [campo, v] = CAMPO_F9[clave] ? [CAMPO_F9[clave][0], CAMPO_F9[clave][1](valor)] : [clave, valor];
       await page.evaluate(
         ([c, v, previa]) => {
-          const r = document.querySelector(`[data-clave="${c}"] input`);
+          const r = document.querySelector(`[data-campo-forma="${c}"]`) ?? document.querySelector(`[data-clave="${c}"] input`);
           r.value = String(v);
           r.dispatchEvent(new Event('input', { bubbles: true }));
           if (!previa) r.dispatchEvent(new Event('change', { bubbles: true }));
         },
-        [clave, valor, soloPrevia],
+        [campo, v, soloPrevia],
       );
       await esperar(200);
     },
     async soltar(clave) {
-      await page.evaluate((c) => document.querySelector(`[data-clave="${c}"] input`).dispatchEvent(new Event('change', { bubbles: true })), clave);
+      const campo = CAMPO_F9[clave]?.[0] ?? clave;
+      await page.evaluate((c) => (document.querySelector(`[data-campo-forma="${c}"]`) ?? document.querySelector(`[data-clave="${c}"] input`)).dispatchEvent(new Event('change', { bubbles: true })), campo);
       await esperar(200);
     },
     texto: (sel) => page.locator(sel).first().innerText(),
@@ -164,8 +171,8 @@ async function recorrido(kit, page, tactil, res) {
   await kit.tocar('[data-prueba="pieza-bloque"]');
 
   // 2 · Forma: elegir la segunda caja, escalar en X con vista previa antes de soltar.
-  await kit.tocar('[data-prueba="herramienta-forma"]');
-  await kit.elegir(await kit.enPantalla('b2'));
+  // F9: Modelar · Forma se abre desde lo elegido (barra contextual).
+  await abrirHoja(page, tactil, 'forma', 'b2');
   afirmar(await page.locator('[data-prueba="panel-forma"]').isVisible(), 'el panel de forma se abre al elegir una pieza');
   await kit.captura('panel-forma');
   await kit.deslizar('escalaX', 2, { soloPrevia: true });
@@ -197,7 +204,9 @@ async function recorrido(kit, page, tactil, res) {
   // Toda cifra nueva en pantalla lleva unidad y qué la mueve.
   const sinUnidad = await page.evaluate(() => {
     const filas = [...document.querySelectorAll('.bl-forma [data-clave]')].filter((c) => c.offsetParent);
-    const cifras = [...document.querySelectorAll('.bl-forma .bl-cifra')].filter((c) => c.offsetParent);
+    // En el teléfono (compacto) el resumen de masa y volumen se esconde a propósito (forma.css): se miran las cifras de la hoja abierta aunque no se vean.
+    const hoja = [...document.querySelectorAll('.bl-forma')].find((h) => !h.hidden);
+    const cifras = [...(hoja?.querySelectorAll('.bl-cifra') ?? [])];
     const malas = filas.filter((f) => !f.querySelector('.bl-forma__unidad')?.textContent?.trim() || !f.getAttribute('title')).length;
     const malas2 = cifras.filter((c) => !c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || !c.getAttribute('data-mueve')).length;
     return { filas: filas.length, cifras: cifras.length, malas: malas + malas2 };
@@ -206,34 +215,36 @@ async function recorrido(kit, page, tactil, res) {
   afirmar(sinUnidad.malas === 0 && sinUnidad.filas + sinUnidad.cifras > 0, 'toda cifra del panel de forma tiene unidad y «qué la mueve»');
 
   // 4 · Fuera de rango: se recorta al límite y se avisa.
-  await kit.deslizar('escalaY', 4);
-  await kit.tocar('[data-clave="escalaY"] [data-paso="1"]');
+  // F9: sin el botón + del deslizador, se escribe una medida Y más allá del máximo (escala 5 = 2,5 m; el máximo es 4 = 2 m).
+  await kit.deslizar('escalaY', 5);
   e = await kit.estado();
   afirmar(pieza(e, 'b2').parametros.escala[1] === 4, 'la escala Y se queda en su máximo (4)');
   const av = (await kit.avisos()).join(' | ');
-  afirmar(/recortado/.test(av), `aviso de recorte: «${av}»`);
+  afirmar(/recortad[oa]/.test(av), `aviso de recorte: «${av}»`);
   await kit.deslizar('escalaY', 1);
   await kit.captura('forma-recorte');
 
   // 5 · Girar 45° en pasos de 15° (eje X: sobre la unión con b1; girar sobre Y metería la caja en b1).
   // Con teclado, la acción abstracta rotarX (tecla X) gira +15° sobre X sin elegir el eje antes; con toque, eje X y ↻ +15°.
-  if (tactil) await kit.tocar('[data-prueba="eje-x"]');
+  // F9 (BL-T9-CIERRE): Forma ya no tiene eje y ↻; gira el gizmo de lo elegido. Se cierra Modelar (Esc: b2 sigue elegida) y la acción abstracta
+  // rotarX (tecla X) gira +15° sobre X con el gizmo, en los dos tamaños (el dedo lo hace con el anillo X; la prueba del anillo es `cierre-f9-t3.cjs`).
+  await page.focus('#bl-lienzo').catch(() => undefined);
+  await page.keyboard.press('Escape');
+  await esperar(200);
   for (let i = 0; i < 3; i++) {
-    if (tactil) await kit.tocar('[data-prueba="girar-mas"]');
-    else {
-      await tecla(page, 'KeyX');
-      await esperar(150);
-    }
+    await tecla(page, 'KeyX');
+    await esperar(150);
   }
-  afirmar((await page.locator('[data-prueba="eje-x"]').getAttribute('aria-checked')) === 'true', 'eje de giro X elegido');
   e = await kit.estado();
   afirmar(JSON.stringify(pieza(e, 'b2').rotacion) === '[45,0,0]', `b2 girada 45° en X: ${JSON.stringify(pieza(e, 'b2').rotacion)} (3 pasos de 15°)`);
-  afirmar((await kit.texto('[data-prueba="giro"]')).includes('X 45°'), 'el panel dice «X 45°»');
   await kit.captura('girada-45');
 
   // 6 · Soldar: elegir b1 y b2, ver la vista previa, soldar.
-  await kit.tocar('[data-prueba="herramienta-soldar"]');
-  await kit.elegir(await kit.enPantalla('b1'));
+  // F9: Conectar · Soldar desde b1; la hoja espera los toques de siempre.
+  await abrirHoja(page, tactil, 'soldar', 'b1');
+  // Abierta desde b1, b1 ya está elegida (tocarla otra vez la soltaría): se toca b2.
+  const ya = (await kit.estado()).seleccion;
+  if (!JSON.stringify(ya ?? '').includes('b1')) await kit.elegir(await kit.enPantalla('b1'));
   await kit.elegir(await kit.enPantalla('b2'));
   afirmar(/Soldar 2 piezas/.test(await kit.texto('[data-prueba="vista-previa"]')), 'vista previa «Soldar 2 piezas»');
   await kit.captura('soldar-previa');
@@ -281,12 +292,10 @@ async function recorrido(kit, page, tactil, res) {
   await page.waitForSelector('[data-prueba="plano"]');
   await kit.tocar('[data-accion="cerrar-planos"]');
   const guardado = JSON.stringify((await kit.estado()).grafo);
-  await kit.tocar('[data-prueba="herramienta-quitar"]');
-  const quitar = await kit.enPantalla('b1');
-  await kit.apuntar(quitar);
-  await kit.aplicar(quitar);
+  // F9: Quitar es una acción de la barra de lo elegido.
+  await elegirPieza(page, tactil, 'b1');
+  await kit.tocar('[data-prueba="ctx-quitar"]');
   afirmar(JSON.stringify((await kit.estado()).grafo) !== guardado, 'se cambió el vehículo después de guardar');
-  await kit.tocar('[data-prueba="herramienta-quitar"]');
   await page.reload();
   await page.waitForFunction(() => window.__blocky);
   await kit.tocar('[data-prueba="planos"]');

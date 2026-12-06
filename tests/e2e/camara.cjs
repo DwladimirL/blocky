@@ -53,8 +53,7 @@ async function laptop(browser, s) {
   await cargar(page, s);
   await foto(page, 'laptop-01-taller');
 
-  // Elegir una pieza con Forma: el centro de la órbita se corre a ella.
-  await page.click('[data-prueba="herramienta-forma"]');
+  // Elegir una pieza (F9: tocarla sin herramienta la elige): el centro de la órbita se corre a ella.
   const uid = await page.evaluate(() => window.__blocky.estado().grafo.piezas.find((p) => p.tipo === 'bloque' && p.posicion[0] > 0.2).uid);
   const antes = await centroOrbita(page);
   const pt = await page.evaluate((u) => window.__blocky.enPantalla(u), uid);
@@ -78,7 +77,6 @@ async function laptop(browser, s) {
 
   // Vistas exactas con 1 a 6, sin pieza elegida (todo el vehículo).
   await page.keyboard.press('Escape');
-  await page.click('[data-prueba="herramienta-forma"]');
   const ids = ['frente', 'atras', 'izquierda', 'derecha', 'arriba', 'abajo'];
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press(`Digit${i + 1}`);
@@ -94,7 +92,7 @@ async function laptop(browser, s) {
   afirmar((await vista(page)) === null, '0 vuelve a la vista libre en perspectiva');
 
   // Copiar y pegar: Ctrl+C sobre la pieza bajo el cursor, Ctrl+V la deja como candidata.
-  await page.click('[data-prueba="herramienta-forma"]'); // suelta Forma
+  await page.keyboard.press('Escape'); // F9: suelta lo elegido
   await page.keyboard.press('Home');
   await esperar(500);
   const total = await page.evaluate(() => window.__blocky.estado().grafo.piezas.length);
@@ -183,7 +181,7 @@ async function telefono(browser, s) {
   await page.tap('[data-prueba="vista-izquierda"]');
   await esperar(300);
   await foto(page, 'iphone-04-vista-izquierda');
-  await page.tap('[data-prueba="ver-todo"]');
+  await page.tap('[data-prueba="encuadrar"]'); // F9: «Encuadrar» junta Enfocar y Ver todo
   await esperar(200);
   await page.tap('[data-prueba="vistas"]');
   await page.tap('[data-prueba="vista-libre"]');

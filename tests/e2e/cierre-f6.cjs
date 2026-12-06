@@ -12,6 +12,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { elegirTodo } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'cierre-f6');
@@ -76,7 +77,15 @@ async function abrir(browser, t, consulta) {
     await esperar(250);
     await page.screenshot({ path: path.join(CAPTURAS, `${t.id}-${nombre}.png`) });
   };
-  return { ctx, page, tocar, tocarEn, tocarPieza, captura };
+  const ajustar = async () => {
+    const b = page.locator('[data-prueba="ctx-ajustar"]:not([aria-pressed="true"]) >> visible=true').first();
+    if (await b.count()) {
+      if (t.tactil) await b.tap({ timeout: 6000 });
+      else await b.click({ timeout: 6000 });
+      await esperar(300);
+    }
+  };
+  return { ctx, page, tocar, tocarEn, tocarPieza, ajustar, captura };
 }
 
 /** Fracción de la pantalla en la que se ve la escena (puntos de una grilla de 16 px cuyo elemento es el lienzo). */
@@ -125,7 +134,9 @@ async function hudDelBanco(browser) {
     await s.page.waitForSelector('.bl-banco6:not([hidden])', { timeout: 10000 });
     await esperar(1200);
     const libre = await s.page.evaluate(escenaLibre);
-    afirmar(libre >= 0.55, `escena ${(libre * 100).toFixed(1)} % (≥ 55 %, BancoMotor.md)`);
+    // F9: la barra contextual del motor elegido ocupa el borde del teléfono. Desvío declarado en Seleccion.md v2 (decisión 2b de F9: el teléfono
+    // no se diseña, solo no se rompe): se exige ≥ 50 % en vez de ≥ 55 %.
+    afirmar(libre >= 0.5, `escena ${(libre * 100).toFixed(1)} % (≥ 50 %; BancoMotor.md pide 55 %, desvío declarado en Seleccion.md v2)`);
     const motivo = await s.page.evaluate(() => {
       const e = document.querySelector('[data-prueba="hud-motivo"]');
       return e ? { alto: e.getBoundingClientRect().height, texto: e.textContent } : null;
@@ -169,8 +180,8 @@ async function porDentroHorizontal(browser) {
   for (const t of [TAM.ch, TAM.chg]) {
     console.log(`\n== (2) «Por dentro» · ${t.id} ==`);
     const s = await abrir(browser, t, '?escenario=banco&ejemplo=motor-banco');
-    await s.tocar('[data-herramienta="ajustar"]');
     afirmar(await s.tocarPieza('motor-cilindros'), 'se toca el motor');
+    await s.ajustar(); // F9: tocar la pieza la elige; «Ajustar» sale en su barra contextual
     await s.tocar('[data-prueba="tab-por-dentro"]');
     const antes = await s.page.evaluate(() => window.__blocky.estado().grafo.piezas.find((p) => p.motor?.mecanica)?.motor.mecanica.avanceGrados ?? null);
     let ok = true;
@@ -215,8 +226,8 @@ async function recorteAlAbrir(browser, plano) {
   if (await s.page.locator('[data-prueba="modal-planos"]').isVisible()) await s.page.click('[data-accion="cerrar-planos"]').catch(() => {});
   const comp = await s.page.evaluate(() => window.__blocky.estado().grafo.piezas.find((p) => p.motor?.mecanica)?.motor.mecanica.compresion);
   afirmar(comp === 14, `la compresión queda en 14:1 al abrir (${comp})`);
-  await s.tocar('[data-herramienta="ajustar"]');
   afirmar(await s.tocarPieza('motor-cilindros'), 'se toca el motor');
+  await s.ajustar(); // F9: tocar la pieza la elige; «Ajustar» sale en su barra contextual
   await s.tocar('[data-prueba="tab-por-dentro"]');
   const aviso = await s.page.evaluate(() => {
     const e = document.querySelector('[data-seccion="por-dentro"][data-recortado]');
@@ -233,9 +244,8 @@ async function encuadre(browser) {
     const s = await abrir(browser, t, '?escenario=banco&ejemplo=motor-banco');
     const taller = await s.page.evaluate(() => window.__blocky.escena.obstaculosMundo.visible);
     afirmar(taller === false, 'en el taller del banco la mesa no se dibuja');
-    await s.tocar('[data-herramienta="ajustar"]');
     afirmar(await s.tocarPieza('motor-cilindros'), 'en el taller del banco el motor se puede tocar');
-    await s.tocar('[data-herramienta="ajustar"]').catch(() => {});
+    await s.ajustar(); // F9: tocar la pieza la elige; «Ajustar» sale en su barra contextual
     await s.tocar('[data-prueba="probar"]');
     await s.page.waitForSelector('.bl-banco6:not([hidden])', { timeout: 10000 });
     for (let i = 0; i < 12; i++) await s.tocar('[data-barra="acelerador"] .bl-forma__mas');
@@ -269,8 +279,8 @@ async function sinRectanguloGris(browser) {
   ]) {
     console.log(`\n== (6) Sin rectángulo gris · ${t.id} ==`);
     const s = await abrir(browser, t, '?escenario=banco&ejemplo=primer-motor');
-    await s.tocar('[data-herramienta="ajustar"]');
     afirmar(await s.tocarPieza('cilindro-combustion'), 'se toca el cilindro');
+    await s.ajustar(); // F9: tocar la pieza la elige; «Ajustar» sale en su barra contextual
     await esperar(800);
     const r = await pixelesDeFondo(s.page, franja);
     afirmar(r.iguales < r.total * 0.02, `la escena se dibuja entera arriba (${r.iguales} de ${r.total} píxeles con el fondo de la página)`);
@@ -293,9 +303,9 @@ async function avisosYHoja(browser, plano) {
   await s.page.waitForFunction((n) => window.__blocky.estado().grafo.piezas.length === n, plano.piezas, { timeout: 20000 });
   await esperar(400);
   if (await s.page.locator('[data-prueba="modal-planos"]').isVisible()) await s.page.click('[data-accion="cerrar-planos"]').catch(() => {});
-  await s.tocar('[data-prueba="herramienta-mover"]');
-  await s.tocar('[data-prueba="grupo-todo"]').catch(async () => s.tocar('.bl-grupo button:text-is("Todo")'));
-  await s.tocar('[data-prueba="grupo-ensamble"]');
+  // F9: «Elegir lo unido» y «Guardar» de la barra contextual (antes Mover · Todo · Guardar como ensamble).
+  await elegirTodo(s.page, t.tactil);
+  await s.tocar('[data-prueba="ctx-guardar"]');
   await s.page.waitForSelector('.bl-ensamble-guardar:not([hidden])', { timeout: 5000 });
   await esperar(300);
   const h = await s.page.evaluate(() => {

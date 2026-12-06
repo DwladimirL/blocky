@@ -190,3 +190,7 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
   body[data-clase="M"] .bl-vista { right: calc(260px + 2 * var(--bl-espacio-3)); width: 300px; }
 
 .bl-error { position: fixed; inset: auto 16px 16px 16px; padding: var(--bl-espacio-3); background: var(--bl-color-peor); color: #fff; border-radius: var(--bl-radio); font-weight: 600; }
+
+/* F9: ↶ ↷ en la barra, a la izquierda de Lógica (`Distribucion.md` v1.6); «◀ Taller» arriba a la izquierda. */
+.bl-boton--historial { padding: 0; font-size: var(--bl-texto-grande); line-height: 1; }
+.bl-boton--historial:disabled { opacity: 0.45; }

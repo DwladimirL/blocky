@@ -3,6 +3,7 @@
 // Prueba: con el grupo 1 la bisagra en giro continuo pasa de 360° (sin topes) y el pistón sube y baja. 1280 × 800 con teclado y 390 × 844 con toque.
 // Uso: node tests/e2e/mecanismos.cjs   (levanta Vite en modo desarrollo). Capturas en tests/capturas/mecanismos/.
 const { chromium } = require('playwright');
+const { abrirHoja, abrirMas, cerrarHoja } = require('./f9-hojas.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -51,7 +52,7 @@ async function correr(browser, datos, nombre, opciones, tactil) {
   await captura('taller');
 
   // Unir: manivela (c1) y biela (d1). Los toques van al centro de cada pieza en pantalla.
-  await tocar('[data-prueba="herramienta-unir"]');
+  await abrirHoja(page, tactil, 'unir', 'c1'); // F9: Conectar · Unir desde la barra de la primera pieza
   await esperar(200);
   afirmar(await page.isVisible('[data-prueba="panel-unir"]'), 'la herramienta Unir abre su panel');
   for (const uid of ['c1', 'd1']) {
@@ -61,18 +62,19 @@ async function correr(browser, datos, nombre, opciones, tactil) {
     await esperar(250);
   }
   const texto = await page.textContent('[data-prueba="unir-piezas"]');
-  afirmar(/↔/.test(texto) && /bisagra/.test(texto), `el panel dice las dos piezas y la unión que ya tienen: «${texto.trim()}»`);
+  afirmar(/Manivela/.test(texto) && /Biela/.test(texto) && /bisagra/.test(texto), `el panel dice las dos piezas y la unión que ya tienen: «${texto.trim()}»`);
   afirmar((await page.getAttribute('[data-prueba="unir-tipo-bisagra"]', 'aria-checked')) === 'true', 'trae elegido el tipo de la unión que ya existe (bisagra)');
   await tocar('[data-prueba="unir-tipo-corredera"]');
   afirmar(await page.isVisible('[data-prueba="unir-recorrido-0"]'), 'con corredera aparece el recorrido');
   await captura('unir-panel');
+  await abrirMas(page, tactil); // F9: «Mecanismos en vivo» y «De nuevo» van plegados en «Más»
   afirmar((await page.getAttribute('[data-prueba="mecanismos-en-vivo"]', 'aria-pressed')) === 'false', '«Mecanismos en vivo» empieza apagado');
   await tocar('[data-prueba="mecanismos-en-vivo"]');
   afirmar((await page.getAttribute('[data-prueba="mecanismos-en-vivo"]', 'aria-pressed')) === 'true', 'se enciende con un toque');
   afirmar((await page.evaluate(() => localStorage.getItem('blocky.mecanismosEnVivo'))) === '1', 'y queda guardado en el navegador');
   await tocar('[data-prueba="mecanismos-en-vivo"]');
   await tocar('[data-prueba="unir-de-nuevo"]');
-  await tocar('[data-prueba="herramienta-unir"]');
+  await cerrarHoja(page, tactil);
 
   // Probar en el banco: grupo 1 enciende la manivela.
   await tocar('[data-prueba="probar"]');

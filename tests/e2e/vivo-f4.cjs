@@ -5,6 +5,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, cerrarHoja, tocarYAjustar } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const SALIDA = path.resolve(process.argv[2] || path.join(RAIZ, 'tests', 'capturas', 'vivo-f4'));
@@ -175,7 +176,7 @@ function kit(page, t) {
     if (await page.locator('[data-prueba="modal-planos"]').isVisible()) await page.click('[data-accion="cerrar-planos"]').catch(() => {});
     await esperar(300);
   };
-  return { tocar, tocarEn, importar, estado: () => page.evaluate(() => window.__blocky.estado()) };
+  return { tactil: t.tactil, tocar, tocarEn, importar, estado: () => page.evaluate(() => window.__blocky.estado()) };
 }
 
 /** Mide, captura y guarda una fila. `extra` = lo que el estado además comprobó. */
@@ -193,7 +194,7 @@ async function registrar(page, t, id, nombre, extra = {}) {
 
 /** Elige una pieza con «Ajustar» tocándola en uno de varios puntos hasta que el selector aparezca. */
 async function elegir(page, k, uid, selector, puntos) {
-  await k.tocar('[data-prueba="herramienta-ajustar"]');
+  await cerrarHoja(page, k.tactil);
   const pos = (await k.estado()).grafo.piezas.find((p) => p.uid === uid).posicion;
   const candidatos = [];
   for (const q of puntos ?? [undefined, 'eje', 'salida', 'base', 'y+']) candidatos.push(await page.evaluate(([u, p]) => window.__blocky.enPantalla(u, p), [uid, q]));
@@ -202,7 +203,7 @@ async function elegir(page, k, uid, selector, puntos) {
     if (!c) continue;
     const hit = await page.evaluate((q) => window.__blocky.escena.raycastPiezas(q.x, q.y), c);
     if (hit && hit.pieza !== uid) continue;
-    await k.tocarEn(c);
+    await tocarYAjustar(page, k.tactil, c);
     if (await page.locator(selector).first().isVisible().catch(() => false)) return true;
   }
   return false;
@@ -317,7 +318,6 @@ async function correr(browser, servido, t) {
     const { ctx, page } = await abrir(browser, t, null);
     const k = kit(page, t);
     await k.importar(servido.v.carro);
-    await k.tocar('[data-prueba="herramienta-ajustar"]');
     const { uid, p } = await page.evaluate(() => {
       const b = window.__blocky;
       for (const u of ['r1', 'r2', 'r3', 'r4']) {
@@ -331,7 +331,7 @@ async function correr(browser, servido, t) {
     });
     let abierto = false;
     if (uid) {
-      await k.tocarEn(p);
+      await tocarYAjustar(page, k.tactil, p);
       abierto = await page.locator('.bl-rueda:not([hidden])').first().isVisible().catch(() => false);
     }
     await registrar(page, t, 'R1', 'Panel de la rueda (radio, ancho, fuerza en el suelo, suspensión)', { rueda: uid, abierto });

@@ -42,8 +42,8 @@
       "vehiculoLibreElegir": true,
       "medidaPlaca": true,
       "medidaMonitor": true,
-      "escenaConMonitorAlto": 46,
-      "escenaConMonitorArea": 46,
+      "escenaConMonitorAlto": 40,
+      "escenaConMonitorArea": 40,
       "monitorAlto": 253
     },
     "CV-430x932": {
@@ -63,8 +63,8 @@
       "vehiculoLibreElegir": true,
       "medidaPlaca": true,
       "medidaMonitor": true,
-      "escenaConMonitorAlto": 52,
-      "escenaConMonitorArea": 52,
+      "escenaConMonitorAlto": 47,
+      "escenaConMonitorArea": 47,
       "monitorAlto": 241
     },
     "CH-844x390": {

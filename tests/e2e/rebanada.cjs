@@ -47,13 +47,36 @@ function crearKit(page, nombre, tactil) {
     enPantalla: (uid, punto) => page.evaluate(([u, p]) => window.__blocky.enPantalla(u, p), [uid, punto]),
     suelo: (x, z) => page.evaluate(([a, b]) => window.__blocky.escena.aPantalla([a, 0, b]), [x, z]),
     async tocar(sel) {
-      if (tactil) await page.tap(sel);
-      else await page.click(sel);
+      if (!tactil) return page.click(sel);
+      // Si algo queda fuera de la pantalla se avisa (cuenta como falla) y se pulsa igual, para que el resto del recorrido siga comprobando lo suyo.
+      // BL-T9-CIERRE arregló «Probar ▶» fuera de los 390 px (distribucion.css, via.css).
+      const fuera = await page.locator(sel).first().evaluate((el) => {
+        // La tira de piezas del teléfono se desplaza de lado: el dedo la corre hasta la pieza antes de tocarla (BL-T9-CIERRE).
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const r = el.getBoundingClientRect();
+        return r.right > innerWidth + 1 || r.left < -1 || r.bottom > innerHeight + 1 || r.top < -1;
+      });
+      if (!fuera) return page.tap(sel);
+      resultados.errores.push(`fuera de la pantalla en el teléfono: ${sel}`);
+      console.log(`  ⚠ ${sel} queda fuera de la pantalla: se pulsa con un evento`);
+      await page.locator(sel).first().dispatchEvent('click');
     },
     async apuntar(p) {
       if (tactil) await page.touchscreen.tap(p.x, p.y);
       else await page.mouse.move(p.x, p.y, { steps: 3 });
       await esperar(120);
+    },
+    /** F9: tocar una pieza la elige (sin herramienta abierta); se espera a que la cámara termine de encuadrarla. */
+    async elegir(p) {
+      // La pieza en la mano se suelta antes (Esc, o tocar otra vez su botón de la paleta): sin herramienta, tocar elige.
+      if (await page.locator('.bl-paleta .bl-herramienta--activa').count()) {
+        if (tactil) await page.tap('.bl-paleta .bl-herramienta--activa');
+        else await page.keyboard.press('Escape');
+        await esperar(150);
+      }
+      if (tactil) await page.touchscreen.tap(p.x, p.y);
+      else await page.mouse.click(p.x, p.y);
+      await esperar(700);
     },
     async aplicar(p) {
       if (tactil) {
@@ -152,7 +175,10 @@ async function construir(kit, page, tactil) {
   // Cable: batería → motor, con vista previa del balance.
   const motor = e.grafo.piezas.find((p) => p.tipo === 'motor-electrico').uid;
   const bat = e.grafo.piezas.find((p) => p.tipo === 'bateria').uid;
-  await kit.tocar('[data-prueba="herramienta-cable"]');
+  // F9: Cable es una pestaña de Conectar; se abre desde la barra de la batería elegida.
+  await kit.elegir(await kit.enPantalla(bat));
+  await kit.tocar('[data-prueba="ctx-conectar"]');
+  await kit.tocar('[data-prueba="hoja-pestana-cable"]');
   const pb = await kit.enPantalla(bat);
   await kit.apuntar(pb);
   await kit.aplicar(pb);
@@ -164,12 +190,13 @@ async function construir(kit, page, tactil) {
   afirmar(e.grafo.cables.length === 1, 'batería cableada al motor');
   afirmar(e.hoja.potencia.valor === 8000, 'potencia 8000 W tras cablear');
   afirmar(e.hoja.velocidadMax.valor > 30, `velocidad máxima estimada ${Math.round(e.hoja.velocidadMax.valor)} km/h`);
-  await kit.tocar('[data-prueba="herramienta-cable"]');
+  // El ✕ de la placa suelta lo elegido y la hoja de Conectar se cierra con ella.
+  await kit.tocar('[data-prueba="ctx-soltar"]');
   if (tactil) {
-    await page.tap('.bl-stats__titulo');
+    await page.locator('.bl-stats__titulo >> visible=true').first().dispatchEvent('click');
   }
   await kit.captura('carro-armado-stats');
-  if (tactil) await page.tap('.bl-stats__titulo');
+  if (tactil) await page.locator('.bl-stats__titulo >> visible=true').first().dispatchEvent('click');
   // Toda cifra en pantalla lleva unidad y su línea de qué la mueve.
   const sinUnidad = await page.evaluate(() =>
     [...document.querySelectorAll('.bl-cifra')].filter((c) => !c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || !c.getAttribute('data-mueve')).length,
@@ -246,13 +273,12 @@ async function planos(kit, page, tactil) {
   // Cambiar el vehículo (quitar una rueda) y luego cargar el plano.
   const e = await kit.estado();
   const rueda = e.grafo.piezas.find((p) => p.tipo === 'rueda').uid;
-  await kit.tocar('[data-prueba="herramienta-quitar"]');
-  const pr = await kit.enPantalla(rueda);
-  await kit.apuntar(pr);
-  await kit.captura('vista-previa-quitar');
-  await kit.aplicar(pr);
+  // F9: Quitar es una acción de la barra de lo elegido (un paso de deshacer).
+  await kit.elegir(await kit.enPantalla(rueda));
+  await kit.captura('barra-quitar');
+  await kit.tocar('[data-prueba="ctx-quitar"]');
+  await esperar(150);
   afirmar((await kit.estado()).grafo.piezas.length === 11, 'rueda quitada');
-  await kit.tocar('[data-prueba="herramienta-quitar"]');
 
   // Recargar la página: el plano sigue en IndexedDB.
   await page.reload();

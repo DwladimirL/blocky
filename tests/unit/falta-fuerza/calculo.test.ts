@@ -101,19 +101,41 @@ describe('cuándo sale el aviso', () => {
     const det = new DetectorFaltaFuerza(DATOS_UNO);
     det.leer(lectura(0));
     expect(det.leer(lectura(1200))).not.toBeNull();
-    expect(det.leer(lectura(1300, { acelerador: 0.85 }))).toBeNull();
+    expect(det.leer(lectura(1300, { acelerador: 0.1 }))).toBeNull();
     expect(det.leer(lectura(1400))).toBeNull();
     expect(det.leer(lectura(2500))).not.toBeNull();
     expect(det.leer(lectura(2600, { velocidadKmh: 2.5, velocidadVerticalMs: 0.15 }))).toBeNull();
     expect(det.leer(lectura(2700))).toBeNull();
   });
 
-  it('no sale en llano o en una cuesta de 3°, ni subiendo despacio (bajo 2 km/h pero ganando altura), ni sin acelerador a fondo', () => {
-    for (const extra of [{ inclinacionGrados: 1 }, { inclinacionGrados: 3 }, { velocidadVerticalMs: 0.1 }, { acelerador: 0.5 }, { acelerador: -1 }]) {
+  it('no sale en llano o en una cuesta de 3°, ni subiendo despacio (bajo 2 km/h pero ganando altura), ni con el acelerador casi suelto (bajo 0,2)', () => {
+    for (const extra of [{ inclinacionGrados: 1 }, { inclinacionGrados: 3 }, { velocidadVerticalMs: 0.1 }, { acelerador: 0.1 }, { acelerador: -1 }]) {
       const det = new DetectorFaltaFuerza(DATOS_UNO);
       det.leer(lectura(0, extra));
       expect(det.leer(lectura(2000, extra))).toBeNull();
     }
+  });
+
+  // BL-T9-CIERRE (respuesta 1a de la revisión de F9): también a medio acelerador, con la cifra para ese acelerador y si a fondo sube.
+  it('a medio acelerador sale con «tienes» del acelerador pedido; a fondo tampoco sube si el par no alcanza', () => {
+    const det = new DetectorFaltaFuerza(DATOS_UNO);
+    det.leer(lectura(0, { acelerador: 0.5 }));
+    const a = det.leer(lectura(1200, { acelerador: 0.5 }))!;
+    expect(a.deficit!.pedido).toBeCloseTo(821.3, 1);
+    expect(a.deficit!.disponible).toBeCloseTo(530.8 * 0.5, 1);
+    expect(a.acelerador).toBe(0.5);
+    expect(a.aFondoSube).toBe(false);
+    expect(a.disponibleAFondo).toBeCloseTo(530.8, 1);
+  });
+
+  it('a medio acelerador con un par que a fondo alcanza: sale y dice que a fondo sí sube', () => {
+    const det = new DetectorFaltaFuerza(DATOS_DOS);
+    det.leer(lectura(0, { acelerador: 0.3 }));
+    const a = det.leer(lectura(1200, { acelerador: 0.3 }))!;
+    expect(a).not.toBeNull();
+    expect(a.aFondoSube).toBe(true);
+    expect(a.deficit!.pedido).toBeGreaterThan(a.deficit!.disponible);
+    expect(a.disponibleAFondo!).toBeGreaterThanOrEqual(a.deficit!.pedido);
   });
 
   it('si el par alcanza y aun así no avanza (agarre o capacidad), no dice «Falta fuerza»: lo dicen los otros avisos', () => {

@@ -73,6 +73,21 @@ export const VIA_LIBRE_EJEMPLO: Via = {
   ],
 };
 
+/**
+ * F9 (BL-T9-VIA, `?via=cuesta`): una cuesta larga para ver «Falta fuerza» en vivo. Un recto de 10 m (cabe el convoy detrás de la aparición, en el origen), cinco
+ * pendientes de 4 m que suben 0,75 m cada una (18,75 %, bajo `PENDIENTE_MAX_PCT`; 20 m de cuesta y 3,75 m de desnivel) y un recto arriba. Abierta: tiene dos finales.
+ * La locomotora de ejemplo sola la sube (su «Sube hasta» pasa del máximo de la vía); con dos vagones (`?convoy=2`) no: se queda en la cuesta y sale «Falta fuerza».
+ */
+export const CUESTA_EJEMPLO: Via = {
+  id: 'cuesta-ejemplo',
+  nombre: 'Cuesta larga',
+  tramos: [
+    tramo('c0', { tipo: 'recto', largoM: 10 }, [0, 0, -8], 0),
+    ...[0, 1, 2, 3, 4].map((i) => tramo(`c${i + 1}`, { tipo: 'pendiente', largoM: 4, desnivelM: 0.75 }, [0, 0.75 * i, 2 + 4 * i], 0)),
+    tramo('c6', { tipo: 'recto', largoM: 6 }, [0, 3.75, 22], 0),
+  ],
+};
+
 /** El escenario de ejemplo con el óvalo puesto para la prueba. */
 export const ESCENARIO_VIA_EJEMPLO: EscenarioMundo = { ...ESCENARIO_EJEMPLO, id: 'via-ejemplo', nombre: 'Suelo con óvalo de ejemplo', via: OVALO_EJEMPLO };
 

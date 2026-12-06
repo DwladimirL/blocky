@@ -2,6 +2,7 @@
 // Taller: «Unir» sobre dos engranajes elige solo «Engranaje» y dice la relación. Prueba: con el grupo 1 el motor gira y el HUD dice «girando · N rpm».
 // 1280 × 800 con teclado y 390 × 844 con toque. Uso: node tests/e2e/engranajes.cjs. Capturas en tests/capturas/engranajes/.
 const { chromium } = require('playwright');
+const { abrirHoja, abrirMas, cerrarHoja } = require('./f9-hojas.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -49,7 +50,7 @@ async function correr(browser, datos, nombre, opciones, tactil) {
   afirmar(true, `reloj importado (${datos.piezas} piezas)`);
   await captura('taller');
 
-  await tocar('[data-prueba="herramienta-unir"]');
+  await abrirHoja(page, tactil, 'unir', 'h3'); // F9: Conectar · Unir desde la barra de la primera pieza
   await esperar(200);
   for (const uid of ['h3', 'g4']) {
     const p = await page.evaluate((u) => window.__blocky.enPantalla(u), uid);
@@ -59,13 +60,15 @@ async function correr(browser, datos, nombre, opciones, tactil) {
   }
   const piezas = await page.textContent('[data-prueba="unir-piezas"]');
   afirmar(/Engranaje de 8/.test(piezas) && /Engranaje de 24/.test(piezas) && /engranaje/.test(piezas), `el panel dice los dos engranajes y su acople: «${piezas.trim()}»`);
-  afirmar((await page.getAttribute('[data-prueba="unir-tipo-engranaje"]', 'aria-checked')) === 'true', 'trae elegido «Engranaje»');
+  // F9: Engranaje, Correa, Leva y Rótula van en «Otra ▾» (revelación progresiva de BL-P7).
+  afirmar((await page.inputValue('[data-prueba="unir-tipo-otra"]')) === 'engranaje', 'trae elegido «Engranaje» (en «Otra ▾»)');
   const ayuda = await page.textContent('[data-prueba="unir-ayuda"]');
   afirmar(/3 veces más lento/.test(ayuda) && /al revés/.test(ayuda), `dice la relación: «${ayuda.trim()}»`);
   afirmar(await page.isHidden('[data-seccion="eje"]'), 'un acople no pide eje (lo da cada engranaje)');
   await captura('unir-engranaje');
+  await abrirMas(page, tactil);
   await tocar('[data-prueba="unir-de-nuevo"]');
-  await tocar('[data-prueba="herramienta-unir"]');
+  await cerrarHoja(page, tactil);
 
   await tocar('[data-prueba="probar"]');
   await esperar(800);

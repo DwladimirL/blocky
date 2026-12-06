@@ -2,6 +2,7 @@
 // Taller: el panel Unir reconoce la biela-manivela (carrera 0,4 m, λ 0,29) y, al achicar el recorrido de la guía, avisa que el tope corta la carrera.
 // Prueba: con el grupo 1 la manivela gira. 1280 × 800 con teclado y 390 × 844 con toque. Uso: node tests/e2e/primera-biela.cjs. Capturas en tests/capturas/primera-biela/.
 const { chromium } = require('playwright');
+const { abrirHoja, abrirMas, cerrarHoja } = require('./f9-hojas.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -40,11 +41,13 @@ async function correr(browser, nombre, opciones, tactil) {
   await page.waitForFunction(() => window.__blocky, null, { timeout: 60000 });
   const piezas = await page.evaluate(() => window.__blocky.estado().grafo.piezas.length);
   afirmar(piezas === 7, `el enlace abre el ejemplo «Mi primera biela» (${piezas} piezas)`);
-  await tocar('[data-prueba="herramienta-unir"]');
+  // F9: Conectar · Unir se abre desde la barra de una pieza (la bancada, que el paso siguiente toca primero).
+  await abrirHoja(page, tactil, 'unir', 'b2');
   await esperar(250);
   const rec = await page.textContent('[data-prueba="unir-reconocidos"]');
   console.log('  texto:', rec.replace(/\s+/g, ' ').slice(0, 300));
   afirmar(/Biela-manivela/.test(rec) && /Carrera\s*0,4\s*m/.test(rec) && /0,29/.test(rec), 'el panel reconoce la biela-manivela: carrera 0,4 m y λ 0,29');
+  await abrirMas(page, tactil); // F9: la guía va plegada en «Más» de Conectar · Unir
   await tocar('[data-prueba="guia-biela"] summary');
   afirmar(await page.isVisible('[data-prueba="guia-cargar"]'), 'la guía se abre con sus pasos');
   await captura('reconocida');
@@ -62,7 +65,7 @@ async function correr(browser, nombre, opciones, tactil) {
   await captura('tope-corto');
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
   await esperar(300);
-  await tocar('[data-prueba="herramienta-unir"]');
+  await cerrarHoja(page, tactil);
 
   await tocar('[data-prueba="probar"]');
   await esperar(800);

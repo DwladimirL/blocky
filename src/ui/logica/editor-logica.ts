@@ -431,6 +431,30 @@ export class EditorLogica {
     this.renderizar();
   }
 
+  /**
+   * «＋ Regla con esta pieza» de Ajustar (`PanelAjustar.md` v2, E9): abre el editor con una regla nueva cuyo «entonces» ya apunta a `uid`. Un solo paso
+   * de deshacer. Devuelve false (sin abrir) si la pieza no recibe órdenes.
+   */
+  reglaConPieza(uid: Uid): boolean {
+    const c = this.contextoCambios();
+    if (!c.piezas.some((x) => x.uid === uid)) return false;
+    this.abrir();
+    const regla = elegirPiezaEntonces(reglaNueva(), uid, c);
+    const { logica, id } = reemplazarRegla(this.modelo.logica, null, regla, opcionesDeConstruir(this.grafo(), this.def));
+    this.reglaAbierta = id;
+    this.verEjemplos = false;
+    this.modoSel = null;
+    this.modelo.fijarLogica(logica);
+    this.renderizar();
+    // La regla nueva arriba del cuerpo: la tecla, el objetivo y «Listo» (pie fijo) quedan a la vista sin desplazar en 1280 × 800 y en el iPad.
+    const cuerpo = this.caja.querySelector<HTMLElement>('.bl-logica__cuerpo');
+    // Se desplaza hasta «CUANDO» (la fila de resumen y la cabecera «Regla N» quedan arriba, fuera de la vista): así entra también el objetivo.
+    const abierta = this.caja.querySelector<HTMLElement>('.bl-regla--abierta [data-bloque="cuando"]') ?? this.caja.querySelector<HTMLElement>('.bl-regla--abierta');
+    if (cuerpo && abierta) cuerpo.scrollTop += abierta.getBoundingClientRect().top - cuerpo.getBoundingClientRect().top;
+    this.caja.querySelector<HTMLElement>('[data-a="grupo"][aria-checked="true"], [data-a="grupo"]')?.focus({ preventScroll: true });
+    return true;
+  }
+
   private agregarEjemplo(id: 'tecla' | 'cifra' | 'secuencia' | 'modo'): void {
     const c = this.contextoCambios();
     const { reglas, modos } = reglasDePlantilla(id, c);

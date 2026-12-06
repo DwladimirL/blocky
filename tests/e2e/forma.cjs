@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, abrirMas } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'forma');
@@ -132,8 +133,8 @@ async function recorrido(kit, page, tactil, res) {
   const uid = e.grafo.piezas[0].uid;
 
   // 2 · La herramienta de esculpir: elegir el bloque abre el panel con la masa y el volumen.
-  await kit.tocar('[data-prueba="herramienta-esculpir"]');
-  await kit.tocarEn(await kit.enPantalla(uid));
+  // F9: Modelar · Puntos se abre desde lo elegido (barra contextual).
+  await abrirHoja(page, tactil, 'esculpir', uid);
   afirmar(await page.locator('[data-prueba="panel-esculpir"]').isVisible(), 'el panel de esculpir se abre al elegir el bloque');
   const cifras = await page.evaluate(() => {
     const filas = [...document.querySelectorAll('.bl-esculpir .bl-cifra')].filter((c) => c.offsetParent);
@@ -159,6 +160,7 @@ async function recorrido(kit, page, tactil, res) {
   await kit.captura('punto-movido');
 
   // 4 · Otro punto, con los botones − y + (también sirven con teclado): v0 (esquina de abajo) 0,125 m hacia adentro en X.
+  await abrirMas(page, tactil); // F9 (BL-T9-INTERFAZ): los chips de punto van en «Más ▾»
   await kit.tocar('[data-prueba="punto-v0"]');
   await kit.tocar('[data-prueba="mas-punto0"]');
   e = await kit.estado();
@@ -185,7 +187,8 @@ async function recorrido(kit, page, tactil, res) {
   await kit.captura('punto-sumado');
 
   // 6 · Un hueco de cilindro: la masa baja y el hueco se ve (el alambre del hueco elegido).
-  if (tactil) await kit.tocar('[data-prueba="pestana-huecos"]');
+  // F9: Huecos es su propia pestaña de Modelar en todos los tamaños.
+  if (!(await page.isVisible('[data-prueba="hueco-cilindro"]'))) await kit.tocar('[data-prueba="hoja-pestana-huecos"]');
   await kit.tocar('[data-prueba="hueco-cilindro"]');
   e = await kit.estado();
   const h = pieza(e, uid).esculpido.huecos[0];

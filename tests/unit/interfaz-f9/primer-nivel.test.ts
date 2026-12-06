@@ -1,0 +1,93 @@
+// F9 (BL-T9-INTERFAZ): la cuenta de primer nivel (criterio 13, `Seleccion.md` § Cuenta de primer nivel) leída de las plantillas de la interfaz, con la regla
+// del inventario (`informes/F9-inventario.md` § 1): controles a la vista en el taller en reposo; las piezas del catálogo (y Boceto, que es una) no cuentan.
+// La e2e `tests/e2e/taller-f9.cjs` la cuenta en la app de verdad en 1280 × 800, 1024 × 1366 y 1366 × 1024.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { contarControles } from '../../../src/ui/barra-contextual';
+import { botonEncuadrar } from '../../../src/ui/camara-taller';
+import { ID_PIEZA_BOCETO } from '../../../src/ui/interfaz';
+
+const leer = (f: string) => readFileSync(f, 'utf8');
+const INTERFAZ = leer('src/ui/interfaz.ts');
+const CAMARA = leer('src/ui/camara-taller.ts');
+
+/** Un trozo de plantilla entre dos marcas del fuente. */
+function entre(texto: string, desde: string, hasta: string): string {
+  const i = texto.indexOf(desde);
+  const j = texto.indexOf(hasta, i + desde.length);
+  if (i < 0 || j < 0) throw new Error(`no está ${desde}`);
+  return texto.slice(i, j + hasta.length);
+}
+
+const BARRA = entre(INTERFAZ, '<header class="bl-barra">', '</header>');
+const COLUMNA = entre(CAMARA, '<div class="bl-camara-taller__columna">', '</div>');
+
+describe('primer nivel: 12 (antes 23)', () => {
+  it('barra superior: ↶ · ↷ · Lógica · Planos · Probar ▶ a la vista (Vía la pone modo-via.ts); «◀ Taller» escondido en el taller', () => {
+    expect(contarControles(BARRA)).toBe(5);
+    expect(BARRA).toMatch(/data-accion="subirNivel"[^>]*hidden/);
+    expect(leer('src/ui/modo-via.ts')).toMatch(/data-prueba="boton-via"/);
+  });
+
+  it('↶ ↷ en la barra, a la izquierda de Lógica', () => {
+    expect(BARRA.indexOf('data-accion="deshacer"')).toBeLessThan(BARRA.indexOf('data-accion="logica"'));
+    expect(BARRA.indexOf('data-accion="rehacer"')).toBeLessThan(BARRA.indexOf('data-accion="logica"'));
+  });
+
+  it('paleta: solo piezas, Boceto primero; ninguna de las 9 herramientas ni el historial', () => {
+    const paleta = entre(INTERFAZ, '<nav class="bl-paleta"', '</nav>');
+    expect(paleta).not.toMatch(/data-herramienta=/);
+    expect(paleta).not.toMatch(/data-accion="(?:deshacer|rehacer)"/);
+    expect(paleta.indexOf(`data-pieza="\${ID_PIEZA_BOCETO}"`)).toBeLessThan(paleta.indexOf('${piezas'));
+    expect(ID_PIEZA_BOCETO).toBe('boceto');
+  });
+
+  it('columna de vista: Encuadrar · Vistas (Capas la suma capas.ts); Enfocar, Ver todo y Duplicar ya no están', () => {
+    expect(contarControles(COLUMNA)).toBe(2);
+    expect(COLUMNA).toMatch(/data-prueba="encuadrar"/);
+    expect(CAMARA).not.toMatch(/data-boton="(?:duplicar|copiar|pegar|verTodo|enfocar)"/);
+    expect(leer('src/ui/capas.ts')).toMatch(/bl-camara-taller__columna/);
+  });
+
+  it('Encuadrar: lo elegido (F) o todo (Inicio)', () => {
+    expect(botonEncuadrar(true)).toBe('enfocar');
+    expect(botonEncuadrar(false)).toBe('verTodo');
+    expect(botonEncuadrar(null)).toBe('verTodo');
+  });
+
+  it('la suma da 12: barra 4 + historial 2 + pestañas 2 + columna 3 + stats 1', () => {
+    const barra = contarControles(BARRA) - 2 + 1; // sin ↶ ↷, con Vía
+    const historial = 2;
+    const pestanas = (leer('src/ui/biblioteca-ensambles.ts').match(/id="bl-pestana-(?:piezas|ensambles)"/g) ?? []).length;
+    const columna = contarControles(COLUMNA) + 1; // + Capas
+    const stats = (INTERFAZ.match(/class="bl-stats__titulo"/g) ?? []).length;
+    expect({ barra, historial, pestanas, columna, stats }).toEqual({ barra: 4, historial: 2, pestanas: 2, columna: 3, stats: 1 });
+    expect(barra + historial + pestanas + columna + stats).toBe(12);
+  });
+});
+
+describe('salir siempre igual: «◀ Taller»', () => {
+  it('es el primer control de la barra (arriba a la izquierda) y pasa por la acción abstracta `subirNivel`', () => {
+    expect(BARRA.indexOf('data-accion="subirNivel"')).toBeLessThan(BARRA.indexOf('bl-marca'));
+    expect(INTERFAZ).toMatch(/this\.acciones\.pulsar\('subirNivel'\)/);
+  });
+
+  it('se ve en la prueba y en Lógica; sin quien oiga `subirNivel`, vuelve de la prueba', () => {
+    expect(INTERFAZ).toMatch(/this\.subir\.hidden = !\(enPrueba \|\| this\.logicaAbierta \|\| this\.subirPedido\)/);
+    expect(INTERFAZ).toMatch(/if \(this\.raiz\.dataset\.modo === 'manejo'\) return this\.acciones\.volver\(\)/);
+  });
+});
+
+describe('tres herramientas, desde la barra contextual', () => {
+  it('las hojas usan la cabecera común con ✕ y las pestañas del contrato', () => {
+    for (const f of ['src/ui/panel-forma.ts', 'src/ui/panel-esculpir.ts', 'src/ui/panel-unir.ts', 'src/ui/panel-boceto.ts']) expect(leer(f)).toMatch(/htmlCabezaHoja\(/);
+    expect(leer('src/ui/panel-forma.ts')).toMatch(/herramienta: 'modelar'/);
+    expect(leer('src/ui/panel-unir.ts')).toMatch(/herramienta: 'conectar'/);
+  });
+
+  it('nada de colores escritos a mano en el CSS nuevo: todo sale de tokens', () => {
+    const css = leer('src/ui/barra-contextual.css');
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+    for (const t of ['--barra-ctx', '--eje-x', '--eje-y', '--eje-z', '--touch-min', '--accent']) expect(css).toContain(t);
+  });
+});

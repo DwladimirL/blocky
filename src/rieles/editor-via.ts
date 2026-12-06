@@ -13,6 +13,7 @@ import {
   PASO_DESNIVEL_M,
   PENDIENTE_MAX_PCT,
   quitarTramo,
+  rangosQueGuian,
   RANGO_PUNTOS_LIBRE,
   RADIO_MIN_M,
   RANGO_LARGO_TRAMO_M,
@@ -963,6 +964,8 @@ export interface AnalisisTrazo {
   /** Los fallos del tramo según `validarVia` (el contrato manda: si no hay fallo, nada se marca). */
   fallos: FalloVia[];
   marcas: MarcaTrazo[];
+  /** F9 (BL-T9-VIA, guía por segmento): el trazo falla solo por radio o pendiente en algunos segmentos y los demás guían (`ViaPreparada.rangosGuia`). */
+  guiaEnParte?: boolean;
 }
 
 /** Dónde pasa la curva por cada punto, en m desde su inicio: la curva pasa por todos, así que se busca la muestra más cercana, en orden, y se afina. */
@@ -1093,7 +1096,9 @@ export function analizarTrazo(via: Via, id: string): AnalisisTrazo | null {
       i = j + 1;
     }
   }
-  return { tramo: id, puntos: n, segmentos, fallos, marcas };
+  const soloMedida = fallos.length > 0 && fallos.every((f) => (f.tipo === 'curva-cerrada' || f.tipo === 'pendiente-excesiva') && f.cifra?.unidad !== '°');
+  const rangos = soloMedida ? rangosQueGuian(t) : null;
+  return { tramo: id, puntos: n, segmentos, fallos, marcas, ...(rangos && rangos.length > 0 ? { guiaEnParte: true } : {}) };
 }
 
 /** Dónde pasa la curva por cada punto (de los segmentos ya medidos). */

@@ -6,6 +6,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, cerrarHoja, elegirTodo } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const SALIDA = path.resolve(process.argv[2] || path.join(RAIZ, 'tests', 'capturas', 'vivo-develop'));
@@ -124,22 +125,21 @@ async function correr(browser, s, t) {
       await k.tocar('[data-prueba="vista-libre"]');
     });
     if (await visible(page, '[data-prueba="hoja-vistas"]')) await k.tocar('[data-prueba="vistas"]');
-    await k.tocar('[data-prueba="herramienta-mover"]');
-    await k.tocar('[data-prueba="grupo-todo"]').catch(() => {});
-    await registrar(page, t, 'MV', '«Mover» con todo el vehículo elegido', { cuenta: await page.locator('[data-prueba="grupo-cuenta"]').first().innerText().catch(() => '') });
-    await k.tocar('[data-prueba="herramienta-mover"]');
-    await k.tocar('[data-prueba="herramienta-esculpir"]');
-    const okE = await k.tocarPieza('^bloque');
-    await registrar(page, t, 'ES', 'Esculpir un bloque (puntos, sumar punto, vecinas quietas)', { elegido: okE, panel: await visible(page, '.bl-esculpir') });
-    await k.tocar('[data-prueba="herramienta-esculpir"]').catch(() => {});
-    await page.keyboard.press('Escape');
-    await k.tocar('[data-prueba="herramienta-boceto"]');
+    // F9 (taller unificado): «Mover» es el gizmo de lo elegido; Esculpir es Modelar · Puntos; Boceto es la primera pieza de la paleta;
+    // Ajustar sale en la barra contextual de la pieza elegida (tests/e2e/f9-hojas.cjs).
+    await elegirTodo(page, t.tactil);
+    await registrar(page, t, 'MV', 'Todo el vehículo elegido (gizmo y barra contextual)', { seleccion: (await k.estado()).seleccion?.seleccion?.tipo ?? null });
+    const bloque = (await k.estado()).grafo.piezas.find((p) => /^bloque/.test(p.tipo))?.uid ?? null;
+    let okE = true;
+    await abrirHoja(page, t.tactil, 'esculpir', bloque).catch(() => (okE = false));
+    await registrar(page, t, 'ES', 'Modelar · Puntos de un bloque (puntos, sumar punto, vecinas quietas)', { elegido: okE, panel: await visible(page, '.bl-esculpir') });
+    await cerrarHoja(page, t.tactil);
+    await abrirHoja(page, t.tactil, 'boceto');
     await k.tocar('[data-prueba="boceto-vista-arriba"]').catch(() => {});
     await registrar(page, t, 'BO', 'Boceto en la vista de arriba', { vista: await page.evaluate(() => window.__blocky.escena.vistaActual) });
-    await k.tocar('[data-prueba="herramienta-boceto"]').catch(() => {});
-    await page.keyboard.press('Escape');
-    await k.tocar('[data-prueba="herramienta-ajustar"]');
+    await cerrarHoja(page, t.tactil);
     const okR = await k.tocarPieza('rueda');
+    if (await visible(page, '[data-prueba="ctx-ajustar"]')) await k.tocar('[data-prueba="ctx-ajustar"]');
     await registrar(page, t, 'RU', 'Rueda paramétrica en «Ajustar» (radio, ancho, llanta)', { elegida: okR, llanta: await visible(page, '[data-prueba="rueda-llantaPct"]') });
     await ctx.close();
   }
@@ -147,13 +147,13 @@ async function correr(browser, s, t) {
   {
     const { ctx, page } = await abrir(browser, t, '?escenario=banco&ejemplo=primera-biela');
     const k = kit(page, t);
-    await k.tocar('[data-prueba="herramienta-unir"]');
+    await abrirHoja(page, t.tactil, 'unir', null);
     const rec = (await page.locator('[data-prueba="unir-reconocidos"]').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
     const mueveVisible = await page.evaluate(() => [...document.querySelectorAll('.bl-unir [data-prueba="cifra-mecanismo"] + .bl-forma__mueve')].filter((e) => getComputedStyle(e).display !== 'none').length);
     await registrar(page, t, 'UN', 'Panel «Unir» con «Lo que armaste» (primera biela)', { reconocido: rec, queLaMueveVisibles: mueveVisible });
     await k.tocar('[data-prueba="guia-biela"] summary').catch(() => {});
     await registrar(page, t, 'UG', 'Guía «Mi primera biela» abierta', { guia: await visible(page, '[data-prueba="guia-cargar"]') });
-    await k.tocar('[data-prueba="herramienta-unir"]');
+    await cerrarHoja(page, t.tactil);
     await k.tocar('[data-prueba="probar"]');
     await esperar(1000);
     if (t.tactil) await page.tap('[data-prueba="accion-grupo-1"]').catch(() => {});

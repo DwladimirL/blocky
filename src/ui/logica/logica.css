@@ -271,3 +271,6 @@ body[data-clase="CH"] .bl-logica[data-teclado] .bl-logica__cab { display: none; 
 .bl-texto__dialogo { position: absolute; left: var(--space-3); right: var(--space-3); bottom: calc(var(--touch-min) * 2 + var(--space-3)); z-index: 2; padding: var(--space-3); background: var(--surface-raised); border: 2px solid var(--warn); border-radius: var(--radius-m); box-shadow: var(--shadow-panel); }
 .bl-texto__dialogo p { margin: 0 0 var(--space-2); font-size: 14px; line-height: 20px; }
 .bl-texto__dialogo-botones { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* BL-T9-CIERRE (BL-F9-VIVO 3): «Listo» de la regla abierta queda fijo al pie del cuerpo mientras se desplaza: se alcanza sin desplazar. */
+.bl-regla__cuerpo > [data-prueba="regla-listo"] { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 calc(-1 * var(--space-2)) 0 var(--surface); }
