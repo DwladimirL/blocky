@@ -72,6 +72,8 @@ import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza 
 import { gruposSoldados } from '../vehiculo/soldadura';
 import { MotorCorte, OPACIDAD_CARCASA, type EstadoCorte } from './motor-corte';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
+import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, IdAsa } from '../contratos/seleccion';
+import { asaEnPunto, CapaGizmo, disponerGizmo, ejesDeCamara, radioGizmoPx, radiosDeTokens, type DibujoGizmo, type Marco } from './gizmo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
@@ -207,6 +209,18 @@ export class Escena {
   private ultimoDibujoMs = 0;
   /** Espacio que tapa la vista previa abajo en el teléfono (lo avisa `ui/espacio-vista`). */
   tiempoCuadroMs = 0;
+  // — F9 (BL-T9-GIZMO, D-82): el gizmo unificado. El editor escribe `EstadoGizmo` y lo pasa con `mostrarGizmo`; la escena lo dibuja cada cuadro. —
+  /** Lo que el editor pidió dibujar, o null (sin selección no hay gizmo). */
+  private estadoGizmo: EstadoGizmo | null = null;
+  /** La capa SVG del gizmo (null sin documento, en las pruebas de Node). */
+  private capaGizmo: CapaGizmo | null = null;
+  /** El último dibujo del gizmo (lo usa `asaBajo`). */
+  private dibujoGizmo: DibujoGizmo | null = null;
+  /** Con el dedo, el gizmo usa `--gizmo-r-tactil`; con ratón, `--gizmo-r`. Arranca con `pointer: coarse`; cambia con el último puntero. */
+  private punteroTactil = false;
+  private radiosGizmo = { raton: 112, tactil: 128 };
+  /** Tiempo de disponer y pintar el gizmo en el último cuadro, en ms (va incluido en `tiempoCuadroMs`). */
+  tiempoGizmoMs = 0;
   /** Se llama cuando el contexto WebGL vuelve tras perderse: hay que reconstruir desde el grafo. */
   alRecuperarContexto: (() => void) | null = null;
 
@@ -284,6 +298,14 @@ export class Escena {
     this.rejillaVista.visible = false;
     this.armarFlechaFrente();
     this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.marcadores, this.cables, this.controles);
+
+    if (typeof document !== 'undefined') {
+      this.capaGizmo = new CapaGizmo(lienzo);
+      this.radiosGizmo = radiosDeTokens();
+      this.punteroTactil = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      // El tipo del último puntero decide el radio (un iPad con teclado y trackpad pasa a ratón y vuelve al dedo).
+      lienzo.addEventListener('pointerdown', (e) => this.fijarPunteroGizmo(e.pointerType === 'touch' || e.pointerType === 'pen'), { capture: true });
+    }
 
     lienzo.addEventListener('webglcontextlost', (e) => e.preventDefault());
     lienzo.addEventListener('webglcontextrestored', () => {
@@ -957,6 +979,75 @@ export class Escena {
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }
 
+  // ——— Gizmo (F9) ———
+
+  /** Lo que el editor quiere ver del gizmo (null: sin selección, no hay gizmo). Se dibuja en el próximo `dibujar()`, solo en el taller. */
+  mostrarGizmo(estado: EstadoGizmo | null): void {
+    this.estadoGizmo = estado;
+    if (!estado) {
+      this.dibujoGizmo = null;
+      this.capaGizmo?.pintar(null);
+    }
+  }
+
+  /** Radio con el dedo (`--gizmo-r-tactil`) o con ratón (`--gizmo-r`). */
+  fijarPunteroGizmo(tactil: boolean): void {
+    this.punteroTactil = tactil;
+  }
+
+  /** El asa del gizmo bajo el puntero (coordenadas del cliente), o null: la entrada lo usa para decidir entre transformar y orbitar. */
+  asaBajo(x: number, y: number): IdAsa | null {
+    return this.modo === 'taller' ? asaEnPunto(this.dibujoGizmo, x, y) : null;
+  }
+
+  /** El último dibujo del gizmo (centro, radio y dónde quedó cada asa), para las pruebas y la revisión en vivo; null sin gizmo. */
+  get gizmoDibujado(): DibujoGizmo | null {
+    return this.dibujoGizmo;
+  }
+
+  /**
+   * Cómo se ven en pantalla los tres ejes del gizmo con la cámara del taller de ahora (`EjeEnPantalla`: px por m con y hacia arriba, y la profundidad,
+   * + hacia el fondo). Es lo que el editor pasa a `ejesDeTeclado` para las flechas, y a `avanceEnEje` / `giroEnAnillo` al arrastrar.
+   * `pivote` en m en el marco del vehículo; `orientacionGrados`, Euler XYZ de los ejes del gizmo (hoy [0, 0, 0]).
+   */
+  ejesEnPantalla(pivote: Vec3, orientacionGrados: Vec3 = [0, 0, 0]): Record<EjeGizmo, EjeEnPantalla> {
+    const r = this.lienzo.getBoundingClientRect();
+    return ejesDeCamara(this.camaraTaller, { izquierda: r.left, arriba: r.top, ancho: r.width, alto: r.height }, pivote, orientacionGrados);
+  }
+
+  /** La zona libre del lienzo (sin lo que tapan los paneles), en coordenadas del cliente. */
+  private marcoLibre(): Marco {
+    const r = this.lienzo.getBoundingClientRect();
+    const { arriba, abajo, izquierda, derecha } = this.reserva;
+    return { izquierda: r.left + izquierda, arriba: r.top + arriba, derecha: r.right - derecha, abajo: r.bottom - abajo };
+  }
+
+  /** Dispone y pinta el gizmo para este cuadro (solo en el taller y con algo elegido). */
+  private dibujarGizmo(): void {
+    const t0 = performance.now();
+    const e = this.estadoGizmo;
+    if (!e || this.modo !== 'taller') {
+      this.dibujoGizmo = null;
+      this.capaGizmo?.pintar(null);
+      this.tiempoGizmoMs = performance.now() - t0;
+      return;
+    }
+    // Detrás de la cámara no se dibuja.
+    const ndc = new Vector3(...e.pivote.posicion).project(this.camaraTaller);
+    if (ndc.z > 1 || ndc.z < -1) {
+      this.dibujoGizmo = null;
+      this.capaGizmo?.pintar(null);
+      this.tiempoGizmoMs = performance.now() - t0;
+      return;
+    }
+    const centro = this.aPantalla(e.pivote.posicion);
+    const libre = this.marcoLibre();
+    const radio = radioGizmoPx(this.punteroTactil, centro, libre, this.radiosGizmo);
+    this.dibujoGizmo = disponerGizmo(e, this.ejesEnPantalla(e.pivote.posicion, e.pivote.orientacionGrados), centro, radio, libre);
+    this.capaGizmo?.pintar(this.dibujoGizmo);
+    this.tiempoGizmoMs = performance.now() - t0;
+  }
+
   // ——— Manejo ———
 
   /** Pasa al modo manejo: una malla por pieza, colgada del grupo de su cuerpo físico. */
@@ -1457,6 +1548,7 @@ export class Escena {
       this.orbita.update();
     }
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
+    this.dibujarGizmo();
     this.tiempoCuadroMs = performance.now() - t0;
   }
 
