@@ -4,6 +4,7 @@ import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEn
 import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
+import { BOTONES_TALLER_F9, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -116,6 +117,23 @@ const TALLER_CTRL: Record<string, BotonEntrada> = { KeyC: 'copiar', KeyV: 'pegar
 export interface Modificadores {
   ctrl: boolean;
   shift: boolean;
+  /** F9 (BL-T9-GIZMO): Alt (Opción en Mac), para estirar con Alt + flechas. Opcional: quien no lo pasa, lo tiene suelto. */
+  alt?: boolean;
+}
+
+/**
+ * F9 (`TECLAS_TALLER_F9` de `src/contratos/seleccion.ts`): de «Alt+Shift+ArrowUp» al botón. La clave se arma siempre en el orden Alt, Shift y el `code`.
+ * Las flechas y Tab son del gizmo solo con algo elegido; sin nada elegido, las flechas siguen siendo la cámara y Tab es del navegador.
+ */
+const TALLER_F9 = new Map<string, BotonTallerF9>();
+for (const [boton, teclas] of Object.entries(TECLAS_TALLER_F9) as [BotonTallerF9, readonly string[]][]) for (const t of teclas) TALLER_F9.set(t, boton);
+/** Los botones del gizmo que repiten con la repetición del teclado (mantener → → mueve un paso por repetición). */
+const REPITEN_F9 = new Set<BotonEntrada>(BOTONES_TALLER_F9.filter((b) => b.startsWith('gizmo')));
+const SOLO_CON_SELECCION = (b: BotonTallerF9) => b !== 'subirNivel' && b !== 'rotarInverso';
+
+/** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
+export function claveDeTecla(codigo: string, mod: Modificadores): string {
+  return `${mod.alt ? 'Alt+' : ''}${mod.shift ? 'Shift+' : ''}${codigo}`;
 }
 
 export class EstadoEntrada {
@@ -130,13 +148,62 @@ export class EstadoEntrada {
   private ejeTactil: Partial<Record<EjeEntrada, number>> = {};
   private previos = botonesSueltos();
   private fuente: FuenteEntrada = 'ninguna';
+  /** F9: hay algo elegido en el taller (lo avisa quien tiene la selección): las flechas y Tab pasan al gizmo. */
+  private seleccion = false;
   /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
   alPulsarBoton: ((b: BotonEntrada, fuente: FuenteEntrada) => void) | null = (b, fuente) => {
     if (b === 'camaraSiguiente' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_SIGUIENTE, { detail: { fuente } }));
   };
 
-  /** Devuelve true si la tecla tiene uso en el perfil actual (para evitar el desplazamiento de la página). */
-  procesarTecla(codigo: string, bajando: boolean, mod: Modificadores = { ctrl: false, shift: false }): boolean {
+  /**
+   * F9: con algo elegido, las flechas mueven lo elegido (y Tab recorre las asas); sin nada, las flechas mueven la cámara (`Gizmo.md` § Teclado).
+   * Al cambiar, se sueltan las flechas que estaban apretadas: una flecha no queda moviendo la cámara después de elegir.
+   */
+  fijarHaySeleccion(si: boolean): void {
+    if (si === this.seleccion) return;
+    this.seleccion = si;
+    for (const c of [...this.teclas.keys()]) if (c.startsWith('Arrow') || c === 'Tab') this.teclas.delete(c);
+  }
+
+  get haySeleccion(): boolean {
+    return this.seleccion;
+  }
+
+  /** F9: el botón del taller unificado de una tecla con sus modificadores en el perfil de ahora, o null si la tecla sigue su tabla de siempre. */
+  botonTallerF9(codigo: string, mod: Modificadores): BotonTallerF9 | null {
+    if (mod.ctrl) return null;
+    const b = TALLER_F9.get(claveDeTecla(codigo, mod));
+    if (!b) return null;
+    // Esc suelta un nivel en todos lados: el taller, el modo «Vía» y la prueba (vuelve al taller).
+    if (b === 'subirNivel') return b;
+    if (this.perfil.modo !== 'taller' || this.modoVia) return null;
+    if (SOLO_CON_SELECCION(b) && !this.seleccion) return null;
+    return b;
+  }
+
+  /**
+   * Devuelve true si la tecla tiene uso en el perfil actual (para evitar el desplazamiento de la página). `repetida`: la repetición del teclado de una tecla
+   * mantenida; los botones del gizmo cuentan una pulsación por repetición, los demás siguen mantenidos.
+   */
+  procesarTecla(codigo: string, bajando: boolean, mod: Modificadores = { ctrl: false, shift: false }, repetida = false): boolean {
+    if (!bajando && this.teclas.has(codigo) && !(this.perfil.modo === 'manejo' ? MANEJO : this.modoVia ? VIA : TALLER)[codigo]) {
+      // Una tecla del gizmo (Tab, Esc) que no está en la tabla de siempre: se suelta aquí.
+      this.teclas.delete(codigo);
+      return true;
+    }
+    if (bajando) {
+      const f9 = this.botonTallerF9(codigo, mod);
+      if (f9) {
+        this.fuente = 'teclado';
+        if (repetida) {
+          if (REPITEN_F9.has(f9)) this.botonesUnaVez.add(f9);
+          return true;
+        }
+        this.teclas.set(codigo, { boton: f9 });
+        this.retenidos.add(f9);
+        return true;
+      }
+    }
     if (bajando && mod.ctrl && this.perfil.modo === 'taller') {
       if (codigo === 'KeyZ') {
         this.botonesUnaVez.add(mod.shift ? 'rehacer' : 'deshacer');
@@ -239,13 +306,19 @@ export class EstadoEntrada {
 /** Ata el teclado y la pérdida de foco del navegador al estado. Devuelve la función para soltar. */
 export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => void {
   const esCampo = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+  // F9: Tab es del gizmo solo si el foco no está en un control de la interfaz (en un botón, Tab sigue recorriendo la página).
+  const focoLibre = (t: EventTarget | null) => !(t instanceof HTMLElement) || t === document.body || t === document.documentElement || t.tagName === 'CANVAS';
   const abajo = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;
+    if (e.code === 'Tab' && !focoLibre(e.target)) return;
+    // Esc que ya usó un diálogo (lo cerró con preventDefault) no sube otro nivel.
+    if (e.code === 'Escape' && e.defaultPrevented) return;
+    const mod: Modificadores = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
     if (e.repeat && !(e.ctrlKey || e.metaKey)) {
-      if (estado.procesarTecla(e.code, true)) e.preventDefault();
+      if (estado.procesarTecla(e.code, true, mod, true)) e.preventDefault();
       return;
     }
-    if (estado.procesarTecla(e.code, true, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })) e.preventDefault();
+    if (estado.procesarTecla(e.code, true, mod)) e.preventDefault();
   };
   const arriba = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;
@@ -263,6 +336,159 @@ export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => v
     ventana.removeEventListener('keydown', abajo);
     ventana.removeEventListener('keyup', arriba);
     ventana.removeEventListener('blur', soltar);
+    document.removeEventListener('visibilitychange', visibilidad);
+  };
+}
+
+// — F9 (BL-T9-GIZMO, `Gizmo.md` § Dedo y cámara): el arrastre de las asas del gizmo, sin pelearse con la cámara —
+
+/** Por qué se cortó un arrastre del gizmo: el dedo salió del marco, la pestaña perdió el foco, el navegador canceló el puntero o se pidió soltar (Esc). */
+export type MotivoCancelarGizmo = 'fuera' | 'foco' | 'puntero' | 'subirNivel';
+
+/** Lo que el gesto avisa a quien transforma (el editor). Las coordenadas son las del cliente (`clientX`), y `dx`/`dy` el recorrido desde que bajó, en px. */
+export type EventoGestoGizmo =
+  | { tipo: 'empezar'; asa: IdAsa; x: number; y: number; fuente: FuenteEntrada }
+  | { tipo: 'mover'; asa: IdAsa; x: number; y: number; dx: number; dy: number }
+  | { tipo: 'soltar'; asa: IdAsa; x: number; y: number; dx: number; dy: number }
+  | { tipo: 'toque'; asa: IdAsa; x: number; y: number }
+  | { tipo: 'cancelar'; asa: IdAsa; motivo: MotivoCancelarGizmo };
+
+/** Un toque corto: menos de `TOQUE_CORTO_PX` de recorrido y menos de `TOQUE_CORTO_MS` (`Gizmo.md`; sin medir en el iPad). */
+export function esToqueCorto(recorridoPx: number, duracionMs: number): boolean {
+  return recorridoPx < TOQUE_CORTO_PX && duracionMs < TOQUE_CORTO_MS;
+}
+
+/**
+ * El gesto sobre las asas, puro (se prueba en Node). Un puntero que baja sobre un asa (`asaEn`, de la escena) es del gizmo: gana a la cámara hasta soltar.
+ * Uno que baja fuera de las asas no es del gizmo (devuelve false) y sigue a la órbita y a elegir, como hoy. Mientras dura un arrastre, los demás punteros
+ * se tragan (no orbitan a medias). El arrastre empieza al pasar `TOQUE_CORTO_PX`; si se suelta antes y en menos de `TOQUE_CORTO_MS`, es un toque.
+ */
+export class GestoGizmo {
+  private actual: { id: number; asa: IdAsa; x0: number; y0: number; t0: number; arrastrando: boolean } | null = null;
+
+  constructor(
+    private readonly asaEn: (x: number, y: number) => IdAsa | null,
+    private readonly avisar: (e: EventoGestoGizmo) => void,
+    private readonly ahora: () => number = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+  ) {}
+
+  /** El asa que se agarra ahora, o null. */
+  get asaActiva(): IdAsa | null {
+    return this.actual?.asa ?? null;
+  }
+
+  get arrastrando(): boolean {
+    return this.actual?.arrastrando ?? false;
+  }
+
+  /** Un puntero que baja. true: lo toma el gizmo (no debe llegar a la cámara ni al taller). Solo el botón principal (izquierdo o el dedo). */
+  bajar(id: number, x: number, y: number, boton = 0, fuente: FuenteEntrada = 'raton'): boolean {
+    if (this.actual) return true;
+    if (boton !== 0) return false;
+    const asa = this.asaEn(x, y);
+    if (!asa) return false;
+    this.actual = { id, asa, x0: x, y0: y, t0: this.ahora(), arrastrando: false };
+    this.avisar({ tipo: 'empezar', asa, x, y, fuente });
+    return true;
+  }
+
+  /** Un puntero que se mueve. `dentro`: si sigue dentro del marco del lienzo; si sale, el arrastre se cancela. true si era del gizmo. */
+  mover(id: number, x: number, y: number, dentro = true): boolean {
+    const a = this.actual;
+    if (!a) return false;
+    if (id !== a.id) return true;
+    if (!dentro) {
+      this.cancelar('fuera');
+      return true;
+    }
+    const dx = x - a.x0;
+    const dy = y - a.y0;
+    if (!a.arrastrando && Math.hypot(dx, dy) >= TOQUE_CORTO_PX) a.arrastrando = true;
+    if (a.arrastrando) this.avisar({ tipo: 'mover', asa: a.asa, x, y, dx, dy });
+    return true;
+  }
+
+  /** Un puntero que sube: suelta el arrastre (se aplica) o, si fue corto, avisa un toque. true si era del gizmo. */
+  subir(id: number, x: number, y: number): boolean {
+    const a = this.actual;
+    if (!a) return false;
+    if (id !== a.id) return true;
+    this.actual = null;
+    const dx = x - a.x0;
+    const dy = y - a.y0;
+    if (!a.arrastrando && esToqueCorto(Math.hypot(dx, dy), this.ahora() - a.t0)) this.avisar({ tipo: 'toque', asa: a.asa, x, y });
+    else this.avisar({ tipo: 'soltar', asa: a.asa, x, y, dx, dy });
+    return true;
+  }
+
+  /** Corta el arrastre: lo elegido vuelve a donde estaba (lo hace el editor al oír `cancelar`). Sin arrastre no hace nada. */
+  cancelar(motivo: MotivoCancelarGizmo): void {
+    const a = this.actual;
+    if (!a) return;
+    this.actual = null;
+    this.avisar({ tipo: 'cancelar', asa: a.asa, motivo });
+  }
+}
+
+/**
+ * Ata el gesto del gizmo al navegador. Escucha en la fase de captura de la ventana, antes que la órbita (`OrbitControls`) y que el taller: un puntero
+ * que baja sobre un asa se para ahí (`stopPropagation`), así la cámara no gira mientras se arrastra. Si el dedo sale del lienzo, el puntero se cancela
+ * o la pestaña pierde el foco (o se oculta), el arrastre se cancela. Devuelve la función que suelta.
+ */
+export function conectarGestoGizmo(gesto: GestoGizmo, lienzo: HTMLElement, ventana: Window): () => void {
+  const fuenteDe = (e: PointerEvent): FuenteEntrada => (e.pointerType === 'mouse' ? 'raton' : 'toque');
+  const dentro = (e: PointerEvent) => {
+    const r = lienzo.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  };
+  const parar = (e: Event) => {
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  };
+  const abajo = (e: PointerEvent) => {
+    if (e.target !== lienzo && !gesto.asaActiva) return;
+    if (gesto.bajar(e.pointerId, e.clientX, e.clientY, e.button, fuenteDe(e))) {
+      parar(e);
+      if (gesto.asaActiva !== null && e.target === lienzo) {
+        try {
+          lienzo.setPointerCapture(e.pointerId);
+        } catch {
+          /* sin captura: el arrastre sigue por la ventana */
+        }
+      }
+    }
+  };
+  const mueve = (e: PointerEvent) => {
+    if (gesto.mover(e.pointerId, e.clientX, e.clientY, dentro(e))) parar(e);
+  };
+  const arriba = (e: PointerEvent) => {
+    if (gesto.subir(e.pointerId, e.clientX, e.clientY)) parar(e);
+  };
+  const cancela = (e: PointerEvent) => {
+    if (gesto.asaActiva !== null) {
+      gesto.cancelar('puntero');
+      parar(e);
+    }
+  };
+  const foco = () => gesto.cancelar('foco');
+  const visibilidad = () => {
+    if (document.visibilityState !== 'visible') gesto.cancelar('foco');
+  };
+  const op = { capture: true } as const;
+  ventana.addEventListener('pointerdown', abajo, op);
+  ventana.addEventListener('pointermove', mueve, op);
+  ventana.addEventListener('pointerup', arriba, op);
+  ventana.addEventListener('pointercancel', cancela, op);
+  ventana.addEventListener('blur', foco);
+  document.addEventListener('visibilitychange', visibilidad);
+  return () => {
+    gesto.cancelar('foco');
+    ventana.removeEventListener('pointerdown', abajo, op);
+    ventana.removeEventListener('pointermove', mueve, op);
+    ventana.removeEventListener('pointerup', arriba, op);
+    ventana.removeEventListener('pointercancel', cancela, op);
+    ventana.removeEventListener('blur', foco);
     document.removeEventListener('visibilitychange', visibilidad);
   };
 }
