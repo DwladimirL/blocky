@@ -133,8 +133,11 @@ describe('taller F9 · gizmo', () => {
     expect(pieza(t.modelo, b).posicion[0]).toBeCloseTo(0.75, 6);
     t.gizmo.pulsar('gizmoArriba');
     expect(pieza(t.modelo, b).posicion[1]).toBeCloseTo(0.75, 6);
-    t.gizmo.pulsar('gizmoEstirarAlto');
+    // Alt + ↑: estira hacia arriba (la cara de arriba se mueve, la de abajo queda).
+    const abajo = pieza(t.modelo, b).posicion[1] - 0.25;
+    expect(t.gizmo.pulsar('gizmoEstirarAlto')).toEqual({ ok: true, aviso: 'Alto en Y: 0,5 → 1 m' });
     expect(pieza(t.modelo, b).parametros!.escala[1]).toBe(2);
+    expect(pieza(t.modelo, b).posicion[1] - 0.5).toBeCloseTo(abajo, 6);
     t.gizmo.pulsar('rotarX');
     expect(pieza(t.modelo, b).rotacion[0]).toBe(15);
     t.gizmo.pulsar('rotarInverso');

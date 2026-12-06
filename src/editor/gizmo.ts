@@ -453,8 +453,14 @@ export class EditorGizmo {
     const t = ejes ? ejesDeTeclado(ejes) : EJES_TECLADO_POR_DEFECTO;
     const dir = t[m.direccion];
     if (m.modo === 'estirar') {
+      // Alt + flechas (`Gizmo.md`): → y ↑ estiran, ← y ↓ encogen; se mueve la cara del lado derecho, de arriba o del fondo de la pantalla.
       const id: IdAsa = dir.eje === 'x' ? 'cuboX' : dir.eje === 'y' ? 'cuboY' : 'cuboZ';
-      return this.paso(id, m.signo);
+      if (!e.asas.includes(id)) return { ok: false, motivo: this.motivoSinEstirar() ?? 'Lo elegido no se estira.' };
+      if (this.arr) this.cancelar();
+      const r = transformar(this.modelo.grafo, this.def, this.sel.seleccion, { modo: 'estirar', eje: dir.eje, cara: dir.signo, deltaM: m.signo * e.pasoM });
+      if (!r.ok) return { ok: false, motivo: r.motivo ?? 'No se puede estirar.' };
+      this.modelo.aplicarCambio(r.grafo);
+      return { ok: true, aviso: lecturaDe(asaPorId(id), e.objetivo, m.signo * e.pasoM, r.medida ? { medida: r.medida } : {}) };
     }
     if (e.objetivo === 'punto' && dir.eje !== 'y' && !e.asas.includes(dir.eje === 'x' ? 'flechaX' : 'flechaZ')) return null;
     const id: IdAsa = dir.eje === 'x' ? 'flechaX' : dir.eje === 'y' ? 'flechaY' : 'flechaZ';
