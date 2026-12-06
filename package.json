@@ -29,7 +29,8 @@
     "encaje": "node tests/e2e/encaje.cjs",
     "simetria": "node tests/e2e/simetria.cjs",
     "tecnico": "node tests/e2e/tecnico.cjs",
-    "cierre-t10-t5": "node tests/e2e/cierre-t10-t5.cjs"
+    "cierre-t10-t5": "node tests/e2e/cierre-t10-t5.cjs",
+    "seleccion-amplia": "node tests/e2e/seleccion-amplia.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

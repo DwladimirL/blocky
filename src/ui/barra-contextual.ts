@@ -39,6 +39,15 @@ export interface DetallePasoMover {
   m: number;
 }
 
+/**
+ * F10 (BL-T10-SELECCION ∥ BL-T10-MISPIEZAS, puente fijado por el central): «Guardar como pieza» avisa con los uids de lo elegido; «Mis piezas» lo oye,
+ * pide el nombre y guarda. Ninguno de los dos importa código del otro.
+ */
+export const EVENTO_GUARDAR_COMO_PIEZA = 'bl:guardar-como-pieza';
+export interface DetalleGuardarComoPieza {
+  piezas: Uid[];
+}
+
 /** Tocar una acción de la barra o del menú «Más»: `detail.id` es el `IdAccionSeleccion` a aplicar. Una acción apagada no se emite. */
 export const EVENTO_ACCION_SELECCION = 'bl:accion-seleccion';
 export interface DetalleAccionSeleccion {
@@ -116,7 +125,17 @@ export function accionDeDato(dato: string): IdAccionSeleccion {
 }
 
 /** La tecla que hace lo mismo, para el `title` del botón (la pista). Solo las que ya existen en `src/entrada/`. */
-const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', duplicarVolteado: 'Ctrl+Mayús+D' };
+const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', duplicarVolteado: 'Ctrl+Mayús+D', elegirTodo: 'Ctrl+A', elegirCaja: 'B o Mayús + arrastrar' };
+
+/**
+ * BL-T10-SELECCION (`Seleccion.md` v3, «Barra corta»): en el teléfono (CV) y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más (salvo encendido)
+ * pasan a «Más»; Espejo y lo demás quedan. Pura.
+ */
+export function barraCorta(acciones: readonly AccionSeleccion[], corta: boolean): AccionSeleccion[] {
+  if (!corta) return [...acciones];
+  const aMas = (a: AccionSeleccion) => a.lugar === 'barra' && (a.id === 'copiar' || a.id === 'pegar' || a.id === 'duplicarVolteado' || (a.id === 'elegirMas' && !a.activa));
+  return acciones.map((a) => (aMas(a) ? { ...a, lugar: 'mas' as const } : a));
+}
 
 function pista(a: AccionSeleccion): string {
   const tecla = a.boton ? TECLA_DE_BOTON[a.boton] : undefined;
@@ -266,6 +285,8 @@ export interface DatosBarra {
   pasoGiroGrados?: number;
   /** Lo unido o varias: el paso de mover del grupo (0,01–10 m, BL-T10-PASOS) que marca el menú «Más». Sin él, 0,5 m. */
   pasoMoverM?: number;
+  /** F10 (S13): está elegido todo el vehículo (`data-todo` en la barra). */
+  todo?: boolean;
 }
 
 /** Los datos de la barra leídos del contrato (`accionesPara`, `nombreDeSeleccion`): la barra no pregunta nada al editor. */
@@ -378,8 +399,12 @@ export class BarraContextual {
     this.barra.dataset.tipo = tipo;
     this.caja.dataset.tipo = tipo;
     const menuAbierto = !this.menu.hidden;
-    // F10 (`Simetria.md`): en el teléfono (CV) «Volteado» pasa a «Más»; Espejo queda en la barra.
-    const acciones = document.body.dataset.clase === 'CV' ? datos.acciones.map((a) => (a.id === 'duplicarVolteado' && a.lugar === 'barra' ? { ...a, lugar: 'mas' as const } : a)) : datos.acciones;
+    // F10 (`Simetria.md`, `Seleccion.md` v3 «Barra corta»): en el teléfono (CV), y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más pasan a «Más».
+    const clase = document.body.dataset.clase;
+    const hojaAbierta = !!this.raiz.querySelector('.bl-hoja--herr:not([hidden]), .bl-tecnico:not([hidden])');
+    const acciones = barraCorta(datos.acciones, clase === 'CV' || (clase === 'M' && hojaAbierta));
+    if (datos.todo) this.caja.dataset.todo = '';
+    else delete this.caja.dataset.todo;
     this.barra.innerHTML = htmlBarraContextual(acciones);
     this.menu.innerHTML = htmlMenuMas(acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
     if (menuAbierto) this.abrirMenu(true);

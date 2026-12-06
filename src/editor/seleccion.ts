@@ -4,8 +4,8 @@
 // Sin DOM ni escena: se prueba en Node. Lo que vive fuera del editor (encuadrar la cámara, la biblioteca de ensambles, la candidata de pegar) se pide por oyentes.
 import { Box3, Vector3 } from 'three';
 import type { Uid } from '../contratos/comunes';
-import type { AccionSeleccion, ContextoAcciones, HerramientaTaller, IdAccionF10, IdAccionSeleccion, PestanaHerramienta, Seleccion } from '../contratos/seleccion';
-import { accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, NADA, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionValida } from '../contratos/seleccion';
+import type { AccionSeleccion, CajaSeleccion, ContextoAcciones, HerramientaTaller, IdAccionF10, IdAccionSeleccion, PestanaHerramienta, Seleccion } from '../contratos/seleccion';
+import { accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, NADA, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionPorCaja, seleccionTodo, seleccionValida } from '../contratos/seleccion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -14,7 +14,7 @@ import type { ModeloVehiculo } from '../vehiculo/modelo';
 import { comprobarNombrePieza } from '../vehiculo/nombres-pieza';
 import { desoldar, estaSoldada, soldar } from '../vehiculo/soldadura';
 import { grafoSin } from './candidata';
-import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
+import { copiarGrupo, copiarPieza, textoCopia, textoCopiaGrupo, type GrupoCopiado, type PiezaCopiada } from './copiar';
 import type { ModoVecinas } from './esculpir';
 import { quitarPunto, sumarPunto, aristasConCentro, esculpidoActual } from './esculpir';
 import { duplicarGrupo, escalarGrupo, FACTORES_ESCALA, grupoDe, unionesPorContacto } from './grupo';
@@ -34,6 +34,8 @@ export interface OyentesSeleccion {
   guardarEnsamble?(piezas: Uid[]): void;
   /** Pegar: la copia queda como candidata (fantasma) y se engancha a un punto de unión, como hoy (BL-VR-4). */
   pegar?(copia: PiezaCopiada): void;
+  /** F10 (BL-T10-SELECCION): pegar varias piezas: el fantasma del grupo sigue la superficie y un clic o un toque lo pone (`pegarGrupo` de `copiar.ts`). */
+  pegarGrupo?(copia: GrupoCopiado): void;
   /**
    * F10 (cierre de la tanda 5): lo que las acciones de F10 necesitan saber (`ContextoAcciones.f10`: cuáles existen, espejo y modo técnico encendidos, qué
    * cruza X = 0). Sin él, las acciones de F10 no salen.
@@ -47,7 +49,43 @@ export interface OyentesSeleccion {
  * Dónde va cada acción de F10 (BL-P8 `Simetria.md`): «⇋ Espejo» es el primer botón de la barra y «Volteado» va junto a Duplicar; las demás, en «Más».
  * Pura: recibe lo que da `accionesTallerPara` y lo devuelve en el orden de la barra.
  */
-export function ordenarAccionesF10(acciones: AccionSeleccion[]): AccionSeleccion[] {
+export function ordenarAccionesF10(acciones: AccionSeleccion[], op: { eligiendoMas?: boolean; f10?: boolean } = {}): AccionSeleccion[] {
+  // La barra de F10 (Copiar y Pegar a la vista) solo con el contexto de F10 que da el taller; sin él, la barra de F9 como estaba.
+  return op.f10 === false ? ordenarEspejo(acciones) : ordenarSeleccionAmplia(ordenarEspejo(acciones), op);
+}
+
+/**
+ * BL-T10-SELECCION (`Seleccion.md` v3): Copiar y Pegar van a la barra, antes de Duplicar (Pegar solo con algo copiado); Copiar vale para cualquier
+ * selección (varias, lo unido, todo), con el mismo motivo que Duplicar si no se puede. Con «Elegir más» encendido (S6), Por caja, Todo y Lo unido pasan
+ * a la barra junto a él. Elegir todo y Por caja llevan su tecla para la pista. Pura.
+ */
+export function ordenarSeleccionAmplia(acciones: AccionSeleccion[], op: { eligiendoMas?: boolean } = {}): AccionSeleccion[] {
+  const duplicar = acciones.find((a) => a.id === 'duplicar');
+  const r = acciones.map((a): AccionSeleccion => {
+    if (a.id === 'copiar' && duplicar) {
+      const { motivo: _m, ...resto } = a;
+      return { ...resto, lugar: 'barra', disponible: duplicar.disponible, ...(duplicar.motivo ? { motivo: duplicar.motivo } : {}) };
+    }
+    if (a.id === 'pegar' && duplicar && a.disponible) return { ...a, lugar: 'barra' };
+    if (a.id === 'elegirTodo' || a.id === 'elegirCaja') return { ...a, boton: a.id, ...(op.eligiendoMas ? { lugar: 'barra' as const } : {}) };
+    if (a.id === 'elegirLoUnido' && op.eligiendoMas) return { ...a, lugar: 'barra' };
+    return a;
+  });
+  // Copiar y Pegar justo antes de Duplicar; Por caja, Todo y Lo unido justo después de «Elegir más».
+  const mover = (ids: readonly string[], ancla: string, despues: boolean) => {
+    const sueltas = ids.map((id) => r.find((a) => a.id === id && a.lugar === 'barra')).filter((a): a is AccionSeleccion => !!a);
+    if (!sueltas.length || !r.some((a) => a.id === ancla)) return;
+    for (const a of sueltas) r.splice(r.indexOf(a), 1);
+    const i = r.findIndex((a) => a.id === ancla);
+    r.splice(despues ? i + 1 : i, 0, ...sueltas);
+  };
+  mover(['copiar', 'pegar'], 'duplicar', false);
+  if (op.eligiendoMas) mover(['elegirCaja', 'elegirTodo', 'elegirLoUnido'], 'elegirMas', true);
+  return r;
+}
+
+/** Espejo y Volteado (cierre de la tanda 5). */
+function ordenarEspejo(acciones: AccionSeleccion[]): AccionSeleccion[] {
   const enBarra = (a: AccionSeleccion) => a.id === 'espejo' || (a.id === 'duplicarVolteado' && acciones.some((x) => x.id === 'duplicar' && x.lugar === 'barra'));
   // Con su tecla (`TECLAS_F10`): M y Ctrl + Mayús + D, para la pista del botón.
   const r = acciones.map((a) => (a.id === 'espejo' || a.id === 'duplicarVolteado' ? { ...a, boton: a.id, ...(enBarra(a) ? { lugar: 'barra' as const } : {}) } : a));
@@ -101,6 +139,8 @@ export class EditorSeleccion {
   private pest: PestanaHerramienta | null = null;
   private mas = false;
   private copia: PiezaCopiada | null = null;
+  /** F10: el portapapeles con varias piezas (Copiar con varias, lo unido o todo elegido). Uno u otro: copiar una pieza lo vacía. */
+  private copiaGrupo: GrupoCopiado | null = null;
   /** Conectar · Unir: la base y el brazo, el tipo, el eje y el recorrido (la misma herramienta de BL-MEC). */
   readonly unir = new HerramientaUnir();
   /** Modelar · Puntos: qué hacen las vecinas y si el próximo toque en la superficie suma un punto. */
@@ -137,7 +177,17 @@ export class EditorSeleccion {
     return this.mas;
   }
   get hayCopia(): boolean {
-    return this.copia !== null;
+    return this.copia !== null || this.copiaGrupo !== null;
+  }
+  /** F10: lo copiado cuando son varias piezas (null si es una sola o nada). */
+  get portapapelesGrupo(): GrupoCopiado | null {
+    return this.copiaGrupo;
+  }
+  /** F10: ¿está elegido todo el vehículo (dos piezas o más, como «varias»: D-93)? La placa dice «Todo el vehículo» y la barra lleva `data-todo` (S13). */
+  get esTodo(): boolean {
+    const g = this.grafo;
+    const elegidas = new Set(this.piezas);
+    return this.s.tipo === 'varias' && g.piezas.length > 1 && g.piezas.every((p) => elegidas.has(p.uid));
   }
   get portapapeles(): PiezaCopiada | null {
     return this.copia;
@@ -330,12 +380,13 @@ export class EditorSeleccion {
   contexto(): ContextoAcciones {
     const g = this.grafo;
     const f10 = this.oyentes.contextoF10?.();
-    return { seTocan: (a, b) => seTocan(g, this.def, a, b), hayCopia: this.copia !== null, herramientaAbierta: this.herr, eligiendoMas: this.mas, ...(f10 ? { f10 } : {}) };
+    return { seTocan: (a, b) => seTocan(g, this.def, a, b), hayCopia: this.hayCopia, herramientaAbierta: this.herr, eligiendoMas: this.mas, ...(f10 ? { f10 } : {}) };
   }
 
   /** Las acciones de la barra contextual y de su menú «Más» para lo elegido (con las de F10 si el taller da su contexto). */
   acciones(): AccionSeleccion[] {
-    return ordenarAccionesF10(accionesTallerPara(this.s, this.grafo, this.def, this.contexto()));
+    const c = this.contexto();
+    return ordenarAccionesF10(accionesTallerPara(this.s, this.grafo, this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined });
   }
 
   /** F10: lo que se ofrece sin nada elegido (Espejo; Elegir todo y Por caja llegan en la tanda 6). */
@@ -345,6 +396,7 @@ export class EditorSeleccion {
 
   /** La línea de la placa (sin la masa, que suma la hoja de stats). */
   nombre(): string {
+    if (this.esTodo) return `Todo el vehículo · ${this.piezas.length} piezas`;
     return nombreDeSeleccion(this.s, this.grafo, this.def, { seTocan: (a, b) => seTocan(this.grafo, this.def, a, b) });
   }
 
@@ -391,11 +443,7 @@ export class EditorSeleccion {
       case 'copiar':
         return this.copiar();
       case 'pegar':
-        if (!this.copia) return no('No hay nada copiado: usa Copiar primero.');
-        if (!this.def(this.copia.tipo)) return no('La pieza copiada ya no está en el catálogo.');
-        if (!this.oyentes.pegar) return no('Pegar necesita la escena: no está disponible aquí.');
-        this.oyentes.pegar(this.copia);
-        return ok('Engancha la copia a un punto de unión.');
+        return this.pegarCopia();
       case 'elegirLoUnido':
         return this.elegirLoUnido();
       case 'encuadrar':
@@ -408,10 +456,11 @@ export class EditorSeleccion {
       case 'pasoMover':
         // Filas de pasos de «Más» (`Gizmo.md` G2): llevan un valor (factor, grados, metros); las aplica el taller con `escalar` o sus `ponerPaso*`.
         return ok();
+      case 'elegirTodo':
+        return this.elegirTodo();
       case 'espejo':
       case 'duplicarVolteado':
       case 'modoTecnico':
-      case 'elegirTodo':
       case 'elegirCaja':
       case 'guardarComoPieza':
         // F10: las hacen el taller y `src/main.ts` (estado de la sesión, escena, hoja técnica).
@@ -544,16 +593,66 @@ export class EditorSeleccion {
   }
 
   private copiar(): ResultadoAccion {
+    if (this.piezas.length > 1) return this.copiarVarias();
     const r = copiarPieza(this.grafo, this.def, this.piezas[0]);
     if (!r.ok) return no(`No se copió: ${r.motivo}.`);
     this.copia = r.copia;
+    this.copiaGrupo = null;
     this.avisar();
     return ok(`${textoCopia(r.copia)}. Pegar la engancha a un punto de unión.`);
   }
 
-  /** El portapapeles de Copiar y Pegar (lo escriben también Ctrl+C con el cursor encima y el taller). */
+  /** F10: copia todo lo elegido (varias, lo unido o todo el vehículo) con sus uniones de adentro. Ctrl + C con varias piezas llega aquí. */
+  copiarVarias(): ResultadoAccion {
+    const r = copiarGrupo(this.grafo, this.def, this.piezas);
+    if (!r.ok) return no(`No se copió: ${r.motivo}.`);
+    this.copiaGrupo = r.copia;
+    this.copia = null;
+    this.avisar();
+    return ok(`${textoCopiaGrupo(r.copia)}. Pegar (Ctrl + V) las pone donde toques.`);
+  }
+
+  /** Pegar lo copiado, haya algo elegido o no (Ctrl + V, la barra, el menú del vacío): una pieza como candidata (BL-VR-4), varias con `pegarGrupo`. */
+  pegarCopia(): ResultadoAccion {
+    if (this.copiaGrupo) {
+      const faltante = this.copiaGrupo.piezas.find((p) => !this.def(p.tipo));
+      if (faltante) return no('Una de las piezas copiadas ya no está en el catálogo.');
+      if (!this.oyentes.pegarGrupo) return no('Pegar necesita la escena: no está disponible aquí.');
+      this.oyentes.pegarGrupo(this.copiaGrupo);
+      return ok(`Pegar · ${this.copiaGrupo.piezas.length} piezas: toca dónde van.`);
+    }
+    if (!this.copia) return no('No hay nada copiado: usa Copiar primero.');
+    if (!this.def(this.copia.tipo)) return no('La pieza copiada ya no está en el catálogo.');
+    if (!this.oyentes.pegar) return no('Pegar necesita la escena: no está disponible aquí.');
+    this.oyentes.pegar(this.copia);
+    return ok('Engancha la copia a un punto de unión.');
+  }
+
+  /** F10 (D-93, S13): elige todas las piezas del vehículo (Ctrl + A, «Todo»). */
+  elegirTodo(): ResultadoAccion {
+    const g = this.grafo;
+    if (g.piezas.length === 0) return no('No hay piezas que elegir.');
+    this.elegir(seleccionTodo(g));
+    return ok(`Todo el vehículo · ${g.piezas.length} pieza${g.piezas.length > 1 ? 's' : ''}.`);
+  }
+
+  /**
+   * F10 (D-93, S12): elige lo que toca la caja (`seleccionPorCaja`). Con `sumar` (Mayús, o «Elegir más» encendido) lo suma a lo elegido.
+   * Una caja que no toca nada sin sumar suelta la selección, como tocar el vacío.
+   */
+  elegirPorCaja(caja: CajaSeleccion, sumar = false): ResultadoAccion {
+    const antes = this.piezas.length;
+    const s = seleccionPorCaja(caja, this.grafo, sumar || this.mas ? this.s : undefined);
+    this.elegir(s);
+    const n = piezasDe(s).length;
+    if (n === 0) return ok('La caja no tocó ninguna pieza.');
+    return ok(sumar || this.mas ? `Caja · ${n - antes > 0 ? `+${n - antes}` : 'ninguna nueva'} · ${n} elegidas.` : `Caja · ${n} pieza${n > 1 ? 's' : ''}.`);
+  }
+
+  /** El portapapeles de Copiar y Pegar (lo escriben también Ctrl+C con el cursor encima y el taller). Una pieza copiada vacía la copia de varias. */
   ponerCopia(c: PiezaCopiada | null): void {
     this.copia = c;
+    if (c) this.copiaGrupo = null;
   }
 
   /** Copia una pieza sin elegirla (Ctrl+C con el cursor encima). */
@@ -561,6 +660,7 @@ export class EditorSeleccion {
     const r = copiarPieza(this.grafo, this.def, uid);
     if (!r.ok) return no(`No se copió: ${r.motivo}.`);
     this.copia = r.copia;
+    this.copiaGrupo = null;
     this.avisar();
     return ok(`${textoCopia(r.copia)}.`);
   }
