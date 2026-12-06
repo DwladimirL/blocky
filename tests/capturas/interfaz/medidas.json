@@ -1,0 +1,3152 @@
+{
+ "filas": [
+  {
+   "tamano": "iphone-v",
+   "modoNav": "app",
+   "estado": "taller-vacio",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 124,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.7914691943127962,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.7914691943127962
+   },
+   "libreDom": 0.6954976303317536,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-app-01-taller-vacio.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "app",
+   "estado": "planos",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "50 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 99,
+    "abajo": 158,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.6954976303317536,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.6954976303317536
+   },
+   "libreDom": 0.6954976303317536,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-app-02-planos.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "app",
+   "estado": "taller-normal",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "45 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 99,
+    "abajo": 236,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.6030805687203792,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.6030805687203792
+   },
+   "libreDom": 0.6030805687203792,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-app-03-taller-normal.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "app",
+   "estado": "taller-colocar",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "51 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 99,
+    "abajo": 276,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.5556872037914692,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.5556872037914692
+   },
+   "libreDom": 0.7665876777251185,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-app-04-taller-colocar.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "app",
+   "estado": "taller-forma",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "56 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 99,
+    "abajo": 272,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.5604265402843602,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.5604265402843602
+   },
+   "libreDom": 0.560000740521327,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-app-05-taller-forma.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "app",
+   "estado": "manejo-normal",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "61 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 98,
+    "t": 364,
+    "r": 293,
+    "b": 481
+   },
+   "textoCortado": [],
+   "captura": "iphone-v-app-07-manejo-normal.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "safari",
+   "estado": "taller-vacio",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 124,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.750354609929078,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.750354609929078
+   },
+   "libreDom": 0.750354609929078,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-safari-01-taller-vacio.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "safari",
+   "estado": "planos",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "54 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 124,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.750354609929078,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.750354609929078
+   },
+   "libreDom": 0.750354609929078,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-safari-02-planos.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "safari",
+   "estado": "taller-normal",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "48 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 202,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.6397163120567376,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.6397163120567376
+   },
+   "libreDom": 0.6397163120567376,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-safari-03-taller-normal.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "safari",
+   "estado": "taller-colocar",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "45 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 255,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.5645390070921986,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.5645390070921986
+   },
+   "libreDom": 0.8354609929078014,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-safari-04-taller-colocar.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "safari",
+   "estado": "taller-forma",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "54 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 258,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.5602836879432624,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.5602836879432624
+   },
+   "libreDom": 0.5600177304964539,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-safari-05-taller-forma.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "safari",
+   "estado": "manejo-normal",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "54 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 98,
+    "t": 294,
+    "r": 293,
+    "b": 411
+   },
+   "textoCortado": [],
+   "captura": "iphone-v-safari-07-manejo-normal.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "app",
+   "estado": "banco-actuador",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "53 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 98,
+    "t": 364,
+    "r": 293,
+    "b": 481
+   },
+   "textoCortado": [],
+   "captura": "iphone-v-app-puerta-01-banco.png"
+  },
+  {
+   "tamano": "iphone-v",
+   "modoNav": "app",
+   "estado": "taller-falta-fuerza",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "55 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 99,
+    "abajo": 238,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.6007109004739336,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.6007109004739336
+   },
+   "libreDom": 0.6007109004739336,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-v-app-falta-fuerza.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "app",
+   "estado": "taller-vacio",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 124,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8111587982832618,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8111587982832618
+   },
+   "libreDom": 0.7113733905579399,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-app-01-taller-vacio.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "app",
+   "estado": "planos",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "53 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 111,
+    "abajo": 158,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.7113733905579399,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.7113733905579399
+   },
+   "libreDom": 0.7113733905579399,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-app-02-planos.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "app",
+   "estado": "taller-normal",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "45 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 111,
+    "abajo": 236,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.6276824034334764,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.6276824034334764
+   },
+   "libreDom": 0.6276824034334764,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-app-03-taller-normal.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "app",
+   "estado": "taller-colocar",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "41 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 111,
+    "abajo": 289,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.5708154506437768,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.5708154506437768
+   },
+   "libreDom": 0.7757510729613734,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-app-04-taller-colocar.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "app",
+   "estado": "taller-forma",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "50 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 111,
+    "abajo": 299,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.5600858369098712,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.5600858369098712
+   },
+   "libreDom": 0.5600020118025751,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-app-05-taller-forma.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "app",
+   "estado": "manejo-normal",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "54 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 108,
+    "t": 402,
+    "r": 323,
+    "b": 531
+   },
+   "textoCortado": [],
+   "captura": "iphone-grande-v-app-07-manejo-normal.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "safari",
+   "estado": "taller-vacio",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 124,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.7737789203084833,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.7737789203084833
+   },
+   "libreDom": 0.7737789203084833,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-safari-01-taller-vacio.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "safari",
+   "estado": "planos",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "54 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 124,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.7737789203084833,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.7737789203084833
+   },
+   "libreDom": 0.7737789203084833,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-safari-02-planos.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "safari",
+   "estado": "taller-normal",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "46 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 202,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.6735218508997429,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.6735218508997429
+   },
+   "libreDom": 0.6735218508997429,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-safari-03-taller-normal.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "safari",
+   "estado": "taller-colocar",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "45 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 255,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.6053984575835476,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.6053984575835476
+   },
+   "libreDom": 0.8508997429305912,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-safari-04-taller-colocar.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "safari",
+   "estado": "taller-forma",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "53 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 290,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.5604113110539846,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.5604113110539846
+   },
+   "libreDom": 0.5600096401028277,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-safari-05-taller-forma.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "safari",
+   "estado": "manejo-normal",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "54 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 108,
+    "t": 325,
+    "r": 323,
+    "b": 454
+   },
+   "textoCortado": [],
+   "captura": "iphone-grande-v-safari-07-manejo-normal.png"
+  },
+  {
+   "tamano": "iphone-grande-v",
+   "modoNav": "app",
+   "estado": "taller-falta-fuerza",
+   "clase": "CV",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "38 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 111,
+    "abajo": 238,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.6255364806866953,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.6255364806866953
+   },
+   "libreDom": 0.6255364806866953,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-v-app-falta-fuerza.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "app",
+   "estado": "taller-vacio",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 127,
+    "derecha": 335,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 0.45260663507109006,
+    "fraccionArea": 0.39225908372827806
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-app-01-taller-vacio.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "app",
+   "estado": "planos",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "49 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 127,
+    "derecha": 335,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 0.45260663507109006,
+    "fraccionArea": 0.39225908372827806
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-app-02-planos.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "app",
+   "estado": "taller-normal",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "50 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 127,
+    "derecha": 335,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 0.45260663507109006,
+    "fraccionArea": 0.39225908372827806
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-app-03-taller-normal.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "app",
+   "estado": "taller-colocar",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "47 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 127,
+    "derecha": 335,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 0.45260663507109006,
+    "fraccionArea": 0.39225908372827806
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-app-04-taller-colocar.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "app",
+   "estado": "taller-forma",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "55 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 127,
+    "derecha": 335,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 0.45260663507109006,
+    "fraccionArea": 0.39225908372827806
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-app-05-taller-forma.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "app",
+   "estado": "manejo-normal",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "55 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 175,
+    "derecha": 135,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.6327014218009479,
+    "fraccionArea": 0.6327014218009479
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 312,
+    "t": 117,
+    "r": 572,
+    "b": 273
+   },
+   "textoCortado": [],
+   "captura": "iphone-h-app-06-manejo-normal.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "safari",
+   "estado": "taller-vacio",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "25"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.821917808219178,
+    "fraccionAncho": 0.5545023696682464,
+    "fraccionArea": 0.4557553723300656
+   },
+   "libreDom": 0.821917808219178,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-safari-01-taller-vacio.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "safari",
+   "estado": "planos",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "25"
+   },
+   "fps": {
+    "texto": "53 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.821917808219178,
+    "fraccionAncho": 0.5545023696682464,
+    "fraccionArea": 0.4557553723300656
+   },
+   "libreDom": 0.821917808219178,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-safari-02-planos.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "safari",
+   "estado": "taller-normal",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "25"
+   },
+   "fps": {
+    "texto": "51 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.821917808219178,
+    "fraccionAncho": 0.5545023696682464,
+    "fraccionArea": 0.4557553723300656
+   },
+   "libreDom": 0.821917808219178,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-safari-03-taller-normal.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "safari",
+   "estado": "taller-colocar",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "25"
+   },
+   "fps": {
+    "texto": "56 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.821917808219178,
+    "fraccionAncho": 0.5545023696682464,
+    "fraccionArea": 0.4557553723300656
+   },
+   "libreDom": 0.821917808219178,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-safari-04-taller-colocar.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "safari",
+   "estado": "taller-forma",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "58 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.821917808219178,
+    "fraccionAncho": 0.5545023696682464,
+    "fraccionArea": 0.4557553723300656
+   },
+   "libreDom": 0.821917808219178,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-safari-05-taller-forma.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "safari",
+   "estado": "manejo-normal",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "54 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 144,
+    "derecha": 104,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.7061611374407583,
+    "fraccionArea": 0.7061611374407583
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 312,
+    "t": 68,
+    "r": 572,
+    "b": 224
+   },
+   "textoCortado": [],
+   "captura": "iphone-h-safari-06-manejo-normal.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "app",
+   "estado": "banco-actuador",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "58 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 175,
+    "derecha": 335,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.3957345971563981,
+    "fraccionArea": 0.3957345971563981
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 259,
+    "t": 145,
+    "r": 426,
+    "b": 245
+   },
+   "textoCortado": [],
+   "captura": "iphone-h-app-puerta-01-banco.png"
+  },
+  {
+   "tamano": "iphone-h",
+   "modoNav": "app",
+   "estado": "taller-falta-fuerza",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "45 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 127,
+    "derecha": 335,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 0.45260663507109006,
+    "fraccionArea": 0.39225908372827806
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-h-app-falta-fuerza.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "app",
+   "estado": "taller-vacio",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 139,
+    "derecha": 347,
+    "fraccionAlto": 0.8790697674418605,
+    "fraccionAncho": 0.47854077253218885,
+    "fraccionArea": 0.4206707256213195
+   },
+   "libreDom": 0.8790697674418605,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-app-01-taller-vacio.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "app",
+   "estado": "planos",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "50 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 139,
+    "derecha": 347,
+    "fraccionAlto": 0.8790697674418605,
+    "fraccionAncho": 0.47854077253218885,
+    "fraccionArea": 0.4206707256213195
+   },
+   "libreDom": 0.8790697674418605,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-app-02-planos.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "app",
+   "estado": "taller-normal",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "47 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 139,
+    "derecha": 347,
+    "fraccionAlto": 0.8790697674418605,
+    "fraccionAncho": 0.47854077253218885,
+    "fraccionArea": 0.4206707256213195
+   },
+   "libreDom": 0.8790697674418605,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-app-03-taller-normal.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "app",
+   "estado": "taller-colocar",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "48 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 139,
+    "derecha": 347,
+    "fraccionAlto": 0.8790697674418605,
+    "fraccionAncho": 0.47854077253218885,
+    "fraccionArea": 0.4206707256213195
+   },
+   "libreDom": 0.8790697674418605,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-app-04-taller-colocar.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "app",
+   "estado": "taller-forma",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "56 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 139,
+    "derecha": 347,
+    "fraccionAlto": 0.8790697674418605,
+    "fraccionAncho": 0.47854077253218885,
+    "fraccionArea": 0.4206707256213195
+   },
+   "libreDom": 0.8790697674418605,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-app-05-taller-forma.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "app",
+   "estado": "manejo-normal",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "61 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 187,
+    "derecha": 147,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.6416309012875536,
+    "fraccionArea": 0.6416309012875536
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 356,
+    "t": 137,
+    "r": 616,
+    "b": 293
+   },
+   "textoCortado": [],
+   "captura": "iphone-grande-h-app-06-manejo-normal.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "safari",
+   "estado": "taller-vacio",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.8385093167701864,
+    "fraccionAncho": 0.5965665236051502,
+    "fraccionArea": 0.5002265881161198
+   },
+   "libreDom": 0.8385093167701864,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-safari-01-taller-vacio.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "safari",
+   "estado": "planos",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "50 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.8385093167701864,
+    "fraccionAncho": 0.5965665236051502,
+    "fraccionArea": 0.5002265881161198
+   },
+   "libreDom": 0.8385093167701864,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-safari-02-planos.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "safari",
+   "estado": "taller-normal",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "49 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.8385093167701864,
+    "fraccionAncho": 0.5965665236051502,
+    "fraccionArea": 0.5002265881161198
+   },
+   "libreDom": 0.8385093167701864,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-safari-03-taller-normal.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "safari",
+   "estado": "taller-colocar",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "24"
+   },
+   "fps": {
+    "texto": "50 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.8385093167701864,
+    "fraccionAncho": 0.5965665236051502,
+    "fraccionArea": 0.5002265881161198
+   },
+   "libreDom": 0.8385093167701864,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-safari-04-taller-colocar.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "safari",
+   "estado": "taller-forma",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "58 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 80,
+    "derecha": 296,
+    "fraccionAlto": 0.8385093167701864,
+    "fraccionAncho": 0.5965665236051502,
+    "fraccionArea": 0.5002265881161198
+   },
+   "libreDom": 0.8385093167701864,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-safari-05-taller-forma.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "safari",
+   "estado": "manejo-normal",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "54 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 144,
+    "derecha": 104,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.7339055793991416,
+    "fraccionArea": 0.7339055793991416
+   },
+   "libreDom": 1,
+   "vehiculo": {
+    "l": 356,
+    "t": 83,
+    "r": 616,
+    "b": 239
+   },
+   "textoCortado": [],
+   "captura": "iphone-grande-h-safari-06-manejo-normal.png"
+  },
+  {
+   "tamano": "iphone-grande-h",
+   "modoNav": "app",
+   "estado": "taller-falta-fuerza",
+   "clase": "CH",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "23"
+   },
+   "fps": {
+    "texto": "61 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 52,
+    "abajo": 0,
+    "izquierda": 139,
+    "derecha": 347,
+    "fraccionAlto": 0.8790697674418605,
+    "fraccionAncho": 0.47854077253218885,
+    "fraccionArea": 0.4206707256213195
+   },
+   "libreDom": 0.8790697674418605,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "iphone-grande-h-app-falta-fuerza.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "app",
+   "estado": "taller-vacio",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8666666666666667
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-app-01-taller-vacio.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "app",
+   "estado": "planos",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "40 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8666666666666667
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-app-02-planos.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "app",
+   "estado": "taller-normal",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "33 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8666666666666667
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-app-03-taller-normal.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "app",
+   "estado": "taller-colocar",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "23 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8666666666666667
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-app-04-taller-colocar.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "app",
+   "estado": "taller-forma",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "27 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8666666666666667,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8666666666666667
+   },
+   "libreDom": 0.8666666666666667,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-app-05-taller-forma.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "app",
+   "estado": "manejo-normal",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "34 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 0.9444444444444444,
+   "vehiculo": {
+    "l": 275,
+    "t": 462,
+    "r": 535,
+    "b": 618
+   },
+   "textoCortado": [],
+   "captura": "ipad-v-app-06-manejo-normal.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "safari",
+   "estado": "taller-vacio",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8539553752535497,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8539553752535497
+   },
+   "libreDom": 0.8539553752535497,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-safari-01-taller-vacio.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "safari",
+   "estado": "planos",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "44 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8539553752535497,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8539553752535497
+   },
+   "libreDom": 0.8539553752535497,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-safari-02-planos.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "safari",
+   "estado": "taller-normal",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "34 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8539553752535497,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8539553752535497
+   },
+   "libreDom": 0.8539553752535497,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-safari-03-taller-normal.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "safari",
+   "estado": "taller-colocar",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "25 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8539553752535497,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8539553752535497
+   },
+   "libreDom": 0.8539553752535497,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-safari-04-taller-colocar.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "safari",
+   "estado": "taller-forma",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "20"
+   },
+   "fps": {
+    "texto": "29 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 60,
+    "abajo": 84,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 0.8539553752535497,
+    "fraccionAncho": 1,
+    "fraccionArea": 0.8539553752535497
+   },
+   "libreDom": 0.8539553752535497,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-v-safari-05-taller-forma.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "safari",
+   "estado": "manejo-normal",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "30 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 0.9391480730223124,
+   "vehiculo": {
+    "l": 275,
+    "t": 415,
+    "r": 535,
+    "b": 571
+   },
+   "textoCortado": [],
+   "captura": "ipad-v-safari-06-manejo-normal.png"
+  },
+  {
+   "tamano": "ipad-v",
+   "modoNav": "app",
+   "estado": "banco-actuador",
+   "clase": "M",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "24 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 0.9444444444444444,
+   "vehiculo": {
+    "l": 275,
+    "t": 462,
+    "r": 535,
+    "b": 618
+   },
+   "textoCortado": [],
+   "captura": "ipad-v-app-puerta-01-banco.png"
+  },
+  {
+   "tamano": "ipad-h",
+   "modoNav": "app",
+   "estado": "taller-vacio",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "14"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 212,
+    "derecha": 292,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.5333333333333333,
+    "fraccionArea": 0.5333333333333333
+   },
+   "libreDom": 0.9259259259259259,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-h-app-01-taller-vacio.png"
+  },
+  {
+   "tamano": "ipad-h",
+   "modoNav": "app",
+   "estado": "planos",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "14"
+   },
+   "fps": {
+    "texto": "37 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 212,
+    "derecha": 292,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.5333333333333333,
+    "fraccionArea": 0.5333333333333333
+   },
+   "libreDom": 0.9259259259259259,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-h-app-02-planos.png"
+  },
+  {
+   "tamano": "ipad-h",
+   "modoNav": "app",
+   "estado": "taller-normal",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "14"
+   },
+   "fps": {
+    "texto": "31 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 212,
+    "derecha": 292,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.5333333333333333,
+    "fraccionArea": 0.5333333333333333
+   },
+   "libreDom": 0.9259259259259259,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-h-app-03-taller-normal.png"
+  },
+  {
+   "tamano": "ipad-h",
+   "modoNav": "app",
+   "estado": "taller-colocar",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "14"
+   },
+   "fps": {
+    "texto": "21 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 212,
+    "derecha": 364,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.4666666666666667,
+    "fraccionArea": 0.4666666666666667
+   },
+   "libreDom": 0.9259259259259259,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-h-app-04-taller-colocar.png"
+  },
+  {
+   "tamano": "ipad-h",
+   "modoNav": "app",
+   "estado": "taller-forma",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "14"
+   },
+   "fps": {
+    "texto": "27 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 212,
+    "derecha": 364,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.4666666666666667,
+    "fraccionArea": 0.4666666666666667
+   },
+   "libreDom": 0.9259259259259259,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "ipad-h-app-05-taller-forma.png"
+  },
+  {
+   "tamano": "ipad-h",
+   "modoNav": "app",
+   "estado": "manejo-normal",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "40 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 0.9259259259259259,
+   "vehiculo": {
+    "l": 410,
+    "t": 327,
+    "r": 670,
+    "b": 483
+   },
+   "textoCortado": [],
+   "captura": "ipad-h-app-06-manejo-normal.png"
+  },
+  {
+   "tamano": "laptop",
+   "modoNav": "app",
+   "estado": "taller-vacio",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "15"
+   },
+   "fps": {
+    "texto": "1 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 244,
+    "derecha": 312,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.565625,
+    "fraccionArea": 0.565625
+   },
+   "libreDom": 0.925,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "laptop-app-01-taller-vacio.png"
+  },
+  {
+   "tamano": "laptop",
+   "modoNav": "app",
+   "estado": "planos",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [
+     "pieza-boceto (tapada por bl-modal)",
+     "pieza-bloque (tapada por bl-modal)",
+     "pieza-rueda (tapada por bl-modal)",
+     "pieza-motor-electrico (tapada por bl-modal)",
+     "pieza-bateria (tapada por bl-modal)",
+     "pieza-propulsor (tapada por bl-modal)",
+     "pieza-cono (tapada por bl-modal)",
+     "pieza-aleta (tapada por bl-modal)",
+     "pieza-tanque-combustible (tapada por bl-modal)",
+     "pieza-motor-cilindros (tapada por bl-modal)",
+     "pieza-eje-transmision (tapada por bl-modal)",
+     "pieza-caja-cambios (tapada por bl-modal)",
+     "pieza-bisagra-motor (tapada por bl-modal)",
+     "pieza-piston (tapada por bl-modal)",
+     "pieza-camara (tapada por bl-modal)",
+     "pieza-viga (tapada por bl-modal)",
+     "pieza-varilla (tapada por bl-modal)",
+     "pieza-engranaje-8 (tapada por bl-modal)",
+     "pieza-engranaje-16 (tapada por bl-modal)",
+     "pieza-engranaje-24 (tapada por bl-modal)",
+     "pieza-engranaje-40 (tapada por bl-modal)",
+     "pieza-polea (tapada por bl-modal)",
+     "pieza-cremallera (tapada por bl-modal)",
+     "pieza-leva (tapada por bl-modal)",
+     "pieza-escape (tapada por bl-modal)",
+     "pieza-cilindro-combustion (tapada por bl-modal)",
+     "pieza-rueda-tren (tapada por bl-modal)"
+    ],
+    "placa": "15"
+   },
+   "fps": {
+    "texto": "33 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 244,
+    "derecha": 312,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.565625,
+    "fraccionArea": 0.565625
+   },
+   "libreDom": 0.925,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "laptop-app-02-planos.png"
+  },
+  {
+   "tamano": "laptop",
+   "modoNav": "app",
+   "estado": "taller-normal",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "15"
+   },
+   "fps": {
+    "texto": "26 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 244,
+    "derecha": 312,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.565625,
+    "fraccionArea": 0.565625
+   },
+   "libreDom": 0.925,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "laptop-app-03-taller-normal.png"
+  },
+  {
+   "tamano": "laptop",
+   "modoNav": "app",
+   "estado": "taller-colocar",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "15"
+   },
+   "fps": {
+    "texto": "23 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 244,
+    "derecha": 364,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.525,
+    "fraccionArea": 0.525
+   },
+   "libreDom": 0.925,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "laptop-app-04-taller-colocar.png"
+  },
+  {
+   "tamano": "laptop",
+   "modoNav": "app",
+   "estado": "taller-forma",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "15"
+   },
+   "fps": {
+    "texto": "26 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 244,
+    "derecha": 364,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.525,
+    "fraccionArea": 0.525
+   },
+   "libreDom": 0.925,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "laptop-app-05-taller-forma.png"
+  },
+  {
+   "tamano": "laptop",
+   "modoNav": "app",
+   "estado": "manejo-normal",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "33 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 0.925,
+   "vehiculo": {
+    "l": 510,
+    "t": 322,
+    "r": 770,
+    "b": 478
+   },
+   "textoCortado": [],
+   "captura": "laptop-app-06-manejo-normal.png"
+  },
+  {
+   "tamano": "laptop",
+   "modoNav": "app",
+   "estado": "banco-actuador",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 0,
+    "noAlcanzan": []
+   },
+   "fps": {
+    "texto": "22 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 0,
+    "derecha": 0,
+    "fraccionAlto": 1,
+    "fraccionAncho": 1,
+    "fraccionArea": 1
+   },
+   "libreDom": 0.925,
+   "vehiculo": {
+    "l": 510,
+    "t": 322,
+    "r": 770,
+    "b": 478
+   },
+   "textoCortado": [],
+   "captura": "laptop-app-puerta-01-banco.png"
+  },
+  {
+   "tamano": "laptop",
+   "modoNav": "app",
+   "estado": "taller-falta-fuerza",
+   "clase": "A",
+   "tapados": [],
+   "toques": [],
+   "filas": [],
+   "desbordes": [],
+   "cruces": [],
+   "paleta": {
+    "total": 27,
+    "noAlcanzan": [],
+    "placa": "15"
+   },
+   "fps": {
+    "texto": "18 FPS",
+    "dentro": true,
+    "w": 64
+   },
+   "libre": {
+    "arriba": 0,
+    "abajo": 0,
+    "izquierda": 244,
+    "derecha": 312,
+    "fraccionAlto": 1,
+    "fraccionAncho": 0.565625,
+    "fraccionArea": 0.565625
+   },
+   "libreDom": 0.925,
+   "vehiculo": null,
+   "textoCortado": [],
+   "captura": "laptop-app-falta-fuerza.png"
+  }
+ ],
+ "errores": [],
+ "fallas": []
+}

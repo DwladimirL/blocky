@@ -51,6 +51,8 @@ export interface AccionesPanel {
   elegirPasoLibre(m: number): void;
   previsualizarForma(c: CambioForma): void;
   aplicarForma(c: CambioForma): void;
+  /** BL-T9-CIERRE: un aviso de la hoja (un valor escrito que se recortó al rango). */
+  avisar?(texto: string): void;
   cancelarPrevia(): void;
   soldar(): void;
   separar(): void;
@@ -90,6 +92,23 @@ export function cambioDeCampo(f: NonNullable<EstadoPanel['forma']>, campo: Campo
   const nueva: Vec3 = [...f.parametros.escala];
   nueva[i] = Math.round(recortar(v / base, f.rangos.escala) * 1000) / 1000;
   return { escala: nueva };
+}
+
+/**
+ * BL-T9-CIERRE: si lo escrito en un campo sale del rango y `cambioDeCampo` lo recorta, el aviso que lo dice («… recortado a …»); null si cabe.
+ * Regla de los paneles: un valor fuera de rango se recorta y se avisa, nunca en silencio.
+ */
+export function recorteDeCampo(f: NonNullable<EstadoPanel['forma']>, campo: CampoForma, texto: string): string | null {
+  const v = Number(String(texto).replace(',', '.'));
+  const c = cambioDeCampo(f, campo, texto);
+  if (!c || !Number.isFinite(v)) return null;
+  const coma = (x: number, d = 2) => String(Math.round(x * 10 ** d) / 10 ** d).replace('.', ',');
+  if (campo === 'ahusado') return Math.abs(c.ahusado! * 100 - v) > 1e-6 ? `Ahusado recortado a ${coma(c.ahusado! * 100, 0)} % (va de ${coma(f.rangos.ahusado[0] * 100, 0)} a ${coma(f.rangos.ahusado[1] * 100, 0)} %).` : null;
+  if (campo === 'densidadKgM3') return Math.abs(c.densidadKgM3! - v) > 1e-6 ? `Densidad recortada a ${coma(c.densidadKgM3!, 0)} kg/m³ (va de ${coma(f.rangos.densidadKgM3[0], 0)} a ${coma(f.rangos.densidadKgM3[1], 0)} kg/m³).` : null;
+  const i = EJE_DE[campo];
+  const base = f.medidas[i]! / f.parametros.escala[i]!;
+  const medida = c.escala![i]! * base;
+  return Math.abs(medida - v) > 0.0005 ? `Medida ${'XYZ'[i]} recortada a ${coma(medida, 3)} m (va de ${coma(base * f.rangos.escala[0], 3)} a ${coma(base * f.rangos.escala[1], 3)} m).` : null;
 }
 
 function campo(nombre: string, campoId: CampoForma, valor: string, unidad: string, que: string, min: number, max: number, paso: number): string {
@@ -223,8 +242,10 @@ export class PanelForma {
       if (!c) return;
       if (c.campo === 'material') return this.acciones.elegirMaterial?.(c.input.value);
       const cambio = this.estado?.forma ? cambioDeCampo(this.estado.forma, c.campo, c.input.value) : null;
+      const recorte = this.estado?.forma ? recorteDeCampo(this.estado.forma, c.campo, c.input.value) : null;
       if (cambio) this.acciones.aplicarForma(cambio);
       else this.acciones.cancelarPrevia();
+      if (recorte) this.acciones.avisar?.(recorte);
     });
     this.caja.addEventListener('keydown', (e) => {
       const c = this.campoDe(e.target);

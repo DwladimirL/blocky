@@ -94,6 +94,10 @@ body[data-clase="CV"][data-modo="via"] .bl-hojas:has(> .bl-hoja--via:not([hidden
 @media (max-width: 400px) {
   body[data-clase="CV"] .bl-barra { gap: var(--space-1); padding-left: max(var(--space-2), var(--sa-l)); padding-right: max(var(--space-2), var(--sa-r)); }
 }
+/* BL-T9-CIERRE (BL-F9-VIVO 10): en 390 px la barra seguía 1–5 px más ancha que la pantalla y cortaba «Probar ▶»: bajo 400 px va a 1 espacio de los bordes. */
+@media (max-width: 400px) {
+  body[data-clase="CV"] .bl-barra { padding-left: max(var(--space-1), var(--sa-l)); padding-right: max(var(--space-1), var(--sa-r)); }
+}
 
 /* BL-T8-CIERRE (BL-F8-VIVO 7): el «☷» del botón Vía (barra del taller y HUD) es lo único que lo nombra en el teléfono: va en `--ink-muted` (≥ 3:1 contra el botón,
    claro y oscuro), no en `--riel` (2,56:1). Pulsado toma el color del botón. Los íconos de la paleta llevan su nombre debajo y siguen en `--riel`. */

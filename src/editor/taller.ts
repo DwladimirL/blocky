@@ -354,6 +354,7 @@ export class Taller {
       },
       previsualizarForma: (c) => this.previsualizarForma(c),
       aplicarForma: (c) => this.aplicarForma(c),
+      avisar: (t) => this.oyentes.alAviso(t),
       cancelarPrevia: () => this.cancelarPrevia(),
       soldar: () => this.soldarSeleccion(),
       separar: () => this.separarSeleccion(),
