@@ -257,7 +257,7 @@ export class PantallaConvoy {
       if ((ev.target as HTMLElement).closest('[data-cerrar]')) this.abrir(null);
     });
     this.detalle.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') this.abrir(null);
+      if (ev.key === 'Escape') (ev.preventDefault(), this.abrir(null));
     });
     for (const el of [this.hoja, this.chips, this.detalle]) {
       // Enter y Espacio sobre un botón de estas hojas son de la hoja: no deben llegar al teclado del juego (Enter = «colocar», que cancela el clic del botón).

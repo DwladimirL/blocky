@@ -3,12 +3,16 @@
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { ResumenPlano } from '../contratos/planos';
 import type { Cifra, HojaStats } from '../contratos/stats';
-import type { Herramienta, VistaPrevia } from '../editor/taller';
+import type { PiezaEnMano, VistaPrevia } from '../editor/taller';
 import { htmlCifra, htmlMotivoComun, motivosComunes } from './cifras';
 import { clavesDelPanel } from './claves-panel';
 import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano';
 import { vigilarPaleta } from './paleta-mas';
-import { vigilarZonaLibre } from './zona-libre';
+import { EVENTO_ZONA_LIBRE, vigilarZonaLibre, type Reserva } from './zona-libre';
+import { BarraContextual, type DatosBarra } from './barra-contextual';
+import type { BotonEntrada } from '../contratos/entrada';
+import type { Uid } from '../contratos/comunes';
+import type { IdAccionSeleccion } from '../contratos/seleccion';
 import { ayudaDeResumen, resumenDeHoja } from './resumen-hoja';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_MODO_LOGICA, EVENTO_RESALTAR_PIEZAS, type DetalleCamaraActiva, type DetalleModoLogica, type DetalleResaltar } from '../vehiculo/mecanismos';
 import { MedidorFps } from '../rendimiento/medidor';
@@ -35,7 +39,8 @@ export function claveDeAviso(texto: string): string {
 }
 
 export interface AccionesInterfaz {
-  elegir(h: Herramienta): void;
+  /** La paleta toma una pieza para colocar (`boceto` abre la hoja de Boceto) o la suelta (null). */
+  tomarPieza(id: string | null): void;
   probar(): void;
   volver(): void;
   reiniciar(): void;
@@ -49,7 +54,22 @@ export interface AccionesInterfaz {
   exportarPlano(id: string): void;
   importarArchivo(archivo: File): void;
   borrarPlano(id: string): void;
+  /**
+   * F9: «◀ Taller» y las acciones abstractas que la interfaz dispara (hoy `subirNivel`). Sin ella, «◀ Taller» vuelve de la prueba con `volver()`.
+   * La engancha el cierre en `main.ts` con `entrada.pulsarUnaVez(b, fuente)`.
+   */
+  pulsar?(b: BotonEntrada): void;
+  /** F9: una acción de la barra contextual o de su menú «Más», por su id. También sale como `EVENTO_ACCION_SELECCION`. */
+  accionSeleccion?(id: IdAccionSeleccion): void;
+  /** F9: el nombre nuevo de una pieza, escrito en la placa (vacío = el del catálogo). También sale como `EVENTO_RENOMBRAR_PIEZA`. */
+  /** Devuelve false si el nombre no se guardó (repetido): la placa vuelve al nombre de antes. */
+  renombrar?(pieza: Uid, nombre: string): boolean | void;
+  /** F9: el ✕ de la placa (soltar la selección). También sale como `EVENTO_SOLTAR_SELECCION`. */
+  soltarSeleccion?(): void;
 }
+
+/** La pieza «Boceto» de la paleta (F9: Boceto deja de ser herramienta y es la primera pieza del catálogo; abre su hoja como hasta ahora). */
+export const ID_PIEZA_BOCETO = 'boceto';
 
 /** El ícono de cada categoría de la paleta. El tanque y la transmisión (ejes y cajas) llevan su ícono en forma de texto (`\uFE0E`): sin ella algunos sistemas lo pintan como emoji de color. */
 export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉' };
@@ -90,6 +110,13 @@ export class Interfaz {
   private queMueveFaltaFuerza = '';
   /** Los textos de los avisos de mecanismo que el HUD muestra ahora: un aviso emergente con el mismo texto no se repite (una sola vez). */
   private textosHud = new Set<string>();
+  /** F9: la barra contextual, su menú «Más», la placa y la pista sin nada elegido (`barra-contextual.ts`). */
+  readonly barraCtx: BarraContextual;
+  private readonly subir: HTMLButtonElement;
+  /** Lógica abierta (lo avisa su editor): «◀ Taller» a la vista y la barra contextual escondida. */
+  private logicaAbierta = false;
+  /** «◀ Taller» pedido desde afuera (el modo Vía, en el cierre). */
+  private subirPedido = false;
 
   constructor(
     readonly raiz: HTMLElement,
@@ -101,33 +128,25 @@ export class Interfaz {
       'beforeend',
       `
       <header class="bl-barra">
+        <button type="button" class="bl-boton bl-subir" data-accion="subirNivel" data-prueba="subir-nivel" hidden title="Volver al taller (Esc)">◀ Taller</button>
         <span class="bl-marca">Blocky</span>
         <span class="bl-modo" data-prueba="modo">Taller</span>
         <span class="bl-fps" data-prueba="fps" title="Cuadros por segundo. Sube en un equipo más rápido o con menos piezas; baja con más piezas y efectos.">— <span class="bl-fps__unidad">FPS</span></span>
         <span class="bl-separador"></span>
+        <button type="button" class="bl-boton bl-boton--historial" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><span aria-hidden="true">↶</span></button>
+        <button type="button" class="bl-boton bl-boton--historial" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y)" aria-label="Rehacer"><span aria-hidden="true">↷</span></button>
         <button type="button" class="bl-boton bl-boton--planos bl-boton--logica" data-accion="logica" data-prueba="logica" aria-pressed="false" aria-label="Lógica: reglas del vehículo" title="Lógica: reglas del vehículo (qué hace cada pieza y cuándo)"><span class="bl-boton__icono" aria-hidden="true">⑂</span><span class="bl-boton__texto">Lógica</span></button>
         <button type="button" class="bl-boton bl-boton--planos" data-accion="planos" data-prueba="planos" aria-label="Planos"><span class="bl-boton__icono" aria-hidden="true">▤</span><span class="bl-boton__texto">Planos</span></button>
         <button type="button" class="bl-boton bl-boton--primario" data-accion="probar" data-prueba="probar">Probar ▶</button>
       </header>
-      <nav class="bl-paleta" aria-label="Piezas y herramientas">
+      <nav class="bl-paleta" aria-label="Piezas">
+        <button type="button" class="bl-herramienta bl-herramienta--boceto" data-pieza="${ID_PIEZA_BOCETO}" data-prueba="pieza-${ID_PIEZA_BOCETO}" title="Boceto: dibuja un contorno en una vista exacta (Frente, Izquierda, Arriba) y extrúyelo: una pieza nueva a tu medida"><span aria-hidden="true">✎</span>Boceto</button>
         ${piezas
           .map(
             (p) =>
               `<button type="button" class="bl-herramienta" data-pieza="${p.id}" data-prueba="pieza-${p.id}" title="${p.descripcion}"><span aria-hidden="true">${ICONOS[p.categoria] ?? '◆'}</span>${p.nombre}</button>`,
           )
           .join('')}
-        <button type="button" class="bl-herramienta" data-herramienta="cable" data-prueba="herramienta-cable" title="Toca una batería y luego un consumidor"><span aria-hidden="true">〰</span>Cable</button>
-        <button type="button" class="bl-herramienta" data-herramienta="quitar" data-prueba="herramienta-quitar" title="Toca una pieza para quitarla (Supr)"><span aria-hidden="true">✕</span>Quitar</button>
-        <button type="button" class="bl-herramienta" data-herramienta="forma" data-prueba="herramienta-forma" title="Elige una pieza para ajustar su escala, ahusado y densidad, o girarla de 15° en 15°"><span aria-hidden="true">◪</span>Forma</button>
-        <button type="button" class="bl-herramienta" data-herramienta="esculpir" data-prueba="herramienta-esculpir" title="Elige un bloque y dale forma: mueve y suma puntos de control, o ábrele huecos de caja o cilindro"><span aria-hidden="true">◈</span>Esculpir</button>
-        <button type="button" class="bl-herramienta" data-herramienta="ajustar" data-prueba="herramienta-ajustar" title="Elige un motor de cilindros para armar sus cilindros, o una pieza para ver y elegir su material (madera, aluminio, acero o fibra)"><span aria-hidden="true">⚒</span>Ajustar</button>
-        <button type="button" class="bl-herramienta" data-herramienta="soldar" data-prueba="herramienta-soldar" title="Elige varias piezas unidas y fúndelas en una sola"><span aria-hidden="true">⌁</span>Soldar</button>
-        <button type="button" class="bl-herramienta" data-herramienta="unir" data-prueba="herramienta-unir" title="Une dos piezas ya puestas con bisagra, corredera o rótula: toca donde va el giro y luego la otra pieza"><span aria-hidden="true">⚭</span>Unir</button>
-        <button type="button" class="bl-herramienta" data-herramienta="mover" data-prueba="herramienta-mover" title="Elige varias piezas y muévelas, gíralas o duplícalas como una sola (Ctrl+C, Ctrl+V, Ctrl+D)"><span aria-hidden="true">✥</span>Mover</button>
-        <button type="button" class="bl-herramienta" data-herramienta="boceto" data-prueba="herramienta-boceto" title="Dibuja un contorno en una vista exacta (Frente, Izquierda, Arriba) y extrúyelo: una pieza nueva a tu medida"><span aria-hidden="true">✎</span>Boceto</button>
-        <span class="bl-paleta__sep"></span>
-        <button type="button" class="bl-herramienta" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
-        <button type="button" class="bl-herramienta" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y)"><span aria-hidden="true">↷</span>Rehacer</button>
         <span class="bl-paleta__mas" data-prueba="paleta-mas" aria-hidden="true" hidden><span class="bl-paleta__placa"></span></span>
       </nav>
       <div class="bl-hojas" data-prueba="hojas">
@@ -186,12 +205,22 @@ export class Interfaz {
     this.modal = el(raiz, '.bl-modal');
     this.listaPlanos = el(raiz, '.bl-planos__lista');
     this.nombrePlano = el(raiz, '[name="nombre"]');
+    this.subir = el<HTMLButtonElement>(raiz, '[data-accion="subirNivel"]');
+    this.barraCtx = new BarraContextual(raiz, {
+      accion: (id) => this.acciones.accionSeleccion?.(id),
+      renombrar: (u, n) => this.acciones.renombrar?.(u, n),
+      soltar: () => this.acciones.soltarSeleccion?.(),
+    });
+    document.addEventListener(EVENTO_ZONA_LIBRE, (e) => this.barraCtx.colocar((e as CustomEvent<Reserva>).detail));
+    document.addEventListener('bl:clase-tamano', () => this.barraCtx.colocar());
 
     // El editor de lógica avisa si se abrió o cerró y si alguna regla no corre: el botón de la barra lo marca (`aria-pressed` y la insignia «!»).
     document.addEventListener(EVENTO_LOGICA_ESTADO, (e) => {
       const d = (e as CustomEvent<DetalleLogicaEstado>).detail;
       const b = el<HTMLElement>(raiz, '[data-accion="logica"]');
       b.setAttribute('aria-pressed', String(d.abierto));
+      this.logicaAbierta = d.abierto;
+      this.ponerSubirNivel();
       if (d.conProblemas) b.dataset.insignia = '!';
       else delete b.dataset.insignia;
     });
@@ -232,7 +261,8 @@ export class Interfaz {
 
   private alClic(e: Event): void {
     const t = (e.target as HTMLElement).closest<HTMLElement>('button, [data-accion]');
-    if (!t) return;
+    // La barra contextual atiende sus propios botones (sus `data-accion` son ids de `accionesPara`).
+    if (!t || t.closest('.bl-ctx-caja')) return;
     // El ⓘ de una cifra abre su «qué la mueve» (una a la vez): se cierra la que estaba abierta.
     if (t.dataset.info !== undefined) {
       const cifra = t.closest<HTMLElement>('.bl-cifra');
@@ -255,10 +285,10 @@ export class Interfaz {
       return;
     }
     const pieza = t.dataset.pieza;
-    const herr = t.dataset.herramienta;
-    if (pieza) return this.alternar({ tipo: 'pieza', id: pieza }, t);
-    if (herr === 'cable' || herr === 'quitar' || herr === 'forma' || herr === 'esculpir' || herr === 'soldar' || herr === 'ajustar' || herr === 'unir' || herr === 'mover' || herr === 'boceto') return this.alternar({ tipo: herr }, t);
+    if (pieza) return this.alternar(pieza, t);
     switch (t.dataset.accion) {
+      case 'subirNivel':
+        return this.subirNivel();
       case 'probar':
         return this.acciones.probar();
       case 'volver':
@@ -301,16 +331,16 @@ export class Interfaz {
     }
   }
 
-  private alternar(h: NonNullable<Herramienta>, boton: HTMLElement): void {
+  private alternar(pieza: string, boton: HTMLElement): void {
     const activa = boton.classList.contains('bl-herramienta--activa');
-    this.acciones.elegir(activa ? null : h);
+    this.acciones.tomarPieza(activa ? null : pieza);
   }
 
-  marcarHerramienta(h: Herramienta): void {
+  marcarHerramienta(h: PiezaEnMano): void {
     // El CSS del teléfono vertical junta la vista previa y el panel de colocar en una sola hoja cuando se está colocando una pieza.
-    this.raiz.dataset.herramienta = h?.tipo ?? '';
+    this.raiz.dataset.herramienta = h === null ? '' : h.id === ID_PIEZA_BOCETO ? 'boceto' : 'pieza';
     for (const b of this.paleta.querySelectorAll<HTMLElement>('.bl-herramienta')) {
-      const activa = h !== null && ((h.tipo === 'pieza' && b.dataset.pieza === h.id) || (h.tipo !== 'pieza' && b.dataset.herramienta === h.tipo));
+      const activa = h !== null && b.dataset.pieza === h.id;
       b.classList.toggle('bl-herramienta--activa', activa);
       b.setAttribute('aria-pressed', String(activa));
     }
@@ -325,6 +355,7 @@ export class Interfaz {
     this.ultimoModoLogica = undefined;
     this.paleta.hidden = modo !== 'taller';
     this.stats.hidden = modo !== 'taller';
+    this.ponerSubirNivel();
     this.hud.hidden = modo !== 'manejo';
     this.colocarDiagnostico(modo);
     this.colocarFps();
@@ -388,8 +419,43 @@ export class Interfaz {
   }
 
   habilitarDeshacer(deshacer: boolean, rehacer: boolean): void {
-    el<HTMLButtonElement>(this.paleta, '[data-accion="deshacer"]').disabled = !deshacer;
-    el<HTMLButtonElement>(this.paleta, '[data-accion="rehacer"]').disabled = !rehacer;
+    el<HTMLButtonElement>(this.raiz, '.bl-barra [data-accion="deshacer"]').disabled = !deshacer;
+    el<HTMLButtonElement>(this.raiz, '.bl-barra [data-accion="rehacer"]').disabled = !rehacer;
+  }
+
+  // ——— F9: taller unificado ———
+
+  /**
+   * Lo elegido en el taller (`Seleccion.md`): dibuja la barra contextual, su menú y la placa, o la pista si no hay nada. `datos` sale de `datosDeBarra`
+   * (contrato `seleccion.ts`); null o «nada» = S1. Lo llama el cierre en `main.ts` cada vez que cambia la selección, el grafo o la herramienta abierta.
+   */
+  mostrarSeleccion(datos: DatosBarra | null): void {
+    this.barraCtx.mostrar(datos);
+    this.ponerSubirNivel();
+  }
+
+  /** Recoloca la barra contextual junto a lo elegido (cuando la cámara se mueve o el gizmo cambia de sitio): centro en pantalla y radio del gizmo, en px. */
+  colocarBarra(ancla: DatosBarra['ancla']): void {
+    this.barraCtx.colocar(undefined, ancla);
+  }
+
+  /** «◀ Taller» a la vista aunque el modo sea el taller (el modo Vía lo pide en el cierre). En la prueba y en Lógica sale solo. */
+  mostrarSubirNivel(si: boolean): void {
+    this.subirPedido = si;
+    this.ponerSubirNivel();
+  }
+
+  private ponerSubirNivel(): void {
+    const enPrueba = this.raiz.dataset.modo === 'manejo';
+    this.subir.hidden = !(enPrueba || this.logicaAbierta || this.subirPedido);
+    this.barraCtx.mostrarEnTaller(!enPrueba && !this.logicaAbierta && !this.subirPedido);
+  }
+
+  /** «◀ Taller» (y Esc, por la entrada): sube un nivel. Pasa por la acción abstracta `subirNivel`; sin quien la oiga, vuelve de la prueba. */
+  private subirNivel(): void {
+    if (this.acciones.pulsar) return this.acciones.pulsar('subirNivel');
+    if (this.raiz.dataset.modo === 'manejo') return this.acciones.volver();
+    if (this.logicaAbierta) document.dispatchEvent(new CustomEvent(EVENTO_LOGICA_ALTERNAR));
   }
 
   /** Panel fijo de stats. */

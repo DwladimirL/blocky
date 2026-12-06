@@ -53,11 +53,10 @@ import { NOMBRE_UNION } from './unir';
 import { bielaManivela } from './ejemplos-mecanismos';
 import { reconocerMecanismos } from '../vehiculo/reconocer-mecanismos';
 import { PanelUnir } from '../ui/panel-unir';
-import { PanelGrupo, type EstadoPanelGrupo } from '../ui/panel-grupo';
 import { PanelBoceto, type EstadoPanelBoceto } from '../ui/panel-boceto';
 import { ALTO_EXTRUIR_M, ejeDeVista, extruirBoceto, problemaDeBoceto } from './boceto';
 import { vistaPorId } from '../render/vistas-taller';
-import { conectadas, duplicarGrupo, escalarGrupo, girarGrupo, grupoDe, moverGrupo, type ResultadoGrupo } from './grupo';
+import { escalarGrupo, girarGrupo, grupoDe, moverGrupo, type ResultadoGrupo } from './grupo';
 import { fijarMecanismosEnVivo, mecanismosEnVivo } from '../rendimiento/ajustes';
 import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
@@ -68,7 +67,7 @@ import type { AlmacenEnsambles, CalculoMontaje } from '../ensambles';
 import { calcularMontaje, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
 import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../ui/biblioteca-ensambles';
-import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaHerramienta } from '../contratos/seleccion';
+import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
 import { BOTONES_TALLER_F9, asaPorId, piezasDe } from '../contratos/seleccion';
 import { EditorSeleccion, seleccionDePiezas, type ResultadoAccion } from './seleccion';
 import { EditorGizmo, cantidadDePuntero } from './gizmo';
@@ -76,7 +75,7 @@ import { EditorGizmo, cantidadDePuntero } from './gizmo';
 /** Boceto deja de ser herramienta (F9, `Herramientas.md`): es la primera pieza del catálogo. Elegir esta «pieza» abre su hoja como la herramienta de antes. */
 export const ID_PIEZA_BOCETO = 'boceto';
 
-/** La herramienta de antes (sus paneles) que abre cada herramienta y pestaña del taller unificado, hasta que el cierre de F9 retire `Herramienta`. */
+/** La hoja de antes (sus paneles) que abre cada herramienta y pestaña del taller unificado. */
 export function herramientaViejaDe(h: HerramientaTaller | null, pestana: PestanaHerramienta | null): 'forma' | 'esculpir' | 'unir' | 'soldar' | 'cable' | 'ajustar' | null {
   if (h === 'ajustar') return 'ajustar';
   if (h === 'modelar') return pestana === 'puntos' || pestana === 'huecos' ? 'esculpir' : 'forma';
@@ -86,10 +85,14 @@ export function herramientaViejaDe(h: HerramientaTaller | null, pestana: Pestana
 const VIEJAS_DEL_TALLER_F9 = new Set(['forma', 'esculpir', 'unir', 'soldar', 'cable', 'ajustar']);
 
 /**
- * `copia`: la pieza viene del portapapeles (BL-VR-4) y lleva su forma, escultura, material y ajustes. `unir` (BL-MEC): bisagra, corredera o rótula entre dos piezas ya puestas.
- * F9: queda exportado hasta el cierre de la tanda 3 (la interfaz compila contra él); el taller unificado usa `HerramientaTaller` de `src/contratos/seleccion.ts`.
+ * La hoja de antes que está abierta (sus paneles y lo que hace el toque). Interna del taller desde el cierre de la tanda 3 de F9: fuera solo se ve
+ * `HerramientaTaller` (selección, `src/contratos/seleccion.ts`) y la pieza en la mano (`PiezaEnMano`). Quitar y Mover dejaron de ser herramientas:
+ * Quitar es una acción de la barra y Mover es el gizmo. `copia`: la pieza viene del portapapeles (BL-VR-4) con su forma, escultura, material y ajustes.
  */
-export type Herramienta = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'quitar' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'mover' } | { tipo: 'boceto' } | null;
+type HojaDeAntes = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'boceto' } | null;
+
+/** Lo que la paleta tiene en la mano: una pieza del catálogo (Boceto es la pieza `boceto`), o nada. Lo marca la interfaz. */
+export type PiezaEnMano = { tipo: 'pieza'; id: string } | null;
 
 export interface VistaPrevia {
   titulo: string;
@@ -110,7 +113,8 @@ export interface OyentesTaller {
   alCambiarGrafo(g: GrafoVehiculo): void;
   alVistaPrevia(v: VistaPrevia | null): void;
   alAviso(texto: string): void;
-  alCambiarHerramienta(h: Herramienta): void;
+  /** Lo que la paleta tiene en la mano cambió (una pieza para colocar, Boceto, o nada): la interfaz marca su botón. */
+  alCambiarPiezaEnMano(p: PiezaEnMano): void;
   /** Un botón de la interfaz que pasa por las acciones abstractas (`entrada-controles`): el giro con toque. */
   alPulsarAccion?(accion: BotonEntrada): void;
 }
@@ -124,11 +128,10 @@ const MOVIMIENTO_TOQUE_PX = 8;
 const DURACION_TOQUE_MS = 350;
 
 export class Taller {
-  herramienta: Herramienta = null;
+  private herramienta: HojaDeAntes = null;
   private candidata: Candidata | null = null;
   private origenCable: Uid | null = null;
   private destinoCable: Uid | null = null;
-  private aQuitar: Uid | null = null;
   private indicePunto = -1;
   /** Giro extra de la candidata: X, Y, Z en grados (pasos de 15°). En libre es el giro absoluto de la pieza. */
   private giroCandidata: Vec3 = [0, 0, 0];
@@ -153,8 +156,6 @@ export class Taller {
     return this.sel.unir;
   }
   private readonly panelUnir: PanelUnir;
-  /** BL-MOD parte 5: «Mover», varias piezas como una. */
-  private readonly panelGrupo: PanelGrupo;
   /** BL-MOD parte 8: «Boceto», dibujar un contorno en una vista exacta y extruirlo. */
   private readonly panelBoceto: PanelBoceto;
   private puntosBoceto: Vec3[] = [];
@@ -163,10 +164,6 @@ export class Taller {
   private altoBocetoM: number = ALTO_EXTRUIR_M.porDefecto;
   private pasoGrupoM = 0.1;
   private pasoGiroGrupo = 15;
-  /** Arrastrar el grupo con el dedo o el ratón (BL-MOD parte 6). */
-  private arrastreGrupo: { pointerId: number; x: number; y: number; movido: boolean; base: GrafoVehiculo; origen: Vec3; delta: Vec3; previa: ResultadoGrupo | null } | null = null;
-  /** Ctrl+C con «Mover»: las piezas del grupo copiado (se duplican al pegar). */
-  private grupoCopiado: Uid[] | null = null;
   private readonly panelMotor: PanelMotor;
   private readonly editorLogica: EditorLogica;
   /** Quien espera el próximo toque sobre una pieza (el editor de lógica, al elegir la salida de una regla), o null. */
@@ -317,20 +314,6 @@ export class Taller {
         this.sincronizarUnir();
       },
     });
-    this.panelGrupo = new PanelGrupo(escena.lienzo.parentElement ?? document.body, {
-      elegirPaso: (m) => ((this.pasoGrupoM = m), this.sincronizarPanel()),
-      elegirPasoGiro: (g) => ((this.pasoGiroGrupo = g), this.sincronizarPanel()),
-      escalar: (f) => this.escalarSeleccion(f),
-      mover: (eje, sentido) => this.moverSeleccion(eje, sentido),
-      girar: (eje, sentido) => this.girarSeleccion(eje, sentido),
-      duplicar: () => this.duplicar(),
-      copiar: () => void this.copiar(),
-      pegar: () => this.pegar(),
-      loUnido: () => this.elegirGrupo(conectadas(this.modelo.grafo, this.seleccion)),
-      todo: () => this.elegirGrupo(this.modelo.grafo.piezas.map((p) => p.uid)),
-      ninguna: () => this.elegirGrupo([]),
-      guardarEnsamble: () => void this.abrirGuardarEnsamble(),
-    });
     this.panelBoceto = new PanelBoceto(escena.lienzo.parentElement ?? document.body, {
       ponerVista: (id) => this.ponerVista(id),
       elegirPaso: (m) => ((this.pasoBocetoM = m), this.sincronizarPanel()),
@@ -375,6 +358,7 @@ export class Taller {
       soldar: () => this.soldarSeleccion(),
       separar: () => this.separarSeleccion(),
       restablecerForma: () => this.restablecerForma(),
+      elegirMaterial: (id) => this.aplicarMaterial(id === this.piezaElegida()?.d?.material ? 'fabrica' : (id as MaterialElegido)),
     });
     this.panelMotor = new PanelMotor(escena.lienzo.parentElement ?? document.body, {
       fijarCilindros: (n) => this.fijarCilindros(n),
@@ -464,7 +448,7 @@ export class Taller {
         if (vieja !== actual && (vieja !== null || (actual !== null && VIEJAS_DEL_TALLER_F9.has(actual)))) {
           this.desdeSeleccion = true;
           try {
-            this.elegir(vieja ? ({ tipo: vieja } as Herramienta) : null);
+            this.elegir(vieja ? ({ tipo: vieja } as HojaDeAntes) : null);
           } finally {
             this.desdeSeleccion = false;
           }
@@ -505,6 +489,8 @@ export class Taller {
    */
   subirNivel(): boolean {
     if (this.gizmo.pulsar('subirNivel')) return true;
+    // F9 (cierre de la tanda 3): Lógica es una hoja más: Esc o «◀ Taller» la cierran antes que soltar lo elegido.
+    if (this.editorLogica.estaAbierto) return (this.editorLogica.cerrar(), true);
     if (this.montando) return (this.cancelarMontaje(false), true);
     if (this.guardando) return (this.cerrarGuardar(), true);
     if (this.sel.eligiendoMas || this.sel.herramienta || this.sel.seleccion.tipo === 'punto') return this.sel.subirNivel() !== null;
@@ -521,6 +507,10 @@ export class Taller {
 
   /** El estado del gizmo para la escena (null sin nada elegido ni pieza en la mano). */
   estadoGizmo(): EstadoGizmo | null {
+    // Con Conectar (Unir, Soldar, Cable) o Boceto abiertos el toque es de la hoja (las piezas y el giro, el origen y el destino del cable, los puntos
+    // del contorno): el gizmo no se dibuja ni se agarra, así tocar el centro de una pieza no la mueve.
+    const t = this.herramienta?.tipo;
+    if (t === 'unir' || t === 'soldar' || t === 'cable' || t === 'boceto') return null;
     return this.activo ? this.gizmo.estado() : null;
   }
 
@@ -577,7 +567,7 @@ export class Taller {
   private pulsarSeleccion(a: AccionesEntrada): boolean {
     if (this.sel.seleccion.tipo === 'nada' || this.montando || this.guardando) return false;
     const vieja = this.herramienta?.tipo ?? null;
-    if (vieja === 'pieza' || vieja === 'boceto' || vieja === 'cable' || vieja === 'quitar' || vieja === 'mover') return false;
+    if (vieja === 'pieza' || vieja === 'boceto' || vieja === 'cable') return false;
     const ejes = this.ejesPantalla?.() ?? undefined;
     let uso = false;
     for (const b of BOTONES_TALLER_F9) {
@@ -613,15 +603,35 @@ export class Taller {
       // Al probar el vehículo los paneles de ajustes se cierran (no quedan encima de los controles); `refrescar` los reabre al volver.
       this.panelEsc.actualizar(null);
       this.panelUnir.actualizar(null);
-      this.panelGrupo.actualizar(null);
       this.panelBoceto.actualizar(null);
       this.panelMotor.actualizar({ ...this.estadoAjustar(), abierto: false });
     }
   }
 
-  elegir(hPedida: Herramienta): void {
+  /** La paleta toma una pieza para colocar (Boceto abre su hoja) o la suelta (null). */
+  tomarPieza(id: string | null): void {
+    this.elegir(id ? { tipo: 'pieza', id } : null);
+  }
+
+  /** «Cancelar» de la vista previa: la candidata se va y la hoja abierta sigue. */
+  cancelarVistaPrevia(): void {
+    this.elegir(this.herramienta);
+  }
+
+  /** Cierra la hoja de antes que esté abierta y suelta lo elegido (al entrar al modo Vía). */
+  soltarTodo(): void {
+    this.elegir(null);
+    this.sel.elegir({ tipo: 'nada' });
+  }
+
+  /** ¿Hay una hoja abierta (colocar, Boceto, Forma, Puntos, Unir…)? Sin ella, tocar una pieza con una capa encendida abre su detalle. */
+  get hayHojaAbierta(): boolean {
+    return this.herramienta !== null;
+  }
+
+  private elegir(hPedida: HojaDeAntes): void {
     // F9: Boceto es la primera pieza del catálogo; elegirla abre su hoja (la herramienta de antes).
-    const h: Herramienta = hPedida?.tipo === 'pieza' && hPedida.id === ID_PIEZA_BOCETO && !hPedida.copia ? { tipo: 'boceto' } : hPedida;
+    const h: HojaDeAntes = hPedida?.tipo === 'pieza' && hPedida.id === ID_PIEZA_BOCETO && !hPedida.copia ? { tipo: 'boceto' } : hPedida;
     if (this.guardando) this.cerrarGuardar();
     if (this.montando) this.cancelarMontaje(false);
     this.herramienta = h;
@@ -636,7 +646,7 @@ export class Taller {
     this.reiniciarAjustar();
     this.ultimoApunte = null;
     this.limpiarCandidata();
-    this.oyentes.alCambiarHerramienta(h);
+    this.oyentes.alCambiarPiezaEnMano(h?.tipo === 'pieza' ? { tipo: 'pieza', id: h.id } : h?.tipo === 'boceto' ? { tipo: 'pieza', id: ID_PIEZA_BOCETO } : null);
     this.refrescar();
     this.sincronizarPanel();
   }
@@ -647,7 +657,7 @@ export class Taller {
     // El lado móvil de un actuador se ve en su posición de reposo salvo al colocar, cablear, quitar, soldar o esculpir: ahí todo se mide sobre la pieza como se armó.
     const tipoHerramienta = this.herramienta?.tipo;
     const verReposo = !tipoHerramienta || tipoHerramienta === 'ajustar' || tipoHerramienta === 'forma';
-    const firma = [this.versionGrafo, this.aQuitar, this.origenCable, this.destinoCable, this.seleccion.join(','), verReposo, g.anclaBanco ?? ''].join('|');
+    const firma = [this.versionGrafo, this.origenCable, this.destinoCable, this.seleccion.join(','), verReposo, g.anclaBanco ?? ''].join('|');
     if (firma !== this.firmaEscena) {
       this.firmaEscena = firma;
       const conFuente = consumidoresConFuente(g, this.def);
@@ -656,7 +666,7 @@ export class Taller {
         sueltas: this.modelo.sueltas(),
         sinEnergia,
         faltantes: g.piezas.filter((p) => !this.def(p.tipo)).map((p) => p.uid),
-        aQuitar: this.aQuitar,
+        aQuitar: null,
         origenCable: this.origenCable,
         resaltada: this.destinoCable,
         seleccion: this.seleccion,
@@ -674,9 +684,8 @@ export class Taller {
   }
 
   private limpiarCandidata(): void {
-    const habia = this.candidata || this.aQuitar || this.destinoCable;
+    const habia = this.candidata || this.destinoCable;
     this.candidata = null;
-    this.aQuitar = null;
     this.destinoCable = null;
     this.escena.mostrarFantasma(null, undefined, false);
     this.oyentes.alVistaPrevia(null);
@@ -727,11 +736,19 @@ export class Taller {
     if (this.herramienta?.tipo === 'unir') {
       // BL-MEC: elegir las piezas y el giro no cambia el vehículo; se aplica con «Unir» o Enter.
       const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
+      // F9: Conectar abierto desde una pieza elegida (sin base todavía): tocar otra pieza las une como en «Unir» de la barra, con la elegida de base.
+      const s = this.sel.seleccion;
+      if (imp && !this.unirH.tieneBase && s.tipo === 'pieza' && imp.pieza !== s.pieza) {
+        this.sel.elegir({ tipo: 'varias', piezas: [s.pieza, imp.pieza] });
+        this.aplicarAccion('unir');
+        this.sincronizarUnir();
+        return;
+      }
       this.unirH.tocar(this.modelo.grafo, this.def, imp);
       this.sincronizarUnir();
       return;
     }
-    if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar' || this.herramienta?.tipo === 'mover') {
+    if (this.herramienta?.tipo === 'forma' || this.herramienta?.tipo === 'soldar' || this.herramienta?.tipo === 'esculpir' || this.herramienta?.tipo === 'ajustar') {
       // Elegir piezas no cambia el vehículo: se aplica con el primer toque o clic, también en táctil.
       this.tocarSeleccion(e.clientX, e.clientY);
       return;
@@ -758,7 +775,6 @@ export class Taller {
 
   private claveCandidata(): string | null {
     if (this.candidata) return `${this.candidata.pieza.tipo}@${this.candidata.pieza.posicion.join(',')}`;
-    if (this.aQuitar) return `quitar@${this.aQuitar}`;
     if (this.destinoCable) return `cable@${this.destinoCable}`;
     return null;
   }
@@ -769,10 +785,6 @@ export class Taller {
     if (!h) return;
     const g = this.modelo.grafo;
     const imp = this.escena.raycastPiezas(x, y);
-    if (h.tipo === 'quitar') {
-      this.fijarQuitar(imp?.pieza ?? null);
-      return;
-    }
     if (h.tipo === 'cable') {
       this.fijarDestinoCable(imp?.pieza ?? null);
       return;
@@ -806,7 +818,6 @@ export class Taller {
 
   private fijarCandidata(c: Candidata | null): void {
     this.candidata = c;
-    this.aQuitar = null;
     this.destinoCable = null;
     if (!c) {
       this.escena.mostrarFantasma(null, undefined, false);
@@ -824,25 +835,6 @@ export class Taller {
     };
     if (c.motivo) v.motivo = c.motivo;
     this.oyentes.alVistaPrevia(v);
-    this.refrescar();
-  }
-
-  private fijarQuitar(uid: Uid | null): void {
-    this.candidata = null;
-    this.aQuitar = uid;
-    if (!uid) {
-      this.oyentes.alVistaPrevia(null);
-      this.refrescar();
-      return;
-    }
-    const g = this.modelo.grafo;
-    const p = g.piezas.find((x) => x.uid === uid);
-    this.oyentes.alVistaPrevia({
-      titulo: `Quitar ${this.def(p?.tipo ?? '')?.nombre ?? 'pieza'}`,
-      diferencia: diferenciaGrafos(g, grafoSin(g, uid), this.def),
-      valida: true,
-      pideConfirmar: this.ultimoTipoPuntero !== 'mouse',
-    });
     this.refrescar();
   }
 
@@ -898,15 +890,7 @@ export class Taller {
     if (h.tipo === 'soldar') return this.soldarSeleccion();
     if (h.tipo === 'unir') return this.confirmarUnir();
     if (h.tipo === 'boceto') return this.extruir();
-    if (h.tipo === 'forma' || h.tipo === 'esculpir' || h.tipo === 'ajustar' || h.tipo === 'mover') return;
-    if (h.tipo === 'quitar') {
-      const uid = this.aQuitar;
-      if (!uid) return;
-      this.aQuitar = null;
-      this.oyentes.alVistaPrevia(null);
-      this.modelo.quitar(uid);
-      return;
-    }
+    if (h.tipo === 'forma' || h.tipo === 'esculpir' || h.tipo === 'ajustar') return;
     // Cable
     const g = this.modelo.vista;
     const dest = this.destinoCable;
@@ -968,13 +952,7 @@ export class Taller {
       if (eje) this.elegirEje(eje);
       if (eje || a.pulsados.rotar) this.girarPor(1);
     }
-    if (tipo === 'mover') {
-      // X, Y y Z giran el grupo +15° sobre ese eje del vehículo.
-      const eje = EJES_GIRO.find((e) => a.pulsados[ACCION_DE_EJE[e]]);
-      if (eje) this.girarSeleccion(eje, 1);
-    }
     if (a.pulsados.colocar) this.aplicar('teclado');
-    if (a.pulsados.quitar && this.herramienta?.tipo === 'quitar') this.aplicar('teclado');
   }
 
   private libresOrdenados(): PuntoEnVehiculo[] {
@@ -1111,16 +1089,6 @@ export class Taller {
 
   /** Ctrl+C: copia la pieza elegida o la que está bajo el cursor. */
   copiar(): boolean {
-    if (this.herramienta?.tipo === 'mover') {
-      if (!this.seleccion.length) {
-        this.oyentes.alAviso('No se copió: elige una o más piezas.');
-        return false;
-      }
-      this.grupoCopiado = grupoDe(this.modelo.grafo, this.seleccion);
-      this.oyentes.alAviso(`Copiadas ${this.grupoCopiado.length} piezas como grupo. Ctrl+V (o «Pegar») las duplica al lado.`);
-      this.sincronizarPanel();
-      return true;
-    }
     const r = copiarPieza(this.modelo.vista as GrafoVehiculo, this.def, this.piezaEnFoco());
     if (!r.ok) {
       this.oyentes.alAviso(`No se copió: ${r.motivo}.`);
@@ -1133,11 +1101,6 @@ export class Taller {
 
   /** Ctrl+V: la copia queda como candidata, con su forma y ajustes; se coloca como cualquier pieza (clic, o «Colocar» en táctil). */
   pegar(): void {
-    if (this.herramienta?.tipo === 'mover') {
-      const copia = this.grupoCopiado?.filter((u) => this.modelo.grafo.piezas.some((p) => p.uid === u));
-      if (!copia?.length) return this.oyentes.alAviso('No hay grupo copiado: elige piezas y usa Ctrl+C (o «Copiar»).');
-      return this.aplicarGrupo(duplicarGrupo(this.modelo.grafo, this.def, copia), 'Pegadas');
-    }
     const c = this.portapapeles;
     if (!c) return this.oyentes.alAviso('No hay nada copiado: elige una pieza y usa Ctrl+C (o «Copiar»).');
     if (!this.def(c.tipo)) return this.oyentes.alAviso('La pieza copiada ya no está en el catálogo.');
@@ -1150,10 +1113,6 @@ export class Taller {
   duplicar(): void {
     // F9: con algo elegido y sin herramienta de antes, Duplicar es la acción de la barra (la copia queda al lado, elegida).
     if (!this.herramienta && this.sel.seleccion.tipo !== 'nada' && this.sel.seleccion.tipo !== 'punto') return void this.aplicarAccion('duplicar');
-    if (this.herramienta?.tipo === 'mover') {
-      if (!this.seleccion.length) return this.oyentes.alAviso('No se duplicó: elige una o más piezas.');
-      return this.aplicarGrupo(duplicarGrupo(this.modelo.grafo, this.def, this.seleccion), 'Duplicadas');
-    }
     if (this.copiar()) this.pegar();
   }
 
@@ -1190,65 +1149,6 @@ export class Taller {
   escalarSeleccion(factor: number): void {
     if (!this.seleccion.length) return;
     this.aplicarGrupo(escalarGrupo(this.modelo.grafo, this.def, this.seleccion, factor), `Escaladas ×${factor.toLocaleString('es-ES')}:`);
-  }
-
-  /** Con «Mover»: bajar sobre una pieza del grupo empieza a arrastrarlo; sin moverse, es un toque que suma o quita la pieza. */
-  private bajarGrupo(e: PointerEvent): boolean {
-    // Con «+ Punto» abierto el toque elige un punto del ensamble: no arrastra el grupo ni cambia lo elegido (antes quitaba la pieza tocada).
-    if (this.herramienta?.tipo !== 'mover' || !this.seleccion.length || this.arrastreGrupo || this.guardando?.eligiendoPunto) return false;
-    const imp = this.escena.raycastPiezas(e.clientX, e.clientY);
-    const g = this.modelo.grafo;
-    if (!imp || !grupoDe(g, this.seleccion).includes(imp.pieza)) return false;
-    e.stopPropagation();
-    e.preventDefault();
-    this.ultimoTipoPuntero = e.pointerType;
-    this.escena.congelarReserva(true);
-    try {
-      this.escena.lienzo.setPointerCapture(e.pointerId);
-    } catch {
-      /* sin captura */
-    }
-    this.arrastreGrupo = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, movido: false, base: g, origen: [imp.punto.x, imp.punto.y, imp.punto.z], delta: [0, 0, 0], previa: null };
-    return true;
-  }
-
-  private moverArrastreGrupo(e: PointerEvent): boolean {
-    const a = this.arrastreGrupo;
-    if (!a || e.pointerId !== a.pointerId) return false;
-    e.stopPropagation();
-    if (!a.movido && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 5) return true;
-    a.movido = true;
-    const bajo = this.escena.puntoEnPlanoCamara(e.clientX, e.clientY, a.origen);
-    if (!bajo) return true;
-    const paso = this.pasoGrupoM;
-    const delta = bajo.map((v, i) => Math.round((v - a.origen[i]!) / paso) * paso).map((v) => Math.round(v * 10000) / 10000 || 0) as Vec3;
-    if (delta.every((v, i) => v === a.delta[i])) return true;
-    a.delta = delta;
-    a.previa = delta.every((v) => v === 0) ? null : moverGrupo(a.base, this.def, this.seleccion, delta);
-    this.escena.construirTaller(a.previa?.ok ? a.previa.grafo : a.base, this.def, { sueltas: [], sinEnergia: [], faltantes: [], aQuitar: null, origenCable: null, resaltada: null, seleccion: this.seleccion, reposo: false, ancla: a.base.anclaBanco ?? null });
-    this.firmaEscena = '';
-    if (a.previa && !a.previa.ok) this.oyentes.alAviso(`No se puede: ${a.previa.motivo}.`);
-    return true;
-  }
-
-  private subirArrastreGrupo(e: PointerEvent, cancelado: boolean): boolean {
-    const a = this.arrastreGrupo;
-    if (!a || e.pointerId !== a.pointerId) return false;
-    e.stopPropagation();
-    this.arrastreGrupo = null;
-    this.escena.congelarReserva(false);
-    try {
-      this.escena.lienzo.releasePointerCapture(e.pointerId);
-    } catch {
-      /* ya soltado */
-    }
-    if (!a.movido && !cancelado) {
-      this.tocarSeleccion(e.clientX, e.clientY);
-      return true;
-    }
-    if (!cancelado && a.previa?.ok) this.aplicarGrupo(a.previa, `Movidas ${a.delta.map((v) => v.toLocaleString('es-ES')).join(' · ')} m:`);
-    else this.refrescar();
-    return true;
   }
 
   // ——— Boceto y extruir (BL-MOD parte 8) ———
@@ -1329,14 +1229,6 @@ export class Taller {
     this.puntosBoceto = [];
     this.sincronizarPanel();
     this.oyentes.alAviso(`Pieza nueva de ${r.piezas.length} ${r.piezas.length === 1 ? 'bloque' : 'bloques soldados'}, ${this.altoBocetoM.toLocaleString('es-ES')} m de alto.${r.avisos.length ? ` ${r.avisos.join(' ')}` : ''} Puedes esculpirla, moverla o unirla.`);
-  }
-
-  private estadoGrupo(): EstadoPanelGrupo {
-    const g = this.modelo.vista as GrafoVehiculo;
-    const piezas = grupoDe(g, this.seleccion);
-    const caja = this.cajaDe(piezas);
-    const t = caja.isEmpty() ? null : caja.getSize(new Vector3());
-    return { elegidas: this.seleccion.length, piezas: piezas.length, medidas: t ? [t.x, t.y, t.z] : null, pasoM: this.pasoGrupoM, pasoGiro: this.pasoGiroGrupo, hayCopia: !!this.grupoCopiado?.length };
   }
 
   private extrasCopia() {
@@ -1543,11 +1435,20 @@ export class Taller {
         ...(!ev.ok && this.seleccion.length >= 2 ? { motivo: ev.motivo } : {}),
       };
     }
+    // F9 (cierre de la tanda 3): la hoja muestra solo las pestañas que aplican a lo elegido, y Material pasa de Ajustar a Modelar · Forma.
+    estado.pestanasModelar = this.sel.pestanas('modelar') as PestanaModelar[];
+    estado.pestanasConectar = this.sel.pestanas('conectar') as PestanaConectar[];
+    if (estado.forma) {
+      const e = this.piezaElegida();
+      if (e?.d && puedeElegirMaterial(e.d)) {
+        const opciones = opcionesDeMaterial(e.d).filter((o) => o.permitido).map((o) => ({ id: o.id as string, nombre: o.nombre }));
+        estado.forma.material = { actual: e.p.material ?? e.d.material ?? opciones[0]?.id ?? '', opciones };
+      }
+    }
     this.panel.actualizar(estado);
-    this.panelEsc.actualizar(h === 'esculpir' ? this.estadoEsculpir() : null);
+    this.panelUnir.fijarPestanas(this.sel.pestanas('conectar') as PestanaConectar[]);
+    this.panelEsc.actualizar(h === 'esculpir' ? { ...this.estadoEsculpir(), pestanasModelar: this.sel.pestanas('modelar') as PestanaModelar[] } : null);
     this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo(), h === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
-    // Con la hoja «Guardar como ensamble» abierta, el panel de Mover se esconde (una hoja a la vez; en el teléfono no caben las dos).
-    this.panelGrupo.actualizar(h === 'mover' && !this.guardando ? this.estadoGrupo() : null);
     this.panelBoceto.actualizar(h === 'boceto' ? this.estadoBoceto() : null);
     this.panelMotor.actualizar(this.estadoAjustar());
     // F6 (D-35): los motores que detonan se ven en amarillo o en rojo en la escena, también mientras se arrastra una barra.
@@ -2070,7 +1971,6 @@ export class Taller {
   }
 
   private alBajarControl(e: PointerEvent): void {
-    if (this.activo && e.target === this.escena.lienzo && this.bajarGrupo(e)) return;
     if (!this.activo || e.target !== this.escena.lienzo || !this.estaEsculpiendo() || this.arrastre) return;
     this.ultimoTipoPuntero = e.pointerType;
     if (this.modoLinea) {
@@ -2130,7 +2030,6 @@ export class Taller {
   }
 
   private alMoverControl(e: PointerEvent): void {
-    if (this.moverArrastreGrupo(e)) return;
     const a = this.arrastre;
     if (!a || e.pointerId !== a.pointerId) return;
     e.stopPropagation();
@@ -2155,7 +2054,6 @@ export class Taller {
   }
 
   private alSubirControl(e: PointerEvent): void {
-    if (this.subirArrastreGrupo(e, false)) return;
     const a = this.arrastre;
     if (!a || e.pointerId !== a.pointerId) return;
     e.stopPropagation();
@@ -2190,7 +2088,6 @@ export class Taller {
   }
 
   private alCancelarControl(e: PointerEvent): void {
-    if (this.subirArrastreGrupo(e, true)) return;
     const a = this.arrastre;
     if (!a || e.pointerId !== a.pointerId) return;
     this.arrastre = null;

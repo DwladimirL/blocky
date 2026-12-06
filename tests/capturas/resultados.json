@@ -1,13 +1,17 @@
 {
   "laptop": {
-    "fps": 12,
-    "velocidadKmh": 18.4,
-    "energiaWh": 490.7
+    "fps": 11,
+    "velocidadKmh": 31.6,
+    "energiaWh": 490.8
   },
   "telefono": {
-    "fps": 36,
-    "velocidadKmh": 38,
-    "energiaWh": 476.9
+    "fps": 50,
+    "velocidadKmh": 41,
+    "energiaWh": 478.7
   },
-  "errores": []
+  "errores": [
+    "fuera de la pantalla en el teléfono: [data-prueba=\"pieza-motor-electrico\"]",
+    "fuera de la pantalla en el teléfono: [data-prueba=\"pieza-bateria\"]",
+    "fuera de la pantalla en el teléfono: [data-prueba=\"probar\"]"
+  ]
 }

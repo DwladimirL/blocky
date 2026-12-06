@@ -40,6 +40,10 @@ const redondear = (x: number, paso: number) => Math.round(Math.round(x / paso) *
 
 export class HerramientaUnir {
   private a: { uid: Uid; ancla: Vec3; eje: EjeVehiculo; agujero: boolean } | null = null;
+  /** ¿Ya se tocó la base (donde va el giro)? */
+  get tieneBase(): boolean {
+    return this.a !== null;
+  }
   private b: Uid | null = null;
   tipo: TipoUnion = 'bisagra';
   private eje: EjeVehiculo | null = null;

@@ -1,11 +1,11 @@
 {
   "laptop": {
-    "fpsTaller": 8,
+    "fpsTaller": 10,
     "panel": {
       "x": 256,
       "y": 64,
       "w": 304,
-      "h": 672,
+      "h": 720,
       "paletaDerecha": 244
     },
     "puertaDibujada": {
@@ -36,13 +36,13 @@
     "teclasRecibidas": "Digit1 Numpad1 KeyC KeyC"
   },
   "telefono": {
-    "fpsTaller": 23,
+    "fpsTaller": 26,
     "panel": {
       "x": 8,
-      "y": 457,
+      "y": 525,
       "w": 374,
-      "h": 303,
-      "paletaDerecha": 232
+      "h": 251,
+      "paletaDerecha": 390
     },
     "puertaDibujada": {
       "reposo0": [

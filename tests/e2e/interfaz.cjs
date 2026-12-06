@@ -11,6 +11,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, cerrarHoja } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'interfaz');
@@ -295,16 +296,11 @@ async function correrTamano(browser, servido, t, modoNav) {
   await tocar('[data-prueba="pieza-bloque"]');
 
   // Forma: elegir una pieza.
-  await tocar('[data-prueba="herramienta-forma"]');
-  const centro = await page.evaluate(() => window.__blocky.enPantalla('b1i'));
-  if (centro) {
-    if (t.tactil) await page.touchscreen.tap(centro.x, centro.y);
-    else await page.mouse.click(centro.x, centro.y);
-    await esperar(300);
-  }
+  // F9: Forma se abre desde lo elegido (barra contextual · Modelar).
+  await abrirHoja(page, t.tactil, 'forma', 'b1i');
   const m3 = await registrar('taller-forma', 'taller', 'carro');
   if (t.clase === 'CV') afirmar(m3.libre.fraccionAlto >= 0.55, `${etiqueta} · taller-forma: escena libre ${(m3.libre.fraccionAlto * 100).toFixed(1)} % ≥ 55 %`);
-  await tocar('[data-prueba="herramienta-forma"]');
+  await cerrarHoja(page, t.tactil);
 
   // El ⓘ de «qué la mueve» (solo teléfono vertical): una a la vez.
   if (t.clase === 'CV') {

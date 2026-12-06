@@ -230,8 +230,9 @@ export class CapasUI {
     );
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (!this.menu.hidden) this.abrirMenu(false);
-      else if (this.detalle) this.cerrarDetalle();
+      // F9: el Esc que cierra el menú o el detalle queda usado (`defaultPrevented`): `subirNivel` no suelta además lo elegido.
+      if (!this.menu.hidden) (e.preventDefault(), this.abrirMenu(false));
+      else if (this.detalle) (e.preventDefault(), this.cerrarDetalle());
     });
     // Tocar una pieza, el centro de presión o un cable con su capa encendida abre el detalle (un toque, no un arrastre).
     let bajada: { x: number; y: number; t: number } | null = null;

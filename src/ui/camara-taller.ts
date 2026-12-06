@@ -1,6 +1,7 @@
 // Nodo `interfaz-informacion` (BL-VR-4): los botones de la cámara del taller, para toque y ratón (las teclas hacen lo mismo).
-// Una columna en la esquina de arriba a la izquierda de la zona libre: Enfocar (F), Todo (Inicio), Vistas y Duplicar (Ctrl+D).
-// «Vistas» abre una hoja chica con las seis vistas exactas, la vista libre, el frente del vehículo y copiar/pegar.
+// Una columna en la esquina de arriba a la izquierda de la zona libre (F9, `Seleccion.md` § Cuenta de primer nivel): Encuadrar (junta Enfocar y Ver todo:
+// lo elegido, o todo si no hay nada; teclas F e Inicio), Vistas y, al final, Capas (la pone `capas.ts`). Duplicar, Copiar y Pegar pasan a la barra contextual.
+// «Vistas» abre una hoja chica con las seis vistas exactas, la vista libre y el frente del vehículo.
 // Cada botón pasa por las acciones abstractas de `entrada-controles` (`pulsar`): ningún botón mueve la cámara por su cuenta.
 import './camara-taller.css';
 import type { BotonEntrada } from '../contratos/entrada';
@@ -25,6 +26,11 @@ export function rotuloVista(vista: IdVista | null): string {
   return vista ? VISTAS.find((v) => v.id === vista)!.nombre : '3D';
 }
 
+/** El botón de entrada que dispara «Encuadrar»: enfocar lo elegido, o ver todo si no hay nada elegido (o no se sabe). */
+export function botonEncuadrar(haySeleccion: boolean | null): BotonEntrada {
+  return haySeleccion ? 'enfocar' : 'verTodo';
+}
+
 /** Dónde poner la columna: dentro de la zona libre, a `margen` px de su esquina de arriba a la izquierda. */
 export function lugarColumna(r: Reserva, margen = 8): { izquierda: number; arriba: number } {
   return { izquierda: Math.round(r.izquierda + margen), arriba: Math.round(r.arriba + margen) };
@@ -34,6 +40,8 @@ export class CamaraTallerUI {
   private readonly raiz: HTMLElement;
   private readonly hoja: HTMLElement;
   private readonly botonVistas: HTMLButtonElement;
+  /** ¿Hay algo elegido? Lo dice el cierre (`fijarHaySeleccion`); null hasta entonces: Encuadrar ve todo. */
+  private haySeleccion: boolean | null = null;
 
   constructor(
     contenedor: HTMLElement,
@@ -51,10 +59,8 @@ export class CamaraTallerUI {
     }).join('');
     this.raiz.innerHTML = `
       <div class="bl-camara-taller__columna">
-        <button type="button" class="bl-boton bl-camara-taller__boton" data-boton="enfocar" data-prueba="enfocar" title="Enfocar: acerca y centra la cámara en la pieza elegida o la que está bajo el cursor (F)" aria-label="Enfocar la pieza"><span aria-hidden="true">⌖</span></button>
-        <button type="button" class="bl-boton bl-camara-taller__boton" data-boton="verTodo" data-prueba="ver-todo" title="Ver todo el vehículo (Inicio)" aria-label="Ver todo el vehículo"><span aria-hidden="true">⤢</span></button>
+        <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__encuadrar" data-encuadrar data-prueba="encuadrar" title="Encuadrar: centra la cámara en lo elegido, o en todo el vehículo si no hay nada elegido (F, Inicio)" aria-label="Encuadrar"><span aria-hidden="true">⌖</span><span class="bl-camara-taller__nombre">Encuadrar</span></button>
         <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__vistas" data-abrir="vistas" data-prueba="vistas" aria-expanded="false" title="Vistas exactas, frente del vehículo y copiar o pegar" aria-label="Vistas: 3D"><span class="bl-camara-taller__rotulo">3D</span></button>
-        <button type="button" class="bl-boton bl-camara-taller__boton" data-boton="duplicar" data-prueba="duplicar" title="Duplicar la pieza elegida: la copia queda lista para enganchar (Ctrl+D)" aria-label="Duplicar la pieza"><span aria-hidden="true">⧉</span></button>
       </div>
       <section class="bl-camara-taller__hoja" data-prueba="hoja-vistas" hidden aria-label="Vistas y frente">
         <h3 class="bl-camara-taller__titulo">Vistas exactas</h3>
@@ -66,11 +72,6 @@ export class CamaraTallerUI {
           <button type="button" class="bl-boton" data-boton="frenteIzquierda" data-prueba="frente-izquierda" title="Gira el vehículo 90°: su lado izquierdo pasa a ser el frente (se deshace con Ctrl+Z)">⟲ Izquierda al frente</button>
           <button type="button" class="bl-boton" data-boton="frenteDerecha" data-prueba="frente-derecha" title="Gira el vehículo 90°: su lado derecho pasa a ser el frente (se deshace con Ctrl+Z)">Derecha al frente ⟳</button>
         </div>
-        <h3 class="bl-camara-taller__titulo">Piezas</h3>
-        <div class="bl-camara-taller__fila">
-          <button type="button" class="bl-boton" data-boton="copiar" data-prueba="copiar" title="Copiar la pieza elegida, con su forma y ajustes (Ctrl+C)">Copiar</button>
-          <button type="button" class="bl-boton" data-boton="pegar" data-prueba="pegar" title="Pegar: la copia queda lista para enganchar a un punto de unión (Ctrl+V)">Pegar</button>
-        </div>
       </section>`;
     contenedor.appendChild(this.raiz);
     this.hoja = this.raiz.querySelector<HTMLElement>('.bl-camara-taller__hoja')!;
@@ -80,6 +81,10 @@ export class CamaraTallerUI {
       if (!b) return;
       if (b.dataset.abrir) {
         this.abrirHoja(this.hoja.hidden !== false);
+        return;
+      }
+      if (b.dataset.encuadrar !== undefined) {
+        this.pulsar(botonEncuadrar(this.haySeleccion));
         return;
       }
       const accion = b.dataset.boton as BotonEntrada | undefined;
@@ -111,6 +116,12 @@ export class CamaraTallerUI {
     this.raiz.querySelector('.bl-camara-taller__rotulo')!.textContent = rotuloVista(vista);
     this.botonVistas.setAttribute('aria-label', `Vistas: ${rotuloVista(vista)}`);
     this.raiz.dataset.vista = vista ?? 'libre';
+  }
+
+  /** F9: si hay algo elegido, Encuadrar enfoca lo elegido; si no, ve todo. Lo llama el cierre al cambiar la selección. */
+  fijarHaySeleccion(si: boolean): void {
+    this.haySeleccion = si;
+    this.raiz.querySelector('[data-encuadrar]')?.setAttribute('title', si ? 'Encuadrar lo elegido (F)' : 'Encuadrar todo el vehículo (Inicio)');
   }
 
   /** Solo en el taller: al probar el vehículo se esconde. */

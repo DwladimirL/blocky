@@ -6,6 +6,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { cerrarHoja, elegirTodo } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const SALIDA = path.resolve(process.argv.find((a, i) => i >= 2 && !a.startsWith('--')) || path.join(RAIZ, 'tests', 'capturas', 'banco-telefono'));
@@ -48,38 +49,37 @@ async function abrir(browser, t) {
 
 const visible = (page, sel) => page.locator(sel).first().isVisible().catch(() => false);
 
+// F9: «Mover» ya no es una hoja con pasos y giros (BL-P7): es el gizmo de lo elegido y la barra contextual. Se comprueba lo mismo
+// en la barra: una sola fila, cada botón en una línea, dentro de la pantalla y con zonas de toque de al menos 44 px.
 async function mover(page, t, tocar) {
-  await tocar('[data-prueba="herramienta-mover"]');
-  await tocar('[data-prueba="grupo-todo"]').catch(() => {});
+  await elegirTodo(page, t.tactil);
   await esperar(300);
   const filas = await page.evaluate(() => {
-    const panel = document.querySelector('.bl-grupo');
-    if (!panel) return null;
-    const caja = panel.getBoundingClientRect();
-    return [...panel.querySelectorAll('[role="radiogroup"]')].map((g) => {
-      const botones = [...g.querySelectorAll('button')].map((b) => {
-        const r = b.getBoundingClientRect();
-        const rango = document.createRange();
-        rango.selectNodeContents(b);
-        const lineas = new Set([...rango.getClientRects()].map((x) => Math.round(x.top))).size;
-        return { texto: b.textContent.trim(), top: Math.round(r.top), izq: r.left, der: r.right, alto: r.height, ancho: r.width, lineas };
-      });
-      return { nombre: g.getAttribute('aria-label'), botones, panelIzq: caja.left, panelDer: caja.right };
+    const barra = document.querySelector('[data-prueba="barra-contextual"]');
+    if (!barra || !barra.offsetParent) return null;
+    const botones = [...barra.querySelectorAll('button')].filter((b) => b.offsetParent).map((b) => {
+      const r = b.getBoundingClientRect();
+      const rango = document.createRange();
+      // El nombre bajo el icono es el diseño de la barra (BL-P7): lo que no debe partirse es el nombre.
+      rango.selectNodeContents(b.querySelector('[class$="-nombre"]') ?? b);
+      const lineas = new Set([...rango.getClientRects()].map((x) => Math.round(x.top))).size;
+      return { texto: b.textContent.trim(), top: Math.round(r.top), izq: r.left, der: r.right, alto: r.height, ancho: r.width, lineas };
     });
+    return [{ nombre: 'barra contextual', botones, panelIzq: 0, panelDer: innerWidth }];
   });
-  comprobar(t, !!filas && filas.length === 2, 'panel «Mover» abierto con pasos y giros');
+  comprobar(t, !!filas && filas.length === 1 && filas[0].botones.length > 0, 'barra contextual a la vista con lo elegido');
   for (const f of filas || []) {
     const tops = new Set(f.botones.map((b) => b.top));
     comprobar(t, tops.size === 1, `${f.nombre}: una sola fila (${f.botones.length} botones)`);
     const partidos = f.botones.filter((b) => b.lineas > 1).map((b) => b.texto);
     comprobar(t, partidos.length === 0, `${f.nombre}: cada botón en una línea${partidos.length ? ' (partidos: ' + partidos.join(', ') + ')' : ''}`);
     const fuera = f.botones.filter((b) => b.izq < f.panelIzq - 0.5 || b.der > f.panelDer + 0.5).map((b) => b.texto);
-    comprobar(t, fuera.length === 0, `${f.nombre}: dentro del panel${fuera.length ? ' (fuera: ' + fuera.join(', ') + ')' : ''}`);
+    comprobar(t, fuera.length === 0, `${f.nombre}: dentro de la pantalla${fuera.length ? ' (fuera: ' + fuera.join(', ') + ')' : ''}`);
     const chicos = f.botones.filter((b) => b.alto < 44 || b.ancho < 44).map((b) => `${b.texto} ${Math.round(b.ancho)}×${Math.round(b.alto)}`);
     comprobar(t, chicos.length === 0, `${f.nombre}: zonas de toque ≥ 44 px${chicos.length ? ' (' + chicos.join(', ') + ')' : ''}`);
   }
   await page.screenshot({ path: path.join(SALIDA, `mover-${t.id}.png`) });
-  await tocar('[data-prueba="herramienta-mover"]');
+  await cerrarHoja(page, t.tactil);
 }
 
 async function banco(page, t, tocar) {

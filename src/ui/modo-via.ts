@@ -411,7 +411,8 @@ export class ModoViaUI {
     const modo = this.barra.querySelector<HTMLElement>('.bl-modo')!;
     modo.classList.toggle('bl-modo--via', si);
     if (si) modo.textContent = 'Vía';
-    this.barra.querySelector<HTMLElement>('[data-via-barra="salir"]')!.hidden = !si;
+    // F9 (cierre de la tanda 3): se sale del modo Vía con «◀ Taller» de la interfaz (o Esc), igual que de la prueba y de Lógica: el «◀» propio queda escondido.
+    this.barra.querySelector<HTMLElement>('[data-via-barra="salir"]')!.hidden = true;
     this.barra.querySelector<HTMLElement>('[data-via-barra="probar"]')!.hidden = !si;
     this.barra.querySelector<HTMLElement>('[data-via-barra="tren"]')!.hidden = !si;
     this.botonEntrar.setAttribute('aria-pressed', String(si));

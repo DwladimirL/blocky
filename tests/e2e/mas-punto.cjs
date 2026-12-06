@@ -5,6 +5,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { elegirTodo } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'mas-punto');
@@ -47,9 +48,9 @@ async function probar(browser, t, plano) {
   await page.waitForFunction((n) => window.__blocky.estado().grafo.piezas.length === n, plano.piezas, { timeout: 20000 });
   await esperar(400);
   if (await page.locator('[data-prueba="modal-planos"]').isVisible()) await page.click('[data-accion="cerrar-planos"]').catch(() => {});
-  await tocar('[data-prueba="herramienta-mover"]');
-  await tocar('[data-prueba="grupo-todo"]').catch(async () => tocar('.bl-grupo button:text-is("Todo")'));
-  await tocar('[data-prueba="grupo-ensamble"]');
+  // F9: «Elegir lo unido» y «Guardar» de la barra contextual (antes Mover · Todo · Guardar como ensamble).
+  await elegirTodo(page, t.tactil);
+  await tocar('[data-prueba="ctx-guardar"]');
   await page.waitForSelector('.bl-ensamble-guardar:not([hidden])', { timeout: 5000 });
   await esperar(300);
   const contar = () => page.$$eval('.bl-ensamble-guardar [data-ens="quitar-punto"]', (b) => b.length);
