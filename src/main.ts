@@ -526,6 +526,9 @@ async function arrancar(): Promise<void> {
       ui.aviso(ok.motivo, 'mal');
       return;
     }
+    // BL-T9-CIERRE (BL-F9-VIVO 1): la hoja de herramienta abierta (Modelar, Conectar, Ajustar) y lo elegido no pasan a la prueba: la hoja tapaba el
+    // freno y el joystick. Se cierra la hoja y se suelta la selección, como al entrar al modo Vía.
+    taller.soltarTodo();
     taller.activar(false);
     // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
     entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));

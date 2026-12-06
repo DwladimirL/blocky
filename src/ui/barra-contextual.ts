@@ -325,6 +325,27 @@ export class BarraContextual {
     this.menu.hidden = !si;
     this.barra.querySelector('[data-accion="mas"]')?.setAttribute('aria-expanded', String(si));
     this.caja.classList.toggle('bl-ctx-caja--menu', si);
+    this.caja.classList.remove('bl-ctx-caja--menu-arriba');
+    this.menu.style.maxHeight = '';
+    if (si) this.orientarMenu();
+  }
+
+  /**
+   * BL-T9-CIERRE (BL-F9-VIVO 4): el menú «Más» abre hacia abajo; si no cabe hasta el borde de la pantalla y arriba hay más sitio, abre hacia arriba.
+   * Si tampoco cabe entero, se desplaza dentro de su caja (nunca queda una fila fuera de la pantalla). CV y CH tienen su propio sitio (CSS).
+   */
+  private orientarMenu(): void {
+    const clase = (document.body.dataset.clase as ClaseTamano | undefined) ?? 'A';
+    if (clase === 'CV' || clase === 'CH') return;
+    const margen = SEPARACION_BARRA_PX;
+    const caja = this.caja.getBoundingClientRect();
+    const alto = this.menu.scrollHeight;
+    const abajo = window.innerHeight - margen - (caja.top + this.barra.getBoundingClientRect().height + 6);
+    const arriba = caja.top - 6 - margen;
+    const haciaArriba = alto > abajo && arriba > abajo;
+    this.caja.classList.toggle('bl-ctx-caja--menu-arriba', haciaArriba);
+    const sitio = Math.floor(haciaArriba ? arriba : abajo);
+    if (alto > sitio) this.menu.style.maxHeight = `${Math.max(48, sitio)}px`;
   }
 
   private emitir<T>(nombre: string, detalle?: T): void {

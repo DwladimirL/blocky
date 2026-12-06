@@ -492,20 +492,18 @@ async function medirTamano(b, t) {
     await fin('E-grupo', tipo === 'varias' && /2/.test(nombre), { placa: nombre });
   });
   await tarea('F-regla', async () => {
+    // BL-T9-CIERRE (BL-F9-VIVO, camino corto): la tarea empieza por la pieza, como las demás: tocar la bisagra · Ajustar · «＋ Regla con esta pieza»
+    // (abre Lógica con la regla que ya apunta a la bisagra) · tecla 2 · alternada · objetivo + · Listo.
     await abrir('?ejemplo=primera-biela');
-    await tocar('[data-prueba="logica"]', 'Lógica');
-    await tocar('[data-a="regla-nueva"]', '+ Primera regla');
+    await tocarPieza('m1', 'tocar la bisagra');
+    await tocar('[data-prueba="ctx-ajustar"]', 'Ajustar');
+    await tocar('[data-prueba="regla-con-pieza"]', '＋ Regla con esta pieza');
     await tocar('[data-a="grupo"][data-v="2"]', 'tecla 2');
     await tocar('[data-a="modoTecla"][data-v="alternada"]', 'alternada');
-    await tocar('[data-prueba="tocar-pieza"]', '⌖ tocar pieza');
-    const q = await page.evaluate(() => { const b = window.__blocky; const c = b.enPantalla('m1'); for (let r = 0; r < 80; r += 4) for (let a = 0; a < 6.28; a += 0.4) { const x = c.x + r * Math.cos(a), y = c.y + r * Math.sin(a); const h = b.escena.raycastPiezas(x, y); if (h && h.pieza === 'm1') return { x, y }; } return null; });
-    await pt.tocar(q.x, q.y);
-    pasos.push('tocar la bisagra en la escena');
-    await esperar(500);
     await tocar('[data-a="paso"][data-c="objetivo"][data-v="1"]', 'objetivo + (un paso)');
     await tocar('[data-prueba="regla-listo"]', 'Listo');
     const lg = (await g()).logica;
-    await fin('F-regla', !!lg && lg.bloques.some((x) => x.tipo === 'mover-actuador'));
+    await fin('F-regla', !!lg && lg.bloques.some((x) => x.tipo === 'mover-actuador' && x.parametros.pieza === 'm1'));
   });
   await tarea('G-probar-volver', async () => {
     await abrir('?ejemplo=primera-biela');

@@ -15,6 +15,9 @@ describe('texto y HTML', () => {
 
   it('sin cifra: «—» con su motivo', () => {
     expect(textoFaltaFuerza({ ...AVISO, deficit: null, motivo: 'sin pendiente medible' })).toBe('Falta fuerza: — (sin pendiente medible)');
+    // BL-T9-CIERRE (Wlady 1a): a medio acelerador dice con cuánto y si a fondo sube.
+    expect(textoFaltaFuerza({ ...AVISO, deficit: { ...AVISO.deficit!, disponible: 600.4 }, acelerador: 0.5, aFondoSube: true, disponibleAFondo: 1900 })).toBe('Falta fuerza: necesitas 1.850 N·m, tienes 600 N·m con el acelerador al 50 %; a fondo sí sube');
+    expect(textoFaltaFuerza({ ...AVISO, deficit: { ...AVISO.deficit!, disponible: 600.4 }, acelerador: 0.5, aFondoSube: false, disponibleAFondo: 1200.8 })).toBe('Falta fuerza: necesitas 1.850 N·m, tienes 600 N·m con el acelerador al 50 %; a fondo tampoco (1.201 N·m)');
   });
 
   it('va primero entre los avisos, con la clase de alerta (colores de los tokens), sus cifras y qué lo mueve', () => {

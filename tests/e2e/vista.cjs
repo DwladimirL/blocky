@@ -94,11 +94,15 @@ async function importar(page, kit, tactil, grafo, nombre) {
 
 const texto = (page, sel) => page.locator(sel).first().innerText();
 const radioDe = (page, uid) => page.evaluate((u) => window.__blocky.estado().grafo.piezas.find((p) => p.uid === u).rueda?.radioM ?? null, uid);
-/** El radio con que está dibujada la malla de una rueda (CylinderGeometry.parameters.radiusTop). */
+/** El radio con que está dibujada la malla de una rueda (la mitad del lado más largo de su caja). */
 const radioDibujado = (page, uid) =>
   page.evaluate((u) => {
     const m = window.__blocky.escena.mallas.get(u);
-    return m ? m.geometry.parameters.radiusTop : null;
+    if (!m) return null;
+    // Desde BL-MOD parte 7 la rueda es goma + llanta (ya no un CylinderGeometry): el radio es la mitad del lado más largo de su caja.
+    m.geometry.computeBoundingBox();
+    const b = m.geometry.boundingBox;
+    return Math.round((Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) / 2) * 1e6) / 1e6;
   }, uid);
 const celda = (page, clave, que) => page.evaluate(([k, q]) => document.querySelector(`[data-prueba="motor-vista"] tr[data-clave="${k}"] ${q}`)?.textContent?.trim() ?? null, [clave, que]);
 
@@ -131,15 +135,15 @@ async function probarRueda(browser, nombre, opciones, tactil, datos) {
     const r = document.querySelector('[data-rueda="radioM"] input');
     return [r.min, r.max, r.step];
   });
-  afirmar(rango.join() === '0.2,0.8,0.05', `el deslizador del radio va de 0,2 a 0,8 m de a 0,05 (${rango})`);
+  afirmar(rango.join() === '0.05,0.8,0.01', `el deslizador del radio va de 0,05 a 0,8 m de a 0,01 (BL-MOD parte 7) (${rango})`);
   await kit.captura('01-panel-normal');
 
   // Cifras antes de tocar nada: la hoja del carro con la rueda de serie.
   const dibujo0 = await radioDibujado(page, uid);
   afirmar(Math.abs(dibujo0 - 0.35) < 1e-6, `la rueda se dibuja con 0,35 m (${dibujo0})`);
 
-  // Cambiar el radio: teclado (flecha derecha en el deslizador) en el laptop, botón + con el dedo en el teléfono. Tres pasos: 0,35 → 0,50 m.
-  for (let i = 0; i < 3; i++) {
+  // Cambiar el radio: teclado (flecha derecha en el deslizador) en el laptop, botón + con el dedo en el teléfono. 15 pasos de 0,01 m (BL-MOD parte 7): 0,35 → 0,50 m.
+  for (let i = 0; i < 15; i++) {
     if (tactil) await page.tap('[data-rueda="radioM"] .bl-forma__mas');
     else {
       await page.focus('[data-rueda="radioM"] input');
@@ -165,8 +169,8 @@ async function probarRueda(browser, nombre, opciones, tactil, datos) {
   afirmar(((await page.getAttribute('[data-prueba="motor-vista"] tr[data-clave="fuerzaSuelo"]', 'data-mueve')) ?? '').length > 20, 'y dice qué la sube o la baja');
   await kit.captura('02-radio-0-50');
 
-  // Deshacer lo cubre (un paso por cada + o →: tres).
-  for (let i = 0; i < 3; i++) await kit.tocar('[data-prueba="deshacer"]');
+  // Deshacer lo cubre (un paso por cada + o →: quince).
+  for (let i = 0; i < 15; i++) await kit.tocar('[data-prueba="deshacer"]');
   const radio2 = await radioDe(page, uid);
   afirmar(radio2 === null, `deshacer devuelve la rueda a su medida de serie (${radio2})`);
   afirmar(Math.abs((await radioDibujado(page, uid)) - 0.35) < 1e-6, 'y el dibujo vuelve a 0,35 m');
@@ -180,7 +184,8 @@ async function probarRueda(browser, nombre, opciones, tactil, datos) {
   }, uid);
   await esperar(250);
   afirmar(await page.locator('[data-rueda="radioM"] .bl-forma__mas').isDisabled(), 'en el tope (0,80 m) el + queda desactivado');
-  afirmar((await texto(page, '[data-campo="rueda-aviso"]')) === 'El radio va de 0,2 a 0,8 m.', 'y sale «El radio va de 0,2 a 0,8 m.»');
+  const avisoRadio = await texto(page, '[data-campo="rueda-aviso"]');
+  afirmar(avisoRadio === 'El radio va de 0,05 a 0,80 m.', `y sale «El radio va de 0,05 a 0,80 m.» (${avisoRadio})`);
   afirmar(((await page.getAttribute('[data-rueda="radioM"] .bl-forma__mas', 'aria-label')) ?? '').length > 0, 'los botones − y + tienen nombre accesible');
   const caja = await page.locator('[data-rueda="radioM"] .bl-forma__mas').boundingBox();
   afirmar(caja.width >= 36 && caja.height >= 36, `el + tiene zona de toque suficiente (${Math.round(caja.width)} × ${Math.round(caja.height)} px)`);
@@ -190,7 +195,10 @@ async function probarRueda(browser, nombre, opciones, tactil, datos) {
   await esperar(700);
   const enPrueba = await page.evaluate((u) => {
     const e = window.__blocky.escena.piezasManejo.get(u);
-    return e ? e.malla.geometry.parameters.radiusTop : null;
+    if (!e) return null;
+    e.malla.geometry.computeBoundingBox();
+    const b = e.malla.geometry.boundingBox;
+    return Math.round((Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z) / 2) * 1e6) / 1e6;
   }, uid);
   afirmar(enPrueba !== null && Math.abs(enPrueba - 0.8) < 1e-6, `al probar, la rueda también se dibuja con su radio (${enPrueba} m)`);
   await kit.captura('04-rueda-en-la-prueba');

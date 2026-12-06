@@ -187,7 +187,12 @@ export function textoAvisoCapacidad(a: AvisoCapacidad): string {
 export function textoFaltaFuerza(a: AvisoFaltaFuerza): string {
   if (!a.deficit) return `${a.titulo}: — (${a.motivo ?? 'no se puede calcular'})`;
   const d = a.deficit;
-  return `${a.titulo}: necesitas ${formatear(Math.ceil(d.pedido), 0)} ${d.unidad}, tienes ${formatear(Math.round(d.disponible), 0)} ${d.unidad}`;
+  const base = `${a.titulo}: necesitas ${formatear(Math.ceil(d.pedido), 0)} ${d.unidad}, tienes ${formatear(Math.round(d.disponible), 0)} ${d.unidad}`;
+  // BL-T9-CIERRE (Wlady 1a): a medio acelerador se dice con cuánto acelerador y si a fondo sube.
+  if (a.acelerador === undefined) return base;
+  const pct = `${formatear(Math.round(a.acelerador * 100), 0)} %`;
+  const fondo = a.aFondoSube ? 'a fondo sí sube' : `a fondo tampoco (${formatear(Math.round(a.disponibleAFondo ?? 0), 0)} ${d.unidad})`;
+  return `${base} con el acelerador al ${pct}; ${fondo}`;
 }
 
 /** El aviso de la barra de energía: «Quedan N min» mientras hay carga, «Batería vacía» en 0 Wh. */
