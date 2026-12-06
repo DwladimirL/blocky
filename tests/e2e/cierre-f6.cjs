@@ -12,6 +12,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { elegirTodo } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'cierre-f6');
@@ -293,9 +294,9 @@ async function avisosYHoja(browser, plano) {
   await s.page.waitForFunction((n) => window.__blocky.estado().grafo.piezas.length === n, plano.piezas, { timeout: 20000 });
   await esperar(400);
   if (await s.page.locator('[data-prueba="modal-planos"]').isVisible()) await s.page.click('[data-accion="cerrar-planos"]').catch(() => {});
-  await s.tocar('[data-prueba="herramienta-mover"]');
-  await s.tocar('[data-prueba="grupo-todo"]').catch(async () => s.tocar('.bl-grupo button:text-is("Todo")'));
-  await s.tocar('[data-prueba="grupo-ensamble"]');
+  // F9: «Elegir lo unido» y «Guardar» de la barra contextual (antes Mover · Todo · Guardar como ensamble).
+  await elegirTodo(s.page, t.tactil);
+  await s.tocar('[data-prueba="ctx-guardar"]');
   await s.page.waitForSelector('.bl-ensamble-guardar:not([hidden])', { timeout: 5000 });
   await esperar(300);
   const h = await s.page.evaluate(() => {

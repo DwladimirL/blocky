@@ -1,15 +1,5 @@
 {
-  "laptop": {
-    "masaFabrica": 25,
-    "masaFinal": 20.443315936203213,
-    "puntos": 9,
-    "huecos": 1
-  },
-  "telefono": {
-    "masaFabrica": 25,
-    "masaFinal": 20.558127118991216,
-    "puntos": 9,
-    "huecos": 1
-  },
+  "laptop": {},
+  "telefono": {},
   "errores": []
 }

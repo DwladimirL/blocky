@@ -103,6 +103,29 @@ async function tocarYAjustar(page, tactil, p) {
   }
 }
 
+/**
+ * Elige todo lo unido (lo que hacía «Mover» · «Todo» antes de F9): toca la primera pieza a la vista y «Más ▾ · Elegir lo unido».
+ * Con una sola pieza (nada unido) queda elegida esa pieza.
+ */
+async function elegirTodo(page, tactil) {
+  await cerrarHoja(page, tactil);
+  let uid = null;
+  for (const u of await page.evaluate(() => window.__blocky.estado().grafo.piezas.map((p) => p.uid)))
+    if (await puntoDePieza(page, u)) {
+      uid = u;
+      break;
+    }
+  if (!uid) throw new Error('no hay pieza a la vista para elegir todo');
+  await elegirPieza(page, tactil, uid);
+  await tocarSel(page, tactil, '[data-prueba="ctx-mas"]');
+  const unido = page.locator('[data-prueba="ctx-elegirLoUnido"]:not([disabled]):not([aria-disabled="true"]) >> visible=true').first();
+  if (await unido.count()) {
+    if (tactil) await unido.tap();
+    else await unido.click();
+    await esperar(300);
+  } else await tocarSel(page, tactil, '[data-prueba="ctx-mas"]');
+}
+
 /** Abre «Más (N) ▾» de la hoja a la vista, si está plegado (lo avanzado de la revelación progresiva de BL-P7). */
 async function abrirMas(page, tactil) {
   const mas = page.locator('[data-prueba="hoja-mas"][aria-expanded="false"] >> visible=true').first();
@@ -113,4 +136,4 @@ async function abrirMas(page, tactil) {
   }
 }
 
-module.exports = { tocarYAjustar, abrirHoja, abrirMas, cerrarHoja, elegirPieza, puntoDePieza };
+module.exports = { elegirTodo, tocarYAjustar, abrirHoja, abrirMas, cerrarHoja, elegirPieza, puntoDePieza };

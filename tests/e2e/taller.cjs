@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, elegirPieza } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'taller');
@@ -164,8 +165,8 @@ async function recorrido(kit, page, tactil, res) {
   await kit.tocar('[data-prueba="pieza-bloque"]');
 
   // 2 · Forma: elegir la segunda caja, escalar en X con vista previa antes de soltar.
-  await kit.tocar('[data-prueba="herramienta-forma"]');
-  await kit.elegir(await kit.enPantalla('b2'));
+  // F9: Modelar · Forma se abre desde lo elegido (barra contextual).
+  await abrirHoja(page, tactil, 'forma', 'b2');
   afirmar(await page.locator('[data-prueba="panel-forma"]').isVisible(), 'el panel de forma se abre al elegir una pieza');
   await kit.captura('panel-forma');
   await kit.deslizar('escalaX', 2, { soloPrevia: true });
@@ -232,7 +233,8 @@ async function recorrido(kit, page, tactil, res) {
   await kit.captura('girada-45');
 
   // 6 · Soldar: elegir b1 y b2, ver la vista previa, soldar.
-  await kit.tocar('[data-prueba="herramienta-soldar"]');
+  // F9: Conectar · Soldar desde b1; la hoja espera los toques de siempre.
+  await abrirHoja(page, tactil, 'soldar', 'b1');
   await kit.elegir(await kit.enPantalla('b1'));
   await kit.elegir(await kit.enPantalla('b2'));
   afirmar(/Soldar 2 piezas/.test(await kit.texto('[data-prueba="vista-previa"]')), 'vista previa «Soldar 2 piezas»');
@@ -281,12 +283,10 @@ async function recorrido(kit, page, tactil, res) {
   await page.waitForSelector('[data-prueba="plano"]');
   await kit.tocar('[data-accion="cerrar-planos"]');
   const guardado = JSON.stringify((await kit.estado()).grafo);
-  await kit.tocar('[data-prueba="herramienta-quitar"]');
-  const quitar = await kit.enPantalla('b1');
-  await kit.apuntar(quitar);
-  await kit.aplicar(quitar);
+  // F9: Quitar es una acción de la barra de lo elegido.
+  await elegirPieza(page, tactil, 'b1');
+  await kit.tocar('[data-prueba="ctx-quitar"]');
   afirmar(JSON.stringify((await kit.estado()).grafo) !== guardado, 'se cambió el vehículo después de guardar');
-  await kit.tocar('[data-prueba="herramienta-quitar"]');
   await page.reload();
   await page.waitForFunction(() => window.__blocky);
   await kit.tocar('[data-prueba="planos"]');
