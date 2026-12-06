@@ -71,6 +71,23 @@ export const BOTONES = [
   'copiar',
   'pegar',
   'duplicar',
+  // F10 (BL-T10-CONTRATOS, D-91 a D-93, BL-P8): espejo en vivo (M en el taller), elegir todo (Ctrl + A), por caja, volteado, el menú del vacío (clic derecho o toque largo),
+  // grilla apagada mientras se mantiene (Alt al colocar) y las teclas del modo técnico con un campo en foco (Tab, Mayús + Tab, Intro, ↑ ↓, Mayús + ↑ ↓). Copiar, pegar y
+  // duplicar ya existían (BL-VR-4): van justo después de ellos. Aditivo: las pruebas de F4 a F9 fijan dónde van los de antes y este es un hueco libre. Teclas propuestas en `TECLAS_F10`
+  // (`src/contratos/seleccion.ts`); las pone cada bloque de F10 en `src/entrada/entrada.ts`.
+  'espejo',
+  'elegirTodo',
+  'elegirCaja',
+  'duplicarVolteado',
+  'menuVacio',
+  'sinGrilla',
+  'tecnicoCampoSiguiente',
+  'tecnicoCampoAnterior',
+  'tecnicoAplicar',
+  'tecnicoSubir',
+  'tecnicoBajar',
+  'tecnicoSubir10',
+  'tecnicoBajar10',
   'frenteIzquierda',
   'frenteDerecha',
   // F6 (BL-T6-BANCO, `BancoMotor.md`): el motor por dentro en el banco. P pausa el dibujo (o lo reanuda); [ y ] mueven el cigüeñal 15° en pausa.
@@ -132,6 +149,23 @@ export function botonesSueltos(): Record<BotonEntrada, boolean> {
 export function accionesVacias(perfil: PerfilEntrada, cuadro = 0): AccionesEntrada {
   return { cuadro, ejes: ejesEnCero(), botones: botonesSueltos(), pulsados: botonesSueltos(), perfil, fuente: 'ninguna' };
 }
+
+/** Los botones de F10 (BL-T10-CONTRATOS), en el orden de `BOTONES`. */
+export const BOTONES_F10 = [
+  'espejo',
+  'elegirTodo',
+  'elegirCaja',
+  'duplicarVolteado',
+  'menuVacio',
+  'sinGrilla',
+  'tecnicoCampoSiguiente',
+  'tecnicoCampoAnterior',
+  'tecnicoAplicar',
+  'tecnicoSubir',
+  'tecnicoBajar',
+  'tecnicoSubir10',
+  'tecnicoBajar10',
+] as const satisfies readonly BotonEntrada[];
 
 /** Los nueve botones de grupo de acción, en orden: `BOTONES_GRUPO[n - 1]` es el del grupo n (D-39). */
 export const BOTONES_GRUPO = ['grupo1', 'grupo2', 'grupo3', 'grupo4', 'grupo5', 'grupo6', 'grupo7', 'grupo8', 'grupo9'] as const satisfies readonly BotonEntrada[];
