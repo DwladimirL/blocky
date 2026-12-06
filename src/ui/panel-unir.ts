@@ -1,11 +1,15 @@
-// Nodo `interfaz-informacion` (BL-MEC): el panel de la herramienta «Unir». Usa la tarjeta y los estilos del panel de forma (`forma.css`): no trae colores ni medidas propias.
-// Dice qué tocar, dónde quedó el giro y deja elegir el tipo de unión, el eje y, en la corredera, su recorrido. Todo con ratón, teclado (botones) y toque.
+// Nodo `interfaz-informacion` (BL-MEC; F9: Conectar · Unir, `Herramientas.md`): el panel de «Unir». Usa la tarjeta y los estilos del panel de forma (`forma.css`):
+// no trae colores ni medidas propias. Dice qué tocar (Base y Brazo), deja elegir el tipo de unión (Bisagra, Corredera, Fija a la vista; Rótula, Engranaje,
+// Correa y Leva en «Otra ▾»), el eje y, en la corredera, su recorrido; «Unir» siempre a la vista. Lo avanzado («Lo que armaste», Quitar unión, De nuevo,
+// Mecanismos en vivo y la guía) tras «Más (N) ▾». Todo con ratón, teclado y toque.
 import type { TipoUnion } from '../contratos/catalogo';
 import type { EstadoHerramientaUnir } from '../editor/herramienta-unir';
 import type { EjeVehiculo } from '../editor/unir';
 import { escapar, formatear } from './cifras';
 import { ID_EJEMPLO_BIELA } from '../editor/ejemplos-mecanismos';
 import type { MecanismoReconocido } from '../vehiculo/reconocer-mecanismos';
+import type { PestanaConectar } from '../contratos/seleccion';
+import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja, instalarHoja, masAbierto } from './barra-contextual';
 import './forma.css';
 import './unir.css';
 
@@ -32,61 +36,58 @@ const TIPOS: { tipo: TipoUnion; texto: string; ayuda: string }[] = [
   { tipo: 'fija', texto: 'Fija', ayuda: 'Vuelven a ser un solo cuerpo.' },
 ];
 
-const el = <T extends HTMLElement>(raiz: ParentNode, sel: string): T => {
-  const e = raiz.querySelector<T>(sel);
-  if (!e) throw new Error(`falta ${sel}`);
-  return e;
-};
+/** Los tipos a la vista; los demás van en «Otra ▾». */
+export const TIPOS_A_LA_VISTA: readonly TipoUnion[] = ['bisagra', 'corredera', 'fija'];
 
-export class PanelUnir {
-  private readonly caja: HTMLElement;
-  private ultimoToqueEscenaMs = -1e9;
+const SIN_EJE: readonly TipoUnion[] = ['rotula', 'fija', 'engranaje', 'correa', 'leva'];
 
-  constructor(
-    private readonly raiz: HTMLElement,
-    private readonly acciones: AccionesPanelUnir,
-  ) {
-    const recorrido = (extremo: 0 | 1, nombre: string) => `
+/** Opciones con que se dibuja la hoja de Conectar · Unir. */
+export interface OpcionesHojaUnir {
+  enVivo?: boolean;
+  reconocidos?: readonly MecanismoReconocido[];
+  /** Las pestañas de Conectar que aplican (`pestanasConectar`); sin el dato, Unir y Soldar. */
+  pestanas?: readonly PestanaConectar[];
+  abierto?: boolean;
+}
+
+/** La hoja de Conectar · Unir como HTML. Pura: las pruebas la cuentan con `contarControles` igual que se dibuja. */
+export function htmlUnir(e: EstadoHerramientaUnir, o: OpcionesHojaUnir = {}): string {
+  const abierto = o.abierto ?? masAbierto('conectar');
+  const pestanas = o.pestanas && o.pestanas.length > 0 ? o.pestanas : (['unir', 'soldar'] as PestanaConectar[]);
+  const detalle = e.nombreA ? `${e.nombreA} → ${e.nombreB ?? '…'}` : '';
+  const cabeza = htmlCabezaHoja({ herramienta: 'conectar', detalle, pestanas, activa: 'unir' });
+  const piezas = e.nombreA
+    ? `<strong>Base</strong> ${escapar(e.nombreA)} (donde va el giro) con <strong>Brazo</strong> ${e.nombreB ? escapar(e.nombreB) : '…'}. Toca otra pieza para cambiar el brazo.${e.existente ? ` Ya unidas: ${TIPOS.find((t) => t.tipo === e.existente)!.texto.toLowerCase()}.` : ''}`
+    : 'Toca la pieza Base (donde va el giro) y después el Brazo.';
+  const ancla = e.tipo === 'engranaje' || e.tipo === 'correa' || e.tipo === 'leva' ? '' : e.ancla ? `Giro ${e.enAgujero ? 'en un agujero' : 'en'}: ${e.ancla.map((x) => formatear(x, 2)).join(' · ')} m` : '';
+  const tipoBoton = (t: (typeof TIPOS)[number]) =>
+    `<button type="button" class="bl-boton${t.tipo === e.tipo ? ' bl-herramienta--activa' : ''}" data-tipo="${t.tipo}" data-prueba="unir-tipo-${t.tipo}" role="radio" aria-checked="${t.tipo === e.tipo}" title="${escapar(t.ayuda)}">${t.texto}</button>`;
+  const otras = TIPOS.filter((t) => !TIPOS_A_LA_VISTA.includes(t.tipo));
+  const otraElegida = otras.some((t) => t.tipo === e.tipo);
+  const otra = `<select class="bl-selector${otraElegida ? ' bl-herramienta--activa' : ''}" data-unir-otra data-prueba="unir-tipo-otra" aria-label="Otro tipo de unión"><option value=""${otraElegida ? '' : ' selected'}>Otra ▾</option>${otras.map((t) => `<option value="${t.tipo}"${t.tipo === e.tipo ? ' selected' : ''}>${t.texto}</option>`).join('')}</select>`;
+  const conEje = !SIN_EJE.includes(e.tipo);
+  const eje = conEje
+    ? `<label class="bl-campo-fila" data-seccion="eje"><span class="bl-campo-fila__nombre">Eje</span><select class="bl-selector" data-unir-eje data-prueba="unir-eje" aria-label="Eje de la unión">${(['x', 'y', 'z'] as const).map((x) => `<option value="${x}"${x === e.eje ? ' selected' : ''}>${x.toUpperCase()}</option>`).join('')}</select></label>`
+    : '';
+  const recorrido = (extremo: 0 | 1, nombre: string) => `
       <div class="bl-forma__linea" data-prueba="unir-recorrido-${extremo}">
         <span class="bl-forma__nombre">${nombre}</span>
-        <span class="bl-forma__valor"><span data-campo="recorrido-${extremo}"></span> <span class="bl-forma__unidad">m</span></span>
+        <span class="bl-forma__valor"><span data-campo="recorrido-${extremo}">${formatear(e.recorrido[extremo], 2)}</span> <span class="bl-forma__unidad">m</span></span>
       </div>
       <div class="bl-forma__botones">
         <button type="button" class="bl-boton" data-extremo="${extremo}" data-sentido="-1" aria-label="${nombre}: menos 0,05 m">−</button>
         <button type="button" class="bl-boton" data-extremo="${extremo}" data-sentido="1" aria-label="${nombre}: más 0,05 m">+</button>
       </div>`;
-    this.caja = document.createElement('aside');
-    this.caja.className = 'bl-forma bl-unir';
-    this.caja.dataset.prueba = 'panel-unir';
-    this.caja.hidden = true;
-    this.caja.setAttribute('aria-label', 'Unir dos piezas');
-    this.caja.innerHTML = `
-      <h3 class="bl-forma__titulo">Unir</h3>
-      <p class="bl-forma__ayuda" data-campo="ayuda" data-prueba="unir-ayuda" aria-live="polite"></p>
-      <section class="bl-forma__seccion">
-        <p class="bl-forma__linea-texto" data-campo="piezas" data-prueba="unir-piezas"></p>
-        <p class="bl-forma__linea-texto" data-campo="ancla" data-prueba="unir-ancla"></p>
+  const avanzado = `<section class="bl-forma__seccion" data-seccion="reconocidos" data-prueba="unir-reconocidos" aria-live="polite">${htmlReconocidos(o.reconocidos ?? [])}</section>
+      <div class="bl-forma__botones">
+        <button type="button" class="bl-boton" data-prueba="unir-quitar" data-accion-unir="quitar"${e.existente === null ? ' disabled' : ''}>Quitar unión</button>
+        <button type="button" class="bl-boton" data-prueba="unir-de-nuevo" data-accion-unir="de-nuevo">De nuevo</button>
+      </div>
+      <section class="bl-forma__seccion" data-seccion="en-vivo">
+        <button type="button" class="bl-boton bl-forma__libre" data-prueba="mecanismos-en-vivo" aria-pressed="${!!o.enVivo}" title="Apagado: lo que unes se mueve solo en el banco (?escenario=banco) y en el vehículo cuenta rígido, para que el teléfono vaya fluido. Encendido: también se mueve al probar el vehículo; pide una computadora potente (baja los FPS con muchos mecanismos).">
+          <span aria-hidden="true">⚙</span> <span class="bl-forma__libre-texto">Mecanismos en vivo al probar</span> <span class="bl-forma__estado" data-campo="en-vivo-estado">${o.enVivo ? 'también en el vehículo' : 'solo banco'}</span>
+        </button>
       </section>
-      <section class="bl-forma__seccion" data-seccion="tipo">
-        <div class="bl-forma__ejes" role="radiogroup" aria-label="Tipo de unión">
-          ${TIPOS.map((t) => `<button type="button" class="bl-boton" data-tipo="${t.tipo}" data-prueba="unir-tipo-${t.tipo}" role="radio" aria-checked="false" title="${t.ayuda}">${t.texto}</button>`).join('')}
-        </div>
-        <small class="bl-forma__mueve" data-campo="tipo-ayuda"></small>
-      </section>
-      <section class="bl-forma__seccion" data-seccion="eje">
-        <div class="bl-forma__linea"><span class="bl-forma__nombre">Eje</span></div>
-        <div class="bl-forma__ejes" role="radiogroup" aria-label="Eje de la unión">
-          <button type="button" class="bl-boton bl-forma__eje" data-eje="x" data-prueba="unir-eje-x" role="radio" aria-checked="false" title="Eje X: de izquierda a derecha del vehículo">X</button>
-          <button type="button" class="bl-boton bl-forma__eje" data-eje="y" data-prueba="unir-eje-y" role="radio" aria-checked="false" title="Eje Y: vertical">Y</button>
-          <button type="button" class="bl-boton bl-forma__eje" data-eje="z" data-prueba="unir-eje-z" role="radio" aria-checked="false" title="Eje Z: hacia adelante">Z</button>
-        </div>
-      </section>
-      <section class="bl-forma__seccion" data-seccion="recorrido">
-        ${recorrido(0, 'Recorrido mínimo')}
-        ${recorrido(1, 'Recorrido máximo')}
-        <small class="bl-forma__mueve">Lo que se desliza la segunda pieza desde como está armada (0 m). Más recorrido deja más carrera; un tope corto la frena antes.</small>
-      </section>
-      <section class="bl-forma__seccion" data-seccion="reconocidos" data-prueba="unir-reconocidos" aria-live="polite"></section>
       <details class="bl-forma__seccion bl-unir__guia" data-prueba="guia-biela">
         <summary class="bl-forma__nombre">Guía: Mi primera biela</summary>
         <ol class="bl-unir__pasos">
@@ -97,25 +98,51 @@ export class PanelUnir {
           <li>Pon el pasador más lejos que lo que mide la biela: sale «Lazo imposible», porque la manivela ya no da la vuelta.</li>
         </ol>
         <button type="button" class="bl-boton" data-prueba="guia-cargar" data-accion-unir="ejemplo">Cargar el ejemplo</button>
-      </details>
-      <section class="bl-forma__seccion" data-seccion="en-vivo">
-        <button type="button" class="bl-boton bl-forma__libre" data-prueba="mecanismos-en-vivo" aria-pressed="false" title="Apagado: lo que unes se mueve solo en el banco (?escenario=banco) y en el vehículo cuenta rígido, para que el teléfono vaya fluido. Encendido: también se mueve al probar el vehículo; pide una computadora potente (baja los FPS con muchos mecanismos).">
-          <span aria-hidden="true">⚙</span> <span class="bl-forma__libre-texto">Mecanismos en vivo al probar</span> <span class="bl-forma__estado" data-campo="en-vivo-estado">solo banco</span>
-        </button>
-      </section>
-      <div class="bl-forma__botones">
-        <button type="button" class="bl-boton bl-boton--primario" data-prueba="unir-confirmar" data-accion-unir="unir">Unir</button>
-        <button type="button" class="bl-boton" data-prueba="unir-quitar" data-accion-unir="quitar">Quitar unión</button>
-        <button type="button" class="bl-boton" data-prueba="unir-de-nuevo" data-accion-unir="de-nuevo">De nuevo</button>
-      </div>`;
+      </details>`;
+  return `${cabeza}
+    <p class="bl-forma__ayuda" data-campo="ayuda" data-prueba="unir-ayuda" aria-live="polite">${escapar(e.ayuda)}</p>
+    <section class="bl-forma__seccion">
+      <p class="bl-forma__linea-texto" data-campo="piezas" data-prueba="unir-piezas">${piezas}</p>
+      <p class="bl-forma__linea-texto" data-campo="ancla" data-prueba="unir-ancla">${ancla}</p>
+    </section>
+    <section class="bl-forma__seccion" data-seccion="tipo">
+      <div class="bl-forma__ejes bl-unir__tipos" role="radiogroup" aria-label="Tipo de unión">${TIPOS.filter((t) => TIPOS_A_LA_VISTA.includes(t.tipo)).map(tipoBoton).join('')}${otra}</div>
+      <small class="bl-forma__mueve" data-campo="tipo-ayuda">${escapar(TIPOS.find((t) => t.tipo === e.tipo)!.ayuda)}</small>
+      ${eje}
+    </section>
+    ${e.tipo === 'corredera' ? `<section class="bl-forma__seccion" data-seccion="recorrido">${recorrido(0, 'Recorrido mínimo')}${recorrido(1, 'Recorrido máximo')}<small class="bl-forma__mueve">Lo que se desliza la segunda pieza desde como está armada (0 m). Más recorrido deja más carrera; un tope corto la frena antes.</small></section>` : ''}
+    <div class="bl-forma__botones">
+      <button type="button" class="bl-boton bl-boton--primario" data-prueba="unir-confirmar" data-accion-unir="unir"${e.puede ? '' : ' disabled'}>Unir</button>
+    </div>
+    ${htmlBotonMas(contarControles(avanzado), abierto)}
+    ${htmlAvanzado(avanzado)}`;
+}
+
+export class PanelUnir {
+  private readonly caja: HTMLElement;
+  private ultimoToqueEscenaMs = -1e9;
+  private ultimo: { e: EstadoHerramientaUnir; enVivo: boolean; reconocidos: readonly MecanismoReconocido[] } | null = null;
+  private firma = '';
+  /** Las pestañas de Conectar que aplican a lo elegido (las pone el cierre con `fijarPestanas`). */
+  private pestanas: readonly PestanaConectar[] = ['unir', 'soldar'];
+
+  constructor(
+    private readonly raiz: HTMLElement,
+    private readonly acciones: AccionesPanelUnir,
+  ) {
+    this.caja = document.createElement('aside');
+    this.caja.className = 'bl-forma bl-unir';
+    this.caja.dataset.prueba = 'panel-unir';
+    this.caja.hidden = true;
+    this.caja.setAttribute('aria-label', 'Conectar: unir dos piezas');
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
+    instalarHoja(this.caja, () => (this.ultimo ? 'conectar' : null), () => this.repintar());
     // Un toque sobre la escena termina en un «clic» fantasma sobre lo que quedó bajo el dedo: se ignora (igual que en el panel de forma).
     document.addEventListener('pointerup', (e) => { if (e.target instanceof HTMLCanvasElement) this.ultimoToqueEscenaMs = performance.now(); }, true);
     this.caja.addEventListener('click', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
       if (!t || t.disabled || performance.now() - this.ultimoToqueEscenaMs < 450) return;
       if (t.dataset.tipo) return this.acciones.fijarTipo(t.dataset.tipo as TipoUnion);
-      if (t.dataset.eje) return this.acciones.fijarEje(t.dataset.eje as EjeVehiculo);
       if (t.dataset.extremo) return this.acciones.empujarRecorrido(Number(t.dataset.extremo) as 0 | 1, Number(t.dataset.sentido) as 1 | -1);
       if (t.dataset.accionUnir === 'unir') return this.acciones.unir();
       if (t.dataset.accionUnir === 'quitar') return this.acciones.quitar();
@@ -123,29 +150,49 @@ export class PanelUnir {
       if (t.dataset.accionUnir === 'ejemplo') return this.acciones.cargarEjemplo();
       if (t.dataset.prueba === 'mecanismos-en-vivo') return this.acciones.fijarEnVivo(t.getAttribute('aria-pressed') !== 'true');
     });
+    this.caja.addEventListener('change', (e) => {
+      const t = e.target as HTMLSelectElement;
+      if (t.dataset.unirOtra !== undefined && t.value) return this.acciones.fijarTipo(t.value as TipoUnion);
+      if (t.dataset.unirEje !== undefined) return this.acciones.fijarEje(t.value as EjeVehiculo);
+    });
+    // Las teclas en las listas no llegan al taller.
+    this.caja.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement).tagName === 'SELECT') e.stopPropagation();
+    });
+  }
+
+  /** F9: las pestañas de Conectar que aplican a lo elegido (`pestanasConectar` del contrato). */
+  fijarPestanas(p: readonly PestanaConectar[]): void {
+    this.pestanas = p;
+    this.repintar();
+  }
+
+  private repintar(): void {
+    this.firma = '';
+    if (this.ultimo) this.actualizar(this.ultimo.e, this.ultimo.enVivo, this.ultimo.reconocidos);
   }
 
   /** null cierra el panel (otra herramienta). */
   actualizar(e: EstadoHerramientaUnir | null, enVivo = false, reconocidos: readonly MecanismoReconocido[] = []): void {
     this.caja.hidden = e === null;
-    if (!e) return;
+    if (!e) {
+      this.ultimo = null;
+      this.firma = '';
+      return;
+    }
+    this.ultimo = { e, enVivo, reconocidos };
     // Como el panel de forma: en el teléfono esconde la hoja de stats y deja la vista previa encima (distribucion.css y forma.css). Al cambiar de herramienta lo apaga el panel de forma.
     this.raiz.classList.add('bl-con-forma');
-    el(this.caja, '[data-campo="ayuda"]').textContent = e.ayuda;
-    el(this.caja, '[data-campo="piezas"]').textContent = e.nombreA ? `${e.nombreA}${e.nombreB ? ` ↔ ${e.nombreB}` : ' ↔ …'}${e.existente ? ` (ya unidas: ${TIPOS.find((t) => t.tipo === e.existente)!.texto.toLowerCase()})` : ''}` : 'Ninguna pieza elegida.';
-    el(this.caja, '[data-campo="ancla"]').textContent = e.tipo === 'engranaje' || e.tipo === 'correa' || e.tipo === 'leva' ? '' : e.ancla ? `Giro ${e.enAgujero ? 'en un agujero' : 'en'}: ${e.ancla.map((x) => formatear(x, 2)).join(' · ')} m` : '';
-    for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-tipo]')) b.setAttribute('aria-checked', String(b.dataset.tipo === e.tipo));
-    el(this.caja, '[data-campo="tipo-ayuda"]').textContent = TIPOS.find((t) => t.tipo === e.tipo)!.ayuda;
-    el(this.caja, '[data-seccion="eje"]').hidden = e.tipo === 'rotula' || e.tipo === 'fija' || e.tipo === 'engranaje' || e.tipo === 'correa' || e.tipo === 'leva';
-    for (const b of this.caja.querySelectorAll<HTMLButtonElement>('[data-eje]')) b.setAttribute('aria-checked', String(b.dataset.eje === e.eje));
-    el(this.caja, '[data-seccion="recorrido"]').hidden = e.tipo !== 'corredera';
-    el(this.caja, '[data-campo="recorrido-0"]').textContent = formatear(e.recorrido[0], 2);
-    el(this.caja, '[data-campo="recorrido-1"]').textContent = formatear(e.recorrido[1], 2);
-    el<HTMLButtonElement>(this.caja, '[data-prueba="unir-confirmar"]').disabled = !e.puede;
-    el(this.caja, '[data-prueba="mecanismos-en-vivo"]').setAttribute('aria-pressed', String(enVivo));
-    el(this.caja, '[data-campo="en-vivo-estado"]').textContent = enVivo ? 'también en el vehículo' : 'solo banco';
-    el<HTMLButtonElement>(this.caja, '[data-prueba="unir-quitar"]').disabled = e.existente === null;
-    el(this.caja, '[data-seccion="reconocidos"]').innerHTML = htmlReconocidos(reconocidos);
+    const abierto = masAbierto('conectar');
+    const firma = JSON.stringify([e, enVivo, reconocidos, this.pestanas, abierto]);
+    if (firma === this.firma) return;
+    this.firma = firma;
+    const enfocado = (document.activeElement as HTMLElement | null)?.dataset?.prueba;
+    const guiaAbierta = this.caja.querySelector<HTMLDetailsElement>('[data-prueba="guia-biela"]')?.open ?? false;
+    this.caja.innerHTML = htmlUnir(e, { enVivo, reconocidos, pestanas: this.pestanas, abierto });
+    if (guiaAbierta) this.caja.querySelector<HTMLDetailsElement>('[data-prueba="guia-biela"]')!.open = true;
+    aplicarMas(this.caja, 'conectar');
+    if (enfocado && !this.caja.contains(document.activeElement)) this.caja.querySelector<HTMLElement>(`[data-prueba="${enfocado}"]`)?.focus({ preventScroll: true });
   }
 }
 

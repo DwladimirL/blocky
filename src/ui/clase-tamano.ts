@@ -2,7 +2,7 @@
 // por el ancho solo recibía la distribución de laptop). Es el único lugar de `src/` que conoce los cortes 500, 640 y 1023; todo lo demás pregunta aquí.
 // Lo táctil se decide por el puntero (`pointer: coarse`), no por el ancho: un iPad horizontal es «A» con controles táctiles.
 
-/** CH teléfono horizontal · CV teléfono vertical · M tableta vertical · A amplio (iPad horizontal y laptop). */
+/** CH teléfono horizontal · CV teléfono vertical · M tableta vertical · A amplio (iPad horizontal y laptop). `Distribucion.md` v1.6 (F9): A solo en horizontal. */
 export type ClaseTamano = 'CH' | 'CV' | 'M' | 'A';
 
 /** Los cortes, en px CSS. La primera regla que cumple gana, en este orden: CH, CV, M, A. */
@@ -10,11 +10,16 @@ export const CORTE_ALTO_CH = 500;
 export const CORTE_ANCHO_CV = 640;
 export const CORTE_ANCHO_M = 1023;
 
-/** La clase de una ventana de `ancho` × `alto` px CSS (puro: lo prueban las pruebas sin DOM). */
+/**
+ * La clase de una ventana de `ancho` × `alto` px CSS (puro: lo prueban las pruebas sin DOM). `Distribucion.md` v1.6: M = de 641 a 1023 de ancho, o vertical
+ * (más alta que ancha) desde 641; A = 1024 o más de ancho y horizontal. Así el iPad Air 13" vertical (1024 × 1366) es M y conserva ≥ 60 % de escena.
+ * Una ventana cuadrada cuenta como horizontal (`orientation: landscape` de CSS: ancho ≥ alto).
+ */
 export function claseDeVentana(ancho: number, alto: number): ClaseTamano {
   if (alto <= CORTE_ALTO_CH) return 'CH';
   if (ancho <= CORTE_ANCHO_CV) return 'CV';
   if (ancho <= CORTE_ANCHO_M) return 'M';
+  if (alto > ancho) return 'M';
   return 'A';
 }
 

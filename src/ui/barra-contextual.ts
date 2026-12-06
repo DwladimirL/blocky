@@ -1,0 +1,523 @@
+// Nodo `interfaz-informacion`, nodo n2 `barra-contextual` (F9, BL-T9-INTERFAZ): lo que sirve para lo elegido, junto a lo elegido (`Seleccion.md` S2–S8).
+// - La barra `.bl-ctx[data-tipo]` con las acciones de `accionesPara` (contrato `src/contratos/seleccion.ts`), su menú «Más» y la placa con el nombre (tocar el
+//   nombre de una pieza abre un campo para renombrarla).
+// - La cabecera común de las hojas de herramienta (✕, pestañas) y la revelación progresiva («Más (N) ▾», recordada por herramienta), que usan los paneles.
+// Esta capa no cambia nada: emite el id de la acción, el nombre nuevo o «soltar» (eventos del documento y, si se dan, funciones); quien aplica es el editor,
+// enganchado en `src/main.ts`. Todo con teclado y con toque: botones de `--touch-min` o más, Esc cierra el menú y el campo.
+import type { Uid } from '../contratos/comunes';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import {
+  accionesPara,
+  nombreDeSeleccion,
+  type AccionSeleccion,
+  type ContextoAcciones,
+  type FuenteCatalogo,
+  type HerramientaTaller,
+  type IdAccionSeleccion,
+  type PestanaHerramienta,
+  type Seleccion,
+  type TipoSeleccion,
+} from '../contratos/seleccion';
+import { escapar } from './cifras';
+import type { ClaseTamano } from './clase-tamano';
+import type { Reserva } from './zona-libre';
+import './barra-contextual.css';
+
+// ——— Eventos que emite (los oye `main.ts` en el cierre) ———
+
+/** Tocar una acción de la barra o del menú «Más»: `detail.id` es el `IdAccionSeleccion` a aplicar. Una acción apagada no se emite. */
+export const EVENTO_ACCION_SELECCION = 'bl:accion-seleccion';
+export interface DetalleAccionSeleccion {
+  id: IdAccionSeleccion;
+}
+/** Renombrar desde la placa: la pieza y su nombre nuevo, ya recortado (vacío = volver al nombre del catálogo). Lo lleva a `ModeloVehiculo` quien lo oye. */
+export const EVENTO_RENOMBRAR_PIEZA = 'bl:renombrar-pieza';
+export interface DetalleRenombrarPieza {
+  pieza: Uid;
+  nombre: string;
+}
+/** El ✕ de la placa: soltar la selección (lo mismo que Esc o tocar el suelo vacío). */
+export const EVENTO_SOLTAR_SELECCION = 'bl:soltar-seleccion';
+/** Una pestaña de una hoja de herramienta (Forma · Puntos · Huecos, Unir · Soldar · Cable). */
+export const EVENTO_PESTANA_HOJA = 'bl:pestana-hoja';
+export interface DetallePestanaHoja {
+  herramienta: HerramientaTaller;
+  pestana: PestanaHerramienta;
+}
+/** El ✕ de una hoja de herramienta: cerrarla y dejar la selección (`Herramientas.md` § Salir). */
+export const EVENTO_CERRAR_HOJA = 'bl:cerrar-hoja';
+export interface DetalleCerrarHoja {
+  herramienta: HerramientaTaller | 'boceto';
+}
+
+/** El largo máximo de un nombre de pieza, en caracteres (como el de un plano). */
+export const LARGO_NOMBRE_MAX = 40;
+
+/** El nombre que se guarda al renombrar: sin espacios de más y cortado a `LARGO_NOMBRE_MAX`. Vacío quiere decir «el del catálogo». */
+export function limpiarNombre(t: string): string {
+  return t.replace(/\s+/g, ' ').trim().slice(0, LARGO_NOMBRE_MAX);
+}
+
+// ——— Lo que se dibuja ———
+
+/** El ícono de cada acción (texto, sin emoji de color: `︎` donde el sistema podría pintarlo). */
+export const ICONO_ACCION: Record<IdAccionSeleccion, string> = {
+  ajustar: '⚒︎',
+  modelar: '◈',
+  conectar: '⚭',
+  unir: '⚭',
+  soldar: '⌁',
+  guardar: '▤',
+  duplicar: '⧉',
+  quitar: '✕',
+  elegirMas: '＋',
+  quitarPunto: '−',
+  sumarPunto: '＋',
+  mas: '⋯',
+  copiar: '⎘',
+  pegar: '⎗',
+  elegirLoUnido: '⛓︎',
+  encuadrar: '⌖',
+  anclarBanco: '⚓︎',
+};
+
+/** La tecla que hace lo mismo, para el `title` del botón (la pista). Solo las que ya existen en `src/entrada/`. */
+const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F' };
+
+function pista(a: AccionSeleccion): string {
+  const tecla = a.boton ? TECLA_DE_BOTON[a.boton] : undefined;
+  const base = tecla ? `${a.etiqueta} (${tecla})` : a.etiqueta;
+  return a.disponible ? base : `${base}: ${a.motivo ?? 'no se puede ahora'}`;
+}
+
+function htmlBoton(a: AccionSeleccion, clase: string): string {
+  const presionado = a.activa !== undefined || a.herramienta !== null ? ` aria-pressed="${a.activa === true}"` : '';
+  const apagado = a.disponible ? '' : ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}"`;
+  const menu = a.id === 'mas' ? ' aria-haspopup="menu" aria-expanded="false"' : '';
+  return `<button type="button" class="${clase}" data-accion="${a.id}" data-prueba="ctx-${a.id}"${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${ICONO_ACCION[a.id]}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
+}
+
+/** Los botones de la barra (las acciones con `lugar: 'barra'`, en el orden del contrato). Vacío con «nada». */
+export function htmlBarraContextual(acciones: readonly AccionSeleccion[]): string {
+  return acciones
+    .filter((a) => a.lugar === 'barra')
+    .map((a) => htmlBoton(a, 'bl-ctx__accion'))
+    .join('');
+}
+
+/** Las filas del menú «Más» (S8): las acciones con `lugar: 'mas'`, filas de 48 px. */
+export function htmlMenuMas(acciones: readonly AccionSeleccion[]): string {
+  return acciones
+    .filter((a) => a.lugar === 'mas')
+    .map((a) => htmlBoton(a, 'bl-ctx-menu__fila').replace('<button ', '<button role="menuitem" '))
+    .join('');
+}
+
+/**
+ * La placa de lo elegido (`.bl-ctx-nom`): el nombre (un botón que abre el campo de renombrar, solo en una pieza), el detalle (masa, medidas del punto) y ✕.
+ * `editando` cambia el nombre por un campo de texto con su valor actual.
+ */
+export function htmlPlaca(nombre: string, detalle: string, renombrable: boolean, editando = false): string {
+  const n = escapar(nombre);
+  const nombreHtml = editando
+    ? `<input type="text" class="bl-ctx-nom__campo" data-prueba="ctx-nombre-campo" value="${n}" maxlength="${LARGO_NOMBRE_MAX}" aria-label="Nombre de la pieza" enterkeyhint="done" />`
+    : renombrable
+      ? `<button type="button" class="bl-ctx-nom__nombre bl-ctx-nom__nombre--editable" data-ctx="renombrar" data-prueba="ctx-nombre" title="Toca para cambiarle el nombre">${n} <span class="bl-ctx-nom__lapiz" aria-hidden="true">✎</span></button>`
+      : `<span class="bl-ctx-nom__nombre" data-prueba="ctx-nombre">${n}</span>`;
+  const det = detalle ? `<span class="bl-ctx-nom__detalle" data-prueba="ctx-detalle">${escapar(detalle)}</span>` : '';
+  return `${nombreHtml}${det}<button type="button" class="bl-ctx-nom__soltar" data-ctx="soltar" data-prueba="ctx-soltar" aria-label="Soltar la selección" title="Soltar la selección (Esc)">✕</button>`;
+}
+
+// ——— Dónde va (`Seleccion.md` § Dónde va la barra) ———
+
+export interface EntradaLugarBarra {
+  clase: ClaseTamano;
+  /** El centro de lo elegido en pantalla y el radio del gizmo, en px CSS. null si no se sabe: la barra va al pie de la zona libre. */
+  ancla: { x: number; y: number; radioPx: number } | null;
+  /** El tamaño de la barra con su placa debajo (alto de la barra + 6 + alto de la placa), en px. */
+  ancho: number;
+  alto: number;
+  /** La ventana y lo que tapan los paneles (`Reserva` de `zona-libre.ts`). */
+  ventana: { ancho: number; alto: number };
+  reserva: Reserva;
+}
+
+export type LugarBarra =
+  /** M y A: flota junto a lo elegido; `lado` dice si quedó debajo del gizmo, encima o al pie de la zona libre. `x`, `y`: esquina de arriba a la izquierda. */
+  | { modo: 'flota'; lado: 'debajo' | 'encima' | 'pie'; x: number; y: number }
+  /** CV: en el sitio de la tira de piezas, a lo ancho. CH: en el sitio del riel, en columna. El CSS la pone. */
+  | { modo: 'acoplada' }
+  | { modo: 'riel' };
+
+/** Separación entre el gizmo y la barra, y entre la barra y el borde de la zona libre, en px (`Seleccion.md`: 8 px). */
+export const SEPARACION_BARRA_PX = 8;
+
+/**
+ * Dónde poner la barra contextual. Pura. M y A: centrada en lo elegido, 8 px debajo de las asas del gizmo; si no cabe, encima; si tampoco, al pie de la zona
+ * libre. Nunca dentro de la caja de las asas (`ancla` ± radio). En CV va acoplada abajo y en CH en el riel.
+ */
+export function lugarBarra(e: EntradaLugarBarra): LugarBarra {
+  if (e.clase === 'CV') return { modo: 'acoplada' };
+  if (e.clase === 'CH') return { modo: 'riel' };
+  const s = SEPARACION_BARRA_PX;
+  const izq = e.reserva.izquierda + s;
+  const der = e.ventana.ancho - e.reserva.derecha - s;
+  const arriba = e.reserva.arriba + s;
+  const abajo = e.ventana.alto - e.reserva.abajo - s;
+  const centroX = e.ancla ? e.ancla.x : (izq + der) / 2;
+  const x = Math.round(Math.max(izq, Math.min(der - e.ancho, centroX - e.ancho / 2)));
+  const pie = { modo: 'flota' as const, lado: 'pie' as const, x, y: Math.round(Math.max(arriba, abajo - e.alto)) };
+  if (!e.ancla) return pie;
+  const debajo = e.ancla.y + e.ancla.radioPx + s;
+  if (debajo >= arriba && debajo + e.alto <= abajo) return { modo: 'flota', lado: 'debajo', x, y: Math.round(debajo) };
+  const encima = e.ancla.y - e.ancla.radioPx - s - e.alto;
+  if (encima >= arriba && encima + e.alto <= abajo) return { modo: 'flota', lado: 'encima', x, y: Math.round(encima) };
+  return pie;
+}
+
+// ——— Los datos de la barra ———
+
+/** Lo que la barra necesita para dibujarse: lo da `datosDeBarra` desde el contrato, o el cierre con lo que ya calculó. */
+export interface DatosBarra {
+  seleccion: Seleccion;
+  acciones: AccionSeleccion[];
+  /** La línea de la placa (`nombreDeSeleccion`). */
+  nombre: string;
+  /** El detalle de la placa: «20 kg», «0,25 · 0,50 · 0,50 m». Lo suma quien tiene los stats; vacío si no hay. */
+  detalle: string;
+  /** Centro de lo elegido en pantalla y radio del gizmo (px CSS), para flotar junto a lo elegido; null: al pie de la zona libre. */
+  ancla: { x: number; y: number; radioPx: number } | null;
+}
+
+/** Los datos de la barra leídos del contrato (`accionesPara`, `nombreDeSeleccion`): la barra no pregunta nada al editor. */
+export function datosDeBarra(
+  seleccion: Seleccion,
+  grafo: GrafoVehiculo,
+  catalogo: FuenteCatalogo,
+  contexto: ContextoAcciones = {},
+  extra: { detalle?: string; ancla?: DatosBarra['ancla'] } = {},
+): DatosBarra {
+  return {
+    seleccion,
+    acciones: accionesPara(seleccion, grafo, catalogo, contexto),
+    nombre: nombreDeSeleccion(seleccion, grafo, catalogo, contexto),
+    detalle: extra.detalle ?? '',
+    ancla: extra.ancla ?? null,
+  };
+}
+
+/** Lo que la barra avisa, además de los eventos del documento. Todo opcional: sin funciones, solo eventos. */
+export interface OyentesBarra {
+  accion?(id: IdAccionSeleccion): void;
+  renombrar?(pieza: Uid, nombre: string): void;
+  soltar?(): void;
+}
+
+/** El texto de la pista sin nada elegido (`.bl-pista`, S1). */
+export const TEXTO_PISTA = 'Toca una pieza para moverla, modelarla o conectarla';
+
+/**
+ * La barra contextual, su menú «Más», la placa y la pista de S1, dentro de la raíz de la interfaz. Se dibuja con `mostrar(datos)` (null = nada elegido)
+ * y se coloca con `colocar(clase, reserva)`. Lee la clase de tamaño de `<body data-clase>`.
+ */
+export class BarraContextual {
+  readonly caja: HTMLElement;
+  private readonly barra: HTMLElement;
+  private readonly menu: HTMLElement;
+  private readonly placa: HTMLElement;
+  private readonly pistaEl: HTMLElement;
+  private datos: DatosBarra | null = null;
+  private editando = false;
+  private reserva: Reserva = { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 };
+  private visible = true;
+  /** El último lugar calculado (para las pruebas de punta a punta: `data-lado`). */
+  lugar: LugarBarra | null = null;
+
+  constructor(
+    private readonly raiz: HTMLElement,
+    private readonly oyentes: OyentesBarra = {},
+  ) {
+    this.caja = document.createElement('div');
+    this.caja.className = 'bl-ctx-caja';
+    this.caja.hidden = true;
+    this.caja.innerHTML = `
+      <div class="bl-ctx" role="toolbar" aria-label="Acciones de lo elegido" data-prueba="barra-contextual"></div>
+      <div class="bl-ctx-menu" role="menu" aria-label="Más acciones" data-prueba="ctx-menu" hidden></div>
+      <div class="bl-ctx-nom" data-prueba="ctx-placa"></div>`;
+    this.barra = this.caja.querySelector<HTMLElement>('.bl-ctx')!;
+    this.menu = this.caja.querySelector<HTMLElement>('.bl-ctx-menu')!;
+    this.placa = this.caja.querySelector<HTMLElement>('.bl-ctx-nom')!;
+    this.pistaEl = document.createElement('p');
+    this.pistaEl.className = 'bl-pista';
+    this.pistaEl.dataset.prueba = 'pista-taller';
+    this.pistaEl.textContent = TEXTO_PISTA;
+    raiz.append(this.caja, this.pistaEl);
+    this.caja.addEventListener('click', (e) => this.alClic(e));
+    this.caja.addEventListener('keydown', (e) => this.alTecla(e));
+    // Tocar la barra no gira la cámara ni elige la pieza de abajo.
+    this.caja.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.raiz.dataset.sel = 'nada';
+  }
+
+  /** Dibuja lo elegido; null (o «nada») la esconde y deja la pista. Repinta solo si algo cambió. */
+  mostrar(d: DatosBarra | null): void {
+    const datos = d && d.seleccion.tipo !== 'nada' && d.acciones.length > 0 ? d : null;
+    const antes = this.datos;
+    this.datos = datos;
+    const tipo: TipoSeleccion = datos?.seleccion.tipo ?? 'nada';
+    this.raiz.dataset.sel = tipo;
+    this.raiz.classList.add('bl-taller');
+    this.pistaEl.hidden = datos !== null || !this.visible;
+    if (!datos) {
+      this.caja.hidden = true;
+      this.abrirMenu(false);
+      this.editando = false;
+      return;
+    }
+    // Otra pieza: se cierra el campo de renombrar y el menú.
+    const misma = antes && JSON.stringify(antes.seleccion) === JSON.stringify(datos.seleccion);
+    if (!misma) {
+      this.editando = false;
+      this.abrirMenu(false);
+    }
+    this.caja.hidden = !this.visible;
+    this.barra.dataset.tipo = tipo;
+    this.caja.dataset.tipo = tipo;
+    const menuAbierto = !this.menu.hidden;
+    this.barra.innerHTML = htmlBarraContextual(datos.acciones);
+    this.menu.innerHTML = htmlMenuMas(datos.acciones);
+    if (menuAbierto) this.abrirMenu(true);
+    if (!this.editando) this.placa.innerHTML = htmlPlaca(datos.nombre, datos.detalle, tipo === 'pieza');
+    this.colocar();
+  }
+
+  /** Solo en el taller: en la prueba, en Lógica y en Vía se esconde (sin perder lo elegido). */
+  mostrarEnTaller(si: boolean): void {
+    this.visible = si;
+    this.caja.hidden = !si || this.datos === null;
+    this.pistaEl.hidden = !si || this.datos !== null;
+    if (!si) this.abrirMenu(false);
+  }
+
+  /** Recoloca con lo que tapan los paneles (`EVENTO_ZONA_LIBRE`) o con un ancla nueva (al mover la cámara). */
+  colocar(reserva?: Reserva, ancla?: DatosBarra['ancla']): void {
+    if (reserva) this.reserva = reserva;
+    if (ancla !== undefined && this.datos) this.datos = { ...this.datos, ancla };
+    if (!this.datos || this.caja.hidden) return;
+    const clase = (document.body.dataset.clase as ClaseTamano | undefined) ?? 'A';
+    const r = this.caja.getBoundingClientRect();
+    const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: this.reserva });
+    this.lugar = l;
+    this.caja.dataset.lugar = l.modo;
+    if (l.modo === 'flota') {
+      this.caja.dataset.lado = l.lado;
+      this.caja.style.left = `${l.x}px`;
+      this.caja.style.top = `${l.y}px`;
+    } else {
+      delete this.caja.dataset.lado;
+      this.caja.style.left = '';
+      this.caja.style.top = '';
+    }
+  }
+
+  private abrirMenu(si: boolean): void {
+    this.menu.hidden = !si;
+    this.barra.querySelector('[data-accion="mas"]')?.setAttribute('aria-expanded', String(si));
+    this.caja.classList.toggle('bl-ctx-caja--menu', si);
+  }
+
+  private emitir<T>(nombre: string, detalle?: T): void {
+    document.dispatchEvent(new CustomEvent(nombre, { detail: detalle }));
+  }
+
+  private alClic(e: Event): void {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('button');
+    if (!t || !this.datos) return;
+    if (t.dataset.ctx === 'soltar') {
+      this.oyentes.soltar?.();
+      this.emitir(EVENTO_SOLTAR_SELECCION);
+      return;
+    }
+    if (t.dataset.ctx === 'renombrar') return this.empezarRenombrar();
+    const id = t.dataset.accion as IdAccionSeleccion | undefined;
+    if (!id) return;
+    if (id === 'mas') return this.abrirMenu(this.menu.hidden === true);
+    const accion = this.datos.acciones.find((a) => a.id === id);
+    if (!accion) return;
+    if (!accion.disponible) {
+      // Apagado: dice por qué, sin hacer nada (con toque no hay `title` a la vista).
+      this.decirMotivo(t, accion.motivo ?? '');
+      return;
+    }
+    if (accion.lugar === 'mas') this.abrirMenu(false);
+    this.oyentes.accion?.(id);
+    this.emitir<DetalleAccionSeleccion>(EVENTO_ACCION_SELECCION, { id });
+  }
+
+  private decirMotivo(boton: HTMLElement, motivo: string): void {
+    let linea = this.caja.querySelector<HTMLElement>('.bl-ctx__motivo');
+    if (!linea) {
+      linea = document.createElement('p');
+      linea.className = 'bl-ctx__motivo';
+      linea.dataset.prueba = 'ctx-motivo';
+      linea.setAttribute('role', 'status');
+      this.caja.appendChild(linea);
+    }
+    linea.textContent = motivo;
+    linea.dataset.accion = boton.dataset.accion ?? '';
+    window.setTimeout(() => linea?.remove(), 3500);
+  }
+
+  private empezarRenombrar(): void {
+    if (!this.datos || this.datos.seleccion.tipo !== 'pieza') return;
+    this.editando = true;
+    this.placa.innerHTML = htmlPlaca(this.datos.nombre, this.datos.detalle, true, true);
+    const campo = this.placa.querySelector<HTMLInputElement>('input')!;
+    campo.focus();
+    campo.select();
+    campo.addEventListener('blur', () => this.terminarRenombrar(true), { once: true });
+  }
+
+  private terminarRenombrar(guardar: boolean): void {
+    if (!this.editando || !this.datos) return;
+    const campo = this.placa.querySelector<HTMLInputElement>('input');
+    this.editando = false;
+    const sel = this.datos.seleccion;
+    const nuevo = campo ? limpiarNombre(campo.value) : '';
+    if (guardar && sel.tipo === 'pieza' && nuevo !== this.datos.nombre) {
+      this.oyentes.renombrar?.(sel.pieza, nuevo);
+      this.emitir<DetalleRenombrarPieza>(EVENTO_RENOMBRAR_PIEZA, { pieza: sel.pieza, nombre: nuevo });
+      if (nuevo) this.datos = { ...this.datos, nombre: nuevo };
+    }
+    this.placa.innerHTML = htmlPlaca(this.datos.nombre, this.datos.detalle, sel.tipo === 'pieza');
+  }
+
+  private alTecla(e: KeyboardEvent): void {
+    // Las teclas dentro de la barra no llegan al taller (Supr en el campo de nombre no quita la pieza).
+    e.stopPropagation();
+    if (this.editando && (e.key === 'Enter' || e.key === 'Escape')) {
+      e.preventDefault();
+      this.terminarRenombrar(e.key === 'Enter');
+      return;
+    }
+    if (e.key === 'Escape' && !this.menu.hidden) {
+      e.preventDefault();
+      this.abrirMenu(false);
+      this.barra.querySelector<HTMLElement>('[data-accion="mas"]')?.focus();
+    }
+  }
+}
+
+// ——— Hojas de herramienta: cabecera y revelación progresiva (`Herramientas.md`) ———
+
+export type HerramientaHoja = HerramientaTaller | 'boceto';
+
+const NOMBRE_HERRAMIENTA: Record<HerramientaHoja, string> = { modelar: 'Modelar', conectar: 'Conectar', ajustar: 'Ajustar', boceto: 'Boceto' };
+const NOMBRE_PESTANA: Record<PestanaHerramienta, string> = { forma: 'Forma', puntos: 'Puntos', huecos: 'Huecos', unir: 'Unir', soldar: 'Soldar', cable: 'Cable' };
+
+/** ¿Está desplegado «Más» en esta herramienta? Se recuerda por herramienta mientras dura la sesión (`TODO(spec)` del diseño: por sesión o guardado). */
+const masDesplegado = new Map<HerramientaHoja, boolean>();
+export function masAbierto(h: HerramientaHoja): boolean {
+  return masDesplegado.get(h) ?? false;
+}
+export function fijarMasAbierto(h: HerramientaHoja, si: boolean): void {
+  masDesplegado.set(h, si);
+}
+
+/**
+ * La cabecera de una hoja de herramienta: título «Modelar · Bloque», ✕ (cierra la hoja y deja la selección) y, si hay más de una, las pestañas que aplican
+ * (`pestanasModelar`, `pestanasConectar`), con la activa marcada.
+ */
+export function htmlCabezaHoja(o: { herramienta: HerramientaHoja; detalle?: string; pestanas?: readonly PestanaHerramienta[]; activa?: PestanaHerramienta | null }): string {
+  const titulo = `${NOMBRE_HERRAMIENTA[o.herramienta]}${o.detalle ? ` · ${escapar(o.detalle)}` : ''}`;
+  const pestanas = o.pestanas ?? [];
+  const tabs =
+    pestanas.length > 1
+      ? `<div class="bl-hoja__pestanas" role="tablist" aria-label="${NOMBRE_HERRAMIENTA[o.herramienta]}">${pestanas
+          .map((p) => {
+            const si = p === o.activa;
+            return `<button type="button" role="tab" class="bl-boton bl-hoja__pestana${si ? ' bl-herramienta--activa' : ''}" aria-selected="${si}" data-hoja-pestana="${p}" data-prueba="hoja-pestana-${p}">${NOMBRE_PESTANA[p]}</button>`;
+          })
+          .join('')}</div>`
+      : '';
+  return `<header class="bl-hoja__cabeza"><h3 class="bl-forma__titulo bl-hoja__titulo" data-campo="titulo">${titulo}</h3><button type="button" class="bl-boton bl-hoja__cerrar" data-hoja="cerrar" data-prueba="hoja-cerrar" aria-label="Cerrar ${NOMBRE_HERRAMIENTA[o.herramienta]}" title="Cerrar (Esc): la selección queda">✕</button></header>${tabs}`;
+}
+
+/** El botón «Más (N) ▾» / «Menos ▴» con borde discontinuo; N = cuántos controles hay plegados. Sin nada plegado, no hay botón. */
+export function htmlBotonMas(n: number, abierto: boolean): string {
+  if (n <= 0) return '';
+  return `<button type="button" class="bl-boton bl-hoja__mas" data-hoja="mas" data-prueba="hoja-mas" aria-expanded="${abierto}">${abierto ? 'Menos ▴' : `Más (${n}) ▾`}</button>`;
+}
+
+/** Un bloque plegado tras «Más»: el divisor y lo avanzado. Se ve solo con la hoja desplegada (`.bl-hoja--abierta`). */
+export function htmlAvanzado(contenido: string): string {
+  return contenido ? `<div class="bl-hoja__avanzado" data-avanzado>${contenido}</div>` : '';
+}
+
+const ETIQUETA = /<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>/g;
+const VACIAS = new Set(['input', 'br', 'img', 'hr', 'meta', 'link', 'source', 'wbr']);
+const CONTROLES = new Set(['button', 'input', 'select', 'textarea']);
+
+/**
+ * Cuenta los controles de un trozo de HTML (botones, campos, listas, enlaces y lo que tenga `role=tab|button`), sin los que van dentro de algo `hidden`
+ * y, si `sinAvanzado`, sin los que van dentro de `[data-avanzado]` (lo plegado). Puro: así se cuenta «a la vista» igual en la hoja y en las pruebas,
+ * y la N de «Más (N)» sale del mismo HTML que se dibuja. Un `<option>` no cuenta (cuenta su `<select>`).
+ */
+export function contarControles(html: string, opciones: { sinAvanzado?: boolean } = {}): number {
+  const pila: { tag: string; oculta: boolean }[] = [];
+  let n = 0;
+  for (const m of html.matchAll(ETIQUETA)) {
+    const [todo, tagCrudo, attrs = '', auto] = m;
+    const tag = tagCrudo!.toLowerCase();
+    if (todo.startsWith('</')) {
+      const i = pila.map((p) => p.tag).lastIndexOf(tag);
+      if (i >= 0) pila.length = i;
+      continue;
+    }
+    const oculta = /(?:^|\s)hidden(?:\s|=|$)/.test(attrs) || (opciones.sinAvanzado === true && /(?:^|\s)data-avanzado(?:\s|=|$)/.test(attrs));
+    const dentroOculta = pila.some((p) => p.oculta);
+    const control = CONTROLES.has(tag) || (tag === 'a' && /\shref=/.test(` ${attrs}`)) || /\srole="(?:tab|button|radio)"/.test(` ${attrs}`);
+    if (control && !dentroOculta && !oculta && !(tag === 'input' && /type="hidden"/.test(attrs))) n++;
+    if (!auto && !VACIAS.has(tag)) pila.push({ tag, oculta });
+  }
+  return n;
+}
+
+/**
+ * Engancha la cabecera y «Más» de una hoja: ✕ emite `EVENTO_CERRAR_HOJA`, una pestaña `EVENTO_PESTANA_HOJA`, «Más» alterna `.bl-hoja--abierta`
+ * (y lo recuerda para esa herramienta). `herramienta()` dice cuál es la hoja ahora (una misma caja puede ser Modelar o Conectar).
+ */
+export function instalarHoja(caja: HTMLElement, herramienta: () => HerramientaHoja | null, alCambiarMas?: () => void): void {
+  caja.classList.add('bl-hoja--herr');
+  caja.addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-hoja], [data-hoja-pestana]');
+    const h = herramienta();
+    if (!t || !h) return;
+    if (t.dataset.hoja === 'cerrar') {
+      document.dispatchEvent(new CustomEvent<DetalleCerrarHoja>(EVENTO_CERRAR_HOJA, { detail: { herramienta: h } }));
+      return;
+    }
+    if (t.dataset.hoja === 'mas') {
+      fijarMasAbierto(h, !masAbierto(h));
+      aplicarMas(caja, h);
+      alCambiarMas?.();
+      return;
+    }
+    if (t.dataset.hojaPestana && h !== 'boceto') {
+      document.dispatchEvent(new CustomEvent<DetallePestanaHoja>(EVENTO_PESTANA_HOJA, { detail: { herramienta: h, pestana: t.dataset.hojaPestana as PestanaHerramienta } }));
+    }
+  });
+}
+
+/** Pone en la caja si lo avanzado se ve (`.bl-hoja--abierta`), el `data-herr` y el texto del botón «Más». */
+export function aplicarMas(caja: HTMLElement, h: HerramientaHoja | null): void {
+  const abierto = h ? masAbierto(h) : false;
+  if (h) caja.dataset.herr = h;
+  else delete caja.dataset.herr;
+  caja.classList.toggle('bl-hoja--abierta', abierto);
+  const boton = caja.querySelector<HTMLElement>('[data-hoja="mas"]');
+  if (!boton) return;
+  boton.setAttribute('aria-expanded', String(abierto));
+  const n = [...caja.querySelectorAll<HTMLElement>('[data-avanzado]')].reduce((s, a) => s + (a.closest('[hidden]') ? 0 : contarControles(a.innerHTML)), 0);
+  boton.textContent = abierto ? 'Menos ▴' : `Más (${n}) ▾`;
+}
