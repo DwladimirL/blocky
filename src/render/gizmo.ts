@@ -414,6 +414,9 @@ export class CapaGizmo {
     if (!d) {
       this.raiz.hidden = true;
       this.svg.replaceChildren();
+      // BL-T9-CIERRE (BL-F9-VIVO 9): la lectura del arrastre anterior no queda guardada para el próximo dibujo.
+      this.lectura.hidden = true;
+      this.lectura.textContent = '';
       return;
     }
     this.raiz.hidden = false;

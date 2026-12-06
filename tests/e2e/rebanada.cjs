@@ -48,9 +48,11 @@ function crearKit(page, nombre, tactil) {
     suelo: (x, z) => page.evaluate(([a, b]) => window.__blocky.escena.aPantalla([a, 0, b]), [x, z]),
     async tocar(sel) {
       if (!tactil) return page.click(sel);
-      // F9: en 390 × 844 la barra de arriba (con ↶ ↷) desborda y deja «Probar ▶» fuera de la pantalla (teléfono fuera de las revisiones, D-83):
-      // se avisa y se pulsa igual, para que el resto del recorrido siga comprobando lo suyo. Lo mira BL-F9-VIVO.
+      // Si algo queda fuera de la pantalla se avisa (cuenta como falla) y se pulsa igual, para que el resto del recorrido siga comprobando lo suyo.
+      // BL-T9-CIERRE arregló «Probar ▶» fuera de los 390 px (distribucion.css, via.css).
       const fuera = await page.locator(sel).first().evaluate((el) => {
+        // La tira de piezas del teléfono se desplaza de lado: el dedo la corre hasta la pieza antes de tocarla (BL-T9-CIERRE).
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         const r = el.getBoundingClientRect();
         return r.right > innerWidth + 1 || r.left < -1 || r.bottom > innerHeight + 1 || r.top < -1;
       });

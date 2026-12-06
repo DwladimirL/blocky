@@ -16,6 +16,7 @@ import './motor.css';
 import './mecanismos.css';
 import './rueda.css';
 import { esTelefono } from './clase-tamano';
+import { aplicarMas, instalarHoja } from './barra-contextual';
 import { motivoFila, resumenFila } from './vista-previa';
 
 /** El material de fábrica (el de la definición de la pieza, sin elegir uno) se llama «fabrica»; los otros, su id. */
@@ -132,6 +133,8 @@ export interface AccionesPanelMotor {
   /** F6 (cierre de la tanda 3): cilindro y escape. Mover el deslizador (vista previa) y soltarlo o pulsar − y + (aplicar). */
   previsualizarAjuste?(campo: CampoAjustePieza, valor: number): void;
   aplicarAjuste?(campo: CampoAjustePieza, valor: number): void;
+  /** F9 (`PanelAjustar.md` v2, E9): «＋ Regla con esta pieza» abre Lógica con una regla nueva que ya mueve la pieza. */
+  reglaConPieza?(): void;
 }
 
 import { VistaPorDentro, type EstadoPorDentro } from './panel-por-dentro';
@@ -221,10 +224,10 @@ export class PanelMotor {
     this.caja.hidden = true;
     this.caja.setAttribute('aria-label', 'Motor y material');
     this.caja.innerHTML = `
-      <div class="bl-forma__cabeza">
-        <h3 class="bl-forma__titulo" data-campo="titulo"></h3>
-        <button type="button" class="bl-boton bl-boton--renombrar" data-prueba="renombrar-pieza" aria-label="Ponerle nombre a la pieza" title="Ponerle nombre" hidden>✎</button>
-      </div>
+      <header class="bl-hoja__cabeza">
+        <h3 class="bl-forma__titulo bl-hoja__titulo" data-campo="titulo"></h3>
+        <button type="button" class="bl-boton bl-hoja__cerrar" data-hoja="cerrar" data-prueba="hoja-cerrar" aria-label="Cerrar Ajustar" title="Cerrar (Esc): la selección queda">✕</button>
+      </header>
       <p class="bl-motor__sub" data-campo="subtitulo" hidden></p>
       <form class="bl-actuador__nombre" data-prueba="nombre-pieza" hidden novalidate>
         <label class="bl-actuador__etiqueta">Nombre de la pieza <input type="text" class="bl-actuador__campo" data-prueba="nombre-campo" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" /></label>
@@ -243,28 +246,15 @@ export class PanelMotor {
       <section class="bl-forma__seccion" data-seccion="actuador" data-prueba="seccion-actuador">
         <button type="button" class="bl-boton bl-motor__plegar" data-prueba="plegar-mecanismo" aria-expanded="true">Ajustar mecanismo <span aria-hidden="true">▾</span></button>
         <div data-campo="cuerpo-actuador">
-          <div class="bl-forma__linea"><span class="bl-forma__nombre">Grupo</span><span class="bl-forma__valor" data-campo="grupo-actual" data-prueba="grupo-actual"></span></div>
-          <div class="bl-motor__chips" role="radiogroup" aria-label="Grupo de acción (tecla 1 a 9)">${chipsGrupo}</div>
+          <div class="bl-forma__linea"><span class="bl-forma__nombre">Tecla</span><span class="bl-forma__valor" data-campo="grupo-actual" data-prueba="grupo-actual" hidden></span>
+            <button type="button" class="bl-boton bl-motor__tecla" data-prueba="tecla-mecanismo" aria-haspopup="true" aria-expanded="false" title="La tecla (1 a 9) que lo mueve; el mismo número en otra pieza la mueve a la vez"></button></div>
+          <div class="bl-motor__chips bl-motor__teclas" role="radiogroup" aria-label="Grupo de acción (tecla 1 a 9)" data-campo="teclas" hidden>${chipsGrupo}</div>
           <p class="bl-motor__nota" data-campo="tambien-mueve" data-prueba="tambien-mueve"></p>
           <div class="bl-forma__linea"><span class="bl-forma__nombre">Modo</span></div>
           <div class="bl-motor__chips bl-motor__chips--modo" role="radiogroup" aria-label="Modo del grupo">${chipsModo}</div>
-          <div data-campo="giro" data-prueba="giro-continuo" hidden>
-            <div class="bl-forma__linea"><span class="bl-forma__nombre">Movimiento</span></div>
-            <div class="bl-motor__chips" role="radiogroup" aria-label="Movimiento de la bisagra">
-              <button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="true" data-giro="no" data-prueba="giro-no" title="Va de reposo a activo y vuelve, entre sus topes.">Va y vuelve</button>
-              <button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="false" data-giro="si" data-prueba="giro-si" title="Gira sin tope mientras su tecla la enciende: para una manivela o un eje.">Gira sin tope</button>
-            </div>
-            <div class="bl-forma__linea" data-campo="giro-fila" title="Vueltas por minuto con la tecla encendida; el signo es el sentido. Más rpm = la manivela gira más rápido y el pistón va y viene más veces por segundo; no pasa de la velocidad de la pieza.">
-              <span class="bl-forma__nombre">Velocidad de giro</span>
-              <span class="bl-forma__valor"><span data-campo="giro-rpm" data-prueba="giro-rpm"></span> <span class="bl-forma__unidad">rpm</span></span>
-            </div>
-            <div class="bl-forma__botones" data-campo="giro-botones">
-              <button type="button" class="bl-boton" data-giro-paso="-1" data-prueba="giro-menos" aria-label="Menos rpm">−</button>
-              <button type="button" class="bl-boton" data-giro-paso="1" data-prueba="giro-mas" aria-label="Más rpm">+</button>
-            </div>
-          </div>
           <div data-campo="filas-posicion">${filasPosicion}</div>
           <small class="bl-forma__mueve-activo" data-campo="mueve-actuador" data-prueba="mecanismo-mueve"></small>
+          <button type="button" class="bl-boton bl-boton--primario bl-motor__regla" data-prueba="regla-con-pieza" title="Abre Lógica con una regla nueva que ya mueve esta pieza">＋ Regla con esta pieza</button>
         </div>
       </section>
       <section class="bl-forma__seccion bl-rueda" data-seccion="rueda" data-prueba="seccion-rueda">
@@ -278,11 +268,6 @@ export class PanelMotor {
         <p class="bl-rueda__aviso bl-aviso-linea" data-campo="ajustes-aviso" data-prueba="ajustes-aviso" role="status" hidden></p>
         <p class="bl-motor__nota bl-motor__nota--suave" data-campo="ajustes-nota" data-prueba="ajustes-nota" hidden></p>
         <small class="bl-forma__mueve-activo" data-campo="mueve-ajustes" data-prueba="ajustes-mueve"></small>
-      </section>
-      <section class="bl-forma__seccion bl-motor__banco" data-seccion="banco" data-prueba="seccion-banco">
-        <div class="bl-forma__linea"><span class="bl-forma__nombre">Banco de pruebas</span><span class="bl-forma__valor" data-campo="banco-estado" data-prueba="banco-estado"></span></div>
-        <button type="button" class="bl-boton bl-motor__anclar" data-prueba="anclar-banco"></button>
-        <p class="bl-motor__nota bl-motor__nota--suave" data-campo="banco-nota" data-prueba="banco-nota"></p>
       </section>
       <div class="bl-pd__pestanas" role="tablist" aria-label="Qué ajustar del motor" data-campo="pestanas-motor" hidden>
         <button type="button" class="bl-boton bl-pd__volver" data-prueba="volver-taller-motor" aria-label="Volver al taller">◀ Taller</button>
@@ -305,8 +290,37 @@ export class PanelMotor {
         <div class="bl-motor__chips bl-motor__chips--material" role="radiogroup" aria-label="Material">${chipsMaterial}</div>
         <p class="bl-motor__nota" data-campo="material-nota" data-prueba="material-nota"></p>
         <button type="button" class="bl-boton bl-boton--primario bl-motor__aplicar" data-prueba="aplicar-material" hidden></button>
-      </section>`;
+      </section>
+      <button type="button" class="bl-boton bl-hoja__mas" data-hoja="mas" data-prueba="hoja-mas" aria-expanded="false"></button>
+      <div class="bl-hoja__avanzado" data-avanzado data-prueba="ajustar-avanzado">
+        <section class="bl-forma__seccion" data-seccion="giro-mecanismo">
+          <div data-campo="giro" data-prueba="giro-continuo" hidden>
+            <div class="bl-forma__linea"><span class="bl-forma__nombre">Movimiento</span></div>
+            <div class="bl-motor__chips" role="radiogroup" aria-label="Movimiento de la bisagra">
+              <button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="true" data-giro="no" data-prueba="giro-no" title="Va de reposo a activo y vuelve, entre sus topes.">Va y vuelve</button>
+              <button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="false" data-giro="si" data-prueba="giro-si" title="Gira sin tope mientras su tecla la enciende: para una manivela o un eje.">Gira sin tope</button>
+            </div>
+            <div class="bl-forma__linea" data-campo="giro-fila" title="Vueltas por minuto con la tecla encendida; el signo es el sentido. Más rpm = la manivela gira más rápido y el pistón va y viene más veces por segundo; no pasa de la velocidad de la pieza.">
+              <span class="bl-forma__nombre">Velocidad de giro</span>
+              <span class="bl-forma__valor"><span data-campo="giro-rpm" data-prueba="giro-rpm"></span> <span class="bl-forma__unidad">rpm</span></span>
+            </div>
+            <div class="bl-forma__botones" data-campo="giro-botones">
+              <button type="button" class="bl-boton" data-giro-paso="-1" data-prueba="giro-menos" aria-label="Menos rpm">−</button>
+              <button type="button" class="bl-boton" data-giro-paso="1" data-prueba="giro-mas" aria-label="Más rpm">+</button>
+            </div>
+          </div>
+        </section>
+        <div class="bl-forma__linea bl-motor__renombrar"><span class="bl-forma__nombre">Nombre</span>
+          <button type="button" class="bl-boton bl-boton--renombrar" data-prueba="renombrar-pieza" aria-label="Ponerle nombre a la pieza" title="Ponerle nombre (también desde la placa de lo elegido)" hidden>✎ Nombre</button></div>
+        <section class="bl-forma__seccion bl-motor__banco" data-seccion="banco" data-prueba="seccion-banco">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre">Banco de pruebas</span><span class="bl-forma__valor" data-campo="banco-estado" data-prueba="banco-estado"></span></div>
+        <button type="button" class="bl-boton bl-motor__anclar" data-prueba="anclar-banco"></button>
+        <p class="bl-motor__nota bl-motor__nota--suave" data-campo="banco-nota" data-prueba="banco-nota"></p>
+      </section>
+      </div>`;
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
+    // F9 (`PanelAjustar.md` v2): hoja de herramienta como Modelar y Conectar: cabecera con ✕, «Más (N)» con lo avanzado, mismo sitio.
+    instalarHoja(this.caja, () => (this.estado?.abierto ? 'ajustar' : null));
     this.porDentro = new VistaPorDentro(el(this.caja, '[data-seccion="por-dentro"]'), {
       previsualizar: (b, v) => this.acciones.previsualizarMecanica?.(b, v),
       aplicar: (b, v) => this.acciones.aplicarMecanica?.(b, v),
@@ -435,6 +449,7 @@ export class PanelMotor {
     }
     el(this.caja, '[data-prueba="nombre-pieza"]').hidden = !(this.renombrando && n);
     el(this.caja, '[data-prueba="renombrar-pieza"]').hidden = !n;
+    el(this.caja, '.bl-motor__renombrar').hidden = !n;
     el(this.caja, '[data-prueba="renombrar-pieza"]').setAttribute('aria-expanded', String(this.renombrando));
     // Mientras se escribe el nombre, las cifras se esconden (E7): queda el campo y lo que escribes.
     this.caja.classList.toggle('bl-motor--nombrando', this.renombrando && !!n);
@@ -450,7 +465,12 @@ export class PanelMotor {
     const t = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (!t || !this.estado) return;
     if (t.dataset.cilindro !== undefined) return this.acciones.elegirCilindro(Number(t.dataset.cilindro));
-    if (t.dataset.grupo !== undefined) return this.acciones.fijarGrupo(t.dataset.grupo === '' ? null : Number(t.dataset.grupo));
+    if (t.dataset.prueba === 'tecla-mecanismo') return this.abrirTeclas(el(this.caja, '[data-campo="teclas"]').hidden === true);
+    if (t.dataset.prueba === 'regla-con-pieza') return this.acciones.reglaConPieza?.();
+    if (t.dataset.grupo !== undefined) {
+      this.abrirTeclas(false);
+      return this.acciones.fijarGrupo(t.dataset.grupo === '' ? null : Number(t.dataset.grupo));
+    }
     if (t.dataset.modo) return this.acciones.fijarModo(t.dataset.modo as 'alternar' | 'mantener');
     if (t.dataset.giro && this.estado.actuador?.giro) return this.acciones.fijarGiro(t.dataset.giro === 'si' ? (this.estado.actuador.giro.rpm ?? this.estado.actuador.giro.rpmMax) : null);
     if (t.dataset.giroPaso && this.estado.actuador?.giro?.rpm != null) {
@@ -506,12 +526,21 @@ export class PanelMotor {
     }
   }
 
+  /** «Tecla: 1 ▾»: abre o cierra el menú de teclas (Ninguna, 1…9). */
+  private abrirTeclas(si: boolean): void {
+    el(this.caja, '[data-campo="teclas"]').hidden = !si;
+    el(this.caja, '[data-prueba="tecla-mecanismo"]').setAttribute('aria-expanded', String(si));
+    if (si) this.caja.querySelector<HTMLElement>('[data-grupo][aria-checked="true"]')?.focus({ preventScroll: true });
+  }
+
   // ——— Pintar ———
 
   actualizar(e: EstadoPanelMotor): void {
+    const otraPieza = this.estado?.pieza?.nombreDePieza?.uid !== e.pieza?.nombreDePieza?.uid || this.estado?.pieza?.nombre !== e.pieza?.nombre;
     this.estado = e;
     this.caja.hidden = !e.abierto;
     this.raiz.classList.toggle('bl-con-motor', e.abierto);
+    if (!e.abierto || otraPieza) this.abrirTeclas(false);
     if (!e.abierto) return;
     const campo = (c: string) => el(this.caja, `[data-campo="${c}"]`);
     const seccion = (s: string, ver: boolean) => (el(this.caja, `[data-seccion="${s}"]`).hidden = !ver);
@@ -557,6 +586,7 @@ export class PanelMotor {
     if (e.ajustes) this.pintarAjustes(e.ajustes);
     seccion('banco', !!e.banco);
     if (e.banco) this.pintarBanco(e.banco);
+    seccion('giro-mecanismo', !!e.actuador?.giro);
     // F6: con «Por dentro» elegido se esconden los cilindros, el material y la vista previa de siempre (las cifras ▲▼ van en la pestaña).
     const conPestanas = !!e.motor && e.pestanaMotor !== undefined && !!this.acciones.elegirPestanaMotor;
     const dentro = conPestanas && e.pestanaMotor === 'por-dentro' && !!e.porDentro;
@@ -570,6 +600,7 @@ export class PanelMotor {
     if (e.motor) this.pintarMotor(e.motor);
     seccion('material', !!e.material && !dentro);
     if (e.material) this.pintarMaterial(e.material);
+    aplicarMas(this.caja, 'ajustar');
   }
 
   private mostrarValorPosicion(fila: HTMLElement, valor: number): void {
@@ -581,6 +612,7 @@ export class PanelMotor {
     if (!a) return;
     const grupo = el(this.caja, '[data-campo="grupo-actual"]');
     grupo.textContent = a.grupo === null ? 'ninguno' : `tecla ${a.grupo}`;
+    el(this.caja, '[data-prueba="tecla-mecanismo"]').textContent = `Tecla: ${a.grupo ?? '—'} ▾`;
     for (const chip of this.caja.querySelectorAll<HTMLElement>('[data-grupo]')) {
       const n = chip.dataset.grupo === '' ? null : Number(chip.dataset.grupo);
       chip.setAttribute('aria-checked', String(n === a.grupo));

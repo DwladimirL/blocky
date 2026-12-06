@@ -5,6 +5,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { tocarYAjustar } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'cierre-f7');
@@ -33,10 +34,8 @@ async function correr(browser, nombre, opciones, tactil) {
 
   // (1) el escape
   await abrir('primer-reloj');
-  await tocar('[data-herramienta="ajustar"]');
   const p = await page.evaluate(() => window.__blocky.enPantalla('x1'));
-  if (tactil) await page.touchscreen.tap(p.x, p.y);
-  else await page.mouse.click(p.x, p.y);
+  await tocarYAjustar(page, tactil, p); // F9: tocar la pieza la elige y «Ajustar» sale en su barra
   await page.waitForSelector('[data-prueba="ajustes-marcha"]:not([hidden])', { timeout: 5000 });
   const m0 = await page.textContent('[data-prueba="ajustes-marcha"]');
   afirmar(/^(Atrasa|Adelanta) \d+,\d s por minuto|^En hora/.test(m0) && /Lo mueven el largo del péndulo y los dientes de la rueda/.test(m0) && /En hora con \d,\d\d m|cambia los dientes/.test(m0), `marcha: «${m0}»`);

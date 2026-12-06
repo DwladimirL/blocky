@@ -70,7 +70,7 @@ body[data-compacto] .bl-modo { display: none; }
 body[data-compacto] .bl-boton--planos { min-width: var(--touch-min); padding: 0; }
 body[data-compacto] .bl-boton--planos .bl-boton__icono { display: inline; font-size: 20px; }
 body[data-compacto] .bl-boton--planos .bl-boton__texto { display: none; }
-body[data-compacto] .bl-boton--primario[data-accion="probar"] { white-space: nowrap; }
+body[data-compacto] .bl-boton--primario[data-accion="probar"] { white-space: nowrap; flex-shrink: 0; padding-inline: var(--space-2); } /* BL-T9-CIERRE: «Probar ▶» no se encoge bajo su texto (cierre-f8 · 6) */
 
 body[data-clase="CV"] .bl-paleta {
   top: auto; bottom: 0; left: 0; right: 0; width: auto; height: calc(var(--d-paleta-tira) + var(--sa-b)); max-height: none; border-radius: 0; flex-direction: row; align-items: stretch; gap: var(--space-1);

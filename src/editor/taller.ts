@@ -354,6 +354,7 @@ export class Taller {
       },
       previsualizarForma: (c) => this.previsualizarForma(c),
       aplicarForma: (c) => this.aplicarForma(c),
+      avisar: (t) => this.oyentes.alAviso(t),
       cancelarPrevia: () => this.cancelarPrevia(),
       soldar: () => this.soldarSeleccion(),
       separar: () => this.separarSeleccion(),
@@ -392,6 +393,7 @@ export class Taller {
         const e = this.piezaElegida();
         if (e) this.modelo.nombrarPieza(e.p.uid, texto, this.def);
       },
+      reglaConPieza: () => void this.reglaConPieza(),
     });
     this.editorLogica = new EditorLogica(escena.lienzo.parentElement ?? document.body, modelo, def, {
       pedirPieza: (cb) => (this.pedidoPieza = cb),
@@ -470,6 +472,24 @@ export class Taller {
     return r;
   }
 
+  /** BL-T9-CIERRE (`Gizmo.md` G2): «Tamaño ×f» de lo unido o de varias, alrededor de su centro; un paso de deshacer. */
+  tamanoSeleccion(factor: number): ResultadoAccion {
+    const r = this.sel.escalar(factor);
+    if (!r.ok) this.oyentes.alAviso(r.motivo);
+    else this.oyentes.alAviso(r.aviso ?? `Tamaño ×${factor.toLocaleString('es-ES')}.`);
+    return r;
+  }
+
+  /** El paso con que los anillos y R giran lo unido o varias (1–90°, D-49). */
+  get pasoGiroGrupoGrados(): number {
+    return this.pasoGiroGrupo;
+  }
+
+  ponerPasoGiroGrupo(grados: number): void {
+    this.pasoGiroGrupo = Math.min(90, Math.max(1, Math.round(grados)));
+    this.oyentes.alAviso(`Lo elegido gira de a ${this.pasoGiroGrupo}°.`);
+  }
+
   /** Abre una herramienta del taller unificado (Modelar, Conectar, Ajustar) con su pestaña. */
   abrirHerramienta(h: HerramientaTaller, pestana?: PestanaHerramienta): ResultadoAccion {
     const r = this.sel.abrirHerramienta(h, pestana);
@@ -496,6 +516,23 @@ export class Taller {
     if (this.sel.eligiendoMas || this.sel.herramienta || this.sel.seleccion.tipo === 'punto') return this.sel.subirNivel() !== null;
     if (this.herramienta) return (this.elegir(null), true);
     return this.sel.subirNivel() !== null;
+  }
+
+  /**
+   * «＋ Regla con esta pieza» (`PanelAjustar.md` v2, E9): cierra Ajustar (la pieza sigue elegida) y abre Lógica con una regla nueva cuyo objetivo ya es
+   * la pieza elegida. Ahorra «⌖» y tocarla en la escena (tarea F del criterio 14 de F9).
+   */
+  reglaConPieza(): ResultadoAccion {
+    const uid = this.sel.seleccion.tipo === 'pieza' ? this.sel.seleccion.pieza : null;
+    if (!uid) return this.avisarNo('Elige una sola pieza para hacerle una regla.');
+    this.sel.cerrarHerramienta();
+    if (!this.editorLogica.reglaConPieza(uid)) return this.avisarNo('Esa pieza no recibe órdenes: elige una bisagra, un pistón, un motor, una rueda o un propulsor.');
+    return { ok: true };
+  }
+
+  private avisarNo(motivo: string): ResultadoAccion {
+    this.oyentes.alAviso(motivo);
+    return { ok: false, motivo };
   }
 
   /** Renombrar desde la placa de lo elegido (vacío vuelve al nombre del catálogo). */
@@ -739,8 +776,21 @@ export class Taller {
       // F9: Conectar abierto desde una pieza elegida (sin base todavía): tocar otra pieza las une como en «Unir» de la barra, con la elegida de base.
       const s = this.sel.seleccion;
       if (imp && !this.unirH.tieneBase && s.tipo === 'pieza' && imp.pieza !== s.pieza) {
+        // BL-T9-CIERRE (BL-F9-VIVO 5): con una B que ya está unida a la A no se suelta nada: se dice por qué y la A sigue elegida con Conectar abierto.
+        const g = this.modelo.grafo;
+        const ya = g.uniones.find((u) => (u.a.pieza === s.pieza && u.b.pieza === imp.pieza) || (u.a.pieza === imp.pieza && u.b.pieza === s.pieza));
+        if (ya) {
+          this.oyentes.alAviso(`${nombrePieza(g, s.pieza, this.def)} y ${nombrePieza(g, imp.pieza, this.def)} ya están unidas: toca otra pieza para unirla a ${nombrePieza(g, s.pieza, this.def)}.`);
+          this.sincronizarUnir();
+          return;
+        }
         this.sel.elegir({ tipo: 'varias', piezas: [s.pieza, imp.pieza] });
-        this.aplicarAccion('unir');
+        const r = this.aplicarAccion('unir');
+        if (!r.ok) {
+          // No se pudo preparar la unión (el motivo ya se avisó): vuelve la A sola con Conectar abierto.
+          this.sel.elegir({ tipo: 'pieza', pieza: s.pieza });
+          this.sel.abrirHerramienta('conectar', 'unir');
+        }
         this.sincronizarUnir();
         return;
       }
@@ -1331,7 +1381,15 @@ export class Taller {
   private sincronizarUnir(): void {
     this.seleccion = this.unirH.elegidas;
     this.refrescar();
-    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo(), this.herramienta?.tipo === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
+    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.estadoUnir() : null, mecanismosEnVivo(), this.herramienta?.tipo === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
+  }
+
+  /** El estado de la hoja Unir. BL-T9-CIERRE (BL-F9-VIVO 5): con Conectar abierto desde una pieza elegida, esa pieza ya es la base: la ayuda pide la segunda. */
+  private estadoUnir(): ReturnType<HerramientaUnir['estado']> {
+    const e = this.unirH.estado(this.modelo.grafo, this.def);
+    const s = this.sel.seleccion;
+    if (e.paso === 'elegir-a' && s.tipo === 'pieza') return { ...e, ayuda: `Base: ${nombrePieza(this.modelo.grafo, s.pieza, this.def)}. Toca la segunda pieza, la que va a girar o moverse.` };
+    return e;
   }
 
   confirmarUnir(): void {
@@ -1448,7 +1506,7 @@ export class Taller {
     this.panel.actualizar(estado);
     this.panelUnir.fijarPestanas(this.sel.pestanas('conectar') as PestanaConectar[]);
     this.panelEsc.actualizar(h === 'esculpir' ? { ...this.estadoEsculpir(), pestanasModelar: this.sel.pestanas('modelar') as PestanaModelar[] } : null);
-    this.panelUnir.actualizar(h === 'unir' ? this.unirH.estado(this.modelo.grafo, this.def) : null, mecanismosEnVivo(), h === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
+    this.panelUnir.actualizar(h === 'unir' ? this.estadoUnir() : null, mecanismosEnVivo(), h === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
     this.panelBoceto.actualizar(h === 'boceto' ? this.estadoBoceto() : null);
     this.panelMotor.actualizar(this.estadoAjustar());
     // F6 (D-35): los motores que detonan se ven en amarillo o en rojo en la escena, también mientras se arrastra una barra.
@@ -2139,9 +2197,11 @@ export class Taller {
       return;
     }
     if (pieza && !this.referencia) this.referencia = this.valoresDe(antes, pieza.p.uid);
-    if (r.id && r.esculpido?.puntos.some((p) => p.id === r.id)) this.puntoSel = r.id;
     if (r.id && r.esculpido?.huecos.some((h) => h.id === r.id)) this.huecoSel = r.id;
     this.modelo.aplicarCambio(r.grafo);
+    // BL-T9-CIERRE (BL-F9-VIVO 6): el punto nuevo se elige después de aplicar el cambio: antes, la selección lo validaba contra el grafo viejo (donde no
+    // existe) y se quedaba en el punto de antes.
+    if (r.id && r.esculpido?.puntos.some((p) => p.id === r.id)) this.puntoSel = r.id;
     if (pieza && !this.esTelefono()) {
       this.oyentes.alVistaPrevia({
         titulo: `${titulo} · ${pieza.nombre}`,

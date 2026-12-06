@@ -22,6 +22,11 @@ export interface DeficitRecurso {
 
 /** Acelerador desde el que se considera que el jugador pide todo (fracción de 0 a 1). */
 export const ACELERADOR_A_FONDO = 0.9;
+/**
+ * BL-T9-CIERRE (respuesta 1a de la revisión de F9, 2026-12-06): desde este acelerador también sale el aviso, con la cifra para ese acelerador. Bajo él no se pide
+ * avanzar (el dedo apenas toca el joystick) y no se avisa. El par del acelerador a medias es lineal (BL-T9-VIA, D21): tienes = par a fondo × acelerador.
+ */
+export const ACELERADOR_MINIMO_AVISO = 0.2;
 /** Bajo esta inclinación no hay cuesta que medir, en grados. */
 export const CUESTA_MIN_GRADOS = 3;
 /** Bajo esta velocidad el vehículo está detenido en la cuesta, en km/h. */
@@ -127,14 +132,22 @@ export interface AvisoFaltaFuerza {
   deficit: DeficitRecurso | null;
   motivo?: string;
   queLoMueve: string;
+  /**
+   * BL-T9-CIERRE (respuesta 1a de la revisión de F9): el acelerador de esta lectura (0 a 1) cuando no iba a fondo, y si a fondo el par alcanza (`aFondoSube`) con el par que habría
+   * a fondo. Ausentes a fondo: el aviso es el de siempre.
+   */
+  acelerador?: number;
+  aFondoSube?: boolean;
+  disponibleAFondo?: number;
 }
 
 export const QUE_MUEVE_FALTA_FUERZA =
   'Sube con la pendiente y la masa del vehículo, y con ruedas más grandes; baja con más motores, más cilindrada o una caja de cambios de más relación. Pon en las ruedas motrices el par que pide y sube.';
 
 /**
- * Cuándo sale el aviso (D-36): acelerador a fondo (≥ 0,9), en una cuesta de más de 3°, sin avanzar — bajo 2 km/h sin ganar altura, o cayendo
- * hacia atrás — durante más de 1 s seguido. Se va en cuanto el vehículo avanza (gana altura) o el jugador suelta el acelerador.
+ * Cuándo sale el aviso (D-36, ampliado por la respuesta 1a de la revisión de F9): acelerador pedido (≥ 0,2), en una cuesta de más de 3°, sin avanzar — bajo 2 km/h sin ganar
+ * altura, o cayendo hacia atrás — durante más de 1 s seguido. Se va en cuanto el vehículo avanza (gana altura) o el jugador suelta el acelerador. A medio
+ * acelerador la cifra «tienes» es la de ese acelerador y el aviso dice si a fondo sube.
  */
 export class DetectorFaltaFuerza {
   private desdeMs: number | null = null;
@@ -143,7 +156,7 @@ export class DetectorFaltaFuerza {
 
   /** ¿El vehículo está atascado en la cuesta en esta lectura? */
   static atascado(l: Omit<LecturaFaltaFuerza, 'ahoraMs'>): boolean {
-    if (!(l.acelerador >= ACELERADOR_A_FONDO) || !(l.inclinacionGrados > CUESTA_MIN_GRADOS)) return false;
+    if (!(l.acelerador >= ACELERADOR_MINIMO_AVISO) || !(l.inclinacionGrados > CUESTA_MIN_GRADOS)) return false;
     const cae = l.velocidadVerticalMs < -SUBE_MIN_MS;
     const detenido = l.velocidadKmh < VELOCIDAD_DETENIDO_KMH && l.velocidadVerticalMs <= SUBE_MIN_MS;
     return cae || detenido;
@@ -157,11 +170,16 @@ export class DetectorFaltaFuerza {
     this.desdeMs ??= l.ahoraMs;
     if (l.ahoraMs - this.desdeMs <= ESPERA_AVISO_MS) return null;
     const r = calcularFaltaFuerza(conMasaConvoy(this.datos, l.masaKg), l.inclinacionGrados);
-    // Si el par alcanza y aun así no avanza, la causa es otra (agarre, capacidad): la dicen «Rueda patina» o «Motor ahogado», no este aviso.
-    if (r.tipo === 'alcanza') return null;
-    return r.tipo === 'deficit'
-      ? { tipo: 'falta-fuerza', titulo: 'Falta fuerza', deficit: r.deficit, queLoMueve: QUE_MUEVE_FALTA_FUERZA }
-      : { tipo: 'falta-fuerza', titulo: 'Falta fuerza', deficit: null, motivo: r.motivo, queLoMueve: QUE_MUEVE_FALTA_FUERZA };
+    if (r.tipo === 'sin-cifra') return { tipo: 'falta-fuerza', titulo: 'Falta fuerza', deficit: null, motivo: r.motivo, queLoMueve: QUE_MUEVE_FALTA_FUERZA };
+    if (l.acelerador >= ACELERADOR_A_FONDO) {
+      // Si el par alcanza y aun así no avanza, la causa es otra (agarre, capacidad): la dicen «Rueda patina» o «Motor ahogado», no este aviso.
+      return r.tipo === 'alcanza' ? null : { tipo: 'falta-fuerza', titulo: 'Falta fuerza', deficit: r.deficit, queLoMueve: QUE_MUEVE_FALTA_FUERZA };
+    }
+    // A medio acelerador: lo que tienes es la parte del par a fondo que pide el acelerador.
+    const acelerador = Math.min(1, l.acelerador);
+    const deficit: DeficitRecurso = { ...r.deficit, disponible: r.deficit.disponible * acelerador };
+    if (deficit.pedido <= deficit.disponible) return null;
+    return { tipo: 'falta-fuerza', titulo: 'Falta fuerza', deficit, queLoMueve: QUE_MUEVE_FALTA_FUERZA, acelerador, aFondoSube: r.tipo === 'alcanza', disponibleAFondo: r.deficit.disponible };
   }
 
   reiniciar(): void {

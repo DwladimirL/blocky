@@ -7,6 +7,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, elegirPieza } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.resolve(process.argv[2] || path.join(RAIZ, 'tests', 'capturas', 'cierre-f6-t2'));
@@ -78,12 +79,13 @@ async function correr(browser, nombre, opciones, tactil) {
   await abrir(BASE);
   const b1 = await ponerBloque(null);
   const b2 = await ponerBloque(b1, 'y+');
-  await tocar('[data-prueba="herramienta-mover"]');
-  await tocarEn(await enPantalla(b1));
-  await tocarEn(await enPantalla(b2));
-  const cuenta = await page.textContent('[data-prueba="grupo-cuenta"]');
-  afirmar(/^2 piezas elegidas/.test(cuenta), `con Mover se eligen las 2 piezas: «${cuenta}»`);
-  await tocar('[data-prueba="grupo-ensamble"]');
+  // F9: se elige b1 y se suma b2 («＋ Elegir» con toque, Mayús con ratón); «Guardar» de la barra contextual (antes Mover · grupo-ensamble).
+  await elegirPieza(page, tactil, b1);
+  await elegirPieza(page, tactil, b2, { sumar: true });
+  const sel = await page.evaluate(() => window.__blocky.estado().seleccion);
+  const nElegidas = sel?.seleccion?.tipo === 'varias' ? sel.seleccion.piezas.length : 0;
+  afirmar(nElegidas === 2, `se eligen las 2 piezas: ${JSON.stringify(sel)}`);
+  await tocar('[data-prueba="ctx-guardar"]');
   await page.waitForSelector('.bl-ensamble-guardar:not([hidden]) [data-ens="nombre"]', { timeout: 5000 });
   await page.fill('.bl-ensamble-guardar [data-ens="nombre"]', 'Torre de prueba');
   await esperar(400);
@@ -122,10 +124,10 @@ async function correr(browser, nombre, opciones, tactil) {
   afirmar((await estado()).piezas.length === 1, 'un deshacer quita el ensamble montado (un solo paso)');
 
   // — 3 · Contraste de la herramienta elegida (vuelta a la pestaña «Piezas» de la paleta) —
-  await tocar('.bl-paleta [data-pestana-boton="piezas"]');
-  await tocar('[data-prueba="herramienta-unir"]');
+  // F9: la herramienta elegida es la pestaña activa de la hoja (Conectar · Unir), ya no un botón de la paleta.
+  await abrirHoja(page, tactil, 'unir', null);
   const contraste = await page.evaluate(() => {
-    const b = document.querySelector('[data-prueba="herramienta-unir"]');
+    const b = document.querySelector('[data-prueba="hoja-pestana-unir"]');
     const cs = getComputedStyle(b);
     const rgb = (t) => t.match(/[\d.]+/g).slice(0, 3).map(Number);
     const lum = ([r, g, bl]) => {

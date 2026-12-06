@@ -114,6 +114,15 @@ async function medir(page, selector, etiqueta) {
           const c = p.getBoundingClientRect();
           r = { left: Math.max(r.left, c.left), right: Math.min(r.right, c.right), top: Math.max(r.top, c.top), bottom: Math.min(r.bottom, c.bottom), width: 0, height: 0 };
         }
+        // BL-T9-CIERRE: un pie fijo (`position: sticky`, como «Listo» de la regla abierta) tapa lo que pasa por debajo al desplazar: la parte visible
+        // del control termina donde empieza el pie.
+        for (const f of p.children) {
+          if (f === el || f.contains(el) || getComputedStyle(f).position !== 'sticky') continue;
+          const fr = f.getBoundingClientRect();
+          if (fr.bottom <= r.top || fr.top >= r.bottom) continue;
+          // Tapa la parte de abajo del control (o todo, si el control queda entero debajo del pie).
+          r = { left: r.left, right: r.right, top: r.top, bottom: Math.max(r.top, Math.min(r.bottom, fr.top)), width: 0, height: 0 };
+        }
       }
       return r;
     };

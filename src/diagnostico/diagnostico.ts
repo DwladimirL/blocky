@@ -131,11 +131,11 @@ export function datosDeCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaSt
 }
 
 /** Marca los motores y nombra al causante cuando falta par en una cuesta (`par` es el déficit que dio `calcularFaltaFuerza`, con o sin falta). */
-function aplicarPar(par: DeficitRecurso, falta: boolean, grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas, candidatas: (Candidata | null)[]): void {
+function aplicarPar(par: DeficitRecurso, falta: boolean, grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas, candidatas: (Candidata | null)[], extra = ''): void {
   const uso = par.disponible > 0 ? par.pedido / par.disponible : 99;
   const motores = motoresDelPar(grafo, def);
   const cifras = `${formato(Math.ceil(par.pedido))} N·m pide la cuesta y ${formato(Math.round(par.disponible))} N·m hay en las ruedas`;
-  const motivo = falta ? `Falta fuerza: necesitas ${formato(Math.ceil(par.pedido))} N·m, tienes ${formato(Math.round(par.disponible))} N·m en las ruedas` : `Va justo en la cuesta: ${cifras} (${porcentaje(uso)})`;
+  const motivo = falta ? `Falta fuerza: necesitas ${formato(Math.ceil(par.pedido))} N·m, tienes ${formato(Math.round(par.disponible))} N·m en las ruedas${extra}` : `Va justo en la cuesta: ${cifras} (${porcentaje(uso)})`;
   for (const uid of motores) marcas.poner(uid, uso, `${nombreDe(grafo, def, uid)}: ${motivo}`);
   // Con un solo motor, el motor es el causante (además del recurso «par»); con varios, el recurso, que es de todos.
   if (falta) candidatas.push(candidataDeDeficit(par, motivo, motores.length === 1 ? motores[0] : undefined));
@@ -326,7 +326,12 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
   const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });
   if (aviso) {
-    if (aviso.deficit) aplicarPar(aviso.deficit, true, grafo, def, marcas, candidatas);
+    // BL-T9-CIERRE (respuesta 1a de la revisión de F9): a medio acelerador, con cuánto y si a fondo sube.
+    const extra =
+      aviso.acelerador === undefined
+        ? ''
+        : ` con el acelerador al ${Math.round(aviso.acelerador * 100)} %; ${aviso.aFondoSube ? 'a fondo sí sube' : `a fondo tampoco (${formato(Math.round(aviso.disponibleAFondo ?? 0))} N·m)`}`;
+    if (aviso.deficit) aplicarPar(aviso.deficit, true, grafo, def, marcas, candidatas, extra);
     else sinCifra.push({ recurso: 'par', motivo: aviso.motivo ?? 'no se puede calcular el par que pide la cuesta' });
   }
   return armar(marcas, candidatas, sinCifra);

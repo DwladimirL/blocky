@@ -139,6 +139,8 @@ async function arrancar(): Promise<void> {
     // F9 (cierre de la tanda 3): «◀ Taller» pasa por la acción abstracta `subirNivel` (como Esc); la barra contextual, la placa y su ✕ llegan al editor.
     pulsar: (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'),
     accionSeleccion: (id: IdAccionSeleccion) => void taller.aplicarAccion(id),
+    tamanoSeleccion: (f: number) => void taller.tamanoSeleccion(f),
+    pasoGiroSeleccion: (g: number) => taller.ponerPasoGiroGrupo(g),
     renombrar: (_pieza, nombre) => taller.renombrarElegida(nombre).ok,
     soltarSeleccion: () => void taller.sel.elegir({ tipo: 'nada' }),
   });
@@ -249,7 +251,7 @@ async function arrancar(): Promise<void> {
     const hay = s.tipo !== 'nada';
     entrada.fijarHaySeleccion(hay && !prueba && !modoViaAbierto());
     camaraUI.fijarHaySeleccion(hay);
-    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra() } : null);
+    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados } : null);
     firmaAncla = '';
   }
   taller.sel.escuchar(pintarSeleccion);
@@ -526,6 +528,9 @@ async function arrancar(): Promise<void> {
       ui.aviso(ok.motivo, 'mal');
       return;
     }
+    // BL-T9-CIERRE (BL-F9-VIVO 1): la hoja de herramienta abierta (Modelar, Conectar, Ajustar) y lo elegido no pasan a la prueba: la hoja tapaba el
+    // freno y el joystick. Se cierra la hoja y se suelta la selección, como al entrar al modo Vía.
+    taller.soltarTodo();
     taller.activar(false);
     // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
     entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));

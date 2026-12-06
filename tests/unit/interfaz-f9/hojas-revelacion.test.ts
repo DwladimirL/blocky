@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EstadoHerramientaUnir } from '../../../src/editor/herramienta-unir';
 import { contarControles, fijarMasAbierto, htmlBotonMas, htmlCabezaHoja, masAbierto } from '../../../src/ui/barra-contextual';
-import { cambioDeCampo, htmlForma, type EstadoPanel } from '../../../src/ui/panel-forma';
+import { cambioDeCampo, htmlForma, recorteDeCampo, type EstadoPanel } from '../../../src/ui/panel-forma';
 import { htmlEsculpir, type EstadoEsculpir } from '../../../src/ui/panel-esculpir';
 import { htmlUnir } from '../../../src/ui/panel-unir';
 
@@ -82,6 +82,10 @@ describe('Modelar · Forma (H1, H2): 10 a la vista, lo avanzado tras «Más»', 
     expect(cambioDeCampo(FORMA, 'ahusado', '30')).toEqual({ ahusado: 0.3 });
     expect(cambioDeCampo(FORMA, 'densidadKgM3', '9000')).toEqual({ densidadKgM3: 8000 });
     expect(cambioDeCampo(FORMA, 'medidaX', 'abc')).toBeNull();
+    // BL-T9-CIERRE: lo recortado se avisa, nunca en silencio.
+    expect(recorteDeCampo(FORMA, 'medidaY', '10')).toMatch(/^Medida Y recortada a 2 m/);
+    expect(recorteDeCampo(FORMA, 'densidadKgM3', '9000')).toMatch(/^Densidad recortada a 8000 kg\/m³/);
+    expect(recorteDeCampo(FORMA, 'medidaX', '1')).toBeNull();
   });
 
   it('girar no está en Modelar (lo hace el gizmo); sí al colocar una pieza', () => {

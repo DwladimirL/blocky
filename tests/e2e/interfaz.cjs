@@ -304,7 +304,13 @@ async function correrTamano(browser, servido, t, modoNav) {
 
   // El ⓘ de «qué la mueve» (solo teléfono vertical): una a la vez.
   if (t.clase === 'CV') {
-    if (await page.locator('.bl-stats--plegado').count()) await tocar('.bl-stats__titulo');
+    // F9: con algo elegido el título de los stats se esconde a propósito (la barra contextual va en su lugar): se suelta todo antes de abrirlos.
+    for (let i = 0; i < 3 && (await page.evaluate(() => window.__blocky.estado().seleccion.seleccion.tipo)) !== 'nada'; i++) {
+      await page.keyboard.press('Escape');
+      await esperar(200);
+    }
+    // Desde F8 hay dos hojas de stats (la del taller y la de la vía, escondida): se toca el título de la del taller.
+    if (await page.locator('.bl-stats--plegado:not(.bl-stats--via)').count()) await tocar('.bl-stats:not(.bl-stats--via) .bl-stats__titulo');
     await esperar(200);
     const infos = page.locator('.bl-stats .bl-cifra__info');
     const k = await infos.count();
@@ -322,7 +328,7 @@ async function correrTamano(browser, servido, t, modoNav) {
       afirmar(abiertas2 === 1, `${etiqueta} · al abrir otra, la anterior se cierra (una a la vez)`);
       await captura('taller-stats-info');
     }
-    await tocar('.bl-stats__titulo');
+    await tocar('.bl-stats:not(.bl-stats--via) .bl-stats__titulo');
   } else {
     const visibles = await page.evaluate(() => [...document.querySelectorAll('.bl-stats .bl-cifra__mueve')].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none').length);
     if (t.clase !== 'CH') afirmar(visibles > 0, `${etiqueta} · «qué la mueve» sigue a la vista fuera del teléfono vertical (${visibles} cifras)`);

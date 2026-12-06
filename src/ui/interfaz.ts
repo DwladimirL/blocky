@@ -61,6 +61,10 @@ export interface AccionesInterfaz {
   pulsar?(b: BotonEntrada): void;
   /** F9: una acción de la barra contextual o de su menú «Más», por su id. También sale como `EVENTO_ACCION_SELECCION`. */
   accionSeleccion?(id: IdAccionSeleccion): void;
+  /** Lo unido o varias: «Tamaño ×f» del menú «Más» (`Gizmo.md` G2). */
+  tamanoSeleccion?(factor: number): void;
+  /** Lo unido o varias: el paso de giro de los anillos y R (1–90°, D-49). */
+  pasoGiroSeleccion?(grados: number): void;
   /** F9: el nombre nuevo de una pieza, escrito en la placa (vacío = el del catálogo). También sale como `EVENTO_RENOMBRAR_PIEZA`. */
   /** Devuelve false si el nombre no se guardó (repetido): la placa vuelve al nombre de antes. */
   renombrar?(pieza: Uid, nombre: string): boolean | void;
@@ -210,6 +214,8 @@ export class Interfaz {
       accion: (id) => this.acciones.accionSeleccion?.(id),
       renombrar: (u, n) => this.acciones.renombrar?.(u, n),
       soltar: () => this.acciones.soltarSeleccion?.(),
+      tamano: (f) => this.acciones.tamanoSeleccion?.(f),
+      pasoGiro: (g) => this.acciones.pasoGiroSeleccion?.(g),
     });
     document.addEventListener(EVENTO_ZONA_LIBRE, (e) => this.barraCtx.colocar((e as CustomEvent<Reserva>).detail));
     document.addEventListener('bl:clase-tamano', () => this.barraCtx.colocar());
