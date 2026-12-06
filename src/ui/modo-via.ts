@@ -213,6 +213,8 @@ export function lineaAvisoTrazo(a: AnalisisTrazo): string {
     partes.push(`${escapar(textoChipFallo(f))}${f.tipo === 'no-conecta' ? ': lleva el primer o el último punto a un extremo libre' : f.tipo === 'forma-invalida' ? `: ${escapar(f.motivo.replace(/^forma no válida: /, ''))}` : ''}.`);
   }
   const n = new Set(a.marcas.flatMap((m) => Array.from({ length: m.hastaPunto - m.desdePunto }, (_, k) => m.desdePunto + k))).size;
+  // F9 (BL-T9-VIA, guía por segmento): si los demás segmentos guían, se dice; el tren se para antes de los que no.
+  if (a.guiaEnParte && n > 0) return `<strong>El trazo no guía</strong> en ${n} segmento${n === 1 ? '' : 's'} fuera de medida; el resto guía y el tren se para antes. ${partes.join(' ')}`;
   const cuantos = n > 0 ? ` (${n} segmento${n === 1 ? '' : 's'} fuera de medida)` : '';
   return `<strong>El trazo no guía</strong>${cuantos}. ${partes.join(' ')}`;
 }

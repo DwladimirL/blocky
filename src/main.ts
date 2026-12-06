@@ -40,7 +40,7 @@ import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
 import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from './contratos/vistas';
 import type { EscenarioMundo } from './contratos/mundo';
 import { validarVia, type Via } from './contratos/rieles';
-import { LOCOMOTORA_EJEMPLO, OVALO_EJEMPLO, TREN_ROTULA_EJEMPLO } from './contratos/ejemplos/rieles';
+import { CUESTA_EJEMPLO, LOCOMOTORA_EJEMPLO, OVALO_EJEMPLO, TREN_ROTULA_EJEMPLO } from './contratos/ejemplos/rieles';
 import { EditorVia } from './rieles/editor-via';
 import { AlmacenVias, idViaDeEscenario } from './rieles/almacen';
 import { DibujoVia } from './render/via';
@@ -252,7 +252,9 @@ async function arrancar(): Promise<void> {
   const escenarioDePrueba = (): EscenarioMundo => (editorVia.via.tramos.length > 0 ? { ...escenario, via: structuredClone(editorVia.via) } : escenario);
   /** Se termina de cargar la vía guardada (o el ejemplo): el modo «Vía» abierto se repinta. */
   let viaCargada: Promise<void> = Promise.resolve();
-  if (new URLSearchParams(location.search).get('via') === 'ovalo') editorVia.reemplazar({ ...structuredClone(OVALO_EJEMPLO), id: idVia });
+  // F9 (BL-T9-VIA): `?via=cuesta` abre la cuesta larga del contrato (con `&ejemplo=locomotora&convoy=2`, «Falta fuerza» en vivo).
+  const viaDeEjemplo = ({ ovalo: OVALO_EJEMPLO, cuesta: CUESTA_EJEMPLO } as Record<string, Via | undefined>)[new URLSearchParams(location.search).get('via') ?? ''];
+  if (viaDeEjemplo) editorVia.reemplazar({ ...structuredClone(viaDeEjemplo), id: idVia });
   else if (almacenVias && !escenario.via) {
     viaCargada = almacenVias
       .cargar(idVia)

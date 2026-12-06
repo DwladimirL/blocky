@@ -98,6 +98,15 @@ const VELOCIDAD_EXPLOSION_MS = 150;
 // Sin ruedas delanteras que giren, el carro gira como un tanque: par distinto a cada lado y una ayuda de guiñada.
 const AYUDA_GIRO_NM_POR_KG = 2.2;
 const DIFERENCIAL_GIRO = 0.6;
+
+/**
+ * F9 (BL-T9-VIA, D21): por cuánto multiplicar el mando de una rueda motriz para que su fuerza quede lineal con el acelerador. El par de los motores ya llega
+ * escalado por lo que pidió el acelerador (`pideMotor`, fracción de su consumo); si además se acelera (`acelMotor` > 0), el mando de la rueda se divide por esa
+ * fracción. Sin acelerador (girar como tanque en el sitio) queda 1, como antes. Con el acelerador a fondo `pideMotor` es 1 y tampoco cambia nada.
+ */
+export function compensacionAcelerador(pideMotor: number, acelMotor: number): number {
+  return acelMotor > 0 && pideMotor > 1e-6 ? 1 / pideMotor : 1;
+}
 const AGARRE_LATERAL_SIN_DIRECCION = 0.35;
 /** BL-T8-CIERRE: constante de tiempo, en s, del uso sostenido que se publica para una rueda de tren guiada (filtra el rebote de un paso en las uniones de tramos). */
 export const TAU_USO_RIEL_S = 0.5;
@@ -895,6 +904,14 @@ export class SimulacionVehiculo {
   }
 
   /** F8: la masa de la creación que se maneja más la de las enganchadas a ella (la cadena entera), en kg. Sin convoy, la del vehículo. */
+  /** F9: las creaciones enganchadas (en cadena) a la que se maneja, con ella; null sin convoy (todo es la creación que se maneja). */
+  private cadenaManejada(): Set<string> | null {
+    const convoy = this.escenario.convoy;
+    if (!convoy || this.creacionDe.size === 0) return null;
+    const estado = new Map(this.enganches.map((x) => [x.e.id, x.e.estado]));
+    return cadenaEnganchada(convoy, convoy.creaciones[0]!.id, (id) => estado.get(id) === 'enganchado');
+  }
+
   private masaEnganchadaKg(): number {
     const convoy = this.escenario.convoy;
     if (!convoy || this.creacionDe.size === 0) return this.masaTotal;
@@ -1086,6 +1103,11 @@ export class SimulacionVehiculo {
     let potencia = 0;
     let par = 0;
     let omegaMax = Infinity;
+    // F9 (BL-T9-VIA, D21): cuánto del motor pidió el acelerador (la fracción de su consumo, `demandaW / consumoW`). El par de arriba ya va escalado por ella;
+    // las ruedas vuelven a multiplicar por su mando, así que con medio acelerador llegaba un cuarto del par (0,5²) y la locomotora no subía el 12,5 % con el eje
+    // táctil a 0,5. `compensarAcelerador` deshace la primera escala cuando hay acelerador: la fuerza en la rueda queda lineal con el eje. A fondo (teclado) es 1 y nada cambia.
+    let pideMotor = 0;
+    let acelMotor = 0;
     const ordenesDe = new Map<Uid, Map<string, number>>();
     for (const o of ordenes.ordenes) {
       if (!ordenesDe.has(o.pieza)) ordenesDe.set(o.pieza, new Map());
@@ -1094,7 +1116,12 @@ export class SimulacionVehiculo {
       const p = this.grafo.piezas.find((x) => x.uid === o.pieza);
       const d = p && this.def(p.tipo);
       if (!d || d.categoria !== 'motor') continue;
-      const frac = (reparto.fracciones[o.pieza] ?? 0) * (d.energia.consumoW > 0 ? Math.min(1, o.demandaW / d.energia.consumoW) : 0);
+      const pide = d.energia.consumoW > 0 ? Math.min(1, o.demandaW / d.energia.consumoW) : 0;
+      const frac = (reparto.fracciones[o.pieza] ?? 0) * pide;
+      if (pide > 0) {
+        pideMotor = Math.max(pideMotor, pide);
+        acelMotor = Math.max(acelMotor, Math.min(1, Math.abs(o.intensidad)));
+      }
       potencia += (d.stats.find((s) => s.clave === 'potencia')?.valor ?? 0) * frac;
       par += (d.stats.find((s) => s.clave === 'par')?.valor ?? 0) * frac;
       const rpm = d.stats.find((s) => s.clave === 'rpmMax')?.valor;
@@ -1113,6 +1140,7 @@ export class SimulacionVehiculo {
       omegaMax = Math.min(omegaMax, tren.implicito.omegaMaxRadS);
     }
     const parTrenDe = (uid: Uid) => tren?.parRuedaNm.get(uid) ?? 0;
+    const compensarAcelerador = compensacionAcelerador(pideMotor, acelMotor);
 
     // F6 (BL-T6-BANCO): el cigüeñal de cada motor anclado solo, con el freno del dinamómetro si se lo pide (`OrdenPieza.cargaNm` en una orden `frenar` al motor).
     for (const e of this.ejesMotor) {
@@ -1256,7 +1284,7 @@ export class SimulacionVehiculo {
         // En el aire la rueda gira con el motor y se frena sola; el resorte se estira.
         const inercia = 0.5 * r.masaPropiaKg * r.radio * r.radio;
         const mando = Math.max(-1, Math.min(1, acel));
-        const parMotor = mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax ? Math.abs(mando) * Math.min(par / n, 1e9) : 0;
+        const parMotor = mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax ? Math.min(1, Math.abs(mando) * compensarAcelerador) * Math.min(par / n, 1e9) : 0;
         if (parMotor > 0) r.omega += ((Math.sign(mando) * parMotor) / inercia) * dt;
         r.omega += (parTrenDe(r.uid) / inercia) * dt;
         r.parNm = parMotor + Math.abs(parTrenDe(r.uid));
@@ -1283,7 +1311,7 @@ export class SimulacionVehiculo {
       let f = 0;
       if (c.mando !== 0 && potencia > 0) {
         const porRueda = Math.min(par / n, potencia / n / Math.max(Math.abs(c.r.omega), 1));
-        f = (Math.sign(c.mando) * Math.abs(c.mando) * porRueda) / c.r.radio;
+        f = (Math.sign(c.mando) * Math.min(1, Math.abs(c.mando) * compensarAcelerador) * porRueda) / c.r.radio;
       }
       pedida.set(c.r.uid, f);
       if (enRiel(c)) {
@@ -1723,7 +1751,9 @@ export class SimulacionVehiculo {
   private finCerca(chasis: RAPIER.RigidBody, g: number): { adelante: boolean; atras: boolean; frenar: boolean; cerca: boolean } {
     const nada = { adelante: false, atras: false, frenar: false, cerca: false };
     if (!this.via) return nada;
-    const ruedas = this.ruedas.filter((r) => r.tren?.pos && r.tren.motivo !== 'fuera-de-via');
+    // F9 (BL-T9-VIA): solo las ruedas del tren que se maneja y de lo enganchado a él; un vagón suelto que quedó cerca de un final no hace frenar a la locomotora.
+    const cadena = this.cadenaManejada();
+    const ruedas = this.ruedas.filter((r) => r.tren?.pos && r.tren.motivo !== 'fuera-de-via' && (!cadena || cadena.has(this.creacionDe.get(r.uid) ?? '')));
     if (ruedas.length === 0) return nada;
     const qr = chasis.rotation();
     const vF = aVec(chasis.linvel()).dot(new Vector3(0, 0, 1).applyQuaternion(new Quaternion(qr.x, qr.y, qr.z, qr.w)));
@@ -1760,7 +1790,20 @@ export class SimulacionVehiculo {
     const vF = aVec(chasis.linvel()).dot(new Vector3(0, 0, 1).applyQuaternion(new Quaternion(qr.x, qr.y, qr.z, qr.w)));
     let pendiente = 0;
     if (bajo.length > 0) {
-      const t = bajo.reduce((acc, r) => acc.add(new Vector3(...r.tren!.tangente)), new Vector3());
+      // F9 (BL-T9-VIA, D20): la pendiente de la vía bajo el centro de la creación (como dice `EstadoTren.pendientePct`), la del tramo exacto, sin suavizar: es la misma
+      // cifra que el chip del tramo («Pendiente 12,5 %») mientras el centro del tren está sobre él. Antes era la media de las tangentes de las ruedas, que daba 6,2 %
+      // con la mitad del tren en la cuesta. Se sigue la vía desde la rueda guiada más cercana al centro del chasis hasta el centro.
+      const centro = aVec(chasis.worldCom());
+      const adelante = new Vector3(0, 0, 1).applyQuaternion(new Quaternion(qr.x, qr.y, qr.z, qr.w));
+      const enMundo = (r: RuedaFisica) => {
+        const c = this.cuerpos[r.chasis]!.cuerpo;
+        const q = c.rotation();
+        return r.posLocal.clone().applyQuaternion(new Quaternion(q.x, q.y, q.z, q.w)).add(aVec(c.translation()));
+      };
+      const cerca = bajo.map((r) => ({ r, d: enMundo(r).distanceToSquared(centro) })).sort((a, b) => a.d - b.d)[0]!.r;
+      const seg = this.via ? seguirEnVia(this.via, cerca.tren!.pos!, [centro.x, centro.y, centro.z]) : null;
+      const t = seg ? new Vector3(...seg.muestra.tangente) : bajo.reduce((acc, r) => acc.add(new Vector3(...r.tren!.tangente)), new Vector3());
+      if (t.dot(adelante) < 0) t.multiplyScalar(-1);
       pendiente = pendientePct([t.x, t.y, t.z]) * (vF < -0.1 ? -1 : 1);
     }
     const porUid = new Map(salidas.map((s) => [s.pieza, s]));
