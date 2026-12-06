@@ -116,7 +116,7 @@ describe('cuándo sale el aviso', () => {
     }
   });
 
-  // BL-T9-CIERRE (Wlady 1a, revisión de F9): también a medio acelerador, con la cifra para ese acelerador y si a fondo sube.
+  // BL-T9-CIERRE (respuesta 1a de la revisión de F9): también a medio acelerador, con la cifra para ese acelerador y si a fondo sube.
   it('a medio acelerador sale con «tienes» del acelerador pedido; a fondo tampoco sube si el par no alcanza', () => {
     const det = new DetectorFaltaFuerza(DATOS_UNO);
     det.leer(lectura(0, { acelerador: 0.5 }));

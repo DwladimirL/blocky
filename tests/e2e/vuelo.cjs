@@ -129,7 +129,8 @@ async function correr(browser, nombre, opciones, tactil, datos) {
   const mentirosas = filas.filter((f) => f.antes === f.despues.replace(/ \S+$/, '') && (f.flecha !== '＝' || f.color !== ''));
   afirmar(mentirosas.length === 0, `ninguna fila muestra el mismo número con flecha o color (${filas.length} filas; ${filas.filter((f) => f.flecha === '＝').length} con «＝»)`);
   // Desde BL-T4-INTERFAZ, en el teléfono vertical la vista previa vive dentro de la hoja única `.bl-hojas` (`.bl-vista` es `display: contents`): se mide la hoja.
-  let vista = await rect(page, '.bl-vista');
+  // La hoja «Vagones» (F8) también lleva la clase .bl-vista: se mide la vista previa por su data-prueba.
+  let vista = await rect(page, '[data-prueba="vista-previa"]');
   if (tactil && vista.h === 0 && vista.w === 0) vista = await rect(page, '.bl-hojas');
   if (tactil) {
     const pos = await page.evaluate((p) => window.__blocky.escena.aPantalla(p), cand.pieza.posicion);
@@ -140,7 +141,7 @@ async function correr(browser, nombre, opciones, tactil, datos) {
     const dentro = pos.x >= vista.l && pos.x <= vista.r && pos.y >= vista.t && pos.y <= vista.b;
     afirmar(!dentro && pos.y < vista.t, `la pieza candidata (${Math.round(pos.x)}, ${Math.round(pos.y)}) queda a la vista, encima de la vista previa`);
   } else {
-    afirmar(vista.b < H && vista.l > W * 0.3, 'en escritorio la vista previa sigue abajo a la derecha');
+    afirmar(vista.b < H && vista.l > W * 0.3, `en escritorio la vista previa sigue abajo a la derecha (${JSON.stringify(vista)})`);
   }
   await kit.captura('vista-previa-bateria');
   await kit.tocar('[data-prueba="pieza-bateria"]');

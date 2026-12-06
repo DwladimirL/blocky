@@ -134,7 +134,7 @@ async function hudDelBanco(browser) {
     await s.page.waitForSelector('.bl-banco6:not([hidden])', { timeout: 10000 });
     await esperar(1200);
     const libre = await s.page.evaluate(escenaLibre);
-    // F9: la barra contextual del motor elegido ocupa el borde del teléfono. Desvío declarado en Seleccion.md v2 (Wlady 2b: el teléfono
+    // F9: la barra contextual del motor elegido ocupa el borde del teléfono. Desvío declarado en Seleccion.md v2 (decisión 2b de F9: el teléfono
     // no se diseña, solo no se rompe): se exige ≥ 50 % en vez de ≥ 55 %.
     afirmar(libre >= 0.5, `escena ${(libre * 100).toFixed(1)} % (≥ 50 %; BancoMotor.md pide 55 %, desvío declarado en Seleccion.md v2)`);
     const motivo = await s.page.evaluate(() => {

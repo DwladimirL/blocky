@@ -326,7 +326,7 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
   const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });
   if (aviso) {
-    // BL-T9-CIERRE (Wlady 1a): a medio acelerador, con cuánto y si a fondo sube.
+    // BL-T9-CIERRE (respuesta 1a de la revisión de F9): a medio acelerador, con cuánto y si a fondo sube.
     const extra =
       aviso.acelerador === undefined
         ? ''

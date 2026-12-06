@@ -23,7 +23,7 @@ export interface DeficitRecurso {
 /** Acelerador desde el que se considera que el jugador pide todo (fracción de 0 a 1). */
 export const ACELERADOR_A_FONDO = 0.9;
 /**
- * BL-T9-CIERRE (Wlady 1a, 2026-12-06, revisión de F9): desde este acelerador también sale el aviso, con la cifra para ese acelerador. Bajo él no se pide
+ * BL-T9-CIERRE (respuesta 1a de la revisión de F9, 2026-12-06): desde este acelerador también sale el aviso, con la cifra para ese acelerador. Bajo él no se pide
  * avanzar (el dedo apenas toca el joystick) y no se avisa. El par del acelerador a medias es lineal (BL-T9-VIA, D21): tienes = par a fondo × acelerador.
  */
 export const ACELERADOR_MINIMO_AVISO = 0.2;
@@ -133,7 +133,7 @@ export interface AvisoFaltaFuerza {
   motivo?: string;
   queLoMueve: string;
   /**
-   * BL-T9-CIERRE (Wlady 1a): el acelerador de esta lectura (0 a 1) cuando no iba a fondo, y si a fondo el par alcanza (`aFondoSube`) con el par que habría
+   * BL-T9-CIERRE (respuesta 1a de la revisión de F9): el acelerador de esta lectura (0 a 1) cuando no iba a fondo, y si a fondo el par alcanza (`aFondoSube`) con el par que habría
    * a fondo. Ausentes a fondo: el aviso es el de siempre.
    */
   acelerador?: number;
@@ -145,7 +145,7 @@ export const QUE_MUEVE_FALTA_FUERZA =
   'Sube con la pendiente y la masa del vehículo, y con ruedas más grandes; baja con más motores, más cilindrada o una caja de cambios de más relación. Pon en las ruedas motrices el par que pide y sube.';
 
 /**
- * Cuándo sale el aviso (D-36, ampliado por Wlady 1a en F9): acelerador pedido (≥ 0,2), en una cuesta de más de 3°, sin avanzar — bajo 2 km/h sin ganar
+ * Cuándo sale el aviso (D-36, ampliado por la respuesta 1a de la revisión de F9): acelerador pedido (≥ 0,2), en una cuesta de más de 3°, sin avanzar — bajo 2 km/h sin ganar
  * altura, o cayendo hacia atrás — durante más de 1 s seguido. Se va en cuanto el vehículo avanza (gana altura) o el jugador suelta el acelerador. A medio
  * acelerador la cifra «tienes» es la de ese acelerador y el aviso dice si a fondo sube.
  */
