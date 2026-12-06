@@ -4,12 +4,15 @@
 // y quien los usa (el taller, la pantalla de Planos) aplica el cambio por `ModeloVehiculo`.
 import type { CambioStat } from '../contratos/stats';
 import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
+import { CATEGORIA_MIS_PIEZAS, ETIQUETA_CLASE_ENSAMBLE, miPiezaDesde } from '../contratos/ensambles';
 import type { AlmacenEnsambles, FichaEnsamble } from '../ensambles/almacen';
 import { exportarArchivoEnsamble } from '../ensambles/almacen';
 import { GLIFO_MONTAJE, NOMBRE_MONTAJE } from '../ensambles/montar';
 import { escapar, formatear } from './cifras';
 import './forma.css';
 import './biblioteca-ensambles.css';
+import './guardar-pieza.css';
+import { EVENTO_PIEZA_GUARDADA, type DetallePiezaGuardada } from './guardar-pieza';
 
 const el = <T extends HTMLElement>(raiz: ParentNode, sel: string): T => {
   const e = raiz.querySelector<T>(sel);
@@ -217,7 +220,23 @@ export class HojaGuardarEnsamble {
   }
 }
 
-// ——— 2. Pestaña «Ensambles» de la paleta (EM3, EM5) ———
+// ——— 2. Pestaña «Mis piezas» de la paleta (EM3, EM5; F10: BibliotecaEnsambles.md v3, D-94) ———
+
+/** La etiqueta de «Mis piezas» de una ficha: «Mía» si se guardó como pieza, «Ensamble» si no (BL-P8). Pura. */
+export function etiquetaFicha(f: Pick<FichaEnsamble, 'clase'>): string {
+  return ETIQUETA_CLASE_ENSAMBLE[f.clase ?? 'ensamble'];
+}
+
+/** La línea de datos de una entrada de «Mis piezas»: «3 piezas · 59 kg» (cuenta de piezas y masa con su unidad). Pura. */
+export function datosFicha(f: Pick<FichaEnsamble, 'piezas' | 'masaKg'>): string {
+  return `${piezasTexto(f.piezas)} · ${formatear(f.masaKg, f.masaKg < 10 ? 1 : 0)} kg`;
+}
+
+/** La lista con las recién guardadas primero (y sin repetir), en el orden de la biblioteca para las demás. Pura. */
+export function conNuevasPrimero(fichas: readonly FichaEnsamble[], nuevas: readonly string[]): FichaEnsamble[] {
+  const orden = new Map(nuevas.map((id, i) => [id, i]));
+  return [...fichas].sort((a, b) => (orden.get(b.id) ?? -1) - (orden.get(a.id) ?? -1));
+}
 
 export interface AccionesPaletaEnsambles {
   /** Cambió la pestaña: con «ensambles», quien usa la paleta esconde sus piezas (este componente ya las tapa). */
@@ -246,7 +265,7 @@ export class PaletaEnsambles {
     this.pestanas.setAttribute('aria-label', 'Qué colocar');
     this.pestanas.innerHTML = `
       <button type="button" role="tab" class="bl-ens-pestana" id="bl-pestana-piezas" data-pestana-boton="piezas" aria-selected="true">Piezas</button>
-      <button type="button" role="tab" class="bl-ens-pestana" id="bl-pestana-ensambles" data-pestana-boton="ensambles" aria-selected="false" aria-controls="bl-lista-ensambles" tabindex="-1">Ensambles</button>`;
+      <button type="button" role="tab" class="bl-ens-pestana" id="bl-pestana-ensambles" data-pestana-boton="ensambles" data-prueba="pestana-mis-piezas" aria-selected="false" aria-controls="bl-lista-ensambles" tabindex="-1">${CATEGORIA_MIS_PIEZAS}</button>`;
     this.lista = document.createElement('div');
     this.lista.className = 'bl-ens-lista';
     this.lista.id = 'bl-lista-ensambles';
@@ -272,6 +291,24 @@ export class PaletaEnsambles {
       if (b.dataset.ens === 'biblioteca') return this.acciones.abrirBiblioteca();
       if (b.dataset.ensamble) this.acciones.elegir(b.dataset.ensamble);
     });
+    // F10 (S19): lo recién guardado con «Guardar como pieza» va primero, con «Nueva», y la paleta pasa a «Mis piezas».
+    document.addEventListener(EVENTO_PIEZA_GUARDADA, (ev) => {
+      const f = (ev as CustomEvent<DetallePiezaGuardada>).detail?.ficha;
+      if (!f || !this.paleta.isConnected) return;
+      this.nuevas = [...this.nuevas.filter((x) => x !== f.id), f.id];
+      this.fichas = [f, ...this.fichas.filter((x) => x.id !== f.id)];
+      this.elegirPestana('ensambles');
+      this.mostrar(this.fichas);
+    });
+  }
+
+  /** Lo guardado en esta sesión con «Guardar como pieza» (etiqueta «Nueva» y aro de acento hasta la próxima sesión). */
+  private nuevas: string[] = [];
+  private fichas: FichaEnsamble[] = [];
+
+  /** Los ids de lo marcado «Nueva», el más reciente al final. */
+  get recienGuardadas(): readonly string[] {
+    return this.nuevas;
   }
 
   elegirPestana(p: 'piezas' | 'ensambles'): void {
@@ -286,19 +323,27 @@ export class PaletaEnsambles {
     this.acciones.cambiarPestana(p);
   }
 
-  /** La lista de la biblioteca (vacía: EM5). `elegido` resalta el que se está montando. */
+  /** La lista de «Mis piezas» (vacía: EM5): silueta, nombre, cuenta de piezas, masa y etiqueta. `elegido` resalta la que se está poniendo. */
   mostrar(fichas: readonly FichaEnsamble[], elegido: string | null = this.elegido): void {
     this.elegido = elegido;
-    this.paleta.dataset.state = fichas.length ? 'normal' : 'vacio';
-    this.lista.innerHTML = fichas.length
-      ? `${fichas
-          .map(
-            (f) =>
-              `<button type="button" class="bl-herramienta bl-ens-pieza${f.faltantes.length ? ' bl-ens-pieza--falta' : ''}" data-ensamble="${escapar(f.id)}" aria-pressed="${f.id === elegido}" title="${escapar(f.nombre)} · ${formatear(f.masaKg, 0)} kg · ${f.puntosMontaje} puntos de montaje${f.faltantes.length ? ` · ${f.faltantes.length} pieza(s) faltante(s)` : ''}">
-                ${htmlMiniatura(f.miniatura, 'bl-ens-pieza__mini')}<span class="bl-ens-pieza__nombre">${escapar(f.nombre)}</span><small>${formatear(f.masaKg, 0)} kg</small></button>`,
-          )
-          .join('')}<button type="button" class="bl-herramienta bl-ens-pieza bl-ens-pieza--biblio" data-ens="biblioteca">Biblioteca ›</button>`
-      : `<p class="bl-ens-lista__vacio">Sin ensambles todavía: elige piezas con Mover y toca «Guardar como ensamble».</p><button type="button" class="bl-herramienta bl-ens-pieza bl-ens-pieza--biblio" data-ens="biblioteca">Biblioteca ›</button>`;
+    this.fichas = conNuevasPrimero(fichas, this.nuevas);
+    const n = this.fichas.length;
+    this.paleta.dataset.state = n ? 'normal' : 'vacio';
+    const boton = this.pestanas.querySelector<HTMLElement>('[data-pestana-boton="ensambles"]');
+    if (boton) boton.textContent = n ? `${CATEGORIA_MIS_PIEZAS} (${n})` : CATEGORIA_MIS_PIEZAS;
+    const biblio = `<button type="button" class="bl-herramienta bl-ens-pieza bl-ens-pieza--biblio" data-ens="biblioteca">Biblioteca ›</button>`;
+    this.lista.innerHTML = n
+      ? `${this.fichas
+          .map((f) => {
+            const m = miPiezaDesde(f);
+            const nueva = this.nuevas.includes(f.id);
+            const clases = `bl-herramienta bl-ens-pieza${m.clase === 'pieza' ? ' bl-ens-pieza--mia' : ''}${nueva ? ' bl-ens-pieza--nueva' : ''}${f.faltantes.length ? ' bl-ens-pieza--falta' : ''}`;
+            const titulo = `${f.nombre} · ${m.etiqueta} · ${datosFicha(f)} · ${f.puntosMontaje} ${f.puntosMontaje === 1 ? 'punto' : 'puntos'} de montaje${f.faltantes.length ? ` · ${f.faltantes.length} pieza(s) faltante(s)` : ''}`;
+            return `<button type="button" class="${clases}" data-ensamble="${escapar(f.id)}" data-id-catalogo="${escapar(m.idCatalogo)}" data-clase="${m.clase}" aria-pressed="${f.id === elegido}" title="${escapar(titulo)}">
+                ${htmlMiniatura(f.miniatura, 'bl-ens-pieza__mini')}<span class="bl-ens-pieza__datos"><span class="bl-ens-pieza__nombre">${escapar(f.nombre)}</span><span class="bl-ens-pieza__linea"><small>${escapar(datosFicha(f))}</small>${nueva ? '<span class="bl-ens-etiqueta bl-ens-etiqueta--nueva">Nueva</span>' : `<span class="bl-ens-etiqueta bl-ens-etiqueta--${m.clase}">${escapar(m.etiqueta)}</span>`}</span></span></button>`;
+          })
+          .join('')}${biblio}`
+      : `<p class="bl-ens-lista__vacio">Todavía no tienes piezas tuyas: elige lo que quieras guardar y toca «Guardar» en la barra. También salen aquí tus ensambles.</p>${biblio}`;
   }
 }
 
@@ -427,7 +472,7 @@ export class BibliotecaEnsambles {
     this.raiz = document.createElement('section');
     this.raiz.className = 'bl-ens-biblio';
     this.raiz.dataset.pestana = 'ensambles';
-    this.raiz.setAttribute('aria-label', 'Biblioteca de ensambles');
+    this.raiz.setAttribute('aria-label', `${CATEGORIA_MIS_PIEZAS}: piezas tuyas y ensambles`);
     contenedor.appendChild(this.raiz);
     this.raiz.addEventListener('click', (e) => void this.alTocar(e));
     this.raiz.addEventListener('change', (e) => void this.alElegirArchivo(e));
@@ -467,10 +512,10 @@ export class BibliotecaEnsambles {
     const nota = `<p class="bl-ens__nota">Lo guardado en Safari no aparece en la app de inicio ni al revés: pásalo con <strong>Exportar</strong> e <strong>Importar</strong>.</p>`;
     if (!n) {
       this.raiz.innerHTML = `<div class="bl-ens-biblio__cabeza">${importar}</div>${error}
-        <div class="bl-ens-biblio__vacio"><h3>Todavía no hay ensambles</h3><p>En el taller, elige varias piezas con <strong>Mover</strong> y toca <strong>Guardar como ensamble</strong>. Aparecen aquí y en la pestaña «Ensambles» de la paleta, para montarlos en otra creación.</p></div>${nota}`;
+        <div class="bl-ens-biblio__vacio"><h3>Todavía no hay nada en ${CATEGORIA_MIS_PIEZAS}</h3><p>En el taller, elige lo que quieras guardar y toca <strong>Guardar</strong> en la barra. Aparece aquí y en la pestaña «${CATEGORIA_MIS_PIEZAS}» de la paleta, para ponerlo en otra creación.</p></div>${nota}`;
       return;
     }
-    this.raiz.innerHTML = `<div class="bl-ens-biblio__cabeza">${importar}<span class="bl-ens-biblio__cuenta">${n} ${n === 1 ? 'ensamble' : 'ensambles'} · aparte de los planos</span></div>${error}
+    this.raiz.innerHTML = `<div class="bl-ens-biblio__cabeza">${importar}<span class="bl-ens-biblio__cuenta">${n} en ${CATEGORIA_MIS_PIEZAS} · aparte de los planos</span></div>${error}
       <ul class="bl-ens-biblio__tarjetas">${this.fichas.map((f) => this.tarjeta(f)).join('')}</ul>${nota}`;
     if (this.renombrando) this.raiz.querySelector<HTMLInputElement>('[data-ens="nombre-nuevo"]')?.focus();
     else if (this.menuAbierto) this.raiz.querySelector<HTMLButtonElement>('[role=menu] button')?.focus();
@@ -483,7 +528,7 @@ export class BibliotecaEnsambles {
       this.renombrando === f.id
         ? `<label class="bl-ens__campo"><span>Nombre nuevo</span><input type="text" data-ens="nombre-nuevo" maxlength="40" value="${escapar(f.nombre)}" /></label>
            <div class="bl-forma__botones"><button type="button" class="bl-boton" data-ens="cancelar-renombre">Cancelar</button><button type="button" class="bl-boton bl-boton--primario" data-ens="confirmar-renombre">Renombrar</button></div>`
-        : `<h3 class="bl-ens-tarjeta__nombre">${escapar(f.nombre)}</h3>`;
+        : `<h3 class="bl-ens-tarjeta__nombre">${escapar(f.nombre)} <span class="bl-ens-etiqueta bl-ens-etiqueta--${f.clase ?? 'ensamble'}">${escapar(etiquetaFicha(f))}</span></h3>`;
     const borrar =
       this.borrando === f.id
         ? `<div class="bl-ens__aviso bl-ens__aviso--worse" role="alertdialog" aria-label="Confirmar borrar"><span>¿Borrar «${escapar(f.nombre)}» de la biblioteca? Lo ya montado en tus creaciones no cambia.</span>
@@ -600,8 +645,8 @@ export function pestanasPlanos(cuerpo: HTMLElement, biblioteca: BibliotecaEnsamb
   const barra = document.createElement('div');
   barra.className = 'bl-ens-pestanas bl-ens-pestanas--planos';
   barra.setAttribute('role', 'tablist');
-  barra.setAttribute('aria-label', 'Planos o ensambles');
-  barra.innerHTML = `<button type="button" role="tab" class="bl-ens-pestana" data-pestana-boton="planos" aria-selected="true">Planos</button><button type="button" role="tab" class="bl-ens-pestana" data-pestana-boton="ensambles" aria-selected="false" tabindex="-1">Ensambles</button>`;
+  barra.setAttribute('aria-label', `Planos o ${CATEGORIA_MIS_PIEZAS}`);
+  barra.innerHTML = `<button type="button" role="tab" class="bl-ens-pestana" data-pestana-boton="planos" aria-selected="true">Planos</button><button type="button" role="tab" class="bl-ens-pestana" data-pestana-boton="ensambles" aria-selected="false" tabindex="-1">${CATEGORIA_MIS_PIEZAS}</button>`;
   const deLosPlanos = [...cuerpo.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c !== biblioteca.raiz && !c.matches('.bl-modal__cabeza'));
   const cabeza = cuerpo.querySelector('.bl-modal__cabeza');
   if (cabeza) cabeza.after(barra);

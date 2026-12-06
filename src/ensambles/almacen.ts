@@ -1,7 +1,7 @@
 // Nodo `ensambles` (D-48): la biblioteca de ensambles en IndexedDB, aparte de los planos (su propia base, `blocky-ensambles`), y su archivo `.json`.
 // Leer es tolerante (`leerEnsamble`): una pieza que ya no existe queda como «pieza faltante» y nunca tumba la biblioteca.
-import type { ArchivoEnsamble, EnsambleGuardado, ResumenEnsamble } from '../contratos/ensambles';
-import { ensambleBienFormado, FORMATO_ENSAMBLE, leerEnsamble, resumenEnsamble } from '../contratos/ensambles';
+import type { ArchivoEnsamble, EnsambleGuardado, MiPieza, ResumenEnsamble } from '../contratos/ensambles';
+import { ensambleBienFormado, FORMATO_ENSAMBLE, leerEnsamble, misPiezas, resumenEnsamble } from '../contratos/ensambles';
 import { nuevoIdEnsamble } from './guardar';
 
 /** Base propia: así abrir la de planos (versión 1) no cambia, y borrar una no toca la otra (criterio 8 de F6). */
@@ -86,6 +86,16 @@ export class AlmacenEnsambles {
   /** Las fichas de la biblioteca, del más reciente al más viejo. */
   async listar(): Promise<FichaEnsamble[]> {
     return (await this.todos()).map((e) => fichaDe(e, this.tipoExiste));
+  }
+
+  /** F10 (D-94): la pestaña «Mis piezas» del catálogo: piezas mías y ensambles juntos, la más reciente primero (`misPiezas` del contrato). */
+  async misPiezas(): Promise<MiPieza[]> {
+    return misPiezas((await this.todos()).map(resumenEnsamble));
+  }
+
+  /** Los nombres de todo lo guardado (piezas mías y ensambles), para proponer uno que no se repita. */
+  async nombres(): Promise<string[]> {
+    return (await this.todos()).map((e) => e.nombre);
   }
 
   /** El que se llama así (sin distinguir mayúsculas ni espacios de los extremos), para avisar antes de pisarlo. */
