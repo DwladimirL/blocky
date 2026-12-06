@@ -4,8 +4,8 @@
 // Sin DOM ni escena: se prueba en Node. Lo que vive fuera del editor (encuadrar la cámara, la biblioteca de ensambles, la candidata de pegar) se pide por oyentes.
 import { Box3, Vector3 } from 'three';
 import type { Uid } from '../contratos/comunes';
-import type { AccionSeleccion, ContextoAcciones, HerramientaTaller, IdAccionSeleccion, PestanaHerramienta, Seleccion } from '../contratos/seleccion';
-import { accionesPara, alternarEnSeleccion, NADA, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionValida } from '../contratos/seleccion';
+import type { AccionSeleccion, ContextoAcciones, HerramientaTaller, IdAccionF10, IdAccionSeleccion, PestanaHerramienta, Seleccion } from '../contratos/seleccion';
+import { accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, NADA, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionValida } from '../contratos/seleccion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -34,6 +34,31 @@ export interface OyentesSeleccion {
   guardarEnsamble?(piezas: Uid[]): void;
   /** Pegar: la copia queda como candidata (fantasma) y se engancha a un punto de unión, como hoy (BL-VR-4). */
   pegar?(copia: PiezaCopiada): void;
+  /**
+   * F10 (cierre de la tanda 5): lo que las acciones de F10 necesitan saber (`ContextoAcciones.f10`: cuáles existen, espejo y modo técnico encendidos, qué
+   * cruza X = 0). Sin él, las acciones de F10 no salen.
+   */
+  contextoF10?(): ContextoAcciones['f10'];
+  /** F10: hacer una acción de F10 (espejo, Volteado, modo técnico…) con estas piezas; la hacen el taller y `src/main.ts`. */
+  accionF10?(id: IdAccionF10, piezas: Uid[]): ResultadoAccion;
+}
+
+/**
+ * Dónde va cada acción de F10 (BL-P8 `Simetria.md`): «⇋ Espejo» es el primer botón de la barra y «Volteado» va junto a Duplicar; las demás, en «Más».
+ * Pura: recibe lo que da `accionesTallerPara` y lo devuelve en el orden de la barra.
+ */
+export function ordenarAccionesF10(acciones: AccionSeleccion[]): AccionSeleccion[] {
+  const enBarra = (a: AccionSeleccion) => a.id === 'espejo' || (a.id === 'duplicarVolteado' && acciones.some((x) => x.id === 'duplicar' && x.lugar === 'barra'));
+  // Con su tecla (`TECLAS_F10`): M y Ctrl + Mayús + D, para la pista del botón.
+  const r = acciones.map((a) => (a.id === 'espejo' || a.id === 'duplicarVolteado' ? { ...a, boton: a.id, ...(enBarra(a) ? { lugar: 'barra' as const } : {}) } : a));
+  const espejo = r.find((a) => a.id === 'espejo');
+  const volteado = r.find((a) => a.id === 'duplicarVolteado' && a.lugar === 'barra');
+  const resto = r.filter((a) => a !== espejo && a !== volteado);
+  if (volteado) {
+    const i = resto.findIndex((a) => a.id === 'duplicar');
+    resto.splice(i + 1, 0, volteado);
+  }
+  return espejo ? [espejo, ...resto] : resto;
 }
 
 const ok = (aviso?: string): ResultadoAccion => (aviso ? { ok: true, aviso } : { ok: true });
@@ -304,12 +329,18 @@ export class EditorSeleccion {
   /** Lo que `accionesPara` no sabe del grafo: la prueba de caras, el portapapeles, la herramienta abierta y «Elegir más». */
   contexto(): ContextoAcciones {
     const g = this.grafo;
-    return { seTocan: (a, b) => seTocan(g, this.def, a, b), hayCopia: this.copia !== null, herramientaAbierta: this.herr, eligiendoMas: this.mas };
+    const f10 = this.oyentes.contextoF10?.();
+    return { seTocan: (a, b) => seTocan(g, this.def, a, b), hayCopia: this.copia !== null, herramientaAbierta: this.herr, eligiendoMas: this.mas, ...(f10 ? { f10 } : {}) };
   }
 
-  /** Las acciones de la barra contextual y de su menú «Más» para lo elegido. */
+  /** Las acciones de la barra contextual y de su menú «Más» para lo elegido (con las de F10 si el taller da su contexto). */
   acciones(): AccionSeleccion[] {
-    return accionesPara(this.s, this.grafo, this.def, this.contexto());
+    return ordenarAccionesF10(accionesTallerPara(this.s, this.grafo, this.def, this.contexto()));
+  }
+
+  /** F10: lo que se ofrece sin nada elegido (Espejo; Elegir todo y Por caja llegan en la tanda 6). */
+  accionesSinNada(): AccionSeleccion[] {
+    return accionesSinSeleccion(this.grafo, this.def, this.contexto());
   }
 
   /** La línea de la placa (sin la masa, que suma la hoja de stats). */
@@ -322,7 +353,7 @@ export class EditorSeleccion {
    * nada y devuelve su motivo (el mismo que muestra el botón). Cada cambio del grafo es un solo paso de deshacer.
    */
   aplicarAccion(id: IdAccionSeleccion): ResultadoAccion {
-    const a = this.acciones().find((x) => x.id === id);
+    const a = (this.s.tipo === 'nada' ? this.accionesSinNada() : this.acciones()).find((x) => x.id === id);
     if (!a) return no(this.s.tipo === 'nada' ? 'No hay nada elegido.' : 'Esa acción no aplica a lo elegido.');
     if (!a.disponible) return no(a.motivo ?? 'No se puede ahora.');
     const uids = this.piezas;
@@ -377,6 +408,15 @@ export class EditorSeleccion {
       case 'pasoMover':
         // Filas de pasos de «Más» (`Gizmo.md` G2): llevan un valor (factor, grados, metros); las aplica el taller con `escalar` o sus `ponerPaso*`.
         return ok();
+      case 'espejo':
+      case 'duplicarVolteado':
+      case 'modoTecnico':
+      case 'elegirTodo':
+      case 'elegirCaja':
+      case 'guardarComoPieza':
+        // F10: las hacen el taller y `src/main.ts` (estado de la sesión, escena, hoja técnica).
+        if (!esAccionF10(id) || !this.oyentes.accionF10) return no('Llega en F10.');
+        return this.oyentes.accionF10(id, uids);
     }
   }
 

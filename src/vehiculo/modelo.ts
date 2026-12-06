@@ -42,11 +42,20 @@ export function nuevoUid(g: GrafoVehiculo, prefijo: string): Uid {
 
 export type OyenteModelo = (g: GrafoVehiculo) => void;
 
+/**
+ * F10 (D-92, cierre de la tanda 5): un filtro por el que pasa cada cambio del grafo antes de guardarse (el modo espejo en vivo lo pone en `src/main.ts`
+ * con `aplicarEspejo`). Recibe el grafo de antes y el de después y devuelve el que se guarda, como UN paso de deshacer; o `ok: false` con el motivo, y
+ * entonces nada cambia. Cargar un plano (`reemplazar`) no pasa por él.
+ */
+export type FiltroCambio = (antes: GrafoVehiculo, despues: GrafoVehiculo) => { ok: true; grafo: GrafoVehiculo } | { ok: false; motivo: string };
+
 export class ModeloVehiculo {
   private actual: GrafoVehiculo;
   private pilaDeshacer: GrafoVehiculo[] = [];
   private pilaRehacer: GrafoVehiculo[] = [];
   private oyentes: OyenteModelo[] = [];
+  private filtro: FiltroCambio | null = null;
+  private alRechazo: ((motivo: string) => void) | null = null;
 
   constructor(inicial: GrafoVehiculo = grafoVacio()) {
     this.actual = clonarGrafo(inicial);
@@ -67,12 +76,37 @@ export class ModeloVehiculo {
     return () => (this.oyentes = this.oyentes.filter((o) => o !== f));
   }
 
-  private aplicar(cambio: (g: GrafoVehiculo) => void): void {
-    this.pilaDeshacer.push(clonarGrafo(this.actual));
+  /**
+   * F10: pone (o quita, con null) el filtro de cada cambio (ver `FiltroCambio`). `alRechazo` se entera del motivo cuando el filtro no deja aplicar un cambio.
+   * Devuelve false si el cambio se rechazó.
+   */
+  ponerFiltro(filtro: FiltroCambio | null, alRechazo: ((motivo: string) => void) | null = null): void {
+    this.filtro = filtro;
+    this.alRechazo = alRechazo;
+  }
+
+  /** El último cambio pedido lo rechazó el filtro (el espejo: la gemela chocaría). Se borra con el siguiente cambio. */
+  ultimoRechazo: string | null = null;
+
+  private aplicar(cambio: (g: GrafoVehiculo) => void, conFiltro = true): boolean {
+    let nuevo = clonarGrafo(this.actual);
+    cambio(nuevo);
+    this.ultimoRechazo = null;
+    if (conFiltro && this.filtro) {
+      const r = this.filtro(this.actual, nuevo);
+      if (!r.ok) {
+        this.ultimoRechazo = r.motivo;
+        this.alRechazo?.(r.motivo);
+        return false;
+      }
+      nuevo = clonarGrafo(r.grafo);
+    }
+    this.pilaDeshacer.push(this.actual);
     if (this.pilaDeshacer.length > 200) this.pilaDeshacer.shift();
     this.pilaRehacer = [];
-    cambio(this.actual);
+    this.actual = nuevo;
     this.avisar();
+    return true;
   }
 
   private avisar(): void {
@@ -94,6 +128,8 @@ export class ModeloVehiculo {
       g.uniones = g.uniones.filter((u) => u.a.pieza !== uid && u.b.pieza !== uid);
       g.cables = g.cables.filter((c) => c.desde !== uid && c.hasta !== uid);
       g.controles = g.controles.filter((c) => c.pieza !== uid);
+      // F10 (D-92): la gemela que queda ya no apunta a una pieza que no está.
+      for (const p of g.piezas) if (p.gemela === uid) delete p.gemela;
       // La pieza anclada a la mesa del banco ya no está: el banco queda sin ancla (D-44).
       if (g.anclaBanco === uid) delete g.anclaBanco;
     });
@@ -131,7 +167,7 @@ export class ModeloVehiculo {
 
   /** Reemplaza todo (al cargar un plano). Se puede deshacer. */
   reemplazar(g: GrafoVehiculo): void {
-    this.aplicar((actual) => this.copiarEn(actual, g));
+    this.aplicar((actual) => this.copiarEn(actual, g), false);
   }
 
   /** Copia `g` sobre `actual`; un campo opcional que `g` no trae (`anclaBanco`) también se quita de `actual`, no queda el de antes. */

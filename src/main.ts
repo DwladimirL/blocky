@@ -25,7 +25,12 @@ import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorV
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
 import { EVENTO_CERRAR_HOJA, EVENTO_PASO_MOVER, EVENTO_PESTANA_HOJA, type DatosBarra, type DetalleCerrarHoja, type DetallePasoMover, type DetallePestanaHoja } from './ui/barra-contextual';
-import { asaPorId, piezasDe, type IdAccionSeleccion } from './contratos/seleccion';
+import { asaPorId, MOTIVO_LLEGA_EN_F10, piezasDe, seleccionDeLista, type IdAccionF10, type IdAccionSeleccion } from './contratos/seleccion';
+import { aplicarEspejo, cruzaPlanoCentral, duplicarVolteado } from './editor/simetria';
+import { EditorTecnico } from './editor/modo-tecnico';
+import { PanelTecnico } from './ui/modo-tecnico';
+import type { FiltroCambio } from './vehiculo/modelo';
+import { CARRO_CHASIS_ESCULPIDO_F10 } from './contratos/ejemplos/f10';
 import { masaDePiezasKg } from './ensambles/guardar';
 import { PanelBanco } from './ui/panel-banco';
 import { estadoPanelBanco } from './ui/estado-banco';
@@ -117,6 +122,10 @@ async function arrancar(): Promise<void> {
     escena.marcarPiezas(d);
   }
   let taller: Taller;
+  /** F10 (cierre de la tanda 5): cambió la pieza por colocar (la entrada pasa las flechas a deslizarla por la cara). Se engancha más abajo. */
+  let alCambiarCandidata: () => void = () => {};
+  /** F10: lo elegido o el modo cambiaron (la placa del espejo se esconde en la prueba y en el modo Vía). Se engancha más abajo. */
+  let alPintarSeleccion: () => void = () => {};
   // F7 (BL-T7-CAPAS): las capas de análisis se crean después del taller; hasta entonces, nada que avisar.
   let capas: CapasUI | null = null;
   let elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void = () => {};
@@ -162,7 +171,10 @@ async function arrancar(): Promise<void> {
       });
       ui.habilitarDeshacer(modelo.puedeDeshacer(), modelo.puedeRehacer());
     },
-    alVistaPrevia: (v) => ui.mostrarVistaPrevia(v),
+    alVistaPrevia: (v) => {
+      ui.mostrarVistaPrevia(v);
+      alCambiarCandidata();
+    },
     alAviso: (t) => ui.aviso(t),
     alCambiarPiezaEnMano: (p) => ui.marcarHerramienta(p),
     alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
@@ -249,13 +261,84 @@ async function arrancar(): Promise<void> {
   function pintarSeleccion(): void {
     const s = taller.sel.seleccion;
     const hay = s.tipo !== 'nada';
-    entrada.fijarHaySeleccion(hay && !prueba && !modoViaAbierto());
+    // F10 (D-90, `EncajeSuperficie.md` ES5): con una pieza por colocar apoyada en una cara, las flechas la deslizan por la cara (no mueven la cámara).
+    entrada.fijarHaySeleccion((hay || taller.hayCandidataEnSuperficie) && !prueba && !modoViaAbierto());
+    alPintarSeleccion();
     camaraUI.fijarHaySeleccion(hay);
     ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM } : null);
     firmaAncla = '';
   }
   taller.sel.escuchar(pintarSeleccion);
   modelo.alCambiar(() => pintarSeleccion());
+
+  // — F10 (cierre de la tanda 5): encaje a la superficie, espejo en X = 0, Volteado y modo técnico —
+  // Espejo (D-92, `Simetria.md`): estado de la sesión, apagado al abrir. Encendido, cada cambio del grafo pasa por `aplicarEspejo` como UN paso de deshacer
+  // (el filtro del modelo); si la gemela chocaría, no cambia nada y la placa dice por qué.
+  let espejo = false;
+  const placaEspejo = document.createElement('div');
+  placaEspejo.className = 'bl-placa-modo';
+  placaEspejo.dataset.prueba = 'placa-espejo';
+  placaEspejo.setAttribute('role', 'status');
+  placaEspejo.hidden = true;
+  placaEspejo.innerHTML = `<span><span aria-hidden="true">⇋</span> Espejo en X = 0 · M</span><button type="button" class="bl-boton" data-prueba="espejo-apagar" aria-label="Apagar el espejo" title="Apagar el espejo (M)">✕</button>`;
+  placaEspejo.querySelector('button')!.addEventListener('click', () => ponerEspejo(false));
+  raiz.appendChild(placaEspejo);
+  const filtroEspejo: FiltroCambio = (antes, despues) => {
+    const r = aplicarEspejo(antes, despues, def);
+    if (!r.ok) return { ok: false, motivo: r.motivo ?? 'Espejo: la gemela chocaría con otra pieza.' };
+    if (r.avisos[0]) ui.aviso(r.avisos[0]);
+    return { ok: true, grafo: r.grafo };
+  };
+  function pintarPlacaEspejo(): void {
+    placaEspejo.hidden = !espejo || !!prueba || modoViaAbierto();
+  }
+  alPintarSeleccion = pintarPlacaEspejo;
+  alCambiarCandidata = () => entrada.fijarHaySeleccion((taller.sel.seleccion.tipo !== 'nada' || taller.hayCandidataEnSuperficie) && !prueba && !modoViaAbierto());
+  function ponerEspejo(si: boolean): void {
+    espejo = si;
+    escena.mostrarPlanoEspejo(si);
+    if (si) raiz.dataset.espejo = '';
+    else delete raiz.dataset.espejo;
+    modelo.ponerFiltro(si ? filtroEspejo : null, (m) => ui.aviso(m, 'mal'));
+    taller.ponerEspejo(si);
+    pintarPlacaEspejo();
+    pintarSeleccion();
+  }
+  // Modo técnico (D-91, `ModoTecnico.md`): la hoja en milímetros y décimas de grado. El interruptor vive en «Más»; la preferencia se recuerda.
+  const editorTecnico = new EditorTecnico(modelo, def, taller.sel);
+  const panelTecnico = new PanelTecnico(raiz, editorTecnico, {
+    alPrevia: (r) => taller.previaExterna(r ? { grafo: r.grafo, piezas: r.piezas, valida: r.ok, titulo: r.cambios[0] ?? 'Modo técnico', ...(r.motivo ? { motivo: r.motivo } : {}) } : null),
+    alPlaca: (t) => t && ui.aviso(t),
+    alAviso: (t, ok) => ui.aviso(t, ok ? 'info' : 'mal'),
+    alCambiarModo: () => pintarSeleccion(),
+  });
+  taller.sel.escuchar(() => panelTecnico.actualizar());
+  modelo.alCambiar(() => panelTecnico.actualizar());
+  // Lo que las acciones de F10 necesitan del taller (`ContextoAcciones.f10`) y quién las hace. Elegir todo, por caja y guardar como pieza llegan en la tanda 6.
+  const listasF10: IdAccionF10[] = ['espejo', 'duplicarVolteado', 'modoTecnico'];
+  taller.sel.ponerOyentes({
+    contextoF10: () => ({ listas: listasF10, espejo, modoTecnico: panelTecnico.encendido, cruzaX0: (u) => cruzaPlanoCentral(modelo.vista as GrafoVehiculo, def, u) }),
+    accionF10: (id, uids) => {
+      switch (id) {
+        case 'espejo':
+          ponerEspejo(!espejo);
+          return { ok: true, aviso: espejo ? 'Espejo en X = 0: lo que hagas de un lado se repite del otro.' : 'Espejo apagado.' };
+        case 'duplicarVolteado': {
+          const r = duplicarVolteado(modelo.grafo, def, uids);
+          if (!r.ok) return { ok: false, motivo: r.motivo ?? 'No se puede voltear.' };
+          modelo.aplicarCambio(r.grafo);
+          if (modelo.ultimoRechazo) return { ok: false, motivo: modelo.ultimoRechazo };
+          taller.sel.elegir(seleccionDeLista(modelo.vista as GrafoVehiculo, r.piezas));
+          return { ok: true, aviso: r.avisos[0] ?? 'Duplicado volteado en X = 0.' };
+        }
+        case 'modoTecnico':
+          panelTecnico.alternar();
+          return { ok: true };
+        default:
+          return { ok: false, motivo: MOTIVO_LLEGA_EN_F10 };
+      }
+    },
+  });
   /** Cada cuadro del taller: el gizmo que pide el editor y, si se movió (cámara o arrastre), la barra junto a él. */
   function cuadroGizmo(): void {
     const enTaller = !prueba && !modoViaAbierto();
@@ -489,6 +572,8 @@ async function arrancar(): Promise<void> {
     [ID_EJEMPLO_MOTOR_BANCO]: () => motorEnBanco(),
     [ID_EJEMPLO_MOTOR]: () => primerMotor(),
     // F8 (cierre de la tanda 3): `?ejemplo=locomotora` y `?ejemplo=tren` abren los trenes del contrato; con `&via=ovalo` se prueban en la vía.
+    // F10 (cierre de la tanda 5): `?ejemplo=chasis-esculpido` abre el carro con el chasis esculpido en cuña, una rueda y un foco en puntos libres.
+    'chasis-esculpido': () => structuredClone(CARRO_CHASIS_ESCULPIDO_F10),
     locomotora: () => structuredClone(LOCOMOTORA_EJEMPLO),
     tren: () => structuredClone(TREN_ROTULA_EJEMPLO),
     // F7 (BL-T7-CAPAS): `?ejemplo=capas-carro`, `capas-avion`, `capas-red` (y sus variantes) abren el vehículo de ejemplo del contrato con sus datos de capa.
@@ -788,6 +873,20 @@ async function arrancar(): Promise<void> {
     },
     /** F7: las capas de análisis (encendidas, túnel, objetos en la escena, piezas pintadas, etiquetas y los datos que se dibujan). */
     capas: () => capas?.resumen() ?? null,
+    /** F10 (cierre de la tanda 5): el modo técnico (hoja y editor), el espejo y el encaje, para las pruebas de punta a punta. */
+    tecnico: { panel: panelTecnico, editor: editorTecnico },
+    f10: {
+      espejo: () => espejo,
+      ponerEspejo,
+      modoEncaje: () => taller.modoEncaje,
+      apoyoVisible: () => escena.apoyoVisible,
+      planoEspejoVisible: () => escena.planoEspejoVisible,
+      /** Abre un grafo como si se cargara un plano (un paso de deshacer), para preparar una prueba sin contar sus pasos. */
+      abrirGrafo: (g: GrafoVehiculo) => {
+        modelo.reemplazar(g);
+        taller.refrescar();
+      },
+    },
   };
 }
 

@@ -6,6 +6,7 @@ import {
   BackSide,
   BufferGeometry,
   CanvasTexture,
+  CircleGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -171,6 +172,8 @@ export class Escena {
   /** F10 (D-92, BL-P8 `Simetria.md`): el plano X = 0 con el espejo encendido y la gemela de lo que se coloca (contorno de puntos al 50 %). */
   private planoEspejo = new Group();
   private fantasmaGemela = new Group();
+  /** F10 (D-90, `EncajeSuperficie.md` ES2): el disco de apoyo y la normal de la cara donde se apoya la pieza que se coloca (`.bl-fantasma__disco`, `__normal`). */
+  private apoyo = new Group();
   private espejoEncendido = false;
   private marcadores = new Group();
   private cables = new Group();
@@ -258,6 +261,7 @@ export class Escena {
       huecoBorde: new Color(token('--warn', '#7d5300')),
       // F10 (BL-P8 `Simetria.md`): el plano X = 0 lleva el color del eje X del gizmo.
       ejeX: new Color(token('--eje-x', '#b8332a')),
+      acento: new Color(token('--accent', '#f2b705')),
     };
     this.scene.background = new Color('#a9cde6');
     this.cielo = new Cielo(this.scene.background);
@@ -304,7 +308,7 @@ export class Escena {
     this.rejillaVista = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejillaVista.visible = false;
     this.armarFlechaFrente();
-    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.planoEspejo, this.marcadores, this.cables, this.controles);
+    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles);
 
     if (typeof document !== 'undefined') {
       this.capaGizmo = new CapaGizmo(lienzo);
@@ -687,6 +691,30 @@ export class Escena {
     borde.quaternion.copy(m.quaternion);
     borde.scale.copy(m.scale);
     this.fantasmaGemela.add(m, borde);
+  }
+
+  /**
+   * F10 (D-90, `EncajeSuperficie.md` ES2): el disco de apoyo (radio 0,12 m, `accent` al 35 %) en el punto de la cara y la línea de su normal (0,3 m, `accent`).
+   * null los quita (colocar en la grilla, nada en la mano).
+   */
+  mostrarApoyo(a: { punto: Vec3; normal: Vec3 } | null): void {
+    this.vaciar(this.apoyo);
+    if (!a) return;
+    const n = new Vector3(...a.normal).normalize();
+    const p = new Vector3(...a.punto).addScaledVector(n, 0.004);
+    const color = this.colores.acento ?? new Color(token('--accent', '#f2b705'));
+    const disco = new Mesh(new CircleGeometry(0.12, 32), new MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, side: DoubleSide }));
+    disco.position.copy(p);
+    disco.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), n);
+    disco.name = 'bl-fantasma__disco';
+    const linea = new Line(new BufferGeometry().setFromPoints([p, p.clone().addScaledVector(n, 0.3)]), new LineBasicMaterial({ color }));
+    linea.name = 'bl-fantasma__normal';
+    this.apoyo.add(disco, linea);
+  }
+
+  /** ¿Se ve el disco de apoyo? (para las pruebas). */
+  get apoyoVisible(): boolean {
+    return this.apoyo.children.length > 0;
   }
 
   /** Muestra la pieza candidata como fantasma verde (válida) o rojo (inválida). */
@@ -1121,6 +1149,7 @@ export class Escena {
     this.modo = 'manejo';
     this.planoEspejo.visible = false;
     this.vaciar(this.fantasmaGemela);
+    this.vaciar(this.apoyo);
     this.obstaculosMundo.visible = true;
     this.flechaFrente.visible = false;
     this.rejillaVista.visible = false;
@@ -1621,6 +1650,8 @@ export class Escena {
   miniatura(ancho = 192, alto = 120): string | null {
     try {
       this.vaciar(this.fantasma);
+      this.vaciar(this.fantasmaGemela);
+      this.vaciar(this.apoyo);
       this.vaciar(this.marcadores);
       this.vaciar(this.controles);
       this.renderer.render(this.scene, this.camaraTaller);

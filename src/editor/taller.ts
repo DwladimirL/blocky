@@ -29,6 +29,7 @@ import type { Candidata } from './candidata';
 import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres } from './candidata';
 import type { CandidataEncaje, ModoEncaje } from './encaje-superficie';
 import { deslizarSobreCara, encajar, superficieBajoRayo } from './encaje-superficie';
+import { fantasmaGemelo } from './simetria';
 import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
@@ -146,6 +147,8 @@ export class Taller {
    */
   private encaje: ModoEncaje = 'superficie';
   private altGrilla = false;
+  /** F10 (D-92): el modo espejo está encendido (lo lleva `src/main.ts`): al colocar se ve el fantasma gemelo del otro lado. */
+  private espejo = false;
   /** La superficie bajo el puntero de la última candidata con encaje (para girar sobre la normal y deslizar con las flechas). */
   private superficie: SuperficieBajoPuntero | null = null;
   /** Giro de la candidata sobre la normal de la cara, en grados (pasos de 15°, R y Mayús + R). */
@@ -360,6 +363,7 @@ export class Taller {
       elegirEje: (e) => this.elegirEje(e),
       girar: (sentido) => (sentido === 1 && this.oyentes.alPulsarAccion ? this.oyentes.alPulsarAccion(ACCION_DE_EJE[this.eje]) : this.girarPor(sentido)),
       fijarLibre: (si) => this.fijarLibre(si),
+      ponerEncaje: (m) => this.ponerEncaje(m),
       elegirPasoLibre: (m) => {
         this.pasoLibreM = m;
         const h = this.herramienta;
@@ -617,6 +621,19 @@ export class Taller {
   /** El dedo salió del marco o la pestaña perdió el foco: el arrastre se cancela (regla de los ejes a 0 de `CLAUDE.md`). */
   cancelarGizmo(): void {
     this.gizmo.cancelar();
+  }
+
+  /**
+   * F10 (cierre de la tanda 5): la vista previa de otro editor (el modo técnico mientras se escribe): el fantasma de las piezas que cambian y la vista
+   * previa ▲▼ con su título (la placa «Z: 1 000 → 1 250 mm»). null la quita.
+   */
+  previaExterna(p: { grafo: GrafoVehiculo; piezas: Uid[]; valida: boolean; titulo: string; motivo?: string } | null): void {
+    if (!p) return this.previaGizmo(null);
+    const piezas = p.grafo.piezas.filter((x) => p.piezas.includes(x.uid));
+    this.escena.mostrarFantasmaGrupo(piezas, this.def, p.valida);
+    const v: VistaPrevia = { titulo: p.titulo, diferencia: diferenciaGrafos(this.modelo.grafo, p.grafo, this.def), valida: p.valida, pideConfirmar: false, ayuda: 'Intro aplica · Esc deja el valor que estaba.' };
+    if (p.motivo) v.motivo = p.motivo;
+    this.oyentes.alVistaPrevia(v);
   }
 
   /** El grafo como quedaría con el arrastre del gizmo: fantasma de las piezas que se mueven y vista previa ▲▼. */
@@ -913,12 +930,19 @@ export class Taller {
     this.destinoCable = null;
     if (!c) {
       this.escena.mostrarFantasma(null, undefined, false);
+      this.escena.mostrarGemela(null, undefined, false);
+      this.escena.mostrarApoyo(null);
       this.oyentes.alVistaPrevia(null);
       this.refrescar();
       return;
     }
     this.escena.mostrarFantasma(c.pieza, this.def(c.pieza.tipo), c.valida);
     const g = this.modelo.grafo;
+    // F10 (D-92, `Simetria.md` SM3): con el espejo, el fantasma gemelo del otro lado (nada si la pieza cruza X = 0).
+    this.escena.mostrarGemela(this.espejo ? fantasmaGemelo(g, this.def, c.pieza) : null, this.def(c.pieza.tipo), c.valida);
+    // F10 (D-90, `EncajeSuperficie.md` ES2): el disco de apoyo y la normal de la cara donde se apoya.
+    const apoyo = (c as CandidataEncaje).encaje?.superficie;
+    this.escena.mostrarApoyo(apoyo ? { punto: apoyo.punto, normal: apoyo.normal } : null);
     const v: VistaPrevia = {
       titulo: `${this.herramienta?.tipo === 'pieza' && this.herramienta.copia ? 'Pegar' : 'Colocar'} ${this.def(c.pieza.tipo)?.nombre ?? c.pieza.tipo}`,
       diferencia: diferenciaGrafos(g, grafoCon(g, c), this.def),
@@ -959,6 +983,14 @@ export class Taller {
     if (this.encaje === modo) return;
     this.encaje = modo;
     this.reapuntar();
+    this.sincronizarPanel();
+  }
+
+  /** F10 (D-92): el espejo se encendió o se apagó; el fantasma gemelo sigue al de la pieza que se coloca. */
+  ponerEspejo(si: boolean): void {
+    if (this.espejo === si) return;
+    this.espejo = si;
+    this.fijarCandidata(this.candidata);
   }
 
   /** `sinGrilla` (Alt) mantenido: la grilla mientras se mantiene (BL-P8). */
@@ -966,6 +998,7 @@ export class Taller {
     if (this.altGrilla === si) return;
     this.altGrilla = si;
     this.reapuntar();
+    if (this.herramienta?.tipo === 'pieza') this.sincronizarPanel();
   }
 
   /** Vuelve a calcular la candidata con lo último que se apuntó (ratón) o con la superficie de teclado. */
@@ -1107,6 +1140,9 @@ export class Taller {
     if (a.pulsados.frenteDerecha) this.girarFrente(90);
     if (a.pulsados.deshacer) this.modelo.deshacer();
     if (a.pulsados.rehacer) this.modelo.rehacer();
+    // F10 (`TECLAS_F10`): M enciende o apaga el espejo (también sin nada elegido); Ctrl + Mayús + D duplica volteado lo elegido.
+    if (a.pulsados.espejo) this.aplicarAccion('espejo');
+    if (a.pulsados.duplicarVolteado) this.aplicarAccion('duplicarVolteado');
     // F9: Esc suelta un nivel; las flechas, Tab, R y Supr van a lo elegido (sin nada elegido, las flechas siguen siendo la cámara).
     if (a.pulsados.subirNivel) this.subirNivel();
     if (this.pulsarSeleccion(a)) return;
@@ -1578,7 +1614,7 @@ export class Taller {
   /** Lleva al panel lo que hay que mostrar con la herramienta y la elección de ahora. */
   private sincronizarPanel(): void {
     const h = this.herramienta?.tipo;
-    const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null };
+    const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null, encaje: this.libre ? null : this.modoEncaje };
     const g = this.modelo.vista as GrafoVehiculo;
     if (h === 'pieza') estado.giro = [...this.giroCandidata];
     if (h === 'forma') {

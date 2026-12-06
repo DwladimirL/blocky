@@ -4,6 +4,7 @@
 // - La cabecera común de las hojas de herramienta (✕, pestañas) y la revelación progresiva («Más (N) ▾», recordada por herramienta), que usan los paneles.
 // Esta capa no cambia nada: emite el id de la acción, el nombre nuevo o «soltar» (eventos del documento y, si se dan, funciones); quien aplica es el editor,
 // enganchado en `src/main.ts`. Todo con teclado y con toque: botones de `--touch-min` o más, Esc cierra el menú y el campo.
+import { htmlInterruptorTecnico } from './modo-tecnico';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import {
@@ -95,10 +96,27 @@ export const ICONO_ACCION: Record<IdAccionSeleccion, string> = {
   tamano: '⤢',
   pasoGiro: '⟲',
   pasoMover: '↔',
+  // F10 (BL-P8 `Simetria.md`, `ModoTecnico.md`, `Seleccion.md` v3).
+  espejo: '⇋',
+  duplicarVolteado: '⇆',
+  modoTecnico: '⌗',
+  elegirTodo: '▣',
+  elegirCaja: '⬚',
+  guardarComoPieza: '▤',
 };
 
+/** El `data-accion` de una acción en la página: el id, salvo «Volteado», que BL-P8 nombra `volteado` (`Simetria.md`). */
+export function datoAccion(id: IdAccionSeleccion): string {
+  return id === 'duplicarVolteado' ? 'volteado' : id;
+}
+
+/** El id de una acción desde su `data-accion` (lo contrario de `datoAccion`). */
+export function accionDeDato(dato: string): IdAccionSeleccion {
+  return (dato === 'volteado' ? 'duplicarVolteado' : dato) as IdAccionSeleccion;
+}
+
 /** La tecla que hace lo mismo, para el `title` del botón (la pista). Solo las que ya existen en `src/entrada/`. */
-const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F' };
+const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', duplicarVolteado: 'Ctrl+Mayús+D' };
 
 function pista(a: AccionSeleccion): string {
   const tecla = a.boton ? TECLA_DE_BOTON[a.boton] : undefined;
@@ -110,7 +128,7 @@ function htmlBoton(a: AccionSeleccion, clase: string): string {
   const presionado = a.activa !== undefined || a.herramienta !== null ? ` aria-pressed="${a.activa === true}"` : '';
   const apagado = a.disponible ? '' : ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}"`;
   const menu = a.id === 'mas' ? ' aria-haspopup="menu" aria-expanded="false"' : '';
-  return `<button type="button" class="${clase}" data-accion="${a.id}" data-prueba="ctx-${a.id}"${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${ICONO_ACCION[a.id]}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
+  return `<button type="button" class="${clase}" data-accion="${datoAccion(a.id)}" data-prueba="ctx-${a.id}"${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${ICONO_ACCION[a.id]}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
 }
 
 /** Los botones de la barra (las acciones con `lugar: 'barra'`, en el orden del contrato). Vacío con «nada». */
@@ -128,7 +146,12 @@ export const ACCIONES_DE_PASO: readonly IdAccionSeleccion[] = ['tamano', 'pasoGi
 export function htmlMenuMas(acciones: readonly AccionSeleccion[]): string {
   return acciones
     .filter((a) => a.lugar === 'mas' && !ACCIONES_DE_PASO.includes(a.id))
-    .map((a) => htmlBoton(a, 'bl-ctx-menu__fila').replace('<button ', '<button role="menuitem" '))
+    .map((a) =>
+      // F10 (`ModoTecnico.md` T1): «Modo técnico» es un interruptor (`role="switch"`), no una fila que se toca y se va.
+      a.id === 'modoTecnico' && a.disponible
+        ? `<div class="bl-ctx-menu__interruptor" role="none">${htmlInterruptorTecnico(a.activa === true)}</div>`
+        : htmlBoton(a, 'bl-ctx-menu__fila').replace('<button ', '<button role="menuitem" '),
+    )
     .join('');
 }
 
@@ -355,8 +378,10 @@ export class BarraContextual {
     this.barra.dataset.tipo = tipo;
     this.caja.dataset.tipo = tipo;
     const menuAbierto = !this.menu.hidden;
-    this.barra.innerHTML = htmlBarraContextual(datos.acciones);
-    this.menu.innerHTML = htmlMenuMas(datos.acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
+    // F10 (`Simetria.md`): en el teléfono (CV) «Volteado» pasa a «Más»; Espejo queda en la barra.
+    const acciones = document.body.dataset.clase === 'CV' ? datos.acciones.map((a) => (a.id === 'duplicarVolteado' && a.lugar === 'barra' ? { ...a, lugar: 'mas' as const } : a)) : datos.acciones;
+    this.barra.innerHTML = htmlBarraContextual(acciones);
+    this.menu.innerHTML = htmlMenuMas(acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
     if (menuAbierto) this.abrirMenu(true);
     if (!this.editando) this.placa.innerHTML = htmlPlaca(datos.nombre, datos.detalle, tipo === 'pieza');
     this.colocar();
@@ -436,11 +461,17 @@ export class BarraContextual {
       return void this.oyentes.tamano?.(Number(t.dataset.factor));
     }
     if (t.dataset.ctx === 'paso-mover') return this.elegirPasoMover(Number(t.dataset.m), t);
+    if (t.dataset.prueba === 'modo-tecnico') {
+      // El interruptor del modo técnico: se queda en «Más» (se ve cómo cambia) y avisa como una acción.
+      this.oyentes.accion?.('modoTecnico');
+      this.emitir<DetalleAccionSeleccion>(EVENTO_ACCION_SELECCION, { id: 'modoTecnico' });
+      return;
+    }
     if (t.dataset.ctx === 'paso-giro') {
       for (const b of this.menu.querySelectorAll('[data-ctx="paso-giro"]')) b.setAttribute('aria-pressed', String(b === t));
       return void this.oyentes.pasoGiro?.(Number(t.dataset.grados));
     }
-    const id = t.dataset.accion as IdAccionSeleccion | undefined;
+    const id = t.dataset.accion ? accionDeDato(t.dataset.accion) : undefined;
     if (!id) return;
     if (id === 'mas') return this.abrirMenu(this.menu.hidden === true);
     const accion = this.datos.acciones.find((a) => a.id === id);

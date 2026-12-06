@@ -630,7 +630,10 @@ export class SimulacionVehiculo {
       if (!punto && (!u.ancla || (!u.eje && u.tipo !== 'rotula'))) continue;
       // Todos los cuerpos nacen con el mismo origen y giro, así que el ancla local es la misma en los dos.
       const ancla = u.ancla ? new Vector3(...u.ancla) : punto!.posicion;
-      const eje = u.eje ? new Vector3(...u.eje).normalize() : punto!.normal;
+      const eje = u.eje ? new Vector3(...u.eje).normalize() : punto!.normal.clone();
+      // F10 (D-92): el eje de giro de una pieza `espejada` sale de su punto reflejado (un vector); un giro reflejado va al revés sobre él, así que se invierte.
+      // Una unión copiada con `eje` (espejo, Volteado) ya trae el eje de giro reflejado: no se invierte otra vez.
+      if (!u.eje && pa.espejada && u.tipo !== 'corredera') eje.negate();
       const datos =
         u.tipo === 'rotula'
           ? RAPIER.JointData.spherical(v(ancla), v(ancla))
@@ -658,6 +661,8 @@ export class SimulacionVehiculo {
       const movil = this.cuerpoDePieza.get(colgada);
       const pu = puntosEnVehiculo(d, p).find((x) => x.id === punto);
       if (base === undefined || movil === undefined || base === movil || !pu) continue;
+      // F10 (D-92): una bisagra con motor `espejada` gira en espejo de su gemela con las mismas rpm: su eje de giro es el reflejo con el signo cambiado.
+      if (p.espejada && a.tipo !== 'piston') pu.normal.negate();
       juntas.push({ ca: base, cb: movil, eje: pu.normal.clone().normalize(), ancla: new Vector3(...p.posicion), desliza: a.tipo === 'piston' });
       entradas.push({
         uid: p.uid,

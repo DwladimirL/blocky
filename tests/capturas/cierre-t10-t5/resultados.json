@@ -1,0 +1,40 @@
+{
+  "fallas": [],
+  "errores": [],
+  "pasos": {
+    "laptop-1280x800": {
+      "pasos": 10,
+      "cuales": [
+        "Digit3",
+        "[data-prueba=\"pieza-rueda\"]",
+        "clic en la escena",
+        "clic en la escena",
+        "Escape",
+        "toque en la escena",
+        "[data-prueba=\"ctx-elegirMas\"]",
+        "toque en la escena",
+        "Control+Shift+KeyD",
+        "Probar ▶"
+      ]
+    },
+    "ipad-1024x1366": {
+      "pasos": 14,
+      "cuales": [
+        "[data-prueba=\"vistas\"]",
+        "[data-prueba=\"vista-izquierda\"]",
+        "[data-prueba=\"vistas\"]",
+        "[data-prueba=\"pieza-rueda\"]",
+        "toque en la escena",
+        "[data-prueba=\"confirmar\"]",
+        "toque en la escena",
+        "[data-prueba=\"confirmar\"]",
+        "[data-prueba=\"pieza-rueda\"]",
+        "toque en la escena",
+        "[data-prueba=\"ctx-elegirMas\"]",
+        "toque en la escena",
+        ".bl-ctx [data-accion=volteado]",
+        "Probar ▶"
+      ]
+    }
+  }
+}

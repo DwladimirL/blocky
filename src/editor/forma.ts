@@ -1,13 +1,14 @@
 // Nodo `editor-construccion`: dar forma a una pieza de estructura ya colocada (escala por eje, ahusado, densidad).
 // Puro: calcula el grafo nuevo y lo que cambia; no toca el modelo. El taller lo usa para la vista previa y para aplicar.
 import { Vector3 } from 'three';
-import type { Uid } from '../contratos/comunes';
+import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, ParametrosForma, PiezaColocada } from '../contratos/vehiculo';
+import { PUNTO_LIBRE } from '../contratos/vehiculo';
 import type { CambioForma, Recorte } from '../catalogo/parametricas/forma';
 import { esParametrica, recortarParametros, sonDeFabrica } from '../catalogo/parametricas/forma';
 import type { BuscarDef } from '../vehiculo/geometria';
 import type { CajaOrientada, PuntoEnVehiculo } from '../vehiculo/geometria';
-import { puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import { cajaOrientada, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { estaSoldada } from '../vehiculo/soldadura';
 import { cajaParaChoque, chocaConAlguna } from './candidata';
 
@@ -30,6 +31,17 @@ function puntoDe(g: GrafoVehiculo, def: BuscarDef, e: { pieza: Uid; punto: strin
   const p = g.piezas.find((x) => x.uid === e.pieza);
   const d = p && def(p.tipo);
   return d && p ? puntosEnVehiculo(d, p).find((x) => x.id === e.punto) : undefined;
+}
+
+/** Un punto llevado con la caja de la pieza que cambió de forma: las mismas coordenadas relativas a sus semimedidas (una cara queda en su cara). */
+function llevarConCaja(q: Vector3, de: CajaOrientada, a: CajaOrientada): Vector3 {
+  const d = q.clone().sub(de.centro);
+  const r = a.centro.clone();
+  for (let i = 0; i < 3; i++) {
+    const t = de.mitad[i]! > 1e-9 ? d.dot(de.ejes[i]!) / de.mitad[i]! : 0;
+    r.addScaledVector(a.ejes[i]!, t * a.mitad[i]!);
+  }
+  return r;
 }
 
 function distanciaUnion(g: GrafoVehiculo, def: BuscarDef, u: GrafoVehiculo['uniones'][number]): number {
@@ -94,6 +106,22 @@ export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, origin
   // Cuánto se corrió cada punto de unión de la pieza.
   const antes = new Map(puntosEnVehiculo(d, original).map((p) => [p.id, p]));
   const despues = new Map(puntosEnVehiculo(d, nueva).map((p) => [p.id, p]));
+  // F10 (D-90): un extremo en un punto libre de esta pieza se lleva con su caja (cara a cara) y su `ancla` va al punto nuevo.
+  const anclaNueva = new Map<string, PuntoEnVehiculo>();
+  const cajaAntes = cajaOrientada(d, original);
+  const cajaDespues = cajaOrientada(d, nueva);
+  for (const u of g.uniones) {
+    const mio = u.a.pieza === uid ? u.a : u.b.pieza === uid ? u.b : null;
+    if (!mio || mio.punto !== PUNTO_LIBRE || !u.ancla) continue;
+    const a = new Vector3(...u.ancla);
+    const b = llevarConCaja(a, cajaAntes, cajaDespues);
+    const base = { pieza: uid, id: PUNTO_LIBRE, normal: new Vector3(0, 1, 0), tipos: [] } as unknown as PuntoEnVehiculo;
+    antes.set(`${PUNTO_LIBRE}:${u.uid}`, { ...base, posicion: a });
+    despues.set(`${PUNTO_LIBRE}:${u.uid}`, { ...base, posicion: b });
+    anclaNueva.set(u.uid, { ...base, posicion: b });
+    u.ancla = v3(b).map((x) => Math.round(x * 10000) / 10000) as Vec3;
+  }
+  const idDe = (u: GrafoVehiculo['uniones'][number], e: { punto: string }) => (e.punto === PUNTO_LIBRE ? `${PUNTO_LIBRE}:${u.uid}` : e.punto);
   const visitadas = new Set<Uid>([uid]);
   const corridas = new Map<Uid, Vector3>();
   for (const u of grafo.uniones) {
@@ -101,8 +129,8 @@ export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, origin
     if (!mio) continue;
     const otro = mio === u.a ? u.b : u.a;
     if (visitadas.has(otro.pieza)) continue;
-    const a = antes.get(mio.punto);
-    const b = despues.get(mio.punto);
+    const a = antes.get(idDe(u, mio));
+    const b = despues.get(idDe(u, mio));
     if (!a || !b) continue;
     const ancla = opciones.seguir ? puntoDe(grafo, def, otro) : undefined;
     const vecina = grafo.piezas.find((x) => x.uid === otro.pieza);
@@ -124,6 +152,12 @@ export function reemplazarYAcomodar(grafo: GrafoVehiculo, def: BuscarDef, origin
   for (const p of g.piezas) {
     const dl = corridas.get(p.uid);
     if (dl) p.posicion = v3(new Vector3(...p.posicion).add(dl)).map((x) => Math.round(x * 10000) / 10000) as PiezaColocada['posicion'];
+  }
+  // El ancla de una unión en un punto libre entre dos piezas corridas juntas se corre con ellas.
+  for (const u of g.uniones) {
+    if (!u.ancla || anclaNueva.has(u.uid)) continue;
+    const dl = corridas.get(u.a.punto === PUNTO_LIBRE ? u.a.pieza : u.b.pieza);
+    if (dl && (u.a.punto === PUNTO_LIBRE || u.b.punto === PUNTO_LIBRE)) u.ancla = v3(new Vector3(...u.ancla).add(dl)).map((x) => Math.round(x * 10000) / 10000) as Vec3;
   }
 
   // La pieza que cambió y las que se corrieron no pueden meterse en otras.

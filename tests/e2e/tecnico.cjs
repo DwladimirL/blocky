@@ -55,6 +55,9 @@ async function montar(page) {
       import('/src/contratos/ejemplos/index.ts'),
     ]);
     localStorage.removeItem('blocky.modoTecnico');
+    // Desde el cierre de la tanda 5 la app trae su propia hoja (`__blocky.tecnico`); esta prueba mira el componente solo, así que la de la app se quita
+    // (la app entera la recorre `tests/e2e/cierre-t10-t5.cjs`).
+    window.__blocky?.tecnico?.panel.destruir();
     const modelo = new ModeloVehiculo(CARRO_EJEMPLO);
     const sel = { seleccion: { tipo: 'pieza', pieza: 'r1' } };
     const tec = { modelo, avisos: [], placa: null, previas: 0, teclasAlJuego: [] };

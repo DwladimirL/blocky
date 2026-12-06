@@ -18,7 +18,7 @@ import { reflejoPorDefecto } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import { motivoNoVolteado } from '../contratos/seleccion';
 import type { AsignacionControl, Cable, Esculpido, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
-import { espejarVec3, nombrePieza, poseEspejada, problemasGemelas } from '../contratos/vehiculo';
+import { espejarVec3, nombrePieza, poseEspejada, problemasGemelas, PUNTO_LIBRE } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaOrientada, cajasOrientadasSolapan, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
@@ -163,6 +163,8 @@ function reflejarUniones(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: B
     if (directo) return { ...e, pieza: directo, ...(e.normal ? { normal: espejarVec3(e.normal) } : {}) };
     const otra = parejaDe(gOrigen, def, e.pieza);
     if (!otra || !gDestino.piezas.some((x) => x.uid === otra)) return null;
+    // F10 (cierre de la tanda 5): un extremo en un punto libre (D-90) queda libre en la pareja; el `ancla` de la unión se refleja abajo.
+    if (e.punto === PUNTO_LIBRE) return { ...e, pieza: otra, ...(e.normal ? { normal: espejarVec3(e.normal) } : {}) };
     // El punto que queda en el reflejo (en una gemela, el mismo id; en la misma pieza o en una armada a mano, el que está ahí).
     const punto = puntoReflejado(gOrigen, gDestino, def, e.pieza, e.punto, otra);
     if (punto === null) return null;
