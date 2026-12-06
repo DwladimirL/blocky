@@ -9,7 +9,7 @@ import type { Uid, Vec3 } from '../contratos/comunes';
 import type { AccionesEntrada, BotonEntrada } from '../contratos/entrada';
 import type { CambioStat, DiferenciaStats } from '../contratos/stats';
 import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../contratos/vehiculo';
-import { MAX_CORTES, MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
+import { MAX_CORTES, MAX_HUECOS, MAX_PUNTOS_CONTROL, PUNTO_LIBRE } from '../contratos/vehiculo';
 import { consumidoresConFuente, esConsumidor, esFuente } from '../energia/red';
 import type { Escena } from '../render/escena';
 import { diferenciaGrafos } from '../stats/calculo';
@@ -27,6 +27,8 @@ import type { EstadoPanelMotor, MaterialElegido } from '../ui/panel-motor';
 import { material as materialDe } from '../catalogo/materiales';
 import type { Candidata } from './candidata';
 import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres } from './candidata';
+import type { CandidataEncaje, ModoEncaje } from './encaje-superficie';
+import { deslizarSobreCara, encajar, superficieBajoRayo } from './encaje-superficie';
 import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
@@ -62,12 +64,12 @@ import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
 import { BOTONES_VISTA } from '../contratos/entrada';
 import type { IdVista } from '../render/vistas-taller';
-import { cajaPieza, cajaVehiculo, puntosEnVehiculo } from '../vehiculo/geometria';
+import { cajaPieza, cajaVehiculo, normalizarGrados, puntosEnVehiculo } from '../vehiculo/geometria';
 import type { AlmacenEnsambles, CalculoMontaje } from '../ensambles';
 import { calcularMontaje, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
 import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../ui/biblioteca-ensambles';
-import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
+import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, SuperficieBajoPuntero, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
 import { BOTONES_TALLER_F9, GIRO_GRUPO_MAX_GRADOS, GIRO_GRUPO_MIN_GRADOS, PASO_MOVER_GRUPO_POR_DEFECTO_M, acotarPasoMoverM, asaPorId, piezasDe } from '../contratos/seleccion';
 import { EditorSeleccion, seleccionDePiezas, type ResultadoAccion } from './seleccion';
 import { EditorGizmo, cantidadDePuntero } from './gizmo';
@@ -137,6 +139,17 @@ export class Taller {
   private giroCandidata: Vec3 = [0, 0, 0];
   private eje: EjeGiro = 'y';
   private libre = false;
+  /**
+   * F10 (D-90, `EncajeSuperficie.md`): cómo se apoya la pieza que se coloca o se pega. «superficie» (por defecto): en la cara real bajo el puntero, orientada
+   * por su normal y unida en ese punto (o en el punto fijo de la cara si queda a menos de `IMAN_PUNTO_FIJO_M`); «grilla»: como F9 (puntos fijos y grilla).
+   * Vive en la sesión. Mantener `sinGrilla` (Alt) lleva a la grilla mientras se mantiene.
+   */
+  private encaje: ModoEncaje = 'superficie';
+  private altGrilla = false;
+  /** La superficie bajo el puntero de la última candidata con encaje (para girar sobre la normal y deslizar con las flechas). */
+  private superficie: SuperficieBajoPuntero | null = null;
+  /** Giro de la candidata sobre la normal de la cara, en grados (pasos de 15°, R y Mayús + R). */
+  private giroNormal = 0;
   /** BL-MOD parte 4: paso del imán al colocar libre, en m (0 = exacto). */
   private pasoLibreM = 0;
   /** F9: la selección única del taller (nada, pieza, punto, grupo, varias), sus herramientas y sus acciones. La lee la barra; solo el editor la escribe. */
@@ -696,6 +709,8 @@ export class Taller {
     this.origenCable = null;
     this.indicePunto = -1;
     this.giroCandidata = [0, 0, 0];
+    this.giroNormal = 0;
+    this.superficie = null;
     if (!this.desdeSeleccion) {
       this.seleccion = [];
       this.unirH.reiniciar();
@@ -867,7 +882,13 @@ export class Taller {
       this.ultimoApunte = { impacto: imp ? { pieza: imp.pieza, punto: imp.punto, normal: imp.normal } : null, suelo };
       c = this.candidataLibreAhora(h.id);
     } else if (imp) {
-      const p = puntoBajo(g, this.def, imp.pieza, imp.punto, imp.normal);
+      if (this.encajeActivo()) {
+        // F10 (D-90): la cara real bajo el puntero (malla esculpida o cortada, no la caja).
+        const sup = superficieBajoRayo(g, this.def, this.escena.rayoPantalla(x, y));
+        this.superficie = sup;
+        c = sup ? encajar(g, this.def, h.id, sup, this.giroNormal, h.copia?.extras) : null;
+      }
+      const p = c ? null : puntoBajo(g, this.def, imp.pieza, imp.punto, imp.normal);
       if (p) {
         const libres = puntosLibres(g, this.def);
         this.indicePunto = libres.findIndex((q) => q.pieza === p.pieza && q.id === p.id);
@@ -905,8 +926,89 @@ export class Taller {
       pideConfirmar: this.ultimoTipoPuntero !== 'mouse',
     };
     if (c.motivo) v.motivo = c.motivo;
+    const enc = (c as CandidataEncaje).encaje;
+    if (enc) {
+      const sobre = g.piezas.find((x) => x.uid === enc.superficie.pieza);
+      const nombre = sobre?.nombre ?? (sobre ? (this.def(sobre.tipo)?.nombre ?? sobre.tipo) : '');
+      const inclinada = enc.inclinacionGrados > 0.5 && enc.inclinacionGrados < 179.5 ? ` · inclinada ${String(enc.inclinacionGrados).replace('.', ',')}° como la cara` : '';
+      v.nota = `Sobre ${nombre}${enc.esculpida ? ' (esculpida)' : ''} · ${enc.libre ? 'unida en un punto libre' : 'en su punto fijo'}${inclinada}`;
+      v.ayuda = 'Sigue la cara · Flechas: desliza 0,125 m · R gira 15° sobre la normal · Alt: grilla · Intro coloca · Esc cancela';
+    }
     this.oyentes.alVistaPrevia(v);
     this.refrescar();
+  }
+
+  // ——— Encaje a la superficie (F10, D-90) ———
+
+  private encajeActivo(): boolean {
+    return this.encaje === 'superficie' && !this.altGrilla && !this.libre;
+  }
+
+  /** Cómo se apoya la pieza que se coloca: en la superficie real o en la grilla (el selector «Superficie | Grilla» de la hoja de colocar). */
+  get modoEncaje(): ModoEncaje {
+    return this.encajeActivo() ? 'superficie' : 'grilla';
+  }
+
+  /** Hay una pieza por colocar apoyada en una superficie: las flechas la deslizan por la cara (el cierre lo pasa a `entrada.fijarHaySeleccion`). */
+  get hayCandidataEnSuperficie(): boolean {
+    return this.herramienta?.tipo === 'pieza' && this.encajeActivo() && !!this.superficie && !!(this.candidata as CandidataEncaje | null)?.encaje;
+  }
+
+  /** Elige «Superficie» o «Grilla» (en la sesión) y recalcula el fantasma donde está el puntero. */
+  ponerEncaje(modo: ModoEncaje): void {
+    if (this.encaje === modo) return;
+    this.encaje = modo;
+    this.reapuntar();
+  }
+
+  /** `sinGrilla` (Alt) mantenido: la grilla mientras se mantiene (BL-P8). */
+  private mantenerGrilla(si: boolean): void {
+    if (this.altGrilla === si) return;
+    this.altGrilla = si;
+    this.reapuntar();
+  }
+
+  /** Vuelve a calcular la candidata con lo último que se apuntó (ratón) o con la superficie de teclado. */
+  private reapuntar(): void {
+    const h = this.herramienta;
+    if (h?.tipo !== 'pieza') return;
+    if (this.ultimoCursor && this.ultimoTipoPuntero === 'mouse') return this.apuntar(this.ultimoCursor.x, this.ultimoCursor.y);
+    if (this.superficie && this.encajeActivo()) this.fijarCandidata(encajar(this.modelo.grafo, this.def, h.id, this.superficie, this.giroNormal, h.copia?.extras));
+    else if (this.candidata?.objetivo && this.candidata.objetivo.punto !== PUNTO_LIBRE) this.recalcularEnPunto();
+  }
+
+  /** Flechas con una candidata en la superficie: desliza el punto por la cara `PASO_DESLIZAR_M`, hacia donde se ve la flecha en la pantalla. */
+  private deslizarCandidata(a: AccionesEntrada): boolean {
+    const h = this.herramienta;
+    const sup = this.superficie;
+    if (h?.tipo !== 'pieza' || !sup || !this.encajeActivo() || !this.candidata) return false;
+    const ejes = this.ejesPantalla?.();
+    // La dirección del mundo que se ve hacia la derecha y hacia arriba en la pantalla (sin la proyección de la escena: −X y +Z, vista de arriba).
+    const derecha: Vec3 = ejes ? [ejes.x.pantalla[0], ejes.y.pantalla[0], ejes.z.pantalla[0]] : [-1, 0, 0];
+    const arriba: Vec3 = ejes ? [-ejes.x.pantalla[1], -ejes.y.pantalla[1], -ejes.z.pantalla[1]] : [0, 0, 1];
+    const mov: [boolean, Vec3][] = [
+      [a.pulsados.gizmoDerecha, derecha],
+      [a.pulsados.gizmoIzquierda, derecha.map((x) => -x) as Vec3],
+      [a.pulsados.gizmoArriba, arriba],
+      [a.pulsados.gizmoAbajo, arriba.map((x) => -x) as Vec3],
+    ];
+    let uso = false;
+    for (const [pulsado, dir] of mov) {
+      if (!pulsado) continue;
+      uso = true;
+      const nueva = deslizarSobreCara(this.modelo.grafo, this.def, this.superficie!, dir);
+      if (!nueva) {
+        this.oyentes.alAviso('Ahí se acaba la cara: gira la vista o usa [ y ] para pasar a otro punto.');
+        continue;
+      }
+      this.superficie = nueva;
+    }
+    if (uso) {
+      // El teclado manda: el ratón quieto no la devuelve a donde apunta.
+      this.ultimoCursor = null;
+      this.fijarCandidata(encajar(this.modelo.grafo, this.def, h.id, this.superficie!, this.giroNormal, h.copia?.extras));
+    }
+    return uso;
   }
 
   private fijarDestinoCable(uid: Uid | null): void {
@@ -1015,6 +1117,9 @@ export class Taller {
       return;
     }
     const tipo = this.herramienta?.tipo;
+    // F10 (D-90): Alt mantenido lleva el encaje a la grilla; las flechas deslizan la candidata por la cara.
+    this.mantenerGrilla(!!a.botones.sinGrilla);
+    if (tipo === 'pieza') this.deslizarCandidata(a);
     if (tipo === 'pieza' || tipo === 'forma' || tipo === 'soldar') {
       // [ y ] cambian de punto de unión al colocar en la grilla.
       if ((a.pulsados.siguientePunto || a.pulsados.anteriorPunto) && tipo === 'pieza' && !this.libre) this.ciclarPunto(a.pulsados.siguientePunto ? 1 : -1);
@@ -1075,6 +1180,13 @@ export class Taller {
   girarPor(sentido: 1 | -1): void {
     const h = this.herramienta;
     const paso = sentido * 15;
+    if (h?.tipo === 'pieza' && this.encajeActivo() && this.superficie && (this.candidata as CandidataEncaje | null)?.encaje) {
+      // F10: un solo anillo «⟲N»: la pieza gira sobre la normal de la cara.
+      this.giroNormal = normalizarGrados(this.giroNormal + paso);
+      this.fijarCandidata(encajar(this.modelo.grafo, this.def, h.id, this.superficie, this.giroNormal, h.copia?.extras));
+      this.sincronizarPanel();
+      return;
+    }
     if (h?.tipo === 'pieza') {
       this.giroCandidata = sumarGiro(this.giroCandidata, this.eje, paso);
       if (this.libre) this.fijarCandidata(this.candidataLibreAhora(h.id));

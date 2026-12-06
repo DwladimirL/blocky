@@ -15,6 +15,7 @@ import type { LimiteFisica } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas } from '../contratos/ordenes';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import { esUnionEnPuntoLibre } from '../contratos/vehiculo';
 import type { CreacionEnVia, EstadoEnganche, EstadoTren, ExtremoEnganche, GuiaRuedaTren, MotivoSinGuia, PosicionEnVia, ViaPreparada } from '../contratos/rieles';
 import { avanzarEnVia, muestrearVia, prepararVia } from '../contratos/rieles';
 import {
@@ -245,7 +246,9 @@ export function esPuntoMovil(def: BuscarDef, grafo: GrafoVehiculo, pieza: Uid, p
  * en el vehículo cuentan sus cifras y la unión queda rígida, como fija (decisión de Wlady, 2026-12-04, que mantiene D-47).
  */
 export function esUnionDeMecanismo(u: Union): boolean {
-  return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined);
+  // F10 (D-90): una bisagra en un punto libre la deja el encaje a la superficie para una rueda (su `ancla` es el punto de la cara, no un giro armado con «Unir»):
+  // es una rueda como las de los puntos del catálogo, no un mecanismo que quede rígido fuera del banco.
+  return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined && !esUnionEnPuntoLibre(u));
 }
 
 /**
