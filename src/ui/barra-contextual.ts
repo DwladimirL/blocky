@@ -113,6 +113,26 @@ export function htmlMenuMas(acciones: readonly AccionSeleccion[]): string {
     .join('');
 }
 
+/** «Tamaño» del grupo (`FACTORES_ESCALA` de `src/editor/grupo.ts`, `Gizmo.md` G2) y su paso de giro (`PASOS_GIRO_GRUPO`, D-49). */
+export const TAMANOS_GRUPO = [0.5, 0.9, 1.1, 2] as const;
+export const PASOS_GIRO_MENU = [1, 5, 15, 45, 90] as const;
+const numero = (n: number): string => n.toLocaleString('es-ES');
+
+/**
+ * BL-T9-CIERRE: las dos filas del menú «Más» de lo unido y de varias que pide `Gizmo.md` G2 (sin cubos: estirar un grupo es «Tamaño ×½ … ×2»)
+ * y el paso con que lo giran los anillos y R (1–90°). Botones de 44 px; el paso elegido con `aria-pressed`.
+ */
+export function htmlMenuGrupo(pasoGiro: number): string {
+  const tam = TAMANOS_GRUPO.map(
+    (f) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="tamano" data-factor="${f}" data-prueba="ctx-tamano-${f}" aria-label="Tamaño por ${numero(f)}">×${f === 0.5 ? '½' : numero(f)}</button>`,
+  ).join('');
+  const giro = PASOS_GIRO_MENU.map(
+    (g) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-giro" data-grados="${g}" data-prueba="ctx-paso-giro-${g}" aria-pressed="${g === pasoGiro}" aria-label="Girar de a ${g}°">${g}°</button>`,
+  ).join('');
+  return `<div class="bl-ctx-menu__grupo" role="group" aria-label="Tamaño"><span class="bl-ctx-menu__rotulo">Tamaño</span><span class="bl-ctx-menu__chips">${tam}</span></div>
+    <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de giro"><span class="bl-ctx-menu__rotulo">Giro de a</span><span class="bl-ctx-menu__chips">${giro}</span></div>`;
+}
+
 /**
  * La placa de lo elegido (`.bl-ctx-nom`): el nombre (un botón que abre el campo de renombrar, solo en una pieza), el detalle (masa, medidas del punto) y ✕.
  * `editando` cambia el nombre por un campo de texto con su valor actual.
@@ -187,6 +207,8 @@ export interface DatosBarra {
   detalle: string;
   /** Centro de lo elegido en pantalla y radio del gizmo (px CSS), para flotar junto a lo elegido; null: al pie de la zona libre. */
   ancla: { x: number; y: number; radioPx: number } | null;
+  /** Lo unido o varias: el paso de giro del grupo (1–90°, D-49) que marca el menú «Más». Sin él, 15°. */
+  pasoGiroGrados?: number;
 }
 
 /** Los datos de la barra leídos del contrato (`accionesPara`, `nombreDeSeleccion`): la barra no pregunta nada al editor. */
@@ -212,6 +234,10 @@ export interface OyentesBarra {
   /** Devuelve false si el nombre no se guardó (repetido, con su aviso): la placa sigue con el nombre de antes. */
   renombrar?(pieza: Uid, nombre: string): boolean | void;
   soltar?(): void;
+  /** Lo unido o varias: «Tamaño ×f» del menú «Más». */
+  tamano?(factor: number): void;
+  /** Lo unido o varias: el paso de giro de los anillos y R (1–90°). */
+  pasoGiro?(grados: number): void;
 }
 
 /** El texto de la pista sin nada elegido (`.bl-pista`, S1). */
@@ -286,7 +312,7 @@ export class BarraContextual {
     this.caja.dataset.tipo = tipo;
     const menuAbierto = !this.menu.hidden;
     this.barra.innerHTML = htmlBarraContextual(datos.acciones);
-    this.menu.innerHTML = htmlMenuMas(datos.acciones);
+    this.menu.innerHTML = htmlMenuMas(datos.acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15) : '');
     if (menuAbierto) this.abrirMenu(true);
     if (!this.editando) this.placa.innerHTML = htmlPlaca(datos.nombre, datos.detalle, tipo === 'pieza');
     this.colocar();
@@ -361,6 +387,11 @@ export class BarraContextual {
       return;
     }
     if (t.dataset.ctx === 'renombrar') return this.empezarRenombrar();
+    if (t.dataset.ctx === 'tamano') return void this.oyentes.tamano?.(Number(t.dataset.factor));
+    if (t.dataset.ctx === 'paso-giro') {
+      for (const b of this.menu.querySelectorAll('[data-ctx="paso-giro"]')) b.setAttribute('aria-pressed', String(b === t));
+      return void this.oyentes.pasoGiro?.(Number(t.dataset.grados));
+    }
     const id = t.dataset.accion as IdAccionSeleccion | undefined;
     if (!id) return;
     if (id === 'mas') return this.abrirMenu(this.menu.hidden === true);

@@ -472,6 +472,24 @@ export class Taller {
     return r;
   }
 
+  /** BL-T9-CIERRE (`Gizmo.md` G2): «Tamaño ×f» de lo unido o de varias, alrededor de su centro; un paso de deshacer. */
+  tamanoSeleccion(factor: number): ResultadoAccion {
+    const r = this.sel.escalar(factor);
+    if (!r.ok) this.oyentes.alAviso(r.motivo);
+    else this.oyentes.alAviso(r.aviso ?? `Tamaño ×${factor.toLocaleString('es-ES')}.`);
+    return r;
+  }
+
+  /** El paso con que los anillos y R giran lo unido o varias (1–90°, D-49). */
+  get pasoGiroGrupoGrados(): number {
+    return this.pasoGiroGrupo;
+  }
+
+  ponerPasoGiroGrupo(grados: number): void {
+    this.pasoGiroGrupo = Math.min(90, Math.max(1, Math.round(grados)));
+    this.oyentes.alAviso(`Lo elegido gira de a ${this.pasoGiroGrupo}°.`);
+  }
+
   /** Abre una herramienta del taller unificado (Modelar, Conectar, Ajustar) con su pestaña. */
   abrirHerramienta(h: HerramientaTaller, pestana?: PestanaHerramienta): ResultadoAccion {
     const r = this.sel.abrirHerramienta(h, pestana);

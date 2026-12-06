@@ -139,6 +139,8 @@ async function arrancar(): Promise<void> {
     // F9 (cierre de la tanda 3): «◀ Taller» pasa por la acción abstracta `subirNivel` (como Esc); la barra contextual, la placa y su ✕ llegan al editor.
     pulsar: (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'),
     accionSeleccion: (id: IdAccionSeleccion) => void taller.aplicarAccion(id),
+    tamanoSeleccion: (f: number) => void taller.tamanoSeleccion(f),
+    pasoGiroSeleccion: (g: number) => taller.ponerPasoGiroGrupo(g),
     renombrar: (_pieza, nombre) => taller.renombrarElegida(nombre).ok,
     soltarSeleccion: () => void taller.sel.elegir({ tipo: 'nada' }),
   });
@@ -249,7 +251,7 @@ async function arrancar(): Promise<void> {
     const hay = s.tipo !== 'nada';
     entrada.fijarHaySeleccion(hay && !prueba && !modoViaAbierto());
     camaraUI.fijarHaySeleccion(hay);
-    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra() } : null);
+    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados } : null);
     firmaAncla = '';
   }
   taller.sel.escuchar(pintarSeleccion);

@@ -168,3 +168,17 @@ describe('dónde va la barra (`lugarBarra`)', () => {
     });
   });
 });
+
+describe('BL-T9-CIERRE: menú «Más» de lo unido y de varias (Gizmo.md G2)', () => {
+  it('trae «Tamaño ×½ … ×2» y el paso de giro 1–90° con el elegido marcado', async () => {
+    const { htmlMenuGrupo, TAMANOS_GRUPO, PASOS_GIRO_MENU } = await import('../../../src/ui/barra-contextual');
+    const { FACTORES_ESCALA, PASOS_GIRO_GRUPO } = await import('../../../src/editor/grupo');
+    expect([...TAMANOS_GRUPO]).toEqual([...FACTORES_ESCALA]);
+    expect([...PASOS_GIRO_MENU]).toEqual([...PASOS_GIRO_GRUPO]);
+    const h = htmlMenuGrupo(5);
+    for (const f of FACTORES_ESCALA) expect(h).toContain(`data-prueba="ctx-tamano-${f}"`);
+    expect(h).toContain('×½');
+    expect(h).toMatch(/data-prueba="ctx-paso-giro-5" aria-pressed="true"/);
+    expect(h).toMatch(/data-prueba="ctx-paso-giro-15" aria-pressed="false"/);
+  });
+});

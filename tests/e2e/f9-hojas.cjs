@@ -22,8 +22,10 @@ function puntoDePieza(page, uid) {
 }
 
 async function tocarSel(page, tactil, sel) {
-  if (tactil) await page.tap(sel);
-  else await page.click(sel);
+  // El primero a la vista: una pestaña o un botón puede estar también en otra hoja escondida (Modelar de una pieza soldada, BL-T9-CIERRE).
+  const l = page.locator(`${sel} >> visible=true`).first();
+  if (tactil) await l.tap();
+  else await l.click();
   await esperar(200);
 }
 
@@ -48,11 +50,15 @@ async function cerrarHoja(page, tactil) {
   for (let i = 0; i < 5; i++) {
     const mano = await page.locator('.bl-paleta .bl-herramienta--activa').count();
     const placa = await page.isVisible('[data-prueba="ctx-soltar"]').catch(() => false);
-    if (!mano && !placa) return;
+    // En el teléfono una hoja abierta tapa la placa (Seleccion.md): se cierra con su ✕ y la placa vuelve.
+    const hoja = page.locator('[data-prueba="hoja-cerrar"] >> visible=true').first();
+    const conHoja = (await hoja.count()) > 0;
+    if (!mano && !placa && !conHoja) return;
     if (!tactil) {
       await page.focus('#bl-lienzo').catch(() => undefined);
       await page.keyboard.press('Escape');
-    } else if (placa) await page.tap('[data-prueba="ctx-soltar"]');
+    } else if (conHoja) await hoja.tap();
+    else if (placa) await page.tap('[data-prueba="ctx-soltar"]');
     else await page.tap('.bl-paleta .bl-herramienta--activa');
     await esperar(200);
   }

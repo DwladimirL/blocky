@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, abrirMas, cerrarHoja, elegirTodo } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'modelado');
@@ -148,8 +149,9 @@ async function recorrido(kit, page, tactil, res) {
   const posB = JSON.stringify(pieza(e, b).posicion);
 
   // 2 · Esculpir el de abajo: el selector de vecinas aparece porque tiene una pieza unida.
-  await kit.tocar('[data-prueba="herramienta-esculpir"]');
-  await kit.tocarEn(await local(page, a, [0, -0.1, 0]));
+  // F9: Modelar · Puntos se abre desde lo elegido (barra contextual); los chips de punto van en «Más».
+  await abrirHoja(page, tactil, 'esculpir', a);
+  await abrirMas(page, tactil);
   e = await kit.estado();
   afirmar(await page.locator('[data-prueba="vecinas-quietas"]').isVisible(), 'el panel ofrece «Vecinas se apoyan» y «Vecinas quietas»');
 
@@ -200,15 +202,14 @@ async function recorrido(kit, page, tactil, res) {
   e = await kit.estado();
   afirmar(pieza(e, b).posicion[1] > JSON.parse(posB)[1], `con «Vecinas se apoyan» el de arriba sube a ${pieza(e, b).posicion[1]} m`);
   // 7 · Parte 2: soldar los dos y esculpir en conjunto: la esquina que comparten se mueve en los dos bloques.
-  await kit.tocar('[data-prueba="herramienta-soldar"]');
-  await kit.tocarEn(await local(page, a, [0, -0.1, 0]));
-  e = await kit.estado();
+  // F9: Conectar · Soldar desde el bloque de abajo, luego se toca el de arriba.
+  await abrirHoja(page, tactil, 'soldar', a);
   await kit.tocarEn(await local(page, b, [0, 0, 0]));
   await kit.tocar('[data-prueba="soldar"]');
   e = await kit.estado();
   afirmar(!!pieza(e, a).soldadura && pieza(e, a).soldadura === pieza(e, b).soldadura, 'los dos bloques quedan soldados');
-  await kit.tocar('[data-prueba="herramienta-esculpir"]');
-  await kit.tocarEn(await local(page, a, [0, -0.1, 0]));
+  await abrirHoja(page, tactil, 'esculpir', a);
+  await abrirMas(page, tactil);
   afirmar(await page.locator('[data-prueba="esc-conjunto"]').isVisible(), 'el panel dice que se esculpen en conjunto');
   await kit.tocar('[data-prueba="punto-v7"]');
   await kit.tocar('[data-prueba="mas-punto0"]');
@@ -219,7 +220,7 @@ async function recorrido(kit, page, tactil, res) {
   await kit.captura('fusionadas-en-conjunto');
 
   // 8 · Parte 3: corte plano y cortar con línea en la vista de frente (tecla 1).
-  if (tactil) await kit.tocar('[data-prueba="pestana-huecos"]');
+  await kit.tocar('[data-prueba="hoja-pestana-huecos"]'); // F9: Huecos es una pestaña de Modelar
   const masaAntesCorte = (await kit.estado()).hoja.masa.valor;
   await kit.tocar('[data-prueba="hueco-corte"]');
   e = await kit.estado();
@@ -250,6 +251,7 @@ async function recorrido(kit, page, tactil, res) {
   await esperar(700);
 
   // 9 · Parte 4: colocar libre con paso de 0,1 m: la pieza cae en la sub-grilla de la cara apuntada.
+  await cerrarHoja(page, tactil);
   await kit.tocar('[data-prueba="pieza-bloque"]');
   await kit.tocar('[data-prueba="libre"]');
   await kit.tocar('[data-prueba="paso-libre-0.1"]');
@@ -269,50 +271,56 @@ async function recorrido(kit, page, tactil, res) {
   afirmar(e.grafo.piezas.length === 3, 'se coloca: tres piezas');
   await kit.tocar('[data-prueba="pieza-bloque"]');
 
-  // 10 · Parte 5: «Mover» varias piezas como una: elegir todo, moverlo 0,5 m en Z, girarlo 15° y duplicarlo.
-  await kit.tocar('[data-prueba="herramienta-mover"]');
-  await kit.tocar('[data-prueba="grupo-todo"]');
-  afirmar((await kit.texto('[data-prueba="grupo-cuenta"]')).startsWith('3 piezas'), 'elige las tres piezas');
+  // 10 · Parte 5 (F9): lo unido se elige con «Más ▾ · Elegir lo unido» y se mueve, gira y duplica como una sola pieza con el gizmo y sus teclas
+  // (Mayús + ↑ = lejos en Z, R = girar con el paso del grupo) y «Duplicar» de la barra contextual.
+  await elegirTodo(page, tactil);
+  const elegidas = async () => {
+    const s = (await kit.estado()).seleccion?.seleccion;
+    return s && (s.tipo === 'grupo' || s.tipo === 'varias') ? s.piezas : s?.tipo === 'pieza' ? [s.pieza] : [];
+  };
+  afirmar((await elegidas()).length === 3, 'elige las tres piezas');
+  const teclear = async (tecla) => {
+    await page.focus('#bl-lienzo').catch(() => undefined);
+    await page.keyboard.press(tecla);
+    await esperar(250);
+  };
   const antes = (await kit.estado()).grafo.piezas.map((p) => p.posicion);
-  await kit.tocar('[data-prueba="grupo-paso-0.5"]');
-  await kit.tocar('[data-prueba="grupo-mover-z-mas"]');
+  await teclear('Shift+ArrowUp');
   e = await kit.estado();
-  afirmar(e.grafo.piezas.every((p, i) => Math.abs(p.posicion[2] - antes[i][2] - 0.5) < 1e-6 && Math.abs(p.posicion[0] - antes[i][0]) < 1e-6), 'las tres se mueven juntas 0,5 m en Z');
+  const dz = e.grafo.piezas[0].posicion[2] - antes[0][2];
+  afirmar(Math.abs(dz) > 0.009 && e.grafo.piezas.every((p, i) => Math.abs(p.posicion[2] - antes[i][2] - dz) < 1e-6 && Math.abs(p.posicion[0] - antes[i][0]) < 1e-6), `las tres se mueven juntas ${Math.round(dz * 100) / 100} m en Z`);
   afirmar(e.grafo.uniones.length >= 2, `siguen unidas entre sí (${e.grafo.uniones.length} uniones)`);
-  await kit.tocar('[data-prueba="grupo-girar-y-mas"]');
+  const rot0 = e.grafo.piezas.map((p) => p.rotacion.slice());
+  const giro = (e1) => e1.grafo.piezas.map((p, i) => [0, 1, 2].map((k) => Math.round((p.rotacion[k] - rot0[i][k]) * 1000) / 1000));
+  await teclear('KeyR');
   e = await kit.estado();
-  afirmar(e.grafo.piezas.every((p) => Math.abs(p.rotacion[1] - 15) < 1e-3), 'giran juntas 15° en Y');
+  const g15 = giro(e);
+  afirmar(g15.every((g) => JSON.stringify(g) === JSON.stringify(g15[0])) && g15[0].some((v) => Math.abs(Math.abs(v) - 15) < 1e-3), `giran juntas 15° (${JSON.stringify(g15[0])})`);
 
-  // 11 · Parte 6: giro libre de 5°, escala del grupo y arrastre en la vista de frente.
-  await kit.tocar('[data-prueba="grupo-giro-5"]');
-  await kit.tocar('[data-prueba="grupo-girar-y-mas"]');
+  // 11 · Parte 6 (F9, Gizmo.md G2): paso de giro de 5° y «Tamaño ×½ / ×2» en el menú «Más» de lo unido.
+  await kit.tocar('[data-prueba="ctx-mas"]');
+  await kit.tocar('[data-prueba="ctx-paso-giro-5"]');
+  afirmar((await page.locator('[data-prueba="ctx-paso-giro-5"]').getAttribute('aria-pressed')) === 'true', 'el paso de 5° queda marcado');
+  await teclear('KeyR');
   e = await kit.estado();
-  afirmar(e.grafo.piezas.every((p) => Math.abs(p.rotacion[1] - 20) < 1e-3), 'con paso de 5° giran a 20° (sin redondear a 15°)');
-  const medir = async () => (await kit.texto('[data-prueba="grupo-medidas"]')).match(/[\d,]+/g).slice(0, 3).map((t) => Number(t.replace(',', '.')));
-  const m0 = await medir();
-  await kit.tocar('[data-prueba="grupo-escala-0.5"]');
-  const m1 = await medir();
-  afirmar(m1.every((v, i) => Math.abs(v - m0[i] / 2) <= 0.011), `×½ deja el grupo a la mitad: ${m0.join(' × ')} → ${m1.join(' × ')} m`);
-  await kit.tocar('[data-prueba="grupo-escala-2"]');
-  const m2 = await medir();
-  afirmar(m2.every((v, i) => Math.abs(v - m0[i]) <= 0.011), `×2 lo devuelve: ${m2.join(' × ')} m`);
-  await page.keyboard.press('1');
-  await esperar(900);
-  await kit.tocar('[data-prueba="grupo-paso-0.1"]');
-  const antesArr = (await kit.estado()).grafo.piezas.map((p) => p.posicion);
-  const desde = await local(page, b, [0, 0, 0]);
-  await kit.arrastrar(desde, { x: desde.x + 70, y: desde.y }, 8);
-  e = await kit.estado();
-  const dx = e.grafo.piezas.map((p, i) => p.posicion[0] - antesArr[i][0]);
-  afirmar(Math.abs(dx[0]) >= 0.099 && dx.every((v) => Math.abs(v - dx[0]) < 1e-6) && Math.abs(dx[0] * 10 - Math.round(dx[0] * 10)) < 1e-6, `arrastrar en la vista de frente corre todo el grupo ${Math.round(dx[0] * 100) / 100} m en X, en pasos de 0,1 m`);
-  afirmar(e.grafo.piezas.every((p, i) => Math.abs(p.posicion[1] - antesArr[i][1]) < 1e-6), 'sin cambiar la altura');
-  await page.keyboard.press('0');
-  await esperar(500);
-  await kit.tocar('[data-prueba="grupo-duplicar"]');
+  const g20 = giro(e);
+  afirmar(g20.every((g) => JSON.stringify(g) === JSON.stringify(g20[0])) && g20[0].some((v) => Math.abs(Math.abs(v) - 20) < 1e-3), `con paso de 5° giran a 20° sin redondear a 15° (${JSON.stringify(g20[0])})`);
+  const masa0g = e.hoja.masa.valor;
+  if (!(await page.isVisible('[data-prueba="ctx-tamano-0.5"]'))) await kit.tocar('[data-prueba="ctx-mas"]');
+  await kit.tocar('[data-prueba="ctx-tamano-0.5"]');
+  const masa1g = (await kit.estado()).hoja.masa.valor;
+  afirmar(Math.abs(masa1g / masa0g - 0.125) < 0.02, `×½ deja el grupo a la mitad (masa ${masa0g.toFixed(1)} → ${masa1g.toFixed(1)} kg, ⅛)`);
+  if (!(await page.isVisible('[data-prueba="ctx-tamano-2"]'))) await kit.tocar('[data-prueba="ctx-mas"]');
+  await kit.tocar('[data-prueba="ctx-tamano-2"]');
+  const masa2g = (await kit.estado()).hoja.masa.valor;
+  afirmar(Math.abs(masa2g / masa0g - 1) < 0.02, `×2 lo devuelve (${masa2g.toFixed(1)} kg)`);
+  if (await page.isVisible('[data-prueba="ctx-menu"]')) await kit.tocar('[data-prueba="ctx-mas"]');
+  await kit.tocar('[data-prueba="ctx-duplicar"]');
   e = await kit.estado();
   afirmar(e.grafo.piezas.length === 6, 'duplicar el grupo deja seis piezas');
-  afirmar((await kit.texto('[data-prueba="grupo-cuenta"]')).startsWith('3 piezas'), 'quedan elegidas las copias');
-  await kit.tocar('[data-prueba="herramienta-mover"]');
+  const copias = await elegidas();
+  afirmar(copias.length === 3 && copias.every((u) => e.grafo.piezas.slice(3).some((p) => p.uid === u)), 'quedan elegidas las copias');
+  await cerrarHoja(page, tactil);
   await page.keyboard.press('Home');
   await esperar(500);
   await kit.captura('mover-grupo');
@@ -327,8 +335,7 @@ async function recorrido(kit, page, tactil, res) {
   e = await kit.estado();
   const rueda = e.grafo.piezas.find((p) => p.tipo === 'rueda');
   afirmar(!!rueda, 'se pone una rueda');
-  await kit.tocar('[data-prueba="herramienta-ajustar"]');
-  await kit.tocarEn(await kit.enPantalla(rueda.uid));
+  await abrirHoja(page, tactil, 'ajustar', rueda.uid); // F9: Ajustar sale en la barra de la rueda elegida
   afirmar(await page.locator('[data-prueba="rueda-llantaPct"]').isVisible(), 'el panel de la rueda trae la fila «Llanta»');
   await page.evaluate(() => {
     const r = document.querySelector('[data-prueba="rueda-radioM"] input');
@@ -345,10 +352,10 @@ async function recorrido(kit, page, tactil, res) {
   const r2 = e.grafo.piezas.find((p) => p.uid === rueda.uid).rueda;
   afirmar(r2 && r2.radioM === 0.1 && r2.llantaPct === 55, `la rueda queda de 0,1 m de radio y llanta 55 %: ${JSON.stringify(r2)}`);
   await kit.captura('rueda-chica');
-  await kit.tocar('[data-prueba="herramienta-ajustar"]');
+  await cerrarHoja(page, tactil);
 
   // 13 · Parte 8: boceto en la vista de arriba (un triángulo y un cuadrado = 4 puntos) y extruir 0,2 m: sale una pieza nueva apoyada arriba.
-  await kit.tocar('[data-prueba="herramienta-boceto"]');
+  await abrirHoja(page, tactil, 'boceto'); // F9: Boceto es la primera pieza de la paleta
   await kit.tocar('[data-prueba="boceto-vista-arriba"]');
   await esperar(900);
   afirmar((await kit.texto('[data-prueba="boceto-vista"]')) === 'Arriba', 'el boceto se dibuja en la vista de arriba');
@@ -372,7 +379,7 @@ async function recorrido(kit, page, tactil, res) {
   await page.keyboard.press('Home');
   await esperar(700);
   await kit.captura('extruida');
-  await kit.tocar('[data-prueba="herramienta-boceto"]');
+  await cerrarHoja(page, tactil);
 
   res.puntos = pieza(e, a).esculpido.puntos.length;
   res.masaFinal = e.hoja.masa.valor;

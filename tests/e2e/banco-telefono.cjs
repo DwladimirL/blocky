@@ -70,7 +70,11 @@ async function mover(page, t, tocar) {
   comprobar(t, !!filas && filas.length === 1 && filas[0].botones.length > 0, 'barra contextual a la vista con lo elegido');
   for (const f of filas || []) {
     const tops = new Set(f.botones.map((b) => b.top));
-    comprobar(t, tops.size === 1, `${f.nombre}: una sola fila (${f.botones.length} botones)`);
+    // En CH la barra va de pie en el borde izquierdo, en el sitio de la tira de piezas (Seleccion.md § Dónde va la barra): una sola columna.
+    if (t.clase === 'CH') {
+      const izqs = new Set(f.botones.map((b) => Math.round(b.izq)));
+      comprobar(t, izqs.size === 1, `${f.nombre}: una sola columna en el borde (${f.botones.length} botones)`);
+    } else comprobar(t, tops.size === 1, `${f.nombre}: una sola fila (${f.botones.length} botones)`);
     const partidos = f.botones.filter((b) => b.lineas > 1).map((b) => b.texto);
     comprobar(t, partidos.length === 0, `${f.nombre}: cada botón en una línea${partidos.length ? ' (partidos: ' + partidos.join(', ') + ')' : ''}`);
     const fuera = f.botones.filter((b) => b.izq < f.panelIzq - 0.5 || b.der > f.panelDer + 0.5).map((b) => b.texto);

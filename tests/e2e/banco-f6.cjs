@@ -5,6 +5,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { tocarYAjustar } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'banco-f6');
@@ -38,10 +39,8 @@ async function correr(browser, nombre, opciones, tactil) {
   await page.goto(URL_MOTOR);
   await page.waitForFunction(() => window.__blocky, null, { timeout: 60000 });
   afirmar((await estado()).grafo.piezas.length === 2, 'el enlace abre el motor de 4 cilindros con su tanque');
-  await tocar('[data-herramienta="ajustar"]');
   const p = await page.evaluate(() => window.__blocky.enPantalla('motor'));
-  if (tactil) await page.touchscreen.tap(p.x, p.y);
-  else await page.mouse.click(p.x, p.y);
+  await tocarYAjustar(page, tactil, p); // F9: tocar la pieza la elige y «Ajustar» sale en su barra
   await page.waitForSelector('[data-prueba="tab-por-dentro"]:not([hidden])', { timeout: 5000 });
   await tocar('[data-prueba="tab-por-dentro"]');
   await page.waitForSelector('[data-seccion="por-dentro"]:not([hidden]) [data-detonacion="ninguna"]', { timeout: 5000 });

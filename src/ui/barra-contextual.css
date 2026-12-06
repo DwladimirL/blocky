@@ -40,6 +40,12 @@
 .bl-ctx-menu__fila-icono { width: 20px; text-align: center; font-size: 18px; }
 .bl-ctx-menu__fila-nombre { font-size: 14px; font-weight: 600; }
 .bl-ctx-menu__fila[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
+/* BL-T9-CIERRE (Gizmo.md G2): «Tamaño ×½ … ×2» y el paso de giro de lo unido y de varias, al pie del menú. */
+.bl-ctx-menu__grupo { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); }
+.bl-ctx-menu__rotulo { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.bl-ctx-menu__chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.bl-ctx-menu__chip { min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 14px; font-weight: 600; }
+.bl-ctx-menu__chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 
 .bl-ctx-nom {
   display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); padding: 0 0 0 var(--space-3);

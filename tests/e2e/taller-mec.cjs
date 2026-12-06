@@ -11,7 +11,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
-const { abrirHoja, cerrarHoja } = require('./f9-hojas.cjs');
+const { abrirHoja, abrirMas, cerrarHoja } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'taller-mec');
@@ -196,7 +196,10 @@ async function taller(kit, page, tactil, res) {
   afirmar(chicos.n >= 8 && chicos.malos.length === 0, `los ${chicos.n} controles del panel miden al menos ${chicos.min} px (${chicos.malos.join(', ') || 'ninguno chico'})`);
 
   // 3 · Grupo 1, modo «mantener», y ▲▼ antes de aplicar el activo.
+  // Ajustar v2 (BL-T9-CIERRE): los grupos 1–9 salen del botón «Tecla: — ▾».
+  await kit.tocar('[data-prueba="tecla-mecanismo"]');
   await kit.tocar('[data-prueba="grupo-1"]');
+  afirmar(/Tecla: 1/.test(await kit.texto('[data-prueba="tecla-mecanismo"]')), 'el botón dice «Tecla: 1» y el menú se cierra');
   e = await kit.estado();
   afirmar(delTipo(e, 'bisagra-motor')[0].actuador.grupo === 1, 'el grupo 1 queda guardado en la bisagra');
   await kit.tocar('[data-prueba="modo-mantener"]');
@@ -253,6 +256,7 @@ async function taller(kit, page, tactil, res) {
 
   // 5 · Anclar al banco: se escribe `anclaBanco` y el panel lo muestra marcado.
   afirmar(e.grafo.anclaBanco === undefined, 'el vehículo empieza sin ancla al banco');
+  await abrirMas(page, tactil); // Ajustar v2: el banco va en «Más» (BL-T9-CIERRE)
   await kit.tocar('[data-prueba="anclar-banco"]');
   e = await kit.estado();
   afirmar(e.grafo.anclaBanco === bisagra, '«Anclar al banco» escribe anclaBanco con la pieza elegida');
