@@ -62,7 +62,8 @@ export interface AccionesInterfaz {
   /** F9: una acción de la barra contextual o de su menú «Más», por su id. También sale como `EVENTO_ACCION_SELECCION`. */
   accionSeleccion?(id: IdAccionSeleccion): void;
   /** F9: el nombre nuevo de una pieza, escrito en la placa (vacío = el del catálogo). También sale como `EVENTO_RENOMBRAR_PIEZA`. */
-  renombrar?(pieza: Uid, nombre: string): void;
+  /** Devuelve false si el nombre no se guardó (repetido): la placa vuelve al nombre de antes. */
+  renombrar?(pieza: Uid, nombre: string): boolean | void;
   /** F9: el ✕ de la placa (soltar la selección). También sale como `EVENTO_SOLTAR_SELECCION`. */
   soltarSeleccion?(): void;
 }

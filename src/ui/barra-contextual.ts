@@ -209,7 +209,8 @@ export function datosDeBarra(
 /** Lo que la barra avisa, además de los eventos del documento. Todo opcional: sin funciones, solo eventos. */
 export interface OyentesBarra {
   accion?(id: IdAccionSeleccion): void;
-  renombrar?(pieza: Uid, nombre: string): void;
+  /** Devuelve false si el nombre no se guardó (repetido, con su aviso): la placa sigue con el nombre de antes. */
+  renombrar?(pieza: Uid, nombre: string): boolean | void;
   soltar?(): void;
 }
 
@@ -385,9 +386,11 @@ export class BarraContextual {
     const sel = this.datos.seleccion;
     const nuevo = campo ? limpiarNombre(campo.value) : '';
     if (guardar && sel.tipo === 'pieza' && nuevo !== this.datos.nombre) {
-      this.oyentes.renombrar?.(sel.pieza, nuevo);
-      this.emitir<DetalleRenombrarPieza>(EVENTO_RENOMBRAR_PIEZA, { pieza: sel.pieza, nombre: nuevo });
-      if (nuevo) this.datos = { ...this.datos, nombre: nuevo };
+      const guardado = this.oyentes.renombrar?.(sel.pieza, nuevo) !== false;
+      if (guardado) {
+        this.emitir<DetalleRenombrarPieza>(EVENTO_RENOMBRAR_PIEZA, { pieza: sel.pieza, nombre: nuevo });
+        if (nuevo) this.datos = { ...this.datos, nombre: nuevo };
+      }
     }
     this.placa.innerHTML = htmlPlaca(this.datos.nombre, this.datos.detalle, sel.tipo === 'pieza');
   }

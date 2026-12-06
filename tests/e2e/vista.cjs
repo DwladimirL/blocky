@@ -9,6 +9,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, cerrarHoja, tocarYAjustar } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'vista');
@@ -107,7 +108,6 @@ async function probarRueda(browser, nombre, opciones, tactil, datos) {
   const { ctx, page } = await abrir(browser, opciones, `${nombre}-rueda`);
   const kit = crearKit(page, `${nombre}-rueda`, tactil);
   await importar(page, kit, tactil, datos.carro, 'carro');
-  await kit.tocar('[data-prueba="herramienta-ajustar"]');
   // Una rueda que la cámara vea de verdad: la primera cuyo centro (o su cara exterior) da en ella con un rayo.
   const { uid, p } = await page.evaluate(() => {
     const b = window.__blocky;
@@ -121,7 +121,7 @@ async function probarRueda(browser, nombre, opciones, tactil, datos) {
     return { uid: null, p: null };
   });
   afirmar(uid !== null, `hay una rueda a la vista para tocar (${uid})`);
-  await kit.tocarEn(p);
+  await tocarYAjustar(page, tactil, p);
   await page.waitForSelector('.bl-rueda:not([hidden])', { timeout: 5000 });
   afirmar(true, 'al tocar la rueda se abre el panel de la rueda (.bl-rueda)');
   afirmar((await texto(page, '[data-prueba="panel-motor"] [data-campo="titulo"]')).startsWith('Rueda'), 'el título dice «Rueda · …»');

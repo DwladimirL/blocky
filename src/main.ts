@@ -139,7 +139,7 @@ async function arrancar(): Promise<void> {
     // F9 (cierre de la tanda 3): «◀ Taller» pasa por la acción abstracta `subirNivel` (como Esc); la barra contextual, la placa y su ✕ llegan al editor.
     pulsar: (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'),
     accionSeleccion: (id: IdAccionSeleccion) => void taller.aplicarAccion(id),
-    renombrar: (_pieza, nombre) => void taller.renombrarElegida(nombre),
+    renombrar: (_pieza, nombre) => taller.renombrarElegida(nombre).ok,
     soltarSeleccion: () => void taller.sel.elegir({ tipo: 'nada' }),
   });
 
@@ -741,6 +741,8 @@ async function arrancar(): Promise<void> {
       balanceCombustible: prueba?.balanceCombustible ?? null,
       fps: medidor.fps,
       candidata: taller.estadoCandidata,
+      /** F9 (cierre de la tanda 3b): lo elegido, la herramienta abierta y su pestaña. */
+      seleccion: { seleccion: taller.sel.seleccion, herramienta: taller.sel.herramienta, pestana: taller.sel.pestana },
       diagnostico,
       /** El estado de la lógica en el último paso (reglas, lecturas, mandos y modo), o `null` sin lógica o en el taller. */
       logica: prueba?.estadoLogica ?? null,

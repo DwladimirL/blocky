@@ -9,6 +9,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, cerrarHoja, elegirPieza } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'editor-logica');
@@ -76,6 +77,7 @@ async function abrir(browser, etiqueta, opciones, vehiculo, tactil) {
   await page.goto(BASE);
   await page.waitForFunction(() => window.__blocky, null, { timeout: 60000 });
   const kit = {
+    tactil,
     tocar: async (sel) => (tactil ? page.tap(sel) : page.click(sel)),
     estado: () => page.evaluate(() => window.__blocky.estado()),
     grafo: async () => (await page.evaluate(() => window.__blocky.estado())).grafo,
@@ -175,12 +177,13 @@ function estadoDeEjemplo(grafo, modo) {
 // ——— Recorrido a mano ———
 
 async function nombrarPieza(page, kit, uid, texto) {
-  if ((await page.getAttribute('[data-prueba="herramienta-ajustar"]', 'aria-pressed')) !== 'true') await kit.tocar('[data-prueba="herramienta-ajustar"]');
-  const p = await kit.enPantalla(uid);
-  await kit.tocarEn(p);
-  await page.waitForSelector('[data-prueba="renombrar-pieza"]:not([hidden])', { timeout: 5000 });
-  await kit.tocar('[data-prueba="renombrar-pieza"]');
-  await page.fill('[data-prueba="nombre-campo"]', texto);
+  // F9: el nombre se cambia en la placa de la barra contextual (toca el nombre ✎), no en «Ajustar»; Intro guarda.
+  await cerrarHoja(page, kit.tactil);
+  await elegirPieza(page, kit.tactil, uid);
+  await kit.tocar('[data-prueba="ctx-nombre"]');
+  await page.fill('[data-prueba="ctx-nombre-campo"]', texto);
+  await page.press('[data-prueba="ctx-nombre-campo"]', 'Enter');
+  await esperar(200);
 }
 
 async function recorridoAMano(browser, nombre, opciones, tactil, datos) {
@@ -191,19 +194,19 @@ async function recorridoAMano(browser, nombre, opciones, tactil, datos) {
   // 1. Nombres de pieza (laptop): vacío y repetido se rechazan con su motivo.
   if (!tactil) {
     await nombrarPieza(page, kit, 'a1', 'aleta');
-    await kit.tocar('[data-prueba="nombre-listo"]');
-    await esperar(150);
     afirmar((await kit.grafo()).piezas.find((p) => p.uid === 'a1').nombre === 'aleta', 'la bisagra a1 se llama «aleta»');
     await nombrarPieza(page, kit, 'f1', 'aleta');
-    const dup = await page.textContent('[data-prueba="nombre-error"]');
+    const dup = await page.evaluate(() => [...document.querySelectorAll('.bl-aviso')].map((e) => e.textContent).join(' · '));
     afirmar(/Ya hay una pieza llamada «aleta»/.test(dup ?? ''), `un nombre repetido se rechaza con su motivo («${dup}»)`);
-    afirmar(await page.isDisabled('[data-prueba="nombre-listo"]'), 'con el nombre repetido «Listo» no deja guardar');
-    await page.fill('[data-prueba="nombre-campo"]', '');
-    afirmar(await page.isDisabled('[data-prueba="nombre-listo"]'), 'con el nombre vacío «Listo» no deja guardar');
+    afirmar(!(await kit.grafo()).piezas.find((p) => p.uid === 'f1').nombre, 'con el nombre repetido la aleta f1 no cambia de nombre');
+    afirmar(!/aleta/.test((await page.textContent('[data-prueba="ctx-nombre"]')) ?? ''), 'y la placa sigue con su nombre de antes');
     await captura(page, nombre, '01-nombre-repetido');
     res.nombreRepetido = dup;
-    await kit.tocar('[data-prueba="renombrar-pieza"]'); // cierra el campo
-    await kit.tocar('[data-prueba="herramienta-ajustar"]'); // suelta la herramienta
+    // F9 (BL-T9-EDITOR): el nombre vacío ya no se rechaza, vuelve al nombre del catálogo.
+    await nombrarPieza(page, kit, 'f1', 'ala');
+    await nombrarPieza(page, kit, 'f1', '');
+    afirmar(!(await kit.grafo()).piezas.find((p) => p.uid === 'f1').nombre, 'con el nombre vacío la pieza vuelve al nombre del catálogo');
+    await cerrarHoja(page, false); // suelta lo elegido
   }
 
   // 2. Abrir el editor: vacío, con la frase que explica una regla.
@@ -359,14 +362,8 @@ async function avisosDelActuador(browser, nombre, opciones, tactil, datos) {
     ['pesada', 'a1', /Falta fuerza: necesitas ≈ [\d\s.,]+ N·m, tienes 200 N·m\. Se queda donde llega/, 'E3'],
   ]) {
     const { ctx, page, kit } = await abrir(browser, `${nombre}-${clave}`, opciones, datos.vehiculos[clave], tactil);
-    await kit.tocar('[data-prueba="herramienta-ajustar"]');
-    // Otra pieza puede tapar el centro de la bisagra (el bloque de acero): se prueba alrededor hasta que el panel diga «Bisagra».
-    const c0 = await kit.enPantalla(uid);
-    for (const [dx, dy] of [[0, 0], [0, 30], [0, -30], [30, 0], [-30, 0], [30, 30], [-30, 30], [0, 60], [60, 0], [-60, 0], [0, 90]]) {
-      await kit.tocarEn({ x: c0.x + dx, y: c0.y + dy });
-      await esperar(120);
-      if (/Bisagra/.test((await page.textContent('[data-prueba="panel-motor"] [data-campo="titulo"]')) ?? '')) break;
-    }
+    // F9: se elige la bisagra en un punto que el rayo toca (sin el «!» del diagnóstico ni un asa encima) y se abre «Ajustar» de la barra.
+    await abrirHoja(page, tactil, 'ajustar', uid);
     await page.waitForSelector('[data-prueba="aviso-actuador"]:not([hidden])', { timeout: 5000 }).catch(async (e) => {
       await captura(page, `${nombre}-${clave}`, 'sin-aviso');
       throw e;

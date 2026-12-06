@@ -10,6 +10,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { abrirHoja, cerrarHoja } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'panel');
@@ -143,8 +144,7 @@ async function taller(kit, page, tactil, res) {
   const masa0 = e.hoja.masa.valor;
 
   // 3 · La herramienta «Ajustar»: elegir el motor abre el panel con sus cilindros.
-  await kit.tocar('[data-prueba="herramienta-ajustar"]');
-  await kit.tocarEn(await kit.enPantalla(uid));
+  await abrirHoja(page, tactil, 'ajustar', uid);
   afirmar(await page.locator('[data-prueba="panel-motor"]').isVisible(), 'el panel del motor se abre al elegir el motor');
   const n0 = await kit.texto('[data-prueba="n-cilindros"]');
   afirmar(/^4 de /.test(n0), `el motor base trae 4 cilindros («${n0}»)`);
