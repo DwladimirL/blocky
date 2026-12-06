@@ -116,8 +116,13 @@ function cerrar(grafo: GrafoVehiculo, def: BuscarDef, g: GrafoVehiculo, grupo: S
     if (chocaConAlguna(g, def, p, grupo)) return { ok: false, grafo: g, motivo: `${titulo}: choca con otra pieza`, avisos: [], piezas };
   }
   const externasAntes = grafo.uniones.filter((u) => grupo.has(u.a.pieza) !== grupo.has(u.b.pieza)).length;
+  // Cierre de la tanda 5 de F10: una unión que gira o desliza hacia afuera (la bisagra de una rueda, una corredera, una rótula) no sale del contacto de caras:
+  // si su punto sigue sobre la otra pieza, se conserva con su extremo de afuera en un punto libre (D-90). Antes se perdía y la rueda quedaba suelta.
+  const moviles = unionesMovilesQueSiguen(grafo, g, def, grupo);
   g.uniones = g.uniones.filter((u) => grupo.has(u.a.pieza) === grupo.has(u.b.pieza));
-  const nuevas = unionesPorContacto(g, def, grupo);
+  const par = (u: Union) => [u.a.pieza, u.b.pieza].sort().join('|');
+  const paresMoviles = new Set(moviles.map(par));
+  const nuevas = [...moviles, ...unionesPorContacto(g, def, grupo).filter((u) => !paresMoviles.has(par(u)))];
   g.uniones.push(...nuevas);
   // El banco y los controles siguen igual; la lógica cita piezas por uid y no cambia.
   const avisos: string[] = [];
@@ -125,6 +130,78 @@ function cerrar(grafo: GrafoVehiculo, def: BuscarDef, g: GrafoVehiculo, grupo: S
   if (quedanFuera && nuevas.length === 0) avisos.push('El grupo quedó suelto: no se apoya en ninguna cara del resto. Al probar, cae por su cuenta; muévelo hasta que toque.');
   else if (externasAntes && nuevas.length !== externasAntes) avisos.push(`Uniones con el resto: ${externasAntes} antes, ${nuevas.length} ahora (por las caras que se tocan).`);
   return { ok: true, grafo: g, avisos, piezas };
+}
+
+/** Cuánto puede separarse de la otra pieza el punto de una unión que gira o desliza y seguir unido, en m. */
+export const TOLERANCIA_UNION_MOVIL_M = 0.03;
+
+/** Distancia de un punto a una caja orientada (0 si está dentro o en su borde), en m. */
+function distanciaACaja(c: ReturnType<typeof cajaOrientada>, q: Vector3): number {
+  const d = q.clone().sub(c.centro);
+  let s = 0;
+  for (let i = 0; i < 3; i++) {
+    const x = Math.abs(d.dot(c.ejes[i]!)) - c.mitad[i]!;
+    if (x > 0) s += x * x;
+  }
+  return Math.sqrt(s);
+}
+
+/**
+ * Las uniones que giran o deslizan (bisagra, corredera, rótula; no los acoples ni las fijas, que vuelven por contacto) entre el grupo movido y el resto que
+ * siguen valiendo después de mover o girar el grupo: su punto, llevado con la pieza del grupo, queda sobre la otra pieza (`TOLERANCIA_UNION_MOVIL_M`).
+ * El extremo de afuera pasa a un punto libre (D-90) con `ancla` en el punto nuevo, salvo que caiga justo en su punto del catálogo. Pura.
+ */
+export function unionesMovilesQueSiguen(antes: GrafoVehiculo, despues: GrafoVehiculo, def: BuscarDef, grupo: ReadonlySet<Uid>): Union[] {
+  const r: Union[] = [];
+  for (const u of antes.uniones) {
+    if (u.tipo === 'fija' || (u.tipo !== 'bisagra' && u.tipo !== 'corredera' && u.tipo !== 'rotula')) continue;
+    const aDentro = grupo.has(u.a.pieza);
+    if (aDentro === grupo.has(u.b.pieza)) continue;
+    const dentro = aDentro ? u.a : u.b;
+    const fuera = aDentro ? u.b : u.a;
+    const p0 = antes.piezas.find((x) => x.uid === dentro.pieza);
+    const p1 = despues.piezas.find((x) => x.uid === dentro.pieza);
+    const pf = despues.piezas.find((x) => x.uid === fuera.pieza);
+    const d = p0 && def(p0.tipo);
+    const df = pf && def(pf.tipo);
+    if (!p0 || !p1 || !pf || !d || !df) continue;
+    const antesPunto = dentro.punto === PUNTO_LIBRE ? (u.ancla ? new Vector3(...u.ancla) : null) : (puntosEnVehiculo(d, p0).find((x) => x.id === dentro.punto)?.posicion ?? null);
+    if (!antesPunto) continue;
+    // El punto llevado con la pieza: al marco de la pieza de antes y de vuelta con la pose de ahora.
+    const q0 = cuaternionDe(p0.rotacion);
+    const q1 = cuaternionDe(p1.rotacion);
+    const giro = q1.clone().multiply(q0.clone().invert());
+    const ahora = antesPunto.clone().sub(new Vector3(...p0.posicion)).applyQuaternion(giro).add(new Vector3(...p1.posicion));
+    const nueva: Union = structuredClone(u);
+    const exFuera = aDentro ? nueva.b : nueva.a;
+    let suyo: ReturnType<typeof puntosEnVehiculo>[number] | null | undefined = null;
+    if (distanciaACaja(cajaOrientada(df, pf), ahora) <= TOLERANCIA_UNION_MOVIL_M) {
+      suyo = fuera.punto === PUNTO_LIBRE ? null : puntosEnVehiculo(df, pf).find((x) => x.id === fuera.punto);
+    } else {
+      // Ya no está sobre su pieza: se pasa a la pieza de afuera sobre la que quedó (una rueda corrida a lo largo de un chasis de varios bloques).
+      const otra = despues.piezas.find((x) => !grupo.has(x.uid) && x.uid !== pf.uid && def(x.tipo) && distanciaACaja(cajaOrientada(def(x.tipo)!, x), ahora) <= TOLERANCIA_UNION_MOVIL_M);
+      if (!otra) continue;
+      exFuera.pieza = otra.uid;
+      const pd = dentro.punto === PUNTO_LIBRE ? null : puntosEnVehiculo(d, p1).find((x) => x.id === dentro.punto);
+      exFuera.punto = PUNTO_LIBRE;
+      if (pd) exFuera.normal = v3(pd.normal.clone().negate()).map(redondear) as Vec3;
+      else delete exFuera.normal;
+    }
+    const ancla = v3(ahora).map(redondear) as Vec3;
+    if (suyo && suyo.posicion.distanceTo(ahora) < 1e-3) {
+      if (nueva.ancla) nueva.ancla = ancla;
+    } else {
+      if (exFuera.pieza === fuera.pieza) {
+        const normal = suyo ? v3(suyo.normal) : (fuera.normal ?? null);
+        exFuera.punto = PUNTO_LIBRE;
+        if (normal) exFuera.normal = normal.map(redondear) as Vec3;
+      }
+      nueva.ancla = ancla;
+    }
+    if (nueva.eje) nueva.eje = v3(new Vector3(...nueva.eje).applyQuaternion(giro)).map(redondear) as Vec3;
+    r.push(nueva);
+  }
+  return r;
 }
 
 /** Mueve las piezas (y sus grupos soldados) `delta` m en el marco del vehículo. */

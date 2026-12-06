@@ -113,6 +113,9 @@ for (const t of TECLAS_VIA.modoVia) {
 
 // F10 (BL-T10-TECNICO, `TECLAS_F10`): M es el espejo en vivo en el taller (en la prueba sigue siendo «modo siguiente» de la lógica).
 TALLER.KeyM = { boton: 'espejo' };
+// F10 (cierre de la tanda 5, `TECLAS_F10.sinGrilla`): Alt mantenido al colocar vuelve a la grilla mientras se mantiene (BL-P8). El nombre `sinGrilla`
+// del contrato dice lo contrario: se conserva, pero significa «grilla mientras se mantiene» (anotado para el mapa).
+for (const t of TECLAS_F10.sinGrilla) TALLER[t] = { boton: 'sinGrilla' };
 
 /**
  * Con Ctrl (o Cmd) en el taller: copiar, pegar y duplicar la pieza (BL-VR-4), además de deshacer y rehacer. F10 (BL-T10-TECNICO, `TECLAS_F10`): Ctrl + A elige todo
@@ -221,7 +224,8 @@ export class EstadoEntrada {
         this.fuente = 'teclado';
         return true;
       }
-      const b = TALLER_CTRL[codigo];
+      // F10 (`TECLAS_F10.duplicarVolteado`): Ctrl + Mayús + D duplica volteado; Ctrl + D sigue siendo duplicar.
+      const b = mod.shift && codigo === 'KeyD' ? 'duplicarVolteado' : TALLER_CTRL[codigo];
       if (b) {
         this.botonesUnaVez.add(b);
         this.fuente = 'teclado';

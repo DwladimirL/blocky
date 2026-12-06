@@ -234,8 +234,15 @@ export function pestanasConectar(defs: readonly (DefinicionPieza | undefined)[])
 
 // — Acciones de la barra contextual —
 
-/** Las acciones de la barra contextual y del menú «Más» (`Seleccion.md` S2–S8). El id es estable: la barra lo pone en `data-accion` y el editor lo aplica por él. */
-export type IdAccionSeleccion =
+/**
+ * Las acciones de la barra contextual y del menú «Más» (`Seleccion.md` S2–S8). El id es estable: la barra lo pone en `data-accion` y el editor lo aplica por él.
+ * Cierre de la tanda 5 de F10 (lo pedido por BL-T10-CONTRATOS): incluye las de F10 (`IdAccionF10`), así que es lo mismo que `IdAccionTaller`. Las de F9 solas
+ * son `IdAccionF9`.
+ */
+export type IdAccionSeleccion = IdAccionF9 | IdAccionF10;
+
+/** Las acciones de F9 (sin las de F10). */
+export type IdAccionF9 =
   | 'ajustar'
   | 'modelar'
   | 'conectar'

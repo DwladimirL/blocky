@@ -132,3 +132,63 @@ body[data-clase="CH"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility:
 /* — Columna de vista (F9): «Encuadrar» con su nombre (los estilos de la columna siguen en camara-taller.css). — */
 .bl-camara-taller__encuadrar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 var(--space-1); }
 .bl-camara-taller__nombre { font-size: 11px; line-height: 12px; font-weight: 600; }
+
+/* F10 (cierre de la tanda 5): «Modo técnico» como interruptor dentro de «Más» (`ModoTecnico.md` T1). */
+.bl-ctx-menu__interruptor {
+  padding: var(--space-1) var(--space-2);
+}
+.bl-ctx-menu__interruptor .bl-interruptor {
+  width: 100%;
+  min-height: var(--touch-min);
+}
+
+/* F10 (`Simetria.md` SM2): la placa del modo espejo, arriba al centro, con su ✕. */
+.bl-placa-modo {
+  position: fixed;
+  top: calc(var(--space-2) + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 2px solid var(--accent);
+  font-weight: 600;
+}
+.bl-placa-modo[hidden] {
+  display: none;
+}
+.bl-placa-modo button {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
+
+/* F10 (`EncajeSuperficie.md` ES1/ES2): el selector «Superficie | Grilla» de la hoja de colocar. */
+.bl-colocar__selector {
+  display: flex;
+  gap: var(--space-1);
+  margin: var(--space-1) 0;
+}
+.bl-colocar__encaje {
+  flex: 1;
+  min-height: var(--touch-min);
+}
+
+/* `Simetria.md` SM1/SM2: «⇋ Espejo» relleno `accent` si está encendido; «Volteado» apagado con borde discontinuo. */
+.bl-ctx [data-accion='espejo'][aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.bl-ctx [data-accion='volteado'][aria-disabled='true'] {
+  border-style: dashed;
+  color: var(--ink-muted);
+}
+
+/* La barra importa el interruptor del modo técnico, así su hoja de estilo carga antes que la de los botones: la tecla del teclado numérico conserva su alto. */
+.bl-tecnico .bl-tecnum__tecla {
+  min-height: var(--tecla-num);
+}
