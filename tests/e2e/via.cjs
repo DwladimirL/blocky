@@ -187,9 +187,9 @@ async function laptop(browser) {
   await page.keyboard.press('KeyV');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'via', null, { timeout: 5000 });
   afirmar(true, 'V desde la prueba vuelve al modo «Vía»');
-  await page.click('[data-prueba="via-volver"]');
+  await page.click('[data-prueba="subir-nivel"]');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'taller');
-  afirmar(await page.isVisible('[data-prueba="probar"]') && (await page.$('body[data-modo]')) === null, '◀ vuelve al taller con su barra de siempre');
+  afirmar(await page.isVisible('[data-prueba="probar"]') && (await page.$('body[data-modo]')) === null, '«◀ Taller» vuelve al taller con su barra de siempre');
   const tri = await page.evaluate(() => window.__blocky.via.triangulos());
   afirmar(tri > 0, `la vía sigue dibujada en el taller y en la prueba (${tri} triángulos)`);
   await ctx.close();

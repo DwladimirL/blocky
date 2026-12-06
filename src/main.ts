@@ -4,11 +4,11 @@ import { Bucle } from './bucle';
 import { cargarCatalogo } from './catalogo';
 import type { PerfilEntrada } from './contratos/entrada';
 import { registrarDesafios } from './desafios';
-import { Taller, type Herramienta } from './editor/taller';
+import { Taller } from './editor/taller';
 import { esMotorCilindros } from './energia/combustible';
 import { consumidoresConFuente, esConsumidor } from './energia/red';
 import { diagnosticarPrueba, diagnosticarTaller, reiniciarDiagnosticoDePrueba, type DiagnosticoCalculado } from './diagnostico/diagnostico';
-import { conectarTeclado, EstadoEntrada } from './entrada/entrada';
+import { conectarGestoGizmo, conectarTeclado, EstadoEntrada, GestoGizmo, type EventoGestoGizmo } from './entrada/entrada';
 import { crearControlesTactiles } from './entrada/controles-tactiles';
 import { iniciarRapier } from './fisica/simulacion';
 import { puedeManejarse, tipoVehiculoDe, usaJoystick } from './manejo/ordenes';
@@ -24,6 +24,9 @@ import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
+import { EVENTO_CERRAR_HOJA, EVENTO_PESTANA_HOJA, type DatosBarra, type DetalleCerrarHoja, type DetallePestanaHoja } from './ui/barra-contextual';
+import { asaPorId, piezasDe, type IdAccionSeleccion } from './contratos/seleccion';
+import { masaDePiezasKg } from './ensambles/guardar';
 import { PanelBanco } from './ui/panel-banco';
 import { estadoPanelBanco } from './ui/estado-banco';
 import { ID_EJEMPLO_MOTOR_BANCO, motorEnBanco, recortarMecanicaDeGrafo } from './editor/motor';
@@ -118,14 +121,14 @@ async function arrancar(): Promise<void> {
   let capas: CapasUI | null = null;
   let elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void = () => {};
   ui = new Interfaz(raiz, catalogo.datos.piezas, {
-    elegir: (h: Herramienta) => taller.elegir(h),
+    tomarPieza: (id) => taller.tomarPieza(id),
     probar: () => entrarPrueba(),
     volver: () => volverAlTaller(),
     reiniciar: () => entrada.pulsarUnaVez('reiniciar'),
     deshacer: () => modelo.deshacer(),
     rehacer: () => modelo.rehacer(),
     confirmarVistaPrevia: () => taller.aplicar('toque'),
-    cancelarVistaPrevia: () => taller.elegir(taller.herramienta),
+    cancelarVistaPrevia: () => taller.cancelarVistaPrevia(),
     // Planos abre en su pestaña «Planos»; «Biblioteca ›» de la paleta la abre en «Ensambles».
     abrirPlanos: () => void abrirPlanos().then(() => elegirPestanaPlanos('planos')),
     guardarPlano: (nombre) => void guardarPlano(nombre),
@@ -133,6 +136,11 @@ async function arrancar(): Promise<void> {
     exportarPlano: (id) => void exportarPlano(id),
     importarArchivo: (f) => void importar(f),
     borrarPlano: (id) => void borrarPlano(id),
+    // F9 (cierre de la tanda 3): «◀ Taller» pasa por la acción abstracta `subirNivel` (como Esc); la barra contextual, la placa y su ✕ llegan al editor.
+    pulsar: (b) => entrada.pulsarUnaVez(b, esTactil() ? 'toque' : 'raton'),
+    accionSeleccion: (id: IdAccionSeleccion) => void taller.aplicarAccion(id),
+    renombrar: (_pieza, nombre) => void taller.renombrarElegida(nombre),
+    soltarSeleccion: () => void taller.sel.elegir({ tipo: 'nada' }),
   });
 
   // — editor-construccion —
@@ -154,7 +162,7 @@ async function arrancar(): Promise<void> {
     },
     alVistaPrevia: (v) => ui.mostrarVistaPrevia(v),
     alAviso: (t) => ui.aviso(t),
-    alCambiarHerramienta: (h) => ui.marcarHerramienta(h),
+    alCambiarPiezaEnMano: (p) => ui.marcarHerramienta(p),
     alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
   });
   taller.refrescar();
@@ -210,11 +218,86 @@ async function arrancar(): Promise<void> {
       fluidezBaja: medidor.fluidezBaja(),
     }),
     soltar: () => entrada.soltarTodo(),
-    puedeTocarPieza: () => !!prueba || taller.herramienta === null,
+    puedeTocarPieza: () => !!prueba || !taller.hayHojaAbierta,
     esTactil,
     avisar: (t) => ui.aviso(t, 'mal'),
   });
   capas.ponerProveedor({ esfuerzo: calcularEsfuerzo, aire: calcularAire, flujo: calcularFlujo });
+
+  // — F9 (cierre de la tanda 3): el taller unificado. La selección única vive en el editor (`taller.sel`); la barra contextual y su placa la leen,
+  // el gizmo se dibuja en la escena con el `EstadoGizmo` del editor y su gesto pasa por la entrada (`GestoGizmo`). Esc y «◀ Taller» son `subirNivel`.
+  taller.ponerProyeccionEjes(() => {
+    const e = taller.estadoGizmo();
+    return escena.ejesEnPantalla(e?.pivote.posicion ?? [0, 0, 0], e?.pivote.orientacionGrados ?? [0, 0, 0]);
+  });
+  const formatoKg = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
+  /** La línea de detalle de la placa: la masa de lo elegido, con su unidad. */
+  function detalleSeleccion(): string {
+    const uids = new Set(piezasDe(taller.sel.seleccion));
+    if (uids.size === 0) return '';
+    return `${formatoKg.format(masaDePiezasKg(modelo.grafo.piezas.filter((p) => uids.has(p.uid)), def))} kg`;
+  }
+  /** Dónde flota la barra: el centro del gizmo dibujado y su radio (px); null hasta que el gizmo se dibuje (la barra va al pie de la zona libre). */
+  function anclaBarra(): DatosBarra['ancla'] {
+    const d = escena.gizmoDibujado;
+    return d ? { x: d.centro.x, y: d.centro.y, radioPx: d.radioPx } : null;
+  }
+  let firmaAncla = '';
+  /** Cambió lo elegido, el grafo o la herramienta abierta: la barra, la placa y la entrada (flechas de lo elegido o de la cámara) se ponen al día. */
+  function pintarSeleccion(): void {
+    const s = taller.sel.seleccion;
+    const hay = s.tipo !== 'nada';
+    entrada.fijarHaySeleccion(hay && !prueba && !modoViaAbierto());
+    camaraUI.fijarHaySeleccion(hay);
+    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra() } : null);
+    firmaAncla = '';
+  }
+  taller.sel.escuchar(pintarSeleccion);
+  modelo.alCambiar(() => pintarSeleccion());
+  /** Cada cuadro del taller: el gizmo que pide el editor y, si se movió (cámara o arrastre), la barra junto a él. */
+  function cuadroGizmo(): void {
+    const enTaller = !prueba && !modoViaAbierto();
+    escena.mostrarGizmo(enTaller ? taller.estadoGizmo() : null);
+  }
+  function seguirGizmo(): void {
+    if (prueba || modoViaAbierto() || taller.sel.seleccion.tipo === 'nada') return;
+    const a = anclaBarra();
+    const firma = a ? `${Math.round(a.x)},${Math.round(a.y)},${Math.round(a.radioPx)}` : '';
+    if (firma === firmaAncla) return;
+    firmaAncla = firma;
+    ui.colocarBarra(a);
+  }
+  const gestoGizmo = new GestoGizmo(
+    (x, y) => escena.asaBajo(x, y),
+    (ev: EventoGestoGizmo) => {
+      switch (ev.tipo) {
+        case 'empezar':
+          if (!taller.empezarArrastreGizmo(ev.asa)) queueMicrotask(() => gestoGizmo.cancelar('puntero'));
+          return;
+        case 'mover':
+        case 'soltar': {
+          const centro = escena.gizmoDibujado?.centro;
+          const anillo = asaPorId(ev.asa).modo === 'girar' && centro ? { desde: [ev.x - ev.dx, ev.y - ev.dy] as [number, number], pivote: [centro.x, centro.y] as [number, number] } : undefined;
+          taller.arrastrarGizmo(ev.dx, ev.dy, anillo);
+          if (ev.tipo === 'soltar') taller.soltarGizmo();
+          return;
+        }
+        // Un toque corto sobre un asa no transforma nada; cancelar (dedo fuera, foco perdido, Esc) deja todo donde estaba.
+        case 'toque':
+        case 'cancelar':
+          taller.cancelarGizmo();
+          return;
+      }
+    },
+  );
+  conectarGestoGizmo(gestoGizmo, escena.lienzo, window);
+  // Las pestañas y el ✕ de las hojas de Modelar, Conectar y Ajustar (cabecera común de BL-P7).
+  document.addEventListener(EVENTO_PESTANA_HOJA, (e) => void taller.elegirPestana((e as CustomEvent<DetallePestanaHoja>).detail.pestana));
+  document.addEventListener(EVENTO_CERRAR_HOJA, (e) => {
+    const h = (e as CustomEvent<DetalleCerrarHoja>).detail.herramienta;
+    if (h === 'boceto') taller.tomarPieza(null);
+    else if (taller.sel.herramienta === h) taller.sel.cerrarHerramienta();
+  });
 
   // — rieles — (F8, BL-T8-EDITOR-VIA): el modo «Vía», herramienta del mundo sobre el taller (no es un `ModoJuego`). La vía se guarda con el escenario
   // en su propia base IndexedDB (`blocky-vias`, aparte de los planos) y va a la prueba por `EscenarioMundo.via`. `?via=ovalo` abre el óvalo del contrato.
@@ -334,14 +417,20 @@ async function arrancar(): Promise<void> {
     return inicio ? convoyEnFila(prep, inicio, filas) : null;
   }
 
+  function modoViaAbierto(): boolean {
+    return modoVia.abierto;
+  }
+
   function entrarVia(): void {
     if (modoVia.abierto) return;
     if (prueba) volverAlTaller();
-    taller.elegir(null);
+    taller.soltarTodo();
     taller.activar(false);
     entrada.fijarModoVia(true);
     camaraUI.mostrar(true);
     modoVia.abrir();
+    ui.mostrarSubirNivel(true);
+    pintarSeleccion();
     refrescarStatsTren();
   }
 
@@ -349,12 +438,14 @@ async function arrancar(): Promise<void> {
     if (!modoVia.abierto) return;
     pantallaConvoy.esconderHoja();
     modoVia.cerrar();
+    ui.mostrarSubirNivel(false);
     entrada.fijarModoVia(false);
     taller.activar(true);
     taller.refrescar();
     ui.fijarModo('taller');
     modoViaUI.fijarModoJuego('taller');
     escena.centrarOrbita(modelo.grafo, def);
+    pintarSeleccion();
   }
 
   function probarEnVia(): void {
@@ -476,6 +567,7 @@ async function arrancar(): Promise<void> {
     // F6 (`BancoMotor.md`, Controles): un motor anclado solo tampoco tiene joystick ni freno: el gas va en la barra «Acelerador» y el freno es el del dinamómetro.
     const soloMotor = !!prueba.banco && !g.piezas.some((p) => ['rueda', 'rueda-tren', 'propulsor'].includes(def(p.tipo)?.categoria ?? ''));
     tactil.mostrar(esTactil(), { sinMarcha: !!escenario.banco && (!usaJoystick(g, def) || soloMotor) });
+    pintarSeleccion();
     lienzo.focus();
   }
 
@@ -503,6 +595,7 @@ async function arrancar(): Promise<void> {
     taller.activar(true);
     taller.refrescar();
     mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def)));
+    pintarSeleccion();
   }
 
   async function abrirPlanos(): Promise<void> {
@@ -569,6 +662,12 @@ async function arrancar(): Promise<void> {
       aceleradorBanco = a.ejes.aceleradorBanco;
       // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
       if (prueba && pruebaGrafo && a.pulsados.reiniciar) reiniciarDiagnosticoDePrueba(pruebaGrafo);
+      // F9: Esc o «◀ Taller» (`subirNivel`) corta el arrastre del gizmo y sale del modo Vía o de la prueba; en el taller lo baja un nivel el editor.
+      if (a.pulsados.subirNivel) {
+        if (gestoGizmo.asaActiva) gestoGizmo.cancelar('subirNivel');
+        if (modoVia.abierto) return salirVia();
+        if (prueba) return volverAlTaller();
+      }
       // F8: V (o el botón Vía) abre o cierra el modo «Vía», también desde la prueba.
       if (a.pulsados.modoVia) {
         if (modoVia.abierto) salirVia();
@@ -591,7 +690,9 @@ async function arrancar(): Promise<void> {
       if (prueba && dibujoEnganches) dibujoEnganches.actualizar(prueba.sim.puntosEnganches());
       capas?.actualizar(ahora);
       modoVia.cuadro();
+      cuadroGizmo();
       escena.dibujar();
+      seguirGizmo();
       if (prueba && ahora - ultimoHud > 100) {
         ultimoHud = ahora;
         ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);

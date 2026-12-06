@@ -3,7 +3,7 @@
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { ResumenPlano } from '../contratos/planos';
 import type { Cifra, HojaStats } from '../contratos/stats';
-import type { Herramienta, VistaPrevia } from '../editor/taller';
+import type { PiezaEnMano, VistaPrevia } from '../editor/taller';
 import { htmlCifra, htmlMotivoComun, motivosComunes } from './cifras';
 import { clavesDelPanel } from './claves-panel';
 import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano';
@@ -39,7 +39,8 @@ export function claveDeAviso(texto: string): string {
 }
 
 export interface AccionesInterfaz {
-  elegir(h: Herramienta): void;
+  /** La paleta toma una pieza para colocar (`boceto` abre la hoja de Boceto) o la suelta (null). */
+  tomarPieza(id: string | null): void;
   probar(): void;
   volver(): void;
   reiniciar(): void;
@@ -283,8 +284,7 @@ export class Interfaz {
       return;
     }
     const pieza = t.dataset.pieza;
-    if (pieza === ID_PIEZA_BOCETO) return this.alternar({ tipo: 'boceto' }, t);
-    if (pieza) return this.alternar({ tipo: 'pieza', id: pieza }, t);
+    if (pieza) return this.alternar(pieza, t);
     switch (t.dataset.accion) {
       case 'subirNivel':
         return this.subirNivel();
@@ -330,16 +330,16 @@ export class Interfaz {
     }
   }
 
-  private alternar(h: NonNullable<Herramienta>, boton: HTMLElement): void {
+  private alternar(pieza: string, boton: HTMLElement): void {
     const activa = boton.classList.contains('bl-herramienta--activa');
-    this.acciones.elegir(activa ? null : h);
+    this.acciones.tomarPieza(activa ? null : pieza);
   }
 
-  marcarHerramienta(h: Herramienta): void {
+  marcarHerramienta(h: PiezaEnMano): void {
     // El CSS del teléfono vertical junta la vista previa y el panel de colocar en una sola hoja cuando se está colocando una pieza.
-    this.raiz.dataset.herramienta = h?.tipo ?? '';
+    this.raiz.dataset.herramienta = h === null ? '' : h.id === ID_PIEZA_BOCETO ? 'boceto' : 'pieza';
     for (const b of this.paleta.querySelectorAll<HTMLElement>('.bl-herramienta')) {
-      const activa = h !== null && ((h.tipo === 'pieza' && b.dataset.pieza === h.id) || (h.tipo === 'boceto' && b.dataset.pieza === ID_PIEZA_BOCETO));
+      const activa = h !== null && b.dataset.pieza === h.id;
       b.classList.toggle('bl-herramienta--activa', activa);
       b.setAttribute('aria-pressed', String(activa));
     }

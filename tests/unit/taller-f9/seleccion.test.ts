@@ -1,7 +1,6 @@
 // F9 · BL-T9-EDITOR: la selección única del taller (`src/editor/seleccion.ts`): se valida tras cada cambio del grafo, «Elegir más», lo unido, Esc por niveles,
 // tres herramientas con sus pestañas y el punto que vive solo en la selección.
 import { describe, expect, it } from 'vitest';
-import type { Herramienta } from '../../../src/editor/taller';
 import { herramientaViejaDe } from '../../../src/editor/taller';
 import { seleccionDePiezas, seTocan } from '../../../src/editor/seleccion';
 import { def, fila, poner, taller } from './ayuda';
@@ -115,9 +114,7 @@ describe('taller F9 · selección única', () => {
     expect(f.sel.acciones()[0]!.id).toBe('unir');
   });
 
-  it('`Herramienta` sigue exportado hasta el cierre y cada herramienta nueva abre la hoja de antes', () => {
-    const h: Herramienta = { tipo: 'forma' };
-    expect(h.tipo).toBe('forma');
+  it('cada herramienta nueva abre la hoja de antes (`Herramienta` ya no se exporta desde el cierre de la tanda 3)', () => {
     expect(herramientaViejaDe('modelar', 'forma')).toBe('forma');
     expect(herramientaViejaDe('modelar', 'puntos')).toBe('esculpir');
     expect(herramientaViejaDe('modelar', 'huecos')).toBe('esculpir');

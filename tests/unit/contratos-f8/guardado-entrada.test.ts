@@ -72,9 +72,12 @@ describe('la vía se guarda aparte de los planos', () => {
 describe('entrada: botones del modo «Vía»', () => {
   const nuevos = ['viaColocarTramo', 'viaGirar', 'viaQuitar', 'viaCambiarForma', 'viaAnadirPunto', 'modoVia'];
 
-  it('van al final de BOTONES, después de los de F7, sin mover ninguno de antes', () => {
-    expect(BOTONES.slice(-6)).toEqual(nuevos);
-    expect(BOTONES[BOTONES.length - 7]).toBe('vientoBajar');
+  it('van juntos después de los de F7, sin mover ninguno de antes', () => {
+    // F9 (BL-T9-CONTRATOS) suma botones del taller después de `modoSiguiente`: la vía ya no es lo último, se busca por su primer botón.
+    const i = BOTONES.indexOf('viaColocarTramo');
+    expect(i).toBeGreaterThan(0);
+    expect(BOTONES.slice(i, i + nuevos.length)).toEqual(nuevos);
+    expect(BOTONES[i - 1]).toBe('vientoBajar');
     expect(Object.keys(botonesSueltos())).toHaveLength(BOTONES.length);
   });
 
