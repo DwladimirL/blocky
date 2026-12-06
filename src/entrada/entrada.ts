@@ -4,7 +4,7 @@ import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEn
 import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
-import { BOTONES_TALLER_F9, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
+import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -111,8 +111,14 @@ for (const t of TECLAS_VIA.modoVia) {
   MANEJO[t] = { boton: 'modoVia' };
 }
 
-/** Con Ctrl (o Cmd) en el taller: copiar, pegar y duplicar la pieza (BL-VR-4), además de deshacer y rehacer. */
-const TALLER_CTRL: Record<string, BotonEntrada> = { KeyC: 'copiar', KeyV: 'pegar', KeyD: 'duplicar' };
+// F10 (BL-T10-TECNICO, `TECLAS_F10`): M es el espejo en vivo en el taller (en la prueba sigue siendo «modo siguiente» de la lógica).
+TALLER.KeyM = { boton: 'espejo' };
+
+/**
+ * Con Ctrl (o Cmd) en el taller: copiar, pegar y duplicar la pieza (BL-VR-4), además de deshacer y rehacer. F10 (BL-T10-TECNICO, `TECLAS_F10`): Ctrl + A elige todo
+ * el vehículo (y ya no selecciona el texto de la página).
+ */
+const TALLER_CTRL: Record<string, BotonEntrada> = { KeyC: 'copiar', KeyV: 'pegar', KeyD: 'duplicar', KeyA: 'elegirTodo' };
 
 export interface Modificadores {
   ctrl: boolean;
@@ -491,4 +497,45 @@ export function conectarGestoGizmo(gesto: GestoGizmo, lienzo: HTMLElement, venta
     ventana.removeEventListener('blur', foco);
     document.removeEventListener('visibilitychange', visibilidad);
   };
+}
+
+// — F10 (BL-T10-TECNICO, D-91, `ModoTecnico.md`): las teclas de la hoja técnica —
+
+/** Los botones del modo técnico, más Esc (`subirNivel`: deja el valor que estaba). */
+export type BotonTecnico = 'tecnicoCampoSiguiente' | 'tecnicoCampoAnterior' | 'tecnicoAplicar' | 'tecnicoSubir' | 'tecnicoBajar' | 'tecnicoSubir10' | 'tecnicoBajar10' | 'subirNivel';
+const TECNICO = new Map<string, BotonTecnico>([['Escape', 'subirNivel']]);
+for (const b of ['tecnicoCampoSiguiente', 'tecnicoCampoAnterior', 'tecnicoAplicar', 'tecnicoSubir', 'tecnicoBajar', 'tecnicoSubir10', 'tecnicoBajar10'] as const) {
+  for (const t of TECLAS_F10[b]) TECNICO.set(t, b);
+}
+
+/**
+ * El botón del modo técnico de una tecla con un campo de la hoja en foco (`TECLAS_F10`): Tab y Mayús + Tab pasan de campo, Intro aplica, ↑ ↓ suman ±1 mm o
+ * ±0,1° y con Mayús ±10, Esc deja el valor que estaba. null si la tecla es del campo (dígitos, coma, ⌫, ← →) o lleva Ctrl o Alt (son del navegador). Pura.
+ */
+export function botonTecnicoDeTecla(codigo: string, mod: Modificadores): BotonTecnico | null {
+  if (mod.ctrl || mod.alt) return null;
+  return TECNICO.get(claveDeTecla(codigo, mod)) ?? null;
+}
+
+/**
+ * Ata el teclado a la hoja técnica: con un campo de la hoja en foco, sus teclas salen como botones abstractos (`alPulsar`) y no llegan ni al navegador ni al
+ * teclado del juego (Tab no recorre las asas, ↑ ↓ no mueven la pieza, Intro no coloca). Con el foco en un botón de la hoja (el teclado numérico, ✕), Intro y
+ * Espacio son del botón: se cortan antes de llegar al juego (la trampa de F8: Intro = «colocar» cancelaba el clic). Devuelve la función que suelta.
+ */
+export function conectarTeclasTecnico(raiz: HTMLElement, alPulsar: (b: BotonTecnico, campo: HTMLElement) => void): () => void {
+  const abajo = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (!t || !raiz.contains(t)) return;
+    if (t.tagName === 'INPUT') {
+      const b = botonTecnicoDeTecla(e.code, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey });
+      e.stopPropagation();
+      if (!b) return;
+      e.preventDefault();
+      alPulsar(b, t);
+      return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && t.closest('button')) e.stopPropagation();
+  };
+  raiz.addEventListener('keydown', abajo);
+  return () => raiz.removeEventListener('keydown', abajo);
 }

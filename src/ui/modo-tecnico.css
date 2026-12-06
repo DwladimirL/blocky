@@ -1,0 +1,53 @@
+/* Nodo `interfaz-informacion` (D-91, BL-T10-TECNICO): la hoja técnica (`ModoTecnico.md` v1). Todo sale de los tokens de src/estilo/tokens.css. */
+.bl-tecnico {
+  position: absolute; right: var(--space-3); top: 64px; width: var(--panel-w); max-height: calc(100% - 80px); overflow-y: auto;
+  background: var(--surface); color: var(--ink); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+  padding: var(--space-3); z-index: var(--z-sheet); font-family: var(--font-body);
+}
+.bl-tecnico[hidden] { display: none; }
+.bl-tecnico__titulo { font-family: var(--font-display); font-size: 16px; line-height: 22px; font-weight: 600; }
+.bl-tecnico__cerrar { min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-tecnico__fila { padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.bl-tecnico__fila:first-of-type { margin-top: var(--space-2); }
+.bl-tecnico__nombre { display: block; margin-bottom: var(--space-1); font-size: 14px; line-height: 20px; font-weight: 600; }
+.bl-tecnico__unidad { font-family: var(--font-data); font-size: 12px; font-weight: 500; color: var(--ink-muted); }
+.bl-tecnico__campos { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }
+.bl-tecnico__campos--uno { grid-template-columns: 1fr 1fr; align-items: center; }
+.bl-tecnico__eje { position: relative; display: block; }
+/* La letra del eje en su color (`eje-x`, `eje-y`, `eje-z`): contraste medido en BL-P7 (hud-ink sobre X y Z, world-outline sobre Y). */
+.bl-tecnico__letra {
+  position: absolute; left: 3px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; border-radius: var(--radius-s);
+  display: grid; place-items: center; font-family: var(--font-data); font-size: 12px; font-weight: 700; pointer-events: none;
+  background: var(--line-strong); color: var(--hud-ink);
+}
+.bl-tecnico__eje[data-eje="x"] .bl-tecnico__letra { background: var(--eje-x); color: var(--hud-ink); }
+.bl-tecnico__eje[data-eje="y"] .bl-tecnico__letra { background: var(--eje-y); color: var(--world-outline); }
+.bl-tecnico__eje[data-eje="z"] .bl-tecnico__letra { background: var(--eje-z); color: var(--hud-ink); }
+.bl-tecnico .bl-campo { padding-left: calc(20px + var(--space-2)); text-align: right; min-width: 0; }
+.bl-tecnico .bl-campo.is-editando { outline: 3px solid var(--focus); outline-offset: 1px; }
+.bl-tecnico .bl-campo.is-cambiado { border-color: var(--accent-edge); }
+.bl-tecnico .bl-campo.is-mal { border-color: var(--worse); outline: 3px solid var(--worse); outline-offset: 1px; }
+.bl-tecnico__dato { font-size: 13px; color: var(--ink-muted); }
+.bl-tecnico__dato b { font-family: var(--font-data); color: var(--ink); }
+.bl-tecnico__aviso { margin: var(--space-2) 0 0; padding: var(--space-2); border-radius: var(--radius-s); background: var(--worse-tint); color: var(--ink); font-size: 13px; line-height: 18px; }
+.bl-tecnico__aviso--leve { background: var(--warn-tint); }
+.bl-tecnico__placa { margin: var(--space-2) 0 0; font-family: var(--font-data); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bl-tecnico__placa[hidden] { display: none; }
+.bl-tecnico__nota, .bl-tecnico__teclas { margin: var(--space-2) 0 0; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+/* El teclado numérico propio (solo con el dedo): 4 × 4 teclas de `--tecla-num`. */
+.bl-tecnum { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-1); margin-top: var(--space-2); }
+.bl-tecnum__tecla { min-height: var(--tecla-num); min-width: var(--touch-min); padding: 0; font-family: var(--font-data); font-size: 20px; font-weight: 600; touch-action: manipulation; }
+.bl-tecnum__tecla[data-tecla="aplicar"] { font-size: 15px; }
+/* El interruptor de «Más» (T1). */
+.bl-interruptor { width: 100%; min-height: var(--touch-min); display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.bl-interruptor__pista { flex: none; width: 40px; height: 22px; border-radius: var(--radius-pill); border: var(--outline-ui) solid var(--line-strong); background: transparent; position: relative; }
+.bl-interruptor__pista::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: var(--line-strong); }
+.bl-interruptor[aria-checked="true"] .bl-interruptor__pista { background: var(--accent); border-color: var(--accent-edge); }
+.bl-interruptor[aria-checked="true"] .bl-interruptor__pista::after { left: auto; right: 2px; background: var(--on-accent); }
+.bl-interruptor__nota { margin: var(--space-1) 0 0; font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+
+/* iPad vertical (M): abajo a la derecha, 400 px (el ancho de BL-P8 es el de `--editor-w`). */
+body[data-clase="M"] .bl-tecnico { top: auto; bottom: calc(var(--paleta-tira-tableta) + var(--space-3)); width: var(--editor-w); max-height: 60%; }
+/* Teléfono (comprobación): hoja abajo con desplazamiento. */
+body[data-compacto] .bl-tecnico { left: var(--space-2); right: var(--space-2); top: auto; bottom: 84px; width: auto; max-height: 55%; padding: var(--space-2) var(--space-3); }
+body[data-compacto] .bl-tecnico__nota { display: none; }
