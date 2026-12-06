@@ -220,6 +220,9 @@ export class PanelTecnico {
   private nuevo = false;
   private firma = '';
   private soltarTeclas: () => void;
+  private soltarPuntero: () => void;
+  /** Con qué se tocó la página la última vez: la hoja abre con el teclado numérico si fue el dedo. */
+  private ultimoTactil: boolean;
 
   constructor(
     contenedor: HTMLElement,
@@ -239,6 +242,10 @@ export class PanelTecnico {
     this.raiz.addEventListener('input', (ev) => this.alEscribir(ev));
     this.raiz.addEventListener('focusin', (ev) => this.alEnfocar(ev));
     this.soltarTeclas = conectarTeclasTecnico(this.raiz, (b, campo) => this.pulsar(b, campo.dataset.campo as CampoTecnico));
+    this.ultimoTactil = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+    const puntero = (ev: PointerEvent) => (this.ultimoTactil = ev.pointerType !== 'mouse');
+    window.addEventListener('pointerdown', puntero, { capture: true });
+    this.soltarPuntero = () => window.removeEventListener('pointerdown', puntero, { capture: true });
     this.actualizar();
   }
 
@@ -280,7 +287,7 @@ export class PanelTecnico {
     }
     if (!forzar && firma === this.firma) return;
     this.firma = firma;
-    const tactil = this.estado?.tactil ?? false;
+    const tactil = this.estado?.tactil ?? this.ultimoTactil;
     const editando = misma ? (this.estado?.editando ?? null) : null;
     if (!misma && this.estado) this.descartar();
     this.estado = { lectura: l, pendientes: misma ? (this.estado?.pendientes ?? {}) : {}, editando, mal: null, tactil };
@@ -295,6 +302,7 @@ export class PanelTecnico {
 
   destruir(): void {
     this.soltarTeclas();
+    this.soltarPuntero();
     this.raiz.remove();
   }
 
@@ -372,13 +380,22 @@ export class PanelTecnico {
     if (!campo) return;
     const tactil = ev.pointerType !== 'mouse';
     if (tactil !== e.tactil) {
-      // Con el dedo, el campo no abre el teclado del sistema (tapaba media escena en el iPad vertical): sale el propio.
+      // Con el dedo, el campo no abre el teclado del sistema (tapaba media escena en el iPad vertical): sale el propio. El inputmode cambia ya (antes del foco);
+      // el teclado numérico entra después del toque: si la hoja crece bajo el dedo, el clic caería en otra tecla.
       e.tactil = tactil;
       for (const el of this.raiz.querySelectorAll<HTMLInputElement>('input[data-campo]')) el.inputMode = tactil ? 'none' : 'decimal';
-      this.raiz.toggleAttribute('data-tactil', tactil);
-      const pie = this.raiz.querySelector('.bl-tecnum, .bl-tecnico__teclas');
-      if (pie) pie.outerHTML = tactil ? htmlTecladoNumerico() : `<p class="bl-tecnico__teclas">${AYUDA_TECLAS_TECNICO}</p>`;
+      setTimeout(() => this.ponerPie(), 60);
     }
+  }
+
+  /** El pie de la hoja según cómo se escribe: el teclado numérico (dedo) o la ayuda de las teclas. */
+  private ponerPie(): void {
+    const e = this.estado;
+    if (!e) return;
+    this.raiz.toggleAttribute('data-tactil', e.tactil);
+    const pie = this.raiz.querySelector('.bl-tecnum, .bl-tecnico__teclas');
+    const quiere = e.tactil ? 'bl-tecnum' : 'bl-tecnico__teclas';
+    if (pie && !pie.classList.contains(quiere)) pie.outerHTML = e.tactil ? htmlTecladoNumerico() : `<p class="bl-tecnico__teclas">${escapar(AYUDA_TECLAS_TECNICO)}</p>`;
   }
 
   private alEnfocar(ev: FocusEvent): void {
@@ -484,7 +501,9 @@ export class PanelTecnico {
       this.dibujarConError(e.mal);
       return;
     }
+    // El oyente del modelo pudo volver a dibujar durante `aplicar` (otro objeto de estado): se limpia el de ahora.
     e.pendientes = {};
+    if (this.estado) this.estado.pendientes = {};
     this.nuevo = true;
     this.oyentes.alPrevia?.(null);
     this.oyentes.alPlaca?.(null);
