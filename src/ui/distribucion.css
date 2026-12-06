@@ -121,6 +121,9 @@ body[data-clase="CV"] .bl-stats .bl-cifra { padding: var(--space-2) 0; }
 /* El aviso emergente del taller va bajo la barra: abajo estaría detrás de las hojas. */
 body[data-clase="CV"] .bl-avisos { bottom: auto; top: calc(var(--d-barra-alto) + var(--sa-t) + var(--space-2)); }
 body[data-clase="CV"][data-compacto] .bl-barra .bl-separador { min-width: 0; }
+/* F9 (cierre de la tanda 3): con ↶ ↷ en la barra, en 390 px «Probar ▶» quedaba fuera de la pantalla; la marca cede su sitio en el teléfono vertical
+   (el teléfono queda fuera de las revisiones, D-83: solo que no se rompa). Lo mira BL-F9-VIVO. */
+body[data-clase="CV"] .bl-barra .bl-marca { display: none; }
 
 /* ——— CH · teléfono horizontal (844 × 390): riel a la izquierda, panel lateral a la derecha ——— */
 body[data-clase="CH"] .bl-paleta {

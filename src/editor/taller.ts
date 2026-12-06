@@ -507,9 +507,10 @@ export class Taller {
 
   /** El estado del gizmo para la escena (null sin nada elegido ni pieza en la mano). */
   estadoGizmo(): EstadoGizmo | null {
-    // Con Cable o Boceto abiertos el toque es de la hoja (origen y destino del cable, puntos del contorno): el gizmo no se dibuja ni se agarra.
+    // Con Conectar (Unir, Soldar, Cable) o Boceto abiertos el toque es de la hoja (las piezas y el giro, el origen y el destino del cable, los puntos
+    // del contorno): el gizmo no se dibuja ni se agarra, así tocar el centro de una pieza no la mueve.
     const t = this.herramienta?.tipo;
-    if (t === 'cable' || t === 'boceto') return null;
+    if (t === 'unir' || t === 'soldar' || t === 'cable' || t === 'boceto') return null;
     return this.activo ? this.gizmo.estado() : null;
   }
 
