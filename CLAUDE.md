@@ -1,12 +1,12 @@
 # Blocky · convenciones del código
 
-Sandbox 3D de vehículos en el navegador. Mapa de nodos y decisiones: `MAPA.md`, fuera del repo, en la carpeta del proyecto.
+Sandbox 3D de vehículos en el navegador. Mapa de nodos y decisiones: el mapa partido de la carpeta del proyecto, fuera del repo (`BL/mapa/PUERTA.md` es la entrada; `BL/MAPA.md` apunta ahí). Qué documento lleva qué y qué lee cada sesión al arrancar: `BL/DOCUMENTACION.md`, también fuera del repo.
 
 ## Pila (D-1, D-2)
 TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vitest. Build estático en `dist/`. La interfaz es HTML y CSS sobre el lienzo 3D (D-3).
 
 ## Carpetas: una por nodo de nivel 1 del mapa
-`src/catalogo` (catalogo-piezas) · `src/vehiculo` (modelo-vehiculo) · `src/editor` (editor-construccion) · `src/stats` (calculo-stats) · `src/fisica` (simulacion-fisica) · `src/energia` (red-energia) · `src/entrada` (entrada-controles) · `src/manejo` (manejo-vehiculo) · `src/render` (render-escena) · `src/ui` (interfaz-informacion) · `src/mundo` (mundo-pruebas) · `src/planos` (guardado-planos) · `src/desafios` · `src/primeros-pasos` · `src/estilo` (estilo-visual) · `src/rendimiento` (presupuesto-rendimiento) · `src/logica` (logica-programable) · `src/diagnostico` (diagnostico-fallas) · `src/ensambles` (ensambles) · `tools/mcp` (servidor MCP).
+`src/catalogo` (catalogo-piezas) · `src/vehiculo` (modelo-vehiculo) · `src/editor` (editor-construccion) · `src/stats` (calculo-stats) · `src/fisica` (simulacion-fisica) · `src/energia` (red-energia) · `src/entrada` (entrada-controles) · `src/manejo` (manejo-vehiculo) · `src/render` (render-escena) · `src/ui` (interfaz-informacion) · `src/mundo` (mundo-pruebas) · `src/planos` (guardado-planos) · `src/desafios` · `src/primeros-pasos` · `src/estilo` (estilo-visual) · `src/rendimiento` (presupuesto-rendimiento) · `src/logica` (logica-programable) · `src/diagnostico` (diagnostico-fallas) · `src/ensambles` (ensambles) · `src/vistas` (vistas-analisis) · `src/rieles` (rieles, D-77) · `tools/mcp` (servidor MCP).
 - `mecanismos` no tiene carpeta propia (D-59): su código está repartido en las carpetas de los nodos que toca (física, actuadores, acoples, uniones y reconocimiento).
 - `src/contratos/`: los contratos entre nodos, un archivo por contrato, solo tipos y validadores puros. Sus datos de ejemplo están en `src/contratos/ejemplos/` para trabajar un nodo sin los demás. Cambiar un contrato es un cambio de contrato: se pide en la entrega, no se hace en silencio.
 - Archivos comunes: `src/main.ts` (arranque y registro, un punto por nodo), `src/bucle.ts` (paso fijo de física con acumulador y dibujo interpolado), `src/estilo/tokens.css` (tokens de diseño), `index.html`, `package.json`.

@@ -8,6 +8,7 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { cuaternionDe, esculpidaDe, masaKg, medidaBaseDeRueda, medidaDeRueda } from '../vehiculo/geometria';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { PiezaColocada } from '../contratos/vehiculo';
+import { AGARRE_RIEL_MU, ALTURA_PESTANA_MAX_M } from '../contratos/rieles';
 import {
   AGARRE_DEFECTO,
   ANGULO_GIRO_MAX_GRADOS,
@@ -45,10 +46,18 @@ export function masaPiezaKg(d: DefinicionPieza, p: PiezaColocada): number {
 
 export { medidaDeRueda };
 
+/** ¿Es una categoría de rueda que rueda sobre algo (la rueda de siempre o la de tren, F8)? Las dos se unen con bisagra y la física las trata como rueda de rayo. */
+export function esCategoriaRueda(categoria: string | undefined): boolean {
+  return categoria === 'rueda' || categoria === 'rueda-tren';
+}
+
+/**
+ * Lo que declara una rueda (la de siempre o, desde F8, la de tren). En la de tren, sin el stat `agarre`, vale el del acero sobre el riel (`AGARRE_RIEL_MU`).
+ */
 export function parametrosDeRueda(def: BuscarDef, grafo: GrafoVehiculo, uid: Uid): ParametrosRueda | undefined {
   const p = grafo.piezas.find((x) => x.uid === uid);
   const d = p && def(p.tipo);
-  if (!p || !d || d.categoria !== 'rueda') return undefined;
+  if (!p || !d || !esCategoriaRueda(d.categoria)) return undefined;
   const stat = (clave: string) => d.stats.find((s) => s.clave === clave)?.valor;
   const base = medidaBaseDeRueda(d, p);
   const medida = medidaDeRueda(d, p);
@@ -57,9 +66,18 @@ export function parametrosDeRueda(def: BuscarDef, grafo: GrafoVehiculo, uid: Uid
     anchoM: medida.anchoM,
     rigidezNm: stat('rigidez') ?? RIGIDEZ_DEFECTO_NM,
     recorridoM: stat('recorrido') ?? RECORRIDO_DEFECTO_M,
-    agarreMu: (stat('agarre') ?? AGARRE_DEFECTO) * factorAgarrePorAncho(medida.anchoM, base.anchoM),
+    agarreMu: (stat('agarre') ?? (d.categoria === 'rueda-tren' ? AGARRE_RIEL_MU : AGARRE_DEFECTO)) * factorAgarrePorAncho(medida.anchoM, base.anchoM),
     masaKg: masaPiezaKg(d, p),
   };
+}
+
+/** Lo de una rueda de tren (F8): lo de toda rueda más el alto de su pestaña, en m. undefined si la pieza no es rueda de tren. */
+export function parametrosDeRuedaTren(def: BuscarDef, grafo: GrafoVehiculo, uid: Uid): (ParametrosRueda & { alturaPestanaM: number }) | undefined {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  const d = p && def(p.tipo);
+  if (!d || d.categoria !== 'rueda-tren') return undefined;
+  const base = parametrosDeRueda(def, grafo, uid);
+  return base && { ...base, alturaPestanaM: d.ruedaTren?.alturaPestanaM ?? ALTURA_PESTANA_MAX_M / 2 };
 }
 
 /** Ángulo máximo de las ruedas delanteras a esta velocidad, en grados: baja al ir más rápido. */

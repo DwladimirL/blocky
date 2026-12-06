@@ -9,6 +9,10 @@ import type { EstadoLogica } from '../contratos/logica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { ConvoyEnVia, Via } from '../contratos/rieles';
+import { erroresConvoy, prepararVia } from '../contratos/rieles';
+import { armarGrafoConvoy, nombreEnganche } from '../rieles/convoy';
+import { masaPiezaKg } from '../fisica/ruedas';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import { esMotorCilindros, litrosIniciales, repartirCombustible } from '../energia/combustible';
 import { cargasIniciales, repartirEnergia } from '../energia/red';
@@ -37,7 +41,35 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'actuador-sin-fuerza': '',
   'objetivo-recortado': '',
   'actuador-sin-energia': '',
+  // F8 (BL-T8-VIA): la vía. El chip de la vía y el HUD del tren dicen el resto con su cifra (BL-P6 `TrenEnVia.md`).
+  'fin-de-via': 'Fin de la vía: el tren se detuvo.',
+  'fuera-de-via': 'El tren se salió de la vía: una rueda quedó lejos de su riel. Reinicia para volver a ponerlo en la vía.',
+  // F8 (BL-T8-ENGANCHE): el texto con las cifras y los nombres sale de `textoEngancheSuelto`; este es el de respaldo.
+  'enganche-suelto': 'Un enganche pasó lo que aguanta y se soltó: los vagones de atrás quedan sueltos y frenan. Se vuelve a enganchar al tocarse.',
 };
+
+/** F8: el aviso cuando el tren se detiene antes de un tramo que no guía (por un fallo: no conecta, curva muy cerrada, pendiente excesiva). */
+export const TEXTO_TRAMO_SIN_GUIA = 'El tramo siguiente no guía: el tren se detuvo. Toca el tramo marcado para ver su motivo.';
+
+/** F8 (BL-T8-ENGANCHE): el aviso de un enganche que se soltó, con sus nombres y sus cifras (BL-P6 `TrenEnVia.md`: «El enganche Locomotora → Vagón se soltó: 5 400 de 5 000 N.»). */
+export function textoEngancheSuelto(nombre: string, fuerzaN: number, fuerzaMaxN: number): string {
+  const n = (x: number) => Math.round(Math.abs(x)).toLocaleString('es-ES', { useGrouping: true });
+  const como = fuerzaN < 0 ? 'empujando' : 'tirando';
+  return `El enganche ${nombre} se soltó ${como}: ${n(fuerzaN)} de ${n(fuerzaMaxN)} N. Los de atrás quedan sueltos; se vuelve a enganchar al tocarse.`;
+}
+
+/** F8: una creación del convoy de la prueba, para la pantalla (la placa del tren y el nombre de cada enganche). */
+export interface CreacionConvoyPrueba {
+  id: string;
+  nombre: string;
+  masaKg: number;
+}
+
+/** F8: el convoy de la prueba armado (PA-18): sus creaciones y sus enganches, con el nombre de cada uno («Locomotora → Vagón»). */
+export interface ConvoyPrueba {
+  creaciones: CreacionConvoyPrueba[];
+  enganches: { id: string; nombre: string; fuerzaMaxN: number }[];
+}
 
 export class SesionPrueba {
   readonly sim: SimulacionVehiculo;
@@ -76,6 +108,10 @@ export class SesionPrueba {
   private readonly cortes: { uid: Uid; config: ConfiguracionMotorCilindros; detonacion: 'ninguna' | 'leve' | 'fuerte' }[] = [];
   /** Punto más alto del centro de masa en esta prueba, en m (medido, no estimado). */
   altitudMaxM = 0;
+  /** F8 (BL-T8-ENGANCHE): el convoy armado de esta prueba (null sin convoy o si tenía errores). */
+  readonly convoy: ConvoyPrueba | null = null;
+  /** F8: por qué no se armó el convoy del escenario (vacío si se armó o si no había): la prueba sigue con la creación sola. */
+  readonly erroresConvoy: string[] = [];
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -83,11 +119,36 @@ export class SesionPrueba {
     private readonly escenario: EscenarioMundo,
     private readonly escena: Escena,
     private readonly avisar: (texto: string) => void,
-    /** BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco. */
-    private readonly opciones: { mecanismosEnVivo?: boolean } = {},
+    /**
+     * BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco.
+     * F8 (BL-T8-VIA): `via`, la vía del jugador (la del almacén de vías, aparte de los planos): se copia a `EscenarioMundo.via` de esta prueba y el tren empieza sobre ella.
+     */
+    private readonly opciones: { mecanismosEnVivo?: boolean; via?: Via; planos?: (id: string) => GrafoVehiculo | null } = {},
   ) {
     this.grafo = structuredClone(grafo);
-    this.sim = new SimulacionVehiculo(this.grafo, def, escenario, opciones);
+    // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).
+    if (opciones.via) this.escenario = { ...escenario, via: structuredClone(opciones.via) };
+    // F8 (BL-T8-ENGANCHE, PA-18): con un convoy, la prueba arma un solo grafo copia con todas sus creaciones (la del taller y las de sus planos, con el uid de cada
+    // pieza con el prefijo de su creación) y la física engancha unas con otras. Ningún plano cambia (D-11). Si el convoy tiene errores, se prueba la creación sola.
+    let creacionDe: ReadonlyMap<Uid, string> | undefined;
+    const convoy = this.escenario.convoy;
+    if (convoy && this.escenario.via) {
+      const plano = opciones.planos ?? (() => null);
+      const errores = erroresConvoy(prepararVia(this.escenario.via), convoy, (id) => plano(id) !== null);
+      if (errores.length === 0) {
+        const armado = armarGrafoConvoy(convoy, grafo, plano);
+        this.grafo = armado.grafo;
+        creacionDe = armado.creacionDe;
+        this.convoy = this.infoConvoy(convoy, armado.piezasDe, grafo, plano);
+      } else {
+        this.erroresConvoy = errores;
+        const { convoy: _sinConvoy, ...resto } = this.escenario;
+        void _sinConvoy;
+        this.escenario = resto;
+      }
+    }
+    escenario = this.escenario;
+    this.sim = new SimulacionVehiculo(this.grafo, def, escenario, { ...opciones, ...(creacionDe ? { creacionDe } : {}) });
     this.logica = this.grafo.logica && this.grafo.logica.bloques.length > 0 ? new InterpreteLogica(this.grafo.logica, this.grafo, def) : null;
     this.esCohete = datosCohete(this.grafo, def) !== null;
     this.cifrasEstimadas = this.esCohete ? this.cifrasDelCohete() : cifrasEstimadasHUD(this.grafo, def);
@@ -194,7 +255,11 @@ export class SesionPrueba {
     // Los avisos de los actuadores ya no salen como aviso emergente (BL-T4-INTERFAZ): el HUD de mecanismos y la banda del diagnóstico los dicen, con su cifra, una sola vez.
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
     for (const a of res.avisos) {
-      if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
+      // F8: si el tren paró antes de un tramo con fallo, el aviso lo dice (BL-P6 `TrenEnVia.md`).
+      if (a === 'fin-de-via' && this.sim.motivoFin === 'tramo-sin-guia') this.avisar(TEXTO_TRAMO_SIN_GUIA);
+      else if (a === 'enganche-suelto' && this.convoy && this.sim.enganchesSoltados.length > 0) {
+        for (const g of this.sim.enganchesSoltados) this.avisar(textoEngancheSuelto(this.convoy.enganches.find((x) => x.id === g.id)?.nombre ?? g.id, g.fuerzaN, g.fuerzaMaxN));
+      } else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
         this.armarCortes();
@@ -230,6 +295,34 @@ export class SesionPrueba {
         this.escena.moverMotorCorte?.(c.uid, { anguloGrados: angulo, seccion: v?.seccion ?? 'todo', cilindro: v?.cilindro ?? 0, detonacion: c.detonacion });
       }
     }
+  }
+
+  /**
+   * F8 (D-78): true si algún mecanismo armado a mano quedó rígido en esta prueba por tener «Mecanismos en vivo» apagado (fuera del banco). La pantalla lo avisa;
+   * las rótulas entre partes con ruedas propias (los vagones) se simulan siempre y no cuentan.
+   */
+  get mecanismosQuedanRigidos(): boolean {
+    return this.sim.mecanismosQuedanRigidos;
+  }
+
+  /** F8: el convoy de la prueba con sus nombres (el de cada plano) y masas, en kg. */
+  private infoConvoy(convoy: ConvoyEnVia, piezasDe: Map<string, Uid[]>, taller: GrafoVehiculo, plano: (id: string) => GrafoVehiculo | null): ConvoyPrueba {
+    const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
+    const creaciones = convoy.creaciones.map((c) => {
+      const masaKg = (piezasDe.get(c.id) ?? []).reduce((s, uid) => {
+        const p = porUid.get(uid);
+        const d = p && this.def(p.tipo);
+        return s + (p && d ? masaPiezaKg(d, p) : 0);
+      }, 0);
+      return { id: c.id, nombre: (c.plano === null ? taller : plano(c.plano))?.nombre || c.id, masaKg };
+    });
+    const nombre = (id: string) => creaciones.find((c) => c.id === id)?.nombre ?? id;
+    return { creaciones, enganches: convoy.enganches.map((g) => ({ id: g.id, nombre: nombreEnganche(g, nombre), fuerzaMaxN: g.fuerzaMaxN })) };
+  }
+
+  /** F8: true si el vehículo anda sobre una vía (tiene ruedas de tren y la prueba trae vía): el HUD muestra las cifras del tren. */
+  get enVia(): boolean {
+    return this.telemetria.tren !== undefined;
   }
 
   /** F6: segundos simulados desde que empezó la prueba (o desde el último reinicio). */
@@ -283,6 +376,25 @@ export class SesionPrueba {
         // F6: con un escape y sin motor de cilindros, el HUD dice el reloj (Período · Avanzó · Marca); con motor, el período va al lado de lo que mide la mesa.
         ...(this.telemetria.escapesBanco?.length && !this.conMotorCilindros ? [] : cifrasBancoHUD(this.telemetria.ejesBanco)),
         ...(this.conMotorCilindros ? cifrasRelojHUD(this.telemetria.escapesBanco).slice(0, 1) : cifrasRelojHUD(this.telemetria.escapesBanco)),
+        { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },
+      ];
+    }
+    // F8 (BL-P6 `TrenEnVia.md`): en la vía, Altitud pasa a Pendiente y se suma Tracción. Frenado y giro estimados no dicen nada de un tren (la curva la da la vía).
+    const tren = this.telemetria.tren;
+    if (tren && !this.esCohete) {
+      return [
+        { nombre: 'Velocidad', valor: this.telemetria.velocidadKmh, unidad: 'km/h', estimada: false, decimales: 0, queLaMueve: 'Sube al acelerar y con más potencia; baja con la masa de todo el tren, la cuesta y el freno.' },
+        {
+          nombre: 'Tracción',
+          valor: tren.traccionN,
+          unidad: 'N',
+          estimada: false,
+          decimales: 0,
+          queLaMueve: 'La fuerza que empujan ahora las ruedas motrices sobre el riel: sube con más par y más ruedas motrices; el agarre del acero la limita (negativa: frena).',
+        },
+        { nombre: 'Pendiente', valor: tren.pendientePct, unidad: '%', estimada: false, decimales: 1, queLaMueve: 'La de la vía bajo el tren, en su marcha: positiva sube y pide más tracción; negativa baja.' },
+        { nombre: 'Energía', valor: this.balance.cargaTotalWh, unidad: 'Wh', estimada: false, decimales: 1, queLaMueve: 'Baja al acelerar (el motor consume); sube con más capacidad de batería.' },
+        ...this.cifrasCombustible(),
         { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },
       ];
     }

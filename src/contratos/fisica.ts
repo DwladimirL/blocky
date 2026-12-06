@@ -1,6 +1,7 @@
 // Contrato del nodo `simulacion-fisica` (MAPA.md, D-5, D-17): estado de cada paso y telemetría.
 import type { PuntoCurvaMotor } from './catalogo';
 import type { Quat, Uid, Vec3 } from './comunes';
+import type { EstadoEnganche, EstadoTren, GuiaRuedaTren } from './rieles';
 
 export interface EstadoCuerpo {
   id: number;
@@ -84,6 +85,21 @@ export interface Telemetria {
    * vacía si todavía no midió ninguno o si el motor no tiene combustible (entonces el motivo va en `Telemetria.sinCombustible`). Lo llena BL-T6-BANCO.
    */
   dinamometro?: { uid: string; cargaNm: number; rpm: number; parNm: number; potenciaKW: number; curvaMedida: PuntoCurvaMotor[] };
+  /**
+   * F8 (BL-T8-CONTRATOS, aditivo): la guía de cada rueda de tren en este paso (tramo, distancia, recorrido, desvío lateral y si salió de la vía; `GuiaRuedaTren`
+   * en `src/contratos/rieles.ts`). Ausente si la prueba no tiene vía o el vehículo no tiene ruedas de tren. Lo llena BL-T8-VIA.
+   */
+  ruedasTren?: GuiaRuedaTren[];
+  /**
+   * F8 (aditivo): cada enganche entre creaciones de la prueba (estado, fuerza que transmite en N y su máximo; `EstadoEnganche`). Ausente sin convoy.
+   * Va en la telemetría de la creación que se maneja. Lo llena BL-T8-ENGANCHE.
+   */
+  enganches?: EstadoEnganche[];
+  /**
+   * F8 (aditivo, lo pide BL-P6 para el HUD del tren y «Falta fuerza»): pendiente bajo la creación en %, tracción de sus ruedas de tren en N, masa total enganchada en kg
+   * y cuántas ruedas de tren guía la vía (`EstadoTren`). Ausente sin vía o sin ruedas de tren. Lo llena BL-T8-VIA (la masa con enganches, BL-T8-ENGANCHE).
+   */
+  tren?: EstadoTren;
 }
 
 /**
@@ -117,4 +133,9 @@ export type AvisoFisica =
   // F4 (D-39): el actuador no tiene fuerza para mover su carga, se le pidió un objetivo fuera de su recorrido (se recorta) o no le llega energía.
   | 'actuador-sin-fuerza'
   | 'objetivo-recortado'
-  | 'actuador-sin-energia';
+  | 'actuador-sin-energia'
+  // F8 (BL-T8-VIA, `AvisoVia` de `src/contratos/rieles.ts`, aditivo): el tren llegó al final de la vía (o a un tramo que no guía) y frena; una rueda de tren salió de la vía.
+  | 'fin-de-via'
+  | 'fuera-de-via'
+  // F8 (BL-T8-ENGANCHE, `AvisoVia`, aditivo): un enganche entre creaciones pasó su fuerza máxima y se soltó (no se rompe, D-17; se vuelve a enganchar al tocarse).
+  | 'enganche-suelto';

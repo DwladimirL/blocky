@@ -2,11 +2,14 @@
 import { Vector3 } from 'three';
 import type { CambioStat, ClaveStat, CifraStat, DiferenciaStats, HojaStats, MejorSi, Sentido } from '../contratos/stats';
 import { CLAVES_STAT } from '../contratos/stats';
+import { descomponerAire } from '../contratos/vistas';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { esMotorCilindros } from '../energia/combustible';
 import { consumidoresConFuente } from '../energia/red';
-import { areaFrontalM2, COEF_ARRASTRE, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
-import { centroDePieza, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
+import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR, fuerzaAireAletaN } from '../fisica/constantes';
+import { datosAletas } from '../fisica/aletas';
+import { datosCohete } from '../fisica/cohete';
+import { centroDePieza, esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import { cifrasCarro } from './carro';
@@ -41,7 +44,7 @@ const PLANTILLAS: Record<ClaveConPlantilla, Plantilla> = {
   balanceEnergia: { nombre: 'Balance de energía', unidad: 'W', queLaMueve: 'Sube con baterías o generadores; baja con cada consumidor a pleno.', mejorSi: 'sube', decimales: 0 },
   autonomia: { nombre: 'Autonomía a pleno', unidad: 'min', queLaMueve: 'Sube con capacidad de batería; baja con consumidores más potentes.', mejorSi: 'sube', decimales: 1 },
   velocidadMax: { nombre: 'Velocidad máxima', unidad: 'km/h', queLaMueve: 'Sube con potencia y ruedas grandes; baja con masa y área frontal (arrastre).', mejorSi: 'sube', decimales: 0 },
-  sustentacion: { nombre: `Sustentación a ${VELOCIDAD_REF_SUSTENTACION_KMH} km/h`, unidad: 'N', queLaMueve: 'Sube con alas más grandes y más velocidad; baja con alas pequeñas.', mejorSi: 'sube', decimales: 0 },
+  sustentacion: { nombre: `Sustentación a ${VELOCIDAD_REF_SUSTENTACION_KMH} km/h`, unidad: 'N', queLaMueve: 'Sube con alas y aletas más grandes, con el frente inclinado hacia arriba, y con más velocidad; baja con aletas de canto al aire o inclinadas hacia abajo (alerón).', mejorSi: 'sube', decimales: 0 },
 };
 
 function cifra(clave: ClaveConPlantilla, valor: number | null, motivo?: string): CifraStat {
@@ -53,6 +56,46 @@ function cifra(clave: ClaveConPlantilla, valor: number | null, motivo?: string):
 
 function stat(def: BuscarDef, tipo: string, clave: string): number | undefined {
   return def(tipo)?.stats.find((s) => s.clave === clave)?.valor;
+}
+
+/** Motivos de la sustentación «—» (criterio 4 de F8). */
+export const MOTIVO_SIN_ALAS_NI_ALETAS = 'no hay alas ni aletas';
+export const MOTIVO_ALETAS_SIN_INCLINAR = 'ninguna aleta está inclinada contra el aire: de canto o de lado no sustentan';
+
+/** Una aleta sustenta si a la velocidad de referencia da al menos esto, en N (con 0 decimales, menos se vería «0 N»). */
+const SUSTENTACION_MIN_N = 0.5;
+
+/**
+ * Sustentación a `VELOCIDAD_REF_SUSTENTACION_KMH`, en N (criterio 4 de F8, hallazgo 10 de BL-F7-VIVO): la suma de la fuerza de cada aleta
+ * (`fuerzaAireAletaN`, la fórmula de la física y de la capa de aire) con el viento de frente, descompuesta como la capa (`descomponerAire`):
+ * un vehículo sin propulsor va hacia +Z; un cohete, a lo largo de su eje. Las piezas de categoría `ala` que no declaran `cn` suman ½·ρ·v²·área·CL,
+ * como antes (ninguna del catálogo lo hace hoy). Sin alas ni aletas, o sin ninguna que sustente: null con su motivo, nunca 0.
+ */
+export function sustentacionRef(grafo: GrafoVehiculo, def: BuscarDef, kmh = VELOCIDAD_REF_SUSTENTACION_KMH): { valor: number | null; motivo?: string } {
+  const rapidez = kmh / 3.6;
+  const dc = datosCohete(grafo, def);
+  const vel = (dc ? dc.ejeLocal.clone().normalize() : new Vector3(0, 0, 1)).multiplyScalar(rapidez);
+  const aletas = dc ? dc.aletas : datosAletas(grafo, def);
+  const alas = grafo.piezas.filter((p) => {
+    const d = def(p.tipo);
+    return d?.categoria === 'ala' && !d.stats.some((s) => s.clave === 'cn');
+  });
+  if (aletas.length === 0 && alas.length === 0) return { valor: null, motivo: MOTIVO_SIN_ALAS_NI_ALETAS };
+  const velV: [number, number, number] = [vel.x, vel.y, vel.z];
+  let total = 0;
+  let sustentan = false;
+  for (const a of aletas) {
+    const f = fuerzaAireAletaN(a, vel, DENSIDAD_AIRE_NIVEL_MAR);
+    const s = descomponerAire([{ fuerza: [f.x, f.y, f.z] }], velV).sustentacionN;
+    if (Math.abs(s) >= SUSTENTACION_MIN_N) sustentan = true;
+    total += s;
+  }
+  for (const a of alas) {
+    const s = 0.5 * DENSIDAD_AIRE_NIVEL_MAR * rapidez * rapidez * (stat(def, a.tipo, 'area') ?? 0) * (stat(def, a.tipo, 'cl') ?? 1);
+    if (Math.abs(s) >= SUSTENTACION_MIN_N) sustentan = true;
+    total += s;
+  }
+  return sustentan ? { valor: total } : { valor: null, motivo: MOTIVO_ALETAS_SIN_INCLINAR };
 }
 
 /** Velocidad en m/s donde la potencia iguala a rodadura + arrastre: P = Crr·m·g·v + ½·ρ·Cd·A·v³. */
@@ -128,7 +171,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
         ? cifra('autonomia', null, 'nada consume energía todavía')
         : cifra('autonomia', (capacidad / Math.min(consumo, produccion)) * 60);
 
-  const ruedas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda');
+  const ruedas = grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria));
   // Los motores de cilindros (D-30, D-32) suman su potencia si tienen combustible y camino a las ruedas; su tope de giro baja con la relación de las cajas.
   const tren = aporteTren(grafo, def);
   if (motoresConEnergia.length === 0 && tren.motores === 0) {
@@ -137,7 +180,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   } else if (ruedas.length === 0) hoja.velocidadMax = cifra('velocidadMax', null, 'no hay ruedas');
   else {
     const util = (consumo > produccion ? potencia * (produccion / consumo) : potencia) + tren.potenciaW;
-    const cdA = COEF_ARRASTRE * areaFrontalM2(caja);
+    const cdA = cdACuerpoVehiculoM2(grafo, def);
     let v = velocidadEquilibrio(util, masa, cdA);
     const radio = Math.min(...ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.radioM ?? 0.3));
     // Con motores de cilindros, a media velocidad manda el tope de par, no la potencia: se resuelve con la fuerza en la rueda.
@@ -151,13 +194,8 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
     hoja.velocidadMax = cifra('velocidadMax', v * 3.6);
   }
 
-  const alas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'ala');
-  if (alas.length === 0) hoja.sustentacion = cifra('sustentacion', null, 'no hay alas');
-  else {
-    const v = VELOCIDAD_REF_SUSTENTACION_KMH / 3.6;
-    const total = alas.reduce((s, a) => s + 0.5 * DENSIDAD_AIRE_NIVEL_MAR * v * v * (stat(def, a.tipo, 'area') ?? 0) * (stat(def, a.tipo, 'cl') ?? 1), 0);
-    hoja.sustentacion = cifra('sustentacion', total);
-  }
+  const sust = sustentacionRef(grafo, def);
+  hoja.sustentacion = sust.valor === null ? cifra('sustentacion', null, sust.motivo) : cifra('sustentacion', sust.valor);
 
   // Las dos cifras del cohete (D-27): sin propulsor salen «—» con su motivo y el panel del taller las oculta.
   const cohete = cifrasCohete(grafo, def);

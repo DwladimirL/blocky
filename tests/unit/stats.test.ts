@@ -32,7 +32,7 @@ describe('HojaStats y DiferenciaStats (calculo-stats)', () => {
   it('lo que no se puede calcular sale «—» con motivo, nunca 0', () => {
     const h = calcularHoja(CARRO_EJEMPLO, def);
     expect(h.sustentacion.valor).toBeNull();
-    expect(h.sustentacion.motivo).toBe('no hay alas');
+    expect(h.sustentacion.motivo).toBe('no hay alas ni aletas');
     const sinCable = { ...structuredClone(CARRO_EJEMPLO), cables: [] };
     const h2 = calcularHoja(sinCable, def);
     expect(h2.potencia.valor).toBeNull();
