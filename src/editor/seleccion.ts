@@ -82,6 +82,7 @@ export class EditorSeleccion {
   vecinas: ModoVecinas = 'apoyar';
   sumandoPunto = false;
   private oyentes: OyentesSeleccion;
+  private escuchas: (() => void)[] = [];
 
   constructor(
     private readonly modelo: ModeloVehiculo,
@@ -127,6 +128,13 @@ export class EditorSeleccion {
 
   private avisar(): void {
     this.oyentes.alCambiar?.();
+    for (const f of this.escuchas) f();
+  }
+
+  /** Suma quien quiere saber cuándo cambia lo elegido (la barra contextual, la placa), sin quitar al taller. Devuelve cómo dejar de escuchar. */
+  escuchar(f: () => void): () => void {
+    this.escuchas.push(f);
+    return () => void (this.escuchas = this.escuchas.filter((x) => x !== f));
   }
 
   /** Revalida contra el grafo de ahora; cierra la herramienta si ya no aplica. Devuelve si algo cambió. */

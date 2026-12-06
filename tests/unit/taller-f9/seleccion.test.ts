@@ -22,6 +22,12 @@ describe('taller F9 · selección única', () => {
     f.sel.tocarPieza(null);
     expect(f.sel.seleccion.tipo).toBe('varias');
     expect(f.sel.subirNivel()).toBe('elegirMas');
+    let avisos = 0;
+    const dejar = f.sel.escuchar(() => avisos++);
+    f.sel.tocarPieza(null);
+    dejar();
+    f.sel.tocarPieza(f.b1);
+    expect(avisos).toBe(1);
     f.sel.tocarPieza(null);
     expect(f.sel.seleccion).toEqual({ tipo: 'nada' });
   });
