@@ -42,7 +42,7 @@ import { calcularAire, calcularEsfuerzo, calcularFlujo } from './vistas';
 import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
 import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from './contratos/vistas';
 import type { EscenarioMundo } from './contratos/mundo';
-import { validarVia, type Via } from './contratos/rieles';
+import { type Via } from './contratos/rieles';
 import { CUESTA_EJEMPLO, LOCOMOTORA_EJEMPLO, OVALO_EJEMPLO, TREN_ROTULA_EJEMPLO } from './contratos/ejemplos/rieles';
 import { EditorVia } from './rieles/editor-via';
 import { AlmacenVias, idViaDeEscenario } from './rieles/almacen';
@@ -315,9 +315,10 @@ async function arrancar(): Promise<void> {
   }
   const idVia = idViaDeEscenario(escenario.id);
   let temporizadorVia: ReturnType<typeof setTimeout> | null = null;
-  /** La vía cambió: se redibuja (con los tramos que no guían discontinuos) y se guarda un momento después (varios cambios seguidos, una escritura). */
+  /** La vía cambió: se redibuja (con lo que no guía discontinuo: el tramo entero o, en un trazo libre que guía en parte, solo su hueco) y se guarda un momento después (varios cambios seguidos, una escritura). */
   const alCambiarVia = (v: Via) => {
-    dibujoVia.dibujar(v, new Set(validarVia(v).map((f) => f.tramo)));
+    const prepV = prepararVia(v);
+    dibujoVia.dibujar(v, new Set(prepV.fallos.map((f) => f.tramo)), prepV.rangosGuia);
     if (!almacenVias) return;
     if (temporizadorVia) clearTimeout(temporizadorVia);
     temporizadorVia = setTimeout(() => {
@@ -334,7 +335,8 @@ async function arrancar(): Promise<void> {
     tren: () => alternarHojaConvoy(),
   });
   const modoVia = new ModoVia(editorVia, escena, lienzo, modoViaUI, dibujoVia);
-  dibujoVia.dibujar(editorVia.via, new Set(validarVia(editorVia.via).map((f) => f.tramo)));
+  const prepInicial = prepararVia(editorVia.via);
+  dibujoVia.dibujar(editorVia.via, new Set(prepInicial.fallos.map((f) => f.tramo)), prepInicial.rangosGuia);
   /** La vía de la prueba: la del modo «Vía» si tiene tramos (la física la usa por `EscenarioMundo.via`, BL-T8-VIA). */
   const escenarioDePrueba = (): EscenarioMundo => (editorVia.via.tramos.length > 0 ? { ...escenario, via: structuredClone(editorVia.via) } : escenario);
   /** Se termina de cargar la vía guardada (o el ejemplo): el modo «Vía» abierto se repinta. */

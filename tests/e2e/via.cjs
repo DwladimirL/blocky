@@ -623,6 +623,69 @@ async function tamanos(browser) {
   }
 }
 
+// ——— F10 (BL-T10-VIA, criterio 6): solo el hueco sin guía sale discontinuo ———
+/** El trazo del ejemplo con el punto 3 movido hasta cerrar la curva: la capa discontinua (`via-noGuia`) cae solo en el hueco que no guía y los rieles continuos cubren el resto. */
+async function huecoDiscontinuo(browser) {
+  console.log('— F10 · solo el hueco sin guía, discontinuo —');
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errores.push(`hueco: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && errores.push(`hueco: ${m.text()}`));
+  await abrir(page);
+  await page.click('[data-prueba="boton-via"]');
+  await page.waitForSelector('body[data-modo="via"][data-state="vacio"]');
+  await page.click('[data-prueba="tramo-trazo"]');
+  await page.waitForSelector('body[data-state="trazo"] .bl-hoja--via[data-herramienta="trazo"]');
+  await mirarDesdeArriba(page, [15, 0, 10], 26);
+  await dibujarLibre(page, false);
+  await arrastrar(page, [22, 0.25, 10], [26, 0, 10], false);
+  await esperar(200);
+  const r = await page.evaluate(async () => {
+    const { prepararVia, muestrearTramo } = await import('/src/contratos/rieles.ts');
+    const via = window.__blocky.estado().via.via;
+    const prep = prepararVia(via);
+    const t = via.tramos[0];
+    const rangos = prep.rangosGuia?.get(t.id) ?? null;
+    const grupo = window.__blocky.escena.scene.getObjectByName('via');
+    const capa = (n) => grupo?.getObjectByName(`via-${n}`);
+    const pos = (n) => Array.from(capa(n)?.geometry.getAttribute('position').array ?? []);
+    const noGuia = pos('noGuia');
+    const rieles = pos('rieles');
+    // Distancia de cada vértice discontinuo a lo largo del tramo: la muestra más cercana (cada 5 cm).
+    const L = rangos ? rangos[rangos.length - 1][1] : 0;
+    const ms = [];
+    for (let s = 0; s <= L; s += 0.05) ms.push([s, muestrearTramo(t, s).posicion]);
+    const sDe = (x, z) => {
+      let mejor = [Infinity, 0];
+      for (const [s, p] of ms) {
+        const d = (p[0] - x) ** 2 + (p[2] - z) ** 2;
+        if (d < mejor[0]) mejor = [d, s];
+      }
+      return mejor[1];
+    };
+    const sNoGuia = [];
+    for (let i = 0; i < noGuia.length; i += 3) sNoGuia.push(sDe(noGuia[i], noGuia[i + 2]));
+    return { rangos, L, trisNoGuia: noGuia.length / 9, trisRieles: rieles.length / 9, desde: Math.min(...sNoGuia), hasta: Math.max(...sNoGuia) };
+  });
+  console.log(`  hueco: rangos que guían ${JSON.stringify(r.rangos?.map((x) => x.map((y) => +y.toFixed(2))))} · discontinuo de ${r.desde.toFixed(2)} a ${r.hasta.toFixed(2)} m · triángulos ${r.trisRieles} continuos, ${r.trisNoGuia} en raya`);
+  afirmar(!!r.rangos && r.rangos.length >= 1, 'el trazo con la curva cerrada guía en parte (rangosGuia)');
+  afirmar(r.trisRieles > 0 && r.trisNoGuia > 0, 'la vía tiene rieles continuos y una capa discontinua');
+  if (r.rangos) {
+    // El hueco: lo que queda fuera de los rangos. Tolerancia: una muestra (0,25 m) más medio riel en diagonal.
+    const huecos = [];
+    let previo = 0;
+    for (const [a, b] of r.rangos) {
+      if (a > previo + 1e-6) huecos.push([previo, a]);
+      previo = b;
+    }
+    if (r.L > previo + 1e-6) huecos.push([previo, r.L]);
+    const tol = 0.65;
+    afirmar(huecos.length > 0 && r.desde >= huecos[0][0] - tol && r.hasta <= huecos[huecos.length - 1][1] + tol, `la capa discontinua cae solo en el hueco sin guía (${huecos.map((h) => h.map((x) => x.toFixed(2)).join('–')).join(', ')} m)`);
+  }
+  await foto(page, 'f10-hueco-discontinuo');
+  await ctx.close();
+}
+
 (async () => {
   fs.mkdirSync(CAPTURAS, { recursive: true });
   const servidor = await servir();
@@ -637,6 +700,7 @@ async function tamanos(browser) {
     await trazo(browser, false);
     await trazo(browser, true);
     await viaMixta(browser);
+    await huecoDiscontinuo(browser);
     if (!solo) await tamanos(browser);
   } catch (e) {
     fallas.push(`se cortó: ${e.message}`);
