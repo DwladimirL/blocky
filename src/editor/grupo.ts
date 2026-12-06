@@ -4,6 +4,7 @@
 import { Quaternion, Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import { PUNTO_LIBRE } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaOrientada, cuaternionDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
@@ -11,6 +12,8 @@ import { ampliarConGrupos } from '../vehiculo/soldadura';
 import { parametrosEfectivos, rangosDe } from '../catalogo/parametricas/forma';
 import { chocaConAlguna, tipoUnionPara } from './candidata';
 import type { EjeGiro } from './giro';
+import type { MallaPieza } from './encaje-superficie';
+import { caraBajoPunto, mallaDePieza } from './encaje-superficie';
 
 export interface ResultadoGrupo {
   ok: boolean;
@@ -48,23 +51,23 @@ export function conectadas(grafo: GrafoVehiculo, uids: readonly Uid[]): Uid[] {
   return grupoDe(grafo, [...visto]);
 }
 
-/** ¿Está el punto sobre la superficie de la caja de la pieza (a menos de `margen`)? */
-function sobreSuperficie(p: Vector3, pieza: PiezaColocada, def: BuscarDef, margen: number): boolean {
-  const c = cajaOrientada(def(pieza.tipo)!, pieza);
-  const rel = p.clone().sub(c.centro);
-  const fuera = c.ejes.map((e, i) => Math.abs(rel.dot(e)) - c.mitad[i]!);
-  const max = Math.max(...fuera);
-  return max <= margen && max >= -margen;
-}
-
 /**
- * Uniones fijas por contacto entre las piezas de `grupo` y las de afuera: una cara del grupo apoyada sobre una cara de afuera (normales
- * opuestas, en el mismo plano y con el punto de una dentro de la otra). Solo piezas que se unen fijas (estructura, motores…), no ruedas ni actuadores.
+ * Uniones fijas por contacto entre las piezas de `grupo` y las de afuera: una cara del grupo apoyada sobre una cara de afuera (normales opuestas, en el
+ * mismo plano y con el punto de una dentro de la otra). Solo piezas que se unen fijas (estructura, motores…), no ruedas ni actuadores.
+ * F10 (D-90, BL-T10-ENCAJE): el contacto se mide sobre la malla real de cada pieza (`mallaDePieza`), no sobre su caja: una pieza esculpida, cortada o soldada
+ * ya no recibe uniones donde su caja toca pero su forma no (uniones falsas, RD-57), y un punto del grupo apoyado en una cara de afuera que no tiene un
+ * punto del catálogo en ese plano (una rampa esculpida) queda unido en ese punto libre (`PUNTO_LIBRE` con `ancla` y la `normal` de la cara).
  */
 export function unionesPorContacto(grafo: GrafoVehiculo, def: BuscarDef, grupo: ReadonlySet<Uid>): Union[] {
   const r: Union[] = [];
   const g2 = structuredClone(grafo);
   const usados = new Set(grafo.uniones.flatMap((u) => [`${u.a.pieza}|${u.a.punto}`, `${u.b.pieza}|${u.b.punto}`]));
+  const mallas = new Map<Uid, MallaPieza>();
+  const malla = (p: PiezaColocada): MallaPieza => {
+    let m = mallas.get(p.uid);
+    if (!m) mallas.set(p.uid, (m = mallaDePieza(def(p.tipo)!, p)));
+    return m;
+  };
   for (const p of grafo.piezas) {
     if (!grupo.has(p.uid)) continue;
     const dp = def(p.tipo);
@@ -75,11 +78,26 @@ export function unionesPorContacto(grafo: GrafoVehiculo, def: BuscarDef, grupo: 
         if (grupo.has(q.uid)) continue;
         const dq = def(q.tipo);
         if (!dq || tipoUnionPara(dq.categoria) !== 'fija') continue;
+        const caraSuya = caraBajoPunto(malla(q), mio.posicion, mio.normal, CONTACTO_M);
         const suyo = puntosEnVehiculo(dq, q).find(
-          (x) => x.tipos.includes('fija') && x.normal.dot(mio.normal) < -0.9 && Math.abs(mio.posicion.clone().sub(x.posicion).dot(x.normal)) <= CONTACTO_M && (mio.posicion.distanceTo(x.posicion) <= CONTACTO_M || sobreSuperficie(mio.posicion, q, def, CONTACTO_M) || sobreSuperficie(x.posicion, p, def, CONTACTO_M)),
+          (x) =>
+            x.tipos.includes('fija') &&
+            x.normal.dot(mio.normal) < -0.9 &&
+            Math.abs(mio.posicion.clone().sub(x.posicion).dot(x.normal)) <= CONTACTO_M &&
+            (mio.posicion.distanceTo(x.posicion) <= CONTACTO_M || caraSuya !== null || caraBajoPunto(malla(p), x.posicion, x.normal, CONTACTO_M) !== null),
         );
-        if (!suyo) continue;
-        const u: Union = { uid: nuevoUid(g2, 'u'), tipo: 'fija', a: { pieza: q.uid, punto: suyo.id }, b: { pieza: p.uid, punto: mio.id } };
+        let u: Union | null = null;
+        if (suyo) u = { uid: nuevoUid(g2, 'u'), tipo: 'fija', a: { pieza: q.uid, punto: suyo.id }, b: { pieza: p.uid, punto: mio.id } };
+        else if (caraSuya) {
+          u = {
+            uid: nuevoUid(g2, 'u'),
+            tipo: 'fija',
+            a: { pieza: q.uid, punto: PUNTO_LIBRE, normal: v3(caraSuya).map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3 },
+            b: { pieza: p.uid, punto: mio.id },
+            ancla: v3(mio.posicion).map(redondear) as Vec3,
+          };
+        }
+        if (!u) continue;
         g2.uniones.push(u);
         r.push(u);
         usados.add(`${p.uid}|${mio.id}`);
