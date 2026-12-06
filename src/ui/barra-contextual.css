@@ -1,0 +1,116 @@
+/* Nodo `interfaz-informacion` · barra contextual (F9, `Seleccion.md` y `Herramientas.md`). Todo sale de src/estilo/tokens.css (`--barra-ctx`, `--accent`,
+   `--surface-raised`, `--line-strong`, `--shadow-panel`, `--radius-l`, `--hud-*`, `--touch-min`). La clase de tamaño la pone `clase-tamano.ts` en <body>. */
+
+/* — Barra, menú y placa: M y A flotan junto a lo elegido (left/top los pone `lugarBarra`). — */
+.bl-ctx-caja {
+  position: absolute; z-index: var(--z-hud); display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none;
+}
+.bl-ctx-caja > * { pointer-events: auto; }
+.bl-ctx {
+  display: flex; align-items: stretch; gap: 2px; height: var(--barra-ctx); padding: 4px;
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-ctx__accion {
+  font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 52px; min-height: var(--touch-min); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-m);
+  background: transparent; color: var(--ink); cursor: pointer; touch-action: manipulation;
+}
+.bl-ctx__accion-icono { font-size: 20px; line-height: 20px; }
+.bl-ctx__accion-nombre { font-size: 12px; line-height: 14px; font-weight: 600; white-space: nowrap; }
+.bl-ctx__accion:hover { background: var(--surface-sunken); }
+.bl-ctx__accion[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-ctx__accion[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
+.bl-ctx__accion[aria-disabled="true"] .bl-ctx__accion-icono { opacity: 0.55; }
+.bl-ctx__accion:focus-visible, .bl-ctx-menu__fila:focus-visible, .bl-ctx-nom button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+
+.bl-ctx-menu {
+  /* Encima de la placa, sin mover la caja: abrir «Más» no corre la barra hacia el gizmo. */
+  position: absolute; left: 0; top: calc(var(--barra-ctx) + 6px); z-index: var(--z-sheet);
+  display: flex; flex-direction: column; min-width: 240px; padding: 4px;
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-ctx-menu__fila {
+  font: inherit; display: flex; align-items: center; gap: var(--space-2); min-height: 48px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m);
+  background: transparent; color: var(--ink); text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.bl-ctx-menu__fila:hover { background: var(--surface); }
+.bl-ctx-menu__fila-icono { width: 20px; text-align: center; font-size: 18px; }
+.bl-ctx-menu__fila-nombre { font-size: 14px; font-weight: 600; }
+.bl-ctx-menu__fila[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
+
+.bl-ctx-nom {
+  display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); padding: 0 0 0 var(--space-3);
+  background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-l);
+}
+.bl-ctx-nom__nombre { font: inherit; font-size: 14px; font-weight: 600; color: var(--hud-ink); background: transparent; border: 0; padding: 0; white-space: nowrap; }
+.bl-ctx-nom__nombre--editable { min-height: var(--touch-min); cursor: text; text-decoration: underline dotted var(--hud-muted); text-underline-offset: 3px; touch-action: manipulation; }
+.bl-ctx-nom__lapiz { color: var(--hud-muted); font-size: 12px; }
+.bl-ctx-nom__detalle { font-size: 12px; color: var(--hud-muted); white-space: nowrap; }
+.bl-ctx-nom__campo {
+  font: inherit; font-size: 14px; font-weight: 600; min-height: 36px; width: 14em; padding: 0 var(--space-2);
+  background: var(--surface-raised); color: var(--ink); border: 2px solid var(--accent); border-radius: var(--radius-s); user-select: text; -webkit-user-select: text;
+}
+.bl-ctx-nom__soltar {
+  font: inherit; width: var(--touch-min); height: var(--touch-min); border: 0; border-radius: var(--radius-l); background: transparent; color: var(--hud-ink);
+  font-size: 16px; cursor: pointer; touch-action: manipulation;
+}
+.bl-ctx__motivo {
+  margin: 0; max-width: 360px; padding: var(--space-1) var(--space-3); font-size: 13px; line-height: 18px;
+  background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-m);
+}
+
+/* — Pista sin nada elegido (S1): abajo al centro de la escena, sobre la tira o la columna. — */
+.bl-pista {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: var(--space-5); margin: 0; z-index: var(--z-hud); pointer-events: none;
+  padding: var(--space-2) var(--space-4); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-pill); font-size: 14px; white-space: nowrap;
+}
+body[data-clase="M"] .bl-pista { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
+body[data-clase="CV"] .bl-pista { bottom: calc(var(--d-paleta-tira) + var(--sa-b) + var(--space-2)); font-size: 12px; }
+body[data-clase="CH"] .bl-pista { display: none; }
+[data-modo="manejo"] .bl-pista, [data-modo="manejo"] .bl-ctx-caja { display: none; }
+
+/* — CV (comprobación): la barra va en el sitio de la tira de piezas, a lo ancho; la tira se esconde mientras hay algo elegido. — */
+body[data-clase="CV"] .bl-ctx-caja { left: 0; right: 0; bottom: var(--sa-b); top: auto; flex-direction: column-reverse; align-items: stretch; padding: 0 var(--space-2) var(--space-1); }
+body[data-clase="CV"] .bl-ctx { justify-content: space-around; height: var(--d-paleta-tira, var(--barra-ctx)); }
+body[data-clase="CV"] .bl-ctx__accion { flex: 1; min-width: 0; padding: 0 2px; }
+body[data-clase="CV"] .bl-ctx-nom { align-self: flex-start; }
+body[data-clase="CV"] .bl-ctx-menu { top: auto; bottom: calc(100% + 6px); left: var(--space-2); }
+body[data-clase="CH"] .bl-ctx-menu { top: 0; left: calc(80px + 6px); }
+body[data-clase="CV"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility: hidden; }
+body[data-clase="CV"] .bl-con-forma .bl-ctx-caja { display: none; }
+
+/* — CH (comprobación): en el sitio del riel, en columna. — */
+body[data-clase="CH"] .bl-ctx-caja { left: var(--sa-l); top: calc(var(--d-barra-alto) + var(--sa-t)); bottom: var(--sa-b); flex-direction: row; align-items: flex-start; }
+body[data-clase="CH"] .bl-ctx { flex-direction: column; height: auto; max-height: 100%; overflow-y: auto; width: 80px; }
+body[data-clase="CH"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility: hidden; }
+
+/* — Hojas de herramienta: cabecera, pestañas y revelación progresiva (`Herramientas.md`). — */
+.bl-hoja__cabeza { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.bl-hoja__titulo { margin: 0; }
+.bl-hoja__cerrar { flex: none; padding: 0; }
+.bl-hoja__pestanas { display: flex; gap: var(--space-1); margin: var(--space-2) 0 var(--space-1); }
+.bl-hoja__pestana { flex: 1; font-weight: 600; }
+.bl-hoja__mas { width: 100%; margin-top: var(--space-2); background: transparent; border: 1px dashed var(--line-strong); color: var(--ink); font-weight: 600; }
+.bl-hoja__avanzado { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.bl-hoja--herr:not(.bl-hoja--abierta) [data-avanzado] { display: none; }
+.bl-campo {
+  font: inherit; font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; width: 100%; min-height: var(--touch-min); padding: 0 var(--space-2);
+  background: var(--surface-sunken); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-s); user-select: text; -webkit-user-select: text;
+}
+.bl-campo:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 1px; }
+.bl-campo-fila { display: grid; grid-template-columns: 1fr 7.5em; align-items: center; gap: var(--space-2); margin: var(--space-1) 0; }
+.bl-campo-fila__nombre { font-size: 14px; font-weight: 600; }
+.bl-campo-fila__unidad { font-size: 12px; color: var(--ink-muted); font-weight: 400; }
+.bl-campos-xyz { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); }
+.bl-campos-xyz label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-weight: 600; }
+.bl-campos-xyz label[data-eje="x"] { border-top: 3px solid var(--eje-x); }
+.bl-campos-xyz label[data-eje="y"] { border-top: 3px solid var(--eje-y); }
+.bl-campos-xyz label[data-eje="z"] { border-top: 3px solid var(--eje-z); }
+.bl-selector { font: inherit; min-height: var(--touch-min); padding: 0 var(--space-2); background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-s); }
+
+/* — «◀ Taller»: arriba a la izquierda, igual en la prueba, en Lógica y en Vía. — */
+.bl-subir { font-weight: 600; white-space: nowrap; }
+
+/* — Columna de vista (F9): «Encuadrar» con su nombre (los estilos de la columna siguen en camara-taller.css). — */
+.bl-camara-taller__encuadrar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 var(--space-1); }
+.bl-camara-taller__nombre { font-size: 11px; line-height: 12px; font-weight: 600; }

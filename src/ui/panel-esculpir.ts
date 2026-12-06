@@ -6,6 +6,8 @@ import type { Vec3 } from '../contratos/comunes';
 import type { Cifra } from '../contratos/stats';
 import type { Hueco } from '../contratos/vehiculo';
 import { escapar, formatear, htmlCifra } from './cifras';
+import type { PestanaModelar } from '../contratos/seleccion';
+import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja, instalarHoja, masAbierto } from './barra-contextual';
 import './forma.css';
 import './esculpir.css';
 
@@ -43,6 +45,8 @@ export interface EstadoEsculpir {
   puedeSumarCorte: boolean;
   /** BL-MOD parte 3: ¿está activo «Cortar con línea» (trazar sobre la pieza en una vista exacta)? */
   modoLinea: boolean;
+  /** F9: las pestañas de Modelar que aplican (`pestanasModelar`); sin el dato, Forma · Puntos · Huecos. */
+  pestanasModelar?: PestanaModelar[];
 }
 
 export type CampoHueco = 'pos0' | 'pos1' | 'pos2' | 'med0' | 'med1' | 'med2' | 'radio' | 'largo' | 'dist' | 'incl' | 'rumbo';
@@ -115,7 +119,7 @@ export class PanelEsculpir {
   private readonly caja: HTMLElement;
   private estado: EstadoEsculpir | null = null;
   private firma = '';
-  /** En el teléfono solo cabe una sección a la vez: puntos o huecos. En pantallas anchas se ven las dos. */
+  /** F9 (Modelar · Puntos o Huecos, `Herramientas.md`): una pestaña a la vez, en todos los tamaños. */
   private pestana: 'puntos' | 'huecos' = 'puntos';
 
   constructor(
@@ -128,7 +132,19 @@ export class PanelEsculpir {
     this.caja.hidden = true;
     this.caja.setAttribute('aria-label', 'Esculpir');
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
+    instalarHoja(this.caja, () => (this.estado ? 'modelar' : null), () => this.repintar());
     this.caja.addEventListener('click', (e) => this.alClic(e));
+  }
+
+  /** La pestaña de Modelar que se ve (Puntos o Huecos); la de Forma la abre el panel de forma (la cambia el cierre al oír `EVENTO_PESTANA_HOJA`). */
+  fijarPestana(p: 'puntos' | 'huecos'): void {
+    this.pestana = p;
+    this.repintar();
+  }
+
+  private repintar(): void {
+    this.firma = '';
+    if (this.estado) this.actualizar(this.estado);
   }
 
   /** Alto, en px, que el panel tapa desde el borde de abajo de la pantalla (0 si está cerrado). */
@@ -138,6 +154,8 @@ export class PanelEsculpir {
   }
 
   private alClic(e: Event): void {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>('[data-hoja-pestana]');
+    if (tab && (tab.dataset.hojaPestana === 'puntos' || tab.dataset.hojaPestana === 'huecos')) return this.fijarPestana(tab.dataset.hojaPestana);
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-accion-esc]');
     if (!t || (t as HTMLButtonElement).disabled) return;
     const a = this.acciones;
@@ -147,11 +165,6 @@ export class PanelEsculpir {
       case 'paso':
         if (clave.startsWith('punto')) return a.empujarPunto(Number(clave.slice(5)) as 0 | 1 | 2, signo);
         return a.empujarHueco(clave as CampoHueco, signo);
-      case 'pestana':
-        this.pestana = t.dataset.id === 'huecos' ? 'huecos' : 'puntos';
-        this.firma = '';
-        if (this.estado) this.actualizar(this.estado);
-        return;
       case 'paso-grilla':
         return a.elegirPaso('grilla');
       case 'paso-libre':
@@ -197,107 +210,118 @@ export class PanelEsculpir {
       this.firma = '';
       return;
     }
-    const firma = JSON.stringify(e) + this.pestana;
+    const abierto = masAbierto('modelar');
+    const firma = JSON.stringify(e) + this.pestana + abierto;
     if (firma === this.firma) return;
     this.firma = firma;
     const enfocado = (document.activeElement as HTMLElement | null)?.dataset?.prueba;
-    this.caja.innerHTML = this.html(e);
+    this.caja.innerHTML = htmlEsculpir(e, this.pestana, abierto);
+    aplicarMas(this.caja, 'modelar');
     if (enfocado && this.caja.contains(document.activeElement) === false) this.caja.querySelector<HTMLElement>(`[data-prueba="${enfocado}"]`)?.focus({ preventScroll: true });
   }
+}
 
-  private html(e: EstadoEsculpir): string {
-    const titulo = `<h3 class="bl-forma__titulo" data-campo="titulo">Esculpir · ${escapar(e.nombre)}</h3>`;
-    if (!e.esculpible) return `${titulo}<p class="bl-forma__motivo" data-prueba="esculpir-motivo">${escapar(e.motivo ?? 'Esta pieza no se puede esculpir.')}</p>`;
-    const masa: Cifra = { nombre: 'Masa de la pieza', valor: e.masaKg, unidad: 'kg', estimada: true, queLaMueve: 'Sube si un punto sale de la pieza; baja con un hueco o con un punto hacia adentro. Masa = volumen × densidad.', decimales: 1 };
-    const vol: Cifra = { nombre: 'Volumen de la pieza', valor: e.volumenM3, unidad: 'm³', estimada: true, queLaMueve: 'Sube al sacar puntos hacia afuera; baja al meterlos o al abrir huecos.', decimales: 3 };
-    const cifras = `<div class="bl-forma__cifras bl-esc__cifras">
-      <div class="bl-esc__cifra" data-prueba="esc-masa">${htmlCifra(masa, { clase: 'bl-forma__cifra', conDetalle: false })}${flecha(e.masaKg, e.antes?.masaKg, 1, 'kg', true).replace('class="bl-esc__delta', 'data-prueba="delta-masa" class="bl-esc__delta')}</div>
-      <div class="bl-esc__cifra" data-prueba="esc-volumen">${htmlCifra(vol, { clase: 'bl-forma__cifra', conDetalle: false })}${flecha(e.volumenM3, e.antes?.volumenM3, 3, 'm³', null).replace('class="bl-esc__delta', 'data-prueba="delta-volumen" class="bl-esc__delta')}</div>
-    </div>`;
+/**
+ * La hoja de Modelar · Puntos o Huecos (F9, `Herramientas.md`), como HTML. Pura: las pruebas la cuentan con `contarControles` igual que se dibuja.
+ * Puntos a la vista: Grilla · Libre · ＋ Sumar punto · Quitar punto · Más; plegado: vecinas, elegir punto por nombre y X Y Z a mano (el punto se elige
+ * tocándolo en la pieza y se mueve con el gizmo). Huecos a la vista: ＋ Hueco de caja · ＋ Hueco de cilindro · ✂ Cortar con línea · Más; plegado: ＋ Corte plano,
+ * elegir y editar un hueco a mano (invertir, eje, medidas). «Forma de fábrica» va plegada en las dos.
+ */
+export function htmlEsculpir(e: EstadoEsculpir, pestana: 'puntos' | 'huecos', abierto = masAbierto('modelar')): string {
+  const pestanas = e.pestanasModelar && e.pestanasModelar.length > 0 ? e.pestanasModelar : (['forma', 'puntos', 'huecos'] as PestanaModelar[]);
+  const titulo = htmlCabezaHoja({ herramienta: 'modelar', detalle: e.nombre, pestanas, activa: pestana });
+  if (!e.esculpible) return `${titulo}<p class="bl-forma__motivo" data-prueba="esculpir-motivo">${escapar(e.motivo ?? 'Esta pieza no se puede esculpir.')}</p>`;
+  const masa: Cifra = { nombre: 'Masa de la pieza', valor: e.masaKg, unidad: 'kg', estimada: true, queLaMueve: 'Sube si un punto sale de la pieza; baja con un hueco o con un punto hacia adentro. Masa = volumen × densidad.', decimales: 1 };
+  const vol: Cifra = { nombre: 'Volumen de la pieza', valor: e.volumenM3, unidad: 'm³', estimada: true, queLaMueve: 'Sube al sacar puntos hacia afuera; baja al meterlos o al abrir huecos.', decimales: 3 };
+  const cifras = `<div class="bl-forma__cifras bl-esc__cifras">
+    <div class="bl-esc__cifra" data-prueba="esc-masa">${htmlCifra(masa, { clase: 'bl-forma__cifra', conDetalle: false })}${flecha(e.masaKg, e.antes?.masaKg, 1, 'kg', true).replace('class="bl-esc__delta', 'data-prueba="delta-masa" class="bl-esc__delta')}</div>
+    <div class="bl-esc__cifra" data-prueba="esc-volumen">${htmlCifra(vol, { clase: 'bl-forma__cifra', conDetalle: false })}${flecha(e.volumenM3, e.antes?.volumenM3, 3, 'm³', null).replace('class="bl-esc__delta', 'data-prueba="delta-volumen" class="bl-esc__delta')}</div>
+  </div>`;
 
-    const sel = e.puntos.find((p) => p.id === e.puntoElegido);
-    const pasoTxt = e.paso === 'grilla' ? 'grilla 0,125 m' : 'libre 0,01 m';
-    const botonesPaso = `<div class="bl-esc__fila" role="group" aria-label="Paso de los puntos">
-      <button type="button" class="bl-boton bl-esc__chico ${e.paso === 'grilla' ? 'bl-herramienta--activa' : ''}" data-accion-esc="paso-grilla" data-prueba="paso-grilla" aria-pressed="${e.paso === 'grilla'}" title="Los puntos saltan de 0,125 m en 0,125 m (un cuarto de la celda)">Grilla 0,125 m</button>
-      <button type="button" class="bl-boton bl-esc__chico ${e.paso === 'libre' ? 'bl-herramienta--activa' : ''}" data-accion-esc="paso-libre" data-prueba="paso-libre" aria-pressed="${e.paso === 'libre'}" title="Los puntos se mueven de 0,01 m en 0,01 m">Libre 0,01 m</button>
-    </div>`;
-    const tabs = `<div class="bl-esc__tabs" role="tablist" aria-label="Qué esculpir">
-      <button type="button" role="tab" class="bl-boton bl-esc__tab ${this.pestana === 'puntos' ? 'bl-herramienta--activa' : ''}" aria-selected="${this.pestana === 'puntos'}" data-accion-esc="pestana" data-id="puntos" data-prueba="pestana-puntos">Puntos</button>
-      <button type="button" role="tab" class="bl-boton bl-esc__tab ${this.pestana === 'huecos' ? 'bl-herramienta--activa' : ''}" aria-selected="${this.pestana === 'huecos'}" data-accion-esc="pestana" data-id="huecos" data-prueba="pestana-huecos">Huecos (${e.huecos.length})</button>
-    </div>`;
-    const puntos = `<section class="bl-forma__seccion" data-seccion="puntos" data-activa="${this.pestana === 'puntos'}">
-      <div class="bl-forma__linea"><span class="bl-forma__nombre">Puntos de control</span><span class="bl-forma__valor" data-prueba="num-puntos">${e.puntos.length}</span></div>
-      <p class="bl-esc__ayuda">Arrastra un punto (o elígelo en la lista) para darle forma (${pasoTxt}) o usa − y +. Con «Sumar punto» toca la pieza donde lo quieras: sobre una arista o libre dentro de una cara (o el rombo azul del medio de una arista).</p>
-      ${botonesPaso}
-      ${e.soldadaCon ? `<p class="bl-esc__conjunto" data-prueba="esc-conjunto" title="Un punto que comparten (una esquina de la cara pegada) se mueve en todas a la vez, sin abrir grietas.">Soldada con ${e.soldadaCon} pieza(s): se esculpen en conjunto.</p>` : ''}
-      ${
-        e.conVecinas
-          ? `<div class="bl-esc__fila" role="radiogroup" aria-label="Piezas unidas al esculpir">
-        <button type="button" role="radio" class="bl-boton bl-esc__chico ${e.vecinas === 'apoyar' ? 'bl-herramienta--activa' : ''}" aria-checked="${e.vecinas === 'apoyar'}" data-accion-esc="vecinas-apoyar" data-prueba="vecinas-apoyar" title="Las piezas unidas se quedan en su lugar y solo suben o bajan por su unión para seguir apoyadas">Vecinas se apoyan</button>
-        <button type="button" role="radio" class="bl-boton bl-esc__chico ${e.vecinas === 'quietas' ? 'bl-herramienta--activa' : ''}" aria-checked="${e.vecinas === 'quietas'}" data-accion-esc="vecinas-quietas" data-prueba="vecinas-quietas" title="Nadie se mueve: la pieza puede meterse en las unidas fijas (son un solo cuerpo y no chocan entre sí)">Vecinas quietas</button>
-      </div>`
-          : ''
-      }
+  const sel = e.puntos.find((p) => p.id === e.puntoElegido);
+  const pasoTxt = e.paso === 'grilla' ? 'grilla 0,125 m' : 'libre 0,01 m';
+  const botonesPaso = `<div class="bl-esc__fila" role="group" aria-label="Paso de los puntos">
+    <button type="button" class="bl-boton bl-esc__chico ${e.paso === 'grilla' ? 'bl-herramienta--activa' : ''}" data-accion-esc="paso-grilla" data-prueba="paso-grilla" aria-pressed="${e.paso === 'grilla'}" title="Los puntos saltan de 0,125 m en 0,125 m (un cuarto de la celda)">Grilla 0,125 m</button>
+    <button type="button" class="bl-boton bl-esc__chico ${e.paso === 'libre' ? 'bl-herramienta--activa' : ''}" data-accion-esc="paso-libre" data-prueba="paso-libre" aria-pressed="${e.paso === 'libre'}" title="Los puntos se mueven de 0,01 m en 0,01 m">Libre 0,01 m</button>
+  </div>`;
+  const vecinas = e.conVecinas
+    ? `<div class="bl-esc__fila" role="radiogroup" aria-label="Piezas unidas al esculpir">
+      <button type="button" role="radio" class="bl-boton bl-esc__chico ${e.vecinas === 'apoyar' ? 'bl-herramienta--activa' : ''}" aria-checked="${e.vecinas === 'apoyar'}" data-accion-esc="vecinas-apoyar" data-prueba="vecinas-apoyar" title="Las piezas unidas se quedan en su lugar y solo suben o bajan por su unión para seguir apoyadas">Vecinas se apoyan</button>
+      <button type="button" role="radio" class="bl-boton bl-esc__chico ${e.vecinas === 'quietas' ? 'bl-herramienta--activa' : ''}" aria-checked="${e.vecinas === 'quietas'}" data-accion-esc="vecinas-quietas" data-prueba="vecinas-quietas" title="Nadie se mueve: la pieza puede meterse en las unidas fijas (son un solo cuerpo y no chocan entre sí)">Vecinas quietas</button>
+    </div>`
+    : '';
+  const fabrica = `<button type="button" class="bl-boton bl-forma__fabrica" data-accion-esc="restablecer" data-prueba="restablecer-esculpido" ${e.esculpida ? '' : 'disabled'} title="Vuelve a la caja de fábrica: sin puntos movidos ni huecos">Forma de fábrica</button>`;
+  const avanzadoPuntos =
+    vecinas +
+    `<div class="bl-esc__chips" role="group" aria-label="Elegir punto">${e.puntos
+      .map((p) => `<button type="button" class="bl-boton bl-esc__chip ${p.id === e.puntoElegido ? 'bl-herramienta--activa' : ''}" data-accion-esc="elegir-punto" data-id="${p.id}" data-prueba="punto-${p.id}" aria-pressed="${p.id === e.puntoElegido}">${p.id}</button>`)
+      .join('')}</div>
+    <div class="bl-esc__ejes" data-prueba="punto-elegido">${[0, 1, 2].map((i) => paso(`punto${i}`, `${EJES[i]} · ${sel ? sel.id : 'sin punto'}`, sel ? sel.posicion[i]! : null, 'm', QUE_MUEVE.punto!)).join('')}</div>` +
+    fabrica;
+  const puntos = `<section class="bl-forma__seccion" data-seccion="puntos" data-activa="${pestana === 'puntos'}"${pestana === 'puntos' ? '' : ' hidden'}>
+    <div class="bl-forma__linea"><span class="bl-forma__nombre">Puntos de control</span><span class="bl-forma__valor" data-prueba="num-puntos">${e.puntos.length}</span></div>
+    <p class="bl-esc__ayuda" data-prueba="punto-leido">${sel ? `Punto ${escapar(sel.id)} · X ${formatear(sel.posicion[0]!, 2)} · Y ${formatear(sel.posicion[1]!, 2)} · Z ${formatear(sel.posicion[2]!, 2)} m. Muévelo con el gizmo (${pasoTxt}).` : `Toca un punto de la pieza para moverlo con el gizmo (${pasoTxt}). Con «Sumar punto», toca la pieza donde lo quieras.`}</p>
+    ${botonesPaso}
+    ${e.soldadaCon ? `<p class="bl-esc__conjunto" data-prueba="esc-conjunto" title="Un punto que comparten (una esquina de la cara pegada) se mueve en todas a la vez, sin abrir grietas.">Soldada con ${e.soldadaCon} pieza(s): se esculpen en conjunto.</p>` : ''}
+    <div class="bl-esc__fila">
+      <button type="button" class="bl-boton bl-esc__chico ${e.modoSumar ? 'bl-herramienta--activa' : ''}" data-accion-esc="sumar-punto" data-prueba="sumar-punto" aria-pressed="${e.modoSumar}" ${e.puedeSumarPunto ? '' : 'disabled'} title="Toca la pieza donde quieras un punto nuevo: sobre una arista o libre dentro de una cara">＋ Sumar punto</button>
+      <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="quitar-punto" data-prueba="quitar-punto" ${sel?.sumado ? '' : 'disabled'} title="Quita el punto sumado que está elegido (las ocho esquinas no se quitan)">Quitar punto</button>
+    </div>
+    ${htmlBotonMas(contarControles(avanzadoPuntos), abierto)}
+    ${htmlAvanzado(avanzadoPuntos)}
+  </section>`;
+
+  const h = e.huecos.find((x) => x.id === e.huecoElegido);
+  let editor = '';
+  if (h?.tipo === 'corte') {
+    const { inclinacion, rumbo } = angulosCorte(h.normal);
+    const dist = h.posicion[0] * h.normal[0] + h.posicion[1] * h.normal[1] + h.posicion[2] * h.normal[2];
+    editor = `<div class="bl-esc__editor" data-prueba="hueco-elegido">
+      <div class="bl-forma__linea"><span class="bl-forma__nombre">Corte plano · ${h.id}</span></div>
+      <div class="bl-esc__ejes">${paso('dist', 'Distancia al centro', dist, 'm', QUE_MUEVE.distCorte!)}${paso('incl', 'Inclinación', inclinacion, '°', QUE_MUEVE.angCorte!)}${paso('rumbo', 'Giro', rumbo, '°', QUE_MUEVE.angCorte!)}</div>
       <div class="bl-esc__fila">
-        <button type="button" class="bl-boton bl-esc__chico ${e.modoSumar ? 'bl-herramienta--activa' : ''}" data-accion-esc="sumar-punto" data-prueba="sumar-punto" aria-pressed="${e.modoSumar}" ${e.puedeSumarPunto ? '' : 'disabled'} title="Toca la pieza donde quieras un punto nuevo: sobre una arista o libre dentro de una cara">＋ Sumar punto</button>
-        <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="quitar-punto" data-prueba="quitar-punto" ${sel?.sumado ? '' : 'disabled'} title="Quita el punto sumado que está elegido (las ocho esquinas no se quitan)">Quitar punto</button>
+        <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="invertir-corte" data-prueba="invertir-corte" title="Quita el otro lado del plano">Invertir lado</button>
+        <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="quitar-hueco" data-prueba="quitar-hueco">Quitar corte</button>
       </div>
-      <div class="bl-esc__chips" role="group" aria-label="Elegir punto">${e.puntos
-        .map((p) => `<button type="button" class="bl-boton bl-esc__chip ${p.id === e.puntoElegido ? 'bl-herramienta--activa' : ''}" data-accion-esc="elegir-punto" data-id="${p.id}" data-prueba="punto-${p.id}" aria-pressed="${p.id === e.puntoElegido}">${p.id}</button>`)
-        .join('')}</div>
-      <div class="bl-esc__ejes" data-prueba="punto-elegido">${[0, 1, 2].map((i) => paso(`punto${i}`, `${EJES[i]} · ${sel ? sel.id : 'sin punto'}`, sel ? sel.posicion[i]! : null, 'm', QUE_MUEVE.punto!)).join('')}</div>
-    </section>`;
-
-    const h = e.huecos.find((x) => x.id === e.huecoElegido);
-    let editor = '';
-    if (h?.tipo === 'corte') {
-      const { inclinacion, rumbo } = angulosCorte(h.normal);
-      const dist = h.posicion[0] * h.normal[0] + h.posicion[1] * h.normal[1] + h.posicion[2] * h.normal[2];
-      editor = `<div class="bl-esc__editor" data-prueba="hueco-elegido">
-        <div class="bl-forma__linea"><span class="bl-forma__nombre">Corte plano · ${h.id}</span></div>
-        <div class="bl-esc__ejes">${paso('dist', 'Distancia al centro', dist, 'm', QUE_MUEVE.distCorte!)}${paso('incl', 'Inclinación', inclinacion, '°', QUE_MUEVE.angCorte!)}${paso('rumbo', 'Giro', rumbo, '°', QUE_MUEVE.angCorte!)}</div>
-        <div class="bl-esc__fila">
-          <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="invertir-corte" data-prueba="invertir-corte" title="Quita el otro lado del plano">Invertir lado</button>
-          <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="quitar-hueco" data-prueba="quitar-hueco">Quitar corte</button>
-        </div>
-      </div>`;
-    } else if (h) {
-      const filas =
-        h.tipo === 'caja'
-          ? [0, 1, 2].map((i) => paso(`med${i}`, `${['Ancho', 'Alto', 'Largo'][i]} (${EJES[i]})`, h.medidas[i]!, 'm', QUE_MUEVE.medHueco!)).join('')
-          : paso('radio', 'Radio', h.radio, 'm', QUE_MUEVE.medHueco!) + paso('largo', 'Largo', h.largo, 'm', QUE_MUEVE.medHueco!);
-      const ejes =
-        h.tipo === 'cilindro'
-          ? `<div class="bl-esc__fila" role="radiogroup" aria-label="Eje del hueco">${(['x', 'y', 'z'] as const).map((x) => `<button type="button" class="bl-boton bl-esc__chico ${h.eje === x ? 'bl-herramienta--activa' : ''}" role="radio" aria-checked="${h.eje === x}" data-accion-esc="eje-hueco" data-eje="${x}" data-prueba="hueco-eje-${x}" title="Eje a lo largo del que va el cilindro">Eje ${x.toUpperCase()}</button>`).join('')}</div>`
-          : '';
-      editor = `<div class="bl-esc__editor" data-prueba="hueco-elegido">
-        <div class="bl-forma__linea"><span class="bl-forma__nombre">${h.tipo === 'caja' ? 'Hueco de caja' : 'Hueco de cilindro'} · ${h.id}</span></div>
-        ${ejes}
-        <div class="bl-esc__ejes">${[0, 1, 2].map((i) => paso(`pos${i}`, `Posición ${EJES[i]}`, h.posicion[i]!, 'm', QUE_MUEVE.posHueco!)).join('')}</div>
-        <div class="bl-esc__ejes">${filas}</div>
-        <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="quitar-hueco" data-prueba="quitar-hueco">Quitar hueco</button>
-      </div>`;
-    }
-    const huecos = `<section class="bl-forma__seccion" data-seccion="huecos" data-activa="${this.pestana === 'huecos'}">
-      <div class="bl-forma__linea"><span class="bl-forma__nombre">Huecos</span><span class="bl-forma__valor" data-prueba="num-huecos">${e.huecos.length}</span></div>
-      <p class="bl-esc__ayuda">Resta una caja o un cilindro de la pieza para hacer espacio (por ejemplo, para pasar un eje), o córtala con un plano. La masa baja.</p>
-      <div class="bl-esc__fila">
-        <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="hueco-corte" data-prueba="hueco-corte" ${e.puedeSumarCorte ? '' : 'disabled'} title="Corta la pieza con un plano (después lo inclinas, lo giras y lo corres)">＋ Corte plano</button>
-        <button type="button" class="bl-boton bl-esc__chico ${e.modoLinea ? 'bl-herramienta--activa' : ''}" data-accion-esc="cortar-linea" data-prueba="cortar-linea" aria-pressed="${e.modoLinea}" ${e.puedeSumarCorte ? '' : 'disabled'} title="En una vista exacta (teclas 1 a 6 o el botón de vistas), traza una línea sobre la pieza: corta de lado a lado y quita el lado más chico">✂ Cortar con línea</button>
-      </div>
-      ${e.modoLinea ? `<p class="bl-esc__conjunto" data-prueba="ayuda-linea">Traza la línea sobre la pieza (mejor en una vista exacta: Frente, Arriba…). Se quita el lado más chico; «Invertir lado» quita el otro.</p>` : ''}
-      <div class="bl-esc__fila">
-        <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="hueco-caja" data-prueba="hueco-caja" ${e.puedeSumarHueco ? '' : 'disabled'} title="Resta una caja que atraviesa la pieza">＋ Hueco de caja</button>
-        <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="hueco-cilindro" data-prueba="hueco-cilindro" ${e.puedeSumarHueco ? '' : 'disabled'} title="Resta un cilindro que atraviesa la pieza">＋ Hueco de cilindro</button>
-      </div>
-      ${e.huecos.length ? `<div class="bl-esc__chips" role="group" aria-label="Elegir hueco">${e.huecos.map((x) => `<button type="button" class="bl-boton bl-esc__chip ${x.id === e.huecoElegido ? 'bl-herramienta--activa' : ''}" data-accion-esc="elegir-hueco" data-id="${x.id}" data-prueba="hueco-${x.id}" aria-pressed="${x.id === e.huecoElegido}">${x.id} · ${x.tipo === 'caja' ? 'caja' : x.tipo === 'cilindro' ? 'cilindro' : 'corte'}</button>`).join('')}</div>` : ''}
-      ${editor}
-    </section>`;
-
-    const choque = e.choque ? `<p class="bl-esc__choque" data-prueba="aviso-choque">${escapar(e.choque)}</p>` : '';
-    const fabrica = `<button type="button" class="bl-boton bl-forma__fabrica" data-accion-esc="restablecer" data-prueba="restablecer-esculpido" ${e.esculpida ? '' : 'disabled'} title="Vuelve a la caja de fábrica: sin puntos movidos ni huecos">Forma de fábrica</button>`;
-    return `${titulo}${cifras}${tabs}${puntos}${huecos}${choque}${fabrica}`;
+    </div>`;
+  } else if (h) {
+    const filas =
+      h.tipo === 'caja'
+        ? [0, 1, 2].map((i) => paso(`med${i}`, `${['Ancho', 'Alto', 'Largo'][i]} (${EJES[i]})`, h.medidas[i]!, 'm', QUE_MUEVE.medHueco!)).join('')
+        : paso('radio', 'Radio', h.radio, 'm', QUE_MUEVE.medHueco!) + paso('largo', 'Largo', h.largo, 'm', QUE_MUEVE.medHueco!);
+    const ejes =
+      h.tipo === 'cilindro'
+        ? `<div class="bl-esc__fila" role="radiogroup" aria-label="Eje del hueco">${(['x', 'y', 'z'] as const).map((x) => `<button type="button" class="bl-boton bl-esc__chico ${h.eje === x ? 'bl-herramienta--activa' : ''}" role="radio" aria-checked="${h.eje === x}" data-accion-esc="eje-hueco" data-eje="${x}" data-prueba="hueco-eje-${x}" title="Eje a lo largo del que va el cilindro">Eje ${x.toUpperCase()}</button>`).join('')}</div>`
+        : '';
+    editor = `<div class="bl-esc__editor" data-prueba="hueco-elegido">
+      <div class="bl-forma__linea"><span class="bl-forma__nombre">${h.tipo === 'caja' ? 'Hueco de caja' : 'Hueco de cilindro'} · ${h.id}</span></div>
+      ${ejes}
+      <div class="bl-esc__ejes">${[0, 1, 2].map((i) => paso(`pos${i}`, `Posición ${EJES[i]}`, h.posicion[i]!, 'm', QUE_MUEVE.posHueco!)).join('')}</div>
+      <div class="bl-esc__ejes">${filas}</div>
+      <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="quitar-hueco" data-prueba="quitar-hueco">Quitar hueco</button>
+    </div>`;
   }
+  const avanzadoHuecos =
+    `<div class="bl-esc__fila">
+      <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="hueco-corte" data-prueba="hueco-corte" ${e.puedeSumarCorte ? '' : 'disabled'} title="Corta la pieza con un plano (después lo inclinas, lo giras y lo corres)">＋ Corte plano</button>
+    </div>
+    ${e.huecos.length ? `<div class="bl-esc__chips" role="group" aria-label="Elegir hueco">${e.huecos.map((x) => `<button type="button" class="bl-boton bl-esc__chip ${x.id === e.huecoElegido ? 'bl-herramienta--activa' : ''}" data-accion-esc="elegir-hueco" data-id="${x.id}" data-prueba="hueco-${x.id}" aria-pressed="${x.id === e.huecoElegido}">${x.id} · ${x.tipo === 'caja' ? 'caja' : x.tipo === 'cilindro' ? 'cilindro' : 'corte'}</button>`).join('')}</div>` : ''}
+    ${editor}` + fabrica;
+  const huecos = `<section class="bl-forma__seccion" data-seccion="huecos" data-activa="${pestana === 'huecos'}"${pestana === 'huecos' ? '' : ' hidden'}>
+    <div class="bl-forma__linea"><span class="bl-forma__nombre">Huecos</span><span class="bl-forma__valor" data-prueba="num-huecos">${e.huecos.length}</span></div>
+    <p class="bl-esc__ayuda">Resta una caja o un cilindro de la pieza para hacer espacio (por ejemplo, para pasar un eje), o córtala con una línea. La masa baja.</p>
+    <div class="bl-esc__fila">
+      <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="hueco-caja" data-prueba="hueco-caja" ${e.puedeSumarHueco ? '' : 'disabled'} title="Resta una caja que atraviesa la pieza">＋ Hueco de caja</button>
+      <button type="button" class="bl-boton bl-esc__chico" data-accion-esc="hueco-cilindro" data-prueba="hueco-cilindro" ${e.puedeSumarHueco ? '' : 'disabled'} title="Resta un cilindro que atraviesa la pieza">＋ Hueco de cilindro</button>
+      <button type="button" class="bl-boton bl-esc__chico ${e.modoLinea ? 'bl-herramienta--activa' : ''}" data-accion-esc="cortar-linea" data-prueba="cortar-linea" aria-pressed="${e.modoLinea}" ${e.puedeSumarCorte ? '' : 'disabled'} title="En una vista exacta (teclas 1 a 6 o el botón de vistas), traza una línea sobre la pieza: corta de lado a lado y quita el lado más chico">✂ Cortar con línea</button>
+    </div>
+    ${e.modoLinea ? `<p class="bl-esc__conjunto" data-prueba="ayuda-linea">Traza la línea sobre la pieza (mejor en una vista exacta: Frente, Arriba…). Se quita el lado más chico; «Invertir lado» quita el otro.</p>` : ''}
+    ${htmlBotonMas(contarControles(avanzadoHuecos), abierto)}
+    ${htmlAvanzado(avanzadoHuecos)}
+  </section>`;
+
+  const choque = e.choque ? `<p class="bl-esc__choque" data-prueba="aviso-choque">${escapar(e.choque)}</p>` : '';
+  return `${titulo}${cifras}${puntos}${huecos}${choque}`;
 }
 
 export { PASO_HUECO_M, PASO_RADIO_M };

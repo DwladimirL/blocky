@@ -1,8 +1,10 @@
-// Nodo `interfaz-informacion` (BL-MOD parte 8): el panel de la herramienta «Boceto»: dibujar un contorno en una vista exacta y extruirlo.
+// Nodo `interfaz-informacion` (BL-MOD parte 8): el panel de «Boceto»: dibujar un contorno en una vista exacta y extruirlo. F9: Boceto es la primera pieza
+// del catálogo (no una herramienta) y su hoja abre como la de colocar cualquier pieza, con ✕ para cerrarla.
 // Usa la tarjeta y los estilos del panel de forma (`forma.css`): no trae colores ni medidas propias. Todo con ratón, teclado (botones) y toque.
 import { ALTO_EXTRUIR_M, PASOS_BOCETO_M } from '../editor/boceto';
 import type { IdVista } from '../render/vistas-taller';
 import { formatear } from './cifras';
+import { htmlCabezaHoja, instalarHoja } from './barra-contextual';
 import './forma.css';
 
 export interface EstadoPanelBoceto {
@@ -48,7 +50,7 @@ export class PanelBoceto {
     this.caja.hidden = true;
     this.caja.setAttribute('aria-label', 'Boceto y extruir');
     this.caja.innerHTML = `
-      <h3 class="bl-forma__titulo">Boceto</h3>
+      ${htmlCabezaHoja({ herramienta: 'boceto' })}
       <p class="bl-forma__ayuda" data-campo="ayuda" data-prueba="boceto-ayuda" aria-live="polite"></p>
       <section class="bl-forma__seccion">
         <div class="bl-forma__linea"><span class="bl-forma__nombre">Vista</span><span class="bl-forma__valor" data-campo="vista" data-prueba="boceto-vista"></span></div>
@@ -79,6 +81,7 @@ export class PanelBoceto {
         <button type="button" class="bl-boton bl-boton--primario" data-accion-boceto="extruir" data-prueba="boceto-extruir" title="Enter">Extruir</button>
       </div>`;
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.caja);
+    instalarHoja(this.caja, () => (this.caja.hidden ? null : 'boceto'));
     document.addEventListener('pointerup', (e) => { if (e.target instanceof HTMLCanvasElement) this.ultimoToqueEscenaMs = performance.now(); }, true);
     this.caja.addEventListener('click', (e) => {
       const t = (e.target as HTMLElement).closest<HTMLButtonElement>('button');

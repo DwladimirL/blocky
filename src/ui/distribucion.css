@@ -308,3 +308,11 @@ body[data-clase="CV"] .bl-hojas:has(> .bl-ensamble-guardar:not([hidden])) { max-
 /* BL-T6-CIERRE (BL-F6-VIVO hallazgo 11): los avisos van delante de las tarjetas y hojas (el de «Montar…» quedaba detrás en 1280 × 800). */
 .bl-avisos { z-index: var(--z-toast); }
 body[data-clase="CV"] .bl-hojas:has(> .bl-ensamble-guardar:not([hidden])) > .bl-stats { display: none; }
+
+/* — F9 (`Herramientas.md` § Dónde va la hoja, `Distribucion.md` v1.6): la hoja de herramienta (Modelar, Conectar) va a la derecha en A, bajo la barra,
+   y los stats se esconden mientras está abierta (la vista previa ▲▼ de la hoja dice qué cambia); en M los stats quedan en su placa. — */
+body[data-clase="A"] .bl-forma.bl-hoja--herr:not([hidden]) {
+  left: auto; right: max(var(--space-3), var(--sa-r)); top: calc(var(--d-barra-alto) + var(--space-2)); width: var(--tarjeta-w); max-height: calc(100% - var(--d-barra-alto) - 2 * var(--space-3));
+}
+body[data-clase="A"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-stats { display: none; }
+body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-stats__cuerpo { display: none; }
