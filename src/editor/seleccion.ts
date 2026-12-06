@@ -1,0 +1,555 @@
+// Nodo `seleccion-taller` (D-81, F9 · BL-T9-EDITOR): la selección única del taller y lo que se le hace. Una sola `Seleccion` (nada, pieza, punto, grupo,
+// varias) la escriben solo estas funciones; la leen la barra contextual, el gizmo y las hojas de herramienta. Tras cada cambio del grafo (deshacer, quitar,
+// cargar un plano) se valida con `seleccionValida`: nunca apunta a una pieza que no existe. Las acciones de la barra (`accionesPara`) se aplican por su `id`.
+// Sin DOM ni escena: se prueba en Node. Lo que vive fuera del editor (encuadrar la cámara, la biblioteca de ensambles, la candidata de pegar) se pide por oyentes.
+import { Box3, Vector3 } from 'three';
+import type { Uid } from '../contratos/comunes';
+import type { AccionSeleccion, ContextoAcciones, HerramientaTaller, IdAccionSeleccion, PestanaHerramienta, Seleccion } from '../contratos/seleccion';
+import { accionesPara, alternarEnSeleccion, NADA, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionValida } from '../contratos/seleccion';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { nombrePieza } from '../contratos/vehiculo';
+import type { BuscarDef } from '../vehiculo/geometria';
+import { cajaPieza } from '../vehiculo/geometria';
+import type { ModeloVehiculo } from '../vehiculo/modelo';
+import { comprobarNombrePieza } from '../vehiculo/nombres-pieza';
+import { desoldar, estaSoldada, soldar } from '../vehiculo/soldadura';
+import { grafoSin } from './candidata';
+import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
+import type { ModoVecinas } from './esculpir';
+import { quitarPunto, sumarPunto, aristasConCentro, esculpidoActual } from './esculpir';
+import { duplicarGrupo, escalarGrupo, FACTORES_ESCALA, grupoDe, unionesPorContacto } from './grupo';
+import { HerramientaUnir } from './herramienta-unir';
+import { NOMBRE_UNION } from './unir';
+
+/** Lo que devuelve aplicar una acción: hecho (con el aviso para la placa) o no hecho con su motivo, en una frase. */
+export type ResultadoAccion = { ok: true; aviso?: string } | { ok: false; motivo: string };
+
+/** Lo que el editor de la selección pide a quien tiene la cámara, la biblioteca y la candidata (el taller; lo engancha el cierre). Todo opcional. */
+export interface OyentesSeleccion {
+  /** Cambió lo elegido, la herramienta abierta, su pestaña o «Elegir más». */
+  alCambiar?(): void;
+  /** Encuadrar lo elegido (F): la cámara es de la escena. */
+  encuadrar?(piezas: Uid[]): void;
+  /** «Guardar como ensamble» / «Guardar»: abre la hoja de guardar de la biblioteca con estas piezas. */
+  guardarEnsamble?(piezas: Uid[]): void;
+  /** Pegar: la copia queda como candidata (fantasma) y se engancha a un punto de unión, como hoy (BL-VR-4). */
+  pegar?(copia: PiezaCopiada): void;
+}
+
+const ok = (aviso?: string): ResultadoAccion => (aviso ? { ok: true, aviso } : { ok: true });
+const no = (motivo: string): ResultadoAccion => ({ ok: false, motivo });
+
+/** La selección que corresponde a una lista de piezas (como las guardaba el taller antes de F9): ninguna, una o varias. */
+export function seleccionDePiezas(uids: readonly Uid[]): Seleccion {
+  const u = [...new Set(uids)];
+  if (u.length === 0) return NADA;
+  if (u.length === 1) return { tipo: 'pieza', pieza: u[0]! };
+  return { tipo: 'varias', piezas: u };
+}
+
+/** ¿Son la misma selección? (mismo tipo y mismas piezas en el mismo orden). */
+export function mismaSeleccion(a: Seleccion, b: Seleccion): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * ¿Se tocan estas dos piezas? La prueba de caras del taller: una unión fija directa, la misma soldadura o una cara de una apoyada sobre una cara de la otra
+ * (`unionesPorContacto`), que es lo que el contrato deja al editor (`ContextoAcciones.seTocan`).
+ */
+export function seTocan(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): boolean {
+  const pa = grafo.piezas.find((p) => p.uid === a);
+  const pb = grafo.piezas.find((p) => p.uid === b);
+  if (!pa || !pb) return false;
+  if (pa.soldadura && pa.soldadura === pb.soldadura) return true;
+  if (grafo.uniones.some((u) => u.tipo === 'fija' && ((u.a.pieza === a && u.b.pieza === b) || (u.a.pieza === b && u.b.pieza === a)))) return true;
+  const solo = { ...grafo, piezas: [pa, pb], uniones: [] };
+  return unionesPorContacto(solo, def, new Set([a])).length > 0;
+}
+
+/**
+ * La selección única del taller y su barra. La guarda el editor: nadie más la escribe. Herramienta abierta y pestaña van con ella porque la barra marca la
+ * herramienta abierta (S7) y una herramienta que ya no aplica a lo elegido se cierra sola.
+ */
+export class EditorSeleccion {
+  private s: Seleccion = NADA;
+  private herr: HerramientaTaller | null = null;
+  private pest: PestanaHerramienta | null = null;
+  private mas = false;
+  private copia: PiezaCopiada | null = null;
+  /** Conectar · Unir: la base y el brazo, el tipo, el eje y el recorrido (la misma herramienta de BL-MEC). */
+  readonly unir = new HerramientaUnir();
+  /** Modelar · Puntos: qué hacen las vecinas y si el próximo toque en la superficie suma un punto. */
+  vecinas: ModoVecinas = 'apoyar';
+  sumandoPunto = false;
+  private oyentes: OyentesSeleccion;
+  private escuchas: (() => void)[] = [];
+
+  constructor(
+    private readonly modelo: ModeloVehiculo,
+    private readonly def: BuscarDef,
+    oyentes: OyentesSeleccion = {},
+  ) {
+    this.oyentes = oyentes;
+    // Deshacer, quitar y cargar un plano: lo elegido sigue valiendo o sube de nivel, nunca apunta a una pieza que no existe.
+    modelo.alCambiar(() => this.validar());
+  }
+
+  /** Cambia los oyentes (el cierre los engancha después de crear el taller). */
+  ponerOyentes(o: OyentesSeleccion): void {
+    this.oyentes = { ...this.oyentes, ...o };
+  }
+
+  get seleccion(): Seleccion {
+    return this.s;
+  }
+  get herramienta(): HerramientaTaller | null {
+    return this.herr;
+  }
+  get pestana(): PestanaHerramienta | null {
+    return this.pest;
+  }
+  get eligiendoMas(): boolean {
+    return this.mas;
+  }
+  get hayCopia(): boolean {
+    return this.copia !== null;
+  }
+  get portapapeles(): PiezaCopiada | null {
+    return this.copia;
+  }
+  /** Las piezas que abarca lo elegido (la del punto también). */
+  get piezas(): Uid[] {
+    return piezasDe(this.s);
+  }
+
+  private get grafo(): GrafoVehiculo {
+    return this.modelo.vista as GrafoVehiculo;
+  }
+
+  private avisar(): void {
+    this.oyentes.alCambiar?.();
+    for (const f of this.escuchas) f();
+  }
+
+  /** Suma quien quiere saber cuándo cambia lo elegido (la barra contextual, la placa), sin quitar al taller. Devuelve cómo dejar de escuchar. */
+  escuchar(f: () => void): () => void {
+    this.escuchas.push(f);
+    return () => void (this.escuchas = this.escuchas.filter((x) => x !== f));
+  }
+
+  /** Revalida contra el grafo de ahora; cierra la herramienta si ya no aplica. Devuelve si algo cambió. */
+  validar(): boolean {
+    const v = seleccionValida(this.s, this.grafo);
+    const cambio = v !== this.s;
+    this.s = v;
+    const herrAntes = this.herr;
+    const pestAntes = this.pest;
+    this.ajustarHerramienta();
+    if (this.s.tipo === 'nada') this.mas = false;
+    const algo = cambio || herrAntes !== this.herr || pestAntes !== this.pest;
+    if (algo) this.avisar();
+    return algo;
+  }
+
+  /** Pone lo elegido (validado contra el grafo). Un punto abre Modelar · Puntos; dejar el punto vuelve a la pestaña Forma si la hay. */
+  elegir(s: Seleccion): void {
+    const v = seleccionValida(s, this.grafo);
+    if (mismaSeleccion(v, this.s)) return;
+    this.s = v;
+    if (v.tipo === 'nada') this.mas = false;
+    if (v.tipo === 'punto') {
+      this.herr = 'modelar';
+      this.pest = 'puntos';
+    }
+    this.ajustarHerramienta();
+    this.sumandoPunto = false;
+    this.avisar();
+  }
+
+  /** Elige un punto de la escultura de la pieza (S3). */
+  elegirPunto(pieza: Uid, punto: string): void {
+    this.elegir({ tipo: 'punto', pieza, punto });
+  }
+
+  /**
+   * Un toque corto (o un clic) en la escena: en una pieza la elige; con «Elegir más» encendido o Mayús, la suma o la quita (S5, S6); en el suelo vacío suelta
+   * la selección (salvo con «Elegir más», que no suelta por un toque perdido).
+   */
+  tocarPieza(uid: Uid | null, op: { sumar?: boolean } = {}): void {
+    const sumar = op.sumar || this.mas;
+    if (uid === null) {
+      if (!sumar) this.elegir(NADA);
+      return;
+    }
+    if (sumar) return this.elegir(alternarEnSeleccion(this.s, uid));
+    // Tocar otra vez la pieza del punto no suelta el punto; tocar otra pieza la elige sola.
+    if (this.s.tipo === 'punto' && this.s.pieza === uid) return;
+    this.elegir({ tipo: 'pieza', pieza: uid });
+  }
+
+  /** «Elegir lo unido» (S4): la pieza tocada y todo lo que cuelga de ella por uniones y soldaduras. */
+  elegirLoUnido(desde?: Uid): ResultadoAccion {
+    const base = desde ?? (this.s.tipo === 'grupo' ? this.s.ancla : this.piezas[0]);
+    if (!base) return no('Elige una pieza primero.');
+    const g = seleccionLoUnido(this.grafo, base);
+    if (g.tipo !== 'grupo') return no('No hay nada más unido a esa pieza.');
+    this.elegir(g);
+    return ok(`Lo unido: ${g.piezas.length} piezas.`);
+  }
+
+  /**
+   * Esc (`subirNivel`): suelta un nivel. «Elegir más» encendido → se apaga; una herramienta abierta → se cierra (con un punto elegido, el punto sube a su pieza);
+   * algo elegido → nada. Devuelve qué soltó, o null si no había nada que soltar (para que la prueba o el modo Vía lo usen).
+   */
+  subirNivel(): 'elegirMas' | 'herramienta' | 'punto' | 'seleccion' | null {
+    if (this.mas) {
+      this.mas = false;
+      this.avisar();
+      return 'elegirMas';
+    }
+    if (this.s.tipo === 'punto') {
+      this.s = { tipo: 'pieza', pieza: this.s.pieza };
+      this.pest = pestanasModelar(this.defDe(this.s.pieza))[0] ?? null;
+      if (this.pest === null) this.herr = null;
+      this.avisar();
+      return 'punto';
+    }
+    if (this.herr) {
+      this.cerrarHerramienta();
+      return 'herramienta';
+    }
+    if (this.s.tipo !== 'nada') {
+      this.elegir(NADA);
+      return 'seleccion';
+    }
+    return null;
+  }
+
+  private defDe(uid: Uid) {
+    const p = this.grafo.piezas.find((x) => x.uid === uid);
+    return p ? this.def(p.tipo) : undefined;
+  }
+
+  /** Las pestañas que aplican a la herramienta abierta con lo elegido de ahora (vacío con Ajustar o sin herramienta). */
+  pestanas(h: HerramientaTaller | null = this.herr): PestanaHerramienta[] {
+    if (!h) return [];
+    const uids = this.piezas;
+    if (h === 'modelar') return uids.length === 1 ? pestanasModelar(this.defDe(uids[0]!)) : [];
+    if (h === 'conectar') return pestanasConectar(uids.map((u) => this.defDe(u)));
+    return [...PESTANAS_HERRAMIENTA.ajustar];
+  }
+
+  /** Cierra la herramienta si ya no aplica a lo elegido y corrige la pestaña si la de ahora ya no aplica. */
+  private ajustarHerramienta(): void {
+    if (!this.herr) return;
+    if (this.s.tipo === 'nada') return void ((this.herr = null), (this.pest = null), (this.sumandoPunto = false));
+    if (this.s.tipo === 'punto') {
+      if (this.herr !== 'modelar') this.herr = 'modelar';
+      this.pest = 'puntos';
+      return;
+    }
+    const id: IdAccionSeleccion = this.herr;
+    const acciones = this.acciones();
+    // «Unir» abre Conectar desde varias: la herramienta sigue aplicando si Conectar o Unir están en la barra.
+    const sigue = acciones.some((a) => a.herramienta === this.herr && (a.id === id || a.id === 'unir'));
+    if (!sigue && !(this.herr === 'conectar' && this.pestanas('conectar').length > 0)) {
+      this.herr = null;
+      this.pest = null;
+      return;
+    }
+    const ps = this.pestanas();
+    if (ps.length === 0) this.pest = null;
+    else if (!this.pest || !ps.includes(this.pest)) this.pest = ps[0]!;
+  }
+
+  /** Abre una herramienta (con su pestaña). Si no aplica a lo elegido, no se abre y dice por qué. */
+  abrirHerramienta(h: HerramientaTaller, pestana?: PestanaHerramienta): ResultadoAccion {
+    if (this.s.tipo === 'nada') return no('Elige una pieza primero: las herramientas se abren desde lo elegido.');
+    const ps = this.pestanas(h);
+    const desdeBarra = this.acciones().find((a) => a.herramienta === h && (a.id === h || a.id === 'unir'));
+    if (h !== 'conectar' || ps.length === 0) {
+      if (!desdeBarra) return no(h === 'ajustar' ? 'Esta pieza no tiene nada que ajustar.' : h === 'modelar' ? 'Esta pieza no se modela: no tiene forma, puntos ni material.' : 'Conectar necesita una o dos piezas.');
+      if (!desdeBarra.disponible) return no(desdeBarra.motivo ?? 'No se puede ahora.');
+    }
+    if (pestana && !ps.includes(pestana)) return no(`La pestaña ${pestana} no aplica a lo elegido.`);
+    this.herr = h;
+    this.pest = pestana ?? (h === 'modelar' && this.s.tipo === 'punto' ? 'puntos' : (ps[0] ?? null));
+    if (this.s.tipo === 'punto' && h === 'modelar' && this.pest !== 'puntos') this.s = { tipo: 'pieza', pieza: this.s.pieza };
+    this.sumandoPunto = false;
+    this.avisar();
+    return ok();
+  }
+
+  /** Cambia de pestaña dentro de la herramienta abierta. Dejar Puntos sube el punto elegido a su pieza. */
+  elegirPestana(p: PestanaHerramienta): ResultadoAccion {
+    if (!this.herr) return no('No hay ninguna herramienta abierta.');
+    if (!this.pestanas().includes(p)) return no(`La pestaña ${p} no aplica a lo elegido.`);
+    this.pest = p;
+    if (p !== 'puntos' && this.s.tipo === 'punto') this.s = { tipo: 'pieza', pieza: this.s.pieza };
+    this.sumandoPunto = false;
+    this.avisar();
+    return ok();
+  }
+
+  cerrarHerramienta(): void {
+    if (!this.herr) return;
+    this.herr = null;
+    this.pest = null;
+    this.sumandoPunto = false;
+    if (this.s.tipo === 'punto') this.s = { tipo: 'pieza', pieza: this.s.pieza };
+    this.unir.reiniciar();
+    this.avisar();
+  }
+
+  /** Lo que `accionesPara` no sabe del grafo: la prueba de caras, el portapapeles, la herramienta abierta y «Elegir más». */
+  contexto(): ContextoAcciones {
+    const g = this.grafo;
+    return { seTocan: (a, b) => seTocan(g, this.def, a, b), hayCopia: this.copia !== null, herramientaAbierta: this.herr, eligiendoMas: this.mas };
+  }
+
+  /** Las acciones de la barra contextual y de su menú «Más» para lo elegido. */
+  acciones(): AccionSeleccion[] {
+    return accionesPara(this.s, this.grafo, this.def, this.contexto());
+  }
+
+  /** La línea de la placa (sin la masa, que suma la hoja de stats). */
+  nombre(): string {
+    return nombreDeSeleccion(this.s, this.grafo, this.def, { seTocan: (a, b) => seTocan(this.grafo, this.def, a, b) });
+  }
+
+  /**
+   * Hace lo que dice la acción `id` de la barra o del menú «Más» con lo elegido de ahora. Una acción que no aplica, o que aplica pero está apagada, no hace
+   * nada y devuelve su motivo (el mismo que muestra el botón). Cada cambio del grafo es un solo paso de deshacer.
+   */
+  aplicarAccion(id: IdAccionSeleccion): ResultadoAccion {
+    const a = this.acciones().find((x) => x.id === id);
+    if (!a) return no(this.s.tipo === 'nada' ? 'No hay nada elegido.' : 'Esa acción no aplica a lo elegido.');
+    if (!a.disponible) return no(a.motivo ?? 'No se puede ahora.');
+    const uids = this.piezas;
+    switch (id) {
+      case 'ajustar':
+      case 'modelar':
+      case 'conectar':
+        // Tocar la herramienta abierta la cierra (alternar, S7).
+        if (this.herr === id) return (this.cerrarHerramienta(), ok());
+        return this.abrirHerramienta(id);
+      case 'unir':
+        return this.prepararUnir();
+      case 'soldar':
+        return this.soldar();
+      case 'guardar':
+        if (!this.oyentes.guardarEnsamble) return no('La biblioteca de ensambles no está disponible aquí.');
+        this.oyentes.guardarEnsamble(uids);
+        return ok();
+      case 'duplicar':
+        return this.duplicar();
+      case 'quitar':
+        return this.quitar();
+      case 'elegirMas':
+        this.mas = !this.mas;
+        this.avisar();
+        return ok(this.mas ? 'Toca otras piezas para sumarlas o quitarlas. Esc termina.' : undefined);
+      case 'quitarPunto':
+        return this.quitarPuntoElegido();
+      case 'sumarPunto':
+        this.sumandoPunto = !this.sumandoPunto;
+        this.avisar();
+        return ok(this.sumandoPunto ? 'Toca la superficie de la pieza donde va el punto nuevo.' : undefined);
+      case 'mas':
+        return ok();
+      case 'copiar':
+        return this.copiar();
+      case 'pegar':
+        if (!this.copia) return no('No hay nada copiado: usa Copiar primero.');
+        if (!this.def(this.copia.tipo)) return no('La pieza copiada ya no está en el catálogo.');
+        if (!this.oyentes.pegar) return no('Pegar necesita la escena: no está disponible aquí.');
+        this.oyentes.pegar(this.copia);
+        return ok('Engancha la copia a un punto de unión.');
+      case 'elegirLoUnido':
+        return this.elegirLoUnido();
+      case 'encuadrar':
+        this.oyentes.encuadrar?.(uids);
+        return ok();
+      case 'anclarBanco':
+        return this.anclarBanco();
+    }
+  }
+
+  // ——— Acciones que cambian el grafo ———
+
+  /** Unir (S5, dos piezas que no se tocan): abre Conectar · Unir con la primera como base y la segunda como brazo, listas para elegir el tipo y confirmar. */
+  private prepararUnir(): ResultadoAccion {
+    const [a, b] = this.piezas;
+    if (!a || !b) return no('Unir junta exactamente 2 piezas.');
+    const g = this.modelo.grafo;
+    const pa = g.piezas.find((p) => p.uid === a)!;
+    const pb = g.piezas.find((p) => p.uid === b)!;
+    const da = this.def(pa.tipo);
+    const db = this.def(pb.tipo);
+    if (!da || !db) return no('Hay una pieza cuyo tipo ya no está en el catálogo.');
+    // El giro va en la cara de la base que mira al brazo: el punto de su caja más cercano al centro del brazo.
+    const cb = new Vector3(...pb.posicion);
+    const punto = cajaPieza(da, pa).clampPoint(cb, new Vector3());
+    const normal = cb.clone().sub(punto);
+    if (normal.lengthSq() < 1e-9) normal.set(0, 1, 0);
+    normal.normalize();
+    this.unir.reiniciar();
+    this.unir.tocar(g, this.def, { pieza: a, punto, normal });
+    this.unir.tocar(g, this.def, { pieza: b, punto: cb, normal: normal.clone().negate() });
+    this.herr = 'conectar';
+    this.pest = 'unir';
+    this.avisar();
+    return ok(`${nombrePieza(g, a, this.def)} es la base y ${nombrePieza(g, b, this.def)} el brazo: elige el tipo y toca «Unir».`);
+  }
+
+  /** «Unir» de la hoja Conectar · Unir: aplica la unión elegida (un paso de deshacer). */
+  confirmarUnir(): ResultadoAccion {
+    const tipo = this.unir.tipo;
+    const r = this.unir.confirmar(this.modelo.grafo, this.def);
+    if (!r.ok) return no(`No se puede unir: ${r.motivo}.`);
+    this.modelo.aplicarCambio(r.grafo);
+    return ok(`${r.cambiada ? 'Unión cambiada a' : 'Unidas con'} ${NOMBRE_UNION[tipo]}.${r.notas.length ? ` ${r.notas.join(' ')}` : ''}`);
+  }
+
+  /** Soldar: la autoridad es `soldar()` de `src/vehiculo/soldadura.ts`; lo elegido pasa a ser el grupo soldado. */
+  soldar(): ResultadoAccion {
+    const r = soldar(this.modelo.grafo, this.def, this.piezas);
+    if (!r.ok) return no(`No se puede soldar: ${r.motivo}.`);
+    this.modelo.aplicarCambio(r.grafo);
+    this.elegir(seleccionDePiezas(r.piezas));
+    return ok(`${r.piezas.length} piezas soldadas en una.`);
+  }
+
+  /** Conectar · Soldar · Separar: quita la soldadura de lo elegido (las piezas siguen unidas). */
+  separar(): ResultadoAccion {
+    const uid = this.piezas.find((u) => estaSoldada(this.grafo, u));
+    if (!uid) return no('Lo elegido no está soldado.');
+    const r = desoldar(this.modelo.grafo, uid);
+    if (!r.ok) return no(r.motivo);
+    this.modelo.aplicarCambio(r.grafo);
+    return ok(`${r.piezas.length} piezas separadas: siguen unidas, sin la soldadura.`);
+  }
+
+  /**
+   * Duplicar: copia lo elegido (con sus uniones de adentro y su soldadura) justo al lado, en el primer lado libre: +X, −X, +Z, −Z o arriba; lo elegido pasa a
+   * ser la copia.
+   */
+  private duplicar(): ResultadoAccion {
+    const g = this.modelo.grafo;
+    const caja = new Box3();
+    for (const u of grupoDe(g, this.piezas)) {
+      const p = g.piezas.find((x) => x.uid === u)!;
+      const d = this.def(p.tipo);
+      if (d) caja.union(cajaPieza(d, p));
+    }
+    const t = caja.getSize(new Vector3());
+    const r3 = (x: number) => Math.round(x * 10000) / 10000;
+    const lados: [number, number, number][] = [[r3(t.x), 0, 0], [-r3(t.x), 0, 0], [0, 0, r3(t.z)], [0, 0, -r3(t.z)], [0, r3(t.y), 0]];
+    let r = duplicarGrupo(g, this.def, this.piezas, lados[0]);
+    for (const lado of lados.slice(1)) {
+      if (r.ok) break;
+      const otro = duplicarGrupo(g, this.def, this.piezas, lado);
+      if (otro.ok) r = otro;
+    }
+    if (!r.ok) return no(`No se puede duplicar: no hay lugar libre al lado (${r.motivo}).`);
+    this.modelo.aplicarCambio(r.grafo);
+    this.elegir(seleccionDePiezas(r.piezas));
+    return ok(`Duplicada${r.piezas.length > 1 ? 's' : ''} ${r.piezas.length} pieza${r.piezas.length > 1 ? 's' : ''}.${r.avisos.length ? ` ${r.avisos.join(' ')}` : ''}`);
+  }
+
+  /** Quitar: lo elegido sale del vehículo en un solo paso de deshacer (sin pedir confirmar: Deshacer está a la vista, S10). */
+  private quitar(): ResultadoAccion {
+    let g = this.modelo.grafo;
+    const uids = this.piezas;
+    for (const u of uids) g = grafoSin(g, u);
+    this.modelo.aplicarCambio(g);
+    this.elegir(NADA);
+    return ok(`Quitada${uids.length > 1 ? 's' : ''} ${uids.length} pieza${uids.length > 1 ? 's' : ''}. Deshacer la${uids.length > 1 ? 's' : ''} devuelve.`);
+  }
+
+  private quitarPuntoElegido(): ResultadoAccion {
+    if (this.s.tipo !== 'punto') return no('Elige un punto primero.');
+    const { pieza, punto } = this.s;
+    const r = quitarPunto(this.modelo.grafo, this.def, pieza, punto, { vecinas: this.vecinas });
+    if (!r.ok) return no(`No se puede quitar el punto: ${r.motivo}.`);
+    this.modelo.aplicarCambio(r.grafo);
+    this.elegir({ tipo: 'pieza', pieza });
+    this.herr = 'modelar';
+    this.pest = 'puntos';
+    this.avisar();
+    return ok(`Punto ${punto} quitado.`);
+  }
+
+  /** Suma un punto en el medio de la arista más cercana al punto elegido (o la primera arista) y lo elige: «Sumar punto» sin tocar la superficie. */
+  sumarPuntoJunto(): ResultadoAccion {
+    const uid = this.piezas[0];
+    if (!uid) return no('Elige una pieza primero.');
+    const e = esculpidoActual(this.modelo.grafo, this.def, uid);
+    if (!e) return no('Esta pieza no se esculpe.');
+    const desde = this.s.tipo === 'punto' ? this.s.punto : null;
+    const aristas = aristasConCentro(e);
+    const arista = (desde ? aristas.find((x) => x.arista.includes(desde)) : undefined) ?? aristas[0];
+    if (!arista) return no('La pieza no tiene aristas donde sumar.');
+    const r = sumarPunto(this.modelo.grafo, this.def, uid, arista.arista, { vecinas: this.vecinas });
+    if (!r.ok || !r.id) return no(`No se puede sumar el punto: ${r.motivo ?? 'esa forma no es válida'}.`);
+    this.modelo.aplicarCambio(r.grafo);
+    this.sumandoPunto = false;
+    this.elegirPunto(uid, r.id);
+    return ok(`Punto ${r.id} sumado.`);
+  }
+
+  private copiar(): ResultadoAccion {
+    const r = copiarPieza(this.grafo, this.def, this.piezas[0]);
+    if (!r.ok) return no(`No se copió: ${r.motivo}.`);
+    this.copia = r.copia;
+    this.avisar();
+    return ok(`${textoCopia(r.copia)}. Pegar la engancha a un punto de unión.`);
+  }
+
+  /** El portapapeles de Copiar y Pegar (lo escriben también Ctrl+C con el cursor encima y el taller). */
+  ponerCopia(c: PiezaCopiada | null): void {
+    this.copia = c;
+  }
+
+  /** Copia una pieza sin elegirla (Ctrl+C con el cursor encima). */
+  copiarPieza(uid: Uid): ResultadoAccion {
+    const r = copiarPieza(this.grafo, this.def, uid);
+    if (!r.ok) return no(`No se copió: ${r.motivo}.`);
+    this.copia = r.copia;
+    this.avisar();
+    return ok(`${textoCopia(r.copia)}.`);
+  }
+
+  private anclarBanco(): ResultadoAccion {
+    const uid = this.piezas[0]!;
+    const soltar = this.grafo.anclaBanco === uid;
+    this.modelo.fijarAnclaBanco(soltar ? null : uid);
+    return ok(soltar ? 'Suelta del banco.' : 'Anclada al banco: queda fija a la mesa al probar en el banco.');
+  }
+
+  /** «Tamaño ×½ … ×2» del menú del grupo (`FACTORES_ESCALA`): escala lo elegido alrededor de su centro. */
+  escalar(factor: number): ResultadoAccion {
+    if (!(FACTORES_ESCALA as readonly number[]).includes(factor)) return no(`El tamaño cambia en ${FACTORES_ESCALA.join(', ')} veces.`);
+    if (this.piezas.length === 0) return no('Elige una o más piezas.');
+    const r = escalarGrupo(this.modelo.grafo, this.def, this.piezas, factor);
+    if (!r.ok) return no(`No se puede: ${r.motivo}.`);
+    this.modelo.aplicarCambio(r.grafo);
+    return ok(r.avisos.join(' ') || undefined);
+  }
+
+  /** Renombrar desde la placa de lo elegido (decisión del central, F9): B3 dibuja el campo y manda el texto; vacío vuelve al nombre del catálogo. */
+  comprobarNombre(texto: string): string | null {
+    if (this.s.tipo !== 'pieza') return 'Se renombra una pieza a la vez.';
+    const r = comprobarNombrePieza(this.grafo, this.s.pieza, texto, this.def);
+    return r.ok ? null : r.motivo;
+  }
+
+  renombrar(texto: string): ResultadoAccion {
+    if (this.s.tipo !== 'pieza') return no('Se renombra una pieza a la vez.');
+    if (texto.trim() === '') return (this.modelo.nombrarPieza(this.s.pieza, null, this.def), ok());
+    const motivo = this.comprobarNombre(texto);
+    if (motivo) return no(motivo);
+    this.modelo.nombrarPieza(this.s.pieza, texto, this.def);
+    return ok();
+  }
+}
