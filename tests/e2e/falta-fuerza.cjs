@@ -75,16 +75,18 @@ async function leerAviso(page) {
     const banda = document.querySelector('[data-prueba="diagnostico"]');
     const resumen = banda && banda.querySelector('[data-campo="resumen"]');
     const enBanda = visible(banda) && resumen && /^Falta fuerza/.test(resumen.textContent.trim());
-    if (!enBanda) return visible(hud) ? { texto: hud.textContent, pedidoNm: Number(hud.dataset.pedidoNm), disponibleNm: Number(hud.dataset.disponibleNm), mueve: hud.dataset.mueve, dosVeces: false } : null;
+    if (!enBanda) return visible(hud) ? { texto: hud.textContent, pedidoNm: Number(hud.dataset.pedidoNm), disponibleNm: Number(hud.dataset.disponibleNm), mueve: hud.dataset.mueve, dosVeces: false, fuente: 'hud' } : null;
     const m = /necesitas ([\d.]+) N·m, tienes ([\d.]+) N·m/.exec(resumen.textContent);
     const n = (s) => Number(s.replace(/\./g, ''));
-    return { texto: resumen.textContent.trim().replace(/ \((≈ )?[\d.]+ %\)$/, '').replace(/ en las ruedas$/, ''), pedidoNm: m ? n(m[1]) : NaN, disponibleNm: m ? n(m[2]) : NaN, mueve: banda.dataset.mueve, dosVeces: visible(hud) };
+    return { texto: resumen.textContent.trim().replace(/ \((≈ )?[\d.]+ %\)$/, '').replace(/ en las ruedas$/, ''), pedidoNm: m ? n(m[1]) : NaN, disponibleNm: m ? n(m[2]) : NaN, mueve: banda.dataset.mueve, dosVeces: !!visible(hud), fuente: 'banda' };
   }, AVISO);
 }
 
 /**
  * Conduce a fondo: `mando(gas)` pone o quita el acelerador (tecla W o joystick arriba). Con `hasta`, para al llegar a esa altura;
- * con `hastaAviso`, al ver el aviso «Falta fuerza» (y lo captura); si no, sigue `duracionMs`.
+ * con `hastaAviso`, al ver el aviso «Falta fuerza» en la banda del diagnóstico (y lo captura); si no, sigue `duracionMs`.
+ * BL-F10-DIAG: el HUD puede pintar el aviso un instante antes que la banda (que luego lo quita del HUD); con `hastaAviso` se espera a la banda,
+ * para que las afirmaciones miren siempre el aviso que queda a la vista, sin depender de quién pinta primero.
  */
 async function conducir(page, kit, mando, { hasta, hastaAviso, duracionMs }, res) {
   const t0 = Date.now();
@@ -97,6 +99,11 @@ async function conducir(page, kit, mando, { hasta, hastaAviso, duracionMs }, res
     const a = await leerAviso(page);
     if (a) {
       lecturas++;
+      if (hastaAviso && a.fuente !== 'banda') {
+        await mando(1);
+        await esperar(80);
+        continue;
+      }
       aviso ??= { ...a, alturaM: Math.round(e.telemetria.altitudM * 100) / 100, velocidadKmh: Math.round(e.telemetria.velocidadKmh * 10) / 10, relojS: Math.round((Date.now() - t0) / 100) / 10 };
       if (hastaAviso) {
         await kit.captura('aviso-falta-fuerza');
@@ -180,6 +187,7 @@ async function correr(browser, nombre, opciones, tactil, motores, datos) {
     afirmar(!!m, 'el texto es «Falta fuerza: necesitas X N·m, tienes Y N·m»');
     const x = Number(m[1].replace(/\./g, ''));
     const y = Number(m[2].replace(/\./g, ''));
+    afirmar(aviso.fuente === 'banda', 'el aviso sale en la banda del diagnóstico');
     afirmar(aviso.dosVeces === false, 'sale UNA sola vez: el HUD no repite el aviso de la banda');
     afirmar(x === aviso.pedidoNm && y === aviso.disponibleNm, `las cifras del texto son las del aviso: X = ${x} N·m, Y = ${y} N·m`);
     afirmar(x > 800 && x < 845, `X está donde lo pone la fórmula para 14° (≈ 822 a 838 N·m): ${x} N·m`);
