@@ -577,6 +577,39 @@ export interface DefinicionPieza {
    * `TOLERANCIA_ANCHO_M` del centro de un riel (`ANCHO_VIA_M`).
    */
   ruedaTren?: RuedaTrenPieza;
+  /**
+   * F10 (D-92, BL-P8 `Simetria.md`, campo añadido, opcional): cómo se refleja la pieza para el espejo y Volteado. Ausente: el que da `reflejoPorDefecto`
+   * según su categoría (ver `ReflejoPieza`).
+   */
+  reflejo?: ReflejoPieza;
+}
+
+/**
+ * Cómo se refleja una pieza respecto del plano X = 0 del vehículo (F10, D-92). Siempre cambia la pose (`poseEspejada` de `vehiculo.ts`) y lleva la marca `espejada`; además:
+ * - `forma`: solo se refleja el dibujo (escala −1 en X local); para una pieza simétrica no cambia nada que se vea (estructura, batería, tanque, cámara…).
+ * - `giro`: tiene sentido de giro y la copia gira al revés, para que las dos empujen o avancen hacia el mismo lado: rueda, rueda de tren, motor, motor de cilindros,
+ *   transmisión, propulsor con hélice y bisagra con motor (`ConfiguracionActuador.giro.rpm` cambia de signo; una rueda motriz invierte su par).
+ * - `lado`: tiene lado (izquierda o derecha) y el dibujo y su fuerza se reflejan: un ala o un alerón con perfil, que empuja hacia el mismo lado que su gemela.
+ */
+export type ReflejoPieza = 'forma' | 'giro' | 'lado';
+
+/** El reflejo de una pieza: el de su definición, o el de su categoría (rueda, rueda de tren, motor, motor de cilindros, transmisión, propulsor y mecanismo con giro: `giro`; ala: `lado`; el resto: `forma`). Pura. */
+export function reflejoPorDefecto(d: Pick<DefinicionPieza, 'categoria' | 'reflejo'>): ReflejoPieza {
+  if (d.reflejo) return d.reflejo;
+  switch (d.categoria) {
+    case 'rueda':
+    case 'rueda-tren':
+    case 'motor':
+    case 'motor-cilindros':
+    case 'transmision':
+    case 'propulsor':
+    case 'mecanismo':
+      return 'giro';
+    case 'ala':
+      return 'lado';
+    default:
+      return 'forma';
+  }
 }
 
 /** El radio primitivo de una pieza con acople, en m (null en una cremallera o sin acople). */

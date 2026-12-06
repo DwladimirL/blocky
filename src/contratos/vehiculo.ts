@@ -1,6 +1,6 @@
 // Contrato del nodo `modelo-vehiculo` (MAPA.md, D-10): el grafo del vehículo y su JSON versionado.
 import type { ConfiguracionMotorCilindros, EscapePieza, IdMaterial, MecanicaMotor, RangosRueda, TipoUnion } from './catalogo';
-import { IDS_MATERIAL } from './catalogo';
+import { esUnionAcople, IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { LogicaVehiculo } from './logica';
 
@@ -116,11 +116,31 @@ export interface PiezaColocada {
    * Si falta, el de su definición. Fuera de `RANGOS_ESCAPE`, la física lo recorta y avisa; mal armado, se descarta al leer el plano.
    */
   escape?: EscapePieza;
+  /**
+   * F10 (D-92, campo añadido, opcional): la pieza está reflejada respecto de su plano X local (la copia espejada de otra del otro lado del plano X = 0 del vehículo).
+   * El dibujo la refleja con escala −1 en X local, sus puntos de unión se leen con X local cambiada de signo (`aplicarEspejadaLocal`) y la física invierte el sentido
+   * de lo que gira. La forma del catálogo y su `esculpido` no cambian. Ausente = sin reflejar; solo vale `true`.
+   */
+  espejada?: true;
+  /**
+   * F10 (D-92, campo añadido, opcional): uid de su pareja del otro lado del plano X = 0 (modo espejo). Recíproca: la gemela apunta de vuelta a esta pieza; nunca a sí misma
+   * (`problemasGemelas`). Una gemela rota se descarta al leer el plano y el modo espejo sigue sin ella.
+   */
+  gemela?: Uid;
 }
+
+/** F10 (D-90): el id de punto de un extremo de unión que no es un punto del catálogo sino un punto libre de la superficie, en `Union.ancla`. */
+export const PUNTO_LIBRE = 'libre';
 
 export interface ExtremoUnion {
   pieza: Uid;
+  /** id del punto de unión del catálogo de la pieza, o `PUNTO_LIBRE` (F10, D-90): un punto cualquiera de su superficie, en `Union.ancla`. */
   punto: string;
+  /**
+   * F10 (D-90, campo añadido, opcional; solo con `punto: 'libre'`): la normal de la cara de esta pieza en el ancla, unitaria y hacia afuera de la pieza,
+   * en el marco del vehículo tal como se armó (como `ancla`). Ausente: la del raycast no se guardó y quien la necesite la mide de nuevo.
+   */
+  normal?: Vec3;
 }
 
 export interface Union {
@@ -129,8 +149,10 @@ export interface Union {
   a: ExtremoUnion;
   b: ExtremoUnion;
   /**
-   * BL-MEC (campos añadidos, opcionales; solo uniones móviles hechas con «Unir»). `ancla`: el punto de giro o de arranque, en m en el marco del vehículo tal como se armó;
+   * BL-MEC (campos añadidos, opcionales; uniones móviles hechas con «Unir»). `ancla`: el punto de giro o de arranque, en m en el marco del vehículo tal como se armó;
    * si falta, la posición del punto `a`. `eje`: la dirección de la bisagra o de la corredera (vector unitario en el marco del vehículo); si falta, la normal del punto `a`.
+   * F10 (D-90): una unión `fija` también puede llevar `ancla`; es obligatoria si un extremo es `PUNTO_LIBRE` (el punto de la superficie donde se apoyó, `encaje-superficie`),
+   * y entonces es ese punto (en una bisagra o corredera en un punto libre, también su punto de giro o de arranque).
    */
   ancla?: Vec3;
   eje?: Vec3;
@@ -151,6 +173,76 @@ export function camposUnionBienFormados(u: Pick<Union, 'tipo' | 'ancla' | 'eje' 
     if (!esNumeroEn(r[0], -MAX_RECORRIDO_CORREDERA_M, 0) || !esNumeroEn(r[1], 0, MAX_RECORRIDO_CORREDERA_M) || !(r[1] > r[0])) return false;
   }
   return true;
+}
+
+/** ¿Está bien la `normal` de un extremo (F10)? Ausente, siempre; presente, solo en un extremo `PUNTO_LIBRE` y unitaria. Pura. */
+export function normalExtremoBienFormada(e: ExtremoUnion): boolean {
+  return e.normal === undefined || (e.punto === PUNTO_LIBRE && esUnitario(e.normal));
+}
+
+/** ¿Tiene esta unión algún extremo en un punto libre (F10, D-90)? */
+export function esUnionEnPuntoLibre(u: Pick<Union, 'a' | 'b'>): boolean {
+  return u.a.punto === PUNTO_LIBRE || u.b.punto === PUNTO_LIBRE;
+}
+
+/**
+ * ¿Son bien armados los campos F10 de una unión (D-90)? Una unión sin extremo libre y sin `normal` en sus extremos vale siempre (las de antes).
+ * Con un extremo `PUNTO_LIBRE`: lleva `ancla` (Vec3 finito) y no es un acople (engranaje, correa, leva: esos unen puntos del catálogo). Lo normal es `fija`;
+ * también vale una bisagra, corredera o rótula (una rueda con su eje sobre una cara esculpida, criterio 14 de F10), con su `eje` y `recorrido` como en BL-MEC.
+ * `normal` solo en un extremo libre, unitaria. Pura.
+ */
+export function unionLibreBienFormada(u: Pick<Union, 'tipo' | 'a' | 'b' | 'ancla' | 'eje' | 'recorrido'>): boolean {
+  if (!normalExtremoBienFormada(u.a) || !normalExtremoBienFormada(u.b)) return false;
+  if (!esUnionEnPuntoLibre(u)) return true;
+  return !esUnionAcople(u.tipo) && u.ancla !== undefined && esVec3(u.ancla);
+}
+
+/** Una unión entera bien armada: los campos BL-MEC (`camposUnionBienFormados`) y los de F10 (`unionLibreBienFormada`). Pura. */
+export function unionBienFormada(u: Union): boolean {
+  return camposUnionBienFormados(u) && unionLibreBienFormada(u);
+}
+
+// — Simetría (F10, D-92) —
+
+/** Cambia el signo de X de un vector (posición o dirección) en el marco del vehículo: el reflejo respecto del plano X = 0. Sin −0. Pura. */
+export function espejarVec3(v: Vec3): Vec3 {
+  return [v[0] === 0 ? 0 : -v[0], v[1], v[2]];
+}
+
+/**
+ * La pose reflejada respecto del plano X = 0 del vehículo, la misma para simetría, encaje y dibujo. Con M = diag(−1, 1, 1): M·Rx(a)·M = Rx(a), M·Ry(b)·M = Ry(−b),
+ * M·Rz(c)·M = Rz(−c), así que los ángulos de Euler XYZ (`PiezaColocada.rotacion`, grados) pasan de (a, b, c) a (a, −b, −c), y como el reflejo queda a la derecha
+ * del giro (M·R = R'·M), la pieza reflejada alterna su marca `espejada`. Aplicarla dos veces da la pose de partida. Pura.
+ */
+export function poseEspejada(p: { posicion: Vec3; rotacion: Vec3; espejada?: boolean }): { posicion: Vec3; rotacion: Vec3; espejada: boolean } {
+  const neg = (x: number) => (x === 0 ? 0 : -x);
+  return { posicion: espejarVec3(p.posicion), rotacion: [p.rotacion[0], neg(p.rotacion[1]), neg(p.rotacion[2])], espejada: !p.espejada };
+}
+
+/** Un punto o una normal del marco local de la pieza (por ejemplo `PuntoUnionDef.posicion`) tal como queda en una pieza `espejada`: X local con signo cambiado. Pura. */
+export function aplicarEspejadaLocal(v: Vec3, espejada: boolean | undefined): Vec3 {
+  return espejada ? espejarVec3(v) : [v[0], v[1], v[2]];
+}
+
+/** Un problema de las gemelas de un grafo: la pieza `pieza` apunta a `gemela`, que no existe, es ella misma o no apunta de vuelta. */
+export interface ProblemaGemela {
+  pieza: Uid;
+  gemela: Uid;
+  motivo: 'no existe' | 'es ella misma' | 'no es recíproca';
+}
+
+/** Las gemelas rotas del grafo (D-92): vacío si todas existen, son recíprocas y ninguna apunta a sí misma. Pura. */
+export function problemasGemelas(grafo: Pick<GrafoVehiculo, 'piezas'>): ProblemaGemela[] {
+  const porUid = new Map(grafo.piezas.map((p) => [p.uid, p]));
+  const r: ProblemaGemela[] = [];
+  for (const p of grafo.piezas) {
+    if (p.gemela === undefined) continue;
+    const g = p.gemela;
+    if (typeof g !== 'string' || !porUid.has(g)) r.push({ pieza: p.uid, gemela: String(g), motivo: 'no existe' });
+    else if (g === p.uid) r.push({ pieza: p.uid, gemela: g, motivo: 'es ella misma' });
+    else if (porUid.get(g)!.gemela !== p.uid) r.push({ pieza: p.uid, gemela: g, motivo: 'no es recíproca' });
+  }
+  return r;
 }
 
 /** Cable de energía de una fuente (batería o generador) a un consumidor. */
@@ -207,6 +299,11 @@ export type ResultadoLectura =
       camposDescartados?: Uid[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
+      /**
+       * F10 (D-90): uniones en un punto libre que venían mal armadas (sin `ancla`, un acople, o con `eje` o `recorrido` mal armados): se quitan enteras, porque sin su ancla no dicen
+       * dónde unen; la pieza queda suelta con el aviso de siempre. Una `normal` mal armada solo se quita ella (la unión sigue).
+       */
+      unionesDescartadas?: Uid[];
       /** true si vino de una versión anterior y se migró. */
       migrado: boolean;
       /** true si no se pudo migrar: se abre en solo lectura con `motivo`. */
@@ -223,6 +320,7 @@ export function grafoVacio(nombre = 'Vehículo sin nombre'): GrafoVehiculo {
 }
 
 const esVec3 = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100);
+const esUnitario = (v: unknown): v is Vec3 => esVec3(v) && Math.abs(Math.hypot(...v) - 1) < 1e-3;
 const esTexto = (t: unknown): t is string => typeof t === 'string' && t.length > 0 && t.length <= 16;
 
 /** Tope de puntos de control y de huecos por pieza (el teléfono tiene que aguantar la malla y los colliders). */
