@@ -24,7 +24,7 @@ import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
-import { EVENTO_CERRAR_HOJA, EVENTO_PESTANA_HOJA, type DatosBarra, type DetalleCerrarHoja, type DetallePestanaHoja } from './ui/barra-contextual';
+import { EVENTO_CERRAR_HOJA, EVENTO_PASO_MOVER, EVENTO_PESTANA_HOJA, type DatosBarra, type DetalleCerrarHoja, type DetallePasoMover, type DetallePestanaHoja } from './ui/barra-contextual';
 import { asaPorId, piezasDe, type IdAccionSeleccion } from './contratos/seleccion';
 import { masaDePiezasKg } from './ensambles/guardar';
 import { PanelBanco } from './ui/panel-banco';
@@ -251,7 +251,7 @@ async function arrancar(): Promise<void> {
     const hay = s.tipo !== 'nada';
     entrada.fijarHaySeleccion(hay && !prueba && !modoViaAbierto());
     camaraUI.fijarHaySeleccion(hay);
-    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados } : null);
+    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM } : null);
     firmaAncla = '';
   }
   taller.sel.escuchar(pintarSeleccion);
@@ -294,6 +294,8 @@ async function arrancar(): Promise<void> {
   );
   conectarGestoGizmo(gestoGizmo, escena.lienzo, window);
   // Las pestañas y el ✕ de las hojas de Modelar, Conectar y Ajustar (cabecera común de BL-P7).
+  // BL-T10-PASOS: «Más» · Mover de a de lo unido y de varias llega al editor (el paso de las flechas y del asa del gizmo).
+  document.addEventListener(EVENTO_PASO_MOVER, (e) => void taller.ponerPasoMoverGrupo((e as CustomEvent<DetallePasoMover>).detail.m));
   document.addEventListener(EVENTO_PESTANA_HOJA, (e) => void taller.elegirPestana((e as CustomEvent<DetallePestanaHoja>).detail.pestana));
   document.addEventListener(EVENTO_CERRAR_HOJA, (e) => {
     const h = (e as CustomEvent<DetalleCerrarHoja>).detail.herramienta;

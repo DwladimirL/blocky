@@ -46,6 +46,15 @@
 .bl-ctx-menu__chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .bl-ctx-menu__chip { min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 14px; font-weight: 600; }
 .bl-ctx-menu__chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-ctx-menu__chip[aria-disabled="true"] { opacity: 0.5; }
+/* BL-T10-PASOS · «Mover de a» libre: campo de 44 px como los botones vecinos, con su unidad. */
+.bl-ctx-menu__libre { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch-min); }
+.bl-ctx-menu__campo {
+  font: inherit; font-size: 14px; font-weight: 600; width: 4.5em; min-height: var(--touch-min); padding: 0 var(--space-2);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-s); user-select: text; -webkit-user-select: text;
+}
+.bl-ctx-menu__campo:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 1px; border-color: var(--accent); }
+.bl-ctx-menu__unidad { font-size: 14px; color: var(--ink-muted); }
 
 .bl-ctx-nom {
   display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); padding: 0 0 0 var(--space-3);

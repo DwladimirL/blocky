@@ -68,7 +68,7 @@ import { calcularMontaje, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, ind
 import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../ui/biblioteca-ensambles';
 import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
-import { BOTONES_TALLER_F9, asaPorId, piezasDe } from '../contratos/seleccion';
+import { BOTONES_TALLER_F9, GIRO_GRUPO_MAX_GRADOS, GIRO_GRUPO_MIN_GRADOS, PASO_MOVER_GRUPO_POR_DEFECTO_M, acotarPasoMoverM, asaPorId, piezasDe } from '../contratos/seleccion';
 import { EditorSeleccion, seleccionDePiezas, type ResultadoAccion } from './seleccion';
 import { EditorGizmo, cantidadDePuntero } from './gizmo';
 
@@ -162,7 +162,8 @@ export class Taller {
   private vistaBoceto: IdVista | null = null;
   private pasoBocetoM = 0.05;
   private altoBocetoM: number = ALTO_EXTRUIR_M.porDefecto;
-  private pasoGrupoM = 0.1;
+  /** Cuánto se mueve lo unido o varias con las flechas y con cada paso del asa, en m (BL-T10-PASOS: «Más» · Mover de a). En la sesión, no en el plano. */
+  private pasoGrupoM: number = PASO_MOVER_GRUPO_POR_DEFECTO_M;
   private pasoGiroGrupo = 15;
   private readonly panelMotor: PanelMotor;
   private readonly editorLogica: EditorLogica;
@@ -486,8 +487,28 @@ export class Taller {
   }
 
   ponerPasoGiroGrupo(grados: number): void {
-    this.pasoGiroGrupo = Math.min(90, Math.max(1, Math.round(grados)));
+    this.pasoGiroGrupo = Math.min(GIRO_GRUPO_MAX_GRADOS, Math.max(GIRO_GRUPO_MIN_GRADOS, Math.round(grados)));
     this.oyentes.alAviso(`Lo elegido gira de a ${this.pasoGiroGrupo}°.`);
+  }
+
+  /** Cuánto se mueve lo unido o varias con las flechas y el asa del gizmo, en m (0,01–10, por defecto 0,5). */
+  get pasoMoverGrupoM(): number {
+    return this.pasoGrupoM;
+  }
+
+  /**
+   * «Más» · Mover de a: cambia el paso de mover lo unido o varias. Acepta un número o el texto del campo («1,3»); lo acota y redondea con `acotarPasoMoverM`
+   * y lo avisa con su unidad. Devuelve el paso que quedó, o null si el texto no es un número (el paso no cambia y dice por qué).
+   */
+  ponerPasoMoverGrupo(pedido: number | string): number | null {
+    const m = acotarPasoMoverM(pedido);
+    if (m === null) {
+      this.oyentes.alAviso('El paso de mover es un número en metros, de 0,01 a 10.');
+      return null;
+    }
+    this.pasoGrupoM = m;
+    this.oyentes.alAviso(`Lo elegido se mueve de a ${m.toLocaleString('es-ES')} m.`);
+    return m;
   }
 
   /** Abre una herramienta del taller unificado (Modelar, Conectar, Ajustar) con su pestaña. */

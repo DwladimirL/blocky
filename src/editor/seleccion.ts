@@ -372,6 +372,11 @@ export class EditorSeleccion {
         return ok();
       case 'anclarBanco':
         return this.anclarBanco();
+      case 'tamano':
+      case 'pasoGiro':
+      case 'pasoMover':
+        // Filas de pasos de «Más» (`Gizmo.md` G2): llevan un valor (factor, grados, metros); las aplica el taller con `escalar` o sus `ponerPaso*`.
+        return ok();
     }
   }
 

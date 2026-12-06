@@ -16,7 +16,7 @@ TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vites
 - Archivos en español, en minúsculas y con guiones: `controles-tactiles.ts`.
 - Tipos e interfaces en PascalCase y en español: `GrafoVehiculo`, `HojaStats`. Funciones y variables en camelCase: `calcularHoja`.
 - Unidades en el nombre cuando no son obvias: `potenciaW`, `cargaWh`, `densidadKgM3`, `tiempoPasoMs`.
-- Ejes: X a la izquierda del vehículo, Y arriba, Z adelante. Grilla de 0,5 m (`CELDA_M`). Rotaciones en grados: al colocar, pasos de 15°; al mover un grupo, libre de 1 a 90° (D-49). Con el gizmo, una pieza gira de a 15° y lo unido o varias con el paso que se elige en «Más» de la barra contextual.
+- Ejes: X a la izquierda del vehículo, Y arriba, Z adelante. Grilla de 0,5 m (`CELDA_M`). Rotaciones en grados: al colocar, pasos de 15°; al mover un grupo, libre de 1 a 90° (D-49). Con el gizmo, una pieza gira de a 15° y se mueve de a 0,5 m; lo unido o varias giran y se mueven con los pasos que se eligen en «Más» de la barra contextual (giro 1–90°; mover 0,1 · 0,25 · 0,5 · 1 m o libre de 0,01 a 10 m, por defecto 0,5 m; `PASOS_MOVER_GRUPO_M` y `acotarPasoMoverM` de `src/contratos/seleccion.ts`).
 - Mover, girar y estirar lo elegido (pieza, punto, grupo o varias) es un solo gizmo (D-84, `src/editor/gizmo.ts` + `src/render/gizmo.ts`): con el dedo o el ratón sobre sus asas, y con teclado por las acciones `BOTONES_TALLER_F9` de `src/contratos/entrada.ts` (flechas mueven 0,5 m, R / Mayús + R giran ±15°, Alt + flechas estiran o encogen, Tab recorre las asas, Esc suelta un nivel).
 
 ## Reglas que no se rompen

@@ -34,3 +34,6 @@ export const SELECCION_CARRO_FALTANTE: Seleccion = { tipo: 'pieza', pieza: 'z1' 
 
 /** S2 · capas-carro: una rueda con medida ajustable → Ajustar · Conectar · … */
 export const SELECCION_CARRO_RUEDA: Seleccion = { tipo: 'pieza', pieza: 'r1' };
+
+/** BL-T10-PASOS: lo que escribe el jugador en «Más» · Mover de a (con coma, como en pantalla) y el paso que queda con `acotarPasoMoverM`. */
+export const PASO_MOVER_LIBRE_EJEMPLO = { escrito: '1,3', m: 1.3 } as const;
