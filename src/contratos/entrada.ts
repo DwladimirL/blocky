@@ -33,6 +33,30 @@ export const BOTONES = [
   'camaraSiguiente',
   // F5 (D-38): pasa al modo siguiente de la lógica del vehículo. La tecla (M en manejo) y el botón táctil los pone BL-T5-EDITOR; aditivo: ningún botón de antes cambia.
   'modoSiguiente',
+  // F9 (BL-T9-CONTRATOS, D-79, D-82, `Gizmo.md`): el taller unificado. Aditivo: ningún botón de antes cambia ni se quita. Van aquí y no al final porque
+  // las pruebas de F8 fijan los seis botones de la vía como los últimos de la lista; el orden de `BOTONES` no tiene otro efecto (son claves).
+  // Teclas propuestas en `TECLAS_TALLER_F9` (`src/contratos/seleccion.ts`); las pone el bloque de la escena y la entrada en `src/entrada/entrada.ts`.
+  // `subirNivel` (Esc y «◀ Taller»): suelta un nivel — arrastre → herramienta → selección; en la prueba, vuelve al taller.
+  'subirNivel',
+  // Tab y Mayús + Tab: recorren las asas del gizmo.
+  'asaSiguiente',
+  'asaAnterior',
+  // Flechas (y Mayús + ↑ ↓ para la profundidad): mueven lo elegido 0,5 m por el eje del mundo más parecido a esa dirección de la pantalla (`ejesDeTeclado`).
+  'gizmoDerecha',
+  'gizmoIzquierda',
+  'gizmoArriba',
+  'gizmoAbajo',
+  'gizmoLejos',
+  'gizmoCerca',
+  // Alt + → ← ↑ ↓ y Alt + Mayús + ↑ ↓: estiran o encogen 0,5 m por el eje de la pantalla (ancho, alto, fondo); la cara del lado + de la pantalla se mueve.
+  'gizmoEstirarAncho',
+  'gizmoEncogerAncho',
+  'gizmoEstirarAlto',
+  'gizmoEncogerAlto',
+  'gizmoEstirarFondo',
+  'gizmoEncogerFondo',
+  // Mayús + R: gira −15° (R, `rotar`, sigue girando +15° alrededor del eje elegido con X, Y o Z).
+  'rotarInverso',
   // BL-VR-4: cámara del taller (enfocar la selección, ver todo, vistas exactas), copiar y pegar piezas y elegir el frente del vehículo.
   // Aditivo: ningún botón de antes cambia. Teclas en `src/entrada/entrada.ts`; los botones en pantalla, en `src/ui/camara-taller.ts`.
   'enfocar',

@@ -67,6 +67,10 @@
   --curva-par: #8f3a0c;
   --curva-potencia: #0b6670;
   --curva-antes: #6e7883;
+  /* BL-P7 (2026-12-05): ejes del gizmo (flecha, cubo y anillo de X, Y y Z). Iguales en claro y oscuro: el bloque oscuro no los redefine. */
+  --eje-x: #b8332a;
+  --eje-y: #7cc452;
+  --eje-z: #1f55b8;
   --shadow-panel: 0 1px 0 rgba(26, 32, 38, 0.06), 0 8px 24px rgba(26, 32, 38, 0.14);
   --shadow-block: 0 3px 0 #8f6800;
 }
@@ -199,6 +203,10 @@
   --flujo-combustible: #ffb04d;
   --flujo-quieto: #7b8894;
   --leyenda-w: 344px;
+  /* BL-P7 (2026-12-05): radio del gizmo con ratón y con el dedo (pointer: coarse), y alto de la barra contextual */
+  --gizmo-r: 112px;
+  --gizmo-r-tactil: 128px;
+  --barra-ctx: 60px;
 }
 .display { font-family: var(--font-display); font-size: 39px; line-height: 44px; font-weight: 700; letter-spacing: -0.01em; }
 .title { font-family: var(--font-display); font-size: 25px; line-height: 30px; font-weight: 600; }
