@@ -195,8 +195,14 @@ export interface ViaPreparada {
   largos: Map<string, number>;
   conexiones: ConexionVia[];
   fallos: FalloVia[];
-  /** Los tramos sin fallos: los únicos que guían. */
+  /** Los tramos que guían: los que no tienen fallos y (F9) los trazos libres que guían en parte (`rangosGuia`). */
   guian: Set<string>;
+  /**
+   * F9 (BL-T9-VIA, aditivo, «guía por segmento»): en un trazo libre cuyo único fallo es de radio o de pendiente en algunos segmentos, los rangos que sí guían,
+   * en m desde el inicio del tramo, ordenados y sin solaparse. Solo esos segmentos dejan de guiar: el tren se para antes de ellos (como en un final de vía) y los
+   * demás guían. Ausente o sin el tramo: el tramo guía entero (si está en `guian`) o no guía.
+   */
+  rangosGuia?: Map<string, [number, number][]>;
 }
 
 // — Rueda de tren (catálogo y física) —
@@ -699,18 +705,87 @@ export function validarVia(via: Via): FalloVia[] {
   return fallos;
 }
 
-/** La vía lista para la física y el dibujo: largos, conexiones entre los tramos que guían, fallos y qué tramos guían. */
+/**
+ * F9 (BL-T9-VIA, guía por segmento): los rangos de un tramo libre que guían, en m desde su inicio, midiendo cada segmento (entre dos puntos seguidos) con las mismas
+ * muestras y límites que `medidasDeTramo` y `validarVia`: un segmento no guía si en alguna de sus muestras el radio queda bajo `RADIO_MIN_M` o la pendiente pasa de
+ * `PENDIENTE_MAX_PCT`. null si no es un tramo libre o si todos sus segmentos guían; vacío si ninguno guía.
+ */
+export function rangosQueGuian(t: TramoVia): [number, number][] | null {
+  if (t.forma.tipo !== 'libre' || erroresDeForma(t).length > 0) return null;
+  const poli = polilineaLibre(t.forma.puntos);
+  const pts = poli.puntos;
+  const acc = poli.acumulado;
+  const segmentos = t.forma.puntos.length - 1;
+  const malo = new Array<boolean>(segmentos).fill(false);
+  const seg = (k: number) => Math.min(segmentos - 1, Math.floor(k / MUESTRAS_POR_SEGMENTO));
+  for (let k = 1; k < pts.length; k++) {
+    const d = restar(pts[k]!, pts[k - 1]!);
+    const h = Math.hypot(d[0], d[2]);
+    const pct = h > EPS ? (Math.abs(d[1]) / h) * 100 : Math.abs(d[1]) > EPS ? Infinity : 0;
+    if (pct > PENDIENTE_MAX_PCT + 1e-3) malo[seg(k - 1)] = true;
+  }
+  const H = MEDIA_CUERDA_RADIO_M;
+  const total = acc[acc.length - 1] ?? 0;
+  const en = (x: number): Vec3 => muestraLocal(t, Math.min(Math.max(x, 0), total)).p;
+  for (let k = 0; k < pts.length; k++) {
+    const p1 = en(acc[k]! - H);
+    const p2 = pts[k]!;
+    const p3 = en(acc[k]! + H);
+    const a = largo(restar(p2, p1));
+    const b = largo(restar(p3, p2));
+    const c = largo(restar(p3, p1));
+    if (a < EPS || b < EPS) continue;
+    const u = restar(p2, p1);
+    const v = restar(p3, p1);
+    const cruz = largo([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
+    if (cruz > 1e-9 && (a * b * c) / (2 * cruz) < RADIO_MIN_M - 1e-3) malo[seg(k)] = true;
+  }
+  if (!malo.some(Boolean)) return null;
+  const rangos: [number, number][] = [];
+  for (let i = 0; i < segmentos; i++) {
+    if (malo[i]) continue;
+    const desde = acc[i * MUESTRAS_POR_SEGMENTO]!;
+    const hasta = acc[Math.min((i + 1) * MUESTRAS_POR_SEGMENTO, acc.length - 1)]!;
+    const ultimo = rangos[rangos.length - 1];
+    if (ultimo && Math.abs(ultimo[1] - desde) < EPS) ultimo[1] = hasta;
+    else rangos.push([desde, hasta]);
+  }
+  return rangos;
+}
+
+/** F9: ¿la distancia `distanciaM` del tramo cae en un hueco sin guía de un trazo que guía en parte? Los bordes de un rango guían. */
+function enHueco(prep: ViaPreparada, tramo: string, distanciaM: number): boolean {
+  const r = prep.rangosGuia?.get(tramo);
+  return !!r && !r.some(([a, b]) => distanciaM >= a - EPS && distanciaM <= b + EPS);
+}
+
+/** La vía lista para la física y el dibujo: largos, conexiones entre los tramos que guían, fallos, qué tramos guían y (F9) qué parte guía de cada trazo libre. */
 export function prepararVia(via: Via): ViaPreparada {
   const fallos = validarVia(via);
   const conFallo = new Set(fallos.map((f) => f.tramo));
-  const guian = new Set(via.tramos.filter((t) => !conFallo.has(t.id)).map((t) => t.id));
+  // F9: un trazo libre cuyos únicos fallos son de radio o de pendiente en sus segmentos (no de unión, forma ni conexión) guía en los segmentos que cumplen.
+  const rangosGuia = new Map<string, [number, number][]>();
+  for (const t of via.tramos) {
+    if (t.forma.tipo !== 'libre' || !conFallo.has(t.id)) continue;
+    const suyos = fallos.filter((f) => f.tramo === t.id);
+    if (!suyos.every((f) => (f.tipo === 'curva-cerrada' || f.tipo === 'pendiente-excesiva') && f.cifra?.unidad !== '°')) continue;
+    const r = rangosQueGuian(t);
+    if (r && r.length > 0) rangosGuia.set(t.id, r);
+  }
+  const guian = new Set(via.tramos.filter((t) => !conFallo.has(t.id) || rangosGuia.has(t.id)).map((t) => t.id));
   const deGuia = via.tramos.filter((t) => guian.has(t.id));
-  return { via, largos: new Map(deGuia.map((t) => [t.id, largoTramoM(t)])), conexiones: conexionesDeVia({ ...via, tramos: deGuia }), fallos, guian };
+  const largos = new Map(deGuia.map((t) => [t.id, largoTramoM(t)]));
+  const prep: ViaPreparada = { via, largos, conexiones: [], fallos, guian, ...(rangosGuia.size > 0 ? { rangosGuia } : {}) };
+  // Un extremo que cae en un segmento sin guía no se une con el tramo vecino: para el vecino es un final (`tramo-sin-guia`).
+  const extremoGuia = (r: RefExtremo) => !enHueco(prep, r.tramo, r.lado === 'inicio' ? 0 : largos.get(r.tramo)!);
+  prep.conexiones = conexionesDeVia({ ...via, tramos: deGuia }).filter((c) => extremoGuia(c.a) && extremoGuia(c.b));
+  return prep;
 }
 
-/** Lo que hay en una posición de la vía, o null si el tramo no existe o no guía. La tangente sigue el sentido de marcha. */
+/** Lo que hay en una posición de la vía, o null si el tramo no existe o no guía (F9: o si cae en un segmento que no guía). La tangente sigue el sentido de marcha. */
 export function muestrearVia(prep: ViaPreparada, pos: PosicionEnVia): MuestraVia | null {
   if (!prep.guian.has(pos.tramo)) return null;
+  if (enHueco(prep, pos.tramo, pos.distanciaM)) return null;
   const t = prep.via.tramos.find((x) => x.id === pos.tramo)!;
   const m = muestrearTramo(t, pos.distanciaM);
   return pos.sentido === 1 ? m : { posicion: m.posicion, tangente: escalar(m.tangente, -1), izquierda: escalar(m.izquierda, -1) };
@@ -727,6 +802,14 @@ export function avanzarEnVia(prep: ViaPreparada, desde: PosicionEnVia, avanceM: 
     const L = prep.largos.get(pos.tramo);
     if (L === undefined) return { posicion: pos, finDeVia: true };
     const d = pos.distanciaM + resto;
+    // F9: en un trazo que guía en parte, el borde de un segmento sin guía es un final (el tren se para antes).
+    const rangos = prep.rangosGuia?.get(pos.tramo);
+    if (rangos) {
+      const r = rangos.find(([a, b]) => pos.distanciaM >= a - EPS && pos.distanciaM <= b + EPS);
+      if (!r) return { posicion: pos, finDeVia: true };
+      if (d < r[0] - EPS && r[0] > EPS) return { posicion: { ...pos, distanciaM: r[0] }, finDeVia: true };
+      if (d > r[1] + EPS && r[1] < L - EPS) return { posicion: { ...pos, distanciaM: r[1] }, finDeVia: true };
+    }
     if (d >= -EPS && d <= L + EPS) return { posicion: { ...pos, distanciaM: Math.min(Math.max(d, 0), L) }, finDeVia: false };
     const lado: LadoTramo = d > L ? 'fin' : 'inicio';
     const sobra = d > L ? d - L : -d;
@@ -756,6 +839,7 @@ export function proyectarEnVia(prep: ViaPreparada, p: Vec3): { posicion: Posicio
     const n = Math.max(1, Math.ceil(L / 0.1));
     for (let i = 0; i <= n; i++) {
       const s = (L * i) / n;
+      if (enHueco(prep, t.id, s)) continue;
       const q = muestrearTramo(t, s).posicion;
       const d2 = punto(restar(p, q), restar(p, q));
       if (!mejor || d2 < mejor.d2) mejor = { tramo: t, s, d2 };
@@ -764,10 +848,13 @@ export function proyectarEnVia(prep: ViaPreparada, p: Vec3): { posicion: Posicio
   if (!mejor) return null;
   // Afinado: proyecta sobre la tangente local dos veces.
   const L = prep.largos.get(mejor.tramo.id)!;
+  // F9: en un trazo que guía en parte, el afinado no sale del rango que guía donde cayó la búsqueda.
+  const s0 = mejor.s;
+  const [lo, hi] = prep.rangosGuia?.get(mejor.tramo.id)?.find(([a, b]) => s0 >= a - EPS && s0 <= b + EPS) ?? [0, L];
   let s = mejor.s;
   for (let k = 0; k < 2; k++) {
     const m = muestrearTramo(mejor.tramo, s);
-    s = Math.min(Math.max(s + punto(restar(p, m.posicion), m.tangente), 0), L);
+    s = Math.min(Math.max(s + punto(restar(p, m.posicion), m.tangente), lo), hi);
   }
   const m = muestrearTramo(mejor.tramo, s);
   const r = restar(p, m.posicion);

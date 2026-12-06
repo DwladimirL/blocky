@@ -9,8 +9,8 @@ import type { EstadoLogica } from '../contratos/logica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import type { ConvoyEnVia, Via } from '../contratos/rieles';
-import { erroresConvoy, prepararVia } from '../contratos/rieles';
+import type { AvisoVia, ConvoyEnVia, Via } from '../contratos/rieles';
+import { ANCHO_VIA_M, erroresConvoy, prepararVia, TOLERANCIA_ANCHO_M } from '../contratos/rieles';
 import { armarGrafoConvoy, nombreEnganche } from '../rieles/convoy';
 import { masaPiezaKg } from '../fisica/ruedas';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
@@ -30,6 +30,21 @@ import { MandoBanco } from './banco-motor';
 import { calcularMotorCilindros } from '../catalogo/motor';
 import { configuracionDeMotor } from '../energia/combustible';
 
+const cifraM = (x: number) => x.toFixed(2).replace('.', ',');
+
+/**
+ * F9 (BL-T9-VIA): los avisos de la vía (`AvisoVia`) como salen en la interfaz: qué pasó, qué lo provocó y qué hacer, en una o dos frases. Las cifras salen del contrato.
+ * `enganche-suelto` es el de respaldo: con el convoy de la prueba sale `textoEngancheSuelto` (nombres y cifras) seguido de `QUE_HACER_ENGANCHE`.
+ */
+export const TEXTO_AVISO_VIA: Record<AvisoVia, string> = {
+  'fin-de-via': 'Fin de la vía: el tren frenó solo antes del final. Acelera hacia el otro lado, o alarga o cierra la vía en el modo Vía.',
+  'fuera-de-via': `El tren se salió de la vía: una rueda quedó a más de ${cifraM(TOLERANCIA_ANCHO_M)} m de su riel (curva tomada muy rápido, o ruedas fuera del ancho de ${cifraM(ANCHO_VIA_M)} m). Reinicia y toma las curvas más despacio.`,
+  'enganche-suelto': 'Un enganche pasó lo que aguanta y se soltó: los vagones de atrás quedan sueltos y frenan. Arranca y frena más suave, o sube la fuerza del enganche.',
+};
+
+/** F9: qué hacer después de que un enganche se suelta (va detrás de `textoEngancheSuelto`, que dice cuál y con qué cifras). */
+export const QUE_HACER_ENGANCHE = 'Arranca y frena más suave, o sube la fuerza del enganche.';
+
 const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'reaparicion-explosion': 'La simulación se disparó: el vehículo volvió al inicio.',
   'reaparicion-borde': 'Saliste del mapa: el vehículo volvió al inicio.',
@@ -41,15 +56,12 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'actuador-sin-fuerza': '',
   'objetivo-recortado': '',
   'actuador-sin-energia': '',
-  // F8 (BL-T8-VIA): la vía. El chip de la vía y el HUD del tren dicen el resto con su cifra (BL-P6 `TrenEnVia.md`).
-  'fin-de-via': 'Fin de la vía: el tren se detuvo.',
-  'fuera-de-via': 'El tren se salió de la vía: una rueda quedó lejos de su riel. Reinicia para volver a ponerlo en la vía.',
-  // F8 (BL-T8-ENGANCHE): el texto con las cifras y los nombres sale de `textoEngancheSuelto`; este es el de respaldo.
-  'enganche-suelto': 'Un enganche pasó lo que aguanta y se soltó: los vagones de atrás quedan sueltos y frenan. Se vuelve a enganchar al tocarse.',
+  // F8 (BL-T8-VIA): la vía. F9 (BL-T9-VIA): cada aviso dice qué pasó, por qué y qué hacer (`TEXTO_AVISO_VIA`).
+  ...TEXTO_AVISO_VIA,
 };
 
 /** F8: el aviso cuando el tren se detiene antes de un tramo que no guía (por un fallo: no conecta, curva muy cerrada, pendiente excesiva). */
-export const TEXTO_TRAMO_SIN_GUIA = 'El tramo siguiente no guía: el tren se detuvo. Toca el tramo marcado para ver su motivo.';
+export const TEXTO_TRAMO_SIN_GUIA = 'El tramo siguiente no guía: el tren se detuvo antes. Toca el tramo marcado en el modo Vía para ver su motivo y arreglarlo.';
 
 /** F8 (BL-T8-ENGANCHE): el aviso de un enganche que se soltó, con sus nombres y sus cifras (BL-P6 `TrenEnVia.md`: «El enganche Locomotora → Vagón se soltó: 5 400 de 5 000 N.»). */
 export function textoEngancheSuelto(nombre: string, fuerzaN: number, fuerzaMaxN: number): string {
@@ -258,7 +270,7 @@ export class SesionPrueba {
       // F8: si el tren paró antes de un tramo con fallo, el aviso lo dice (BL-P6 `TrenEnVia.md`).
       if (a === 'fin-de-via' && this.sim.motivoFin === 'tramo-sin-guia') this.avisar(TEXTO_TRAMO_SIN_GUIA);
       else if (a === 'enganche-suelto' && this.convoy && this.sim.enganchesSoltados.length > 0) {
-        for (const g of this.sim.enganchesSoltados) this.avisar(textoEngancheSuelto(this.convoy.enganches.find((x) => x.id === g.id)?.nombre ?? g.id, g.fuerzaN, g.fuerzaMaxN));
+        for (const g of this.sim.enganchesSoltados) this.avisar(`${textoEngancheSuelto(this.convoy.enganches.find((x) => x.id === g.id)?.nombre ?? g.id, g.fuerzaN, g.fuerzaMaxN)} ${QUE_HACER_ENGANCHE}`);
       } else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
@@ -392,7 +404,7 @@ export class SesionPrueba {
           decimales: 0,
           queLaMueve: 'La fuerza que empujan ahora las ruedas motrices sobre el riel: sube con más par y más ruedas motrices; el agarre del acero la limita (negativa: frena).',
         },
-        { nombre: 'Pendiente', valor: tren.pendientePct, unidad: '%', estimada: false, decimales: 1, queLaMueve: 'La de la vía bajo el tren, en su marcha: positiva sube y pide más tracción; negativa baja.' },
+        { nombre: 'Pendiente', valor: tren.pendientePct, unidad: '%', estimada: false, decimales: 1, queLaMueve: 'La del tramo bajo el centro del tren (la misma del chip del tramo en el modo Vía), en su marcha: positiva sube y pide más tracción; negativa baja.' },
         { nombre: 'Energía', valor: this.balance.cargaTotalWh, unidad: 'Wh', estimada: false, decimales: 1, queLaMueve: 'Baja al acelerar (el motor consume); sube con más capacidad de batería.' },
         ...this.cifrasCombustible(),
         { nombre: 'Fluidez', valor: fps, unidad: 'FPS', estimada: false, decimales: 0, queLaMueve: 'Baja con más piezas y efectos; sube en un equipo más rápido.' },

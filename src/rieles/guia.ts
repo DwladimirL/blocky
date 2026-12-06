@@ -196,15 +196,18 @@ export function extremosHaciaSinGuia(prep: ViaPreparada): Set<string> {
       [c.a, c.b],
       [c.b, c.a],
     ] as const) {
-      if (prep.guian.has(e.tramo) && !prep.guian.has(otro.tramo) && !unidosGuia.has(`${e.tramo}\u0000${e.lado}`)) r.add(`${e.tramo}\u0000${e.lado}`);
+      // F9 (guía por segmento): también cuando el otro tramo guía en parte pero su extremo cae en un segmento que no guía (`prepararVia` no los une).
+      if (prep.guian.has(e.tramo) && !unidosGuia.has(`${e.tramo}\u0000${e.lado}`) && (!prep.guian.has(otro.tramo) || prep.rangosGuia?.has(otro.tramo))) r.add(`${e.tramo}\u0000${e.lado}`);
     }
   }
   return r;
 }
 
-/** Por qué una rueda quedó en un final: `tramo-sin-guia` si el final es el borde de un tramo con fallo; si no, `fin-de-via`. */
+/** Por qué una rueda quedó en un final: `tramo-sin-guia` si el final es el borde de un tramo con fallo (F9: o de un segmento de un trazo que no guía); si no, `fin-de-via`. */
 export function motivoDeFinal(prep: ViaPreparada, pos: PosicionEnVia, haciaSinGuia: Set<string>): MotivoSinGuia {
   const L = prep.largos.get(pos.tramo) ?? 0;
+  // F9 (guía por segmento): un final dentro de un trazo es el borde de un segmento que no guía.
+  if (prep.rangosGuia?.has(pos.tramo) && pos.distanciaM > 1e-6 && pos.distanciaM < L - 1e-6) return 'tramo-sin-guia';
   const lado = pos.distanciaM >= L / 2 ? 'fin' : 'inicio';
   return haciaSinGuia.has(`${pos.tramo}\u0000${lado}`) ? 'tramo-sin-guia' : 'fin-de-via';
 }

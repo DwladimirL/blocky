@@ -4,7 +4,7 @@
 import type { Uid } from '../contratos/comunes';
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { PENDIENTE_MAX_PCT } from '../contratos/rieles';
+import { ANCHO_VIA_M, PENDIENTE_MAX_PCT, TOLERANCIA_ANCHO_M } from '../contratos/rieles';
 import { COEF_RODADURA } from '../fisica/constantes';
 import { masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -154,5 +154,62 @@ export function cifrasTrenEnVia(grafo: GrafoVehiculo, def: BuscarDef, arrastrada
     queLaMueve: `La cuesta más empinada que sube a paso lento${con}. Sube con más par en las ruedas de tren motrices y más peso sobre ellas; baja con cada vagón. La vía no deja cuestas de más de ${PENDIENTE_MAX_PCT} %.`,
   };
   if (subeHasta.valor === null) subeHasta.motivo = t.motivo ?? 'no se puede calcular la masa';
-  return [masaTren, subeHasta];
+  return [masaTren, subeHasta, ...cifrasRuedasTren(grafo, def)];
+}
+
+const fmtM = (x: number) => x.toFixed(2).replace('.', ',');
+
+/** Las ruedas de tren de la creación con su desvío lateral, en m, desde el eje del tren (el centro entre todas, en X: la izquierda del vehículo). */
+function ladosDeRuedas(grafo: GrafoVehiculo, def: BuscarDef): { uid: Uid; desdeCentroM: number }[] {
+  const { todas } = ruedasDeTren(grafo, def);
+  if (todas.length === 0) return [];
+  const xs = todas.map((u) => grafo.piezas.find((p) => p.uid === u)!.posicion[0]);
+  const centro = xs.reduce((s, x) => s + x, 0) / xs.length;
+  return todas.map((uid, i) => ({ uid, desdeCentroM: xs[i]! - centro }));
+}
+
+/**
+ * F9 (BL-T9-VIA, `TrenEnVia.md` D19): las tres cifras del tren que F8 dejó para F9, en la hoja «Vía y tren». Siempre las tres: sin ruedas de tren salen «—» con su motivo.
+ * - «Tracción máx.»: la fuerza más grande que el tren hace sobre el riel, en N (`traccionMaxRielN`: par de las ruedas motrices sobre su radio, topado por el agarre del acero).
+ * - «Ruedas de tren»: cuántas caben en la vía, de cuántas tiene: su plano medio a `ANCHO_VIA_M` / 2 ± `TOLERANCIA_ANCHO_M` del eje del tren (las demás no las guía).
+ * - «Ancho de vía»: la distancia entre las ruedas de tren de un lado y las del otro, en m (de plano medio a plano medio); la vía pide `ANCHO_VIA_M`.
+ * General: sale de las posiciones de las ruedas del grafo, no de un tren de ejemplo.
+ */
+export function cifrasRuedasTren(grafo: GrafoVehiculo, def: BuscarDef): Cifra[] {
+  const d = datosTrenVia(grafo, def);
+  const t = d.ruedasTren > 0 ? traccionMaxRielN(d) : { valor: null, motivo: 'no tiene ruedas de tren' };
+  const lados = ladosDeRuedas(grafo, def);
+  const izq = lados.filter((l) => l.desdeCentroM > 1e-6);
+  const der = lados.filter((l) => l.desdeCentroM < -1e-6);
+  const media = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  const ancho = izq.length > 0 && der.length > 0 ? media(izq.map((l) => l.desdeCentroM)) - media(der.map((l) => l.desdeCentroM)) : null;
+  const caben = lados.filter((l) => Math.abs(Math.abs(l.desdeCentroM) - ANCHO_VIA_M / 2) <= TOLERANCIA_ANCHO_M + 1e-9).length;
+  const traccion: Cifra = {
+    nombre: 'Tracción máx.',
+    valor: t.valor,
+    unidad: 'N',
+    estimada: true,
+    decimales: 0,
+    queLaMueve: 'La fuerza más grande que tus ruedas de tren motrices hacen sobre el riel. Sube con más par en ellas y con más peso encima (el acero agarra poco); baja con ruedas más grandes.',
+  };
+  if (traccion.valor === null) traccion.motivo = t.motivo ?? 'no se puede calcular';
+  const ruedas: Cifra = {
+    nombre: 'Ruedas de tren',
+    valor: lados.length > 0 ? caben : null,
+    unidad: `de ${lados.length}`,
+    estimada: false,
+    decimales: 0,
+    queLaMueve: `Cuántas caben en la vía de las que tiene: su centro a ${fmtM(ANCHO_VIA_M / 2)} m (± ${fmtM(TOLERANCIA_ANCHO_M)}) del eje del tren. Sube poniendo las que quedan fuera a esa distancia; baja si corres alguna más de eso: a esa no la guía la vía.`,
+  };
+  if (ruedas.valor === null) ruedas.motivo = 'no tiene ruedas de tren';
+  const anchoVia: Cifra = {
+    nombre: 'Ancho de vía',
+    valor: ancho,
+    unidad: 'm',
+    estimada: false,
+    decimales: 2,
+    queLaMueve: `De las ruedas de tren de un lado a las del otro. La vía mide ${fmtM(ANCHO_VIA_M)} m: sube separando las ruedas, baja juntándolas; a más de ${fmtM(TOLERANCIA_ANCHO_M)} m de diferencia no la guía.`,
+  };
+  if (anchoVia.valor === null) anchoVia.motivo = lados.length === 0 ? 'no tiene ruedas de tren' : 'sus ruedas de tren están de un solo lado';
+  return [traccion, ruedas, anchoVia];
 }
