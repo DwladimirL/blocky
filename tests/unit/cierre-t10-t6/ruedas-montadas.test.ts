@@ -5,7 +5,7 @@ import { cargarCatalogo } from '../../../src/catalogo';
 import { CARRO_CHASIS_ESCULPIDO_F10, CARRO_EJEMPLO } from '../../../src/contratos/ejemplos';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
 import { calcularMontaje, guardarComoPieza, indicePunto } from '../../../src/ensambles';
-import { unirRuedasEnSusPuntos } from '../../../src/editor/taller';
+import { unirRuedasEnSusPuntos } from '../../../src/ensambles/montar';
 
 const def = cargarCatalogo().obtener;
 const sinTraseras = (): GrafoVehiculo => {
@@ -23,26 +23,29 @@ describe('montar «Mis ruedas»: las dos ruedas con su bisagra', () => {
   if (!r.ok) throw new Error(r.motivo);
   const destino = sinTraseras();
   const c = calcularMontaje(destino, def, r.ensamble, { pieza: 'b5', punto: indicePunto(def('bloque')!, 'x+'), montaje: 0 }, 0);
+  /** El montaje sin la bisagra que añade `unirRuedasEnSusPuntos` a la rueda que no es la del punto de montaje (como antes de BL-T10-CIERRE). */
+  const sinLaOtra = (): { g: GrafoVehiculo; otra: string } => {
+    const g = structuredClone(c.fantasma!);
+    const otra = c.piezas.find((u) => { const b = bisagra(g, u)!; return b.a.pieza !== 'b5' && b.b.pieza !== 'b5'; })!;
+    g.uniones = g.uniones.filter((x) => !(x.tipo === 'bisagra' && (x.a.pieza === otra || x.b.pieza === otra)));
+    return { g, otra };
+  };
 
-  it('el montaje encaja y solo une la rueda del punto de montaje', () => {
+  it('BL-T10-CIERRE: calcularMontaje ya une las dos ruedas (la otra al punto amarillo del otro costado), sin uids repetidos', () => {
     expect(c.ok, c.motivo).toBe(true);
-    const sueltas = c.piezas.filter((u) => !bisagra(c.fantasma!, u));
-    expect(sueltas).toHaveLength(1);
+    for (const u of c.piezas) expect(bisagra(c.fantasma!, u), u).toBeTruthy();
+    const otra = c.piezas.find((u) => { const b = bisagra(c.fantasma!, u)!; return b.a.pieza !== 'b5' && b.b.pieza !== 'b5'; })!;
+    const b = bisagra(c.fantasma!, otra)!;
+    expect([b.a, b.b]).toContainEqual({ pieza: 'b6', punto: 'x-' });
+    expect(new Set(c.fantasma!.uniones.map((u) => u.uid)).size).toBe(c.fantasma!.uniones.length);
   });
 
-  it('con unirRuedasEnSusPuntos la otra rueda se une al punto amarillo del otro costado', () => {
-    const g = unirRuedasEnSusPuntos(c.fantasma!, def, c.piezas);
-    for (const u of c.piezas) expect(bisagra(g, u), u).toBeTruthy();
-    const otra = c.piezas.find((u) => !bisagra(c.fantasma!, u))!;
-    const b = bisagra(g, otra)!;
-    expect([b.a, b.b]).toContainEqual({ pieza: 'b6', punto: 'x-' });
-    expect(g.uniones.length).toBe(c.fantasma!.uniones.length + 1);
-    expect(new Set(g.uniones.map((u) => u.uid)).size).toBe(g.uniones.length);
+  it('unirRuedasEnSusPuntos no suma nada a lo que ya está unido (idempotente)', () => {
+    expect(unirRuedasEnSusPuntos(c.fantasma!, def, c.piezas).uniones).toEqual(c.fantasma!.uniones);
   });
 
   it('una rueda lejos de todo punto amarillo sigue suelta, y lo que ya estaba unido no cambia', () => {
-    const g = structuredClone(c.fantasma!);
-    const otra = c.piezas.find((u) => !bisagra(g, u))!;
+    const { g, otra } = sinLaOtra();
     g.piezas.find((p) => p.uid === otra)!.posicion[1] += 0.3;
     const h = unirRuedasEnSusPuntos(g, def, c.piezas);
     expect(bisagra(h, otra)).toBeUndefined();

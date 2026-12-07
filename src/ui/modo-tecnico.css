@@ -18,8 +18,9 @@
 .bl-tecnico__letra {
   position: absolute; left: 3px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; border-radius: var(--radius-s);
   display: grid; place-items: center; font-family: var(--font-data); font-size: 12px; font-weight: 700; pointer-events: none;
-  background: var(--line-strong); color: var(--hud-ink);
+  background: var(--ink); color: var(--surface);
 }
+/* BL-T10-CIERRE (BL-F10-VIVO 9): la placa «%» de Escala iba en hud-ink sobre line-strong (4,14:1); con ink y surface pasa de 4,5:1 en claro y oscuro. */
 .bl-tecnico__eje[data-eje="x"] .bl-tecnico__letra { background: var(--eje-x); color: var(--hud-ink); }
 .bl-tecnico__eje[data-eje="y"] .bl-tecnico__letra { background: var(--eje-y); color: var(--world-outline); }
 .bl-tecnico__eje[data-eje="z"] .bl-tecnico__letra { background: var(--eje-z); color: var(--hud-ink); }

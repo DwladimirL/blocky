@@ -23,20 +23,19 @@
 .bl-ctx__accion[aria-disabled="true"] .bl-ctx__accion-icono { opacity: 0.55; }
 .bl-ctx__accion:focus-visible, .bl-ctx-menu__fila:focus-visible, .bl-ctx-nom button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
 
-.bl-ctx-menu {
-  /* Encima de la placa, sin mover la caja: abrir «Más» no corre la barra hacia el gizmo. */
-  position: absolute; left: 0; top: calc(var(--barra-ctx) + 6px); z-index: var(--z-sheet);
-  display: flex; flex-direction: column; min-width: 240px; padding: 4px;
-  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
-}
-/* BL-T9-CIERRE: sin sitio abajo, el menú abre hacia arriba de la barra (`orientarMenu`); si tampoco cabe, se desplaza dentro. */
-.bl-ctx-caja--menu-arriba .bl-ctx-menu { top: auto; bottom: calc(100% + 6px); }
-.bl-ctx-menu { overflow-y: auto; }
+/* BL-T10-CIERRE (BL-F10-VIVO 2, `Seleccion.md` v3 S8): «Más» es una hoja (`.bl-forma.bl-hoja--herr.bl-mas`, en `.bl-hojas`), en el sitio de las hojas de
+   herramienta de cada clase; su lista de filas va dentro, sin caja propia. Mientras está abierta, la hoja técnica y la de herramienta se apartan. */
+.bl-mas .bl-ctx-menu { display: flex; flex-direction: column; margin-top: var(--space-1); }
+.bl-mas .bl-ctx-menu[hidden] { display: none; }
+.bl-mas .bl-hoja__cabeza { position: sticky; top: calc(-1 * var(--space-3)); z-index: 1; background: inherit; }
+.bl-taller:has(.bl-mas:not([hidden])) .bl-tecnico,
+.bl-taller:has(.bl-mas:not([hidden])) .bl-hoja--herr:not(.bl-mas),
+.bl-taller:has(.bl-mas:not([hidden])) .bl-hojas > .bl-forma:not(.bl-mas) { visibility: hidden; }
 .bl-ctx-menu__fila {
   font: inherit; display: flex; align-items: center; gap: var(--space-2); min-height: 48px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m);
   background: transparent; color: var(--ink); text-align: left; cursor: pointer; touch-action: manipulation;
 }
-.bl-ctx-menu__fila:hover { background: var(--surface); }
+.bl-ctx-menu__fila:hover { background: var(--surface-sunken); }
 .bl-ctx-menu__fila-icono { width: 20px; text-align: center; font-size: 18px; }
 .bl-ctx-menu__fila-nombre { font-size: 14px; font-weight: 600; }
 .bl-ctx-menu__fila[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
@@ -92,8 +91,6 @@ body[data-clase="CV"] .bl-ctx-caja { left: 0; right: 0; bottom: var(--sa-b); top
 body[data-clase="CV"] .bl-ctx { justify-content: space-around; height: var(--d-paleta-tira, var(--barra-ctx)); }
 body[data-clase="CV"] .bl-ctx__accion { flex: 1; min-width: 0; padding: 0 2px; }
 body[data-clase="CV"] .bl-ctx-nom { align-self: flex-start; }
-body[data-clase="CV"] .bl-ctx-menu { top: auto; bottom: calc(100% + 6px); left: var(--space-2); }
-body[data-clase="CH"] .bl-ctx-menu { top: 0; left: calc(80px + 6px); }
 body[data-clase="CV"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility: hidden; }
 body[data-clase="CV"] .bl-con-forma .bl-ctx-caja { display: none; }
 
@@ -192,3 +189,16 @@ body[data-clase="CH"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility:
 .bl-tecnico .bl-tecnum__tecla {
   min-height: var(--tecla-num);
 }
+
+/* BL-T10-CIERRE (BL-F10-VIVO 4, `Simetria.md` SM2): «⇋ Espejo» en la cabecera de la hoja de colocar, a la derecha del título. */
+.bl-colocar__cabeza { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.bl-colocar__cabeza .bl-forma__titulo { margin: 0; }
+.bl-colocar__espejo { flex: none; min-height: var(--touch-min); padding: 0 var(--space-3); font-weight: 600; white-space: nowrap; }
+
+/* BL-T10-CIERRE (BL-F10-VIVO 5): mientras se coloca o se pega, la pista general («Toca una pieza…») no va: la hoja y la tarjeta dicen qué hacer, y la pista
+   pisaba la tarjeta y su botón «Colocar». */
+#bl-app[data-herramienta="pieza"] .bl-pista, #bl-app[data-herramienta="boceto"] .bl-pista, #bl-app[data-pegando] .bl-pista { display: none; }
+/* BL-T10-CIERRE (BL-F10-VIVO 7): la placa de pegar va bajo la barra de arriba (la del espejo puede estar a la vez, arriba al centro). */
+.bl-placa-modo--pegar { top: calc(var(--d-barra-alto) + var(--space-2) + env(safe-area-inset-top, 0px)); }
+/* Mientras se pegan varias piezas, la barra y su placa se apartan (tapaban dónde tocar): la placa de pegar dice qué hacer y su ✕ cancela. */
+#bl-app[data-pegando] .bl-ctx-caja { visibility: hidden; }

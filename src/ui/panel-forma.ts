@@ -47,6 +47,13 @@ export interface EstadoPanel {
    * (colocar libre lleva su propio botón).
    */
   encaje?: 'superficie' | 'grilla' | null;
+  /**
+   * BL-T10-CIERRE (BL-F10-VIVO 4, `Simetria.md` SM2/SM3): el espejo en X = 0 está encendido. Con el dato, la hoja de colocar lleva el botón «⇋ Espejo»
+   * (así se enciende antes de la primera pieza, también con el dedo). Sin el dato, no sale.
+   */
+  espejo?: boolean;
+  /** BL-T10-CIERRE (BL-F10-VIVO 7, `Seleccion.md` S16): lo que se coloca viene de Pegar (su nombre): la hoja dice «Pegar · Aleta · Toca dónde va». */
+  pegando?: string | null;
 }
 
 export interface AccionesPanel {
@@ -55,6 +62,8 @@ export interface AccionesPanel {
   fijarLibre(si: boolean): void;
   /** F10: «Superficie | Grilla» en la hoja de colocar (lo engancha el cierre de la tanda 5). */
   ponerEncaje?(modo: 'superficie' | 'grilla'): void;
+  /** BL-T10-CIERRE: «⇋ Espejo» de la hoja de colocar (lo mismo que M o «Espejo» de la barra). */
+  alternarEspejo?(): void;
   elegirPasoLibre(m: number): void;
   previsualizarForma(c: CambioForma): void;
   aplicarForma(c: CambioForma): void;
@@ -190,14 +199,21 @@ function htmlColocar(e: EstadoPanel): string {
   const selector = enc
     ? `<div class="bl-colocar__selector" role="radiogroup" aria-label="Cómo se apoya la pieza" data-campo="encaje">${opcionEncaje('superficie', 'Superficie', 'La pieza sigue la cara real que apuntas, también inclinada o esculpida')}${opcionEncaje('grilla', 'Grilla', 'La grilla de 0,5 m y los puntos fijos, como antes (también manteniendo Alt)')}</div>`
     : '';
-  const ayuda = e.libre
+  const espejo =
+    e.espejo === undefined
+      ? ''
+      : `<button type="button" class="bl-boton bl-colocar__espejo${e.espejo ? ' bl-herramienta--activa' : ''}" aria-pressed="${e.espejo}" data-prueba="colocar-espejo" title="Espejo en X = 0 (M): lo que pongas de un lado se repite del otro"><span aria-hidden="true">⇋</span> Espejo${e.espejo ? ' ✓' : ''}</button>`;
+  const gemela = e.espejo ? ' Con el espejo, también su gemela del otro lado.' : '';
+  const ayudaBase = e.libre
     ? 'Libre: la pieza se apoya donde apuntas, sin grilla. Rojo si choca o no toca un punto de unión.'
     : enc === 'superficie'
       ? 'Sigue la cara que apuntas: se une en su punto fijo o en un punto libre de la cara. Alt: grilla mientras lo mantienes.'
       : enc === 'grilla'
         ? 'Encaje apagado · se apoya en la grilla de 0,5 m y en los puntos fijos.'
         : 'En grilla: la pieza se engancha a un punto de unión.';
-  return `<div class="bl-colocar"${enc ? ` data-encaje="${enc}"` : ''}><h3 class="bl-forma__titulo" data-campo="titulo">Colocar pieza</h3>
+  const ayuda = e.pegando ? `Toca dónde va: sigue la cara que apuntas. Esc cancela.${gemela}` : `${ayudaBase}${gemela}`;
+  const titulo = e.pegando ? `Pegar · ${escapar(e.pegando)}` : 'Colocar pieza';
+  return `<div class="bl-colocar"${enc ? ` data-encaje="${enc}"` : ''}${e.pegando ? ' data-origen="pegar"' : ''}><div class="bl-colocar__cabeza"><h3 class="bl-forma__titulo" data-campo="titulo">${titulo}</h3>${espejo}</div>
     ${selector}
     <p class="bl-forma__ayuda" data-campo="ayuda">${ayuda}</p>
     <section class="bl-forma__seccion" data-seccion="libre">
@@ -311,6 +327,7 @@ export class PanelForma {
     if (performance.now() - this.ultimoToqueEscenaMs < 450) return;
     if (t.dataset.eje) return this.acciones.elegirEje(t.dataset.eje as EjeGiro);
     if (t.dataset.pasoLibre !== undefined) return this.acciones.elegirPasoLibre(Number(t.dataset.pasoLibre));
+    if (t.dataset.prueba === 'colocar-espejo') return this.acciones.alternarEspejo?.();
     if (t.classList.contains('bl-colocar__encaje') && (t.dataset.encaje === 'superficie' || t.dataset.encaje === 'grilla')) return this.acciones.ponerEncaje?.(t.dataset.encaje);
     switch (t.dataset.prueba) {
       case 'girar-menos':

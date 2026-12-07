@@ -32,7 +32,8 @@
     "cierre-t10-t5": "node tests/e2e/cierre-t10-t5.cjs",
     "seleccion-amplia": "node tests/e2e/seleccion-amplia.cjs",
     "mis-piezas": "node tests/e2e/mis-piezas.cjs",
-    "cierre-t10-t6": "node tests/e2e/cierre-t10-t6.cjs"
+    "cierre-t10-t6": "node tests/e2e/cierre-t10-t6.cjs",
+    "cierre-t10": "node tests/e2e/cierre-t10.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
