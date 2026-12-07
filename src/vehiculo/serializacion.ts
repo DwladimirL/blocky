@@ -1,6 +1,6 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { actuadorBienFormado, camposUnionBienFormados, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO } from '../contratos/vehiculo';
+import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO } from '../contratos/vehiculo';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
 
@@ -88,8 +88,27 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
     // `actuador` (D-39) y `rueda` (D-43) siguen el mismo patrón: opcionales, y si vienen mal armados la pieza se abre sin ellos.
     if (p.actuador !== undefined && !actuadorBienFormado(p.actuador)) (delete p.actuador, (descartado = true));
     if (p.rueda !== undefined && !ruedaBienFormada(p.rueda)) (delete p.rueda, (descartado = true));
+    // `espejada` (F10, D-92) solo vale `true`: cualquier otra cosa se descarta y la pieza se abre sin reflejar.
+    if (p.espejada !== undefined && (p.espejada as unknown) !== true) (delete p.espejada, (descartado = true));
     if (descartado) camposDescartados.push(p.uid);
   }
+  // `gemela` (F10, D-92): una que no existe, apunta a sí misma o no es recíproca se descarta (se miran todas antes de quitar ninguna); el modo espejo sigue sin ella.
+  const gemelasRotas = new Set(problemasGemelas(g).map((x) => x.pieza));
+  for (const p of g.piezas) {
+    if (!gemelasRotas.has(p.uid)) continue;
+    delete p.gemela;
+    if (!camposDescartados.includes(p.uid)) camposDescartados.push(p.uid);
+  }
+  // Uniones en un punto libre (F10, D-90): una `normal` mal armada se quita sola; si aun así la unión no está bien armada, se quita entera (sin ancla no dice dónde une).
+  const unionesDescartadas: string[] = [];
+  for (const u of g.uniones) {
+    for (const e of [u.a, u.b]) if (e && !normalExtremoBienFormada(e)) delete e.normal;
+  }
+  g.uniones = g.uniones.filter((u) => {
+    if (!u.a || !u.b || !esUnionEnPuntoLibre(u) || (unionLibreBienFormada(u) && camposUnionBienFormados(u))) return true;
+    unionesDescartadas.push(u.uid);
+    return false;
+  });
   // Campos BL-MEC de una unión (`ancla`, `eje`, `recorrido`): opcionales; si vienen mal armados, la unión se abre sin ellos (con su punto y su normal).
   for (const u of g.uniones) {
     if (!camposUnionBienFormados(u)) (delete u.ancla, delete u.eje, delete u.recorrido);
@@ -100,6 +119,6 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
   // `anclaBanco` (D-44) es opcional: si no es el uid de una pieza del vehículo, se descarta y el vehículo queda suelto en la mesa.
   if (g.anclaBanco !== undefined && !(typeof g.anclaBanco === 'string' && g.piezas.some((p) => p.uid === g.anclaBanco))) delete g.anclaBanco;
   const faltantes = g.piezas.filter((p) => !tipoExiste(p.tipo)).map((p) => p.uid);
-  const base = { ok: true as const, grafo: g, faltantes, migrado, soloLectura, ...(esculpidosDescartados.length ? { esculpidosDescartados } : {}), ...(camposDescartados.length ? { camposDescartados } : {}), ...(logicaDescartada ? { logicaDescartada } : {}) };
+  const base = { ok: true as const, grafo: g, faltantes, migrado, soloLectura, ...(esculpidosDescartados.length ? { esculpidosDescartados } : {}), ...(camposDescartados.length ? { camposDescartados } : {}), ...(logicaDescartada ? { logicaDescartada } : {}), ...(unionesDescartadas.length ? { unionesDescartadas } : {}) };
   return motivo !== undefined ? { ...base, motivo } : base;
 }

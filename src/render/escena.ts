@@ -6,6 +6,7 @@ import {
   BackSide,
   BufferGeometry,
   CanvasTexture,
+  CircleGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -18,6 +19,7 @@ import {
   Matrix4,
   Line,
   LineBasicMaterial,
+  LineDashedMaterial,
   LineSegments,
   Mesh,
   MeshBasicMaterial,
@@ -167,6 +169,12 @@ export class Escena {
   private gruposCuerpo = new Map<number, Group>();
   private mallas = new Map<Uid, Mesh>();
   private fantasma = new Group();
+  /** F10 (D-92, BL-P8 `Simetria.md`): el plano X = 0 con el espejo encendido y la gemela de lo que se coloca (contorno de puntos al 50 %). */
+  private planoEspejo = new Group();
+  private fantasmaGemela = new Group();
+  /** F10 (D-90, `EncajeSuperficie.md` ES2): el disco de apoyo y la normal de la cara donde se apoya la pieza que se coloca (`.bl-fantasma__disco`, `__normal`). */
+  private apoyo = new Group();
+  private espejoEncendido = false;
   private marcadores = new Group();
   private cables = new Group();
   /** Puntos de control, marcas de arista y el hueco elegido de la herramienta de esculpir. */
@@ -251,6 +259,9 @@ export class Escena {
       // F6 (BibliotecaEnsambles.md EM4): el hueco «?» de una pieza faltante.
       huecoRelleno: new Color(token('--warn-tint', '#fcefc6')),
       huecoBorde: new Color(token('--warn', '#7d5300')),
+      // F10 (BL-P8 `Simetria.md`): el plano X = 0 lleva el color del eje X del gizmo.
+      ejeX: new Color(token('--eje-x', '#b8332a')),
+      acento: new Color(token('--accent', '#f2b705')),
     };
     this.scene.background = new Color('#a9cde6');
     this.cielo = new Cielo(this.scene.background);
@@ -297,7 +308,7 @@ export class Escena {
     this.rejillaVista = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejillaVista.visible = false;
     this.armarFlechaFrente();
-    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.marcadores, this.cables, this.controles);
+    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles);
 
     if (typeof document !== 'undefined') {
       this.capaGizmo = new CapaGizmo(lienzo);
@@ -400,6 +411,7 @@ export class Escena {
     const l = new LineSegments(new EdgesGeometry(m.geometry, 30), new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }));
     l.position.copy(m.position);
     l.quaternion.copy(m.quaternion);
+    l.scale.copy(m.scale);
     return l;
   }
 
@@ -424,6 +436,9 @@ export class Escena {
     const m = new Mesh(geometriaPieza(def, p), mat);
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
+    // F10 (D-92): una pieza `espejada` se dibuja reflejada en su X local. three.js ve el determinante negativo y da vuelta el frente de las caras,
+    // así las normales siguen hacia afuera y el contorno (que copia la escala) también queda reflejado.
+    m.scale.copy(escalaDeDibujo(p));
     m.userData.uid = p.uid;
     m.userData.colorBase = color.clone();
     // Una pieza cámara se dibuja como una cámara pequeña: el cuerpo (su caja) y un objetivo cilíndrico en la cara delantera (+Z), hacia donde mira (D-42).
@@ -587,8 +602,9 @@ export class Escena {
         const aristas = new EdgesGeometry(esculpida.malla(), 30);
         const pos = aristas.getAttribute('position');
         const q = cuaternionDe(pieza.rotacion);
+        const e = escalaDeDibujo(pieza);
         for (let i = 0; i < pos.count; i++) {
-          const v = new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).applyQuaternion(q).add(new Vector3(...pieza.posicion));
+          const v = new Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)).multiply(e).applyQuaternion(q).add(new Vector3(...pieza.posicion));
           segmentos.push(v.x, v.y, v.z);
         }
         aristas.dispose();
@@ -628,6 +644,77 @@ export class Escena {
     // Las marcas del diagnóstico (y la capa de esfuerzo, F7) siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
     for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
     this.colocarFlechaFrente(grafo, def);
+    if (this.espejoEncendido) this.armarPlanoEspejo();
+  }
+
+  // ——— Simetría (F10, D-92) ———
+
+  /** Enciende o apaga el plano X = 0 del modo espejo (BL-P8 SM2): franja `eje-x` al 16 %, borde discontinuo y el rótulo «X = 0». Solo se ve en el taller. */
+  mostrarPlanoEspejo(encendido: boolean): void {
+    this.espejoEncendido = encendido;
+    if (!encendido) {
+      this.vaciar(this.planoEspejo);
+      this.vaciar(this.fantasmaGemela);
+      return;
+    }
+    this.armarPlanoEspejo();
+  }
+
+  /** ¿Está el plano del espejo a la vista? (para las pruebas). */
+  get planoEspejoVisible(): boolean {
+    return this.espejoEncendido && this.planoEspejo.visible && this.planoEspejo.children.length > 0;
+  }
+
+  private armarPlanoEspejo(): void {
+    this.vaciar(this.planoEspejo);
+    const caja = this.ultimoGrafo ? cajaVehiculo(this.ultimoGrafo.grafo, this.ultimoGrafo.def) : null;
+    this.planoEspejo.add(dibujoPlanoEspejo(caja && !caja.isEmpty() ? caja : null, this.colores.ejeX!));
+    this.planoEspejo.visible = this.modo === 'taller';
+  }
+
+  /**
+   * La gemela que el espejo va a poner del otro lado (BL-P8 SM3): la misma pieza reflejada, al 50 % con contorno de puntos. `null` la quita.
+   * La pieza ya viene reflejada (`fantasmaGemelo` de `src/editor/simetria.ts`).
+   */
+  mostrarGemela(p: PiezaColocada | null, def: DefinicionPieza | undefined, valida: boolean): void {
+    this.vaciar(this.fantasmaGemela);
+    if (!p || !def) return;
+    const color = valida ? this.colores.valido! : this.colores.invalido!;
+    const m = new Mesh(geometriaPieza(def, p), new MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.position.set(...p.posicion);
+    m.quaternion.copy(cuaternionDe(p.rotacion));
+    m.scale.copy(escalaDeDibujo(p));
+    m.name = 'bl-gemela';
+    const borde = new LineSegments(new EdgesGeometry(m.geometry, 30), new LineDashedMaterial({ color: this.colores.contorno!, dashSize: 0.02, gapSize: 0.02, transparent: true, opacity: 0.8 }));
+    borde.computeLineDistances();
+    borde.position.copy(m.position);
+    borde.quaternion.copy(m.quaternion);
+    borde.scale.copy(m.scale);
+    this.fantasmaGemela.add(m, borde);
+  }
+
+  /**
+   * F10 (D-90, `EncajeSuperficie.md` ES2): el disco de apoyo (radio 0,12 m, `accent` al 35 %) en el punto de la cara y la línea de su normal (0,3 m, `accent`).
+   * null los quita (colocar en la grilla, nada en la mano).
+   */
+  mostrarApoyo(a: { punto: Vec3; normal: Vec3 } | null): void {
+    this.vaciar(this.apoyo);
+    if (!a) return;
+    const n = new Vector3(...a.normal).normalize();
+    const p = new Vector3(...a.punto).addScaledVector(n, 0.004);
+    const color = this.colores.acento ?? new Color(token('--accent', '#f2b705'));
+    const disco = new Mesh(new CircleGeometry(0.12, 32), new MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false, side: DoubleSide }));
+    disco.position.copy(p);
+    disco.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), n);
+    disco.name = 'bl-fantasma__disco';
+    const linea = new Line(new BufferGeometry().setFromPoints([p, p.clone().addScaledVector(n, 0.3)]), new LineBasicMaterial({ color }));
+    linea.name = 'bl-fantasma__normal';
+    this.apoyo.add(disco, linea);
+  }
+
+  /** ¿Se ve el disco de apoyo? (para las pruebas). */
+  get apoyoVisible(): boolean {
+    return this.apoyo.children.length > 0;
   }
 
   /** Muestra la pieza candidata como fantasma verde (válida) o rojo (inválida). */
@@ -638,6 +725,7 @@ export class Escena {
     const m = new Mesh(geometriaPieza(def, p), new MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
+    m.scale.copy(escalaDeDibujo(p));
     this.fantasma.add(m, this.contorno(m));
   }
 
@@ -653,6 +741,7 @@ export class Escena {
       const m = new Mesh(geometriaPieza(def(p.tipo), p), new MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
       m.position.set(...p.posicion);
       m.quaternion.copy(cuaternionDe(p.rotacion));
+      m.scale.copy(escalaDeDibujo(p));
       this.fantasma.add(m, this.contorno(m));
     }
   }
@@ -955,7 +1044,8 @@ export class Escena {
     const h = hits[0];
     if (!h || !h.face) return null;
     const m = h.object as Mesh;
-    const normal = h.face.normal.clone().applyQuaternion(m.quaternion).normalize();
+    // Una pieza espejada (escala −1 en X local): la normal de la cara se refleja igual que la malla.
+    const normal = h.face.normal.clone().multiply(m.scale).applyQuaternion(m.quaternion).normalize();
     return { pieza: m.userData.uid as Uid, punto: h.point.clone(), normal };
   }
 
@@ -1057,6 +1147,9 @@ export class Escena {
     this.verVistaLibre();
     this.viaje = null;
     this.modo = 'manejo';
+    this.planoEspejo.visible = false;
+    this.vaciar(this.fantasmaGemela);
+    this.vaciar(this.apoyo);
     this.obstaculosMundo.visible = true;
     this.flechaFrente.visible = false;
     this.rejillaVista.visible = false;
@@ -1512,6 +1605,7 @@ export class Escena {
 
   salirManejo(): void {
     this.modo = 'taller';
+    this.planoEspejo.visible = true;
     this.obstaculosMundo.visible = false;
     this.quitarCortes();
     this.vaciar(this.grupoManejo);
@@ -1556,6 +1650,8 @@ export class Escena {
   miniatura(ancho = 192, alto = 120): string | null {
     try {
       this.vaciar(this.fantasma);
+      this.vaciar(this.fantasmaGemela);
+      this.vaciar(this.apoyo);
       this.vaciar(this.marcadores);
       this.vaciar(this.controles);
       this.renderer.render(this.scene, this.camaraTaller);
@@ -1574,4 +1670,66 @@ export class Escena {
       return null;
     }
   }
+}
+
+/** La escala del dibujo de una pieza: (−1, 1, 1) si está `espejada` (F10, D-92: reflejada en su X local), si no (1, 1, 1). */
+export function escalaDeDibujo(p: Pick<PiezaColocada, 'espejada'>): Vector3 {
+  return new Vector3(p.espejada ? -1 : 1, 1, 1);
+}
+
+/** Margen del plano del espejo alrededor del vehículo, en m. */
+export const MARGEN_PLANO_ESPEJO_M = 0.3;
+
+/**
+ * El dibujo del plano X = 0 del modo espejo (BL-P8 `Simetria.md`, `.bl-plano-espejo`): una franja del color del eje X al 16 % y su borde discontinuo
+ * (6 · 4), del tamaño del vehículo más un margen (sin vehículo, 2 × 1,5 m sobre el suelo), y el rótulo «X = 0» arriba. Puro salvo el rótulo, que
+ * necesita un lienzo (sin `document` no se pone).
+ */
+export function dibujoPlanoEspejo(caja: Box3 | null, color: Color): Group {
+  const g = new Group();
+  g.name = 'bl-plano-espejo';
+  const yMin = 0;
+  const yMax = caja ? Math.max(caja.max.y + MARGEN_PLANO_ESPEJO_M, 0.5) : 1.5;
+  const zMin = caja ? caja.min.z - MARGEN_PLANO_ESPEJO_M : -1;
+  const zMax = caja ? caja.max.z + MARGEN_PLANO_ESPEJO_M : 1;
+  const alto = yMax - yMin;
+  const largo = zMax - zMin;
+  const franja = new Mesh(new PlaneGeometry(largo, alto), new MeshBasicMaterial({ color, transparent: true, opacity: 0.16, side: DoubleSide, depthWrite: false }));
+  franja.name = 'bl-plano-espejo-franja';
+  // El plano de la geometría es XY: se gira para que quede en YZ (perpendicular al eje X).
+  franja.rotation.y = Math.PI / 2;
+  franja.position.set(0, (yMin + yMax) / 2, (zMin + zMax) / 2);
+  franja.renderOrder = 2;
+  const esquinas = [
+    [0, yMin, zMin],
+    [0, yMax, zMin],
+    [0, yMax, zMax],
+    [0, yMin, zMax],
+    [0, yMin, zMin],
+  ];
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(esquinas.flat(), 3));
+  const borde = new Line(geo, new LineDashedMaterial({ color, dashSize: 0.06, gapSize: 0.04 }));
+  borde.computeLineDistances();
+  borde.name = 'bl-plano-espejo-borde';
+  g.add(franja, borde);
+  if (typeof document !== 'undefined') {
+    const lienzo = document.createElement('canvas');
+    lienzo.width = 128;
+    lienzo.height = 48;
+    const ctx = lienzo.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = `#${color.getHexString()}`;
+      ctx.font = '600 28px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('X = 0', 64, 24);
+      const rotulo = new Sprite(new SpriteMaterial({ map: new CanvasTexture(lienzo), depthTest: false, transparent: true }));
+      rotulo.scale.set(0.4, 0.15, 1);
+      rotulo.position.set(0, yMax + 0.1, zMax);
+      rotulo.name = 'bl-plano-espejo-rotulo';
+      g.add(rotulo);
+    }
+  }
+  return g;
 }

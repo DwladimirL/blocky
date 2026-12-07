@@ -1,0 +1,39 @@
+/* Nodo `interfaz-informacion` · selección amplia en pantalla (F10, `Seleccion.md` v3 S12, S14). Todo sale de src/estilo/tokens.css. */
+
+/* S12: rectángulo `accent` al 12 % con borde discontinuo (5 · 3) de 1,5 px; no toma el puntero. */
+.bl-caja-sel {
+  position: fixed; z-index: var(--z-hud); pointer-events: none; box-sizing: border-box;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1.5px dashed var(--accent-edge); border-radius: 2px;
+}
+.bl-caja-sel__placa {
+  position: fixed; z-index: var(--z-hud); pointer-events: none; padding: var(--space-1) var(--space-3);
+  font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap;
+  background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-m);
+}
+
+/* S14: el aro donde se mantuvo el dedo. */
+.bl-aro-vacio {
+  position: fixed; z-index: var(--z-hud); pointer-events: none; width: var(--touch-min); height: var(--touch-min);
+  margin: calc(var(--touch-min) / -2) 0 0 calc(var(--touch-min) / -2); box-sizing: border-box;
+  border: 3px solid var(--accent); border-radius: 50%;
+}
+
+/* S14: el menú del vacío, filas de 48 px. */
+.bl-menu-vacio {
+  position: fixed; z-index: var(--z-tooltip); display: flex; flex-direction: column; min-width: 220px; padding: 4px;
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-menu-vacio__fila {
+  font: inherit; display: flex; align-items: center; gap: var(--space-2); min-height: 48px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m);
+  background: transparent; color: var(--ink); text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.bl-menu-vacio__fila:hover { background: var(--surface-sunken); }
+.bl-menu-vacio__fila:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+.bl-menu-vacio__fila[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
+.bl-menu-vacio__icono { width: 20px; text-align: center; font-size: 18px; }
+.bl-menu-vacio__nombre { flex: 1; font-size: 14px; font-weight: 600; }
+.bl-menu-vacio__tecla { font: inherit; font-size: 12px; color: var(--ink-muted); }
+
+/* «Por caja» armado o pegando: el cursor lo dice. */
+[data-caja-armada] canvas, [data-pegando] canvas { cursor: crosshair; }

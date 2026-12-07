@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import type { ConfiguracionMotorCilindros, DefinicionPieza } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { BuscarDefinicion, EnsambleGuardado, GuardarEnsamble, PuntoMontaje } from '../contratos/ensambles';
+import { normalizarNombre } from '../contratos/nombres';
 import { ensambleBienFormado, VERSION_ENSAMBLE } from '../contratos/ensambles';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { esMotorCilindros, esTanque } from '../energia/combustible';
@@ -195,4 +196,40 @@ export function conPuntosMontaje(e: EnsambleGuardado, def: BuscarDefinicion, mon
   const vistos = new Set<string>();
   const unicos = montaje.filter((m) => (vistos.has(`${m.pieza}|${m.punto}`) ? false : (vistos.add(`${m.pieza}|${m.punto}`), true)));
   return { ok: true, ensamble: { ...e, montaje: unicos.map((m) => ({ ...m })) } };
+}
+
+// — «Guardar como pieza» (F10, D-94, criterio 18) —
+
+/** El nombre que se propone a una pieza propia hecha de varias piezas (con una sola, su nombre). */
+export const NOMBRE_PIEZA_PROPUESTO = 'Mi pieza';
+
+/**
+ * Guarda lo elegido como pieza propia: es un ensamble más de la biblioteca (D-94) con `clase: 'pieza'`, que «Mis piezas» marca «Mía».
+ * A diferencia de «Guardar como ensamble», basta una pieza (una pieza esculpida también se guarda). No cambia el grafo. Pura.
+ */
+export function guardarComoPieza(grafo: GrafoVehiculo, def: BuscarDefinicion, uids: readonly Uid[], nombre: string): { ok: true; ensamble: EnsambleGuardado } | { ok: false; motivo: string } {
+  if (!nombre.trim()) return { ok: false, motivo: 'ponle un nombre a la pieza' };
+  if (!grupoDe(grafo, uids).length) return { ok: false, motivo: 'elige primero lo que quieres guardar' };
+  const r = guardarEnsamble(grafo, def, uids, nombre);
+  if (!r.ok) return r;
+  return { ok: true, ensamble: { ...r.ensamble, clase: 'pieza' } };
+}
+
+/**
+ * El nombre que se propone al abrir la hoja: con una pieza, su nombre (el que le puso el jugador o el de su tipo); con varias, `NOMBRE_PIEZA_PROPUESTO`.
+ * Sin repetir uno de `usados` (sin distinguir mayúsculas): «Mi pieza 2», «Mi pieza 3»… (BL-P8, `Seleccion.md` S18). Pura.
+ */
+export function nombrePropuestoPieza(grafo: GrafoVehiculo, def: BuscarDefinicion, uids: readonly Uid[], usados: readonly string[] = []): string {
+  const grupo = grupoDe(grafo, uids);
+  const una = grupo.length === 1 ? grafo.piezas.find((p) => p.uid === grupo[0]) : undefined;
+  const base = (una && (una.nombre?.trim() || def(una.tipo)?.nombre)) || NOMBRE_PIEZA_PROPUESTO;
+  return nombreSinRepetir(base, usados);
+}
+
+/** `base`, o `base 2`, `base 3`… el primero que no está en `usados` (sin distinguir mayúsculas ni espacios de los extremos). Pura. */
+export function nombreSinRepetir(base: string, usados: readonly string[]): string {
+  const ya = new Set(usados.map((n) => normalizarNombre(n)));
+  const limpio = base.trim();
+  if (!ya.has(normalizarNombre(limpio))) return limpio;
+  for (let n = 2; ; n++) if (!ya.has(normalizarNombre(`${limpio} ${n}`))) return `${limpio} ${n}`;
 }

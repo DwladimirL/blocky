@@ -234,8 +234,15 @@ export function pestanasConectar(defs: readonly (DefinicionPieza | undefined)[])
 
 // — Acciones de la barra contextual —
 
-/** Las acciones de la barra contextual y del menú «Más» (`Seleccion.md` S2–S8). El id es estable: la barra lo pone en `data-accion` y el editor lo aplica por él. */
-export type IdAccionSeleccion =
+/**
+ * Las acciones de la barra contextual y del menú «Más» (`Seleccion.md` S2–S8). El id es estable: la barra lo pone en `data-accion` y el editor lo aplica por él.
+ * Cierre de la tanda 5 de F10 (lo pedido por BL-T10-CONTRATOS): incluye las de F10 (`IdAccionF10`), así que es lo mismo que `IdAccionTaller`. Las de F9 solas
+ * son `IdAccionF9`.
+ */
+export type IdAccionSeleccion = IdAccionF9 | IdAccionF10;
+
+/** Las acciones de F9 (sin las de F10). */
+export type IdAccionF9 =
   | 'ajustar'
   | 'modelar'
   | 'conectar'
@@ -253,7 +260,11 @@ export type IdAccionSeleccion =
   | 'pegar'
   | 'elegirLoUnido'
   | 'encuadrar'
-  | 'anclarBanco';
+  | 'anclarBanco'
+  // Menú «Más» de lo unido y de varias (`Gizmo.md` G2, BL-T10-PASOS): filas de pasos, no botones sueltos
+  | 'tamano'
+  | 'pasoGiro'
+  | 'pasoMover';
 
 /** Una acción que admite lo elegido. Una acción que aplica pero no se puede hacer ahora sale apagada con su motivo, no desaparece. */
 export interface AccionSeleccion {
@@ -286,6 +297,21 @@ export interface ContextoAcciones {
   herramientaAbierta?: HerramientaTaller | null;
   /** «Elegir más» está encendido (S6). */
   eligiendoMas?: boolean;
+  /**
+   * F10 (D-93): las seis acciones nuevas (`ACCIONES_F10`), que da `accionesTallerPara` (no `accionesPara`, que sigue como en F9). Sin este campo, tampoco
+   * `accionesTallerPara` las da. Con él, salen al final de «Más», en el orden de `ACCIONES_F10`; las que no están en `listas` salen apagadas con
+   * `MOTIVO_LLEGA_EN_F10`. Cada bloque de F10 suma su id a `listas` al cierre, en el sitio donde el taller arma el contexto.
+   */
+  f10?: {
+    /** Los ids de F10 cuyo bloque ya existe. */
+    listas?: readonly IdAccionF10[];
+    /** El modo espejo está encendido (para `activa` de Espejo). */
+    espejo?: boolean;
+    /** El panel del modo técnico está abierto (para `activa` de Modo técnico). */
+    modoTecnico?: boolean;
+    /** ¿Cruza esta pieza el plano X = 0 (su forma real, no solo su centro)? Por defecto: su centro está en X = 0. Lo usa el motivo de Volteado. */
+    cruzaX0?: (uid: Uid) => boolean;
+  };
 }
 
 const MOTIVO_FALTANTE = 'Su tipo ya no está en el catálogo: solo se puede quitar.';
@@ -356,7 +382,9 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
  * - punto: Quitar punto · Sumar punto · Más.
  * - grupo (lo unido): Soldar · Guardar · Duplicar · Quitar · Elegir más · Más.
  * - varias: con exactamente 2 que no se tocan, Unir; con 2 que se tocan, Soldar; con 3 o más, Unir apagado y Soldar. Después Guardar · Duplicar · Quitar · Elegir más · Más.
- * Menú «Más»: Copiar · Pegar · Elegir lo unido · Encuadrar · Guardar como ensamble · Anclar al banco (el punto, solo Encuadrar).
+ * Menú «Más»: Copiar · Pegar · Elegir lo unido · Encuadrar · Guardar como ensamble · Anclar al banco (el punto, solo Encuadrar). Lo unido y varias suman
+ *   las filas de pasos Tamaño · Giro de a · Mover de a (`Gizmo.md` G2); Tamaño sale apagado si hay una pieza faltante. Una pieza y un punto no las tienen:
+ *   sus pasos son fijos (`PASO_GIZMO_M`, `PASO_GIRO_GRADOS`, `PASO_PUNTO_*`).
  * Una selección que ya no vale se trata como `seleccionValida` la deja.
  */
 export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionSeleccion[] {
@@ -435,6 +463,10 @@ export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, cat
     elegirLoUnido,
     encuadrar,
     accion('anclarBanco', 'Anclar al banco', 'mas', 'Se ancla una sola pieza: elige solo la que va fija a la mesa.'),
+    // Las tres filas de pasos de `Gizmo.md` G2: la barra las dibuja como fila de botones (y campo, en mover), no como una fila de menú.
+    accion('tamano', 'Tamaño', 'mas', motivoFaltante),
+    accion('pasoGiro', 'Giro de a', 'mas', null),
+    accion('pasoMover', 'Mover de a', 'mas', null),
   );
   return r;
 }
@@ -462,6 +494,317 @@ export function nombreDeSeleccion(s: Seleccion, grafo: GrafoVehiculo, catalogo: 
       return `2 piezas · ${t ? 'se tocan' : 'no se tocan'}`;
     }
   }
+}
+
+// — F10: selección amplia, simetría, modo técnico y «Mis piezas» (D-91 a D-94, BL-T10-CONTRATOS) —
+
+/** Las seis acciones de F10 (D-93), en el orden en que salen al final de «Más». */
+export const ACCIONES_F10 = ['elegirTodo', 'elegirCaja', 'duplicarVolteado', 'espejo', 'modoTecnico', 'guardarComoPieza'] as const;
+export type IdAccionF10 = (typeof ACCIONES_F10)[number];
+
+/**
+ * Los ids de acción del taller con los de F10. `IdAccionSeleccion` no se amplía en sitio todavía: el `switch` de `EditorSeleccion.aplicarAccion`
+ * (`src/editor/seleccion.ts`) y `ICONO_ACCION` (`src/ui/barra-contextual.ts`) lo recorren entero y dejarían de compilar. Al cierre de F10 (bloque SELECCION),
+ * `IdAccionSeleccion` pasa a ser este tipo y `accionesPara` a dar lo de `accionesTallerPara`.
+ */
+export type IdAccionTaller = IdAccionSeleccion | IdAccionF10;
+
+/** Una acción del taller con los ids de F10: igual que `AccionSeleccion`. */
+export interface AccionTaller extends Omit<AccionSeleccion, 'id'> {
+  id: IdAccionTaller;
+}
+
+/** ¿Es una acción de F10? */
+export function esAccionF10(id: IdAccionTaller): id is IdAccionF10 {
+  return (ACCIONES_F10 as readonly string[]).includes(id);
+}
+
+/** El motivo de una acción de F10 cuyo bloque aún no existe: sale apagada con él, para que la barra no cambie todavía. */
+export const MOTIVO_LLEGA_EN_F10 = 'Llega en F10.';
+
+/** El nombre corto de cada acción de F10, el de BL-P8 (`Seleccion.md` v3, `Simetria.md` v1, `ModoTecnico.md` v1). */
+export const ETIQUETAS_F10: Record<IdAccionF10, string> = {
+  elegirTodo: 'Elegir todo',
+  elegirCaja: 'Por caja',
+  duplicarVolteado: 'Volteado',
+  espejo: 'Espejo',
+  modoTecnico: 'Modo técnico',
+  guardarComoPieza: 'Guardar como pieza',
+};
+
+/**
+ * En qué casos de lo elegido sale cada acción de F10 (`nada` es `accionesSinSeleccion`, porque con nada no hay barra, S1):
+ * elegir todo y por caja, con cualquier pieza, lo unido o varias elegidas o sin nada; duplicar volteado, modo técnico y guardar como pieza, con una pieza, lo unido
+ * o varias (D-91: un punto no tiene modo técnico hasta F11); espejo (el modo en vivo, D-92), siempre, también con un punto (repite el esculpido del otro lado).
+ */
+export const CASOS_F10: Record<IdAccionF10, readonly TipoSeleccion[]> = {
+  elegirTodo: ['nada', 'pieza', 'grupo', 'varias'],
+  elegirCaja: ['nada', 'pieza', 'grupo', 'varias'],
+  duplicarVolteado: ['pieza', 'grupo', 'varias'],
+  espejo: ['nada', 'pieza', 'punto', 'grupo', 'varias'],
+  modoTecnico: ['pieza', 'grupo', 'varias'],
+  guardarComoPieza: ['pieza', 'grupo', 'varias'],
+};
+
+/**
+ * Las acciones de F10 para lo elegido (ya validado), todas en «Más». Las que su bloque ya encendió (`contexto.f10.listas`) llevan su propio motivo:
+ * elegir todo, apagado si no hay piezas o ya está todo elegido; duplicar volteado y guardar como pieza, apagados si hay una pieza faltante (como Duplicar y Guardar).
+ */
+function accionesF10(s: Seleccion, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones): AccionTaller[] {
+  const f10 = contexto.f10;
+  if (!f10) return [];
+  const listas = new Set<IdAccionTaller>(f10.listas ?? []);
+  const uids = piezasDe(s);
+  const buscar = buscador(catalogo);
+  const porUid = new Map(grafo.piezas.map((p) => [p.uid, p]));
+  const faltante = uids.some((u) => !buscar(porUid.get(u)!.tipo));
+  const motivoFaltante = faltante ? (uids.length === 1 ? MOTIVO_FALTANTE : 'Hay una pieza cuyo tipo ya no está en el catálogo: quítala o elige sin ella.') : null;
+  const elegidas = new Set(uids);
+  const propio: Record<IdAccionF10, string | null> = {
+    elegirTodo: grafo.piezas.length === 0 ? 'No hay piezas que elegir.' : grafo.piezas.every((p) => elegidas.has(p.uid)) ? 'Ya está todo elegido.' : null,
+    elegirCaja: grafo.piezas.length === 0 ? 'No hay piezas que elegir.' : null,
+    duplicarVolteado: motivoFaltante ?? motivoNoVolteado(grafo, uids, contexto.f10?.cruzaX0),
+    espejo: null,
+    modoTecnico: null,
+    guardarComoPieza: motivoFaltante,
+  };
+  const activa: Partial<Record<IdAccionF10, boolean>> = { espejo: !!f10.espejo, modoTecnico: !!f10.modoTecnico };
+  return ACCIONES_F10.filter((id) => CASOS_F10[id].includes(s.tipo)).map((id) => {
+    const motivo = listas.has(id) ? propio[id] : MOTIVO_LLEGA_EN_F10;
+    const a: AccionTaller = { id, etiqueta: ETIQUETAS_F10[id], herramienta: null, disponible: motivo === null, lugar: 'mas' };
+    if (motivo !== null) a.motivo = motivo;
+    if (activa[id] !== undefined) a.activa = activa[id]!;
+    return a;
+  });
+}
+
+/** Tolerancia para decir que un centro está sobre el plano X = 0, en m. */
+const EN_X0_M = 1e-6;
+
+/**
+ * Por qué no se puede Volteado (BL-P8 `Simetria.md` v1): lo que cruza X = 0 no tiene otro lado y se salta; si todo lo elegido lo cruza, no se puede.
+ * `cruzaX0` dice si una pieza cruza el plano por su forma real (por defecto, si su centro está en él). null si se puede (choques aparte: los mide SIMETRIA). Pura.
+ */
+export function motivoNoVolteado(grafo: GrafoVehiculo, uids: readonly Uid[], cruzaX0?: (uid: Uid) => boolean): string | null {
+  const porUid = new Map(grafo.piezas.map((p) => [p.uid, p]));
+  const cruza = cruzaX0 ?? ((u: Uid) => Math.abs(porUid.get(u)?.posicion[0] ?? 0) < EN_X0_M);
+  const validas = uids.filter((u) => porUid.has(u));
+  if (validas.length === 0) return 'Elige qué voltear.';
+  return validas.every(cruza) ? 'Cruza el plano central (X = 0): no tiene otro lado.' : null;
+}
+
+/**
+ * `accionesPara` más las acciones de F10 al final de «Más» (D-93). Sin `contexto.f10`, da lo mismo que `accionesPara`. Con «nada», [] como `accionesPara`
+ * (lo que se ofrece sin nada elegido lo da `accionesSinSeleccion`). Pura.
+ */
+export function accionesTallerPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionTaller[] {
+  const base: AccionTaller[] = accionesPara(seleccionDada, grafo, catalogo, contexto);
+  const s = seleccionValida(seleccionDada, grafo);
+  if (s.tipo === 'nada') return base;
+  return [...base, ...accionesF10(s, grafo, catalogo, contexto)];
+}
+
+/**
+ * Las acciones de F10 que se ofrecen sin nada elegido (Elegir todo, Elegir con caja, Espejo). Dónde se muestran (barra superior, atajo) lo dice BL-P8.
+ * Sin `contexto.f10`, vacío. Pura.
+ */
+export function accionesSinSeleccion(grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionTaller[] {
+  return accionesF10(NADA, grafo, catalogo, contexto);
+}
+
+/**
+ * La selección de una lista de piezas, como la dan «Elegir todo» y la caja (D-93: sin casos nuevos): sin piezas, `nada`; con una, `pieza` (`varias` pide dos o más);
+ * con dos o más, `varias` en el orden del grafo (la primera del grafo es la base de Unir). Uids repetidos o que no están en el grafo se ignoran. Pura.
+ */
+export function seleccionDeLista(grafo: GrafoVehiculo, uids: Iterable<Uid>): Seleccion {
+  const quiero = new Set(uids);
+  const piezas = grafo.piezas.filter((p) => quiero.has(p.uid)).map((p) => p.uid);
+  if (piezas.length === 0) return NADA;
+  if (piezas.length === 1) return { tipo: 'pieza', pieza: piezas[0]! };
+  return { tipo: 'varias', piezas };
+}
+
+/** «Elegir todo» (D-93): todas las piezas del vehículo, también las faltantes y las sueltas. Pura. */
+export function seleccionTodo(grafo: GrafoVehiculo): Seleccion {
+  return seleccionDeLista(grafo, grafo.piezas.map((p) => p.uid));
+}
+
+/**
+ * La caja de «Por caja» (D-93): en el mundo (marco del vehículo en el taller, m, dos esquinas opuestas cualesquiera) o en pantalla (px CSS, dos esquinas opuestas).
+ * Elige lo que toca, no solo lo que encierra (BL-P8 `Seleccion.md` v3): en el mundo, si `medio` da la media medida de la caja alineada de la pieza (m), la pieza
+ * entra si esa caja se cruza con la de selección; en pantalla, si `rectangulo` da el rectángulo de la pieza en pantalla ([x0, y0, x1, y1] o null si no se ve),
+ * entra si se cruzan. Sin esos datos, cuenta solo su centro (`PiezaColocada.posicion`), con `proyectar` en pantalla (null si queda detrás de la cámara).
+ */
+export type CajaSeleccion =
+  | { marco: 'mundo'; desde: Vec3; hasta: Vec3; medio?: (p: PiezaColocada) => Vec3 }
+  | {
+      marco: 'pantalla';
+      desde: [number, number];
+      hasta: [number, number];
+      proyectar: (p: Vec3) => [number, number] | null;
+      rectangulo?: (p: PiezaColocada) => [number, number, number, number] | null;
+    };
+
+/**
+ * Lo que elige una caja (D-93): las piezas que toca (ver `CajaSeleccion`), bordes incluidos; una pieza soldada arrastra a su grupo soldado (se mueve y se quita junto).
+ * Da `nada`, `pieza` o `varias` como `seleccionDeLista`. Con `sumarA` (modo sumar de «Elegir más», BL-P8), suma lo de la caja a esa selección. Pura.
+ */
+export function seleccionPorCaja(caja: CajaSeleccion, grafo: GrafoVehiculo, sumarA?: Seleccion): Seleccion {
+  const cruzan = (a0: number, a1: number, b0: number, b1: number) => Math.max(Math.min(a0, a1), Math.min(b0, b1)) <= Math.min(Math.max(a0, a1), Math.max(b0, b1));
+  const toca = (p: PiezaColocada): boolean => {
+    if (caja.marco === 'mundo') {
+      const m = caja.medio?.(p) ?? [0, 0, 0];
+      return [0, 1, 2].every((i) => cruzan(p.posicion[i]! - Math.abs(m[i]!), p.posicion[i]! + Math.abs(m[i]!), caja.desde[i]!, caja.hasta[i]!));
+    }
+    if (caja.rectangulo) {
+      const r = caja.rectangulo(p);
+      return r !== null && cruzan(r[0], r[2], caja.desde[0], caja.hasta[0]) && cruzan(r[1], r[3], caja.desde[1], caja.hasta[1]);
+    }
+    const q = caja.proyectar(p.posicion);
+    return q !== null && cruzan(q[0], q[0], caja.desde[0], caja.hasta[0]) && cruzan(q[1], q[1], caja.desde[1], caja.hasta[1]);
+  };
+  const elegidas = new Set<Uid>(sumarA ? piezasDe(seleccionValida(sumarA, grafo)) : []);
+  const soldaduras = new Set<string>();
+  for (const p of grafo.piezas) if (toca(p)) (elegidas.add(p.uid), p.soldadura && soldaduras.add(p.soldadura));
+  for (const p of grafo.piezas) if (p.soldadura && soldaduras.has(p.soldadura)) elegidas.add(p.uid);
+  return seleccionDeLista(grafo, elegidas);
+}
+
+/**
+ * Teclas propuestas para los botones de F10 (`BOTONES_F10` de `entrada.ts`), en el formato de `TECLAS_TALLER_F9` (`Ctrl+`, `Shift+`, `Alt+` y el `code`).
+ * Solo en el taller. Las del modo técnico valen solo con un campo del panel en foco (entonces Tab no recorre las asas ni las flechas mueven la pieza).
+ * `menuVacio` es también clic derecho y toque largo de `TOQUE_LARGO_MS` en vacío; `elegirCaja` también Mayús + arrastrar con ratón o mantener y arrastrar con el dedo.
+ * `sinGrilla` se mantiene (como Alt mantenido al colocar); los demás se pulsan.
+ */
+export const TECLAS_F10 = {
+  espejo: ['KeyM'],
+  elegirTodo: ['Ctrl+KeyA'],
+  elegirCaja: ['KeyB'],
+  duplicarVolteado: ['Ctrl+Shift+KeyD'],
+  menuVacio: ['ContextMenu', 'Shift+F10'],
+  sinGrilla: ['AltLeft', 'AltRight'],
+  tecnicoCampoSiguiente: ['Tab'],
+  tecnicoCampoAnterior: ['Shift+Tab'],
+  tecnicoAplicar: ['Enter', 'NumpadEnter'],
+  tecnicoSubir: ['ArrowUp'],
+  tecnicoBajar: ['ArrowDown'],
+  tecnicoSubir10: ['Shift+ArrowUp'],
+  tecnicoBajar10: ['Shift+ArrowDown'],
+} as const;
+
+/** Cuánto hay que mantener el dedo en vacío para el menú del vacío o para empezar la caja (BL-P8, `TODO(spec)` de su contrato), en ms. */
+export const TOQUE_LARGO_MS = 400;
+
+// — Superficie bajo el puntero (D-90) —
+
+/**
+ * La superficie real bajo el dedo, el ratón o la posición de teclado (D-90, BL-P8): la pieza tocada, el punto y la normal de su cara (unitaria, hacia afuera),
+ * en el marco del vehículo, medidos sobre la malla dibujada (también esculpida, cortada o soldada en conjunto). `aproximada`: la malla no estaba lista y se usó
+ * su caja (la vista previa lo dice). La da `encaje-superficie` (`src/editor/encaje-superficie.ts`) con el raycast de `render-escena`; la leen colocar, pegar y la vista previa.
+ */
+export interface SuperficieBajoPuntero {
+  pieza: Uid;
+  punto: Vec3;
+  normal: Vec3;
+  aproximada: boolean;
+}
+
+/** Firma (solo tipo) de la consulta: null si bajo el puntero no hay ninguna pieza (al aire o el suelo del taller). */
+export type ConsultarSuperficie = (x: number, y: number) => SuperficieBajoPuntero | null;
+
+/** ¿Está bien armada una superficie (pieza no vacía, punto finito, normal unitaria)? Pura. */
+export function superficieBienFormada(x: unknown): x is SuperficieBajoPuntero {
+  if (!x || typeof x !== 'object') return false;
+  const s = x as Partial<SuperficieBajoPuntero>;
+  const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
+  return typeof s.pieza === 'string' && s.pieza !== '' && vec(s.punto) && vec(s.normal) && Math.abs(Math.hypot(...s.normal) - 1) < 1e-3 && typeof s.aproximada === 'boolean';
+}
+
+// — Modo técnico (D-91) —
+
+/**
+ * Los valores que edita el modo técnico (BL-P8 `ModoTecnico.md` v1), en el marco del vehículo (X izquierda, Y arriba, Z adelante; origen en el plano central y el
+ * suelo), todos enteros: posición en mm, giro en décimas de grado (ángulos de Euler XYZ, como `PiezaColocada.rotacion`); para una pieza, tamaño en mm (las medidas
+ * de su caja; ausente si no se estira); para lo unido o varias, escala en % (de ×½ a ×2, como `FACTORES_ESCALA`).
+ */
+export interface ValoresTecnicos {
+  posicionMm: Vec3;
+  giroDecimas: Vec3;
+  tamanoMm?: Vec3;
+  escalaPct?: number;
+}
+
+/** Hasta dónde llega la posición del modo técnico, en mm a cada lado del origen (BL-P8: ±10 000 mm, `TODO(spec)` de su contrato). */
+export const POSICION_TECNICO_MAX_MM = 10_000;
+/** Tamaño mínimo y máximo del modo técnico, en mm, cuando la pieza no da sus rangos (BL-P8: 10–10 000 mm). */
+export const TAMANO_TECNICO_MIN_MM = 10;
+export const TAMANO_TECNICO_MAX_MM = 10_000;
+/** Escala de lo unido o varias en el modo técnico, en % (×½ a ×2, como el menú Tamaño). */
+export const ESCALA_TECNICO_MIN_PCT = 50;
+export const ESCALA_TECNICO_MAX_PCT = 200;
+
+/** Un número del modo técnico tal como lo escribe el jugador: con coma o punto, redondeado a entero. null si no es un número (no cambia nada). Pura. */
+export function leerNumeroTecnico(escrito: number | string): number | null {
+  const n = typeof escrito === 'number' ? escrito : escrito.trim() === '' ? NaN : Number(escrito.trim().replace(',', '.'));
+  if (!Number.isFinite(n)) return null;
+  const r = Math.round(n);
+  return r === 0 ? 0 : r;
+}
+
+/** Un giro en décimas de grado llevado a (−1800, 1800]. Pura. */
+export function normalizarGiroDecimas(d: number): number {
+  let r = Math.round(d) % 3600;
+  if (r > 1800) r -= 3600;
+  if (r <= -1800) r += 3600;
+  return r === 0 ? 0 : r;
+}
+
+/**
+ * Acota los valores del modo técnico: redondea a enteros, la posición a ±`POSICION_TECNICO_MAX_MM`, el giro a (−1800, 1800] décimas (±180,0°), la escala a
+ * `ESCALA_TECNICO_MIN_PCT`–`ESCALA_TECNICO_MAX_PCT` y el tamaño a
+ * `tamanoMm` [mín, máx] en mm (los rangos de la pieza; por defecto `TAMANO_TECNICO_MIN_MM`–`TAMANO_TECNICO_MAX_MM`). `cambiados` dice qué campos movió,
+ * para que el panel diga por qué el número no quedó como se escribió. Pura.
+ */
+export function acotarValoresTecnicos(
+  v: ValoresTecnicos,
+  rangos: { tamanoMm?: [number, number] } = {},
+): { valores: ValoresTecnicos; cambiados: ('posicionMm' | 'giroDecimas' | 'tamanoMm' | 'escalaPct')[] } {
+  const ent = (x: number) => (Number.isFinite(x) ? Math.round(x) || 0 : 0);
+  const [tMin, tMax] = rangos.tamanoMm ?? [TAMANO_TECNICO_MIN_MM, TAMANO_TECNICO_MAX_MM];
+  const posicionMm = v.posicionMm.map((x) => Math.min(POSICION_TECNICO_MAX_MM, Math.max(-POSICION_TECNICO_MAX_MM, ent(x)))) as Vec3;
+  const giroDecimas = v.giroDecimas.map((x) => normalizarGiroDecimas(ent(x))) as Vec3;
+  const valores: ValoresTecnicos = { posicionMm, giroDecimas };
+  if (v.tamanoMm) valores.tamanoMm = v.tamanoMm.map((x) => Math.min(Math.round(tMax), Math.max(Math.round(tMin), ent(x)))) as Vec3;
+  if (v.escalaPct !== undefined) valores.escalaPct = Math.min(ESCALA_TECNICO_MAX_PCT, Math.max(ESCALA_TECNICO_MIN_PCT, ent(v.escalaPct)));
+  const distinto = (a: readonly number[], b: readonly number[]) => a.some((x, i) => x !== b[i]);
+  const cambiados: ('posicionMm' | 'giroDecimas' | 'tamanoMm' | 'escalaPct')[] = [];
+  if (distinto(v.posicionMm, posicionMm)) cambiados.push('posicionMm');
+  if (distinto(v.giroDecimas, giroDecimas)) cambiados.push('giroDecimas');
+  if (v.tamanoMm && distinto(v.tamanoMm, valores.tamanoMm!)) cambiados.push('tamanoMm');
+  if (v.escalaPct !== undefined && v.escalaPct !== valores.escalaPct) cambiados.push('escalaPct');
+  return { valores, cambiados };
+}
+
+/** Los valores del modo técnico, ya acotados, en las unidades del grafo: posición y tamaño en m, giro en grados, escala como factor (1 = 100 %). Pura. */
+export function tecnicoAGrafo(v: ValoresTecnicos, rangos: { tamanoMm?: [number, number] } = {}): { posicion: Vec3; rotacion: Vec3; tamanoM?: Vec3; factorEscala?: number } {
+  const { valores } = acotarValoresTecnicos(v, rangos);
+  const r: { posicion: Vec3; rotacion: Vec3; tamanoM?: Vec3; factorEscala?: number } = {
+    posicion: valores.posicionMm.map((x) => x / 1000) as Vec3,
+    rotacion: valores.giroDecimas.map((x) => x / 10) as Vec3,
+  };
+  if (valores.tamanoMm) r.tamanoM = valores.tamanoMm.map((x) => x / 1000) as Vec3;
+  if (valores.escalaPct !== undefined) r.factorEscala = valores.escalaPct / 100;
+  return r;
+}
+
+/** Lo que muestra el modo técnico para una pose del grafo (m y grados), redondeado a mm y décimas. Pura. */
+export function grafoATecnico(pose: { posicion: Vec3; rotacion: Vec3; tamanoM?: Vec3 }): ValoresTecnicos {
+  const r: ValoresTecnicos = {
+    posicionMm: pose.posicion.map((x) => Math.round(x * 1000) || 0) as Vec3,
+    giroDecimas: pose.rotacion.map((x) => normalizarGiroDecimas(x * 10)) as Vec3,
+  };
+  if (pose.tamanoM) r.tamanoMm = pose.tamanoM.map((x) => Math.round(x * 1000) || 0) as Vec3;
+  return r;
 }
 
 // — El gizmo —
@@ -519,9 +862,33 @@ export type ObjetivoGizmo = 'pieza' | 'grupo' | 'colocar' | 'punto';
 export const PASO_GIZMO_M = CELDA_M;
 /** Paso de girar al colocar y una pieza, en grados (D-49). */
 export const PASO_GIRO_GRADOS = 15;
-/** Giro de un grupo: libre de 1 a 90°, por defecto 15° (D-49, `PASOS_GIRO_GRUPO` de `src/editor/grupo.ts`). */
+/** Giro de un grupo: libre de 1 a 90°, por defecto 15° (D-49, `PASOS_GIRO_GRUPO`). */
 export const GIRO_GRUPO_MIN_GRADOS = 1;
 export const GIRO_GRUPO_MAX_GRADOS = 90;
+/** Los pasos de giro de lo unido y de varias que ofrece «Más» (D-49), en grados. El jugador elige uno; el valor queda en la sesión del taller. */
+export const PASOS_GIRO_GRUPO = [1, 5, 15, 45, 90] as const;
+/** «Tamaño ×½ … ×2» de lo unido y de varias (`Gizmo.md` G2): un grupo no se estira por una cara, se escala entero alrededor de su centro. */
+export const FACTORES_ESCALA = [0.5, 0.9, 1.1, 2] as const;
+/**
+ * BL-T10-PASOS · Cuánto se mueve lo unido o varias con las flechas del teclado y con cada paso del asa del gizmo, en m. Botones de «Más» · Mover de a;
+ * además un valor libre entre `PASO_MOVER_GRUPO_MIN_M` y `PASO_MOVER_GRUPO_MAX_M`. Vive en la sesión del taller, no en el plano (D-11).
+ */
+export const PASOS_MOVER_GRUPO_M = [0.1, 0.25, 0.5, 1] as const;
+export const PASO_MOVER_GRUPO_MIN_M = 0.01;
+export const PASO_MOVER_GRUPO_MAX_M = 10;
+/** El paso de mover lo unido sin elegir otro: una celda de la grilla (`CELDA_M`, 0,5 m). */
+export const PASO_MOVER_GRUPO_POR_DEFECTO_M = CELDA_M;
+
+/**
+ * El paso de mover lo unido que pide el jugador, acotado a 0,01–10 m y redondeado a 0,01 m. Acepta un número o un texto con coma o punto («0,25»).
+ * Por debajo del mínimo (0, negativo, 0,004) da el mínimo; por encima, el máximo. null si no es un número (campo vacío, letras): no cambia nada. Pura.
+ */
+export function acotarPasoMoverM(pedido: number | string): number | null {
+  const n = typeof pedido === 'number' ? pedido : pedido.trim() === '' ? NaN : Number(pedido.trim().replace(',', '.'));
+  if (!Number.isFinite(n)) return null;
+  const acotado = Math.min(PASO_MOVER_GRUPO_MAX_M, Math.max(PASO_MOVER_GRUPO_MIN_M, n));
+  return Math.round(acotado * 100) / 100;
+}
 /** Paso de mover un punto: Grilla 0,125 m o Libre 0,01 m, el que diga la hoja de Modelar · Puntos (`src/editor/esculpir.ts`). */
 export const PASO_PUNTO_GRILLA_M = 0.125;
 export const PASO_PUNTO_LIBRE_M = 0.01;
@@ -591,7 +958,7 @@ export interface EstadoGizmo {
   foco: IdAsa | null;
   /** Dónde se dibuja: el centro de lo elegido (pieza, punto, centro de la caja del grupo), en m en el marco del vehículo; y los ejes del gizmo, en grados de Euler XYZ (hoy [0, 0, 0]: ejes del vehículo). */
   pivote: { posicion: Vec3; orientacionGrados: Vec3 };
-  /** Paso de mover y estirar, en m: `PASO_GIZMO_M` en pieza y colocar, el del grupo (0,01–0,5) en grupo, `PASO_PUNTO_*` en punto. */
+  /** Paso de mover y estirar, en m: `PASO_GIZMO_M` en pieza y colocar, el elegido en «Más» · Mover de a (0,01–10 m, por defecto 0,5; `acotarPasoMoverM`) en grupo, `PASO_PUNTO_*` en punto. */
   pasoM: number;
   /** Paso de girar, en grados: `PASO_GIRO_GRADOS` en pieza y colocar, 1–90 en grupo. */
   pasoGrados: number;
@@ -614,7 +981,7 @@ export function gizmoEnReposo(
 ): EstadoGizmo | null {
   const v = asasDelGizmo(seleccion, grafo, catalogo, op.colocando);
   if (!v) return null;
-  const pasoM = v.objetivo === 'grupo' ? (op.pasoGrupoM ?? PASO_GIZMO_M) : v.objetivo === 'punto' ? (op.pasoPuntoM ?? PASO_PUNTO_GRILLA_M) : PASO_GIZMO_M;
+  const pasoM = v.objetivo === 'grupo' ? (op.pasoGrupoM === undefined ? PASO_MOVER_GRUPO_POR_DEFECTO_M : (acotarPasoMoverM(op.pasoGrupoM) ?? PASO_MOVER_GRUPO_POR_DEFECTO_M)) : v.objetivo === 'punto' ? (op.pasoPuntoM ?? PASO_PUNTO_GRILLA_M) : PASO_GIZMO_M;
   const pasoGrados = v.objetivo === 'grupo' ? Math.min(GIRO_GRUPO_MAX_GRADOS, Math.max(GIRO_GRUPO_MIN_GRADOS, op.pasoGiroGrupoGrados ?? PASO_GIRO_GRADOS)) : PASO_GIRO_GRADOS;
   return { objetivo: v.objetivo, asas: v.asas, activa: null, modo: null, foco: null, pivote, pasoM, pasoGrados, arrastre: null, lectura: null };
 }

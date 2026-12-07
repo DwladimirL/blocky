@@ -219,11 +219,13 @@ export function puntosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): PuntoE
   const e: Vec3 = esParametrica(def) ? [1, 1, 1] : s;
   // BL-MEC parte 2: cada agujero es también un punto de unión, en las dos caras que atraviesa (para poner un engranaje o una pieza en él).
   if (def.agujeros && !esculpida) puntos = [...puntos, ...puntosDeAgujeros(def, p, puntos)];
+  // F10 (D-92): una pieza `espejada` tiene su X local con el signo cambiado (`aplicarEspejadaLocal` del contrato), en el punto y en su normal.
+  const sx = p.espejada ? -1 : 1;
   return puntos.map((pu) => ({
     pieza: p.uid,
     id: pu.id,
-    posicion: new Vector3(pu.posicion[0] * e[0], pu.posicion[1] * e[1], pu.posicion[2] * e[2]).applyQuaternion(q).add(origen),
-    normal: new Vector3(...pu.normal).applyQuaternion(q).normalize(),
+    posicion: new Vector3(sx * pu.posicion[0] * e[0], pu.posicion[1] * e[1], pu.posicion[2] * e[2]).applyQuaternion(q).add(origen),
+    normal: new Vector3(sx * pu.normal[0], pu.normal[1], pu.normal[2]).applyQuaternion(q).normalize(),
     tipos: pu.tipos,
   }));
 }

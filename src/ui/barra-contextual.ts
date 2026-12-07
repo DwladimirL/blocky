@@ -4,9 +4,17 @@
 // - La cabecera común de las hojas de herramienta (✕, pestañas) y la revelación progresiva («Más (N) ▾», recordada por herramienta), que usan los paneles.
 // Esta capa no cambia nada: emite el id de la acción, el nombre nuevo o «soltar» (eventos del documento y, si se dan, funciones); quien aplica es el editor,
 // enganchado en `src/main.ts`. Todo con teclado y con toque: botones de `--touch-min` o más, Esc cierra el menú y el campo.
+import { htmlInterruptorTecnico } from './modo-tecnico';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import {
+  FACTORES_ESCALA,
+  PASOS_GIRO_GRUPO,
+  PASOS_MOVER_GRUPO_M,
+  PASO_MOVER_GRUPO_MAX_M,
+  PASO_MOVER_GRUPO_MIN_M,
+  PASO_MOVER_GRUPO_POR_DEFECTO_M,
+  acotarPasoMoverM,
   accionesPara,
   nombreDeSeleccion,
   type AccionSeleccion,
@@ -24,6 +32,21 @@ import type { Reserva } from './zona-libre';
 import './barra-contextual.css';
 
 // ——— Eventos que emite (los oye `main.ts` en el cierre) ———
+
+/** BL-T10-PASOS · «Más» · Mover de a: el jugador eligió el paso de mover lo unido o varias. `detail.m` ya va acotado (0,01–10 m, `acotarPasoMoverM`). */
+export const EVENTO_PASO_MOVER = 'bl:paso-mover';
+export interface DetallePasoMover {
+  m: number;
+}
+
+/**
+ * F10 (BL-T10-SELECCION ∥ BL-T10-MISPIEZAS, puente fijado por el central): «Guardar como pieza» avisa con los uids de lo elegido; «Mis piezas» lo oye,
+ * pide el nombre y guarda. Ninguno de los dos importa código del otro.
+ */
+export const EVENTO_GUARDAR_COMO_PIEZA = 'bl:guardar-como-pieza';
+export interface DetalleGuardarComoPieza {
+  piezas: Uid[];
+}
 
 /** Tocar una acción de la barra o del menú «Más»: `detail.id` es el `IdAccionSeleccion` a aplicar. Una acción apagada no se emite. */
 export const EVENTO_ACCION_SELECCION = 'bl:accion-seleccion';
@@ -79,10 +102,56 @@ export const ICONO_ACCION: Record<IdAccionSeleccion, string> = {
   elegirLoUnido: '⛓︎',
   encuadrar: '⌖',
   anclarBanco: '⚓︎',
+  tamano: '⤢',
+  pasoGiro: '⟲',
+  pasoMover: '↔',
+  // F10 (BL-P8 `Simetria.md`, `ModoTecnico.md`, `Seleccion.md` v3).
+  espejo: '⇋',
+  duplicarVolteado: '⇆',
+  modoTecnico: '⌗',
+  elegirTodo: '▣',
+  elegirCaja: '⬚',
+  guardarComoPieza: '▤',
 };
 
+/** El `data-accion` de una acción en la página: el id, salvo «Volteado», que BL-P8 nombra `volteado` (`Simetria.md`). */
+export function datoAccion(id: IdAccionSeleccion): string {
+  return id === 'duplicarVolteado' ? 'volteado' : id;
+}
+
+/** El id de una acción desde su `data-accion` (lo contrario de `datoAccion`). */
+export function accionDeDato(dato: string): IdAccionSeleccion {
+  return (dato === 'volteado' ? 'duplicarVolteado' : dato) as IdAccionSeleccion;
+}
+
 /** La tecla que hace lo mismo, para el `title` del botón (la pista). Solo las que ya existen en `src/entrada/`. */
-const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F' };
+const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', duplicarVolteado: 'Ctrl+Mayús+D', elegirTodo: 'Ctrl+A', elegirCaja: 'B o Mayús + arrastrar' };
+
+/**
+ * BL-T10-SELECCION (`Seleccion.md` v3, «Barra corta»): en el teléfono (CV) y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más (salvo encendido)
+ * pasan a «Más»; Espejo y lo demás quedan. Pura.
+ */
+export function barraCorta(acciones: readonly AccionSeleccion[], corta: boolean): AccionSeleccion[] {
+  if (!corta) return [...acciones];
+  const aMas = (a: AccionSeleccion) => a.lugar === 'barra' && (a.id === 'copiar' || a.id === 'pegar' || a.id === 'duplicarVolteado' || (a.id === 'elegirMas' && !a.activa));
+  return acciones.map((a) => (aMas(a) ? { ...a, lugar: 'mas' as const } : a));
+}
+
+/**
+ * Cierre de la tanda 6 de F10 (D-94, `Seleccion.md` v3 S19): con lo unido o varias, el botón «Guardar» de la barra pasa a ser «Guardar como pieza» (va a
+ * «Mis piezas»); «Guardar como ensamble» (la hoja con puntos de montaje) queda en «Más» como opción avanzada (revelación progresiva, D-79). Con una pieza,
+ * nada cambia: los dos ya están en «Más». Sin «Guardar como pieza» entre las acciones (sin el contexto de F10), la barra queda como estaba. Pura.
+ */
+export function guardarComoPiezaEnBarra(acciones: readonly AccionSeleccion[]): AccionSeleccion[] {
+  const guardar = acciones.find((a) => a.id === 'guardar' && a.lugar === 'barra');
+  const comoPieza = acciones.find((a) => a.id === 'guardarComoPieza');
+  if (!guardar || !comoPieza) return [...acciones];
+  const r = acciones.filter((a) => a !== comoPieza);
+  const ensamble: AccionSeleccion = { ...guardar, etiqueta: 'Guardar como ensamble', lugar: 'mas' };
+  r.splice(r.indexOf(guardar), 1, { ...comoPieza, lugar: 'barra' });
+  r.push(ensamble);
+  return r;
+}
 
 function pista(a: AccionSeleccion): string {
   const tecla = a.boton ? TECLA_DE_BOTON[a.boton] : undefined;
@@ -94,7 +163,7 @@ function htmlBoton(a: AccionSeleccion, clase: string): string {
   const presionado = a.activa !== undefined || a.herramienta !== null ? ` aria-pressed="${a.activa === true}"` : '';
   const apagado = a.disponible ? '' : ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}"`;
   const menu = a.id === 'mas' ? ' aria-haspopup="menu" aria-expanded="false"' : '';
-  return `<button type="button" class="${clase}" data-accion="${a.id}" data-prueba="ctx-${a.id}"${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${ICONO_ACCION[a.id]}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
+  return `<button type="button" class="${clase}" data-accion="${datoAccion(a.id)}" data-prueba="ctx-${a.id}"${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${ICONO_ACCION[a.id]}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
 }
 
 /** Los botones de la barra (las acciones con `lugar: 'barra'`, en el orden del contrato). Vacío con «nada». */
@@ -105,32 +174,53 @@ export function htmlBarraContextual(acciones: readonly AccionSeleccion[]): strin
     .join('');
 }
 
-/** Las filas del menú «Más» (S8): las acciones con `lugar: 'mas'`, filas de 48 px. */
+/** Las acciones de «Más» que no son una fila de menú sino una fila de pasos con su valor (`htmlMenuGrupo`). */
+export const ACCIONES_DE_PASO: readonly IdAccionSeleccion[] = ['tamano', 'pasoGiro', 'pasoMover'];
+
+/** Las filas del menú «Más» (S8): las acciones con `lugar: 'mas'`, filas de 48 px (sin las filas de pasos, que dibuja `htmlMenuGrupo`). */
 export function htmlMenuMas(acciones: readonly AccionSeleccion[]): string {
   return acciones
-    .filter((a) => a.lugar === 'mas')
-    .map((a) => htmlBoton(a, 'bl-ctx-menu__fila').replace('<button ', '<button role="menuitem" '))
+    .filter((a) => a.lugar === 'mas' && !ACCIONES_DE_PASO.includes(a.id))
+    .map((a) =>
+      // F10 (`ModoTecnico.md` T1): «Modo técnico» es un interruptor (`role="switch"`), no una fila que se toca y se va.
+      a.id === 'modoTecnico' && a.disponible
+        ? `<div class="bl-ctx-menu__interruptor" role="none">${htmlInterruptorTecnico(a.activa === true)}</div>`
+        : htmlBoton(a, 'bl-ctx-menu__fila').replace('<button ', '<button role="menuitem" '),
+    )
     .join('');
 }
 
-/** «Tamaño» del grupo (`FACTORES_ESCALA` de `src/editor/grupo.ts`, `Gizmo.md` G2) y su paso de giro (`PASOS_GIRO_GRUPO`, D-49). */
-export const TAMANOS_GRUPO = [0.5, 0.9, 1.1, 2] as const;
-export const PASOS_GIRO_MENU = [1, 5, 15, 45, 90] as const;
+/** «Tamaño» del grupo y sus pasos de giro y de mover: las constantes del contrato (`src/contratos/seleccion.ts`, `Gizmo.md` G2, D-49, BL-T10-PASOS). */
+export const TAMANOS_GRUPO = FACTORES_ESCALA;
+export const PASOS_GIRO_MENU = PASOS_GIRO_GRUPO;
+export const PASOS_MOVER_MENU = PASOS_MOVER_GRUPO_M;
 const numero = (n: number): string => n.toLocaleString('es-ES');
+const atributosApagado = (a: AccionSeleccion | undefined): string =>
+  a && !a.disponible ? ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}" title="${escapar(a.motivo ?? '')}"` : '';
 
 /**
- * BL-T9-CIERRE: las dos filas del menú «Más» de lo unido y de varias que pide `Gizmo.md` G2 (sin cubos: estirar un grupo es «Tamaño ×½ … ×2»)
- * y el paso con que lo giran los anillos y R (1–90°). Botones de 44 px; el paso elegido con `aria-pressed`.
+ * Las filas de pasos del menú «Más» de lo unido y de varias que pide `Gizmo.md` G2 (sin cubos: estirar un grupo es «Tamaño ×½ … ×2»): Tamaño, el paso con
+ * que lo giran los anillos y R (1–90°) y, desde BL-T10-PASOS, el paso con que lo mueven las flechas y el asa (botones y un campo libre de 0,01 a 10 m).
+ * Botones de 44 px; el paso elegido con `aria-pressed`. Una acción apagada (`accionesPara`) deja su fila con `aria-disabled` y su motivo.
  */
-export function htmlMenuGrupo(pasoGiro: number): string {
+export function htmlMenuGrupo(pasoGiro: number, pasoMoverM: number = PASO_MOVER_GRUPO_POR_DEFECTO_M, acciones: readonly AccionSeleccion[] = []): string {
+  const de = (id: IdAccionSeleccion) => acciones.find((a) => a.id === id);
+  const apTam = atributosApagado(de('tamano'));
   const tam = TAMANOS_GRUPO.map(
-    (f) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="tamano" data-factor="${f}" data-prueba="ctx-tamano-${f}" aria-label="Tamaño por ${numero(f)}">×${f === 0.5 ? '½' : numero(f)}</button>`,
+    (f) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="tamano" data-factor="${f}" data-prueba="ctx-tamano-${f}" aria-label="Tamaño por ${numero(f)}"${apTam}>×${f === 0.5 ? '½' : numero(f)}</button>`,
   ).join('');
   const giro = PASOS_GIRO_MENU.map(
     (g) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-giro" data-grados="${g}" data-prueba="ctx-paso-giro-${g}" aria-pressed="${g === pasoGiro}" aria-label="Girar de a ${g}°">${g}°</button>`,
   ).join('');
-  return `<div class="bl-ctx-menu__grupo" role="group" aria-label="Tamaño"><span class="bl-ctx-menu__rotulo">Tamaño</span><span class="bl-ctx-menu__chips">${tam}</span></div>
-    <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de giro"><span class="bl-ctx-menu__rotulo">Giro de a</span><span class="bl-ctx-menu__chips">${giro}</span></div>`;
+  const enBoton = (PASOS_MOVER_MENU as readonly number[]).includes(pasoMoverM);
+  const mover = PASOS_MOVER_MENU.map(
+    (m) =>
+      `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-mover" data-m="${m}" data-prueba="ctx-paso-mover-${m}" aria-pressed="${m === pasoMoverM}" aria-label="Mover de a ${numero(m)} m">${numero(m)} m</button>`,
+  ).join('');
+  const campo = `<label class="bl-ctx-menu__libre"><input type="text" inputmode="decimal" class="bl-ctx-menu__campo" data-ctx="paso-mover-libre" data-prueba="ctx-paso-mover-libre" value="${enBoton ? '' : numero(pasoMoverM)}" placeholder="otro" aria-label="Mover de a, en metros, de ${numero(PASO_MOVER_GRUPO_MIN_M)} a ${numero(PASO_MOVER_GRUPO_MAX_M)}" enterkeyhint="done" autocomplete="off" /><span class="bl-ctx-menu__unidad" aria-hidden="true">m</span></label>`;
+  return `<div class="bl-ctx-menu__grupo" role="group" aria-label="Tamaño" data-prueba="ctx-fila-tamano"><span class="bl-ctx-menu__rotulo">Tamaño</span><span class="bl-ctx-menu__chips">${tam}</span></div>
+    <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de giro"><span class="bl-ctx-menu__rotulo">Giro de a</span><span class="bl-ctx-menu__chips">${giro}</span></div>
+    <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de mover" data-prueba="ctx-fila-paso-mover"><span class="bl-ctx-menu__rotulo">Mover de a</span><span class="bl-ctx-menu__chips">${mover}${campo}</span></div>`;
 }
 
 /**
@@ -209,6 +299,10 @@ export interface DatosBarra {
   ancla: { x: number; y: number; radioPx: number } | null;
   /** Lo unido o varias: el paso de giro del grupo (1–90°, D-49) que marca el menú «Más». Sin él, 15°. */
   pasoGiroGrados?: number;
+  /** Lo unido o varias: el paso de mover del grupo (0,01–10 m, BL-T10-PASOS) que marca el menú «Más». Sin él, 0,5 m. */
+  pasoMoverM?: number;
+  /** F10 (S13): está elegido todo el vehículo (`data-todo` en la barra). */
+  todo?: boolean;
 }
 
 /** Los datos de la barra leídos del contrato (`accionesPara`, `nombreDeSeleccion`): la barra no pregunta nada al editor. */
@@ -238,6 +332,8 @@ export interface OyentesBarra {
   tamano?(factor: number): void;
   /** Lo unido o varias: el paso de giro de los anillos y R (1–90°). */
   pasoGiro?(grados: number): void;
+  /** Lo unido o varias: el paso de mover de las flechas y el asa, en m, ya acotado (también emite `EVENTO_PASO_MOVER`). */
+  pasoMover?(m: number): void;
 }
 
 /** El texto de la pista sin nada elegido (`.bl-pista`, S1). */
@@ -251,6 +347,11 @@ export class BarraContextual {
   readonly caja: HTMLElement;
   private readonly barra: HTMLElement;
   private readonly menu: HTMLElement;
+  /** BL-T10-CIERRE (BL-F10-VIVO 2, `Seleccion.md` v3 S8): «Más» es una hoja en el sitio de las hojas de herramienta, no un menú que flota junto a la barra. */
+  private readonly hojaMas: HTMLElement;
+  private readonly tituloMas: HTMLElement;
+  /** ¿Había una hoja abierta la última vez que se dibujó la barra? (la barra corta de M depende de eso). */
+  private hojaAbiertaAntes = false;
   private readonly placa: HTMLElement;
   private readonly pistaEl: HTMLElement;
   private datos: DatosBarra | null = null;
@@ -269,20 +370,46 @@ export class BarraContextual {
     this.caja.hidden = true;
     this.caja.innerHTML = `
       <div class="bl-ctx" role="toolbar" aria-label="Acciones de lo elegido" data-prueba="barra-contextual"></div>
-      <div class="bl-ctx-menu" role="menu" aria-label="Más acciones" data-prueba="ctx-menu" hidden></div>
       <div class="bl-ctx-nom" data-prueba="ctx-placa"></div>`;
     this.barra = this.caja.querySelector<HTMLElement>('.bl-ctx')!;
-    this.menu = this.caja.querySelector<HTMLElement>('.bl-ctx-menu')!;
     this.placa = this.caja.querySelector<HTMLElement>('.bl-ctx-nom')!;
+    this.hojaMas = document.createElement('aside');
+    this.hojaMas.className = 'bl-forma bl-hoja--herr bl-mas';
+    this.hojaMas.dataset.prueba = 'hoja-mas';
+    this.hojaMas.setAttribute('aria-label', 'Más');
+    this.hojaMas.hidden = true;
+    this.hojaMas.innerHTML = `<div class="bl-hoja__cabeza"><h3 class="bl-forma__titulo bl-hoja__titulo" data-prueba="mas-titulo">Más</h3><button type="button" class="bl-boton bl-hoja__cerrar" data-ctx="cerrar-mas" data-prueba="mas-cerrar" aria-label="Cerrar «Más»" title="Cerrar (Esc)">✕</button></div>
+      <div class="bl-ctx-menu" role="menu" aria-label="Más acciones" data-prueba="ctx-menu" hidden></div>`;
+    this.menu = this.hojaMas.querySelector<HTMLElement>('.bl-ctx-menu')!;
+    this.tituloMas = this.hojaMas.querySelector<HTMLElement>('.bl-hoja__titulo')!;
     this.pistaEl = document.createElement('p');
     this.pistaEl.className = 'bl-pista';
     this.pistaEl.dataset.prueba = 'pista-taller';
     this.pistaEl.textContent = TEXTO_PISTA;
     raiz.append(this.caja, this.pistaEl);
-    this.caja.addEventListener('click', (e) => this.alClic(e));
-    this.caja.addEventListener('keydown', (e) => this.alTecla(e));
-    // Tocar la barra no gira la cámara ni elige la pieza de abajo.
-    this.caja.addEventListener('pointerdown', (e) => e.stopPropagation());
+    (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.hojaMas);
+    for (const el of [this.caja, this.hojaMas]) {
+      el.addEventListener('click', (e) => this.alClic(e));
+      el.addEventListener('keydown', (e) => this.alTecla(e));
+      // «Mover de a» libre con toque: el «Listo» del teclado de pantalla (o salir del campo) lo aplica, si cambió.
+      el.addEventListener('change', (e) => {
+        const t = e.target as HTMLInputElement;
+        if (t.dataset?.ctx !== 'paso-mover-libre') return;
+        const m = acotarPasoMoverM(t.value);
+        if (m !== null && m === this.datos?.pasoMoverM) return;
+        this.elegirPasoMover(t.value, null);
+      });
+      // Tocar la barra o la hoja no gira la cámara ni elige la pieza de abajo.
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    }
+    // BL-T10-CIERRE (BL-F10-VIVO 3): la barra corta de M depende de si hay una hoja abierta (técnica o de herramienta), y esas hojas se abren y cierran
+    // después de que se dibuja la barra (el modo técnico abre la suya al elegir). Cuando cambia, se vuelve a dibujar.
+    if (typeof MutationObserver !== 'undefined')
+      new MutationObserver(() => {
+        if (!this.datos) return;
+        if (this.hayHojaAbierta() !== this.hojaAbiertaAntes) this.mostrar(this.datos);
+        else this.colocar();
+      }).observe(raiz, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
     this.raiz.dataset.sel = 'nada';
   }
 
@@ -311,8 +438,16 @@ export class BarraContextual {
     this.barra.dataset.tipo = tipo;
     this.caja.dataset.tipo = tipo;
     const menuAbierto = !this.menu.hidden;
-    this.barra.innerHTML = htmlBarraContextual(datos.acciones);
-    this.menu.innerHTML = htmlMenuMas(datos.acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15) : '');
+    // F10 (`Simetria.md`, `Seleccion.md` v3 «Barra corta»): en el teléfono (CV), y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más pasan a «Más».
+    const clase = document.body.dataset.clase;
+    const hojaAbierta = this.hayHojaAbierta();
+    this.hojaAbiertaAntes = hojaAbierta;
+    const acciones = barraCorta(guardarComoPiezaEnBarra(datos.acciones), clase === 'CV' || (clase === 'M' && hojaAbierta));
+    if (datos.todo) this.caja.dataset.todo = '';
+    else delete this.caja.dataset.todo;
+    this.barra.innerHTML = htmlBarraContextual(acciones);
+    this.menu.innerHTML = htmlMenuMas(acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
+    this.tituloMas.textContent = `Más · ${datos.nombre}`;
     if (menuAbierto) this.abrirMenu(true);
     if (!this.editando) this.placa.innerHTML = htmlPlaca(datos.nombre, datos.detalle, tipo === 'pieza');
     this.colocar();
@@ -333,7 +468,7 @@ export class BarraContextual {
     if (!this.datos || this.caja.hidden) return;
     const clase = (document.body.dataset.clase as ClaseTamano | undefined) ?? 'A';
     const r = this.caja.getBoundingClientRect();
-    const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: this.reserva });
+    const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: this.reservaConHojas() });
     this.lugar = l;
     this.caja.dataset.lugar = l.modo;
     if (l.modo === 'flota') {
@@ -347,31 +482,40 @@ export class BarraContextual {
     }
   }
 
-  private abrirMenu(si: boolean): void {
-    this.menu.hidden = !si;
-    this.barra.querySelector('[data-accion="mas"]')?.setAttribute('aria-expanded', String(si));
-    this.caja.classList.toggle('bl-ctx-caja--menu', si);
-    this.caja.classList.remove('bl-ctx-caja--menu-arriba');
-    this.menu.style.maxHeight = '';
-    if (si) this.orientarMenu();
+  /**
+   * BL-T10-CIERRE (BL-F10-VIVO 3): la reserva de los paneles más lo que tapa a la derecha una hoja abierta (técnica, de herramienta o «Más»). La zona libre
+   * no las cuenta (no mueven la cámara), pero la barra no debe quedar debajo: en 1024 × 1366 la hoja técnica tapaba Quitar, Elegir más y Más.
+   */
+  private reservaConHojas(): Reserva {
+    let derecha = this.reserva.derecha;
+    for (const h of this.raiz.querySelectorAll<HTMLElement>('.bl-hoja--herr:not([hidden]), .bl-tecnico:not([hidden])')) {
+      const r = h.getBoundingClientRect();
+      if (r.width === 0 || r.left < window.innerWidth / 2) continue;
+      derecha = Math.max(derecha, window.innerWidth - r.left);
+    }
+    return { ...this.reserva, derecha };
+  }
+
+  /** ¿Hay a la vista una hoja de herramienta o la técnica? («Más» no cuenta: abrirla no debe cambiar la barra que la abrió.) */
+  private hayHojaAbierta(): boolean {
+    return !!this.raiz.querySelector('.bl-hoja--herr:not(.bl-mas):not([hidden]), .bl-tecnico:not([hidden])');
+  }
+
+  /** ¿Está abierta la hoja «Más»? */
+  get masAbierto(): boolean {
+    return !this.hojaMas.hidden;
   }
 
   /**
-   * BL-T9-CIERRE (BL-F9-VIVO 4): el menú «Más» abre hacia abajo; si no cabe hasta el borde de la pantalla y arriba hay más sitio, abre hacia arriba.
-   * Si tampoco cabe entero, se desplaza dentro de su caja (nunca queda una fila fuera de la pantalla). CV y CH tienen su propio sitio (CSS).
+   * BL-T10-CIERRE (BL-F10-VIVO 1 y 2): abre o cierra la hoja «Más». Va en el sitio de las hojas de herramienta (`Seleccion.md` v3 S8): a la derecha bajo la
+   * barra de arriba en A, sobre la tira en M, en la hoja de abajo del teléfono. Se desplaza dentro si no cabe.
    */
-  private orientarMenu(): void {
-    const clase = (document.body.dataset.clase as ClaseTamano | undefined) ?? 'A';
-    if (clase === 'CV' || clase === 'CH') return;
-    const margen = SEPARACION_BARRA_PX;
-    const caja = this.caja.getBoundingClientRect();
-    const alto = this.menu.scrollHeight;
-    const abajo = window.innerHeight - margen - (caja.top + this.barra.getBoundingClientRect().height + 6);
-    const arriba = caja.top - 6 - margen;
-    const haciaArriba = alto > abajo && arriba > abajo;
-    this.caja.classList.toggle('bl-ctx-caja--menu-arriba', haciaArriba);
-    const sitio = Math.floor(haciaArriba ? arriba : abajo);
-    if (alto > sitio) this.menu.style.maxHeight = `${Math.max(48, sitio)}px`;
+  abrirMenu(si: boolean): void {
+    if (si === !this.hojaMas.hidden && si === !this.menu.hidden) return;
+    this.menu.hidden = !si;
+    this.hojaMas.hidden = !si;
+    this.barra.querySelector('[data-accion="mas"]')?.setAttribute('aria-expanded', String(si));
+    this.caja.classList.toggle('bl-ctx-caja--menu', si);
   }
 
   private emitir<T>(nombre: string, detalle?: T): void {
@@ -387,15 +531,32 @@ export class BarraContextual {
       return;
     }
     if (t.dataset.ctx === 'renombrar') return this.empezarRenombrar();
-    if (t.dataset.ctx === 'tamano') return void this.oyentes.tamano?.(Number(t.dataset.factor));
+    if (t.dataset.ctx === 'tamano') {
+      if (t.getAttribute('aria-disabled') === 'true') return this.decirMotivo(t, t.dataset.motivo ?? '');
+      return void this.oyentes.tamano?.(Number(t.dataset.factor));
+    }
+    if (t.dataset.ctx === 'paso-mover') return this.elegirPasoMover(Number(t.dataset.m), t);
+    if (t.dataset.ctx === 'cerrar-mas') {
+      this.abrirMenu(false);
+      this.barra.querySelector<HTMLElement>('[data-accion="mas"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (t.dataset.prueba === 'modo-tecnico') {
+      // El interruptor del modo técnico avisa como una acción. BL-T10-CIERRE (BL-F10-VIVO 1): al encenderlo, «Más» se cierra para que la hoja técnica
+      // (que se abre en su sitio) no quede tapada y se vea la pieza; al apagarlo, «Más» queda abierta y se ve cómo cambia.
+      if (t.getAttribute('aria-checked') === 'false') this.abrirMenu(false);
+      this.oyentes.accion?.('modoTecnico');
+      this.emitir<DetalleAccionSeleccion>(EVENTO_ACCION_SELECCION, { id: 'modoTecnico' });
+      return;
+    }
     if (t.dataset.ctx === 'paso-giro') {
       for (const b of this.menu.querySelectorAll('[data-ctx="paso-giro"]')) b.setAttribute('aria-pressed', String(b === t));
       return void this.oyentes.pasoGiro?.(Number(t.dataset.grados));
     }
-    const id = t.dataset.accion as IdAccionSeleccion | undefined;
+    const id = t.dataset.accion ? accionDeDato(t.dataset.accion) : undefined;
     if (!id) return;
     if (id === 'mas') return this.abrirMenu(this.menu.hidden === true);
-    const accion = this.datos.acciones.find((a) => a.id === id);
+    const accion = guardarComoPiezaEnBarra(this.datos.acciones).find((a) => a.id === id);
     if (!accion) return;
     if (!accion.disponible) {
       // Apagado: dice por qué, sin hacer nada (con toque no hay `title` a la vista).
@@ -405,6 +566,21 @@ export class BarraContextual {
     if (accion.lugar === 'mas') this.abrirMenu(false);
     this.oyentes.accion?.(id);
     this.emitir<DetalleAccionSeleccion>(EVENTO_ACCION_SELECCION, { id });
+  }
+
+  /** «Mover de a»: un botón (`desde`) o el campo libre. Acota con el contrato, marca el elegido y avisa; un texto que no es número dice por qué. */
+  private elegirPasoMover(pedido: number | string, desde: HTMLElement | null): void {
+    const m = acotarPasoMoverM(pedido);
+    const campo = this.menu.querySelector<HTMLInputElement>('[data-ctx="paso-mover-libre"]');
+    if (m === null) {
+      if (campo) this.decirMotivo(campo, 'Escribe los metros con número: de 0,01 a 10, por ejemplo 1,3.');
+      return;
+    }
+    for (const b of this.menu.querySelectorAll('[data-ctx="paso-mover"]')) b.setAttribute('aria-pressed', String(Number((b as HTMLElement).dataset.m) === m));
+    if (campo) campo.value = desde || (PASOS_MOVER_MENU as readonly number[]).includes(m) ? '' : numero(m);
+    if (this.datos) this.datos = { ...this.datos, pasoMoverM: m };
+    this.oyentes.pasoMover?.(m);
+    this.emitir<DetallePasoMover>(EVENTO_PASO_MOVER, { m });
   }
 
   private decirMotivo(boton: HTMLElement, motivo: string): void {
@@ -455,7 +631,14 @@ export class BarraContextual {
       this.terminarRenombrar(e.key === 'Enter');
       return;
     }
-    if (e.key === 'Escape' && !this.menu.hidden) {
+    // «Mover de a» libre: Enter aplica el valor (el teclado del juego no lo ve: la barra corta la propagación arriba).
+    const campo = e.target as HTMLElement;
+    if (e.key === 'Enter' && campo.dataset?.ctx === 'paso-mover-libre') {
+      e.preventDefault();
+      this.elegirPasoMover((campo as HTMLInputElement).value, null);
+      return;
+    }
+    if (e.key === 'Escape' && !this.hojaMas.hidden) {
       e.preventDefault();
       this.abrirMenu(false);
       this.barra.querySelector<HTMLElement>('[data-accion="mas"]')?.focus();

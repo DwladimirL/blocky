@@ -3,6 +3,7 @@
 import { Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { PUNTO_LIBRE } from '../contratos/vehiculo';
 import { PASO_GIRO_GRADOS } from '../catalogo/parametricas/forma';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cuaternionDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
@@ -43,7 +44,8 @@ export function girarPieza(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, eje: 
     const mio = miembros.has(u.a.pieza) ? u.a : u.b;
     const p = grafo.piezas.find((x) => x.uid === mio.pieza)!;
     const d = def(p.tipo);
-    const pt = d && puntosEnVehiculo(d, p).find((x) => x.id === mio.punto);
+    // F10 (D-90): un extremo en un punto libre no está en el catálogo: la unión dice dónde une con su `ancla`.
+    const pt = mio.punto === PUNTO_LIBRE ? (u.ancla ? { posicion: new Vector3(...u.ancla) } : undefined) : d && puntosEnVehiculo(d, p).find((x) => x.id === mio.punto);
     if (!pt) return { ok: false, motivo: 'no encuentro el punto de unión' };
     pivote.copy(pt.posicion);
   } else {

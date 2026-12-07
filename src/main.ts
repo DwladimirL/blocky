@@ -24,8 +24,17 @@ import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
-import { EVENTO_CERRAR_HOJA, EVENTO_PESTANA_HOJA, type DatosBarra, type DetalleCerrarHoja, type DetallePestanaHoja } from './ui/barra-contextual';
-import { asaPorId, piezasDe, type IdAccionSeleccion } from './contratos/seleccion';
+import { EVENTO_CERRAR_HOJA, EVENTO_GUARDAR_COMO_PIEZA, EVENTO_PASO_MOVER, type DetalleGuardarComoPieza, EVENTO_PESTANA_HOJA, type DatosBarra, type DetalleCerrarHoja, type DetallePasoMover, type DetallePestanaHoja } from './ui/barra-contextual';
+import { asaPorId, MOTIVO_LLEGA_EN_F10, piezasDe, seleccionDeLista, seleccionPorCaja, type CajaSeleccion, type IdAccionF10, type IdAccionSeleccion } from './contratos/seleccion';
+import { pegarGrupo, type DestinoPegar, type GrupoCopiado, type ResultadoPegar } from './editor/copiar';
+import { consultaSuperficie } from './editor/encaje-superficie';
+import { SeleccionEnPantalla, siluetaTocaRect, type RectPantalla } from './ui/caja-seleccion';
+import type { PiezaColocada } from './contratos/vehiculo';
+import { aplicarEspejo, cruzaPlanoCentral, duplicarVolteado } from './editor/simetria';
+import { EditorTecnico } from './editor/modo-tecnico';
+import { PanelTecnico } from './ui/modo-tecnico';
+import type { FiltroCambio } from './vehiculo/modelo';
+import { CARRO_CHASIS_ESCULPIDO_F10 } from './contratos/ejemplos/f10';
 import { masaDePiezasKg } from './ensambles/guardar';
 import { PanelBanco } from './ui/panel-banco';
 import { estadoPanelBanco } from './ui/estado-banco';
@@ -33,16 +42,17 @@ import { ID_EJEMPLO_MOTOR_BANCO, motorEnBanco, recortarMecanicaDeGrafo } from '.
 import { ID_EJEMPLO_MOTOR, primerMotor } from './contratos/ejemplos/motor-armado';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { bielaManivela, ID_EJEMPLO_BIELA, ID_EJEMPLO_RELOJ, primerReloj } from './editor/ejemplos-mecanismos';
-import { puntosEnVehiculo } from './vehiculo/geometria';
+import { cajaOrientada, puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
 import { AlmacenEnsambles } from './ensambles';
 import { BibliotecaEnsambles, pestanasPlanos } from './ui/biblioteca-ensambles';
+import { escucharGuardarComoPieza, EVENTO_PIEZA_GUARDADA } from './ui/guardar-pieza';
 import { CapasUI } from './ui/capas';
 import { calcularAire, calcularEsfuerzo, calcularFlujo } from './vistas';
 import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
 import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from './contratos/vistas';
 import type { EscenarioMundo } from './contratos/mundo';
-import { validarVia, type Via } from './contratos/rieles';
+import { type Via } from './contratos/rieles';
 import { CUESTA_EJEMPLO, LOCOMOTORA_EJEMPLO, OVALO_EJEMPLO, TREN_ROTULA_EJEMPLO } from './contratos/ejemplos/rieles';
 import { EditorVia } from './rieles/editor-via';
 import { AlmacenVias, idViaDeEscenario } from './rieles/almacen';
@@ -117,6 +127,10 @@ async function arrancar(): Promise<void> {
     escena.marcarPiezas(d);
   }
   let taller: Taller;
+  /** F10 (cierre de la tanda 5): cambió la pieza por colocar (la entrada pasa las flechas a deslizarla por la cara). Se engancha más abajo. */
+  let alCambiarCandidata: () => void = () => {};
+  /** F10: lo elegido o el modo cambiaron (la placa del espejo se esconde en la prueba y en el modo Vía). Se engancha más abajo. */
+  let alPintarSeleccion: () => void = () => {};
   // F7 (BL-T7-CAPAS): las capas de análisis se crean después del taller; hasta entonces, nada que avisar.
   let capas: CapasUI | null = null;
   let elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void = () => {};
@@ -162,7 +176,10 @@ async function arrancar(): Promise<void> {
       });
       ui.habilitarDeshacer(modelo.puedeDeshacer(), modelo.puedeRehacer());
     },
-    alVistaPrevia: (v) => ui.mostrarVistaPrevia(v),
+    alVistaPrevia: (v) => {
+      ui.mostrarVistaPrevia(v);
+      alCambiarCandidata();
+    },
     alAviso: (t) => ui.aviso(t),
     alCambiarPiezaEnMano: (p) => ui.marcarHerramienta(p),
     alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
@@ -187,6 +204,10 @@ async function arrancar(): Promise<void> {
   taller.usarEnsambles(ensambles, raiz.querySelector<HTMLElement>('.bl-paleta')!, () => {
     void abrirPlanos().then(() => elegirPestanaPlanos('ensambles'));
   });
+  // F10 (BL-T10-MISPIEZAS, D-94): «Guardar como pieza» escucha `bl:guardar-como-pieza` (lo emite «Guardar como pieza» de la barra o de «Más») y guarda en «Mis piezas».
+  escucharGuardarComoPieza({ raiz, almacen: ensambles, grafo: () => modelo.grafo, def, miniatura: () => escena.miniatura(), aviso: (t) => ui.aviso(t), alGuardar: () => void taller.refrescarPaletaEnsambles() });
+  // Cierre de la tanda 6 (`Seleccion.md` v3 S19): guardada la pieza, se suelta lo elegido; la pieza nueva queda primera en «Mis piezas».
+  document.addEventListener(EVENTO_PIEZA_GUARDADA, () => taller.sel.elegir({ tipo: 'nada' }));
   // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
   // F6 (BL-T6-BANCO): la hoja del banco con pestañas Motor, Dinamómetro y Reloj. Los controles pasan por la entrada (acelerador, pausa, ±15°) o por el mando del banco de la sesión.
   const panelBanco = new PanelBanco(raiz, {
@@ -234,10 +255,24 @@ async function arrancar(): Promise<void> {
   });
   const formatoKg = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
   /** La línea de detalle de la placa: la masa de lo elegido, con su unidad. */
+  /**
+   * BL-T10-CIERRE (BL-F10-VIVO 7, `Seleccion.md` S15): qué piezas eran lo elegido cuando se copió (se anota cuando cambia el portapapeles). Mientras lo
+   * elegido sea eso mismo, la placa dice «copiada · Pegar la pone donde toques».
+   */
+  let ultimaCopia: unknown = null;
+  let copiadoDe = '';
   function detalleSeleccion(): string {
-    const uids = new Set(piezasDe(taller.sel.seleccion));
+    const lista = piezasDe(taller.sel.seleccion);
+    const uids = new Set(lista);
     if (uids.size === 0) return '';
-    return `${formatoKg.format(masaDePiezasKg(modelo.grafo.piezas.filter((p) => uids.has(p.uid)), def))} kg`;
+    const copia = taller.sel.portapapelesGrupo ?? taller.sel.portapapeles;
+    const firma = [...lista].sort().join(',');
+    if (copia !== ultimaCopia) {
+      ultimaCopia = copia;
+      copiadoDe = copia ? firma : '';
+    }
+    const kg = `${formatoKg.format(masaDePiezasKg(modelo.grafo.piezas.filter((p) => uids.has(p.uid)), def))} kg`;
+    return copia && copiadoDe === firma ? `${kg} · ${uids.size > 1 ? 'copiadas' : 'copiada'} · Pegar la pone donde toques` : kg;
   }
   /** Dónde flota la barra: el centro del gizmo dibujado y su radio (px); null hasta que el gizmo se dibuje (la barra va al pie de la zona libre). */
   function anclaBarra(): DatosBarra['ancla'] {
@@ -249,13 +284,245 @@ async function arrancar(): Promise<void> {
   function pintarSeleccion(): void {
     const s = taller.sel.seleccion;
     const hay = s.tipo !== 'nada';
-    entrada.fijarHaySeleccion(hay && !prueba && !modoViaAbierto());
+    // F10 (D-90, `EncajeSuperficie.md` ES5): con una pieza por colocar apoyada en una cara, las flechas la deslizan por la cara (no mueven la cámara).
+    entrada.fijarHaySeleccion((hay || taller.hayCandidataEnSuperficie) && !prueba && !modoViaAbierto());
+    alPintarSeleccion();
     camaraUI.fijarHaySeleccion(hay);
-    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados } : null);
+    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM, todo: taller.sel.esTodo } : null);
     firmaAncla = '';
   }
   taller.sel.escuchar(pintarSeleccion);
   modelo.alCambiar(() => pintarSeleccion());
+
+  // — F10 (cierre de la tanda 5): encaje a la superficie, espejo en X = 0, Volteado y modo técnico —
+  // Espejo (D-92, `Simetria.md`): estado de la sesión, apagado al abrir. Encendido, cada cambio del grafo pasa por `aplicarEspejo` como UN paso de deshacer
+  // (el filtro del modelo); si la gemela chocaría, no cambia nada y la placa dice por qué.
+  let espejo = false;
+  const placaEspejo = document.createElement('div');
+  placaEspejo.className = 'bl-placa-modo';
+  placaEspejo.dataset.prueba = 'placa-espejo';
+  placaEspejo.setAttribute('role', 'status');
+  placaEspejo.hidden = true;
+  placaEspejo.innerHTML = `<span><span aria-hidden="true">⇋</span> Espejo en X = 0 · M</span><button type="button" class="bl-boton" data-prueba="espejo-apagar" aria-label="Apagar el espejo" title="Apagar el espejo (M)">✕</button>`;
+  placaEspejo.querySelector('button')!.addEventListener('click', () => ponerEspejo(false));
+  raiz.appendChild(placaEspejo);
+  const filtroEspejo: FiltroCambio = (antes, despues) => {
+    const r = aplicarEspejo(antes, despues, def);
+    if (!r.ok) return { ok: false, motivo: r.motivo ?? 'Espejo: la gemela chocaría con otra pieza.' };
+    if (r.avisos[0]) ui.aviso(r.avisos[0]);
+    return { ok: true, grafo: r.grafo };
+  };
+  function pintarPlacaEspejo(): void {
+    placaEspejo.hidden = !espejo || !!prueba || modoViaAbierto();
+  }
+  alPintarSeleccion = pintarPlacaEspejo;
+  alCambiarCandidata = () => entrada.fijarHaySeleccion((taller.sel.seleccion.tipo !== 'nada' || taller.hayCandidataEnSuperficie) && !prueba && !modoViaAbierto());
+  function ponerEspejo(si: boolean): void {
+    espejo = si;
+    escena.mostrarPlanoEspejo(si);
+    if (si) raiz.dataset.espejo = '';
+    else delete raiz.dataset.espejo;
+    modelo.ponerFiltro(si ? filtroEspejo : null, (m) => ui.aviso(m, 'mal'));
+    taller.ponerEspejo(si);
+    pintarPlacaEspejo();
+    pintarSeleccion();
+  }
+  // Modo técnico (D-91, `ModoTecnico.md`): la hoja en milímetros y décimas de grado. El interruptor vive en «Más»; la preferencia se recuerda.
+  const editorTecnico = new EditorTecnico(modelo, def, taller.sel);
+  const panelTecnico = new PanelTecnico(raiz, editorTecnico, {
+    alPrevia: (r) => taller.previaExterna(r ? { grafo: r.grafo, piezas: r.piezas, valida: r.ok, titulo: r.cambios[0] ?? 'Modo técnico', ...(r.motivo ? { motivo: r.motivo } : {}) } : null),
+    alPlaca: (t) => t && ui.aviso(t),
+    alAviso: (t, ok) => ui.aviso(t, ok ? 'info' : 'mal'),
+    alCambiarModo: () => pintarSeleccion(),
+  });
+  taller.sel.escuchar(() => panelTecnico.actualizar());
+  modelo.alCambiar(() => panelTecnico.actualizar());
+  // Lo que las acciones de F10 necesitan del taller (`ContextoAcciones.f10`) y quién las hace. Elegir todo, por caja y guardar como pieza llegan en la tanda 6.
+  const listasF10: IdAccionF10[] = ['espejo', 'duplicarVolteado', 'modoTecnico', 'elegirTodo', 'elegirCaja', 'guardarComoPieza'];
+  taller.sel.ponerOyentes({
+    contextoF10: () => ({ listas: listasF10, espejo, modoTecnico: panelTecnico.encendido, cruzaX0: (u) => cruzaPlanoCentral(modelo.vista as GrafoVehiculo, def, u) }),
+    accionF10: (id, uids) => {
+      switch (id) {
+        case 'espejo':
+          ponerEspejo(!espejo);
+          return { ok: true, aviso: espejo ? 'Espejo en X = 0: lo que hagas de un lado se repite del otro.' : 'Espejo apagado.' };
+        case 'duplicarVolteado': {
+          const r = duplicarVolteado(modelo.grafo, def, uids);
+          if (!r.ok) return { ok: false, motivo: r.motivo ?? 'No se puede voltear.' };
+          modelo.aplicarCambio(r.grafo);
+          if (modelo.ultimoRechazo) return { ok: false, motivo: modelo.ultimoRechazo };
+          taller.sel.elegir(seleccionDeLista(modelo.vista as GrafoVehiculo, r.piezas));
+          return { ok: true, aviso: r.avisos[0] ?? 'Duplicado volteado en X = 0.' };
+        }
+        case 'modoTecnico':
+          panelTecnico.alternar();
+          return { ok: true };
+        // BL-T10-SELECCION: «Por caja» arma la caja (el próximo arrastre la dibuja); «Guardar como pieza» solo avisa a «Mis piezas» con los uids.
+        case 'elegirCaja':
+          selPantalla.armarCaja(true);
+          return { ok: true, aviso: esTactil() ? 'Arrastra el dedo para dibujar la caja: entra lo que toca. Esc o ✕ lo deja.' : 'Arrastra para dibujar la caja: entra lo que toca. Esc lo deja.' };
+        case 'guardarComoPieza':
+          document.dispatchEvent(new CustomEvent<DetalleGuardarComoPieza>(EVENTO_GUARDAR_COMO_PIEZA, { detail: { piezas: [...uids] } }));
+          return { ok: true };
+        default:
+          return { ok: false, motivo: MOTIVO_LLEGA_EN_F10 };
+      }
+    },
+  });
+  // — F10 (BL-T10-SELECCION, D-93): elegir todo, por caja, menú del vacío y pegar varias piezas sobre la superficie —
+  /** La silueta en pantalla de una pieza: las 8 esquinas de su caja orientada, proyectadas. */
+  const esquinasEnPantalla = (p: PiezaColocada): [number, number][] | null => {
+    const d = def(p.tipo);
+    if (!d) return null;
+    const c = cajaOrientada(d, p);
+    const r: [number, number][] = [];
+    for (let i = 0; i < 8; i++) {
+      const v = c.centro.clone();
+      for (let k = 0; k < 3; k++) v.addScaledVector(c.ejes[k]!, (i >> k) & 1 ? c.mitad[k]! : -c.mitad[k]!);
+      const q = escena.aPantalla(v);
+      r.push([q.x, q.y]);
+    }
+    return r;
+  };
+  /**
+   * «Lo que toca» la caja (`Seleccion.md` S12): la pieza entra si su silueta (la envolvente de su caja proyectada, no el rectángulo que la encierra) se cruza
+   * con el rectángulo. Al contrato se le pasa el rectángulo de la pieza solo si se cruzan (si no, null).
+   */
+  const cajaEnPantalla = (r: RectPantalla): CajaSeleccion => ({
+    marco: 'pantalla',
+    desde: r.desde,
+    hasta: r.hasta,
+    proyectar: (v) => {
+      const q = escena.aPantalla(v);
+      return [q.x, q.y];
+    },
+    rectangulo: (p) => {
+      const e = esquinasEnPantalla(p);
+      if (!e || !siluetaTocaRect(e, r)) return null;
+      const xs = e.map((q) => q[0]);
+      const ys = e.map((q) => q[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    },
+  });
+  const superficieBajo = consultaSuperficie((x, y) => escena.rayoPantalla(x, y), () => modelo.grafo, def);
+  let pegandoGrupo: GrupoCopiado | null = null;
+  let previaPegada: ResultadoPegar | null = null;
+  /** Dónde se pega: la cara bajo el puntero o, al aire, el suelo del taller. */
+  const destinoEn = (x: number, y: number): DestinoPegar | null => {
+    const sup = superficieBajo(x, y);
+    if (sup) return { pieza: sup.pieza, punto: sup.punto, normal: sup.normal };
+    const suelo = escena.raycastSuelo(x, y);
+    return suelo ? { pieza: null, punto: [suelo.x, 0, suelo.z], normal: [0, 1, 0] } : null;
+  };
+  const terminarPegar = () => {
+    pegandoGrupo = null;
+    previaPegada = null;
+    taller.previaExterna(null);
+    pintarPlacaPegar();
+  };
+  // BL-T10-CIERRE (BL-F10-VIVO 7, `Seleccion.md` S16): mientras se pegan varias piezas, una placa fija dice qué hacer («Pegar · 2 piezas · Toca dónde van»)
+  // y su ✕ cancela; con el dedo no había nada a la vista hasta mover el fantasma (el aviso se va solo).
+  const placaPegar = document.createElement('div');
+  placaPegar.className = 'bl-placa-modo bl-placa-modo--pegar';
+  placaPegar.dataset.prueba = 'placa-pegar';
+  placaPegar.setAttribute('role', 'status');
+  placaPegar.hidden = true;
+  placaPegar.innerHTML = `<span data-campo="texto"></span><button type="button" class="bl-boton" data-prueba="pegar-cancelar" aria-label="Cancelar pegar" title="Cancelar (Esc)">✕</button>`;
+  raiz.appendChild(placaPegar);
+  function pintarPlacaPegar(): void {
+    placaPegar.hidden = !pegandoGrupo;
+    if (pegandoGrupo) placaPegar.querySelector('[data-campo="texto"]')!.textContent = `Pegar · ${pegandoGrupo.piezas.length} piezas · Toca dónde van`;
+  }
+  const selPantalla = new SeleccionEnPantalla(raiz, lienzo, {
+    activo: () => !prueba && !modoViaAbierto() && !taller.hayHojaAbierta,
+    bajo: (x, y) => ({ pieza: escena.raycastPiezas(x, y) !== null, asa: escena.asaBajo(x, y) !== null }),
+    contar: (r) => piezasDe(seleccionPorCaja(cajaEnPantalla(r), modelo.grafo)).length,
+    elegirCaja: (r, sumar) => {
+      const res = taller.sel.elegirPorCaja(cajaEnPantalla(r), sumar);
+      if (res.ok && res.aviso) ui.aviso(res.aviso);
+    },
+    menu: (fila) => {
+      if (fila === 'elegirTodo') void taller.aplicarAccion('elegirTodo');
+      else if (fila === 'elegirCaja') selPantalla.armarCaja(true), ui.aviso(esTactil() ? 'Arrastra el dedo para dibujar la caja: entra lo que toca.' : 'Arrastra para dibujar la caja: entra lo que toca.');
+      else pegarAhora();
+    },
+    estadoMenu: () => {
+      const g = taller.sel.portapapelesGrupo;
+      const una = taller.sel.portapapeles;
+      return { copia: g ? `${g.piezas.length} piezas` : (una?.nombre ?? null), hayPiezas: modelo.grafo.piezas.length > 0 };
+    },
+    bloquearCamara: (si) => void (escena.orbita.enabled = !si),
+    previaPegar: (x, y) => {
+      if (!pegandoGrupo) return;
+      const d = destinoEn(x, y);
+      if (!d) return;
+      previaPegada = pegarGrupo(modelo.grafo, def, pegandoGrupo, d);
+      const r = previaPegada;
+      taller.previaExterna({ grafo: r.grafo, piezas: r.piezas, valida: r.ok, titulo: `Pegar · ${pegandoGrupo.piezas.length} piezas · toca dónde van`, ...(r.motivo ? { motivo: r.motivo } : {}) });
+    },
+    colocarPegar: (x, y) => colocarPegada(x, y),
+    cancelarPegar: () => terminarPegar(),
+  });
+  /** Pone lo que se está pegando: en (x, y) o, sin punto (Intro), donde está el fantasma. Un solo paso de deshacer. */
+  function colocarPegada(x: number | null, y: number | null): void {
+      if (!pegandoGrupo) return;
+      if (x !== null && y !== null) {
+        const d = destinoEn(x, y);
+        previaPegada = d ? pegarGrupo(modelo.grafo, def, pegandoGrupo, d) : null;
+      }
+      const r = previaPegada;
+      if (!r) return ui.aviso('Toca una pieza o el suelo del taller para pegar ahí.', 'mal');
+      if (!r.ok) return ui.aviso(r.motivo ?? 'No cabe aquí.', 'mal');
+      selPantalla.ponerPegando(false);
+      terminarPegar();
+      modelo.aplicarCambio(r.grafo);
+      if (modelo.ultimoRechazo) return ui.aviso(modelo.ultimoRechazo, 'mal');
+      taller.sel.elegir(seleccionDeLista(modelo.grafo, r.piezas));
+      ui.aviso(r.avisos[0] ?? `Pegadas ${r.piezas.length} piezas. Deshacer las quita.`);
+  }
+  selPantalla.conectar(window);
+  placaPegar.querySelector('button')!.addEventListener('click', () => {
+    selPantalla.cancelarTodo();
+    ui.aviso('Pegar cancelado: nada cambió.');
+  });
+  taller.sel.ponerOyentes({
+    pegarGrupo: (copia) => {
+      pegandoGrupo = copia;
+      selPantalla.ponerPegando(true);
+      pintarPlacaPegar();
+    },
+  });
+  /** Ctrl + V, «Pegar» de la barra o del menú del vacío: una pieza como siempre (candidata), varias con el fantasma del grupo. */
+  function pegarAhora(): void {
+    if (taller.sel.portapapelesGrupo) {
+      const r = taller.sel.pegarCopia();
+      ui.aviso(r.ok ? (r.aviso ?? '') : r.motivo, r.ok ? 'info' : 'mal');
+    } else taller.pegar();
+  }
+  /**
+   * Lo de la selección amplia que llega por la entrada (acciones abstractas): Ctrl + A, B, la tecla Menú; Ctrl + C con varias piezas y Ctrl + V con varias
+   * copiadas; Intro y Esc mientras se pega o con la caja armada. Devuelve las acciones sin lo que ya se usó, para el taller.
+   */
+  function procesarSeleccionAmplia(a: ReturnType<typeof entrada.leer>): ReturnType<typeof entrada.leer> {
+    const p = { ...a.pulsados };
+    if (selPantalla.pegandoAhora) {
+      if (p.colocar) (colocarPegada(null, null), (p.colocar = false));
+      if (p.subirNivel) (selPantalla.cancelarTodo(), (p.subirNivel = false), ui.aviso('Pegar cancelado: nada cambió.'));
+    } else if (p.subirNivel && selPantalla.cajaArmada) {
+      selPantalla.armarCaja(false);
+      p.subirNivel = false;
+    }
+    if (p.elegirTodo) (void taller.aplicarAccion('elegirTodo'), (p.elegirTodo = false));
+    if (p.elegirCaja) (void taller.aplicarAccion('elegirCaja'), (p.elegirCaja = false));
+    if (p.menuVacio) (selPantalla.abrirMenu(null, null, 'teclado'), (p.menuVacio = false));
+    if (p.copiar && taller.sel.piezas.length > 1) {
+      const r = taller.sel.aplicarAccion('copiar');
+      ui.aviso(r.ok ? (r.aviso ?? '') : r.motivo, r.ok ? 'info' : 'mal');
+      p.copiar = false;
+    }
+    if (p.pegar && taller.sel.portapapelesGrupo) (pegarAhora(), (p.pegar = false));
+    return { ...a, pulsados: p };
+  }
   /** Cada cuadro del taller: el gizmo que pide el editor y, si se movió (cámara o arrastre), la barra junto a él. */
   function cuadroGizmo(): void {
     const enTaller = !prueba && !modoViaAbierto();
@@ -294,6 +561,8 @@ async function arrancar(): Promise<void> {
   );
   conectarGestoGizmo(gestoGizmo, escena.lienzo, window);
   // Las pestañas y el ✕ de las hojas de Modelar, Conectar y Ajustar (cabecera común de BL-P7).
+  // BL-T10-PASOS: «Más» · Mover de a de lo unido y de varias llega al editor (el paso de las flechas y del asa del gizmo).
+  document.addEventListener(EVENTO_PASO_MOVER, (e) => void taller.ponerPasoMoverGrupo((e as CustomEvent<DetallePasoMover>).detail.m));
   document.addEventListener(EVENTO_PESTANA_HOJA, (e) => void taller.elegirPestana((e as CustomEvent<DetallePestanaHoja>).detail.pestana));
   document.addEventListener(EVENTO_CERRAR_HOJA, (e) => {
     const h = (e as CustomEvent<DetalleCerrarHoja>).detail.herramienta;
@@ -313,9 +582,10 @@ async function arrancar(): Promise<void> {
   }
   const idVia = idViaDeEscenario(escenario.id);
   let temporizadorVia: ReturnType<typeof setTimeout> | null = null;
-  /** La vía cambió: se redibuja (con los tramos que no guían discontinuos) y se guarda un momento después (varios cambios seguidos, una escritura). */
+  /** La vía cambió: se redibuja (con lo que no guía discontinuo: el tramo entero o, en un trazo libre que guía en parte, solo su hueco) y se guarda un momento después (varios cambios seguidos, una escritura). */
   const alCambiarVia = (v: Via) => {
-    dibujoVia.dibujar(v, new Set(validarVia(v).map((f) => f.tramo)));
+    const prepV = prepararVia(v);
+    dibujoVia.dibujar(v, new Set(prepV.fallos.map((f) => f.tramo)), prepV.rangosGuia);
     if (!almacenVias) return;
     if (temporizadorVia) clearTimeout(temporizadorVia);
     temporizadorVia = setTimeout(() => {
@@ -332,7 +602,8 @@ async function arrancar(): Promise<void> {
     tren: () => alternarHojaConvoy(),
   });
   const modoVia = new ModoVia(editorVia, escena, lienzo, modoViaUI, dibujoVia);
-  dibujoVia.dibujar(editorVia.via, new Set(validarVia(editorVia.via).map((f) => f.tramo)));
+  const prepInicial = prepararVia(editorVia.via);
+  dibujoVia.dibujar(editorVia.via, new Set(prepInicial.fallos.map((f) => f.tramo)), prepInicial.rangosGuia);
   /** La vía de la prueba: la del modo «Vía» si tiene tramos (la física la usa por `EscenarioMundo.via`, BL-T8-VIA). */
   const escenarioDePrueba = (): EscenarioMundo => (editorVia.via.tramos.length > 0 ? { ...escenario, via: structuredClone(editorVia.via) } : escenario);
   /** Se termina de cargar la vía guardada (o el ejemplo): el modo «Vía» abierto se repinta. */
@@ -485,6 +756,8 @@ async function arrancar(): Promise<void> {
     [ID_EJEMPLO_MOTOR_BANCO]: () => motorEnBanco(),
     [ID_EJEMPLO_MOTOR]: () => primerMotor(),
     // F8 (cierre de la tanda 3): `?ejemplo=locomotora` y `?ejemplo=tren` abren los trenes del contrato; con `&via=ovalo` se prueban en la vía.
+    // F10 (cierre de la tanda 5): `?ejemplo=chasis-esculpido` abre el carro con el chasis esculpido en cuña, una rueda y un foco en puntos libres.
+    'chasis-esculpido': () => structuredClone(CARRO_CHASIS_ESCULPIDO_F10),
     locomotora: () => structuredClone(LOCOMOTORA_EJEMPLO),
     tren: () => structuredClone(TREN_ROTULA_EJEMPLO),
     // F7 (BL-T7-CAPAS): `?ejemplo=capas-carro`, `capas-avion`, `capas-red` (y sus variantes) abren el vehículo de ejemplo del contrato con sus datos de capa.
@@ -685,7 +958,7 @@ async function arrancar(): Promise<void> {
       }
       capas?.procesar(a);
       if (prueba) prueba.fijarAcciones(a);
-      else taller.procesar(a, dt);
+      else taller.procesar(procesarSeleccionAmplia(a), dt);
     },
     alPaso: (dt) => prueba?.avanzar(dt),
     alDibujar: (alfa, dt) => {
@@ -784,6 +1057,20 @@ async function arrancar(): Promise<void> {
     },
     /** F7: las capas de análisis (encendidas, túnel, objetos en la escena, piezas pintadas, etiquetas y los datos que se dibujan). */
     capas: () => capas?.resumen() ?? null,
+    /** F10 (cierre de la tanda 5): el modo técnico (hoja y editor), el espejo y el encaje, para las pruebas de punta a punta. */
+    tecnico: { panel: panelTecnico, editor: editorTecnico },
+    f10: {
+      espejo: () => espejo,
+      ponerEspejo,
+      modoEncaje: () => taller.modoEncaje,
+      apoyoVisible: () => escena.apoyoVisible,
+      planoEspejoVisible: () => escena.planoEspejoVisible,
+      /** Abre un grafo como si se cargara un plano (un paso de deshacer), para preparar una prueba sin contar sus pasos. */
+      abrirGrafo: (g: GrafoVehiculo) => {
+        modelo.reemplazar(g);
+        taller.refrescar();
+      },
+    },
   };
 }
 

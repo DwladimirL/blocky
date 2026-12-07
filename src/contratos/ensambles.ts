@@ -47,7 +47,15 @@ export interface EnsambleGuardado {
   contenido: GrafoSerializado;
   montaje: PuntoMontaje[];
   version: number;
+  /**
+   * F10 (D-94, BL-P8 `BibliotecaEnsambles.md` v3, campo añadido, opcional): `pieza` si se guardó con «Guardar como pieza» (el catálogo la marca «Mía»),
+   * `ensamble` si con «Guardar como ensamble». Ausente: `ensamble` (los de antes). No sube `VERSION_ENSAMBLE`.
+   */
+  clase?: ClaseEnsamble;
 }
+
+/** Cómo se guardó un ensamble (F10, D-94): como pieza propia o como ensamble. Los dos van a la misma biblioteca y salen en «Mis piezas». */
+export type ClaseEnsamble = 'pieza' | 'ensamble';
 
 /** El `.json` de un ensamble: el ensamble con la marca `formato`. */
 export type ArchivoEnsamble = EnsambleGuardado & { formato: typeof FORMATO_ENSAMBLE };
@@ -60,6 +68,8 @@ export interface ResumenEnsamble {
   miniatura: string | null;
   piezas: number;
   masaKg: number;
+  /** F10 (D-94, opcional): como `EnsambleGuardado.clase`. Ausente: `ensamble`. */
+  clase?: ClaseEnsamble;
 }
 
 /** Busca la definición de un tipo de pieza (la misma forma que usa el resto del juego). */
@@ -156,6 +166,8 @@ export const CAMPO_CIFRAS_DESCARTADAS = '#cifras';
 export const CAMPO_MINIATURA_DESCARTADA = '#miniatura';
 export const CAMPO_MONTAJE_DESCARTADO = '#montaje';
 export const CAMPO_MASA_DESCARTADA = '#masa';
+/** F10: la `clase` venía mal armada y el ensamble se abrió como `ensamble`. */
+export const CAMPO_CLASE_DESCARTADA = '#clase';
 
 /**
  * Lee un ensamble (objeto o texto JSON) de forma tolerante, en el mismo patrón que `leerGrafo` de los planos: una pieza de tipo desconocido queda como «pieza faltante»
@@ -215,10 +227,68 @@ export function leerEnsamble(json: unknown, tipoExiste: (tipo: string) => boolea
     montaje,
     version,
   };
+  // `clase` (F10, D-94) es opcional: un ensamble de antes no la trae; si viene otra cosa, se descarta y se abre como ensamble.
+  if (x.clase === 'pieza' || x.clase === 'ensamble') ensamble.clase = x.clase;
+  else if (x.clase !== undefined) camposDescartados.push(CAMPO_CLASE_DESCARTADA);
   return { ok: true, ensamble, camposDescartados, faltantes: lectura.faltantes };
 }
 
 /** El resumen de un ensamble para la biblioteca. */
 export function resumenEnsamble(e: EnsambleGuardado): ResumenEnsamble {
-  return { id: e.id, nombre: e.nombre, actualizado: e.actualizado, miniatura: e.miniatura, piezas: e.contenido.grafo.piezas.length, masaKg: e.masaKg };
+  return { id: e.id, nombre: e.nombre, actualizado: e.actualizado, miniatura: e.miniatura, piezas: e.contenido.grafo.piezas.length, masaKg: e.masaKg, ...(e.clase ? { clase: e.clase } : {}) };
+}
+
+// — «Mis piezas» (F10, D-94, BL-T10-CONTRATOS) —
+// «Guardar como pieza» guarda lo elegido como un ensamble más de la biblioteca (la misma de IndexedDB, RD-35: sin almacén nuevo); el catálogo lo muestra
+// en su categoría «Mis piezas» leyendo solo su resumen, y colocarlo usa `encaje-superficie` (D-90) además de sus puntos de montaje.
+
+/** El prefijo del id con que una pieza de «Mis piezas» va en el catálogo, para no confundirla con un tipo de pieza (`DefinicionPieza.id`). */
+export const PREFIJO_MI_PIEZA = 'ensamble:';
+
+/** El nombre de la pestaña del catálogo donde sale la biblioteca (BL-P8: «Ensambles» pasa a «Mis piezas»). */
+export const CATEGORIA_MIS_PIEZAS = 'Mis piezas';
+
+/** La etiqueta de cada clase en el catálogo (BL-P8). «Nueva» la pone la interfaz a lo recién guardado; no es un dato del ensamble. */
+export const ETIQUETA_CLASE_ENSAMBLE: Record<ClaseEnsamble, string> = { pieza: 'Mía', ensamble: 'Ensamble' };
+
+/**
+ * Lo que el catálogo lee de un ensamble guardado para mostrarlo como una pieza más: su id de catálogo (`PREFIJO_MI_PIEZA` + id del ensamble), el id del ensamble
+ * para pedirlo entero a la biblioteca al colocarlo, nombre, miniatura (data URL) o null, cuántas piezas trae y su masa en kg al guardarlo (con su unidad en el nombre,
+ * RD-10). Sale de `ResumenEnsamble` sin cambiarlo.
+ */
+export interface MiPieza {
+  idCatalogo: string;
+  ensamble: string;
+  nombre: string;
+  miniatura: string | null;
+  cuentaPiezas: number;
+  masaKg: number;
+  /** Cómo se guardó (ausente en el ensamble = `ensamble`). */
+  clase: ClaseEnsamble;
+  /** «Mía» o «Ensamble» (`ETIQUETA_CLASE_ENSAMBLE`). */
+  etiqueta: string;
+}
+
+/** El id de catálogo de un ensamble guardado. Pura. */
+export function idCatalogoMiPieza(idEnsamble: string): string {
+  return PREFIJO_MI_PIEZA + idEnsamble;
+}
+
+/** El id del ensamble de un id de catálogo de «Mis piezas», o null si es el id de un tipo de pieza. Pura. */
+export function ensambleDeIdCatalogo(idCatalogo: string): string | null {
+  return idCatalogo.startsWith(PREFIJO_MI_PIEZA) && idCatalogo.length > PREFIJO_MI_PIEZA.length ? idCatalogo.slice(PREFIJO_MI_PIEZA.length) : null;
+}
+
+/** La pieza de «Mis piezas» de un ensamble guardado (o de su resumen). Pura. */
+export function miPiezaDesde(e: ResumenEnsamble | EnsambleGuardado): MiPieza {
+  const r = 'contenido' in e ? resumenEnsamble(e) : e;
+  const clase = r.clase ?? 'ensamble';
+  return { idCatalogo: idCatalogoMiPieza(r.id), ensamble: r.id, nombre: r.nombre, miniatura: r.miniatura, cuentaPiezas: r.piezas, masaKg: r.masaKg, clase, etiqueta: ETIQUETA_CLASE_ENSAMBLE[clase] };
+}
+
+/**
+ * La pestaña «Mis piezas» de la biblioteca: una entrada por ensamble (piezas mías y ensambles juntos), la más reciente primero (`actualizado`, ISO 8601), y a igual fecha por nombre. Pura.
+ */
+export function misPiezas(biblioteca: readonly ResumenEnsamble[]): MiPieza[] {
+  return [...biblioteca].sort((a, b) => (a.actualizado === b.actualizado ? a.nombre.localeCompare(b.nombre, 'es') : a.actualizado < b.actualizado ? 1 : -1)).map(miPiezaDesde);
 }

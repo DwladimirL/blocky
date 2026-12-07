@@ -15,6 +15,7 @@ import type { LimiteFisica } from '../contratos/fisica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { OrdenesPiezas } from '../contratos/ordenes';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import { esUnionEnPuntoLibre } from '../contratos/vehiculo';
 import type { CreacionEnVia, EstadoEnganche, EstadoTren, ExtremoEnganche, GuiaRuedaTren, MotivoSinGuia, PosicionEnVia, ViaPreparada } from '../contratos/rieles';
 import { avanzarEnVia, muestrearVia, prepararVia } from '../contratos/rieles';
 import {
@@ -245,7 +246,9 @@ export function esPuntoMovil(def: BuscarDef, grafo: GrafoVehiculo, pieza: Uid, p
  * en el vehículo cuentan sus cifras y la unión queda rígida, como fija (decisión de Wlady, 2026-12-04, que mantiene D-47).
  */
 export function esUnionDeMecanismo(u: Union): boolean {
-  return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined);
+  // F10 (D-90): una bisagra en un punto libre la deja el encaje a la superficie para una rueda (su `ancla` es el punto de la cara, no un giro armado con «Unir»):
+  // es una rueda como las de los puntos del catálogo, no un mecanismo que quede rígido fuera del banco.
+  return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined && !esUnionEnPuntoLibre(u));
 }
 
 /**
@@ -627,7 +630,10 @@ export class SimulacionVehiculo {
       if (!punto && (!u.ancla || (!u.eje && u.tipo !== 'rotula'))) continue;
       // Todos los cuerpos nacen con el mismo origen y giro, así que el ancla local es la misma en los dos.
       const ancla = u.ancla ? new Vector3(...u.ancla) : punto!.posicion;
-      const eje = u.eje ? new Vector3(...u.eje).normalize() : punto!.normal;
+      const eje = u.eje ? new Vector3(...u.eje).normalize() : punto!.normal.clone();
+      // F10 (D-92): el eje de giro de una pieza `espejada` sale de su punto reflejado (un vector); un giro reflejado va al revés sobre él, así que se invierte.
+      // Una unión copiada con `eje` (espejo, Volteado) ya trae el eje de giro reflejado: no se invierte otra vez.
+      if (!u.eje && pa.espejada && u.tipo !== 'corredera') eje.negate();
       const datos =
         u.tipo === 'rotula'
           ? RAPIER.JointData.spherical(v(ancla), v(ancla))
@@ -655,6 +661,8 @@ export class SimulacionVehiculo {
       const movil = this.cuerpoDePieza.get(colgada);
       const pu = puntosEnVehiculo(d, p).find((x) => x.id === punto);
       if (base === undefined || movil === undefined || base === movil || !pu) continue;
+      // F10 (D-92): una bisagra con motor `espejada` gira en espejo de su gemela con las mismas rpm: su eje de giro es el reflejo con el signo cambiado.
+      if (p.espejada && a.tipo !== 'piston') pu.normal.negate();
       juntas.push({ ca: base, cb: movil, eje: pu.normal.clone().normalize(), ancla: new Vector3(...p.posicion), desliza: a.tipo === 'piston' });
       entradas.push({
         uid: p.uid,

@@ -23,20 +23,19 @@
 .bl-ctx__accion[aria-disabled="true"] .bl-ctx__accion-icono { opacity: 0.55; }
 .bl-ctx__accion:focus-visible, .bl-ctx-menu__fila:focus-visible, .bl-ctx-nom button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
 
-.bl-ctx-menu {
-  /* Encima de la placa, sin mover la caja: abrir «Más» no corre la barra hacia el gizmo. */
-  position: absolute; left: 0; top: calc(var(--barra-ctx) + 6px); z-index: var(--z-sheet);
-  display: flex; flex-direction: column; min-width: 240px; padding: 4px;
-  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
-}
-/* BL-T9-CIERRE: sin sitio abajo, el menú abre hacia arriba de la barra (`orientarMenu`); si tampoco cabe, se desplaza dentro. */
-.bl-ctx-caja--menu-arriba .bl-ctx-menu { top: auto; bottom: calc(100% + 6px); }
-.bl-ctx-menu { overflow-y: auto; }
+/* BL-T10-CIERRE (BL-F10-VIVO 2, `Seleccion.md` v3 S8): «Más» es una hoja (`.bl-forma.bl-hoja--herr.bl-mas`, en `.bl-hojas`), en el sitio de las hojas de
+   herramienta de cada clase; su lista de filas va dentro, sin caja propia. Mientras está abierta, la hoja técnica y la de herramienta se apartan. */
+.bl-mas .bl-ctx-menu { display: flex; flex-direction: column; margin-top: var(--space-1); }
+.bl-mas .bl-ctx-menu[hidden] { display: none; }
+.bl-mas .bl-hoja__cabeza { position: sticky; top: calc(-1 * var(--space-3)); z-index: 1; background: inherit; }
+.bl-taller:has(.bl-mas:not([hidden])) .bl-tecnico,
+.bl-taller:has(.bl-mas:not([hidden])) .bl-hoja--herr:not(.bl-mas),
+.bl-taller:has(.bl-mas:not([hidden])) .bl-hojas > .bl-forma:not(.bl-mas) { visibility: hidden; }
 .bl-ctx-menu__fila {
   font: inherit; display: flex; align-items: center; gap: var(--space-2); min-height: 48px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m);
   background: transparent; color: var(--ink); text-align: left; cursor: pointer; touch-action: manipulation;
 }
-.bl-ctx-menu__fila:hover { background: var(--surface); }
+.bl-ctx-menu__fila:hover { background: var(--surface-sunken); }
 .bl-ctx-menu__fila-icono { width: 20px; text-align: center; font-size: 18px; }
 .bl-ctx-menu__fila-nombre { font-size: 14px; font-weight: 600; }
 .bl-ctx-menu__fila[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
@@ -46,6 +45,15 @@
 .bl-ctx-menu__chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .bl-ctx-menu__chip { min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 14px; font-weight: 600; }
 .bl-ctx-menu__chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-ctx-menu__chip[aria-disabled="true"] { opacity: 0.5; }
+/* BL-T10-PASOS · «Mover de a» libre: campo de 44 px como los botones vecinos, con su unidad. */
+.bl-ctx-menu__libre { display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--touch-min); }
+.bl-ctx-menu__campo {
+  font: inherit; font-size: 14px; font-weight: 600; width: 4.5em; min-height: var(--touch-min); padding: 0 var(--space-2);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-s); user-select: text; -webkit-user-select: text;
+}
+.bl-ctx-menu__campo:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 1px; border-color: var(--accent); }
+.bl-ctx-menu__unidad { font-size: 14px; color: var(--ink-muted); }
 
 .bl-ctx-nom {
   display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); padding: 0 0 0 var(--space-3);
@@ -83,8 +91,6 @@ body[data-clase="CV"] .bl-ctx-caja { left: 0; right: 0; bottom: var(--sa-b); top
 body[data-clase="CV"] .bl-ctx { justify-content: space-around; height: var(--d-paleta-tira, var(--barra-ctx)); }
 body[data-clase="CV"] .bl-ctx__accion { flex: 1; min-width: 0; padding: 0 2px; }
 body[data-clase="CV"] .bl-ctx-nom { align-self: flex-start; }
-body[data-clase="CV"] .bl-ctx-menu { top: auto; bottom: calc(100% + 6px); left: var(--space-2); }
-body[data-clase="CH"] .bl-ctx-menu { top: 0; left: calc(80px + 6px); }
 body[data-clase="CV"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility: hidden; }
 body[data-clase="CV"] .bl-con-forma .bl-ctx-caja { display: none; }
 
@@ -123,3 +129,76 @@ body[data-clase="CH"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility:
 /* — Columna de vista (F9): «Encuadrar» con su nombre (los estilos de la columna siguen en camara-taller.css). — */
 .bl-camara-taller__encuadrar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 var(--space-1); }
 .bl-camara-taller__nombre { font-size: 11px; line-height: 12px; font-weight: 600; }
+
+/* F10 (cierre de la tanda 5): «Modo técnico» como interruptor dentro de «Más» (`ModoTecnico.md` T1). */
+.bl-ctx-menu__interruptor {
+  padding: var(--space-1) var(--space-2);
+}
+.bl-ctx-menu__interruptor .bl-interruptor {
+  width: 100%;
+  min-height: var(--touch-min);
+}
+
+/* F10 (`Simetria.md` SM2): la placa del modo espejo, arriba al centro, con su ✕. */
+.bl-placa-modo {
+  position: fixed;
+  top: calc(var(--space-2) + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 2px solid var(--accent);
+  font-weight: 600;
+}
+.bl-placa-modo[hidden] {
+  display: none;
+}
+.bl-placa-modo button {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
+
+/* F10 (`EncajeSuperficie.md` ES1/ES2): el selector «Superficie | Grilla» de la hoja de colocar. */
+.bl-colocar__selector {
+  display: flex;
+  gap: var(--space-1);
+  margin: var(--space-1) 0;
+}
+.bl-colocar__encaje {
+  flex: 1;
+  min-height: var(--touch-min);
+}
+
+/* `Simetria.md` SM1/SM2: «⇋ Espejo» relleno `accent` si está encendido; «Volteado» apagado con borde discontinuo. */
+.bl-ctx [data-accion='espejo'][aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.bl-ctx [data-accion='volteado'][aria-disabled='true'] {
+  border-style: dashed;
+  color: var(--ink-muted);
+}
+
+/* La barra importa el interruptor del modo técnico, así su hoja de estilo carga antes que la de los botones: la tecla del teclado numérico conserva su alto. */
+.bl-tecnico .bl-tecnum__tecla {
+  min-height: var(--tecla-num);
+}
+
+/* BL-T10-CIERRE (BL-F10-VIVO 4, `Simetria.md` SM2): «⇋ Espejo» en la cabecera de la hoja de colocar, a la derecha del título. */
+.bl-colocar__cabeza { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.bl-colocar__cabeza .bl-forma__titulo { margin: 0; }
+.bl-colocar__espejo { flex: none; min-height: var(--touch-min); padding: 0 var(--space-3); font-weight: 600; white-space: nowrap; }
+
+/* BL-T10-CIERRE (BL-F10-VIVO 5): mientras se coloca o se pega, la pista general («Toca una pieza…») no va: la hoja y la tarjeta dicen qué hacer, y la pista
+   pisaba la tarjeta y su botón «Colocar». */
+#bl-app[data-herramienta="pieza"] .bl-pista, #bl-app[data-herramienta="boceto"] .bl-pista, #bl-app[data-pegando] .bl-pista { display: none; }
+/* BL-T10-CIERRE (BL-F10-VIVO 7): la placa de pegar va bajo la barra de arriba (la del espejo puede estar a la vez, arriba al centro). */
+.bl-placa-modo--pegar { top: calc(var(--d-barra-alto) + var(--space-2) + env(safe-area-inset-top, 0px)); }
+/* Mientras se pegan varias piezas, la barra y su placa se apartan (tapaban dónde tocar): la placa de pegar dice qué hacer y su ✕ cancela. */
+#bl-app[data-pegando] .bl-ctx-caja { visibility: hidden; }

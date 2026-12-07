@@ -52,30 +52,45 @@ function muestras(t: TramoVia, paso: number = DIBUJO_VIA.pasoM): { s: number; p:
   return r;
 }
 
-/** Una cinta a `lado` m del eje (positivo a la izquierda), de `ancho` m, a `alto` m sobre la vía, con costados si `costados`. Con `raya`, solo los tramos de raya. */
-function cinta(out: number[], ms: ReturnType<typeof muestras>, lado: number, ancho: number, alto: number, costados: boolean, raya?: { on: number; off: number }): void {
+/** Un trozo de cinta entre las muestras `a` y `b` (ver `cinta`). */
+function trozo(out: number[], a: ReturnType<typeof muestras>[number], b: ReturnType<typeof muestras>[number], lado: number, ancho: number, alto: number, costados: boolean): void {
   const up: Vec3 = [0, 1, 0];
-  for (let i = 0; i + 1 < ms.length; i++) {
-    const a = ms[i]!;
-    const b = ms[i + 1]!;
-    if (raya) {
-      const medio = (a.s + b.s) / 2;
-      if (medio % (raya.on + raya.off) > raya.on) continue;
-    }
-    const aI = mas(mas(a.p, a.izq, lado + ancho / 2), up, alto);
-    const aD = mas(mas(a.p, a.izq, lado - ancho / 2), up, alto);
-    const bI = mas(mas(b.p, b.izq, lado + ancho / 2), up, alto);
-    const bD = mas(mas(b.p, b.izq, lado - ancho / 2), up, alto);
-    quad(out, aD, bD, bI, aI);
-    if (costados) {
-      quad(out, mas(aI, up, -alto), aI, bI, mas(bI, up, -alto));
-      quad(out, mas(bD, up, -alto), bD, aD, mas(aD, up, -alto));
-    }
+  const aI = mas(mas(a.p, a.izq, lado + ancho / 2), up, alto);
+  const aD = mas(mas(a.p, a.izq, lado - ancho / 2), up, alto);
+  const bI = mas(mas(b.p, b.izq, lado + ancho / 2), up, alto);
+  const bD = mas(mas(b.p, b.izq, lado - ancho / 2), up, alto);
+  quad(out, aD, bD, bI, aI);
+  if (costados) {
+    quad(out, mas(aI, up, -alto), aI, bI, mas(bI, up, -alto));
+    quad(out, mas(bD, up, -alto), bD, aD, mas(aD, up, -alto));
   }
 }
 
-/** Arma la geometría de la vía: balasto, durmientes y rieles; los tramos de `noGuian` llevan los rieles discontinuos en su capa aparte. */
-export function armarGeometriaVia(tramos: readonly TramoVia[], noGuian: ReadonlySet<string> = new Set()): GeometriaVia {
+/** ¿El trozo con punto medio en `medioM` cae en el hueco de una raya? */
+const enHuecoDeRaya = (medioM: number, raya: { on: number; off: number }) => medioM % (raya.on + raya.off) > raya.on;
+
+/** Una cinta a `lado` m del eje (positivo a la izquierda), de `ancho` m, a `alto` m sobre la vía, con costados si `costados`. Con `raya`, solo los tramos de raya. */
+function cinta(out: number[], ms: ReturnType<typeof muestras>, lado: number, ancho: number, alto: number, costados: boolean, raya?: { on: number; off: number }): void {
+  for (let i = 0; i + 1 < ms.length; i++) {
+    const a = ms[i]!;
+    const b = ms[i + 1]!;
+    if (raya && enHuecoDeRaya((a.s + b.s) / 2, raya)) continue;
+    trozo(out, a, b, lado, ancho, alto, costados);
+  }
+}
+
+/** ¿La distancia `s` (m desde el inicio del tramo) cae dentro de alguno de los rangos que guían? */
+function dentroDeRangos(rangos: readonly (readonly [number, number])[], s: number): boolean {
+  for (const [a, b] of rangos) if (s >= a && s <= b) return true;
+  return false;
+}
+
+/**
+ * Arma la geometría de la vía: balasto, durmientes y rieles; los tramos de `noGuian` llevan los rieles discontinuos en su capa aparte.
+ * F10 (BL-T10-VIA, aditivo): con `rangosGuia` (el de `prepararVia`), un tramo de `noGuian` que guía en parte lleva rieles continuos dentro de sus rangos y
+ * discontinuos solo en el hueco (cada muestra se clasifica por su punto medio, así el borde queda a ± una muestra de `pasoM`).
+ */
+export function armarGeometriaVia(tramos: readonly TramoVia[], noGuian: ReadonlySet<string> = new Set(), rangosGuia?: ReadonlyMap<string, readonly (readonly [number, number])[]>): GeometriaVia {
   const g: GeometriaVia = { balasto: [], durmientes: [], rieles: [], noGuia: [] };
   const d = DIBUJO_VIA;
   for (const t of tramos) {
@@ -92,8 +107,21 @@ export function armarGeometriaVia(tramos: readonly TramoVia[], noGuian: Readonly
       quad(g.durmientes, b, c, e, a);
     }
     const noGuia = noGuian.has(t.id);
+    const rangos = noGuia ? rangosGuia?.get(t.id) : undefined;
+    const raya = { on: d.rayaM, off: d.huecoM };
     for (const lado of [ANCHO_VIA_M / 2, -ANCHO_VIA_M / 2]) {
-      cinta(noGuia ? g.noGuia : g.rieles, ms, lado, d.anchoRielM, d.altoRielM, true, noGuia ? { on: d.rayaM, off: d.huecoM } : undefined);
+      if (rangos) {
+        // Una sola pasada: cada trozo va continuo si cae en un rango que guía y discontinuo si cae en el hueco.
+        for (let i = 0; i + 1 < ms.length; i++) {
+          const a = ms[i]!;
+          const b = ms[i + 1]!;
+          const medio = (a.s + b.s) / 2;
+          if (dentroDeRangos(rangos, medio)) trozo(g.rieles, a, b, lado, d.anchoRielM, d.altoRielM, true);
+          else if (!enHuecoDeRaya(medio, raya)) trozo(g.noGuia, a, b, lado, d.anchoRielM, d.altoRielM, true);
+        }
+      } else {
+        cinta(noGuia ? g.noGuia : g.rieles, ms, lado, d.anchoRielM, d.altoRielM, true, noGuia ? raya : undefined);
+      }
     }
   }
   return g;
@@ -158,15 +186,18 @@ export class DibujoVia {
     }
   }
 
-  /** Redibuja la vía entera (al cambiarla, no en cada cuadro). */
-  dibujar(via: Via, noGuian: ReadonlySet<string>): void {
+  /** Redibuja la vía entera (al cambiarla, no en cada cuadro). Con `rangosGuia` (de `prepararVia`), solo el hueco sin guía sale discontinuo (F10). */
+  dibujar(via: Via, noGuian: ReadonlySet<string>, rangosGuia?: ReadonlyMap<string, readonly (readonly [number, number])[]>): void {
     this.vaciar(this.via);
-    const geo = armarGeometriaVia(via.tramos, noGuian);
+    const geo = armarGeometriaVia(via.tramos, noGuian, rangosGuia);
     this.triangulos = 0;
     for (const capa of ['balasto', 'durmientes', 'rieles', 'noGuia'] as const) {
       if (geo[capa].length === 0) continue;
       this.triangulos += geo[capa].length / 9;
-      this.via.add(new Mesh(geometria(geo[capa]), this.mat[capa]));
+      const malla = new Mesh(geometria(geo[capa]), this.mat[capa]);
+      // F10: cada capa con su nombre (`via-rieles`, `via-noGuia`…) para que las pruebas lean qué parte sale discontinua.
+      malla.name = `via-${capa}`;
+      this.via.add(malla);
     }
     this.caja.makeEmpty();
     for (const m of this.via.children) if (m instanceof Mesh) this.caja.union(new Box3().setFromObject(m));

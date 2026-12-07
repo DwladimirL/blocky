@@ -9,13 +9,14 @@ import type { Uid, Vec3 } from '../contratos/comunes';
 import type { AccionesEntrada, BotonEntrada } from '../contratos/entrada';
 import type { CambioStat, DiferenciaStats } from '../contratos/stats';
 import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../contratos/vehiculo';
-import { MAX_CORTES, MAX_HUECOS, MAX_PUNTOS_CONTROL } from '../contratos/vehiculo';
+import { MAX_CORTES, MAX_HUECOS, MAX_PUNTOS_CONTROL, PUNTO_LIBRE } from '../contratos/vehiculo';
 import { consumidoresConFuente, esConsumidor, esFuente } from '../energia/red';
 import type { Escena } from '../render/escena';
 import { diferenciaGrafos } from '../stats/calculo';
 import type { BuscarDef, PuntoEnVehiculo } from '../vehiculo/geometria';
 import { colliderEscalado, cuaternionDe, esculpidaDe, medidasLocales, masaKg, volumenM3 } from '../vehiculo/geometria';
 import type { ModeloVehiculo } from '../vehiculo/modelo';
+import { nuevoUid } from '../vehiculo/modelo';
 import { desoldar, estaSoldada, evaluarSoldadura, miembrosDe, resumenDe, soldar } from '../vehiculo/soldadura';
 import { PanelEsculpir } from '../ui/panel-esculpir';
 import type { CampoHueco, EstadoEsculpir, Paso } from '../ui/panel-esculpir';
@@ -26,7 +27,10 @@ import { PanelMotor } from '../ui/panel-motor';
 import type { EstadoPanelMotor, MaterialElegido } from '../ui/panel-motor';
 import { material as materialDe } from '../catalogo/materiales';
 import type { Candidata } from './candidata';
-import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres } from './candidata';
+import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres, tipoUnionPara } from './candidata';
+import type { CandidataEncaje, ModoEncaje } from './encaje-superficie';
+import { deslizarSobreCara, encajar, superficieBajoRayo } from './encaje-superficie';
+import { fantasmaGemelo } from './simetria';
 import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
 import { cambiarForma } from './forma';
@@ -62,13 +66,13 @@ import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
 import { BOTONES_VISTA } from '../contratos/entrada';
 import type { IdVista } from '../render/vistas-taller';
-import { cajaPieza, cajaVehiculo, puntosEnVehiculo } from '../vehiculo/geometria';
+import { cajaPieza, cajaVehiculo, normalizarGrados, puntosEnVehiculo } from '../vehiculo/geometria';
 import type { AlmacenEnsambles, CalculoMontaje } from '../ensambles';
-import { calcularMontaje, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
+import { calcularMontaje, calcularMontajeEnSuperficie, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
 import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../ui/biblioteca-ensambles';
-import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
-import { BOTONES_TALLER_F9, asaPorId, piezasDe } from '../contratos/seleccion';
+import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, SuperficieBajoPuntero, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
+import { BOTONES_TALLER_F9, GIRO_GRUPO_MAX_GRADOS, GIRO_GRUPO_MIN_GRADOS, PASO_MOVER_GRUPO_POR_DEFECTO_M, acotarPasoMoverM, asaPorId, piezasDe } from '../contratos/seleccion';
 import { EditorSeleccion, seleccionDePiezas, type ResultadoAccion } from './seleccion';
 import { EditorGizmo, cantidadDePuntero } from './gizmo';
 
@@ -137,6 +141,19 @@ export class Taller {
   private giroCandidata: Vec3 = [0, 0, 0];
   private eje: EjeGiro = 'y';
   private libre = false;
+  /**
+   * F10 (D-90, `EncajeSuperficie.md`): cómo se apoya la pieza que se coloca o se pega. «superficie» (por defecto): en la cara real bajo el puntero, orientada
+   * por su normal y unida en ese punto (o en el punto fijo de la cara si queda a menos de `IMAN_PUNTO_FIJO_M`); «grilla»: como F9 (puntos fijos y grilla).
+   * Vive en la sesión. Mantener `sinGrilla` (Alt) lleva a la grilla mientras se mantiene.
+   */
+  private encaje: ModoEncaje = 'superficie';
+  private altGrilla = false;
+  /** F10 (D-92): el modo espejo está encendido (lo lleva `src/main.ts`): al colocar se ve el fantasma gemelo del otro lado. */
+  private espejo = false;
+  /** La superficie bajo el puntero de la última candidata con encaje (para girar sobre la normal y deslizar con las flechas). */
+  private superficie: SuperficieBajoPuntero | null = null;
+  /** Giro de la candidata sobre la normal de la cara, en grados (pasos de 15°, R y Mayús + R). */
+  private giroNormal = 0;
   /** BL-MOD parte 4: paso del imán al colocar libre, en m (0 = exacto). */
   private pasoLibreM = 0;
   /** F9: la selección única del taller (nada, pieza, punto, grupo, varias), sus herramientas y sus acciones. La lee la barra; solo el editor la escribe. */
@@ -162,7 +179,8 @@ export class Taller {
   private vistaBoceto: IdVista | null = null;
   private pasoBocetoM = 0.05;
   private altoBocetoM: number = ALTO_EXTRUIR_M.porDefecto;
-  private pasoGrupoM = 0.1;
+  /** Cuánto se mueve lo unido o varias con las flechas y con cada paso del asa, en m (BL-T10-PASOS: «Más» · Mover de a). En la sesión, no en el plano. */
+  private pasoGrupoM: number = PASO_MOVER_GRUPO_POR_DEFECTO_M;
   private pasoGiroGrupo = 15;
   private readonly panelMotor: PanelMotor;
   private readonly editorLogica: EditorLogica;
@@ -216,7 +234,15 @@ export class Taller {
   private hojaGuardar: HojaGuardarEnsamble | null = null;
   private hojaMontar: HojaMontarEnsamble | null = null;
   /** Montando un ensamble: cuál, por qué punto suyo, el giro (−15/+15) y lo calculado en el punto apuntado. */
-  private montando: { ensamble: EnsambleGuardado; montaje: number; giro: number; previa: CalculoMontaje | null; donde: { pieza: Uid; punto: number } | null } | null = null;
+  private montando: {
+    ensamble: EnsambleGuardado;
+    montaje: number;
+    giro: number;
+    previa: CalculoMontaje | null;
+    donde: { pieza: Uid; punto: number } | null;
+    /** F10 (cierre de la tanda 6, D-90/D-94): la cara real bajo el puntero, para una pieza de «Mis piezas» (se apoya como una pieza base). */
+    sup?: SuperficieBajoPuntero | null;
+  } | null = null;
   /** Guardando un ensamble: el borrador (sin guardar todavía), si se está eligiendo un punto en la escena, y el nombre escrito. */
   private guardando: { borrador: EnsambleGuardado; eligiendoPunto: boolean; nombre: string; usado: boolean; reemplaza: { id: string; creado: string } | null } | null = null;
   /** La pieza copiada con Ctrl+C o «Copiar» (BL-VR-4); se pega como candidata. F9: vive en la selección (Más · Copiar). */
@@ -346,6 +372,8 @@ export class Taller {
       elegirEje: (e) => this.elegirEje(e),
       girar: (sentido) => (sentido === 1 && this.oyentes.alPulsarAccion ? this.oyentes.alPulsarAccion(ACCION_DE_EJE[this.eje]) : this.girarPor(sentido)),
       fijarLibre: (si) => this.fijarLibre(si),
+      ponerEncaje: (m) => this.ponerEncaje(m),
+      alternarEspejo: () => void this.aplicarAccion('espejo'),
       elegirPasoLibre: (m) => {
         this.pasoLibreM = m;
         const h = this.herramienta;
@@ -486,8 +514,28 @@ export class Taller {
   }
 
   ponerPasoGiroGrupo(grados: number): void {
-    this.pasoGiroGrupo = Math.min(90, Math.max(1, Math.round(grados)));
+    this.pasoGiroGrupo = Math.min(GIRO_GRUPO_MAX_GRADOS, Math.max(GIRO_GRUPO_MIN_GRADOS, Math.round(grados)));
     this.oyentes.alAviso(`Lo elegido gira de a ${this.pasoGiroGrupo}°.`);
+  }
+
+  /** Cuánto se mueve lo unido o varias con las flechas y el asa del gizmo, en m (0,01–10, por defecto 0,5). */
+  get pasoMoverGrupoM(): number {
+    return this.pasoGrupoM;
+  }
+
+  /**
+   * «Más» · Mover de a: cambia el paso de mover lo unido o varias. Acepta un número o el texto del campo («1,3»); lo acota y redondea con `acotarPasoMoverM`
+   * y lo avisa con su unidad. Devuelve el paso que quedó, o null si el texto no es un número (el paso no cambia y dice por qué).
+   */
+  ponerPasoMoverGrupo(pedido: number | string): number | null {
+    const m = acotarPasoMoverM(pedido);
+    if (m === null) {
+      this.oyentes.alAviso('El paso de mover es un número en metros, de 0,01 a 10.');
+      return null;
+    }
+    this.pasoGrupoM = m;
+    this.oyentes.alAviso(`Lo elegido se mueve de a ${m.toLocaleString('es-ES')} m.`);
+    return m;
   }
 
   /** Abre una herramienta del taller unificado (Modelar, Conectar, Ajustar) con su pestaña. */
@@ -585,6 +633,19 @@ export class Taller {
     this.gizmo.cancelar();
   }
 
+  /**
+   * F10 (cierre de la tanda 5): la vista previa de otro editor (el modo técnico mientras se escribe): el fantasma de las piezas que cambian y la vista
+   * previa ▲▼ con su título (la placa «Z: 1 000 → 1 250 mm»). null la quita.
+   */
+  previaExterna(p: { grafo: GrafoVehiculo; piezas: Uid[]; valida: boolean; titulo: string; motivo?: string } | null): void {
+    if (!p) return this.previaGizmo(null);
+    const piezas = p.grafo.piezas.filter((x) => p.piezas.includes(x.uid));
+    this.escena.mostrarFantasmaGrupo(piezas, this.def, p.valida);
+    const v: VistaPrevia = { titulo: p.titulo, diferencia: diferenciaGrafos(this.modelo.grafo, p.grafo, this.def), valida: p.valida, pideConfirmar: false, ayuda: 'Intro aplica · Esc deja el valor que estaba.' };
+    if (p.motivo) v.motivo = p.motivo;
+    this.oyentes.alVistaPrevia(v);
+  }
+
   /** El grafo como quedaría con el arrastre del gizmo: fantasma de las piezas que se mueven y vista previa ▲▼. */
   private previaGizmo(p: { grafo: GrafoVehiculo; piezas: Uid[]; valida: boolean } | null): void {
     if (!p) {
@@ -675,6 +736,8 @@ export class Taller {
     this.origenCable = null;
     this.indicePunto = -1;
     this.giroCandidata = [0, 0, 0];
+    this.giroNormal = 0;
+    this.superficie = null;
     if (!this.desdeSeleccion) {
       this.seleccion = [];
       this.unirH.reiniciar();
@@ -846,7 +909,13 @@ export class Taller {
       this.ultimoApunte = { impacto: imp ? { pieza: imp.pieza, punto: imp.punto, normal: imp.normal } : null, suelo };
       c = this.candidataLibreAhora(h.id);
     } else if (imp) {
-      const p = puntoBajo(g, this.def, imp.pieza, imp.punto, imp.normal);
+      if (this.encajeActivo()) {
+        // F10 (D-90): la cara real bajo el puntero (malla esculpida o cortada, no la caja).
+        const sup = superficieBajoRayo(g, this.def, this.escena.rayoPantalla(x, y));
+        this.superficie = sup;
+        c = sup ? encajar(g, this.def, h.id, sup, this.giroNormal, h.copia?.extras) : null;
+      }
+      const p = c ? null : puntoBajo(g, this.def, imp.pieza, imp.punto, imp.normal);
       if (p) {
         const libres = puntosLibres(g, this.def);
         this.indicePunto = libres.findIndex((q) => q.pieza === p.pieza && q.id === p.id);
@@ -871,12 +940,19 @@ export class Taller {
     this.destinoCable = null;
     if (!c) {
       this.escena.mostrarFantasma(null, undefined, false);
+      this.escena.mostrarGemela(null, undefined, false);
+      this.escena.mostrarApoyo(null);
       this.oyentes.alVistaPrevia(null);
       this.refrescar();
       return;
     }
     this.escena.mostrarFantasma(c.pieza, this.def(c.pieza.tipo), c.valida);
     const g = this.modelo.grafo;
+    // F10 (D-92, `Simetria.md` SM3): con el espejo, el fantasma gemelo del otro lado (nada si la pieza cruza X = 0).
+    this.escena.mostrarGemela(this.espejo ? fantasmaGemelo(g, this.def, c.pieza) : null, this.def(c.pieza.tipo), c.valida);
+    // F10 (D-90, `EncajeSuperficie.md` ES2): el disco de apoyo y la normal de la cara donde se apoya.
+    const apoyo = (c as CandidataEncaje).encaje?.superficie;
+    this.escena.mostrarApoyo(apoyo ? { punto: apoyo.punto, normal: apoyo.normal } : null);
     const v: VistaPrevia = {
       titulo: `${this.herramienta?.tipo === 'pieza' && this.herramienta.copia ? 'Pegar' : 'Colocar'} ${this.def(c.pieza.tipo)?.nombre ?? c.pieza.tipo}`,
       diferencia: diferenciaGrafos(g, grafoCon(g, c), this.def),
@@ -884,8 +960,100 @@ export class Taller {
       pideConfirmar: this.ultimoTipoPuntero !== 'mouse',
     };
     if (c.motivo) v.motivo = c.motivo;
+    const enc = (c as CandidataEncaje).encaje;
+    if (enc) {
+      const sobre = g.piezas.find((x) => x.uid === enc.superficie.pieza);
+      const nombre = sobre?.nombre ?? (sobre ? (this.def(sobre.tipo)?.nombre ?? sobre.tipo) : '');
+      // BL-T10-CIERRE (BL-F10-VIVO 6): el ángulo es el de la cara con el suelo (el de su normal con la vertical), dicho así para que no se lea al revés.
+      const inclinada = enc.inclinacionGrados > 0.5 && enc.inclinacionGrados < 179.5 ? ` · inclinada como la cara: ${String(enc.inclinacionGrados).replace('.', ',')}° sobre el suelo` : '';
+      v.nota = `Sobre ${nombre}${enc.esculpida ? ' (esculpida)' : ''} · ${enc.libre ? 'unida en un punto libre' : 'en su punto fijo'}${inclinada}`;
+      v.ayuda = 'Sigue la cara · Flechas: desliza 0,125 m · R gira 15° sobre la normal · Alt: grilla · Intro coloca · Esc cancela';
+    }
     this.oyentes.alVistaPrevia(v);
     this.refrescar();
+  }
+
+  // ——— Encaje a la superficie (F10, D-90) ———
+
+  private encajeActivo(): boolean {
+    return this.encaje === 'superficie' && !this.altGrilla && !this.libre;
+  }
+
+  /** Cómo se apoya la pieza que se coloca: en la superficie real o en la grilla (el selector «Superficie | Grilla» de la hoja de colocar). */
+  get modoEncaje(): ModoEncaje {
+    return this.encajeActivo() ? 'superficie' : 'grilla';
+  }
+
+  /** Hay una pieza por colocar apoyada en una superficie: las flechas la deslizan por la cara (el cierre lo pasa a `entrada.fijarHaySeleccion`). */
+  get hayCandidataEnSuperficie(): boolean {
+    return this.herramienta?.tipo === 'pieza' && this.encajeActivo() && !!this.superficie && !!(this.candidata as CandidataEncaje | null)?.encaje;
+  }
+
+  /** Elige «Superficie» o «Grilla» (en la sesión) y recalcula el fantasma donde está el puntero. */
+  ponerEncaje(modo: ModoEncaje): void {
+    if (this.encaje === modo) return;
+    this.encaje = modo;
+    this.reapuntar();
+    this.sincronizarPanel();
+  }
+
+  /** F10 (D-92): el espejo se encendió o se apagó; el fantasma gemelo sigue al de la pieza que se coloca. */
+  ponerEspejo(si: boolean): void {
+    if (this.espejo === si) return;
+    this.espejo = si;
+    this.fijarCandidata(this.candidata);
+    if (this.herramienta?.tipo === 'pieza') this.sincronizarPanel();
+  }
+
+  /** `sinGrilla` (Alt) mantenido: la grilla mientras se mantiene (BL-P8). */
+  private mantenerGrilla(si: boolean): void {
+    if (this.altGrilla === si) return;
+    this.altGrilla = si;
+    this.reapuntar();
+    if (this.herramienta?.tipo === 'pieza') this.sincronizarPanel();
+  }
+
+  /** Vuelve a calcular la candidata con lo último que se apuntó (ratón) o con la superficie de teclado. */
+  private reapuntar(): void {
+    const h = this.herramienta;
+    if (h?.tipo !== 'pieza') return;
+    if (this.ultimoCursor && this.ultimoTipoPuntero === 'mouse') return this.apuntar(this.ultimoCursor.x, this.ultimoCursor.y);
+    if (this.superficie && this.encajeActivo()) this.fijarCandidata(encajar(this.modelo.grafo, this.def, h.id, this.superficie, this.giroNormal, h.copia?.extras));
+    else if (this.candidata?.objetivo && this.candidata.objetivo.punto !== PUNTO_LIBRE) this.recalcularEnPunto();
+  }
+
+  /** Flechas con una candidata en la superficie: desliza el punto por la cara `PASO_DESLIZAR_M`, hacia donde se ve la flecha en la pantalla. */
+  private deslizarCandidata(a: AccionesEntrada): boolean {
+    const h = this.herramienta;
+    const sup = this.superficie;
+    if (h?.tipo !== 'pieza' || !sup || !this.encajeActivo() || !this.candidata) return false;
+    const ejes = this.ejesPantalla?.();
+    // La dirección del mundo que se ve hacia la derecha y hacia arriba en la pantalla (sin la proyección de la escena: −X y +Z, vista de arriba).
+    const derecha: Vec3 = ejes ? [ejes.x.pantalla[0], ejes.y.pantalla[0], ejes.z.pantalla[0]] : [-1, 0, 0];
+    const arriba: Vec3 = ejes ? [-ejes.x.pantalla[1], -ejes.y.pantalla[1], -ejes.z.pantalla[1]] : [0, 0, 1];
+    const mov: [boolean, Vec3][] = [
+      [a.pulsados.gizmoDerecha, derecha],
+      [a.pulsados.gizmoIzquierda, derecha.map((x) => -x) as Vec3],
+      [a.pulsados.gizmoArriba, arriba],
+      [a.pulsados.gizmoAbajo, arriba.map((x) => -x) as Vec3],
+    ];
+    let uso = false;
+    for (const [pulsado, dir] of mov) {
+      if (!pulsado) continue;
+      uso = true;
+      const nueva = deslizarSobreCara(this.modelo.grafo, this.def, this.superficie!, dir);
+      if (!nueva) {
+        this.oyentes.alAviso('Ahí se acaba la cara: gira la vista o usa [ y ] para pasar a otro punto.');
+        continue;
+      }
+      this.superficie = nueva;
+    }
+    if (uso) {
+      // El teclado manda: el ratón quieto no la devuelve a donde apunta.
+      this.ultimoCursor = null;
+      this.fijarCandidata(encajar(this.modelo.grafo, this.def, h.id, this.superficie!, this.giroNormal, h.copia?.extras));
+    }
+    return uso;
   }
 
   private fijarDestinoCable(uid: Uid | null): void {
@@ -984,6 +1152,9 @@ export class Taller {
     if (a.pulsados.frenteDerecha) this.girarFrente(90);
     if (a.pulsados.deshacer) this.modelo.deshacer();
     if (a.pulsados.rehacer) this.modelo.rehacer();
+    // F10 (`TECLAS_F10`): M enciende o apaga el espejo (también sin nada elegido); Ctrl + Mayús + D duplica volteado lo elegido.
+    if (a.pulsados.espejo) this.aplicarAccion('espejo');
+    if (a.pulsados.duplicarVolteado) this.aplicarAccion('duplicarVolteado');
     // F9: Esc suelta un nivel; las flechas, Tab, R y Supr van a lo elegido (sin nada elegido, las flechas siguen siendo la cámara).
     if (a.pulsados.subirNivel) this.subirNivel();
     if (this.pulsarSeleccion(a)) return;
@@ -994,6 +1165,9 @@ export class Taller {
       return;
     }
     const tipo = this.herramienta?.tipo;
+    // F10 (D-90): Alt mantenido lleva el encaje a la grilla; las flechas deslizan la candidata por la cara.
+    this.mantenerGrilla(!!a.botones.sinGrilla);
+    if (tipo === 'pieza') this.deslizarCandidata(a);
     if (tipo === 'pieza' || tipo === 'forma' || tipo === 'soldar') {
       // [ y ] cambian de punto de unión al colocar en la grilla.
       if ((a.pulsados.siguientePunto || a.pulsados.anteriorPunto) && tipo === 'pieza' && !this.libre) this.ciclarPunto(a.pulsados.siguientePunto ? 1 : -1);
@@ -1054,6 +1228,13 @@ export class Taller {
   girarPor(sentido: 1 | -1): void {
     const h = this.herramienta;
     const paso = sentido * 15;
+    if (h?.tipo === 'pieza' && this.encajeActivo() && this.superficie && (this.candidata as CandidataEncaje | null)?.encaje) {
+      // F10: un solo anillo «⟲N»: la pieza gira sobre la normal de la cara.
+      this.giroNormal = normalizarGrados(this.giroNormal + paso);
+      this.fijarCandidata(encajar(this.modelo.grafo, this.def, h.id, this.superficie, this.giroNormal, h.copia?.extras));
+      this.sincronizarPanel();
+      return;
+    }
     if (h?.tipo === 'pieza') {
       this.giroCandidata = sumarGiro(this.giroCandidata, this.eje, paso);
       if (this.libre) this.fijarCandidata(this.candidataLibreAhora(h.id));
@@ -1445,9 +1626,15 @@ export class Taller {
   /** Lleva al panel lo que hay que mostrar con la herramienta y la elección de ahora. */
   private sincronizarPanel(): void {
     const h = this.herramienta?.tipo;
-    const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null };
+    const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null, encaje: this.libre ? null : this.modoEncaje };
     const g = this.modelo.vista as GrafoVehiculo;
-    if (h === 'pieza') estado.giro = [...this.giroCandidata];
+    if (h === 'pieza') {
+      estado.giro = [...this.giroCandidata];
+      // BL-T10-CIERRE (BL-F10-VIVO 4 y 7): «⇋ Espejo» en la hoja de colocar; al pegar una pieza, la hoja dice «Pegar · Aleta · Toca dónde va».
+      estado.espejo = this.espejo;
+      const copia = this.herramienta?.tipo === 'pieza' ? this.herramienta.copia : undefined;
+      if (copia) estado.pegando = copia.nombre;
+    }
     if (h === 'forma') {
       const e = this.piezaElegida();
       if (e) {
@@ -2029,6 +2216,14 @@ export class Taller {
   }
 
   private alBajarControl(e: PointerEvent): void {
+    // BL-T10-CIERRE (tarea H, Wlady 1a): con Modelar abierto en «Forma», agarrar una esquina de la pieza elegida pasa a «Puntos» y la arrastra en el mismo
+    // gesto (antes el toque soltaba la pieza y hacía falta tocar la pestaña «Puntos»: un paso más).
+    if (this.activo && e.target === this.escena.lienzo && !this.arrastre && this.herramienta?.tipo === 'forma') {
+      const pe = this.piezaParaEsculpir();
+      const radio = e.pointerType === 'mouse' ? 16 : 30;
+      if (pe && motivoNoEsculpible(this.modelo.vista as GrafoVehiculo, this.def, pe.p.uid) === null && this.controlCerca(e.clientX, e.clientY, radio)?.tipo === 'punto')
+        this.elegirPestana('puntos');
+    }
     if (!this.activo || e.target !== this.escena.lienzo || !this.estaEsculpiendo() || this.arrastre) return;
     this.ultimoTipoPuntero = e.pointerType;
     if (this.modoLinea) {
@@ -2530,7 +2725,11 @@ export class Taller {
       this.mostrarMontaje();
       return;
     }
-    this.oyentes.alAviso(`Montar «${c.ensamble.nombre}»: lleva el cursor o toca un punto amarillo (libre). R gira 15°.`);
+    this.oyentes.alAviso(
+      c.ensamble.clase === 'pieza' && this.encajeActivo()
+        ? `Poner «${c.ensamble.nombre}»: lleva el cursor o toca la cara donde va. R gira 15°.`
+        : `Montar «${c.ensamble.nombre}»: lleva el cursor o toca un punto amarillo (libre). R gira 15°.`,
+    );
     this.mostrarMontaje();
   }
 
@@ -2545,6 +2744,9 @@ export class Taller {
     const dd = pd && this.def(pd.tipo);
     const indice = pt && dd ? indicePunto(dd, pt.id) : -1;
     m.donde = pt && indice >= 0 ? { pieza: pt.pieza, punto: indice } : null;
+    // F10 (cierre de la tanda 6): una pieza de «Mis piezas» se apoya en la cara tocada (malla esculpida o cortada), como el encaje de una pieza base;
+    // un ensamble sigue yendo por los puntos amarillos. Con «Grilla» (o Alt), también por los puntos.
+    m.sup = imp && this.esMiPiezaMontando() && this.encajeActivo() ? superficieBajoRayo(g, this.def, this.escena.rayoPantalla(x, y)) : null;
     this.recalcularMontaje();
     this.escena.mostrarPuntos(puntosLibres(g, this.def), pt?.posicion ?? null);
   }
@@ -2552,8 +2754,19 @@ export class Taller {
   private recalcularMontaje(): void {
     const m = this.montando;
     if (!m) return;
-    m.previa = m.donde ? calcularMontaje(this.modelo.grafo, this.def, m.ensamble, { ...m.donde, montaje: m.montaje }, m.giro) : null;
+    const enPunto = () => (m.donde ? calcularMontaje(this.modelo.grafo, this.def, m.ensamble, { ...m.donde, montaje: m.montaje }, m.giro) : null);
+    if (m.sup) {
+      // En la superficie; si ahí no encaja (por ejemplo, el montaje es de una rueda) y hay un punto amarillo bajo el puntero, por el punto.
+      const r = calcularMontajeEnSuperficie(this.modelo.grafo, this.def, m.ensamble, m.sup, m.montaje, m.giro);
+      m.previa = r.ok ? r : (enPunto() ?? r);
+    } else m.previa = enPunto();
+    // Las otras ruedas de lo montado que caen en un punto amarillo ya vienen unidas con su bisagra (`unirRuedasEnSusPuntos`, en montar.ts desde BL-T10-CIERRE).
     this.mostrarMontaje();
+  }
+
+  /** ¿Lo que se monta es una pieza de «Mis piezas» (D-94, `clase: 'pieza'`) y no un ensamble? */
+  private esMiPiezaMontando(): boolean {
+    return this.montando?.ensamble.clase === 'pieza';
   }
 
   private mostrarMontaje(): void {
@@ -2572,7 +2785,7 @@ export class Taller {
     this.hojaMontar.mostrar({
       nombre: m.ensamble.nombre,
       ok: !!p?.ok,
-      motivo: p ? p.motivo : 'lleva el ensamble a un punto amarillo (libre) de tu creación',
+      motivo: p ? p.motivo : this.esMiPiezaMontando() && this.encajeActivo() ? 'lleva tu pieza a una cara de tu creación' : 'lleva el ensamble a un punto amarillo (libre) de tu creación',
       por: m.ensamble.montaje[m.montaje]?.tipo ?? 'montaje',
       encajan: (p?.encajan ?? []).map((i) => m.ensamble.montaje[i]!.tipo),
       total: m.ensamble.montaje.length,

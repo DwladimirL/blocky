@@ -67,7 +67,9 @@ export function cajaParaChoque(d: DefinicionPieza, p: PiezaColocada): CajaOrient
   if (!esculpida) return caja;
   const min = [0, 1, 2].map((i) => Math.min(...esculpida.puntos.map((x) => x[i]!)));
   const max = [0, 1, 2].map((i) => Math.max(...esculpida.puntos.map((x) => x[i]!)));
-  const medio = new Vector3((min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2, (min[2]! + max[2]!) / 2).applyQuaternion(cuaternionDe(p.rotacion));
+  // Una pieza espejada se dibuja con X local invertida: su caja justa también se corre hacia el otro lado.
+  const medioX = ((min[0]! + max[0]!) / 2) * (p.espejada ? -1 : 1);
+  const medio = new Vector3(medioX, (min[1]! + max[1]!) / 2, (min[2]! + max[2]!) / 2).applyQuaternion(cuaternionDe(p.rotacion));
   return { centro: caja.centro.clone().add(medio), ejes: caja.ejes, mitad: [(max[0]! - min[0]!) / 2, (max[1]! - min[1]!) / 2, (max[2]! - min[2]!) / 2] };
 }
 
