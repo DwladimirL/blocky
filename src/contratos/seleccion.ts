@@ -340,7 +340,7 @@ export function motivoNoSoldar(grafo: GrafoVehiculo, buscar: (tipo: string) => D
   if (piezas.length < 2) return 'elige dos o más piezas de estructura';
   for (const uid of piezas) {
     const d = buscar(porUid.get(uid)!.tipo);
-    if (!d || d.categoria !== 'estructura') return `${d?.nombre ?? 'esa pieza'} no es de estructura: solo se sueldan bloques de estructura`;
+    if (!d || d.categoria !== 'estructura') return `${d?.nombre ?? 'esa pieza'} no es de estructura: solo se sueldan bloques de estructura (una rueda se une con «Unir» y bisagra)`;
   }
   const internas = grafo.uniones.filter((u) => set.has(u.a.pieza) && set.has(u.b.pieza));
   if (internas.some((u) => u.tipo !== 'fija')) return 'una bisagra, corredera o rótula no se puede soldar: perdería su movimiento';
@@ -349,7 +349,7 @@ export function motivoNoSoldar(grafo: GrafoVehiculo, buscar: (tipo: string) => D
   const vistos = new Set<Uid>([piezas[0]!]);
   const cola = [piezas[0]!];
   while (cola.length) for (const y of vecinos.get(cola.pop()!) ?? []) if (!vistos.has(y)) (vistos.add(y), cola.push(y));
-  if (vistos.size !== piezas.length) return 'las piezas elegidas no están todas unidas con unión fija';
+  if (vistos.size !== piezas.length) return 'las piezas elegidas no se tocan: acércalas hasta que sus caras se apoyen una en la otra (a 4 cm o menos), o júntalas con «Unir»';
   const s0 = porUid.get(piezas[0]!)!.soldadura;
   if (s0 && piezas.every((u) => porUid.get(u)!.soldadura === s0)) return 'ya están soldadas: para separarlas, Conectar · Soldar · Separar';
   return null;

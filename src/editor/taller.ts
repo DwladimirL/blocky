@@ -60,7 +60,7 @@ import { PanelUnir } from '../ui/panel-unir';
 import { PanelBoceto, type EstadoPanelBoceto } from '../ui/panel-boceto';
 import { ALTO_EXTRUIR_M, ejeDeVista, extruirBoceto, problemaDeBoceto } from './boceto';
 import { vistaPorId } from '../render/vistas-taller';
-import { escalarGrupo, girarGrupo, grupoDe, moverGrupo, type ResultadoGrupo } from './grupo';
+import { conUnionesDeContacto, escalarGrupo, girarGrupo, grupoDe, moverGrupo, type ResultadoGrupo } from './grupo';
 import { fijarMecanismosEnVivo, mecanismosEnVivo } from '../rendimiento/ajustes';
 import { copiarPieza, textoCopia, type PiezaCopiada } from './copiar';
 import { girarFrente, textoFrente, type SentidoFrente } from './frente';
@@ -1539,13 +1539,14 @@ export class Taller {
 
   private vistaPreviaSoldar(): void {
     if (this.herramienta?.tipo !== 'soldar' || this.seleccion.length < 2) return;
-    const g = this.modelo.grafo;
+    // BL-VR-6: las que se tocan y nunca quedaron unidas cuentan como unidas (Soldar las une antes).
+    const g = conUnionesDeContacto(this.modelo.grafo, this.def, this.seleccion);
     const ev = evaluarSoldadura(g, this.def, this.seleccion);
     const resumen = ev.ok ? resumenDe(g, this.def, ev.piezas) : null;
     const r = ev.ok ? soldar(g, this.def, this.seleccion) : null;
     const v: VistaPrevia = {
       titulo: ev.ok ? `Soldar ${ev.piezas.length} piezas` : 'Soldar',
-      diferencia: diferenciaGrafos(g, r && r.ok ? r.grafo : g, this.def),
+      diferencia: diferenciaGrafos(this.modelo.grafo, r && r.ok ? r.grafo : g, this.def),
       valida: ev.ok,
       pideConfirmar: this.ultimoTipoPuntero !== 'mouse',
       etiquetaConfirmar: 'Soldar',
@@ -1598,7 +1599,7 @@ export class Taller {
   }
 
   soldarSeleccion(): void {
-    const r = soldar(this.modelo.grafo, this.def, this.seleccion);
+    const r = soldar(conUnionesDeContacto(this.modelo.grafo, this.def, this.seleccion), this.def, this.seleccion);
     if (!r.ok) {
       this.oyentes.alAviso(`No se puede soldar: ${r.motivo}.`);
       return;

@@ -13,7 +13,7 @@ import { parametrosEfectivos, rangosDe } from '../catalogo/parametricas/forma';
 import { chocaConAlguna, tipoUnionPara } from './candidata';
 import type { EjeGiro } from './giro';
 import type { MallaPieza } from './encaje-superficie';
-import { caraBajoPunto, mallaDePieza } from './encaje-superficie';
+import { caraBajoPunto, contactoEntreMallas, CONTACTO_LIBRE_M, mallaDePieza } from './encaje-superficie';
 
 export interface ResultadoGrupo {
   ok: boolean;
@@ -105,7 +105,79 @@ export function unionesPorContacto(grafo: GrafoVehiculo, def: BuscarDef, grupo: 
       }
     }
   }
+  // BL-VR-6: caras que se tocan sin que un punto del catálogo caiga en la otra (una cara esculpida torcida, una pieza corrida a medias, 3 cm de hueco o de
+  // encimado). Si el par todavía no quedó unido, se une fijo en el centro del área común (`contactoEntreMallas`), con un punto libre en la pieza de afuera.
+  const unidas = new Set([...grafo.uniones, ...r].map((u) => [u.a.pieza, u.b.pieza].sort().join('|')));
+  for (const p of grafo.piezas) {
+    if (!grupo.has(p.uid)) continue;
+    const dp = def(p.tipo);
+    if (!dp || tipoUnionPara(dp.categoria) !== 'fija') continue;
+    for (const q of grafo.piezas) {
+      if (grupo.has(q.uid) || unidas.has([p.uid, q.uid].sort().join('|'))) continue;
+      const dq = def(q.tipo);
+      if (!dq || tipoUnionPara(dq.categoria) !== 'fija' || !cajasCerca(dp, p, dq, q)) continue;
+      const c = contactoEntreMallas(malla(p), malla(q));
+      if (!c) continue;
+      // El extremo de la pieza del grupo: su punto fijo libre que mira como la cara que toca; si no hay, también un punto libre.
+      const mio = puntosEnVehiculo(dp, p)
+        .filter((x) => x.tipos.includes('fija') && !usados.has(`${p.uid}|${x.id}`) && x.normal.dot(c.normalA) > 0.7)
+        .sort((x, y) => y.normal.dot(c.normalA) - x.normal.dot(c.normalA))[0];
+      const n = (v: Vector3) => v3(v).map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3;
+      const u: Union = {
+        uid: nuevoUid(g2, 'u'),
+        tipo: 'fija',
+        a: { pieza: q.uid, punto: PUNTO_LIBRE, normal: n(c.normalB) },
+        b: mio ? { pieza: p.uid, punto: mio.id } : { pieza: p.uid, punto: PUNTO_LIBRE, normal: n(c.normalA) },
+        ancla: v3(c.centro).map(redondear) as Vec3,
+      };
+      g2.uniones.push(u);
+      r.push(u);
+      unidas.add([p.uid, q.uid].sort().join('|'));
+      if (mio) usados.add(`${p.uid}|${mio.id}`);
+    }
+  }
   return r;
+}
+
+/**
+ * BL-VR-6: el grafo con las uniones fijas por contacto que faltan entre las piezas elegidas (y sus grupos soldados): dos que se tocan pero nunca quedaron
+ * unidas (se colocaron sueltas, se esculpió la cara después, se corrió a mano) quedan unidas como si se hubieran apoyado. Soldar lo usa para no pedir una
+ * unión que la persona no ve. No toca nada fuera de lo elegido. Pura: devuelve el mismo grafo si no falta ninguna.
+ */
+export function conUnionesDeContacto(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[]): GrafoVehiculo {
+  const elegidas = grupoDe(grafo, uids);
+  if (elegidas.length < 2) return grafo;
+  const set = new Set(elegidas);
+  const g = structuredClone(grafo);
+  let cambio = false;
+  for (let i = 0; i < elegidas.length; i++) {
+    for (let j = i + 1; j < elegidas.length; j++) {
+      const a = elegidas[i]!;
+      const b = elegidas[j]!;
+      if (g.uniones.some((u) => (u.a.pieza === a && u.b.pieza === b) || (u.a.pieza === b && u.b.pieza === a))) continue;
+      const piezas = g.piezas.filter((p) => p.uid === a || p.uid === b);
+      const uniones = g.uniones.filter((u) => set.has(u.a.pieza) || set.has(u.b.pieza) || u.a.pieza === a || u.b.pieza === a || u.a.pieza === b || u.b.pieza === b);
+      let nuevas = unionesPorContacto({ ...g, piezas, uniones }, def, new Set([a]));
+      if (!nuevas.length) nuevas = unionesPorContacto({ ...g, piezas, uniones }, def, new Set([b]));
+      for (const u of nuevas) {
+        u.uid = nuevoUid(g, 'u');
+        g.uniones.push(u);
+        cambio = true;
+      }
+    }
+  }
+  return cambio ? g : grafo;
+}
+
+/** ¿Están las cajas de dos piezas a `CONTACTO_LIBRE_M` o menos? Descarte rápido antes de comparar sus mallas. */
+function cajasCerca(da: NonNullable<ReturnType<BuscarDef>>, a: PiezaColocada, db: NonNullable<ReturnType<BuscarDef>>, b: PiezaColocada): boolean {
+  const radio = (d: NonNullable<ReturnType<BuscarDef>>, p: PiezaColocada) => {
+    const c = cajaOrientada(d, p);
+    return { centro: c.centro, r: Math.hypot(...c.mitad) };
+  };
+  const x = radio(da, a);
+  const y = radio(db, b);
+  return x.centro.distanceTo(y.centro) <= x.r + y.r + CONTACTO_LIBRE_M;
 }
 
 /** Pone las piezas transformadas, quita las uniones hacia afuera, rehace las de contacto y comprueba choques. */
