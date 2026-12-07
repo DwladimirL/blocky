@@ -373,6 +373,7 @@ export class Taller {
       girar: (sentido) => (sentido === 1 && this.oyentes.alPulsarAccion ? this.oyentes.alPulsarAccion(ACCION_DE_EJE[this.eje]) : this.girarPor(sentido)),
       fijarLibre: (si) => this.fijarLibre(si),
       ponerEncaje: (m) => this.ponerEncaje(m),
+      alternarEspejo: () => void this.aplicarAccion('espejo'),
       elegirPasoLibre: (m) => {
         this.pasoLibreM = m;
         const h = this.herramienta;
@@ -963,7 +964,8 @@ export class Taller {
     if (enc) {
       const sobre = g.piezas.find((x) => x.uid === enc.superficie.pieza);
       const nombre = sobre?.nombre ?? (sobre ? (this.def(sobre.tipo)?.nombre ?? sobre.tipo) : '');
-      const inclinada = enc.inclinacionGrados > 0.5 && enc.inclinacionGrados < 179.5 ? ` · inclinada ${String(enc.inclinacionGrados).replace('.', ',')}° como la cara` : '';
+      // BL-T10-CIERRE (BL-F10-VIVO 6): el ángulo es el de la cara con el suelo (el de su normal con la vertical), dicho así para que no se lea al revés.
+      const inclinada = enc.inclinacionGrados > 0.5 && enc.inclinacionGrados < 179.5 ? ` · inclinada como la cara: ${String(enc.inclinacionGrados).replace('.', ',')}° sobre el suelo` : '';
       v.nota = `Sobre ${nombre}${enc.esculpida ? ' (esculpida)' : ''} · ${enc.libre ? 'unida en un punto libre' : 'en su punto fijo'}${inclinada}`;
       v.ayuda = 'Sigue la cara · Flechas: desliza 0,125 m · R gira 15° sobre la normal · Alt: grilla · Intro coloca · Esc cancela';
     }
@@ -1000,6 +1002,7 @@ export class Taller {
     if (this.espejo === si) return;
     this.espejo = si;
     this.fijarCandidata(this.candidata);
+    if (this.herramienta?.tipo === 'pieza') this.sincronizarPanel();
   }
 
   /** `sinGrilla` (Alt) mantenido: la grilla mientras se mantiene (BL-P8). */
@@ -1625,7 +1628,13 @@ export class Taller {
     const h = this.herramienta?.tipo;
     const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null, encaje: this.libre ? null : this.modoEncaje };
     const g = this.modelo.vista as GrafoVehiculo;
-    if (h === 'pieza') estado.giro = [...this.giroCandidata];
+    if (h === 'pieza') {
+      estado.giro = [...this.giroCandidata];
+      // BL-T10-CIERRE (BL-F10-VIVO 4 y 7): «⇋ Espejo» en la hoja de colocar; al pegar una pieza, la hoja dice «Pegar · Aleta · Toca dónde va».
+      estado.espejo = this.espejo;
+      const copia = this.herramienta?.tipo === 'pieza' ? this.herramienta.copia : undefined;
+      if (copia) estado.pegando = copia.nombre;
+    }
     if (h === 'forma') {
       const e = this.piezaElegida();
       if (e) {
@@ -2743,8 +2752,7 @@ export class Taller {
       const r = calcularMontajeEnSuperficie(this.modelo.grafo, this.def, m.ensamble, m.sup, m.montaje, m.giro);
       m.previa = r.ok ? r : (enPunto() ?? r);
     } else m.previa = enPunto();
-    // Las otras ruedas de lo montado, si caen en un punto amarillo, se unen con su bisagra (no quedan sueltas).
-    if (m.previa?.ok && m.previa.fantasma) m.previa = { ...m.previa, fantasma: unirRuedasEnSusPuntos(m.previa.fantasma, this.def, m.previa.piezas) };
+    // Las otras ruedas de lo montado que caen en un punto amarillo ya vienen unidas con su bisagra (`unirRuedasEnSusPuntos`, en montar.ts desde BL-T10-CIERRE).
     this.mostrarMontaje();
   }
 
@@ -2844,34 +2852,6 @@ export class Taller {
   get estadoCandidata(): Candidata | null {
     return this.candidata;
   }
-}
-
-/** Cuánto pueden separarse el eje de una rueda montada y un punto amarillo para unirlos con su bisagra, en m. */
-const EJE_EN_PUNTO_M = 0.02;
-
-/**
- * Cierre de la tanda 6 de F10: una pieza de «Mis piezas» (o un ensamble) con varias ruedas se monta por un solo punto de montaje; las otras ruedas caían
- * justo sobre un punto amarillo del vehículo pero quedaban sueltas (sin su bisagra), y al probar se soltaban. Une cada rueda nueva sin ninguna unión a un
- * punto libre de una pieza de afuera que esté en su eje (a menos de 2 cm, normales opuestas), con una bisagra como al colocar una rueda. Pura.
- */
-export function unirRuedasEnSusPuntos(g: GrafoVehiculo, def: BuscarDef, nuevas: readonly Uid[]): GrafoVehiculo {
-  const nuevasSet = new Set(nuevas);
-  const r = structuredClone(g);
-  for (const uid of nuevas) {
-    const p = r.piezas.find((x) => x.uid === uid);
-    const d = p && def(p.tipo);
-    if (!p || !d || tipoUnionPara(d.categoria) !== 'bisagra') continue;
-    if (r.uniones.some((u) => u.a.pieza === uid || u.b.pieza === uid)) continue;
-    const ejes = puntosEnVehiculo(d, p).filter((x) => x.tipos.includes('bisagra'));
-    const libres = puntosLibres(r, def).filter((x) => !nuevasSet.has(x.pieza) && x.tipos.includes('bisagra'));
-    for (const eje of ejes) {
-      const suyo = libres.find((x) => x.posicion.distanceTo(eje.posicion) <= EJE_EN_PUNTO_M && x.normal.dot(eje.normal) < -0.9);
-      if (!suyo) continue;
-      r.uniones.push({ uid: nuevoUid(r, 'u'), tipo: 'bisagra', a: { pieza: suyo.pieza, punto: suyo.id }, b: { pieza: uid, punto: eje.id } });
-      break;
-    }
-  }
-  return r;
 }
 
 /** El lugar de un punto de montaje por su normal en el marco del ensamble (X a la izquierda, Y arriba, Z adelante). */

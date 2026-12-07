@@ -347,6 +347,11 @@ export class BarraContextual {
   readonly caja: HTMLElement;
   private readonly barra: HTMLElement;
   private readonly menu: HTMLElement;
+  /** BL-T10-CIERRE (BL-F10-VIVO 2, `Seleccion.md` v3 S8): «Más» es una hoja en el sitio de las hojas de herramienta, no un menú que flota junto a la barra. */
+  private readonly hojaMas: HTMLElement;
+  private readonly tituloMas: HTMLElement;
+  /** ¿Había una hoja abierta la última vez que se dibujó la barra? (la barra corta de M depende de eso). */
+  private hojaAbiertaAntes = false;
   private readonly placa: HTMLElement;
   private readonly pistaEl: HTMLElement;
   private datos: DatosBarra | null = null;
@@ -365,28 +370,46 @@ export class BarraContextual {
     this.caja.hidden = true;
     this.caja.innerHTML = `
       <div class="bl-ctx" role="toolbar" aria-label="Acciones de lo elegido" data-prueba="barra-contextual"></div>
-      <div class="bl-ctx-menu" role="menu" aria-label="Más acciones" data-prueba="ctx-menu" hidden></div>
       <div class="bl-ctx-nom" data-prueba="ctx-placa"></div>`;
     this.barra = this.caja.querySelector<HTMLElement>('.bl-ctx')!;
-    this.menu = this.caja.querySelector<HTMLElement>('.bl-ctx-menu')!;
     this.placa = this.caja.querySelector<HTMLElement>('.bl-ctx-nom')!;
+    this.hojaMas = document.createElement('aside');
+    this.hojaMas.className = 'bl-forma bl-hoja--herr bl-mas';
+    this.hojaMas.dataset.prueba = 'hoja-mas';
+    this.hojaMas.setAttribute('aria-label', 'Más');
+    this.hojaMas.hidden = true;
+    this.hojaMas.innerHTML = `<div class="bl-hoja__cabeza"><h3 class="bl-forma__titulo bl-hoja__titulo" data-prueba="mas-titulo">Más</h3><button type="button" class="bl-boton bl-hoja__cerrar" data-ctx="cerrar-mas" data-prueba="mas-cerrar" aria-label="Cerrar «Más»" title="Cerrar (Esc)">✕</button></div>
+      <div class="bl-ctx-menu" role="menu" aria-label="Más acciones" data-prueba="ctx-menu" hidden></div>`;
+    this.menu = this.hojaMas.querySelector<HTMLElement>('.bl-ctx-menu')!;
+    this.tituloMas = this.hojaMas.querySelector<HTMLElement>('.bl-hoja__titulo')!;
     this.pistaEl = document.createElement('p');
     this.pistaEl.className = 'bl-pista';
     this.pistaEl.dataset.prueba = 'pista-taller';
     this.pistaEl.textContent = TEXTO_PISTA;
     raiz.append(this.caja, this.pistaEl);
-    this.caja.addEventListener('click', (e) => this.alClic(e));
-    this.caja.addEventListener('keydown', (e) => this.alTecla(e));
-    // «Mover de a» libre con toque: el «Listo» del teclado de pantalla (o salir del campo) lo aplica, si cambió.
-    this.caja.addEventListener('change', (e) => {
-      const t = e.target as HTMLInputElement;
-      if (t.dataset?.ctx !== 'paso-mover-libre') return;
-      const m = acotarPasoMoverM(t.value);
-      if (m !== null && m === this.datos?.pasoMoverM) return;
-      this.elegirPasoMover(t.value, null);
-    });
-    // Tocar la barra no gira la cámara ni elige la pieza de abajo.
-    this.caja.addEventListener('pointerdown', (e) => e.stopPropagation());
+    (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.hojaMas);
+    for (const el of [this.caja, this.hojaMas]) {
+      el.addEventListener('click', (e) => this.alClic(e));
+      el.addEventListener('keydown', (e) => this.alTecla(e));
+      // «Mover de a» libre con toque: el «Listo» del teclado de pantalla (o salir del campo) lo aplica, si cambió.
+      el.addEventListener('change', (e) => {
+        const t = e.target as HTMLInputElement;
+        if (t.dataset?.ctx !== 'paso-mover-libre') return;
+        const m = acotarPasoMoverM(t.value);
+        if (m !== null && m === this.datos?.pasoMoverM) return;
+        this.elegirPasoMover(t.value, null);
+      });
+      // Tocar la barra o la hoja no gira la cámara ni elige la pieza de abajo.
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    }
+    // BL-T10-CIERRE (BL-F10-VIVO 3): la barra corta de M depende de si hay una hoja abierta (técnica o de herramienta), y esas hojas se abren y cierran
+    // después de que se dibuja la barra (el modo técnico abre la suya al elegir). Cuando cambia, se vuelve a dibujar.
+    if (typeof MutationObserver !== 'undefined')
+      new MutationObserver(() => {
+        if (!this.datos) return;
+        if (this.hayHojaAbierta() !== this.hojaAbiertaAntes) this.mostrar(this.datos);
+        else this.colocar();
+      }).observe(raiz, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
     this.raiz.dataset.sel = 'nada';
   }
 
@@ -417,12 +440,14 @@ export class BarraContextual {
     const menuAbierto = !this.menu.hidden;
     // F10 (`Simetria.md`, `Seleccion.md` v3 «Barra corta»): en el teléfono (CV), y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más pasan a «Más».
     const clase = document.body.dataset.clase;
-    const hojaAbierta = !!this.raiz.querySelector('.bl-hoja--herr:not([hidden]), .bl-tecnico:not([hidden])');
+    const hojaAbierta = this.hayHojaAbierta();
+    this.hojaAbiertaAntes = hojaAbierta;
     const acciones = barraCorta(guardarComoPiezaEnBarra(datos.acciones), clase === 'CV' || (clase === 'M' && hojaAbierta));
     if (datos.todo) this.caja.dataset.todo = '';
     else delete this.caja.dataset.todo;
     this.barra.innerHTML = htmlBarraContextual(acciones);
     this.menu.innerHTML = htmlMenuMas(acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
+    this.tituloMas.textContent = `Más · ${datos.nombre}`;
     if (menuAbierto) this.abrirMenu(true);
     if (!this.editando) this.placa.innerHTML = htmlPlaca(datos.nombre, datos.detalle, tipo === 'pieza');
     this.colocar();
@@ -443,7 +468,7 @@ export class BarraContextual {
     if (!this.datos || this.caja.hidden) return;
     const clase = (document.body.dataset.clase as ClaseTamano | undefined) ?? 'A';
     const r = this.caja.getBoundingClientRect();
-    const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: this.reserva });
+    const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: this.reservaConHojas() });
     this.lugar = l;
     this.caja.dataset.lugar = l.modo;
     if (l.modo === 'flota') {
@@ -457,31 +482,40 @@ export class BarraContextual {
     }
   }
 
-  private abrirMenu(si: boolean): void {
-    this.menu.hidden = !si;
-    this.barra.querySelector('[data-accion="mas"]')?.setAttribute('aria-expanded', String(si));
-    this.caja.classList.toggle('bl-ctx-caja--menu', si);
-    this.caja.classList.remove('bl-ctx-caja--menu-arriba');
-    this.menu.style.maxHeight = '';
-    if (si) this.orientarMenu();
+  /**
+   * BL-T10-CIERRE (BL-F10-VIVO 3): la reserva de los paneles más lo que tapa a la derecha una hoja abierta (técnica, de herramienta o «Más»). La zona libre
+   * no las cuenta (no mueven la cámara), pero la barra no debe quedar debajo: en 1024 × 1366 la hoja técnica tapaba Quitar, Elegir más y Más.
+   */
+  private reservaConHojas(): Reserva {
+    let derecha = this.reserva.derecha;
+    for (const h of this.raiz.querySelectorAll<HTMLElement>('.bl-hoja--herr:not([hidden]), .bl-tecnico:not([hidden])')) {
+      const r = h.getBoundingClientRect();
+      if (r.width === 0 || r.left < window.innerWidth / 2) continue;
+      derecha = Math.max(derecha, window.innerWidth - r.left);
+    }
+    return { ...this.reserva, derecha };
+  }
+
+  /** ¿Hay a la vista una hoja de herramienta o la técnica? («Más» no cuenta: abrirla no debe cambiar la barra que la abrió.) */
+  private hayHojaAbierta(): boolean {
+    return !!this.raiz.querySelector('.bl-hoja--herr:not(.bl-mas):not([hidden]), .bl-tecnico:not([hidden])');
+  }
+
+  /** ¿Está abierta la hoja «Más»? */
+  get masAbierto(): boolean {
+    return !this.hojaMas.hidden;
   }
 
   /**
-   * BL-T9-CIERRE (BL-F9-VIVO 4): el menú «Más» abre hacia abajo; si no cabe hasta el borde de la pantalla y arriba hay más sitio, abre hacia arriba.
-   * Si tampoco cabe entero, se desplaza dentro de su caja (nunca queda una fila fuera de la pantalla). CV y CH tienen su propio sitio (CSS).
+   * BL-T10-CIERRE (BL-F10-VIVO 1 y 2): abre o cierra la hoja «Más». Va en el sitio de las hojas de herramienta (`Seleccion.md` v3 S8): a la derecha bajo la
+   * barra de arriba en A, sobre la tira en M, en la hoja de abajo del teléfono. Se desplaza dentro si no cabe.
    */
-  private orientarMenu(): void {
-    const clase = (document.body.dataset.clase as ClaseTamano | undefined) ?? 'A';
-    if (clase === 'CV' || clase === 'CH') return;
-    const margen = SEPARACION_BARRA_PX;
-    const caja = this.caja.getBoundingClientRect();
-    const alto = this.menu.scrollHeight;
-    const abajo = window.innerHeight - margen - (caja.top + this.barra.getBoundingClientRect().height + 6);
-    const arriba = caja.top - 6 - margen;
-    const haciaArriba = alto > abajo && arriba > abajo;
-    this.caja.classList.toggle('bl-ctx-caja--menu-arriba', haciaArriba);
-    const sitio = Math.floor(haciaArriba ? arriba : abajo);
-    if (alto > sitio) this.menu.style.maxHeight = `${Math.max(48, sitio)}px`;
+  abrirMenu(si: boolean): void {
+    if (si === !this.hojaMas.hidden && si === !this.menu.hidden) return;
+    this.menu.hidden = !si;
+    this.hojaMas.hidden = !si;
+    this.barra.querySelector('[data-accion="mas"]')?.setAttribute('aria-expanded', String(si));
+    this.caja.classList.toggle('bl-ctx-caja--menu', si);
   }
 
   private emitir<T>(nombre: string, detalle?: T): void {
@@ -502,8 +536,15 @@ export class BarraContextual {
       return void this.oyentes.tamano?.(Number(t.dataset.factor));
     }
     if (t.dataset.ctx === 'paso-mover') return this.elegirPasoMover(Number(t.dataset.m), t);
+    if (t.dataset.ctx === 'cerrar-mas') {
+      this.abrirMenu(false);
+      this.barra.querySelector<HTMLElement>('[data-accion="mas"]')?.focus({ preventScroll: true });
+      return;
+    }
     if (t.dataset.prueba === 'modo-tecnico') {
-      // El interruptor del modo técnico: se queda en «Más» (se ve cómo cambia) y avisa como una acción.
+      // El interruptor del modo técnico avisa como una acción. BL-T10-CIERRE (BL-F10-VIVO 1): al encenderlo, «Más» se cierra para que la hoja técnica
+      // (que se abre en su sitio) no quede tapada y se vea la pieza; al apagarlo, «Más» queda abierta y se ve cómo cambia.
+      if (t.getAttribute('aria-checked') === 'false') this.abrirMenu(false);
       this.oyentes.accion?.('modoTecnico');
       this.emitir<DetalleAccionSeleccion>(EVENTO_ACCION_SELECCION, { id: 'modoTecnico' });
       return;
@@ -597,7 +638,7 @@ export class BarraContextual {
       this.elegirPasoMover((campo as HTMLInputElement).value, null);
       return;
     }
-    if (e.key === 'Escape' && !this.menu.hidden) {
+    if (e.key === 'Escape' && !this.hojaMas.hidden) {
       e.preventDefault();
       this.abrirMenu(false);
       this.barra.querySelector<HTMLElement>('[data-accion="mas"]')?.focus();

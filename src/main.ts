@@ -255,10 +255,24 @@ async function arrancar(): Promise<void> {
   });
   const formatoKg = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
   /** La línea de detalle de la placa: la masa de lo elegido, con su unidad. */
+  /**
+   * BL-T10-CIERRE (BL-F10-VIVO 7, `Seleccion.md` S15): qué piezas eran lo elegido cuando se copió (se anota cuando cambia el portapapeles). Mientras lo
+   * elegido sea eso mismo, la placa dice «copiada · Pegar la pone donde toques».
+   */
+  let ultimaCopia: unknown = null;
+  let copiadoDe = '';
   function detalleSeleccion(): string {
-    const uids = new Set(piezasDe(taller.sel.seleccion));
+    const lista = piezasDe(taller.sel.seleccion);
+    const uids = new Set(lista);
     if (uids.size === 0) return '';
-    return `${formatoKg.format(masaDePiezasKg(modelo.grafo.piezas.filter((p) => uids.has(p.uid)), def))} kg`;
+    const copia = taller.sel.portapapelesGrupo ?? taller.sel.portapapeles;
+    const firma = [...lista].sort().join(',');
+    if (copia !== ultimaCopia) {
+      ultimaCopia = copia;
+      copiadoDe = copia ? firma : '';
+    }
+    const kg = `${formatoKg.format(masaDePiezasKg(modelo.grafo.piezas.filter((p) => uids.has(p.uid)), def))} kg`;
+    return copia && copiadoDe === firma ? `${kg} · ${uids.size > 1 ? 'copiadas' : 'copiada'} · Pegar la pone donde toques` : kg;
   }
   /** Dónde flota la barra: el centro del gizmo dibujado y su radio (px); null hasta que el gizmo se dibuje (la barra va al pie de la zona libre). */
   function anclaBarra(): DatosBarra['ancla'] {
@@ -404,7 +418,21 @@ async function arrancar(): Promise<void> {
     pegandoGrupo = null;
     previaPegada = null;
     taller.previaExterna(null);
+    pintarPlacaPegar();
   };
+  // BL-T10-CIERRE (BL-F10-VIVO 7, `Seleccion.md` S16): mientras se pegan varias piezas, una placa fija dice qué hacer («Pegar · 2 piezas · Toca dónde van»)
+  // y su ✕ cancela; con el dedo no había nada a la vista hasta mover el fantasma (el aviso se va solo).
+  const placaPegar = document.createElement('div');
+  placaPegar.className = 'bl-placa-modo bl-placa-modo--pegar';
+  placaPegar.dataset.prueba = 'placa-pegar';
+  placaPegar.setAttribute('role', 'status');
+  placaPegar.hidden = true;
+  placaPegar.innerHTML = `<span data-campo="texto"></span><button type="button" class="bl-boton" data-prueba="pegar-cancelar" aria-label="Cancelar pegar" title="Cancelar (Esc)">✕</button>`;
+  raiz.appendChild(placaPegar);
+  function pintarPlacaPegar(): void {
+    placaPegar.hidden = !pegandoGrupo;
+    if (pegandoGrupo) placaPegar.querySelector('[data-campo="texto"]')!.textContent = `Pegar · ${pegandoGrupo.piezas.length} piezas · Toca dónde van`;
+  }
   const selPantalla = new SeleccionEnPantalla(raiz, lienzo, {
     activo: () => !prueba && !modoViaAbierto() && !taller.hayHojaAbierta,
     bajo: (x, y) => ({ pieza: escena.raycastPiezas(x, y) !== null, asa: escena.asaBajo(x, y) !== null }),
@@ -453,10 +481,15 @@ async function arrancar(): Promise<void> {
       ui.aviso(r.avisos[0] ?? `Pegadas ${r.piezas.length} piezas. Deshacer las quita.`);
   }
   selPantalla.conectar(window);
+  placaPegar.querySelector('button')!.addEventListener('click', () => {
+    selPantalla.cancelarTodo();
+    ui.aviso('Pegar cancelado: nada cambió.');
+  });
   taller.sel.ponerOyentes({
     pegarGrupo: (copia) => {
       pegandoGrupo = copia;
       selPantalla.ponerPegando(true);
+      pintarPlacaPegar();
     },
   });
   /** Ctrl + V, «Pegar» de la barra o del menú del vacío: una pieza como siempre (candidata), varias con el fantasma del grupo. */

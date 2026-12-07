@@ -9,7 +9,7 @@ import { normalizarNombre } from '../contratos/nombres';
 import type { SuperficieBajoPuntero } from '../contratos/seleccion';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
-import { chocaConAlguna, orientarEnPunto, tipoUnionPara } from '../editor/candidata';
+import { chocaConAlguna, orientarEnPunto, puntosLibres, tipoUnionPara } from '../editor/candidata';
 import { puntoFijoCercano } from '../editor/encaje-superficie';
 import { unionesPorContacto } from '../editor/grupo';
 import { cajaOrientada, cuaternionDe, esculpidaDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
@@ -177,7 +177,8 @@ export function calcularMontaje(destino: GrafoVehiculo, def: BuscarDefinicion, e
   g.uniones.push(principal);
   // Lo demás que quede apoyado cara con cara también se une fijo (como un grupo movido).
   g.uniones.push(...unionesPorContacto(g, def, nuevas));
-  return { ok: true, fantasma: g, piezas, encajan: puntosQueEncajan(g, ensamble, mapa, def), faltantes, avisos };
+  const conRuedas = unirRuedasEnSusPuntos(g, def, piezas);
+  return { ok: true, fantasma: conRuedas, piezas, encajan: puntosQueEncajan(conRuedas, ensamble, mapa, def), faltantes, avisos };
 }
 
 /**
@@ -241,7 +242,36 @@ export function calcularMontajeEnSuperficie(destino: GrafoVehiculo, def: BuscarD
   };
   g.uniones.push(principal);
   g.uniones.push(...unionesPorContacto(g, def, nuevas));
-  return { ok: true, fantasma: g, piezas, encajan: [montaje], faltantes, avisos };
+  return { ok: true, fantasma: unirRuedasEnSusPuntos(g, def, piezas), piezas, encajan: [montaje], faltantes, avisos };
+}
+
+/** Cuánto pueden separarse el eje de una rueda montada y un punto amarillo para unirlos con su bisagra, en m. */
+const EJE_EN_PUNTO_M = 0.02;
+
+/**
+ * Cierre de la tanda 6 de F10 (movido aquí desde taller.ts en BL-T10-CIERRE, para que el MCP y cualquiera que monte reciban el mismo grafo): una pieza
+ * de «Mis piezas» (o un ensamble) con varias ruedas se monta por un solo punto de montaje; las otras ruedas caían justo sobre un punto amarillo del
+ * vehículo pero quedaban sueltas (sin su bisagra), y al probar se soltaban. Une cada rueda nueva sin ninguna unión a un punto libre de una pieza de
+ * afuera que esté en su eje (a menos de 2 cm, normales opuestas), con una bisagra como al colocar una rueda. Pura: devuelve una copia.
+ */
+export function unirRuedasEnSusPuntos(g: GrafoVehiculo, def: BuscarDefinicion, nuevas: readonly Uid[]): GrafoVehiculo {
+  const nuevasSet = new Set(nuevas);
+  const r = structuredClone(g);
+  for (const uid of nuevas) {
+    const p = r.piezas.find((x) => x.uid === uid);
+    const d = p && def(p.tipo);
+    if (!p || !d || tipoUnionPara(d.categoria) !== 'bisagra') continue;
+    if (r.uniones.some((u) => u.a.pieza === uid || u.b.pieza === uid)) continue;
+    const ejes = puntosEnVehiculo(d, p).filter((x) => x.tipos.includes('bisagra'));
+    const libres = puntosLibres(r, def).filter((x) => !nuevasSet.has(x.pieza) && x.tipos.includes('bisagra'));
+    for (const eje of ejes) {
+      const suyo = libres.find((x) => x.posicion.distanceTo(eje.posicion) <= EJE_EN_PUNTO_M && x.normal.dot(eje.normal) < -0.9);
+      if (!suyo) continue;
+      r.uniones.push({ uid: nuevoUid(r, 'u'), tipo: 'bisagra', a: { pieza: suyo.pieza, punto: suyo.id }, b: { pieza: uid, punto: eje.id } });
+      break;
+    }
+  }
+  return r;
 }
 
 /** Monta una copia del ensamble en `destino`, unida por `donde`. Cumple `MontarEnsamble` (`giroGrados` es opcional y extra: −15°/+15° de la hoja). */
