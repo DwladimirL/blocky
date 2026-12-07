@@ -16,6 +16,7 @@ import { diferenciaGrafos } from '../stats/calculo';
 import type { BuscarDef, PuntoEnVehiculo } from '../vehiculo/geometria';
 import { colliderEscalado, cuaternionDe, esculpidaDe, medidasLocales, masaKg, volumenM3 } from '../vehiculo/geometria';
 import type { ModeloVehiculo } from '../vehiculo/modelo';
+import { nuevoUid } from '../vehiculo/modelo';
 import { desoldar, estaSoldada, evaluarSoldadura, miembrosDe, resumenDe, soldar } from '../vehiculo/soldadura';
 import { PanelEsculpir } from '../ui/panel-esculpir';
 import type { CampoHueco, EstadoEsculpir, Paso } from '../ui/panel-esculpir';
@@ -26,7 +27,7 @@ import { PanelMotor } from '../ui/panel-motor';
 import type { EstadoPanelMotor, MaterialElegido } from '../ui/panel-motor';
 import { material as materialDe } from '../catalogo/materiales';
 import type { Candidata } from './candidata';
-import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres } from './candidata';
+import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres, tipoUnionPara } from './candidata';
 import type { CandidataEncaje, ModoEncaje } from './encaje-superficie';
 import { deslizarSobreCara, encajar, superficieBajoRayo } from './encaje-superficie';
 import { fantasmaGemelo } from './simetria';
@@ -67,7 +68,7 @@ import { BOTONES_VISTA } from '../contratos/entrada';
 import type { IdVista } from '../render/vistas-taller';
 import { cajaPieza, cajaVehiculo, normalizarGrados, puntosEnVehiculo } from '../vehiculo/geometria';
 import type { AlmacenEnsambles, CalculoMontaje } from '../ensambles';
-import { calcularMontaje, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
+import { calcularMontaje, calcularMontajeEnSuperficie, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
 import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../ui/biblioteca-ensambles';
 import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, SuperficieBajoPuntero, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
@@ -233,7 +234,15 @@ export class Taller {
   private hojaGuardar: HojaGuardarEnsamble | null = null;
   private hojaMontar: HojaMontarEnsamble | null = null;
   /** Montando un ensamble: cuál, por qué punto suyo, el giro (−15/+15) y lo calculado en el punto apuntado. */
-  private montando: { ensamble: EnsambleGuardado; montaje: number; giro: number; previa: CalculoMontaje | null; donde: { pieza: Uid; punto: number } | null } | null = null;
+  private montando: {
+    ensamble: EnsambleGuardado;
+    montaje: number;
+    giro: number;
+    previa: CalculoMontaje | null;
+    donde: { pieza: Uid; punto: number } | null;
+    /** F10 (cierre de la tanda 6, D-90/D-94): la cara real bajo el puntero, para una pieza de «Mis piezas» (se apoya como una pieza base). */
+    sup?: SuperficieBajoPuntero | null;
+  } | null = null;
   /** Guardando un ensamble: el borrador (sin guardar todavía), si se está eligiendo un punto en la escena, y el nombre escrito. */
   private guardando: { borrador: EnsambleGuardado; eligiendoPunto: boolean; nombre: string; usado: boolean; reemplaza: { id: string; creado: string } | null } | null = null;
   /** La pieza copiada con Ctrl+C o «Copiar» (BL-VR-4); se pega como candidata. F9: vive en la selección (Más · Copiar). */
@@ -2699,7 +2708,11 @@ export class Taller {
       this.mostrarMontaje();
       return;
     }
-    this.oyentes.alAviso(`Montar «${c.ensamble.nombre}»: lleva el cursor o toca un punto amarillo (libre). R gira 15°.`);
+    this.oyentes.alAviso(
+      c.ensamble.clase === 'pieza' && this.encajeActivo()
+        ? `Poner «${c.ensamble.nombre}»: lleva el cursor o toca la cara donde va. R gira 15°.`
+        : `Montar «${c.ensamble.nombre}»: lleva el cursor o toca un punto amarillo (libre). R gira 15°.`,
+    );
     this.mostrarMontaje();
   }
 
@@ -2714,6 +2727,9 @@ export class Taller {
     const dd = pd && this.def(pd.tipo);
     const indice = pt && dd ? indicePunto(dd, pt.id) : -1;
     m.donde = pt && indice >= 0 ? { pieza: pt.pieza, punto: indice } : null;
+    // F10 (cierre de la tanda 6): una pieza de «Mis piezas» se apoya en la cara tocada (malla esculpida o cortada), como el encaje de una pieza base;
+    // un ensamble sigue yendo por los puntos amarillos. Con «Grilla» (o Alt), también por los puntos.
+    m.sup = imp && this.esMiPiezaMontando() && this.encajeActivo() ? superficieBajoRayo(g, this.def, this.escena.rayoPantalla(x, y)) : null;
     this.recalcularMontaje();
     this.escena.mostrarPuntos(puntosLibres(g, this.def), pt?.posicion ?? null);
   }
@@ -2721,8 +2737,20 @@ export class Taller {
   private recalcularMontaje(): void {
     const m = this.montando;
     if (!m) return;
-    m.previa = m.donde ? calcularMontaje(this.modelo.grafo, this.def, m.ensamble, { ...m.donde, montaje: m.montaje }, m.giro) : null;
+    const enPunto = () => (m.donde ? calcularMontaje(this.modelo.grafo, this.def, m.ensamble, { ...m.donde, montaje: m.montaje }, m.giro) : null);
+    if (m.sup) {
+      // En la superficie; si ahí no encaja (por ejemplo, el montaje es de una rueda) y hay un punto amarillo bajo el puntero, por el punto.
+      const r = calcularMontajeEnSuperficie(this.modelo.grafo, this.def, m.ensamble, m.sup, m.montaje, m.giro);
+      m.previa = r.ok ? r : (enPunto() ?? r);
+    } else m.previa = enPunto();
+    // Las otras ruedas de lo montado, si caen en un punto amarillo, se unen con su bisagra (no quedan sueltas).
+    if (m.previa?.ok && m.previa.fantasma) m.previa = { ...m.previa, fantasma: unirRuedasEnSusPuntos(m.previa.fantasma, this.def, m.previa.piezas) };
     this.mostrarMontaje();
+  }
+
+  /** ¿Lo que se monta es una pieza de «Mis piezas» (D-94, `clase: 'pieza'`) y no un ensamble? */
+  private esMiPiezaMontando(): boolean {
+    return this.montando?.ensamble.clase === 'pieza';
   }
 
   private mostrarMontaje(): void {
@@ -2741,7 +2769,7 @@ export class Taller {
     this.hojaMontar.mostrar({
       nombre: m.ensamble.nombre,
       ok: !!p?.ok,
-      motivo: p ? p.motivo : 'lleva el ensamble a un punto amarillo (libre) de tu creación',
+      motivo: p ? p.motivo : this.esMiPiezaMontando() && this.encajeActivo() ? 'lleva tu pieza a una cara de tu creación' : 'lleva el ensamble a un punto amarillo (libre) de tu creación',
       por: m.ensamble.montaje[m.montaje]?.tipo ?? 'montaje',
       encajan: (p?.encajan ?? []).map((i) => m.ensamble.montaje[i]!.tipo),
       total: m.ensamble.montaje.length,
@@ -2816,6 +2844,34 @@ export class Taller {
   get estadoCandidata(): Candidata | null {
     return this.candidata;
   }
+}
+
+/** Cuánto pueden separarse el eje de una rueda montada y un punto amarillo para unirlos con su bisagra, en m. */
+const EJE_EN_PUNTO_M = 0.02;
+
+/**
+ * Cierre de la tanda 6 de F10: una pieza de «Mis piezas» (o un ensamble) con varias ruedas se monta por un solo punto de montaje; las otras ruedas caían
+ * justo sobre un punto amarillo del vehículo pero quedaban sueltas (sin su bisagra), y al probar se soltaban. Une cada rueda nueva sin ninguna unión a un
+ * punto libre de una pieza de afuera que esté en su eje (a menos de 2 cm, normales opuestas), con una bisagra como al colocar una rueda. Pura.
+ */
+export function unirRuedasEnSusPuntos(g: GrafoVehiculo, def: BuscarDef, nuevas: readonly Uid[]): GrafoVehiculo {
+  const nuevasSet = new Set(nuevas);
+  const r = structuredClone(g);
+  for (const uid of nuevas) {
+    const p = r.piezas.find((x) => x.uid === uid);
+    const d = p && def(p.tipo);
+    if (!p || !d || tipoUnionPara(d.categoria) !== 'bisagra') continue;
+    if (r.uniones.some((u) => u.a.pieza === uid || u.b.pieza === uid)) continue;
+    const ejes = puntosEnVehiculo(d, p).filter((x) => x.tipos.includes('bisagra'));
+    const libres = puntosLibres(r, def).filter((x) => !nuevasSet.has(x.pieza) && x.tipos.includes('bisagra'));
+    for (const eje of ejes) {
+      const suyo = libres.find((x) => x.posicion.distanceTo(eje.posicion) <= EJE_EN_PUNTO_M && x.normal.dot(eje.normal) < -0.9);
+      if (!suyo) continue;
+      r.uniones.push({ uid: nuevoUid(r, 'u'), tipo: 'bisagra', a: { pieza: suyo.pieza, punto: suyo.id }, b: { pieza: uid, punto: eje.id } });
+      break;
+    }
+  }
+  return r;
 }
 
 /** El lugar de un punto de montaje por su normal en el marco del ensamble (X a la izquierda, Y arriba, Z adelante). */

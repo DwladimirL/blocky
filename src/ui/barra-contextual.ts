@@ -137,6 +137,22 @@ export function barraCorta(acciones: readonly AccionSeleccion[], corta: boolean)
   return acciones.map((a) => (aMas(a) ? { ...a, lugar: 'mas' as const } : a));
 }
 
+/**
+ * Cierre de la tanda 6 de F10 (D-94, `Seleccion.md` v3 S19): con lo unido o varias, el botón «Guardar» de la barra pasa a ser «Guardar como pieza» (va a
+ * «Mis piezas»); «Guardar como ensamble» (la hoja con puntos de montaje) queda en «Más» como opción avanzada (revelación progresiva, D-79). Con una pieza,
+ * nada cambia: los dos ya están en «Más». Sin «Guardar como pieza» entre las acciones (sin el contexto de F10), la barra queda como estaba. Pura.
+ */
+export function guardarComoPiezaEnBarra(acciones: readonly AccionSeleccion[]): AccionSeleccion[] {
+  const guardar = acciones.find((a) => a.id === 'guardar' && a.lugar === 'barra');
+  const comoPieza = acciones.find((a) => a.id === 'guardarComoPieza');
+  if (!guardar || !comoPieza) return [...acciones];
+  const r = acciones.filter((a) => a !== comoPieza);
+  const ensamble: AccionSeleccion = { ...guardar, etiqueta: 'Guardar como ensamble', lugar: 'mas' };
+  r.splice(r.indexOf(guardar), 1, { ...comoPieza, lugar: 'barra' });
+  r.push(ensamble);
+  return r;
+}
+
 function pista(a: AccionSeleccion): string {
   const tecla = a.boton ? TECLA_DE_BOTON[a.boton] : undefined;
   const base = tecla ? `${a.etiqueta} (${tecla})` : a.etiqueta;
@@ -402,7 +418,7 @@ export class BarraContextual {
     // F10 (`Simetria.md`, `Seleccion.md` v3 «Barra corta»): en el teléfono (CV), y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más pasan a «Más».
     const clase = document.body.dataset.clase;
     const hojaAbierta = !!this.raiz.querySelector('.bl-hoja--herr:not([hidden]), .bl-tecnico:not([hidden])');
-    const acciones = barraCorta(datos.acciones, clase === 'CV' || (clase === 'M' && hojaAbierta));
+    const acciones = barraCorta(guardarComoPiezaEnBarra(datos.acciones), clase === 'CV' || (clase === 'M' && hojaAbierta));
     if (datos.todo) this.caja.dataset.todo = '';
     else delete this.caja.dataset.todo;
     this.barra.innerHTML = htmlBarraContextual(acciones);
@@ -499,7 +515,7 @@ export class BarraContextual {
     const id = t.dataset.accion ? accionDeDato(t.dataset.accion) : undefined;
     if (!id) return;
     if (id === 'mas') return this.abrirMenu(this.menu.hidden === true);
-    const accion = this.datos.acciones.find((a) => a.id === id);
+    const accion = guardarComoPiezaEnBarra(this.datos.acciones).find((a) => a.id === id);
     if (!accion) return;
     if (!accion.disponible) {
       // Apagado: dice por qué, sin hacer nada (con toque no hay `title` a la vista).

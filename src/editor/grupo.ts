@@ -249,6 +249,17 @@ export function girarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly 
 }
 
 /**
+ * Un id de soldadura que no usa ninguna pieza ni las copias ya dadas (como `soldaduraNueva` de `copiar.ts`): `nuevoUid` mira los uids de piezas y uniones,
+ * no las soldaduras, y daba 's1' a cada copia (dos grupos soldados distintos quedaban soldados entre sí). Cierre de la tanda 6 de F10.
+ */
+function idSoldaduraNuevo(g: GrafoVehiculo, dadas: ReadonlyMap<string, string>): string {
+  const usadas = new Set<string>([...g.piezas.flatMap((p) => (p.soldadura ? [p.soldadura] : [])), ...dadas.values()]);
+  let n = 1;
+  while (usadas.has(`s${n}`)) n++;
+  return `s${n}`;
+}
+
+/**
  * Duplica el grupo `delta` m más allá (por defecto, justo al lado en +X): copias con uids nuevos, con sus uniones de adentro, su soldadura
  * (con un id nuevo) y todo lo que llevan; sin nombre (se les da uno nuevo). Se apoyan por contacto como un grupo movido.
  */
@@ -279,7 +290,7 @@ export function duplicarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readon
     const copia: PiezaColocada = { ...structuredClone(p), uid: nuevo, posicion: p.posicion.map((x, i) => redondear(x + d![i]!)) as Vec3, enGrilla: false };
     delete copia.nombre;
     if (p.soldadura) {
-      if (!soldaduras.has(p.soldadura)) soldaduras.set(p.soldadura, nuevoUid(g, 's'));
+      if (!soldaduras.has(p.soldadura)) soldaduras.set(p.soldadura, idSoldaduraNuevo(g, soldaduras));
       copia.soldadura = soldaduras.get(p.soldadura)!;
     }
     g.piezas.push(copia);
