@@ -46,6 +46,7 @@ import { cajaOrientada, puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
 import { AlmacenEnsambles } from './ensambles';
 import { BibliotecaEnsambles, pestanasPlanos } from './ui/biblioteca-ensambles';
+import { escucharGuardarComoPieza, EVENTO_PIEZA_GUARDADA } from './ui/guardar-pieza';
 import { CapasUI } from './ui/capas';
 import { calcularAire, calcularEsfuerzo, calcularFlujo } from './vistas';
 import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from './ui/capas-ejemplos';
@@ -203,6 +204,10 @@ async function arrancar(): Promise<void> {
   taller.usarEnsambles(ensambles, raiz.querySelector<HTMLElement>('.bl-paleta')!, () => {
     void abrirPlanos().then(() => elegirPestanaPlanos('ensambles'));
   });
+  // F10 (BL-T10-MISPIEZAS, D-94): «Guardar como pieza» escucha `bl:guardar-como-pieza` (lo emite «Guardar como pieza» de la barra o de «Más») y guarda en «Mis piezas».
+  escucharGuardarComoPieza({ raiz, almacen: ensambles, grafo: () => modelo.grafo, def, miniatura: () => escena.miniatura(), aviso: (t) => ui.aviso(t), alGuardar: () => void taller.refrescarPaletaEnsambles() });
+  // Cierre de la tanda 6 (`Seleccion.md` v3 S19): guardada la pieza, se suelta lo elegido; la pieza nueva queda primera en «Mis piezas».
+  document.addEventListener(EVENTO_PIEZA_GUARDADA, () => taller.sel.elegir({ tipo: 'nada' }));
   // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
   // F6 (BL-T6-BANCO): la hoja del banco con pestañas Motor, Dinamómetro y Reloj. Los controles pasan por la entrada (acelerador, pausa, ±15°) o por el mando del banco de la sesión.
   const panelBanco = new PanelBanco(raiz, {

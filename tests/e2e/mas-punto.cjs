@@ -48,9 +48,10 @@ async function probar(browser, t, plano) {
   await page.waitForFunction((n) => window.__blocky.estado().grafo.piezas.length === n, plano.piezas, { timeout: 20000 });
   await esperar(400);
   if (await page.locator('[data-prueba="modal-planos"]').isVisible()) await page.click('[data-accion="cerrar-planos"]').catch(() => {});
-  // F9: «Elegir lo unido» y «Guardar» de la barra contextual (antes Mover · Todo · Guardar como ensamble).
+  // F9: «Elegir lo unido»; F10 (cierre de la tanda 6, D-94): la barra lleva «Guardar como pieza» y «Guardar como ensamble» está en «Más».
   await elegirTodo(page, t.tactil);
-  await tocar('[data-prueba="ctx-guardar"]');
+  await tocar('[data-prueba="ctx-mas"]');
+  await tocar('.bl-ctx-menu [data-prueba="ctx-guardar"]');
   await page.waitForSelector('.bl-ensamble-guardar:not([hidden])', { timeout: 5000 });
   await esperar(300);
   const contar = () => page.$$eval('.bl-ensamble-guardar [data-ens="quitar-punto"]', (b) => b.length);
