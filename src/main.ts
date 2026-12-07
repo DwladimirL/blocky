@@ -24,8 +24,12 @@ import type { GrafoVehiculo } from './contratos/vehiculo';
 import { crearSeguidorAvisos, crearSeguidorVuelo, tienePropulsor, type SeguidorVuelo } from './ui/hud-vuelo';
 import { Interfaz } from './ui/interfaz';
 import { CamaraTallerUI } from './ui/camara-taller';
-import { EVENTO_CERRAR_HOJA, EVENTO_PASO_MOVER, EVENTO_PESTANA_HOJA, type DatosBarra, type DetalleCerrarHoja, type DetallePasoMover, type DetallePestanaHoja } from './ui/barra-contextual';
-import { asaPorId, MOTIVO_LLEGA_EN_F10, piezasDe, seleccionDeLista, type IdAccionF10, type IdAccionSeleccion } from './contratos/seleccion';
+import { EVENTO_CERRAR_HOJA, EVENTO_GUARDAR_COMO_PIEZA, EVENTO_PASO_MOVER, type DetalleGuardarComoPieza, EVENTO_PESTANA_HOJA, type DatosBarra, type DetalleCerrarHoja, type DetallePasoMover, type DetallePestanaHoja } from './ui/barra-contextual';
+import { asaPorId, MOTIVO_LLEGA_EN_F10, piezasDe, seleccionDeLista, seleccionPorCaja, type CajaSeleccion, type IdAccionF10, type IdAccionSeleccion } from './contratos/seleccion';
+import { pegarGrupo, type DestinoPegar, type GrupoCopiado, type ResultadoPegar } from './editor/copiar';
+import { consultaSuperficie } from './editor/encaje-superficie';
+import { SeleccionEnPantalla, siluetaTocaRect, type RectPantalla } from './ui/caja-seleccion';
+import type { PiezaColocada } from './contratos/vehiculo';
 import { aplicarEspejo, cruzaPlanoCentral, duplicarVolteado } from './editor/simetria';
 import { EditorTecnico } from './editor/modo-tecnico';
 import { PanelTecnico } from './ui/modo-tecnico';
@@ -38,7 +42,7 @@ import { ID_EJEMPLO_MOTOR_BANCO, motorEnBanco, recortarMecanicaDeGrafo } from '.
 import { ID_EJEMPLO_MOTOR, primerMotor } from './contratos/ejemplos/motor-armado';
 import { ModeloVehiculo } from './vehiculo/modelo';
 import { bielaManivela, ID_EJEMPLO_BIELA, ID_EJEMPLO_RELOJ, primerReloj } from './editor/ejemplos-mecanismos';
-import { puntosEnVehiculo } from './vehiculo/geometria';
+import { cajaOrientada, puntosEnVehiculo } from './vehiculo/geometria';
 import { leerGrafo } from './vehiculo/serializacion';
 import { AlmacenEnsambles } from './ensambles';
 import { BibliotecaEnsambles, pestanasPlanos } from './ui/biblioteca-ensambles';
@@ -265,7 +269,7 @@ async function arrancar(): Promise<void> {
     entrada.fijarHaySeleccion((hay || taller.hayCandidataEnSuperficie) && !prueba && !modoViaAbierto());
     alPintarSeleccion();
     camaraUI.fijarHaySeleccion(hay);
-    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM } : null);
+    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM, todo: taller.sel.esTodo } : null);
     firmaAncla = '';
   }
   taller.sel.escuchar(pintarSeleccion);
@@ -315,7 +319,7 @@ async function arrancar(): Promise<void> {
   taller.sel.escuchar(() => panelTecnico.actualizar());
   modelo.alCambiar(() => panelTecnico.actualizar());
   // Lo que las acciones de F10 necesitan del taller (`ContextoAcciones.f10`) y quién las hace. Elegir todo, por caja y guardar como pieza llegan en la tanda 6.
-  const listasF10: IdAccionF10[] = ['espejo', 'duplicarVolteado', 'modoTecnico'];
+  const listasF10: IdAccionF10[] = ['espejo', 'duplicarVolteado', 'modoTecnico', 'elegirTodo', 'elegirCaja', 'guardarComoPieza'];
   taller.sel.ponerOyentes({
     contextoF10: () => ({ listas: listasF10, espejo, modoTecnico: panelTecnico.encendido, cruzaX0: (u) => cruzaPlanoCentral(modelo.vista as GrafoVehiculo, def, u) }),
     accionF10: (id, uids) => {
@@ -334,11 +338,153 @@ async function arrancar(): Promise<void> {
         case 'modoTecnico':
           panelTecnico.alternar();
           return { ok: true };
+        // BL-T10-SELECCION: «Por caja» arma la caja (el próximo arrastre la dibuja); «Guardar como pieza» solo avisa a «Mis piezas» con los uids.
+        case 'elegirCaja':
+          selPantalla.armarCaja(true);
+          return { ok: true, aviso: esTactil() ? 'Arrastra el dedo para dibujar la caja: entra lo que toca. Esc o ✕ lo deja.' : 'Arrastra para dibujar la caja: entra lo que toca. Esc lo deja.' };
+        case 'guardarComoPieza':
+          document.dispatchEvent(new CustomEvent<DetalleGuardarComoPieza>(EVENTO_GUARDAR_COMO_PIEZA, { detail: { piezas: [...uids] } }));
+          return { ok: true };
         default:
           return { ok: false, motivo: MOTIVO_LLEGA_EN_F10 };
       }
     },
   });
+  // — F10 (BL-T10-SELECCION, D-93): elegir todo, por caja, menú del vacío y pegar varias piezas sobre la superficie —
+  /** La silueta en pantalla de una pieza: las 8 esquinas de su caja orientada, proyectadas. */
+  const esquinasEnPantalla = (p: PiezaColocada): [number, number][] | null => {
+    const d = def(p.tipo);
+    if (!d) return null;
+    const c = cajaOrientada(d, p);
+    const r: [number, number][] = [];
+    for (let i = 0; i < 8; i++) {
+      const v = c.centro.clone();
+      for (let k = 0; k < 3; k++) v.addScaledVector(c.ejes[k]!, (i >> k) & 1 ? c.mitad[k]! : -c.mitad[k]!);
+      const q = escena.aPantalla(v);
+      r.push([q.x, q.y]);
+    }
+    return r;
+  };
+  /**
+   * «Lo que toca» la caja (`Seleccion.md` S12): la pieza entra si su silueta (la envolvente de su caja proyectada, no el rectángulo que la encierra) se cruza
+   * con el rectángulo. Al contrato se le pasa el rectángulo de la pieza solo si se cruzan (si no, null).
+   */
+  const cajaEnPantalla = (r: RectPantalla): CajaSeleccion => ({
+    marco: 'pantalla',
+    desde: r.desde,
+    hasta: r.hasta,
+    proyectar: (v) => {
+      const q = escena.aPantalla(v);
+      return [q.x, q.y];
+    },
+    rectangulo: (p) => {
+      const e = esquinasEnPantalla(p);
+      if (!e || !siluetaTocaRect(e, r)) return null;
+      const xs = e.map((q) => q[0]);
+      const ys = e.map((q) => q[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    },
+  });
+  const superficieBajo = consultaSuperficie((x, y) => escena.rayoPantalla(x, y), () => modelo.grafo, def);
+  let pegandoGrupo: GrupoCopiado | null = null;
+  let previaPegada: ResultadoPegar | null = null;
+  /** Dónde se pega: la cara bajo el puntero o, al aire, el suelo del taller. */
+  const destinoEn = (x: number, y: number): DestinoPegar | null => {
+    const sup = superficieBajo(x, y);
+    if (sup) return { pieza: sup.pieza, punto: sup.punto, normal: sup.normal };
+    const suelo = escena.raycastSuelo(x, y);
+    return suelo ? { pieza: null, punto: [suelo.x, 0, suelo.z], normal: [0, 1, 0] } : null;
+  };
+  const terminarPegar = () => {
+    pegandoGrupo = null;
+    previaPegada = null;
+    taller.previaExterna(null);
+  };
+  const selPantalla = new SeleccionEnPantalla(raiz, lienzo, {
+    activo: () => !prueba && !modoViaAbierto() && !taller.hayHojaAbierta,
+    bajo: (x, y) => ({ pieza: escena.raycastPiezas(x, y) !== null, asa: escena.asaBajo(x, y) !== null }),
+    contar: (r) => piezasDe(seleccionPorCaja(cajaEnPantalla(r), modelo.grafo)).length,
+    elegirCaja: (r, sumar) => {
+      const res = taller.sel.elegirPorCaja(cajaEnPantalla(r), sumar);
+      if (res.ok && res.aviso) ui.aviso(res.aviso);
+    },
+    menu: (fila) => {
+      if (fila === 'elegirTodo') void taller.aplicarAccion('elegirTodo');
+      else if (fila === 'elegirCaja') selPantalla.armarCaja(true), ui.aviso(esTactil() ? 'Arrastra el dedo para dibujar la caja: entra lo que toca.' : 'Arrastra para dibujar la caja: entra lo que toca.');
+      else pegarAhora();
+    },
+    estadoMenu: () => {
+      const g = taller.sel.portapapelesGrupo;
+      const una = taller.sel.portapapeles;
+      return { copia: g ? `${g.piezas.length} piezas` : (una?.nombre ?? null), hayPiezas: modelo.grafo.piezas.length > 0 };
+    },
+    bloquearCamara: (si) => void (escena.orbita.enabled = !si),
+    previaPegar: (x, y) => {
+      if (!pegandoGrupo) return;
+      const d = destinoEn(x, y);
+      if (!d) return;
+      previaPegada = pegarGrupo(modelo.grafo, def, pegandoGrupo, d);
+      const r = previaPegada;
+      taller.previaExterna({ grafo: r.grafo, piezas: r.piezas, valida: r.ok, titulo: `Pegar · ${pegandoGrupo.piezas.length} piezas · toca dónde van`, ...(r.motivo ? { motivo: r.motivo } : {}) });
+    },
+    colocarPegar: (x, y) => colocarPegada(x, y),
+    cancelarPegar: () => terminarPegar(),
+  });
+  /** Pone lo que se está pegando: en (x, y) o, sin punto (Intro), donde está el fantasma. Un solo paso de deshacer. */
+  function colocarPegada(x: number | null, y: number | null): void {
+      if (!pegandoGrupo) return;
+      if (x !== null && y !== null) {
+        const d = destinoEn(x, y);
+        previaPegada = d ? pegarGrupo(modelo.grafo, def, pegandoGrupo, d) : null;
+      }
+      const r = previaPegada;
+      if (!r) return ui.aviso('Toca una pieza o el suelo del taller para pegar ahí.', 'mal');
+      if (!r.ok) return ui.aviso(r.motivo ?? 'No cabe aquí.', 'mal');
+      selPantalla.ponerPegando(false);
+      terminarPegar();
+      modelo.aplicarCambio(r.grafo);
+      if (modelo.ultimoRechazo) return ui.aviso(modelo.ultimoRechazo, 'mal');
+      taller.sel.elegir(seleccionDeLista(modelo.grafo, r.piezas));
+      ui.aviso(r.avisos[0] ?? `Pegadas ${r.piezas.length} piezas. Deshacer las quita.`);
+  }
+  selPantalla.conectar(window);
+  taller.sel.ponerOyentes({
+    pegarGrupo: (copia) => {
+      pegandoGrupo = copia;
+      selPantalla.ponerPegando(true);
+    },
+  });
+  /** Ctrl + V, «Pegar» de la barra o del menú del vacío: una pieza como siempre (candidata), varias con el fantasma del grupo. */
+  function pegarAhora(): void {
+    if (taller.sel.portapapelesGrupo) {
+      const r = taller.sel.pegarCopia();
+      ui.aviso(r.ok ? (r.aviso ?? '') : r.motivo, r.ok ? 'info' : 'mal');
+    } else taller.pegar();
+  }
+  /**
+   * Lo de la selección amplia que llega por la entrada (acciones abstractas): Ctrl + A, B, la tecla Menú; Ctrl + C con varias piezas y Ctrl + V con varias
+   * copiadas; Intro y Esc mientras se pega o con la caja armada. Devuelve las acciones sin lo que ya se usó, para el taller.
+   */
+  function procesarSeleccionAmplia(a: ReturnType<typeof entrada.leer>): ReturnType<typeof entrada.leer> {
+    const p = { ...a.pulsados };
+    if (selPantalla.pegandoAhora) {
+      if (p.colocar) (colocarPegada(null, null), (p.colocar = false));
+      if (p.subirNivel) (selPantalla.cancelarTodo(), (p.subirNivel = false), ui.aviso('Pegar cancelado: nada cambió.'));
+    } else if (p.subirNivel && selPantalla.cajaArmada) {
+      selPantalla.armarCaja(false);
+      p.subirNivel = false;
+    }
+    if (p.elegirTodo) (void taller.aplicarAccion('elegirTodo'), (p.elegirTodo = false));
+    if (p.elegirCaja) (void taller.aplicarAccion('elegirCaja'), (p.elegirCaja = false));
+    if (p.menuVacio) (selPantalla.abrirMenu(null, null, 'teclado'), (p.menuVacio = false));
+    if (p.copiar && taller.sel.piezas.length > 1) {
+      const r = taller.sel.aplicarAccion('copiar');
+      ui.aviso(r.ok ? (r.aviso ?? '') : r.motivo, r.ok ? 'info' : 'mal');
+      p.copiar = false;
+    }
+    if (p.pegar && taller.sel.portapapelesGrupo) (pegarAhora(), (p.pegar = false));
+    return { ...a, pulsados: p };
+  }
   /** Cada cuadro del taller: el gizmo que pide el editor y, si se movió (cámara o arrastre), la barra junto a él. */
   function cuadroGizmo(): void {
     const enTaller = !prueba && !modoViaAbierto();
@@ -774,7 +920,7 @@ async function arrancar(): Promise<void> {
       }
       capas?.procesar(a);
       if (prueba) prueba.fijarAcciones(a);
-      else taller.procesar(a, dt);
+      else taller.procesar(procesarSeleccionAmplia(a), dt);
     },
     alPaso: (dt) => prueba?.avanzar(dt),
     alDibujar: (alfa, dt) => {

@@ -113,6 +113,9 @@ for (const t of TECLAS_VIA.modoVia) {
 
 // F10 (BL-T10-TECNICO, `TECLAS_F10`): M es el espejo en vivo en el taller (en la prueba sigue siendo «modo siguiente» de la lógica).
 TALLER.KeyM = { boton: 'espejo' };
+// F10 (BL-T10-SELECCION, `TECLAS_F10`): B arma «Por caja» (el próximo arrastre dibuja la caja); la tecla Menú abre el menú del vacío (también Mayús + F10).
+for (const t of TECLAS_F10.elegirCaja) TALLER[t] = { boton: 'elegirCaja' };
+TALLER.ContextMenu = { boton: 'menuVacio' };
 // F10 (cierre de la tanda 5, `TECLAS_F10.sinGrilla`): Alt mantenido al colocar vuelve a la grilla mientras se mantiene (BL-P8). El nombre `sinGrilla`
 // del contrato dice lo contrario: se conserva, pero significa «grilla mientras se mantiene» (anotado para el mapa).
 for (const t of TECLAS_F10.sinGrilla) TALLER[t] = { boton: 'sinGrilla' };
@@ -231,6 +234,12 @@ export class EstadoEntrada {
         this.fuente = 'teclado';
         return true;
       }
+    }
+    // F10 (`TECLAS_F10.menuVacio`): Mayús + F10 abre el menú del vacío, como la tecla Menú.
+    if (bajando && mod.shift && !mod.ctrl && codigo === 'F10' && this.perfil.modo === 'taller' && !this.modoVia) {
+      this.botonesUnaVez.add('menuVacio');
+      this.fuente = 'teclado';
+      return true;
     }
     const tabla = this.perfil.modo === 'manejo' ? MANEJO : this.modoVia ? VIA : TALLER;
     const m = tabla[codigo];
