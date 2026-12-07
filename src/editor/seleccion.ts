@@ -17,7 +17,7 @@ import { grafoSin } from './candidata';
 import { copiarGrupo, copiarPieza, textoCopia, textoCopiaGrupo, type GrupoCopiado, type PiezaCopiada } from './copiar';
 import type { ModoVecinas } from './esculpir';
 import { quitarPunto, sumarPunto, aristasConCentro, esculpidoActual } from './esculpir';
-import { duplicarGrupo, escalarGrupo, FACTORES_ESCALA, grupoDe, unionesPorContacto } from './grupo';
+import { conUnionesDeContacto, duplicarGrupo, escalarGrupo, FACTORES_ESCALA, grupoDe, unionesPorContacto } from './grupo';
 import { HerramientaUnir } from './herramienta-unir';
 import { NOMBRE_UNION } from './unir';
 
@@ -126,7 +126,8 @@ export function seTocan(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): b
   if (pa.soldadura && pa.soldadura === pb.soldadura) return true;
   if (grafo.uniones.some((u) => u.tipo === 'fija' && ((u.a.pieza === a && u.b.pieza === b) || (u.a.pieza === b && u.b.pieza === a)))) return true;
   const solo = { ...grafo, piezas: [pa, pb], uniones: [] };
-  return unionesPorContacto(solo, def, new Set([a])).length > 0;
+  // BL-VR-6: en los dos sentidos (la prueba de los puntos del catálogo mira desde la pieza del grupo: una cara esculpida torcida solo se ve desde un lado).
+  return unionesPorContacto(solo, def, new Set([a])).length > 0 || unionesPorContacto(solo, def, new Set([b])).length > 0;
 }
 
 /**
@@ -386,7 +387,19 @@ export class EditorSeleccion {
   /** Las acciones de la barra contextual y de su menú «Más» para lo elegido (con las de F10 si el taller da su contexto). */
   acciones(): AccionSeleccion[] {
     const c = this.contexto();
-    return ordenarAccionesF10(accionesTallerPara(this.s, this.grafo, this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined });
+    return ordenarAccionesF10(accionesTallerPara(this.s, this.grafoParaSoldar(), this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined });
+  }
+
+  private memoSoldar: { grafo: GrafoVehiculo; clave: string; r: GrafoVehiculo } | null = null;
+  /** BL-VR-6: el grafo con las uniones de contacto que faltan entre lo elegido, para que Soldar se ofrezca (y su motivo) como lo hará `soldar()`. */
+  private grafoParaSoldar(): GrafoVehiculo {
+    const g = this.grafo;
+    if (this.s.tipo !== 'varias' && this.s.tipo !== 'grupo') return g;
+    const clave = JSON.stringify(this.s);
+    if (this.memoSoldar && this.memoSoldar.grafo === g && this.memoSoldar.clave === clave) return this.memoSoldar.r;
+    const r = conUnionesDeContacto(g, this.def, this.piezas);
+    this.memoSoldar = { grafo: g, clave, r };
+    return r;
   }
 
   /** F10: lo que se ofrece sin nada elegido (Espejo; Elegir todo y Por caja llegan en la tanda 6). */
@@ -507,7 +520,8 @@ export class EditorSeleccion {
 
   /** Soldar: la autoridad es `soldar()` de `src/vehiculo/soldadura.ts`; lo elegido pasa a ser el grupo soldado. */
   soldar(): ResultadoAccion {
-    const r = soldar(this.modelo.grafo, this.def, this.piezas);
+    // BL-VR-6: las que se tocan y nunca quedaron unidas se unen antes (Soldar no pide una unión que no se ve).
+    const r = soldar(conUnionesDeContacto(this.modelo.grafo, this.def, this.piezas), this.def, this.piezas);
     if (!r.ok) return no(`No se puede soldar: ${r.motivo}.`);
     this.modelo.aplicarCambio(r.grafo);
     this.elegir(seleccionDePiezas(r.piezas));
