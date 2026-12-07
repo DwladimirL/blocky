@@ -1,0 +1,34 @@
+/* Nodo `interfaz-informacion`, parte de `ensambles` (F10, D-94): hoja «Guardar como pieza» (Seleccion.md v3 S17–S18) y lo de «Mis piezas» en la paleta
+   (BibliotecaEnsambles.md v3). Solo tokens de src/estilo/tokens.css; ningún token nuevo. */
+
+/* — Hoja — */
+.bl-guardar__silueta { flex: none; width: 64px; height: 48px; border-radius: var(--radius-s); background: var(--surface-sunken); border: 1px solid var(--accent-edge); object-fit: cover; display: grid; place-items: center; color: var(--ink-muted); }
+.bl-guardar .bl-ens__campo input.is-mal { border-color: var(--worse); border-width: 2px; }
+.bl-guardar .bl-forma__botones { flex-wrap: wrap; }
+.bl-guardar [hidden] { display: none !important; }
+
+/* — «Mis piezas» en la paleta: silueta, etiqueta «Mía» / «Ensamble» y «Nueva» — */
+/* `.bl-herramienta span` (estilos.css) es para el ícono de una pieza base (18 px, 20 px de ancho): aquí los textos vuelven a su tamaño. */
+.bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos, .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos span { width: auto; font-size: inherit; text-align: inherit; }
+.bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos .bl-ens-etiqueta { font-size: 11px; }
+.bl-ens-pieza { position: relative; }
+.bl-ens-pieza--mia { background: var(--surface-sunken); border-color: var(--accent-edge); }
+.bl-ens-pieza__datos { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; text-align: left; }
+.bl-ens-pieza__datos .bl-ens-pieza__nombre { white-space: nowrap; }
+.bl-ens-pieza__linea { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-1); }
+.bl-ens-pieza__linea small { margin-left: 0; font-size: 11px; color: var(--ink-muted); font-family: var(--font-data); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bl-ens-etiqueta { flex: none; font-size: 11px; line-height: 16px; font-weight: 600; padding: 0 var(--space-1); border-radius: var(--radius-pill); white-space: nowrap; }
+.bl-ens-etiqueta--pieza { background: var(--hud-bg); color: var(--hud-ink); }
+.bl-ens-etiqueta--ensamble { border: 1px solid var(--line-strong); color: var(--ink); }
+.bl-ens-etiqueta--nueva { background: var(--accent); color: var(--on-accent); }
+.bl-ens-pieza--nueva { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Donde la paleta es una tira (iPad vertical, teléfono, compacto) la tarjeta es una columna de 62 px de alto: la etiqueta va en la esquina, sobre la silueta. */
+body[data-clase="M"] .bl-ens-lista { flex-direction: row; }
+body[data-clase="M"] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos, body[data-clase="CV"] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos, body[data-clase="CH"] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos { align-items: center; text-align: center; width: 100%; }
+body[data-clase="M"] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos .bl-ens-etiqueta,
+body[data-clase="CV"] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos .bl-ens-etiqueta,
+body[data-clase="CH"] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos .bl-ens-etiqueta,
+body[data-compacto] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos .bl-ens-etiqueta { position: absolute; top: 1px; right: 1px; font-size: 9px; line-height: 12px; padding: 0 3px; }
+body[data-compacto] .bl-ens-pieza__datos { align-items: center; text-align: center; width: 100%; }
+body[data-compacto] .bl-ens-pieza__linea { justify-content: center; }
+body[data-compacto] .bl-ens-pieza__linea small { font-size: 10px; white-space: normal; }

@@ -6,10 +6,13 @@ import { Quaternion, Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { BuscarDefinicion, DondeMontar, EnsambleGuardado, MontarEnsamble, PuntoMontaje } from '../contratos/ensambles';
 import { normalizarNombre } from '../contratos/nombres';
+import type { SuperficieBajoPuntero } from '../contratos/seleccion';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import { PUNTO_LIBRE } from '../contratos/vehiculo';
 import { chocaConAlguna, orientarEnPunto, tipoUnionPara } from '../editor/candidata';
+import { puntoFijoCercano } from '../editor/encaje-superficie';
 import { unionesPorContacto } from '../editor/grupo';
-import { cajaOrientada, cuaternionDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import { cajaOrientada, cuaternionDe, esculpidaDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 import { sumarLogica } from './logica';
 
@@ -175,6 +178,70 @@ export function calcularMontaje(destino: GrafoVehiculo, def: BuscarDefinicion, e
   // Lo demás que quede apoyado cara con cara también se une fijo (como un grupo movido).
   g.uniones.push(...unionesPorContacto(g, def, nuevas));
   return { ok: true, fantasma: g, piezas, encajan: puntosQueEncajan(g, ensamble, mapa, def), faltantes, avisos };
+}
+
+/**
+ * F10 (D-94, `encaje-superficie` D-90): el montaje de una pieza de «Mis piezas» (o un ensamble) sobre la superficie tocada `sup`, como cualquier pieza.
+ * Cerca de un punto fijo libre de una cara de fábrica (`IMAN_PUNTO_FIJO_M`) usa ese punto (`calcularMontaje`, giros de 15° en los ejes de la pieza);
+ * si no, el punto de montaje `montaje` del ensamble mira de frente a la cara, se apoya en el punto tocado y se une fijo en un punto libre (`PUNTO_LIBRE`, con `ancla`).
+ * `giroGrados` gira la copia sobre la normal de la cara. Pura: no toca el modelo. Si no encaja, devuelve el fantasma con su motivo, como `calcularMontaje`.
+ */
+export function calcularMontajeEnSuperficie(destino: GrafoVehiculo, def: BuscarDefinicion, ensamble: EnsambleGuardado, sup: SuperficieBajoPuntero, montaje = 0, giroGrados = 0): CalculoMontaje {
+  const mal = (motivo: string, fantasma: GrafoVehiculo | null = null, piezas: Uid[] = [], faltantes: Uid[] = []): CalculoMontaje => ({ ok: false, fantasma, piezas, motivo, encajan: [], faltantes, avisos: [] });
+  const objetivo = destino.piezas.find((x) => x.uid === sup.pieza);
+  const dObj = objetivo && def(objetivo.tipo);
+  if (!objetivo || !dObj) return mal('elige una pieza de esta creación para ponerla encima');
+  const esculpida = !!esculpidaDe(dObj, objetivo);
+  // El imán de los puntos fijos (como `encajar`): en una cara de fábrica, cerca de un punto libre, va a ese punto.
+  const fijo = esculpida ? null : puntoFijoCercano(destino, def, sup);
+  if (fijo) {
+    const indice = dObj.puntosUnion.findIndex((p) => p.id === fijo.id);
+    if (indice >= 0) {
+      const r = calcularMontaje(destino, def, ensamble, { pieza: sup.pieza, punto: indice, montaje }, giroGrados);
+      if (r.ok) return r;
+    }
+  }
+  if (dObj.categoria === 'rueda' || dObj.categoria === 'rueda-tren') return mal('no se apoya sobre una rueda: elige otra cara');
+  const m = ensamble.montaje[montaje];
+  if (!m) return mal('ese punto de montaje no está en el ensamble');
+  const pe = ensamble.contenido.grafo.piezas.find((x) => x.uid === m.pieza);
+  const de = pe && def(pe.tipo);
+  if (!pe) return mal('el punto de montaje nombra una pieza que no está en el ensamble');
+  if (!de) return mal(`la pieza del punto de montaje («${pe.tipo}») ya no existe en el juego: elige otro punto de montaje`);
+  const idMio = de.puntosUnion[m.punto]?.id;
+  const mio = idMio ? puntosEnVehiculo(de, pe).find((x) => x.id === idMio) : undefined;
+  if (!mio) return mal('ese punto de montaje ya no existe en su pieza');
+  const tipo = tipoUnionPara(de.categoria);
+  if (tipo !== 'fija') return mal('ese punto de montaje es de una rueda: llévalo a un punto amarillo (libre)');
+
+  const n = new Vector3(...sup.normal).normalize();
+  const nMio = mio.normal.clone().normalize();
+  const q = new Quaternion().setFromAxisAngle(n, (giroGrados * Math.PI) / 180).multiply(new Quaternion().setFromUnitVectors(nMio, n.clone().negate()));
+  const ancla = new Vector3(...sup.punto);
+  const t = ancla.clone().sub(mio.posicion.clone().applyQuaternion(q));
+  const { g, mapa, avisos, faltantes } = copiarEn(destino, ensamble, q, t, (x) => def(x) !== undefined);
+  const nuevas = new Set(mapa.values());
+  const piezas = [...nuevas];
+  // La pieza tocada no cuenta para el choque si está esculpida: su caja no es su forma y la copia se apoya en su cara real (como `candidataEnSuperficie`).
+  const ignorar = new Set<Uid>(esculpida ? [...nuevas, sup.pieza] : nuevas);
+  for (const uid of piezas) {
+    const p = g.piezas.find((x) => x.uid === uid)!;
+    if (!def(p.tipo)) continue;
+    if (chocaConAlguna(g, def, p, ignorar)) {
+      const otra = g.piezas.find((x) => !ignorar.has(x.uid) && def(x.tipo) && chocaConAlguna({ ...g, piezas: [x] }, def, p));
+      return mal(`no cabe aquí: chocaría con ${otra ? `«${otra.nombre ?? def(otra.tipo)!.nombre}»` : 'otra pieza'}. Llévala por la cara o gírala`, g, piezas, faltantes);
+    }
+  }
+  const principal: Union = {
+    uid: nuevoUid(g, 'u'),
+    tipo: 'fija',
+    a: { pieza: sup.pieza, punto: PUNTO_LIBRE, normal: v3(n).map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3 },
+    b: { pieza: mapa.get(m.pieza)!, punto: mio.id },
+    ancla: v3(ancla).map(redondear) as Vec3,
+  };
+  g.uniones.push(principal);
+  g.uniones.push(...unionesPorContacto(g, def, nuevas));
+  return { ok: true, fantasma: g, piezas, encajan: [montaje], faltantes, avisos };
 }
 
 /** Monta una copia del ensamble en `destino`, unida por `donde`. Cumple `MontarEnsamble` (`giroGrados` es opcional y extra: −15°/+15° de la hoja). */
