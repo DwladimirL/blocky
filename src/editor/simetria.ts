@@ -22,7 +22,7 @@ import { espejarVec3, nombrePieza, poseEspejada, problemasGemelas, PUNTO_LIBRE }
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaOrientada, cajasOrientadasSolapan, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
-import { tipoUnionPara } from './candidata';
+import { cajaParaChoque, tipoUnionPara } from './candidata';
 import { esculpidoActual } from './esculpir';
 import { grupoDe } from './grupo';
 
@@ -118,11 +118,12 @@ export function ejeReflejado(tipo: Union['tipo'], e: Vec3): Vec3 {
 function conQuienChoca(grafo: GrafoVehiculo, def: BuscarDef, p: PiezaColocada, ignorar: ReadonlySet<Uid>): Uid | null {
   const d = def(p.tipo);
   if (!d) return null;
-  const caja = cajaOrientada(d, p);
+  // La caja justa de los puntos de una esculpida, no la envolvente centrada (que crece hacia el plano y chocaba con la gemela).
+  const caja = cajaParaChoque(d, p);
   for (const o of grafo.piezas) {
     if (o.uid === p.uid || ignorar.has(o.uid)) continue;
     const od = def(o.tipo);
-    if (od && cajasOrientadasSolapan(caja, cajaOrientada(od, o))) return o.uid;
+    if (od && cajasOrientadasSolapan(caja, cajaParaChoque(od, o))) return o.uid;
   }
   return null;
 }

@@ -2216,6 +2216,14 @@ export class Taller {
   }
 
   private alBajarControl(e: PointerEvent): void {
+    // BL-T10-CIERRE (tarea H, Wlady 1a): con Modelar abierto en «Forma», agarrar una esquina de la pieza elegida pasa a «Puntos» y la arrastra en el mismo
+    // gesto (antes el toque soltaba la pieza y hacía falta tocar la pestaña «Puntos»: un paso más).
+    if (this.activo && e.target === this.escena.lienzo && !this.arrastre && this.herramienta?.tipo === 'forma') {
+      const pe = this.piezaParaEsculpir();
+      const radio = e.pointerType === 'mouse' ? 16 : 30;
+      if (pe && motivoNoEsculpible(this.modelo.vista as GrafoVehiculo, this.def, pe.p.uid) === null && this.controlCerca(e.clientX, e.clientY, radio)?.tipo === 'punto')
+        this.elegirPestana('puntos');
+    }
     if (!this.activo || e.target !== this.escena.lienzo || !this.estaEsculpiendo() || this.arrastre) return;
     this.ultimoTipoPuntero = e.pointerType;
     if (this.modoLinea) {
