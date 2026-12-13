@@ -14,6 +14,7 @@ import { chocaConAlguna, tipoUnionPara } from './candidata';
 import type { EjeGiro } from './giro';
 import type { MallaPieza } from './encaje-superficie';
 import { caraBajoPunto, contactoEntreMallas, CONTACTO_LIBRE_M, mallaDePieza } from './encaje-superficie';
+import { contactoCercano } from './contacto-mallas';
 
 export interface ResultadoGrupo {
   ok: boolean;
@@ -159,6 +160,11 @@ export function conUnionesDeContacto(grafo: GrafoVehiculo, def: BuscarDef, uids:
       const uniones = g.uniones.filter((u) => set.has(u.a.pieza) || set.has(u.b.pieza) || u.a.pieza === a || u.b.pieza === a || u.a.pieza === b || u.b.pieza === b);
       let nuevas = unionesPorContacto({ ...g, piezas, uniones }, def, new Set([a]));
       if (!nuevas.length) nuevas = unionesPorContacto({ ...g, piezas, uniones }, def, new Set([b]));
+      if (!nuevas.length) {
+        // BL-VR-6b: se tocan por una arista, una punta, cruzadas o una dentro de la otra (lo que la persona eligió para soldar).
+        const u = unionPorCercania({ ...g, piezas, uniones }, def, a, b);
+        if (u) nuevas = [u];
+      }
       for (const u of nuevas) {
         u.uid = nuevoUid(g, 'u');
         g.uniones.push(u);
@@ -167,6 +173,33 @@ export function conUnionesDeContacto(grafo: GrafoVehiculo, def: BuscarDef, uids:
     }
   }
   return cambio ? g : grafo;
+}
+
+/**
+ * BL-VR-6b: la unión fija entre dos piezas que se tocan sin apoyarse cara con cara (`contactoCercano`: arista, punta, caras que se cruzan o una metida en
+ * la otra, a `DISTANCIA_TOCAN_M` o menos). Va en el punto de contacto: punto libre en `b`; en `a`, su punto fijo libre más cercano si está a 5 cm o menos,
+ * si no también un punto libre. null si no se tocan o alguna no se une fija (una rueda, un actuador). Pura.
+ */
+export function unionPorCercania(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): Union | null {
+  const pa = grafo.piezas.find((p) => p.uid === a);
+  const pb = grafo.piezas.find((p) => p.uid === b);
+  const da = pa && def(pa.tipo);
+  const db = pb && def(pb.tipo);
+  if (!pa || !pb || !da || !db || tipoUnionPara(da.categoria) !== 'fija' || tipoUnionPara(db.categoria) !== 'fija') return null;
+  const c = contactoCercano(mallaDePieza(da, pa), mallaDePieza(db, pb));
+  if (!c) return null;
+  const usados = new Set(grafo.uniones.flatMap((u) => [`${u.a.pieza}|${u.a.punto}`, `${u.b.pieza}|${u.b.punto}`]));
+  const mio = puntosEnVehiculo(da, pa)
+    .filter((x) => x.tipos.includes('fija') && !usados.has(`${a}|${x.id}`) && x.posicion.distanceTo(c.centro) <= 0.05)
+    .sort((x, y) => x.posicion.distanceTo(c.centro) - y.posicion.distanceTo(c.centro))[0];
+  const n = (v: Vector3) => v3(v.clone().normalize()).map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3;
+  return {
+    uid: nuevoUid(grafo, 'u'),
+    tipo: 'fija',
+    a: mio ? { pieza: a, punto: mio.id } : { pieza: a, punto: PUNTO_LIBRE, normal: n(c.normalA) },
+    b: { pieza: b, punto: PUNTO_LIBRE, normal: n(c.normalB) },
+    ancla: v3(c.centro).map(redondear) as Vec3,
+  };
 }
 
 /** ¿Están las cajas de dos piezas a `CONTACTO_LIBRE_M` o menos? Descarte rápido antes de comparar sus mallas. */

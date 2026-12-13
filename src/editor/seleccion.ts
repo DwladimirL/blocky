@@ -17,7 +17,7 @@ import { grafoSin } from './candidata';
 import { copiarGrupo, copiarPieza, textoCopia, textoCopiaGrupo, type GrupoCopiado, type PiezaCopiada } from './copiar';
 import type { ModoVecinas } from './esculpir';
 import { quitarPunto, sumarPunto, aristasConCentro, esculpidoActual } from './esculpir';
-import { conUnionesDeContacto, duplicarGrupo, escalarGrupo, FACTORES_ESCALA, grupoDe, unionesPorContacto } from './grupo';
+import { conUnionesDeContacto, unionPorCercania, duplicarGrupo, escalarGrupo, FACTORES_ESCALA, grupoDe, unionesPorContacto } from './grupo';
 import { HerramientaUnir } from './herramienta-unir';
 import { NOMBRE_UNION } from './unir';
 
@@ -120,6 +120,17 @@ export function mismaSeleccion(a: Seleccion, b: Seleccion): boolean {
  * (`unionesPorContacto`), que es lo que el contrato deja al editor (`ContextoAcciones.seTocan`).
  */
 export function seTocan(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): boolean {
+  // BL-VR-6b: una pieza soldada (un boceto extruido, unas fusionadas) se toca con la otra si cualquiera de sus partes la toca, como lo ve Soldar.
+  const ga = grupoDe(grafo, [a]);
+  const gb = grupoDe(grafo, [b]);
+  if (ga.length > 1 || gb.length > 1) {
+    if (ga.some((x) => gb.includes(x))) return true;
+    return ga.some((x) => gb.some((y) => seTocanSolas(grafo, def, x, y)));
+  }
+  return seTocanSolas(grafo, def, a, b);
+}
+
+function seTocanSolas(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): boolean {
   const pa = grafo.piezas.find((p) => p.uid === a);
   const pb = grafo.piezas.find((p) => p.uid === b);
   if (!pa || !pb) return false;
@@ -127,7 +138,9 @@ export function seTocan(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): b
   if (grafo.uniones.some((u) => u.tipo === 'fija' && ((u.a.pieza === a && u.b.pieza === b) || (u.a.pieza === b && u.b.pieza === a)))) return true;
   const solo = { ...grafo, piezas: [pa, pb], uniones: [] };
   // BL-VR-6: en los dos sentidos (la prueba de los puntos del catálogo mira desde la pieza del grupo: una cara esculpida torcida solo se ve desde un lado).
-  return unionesPorContacto(solo, def, new Set([a])).length > 0 || unionesPorContacto(solo, def, new Set([b])).length > 0;
+  if (unionesPorContacto(solo, def, new Set([a])).length > 0 || unionesPorContacto(solo, def, new Set([b])).length > 0) return true;
+  // BL-VR-6b: también por una arista, una punta, cruzadas o una dentro de la otra (lo mismo que acepta Soldar).
+  return unionPorCercania(solo, def, a, b) !== null;
 }
 
 /**
