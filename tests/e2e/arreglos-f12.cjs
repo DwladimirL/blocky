@@ -106,6 +106,75 @@ async function conF12(ctx, t) {
   await page.close();
 }
 
+/** BL-T12-ARREGLOS 1 (M1–M5): Modelar · Forma con fricción y rebote; la hoja «Material · Bloque» con teclado o con el dedo. */
+async function formaF12(ctx, t) {
+  console.log(`Forma con ?f12 · ${t.id}`);
+  const page = await abrir(ctx, '?f12&ejemplo=chasis-esculpido', `forma-${t.id}`);
+  const uids = await page.evaluate(() => window.__blocky.estado().grafo.piezas.map((p) => p.uid));
+  let uid = null;
+  for (const u of uids) {
+    const p = await page.evaluate((u) => {
+      const b = window.__blocky;
+      const c = b.enPantalla(u);
+      if (!c) return null;
+      for (let r = 0; r < 160; r += 4)
+        for (let a = 0; a < 6.28; a += 0.3) {
+          const x = c.x + r * Math.cos(a), y = c.y + r * Math.sin(a);
+          const h = b.escena.raycastPiezas(x, y);
+          if (h && h.pieza === u && !b.escena.asaBajo(x, y) && document.elementFromPoint(x, y)?.id === 'bl-lienzo') return { x, y };
+        }
+      return null;
+    }, u);
+    if (!p) continue;
+    if (t.tactil) await page.touchscreen.tap(p.x, p.y);
+    else await page.mouse.click(p.x, p.y);
+    await esperar(700);
+    if (!(await page.isVisible('[data-prueba="ctx-modelar"]'))) continue;
+    await pulsar(page, t, '[data-prueba="ctx-modelar"]');
+    if (await page.locator('[data-prueba="forma-material"][data-material-abrir] >> visible=true').count()) { uid = u; break; }
+    await page.keyboard.press('Escape');
+    await esperar(200);
+  }
+  if (!afirmar(!!uid, 'hay una pieza con material para elegir en Forma')) return page.close();
+  const fr = await page.locator('[data-cifra="friccion"] >> visible=true').first().innerText();
+  const rb = await page.locator('[data-cifra="rebote"] >> visible=true').first().innerText();
+  afirmar(/Fricción\s+0,\d\d/.test(fr) && /Sube con/.test(fr), `M1 Fricción con cifra y qué la mueve — «${fr.slice(0, 60)}»`);
+  afirmar(/Rebote\s+0,\d\d/.test(rb), `M1 Rebote con cifra — «${rb.slice(0, 40)}»`);
+  const nMas = await page.evaluate(() => {
+    const h = [...document.querySelectorAll('.bl-forma')].find((x) => !x.hidden);
+    return h ? h.querySelectorAll('[data-avanzado] button, [data-avanzado] input, [data-avanzado] select').length : -1;
+  });
+  afirmar(nMas === 3, `M3 «Más» trae 3 controles (densidad, restablecer, comparar) — ${nMas}`);
+  const antes = await page.evaluate((u) => window.__blocky.estado().grafo.piezas.find((p) => p.uid === u).material ?? null, uid);
+  if (t.tactil) {
+    await pulsar(page, t, '[data-prueba="forma-material"]');
+    afirmar(await page.isVisible('.bl-hoja[data-herr="material"]'), 'M2 la hoja «Material · Bloque» se abre con el dedo');
+    await pulsar(page, t, '[data-prueba="material-acero"]');
+    const pie = await page.locator('[data-prueba="material-usar"] >> visible=true').innerText();
+    afirmar(pie === 'Usar Acero', `M2 pie «${pie}»`);
+    await pulsar(page, t, '[data-prueba="material-usar"]');
+  } else {
+    await page.focus('[data-prueba="forma-material"]');
+    await page.keyboard.press('Enter');
+    await esperar(250);
+    afirmar(await page.evaluate(() => !!document.activeElement?.closest('[role=listbox]')), 'M5 Intro abre la lista con el foco en ella');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await esperar(150);
+    const marcada = await page.evaluate(() => document.querySelector('.bl-material[aria-selected="true"]')?.dataset.material);
+    afirmar(marcada === 'acero', `M5 ↓↓ desde Madera marca Acero — ${marcada}`);
+    await page.keyboard.press('Enter');
+  }
+  await esperar(400);
+  const despues = await page.evaluate((u) => window.__blocky.estado().grafo.piezas.find((p) => p.uid === u).material ?? null, uid);
+  afirmar(despues === 'acero' && despues !== antes, `usar Acero cambia el material de la pieza (${antes} → ${despues})`);
+  afirmar(!(await page.isVisible('.bl-hoja[data-herr="material"]')), 'tras usar, vuelve a Forma');
+  const fr2 = await page.locator('[data-cifra="friccion"] >> visible=true').first().innerText();
+  afirmar(/0,57/.test(fr2), `Forma dice la fricción del Acero — «${fr2.slice(0, 30)}»`);
+  await page.close();
+}
+
 async function sinF12(ctx) {
   console.log('Sin ?f12 · plano con Cinta');
   const page = await abrir(ctx, '?ejemplo=chasis-esculpido', 'sin-f12');
@@ -135,6 +204,7 @@ async function sinF12(ctx) {
     ]) {
       const ctx = await nav.newContext({ viewport: { width: t.w, height: t.h }, hasTouch: t.tactil, isMobile: false });
       await conF12(ctx, t);
+      await formaF12(ctx, t);
       await ctx.close();
     }
     const ctx = await nav.newContext({ viewport: { width: 1280, height: 800 } });

@@ -1,6 +1,9 @@
 // Arranque · interfaz-informacion: la interfaz HTML sobre el lienzo (paleta, hoja de stats, barra contextual, planos) y el diagnóstico en pantalla.
 import type { IdAccionSeleccion } from '../contratos/seleccion';
 import { Interfaz } from '../ui/interfaz';
+import { HojaAyudaTeclas } from '../ui/ayuda-teclas';
+import { EVENTO_LOGICA_ALTERNAR } from '../ui/logica/editor-logica';
+import { EVENTO_ALTERNAR_SILENCIO } from '../entrada/entrada';
 import type { Contexto } from './contexto';
 
 export function registrarInterfaz(ctx: Contexto): void {
@@ -35,5 +38,41 @@ export function registrarInterfaz(ctx: Contexto): void {
     pasoGiroSeleccion: (g: number) => ctx.taller.ponerPasoGiroGrupo(g),
     renombrar: (_pieza, nombre) => ctx.taller.renombrarElegida(nombre).ok,
     soltarSeleccion: () => void ctx.taller.sel.elegir({ tipo: 'nada' }),
+  });
+
+  registrarAtajos(ctx);
+}
+
+/**
+ * BL-MJ-5 (H5, H12 del inventario de F9): los atajos de Lógica, Planos y las herramientas, y la hoja «?» (tecla «?» y botón «?» de la barra de arriba).
+ * Llegan como acciones abstractas por `entrada.oirBoton`, después del cuadro. Probar (P) lo engancha `registrarPrueba`.
+ */
+function registrarAtajos(ctx: Contexto): void {
+  const { raiz, entrada, esTactil } = ctx;
+  const hoja = new HojaAyudaTeclas(raiz);
+  entrada.oirBoton('ayudaTeclas', () => hoja.alternar(entrada.modoAyuda));
+  // El botón «?» va en la barra de arriba, que se ve en el taller y en la prueba; con el dedo es la forma de abrir la hoja.
+  const barra = raiz.querySelector('.bl-barra');
+  if (barra) {
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'bl-boton bl-boton--ayuda';
+    boton.dataset.prueba = 'ayuda';
+    boton.title = 'Atajos de teclado de este modo (?)';
+    boton.setAttribute('aria-label', 'Atajos de teclado');
+    boton.textContent = '?';
+    boton.addEventListener('click', () => entrada.pulsarUnaVez('ayudaTeclas', esTactil() ? 'toque' : 'raton'));
+    barra.querySelector('.bl-separador')?.after(boton);
+  }
+  // Las teclas de abrir solo están en la tabla del taller (no en la prueba ni en la Vía): aquí no hace falta mirar el modo otra vez.
+  entrada.oirBoton('abrirLogica', () => document.dispatchEvent(new CustomEvent(EVENTO_LOGICA_ALTERNAR)));
+  entrada.oirBoton('abrirPlanos', () => void ctx.abrirPlanos().then(() => ctx.elegirPestanaPlanos('planos')));
+  entrada.oirBoton('herramientaModelar', () => void ctx.taller.aplicarAccion('modelar'));
+  entrada.oirBoton('herramientaConectar', () => void ctx.taller.aplicarAccion('conectar'));
+  entrada.oirBoton('herramientaAjustar', () => void ctx.taller.aplicarAccion('ajustar'));
+  // Pedido de BL-MJ-3: Mayús + M alterna el sonido. El audio oye el evento y lo marca como atendido; si nadie lo atendió, se dice en vez de no hacer nada.
+  entrada.oirBoton('silencio', () => {
+    const nadie = document.dispatchEvent(new CustomEvent(EVENTO_ALTERNAR_SILENCIO, { cancelable: true }));
+    if (nadie) ctx.ui.aviso('El sonido todavía no responde a Mayús + M: usa su botón en pantalla.');
   });
 }

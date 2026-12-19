@@ -4,9 +4,69 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { puntosEnVehiculo } from '../vehiculo/geometria';
 import type { Contexto } from './contexto';
 import type { ViaParaPruebas } from './via';
+import { CLAVE_RESCATE, textoRescate } from '../planos/autoguardado';
+import { crearPlano } from '../planos/almacen';
+import { instalarEnConsola, registro } from '../estabilidad/registro';
+import { instalarCaptura } from '../estabilidad/captura';
+import { banderasDeDireccion } from '../estabilidad/informe';
+import { crearVigia } from '../estabilidad/vigia';
+import { mostrarPlacaFallo, type PlacaFallo } from '../ui/fallo';
+import paquete from '../../package.json';
+
+/** Clave de `localStorage` donde queda el vehículo al fallar (copia síncrona: se escribe aunque la página no aguante mucho más). Vive en `autoguardado.ts` (BL-VR-10), que la lee al abrir. */
+export { CLAVE_RESCATE };
+/** Nombre del plano que se guarda en «Planos» al fallar (se sobrescribe cada vez). */
+export const NOMBRE_PLANO_RESCATE = 'Rescate (antes del fallo)';
+
+/**
+ * BL-MJ-7: si algo falla, el vehículo se guarda ANTES de avisar (copia en `localStorage` y plano «Rescate» en «Planos»)
+ * y sale la placa «Algo falló · Seguir · Recargar · Copiar informe». Devuelve el vigía para las pruebas.
+ */
+function registrarEstabilidad(ctx: Contexto) {
+  const { modelo, almacen, escena } = ctx;
+  instalarEnConsola();
+  let placa: PlacaFallo | null = null;
+  const vigia = crearVigia({
+    guardar: () => {
+      const grafo = modelo.grafo;
+      if (!grafo.piezas.length) return 'no había piezas que guardar';
+      let copia = true;
+      try {
+        // BL-VR-10: con la hora, para que al abrir se compare con lo autoguardado.
+        localStorage.setItem(CLAVE_RESCATE, textoRescate(grafo, new Date().toISOString()));
+      } catch (e) {
+        copia = false;
+        registro.anotar('warn', `[rescate] sin copia en localStorage: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (almacen) {
+        // IndexedDB es asíncrono: se lanza ya y, si la página sigue viva, queda en «Planos». La copia de localStorage ya está.
+        void almacen
+          .porNombre(NOMBRE_PLANO_RESCATE)
+          .then((previo) => almacen.guardar(crearPlano(grafo, NOMBRE_PLANO_RESCATE, null, previo?.id, previo?.creado)))
+          .catch((e: unknown) => registro.anotar('warn', `[rescate] no quedó en Planos: ${e instanceof Error ? e.message : String(e)}`));
+        return `tu vehículo (${grafo.piezas.length} piezas) quedó guardado: ábrelo en Planos → «${NOMBRE_PLANO_RESCATE}»`;
+      }
+      if (!copia) throw new Error('el navegador no deja guardar');
+      return `tu vehículo (${grafo.piezas.length} piezas) quedó guardado en este navegador`;
+    },
+    mostrar: (a, cerrar) => {
+      placa = mostrarPlacaFallo(a, cerrar);
+    },
+    avisarDibujoRecuperado: () => placa?.dibujoRecuperado(),
+    datos: () => ({
+      version: `${paquete.version} · ${import.meta.env.MODE}`,
+      navegador: navigator.userAgent,
+      pantalla: `${window.innerWidth} × ${window.innerHeight} @${window.devicePixelRatio || 1}`,
+      banderas: banderasDeDireccion(location.search),
+    }),
+  });
+  instalarCaptura({ ventana: window, lienzo: escena.renderer.domElement, alFallar: vigia.alFallar, alRecuperarDibujo: vigia.alRecuperarDibujo });
+  return vigia;
+}
 
 export function registrarDepuracion(ctx: Contexto, via: ViaParaPruebas): void {
   const { escena, entrada, modelo, def, medidor, taller, editorVia, modoVia, pantallaConvoy, editorTecnico, panelTecnico } = ctx;
+  const vigia = registrarEstabilidad(ctx);
   (window as unknown as Record<string, unknown>).__blocky = {
     /** El estado de entrada, para que las pruebas pulsen botones de grupo (`botonTactil('grupoN', true)`). */
     entrada,
@@ -57,6 +117,19 @@ export function registrarDepuracion(ctx: Contexto, via: ViaParaPruebas): void {
       /** Un toque en el suelo en ese punto del mundo (como un dedo: apunta o marca, sin colocar). */
       tocarSuelo: (p: [number, number, number]) => modoVia.tocar(p, true),
     },
+    /** BL-MJ-7: la placa «Algo falló». `probar` lanza un error sin atrapar a propósito (fuera de la pila actual) para verla. */
+    fallo: {
+      abierta: () => vigia.abierta,
+      veces: () => vigia.vecesMostrada,
+      rescate: () => localStorage.getItem(CLAVE_RESCATE),
+      probar: (mensaje = 'Fallo de prueba') => {
+        setTimeout(() => {
+          throw new Error(mensaje);
+        }, 0);
+      },
+    },
+    /** BL-VR-10 (pedido de BL-MJ-2): el autoguardado del taller, para que las e2e no esperen 2 s: `ranura()` lee lo guardado y `ya()` escribe ya. */
+    autoguardado: { ranura: ctx.autoguardado.leer, ya: ctx.autoguardado.ya, enPausa: ctx.autoguardado.enPausa },
     /** F7: las capas de análisis (encendidas, túnel, objetos en la escena, piezas pintadas, etiquetas y los datos que se dibujan). */
     capas: () => ctx.capas?.resumen() ?? null,
     /** F10 (cierre de la tanda 5): el modo técnico (hoja y editor), el espejo y el encaje, para las pruebas de punta a punta. */

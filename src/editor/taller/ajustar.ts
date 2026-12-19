@@ -7,6 +7,9 @@ import { estaSoldada, evaluarSoldadura, miembrosDe, resumenDe } from '../../vehi
 import type { EstadoPanel } from '../../ui/panel-forma';
 import type { EstadoPanelMotor, MaterialElegido } from '../../ui/panel-motor';
 import { material as materialDe } from '../../catalogo/materiales';
+
+/** F12 (`Materiales.md` «Con lo que toca»): el suelo de los terrenos de prueba (`src/mundo/escenarios.ts`: fricción 1, sin rebote). */
+const SUELO_DE_PRUEBA = { nombre: 'el suelo', friccion: 1, rebote: 0 } as const;
 import type { BarraMecanica, CambioConfig, CampoCilindro } from '../motor';
 import { BARRAS_MECANICA, cambiarMecanica, datosPorDentro, detonacionesDeGrafo, rangoDeBarra, tieneTanqueCableado } from '../motor';
 import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, rangoDeRueda, type CampoRueda } from '../rueda';
@@ -89,8 +92,13 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     if (estado.forma) {
       const e = this.piezaElegida();
       if (e?.d && puedeElegirMaterial(e.d)) {
-        const opciones = opcionesDeMaterial(e.d).filter((o) => o.permitido).map((o) => ({ id: o.id as string, nombre: o.nombre }));
-        estado.forma.material = { actual: e.p.material ?? e.d.material ?? opciones[0]?.id ?? '', opciones };
+        const opciones = opcionesDeMaterial(e.d).filter((o) => o.permitido).map((o) => {
+          const m = materialDe(o.id);
+          return this.materialConContacto
+            ? { id: o.id as string, nombre: o.nombre, densidadKgM3: o.densidadKgM3, friccion: m?.friccion ?? null, rebote: m?.rebote ?? null }
+            : { id: o.id as string, nombre: o.nombre };
+        });
+        estado.forma.material = { actual: e.p.material ?? e.d.material ?? opciones[0]?.id ?? '', opciones, ...(this.materialConContacto ? { contacto: { suelo: SUELO_DE_PRUEBA } } : {}) };
       }
     }
     this.panel.actualizar(estado);

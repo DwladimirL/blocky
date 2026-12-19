@@ -14,6 +14,7 @@ import { escapar, formatear, htmlCifra } from './cifras';
 import './forma.css';
 import { PASOS_LIBRE_M } from '../editor/libre';
 import type { PestanaConectar, PestanaModelar, PestanaModelarF11 } from '../contratos/seleccion';
+import { htmlBotonMaterial, htmlCifrasContacto, htmlConLoQueToca, htmlHojaMaterial, materialVecino, type MaterialForma } from './material-forma';
 import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja, instalarHoja, masAbierto, type HerramientaHoja } from './barra-contextual';
 
 export interface EstadoPanel {
@@ -35,7 +36,7 @@ export interface EstadoPanel {
     masaKg: number;
     volumenM3: number;
     /** F9: el material que se elige en Modelar · Forma (antes en Ajustar). Sin el dato, no sale (`tieneMaterial` del contrato). */
-    material?: { actual: string; opciones: { id: string; nombre: string }[] } | null;
+    material?: MaterialForma | null;
   };
   /** F9: las pestañas de Modelar que aplican a la pieza (`pestanasModelar`); sin el dato, solo Forma. F11: las de BL-P9 (`pestanasModelarF11`). */
   pestanasModelar?: (PestanaModelar | PestanaModelarF11)[];
@@ -132,7 +133,7 @@ function campo(nombre: string, campoId: CampoForma, valor: string, unidad: strin
 }
 
 /** La hoja de Modelar · Forma (o Conectar · Soldar, o colocar), como HTML. Pura: lo cuentan las pruebas (`contarControles`) igual que se dibuja. */
-export function htmlForma(e: EstadoPanel, abierto = masAbierto(herramientaDe(e) ?? 'modelar')): string {
+export function htmlForma(e: EstadoPanel, abierto = masAbierto(herramientaDe(e) ?? 'modelar'), materialElegido: string | null = null): string {
   const h = e.herramienta;
   if (h === null) return '';
   if (h === 'pieza') return htmlColocar(e);
@@ -141,9 +142,14 @@ export function htmlForma(e: EstadoPanel, abierto = masAbierto(herramientaDe(e) 
   const pestanas: (PestanaModelar | PestanaModelarF11)[] = e.pestanasModelar && e.pestanasModelar.length > 0 ? e.pestanasModelar : ['forma'];
   const cabeza = htmlCabezaHoja({ herramienta: 'modelar', detalle: f?.nombre ?? '', pestanas, activa: 'forma' });
   if (!f) return `${cabeza}<p class="bl-forma__ayuda" data-campo="ayuda">Elige una pieza para darle forma.</p>`;
+  // F12 (BL-T12-ARREGLOS 1, `Materiales.md`): con `?f12` el material se elige en la hoja «Material · Bloque» (M2), que ocupa el sitio de Forma.
+  const conContacto = !!f.material?.contacto && f.material.opciones.length > 1;
+  if (conContacto && materialElegido !== null) return htmlHojaMaterial(f.material!, f.nombre, materialElegido, f.masaKg, f.volumenM3);
   const masa: Cifra = { nombre: 'Masa de la pieza', valor: f.masaKg, unidad: 'kg', estimada: true, queLaMueve: 'Sube con la escala y la densidad; baja al ahusar.', decimales: 1 };
   const vol: Cifra = { nombre: 'Volumen de la pieza', valor: f.volumenM3, unidad: 'm³', estimada: true, queLaMueve: 'Sube con la escala; baja al ahusar. Masa = volumen × densidad.', decimales: 3 };
-  const material = f.material && f.material.opciones.length > 1
+  const material = conContacto
+    ? htmlBotonMaterial(f.material!) + htmlCifrasContacto(f.material!)
+    : f.material && f.material.opciones.length > 1
     ? `<label class="bl-campo-fila" data-prueba="forma-material" title="El material cambia la densidad: la masa sube o baja sin cambiar el tamaño."><span class="bl-campo-fila__nombre">Material</span><select class="bl-selector" data-campo-forma="material" aria-label="Material">${f.material.opciones.map((o) => `<option value="${escapar(o.id)}"${o.id === f.material!.actual ? ' selected' : ''}>${escapar(o.nombre)}</option>`).join('')}</select></label>`
     : '';
   if (!f.ajustable) {
@@ -164,7 +170,8 @@ export function htmlForma(e: EstadoPanel, abierto = masAbierto(herramientaDe(e) 
   const avanzado =
     campo('Densidad a mano', 'densidadKgM3', valorCampo(f.parametros.densidadKgM3, 0), 'kg/m³', TEXTOS_PARAMETROS.densidadKgM3.queLaMueve, dMin, dMax, 50) +
     `<button type="button" class="bl-boton bl-forma__fabrica" data-prueba="forma-restablecer">Restablecer forma</button>` +
-    `<small class="bl-forma__mueve-activo">Las medidas cambian en pasos de 0,5 m con los cubos del gizmo; aquí se escriben a mano.</small>`;
+    `<small class="bl-forma__mueve-activo">Las medidas cambian en pasos de 0,5 m con los cubos del gizmo; aquí se escriben a mano.</small>` +
+    (conContacto ? htmlConLoQueToca(f.material!) : '');
   return `${cabeza}
     <div class="bl-forma__resumen" data-campo="resumen"><div class="bl-forma__cifras">${htmlCifra(masa, { clase: 'bl-forma__cifra', conDetalle: false })}${htmlCifra(vol, { clase: 'bl-forma__cifra', conDetalle: false })}</div></div>
     <div class="bl-forma__linea"><span class="bl-forma__nombre">Medidas</span></div>
@@ -250,6 +257,8 @@ export class PanelForma {
   private readonly caja: HTMLElement;
   private estado: EstadoPanel | null = null;
   private firma = '';
+  /** F12: la fila marcada en la hoja «Material · Bloque» mientras está abierta (null = cerrada, se ve Forma). */
+  private materialElegido: string | null = null;
 
   constructor(
     private readonly raiz: HTMLElement,
@@ -285,6 +294,7 @@ export class PanelForma {
       if (recorte) this.acciones.avisar?.(recorte);
     });
     this.caja.addEventListener('keydown', (e) => {
+      if (this.teclaMaterial(e)) return;
       const c = this.campoDe(e.target);
       if (!c) return;
       // Las teclas del campo no llegan al taller (Supr no quita la pieza, X no gira).
@@ -322,9 +332,14 @@ export class PanelForma {
   private ultimoToqueEscenaMs = -1e9;
 
   private alClic(e: Event): void {
+    const fila = (e.target as HTMLElement).closest<HTMLElement>('[data-material]');
+    if (fila && this.materialElegido !== null) return this.marcarMaterial(fila.dataset.material!);
     const t = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (!t || (t as HTMLButtonElement).disabled) return;
     if (performance.now() - this.ultimoToqueEscenaMs < 450) return;
+    if (t.dataset.materialAbrir !== undefined) return this.abrirMaterial();
+    if (t.dataset.materialCancelar !== undefined) return this.cerrarMaterial();
+    if (t.dataset.materialUsar !== undefined) return this.usarMaterial(t.dataset.materialUsar);
     if (t.dataset.eje) return this.acciones.elegirEje(t.dataset.eje as EjeGiro);
     if (t.dataset.pasoLibre !== undefined) return this.acciones.elegirPasoLibre(Number(t.dataset.pasoLibre));
     if (t.dataset.prueba === 'colocar-espejo') return this.acciones.alternarEspejo?.();
@@ -347,6 +362,70 @@ export class PanelForma {
     }
   }
 
+  // ——— F12: hoja «Material · Bloque» (M2, M5) ———
+
+  private get materialF12(): MaterialForma | null {
+    const m = this.estado?.herramienta === 'forma' ? this.estado.forma?.material : null;
+    return m?.contacto ? m : null;
+  }
+
+  private abrirMaterial(): void {
+    const m = this.materialF12;
+    if (!m) return;
+    this.materialElegido = m.actual;
+    this.repintar('[role=listbox]');
+  }
+
+  private cerrarMaterial(): void {
+    if (this.materialElegido === null) return;
+    this.materialElegido = null;
+    this.repintar('[data-material-abrir]');
+  }
+
+  private marcarMaterial(id: string): void {
+    this.materialElegido = id;
+    this.repintar('[role=listbox]');
+  }
+
+  private usarMaterial(id: string | undefined): void {
+    const m = this.materialF12;
+    this.materialElegido = null;
+    if (m && id && id !== m.actual) this.acciones.elegirMaterial?.(id);
+    this.repintar('[data-material-abrir]');
+  }
+
+  /** ↑ ↓ recorren la lista, Intro usa la marcada, Esc vuelve a Forma (M5). Las teclas no llegan al taller (las flechas no mueven la pieza). */
+  private teclaMaterial(e: KeyboardEvent): boolean {
+    // Intro o espacio sobre los botones de la hoja: los activa aquí (el taller usa Intro como acción y su preventDefault comería el clic).
+    const boton = (e.target as HTMLElement).closest?.<HTMLElement>('[data-material-abrir], [data-material-cancelar], [data-material-usar]');
+    if (boton && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (boton.dataset.materialAbrir !== undefined) this.abrirMaterial();
+      else if (boton.dataset.materialCancelar !== undefined) this.cerrarMaterial();
+      else this.usarMaterial(boton.dataset.materialUsar);
+      return true;
+    }
+    const m = this.materialF12;
+    if (!m || this.materialElegido === null) return false;
+    const enLista = (e.target as HTMLElement).closest?.('[role=listbox]');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') this.marcarMaterial(materialVecino(m, this.materialElegido, e.key === 'ArrowDown' ? 1 : -1));
+    else if (e.key === 'Escape') this.cerrarMaterial();
+    else if (e.key === 'Enter' && enLista) this.usarMaterial(this.materialElegido);
+    else return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+
+  /** Repinta ya (sin esperar al taller) y deja el foco en `foco` si el foco estaba en la hoja. */
+  private repintar(foco: string): void {
+    const teniaFoco = this.caja.contains(document.activeElement);
+    this.firma = '';
+    if (this.estado) this.actualizar(this.estado);
+    if (teniaFoco || foco === '[role=listbox]') this.caja.querySelector<HTMLElement>(foco)?.focus({ preventScroll: true });
+  }
+
   // ——— Pintar ———
 
   actualizar(e: EstadoPanel): void {
@@ -360,13 +439,15 @@ export class PanelForma {
     }
     const herr = herramientaDe(e);
     const abierto = herr ? masAbierto(herr) : false;
-    const firma = JSON.stringify(e) + abierto;
+    // La hoja de material se cierra sola si cambia la pieza, la herramienta o el material (deshacer, otra pieza).
+    if (this.materialElegido !== null && !this.materialF12?.opciones.some((o) => o.id === this.materialElegido)) this.materialElegido = null;
+    const firma = JSON.stringify(e) + abierto + (this.materialElegido ?? '');
     if (firma === this.firma) return;
     this.firma = firma;
     // Si se está escribiendo en un campo, queda el foco y lo escrito (la vista previa repinta las cifras sin pisar el texto).
     const activo = document.activeElement as HTMLInputElement | null;
     const escribiendo = activo && this.caja.contains(activo) && activo.dataset.campoForma ? { campo: activo.dataset.campoForma, valor: activo.value } : null;
-    this.caja.innerHTML = htmlForma(e, abierto);
+    this.caja.innerHTML = htmlForma(e, abierto, this.materialElegido);
     aplicarMas(this.caja, herr);
     if (escribiendo) {
       const nuevo = this.caja.querySelector<HTMLInputElement>(`[data-campo-forma="${escribiendo.campo}"]`);
