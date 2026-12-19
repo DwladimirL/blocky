@@ -275,6 +275,8 @@ export function tieneAjuste(d: DefinicionPieza | undefined): boolean {
   if (!d) return false;
   if (d.categoria === 'motor-cilindros' || d.actuador || d.cilindro) return true;
   if ((d.categoria === 'rueda' || d.categoria === 'rueda-tren') && d.rangosRueda) return true;
+  // F12 (BL-T12-ARREGLOS, BL-F12-VIVO 7): la Cinta se ajusta (velocidad de la lona, `Cinta.md` C3).
+  if (d.cinta) return true;
   return d.acople?.clase === 'engranaje' && !!d.acople.escape;
 }
 

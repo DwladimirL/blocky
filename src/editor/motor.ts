@@ -164,7 +164,7 @@ export function puedeElegirMaterial(def: DefinicionPieza): boolean {
 
 // ——— Qué se puede ajustar ———
 
-export type TipoAjuste = 'motor' | 'material' | 'actuador' | 'rueda' | 'cilindro' | 'escape' | 'ninguno';
+export type TipoAjuste = 'motor' | 'material' | 'actuador' | 'rueda' | 'cilindro' | 'escape' | 'cinta' | 'ninguno';
 
 /** Qué muestra el panel para esta pieza: el motor de cilindros (y su material), el mecanismo (D-39), la rueda con radio y ancho (D-43; también su material), el material, o nada. */
 export function tipoDeAjuste(def: DefinicionPieza | undefined): TipoAjuste {
@@ -175,6 +175,8 @@ export function tipoDeAjuste(def: DefinicionPieza | undefined): TipoAjuste {
   // F6 (cierre de la tanda 3): el cilindro armado a mano (diámetro y mecánica) y el escape (péndulo y dientes).
   if (def.cilindro) return 'cilindro';
   if (def.acople?.clase === 'engranaje' && def.acople.escape) return 'escape';
+  // F12 (BL-T12-ARREGLOS, BL-F12-VIVO 7): la Cinta ajusta la velocidad de su lona (`Cinta.md` C3).
+  if (def.cinta) return 'cinta';
   return def.material || (def.materialesPermitidos?.length ?? 0) > 0 ? 'material' : 'ninguno';
 }
 

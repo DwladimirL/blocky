@@ -14,8 +14,8 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import { filaDeCambio, TEXTOS_BARRA } from './motor';
 
-export type TipoAjustePieza = 'cilindro' | 'escape';
-export type CampoAjustePieza = 'diametroMm' | 'compresion' | 'mezcla' | 'avanceGrados' | 'largoPenduloM' | 'dientes';
+export type TipoAjustePieza = 'cilindro' | 'escape' | 'cinta';
+export type CampoAjustePieza = 'diametroMm' | 'compresion' | 'mezcla' | 'avanceGrados' | 'largoPenduloM' | 'dientes' | 'velocidadMs';
 
 /** Una fila que se ajusta con − , deslizador y +. */
 export interface FilaAjustePieza {
@@ -36,6 +36,7 @@ export function tipoDeAjustePieza(d: DefinicionPieza | undefined): TipoAjustePie
   if (!d) return null;
   if (d.cilindro) return 'cilindro';
   if (d.acople?.clase === 'engranaje' && d.acople.escape) return 'escape';
+  if (d.cinta) return 'cinta';
   return null;
 }
 
@@ -44,6 +45,15 @@ const CARRERA_GUARDADA_MM = 80;
 
 const TEXTO_DIAMETRO = 'Más ancho: más cilindrada, más par y más consumo. Más angosto: al revés. La carrera y la biela no se ajustan aquí: las da lo que armaste.';
 const TEXTO_LARGO = 'Más largo: el péndulo tarda más en ir y volver (período más largo, T = 2π·√(largo ÷ g)). Más corto: marca más rápido.';
+const TEXTO_VELOCIDAD_CINTA = 'Lo que se apoya en la cinta va hacia la velocidad de la lona; llega si la fricción alcanza. Sube con la barra; negativa corre al revés (atrás).';
+
+/** La velocidad de la lona de una Cinta colocada: la suya acotada al rango de su definición, o la de fábrica. */
+function velocidadCinta(d: DefinicionPieza, p: PiezaColocada): number {
+  const [min, max] = d.cinta!.velocidadMs;
+  const v = p.cinta?.velocidadMs ?? d.cinta!.porDefectoMs;
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d.cinta!.porDefectoMs;
+}
+
 const TEXTO_DIENTES = 'Más dientes: la rueda de escape tarda más en dar una vuelta (dientes × período). No cambia el período del péndulo.';
 
 const enPaso = (v: number, min: number, max: number, paso: number) => {
@@ -72,6 +82,10 @@ export function filasAjustePieza(d: DefinicionPieza, p: PiezaColocada): FilaAjus
       barra('mezcla'),
       barra('avanceGrados'),
     ];
+  }
+  if (tipo === 'cinta') {
+    const [min, max] = d.cinta!.velocidadMs;
+    return [{ campo: 'velocidadMs', nombre: 'Velocidad', unidad: 'm/s', valor: velocidadCinta(d, p), min, max, paso: 0.1, decimales: 1, queLaMueve: TEXTO_VELOCIDAD_CINTA }];
   }
   if (tipo === 'escape') {
     const e = escapeActual(d, p);
@@ -106,6 +120,8 @@ export function cambiarAjustePieza(d: DefinicionPieza, p: PiezaColocada, campo: 
     const diametroMm = campo === 'diametroMm' ? v : a.diametroMm;
     const mecanica: MecanicaMotor = { ...a.mecanica, ...(campo !== 'diametroMm' ? { [campo]: v } : {}) };
     copia.motor = { cilindros: [{ posicionMm: 0, anguloBancadaGrados: 0, diametroMm, carreraMm: CARRERA_GUARDADA_MM }], mecanica };
+  } else if (tipoDeAjustePieza(d) === 'cinta') {
+    copia.cinta = { velocidadMs: v };
   } else {
     const e = escapeActual(d, p);
     copia.escape = { ...e, [campo]: campo === 'dientes' ? Math.round(v) : v };
@@ -190,6 +206,10 @@ export function filasDeAjustePieza(grafo: GrafoVehiculo, def: BuscarDef, antes: 
   const d = def(antes.tipo);
   const tipo = tipoDeAjustePieza(d);
   if (!d || !tipo) return [];
+  if (tipo === 'cinta') {
+    const c = (p: PiezaColocada): Cifra => ({ nombre: 'Velocidad de la lona', valor: velocidadCinta(d, p), unidad: 'm/s', estimada: false, decimales: 1, queLaMueve: TEXTO_VELOCIDAD_CINTA });
+    return [filaDeCambio('velocidadCinta', c(antes), c(despues), 'neutro')];
+  }
   if (tipo === 'escape') {
     const a = cifrasDelEscape(d, antes);
     const b = cifrasDelEscape(d, despues);

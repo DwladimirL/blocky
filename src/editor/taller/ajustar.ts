@@ -143,7 +143,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
           ? filasDeActuador(e.d, antes, e.p)
           : tipoCambio === 'rueda'
             ? filasDeRueda(this.modelo.grafo, this.def, e.p.uid, medidaActualDeRueda(e.d, antes), medidaActualDeRueda(e.d, e.p))
-            : tipoCambio === 'cilindro' || tipoCambio === 'escape'
+            : tipoCambio === 'cilindro' || tipoCambio === 'escape' || tipoCambio === 'cinta'
               ? filasDeAjustePieza(this.modelo.grafo, this.def, antes, e.p)
               : filasDeMaterial(this.def, antes, e.p);
   }
@@ -186,7 +186,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
           ? filasDeActuador(d, a, b)
           : tipo === 'rueda'
             ? filasDeRueda(this.modelo.grafo, this.def, a.uid, medidaActualDeRueda(d, a), medidaActualDeRueda(d, b))
-            : tipo === 'cilindro' || tipo === 'escape'
+            : tipo === 'cilindro' || tipo === 'escape' || tipo === 'cinta'
               ? filasDeAjustePieza(this.modelo.grafo, this.def, a, b)
               : filasDeMaterial(this.def, a, b);
     const g = this.modelo.vista;
@@ -252,7 +252,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
       const llantaPct = this.previaRueda?.llantaPct ?? medidaActualDeRueda(d, e.p).llantaPct;
       estado.rueda = { radioM: m.radioM, anchoM: m.anchoM, llantaPct, radio: rangoDeRueda(d, 'radioM'), ancho: rangoDeRueda(d, 'anchoM'), llanta: rangoDeRueda(d, 'llantaPct') };
     }
-    if (tipo === 'cilindro' || tipo === 'escape') {
+    if (tipo === 'cilindro' || tipo === 'escape' || tipo === 'cinta') {
       const marcha = tipo === 'escape' ? marchaDePieza(d, this.previaAjuste?.uid === e.p.uid ? this.previaAjuste : e.p) : null;
       estado.ajustes = {
         ...(marcha ? { marcha } : {}),
@@ -261,7 +261,9 @@ export abstract class TallerAjustar extends TallerModelarConectar {
         nota:
           tipo === 'cilindro'
             ? 'La carrera y la biela las da la manivela y la biela que uniste; aquí se ajusta el cilindro. Pruébalo en el banco.'
-            : 'El escape avanza un diente por período del péndulo. Pruébalo en el banco: ahí se ve el período en s.',
+            : tipo === 'cinta'
+              ? 'Lo que se apoya en la cinta va hacia la velocidad de la lona; llega si la fricción alcanza. Negativa corre al revés (atrás).'
+              : 'El escape avanza un diente por período del péndulo. Pruébalo en el banco: ahí se ve el período en s.',
       };
     }
     if (tipo === 'material' || tipo === 'motor' || tipo === 'rueda' || tipo === 'cilindro' || tipo === 'escape') {
@@ -349,7 +351,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
       if (!r.pieza.motor || !this.modelo.fijarMotor(e.p.uid, r.pieza.motor)) this.sincronizarPanel();
       return;
     }
-    if (JSON.stringify(r.pieza.escape) === JSON.stringify(e.p.escape)) return this.sincronizarPanel();
+    if (tipo === 'cinta' ? JSON.stringify(r.pieza.cinta) === JSON.stringify(e.p.cinta) : JSON.stringify(r.pieza.escape) === JSON.stringify(e.p.escape)) return this.sincronizarPanel();
     this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, r.pieza));
   }
 

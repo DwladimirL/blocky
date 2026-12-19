@@ -379,9 +379,12 @@ export function candidataEnSuperficie(grafo: GrafoVehiculo, def: BuscarDef, tipo
   const tipoUnion = tipoUnionPara(d.categoria);
   const propios = puntosUnionCon(d, tipo, extras).filter((x) => x.tipos.includes(tipoUnion));
   if (!propios.length) return null;
-  // La cara de abajo: el punto cuya normal local mira más hacia −Y.
-  const mio = [...propios].sort((a, b) => a.normal[1] - b.normal[1])[0]!;
   const n = new Vector3(...sup.normal).normalize();
+  // La cara de abajo: el punto cuya normal local mira más hacia −Y. BL-T12-ARREGLOS (BL-F12-VIVO 8): la Cinta, en cambio, se une por el punto que ya mira
+  // contra la cara (sin girarla), así su lona sigue arriba también en una cara de costado (antes quedaba de pie, con la lona vertical).
+  const mio = d.cinta
+    ? [...propios].sort((a, b) => new Vector3(...a.normal).dot(n) - new Vector3(...b.normal).dot(n))[0]!
+    : [...propios].sort((a, b) => a.normal[1] - b.normal[1])[0]!;
   const nMio = new Vector3(...mio.normal).normalize();
   const alinear = new Quaternion().setFromUnitVectors(nMio, n.clone().negate());
   const q = alinear.multiply(new Quaternion().setFromAxisAngle(nMio, (giroGrados * Math.PI) / 180));

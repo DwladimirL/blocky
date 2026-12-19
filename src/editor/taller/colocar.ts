@@ -201,6 +201,13 @@ export abstract class TallerColocar extends TallerSeleccion {
       v.nota = `Sobre ${nombre}${enc.esculpida ? ' (esculpida)' : ''} · ${enc.libre ? 'unida en un punto libre' : 'en su punto fijo'}${inclinada}`;
       v.ayuda = 'Sigue la cara · Flechas: desliza 0,125 m · R gira 15° sobre la normal · Alt: grilla · Intro coloca · Esc cancela';
     }
+    // F12 (BL-T12-ARREGLOS, `Cinta.md` C2): la hoja de colocar dice la velocidad de la lona de la Cinta.
+    const dc = this.def(c.pieza.tipo)?.cinta;
+    if (dc) {
+      const vl = c.pieza.cinta?.velocidadMs ?? dc.porDefectoMs;
+      const linea = `Velocidad de la lona ${Number.isFinite(vl) ? `${vl.toFixed(1).replace('.', ',')} m/s` : '— (la velocidad no es un número)'}`;
+      v.nota = v.nota ? `${v.nota} · ${linea}` : linea;
+    }
     this.oyentes.alVistaPrevia(v);
     this.refrescar();
   }
