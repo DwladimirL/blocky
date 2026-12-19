@@ -45,6 +45,8 @@ jobs:
         run: npx vite build
       - name: Humo (tests/e2e/humo.cjs)
         run: node tests/e2e/humo.cjs
+      - name: Sin conexión (tests/unit/pwa/sin-conexion.cjs, BL-MJ-1)
+        run: node tests/unit/pwa/sin-conexion.cjs
       - name: Capturas si falla
         if: failure()
         uses: actions/upload-artifact@v4
