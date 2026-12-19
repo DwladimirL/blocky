@@ -234,6 +234,18 @@ export function htmlMenuVacio(o: { copia: string | null; conTeclas: boolean; hay
   ].join('');
 }
 
+/**
+ * BL-T11-DEUDA (S12): las marcas de lo que la caja toca mientras se arrastra: un contorno discontinuo por pieza (la envolvente de su silueta en pantalla),
+ * como polígonos de un SVG que cubre la ventana. Puro.
+ */
+export function svgMarcasCaja(siluetas: readonly (readonly [number, number][])[]): string {
+  return siluetas
+    .map((s) => envolvente(s))
+    .filter((h) => h.length >= 2)
+    .map((h) => `<polygon class="bl-caja-sel__marca" data-prueba="caja-marca" points="${h.map(([x, y]) => `${Math.round(x * 10) / 10},${Math.round(y * 10) / 10}`).join(' ')}" />`)
+    .join('');
+}
+
 /** El texto de la placa de la caja mientras se arrastra (S12). */
 export function textoPlacaCaja(n: number): string {
   return `Caja · ${n} pieza${n === 1 ? '' : 's'}`;
@@ -247,6 +259,11 @@ export interface OyentesSeleccionPantalla {
   bajo(x: number, y: number): { pieza: boolean; asa: boolean };
   /** ¿Cuántas piezas toca esta caja? (para la placa mientras se arrastra) */
   contar(rect: RectPantalla): number;
+  /**
+   * BL-T11-DEUDA (S12): la silueta en pantalla (esquinas proyectadas) de cada pieza que toca esta caja, para marcarlas con contorno mientras se arrastra.
+   * Si está, la placa cuenta estas (y `contar` no se llama).
+   */
+  siluetas?(rect: RectPantalla): [number, number][][];
   /** La caja terminó: elegir lo que toca. */
   elegirCaja(rect: RectPantalla, sumar: boolean): void;
   /** Una fila del menú del vacío. */
@@ -271,6 +288,8 @@ export class SeleccionEnPantalla {
   readonly gesto: GestoCaja;
   private readonly cajaEl: HTMLElement;
   private readonly placaEl: HTMLElement;
+  /** BL-T11-DEUDA (S12): el SVG con el contorno de lo que la caja toca. */
+  private readonly marcasEl: SVGSVGElement;
   private readonly aroEl: HTMLElement;
   readonly menuEl: HTMLElement;
   private armada = false;
@@ -296,6 +315,11 @@ export class SeleccionEnPantalla {
     this.placaEl.dataset.prueba = 'caja-placa';
     this.placaEl.setAttribute('role', 'status');
     this.placaEl.hidden = true;
+    this.marcasEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.marcasEl.setAttribute('class', 'bl-caja-sel__marcas');
+    this.marcasEl.setAttribute('aria-hidden', 'true');
+    this.marcasEl.dataset.prueba = 'caja-marcas';
+    this.marcasEl.style.display = 'none';
     this.aroEl = document.createElement('div');
     this.aroEl.className = 'bl-aro-vacio';
     this.aroEl.dataset.prueba = 'aro-vacio';
@@ -306,7 +330,7 @@ export class SeleccionEnPantalla {
     this.menuEl.setAttribute('role', 'menu');
     this.menuEl.setAttribute('aria-label', 'Elegir o pegar');
     this.menuEl.hidden = true;
-    raiz.append(this.cajaEl, this.placaEl, this.aroEl, this.menuEl);
+    raiz.append(this.marcasEl, this.cajaEl, this.placaEl, this.aroEl, this.menuEl);
     this.menuEl.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-fila]');
       if (!b || b.getAttribute('aria-disabled') === 'true') return;
@@ -417,13 +441,16 @@ export class SeleccionEnPantalla {
         if (ev.final) {
           this.cajaEl.hidden = true;
           this.placaEl.hidden = true;
+          this.marcar(null);
           this.armarCaja(false);
           this.o.elegirCaja(ev.rect, ev.sumar);
           return;
         }
         Object.assign(this.cajaEl.style, { left: `${izq}px`, top: `${arr}px`, width: `${Math.abs(x1 - x0)}px`, height: `${Math.abs(y1 - y0)}px` });
         this.cajaEl.hidden = false;
-        this.placaEl.textContent = textoPlacaCaja(this.o.contar(ev.rect));
+        const siluetas = this.o.siluetas?.(ev.rect);
+        this.marcar(siluetas ?? null);
+        this.placaEl.textContent = textoPlacaCaja(siluetas ? siluetas.length : this.o.contar(ev.rect));
         this.placaEl.style.left = `${izq}px`;
         this.placaEl.style.top = `${Math.max(0, arr - 34)}px`;
         this.placaEl.hidden = false;
@@ -440,10 +467,25 @@ export class SeleccionEnPantalla {
       case 'fin':
         this.cajaEl.hidden = true;
         this.placaEl.hidden = true;
+        this.marcar(null);
         if (this.menuEl.hidden) this.aroEl.hidden = true;
         this.o.bloquearCamara(false);
         return;
     }
+  }
+
+  /** Dibuja (o quita, con null) el contorno discontinuo de lo que la caja toca; `data-marcadas` dice cuántas (para las pruebas). */
+  private marcar(siluetas: readonly [number, number][][] | null): void {
+    if (!siluetas || siluetas.length === 0) {
+      this.marcasEl.style.display = 'none';
+      this.marcasEl.innerHTML = '';
+      this.marcasEl.dataset.marcadas = '0';
+      return;
+    }
+    this.marcasEl.setAttribute('viewBox', `0 0 ${window.innerWidth} ${window.innerHeight}`);
+    this.marcasEl.innerHTML = svgMarcasCaja(siluetas);
+    this.marcasEl.dataset.marcadas = String(siluetas.length);
+    this.marcasEl.style.display = '';
   }
 
   /** Conecta el puntero (fase de captura de la ventana), Esc e Intro mientras pega, y el foco. Devuelve cómo desconectar. */

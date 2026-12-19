@@ -7,6 +7,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   CircleGeometry,
+  RingGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -709,7 +710,26 @@ export class Escena {
     disco.name = 'bl-fantasma__disco';
     const linea = new Line(new BufferGeometry().setFromPoints([p, p.clone().addScaledVector(n, 0.3)]), new LineBasicMaterial({ color }));
     linea.name = 'bl-fantasma__normal';
-    this.apoyo.add(disco, linea);
+    // BL-T11-DEUDA (ES2/ES5): el anillo «⟲N» del fantasma: un aro `accent` alrededor de la normal con una punta que dice hacia dónde gira R (+15°).
+    // Mayús + R gira al revés. Se dibuja sobre la cara (no tapa la pieza) y no toma el puntero.
+    const anillo = new Mesh(new RingGeometry(0.17, 0.195, 48, 1, 0, Math.PI * 1.7), new MeshBasicMaterial({ color, depthWrite: false, depthTest: false, side: DoubleSide }));
+    anillo.position.copy(p).addScaledVector(n, 0.002);
+    anillo.quaternion.copy(disco.quaternion);
+    anillo.renderOrder = 3;
+    anillo.name = 'bl-fantasma__anillo-normal';
+    const punta = new Mesh(
+      new BufferGeometry().setFromPoints([new Vector3(0.15, 0, 0), new Vector3(0.215, 0, 0), new Vector3(0.1825, 0.05, 0)]),
+      new MeshBasicMaterial({ color, depthWrite: false, depthTest: false, side: DoubleSide }),
+    );
+    // La punta al final del arco (1,7 π): en el sentido en que gira R.
+    punta.rotation.z = Math.PI * 1.7;
+    anillo.add(punta);
+    this.apoyo.add(disco, linea, anillo);
+  }
+
+  /** ¿Se ve el anillo «⟲N» del fantasma? (para las pruebas). */
+  get anilloNormalVisible(): boolean {
+    return this.apoyo.children.some((o) => o.name === 'bl-fantasma__anillo-normal');
   }
 
   /** ¿Se ve el disco de apoyo? (para las pruebas). */

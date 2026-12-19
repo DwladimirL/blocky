@@ -93,22 +93,83 @@ export function mallaDePieza(d: DefinicionPieza, p: PiezaColocada): MallaPieza {
   return { uid: p.uid, tris, aproximada };
 }
 
+// Vectores de trabajo de `cortar` (se reusan: el raycast recorre miles de triángulos por movimiento y no debe crear objetos en cada uno).
+const E1 = new Vector3();
+const E2 = new Vector3();
+const PV = new Vector3();
+const S0 = new Vector3();
+const QV = new Vector3();
+
 /** Möller–Trumbore: la distancia s ≥ 0 del corte del rayo con el triángulo, o null. */
 function cortar(origen: Vector3, dir: Vector3, t: TrianguloVehiculo): number | null {
-  const e1 = new Vector3().subVectors(t.b, t.a);
-  const e2 = new Vector3().subVectors(t.c, t.a);
-  const p = new Vector3().crossVectors(dir, e2);
+  const e1 = E1.subVectors(t.b, t.a);
+  const e2 = E2.subVectors(t.c, t.a);
+  const p = PV.crossVectors(dir, e2);
   const det = e1.dot(p);
   if (Math.abs(det) < 1e-12) return null;
   const inv = 1 / det;
-  const s0 = new Vector3().subVectors(origen, t.a);
+  const s0 = S0.subVectors(origen, t.a);
   const u = s0.dot(p) * inv;
   if (u < -1e-7 || u > 1 + 1e-7) return null;
-  const qv = new Vector3().crossVectors(s0, e1);
+  const qv = QV.crossVectors(s0, e1);
   const v = dir.dot(qv) * inv;
   if (v < -1e-7 || u + v > 1 + 1e-7) return null;
   const s = e2.dot(qv) * inv;
   return s >= 0 ? s : null;
+}
+
+/** La malla de una pieza con su esfera envolvente (centro y radio, marco del vehículo), para descartar la pieza entera antes de mirar sus triángulos. */
+interface MallaConEsfera {
+  clave: string;
+  def: DefinicionPieza;
+  malla: MallaPieza;
+  centro: Vector3;
+  radio: number;
+}
+
+/**
+ * BL-T11-DEUDA (criterio 5 de F11): la malla de cada pieza se recuerda mientras no cambie la pieza (misma definición, pose, parámetros y escultura), y
+ * con ella su esfera envolvente. Así el raycast del encaje no rehace la forma esculpida en cada movimiento y salta las piezas que el rayo no roza.
+ * La clave es la de la pieza; una pieza nueva (otro objeto) entra sola, y la de un objeto que ya no está la suelta el recolector (WeakMap).
+ */
+const MALLAS = new WeakMap<PiezaColocada, MallaConEsfera>();
+
+function claveMalla(p: PiezaColocada): string {
+  return JSON.stringify([p.tipo, p.posicion, p.rotacion, p.parametros ?? null, p.esculpido ?? null]);
+}
+
+/** La malla de la pieza y su esfera, de la memoria si la pieza no cambió. */
+export function mallaConEsfera(d: DefinicionPieza, p: PiezaColocada): MallaConEsfera {
+  const clave = claveMalla(p);
+  const previa = MALLAS.get(p);
+  if (previa && previa.def === d && previa.clave === clave) return previa;
+  const malla = mallaDePieza(d, p);
+  const centro = new Vector3();
+  let radio = 0;
+  if (malla.tris.length) {
+    const min = new Vector3(Infinity, Infinity, Infinity);
+    const max = new Vector3(-Infinity, -Infinity, -Infinity);
+    for (const t of malla.tris) for (const v of [t.a, t.b, t.c]) (min.min(v), max.max(v));
+    centro.addVectors(min, max).multiplyScalar(0.5);
+    for (const t of malla.tris) for (const v of [t.a, t.b, t.c]) radio = Math.max(radio, centro.distanceToSquared(v));
+    radio = Math.sqrt(radio) + 1e-6;
+  }
+  const r: MallaConEsfera = { clave, def: d, malla, centro, radio };
+  MALLAS.set(p, r);
+  return r;
+}
+
+/** ¿Pasa el rayo (dir unitaria) a menos de `radio` del centro, por delante del origen (o con el origen dentro)? */
+function rayoRozaEsfera(o: Vector3, dir: Vector3, centro: Vector3, radio: number): boolean {
+  const ox = centro.x - o.x;
+  const oy = centro.y - o.y;
+  const oz = centro.z - o.z;
+  const dist2 = ox * ox + oy * oy + oz * oz;
+  const r2 = radio * radio;
+  if (dist2 <= r2) return true;
+  const t = ox * dir.x + oy * dir.y + oz * dir.z;
+  if (t < 0) return false;
+  return dist2 - t * t <= r2;
 }
 
 export interface RayoVehiculo {
@@ -130,7 +191,11 @@ export function superficieBajoRayo(grafo: GrafoVehiculo, def: BuscarDef, rayo: R
     if (ignorar.has(p.uid)) continue;
     const d = def(p.tipo);
     if (!d) continue;
-    const m = mallaDePieza(d, p);
+    // BL-T11-DEUDA (criterio 5): primero la esfera envolvente (de memoria); solo si el rayo la roza, y antes de lo más cercano ya hallado, los triángulos.
+    const me = mallaConEsfera(d, p);
+    if (!rayoRozaEsfera(o, dir, me.centro, me.radio)) continue;
+    if (mejor && me.centro.distanceTo(o) - me.radio > mejor.s) continue;
+    const m = me.malla;
     for (const t of m.tris) {
       // Solo las caras que miran al rayo (frente hacia afuera): se toca la cara de afuera, no la de atrás.
       if (t.normal.dot(dir) >= 0) continue;
@@ -375,6 +440,15 @@ export function encajar(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, sup:
     }
   }
   return candidataEnSuperficie(grafo, def, tipo, sup, giroGrados, extras);
+}
+
+/**
+ * BL-T11-DEUDA (`EncajeSuperficie.md` ES5): la superficie de un punto de unión libre (el que eligen [ y ] con el teclado), para que el fantasma se apoye ahí
+ * con el encaje y las flechas lo deslicen por esa cara. Pura.
+ */
+export function superficieDePunto(p: PuntoEnVehiculo): SuperficieBajoPuntero {
+  const r = (x: number) => Math.round(x * 1e6) / 1e6 || 0;
+  return { pieza: p.pieza, punto: [r(p.posicion.x), r(p.posicion.y), r(p.posicion.z)], normal: [r(p.normal.x), r(p.normal.y), r(p.normal.z)], aproximada: false };
 }
 
 /**

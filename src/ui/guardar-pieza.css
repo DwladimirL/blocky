@@ -32,3 +32,6 @@ body[data-compacto] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos .bl-ens-et
 body[data-compacto] .bl-ens-pieza__datos { align-items: center; text-align: center; width: 100%; }
 body[data-compacto] .bl-ens-pieza__linea { justify-content: center; }
 body[data-compacto] .bl-ens-pieza__linea small { font-size: 10px; white-space: normal; }
+
+/* BL-T11-DEUDA (S17): la silueta de lo elegido (un SVG como imagen, con los colores de los tokens) sin recortar: entera dentro de los 64 × 48. */
+.bl-guardar__silueta--svg { display: block; padding: 0; object-fit: contain; }
