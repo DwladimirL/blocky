@@ -19,6 +19,7 @@ import { TallerAjustar } from './ajustar';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import type { IdArista } from '../../contratos/malla';
 import type { EstadoGizmo, IdAccionSeleccion, IdAsa, IdSubelemento } from '../../contratos/seleccion';
+import { esAsaOperacion } from '../../contratos/seleccion';
 import { bucleDeAristas } from '../../catalogo/malla/operaciones/poligonal';
 import { mallaEnVehiculo, subelementoBajo } from '../../render/subelementos';
 import type { ResultadoAccion } from '../seleccion';
@@ -118,13 +119,36 @@ export abstract class TallerEsculpir extends TallerAjustar {
    * dibuja ni se agarra, así sus asas no tapan los vértices y las aristas. Con un subelemento, el gizmo es el suyo.
    */
   override estadoGizmo(): EstadoGizmo | null {
+    // BL-T11-ASAS (`Gizmo.md` v4): con Extruir, Hueco o Bisel abiertos, el gizmo es el asa N o B de la operación (en lugar del de lo elegido).
+    const asa = this.activo ? this.modelarF11.estadoGizmoAsaF11() : null;
+    if (asa) return asa;
     if (this.sel.eligeSubelementos && !this.sel.subelemento) return null;
     return super.estadoGizmo();
   }
 
   override empezarArrastreGizmo(asa: IdAsa): boolean {
     this.completarMallaAhora();
+    if (esAsaOperacion(asa)) return this.activo && this.modelarF11.empezarAsaF11(asa);
     return super.empezarArrastreGizmo(asa);
+  }
+
+  /** BL-T11-ASAS: el arrastre del asa N o B va a Modelar, con cómo se ven los ejes en su pivote (de a 1 mm por su dirección). */
+  override arrastrarGizmo(dx: number, dy: number, anillo?: { desde: [number, number]; pivote: [number, number] }): void {
+    if (!this.modelarF11.arrastrandoAsa) return super.arrastrarGizmo(dx, dy, anillo);
+    const ejes = this.ejesPantalla?.();
+    if (ejes) this.modelarF11.arrastrarAsaF11(dx, dy, ejes);
+  }
+
+  override soltarGizmo(): ResultadoAccion {
+    if (!this.modelarF11.arrastrandoAsa) return super.soltarGizmo();
+    const r = this.modelarF11.soltarAsaF11();
+    if (r.ok && r.aviso) this.oyentes.alAviso(r.aviso);
+    return r;
+  }
+
+  override cancelarGizmo(): void {
+    if (this.modelarF11.cancelarAsaF11()) return;
+    super.cancelarGizmo();
   }
 
   override aplicarAccion(id: IdAccionSeleccion): ResultadoAccion {

@@ -6,7 +6,7 @@ import type { Uid } from '../../contratos/comunes';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { PiezaColocada } from '../../contratos/vehiculo';
-import type { AccionSeleccion, ClaseSubelemento, PestanaModelar, PestanaModelarF11, SeleccionSubelemento, SeleccionTaller } from '../../contratos/seleccion';
+import type { AccionSeleccion, ClaseSubelemento, EjeEnPantalla, EjeGizmo, EstadoGizmo, PestanaModelar, PestanaModelarF11, SeleccionSubelemento, SeleccionTaller } from '../../contratos/seleccion';
 import { ACCIONES_F11, ETIQUETAS_F11, type IdAccionF11, MOTIVO_NO_MOLDEABLE, NOMBRE_SUBELEMENTO, PASO_SUBELEMENTO_M, esMoldeable, pestanasModelarF11, piezasDe } from '../../contratos/seleccion';
 import type { AjustePincel, CifrasMalla, IdArista, IdCara, IdVertice, MallaPieza, VerticeMm } from '../../contratos/malla';
 import { PUNTOS_CAJA_POR_DEFECTO, idArista, nombreDeCara, normalDeCara, triangulosDeMalla } from '../../contratos/malla';
@@ -55,6 +55,7 @@ import { DibujoModelar } from '../../render/caja-control';
 import { vistaPorId } from '../../render/vistas-taller';
 import { Vector3 } from 'three';
 import type { PedidoCortePlano } from '../../catalogo/malla/operaciones/plano';
+import { DIRECCIONES_VISTA_POR_DEFECTO, anclaAsa, avanceAsaMm, cursorInicial, moverCursorPincel, puntoEnSuperficie, type AnclaAsa, type CursorPincel } from './asas-operacion';
 import { DISTANCIA_CARA_MM, NOMBRE_COMO_PLANO, cursorLineaInicial, dibujoDelPlano, moverPuntoLinea, planoInicial, type ComoPlano, type ModoCuchilla } from './corte-plano';
 import { DibujoPlano } from './dibujo-plano';
 import { localAVehiculoMm } from '../../editor/malla/pinceles';
@@ -153,6 +154,13 @@ interface EstadoModelarF11 {
    * cambio), la lectura y el aviso caducan; si volvió a no tener malla, la hoja vuelve a Forma y dice que la pieza es de fábrica otra vez.
    */
   aplicado: { uid: Uid; firma: string; nombre: string } | null;
+  /**
+   * BL-T11-ASAS (`Gizmo.md` v4, asas N y B): el asa de la operación abierta tiene el foco del teclado (Tab), y el arrastre en curso con el valor del campo al
+   * empezar (Esc o el dedo fuera del marco lo devuelven).
+   */
+  asa: { foco: boolean; arrastre: { base: number; ancla: AnclaAsa; mm: number } | null };
+  /** BL-T11-ASAS (`Pinceles.md` PI7): el cursor del pincel con teclado, sobre la pieza (mm, marco de la pieza). */
+  cursorPincel: { uid: Uid; cursor: CursorPincel } | null;
 }
 
 /** La malla con sus convexos (al soltar, D-95); sin Rapier (pruebas en Node) queda como está y la física los calcula al probar. */
@@ -231,6 +239,8 @@ export class ModelarF11 {
     cursorLinea: null,
     dibujoPlano: null,
     aplicado: null,
+    asa: { foco: false, arrastre: null },
+    cursorPincel: null,
   };
 
   private get hojaF11(): HojaModelarF11 {
@@ -353,6 +363,8 @@ export class ModelarF11 {
     if (m.cursor) m.cursor.mostrar(null);
     m.cursorLinea = null;
     m.dibujoPlano?.mostrar(null);
+    m.asa = { foco: false, arrastre: null };
+    m.cursorPincel = null;
   }
 
   // — Malla: operaciones —
@@ -580,6 +592,7 @@ export class ModelarF11 {
   cancelarOperacionF11(): void {
     this.m11.op = null;
     this.m11.previa = null;
+    this.m11.asa = { foco: false, arrastre: null };
     this.h.sincronizarPanel();
   }
 
@@ -792,7 +805,10 @@ export class ModelarF11 {
     const pMm: Vec3 = [s.punto[0] * 1000, s.punto[1] * 1000, s.punto[2] * 1000];
     const puntoMm = vehiculoALocalMm(o.pose, pMm);
     m.ultimoToque = { uid: o.uid, puntoMm };
-    m.trazo = moverTrazo(t, { puntoMm, normal: vehiculoALocalMm(o.pose, s.normal, true) });
+    const normal = vehiculoALocalMm(o.pose, s.normal, true);
+    // BL-T11-ASAS: el cursor del teclado sigue al último toque del dedo o del ratón (las flechas siguen desde ahí).
+    m.cursorPincel = { uid: o.uid, cursor: { puntoMm, normal } };
+    m.trazo = moverTrazo(t, { puntoMm, normal });
     const mallas = mallasEnTrazo(m.trazo);
     this.dibujoF11.mostrarPrevia(
       m.trazo.objetivos.map((x) => ({ pieza: { uid: x.uid, posicion: x.pose.posicion, rotacion: x.pose.rotacion, ...(x.pose.espejada ? { espejada: true as const } : {}) }, malla: mallas.get(x.uid)! })),
@@ -992,8 +1008,24 @@ export class ModelarF11 {
       return uso;
     }
     if (pest === 'pincel') {
-      if (a.pulsados.siguientePunto) return (this.ajustarPincelF11(m.pincel.radioMm + RADIO_PINCEL_MM.paso, m.pincel.fuerza), true);
-      if (a.pulsados.anteriorPunto) return (this.ajustarPincelF11(m.pincel.radioMm - RADIO_PINCEL_MM.paso, m.pincel.fuerza), true);
+      const p = a.pulsados;
+      let uso = false;
+      if (p.siguientePunto || p.pincelRadioMas) (uso = true), this.ajustarPincelF11(m.pincel.radioMm + RADIO_PINCEL_MM.paso, m.pincel.fuerza);
+      if (p.anteriorPunto || p.pincelRadioMenos) (uso = true), this.ajustarPincelF11(m.pincel.radioMm - RADIO_PINCEL_MM.paso, m.pincel.fuerza);
+      // BL-T11-ASAS (`TECLAS_PINCEL_TECLADO`): Mayús + [ ] la fuerza, las flechas llevan el cursor, Espacio da un toque.
+      if (p.pincelFuerzaMas) (uso = true), this.ajustarPincelF11(m.pincel.radioMm, m.pincel.fuerza + FUERZA_PINCEL.paso);
+      if (p.pincelFuerzaMenos) (uso = true), this.ajustarPincelF11(m.pincel.radioMm, m.pincel.fuerza - FUERZA_PINCEL.paso);
+      const dx = (p.gizmoDerecha ? 1 : 0) - (p.gizmoIzquierda ? 1 : 0);
+      const dy = (p.gizmoArriba ? 1 : 0) - (p.gizmoAbajo ? 1 : 0);
+      if (dx || dy) (uso = true), this.moverCursorPincelF11(dx, dy);
+      if (p.pincelToque) (uso = true), this.toquePincelF11();
+      if (uso) return true;
+    }
+    // BL-T11-ASAS: Tab y Mayús + Tab dan el foco al asa N o B de la operación abierta (y lo quitan: es la única asa).
+    if (m.op && pest === 'malla' && (a.pulsados.asaSiguiente || a.pulsados.asaAnterior) && this.anclaAsaF11()) {
+      m.asa.foco = !m.asa.foco;
+      this.h.sincronizarPanel();
+      return true;
     }
     // BL-T11-ARREGLOS (BL-F11-VIVO 6, `Gizmo.md` v4 asas N y B, camino del teclado): con Extruir u Hueco abiertos, ↑ ↓ llevan la cara por su normal de a
     // 10 mm (↑ afuera: más largo o menos hondo); con Bisel, → ← ensanchan o angostan el chaflán. Las asas que se arrastran piden un cambio de `IdAsa`.
@@ -1014,6 +1046,9 @@ export class ModelarF11 {
   subirNivel(): boolean {
     const m = this.m11;
     if (m.trazo) return (this.soltarTrazoF11(), true);
+    // BL-T11-ASAS: Esc suelta un nivel: el arrastre del asa (vuelve al valor de antes), después su foco, después la operación.
+    if (m.asa.arrastre) return (this.cancelarAsaF11(), true);
+    if (m.asa.foco) return ((m.asa.foco = false), this.h.sincronizarPanel(), true);
     if (m.op) return (this.cancelarOperacionF11(), true);
     if (m.combinar) return (this.cancelarCombinarF11(), true);
     if (m.caja && this.pestanaF11 === 'caja' && cajaMovida(m.caja.estado)) return (this.cancelarCajaF11(), true);
@@ -1066,6 +1101,193 @@ export class ModelarF11 {
     this.h.sel.elegirSubelemento(p.uid, 'vertice', [ids[0]!]);
     this.h.sincronizarPanel();
     return { ok: true };
+  }
+
+  // — Asas N y B (BL-T11-ASAS, `Gizmo.md` v4) —
+
+  /** El asa de la operación abierta (Extruir y Hueco: N; Bisel: B) sobre la pieza de ahora, o null (otra operación, otra pestaña, sin objetivo). */
+  private anclaAsaF11(): AnclaAsa | null {
+    const m = this.m11;
+    const o = m.op;
+    if (!o || this.pestanaF11 !== 'malla' || enModoPlano(o)) return null;
+    if (o.op !== 'extruir' && o.op !== 'hueco' && o.op !== 'bisel') return null;
+    if (m.asa.arrastre) return m.asa.arrastre.ancla;
+    const p = this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid);
+    if (!p) return null;
+    const malla = this.mallaDe(p, this.h.def(p.tipo));
+    return malla ? anclaAsa(o, p, malla, this.subelementoF11()) : null;
+  }
+
+  /** ¿Se está arrastrando el asa N o B? (el taller le pasa entonces el puntero en vez de al gizmo de siempre). */
+  get arrastrandoAsa(): boolean {
+    return this.m11.asa.arrastre !== null;
+  }
+
+  /**
+   * El gizmo de la operación abierta (`EstadoGizmo` con `asaN` o `asaB` y su `direccionAsa`), o null si no hay asa: la escena lo dibuja y dice qué asa hay
+   * bajo el puntero como con el gizmo de siempre.
+   */
+  estadoGizmoAsaF11(): EstadoGizmo | null {
+    const m = this.m11;
+    const an = this.anclaAsaF11();
+    const o = m.op;
+    if (!an || !o) return null;
+    const arr = m.asa.arrastre;
+    const valor = o.valores[an.campo] ?? 0;
+    const nombre = an.campo === 'largo' ? 'Largo' : an.campo === 'hondo' ? 'Hondo' : 'Ancho';
+    const lectura = arr
+      ? `${nombre} ${valor} mm (${valor - arr.base >= 0 ? '+' : '−'}${Math.abs(valor - arr.base)} mm)`
+      : m.asa.foco
+        ? `Asa ${an.id === 'asaN' ? 'N' : 'B'} · ${nombre} ${valor} mm · ${an.campo === 'ancho' ? '→ ←' : '↑ ↓'} de a ${PASO_TECLA_OPERACION_MM} mm`
+        : null;
+    const previa = arr ? this.previaF11() : null;
+    return {
+      objetivo: 'punto',
+      asas: [an.id],
+      activa: arr ? an.id : null,
+      modo: arr ? 'estirar' : null,
+      foco: m.asa.foco ? an.id : null,
+      pivote: { posicion: an.puntoM, orientacionGrados: [0, 0, 0] },
+      pasoM: 0.001,
+      pasoGrados: 15,
+      arrastre: arr ? { cantidad: arr.mm / 1000, choca: !!previa?.motivo, ...(previa?.motivo ? { motivo: previa.motivo } : {}) } : null,
+      lectura,
+      direccionAsa: an.direccion,
+    };
+  }
+
+  /** El dedo o el ratón bajaron sobre el asa N o B: empieza el arrastre desde el valor del campo. false si esa asa no está. */
+  empezarAsaF11(id: 'asaN' | 'asaB'): boolean {
+    const m = this.m11;
+    const an = this.anclaAsaF11();
+    if (!an || an.id !== id || !m.op || m.asa.arrastre) return false;
+    m.asa.arrastre = { base: m.op.valores[an.campo] ?? 0, ancla: an, mm: 0 };
+    this.h.sincronizarPanel();
+    return true;
+  }
+
+  /**
+   * El puntero se movió `dx`, `dy` px desde que bajó: el campo pasa a su valor de partida más lo que avanzó el asa por su dirección, de a 1 mm (`ejes`: cómo se
+   * ven los ejes del vehículo; los da la escena). La hoja y la vista previa siguen al campo.
+   */
+  arrastrarAsaF11(dx: number, dy: number, ejes: Record<EjeGizmo, EjeEnPantalla>): void {
+    const m = this.m11;
+    const arr = m.asa.arrastre;
+    if (!arr || !m.op) return;
+    const mm = avanceAsaMm(arr.ancla.direccion, ejes, dx, dy);
+    if (mm === arr.mm) return;
+    arr.mm = mm;
+    this.campoOperacionF11(arr.ancla.campo, Math.max(1, arr.base + arr.ancla.signo * mm));
+  }
+
+  /** Soltar el asa: el campo queda en su valor nuevo (Intro o «Aplicar» lo aplican, como al escribirlo). */
+  soltarAsaF11(): ResultadoAccion {
+    const m = this.m11;
+    const arr = m.asa.arrastre;
+    if (!arr) return { ok: false, motivo: 'No hay nada que soltar.' };
+    m.asa.arrastre = null;
+    this.h.sincronizarPanel();
+    const v = m.op?.valores[arr.ancla.campo];
+    return { ok: true, aviso: `${arr.ancla.campo === 'largo' ? 'Largo' : arr.ancla.campo === 'hondo' ? 'Hondo' : 'Ancho'} ${v ?? arr.base} mm: Intro aplica` };
+  }
+
+  /** El dedo salió del marco, la pestaña perdió el foco o Esc: el campo vuelve al valor que tenía al empezar. */
+  cancelarAsaF11(): boolean {
+    const m = this.m11;
+    const arr = m.asa.arrastre;
+    if (!arr) return false;
+    m.asa.arrastre = null;
+    if (m.op) this.campoOperacionF11(arr.ancla.campo, arr.base);
+    else this.h.sincronizarPanel();
+    return true;
+  }
+
+  // — Pincel con teclado (BL-T11-ASAS, `Pinceles.md` PI7) —
+
+  /** Derecha y arriba de la pantalla y hacia la cámara, en el marco de la pieza (sin cámara, la vista de ¾ del taller). */
+  private direccionesVistaLocal(p: PiezaColocada): { derecha: Vec3; arriba: Vec3; haciaCamara: Vec3 } {
+    const q = (this.h.escena as Partial<Escena>).camaraTaller?.quaternion;
+    const veh = q
+      ? (() => {
+          const r = new Vector3(1, 0, 0).applyQuaternion(q);
+          const u = new Vector3(0, 1, 0).applyQuaternion(q);
+          const b = new Vector3(0, 0, 1).applyQuaternion(q);
+          return { derecha: [r.x, r.y, r.z] as Vec3, arriba: [u.x, u.y, u.z] as Vec3, haciaCamara: [b.x, b.y, b.z] as Vec3 };
+        })()
+      : { ...DIRECCIONES_VISTA_POR_DEFECTO, haciaCamara: [0, 1, 0] as Vec3 };
+    return { derecha: vehiculoALocalMm(p, veh.derecha, true), arriba: vehiculoALocalMm(p, veh.arriba, true), haciaCamara: vehiculoALocalMm(p, veh.haciaCamara, true) };
+  }
+
+  /** El cursor del pincel sobre la pieza elegida (lo crea en la cara que mira a la cámara la primera vez), o null si la pieza no pasa a malla. */
+  cursorPincelF11(): CursorPincel | null {
+    const m = this.m11;
+    const e = this.piezaF11();
+    if (!e) return null;
+    if (m.cursorPincel?.uid === e.p.uid) return m.cursorPincel.cursor;
+    const malla = this.mallaDe(e.p, e.d);
+    const c = malla ? cursorInicial(malla, this.direccionesVistaLocal(e.p).haciaCamara) : null;
+    m.cursorPincel = c ? { uid: e.p.uid, cursor: c } : null;
+    return c;
+  }
+
+  /** Pone el cursor del pincel en un punto de la pieza (mm, marco de la pieza), pegado a su superficie. */
+  ponerCursorPincelF11(puntoMm: Vec3): CursorPincel | null {
+    const e = this.piezaF11();
+    const malla = e ? this.mallaDe(e.p, e.d) : null;
+    const c = e && malla ? puntoEnSuperficie(malla, puntoMm) : null;
+    this.m11.cursorPincel = c && e ? { uid: e.p.uid, cursor: c } : null;
+    this.mostrarCursorPincelTeclado();
+    return c;
+  }
+
+  /** Las flechas llevan el cursor (→ ← ↑ ↓ de la pantalla): al vértice cercano en esa dirección o 10 mm por el plano de la vista. */
+  moverCursorPincelF11(dx: number, dy: number): CursorPincel | null {
+    const e = this.piezaF11();
+    const c = this.cursorPincelF11();
+    const malla = e ? this.mallaDe(e.p, e.d) : null;
+    if (!e || !c || !malla) return null;
+    const v = this.direccionesVistaLocal(e.p);
+    const dir: Vec3 = [0, 1, 2].map((i) => v.derecha[i]! * dx + v.arriba[i]! * dy) as Vec3;
+    // Sobre la malla de ahora (un toque la cambió): primero se pega a la superficie.
+    const base = puntoEnSuperficie(malla, c.puntoMm) ?? c;
+    const n = moverCursorPincel(malla, base, dir);
+    this.m11.cursorPincel = { uid: e.p.uid, cursor: n };
+    this.mostrarCursorPincelTeclado();
+    this.h.sincronizarPanel();
+    return n;
+  }
+
+  private mostrarCursorPincelTeclado(): void {
+    const e = this.piezaF11();
+    const c = this.m11.cursorPincel;
+    if (!e || !c || c.uid !== e.p.uid || !(this.h.escena as Partial<Escena>).scene) return;
+    const p = localAVehiculoMm(e.p, c.cursor.puntoMm);
+    this.mostrarCursorF11({ punto: [p[0] / 1000, p[1] / 1000, p[2] / 1000], normal: localAVehiculoMm(e.p, c.cursor.normal, true) });
+  }
+
+  /**
+   * Espacio: un toque del pincel donde está el cursor, con el pincel y la fuerza elegidos (y su reflejo con el espejo). Es un trazo de un paso: lo mismo que un
+   * toque con el dedo en ese punto, y un solo paso de deshacer.
+   */
+  toquePincelF11(): ResultadoAccion {
+    const m = this.m11;
+    const e = this.piezaF11();
+    if (!e) return this.h.avisarNo('Elige una pieza para pintarla.');
+    if (m.trazo) this.soltarTrazoF11();
+    const c = this.cursorPincelF11();
+    if (!c) return this.h.avisarNo('Esta pieza no pasa a malla: el pincel no la pinta.');
+    const r = empezarTrazo(this.h.modelo.grafo, this.h.def, e.p.uid, this.ajusteF11(), m.numeroTrazo + 1);
+    if (!r.ok) {
+      m.error = `El pincel no pinta aquí: ${r.motivo}.`;
+      this.h.sincronizarPanel();
+      return { ok: false, motivo: m.error };
+    }
+    m.numeroTrazo++;
+    m.ultimoToque = { uid: e.p.uid, puntoMm: c.puntoMm };
+    m.trazo = moverTrazo(r.estado, { puntoMm: c.puntoMm, normal: c.normal });
+    this.soltarTrazoF11();
+    this.mostrarCursorPincelTeclado();
+    return m.error ? { ok: false, motivo: m.error } : { ok: true };
   }
 
   gizmoTapado(): boolean {

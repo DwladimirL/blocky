@@ -30,6 +30,8 @@ export function registrarGizmo(ctx: Contexto): void {
     },
   );
   ctx.gestoGizmo = gestoGizmo;
+  // BL-T11-ASAS (`TECLAS_PINCEL_TECLADO`): con la pestaña Pincel abierta, Espacio, [ ] y Mayús + [ ] son del pincel y Tab es del navegador.
+  ctx.entrada.fijarConsultaPincel(() => taller.modelarF11.pestanaF11 === 'pincel');
   conectarGestoGizmo(gestoGizmo, escena.lienzo, window);
   // Las pestañas y el ✕ de las hojas de Modelar, Conectar y Ajustar (cabecera común de BL-P7).
   // BL-T10-PASOS: «Más» · Mover de a de lo unido y de varias llega al editor (el paso de las flechas y del asa del gizmo).

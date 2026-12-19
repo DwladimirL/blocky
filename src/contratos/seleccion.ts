@@ -968,6 +968,28 @@ export const PASOS_SUBELEMENTO_M = [0.125, 0.01, 0.001] as const;
 export const PASO_RADIO_PINCEL_MM = 10;
 export const PASO_FUERZA_PINCEL = 0.1;
 
+/**
+ * BL-T11-ASAS (desvío 14 de BL-T11-ARREGLOS, BL-P9 `Pinceles.md` PI7): el Pincel entero con teclado. Con la pestaña Pincel abierta (contexto que la entrada
+ * consulta, `EstadoEntrada.fijarConsultaPincel`): Espacio da un toque donde está el cursor del pincel (`pincelToque`); [ ] cambian el radio
+ * (`pincelRadioMenos`/`Mas`) y Mayús + [ ] la fuerza (`pincelFuerzaMenos`/`Mas`), en vez de pasar de punto; las flechas llevan el cursor por la superficie
+ * (son los botones de siempre `gizmoDerecha`… `gizmoAbajo`: no hay botón nuevo en `BOTONES`) y Tab sale de la escena (no recorre asas: el Pincel no tiene gizmo).
+ * Ninguna tecla de antes cambia fuera de ese contexto.
+ */
+export const TECLAS_PINCEL_TECLADO = {
+  pincelToque: ['Space'],
+  pincelRadioMenos: ['BracketLeft'],
+  pincelRadioMas: ['BracketRight'],
+  pincelFuerzaMenos: ['Shift+BracketLeft'],
+  pincelFuerzaMas: ['Shift+BracketRight'],
+  gizmoDerecha: ['ArrowRight'],
+  gizmoIzquierda: ['ArrowLeft'],
+  gizmoArriba: ['ArrowUp'],
+  gizmoAbajo: ['ArrowDown'],
+} as const satisfies Partial<Record<BotonEntrada, readonly string[]>>;
+
+/** Cuánto lleva cada flecha el cursor del pincel en el plano de la vista, en mm, si no hay un vértice más cerca en esa dirección. */
+export const PASO_CURSOR_PINCEL_MM = 10;
+
 // — Superficie bajo el puntero (D-90) —
 
 /**
@@ -1086,8 +1108,12 @@ export function grafoATecnico(pose: { posicion: Vec3; rotacion: Vec3; tamanoM?: 
 export type ModoGizmo = 'mover' | 'girar' | 'estirar';
 export type EjeGizmo = 'x' | 'y' | 'z';
 
-/** Las asas del gizmo (`Gizmo.md` § Forma). Flecha: lado + del eje; cubo: lado −; anillo: giro; disco: el centro. */
-export type IdAsa = 'flechaX' | 'flechaY' | 'flechaZ' | 'cuboX' | 'cuboY' | 'cuboZ' | 'anilloX' | 'anilloY' | 'anilloZ' | 'disco';
+/**
+ * Las asas del gizmo (`Gizmo.md` § Forma). Flecha: lado + del eje; cubo: lado −; anillo: giro; disco: el centro.
+ * BL-T11-ASAS (`Gizmo.md` v4, desvío 6 de BL-T11-ARREGLOS, aditivo): `asaN` lleva la cara por su normal con Extruir o Hueco abiertos; `asaB` ensancha el
+ * bisel desde su arista. No van en `ASAS_GIZMO` (el gizmo de siempre) sino en `ASAS_OPERACION`: solo salen con esa operación abierta en Modelar · Malla.
+ */
+export type IdAsa = 'flechaX' | 'flechaY' | 'flechaZ' | 'cuboX' | 'cuboY' | 'cuboZ' | 'anilloX' | 'anilloY' | 'anilloZ' | 'disco' | 'asaN' | 'asaB';
 
 export interface AsaGizmo {
   id: IdAsa;
@@ -1124,8 +1150,26 @@ export const ASAS_GIZMO: readonly AsaGizmo[] = [
   asa('disco', 'mover', null, 1),
 ];
 
+/**
+ * BL-T11-ASAS: las asas de una operación de Modelar · Malla (`Gizmo.md` v4). Sin eje del vehículo (`eje` null): su dirección la da `EstadoGizmo.direccionAsa`
+ * (la normal de la cara, o hacia afuera desde la arista del bisel). Se arrastran de a `PASO_ASA_OPERACION_MM` y mueven el mismo campo que la hoja y las
+ * flechas (Extruir: Largo; Hueco: Hondo; Bisel: Ancho).
+ */
+export const ASAS_OPERACION: readonly AsaGizmo[] = [
+  { id: 'asaN', modo: 'estirar', eje: null, signo: 1, clave: 'N', etiqueta: 'Llevar la cara por su normal' },
+  { id: 'asaB', modo: 'estirar', eje: null, signo: 1, clave: 'B', etiqueta: 'Ensanchar el bisel' },
+];
+
+/** ¿Es un asa de operación (N o B) y no del gizmo de siempre? */
+export function esAsaOperacion(id: IdAsa): id is 'asaN' | 'asaB' {
+  return id === 'asaN' || id === 'asaB';
+}
+
+/** El paso de las asas N y B al arrastrar, en mm (las flechas siguen de a 10 mm, `PASO_TECLA_OPERACION_MM` de Modelar). */
+export const PASO_ASA_OPERACION_MM = 1;
+
 export function asaPorId(id: IdAsa): AsaGizmo {
-  return ASAS_GIZMO.find((a) => a.id === id)!;
+  return ASAS_GIZMO.find((a) => a.id === id) ?? ASAS_OPERACION.find((a) => a.id === id)!;
 }
 
 /** Qué transforma el gizmo (`data-modo` de `.bl-gizmo`): G1 pieza, G2 grupo (lo unido o varias), G3 colocar una pieza nueva, G4 un punto. */
@@ -1242,6 +1286,11 @@ export interface EstadoGizmo {
   arrastre: { cantidad: number; choca: boolean; motivo?: string } | null;
   /** El texto de la placa de lectura (`.bl-gizmo__lectura`) con su unidad, por ejemplo «Adelante (Z) +0,5 m · 1 celda»; null si no hay placa. */
   lectura: string | null;
+  /**
+   * BL-T11-ASAS (aditivo): con `asaN` o `asaB` en `asas`, hacia dónde apunta el asa desde el pivote: vector unitario en el marco del vehículo (la normal de la
+   * cara, o hacia afuera desde la arista). Ausente en el gizmo de siempre.
+   */
+  direccionAsa?: Vec3;
 }
 
 /** El estado en reposo para lo elegido, con el pivote que da el editor. null con «nada». */
@@ -1262,7 +1311,7 @@ export function gizmoEnReposo(
 /** El asa que sigue (o la anterior) al recorrer con Tab (o Mayús + Tab) entre las visibles; desde ninguna, la primera (o la última). */
 export function asaVecina(asas: readonly IdAsa[], actual: IdAsa | null, sentido: 1 | -1): IdAsa | null {
   if (asas.length === 0) return null;
-  const orden = ASAS_GIZMO.map((a) => a.id).filter((id) => asas.includes(id));
+  const orden = [...ASAS_GIZMO, ...ASAS_OPERACION].map((a) => a.id).filter((id) => asas.includes(id));
   if (actual === null || !orden.includes(actual)) return sentido > 0 ? orden[0]! : orden[orden.length - 1]!;
   const i = orden.indexOf(actual);
   return orden[(i + sentido + orden.length) % orden.length]!;
