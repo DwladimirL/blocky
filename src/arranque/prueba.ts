@@ -12,6 +12,11 @@ import { calcularHojaCarro } from '../stats/carro';
 import { masaGrafoKg, textoPlacaTren } from '../ui/convoy';
 import { crearSeguidorAvisos, crearSeguidorVuelo } from '../ui/hud-vuelo';
 import type { Contexto } from './contexto';
+import type { EscenarioMundo } from '../contratos/mundo';
+import type { SesionClima } from '../contratos/clima';
+import { escenarioPorId, OLEAJE_MAR_POR_DEFECTO, terrenosDeClima } from '../mundo/escenarios';
+import { cifrasEnElAgua } from '../stats/agua';
+import { ClimaUI, type TerrenoClima } from '../ui/clima';
 
 export function registrarPrueba(ctx: Contexto): void {
   const { lienzo, escena, entrada, tactil, modelo, def, ui, taller, camaraUI, panelBanco, editorVia, modoViaUI, pantallaConvoy, esTactil } = ctx;
@@ -65,6 +70,8 @@ export function registrarPrueba(ctx: Contexto): void {
       ...(escenario.via ? { via: escenario.via } : {}),
       planos: (id: string) => ctx.planosConvoy.get(id)?.vehiculo.grafo ?? null,
       f12: ctx.f12,
+      // F13 (BL-T13-CIERRE-A): agua, clima y hélice con `?f13`, con el clima y el oleaje de la sesión (D-120).
+      ...(ctx.f13 ? { f13: true, clima: ctx.sesionClima } : {}),
     };
     const prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), opcionesPrueba);
     if (modoEsc) {
@@ -147,6 +154,108 @@ export function registrarPrueba(ctx: Contexto): void {
   // BL-MJ-5 (H5): P prueba desde el taller, como «Probar ▶» (la tecla solo está en la tabla del taller; en la prueba, P sigue pausando el banco).
   // Esc ya volvía: `subirNivel` en la prueba llama a `volverAlTaller` (bucle-juego.ts).
   entrada.oirBoton('probar', () => {
-    if (!ctx.prueba) entrarPrueba();
+    if (!ctx.prueba) ctx.entrarPrueba();
   });
+  // F13 (BL-T13-CIERRE-A): el clima, el oleaje y el terreno de la prueba (solo con `?f13`). Va aquí, tras la prueba, porque envuelve `entrarPrueba` y
+  // `volverAlTaller` (y `main.ts` no es de este encargo).
+  registrarClima(ctx);
+}
+
+/** El terreno como sale en la lista de la hoja: con agua calma (Lago) u oleaje (Mar), o seco. Pura. */
+export function terrenoDeLista(e: EscenarioMundo): TerrenoClima {
+  const agua = e.geometria.find((g) => g.tipo === 'agua')?.agua;
+  return { id: e.id, nombre: e.nombre, agua: agua ? (agua.conOleaje ? 'oleaje' : 'calmo') : null };
+}
+
+/** El oleaje con que abre un terreno (D-119): el Mar, con `OLEAJE_MAR_POR_DEFECTO` si la sesión estaba en calma; los demás, el de la sesión (el Lago es calmo igual). Pura. */
+export function sesionAlElegirTerreno(s: SesionClima, id: string): SesionClima {
+  return id === 'mar' && s.oleaje.alturaM === 0 ? { ...s, oleaje: { ...OLEAJE_MAR_POR_DEFECTO } } : s;
+}
+
+/**
+ * F13 (BL-T13-CIERRE-A): el clima, el oleaje y el terreno de la prueba (`Clima.md`, `Agua.md` W1/W2) y «En el agua ≈» del taller. Todo detrás de `?f13`: sin la
+ * bandera no se registra nada y el juego queda como antes. El clima no se guarda en el plano (D-120): vive en `ctx.sesionClima` mientras la pestaña está abierta.
+ * Vive en este archivo (no en uno propio) porque cada archivo de `src/arranque/` se registra desde `main.ts`, que no es de este encargo.
+ */
+function registrarClima(ctx: Contexto): void {
+  if (!ctx.f13) return;
+  const { raiz, escena, ui, modelo, def } = ctx;
+
+  // El terreno elegido en la hoja (null: el de la dirección o el del desafío). Manda sobre los dos; la vía del modo «Vía», si la hay, se queda.
+  let elegido: EscenarioMundo | null = null;
+  const base = ctx.escenarioDePrueba;
+  ctx.escenarioDePrueba = (): EscenarioMundo => {
+    const e = base();
+    return elegido ? { ...elegido, ...(e.via ? { via: e.via } : {}) } : e;
+  };
+
+  const climaUI = new ClimaUI(raiz, {
+    sesion: () => ctx.sesionClima,
+    terreno: () => elegido?.id ?? ctx.escenario.id,
+    terrenos: terrenosDeClima().map(terrenoDeLista),
+    alCambiarClima: (s) => ctx.fijarSesionClima(s),
+    alCambiarTerreno: (id) => {
+      const e = escenarioPorId(id, { f13: true });
+      const enPrueba = !!ctx.prueba;
+      // Cambiar de terreno reinicia la prueba en su salida; el clima se queda (`Clima.md`, W2).
+      if (enPrueba) ctx.volverAlTaller();
+      elegido = e;
+      ctx.escenario = e;
+      escena.construirMundo(e);
+      ctx.fijarSesionClima(sesionAlElegirTerreno(ctx.sesionClima, e.id));
+      if (enPrueba) {
+        ctx.entrarPrueba();
+        climaUI.abrir(true);
+      }
+    },
+  });
+
+  ctx.fijarSesionClima = (s: SesionClima) => {
+    ctx.sesionClima = s;
+    escena.fijarClimaEscena(s);
+    ctx.prueba?.fijarClima(s);
+    climaUI.pintar();
+  };
+  // `?escenario=mar` abre el Mar con su oleaje.
+  ctx.fijarSesionClima(sesionAlElegirTerreno(ctx.sesionClima, ctx.escenario.id));
+
+  // El botón sale en el HUD de la prueba (a la izquierda de Capas) y se va con la hoja al volver al taller.
+  const entrar = ctx.entrarPrueba;
+  ctx.entrarPrueba = () => {
+    entrar();
+    climaUI.mostrar(!!ctx.prueba);
+  };
+  const volver = ctx.volverAlTaller;
+  ctx.volverAlTaller = () => {
+    volver();
+    climaUI.mostrar(false);
+  };
+
+  // «En el agua ≈» al pie de las stats del taller, cada vez que se pintan (sin tocar `arranque/taller.ts`).
+  const mostrarHoja = ui.mostrarHoja.bind(ui);
+  ui.mostrarHoja = (hoja, extra) => {
+    mostrarHoja(hoja, extra);
+    ui.mostrarEnElAgua(cifrasEnElAgua(modelo.grafo, def));
+  };
+  ui.mostrarEnElAgua(cifrasEnElAgua(modelo.grafo, def));
+
+  // Para las e2e (`tests/e2e/f13.cjs`): leer el estado sin depender del dibujo.
+  (window as unknown as { __blockyF13?: object }).__blockyF13 = {
+    sesion: () => ctx.sesionClima,
+    terreno: () => elegido?.id ?? ctx.escenario.id,
+    prueba: () => {
+      const p = ctx.prueba;
+      if (!p) return null;
+      return { tiempoS: p.sim.tiempoS, sumergida: p.sim.fraccionSumergida, helices: p.sim.estadosHelices(), velocidadKmh: p.telemetria.velocidadKmh, altitudM: p.telemetria.altitudM };
+    },
+    particulas: () => escena.cantidadParticulas,
+    /** Pone este grafo en el taller (como abrir un plano): las e2e prueban un barco sin un ejemplo propio. */
+    cargar: (g: GrafoVehiculo) => {
+      if (ctx.prueba) ctx.volverAlTaller();
+      modelo.reemplazar(structuredClone(g));
+      ctx.taller.refrescar();
+      escena.centrarOrbita(modelo.grafo, def);
+    },
+    aguas: () => escena.aguas.length,
+  };
 }

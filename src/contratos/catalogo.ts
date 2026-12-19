@@ -23,7 +23,9 @@ export type CategoriaPieza =
   | 'mecanismo'
   | 'camara'
   // F6 tanda 3 (D-63, aditivo): el cilindro de combustión del motor armado a mano. No es un motor por sí solo: lo es con su pistón, su biela y su manivela.
-  | 'cilindro';
+  | 'cilindro'
+  // F13 (D-122, aditivo, BL-T13-CIERRE-A): la hélice de barco. Recibe par por su bisagra como una rueda y empuja solo en el agua (`src/fisica/helice.ts`).
+  | 'helice';
 
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
@@ -753,6 +755,7 @@ export function reflejoPorDefecto(d: Pick<DefinicionPieza, 'categoria' | 'reflej
     case 'transmision':
     case 'propulsor':
     case 'mecanismo':
+    case 'helice':
       return 'giro';
     case 'ala':
       return 'lado';

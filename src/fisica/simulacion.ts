@@ -67,6 +67,7 @@ import {
   centroDePieza,
   distanciaEntreEjesM,
   esBisagraDeRueda,
+  agarreConClima,
   esCategoriaRueda,
   fuerzasNeumatico,
   fuerzaSuspensionN,
@@ -89,6 +90,17 @@ import { aplicarContacto, contactoDeElemento, contactoDePieza } from './contacto
 import { CintasFisica, crearCintaDeElemento, SeguidorNoArrastra, velocidadDeCinta, type EventoCinta } from './cinta';
 import { ObjetosMundo } from './objetos';
 import { friccionLona } from '../catalogo/cinta';
+// F13 (BL-T13-CIERRE-A): agua, clima y hélice en la física, solo con `opciones.f13`.
+import type { HelicePieza } from '../contratos/catalogo';
+import type { ElementoMundo } from '../contratos/mundo';
+import { densidadFluido, dentroDeAguaXZ } from '../contratos/mundo';
+import type { SesionClima } from '../contratos/clima';
+import { SESION_CLIMA_INICIAL, superficieAgua, velocidadVerticalOla } from '../contratos/clima';
+import { multiplicadoresClima } from '../clima/factores';
+import { densidadMedioEn, fuerzasAgua, muestreoDePieza, type MundoAgua, type MuestreoPieza, type PiezaEnAgua } from './agua';
+import { fuerzasHelice, type FluidoHelice, type FuerzasHelice } from './helice';
+import { inerciaHeliceKgM2 } from '../catalogo/helice';
+import { estimarFlotacion } from '../stats/flotacion';
 
 let listo: Promise<void> | null = null;
 
@@ -215,6 +227,33 @@ interface CuerpoArmado {
   colliders: RAPIER.Collider[];
 }
 
+/**
+ * F13 (BL-T13-CIERRE-A): una hélice en la física. Como una rueda de rayo, no es un cuerpo aparte: va en el cuerpo de lo que la sostiene y su giro (`omega`) lo
+ * lleva este estado, con el par del motor (por cable o por el tren motriz) y la carga del agua (`parPedidoNm`).
+ */
+interface HeliceFisica {
+  uid: Uid;
+  cuerpo: number;
+  /** El centro del disco y su eje (+Z local de la pieza), en el marco del vehículo. */
+  centroLocal: Vector3;
+  ejeLocal: Vector3;
+  helice: HelicePieza;
+  /** kg·m²: la de la hélice más la del eje del motor (`INERCIA_EJE_HELICE_KGM2`). */
+  inercia: number;
+  omega: number;
+  /** Los motores eléctricos unidos a ella (le dan par con su orden de acelerar). */
+  motores: Uid[];
+  /** Lo último que dio `fuerzasHelice` (para la telemetría y las pruebas). */
+  salida: FuerzasHelice | null;
+  parMotorNm: number;
+}
+
+/**
+ * F13: la inercia del eje y el rotor del motor que mueve una hélice, en kg·m² (estimada: un rotor de motor eléctrico chico). Sin ella la hélice sola (≈ 0,01 kg·m²)
+ * saltaría de 0 a todo el giro en un paso de 1/60 s.
+ */
+export const INERCIA_EJE_HELICE_KGM2 = 0.02;
+
 export interface ResultadoPaso {
   estado: EstadoFisico;
   telemetria: Telemetria;
@@ -296,7 +335,7 @@ export function rotulasEntreRuedas(grafo: GrafoVehiculo, def: BuscarDef): Set<Ui
   return vivas;
 }
 
-function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false, vivas: ReadonlySet<Uid> = new Set()): Uid[][] {
+function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false, vivas: ReadonlySet<Uid> = new Set(), rigidasExtra: ReadonlySet<Uid> = new Set()): Uid[][] {
   const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
   const raiz = (x: Uid): Uid => {
     while (padre.get(x) !== x) x = padre.get(x)!;
@@ -304,6 +343,11 @@ function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = f
   };
   const primeraMovil = new Map<Uid, Uid>();
   for (const u of grafo.uniones) {
+    // F13: la bisagra de una hélice la deja en el cuerpo de lo que la sostiene (su giro lo lleva `HeliceFisica`, como el de una rueda de rayo).
+    if (rigidasExtra.has(u.uid)) {
+      if (padre.has(u.a.pieza) && padre.has(u.b.pieza)) padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
+      continue;
+    }
     const rigida = u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u, grafo, def) && !vivas.has(u.uid));
     if (!rigida || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
     const movilA = esPuntoMovil(def, grafo, u.a.pieza, u.a.punto);
@@ -493,6 +537,22 @@ export class SimulacionVehiculo {
   private readonly noArrastra: SeguidorNoArrastra | null = null;
   /** Las cintas que son piezas del vehículo (se rearman al reaparecer). */
   private cintasPieza: string[] = [];
+  // — F13 (BL-T13-CIERRE-A) —
+  private readonly f13: boolean;
+  private sesionClima: SesionClima = SESION_CLIMA_INICIAL;
+  /** Los elementos `agua` del escenario: con `f13` no tienen collider (la física les aplica empuje y arrastre). */
+  private aguas: ElementoMundo[] = [];
+  private piezasAgua: { uid: Uid; muestreo: MuestreoPieza; cuerpo: number; pos: Vector3; rot: Quaternion }[] = [];
+  private helices: HeliceFisica[] = [];
+  /** La μ de cada collider sin el clima, por su handle: el clima la multiplica y el rayo de la rueda la lee sin él (el agarre ya lleva el suyo). */
+  private friccionMundo = new Map<number, number>();
+  private friccionVehiculo = new Map<number, number>();
+  private faltaEmpujeKgEstimado: number | null = null;
+  private seHundeAvisado = false;
+  private heliceFueraAvisado = false;
+  private potenciaMotorW = 0;
+  /** De 0 a 1: la parte del volumen del vehículo bajo el agua en el último paso. */
+  private fraccionSumergidaPaso = 0;
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -502,8 +562,10 @@ export class SimulacionVehiculo {
      * BL-MEC (enmienda a D-47): `mecanismosEnVivo` simula los mecanismos armados a mano también fuera del banco (ajuste de rendimiento para computadoras potentes,
      * `src/rendimiento/ajustes.ts`). Sin él, fuera del banco quedan rígidos.
      */
-    private readonly opciones: { mecanismosEnVivo?: boolean; creacionDe?: ReadonlyMap<Uid, string>; f12?: boolean } = {},
+    private readonly opciones: { mecanismosEnVivo?: boolean; creacionDe?: ReadonlyMap<Uid, string>; f12?: boolean; f13?: boolean; clima?: SesionClima } = {},
   ) {
+    this.f13 = !!opciones.f13;
+    if (opciones.clima) this.sesionClima = opciones.clima;
     this.creacionDe = escenario.convoy && escenario.via ? (opciones.creacionDe ?? new Map()) : new Map();
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
     this.mundo = new RAPIER.World(new RAPIER.Vector3(0, -g0, 0));
@@ -529,6 +591,11 @@ export class SimulacionVehiculo {
     for (const e of escenario.geometria) {
       // F12 (BL-T12-CIERRE): los sueltos y cinemáticos los crea `ObjetosMundo` (aquí serían cajas fijas encima de cada uno); la cinta, su cuerpo con la lona.
       if (e.tipo === 'suelto' || e.tipo === 'cinematico') continue;
+      // F13 (pedido de BL-T13-CONTRATOS y AGUA): con `f13` el agua no choca; la empuja `aplicarAgua`. Sin la bandera sigue siendo una caja (como antes).
+      if (e.tipo === 'agua' && this.f13) {
+        this.aguas.push(e);
+        continue;
+      }
       if (e.tipo === 'cinta' && this.cintas) {
         crearCintaDeElemento(this.mundo, this.cintas, e, GRUPO_MUNDO);
         continue;
@@ -541,7 +608,8 @@ export class SimulacionVehiculo {
         .setCollisionGroups(GRUPO_MUNDO);
       // F12 (D-107): fricción y rebote del elemento con las reglas del contrato (promedio y mayor).
       if (f12) aplicarContacto(desc, contactoDeElemento(e));
-      this.mundo.createCollider(desc);
+      const col = this.mundo.createCollider(desc);
+      if (this.f13) this.friccionMundo.set(col.handle, col.friction());
     }
     this.armarVehiculo();
     // F12: los objetos después del suelo y del vehículo (buscan solapes con lo ya creado para subir lo que aparece dentro, BL-T12-OBJETOS).
@@ -571,9 +639,12 @@ export class SimulacionVehiculo {
     const mecanismosRigidos = !this.escenario.banco && !this.opciones.mecanismosEnVivo;
     // D-78: la rótula entre dos partes con ruedas propias se simula siempre; las demás uniones de mecanismo siguen rígidas.
     const vivas = mecanismosRigidos ? rotulasEntreRuedas(this.grafo, this.def) : new Set<Uid>();
-    this.rigidosQuedan = mecanismosRigidos && this.grafo.uniones.some((u) => esUnionDeMecanismo(u, this.grafo, this.def) && !vivas.has(u.uid));
+    // F13: las bisagras de las hélices quedan rígidas en el cuerpo de lo que las sostiene (el giro lo lleva `HeliceFisica`).
+    const conHelice = this.f13 ? new Set(this.grafo.piezas.filter((p) => !!this.def(p.tipo)?.helice).map((p) => p.uid)) : new Set<Uid>();
+    const unionesHelice = new Set(this.grafo.uniones.filter((u) => u.tipo === 'bisagra' && (conHelice.has(u.a.pieza) || conHelice.has(u.b.pieza))).map((u) => u.uid));
+    this.rigidosQuedan = mecanismosRigidos && this.grafo.uniones.some((u) => esUnionDeMecanismo(u, this.grafo, this.def) && !vivas.has(u.uid) && !unionesHelice.has(u.uid));
     const rigidaDeMecanismo = (u: Union) => mecanismosRigidos && esUnionDeMecanismo(u, this.grafo, this.def) && !vivas.has(u.uid);
-    const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos, vivas);
+    const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos, vivas, unionesHelice);
     const grupoDe = new Map<Uid, number>();
     grupos.forEach((g, i) => g.forEach((uid) => grupoDe.set(uid, i)));
 
@@ -828,7 +899,235 @@ export class SimulacionVehiculo {
     }
     if (this.via && this.ruedas.some((r) => r.tren)) this.ponerEnVia();
     this.armarEnganches();
+    if (this.f13) this.armarF13();
     this.guardarPoses(true);
+  }
+
+  /**
+   * F13 (BL-T13-CIERRE-A): lo del agua y la hélice para el vehículo recién armado (al empezar y al reaparecer): la μ sin clima de sus colliders, el muestreo de cada
+   * pieza (`muestreoDePieza`, una vez) con el cuerpo que la lleva (una rueda de rayo, el de su apoyo), las hélices y la estimación «se hunde» para el aviso.
+   */
+  private armarF13(): void {
+    this.friccionVehiculo = new Map();
+    for (const c of this.cuerpos) for (const col of c.colliders) this.friccionVehiculo.set(col.handle, col.friction());
+    this.piezasAgua = [];
+    this.helices = [];
+    this.seHundeAvisado = false;
+    this.heliceFueraAvisado = false;
+    this.fraccionSumergidaPaso = 0;
+    const apoyoRueda = new Map(this.ruedas.map((r) => [r.uid, r.chasis]));
+    if (this.aguas.length > 0) {
+      for (const p of this.grafo.piezas) {
+        const d = this.def(p.tipo);
+        const m = d ? muestreoDePieza(d, p) : null;
+        if (!m) continue;
+        const cuerpo = apoyoRueda.get(p.uid) ?? this.cuerpoDePieza.get(p.uid);
+        if (cuerpo === undefined || !this.cuerpos[cuerpo]?.cuerpo.isDynamic()) continue;
+        this.piezasAgua.push({ uid: p.uid, muestreo: m, cuerpo, pos: new Vector3(...p.posicion), rot: cuaternionDe(p.rotacion) });
+      }
+      const est = estimarFlotacion(this.grafo, this.def, densidadFluido(this.aguas[0]!)).vehiculo;
+      this.faltaEmpujeKgEstimado = est.flota === false && est.masaAFlote.valor !== null ? Math.max(0, this.masaTotal - est.masaAFlote.valor) : null;
+    }
+    const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
+    for (const p of this.grafo.piezas) {
+      const d = this.def(p.tipo);
+      const h = p.helice ?? d?.helice;
+      const cuerpo = this.cuerpoDePieza.get(p.uid);
+      if (!d || !h || cuerpo === undefined) continue;
+      const q = cuaternionDe(p.rotacion);
+      const centroLocal = new Vector3(...centroEnvolventeLocal(p)).applyQuaternion(q).add(new Vector3(...p.posicion));
+      const motores: Uid[] = [];
+      for (const u of this.grafo.uniones) {
+        const otro = u.a.pieza === p.uid ? u.b.pieza : u.b.pieza === p.uid ? u.a.pieza : null;
+        const po = otro !== null ? porUid.get(otro) : undefined;
+        if (po && this.def(po.tipo)?.categoria === 'motor' && !motores.includes(po.uid)) motores.push(po.uid);
+      }
+      this.helices.push({
+        uid: p.uid,
+        cuerpo,
+        centroLocal,
+        ejeLocal: new Vector3(0, 0, 1).applyQuaternion(q),
+        helice: h,
+        inercia: inerciaHeliceKgM2(h) + INERCIA_EJE_HELICE_KGM2,
+        omega: 0,
+        motores,
+        salida: null,
+        parMotorNm: 0,
+      });
+    }
+    this.aplicarFriccionClima();
+  }
+
+  /** F13 (D-115): la μ de los colliders del vehículo y del mundo por el multiplicador de fricción del clima (las ruedas, por el agarre). */
+  private aplicarFriccionClima(): void {
+    const k = multiplicadoresClima(this.sesionClima.clima).friccion;
+    for (const mapa of [this.friccionMundo, this.friccionVehiculo]) {
+      for (const [h, mu] of mapa) this.mundo.getCollider(h)?.setFriction(mu * k);
+    }
+  }
+
+  /**
+   * F13 (D-120): cambia el clima o el oleaje con la prueba en marcha (no se guarda en el grafo, D-11). Sin `f13` no hace nada.
+   */
+  fijarSesionClima(s: SesionClima): void {
+    if (!this.f13) return;
+    this.sesionClima = s;
+    this.aplicarFriccionClima();
+  }
+
+  /** F13: el clima y el oleaje con que corre la física. */
+  get clima(): SesionClima {
+    return this.sesionClima;
+  }
+
+  /** s simulados desde que se armó la física: el tiempo de la ola (la escena dibuja `alturaOla` con este mismo). */
+  get tiempoS(): number {
+    return this.paso * PASO_FISICA_S;
+  }
+
+  /** F13: kg que le faltan al vehículo para flotar (estimación del taller en el agua del escenario), o null si flota o no hay agua. */
+  get faltaEmpujeKg(): number | null {
+    return this.faltaEmpujeKgEstimado;
+  }
+
+  /** F13: de 0 a 1, la parte del volumen del vehículo bajo el agua en el último paso. */
+  get fraccionSumergida(): number {
+    return this.fraccionSumergidaPaso;
+  }
+
+  /** F13: el estado de cada hélice (giro en rpm, empuje en N, sumergida de 0 a 1), para la interfaz y las pruebas. */
+  estadosHelices(): { uid: Uid; rpm: number; empujeN: number; sumergida: number; centro: [number, number, number] | null; motivo?: string }[] {
+    return this.helices.map((h) => ({
+      uid: h.uid,
+      centro: this.centroHelice(h),
+      rpm: (h.omega * 60) / (2 * Math.PI),
+      empujeN: h.salida?.empujeN ?? 0,
+      sumergida: h.salida?.sumergida ?? 0,
+      ...(h.salida?.motivo ? { motivo: h.salida.motivo } : {}),
+    }));
+  }
+
+  private centroHelice(h: HeliceFisica): [number, number, number] | null {
+    const c = this.cuerpos[h.cuerpo]?.cuerpo;
+    if (!c) return null;
+    const r = c.rotation();
+    return aV3(h.centroLocal.clone().applyQuaternion(new Quaternion(r.x, r.y, r.z, r.w)).add(aVec(c.translation())));
+  }
+
+  private mundoAgua(gravedadMs2: number): MundoAgua {
+    return { aguas: this.aguas, oleaje: this.sesionClima.oleaje, tiempoS: this.tiempoS, gravedadMs2 };
+  }
+
+  /**
+   * F13 (pedidos de BL-T13-AGUA): empuje y arrastre del agua por pieza (`fuerzasAgua`, 8 puntos por pieza), sumados en cada cuerpo como impulsos de este paso
+   * (se reponen cada paso, como las demás fuerzas de la simulación). Da el aviso «Se hunde» cuando el vehículo que la estimación hunde ya está en el agua.
+   */
+  private aplicarAgua(dt: number, g: number, avisos: AvisoFisica[]): void {
+    if (this.piezasAgua.length === 0) return;
+    const lista: PiezaEnAgua[] = [];
+    const cuerpoDe = new Map<Uid, RAPIER.RigidBody>();
+    for (const pa of this.piezasAgua) {
+      const c = this.cuerpos[pa.cuerpo]?.cuerpo;
+      if (!c) continue;
+      const r = c.rotation();
+      const q = new Quaternion(r.x, r.y, r.z, r.w);
+      const pos = pa.pos.clone().applyQuaternion(q).add(aVec(c.translation()));
+      const rot = q.multiply(pa.rot);
+      cuerpoDe.set(pa.uid, c);
+      lista.push({
+        uid: pa.uid,
+        muestreo: pa.muestreo,
+        posicion: aV3(pos),
+        rotacion: { x: rot.x, y: rot.y, z: rot.z, w: rot.w },
+        velocidadLineal: aV3(c.linvel()),
+        velocidadAngular: aV3(c.angvel()),
+        centroCuerpo: aV3(c.worldCom()),
+      });
+    }
+    let volumen = 0;
+    let sumergido = 0;
+    for (const f of fuerzasAgua(lista, this.mundoAgua(g))) {
+      const pa = this.piezasAgua.find((x) => x.uid === f.uid);
+      if (pa) volumen += pa.muestreo.volumenM3;
+      sumergido += f.volumenSumergidoM3;
+      const c = cuerpoDe.get(f.uid);
+      if (!c || f.fraccionSumergida <= 0) continue;
+      c.applyImpulse({ x: f.fuerza[0] * dt, y: f.fuerza[1] * dt, z: f.fuerza[2] * dt }, true);
+      c.applyTorqueImpulse({ x: f.par[0] * dt, y: f.par[1] * dt, z: f.par[2] * dt }, true);
+    }
+    this.fraccionSumergidaPaso = volumen > 0 ? Math.min(1, sumergido / volumen) : 0;
+    // A8 (BL-P11): masa contra empuje. Sale una vez por prueba (y al reaparecer), cuando el vehículo que no flota tiene ya la mitad de su volumen en el agua.
+    if (this.faltaEmpujeKgEstimado !== null && !this.seHundeAvisado && this.fraccionSumergidaPaso > 0.5) {
+      this.seHundeAvisado = true;
+      avisos.push('se-hunde');
+    }
+  }
+
+  /** F13: el agua bajo el centro de una hélice (densidad y profundidad, con la ola) o el aire; y la velocidad vertical de la superficie ahí. */
+  private fluidoEn(p: Vector3): { fluido: FluidoHelice; vyAgua: number } {
+    for (const e of this.aguas) {
+      if (!e.agua || !dentroDeAguaXZ(e, p.x, p.z) || p.y < e.posicion[1] - e.medidas[1] / 2) continue;
+      const o = this.sesionClima.oleaje;
+      const sup = superficieAgua(e, p.x, p.z, this.tiempoS, o);
+      const vy = e.agua.conOleaje ? velocidadVerticalOla(p.x, p.z, this.tiempoS, o) : 0;
+      return { fluido: { tipo: 'agua', densidadKgM3: densidadFluido(e), profundidadCentroM: sup - p.y }, vyAgua: vy };
+    }
+    return { fluido: { tipo: 'aire' }, vyAgua: 0 };
+  }
+
+  /**
+   * F13 (pedidos de BL-T13-HELICE): el giro y el empuje de cada hélice. El par del motor llega por cable (un motor eléctrico unido a ella, con su orden de acelerar
+   * y lo que le dio la red) o por el tren motriz (`parTrenDe`, como una rueda); el agua le pide `parPedidoNm` (la carga). El empuje va en el centro del disco y el par
+   * de reacción al cuerpo. Con par y fuera del agua, el aviso A11 (una vez, hasta que vuelve a empujar).
+   */
+  private aplicarHelices(
+    dt: number,
+    ordenes: OrdenesPiezas,
+    reparto: RepartoEnergia,
+    parTrenDe: (uid: Uid) => number,
+    avisos: AvisoFisica[],
+  ): number {
+    let potenciaW = 0;
+    for (const h of this.helices) {
+      const c = this.cuerpos[h.cuerpo]?.cuerpo;
+      if (!c) continue;
+      const r = c.rotation();
+      const q = new Quaternion(r.x, r.y, r.z, r.w);
+      const centro = h.centroLocal.clone().applyQuaternion(q).add(aVec(c.translation()));
+      const eje = h.ejeLocal.clone().applyQuaternion(q);
+      let parMotor = parTrenDe(h.uid);
+      let omegaMax = Infinity;
+      for (const m of h.motores) {
+        const o = ordenes.ordenes.find((x) => x.pieza === m && x.tipo === 'acelerar');
+        const p = this.grafo.piezas.find((x) => x.uid === m);
+        const d = p && this.def(p.tipo);
+        if (!d) continue;
+        const rpm = d.stats.find((x) => x.clave === 'rpmMax')?.valor;
+        if (rpm) omegaMax = Math.min(omegaMax, (rpm * 2 * Math.PI) / 60);
+        if (!o || o.intensidad === 0) continue;
+        const frac = (reparto.fracciones[m] ?? 0) * Math.min(1, Math.abs(o.intensidad));
+        const parM = d.stats.find((x) => x.clave === 'par')?.valor ?? 0;
+        const potM = d.stats.find((x) => x.clave === 'potencia')?.valor ?? 0;
+        parMotor += Math.sign(o.intensidad) * frac * Math.min(parM, potM / Math.max(Math.abs(h.omega), 1));
+      }
+      const { fluido, vyAgua } = this.fluidoEn(centro);
+      const vc = c.velocityAtPoint(v(centro));
+      const f = fuerzasHelice(h.helice, aV3(eje), h.omega, [vc.x, vc.y - vyAgua, vc.z], fluido, { inerciaKgM2: h.inercia, dtS: dt });
+      h.salida = f;
+      h.parMotorNm = parMotor;
+      h.omega += ((parMotor - f.parPedidoNm) / h.inercia) * dt;
+      // Sin par del motor, el eje se frena solo (rozamiento de los cojinetes, estimado) además de lo que frena el agua.
+      if (parMotor === 0) h.omega *= 1 - Math.min(1, 2 * dt);
+      if (Number.isFinite(omegaMax)) h.omega = Math.max(-omegaMax, Math.min(omegaMax, h.omega));
+      potenciaW += Math.abs(parMotor * h.omega);
+      if (f.empujeN !== 0) c.applyImpulseAtPoint({ x: f.fuerzaN[0] * dt, y: f.fuerzaN[1] * dt, z: f.fuerzaN[2] * dt }, v(centro), true);
+      if (f.parPedidoNm !== 0) c.applyTorqueImpulse({ x: f.parN[0] * dt, y: f.parN[1] * dt, z: f.parN[2] * dt }, true);
+      if (parMotor !== 0 && f.motivo) {
+        if (!this.heliceFueraAvisado) avisos.push('helice-fuera-del-agua');
+        this.heliceFueraAvisado = true;
+      } else if (f.empujeN !== 0) this.heliceFueraAvisado = false;
+    }
+    return potenciaW;
   }
 
   /**
@@ -1168,7 +1467,9 @@ export class SimulacionVehiculo {
     if (!golpe) return null;
     // BL-T12-ARREGLOS (pedido de BL-T12-CONTACTO): la μ del collider ya es la del material con `?f12` (contacto.ts); una cinta tiene el suyo en 0 (la lona la hace
     // `CintasFisica`), así que la rueda lee la μ de su lona.
-    return { d: golpe.timeOfImpact, normal: aVec(golpe.normal), friccion: this.cintas?.friccionLona(golpe.collider) ?? golpe.collider.friction() };
+    // F13: la rueda lee la μ del suelo sin el clima (su agarre ya lleva el factor del clima, `agarreConClima`).
+    const lona = this.cintas?.friccionLona(golpe.collider);
+    return { d: golpe.timeOfImpact, normal: aVec(golpe.normal), friccion: lona ?? this.friccionMundo.get(golpe.collider.handle) ?? golpe.collider.friction() };
   }
 
   /**
@@ -1223,12 +1524,15 @@ export class SimulacionVehiculo {
       const acelerador: Record<Uid, number> = {};
       for (const m of this.plan.motores) acelerador[m.uid] = ordenesDe.get(m.uid)?.get('acelerar') ?? 0;
       const omegaRueda = new Map(this.ruedas.map((r) => [r.uid, r.omega]));
+      for (const h of this.helices) omegaRueda.set(h.uid, h.omega);
       tren = calcularTren(this.plan, { acelerador, combustible: reparto.fraccionesCombustible, omegaRueda });
       par += tren.implicito.parNm;
       potencia += tren.implicito.potenciaW;
       omegaMax = Math.min(omegaMax, tren.implicito.omegaMaxRadS);
     }
     const parTrenDe = (uid: Uid) => tren?.parRuedaNm.get(uid) ?? 0;
+    // F13 (D-115): el agarre de cada rueda por el clima de la prueba (seco: el mismo). Sin `f13`, el de siempre.
+    const muDe = (r: RuedaFisica) => (this.f13 ? agarreConClima(r.mu, this.sesionClima.clima) : r.mu);
     const compensarAcelerador = compensacionAcelerador(pideMotor, acelMotor);
 
     // F6 (BL-T6-BANCO): el cigüeñal de cada motor anclado solo, con el freno del dinamómetro si se lo pide (`OrdenPieza.cargaNm` en una orden `frenar` al motor).
@@ -1433,7 +1737,7 @@ export class SimulacionVehiculo {
         // F8: la rueda de tren guiada no derrapa de lado: la sostiene la pestaña (`guiaN`), no el agarre.
         vLateralMs: c.guiaN !== undefined ? 0 : c.vLateral,
         cargaN: c.carga,
-        mu: r.mu * c.friccion,
+        mu: muDe(r) * c.friccion,
         factorLateral: this.conDireccion && !r.delantera ? FACTOR_AGARRE_LATERAL_TRASERO : 1,
         traccionPedidaN: traccionPedida,
         frenoPedidoN: (PAR_FRENO_NM / r.radio) * Math.max(0, Math.min(1, c.frenar)),
@@ -1446,14 +1750,14 @@ export class SimulacionVehiculo {
         // BL-T8-CIERRE (BL-F8-VIVO 2): sobre el riel, la carga de una rueda salta un paso o dos en cada unión de tramos (la suspensión rebota en el quiebre) y el uso
         // de ese paso llegaba a 200–250 % sin que la rueda patinara de verdad. El uso que se publica de una rueda de tren guiada es el sostenido (filtro de primer
         // orden de `TAU_USO_RIEL_S`); la fuerza de cada paso sigue topada por su agarre como siempre.
-        const crudo = Math.abs(traccionPedida) > 1 && c.carga > 0 ? Math.abs(traccionPedida) / (r.mu * c.friccion * c.carga) : 0;
+        const crudo = Math.abs(traccionPedida) > 1 && c.carga > 0 ? Math.abs(traccionPedida) / (muDe(r) * c.friccion * c.carga) : 0;
         const antes = this.usoRiel.get(r.uid) ?? 0;
         const suave = antes + (crudo - antes) * Math.min(1, dt / TAU_USO_RIEL_S);
         this.usoRiel.set(r.uid, suave);
         if (suave > 0.01) sumarUso(r.uid, suave);
       } else {
         this.usoRiel.delete(r.uid);
-        if (Math.abs(traccionPedida) > 1 && c.carga > 0) sumarUso(r.uid, Math.abs(traccionPedida) / (r.mu * c.friccion * c.carga));
+        if (Math.abs(traccionPedida) > 1 && c.carga > 0) sumarUso(r.uid, Math.abs(traccionPedida) / (muDe(r) * c.friccion * c.carga));
       }
       salida.traccionN = f.traccionN;
       r.parNm = Math.abs(f.traccionN) * r.radio;
@@ -1517,7 +1821,9 @@ export class SimulacionVehiculo {
     }
 
     // Cohete: empuje de cada propulsor con energía, y el aire sobre el cuerpo, los conos y las aletas.
-    if (this.cohete) this.aplicarCohete(ordenes, reparto, cond.densidadAireKgM3, fuerzas);
+    // F13: el medio donde está el centro de masa (aire o agua, `densidadMedioEn`): un cohete que se hunde frena como en el agua.
+    const rhoCohete = this.aguas.length > 0 ? densidadMedioEn(aV3(com), this.mundoAgua(cond.gravedadMs2), cond.densidadAireKgM3) : cond.densidadAireKgM3;
+    if (this.cohete) this.aplicarCohete(ordenes, reparto, rhoCohete, fuerzas);
 
     // Arrastre: ½·ρ·Cd·A·v², contra la velocidad (D-9). Un cohete lo calcula aparte, por pieza (arriba).
     const vel = velChasis;
@@ -1530,12 +1836,20 @@ export class SimulacionVehiculo {
 
     // Aletas de un vehículo de tierra y actuadores (D-39): el aire sobre cada aleta usa la orientación real de su cuerpo en este paso,
     // y los actuadores llevan lo que mueven al objetivo con la carga (peso y aire) ya conocida.
-    if (this.aletasTierra.length > 0) this.aplicarAletasTierra(cond.densidadAireKgM3, fuerzas);
+    if (this.aletasTierra.length > 0) this.aplicarAletasTierra(cond.densidadAireKgM3, fuerzas, cond.gravedadMs2);
     const avisosActuador = this.actuadores ? this.actuadores.avanzar(ordenes, reparto, this.aire, cond.gravedadMs2, dt) : [];
     for (const a of avisosActuador) if (!avisos.includes(a.aviso)) avisos.push(a.aviso);
 
     if (this.acoples) this.acoples.aplicar(dt, cond.gravedadMs2);
     if (this.combustion) this.aplicarCombustion(dt, ordenesDe);
+    // F13 (BL-T13-CIERRE-A): el agua y las hélices, antes del paso (impulsos de este paso, como las ruedas).
+    let potenciaHelices = 0;
+    if (this.f13) {
+      this.aplicarAgua(dt, cond.gravedadMs2, avisos);
+      potenciaHelices = this.aplicarHelices(dt, ordenes, reparto, parTrenDe, avisos);
+    }
+    // F13 (pedido de BL-MJ-9): la potencia mecánica de los motores, par × ω de las ruedas motrices y de las hélices.
+    this.potenciaMotorW = potenciaHelices + this.ruedas.reduce((suma, r) => suma + (this.motrizPaso.has(r.uid) || parTrenDe(r.uid) !== 0 ? Math.abs(r.parNm * r.omega) : 0), 0);
     const t0 = performance.now();
     // F12: la lona empuja con los contactos del paso anterior y los cinemáticos van a donde deben estar al final de este paso (antes de `step`).
     this.cintas?.antesDelPaso();
@@ -1571,9 +1885,11 @@ export class SimulacionVehiculo {
    * una aleta sobre una bisagra con motor, plegada casi no frena y desplegada sí. Cada fuerza se aplica en el punto de la aleta y queda anotada
    * como carga del actuador que la mueve.
    */
-  private aplicarAletasTierra(rho: number, fuerzas: FuerzaPieza[]): void {
-    if (rho <= 0) return;
+  private aplicarAletasTierra(rhoAire: number, fuerzas: FuerzaPieza[], g = GRAVEDAD_REF): void {
+    if (rhoAire <= 0) return;
     const dt = PASO_FISICA_S;
+    // F13 (pedido de BL-T13-AGUA): cada aleta lee el medio donde está (`densidadMedioEn`): sumergida, es un timón.
+    const agua = this.aguas.length > 0 ? this.mundoAgua(g) : null;
     for (const a of this.aletasTierra) {
       const id = this.cuerpoDePieza.get(a.uid);
       const cuerpo = id === undefined ? undefined : this.cuerpos[id]?.cuerpo;
@@ -1582,6 +1898,7 @@ export class SimulacionVehiculo {
       const q = new Quaternion(qr.x, qr.y, qr.z, qr.w);
       const punto = a.posLocal.clone().applyQuaternion(q).add(aVec(cuerpo.translation()));
       const normal = a.normalLocal.clone().applyQuaternion(q).normalize();
+      const rho = agua ? densidadMedioEn(aV3(punto), agua, rhoAire) : rhoAire;
       const vp = aVec(cuerpo.velocityAtPoint(v(punto)));
       const rapidez = vp.length();
       if (rapidez < 0.01) continue;
@@ -2014,6 +2331,7 @@ export class SimulacionVehiculo {
     let mayor = 0;
     for (const r of this.ruedas) if (this.motrizPaso.has(r.uid)) mayor = Math.max(mayor, aRpm(r.omega));
     for (const e of this.ejesMotor) mayor = Math.max(mayor, e.rpm);
+    for (const h of this.helices) if (h.parMotorNm !== 0) mayor = Math.max(mayor, aRpm(h.omega));
     // F6 (D-63): el cigüeñal de un motor armado que gira en el banco o con «Mecanismos en vivo».
     for (const l of this.combustion?.lecturas() ?? []) mayor = Math.max(mayor, l.rpm);
     for (const m of this.plan?.motores ?? []) {
@@ -2042,6 +2360,7 @@ export class SimulacionVehiculo {
       tren.sinCamino = [...this.sinCaminoPaso];
     }
     if (this.conMotor) tren.rpmMotor = this.rpmMotor();
+    const potencia: Pick<Telemetria, 'potenciaMotorKW'> = this.conMotor ? { potenciaMotorKW: this.potenciaMotorW / 1000 } : {};
     const via: Pick<Telemetria, 'ruedasTren' | 'tren'> = {};
     if (this.via && this.ruedas.some((r) => r.tren)) {
       via.ruedasTren = this.guiasRuedasTren();
@@ -2064,6 +2383,7 @@ export class SimulacionVehiculo {
       ...tren,
       ...via,
       ...enganches,
+      ...potencia,
     };
   }
 

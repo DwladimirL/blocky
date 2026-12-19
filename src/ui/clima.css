@@ -1,0 +1,45 @@
+/* Nodo `interfaz-informacion` (F13, `Clima.md`, `Agua.md`): botón «Clima y terreno» del HUD, su hoja y «En el agua ≈» de las stats.
+   Todo sale de los tokens de src/estilo/tokens.css. La hoja va en el sitio de la hoja del banco (arriba a la derecha, 340 px). */
+.bl-clima.bl-clima--abierto { background: var(--accent); color: var(--on-accent); }
+.bl-hoja-clima {
+  position: absolute; right: max(var(--space-3), var(--sa-r, 0px)); top: calc(var(--sa-t, 0px) + var(--d-barra-alto, 52px) + var(--space-3));
+  width: min(340px, calc(100% - 2 * var(--space-3))); max-height: calc(100% - var(--d-barra-alto, 52px) - 2 * var(--space-3)); overflow-y: auto;
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+  padding: var(--space-2) var(--space-3) var(--space-3); z-index: var(--z-sheet); display: flex; flex-direction: column; gap: var(--space-2);
+}
+.bl-hoja-clima[hidden] { display: none !important; }
+.bl-hoja-clima__cabeza { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--space-2); }
+.bl-hoja-clima__titulo { margin: 0; }
+.bl-hoja-clima__sub { grid-column: 1; margin: 0; color: var(--ink-muted); }
+.bl-hoja-clima__cerrar { grid-column: 2; grid-row: 1 / span 2; min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-hoja-clima__tabs, .bl-hoja-clima__segmentado { display: flex; gap: var(--space-1); }
+.bl-hoja-clima__tab, .bl-hoja-clima__opcion, .bl-hoja-clima__terreno {
+  flex: 1; min-height: var(--touch-min); border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-sunken); color: var(--ink); font: inherit; cursor: pointer;
+}
+.bl-hoja-clima__tab[aria-selected="true"], .bl-hoja-clima__opcion[aria-checked="true"], .bl-hoja-clima__opcion[aria-pressed="true"], .bl-hoja-clima__terreno[aria-pressed="true"] {
+  background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600;
+}
+.bl-hoja-clima__tab[aria-disabled="true"] { border-style: dashed; color: var(--ink-muted); background: transparent; }
+.bl-hoja-clima :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bl-hoja-clima__barra { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-1); }
+.bl-hoja-clima__barra input { grid-column: 1 / -1; min-height: var(--touch-min); width: 100%; }
+.bl-hoja-clima__barra--apagada { color: var(--ink-muted); }
+.bl-hoja-clima__fila { display: flex; align-items: center; gap: var(--space-2); }
+.bl-hoja-clima__fila > .bl-hoja-clima__barra { flex: 1; }
+.bl-rosa { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); display: grid; place-items: center; flex: none; }
+.bl-rosa__flecha { width: 2px; height: 36px; background: linear-gradient(var(--accent) 50%, transparent 50%); }
+.bl-hoja-clima__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.bl-hoja-clima__terreno { width: 100%; min-height: 48px; display: flex; justify-content: space-between; align-items: center; padding: 0 var(--space-2); text-align: left; }
+.bl-hoja-clima__nota { color: inherit; opacity: 0.8; font-size: 0.85em; }
+.bl-hoja-clima .bl-cifra { display: grid; grid-template-columns: 1fr auto; margin: 0; }
+.bl-hoja-clima .bl-cifra__que { grid-column: 1 / -1; color: var(--ink-muted); font-size: 0.85em; }
+.bl-hoja-clima .bl-ayuda { margin: 0; color: var(--ink-muted); }
+.bl-ayuda--warn { background: var(--warn-tint); color: var(--ink); border-left: 3px solid var(--warn); padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); }
+.bl-ayuda--teclas { margin: 0; padding: var(--space-1) var(--space-2); background: var(--surface-sunken); color: var(--ink-muted); border-radius: var(--radius-s); font-size: 0.85em; }
+.bl-placa--carga { margin: 0; color: var(--ink-muted); }
+/* «En el agua ≈» del taller (`Agua.md` W8–W10): la palabra nunca va sola en color. */
+.bl-en-agua { border-top: 1px solid var(--line); padding-top: var(--space-1); }
+.bl-en-agua__titulo { margin: 0; font-weight: 600; }
+.bl-flota { display: inline-block; padding: 0 var(--space-1); border-radius: var(--radius-s); border: 1px solid var(--line); color: var(--ink); }
+.bl-flota[data-flota="si"] { background: var(--better-tint); border-color: var(--better); }
+.bl-flota[data-flota="no"] { background: var(--worse-tint); border-color: var(--worse); }

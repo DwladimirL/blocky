@@ -3,8 +3,10 @@
 // diagnóstico…) se lee siempre como `ctx.x` en el momento, nunca copiado, para que todos vean lo mismo.
 import type { ToquePrueba } from './toque-prueba';
 import type { Bucle } from '../bucle';
-import { cargarCatalogo, CATALOGO_CON_CINTA, type Catalogo } from '../catalogo';
-import { banderaEncendida, BANDERA_F12 } from '../contratos/banderas';
+import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
+import { banderaEncendida, BANDERA_F12, BANDERA_F13 } from '../contratos/banderas';
+import type { SesionClima } from '../contratos/clima';
+import { SESION_CLIMA_INICIAL } from '../contratos/clima';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { ConvoyEnVia } from '../contratos/rieles';
@@ -73,6 +75,15 @@ export interface Contexto {
    * escenario armado. Con `?f12=0` (o `false`/`no`/`off`) se apaga y todo queda como F11, solo para comparar si algo falla.
    */
   f12: boolean;
+  /**
+   * F13 (BL-T13-CIERRE-A): `?f13` en la dirección (`banderaEncendida`, apagada por defecto). Encendida: el catálogo trae la Hélice, la física hace agua, clima y
+   * hélice (`SimulacionVehiculo`, opción `f13`), `?escenario=lago|mar` abre los terrenos con agua y la prueba suma el botón «Clima y terreno». Apagada, nada cambia.
+   */
+  f13: boolean;
+  /** F13 (D-120): el clima y el oleaje de la sesión: se eligen en la prueba, en marcha, y no se guardan en el plano. Seco y calma al abrir. */
+  sesionClima: SesionClima;
+  /** F13: aplica un clima u oleaje nuevo a la prueba en marcha y a la escena (lo pone `arranque/clima.ts`). */
+  fijarSesionClima: (s: SesionClima) => void;
 
   // — manejo-vehiculo (`prueba.ts`) —
   prueba: SesionPrueba | null;
@@ -184,7 +195,9 @@ export async function crearContexto(): Promise<Contexto> {
   // F12 (D-108): el catálogo trae siempre la Cinta, así un plano que la tiene la abre como Cinta (quieta con `?f12=0`, no un hueco «?», BL-F12-VIVO 6). La
   // paleta la muestra solo con F12 encendida (`piezasDePaleta`), que es lo de siempre desde BL-T12-BANDERA.
   const f12 = f12Encendida(location.search);
-  const catalogo = cargarCatalogo(CATALOGO_CON_CINTA);
+  // F13 (BL-T13-CIERRE-A): con `?f13` el catálogo suma la Hélice tras la Cinta; sin ella, el de siempre.
+  const f13 = banderaEncendida(location.search, BANDERA_F13);
+  const catalogo = cargarCatalogo(f13 ? CATALOGO_F13 : CATALOGO_CON_CINTA);
   const def = catalogo.obtener;
 
   // — modelo-vehiculo —
@@ -195,7 +208,8 @@ export async function crearContexto(): Promise<Contexto> {
 
   // — mundo-pruebas —
   // `?escenario=lomas-y-tramo` en la dirección elige el terreno; sin él, o con un id que no existe, el de F0.
-  const escenario = escenarioPorId(new URLSearchParams(location.search).get('escenario'));
+  // F13: con `?f13`, también `?escenario=lago` y `?escenario=mar` (D-119); el Mar abre con su oleaje (`arranque/clima.ts`).
+  const escenario = escenarioPorId(new URLSearchParams(location.search).get('escenario'), { f13 });
 
   // — render-escena —
   const escena = new Escena(lienzo);
@@ -231,6 +245,9 @@ export async function crearContexto(): Promise<Contexto> {
     medidor,
     almacen,
     f12,
+    f13,
+    sesionClima: SESION_CLIMA_INICIAL,
+    fijarSesionClima: () => {},
     modoEscenario: null,
     bandaAvisos: null,
     toquePrueba: null,

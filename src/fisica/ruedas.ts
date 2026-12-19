@@ -1,6 +1,8 @@
 // Nodo `fuerzas-de-piezas` (solo carro): el modelo de rueda, en funciones puras para probarlas con números.
 // Cada rueda lanza un rayo hacia abajo; con el suelo debajo, da suspensión (resorte + amortiguador),
 // agarre lateral proporcional al deslizamiento hasta un tope (μ × carga) y tracción o freno limitados por ese mismo agarre.
+import type { EstadoClima } from '../contratos/clima';
+import { multiplicadoresClima } from '../clima/factores';
 import { Vector3 } from 'three';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
@@ -48,6 +50,14 @@ export function masaPiezaKg(d: DefinicionPieza, p: PiezaColocada): number {
 export { medidaDeRueda };
 
 /** ¿Es una categoría de rueda que rueda sobre algo (la rueda de siempre o la de tren, F8)? Las dos se unen con bisagra y la física las trata como rueda de rayo. */
+/**
+ * F13 (BL-T13-CIERRE-A, pedido de BL-T13-CLIMA, D-115): el agarre de una rueda con el clima de la prueba: `agarreMu` × el multiplicador de agarre del clima
+ * (`multiplicadoresClima`, tabla con fuente de `src/clima/`). En seco, el mismo. Pura.
+ */
+export function agarreConClima(agarreMu: number, clima: EstadoClima): number {
+  return agarreMu * multiplicadoresClima(clima).agarre;
+}
+
 export function esCategoriaRueda(categoria: string | undefined): boolean {
   return categoria === 'rueda' || categoria === 'rueda-tren';
 }
