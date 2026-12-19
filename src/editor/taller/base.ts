@@ -67,6 +67,11 @@ export abstract class TallerBase {
   protected altGrilla = false;
   /** F10 (D-92): el modo espejo está encendido (lo lleva `src/main.ts`): al colocar se ve el fantasma gemelo del otro lado. */
   protected espejo = false;
+  /**
+   * F12 (BL-T12-ARREGLOS 1, `Materiales.md`): con `?f12`, Modelar · Forma muestra fricción y rebote y elige el material en la hoja «Material · Bloque».
+   * Lo fija el arranque (`registrarTaller`) desde `ctx.f12`; sin la bandera, Forma queda como F11.
+   */
+  materialConContacto = false;
   /** La superficie bajo el puntero de la última candidata con encaje (para girar sobre la normal y deslizar con las flechas). */
   protected superficie: SuperficieBajoPuntero | null = null;
   /** Giro de la candidata sobre la normal de la cara, en grados (pasos de 15°, R y Mayús + R). */
