@@ -4,7 +4,7 @@ import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEn
 import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, TECLAS_ATAJOS, type ModoAyuda } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
-import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_F11, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
+import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_F11, TECLAS_PINCEL_TECLADO, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -190,6 +190,15 @@ const OBJETOS_MUNDO_F9 = new Set<BotonTallerF9>(['asaSiguiente', 'asaAnterior', 
 const SUBELEMENTO_F11 = new Map<string, BotonEntrada>();
 for (const b of ['subelementoVertice', 'subelementoArista', 'subelementoCara'] as const) for (const t of TECLAS_F11[b]) SUBELEMENTO_F11.set(t, b);
 
+/**
+ * BL-T11-ASAS (`TECLAS_PINCEL_TECLADO`): con la pestaña Pincel abierta, Espacio da un toque, [ ] cambian el radio y Mayús + [ ] la fuerza (cada pulsación y
+ * cada repetición del teclado cuentan una vez). Las flechas no van aquí: siguen siendo `gizmoDerecha`… y el Pincel las usa para llevar su cursor.
+ */
+const PINCEL_TECLADO = new Map<string, BotonEntrada>();
+for (const [b, teclas] of Object.entries(TECLAS_PINCEL_TECLADO) as [BotonEntrada, readonly string[]][]) {
+  if (b.startsWith('pincel')) for (const t of teclas) PINCEL_TECLADO.set(t, b);
+}
+
 /** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
 export function claveDeTecla(codigo: string, mod: Modificadores): string {
   return `${mod.alt ? 'Alt+' : ''}${mod.shift ? 'Shift+' : ''}${codigo}`;
@@ -213,6 +222,8 @@ export class EstadoEntrada {
   private seleccion = false;
   /** F11: Modelar está abierta sobre una pieza con malla (lo avisa quien tiene la selección): V/A/C eligen la clase de subelemento. */
   private modelarMalla = false;
+  /** BL-T11-ASAS: ¿está abierta la pestaña Pincel? Se pregunta en cada tecla (lo engancha `src/arranque/gizmo.ts`); sin consulta, nunca. */
+  private consultaPincel: (() => boolean) | null = null;
   /** BL-MJ-5: quienes oyen un botón (Probar, Lógica, Planos, herramientas, la hoja «?»). Se avisan después del cuadro, fuera de `leer()`. */
   private oyentes = new Map<BotonEntrada, Set<(fuente: FuenteEntrada) => void>>();
   /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
@@ -237,6 +248,16 @@ export class EstadoEntrada {
     for (const c of SUBELEMENTO_F11.keys()) this.teclas.delete(c);
   }
 
+  /** BL-T11-ASAS (`TECLAS_PINCEL_TECLADO`): quién dice si la pestaña Pincel está abierta (sus teclas valen solo entonces). null la quita. */
+  fijarConsultaPincel(f: (() => boolean) | null): void {
+    this.consultaPincel = f;
+  }
+
+  /** ¿Valen ahora las teclas del Pincel? (taller, fuera del modo «Vía», con la pestaña Pincel abierta). */
+  get pincelAbierto(): boolean {
+    return this.perfil.modo === 'taller' && !this.modoVia && !!this.consultaPincel?.();
+  }
+
   get modelandoMalla(): boolean {
     return this.modelarMalla;
   }
@@ -257,6 +278,8 @@ export class EstadoEntrada {
     }
     if (this.perfil.modo !== 'taller' || this.modoVia) return null;
     if (SOLO_CON_SELECCION(b) && !this.seleccion) return null;
+    // BL-T11-ASAS: con el Pincel no hay gizmo; Tab y Mayús + Tab son del navegador (llevan el foco de la hoja a la escena y de vuelta).
+    if ((b === 'asaSiguiente' || b === 'asaAnterior') && this.pincelAbierto) return null;
     return b;
   }
 
@@ -275,6 +298,15 @@ export class EstadoEntrada {
     if (global) {
       if (bajando && !repetida) this.pulsarUnaVez(global, 'teclado');
       return true;
+    }
+    // BL-T11-ASAS: con el Pincel abierto, Espacio, [ ], Mayús + [ ] son del pincel (ganan a «punto siguiente/anterior»).
+    if (!mod.ctrl && !mod.alt && this.pincelAbierto) {
+      const b = PINCEL_TECLADO.get(claveDeTecla(codigo, { ctrl: false, shift: mod.shift }));
+      if (b) {
+        if (bajando) this.botonesUnaVez.add(b);
+        this.fuente = 'teclado';
+        return true;
+      }
     }
     if (bajando) {
       const f9 = this.botonTallerF9(codigo, mod);

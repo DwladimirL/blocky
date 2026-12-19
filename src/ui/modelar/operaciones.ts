@@ -228,13 +228,13 @@ export function claseQuePide(op: IdOperacionHoja): ClaseSubelemento {
   return op === 'bisel' || op === 'bucle' || op === 'cuchilla' ? 'arista' : op === 'dibujarCara' ? 'vertice' : 'cara';
 }
 
-function carasDeObjetivo(o: OpEnCurso, sub: SeleccionSubelemento | null): IdCara[] {
+export function carasDeObjetivo(o: OpEnCurso, sub: SeleccionSubelemento | null): IdCara[] {
   if (o.objetivo === 'sel' && sub?.clase === 'cara') return sub.ids.filter((x): x is IdCara => typeof x === 'number');
   const m = /^cara:(\d+)$/.exec(o.objetivo);
   return m ? [Number(m[1])] : [];
 }
 
-function aristasDeObjetivo(o: OpEnCurso, m: Pick<MallaPieza, 'caras'>, sub: SeleccionSubelemento | null): IdArista[] {
+export function aristasDeObjetivo(o: OpEnCurso, m: Pick<MallaPieza, 'caras'>, sub: SeleccionSubelemento | null): IdArista[] {
   if (o.objetivo === 'sel' && sub?.clase === 'arista') return sub.ids.filter((x): x is IdArista => typeof x === 'string');
   if (o.objetivo === 'sel' && sub?.clase === 'cara') return [...new Set(sub.ids.flatMap((c) => aristasDeCara(m, c as IdCara)))];
   const v = /^vuelta:(\d+)$/.exec(o.objetivo);
