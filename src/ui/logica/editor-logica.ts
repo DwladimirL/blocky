@@ -37,6 +37,9 @@ import type { ModeloVehiculo } from '../../vehiculo/modelo';
 import { unidadLogicaDeActuador } from '../../contratos/logica';
 import { escapar } from '../cifras';
 import { ModoTexto } from './texto-logica';
+import { PanelPlantillas } from './plantillas-logica';
+import type { IdPlantilla } from '../../logica/plantillas';
+import { plantillaLogica, sumarALogica, textoDePlantilla } from '../../logica/plantillas';
 import './logica.css';
 
 /** El evento del documento con que la barra pide abrir o cerrar el editor (el botón «Lógica» vive en `Interfaz`). */
@@ -102,6 +105,9 @@ export class EditorLogica {
   /** El modo que se está editando (`nombre` null = uno nuevo), o null con el menú cerrado. */
   private modoSel: { nombre: string | null; error: string } | null = null;
   private verEjemplos = false;
+  /** «Plantillas» (BL-MJ-17): crucero, ABS y aleta automática, listas para usar. */
+  private verPlantillas = false;
+  private readonly plantillas = new PanelPlantillas();
   private raf = 0;
   /** Cómo se edita: con botones o escribiendo (`EditorLogica.md` § Modo Texto). */
   private modoEdicion: 'botones' | 'texto' = 'botones';
@@ -135,11 +141,16 @@ export class EditorLogica {
     this.caja.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
       if (t.dataset.a === 'rango') this.verValor(t);
+      if (t.dataset.a === 'pl-rango') this.verValorPlantilla(t);
       if (t.dataset.a === 'nombre-modo' && this.modoSel) this.modoSel.error = '';
     });
     this.caja.addEventListener('change', (e) => {
       const t = e.target as HTMLInputElement;
       if (t.dataset.a === 'rango') this.fijarCampo(t.dataset.c!, Number(t.value));
+      if (t.dataset.a === 'pl-rango') {
+        this.plantillas.fijar(t.dataset.c!, Number(t.value));
+        this.renderizar();
+      }
     });
     // El nombre de un modo se guarda con Enter o con «Agregar»/«Renombrar»: es un formulario (las teclas son de `src/entrada/`, que ya ignora los campos de texto).
     this.caja.addEventListener('submit', (e) => {
@@ -241,6 +252,7 @@ export class EditorLogica {
       case 'abrir':
         this.reglaAbierta = this.reglaAbierta === id ? null : id;
         this.verEjemplos = false;
+        this.verPlantillas = false;
         return this.renderizar();
       case 'listo':
         this.reglaAbierta = null;
@@ -249,8 +261,26 @@ export class EditorLogica {
         return this.reglaNueva();
       case 'ejemplos':
         this.verEjemplos = !this.verEjemplos;
+        this.verPlantillas = false;
         this.modoSel = null;
         return this.renderizar();
+      case 'plantillas':
+        this.verPlantillas = !this.verPlantillas;
+        this.verEjemplos = false;
+        this.plantillas.elegida = null;
+        this.modoSel = null;
+        return this.renderizar();
+      case 'pl-elegir':
+        this.plantillas.elegida = v as IdPlantilla;
+        return this.renderizar('pl-lista');
+      case 'pl-lista':
+        this.plantillas.elegida = null;
+        return this.renderizar();
+      case 'pl-paso':
+        this.plantillas.pasar(b.dataset.c!, Number(v));
+        return this.renderizar();
+      case 'pl-usar':
+        return this.usarPlantilla(v === 'texto');
       case 'ejemplo':
         return this.agregarEjemplo(v as 'tecla');
       case 'subir':
@@ -347,6 +377,7 @@ export class EditorLogica {
       this.reglaAbierta = null;
       this.modoSel = null;
       this.verEjemplos = false;
+      this.verPlantillas = false;
       this.texto.entrar();
     } else {
       this.texto.salir();
@@ -364,6 +395,7 @@ export class EditorLogica {
     this.reglaAbierta = null;
     this.modoSel = null;
     this.verEjemplos = false;
+    this.verPlantillas = false;
     this.texto.descartar();
     if (this.modoEdicion === 'texto') {
       this.texto.salir();
@@ -427,6 +459,7 @@ export class EditorLogica {
     const { logica, id } = reemplazarRegla(this.modelo.logica, null, reglaNueva(), opcionesDeConstruir(this.grafo(), this.def));
     this.reglaAbierta = id;
     this.verEjemplos = false;
+    this.verPlantillas = false;
     this.modelo.fijarLogica(logica);
     this.renderizar();
   }
@@ -443,6 +476,7 @@ export class EditorLogica {
     const { logica, id } = reemplazarRegla(this.modelo.logica, null, regla, opcionesDeConstruir(this.grafo(), this.def));
     this.reglaAbierta = id;
     this.verEjemplos = false;
+    this.verPlantillas = false;
     this.modoSel = null;
     this.modelo.fijarLogica(logica);
     this.renderizar();
@@ -468,9 +502,36 @@ export class EditorLogica {
     }
     if (l && modos.length) l.modos = [...modos];
     this.verEjemplos = false;
+    this.verPlantillas = false;
     this.reglaAbierta = ultimo;
     this.modelo.fijarLogica(l);
     this.renderizar();
+  }
+
+  /**
+   * Suma la plantilla abierta, con los valores elegidos, al final de la lógica del vehículo (un solo paso de deshacer). Sus reglas quedan debajo de las que ya había:
+   * si piden lo mismo a la misma pieza, mandan ellas. Con `verTexto`, pasa al modo Texto para verlas escritas.
+   */
+  private usarPlantilla(verTexto: boolean): void {
+    const id = this.plantillas.elegida;
+    if (!id) return;
+    const t = textoDePlantilla(plantillaLogica(id), this.grafo(), this.def, this.plantillas.valoresDe(id));
+    if (!t.ok) return this.renderizar();
+    this.verPlantillas = false;
+    this.plantillas.elegida = null;
+    this.reglaAbierta = null;
+    this.modelo.fijarLogica(sumarALogica(this.modelo.logica, t.logica));
+    if (verTexto) return this.ponerModoEdicion('texto');
+    this.renderizar();
+  }
+
+  /** La cifra de una barra de plantilla mientras se arrastra, sin guardar. */
+  private verValorPlantilla(t: HTMLInputElement): void {
+    const cifra = t.closest<HTMLElement>('.bl-barra-valor')?.querySelector<HTMLElement>('[data-campo="cifra"]');
+    if (!cifra) return;
+    const texto = this.plantillas.cifraDe(t.dataset.c ?? '', Number(t.value));
+    cifra.textContent = texto;
+    t.setAttribute('aria-valuetext', texto);
   }
 
   private moverRegla(id: string, d: number): void {
@@ -653,11 +714,12 @@ export class EditorLogica {
     if (this.eligiendo) cuerpo = this.htmlElegir(items);
     else cuerpo = '';
     if (this.verEjemplos) cuerpo += this.htmlEjemplos();
-    if (items.length === 0 && !this.verEjemplos) {
+    if (this.verPlantillas) cuerpo += this.plantillas.html(this.grafo(), this.def);
+    if (items.length === 0 && !this.verEjemplos && !this.verPlantillas) {
       cuerpo += `<div class="bl-logica__vacio" data-state="vacio">${
         sinPiezas
           ? `<p><strong>Tu vehículo no tiene piezas que mover.</strong> Coloca una bisagra con motor, un pistón o un motor, y vuelve.</p><button type="button" class="bl-boton bl-boton--primario" data-a="ir-piezas">Ir a piezas</button>`
-          : `<p><strong>Sin reglas todavía.</strong></p><p>Una regla dice «cuando pasa esto, esta pieza hace aquello»: por ejemplo, cuando pulsas la tecla 2, la aleta se levanta.</p><button type="button" class="bl-boton bl-boton--primario" data-a="regla-nueva">+ Primera regla</button> <button type="button" class="bl-boton" data-a="ejemplos">Ver ejemplos</button>`
+          : `<p><strong>Sin reglas todavía.</strong></p><p>Una regla dice «cuando pasa esto, esta pieza hace aquello»: por ejemplo, cuando pulsas la tecla 2, la aleta se levanta.</p><button type="button" class="bl-boton bl-boton--primario" data-a="regla-nueva">+ Primera regla</button> <button type="button" class="bl-boton" data-a="ejemplos">Ver ejemplos</button> <button type="button" class="bl-boton" data-a="plantillas">Ver plantillas</button>`
       }</div>`;
     }
     cuerpo += items.map((it, i) => this.htmlRegla(it, i, items, l!, problemas, frase, c)).join('');
@@ -670,6 +732,7 @@ export class EditorLogica {
       <footer class="bl-logica__pie">
         <button type="button" class="bl-boton" data-a="regla-nueva" data-prueba="regla-nueva" ${sinPiezas ? 'disabled' : ''}>+ Regla</button>
         <button type="button" class="bl-boton" data-a="ejemplos" aria-pressed="${this.verEjemplos}">Ejemplos</button>
+        <button type="button" class="bl-boton" data-a="plantillas" data-prueba="logica-plantillas-boton" aria-pressed="${this.verPlantillas}">Plantillas</button>
         <button type="button" class="bl-boton bl-boton--primario" data-a="probar" data-prueba="logica-probar">Probar ▶</button>
       </footer>`;
   }
