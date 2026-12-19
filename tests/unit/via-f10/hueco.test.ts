@@ -6,6 +6,11 @@ import { RADIO_MIN_M, largoTramoM, prepararVia, unirTramo } from '../../../src/c
 import { DIBUJO_VIA, armarGeometriaVia } from '../../../src/render/via';
 
 const anotar = (s: string) => (globalThis as { process?: { stderr: { write(s: string): void } } }).process?.stderr.write(s);
+const mediana = (xs: number[]) => {
+  const o = [...xs].sort((x, y) => x - y);
+  const k = o.length >> 1;
+  return o.length % 2 ? o[k]! : (o[k - 1]! + o[k]!) / 2;
+};
 const noGuianDe = (v: Via) => new Set(prepararVia(v).fallos.map((f) => f.tramo));
 
 /** El trazo de BL-T9-VIA: recto 8 m, un escalón cerrado (segmento 2, de z 8 a 10) y dos rectos de 8 m. Corre a lo largo de +Z. */
@@ -88,7 +93,7 @@ function via200(trazos: boolean): Via {
 describe('costo de armar la geometría con 200 tramos', () => {
   // La base es la misma vía dibujada toda continua (los mismos triángulos): así se mide lo que cuesta decidir qué trozo guía, no los rieles que ahora sí se pintan
   // en lo que guía (F9 los dejaba en raya; esos triángulos de más son el arreglo, y la cifra contra F9 se anota aparte).
-  it('con los rangos no sube más de 5 % frente a la misma vía toda continua (mínimo de corridas alternadas)', () => {
+  it('con los rangos no sube más de 5 % frente a la misma vía toda continua (mediana de razones por pareja)', () => {
     const via = via200(true);
     const prep = prepararVia(via);
     const noGuian = noGuianDe(via);
@@ -96,30 +101,50 @@ describe('costo de armar la geometría con 200 tramos', () => {
     const tris = (g: ReturnType<typeof armarGeometriaVia>) => (g.balasto.length + g.durmientes.length + g.rieles.length + g.noGuia.length) / 9;
     // Lo determinista: no más triángulos que la vía toda continua (el hueco en raya pinta menos).
     expect(tris(armarGeometriaVia(via.tramos, noGuian, prep.rangosGuia))).toBeLessThanOrEqual(tris(armarGeometriaVia(via.tramos)));
-    /** Mínimo de 40 corridas alternadas de cada llamada (el mínimo es la cifra menos ruidosa en una máquina compartida). */
+    const tiempoMs = (f: () => unknown) => {
+      const t0 = performance.now();
+      f();
+      return performance.now() - t0;
+    };
+    const continua = () => armarGeometriaVia(via.tramos);
+    const f10 = () => armarGeometriaVia(via.tramos, noGuian, prep.rangosGuia);
+    const f9 = () => armarGeometriaVia(via.tramos, noGuian);
+    /**
+     * BL-VR-8: cada corrida mide las dos llamadas una tras otra (en orden alterno) y guarda su razón; la cifra es la mediana de esas razones.
+     * Con la suite entera corriendo en paralelo, la carga sube y baja entre corridas: el mínimo de cada llamada por separado puede caer en
+     * momentos distintos (así salió 11,94 ms contra 11,80 ms en el PR #123); la razón de una pareja comparte la carga del momento, y la mediana
+     * ignora las parejas que cortó un pico. Un costo de más real mueve todas las parejas y sigue fallando.
+     */
     const ronda = () => {
-      const m = { continua: Infinity, f10: Infinity, f9: Infinity };
+      const razones: number[] = [];
+      const ta: number[] = [];
+      const tb: number[] = [];
+      const tc: number[] = [];
       for (let i = 0; i < 45; i++) {
-        for (const [k, f] of [
-          ['continua', () => armarGeometriaVia(via.tramos)],
-          ['f10', () => armarGeometriaVia(via.tramos, noGuian, prep.rangosGuia)],
-          ['f9', () => armarGeometriaVia(via.tramos, noGuian)],
-        ] as const) {
-          const t0 = performance.now();
-          f();
-          const t = performance.now() - t0;
-          if (i >= 5) m[k] = Math.min(m[k], t);
+        let a: number;
+        let b: number;
+        if (i % 2 === 0) {
+          a = tiempoMs(continua);
+          b = tiempoMs(f10);
+        } else {
+          b = tiempoMs(f10);
+          a = tiempoMs(continua);
         }
+        const c = tiempoMs(f9);
+        if (i < 5) continue; // calentamiento del JIT
+        razones.push(b / a);
+        ta.push(a);
+        tb.push(b);
+        tc.push(c);
       }
-      return m;
+      return { razon: mediana(razones), a: mediana(ta), b: mediana(tb), c: mediana(tc) };
     };
     // Hasta tres rondas: pasa la primera que quede en 5 % (el ruido del CI no debe tumbarla; un costo real de más fallaría las tres).
     let m = ronda();
-    for (let k = 0; k < 2 && m.f10 > m.continua * 1.05; k++) m = ronda();
-    const a = m.continua;
-    const b = m.f10;
-    const c = m.f9;
-    anotar(`[BL-T10-VIA] armar 200 tramos: toda continua ${a.toFixed(2)} ms · F10 ${b.toFixed(2)} ms (${(((b - a) / a) * 100).toFixed(1)} %) · F9 en raya ${c.toFixed(2)} ms\n`);
-    expect(b).toBeLessThanOrEqual(a * 1.05);
+    for (let k = 0; k < 2 && m.razon > 1.05; k++) m = ronda();
+    anotar(
+      `[BL-T10-VIA] armar 200 tramos (medianas): toda continua ${m.a.toFixed(2)} ms · F10 ${m.b.toFixed(2)} ms · razón por pareja ${((m.razon - 1) * 100).toFixed(1)} % · F9 en raya ${m.c.toFixed(2)} ms\n`,
+    );
+    expect(m.razon).toBeLessThanOrEqual(1.05);
   });
 });
