@@ -8,6 +8,7 @@ import type { EventoCinta } from '../fisica/cinta';
 import { SUELTOS_AVISO_FPS } from '../fisica/objetos';
 import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
+import { registrarAudio } from '../audio/registro';
 
 /** F12: el aviso de banda A1 de un evento de la cinta (misma forma que los de los objetos). Pura. */
 export function avisoDeCinta(ev: EventoCinta): AvisoBanda {
@@ -76,6 +77,8 @@ export function registrarBucle(ctx: Contexto): void {
   const { escena, escenario, entrada, medidor, def, ui, taller, panelBanco, modoVia, pantallaConvoy, gestoGizmo } = ctx;
   let cuadro = 0;
   const baseFps = new BaseFps();
+  // BL-MJ-3: el sonido sigue a la telemetría en cada cuadro de dibujo (motor, viento, cinta y golpes).
+  const sonarCuadro = registrarAudio(ctx);
   let ultimoHud = 0;
   let aceleradorHud = 0;
   let aceleradorBanco = 0;
@@ -131,6 +134,7 @@ export function registrarBucle(ctx: Contexto): void {
       ctx.capas?.actualizar(ahora);
       modoVia.cuadro();
       ctx.modoEscenario?.cuadro();
+      sonarCuadro(dt, aceleradorHud);
       if (prueba) cuadroF12(ctx, prueba, dt, baseFps);
       else if (ctx.f12) baseFps.taller(medidor.fps);
       ctx.cuadroGizmo();
