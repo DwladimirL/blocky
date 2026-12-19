@@ -135,7 +135,7 @@ export class SesionPrueba {
      * BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco.
      * F8 (BL-T8-VIA): `via`, la vía del jugador (la del almacén de vías, aparte de los planos): se copia a `EscenarioMundo.via` de esta prueba y el tren empieza sobre ella.
      */
-    private readonly opciones: { mecanismosEnVivo?: boolean; via?: Via; planos?: (id: string) => GrafoVehiculo | null } = {},
+    private readonly opciones: { mecanismosEnVivo?: boolean; via?: Via; planos?: (id: string) => GrafoVehiculo | null; /** F12 (D-108): contacto por material, cintas y objetos en la física. */ f12?: boolean } = {},
   ) {
     this.grafo = structuredClone(grafo);
     // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).

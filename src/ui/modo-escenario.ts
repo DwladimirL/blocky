@@ -653,6 +653,27 @@ export class BandaAvisos12 {
     this.pintar();
   }
 
+  /**
+   * BL-T12-ARREGLOS (BL-F12-VIVO 2): la banda va bajo el HUD de la prueba (`AvisosInteraccion.md`, «Regla»), no encima de sus cifras. El alto del HUD cambia
+   * con la clase y con sus avisos, así que se mide: lo llama `pintar` y el bucle cada vez que pone al día el HUD (cada 100 ms). Sin HUD a la vista queda en su sitio del CSS.
+   */
+  colocar(): void {
+    if (this.el.hidden) return;
+    const hud = this.el.parentElement?.querySelector<HTMLElement>('[data-prueba="hud"]');
+    const padre = this.el.offsetParent as HTMLElement | null;
+    if (!hud || hud.hidden || !padre) {
+      this.el.style.removeProperty('top');
+      return;
+    }
+    const r = hud.getBoundingClientRect();
+    if (r.height <= 0) {
+      this.el.style.removeProperty('top');
+      return;
+    }
+    const arriba = Math.round(r.bottom - padre.getBoundingClientRect().top + 8);
+    if (this.el.style.top !== `${arriba}px`) this.el.style.top = `${arriba}px`;
+  }
+
   private pintar(): void {
     const a = this.cola[0];
     this.el.hidden = !a;
@@ -664,5 +685,6 @@ export class BandaAvisos12 {
     this.el.dataset.tipo = a.tipo;
     this.el.classList.toggle('bl-aviso12--abierto', this.abierta);
     this.el.innerHTML = htmlBandaAviso(a, this.cola.length - 1, this.abierta);
+    this.colocar();
   }
 }

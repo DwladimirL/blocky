@@ -36,7 +36,9 @@
     "cierre-t10": "node tests/e2e/cierre-t10.cjs",
     "tarea-h": "node tests/e2e/tarea-h.cjs",
     "deuda-f10": "node tests/e2e/deuda-f10.cjs",
-    "humo": "node tests/e2e/humo.cjs"
+    "humo": "node tests/e2e/humo.cjs",
+    "f12": "node tests/e2e/f12.cjs",
+    "arreglos-f12": "node tests/e2e/arreglos-f12.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

@@ -163,6 +163,17 @@ export function avisoDeEvento(ev: EventoObjeto): AvisoBanda {
   return { tipo: ev.tipo, clave: `${ev.tipo}:${id ?? ''}`, titulo: ev.titulo, cifra: ev.cifra, queHacer: ev.queHacer, ...(id ? { id } : {}) };
 }
 
+/** A6 «La cinta está quieta en esta versión.» (`AvisosInteraccion.md`): la prueba sin `?f12` con una Cinta en el vehículo (D-108). Pura. */
+export function avisoCintaQuieta(): AvisoBanda {
+  return {
+    tipo: 'cinta-quieta',
+    clave: 'cinta-quieta',
+    titulo: 'La cinta está quieta en esta versión.',
+    cifra: 'La interacción (F12) está apagada: la cinta choca pero no mueve nada.',
+    queHacer: 'Abre el juego con ?f12 para verla moverse (hasta que F12 salga para todos).',
+  };
+}
+
 /** Sueltos desde los que la fluidez baja se achaca a ellos (umbral propuesto; el tope lo mide BL-F12-VIVO, `TODO(spec)`). */
 export const SUELTOS_AVISO_FPS = 10;
 

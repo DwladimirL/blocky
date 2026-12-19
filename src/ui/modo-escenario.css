@@ -119,3 +119,22 @@ body[data-modo="mundo"] .bl-diag-caja { display: none; }
 
 /* En la clase A (iPad horizontal) la hoja abierta tapa la columna de stats, como en el taller. */
 body[data-clase="A"] .bl-taller:has(.bl-hoja--escenarios:not([hidden])) .bl-stats--escenario { display: none; }
+
+/* BL-T12-ARREGLOS (BL-F12-VIVO 4): en la clase A la columna de cámara (Encuadrar · 3D · capas) va junto a la paleta y a la altura de la barra; en «Mundo ·
+   Objetos» la barra suma el escenario abierto y el chip «sin guardar», que quedaban debajo de la columna (en el iPad horizontal, tocar el nombre caía en
+   Encuadrar). Ahí la columna baja bajo la barra. */
+body[data-clase="A"][data-modo="mundo"] .bl-camara-taller { margin-top: calc(var(--touch-min) + var(--space-2)); }
+
+/* BL-T12-ARREGLOS (BL-F12-VIVO 9 y 10, `ObjetosMundo.md` O1–O3, `Cinta.md` C5): la placa del objeto o la Cinta tocados en la prueba y la de la leyenda, bajo el
+   HUD y la banda (su `top` lo pone `toque-prueba.ts`); la insignia «!» sobre el objeto que causa el aviso de la banda. */
+.bl-lectura--objeto {
+  position: absolute; top: calc(var(--touch-min) * 3); left: 50%; transform: translateX(-50%); z-index: var(--z-hud); max-width: min(640px, 92vw);
+  margin: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius-m); background: var(--hud-bg, var(--surface-raised)); color: var(--hud-ink, var(--ink));
+  border: 1px solid var(--line-strong); font-size: var(--bl-texto-chico); font-family: var(--font-data); text-align: center; pointer-events: none;
+}
+.bl-lectura--objeto[hidden], .bl-insignia-aviso[hidden] { display: none; }
+.bl-lectura--objeto[data-objeto] { border: 2px solid var(--accent); }
+.bl-insignia-aviso {
+  position: absolute; z-index: var(--z-hud); transform: translate(-50%, -100%); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--warn-tint); color: var(--ink); border: 2px solid var(--warn); font-weight: 800; pointer-events: none;
+}

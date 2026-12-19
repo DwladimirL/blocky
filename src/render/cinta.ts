@@ -94,7 +94,11 @@ export class DibujoCinta {
   private readonly largoM: number;
   private readonly yLonaM: number;
 
-  constructor(medidas: Vec3, velocidadMs: number) {
+  /**
+   * `sinBastidor` (BL-T12-ARREGLOS, pieza del vehículo): la caja de la pieza ya es el bastidor (con su color, selección y contorno del taller); el dibujo pone solo
+   * la lona y los chevrones, apenas encima de su cara de arriba.
+   */
+  constructor(medidas: Vec3, velocidadMs: number, opciones: { sinBastidor?: boolean } = {}) {
     const [ancho, alto, largo] = medidas;
     this.largoM = largo;
     this.velocidadMs = Number.isFinite(velocidadMs) ? velocidadMs : 0;
@@ -111,12 +115,14 @@ export class DibujoCinta {
     const bastidor = new Mesh(gBastidor, this.matBastidor);
     bastidor.position.y = -e / 2;
     const lona = new Mesh(gLona, this.matLona);
-    this.yLonaM = alto / 2 - e / 2;
+    const sobre = opciones.sinBastidor ? e + 0.001 : 0;
+    this.yLonaM = alto / 2 - e / 2 + sobre;
     lona.position.y = this.yLonaM;
-    this.grupo.add(bastidor, lona);
+    if (opciones.sinBastidor) this.grupo.add(lona);
+    else this.grupo.add(bastidor, lona);
     for (let i = 0; i < posicionesChevrones(largo, 0).length; i++) {
       const c = new Mesh(gChevron, this.matChevron);
-      c.position.y = alto / 2 + 0.002;
+      c.position.y = alto / 2 + 0.002 + sobre;
       this.chevrones.push(c);
       this.grupo.add(c);
     }

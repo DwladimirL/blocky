@@ -17,6 +17,7 @@ import { registrarGizmo } from './arranque/gizmo';
 import { registrarVia } from './arranque/via';
 import { registrarConvoy } from './arranque/convoy';
 import { registrarEscenario } from './arranque/escenario';
+import { registrarToquePrueba } from './arranque/toque-prueba';
 import { registrarEjemplos } from './arranque/ejemplos';
 import { registrarPrueba } from './arranque/prueba';
 import { registrarPlanos } from './arranque/planos';
@@ -48,6 +49,7 @@ async function arrancar(): Promise<void> {
   registrarConvoy(ctx);
   // — escenario-armado — (F12, solo con `?f12`): la pestaña Objetos de «Mundo» y la banda de avisos de la prueba
   registrarEscenario(ctx);
+  registrarToquePrueba(ctx);
   // `?ejemplo=…` en la dirección
   registrarEjemplos(ctx);
 

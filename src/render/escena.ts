@@ -67,6 +67,7 @@ import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { medidaDeRuedaDibujada } from './rueda-dibujo';
+import { DibujoCinta } from './cinta';
 import { materialRayado, type PinturaCapa } from './capa-esfuerzo-material';
 import { ESCALA_CONTORNO_MARCADO, firmaDeMarcas, marcasDeDiagnostico, type MarcaPieza } from './marcas-diagnostico';
 import type { Diagnostico } from '../contratos/diagnostico';
@@ -169,6 +170,10 @@ export class Escena {
   private grupoManejo = new Group();
   private gruposCuerpo = new Map<number, Group>();
   private mallas = new Map<Uid, Mesh>();
+  /** BL-T12-ARREGLOS (pedido de BL-T12-CIERRE): la lona y los chevrones de cada pieza Cinta del vehículo (`DibujoCinta`, `Cinta.md` C5/C7). */
+  private cintas = new Map<Uid, DibujoCinta>();
+  /** Sin `?f12` (D-108) la Cinta se dibuja quieta: lona oscurecida y chevrones apagados. Lo fija el arranque. */
+  cintasQuietas = false;
   private fantasma = new Group();
   /** F10 (D-92, BL-P8 `Simetria.md`): el plano X = 0 con el espejo encendido y la gemela de lo que se coloca (contorno de puntos al 50 %). */
   private planoEspejo = new Group();
@@ -455,6 +460,20 @@ export class Escena {
       if (d) m.add(d);
     }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
+    // F12: una Cinta lleva su lona y sus chevrones sobre la caja (la caja es el bastidor: color, selección y contorno de pieza).
+    if (def?.cinta && !faltante && !esculpidaDe(def, p) && !p.malla) {
+      const c = colliderEscalado(def, p);
+      if (c.tipo === 'caja') {
+        // La velocidad de la pieza acotada al rango de su definición (como `velocidadDeCinta` de la física); no numérica, parada.
+        const [min, max] = def.cinta.velocidadMs;
+        const propia = p.cinta?.velocidadMs ?? def.cinta.porDefectoMs;
+        const d = new DibujoCinta(c.medidas, Number.isFinite(propia) ? Math.min(max, Math.max(min, propia)) : 0, { sinBastidor: true });
+        d.ponerQuieta(this.cintasQuietas);
+        d.grupo.userData.cinta = p.uid;
+        m.add(d.grupo);
+        this.cintas.set(p.uid, d);
+      }
+    }
     if (faltante) {
       m.userData.hueco = true;
       m.add(bordeHueco(m.geometry, this.colores.huecoBorde!));
@@ -575,6 +594,7 @@ export class Escena {
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
     this.mallas.clear();
+    this.cintas.clear();
     const soldadas = gruposSoldados(grafo);
     const enSoldadura = new Set([...soldadas.values()].flat());
     // El lado móvil de cada actuador se ve donde lo deja su posición de reposo (D-39); sin la opción, todo como se armó.
@@ -1182,6 +1202,8 @@ export class Escena {
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
+    // Las Cintas que corren son las del vehículo de la prueba (las del taller quedan en sus mallas, sin moverse).
+    this.cintas.clear();
     this.quitarCortes();
     // Al reaparecer (R) las mallas se arman de nuevo: el resaltado que seguía pedido se vuelve a pintar.
     const pedido = yaEnManejo ? [...this.resaltadas].map(([uid, nivel]) => ({ uid, nivel })) : [];
@@ -1631,6 +1653,7 @@ export class Escena {
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
+    this.cintas.clear();
     this.resaltadas.clear();
     this.transparentes.clear();
     this.camaras = [];
@@ -1651,6 +1674,16 @@ export class Escena {
   /** El color del cielo a la altitud de ahora. Llega con suavidad (`cielo.ts`); `inmediato` lo pone de golpe (arranque). */
   fijarCielo(color: string, inmediato = false): void {
     this.cielo.fijar(color, inmediato);
+  }
+
+  /** F12 (prueba): los chevrones de las Cintas del vehículo corren `dtS` segundos con su lona (quietas sin `?f12`). */
+  avanzarCintas(dtS: number): void {
+    for (const c of this.cintas.values()) c.avanzar(dtS);
+  }
+
+  /** Las Cintas del vehículo dibujadas (para las pruebas y la placa de la prueba). */
+  get dibujosCinta(): ReadonlyMap<Uid, DibujoCinta> {
+    return this.cintas;
   }
 
   dibujar(): void {

@@ -32,4 +32,11 @@ export * from './transmision';
 export * from './cinta';
 
 /** El catálogo base con las piezas de F12 al final. */
-export const CATALOGO_CON_CINTA: CatalogoPiezas = { ...CATALOGO_BASE, piezas: [...CATALOGO_BASE.piezas, ...PIEZAS_F12] };
+// BL-T12-ARREGLOS (BL-F12-VIVO 12, `Cinta.md` C1): en la paleta va tras la Bisagra (con motor), no al final.
+function conCintaTrasBisagra(): CatalogoPiezas['piezas'] {
+  const piezas = [...CATALOGO_BASE.piezas];
+  const i = piezas.findIndex((p) => p.id === 'bisagra-motor');
+  piezas.splice(i >= 0 ? i + 1 : piezas.length, 0, ...PIEZAS_F12);
+  return piezas;
+}
+export const CATALOGO_CON_CINTA: CatalogoPiezas = { ...CATALOGO_BASE, piezas: conCintaTrasBisagra() };

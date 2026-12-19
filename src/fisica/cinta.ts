@@ -139,6 +139,15 @@ export class CintasFisica {
     this.cintas.delete(id);
   }
 
+  /**
+   * La μ de la lona si `collider` es una cinta sumada (su collider de Rapier queda con fricción 0: la lona la hace la cinta); `undefined` si no lo es. La lee la rueda
+   * de rayo de la física (BL-T12-ARREGLOS, pedido de BL-T12-CONTACTO): sin esto, una rueda sobre una cinta no tenía agarre.
+   */
+  friccionLona(collider: RAPIER.Collider): number | undefined {
+    for (const c of this.cintas.values()) if (c.collider.handle === collider.handle) return c.friccion;
+    return undefined;
+  }
+
   get cantidad(): number {
     return this.cintas.size;
   }
@@ -280,23 +289,36 @@ export function eventoCintaNoArrastra(cinta: string, velocidadMs: number, lonaMs
 }
 
 /**
+ * BL-T12-ARREGLOS (BL-F12-VIVO 5): cuánto puede faltar algo de las lecturas de su cinta, en s, sin que se reinicie su cuenta. Un cuerpo quieto sobre la lona se
+ * duerme cada ~0,5 s (Rapier) y `antesDelPaso` lo despierta sin leerlo en ese paso: esa lectura vacía reiniciaba la cuenta de 1,5 s y A1 no salía nunca.
+ */
+export const AUSENTE_SIN_REINICIAR_S = 0.25;
+
+/**
  * Sigue lo que llevan las cintas paso a paso: si algo va bajo `FRACCION_NO_ARRASTRA` de la lona durante `NO_ARRASTRA_SOSTENIDO_S` seguidos, sale A1 una vez por
  * cinta hasta `reiniciar`. Una cinta quieta (|v| ≈ 0) no avisa. Puro (no toca Rapier): lee `CintasFisica.lecturas()`.
  */
 export class SeguidorNoArrastra {
   private lento = new Map<string, number>();
+  /** Cuánto lleva sin aparecer en las lecturas cada clave con cuenta (hasta `AUSENTE_SIN_REINICIAR_S`). */
+  private ausente = new Map<string, number>();
   private avisadas = new Set<string>();
   private nuevos: EventoCinta[] = [];
 
   seguir(lecturas: readonly LecturaCinta[], dtS: number): void {
     const vistos = new Set<string>();
+    /** Lo que sí se leyó y va bien (con la lona): su cuenta se borra ya, sin la espera de lo ausente. */
+    const bien = new Set<string>();
     for (const l of lecturas) {
       if (this.avisadas.has(l.id) || Math.abs(l.velocidadMs) <= DIFERENCIA_MINIMA_MS) continue;
       for (const c of l.llevados) {
         const clave = `${l.id}:${c.collider}`;
         // La velocidad a lo largo de la lona, en el sentido en que corre (negativa = va al revés de la lona).
         const avance = Math.sign(l.velocidadMs) * c.velocidadMs;
-        if (avance >= FRACCION_NO_ARRASTRA * Math.abs(l.velocidadMs)) continue;
+        if (avance >= FRACCION_NO_ARRASTRA * Math.abs(l.velocidadMs)) {
+          bien.add(clave);
+          continue;
+        }
         vistos.add(clave);
         const t = (this.lento.get(clave) ?? 0) + dtS;
         this.lento.set(clave, t);
@@ -307,7 +329,17 @@ export class SeguidorNoArrastra {
         }
       }
     }
-    for (const k of [...this.lento.keys()]) if (!vistos.has(k)) this.lento.delete(k);
+    for (const k of [...this.lento.keys()]) {
+      if (vistos.has(k)) {
+        this.ausente.delete(k);
+        continue;
+      }
+      const fuera = (this.ausente.get(k) ?? 0) + dtS;
+      if (bien.has(k) || fuera > AUSENTE_SIN_REINICIAR_S + 1e-9) {
+        this.lento.delete(k);
+        this.ausente.delete(k);
+      } else this.ausente.set(k, fuera);
+    }
   }
 
   /** Los eventos nuevos desde la última llamada. */
@@ -319,6 +351,7 @@ export class SeguidorNoArrastra {
 
   reiniciar(): void {
     this.lento.clear();
+    this.ausente.clear();
     this.avisadas.clear();
     this.nuevos = [];
   }

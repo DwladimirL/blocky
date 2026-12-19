@@ -1,13 +1,15 @@
 // Arranque · escenario-armado (F12, BL-T12-CIERRE, D-105/D-110): con `?f12`, la pestaña «Objetos» de «Mundo» es el modo «Escenario» (`montarModoEscenario`,
 // BL-T12-MODO): poner cajas, pelotas, cintas y empujadores en el terreno, con «Mis escenarios» del terreno. El escenario abierto va a cada prueba como copia
 // (`prueba.ts`, D-11) y la banda de avisos de F12 sale bajo el HUD (`bucle-juego.ts`). Sin la bandera no se monta nada: el juego queda como F11.
+import { Vector3 } from 'three';
 import { montarModoEscenario } from '../editor/modo-escenario';
 import { BandaAvisos12 } from '../ui/modo-escenario';
 import type { Contexto } from './contexto';
 
 export function registrarEscenario(ctx: Contexto): void {
   ctx.modoEscenario = null;
-  ctx.bandaAvisos = null;
+  // La banda va también sin `?f12`: ahí solo dice A6 («La cinta está quieta en esta versión.») al probar un vehículo con Cinta (BL-F12-VIVO 6, `Cinta.md` C8).
+  ctx.bandaAvisos = new BandaAvisos12(ctx.raiz);
   if (!ctx.f12) return;
   const { raiz, escena, lienzo, escenario } = ctx;
   const modo = montarModoEscenario({
@@ -29,7 +31,6 @@ export function registrarEscenario(ctx: Contexto): void {
   lienzo.addEventListener('pointerdown', () => {
     if (modo.abierto && document.activeElement !== lienzo) lienzo.focus({ preventScroll: true });
   });
-  ctx.bandaAvisos = new BandaAvisos12(raiz);
   registrarDepuracionF12(ctx);
   // Los objetos del último escenario del terreno se ven también en el taller (el dibujo queda en la escena aunque el modo esté cerrado).
   void modo.listo.then(() => {
@@ -48,5 +49,10 @@ export function registrarDepuracionF12(ctx: Contexto): void {
     cintas: () => ctx.prueba?.sim.cintas?.lecturas() ?? [],
     banda: () => ctx.bandaAvisos?.pendientes ?? [],
     aPantalla: (p: [number, number, number]) => ctx.escena.aPantalla(p),
+    /** BL-T12-ARREGLOS: tocar en la prueba (objeto, Cinta o nada), la placa y la insignia. */
+    tocarEnPrueba: (x: number, y: number) => ctx.toquePrueba?.tocar(x, y) ?? null,
+    placa: () => (ctx.toquePrueba && !ctx.toquePrueba.placa.hidden ? ctx.toquePrueba.placa.textContent : null),
+    insignia: () => !!ctx.toquePrueba && !ctx.toquePrueba.insignia.hidden,
+    enPantallaPrueba: (p: [number, number, number]) => ctx.escena.mundoAPantalla(new Vector3(...p)),
   };
 }
