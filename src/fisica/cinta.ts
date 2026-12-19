@@ -139,6 +139,15 @@ export class CintasFisica {
     this.cintas.delete(id);
   }
 
+  /**
+   * La μ de la lona si `collider` es una cinta sumada (su collider de Rapier queda con fricción 0: la lona la hace la cinta); `undefined` si no lo es. La lee la rueda
+   * de rayo de la física (BL-T12-ARREGLOS, pedido de BL-T12-CONTACTO): sin esto, una rueda sobre una cinta no tenía agarre.
+   */
+  friccionLona(collider: RAPIER.Collider): number | undefined {
+    for (const c of this.cintas.values()) if (c.collider.handle === collider.handle) return c.friccion;
+    return undefined;
+  }
+
   get cantidad(): number {
     return this.cintas.size;
   }

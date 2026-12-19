@@ -1,7 +1,7 @@
 // Arranque · guardado-planos: abrir, guardar, cargar, exportar, importar y borrar planos (IndexedDB y archivo `.blocky.json`).
 import { recortarMecanicaDeGrafo } from '../editor/motor';
 import { crearPlano, exportarArchivo } from '../planos/almacen';
-import { leerGrafo } from '../vehiculo/serializacion';
+import { leerGrafo, motivoCintasDescartadas } from '../vehiculo/serializacion';
 import type { Contexto } from './contexto';
 
 export function registrarPlanos(ctx: Contexto): void {
@@ -38,6 +38,9 @@ export function registrarPlanos(ctx: Contexto): void {
     if (rec.recortes.size) ui.aviso(`Motor con valores fuera de rango: ${[...rec.recortes.values()][0]} Ajustar → motor → Por dentro lo muestra.`, 'mal');
     escena.centrarOrbita(r.grafo, def);
     if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven como un hueco «?».`, 'mal');
+    // BL-T12-ARREGLOS (pedido de BL-T12-CIERRE, criterio 11): una cinta con la velocidad mal armada se abre con la de su pieza, y se dice.
+    const cintas = motivoCintasDescartadas(r);
+    if (cintas) ui.aviso(cintas, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
     else ui.aviso(`Plano «${nombre}» cargado.`);
   }

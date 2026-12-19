@@ -1166,7 +1166,9 @@ export class SimulacionVehiculo {
     const rayo = new RAPIER.Ray(v(origen), v(abajo));
     const golpe = this.mundo.castRayAndGetNormal(rayo, r.recorrido + r.radio, true, undefined, GRUPO_RAYO);
     if (!golpe) return null;
-    return { d: golpe.timeOfImpact, normal: aVec(golpe.normal), friccion: golpe.collider.friction() };
+    // BL-T12-ARREGLOS (pedido de BL-T12-CONTACTO): la μ del collider ya es la del material con `?f12` (contacto.ts); una cinta tiene el suyo en 0 (la lona la hace
+    // `CintasFisica`), así que la rueda lee la μ de su lona.
+    return { d: golpe.timeOfImpact, normal: aVec(golpe.normal), friccion: this.cintas?.friccionLona(golpe.collider) ?? golpe.collider.friction() };
   }
 
   /**

@@ -13,7 +13,8 @@ export function registrarDepuracion(ctx: Contexto, via: ViaParaPruebas): void {
     estado: () => {
       const prueba = ctx.prueba;
       return {
-        modo: modoVia.abierto ? 'via' : prueba ? 'manejo' : 'taller',
+        // F12 (pedido de BL-T12-CIERRE): con la pestaña Objetos de «Mundo» abierta, 'mundo'.
+        modo: ctx.modoEscenario?.abierto ? 'mundo' : modoVia.abierto ? 'via' : prueba ? 'manejo' : 'taller',
         /** F8: la vía del modo «Vía» (la que va a la prueba), su estado en pantalla, sus fallos y si está cerrada. */
         via: { via: editorVia.via, estado: editorVia.estado, fallos: editorVia.fallos, cerrada: editorVia.cerrada, libres: editorVia.libres.length, herramienta: editorVia.herramienta },
         grafo: modelo.grafo,
