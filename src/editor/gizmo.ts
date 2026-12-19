@@ -340,6 +340,8 @@ export function cantidadDePuntero(
   anillo?: { desde: [number, number]; pivote: [number, number] },
 ): number | [number, number] {
   const d: [number, number] = [dx, -dy];
+  // BL-T11-ASAS: las asas N y B no mueven lo elegido; su arrastre lo lleva Modelar (`arrastrarAsaF11`), con la dirección que da `EstadoGizmo.direccionAsa`.
+  if (asa.id === 'asaN' || asa.id === 'asaB') return 0;
   if (asa.modo === 'girar' && asa.eje) {
     if (!anillo) return 0;
     const [px, py] = anillo.pivote;

@@ -12,7 +12,7 @@ import {
   type GrupoAtajo,
   type ModoAyuda,
 } from '../contratos/entrada';
-import { TECLAS_F10, TECLAS_F11, TECLAS_TALLER_F9, type BotonTallerF9 } from '../contratos/seleccion';
+import { TECLAS_F10, TECLAS_F11, TECLAS_PINCEL_TECLADO, TECLAS_TALLER_F9, type BotonTallerF9 } from '../contratos/seleccion';
 import { tablasDeTeclas, type Mapeo } from './entrada';
 
 /** Una fila de la hoja: qué hace, con qué teclas (ya legibles: «Ctrl + Z», «↑») y, si hace falta, en qué contexto vale o con qué botón en pantalla se hace. */
@@ -153,6 +153,12 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     }
     for (const b of SUBELEMENTOS) for (const c of TECLAS_F11[b]) j.tecla(b, 0, c, 'con Modelar · Malla abierta');
     for (const b of PINCEL) for (const c of TECLAS_F11[b]) j.tecla(b, 0, c, 'con el Pincel abierto');
+    // BL-T11-ASAS: las flechas llevan el cursor del pincel por la pieza; con Extruir o Hueco llevan la cara (asa N) y con Bisel lo ensanchan (asa B).
+    for (const b of ['gizmoDerecha', 'gizmoIzquierda', 'gizmoArriba', 'gizmoAbajo'] as const) {
+      for (const c of TECLAS_PINCEL_TECLADO[b]) j.tecla(b, 0, c, 'con el Pincel abierto: llevan el pincel por la pieza');
+    }
+    for (const b of ['gizmoArriba', 'gizmoAbajo'] as const) for (const c of TECLAS_TALLER_F9[b]) j.tecla(b, 0, c, 'con Extruir o Hueco: llevan la cara 10 mm (asa N)');
+    for (const b of ['gizmoDerecha', 'gizmoIzquierda'] as const) for (const c of TECLAS_TALLER_F9[b]) j.tecla(b, 0, c, 'con Bisel: ensanchan o angostan 10 mm (asa B)');
     for (const b of TECNICO) for (const c of TECLAS_F10[b]) j.tecla(b, 0, c, 'con un campo del modo técnico en foco');
   }
   // Esc, «?» y el silencio valen en todos los modos.
