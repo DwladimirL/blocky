@@ -1,5 +1,6 @@
 // Geometría del grafo (nodo `modelo-vehiculo`): poses, puntos de unión en el marco del vehículo,
 // cajas envolventes, volumen y masa. Puro: sin WebGL, se prueba en Node.
+import { masaHeliceKg } from '../catalogo/helice';
 import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { ConfiguracionMotorCilindros, DefinicionPieza, FormaCollider, TipoUnion } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
@@ -89,6 +90,8 @@ export function colliderEscalado(def: DefinicionPieza, p: PiezaColocada): FormaC
     if (c.tipo === 'caja') return { tipo: 'caja', medidas: m };
     if (c.tipo === 'esfera') return { tipo: 'esfera', radio: m[0] / 2 };
   }
+  // BL-T13-ARREGLOS (resto de BL-VR-16): una Hélice con su diámetro elegido (`PiezaColocada.helice`) tiene el disco de ese diámetro (dibujo y collider).
+  if (c.tipo === 'cilindro' && def.helice && p.helice && p.helice.diametroM > 0) return { ...c, radio: p.helice.diametroM / 2 };
   const [sx, sy, sz] = escalaDe(p);
   if (c.tipo === 'caja') return { tipo: 'caja', medidas: [c.medidas[0] * sx, c.medidas[1] * sy, c.medidas[2] * sz] };
   if (c.tipo === 'esfera') return { tipo: 'esfera', radio: c.radio * Math.max(sx, sy, sz) };
@@ -169,6 +172,8 @@ export function masaKg(def: DefinicionPieza, p: PiezaColocada): number {
 
 function masaSinMedidaKg(def: DefinicionPieza, p: PiezaColocada): number {
   if (def.categoria === 'motor-cilindros') return masaDeMotorKg(def, p);
+  // BL-T13-ARREGLOS (resto de BL-VR-16): la Hélice pesa según su diámetro elegido (`masaHeliceKg`, palas semejantes).
+  if (def.helice && p.helice && p.helice.diametroM > 0) return masaHeliceKg(p.helice.diametroM);
   if (def.masa.modo === 'fija') return def.masa.kg;
   if (p.material && admiteMaterial(def, p.material)) return masaDeVolumen(volumenM3(def, p), p.material);
   // F11 (criterio 18): una pieza con malla pesa su volumen por la densidad de sus parámetros (la misma regla que `cifrasDeMallaPieza`).

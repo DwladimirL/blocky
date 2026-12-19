@@ -70,6 +70,38 @@ export function vecesFrenada(c: Cifra): number | null {
   return c.valor === null || c.valor <= 0 ? null : 1 / c.valor;
 }
 
+/**
+ * BL-T13-ARREGLOS (BL-F13-VIVO 6): el paso de una flecha en una lista: −1 o +1, o 0 si esa flecha no la mueve (↑ ↓ en una lista vertical; ← → en las pestañas).
+ * Pura.
+ */
+export function pasoDeFlecha(tecla: string, orientacion: 'vertical' | 'horizontal' | null): -1 | 0 | 1 {
+  if (orientacion === 'vertical') return tecla === 'ArrowDown' ? 1 : tecla === 'ArrowUp' ? -1 : 0;
+  if (orientacion === 'horizontal') return tecla === 'ArrowRight' ? 1 : tecla === 'ArrowLeft' ? -1 : 0;
+  return 0;
+}
+
+/** El índice siguiente en una lista de `n`, sin dar la vuelta (en el borde se queda). −1 (no está) va al primero. Pura. */
+export function siguienteIndice(i: number, paso: number, n: number): number {
+  if (n <= 0) return -1;
+  if (i < 0) return 0;
+  return Math.min(n - 1, Math.max(0, i + paso));
+}
+
+/** Sin tildes y en minúsculas, para comparar la primera letra («Ñ» queda «n»). */
+const sinTilde = (x: string) => x.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * BL-T13-ARREGLOS: el índice del nombre siguiente a `desde` (dando la vuelta) que empieza con `letra`, sin contar tildes ni mayúsculas; −1 si ninguno. Pura.
+ */
+export function siguientePorLetra(nombres: readonly string[], desde: number, letra: string): number {
+  const l = sinTilde(letra);
+  for (let k = 1; k <= nombres.length; k++) {
+    const i = (desde + k + nombres.length) % nombres.length;
+    if (sinTilde(nombres[i] ?? '').startsWith(l)) return i;
+  }
+  return -1;
+}
+
 export class ClimaUI {
   readonly boton: HTMLButtonElement;
   readonly hoja: HTMLElement;
@@ -112,7 +144,34 @@ export class ClimaUI {
         e.stopPropagation();
         this.abrir(false);
         this.boton.focus();
+        return;
       }
+      // BL-T13-ARREGLOS (BL-F13-VIVO 6): ↑ ↓ recorren la lista de terrenos; ← → pasan de pestaña (y la abren) en la fila de pestañas. Intro elige, como siempre.
+      const t = e.target as HTMLElement;
+      // Escribir una letra en la lista salta al terreno siguiente que empieza con ella («L» → Lago), como en una lista del sistema.
+      if (t.dataset.terreno && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && /\p{L}/u.test(e.key)) {
+        const lista = [...this.hoja.querySelectorAll<HTMLElement>('[data-terreno-lista] [data-terreno]')];
+        const nombres = lista.map((b) => this.op.terrenos.find((x) => x.id === b.dataset.terreno)?.nombre ?? '');
+        const i = siguientePorLetra(nombres, lista.indexOf(t), e.key);
+        if (i >= 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          lista[i]?.focus();
+        }
+        return;
+      }
+      const paso = pasoDeFlecha(e.key, t.dataset.tab ? 'horizontal' : t.dataset.terreno ? 'vertical' : null);
+      if (paso === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (t.dataset.terreno) {
+        const lista = [...this.hoja.querySelectorAll<HTMLElement>('[data-terreno-lista] [data-terreno]')];
+        lista[siguienteIndice(lista.indexOf(t), paso, lista.length)]?.focus();
+        return;
+      }
+      const tabs = [...this.hoja.querySelectorAll<HTMLElement>('[role=tab]')].filter((x) => x.getAttribute('aria-disabled') !== 'true');
+      const destino = tabs[siguienteIndice(tabs.indexOf(t), paso, tabs.length)];
+      if (destino && destino !== t) destino.click();
     });
   }
 
@@ -138,8 +197,28 @@ export class ClimaUI {
     this.boton.classList.toggle('bl-clima--abierto', si);
     if (si) {
       this.pintar();
+      this.colocar();
       this.hoja.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus();
     }
+  }
+
+  /**
+   * BL-T13-ARREGLOS (BL-F13-VIVO 1): la hoja va bajo el HUD de la prueba (como la banda de avisos), para no tapar ◀ Taller ni sus cifras: en 1280 px el HUD
+   * llega hasta la columna de la derecha. El alto del HUD cambia con la clase y sus avisos, así que se mide al abrir. Sin HUD a la vista, queda en su sitio del CSS.
+   */
+  colocar(): void {
+    const hud = this.raiz.querySelector<HTMLElement>('[data-prueba="hud"]');
+    const padre = this.hoja.offsetParent as HTMLElement | null;
+    const r = hud && !hud.hidden ? hud.getBoundingClientRect() : null;
+    if (!r || r.height <= 0 || !padre) {
+      this.hoja.style.removeProperty('top');
+      this.hoja.style.removeProperty('max-height');
+      return;
+    }
+    const p = padre.getBoundingClientRect();
+    const arriba = Math.round(r.bottom - p.top + 8);
+    this.hoja.style.top = `${arriba}px`;
+    this.hoja.style.maxHeight = `${Math.max(160, Math.round(p.height - arriba - 8))}px`;
   }
 
   get abierta(): boolean {
@@ -173,7 +252,7 @@ export class ClimaUI {
       </header>
       <div role="tablist" class="bl-hoja-clima__tabs" aria-label="Clima, oleaje o terreno">${tab('clima', 'Clima')}${tab('oleaje', 'Oleaje', !mar)}${tab('terreno', 'Terreno')}</div>
       <div class="bl-hoja-clima__cuerpo" role="tabpanel">${this.pestana === 'clima' ? this.htmlClima(s.clima) : this.pestana === 'oleaje' ? this.htmlOleaje(s.oleaje) : this.htmlTerreno()}</div>
-      <p class="bl-ayuda--teclas">Tab recorre · ← → cambian el valor · Esc cierra</p>`;
+      <p class="bl-hoja-clima__teclas">Tab recorre · ← → cambian el valor o la pestaña · ↑ ↓ o su letra eligen el terreno · Esc cierra</p>`;
   }
 
   private htmlClima(c: EstadoClima): string {
@@ -190,10 +269,10 @@ export class ClimaUI {
       <div role="radiogroup" class="bl-hoja-clima__segmentado" aria-label="Clima">${seg('seco')}${seg('lluvia')}${seg('nieve')}</div>
       <label class="bl-hoja-clima__barra${c.tipo === 'seco' ? ' bl-hoja-clima__barra--apagada' : ''}">Intensidad <output>${c.tipo === 'seco' ? '—' : `${pct} %`}</output>
         <input type="range" min="0" max="100" step="10" value="${pct}" data-deslizar="intensidad" ${c.tipo === 'seco' ? 'disabled' : ''} aria-label="Intensidad del clima, en %" /></label>
-      ${c.tipo === 'seco' ? '<p class="bl-ayuda">Seco no tiene intensidad: el agarre es el de siempre.</p>' : ''}
+      ${c.tipo === 'seco' ? '<p class="bl-hoja-clima__ayuda">Seco no tiene intensidad: el agarre es el de siempre.</p>' : ''}
       ${cifra(f.agarre, 'Agarre', 'Multiplica el agarre de las ruedas. Baja con lluvia y más con nieve; sube con Seco. Con más intensidad, baja más.')}
       ${cifra(f.friccion, 'Con el suelo', 'Multiplica la fricción con el suelo y los objetos del mundo, igual que el agarre.')}
-      <p class="bl-ayuda">${c.tipo === 'seco' || veces === null ? '' : `Frena y gira con menos agarre: la frenada se alarga ≈ ${coma(veces, 1)} veces. `}No se guarda en el plano: dura mientras pruebas en esta pestaña.</p>`;
+      <p class="bl-hoja-clima__ayuda">${c.tipo === 'seco' || veces === null ? '' : `Frena y gira con menos agarre: la frenada se alarga ≈ ${coma(veces, 1)} veces. `}No se guarda en el plano: dura mientras pruebas en esta pestaña.</p>`;
   }
 
   private htmlOleaje(o: Oleaje): string {
@@ -207,13 +286,13 @@ export class ClimaUI {
       ${barra('altura', 'Altura', `${coma(o.alturaM, 1)} m`, 0, OLEAJE_ALTURA_MAX_M, 0.1, o.alturaM)}
       ${
         this.recortada
-          ? `<p class="bl-ayuda bl-ayuda--warn"><strong>Altura recortada a ${coma(o.alturaM, 1)} m.</strong> Con olas de ${coma(o.longitudM, 0)} m de largo, más alto la ola rompe: el tope es el largo ÷ 7. Alarga las olas para subirla.</p>`
+          ? `<p class="bl-hoja-clima__ayuda bl-hoja-clima__ayuda--warn"><strong>Altura recortada a ${coma(o.alturaM, 1)} m.</strong> Con olas de ${coma(o.longitudM, 0)} m de largo, más alto la ola rompe: el tope es el largo ÷ 7. Alarga las olas para subirla.</p>`
           : ''
       }
       ${barra('longitud', 'Longitud', `${coma(o.longitudM, 0)} m`, OLEAJE_LONGITUD_MIN_M, OLEAJE_LONGITUD_MAX_M, 1, o.longitudM)}
       <div class="bl-hoja-clima__fila">${barra('direccion', 'Dirección', `${o.direccionGrados}°`, 0, 345, 15, o.direccionGrados)}
         <span class="bl-rosa" aria-hidden="true"><span class="bl-rosa__flecha" style="transform: rotate(${o.direccionGrados}deg)"></span></span></div>
-      <p class="bl-ayuda">Las olas mueven el barco: suben con la altura; con olas más largas se mece más lento. Calma = 0 m.</p>`;
+      <p class="bl-hoja-clima__ayuda">Las olas mueven el barco: suben con la altura; con olas más largas se mece más lento. Calma = 0 m.</p>`;
   }
 
   private htmlTerreno(): string {
@@ -226,7 +305,7 @@ export class ClimaUI {
         )
         .join('')}</ul>
       ${this.cargando ? '<p class="bl-placa--carga" data-terreno-estado="carga">Preparando el terreno… la prueba empieza en su salida.</p>' : ''}
-      <p class="bl-ayuda">Cambiar de terreno reinicia la prueba en su salida. El clima se queda. «Mis escenarios» no tiene Lago ni Mar.</p>`;
+      <p class="bl-hoja-clima__ayuda">Cambiar de terreno reinicia la prueba en su salida. El clima se queda. «Mis escenarios» no tiene Lago ni Mar.</p>`;
   }
 
   private alTocar(e: Event): void {
@@ -287,9 +366,20 @@ export class ClimaUI {
     if (!cuerpo || cuerpo.querySelector('[data-sin-oleaje]')) return;
     cuerpo.insertAdjacentHTML(
       'afterbegin',
-      '<p class="bl-ayuda bl-ayuda--warn" data-sin-oleaje><strong>El oleaje es solo del Mar.</strong> El Lago está calmo y los terrenos secos no tienen agua. Elige «Mar» en Terreno.</p>',
+      '<p class="bl-hoja-clima__ayuda bl-hoja-clima__ayuda--warn" data-sin-oleaje><strong>El oleaje es solo del Mar.</strong> El Lago está calmo y los terrenos secos no tienen agua. Elige «Mar» en Terreno.</p>',
     );
   }
+}
+
+/**
+ * BL-T13-ARREGLOS: una cifra como la escribe la pantalla: coma decimal, espacio de miles (desde 5 cifras, como el resto del juego) y el signo menos tipográfico
+ * («−4 793»). Pura.
+ */
+export function numeroConSigno(x: number, decimales = 0): string {
+  const [ent, dec] = Math.abs(x).toFixed(decimales).split('.');
+  const entero = ent!.length <= 4 ? ent! : ent!.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const negativo = x < 0 && Number((Math.abs(x)).toFixed(decimales)) !== 0;
+  return `${negativo ? '−' : ''}${entero}${dec ? `,${dec}` : ''}`;
 }
 
 /** F13 (`Agua.md` W8–W10): la línea «En el agua ≈» de las stats del taller, con la palabra Flota / Se hunde y sus cifras. Vacío sin piezas (W12). */
@@ -298,9 +388,55 @@ export function htmlEnElAgua(flota: boolean | null, cifras: readonly Cifra[], mo
   const estado = flota === true ? 'si' : flota === false ? 'no' : 'sin';
   const fila = (c: Cifra) =>
     `<p class="bl-cifra bl-stats__fila${c.valor === null ? ' bl-cifra--sin' : ''}" title="${c.queLaMueve}"><span class="bl-cifra__nombre">${c.nombre}</span> <span class="bl-cifra__valor">${
-      c.valor === null ? '—' : `≈ ${coma(c.valor, c.decimales)} ${c.unidad}`
+      c.valor === null ? '—' : `≈ ${numeroConSigno(c.valor, c.decimales)} ${c.unidad}`
     }</span>${c.valor === null && c.motivo ? `<span class="bl-cifra__que">${c.motivo}</span>` : `<span class="bl-cifra__que">${c.queLaMueve}</span>`}</p>`;
   return `<section class="bl-en-agua" data-prueba="en-el-agua" aria-label="En el agua">
     <p class="bl-en-agua__titulo">En el agua ≈ <span class="bl-flota" data-flota="${estado}">${palabra}</span></p>
-    ${flota === null && motivo ? `<p class="bl-ayuda">${motivo}</p>` : ''}${cifras.map(fila).join('')}</section>`;
+    ${flota === null && motivo ? `<p class="bl-hoja-clima__ayuda">${motivo}</p>` : ''}${cifras.map(fila).join('')}</section>`;
+}
+
+/**
+ * BL-T13-ARREGLOS (BL-F13-VIVO 7, `Agua.md` W3–W5, `Helice.md` HE5): la placa del agua en la prueba, dentro del HUD bajo sus cifras (así la banda de avisos,
+ * que se mide bajo el HUD, nunca la tapa). Dos líneas: el agua («A flote · calado ≈ 0,32 m · escora 2°») y la hélice («Hélice · 1 200 rpm · empuje 380 N»).
+ * Cada una con qué mueve sus cifras en su `title`. `mostrar(null, null)` la esconde.
+ */
+export class PlacaAgua {
+  readonly el: HTMLElement;
+  private readonly agua: HTMLElement;
+  private readonly helice: HTMLElement;
+
+  constructor(
+    private readonly raiz: HTMLElement,
+    queMueveAgua: string,
+    queMueveHelice: string,
+  ) {
+    this.el = document.createElement('div');
+    this.el.className = 'bl-placa-agua';
+    this.el.dataset.prueba = 'placa-agua';
+    this.el.setAttribute('role', 'status');
+    this.el.hidden = true;
+    this.agua = document.createElement('p');
+    this.agua.className = 'bl-placa-agua__linea';
+    this.agua.dataset.prueba = 'placa-agua-texto';
+    this.agua.title = queMueveAgua;
+    this.helice = document.createElement('p');
+    this.helice.className = 'bl-placa-agua__linea';
+    this.helice.dataset.prueba = 'placa-helice-prueba';
+    this.helice.title = queMueveHelice;
+    this.el.append(this.agua, this.helice);
+  }
+
+  mostrar(agua: string | null, helice: string | null): void {
+    if (!agua && !helice) {
+      this.el.hidden = true;
+      return;
+    }
+    const hud = this.raiz.querySelector<HTMLElement>('.bl-hud');
+    if (hud && this.el.parentElement !== hud) hud.appendChild(this.el);
+    if (this.agua.textContent !== (agua ?? '')) this.agua.textContent = agua ?? '';
+    if (this.helice.textContent !== (helice ?? '')) this.helice.textContent = helice ?? '';
+    this.agua.hidden = !agua;
+    this.helice.hidden = !helice;
+    this.el.hidden = false;
+  }
 }

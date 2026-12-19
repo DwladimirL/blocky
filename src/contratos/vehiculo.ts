@@ -149,8 +149,23 @@ export interface PiezaColocada {
   /**
    * F13 (D-122, aditivo, BL-T13-CIERRE-A; `VERSION_GRAFO` sigue en 1): el diámetro y el paso de esta hélice colocada, para la hoja Ajustar · Hélice (BL-P11).
    * Ausente: los de su definición (`DefinicionPieza.helice`). Solo en piezas con `helice`.
+   * BL-T13-ARREGLOS (resto de BL-VR-16, aditivo, `VERSION_GRAFO` sigue en 1): `sentido`, hacia dónde gira mirada desde atrás; ausente = `derecha`.
    */
-  helice?: HelicePieza;
+  helice?: HelicePieza & { sentido?: SentidoHelice };
+}
+
+/**
+ * BL-T13-ARREGLOS: el sentido de giro de una hélice, mirada desde atrás (desde la popa hacia la proa): `derecha` = horario (la de siempre), `izquierda` =
+ * antihorario. Cambia hacia dónde gira en el dibujo; el empuje es el mismo (el paso de la hélice se fabrica para su sentido).
+ */
+export type SentidoHelice = 'derecha' | 'izquierda';
+
+/** Los sentidos que se pueden elegir. */
+export const SENTIDOS_HELICE: readonly SentidoHelice[] = ['derecha', 'izquierda'];
+
+/** Un sentido leído de un plano: el que trae si es válido; si no, `derecha` (la de siempre). Pura. */
+export function sentidoHeliceValido(x: unknown): SentidoHelice {
+  return x === 'izquierda' ? 'izquierda' : 'derecha';
 }
 
 /** F13 (D-121): cuánto está abollada una pieza (más de 0, hasta 1) y dónde, en m en el marco local de la pieza. La misma forma que `AbolladuraPieza` de `dano.ts`, sin el uid. */

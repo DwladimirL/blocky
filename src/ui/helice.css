@@ -28,3 +28,8 @@
 }
 .bl-helice__placa[hidden] { display: none; }
 .bl-helice__placa--sin-motor { border-color: var(--warn); }
+/* BL-T13-ARREGLOS (resto de BL-VR-16): el sentido de giro, dos botones de 44 px; el elegido en `accent` y con su flecha (nunca solo el color). */
+.bl-helice__sentido { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
+.bl-helice__sentido > span { flex: 1 0 100%; }
+.bl-helice__sentido-opcion { flex: 1; min-height: var(--touch-min); }
+.bl-helice__sentido-opcion[aria-checked="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }

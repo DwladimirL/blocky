@@ -3,6 +3,7 @@
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { masaKg } from '../vehiculo/geometria';
 import { estimarFlotacion } from './flotacion';
 import { cifraEmpujeEnAgua } from '../fisica/helice';
 
@@ -13,8 +14,8 @@ export interface EnElAgua {
   motivo?: string;
 }
 
-/** El giro con que un motor eléctrico unido a la hélice la mueve (su `rpmMax`), o null si ningún motor la mueve. */
-function rpmQueLaMueve(grafo: GrafoVehiculo, def: BuscarDef, uid: string): number | null {
+/** El giro con que un motor eléctrico unido a la hélice la mueve (su `rpmMax`), o null si ningún motor la mueve. BL-T13-ARREGLOS: exportada para A12. */
+export function rpmQueLaMueve(grafo: GrafoVehiculo, def: BuscarDef, uid: string): number | null {
   for (const u of grafo.uniones) {
     const otro = u.a.pieza === uid ? u.b.pieza : u.b.pieza === uid ? u.a.pieza : null;
     const p = otro !== null ? grafo.piezas.find((x) => x.uid === otro) : undefined;
@@ -33,11 +34,42 @@ function rpmQueLaMueve(grafo: GrafoVehiculo, def: BuscarDef, uid: string): numbe
 export function cifrasEnElAgua(grafo: GrafoVehiculo, def: BuscarDef): EnElAgua | null {
   if (grafo.piezas.length === 0) return null;
   const v = estimarFlotacion(grafo, def).vehiculo;
-  const cifras: Cifra[] = [v.masaAFlote, v.calado];
+  const cifras: Cifra[] = [cifraMargenAFlote(v.masaAFlote, masaVehiculoKg(grafo, def)), v.calado];
   for (const p of grafo.piezas) {
     const h = p.helice ?? def(p.tipo)?.helice;
     if (!h) continue;
     cifras.push(cifraEmpujeEnAgua(h, rpmQueLaMueve(grafo, def, p.uid)));
   }
   return { flota: v.flota, cifras, ...(v.motivo ? { motivo: v.motivo } : {}) };
+}
+
+/** La masa del vehículo entero, en kg: la suma de sus piezas (las que el catálogo conoce). Pura. */
+export function masaVehiculoKg(grafo: GrafoVehiculo, def: BuscarDef): number {
+  let m = 0;
+  for (const p of grafo.piezas) {
+    const d = def(p.tipo);
+    if (!d) continue;
+    const x = masaKg(d, p);
+    if (Number.isFinite(x) && x > 0) m += x;
+  }
+  return m;
+}
+
+/** Lo que dice la cifra con margen negativo (`Agua.md`, «Masa a flote»: «Le faltan 140 kg de empuje…»). */
+export const QUE_MUEVE_MARGEN_FALTA = (faltanKg: number): string =>
+  `Le faltan ${Math.round(faltanKg).toLocaleString('es').replace(/\./g, ' ')} kg de empuje: quita ${Math.round(faltanKg).toLocaleString('es').replace(/\./g, ' ')} kg o suma volumen (un casco más grande o de Madera).`;
+
+/** Lo que la sube y la baja con margen positivo (`Agua.md`). */
+export const QUE_MUEVE_MARGEN = 'Lo que aún puede llevar sin hundirse. Sube con más volumen o Madera; baja con más masa o Acero.';
+
+/**
+ * BL-T13-ARREGLOS (BL-F13-VIVO 5, decisión a del central): «Masa a flote» como sale en la pantalla = margen: lo más que sostiene el agua con todo sumergido
+ * (`EstimacionFlotacion.masaAFlote`, ρ·V, sin cambiar su significado en el contrato) menos la masa del vehículo. Negativa si se hunde, con «Le faltan N kg…»
+ * (igual que el aviso A8). «—» con el mismo motivo si la del contrato no tiene cifra. Pura.
+ */
+export function cifraMargenAFlote(masaAFlote: Cifra, masaVehiculo: number): Cifra {
+  if (masaAFlote.valor === null) return { ...masaAFlote };
+  const margen = masaAFlote.valor - masaVehiculo;
+  const redondo = Math.round(margen);
+  return { ...masaAFlote, valor: redondo === 0 ? 0 : margen, queLaMueve: redondo < 0 ? QUE_MUEVE_MARGEN_FALTA(-margen) : QUE_MUEVE_MARGEN };
 }

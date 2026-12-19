@@ -16,7 +16,30 @@ import type { EscenarioMundo } from '../contratos/mundo';
 import type { SesionClima } from '../contratos/clima';
 import { escenarioPorId, OLEAJE_MAR_POR_DEFECTO, terrenosDeClima } from '../mundo/escenarios';
 import { cifrasEnElAgua } from '../stats/agua';
-import { ClimaUI, type TerrenoClima } from '../ui/clima';
+import { ClimaUI, PlacaAgua, type TerrenoClima } from '../ui/clima';
+import { PARED } from '../mundo/escenarios';
+import { QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE, textoPlacaAgua, textoPlacaHelicePrueba, type LecturaAgua } from '../manejo/prueba';
+import type { AvisoBandaF13 } from '../ui/modo-escenario';
+
+/** BL-T13-ARREGLOS (BL-F13-VIVO 7): la placa del agua de la prueba (la monta `registrarClima`, solo con `?f13`). */
+let placaAguaActual: PlacaAgua | null = null;
+
+/** BL-T13-ARREGLOS (BL-F13-VIVO 4): quita los avisos pasajeros que quedan a la vista (`.bl-avisos`, los de 3,5 s). */
+export function quitarAvisosPasajeros(raiz: ParentNode): void {
+  raiz.querySelector('.bl-avisos')?.replaceChildren();
+}
+
+/**
+ * BL-T13-ARREGLOS (resto de BL-VR-16): los terrenos de la hoja «Clima y terreno»: los de `terrenosDeClima()` con la Pared (D-116, el muro de los choques)
+ * tras los secos y antes del Lago y el Mar. Pura.
+ */
+export function terrenosDeLaHoja(lista: readonly EscenarioMundo[]): EscenarioMundo[] {
+  if (lista.some((e) => e.id === PARED.id)) return [...lista];
+  const i = lista.findIndex((e) => e.geometria.some((g) => g.tipo === 'agua'));
+  const r = [...lista];
+  r.splice(i < 0 ? r.length : i, 0, PARED);
+  return r;
+}
 
 export function registrarPrueba(ctx: Contexto): void {
   const { lienzo, escena, entrada, tactil, modelo, def, ui, taller, camaraUI, panelBanco, editorVia, modoViaUI, pantallaConvoy, esTactil } = ctx;
@@ -71,7 +94,15 @@ export function registrarPrueba(ctx: Contexto): void {
       planos: (id: string) => ctx.planosConvoy.get(id)?.vehiculo.grafo ?? null,
       f12: ctx.f12,
       // F13 (BL-T13-CIERRE-A): agua, clima y hélice con `?f13`, con el clima y el oleaje de la sesión (D-120).
-      ...(ctx.f13 ? { f13: true, clima: ctx.sesionClima } : {}),
+      // BL-T13-ARREGLOS (BL-F13-VIVO 2 y 7): los avisos A8, A9 y A11 van a la banda bajo el HUD; la placa del agua lee la prueba cada 100 ms.
+      ...(ctx.f13
+        ? {
+            f13: true,
+            clima: ctx.sesionClima,
+            avisarBanda: (a: AvisoBandaF13) => ctx.bandaAvisos?.avisar(a),
+            alLeerAgua: (l: LecturaAgua | null) => placaAguaActual?.mostrar(l ? textoPlacaAgua(l) : null, l ? textoPlacaHelicePrueba(l) : null),
+          }
+        : {}),
     };
     const prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), opcionesPrueba);
     if (modoEsc) {
@@ -82,6 +113,8 @@ export function registrarPrueba(ctx: Contexto): void {
     ctx.bandaAvisos?.vaciar();
     // D-108: sin `?f12` una Cinta del vehículo pesa y choca, pero no mueve nada: se dice en la banda (A6).
     if (!ctx.f12 && g.piezas.some((p) => !!def(p.tipo)?.cinta)) ctx.bandaAvisos?.avisar(avisoCintaQuieta());
+    // BL-T13-ARREGLOS (A12): con `?f13`, una hélice que ningún motor mueve se dice al empezar.
+    for (const a of prueba.avisosAlEmpezar()) ctx.bandaAvisos?.avisar(a);
     ctx.prueba = prueba;
     if (convoy && prueba.convoy) {
       pantallaConvoy.empezarPrueba(convoy, prueba.convoy);
@@ -122,6 +155,11 @@ export function registrarPrueba(ctx: Contexto): void {
     ctx.toquePrueba?.salir();
     // F12: la banda se vacía y los objetos vuelven a dibujarse en su lugar de salida (la prueba los movía; el escenario no cambió, D-11).
     ctx.bandaAvisos?.vaciar();
+    // BL-T13-ARREGLOS (BL-F13-VIVO 4): con `?f13`, los avisos pasajeros de la prueba se van al volver: no tapan la placa «Daño de la prueba».
+    if (ctx.f13) {
+      quitarAvisosPasajeros(ctx.raiz);
+      placaAguaActual?.mostrar(null, null);
+    }
     const modoEsc = ctx.modoEscenario;
     if (modoEsc) {
       modoEsc.dibujo.quitarTodo();
@@ -192,7 +230,7 @@ function registrarClima(ctx: Contexto): void {
   const climaUI = new ClimaUI(raiz, {
     sesion: () => ctx.sesionClima,
     terreno: () => elegido?.id ?? ctx.escenario.id,
-    terrenos: terrenosDeClima().map(terrenoDeLista),
+    terrenos: terrenosDeLaHoja(terrenosDeClima()).map(terrenoDeLista),
     alCambiarClima: (s) => ctx.fijarSesionClima(s),
     alCambiarTerreno: (id) => {
       const e = escenarioPorId(id, { f13: true });
@@ -218,6 +256,8 @@ function registrarClima(ctx: Contexto): void {
   };
   // `?escenario=mar` abre el Mar con su oleaje.
   ctx.fijarSesionClima(sesionAlElegirTerreno(ctx.sesionClima, ctx.escenario.id));
+
+  placaAguaActual = new PlacaAgua(raiz, QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE);
 
   // El botón sale en el HUD de la prueba (a la izquierda de Capas) y se va con la hoja al volver al taller.
   const entrar = ctx.entrarPrueba;
@@ -257,5 +297,8 @@ function registrarClima(ctx: Contexto): void {
       escena.centrarOrbita(modelo.grafo, def);
     },
     aguas: () => escena.aguas.length,
+    /** BL-T13-ARREGLOS: la placa del agua y de la hélice como se ve (null escondida), y los puntos de estela y burbujas. */
+    placa: () => (placaAguaActual && !placaAguaActual.el.hidden ? placaAguaActual.el.innerText || placaAguaActual.el.textContent : null),
+    efectos: () => escena.cantidadEfectosAgua,
   };
 }

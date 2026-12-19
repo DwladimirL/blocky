@@ -2,6 +2,8 @@
 // Su empuje es de `src/fisica/helice.ts`. Sumarla a la lista del catálogo, al tren motriz y a la paleta (tras Cinta, con `?f13`) lo hace BL-T13-CIERRE-A.
 import type { DefinicionPieza, HelicePieza } from '../contratos/catalogo';
 import { HELICE_DIAMETRO_MAX_M, HELICE_PASO_MAX_M } from '../contratos/catalogo';
+import type { SentidoHelice } from '../contratos/vehiculo';
+import { sentidoHeliceValido } from '../contratos/vehiculo';
 
 /** Id de la pieza en el catálogo. */
 export const ID_PIEZA_HELICE = 'helice';
@@ -67,15 +69,26 @@ export const PIEZA_HELICE: DefinicionPieza = {
 export const PASO_AJUSTE_HELICE_M = 0.01;
 
 /** El diámetro y el paso de una hélice colocada: los suyos (`PiezaColocada.helice`) o los de su definición. Pura. */
-export function heliceDePieza(p: { helice?: HelicePieza }, d: DefinicionPieza | undefined): HelicePieza | undefined {
+export function heliceDePieza(p: { helice?: HelicePieza & { sentido?: SentidoHelice } }, d: DefinicionPieza | undefined): (HelicePieza & { sentido?: SentidoHelice }) | undefined {
   return p.helice ?? d?.helice;
 }
+
+/** BL-T13-ARREGLOS: el sentido de giro de una hélice colocada (`derecha` si no trae). Pura. */
+export function sentidoDeHelice(p: { helice?: { sentido?: unknown } }): SentidoHelice {
+  return sentidoHeliceValido(p.helice?.sentido);
+}
+
+/** BL-T13-ARREGLOS: el signo con que gira en el dibujo, mirada desde atrás: +1 a la derecha (la de siempre), −1 a la izquierda. Pura. */
+export const signoGiroHelice = (s: SentidoHelice): 1 | -1 => (s === 'izquierda' ? -1 : 1);
 
 /**
  * BL-VR-16 (HE3): lleva un diámetro y un paso a sus rangos (`RANGOS_HELICE`), al mm. `recortada` dice qué se recortó, para avisarlo; un valor que no es un
  * número se queda con el de `base`. Pura.
  */
-export function acotarHelice(h: Partial<HelicePieza>, base: HelicePieza = HELICE_POR_DEFECTO): { helice: HelicePieza; recortada: string | null } {
+export function acotarHelice(
+  h: Partial<HelicePieza> & { sentido?: SentidoHelice },
+  base: HelicePieza & { sentido?: SentidoHelice } = HELICE_POR_DEFECTO,
+): { helice: HelicePieza & { sentido?: SentidoHelice }; recortada: string | null } {
   const recortes: string[] = [];
   const uno = (v: number | undefined, def: number, [min, max]: [number, number], nombre: string): number => {
     const x = typeof v === 'number' && Number.isFinite(v) ? v : def;
@@ -83,7 +96,13 @@ export function acotarHelice(h: Partial<HelicePieza>, base: HelicePieza = HELICE
     if (Math.abs(r - x) > 0.0005) recortes.push(`${nombre} de ${String(min).replace('.', ',')} a ${String(max).replace('.', ',')} m`);
     return r;
   };
-  const helice = { diametroM: uno(h.diametroM, base.diametroM, RANGOS_HELICE.diametroM, 'el diámetro va'), pasoM: uno(h.pasoM, base.pasoM, RANGOS_HELICE.pasoM, 'el paso va') };
+  // BL-T13-ARREGLOS: el sentido de giro se queda (el de `h` o el de `base`); sin sentido, no se escribe (la de siempre, `derecha`).
+  const sentido = h.sentido ?? base.sentido;
+  const helice = {
+    diametroM: uno(h.diametroM, base.diametroM, RANGOS_HELICE.diametroM, 'el diámetro va'),
+    pasoM: uno(h.pasoM, base.pasoM, RANGOS_HELICE.pasoM, 'el paso va'),
+    ...(sentido ? { sentido: sentidoHeliceValido(sentido) } : {}),
+  };
   return { helice, recortada: recortes.length ? `Fuera de rango: ${recortes.join('; ')}.` : null };
 }
 

@@ -7,8 +7,9 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import type { HelicePieza } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { Cifra } from '../contratos/stats';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { heliceDePieza, PASO_AJUSTE_HELICE_M, RANGOS_HELICE } from '../catalogo/helice';
+import type { GrafoVehiculo, SentidoHelice } from '../contratos/vehiculo';
+import { SENTIDOS_HELICE } from '../contratos/vehiculo';
+import { heliceDePieza, PASO_AJUSTE_HELICE_M, RANGOS_HELICE, sentidoDeHelice } from '../catalogo/helice';
 import { cifraEmpujeEnAgua } from '../fisica/helice';
 import { escapar, formatear } from './cifras';
 
@@ -33,7 +34,13 @@ export interface EstadoHojaHelice {
   placa: string;
   /** Un recorte al aplicar («Fuera de rango: …»), o null. */
   recorte: string | null;
+  /** BL-T13-ARREGLOS (resto de BL-VR-16): hacia dónde gira, mirada desde atrás (`derecha` si la pieza no trae). */
+  sentido: SentidoHelice;
 }
+
+/** BL-T13-ARREGLOS: cómo se nombra cada sentido en la hoja. */
+export const NOMBRE_SENTIDO: Record<SentidoHelice, string> = { derecha: '↻ Derecha', izquierda: '↺ Izquierda' };
+export const QUE_MUEVE_SENTIDO = 'Hacia dónde gira, mirada desde atrás. El empuje es el mismo; con dos hélices, una a cada lado evita que el barco tuerza.';
 
 export const TEXTO_SIN_MOTOR =
   'Ningún motor la mueve. Gira con el motor, como una rueda: conéctala al Motor eléctrico con «Unir al motor» o con Conectar. Sin eso, empuja 0 N.';
@@ -113,6 +120,7 @@ export function estadoHojaHelice(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid,
     aviso: motor ? null : TEXTO_SIN_MOTOR,
     placa: textoPlacaHelice(helice, motor !== null),
     recorte,
+    sentido: sentidoDeHelice(p),
   };
 }
 
@@ -149,8 +157,11 @@ export function htmlHojaHelice(e: EstadoHojaHelice): string {
           : `<p class="bl-helice__nota">Pon un Motor eléctrico en el vehículo para moverla.</p>`
       }`
     : '';
+  const sentido = `<div class="bl-helice__sentido" role="radiogroup" aria-label="Sentido de giro" title="${escapar(QUE_MUEVE_SENTIDO)}"><span>Sentido de giro</span>${SENTIDOS_HELICE.map(
+    (x) => `<button type="button" role="radio" class="bl-boton bl-helice__sentido-opcion" data-helice-sentido="${x}" aria-checked="${e.sentido === x}">${NOMBRE_SENTIDO[x]}</button>`,
+  ).join('')}</div>`;
   const recorte = e.recorte ? `<p class="bl-helice__recorte" role="status" data-prueba="helice-recorte">${escapar(e.recorte)}</p>` : '';
-  return `<h4 class="bl-helice__titulo">Cuánto empuja en el agua</h4>${cifra}${aviso}${filas}${recorte}<p class="bl-helice__nota">${escapar(NOTA_HELICE)}</p>
+  return `<h4 class="bl-helice__titulo">Cuánto empuja en el agua</h4>${cifra}${aviso}${filas}${sentido}${recorte}<p class="bl-helice__nota">${escapar(NOTA_HELICE)}</p>
     <details class="bl-helice__mas" data-prueba="helice-mas"><summary class="bl-boton">Más (2) · en mm</summary><div class="bl-helice__mm-filas">${mm}</div></details>`;
 }
 
@@ -158,6 +169,8 @@ export interface AccionesPanelHelice {
   previsualizar(campo: CampoHelice, valor: number): void;
   aplicar(campo: CampoHelice, valor: number): void;
   unirAlMotor(): void;
+  /** BL-T13-ARREGLOS: elegir el sentido de giro (un paso de deshacer). */
+  sentido?(s: SentidoHelice): void;
 }
 
 /**
@@ -210,6 +223,7 @@ export class PanelHelice {
       const b = (ev.target as HTMLElement).closest<HTMLElement>('button');
       if (!b || !this.estado) return;
       if (b.dataset.prueba === 'helice-unir-motor') return this.acciones.unirAlMotor();
+      if (b.dataset.heliceSentido) return this.acciones.sentido?.(b.dataset.heliceSentido === 'izquierda' ? 'izquierda' : 'derecha');
       const k = b.closest<HTMLElement>('[data-campo-helice]')?.dataset.campoHelice as CampoHelice | undefined;
       if (k && b.dataset.helicePaso) this.acciones.aplicar(k, this.estado.helice[k] + Number(b.dataset.helicePaso) * PASO_AJUSTE_HELICE_M);
     });
@@ -244,6 +258,7 @@ export class PanelHelice {
     this.montar();
     const foco = document.activeElement instanceof HTMLElement && this.seccion.contains(document.activeElement) ? document.activeElement : null;
     const clave = foco ? (foco.closest<HTMLElement>('[data-campo-helice]')?.dataset.campoHelice ?? foco.dataset.heliceMm ?? foco.dataset.prueba ?? null) : null;
+    const sentidoFoco = foco?.dataset.heliceSentido ? (foco.getAttribute('aria-checked') === 'true' ? e.sentido : foco.dataset.heliceSentido) : null;
     const paso = foco?.dataset.helicePaso ?? null;
     const abierto = this.seccion.querySelector('details')?.open ?? false;
     if (this.arrastrando && foco instanceof HTMLInputElement && foco.type === 'range') {
@@ -259,7 +274,8 @@ export class PanelHelice {
       this.seccion.innerHTML = htmlHojaHelice(e);
       const d = this.seccion.querySelector('details');
       if (d) d.open = abierto;
-      if (clave) {
+      if (sentidoFoco) this.seccion.querySelector<HTMLElement>(`[data-helice-sentido="${sentidoFoco}"]`)?.focus();
+      else if (clave) {
         const vuelta = paso
           ? this.seccion.querySelector<HTMLElement>(`[data-campo-helice="${clave}"] [data-helice-paso="${paso}"]`)
           : (this.seccion.querySelector<HTMLElement>(`[data-campo-helice="${clave}"] input`) ??

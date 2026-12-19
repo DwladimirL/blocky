@@ -33,9 +33,11 @@
 .bl-hoja-clima__nota { color: inherit; opacity: 0.8; font-size: 0.85em; }
 .bl-hoja-clima .bl-cifra { display: grid; grid-template-columns: 1fr auto; margin: 0; }
 .bl-hoja-clima .bl-cifra__que { grid-column: 1 / -1; color: var(--ink-muted); font-size: 0.85em; }
-.bl-hoja-clima .bl-ayuda { margin: 0; color: var(--ink-muted); }
-.bl-ayuda--warn { background: var(--warn-tint); color: var(--ink); border-left: 3px solid var(--warn); padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); }
-.bl-ayuda--teclas { margin: 0; padding: var(--space-1) var(--space-2); background: var(--surface-sunken); color: var(--ink-muted); border-radius: var(--radius-s); font-size: 0.85em; }
+.bl-hoja-clima__ayuda { margin: 0; color: var(--ink-muted); }
+.bl-en-agua .bl-hoja-clima__ayuda { margin: 0; font-size: 0.85em; }
+/* BL-T13-ARREGLOS (BL-F13-VIVO 1): clase propia; `.bl-ayuda` es la hoja de atajos (`ayuda-teclas.css`, fija a pantalla completa). `.bl-ayuda--warn` sigue para Ajustar · Hélice. */
+.bl-hoja-clima__ayuda--warn, .bl-ayuda--warn { background: var(--warn-tint); color: var(--ink); border-left: 3px solid var(--warn); padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); }
+.bl-hoja-clima__teclas { margin: 0; padding: var(--space-1) var(--space-2); background: var(--surface-sunken); color: var(--ink-muted); border-radius: var(--radius-s); font-size: 0.85em; }
 .bl-placa--carga { margin: 0; color: var(--ink-muted); }
 /* «En el agua ≈» del taller (`Agua.md` W8–W10): la palabra nunca va sola en color. */
 .bl-en-agua { border-top: 1px solid var(--line); padding-top: var(--space-1); }
@@ -43,3 +45,7 @@
 .bl-flota { display: inline-block; padding: 0 var(--space-1); border-radius: var(--radius-s); border: 1px solid var(--line); color: var(--ink); }
 .bl-flota[data-flota="si"] { background: var(--better-tint); border-color: var(--better); }
 .bl-flota[data-flota="no"] { background: var(--worse-tint); border-color: var(--worse); }
+/* BL-T13-ARREGLOS (BL-F13-VIVO 7): la placa del agua y de la hélice, dentro del HUD de la prueba bajo sus cifras. */
+.bl-placa-agua { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-family: var(--font-data); font-size: 0.9em; }
+.bl-placa-agua[hidden], .bl-placa-agua__linea[hidden] { display: none; }
+.bl-placa-agua__linea { margin: 0; padding: 0 var(--space-1); border-left: 3px solid var(--agua); }

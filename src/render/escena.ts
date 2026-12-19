@@ -86,6 +86,7 @@ import { geometriaDeMalla } from './caja-control';
 // F13 (BL-T13-CIERRE-A): el agua del Lago y del Mar, y la lluvia y la nieve (BL-T13-CLIMA).
 import { AguaDibujo } from './agua';
 import { ParticulasClima } from './clima';
+import { EfectosAgua, type DatosEfectosAgua } from './estela';
 import { mallaAbollada } from './dano';
 import { SESION_CLIMA_INICIAL, type SesionClima } from '../contratos/clima';
 import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
@@ -202,6 +203,8 @@ export class Escena {
   private quitarEscuchasAgua: (() => void)[] = [];
   /** F13: lluvia y nieve (solo al probar); se crean la primera vez que el clima no es seco. */
   private particulas: ParticulasClima | null = null;
+  /** BL-T13-ARREGLOS (BL-F13-VIVO 7): estela de la hélice y burbujas al hundirse (`render/estela.ts`); se crean la primera vez que hacen falta. */
+  private efectosAgua: EfectosAgua | null = null;
   private quitarEscuchaParticulas: (() => void) | null = null;
   private sesionClima: SesionClima = SESION_CLIMA_INICIAL;
   /** F13: s de la prueba, el mismo que la física pasa a `alturaOla` (`SesionPrueba.dibujar`). */
@@ -1655,6 +1658,26 @@ export class Escena {
     m.userData.giroRad = anguloRad;
   }
 
+  /**
+   * BL-T13-ARREGLOS (BL-F13-VIVO 7, `Agua.md` W4/W6, `Helice.md` HE5): la estela de cada hélice que empuja bajo el agua y las burbujas del vehículo que se hunde,
+   * con su cantidad por la calidad gráfica (`densidadEfectos`; ninguna en el escalón más bajo). Lo llama la prueba en cada cuadro (`SesionPrueba.dibujar`).
+   */
+  actualizarEfectosAgua(dtS: number, datos: DatosEfectosAgua): void {
+    if (this.modo !== 'manejo') return;
+    if (!this.efectosAgua) {
+      if (datos.hundido === null && !datos.helices.some((h) => h.sumergida > 0)) return;
+      this.efectosAgua = new EfectosAgua(new Color(token('--agua-espuma', '#eaf5fb')));
+      this.efectosAgua.fijarDensidad(this.calidad.escalon.densidadEfectos);
+      this.scene.add(this.efectosAgua.grupo);
+    }
+    this.efectosAgua.actualizar(dtS, datos);
+  }
+
+  /** F13: cuántos puntos de estela y burbujas se ven (para las e2e). */
+  get cantidadEfectosAgua(): { estela: number; burbujas: number } {
+    return this.efectosAgua?.cantidad ?? { estela: 0, burbujas: 0 };
+  }
+
   /** F13: el ángulo de giro dibujado de una Hélice de la prueba, en radianes (null si no giró nunca). Para las e2e. */
   giroHelice(uid: Uid): number | null {
     const g = this.piezasManejo.get(uid)?.malla.userData.giroRad;
@@ -1788,6 +1811,7 @@ export class Escena {
 
   salirManejo(): void {
     this.modo = 'taller';
+    this.efectosAgua?.vaciar();
     this.planoEspejo.visible = true;
     this.obstaculosMundo.visible = false;
     this.quitarCortes();
@@ -1898,6 +1922,7 @@ export class Escena {
       });
       this.cuadrosHastaMarcarSombras = 0;
     }
+    this.efectosAgua?.fijarDensidad(escalon.densidadEfectos);
     this.avisarCalidad(escalon, motivo);
   }
 

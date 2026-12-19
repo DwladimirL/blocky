@@ -23,6 +23,8 @@ export const QUE_MUEVE_DIAGNOSTICO =
   'Sube cuando una pieza pasa del 80 % de lo que aguanta (amarillo) o de lo que se le pide (rojo); baja con un material más fuerte, más piezas que repartan la carga o menos carga. Nada se rompe: lo que falla limita.';
 
 const porcentaje = (uso: number) => `${Math.round(uso * 100)} %`;
+/** BL-T13-ARREGLOS: el motivo ya dice su porcentaje en la forma de los golpes («la pasó un 269 %», de lo que se soltó con `?f13`). Los demás no cambian. Pura. */
+export const traePorcentaje = (motivo: string): boolean => /la pasó un \d+ %/.test(motivo);
 
 /** La marca de una pieza por uid (la de nivel más alto si, por error, viniera dos veces). */
 function marcaDe(d: Diagnostico, uid: string | undefined): PiezaMarcada | undefined {
@@ -53,7 +55,8 @@ export function nivelDeAviso(d: Diagnostico | null): NivelAviso | null {
  */
 export function textoCausante(c: Causante, d: Diagnostico, estimado: boolean): string {
   const marca = marcaDe(d, c.uid);
-  const uso = marca && marca.uso > 1 ? ` (${estimado ? '≈ ' : ''}${porcentaje(marca.uso)})` : '';
+  // BL-T13-ARREGLOS (BL-F13-VIVO 3): si el motivo ya trae su % («la pasó un 269 %»), no se le suma otro.
+  const uso = marca && marca.uso > 1 && !traePorcentaje(c.motivo) ? ` (${estimado ? '≈ ' : ''}${porcentaje(marca.uso)})` : '';
   const motivo = c.motivo.replace(/\.$/, '');
   return `${motivo}${uso}`;
 }
@@ -81,7 +84,7 @@ export function htmlDiagnostico(d: DiagnosticoConSinCifra | null, estimado: bool
     .sort((a, b) => b.uso - a.uso)
     .map((m) => {
       const causa = d.causantes.some((c) => c.uid === m.uid);
-      return `<li class="bl-diag__pieza bl-diag__pieza--${m.nivel}" data-uid="${escapar(m.uid)}" data-nivel="${m.nivel}"${causa ? ' data-causante' : ''}>${causa ? '<span class="bl-diag__insignia" aria-hidden="true">!</span>' : ''}<span>${escapar(m.motivo)} <b>${estimado ? '≈ ' : ''}${porcentaje(m.uso)}</b> <small>${NIVEL_TEXTO[m.nivel]}</small></span></li>`;
+      return `<li class="bl-diag__pieza bl-diag__pieza--${m.nivel}" data-uid="${escapar(m.uid)}" data-nivel="${m.nivel}"${causa ? ' data-causante' : ''}>${causa ? '<span class="bl-diag__insignia" aria-hidden="true">!</span>' : ''}<span>${escapar(m.motivo)}${traePorcentaje(m.motivo) ? '' : ` <b>${estimado ? '≈ ' : ''}${porcentaje(m.uso)}</b>`} <small>${NIVEL_TEXTO[m.nivel]}</small></span></li>`;
     });
   const sinCifra = (d.sinCifra ?? []).map((s) => `<li class="bl-diag__sin" data-recurso="${escapar(s.recurso)}">— ${escapar(s.motivo)}</li>`);
   const lista = [...filas, ...sinCifra].join('');

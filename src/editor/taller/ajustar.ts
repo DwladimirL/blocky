@@ -1,7 +1,7 @@
 // Taller (editor-construccion), capa `ajustar`: el panel de Ajustar: motor, material, mecanismo, rueda, cilindro y escape, y lógica.
 // El taller es una cadena de clases, una por archivo de `src/editor/taller/`; `src/editor/taller.ts` cierra la cadena con `Taller`.
 import { esParametrica, parametrosEfectivos, parametrosPorDefecto, rangosDe } from '../../catalogo/parametricas/forma';
-import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada, SentidoHelice } from '../../contratos/vehiculo';
 import { colliderEscalado, medidasLocales, masaKg, volumenM3 } from '../../vehiculo/geometria';
 import { estaSoldada, evaluarSoldadura, miembrosDe, resumenDe } from '../../vehiculo/soldadura';
 import type { EstadoPanel } from '../../ui/panel-forma';
@@ -27,7 +27,7 @@ import type { HelicePieza } from '../../contratos/catalogo';
 import type { Uid } from '../../contratos/comunes';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { clonarGrafo, nuevoUid } from '../../vehiculo/modelo';
-import { acotarHelice, heliceDePieza } from '../../catalogo/helice';
+import { acotarHelice, heliceDePieza, sentidoDeHelice } from '../../catalogo/helice';
 import { estadoHojaHelice, motoresDeHelice, motorMasCercano, PanelHelice, type CampoHelice } from '../../ui/panel-helice';
 
 /**
@@ -153,7 +153,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
       const raiz = this.escena.lienzo.parentElement ?? document.body;
       const panel = new PanelHelice(
         raiz,
-        { previsualizar: (k, v) => this.previsualizarHelice(k, v), aplicar: (k, v) => this.aplicarHelice(k, v), unirAlMotor: () => this.unirHeliceElegida() },
+        { previsualizar: (k, v) => this.previsualizarHelice(k, v), aplicar: (k, v) => this.aplicarHelice(k, v), unirAlMotor: () => this.unirHeliceElegida(), sentido: (x) => this.aplicarSentidoHelice(x) },
         (uid) => {
           const p = this.modelo.vista.piezas.find((x) => x.uid === uid);
           return p ? this.escena.aPantalla(p.posicion) : null;
@@ -203,6 +203,14 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     if (r.recortada) this.oyentes.alAviso(r.recortada);
     if (r.helice.diametroM === h.diametroM && r.helice.pasoM === h.pasoM) return this.sincronizarHelice();
     this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, { ...structuredClone(e.p), helice: r.helice }));
+  }
+
+  /** BL-T13-ARREGLOS (resto de BL-VR-16): el sentido de giro de la hélice elegida, en un paso de deshacer («Sentido de la hélice»). */
+  protected aplicarSentidoHelice(sentido: SentidoHelice): void {
+    const e = this.piezaElegida();
+    const h = e ? heliceDePieza(e.p, e.d) : undefined;
+    if (!e || !h || sentidoDeHelice(e.p) === sentido) return;
+    this.modelo.aplicarConNombre(grafoConPieza(this.modelo.grafo, { ...structuredClone(e.p), helice: { ...h, sentido } }), 'Sentido de la hélice');
   }
 
   /** «Unir al motor» (HE4): la bisagra con el Motor eléctrico más cercano, en un paso de deshacer. */
