@@ -27,6 +27,8 @@ import type { HelicePieza } from '../../contratos/catalogo';
 import type { Uid } from '../../contratos/comunes';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { clonarGrafo, nuevoUid } from '../../vehiculo/modelo';
+import { conMedida } from '../../historial/nombres';
+import type { DefinicionPieza } from '../../contratos/catalogo';
 import { acotarHelice, heliceDePieza, sentidoDeHelice } from '../../catalogo/helice';
 import { estadoHojaHelice, motoresDeHelice, motorMasCercano, PanelHelice, type CampoHelice } from '../../ui/panel-helice';
 import type { DanoDePrueba } from '../../contratos/dano';
@@ -50,6 +52,18 @@ export function unirHeliceAlMotor(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid
   const g = clonarGrafo(grafo);
   g.uniones.push({ uid: nuevoUid(g, 'u'), tipo: 'bisagra', a: { pieza: uid, punto: 'eje' }, b: { pieza: motor, punto: puntoMotor.id } });
   return { ok: true, grafo: g, motor };
+}
+
+/** BL-VR-18 (pedido al cierre): el nombre del paso al cambiar la hélice, con su medida: «Diámetro de la hélice 0,3 m», «Paso de la hélice 0,2 m». Pura. */
+export function nombrePasoHelice(campo: CampoHelice, valorM: number): string {
+  return conMedida(campo === 'diametroM' ? 'Diámetro de la hélice' : 'Paso de la hélice', valorM, 'm');
+}
+
+/** BL-VR-18: el nombre del paso al ajustar el escape o la cinta, con la medida nueva («Largo del péndulo 0,25 m», «Velocidad 1,5 m/s»). Pura. */
+export function nombrePasoAjuste(d: DefinicionPieza, p: PiezaColocada, campo: CampoAjustePieza): string {
+  const f = filasAjustePieza(d, p).find((x) => x.campo === campo);
+  if (!f) return 'Ajustar pieza';
+  return f.unidad === 'dientes' ? `${f.nombre} ${f.valor}` : conMedida(f.nombre, f.valor, f.unidad);
 }
 
 /** La hoja de la hélice de cada taller y lo que se arrastra (fuera de la clase: los campos de una capa se pisan si el constructor de la base ya sincroniza). */
@@ -253,7 +267,8 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     d.recorte = r.recortada;
     if (r.recortada) this.oyentes.alAviso(r.recortada);
     if (r.helice.diametroM === h.diametroM && r.helice.pasoM === h.pasoM) return this.sincronizarHelice();
-    this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, { ...structuredClone(e.p), helice: r.helice }));
+    const cambio: CampoHelice = r.helice.diametroM !== h.diametroM ? 'diametroM' : 'pasoM';
+    this.modelo.aplicarConNombre(grafoConPieza(this.modelo.grafo, { ...structuredClone(e.p), helice: r.helice }), nombrePasoHelice(cambio, r.helice[cambio]));
   }
 
   /** BL-T13-ARREGLOS (resto de BL-VR-16): el sentido de giro de la hélice elegida, en un paso de deshacer («Sentido de la hélice»). */
@@ -270,7 +285,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     if (!e) return;
     const r = unirHeliceAlMotor(this.modelo.grafo, this.def, e.p.uid);
     if (!r.ok) return this.oyentes.alAviso(`No se puede unir: ${r.motivo}.`);
-    this.modelo.aplicarCambio(r.grafo);
+    this.modelo.aplicarConNombre(r.grafo, 'Unir hélice al motor');
     const nombre = this.def(r.grafo.piezas.find((x) => x.uid === r.motor)!.tipo)?.nombre ?? 'motor';
     this.oyentes.alAviso(`Hélice unida al ${nombre} con una bisagra: gira con él, como una rueda.`);
   }
@@ -523,7 +538,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
       return;
     }
     if (tipo === 'cinta' ? JSON.stringify(r.pieza.cinta) === JSON.stringify(e.p.cinta) : JSON.stringify(r.pieza.escape) === JSON.stringify(e.p.escape)) return this.sincronizarPanel();
-    this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, r.pieza));
+    this.modelo.aplicarConNombre(grafoConPieza(this.modelo.grafo, r.pieza), nombrePasoAjuste(e.d, r.pieza, campo));
   }
 
   /** Ancla la pieza elegida a la mesa del banco de pruebas, o la suelta. Un solo paso de deshacer; reemplaza a la que estuviera anclada. */

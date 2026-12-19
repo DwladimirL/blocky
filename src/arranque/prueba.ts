@@ -100,6 +100,7 @@ export function registrarPrueba(ctx: Contexto): void {
             f13: true,
             clima: ctx.sesionClima,
             avisarBanda: (a: AvisoBandaF13) => ctx.bandaAvisos?.avisar(a),
+            retirarBanda: (clave: string) => ctx.bandaAvisos?.quitar(clave),
             alLeerAgua: (l: LecturaAgua | null) => placaAguaActual?.mostrar(l ? textoPlacaAgua(l) : null, l ? textoPlacaHelicePrueba(l) : null),
           }
         : {}),
