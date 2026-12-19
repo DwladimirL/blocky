@@ -186,19 +186,31 @@ async function recorrido(kit, page, tactil, res) {
   const masa4 = e.hoja.masa.valor;
   await kit.captura('punto-sumado');
 
-  // 6 · Un hueco de cilindro: la masa baja y el hueco se ve (el alambre del hueco elegido).
-  // F9: Huecos es su propia pestaña de Modelar en todos los tamaños.
-  if (!(await page.isVisible('[data-prueba="hueco-cilindro"]'))) await kit.tocar('[data-prueba="hoja-pestana-huecos"]');
-  await kit.tocar('[data-prueba="hueco-cilindro"]');
+  // 6 · Un hueco: la masa baja. F11 (BL-P9): Huecos ya no es pestaña de Modelar; el hueco es Malla · Hueco (ciego, 100 mm, en la cara de arriba).
+  await kit.tocar('[data-prueba="hoja-pestana-malla"]');
+  await kit.tocar('[data-prueba="mod-abrir-hueco"]');
+  // La pieza esculpida tiene caras torcidas: el hueco va en la primera cara plana donde cabe (la hoja dice el motivo de las otras).
+  for (const nombre of ['Cara de arriba', 'Cara de abajo', 'Cara de atrás', 'Cara de adelante', 'Cara derecha', 'Cara izquierda']) {
+    const motivo = page.locator('[data-prueba="mod-op-motivo"] >> visible=true');
+    if (!(await motivo.count())) break;
+    console.log(`    hueco: ${(await motivo.first().innerText()).replace(/\s+/g, ' ')} → pruebo «${nombre}»`);
+    const chip = page.locator(`[data-prueba^="mod-objetivo-cara:"]:text-is("${nombre}") >> visible=true`).first();
+    if (await chip.count()) {
+      if (tactil) await chip.tap();
+      else await chip.click();
+      await esperar(300);
+    }
+  }
+  const previa = await kit.texto('[data-prueba="mod-delta-masa"]');
+  afirmar(/▼/.test(previa) && /kg/.test(previa), `la vista previa dice cuánto baja la masa («${previa.replace(/\s+/g, ' ')}»)`);
+  await kit.tocar('[data-prueba="mod-aplicar"]');
   e = await kit.estado();
-  const h = pieza(e, uid).esculpido.huecos[0];
-  afirmar(h && h.tipo === 'cilindro', `hueco de cilindro: radio ${h.radio} m, largo ${h.largo} m, eje ${h.eje.toUpperCase()}`);
+  afirmar(!!pieza(e, uid).malla, 'la pieza pasa a malla con el hueco');
   const bajo = masa4 - e.hoja.masa.valor;
-  afirmar(bajo > 0.5 && bajo < 4, `el hueco quita ${bajo.toFixed(2)} kg (≈ 200 kg/m³ × π·0,08² m² × 0,5 m ≈ 2 kg)`);
-  afirmar(/▼/.test(await page.locator('[data-prueba="delta-masa"]').first().innerText()), 'el panel dice ▼ en la masa');
-  const choque = await kit.texto('[data-prueba="aviso-choque"]');
-  afirmar(/aproximado/.test(choque), `el panel avisa el choque aproximado («${choque.slice(0, 70)}…»)`);
-  await kit.captura('hueco-cilindro');
+  afirmar(bajo > 0.2 && bajo < 4, `el hueco quita ${bajo.toFixed(2)} kg`);
+  const aviso = await kit.texto('[data-prueba="mod-aviso"]');
+  afirmar(/pasa a malla/.test(aviso), `la hoja avisa una vez que pasó a malla («${aviso.slice(0, 50)}…»)`);
+  await kit.captura('hueco');
   const masaFinal = e.hoja.masa.valor;
 
   // 7 · Deshacer y rehacer cubren todo: cinco cambios (arrastrar, +, sumar, +, hueco).
@@ -225,7 +237,7 @@ async function recorrido(kit, page, tactil, res) {
   await page.waitForSelector('[data-prueba="plano"]');
   await kit.tocar('[data-accion="cerrar-planos"]');
   const guardado = JSON.stringify((await kit.estado()).grafo);
-  afirmar(guardado.includes('"esculpido"') && guardado.includes('"huecos"'), 'el plano guardado trae puntos de control y huecos');
+  afirmar(guardado.includes('"malla"'), 'el plano guardado trae la malla (con el hueco)');
   await page.reload();
   await page.waitForFunction(() => window.__blocky);
   await kit.tocar('[data-prueba="planos"]');
@@ -239,8 +251,8 @@ async function recorrido(kit, page, tactil, res) {
 
   res.masaFabrica = masa0;
   res.masaFinal = masaFinal;
-  res.puntos = pieza(e, uid).esculpido.puntos.length;
-  res.huecos = pieza(e, uid).esculpido.huecos.length;
+  res.vertices = pieza(e, uid).malla?.vertices.length ?? 0;
+  res.caras = pieza(e, uid).malla?.caras.length ?? 0;
 }
 
 async function correr(browser, nombre, opciones, tactil) {

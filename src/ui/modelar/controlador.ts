@@ -17,7 +17,7 @@ import { quitarConGemela } from '../../editor/simetria';
 import { sinConvexos } from '../../editor/malla';
 import { combinarPiezas, operarConEspejo, vistaPreviaMoldear, type VistaPreviaPieza } from '../../editor/malla/booleanas';
 import { barrerPieza, extruirPieza, huecoEnPieza } from '../../editor/malla/extruir';
-import { vistaPreviaPoligonal, type OperacionPoligonal } from '../../editor/malla/poligonal';
+import { bucleDePieza, vistaPreviaPoligonal, type OperacionPoligonal } from '../../editor/malla/poligonal';
 import {
   AYUDA_CAJA_FUNCIONA,
   PASO_TECLA_CAJA_MM,
@@ -235,8 +235,7 @@ export class ModelarF11 {
 
   /** Lo elegido en la pieza (vértices, aristas o caras), si la selección lo trae (`SeleccionSubelemento`, D-101). */
   subelementoF11(): SeleccionSubelemento | null {
-    const s = this.h.sel.seleccion as SeleccionTaller;
-    return s.tipo === 'subelemento' ? s : null;
+    return this.h.sel.subelemento;
   }
 
   /** Las pestañas de Modelar de la pieza elegida: las 4 de BL-P9 si se moldea; si no, las de F9 que apliquen (Forma). */
@@ -270,12 +269,14 @@ export class ModelarF11 {
   /** Vértice, arista o cara (V, A, C): qué eligen el dedo y el clic en la pieza (`Malla.md` 4). */
   elegirClaseF11(c: ClaseSubelemento): void {
     this.m11.clase = c;
+    // La selección de subelementos (BL-T11-SUBSEL) elige al tocar la clase del segmento (lo mismo que V, A, C).
+    this.h.sel.elegirClaseSubelemento(c);
     this.h.sincronizarPanel();
   }
 
   /** La clase de subelemento elegida en la pestaña Malla (la lee la selección de vértices, aristas y caras). */
   get claseSubelementoF11(): ClaseSubelemento {
-    return this.m11.clase;
+    return this.h.sel.claseSubelemento ?? this.m11.clase;
   }
 
   /** El paso de mover un subelemento elegido en la pestaña Malla (125 · 10 · 1 mm), en m. */
@@ -776,8 +777,22 @@ export class ModelarF11 {
     if (id === 'combinar') return this.abrirCombinarF11();
     const op = id === 'quitarSubelemento' ? null : (OPERACIONES_HOJA as readonly string[]).includes(id) ? (id as IdOperacionHoja) : null;
     if (op) return this.abrirOperacionF11(op);
+    if (id === 'quitarSubelemento') {
+      this.h.sel.soltarSubelemento();
+      this.h.sincronizarPanel();
+      return { ok: true };
+    }
+    if (id === 'fusionar') return this.h.avisarNo('Fusionar vértices llega más adelante: por ahora, mueve uno sobre el otro con el gizmo.');
     if (id === 'todaLaVuelta') {
+      // Con una arista elegida, toda su vuelta (`bucleDePieza`, como Alt + clic); sin ella, el Bisel abre con la vuelta de arriba.
+      const sub = this.subelementoF11();
+      const p = sub?.clase === 'arista' ? this.h.modelo.grafo.piezas.find((x) => x.uid === sub.pieza) : undefined;
+      if (sub && p) {
+        const vuelta = bucleDePieza(p, sub.ids[0] as IdArista, { espejo: this.h.espejo });
+        if (vuelta.length) this.h.sel.elegirSubelemento(p.uid, 'arista', vuelta);
+      }
       this.m11.clase = 'arista';
+      this.h.sel.elegirClaseSubelemento('arista');
       return this.abrirOperacionF11('bisel');
     }
     return null;
@@ -839,8 +854,8 @@ export class ModelarF11 {
     }
     base.operaciones = OPERACIONES_HOJA.map((id) => {
       const motivo =
-        id === 'cuchilla'
-          ? 'Toca en la pieza los puntos del corte (llega con la selección de puntos en la pieza).'
+        id === 'cuchilla' && !((sub?.clase === 'arista' || sub?.clase === 'vertice') && sub.ids.length >= 2)
+          ? 'Elige en la pieza 2 o más aristas (o vértices) por donde pasa el corte: Mayús + clic suma.'
           : id === 'dibujarCara' && !(sub?.clase === 'vertice' && sub.ids.length >= 3 && sub.ids.length <= 4)
             ? 'Elige en la pieza 3 o 4 vértices que rodean un hueco abierto.'
             : null;
@@ -903,7 +918,7 @@ export class ModelarF11 {
       aviso: m.aviso,
       error: m.error,
       lectura: m.lectura,
-      clase: m.clase,
+      clase: this.claseSubelementoF11,
       pasoM: m.pasoM,
       elegido: null,
       operaciones: [],

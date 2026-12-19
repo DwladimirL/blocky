@@ -6,6 +6,7 @@
 // Capturas en tests/capturas/cierre-f9-t3/. Uso: node tests/e2e/cierre-f9-t3.cjs   (levanta Vite en desarrollo; no corre en el CI)
 // MEDIR=1 (o MEDIR=<archivo.json>) mide los criterios 13 y 14 de F9 en lugar del recorrido: primer nivel y pasos de las 7 tareas clave.
 const { chromium } = require('playwright');
+const { tocarEsquina } = require('./f9-hojas.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -181,8 +182,9 @@ async function recorrido(b, t) {
   // 4. Esculpir un punto: Modelar · Puntos, elegir v0 y subirlo con el gizmo del punto (G4).
   await p.boton('[data-prueba="ctx-modelar"]');
   await esperar(250);
-  afirmar(await page.isVisible('[data-prueba="hoja-pestana-puntos"]'), 'Modelar abre su hoja con la pestaña Puntos');
-  await p.boton('[data-prueba="hoja-pestana-puntos"]');
+  // F11 (BL-P9, BL-T11-HOJAS): Modelar es Forma · Malla · Pincel · Caja; los puntos de control se abren tocando una esquina con Modelar en Forma.
+  afirmar(await page.isVisible('[data-prueba="hoja-pestana-malla"]'), 'Modelar abre su hoja con las pestañas de BL-P9 (Malla)');
+  await tocarEsquina(page, t.tactil, 'p1');
   await esperar(250);
   if (!(await page.isVisible('[data-prueba="punto-v0"]')) && (await page.locator('[data-prueba="hoja-mas"]:visible').count()) > 0) {
     await p.boton('[data-prueba="hoja-mas"]:visible');
@@ -450,7 +452,7 @@ async function medirTamano(b, t) {
     const a = P((await g()).piezas.find((x) => x.uid === 'p1'));
     await tocarPieza('p1', 'tocar el bloque');
     await tocar('[data-prueba="ctx-modelar"]', 'Modelar');
-    await tocar('[data-prueba="hoja-pestana-puntos"]', 'pestaña Puntos');
+    // F11: sin pestaña Puntos; agarrar la esquina con Modelar en Forma la abre en el mismo gesto (BL-T10-CIERRE).
     // El punto se agarra en la escena (sus marcas salen con Puntos abierta) y se arrastra: una esquina que no cae en un asa del gizmo ni bajo la barra.
     const esquina = await page.evaluate(() => {
       const b = window.__blocky;

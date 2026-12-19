@@ -195,6 +195,7 @@ export function objetivosDe(op: IdOperacionHoja, m: Pick<MallaPieza, 'vertices' 
 /** El objetivo de partida: lo elegido en la pieza si sirve, si no la cara de arriba (o su vuelta, o su primera arista). Pura. */
 export function objetivoInicial(op: IdOperacionHoja, m: Pick<MallaPieza, 'vertices' | 'caras'>, sub: SeleccionSubelemento | null): string {
   if (sub && claseQuePide(op) === sub.clase) return 'sel';
+  if (sub && op === 'cuchilla' && sub.clase === 'vertice') return 'sel';
   if (sub && op === 'bisel' && sub.clase === 'cara') return 'sel';
   const arriba = caraDeArriba(m);
   if (op === 'bisel') return arriba === null ? '' : `vuelta:${arriba}`;
@@ -321,8 +322,11 @@ export function previaDeOp(p: PiezaColocada, d: DefinicionPieza | undefined, o: 
       if (vs.length < 3 || vs.length > 4) return sinAplicar('elige en la pieza 3 o 4 vértices que rodean un hueco abierto', antesBase());
       return previaPoligonal(p, d, { tipo: 'caraNueva', pedido: { vertices: vs } }, espejoEnSi);
     }
-    case 'cuchilla':
-      return sinAplicar('toca en la pieza los puntos del corte (la cuchilla corta por donde pasan)', antesBase());
+    case 'cuchilla': {
+      const r = o.objetivo === 'sel' ? puntosDeCuchilla(malla, sub) : { motivo: 'elige en la pieza 2 o más aristas (o vértices) por donde pasa el corte' };
+      if ('motivo' in r) return sinAplicar(r.motivo, antesBase());
+      return previaPoligonal(p, d, { tipo: 'cuchilla', pedido: { puntos: r.puntos } }, espejoEnSi);
+    }
   }
 }
 
@@ -365,4 +369,33 @@ export function yDeArrastreCaja(rayo: { origen: Vec3; dir: Vec3 }, punto: Vec3, 
   const s = (dx * wx + dz * wz) / den;
   const t = oy + s * dy;
   return Math.round(t / pasoM) * pasoM;
+}
+
+/**
+ * Los puntos de la Cuchilla desde lo elegido en la pieza (BL-P9 `Malla.md`, Cuchilla): con aristas, el medio de cada una; con vértices, cada vértice. Cada
+ * punto va con una cara que comparte con el siguiente (el último, con el anterior): el corte cruza esa cara. Pura.
+ */
+export function puntosDeCuchilla(
+  m: Pick<MallaPieza, 'vertices' | 'caras'>,
+  sub: SeleccionSubelemento | null,
+): { puntos: { cara: IdCara; pMm: Vec3 }[] } | { motivo: string } {
+  if (!sub || (sub.clase !== 'arista' && sub.clase !== 'vertice') || sub.ids.length < 2) return { motivo: 'elige en la pieza 2 o más aristas (o vértices) por donde pasa el corte' };
+  const pos = new Map(m.vertices.map((v) => [v.id, v.p]));
+  const tramos: { vs: IdVertice[]; p: Vec3 }[] = [];
+  for (const id of sub.ids) {
+    const vs = sub.clase === 'arista' ? String(id).split('-').map(Number) : [Number(id)];
+    const ps = vs.map((v) => pos.get(v));
+    if (ps.some((x) => !x)) return { motivo: 'lo elegido ya no está en la malla' };
+    tramos.push({ vs, p: [0, 1, 2].map((k) => ps.reduce((a, q) => a + q![k]!, 0) / ps.length) as Vec3 });
+  }
+  const caraEntre = (a: IdVertice[], b: IdVertice[]) => m.caras.find((c) => a.every((v) => c.v.includes(v)) && b.every((v) => c.v.includes(v)))?.id;
+  const puntos: { cara: IdCara; pMm: Vec3 }[] = [];
+  for (let i = 0; i < tramos.length; i++) {
+    const t = tramos[i]!;
+    const otro = tramos[i + 1] ?? tramos[i - 1]!;
+    const cara = caraEntre(t.vs, otro.vs);
+    if (cara === undefined) return { motivo: 'dos puntos seguidos del corte no comparten una cara: elígelos en orden, sobre la misma cara' };
+    puntos.push({ cara, pMm: t.p });
+  }
+  return { puntos };
 }

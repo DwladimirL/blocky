@@ -8,6 +8,7 @@
 // - una pieza sin malla sigue como en F9: Modelar · Puntos con v0 en «Más» y el gizmo del punto (lo que `cierre-f9-t3` no llega a abrir).
 // Capturas en tests/capturas/subsel-f11/. Uso: node tests/e2e/subsel-f11.cjs   (levanta Vite en desarrollo; no corre en el CI)
 const { chromium } = require('playwright');
+const { tocarEsquina } = require('./f9-hojas.cjs');
 /** La clase de subelemento: con teclado, la tecla de `TECLAS_F11` (y no abre la Vía ni mueve la cámara); con toque, la acción (el segmento es de la hoja Malla). */
 async function claseSub(page, tactil, tecla, boton) {
   if (tactil) return page.evaluate((b) => window.__blocky.entrada.pulsarUnaVez(b, 'toque'), boton);
@@ -234,7 +235,8 @@ async function recorrido(b, t) {
   await esperar(300);
   await p.boton('[data-prueba="ctx-modelar"]');
   await esperar(250);
-  await p.boton('[data-prueba="hoja-pestana-puntos"]');
+  // F11 (BL-P9, BL-T11-HOJAS): Modelar ya no tiene la pestaña Puntos; los puntos se abren tocando una esquina con Modelar en Forma.
+  await tocarEsquina(page, t.tactil, 'p1');
   await esperar(250);
   if (!(await page.isVisible('[data-prueba="punto-v0"]')) && (await page.locator('[data-prueba="hoja-mas"]:visible').count()) > 0) {
     await p.boton('[data-prueba="hoja-mas"]:visible');

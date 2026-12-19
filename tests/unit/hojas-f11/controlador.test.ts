@@ -174,3 +174,49 @@ describe('Pincel (criterio 17)', () => {
     c.soltarPunterosF11();
   });
 });
+
+describe('Con lo elegido en la pieza (BL-T11-SUBSEL)', async () => {
+  const { aristasDeCara, caraDeArriba } = await import('../../../src/ui/modelar/operaciones');
+  /** Un Bloque ya en malla (un Subdividir aplicado), Modelar abierto en Malla. */
+  function enMalla() {
+    const h = abierto();
+    h.c.elegirPestanaF11('malla');
+    h.c.abrirOperacionF11('subdividir');
+    expect(h.c.aplicarOperacionF11().ok).toBe(true);
+    const p = pieza(h.modelo, h.uids[0]!);
+    return { ...h, p };
+  }
+  it('Cuchilla con 2 aristas opuestas de la cara de arriba corta por sus medios', () => {
+    const { c, sel, p, modelo } = enMalla();
+    const arriba = caraDeArriba(p.malla!)!;
+    const [a, , b] = aristasDeCara(p.malla!, arriba);
+    expect(c.estadoHojaF11()!.operaciones.find((o) => o.id === 'cuchilla')?.disponible).toBe(false);
+    expect(sel.elegirSubelemento(p.uid, 'arista', [a!, b!]).ok).toBe(true);
+    expect(c.estadoHojaF11()!.operaciones.find((o) => o.id === 'cuchilla')?.disponible).toBe(true);
+    c.abrirOperacionF11('cuchilla');
+    const e = c.estadoHojaF11()!;
+    expect(e.op?.motivo).toBeNull();
+    const caras = p.malla!.caras.length;
+    expect(c.aplicarOperacionF11().ok).toBe(true);
+    expect(pieza(modelo, p.uid).malla!.caras.length).toBeGreaterThan(caras);
+  });
+  it('Dibujar cara pide 3 o 4 vértices; «Toda la vuelta» con una arista elige su vuelta y abre el Bisel', () => {
+    const { c, sel, p } = enMalla();
+    expect(c.estadoHojaF11()!.operaciones.find((o) => o.id === 'dibujarCara')?.motivo).toMatch(/3 o 4 vértices/);
+    const arriba = caraDeArriba(p.malla!)!;
+    const [a] = aristasDeCara(p.malla!, arriba);
+    sel.elegirSubelemento(p.uid, 'arista', [a!]);
+    expect(c.accion('todaLaVuelta')).toEqual({ ok: true });
+    expect(sel.subelemento!.ids.length).toBeGreaterThan(1);
+    expect(c.estadoHojaF11()!.op?.op).toBe('bisel');
+    expect(c.estadoHojaF11()!.op?.objetivoElegido).toBe('sel');
+  });
+  it('la clase de la hoja (V · A · C) es la de la selección de subelementos', () => {
+    const { c, sel } = enMalla();
+    c.elegirClaseF11('vertice');
+    expect(sel.claseSubelemento).toBe('vertice');
+    sel.elegirClaseSubelemento('cara');
+    expect(c.claseSubelementoF11).toBe('cara');
+    expect(c.accion('quitarSubelemento')).toEqual({ ok: true });
+  });
+});
