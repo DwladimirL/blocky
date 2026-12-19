@@ -5,6 +5,7 @@ import { diagnosticarPrueba, reiniciarDiagnosticoDePrueba } from '../diagnostico
 import { estadoPanelBanco } from '../ui/estado-banco';
 import { avisoDeEvento, avisoDeObjeto, type AvisoBanda } from '../render/objetos-mundo';
 import type { EventoCinta } from '../fisica/cinta';
+import { SUELTOS_AVISO_FPS } from '../fisica/objetos';
 import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
 
@@ -14,16 +15,53 @@ export function avisoDeCinta(ev: EventoCinta): AvisoBanda {
 }
 
 /**
+ * BL-T12-ARREGLOS (BL-F12-VIVO, umbral de A4): los FPS de base de este equipo, para que «Fluidez baja con sueltos» sea relativo (`umbralFpsSueltos`). La base es la
+ * de la última prueba sin sueltos (o con menos de `SUELTOS_AVISO_FPS`), leída tras `ASENTAR_S` de prueba; mientras no hubo ninguna, los FPS del taller justo antes de
+ * probar (el taller no corre física: esa base es algo más alta que la real, sin medir cuánto). Pura salvo su estado.
+ */
+export class BaseFps {
+  static readonly ASENTAR_S = 2;
+  private dePrueba = 0;
+  private deTaller = 0;
+  private enPruebaS = 0;
+  private prueba: unknown = null;
+
+  /** Un cuadro del taller (sin prueba). */
+  taller(fps: number): void {
+    this.prueba = null;
+    this.enPruebaS = 0;
+    if (fps > 0) this.deTaller = fps;
+  }
+
+  /** Un cuadro de la prueba `prueba` con `sueltos` sueltos en la física. */
+  enPrueba(prueba: unknown, fps: number, dtS: number, sueltos: number): void {
+    if (prueba !== this.prueba) {
+      this.prueba = prueba;
+      this.enPruebaS = 0;
+    }
+    this.enPruebaS += dtS;
+    if (sueltos < SUELTOS_AVISO_FPS && fps > 0 && this.enPruebaS >= BaseFps.ASENTAR_S) this.dePrueba = fps;
+  }
+
+  /** La base: la de una prueba sin sueltos si hubo; si no, la del taller; 0 si no hay ninguna (umbral fijo de 50 FPS). */
+  get fps(): number {
+    return this.dePrueba || this.deTaller;
+  }
+}
+
+/**
  * F12 (BL-T12-CIERRE): cada cuadro de la prueba, los objetos sueltos se dibujan en su pose, la física se entera de los FPS (aviso de fluidez) y los eventos
  * nuevos (objetos y cintas) y los avisos de lo que no apareció van a la banda. Sin `?f12` (sin objetos ni cintas en la física) no hace nada.
  */
-function cuadroF12(ctx: Contexto, prueba: SesionPrueba, dtS: number): void {
+function cuadroF12(ctx: Contexto, prueba: SesionPrueba, dtS: number, base: BaseFps): void {
   const objetos = prueba.sim.objetos;
   const banda = ctx.bandaAvisos;
   const modo = ctx.modoEscenario;
+  const fpsBase = base.fps;
+  base.enPrueba(prueba, ctx.medidor.fps, dtS, objetos?.sueltosEnPrueba ?? 0);
   if (objetos) {
     modo?.dibujo.ponerPoses(objetos.poses());
-    objetos.informarFps(ctx.medidor.fps, dtS);
+    objetos.informarFps(ctx.medidor.fps, dtS, fpsBase);
     if (banda) {
       for (const ev of objetos.tomarEventos()) banda.avisar(avisoDeEvento(ev));
       // «No aparece» y «mal armado» salen al crear los objetos (la banda no repite un aviso en la misma prueba).
@@ -36,6 +74,7 @@ function cuadroF12(ctx: Contexto, prueba: SesionPrueba, dtS: number): void {
 export function registrarBucle(ctx: Contexto): void {
   const { escena, escenario, entrada, medidor, def, ui, taller, panelBanco, modoVia, pantallaConvoy, gestoGizmo } = ctx;
   let cuadro = 0;
+  const baseFps = new BaseFps();
   let ultimoHud = 0;
   let aceleradorHud = 0;
   let aceleradorBanco = 0;
@@ -89,7 +128,8 @@ export function registrarBucle(ctx: Contexto): void {
       ctx.capas?.actualizar(ahora);
       modoVia.cuadro();
       ctx.modoEscenario?.cuadro();
-      if (prueba) cuadroF12(ctx, prueba, dt);
+      if (prueba) cuadroF12(ctx, prueba, dt, baseFps);
+      else if (ctx.f12) baseFps.taller(medidor.fps);
       ctx.cuadroGizmo();
       escena.dibujar();
       ctx.seguirGizmo();
@@ -97,6 +137,8 @@ export function registrarBucle(ctx: Contexto): void {
         ultimoHud = ahora;
         ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
+        // F12: la banda de avisos sigue el borde de abajo del HUD (su alto cambia con sus avisos).
+        ctx.bandaAvisos?.colocar();
         if (prueba.convoy) pantallaConvoy.actualizar(prueba.telemetria.enganches ?? []);
         if (escenario.banco) {
           const b = prueba.banco;

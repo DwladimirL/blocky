@@ -119,3 +119,8 @@ body[data-modo="mundo"] .bl-diag-caja { display: none; }
 
 /* En la clase A (iPad horizontal) la hoja abierta tapa la columna de stats, como en el taller. */
 body[data-clase="A"] .bl-taller:has(.bl-hoja--escenarios:not([hidden])) .bl-stats--escenario { display: none; }
+
+/* BL-T12-ARREGLOS (BL-F12-VIVO 4): en la clase A la columna de cámara (Encuadrar · 3D · capas) va junto a la paleta y a la altura de la barra; en «Mundo ·
+   Objetos» la barra suma el escenario abierto y el chip «sin guardar», que quedaban debajo de la columna (en el iPad horizontal, tocar el nombre caía en
+   Encuadrar). Ahí la columna baja bajo la barra. */
+body[data-clase="A"][data-modo="mundo"] .bl-camara-taller { margin-top: calc(var(--touch-min) + var(--space-2)); }

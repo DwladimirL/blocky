@@ -86,8 +86,12 @@ export function cifrasEscenario(elementos: readonly ElementoMundo[]): CifrasEsce
   const sueltos = elementos.filter((e) => e.tipo === 'suelto');
   const masa = sueltos.reduce((s, e) => s + (e.masaKg ?? 0), 0);
   const n = (t: ElementoMundo['tipo']) => elementos.filter((e) => e.tipo === t).length;
+  // BL-T12-ARREGLOS (BL-F12-VIVO 13): la unidad concuerda con la cifra («1 cinta», «2 cintas»).
+  const u = (k: number, uno: string, varios: string) => (k === 1 ? uno : varios);
+  const cintas = n('cinta');
+  const empujadores = n('cinematico');
   return {
-    sueltos: { nombre: 'Sueltos', valor: sueltos.length, unidad: 'objetos', estimada: false, decimales: 0, queLaMueve: 'Sube con cada caja o pelota que pones; baja al quitar una. Cada suelto suma cálculo en la prueba.' },
+    sueltos: { nombre: 'Sueltos', valor: sueltos.length, unidad: u(sueltos.length, 'objeto', 'objetos'), estimada: false, decimales: 0, queLaMueve: 'Sube con cada caja o pelota que pones; baja al quitar una. Cada suelto suma cálculo en la prueba.' },
     masaSuelta: {
       nombre: 'Masa suelta',
       valor: sueltos.length ? masa : null,
@@ -97,8 +101,8 @@ export function cifrasEscenario(elementos: readonly ElementoMundo[]): CifrasEsce
       queLaMueve: 'La suma de las masas de los sueltos. Sube con más objetos o más pesados; más masa cuesta más empujar.',
       ...(sueltos.length ? {} : { motivo: 'no hay objetos sueltos' }),
     },
-    cintas: { nombre: 'Cintas', valor: n('cinta'), unidad: 'cintas', estimada: false, decimales: 0, queLaMueve: 'Sube con cada cinta que pones; cada una arrastra lo que lleva encima.' },
-    empujadores: { nombre: 'Empujadores', valor: n('cinematico'), unidad: 'empujadores', estimada: false, decimales: 0, queLaMueve: 'Sube con cada empujador; cada uno recorre sus puntos y empuja lo que encuentra.' },
+    cintas: { nombre: 'Cintas', valor: cintas, unidad: u(cintas, 'cinta', 'cintas'), estimada: false, decimales: 0, queLaMueve: 'Sube con cada cinta que pones; cada una arrastra lo que lleva encima.' },
+    empujadores: { nombre: 'Empujadores', valor: empujadores, unidad: u(empujadores, 'empujador', 'empujadores'), estimada: false, decimales: 0, queLaMueve: 'Sube con cada empujador; cada uno recorre sus puntos y empuja lo que encuentra.' },
   };
 }
 

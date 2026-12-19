@@ -451,7 +451,9 @@ export class ModoViaUI {
     this.barra.querySelector<HTMLElement>('[data-via-barra="probar"]')!.hidden = !si;
     this.barra.querySelector<HTMLElement>('[data-via-barra="tren"]')!.hidden = !si;
     this.botonEntrar.setAttribute('aria-pressed', String(si));
-    for (const sel of ['.bl-paleta:not(.bl-paleta--via)', '.bl-stats:not(.bl-stats--via)', '[data-accion="probar"]', '[data-accion="logica"]', '[data-accion="planos"]', '[data-via-barra="entrar"]']) {
+    // BL-T12-ARREGLOS (BL-F12-VIVO 3): la paleta y los stats del taller por su marca, no «el primero que no es de la vía»: con `?f12`, la tarjeta
+    // «Escenario» va antes en el DOM y se volvía a mostrar al salir del mundo (quedaba abierta en la prueba, detrás del HUD).
+    for (const sel of ['.bl-paleta:not(.bl-paleta--via):not(.bl-paleta--objetos)', '.bl-stats[data-prueba="panel-stats"]', '[data-accion="probar"]', '[data-accion="logica"]', '[data-accion="planos"]', '[data-via-barra="entrar"]']) {
       const e = this.raiz.querySelector<HTMLElement>(sel);
       if (e) e.hidden = si;
     }

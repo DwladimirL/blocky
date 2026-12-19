@@ -38,6 +38,20 @@ const VY_SENTIDO_MS = 0.05;
 export const FPS_BAJO_SUELTOS = 50;
 /** Cuántos sueltos en la prueba hacen falta para culparlos de los FPS bajos: con menos, cuestan poco (≈ 0,1 ms por paso con 40, BL-T12-OBJETOS) y la causa es otra. */
 export const SUELTOS_AVISO_FPS = 10;
+/**
+ * BL-T12-ARREGLOS (BL-F12-VIVO, umbral de A4): cuánto tienen que bajar los FPS respecto a los de base (la prueba sin sueltos) para culpar a los sueltos, como
+ * fracción (0,1 = 10 %). Un equipo que ya iba bajo 50 FPS sin sueltos no recibe el aviso por ir igual de lento con ellos.
+ */
+export const CAIDA_FPS_SUELTOS = 0.1;
+
+/**
+ * El umbral de «Fluidez baja con sueltos» para unos FPS de base (los de la prueba sin sueltos en este equipo): el menor entre `FPS_BAJO_SUELTOS` y la base menos
+ * `CAIDA_FPS_SUELTOS`. Sin base conocida (0, NaN o ausente) queda `FPS_BAJO_SUELTOS`. Pura.
+ */
+export function umbralFpsSueltos(fpsBase?: number): number {
+  if (!(fpsBase !== undefined && Number.isFinite(fpsBase) && fpsBase > 0)) return FPS_BAJO_SUELTOS;
+  return Math.min(FPS_BAJO_SUELTOS, fpsBase * (1 - CAIDA_FPS_SUELTOS));
+}
 /** Cuánto tiempo seguido tienen que estar bajos los FPS antes del aviso, en s: un tirón al arrancar o al reiniciar no avisa. */
 export const FPS_BAJO_SOSTENIDO_S = 2;
 
@@ -356,13 +370,14 @@ export class ObjetosMundo {
   }
 
   /**
-   * Los FPS de ahora (los de `MedidorFps.fps`) y cuánto duró el cuadro, en s. Si quedan bajo `FPS_BAJO_SUELTOS` durante `FPS_BAJO_SOSTENIDO_S` seguidos con al menos
-   * `SUELTOS_AVISO_FPS` sueltos en la prueba, sale una vez el evento «fps-sueltos». Lo llama el cierre de F12 una vez por cuadro.
+   * Los FPS de ahora (los de `MedidorFps.fps`) y cuánto duró el cuadro, en s. Si quedan bajo `umbralFpsSueltos(fpsBase)` durante `FPS_BAJO_SOSTENIDO_S` seguidos con al
+   * menos `SUELTOS_AVISO_FPS` sueltos en la prueba, sale una vez el evento «fps-sueltos». `fpsBase`: los FPS del equipo en la prueba sin sueltos (el umbral es
+   * relativo a ellos); sin base, 50 FPS. Lo llama el cierre de F12 una vez por cuadro.
    */
-  informarFps(fps: number, dtS: number): void {
+  informarFps(fps: number, dtS: number, fpsBase?: number): void {
     if (this.fpsAvisado) return;
-    const sueltos = this.lista.filter((o) => o.tipo === 'suelto' && o.cuerpo).length;
-    if (!(fps > 0 && fps < FPS_BAJO_SUELTOS && sueltos >= SUELTOS_AVISO_FPS)) {
+    const sueltos = this.sueltosEnPrueba;
+    if (!(fps > 0 && fps < umbralFpsSueltos(fpsBase) && sueltos >= SUELTOS_AVISO_FPS)) {
       this.fpsBajoS = 0;
       return;
     }
@@ -370,6 +385,11 @@ export class ObjetosMundo {
     if (this.fpsBajoS + 1e-9 < FPS_BAJO_SOSTENIDO_S) return;
     this.fpsAvisado = true;
     this.eventos.push(eventoFpsSueltos(fps, sueltos));
+  }
+
+  /** Cuántos sueltos hay ahora en la prueba (los que cayeron fuera no cuentan). */
+  get sueltosEnPrueba(): number {
+    return this.lista.filter((o) => o.tipo === 'suelto' && o.cuerpo).length;
   }
 
   /** Los eventos que llegaron desde la última llamada (para la banda de avisos, que los muestra uno a la vez). */
