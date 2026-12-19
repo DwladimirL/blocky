@@ -202,3 +202,23 @@ body[data-clase="CH"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility:
 .bl-placa-modo--pegar { top: calc(var(--d-barra-alto) + var(--space-2) + env(safe-area-inset-top, 0px)); }
 /* Mientras se pegan varias piezas, la barra y su placa se apartan (tapaban dónde tocar): la placa de pegar dice qué hacer y su ✕ cancela. */
 #bl-app[data-pegando] .bl-ctx-caja { visibility: hidden; }
+
+/* — BL-MJ-10: ayuda al pasar (mantener el dedo 500 ms o llegar con Tab). Una línea pegada al botón: tapa menos que la barra. — */
+.bl-ayuda {
+  position: fixed; z-index: var(--z-tooltip); max-width: min(260px, calc(100vw - 2 * var(--space-2))); padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-m); background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: var(--shadow-panel);
+  font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+}
+.bl-ayuda[hidden] { display: none; }
+/* Mantener el dedo sobre un botón no abre el menú del sistema ni elige texto. */
+.bl-ctx-caja button, .bl-mas button, .bl-camara-taller button, .bl-capas, .bl-capas__menu button, .bl-leyenda button, .bl-capa-detalle button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* BL-VR-11: Vía (o Mundo), Atajos (?) y el sonido en el menú «Más» de arriba. Los botones movidos pierden su aspecto de barra y toman el de fila del menú. */
+.bl-pp-mas__menu .bl-mas-arriba__item {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; justify-content: flex-start;
+  background: none; border: 0; box-shadow: none;
+}
+.bl-pp-mas__menu .bl-mas-arriba__item[hidden] { display: none; }
+.bl-pp-mas__menu .bl-mas-arriba__item .bl-boton__texto { display: inline; }
+/* En el taller, el sonido (botón y volumen) se ve después de pedirlo en «Más»; en la prueba sigue a la vista como siempre. */
+body:has([data-prueba="mas-sonido"]):not(.bl-sonido-a-la-vista) .bl-sonido:not(.bl-sonido--prueba) { display: none; }

@@ -237,15 +237,15 @@ export function htmlMenuGrupo(pasoGiro: number, pasoMoverM: number = PASO_MOVER_
   const de = (id: IdAccionSeleccion) => acciones.find((a) => a.id === id);
   const apTam = atributosApagado(de('tamano'));
   const tam = TAMANOS_GRUPO.map(
-    (f) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="tamano" data-factor="${f}" data-prueba="ctx-tamano-${f}" aria-label="Tamaño por ${numero(f)}"${apTam}>×${f === 0.5 ? '½' : numero(f)}</button>`,
+    (f) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="tamano" data-factor="${f}" data-prueba="ctx-tamano-${f}" aria-label="Tamaño por ${numero(f)}" data-ayuda="Tamaño por ${numero(f)}"${apTam}>×${f === 0.5 ? '½' : numero(f)}</button>`,
   ).join('');
   const giro = PASOS_GIRO_MENU.map(
-    (g) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-giro" data-grados="${g}" data-prueba="ctx-paso-giro-${g}" aria-pressed="${g === pasoGiro}" aria-label="Girar de a ${g}°">${g}°</button>`,
+    (g) => `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-giro" data-grados="${g}" data-prueba="ctx-paso-giro-${g}" aria-pressed="${g === pasoGiro}" aria-label="Girar de a ${g}°" data-ayuda="Girar de a ${g}° (R, Mayús + R)">${g}°</button>`,
   ).join('');
   const enBoton = (PASOS_MOVER_MENU as readonly number[]).includes(pasoMoverM);
   const mover = PASOS_MOVER_MENU.map(
     (m) =>
-      `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-mover" data-m="${m}" data-prueba="ctx-paso-mover-${m}" aria-pressed="${m === pasoMoverM}" aria-label="Mover de a ${numero(m)} m">${numero(m)} m</button>`,
+      `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-mover" data-m="${m}" data-prueba="ctx-paso-mover-${m}" aria-pressed="${m === pasoMoverM}" aria-label="Mover de a ${numero(m)} m" data-ayuda="Mover de a ${numero(m)} m (flechas)">${numero(m)} m</button>`,
   ).join('');
   const campo = `<label class="bl-ctx-menu__libre"><input type="text" inputmode="decimal" class="bl-ctx-menu__campo" data-ctx="paso-mover-libre" data-prueba="ctx-paso-mover-libre" value="${enBoton ? '' : numero(pasoMoverM)}" placeholder="otro" aria-label="Mover de a, en metros, de ${numero(PASO_MOVER_GRUPO_MIN_M)} a ${numero(PASO_MOVER_GRUPO_MAX_M)}" enterkeyhint="done" autocomplete="off" /><span class="bl-ctx-menu__unidad" aria-hidden="true">m</span></label>`;
   return `<div class="bl-ctx-menu__grupo" role="group" aria-label="Tamaño" data-prueba="ctx-fila-tamano"><span class="bl-ctx-menu__rotulo">Tamaño</span><span class="bl-ctx-menu__chips">${tam}</span></div>
@@ -422,8 +422,7 @@ export class BarraContextual {
     this.hojaMas.dataset.prueba = 'hoja-mas';
     this.hojaMas.setAttribute('aria-label', 'Más');
     this.hojaMas.hidden = true;
-    this.hojaMas.innerHTML = `<div class="bl-hoja__cabeza"><h3 class="bl-forma__titulo bl-hoja__titulo" data-prueba="mas-titulo">Más</h3><button type="button" class="bl-boton bl-hoja__cerrar" data-ctx="cerrar-mas" data-prueba="mas-cerrar" aria-label="Cerrar «Más»" title="Cerrar (Esc)">✕</button></div>
-      <div class="bl-ctx-menu" role="menu" aria-label="Más acciones" data-prueba="ctx-menu" hidden></div>`;
+    this.hojaMas.innerHTML = HTML_HOJA_MAS;
     this.menu = this.hojaMas.querySelector<HTMLElement>('.bl-ctx-menu')!;
     this.tituloMas = this.hojaMas.querySelector<HTMLElement>('.bl-hoja__titulo')!;
     this.pistaEl = document.createElement('p');
@@ -433,6 +432,8 @@ export class BarraContextual {
     raiz.append(this.caja, this.pistaEl);
     (raiz.querySelector('.bl-hojas') ?? raiz).appendChild(this.hojaMas);
     for (const el of [this.caja, this.hojaMas]) {
+      // BL-MJ-10: cada botón dice qué hace y su tecla al mantener el dedo o al llegar con Tab.
+      engancharAyuda(el);
       el.addEventListener('click', (e) => this.alClic(e));
       el.addEventListener('keydown', (e) => this.alTecla(e));
       // «Mover de a» libre con toque: el «Listo» del teclado de pantalla (o salir del campo) lo aplica, si cambió.
@@ -712,6 +713,10 @@ export function fijarMasAbierto(h: HerramientaHoja, si: boolean): void {
   masDesplegado.set(h, si);
 }
 
+/** La hoja «Más» vacía: su cabeza con ✕ y el menú que se llena al elegir (BL-T10-CIERRE; BL-MJ-10 la deja en una constante para probar sus nombres). */
+export const HTML_HOJA_MAS = `<div class="bl-hoja__cabeza"><h3 class="bl-forma__titulo bl-hoja__titulo" data-prueba="mas-titulo">Más</h3><button type="button" class="bl-boton bl-hoja__cerrar" data-ctx="cerrar-mas" data-prueba="mas-cerrar" aria-label="Cerrar «Más»" title="Cerrar (Esc)">✕</button></div>
+      <div class="bl-ctx-menu" role="menu" aria-label="Más acciones" data-prueba="ctx-menu" hidden></div>`;
+
 /**
  * La cabecera de una hoja de herramienta: título «Modelar · Bloque», ✕ (cierra la hoja y deja la selección) y, si hay más de una, las pestañas que aplican
  * (`pestanasModelar`, `pestanasConectar`), con la activa marcada.
@@ -808,4 +813,251 @@ export function aplicarMas(caja: HTMLElement, h: HerramientaHoja | null): void {
   boton.setAttribute('aria-expanded', String(abierto));
   const n = [...caja.querySelectorAll<HTMLElement>('[data-avanzado]')].reduce((s, a) => s + (a.closest('[hidden]') ? 0 : contarControles(a.innerHTML)), 0);
   boton.textContent = abierto ? 'Menos ▴' : `Más (${n}) ▾`;
+}
+
+// ——— BL-MJ-10 (hallazgo H7 de F9): ayuda al pasar en los botones de la barra, la cámara y las capas ———
+// Cada botón dice qué hace y su tecla: con el ratón, el `title` de siempre; con el dedo, una ayuda que sale al mantenerlo 500 ms y se va al soltar (ese
+// toque no dispara el botón: era para leer); con el teclado, la misma ayuda al llegar con Tab (`:focus-visible`). Esc la quita sin gastar el Esc.
+// Un solo globo para toda la página, de una línea, pegado al botón: tapa menos escena que la barra.
+
+/** Cuánto hay que mantener el dedo sobre un botón para que salga su ayuda (`Seleccion.md`, BL-MJ-10). */
+export const ESPERA_AYUDA_TOQUE_MS = 500;
+/** Cuánto puede moverse el dedo y seguir contando como «mantener» (más es arrastrar). */
+const TOLERANCIA_AYUDA_PX = 10;
+
+/** El texto de la ayuda: el nombre y, si hay, su tecla entre paréntesis. Pura. */
+export function textoAyuda(nombre: string, tecla?: string | null): string {
+  return tecla ? `${nombre} (${tecla})` : nombre;
+}
+
+export interface CajaPx {
+  izquierda: number;
+  arriba: number;
+  ancho: number;
+  alto: number;
+}
+
+/**
+ * Dónde va el globo de ayuda, siempre dentro de la ventana (a `margen` px del borde). En una fila de botones, centrado encima del botón (debajo si arriba no
+ * cabe); en una columna (`preferir: 'lado'`: la cámara, la barra del teléfono horizontal), al lado, para no tapar el botón vecino. Pura.
+ */
+export function lugarAyuda(
+  boton: CajaPx,
+  globo: { ancho: number; alto: number },
+  ventana: { ancho: number; alto: number },
+  margen = 4,
+  preferir: 'arriba' | 'lado' = 'arriba',
+): { izquierda: number; arriba: number; lado: 'arriba' | 'abajo' | 'derecha' | 'izquierda' } {
+  const dentro = (v: number, min: number, max: number) => Math.round(Math.min(Math.max(min, v), Math.max(min, max)));
+  if (preferir === 'lado') {
+    const arriba = dentro(boton.arriba + boton.alto / 2 - globo.alto / 2, margen, ventana.alto - globo.alto - margen);
+    const derecha = boton.izquierda + boton.ancho + margen;
+    if (derecha + globo.ancho + margen <= ventana.ancho) return { izquierda: Math.round(derecha), arriba, lado: 'derecha' };
+    const izquierda = boton.izquierda - margen - globo.ancho;
+    if (izquierda >= margen) return { izquierda: Math.round(izquierda), arriba, lado: 'izquierda' };
+  }
+  const arribaSi = boton.arriba - globo.alto - margen;
+  const lado = arribaSi >= margen || boton.arriba + boton.alto + globo.alto + margen > ventana.alto ? 'arriba' : 'abajo';
+  const arriba = lado === 'arriba' ? Math.max(margen, arribaSi) : boton.arriba + boton.alto + margen;
+  return { izquierda: dentro(boton.izquierda + boton.ancho / 2 - globo.ancho / 2, margen, ventana.ancho - globo.ancho - margen), arriba: Math.round(arriba), lado };
+}
+
+/** El texto de ayuda de un botón: `data-ayuda`, si no su `title`, si no su `aria-label`, si no lo que dice. */
+export function textoAyudaDe(b: Element): string {
+  return (b.getAttribute('data-ayuda') || b.getAttribute('title') || b.getAttribute('aria-label') || b.textContent || '').trim();
+}
+
+let globoAyuda: HTMLElement | null = null;
+let duenoAyuda: HTMLElement | null = null;
+let vigiaAyuda = 0;
+
+function elGloboAyuda(): HTMLElement {
+  if (globoAyuda && globoAyuda.isConnected) return globoAyuda;
+  globoAyuda = document.createElement('div');
+  globoAyuda.className = 'bl-ayuda';
+  globoAyuda.id = 'bl-ayuda-icono';
+  globoAyuda.setAttribute('role', 'tooltip');
+  globoAyuda.dataset.prueba = 'ayuda-icono';
+  globoAyuda.hidden = true;
+  document.body.appendChild(globoAyuda);
+  // Esc la quita (en captura, sin `preventDefault`: el mismo Esc sigue cerrando el menú o soltando lo elegido).
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && esconderAyuda(), true);
+  window.addEventListener('blur', () => esconderAyuda());
+  window.addEventListener('resize', () => esconderAyuda());
+  return globoAyuda;
+}
+
+/** Muestra la ayuda de un botón junto a él. Si el botón se va de la página o se esconde, la ayuda se va con él. */
+export function mostrarAyuda(b: HTMLElement): void {
+  const texto = textoAyudaDe(b);
+  if (!texto || typeof document === 'undefined') return;
+  const g = elGloboAyuda();
+  g.textContent = texto;
+  g.hidden = false;
+  duenoAyuda = b;
+  const r = b.getBoundingClientRect();
+  const s = g.getBoundingClientRect();
+  // Un botón en una columna (la cámara, la barra del teléfono horizontal) lleva la ayuda al lado; en una fila, encima.
+  const padre = b.parentElement;
+  const enColumna = !!padre && getComputedStyle(padre).flexDirection.startsWith('column');
+  const l = lugarAyuda({ izquierda: r.left, arriba: r.top, ancho: r.width, alto: r.height }, { ancho: s.width, alto: s.height }, { ancho: window.innerWidth, alto: window.innerHeight }, 4, enColumna ? 'lado' : 'arriba');
+  g.style.left = `${l.izquierda}px`;
+  g.style.top = `${l.arriba}px`;
+  g.dataset.lado = l.lado;
+  cancelAnimationFrame(vigiaAyuda);
+  const vigilar = (): void => {
+    if (!duenoAyuda) return;
+    if (!duenoAyuda.isConnected || duenoAyuda.closest('[hidden]')) return esconderAyuda();
+    vigiaAyuda = requestAnimationFrame(vigilar);
+  };
+  vigiaAyuda = requestAnimationFrame(vigilar);
+}
+
+/** Quita la ayuda (si la hay). */
+export function esconderAyuda(): void {
+  duenoAyuda = null;
+  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(vigiaAyuda);
+  if (globoAyuda) globoAyuda.hidden = true;
+}
+
+/** ¿La ayuda de ahora es la de este botón? (para las pruebas de punta a punta). */
+export function ayudaDe(): HTMLElement | null {
+  return duenoAyuda;
+}
+
+const focoVisible = (b: Element): boolean => {
+  try {
+    return b.matches(':focus-visible');
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Engancha la ayuda a todos los botones dentro de `raiz` (también los que se dibujan después: escucha en `raiz`). Dedo: mantener 500 ms la muestra y
+ * soltar la quita, sin pulsar el botón. Teclado: llegar con Tab la muestra y salir la quita. El ratón usa el `title`.
+ */
+export function engancharAyuda(raiz: HTMLElement): void {
+  // Una marca propia (no `data-ayuda`: la raíz puede ser el botón mismo, como «Capas»).
+  if (raiz.dataset.ayudaEnganchada !== undefined) return;
+  raiz.dataset.ayudaEnganchada = '';
+  let reloj: ReturnType<typeof setTimeout> | undefined;
+  let bajada: { x: number; y: number } | null = null;
+  let leyendo = false;
+  const botonDe = (t: EventTarget | null): HTMLElement | null => (t instanceof Element ? t.closest<HTMLElement>('button') : null);
+  const cancelar = (): void => {
+    clearTimeout(reloj);
+    reloj = undefined;
+    bajada = null;
+  };
+  raiz.addEventListener('pointerdown', (e) => {
+    cancelar();
+    leyendo = false;
+    if (e.pointerType === 'mouse') return;
+    const b = botonDe(e.target);
+    if (!b || !raiz.contains(b)) return;
+    bajada = { x: e.clientX, y: e.clientY };
+    reloj = setTimeout(() => {
+      reloj = undefined;
+      leyendo = true;
+      mostrarAyuda(b);
+    }, ESPERA_AYUDA_TOQUE_MS);
+  });
+  raiz.addEventListener('pointermove', (e) => {
+    if (bajada && Math.hypot(e.clientX - bajada.x, e.clientY - bajada.y) > TOLERANCIA_AYUDA_PX) cancelar();
+  });
+  const soltar = (): void => {
+    cancelar();
+    if (leyendo) esconderAyuda();
+  };
+  raiz.addEventListener('pointerup', soltar);
+  raiz.addEventListener('pointercancel', soltar);
+  // El toque que se mantuvo para leer no pulsa el botón ni abre el menú del sistema.
+  raiz.addEventListener(
+    'click',
+    (e) => {
+      if (!leyendo) return;
+      leyendo = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
+  raiz.addEventListener('contextmenu', (e) => {
+    if (leyendo || reloj !== undefined) e.preventDefault();
+  });
+  raiz.addEventListener('focusin', (e) => {
+    const b = botonDe(e.target);
+    if (b && focoVisible(b)) mostrarAyuda(b);
+  });
+  raiz.addEventListener('focusout', (e) => {
+    if (duenoAyuda && duenoAyuda === botonDe(e.target)) esconderAyuda();
+  });
+}
+
+// — BL-VR-11: el primer nivel del taller vuelve a 12 (meta de F9). «Vía» (o «Mundo» con `?f12`), «Atajos (?)», «Vista (Aa)» y el sonido pasan al menú «Más» de la barra
+// de arriba (el de BL-MJ-4). Se mueven los mismos botones (conservan su nombre accesible, su `title`, su tecla y lo que hacen al tocarlos) —
+
+/** Los botones de la barra de arriba que viven en «Más», en el orden en que salen en el menú, con el texto que llevan ahí. */
+export const ENTRADAS_MAS_ARRIBA = [
+  { selector: '[data-prueba="boton-via"]', texto: null },
+  { selector: '[data-prueba="ayuda"]', texto: 'Atajos (?)' },
+  // BL-MJ-11: «Aa», la hoja «Vista» (tema, contraste, texto, movimiento y calidad).
+  { selector: '[data-prueba="vista"]', texto: 'Vista (Aa)' },
+] as const;
+
+/** La entrada «Sonido y volumen» de «Más»: en el taller el control del sonido se ve solo después de pedirlo (en la prueba sigue a la vista). */
+export const HTML_ENTRADA_SONIDO_MAS = `<button type="button" role="menuitem" class="bl-pp-mas__item" data-prueba="mas-sonido" aria-pressed="false" title="Sonido y volumen: muestra u oculta el botón de sonido y el volumen (Mayús + M silencia)">Sonido y volumen</button>`;
+
+/** La clase del `body` que muestra el control del sonido en el taller. */
+export const CLASE_SONIDO_A_LA_VISTA = 'bl-sonido-a-la-vista';
+
+/** Cierra el menú «Más» de arriba como lo hace él mismo (`MenuMas.cerrar`): oculto y `aria-expanded` en falso. */
+function cerrarMenuMas(menu: HTMLElement): void {
+  menu.hidden = true;
+  menu.parentElement?.querySelector('[data-prueba="primeros-mas"]')?.setAttribute('aria-expanded', 'false');
+}
+
+/** Pasa al menú los botones que ya existen y faltan en él. Devuelve si ya están todos (Vía, Atajos, Vista y la entrada del sonido). */
+export function ponerEntradasEnMas(doc: ParentNode): boolean {
+  const menu = doc.querySelector<HTMLElement>('[data-prueba="menu-mas"]');
+  if (!menu) return false;
+  let todos = true;
+  for (const e of ENTRADAS_MAS_ARRIBA) {
+    const b = doc.querySelector<HTMLElement>(e.selector);
+    if (!b) {
+      todos = false;
+      continue;
+    }
+    if (menu.contains(b)) continue;
+    b.setAttribute('role', 'menuitem');
+    b.classList.add('bl-pp-mas__item', 'bl-mas-arriba__item');
+    if (e.texto) b.textContent = e.texto;
+    b.addEventListener('click', () => cerrarMenuMas(menu));
+    menu.append(b);
+  }
+  if (!menu.querySelector('[data-prueba="mas-sonido"]')) {
+    if (doc.querySelector('.bl-sonido')) {
+      menu.insertAdjacentHTML('beforeend', HTML_ENTRADA_SONIDO_MAS);
+      const s = menu.querySelector<HTMLElement>('[data-prueba="mas-sonido"]')!;
+      s.addEventListener('click', () => {
+        const ver = document.body.classList.toggle(CLASE_SONIDO_A_LA_VISTA);
+        s.setAttribute('aria-pressed', String(ver));
+        cerrarMenuMas(menu);
+      });
+    } else todos = false;
+  }
+  return todos;
+}
+
+/**
+ * Ordena el menú «Más» de arriba ahora y cada vez que aparece uno de sus botones (la barra, el menú, la Vía, «?» y el sonido se montan en módulos distintos
+ * y en cualquier orden). Deja de mirar cuando están todos. Sin menú «Más» (una página sin primeros pasos), los botones quedan donde estaban.
+ */
+export function ordenarMenuMasArriba(doc: Document = document): void {
+  if (ponerEntradasEnMas(doc) || typeof MutationObserver === 'undefined') return;
+  const obs = new MutationObserver(() => {
+    if (ponerEntradasEnMas(doc)) obs.disconnect();
+  });
+  obs.observe(doc.body, { childList: true, subtree: true });
 }
