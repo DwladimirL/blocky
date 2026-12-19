@@ -3,6 +3,7 @@ import type { ConfiguracionMotorCilindros, EscapePieza, IdMaterial, MecanicaMoto
 import { esUnionAcople, IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { LogicaVehiculo } from './logica';
+import type { MallaPieza } from './malla';
 
 // F5 (D-38): el nombre de una pieza y el validador de la lógica viven en sus archivos y se reexportan aquí, que es donde se busca todo lo del grafo.
 export { nombrePieza, nombresDePiezas, nombrePiezaBienFormado, normalizarNombre, uidDePiezaPorNombre, LARGO_MAX_NOMBRE_PIEZA } from './nombres';
@@ -127,6 +128,12 @@ export interface PiezaColocada {
    * (`problemasGemelas`). Una gemela rota se descarta al leer el plano y el modo espejo sigue sin ella.
    */
   gemela?: Uid;
+  /**
+   * F11 (D-95, campo añadido, opcional): la forma de la pieza como malla en milímetros enteros (`src/contratos/malla.ts`). Con ella, la forma, el volumen, la masa
+   * (con la densidad de `material` o de `parametros`) y el choque salen de la malla, no del catálogo ni de `esculpido`. Una pieza pasa a malla solo al aplicarle
+   * una operación de F11, con aviso. Ausente = la forma de siempre; mal armada, se descarta al leer el plano (`mallasDescartadas`) y la pieza se abre sin ella.
+   */
+  malla?: MallaPieza;
 }
 
 /** F10 (D-90): el id de punto de un extremo de unión que no es un punto del catálogo sino un punto libre de la superficie, en `Union.ancla`. */
@@ -297,6 +304,8 @@ export type ResultadoLectura =
        * Si la lógica venía mal armada y se descartó entera, la lista lleva además `UID_LOGICA_DESCARTADA` (no es el uid de ninguna pieza).
        */
       camposDescartados?: Uid[];
+      /** F11 (D-95): piezas cuya `malla` venía mal armada (`mallaBienFormada`): se abren sin malla, con su forma de catálogo o esculpida. */
+      mallasDescartadas?: Uid[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**
