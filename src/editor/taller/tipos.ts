@@ -8,7 +8,7 @@ import type { EjeGiro } from '../giro';
 import { type PiezaCopiada } from '../copiar';
 import type { IdVista } from '../../render/vistas-taller';
 import type { HerramientaTaller, Seleccion, PestanaHerramienta } from '../../contratos/seleccion';
-import { mallaConConvexos } from '../../vehiculo/colliders-malla';
+import { alCargarFisica, cargarFisica, fisicaSiEsta } from '../../fisica/cargar';
 
 /** Boceto deja de ser herramienta (F9, `Herramientas.md`): es la primera pieza del catálogo. Elegir esta «pieza» abre su hoja como la herramienta de antes. */
 export const ID_PIEZA_BOCETO = 'boceto';
@@ -87,8 +87,15 @@ export function lugarDeNormal(n: { x: number; y: number; z: number }): string {
  * F11 (BL-T11-SUBSEL, pedido de BL-T11-MALLA): el grafo con los convexos de la malla de cada pieza de `piezas` que no los tiene (`mallaConConvexos`, VHACD con el
  * tope de `PA-21`; el casco convexo y «choque aproximado» si pasa el tope). Una pieza cuyo cálculo falla queda sin convexos (la física los pide al armar) y
  * se dice. No cambia el grafo de entrada. Requiere Rapier iniciado.
+ * D-126 (BL-T14-CARGA): con la física aún sin cargar (`fisicaSiEsta()` null), no calcula nada (las piezas quedan sin convexos, sin aviso) y pide la carga.
  */
 export function conConvexosDeMalla(grafo: GrafoVehiculo, piezas: readonly Uid[]): { grafo: GrafoVehiculo; avisos: string[] } {
+  const fisica = fisicaSiEsta();
+  if (!fisica) {
+    void cargarFisica().catch(() => {});
+    return { grafo, avisos: [] };
+  }
+  const { mallaConConvexos } = fisica;
   const quiero = new Set(piezas);
   const avisos: string[] = [];
   const nuevas = grafo.piezas.map((p) => {
@@ -126,5 +133,22 @@ export function programarFueraDelCuadro(f: () => void): () => void {
   return () => {
     if (raf !== null) g.cancelAnimationFrame?.(raf);
     if (t !== null) clearTimeout(t);
+  };
+}
+
+/**
+ * D-126 (BL-T14-CARGA): `programarFueraDelCuadro` con la física cargada. Si aún no cargó, la pide y espera a que cargue (`alCargarFisica`) antes de
+ * programar `f` fuera del cuadro. Si antes llega otro gesto (cancelar), el paso queda sin convexos y la física los calcula al probar. Devuelve cómo cancelar.
+ */
+export function programarConFisica(f: () => void): () => void {
+  if (fisicaSiEsta()) return programarFueraDelCuadro(f);
+  let fuera: (() => void) | null = null;
+  const dejar = alCargarFisica(() => {
+    fuera = programarFueraDelCuadro(f);
+  });
+  void cargarFisica().catch(() => {});
+  return () => {
+    dejar();
+    fuera?.();
   };
 }

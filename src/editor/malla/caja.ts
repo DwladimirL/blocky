@@ -25,7 +25,7 @@ import type { CajaControl, MallaPieza } from '../../contratos/malla';
 import { MM_POR_M, PUNTOS_CAJA_POR_DEFECTO, cajaControlInicial, indicePuntoCaja } from '../../contratos/malla';
 import { esMoldeable } from '../../contratos/seleccion';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
-import { mallaConConvexos } from '../../vehiculo/colliders-malla';
+import { fisicaSiEsta } from '../../fisica/cargar';
 import { cajaPieza } from '../../vehiculo/geometria';
 
 export { AYUDA_CAJA_FUNCIONA, LECTURA_CAJA_SE_CRUZA, MOTIVO_CAJA_SE_CRUZA } from '../../catalogo/malla/deformar/caja';
@@ -288,7 +288,8 @@ export function aplicarCaja(
   if (!campo.movida) return { ok: true, grafo: structuredClone(grafo), pasoAMalla: [], avisos: [] };
   const r = deformarConCajaTope(estado.caja, estado.piezas.map((p) => p.enCaja), opciones.topeTriangulos ?? TOPE_TRIANGULOS_MALLA);
   if (!r.ok) return r;
-  const convexos = opciones.convexos ?? ((m: MallaPieza) => mallaConConvexos(m));
+  // D-126 (BL-T14-CARGA): sin la física cargada, la malla queda sin convexos (la física los calcula al probar).
+  const convexos = opciones.convexos ?? ((m: MallaPieza) => fisicaSiEsta()?.mallaConConvexos(m) ?? m);
   const porUid = new Map(r.piezas.map((x) => [x.uid, x]));
   const pasoAMalla: Uid[] = [];
   const nuevo = structuredClone(grafo);
