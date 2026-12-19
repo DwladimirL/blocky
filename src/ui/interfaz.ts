@@ -406,7 +406,7 @@ export class Interfaz {
     this.barraModo.textContent = modo === 'taller' ? 'Taller' : 'Prueba';
     this.botonProbar.hidden = modo !== 'taller';
     el<HTMLElement>(this.raiz, '[data-accion="logica"]').hidden = modo !== 'taller';
-    this.monitorLogica.reiniciar();
+    this.monitorLogica.reiniciar(modo === 'manejo');
     this.ultimoModoLogica = undefined;
     this.paleta.hidden = modo !== 'taller';
     this.stats.hidden = modo !== 'taller';

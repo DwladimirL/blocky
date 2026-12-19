@@ -205,16 +205,18 @@ export class MonitorLogicaPerezoso {
     return this.real;
   }
 
-  reiniciar(): void {
+  /** Cada prueba empieza plegada. `enPrueba`: si se entra a una prueba (con reglas, el trozo se pide ya); en el taller no se pide. */
+  reiniciar(enPrueba = false): void {
     this.ultimo = null;
     if (this.real) return this.real.reiniciar();
-    this.pedirSiHayReglas();
+    if (enPrueba) this.pedirSiHayReglas();
   }
 
+  /** El estado del último paso del intérprete; el primero que no es `null` pide el trozo si aún no está. */
   mostrar(estado: EstadoLogica | null): void {
     this.ultimo = estado;
     if (this.real) return this.real.mostrar(estado);
-    this.pedirSiHayReglas();
+    if (estado !== null) this.pedirSiHayReglas();
   }
 
   private pedirSiHayReglas(): void {
