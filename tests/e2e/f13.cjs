@@ -383,6 +383,10 @@ async function arreglos(navegador, ancho, alto, conDedo) {
   const textoA8 = (await a8.count()) ? (await a8.textContent()).replace(/\s+/g, ' ') : '';
   afirmar(/Se hunde: le faltan [\d  ]+ kg de empuje\./.test(textoA8) && /Masa [\d  ]+ kg contra empuje [\d  ]+ kg/.test(textoA8), `A8 con su cifra: «${textoA8.slice(0, 100)}»`);
   afirmar((await page.locator('.bl-aviso', { hasText: 'Se hunde' }).count()) === 0, 'y no como aviso pasajero');
+  // A3 de la puerta de F13 (criterio 13): el diagnóstico también lo dice, con masa contra empuje en kg y lo que falta.
+  const diag = page.locator('[data-prueba="diagnostico"]');
+  const textoDiag = (await diag.count()) ? (await diag.first().textContent()).replace(/\s+/g, ' ') : '';
+  afirmar(/Se hunde: masa [\d  ]+ kg contra [\d  ]+ kg de empuje; le faltan [\d  ]+ kg/.test(textoDiag), `diagnóstico «Se hunde» con masa contra empuje: «${textoDiag.slice(0, 120)}»`);
   afirmar(burbujas > 0, `burbujas al hundirse (${burbujas})`);
   afirmar(/Se hunde · \d+ % bajo el agua/.test(placaHunde), `placa «${placaHunde}»`);
   await capturar(page, `${etiqueta}-se-hunde`);

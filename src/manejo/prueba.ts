@@ -1,5 +1,6 @@
 // Nodo `manejo-vehiculo`: la sesión de prueba. Arma la física desde una copia del grafo (D-11), traduce
 // la entrada en órdenes, reparte energía y avanza la simulación. Al salir se descarta todo: el grafo queda intacto.
+import { anotarSeHunde } from '../diagnostico/diagnostico';
 import { unionesRotasDelGrafo } from '../diagnostico/rotas';
 import type { Uid } from '../contratos/comunes';
 import type { AccionesEntrada } from '../contratos/entrada';
@@ -360,6 +361,8 @@ export class SesionPrueba {
     } = {},
   ) {
     this.grafo = structuredClone(grafo);
+    // A3 de la puerta de F13: lo que se hundía en la prueba anterior no sigue en el diagnóstico de esta.
+    anotarSeHunde(null);
     // F13: el resumen del daño de la prueba anterior se va al empezar otra.
     if (typeof document !== 'undefined') cerrarResumenDano();
     // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).
@@ -523,6 +526,9 @@ export class SesionPrueba {
       else if (a === 'enganche-suelto' && this.convoy && this.sim.enganchesSoltados.length > 0) {
         for (const g of this.sim.enganchesSoltados) this.avisar(`${textoEngancheSuelto(this.convoy.enganches.find((x) => x.id === g.id)?.nombre ?? g.id, g.fuerzaN, g.fuerzaMaxN)} ${QUE_HACER_ENGANCHE}`);
       } else if (a === 'se-hunde') {
+        // A3 de la puerta de F13 (criterio 13): el diagnóstico también lo dice, con masa contra empuje.
+        const faltan = this.sim.faltaEmpujeKg;
+        anotarSeHunde(faltan === null ? null : { masaKg: masaVehiculoKg(this.grafo, this.def), faltanKg: faltan });
         if (banda) banda(avisoSeHunde(this.sim.faltaEmpujeKg, masaVehiculoKg(this.grafo, this.def)));
         else this.avisar(textoSeHunde(this.sim.faltaEmpujeKg));
       } else if (a === 'se-solto' && this.sim.cortesDelPaso.length > 0) {
