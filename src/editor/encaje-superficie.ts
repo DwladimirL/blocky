@@ -172,6 +172,89 @@ export function caraBajoPunto(malla: MallaPieza, p: Vector3, normal: Vector3, ma
   return null;
 }
 
+/** BL-VR-6: hueco o encimado máximo entre dos caras de frente para decir que se tocan aunque ningún punto del catálogo caiga en la otra, en m. */
+export const CONTACTO_LIBRE_M = 0.04;
+/** BL-VR-6: área mínima que dos caras de frente tienen que compartir para contar como contacto, en m² (2 × 2 cm). */
+export const AREA_CONTACTO_MIN_M2 = 4e-4;
+
+/** Lo que comparten dos mallas que se tocan cara con cara: el centro del área común (sobre la cara de `a`), el área y la normal de cada lado. */
+export interface ContactoMallas {
+  centro: Vector3;
+  areaM2: number;
+  normalA: Vector3;
+  normalB: Vector3;
+}
+
+/** Recorta el polígono convexo `poli` (2D) con el semiplano a la izquierda de la arista p→q (Sutherland–Hodgman). */
+function recortar(poli: [number, number][], p: [number, number], q: [number, number]): [number, number][] {
+  const lado = (x: [number, number]) => (q[0] - p[0]) * (x[1] - p[1]) - (q[1] - p[1]) * (x[0] - p[0]);
+  const r: [number, number][] = [];
+  for (let i = 0; i < poli.length; i++) {
+    const a = poli[i]!;
+    const b = poli[(i + 1) % poli.length]!;
+    const la = lado(a);
+    const lb = lado(b);
+    if (la >= 0) r.push(a);
+    if ((la >= 0) !== (lb >= 0)) {
+      const t = la / (la - lb);
+      r.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    }
+  }
+  return r;
+}
+
+/**
+ * BL-VR-6: ¿se tocan dos mallas cara con cara? Busca triángulos de frente (normales opuestas, ±25°) que, mirados desde la cara de `a`, se cubren en al menos
+ * `AREA_CONTACTO_MIN_M2` y cuya separación en esa parte común es de `CONTACTO_LIBRE_M` o menos (hueco o encimado). No depende de los puntos del catálogo:
+ * vale para una cara esculpida torcida, una pieza corrida a medias sobre la otra o dos caras que quedaron a 3 cm. Devuelve el contacto más grande, o null. Pura.
+ */
+export function contactoEntreMallas(a: MallaPieza, b: MallaPieza, tol = CONTACTO_LIBRE_M): ContactoMallas | null {
+  let mejor: ContactoMallas | null = null;
+  const ref = new Vector3();
+  for (const ta of a.tris) {
+    // Base del plano de `ta`.
+    const u = new Vector3().subVectors(ta.b, ta.a).normalize();
+    const v = new Vector3().crossVectors(ta.normal, u);
+    const a2 = (x: Vector3): [number, number] => {
+      ref.subVectors(x, ta.a);
+      return [ref.dot(u), ref.dot(v)];
+    };
+    const triA = [a2(ta.a), a2(ta.b), a2(ta.c)];
+    for (const tb of b.tris) {
+      const cos = ta.normal.dot(tb.normal);
+      if (cos > -0.9) continue;
+      // Descarte rápido: el plano de `tb` lejos del de `ta`.
+      const ds = [tb.a, tb.b, tb.c].map((x) => new Vector3().subVectors(x, ta.a).dot(ta.normal));
+      if (Math.min(...ds) > tol + 1e-9 || Math.max(...ds) < -tol - 1e-9) continue;
+      let poli: [number, number][] = [a2(tb.a), a2(tb.b), a2(tb.c)];
+      // `tb` mirado desde `ta` queda al revés: se ordena en sentido antihorario para recortar.
+      const area2 = (pl: [number, number][]) => pl.reduce((s, p, i) => { const q = pl[(i + 1) % pl.length]!; return s + p[0] * q[1] - q[0] * p[1]; }, 0);
+      if (area2(poli) < 0) poli.reverse();
+      for (let i = 0; i < 3 && poli.length; i++) poli = recortar(poli, triA[i]!, triA[(i + 1) % 3]!);
+      if (poli.length < 3) continue;
+      const area = Math.abs(area2(poli)) / 2;
+      if (area < AREA_CONTACTO_MIN_M2) continue;
+      // Separación en la parte común: de cada vértice, sobre la normal de `ta`, hasta el plano de `tb`.
+      let lejos = false;
+      let cx = 0;
+      let cy = 0;
+      for (const [x, y] of poli) {
+        const P = ta.a.clone().addScaledVector(u, x).addScaledVector(v, y);
+        const s = -new Vector3().subVectors(P, tb.a).dot(tb.normal) / ta.normal.dot(tb.normal);
+        if (Math.abs(s) > tol) lejos = true;
+        cx += x;
+        cy += y;
+      }
+      if (lejos) continue;
+      if (!mejor || area > mejor.areaM2) {
+        const centro = ta.a.clone().addScaledVector(u, cx / poli.length).addScaledVector(v, cy / poli.length);
+        mejor = { centro, areaM2: area, normalA: ta.normal.clone(), normalB: tb.normal.clone() };
+      }
+    }
+  }
+  return mejor;
+}
+
 /** El punto fijo libre de la pieza tocada que queda en la misma cara y a menos de `IMAN_PUNTO_FIJO_M` del punto tocado, o null. */
 export function puntoFijoCercano(grafo: GrafoVehiculo, def: BuscarDef, sup: SuperficieBajoPuntero, radio = IMAN_PUNTO_FIJO_M): PuntoEnVehiculo | null {
   const p = new Vector3(...sup.punto);

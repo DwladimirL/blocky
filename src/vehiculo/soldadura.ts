@@ -57,7 +57,7 @@ export function evaluarSoldadura(grafo: GrafoVehiculo, def: BuscarDef, uids: Uid
   for (const uid of piezas) {
     const p = grafo.piezas.find((x) => x.uid === uid);
     const d = p && def(p.tipo);
-    if (!d || d.categoria !== 'estructura') return { ok: false, motivo: `${d?.nombre ?? 'esa pieza'} no es de estructura: solo se sueldan bloques de estructura` };
+    if (!d || d.categoria !== 'estructura') return { ok: false, motivo: `${d?.nombre ?? 'esa pieza'} no es de estructura: solo se sueldan bloques de estructura (una rueda se une con «Unir» y bisagra)` };
   }
   const conjunto = new Set(piezas);
   const internas = grafo.uniones.filter((u) => conjunto.has(u.a.pieza) && conjunto.has(u.b.pieza));
@@ -71,7 +71,7 @@ export function evaluarSoldadura(grafo: GrafoVehiculo, def: BuscarDef, uids: Uid
   const vistos = new Set<Uid>([piezas[0]!]);
   const cola = [piezas[0]!];
   while (cola.length) for (const y of vecinos.get(cola.pop()!) ?? []) if (!vistos.has(y)) (vistos.add(y), cola.push(y));
-  if (vistos.size !== piezas.length) return { ok: false, motivo: 'las piezas elegidas no están todas unidas con unión fija' };
+  if (vistos.size !== piezas.length) return { ok: false, motivo: 'las piezas elegidas no se tocan: acércalas hasta que sus caras se apoyen una en la otra (a 4 cm o menos), o júntalas con «Unir»' };
   return { ok: true, piezas, uniones: internas };
 }
 

@@ -7,7 +7,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cuaternionDe, esculpidaDe, masaKg, medidaBaseDeRueda, medidaDeRueda } from '../vehiculo/geometria';
 import type { DefinicionPieza } from '../contratos/catalogo';
-import type { PiezaColocada } from '../contratos/vehiculo';
+import type { PiezaColocada, Union } from '../contratos/vehiculo';
 import { AGARRE_RIEL_MU, ALTURA_PESTANA_MAX_M } from '../contratos/rieles';
 import {
   AGARRE_DEFECTO,
@@ -49,6 +49,19 @@ export { medidaDeRueda };
 /** ¿Es una categoría de rueda que rueda sobre algo (la rueda de siempre o la de tren, F8)? Las dos se unen con bisagra y la física las trata como rueda de rayo. */
 export function esCategoriaRueda(categoria: string | undefined): boolean {
   return categoria === 'rueda' || categoria === 'rueda-tren';
+}
+
+/**
+ * BL-VR-7: ¿es esta bisagra el eje de una rueda (una rueda o rueda de tren en un lado y otra cosa en el otro)? Así sea del catálogo, del encaje o de «Unir»,
+ * la física la arma como rueda de rayo, también fuera del banco. Dos ruedas unidas entre sí no cuentan. Sin `grafo` y `def` no se sabe: false. Pura.
+ */
+export function esBisagraDeRueda(u: Pick<Union, 'tipo' | 'a' | 'b'>, grafo?: GrafoVehiculo, def?: BuscarDef): boolean {
+  if (u.tipo !== 'bisagra' || !grafo || !def) return false;
+  const esRueda = (uid: Uid) => {
+    const p = grafo.piezas.find((x) => x.uid === uid);
+    return !!p && esCategoriaRueda(def(p.tipo)?.categoria);
+  };
+  return esRueda(u.a.pieza) !== esRueda(u.b.pieza);
 }
 
 /**
