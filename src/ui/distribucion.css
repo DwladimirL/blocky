@@ -324,3 +324,6 @@ body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-s
    dice cuántas piezas y cuánto pesan): la escena pasa de 56 % a ≥ 60 % en 1366 × 1024. En M quedan en su placa, plegados. */
 body[data-clase="A"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-stats { display: none; }
 body[data-clase="M"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-stats__cuerpo { display: none; }
+/* Teléfono horizontal (CH): con «Guardar como pieza» abierta, la columna de la derecha es solo la hoja (sin stats ni la nota larga), así «Guardar» se alcanza. */
+body[data-clase="CH"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-stats { display: none; }
+body[data-clase="CH"] .bl-guardar .bl-ens__nota:not([data-campo]), body[data-clase="CH"] .bl-guardar .bl-forma__ayuda { display: none; }

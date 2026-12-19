@@ -210,9 +210,15 @@ async function recorrido(nav, t) {
   });
   afirmar(!!v2?.apagado, `«Volteado» apagado antes de tocarlo cuando la copia chocaría: «${v2?.title}»`);
   const nAntes = (await estado()).grafo.piezas.length;
-  if (v2) await tocar('[data-accion="volteado"]');
-  const placa = await page.locator('[data-prueba="ctx-placa"], .bl-avisos').allInnerTexts().catch(() => []);
-  afirmar((await estado()).grafo.piezas.length === nAntes, `tocarlo no cambia nada y dice por qué (${placa.join(' | ').replace(/\s+/g, ' ').slice(0, 120)})`);
+  // Un botón con aria-disabled no se puede tocar para Playwright: se toca igual (force) para ver que no hace nada y dice el motivo.
+  if (v2) {
+    const l = page.locator('[data-accion="volteado"] >> visible=true').first();
+    if (t.tactil) await l.tap({ force: true });
+    else await l.click({ force: true });
+    await esperar(350);
+  }
+  const motivo = await page.locator('[data-prueba="ctx-motivo"]').first().innerText().catch(() => '');
+  afirmar((await estado()).grafo.piezas.length === nAntes && /chocar/.test(motivo), `tocarlo no cambia nada y dice por qué («${motivo}»)`);
   await soltar();
   afirmar(await elegir('b2'), 'elegir el Bloque con lugar libre del otro lado');
   const v3 = await page.evaluate(() => [...document.querySelectorAll('[data-accion="volteado"]')].find((x) => x.getBoundingClientRect().width > 0)?.getAttribute('aria-disabled'));
@@ -246,16 +252,16 @@ async function recorrido(nav, t) {
   await esperar(400);
   e = await estado();
   afirmar(e.grafo.piezas.length === nConAleta - 1 && !e.grafo.piezas.some((p) => p.tipo === 'aleta'), 'un paso de deshacer quita la Aleta (elegirla no fue un paso)');
-  // Con el espejo: se elige la puesta, no su gemela.
-  await soltar();
+  // Con el espejo: se elige la puesta, no su gemela (sobre la cara de atrás de un Bloque de la izquierda; su gemela va a la derecha).
+  await abrir({ ...vacio(), piezas: [bloque('b1', 0.5)] });
   await page.evaluate(() => window.__blocky.f10.ponerEspejo(true));
   await tocar('[data-prueba="pieza-bloque"]');
   await esperar(400);
-  await poner(await aPant([0.75, 0, -0.75]));
+  await poner(await aPant([0.5, 0.25, -0.251]));
   e = await estado();
-  const nueva = e.grafo.piezas.filter((p) => p.tipo === 'bloque' && p.posicion[2] < -0.5);
+  const nueva = e.grafo.piezas.filter((p) => p.tipo === 'bloque' && p.posicion[2] < -0.25);
   const sel = e.seleccion.seleccion;
-  afirmar(nueva.length === 2 && sel.tipo === 'pieza' && nueva.some((p) => p.uid === sel.pieza && p.posicion[0] > 0), `con el espejo: cae con su gemela y queda elegida la que se puso (${sel.pieza})`);
+  afirmar(nueva.length === 2 && sel.tipo === 'pieza' && nueva.some((p) => p.uid === sel.pieza && p.posicion[0] > 0), `con el espejo: cae con su gemela y queda elegida la que se puso (${sel.pieza}; ${nueva.map((p) => p.uid + '@' + p.posicion.join(',')).join(' ')})`);
   await captura('ES3-espejo');
   await soltar();
   await page.evaluate(() => window.__blocky.f10.ponerEspejo(false));
