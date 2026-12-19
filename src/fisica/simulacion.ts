@@ -38,9 +38,11 @@ import {
 import { EnganchePrueba } from '../rieles/enganche';
 import { cadenaEnganchada } from '../rieles/convoy';
 import { condicionesEn } from '../mundo/escenarios';
+import type { ConvexosDePieza } from '../vehiculo/colliders-esculpidos';
 import { convexosDePieza } from '../vehiculo/colliders-esculpidos';
+import { convexosDeMalla } from '../vehiculo/colliders-malla';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaVehiculo, colliderEscalado, cuaternionDe, puntosEnVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
+import { cajaVehiculo, centroEnvolventeLocal, colliderEscalado, cuaternionDe, puntosEnVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import {
   ALTURA_FUERZA_LATERAL,
   ALTURA_FUERZA_LONGITUDINAL,
@@ -380,6 +382,20 @@ function poseEnVia(
   return { traslacion: destino.sub(c.clone().applyQuaternion(q)), rotacion: q, pos, centroZ: c.z };
 }
 
+/**
+ * Los convexos de choque de una pieza (F11, D-95, criterio 18): los de su malla si la tiene (`convexosDeMalla ?? convexosDePieza`), si no los de su forma
+ * esculpida; null si choca con su collider de siempre. Si VHACD falla con una malla rara, cae a la esculpida o a la caja: la prueba no se rompe.
+ */
+export function convexosDeLaPieza(d: DefinicionPieza, p: PiezaColocada): ConvexosDePieza | null {
+  let deMalla: ConvexosDePieza | null = null;
+  try {
+    deMalla = convexosDeMalla(p);
+  } catch {
+    deMalla = null;
+  }
+  return deMalla ?? (FISICA_USA_CONVEXOS_ESCULPIDOS ? convexosDePieza(d, p) : null);
+}
+
 export class SimulacionVehiculo {
   readonly mundo: RAPIER.World;
   private cuerpos: CuerpoArmado[] = [];
@@ -573,10 +589,14 @@ export class SimulacionVehiculo {
         const qp = cuaternionDe(p.rotacion);
         const m = masaPiezaKg(d, p);
         const agarre = d.stats.find((s) => s.clave === 'agarre')?.valor ?? 0.6;
-        // Pieza esculpida: los colliders salen de sus convexos (BL-T3-FORMA, `convexosDePieza`), no de la caja que la envuelve. La masa de la pieza
-        // se reparte entre ellos según su volumen (Rapier lo calcula con densidad 1).
-        const convexos = FISICA_USA_CONVEXOS_ESCULPIDOS ? convexosDePieza(d, p) : null;
-        const descConvexos = (convexos?.convexos ?? []).map((vs) => RAPIER.ColliderDesc.convexHull(new Float32Array(vs.flat()))).filter((x): x is RAPIER.ColliderDesc => x !== null);
+        // Pieza con malla (F11, D-95, criterio 18) o esculpida (BL-T3-FORMA): los colliders salen de sus convexos (`convexosDeMalla`, `convexosDePieza`), no
+        // de la caja que la envuelve. La masa de la pieza (la de su malla, `masaKg`) se reparte entre ellos según su volumen (Rapier lo calcula con densidad 1).
+        const convexos = convexosDeLaPieza(d, p);
+        // F10 (D-92): una pieza `espejada` se dibuja reflejada en su X local: sus convexos también.
+        const sx = p.espejada ? -1 : 1;
+        const descConvexos = (convexos?.convexos ?? [])
+          .map((vs) => RAPIER.ColliderDesc.convexHull(new Float32Array(vs.flatMap((v) => [sx * v[0], v[1], v[2]]))))
+          .filter((x): x is RAPIER.ColliderDesc => x !== null);
         if (convexos && descConvexos.length > 0) {
           masaGrupo += m;
           const creados = descConvexos.map((cd2) =>
@@ -602,7 +622,9 @@ export class SimulacionVehiculo {
           qp.multiply(ajuste);
         }
         masaGrupo += m;
-        cd.setTranslation(...p.posicion)
+        // Una malla sin convexos (no debería pasar: `convexosDeMalla` da al menos su casco) cae a su caja, con el centro de la malla.
+        const centro = new Vector3(...centroEnvolventeLocal(p)).applyQuaternion(cuaternionDe(p.rotacion)).add(new Vector3(...p.posicion));
+        cd.setTranslation(centro.x, centro.y, centro.z)
           .setRotation({ x: qp.x, y: qp.y, z: qp.z, w: qp.w })
           .setMass(m)
           .setFriction(agarre)
