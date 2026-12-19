@@ -7,7 +7,8 @@ import type { Contexto } from './contexto';
 
 export function registrarEscenario(ctx: Contexto): void {
   ctx.modoEscenario = null;
-  ctx.bandaAvisos = null;
+  // La banda va también sin `?f12`: ahí solo dice A6 («La cinta está quieta en esta versión.») al probar un vehículo con Cinta (BL-F12-VIVO 6, `Cinta.md` C8).
+  ctx.bandaAvisos = new BandaAvisos12(ctx.raiz);
   if (!ctx.f12) return;
   const { raiz, escena, lienzo, escenario } = ctx;
   const modo = montarModoEscenario({
@@ -29,7 +30,6 @@ export function registrarEscenario(ctx: Contexto): void {
   lienzo.addEventListener('pointerdown', () => {
     if (modo.abierto && document.activeElement !== lienzo) lienzo.focus({ preventScroll: true });
   });
-  ctx.bandaAvisos = new BandaAvisos12(raiz);
   registrarDepuracionF12(ctx);
   // Los objetos del último escenario del terreno se ven también en el taller (el dibujo queda en la escena aunque el modo esté cerrado).
   void modo.listo.then(() => {

@@ -2,7 +2,7 @@
 // en orden, a la función `registrar…` de cada nodo; cada una llena su parte. Lo que cambia mientras se juega (la prueba, el HUD de vuelo, el
 // diagnóstico…) se lee siempre como `ctx.x` en el momento, nunca copiado, para que todos vean lo mismo.
 import type { Bucle } from '../bucle';
-import { cargarCatalogo, CATALOGO_BASE, CATALOGO_CON_CINTA, type Catalogo } from '../catalogo';
+import { cargarCatalogo, CATALOGO_CON_CINTA, type Catalogo } from '../catalogo';
 import { banderaEncendida, BANDERA_F12 } from '../contratos/banderas';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { EscenarioMundo } from '../contratos/mundo';
@@ -155,9 +155,10 @@ export async function crearContexto(): Promise<Contexto> {
   const lienzo = document.getElementById('bl-lienzo') as HTMLCanvasElement;
 
   // — catalogo-piezas —
-  // F12 (D-108, BL-T12-CIERRE): con `?f12` el catálogo trae la Cinta (y la paleta la muestra); sin la bandera, el de F11.
+  // F12 (D-108): el catálogo trae siempre la Cinta, así un plano que la tiene la abre como Cinta (quieta sin `?f12`, no un hueco «?», BL-F12-VIVO 6). La paleta
+  // la muestra solo con `?f12` (`piezasDePaleta`).
   const f12 = banderaEncendida(location.search, BANDERA_F12);
-  const catalogo = cargarCatalogo(f12 ? CATALOGO_CON_CINTA : CATALOGO_BASE);
+  const catalogo = cargarCatalogo(CATALOGO_CON_CINTA);
   const def = catalogo.obtener;
 
   // — modelo-vehiculo —
@@ -172,6 +173,8 @@ export async function crearContexto(): Promise<Contexto> {
 
   // — render-escena —
   const escena = new Escena(lienzo);
+  // Sin `?f12` la Cinta de un plano se dibuja quieta (lona oscura, chevrones apagados, D-108).
+  escena.cintasQuietas = !f12;
   escena.construirMundo(escenario);
 
   // — entrada-controles —

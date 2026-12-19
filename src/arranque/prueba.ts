@@ -6,6 +6,7 @@ import { esUnionDeMecanismo, rotulasEntreRuedas } from '../fisica/simulacion';
 import { puedeManejarse, tipoVehiculoDe, usaJoystick } from '../manejo/ordenes';
 import { SesionPrueba } from '../manejo/prueba';
 import { DibujoEnganches } from '../render/enganche';
+import { avisoCintaQuieta } from '../render/objetos-mundo';
 import { mecanismosEnVivo } from '../rendimiento/ajustes';
 import { calcularHojaCarro } from '../stats/carro';
 import { masaGrafoKg, textoPlacaTren } from '../ui/convoy';
@@ -72,6 +73,8 @@ export function registrarPrueba(ctx: Contexto): void {
       modoEsc.dibujo.dibujar(modoEsc.editor.elementos, null);
     }
     ctx.bandaAvisos?.vaciar();
+    // D-108: sin `?f12` una Cinta del vehículo pesa y choca, pero no mueve nada: se dice en la banda (A6).
+    if (!ctx.f12 && g.piezas.some((p) => !!def(p.tipo)?.cinta)) ctx.bandaAvisos?.avisar(avisoCintaQuieta());
     ctx.prueba = prueba;
     if (convoy && prueba.convoy) {
       pantallaConvoy.empezarPrueba(convoy, prueba.convoy);

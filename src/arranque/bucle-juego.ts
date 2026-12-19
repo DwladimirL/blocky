@@ -124,6 +124,8 @@ export function registrarBucle(ctx: Contexto): void {
       const ahora = performance.now();
       medidor.marcar(ahora);
       prueba?.dibujar(alfa, dt);
+      // F12: los chevrones de las Cintas del vehículo corren en la prueba (quietas sin `?f12`: `escena.cintasQuietas`).
+      if (prueba) escena.avanzarCintas(dt);
       if (prueba && dibujoEnganches) dibujoEnganches.actualizar(prueba.sim.puntosEnganches());
       ctx.capas?.actualizar(ahora);
       modoVia.cuadro();

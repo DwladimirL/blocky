@@ -10,7 +10,9 @@ export function registrarInterfaz(ctx: Contexto): void {
     ctx.ui.mostrarDiagnostico(d);
     escena.marcarPiezas(d);
   };
-  ctx.ui = new Interfaz(raiz, catalogo.datos.piezas, {
+  // F12 (D-108): sin `?f12`, la Cinta no va en la paleta (el catálogo la trae para abrir planos que ya la tienen).
+  const piezasDePaleta = ctx.f12 ? catalogo.datos.piezas : catalogo.datos.piezas.filter((p) => !p.cinta);
+  ctx.ui = new Interfaz(raiz, piezasDePaleta, {
     tomarPieza: (id) => ctx.taller.tomarPieza(id),
     probar: () => ctx.entrarPrueba(),
     volver: () => ctx.volverAlTaller(),
