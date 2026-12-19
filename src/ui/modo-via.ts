@@ -312,7 +312,7 @@ export interface AccionesModoVia {
 }
 
 export interface OpcionesModoViaUI {
-  /** F12 (BL-T12-MODO): la bandera `?f12` (`banderaEncendida`, la lee el arranque, no este módulo). Apagada: todo como antes de F12. */
+  /** F12 (BL-T12-MODO): la bandera `f12` (`f12Encendida`, la lee el arranque, no este módulo; encendida salvo con `?f12=0`). Apagada: todo como antes de F12. */
   f12?: boolean;
 }
 

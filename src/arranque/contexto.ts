@@ -68,8 +68,9 @@ export interface Contexto {
   medidor: MedidorFps;
   almacen: AlmacenPlanos | null;
   /**
-   * F12 (D-108): la bandera `?f12`, leída una sola vez aquí. Con ella: el catálogo trae la Cinta (paleta), la física hace contacto por material, cintas y objetos
-   * sueltos (`SimulacionVehiculo`, opción `f12`), «Vía» pasa a «Mundo» con las pestañas Vía · Objetos y la prueba suma el escenario armado. Sin ella, todo como F11.
+   * F12 (D-108, BL-T12-BANDERA): encendida para todos, leída una sola vez aquí (`f12Encendida`). Encendida: el catálogo trae la Cinta (paleta), la física hace
+   * contacto por material, cintas y objetos sueltos (`SimulacionVehiculo`, opción `f12`), «Vía» pasa a «Mundo» con las pestañas Vía · Objetos y la prueba suma el
+   * escenario armado. Con `?f12=0` (o `false`/`no`/`off`) se apaga y todo queda como F11, solo para comparar si algo falla.
    */
   f12: boolean;
 
@@ -133,11 +134,11 @@ export interface Contexto {
   elegirPestanaMundo: (p: PestanaMundo) => void;
 
   // — escenario-armado (`escenario.ts`, F12) —
-  /** El modo «Escenario» (pestaña Objetos de «Mundo»): null sin `?f12`. La prueba suma `elementosParaPrueba()` a su geometría (D-11). */
+  /** El modo «Escenario» (pestaña Objetos de «Mundo»): null con `?f12=0`. La prueba suma `elementosParaPrueba()` a su geometría (D-11). */
   modoEscenario: ModoEscenario | null;
-  /** La banda de avisos de F12 en la prueba (`AvisosInteraccion.md`): null sin `?f12`. */
+  /** La banda de avisos de F12 en la prueba (`AvisosInteraccion.md`): null con `?f12=0`. */
   bandaAvisos: BandaAvisos12 | null;
-  /** F12 (BL-T12-ARREGLOS): tocar objetos y la Cinta en la prueba, la leyenda y la insignia «!» (`toque-prueba.ts`). null sin `?f12`. */
+  /** F12 (BL-T12-ARREGLOS): tocar objetos y la Cinta en la prueba, la leyenda y la insignia «!» (`toque-prueba.ts`). null con `?f12=0`. */
   toquePrueba: ToquePrueba | null;
   /** «Vagones» del modo «Vía»: abre o cierra la hoja «Poner en la vía». */
   alternarHojaConvoy: () => Promise<void>;
@@ -163,6 +164,15 @@ export interface Contexto {
 }
 
 /**
+ * F12 encendida por defecto (BL-T12-BANDERA, criterio 9 de F12): sin `f12` en la dirección, encendida; con `?f12`, `?f12=1`, también; con `?f12=0`, `false`, `no`
+ * u `off`, apagada (como `banderaEncendida`, sin cambiar su contrato). Pura.
+ */
+export function f12Encendida(search: string): boolean {
+  if (!new URLSearchParams(search).has(BANDERA_F12)) return true;
+  return banderaEncendida(search, BANDERA_F12);
+}
+
+/**
  * Lo primero del arranque, en el orden de siempre: catálogo, modelo, Rapier (WebAssembly), escenario, escena, entrada, rendimiento y planos.
  * El resto del contexto lo llenan las funciones `registrar…`.
  */
@@ -171,9 +181,9 @@ export async function crearContexto(): Promise<Contexto> {
   const lienzo = document.getElementById('bl-lienzo') as HTMLCanvasElement;
 
   // — catalogo-piezas —
-  // F12 (D-108): el catálogo trae siempre la Cinta, así un plano que la tiene la abre como Cinta (quieta sin `?f12`, no un hueco «?», BL-F12-VIVO 6). La paleta
-  // la muestra solo con `?f12` (`piezasDePaleta`).
-  const f12 = banderaEncendida(location.search, BANDERA_F12);
+  // F12 (D-108): el catálogo trae siempre la Cinta, así un plano que la tiene la abre como Cinta (quieta con `?f12=0`, no un hueco «?», BL-F12-VIVO 6). La
+  // paleta la muestra solo con F12 encendida (`piezasDePaleta`), que es lo de siempre desde BL-T12-BANDERA.
+  const f12 = f12Encendida(location.search);
   const catalogo = cargarCatalogo(CATALOGO_CON_CINTA);
   const def = catalogo.obtener;
 
@@ -189,7 +199,7 @@ export async function crearContexto(): Promise<Contexto> {
 
   // — render-escena —
   const escena = new Escena(lienzo);
-  // Sin `?f12` la Cinta de un plano se dibuja quieta (lona oscura, chevrones apagados, D-108).
+  // Con `?f12=0` la Cinta de un plano se dibuja quieta (lona oscura, chevrones apagados, D-108).
   escena.cintasQuietas = !f12;
   escena.construirMundo(escenario);
 

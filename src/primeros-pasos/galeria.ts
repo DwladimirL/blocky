@@ -11,11 +11,11 @@ export interface EjemploGaleria {
   miniatura: string;
   /** Una línea: qué enseña. */
   ensena: string;
-  /** Lo que necesita para abrirse en el juego de hoy (`f12`: el modo Escenario, solo con la bandera `?f12`). */
+  /** Lo que necesita para abrirse en el juego de hoy (`f12`: el modo Escenario; encendido por defecto desde BL-T12-BANDERA, falta solo con `?f12=0`). */
   requiere?: 'f12';
 }
 
-/** Id del ejemplo «escenario con cinta»: el carro y un escenario armado con caja, empujador y cinta en el terreno (necesita `?f12`). */
+/** Id del ejemplo «escenario con cinta»: el carro y un escenario armado con caja, empujador y cinta en el terreno (necesita F12: se abre directo salvo con `?f12=0`). */
 export const ID_EJEMPLO_ESCENARIO_CINTA = 'escenario-cinta';
 
 /** Los ejemplos de la galería, en el orden en que se muestran (del más simple al más avanzado). */
@@ -36,7 +36,8 @@ export function ejemploGaleria(id: string): EjemploGaleria | undefined {
 
 /**
  * La dirección que abre un ejemplo que necesita algo que el juego de hoy no tiene (`requiere`), conservando lo demás de la dirección (menos `guia`). Con lo que
- * necesita ya puesto, null (se abre sin recargar).
+ * necesita ya puesto, null (se abre sin recargar): con F12 encendida por defecto (BL-T12-BANDERA), «Escenario con cinta» solo recarga si la dirección traía
+ * `?f12=0`, y entonces la cambia a `?f12`.
  */
 export function direccionParaEjemplo(e: EjemploGaleria, buscar: string, conF12: boolean): string | null {
   if (!e.requiere || (e.requiere === 'f12' && conF12)) return null;

@@ -24,6 +24,14 @@ function afirmar(cond, msg) {
 }
 
 let contrato = null;
+
+/** Pulsa «Vía/Mundo»: desde BL-VR-11 vive en «Más» de la barra superior, que se abre antes si el botón no está a la vista. */
+async function entrarVia(page, tactil) {
+  const ir = (sel) => (tactil ? page.tap(sel) : page.click(sel));
+  if ((await page.locator('[data-prueba="boton-via"] >> visible=true').count()) === 0) await ir('[data-prueba="primeros-mas"] >> visible=true');
+  await ir('[data-prueba="boton-via"] >> visible=true');
+}
+
 async function servir() {
   const { createServer } = await import('vite');
   const servidor = await createServer({ root: RAIZ, logLevel: 'error', server: { port: PUERTO, strictPort: true, host: '127.0.0.1' } });
@@ -279,7 +287,7 @@ async function trazo(browser, tactil) {
   page.on('console', (m) => m.type() === 'error' && errores.push(`trazo ${n}: ${m.text()}`));
   const pulsar = (sel) => (tactil ? page.tap(sel) : page.click(sel));
   await abrir(page);
-  await pulsar('[data-prueba="boton-via"]');
+  await entrarVia(page, tactil);
   await page.waitForSelector('body[data-modo="via"][data-state="vacio"]');
   await pulsar('[data-prueba="tramo-trazo"]');
   await page.waitForSelector('body[data-state="trazo"] .bl-hoja--via[data-herramienta="trazo"]');
@@ -413,7 +421,7 @@ async function telefono(browser) {
   page.on('pageerror', (e) => errores.push(`teléfono: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errores.push(`teléfono: ${m.text()}`));
   await abrir(page);
-  await page.tap('[data-prueba="boton-via"]');
+  await entrarVia(page, true);
   await page.waitForSelector('body[data-modo="via"][data-state="vacio"]');
   afirmar(await page.isVisible('.bl-modo--via'), 'el botón Vía abre el modo; la placa «Vía» se ve también en el teléfono');
   await foto(page, 'telefono-v1-vacio');
@@ -550,13 +558,13 @@ async function tamanos(browser) {
     const estados = {};
     // V1: sin vía guardada (contexto nuevo), el modo abre vacío.
     await abrir(page);
-    await page.click('[data-prueba="boton-via"]');
+    await entrarVia(page, false);
     await page.waitForSelector('body[data-modo="via"][data-state="vacio"]');
     await esperar(300);
     await foto(page, `${t.n}-v1-vacio`);
     estados.vacio = await medir(page);
     await abrir(page, '?via=ovalo');
-    await page.click('[data-prueba="boton-via"]');
+    await entrarVia(page, false);
     await page.waitForSelector('body[data-modo="via"][data-state="cerrada"]');
     await esperar(400);
     const tocar = (p) => page.evaluate((q) => window.__blocky.via.tocarSuelo(q), p);
@@ -589,7 +597,7 @@ async function tamanos(browser) {
     p2.on('pageerror', (e) => errores.push(`${t.n} trazo: ${e.message}`));
     p2.on('console', (m) => m.type() === 'error' && errores.push(`${t.n} trazo: ${m.text()}`));
     await abrir(p2);
-    await p2.click('[data-prueba="boton-via"]');
+    await entrarVia(p2, false);
     await p2.waitForSelector('body[data-modo="via"]');
     await p2.click('[data-prueba="tramo-trazo"]');
     for (let i = 0; i < TOQUES_LIBRE.length; i++) {
@@ -632,7 +640,7 @@ async function huecoDiscontinuo(browser) {
   page.on('pageerror', (e) => errores.push(`hueco: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errores.push(`hueco: ${m.text()}`));
   await abrir(page);
-  await page.click('[data-prueba="boton-via"]');
+  await entrarVia(page, false);
   await page.waitForSelector('body[data-modo="via"][data-state="vacio"]');
   await page.click('[data-prueba="tramo-trazo"]');
   await page.waitForSelector('body[data-state="trazo"] .bl-hoja--via[data-herramienta="trazo"]');

@@ -1,9 +1,10 @@
-// F12 de punta a punta (BL-T12-CIERRE, criterios 2 y 10–15 de F12): con `?f12`, en 1280 × 800 (ratón y teclado) y 1024 × 1366 (dedo):
+// F12 de punta a punta (BL-T12-CIERRE, criterios 2 y 10–15 de F12; sin bandera desde BL-T12-BANDERA: F12 encendida por defecto), en 1280 × 800 (ratón y teclado) y 1024 × 1366 (dedo):
 //   1) tarea J (BL-P10): poner una caja suelta y probar — meta ≤ 5 pasos con teclado, ≤ 6 con el dedo; en la prueba la caja es un cuerpo que cae y se apoya;
 //   2) una cinta del mundo arrastra una caja (importada de un .json: también prueba importar); la caja avanza a lo largo de la lona;
 //   3) guardar (el escenario sigue tras recargar, en «Mis escenarios») y exportar un .json;
 //   4) Tab, flechas y Esc en «Mundo · Objetos» (pedido de BL-T12-MODO);
-//   5) sin `?f12`: el botón dice «Vía», no hay pestañas ni Cinta en la paleta, ni la banda de F12 (el juego como F11).
+//   5) con `?f12=0`: el botón dice «Vía», no hay pestañas ni Cinta en la paleta, ni la banda de F12 (el juego como F11).
+// «Vía/Mundo» vive en «Más» de la barra superior desde BL-VR-11: con el dedo se abre «Más» primero (un paso más).
 // Un toque, clic o tecla = 1 paso. Sirve el build de dist/ con `vite preview`. Capturas en tests/capturas/f12/ (todas en la corrida local; no corre en el CI).
 // Uso: npx vite build && node tests/e2e/f12.cjs   (SOLO=laptop o SOLO=ipad para un tamaño)
 const { chromium } = require('playwright');
@@ -72,9 +73,18 @@ async function enSuelo(page, t, p, pasos, nota) {
   await esperar(250);
 }
 
-/** Abre «Mundo» y su pestaña Objetos (2 pasos): con teclado, V; con el dedo, el botón «Mundo». */
+/** Abre «Más» de la barra superior si «Vía/Mundo» no está a la vista (BL-VR-11 lo llevó ahí), contado como paso. */
+async function abrirMasBarra(page, t, pasos, nota = 'Más') {
+  if ((await page.locator('[data-prueba="boton-via"] >> visible=true').count()) > 0) return;
+  await tocar(page, t, '[data-prueba="primeros-mas"]', pasos, nota);
+}
+
+/** Abre «Mundo» y su pestaña Objetos: con teclado, V (2 pasos); con el dedo, «Más» y el botón «Mundo» (3 pasos). */
 async function abrirObjetos(page, t, pasos) {
-  if (t.tactil) await tocar(page, t, '[data-prueba="boton-via"]', pasos, 'Mundo');
+  if (t.tactil) {
+    await abrirMasBarra(page, t, pasos);
+    await tocar(page, t, '[data-prueba="boton-via"]', pasos, 'Mundo');
+  }
   else {
     await page.locator('#bl-lienzo').focus().catch(() => {});
     await page.keyboard.press('KeyV');
@@ -89,7 +99,7 @@ async function abrirObjetos(page, t, pasos) {
 /** 1) Tarea J: una caja suelta y probar. */
 async function tareaJ(ctx, t) {
   console.log('Tarea J');
-  const page = await abrir(ctx, '?f12', `${t.id} J`);
+  const page = await abrir(ctx, '', `${t.id} J`);
   // Cada tamaño empieza con un escenario propio (el almacén es del navegador: el contexto es nuevo en cada tamaño).
   const pasos = [];
   await abrirObjetos(page, t, pasos);
@@ -112,7 +122,7 @@ async function tareaJ(ctx, t) {
 /** 1b) La prueba lleva la caja como cuerpo suelto (con un carro de ejemplo, que sí se maneja). */
 async function cajaEnPrueba(ctx, t) {
   console.log('Caja suelta en la prueba');
-  const page = await abrir(ctx, '?f12&ejemplo=chasis-esculpido', `${t.id} prueba`);
+  const page = await abrir(ctx, '?ejemplo=chasis-esculpido', `${t.id} prueba`);
   const pasos = [];
   await abrirObjetos(page, t, pasos);
   await tocar(page, t, '[data-prueba="ficha-caja"]', pasos, 'ficha Caja suelta');
@@ -142,7 +152,7 @@ async function cajaEnPrueba(ctx, t) {
 /** 2) y 3) Importar un escenario con cinta + caja, ver que la cinta arrastra; guardar (recargar) y exportar. */
 async function cintaGuardarExportar(ctx, t) {
   console.log('Cinta, importar, guardar y exportar');
-  let page = await abrir(ctx, '?f12&ejemplo=chasis-esculpido', `${t.id} cinta`);
+  let page = await abrir(ctx, '?ejemplo=chasis-esculpido', `${t.id} cinta`);
   await abrirObjetos(page, t, []);
   await visible(page, '[data-prueba="esc-nombre"]').click();
   await page.waitForSelector('.bl-hoja[data-herr="escenarios"][data-state]:not([data-state="carga"])', { timeout: 5000 }).catch(() => {});
@@ -181,7 +191,7 @@ async function cintaGuardarExportar(ctx, t) {
   await foto(page, t, 'cinta-arrastra');
   await page.close();
 
-  page = await abrir(ctx, '?f12&ejemplo=chasis-esculpido', `${t.id} recargar`);
+  page = await abrir(ctx, '?ejemplo=chasis-esculpido', `${t.id} recargar`);
   await page.evaluate(() => window.__blockyF12.modo().listo);
   const tras = await f12(page, () => window.__blockyF12.elementos());
   afirmar(tras.length === 2, `tras recargar, el último escenario del terreno se abre solo (${tras.length} objetos)`);
@@ -206,7 +216,7 @@ async function cintaGuardarExportar(ctx, t) {
 /** 4) Teclado en «Mundo · Objetos»: Tab elige, flechas mueven 0,5 m, Esc suelta y sale. */
 async function teclado(ctx, t) {
   console.log('Teclado en Mundo · Objetos');
-  const page = await abrir(ctx, '?f12', `${t.id} teclado`);
+  const page = await abrir(ctx, '', `${t.id} teclado`);
   await abrirObjetos(page, t, []);
   await visible(page, '[data-prueba="ficha-caja"]').click();
   await enSuelo(page, { tactil: false }, [1, 0, 2], [], 'suelo');
@@ -232,18 +242,22 @@ async function teclado(ctx, t) {
   await page.close();
 }
 
-/** 5) Sin `?f12`: todo como F11. */
+/** 5) Con `?f12=0`: todo como F11. */
 async function sinBandera(ctx, t) {
-  console.log('Sin ?f12');
-  const page = await abrir(ctx, '', `${t.id} sin f12`);
+  console.log('Con ?f12=0');
+  const page = await abrir(ctx, '?f12=0', `${t.id} f12=0`);
+  await abrirMasBarra(page, t, []);
   const texto = (await visible(page, '[data-prueba="boton-via"]').textContent()) ?? '';
   afirmar(texto.includes('Vía') && !texto.includes('Mundo'), `el botón dice «Vía» («${texto.trim()}»)`);
   afirmar((await page.locator('[data-pieza="cinta"], [data-prueba="pieza-cinta"]').count()) === 0, 'la Cinta no está en la paleta');
-  // BL-T12-ARREGLOS: la banda existe también sin ?f12 (escondida; solo dice A6 al probar con una Cinta de un plano), pero no se ve.
+  // BL-T12-ARREGLOS: la banda existe también con ?f12=0 (escondida; solo dice A6 al probar con una Cinta de un plano), pero no se ve.
   afirmar((await page.locator('.bl-aviso12:not([hidden])').count()) === 0 && (await page.evaluate(() => !('__blockyF12' in window))), 'sin banda a la vista ni modo Escenario');
   await page.close();
-  const con = await abrir(ctx, '?f12', `${t.id} con f12`);
-  afirmar((await con.locator('[data-prueba="pieza-cinta"]').count()) >= 1, 'con ?f12 la Cinta está en la paleta');
+  const con = await abrir(ctx, '', `${t.id} sin bandera`);
+  afirmar((await con.locator('[data-prueba="pieza-cinta"]').count()) >= 1, 'sin bandera en la dirección la Cinta está en la paleta');
+  await abrirMasBarra(con, t, []);
+  const texto2 = (await visible(con, '[data-prueba="boton-via"]').textContent()) ?? '';
+  afirmar(texto2.includes('Mundo'), `sin bandera el botón dice «Mundo» («${texto2.trim()}»)`);
   await con.close();
 }
 

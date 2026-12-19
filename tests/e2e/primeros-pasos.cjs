@@ -3,7 +3,7 @@
 //     con el teclado (Enter en el control resaltado, Tab, Esc); no vuelve sola al recargar; «Más» la reabre y Esc la salta. Luego se abren 3 ejemplos
 //     desde «Más · Ejemplos» con el teclado (carro, cohete guardando antes como plano, reloj), con la pregunta antes de reemplazar.
 //   · 1024 × 1366 con el dedo (`?guia=1`): la guía se completa con toques y se abren 3 ejemplos con toques (tren, brazo y el escenario con cinta,
-//     que recarga con `?f12` y abre «Mundo · Objetos»).
+//     que abre «Mundo · Objetos» sin recargar: F12 encendida por defecto).
 // Uso: npx vite build && node tests/e2e/primeros-pasos.cjs   (sirve dist/ con `vite preview`; capturas en tests/capturas/primeros-pasos/)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -282,14 +282,16 @@ async function tableta(nav) {
   e = await k.est();
   afirmar(e.grafo.nombre === 'Carro con brazo de ejemplo' && !!e.grafo.logica, `«Brazo» abre el brazo con su regla de Lógica (${e.grafo.piezas.length} piezas)`);
   await k.foto('ejemplo-brazo');
-  // El escenario con cinta: sin `?f12`, la tarjeta lo avisa y recarga con la bandera; abre el carro y «Mundo · Objetos» con caja, empujador y cinta.
+  // El escenario con cinta: con F12 encendida por defecto (BL-T12-BANDERA) se abre directo, sin recargar; abre el carro y «Mundo · Objetos» con caja,
+  // empujador y cinta.
+  await page.evaluate(() => { window.__sinRecarga = true; });
   await abrirEjemplo(page, k, true, 'escenario-cinta', 'abrir-sin-guardar');
-  await page.waitForFunction(() => location.search.includes('f12') && window.__blockyF12, null, { timeout: 60000 }).catch(() => {});
   await page.waitForFunction(() => window.__blockyF12 && window.__blockyF12.abierto(), null, { timeout: 20000 }).catch(() => {});
   await esperar(800);
   const f12 = await page.evaluate(() => (window.__blockyF12 ? { abierto: window.__blockyF12.abierto(), tipos: window.__blockyF12.elementos().map((x) => x.tipo) } : null));
   afirmar(!!f12 && f12.abierto && f12.tipos.length === 3, `«Escenario con cinta» abre «Mundo · Objetos» con ${f12 ? f12.tipos.join(', ') : 'nada'}`);
-  afirmar((await k.guia()) === null, 'con la guía ya vista, la recarga no la abre');
+  afirmar(await page.evaluate(() => window.__sinRecarga === true && !location.search.includes('f12')), 'se abrió sin recargar y sin `?f12` en la dirección');
+  afirmar((await k.guia()) === null, 'la guía ya vista no vuelve a abrirse');
   await k.foto('ejemplo-escenario');
   await ctx.close();
 }
