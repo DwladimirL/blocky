@@ -3,13 +3,13 @@
 //   2) se recuerda: al recargar, los atributos de <html> están puestos antes de que la interfaz exista y la hoja marca lo elegido;
 //   3) con toque (390 × 844, hasTouch): abrir, tocar «Claro», «Alto», «150 %», «Menos movimiento» y «Baja»; se aplica al instante;
 //   4) calidad: elegir despacha `bl:fijar-calidad` y la nota dice el escalón que contesta la escena (`bl:calidad-cambio`).
-// Uso: npx vite build && node tests/unit/vista/vista-navegador.cjs   (capturas en tests/capturas/vista/)
+// Uso: npx vite build && node tests/unit/vista/vista-navegador.cjs   (capturas en $CAPTURAS_VISTA o en la carpeta temporal, blocky-vista/)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
-const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'vista');
+const CAPTURAS = process.env.CAPTURAS_VISTA || path.join(require('node:os').tmpdir(), 'blocky-vista');
 const PUERTO = 4297;
 const BASE = `http://127.0.0.1:${PUERTO}/`;
 const fallas = [];
