@@ -1,7 +1,9 @@
 // Arranque · F9 (cierre de la tanda 3): el taller unificado. La selección única vive en el editor (`taller.sel`); la barra contextual y su placa la leen,
 // el gizmo se dibuja en la escena con el `EstadoGizmo` del editor y su gesto pasa por la entrada (`gizmo.ts`). Esc y «◀ Taller» son `subirNivel`.
 import { piezasDe } from '../contratos/seleccion';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { masaDePiezasKg } from '../ensambles/guardar';
+import { CapaSubelementos } from '../render/subelementos';
 import type { DatosBarra } from '../ui/barra-contextual';
 import type { Contexto } from './contexto';
 
@@ -50,6 +52,29 @@ export function registrarBarra(ctx: Contexto): void {
     firmaAncla = '';
   }
   ctx.pintarSeleccion = pintarSeleccion;
+
+  // F11 (BL-T11-SUBSEL, `Seleccion.md` v4): con Modelar abierto sobre una pieza con malla, sus aristas, sus vértices y lo elegido (vértice, arista o cara)
+  // se dibujan encima; durante el arrastre del gizmo, la malla como quedaría. `data-sub` y `data-n` en el lienzo.
+  const capaSub = new CapaSubelementos(escena.scene);
+  function pintarSubelementos(): void {
+    const enTaller = !ctx.prueba && !ctx.modoViaAbierto();
+    const s = taller.sel.seleccion;
+    const sub = taller.sel.subelemento;
+    const g: GrafoVehiculo = taller.gizmo.grafoPrevia ?? (modelo.vista as GrafoVehiculo);
+    const p = enTaller && taller.sel.eligeSubelementos && s.tipo !== 'nada' && 'pieza' in s ? g.piezas.find((x) => x.uid === s.pieza) : undefined;
+    capaSub.mostrar(p?.malla ? p : null, p ? sub : null);
+    // F11 (`TECLAS_F11`): con Modelar abierta sobre una malla, V/A/C eligen vértice, arista o cara en vez de su uso de siempre.
+    entrada.fijarModelarMalla(!!p?.malla);
+    const lienzo = escena.lienzo;
+    if (sub && p) {
+      lienzo.dataset.sub = sub.clase;
+      lienzo.dataset.n = String(sub.ids.length);
+    } else {
+      delete lienzo.dataset.sub;
+      delete lienzo.dataset.n;
+    }
+  }
+
   taller.sel.escuchar(pintarSeleccion);
   modelo.alCambiar(() => pintarSeleccion());
 
@@ -57,6 +82,7 @@ export function registrarBarra(ctx: Contexto): void {
   ctx.cuadroGizmo = () => {
     const enTaller = !ctx.prueba && !ctx.modoViaAbierto();
     escena.mostrarGizmo(enTaller ? taller.estadoGizmo() : null);
+    pintarSubelementos();
   };
   ctx.seguirGizmo = () => {
     if (ctx.prueba || ctx.modoViaAbierto() || taller.sel.seleccion.tipo === 'nada') return;

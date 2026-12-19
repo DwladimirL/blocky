@@ -14,9 +14,124 @@ import { angulosCorte, normalCorte } from '../../ui/panel-esculpir';
 import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from '../esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from '../esculpir';
 import type { VistaPrevia } from './tipos';
+import { DURACION_TOQUE_MS, MOVIMIENTO_TOQUE_PX, conConvexosDeMalla, programarFueraDelCuadro } from './tipos';
 import { TallerAjustar } from './ajustar';
+import type { AccionesEntrada } from '../../contratos/entrada';
+import type { IdArista } from '../../contratos/malla';
+import type { EstadoGizmo, IdAccionSeleccion, IdAsa, IdSubelemento } from '../../contratos/seleccion';
+import { bucleDeAristas } from '../../catalogo/malla/operaciones/poligonal';
+import { mallaEnVehiculo, subelementoBajo } from '../../render/subelementos';
+import type { ResultadoAccion } from '../seleccion';
 
 export abstract class TallerEsculpir extends TallerAjustar {
+  constructor(...args: ConstructorParameters<typeof TallerAjustar>) {
+    super(...args);
+    // F11 (BL-T11-SUBSEL): al soltar el gizmo de un subelemento, los convexos se calculan fuera del cuadro y el cambio queda como un solo paso de deshacer.
+    this.gizmo.ponerOpciones({ aplicarMalla: (g, piezas) => this.aplicarMallaAlSoltar(g, piezas) });
+  }
+
+  // ——— F11 (BL-T11-SUBSEL, D-101): elegir vértices, aristas y caras; convexos al soltar ———
+
+  /** Un toque que empezó sobre la pieza con malla (con Modelar abierto): si es corto, elige el subelemento que hay debajo. */
+  protected toqueSub: { pointerId: number; x: number; y: number; t: number; sumar: boolean; vuelta: boolean; raton: boolean } | null = null;
+  /** El cambio soltado cuyos convexos se calculan fuera del cuadro: el grafo aplicado (sin convexos) y cómo cancelar la espera. */
+  protected pendienteMalla: { aplicado: Readonly<GrafoVehiculo>; piezas: Uid[]; cancelar: () => void } | null = null;
+  /** Cuánto tardó el último cálculo de convexos al soltar, en ms (para las pruebas y el presupuesto de `PA-21`). */
+  ultimosConvexosMs: number | null = null;
+
+  /** ¿Hay un cambio de malla soltado que aún espera sus convexos? */
+  get esperandoConvexos(): boolean {
+    return this.pendienteMalla !== null;
+  }
+
+  /**
+   * Soltar un cambio de malla (D-101, pedido de BL-T11-MALLA): se aplica enseguida (un paso de deshacer, sin convexos) y, tras el próximo dibujo o cuando el
+   * navegador queda libre, `mallaConConvexos` los calcula (0,05–0,46 s con VHACD, `PA-21`) sin frenar el cuadro del arrastre. Si nada cambió entretanto,
+   * ese paso se reemplaza por el mismo con convexos (deshacer + aplicar): sigue siendo un solo paso de deshacer. Si algo cambió (deshacer, otra operación),
+   * no se toca: la física los pide al armar.
+   */
+  protected aplicarMallaAlSoltar(g: GrafoVehiculo, piezas: Uid[]): void {
+    this.completarMallaAhora();
+    this.modelo.aplicarCambio(g);
+    const aplicado = this.modelo.vista;
+    const cancelar = programarFueraDelCuadro(() => this.completarMallaAhora());
+    this.pendienteMalla = { aplicado, piezas, cancelar };
+  }
+
+  /** Calcula ya los convexos pendientes (antes de otro gesto). true si había algo pendiente. */
+  completarMallaAhora(): boolean {
+    const p = this.pendienteMalla;
+    if (!p) return false;
+    this.pendienteMalla = null;
+    p.cancelar();
+    // Otro cambio llegó antes (deshacer con el botón, otra operación): ya no es el mismo paso.
+    if (this.modelo.vista !== p.aplicado) return true;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const g0 = this.modelo.grafo;
+    const r = conConvexosDeMalla(g0, p.piezas);
+    this.ultimosConvexosMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+    for (const a of r.avisos) this.oyentes.alAviso(a);
+    if (r.grafo.piezas.every((x, i) => x === g0.piezas[i])) return true;
+    this.modelo.deshacer();
+    this.modelo.aplicarCambio(r.grafo);
+    return true;
+  }
+
+  /** ¿Elige el toque un subelemento? Con Modelar abierto sobre una pieza con malla, sin gizmo en uso ni asa bajo el puntero. */
+  protected tocaSubelemento(e: PointerEvent): boolean {
+    return this.activo && e.target === this.escena.lienzo && this.sel.eligeSubelementos && !this.gizmo.arrastrando && !this.arrastre && !this.escena.asaBajo(e.clientX, e.clientY);
+  }
+
+  /**
+   * Elige el vértice, la arista o la cara bajo (x, y) de la pieza elegida (la clase del segmento, o la más cercana). `sumar`: Mayús + clic o «Elegir más».
+   * `vuelta`: Alt + clic en una arista elige toda la vuelta (`bucleDeAristas`). true si había un subelemento ahí.
+   */
+  elegirSubelementoEn(x: number, y: number, op: { sumar?: boolean; vuelta?: boolean; radioPx?: number } = {}): boolean {
+    const s = this.sel.seleccion;
+    if (!this.sel.eligeSubelementos || (s.tipo !== 'pieza' && s.tipo !== 'punto')) return false;
+    const uid = s.pieza;
+    const p = (this.modelo.vista as GrafoVehiculo).piezas.find((x) => x.uid === uid);
+    const m = p && mallaEnVehiculo(p);
+    if (!p?.malla || !m) return false;
+    const b = subelementoBajo(m, (v) => this.escena.aPantalla(v), this.escena.rayoPantalla(x, y), x, y, this.sel.claseSubelemento, op.radioPx ?? 16, !!p.espejada);
+    if (!b) return false;
+    let ids: IdSubelemento[] = [b.id];
+    if (op.vuelta && b.clase === 'arista') ids = bucleDeAristas(p.malla, b.id as IdArista);
+    const r = this.sel.elegirSubelemento(uid, b.clase, ids, { sumar: !!op.sumar });
+    if (!r.ok) this.oyentes.alAviso(r.motivo);
+    return r.ok;
+  }
+
+  /** V, A y C (`TECLAS_F11`, de contexto: las pone `src/entrada/entrada.ts`) eligen la clase; lo pendiente se aplica antes de cualquier otra tecla. */
+  override procesar(a: AccionesEntrada, dt: number): void {
+    if (this.pendienteMalla && Object.values(a.pulsados).some(Boolean)) this.completarMallaAhora();
+    if (this.sel.eligeSubelementos || this.sel.subelemento) {
+      if (a.pulsados.subelementoVertice) this.sel.elegirClaseSubelemento('vertice');
+      if (a.pulsados.subelementoArista) this.sel.elegirClaseSubelemento('arista');
+      if (a.pulsados.subelementoCara) this.sel.elegirClaseSubelemento('cara');
+    }
+    super.procesar(a, dt);
+  }
+
+  /**
+   * Con Modelar abierto sobre una pieza con malla y sin subelemento elegido, el toque es de la malla (como con Conectar o Boceto): el gizmo de la pieza no se
+   * dibuja ni se agarra, así sus asas no tapan los vértices y las aristas. Con un subelemento, el gizmo es el suyo.
+   */
+  override estadoGizmo(): EstadoGizmo | null {
+    if (this.sel.eligeSubelementos && !this.sel.subelemento) return null;
+    return super.estadoGizmo();
+  }
+
+  override empezarArrastreGizmo(asa: IdAsa): boolean {
+    this.completarMallaAhora();
+    return super.empezarArrastreGizmo(asa);
+  }
+
+  override aplicarAccion(id: IdAccionSeleccion): ResultadoAccion {
+    this.completarMallaAhora();
+    return super.aplicarAccion(id);
+  }
+
   // ——— Esculpir (`esculpido-piezas`, D-29) ———
 
   protected esTelefono(): boolean {
@@ -180,6 +295,13 @@ export abstract class TallerEsculpir extends TallerAjustar {
   }
 
   protected alBajarControl(e: PointerEvent): void {
+    // F11: un toque nuevo aplica antes lo que esperaba sus convexos; con la malla en Modelar, el toque es para elegir (o, si se arrastra, para la cámara).
+    this.completarMallaAhora();
+    this.toqueSub = null;
+    if (this.tocaSubelemento(e)) {
+      this.toqueSub = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), sumar: e.shiftKey, vuelta: e.altKey, raton: e.pointerType === 'mouse' };
+      return;
+    }
     // BL-T10-CIERRE (tarea H, Wlady 1a): con Modelar abierto en «Forma», agarrar una esquina de la pieza elegida pasa a «Puntos» y la arrastra en el mismo
     // gesto (antes el toque soltaba la pieza y hacía falta tocar la pestaña «Puntos»: un paso más).
     if (this.activo && e.target === this.escena.lienzo && !this.arrastre && this.herramienta?.tipo === 'forma') {
@@ -271,6 +393,19 @@ export abstract class TallerEsculpir extends TallerAjustar {
   }
 
   protected alSubirControl(e: PointerEvent): void {
+    const t = this.toqueSub;
+    if (t && e.pointerId === t.pointerId) {
+      this.toqueSub = null;
+      const corto = Math.hypot(e.clientX - t.x, e.clientY - t.y) <= MOVIMIENTO_TOQUE_PX && performance.now() - t.t <= DURACION_TOQUE_MS;
+      if (corto && !this.gizmo.arrastrando && this.elegirSubelementoEn(e.clientX, e.clientY, { sumar: t.sumar, vuelta: t.vuelta, radioPx: t.raton ? 16 : 30 })) {
+        // El toque fue del subelemento: no llega al taller (no elige ni suelta la pieza).
+        e.stopPropagation();
+        e.preventDefault();
+        this.punteros.delete(e.pointerId);
+        this.abajo = null;
+      }
+      return;
+    }
     const a = this.arrastre;
     if (!a || e.pointerId !== a.pointerId) return;
     e.stopPropagation();

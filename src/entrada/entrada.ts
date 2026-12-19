@@ -4,7 +4,7 @@ import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEn
 import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
-import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
+import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_F11, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -148,6 +148,13 @@ const SOLO_CON_SELECCION = (b: BotonTallerF9) => b !== 'subirNivel' && b !== 'ro
  */
 const OBJETOS_MUNDO_F9 = new Set<BotonTallerF9>(['asaSiguiente', 'asaAnterior', 'rotarInverso', 'gizmoDerecha', 'gizmoIzquierda', 'gizmoArriba', 'gizmoAbajo']);
 
+/**
+ * F11 (BL-T11-SUBSEL, `TECLAS_F11`): con Modelar abierta sobre una pieza con malla, V, A y C eligen la clase de subelemento (vértice, arista, cara) en vez de
+ * su uso de siempre (V modo «Vía», A cámara, C sin uso en el taller). Fuera de ese contexto siguen igual; con Ctrl son copiar/pegar/elegir todo.
+ */
+const SUBELEMENTO_F11 = new Map<string, BotonEntrada>();
+for (const b of ['subelementoVertice', 'subelementoArista', 'subelementoCara'] as const) for (const t of TECLAS_F11[b]) SUBELEMENTO_F11.set(t, b);
+
 /** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
 export function claveDeTecla(codigo: string, mod: Modificadores): string {
   return `${mod.alt ? 'Alt+' : ''}${mod.shift ? 'Shift+' : ''}${codigo}`;
@@ -169,6 +176,8 @@ export class EstadoEntrada {
   private fuente: FuenteEntrada = 'ninguna';
   /** F9: hay algo elegido en el taller (lo avisa quien tiene la selección): las flechas y Tab pasan al gizmo. */
   private seleccion = false;
+  /** F11: Modelar está abierta sobre una pieza con malla (lo avisa quien tiene la selección): V/A/C eligen la clase de subelemento. */
+  private modelarMalla = false;
   /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
   alPulsarBoton: ((b: BotonEntrada, fuente: FuenteEntrada) => void) | null = (b, fuente) => {
     if (b === 'camaraSiguiente' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_SIGUIENTE, { detail: { fuente } }));
@@ -182,6 +191,17 @@ export class EstadoEntrada {
     if (si === this.seleccion) return;
     this.seleccion = si;
     for (const c of [...this.teclas.keys()]) if (c.startsWith('Arrow') || c === 'Tab') this.teclas.delete(c);
+  }
+
+  /** F11 (BL-T11-SUBSEL): Modelar abierta sobre una pieza con malla; V/A/C pasan a elegir vértice, arista o cara (`TECLAS_F11`). */
+  fijarModelarMalla(si: boolean): void {
+    if (si === this.modelarMalla) return;
+    this.modelarMalla = si;
+    for (const c of SUBELEMENTO_F11.keys()) this.teclas.delete(c);
+  }
+
+  get modelandoMalla(): boolean {
+    return this.modelarMalla;
   }
 
   get haySeleccion(): boolean {
@@ -244,6 +264,12 @@ export class EstadoEntrada {
         this.fuente = 'teclado';
         return true;
       }
+    }
+    // F11 (`TECLAS_F11`): V/A/C eligen la clase de subelemento con Modelar abierta sobre una malla (cuentan una vez; la tecla que sube no hace nada).
+    if (!mod.ctrl && !mod.alt && this.modelarMalla && this.perfil.modo === 'taller' && !this.modoVia && SUBELEMENTO_F11.has(codigo)) {
+      if (bajando && !repetida) this.botonesUnaVez.add(SUBELEMENTO_F11.get(codigo)!);
+      this.fuente = 'teclado';
+      return true;
     }
     // F10 (`TECLAS_F10.menuVacio`): Mayús + F10 abre el menú del vacío, como la tecla Menú.
     if (bajando && mod.shift && !mod.ctrl && codigo === 'F10' && this.perfil.modo === 'taller' && !this.modoVia) {
