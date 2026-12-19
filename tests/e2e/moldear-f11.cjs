@@ -169,6 +169,8 @@ async function tarea(nav, t) {
   // Fuera de la cuenta (criterio 17): un trazo de Empujar sobre la cara de arriba con el Pincel; soltar el dedo o el botón lo aplica en un paso de deshacer.
   const n = pasos.length;
   await sel('[data-prueba="hoja-pestana-pincel"]', 'pestaña Pincel');
+  // BL-VR-17 (D1): con el dedo o el ratón, el foco no salta a la escena.
+  afirmar(!(await page.evaluate(() => 'pincelTeclado' in document.body.dataset)), 'pestaña Pincel con dedo o ratón: el foco no salta a la escena');
   const antes = JSON.stringify((await est()).grafo.piezas[0]?.malla?.vertices);
   await arrastrar(await aP([-0.17, 0.5, 0.17]), await aP([-0.17, 0.5, -0.17]), 'trazo de Empujar por el marco de arriba');
   const trasTrazo = JSON.stringify((await est()).grafo.piezas[0]?.malla?.vertices);
@@ -177,6 +179,34 @@ async function tarea(nav, t) {
   console.log(`    pincel: «${lecturaPincel ?? ''}» ${errorPincel ? '· ' + errorPincel : ''}`);
   await foto('pincel');
   afirmar(trasTrazo !== antes, 'el trazo del pincel cambió la malla al soltar');
+  if (!t.tactil) {
+    // BL-VR-17 (D1, `Pinceles.md` PI7): con teclado, elegir el Pincel lleva el foco a la escena en un paso; Esc vuelve a la pestaña; Tab desde ella, a la escena.
+    const foco = () => page.evaluate(() => ({ id: document.activeElement?.id ?? '', prueba: document.activeElement?.dataset?.prueba ?? '', modo: 'pincelTeclado' in document.body.dataset, lectura: document.querySelector('[data-prueba="mod-pincel-teclado"]')?.textContent ?? '' }));
+    await sel('[data-prueba="hoja-pestana-malla"]', 'pestaña Malla');
+    await page.locator('[data-prueba="hoja-pestana-pincel"] >> visible=true').first().focus();
+    await page.keyboard.press('Enter');
+    await esperar(400);
+    let f = await foco();
+    afirmar(f.id === 'bl-lienzo' && f.modo && /^Pincel listo/.test(f.lectura), `Intro en la pestaña Pincel: foco en la escena con «Pincel listo…» (${f.id || f.prueba})`);
+    await foto('pincel-teclado');
+    const antesEsp = JSON.stringify((await est()).grafo.piezas[0]?.malla?.vertices);
+    await page.keyboard.press('Space');
+    await esperar(600);
+    f = await foco();
+    afirmar(f.id === 'bl-lienzo', 'Espacio pinta sin sacar el foco de la escena');
+    console.log(`    Espacio: la malla ${JSON.stringify((await est()).grafo.piezas[0]?.malla?.vertices) !== antesEsp ? 'cambió' : 'no cambió (cursor fuera de la pieza)'}`);
+    await page.keyboard.press('Escape');
+    await esperar(300);
+    f = await foco();
+    afirmar(f.prueba === 'hoja-pestana-pincel' && !f.modo, `Esc vuelve a la pestaña Pincel (${f.id || f.prueba})`);
+    await page.keyboard.press('Tab');
+    await esperar(300);
+    f = await foco();
+    afirmar(f.id === 'bl-lienzo' && f.modo, `Tab desde la pestaña llega a la escena en un paso (${f.id || f.prueba})`);
+    await page.keyboard.press('Escape');
+    await esperar(300);
+  }
+  afirmar(errores.length === 0, `sin errores de la página tras el Pincel${errores.length ? ': ' + errores[0] : ''}`);
   pasos.length = n;
   await ctx.close();
   return { pasos: pasos.length, lista: pasos };

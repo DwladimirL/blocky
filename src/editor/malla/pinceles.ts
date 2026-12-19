@@ -15,7 +15,6 @@ import {
   afinarMalla,
   avisoTrazoDeshecho,
   ayudaPincel,
-  carasBajoPincel,
   mallaEnTrazo,
   nuevaCopiaTrazo,
   ofreceAfinar,
@@ -24,7 +23,9 @@ import {
 } from '../../catalogo/malla/deformar/pinceles';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { AjustePincel, CopiaTrazo, GrillaEspacial, MallaPieza, OperacionSubdividir, VecindadMalla } from '../../contratos/malla';
-import { masaMallaKg, MM_POR_M } from '../../contratos/malla';
+import { masaMallaKg, MM_POR_M, triangulosDeMalla } from '../../contratos/malla';
+import { TOPE_TRIANGULOS_MALLA } from '../../catalogo/malla/nucleo/topes';
+import type { ResultadoOperacion, VerticeMm } from '../../contratos/malla';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { moldearPieza } from './index';
 import { subdividir } from '../../catalogo/malla/operaciones/poligonal';
@@ -277,7 +278,7 @@ export function afinarPieza(
     const r = moldearPieza(
       pieza,
       def(pieza.tipo),
-      (m) => afinarMalla(m, { radioMm: pedido.radioMm, ...(pedido.puntoMm ? { caras: carasBajoPincel(ayudaPincel(m), pedido.puntoMm, pedido.radioMm) } : {}) }, subdividir, opciones.topeTriangulos),
+      (m) => (pedido.puntoMm ? afinarBajoPincel(m, pedido.puntoMm, pedido.radioMm, subdividir, opciones.topeTriangulos) : afinarMalla(m, { radioMm: pedido.radioMm }, subdividir, opciones.topeTriangulos)),
       opciones,
     );
     if (!r.ok) return { ok: false, motivo: r.motivo };
@@ -285,4 +286,111 @@ export function afinarPieza(
     for (const a of r.avisos) if (!avisos.includes(a)) avisos.push(a);
   }
   return { ok: true, grafo: g, avisos, piezas: uids };
+}
+
+// — «Afinar» solo bajo el pincel (BL-VR-17, desvío D3 de `Pinceles.md` v1.1) —
+
+/** Pasadas gruesas como mucho: una cara de 1 000 mm baja a 31 mm en cinco. */
+const PASADAS_GRUESAS_MAX = 8;
+
+/** Distancia (mm) de un punto a un triángulo. Pura. */
+function distanciaATriangulo(p: Vec3, a: Vec3, b: Vec3, c: Vec3): number {
+  const sub = (u: Vec3, v: Vec3): Vec3 => [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
+  const dot = (u: Vec3, v: Vec3) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+  const ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+  const d1 = dot(ab, ap), d2 = dot(ac, ap);
+  const en = (q: Vec3) => Math.hypot(...sub(p, q));
+  if (d1 <= 0 && d2 <= 0) return en(a);
+  const bp = sub(p, b), d3 = dot(ab, bp), d4 = dot(ac, bp);
+  if (d3 >= 0 && d4 <= d3) return en(b);
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) { const t = d1 / (d1 - d3); return en([a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]); }
+  const cp = sub(p, c), d5 = dot(ab, cp), d6 = dot(ac, cp);
+  if (d6 >= 0 && d5 <= d6) return en(c);
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) { const t = d2 / (d2 - d6); return en([a[0] + ac[0] * t, a[1] + ac[1] * t, a[2] + ac[2] * t]); }
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const t = (d4 - d3) / (d4 - d3 + (d5 - d6));
+    return en([b[0] + (c[0] - b[0]) * t, b[1] + (c[1] - b[1]) * t, b[2] + (c[2] - b[2]) * t]);
+  }
+  const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
+  return en([a[0] + ab[0] * v + ac[0] * w, a[1] + ab[1] * v + ac[1] * w, a[2] + ab[2] * v + ac[2] * w]);
+}
+
+/**
+ * Las caras que toca el pincel: las que tienen algún punto (no solo un vértice) a menos del radio del toque. Así una cara grande de fábrica cuenta aunque
+ * ningún vértice caiga dentro (`carasBajoPincel` del catálogo solo mira vértices). Pura.
+ */
+export function carasTocadasPorPincel(malla: MallaPieza, puntoMm: Vec3, radioMm: number): number[] {
+  const pos = new Map<number, VerticeMm>(malla.vertices.map((v) => [v.id, v.p]));
+  const out: number[] = [];
+  for (const c of malla.caras) {
+    const ps = c.v.map((id) => pos.get(id) as Vec3);
+    for (let i = 1; i + 1 < ps.length; i++)
+      if (distanciaATriangulo(puntoMm, ps[0]!, ps[i]!, ps[i + 1]!) <= radioMm) {
+        out.push(c.id);
+        break;
+      }
+  }
+  return out;
+}
+
+/** Las caras dadas más su anillo de vecinas (las que comparten una arista con alguna). Pura. */
+export function conAnilloDeVecinas(malla: MallaPieza, caras: number[]): number[] {
+  const porArista = new Map<string, number[]>();
+  const clave = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+  for (const c of malla.caras) for (let i = 0; i < c.v.length; i++) {
+    const k = clave(c.v[i]!, c.v[(i + 1) % c.v.length]!);
+    const l = porArista.get(k);
+    if (l) l.push(c.id);
+    else porArista.set(k, [c.id]);
+  }
+  const elegidas = new Set(caras);
+  const out = new Set(caras);
+  for (const c of malla.caras) if (elegidas.has(c.id))
+    for (let i = 0; i < c.v.length; i++) for (const v of porArista.get(clave(c.v[i]!, c.v[(i + 1) % c.v.length]!)) ?? []) out.add(v);
+  return [...out].sort((a, b) => a - b);
+}
+
+/** La arista más larga (mm) de las caras dadas. Pura. */
+function aristaMasLarga(malla: MallaPieza, caras: number[]): number {
+  const pos = new Map<number, VerticeMm>(malla.vertices.map((v) => [v.id, v.p]));
+  const set = new Set(caras);
+  let max = 0;
+  for (const c of malla.caras) if (set.has(c.id))
+    for (let i = 0; i < c.v.length; i++) {
+      const a = pos.get(c.v[i]!)!, b = pos.get(c.v[(i + 1) % c.v.length]!)!;
+      max = Math.max(max, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+    }
+  return max;
+}
+
+/**
+ * «Afinar» solo bajo el pincel (D-100, BL-VR-17): mientras las caras que toca el pincel sean más grandes que el radio, las parte una vez (con su anillo de
+ * vecinas, para que el paso de grande a fino sea gradual; `subdividir` ya pone el punto medio en el borde de las que no se eligen, así que no hay grietas) y
+ * vuelve a mirar cuáles toca; al final, `afinarMalla` sobre las caras que toca, hasta un tercio del radio. Las caras lejos del pincel quedan como estaban.
+ * Si pasaría el tope de triángulos, no se aplica y lo dice con la cifra, como antes. Pura.
+ */
+export function afinarBajoPincel(
+  malla: MallaPieza,
+  puntoMm: Vec3,
+  radioMm: number,
+  subdividir: OperacionSubdividir | null,
+  topeTriangulos: number = TOPE_TRIANGULOS_MALLA,
+): ResultadoOperacion {
+  if (!subdividir || !(radioMm > 0)) return afinarMalla(malla, { radioMm }, subdividir, topeTriangulos);
+  let m = malla;
+  for (let k = 0; k < PASADAS_GRUESAS_MAX; k++) {
+    const tocadas = carasTocadasPorPincel(m, puntoMm, radioMm);
+    if (tocadas.length === 0 || aristaMasLarga(m, tocadas) <= radioMm) break;
+    const r = subdividir(structuredClone(m), { caras: conAnilloDeVecinas(m, tocadas) });
+    if (!r.ok) return r;
+    const t = triangulosDeMalla(r.malla);
+    if (t > topeTriangulos) return { ok: false, motivo: `Afinar pasaría el tope: ${t} triángulos de ${topeTriangulos}`, problema: 'tope', codigo: 'no-cabe' };
+    m = r.malla;
+  }
+  const tocadas = carasTocadasPorPincel(m, puntoMm, radioMm);
+  if (tocadas.length === 0) return afinarMalla(m, { radioMm }, subdividir, topeTriangulos);
+  return afinarMalla(m, { radioMm, caras: tocadas }, subdividir, topeTriangulos);
 }
