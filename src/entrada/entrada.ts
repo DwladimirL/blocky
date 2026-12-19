@@ -142,6 +142,11 @@ for (const [boton, teclas] of Object.entries(TECLAS_TALLER_F9) as [BotonTallerF9
 /** Los botones del gizmo que repiten con la repetición del teclado (mantener → → mueve un paso por repetición). */
 const REPITEN_F9 = new Set<BotonEntrada>(BOTONES_TALLER_F9.filter((b) => b.startsWith('gizmo')));
 const SOLO_CON_SELECCION = (b: BotonTallerF9) => b !== 'subirNivel' && b !== 'rotarInverso';
+/**
+ * F12 (BL-T12-CIERRE, pedido de BL-T12-MODO): en «Mundo · Objetos» (sobre la tabla de la vía) también valen Tab / Mayús + Tab (pasan de objeto, aun sin nada
+ * elegido), Mayús + R (gira −15°) y, con un objeto elegido, las flechas (lo mueven 0,5 m), como en el taller F9.
+ */
+const OBJETOS_MUNDO_F9 = new Set<BotonTallerF9>(['asaSiguiente', 'asaAnterior', 'rotarInverso', 'gizmoDerecha', 'gizmoIzquierda', 'gizmoArriba', 'gizmoAbajo']);
 
 /** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
 export function claveDeTecla(codigo: string, mod: Modificadores): string {
@@ -152,6 +157,8 @@ export class EstadoEntrada {
   perfil: PerfilEntrada = { modo: 'taller', vehiculo: 'tierra' };
   /** F8: el modo «Vía» está abierto (sobre el perfil del taller): las teclas salen de su tabla. */
   private modoVia = false;
+  /** F12: dentro del modo «Vía», la pestaña Objetos de «Mundo» está abierta (Tab y flechas del taller F9 para los objetos). */
+  private objetosMundo = false;
   private teclas = new Map<string, Mapeo>();
   private botonesTactiles = new Set<BotonEntrada>();
   /** Un botón táctil que bajó cuenta al menos un cuadro, aunque el dedo lo suelte antes de que se lea: un toque rápido no se pierde. */
@@ -188,6 +195,9 @@ export class EstadoEntrada {
     if (!b) return null;
     // Esc suelta un nivel en todos lados: el taller, el modo «Vía» y la prueba (vuelve al taller).
     if (b === 'subirNivel') return b;
+    if (this.perfil.modo === 'taller' && this.modoVia && this.objetosMundo && OBJETOS_MUNDO_F9.has(b)) {
+      return b.startsWith('gizmo') && !this.seleccion ? null : b;
+    }
     if (this.perfil.modo !== 'taller' || this.modoVia) return null;
     if (SOLO_CON_SELECCION(b) && !this.seleccion) return null;
     return b;
@@ -289,6 +299,13 @@ export class EstadoEntrada {
   /** F8: abre o cierra el modo «Vía» (sus teclas). Como todo cambio de modo, suelta lo que estaba apretado. */
   fijarModoVia(si: boolean): void {
     this.modoVia = si;
+    this.soltarTodo();
+  }
+
+  /** F12: abre o cierra la pestaña Objetos de «Mundo» (dentro del modo «Vía»). Suelta lo que estaba apretado. */
+  fijarObjetosMundo(si: boolean): void {
+    if (si === this.objetosMundo) return;
+    this.objetosMundo = si;
     this.soltarTodo();
   }
 

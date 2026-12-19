@@ -85,6 +85,10 @@ import { calcularTren, planTren } from './tren-motriz';
 import { Dinamometro, EjeMotorBanco } from './dinamometro';
 import { CombustionArmada, type PoseCuerpo } from './combustion';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
+import { aplicarContacto, contactoDeElemento, contactoDePieza } from './contacto';
+import { CintasFisica, crearCintaDeElemento, SeguidorNoArrastra, velocidadDeCinta, type EventoCinta } from './cinta';
+import { ObjetosMundo } from './objetos';
+import { friccionLona } from '../catalogo/cinta';
 
 let listo: Promise<void> | null = null;
 
@@ -480,6 +484,15 @@ export class SimulacionVehiculo {
   /** F8: los enganches entre creaciones, uniones propias de la prueba (no del grafo), con sus dos extremos. */
   private enganches: { e: EnganchePrueba; a: ExtremoFisico; b: ExtremoFisico }[] = [];
   private soltadosPaso: { id: string; fuerzaN: number; fuerzaMaxN: number }[] = [];
+  /**
+   * F12 (BL-T12-CIERRE, D-108): con `opciones.f12`, los objetos sueltos y cinemáticos del escenario (null sin la bandera), las cintas (elementos y piezas) y
+   * el seguidor del aviso «la cinta no arrastra». Sin la bandera, todo como en F11: ni contacto por material, ni cintas, ni objetos.
+   */
+  readonly objetos: ObjetosMundo | null = null;
+  readonly cintas: CintasFisica | null = null;
+  private readonly noArrastra: SeguidorNoArrastra | null = null;
+  /** Las cintas que son piezas del vehículo (se rearman al reaparecer). */
+  private cintasPieza: string[] = [];
 
   constructor(
     private readonly grafo: GrafoVehiculo,
@@ -489,7 +502,7 @@ export class SimulacionVehiculo {
      * BL-MEC (enmienda a D-47): `mecanismosEnVivo` simula los mecanismos armados a mano también fuera del banco (ajuste de rendimiento para computadoras potentes,
      * `src/rendimiento/ajustes.ts`). Sin él, fuera del banco quedan rígidos.
      */
-    private readonly opciones: { mecanismosEnVivo?: boolean; creacionDe?: ReadonlyMap<Uid, string> } = {},
+    private readonly opciones: { mecanismosEnVivo?: boolean; creacionDe?: ReadonlyMap<Uid, string>; f12?: boolean } = {},
   ) {
     this.creacionDe = escenario.convoy && escenario.via ? (opciones.creacionDe ?? new Map()) : new Map();
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
@@ -508,16 +521,31 @@ export class SimulacionVehiculo {
       const c = def(p.tipo)?.categoria;
       return c === 'motor' || c === 'motor-cilindros' || c === 'cilindro';
     });
+    const f12 = !!opciones.f12;
+    if (f12) {
+      this.cintas = new CintasFisica(this.mundo);
+      this.noArrastra = new SeguidorNoArrastra();
+    }
     for (const e of escenario.geometria) {
+      // F12 (BL-T12-CIERRE): los sueltos y cinemáticos los crea `ObjetosMundo` (aquí serían cajas fijas encima de cada uno); la cinta, su cuerpo con la lona.
+      if (e.tipo === 'suelto' || e.tipo === 'cinematico') continue;
+      if (e.tipo === 'cinta' && this.cintas) {
+        crearCintaDeElemento(this.mundo, this.cintas, e, GRUPO_MUNDO);
+        continue;
+      }
       const q = cuaternionDe(e.rotacion);
       const desc = RAPIER.ColliderDesc.cuboid(e.medidas[0] / 2, e.medidas[1] / 2, e.medidas[2] / 2)
         .setTranslation(...e.posicion)
         .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
         .setFriction(e.friccion)
         .setCollisionGroups(GRUPO_MUNDO);
+      // F12 (D-107): fricción y rebote del elemento con las reglas del contrato (promedio y mayor).
+      if (f12) aplicarContacto(desc, contactoDeElemento(e));
       this.mundo.createCollider(desc);
     }
     this.armarVehiculo();
+    // F12: los objetos después del suelo y del vehículo (buscan solapes con lo ya creado para subir lo que aparece dentro, BL-T12-OBJETOS).
+    if (f12) this.objetos = new ObjetosMundo(this.mundo, escenario.geometria, { limites: escenario.limites, grupoColision: GRUPO_MUNDO });
     const armados = motoresArmados(grafo, def);
     if (armados.length > 0) this.combustion = new CombustionArmada(grafo, def, armados, { activa: !!escenario.banco || !!opciones.mecanismosEnVivo });
   }
@@ -601,7 +629,11 @@ export class SimulacionVehiculo {
           masaGrupo += m;
           const creados = descConvexos.map((cd2) =>
             this.mundo.createCollider(
-              cd2.setDensity(1).setTranslation(...p.posicion).setRotation({ x: qp.x, y: qp.y, z: qp.z, w: qp.w }).setFriction(agarre).setRestitution(0).setCollisionGroups(GRUPO_VEHICULO),
+              this.contactoPieza(
+                cd2.setDensity(1).setTranslation(...p.posicion).setRotation({ x: qp.x, y: qp.y, z: qp.z, w: qp.w }).setFriction(agarre).setRestitution(0).setCollisionGroups(GRUPO_VEHICULO),
+                d,
+                p,
+              ),
               cuerpo,
             ),
           );
@@ -630,7 +662,14 @@ export class SimulacionVehiculo {
           .setFriction(agarre)
           .setRestitution(0)
           .setCollisionGroups(GRUPO_VEHICULO);
-        colliders.push(this.mundo.createCollider(cd, cuerpo));
+        const col = this.mundo.createCollider(this.contactoPieza(cd, d, p), cuerpo);
+        colliders.push(col);
+        // F12 (BL-T12-CINTA): una pieza cinta suma su lona después del contacto (deja su fricción en 0 con la regla Min).
+        if (this.cintas && d.cinta) {
+          const vel = velocidadDeCinta(p, d);
+          this.cintas.agregar(uid, col, vel.ok ? vel.velocidadMs : 0, friccionLona(d));
+          this.cintasPieza.push(uid);
+        }
       }
       this.masaTotal += masaGrupo;
       this.masaCreacion.set(creacion(grupo[0]!), (this.masaCreacion.get(creacion(grupo[0]!)) ?? 0) + masaGrupo);
@@ -1057,7 +1096,19 @@ export class SimulacionVehiculo {
     return this.acoples ? this.acoples.estadosEscapes() : [];
   }
 
+  /**
+   * Reiniciar la prueba (R): el vehículo vuelve a su aparición y, con F12, los objetos a su lugar de salida (con sus avisos de nuevo). Una reaparición por
+   * explosión o por salir del mapa (`reaparecerVehiculo`) no mueve los objetos.
+   */
   reaparecer(): void {
+    this.reaparecerVehiculo();
+    this.objetos?.reiniciar();
+    this.noArrastra?.reiniciar();
+  }
+
+  private reaparecerVehiculo(): void {
+    for (const uid of this.cintasPieza) this.cintas?.quitar(uid);
+    this.cintasPieza = [];
     for (const c of this.cuerpos) this.mundo.removeRigidBody(c.cuerpo);
     this.cuerpos = [];
     this.cuerpoDePieza.clear();
@@ -1484,7 +1535,12 @@ export class SimulacionVehiculo {
     if (this.acoples) this.acoples.aplicar(dt, cond.gravedadMs2);
     if (this.combustion) this.aplicarCombustion(dt, ordenesDe);
     const t0 = performance.now();
+    // F12: la lona empuja con los contactos del paso anterior y los cinemáticos van a donde deben estar al final de este paso (antes de `step`).
+    this.cintas?.antesDelPaso();
+    this.objetos?.antesDelPaso(PASO_FISICA_S);
     this.mundo.step();
+    this.objetos?.despuesDelPaso();
+    if (this.cintas && this.noArrastra) this.noArrastra.seguir(this.cintas.lecturas(), PASO_FISICA_S);
     const ms = performance.now() - t0;
     this.paso++;
 
@@ -1494,10 +1550,10 @@ export class SimulacionVehiculo {
     const rap = Math.hypot(nv.x, nv.y, nv.z);
     if (!Number.isFinite(rap) || rap > (this.cohete ? VELOCIDAD_EXPLOSION_COHETE_MS : VELOCIDAD_EXPLOSION_MS)) {
       avisos.push('reaparicion-explosion');
-      this.reaparecer();
+      this.reaparecerVehiculo();
     } else if (Math.hypot(np.x, np.z) > this.escenario.limites.radioM || np.y < this.escenario.limites.alturaMinM) {
       avisos.push('reaparicion-borde');
-      this.reaparecer();
+      this.reaparecerVehiculo();
     } else {
       this.colocarRuedas();
     }
@@ -2007,6 +2063,29 @@ export class SimulacionVehiculo {
       ...via,
       ...enganches,
     };
+  }
+
+  /**
+   * F12: los eventos nuevos de la cinta («no arrastra», A1) desde la última llamada, con el objeto que resbala si es un suelto (para la insignia «!»).
+   */
+  tomarEventosCinta(): EventoCinta[] {
+    if (!this.noArrastra) return [];
+    const evs = this.noArrastra.tomarEventos();
+    if (!this.objetos) return evs;
+    const porCollider = new Map<number, string>();
+    for (const p of this.objetos.poses()) {
+      const c = this.objetos.cuerpoDe(p.id);
+      if (c) for (let i = 0; i < c.numColliders(); i++) porCollider.set(c.collider(i).handle, p.id);
+    }
+    return evs.map((e) => {
+      const id = e.collider !== undefined ? porCollider.get(e.collider) : undefined;
+      return id ? { ...e, id } : e;
+    });
+  }
+
+  /** F12: la contacto por material de una pieza (solo con la bandera; sin ella, el agarre y rebote 0 de antes). */
+  private contactoPieza(cd: RAPIER.ColliderDesc, d: DefinicionPieza, p: PiezaColocada): RAPIER.ColliderDesc {
+    return this.opciones.f12 ? aplicarContacto(cd, contactoDePieza(d, p.material)) : cd;
   }
 
   liberar(): void {
