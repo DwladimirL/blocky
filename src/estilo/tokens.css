@@ -28,6 +28,8 @@
   --world-floor: #cdd2cf;
   --world-grid-minor: #b4bcb7;
   --world-grid-major: #8d9792;
+  /* F12 (BL-P10, `ObjetosMundo.md`): objeto suelto del mundo (caja, pelota, cilindro que se empuja). Color del mundo: el mismo en los dos temas. */
+  --objeto-suelto: #c0884a;
   --piece-structure: #d8cfc0;
   --piece-wheel: #3a4046;
   --piece-motor: #e06f2a;
