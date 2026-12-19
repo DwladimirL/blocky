@@ -23,6 +23,7 @@ import { esAsaOperacion } from '../../contratos/seleccion';
 import { bucleDeAristas } from '../../catalogo/malla/operaciones/poligonal';
 import { mallaEnVehiculo, subelementoBajo } from '../../render/subelementos';
 import type { ResultadoAccion } from '../seleccion';
+import { conMedida } from '../../historial/nombres';
 
 export abstract class TallerEsculpir extends TallerAjustar {
   constructor(...args: ConstructorParameters<typeof TallerAjustar>) {
@@ -73,8 +74,11 @@ export abstract class TallerEsculpir extends TallerAjustar {
     this.ultimosConvexosMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
     for (const a of r.avisos) this.oyentes.alAviso(a);
     if (r.grafo.piezas.every((x, i) => x === g0.piezas[i])) return true;
+    // BL-VR-18: el paso con convexos conserva el nombre del que reemplaza.
+    const nombre = this.modelo.historial.siguienteDeshacer;
     this.modelo.deshacer();
-    this.modelo.aplicarCambio(r.grafo);
+    if (nombre) this.modelo.aplicarConNombre(r.grafo, nombre);
+    else this.modelo.aplicarCambio(r.grafo);
     return true;
   }
 
@@ -463,7 +467,10 @@ export abstract class TallerEsculpir extends TallerAjustar {
       this.refrescarControles();
       return;
     }
-    this.aplicarEscultura(previa, `Mover el punto ${a.id}`, a.base);
+    const antes = pieza ? esculpidoActual(a.base, this.def, pieza.p.uid)?.puntos.find((x) => x.id === a.id)?.posicion : undefined;
+    const despues = previa.esculpido?.puntos.find((x) => x.id === a.id)?.posicion;
+    const dist = antes && despues ? Math.hypot(despues[0] - antes[0], despues[1] - antes[1], despues[2] - antes[2]) : null;
+    this.aplicarEscultura(previa, `Mover el punto ${a.id}`, a.base, dist !== null ? nombreMoverPunto(a.id, dist) : undefined);
   }
 
   protected alCancelarControl(e: PointerEvent): void {
@@ -507,7 +514,7 @@ export abstract class TallerEsculpir extends TallerAjustar {
   }
 
   /** Aplica un cambio de la forma esculpida como un solo paso de deshacer, y muestra lo que cambió (▲▼). */
-  protected aplicarEscultura(r: ResultadoEsculpir, titulo: string, antes: GrafoVehiculo = this.modelo.grafo): void {
+  protected aplicarEscultura(r: ResultadoEsculpir, titulo: string, antes: GrafoVehiculo = this.modelo.grafo, nombre?: string): void {
     const pieza = this.piezaParaEsculpir();
     this.cancelarPrevia();
     this.previaEsc = null;
@@ -519,7 +526,8 @@ export abstract class TallerEsculpir extends TallerAjustar {
     }
     if (pieza && !this.referencia) this.referencia = this.valoresDe(antes, pieza.p.uid);
     if (r.id && r.esculpido?.huecos.some((h) => h.id === r.id)) this.huecoSel = r.id;
-    this.modelo.aplicarCambio(r.grafo);
+    // BL-VR-18: el paso se llama como el gesto, con su medida cuando la tiene («Mover el punto P3 0,5 m», «Cortar con línea»).
+    this.modelo.aplicarConNombre(r.grafo, nombre ?? titulo);
     // BL-T9-CIERRE (BL-F9-VIVO 6): el punto nuevo se elige después de aplicar el cambio: antes, la selección lo validaba contra el grafo viejo (donde no
     // existe) y se quedaba en el punto de antes.
     if (r.id && r.esculpido?.puntos.some((p) => p.id === r.id)) this.puntoSel = r.id;
@@ -536,12 +544,12 @@ export abstract class TallerEsculpir extends TallerAjustar {
   }
 
   /** Un botón del panel: calcula, y si es válido aplica (cada pulsación es un paso de deshacer). */
-  protected gestoEscultura(titulo: string, hacer: (g: GrafoVehiculo, uid: Uid) => ResultadoEsculpir): void {
+  protected gestoEscultura(titulo: string, hacer: (g: GrafoVehiculo, uid: Uid) => ResultadoEsculpir, nombre?: string): void {
     const pieza = this.piezaParaEsculpir();
     if (!pieza || !this.estaEsculpiendo()) return;
     const g = this.modelo.grafo;
     this.referencia = this.valoresDe(g, pieza.p.uid);
-    this.aplicarEscultura(hacer(g, pieza.p.uid), titulo, g);
+    this.aplicarEscultura(hacer(g, pieza.p.uid), titulo, g, nombre);
   }
 
   protected empujarPunto(eje: 0 | 1 | 2, sentido: 1 | -1): void {
@@ -556,7 +564,7 @@ export abstract class TallerEsculpir extends TallerAjustar {
     const nuevo = (sentido > 0 ? Math.floor(k + 1e-9) + 1 : Math.ceil(k - 1e-9) - 1) * paso;
     const pos = [...pt.posicion] as Vec3;
     pos[eje] = Math.round(nuevo * 1e4) / 1e4;
-    this.gestoEscultura(`Mover el punto ${id}`, (g, uid) => moverPuntoEnConjunto(g, this.def, uid, id, pos, this.opEsc()));
+    this.gestoEscultura(`Mover el punto ${id}`, (g, uid) => moverPuntoEnConjunto(g, this.def, uid, id, pos, this.opEsc()), nombreMoverPunto(id, pos[eje]! - v));
   }
 
   /** BL-MOD: dónde toca la pieza elegida el rayo de la pantalla (marco local) y a qué distancia de la cámara (m). */
@@ -625,33 +633,42 @@ export abstract class TallerEsculpir extends TallerAjustar {
     const paso = 0.05 * sentido;
     if (h.tipo === 'corte') {
       // BL-MOD parte 3: el corte se corre por su normal (0,025 m) y se inclina o se gira de 15° en 15°.
-      if (campo === 'dist') return this.cambiarHuecoElegido({ posicion: h.posicion.map((x, i) => Math.round((x + 0.025 * sentido * h.normal[i]!) * 1e4) / 1e4) as Vec3 });
+      if (campo === 'dist') return this.cambiarHuecoElegido({ posicion: h.posicion.map((x, i) => Math.round((x + 0.025 * sentido * h.normal[i]!) * 1e4) / 1e4) as Vec3 }, conMedida('Correr el corte', 0.025 * sentido, 'm'));
       const { inclinacion, rumbo } = angulosCorte(h.normal);
       const pasoAng = (v: number) => (sentido > 0 ? Math.floor(v / 15 + 1e-6) + 1 : Math.ceil(v / 15 - 1e-6) - 1) * 15;
-      if (campo === 'incl') return this.cambiarHuecoElegido({ normal: normalCorte(Math.min(180, Math.max(0, pasoAng(inclinacion))), rumbo) });
-      if (campo === 'rumbo') return this.cambiarHuecoElegido({ normal: normalCorte(inclinacion, pasoAng(rumbo)) });
+      if (campo === 'incl') {
+        const incl = Math.min(180, Math.max(0, pasoAng(inclinacion)));
+        return this.cambiarHuecoElegido({ normal: normalCorte(incl, rumbo) }, conMedida('Inclinar el corte a', incl, '°').replace(/ °$/, '°'));
+      }
+      if (campo === 'rumbo') return this.cambiarHuecoElegido({ normal: normalCorte(inclinacion, pasoAng(rumbo)) }, conMedida('Girar el corte a', pasoAng(rumbo), '°').replace(/ °$/, '°'));
       return;
     }
     if (campo.startsWith('pos')) {
       const pos = [...h.posicion] as Vec3;
       pos[Number(campo[3])] = Math.round((pos[Number(campo[3])]! + paso) * 1e3) / 1e3;
-      return this.cambiarHuecoElegido({ posicion: pos });
+      return this.cambiarHuecoElegido({ posicion: pos }, conMedida(`Mover el hueco ${'XYZ'[Number(campo[3])]}`, paso, 'm'));
     }
     if (campo.startsWith('med') && h.tipo === 'caja') {
       const m = [...h.medidas] as Vec3;
       m[Number(campo[3])] = Math.round((m[Number(campo[3])]! + paso) * 1e3) / 1e3;
-      return this.cambiarHuecoElegido({ medidas: m });
+      return this.cambiarHuecoElegido({ medidas: m }, conMedida(`Hueco ${'XYZ'[Number(campo[3])]}`, m[Number(campo[3])]!, 'm'));
     }
     if (h.tipo === 'cilindro') {
-      if (campo === 'radio') return this.cambiarHuecoElegido({ radio: Math.round((h.radio + 0.01 * sentido) * 1e3) / 1e3 });
-      if (campo === 'largo') return this.cambiarHuecoElegido({ largo: Math.round((h.largo + paso) * 1e3) / 1e3 });
+      if (campo === 'radio') {
+        const radio = Math.round((h.radio + 0.01 * sentido) * 1e3) / 1e3;
+        return this.cambiarHuecoElegido({ radio }, conMedida('Radio del hueco', radio, 'm'));
+      }
+      if (campo === 'largo') {
+        const largo = Math.round((h.largo + paso) * 1e3) / 1e3;
+        return this.cambiarHuecoElegido({ largo }, conMedida('Largo del hueco', largo, 'm'));
+      }
     }
   }
 
-  protected cambiarHuecoElegido(c: Parameters<typeof cambiarHueco>[4]): void {
+  protected cambiarHuecoElegido(c: Parameters<typeof cambiarHueco>[4], nombre?: string): void {
     const id = this.huecoSel;
     if (!id) return;
-    this.gestoEscultura('Mover o medir el hueco', (g, uid) => cambiarHueco(g, this.def, uid, id, c, this.opEsc()));
+    this.gestoEscultura('Mover o medir el hueco', (g, uid) => cambiarHueco(g, this.def, uid, id, c, this.opEsc()), nombre);
   }
 
   protected quitarHuecoElegido(): void {
@@ -666,4 +683,9 @@ export abstract class TallerEsculpir extends TallerAjustar {
     this.huecoSel = null;
     this.gestoEscultura('Forma de fábrica', (g, uid) => restablecerEsculpido(g, this.def, uid));
   }
+}
+
+/** BL-VR-18: el nombre del paso al mover un punto de control con las flechas: «Mover el punto P3 0,5 m» (lo que se movió, con signo). Pura. */
+export function nombreMoverPunto(id: string, deltaM: number): string {
+  return conMedida(`Mover el punto ${id}`, Math.round(deltaM * 1000) / 1000, 'm');
 }

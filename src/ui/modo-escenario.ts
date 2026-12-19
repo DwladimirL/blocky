@@ -170,8 +170,8 @@ export function htmlPaletaObjetos(): string {
     <span class="bl-paleta__sep"></span>
     <button type="button" class="bl-herramienta bl-herramienta--hundida" data-ficha="quitar" data-prueba="objeto-quitar-herr" aria-pressed="false" title="Quitar: toca un objeto para quitarlo (Supr)"><span aria-hidden="true">✕</span>Quitar</button>
     <span class="bl-paleta__sep"></span>
-    <button type="button" class="bl-herramienta" data-esc="deshacer" data-prueba="esc-deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
-    <button type="button" class="bl-herramienta" data-esc="rehacer" data-prueba="esc-rehacer" title="Rehacer (Ctrl+Y)"><span aria-hidden="true">↷</span>Rehacer</button>`;
+    <button type="button" class="bl-herramienta" data-esc="deshacer" data-prueba="esc-deshacer" title="Deshacer (Ctrl+Z) · mantén pulsado para ver el historial" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↶</span>Deshacer</button>
+    <button type="button" class="bl-herramienta" data-esc="rehacer" data-prueba="esc-rehacer" title="Rehacer (Ctrl+Y o Ctrl+Mayús+Z) · mantén pulsado para ver el historial" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↷</span>Rehacer</button>`;
 }
 
 function filaAntesDespues(a: Cifra, d: Cifra): string {

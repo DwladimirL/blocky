@@ -127,8 +127,8 @@ export function htmlPaletaVia(): string {
     <button type="button" class="bl-herramienta bl-herramienta--hundida bl-herramienta--trazo" data-tramo="trazo" data-prueba="tramo-trazo" aria-pressed="false" title="Trazo: toca el suelo para sumar puntos y arrastra uno para moverlo (N suma un punto)"><span class="bl-via-icono" aria-hidden="true">∿</span>Trazo</button>
     <button type="button" class="bl-herramienta bl-herramienta--hundida" data-tramo="quitar" data-prueba="via-quitar" aria-pressed="false" title="Toca un tramo para quitarlo (Supr)"><span aria-hidden="true">✕</span>Quitar</button>
     <span class="bl-paleta__sep"></span>
-    <button type="button" class="bl-herramienta" data-via="deshacer" data-prueba="via-deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
-    <button type="button" class="bl-herramienta" data-via="rehacer" data-prueba="via-rehacer" title="Rehacer (Ctrl+Y)"><span aria-hidden="true">↷</span>Rehacer</button>`;
+    <button type="button" class="bl-herramienta" data-via="deshacer" data-prueba="via-deshacer" title="Deshacer (Ctrl+Z) · mantén pulsado para ver el historial" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↶</span>Deshacer</button>
+    <button type="button" class="bl-herramienta" data-via="rehacer" data-prueba="via-rehacer" title="Rehacer (Ctrl+Y o Ctrl+Mayús+Z) · mantén pulsado para ver el historial" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↷</span>Rehacer</button>`;
 }
 
 /** Verde si deja de pasar el límite, rojo si lo pasa ahora (radio bajo `RADIO_MIN_M`, pendiente sobre `PENDIENTE_MAX_PCT`); sin color en lo demás. */
