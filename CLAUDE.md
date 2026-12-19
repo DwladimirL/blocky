@@ -31,4 +31,5 @@ TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vites
 - `npm run build`: `tsc --noEmit` y `vite build`. Debe quedar sin errores.
 - `npm run capturas`: la rebanada de punta a punta en Chromium (Playwright ya instalado en la máquina), en 1280 × 800 y en 390 × 844 con toque; capturas en `tests/capturas/`. No corre en el CI.
 - CI (`.github/workflows/ci.yml`): instalar, `tsc --noEmit`, `vitest run`, `vite build` en cada PR y en `develop`.
+- `npm run humo` (tras `npx vite build`): prueba de humo en Chromium sobre `dist/` (arranca, coloca un bloque, prueba `?ejemplo=chasis-esculpido` 5 s y vuelve al taller, sin errores de consola). El CI la corre en su trabajo `humo`, aparte de `verificar`.
 - `npm run dev -- --host` abre el servidor a la red de casa para probar en tablet y teléfono.
