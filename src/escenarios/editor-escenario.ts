@@ -2,6 +2,8 @@
 // Pone, mueve, gira, duplica, quita y ajusta los elementos que arma el jugador (`suelto`, `cinematico`, `cinta`), cada cambio comprobado con
 // `elementoBienFormado`, con deshacer y rehacer por paso. No sabe de la escena ni del DOM: se prueba en Node. El modo (`src/editor/modo-escenario.ts`)
 // lo ata al puntero y a la entrada, y el almacén (`./almacen.ts`) guarda lo que queda.
+import { Historial, type OpcionesPaso } from '../historial/historial';
+import { registrarHistorial } from '../historial/registro';
 import type { Vec3 } from '../contratos/comunes';
 import type { Cifra } from '../contratos/stats';
 import { CELDA_M } from '../contratos/vehiculo';
@@ -172,14 +174,43 @@ export const letraPunto = (i: number) => String.fromCharCode(65 + i);
 /** Lo que el editor cuenta de sí en un momento (para la pista y el `data-state` de `ModoEscenario.md`). */
 export type EstadoEditorEscenario = 'vacio' | 'lleno' | 'colocando';
 
+/** Cuántos pasos guarda el deshacer del escenario (antes no tenía tope). */
+export const PASOS_DESHACER_ESCENARIO = 200;
+/** Dos movimientos de un arrastre separados por menos que esto (ms) son el mismo paso, aunque el modo no avise al soltar. */
+export const VENTANA_ARRASTRE_MS = 1500;
+
+const NOMBRE_FICHA_PASO: Record<FichaObjeto, string> = { caja: 'caja', pelota: 'pelota', cinta: 'cinta', empujador: 'empujador' };
+const NOMBRE_AJUSTE_PASO: Record<string, string> = {
+  forma: 'forma',
+  masaKg: 'masa',
+  ladoM: 'lado',
+  friccion: 'fricción',
+  rebote: 'rebote',
+  velocidadMs: 'velocidad',
+  sentido: 'sentido',
+  largoM: 'largo',
+  vaiven: 'vaivén',
+};
+
+/** El nombre corto de una ficha para el paso de colocarla («Colocar caja»). */
+export function nombreFicha(f: FichaObjeto | 'quitar'): string {
+  return NOMBRE_FICHA_PASO[f as FichaObjeto] ?? 'objeto';
+}
+
+/** El nombre del paso de un ajuste de la hoja «Ajustar» («Ajustar material», «Ajustar medidas»…). */
+export function nombreAjuste(a: AjusteElemento): string {
+  const k = Object.keys(a)[0];
+  return k ? `Ajustar ${NOMBRE_AJUSTE_PASO[k] ?? k}` : 'Ajustar objeto';
+}
+
 /**
  * El editor del escenario abierto. Cada cambio que queda en el escenario es un paso de deshacer y llama a `alCambiar` (el modo guarda un momento después).
  * Lo elegido y la herramienta no son pasos (como en el taller).
  */
 export class EditorEscenario {
   private _escenario: EscenarioArmadoGuardado;
-  private atras: ElementoMundo[][] = [];
-  private adelante: ElementoMundo[][] = [];
+  /** El historial común (BL-MJ-22): los elementos de cada paso, como la pila de antes, con su nombre («Colocar caja», «Mover objeto»). */
+  readonly historial: Historial<ElementoMundo[]>;
   private cuenta = 0;
   herramienta: HerramientaEscenario = null;
   /** Dónde apunta el puntero en el suelo (el fantasma de la ficha va ahí). */
@@ -197,6 +228,8 @@ export class EditorEscenario {
     private readonly nuevoId: (() => string) | null = null,
   ) {
     this._escenario = structuredClone(escenario);
+    this.historial = new Historial<ElementoMundo[]>(this._escenario.elementos, { documento: 'escenario', topePasos: PASOS_DESHACER_ESCENARIO });
+    registrarHistorial(this.historial, (k) => this.irA(k));
   }
 
   get escenario(): EscenarioArmadoGuardado {
@@ -210,8 +243,7 @@ export class EditorEscenario {
   /** Cambia el escenario abierto (abrir otro de «Mis escenarios», uno nuevo o uno importado): borra el historial y lo elegido. No llama a `alCambiar`. */
   reemplazar(e: EscenarioArmadoGuardado): void {
     this._escenario = structuredClone(e);
-    this.atras = [];
-    this.adelante = [];
+    this.historial.vaciar(this._escenario.elementos);
     this.elegido = null;
     this.puntoElegido = null;
     this.apuntado = null;
@@ -228,11 +260,11 @@ export class EditorEscenario {
   }
 
   get puedeDeshacer(): boolean {
-    return this.atras.length > 0;
+    return this.historial.puedeDeshacer;
   }
 
   get puedeRehacer(): boolean {
-    return this.adelante.length > 0;
+    return this.historial.puedeRehacer;
   }
 
   elemento(id: string | null): ElementoMundo | undefined {
@@ -252,23 +284,27 @@ export class EditorEscenario {
     return `${f}-${k}`;
   }
 
-  /** Un paso: guarda cómo estaba, aplica y avisa. */
-  private paso(nuevos: ElementoMundo[]): void {
-    this.atras.push(this._escenario.elementos);
-    this.adelante = [];
+  /** Un paso: aplica, lo guarda en el historial con su nombre y avisa. */
+  private paso(nuevos: ElementoMundo[], nombre: string, op?: OpcionesPaso): void {
     this._escenario = { ...this._escenario, elementos: nuevos };
+    this.historial.registrar(nuevos, nombre, op);
     this.alCambiar(this._escenario);
   }
 
   /** Comprueba cada elemento con `elementoBienFormado` y el tope; si alguno falla, devuelve el motivo y no cambia nada. */
-  private aplicar(nuevos: ElementoMundo[]): ResultadoEditor {
+  private aplicar(nuevos: ElementoMundo[], nombre: string, op?: OpcionesPaso): ResultadoEditor {
     if (nuevos.length > ELEMENTOS_ESCENARIO_MAX) return { ok: false, motivo: `el escenario ya tiene ${ELEMENTOS_ESCENARIO_MAX} objetos, el tope` };
     for (const e of nuevos) {
       const r = elementoBienFormado(e);
       if (!r.ok) return r;
     }
-    this.paso(nuevos);
+    this.paso(nuevos, nombre, op);
     return { ok: true };
+  }
+
+  /** Termina el arrastre en curso: el próximo arrastre del mismo objeto o punto es otro paso (lo llama el modo al soltar el dedo o el ratón). */
+  cerrarArrastre(): void {
+    this.historial.cerrarGrupo();
   }
 
   // — Herramienta y fantasma —
@@ -301,7 +337,7 @@ export class EditorEscenario {
     if (!e) return { ok: false, motivo: 'no hay nada elegido' };
     return this.cambiarElemento(e.id, (n) => {
       n.rotacion = [n.rotacion[0], norm360(n.rotacion[1] + signo * PASO_GIRO_OBJETO_GRADOS), n.rotacion[2]];
-    });
+    }, `Girar ${signo > 0 ? '' : '−'}${PASO_GIRO_OBJETO_GRADOS}°`);
   }
 
   /** Pone la ficha elegida en `p` (o donde apunta). Con ratón, el clic en el suelo coloca; con el dedo, «Colocar» de la hoja. */
@@ -310,7 +346,7 @@ export class EditorEscenario {
     if (!h || h === 'quitar') return { ok: false, motivo: 'elige un objeto de la paleta' };
     if (!p) return { ok: false, motivo: 'toca el suelo donde ponerlo' };
     const e = elementoDeFicha(h, this.idNuevo(h), p, this.giroFantasmaGrados);
-    const r = this.aplicar([...this.elementos, e]);
+    const r = this.aplicar([...this.elementos, e], `Colocar ${nombreFicha(h)}`);
     if (r.ok) {
       this.apuntado = p;
     }
@@ -341,18 +377,18 @@ export class EditorEscenario {
 
   // — Cambios sobre lo elegido —
 
-  private cambiarElemento(id: string, f: (e: ElementoMundo) => void): ResultadoEditor {
+  private cambiarElemento(id: string, f: (e: ElementoMundo) => void, nombre: string, op?: OpcionesPaso): ResultadoEditor {
     const i = this.elementos.findIndex((e) => e.id === id);
     if (i < 0) return { ok: false, motivo: 'ese objeto ya no está' };
     const n = structuredClone(this.elementos[i]!);
     f(n);
     const l = [...this.elementos];
     l[i] = n;
-    return this.aplicar(l);
+    return this.aplicar(l, nombre, op);
   }
 
   /** Mueve lo elegido `d` m (por defecto, de a 0,5 m por la grilla). Un empujador mueve también su recorrido. No baja del suelo. */
-  mover(d: Vec3, id: string | null = this.elegido): ResultadoEditor {
+  mover(d: Vec3, id: string | null = this.elegido, op?: OpcionesPaso): ResultadoEditor {
     if (!id) return { ok: false, motivo: 'no hay nada elegido' };
     return this.cambiarElemento(id, (n) => {
       const base = alturaApoyado(n);
@@ -360,20 +396,21 @@ export class EditorEscenario {
       const real: Vec3 = [d[0], dy, d[2]];
       n.posicion = [r2(n.posicion[0] + real[0]), r2(n.posicion[1] + real[1]), r2(n.posicion[2] + real[2])];
       if (n.recorrido) n.recorrido.puntos = n.recorrido.puntos.map((p) => [r2(p[0] + real[0]), r2(p[1] + real[1]), r2(p[2] + real[2])] as Vec3);
-    });
+    }, 'Mover objeto', op);
   }
 
   /** Lleva lo elegido a `p` del suelo (arrastre con el gizmo): a la grilla, apoyado. */
   moverA(p: Vec3, id: string | null = this.elegido): ResultadoEditor {
     const e = this.elemento(id);
     if (!e) return { ok: false, motivo: 'no hay nada elegido' };
-    return this.mover([enGrilla(p[0]) - e.posicion[0], 0, enGrilla(p[2]) - e.posicion[2]], e.id);
+    // Un arrastre es un paso (BL-MJ-22): los movimientos seguidos del mismo objeto se funden hasta `cerrarArrastre` o una pausa larga.
+    return this.mover([enGrilla(p[0]) - e.posicion[0], 0, enGrilla(p[2]) - e.posicion[2]], e.id, { grupo: `objeto:${e.id}`, ventanaMs: VENTANA_ARRASTRE_MS });
   }
 
   /** Quita lo elegido (o el id dado). */
   quitar(id: string | null = this.elegido): ResultadoEditor {
     if (!id || !this.elemento(id)) return { ok: false, motivo: 'no hay nada elegido' };
-    const r = this.aplicar(this.elementos.filter((e) => e.id !== id));
+    const r = this.aplicar(this.elementos.filter((e) => e.id !== id), 'Borrar objeto');
     if (r.ok && this.elegido === id) this.soltar();
     return r;
   }
@@ -387,7 +424,7 @@ export class EditorEscenario {
     const dx = -Math.max(1, Math.ceil((e.medidas[0] + 0.5) / CELDA_M) * CELDA_M);
     n.posicion = [r2(n.posicion[0] + dx), n.posicion[1], n.posicion[2]];
     if (n.recorrido) n.recorrido.puntos = n.recorrido.puntos.map((p) => [r2(p[0] + dx), p[1], p[2]] as Vec3);
-    const r = this.aplicar([...this.elementos, n]);
+    const r = this.aplicar([...this.elementos, n], 'Duplicar objeto');
     if (r.ok) this.elegir(n.id);
     return r;
   }
@@ -398,7 +435,8 @@ export class EditorEscenario {
     if (!e) return { ok: false, motivo: 'no hay nada elegido' };
     const n = ajustarElemento(e, a);
     if (JSON.stringify(n) === JSON.stringify(e)) return { ok: true };
-    return this.cambiarElemento(e.id, (x) => Object.assign(x, n));
+    // Una barra que se arrastra manda un ajuste por cuadro: los seguidos del mismo campo y objeto son un paso.
+    return this.cambiarElemento(e.id, (x) => Object.assign(x, n), nombreAjuste(a), { grupo: `ajuste:${e.id}:${Object.keys(a).join(',')}` });
   }
 
   // — Puntos del recorrido del empujador —
@@ -413,7 +451,7 @@ export class EditorEscenario {
     const a = ps[ps.length - 2]!;
     const largo = Math.hypot(u[0] - a[0], u[2] - a[2]) || 1;
     const nuevo: Vec3 = p ? [enGrilla(p[0]), u[1], enGrilla(p[2])] : [r2(u[0] + ((u[0] - a[0]) / largo) * 2), u[1], r2(u[2] + ((u[2] - a[2]) / largo) * 2)];
-    const r = this.cambiarElemento(e.id, (n) => n.recorrido!.puntos.push(nuevo));
+    const r = this.cambiarElemento(e.id, (n) => n.recorrido!.puntos.push(nuevo), 'Añadir punto');
     if (r.ok) this.puntoElegido = ps.length;
     return r;
   }
@@ -427,7 +465,7 @@ export class EditorEscenario {
     const r = this.cambiarElemento(e.id, (n) => {
       n.recorrido!.puntos.splice(i, 1);
       n.posicion = [...n.recorrido!.puntos[0]!];
-    });
+    }, 'Quitar punto');
     if (r.ok) this.puntoElegido = null;
     return r;
   }
@@ -440,7 +478,7 @@ export class EditorEscenario {
     const r = this.cambiarElemento(e.id, (n) => {
       n.recorrido!.puntos[i] = [enGrilla(p[0]), y, enGrilla(p[2])];
       if (i === 0) n.posicion = [...n.recorrido!.puntos[0]!];
-    });
+    }, `Mover punto ${letraPunto(i)}`, { grupo: `punto:${e.id}:${i}`, ventanaMs: VENTANA_ARRASTRE_MS });
     if (r.ok) this.puntoElegido = i;
     return r;
   }
@@ -453,20 +491,21 @@ export class EditorEscenario {
   // — Deshacer —
 
   deshacer(): boolean {
-    const prev = this.atras.pop();
-    if (!prev) return false;
-    this.adelante.push(this._escenario.elementos);
-    this._escenario = { ...this._escenario, elementos: prev };
-    if (!this.elemento(this.elegido)) this.soltar();
-    this.alCambiar(this._escenario);
-    return true;
+    return this.ponerElementos(this.historial.deshacer());
   }
 
   rehacer(): boolean {
-    const sig = this.adelante.pop();
-    if (!sig) return false;
-    this.atras.push(this._escenario.elementos);
-    this._escenario = { ...this._escenario, elementos: sig };
+    return this.ponerElementos(this.historial.rehacer());
+  }
+
+  /** BL-MJ-22: vuelve al paso `k` del historial (0 = como estaba al abrir). Devuelve si cambió algo. */
+  irA(k: number): boolean {
+    return this.ponerElementos(this.historial.irA(k));
+  }
+
+  private ponerElementos(l: ElementoMundo[] | null): boolean {
+    if (!l) return false;
+    this._escenario = { ...this._escenario, elementos: l };
     if (!this.elemento(this.elegido)) this.soltar();
     this.alCambiar(this._escenario);
     return true;
