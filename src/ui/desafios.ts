@@ -117,6 +117,14 @@ export interface AccionesFranja {
 }
 
 /** La franja del reto activo (arriba, en el taller y en la prueba): su nombre, qué pide y «Dejar el reto». No tapa el resto (no es modal). */
+export const TEXTO_FRANJA_CARGANDO = 'Cargando la física…';
+
+/** Lo que dice la franja bajo el nombre del reto: lo que pide; en el taller, cómo intentarlo, o que la física carga (BL-VR-22). Pura. */
+export function ayudaFranja(pide: string, enPrueba: boolean, cargando = false): string {
+  if (enPrueba) return pide;
+  return cargando ? `${pide} ${TEXTO_FRANJA_CARGANDO}` : `${pide} Pulsa «Probar ▶» para intentarlo.`;
+}
+
 export class FranjaDesafio {
   readonly caja: HTMLElement;
 
@@ -133,12 +141,13 @@ export class FranjaDesafio {
     });
   }
 
-  mostrar(d: Desafio | null, enPrueba: boolean): void {
+  /** `cargando` (BL-VR-22): «Probar ▶» ya se pidió y la física aún carga; la franja lo dice en vez de pedir que se pulse. */
+  mostrar(d: Desafio | null, enPrueba: boolean, cargando = false): void {
     this.caja.hidden = !d;
     // En la prueba va abajo al centro: arriba están el HUD y sus avisos (entre el joystick y el freno queda libre).
     this.caja.classList.toggle('bl-desafio-franja--prueba', enPrueba);
     if (!d) return;
-    const ayuda = enPrueba ? d.pide : `${d.pide} Pulsa «Probar ▶» para intentarlo.`;
+    const ayuda = ayudaFranja(d.pide, enPrueba, cargando);
     this.caja.innerHTML = `<span class="bl-desafio-franja__nombre">Desafío: ${esc(d.nombre)}</span><span class="bl-desafio-franja__pide">${esc(ayuda)}</span>
       <button type="button" class="bl-boton" data-ds="dejar" data-prueba="dejar-desafio">Dejar el reto</button>`;
   }

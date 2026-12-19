@@ -245,6 +245,8 @@ function registrarCargaFisica(ctx: Contexto): void {
         if (esta.cancelada || espera !== esta) return;
         espera = null;
         placa.mostrar(null);
+        // El foco estaba en «Volver al taller» (BL-VR-22): vuelve a la escena, como al cancelar.
+        ctx.lienzo.focus({ preventScroll: true });
         if (!ctx.prueba) ctx.entrarPrueba();
       },
       () => {

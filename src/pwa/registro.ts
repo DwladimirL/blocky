@@ -9,6 +9,7 @@
 import { registerSW } from 'virtual:pwa-register';
 import { primeraCargaFisicaTerminada } from '../fisica/cargar';
 import { mostrarAvisoVersion } from './aviso-version';
+import { guardarFuentes } from './fuentes';
 import './aviso-version.css';
 
 /** Lo más que el registro espera a la precarga de la física, en ms (a 1,6 Mbps el trozo baja en unos 9 s, sin medir). */
@@ -24,6 +25,8 @@ function registrar(): void {
     },
     onRegisteredSW(_url, registro) {
       if (!registro) return;
+      // BL-VR-22: con el service worker al mando (desde la segunda visita), guarda todas las variantes latinas de las fuentes, no solo las que se vieron.
+      if (navigator.onLine) void guardarFuentes();
       setInterval(() => {
         if (navigator.onLine) void registro.update();
       }, REVISAR_CADA_MS);
