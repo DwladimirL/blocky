@@ -139,6 +139,8 @@ async function principal(navegador, ancho, alto, conDedo) {
   const rojas = (diag?.marcadas ?? []).filter((m) => m.nivel === 'rojo' && /Lo rojo es una unión rota/.test(m.motivo));
   afirmar(rojas.length > 0, `el diagnóstico marca en rojo lo suelto (${rojas.map((m) => m.uid).join(', ')}): «${rojas[0]?.motivo ?? ''}»`);
   afirmar(diag?.pista === 'Lo rojo es una unión rota: no une en la próxima prueba', 'y trae la pista');
+  // BL-VR-20: el taller pasa el golpe de la prueba al diagnóstico: «golpe X N > Y N», no solo «aguanta Y N».
+  afirmar(rojas.some((m) => /golpe [\d\s\u00a0\u202f.,]+ N > [\d\s\u00a0\u202f.,]+ N/.test(m.motivo)), `el motivo dice el golpe contra lo que aguanta: «${rojas[0]?.motivo ?? ''}»`);
   // 3 · contorno e insignias
   const sueltas = await page.evaluate(() => window.__blocky.escena.sueltasDibujadas);
   afirmar(sueltas > 0, `contorno discontinuo en ${sueltas} pieza(s) suelta(s)`);
