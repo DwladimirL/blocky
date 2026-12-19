@@ -1,12 +1,12 @@
 // Cierre F2 (D-27): `main.ts` pone el perfil `cohete` con un propulsor y conecta el HUD de vuelo; los scripts de los e2e del cohete están en package.json.
-import { readFileSync } from 'node:fs';
+import { fuenteDe } from '../partir/fuente';
 import { describe, expect, it } from 'vitest';
 import { tipoVehiculoDe } from '../../../src/manejo/ordenes';
 import paquete from '../../../package.json';
 import { carroDeFilas } from '../carro/ayudas';
 import { cohete, def } from '../cohete/ayudas';
 
-const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
+const main = fuenteDe('src/main.ts');
 
 describe('perfil de entrada y HUD de vuelo', () => {
   it('un vehículo con propulsor es «cohete» y uno sin él es «tierra»', () => {
