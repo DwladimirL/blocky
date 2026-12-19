@@ -83,6 +83,7 @@ import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, IdAsa } from '../contratos/s
 import { asaEnPunto, CapaGizmo, disponerGizmo, ejesDeCamara, radioGizmoPx, radiosDeTokens, type DibujoGizmo, type Marco } from './gizmo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
 import { geometriaDeMalla } from './caja-control';
+import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
 export const FRACCION_ENCUADRE_BANCO = 0.55;
@@ -1805,26 +1806,17 @@ export class Escena {
     this.tiempoCuadroMs = performance.now() - t0;
   }
 
-  /** Miniatura del taller como data URL, para la lista de planos. */
-  miniatura(ancho = 192, alto = 120): string | null {
+  /**
+   * La foto del plano como data URL (BL-MJ-13, `captura.ts`): el vehículo entero desde tres cuartos fijos (adelante a la izquierda, 30° arriba),
+   * con 10 % de margen, sobre el token de superficie, sin gizmo, fantasma, marcadores, grilla ni mundo. 192 × 120 px CSS dibujados al doble.
+   * Fuera de pantalla: no mueve la cámara del taller, no borra el fantasma ni cambia el escalón de calidad. null si no se pudo dibujar.
+   */
+  miniatura(anchoPx = ANCHO_MINIATURA_PX, altoPx = ALTO_MINIATURA_PX): string | null {
     try {
-      this.vaciar(this.fantasma);
-      this.vaciar(this.fantasmaGemela);
-      this.vaciar(this.apoyo);
-      this.vaciar(this.marcadores);
-      this.vaciar(this.controles);
-      this.renderer.render(this.scene, this.camaraTaller);
-      const c = document.createElement('canvas');
-      c.width = ancho;
-      c.height = alto;
-      const ctx = c.getContext('2d');
-      if (!ctx) return null;
-      const src = this.renderer.domElement;
-      const escala = Math.max(ancho / src.width, alto / src.height);
-      const w = src.width * escala;
-      const h = src.height * escala;
-      ctx.drawImage(src, (ancho - w) / 2, (alto - h) / 2, w, h);
-      return c.toDataURL('image/png');
+      const caja = this.ultimoGrafo ? cajaVehiculo(this.ultimoGrafo.grafo, this.ultimoGrafo.def) : new Box3();
+      const fondo = new Color(token('--surface', '#f3f5f6'));
+      const foto = capturarPixeles(this.renderer, this.scene, caja, { mostrar: [this.grupoTaller, this.cables], fondo, anchoPx, altoPx });
+      return foto ? pixelesADataUrl(foto) : null;
     } catch {
       return null;
     }

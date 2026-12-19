@@ -153,3 +153,9 @@ body[data-clase="CV"][data-capa-detalle] [data-modo="manejo"] .bl-joystick, body
 @media (prefers-reduced-motion: reduce) {
   .bl-capas__interruptor::after { transition: none; }
 }
+
+/* ——— BL-MJ-10: en la clase amplia (A) el botón «Capas» lleva su nombre bajo el ícono, como «Encuadrar»; en las demás lo dice la ayuda. ——— */
+.bl-capas__nombre-boton { display: none; }
+body[data-clase="A"] .bl-capas { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: auto; padding: 0 var(--space-1); }
+body[data-clase="A"] .bl-capas svg { width: 18px; height: 18px; }
+body[data-clase="A"] .bl-capas__nombre-boton { display: block; font-size: 11px; line-height: 12px; font-weight: 600; }
