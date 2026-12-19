@@ -134,6 +134,51 @@ export interface PiezaColocada {
    * una operación de F11, con aviso. Ausente = la forma de siempre; mal armada, se descarta al leer el plano (`mallasDescartadas`) y la pieza se abre sin ella.
    */
   malla?: MallaPieza;
+  /**
+   * F12 (D-106, campo añadido, opcional): solo piezas con `DefinicionPieza.cinta`: la velocidad elegida de la cinta (`ConfiguracionCinta`). Ausente: la `porDefectoMs`
+   * de su definición. Mal armada, se descarta al leer el plano (`descartarCintasMalArmadas`, `cintasDescartadas`) y la pieza se abre con la de su definición.
+   * Sin la bandera `?f12` (D-108), un plano con cinta carga igual y la cinta queda quieta.
+   */
+  cinta?: ConfiguracionCinta;
+}
+
+/** F12 (D-106): la velocidad de la superficie de una cinta colocada, en m/s, a lo largo del +Z local de la pieza; negativa corre al revés. */
+export interface ConfiguracionCinta {
+  velocidadMs: number;
+}
+
+/**
+ * ¿Está bien armada la `cinta` de una pieza? Un objeto con `velocidadMs` numérica y, si se da el rango de su definición (`CintaPieza.velocidadMs`), dentro de él.
+ * Pura.
+ */
+export function cintaBienFormada(x: unknown, rango?: [number, number]): x is ConfiguracionCinta {
+  if (!x || typeof x !== 'object') return false;
+  const v = (x as { velocidadMs?: unknown }).velocidadMs;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return false;
+  return !rango || (v >= rango[0] && v <= rango[1]);
+}
+
+/**
+ * Quita la `cinta` mal armada de las piezas de un vehículo ya leído (F12, D-106) y lista sus uids en `cintasDescartadas`; el resto del resultado no cambia, y lo de
+ * F11 (`malla`, `mallasDescartadas`) tampoco. `rangoDe(tipo)` da el rango de velocidad de la definición (o undefined: solo se comprueba que sea un número).
+ * Una pieza cuya definición no es una cinta pierde su `cinta` igual (no la usaría nadie). Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
+ */
+export function descartarCintasMalArmadas(
+  r: ResultadoLectura,
+  esCinta: (tipo: string) => boolean,
+  rangoDe?: (tipo: string) => [number, number] | undefined,
+): ResultadoLectura {
+  if (!r.ok) return r;
+  const cintasDescartadas: Uid[] = [];
+  const piezas = r.grafo.piezas.map((p) => {
+    if (p.cinta === undefined) return p;
+    if (esCinta(p.tipo) && cintaBienFormada(p.cinta, rangoDe?.(p.tipo))) return p;
+    cintasDescartadas.push(p.uid);
+    const { cinta: _quitada, ...resto } = p;
+    return resto;
+  });
+  if (!cintasDescartadas.length) return r;
+  return { ...r, grafo: { ...r.grafo, piezas }, cintasDescartadas };
 }
 
 /** F10 (D-90): el id de punto de un extremo de unión que no es un punto del catálogo sino un punto libre de la superficie, en `Union.ancla`. */
@@ -306,6 +351,8 @@ export type ResultadoLectura =
       camposDescartados?: Uid[];
       /** F11 (D-95): piezas cuya `malla` venía mal armada (`mallaBienFormada`): se abren sin malla, con su forma de catálogo o esculpida. */
       mallasDescartadas?: Uid[];
+      /** F12 (D-106): piezas cuya `cinta` venía mal armada (`cintaBienFormada`) o que no son una cinta: se abren con la velocidad de su definición. */
+      cintasDescartadas?: Uid[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**
