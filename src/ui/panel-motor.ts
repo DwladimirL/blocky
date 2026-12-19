@@ -29,7 +29,7 @@ export interface EstadoPanelMotor {
   /** La pieza elegida; null si todavía no se tocó ninguna. */
   pieza: null | {
     nombre: string;
-    tipo: 'motor' | 'material' | 'actuador' | 'rueda' | 'cilindro' | 'escape' | 'ninguno';
+    tipo: 'motor' | 'material' | 'actuador' | 'rueda' | 'cilindro' | 'escape' | 'cinta' | 'ninguno';
     /** El nombre de la pieza en el vehículo (F5, `PanelActuador.md` v2): el título del panel. Ausente: el título es el de siempre («Mecanismo · Bisagra con motor»). */
     nombreDePieza?: { uid: string; actual: string; propio: boolean; sub: string };
     /** Para `ninguno`: por qué esta pieza no tiene nada que ajustar. */
@@ -548,7 +548,7 @@ export class PanelMotor {
 
     const np = p?.nombreDePieza;
     this.caja.classList.toggle('bl-actuador', p?.tipo === 'actuador');
-    campo('titulo').textContent = np ? np.actual : !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : p.tipo === 'actuador' ? `Mecanismo · ${p.nombre}` : p.tipo === 'rueda' ? `Rueda · ${p.nombre}` : p.tipo === 'cilindro' ? `Cilindro · ${p.nombre}` : p.tipo === 'escape' ? `Escape · ${p.nombre}` : `Ajustar · ${p.nombre}`;
+    campo('titulo').textContent = np ? np.actual : !p ? 'Ajustar' : p.tipo === 'motor' ? `Motor · ${p.nombre}` : p.tipo === 'material' ? `Material · ${p.nombre}` : p.tipo === 'actuador' ? `Mecanismo · ${p.nombre}` : p.tipo === 'rueda' ? `Rueda · ${p.nombre}` : p.tipo === 'cilindro' ? `Cilindro · ${p.nombre}` : p.tipo === 'escape' ? `Escape · ${p.nombre}` : p.tipo === 'cinta' ? `Ajustar · Cinta` : `Ajustar · ${p.nombre}`;
     const sub = campo('subtitulo');
     sub.textContent = np ? `${np.sub}${np.propio ? '' : ' · nombre por defecto'}` : '';
     sub.hidden = !np;

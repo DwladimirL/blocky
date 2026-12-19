@@ -1,13 +1,14 @@
 // BL-MOD parte 1 de punta a punta en Chromium (Playwright): dos bloques apilados; en el de abajo, «Sumar punto» y tocar una cara suma un punto
 // libre ahí; se saca hacia afuera (la masa sube); con «Vecinas quietas» se sube una esquina de arriba y el bloque de arriba no se mueve.
-// Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: corte plano y cortar con línea en la vista de frente. Parte 4: colocar libre con paso de 0,1 m.
+// Parte 2: se sueldan y la esquina que comparten se esculpe en los dos a la vez. Parte 3: un hueco que atraviesa (Malla · Hueco, F11; antes corte plano y cortar con línea). Parte 4: colocar libre con paso de 0,1 m.
 // Parte 8: boceto en la vista de arriba y extruir. Parte 7: rueda chica (0,1 m) con llanta 55 % en «Ajustar». Parte 6: giro de 5°, escala ×½ y ×2, arrastre en la vista de frente. Parte 5: «Mover» elige todo, lo mueve, lo gira y lo duplica como una sola pieza.
 // En laptop (1280 × 800, ratón) y en teléfono (390 × 844, toque emulado). Capturas en tests/capturas/modelado/. Uso: node tests/e2e/modelado.cjs
 const { chromium } = require('playwright');
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { abrirHoja, abrirMas, cerrarHoja, elegirTodo } = require('./f9-hojas.cjs');
+const hojasF9 = require('./f9-hojas.cjs');
+const { abrirMas, cerrarHoja, elegirTodo } = hojasF9;
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'modelado');
@@ -36,6 +37,42 @@ async function servir() {
     await esperar(200);
   }
   throw new Error('vite preview no arrancó');
+}
+
+/**
+ * BL-MJ-16: en el teléfono vertical (clase CV) la paleta se esconde mientras hay algo elegido (barra-contextual.css), y desde
+ * BL-T11-DEUDA (ES3) la pieza recién colocada queda elegida. Antes de tocar un botón de la paleta se suelta lo elegido como lo haría el
+ * jugador: con la placa «✕» (ctx-soltar) cuando se ve. Devuelve true si ya no hace falta tocar el botón. Con la hoja «Colocar pieza» abierta en CV la placa no se ve y no hay otro control
+ * táctil para soltar (defecto anotado en la entrega de BL-MJ-16): ahí se usa Esc para que el resto del recorrido siga comprobando lo suyo.
+ */
+let avisoSinSoltar = false;
+async function paletaALaVista(page, sel) {
+  const boton = page.locator(sel).first();
+  const enPaleta = await boton.evaluate((el) => !!el.closest('.bl-paleta'), null, { timeout: 2000 }).catch(() => false);
+  if (!enPaleta) return false;
+  const enLaMano = (await boton.getAttribute('aria-pressed', { timeout: 500 }).catch(() => null)) === 'true';
+  for (let i = 0; i < 4 && !(await boton.isVisible()); i++) {
+    if (await page.isVisible('[data-prueba="ctx-soltar"]').catch(() => false)) await page.tap('[data-prueba="ctx-soltar"]');
+    else {
+      if (!avisoSinSoltar) console.log('  ⚠ defecto (teléfono vertical): con la hoja «Colocar pieza» abierta no hay control táctil para soltar lo elegido; se usa Esc');
+      avisoSinSoltar = true;
+      await page.focus('#bl-lienzo').catch(() => undefined);
+      await page.keyboard.press('Escape');
+    }
+    await esperar(200);
+  }
+  // Esc suelta también la pieza de la mano: si se iba a tocar su botón para soltarla, ya está suelta y no se toca (se volvería a tomar).
+  return enLaMano && (await boton.getAttribute('aria-pressed', { timeout: 500 }).catch(() => null)) !== 'true';
+}
+
+/** Con una pieza del catálogo en la mano y la paleta escondida (teléfono vertical), soltarla antes de abrir una hoja (BL-MJ-16). */
+async function abrirHoja(page, tactil, ...resto) {
+  if (tactil && (await page.locator('.bl-paleta .bl-herramienta--activa').count())) {
+    await paletaALaVista(page, '.bl-paleta .bl-herramienta--activa');
+    if (await page.isVisible('.bl-paleta .bl-herramienta--activa')) await page.tap('.bl-paleta .bl-herramienta--activa');
+    await esperar(200);
+  }
+  return hojasF9.abrirHoja(page, tactil, ...resto);
 }
 
 function crearKit(page, nombre, tactil) {
@@ -75,6 +112,7 @@ function crearKit(page, nombre, tactil) {
         [uid, Array.isArray(ids) ? ids : [ids]],
       ),
     async tocar(sel) {
+      if (tactil && (await paletaALaVista(page, sel))) return;
       if (tactil) await page.tap(sel);
       else await page.click(sel);
       await esperar(150);
@@ -219,31 +257,30 @@ async function recorrido(kit, page, tactil, res) {
   afirmar(Math.abs(va[0] - 0.375) < 1e-9 && vb && Math.abs(vb[0] - 0.375) < 1e-9, `la esquina compartida se movió en los dos: a.v7 x = ${va[0]}, b.v3 x = ${vb?.[0]}`);
   await kit.captura('fusionadas-en-conjunto');
 
-  // 8 · Parte 3: corte plano y cortar con línea en la vista de frente (tecla 1).
-  await kit.tocar('[data-prueba="hoja-pestana-huecos"]'); // F9: Huecos es una pestaña de Modelar
+  // 8 · Parte 3. F11 (BL-P9): Huecos ya no es pestaña de Modelar, y «Corte plano» y «Cortar con línea» no tienen entrada en las pestañas nuevas.
+  // Lo que más se les parece: Malla · Hueco con «Atravesar» (resta de lado a lado) en una cara de costado del bloque de abajo.
+  await kit.tocar('[data-prueba="hoja-pestana-malla"]');
   const masaAntesCorte = (await kit.estado()).hoja.masa.valor;
-  await kit.tocar('[data-prueba="hueco-corte"]');
+  await kit.tocar('[data-prueba="mod-abrir-hueco"]');
+  for (const nombre of ['Cara de adelante', 'Cara de atrás', 'Cara derecha', 'Cara izquierda']) {
+    const chip = page.locator(`[data-prueba^="mod-objetivo-cara:"]:text-is("${nombre}") >> visible=true`).first();
+    if (!(await chip.count())) continue;
+    if (tactil) await chip.tap();
+    else await chip.click();
+    await esperar(300);
+    if (!(await page.locator('[data-prueba="mod-atravesar"][aria-checked="true"]').count())) await kit.tocar('[data-prueba="mod-atravesar"]');
+    if (!(await page.locator('[data-prueba="mod-op-motivo"] >> visible=true').count())) break;
+    console.log(`    hueco que atraviesa en «${nombre}»: ${(await page.locator('[data-prueba="mod-op-motivo"]').first().innerText()).replace(/\s+/g, ' ')}`);
+  }
+  await kit.tocar('[data-prueba="mod-aplicar"]');
   e = await kit.estado();
-  afirmar(pieza(e, a).esculpido.huecos.some((h) => h.tipo === 'corte'), '«Corte plano» suma un corte');
-  afirmar(e.hoja.masa.valor < masaAntesCorte, `el corte baja la masa: ${masaAntesCorte.toFixed(2)} → ${e.hoja.masa.valor.toFixed(2)} kg`);
-  await kit.tocar('[data-prueba="mas-incl"]');
+  afirmar(!!pieza(e, a).malla, 'el bloque de abajo pasa a malla con el hueco que atraviesa');
+  afirmar(e.hoja.masa.valor < masaAntesCorte, `el hueco que atraviesa baja la masa: ${masaAntesCorte.toFixed(2)} → ${e.hoja.masa.valor.toFixed(2)} kg`);
+  await kit.captura('hueco-atraviesa');
+  // Deshacer lo vuelve esculpido (un paso): las partes de abajo siguen con los bloques de antes («Tamaño ×½» aún no escala una malla, `escalarGrupo`).
+  await kit.tocar('[data-prueba="deshacer"]');
   e = await kit.estado();
-  const ci = pieza(e, a).esculpido.huecos.find((h) => h.tipo === 'corte');
-  // La cara de arriba está unida: el corte nació de costado (inclinación 90°) y «+» lo lleva a 105°.
-  afirmar(Math.abs(ci.normal[1] - Math.cos((105 * Math.PI) / 180)) < 1e-4, `nace en una cara sin unión y «+» en Inclinación lo inclina 15° (normal ${JSON.stringify(ci.normal)})`);
-  await kit.captura('corte-plano');
-  await page.keyboard.press('1');
-  await esperar(700);
-  await kit.tocar('[data-prueba="cortar-linea"]');
-  const izq = await local(page, a, [0.35, -0.15, 0]);
-  const der = await local(page, a, [-0.35, -0.1, 0]);
-  const masaAntesLinea = (await kit.estado()).hoja.masa.valor;
-  await kit.arrastrar(izq, der, 8);
-  e = await kit.estado();
-  const cortes = pieza(e, a).esculpido.huecos.filter((h) => h.tipo === 'corte');
-  afirmar(cortes.length === 2, `cortar con línea suma un segundo corte (normal ${JSON.stringify(cortes[1]?.normal)})`);
-  afirmar(e.hoja.masa.valor < masaAntesLinea, `y quita el lado más chico: ${masaAntesLinea.toFixed(2)} → ${e.hoja.masa.valor.toFixed(2)} kg`);
-  await kit.captura('cortar-con-linea');
+  afirmar(!pieza(e, a).malla && Math.abs(e.hoja.masa.valor - masaAntesCorte) < 1e-6, 'deshacer devuelve el bloque esculpido en un paso');
   await page.keyboard.press('0');
   await esperar(500);
   // «Inicio» encuadra todo el vehículo otra vez.
@@ -328,8 +365,12 @@ async function recorrido(kit, page, tactil, res) {
   // 12 · Parte 7: una rueda chica con llanta: radio 0,1 m (de a 1 cm) y llanta 55 % en «Ajustar».
   await kit.tocar('[data-prueba="pieza-rueda"]');
   if ((await page.locator('[data-prueba="libre"]').getAttribute('aria-pressed')) === 'true') await kit.tocar('[data-prueba="libre"]');
-  await page.keyboard.press(']');
-  await esperar(250);
+  // F11: sin los cortes de antes (Huecos ya no es pestaña), el primer punto libre puede chocar: «]» pasa al siguiente hasta uno donde cabe.
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press(']');
+    await esperar(250);
+    if ((await kit.estado()).candidata?.valida) break;
+  }
   await page.keyboard.press('Enter');
   await esperar(300);
   e = await kit.estado();

@@ -1,0 +1,69 @@
+/* Nodo `interfaz-informacion` (BL-MJ-7): placa «Algo falló». Solo tokens de src/estilo/tokens.css; ningún token nuevo. */
+.bl-fallo {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-toast) + 1);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: var(--hud-bg);
+}
+.bl-fallo__placa {
+  width: min(100%, 440px);
+  max-height: calc(100% - 2 * var(--space-4));
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 2px solid var(--worse);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-panel);
+  font-family: var(--font-body);
+}
+.bl-fallo__titulo { margin: 0; font-family: var(--font-display); font-size: 22px; color: var(--worse); }
+.bl-fallo__que, .bl-fallo__guardado, .bl-fallo__estado { margin: 0; line-height: 1.4; }
+.bl-fallo__guardado { padding: var(--space-2) var(--space-3); background: var(--better-tint); color: var(--better); border-radius: var(--radius-m); }
+.bl-fallo__detalle {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--worse-tint);
+  color: var(--ink);
+  border-radius: var(--radius-m);
+  font-family: var(--font-code);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.bl-fallo__estado:empty { display: none; }
+.bl-fallo__estado { color: var(--ink-muted); }
+.bl-fallo__botones { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bl-fallo__boton {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0 var(--space-4);
+  flex: 1 1 auto;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.bl-fallo__boton--principal { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); box-shadow: var(--shadow-block); }
+.bl-fallo__boton:focus-visible, .bl-fallo__informe:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bl-fallo__informe {
+  min-height: 160px;
+  resize: vertical;
+  padding: var(--space-2);
+  background: var(--surface-sunken);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  font-family: var(--font-code);
+  font-size: 12px;
+}
+.bl-fallo__informe[hidden] { display: none; }

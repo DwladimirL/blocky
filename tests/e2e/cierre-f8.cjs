@@ -66,10 +66,15 @@ async function abrir(b, w, h, touch, url) {
   return { ctx, page, errs };
 }
 const tocar = async (page, sel, touch) => (touch ? page.locator(sel).first().tap() : page.locator(sel).first().click());
+/** Pulsa «Vía/Mundo»: desde BL-VR-11 vive en «Más» de la barra superior, que se abre antes si el botón no está a la vista. */
+async function entrarVia(page, touch) {
+  if ((await page.locator('[data-prueba="boton-via"] >> visible=true').count()) === 0) await tocar(page, '[data-prueba="primeros-mas"] >> visible=true', touch);
+  await tocar(page, '[data-prueba="boton-via"] >> visible=true', touch);
+}
 
 /** Entra al modo Vía (botón de la barra) y prueba en la vía; acelera `s` segundos. */
 async function probarEnVia(page, touch, s) {
-  await tocar(page, '[data-prueba="boton-via"]', touch);
+  await entrarVia(page, touch);
   await espera(500);
   await tocar(page, '[data-prueba="via-probar"]', touch);
   await espera(600);
@@ -149,7 +154,7 @@ async function probarEnVia(page, touch, s) {
     // 5, T8, 1, 3 y 4: el convoy de 8 vagones.
     {
       const { ctx, page, errs } = await abrir(b, w, h, touch, '?ejemplo=locomotora&via=ovalo&convoy=8');
-      await tocar(page, '[data-prueba="boton-via"]', touch);
+      await entrarVia(page, touch);
       await espera(500);
       const stats = await page.evaluate(() => [...document.querySelectorAll('[data-prueba="stats-via"] .bl-stats__fila')].map((e) => e.textContent.replace(/\s+/g, ' ').trim()));
       const masa = stats.find((t) => t.startsWith('Masa del tren'));

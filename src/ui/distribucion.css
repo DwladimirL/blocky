@@ -124,6 +124,13 @@ body[data-clase="CV"][data-compacto] .bl-barra .bl-separador { min-width: 0; }
 /* F9 (cierre de la tanda 3): con ↶ ↷ en la barra, en 390 px «Probar ▶» quedaba fuera de la pantalla; la marca cede su sitio en el teléfono vertical
    (el teléfono queda fuera de las revisiones, D-83: solo que no se rompa). Lo mira BL-F9-VIVO. */
 body[data-clase="CV"] .bl-barra .bl-marca { display: none; }
+/* BL-VR-13: «?» y «Aa» viven en «Más» de arriba (BL-VR-11); con texto a 125–150 % la barra (acotada a 110 %) aún pisaba el FPS en 390 px:
+   en el teléfono vertical los huecos entre botones bajan a --space-1 y el borde a --space-2. Lo mide tests/unit/vr13/barra-telefono.cjs. */
+body[data-clase="CV"] .bl-barra { gap: var(--space-1); padding-left: max(var(--space-2), var(--sa-l)); padding-right: max(var(--space-2), var(--sa-r)); }
+body[data-clase="CV"] .bl-barra > .bl-fps { flex: none; }
+/* Con texto a 125–150 % la hoja «Vista» (vista.css) agranda la barra del teléfono a 110 %: en 390 px «Probar ▶» salía 24 px. En el teléfono vertical
+   la barra queda a 100 % (ya es de íconos de 44 px); el resto de la interfaz sí crece. */
+:root[data-texto] body[data-clase="CV"][data-compacto="si"] #bl-app > .bl-barra.bl-barra.bl-barra:not(canvas) { zoom: 1; }
 
 /* ——— CH · teléfono horizontal (844 × 390): riel a la izquierda, panel lateral a la derecha ——— */
 body[data-clase="CH"] .bl-paleta {
@@ -319,3 +326,11 @@ body[data-clase="A"] .bl-forma.bl-hoja--herr:not([hidden]) {
 }
 body[data-clase="A"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-stats { display: none; }
 body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-stats__cuerpo { display: none; }
+
+/* BL-T11-DEUDA (`Seleccion.md` S17): con «Guardar como pieza» abierta en el iPad horizontal y la laptop (A), los stats del vehículo se esconden (la hoja ya
+   dice cuántas piezas y cuánto pesan): la escena pasa de 56 % a ≥ 60 % en 1366 × 1024. En M quedan en su placa, plegados. */
+body[data-clase="A"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-stats { display: none; }
+body[data-clase="M"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-stats__cuerpo { display: none; }
+/* Teléfono horizontal (CH): con «Guardar como pieza» abierta, la columna de la derecha es solo la hoja (sin stats ni la nota larga), así «Guardar» se alcanza. */
+body[data-clase="CH"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-stats { display: none; }
+body[data-clase="CH"] .bl-guardar .bl-ens__nota:not([data-campo]), body[data-clase="CH"] .bl-guardar .bl-forma__ayuda { display: none; }

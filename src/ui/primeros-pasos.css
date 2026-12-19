@@ -1,0 +1,57 @@
+/* Primeros pasos (BL-MJ-4): menú «Más», placa de la guía con el contorno del control, hoja «Ejemplos». Colores y medidas de tokens.css. */
+
+.bl-pp-mas { position: relative; display: inline-flex; }
+.bl-pp-mas__menu {
+  position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: var(--z-tooltip);
+  display: flex; flex-direction: column; min-width: 220px; padding: var(--space-1);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+}
+.bl-pp-mas__menu[hidden] { display: none; }
+.bl-pp-mas__item {
+  min-height: var(--touch-min); padding: 0 var(--space-3); text-align: left; font: inherit; color: inherit;
+  background: none; border: 0; border-radius: var(--radius-s); cursor: pointer;
+}
+.bl-pp-mas__item:hover, .bl-pp-mas__item:focus-visible { background: var(--surface-sunken); outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* El contorno del control del paso: no recibe toques (el control de abajo sigue funcionando). */
+.bl-pp-resalte {
+  position: fixed; z-index: var(--z-tooltip); pointer-events: none;
+  border: 3px solid var(--accent); border-radius: var(--radius-m);
+  box-shadow: 0 0 0 3px var(--accent-edge);
+}
+.bl-pp-resalte[hidden] { display: none; }
+
+.bl-pp-placa {
+  position: fixed; z-index: var(--z-tooltip); width: min(320px, calc(100vw - 2 * var(--space-3)));
+  padding: var(--space-3); background: var(--surface-raised); color: var(--ink);
+  border: 1px solid var(--line-strong); border-left: 4px solid var(--accent); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+}
+.bl-pp-placa[hidden] { display: none; }
+.bl-pp-placa__paso { margin: 0; font-family: var(--font-data); font-size: var(--bl-texto-chico); color: var(--ink-muted); }
+.bl-pp-placa__titulo { margin: var(--space-1) 0; font-size: var(--bl-texto-grande); }
+.bl-pp-placa__texto { margin: 0 0 var(--space-3); line-height: 1.4; }
+.bl-pp-placa__botones { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.bl-pp-placa__botones .bl-boton { min-height: var(--touch-min); }
+
+/* Hoja «Ejemplos». */
+.bl-pp-ejemplos { z-index: var(--z-sheet); }
+.bl-pp-ejemplos__nota { color: var(--ink-muted); margin: var(--space-2) 0 var(--space-3); }
+.bl-pp-ejemplos__lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-2); }
+.bl-pp-ejemplo {
+  width: 100%; min-height: var(--touch-min); display: flex; gap: var(--space-3); align-items: flex-start; text-align: left;
+  padding: var(--space-2); font: inherit; color: var(--ink); cursor: pointer;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m);
+}
+.bl-pp-ejemplo:hover { border-color: var(--line-strong); }
+.bl-pp-ejemplo:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bl-pp-ejemplo__mini {
+  flex: none; width: 76px; margin: 0; padding: var(--space-1); font-family: var(--font-code); font-size: var(--bl-texto-chico); line-height: 1.15;
+  background: var(--surface-sunken); color: var(--ink); border-radius: var(--radius-s); white-space: pre; overflow: hidden;
+}
+.bl-pp-ejemplo__datos { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.bl-pp-ejemplo__nombre { font-weight: 700; }
+.bl-pp-ejemplo__ensena { font-size: var(--bl-texto-normal); color: var(--ink-muted); line-height: 1.3; }
+.bl-pp-ejemplo__nota { font-size: var(--bl-texto-chico); color: var(--warn); }
+.bl-pp-ejemplos__pregunta { margin: var(--space-3) 0; line-height: 1.4; }
+.bl-pp-ejemplos__botones { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
+.bl-pp-ejemplos__botones .bl-boton { min-height: var(--touch-min); }

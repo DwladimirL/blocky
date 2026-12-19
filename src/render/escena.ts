@@ -7,6 +7,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   CircleGeometry,
+  RingGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -22,6 +23,7 @@ import {
   LineDashedMaterial,
   LineSegments,
   Mesh,
+  PCFSoftShadowMap,
   MeshBasicMaterial,
   OctahedronGeometry,
   MeshToonMaterial,
@@ -57,6 +59,8 @@ import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCam
 import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, EVENTO_VEHICULO_EN_MANEJO, gruposUsados, posesDeReposo, type DetalleCamaraActiva, type DetalleResaltar, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
 import { Cielo } from './cielo';
+import { ControlCalidad, EVENTO_CALIDAD_CAMBIO, EVENTO_FIJAR_CALIDAD, pixelRatioDe, type AjusteCalidad, type CambioCalidad, type DetalleCalidad, type EscalonCalidad } from '../rendimiento/calidad';
+import { calidadElegida, escalonAutoGuardado, fijarCalidadElegida, fijarEscalonAutoGuardado } from '../rendimiento/ajustes';
 import { desplazamientoDeVista, EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import { tienePropulsor } from '../ui/hud-vuelo';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
@@ -66,6 +70,7 @@ import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { medidaDeRuedaDibujada } from './rueda-dibujo';
+import { DibujoCinta } from './cinta';
 import { materialRayado, type PinturaCapa } from './capa-esfuerzo-material';
 import { ESCALA_CONTORNO_MARCADO, firmaDeMarcas, marcasDeDiagnostico, type MarcaPieza } from './marcas-diagnostico';
 import type { Diagnostico } from '../contratos/diagnostico';
@@ -77,6 +82,8 @@ import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, IdAsa } from '../contratos/seleccion';
 import { asaEnPunto, CapaGizmo, disponerGizmo, ejesDeCamara, radioGizmoPx, radiosDeTokens, type DibujoGizmo, type Marco } from './gizmo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
+import { geometriaDeMalla } from './caja-control';
+import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
 export const FRACCION_ENCUADRE_BANCO = 0.55;
@@ -138,6 +145,7 @@ function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo
   // Una rueda con medida elegida se dibuja con ese radio y ese ancho (D-43), los mismos que usa la física.
   const rueda = medidaDeRuedaDibujada(def, p);
   if (rueda) return geometriaRueda(rueda.radioM, rueda.anchoM, rueda.eje, rueda.llantaPct);
+  if (p.malla && p.malla.vertices.length > 0) return geometriaDeMalla(p.malla); // F11 (BL-T11-HOJAS): la pieza moldeada se dibuja con su malla.
   const esculpida = def ? esculpidaDe(def, p) : null;
   if (esculpida) return esculpida.malla();
   if (def && esParametrica(def)) return geometriaForma(def, parametrosEfectivos(def, p.parametros));
@@ -168,6 +176,10 @@ export class Escena {
   private grupoManejo = new Group();
   private gruposCuerpo = new Map<number, Group>();
   private mallas = new Map<Uid, Mesh>();
+  /** BL-T12-ARREGLOS (pedido de BL-T12-CIERRE): la lona y los chevrones de cada pieza Cinta del vehículo (`DibujoCinta`, `Cinta.md` C5/C7). */
+  private cintas = new Map<Uid, DibujoCinta>();
+  /** Sin `?f12` (D-108) la Cinta se dibuja quieta: lona oscurecida y chevrones apagados. Lo fija el arranque. */
+  cintasQuietas = false;
   private fantasma = new Group();
   /** F10 (D-92, BL-P8 `Simetria.md`): el plano X = 0 con el espejo encendido y la gemela de lo que se coloca (contorno de puntos al 50 %). */
   private planoEspejo = new Group();
@@ -231,10 +243,22 @@ export class Escena {
   tiempoGizmoMs = 0;
   /** Se llama cuando el contexto WebGL vuelve tras perderse: hay que reconstruir desde el grafo. */
   alRecuperarContexto: (() => void) | null = null;
+  // — BL-MJ-6: calidad gráfica adaptativa (`src/rendimiento/calidad.ts`). La escena mide sus propios cuadros en `dibujar()` y aplica el escalón. —
+  /** El controlador de calidad: decide el escalón con los FPS medidos o lo deja fijo si el jugador eligió un nivel. */
+  readonly calidad: ControlCalidad;
+  /** El sol, que proyecta las sombras en los escalones que las llevan. */
+  private sol!: DirectionalLight;
+  /** El antialias con que se creó el lienzo (WebGL no lo cambia en vivo). */
+  readonly antialiasDelLienzo: boolean;
+  /** Cuadros hasta volver a marcar qué mallas dan y reciben sombra (las piezas nuevas entran solas). */
+  private cuadrosHastaMarcarSombras = 0;
 
   constructor(readonly lienzo: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const ajuste = calidadElegida();
+    this.calidad = new ControlCalidad(ajuste, escalonAutoGuardado());
+    this.antialiasDelLienzo = this.calidad.escalon.antialias;
+    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: this.antialiasDelLienzo, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.colores = {
       estructura: new Color(token('--bl-pieza-estructura', '#d9d4c7')),
       rueda: new Color(token('--bl-pieza-rueda', '#3b3f45')),
@@ -301,7 +325,19 @@ export class Escena {
     const hemi = new HemisphereLight('#ffffff', '#8a8f84', 1.6);
     const sol = new DirectionalLight('#ffffff', 2.2);
     sol.position.set(6, 12, -4);
-    this.scene.add(hemi, sol, new AmbientLight('#ffffff', 0.25));
+    // Sombras (solo en los escalones de calidad alta): un mapa de 1024 px que cubre 24 m alrededor de lo que se mira; el sol sigue a la cámara.
+    sol.shadow.mapSize.set(1024, 1024);
+    const cs = sol.shadow.camera;
+    cs.left = -12;
+    cs.right = 12;
+    cs.top = 12;
+    cs.bottom = -12;
+    cs.near = 1;
+    cs.far = 60;
+    sol.shadow.bias = -0.0005;
+    sol.shadow.normalBias = 0.02;
+    this.sol = sol;
+    this.scene.add(hemi, sol, sol.target, new AmbientLight('#ffffff', 0.25));
 
     this.rejilla = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejilla.position.y = 0.002;
@@ -316,6 +352,12 @@ export class Escena {
       this.punteroTactil = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
       // El tipo del último puntero decide el radio (un iPad con teclado y trackpad pasa a ratón y vuelve al dedo).
       lienzo.addEventListener('pointerdown', (e) => this.fijarPunteroGizmo(e.pointerType === 'touch' || e.pointerType === 'pen'), { capture: true });
+    }
+
+    this.aplicarCalidad(this.calidad.escalon, ajuste === 'automatica' ? 'al cargar' : 'calidad fija al cargar');
+    if (typeof document !== 'undefined') {
+      // La interfaz cambia «Calidad: automática · alta · media · baja» con este evento; se guarda en este navegador.
+      document.addEventListener(EVENTO_FIJAR_CALIDAD, (e) => this.fijarAjusteCalidad((e as CustomEvent<AjusteCalidad>).detail));
     }
 
     lienzo.addEventListener('webglcontextlost', (e) => e.preventDefault());
@@ -454,6 +496,20 @@ export class Escena {
       if (d) m.add(d);
     }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
+    // F12: una Cinta lleva su lona y sus chevrones sobre la caja (la caja es el bastidor: color, selección y contorno de pieza).
+    if (def?.cinta && !faltante && !esculpidaDe(def, p) && !p.malla) {
+      const c = colliderEscalado(def, p);
+      if (c.tipo === 'caja') {
+        // La velocidad de la pieza acotada al rango de su definición (como `velocidadDeCinta` de la física); no numérica, parada.
+        const [min, max] = def.cinta.velocidadMs;
+        const propia = p.cinta?.velocidadMs ?? def.cinta.porDefectoMs;
+        const d = new DibujoCinta(c.medidas, Number.isFinite(propia) ? Math.min(max, Math.max(min, propia)) : 0, { sinBastidor: true });
+        d.ponerQuieta(this.cintasQuietas);
+        d.grupo.userData.cinta = p.uid;
+        m.add(d.grupo);
+        this.cintas.set(p.uid, d);
+      }
+    }
     if (faltante) {
       m.userData.hueco = true;
       m.add(bordeHueco(m.geometry, this.colores.huecoBorde!));
@@ -574,6 +630,7 @@ export class Escena {
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
     this.mallas.clear();
+    this.cintas.clear();
     const soldadas = gruposSoldados(grafo);
     const enSoldadura = new Set([...soldadas.values()].flat());
     // El lado móvil de cada actuador se ve donde lo deja su posición de reposo (D-39); sin la opción, todo como se armó.
@@ -709,7 +766,26 @@ export class Escena {
     disco.name = 'bl-fantasma__disco';
     const linea = new Line(new BufferGeometry().setFromPoints([p, p.clone().addScaledVector(n, 0.3)]), new LineBasicMaterial({ color }));
     linea.name = 'bl-fantasma__normal';
-    this.apoyo.add(disco, linea);
+    // BL-T11-DEUDA (ES2/ES5): el anillo «⟲N» del fantasma: un aro `accent` alrededor de la normal con una punta que dice hacia dónde gira R (+15°).
+    // Mayús + R gira al revés. Se dibuja sobre la cara (no tapa la pieza) y no toma el puntero.
+    const anillo = new Mesh(new RingGeometry(0.17, 0.195, 48, 1, 0, Math.PI * 1.7), new MeshBasicMaterial({ color, depthWrite: false, depthTest: false, side: DoubleSide }));
+    anillo.position.copy(p).addScaledVector(n, 0.002);
+    anillo.quaternion.copy(disco.quaternion);
+    anillo.renderOrder = 3;
+    anillo.name = 'bl-fantasma__anillo-normal';
+    const punta = new Mesh(
+      new BufferGeometry().setFromPoints([new Vector3(0.15, 0, 0), new Vector3(0.215, 0, 0), new Vector3(0.1825, 0.05, 0)]),
+      new MeshBasicMaterial({ color, depthWrite: false, depthTest: false, side: DoubleSide }),
+    );
+    // La punta al final del arco (1,7 π): en el sentido en que gira R.
+    punta.rotation.z = Math.PI * 1.7;
+    anillo.add(punta);
+    this.apoyo.add(disco, linea, anillo);
+  }
+
+  /** ¿Se ve el anillo «⟲N» del fantasma? (para las pruebas). */
+  get anilloNormalVisible(): boolean {
+    return this.apoyo.children.some((o) => o.name === 'bl-fantasma__anillo-normal');
   }
 
   /** ¿Se ve el disco de apoyo? (para las pruebas). */
@@ -1162,6 +1238,8 @@ export class Escena {
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
+    // Las Cintas que corren son las del vehículo de la prueba (las del taller quedan en sus mallas, sin moverse).
+    this.cintas.clear();
     this.quitarCortes();
     // Al reaparecer (R) las mallas se arman de nuevo: el resaltado que seguía pedido se vuelve a pintar.
     const pedido = yaEnManejo ? [...this.resaltadas].map(([uid, nivel]) => ({ uid, nivel })) : [];
@@ -1611,6 +1689,7 @@ export class Escena {
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
+    this.cintas.clear();
     this.resaltadas.clear();
     this.transparentes.clear();
     this.camaras = [];
@@ -1633,8 +1712,89 @@ export class Escena {
     this.cielo.fijar(color, inmediato);
   }
 
+  /** F12 (prueba): los chevrones de las Cintas del vehículo corren `dtS` segundos con su lona (quietas sin `?f12`). */
+  avanzarCintas(dtS: number): void {
+    for (const c of this.cintas.values()) c.avanzar(dtS);
+  }
+
+  /** Las Cintas del vehículo dibujadas (para las pruebas y la placa de la prueba). */
+  get dibujosCinta(): ReadonlyMap<Uid, DibujoCinta> {
+    return this.cintas;
+  }
+
+  /** Cambia el ajuste de calidad («automatica», «alta», «media», «baja»), lo guarda y lo aplica sin recrear la escena. */
+  fijarAjusteCalidad(ajuste: AjusteCalidad): void {
+    if (!['automatica', 'alta', 'media', 'baja'].includes(ajuste)) return;
+    fijarCalidadElegida(ajuste);
+    const cambio = this.calidad.fijarAjuste(ajuste);
+    if (cambio) this.alCambiarCalidad(cambio);
+    else this.avisarCalidad(this.calidad.escalon, ajuste === 'automatica' ? 'calidad automática' : 'calidad fija');
+  }
+
+  /** El pixel ratio con que se dibuja ahora. */
+  get pixelRatio(): number {
+    return this.renderer.getPixelRatio();
+  }
+
+  /** Densidad de efectos del escalón de calidad (0 a 1): quien dibuja partículas multiplica su cantidad por esto. */
+  get densidadEfectos(): number {
+    return this.calidad.escalon.densidadEfectos;
+  }
+
+  private alCambiarCalidad(cambio: CambioCalidad): void {
+    if (this.calidad.ajuste === 'automatica') fijarEscalonAutoGuardado(cambio.hacia.indice);
+    this.aplicarCalidad(cambio.hacia, cambio.motivo);
+  }
+
+  /** Aplica un escalón: pixel ratio y sombras en vivo, sin recrear la escena ni el lienzo. El antialias rige desde la próxima carga. */
+  private aplicarCalidad(escalon: EscalonCalidad, motivo: string): void {
+    const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+    const pr = pixelRatioDe(escalon, dpr);
+    // `setPixelRatio` vuelve a fijar el tamaño del búfer con el mismo tamaño en CSS: el raycast y la interfaz no cambian.
+    if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr);
+    if (this.renderer.shadowMap.enabled !== escalon.sombras) {
+      this.renderer.shadowMap.enabled = escalon.sombras;
+      this.sol.castShadow = escalon.sombras;
+      // Los programas de los materiales llevan las sombras compiladas: se recompilan una vez al cambiar.
+      this.scene.traverse((o) => {
+        const m = (o as Mesh).material;
+        if (!m) return;
+        for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true;
+      });
+      this.cuadrosHastaMarcarSombras = 0;
+    }
+    this.avisarCalidad(escalon, motivo);
+  }
+
+  private avisarCalidad(escalon: EscalonCalidad, motivo: string): void {
+    if (typeof document === 'undefined') return;
+    const detail: DetalleCalidad = { ajuste: this.calidad.ajuste, escalon, pixelRatio: this.renderer.getPixelRatio(), motivo };
+    document.dispatchEvent(new CustomEvent(EVENTO_CALIDAD_CAMBIO, { detail }));
+  }
+
+  /** Con sombras: las mallas opacas del vehículo y del mundo dan y reciben sombra (cada 30 cuadros entran las nuevas); el sol sigue a lo que se mira. */
+  private cuidarSombras(): void {
+    if (!this.renderer.shadowMap.enabled) return;
+    const centro = this.modo === 'taller' ? this.orbita.target : this.camaraManejo.position;
+    this.sol.target.position.set(centro.x, 0, centro.z);
+    this.sol.position.set(centro.x + 6, 12, centro.z - 4);
+    if (this.cuadrosHastaMarcarSombras-- > 0) return;
+    this.cuadrosHastaMarcarSombras = 30;
+    this.scene.traverse((o) => {
+      const malla = o as Mesh;
+      if (!malla.isMesh) return;
+      const m = Array.isArray(malla.material) ? malla.material[0] : malla.material;
+      const opaca = !!m && !m.transparent && m.depthTest !== false && m.visible !== false && m.side !== BackSide; // sin los cascos de contorno
+      malla.castShadow = opaca;
+      malla.receiveShadow = opaca;
+    });
+  }
+
   dibujar(): void {
     const t0 = performance.now();
+    const cambio = this.calidad.registrarCuadro(t0);
+    if (cambio) this.alCambiarCalidad(cambio);
+    this.cuidarSombras();
     this.cielo.avanzar(this.ultimoDibujoMs === 0 ? 0 : Math.min(0.25, (t0 - this.ultimoDibujoMs) / 1000));
     this.ultimoDibujoMs = t0;
     if (this.modo === 'taller') {
@@ -1646,26 +1806,17 @@ export class Escena {
     this.tiempoCuadroMs = performance.now() - t0;
   }
 
-  /** Miniatura del taller como data URL, para la lista de planos. */
-  miniatura(ancho = 192, alto = 120): string | null {
+  /**
+   * La foto del plano como data URL (BL-MJ-13, `captura.ts`): el vehículo entero desde tres cuartos fijos (adelante a la izquierda, 30° arriba),
+   * con 10 % de margen, sobre el token de superficie, sin gizmo, fantasma, marcadores, grilla ni mundo. 192 × 120 px CSS dibujados al doble.
+   * Fuera de pantalla: no mueve la cámara del taller, no borra el fantasma ni cambia el escalón de calidad. null si no se pudo dibujar.
+   */
+  miniatura(anchoPx = ANCHO_MINIATURA_PX, altoPx = ALTO_MINIATURA_PX): string | null {
     try {
-      this.vaciar(this.fantasma);
-      this.vaciar(this.fantasmaGemela);
-      this.vaciar(this.apoyo);
-      this.vaciar(this.marcadores);
-      this.vaciar(this.controles);
-      this.renderer.render(this.scene, this.camaraTaller);
-      const c = document.createElement('canvas');
-      c.width = ancho;
-      c.height = alto;
-      const ctx = c.getContext('2d');
-      if (!ctx) return null;
-      const src = this.renderer.domElement;
-      const escala = Math.max(ancho / src.width, alto / src.height);
-      const w = src.width * escala;
-      const h = src.height * escala;
-      ctx.drawImage(src, (ancho - w) / 2, (alto - h) / 2, w, h);
-      return c.toDataURL('image/png');
+      const caja = this.ultimoGrafo ? cajaVehiculo(this.ultimoGrafo.grafo, this.ultimoGrafo.def) : new Box3();
+      const fondo = new Color(token('--surface', '#f3f5f6'));
+      const foto = capturarPixeles(this.renderer, this.scene, caja, { mostrar: [this.grupoTaller, this.cables], fondo, anchoPx, altoPx });
+      return foto ? pixelesADataUrl(foto) : null;
     } catch {
       return null;
     }

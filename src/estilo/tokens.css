@@ -1,5 +1,5 @@
 /* Blocky — tokens del sistema de diseño BL-P1 v1 (2026-11-28) + BL-P2 (2026-12-03) + BL-P3 (2026-12-03) + BL-P4 (2026-12-04) + BL-P5 (2026-12-04) · fuente: artefacto «Blocky · Taller». Reemplaza src/estilo/tokens.css. */
-:root, [data-theme="light"] {
+:root, [data-theme="light"], :root[data-tema="claro"] {
   --bg: #e3e6e8;
   --surface: #f3f5f6;
   --surface-raised: #ffffff;
@@ -28,6 +28,8 @@
   --world-floor: #cdd2cf;
   --world-grid-minor: #b4bcb7;
   --world-grid-major: #8d9792;
+  /* F12 (BL-P10, `ObjetosMundo.md`): objeto suelto del mundo (caja, pelota, cilindro que se empuja). Color del mundo: el mismo en los dos temas. */
+  --objeto-suelto: #c0884a;
   --piece-structure: #d8cfc0;
   --piece-wheel: #3a4046;
   --piece-motor: #e06f2a;
@@ -74,7 +76,7 @@
   --shadow-panel: 0 1px 0 rgba(26, 32, 38, 0.06), 0 8px 24px rgba(26, 32, 38, 0.14);
   --shadow-block: 0 3px 0 #8f6800;
 }
-[data-theme="dark"] {
+[data-theme="dark"], :root[data-tema="oscuro"] {
   --bg: #11161b;
   --surface: #192027;
   --surface-raised: #212a33;
@@ -105,7 +107,7 @@
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]):not([data-tema="claro"]) {
     --bg: #11161b;
     --surface: #192027;
     --surface-raised: #212a33;
@@ -136,6 +138,132 @@
     color-scheme: dark;
   }
 }
+/*
+ * BL-MJ-11: preferencias de vista (hoja «Vista», src/ui/vista.ts). Atributos de <html> que ganan al sistema:
+ * data-tema="claro|oscuro" (sin él, como el sistema) · data-contraste="alto" (texto ≥ 7:1, medido en tests/unit/vista/) ·
+ * data-texto="125|150" (--escala-texto) · data-movimiento="reducido|normal" (sin él, como prefers-reduced-motion).
+ * El alto contraste no toca los colores del mundo 3D ni de las piezas (solo la interfaz).
+ */
+:root[data-contraste="alto"] {
+  --bg: #eef0f2;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #e4e7ea;
+  --ink: #000000;
+  --ink-muted: #2b323a;
+  --line: #6e7883;
+  --line-strong: #2b323a;
+  --accent-edge: #5c4200;
+  --on-accent: #000000;
+  --focus: #000000;
+  --energy: #103d77;
+  --energy-tint: #ecf3fb;
+  --better: #0b4d27;
+  --better-tint: #ecf8ef;
+  --worse: #8a1610;
+  --worse-tint: #fdeeec;
+  --warn: #573900;
+  --warn-tint: #fdf5dc;
+  --hud-bg: rgba(0, 0, 0, 0.92);
+  --hud-ink: #ffffff;
+  --hud-muted: #e6ebef;
+  --hud-line: rgba(255, 255, 255, 0.85);
+  --code-palabra: #6a2a08;
+  --code-numero: #054a51;
+  --code-nombre: #45289a;
+  --curva-par: #6a2a08;
+  --curva-potencia: #054a51;
+  --curva-antes: #2b323a;
+  --shadow-panel: 0 0 0 1px #000000, 0 8px 24px rgba(0, 0, 0, 0.2);
+  --shadow-block: 0 3px 0 #5c4200;
+  --outline-ui: 2.5px;
+  color-scheme: light;
+}
+:root[data-contraste="alto"][data-tema="oscuro"] {
+  --bg: #000000;
+  --surface: #0b0f13;
+  --surface-raised: #141a20;
+  --surface-sunken: #000000;
+  --ink: #ffffff;
+  --ink-muted: #d6dde3;
+  --line: #7b8894;
+  --line-strong: #d6dde3;
+  --accent-edge: #f2b705;
+  --on-accent: #000000;
+  --focus: #f2b705;
+  --energy: #a9d3ff;
+  --energy-tint: #0f2236;
+  --better: #8fe6a9;
+  --better-tint: #0c2215;
+  --worse: #ffb4a9;
+  --worse-tint: #2e1310;
+  --warn: #ffd977;
+  --warn-tint: #2a2108;
+  --hud-bg: rgba(0, 0, 0, 0.92);
+  --hud-ink: #ffffff;
+  --hud-muted: #e6ebef;
+  --hud-line: rgba(255, 255, 255, 0.85);
+  --code-palabra: #ffc49f;
+  --code-numero: #93e6ee;
+  --code-nombre: #cfc4ff;
+  --curva-par: #ffc49f;
+  --curva-potencia: #93e6ee;
+  --curva-antes: #d6dde3;
+  --shadow-panel: 0 0 0 1px #ffffff, 0 8px 24px rgba(0, 0, 0, 0.6);
+  --shadow-block: 0 3px 0 #f2b705;
+  --outline-ui: 2.5px;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-contraste="alto"]:not([data-tema="claro"]):not([data-theme="light"]) {
+    --bg: #000000;
+    --surface: #0b0f13;
+    --surface-raised: #141a20;
+    --surface-sunken: #000000;
+    --ink: #ffffff;
+    --ink-muted: #d6dde3;
+    --line: #7b8894;
+    --line-strong: #d6dde3;
+    --accent-edge: #f2b705;
+    --on-accent: #000000;
+    --focus: #f2b705;
+    --energy: #a9d3ff;
+    --energy-tint: #0f2236;
+    --better: #8fe6a9;
+    --better-tint: #0c2215;
+    --worse: #ffb4a9;
+    --worse-tint: #2e1310;
+    --warn: #ffd977;
+    --warn-tint: #2a2108;
+    --hud-bg: rgba(0, 0, 0, 0.92);
+    --hud-ink: #ffffff;
+    --hud-muted: #e6ebef;
+    --hud-line: rgba(255, 255, 255, 0.85);
+    --code-palabra: #ffc49f;
+    --code-numero: #93e6ee;
+    --code-nombre: #cfc4ff;
+    --curva-par: #ffc49f;
+    --curva-potencia: #93e6ee;
+    --curva-antes: #d6dde3;
+    --shadow-panel: 0 0 0 1px #ffffff, 0 8px 24px rgba(0, 0, 0, 0.6);
+    --shadow-block: 0 3px 0 #f2b705;
+    --outline-ui: 2.5px;
+    color-scheme: dark;
+  }
+}
+:root { --escala-texto: 1; }
+:root[data-texto="125"] { --escala-texto: 1.25; }
+:root[data-texto="150"] { --escala-texto: 1.5; }
+:root[data-movimiento="reducido"] *, :root[data-movimiento="reducido"] *::before, :root[data-movimiento="reducido"] *::after {
+  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+  transition-duration: 0.01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-movimiento="normal"]) *, :root:not([data-movimiento="normal"]) *::before, :root:not([data-movimiento="normal"]) *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+    transition-duration: 0.01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+  }
+}
 :root {
   --space-1: 4px;
   --space-2: 8px;
@@ -158,6 +286,12 @@
   --outline-ui: 1.5px;
   --z-hud: 10;
   --z-sheet: 20;
+  /* BL-VR-13: velo de los diálogos (Planos, plano con cotas): el mismo en claro y oscuro. */
+  --velo-dialogo: rgba(0, 0, 0, 0.35);
+  /* BL-VR-12/BL-VR-13: foto de las tarjetas de Mis planos (16:10) y ancho de la caja de Planos. */
+  --plano-foto-ancho: 192px;
+  --plano-foto-alto: 120px;
+  --planos-caja-ancho: 880px;
   --z-tooltip: 30;
   --z-toast: 40;
   --font-display: Rubik, "Arial Rounded MT Bold", system-ui, sans-serif;

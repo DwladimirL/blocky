@@ -1,0 +1,51 @@
+/* Audio (BL-MJ-3): el botón de sonido y su volumen. Colores y medidas de src/estilo/tokens.css. */
+.bl-sonido {
+  position: fixed;
+  /* BL-VR-14: `--z-hud`, por debajo de las hojas (`--z-sheet`); lo que no tiene z (Planos) lo aparta `apartarSonido`. */
+  z-index: var(--z-hud);
+  left: max(var(--space-2), env(safe-area-inset-left));
+  bottom: max(var(--space-2), env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  border: var(--outline-ui) solid var(--line);
+  box-shadow: var(--shadow-panel);
+  font-family: var(--font-body);
+  color: var(--ink);
+}
+.bl-sonido__boton {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.bl-sonido__boton:focus-visible,
+.bl-sonido__volumen:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.bl-sonido__volumen {
+  width: 96px;
+  min-height: var(--touch-min);
+  margin-right: var(--space-2);
+  accent-color: var(--accent-edge);
+}
+.bl-sonido--silencio .bl-sonido__volumen {
+  display: none;
+}
+.bl-sonido--prueba .bl-sonido__volumen {
+  display: none;
+}
+/* BL-VR-14: sin hueco libre (una hoja o un diálogo a pantalla entera), el botón se esconde en vez de flotar encima; vuelve cuando hay sitio. */
+.bl-sonido--tapado {
+  visibility: hidden;
+}

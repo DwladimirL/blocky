@@ -3,11 +3,30 @@
 // (`CELDA_M`), 15° (pieza y colocar), el paso del grupo (0,01–0,5 m y 1–90°) y el del punto (0,125 m o 0,01 m). Escribe `EstadoGizmo` (el contrato que la
 // escena dibuja) y aplica cada arrastre como un solo paso de deshacer; si lo elegido choca, al soltar vuelve todo a donde estaba.
 // Sin DOM ni cámara: la escena le da el asa bajo el puntero (`IdAsa`) y cómo se ven los ejes (`EjeEnPantalla`); el cierre lo engancha en `src/main.ts`.
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { BotonEntrada } from '../contratos/entrada';
-import type { AsaGizmo, EjeEnPantalla, EjeGizmo, EjesDeTeclado, EstadoGizmo, IdAsa, ModoGizmo, Seleccion } from '../contratos/seleccion';
-import { asaPorId, asaVecina, BOTONES_TALLER_F9, ejesDeTeclado, esEstirable, gizmoEnReposo, MOVIMIENTO_DE_BOTON, PASO_GIZMO_M, piezasDe, type BotonMovimientoGizmo } from '../contratos/seleccion';
+import type { IdVertice, MallaPieza, VerticeMm } from '../contratos/malla';
+import { leerIdArista, MM_POR_M, nombreDeCara, redondearMm } from '../contratos/malla';
+import type { AsaGizmo, EjeEnPantalla, EjeGizmo, EjesDeTeclado, EstadoGizmo, IdAsa, ModoGizmo, Seleccion, SeleccionSubelemento, SeleccionTaller } from '../contratos/seleccion';
+import {
+  asaPorId,
+  asaVecina,
+  BOTONES_TALLER_F9,
+  ejesDeTeclado,
+  esEstirable,
+  gizmoEnReposo,
+  MOVIMIENTO_DE_BOTON,
+  NOMBRE_SUBELEMENTO,
+  PASO_GIRO_GRADOS,
+  PASO_GIZMO_M,
+  PASO_SUBELEMENTO_M,
+  PASO_SUBELEMENTO_TECNICO_M,
+  piezasDe,
+  type BotonMovimientoGizmo,
+} from '../contratos/seleccion';
+import { partirCarasTorcidas } from '../catalogo/malla/deformar/caja';
+import { moldearPieza } from './malla';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import { medidasForma, parametrosEfectivos, recortarParametros, sonDeFabrica } from '../catalogo/parametricas/forma';
@@ -22,6 +41,7 @@ import { reemplazarYAcomodar } from './forma';
 import { girarPieza } from './giro';
 import { centroDe, girarGrupo, grupoDe, moverGrupo } from './grupo';
 import type { EditorSeleccion, ResultadoAccion } from './seleccion';
+import { fmtMm } from './seleccion';
 
 const redondear = (x: number, d = 1e4) => Math.round(x * d) / d;
 const INDICE: Record<EjeGizmo, 0 | 1 | 2> = { x: 0, y: 1, z: 2 };
@@ -78,9 +98,10 @@ function motivoChoque(g: GrafoVehiculo, def: BuscarDef, grupo: ReadonlySet<Uid>,
   return otra ? `Choca con «${nombrePieza(g, otra, def)}»` : porDefecto.charAt(0).toUpperCase() + porDefecto.slice(1);
 }
 
-/** El centro de lo elegido, en m en el marco del vehículo: el de la caja de las piezas (con sus soldadas) o el del punto. null con «nada». */
-export function pivoteDe(grafo: GrafoVehiculo, def: BuscarDef, s: Seleccion): Vec3 | null {
+/** El centro de lo elegido, en m en el marco del vehículo: el de la caja de las piezas (con sus soldadas), el del punto o el del subelemento. null con «nada». */
+export function pivoteDe(grafo: GrafoVehiculo, def: BuscarDef, s: SeleccionTaller): Vec3 | null {
   if (s.tipo === 'nada') return null;
+  if (s.tipo === 'subelemento') return centroSubelemento(grafo, s);
   if (s.tipo === 'punto') {
     const p = grafo.piezas.find((x) => x.uid === s.pieza);
     const pt = p && esculpidoActual(grafo, def, s.pieza)?.puntos.find((x) => x.id === s.punto);
@@ -91,6 +112,121 @@ export function pivoteDe(grafo: GrafoVehiculo, def: BuscarDef, s: Seleccion): Ve
   if (uids.length === 0) return null;
   const c = centroDe(grafo, def, uids);
   return [redondear(c.x), redondear(c.y), redondear(c.z)];
+}
+
+// — F11 (BL-T11-SUBSEL, D-101): vértices, aristas y caras de la malla de una pieza —
+
+/** El paso de girar un subelemento con el modo técnico, en grados (`Gizmo.md` v4: 0,1°; sin él, `PASO_GIRO_GRADOS`). */
+export const PASO_GIRO_SUBELEMENTO_TECNICO_GRADOS = 0.1;
+
+/** Los vértices que mueve un subelemento: el vértice, los dos de cada arista o los de cada cara, sin repetir, en orden de id. Pura. */
+export function verticesDeSubelemento(malla: Pick<MallaPieza, 'caras'>, s: Pick<SeleccionSubelemento, 'clase' | 'ids'>): IdVertice[] {
+  const r = new Set<IdVertice>();
+  for (const id of s.ids) {
+    if (s.clase === 'vertice') r.add(id as IdVertice);
+    else if (s.clase === 'arista') {
+      const ab = leerIdArista(String(id));
+      if (ab) (r.add(ab[0]), r.add(ab[1]));
+    } else for (const v of malla.caras.find((c) => c.id === id)?.v ?? []) r.add(v);
+  }
+  return [...r].sort((a, b) => a - b);
+}
+
+/** La pose de una pieza para pasar entre su marco (mm, X reflejada si está `espejada`) y el del vehículo (m). */
+interface PoseMalla {
+  q: Quaternion;
+  pos: Vector3;
+  sx: 1 | -1;
+}
+const poseDe = (p: PiezaColocada): PoseMalla => ({ q: cuaternionDe(p.rotacion), pos: new Vector3(...p.posicion), sx: p.espejada ? -1 : 1 });
+/** Un punto de la malla (mm, marco de la pieza) en el marco del vehículo (m). */
+export function vehiculoDeLocalMm(p: Pick<PiezaColocada, 'rotacion' | 'posicion' | 'espejada'>, mm: readonly number[]): Vec3 {
+  const o = poseDe(p as PiezaColocada);
+  const v = new Vector3((o.sx * mm[0]!) / MM_POR_M, mm[1]! / MM_POR_M, mm[2]! / MM_POR_M).applyQuaternion(o.q).add(o.pos);
+  return [v.x, v.y, v.z];
+}
+/** Una dirección del vehículo (m) en el marco de la malla de la pieza (mm). */
+function direccionLocalMm(o: PoseMalla, d: Vec3): Vector3 {
+  const v = new Vector3(...d).applyQuaternion(o.q.clone().invert()).multiplyScalar(MM_POR_M);
+  v.x *= o.sx;
+  return v;
+}
+
+/** El centro de un subelemento (el promedio de sus vértices) en m en el marco del vehículo, o null si la pieza no tiene malla o el subelemento no está. */
+export function centroSubelemento(grafo: GrafoVehiculo, s: SeleccionSubelemento): Vec3 | null {
+  const p = grafo.piezas.find((x) => x.uid === s.pieza);
+  if (!p?.malla) return null;
+  const pos = new Map(p.malla.vertices.map((v) => [v.id, v.p]));
+  const ids = verticesDeSubelemento(p.malla, s).filter((i) => pos.has(i));
+  if (ids.length === 0) return null;
+  const c = [0, 1, 2].map((k) => ids.reduce((t, i) => t + pos.get(i)![k]!, 0) / ids.length);
+  return vehiculoDeLocalMm(p, c).map((x) => redondear(x)) as Vec3;
+}
+
+/**
+ * Mueve o gira los vértices de un subelemento en la malla de su pieza (D-101). `t.delta` va en m del vehículo; el giro, alrededor del centro del subelemento
+ * y de un eje del vehículo. Los vértices quedan al mm; las caras que se tuercen se parten en triángulos (el primero conserva el id de la cara: los ids de
+ * vértice no cambian nunca). La malla se valida (`moldearPieza`: tope de `PA-21`, cerrada, sin cruzarse) y pierde sus convexos (se calculan al soltar, fuera
+ * del cuadro). Estirar no aplica. No toca el modelo. Pura.
+ */
+export function transformarSubelemento(grafo: GrafoVehiculo, def: BuscarDef, s: SeleccionSubelemento, t: Transformacion): ResultadoTransformacion {
+  const nada = (motivo: string): ResultadoTransformacion => ({ ok: false, grafo, motivo, piezas: [s.pieza], avisos: [] });
+  if (t.modo === 'estirar') return nada(`${NOMBRE_SUBELEMENTO[s.clase][0]}: no se estira, se mueve${s.clase === 'vertice' ? '' : ' o se gira'}.`);
+  if (t.modo === 'girar' && s.clase === 'vertice' && s.ids.length === 1) return nada('Un vértice solo se mueve.');
+  const i = grafo.piezas.findIndex((x) => x.uid === s.pieza);
+  const p = grafo.piezas[i];
+  if (!p?.malla) return nada('Esa pieza ya no tiene malla.');
+  const m = p.malla;
+  const ids = new Set(verticesDeSubelemento(m, s));
+  if (ids.size === 0) return nada(`Ese ${NOMBRE_SUBELEMENTO[s.clase][0].toLowerCase()} ya no está.`);
+  const o = poseDe(p);
+  let mover: (v: VerticeMm) => VerticeMm;
+  if (t.modo === 'mover') {
+    const d = direccionLocalMm(o, t.delta);
+    mover = (v) => redondearMm([v[0] + d.x, v[1] + d.y, v[2] + d.z]);
+  } else {
+    const elegidos = m.vertices.filter((v) => ids.has(v.id));
+    const c = new Vector3(...[0, 1, 2].map((k) => elegidos.reduce((x, v) => x + v.p[k]!, 0) / elegidos.length));
+    const eje = direccionLocalMm(o, [t.eje === 'x' ? 1 : 0, t.eje === 'y' ? 1 : 0, t.eje === 'z' ? 1 : 0]).normalize();
+    // Con la X reflejada, el giro en el marco de la malla va al revés (el determinante es −1).
+    const q = new Quaternion().setFromAxisAngle(eje, ((o.sx * t.grados) * Math.PI) / 180);
+    mover = (v) => {
+      const w = new Vector3(...v).sub(c).applyQuaternion(q).add(c);
+      return redondearMm([w.x, w.y, w.z]);
+    };
+  }
+  const movida: MallaPieza = { ...m, vertices: m.vertices.map((v) => (ids.has(v.id) ? { ...v, p: mover(v.p) } : v)) };
+  if (movida.vertices.every((v, k) => v.p.every((x, j) => x === m.vertices[k]!.p[j]))) return nada('Es menos de 1 mm: no cambia nada.');
+  const partida = partirCarasTorcidas(m, movida);
+  const r = moldearPieza(p, def(p.tipo), () => ({ ok: true, malla: partida }));
+  if (!r.ok) return nada(`No se puede: ${r.motivo}`);
+  const piezas = [...grafo.piezas];
+  piezas[i] = r.pieza;
+  return { ok: true, grafo: { ...grafo, piezas }, piezas: [s.pieza], avisos: r.avisos };
+}
+
+/** El nombre corto de lo elegido para la lectura del gizmo: «Cara de arriba», «Arista», «2 vértices». */
+export function nombreCortoSubelemento(malla: Pick<MallaPieza, 'vertices' | 'caras'> | undefined, s: Pick<SeleccionSubelemento, 'clase' | 'ids'>): string {
+  if (s.ids.length > 1) return `${s.ids.length} ${NOMBRE_SUBELEMENTO[s.clase][1]}`;
+  if (s.clase === 'cara' && malla) return nombreDeCara(malla, s.ids[0] as number);
+  return NOMBRE_SUBELEMENTO[s.clase][0];
+}
+
+/** La lectura de un arrastre de subelemento, en mm o en grados: «Cara de arriba · Y +90 mm», «Arista · giro alrededor de X: +15°». */
+export function lecturaSubelemento(nombre: string, asa: AsaGizmo, cantidad: number | [number, number]): string {
+  const mm = (x: number) => `${x < 0 ? '−' : '+'}${fmtMm(Math.abs(x) * MM_POR_M)}`;
+  if (asa.eje === null) {
+    const [x, z] = Array.isArray(cantidad) ? cantidad : [0, 0];
+    return `${nombre} · X ${mm(x)} · Z ${mm(z)} mm`;
+  }
+  const c = Array.isArray(cantidad) ? 0 : cantidad;
+  if (asa.modo === 'girar') return `${nombre} · giro alrededor de ${LETRA[asa.eje]}: ${c < 0 ? '−' : '+'}${redondear(Math.abs(c), 10).toLocaleString('es-ES')}°`;
+  return `${nombre} · ${LETRA[asa.eje]} ${mm(c * asa.signo)} mm`;
+}
+
+/** La placa E7 con el foco del teclado en el gizmo de un subelemento (`Malla.md` MV6; Mayús = 125 mm queda `TODO(spec)`). */
+export function lecturaTecladoSubelemento(tecnico: boolean): string {
+  return `V vértice · A arista · C cara · Tab recorre · flechas mueven ${tecnico ? '1 mm' : '10 mm'} · Esc suelta`;
 }
 
 /**
@@ -204,6 +340,8 @@ export function cantidadDePuntero(
   anillo?: { desde: [number, number]; pivote: [number, number] },
 ): number | [number, number] {
   const d: [number, number] = [dx, -dy];
+  // BL-T11-ASAS: las asas N y B no mueven lo elegido; su arrastre lo lleva Modelar (`arrastrarAsaF11`), con la dirección que da `EstadoGizmo.direccionAsa`.
+  if (asa.id === 'asaN' || asa.id === 'asaB') return 0;
   if (asa.modo === 'girar' && asa.eje) {
     if (!anillo) return 0;
     const [px, py] = anillo.pivote;
@@ -244,9 +382,16 @@ export interface OpcionesGizmo {
   alPrevia?: (p: { grafo: GrafoVehiculo; piezas: Uid[]; valida: boolean } | null) => void;
   /** Cambió el estado del gizmo (asa activa, foco, arrastre). */
   alCambiar?: () => void;
+  /**
+   * F11 (BL-T11-SUBSEL): aplicar el grafo de un arrastre que cambió la malla de un subelemento (un paso de deshacer). El taller lo engancha para calcular los
+   * convexos fuera del cuadro (`mallaConConvexos`); sin él, se aplica enseguida sin convexos (la física los pide al armar).
+   */
+  aplicarMalla?: (grafo: GrafoVehiculo, piezas: Uid[]) => void;
+  /** F11: el modo técnico está encendido (el subelemento se mueve de a 1 mm y gira de a 0,1°). Sin él, se lee del contexto F10 de la selección. */
+  modoTecnico?: () => boolean;
 }
 
-type Arrastre = { asa: AsaGizmo; base: GrafoVehiculo; seleccion: Seleccion; cantidad: number | [number, number]; resultado: ResultadoTransformacion | null; giradoColocar: number };
+type Arrastre = { asa: AsaGizmo; base: GrafoVehiculo; seleccion: SeleccionTaller; cantidad: number | [number, number]; resultado: ResultadoTransformacion | null; giradoColocar: number };
 
 /**
  * El gizmo del taller: lee la selección del editor, escribe `EstadoGizmo` y transforma. Un arrastre es: `empezarArrastre(asa)` → `arrastrar(cantidad)` (cada
@@ -277,10 +422,58 @@ export class EditorGizmo {
     return this.op.colocando?.() ?? null;
   }
 
+  /** ¿Modo técnico encendido? (lo da el taller o el contexto F10 de la selección). */
+  private tecnico(): boolean {
+    return this.op.modoTecnico?.() ?? !!this.sel.contexto().f10?.modoTecnico;
+  }
+
+  /**
+   * F11 (`Gizmo.md` v4): el gizmo de un subelemento es el de punto (flechas y disco; objetivo `punto`), con los anillos si es una arista, una cara o varios
+   * vértices. Mueve de a 10 mm y gira de a 15° (1 mm y 0,1° con el modo técnico). El asa N de la cara es de Extruir y Hueco (no está aquí).
+   */
+  private estadoSubelemento(s: SeleccionSubelemento, grafo: GrafoVehiculo): EstadoGizmo | null {
+    const posicion = centroSubelemento(grafo, s);
+    if (!posicion) return null;
+    const gira = s.clase !== 'vertice' || s.ids.length > 1;
+    const asas: IdAsa[] = gira ? ['flechaX', 'flechaY', 'flechaZ', 'anilloX', 'anilloY', 'anilloZ', 'disco'] : ['flechaX', 'flechaY', 'flechaZ', 'disco'];
+    const tec = this.tecnico();
+    const e: EstadoGizmo = {
+      objetivo: 'punto',
+      asas,
+      activa: null,
+      modo: null,
+      foco: null,
+      pivote: { posicion, orientacionGrados: [0, 0, 0] },
+      pasoM: tec ? PASO_SUBELEMENTO_TECNICO_M : PASO_SUBELEMENTO_M,
+      pasoGrados: tec ? PASO_GIRO_SUBELEMENTO_TECNICO_GRADOS : PASO_GIRO_GRADOS,
+      arrastre: null,
+      lectura: null,
+    };
+    return e;
+  }
+
   /** El estado que la escena dibuja (null sin nada elegido ni pieza en la mano). */
   estado(): EstadoGizmo | null {
     const col = this.colocando();
-    const s = this.arr?.seleccion ?? this.sel.seleccion;
+    const s = this.arr?.seleccion ?? this.sel.seleccionTaller;
+    if (!col && s.tipo === 'subelemento') {
+      const grafo = this.arr?.resultado?.ok ? this.arr.resultado.grafo : this.grafo;
+      const e = this.estadoSubelemento(s, grafo);
+      if (!e) return null;
+      if (this.foco && !e.asas.includes(this.foco)) this.foco = null;
+      e.foco = this.foco;
+      const nombre = nombreCortoSubelemento(this.grafo.piezas.find((p) => p.uid === s.pieza)?.malla, s);
+      if (this.arr) {
+        const a = this.arr;
+        e.activa = a.asa.id;
+        e.modo = a.asa.modo;
+        const cantidad = Array.isArray(a.cantidad) ? Math.hypot(...a.cantidad) : a.cantidad;
+        e.arrastre = a.resultado && !a.resultado.ok ? { cantidad, choca: true, motivo: a.resultado.motivo ?? 'No se puede.' } : { cantidad, choca: false };
+        e.lectura = lecturaSubelemento(nombre, a.asa, a.cantidad);
+      } else if (this.foco) e.lectura = lecturaTecladoSubelemento(this.tecnico());
+      return e;
+    }
+    if (s.tipo === 'subelemento') return null;
     const grafo = this.arr?.resultado?.ok ? this.arr.resultado.grafo : this.grafo;
     const pivote = col ? col.pivote : pivoteDe(grafo, this.def, s);
     if (!pivote) return null;
@@ -303,6 +496,11 @@ export class EditorGizmo {
     return this.arr !== null;
   }
 
+  /** F11: el grafo como quedaría con el arrastre de ahora, si vale (para dibujar la malla movida); null sin arrastre. */
+  get grafoPrevia(): GrafoVehiculo | null {
+    return this.arr?.resultado?.ok ? this.arr.resultado.grafo : null;
+  }
+
   /** Tab / Mayús + Tab: el foco pasa al asa siguiente o a la anterior. */
   moverFoco(sentido: 1 | -1): IdAsa | null {
     const e = this.estado();
@@ -321,7 +519,7 @@ export class EditorGizmo {
     if (this.arr) return false;
     const e = this.estado();
     if (!e || !e.asas.includes(id)) return false;
-    this.arr = { asa: asaPorId(id), base: this.modelo.grafo, seleccion: this.sel.seleccion, cantidad: id === 'disco' ? [0, 0] : 0, resultado: null, giradoColocar: 0 };
+    this.arr = { asa: asaPorId(id), base: this.modelo.grafo, seleccion: this.sel.seleccionTaller, cantidad: id === 'disco' ? [0, 0] : 0, resultado: null, giradoColocar: 0 };
     this.op.alCambiar?.();
     return true;
   }
@@ -349,7 +547,11 @@ export class EditorGizmo {
       return;
     }
     const t = this.transformacion(a.asa, c);
-    a.resultado = t ? transformar(a.base, this.def, a.seleccion, t, { vecinas: this.op.vecinas?.() ?? this.sel.vecinas }) : null;
+    a.resultado = t
+      ? a.seleccion.tipo === 'subelemento'
+        ? transformarSubelemento(a.base, this.def, a.seleccion, t)
+        : transformar(a.base, this.def, a.seleccion, t, { vecinas: this.op.vecinas?.() ?? this.sel.vecinas })
+      : null;
     this.op.alPrevia?.(a.resultado ? { grafo: a.resultado.grafo, piezas: a.resultado.piezas, valida: a.resultado.ok } : null);
     this.op.alCambiar?.();
   }
@@ -383,8 +585,59 @@ export class EditorGizmo {
     this.op.alCambiar?.();
     if (!r) return { ok: true };
     if (!r.ok) return { ok: false, motivo: `${r.motivo ?? 'No cabe ahí'}: vuelve a donde estaba.` };
+    if (a.seleccion.tipo === 'subelemento') {
+      const sub = a.seleccion;
+      if (this.op.aplicarMalla) this.op.aplicarMalla(r.grafo, r.piezas);
+      else this.modelo.aplicarCambio(r.grafo);
+      const nombre = nombreCortoSubelemento(r.grafo.piezas.find((p) => p.uid === sub.pieza)?.malla, sub);
+      return { ok: true, aviso: [lecturaSubelemento(nombre, a.asa, a.cantidad), ...r.avisos].join('. ') };
+    }
     this.modelo.aplicarCambio(r.grafo);
     const lectura = lecturaDe(a.asa, e?.objetivo ?? 'pieza', a.cantidad, { ...(a.seleccion.tipo === 'punto' ? { punto: a.seleccion.punto } : {}), ...(r.medida ? { medida: r.medida } : {}) });
+    return { ok: true, aviso: [lectura, ...r.avisos].join('. ') };
+  }
+
+  /**
+   * F11 (BL-T11-SUBSEL): mover lo elegido (un subelemento) con números: `deltaMm` en mm del vehículo (X izquierda, Y arriba, Z adelante), enteros. Un paso
+   * de deshacer; si la malla no vale, nada cambia y dice por qué. Lo usan los campos en mm de la hoja Malla y el modo técnico.
+   */
+  moverSubelementoMm(deltaMm: Vec3): ResultadoAccion {
+    const s = this.sel.seleccionTaller;
+    if (s.tipo !== 'subelemento') return { ok: false, motivo: 'Elige un vértice, una arista o una cara.' };
+    if (this.arr) this.cancelar();
+    const d = deltaMm.map((x) => Math.round(x)) as Vec3;
+    if (d.every((x) => x === 0)) return { ok: false, motivo: 'Es menos de 1 mm: no cambia nada.' };
+    return this.aplicarSubelemento(s, { modo: 'mover', delta: d.map((x) => x / MM_POR_M) as Vec3 }, `${nombreCortoSubelemento(this.mallaDe(s.pieza), s)} · ${d.map((x, i) => `${'XYZ'[i]} ${x < 0 ? '−' : '+'}${fmtMm(Math.abs(x))}`).filter((_, i) => d[i] !== 0).join(' · ')} mm`);
+  }
+
+  /** F11: llevar el centro del subelemento a una posición, en mm del vehículo (enteros). Un paso de deshacer. */
+  ponerSubelementoEnMm(posicionMm: Vec3): ResultadoAccion {
+    const s = this.sel.seleccionTaller;
+    if (s.tipo !== 'subelemento') return { ok: false, motivo: 'Elige un vértice, una arista o una cara.' };
+    const c = centroSubelemento(this.grafo, s);
+    if (!c) return { ok: false, motivo: 'Ese subelemento ya no está.' };
+    return this.moverSubelementoMm(posicionMm.map((x, i) => Math.round(x) - Math.round(c[i]! * MM_POR_M)) as Vec3);
+  }
+
+  /** F11: girar el subelemento alrededor de un eje del vehículo, en grados (con una décima), sobre su centro. Un paso de deshacer. */
+  girarSubelemento(eje: EjeGizmo, grados: number): ResultadoAccion {
+    const s = this.sel.seleccionTaller;
+    if (s.tipo !== 'subelemento') return { ok: false, motivo: 'Elige una arista, una cara o varios vértices.' };
+    if (this.arr) this.cancelar();
+    const g = Math.round(grados * 10) / 10;
+    return this.aplicarSubelemento(s, { modo: 'girar', eje, grados: g }, lecturaSubelemento(nombreCortoSubelemento(this.mallaDe(s.pieza), s), asaPorId(eje === 'x' ? 'anilloX' : eje === 'y' ? 'anilloY' : 'anilloZ'), g));
+  }
+
+  private mallaDe(uid: Uid): MallaPieza | undefined {
+    return this.grafo.piezas.find((p) => p.uid === uid)?.malla;
+  }
+
+  private aplicarSubelemento(s: SeleccionSubelemento, t: Transformacion, lectura: string): ResultadoAccion {
+    const r = transformarSubelemento(this.modelo.grafo, this.def, s, t);
+    if (!r.ok) return { ok: false, motivo: r.motivo ?? 'No se puede.' };
+    if (this.op.aplicarMalla) this.op.aplicarMalla(r.grafo, r.piezas);
+    else this.modelo.aplicarCambio(r.grafo);
+    this.op.alCambiar?.();
     return { ok: true, aviso: [lectura, ...r.avisos].join('. ') };
   }
 
@@ -414,6 +667,8 @@ export class EditorGizmo {
   }
 
   private motivoSinEstirar(): string | null {
+    const t = this.sel.seleccionTaller;
+    if (t.tipo === 'subelemento') return `${NOMBRE_SUBELEMENTO[t.clase][0]}: no se estira, se mueve${t.clase === 'vertice' ? '' : ' o se gira'}.`;
     const s = this.sel.seleccion;
     if (s.tipo === 'grupo' || s.tipo === 'varias') return 'Un grupo no se estira: usa «Tamaño ×½ … ×2».';
     if (s.tipo === 'punto') return 'Un punto solo se mueve.';
@@ -457,6 +712,7 @@ export class EditorGizmo {
       const id: IdAsa = dir.eje === 'x' ? 'cuboX' : dir.eje === 'y' ? 'cuboY' : 'cuboZ';
       if (!e.asas.includes(id)) return { ok: false, motivo: this.motivoSinEstirar() ?? 'Lo elegido no se estira.' };
       if (this.arr) this.cancelar();
+      if (this.sel.seleccionTaller.tipo === 'subelemento') return { ok: false, motivo: this.motivoSinEstirar()! };
       const r = transformar(this.modelo.grafo, this.def, this.sel.seleccion, { modo: 'estirar', eje: dir.eje, cara: dir.signo, deltaM: m.signo * e.pasoM });
       if (!r.ok) return { ok: false, motivo: r.motivo ?? 'No se puede estirar.' };
       this.modelo.aplicarCambio(r.grafo);

@@ -1,7 +1,12 @@
 import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 // Sitio estático (D-2): `npm run build` deja todo en dist/.
 // `npm run dev -- --host` abre el servidor a la red de casa para la tablet y el teléfono.
+
+/** Tope de un archivo en el precache: el JS de la app lleva dentro el WebAssembly de Rapier (~6,3 MB sin comprimir). */
+export const PRECACHE_TOPE_BYTES = 16 * 1024 * 1024;
+
 export default defineConfig({
   base: './',
   build: {
@@ -10,6 +15,54 @@ export default defineConfig({
     // Rapier compat lleva su WebAssembly dentro del JS (~1,8 MB con gzip en total): se sabe y se acepta en F0.
     chunkSizeWarningLimit: 6000,
   },
+  plugins: [
+    // BL-MJ-1: jugar sin conexión e instalar como app. El registro lo hace src/pwa/registro.ts (placa «Hay una versión nueva»).
+    VitePWA({
+      registerType: 'prompt',
+      injectRegister: false,
+      includeAssets: ['icons/icon-180.png'],
+      manifest: {
+        name: 'Blocky',
+        short_name: 'Blocky',
+        description: 'Arma vehículos con bloques y piezas y manéjalos en el navegador.',
+        lang: 'es',
+        id: './',
+        start_url: './',
+        scope: './',
+        display: 'standalone',
+        orientation: 'any',
+        background_color: '#e9ecef',
+        theme_color: '#e9ecef',
+        icons: [
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,wasm,json}'],
+        maximumFileSizeToCacheInBytes: PRECACHE_TOPE_BYTES,
+        cleanupOutdatedCaches: true,
+        navigateFallback: 'index.html',
+        runtimeCaching: [
+          // Fuentes de Google: la hoja cambia poco y los archivos nunca; quedan guardados tras la primera visita con red.
+          {
+            urlPattern: ({ url }) => url.origin === 'https://fonts.googleapis.com',
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'blocky-fuentes-hoja', cacheableResponse: { statuses: [0, 200] } },
+          },
+          {
+            urlPattern: ({ url }) => url.origin === 'https://fonts.gstatic.com',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'blocky-fuentes',
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 30, maxAgeSeconds: 365 * 24 * 60 * 60 },
+            },
+          },
+        ],
+      },
+    }),
+  ],
   server: { port: 5173 },
   preview: { port: 4173 },
 });

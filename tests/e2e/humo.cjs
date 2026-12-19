@@ -1,8 +1,10 @@
 // Prueba de humo de punta a punta en Chromium (Playwright), la que corre el CI en cada PR (trabajo `humo` de .github/workflows/ci.yml).
-// Sirve el build de dist/ con `vite preview` y comprueba tres cosas, sin errores de consola ni de página:
+// Sirve el build de dist/ con `vite preview` y comprueba cuatro cosas, sin errores de consola ni de página:
 //   1) el juego arranca: aparece `window.__blocky`, el modo es «taller» y no sale el cartel «Blocky no pudo arrancar»;
 //   2) el taller coloca una pieza: se toma el bloque de la paleta y se pone en el suelo (0 → 1 pieza);
-//   3) la prueba del carro corre: con `?ejemplo=chasis-esculpido`, «Probar», W unos segundos; hay telemetría y el carro avanza.
+//   3) la prueba del carro corre: con `?ejemplo=chasis-esculpido`, «Probar», W unos segundos; hay telemetría y el carro avanza;
+//   4) la placa «Algo falló» (BL-VR-10, pedido de BL-MJ-7): `__blocky.fallo.probar()` la abre, Esc la cierra, el vehículo queda en la copia de rescate y,
+//      al volver a abrir, la hoja de recuperar ofrece «Recuperar el vehículo de antes del fallo», lo abre y borra la copia. El error provocado no cuenta como fallo.
 // Uso: npx vite build && node tests/e2e/humo.cjs   (en 1280 × 800 con ratón y teclado; capturas en tests/capturas/humo/ si falla)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -16,6 +18,10 @@ const BASE = `http://127.0.0.1:${PUERTO}/`;
 const ARRANQUE_MS = 60000;
 const MANEJO_S = 5;
 const VELOCIDAD_MIN_KMH = 3;
+
+/** El mensaje del error que el paso 4 provoca a propósito: los errores que lo traen no cuentan como fallo del humo. */
+const FALLO_PROVOCADO = 'Fallo provocado por el humo';
+const CLAVE_RESCATE = 'blocky:rescate';
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const fallas = [];
@@ -34,9 +40,11 @@ function afirmar(cond, msg) {
 async function abrir(ctx, ruta, etiqueta) {
   const page = await ctx.newPage();
   page.on('console', (m) => {
-    if (m.type() === 'error') errores.push(`${etiqueta} · consola: ${m.text()}`);
+    if (m.type() === 'error' && !m.text().includes(FALLO_PROVOCADO)) errores.push(`${etiqueta} · consola: ${m.text()}`);
   });
-  page.on('pageerror', (e) => errores.push(`${etiqueta} · página: ${e.message}`));
+  page.on('pageerror', (e) => {
+    if (!e.message.includes(FALLO_PROVOCADO)) errores.push(`${etiqueta} · página: ${e.message}`);
+  });
   await page.goto(BASE + ruta);
   return page;
 }
@@ -112,6 +120,51 @@ async function prueba(ctx) {
   await page.close();
 }
 
+/** 4: la placa «Algo falló» sale con un error provocado, Esc la cierra, y la copia de rescate se ofrece al volver a abrir. */
+async function placa(ctx) {
+  console.log('Placa «Algo falló» y rescate');
+  const page = await abrir(ctx, '?ejemplo=chasis-esculpido', 'placa');
+  if (!(await arranca(page, 'placa'))) return capturar(page, 'placa-arranque');
+  const piezas = (await estado(page)).grafo.piezas.length;
+  await page.evaluate((m) => window.__blocky.fallo.probar(m), FALLO_PROVOCADO);
+  await page.waitForFunction(() => window.__blocky.fallo.abierta(), null, { timeout: 5000 }).catch(() => {});
+  const visible = await page.locator('.bl-fallo__placa').isVisible().catch(() => false);
+  if (!afirmar(visible && (await page.evaluate(() => window.__blocky.fallo.abierta())), 'un error sin atrapar abre la placa «Algo falló»')) return capturar(page, 'placa-abrir');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.__blocky.fallo.abierta(), null, { timeout: 3000 }).catch(() => {});
+  const cerrada = (await page.locator('.bl-fallo__placa').count()) === 0 || !(await page.locator('.bl-fallo__placa').first().isVisible());
+  if (!afirmar(cerrada && !(await page.evaluate(() => window.__blocky.fallo.abierta())), 'Esc cierra la placa')) await capturar(page, 'placa-esc');
+  const copia = await page.evaluate(() => window.__blocky.fallo.rescate());
+  let datos = null;
+  try {
+    datos = JSON.parse(copia);
+  } catch {
+    /* lo dice la afirmación */
+  }
+  afirmar(Boolean(datos && typeof datos.guardado === 'string' && datos.grafo && datos.grafo.piezas.length === piezas), `el vehículo (${piezas} piezas) quedó en la copia de rescate con su hora`);
+  if (!datos) return page.close();
+  // Lo autoguardado al salir de la página trae el mismo vehículo: para que el rescate sea «otro y más nuevo», se le cambia el nombre y la hora.
+  datos.grafo.nombre = 'Rescate del humo';
+  datos.guardado = new Date(Date.now() + 3600e3).toISOString();
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [CLAVE_RESCATE, JSON.stringify(datos)]);
+  await page.close();
+
+  const otra = await abrir(ctx, '', 'rescate');
+  if (!(await arranca(otra, 'rescate'))) return capturar(otra, 'rescate-arranque');
+  const boton = otra.locator('[data-accion="recuperar-rescate"]');
+  await boton.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  if (!afirmar(await boton.isVisible().catch(() => false), 'al abrir, la hoja ofrece «Recuperar el vehículo de antes del fallo»')) {
+    await capturar(otra, 'rescate-hoja');
+    return otra.close();
+  }
+  await boton.click();
+  await otra.waitForFunction((n) => window.__blocky.estado().grafo.piezas.length === n, piezas, { timeout: 5000 }).catch(() => {});
+  const e = await estado(otra);
+  afirmar(e.grafo.piezas.length === piezas && e.grafo.nombre === 'Rescate del humo', `«Recuperar» abre el vehículo de antes del fallo (${e.grafo.piezas.length} piezas)`);
+  afirmar((await otra.evaluate((k) => localStorage.getItem(k), CLAVE_RESCATE)) === null, 'usada, la copia de rescate se borra');
+  await otra.close();
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
     console.error('Falta dist/: corre antes «npx vite build».');
@@ -126,6 +179,7 @@ async function main() {
     const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
     await taller(ctx);
     await prueba(ctx);
+    await placa(ctx);
     await ctx.close();
   } finally {
     await navegador.close();

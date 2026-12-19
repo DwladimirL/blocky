@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <title>Blocky · prueba del modo Escenario (BL-T12-MODO)</title>
+  </head>
+  <body>
+    <!-- Página de prueba de BL-T12-MODO: monta el taller, el modo Vía con ?f12 y el modo «Escenario» sin el arranque (src/main.ts).
+         Se abre con `npx vite` en /tests/unit/f12/modo/pagina.html (?f12=0 apaga la bandera; ?sin-idb simula un navegador sin IndexedDB). -->
+    <div id="bl-app">
+      <canvas id="bl-lienzo" tabindex="0" aria-label="Vista 3D"></canvas>
+    </div>
+    <script type="module" src="./pagina.ts"></script>
+  </body>
+</html>

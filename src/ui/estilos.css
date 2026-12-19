@@ -141,7 +141,7 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-boton--freno:active, .bl-boton--presionado { background: var(--bl-color-acento); color: var(--bl-color-acento-texto); border-color: transparent; }
 .bl-boton--freno { position: absolute; right: max(24px, env(safe-area-inset-right)); bottom: max(40px, env(safe-area-inset-bottom)); width: 96px; height: 96px; border-radius: 50%; font-weight: 700; touch-action: none; }
 
-.bl-modal { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; padding: var(--bl-espacio-4); }
+.bl-modal { position: absolute; inset: 0; background: var(--velo-dialogo); display: grid; place-items: center; padding: var(--bl-espacio-4); }
 .bl-modal__caja { background: var(--bl-color-panel-solido); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra); width: min(520px, 100%); max-height: 100%; overflow-y: auto; padding: var(--bl-espacio-4); user-select: text; }
 .bl-modal__cabeza { display: flex; justify-content: space-between; align-items: center; }
 .bl-modal__cabeza h2 { margin: 0; }
@@ -151,11 +151,20 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-planos__nota { font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); }
 .bl-planos__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--bl-espacio-2); }
 .bl-planos__vacio { color: var(--bl-color-texto-suave); }
-.bl-plano { display: flex; gap: var(--bl-espacio-2); align-items: center; border: 1px solid var(--bl-color-borde); border-radius: var(--bl-radio); padding: var(--bl-espacio-2); flex-wrap: wrap; }
-.bl-plano img, .bl-plano__sin { width: 96px; height: 60px; border-radius: 6px; background: var(--bl-color-fondo); object-fit: cover; display: grid; place-items: center; font-size: 11px; color: var(--bl-color-texto-suave); }
-.bl-plano__datos { flex: 1; display: flex; flex-direction: column; min-width: 120px; }
+/* BL-VR-12: foto a 192 × 120 a la izquierda; nombre y botones a su derecha, así la tarjeta no crece más que la foto. En CH y CV la foto va arriba, al ancho de la tarjeta (16:10). */
+.bl-plano { display: grid; grid-template-columns: var(--plano-foto-ancho) minmax(0, 1fr); grid-template-areas: "foto datos" "foto botones"; column-gap: var(--bl-espacio-2); row-gap: var(--bl-espacio-1); align-items: center; border: 1px solid var(--bl-color-borde); border-radius: var(--bl-radio); padding: var(--bl-espacio-2); }
+.bl-plano__foto { grid-area: foto; width: var(--plano-foto-ancho); height: var(--plano-foto-alto); aspect-ratio: 16 / 10; border-radius: 6px; background: var(--bl-color-fondo); object-fit: cover; }
+.bl-plano__sin { display: grid; place-items: center; font-size: 11px; color: var(--bl-color-texto-suave); }
+.bl-plano__datos { grid-area: datos; display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .bl-plano__datos small { color: var(--bl-color-texto-suave); }
-.bl-plano__botones { display: flex; gap: var(--bl-espacio-1); }
+.bl-plano__botones { grid-area: botones; display: flex; flex-wrap: wrap; gap: var(--bl-espacio-1); }
+/* BL-VR-12: en M y A la caja de Planos se ensancha y la lista va en dos columnas, así la foto más alta no quita tarjetas a la vista. */
+.bl-modal__caja--planos { width: min(var(--planos-caja-ancho), 100%); }
+.bl-modal__caja--planos .bl-planos__lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); }
+.bl-modal__caja--planos .bl-planos__vacio { grid-column: 1 / -1; }
+body[data-clase="CH"] .bl-plano, body[data-clase="CV"] .bl-plano { grid-template-columns: minmax(0, 1fr); grid-template-areas: "foto" "datos" "botones"; }
+body[data-clase="CH"] .bl-plano__foto, body[data-clase="CV"] .bl-plano__foto { width: 100%; height: auto; }
+body[data-clase="CH"] .bl-modal__caja--planos .bl-planos__lista, body[data-clase="CV"] .bl-modal__caja--planos .bl-planos__lista { grid-template-columns: minmax(0, 1fr); }
 .bl-planos__importar { display: inline-flex; align-items: center; margin-top: var(--bl-espacio-3); }
 
 /* Teléfono: la paleta pasa abajo en una tira, los stats se pliegan arriba a la derecha y la vista previa va sobre la paleta. */

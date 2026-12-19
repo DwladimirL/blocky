@@ -1,28 +1,11 @@
-// Nodo `guardado-planos` (D-4): planos en IndexedDB y en archivo .json.
+// Nodo `guardado-planos` (D-4): planos en IndexedDB y en archivo .json. Sin IndexedDB, en la memoria de la pestaña (BL-MJ-2, `tienda.ts`).
 import type { PlanoGuardado, ResumenPlano } from '../contratos/planos';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { serializarGrafo } from '../vehiculo/serializacion';
+import { fabricaDelNavegador, TiendaSegura, type TiendaObjetos } from './tienda';
 
 const BASE = 'blocky';
 const ALMACEN = 'planos';
-
-function abrir(fabrica: IDBFactory): Promise<IDBDatabase> {
-  return new Promise((ok, mal) => {
-    const r = fabrica.open(BASE, 1);
-    r.onupgradeneeded = () => {
-      if (!r.result.objectStoreNames.contains(ALMACEN)) r.result.createObjectStore(ALMACEN, { keyPath: 'id' });
-    };
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => mal(r.error ?? new Error('no se pudo abrir IndexedDB'));
-  });
-}
-
-function pedido<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((ok, mal) => {
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => mal(r.error ?? new Error('IndexedDB falló'));
-  });
-}
 
 export function nuevoId(): string {
   const c = globalThis.crypto;
@@ -34,42 +17,79 @@ export function crearPlano(grafo: GrafoVehiculo, nombre: string, miniatura: stri
   return { id, nombre, creado: creado ?? ahora, actualizado: ahora, miniatura, vehiculo: serializarGrafo({ ...grafo, nombre }) };
 }
 
+/**
+ * Los planos del jugador. En IndexedDB (base `blocky`); sin IndexedDB (navegación privada, BL-F12-VIVO ES13) caen a la memoria de la pestaña
+ * (`persistente` false, `listo()` da false) en vez de fallar: guardar y abrir funcionan hasta cerrar la pestaña, y el arranque lo avisa.
+ */
 export class AlmacenPlanos {
-  private db: Promise<IDBDatabase>;
+  private readonly tienda: TiendaObjetos<PlanoGuardado>;
 
-  constructor(fabrica: IDBFactory = indexedDB) {
-    this.db = abrir(fabrica);
+  /** `fabrica`: la `IDBFactory` (por defecto la del navegador; null = no hay) o una `TiendaObjetos` ya hecha (p. ej. `TiendaMemoriaObjetos`). */
+  constructor(fabrica: IDBFactory | TiendaObjetos<PlanoGuardado> | null = fabricaDelNavegador()) {
+    this.tienda = fabrica && 'obtener' in fabrica ? fabrica : new TiendaSegura<PlanoGuardado>(fabrica, BASE, ALMACEN);
+  }
+
+  /** true si guarda de verdad; false si es la memoria de la pestaña. Se sabe tras `listo()`. */
+  get persistente(): boolean {
+    return this.tienda.persistente;
+  }
+
+  /** Espera a saber dónde se guarda: true IndexedDB, false memoria. Nunca falla. */
+  listo(): Promise<boolean> {
+    return this.tienda.listo();
   }
 
   async guardar(plano: PlanoGuardado): Promise<void> {
-    const db = await this.db;
-    await pedido(db.transaction(ALMACEN, 'readwrite').objectStore(ALMACEN).put(plano));
+    await this.tienda.poner(plano);
   }
 
   async cargar(id: string): Promise<PlanoGuardado | undefined> {
-    const db = await this.db;
-    return pedido<PlanoGuardado | undefined>(db.transaction(ALMACEN).objectStore(ALMACEN).get(id));
+    return this.tienda.obtener(id);
   }
 
   async borrar(id: string): Promise<void> {
-    const db = await this.db;
-    await pedido(db.transaction(ALMACEN, 'readwrite').objectStore(ALMACEN).delete(id));
+    await this.tienda.quitar(id);
   }
 
   /** La lista, del más reciente al más viejo. */
   async listar(): Promise<ResumenPlano[]> {
-    const db = await this.db;
-    const todos = await pedido<PlanoGuardado[]>(db.transaction(ALMACEN).objectStore(ALMACEN).getAll());
+    const todos = await this.tienda.todos();
     return todos
       .map((p) => ({ id: p.id, nombre: p.nombre, actualizado: p.actualizado, miniatura: p.miniatura, piezas: p.vehiculo.grafo.piezas.length }))
       .sort((a, b) => b.actualizado.localeCompare(a.actualizado));
   }
 
+  /**
+   * BL-MJ-13: pone la foto de un plano sin tocar nada más (ni `actualizado`: la lista no cambia de orden por ganar la foto).
+   * true si la guardó; false si el plano ya no está.
+   */
+  async ponerMiniatura(id: string, miniatura: string): Promise<boolean> {
+    const p = await this.tienda.obtener(id);
+    if (!p) return false;
+    await this.tienda.poner({ ...p, miniatura });
+    return true;
+  }
+
   /** Busca por nombre para sobrescribir en vez de duplicar. */
   async porNombre(nombre: string): Promise<PlanoGuardado | undefined> {
-    const db = await this.db;
-    const todos = await pedido<PlanoGuardado[]>(db.transaction(ALMACEN).objectStore(ALMACEN).getAll());
+    const todos = await this.tienda.todos();
     return todos.find((p) => p.nombre === nombre);
+  }
+}
+
+/**
+ * BL-MJ-13: un plano abierto que no tiene foto (viejo, de rescate o guardado sin dibujo) la gana: `dibujar` la saca del vehículo ya abierto y se guarda.
+ * Si ya tenía, o no se pudo dibujar, no hace nada. Devuelve la foto guardada o null. No falla (lo que falle queda en null).
+ */
+export async function completarMiniatura(almacen: Pick<AlmacenPlanos, 'cargar' | 'ponerMiniatura'>, id: string, dibujar: () => string | null): Promise<string | null> {
+  try {
+    const p = await almacen.cargar(id);
+    if (!p || p.miniatura) return null;
+    const foto = dibujar();
+    if (!foto) return null;
+    return (await almacen.ponerMiniatura(id, foto)) ? foto : null;
+  } catch {
+    return null;
   }
 }
 

@@ -34,7 +34,14 @@
     "mis-piezas": "node tests/e2e/mis-piezas.cjs",
     "cierre-t10-t6": "node tests/e2e/cierre-t10-t6.cjs",
     "cierre-t10": "node tests/e2e/cierre-t10.cjs",
-    "tarea-h": "node tests/e2e/tarea-h.cjs"
+    "tarea-h": "node tests/e2e/tarea-h.cjs",
+    "deuda-f10": "node tests/e2e/deuda-f10.cjs",
+    "humo": "node tests/e2e/humo.cjs",
+    "f12": "node tests/e2e/f12.cjs",
+    "arreglos-f12": "node tests/e2e/arreglos-f12.cjs",
+    "sin-conexion": "npx vite build && node tests/unit/pwa/sin-conexion.cjs",
+    "primeros-pasos": "node tests/e2e/primeros-pasos.cjs",
+    "plano-cotas": "node tests/e2e/plano-cotas.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
@@ -47,7 +54,9 @@
     "fake-indexeddb": "^6.2.8",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
+    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2",
+    "workbox-window": "^7.4.1",
     "zod": "^4.6.7"
   }
 }
