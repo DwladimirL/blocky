@@ -996,14 +996,22 @@ export class SimulacionVehiculo {
   }
 
   /** F13: el estado de cada hélice (giro en rpm, empuje en N, sumergida de 0 a 1), para la interfaz y las pruebas. */
-  estadosHelices(): { uid: Uid; rpm: number; empujeN: number; sumergida: number; motivo?: string }[] {
+  estadosHelices(): { uid: Uid; rpm: number; empujeN: number; sumergida: number; centro: [number, number, number] | null; motivo?: string }[] {
     return this.helices.map((h) => ({
       uid: h.uid,
+      centro: this.centroHelice(h),
       rpm: (h.omega * 60) / (2 * Math.PI),
       empujeN: h.salida?.empujeN ?? 0,
       sumergida: h.salida?.sumergida ?? 0,
       ...(h.salida?.motivo ? { motivo: h.salida.motivo } : {}),
     }));
+  }
+
+  private centroHelice(h: HeliceFisica): [number, number, number] | null {
+    const c = this.cuerpos[h.cuerpo]?.cuerpo;
+    if (!c) return null;
+    const r = c.rotation();
+    return aV3(h.centroLocal.clone().applyQuaternion(new Quaternion(r.x, r.y, r.z, r.w)).add(aVec(c.translation())));
   }
 
   private mundoAgua(gravedadMs2: number): MundoAgua {

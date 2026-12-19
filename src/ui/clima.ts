@@ -156,7 +156,7 @@ export class ClimaUI {
     if (this.pestana === 'oleaje' && !mar) this.pestana = 'clima';
     const terreno = this.op.terrenos.find((t) => t.id === this.op.terreno());
     const tab = (id: PestanaClima, nombre: string, deshabilitada = false) =>
-      `<button type="button" role="tab" class="bl-hoja-clima__tab" data-tab="${id}" aria-selected="${this.pestana === id}" aria-disabled="${deshabilitada}" tabindex="${this.pestana === id ? 0 : -1}">${nombre}</button>`;
+      `<button type="button" role="tab" class="bl-hoja-clima__tab" data-tab="${id}" aria-selected="${this.pestana === id}" aria-disabled="${deshabilitada}">${nombre}</button>`;
     this.hoja.innerHTML = `
       <header class="bl-hoja-clima__cabeza">
         <h3 class="bl-hoja-clima__titulo">Clima y terreno</h3>

@@ -249,6 +249,13 @@ function registrarClima(ctx: Contexto): void {
       return { tiempoS: p.sim.tiempoS, sumergida: p.sim.fraccionSumergida, helices: p.sim.estadosHelices(), velocidadKmh: p.telemetria.velocidadKmh, altitudM: p.telemetria.altitudM };
     },
     particulas: () => escena.cantidadParticulas,
+    /** Pone este grafo en el taller (como abrir un plano): las e2e prueban un barco sin un ejemplo propio. */
+    cargar: (g: GrafoVehiculo) => {
+      if (ctx.prueba) ctx.volverAlTaller();
+      modelo.reemplazar(structuredClone(g));
+      ctx.taller.refrescar();
+      escena.centrarOrbita(modelo.grafo, def);
+    },
     aguas: () => escena.aguas.length,
   };
 }
