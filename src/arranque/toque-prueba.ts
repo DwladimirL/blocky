@@ -228,7 +228,7 @@ export class ToquePrueba {
   }
 }
 
-/** Monta el toque de la prueba (solo con `?f12`). */
-export function registrarToquePrueba(ctx: Contexto): ToquePrueba | null {
-  return ctx.f12 ? new ToquePrueba(ctx) : null;
+/** Monta el toque de la prueba (solo con `?f12`): `ctx.toquePrueba`. Va después de `registrarEscenario`. */
+export function registrarToquePrueba(ctx: Contexto): void {
+  ctx.toquePrueba = ctx.f12 ? new ToquePrueba(ctx) : null;
 }

@@ -5,7 +5,6 @@ import { Vector3 } from 'three';
 import { montarModoEscenario } from '../editor/modo-escenario';
 import { BandaAvisos12 } from '../ui/modo-escenario';
 import type { Contexto } from './contexto';
-import { registrarToquePrueba } from './toque-prueba';
 
 export function registrarEscenario(ctx: Contexto): void {
   ctx.modoEscenario = null;
@@ -32,7 +31,6 @@ export function registrarEscenario(ctx: Contexto): void {
   lienzo.addEventListener('pointerdown', () => {
     if (modo.abierto && document.activeElement !== lienzo) lienzo.focus({ preventScroll: true });
   });
-  ctx.toquePrueba = registrarToquePrueba(ctx);
   registrarDepuracionF12(ctx);
   // Los objetos del último escenario del terreno se ven también en el taller (el dibujo queda en la escena aunque el modo esté cerrado).
   void modo.listo.then(() => {
