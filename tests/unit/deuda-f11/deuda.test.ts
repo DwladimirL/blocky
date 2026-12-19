@@ -175,8 +175,8 @@ describe('S17 · la silueta de 64 × 48 de «Guardar como pieza»', () => {
       expect(y).toBeLessThanOrEqual(48);
     }
     // 200 × 100 px → 56 × 28: centrada en alto (10 … 38).
-    expect(Math.min(...nums.map((n) => n[1]))).toBeCloseTo(10, 6);
-    expect(Math.max(...nums.map((n) => n[1]))).toBeCloseTo(38, 6);
+    expect(Math.min(...nums.map((n) => n[1]!))).toBeCloseTo(10, 6);
+    expect(Math.max(...nums.map((n) => n[1]!))).toBeCloseTo(38, 6);
   });
 
   it('nada que dibujar (sin piezas en pantalla, o puntos no finitos): null, la hoja usa la miniatura', () => {

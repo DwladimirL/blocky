@@ -750,7 +750,7 @@ async function arrancar(): Promise<void> {
   function mecanismosRigidos(sesion: SesionPrueba, g: GrafoVehiculo): number {
     if (!sesion.mecanismosQuedanRigidos) return 0;
     const vivas = rotulasEntreRuedas(g, def);
-    return Math.max(1, g.uniones.filter((u) => esUnionDeMecanismo(u) && !vivas.has(u.uid)).length);
+    return Math.max(1, g.uniones.filter((u) => esUnionDeMecanismo(u, g, def) && !vivas.has(u.uid)).length);
   }
   // BL-MEC parte 3: `?ejemplo=primera-biela` abre el taller con el ejemplo guiado (el enlace de la guía del panel Unir lo abre en el banco).
   ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
