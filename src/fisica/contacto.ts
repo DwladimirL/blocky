@@ -1,8 +1,8 @@
 // Contacto entre materiales (F12, D-96, D-107, nodo `contacto-materiales`): la fricción y el rebote con que choca cada collider, y las reglas de Rapier para
 // combinar dos superficies. Módulo aparte: no importa `simulacion.ts` (D-108). El enganche lo hace el cierre de F12 al armar los colliders, solo con `?f12`.
 import { CoefficientCombineRule } from '@dimforge/rapier3d-compat';
-import type { DefinicionPieza, IdMaterial, ReglaCombinacion } from '../contratos/catalogo';
-import { acotarCoeficiente, combinarCoeficientes, contactoDeMaterial, REBOTE_SIN_CIFRA, REGLA_FRICCION, REGLA_REBOTE } from '../contratos/catalogo';
+import type { ContactoEntre, DefinicionPieza, IdMaterial, ReglaCombinacion } from '../contratos/catalogo';
+import { acotarCoeficiente, contactoDeMaterial, contactoEntre as contactoEntreSuperficies, REBOTE_SIN_CIFRA, REGLA_FRICCION, REGLA_REBOTE } from '../contratos/catalogo';
 import type { ElementoMundo } from '../contratos/mundo';
 import { FRICCION_MAX_ELEMENTO } from '../contratos/mundo';
 import { material } from '../catalogo/materiales';
@@ -74,9 +74,12 @@ export function contactoDeElemento(e: Pick<ElementoMundo, 'friccion' | 'rebote'>
   };
 }
 
-/** Lo que resulta cuando dos superficies se tocan, con las reglas del contrato: fricción promedio, rebote el mayor. Pura; es la cifra que muestra el panel. */
-export function contactoEntre(a: ContactoCollider, b: ContactoCollider): { friccion: number; rebote: number } {
-  return { friccion: combinarCoeficientes(a.friccion, b.friccion, REGLA_FRICCION), rebote: combinarCoeficientes(a.rebote, b.rebote, REGLA_REBOTE) };
+/**
+ * Lo que resulta cuando dos superficies se tocan, con las reglas del contrato: fricción promedio, rebote el mayor. Pura; es la cifra que muestra el panel.
+ * Usa `contactoEntre` de `catalogo.ts` (la misma cuenta de antes) y además dice qué cifra falta y su motivo; `nombreA`/`nombreB` nombran cada superficie en él.
+ */
+export function contactoEntre(a: ContactoCollider, b: ContactoCollider, nombreA?: string, nombreB?: string): ContactoEntre {
+  return contactoEntreSuperficies({ ...a, nombre: nombreA }, { ...b, nombre: nombreB });
 }
 
 /**
