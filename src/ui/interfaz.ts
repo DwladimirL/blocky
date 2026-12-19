@@ -85,6 +85,26 @@ function escaparAtributo(t: string): string {
   return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+/** Medida de la foto de cada tarjeta de «Mis planos» en las clases M y A (BL-VR-12): la mitad de la captura de `src/render/captura.ts` (384 × 240), 16:10. En CH y CV ocupa el ancho de la tarjeta con la misma proporción (`estilos.css`). */
+export const FOTO_PLANO_ANCHO_PX = 192;
+export const FOTO_PLANO_ALTO_PX = 120;
+
+/** El HTML de una tarjeta de «Mis planos»: foto con el nombre del plano como `alt`, o «sin imagen» del mismo tamaño para que la lista no salte. */
+export function htmlTarjetaPlano(p: ResumenPlano): string {
+  const nombre = escaparAtributo(p.nombre);
+  const foto = p.miniatura
+    ? `<img class="bl-plano__foto" src="${escaparAtributo(p.miniatura)}" alt="${nombre}" width="${FOTO_PLANO_ANCHO_PX}" height="${FOTO_PLANO_ALTO_PX}" />`
+    : `<span class="bl-plano__foto bl-plano__sin" role="img" aria-label="${nombre}: sin imagen">sin imagen</span>`;
+  return `<li class="bl-plano" data-prueba="plano">
+          ${foto}
+          <div class="bl-plano__datos"><strong>${p.nombre.replace(/</g, '&lt;')}</strong><small>${new Date(p.actualizado).toLocaleString('es-ES')} · ${p.piezas} pieza(s)</small></div>
+          <div class="bl-plano__botones">
+            <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano" aria-label="Cargar ${nombre}">Cargar</button>
+            <button type="button" class="bl-boton" data-accion="exportar" data-id="${p.id}" aria-label="Exportar ${nombre}">Exportar</button>
+            <button type="button" class="bl-boton" data-accion="borrar" data-id="${p.id}" aria-label="Borrar ${nombre}">Borrar</button>
+          </div></li>`;
+}
+
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
   const e = raiz.querySelector<T>(sel);
   if (!e) throw new Error(`falta ${sel}`);
@@ -180,7 +200,7 @@ export class Interfaz {
       </section>
       <div class="bl-avisos" role="status" aria-live="polite" aria-label="Avisos"></div>
       <div class="bl-modal" data-prueba="modal-planos" hidden>
-        <div class="bl-modal__caja" role="dialog" aria-modal="true" aria-label="Planos">
+        <div class="bl-modal__caja bl-modal__caja--planos" role="dialog" aria-modal="true" aria-label="Planos">
           <header class="bl-modal__cabeza"><h2>Planos</h2><button type="button" class="bl-boton" data-accion="cerrar-planos" aria-label="Cerrar Planos">✕</button></header>
           <form class="bl-planos__guardar">
             <label>Nombre <input type="text" name="nombre" maxlength="40" data-prueba="nombre-plano" /></label>
@@ -616,14 +636,7 @@ export class Interfaz {
     this.listaPlanos.innerHTML = lista.length
       ? lista
           .map(
-            (p) => `<li class="bl-plano" data-prueba="plano">
-          ${p.miniatura ? `<img src="${p.miniatura}" alt="" width="96" height="60" />` : '<span class="bl-plano__sin">sin imagen</span>'}
-          <div class="bl-plano__datos"><strong>${p.nombre.replace(/</g, '&lt;')}</strong><small>${new Date(p.actualizado).toLocaleString('es-ES')} · ${p.piezas} pieza(s)</small></div>
-          <div class="bl-plano__botones">
-            <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano" aria-label="Cargar ${escaparAtributo(p.nombre)}">Cargar</button>
-            <button type="button" class="bl-boton" data-accion="exportar" data-id="${p.id}" aria-label="Exportar ${escaparAtributo(p.nombre)}">Exportar</button>
-            <button type="button" class="bl-boton" data-accion="borrar" data-id="${p.id}" aria-label="Borrar ${escaparAtributo(p.nombre)}">Borrar</button>
-          </div></li>`,
+            (p) => htmlTarjetaPlano(p),
           )
           .join('')
       : '<li class="bl-planos__vacio">Todavía no hay planos guardados.</li>';
