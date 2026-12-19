@@ -99,3 +99,25 @@ describe('uniones en T en decimales', () => {
     expect(validas).toBeGreaterThanOrEqual(33);
   });
 });
+
+describe('operarBooleana usa el núcleo en decimales (booleanaConSolido)', () => {
+  it('restar un poste a la tapa de relieve inclinado de 1 516 triángulos: válida, volumen al 0,1 % y la entrada no cambia', async () => {
+    const { operarBooleana } = await import('../../../src/catalogo/malla/operaciones/booleanas');
+    const base = mallaRelieve();
+    const copia = structuredClone(base);
+    const s = sopa(base, 'restar', mallaCaja(100, 1000, 100))!;
+    const r = operarBooleana(base, { tipo: 'restar', otra: mallaCaja(100, 1000, 100) });
+    if (!r.ok) throw new Error(r.motivo);
+    expect(validarMalla(r.malla).ok).toBe(true);
+    expect(Math.abs(volumenMallaMm3(r.malla) - s.volumenMm3) / s.volumenMm3).toBeLessThan(0.001);
+    expect(base).toEqual(copia);
+  });
+
+  it('con distintas amplitudes y postes, la mayoría sale válida', async () => {
+    const { operarBooleana } = await import('../../../src/catalogo/malla/operaciones/booleanas');
+    let validas = 0;
+    for (const amp of [10, 30, 50])
+      for (const [w, d] of [[100, 100], [150, 70], [33, 77]] as const) if (operarBooleana(mallaRelieve(26, 27, amp), { tipo: 'restar', otra: mallaCaja(w, 1000, d) }).ok) validas++;
+    expect(validas).toBeGreaterThanOrEqual(7);
+  });
+});
