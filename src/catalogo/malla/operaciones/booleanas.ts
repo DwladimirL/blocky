@@ -105,8 +105,9 @@ export function booleanaConSolido(base: MallaPieza, tipo: TipoBooleana, otra: Po
   if (otra.length === 0) return { ok: false, motivo: MOTIVOS_OPS_BOOLEANAS.herramientaVacia, codigo: 'se-cruza' };
   const r = booleana(tipo, mallaAPoligonos(base), otra);
   if (!r.ok) return { ok: false, motivo: r.motivo, ...(r.codigo ? { codigo: r.codigo } : {}) };
-  const tris = sinAstillas(triangulos(r.poligonos), [...base.vertices.map((v) => v.p as Vec3), ...semillasMm]);
-  const m = mallaDeTriangulos(tris);
+  // BL-T11-NUCLEO2: el núcleo ya resuelve las uniones en T en decimales; `sinAstillas` (que redondea al mm antes) queda para lo que el núcleo no acepta.
+  const directa = mallaDeTriangulos(triangulos(r.poligonos));
+  const m = directa.ok ? directa : mallaDeTriangulos(sinAstillas(triangulos(r.poligonos), [...base.vertices.map((v) => v.p as Vec3), ...semillasMm]));
   if (!m.ok) {
     const codigo = m.problema ? codigoDeProblema(m.problema) : null;
     return { ok: false, motivo: m.motivo, ...(m.problema ? { problema: m.problema } : {}), ...(codigo ? { codigo } : {}) };

@@ -3,7 +3,35 @@
 import { Bucle } from '../bucle';
 import { diagnosticarPrueba, reiniciarDiagnosticoDePrueba } from '../diagnostico/diagnostico';
 import { estadoPanelBanco } from '../ui/estado-banco';
+import { avisoDeEvento, avisoDeObjeto, type AvisoBanda } from '../render/objetos-mundo';
+import type { EventoCinta } from '../fisica/cinta';
+import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
+
+/** F12: el aviso de banda A1 de un evento de la cinta (misma forma que los de los objetos). Pura. */
+export function avisoDeCinta(ev: EventoCinta): AvisoBanda {
+  return { tipo: ev.tipo, clave: `${ev.tipo}:${ev.cinta}`, titulo: ev.titulo, cifra: ev.cifra, queHacer: ev.queHacer, ...(ev.id ? { id: ev.id } : {}) };
+}
+
+/**
+ * F12 (BL-T12-CIERRE): cada cuadro de la prueba, los objetos sueltos se dibujan en su pose, la física se entera de los FPS (aviso de fluidez) y los eventos
+ * nuevos (objetos y cintas) y los avisos de lo que no apareció van a la banda. Sin `?f12` (sin objetos ni cintas en la física) no hace nada.
+ */
+function cuadroF12(ctx: Contexto, prueba: SesionPrueba, dtS: number): void {
+  const objetos = prueba.sim.objetos;
+  const banda = ctx.bandaAvisos;
+  const modo = ctx.modoEscenario;
+  if (objetos) {
+    modo?.dibujo.ponerPoses(objetos.poses());
+    objetos.informarFps(ctx.medidor.fps, dtS);
+    if (banda) {
+      for (const ev of objetos.tomarEventos()) banda.avisar(avisoDeEvento(ev));
+      // «No aparece» y «mal armado» salen al crear los objetos (la banda no repite un aviso en la misma prueba).
+      for (const a of objetos.avisos) if (a.motivo === 'no-aparece' || a.motivo === 'mal-armado') banda.avisar(avisoDeObjeto(a, modo?.editor.elementos ?? []));
+    }
+  }
+  if (banda) for (const ev of prueba.sim.tomarEventosCinta()) banda.avisar(avisoDeCinta(ev));
+}
 
 export function registrarBucle(ctx: Contexto): void {
   const { escena, escenario, entrada, medidor, def, ui, taller, panelBanco, modoVia, pantallaConvoy, gestoGizmo } = ctx;
@@ -18,16 +46,27 @@ export function registrarBucle(ctx: Contexto): void {
       aceleradorBanco = a.ejes.aceleradorBanco;
       // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
       if (ctx.prueba && ctx.pruebaGrafo && a.pulsados.reiniciar) reiniciarDiagnosticoDePrueba(ctx.pruebaGrafo);
+      // F12: reiniciar devuelve los objetos a su salida y sus avisos pueden volver a salir.
+      if (ctx.prueba && a.pulsados.reiniciar) ctx.bandaAvisos?.vaciar();
       // F9: Esc o «◀ Taller» (`subirNivel`) corta el arrastre del gizmo y sale del modo Vía o de la prueba; en el taller lo baja un nivel el editor.
       if (a.pulsados.subirNivel) {
         if (gestoGizmo.asaActiva) gestoGizmo.cancelar('subirNivel');
-        if (modoVia.abierto) return ctx.salirVia();
+        // F12: en la pestaña Objetos, Esc cierra primero lo de más arriba (Mis escenarios, Ajustar, la ficha, lo elegido); sin nada, sale del mundo.
+        if (ctx.modoEscenario?.abierto && ctx.modoEscenario.subirNivel()) return;
+        if (ctx.modoViaAbierto()) return ctx.salirVia();
         if (ctx.prueba) return ctx.volverAlTaller();
       }
       // F8: V (o el botón Vía) abre o cierra el modo «Vía», también desde la prueba.
       if (a.pulsados.modoVia) {
-        if (modoVia.abierto) ctx.salirVia();
+        if (ctx.modoViaAbierto()) ctx.salirVia();
         else ctx.entrarVia();
+        return;
+      }
+      const modoEsc = ctx.modoEscenario;
+      if (modoEsc?.abierto) {
+        // F12: con un objeto elegido, las flechas lo mueven (si no, giran la cámara), como en el taller F9.
+        entrada.fijarHaySeleccion(!!modoEsc.editor.elegido);
+        modoEsc.procesar(a, dt);
         return;
       }
       if (modoVia.abierto) {
@@ -49,6 +88,8 @@ export function registrarBucle(ctx: Contexto): void {
       if (prueba && dibujoEnganches) dibujoEnganches.actualizar(prueba.sim.puntosEnganches());
       ctx.capas?.actualizar(ahora);
       modoVia.cuadro();
+      ctx.modoEscenario?.cuadro();
+      if (prueba) cuadroF12(ctx, prueba, dt);
       ctx.cuadroGizmo();
       escena.dibujar();
       ctx.seguirGizmo();

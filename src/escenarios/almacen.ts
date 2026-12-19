@@ -83,25 +83,106 @@ export interface OpcionesAlmacenEscenarios {
   nuevoId?: () => string;
 }
 
+/**
+ * Dónde viven los datos crudos de los escenarios: IndexedDB (`TiendaIndexedDB`) o, sin almacenamiento (navegación privada, ES13), la memoria de la pestaña
+ * (`TiendaMemoria`: dura hasta cerrarla). El almacén pone encima la lectura con `leerEscenarioArmado`, los nombres libres, exportar e importar.
+ */
+export interface TiendaEscenarios {
+  obtener(id: string): Promise<unknown>;
+  poner(e: EscenarioArmadoGuardado): Promise<void>;
+  todos(): Promise<unknown[]>;
+  deTerreno(base: string): Promise<unknown[]>;
+  quitar(id: string): Promise<void>;
+  /** true si guarda de verdad (sobrevive a cerrar la pestaña). */
+  readonly persistente: boolean;
+}
+
+class TiendaIndexedDB implements TiendaEscenarios {
+  readonly persistente = true;
+  readonly db: Promise<IDBDatabase>;
+  constructor(fabrica: IDBFactory) {
+    this.db = abrir(fabrica);
+    // Sin almacenamiento, el fallo se ve en `AlmacenEscenarios.listo()`; aquí no queda una promesa rechazada sin atender.
+    this.db.catch(() => undefined);
+  }
+  async obtener(id: string): Promise<unknown> {
+    const db = await this.db;
+    return pedido<unknown>(db.transaction(ALMACEN).objectStore(ALMACEN).get(id));
+  }
+  async poner(e: EscenarioArmadoGuardado): Promise<void> {
+    const db = await this.db;
+    await pedido(db.transaction(ALMACEN, 'readwrite').objectStore(ALMACEN).put(e));
+  }
+  async todos(): Promise<unknown[]> {
+    const db = await this.db;
+    return pedido<unknown[]>(db.transaction(ALMACEN).objectStore(ALMACEN).getAll());
+  }
+  async deTerreno(base: string): Promise<unknown[]> {
+    const db = await this.db;
+    return pedido<unknown[]>(db.transaction(ALMACEN).objectStore(ALMACEN).index(INDICE_BASE).getAll(base));
+  }
+  async quitar(id: string): Promise<void> {
+    const db = await this.db;
+    await pedido(db.transaction(ALMACEN, 'readwrite').objectStore(ALMACEN).delete(id));
+  }
+}
+
+/** BL-T12-MODO (ES13): sin IndexedDB, los escenarios viven en la memoria de la pestaña. Copias estructuradas, como IndexedDB. */
+export class TiendaMemoria implements TiendaEscenarios {
+  readonly persistente = false;
+  private readonly datos = new Map<string, EscenarioArmadoGuardado>();
+  async obtener(id: string): Promise<unknown> {
+    const e = this.datos.get(id);
+    return e === undefined ? undefined : structuredClone(e);
+  }
+  async poner(e: EscenarioArmadoGuardado): Promise<void> {
+    this.datos.set(e.id, structuredClone(e));
+  }
+  async todos(): Promise<unknown[]> {
+    return [...this.datos.values()].map((e) => structuredClone(e));
+  }
+  async deTerreno(base: string): Promise<unknown[]> {
+    return [...this.datos.values()].filter((e) => e.base === base).map((e) => structuredClone(e));
+  }
+  async quitar(id: string): Promise<void> {
+    this.datos.delete(id);
+  }
+}
+
 export class AlmacenEscenarios {
-  private readonly db: Promise<IDBDatabase>;
+  private readonly tienda: TiendaEscenarios;
   private readonly ahora: () => string;
   private readonly nuevoId: () => string;
 
-  constructor(fabrica: IDBFactory = indexedDB, opciones: OpcionesAlmacenEscenarios = {}) {
-    this.db = abrir(fabrica);
+  /** Con una `IDBFactory` (por defecto la del navegador) guarda en IndexedDB; con una `TiendaEscenarios`, en ella (p. ej. `TiendaMemoria`). */
+  constructor(fabrica: IDBFactory | TiendaEscenarios = indexedDB, opciones: OpcionesAlmacenEscenarios = {}) {
+    this.tienda = 'obtener' in fabrica ? fabrica : new TiendaIndexedDB(fabrica);
     this.ahora = opciones.ahora ?? (() => new Date().toISOString());
     this.nuevoId = opciones.nuevoId ?? idEscenarioNuevo;
   }
 
-  private async crudo(id: string): Promise<unknown> {
-    const db = await this.db;
-    return pedido<unknown>(db.transaction(ALMACEN).objectStore(ALMACEN).get(id));
+  /** true si guarda de verdad; false si es la memoria de la pestaña (chip «sin guardar», ES13). */
+  get persistente(): boolean {
+    return this.tienda.persistente;
   }
 
-  private async poner(e: EscenarioArmadoGuardado): Promise<void> {
-    const db = await this.db;
-    await pedido(db.transaction(ALMACEN, 'readwrite').objectStore(ALMACEN).put(e));
+  /** Espera a que la base abra: true si se puede guardar, false si el navegador no deja (navegación privada sin almacenamiento). */
+  async listo(): Promise<boolean> {
+    if (!(this.tienda instanceof TiendaIndexedDB)) return true;
+    try {
+      await this.tienda.db;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private crudo(id: string): Promise<unknown> {
+    return this.tienda.obtener(id);
+  }
+
+  private poner(e: EscenarioArmadoGuardado): Promise<void> {
+    return this.tienda.poner(e);
   }
 
   /**
@@ -128,8 +209,7 @@ export class AlmacenEscenarios {
 
   /** Todos los que se pueden leer (del más reciente al más viejo) y, aparte, los que no, con su motivo. */
   async listar(): Promise<{ escenarios: EscenarioArmadoGuardado[]; ilegibles: EscenarioIlegible[] }> {
-    const db = await this.db;
-    const todos = await pedido<unknown[]>(db.transaction(ALMACEN).objectStore(ALMACEN).getAll());
+    const todos = await this.tienda.todos();
     const escenarios: EscenarioArmadoGuardado[] = [];
     const ilegibles: EscenarioIlegible[] = [];
     for (const c of todos) {
@@ -142,8 +222,7 @@ export class AlmacenEscenarios {
 
   /** «Mis escenarios» de un terreno, del más reciente al más viejo (`escenariosDeTerreno`). Lee solo los de ese terreno (índice por `base`). */
   async listarDeTerreno(base: string): Promise<EscenarioArmadoGuardado[]> {
-    const db = await this.db;
-    const crudos = await pedido<unknown[]>(db.transaction(ALMACEN).objectStore(ALMACEN).index(INDICE_BASE).getAll(base));
+    const crudos = await this.tienda.deTerreno(base);
     const ok = crudos.map((c) => leerEscenarioArmado(c, base)).flatMap((r) => (r.ok ? [r.escenario] : []));
     return escenariosDeTerreno(ok, base);
   }
@@ -165,8 +244,7 @@ export class AlmacenEscenarios {
   }
 
   async borrar(id: string): Promise<void> {
-    const db = await this.db;
-    await pedido(db.transaction(ALMACEN, 'readwrite').objectStore(ALMACEN).delete(id));
+    await this.tienda.quitar(id);
   }
 
   /** El texto .json del escenario con ese id (y un nombre de archivo), o undefined si no está. */
@@ -200,4 +278,70 @@ export class AlmacenEscenarios {
 /** Del más reciente al más viejo por `actualizado`, y por nombre si empatan (el mismo orden que `escenariosDeTerreno`). Pura. */
 function escenariosOrdenados(l: EscenarioArmadoGuardado[]): EscenarioArmadoGuardado[] {
   return l.sort((a, b) => (a.actualizado === b.actualizado ? a.nombre.localeCompare(b.nombre) : a.actualizado < b.actualizado ? 1 : -1));
+}
+
+// — BL-T12-MODO: abrir con o sin almacenamiento, y el último escenario abierto por terreno —
+
+/**
+ * Abre «Mis escenarios»: en IndexedDB si el navegador deja; si no (no hay `indexedDB`, o abrirla falla, como en navegación privada), en la memoria de la
+ * pestaña con `sinGuardar: true` (ES13: chip «sin guardar» y la línea «Este navegador no deja guardar…»).
+ */
+export async function abrirAlmacenEscenarios(
+  fabrica: IDBFactory | null | undefined = (globalThis as { indexedDB?: IDBFactory }).indexedDB,
+  opciones: OpcionesAlmacenEscenarios = {},
+): Promise<{ almacen: AlmacenEscenarios; sinGuardar: boolean }> {
+  if (fabrica) {
+    try {
+      const a = new AlmacenEscenarios(fabrica, opciones);
+      if (await a.listo()) return { almacen: a, sinGuardar: false };
+    } catch {
+      // sigue abajo
+    }
+  }
+  return { almacen: new AlmacenEscenarios(new TiendaMemoria(), opciones), sinGuardar: true };
+}
+
+/** Lo mínimo de `Storage` que usa el último abierto (así se prueba en Node con un objeto). */
+export type AlmacenClaves = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** La clave de `localStorage` del último escenario abierto en un terreno. */
+export const claveUltimoAbierto = (base: string) => `blocky-escenario-ultimo:${base}`;
+
+function claves(s?: AlmacenClaves | null): AlmacenClaves | null {
+  if (s !== undefined) return s;
+  try {
+    return (globalThis as { localStorage?: Storage }).localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** El id del último escenario abierto en el terreno `base` (al volver a «Mundo · Objetos» se abre ese), o null. Sin almacenamiento, null. */
+export function leerUltimoAbierto(base: string, s?: AlmacenClaves | null): string | null {
+  try {
+    return claves(s)?.getItem(claveUltimoAbierto(base)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Anota (o borra, con null) el último escenario abierto en el terreno `base`. Sin almacenamiento no hace nada. */
+export function fijarUltimoAbierto(base: string, id: string | null, s?: AlmacenClaves | null): void {
+  try {
+    const c = claves(s);
+    if (!c) return;
+    if (id === null) c.removeItem(claveUltimoAbierto(base));
+    else c.setItem(claveUltimoAbierto(base), id);
+  } catch {
+    // sin almacenamiento: dura lo que la pestaña
+  }
+}
+
+/**
+ * Cuál abrir al entrar en un terreno: el último abierto si sigue en la lista; si no, el más reciente (la lista viene del más reciente al más viejo);
+ * null si el terreno no tiene escenarios. Pura.
+ */
+export function escenarioAAbrir(lista: readonly Pick<EscenarioArmadoGuardado, 'id'>[], ultimo: string | null): string | null {
+  if (ultimo && lista.some((e) => e.id === ultimo)) return ultimo;
+  return lista[0]?.id ?? null;
 }

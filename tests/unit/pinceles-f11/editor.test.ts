@@ -262,7 +262,7 @@ describe('«Afinar» (D-100)', () => {
     const r = afinarPieza(g, DEF, 'b', { radioMm: 100 }, subdividirPrueba);
     expect(r.ok).toBe(false);
     if (r.ok) return;
-    expect(r.motivo).toMatch(/^Afinar pasaría el tope: [\d]+ triángulos de 1536$/);
+    expect(r.motivo).toMatch(/^Afinar pasaría el tope: [\d]+ triángulos de 3072$/);
   });
   it('pide al subdividir la arista de un tercio del radio y las caras bajo el pincel', () => {
     const espia = vi.fn<OperacionSubdividir>((m) => ({ ok: true, malla: m }));

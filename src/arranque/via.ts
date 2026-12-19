@@ -7,7 +7,7 @@ import { ModoVia } from '../editor/modo-via';
 import { DibujoVia } from '../render/via';
 import { AlmacenVias, idViaDeEscenario } from '../rieles/almacen';
 import { EditorVia } from '../rieles/editor-via';
-import { ModoViaUI } from '../ui/modo-via';
+import { ModoViaUI, type PestanaMundo } from '../ui/modo-via';
 import type { Contexto } from './contexto';
 
 /** Lo que las pruebas automáticas leen del modo «Vía» (`depuracion.ts`). */
@@ -41,13 +41,19 @@ export function registrarVia(ctx: Contexto): ViaParaPruebas {
     }, 200);
   };
   const editorVia = new EditorVia(escenario.via ?? { id: idVia, nombre: 'Mi vía', tramos: [] }, alCambiarVia);
-  const modoViaUI = new ModoViaUI(raiz, {
-    boton: (n) => modoVia.boton(n),
-    entrar: () => entrarVia(),
-    salir: () => salirVia(),
-    probar: () => probarEnVia(),
-    tren: () => ctx.alternarHojaConvoy(),
-  });
+  // F12 (BL-T12-CIERRE): con `?f12` el botón se llama «Mundo» y la paleta lleva las pestañas Vía · Objetos (la de Objetos es el modo «Escenario», `escenario.ts`).
+  const modoViaUI = new ModoViaUI(
+    raiz,
+    {
+      boton: (n) => modoVia.boton(n),
+      entrar: () => entrarVia(),
+      salir: () => salirVia(),
+      probar: () => probarEnVia(),
+      tren: () => ctx.alternarHojaConvoy(),
+      pestana: (p) => elegirPestanaMundo(p),
+    },
+    { f12: ctx.f12 },
+  );
   const modoVia = new ModoVia(editorVia, escena, lienzo, modoViaUI, dibujoVia);
   ctx.editorVia = editorVia;
   ctx.modoViaUI = modoViaUI;
@@ -73,27 +79,52 @@ export function registrarVia(ctx: Contexto): ViaParaPruebas {
       .catch(() => undefined);
   }
 
+  /** El taller del mundo está abierto: la pestaña Vía (`modoVia`) o, con `?f12`, la de Objetos (`ctx.modoEscenario`). */
   function modoViaAbierto(): boolean {
-    return modoVia.abierto;
+    return modoVia.abierto || !!ctx.modoEscenario?.abierto;
   }
+  /** F12: la pestaña que abre «Mundo» (la última elegida; la primera vez, Vía). */
+  let pestanaMundo: PestanaMundo = 'via';
+  function abrirPestana(p: PestanaMundo): void {
+    const objetos = p === 'objetos' && !!ctx.modoEscenario;
+    // Primero se cierra la otra (cada una limpia sus marcas del cuerpo y de la barra) y después se abre la elegida.
+    if (objetos) {
+      ctx.pantallaConvoy.esconderHoja();
+      if (modoVia.abierto) modoVia.cerrar();
+      entrada.fijarObjetosMundo(true);
+      ctx.modoEscenario!.abrir();
+    } else {
+      if (ctx.modoEscenario?.abierto) ctx.modoEscenario.cerrar();
+      entrada.fijarObjetosMundo(false);
+      modoVia.abrir();
+    }
+  }
+  function elegirPestanaMundo(p: PestanaMundo): void {
+    pestanaMundo = p === 'objetos' && ctx.modoEscenario ? 'objetos' : 'via';
+    if (modoViaAbierto()) abrirPestana(pestanaMundo);
+  }
+  ctx.elegirPestanaMundo = elegirPestanaMundo;
   ctx.modoViaAbierto = modoViaAbierto;
 
   function entrarVia(): void {
-    if (modoVia.abierto) return;
+    if (modoViaAbierto()) return;
     if (ctx.prueba) ctx.volverAlTaller();
     taller.soltarTodo();
     taller.activar(false);
     entrada.fijarModoVia(true);
     camaraUI.mostrar(true);
-    modoVia.abrir();
+    abrirPestana(pestanaMundo);
     ui.mostrarSubirNivel(true);
     ctx.pintarSeleccion();
     ctx.refrescarStatsTren();
   }
 
   function salirVia(): void {
-    if (!modoVia.abierto) return;
+    if (!modoViaAbierto()) return;
     ctx.pantallaConvoy.esconderHoja();
+    ctx.modoEscenario?.cerrar();
+    entrada.fijarObjetosMundo(false);
+    // `modoVia.cerrar` (aunque estuviera cerrado) devuelve lo del taller que esconde la pantalla del mundo.
     modoVia.cerrar();
     ui.mostrarSubirNivel(false);
     entrada.fijarModoVia(false);
