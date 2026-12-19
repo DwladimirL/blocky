@@ -239,7 +239,7 @@ export function htmlCifrasMalla(c: CifrasHoja | null, despues: CifrasHoja | null
   const choqueTexto = c.choque === 'exacto' ? 'exacto' : c.choque === 'aproximado' ? 'aproximado' : '—';
   const choqueDetalle =
     c.choque === 'exacto'
-      ? `${c.piezasChoque || '—'} piezas de choque (convexos). ${QUE_MUEVE.choque}`
+      ? `${c.piezasChoque || '—'} ${c.piezasChoque === 1 ? 'pieza' : 'piezas'} de choque (convexos). ${QUE_MUEVE.choque}`
       : c.choque === 'aproximado'
         ? `Pasa el tope: choca con su envoltura (casco convexo). ${QUE_MUEVE.choque}`
         : `${c.motivo ?? 'Se calcula al soltar.'} ${QUE_MUEVE.choque}`;
@@ -292,11 +292,13 @@ export function htmlOperacion(o: EstadoOperacionHoja, antes: CifrasHoja | null):
     ${o.campos.map(htmlCampo).join('')}
     ${atravesar}
     <p class="bl-mod__lectura" data-prueba="mod-lectura-op">${escapar(o.lectura)}</p>
-    ${htmlAlerta(o.motivo ? `No se puede: ${o.motivo}.` : null, 'mod-op-motivo')}
-    ${puede && o.despues ? htmlDeltasMalla(antes, o.despues) : ''}
-    <div class="bl-forma__botones bl-mod__pie">
-      <button type="button" class="bl-boton" data-mod="cancelar-op" data-prueba="mod-cancelar">Cancelar</button>
-      <button type="button" class="bl-boton bl-boton--primario" data-mod="aplicar-op" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'} title="${puede ? 'Aplica (un paso de Deshacer)' : escapar(o.motivo ?? '')}">${NOMBRE_OPERACION[o.op]}</button>
+    <div class="bl-mod__pie">
+      ${htmlAlerta(o.motivo ? `No se puede: ${o.motivo}.` : null, 'mod-op-motivo')}
+      ${puede && o.despues ? htmlDeltasMalla(antes, o.despues) : ''}
+      <div class="bl-forma__botones">
+        <button type="button" class="bl-boton" data-mod="cancelar-op" data-prueba="mod-cancelar">Cancelar</button>
+        <button type="button" class="bl-boton bl-boton--primario" data-mod="aplicar-op" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'} title="${puede ? 'Aplica (un paso de Deshacer)' : escapar(o.motivo ?? '')}">${NOMBRE_OPERACION[o.op]}</button>
+      </div>
     </div>
   </section>`;
 }
@@ -358,11 +360,13 @@ export function htmlCombinar(c: EstadoCombinarHoja, antes: CifrasHoja | null): s
       <button type="button" class="bl-boton bl-esc__chico" data-mod="orden" data-prueba="mod-orden" title="La herramienta pasa a ser la que queda">⇄ Cambiar el orden</button>
       <button type="button" role="switch" class="bl-boton bl-esc__chico${c.guardarHerramienta ? ' bl-herramienta--activa' : ''}" aria-checked="${c.guardarHerramienta}" data-mod="guardar-herr" data-prueba="mod-guardar-herr">Guardar ${articuloDe(c.herramienta)} ${escapar(c.herramienta)}</button>
     </div>
-    ${htmlAlerta(c.motivo ? `No se puede: ${c.motivo}.` : null, 'mod-combinar-motivo')}
-    ${puede && c.despues ? htmlDeltasMalla(antes, c.despues) : ''}
-    <div class="bl-forma__botones bl-mod__pie">
-      <button type="button" class="bl-boton" data-mod="cancelar-combinar" data-prueba="mod-cancelar">Cancelar</button>
-      <button type="button" class="bl-boton bl-boton--primario" data-mod="aplicar-combinar" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'}>${tipos.find((t) => t[0] === c.tipo)?.[1] ?? 'Combinar'}</button>
+    <div class="bl-mod__pie">
+      ${htmlAlerta(c.motivo ? `No se puede: ${c.motivo}.` : null, 'mod-combinar-motivo')}
+      ${puede && c.despues ? htmlDeltasMalla(antes, c.despues) : ''}
+      <div class="bl-forma__botones">
+        <button type="button" class="bl-boton" data-mod="cancelar-combinar" data-prueba="mod-cancelar">Cancelar</button>
+        <button type="button" class="bl-boton bl-boton--primario" data-mod="aplicar-combinar" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'}>${tipos.find((t) => t[0] === c.tipo)?.[1] ?? 'Combinar'}</button>
+      </div>
     </div>
   </section>`;
 }
@@ -420,12 +424,14 @@ export function htmlCaja(c: EstadoCajaHoja | null, motivo?: string | null): stri
       <button type="button" class="bl-boton bl-esc__chico" data-mod="caja-punto" data-id="1" data-prueba="mod-caja-siguiente" aria-label="Punto siguiente">▶</button>
     </div>
     ${ejes}
-    ${htmlAlerta(c.plegada ? 'No se puede: la forma se cruza consigo misma. El punto pasó al otro lado de su vecino. Vuelve el punto o usa más puntos.' : c.motivo ? `No se puede: ${c.motivo}.` : null, 'mod-caja-motivo')}
-    <div class="bl-mod__deltas">${htmlDelta(c.masaAntesKg, c.masaDespuesKg, 1, 'kg', true, 'mod-delta-masa')}${htmlDelta(c.volumenAntesM3, c.volumenDespuesM3, 3, 'm³', null, 'mod-delta-volumen')}</div>
     <p class="bl-esc__ayuda bl-mod__teclas">Tab recorre los puntos de la caja · flechas mueven 10 mm · Intro aplica · Esc cancela</p>
-    <div class="bl-forma__botones bl-mod__pie">
-      <button type="button" class="bl-boton" data-mod="caja-cancelar" data-prueba="mod-cancelar">Cancelar</button>
-      <button type="button" class="bl-boton bl-boton--primario" data-mod="caja-aplicar" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'}>Aplicar</button>
+    <div class="bl-mod__pie">
+      ${htmlAlerta(c.plegada ? 'No se puede: la forma se cruza consigo misma. El punto pasó al otro lado de su vecino. Vuelve el punto o usa más puntos.' : c.motivo ? `No se puede: ${c.motivo}.` : null, 'mod-caja-motivo')}
+      <div class="bl-mod__deltas">${htmlDelta(c.masaAntesKg, c.masaDespuesKg, 1, 'kg', true, 'mod-delta-masa')}${htmlDelta(c.volumenAntesM3, c.volumenDespuesM3, 3, 'm³', null, 'mod-delta-volumen')}</div>
+      <div class="bl-forma__botones">
+        <button type="button" class="bl-boton" data-mod="caja-cancelar" data-prueba="mod-cancelar">Cancelar</button>
+        <button type="button" class="bl-boton bl-boton--primario" data-mod="caja-aplicar" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'}>Aplicar</button>
+      </div>
     </div>
   </section>`;
 }

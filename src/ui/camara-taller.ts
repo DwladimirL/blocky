@@ -102,9 +102,23 @@ export class CamaraTallerUI {
       }
       const accion = b.dataset.boton as BotonEntrada | undefined;
       if (accion) this.pulsar(accion);
-      // Elegir una vista o copiar cierra la hoja en el teléfono (tapa escena); en pantallas grandes queda abierta para cambiar de vista seguido.
-      if (accion && esTelefonoClase(claseTamano()) && accion !== 'frenteIzquierda' && accion !== 'frenteDerecha') this.abrirHoja(false);
+      // BL-T11-ARREGLOS (BL-F11-VIVO 7): elegir una vista cierra la hoja en todos los tamaños (en laptop e iPad también tapaba la escena); girar el frente
+      // la deja abierta para girar otra vez.
+      if (accion && accion !== 'frenteIzquierda' && accion !== 'frenteDerecha') this.abrirHoja(false);
     });
+    // Esc y un toque fuera de la hoja la cierran (como el menú de Capas). El Esc que la cierra queda usado: `subirNivel` no suelta además lo elegido.
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.hoja.hidden) (e.preventDefault(), this.abrirHoja(false));
+    });
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.hoja.hidden) return;
+        const t = e.target as Node;
+        if (!this.hoja.contains(t) && !this.botonVistas.contains(t)) this.abrirHoja(false);
+      },
+      true,
+    );
     // Que tocar los botones no gire la cámara ni elija piezas debajo.
     this.raiz.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.colocar(reservaInicial);

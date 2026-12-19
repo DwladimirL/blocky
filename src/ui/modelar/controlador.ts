@@ -176,6 +176,25 @@ function firmaMalla(m: MallaPieza | undefined): string {
   return `${m.siguienteId}:${m.vertices.length}:${m.caras.length}:${h}`;
 }
 
+/** Cuántos objetivos muestra la hoja como botones (con más, una malla subdividida llenaba la hoja con «Cara de atrás 1…59»). */
+export const OBJETIVOS_MAX_HOJA = 8;
+
+/**
+ * BL-T11-ARREGLOS (BL-F11-VIVO 17): los objetivos que la hoja muestra como botones: con muchas caras, uno por nombre de cara (la primera de cada lado) más
+ * «Todas las caras» y el elegido; las demás se eligen tocándolas en la pieza (lo elegido). Pura.
+ */
+export function objetivosCortos<T extends { id: string; nombre: string }>(lista: readonly T[], elegido: string): T[] {
+  if (lista.length <= OBJETIVOS_MAX_HOJA) return [...lista];
+  const vistos = new Set<string>();
+  return lista.filter((x) => {
+    const base = x.nombre.replace(/\s+\d+$/, '');
+    if (x.id === elegido || x.id === 'todas') return true;
+    if (vistos.has(base)) return false;
+    vistos.add(base);
+    return true;
+  });
+}
+
 /** Cuánto mueven ↑ ↓ (Extruir, Hueco) y → ← (Bisel) el campo de la operación abierta, en mm (`Gizmo.md` v4: el gizmo de subelemento va de a 10 mm). */
 export const PASO_TECLA_OPERACION_MM = 10;
 
@@ -582,6 +601,17 @@ export class ModelarF11 {
   /** Combinar en la barra (con dos piezas moldeables elegidas), para `BarraContextual.fijarAccionesF11`. */
   accionesBarraF11(): AccionSeleccion[] {
     const s = this.h.sel.seleccion;
+    if (s.tipo === 'pieza') {
+      // BL-T11-ARREGLOS (BL-F11-VIVO 11, `Malla.md` MA6): una pieza que funciona (rueda, motor…) no se moldea; Modelar sale apagado y dice por qué, en vez
+      // de no salir.
+      const p = this.h.modelo.grafo.piezas.find((x) => x.uid === s.pieza);
+      const d = p ? this.h.def(p.tipo) : undefined;
+      if (!p || !d || esMoldeable(p, d) || pestanasModelarF11(p, d).length > 0) return [];
+      const nombre = nombrePieza(this.h.modelo.grafo, p.uid, this.h.def);
+      const a = { id: 'modelar', etiqueta: 'Modelar', herramienta: 'modelar', disponible: false, lugar: 'barra' } as unknown as AccionSeleccion;
+      a.motivo = `${articuloDe(nombre) === 'la' ? 'La' : 'El'} ${nombre} no se moldea. ${MOTIVO_NO_MOLDEABLE}`;
+      return [a];
+    }
     if (s.tipo !== 'varias') return [];
     const par = this.parCombinar();
     const a = { id: 'combinar', etiqueta: ETIQUETAS_F11.combinar, herramienta: null, disponible: !('motivo' in par), lugar: 'barra' } as unknown as AccionSeleccion;
@@ -1139,7 +1169,7 @@ export class ModelarF11 {
       base.op = {
         op: o.op,
         objetivo: nombreObjetivo(o, malla, sub),
-        objetivos: o.op === 'cuchilla' && !plano ? [] : objetivosDe(o.op, malla),
+        objetivos: o.op === 'cuchilla' && !plano ? [] : objetivosCortos(objetivosDe(o.op, malla), o.objetivo),
         objetivoElegido: o.objetivo,
         campos: camposDe(o, camposMalos(o, motivo)),
         ...(o.op === 'hueco' ? { atravesar: o.atravesar } : {}),
@@ -1182,6 +1212,9 @@ export class ModelarF11 {
           ...(c.ayuda ? { ayuda: c.ayuda } : {}),
           ...(c.afinada ? { afinada: c.afinada } : {}),
         };
+        // BL-T11-ARREGLOS (BL-F11-VIVO 16): con la pieza afinada para la caja, Triángulos dice los de la malla afinada (12 → 48), no los de antes.
+        const enCaja = c.estado.piezas.find((x) => x.pieza.uid === e.p.uid)?.enCaja.malla;
+        if (c.afinada && enCaja && base.cifras) base.cifras = { ...base.cifras, triangulos: triangulosDeMalla(enCaja) };
       }
     }
     if (pest === 'pincel') {
@@ -1243,8 +1276,22 @@ export class ModelarF11 {
     this.dibujoF11.mostrarCaja(null);
     if (m.trazo) return;
     const v = m.op || m.combinar ? this.previaF11() : null;
-    this.dibujoF11.mostrarPrevia(v && !v.motivo ? v.piezas.map((p) => ({ pieza: p, malla: p.malla! })) : null);
+    // BL-T11-ARREGLOS (BL-F11-VIVO 12): con Combinar, la herramienta se ve traslúcida encima (deja ver la resta); si no se puede (parte en dos), la pieza que
+    // queda y la herramienta salen en `ghost-invalid`.
+    const herr = m.combinar ? this.previaHerramientaF11(m.combinar) : [];
+    if (m.combinar && v?.motivo) {
+      const base = this.h.modelo.grafo.piezas.find((x) => x.uid === m.combinar!.base);
+      const mb = base ? this.mallaDe(base, this.h.def(base.tipo)) : null;
+      this.dibujoF11.mostrarPrevia(base && mb ? [{ pieza: base, malla: mb }] : null, false, herr);
+    } else this.dibujoF11.mostrarPrevia(v && !v.motivo ? v.piezas.map((p) => ({ pieza: p, malla: p.malla! })) : null, true, herr);
     this.dibujarPlanoF11(v);
+  }
+
+  /** La herramienta de Combinar para dibujarla traslúcida (su malla, o la que tendría al pasar a malla). Vacío si ya no está. */
+  private previaHerramientaF11(c: CombinarEnCurso): { pieza: PiezaColocada; malla: MallaPieza }[] {
+    const p = this.h.modelo.grafo.piezas.find((x) => x.uid === c.herramienta);
+    const mh = p ? this.mallaDe(p, this.h.def(p.tipo)) : null;
+    return p && mh ? [{ pieza: p, malla: mh }] : [];
   }
 
   /** BL-VR-9: el plano de corte con su flecha y los puntos de la línea (o nada si la Cuchilla no está en Plano). */
