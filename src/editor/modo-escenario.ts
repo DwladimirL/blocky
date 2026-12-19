@@ -163,6 +163,9 @@ export class ModoEscenario {
       // La pestaña que pierde el foco suelta el punto donde quedó (como los ejes, que vuelven a 0).
       window.addEventListener('blur', () => this.soltarPunto());
     }
+    // BL-VR-18: volver a un paso desde la lista del historial (o deshacer y rehacer con los botones) repinta la pista y la hoja enseguida. El historial avisa
+    // antes de que el editor ponga su estado: el repintado va en una microtarea, una sola por tanda de avisos.
+    this.editor.historial.alCambiar(() => this.refrescarLuego());
     this.listo = this.cargar();
   }
 
@@ -345,6 +348,8 @@ export class ModoEscenario {
   soltarPunto(): void {
     if (!this.presion) return;
     this.presion = null;
+    // BL-VR-18: soltar cierra el arrastre: dos arrastres seguidos del mismo punto son dos pasos, aunque no pase la ventana de tiempo.
+    this.editor.cerrarArrastre();
     this.dedos.clear();
     this.abajo = null;
     this.refrescar();
@@ -718,6 +723,18 @@ export class ModoEscenario {
   }
 
   /** Redibuja el fantasma, la marca del elegido, los puntos A, B… y la pantalla. */
+  private refrescoPendiente = false;
+
+  /** Repinta en la próxima microtarea (una vez aunque lleguen varios avisos seguidos). */
+  private refrescarLuego(): void {
+    if (this.refrescoPendiente) return;
+    this.refrescoPendiente = true;
+    queueMicrotask(() => {
+      this.refrescoPendiente = false;
+      this.refrescar();
+    });
+  }
+
   refrescar(): void {
     if (!this._abierto) return;
     const ed = this.editor;
