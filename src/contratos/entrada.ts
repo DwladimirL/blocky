@@ -70,6 +70,8 @@ export const BOTONES = [
   'herramientaConectar',
   'herramientaAjustar',
   'ayudaTeclas',
+  // BL-MJ-5 (pedido de BL-MJ-3): silenciar o activar el sonido, en todos los modos (Mayús + M; la M sola ya es espejo en el taller y modo de la lógica en la prueba).
+  'silencio',
   'vistaFrente',
   'vistaAtras',
   'vistaIzquierda',
@@ -232,11 +234,12 @@ export const BOTONES_ATAJOS = [
   'herramientaConectar',
   'herramientaAjustar',
   'ayudaTeclas',
+  'silencio',
 ] as const satisfies readonly BotonEntrada[];
 
 /**
- * Las teclas de BL-MJ-5, con el formato de `TECLAS_TALLER_F9` («Shift+Slash», «Ctrl+KeyO»). Todas solo en el taller (fuera del modo «Vía»), salvo `ayudaTeclas`,
- * que vale en todos los modos. Son teclas que no tenían uso en el taller, y ninguna de las siete que ya cambian de sentido entre modos (H4: R, F, 1–6, WASD, [ ], V, D).
+ * Las teclas de BL-MJ-5, con el formato de `TECLAS_TALLER_F9` («Shift+Slash», «Ctrl+KeyO»). Todas solo en el taller (fuera del modo «Vía»), salvo `ayudaTeclas`
+ * y `silencio` (Mayús + M), que valen en todos los modos y ganan a la M sola (antes, Mayús + M hacía lo mismo que M sin querer). Son teclas que no tenían uso en el taller, y ninguna de las siete que ya cambian de sentido entre modos (H4: R, F, 1–6, WASD, [ ], V, D).
  * P (Probar) ya era «pausa del banco» en la prueba y sigue siéndolo. «?» se lee por el carácter (`KeyboardEvent.key`), así vale en cualquier distribución de teclado;
  * `Shift+Slash` es su lugar en la distribución de EE. UU. Las herramientas abren su hoja sobre lo elegido (sin nada elegido, avisan por qué no).
  */
@@ -248,6 +251,7 @@ export const TECLAS_ATAJOS = {
   herramientaConectar: ['KeyU'],
   herramientaAjustar: ['KeyT'],
   ayudaTeclas: ['Shift+Slash'],
+  silencio: ['Shift+KeyM'],
 } as const satisfies Record<(typeof BOTONES_ATAJOS)[number], readonly string[]>;
 
 /** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía» y «Mundo · Objetos» (dentro de la Vía, F12). */
@@ -387,6 +391,7 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   herramientaConectar: { texto: 'Conectar lo elegido', grupo: 'general' },
   herramientaAjustar: { texto: 'Ajustar lo elegido', grupo: 'general' },
   ayudaTeclas: { texto: 'Esta hoja de atajos', grupo: 'general' },
+  silencio: { texto: 'Silenciar o activar el sonido', grupo: 'general' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },

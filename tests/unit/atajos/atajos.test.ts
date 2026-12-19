@@ -210,3 +210,30 @@ describe('hoja «?» generada desde el contrato', () => {
     expect(html).not.toContain('<script');
   });
 });
+
+describe('silencio (pedido de BL-MJ-3)', () => {
+  it('Mayús + M silencia en los cuatro modos y le gana a la M sola; la M sola sigue igual', () => {
+    const e = new EstadoEntrada();
+    expect(e.procesarTecla('KeyM', true, { ctrl: false, shift: true })).toBe(true);
+    let a = e.leer(1);
+    expect(a.pulsados.silencio).toBe(true);
+    expect(a.pulsados.espejo).toBe(false);
+    e.procesarTecla('KeyM', false, SIN);
+    e.procesarTecla('KeyM', true, SIN);
+    a = e.leer(2);
+    expect(a.pulsados.espejo).toBe(true);
+    expect(a.pulsados.silencio).toBe(false);
+    e.procesarTecla('KeyM', false, SIN);
+    e.leer(3);
+    e.cambiarPerfil({ modo: 'manejo', vehiculo: 'tierra' });
+    e.procesarTecla('KeyM', true, { ctrl: false, shift: true });
+    a = e.leer(4);
+    expect(a.pulsados.silencio).toBe(true);
+    expect(a.pulsados.modoSiguiente).toBe(false);
+    e.cambiarPerfil({ modo: 'taller', vehiculo: 'tierra' });
+    e.fijarModoVia(true);
+    e.procesarTecla('KeyM', true, { ctrl: false, shift: true });
+    expect(pulsado(e, 'silencio')).toBe(true);
+    for (const m of MODOS_AYUDA) expect(atajosDelModo(m).find((f) => f.accion === 'silencio')?.teclas).toEqual(['Mayús + M']);
+  });
+});

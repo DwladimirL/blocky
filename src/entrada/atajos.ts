@@ -155,9 +155,10 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const b of PINCEL) for (const c of TECLAS_F11[b]) j.tecla(b, 0, c, 'con el Pincel abierto');
     for (const b of TECNICO) for (const c of TECLAS_F10[b]) j.tecla(b, 0, c, 'con un campo del modo técnico en foco');
   }
-  // Esc y «?» valen en todos los modos.
+  // Esc, «?» y el silencio valen en todos los modos.
   for (const c of TECLAS_TALLER_F9.subirNivel) j.tecla('subirNivel', 0, c);
   for (const c of TECLAS_ATAJOS.ayudaTeclas) j.tecla('ayudaTeclas', 0, c);
+  for (const c of TECLAS_ATAJOS.silencio) j.tecla('silencio', 0, c);
   // Las acciones sin tecla, con el botón en pantalla que las hace.
   for (const a of [...EJES, ...BOTONES]) {
     const p = DESCRIPCION_ACCIONES[a].soloPantalla;

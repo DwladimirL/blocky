@@ -137,7 +137,15 @@ const TALLER_CTRL_ATAJOS: Record<string, BotonEntrada> = {};
 for (const [boton, teclas] of Object.entries(TECLAS_ATAJOS) as [BotonEntrada, readonly string[]][]) {
   for (const t of teclas) if (t.startsWith('Ctrl+')) TALLER_CTRL_ATAJOS[t.slice(5)] = boton;
 }
-const TECLA_AYUDA = new Set<string>(TECLAS_ATAJOS.ayudaTeclas);
+/** Las teclas de BL-MJ-5 que valen en todos los modos (la hoja «?» y el silencio), con Mayús: ganan a la tecla sola de cada tabla. */
+const TECLAS_GLOBALES = new Map<string, BotonEntrada>();
+for (const b of ['ayudaTeclas', 'silencio'] as const) for (const t of TECLAS_ATAJOS[b]) TECLAS_GLOBALES.set(t, b);
+
+/**
+ * BL-MJ-5 (pedido de BL-MJ-3): evento del documento con que el atajo de silencio pide alternar el sonido (el audio lo oye sin depender de la entrada).
+ * Es cancelable: quien lo atiende llama a `preventDefault()`, y así se sabe que alguien lo hizo.
+ */
+export const EVENTO_ALTERNAR_SILENCIO = 'bl:alternar-silencio';
 
 /**
  * BL-MJ-5: las tablas de teclas de siempre, de solo lectura, para armar la hoja «?» (`src/entrada/atajos.ts`) desde lo que de verdad hace cada tecla.
@@ -262,9 +270,10 @@ export class EstadoEntrada {
       this.teclas.delete(codigo);
       return true;
     }
-    // BL-MJ-5: Mayús + / (el «?» de la distribución de EE. UU.) abre la hoja de atajos en todos los modos.
-    if (!mod.ctrl && TECLA_AYUDA.has(claveDeTecla(codigo, { ctrl: false, shift: mod.shift }))) {
-      if (bajando && !repetida) this.pulsarAyuda();
+    // BL-MJ-5: Mayús + / (el «?» de la distribución de EE. UU.) abre la hoja de atajos y Mayús + M silencia, en todos los modos.
+    const global = mod.ctrl || mod.alt ? undefined : TECLAS_GLOBALES.get(claveDeTecla(codigo, { ctrl: false, shift: mod.shift }));
+    if (global) {
+      if (bajando && !repetida) this.pulsarUnaVez(global, 'teclado');
       return true;
     }
     if (bajando) {

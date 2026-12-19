@@ -3,6 +3,7 @@ import type { IdAccionSeleccion } from '../contratos/seleccion';
 import { Interfaz } from '../ui/interfaz';
 import { HojaAyudaTeclas } from '../ui/ayuda-teclas';
 import { EVENTO_LOGICA_ALTERNAR } from '../ui/logica/editor-logica';
+import { EVENTO_ALTERNAR_SILENCIO } from '../entrada/entrada';
 import type { Contexto } from './contexto';
 
 export function registrarInterfaz(ctx: Contexto): void {
@@ -69,4 +70,9 @@ function registrarAtajos(ctx: Contexto): void {
   entrada.oirBoton('herramientaModelar', () => void ctx.taller.aplicarAccion('modelar'));
   entrada.oirBoton('herramientaConectar', () => void ctx.taller.aplicarAccion('conectar'));
   entrada.oirBoton('herramientaAjustar', () => void ctx.taller.aplicarAccion('ajustar'));
+  // Pedido de BL-MJ-3: Mayús + M alterna el sonido. El audio oye el evento y lo marca como atendido; si nadie lo atendió, se dice en vez de no hacer nada.
+  entrada.oirBoton('silencio', () => {
+    const nadie = document.dispatchEvent(new CustomEvent(EVENTO_ALTERNAR_SILENCIO, { cancelable: true }));
+    if (nadie) ctx.ui.aviso('El sonido todavía no responde a Mayús + M: usa su botón en pantalla.');
+  });
 }
