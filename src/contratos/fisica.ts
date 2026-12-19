@@ -143,4 +143,8 @@ export type AvisoFisica =
   | 'fin-de-via'
   | 'fuera-de-via'
   // F8 (BL-T8-ENGANCHE, `AvisoVia`, aditivo): un enganche entre creaciones pasó su fuerza máxima y se soltó (no se rompe, D-17; se vuelve a enganchar al tocarse).
-  | 'enganche-suelto';
+  | 'enganche-suelto'
+  // F13 (BL-T13-CIERRE-A, pedido de BL-T13-CONTRATOS, aditivo): el vehículo está en el agua y pesa más de lo que el agua puede sostener (A8 de BL-P11); una hélice
+  // con par está fuera del agua y no empuja (A11).
+  | 'se-hunde'
+  | 'helice-fuera-del-agua';

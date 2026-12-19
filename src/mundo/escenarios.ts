@@ -257,8 +257,7 @@ export const MAR: EscenarioMundo = {
 export const OLEAJE_MAR_POR_DEFECTO: Oleaje = { alturaM: 0.8, longitudM: 25, direccionGrados: 0 };
 
 /**
- * Los terrenos con agua (F13, D-119): aparte, y fuera de `escenarioPorId` hasta que BL-T13-CIERRE-A quite el choque del agua en la física (hoy un `agua` sería un
- * bloque sólido) y los sume al selector de la prueba.
+ * Los terrenos con agua (F13, D-119): aparte; `escenarioPorId` los da solo con `?f13` (BL-T13-CIERRE-A), que es cuando la física no le pone choque al agua.
  */
 export const ESCENARIOS_DE_AGUA: readonly EscenarioMundo[] = [LAGO, MAR];
 
@@ -271,11 +270,26 @@ export const ESCENARIOS_DE_VUELO: readonly EscenarioMundo[] = [PLATAFORMA_LANZAM
 /** Los escenarios de carga (F3): también con `?escenario=<id>`; aparte para no cambiar la lista del carro. */
 export const ESCENARIOS_DE_CARGA: readonly EscenarioMundo[] = [CARGA];
 
+/**
+ * F13 (`Clima.md`, pestaña Terreno): los terrenos que se eligen en la hoja «Clima y terreno», en su orden: los de tierra, el de vuelo, el de carga, Lago y Mar.
+ * Son los 7 de la lámina: los 5 de antes (con el banco) y los 2 con agua.
+ */
+export function terrenosDeClima(): readonly EscenarioMundo[] {
+  return [...ESCENARIOS, ...ESCENARIOS_DE_VUELO, ...ESCENARIOS_DE_CARGA, ...ESCENARIOS_DE_BANCO, ...ESCENARIOS_DE_AGUA];
+}
+
 /** Los escenarios del banco (F4): también con `?escenario=<id>`. */
 export const ESCENARIOS_DE_BANCO: readonly EscenarioMundo[] = [BANCO];
 
-/** El escenario con ese id (de tierra, de vuelo, de carga o de banco), o el primero de tierra si no existe. */
-export function escenarioPorId(id: string | null | undefined): EscenarioMundo {
+/**
+ * El escenario con ese id (de tierra, de vuelo, de carga o de banco), o el primero de tierra si no existe. F13 (BL-T13-CIERRE-A): con `opciones.f13`, también
+ * los terrenos con agua (`ESCENARIOS_DE_AGUA`, D-119): la física ya no le pone choque al agua con la bandera. Sin ella, `lago` y `mar` dan el de F0, como antes.
+ */
+export function escenarioPorId(id: string | null | undefined, opciones: { f13?: boolean } = {}): EscenarioMundo {
+  if (opciones.f13) {
+    const agua = ESCENARIOS_DE_AGUA.find((e) => e.id === id);
+    if (agua) return agua;
+  }
   return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS_DE_CARGA.find((e) => e.id === id) ?? ESCENARIOS_DE_BANCO.find((e) => e.id === id) ?? ESCENARIOS[0]!;
 }
 

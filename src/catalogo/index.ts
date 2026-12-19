@@ -40,3 +40,20 @@ function conCintaTrasBisagra(): CatalogoPiezas['piezas'] {
   return piezas;
 }
 export const CATALOGO_CON_CINTA: CatalogoPiezas = { ...CATALOGO_BASE, piezas: conCintaTrasBisagra() };
+
+// F13 (BL-T13-CIERRE-A, D-122): la «Hélice» (`./helice`, BL-T13-HELICE) con su categoría nueva `helice`, tras la Cinta. Solo entra al catálogo con `?f13`
+// (`CATALOGO_F13`, lo elige `contexto.ts`): sin la bandera el catálogo y la paleta son los de siempre.
+export { PIEZAS_F13, PIEZA_HELICE, ID_PIEZA_HELICE, HELICE_POR_DEFECTO, RANGOS_HELICE, masaHeliceKg, inerciaHeliceKgM2 } from './helice';
+import { PIEZAS_F13 } from './helice';
+
+/** Las piezas de F13 con su categoría (`helice`). */
+export const PIEZAS_F13_CATALOGO: DefinicionPieza[] = PIEZAS_F13.map((p) => (p.helice ? { ...p, categoria: 'helice' as const } : p));
+
+function conHeliceTrasCinta(): CatalogoPiezas['piezas'] {
+  const piezas = [...CATALOGO_CON_CINTA.piezas];
+  const ultimaCinta = piezas.map((p) => !!p.cinta).lastIndexOf(true);
+  piezas.splice(ultimaCinta >= 0 ? ultimaCinta + 1 : piezas.length, 0, ...PIEZAS_F13_CATALOGO);
+  return piezas;
+}
+/** F13: el catálogo con la Cinta y la Hélice (tras la Cinta, `Helice.md`). */
+export const CATALOGO_F13: CatalogoPiezas = { ...CATALOGO_CON_CINTA, piezas: conHeliceTrasCinta() };

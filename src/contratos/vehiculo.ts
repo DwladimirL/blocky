@@ -1,5 +1,5 @@
 // Contrato del nodo `modelo-vehiculo` (MAPA.md, D-10): el grafo del vehículo y su JSON versionado.
-import type { ConfiguracionMotorCilindros, EscapePieza, IdMaterial, MecanicaMotor, RangosRueda, TipoUnion } from './catalogo';
+import type { ConfiguracionMotorCilindros, EscapePieza, HelicePieza, IdMaterial, MecanicaMotor, RangosRueda, TipoUnion } from './catalogo';
 import { esUnionAcople, IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { LogicaVehiculo } from './logica';
@@ -146,6 +146,11 @@ export interface PiezaColocada {
    * (`descartarDanoMalArmado`, `danosDescartados`) y la pieza se abre intacta.
    */
   dano?: DanoPieza;
+  /**
+   * F13 (D-122, aditivo, BL-T13-CIERRE-A; `VERSION_GRAFO` sigue en 1): el diámetro y el paso de esta hélice colocada, para la hoja Ajustar · Hélice (BL-P11).
+   * Ausente: los de su definición (`DefinicionPieza.helice`). Solo en piezas con `helice`.
+   */
+  helice?: HelicePieza;
 }
 
 /** F13 (D-121): cuánto está abollada una pieza (más de 0, hasta 1) y dónde, en m en el marco local de la pieza. La misma forma que `AbolladuraPieza` de `dano.ts`, sin el uid. */

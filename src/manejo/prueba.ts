@@ -58,7 +58,18 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'actuador-sin-energia': '',
   // F8 (BL-T8-VIA): la vía. F9 (BL-T9-VIA): cada aviso dice qué pasó, por qué y qué hacer (`TEXTO_AVISO_VIA`).
   ...TEXTO_AVISO_VIA,
+  // F13 (BL-T13-CIERRE-A, A8 y A11 de BL-P11): de respaldo; con la cifra sale `textoSeHunde` (masa contra empuje).
+  'se-hunde': 'Se hunde: pesa más de lo que el agua puede sostener. Quita peso o suma piezas huecas y livianas (madera, tanques vacíos).',
+  'helice-fuera-del-agua': 'La hélice no está en el agua: gira pero no empuja. Bota el barco o baja la hélice bajo la línea del agua.',
 };
+
+/**
+ * F13 (A8 de BL-P11, `Agua.md` W6): el aviso «Se hunde» con su cifra: cuántos kg le faltan de empuje (masa del vehículo − lo que el agua sostiene con todo sumergido).
+ */
+export function textoSeHunde(faltanKg: number | null): string {
+  if (faltanKg === null || !Number.isFinite(faltanKg) || faltanKg <= 0) return TEXTO_AVISO['se-hunde'];
+  return `Se hunde: le faltan ${Math.round(faltanKg).toLocaleString('es')} kg de empuje. Quita peso o suma piezas huecas y livianas (madera, tanques vacíos).`;
+}
 
 /** F8: el aviso cuando el tren se detiene antes de un tramo que no guía (por un fallo: no conecta, curva muy cerrada, pendiente excesiva). */
 export const TEXTO_TRAMO_SIN_GUIA = 'El tramo siguiente no guía: el tren se detuvo antes. Toca el tramo marcado en el modo Vía para ver su motivo y arreglarlo.';
