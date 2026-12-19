@@ -1,5 +1,6 @@
 // Nodo `manejo-vehiculo`: la sesión de prueba. Arma la física desde una copia del grafo (D-11), traduce
 // la entrada en órdenes, reparte energía y avanza la simulación. Al salir se descarta todo: el grafo queda intacto.
+import { unionesRotasDelGrafo } from '../diagnostico/rotas';
 import type { Uid } from '../contratos/comunes';
 import type { AccionesEntrada } from '../contratos/entrada';
 import type { BalanceCombustible, BalanceEnergia, RepartoEnergia } from '../contratos/energia';
@@ -104,8 +105,25 @@ export function pasoDelGolpePct(fuerzaN: number, capacidadN: number): number | n
   return Math.max(0, Math.round((fuerzaN / capacidadN - 1) * 100));
 }
 
-/** Qué hacer tras A9, como en la banda (`AvisosInteraccion.md`). «Reparar» llega con BL-T13-REPARAR; hasta entonces, solo hacerla más fuerte. */
-export const QUE_HACER_A9 = 'Al volver, mira la placa «Daño de la prueba». Hazla más fuerte: una sección común más grande o un material más fuerte.';
+/** Qué hacer tras A9, como en la banda (`AvisosInteraccion.md`). BL-VR-19: con «Reparar» en el taller, vuelve a decir «Repárala». */
+export const QUE_HACER_A9 = 'Al volver, la unión queda rota en rojo. Repárala, o hazla más fuerte: una sección común más grande o un material más fuerte.';
+
+/**
+ * BL-VR-19 (A10 de `AvisosInteraccion.md`, `Dano.md` DA8): la banda `warn` al empezar una prueba con una unión rota sin reparar: «Brazo va suelto: su unión
+ * está rota.» `nombre`: el de la pieza del lado suelto. El `data-tipo` es `union-rota`. Pura.
+ */
+export function avisoUnionRota(union: Uid, nombre: string): AvisoBandaF13 {
+  // `union-rota` todavía no está en `AvisoBandaF13['tipo']` (src/ui/modo-escenario.ts, pedido en la entrega): la banda lo pinta igual, por su `data-tipo`.
+  return {
+    tipo: 'union-rota' as AvisoBandaF13['tipo'],
+    tono: 'warn',
+    clave: `union-rota:${union}`,
+    id: union,
+    titulo: `${nombre} va suelto: su unión está rota.`,
+    cifra: 'Se rompió en la prueba anterior y aún no la reparas.',
+    queHacer: 'Vuelve al taller y toca «Reparar» en la placa del daño, o elige la pieza y toca «Reparar» en la barra.',
+  };
+}
 
 /**
  * BL-T13-ARREGLOS (BL-F13-VIVO 2, A8): la banda «Se hunde» (`worse`), con cuántos kg le faltan y la masa contra el empuje. `masaKg`: la del vehículo. Pura.
@@ -769,7 +787,9 @@ export class SesionPrueba {
   /** BL-T13-ARREGLOS (A12): los avisos que la banda dice al empezar la prueba (hoy, las hélices que ningún motor mueve). Vacío sin `f13`. */
   avisosAlEmpezar(): AvisoBandaF13[] {
     if (!this.opciones.f13) return [];
-    return helicesSinMotor(this.grafo, this.def).map(avisoHeliceSinMotor);
+    // BL-VR-19 (A10, DA8): una por unión rota que trae el grafo, con el nombre de la pieza que va suelta.
+    const rotas = unionesRotasDelGrafo(this.grafo, this.def).map((r) => avisoUnionRota(r.union, this.nombrePieza(r.pieza)));
+    return [...rotas, ...helicesSinMotor(this.grafo, this.def).map(avisoHeliceSinMotor)];
   }
 
   /** F13: el nombre de una pieza para los avisos: el que le puso el jugador o el de su tipo. */

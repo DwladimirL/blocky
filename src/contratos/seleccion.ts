@@ -336,7 +336,9 @@ export type IdAccionF9 =
   // Menú «Más» de lo unido y de varias (`Gizmo.md` G2, BL-T10-PASOS): filas de pasos, no botones sueltos
   | 'tamano'
   | 'pasoGiro'
-  | 'pasoMover';
+  | 'pasoMover'
+  // F13 (D-121, `Dano.md` DA3/DA4, BL-VR-19, aditivo): primera de la barra con una pieza dañada (abollada o con una unión rota) entre lo elegido.
+  | 'reparar';
 
 /** Una acción que admite lo elegido. Una acción que aplica pero no se puede hacer ahora sale apagada con su motivo, no desaparece. */
 export interface AccionSeleccion {
@@ -454,8 +456,18 @@ const accion = (
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /**
+ * F13 (D-121, BL-VR-19): ¿hay daño en lo elegido? Una pieza abollada (`dano`) o una unión rota (`rota: true`) que toca alguna de estas piezas: lo mismo que
+ * quita «Reparar» (`reparar` de `src/vehiculo/dano.ts`). Pura.
+ */
+export function hayDanoEn(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, uids: readonly Uid[]): boolean {
+  const s = new Set(uids);
+  return grafo.piezas.some((p) => s.has(p.uid) && p.dano !== undefined) || grafo.uniones.some((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza)));
+}
+
+/**
  * Las acciones de la barra contextual (y de su menú «Más») para lo elegido, en el orden de `Seleccion.md`. Pura.
  * - nada: ninguna (sin barra).
+ * - F13 (BL-VR-19): con daño en lo elegido (`hayDanoEn`), Reparar va antes que todo en pieza, grupo y varias.
  * - pieza: [Ajustar] · [Modelar] · Conectar · Duplicar · Quitar · Elegir más · Más. Ajustar solo si la pieza tiene algo que ajustar, Modelar solo si tiene
  *   forma, escultura o material (una herramienta que no aplica al tipo de pieza no sale; una que aplica pero no se puede ahora sale apagada).
  * - punto: Quitar punto · Sumar punto · Más.
@@ -500,10 +512,12 @@ export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, cat
   const sinNadaMas = unidoA.every((u) => uids.includes(u));
   const elegirLoUnido = accion('elegirLoUnido', 'Elegir lo unido', 'mas', s.tipo === 'grupo' ? 'Ya está elegido todo lo unido.' : sinNadaMas ? 'No hay nada más unido a lo elegido.' : null);
   const guardarMotivo = motivoFaltante;
+  // F13 (`Dano.md` DA3/DA4): con daño en lo elegido, «Reparar» va primero en la barra (repara lo elegido como un paso del historial).
+  const reparar: AccionSeleccion[] = hayDanoEn(grafo, uids) ? [accion('reparar', 'Reparar', 'barra', null)] : [];
 
   if (s.tipo === 'pieza') {
     const d = defs[0];
-    const r: AccionSeleccion[] = [];
+    const r: AccionSeleccion[] = [...reparar];
     if (tieneAjuste(d)) r.push(accion('ajustar', 'Ajustar', 'barra', null, { herramienta: 'ajustar', activa: abierta === 'ajustar' }));
     if (pestanasModelar(d).length > 0) r.push(accion('modelar', 'Modelar', 'barra', null, { herramienta: 'modelar', activa: abierta === 'modelar' }));
     r.push(accion('conectar', 'Conectar', 'barra', motivoFaltante, { herramienta: 'conectar', activa: abierta === 'conectar' }));
@@ -521,7 +535,7 @@ export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, cat
 
   // grupo y varias
   const tocan = contexto.seTocan ?? seTocanPorDefecto(grafo);
-  const r: AccionSeleccion[] = [];
+  const r: AccionSeleccion[] = [...reparar];
   const soldar = (lugar: 'barra' | 'mas') => {
     const m = motivoFaltante ?? motivoNoSoldar(grafo, buscar, uids);
     return accion('soldar', 'Soldar', lugar, m === null ? null : capital(m) + '.');
