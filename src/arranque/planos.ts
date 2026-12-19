@@ -2,7 +2,12 @@
 // BL-MJ-2: el autoguardado del taller (2 s después de cada cambio, una ranura) y, al abrir, la hoja «Seguir con lo de la última vez · Empezar de cero».
 // BL-VR-10: si la placa «Algo falló» dejó una copia de rescate más nueva, la hoja ofrece además «Recuperar el vehículo de antes del fallo».
 // Sin IndexedDB todo cae a la memoria de la pestaña y se avisa una vez («no se guarda al cerrar»).
+// BL-MJ-15: «Plano con cotas…» en el panel de Planos (hoja A4 con vistas y cotas, `planos/dibujo/` + `ui/dibujo-tecnico.ts`), e importar guarda en «Planos».
 import { recortarMecanicaDeGrafo } from '../editor/motor';
+import { dibujarHoja, nombreArchivoSvg } from '../planos/dibujo/hoja';
+import { guardarImportado, leerArchivoImportado } from '../planos/dibujo/importar';
+import { calcularHoja } from '../stats/calculo';
+import { HojaDibujoTecnico } from '../ui/dibujo-tecnico';
 import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almacen';
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
@@ -31,6 +36,34 @@ export function registrarPlanos(ctx: Contexto): void {
   async function abrirPlanos(): Promise<void> {
     if (!almacen) return ui.aviso('Este navegador no deja guardar planos (IndexedDB).', 'mal');
     ui.abrirPlanos(modelo.vista.nombre, await almacen.listar());
+    ponerBotonDibujo();
+  }
+
+  // — BL-MJ-15: plano con cotas —
+  const masa = () => calcularHoja(modelo.grafo, def).masa;
+  let dibujo: HojaDibujoTecnico | null = null;
+  function abrirDibujo(): void {
+    dibujo ??= new HojaDibujoTecnico({
+      dibujar: (ocultas) => dibujarHoja(modelo.grafo, def, { ocultas, masa: masa() }),
+      nombreArchivo: () => nombreArchivoSvg(modelo.vista.nombre),
+      masa,
+    });
+    dibujo.abrir();
+  }
+  /** El botón va en el panel de Planos (lo dibuja `ui/interfaz.ts`): se agrega una vez, debajo de «Guardar». */
+  function ponerBotonDibujo(): void {
+    const caja = ctx.raiz.querySelector('[data-prueba="modal-planos"] .bl-modal__caja');
+    if (!caja || caja.querySelector('[data-prueba="abrir-dibujo"]')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'bl-boton bl-planos__dibujo';
+    b.dataset.prueba = 'abrir-dibujo';
+    b.textContent = 'Plano con cotas (imprimir)…';
+    b.title = 'Vistas de frente, lado y arriba con medidas en mm, en una hoja A4 para imprimir o descargar en SVG';
+    b.addEventListener('click', abrirDibujo);
+    const form = caja.querySelector('.bl-planos__guardar');
+    if (form) form.after(b);
+    else caja.appendChild(b);
   }
 
   async function guardarPlano(nombre: string): Promise<void> {
@@ -92,10 +125,27 @@ export function registrarPlanos(ctx: Contexto): void {
     if (p) exportarArchivo(p);
   }
 
+  /**
+   * BL-MJ-15: importar abre el archivo y lo guarda en «Planos» al instante (sin foto: la gana enseguida, con el taller ya dibujado, como en BL-MJ-13).
+   * Si ya hay uno con ese id o ese nombre, va como copia («… (2)») y el vehículo abierto toma ese nombre.
+   */
   async function importar(f: File): Promise<void> {
     soltarHoja();
-    abrirGrafo(await f.text(), f.name.replace(/\.blocky\.json$|\.json$/, ''));
+    const archivo = leerArchivoImportado(await f.text());
+    const delGrafo = (archivo.vehiculo as { grafo?: { nombre?: unknown } } | null)?.grafo?.nombre;
+    const nombre = archivo.nombre ?? (typeof delGrafo === 'string' && delGrafo ? delGrafo : f.name.replace(/\.blocky\.json$|\.json$/, ''));
+    const abierto = abrirGrafo(archivo.vehiculo, nombre);
     ui.cerrarPlanos();
+    if (!abierto || !almacen) return;
+    try {
+      const { plano, copia } = await guardarImportado(almacen, modelo.grafo, nombre, archivo.id);
+      if (plano.nombre !== modelo.grafo.nombre) modelo.renombrar(plano.nombre);
+      ui.aviso(copia ? `Guardado en Planos como «${plano.nombre}» (ya había uno igual).` : `Guardado en Planos como «${plano.nombre}».`);
+      ui.mostrarPlanos(await almacen.listar());
+      fotoQueFalta(plano.id);
+    } catch {
+      ui.aviso('Se abrió, pero no se pudo guardar en Planos. Guárdalo con «Guardar».', 'mal');
+    }
   }
 
   async function borrarPlano(id: string): Promise<void> {
