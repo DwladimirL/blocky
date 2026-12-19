@@ -1,5 +1,5 @@
 // F12 de punta a punta (BL-T12-CIERRE, criterios 2 y 10–15 de F12; sin bandera desde BL-T12-BANDERA: F12 encendida por defecto), en 1280 × 800 (ratón y teclado) y 1024 × 1366 (dedo):
-//   1) tarea J (BL-P10): poner una caja suelta y probar — meta ≤ 5 pasos con teclado, ≤ 6 con el dedo; en la prueba la caja es un cuerpo que cae y se apoya;
+//   1) tarea J (BL-P10): poner una caja suelta y probar — meta ≤ 5 pasos con teclado, ≤ 7 con el dedo (desde la puerta de F13; «Más» suma un toque); en la prueba la caja es un cuerpo que cae y se apoya;
 //   2) una cinta del mundo arrastra una caja (importada de un .json: también prueba importar); la caja avanza a lo largo de la lona;
 //   3) guardar (el escenario sigue tras recargar, en «Mis escenarios») y exportar un .json;
 //   4) Tab, flechas y Esc en «Mundo · Objetos» (pedido de BL-T12-MODO);
@@ -19,7 +19,7 @@ const BASE = `http://127.0.0.1:${PUERTO}/`;
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const TAMANOS_TODOS = [
   { id: 'laptop-1280x800', w: 1280, h: 800, tactil: false, metaJ: 5 },
-  { id: 'ipad-1024x1366', w: 1024, h: 1366, tactil: true, metaJ: 6 },
+  { id: 'ipad-1024x1366', w: 1024, h: 1366, tactil: true, metaJ: 7 },
 ];
 const TAMANOS = process.env.SOLO ? TAMANOS_TODOS.filter((t) => t.id.startsWith(process.env.SOLO)) : TAMANOS_TODOS;
 const fallas = [];
