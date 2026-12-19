@@ -11,6 +11,7 @@ import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja
 import '../forma.css';
 import '../esculpir.css';
 import './modelar.css';
+import { FocoPincelTeclado, LECTURA_PINCEL_TECLADO } from './foco-pincel';
 
 /** Las pestañas que dibuja esta hoja (Forma la dibuja `PanelForma`). */
 export type PestanaHojaF11 = Exclude<PestanaModelarF11, 'forma'>;
@@ -437,7 +438,7 @@ export function htmlCaja(c: EstadoCajaHoja | null, motivo?: string | null): stri
 }
 
 /** La pestaña Pincel (`Pinceles.md` PI1–PI7). Pura. */
-export function htmlPincel(p: EstadoPincelHoja | null): string {
+export function htmlPincel(p: EstadoPincelHoja | null, teclado = false): string {
   if (!p) return '';
   const tipos = PINCELES.map(
     (t) =>
@@ -449,6 +450,7 @@ export function htmlPincel(p: EstadoPincelHoja | null): string {
     <div class="bl-esc__fila" role="radiogroup" aria-label="Pincel">${tipos}</div>
     ${htmlCampo(radio).replace(/data-mod="campo"/g, 'data-mod="pincel-campo"').replace('data-mod-campo="radio"', 'data-mod-pincel="radio"')}
     ${htmlCampo(fuerza).replace(/data-mod="campo"/g, 'data-mod="pincel-campo"').replace('data-mod-campo="fuerza"', 'data-mod-pincel="fuerza"')}
+    ${teclado ? `<p class="bl-mod__lectura bl-pincel__teclado" role="status" data-prueba="mod-pincel-teclado">${escapar(LECTURA_PINCEL_TECLADO)}</p>` : ''}
     <p class="bl-mod__lectura" data-prueba="mod-pincel-lectura">${escapar(p.lectura ?? `${PINCELES.find((t) => t.id === p.tipo)!.nombre} · Radio ${p.radioMm} mm · Fuerza ${Math.round(p.fuerza * 100)} %`)}</p>
     <button type="button" class="bl-boton bl-esc__chico" data-mod="afinar" data-prueba="mod-afinar" ${p.ofreceAfinar ? '' : 'aria-disabled="true"'} title="${escapar(p.motivoAfinar ?? 'Parte las caras bajo el pincel para que la huella salga suave (sube los triángulos)')}">Afinar</button>
     <p class="bl-esc__ayuda bl-mod__teclas">Pasa el dedo o el ratón sobre la pieza: cada trazo es un paso de Deshacer. Fuera de la pieza o con dos dedos, mueves la cámara. [ ] radio ±10 mm.${p.espejo ? ' Espejo en X = 0: pinta también del otro lado.' : ''}</p>
@@ -456,14 +458,14 @@ export function htmlPincel(p: EstadoPincelHoja | null): string {
 }
 
 /** La hoja entera (cabecera con las 4 pestañas y la pestaña activa). Pura: las pruebas la cuentan con `contarControles`. */
-export function htmlHojaModelar(e: EstadoHojaModelar, abierto = false): string {
+export function htmlHojaModelar(e: EstadoHojaModelar, abierto = false, pincelTeclado = false): string {
   const titulo = htmlCabezaHoja({ herramienta: 'modelar', detalle: e.nombre, pestanas: e.pestanas, activa: e.pest });
   if (!e.moldeable) return `${titulo}<p class="bl-forma__motivo" data-prueba="mod-no-moldea">${escapar(e.motivo ?? 'Esta pieza no se moldea.')}</p>`;
   const aviso = e.aviso ? `<p class="bl-malla__aviso" role="status" data-prueba="mod-aviso">${escapar(e.aviso)}</p>` : '';
   const error = htmlAlerta(e.error, 'mod-error');
   // El Pincel lleva su lectura en su sección (la del trazo).
   const lectura = e.lectura && e.pest !== 'pincel' ? `<p class="bl-mod__lectura" data-prueba="mod-lectura">${escapar(e.lectura)}</p>` : '';
-  const cuerpo = e.pest === 'malla' ? `<div class="bl-malla">${htmlMalla(e, abierto)}</div>` : e.pest === 'caja' ? htmlCifrasMalla(e.cifras) + htmlCaja(e.caja, e.error) : htmlCifrasMalla(e.cifras) + htmlPincel(e.pincel);
+  const cuerpo = e.pest === 'malla' ? `<div class="bl-malla">${htmlMalla(e, abierto)}</div>` : e.pest === 'caja' ? htmlCifrasMalla(e.cifras) + htmlCaja(e.caja, e.error) : htmlCifrasMalla(e.cifras) + htmlPincel(e.pincel, pincelTeclado);
   return `${titulo}${aviso}${e.pest === 'caja' ? '' : error}${lectura}${cuerpo}`;
 }
 
@@ -472,6 +474,8 @@ export class HojaModelarF11 {
   readonly caja: HTMLElement;
   private estado: EstadoHojaModelar | null = null;
   private firma = '';
+  /** BL-VR-17 (D1): elegir el Pincel con teclado lleva el foco a la escena; Esc vuelve a la pestaña. */
+  readonly focoPincel: FocoPincelTeclado;
 
   constructor(
     raiz: HTMLElement,
@@ -487,7 +491,27 @@ export class HojaModelarF11 {
     this.caja.addEventListener('click', (ev) => this.alClic(ev));
     this.caja.addEventListener('change', (ev) => this.alCambiar(ev));
     // Tocar la hoja no gira la cámara ni elige la pieza de abajo.
-    this.caja.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    this.caja.addEventListener('pointerdown', (ev) => (this.focoPincel.punteroEnHoja(), ev.stopPropagation()));
+    // BL-VR-17 (D1, `Pinceles.md` PI7): el foco del Pincel con teclado. Va después del clic de `instalarHoja` (que ya eligió la pestaña).
+    const lienzo = () => document.getElementById('bl-lienzo');
+    const esPestanaPincel = (d: unknown) => d instanceof Element && d.closest('[data-hoja-pestana="pincel"]') !== null;
+    this.focoPincel = new FocoPincelTeclado({
+      lienzo,
+      pestana: () => this.caja.querySelector<HTMLElement>('[data-hoja-pestana="pincel"]'),
+      primerControl: () => this.caja.querySelector<HTMLElement>('.bl-pincel [aria-checked="true"]') ?? this.caja.querySelector<HTMLElement>('.bl-pincel button'),
+      esPestanaPincel,
+      enPincel: () => this.estado?.pest === 'pincel' && !this.caja.hidden,
+      alCambiar: (activo) => {
+        if (activo) document.body.dataset.pincelTeclado = '';
+        else delete document.body.dataset.pincelTeclado;
+        this.repintar();
+      },
+    });
+    this.caja.addEventListener('keydown', (ev) => this.focoPincel.teclaEnHoja(ev));
+    this.caja.addEventListener('click', (ev) => this.focoPincel.clicEnHoja(ev.target));
+    const l = lienzo();
+    l?.addEventListener('keydown', (ev) => this.focoPincel.teclaEnLienzo(ev));
+    l?.addEventListener('blur', () => this.focoPincel.focoFueraDelLienzo());
   }
 
   private repintar(): void {
@@ -585,17 +609,20 @@ export class HojaModelarF11 {
     if (!e) {
       this.firma = '';
       delete this.caja.dataset.pest;
+      this.focoPincel.pestanaCambio();
       return;
     }
     this.caja.dataset.pest = e.pest;
+    this.focoPincel.pestanaCambio();
     if (e.moldeable) delete this.caja.dataset.funciona;
     else this.caja.dataset.funciona = '';
     const abierto = masAbierto('modelar');
-    const firma = JSON.stringify(e) + abierto;
+    const teclado = this.focoPincel.activo;
+    const firma = JSON.stringify(e) + abierto + teclado;
     if (firma === this.firma) return;
     this.firma = firma;
     const enfocado = (document.activeElement as HTMLElement | null)?.dataset?.prueba;
-    this.caja.innerHTML = htmlHojaModelar(e, abierto);
+    this.caja.innerHTML = htmlHojaModelar(e, abierto, teclado);
     aplicarMas(this.caja, 'modelar');
     if (enfocado && !this.caja.contains(document.activeElement)) this.caja.querySelector<HTMLElement>(`[data-prueba="${enfocado}"]`)?.focus({ preventScroll: true });
   }
