@@ -10,7 +10,7 @@ import type { Esculpido, GrafoVehiculo, Hueco, PiezaColocada } from '../../../sr
 import { cargasIniciales, repartirEnergia } from '../../../src/energia/red';
 import { generarOrdenes } from '../../../src/manejo/ordenes';
 import { convexosDeLaPieza, iniciarRapier, SimulacionVehiculo } from '../../../src/fisica/simulacion';
-import { convexosDeMalla } from '../../../src/vehiculo/colliders-malla';
+import { convexosDeMalla, mallaConConvexos } from '../../../src/vehiculo/colliders-malla';
 import { CAT } from './huella';
 
 const BLOQUE = CAT.obtener('bloque')!;
@@ -32,7 +32,7 @@ const cajaMm = (lo: [number, number, number], hi: [number, number, number]): [nu
 
 /**
  * La malla del hueco pasante con sus convexos guardados como los deja el taller al soltar: las 4 barras alrededor del hueco de 200 × 200 mm. Se dan a mano
- * porque el VHACD de `mallaConConvexos` con los parámetros de hoy tapa el hueco (pedido en la entrega a `src/vehiculo/colliders-malla.ts`).
+ * para probar el enganche de la física sin depender de VHACD (la prueba con `mallaConConvexos` va aparte).
  */
 function mallaHuecoConBarras() {
   const m = mallaDe(HUECO_PASANTE);
@@ -53,9 +53,10 @@ const CON_POSTE: EscenarioMundo = {
 };
 
 /** Deja caer un Bloque (con el hueco en vertical: girado 90° en X) sobre el poste 1,5 s y devuelve la altura de su centro. */
-function caer(extra: Partial<PiezaColocada>): number {
+function caer(extra: Partial<PiezaColocada>, ladoPosteM = 0.16): number {
   const grafo: GrafoVehiculo = { ...vacio(), piezas: [{ uid: 'b', tipo: 'bloque', posicion: [0, 0, 0], rotacion: [90, 0, 0], enGrilla: true, ...extra }] };
-  const sim = new SimulacionVehiculo(grafo, def, CON_POSTE);
+  const poste = { ...CON_POSTE.geometria[1]!, medidas: [ladoPosteM, 2, ladoPosteM] as [number, number, number] };
+  const sim = new SimulacionVehiculo(grafo, def, { ...CON_POSTE, geometria: [CON_POSTE.geometria[0]!, poste] });
   let y = NaN;
   let carga = cargasIniciales(grafo, def);
   const a = accionesVacias({ modo: 'manejo', vehiculo: 'tierra' });
@@ -100,7 +101,21 @@ describe('la física usa los convexos de la malla', () => {
     expect(sinMalla).toBeGreaterThan(2);
   });
 
-  it.todo('con los convexos que calcula VHACD al soltar (`mallaConConvexos`), el hueco pasante también deja pasar el poste — hoy los tapa: pedido a colliders-malla.ts');
+  it('con los convexos que calcula VHACD (`mallaConConvexos`), un hueco pasante, cuadrado o redondo, también deja pasar el poste', () => {
+    const cuadrado = mallaConConvexos(mallaDe(HUECO_PASANTE));
+    expect(cuadrado.choqueAproximado).toBeUndefined();
+    // Los cascos entran hasta ~16 mm en el hueco de 200 mm: poste de 14 × 14 cm.
+    expect(caer({ malla: cuadrado }, 0.14)).toBeLessThan(0.5);
+    // Ningún convexo cruza el centro del hueco (en mm, marco de la pieza; el hueco va a lo largo de Z).
+    const cruzan = (m: typeof cuadrado, r: number) =>
+      m.convexos!.filter((c) => Math.min(...c.map((p) => p[0])) < -r && Math.max(...c.map((p) => p[0])) > r && Math.min(...c.map((p) => p[1])) < -r && Math.max(...c.map((p) => p[1])) > r).length;
+    expect(cruzan(cuadrado, 50)).toBe(0);
+    const redondo = mallaConConvexos(mallaDe(conHueco({ id: 'h1', tipo: 'cilindro', posicion: [0, 0, 0], radio: 0.08, largo: 0.54, eje: 'z' })));
+    expect(redondo.choqueAproximado).toBeUndefined();
+    expect(cruzan(redondo, 40)).toBe(0);
+    // Hueco de 16 cm de diámetro, poste de 8 × 8 cm.
+    expect(caer({ malla: redondo }, 0.08)).toBeLessThan(0.5);
+  });
 
   it('una pieza espejada refleja sus convexos en X (como su dibujo)', () => {
     const malla = mallaDe(EN_L);

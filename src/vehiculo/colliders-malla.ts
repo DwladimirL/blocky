@@ -28,6 +28,9 @@ const TOLERANCIA_CONVEXA_MM = 1;
  */
 export const RESOLUCION_VHACD = 64;
 
+/** Muestreo de planos y de cascos y concavidad de VHACD que dejan abierto un hueco pasante (BL-T11-T3-CIERRE; los de Rapier: 4, 4 y 0,01). */
+export const PARAMETROS_VHACD = { planeDownsampling: 3, convexHullDownsampling: 3, concavity: 0.004 } as const;
+
 /** ¿Es convexa la malla? Ningún vértice queda por fuera del plano de ninguna cara (con la tolerancia del redondeo al mm). Pura. */
 export function mallaEsConvexa(m: Pick<MallaPieza, 'vertices' | 'caras'>): boolean {
   const pos = new Map(m.vertices.map((v) => [v.id, v.p]));
@@ -116,7 +119,10 @@ export const calcularConvexos = ((malla: MallaPieza, topeConvexos: number, opcio
 /** VHACD de Rapier sobre la malla triangulada (en m), de vuelta en mm enteros. Partes sin volumen al redondear se quitan. */
 function descomponer(malla: MallaPieza, resolucion: number): VerticeMm[][] {
   const t = triangularMalla(malla, { enMetros: true });
-  const desc = RAPIER.ColliderDesc.convexDecomposition(t.posiciones, t.indices, { resolution: resolucion });
+  // BL-T11-T3-CIERRE: con los parámetros por defecto VHACD corta un hueco pasante en rebanadas y cada casco lo tapa. Con muestreo 3 y concavidad 0,004 el
+  // hueco queda abierto: los cascos entran ≤ 16 mm en un hueco de 20 × 20 cm y ≤ 8 mm en uno redondo de 16 cm (antes lo tapaban entero). Con 0,002 entran menos
+  // pero la Esculpida de 6 puntos da 17 convexos (pasa el tope y queda aproximada); con 0,004, 10.
+  const desc = RAPIER.ColliderDesc.convexDecomposition(t.posiciones, t.indices, { ...PARAMETROS_VHACD, resolution: resolucion });
   if (!desc) return [];
   const forma = desc.shape as unknown as { shapes?: { vertices?: Float32Array }[]; positions?: { x: number; y: number; z: number }[]; rotations?: { x: number; y: number; z: number; w: number }[] };
   const out: VerticeMm[][] = [];
