@@ -114,6 +114,9 @@ body[data-clase="CV"] .bl-logica__titulo, body[data-clase="CH"] .bl-logica__titu
 .bl-ejemplos { margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
 .bl-ejemplos h3 { margin: 0; font-family: var(--font-display); font-size: 16px; }
 .bl-ejemplo { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.bl-ejemplo small + small { margin-top: var(--space-1); color: var(--ink-muted); }
+/* BL-MJ-17: el texto que agrega una plantilla, como lo escribe el modo Texto. */
+.bl-plantilla__texto { margin: var(--space-2) 0; padding: var(--space-2); border-radius: var(--radius-s); background: var(--surface-sunken); font-family: var(--font-data); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bl-ejemplo > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bl-ejemplo small { color: var(--ink-muted); font-size: 12px; line-height: 16px; }
 
