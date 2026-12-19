@@ -1,6 +1,8 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
+import type { CintaPieza } from '../contratos/catalogo';
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO } from '../contratos/vehiculo';
+import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas } from '../contratos/vehiculo';
+import { cintaDeTipo } from '../catalogo/cinta';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
 
@@ -24,8 +26,11 @@ function esGrafo(x: unknown): x is GrafoVehiculo {
 /**
  * Lee un vehículo. Una pieza cuyo tipo ya no está en el catálogo se carga como «pieza faltante» (Fallos del nodo).
  * Una versión más nueva que la del juego se abre en solo lectura con el motivo.
+ * F12 (D-106): la `cinta` de cada pieza se comprueba con `descartarCintasMalArmadas` y la definición de cinta de su tipo (`cintaDe`, por defecto la del catálogo,
+ * `cintaDeTipo`): una velocidad que no es número, fuera del rango o en una pieza que no es cinta se quita y la pieza va a `cintasDescartadas` (se abre con la de su
+ * definición). Un plano de F10 o F11 no trae cintas y se abre igual.
  */
-export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean): ResultadoLectura {
+export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean, cintaDe: (tipo: string) => CintaPieza | undefined = cintaDeTipo): ResultadoLectura {
   let obj: unknown = datos;
   if (typeof datos === 'string') {
     try {
@@ -120,5 +125,15 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean)
   if (g.anclaBanco !== undefined && !(typeof g.anclaBanco === 'string' && g.piezas.some((p) => p.uid === g.anclaBanco))) delete g.anclaBanco;
   const faltantes = g.piezas.filter((p) => !tipoExiste(p.tipo)).map((p) => p.uid);
   const base = { ok: true as const, grafo: g, faltantes, migrado, soloLectura, ...(esculpidosDescartados.length ? { esculpidosDescartados } : {}), ...(camposDescartados.length ? { camposDescartados } : {}), ...(logicaDescartada ? { logicaDescartada } : {}), ...(unionesDescartadas.length ? { unionesDescartadas } : {}) };
-  return motivo !== undefined ? { ...base, motivo } : base;
+  const leido: ResultadoLectura = motivo !== undefined ? { ...base, motivo } : base;
+  return descartarCintasMalArmadas(leido, (tipo) => cintaDe(tipo) !== undefined, (tipo) => cintaDe(tipo)?.velocidadMs);
+}
+
+/** Por qué se quitó la velocidad de las cintas de un plano, para el aviso al abrirlo: «» si no se quitó ninguna. Pura. */
+export function motivoCintasDescartadas(r: ResultadoLectura): string {
+  if (!r.ok || !r.cintasDescartadas?.length) return '';
+  const n = r.cintasDescartadas.length;
+  return n === 1
+    ? 'Una cinta traía una velocidad que no es un número, fuera de su rango o en una pieza que no es cinta: se abre con la velocidad de su pieza.'
+    : `${n} cintas traían una velocidad que no es un número, fuera de su rango o en una pieza que no es cinta: se abren con la velocidad de su pieza.`;
 }

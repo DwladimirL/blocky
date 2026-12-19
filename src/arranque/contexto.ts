@@ -1,0 +1,208 @@
+// Arranque (BL-INF-PARTIR): lo que los archivos de enganche de `src/arranque/` comparten. `main.ts` crea el contexto con `crearContexto` y lo pasa,
+// en orden, a la función `registrar…` de cada nodo; cada una llena su parte. Lo que cambia mientras se juega (la prueba, el HUD de vuelo, el
+// diagnóstico…) se lee siempre como `ctx.x` en el momento, nunca copiado, para que todos vean lo mismo.
+import type { Bucle } from '../bucle';
+import { cargarCatalogo, type Catalogo } from '../catalogo';
+import { banderaEncendida, BANDERA_F12 } from '../contratos/banderas';
+import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import type { EscenarioMundo } from '../contratos/mundo';
+import type { ConvoyEnVia } from '../contratos/rieles';
+import type { PlanoGuardado } from '../contratos/planos';
+import type { DiagnosticoCalculado } from '../diagnostico/diagnostico';
+import type { Taller } from '../editor/taller';
+import type { EditorTecnico } from '../editor/modo-tecnico';
+import type { ModoVia } from '../editor/modo-via';
+import { conectarTeclado, EstadoEntrada, type GestoGizmo } from '../entrada/entrada';
+import { crearControlesTactiles, type ControlesTactiles } from '../entrada/controles-tactiles';
+import { iniciarRapier } from '../fisica/simulacion';
+import type { SesionPrueba } from '../manejo/prueba';
+import { escenarioPorId } from '../mundo/escenarios';
+import { AlmacenPlanos } from '../planos/almacen';
+import { Escena } from '../render/escena';
+import type { DibujoEnganches } from '../render/enganche';
+import { MedidorFps } from '../rendimiento/medidor';
+import type { EditorVia } from '../rieles/editor-via';
+import type { calcularHojaCarro } from '../stats/carro';
+import type { SeguidorVuelo } from '../ui/hud-vuelo';
+import type { Interfaz } from '../ui/interfaz';
+import type { CamaraTallerUI } from '../ui/camara-taller';
+import type { SeleccionEnPantalla } from '../ui/caja-seleccion';
+import type { PanelTecnico } from '../ui/modo-tecnico';
+import type { PanelBanco } from '../ui/panel-banco';
+import type { CapasUI } from '../ui/capas';
+import type { ModoViaUI } from '../ui/modo-via';
+import type { PantallaConvoy } from '../ui/convoy';
+import { ModeloVehiculo } from '../vehiculo/modelo';
+
+/** Lo que la entrada da en cada cuadro (`entrada.leer`). */
+export type AccionesLeidas = ReturnType<EstadoEntrada['leer']>;
+
+/** Lo que el arranque comparte entre los archivos de enganche. */
+export interface Contexto {
+  // — arranque (`crearContexto`) —
+  raiz: HTMLElement;
+  lienzo: HTMLCanvasElement;
+  catalogo: Catalogo;
+  def: Catalogo['obtener'];
+  modelo: ModeloVehiculo;
+  /** El escenario de la dirección (`?escenario=`), el de la prueba sin vía ni convoy. */
+  escenario: EscenarioMundo;
+  escena: Escena;
+  entrada: EstadoEntrada;
+  tactil: ControlesTactiles;
+  esTactil: () => boolean;
+  medidor: MedidorFps;
+  almacen: AlmacenPlanos | null;
+  /** F12 (D-108): la bandera `?f12`, leída una sola vez aquí. Aún no la usa nadie: la engancha el cierre de F12. */
+  f12: boolean;
+
+  // — manejo-vehiculo (`prueba.ts`) —
+  prueba: SesionPrueba | null;
+  /** HUD de vuelo: solo con un vehículo con propulsor (null con un carro). */
+  vuelo: SeguidorVuelo | null;
+  /** El grafo y la hoja con que corre la prueba actual: el diagnóstico en vivo lee de aquí (la hoja no cambia mientras se prueba, D-11). */
+  pruebaGrafo: GrafoVehiculo | null;
+  pruebaHoja: ReturnType<typeof calcularHojaCarro> | null;
+  /** El último diagnóstico (D-35, D-45): estimado en el taller, en vivo en la prueba. Lo muestran la interfaz y la escena; `__blocky.estado()` lo expone. */
+  diagnostico: DiagnosticoCalculado | null;
+  entrarPrueba: () => void;
+  volverAlTaller: () => void;
+
+  // — interfaz-informacion (`interfaz.ts`) —
+  ui: Interfaz;
+  /** Muestra un diagnóstico en la banda de la pantalla y pinta las piezas en la escena (`null` limpia las dos). */
+  mostrarDiag: (d: DiagnosticoCalculado | null) => void;
+
+  // — editor-construccion (`taller.ts`, `barra.ts`, `espejo-tecnico.ts`, `seleccion-amplia.ts`, `gizmo.ts`) —
+  taller: Taller;
+  /** F10 (cierre de la tanda 5): cambió la pieza por colocar (la entrada pasa las flechas a deslizarla por la cara). Lo engancha `espejo-tecnico.ts`. */
+  alCambiarCandidata: () => void;
+  /** F10: lo elegido o el modo cambiaron (la placa del espejo se esconde en la prueba y en el modo Vía). Lo engancha `espejo-tecnico.ts`. */
+  alPintarSeleccion: () => void;
+  /** Cambió lo elegido, el grafo o la herramienta abierta: la barra, la placa y la entrada se ponen al día. */
+  pintarSeleccion: () => void;
+  cuadroGizmo: () => void;
+  seguirGizmo: () => void;
+  gestoGizmo: GestoGizmo;
+  espejo: boolean;
+  ponerEspejo: (si: boolean) => void;
+  editorTecnico: EditorTecnico;
+  panelTecnico: PanelTecnico;
+  /** La silueta en pantalla de una pieza: las 8 esquinas de su caja orientada, proyectadas. */
+  esquinasEnPantalla: (p: PiezaColocada) => [number, number][] | null;
+  selPantalla: SeleccionEnPantalla;
+  procesarSeleccionAmplia: (a: AccionesLeidas) => AccionesLeidas;
+
+  // — ensambles (`ensambles.ts`) —
+  elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void;
+
+  // — banco, cámara y capas (`banco.ts`, `camara.ts`, `capas.ts`) —
+  panelBanco: PanelBanco;
+  camaraUI: CamaraTallerUI;
+  /** F7 (BL-T7-CAPAS): las capas de análisis se crean después del taller; hasta entonces, nada que avisar. */
+  capas: CapasUI | null;
+
+  // — rieles (`via.ts`, `convoy.ts`) —
+  editorVia: EditorVia;
+  modoVia: ModoVia;
+  modoViaUI: ModoViaUI;
+  /** La vía de la prueba: la del modo «Vía» si tiene tramos (la física la usa por `EscenarioMundo.via`, BL-T8-VIA). */
+  escenarioDePrueba: () => EscenarioMundo;
+  modoViaAbierto: () => boolean;
+  entrarVia: () => void;
+  salirVia: () => void;
+  pantallaConvoy: PantallaConvoy;
+  /** «Vagones» del modo «Vía»: abre o cierra la hoja «Poner en la vía». */
+  alternarHojaConvoy: () => Promise<void>;
+  refrescarStatsTren: () => void;
+  dibujoEnganches: DibujoEnganches | null;
+  /** Los planos que la hoja ofrece (los guardados y, con `?convoy=`, los de ejemplo), por id: la prueba los lee de aquí. */
+  planosConvoy: Map<string, PlanoGuardado>;
+  convoyDePrueba: (esc: EscenarioMundo, g: GrafoVehiculo) => ConvoyEnVia | null;
+  cuerposDeTren: (sesion: SesionPrueba, g: GrafoVehiculo) => number;
+
+  // — guardado-planos (`planos.ts`) —
+  abrirPlanos: () => Promise<void>;
+  guardarPlano: (nombre: string) => Promise<void>;
+  cargarPlano: (id: string) => Promise<void>;
+  exportarPlano: (id: string) => Promise<void>;
+  importar: (f: File) => Promise<void>;
+  borrarPlano: (id: string) => Promise<void>;
+
+  // — bucle (`bucle.ts`) —
+  bucle: Bucle;
+}
+
+/**
+ * Lo primero del arranque, en el orden de siempre: catálogo, modelo, Rapier (WebAssembly), escenario, escena, entrada, rendimiento y planos.
+ * El resto del contexto lo llenan las funciones `registrar…`.
+ */
+export async function crearContexto(): Promise<Contexto> {
+  const raiz = document.getElementById('bl-app')!;
+  const lienzo = document.getElementById('bl-lienzo') as HTMLCanvasElement;
+
+  // — catalogo-piezas —
+  const catalogo = cargarCatalogo();
+  const def = catalogo.obtener;
+
+  // — modelo-vehiculo —
+  const modelo = new ModeloVehiculo();
+
+  // — simulacion-fisica — (carga el WebAssembly de Rapier)
+  await iniciarRapier();
+
+  // — mundo-pruebas —
+  // `?escenario=lomas-y-tramo` en la dirección elige el terreno; sin él, o con un id que no existe, el de F0.
+  const escenario = escenarioPorId(new URLSearchParams(location.search).get('escenario'));
+
+  // — render-escena —
+  const escena = new Escena(lienzo);
+  escena.construirMundo(escenario);
+
+  // — entrada-controles —
+  const entrada = new EstadoEntrada();
+  conectarTeclado(entrada, window);
+  const tactil = crearControlesTactiles(raiz, entrada);
+  const esTactil = () => window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+
+  // — presupuesto-rendimiento —
+  const medidor = new MedidorFps();
+
+  // — guardado-planos —
+  let almacen: AlmacenPlanos | null = null;
+  try {
+    almacen = new AlmacenPlanos();
+  } catch {
+    almacen = null;
+  }
+
+  // El resto (la interfaz, el taller, la vía…) lo llenan las funciones `registrar…` en el orden de `main.ts`.
+  const ctx = {
+    raiz,
+    lienzo,
+    catalogo,
+    def,
+    modelo,
+    escenario,
+    escena,
+    entrada,
+    tactil,
+    esTactil,
+    medidor,
+    almacen,
+    f12: banderaEncendida(location.search, BANDERA_F12),
+    prueba: null,
+    vuelo: null,
+    pruebaGrafo: null,
+    pruebaHoja: null,
+    diagnostico: null,
+    capas: null,
+    dibujoEnganches: null,
+    espejo: false,
+    planosConvoy: new Map<string, PlanoGuardado>(),
+    alCambiarCandidata: () => {},
+    alPintarSeleccion: () => {},
+    elegirPestanaPlanos: () => {},
+  } satisfies Partial<Contexto>;
+  return ctx as Partial<Contexto> as Contexto;
+}
