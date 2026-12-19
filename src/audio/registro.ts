@@ -79,6 +79,84 @@ function bajoDelHud(): number {
   return abajo;
 }
 
+/** Un rectángulo en px de la ventana (esquina de arriba a la izquierda y tamaño). */
+export interface RectSonido {
+  x: number;
+  y: number;
+  ancho: number;
+  alto: number;
+}
+
+/** ¿Se pisan dos rectángulos? (tocarse por el borde no cuenta). Pura. */
+export function sePisan(a: RectSonido, b: RectSonido): boolean {
+  return a.x < b.x + b.ancho && b.x < a.x + a.ancho && a.y < b.y + b.alto && b.y < a.y + a.alto;
+}
+
+/**
+ * BL-VR-14: dónde poner el botón de sonido sin tapar ningún botón ni hoja (`obstaculos`). Empieza en `base` (el sitio de `lugarSonido`); si pisa algo, busca
+ * en filas de `paso` px: en la prueba hacia la izquierda y luego hacia abajo (arriba a la derecha están los botones de acción del teléfono); en el taller
+ * hacia la derecha y luego hacia arriba. Siempre dentro de la ventana con `AIRE_PX` de margen. null si no queda ningún sitio libre (entonces se esconde).
+ * Pura.
+ */
+export function lugarSinTapar(base: RectSonido, obstaculos: readonly RectSonido[], ventana: { ancho: number; alto: number }, enPrueba: boolean, paso = AIRE_PX): { x: number; y: number } | null {
+  const libre = (x: number, y: number) => !obstaculos.some((o) => sePisan({ x, y, ancho: base.ancho, alto: base.alto }, o));
+  const minX = AIRE_PX;
+  const maxX = ventana.ancho - base.ancho - AIRE_PX;
+  const minY = AIRE_PX;
+  const maxY = ventana.alto - base.alto - AIRE_PX;
+  if (maxX < minX || maxY < minY) return null;
+  const x0 = Math.min(Math.max(base.x, minX), maxX);
+  const y0 = Math.min(Math.max(base.y, minY), maxY);
+  if (libre(x0, y0)) return { x: x0, y: y0 };
+  const dy = enPrueba ? paso : -paso;
+  const dx = enPrueba ? -paso : paso;
+  for (let y = y0; y >= minY && y <= maxY; y += dy) {
+    for (let x = x0; x >= minX && x <= maxX; x += dx) if (libre(x, y)) return { x, y };
+  }
+  // Ni en la dirección de siempre: se prueba el resto de la ventana, de arriba abajo y de izquierda a derecha.
+  for (let y = minY; y <= maxY; y += paso) for (let x = minX; x <= maxX; x += paso) if (libre(x, y)) return { x, y };
+  return null;
+}
+
+/**
+ * Lo que el botón de sonido no puede tapar (BL-VR-14): cualquier control a la vista (botones, campos, deslizadores, el joystick) y las hojas y diálogos
+ * abiertos. El editor de lógica («+ Regla» en su pie), las hojas «Vista» y «?», los botones de acción de la prueba y el panel de Planos caen aquí.
+ */
+export const SELECTOR_OBSTACULOS_SONIDO = [
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'a[href]',
+  '[role="button"]',
+  '[role="slider"]',
+  '[role="dialog"]',
+  '.bl-joystick',
+  '.bl-hoja--herr',
+  '.bl-forma',
+  '.bl-logica',
+  '.bl-recuperar',
+  '.bl-modal__caja',
+  // Los fondos de los diálogos (Planos, Vista, Atajos) cubren la ventana entera: con uno abierto no queda hueco y el botón se esconde.
+  '.bl-modal',
+  '.bl-vista-fondo',
+  '.bl-ayuda',
+].join(', ');
+
+function obstaculosSonido(caja: HTMLElement): RectSonido[] {
+  const r: RectSonido[] = [];
+  for (const e of document.querySelectorAll<HTMLElement>(SELECTOR_OBSTACULOS_SONIDO)) {
+    if (caja.contains(e) || e.closest('[hidden]')) continue;
+    const b = e.getBoundingClientRect();
+    if (b.width < 1 || b.height < 1) continue;
+    const cs = getComputedStyle(e);
+    if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+    if (typeof e.checkVisibility === 'function' && !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    r.push({ x: b.left, y: b.top, ancho: b.width, alto: b.height });
+  }
+  return r;
+}
+
 function colocarSonido(caja: HTMLElement, r: Reserva, enPrueba: boolean): void {
   const l = lugarSonido(r, enPrueba, enPrueba ? bajoDelHud() : 0);
   caja.style.left = px(l.izquierda);
@@ -87,6 +165,26 @@ function colocarSonido(caja: HTMLElement, r: Reserva, enPrueba: boolean): void {
   caja.style.top = px(l.arriba);
   // En la prueba solo el botón (el volumen se elige en el taller): ocupa lo mínimo sobre la escena.
   caja.classList.toggle('bl-sonido--prueba', enPrueba);
+  apartarSonido(caja, enPrueba);
+}
+
+/** BL-VR-14: si en su sitio pisa un botón o una hoja, se corre al primer hueco libre; si no hay ninguno, se esconde hasta que lo haya. */
+function apartarSonido(caja: HTMLElement, enPrueba: boolean): void {
+  caja.classList.remove('bl-sonido--tapado');
+  const b = caja.getBoundingClientRect();
+  // Escondido («Sonido y volumen» apagado en «Más»): nada que apartar.
+  if (b.width < 1 || b.height < 1) return;
+  const base = { x: b.left, y: b.top, ancho: b.width, alto: b.height };
+  const sitio = lugarSinTapar(base, obstaculosSonido(caja), { ancho: window.innerWidth, alto: window.innerHeight }, enPrueba);
+  if (!sitio) {
+    caja.classList.add('bl-sonido--tapado');
+    return;
+  }
+  if (Math.abs(sitio.x - base.x) < 0.5 && Math.abs(sitio.y - base.y) < 0.5) return;
+  caja.style.left = `${Math.round(sitio.x)}px`;
+  caja.style.top = `${Math.round(sitio.y)}px`;
+  caja.style.right = 'auto';
+  caja.style.bottom = 'auto';
 }
 
 function crearBoton(sonido: Sonido): HTMLElement {
@@ -177,13 +275,14 @@ export function registrarAudio(ctx: Contexto): CuadroAudio {
       estabaEnPrueba = !!p;
       colocarAhora();
     }
-    if (!p) return seguidor.fuera();
-    // El HUD cambia de alto con sus avisos: cada 250 ms se vuelve a colocar el botón bajo él.
+    // El HUD cambia de alto con sus avisos, y las hojas se abren y cierran: cada 250 ms se vuelve a colocar el botón (BL-VR-14: también en el taller,
+    // para apartarse de una hoja o un botón que apareció debajo).
     desdeColocarS += dtS;
     if (desdeColocarS >= 0.25) {
       desdeColocarS = 0;
       colocarAhora();
     }
+    if (!p) return seguidor.fuera();
     if (p !== prueba) {
       prueba = p;
       seguidor.olvidar();

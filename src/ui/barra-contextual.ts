@@ -265,7 +265,7 @@ export function htmlPlaca(nombre: string, detalle: string, renombrable: boolean,
       ? `<button type="button" class="bl-ctx-nom__nombre bl-ctx-nom__nombre--editable" data-ctx="renombrar" data-prueba="ctx-nombre" title="Toca para cambiarle el nombre">${n} <span class="bl-ctx-nom__lapiz" aria-hidden="true">✎</span></button>`
       : `<span class="bl-ctx-nom__nombre" data-prueba="ctx-nombre">${n}</span>`;
   const det = detalle ? `<span class="bl-ctx-nom__detalle" data-prueba="ctx-detalle">${escapar(detalle)}</span>` : '';
-  return `${nombreHtml}${det}<button type="button" class="bl-ctx-nom__soltar" data-ctx="soltar" data-prueba="ctx-soltar" aria-label="Soltar la selección" title="Soltar la selección (Esc)">✕</button>`;
+  return `${nombreHtml}${det}<button type="button" class="bl-ctx-nom__soltar" data-ctx="soltar" data-prueba="ctx-soltar" aria-label="Soltar la selección" title="Soltar la selección (Esc)" data-ayuda="Soltar la selección (Esc)">✕</button>`;
 }
 
 // ——— Dónde va (`Seleccion.md` § Dónde va la barra) ———
@@ -313,6 +313,16 @@ export function lugarBarra(e: EntradaLugarBarra): LugarBarra {
   const encima = e.ancla.y - e.ancla.radioPx - s - e.alto;
   if (encima >= arriba && encima + e.alto <= abajo) return { modo: 'flota', lado: 'encima', x, y: Math.round(encima) };
   return pie;
+}
+
+/**
+ * BL-VR-14 (pedidos de BL-MJ-16): en el teléfono (CV), con la hoja de abajo abierta («Colocar pieza», Unir, Boceto, Esculpir), la barra no cabe y se esconde,
+ * pero la placa con su ✕ queda a la vista justo encima de la hoja: así se suelta lo elegido con el dedo, no solo con Esc. Devuelve el `bottom` de la caja en
+ * px (desde el borde de abajo de la ventana), o null si la placa va en su sitio de siempre. `hojaArribaPx`: el borde de arriba de la hoja de abajo. Pura.
+ */
+export function abajoPlacaSobreHoja(clase: ClaseTamano, conHojaAbajo: boolean, ventanaAltoPx: number, hojaArribaPx: number | null): number | null {
+  if (clase !== 'CV' || !conHojaAbajo || hojaArribaPx === null || !Number.isFinite(hojaArribaPx)) return null;
+  return Math.max(0, Math.round(ventanaAltoPx - hojaArribaPx + SEPARACION_BARRA_PX));
 }
 
 // ——— Los datos de la barra ———
@@ -455,6 +465,11 @@ export class BarraContextual {
         if (this.hayHojaAbierta() !== this.hojaAbiertaAntes) this.mostrar(this.datos);
         else this.colocar();
       }).observe(raiz, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    // BL-VR-14: abrir o cerrar la hoja de abajo (la clase `bl-con-forma` de la raíz) cambia dónde va la placa en el teléfono.
+    if (typeof MutationObserver !== 'undefined')
+      new MutationObserver(() => {
+        if (this.datos) this.colocar();
+      }).observe(raiz, { attributes: true, attributeFilter: ['class'] });
     this.raiz.dataset.sel = 'nada';
   }
 
@@ -518,6 +533,11 @@ export class BarraContextual {
     if (ancla !== undefined && this.datos) this.datos = { ...this.datos, ancla };
     if (!this.datos || this.caja.hidden) return;
     const clase = (document.body.dataset.clase as ClaseTamano | undefined) ?? 'A';
+    // BL-VR-14: en CV con la hoja de abajo abierta, solo la placa (con ✕), encima de la hoja.
+    const conHoja = this.raiz.classList.contains('bl-con-forma');
+    const abajo = abajoPlacaSobreHoja(clase, conHoja, window.innerHeight, conHoja ? this.arribaHojaAbajo() : null);
+    this.caja.classList.toggle('bl-ctx-caja--sobre-hoja', abajo !== null);
+    this.caja.style.bottom = abajo === null ? '' : `${abajo}px`;
     const r = this.caja.getBoundingClientRect();
     const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: this.reservaConHojas() });
     this.lugar = l;
@@ -545,6 +565,18 @@ export class BarraContextual {
       derecha = Math.max(derecha, window.innerWidth - r.left);
     }
     return { ...this.reserva, derecha };
+  }
+
+  /** BL-VR-14: el borde de arriba de la hoja de abajo del teléfono (lo más alto de lo que se ve en `.bl-hojas`), o null si no hay nada a la vista. */
+  private arribaHojaAbajo(): number | null {
+    let arriba: number | null = null;
+    for (const h of this.raiz.querySelectorAll<HTMLElement>('.bl-hojas > :not([hidden])')) {
+      if (h === this.hojaMas) continue;
+      const r = h.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1 || getComputedStyle(h).visibility === 'hidden') continue;
+      arriba = arriba === null ? r.top : Math.min(arriba, r.top);
+    }
+    return arriba;
   }
 
   /** ¿Hay a la vista una hoja de herramienta o la técnica? («Más» no cuenta: abrirla no debe cambiar la barra que la abrió.) */
