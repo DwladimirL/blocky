@@ -3,7 +3,7 @@
 // BL-VR-10: si la placa «Algo falló» dejó una copia de rescate más nueva, la hoja ofrece además «Recuperar el vehículo de antes del fallo».
 // Sin IndexedDB todo cae a la memoria de la pestaña y se avisa una vez («no se guarda al cerrar»).
 import { recortarMecanicaDeGrafo } from '../editor/motor';
-import { crearPlano, exportarArchivo } from '../planos/almacen';
+import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almacen';
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
 import { HojaRecuperar } from '../ui/recuperar';
@@ -49,12 +49,29 @@ export function registrarPlanos(ctx: Contexto): void {
     const p = await almacen.cargar(id);
     if (!p) return ui.aviso('No encontré ese plano.', 'mal');
     soltarHoja();
-    abrirGrafo(p.vehiculo, p.nombre);
+    if (abrirGrafo(p.vehiculo, p.nombre) && !p.miniatura) fotoQueFalta(p.id);
   }
 
-  function abrirGrafo(datos: unknown, nombre: string, avisoBien = `Plano «${nombre}» cargado.`): void {
+  /**
+   * BL-MJ-13: un plano sin foto (viejo, de rescate o importado y guardado antes de que hubiera foto) la gana al abrirse. Va después de la apertura
+   * (el taller ya está dibujado con el vehículo nuevo) y sin esperarla: abrir no se demora. La lista de planos se refresca (abierta o no) para que la muestre.
+   */
+  function fotoQueFalta(id: string): void {
+    if (!almacen) return;
+    setTimeout(() => {
+      void completarMiniatura(almacen, id, () => escena.miniatura()).then(async (foto) => {
+        if (foto) ui.mostrarPlanos(await almacen.listar());
+      });
+    }, 0);
+  }
+
+  /** Abre el vehículo; true si se abrió. */
+  function abrirGrafo(datos: unknown, nombre: string, avisoBien = `Plano «${nombre}» cargado.`): boolean {
     const r = leerGrafo(datos, (t) => !!def(t));
-    if (!r.ok) return ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
+    if (!r.ok) {
+      ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
+      return false;
+    }
     // Criterio 4 de F6: la mecánica de un motor fuera de rango se recorta al abrir y se avisa (no queda guardada fuera de rango).
     const rec = recortarMecanicaDeGrafo(r.grafo, def);
     modelo.reemplazar(rec.grafo);
@@ -67,6 +84,7 @@ export function registrarPlanos(ctx: Contexto): void {
     if (cintas) ui.aviso(cintas, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
     else ui.aviso(avisoBien);
+    return true;
   }
 
   async function exportarPlano(id: string): Promise<void> {
