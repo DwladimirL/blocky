@@ -7,6 +7,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   CircleGeometry,
+  RingGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
@@ -22,6 +23,7 @@ import {
   LineDashedMaterial,
   LineSegments,
   Mesh,
+  PCFSoftShadowMap,
   MeshBasicMaterial,
   OctahedronGeometry,
   MeshToonMaterial,
@@ -57,6 +59,8 @@ import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCam
 import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, EVENTO_VEHICULO_EN_MANEJO, gruposUsados, posesDeReposo, type DetalleCamaraActiva, type DetalleResaltar, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
 import { Cielo } from './cielo';
+import { ControlCalidad, EVENTO_CALIDAD_CAMBIO, EVENTO_FIJAR_CALIDAD, pixelRatioDe, type AjusteCalidad, type CambioCalidad, type DetalleCalidad, type EscalonCalidad } from '../rendimiento/calidad';
+import { calidadElegida, escalonAutoGuardado, fijarCalidadElegida, fijarEscalonAutoGuardado } from '../rendimiento/ajustes';
 import { desplazamientoDeVista, EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import { tienePropulsor } from '../ui/hud-vuelo';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
@@ -66,10 +70,12 @@ import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { medidaDeRuedaDibujada } from './rueda-dibujo';
+import { DibujoCinta } from './cinta';
 import { materialRayado, type PinturaCapa } from './capa-esfuerzo-material';
 import { ESCALA_CONTORNO_MARCADO, firmaDeMarcas, marcasDeDiagnostico, type MarcaPieza } from './marcas-diagnostico';
 import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../ui/diagnostico-html';
+import { piezasSueltasPorRotas } from '../diagnostico/rotas';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
 import { MotorCorte, OPACIDAD_CARCASA, type EstadoCorte } from './motor-corte';
@@ -77,6 +83,15 @@ import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, IdAsa } from '../contratos/seleccion';
 import { asaEnPunto, CapaGizmo, disponerGizmo, ejesDeCamara, radioGizmoPx, radiosDeTokens, type DibujoGizmo, type Marco } from './gizmo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
+import { geometriaDeMalla } from './caja-control';
+// F13 (BL-T13-CIERRE-A): el agua del Lago y del Mar, y la lluvia y la nieve (BL-T13-CLIMA).
+import { AguaDibujo } from './agua';
+import { ParticulasClima } from './clima';
+import { EfectosAgua, type DatosEfectosAgua } from './estela';
+import { mallaAbollada } from './dano';
+import { puntoDeUnion } from '../vehiculo/dano';
+import { SESION_CLIMA_INICIAL, type SesionClima } from '../contratos/clima';
+import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
 export const FRACCION_ENCUADRE_BANCO = 0.55;
@@ -86,6 +101,27 @@ function token(nombre: string, porDefecto: string): string {
   if (typeof document === 'undefined') return porDefecto;
   const v = getComputedStyle(document.documentElement).getPropertyValue(nombre).trim();
   return v || porDefecto;
+}
+
+/** BL-VR-19 (`Dano.md` DA2): una fila de la hoja del daño para la escena: la pieza y su número. */
+export interface FilaInsigniaDano {
+  pieza: Uid;
+  n: number;
+}
+
+/**
+ * BL-VR-19: las filas de la hoja «Daño de la prueba» abierta (`.bl-hoja-dano`, de `src/ui/resumen-dano.ts`), con el número que muestra cada una. Vacío si la
+ * hoja no está o está cerrada: las insignias solo salen con «Ver» (DA2).
+ */
+export function filasDeHojaDano(raiz: ParentNode | null = typeof document === 'undefined' ? null : document): FilaInsigniaDano[] {
+  const hoja = raiz?.querySelector<HTMLElement>('.bl-hoja-dano');
+  if (!hoja || hoja.hidden || !hoja.isConnected) return [];
+  const filas: FilaInsigniaDano[] = [];
+  hoja.querySelectorAll<HTMLElement>('.bl-dano-fila[data-pieza]').forEach((li, i) => {
+    const n = Number(li.querySelector('.bl-dano-n')?.textContent ?? '') || i + 1;
+    filas.push({ pieza: li.dataset.pieza!, n });
+  });
+  return filas;
 }
 
 export interface Marcas {
@@ -138,6 +174,7 @@ function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo
   // Una rueda con medida elegida se dibuja con ese radio y ese ancho (D-43), los mismos que usa la física.
   const rueda = medidaDeRuedaDibujada(def, p);
   if (rueda) return geometriaRueda(rueda.radioM, rueda.anchoM, rueda.eje, rueda.llantaPct);
+  if (p.malla && p.malla.vertices.length > 0) return geometriaDeMalla(p.malla); // F11 (BL-T11-HOJAS): la pieza moldeada se dibuja con su malla.
   const esculpida = def ? esculpidaDe(def, p) : null;
   if (esculpida) return esculpida.malla();
   if (def && esParametrica(def)) return geometriaForma(def, parametrosEfectivos(def, p.parametros));
@@ -168,6 +205,10 @@ export class Escena {
   private grupoManejo = new Group();
   private gruposCuerpo = new Map<number, Group>();
   private mallas = new Map<Uid, Mesh>();
+  /** BL-T12-ARREGLOS (pedido de BL-T12-CIERRE): la lona y los chevrones de cada pieza Cinta del vehículo (`DibujoCinta`, `Cinta.md` C5/C7). */
+  private cintas = new Map<Uid, DibujoCinta>();
+  /** Sin `?f12` (D-108) la Cinta se dibuja quieta: lona oscurecida y chevrones apagados. Lo fija el arranque. */
+  cintasQuietas = false;
   private fantasma = new Group();
   /** F10 (D-92, BL-P8 `Simetria.md`): el plano X = 0 con el espejo encendido y la gemela de lo que se coloca (contorno de puntos al 50 %). */
   private planoEspejo = new Group();
@@ -180,6 +221,17 @@ export class Escena {
   /** Puntos de control, marcas de arista y el hueco elegido de la herramienta de esculpir. */
   private controles = new Group();
   private mundo = new Group();
+  /** F13: el agua dibujada de cada elemento `agua` del escenario (en vez de su caja), con la ola en el sombreador. */
+  private aguasDibujo: AguaDibujo[] = [];
+  private quitarEscuchasAgua: (() => void)[] = [];
+  /** F13: lluvia y nieve (solo al probar); se crean la primera vez que el clima no es seco. */
+  private particulas: ParticulasClima | null = null;
+  /** BL-T13-ARREGLOS (BL-F13-VIVO 7): estela de la hélice y burbujas al hundirse (`render/estela.ts`); se crean la primera vez que hacen falta. */
+  private efectosAgua: EfectosAgua | null = null;
+  private quitarEscuchaParticulas: (() => void) | null = null;
+  private sesionClima: SesionClima = SESION_CLIMA_INICIAL;
+  /** F13: s de la prueba, el mismo que la física pasa a `alturaOla` (`SesionPrueba.dibujar`). */
+  private tiempoPrueba = 0;
   /**
    * Lo del banco que no es el suelo (la mesa y su caja): solo se ve al probar. En el taller el vehículo se arma sobre el suelo (y = 0)
    * y la mesa del banco (0,8 m) lo tapaba (BL-F6-VIVO hallazgo 5): en el taller no se dibuja.
@@ -231,10 +283,22 @@ export class Escena {
   tiempoGizmoMs = 0;
   /** Se llama cuando el contexto WebGL vuelve tras perderse: hay que reconstruir desde el grafo. */
   alRecuperarContexto: (() => void) | null = null;
+  // — BL-MJ-6: calidad gráfica adaptativa (`src/rendimiento/calidad.ts`). La escena mide sus propios cuadros en `dibujar()` y aplica el escalón. —
+  /** El controlador de calidad: decide el escalón con los FPS medidos o lo deja fijo si el jugador eligió un nivel. */
+  readonly calidad: ControlCalidad;
+  /** El sol, que proyecta las sombras en los escalones que las llevan. */
+  private sol!: DirectionalLight;
+  /** El antialias con que se creó el lienzo (WebGL no lo cambia en vivo). */
+  readonly antialiasDelLienzo: boolean;
+  /** Cuadros hasta volver a marcar qué mallas dan y reciben sombra (las piezas nuevas entran solas). */
+  private cuadrosHastaMarcarSombras = 0;
 
   constructor(readonly lienzo: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const ajuste = calidadElegida();
+    this.calidad = new ControlCalidad(ajuste, escalonAutoGuardado());
+    this.antialiasDelLienzo = this.calidad.escalon.antialias;
+    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: this.antialiasDelLienzo, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.colores = {
       estructura: new Color(token('--bl-pieza-estructura', '#d9d4c7')),
       rueda: new Color(token('--bl-pieza-rueda', '#3b3f45')),
@@ -252,6 +316,8 @@ export class Escena {
       // F4: mecanismos y cámaras con sus tokens (`--piece-mechanism`, `--piece-camera`).
       mecanismo: new Color(token('--bl-pieza-mecanismo', '#5b4fc4')),
       camara: new Color(token('--bl-pieza-camara', '#f2b705')),
+      // F13 (BL-P11): la hélice con su token.
+      helice: new Color(token('--bl-pieza-helice', '#b8487f')),
       lente: new Color(token('--world-outline', '#1a2026')),
       // Diagnóstico (D-35): `--diag-cerca` y `--diag-pasado` llegan con la tanda 4 (BL-T4-INTERFAZ); mientras, sus alias más cercanos del diseño.
       diagCerca: new Color(token('--diag-cerca', token('--accent-edge', '#b78700'))),
@@ -301,7 +367,19 @@ export class Escena {
     const hemi = new HemisphereLight('#ffffff', '#8a8f84', 1.6);
     const sol = new DirectionalLight('#ffffff', 2.2);
     sol.position.set(6, 12, -4);
-    this.scene.add(hemi, sol, new AmbientLight('#ffffff', 0.25));
+    // Sombras (solo en los escalones de calidad alta): un mapa de 1024 px que cubre 24 m alrededor de lo que se mira; el sol sigue a la cámara.
+    sol.shadow.mapSize.set(1024, 1024);
+    const cs = sol.shadow.camera;
+    cs.left = -12;
+    cs.right = 12;
+    cs.top = 12;
+    cs.bottom = -12;
+    cs.near = 1;
+    cs.far = 60;
+    sol.shadow.bias = -0.0005;
+    sol.shadow.normalBias = 0.02;
+    this.sol = sol;
+    this.scene.add(hemi, sol, sol.target, new AmbientLight('#ffffff', 0.25));
 
     this.rejilla = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejilla.position.y = 0.002;
@@ -310,12 +388,23 @@ export class Escena {
     this.armarFlechaFrente();
     this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles);
 
+    // BL-VR-19 (`Dano.md` DA2): abrir o cerrar la hoja del daño («Ver») pone o quita las insignias numeradas sobre las piezas.
+    if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined')
+      new MutationObserver((ms) => {
+        if (ms.some((m) => (m.target as Element).classList?.contains('bl-hoja-dano'))) this.ponerInsigniasDano();
+      }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
     if (typeof document !== 'undefined') {
       this.capaGizmo = new CapaGizmo(lienzo);
       this.radiosGizmo = radiosDeTokens();
       this.punteroTactil = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
       // El tipo del último puntero decide el radio (un iPad con teclado y trackpad pasa a ratón y vuelve al dedo).
       lienzo.addEventListener('pointerdown', (e) => this.fijarPunteroGizmo(e.pointerType === 'touch' || e.pointerType === 'pen'), { capture: true });
+    }
+
+    this.aplicarCalidad(this.calidad.escalon, ajuste === 'automatica' ? 'al cargar' : 'calidad fija al cargar');
+    if (typeof document !== 'undefined') {
+      // La interfaz cambia «Calidad: automática · alta · media · baja» con este evento; se guarda en este navegador.
+      document.addEventListener(EVENTO_FIJAR_CALIDAD, (e) => this.fijarAjusteCalidad((e as CustomEvent<AjusteCalidad>).detail));
     }
 
     lienzo.addEventListener('webglcontextlost', (e) => e.preventDefault());
@@ -382,10 +471,22 @@ export class Escena {
 
   construirMundo(esc: EscenarioMundo): void {
     this.mundo.clear();
+    for (const q of this.quitarEscuchasAgua) q();
+    for (const a of this.aguasDibujo) a.dispose();
+    this.quitarEscuchasAgua = [];
+    this.aguasDibujo = [];
     this.obstaculosMundo = new Group();
     this.obstaculosMundo.visible = this.modo === 'manejo';
     this.mundo.add(this.obstaculosMundo);
     for (const e of esc.geometria) {
+      // F13 (pedido de BL-T13-CLIMA): un `agua` se dibuja con `AguaDibujo` (superficie con ola y borde), no como una caja. Solo los terrenos Lago y Mar la traen.
+      if (e.tipo === 'agua' && e.agua) {
+        const a = new AguaDibujo(e, this.sesionClima.oleaje);
+        this.quitarEscuchasAgua.push(a.escucharVista());
+        this.aguasDibujo.push(a);
+        this.mundo.add(a.grupo);
+        continue;
+      }
       const color = e.tipo === 'suelo' ? this.colores.suelo! : this.colores.rampa!;
       const m = new Mesh(new BoxGeometry(...e.medidas), new MeshToonMaterial({ color }));
       m.position.set(...e.posicion);
@@ -454,6 +555,20 @@ export class Escena {
       if (d) m.add(d);
     }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
+    // F12: una Cinta lleva su lona y sus chevrones sobre la caja (la caja es el bastidor: color, selección y contorno de pieza).
+    if (def?.cinta && !faltante && !esculpidaDe(def, p) && !p.malla) {
+      const c = colliderEscalado(def, p);
+      if (c.tipo === 'caja') {
+        // La velocidad de la pieza acotada al rango de su definición (como `velocidadDeCinta` de la física); no numérica, parada.
+        const [min, max] = def.cinta.velocidadMs;
+        const propia = p.cinta?.velocidadMs ?? def.cinta.porDefectoMs;
+        const d = new DibujoCinta(c.medidas, Number.isFinite(propia) ? Math.min(max, Math.max(min, propia)) : 0, { sinBastidor: true });
+        d.ponerQuieta(this.cintasQuietas);
+        d.grupo.userData.cinta = p.uid;
+        m.add(d.grupo);
+        this.cintas.set(p.uid, d);
+      }
+    }
     if (faltante) {
       m.userData.hueco = true;
       m.add(bordeHueco(m.geometry, this.colores.huecoBorde!));
@@ -564,6 +679,8 @@ export class Escena {
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
       else mat?.dispose();
       (m.userData?.matBase as Material | undefined)?.dispose();
+      // F13: la geometría sin abollar de una pieza abollada en la prueba (la que se ve es la copia hundida).
+      (m.userData?.geomOriginal as BufferGeometry | undefined)?.dispose();
     });
     g.clear();
   }
@@ -574,6 +691,7 @@ export class Escena {
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
     this.mallas.clear();
+    this.cintas.clear();
     const soldadas = gruposSoldados(grafo);
     const enSoldadura = new Set([...soldadas.values()].flat());
     // El lado móvil de cada actuador se ve donde lo deja su posición de reposo (D-39); sin la opción, todo como se armó.
@@ -621,6 +739,54 @@ export class Escena {
       }
       this.grupoTaller.add(this.contornoSoldado(segmentos));
     }
+    // F13 (D-121, BL-T13-REPARAR, `Dano.md` DA1): el daño que trae el grafo. Las piezas abolladas se dibujan hundidas (`mallaAbollada`, solo el dibujo) y cada
+    // unión rota lleva el disco `--diag-pasado` con ✕ en su punto. Sin daño en el grafo (sin `?f13`, o reparado) no se dibuja nada de esto.
+    this.rotasDibujadas = 0;
+    for (const p of grafo.piezas) {
+      if (!p.dano) continue;
+      const m = this.mallas.get(p.uid);
+      if (!m || m.userData.hueco) continue;
+      const s = m.scale;
+      const local: Vec3 = [p.dano.punto[0] / (s.x || 1), p.dano.punto[1] / (s.y || 1), p.dano.punto[2] / (s.z || 1)];
+      m.userData.geomOriginal = m.geometry;
+      m.geometry = mallaAbollada(m.geometry, p.dano.abolladura, local).geometria;
+      m.userData.abolladura = p.dano.abolladura;
+    }
+    for (const u of grafo.uniones) {
+      if (u.rota !== true) continue;
+      const punto = puntoDeUnion(grafo, def, u);
+      if (!punto) continue;
+      const pose = reposo.get(u.a.pieza);
+      const v = new Vector3(...punto);
+      if (pose) v.applyMatrix4(pose);
+      const disco = new Sprite(new SpriteMaterial({ map: this.texturaUnionRota(), depthTest: false, transparent: true }));
+      disco.position.copy(v);
+      disco.scale.setScalar(0.22);
+      disco.renderOrder = 12;
+      disco.name = 'bl-union-rota';
+      disco.userData.union = u.uid;
+      this.grupoTaller.add(disco);
+      this.rotasDibujadas++;
+    }
+    // BL-VR-19 (`Dano.md` DA1): la pieza que quedó suelta por una unión rota (y lo que cuelga de ella) lleva el contorno discontinuo `--diag-pasado`.
+    this.sueltasDibujadas = 0;
+    for (const uid of piezasSueltasPorRotas(grafo, def)) {
+      const m = this.mallas.get(uid);
+      if (!m || m.userData.hueco) continue;
+      const borde = new LineSegments(
+        new EdgesGeometry(m.geometry, 30),
+        new LineDashedMaterial({ color: this.colores.diagPasado!, dashSize: 0.06, gapSize: 0.04, depthTest: false, transparent: true }),
+      );
+      borde.position.copy(m.position);
+      borde.quaternion.copy(m.quaternion);
+      borde.scale.copy(m.scale).multiplyScalar(1.03);
+      borde.computeLineDistances();
+      borde.renderOrder = 11;
+      borde.name = 'bl-contorno-suelta';
+      borde.userData.pieza = uid;
+      this.grupoTaller.add(borde);
+      this.sueltasDibujadas++;
+    }
     // Cables: una línea de la fuente al consumidor, por arriba.
     for (const c of grafo.cables) {
       const a = grafo.piezas.find((p) => p.uid === c.desde);
@@ -645,6 +811,110 @@ export class Escena {
     for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
     this.colocarFlechaFrente(grafo, def);
     if (this.espejoEncendido) this.armarPlanoEspejo();
+    this.ponerInsigniasDano();
+  }
+
+  /** F13 (BL-T13-REPARAR): cuántas uniones rotas se dibujan en el taller ahora (para las e2e). */
+  rotasDibujadas = 0;
+  /** BL-VR-19: cuántas piezas sueltas por una unión rota llevan el contorno discontinuo ahora (para las pruebas). */
+  sueltasDibujadas = 0;
+  /** BL-VR-19: las insignias numeradas de la hoja del daño sobre cada pieza (`Dano.md` DA2). */
+  private readonly insigniasDano = new Group();
+  private readonly texturasNumero = new Map<number, CanvasTexture>();
+  private filasDano: readonly FilaInsigniaDano[] | null = null;
+
+  /**
+   * BL-VR-19 (`Dano.md` DA2): pone sobre cada pieza la insignia con el número de su fila en la hoja «Daño de la prueba» (`hud-bg` con el número en `hud-ink`).
+   * `filas` null o vacío las quita. Una pieza que ya no tiene daño en el grafo (reparada) no lleva insignia. Sin `filas`, las lee de la hoja abierta.
+   */
+  ponerInsigniasDano(filas?: readonly FilaInsigniaDano[] | null): void {
+    if (filas !== undefined) this.filasDano = filas;
+    const lista = filas === undefined && this.filasDano === null ? filasDeHojaDano() : (this.filasDano ?? []);
+    this.vaciar(this.insigniasDano);
+    // Va dentro del vehículo del taller: se esconde con él en la prueba.
+    if (this.insigniasDano.parent !== this.grupoTaller) this.grupoTaller.add(this.insigniasDano);
+    const g = this.ultimoGrafo?.grafo;
+    if (!g || lista.length === 0) return;
+    const conDano = new Set(g.piezas.filter((p) => p.dano !== undefined).map((p) => p.uid));
+    for (const u of g.uniones) if (u.rota === true) (conDano.add(u.a.pieza), conDano.add(u.b.pieza));
+    const vistas = new Set<Uid>();
+    for (const f of lista) {
+      const m = this.mallas.get(f.pieza);
+      if (!m || !conDano.has(f.pieza) || vistas.has(f.pieza)) continue;
+      vistas.add(f.pieza);
+      const caja = new Box3().setFromObject(m);
+      const s = new Sprite(new SpriteMaterial({ map: this.texturaNumero(f.n), depthTest: false, transparent: true }));
+      s.position.set((caja.min.x + caja.max.x) / 2, caja.max.y + 0.22, (caja.min.z + caja.max.z) / 2);
+      s.scale.setScalar(0.3);
+      s.renderOrder = 21;
+      s.name = 'bl-insignia-dano';
+      s.userData.pieza = f.pieza;
+      s.userData.n = f.n;
+      this.insigniasDano.add(s);
+    }
+  }
+
+  /** BL-VR-19: cuántas insignias numeradas del daño hay en la escena ahora (para las pruebas). */
+  get insigniasDanoDibujadas(): number {
+    return this.insigniasDano.children.length;
+  }
+
+  private texturaNumero(n: number): CanvasTexture {
+    const hecha = this.texturasNumero.get(n);
+    if (hecha) return hecha;
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    if (x) {
+      x.fillStyle = token('--hud-bg', '#1a2026');
+      x.beginPath();
+      x.arc(32, 32, 29, 0, Math.PI * 2);
+      x.fill();
+      x.fillStyle = token('--hud-ink', '#ffffff');
+      x.font = '700 34px system-ui, sans-serif';
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.fillText(String(n), 32, 34);
+    }
+    const t = new CanvasTexture(c);
+    this.texturasNumero.set(n, t);
+    return t;
+  }
+  private texturaRota: CanvasTexture | null = null;
+
+  /** El disco de la unión rota (`Dano.md`): `--diag-pasado` con borde `world-outline` y ✕ en `surface-raised`. Una textura para todas. */
+  private texturaUnionRota(): CanvasTexture {
+    if (this.texturaRota) return this.texturaRota;
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    if (x) {
+      x.fillStyle = `#${this.colores.diagPasado!.getHexString()}`;
+      x.strokeStyle = token('--world-outline', '#1a2026');
+      x.lineWidth = 4;
+      x.beginPath();
+      x.arc(32, 32, 28, 0, Math.PI * 2);
+      x.fill();
+      x.stroke();
+      x.strokeStyle = token('--surface-raised', '#ffffff');
+      x.lineWidth = 7;
+      x.lineCap = 'round';
+      x.beginPath();
+      x.moveTo(21, 21);
+      x.lineTo(43, 43);
+      x.moveTo(43, 21);
+      x.lineTo(21, 43);
+      x.stroke();
+    }
+    this.texturaRota = new CanvasTexture(c);
+    return this.texturaRota;
+  }
+
+  /** F13 (BL-T13-REPARAR): cuántas piezas del taller se dibujan abolladas ahora (para las e2e). */
+  get abolladasTaller(): number {
+    let n = 0;
+    for (const m of this.mallas.values()) if (m.userData.geomOriginal) n++;
+    return n;
   }
 
   // ——— Simetría (F10, D-92) ———
@@ -709,7 +979,26 @@ export class Escena {
     disco.name = 'bl-fantasma__disco';
     const linea = new Line(new BufferGeometry().setFromPoints([p, p.clone().addScaledVector(n, 0.3)]), new LineBasicMaterial({ color }));
     linea.name = 'bl-fantasma__normal';
-    this.apoyo.add(disco, linea);
+    // BL-T11-DEUDA (ES2/ES5): el anillo «⟲N» del fantasma: un aro `accent` alrededor de la normal con una punta que dice hacia dónde gira R (+15°).
+    // Mayús + R gira al revés. Se dibuja sobre la cara (no tapa la pieza) y no toma el puntero.
+    const anillo = new Mesh(new RingGeometry(0.17, 0.195, 48, 1, 0, Math.PI * 1.7), new MeshBasicMaterial({ color, depthWrite: false, depthTest: false, side: DoubleSide }));
+    anillo.position.copy(p).addScaledVector(n, 0.002);
+    anillo.quaternion.copy(disco.quaternion);
+    anillo.renderOrder = 3;
+    anillo.name = 'bl-fantasma__anillo-normal';
+    const punta = new Mesh(
+      new BufferGeometry().setFromPoints([new Vector3(0.15, 0, 0), new Vector3(0.215, 0, 0), new Vector3(0.1825, 0.05, 0)]),
+      new MeshBasicMaterial({ color, depthWrite: false, depthTest: false, side: DoubleSide }),
+    );
+    // La punta al final del arco (1,7 π): en el sentido en que gira R.
+    punta.rotation.z = Math.PI * 1.7;
+    anillo.add(punta);
+    this.apoyo.add(disco, linea, anillo);
+  }
+
+  /** ¿Se ve el anillo «⟲N» del fantasma? (para las pruebas). */
+  get anilloNormalVisible(): boolean {
+    return this.apoyo.children.some((o) => o.name === 'bl-fantasma__anillo-normal');
   }
 
   /** ¿Se ve el disco de apoyo? (para las pruebas). */
@@ -1162,6 +1451,8 @@ export class Escena {
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
+    // Las Cintas que corren son las del vehículo de la prueba (las del taller quedan en sus mallas, sin moverse).
+    this.cintas.clear();
     this.quitarCortes();
     // Al reaparecer (R) las mallas se arman de nuevo: el resaltado que seguía pedido se vuelve a pintar.
     const pedido = yaEnManejo ? [...this.resaltadas].map(([uid, nivel]) => ({ uid, nivel })) : [];
@@ -1502,6 +1793,101 @@ export class Escena {
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }
 
+  /**
+   * F13 (BL-T13-CIERRE-B, D-116): dibuja una pieza de la prueba abollada (`mallaAbollada` de `render/dano.ts`) con `abolladura` de 0 a 1 y `punto` en el marco local
+   * de la pieza. La copia hundida reemplaza a la de antes (que se libera); la geometría original se guarda para liberarla al salir. Solo el dibujo (D-11).
+   */
+  abollarPieza(uid: Uid, abolladura: number, punto: Vec3): void {
+    const e = this.piezasManejo.get(uid);
+    if (!e || !(abolladura > 0)) return;
+    const m = e.malla;
+    const original = (m.userData.geomOriginal as BufferGeometry | undefined) ?? m.geometry;
+    if (!m.userData.geomOriginal) m.userData.geomOriginal = original;
+    else m.geometry.dispose();
+    // El punto llega sin la escala del dibujo: la geometría está antes de la escala de la malla.
+    const s = m.scale;
+    const local: Vec3 = [punto[0] / (s.x || 1), punto[1] / (s.y || 1), punto[2] / (s.z || 1)];
+    m.geometry = mallaAbollada(original, abolladura, local).geometria;
+    m.userData.abolladura = abolladura;
+  }
+
+  /**
+   * F13 (resto de BL-T13-CIERRE-A, en BL-T13-CIERRE-B): gira la Hélice de la prueba alrededor de su eje (Z local, el del collider) al ángulo dado, en radianes.
+   * La primera vez le pone una pala de lado a lado (el disco solo no deja ver que gira). La pose base se guarda; el contorno gira con la malla.
+   */
+  girarHelice(uid: Uid, anguloRad: number): void {
+    const e = this.piezasManejo.get(uid);
+    if (!e || !Number.isFinite(anguloRad)) return;
+    const m = e.malla;
+    if (!m.userData.giroBase) {
+      m.userData.giroBase = m.quaternion.clone();
+      m.geometry.computeBoundingBox();
+      const caja = m.geometry.boundingBox;
+      if (caja) {
+        const ancho = caja.max.x - caja.min.x;
+        const largo = caja.max.z - caja.min.z;
+        const base = (m.material as MeshToonMaterial).color ?? this.colores.helice!;
+        const pala = new Mesh(new BoxGeometry(ancho * 0.96, ancho * 0.1, largo * 1.25), new MeshToonMaterial({ color: base.clone().multiplyScalar(0.6) }));
+        pala.name = 'pala-helice';
+        m.add(pala);
+      }
+    }
+    const q = (m.userData.giroBase as Quaternion).clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), anguloRad));
+    m.quaternion.copy(q);
+    e.contorno.quaternion.copy(q);
+    m.userData.giroRad = anguloRad;
+  }
+
+  /**
+   * BL-T13-ARREGLOS (BL-F13-VIVO 7, `Agua.md` W4/W6, `Helice.md` HE5): la estela de cada hélice que empuja bajo el agua y las burbujas del vehículo que se hunde,
+   * con su cantidad por la calidad gráfica (`densidadEfectos`; ninguna en el escalón más bajo). Lo llama la prueba en cada cuadro (`SesionPrueba.dibujar`).
+   */
+  actualizarEfectosAgua(dtS: number, datos: DatosEfectosAgua): void {
+    if (this.modo !== 'manejo') return;
+    if (!this.efectosAgua) {
+      if (datos.hundido === null && !datos.helices.some((h) => h.sumergida > 0)) return;
+      this.efectosAgua = new EfectosAgua(new Color(token('--agua-espuma', '#eaf5fb')));
+      this.efectosAgua.fijarDensidad(this.calidad.escalon.densidadEfectos);
+      this.scene.add(this.efectosAgua.grupo);
+    }
+    this.efectosAgua.actualizar(dtS, datos);
+  }
+
+  /** F13: cuántos puntos de estela y burbujas se ven (para las e2e). */
+  get cantidadEfectosAgua(): { estela: number; burbujas: number } {
+    return this.efectosAgua?.cantidad ?? { estela: 0, burbujas: 0 };
+  }
+
+  /** F13: el ángulo de giro dibujado de una Hélice de la prueba, en radianes (null si no giró nunca). Para las e2e. */
+  giroHelice(uid: Uid): number | null {
+    const g = this.piezasManejo.get(uid)?.malla.userData.giroRad;
+    return typeof g === 'number' ? g : null;
+  }
+
+  /** F13: cuántas piezas de la prueba se dibujan abolladas ahora (para las e2e). */
+  get cantidadAbolladas(): number {
+    let n = 0;
+    for (const e of this.piezasManejo.values()) if (e.malla.userData.geomOriginal) n++;
+    return n;
+  }
+
+  /** F13 (BL-T13-CIERRE-B): una pieza que se soltó pasa al grupo de su cuerpo nuevo (el mismo marco: no se mueve en la pantalla al partir). */
+  moverPiezaACuerpo(uid: Uid, id: number | undefined): void {
+    const e = this.piezasManejo.get(uid);
+    if (!e || id === undefined) return;
+    let g = this.gruposCuerpo.get(id);
+    if (g === e.grupo) return;
+    if (!g) {
+      g = new Group();
+      g.position.copy(e.grupo.position);
+      g.quaternion.copy(e.grupo.quaternion);
+      this.gruposCuerpo.set(id, g);
+      this.grupoManejo.add(g);
+    }
+    g.add(e.malla, e.contorno);
+    e.grupo = g;
+  }
+
   moverCuerpo(id: number, posicion: Vector3, rotacion: Quaternion): void {
     const g = this.gruposCuerpo.get(id);
     if (!g) return;
@@ -1605,12 +1991,14 @@ export class Escena {
 
   salirManejo(): void {
     this.modo = 'taller';
+    this.efectosAgua?.vaciar();
     this.planoEspejo.visible = true;
     this.obstaculosMundo.visible = false;
     this.quitarCortes();
     this.vaciar(this.grupoManejo);
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
+    this.cintas.clear();
     this.resaltadas.clear();
     this.transparentes.clear();
     this.camaras = [];
@@ -1633,39 +2021,148 @@ export class Escena {
     this.cielo.fijar(color, inmediato);
   }
 
+  /** F12 (prueba): los chevrones de las Cintas del vehículo corren `dtS` segundos con su lona (quietas sin `?f12`). */
+  avanzarCintas(dtS: number): void {
+    for (const c of this.cintas.values()) c.avanzar(dtS);
+  }
+
+  /** Las Cintas del vehículo dibujadas (para las pruebas y la placa de la prueba). */
+  get dibujosCinta(): ReadonlyMap<Uid, DibujoCinta> {
+    return this.cintas;
+  }
+
+  /** Cambia el ajuste de calidad («automatica», «alta», «media», «baja»), lo guarda y lo aplica sin recrear la escena. */
+  fijarAjusteCalidad(ajuste: AjusteCalidad): void {
+    if (!['automatica', 'alta', 'media', 'baja'].includes(ajuste)) return;
+    fijarCalidadElegida(ajuste);
+    const cambio = this.calidad.fijarAjuste(ajuste);
+    if (cambio) this.alCambiarCalidad(cambio);
+    else this.avisarCalidad(this.calidad.escalon, ajuste === 'automatica' ? 'calidad automática' : 'calidad fija');
+  }
+
+  /**
+   * F13 (D-120): el clima y el oleaje de la sesión en la escena: la lluvia o la nieve (`ParticulasClima`, con la calidad adaptativa) y la ola del agua dibujada.
+   */
+  fijarClimaEscena(s: SesionClima): void {
+    this.sesionClima = s;
+    for (const a of this.aguasDibujo) a.fijarOleaje(s.oleaje);
+    if (!this.particulas && s.clima.tipo !== 'seco') {
+      this.particulas = new ParticulasClima({ pixelRatio: this.renderer.getPixelRatio() });
+      this.particulas.fijarEscalon(this.calidad.escalon);
+      this.quitarEscuchaParticulas = this.particulas.escucharCalidad();
+      this.scene.add(this.particulas.grupo);
+    }
+    this.particulas?.fijarClima(s.clima);
+  }
+
+  /** F13: el tiempo de la prueba para la ola dibujada (el de la física). */
+  fijarTiempoPrueba(tiempoS: number): void {
+    this.tiempoPrueba = tiempoS;
+  }
+
+  /** F13: cuántas gotas y copos se dibujan ahora (para las pruebas y la medida de FPS). */
+  get cantidadParticulas(): { gotas: number; copos: number } {
+    return this.particulas?.cantidad ?? { gotas: 0, copos: 0 };
+  }
+
+  /** F13: el agua dibujada del escenario (para las pruebas). */
+  get aguas(): readonly AguaDibujo[] {
+    return this.aguasDibujo;
+  }
+
+  /** El pixel ratio con que se dibuja ahora. */
+  get pixelRatio(): number {
+    return this.renderer.getPixelRatio();
+  }
+
+  /** Densidad de efectos del escalón de calidad (0 a 1): quien dibuja partículas multiplica su cantidad por esto. */
+  get densidadEfectos(): number {
+    return this.calidad.escalon.densidadEfectos;
+  }
+
+  private alCambiarCalidad(cambio: CambioCalidad): void {
+    if (this.calidad.ajuste === 'automatica') fijarEscalonAutoGuardado(cambio.hacia.indice);
+    this.aplicarCalidad(cambio.hacia, cambio.motivo);
+  }
+
+  /** Aplica un escalón: pixel ratio y sombras en vivo, sin recrear la escena ni el lienzo. El antialias rige desde la próxima carga. */
+  private aplicarCalidad(escalon: EscalonCalidad, motivo: string): void {
+    const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+    const pr = pixelRatioDe(escalon, dpr);
+    // `setPixelRatio` vuelve a fijar el tamaño del búfer con el mismo tamaño en CSS: el raycast y la interfaz no cambian.
+    if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr);
+    if (this.renderer.shadowMap.enabled !== escalon.sombras) {
+      this.renderer.shadowMap.enabled = escalon.sombras;
+      this.sol.castShadow = escalon.sombras;
+      // Los programas de los materiales llevan las sombras compiladas: se recompilan una vez al cambiar.
+      this.scene.traverse((o) => {
+        const m = (o as Mesh).material;
+        if (!m) return;
+        for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true;
+      });
+      this.cuadrosHastaMarcarSombras = 0;
+    }
+    this.efectosAgua?.fijarDensidad(escalon.densidadEfectos);
+    this.avisarCalidad(escalon, motivo);
+  }
+
+  private avisarCalidad(escalon: EscalonCalidad, motivo: string): void {
+    if (typeof document === 'undefined') return;
+    const detail: DetalleCalidad = { ajuste: this.calidad.ajuste, escalon, pixelRatio: this.renderer.getPixelRatio(), motivo };
+    document.dispatchEvent(new CustomEvent(EVENTO_CALIDAD_CAMBIO, { detail }));
+  }
+
+  /** Con sombras: las mallas opacas del vehículo y del mundo dan y reciben sombra (cada 30 cuadros entran las nuevas); el sol sigue a lo que se mira. */
+  private cuidarSombras(): void {
+    if (!this.renderer.shadowMap.enabled) return;
+    const centro = this.modo === 'taller' ? this.orbita.target : this.camaraManejo.position;
+    this.sol.target.position.set(centro.x, 0, centro.z);
+    this.sol.position.set(centro.x + 6, 12, centro.z - 4);
+    if (this.cuadrosHastaMarcarSombras-- > 0) return;
+    this.cuadrosHastaMarcarSombras = 30;
+    this.scene.traverse((o) => {
+      const malla = o as Mesh;
+      if (!malla.isMesh) return;
+      const m = Array.isArray(malla.material) ? malla.material[0] : malla.material;
+      const opaca = !!m && !m.transparent && m.depthTest !== false && m.visible !== false && m.side !== BackSide; // sin los cascos de contorno
+      malla.castShadow = opaca;
+      malla.receiveShadow = opaca;
+    });
+  }
+
   dibujar(): void {
     const t0 = performance.now();
+    const cambio = this.calidad.registrarCuadro(t0);
+    if (cambio) this.alCambiarCalidad(cambio);
+    this.cuidarSombras();
     this.cielo.avanzar(this.ultimoDibujoMs === 0 ? 0 : Math.min(0.25, (t0 - this.ultimoDibujoMs) / 1000));
     this.ultimoDibujoMs = t0;
     if (this.modo === 'taller') {
       this.avanzarViaje(t0);
       this.orbita.update();
     }
+    // F13: la ola con el tiempo de la prueba (quieta en el taller) y las partículas alrededor de la cámara de la prueba.
+    if (this.aguasDibujo.length > 0) for (const a of this.aguasDibujo) a.actualizar(this.modo === 'manejo' ? this.tiempoPrueba : 0);
+    if (this.particulas) {
+      this.particulas.grupo.visible = this.modo === 'manejo';
+      if (this.modo === 'manejo') this.particulas.actualizar(t0 / 1000, this.camaraManejo.position);
+    }
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
     this.dibujarGizmo();
     this.tiempoCuadroMs = performance.now() - t0;
   }
 
-  /** Miniatura del taller como data URL, para la lista de planos. */
-  miniatura(ancho = 192, alto = 120): string | null {
+  /**
+   * La foto del plano como data URL (BL-MJ-13, `captura.ts`): el vehículo entero desde tres cuartos fijos (adelante a la izquierda, 30° arriba),
+   * con 10 % de margen, sobre el token de superficie, sin gizmo, fantasma, marcadores, grilla ni mundo. 192 × 120 px CSS dibujados al doble.
+   * Fuera de pantalla: no mueve la cámara del taller, no borra el fantasma ni cambia el escalón de calidad. null si no se pudo dibujar.
+   */
+  miniatura(anchoPx = ANCHO_MINIATURA_PX, altoPx = ALTO_MINIATURA_PX): string | null {
     try {
-      this.vaciar(this.fantasma);
-      this.vaciar(this.fantasmaGemela);
-      this.vaciar(this.apoyo);
-      this.vaciar(this.marcadores);
-      this.vaciar(this.controles);
-      this.renderer.render(this.scene, this.camaraTaller);
-      const c = document.createElement('canvas');
-      c.width = ancho;
-      c.height = alto;
-      const ctx = c.getContext('2d');
-      if (!ctx) return null;
-      const src = this.renderer.domElement;
-      const escala = Math.max(ancho / src.width, alto / src.height);
-      const w = src.width * escala;
-      const h = src.height * escala;
-      ctx.drawImage(src, (ancho - w) / 2, (alto - h) / 2, w, h);
-      return c.toDataURL('image/png');
+      const caja = this.ultimoGrafo ? cajaVehiculo(this.ultimoGrafo.grafo, this.ultimoGrafo.def) : new Box3();
+      const fondo = new Color(token('--surface', '#f3f5f6'));
+      const foto = capturarPixeles(this.renderer, this.scene, caja, { mostrar: [this.grupoTaller, this.cables], fondo, anchoPx, altoPx });
+      return foto ? pixelesADataUrl(foto) : null;
     } catch {
       return null;
     }

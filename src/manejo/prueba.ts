@@ -1,5 +1,7 @@
 // Nodo `manejo-vehiculo`: la sesión de prueba. Arma la física desde una copia del grafo (D-11), traduce
 // la entrada en órdenes, reparte energía y avanza la simulación. Al salir se descarta todo: el grafo queda intacto.
+import { anotarSeHunde } from '../diagnostico/diagnostico';
+import { unionesRotasDelGrafo } from '../diagnostico/rotas';
 import type { Uid } from '../contratos/comunes';
 import type { AccionesEntrada } from '../contratos/entrada';
 import type { BalanceCombustible, BalanceEnergia, RepartoEnergia } from '../contratos/energia';
@@ -9,6 +11,7 @@ import type { EstadoLogica } from '../contratos/logica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { SesionClima } from '../contratos/clima';
 import type { AvisoVia, ConvoyEnVia, Via } from '../contratos/rieles';
 import { ANCHO_VIA_M, erroresConvoy, prepararVia, TOLERANCIA_ANCHO_M } from '../contratos/rieles';
 import { armarGrafoConvoy, nombreEnganche } from '../rieles/convoy';
@@ -29,6 +32,11 @@ import { generarOrdenes } from './ordenes';
 import { MandoBanco } from './banco-motor';
 import { calcularMotorCilindros } from '../catalogo/motor';
 import { configuracionDeMotor } from '../energia/combustible';
+import type { DanoDePrueba, ResumenDano } from '../contratos/dano';
+import { cerrarResumenDano, mostrarResumenDano } from '../ui/resumen-dano';
+import type { AvisoBandaF13 } from '../ui/modo-escenario';
+import { cifrasEnElAgua, masaVehiculoKg, rpmQueLaMueve } from '../stats/agua';
+import { sentidoDeHelice, signoGiroHelice } from '../catalogo/helice';
 
 const cifraM = (x: number) => x.toFixed(2).replace('.', ',');
 
@@ -58,7 +66,200 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   'actuador-sin-energia': '',
   // F8 (BL-T8-VIA): la vía. F9 (BL-T9-VIA): cada aviso dice qué pasó, por qué y qué hacer (`TEXTO_AVISO_VIA`).
   ...TEXTO_AVISO_VIA,
+  // F13 (BL-T13-CIERRE-A, A8 y A11 de BL-P11): de respaldo; con la cifra sale `textoSeHunde` (masa contra empuje).
+  'se-hunde': 'Se hunde: pesa más de lo que el agua puede sostener. Quita peso o suma piezas huecas y livianas (madera, tanques vacíos).',
+  'helice-fuera-del-agua': 'La hélice no está en el agua: gira pero no empuja. Bota el barco o baja la hélice bajo la línea del agua.',
+  // F13 (BL-T13-CIERRE-B, A9 de BL-P11): de respaldo; con la cifra sale `textoSeSolto` (golpe contra lo que aguanta la unión).
+  'se-solto': 'Se soltó una pieza: un golpe pasó lo que aguanta su unión. Hazla más fuerte: una sección común más grande o un material más fuerte.',
 };
+
+/** F13 (A9 de BL-P11): qué hacer después de que una pieza se suelta por un golpe. */
+export const QUE_HACER_SE_SOLTO = 'Hazla más fuerte: una sección común más grande o un material más fuerte.';
+
+/** Un entero en N como lo escribe el resumen del daño (`fisica/dano.ts`): sin separador hasta 4 cifras, con espacio por miles desde 5 («442 691»). */
+export const enteroN = (x: number): string => {
+  const t = String(Math.round(x));
+  return t.length <= 4 ? t : t.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+};
+
+/**
+ * F13 (A9 de BL-P11, `AvisosInteraccion.md`): el aviso «Se soltó» con su cifra: «Se soltó el Brazo: golpe de 5 200 N. La unión aguanta 4 500 N y el golpe la pasó
+ * un 16 %.» y qué hacer. `nombre`: el de la pieza golpeada. Pura.
+ */
+export function textoSeSolto(nombre: string, fuerzaN: number, capacidadN: number): string {
+  const pasa = pasoDelGolpePct(fuerzaN, capacidadN);
+  if (pasa === null) return TEXTO_AVISO['se-solto'];
+  return `Se soltó ${nombre}: golpe de ${enteroN(fuerzaN)} N. Su unión aguanta ${enteroN(capacidadN)} N y el golpe la pasó un ${pasa} %. ${QUE_HACER_SE_SOLTO}`;
+}
+
+/**
+ * F13 (A8 de BL-P11, `Agua.md` W6): el aviso «Se hunde» con su cifra: cuántos kg le faltan de empuje (masa del vehículo − lo que el agua sostiene con todo sumergido).
+ */
+export function textoSeHunde(faltanKg: number | null): string {
+  if (faltanKg === null || !Number.isFinite(faltanKg) || faltanKg <= 0) return TEXTO_AVISO['se-hunde'];
+  return `Se hunde: le faltan ${enteroN(faltanKg)} kg de empuje. Quita peso o suma piezas huecas y livianas (madera, tanques vacíos).`;
+}
+
+/** BL-T13-ARREGLOS: cuánto pasó un golpe lo que aguanta su unión, en % entero («la pasó un 16 %»): (golpe ÷ capacidad − 1) × 100. null sin cifras. Pura. */
+export function pasoDelGolpePct(fuerzaN: number, capacidadN: number): number | null {
+  if (!(fuerzaN > 0) || !(capacidadN > 0)) return null;
+  return Math.max(0, Math.round((fuerzaN / capacidadN - 1) * 100));
+}
+
+/** Qué hacer tras A9, como en la banda (`AvisosInteraccion.md`). BL-VR-19: con «Reparar» en el taller, vuelve a decir «Repárala». */
+export const QUE_HACER_A9 = 'Al volver, la unión queda rota en rojo. Repárala, o hazla más fuerte: una sección común más grande o un material más fuerte.';
+
+/**
+ * BL-VR-19 (A10 de `AvisosInteraccion.md`, `Dano.md` DA8): la banda `warn` al empezar una prueba con una unión rota sin reparar: «Brazo va suelto: su unión
+ * está rota.» `nombre`: el de la pieza del lado suelto. El `data-tipo` es `union-rota`. Pura.
+ */
+export function avisoUnionRota(union: Uid, nombre: string): AvisoBandaF13 {
+  // `union-rota` todavía no está en `AvisoBandaF13['tipo']` (src/ui/modo-escenario.ts, pedido en la entrega): la banda lo pinta igual, por su `data-tipo`.
+  return {
+    tipo: 'union-rota' as AvisoBandaF13['tipo'],
+    tono: 'warn',
+    clave: `union-rota:${union}`,
+    id: union,
+    titulo: `${nombre} va suelto: su unión está rota.`,
+    cifra: 'Se rompió en la prueba anterior y aún no la reparas.',
+    queHacer: 'Vuelve al taller y toca «Reparar» en la placa del daño, o elige la pieza y toca «Reparar» en la barra.',
+  };
+}
+
+/**
+ * BL-T13-ARREGLOS (BL-F13-VIVO 2, A8): la banda «Se hunde» (`worse`), con cuántos kg le faltan y la masa contra el empuje. `masaKg`: la del vehículo. Pura.
+ */
+export function avisoSeHunde(faltanKg: number | null, masaKg: number): AvisoBandaF13 {
+  const conCifra = faltanKg !== null && Number.isFinite(faltanKg) && faltanKg > 0;
+  const empuje = conCifra ? Math.max(0, masaKg - faltanKg) : null;
+  return {
+    tipo: 'se-hunde',
+    tono: 'worse',
+    clave: 'se-hunde',
+    titulo: conCifra ? `Se hunde: le faltan ${enteroN(faltanKg)} kg de empuje.` : 'Se hunde: pesa más de lo que el agua puede sostener.',
+    cifra: empuje !== null && masaKg > 0 ? `Masa ${enteroN(masaKg)} kg contra empuje ${enteroN(empuje)} kg: el agua lo cubre entero.` : 'El agua lo cubre entero.',
+    queHacer: `${conCifra ? `Quita ${enteroN(faltanKg)} kg` : 'Quita peso'} o suma volumen (un casco más grande o de Madera). En el taller, «En el agua» lo estima antes de probar.`,
+  };
+}
+
+/**
+ * BL-T13-ARREGLOS (BL-F13-VIVO 2 y 3, A9): la banda «Se soltó» (`worse`), con el nombre de la pieza, el golpe y lo que aguanta su unión, en la misma forma
+ * que el diagnóstico (`textoSeSolto`: espacio de miles, «la pasó un N %»). Una vez por pieza y por prueba. Pura.
+ */
+export function avisoSeSolto(uid: Uid, nombre: string, fuerzaN: number, capacidadN: number): AvisoBandaF13 {
+  const pct = pasoDelGolpePct(fuerzaN, capacidadN);
+  return {
+    tipo: 'se-solto',
+    tono: 'worse',
+    clave: `se-solto:${uid}`,
+    id: uid,
+    titulo: fuerzaN > 0 ? `Se soltó ${nombre}: golpe de ${enteroN(fuerzaN)} N.` : `Se soltó ${nombre}.`,
+    cifra: pct !== null ? `Su unión aguanta ${enteroN(capacidadN)} N y el golpe la pasó un ${pct} %.` : 'Un golpe pasó lo que aguanta su unión.',
+    queHacer: QUE_HACER_A9,
+  };
+}
+
+/** BL-T13-ARREGLOS (A11): la banda «La hélice no empuja: está fuera del agua» (`warn`), con «Empuje 0 N». Pura. */
+export function avisoHeliceFuera(): AvisoBandaF13 {
+  return {
+    tipo: 'helice-fuera-del-agua',
+    tono: 'warn',
+    clave: 'helice-fuera-del-agua',
+    titulo: 'La hélice no empuja: está fuera del agua.',
+    cifra: 'Empuje 0 N. La hélice solo empuja bajo el agua.',
+    queHacer: 'Bótala en el Lago o el Mar, o bájala para que quede bajo la línea de flotación.',
+  };
+}
+
+/**
+ * BL-T13-REPARAR (BL-F13-VIVO pasada 2): ¿alguna hélice empuja de nuevo? Empuje distinto de 0 N y sin motivo (está bajo el agua). Con esto se quita A11
+ * «La hélice no empuja: está fuera del agua», que si no seguía a la vista con el barco a flote y la hélice empujando ~975 N. Pura.
+ */
+export function heliceEmpujaDeNuevo(estados: readonly { empujeN: number; motivo?: string }[]): boolean {
+  return estados.some((h) => h.empujeN !== 0 && !h.motivo);
+}
+
+/** BL-T13-ARREGLOS (A12, nuevo): la banda «La hélice no gira: ningún motor la mueve» (`warn`), con «Empuje 0 N». Pura. */
+export function avisoHeliceSinMotor(uid: Uid): AvisoBandaF13 {
+  return {
+    tipo: 'helice-sin-motor',
+    tono: 'warn',
+    clave: `helice-sin-motor:${uid}`,
+    id: uid,
+    titulo: 'La hélice no gira: ningún motor la mueve.',
+    cifra: 'Empuje 0 N. Gira con el motor, como una rueda.',
+    queHacer: 'Conéctala al Motor eléctrico con «Unir al motor» de Ajustar · Hélice, o con Conectar.',
+  };
+}
+
+/** BL-T13-ARREGLOS (A12): las hélices del grafo que ningún motor mueve (por sus uniones, como «Empuje en el agua» del taller). Pura. */
+export function helicesSinMotor(grafo: GrafoVehiculo, def: BuscarDef): Uid[] {
+  return grafo.piezas.filter((p) => !!(p.helice ?? def(p.tipo)?.helice) && rpmQueLaMueve(grafo, def, p.uid) === null).map((p) => p.uid);
+}
+
+/**
+ * BL-T13-ARREGLOS (BL-F13-VIVO 7, `Agua.md` W3–W5, `Helice.md` HE5): lo que la prueba mide del agua para su placa. Todo medido en la física salvo `caladoM`
+ * (la estimación del taller en agua calma, con «≈»).
+ */
+export interface LecturaAgua {
+  /** El id del terreno con agua (`lago`, `mar`), o null si el terreno no tiene agua (entonces solo va la línea de la hélice). */
+  terreno: string | null;
+  /** Hay oleaje (Mar con olas). */
+  conOleaje: boolean;
+  /** Fracción del volumen bajo el agua, 0–1. */
+  sumergida: number;
+  /** Se hunde: la estimación dice que el agua no lo sostiene (`faltaEmpujeKg`). */
+  seHunde: boolean;
+  velocidadKmh: number;
+  /** Escora (giro de lado), en grados, medida en el chasis. */
+  escoraGrados: number;
+  /** Cuánto sube y baja el chasis en los últimos segundos, en m (Mar). null sin muestras suficientes. */
+  subeBajaM: number | null;
+  /** Calado estimado en agua calma, en m; null si se hunde o sin dato. */
+  caladoM: number | null;
+  /** Las hélices: rpm y empuje de la física, sumados. null sin hélices. */
+  helices: { cantidad: number; rpm: number; empujeN: number } | null;
+}
+
+/** El texto de la placa del agua (W3, W4, W5 o «Se hunde»), o null si no aplica. Pura. */
+export function textoPlacaAgua(l: LecturaAgua): string | null {
+  if (l.terreno === null) return null;
+  const coma = (x: number, d: number) => x.toFixed(d).replace('.', ',');
+  const nombre = l.terreno === 'mar' ? 'Mar' : 'Lago';
+  if (l.sumergida <= 0.001) return l.terreno === 'lago' ? `${nombre} · baja por la rampa a ${Math.round(l.velocidadKmh)} km/h` : `${nombre} · ve hasta el agua a ${Math.round(l.velocidadKmh)} km/h`;
+  if (l.seHunde && l.sumergida > 0.5) return `Se hunde · ${Math.round(l.sumergida * 100)} % bajo el agua`;
+  const escora = `escora ${Math.round(l.escoraGrados)}°`;
+  if (l.conOleaje && l.subeBajaM !== null) return `A flote · sube y baja ${coma(l.subeBajaM, 1)} m · ${escora}`;
+  return `A flote · ${l.caladoM !== null ? `calado ≈ ${coma(l.caladoM, 2)} m` : 'calado —'} · ${escora}`;
+}
+
+/** El texto de la placa de la hélice en la prueba (HE5): «Hélice · 1 200 rpm · empuje 380 N», o null sin hélices. Pura. */
+export function textoPlacaHelicePrueba(l: Pick<LecturaAgua, 'helices'>): string | null {
+  const h = l.helices;
+  if (!h) return null;
+  return `${h.cantidad === 1 ? 'Hélice' : `Hélices (${h.cantidad})`} · ${enteroN(Math.abs(h.rpm))} rpm · empuje ${enteroN(Math.max(0, h.empujeN))} N`;
+}
+
+/** Qué mueve cada cifra de la placa (va en su `title`). */
+export const QUE_MUEVE_PLACA_AGUA =
+  'Calado: baja con menos masa o más volumen. Escora: sube con el peso a un lado o con olas de costado. Sube y baja: crece con la altura de la ola.';
+export const QUE_MUEVE_PLACA_HELICE = 'El empuje sube con más giro (al cuadrado), más diámetro o más paso; fuera del agua es 0 N.';
+
+/** La escora de un giro (cuaternión x, y, z, w), en grados: cuánto se ladea el eje X del vehículo (izquierda) fuera del plano horizontal. Pura. */
+export function escoraDeGiro(q: { x: number; y: number; z: number; w: number }): number {
+  // Componente Y del eje X local girado: 2 (xy + wz).
+  const y = 2 * (q.x * q.y + q.w * q.z);
+  return (Math.asin(Math.min(1, Math.abs(y))) * 180) / Math.PI;
+}
+
+/** BL-T13-ARREGLOS: cuánto sube y baja una serie de alturas (máximo − mínimo), en m; null con menos de 2 muestras. Pura. */
+export function subeYBaja(alturas: readonly number[]): number | null {
+  if (alturas.length < 2) return null;
+  return Math.max(...alturas) - Math.min(...alturas);
+}
+
+/** Cuántas muestras de altura guarda la placa del Mar: 8 s a 10 por segundo. */
+export const MUESTRAS_SUBE_BAJA = 80;
 
 /** F8: el aviso cuando el tren se detiene antes de un tramo que no guía (por un fallo: no conecta, curva muy cerrada, pendiente excesiva). */
 export const TEXTO_TRAMO_SIN_GUIA = 'El tramo siguiente no guía: el tren se detuvo antes. Toca el tramo marcado en el modo Vía para ver su motivo y arreglarlo.';
@@ -100,6 +301,10 @@ export class SesionPrueba {
   /** true si el vehículo tiene un motor de cilindros: el HUD suma el combustible. */
   readonly conMotorCilindros: boolean;
   private primerCuadro = true;
+  /** BL-T13-REPARAR: A11 «La hélice no empuja» está en la banda (para quitarlo cuando vuelve a empujar). */
+  private heliceFueraEnBanda = false;
+  /** F13: el ángulo dibujado de cada Hélice, en radianes (se integra con las rpm de la física en cada cuadro). */
+  private readonly giroHelices = new Map<Uid, number>();
   /** Los botones de grupo 1 a 9 y el estado de cada actuador (D-39): vive en la sesión, nunca en el grafo (D-11). */
   private readonly actuadores = new MandoActuadores();
   /**
@@ -135,9 +340,31 @@ export class SesionPrueba {
      * BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco.
      * F8 (BL-T8-VIA): `via`, la vía del jugador (la del almacén de vías, aparte de los planos): se copia a `EscenarioMundo.via` de esta prueba y el tren empieza sobre ella.
      */
-    private readonly opciones: { mecanismosEnVivo?: boolean; via?: Via; planos?: (id: string) => GrafoVehiculo | null } = {},
+    private readonly opciones: {
+      mecanismosEnVivo?: boolean;
+      via?: Via;
+      planos?: (id: string) => GrafoVehiculo | null;
+      /** F12 (D-108): contacto por material, cintas y objetos en la física. */
+      f12?: boolean;
+      /** F13 (BL-T13-CIERRE-A): agua, clima y hélice en la física, con el clima y el oleaje de la sesión (D-120). */
+      f13?: boolean;
+      clima?: SesionClima;
+      /**
+       * BL-T13-ARREGLOS (BL-F13-VIVO 2): con `f13`, los avisos A8, A9 y A11 van a la banda de avisos bajo el HUD (`BandaAvisos12`), no al aviso pasajero.
+       * Sin ella (pruebas en Node), salen como texto por `avisar`, como antes.
+       */
+      avisarBanda?: (a: AvisoBandaF13) => void;
+      /** BL-T13-REPARAR (BL-F13-VIVO pasada 2): quita de la banda un aviso que ya no vale (A11 cuando la hélice vuelve a empujar). */
+      retirarBanda?: (clave: string) => void;
+      /** BL-T13-ARREGLOS (BL-F13-VIVO 7): con `f13`, la lectura del agua para la placa de la prueba, cada 100 ms del dibujo. */
+      alLeerAgua?: (l: LecturaAgua | null) => void;
+    } = {},
   ) {
     this.grafo = structuredClone(grafo);
+    // A3 de BL-T13-BANDERA: lo que se hundía en la prueba anterior no sigue en el diagnóstico de esta.
+    anotarSeHunde(null);
+    // F13: el resumen del daño de la prueba anterior se va al empezar otra.
+    if (typeof document !== 'undefined') cerrarResumenDano();
     // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).
     if (opciones.via) this.escenario = { ...escenario, via: structuredClone(opciones.via) };
     // F8 (BL-T8-ENGANCHE, PA-18): con un convoy, la prueba arma un solo grafo copia con todas sus creaciones (la del taller y las de sus planos, con el uid de cada
@@ -183,6 +410,21 @@ export class SesionPrueba {
     }
     escena.entrarManejo(this.grafo, def, (uid) => this.sim.cuerpoDe(uid));
     this.armarCortes();
+    // F13: para las e2e del daño (`tests/e2e/f13-dano.cjs`), leer el daño y poner un muro delante sin depender del dibujo. Solo con `?f13`.
+    if (opciones.f13 && typeof window !== 'undefined') {
+      (window as unknown as { __blockyDano?: object }).__blockyDano = {
+        muro: (zAdelanteM: number) => {
+          const c = this.sim.poseInterpolada(this.sim.idChasis, 1)?.posicion;
+          if (c) this.sim.agregarMuroDePrueba([c.x, 1.5, c.z + zAdelanteM], [12, 3, 1]);
+        },
+        velocidad: (ms: number) => this.sim.fijarVelocidad([0, 0, ms]),
+        cortes: () => this.sim.cortesDeLaPrueba.length,
+        resumen: () => this.sim.resumenDano(),
+        abolladas: () => this.escena.cantidadAbolladas ?? 0,
+        giro: (uid: Uid) => this.escena.giroHelice?.(uid) ?? null,
+        rpm: (uid: Uid) => this.sim.estadosHelices().find((h) => h.uid === uid)?.rpm ?? null,
+      };
+    }
   }
 
   /** F6: el motor en corte de cada motor de cilindros del banco (se rearma al reaparecer, cuando la escena rehace las mallas). */
@@ -257,6 +499,12 @@ export class SesionPrueba {
     }
     const reparto = comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto;
     const res = this.sim.avanzar(ordenes, reparto);
+    // F13 (BL-T13-CIERRE-B, D-116): lo que se soltó cuelga de su propio cuerpo; lo abollado se redibuja hundido (solo el dibujo, D-11).
+    for (const c of this.sim.cortesDelPaso) for (const uid of c.cuelga) this.escena.moverPiezaACuerpo?.(uid, this.sim.cuerpoDe(uid));
+    for (const g of this.sim.golpesDelPaso) {
+      const e = this.sim.estadoDanoDe(g.pieza);
+      if (e && e.abolladura > 0 && e.punto) this.escena.abollarPieza?.(g.pieza, e.abolladura, e.punto);
+    }
     // F7 (capas de aire y flujo): el último paso, solo para leer (D-11).
     this.estadoFisico = res.estado;
     this.reparto = reparto;
@@ -266,12 +514,33 @@ export class SesionPrueba {
     this.actuadores.registrarEstado(res.telemetria.actuadores);
     // Los avisos de los actuadores ya no salen como aviso emergente (BL-T4-INTERFAZ): el HUD de mecanismos y la banda del diagnóstico los dicen, con su cifra, una sola vez.
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
+    const banda = this.opciones.f13 ? this.opciones.avisarBanda : undefined;
+    // BL-T13-REPARAR (BL-F13-VIVO pasada 2): A11 se va de la banda cuando la hélice vuelve a empujar.
+    if (this.heliceFueraEnBanda && heliceEmpujaDeNuevo(this.sim.estadosHelices())) {
+      this.heliceFueraEnBanda = false;
+      this.opciones.retirarBanda?.(avisoHeliceFuera().clave);
+    }
     for (const a of res.avisos) {
       // F8: si el tren paró antes de un tramo con fallo, el aviso lo dice (BL-P6 `TrenEnVia.md`).
       if (a === 'fin-de-via' && this.sim.motivoFin === 'tramo-sin-guia') this.avisar(TEXTO_TRAMO_SIN_GUIA);
       else if (a === 'enganche-suelto' && this.convoy && this.sim.enganchesSoltados.length > 0) {
         for (const g of this.sim.enganchesSoltados) this.avisar(`${textoEngancheSuelto(this.convoy.enganches.find((x) => x.id === g.id)?.nombre ?? g.id, g.fuerzaN, g.fuerzaMaxN)} ${QUE_HACER_ENGANCHE}`);
-      } else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
+      } else if (a === 'se-hunde') {
+        // A3 de BL-T13-BANDERA (criterio 13 de F13): el diagnóstico también lo dice, con masa contra empuje.
+        const faltan = this.sim.faltaEmpujeKg;
+        anotarSeHunde(faltan === null ? null : { masaKg: masaVehiculoKg(this.grafo, this.def), faltanKg: faltan });
+        if (banda) banda(avisoSeHunde(this.sim.faltaEmpujeKg, masaVehiculoKg(this.grafo, this.def)));
+        else this.avisar(textoSeHunde(this.sim.faltaEmpujeKg));
+      } else if (a === 'se-solto' && this.sim.cortesDelPaso.length > 0) {
+        for (const c of this.sim.cortesDelPaso) {
+          if (banda) banda(avisoSeSolto(c.pieza, this.nombrePieza(c.pieza), c.fuerzaN, c.capacidadN));
+          else this.avisar(textoSeSolto(this.nombrePieza(c.pieza), c.fuerzaN, c.capacidadN));
+        }
+      } else if (a === 'helice-fuera-del-agua' && banda) {
+        banda(avisoHeliceFuera());
+        this.heliceFueraEnBanda = true;
+      }
+      else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
         this.armarCortes();
@@ -280,7 +549,14 @@ export class SesionPrueba {
     }
   }
 
+  /** F13 (D-120): cambia el clima o el oleaje con la prueba en marcha (la física; la escena la pone `arranque/clima.ts`). No toca el grafo (D-11). */
+  fijarClima(s: SesionClima): void {
+    this.sim.fijarSesionClima(s);
+  }
+
   dibujar(alfa: number, dt: number): void {
+    // F13: el agua dibujada y la física con el mismo tiempo de la ola (`alturaOla`).
+    this.escena.fijarTiempoPrueba?.(this.sim.tiempoS);
     const ids = new Set<number>();
     for (const p of this.grafo.piezas) {
       const id = this.sim.cuerpoDe(p.uid);
@@ -307,6 +583,36 @@ export class SesionPrueba {
         this.escena.moverMotorCorte?.(c.uid, { anguloGrados: angulo, seccion: v?.seccion ?? 'todo', cilindro: v?.cilindro ?? 0, detonacion: c.detonacion });
       }
     }
+    // F13: cada Hélice gira en el dibujo a las rpm de la física (dt del cuadro; en pausa dt es 0 y queda quieta).
+    // BL-T13-ARREGLOS (resto de BL-VR-16): en el sentido elegido en Ajustar · Hélice (a la izquierda, al revés).
+    for (const h of this.sim.estadosHelices()) {
+      const signo = signoGiroHelice(sentidoDeHelice(this.grafo.piezas.find((x) => x.uid === h.uid) ?? {}));
+      const giro = ((this.giroHelices.get(h.uid) ?? 0) + (signo * h.rpm * 2 * Math.PI * dt) / 60) % (2 * Math.PI);
+      this.giroHelices.set(h.uid, giro);
+      this.escena.girarHelice?.(h.uid, giro);
+    }
+    if (this.opciones.f13) this.dibujarAgua(dt);
+  }
+
+  private relojPlacaS = 0;
+
+  /** BL-T13-ARREGLOS (BL-F13-VIVO 7): la estela, las burbujas (cada cuadro) y la placa del agua (cada 100 ms). Solo dibujo (D-11). */
+  private dibujarAgua(dt: number): void {
+    const agua = this.escenario.geometria.find((g) => g.tipo === 'agua')?.agua;
+    const helices = this.sim.estadosHelices();
+    if (agua || helices.length > 0) {
+      const chasis = this.sim.poseInterpolada(this.sim.idChasis, 1)?.posicion;
+      const hundiendo = !!agua && this.sim.faltaEmpujeKg !== null && this.sim.faltaEmpujeKg > 0 && this.sim.fraccionSumergida > 0.2;
+      this.escena.actualizarEfectosAgua?.(dt, {
+        nivelM: agua ? agua.nivelM : null,
+        helices: helices.map((h) => ({ centro: h.centro, empujeN: h.empujeN, sumergida: h.sumergida })),
+        hundido: hundiendo && chasis ? { centro: [chasis.x, chasis.y, chasis.z], fraccion: this.sim.fraccionSumergida } : null,
+      });
+    }
+    this.relojPlacaS += dt;
+    if (this.relojPlacaS < 0.1) return;
+    this.relojPlacaS = 0;
+    this.opciones.alLeerAgua?.(this.lecturaAgua());
   }
 
   /**
@@ -444,7 +750,74 @@ export class SesionPrueba {
     return [c];
   }
 
+  /** BL-T13-ARREGLOS (W5): las alturas del chasis de las últimas muestras, para «sube y baja». */
+  private alturasChasis: number[] = [];
+  private ultimaMuestraS = -1;
+  private caladoEstimadoM: number | null | undefined = undefined;
+
+  /**
+   * BL-T13-ARREGLOS (BL-F13-VIVO 7): lo que la placa del agua y la de la hélice dicen ahora (`textoPlacaAgua`, `textoPlacaHelicePrueba`). null sin `f13` o si el
+   * terreno no tiene agua y el vehículo no lleva hélices. Lee la física; no la cambia (D-11).
+   */
+  lecturaAgua(): LecturaAgua | null {
+    if (!this.opciones.f13) return null;
+    const agua = this.escenario.geometria.find((g) => g.tipo === 'agua')?.agua;
+    const estados = this.sim.estadosHelices();
+    if (!agua && estados.length === 0) return null;
+    const chasis = this.sim.poseInterpolada(this.sim.idChasis, 1);
+    if (chasis && this.sim.tiempoS - this.ultimaMuestraS >= 0.1) {
+      this.ultimaMuestraS = this.sim.tiempoS;
+      this.alturasChasis.push(chasis.posicion.y);
+      if (this.alturasChasis.length > MUESTRAS_SUBE_BAJA) this.alturasChasis.shift();
+    }
+    if (this.caladoEstimadoM === undefined) this.caladoEstimadoM = cifrasEnElAgua(this.grafo, this.def)?.cifras.find((c) => c.nombre === 'Calado')?.valor ?? null;
+    const sumergida = this.sim.fraccionSumergida;
+    // Fuera del agua (la rampa, la orilla) la altura no es vaivén: se empieza a contar al entrar.
+    if (sumergida <= 0.001) this.alturasChasis = [];
+    return {
+      terreno: agua ? this.escenario.id : null,
+      conOleaje: !!agua?.conOleaje && this.sim.clima.oleaje.alturaM > 0,
+      sumergida: agua ? sumergida : 0,
+      seHunde: this.sim.faltaEmpujeKg !== null && this.sim.faltaEmpujeKg > 0,
+      velocidadKmh: this.telemetria.velocidadKmh,
+      escoraGrados: chasis ? escoraDeGiro(chasis.rotacion) : 0,
+      subeBajaM: subeYBaja(this.alturasChasis),
+      caladoM: this.caladoEstimadoM,
+      helices:
+        estados.length > 0
+          ? { cantidad: estados.length, rpm: estados.reduce((m, h) => Math.max(m, Math.abs(h.rpm)), 0), empujeN: estados.reduce((t, h) => t + h.empujeN, 0) }
+          : null,
+    };
+  }
+
+  /** BL-T13-ARREGLOS (A12): los avisos que la banda dice al empezar la prueba (hoy, las hélices que ningún motor mueve). Vacío sin `f13`. */
+  avisosAlEmpezar(): AvisoBandaF13[] {
+    if (!this.opciones.f13) return [];
+    // BL-VR-19 (A10, DA8): una por unión rota que trae el grafo, con el nombre de la pieza que va suelta.
+    const rotas = unionesRotasDelGrafo(this.grafo, this.def).map((r) => avisoUnionRota(r.union, this.nombrePieza(r.pieza)));
+    return [...rotas, ...helicesSinMotor(this.grafo, this.def).map(avisoHeliceSinMotor)];
+  }
+
+  /** F13: el nombre de una pieza para los avisos: el que le puso el jugador o el de su tipo. */
+  nombrePieza(uid: Uid): string {
+    const p = this.grafo.piezas.find((x) => x.uid === uid);
+    return p?.nombre || (p ? (this.def(p.tipo)?.nombre ?? p.tipo) : uid);
+  }
+
+  /**
+   * F13 (BL-T13-CIERRE-B, D-121): el daño de esta prueba y su resumen, para el taller. Se lee antes de `salir()` (que libera la física). El grafo no cambia (D-11):
+   * escribir el daño en el plano es de BL-T13-REPARAR.
+   */
+  get danoFinal(): { dano: DanoDePrueba; resumen: ResumenDano } {
+    return { dano: this.sim.danoDePrueba(), resumen: this.sim.resumenDano() };
+  }
+
   salir(): void {
+    // F13: al volver al taller con daño, su resumen (`Dano.md`); sin `?f13` no hay daño y no sale nada.
+    if (this.opciones.f13 && typeof document !== 'undefined') {
+      const { dano, resumen } = this.danoFinal;
+      mostrarResumenDano(dano, resumen, (uid) => this.nombrePieza(uid));
+    }
     this.sim.liberar();
     this.escena.salirManejo();
   }

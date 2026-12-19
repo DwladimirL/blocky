@@ -1,5 +1,6 @@
 // Nodo `mundo-pruebas`: escenarios y condiciones por altitud (D-15).
 import { Color } from 'three';
+import type { Oleaje } from '../contratos/clima';
 import type { CondicionesAltitud, ElementoMundo, EscenarioMundo, FranjaAltitud } from '../contratos/mundo';
 
 /** Franjas del cielo al espacio, sin órbitas. Valores simplificados. */
@@ -177,6 +178,109 @@ export const BANCO: EscenarioMundo = {
   banco: { mesa: 'mesa' },
 };
 
+// — Agua (F13, D-119): «Lago» y «Mar». La orilla en −Z, una rampa para botar que baja al agua y el agua delante, en +Z. —
+
+/**
+ * Una rampa que baja hacia +Z: su cara de arriba empieza en el suelo (y = 0) a `zInicioM` y baja `anguloGrados` hasta `profundidadM` m bajo el suelo.
+ * Sirve para botar: el vehículo baja de la orilla al agua.
+ */
+function rampaBotar(id: string, zInicioM: number, profundidadM: number, anguloGrados: number, anchoM = 8): ElementoMundo {
+  const a = (anguloGrados * Math.PI) / 180;
+  const largo = profundidadM / Math.sin(a);
+  const zc = zInicioM + (largo / 2) * Math.cos(a) - (GROSOR_LOSA_M / 2) * Math.sin(a);
+  const yc = -(largo / 2) * Math.sin(a) - (GROSOR_LOSA_M / 2) * Math.cos(a);
+  return { id, tipo: 'rampa', posicion: [0, round(yc), round(zc)], medidas: [anchoM, GROSOR_LOSA_M, round(largo)], rotacion: [anguloGrados, 0, 0], friccion: 1 };
+}
+
+/** Lago: agua dulce y calma, de 3 m de hondo y 120 × 120 m, con la superficie 0,3 m bajo la orilla. */
+export const AGUA_LAGO: ElementoMundo = {
+  id: 'agua-lago',
+  tipo: 'agua',
+  posicion: [0, -1.5, 60],
+  medidas: [120, 3, 120],
+  rotacion: [0, 0, 0],
+  friccion: 0,
+  agua: { nivelM: -0.3 },
+};
+
+/**
+ * Terreno «Lago» (D-119, `?escenario=lago` cuando el cierre lo enganche): orilla de 120 × 60 m, rampa de 10° para botar que entra 2,5 m en el agua, fondo a 3 m
+ * y el agua calma (siempre plana, aunque la sesión tenga oleaje).
+ */
+export const LAGO: EscenarioMundo = {
+  id: 'lago',
+  nombre: 'Lago',
+  geometria: [
+    { id: 'orilla', tipo: 'suelo', posicion: [0, -0.5, -30], medidas: [120, 1, 60], rotacion: [0, 0, 0], friccion: 1 },
+    rampaBotar('rampa-botar', 0, 2.5, 10),
+    { id: 'fondo', tipo: 'suelo', posicion: [0, -3.5, 60], medidas: [120, 1, 120], rotacion: [0, 0, 0], friccion: 1 },
+    AGUA_LAGO,
+  ],
+  apariciones: [{ id: 'orilla', posicion: [0, 0, -8], rumboGrados: 0 }],
+  franjasAltitud: FRANJAS_ESTANDAR,
+  limites: { radioM: 120, alturaMinM: -20 },
+};
+
+/** Mar: agua de mar (1 025 kg/m³) con oleaje, de 12 m de hondo y 400 × 400 m, con la superficie en calma 0,3 m bajo la playa. */
+export const AGUA_MAR: ElementoMundo = {
+  id: 'agua-mar',
+  tipo: 'agua',
+  posicion: [0, -6, 200],
+  medidas: [400, 12, 400],
+  rotacion: [0, 0, 0],
+  friccion: 0,
+  agua: { nivelM: -0.3, densidadKgM3: 1025, conOleaje: true },
+};
+
+/**
+ * Terreno «Mar» (D-119, `?escenario=mar` cuando el cierre lo enganche): playa de 200 × 60 m, rampa de 10° para botar que entra 3 m en el agua, fondo a 12 m y
+ * el agua con oleaje (`OLEAJE_MAR_POR_DEFECTO` al elegirlo, D-120).
+ */
+export const MAR: EscenarioMundo = {
+  id: 'mar',
+  nombre: 'Mar',
+  geometria: [
+    { id: 'playa', tipo: 'suelo', posicion: [0, -0.5, -30], medidas: [400, 1, 60], rotacion: [0, 0, 0], friccion: 1 },
+    rampaBotar('rampa-botar', 0, 3, 10),
+    { id: 'fondo', tipo: 'suelo', posicion: [0, -12.5, 200], medidas: [400, 1, 400], rotacion: [0, 0, 0], friccion: 1 },
+    AGUA_MAR,
+  ],
+  apariciones: [{ id: 'playa', posicion: [0, 0, -8], rumboGrados: 0 }],
+  franjasAltitud: FRANJAS_ESTANDAR,
+  limites: { radioM: 400, alturaMinM: -30 },
+};
+
+/**
+ * El oleaje con que abre el «Mar» (D-119: moderado): olas de 0,8 m de alto y 25 m de largo, de frente a la playa. Bien formado (`oleajeBienFormado`: 0,8 ≤ 25 / 7).
+ * El «Lago» abre en calma (`OLEAJE_CALMA`). El jugador lo cambia en la hoja Clima (D-120, BL-P11).
+ */
+export const OLEAJE_MAR_POR_DEFECTO: Oleaje = { alturaM: 0.8, longitudM: 25, direccionGrados: 0 };
+
+/**
+ * Los terrenos con agua (F13, D-119): aparte; `escenarioPorId` los da solo con `?f13` (BL-T13-CIERRE-A), que es cuando la física no le pone choque al agua.
+ */
+export const ESCENARIOS_DE_AGUA: readonly EscenarioMundo[] = [LAGO, MAR];
+
+/**
+ * BL-VR-16 (pedido de BL-T13-CIERRE-B): terreno «Pared» para probar choques sin ganchos de depuración: suelo plano y, 60 m adelante, una pared fija de
+ * 20 m de ancho, 3 m de alto y 1 m de grueso (fija; sin rebote). El carro de ejemplo, a fondo, llega a ≈ 15 m/s y, con `?f13`, el golpe suelta
+ * piezas («Se soltó»). Se elige con `?escenario=pared`.
+ */
+export const PARED: EscenarioMundo = {
+  id: 'pared',
+  nombre: 'Pared',
+  geometria: [
+    { id: 'suelo', tipo: 'suelo', posicion: [0, -0.5, 0], medidas: [200, 1, 200], rotacion: [0, 0, 0], friccion: 1 },
+    { id: 'pared', tipo: 'plataforma', posicion: [0, 1.5, 60.5], medidas: [20, 3, 1], rotacion: [0, 0, 0], friccion: 1 },
+  ],
+  apariciones: [{ id: 'inicio', posicion: [0, 0, 0], rumboGrados: 0 }],
+  franjasAltitud: FRANJAS_ESTANDAR,
+  limites: { radioM: 95, alturaMinM: -20 },
+};
+
+/** Los terrenos para probar choques (BL-VR-16): aparte, como los de vuelo y carga, para no cambiar la lista del carro. */
+export const ESCENARIOS_DE_CHOQUE: readonly EscenarioMundo[] = [PARED];
+
 /** Los escenarios de tierra para probar un carro. El primero es el de F0. */
 export const ESCENARIOS: readonly EscenarioMundo[] = [SUELO_CON_RAMPA, LOMAS_Y_TRAMO];
 
@@ -186,12 +290,27 @@ export const ESCENARIOS_DE_VUELO: readonly EscenarioMundo[] = [PLATAFORMA_LANZAM
 /** Los escenarios de carga (F3): también con `?escenario=<id>`; aparte para no cambiar la lista del carro. */
 export const ESCENARIOS_DE_CARGA: readonly EscenarioMundo[] = [CARGA];
 
+/**
+ * F13 (`Clima.md`, pestaña Terreno): los terrenos que se eligen en la hoja «Clima y terreno», en su orden: los de tierra, el de vuelo, el de carga, Lago y Mar.
+ * Son los 7 de la lámina: los 5 de antes (con el banco) y los 2 con agua.
+ */
+export function terrenosDeClima(): readonly EscenarioMundo[] {
+  return [...ESCENARIOS, ...ESCENARIOS_DE_VUELO, ...ESCENARIOS_DE_CARGA, ...ESCENARIOS_DE_BANCO, ...ESCENARIOS_DE_AGUA];
+}
+
 /** Los escenarios del banco (F4): también con `?escenario=<id>`. */
 export const ESCENARIOS_DE_BANCO: readonly EscenarioMundo[] = [BANCO];
 
-/** El escenario con ese id (de tierra, de vuelo, de carga o de banco), o el primero de tierra si no existe. */
-export function escenarioPorId(id: string | null | undefined): EscenarioMundo {
-  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS_DE_CARGA.find((e) => e.id === id) ?? ESCENARIOS_DE_BANCO.find((e) => e.id === id) ?? ESCENARIOS[0]!;
+/**
+ * El escenario con ese id (de tierra, de vuelo, de carga o de banco), o el primero de tierra si no existe. F13 (BL-T13-CIERRE-A): con `opciones.f13`, también
+ * los terrenos con agua (`ESCENARIOS_DE_AGUA`, D-119): la física ya no le pone choque al agua con la bandera. Sin ella, `lago` y `mar` dan el de F0, como antes.
+ */
+export function escenarioPorId(id: string | null | undefined, opciones: { f13?: boolean } = {}): EscenarioMundo {
+  if (opciones.f13) {
+    const agua = ESCENARIOS_DE_AGUA.find((e) => e.id === id);
+    if (agua) return agua;
+  }
+  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS_DE_CARGA.find((e) => e.id === id) ?? ESCENARIOS_DE_BANCO.find((e) => e.id === id) ?? ESCENARIOS_DE_CHOQUE.find((e) => e.id === id) ?? ESCENARIOS[0]!;
 }
 
 const suave = (t: number) => t * t * (3 - 2 * t);

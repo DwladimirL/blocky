@@ -1,0 +1,82 @@
+/* Nodo `interfaz-informacion` (F13, `Dano.md` DA1/DA2/DA6): la placa del daño bajo la barra (como la placa del modo) y su hoja numerada.
+   Todo sale de los tokens de src/estilo/tokens.css. La fila de lo que se soltó lleva borde y número `worse`; nunca solo el color: dice «se soltó» o «abollado». */
+.bl-placa-dano {
+  position: fixed;
+  top: calc(var(--d-barra-alto, 52px) + var(--space-2) + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-sheet);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: calc(100% - 2 * var(--space-3));
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  border: 2px solid var(--diag-pasado);
+  font-weight: 600;
+}
+.bl-placa-dano__texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-placa-dano button { min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-hoja-dano {
+  position: fixed;
+  right: max(var(--space-3), var(--sa-r, 0px));
+  top: calc(var(--d-barra-alto, 52px) + var(--touch-min) + var(--space-4) + env(safe-area-inset-top, 0px));
+  width: min(360px, calc(100% - 2 * var(--space-3)));
+  max-height: calc(100% - var(--d-barra-alto, 52px) - var(--touch-min) - 3 * var(--space-4));
+  overflow-y: auto;
+  z-index: var(--z-sheet);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-panel);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.bl-hoja-dano[hidden] { display: none !important; }
+.bl-hoja-dano__cabeza { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: var(--space-2); }
+.bl-hoja-dano__titulo { margin: 0; font-size: 1.05em; }
+.bl-hoja-dano__sub { grid-column: 1; margin: 0; color: var(--ink-muted); }
+.bl-hoja-dano__cerrar { grid-column: 2; grid-row: 1 / span 2; min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-hoja-dano__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.bl-dano-fila {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  min-height: var(--touch-min);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
+}
+.bl-dano-fila[data-tipo='rota'] { border-color: var(--worse); background: var(--worse-tint); }
+.bl-dano-fila:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bl-dano-n {
+  flex: none;
+  min-width: 1.6em;
+  height: 1.6em;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  font-weight: 700;
+}
+.bl-dano-fila[data-tipo='rota'] .bl-dano-n { background: var(--worse); color: var(--surface-raised); }
+.bl-dano-fila__cuerpo { display: flex; flex-direction: column; gap: 2px; }
+.bl-dano-fila__cifra { font-variant-numeric: tabular-nums; }
+.bl-dano-fila__que { color: var(--ink-muted); font-size: 0.85em; }
+.bl-hoja-dano__pie { margin: 0; color: var(--ink-muted); }
+.bl-hoja-dano__teclas { margin: 0; padding: var(--space-1) var(--space-2); background: var(--surface-sunken); color: var(--ink-muted); border-radius: var(--radius-s); font-size: 0.85em; }
+/* BL-T13-REPARAR (DA3–DA5): «Reparar todo» en `accent`, «Reparar» por fila, placa «Reparado» con «Deshacer». */
+.bl-placa-dano [hidden] { display: none !important; }
+.bl-placa-dano[data-estado='reparado'] { border-color: var(--line-strong); }
+.bl-placa-dano__todo, .bl-hoja-dano__todo { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.bl-hoja-dano__todo { align-self: flex-start; min-height: var(--touch-min); }
+.bl-dano-fila__cuerpo { flex: 1; }
+.bl-dano-fila__reparar { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-dano-fila[data-reparada] { opacity: 0.6; border-color: var(--line); background: var(--surface-sunken); }

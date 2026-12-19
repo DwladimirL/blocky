@@ -143,7 +143,9 @@ function reflejarSobre(p: PiezaColocada, q: PiezaColocada): void {
   if (pose.espejada) q.espejada = true;
   else delete q.espejada;
   q.enGrilla = p.enGrilla;
-  for (const k of ['parametros', 'esculpido', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const) {
+  // BL-T11-NUCLEO2: también la malla (F11). Se copia tal cual, como el esculpido: la marca `espejada` (alternada por `poseEspejada`) refleja la X local,
+  // así la gemela queda reflejada en X = 0 con su forma moldeada y los mismos ids (lo que supone el espejo de las operaciones, `operarConEspejo`).
+  for (const k of ['parametros', 'esculpido', 'malla', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const) {
     if (p[k] === undefined) delete q[k];
     else (q as unknown as Record<string, unknown>)[k] = structuredClone(p[k]);
   }
@@ -284,6 +286,15 @@ export function duplicarVolteado(grafo: GrafoVehiculo, def: BuscarDef, uids: rea
 }
 
 /**
+ * BL-T11-DEUDA (`Simetria.md` SM6): la comprobación previa de «Duplicar volteado», para apagar el botón antes de tocarlo. Es la misma de `duplicarVolteado`
+ * (no se repite: se le pregunta a ella sin aplicar nada): null si se puede, o el motivo (cruza X = 0, ya tiene gemela, la copia chocaría con…).
+ */
+export function motivoSinVolteado(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[]): string | null {
+  const r = duplicarVolteado(grafo, def, uids);
+  return r.ok ? null : (r.motivo ?? 'Volteado no se puede aquí.');
+}
+
+/**
  * Crea en `g` (copia de `base`) la gemela reflejada de cada pieza de `uids` (que no la tienen y no cruzan el plano), con sus uniones, cables, controles y
  * soldaduras. `gOrigen` es el grafo del que se leen las uniones (el mismo `base`, o el de después de colocar).
  */
@@ -340,7 +351,7 @@ function reflejarConjunto(base: GrafoVehiculo, gOrigen: GrafoVehiculo, def: Busc
 // — Espejo en vivo —
 
 /** Los campos que, si cambian, se repiten en la gemela. */
-const CAMPOS_ESPEJO = ['posicion', 'rotacion', 'enGrilla', 'parametros', 'esculpido', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const;
+const CAMPOS_ESPEJO = ['posicion', 'rotacion', 'enGrilla', 'parametros', 'esculpido', 'malla', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const;
 
 function cambio(a: PiezaColocada, b: PiezaColocada): boolean {
   return CAMPOS_ESPEJO.some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));

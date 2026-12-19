@@ -69,3 +69,21 @@
 
 /* «Mover»: los cinco pasos (0,01 m … 0,50 m) y los cinco giros en una sola fila, el número junto a su unidad (BL-VR-5): repartidos a partes iguales y con poco relleno, caben en el panel de 304 px (A y M) y en la hoja de 366 px (CV). */
 .bl-grupo .bl-forma__ejes > .bl-boton { flex: 1 1 0; min-width: var(--bl-toque-min); padding: 0 var(--space-1); white-space: nowrap; }
+
+/* F12 (BL-T12-ARREGLOS 1, `Materiales.md`): fricción y rebote en Forma y la hoja «Material · Bloque». Solo con `?f12`. */
+.bl-forma__material { min-height: var(--touch-min); min-width: 8rem; justify-content: space-between; }
+.bl-forma__contacto { margin-top: var(--space-1); }
+.bl-cifra--contacto { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-s); padding: var(--space-1) var(--space-2); }
+.bl-cifra--contacto .bl-forma__valor { font-family: var(--font-data); font-weight: 700; }
+.bl-cifra--sin .bl-forma__valor, .bl-cifra--sin .bl-cifra__motivo { color: var(--ink-muted); }
+.bl-cifra--sin .bl-cifra__motivo { display: block; font-size: 12px; }
+.bl-forma__aviso-material { background: var(--warn-tint); border-left: 3px solid var(--warn); padding: var(--space-1) var(--space-2); margin: var(--space-1) 0; font-size: 13px; }
+.bl-forma__toca { font-size: 13px; margin: var(--space-1) 0; }
+.bl-material__previa { display: flex; gap: var(--space-2); align-items: baseline; }
+.bl-material__previa > span:first-child { min-width: 5rem; }
+.bl-material__lista { list-style: none; margin: var(--space-1) 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.bl-material__lista:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.bl-material { min-height: 48px; display: flex; flex-direction: column; justify-content: center; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-s); cursor: pointer; }
+.bl-material__nombre { font-weight: 700; }
+.bl-material__datos { font-family: var(--font-data); font-size: 12px; }
+.bl-material--elegido { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }

@@ -6,6 +6,7 @@
 import './capas.css';
 import { Color, Matrix4, Vector3 } from 'three';
 import { META_FPS } from '../rendimiento/medidor';
+import { EVENTO_VISTA_CAMBIO, movimientoReducido, type DetalleVista } from './vista';
 import type { AccionesEntrada, BotonEntrada, FuenteEntrada } from '../contratos/entrada';
 import type { EstadoFisico, Telemetria } from '../contratos/fisica';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
@@ -33,6 +34,7 @@ import { DibujoCapas } from '../render/capas-dibujo';
 import { lineasSegunFluidez, RAMPA_ESFUERZO, tramoEsfuerzo } from '../render/capas-tramos';
 import type { Escena } from '../render/escena';
 import { escapar } from './cifras';
+import { engancharAyuda, textoAyuda } from './barra-contextual';
 import { claseTamano, EVENTO_CLASE_TAMANO, type ClaseTamano } from './clase-tamano';
 import { avisoEsfuerzoTaller } from '../vistas/esfuerzo';
 import { PROVEEDOR_SIN_CALCULO, type CapaAireConExtras, type EsfuerzoConExtras, type ProveedorCapas } from './capas-ejemplos';
@@ -107,7 +109,26 @@ export const CADA_MS_FLUIDEZ_BAJA = 500;
 /** Cada cuánto se rearma el dibujo del aire en la prueba (las líneas son lo más caro de rearmar). */
 export const CADA_MS_AIRE = 250;
 
+/** BL-MJ-10: lo que dice la ayuda del botón «Capas» (mantener el dedo o Tab), con sus teclas. */
+export const AYUDA_BOTON_CAPAS = textoAyuda('Capas de análisis', 'G, H, J');
 const ICONO_CAPAS = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 21 8 12 13 3 8Z"/><path d="M3 12 12 17 21 12"/><path d="M3 16 12 21 21 16"/></g></svg>`;
+/** BL-MJ-10: qué lleva por dentro el botón «Capas»: el ícono, su nombre (a la vista solo en la clase amplia) y la insignia. */
+export const HTML_BOTON_CAPAS = `${ICONO_CAPAS}<span class="bl-capas__nombre-boton" aria-hidden="true">Capas</span><span class="bl-capas__insignia" hidden></span>`;
+
+/** BL-MJ-10: el ⓘ de la leyenda («Cómo se calcula»), con su ayuda. Puro. */
+export function htmlBotonInfoLeyenda(abierta: boolean): string {
+  return `<button type="button" class="bl-leyenda__info" data-info aria-expanded="${abierta}" aria-label="Cómo se calcula" title="Cómo se calcula" data-ayuda="${abierta ? 'Esconder cómo se calcula' : 'Cómo se calcula'}">ⓘ</button>`;
+}
+
+/** BL-MJ-10: el ✕ del detalle de una pieza, con su ayuda (Esc también lo cierra). */
+export const HTML_CERRAR_DETALLE_CAPA = `<button type="button" class="bl-boton bl-capa-detalle__cerrar" data-cerrar aria-label="Cerrar el detalle" title="Cerrar el detalle (Esc)" data-ayuda="${textoAyuda('Cerrar el detalle', 'Esc')}">✕</button>`;
+
+/** BL-MJ-10: los botones − y + del túnel de viento, con su nombre y su tecla. Puro. */
+export function htmlBotonViento(sube: boolean, apagado: boolean): string {
+  return sube
+    ? `<button type="button" class="bl-boton bl-tunel__mas" data-boton="vientoSubir" aria-label="Más viento" title="Más viento (+)" data-ayuda="${textoAyuda('Más viento', '+')}"${apagado ? ' disabled' : ''}>+</button>`
+    : `<button type="button" class="bl-boton bl-tunel__menos" data-boton="vientoBajar" aria-label="Menos viento" title="Menos viento (−)" data-ayuda="${textoAyuda('Menos viento', '−')}"${apagado ? ' disabled' : ''}>−</button>`;
+}
 
 export class CapasUI {
   readonly dibujo: DibujoCapas;
@@ -133,7 +154,8 @@ export class CapasUI {
   private readonly etiquetas: HTMLElement;
   private readonly hojaDetalle: HTMLElement;
   private readonly fila: HTMLElement;
-  private readonly movimientoReducido: boolean;
+  /** BL-VR-13: «Menos movimiento» de la hoja Vista (`ui/vista.ts`), o el del sistema si no se eligió; se sigue con `bl:vista-cambio`. */
+  private movimientoReducido: boolean;
   private colorToken = new Map<string, Color>();
   private readonly matriz = new Matrix4();
 
@@ -143,7 +165,11 @@ export class CapasUI {
     private readonly op: OpcionesCapasUI,
   ) {
     this.dibujo = new DibujoCapas(escena);
-    this.movimientoReducido = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.movimientoReducido = movimientoReducido();
+    if (typeof document !== 'undefined')
+      document.addEventListener(EVENTO_VISTA_CAMBIO, (e) => {
+        this.movimientoReducido = (e as CustomEvent<DetalleVista>).detail?.movimientoReducido ?? movimientoReducido();
+      });
     this.boton = document.createElement('button');
     this.boton.type = 'button';
     this.boton.className = 'bl-boton bl-capas';
@@ -152,7 +178,8 @@ export class CapasUI {
     this.boton.setAttribute('aria-expanded', 'false');
     this.boton.setAttribute('aria-label', 'Capas de análisis');
     this.boton.title = 'Capas de análisis: esfuerzo (G), aire (H) y flujo (J)';
-    this.boton.innerHTML = `${ICONO_CAPAS}<span class="bl-capas__insignia" hidden></span>`;
+    this.boton.dataset.ayuda = AYUDA_BOTON_CAPAS;
+    this.boton.innerHTML = HTML_BOTON_CAPAS;
 
     this.menu = document.createElement('div');
     this.menu.className = 'bl-capas__menu';
@@ -218,6 +245,8 @@ export class CapasUI {
     });
     // Que tocar la interfaz de las capas no gire la cámara ni coloque piezas debajo.
     for (const el of [this.boton, this.menu, this.leyenda, this.hojaDetalle, this.etiquetas]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    // BL-MJ-10: cada botón dice qué hace y su tecla al mantener el dedo o al llegar con Tab (el ratón usa el `title`).
+    for (const el of [this.boton, this.menu, this.leyenda, this.hojaDetalle]) engancharAyuda(el);
     // El menú se cierra al tocar fuera o con Esc (es lo único que puede tapar la creación, y solo mientras está abierto).
     document.addEventListener(
       'pointerdown',
@@ -480,7 +509,7 @@ export class CapasUI {
             .map((c) => `<button type="button" role="tab" class="bl-leyenda__pestana" data-pestana="${c}" aria-selected="${c === capa}">${NOMBRE_CAPA[c].nombre}</button>`)
             .join('')}</div>`
         : `<h3 class="bl-leyenda__titulo">${NOMBRE_CAPA[capa].nombre}${corto ? '' : ` <span class="bl-leyenda__sub">${NOMBRE_CAPA[capa].subtitulo}</span>`}</h3>`;
-    const info = `<button type="button" class="bl-leyenda__info" data-info aria-expanded="${this.infoAbierta}" aria-label="Cómo se calcula" title="Cómo se calcula">ⓘ</button>`;
+    const info = htmlBotonInfoLeyenda(this.infoAbierta);
     const aprox = `<p class="bl-leyenda__aprox">${corto ? AVISO_CORTO : `≈ ${escapar(AVISO_APROXIMACION[capa])}`}</p>`;
     if (fila) {
       // CV en la prueba: una fila de 44 px con nombre, «≈ aproximación», la forma corta y ⓘ.
@@ -549,9 +578,9 @@ export class CapasUI {
     const mueve = claseTamano() === 'CV' && !this.infoAbierta ? '' : `<small class="lc-mueve">${escapar(QUE_LA_MUEVE.tunel)}</small>`;
     return `<div class="bl-tunel" data-kmh="${kmh}" data-prueba="tunel">
       <span class="bl-tunel__rotulo">Túnel</span>
-      <button type="button" class="bl-boton bl-tunel__menos" data-boton="vientoBajar" aria-label="Menos viento" title="Menos viento (−)"${kmh <= min ? ' disabled' : ''}>−</button>
+      ${htmlBotonViento(false, kmh <= min)}
       <span class="bl-tunel__riel" role="meter" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${kmh}" aria-label="Velocidad del túnel"><span style="width:${lleno}%"></span></span>
-      <button type="button" class="bl-boton bl-tunel__mas" data-boton="vientoSubir" aria-label="Más viento" title="Más viento (+)"${kmh >= max ? ' disabled' : ''}>+</button>
+      ${htmlBotonViento(true, kmh >= max)}
       <span class="bl-tunel__cifra" data-prueba="tunel-kmh">${cifra}</span>
     </div>${mueve}`;
   }
@@ -684,7 +713,7 @@ export class CapasUI {
   private pintarDetalle(): void {
     const d = this.detalle;
     if (!d) return;
-    const cerrar = `<button type="button" class="bl-boton bl-capa-detalle__cerrar" data-cerrar aria-label="Cerrar el detalle">✕</button>`;
+    const cerrar = HTML_CERRAR_DETALLE_CAPA;
     const fila = (n: string, v: string, mueve?: string) => `<div class="bl-cifra"><span class="bl-cifra__nombre">${escapar(n)}</span> <span class="bl-cifra__valor">${v}</span>${mueve ? `<small class="bl-cifra__mueve">${escapar(mueve)}</small>` : ''}</div>`;
     let titulo = '';
     let cuerpo = '';

@@ -1,0 +1,305 @@
+// Arranque · manejo-vehiculo: entrar a la prueba («Probar ▶») y volver al taller. Probar no cambia el grafo (D-11): la física trabaja sobre una copia.
+import type { PerfilEntrada } from '../contratos/entrada';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { diagnosticarTaller, reiniciarDiagnosticoDePrueba } from '../diagnostico/diagnostico';
+import { esUnionDeMecanismo, rotulasEntreRuedas } from '../fisica/simulacion';
+import { puedeManejarse, tipoVehiculoDe, usaJoystick } from '../manejo/ordenes';
+import { SesionPrueba } from '../manejo/prueba';
+import { DibujoEnganches } from '../render/enganche';
+import { avisoCintaQuieta } from '../render/objetos-mundo';
+import { mecanismosEnVivo } from '../rendimiento/ajustes';
+import { calcularHojaCarro } from '../stats/carro';
+import { masaGrafoKg, textoPlacaTren } from '../ui/convoy';
+import { crearSeguidorAvisos, crearSeguidorVuelo } from '../ui/hud-vuelo';
+import type { Contexto } from './contexto';
+import type { EscenarioMundo } from '../contratos/mundo';
+import type { SesionClima } from '../contratos/clima';
+import { escenarioPorId, OLEAJE_MAR_POR_DEFECTO, terrenosDeClima } from '../mundo/escenarios';
+import { cifrasEnElAgua } from '../stats/agua';
+import { ClimaUI, PlacaAgua, type TerrenoClima } from '../ui/clima';
+import { PARED } from '../mundo/escenarios';
+import { QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE, textoPlacaAgua, textoPlacaHelicePrueba, type LecturaAgua } from '../manejo/prueba';
+import type { AvisoBandaF13 } from '../ui/modo-escenario';
+
+/** BL-T13-ARREGLOS (BL-F13-VIVO 7): la placa del agua de la prueba (la monta `registrarClima`, solo con `?f13`). */
+let placaAguaActual: PlacaAgua | null = null;
+
+/** BL-T13-ARREGLOS (BL-F13-VIVO 4): quita los avisos pasajeros que quedan a la vista (`.bl-avisos`, los de 3,5 s). */
+export function quitarAvisosPasajeros(raiz: ParentNode): void {
+  raiz.querySelector('.bl-avisos')?.replaceChildren();
+}
+
+/**
+ * BL-T13-ARREGLOS (resto de BL-VR-16): los terrenos de la hoja «Clima y terreno»: los de `terrenosDeClima()` con la Pared (D-116, el muro de los choques)
+ * tras los secos y antes del Lago y el Mar. Pura.
+ */
+export function terrenosDeLaHoja(lista: readonly EscenarioMundo[]): EscenarioMundo[] {
+  if (lista.some((e) => e.id === PARED.id)) return [...lista];
+  const i = lista.findIndex((e) => e.geometria.some((g) => g.tipo === 'agua'));
+  const r = [...lista];
+  r.splice(i < 0 ? r.length : i, 0, PARED);
+  return r;
+}
+
+export function registrarPrueba(ctx: Contexto): void {
+  const { lienzo, escena, entrada, tactil, modelo, def, ui, taller, camaraUI, panelBanco, editorVia, modoViaUI, pantallaConvoy, esTactil } = ctx;
+  /**
+   * D-78: cuántos mecanismos quedan rígidos en esta prueba porque «Mecanismos en vivo» está apagado. La prueba dice si quedó alguno
+   * (`SesionPrueba.mecanismosQuedanRigidos`, BL-T8-VIA); la cuenta descuenta las rótulas entre partes con ruedas propias (los vagones), que se simulan siempre.
+   */
+  function mecanismosRigidos(sesion: SesionPrueba, g: GrafoVehiculo): number {
+    if (!sesion.mecanismosQuedanRigidos) return 0;
+    const vivas = rotulasEntreRuedas(g, def);
+    return Math.max(1, g.uniones.filter((u) => esUnionDeMecanismo(u, g, def) && !vivas.has(u.uid)).length);
+  }
+
+  const perfil = (modo: PerfilEntrada['modo'], vehiculo: PerfilEntrada['vehiculo'] = 'tierra'): PerfilEntrada => ({ modo, vehiculo });
+
+  function entrarPrueba(): void {
+    const g = modelo.grafo;
+    // F8 (`ModoVia.md`, V1): «Probar ▶» con un tren y sin vía abre el modo «Vía» vacío.
+    if (editorVia.via.tramos.length === 0 && g.piezas.some((p) => p.tipo === 'rueda-tren' || def(p.tipo)?.categoria === 'rueda-tren')) {
+      ctx.entrarVia();
+      ui.aviso('Tu tren necesita vía: arma una con Recto, Curva o Pendiente y toca «Probar en la vía».');
+      return;
+    }
+    let escenario = ctx.escenarioDePrueba();
+    // F12 (BL-T12-CIERRE, D-110): con `?f12`, el escenario armado abierto (sueltos, cintas, empujadores) se suma a la geometría de esta prueba como copia (D-11).
+    const modoEsc = ctx.f12 ? ctx.modoEscenario : null;
+    if (modoEsc) {
+      const armados = modoEsc.elementosParaPrueba();
+      if (armados.length > 0) escenario = { ...escenario, geometria: [...escenario.geometria, ...armados] };
+    }
+    const ok = puedeManejarse(g, def, escenario);
+    if (!ok.ok) {
+      ui.aviso(ok.motivo, 'mal');
+      return;
+    }
+    // BL-T9-CIERRE (BL-F9-VIVO 1): la hoja de herramienta abierta (Modelar, Conectar, Ajustar) y lo elegido no pasan a la prueba: la hoja tapaba el
+    // freno y el joystick. Se cierra la hoja y se suelta la selección, como al entrar al modo Vía.
+    taller.soltarTodo();
+    taller.activar(false);
+    // Con un propulsor el perfil es de cohete: aparece el segundo joystick (cabeceo y guiñada) y las teclas de vuelo (D-27).
+    entrada.cambiarPerfil(perfil('manejo', tipoVehiculoDe(g, def)));
+    // BL-MEC: «Mecanismos en vivo» (ajuste de rendimiento) mueve los mecanismos armados también fuera del banco.
+    // F8 (cierre de la tanda 3): la vía del modo «Vía» va a la prueba por `opciones.via`; la prueba la copia (D-11) y pone el tren sobre ella.
+    // F8 (cierre de la tanda 4): con vagones elegidos en «Poner en la vía», el escenario lleva el convoy y la prueba lee sus planos (copias, D-11).
+    const convoy = ctx.convoyDePrueba(escenario, g);
+    if (pantallaConvoy.elegidasAhora.length > 0 && escenario.via && !convoy) ui.aviso('Los vagones elegidos no caben en esta vía: pruebas tu creación sola.', 'mal');
+    if (convoy) escenario = { ...escenario, convoy };
+    // F12: `f12` llega a `SimulacionVehiculo` por las opciones de la prueba (`SesionPrueba` las pasa enteras a la física).
+    const opcionesPrueba = {
+      mecanismosEnVivo: mecanismosEnVivo(),
+      ...(escenario.via ? { via: escenario.via } : {}),
+      planos: (id: string) => ctx.planosConvoy.get(id)?.vehiculo.grafo ?? null,
+      f12: ctx.f12,
+      // F13 (BL-T13-CIERRE-A): agua, clima y hélice con `?f13`, con el clima y el oleaje de la sesión (D-120).
+      // BL-T13-ARREGLOS (BL-F13-VIVO 2 y 7): los avisos A8, A9 y A11 van a la banda bajo el HUD; la placa del agua lee la prueba cada 100 ms.
+      ...(ctx.f13
+        ? {
+            f13: true,
+            clima: ctx.sesionClima,
+            avisarBanda: (a: AvisoBandaF13) => ctx.bandaAvisos?.avisar(a),
+            retirarBanda: (clave: string) => ctx.bandaAvisos?.quitar(clave),
+            alLeerAgua: (l: LecturaAgua | null) => placaAguaActual?.mostrar(l ? textoPlacaAgua(l) : null, l ? textoPlacaHelicePrueba(l) : null),
+          }
+        : {}),
+    };
+    const prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), opcionesPrueba);
+    if (modoEsc) {
+      // Los objetos se dibujan desde su lugar de salida; el bucle los mueve con la física cada cuadro.
+      modoEsc.dibujo.mostrar(true);
+      modoEsc.dibujo.dibujar(modoEsc.editor.elementos, null);
+    }
+    ctx.bandaAvisos?.vaciar();
+    // D-108: sin `?f12` una Cinta del vehículo pesa y choca, pero no mueve nada: se dice en la banda (A6).
+    if (!ctx.f12 && g.piezas.some((p) => !!def(p.tipo)?.cinta)) ctx.bandaAvisos?.avisar(avisoCintaQuieta());
+    // BL-T13-ARREGLOS (A12): con `?f13`, una hélice que ningún motor mueve se dice al empezar.
+    for (const a of prueba.avisosAlEmpezar()) ctx.bandaAvisos?.avisar(a);
+    ctx.prueba = prueba;
+    if (convoy && prueba.convoy) {
+      pantallaConvoy.empezarPrueba(convoy, prueba.convoy);
+      ctx.dibujoEnganches = new DibujoEnganches(escena.scene);
+    } else {
+      if (prueba.erroresConvoy.length > 0) ui.aviso(`El tren no se armó (${prueba.erroresConvoy[0]}): pruebas tu creación sola.`, 'mal');
+      // BL-T8-CIERRE (BL-F8-VIVO 3): en la vía, la placa sale también con la creación sola (y sus cuerpos, si lleva rótulas: `TrenEnVia.md` T4).
+      if (escenario.via) pantallaConvoy.mostrarPlaca(textoPlacaTren([{ masaKg: masaGrafoKg(g, def) }], ctx.cuerposDeTren(prueba, g)));
+    }
+    ctx.pruebaGrafo = g;
+    ctx.pruebaHoja = calcularHojaCarro(g, def);
+    reiniciarDiagnosticoDePrueba(g);
+    ctx.mostrarDiag(null);
+    // El monitor de la lógica (D-38) empieza en «—»; cada 100 ms recibe el `EstadoLogica` del intérprete.
+    ui.mostrarEstadoLogica(null);
+    ctx.vuelo = crearSeguidorVuelo(g, def);
+    // Un vehículo sin propulsor ni motor de cilindros (un carro eléctrico) no tiene HUD de vuelo, pero sí los avisos de la física (D-31, D-32).
+    ctx.vuelo ??= crearSeguidorAvisos(g, def);
+    ctx.bucle.reiniciarAcumulador();
+    ui.fijarModo('manejo');
+    modoViaUI.fijarModoJuego('manejo');
+    modoViaUI.mostrarAvisoRigidos(mecanismosRigidos(prueba, g));
+    camaraUI.mostrar(false);
+    ctx.capas?.fijarModo('manejo');
+    // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
+    // F6 (`BancoMotor.md`, Controles): un motor anclado solo tampoco tiene joystick ni freno: el gas va en la barra «Acelerador» y el freno es el del dinamómetro.
+    const soloMotor = !!prueba.banco && !g.piezas.some((p) => ['rueda', 'rueda-tren', 'propulsor'].includes(def(p.tipo)?.categoria ?? ''));
+    tactil.mostrar(esTactil(), { sinMarcha: !!escenario.banco && (!usaJoystick(g, def) || soloMotor) });
+    ctx.pintarSeleccion();
+    lienzo.focus();
+  }
+
+  function volverAlTaller(): void {
+    const prueba = ctx.prueba;
+    if (!prueba) return;
+    prueba.salir();
+    pantallaConvoy.salirPrueba();
+    ctx.toquePrueba?.salir();
+    // F12: la banda se vacía y los objetos vuelven a dibujarse en su lugar de salida (la prueba los movía; el escenario no cambió, D-11).
+    ctx.bandaAvisos?.vaciar();
+    // BL-T13-ARREGLOS (BL-F13-VIVO 4): con `?f13`, los avisos pasajeros de la prueba se van al volver: no tapan la placa «Daño de la prueba».
+    if (ctx.f13) {
+      quitarAvisosPasajeros(ctx.raiz);
+      placaAguaActual?.mostrar(null, null);
+    }
+    const modoEsc = ctx.modoEscenario;
+    if (modoEsc) {
+      modoEsc.dibujo.quitarTodo();
+      modoEsc.dibujo.dibujar(modoEsc.editor.elementos, null);
+    }
+    ctx.dibujoEnganches?.quitar();
+    ctx.dibujoEnganches = null;
+    panelBanco.actualizar(null);
+    entrada.fijarEje('aceleradorBanco', 0, 'ninguna');
+    if (ctx.pruebaGrafo) reiniciarDiagnosticoDePrueba(ctx.pruebaGrafo);
+    ctx.prueba = null;
+    ctx.pruebaGrafo = null;
+    ctx.pruebaHoja = null;
+    ctx.vuelo = null;
+    ui.mostrarEstadoLogica(null);
+    entrada.cambiarPerfil(perfil('taller'));
+    tactil.mostrar(false);
+    escena.fijarCielo(ctx.escenario.franjasAltitud[0]!.colorCielo);
+    ui.fijarModo('taller');
+    modoViaUI.fijarModoJuego('taller');
+    camaraUI.mostrar(true);
+    ctx.capas?.fijarModo('taller');
+    taller.activar(true);
+    taller.refrescar();
+    ctx.mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def)));
+    ctx.pintarSeleccion();
+  }
+  ctx.entrarPrueba = entrarPrueba;
+  ctx.volverAlTaller = volverAlTaller;
+  // BL-MJ-5 (H5): P prueba desde el taller, como «Probar ▶» (la tecla solo está en la tabla del taller; en la prueba, P sigue pausando el banco).
+  // Esc ya volvía: `subirNivel` en la prueba llama a `volverAlTaller` (bucle-juego.ts).
+  entrada.oirBoton('probar', () => {
+    if (!ctx.prueba) ctx.entrarPrueba();
+  });
+  // F13 (BL-T13-CIERRE-A): el clima, el oleaje y el terreno de la prueba (solo con `?f13`). Va aquí, tras la prueba, porque envuelve `entrarPrueba` y
+  // `volverAlTaller` (y `main.ts` no es de este encargo).
+  registrarClima(ctx);
+}
+
+/** El terreno como sale en la lista de la hoja: con agua calma (Lago) u oleaje (Mar), o seco. Pura. */
+export function terrenoDeLista(e: EscenarioMundo): TerrenoClima {
+  const agua = e.geometria.find((g) => g.tipo === 'agua')?.agua;
+  return { id: e.id, nombre: e.nombre, agua: agua ? (agua.conOleaje ? 'oleaje' : 'calmo') : null };
+}
+
+/** El oleaje con que abre un terreno (D-119): el Mar, con `OLEAJE_MAR_POR_DEFECTO` si la sesión estaba en calma; los demás, el de la sesión (el Lago es calmo igual). Pura. */
+export function sesionAlElegirTerreno(s: SesionClima, id: string): SesionClima {
+  return id === 'mar' && s.oleaje.alturaM === 0 ? { ...s, oleaje: { ...OLEAJE_MAR_POR_DEFECTO } } : s;
+}
+
+/**
+ * F13 (BL-T13-CIERRE-A): el clima, el oleaje y el terreno de la prueba (`Clima.md`, `Agua.md` W1/W2) y «En el agua ≈» del taller. Todo detrás de `?f13`: sin la
+ * bandera no se registra nada y el juego queda como antes. El clima no se guarda en el plano (D-120): vive en `ctx.sesionClima` mientras la pestaña está abierta.
+ * Vive en este archivo (no en uno propio) porque cada archivo de `src/arranque/` se registra desde `main.ts`, que no es de este encargo.
+ */
+function registrarClima(ctx: Contexto): void {
+  if (!ctx.f13) return;
+  const { raiz, escena, ui, modelo, def } = ctx;
+
+  // El terreno elegido en la hoja (null: el de la dirección o el del desafío). Manda sobre los dos; la vía del modo «Vía», si la hay, se queda.
+  let elegido: EscenarioMundo | null = null;
+  const base = ctx.escenarioDePrueba;
+  ctx.escenarioDePrueba = (): EscenarioMundo => {
+    const e = base();
+    return elegido ? { ...elegido, ...(e.via ? { via: e.via } : {}) } : e;
+  };
+
+  const climaUI = new ClimaUI(raiz, {
+    sesion: () => ctx.sesionClima,
+    terreno: () => elegido?.id ?? ctx.escenario.id,
+    terrenos: terrenosDeLaHoja(terrenosDeClima()).map(terrenoDeLista),
+    alCambiarClima: (s) => ctx.fijarSesionClima(s),
+    alCambiarTerreno: (id) => {
+      const e = escenarioPorId(id, { f13: true });
+      const enPrueba = !!ctx.prueba;
+      // Cambiar de terreno reinicia la prueba en su salida; el clima se queda (`Clima.md`, W2).
+      if (enPrueba) ctx.volverAlTaller();
+      elegido = e;
+      ctx.escenario = e;
+      escena.construirMundo(e);
+      ctx.fijarSesionClima(sesionAlElegirTerreno(ctx.sesionClima, e.id));
+      if (enPrueba) {
+        ctx.entrarPrueba();
+        climaUI.abrir(true);
+      }
+    },
+  });
+
+  ctx.fijarSesionClima = (s: SesionClima) => {
+    ctx.sesionClima = s;
+    escena.fijarClimaEscena(s);
+    ctx.prueba?.fijarClima(s);
+    climaUI.pintar();
+  };
+  // `?escenario=mar` abre el Mar con su oleaje.
+  ctx.fijarSesionClima(sesionAlElegirTerreno(ctx.sesionClima, ctx.escenario.id));
+
+  placaAguaActual = new PlacaAgua(raiz, QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE);
+
+  // El botón sale en el HUD de la prueba (a la izquierda de Capas) y se va con la hoja al volver al taller.
+  const entrar = ctx.entrarPrueba;
+  ctx.entrarPrueba = () => {
+    entrar();
+    climaUI.mostrar(!!ctx.prueba);
+  };
+  const volver = ctx.volverAlTaller;
+  ctx.volverAlTaller = () => {
+    volver();
+    climaUI.mostrar(false);
+  };
+
+  // «En el agua ≈» al pie de las stats del taller, cada vez que se pintan (sin tocar `arranque/taller.ts`).
+  const mostrarHoja = ui.mostrarHoja.bind(ui);
+  ui.mostrarHoja = (hoja, extra) => {
+    mostrarHoja(hoja, extra);
+    ui.mostrarEnElAgua(cifrasEnElAgua(modelo.grafo, def));
+  };
+  ui.mostrarEnElAgua(cifrasEnElAgua(modelo.grafo, def));
+
+  // Para las e2e (`tests/e2e/f13.cjs`): leer el estado sin depender del dibujo.
+  (window as unknown as { __blockyF13?: object }).__blockyF13 = {
+    sesion: () => ctx.sesionClima,
+    terreno: () => elegido?.id ?? ctx.escenario.id,
+    prueba: () => {
+      const p = ctx.prueba;
+      if (!p) return null;
+      return { tiempoS: p.sim.tiempoS, sumergida: p.sim.fraccionSumergida, helices: p.sim.estadosHelices(), velocidadKmh: p.telemetria.velocidadKmh, altitudM: p.telemetria.altitudM };
+    },
+    particulas: () => escena.cantidadParticulas,
+    /** Pone este grafo en el taller (como abrir un plano): las e2e prueban un barco sin un ejemplo propio. */
+    cargar: (g: GrafoVehiculo) => {
+      if (ctx.prueba) ctx.volverAlTaller();
+      modelo.reemplazar(structuredClone(g));
+      ctx.taller.refrescar();
+      escena.centrarOrbita(modelo.grafo, def);
+    },
+    aguas: () => escena.aguas.length,
+    /** BL-T13-ARREGLOS: la placa del agua y de la hélice como se ve (null escondida), y los puntos de estela y burbujas. */
+    placa: () => (placaAguaActual && !placaAguaActual.el.hidden ? placaAguaActual.el.innerText || placaAguaActual.el.textContent : null),
+    efectos: () => escena.cantidadEfectosAgua,
+  };
+}

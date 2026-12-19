@@ -93,6 +93,14 @@ export interface SalidaTren {
 
 const CATEGORIA_CAMINO = new Set(['transmision']);
 
+/**
+ * F13 (BL-T13-CIERRE-A, pedido de BL-T13-HELICE): una hélice recibe par por su bisagra como una rueda (es un extremo del camino del motor). Lo que el agua le pide
+ * (`parPedidoNm` de `helice.ts`) es la carga: `simulacion.ts` lo resta al par del motor en el giro de la hélice, como el suelo frena una rueda.
+ */
+export function esExtremoDelTren(categoria: string | undefined): boolean {
+  return esCategoriaRueda(categoria) || categoria === 'helice';
+}
+
 export function esMotorDeCilindros(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): boolean {
   const p = grafo.piezas.find((x) => x.uid === uid);
   return def(p?.tipo ?? '')?.categoria === 'motor-cilindros';
@@ -150,7 +158,7 @@ export function planTren(grafo: GrafoVehiculo, def: BuscarDef, configs: Record<U
 
   // ¿Mandan las uniones? Si hay una pieza de transmisión o un motor unido a una rueda, sí (D-30).
   const hayTransmision = grafo.piezas.some((p) => def(p.tipo)?.categoria === 'transmision');
-  const motorUnidoARueda = fuentes.some((m) => m.salidas.some((s) => (ady.get(s) ?? []).some((v) => esCategoriaRueda(categoria(v.otro)))));
+  const motorUnidoARueda = fuentes.some((m) => m.salidas.some((s) => (ady.get(s) ?? []).some((v) => esExtremoDelTren(categoria(v.otro)))));
   const explicito = hayTransmision || motorUnidoARueda;
 
   const capacidadNm = new Map<Uid, number>();
@@ -173,8 +181,8 @@ export function planTren(grafo: GrafoVehiculo, def: BuscarDef, configs: Record<U
       for (const v of ady.get(n.uid) ?? []) {
         if (visitados.has(v.otro)) continue;
         const cat = categoria(v.otro);
-        // F8: también una rueda de tren: el tren usa el tren motriz de siempre.
-        if (esCategoriaRueda(cat)) {
+        // F8: también una rueda de tren: el tren usa el tren motriz de siempre. F13: y una hélice (`esExtremoDelTren`).
+        if (esExtremoDelTren(cat)) {
           visitados.add(v.otro);
           ramas.push({ rueda: v.otro, piezas: [...n.camino, v.otro], ganancia: n.ganancia, gananciaEnPieza: [...n.mayor, n.ganancia] });
         } else if (cat && CATEGORIA_CAMINO.has(cat)) {

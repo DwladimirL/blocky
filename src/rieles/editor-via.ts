@@ -1,6 +1,8 @@
 // Nodo `rieles` (F8, BL-T8-EDITOR-VIA): el editor del modo «Vía», puro (sin DOM ni Three.js) para probarlo en Node.
 // Coloca, gira, quita y deshace tramos fijos con las funciones del contrato (`unirTramo`, `quitarTramo`, `validarVia`, `extremosLibres`): no las reimplementa.
 // La pantalla (`src/ui/modo-via.ts`), el dibujo (`src/render/via.ts`) y el puntero (`src/editor/modo-via.ts`) solo leen de aquí.
+import { Historial } from '../historial/historial';
+import { registrarHistorial } from '../historial/registro';
 import type { Vec3 } from '../contratos/comunes';
 import type { Cifra } from '../contratos/stats';
 import {
@@ -66,6 +68,22 @@ export const RADIO_IMAN_M = 1.5;
 export const RADIO_TOQUE_TRAMO_M = 1;
 /** Deshacer guarda hasta tantas vías. */
 export const PASOS_DESHACER = 100;
+
+/** BL-MJ-22: el nombre del paso de colocar un tramo: «Colocar recto 2 m», «Colocar curva 90°», «Colocar pendiente 0,5 m». */
+export function nombreColocarTramo(t: TramoVia): string {
+  const f = t.forma;
+  const m = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',');
+  switch (f.tipo) {
+    case 'recto':
+      return `Colocar recto ${m(f.largoM)} m`;
+    case 'curva':
+      return `Colocar curva ${m(Math.abs(f.anguloGrados))}°`;
+    case 'pendiente':
+      return `Colocar pendiente ${m(f.desnivelM)} m`;
+    default:
+      return 'Colocar tramo';
+  }
+}
 
 export function formaDe(tipo: TipoTramoFijo, o: OpcionesTramo): FormaTramo {
   switch (tipo) {
@@ -200,8 +218,8 @@ export class EditorVia {
   private indiceExtremo = 0;
   /** El tramo marcado para quitar (bajo el puntero, o elegido con un toque). */
   marcadoQuitar: string | null = null;
-  private pasado: Via[] = [];
-  private futuro: Via[] = [];
+  /** El historial común (BL-MJ-22): las vías de cada paso, con su nombre («Colocar recto», «Borrar tramo», «Mover punto»). Tope `PASOS_DESHACER`. */
+  readonly historial: Historial<Via>;
   private contador = 0;
 
   constructor(
@@ -210,6 +228,8 @@ export class EditorVia {
   ) {
     this._via = structuredClone(via);
     this.contador = this.siguienteNumero();
+    this.historial = new Historial<Via>(this._via, { documento: 'via', topePasos: PASOS_DESHACER });
+    registrarHistorial(this.historial, (k) => this.irA(k));
   }
 
   get via(): Via {
@@ -225,11 +245,11 @@ export class EditorVia {
   }
 
   get puedeDeshacer(): boolean {
-    return this.pasado.length > 0;
+    return this.historial.puedeDeshacer;
   }
 
   get puedeRehacer(): boolean {
-    return this.futuro.length > 0;
+    return this.historial.puedeRehacer;
   }
 
   /** Cerrada: hay tramos, ningún extremo libre y ningún fallo (criterio de la placa «cerrada ✓»). */
@@ -254,8 +274,7 @@ export class EditorVia {
   /** Cambia toda la vía (cargar, ejemplo). Vacía el historial: deshacer no vuelve a la vía de antes de cargar. */
   reemplazar(via: Via): void {
     this._via = structuredClone(via);
-    this.pasado = [];
-    this.futuro = [];
+    this.historial.vaciar(this._via);
     this.indiceExtremo = 0;
     this.marcadoQuitar = null;
     this.contador = this.siguienteNumero();
@@ -375,7 +394,7 @@ export class EditorVia {
   colocar(): TramoVia | null {
     const f = this.fantasma();
     if (!f) return null;
-    this.cambiar(unirTramo(this._via, f.tramo));
+    this.cambiar(unirTramo(this._via, f.tramo), nombreColocarTramo(f.tramo));
     this.contador++;
     // El siguiente se arma en el fin del que acaba de entrar (con el dedo y con el teclado se sigue de largo; el ratón vuelve a apuntar al moverse).
     this.indiceExtremo = 0;
@@ -402,7 +421,7 @@ export class EditorVia {
   /** Quita el tramo marcado (o el que se pasa). Devuelve si quitó algo. */
   quitar(id: string | null = this.marcadoQuitar): boolean {
     if (!id || !this._via.tramos.some((t) => t.id === id)) return false;
-    this.cambiar(quitarTramo(this._via, id));
+    this.cambiar(quitarTramo(this._via, id), 'Borrar tramo');
     this.marcadoQuitar = null;
     return true;
   }
@@ -414,7 +433,7 @@ export class EditorVia {
 
   deshacer(): boolean {
     if (this.arrastre) this.terminarArrastre();
-    const v = this.pasado.pop();
+    const v = this.historial.deshacer();
     if (!v) {
       // Lo único que queda es el primer punto de un trazo (aún no es un tramo): deshacer lo quita.
       if (this.pendiente) {
@@ -424,7 +443,6 @@ export class EditorVia {
       }
       return false;
     }
-    this.futuro.push(this._via);
     this._via = v;
     this.ajustarTrazoTrasCambio();
     this.alCambiar(this._via);
@@ -433,21 +451,29 @@ export class EditorVia {
 
   rehacer(): boolean {
     if (this.arrastre) this.terminarArrastre();
-    const v = this.futuro.pop();
+    const v = this.historial.rehacer();
     if (!v) return false;
-    this.pasado.push(this._via);
     this._via = v;
     this.ajustarTrazoTrasCambio();
     this.alCambiar(this._via);
     return true;
   }
 
-  private cambiar(nueva: Via): void {
+  /** BL-MJ-22: vuelve al paso `k` del historial (0 = como estaba al abrir o cargar). Devuelve si cambió algo. */
+  irA(k: number): boolean {
+    if (this.arrastre) this.terminarArrastre();
+    const v = this.historial.irA(k);
+    if (!v) return false;
+    this._via = v;
+    this.ajustarTrazoTrasCambio();
+    this.alCambiar(this._via);
+    return true;
+  }
+
+  private cambiar(nueva: Via, nombre: string): void {
     if (nueva === this._via) return;
-    this.pasado.push(this._via);
-    if (this.pasado.length > PASOS_DESHACER) this.pasado.shift();
-    this.futuro = [];
     this._via = nueva;
+    this.historial.registrar(nueva, nombre);
     this.alCambiar(this._via);
   }
 
@@ -554,13 +580,13 @@ export class EditorVia {
       if (iman) {
         const nuevos = sinPegados([...w, ...llegadaA(iman, ultimo)]);
         if (nuevos.length > RANGO_PUNTOS_LIBRE[1] || nuevos.length < 2) return false;
-        this.cambiar(reemplazarTramo(this._via, libreDesdeMundo(t.id, nuevos, t.rumboGrados)));
+        this.cambiar(reemplazarTramo(this._via, libreDesdeMundo(t.id, nuevos, t.rumboGrados)), 'Añadir punto');
         this.puntoElegido = nuevos.length - 1;
         return true;
       }
       const q: Vec3 = [destino[0], ultimo[1], destino[2]];
       if (enPlanta(q, ultimo) < PASO_PUNTO_TRAZO_M - 1e-9 || w.length >= RANGO_PUNTOS_LIBRE[1]) return false;
-      this.cambiar(reemplazarTramo(this._via, libreDesdeMundo(t.id, [...w, q], t.rumboGrados)));
+      this.cambiar(reemplazarTramo(this._via, libreDesdeMundo(t.id, [...w, q], t.rumboGrados)), 'Añadir punto');
       this.puntoElegido = w.length;
       return true;
     }
@@ -571,7 +597,7 @@ export class EditorVia {
       if (pts.length < 2) return false;
       const id = this.nuevoId();
       this.contador++;
-      this.cambiar(unirTramo(this._via, libreDesdeMundo(id, pts, 0)));
+      this.cambiar(unirTramo(this._via, libreDesdeMundo(id, pts, 0)), 'Empezar trazo');
       this.pendiente = null;
       this.trazoActivo = id;
       this.puntoElegido = pts.length - 1;
@@ -591,7 +617,7 @@ export class EditorVia {
       this.contador++;
       const salida: Vec3[] = [[...iman.posicion] as Vec3, sumarV(iman.posicion, enPlantaUnitario(iman.direccion), LARGO_UNION_TRAZO_M).map(limpio) as Vec3];
       // `unirTramo` con `en` pone el inicio en el extremo y el rumbo de su dirección: los puntos van en ese marco (el 2.º sobre +Z, como pide el contrato).
-      this.cambiar(unirTramo(this._via, libreDesdeMundo(id, salida, rumbo), { tramo: iman.tramo, lado: iman.lado }));
+      this.cambiar(unirTramo(this._via, libreDesdeMundo(id, salida, rumbo), { tramo: iman.tramo, lado: iman.lado }), 'Empezar trazo');
       this.trazoActivo = id;
       this.puntoElegido = 1;
       this.salida = { tramo: id, direccion: enPlantaUnitario(iman.direccion) };
@@ -647,13 +673,13 @@ export class EditorVia {
     const i = this.puntoElegido ?? w.length - 1;
     const resto = w.filter((_, k) => k !== i);
     if (resto.length < RANGO_PUNTOS_LIBRE[0]) {
-      this.cambiar(quitarTramo(this._via, t.id));
+      this.cambiar(quitarTramo(this._via, t.id), 'Quitar punto');
       this.trazoActivo = null;
       this.pendiente = resto[0] ?? null;
       this.puntoElegido = this.pendiente ? 0 : null;
       return true;
     }
-    this.cambiar(reemplazarTramo(this._via, libreDesdeMundo(t.id, resto, t.rumboGrados)));
+    this.cambiar(reemplazarTramo(this._via, libreDesdeMundo(t.id, resto, t.rumboGrados)), 'Quitar punto');
     this.puntoElegido = Math.max(0, i - 1);
     return true;
   }
@@ -685,7 +711,7 @@ export class EditorVia {
     const q = puntoTrazo(p);
     const v = this.viaConPuntoEn(tramo, indice, [q[0], y, q[2]]);
     if (!v) return false;
-    this.cambiar(v);
+    this.cambiar(v, 'Mover punto');
     this.elegirPunto(tramo, indice);
     return true;
   }
@@ -712,7 +738,7 @@ export class EditorVia {
     ];
     const v = this.viaConPuntoEn(t.id, i, lado || avance ? [puntoTrazo(q)[0], q[1], puntoTrazo(q)[2]] : q);
     if (!v) return false;
-    this.cambiar(v);
+    this.cambiar(v, altura && !lado && !avance ? (altura > 0 ? 'Subir punto' : 'Bajar punto') : 'Mover punto');
     return true;
   }
 
@@ -745,9 +771,8 @@ export class EditorVia {
     if (!a) return;
     this.arrastre = null;
     if (a.antes === this._via) return;
-    this.pasado.push(a.antes);
-    if (this.pasado.length > PASOS_DESHACER) this.pasado.shift();
-    this.futuro = [];
+    // Durante el arrastre la vía cambió sin pasos: el de ahora del historial sigue siendo `a.antes`, y el arrastre entero queda como uno.
+    this.historial.registrar(this._via, 'Mover punto');
   }
 
   /** El trazo con el punto siguiente bajo el puntero (el fantasma de `ModoVia.md` V4), o null. */

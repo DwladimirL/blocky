@@ -1,13 +1,13 @@
 // Cierre F3 tanda 2 (BL-T3-TREN y BL-T3-PANEL): los avisos de la física («Motor ahogado», «Rueda patina», «Sin combustible», «Motor sin camino a las ruedas»)
 // salen en el HUD de manejo de todo vehículo, también un carro eléctrico, y `__blocky.estado()` expone el balance de combustible.
-import { readFileSync } from 'node:fs';
+import { fuenteDe } from '../partir/fuente';
 import { describe, expect, it } from 'vitest';
 import { CARRO_EJEMPLO, TELEMETRIA_EJEMPLO } from '../../../src/contratos/ejemplos';
 import { calcularHojaCarro } from '../../../src/stats/carro';
 import { avisosDeTren, crearSeguidorAvisos, crearSeguidorVuelo, datosVuelo, htmlHudVuelo, textoAvisoTren } from '../../../src/ui/hud-vuelo';
 import { def } from '../tren/ayudas';
 
-const main = readFileSync(new URL('../../../src/main.ts', import.meta.url), 'utf8');
+const main = fuenteDe('src/main.ts');
 const BALANCE = { cargaTotalWh: 0, capacidadTotalWh: 0 };
 
 describe('avisos del tren motriz en la telemetría', () => {

@@ -31,6 +31,7 @@ import { chocaConAlguna } from './candidata';
 import { reemplazarYAcomodar } from './forma';
 import { centroDe, escalarGrupo, grupoDe, moverGrupo } from './grupo';
 import type { ResultadoAccion } from './seleccion';
+import { conMedida } from '../historial/nombres';
 
 /** Lo que muestra la hoja técnica: una pieza, lo unido o varias (`.bl-tecnico[data-tipo]`). */
 export type TipoTecnico = 'pieza' | 'grupo' | 'varias';
@@ -169,6 +170,24 @@ export function placaCambio(c: CampoTecnico, antes: number, despues: number): st
   return `${pre}: ${textoNumero(antes, d)} → ${textoNumero(despues, d)}${u === '°' ? '°' : ` ${u}`}`;
 }
 
+/**
+ * BL-VR-18: el nombre de un campo cambiado para el historial, con su medida: «Mover X 100 mm» (lo que se movió, con signo), «Girar Y 15°»,
+ * «Tamaño Z 750 mm», «Escala 150 %». Pura.
+ */
+export function nombreCampoPaso(c: CampoTecnico, antes: number, despues: number): string {
+  const { fila, eje } = partesCampo(c);
+  const E = eje ? LETRA[eje] : '';
+  if (fila === 'posicion') return conMedida(`Mover ${E}`, despues - antes, 'mm');
+  if (fila === 'giro') return conMedida(`Girar ${E}`, Math.round((despues - antes) * 10) / 10, '°').replace(/ °$/, '°');
+  if (fila === 'tamano') return conMedida(`Tamaño ${E}`, despues, 'mm');
+  return conMedida('Escala', despues, '%');
+}
+
+/** BL-VR-18: el nombre del paso del modo técnico: los campos cambiados, unidos con « · » (el historial lo recorta a 48 caracteres). Pura. */
+export function nombrePasoTecnico(partes: readonly string[]): string {
+  return partes.length ? partes.join(' · ') : 'Modo técnico';
+}
+
 /** La pieza de referencia del giro de un conjunto: el ancla de lo unido, la primera de varias. */
 function referenciaGiro(s: Seleccion, piezas: Uid[]): Uid | null {
   if (s.tipo === 'grupo') return s.ancla;
@@ -226,6 +245,8 @@ export interface ResultadoTecnico {
   cambios: string[];
   avisos: string[];
   piezas: Uid[];
+  /** BL-VR-18: el nombre del paso en el historial, con su medida («Mover X 100 mm», «Girar Y 15°», «Tamaño Z 750 mm»). Solo si algo cambió. */
+  nombre?: string;
 }
 
 /**
@@ -334,10 +355,14 @@ export function calcularTecnico(grafo: GrafoVehiculo, def: BuscarDef, seleccion:
   }
   const { valores } = acotarValoresTecnicos(nuevos, l.rangoTamanoMm ? { tamanoMm: [Math.min(...l.rangoTamanoMm[0]), Math.max(...l.rangoTamanoMm[1])] } : {});
   const cambios: string[] = [];
+  const partes: string[] = [];
   for (const c of campos) {
     const a = valorDeCampo(l.valores, c);
     const b = valorDeCampo(valores, c);
-    if (a !== null && b !== null && a !== b) cambios.push(placaCambio(c, a, b));
+    if (a !== null && b !== null && a !== b) {
+      cambios.push(placaCambio(c, a, b));
+      partes.push(nombreCampoPaso(c, a, b));
+    }
   }
   let g = grafo;
   const avisos: string[] = [];
@@ -381,7 +406,7 @@ export function calcularTecnico(grafo: GrafoVehiculo, def: BuscarDef, seleccion:
       if (f) return f;
     }
   }
-  return { ok: true, grafo: g, cambios, avisos, piezas: [...piezas] };
+  return { ok: true, grafo: g, cambios, avisos, piezas: [...piezas], ...(partes.length ? { nombre: nombrePasoTecnico(partes) } : {}) };
 }
 
 /** Lo que el editor técnico necesita de la selección del taller (`EditorSeleccion` lo cumple). */
@@ -391,7 +416,7 @@ export interface FuenteSeleccion {
 
 /**
  * El modo técnico del taller: lee lo elegido del modelo, calcula la vista previa (sin tocar el modelo) y aplica como UN solo paso de deshacer
- * (`ModeloVehiculo.aplicarCambio`). Deshacer es el de siempre (Ctrl + Z o el botón).
+ * (`ModeloVehiculo.aplicarConNombre`, con la medida en el nombre). Deshacer es el de siempre (Ctrl + Z o el botón).
  */
 export class EditorTecnico {
   constructor(
@@ -419,7 +444,8 @@ export class EditorTecnico {
     const r = calcularTecnico(this.modelo.grafo, this.def, this.sel.seleccion, nuevos);
     if (!r.ok) return { ok: false, motivo: r.motivo ?? 'No se puede.' };
     if (!r.cambios.length) return { ok: true };
-    this.modelo.aplicarCambio(r.grafo);
+    // BL-VR-18: el paso dice su medida en el historial («Mover X 100 mm»), no solo «Mover pieza».
+    this.modelo.aplicarConNombre(r.grafo, r.nombre ?? nombrePasoTecnico([]));
     return { ok: true, aviso: [...r.cambios, ...r.avisos].join('. ') };
   }
 }

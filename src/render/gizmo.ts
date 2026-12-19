@@ -5,6 +5,7 @@ import { Euler, Quaternion, Vector3, type Camera } from 'three';
 import type { Vec3 } from '../contratos/comunes';
 import {
   ASAS_GIZMO,
+  ASAS_OPERACION,
   RADIO_GIZMO_MIN_PX,
   type AsaGizmo,
   type EjeEnPantalla,
@@ -25,7 +26,8 @@ export const FRACCION_EJE_ESCONDIDO = 0.25;
 const RADIO_RATON_POR_DEFECTO = 112;
 const RADIO_TACTIL_POR_DEFECTO = 128;
 
-export type FormaAsa = 'flecha' | 'cubo' | 'anillo' | 'disco';
+/** `operacion`: las asas N y B de Modelar (BL-T11-ASAS), una flecha por la dirección que da `EstadoGizmo.direccionAsa`, con su letra. */
+export type FormaAsa = 'flecha' | 'cubo' | 'anillo' | 'disco' | 'operacion';
 
 export interface Punto2 {
   x: number;
@@ -80,6 +82,7 @@ export interface DibujoGizmo {
 const COLOR_EJE: Record<EjeGizmo, string> = { x: 'var(--eje-x)', y: 'var(--eje-y)', z: 'var(--eje-z)' };
 
 function formaDe(a: AsaGizmo): FormaAsa {
+  if (a.id === 'asaN' || a.id === 'asaB') return 'operacion';
   if (a.eje === null) return 'disco';
   if (a.modo === 'girar') return 'anillo';
   return a.signo > 0 ? 'flecha' : 'cubo';
@@ -188,8 +191,24 @@ export function disponerGizmo(estado: EstadoGizmo, ejes: Record<EjeGizmo, EjeEnP
 
   if (enEstado.has('disco')) asas.push(base(ASAS_GIZMO.find((a) => a.id === 'disco')!, centro.x, centro.y));
 
+  // BL-T11-ASAS: las asas N y B, a `R` del centro por la dirección del asa vista en pantalla (la suma de cómo se ven los tres ejes). Si esa dirección mira a la
+  // cámara, se esconde como un eje (la hoja y las flechas siguen sirviendo).
+  for (const a of ASAS_OPERACION) {
+    if (!enEstado.has(a.id)) continue;
+    const d = estado.direccionAsa ?? [0, 1, 0];
+    const sx = d[0] * ejes.x.pantalla[0] + d[1] * ejes.y.pantalla[0] + d[2] * ejes.z.pantalla[0];
+    const sy = -(d[0] * ejes.x.pantalla[1] + d[1] * ejes.y.pantalla[1] + d[2] * ejes.z.pantalla[1]);
+    const l = Math.hypot(sx, sy);
+    const asaD = l < 1e-9 ? base(a, centro.x, centro.y - R) : base(a, centro.x + (sx / l) * R, centro.y + (sy / l) * R);
+    if (l < masLargo * FRACCION_EJE_ESCONDIDO) {
+      asaD.visible = false;
+      asaD.motivoOculta = 'mira-camara';
+    }
+    asas.push(asaD);
+  }
+
   // Separación: ninguna asa a menos de 44 px de otra ya puesta; si choca, se esconde la de menos prioridad.
-  const prioridad: Record<FormaAsa, number> = { disco: 0, flecha: 1, anillo: 2, cubo: 3 };
+  const prioridad: Record<FormaAsa, number> = { operacion: -1, disco: 0, flecha: 1, anillo: 2, cubo: 3 };
   const orden = [...asas].sort((a, b) => prioridad[a.forma] - prioridad[b.forma]);
   const puestas: AsaDibujada[] = [];
   for (const a of orden) {
@@ -429,7 +448,7 @@ export class CapaGizmo {
     const hijos: SVGElement[] = [];
     // Primero las líneas de los ejes (debajo de las asas), después los arcos, las marcas de giro y las asas.
     for (const a of d.asas) {
-      if (!a.visible || a.forma !== 'flecha') continue;
+      if (!a.visible || (a.forma !== 'flecha' && a.forma !== 'operacion')) continue;
       hijos.push(linea(d.centro.x, d.centro.y, a.x, a.y, a.color, a.apagada));
     }
     for (const a of d.asas) {
@@ -527,7 +546,7 @@ function asa(a: AsaDibujada, choca: boolean): SVGGElement {
     aro.style.strokeWidth = a.activa ? '3px' : '2px';
     g.appendChild(aro);
   }
-  const letra = a.eje ? a.eje.toUpperCase() : '';
+  const letra = a.eje ? a.eje.toUpperCase() : a.forma === 'operacion' ? a.clave : '';
   const texto = (t: string, color: string) => {
     const s = nuevo('text');
     s.textContent = t;
@@ -539,7 +558,15 @@ function asa(a: AsaDibujada, choca: boolean): SVGGElement {
   };
   // `eje-y` es claro: su letra va en `world-outline`; `eje-x` y `eje-z`, oscuros, con `hud-ink` (`Gizmo.md` § Contraste).
   const tinta = a.eje === 'y' ? 'var(--world-outline)' : 'var(--hud-ink)';
-  if (a.forma === 'flecha') {
+  if (a.forma === 'operacion') {
+    // BL-T11-ASAS: N y B en el acento (`--accent`), con su letra en `--on-accent` (el par de contraste del acento); la zona de toque es la de todas (44 px).
+    const c = nuevo('circle');
+    c.setAttribute('r', '15');
+    c.style.fill = 'var(--accent)';
+    c.style.stroke = 'var(--world-outline)';
+    c.style.strokeWidth = '2px';
+    g.append(c, texto(letra, 'var(--on-accent)'));
+  } else if (a.forma === 'flecha') {
     const c = nuevo('circle');
     c.setAttribute('r', '15');
     c.style.fill = a.color;

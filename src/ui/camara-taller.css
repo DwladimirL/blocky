@@ -21,3 +21,7 @@
 .bl-camara-taller__nota { margin: 0 0 var(--space-1); font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); }
 .bl-camara-taller__fila { display: flex; gap: var(--space-1); }
 .bl-camara-taller__fila .bl-boton { flex: 1; padding: 0 var(--space-1); font-size: var(--bl-texto-chico); }
+/* BL-MJ-10: en la clase amplia (A) «Vistas» lleva su nombre bajo el rótulo, como «Encuadrar»; en las demás lo dice la ayuda (mantener el dedo o Tab). */
+.bl-camara-taller__nombre--amplio { display: none; }
+body[data-clase="A"] .bl-camara-taller__vistas { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 var(--space-1); }
+body[data-clase="A"] .bl-camara-taller__nombre--amplio { display: block; font-weight: 600; }

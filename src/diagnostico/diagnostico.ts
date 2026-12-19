@@ -12,7 +12,7 @@
 import type { Causante, DeficitRecurso, Diagnostico, NivelMarca, PiezaMarcada } from '../contratos/diagnostico';
 import { fraccionDeficit, nivelDeUso } from '../contratos/diagnostico';
 import type { Uid } from '../contratos/comunes';
-import type { EstadoActuador, Telemetria } from '../contratos/fisica';
+import type { EstadoActuador, SoltadaPrueba, Telemetria } from '../contratos/fisica';
 import type { HojaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { calcularTren, planTren } from '../fisica/tren-motriz';
@@ -21,6 +21,8 @@ import { motoresConCombustible } from '../stats/tren';
 import type { BuscarDef } from '../vehiculo/geometria';
 import type { DatosCuesta } from './falta-fuerza';
 import { calcularFaltaFuerza, datosCuesta, DetectorFaltaFuerza } from './falta-fuerza';
+import type { UnionRotaDiagnostico } from './rotas';
+import { cifraUnionRota, PISTA_UNION_ROTA, unionesRotasDelGrafo } from './rotas';
 
 /** La cuesta de referencia del taller, en grados: la del escenario `carga` (`?escenario=carga`). */
 export const CUESTA_REFERENCIA_GRADOS = 14;
@@ -34,6 +36,13 @@ export interface SinCifra {
 /** El diagnóstico del contrato más lo que no se pudo calcular. Es asignable a `Diagnostico`: quien no lo mire no pierde nada. */
 export interface DiagnosticoCalculado extends Diagnostico {
   sinCifra: SinCifra[];
+  /**
+   * F13 (D-121, BL-VR-19): las uniones rotas que trae el grafo y lo que cuelga de cada una (solo en el taller; vacío o ausente sin daño). Sus piezas van en
+   * rojo en `marcadas` con «Lo rojo es una unión rota: no une en la próxima prueba».
+   */
+  rotas?: UnionRotaDiagnostico[];
+  /** F13 (BL-VR-19): la pista del taller con una unión rota (`PISTA_UNION_ROTA`); ausente sin uniones rotas. */
+  pista?: string;
 }
 
 /** Dos causas empatan si su fracción de lo pedido queda a menos de este margen (2 puntos, D-45). */
@@ -55,6 +64,17 @@ const porcentaje = (uso: number): string => `${formato(Math.round(uso * 100))} %
 const nombreDe = (grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): string => {
   const p = grafo.piezas.find((x) => x.uid === uid);
   return p ? (def(p.tipo)?.nombre ?? p.tipo) : uid;
+};
+
+/** BL-T13-ARREGLOS (BL-F13-VIVO 3): un entero en N como la banda A9 y el resumen del daño: espacio de miles desde 5 cifras («442 690»), nunca punto. */
+const enteroN = (x: number): string => {
+  const t = String(Math.round(x));
+  return t.length <= 4 ? t : t.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+};
+/** BL-T13-ARREGLOS: el nombre de una pieza como lo dicen los avisos de la prueba: el que le puso el jugador o el de su tipo. */
+const nombreParaAviso = (grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): string => {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  return p?.nombre || nombreDe(grafo, def, uid);
 };
 
 /** Junta las marcas: una pieza marcada por varias razones queda con la de más uso. */
@@ -139,6 +159,23 @@ function aplicarPar(par: DeficitRecurso, falta: boolean, grafo: GrafoVehiculo, d
   for (const uid of motores) marcas.poner(uid, uso, `${nombreDe(grafo, def, uid)}: ${motivo}`);
   // Con un solo motor, el motor es el causante (además del recurso «par»); con varios, el recurso, que es de todos.
   if (falta) candidatas.push(candidataDeDeficit(par, motivo, motores.length === 1 ? motores[0] : undefined));
+}
+
+/**
+ * F13 (BL-T13-CIERRE-B, D-111, D-116): lo que se soltó por un golpe, con su cifra: el golpe contra lo que aguantaba su unión, en N. La pieza golpeada va en rojo
+ * (uso = golpe ÷ capacidad, siempre más de 1) y es candidata a causante; las que colgaban de ella, en rojo con el mismo motivo.
+ */
+function soltadas(grafo: GrafoVehiculo, def: BuscarDef, lista: readonly SoltadaPrueba[], marcas: Marcas, candidatas: (Candidata | null)[]): void {
+  for (const s of lista) {
+    if (!(s.capacidadN > 0) || !(s.fuerzaN > 0)) continue;
+    const uso = s.fuerzaN / s.capacidadN;
+    // BL-T13-ARREGLOS (BL-F13-VIVO 3): el mismo nombre, la misma forma del % («la pasó un N %») y el mismo espacio de miles que la banda A9 (`avisoSeSolto`).
+    const nombre = nombreParaAviso(grafo, def, s.pieza);
+    const pasa = Math.max(0, Math.round((uso - 1) * 100));
+    const motivo = `${nombre} se soltó: golpe de ${enteroN(s.fuerzaN)} N contra ${enteroN(s.capacidadN)} N que aguanta su unión; la pasó un ${pasa} %`;
+    for (const uid of s.cuelga) marcas.poner(uid, uso, uid === s.pieza ? motivo : `${nombreDe(grafo, def, uid)}: suelta con ${nombre} (${motivo.slice(nombre.length + 1)})`);
+    candidatas.push(candidataDePieza(s.pieza, uso, motivo));
+  }
 }
 
 /** El par que pide una cuesta contra el que dan las ruedas, estimado con la hoja (taller). Sin cifra, el motivo. */
@@ -234,10 +271,11 @@ function armar(marcas: Marcas, candidatas: (Candidata | null)[], sinCifra: SinCi
  * piezas del camino de fuerza a pleno acelerador?, ¿alcanza la energía?, ¿hay combustible al motor? Marca las piezas y nombra al causante.
  * No puede estimar un actuador (su carga sale de la física): para eso hay que probar.
  */
-export function diagnosticarTaller(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats): DiagnosticoCalculado {
+export function diagnosticarTaller(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, golpes?: ReadonlyMap<Uid, number>): DiagnosticoCalculado {
   const marcas = new Marcas();
   const candidatas: (Candidata | null)[] = [];
   const sinCifra: SinCifra[] = [];
+  const rotas = unionesRotas(grafo, def, golpes, marcas, candidatas);
 
   // Piezas del camino de fuerza: el par que les toca a pleno acelerador, de arranque (las ruedas aún no giran).
   const plan = planTren(grafo, def);
@@ -256,7 +294,27 @@ export function diagnosticarTaller(grafo: GrafoVehiculo, def: BuscarDef, hoja: H
 
   parDeCuesta(grafo, def, hoja, CUESTA_REFERENCIA_GRADOS, marcas, candidatas, sinCifra);
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
-  return armar(marcas, candidatas, sinCifra);
+  const d = armar(marcas, candidatas, sinCifra);
+  return rotas.length > 0 ? { ...d, rotas, pista: PISTA_UNION_ROTA } : d;
+}
+
+/**
+ * F13 (D-121, BL-VR-19, `Dano.md` DA1): cada unión rota del grafo marca en rojo su pieza suelta y todo lo que cuelga de ella, con la cifra del golpe contra lo
+ * que aguanta si se sabe («Brazo: unión rota · golpe 5 200 N > 4 500 N. Lo rojo es una unión rota: no une en la próxima prueba.»). Una unión rota no pasa
+ * nada de lo pedido: es causante con todo el puntaje (empata con otra unión rota o un recurso en cero, D-45).
+ */
+function unionesRotas(grafo: GrafoVehiculo, def: BuscarDef, golpes: ReadonlyMap<Uid, number> | undefined, marcas: Marcas, candidatas: (Candidata | null)[]): UnionRotaDiagnostico[] {
+  const rotas = unionesRotasDelGrafo(grafo, def, golpes);
+  for (const r of rotas) {
+    const nombre = nombreParaAviso(grafo, def, r.pieza);
+    const cifra = cifraUnionRota(r);
+    const uso = r.golpeN !== null && r.capacidadN !== null && r.capacidadN > 0 ? Math.max(1, r.golpeN / r.capacidadN) : 1;
+    const motivo = `${nombre}: unión rota${cifra ? ` · ${cifra}` : ''}. ${PISTA_UNION_ROTA}.`;
+    marcas.poner(r.pieza, uso, motivo);
+    for (const uid of r.cuelga) if (uid !== r.pieza) marcas.poner(uid, uso, `${nombreParaAviso(grafo, def, uid)}: cuelga de la unión rota de ${nombre}. ${PISTA_UNION_ROTA}.`);
+    candidatas.push({ puntaje: 1, causante: { uid: r.pieza, motivo } });
+  }
+  return rotas;
 }
 
 // — En una prueba —
@@ -291,9 +349,44 @@ function memoriaDePrueba(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, 
   return m;
 }
 
-/** Olvida lo que `diagnosticarPrueba` recuerda de un vehículo (al empezar una prueba nueva con el mismo grafo). */
+/** Olvida lo que `diagnosticarPrueba` recuerda de un vehículo (al empezar una prueba nueva con el mismo grafo), también si se hundía. */
 export function reiniciarDiagnosticoDePrueba(grafo: GrafoVehiculo): void {
   memorias.delete(grafo);
+  seHundeDePrueba = null;
+}
+
+// — Se hunde (F13, A3 de la puerta de F13, criterio 13) —
+
+/** Lo que dice «Se hunde» en el diagnóstico: la masa del vehículo y cuántos kg de empuje le faltan (masa − lo que el agua sostiene con todo sumergido). */
+export interface SeHundeDiagnostico {
+  masaKg: number;
+  faltanKg: number;
+}
+
+/**
+ * Lo que la prueba en curso anotó al hundirse (`anotarSeHunde`, lo llama `src/manejo/prueba.ts` con el aviso `se-hunde`). Una sola prueba corre a la vez; se
+ * borra al empezar otra o al reiniciar (`reiniciarDiagnosticoDePrueba`) y al crear la prueba (`anotarSeHunde(null)`).
+ */
+let seHundeDePrueba: SeHundeDiagnostico | null = null;
+
+/** La prueba en curso se hunde (o, con null, ya no): `diagnosticarPrueba` lo dice con su cifra mientras dure la prueba. */
+export function anotarSeHunde(cifra: SeHundeDiagnostico | null): void {
+  seHundeDePrueba = cifra && Number.isFinite(cifra.masaKg) && Number.isFinite(cifra.faltanKg) && cifra.masaKg > 0 && cifra.faltanKg > 0 ? { ...cifra } : null;
+}
+
+/** La línea del diagnóstico: «Se hunde: masa 16 018 kg contra 1225 kg de empuje; le faltan 14 793 kg» (miles como `enteroN`). Sube con la masa; baja con más volumen o Madera. Pura. */
+export function textoSeHundeDiagnostico(c: SeHundeDiagnostico): string {
+  const empuje = Math.max(0, c.masaKg - c.faltanKg);
+  return `Se hunde: masa ${enteroN(c.masaKg)} kg contra ${enteroN(empuje)} kg de empuje; le faltan ${enteroN(c.faltanKg)} kg`;
+}
+
+/**
+ * «Se hunde» como causante, sin pieza ni recurso del contrato (no hay recurso «empuje» en `DeficitRecurso`): su puntaje es la fracción de la masa que el agua
+ * no sostiene (`faltan ÷ masa`), como `fraccionDeficit` de un recurso. null si no se hunde o sin cifra.
+ */
+function candidataSeHunde(c: SeHundeDiagnostico | null | undefined): Candidata | null {
+  if (!c || !(c.masaKg > 0) || !(c.faltanKg > 0)) return null;
+  return { puntaje: Math.min(1, c.faltanKg / c.masaKg), causante: { motivo: textoSeHundeDiagnostico(c) } };
 }
 
 export interface EntradaDiagnosticoPrueba {
@@ -305,6 +398,8 @@ export interface EntradaDiagnosticoPrueba {
   acelerador: number;
   /** Tiempo de la prueba, en ms: sirve para la espera de 1 s del «Falta fuerza» y para saber cuánto sube el vehículo. */
   tiempoMs: number;
+  /** F13: se hunde, con su cifra. Sin este campo, lo que anotó la prueba en curso (`anotarSeHunde`); con null, no se hunde. */
+  seHunde?: SeHundeDiagnostico | null;
 }
 
 /**
@@ -322,6 +417,8 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   usoDeActuadores(grafo, def, t.actuadores ?? [], marcas, candidatas);
   combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
+  soltadas(grafo, def, t.soltadas ?? [], marcas, candidatas);
+  candidatas.push(candidataSeHunde(e.seHunde === undefined ? seHundeDePrueba : e.seHunde));
 
   const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
   const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });

@@ -23,7 +23,9 @@ export type CategoriaPieza =
   | 'mecanismo'
   | 'camara'
   // F6 tanda 3 (D-63, aditivo): el cilindro de combustión del motor armado a mano. No es un motor por sí solo: lo es con su pistón, su biela y su manivela.
-  | 'cilindro';
+  | 'cilindro'
+  // F13 (D-122, aditivo, BL-T13-CIERRE-A): la hélice de barco. Recibe par por su bisagra como una rueda y empuja solo en el agua (`src/fisica/helice.ts`).
+  | 'helice';
 
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
@@ -108,6 +110,151 @@ export interface MaterialPieza {
   nombre: string;
   densidadKgM3: number;
   resistenciaMPa: number;
+  /**
+   * F12 (D-107, campo añadido, opcional): coeficiente de fricción del material al chocar, de 0 a 1. Ausente: la fricción de hoy (el agarre de la pieza),
+   * y un vehículo sin materiales no cambia. La cifra de cada material la pone `src/catalogo/materiales.ts` con su fuente.
+   */
+  friccion?: number;
+  /** F12 (D-107, campo añadido, opcional): coeficiente de rebote (restitución) del material, de 0 a 1. Ausente: 0, como hoy. Mayor que 1 se acota a 1. */
+  rebote?: number;
+}
+
+// — Contacto entre materiales (F12, D-107, `contacto-materiales`). Aditivo: un material sin estas cifras choca como hoy. —
+
+/**
+ * Cómo se combinan las fricciones de dos superficies que se tocan: el promedio (`CoefficientCombineRule.Average` de Rapier, la de hoy, RD-58).
+ * Fija para todos los colliders: no hay regla por material.
+ */
+export const REGLA_FRICCION = 'promedio' as const;
+/** Cómo se combinan los rebotes de dos superficies: el mayor (`CoefficientCombineRule.Max` de Rapier), para que una pelota rebote igual sobre cualquier suelo. */
+export const REGLA_REBOTE = 'maximo' as const;
+export type ReglaCombinacion = 'promedio' | 'maximo';
+
+/** El rebote de un material sin cifra (D-107): 0, como chocan hoy las piezas del vehículo. */
+export const REBOTE_SIN_CIFRA = 0;
+
+/** Acota un coeficiente de contacto (fricción o rebote) a [0, 1]; null si no es un número finito (sin cifra: «—» con su motivo, nunca 0). Pura. */
+export function acotarCoeficiente(x: unknown): number | null {
+  if (typeof x !== 'number' || !Number.isFinite(x)) return null;
+  return Math.min(1, Math.max(0, x));
+}
+
+/** Combina dos coeficientes con una regla (`REGLA_FRICCION` para la fricción, `REGLA_REBOTE` para el rebote). Pura. */
+export function combinarCoeficientes(a: number, b: number, regla: ReglaCombinacion): number {
+  return regla === 'promedio' ? (a + b) / 2 : Math.max(a, b);
+}
+
+/**
+ * La fricción y el rebote con que choca una superficie de este material (D-107). Sin cifra en el material: la fricción es `agarreSinCifra` (la de hoy) y el rebote
+ * `REBOTE_SIN_CIFRA`, con `sinCifra` true para que el panel lo diga. Las cifras fuera de [0, 1] se acotan. Pura.
+ */
+export function contactoDeMaterial(
+  m: Pick<MaterialPieza, 'friccion' | 'rebote'> | undefined,
+  agarreSinCifra: number,
+): { friccion: number; rebote: number; sinCifra: { friccion: boolean; rebote: boolean } } {
+  const f = acotarCoeficiente(m?.friccion);
+  const r = acotarCoeficiente(m?.rebote);
+  return { friccion: f ?? agarreSinCifra, rebote: r ?? REBOTE_SIN_CIFRA, sinCifra: { friccion: f === null, rebote: r === null } };
+}
+
+/** Una superficie que toca otra: sus coeficientes (los que usa la física) y, si se sabe, qué le falta y cómo se llama (para el motivo). */
+export interface SuperficieContacto {
+  friccion: number;
+  rebote: number;
+  /** Qué cifra no salió del material sino de lo de hoy (fricción = agarre, rebote 0). Ausente: las dos tienen cifra. */
+  sinCifra?: { friccion: boolean; rebote: boolean };
+  /** Nombre para el motivo («Aluminio», «el suelo»). Ausente: «una de las dos superficies». */
+  nombre?: string;
+}
+
+/** Lo que resulta cuando dos superficies se tocan («Con lo que toca», M3 de `Materiales.md`). */
+export interface ContactoEntre {
+  /** Fricción del contacto con `REGLA_FRICCION` (el promedio), sin unidad. */
+  friccion: number;
+  /** Rebote del contacto con `REGLA_REBOTE` (el mayor), sin unidad. */
+  rebote: number;
+  /** true donde el resultado usa una cifra que falta en alguna de las dos: el panel muestra «—» con `motivo`, nunca el número como si fuera del material. */
+  sinCifra: { friccion: boolean; rebote: boolean };
+  /** Por qué falta la cifra, para mostrar junto a «—»; null si no falta nada. */
+  motivo: string | null;
+}
+
+/** El motivo de una superficie sin cifra (A3 y M4 de `AvisosInteraccion.md`/`Materiales.md`), o null si trae las dos. Pura. */
+export function motivoSinCifra(nombre: string, sinCifra: { friccion: boolean; rebote: boolean }): string | null {
+  if (sinCifra.friccion && sinCifra.rebote) return `${nombre} aún no trae fricción ni rebote: choca como antes.`;
+  if (sinCifra.friccion) return `${nombre} aún no trae fricción: agarra como antes.`;
+  if (sinCifra.rebote) return `${nombre} aún no trae rebote: no rebota, como antes.`;
+  return null;
+}
+
+/**
+ * «Con lo que toca» (M3, D-107): la fricción (promedio) y el rebote (el mayor) de dos superficies que se tocan, qué cifra falta y su motivo. Con las reglas del
+ * contrato, el rebote del contacto solo depende de una cifra faltante si esa superficie es la que manda (la del mayor); la fricción, de cualquiera de las dos. Pura.
+ */
+export function contactoEntre(a: SuperficieContacto, b: SuperficieContacto): ContactoEntre {
+  const friccion = combinarCoeficientes(a.friccion, b.friccion, REGLA_FRICCION);
+  const rebote = combinarCoeficientes(a.rebote, b.rebote, REGLA_REBOTE);
+  const faltaF = (s: SuperficieContacto) => !!s.sinCifra?.friccion;
+  const faltaR = (s: SuperficieContacto) => !!s.sinCifra?.rebote;
+  const mandaR = (s: SuperficieContacto, otra: SuperficieContacto) => faltaR(s) && s.rebote >= otra.rebote;
+  const sinCifra = { friccion: faltaF(a) || faltaF(b), rebote: mandaR(a, b) || mandaR(b, a) };
+  const motivos: string[] = [];
+  for (const [s, otra] of [[a, b], [b, a]] as const) {
+    const m = motivoSinCifra(s.nombre ?? 'Una de las dos superficies', { friccion: faltaF(s), rebote: mandaR(s, otra) });
+    if (m) motivos.push(m);
+  }
+  return { friccion, rebote, sinCifra, motivo: motivos.length ? motivos.join(' ') : null };
+}
+
+/** Errores de las cifras de contacto de un material (vacío si están bien o faltan, que es válido). Pura. */
+export function erroresDeContactoMaterial(m: Pick<MaterialPieza, 'friccion' | 'rebote'>): string[] {
+  const errores: string[] = [];
+  for (const [nombre, v] of [['fricción', m.friccion], ['rebote', m.rebote]] as const) {
+    if (v === undefined) continue;
+    if (!(typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1)) errores.push(`la ${nombre} del material no está entre 0 y 1`);
+  }
+  return errores;
+}
+
+/**
+ * F12 (D-106, campo añadido, opcional): la pieza es una cinta transportadora. Su superficie de arriba corre a lo largo del +Z local de la pieza a la velocidad
+ * elegida (`PiezaColocada.cinta`, en m/s; negativa, corre al revés). Lo que se apoya encima recibe un impulso tangente acotado por la fricción (`cinta-transportadora`).
+ */
+export interface CintaPieza {
+  /** [mínimo, máximo] de la velocidad de superficie, en m/s. El mínimo puede ser negativo (la cinta corre al revés). */
+  velocidadMs: [number, number];
+  /** Velocidad con que se coloca, en m/s, dentro del rango. */
+  porDefectoMs: number;
+}
+
+/** Errores de la `cinta` de una definición (vacío si es válida). Pura. */
+export function erroresDeCintaPieza(c: CintaPieza): string[] {
+  const errores: string[] = [];
+  const r = c.velocidadMs;
+  if (!(Array.isArray(r) && r.length === 2 && r.every((x) => Number.isFinite(x)) && r[0] < r[1])) errores.push('el rango de velocidad de la cinta no es [mínimo, máximo]');
+  else if (!(Number.isFinite(c.porDefectoMs) && c.porDefectoMs >= r[0] && c.porDefectoMs <= r[1])) errores.push('la velocidad por defecto de la cinta no está dentro de su rango');
+  return errores;
+}
+
+/**
+ * F13 (D-122, campo añadido, opcional): la pieza es una hélice de barco, movida por el motor a través de su eje; empuja solo dentro del agua (fuera da 0 con motivo).
+ * `diametroM`: el del disco de las palas; `pasoM`: lo que avanzaría en una vuelta sin resbalar. El empuje lo calcula BL-T13-HELICE (`src/fisica/helice.ts`).
+ */
+export interface HelicePieza {
+  diametroM: number;
+  pasoM: number;
+}
+
+/** Topes de una hélice que acepta el catálogo, en m (de un modelo de juguete a la de un remolcador). */
+export const HELICE_DIAMETRO_MAX_M = 5;
+export const HELICE_PASO_MAX_M = 10;
+
+/** Errores de la `helice` de una definición (vacío si es válida): diámetro de más de 0 a `HELICE_DIAMETRO_MAX_M` y paso de más de 0 a `HELICE_PASO_MAX_M`. Pura. */
+export function erroresDeHelice(h: HelicePieza): string[] {
+  const errores: string[] = [];
+  if (!(Number.isFinite(h.diametroM) && h.diametroM > 0 && h.diametroM <= HELICE_DIAMETRO_MAX_M)) errores.push(`el diámetro de la hélice no está entre 0 y ${HELICE_DIAMETRO_MAX_M} m`);
+  if (!(Number.isFinite(h.pasoM) && h.pasoM > 0 && h.pasoM <= HELICE_PASO_MAX_M)) errores.push(`el paso de la hélice no está entre 0 y ${HELICE_PASO_MAX_M} m`);
+  return errores;
 }
 
 /** Sección de una pieza, en m, perpendicular al eje por el que pasa el par o la carga. */
@@ -582,6 +729,10 @@ export interface DefinicionPieza {
    * según su categoría (ver `ReflejoPieza`).
    */
   reflejo?: ReflejoPieza;
+  /** F12 (D-106, campo añadido, opcional): la pieza es una cinta transportadora (`CintaPieza`). Su definición en el catálogo la pone BL-T12-CINTA. */
+  cinta?: CintaPieza;
+  /** F13 (D-122, campo añadido, opcional): la pieza es una hélice de barco (`HelicePieza`). Su definición en el catálogo la pone BL-T13-HELICE. */
+  helice?: HelicePieza;
 }
 
 /**
@@ -604,6 +755,7 @@ export function reflejoPorDefecto(d: Pick<DefinicionPieza, 'categoria' | 'reflej
     case 'transmision':
     case 'propulsor':
     case 'mecanismo':
+    case 'helice':
       return 'giro';
     case 'ala':
       return 'lado';
@@ -697,6 +849,10 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
       if (!esRango(r) || r[0] <= 0) errores.push(`el rango de ${nombre} de la rueda no es [mínimo, máximo] positivo`);
     }
   }
+  // F12 (D-106, aditivo): ninguna pieza de antes lleva `cinta`, así que ninguna cambia de válida a inválida.
+  if (p.cinta) for (const e of erroresDeCintaPieza(p.cinta)) errores.push(e);
+  // F13 (D-122, aditivo): ninguna pieza de antes lleva `helice`.
+  if (p.helice) for (const e of erroresDeHelice(p.helice)) errores.push(e);
   if (p.material && p.materialesPermitidos && !p.materialesPermitidos.includes(p.material)) errores.push('el material por defecto no está entre los permitidos');
   for (const m of [p.material, ...(p.materialesPermitidos ?? [])]) {
     if (m !== undefined && !(IDS_MATERIAL as readonly string[]).includes(m)) errores.push(`material desconocido «${m}»`);
