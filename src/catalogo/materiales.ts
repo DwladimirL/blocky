@@ -1,16 +1,55 @@
 // Materiales y capacidad (D-31, nodo `capacidad-carga`): la tabla corta de materiales y lo que aguanta cada pieza.
 // Fórmulas simplificadas (RD-7): sin diagramas de esfuerzo ni coeficientes a la vista; la pantalla solo muestra N·m y kg.
 import type { CapacidadPieza, DefinicionPieza, IdMaterial, MaterialPieza, SeccionPieza, UsoCapacidad } from '../contratos/catalogo';
-import { IDS_MATERIAL } from '../contratos/catalogo';
+import { erroresDeContactoMaterial, IDS_MATERIAL } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
 
-/** La tabla de D-31: madera, aluminio, acero y fibra. Densidad en kg/m³, resistencia en MPa. */
+/**
+ * La tabla de D-31: madera, aluminio, acero y fibra. Densidad en kg/m³, resistencia en MPa.
+ *
+ * F12 (D-107, `contacto-materiales`): fricción y rebote al chocar, de 0 a 1. Rapier usa un solo coeficiente de Coulomb por collider, así que la fricción es la
+ * cinética en seco (la que manda cuando algo ya resbala) y se combina por promedio con la otra superficie (`REGLA_FRICCION`).
+ * Fuente de las fricciones: Engineering ToolBox, «Friction - Coefficients for Common Materials and Surfaces»
+ * (https://www.engineeringtoolbox.com/friction-coefficients-d_778.html).
+ * - madera 0,40: madera sobre madera, limpia y seca, 0,25–0,5 (se toma la parte alta: las piezas no están pulidas).
+ * - aluminio 0,47: aluminio sobre acero dulce, cinética 0,47 (estática 0,61). Aluminio sobre aluminio da 1,4 y pasa del tope de 1: se usa el par con acero.
+ * - acero 0,57: acero dulce sobre acero dulce, cinética 0,57 (estática 0,74).
+ * - fibra 0,30: estimada. La tabla no trae compuestos de fibra; los ensayos de fibra de carbono con epoxi sobre acero dan entre 0,2 y 0,4: se toma el medio.
+ * Los rebotes son todos estimados: las tablas de restitución miden bolas chicas que caen (acero templado 0,6–0,9, madera 0,4–0,6), y una pieza de vehículo pierde
+ * casi toda la energía del golpe al deformarse y vibrar. Con la regla del máximo (`REGLA_REBOTE`) un rebote alto haría saltar al vehículo en cualquier suelo, así que
+ * se toman cifras bajas, en el orden de las tablas: madera 0,30, acero 0,25, aluminio 0,20, fibra 0,20.
+ */
 export const MATERIALES: readonly MaterialPieza[] = [
-  { id: 'madera', nombre: 'Madera', densidadKgM3: 600, resistenciaMPa: 40 },
-  { id: 'aluminio', nombre: 'Aluminio', densidadKgM3: 2700, resistenciaMPa: 240 },
-  { id: 'acero', nombre: 'Acero', densidadKgM3: 7850, resistenciaMPa: 400 },
-  { id: 'fibra', nombre: 'Fibra', densidadKgM3: 1600, resistenciaMPa: 600 },
+  { id: 'madera', nombre: 'Madera', densidadKgM3: 600, resistenciaMPa: 40, friccion: 0.4, rebote: 0.3 },
+  { id: 'aluminio', nombre: 'Aluminio', densidadKgM3: 2700, resistenciaMPa: 240, friccion: 0.47, rebote: 0.2 },
+  { id: 'acero', nombre: 'Acero', densidadKgM3: 7850, resistenciaMPa: 400, friccion: 0.57, rebote: 0.25 },
+  { id: 'fibra', nombre: 'Fibra', densidadKgM3: 1600, resistenciaMPa: 600, friccion: 0.3, rebote: 0.2 },
 ];
+
+/** F12: una superficie para los elementos del mundo (`ElementoMundo.friccion` 0–2 y `rebote` 0–1), que no son materiales de pieza (`IdMaterial` no las tiene). */
+export interface SuperficieMundo {
+  id: 'goma' | 'hielo';
+  nombre: string;
+  friccion: number;
+  rebote: number;
+}
+
+/**
+ * F12: superficies de fábrica para rampas, suelos y objetos sueltos del modo «Escenario».
+ * - goma: fricción 0,80, goma sobre hormigón seco 0,6–0,85 (Engineering ToolBox, misma tabla; se toma la parte alta). Rebote 0,75: una pelota de tenis cae de
+ *   254 cm y debe subir entre 135 y 147 cm (Reglas del Tenis de la ITF, apéndice I), restitución √(141/254) ≈ 0,75.
+ * - hielo: fricción 0,03, acero sobre hielo, cinética 0,03 (Engineering ToolBox, misma tabla). Rebote 0,10: estimado, el hielo se astilla y absorbe el golpe.
+ */
+export const SUPERFICIES_MUNDO: readonly SuperficieMundo[] = [
+  { id: 'goma', nombre: 'Goma', friccion: 0.8, rebote: 0.75 },
+  { id: 'hielo', nombre: 'Hielo', friccion: 0.03, rebote: 0.1 },
+];
+
+export function superficieMundo(id: SuperficieMundo['id']): SuperficieMundo {
+  const s = SUPERFICIES_MUNDO.find((x) => x.id === id);
+  if (!s) throw new Error(`superficie desconocida «${id}»`);
+  return s;
+}
 
 export const MATERIAL_POR_DEFECTO: IdMaterial = 'aluminio';
 
@@ -39,6 +78,7 @@ export function erroresDeMateriales(tabla: readonly MaterialPieza[] = MATERIALES
     vistos.add(m.id);
     if (!(m.densidadKgM3 > 0)) errores.push(`«${m.id}»: densidad no positiva`);
     if (!(m.resistenciaMPa > 0)) errores.push(`«${m.id}»: resistencia no positiva`);
+    for (const e of erroresDeContactoMaterial(m)) errores.push(`«${m.id}»: ${e}`);
   }
   for (const id of IDS_MATERIAL) if (!vistos.has(id)) errores.push(`falta el material «${id}»`);
   return errores;
