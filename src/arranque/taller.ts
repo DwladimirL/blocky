@@ -33,6 +33,8 @@ export function registrarTaller(ctx: Contexto): void {
     alCambiarPiezaEnMano: (p) => ui.marcarHerramienta(p),
     alPulsarAccion: (accion) => entrada.pulsarUnaVez(accion),
   });
+  // F12 (BL-T12-ARREGLOS 1): Forma con fricción y rebote solo con `?f12`.
+  taller.materialConContacto = ctx.f12;
   ctx.taller = taller;
   taller.refrescar();
 }
