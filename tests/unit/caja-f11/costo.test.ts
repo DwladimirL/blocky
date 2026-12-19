@@ -10,7 +10,7 @@ import { def, grafo, mallaCajaSubdividida, pieza } from './comun';
 describe('costo de la caja', () => {
   it('vista previa por cuadro con 1 536 triángulos y 5 × 5 × 5 puntos', () => {
     const malla = mallaCajaSubdividida([8, 8, 20]);
-    expect(triangulosDeMalla(malla)).toBe(TOPE_TRIANGULOS_MALLA);
+    expect(triangulosDeMalla(malla)).toBe(TOPE_TRIANGULOS_MALLA / 2); // BL-T11-NUCLEO2: el tope subió a 3 072; la medida sigue con 1 536
     expect(validarMalla(malla).ok).toBe(true);
     const g = grafo([pieza({ malla })]);
     const r = crearCajaControl(g, ['a'], def, { puntosPorEje: 5 });
