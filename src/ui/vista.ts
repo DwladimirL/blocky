@@ -198,8 +198,11 @@ export class HojaVista {
   cerrar(): void {
     if (!this.abierta) return;
     this.fondo.hidden = true;
-    this.focoAntes?.focus?.();
+    // BL-VR-15: si «Aa» quedó dentro del menú «Más» ya cerrado, el foco vuelve al botón «Más» que lo abrió (no al <body>).
+    const antes = this.focoAntes;
     this.focoAntes = null;
+    if (antes && antes.isConnected && antes.getClientRects().length > 0) return antes.focus();
+    document.querySelector<HTMLElement>('[data-prueba="primeros-mas"]')?.focus();
   }
 
   alternar(): void {

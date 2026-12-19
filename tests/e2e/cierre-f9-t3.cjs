@@ -267,7 +267,9 @@ async function recorrido(b, t) {
     await page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 5000 }).catch(() => undefined);
     afirmar((await page.evaluate(() => window.__blocky.estado().modo)) === 'taller', '«◀ Taller» sale de la prueba con un toque');
   }
-  await p.boton('[data-prueba="via-entrar"], [data-via-barra="entrar"]');
+  // BL-VR-11 llevó «Vía» al menú «Más» de arriba: se abre antes si el botón no se ve (BL-VR-15).
+  if ((await page.locator('[data-prueba="boton-via"] >> visible=true').count()) === 0) await p.boton('[data-prueba="primeros-mas"] >> visible=true');
+  await p.boton('[data-prueba="boton-via"] >> visible=true');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'via', null, { timeout: 5000 }).catch(() => undefined);
   afirmar((await page.evaluate(() => window.__blocky.estado().modo)) === 'via' && (await page.isVisible('[data-prueba="subir-nivel"]')), 'en el modo Vía se ve «◀ Taller»');
   await foto('7-via');

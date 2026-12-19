@@ -45,20 +45,23 @@ async function elegirPieza(page, tactil, uid, { sumar = false } = {}) {
   await esperar(700);
 }
 
-/** Suelta todo (hoja, punto, selección y la pieza en la mano): Esc con teclado, el ✕ de la placa o el botón activo de la paleta con toque. */
+/**
+ * Suelta todo (hoja, punto, selección y la pieza en la mano): Esc con teclado; con toque, el ✕ de la placa (`ctx-soltar`, BL-VR-15: un nivel por toque,
+ * como Esc; en el teléfono queda encima de la hoja, BL-VR-14), el ✕ de la hoja si la placa no se ve, o el botón activo de la paleta.
+ */
 async function cerrarHoja(page, tactil) {
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 8; i++) {
     const mano = await page.locator('.bl-paleta .bl-herramienta--activa').count();
     const placa = await page.isVisible('[data-prueba="ctx-soltar"]').catch(() => false);
-    // En el teléfono una hoja abierta tapa la placa (Seleccion.md): se cierra con su ✕ y la placa vuelve.
+    // Si una hoja abierta tapa la placa (Seleccion.md), se cierra con su ✕ y la placa vuelve.
     const hoja = page.locator('[data-prueba="hoja-cerrar"] >> visible=true').first();
     const conHoja = (await hoja.count()) > 0;
     if (!mano && !placa && !conHoja) return;
     if (!tactil) {
       await page.focus('#bl-lienzo').catch(() => undefined);
       await page.keyboard.press('Escape');
-    } else if (conHoja) await hoja.tap();
-    else if (placa) await page.tap('[data-prueba="ctx-soltar"]');
+    } else if (placa) await page.tap('[data-prueba="ctx-soltar"]');
+    else if (conHoja) await hoja.tap();
     else await page.tap('.bl-paleta .bl-herramienta--activa');
     await esperar(200);
   }

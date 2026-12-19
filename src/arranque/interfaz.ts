@@ -5,6 +5,16 @@ import { HojaAyudaTeclas } from '../ui/ayuda-teclas';
 import { EVENTO_LOGICA_ALTERNAR } from '../ui/logica/editor-logica';
 import { EVENTO_ALTERNAR_SILENCIO } from '../entrada/entrada';
 import type { Contexto } from './contexto';
+import type { FuenteEntrada } from '../contratos/entrada';
+import type { EstadoEntrada } from '../entrada/entrada';
+
+/**
+ * BL-VR-15: el ✕ de la placa de la selección suelta como Esc, un nivel por pulsación (subelemento → pieza → grupo → nada), porque pulsa el mismo
+ * botón abstracto `subirNivel` que la tecla: lo lee el taller en el cuadro siguiente con `a.pulsados.subirNivel`, sin otro camino.
+ */
+export function soltarUnNivel(entrada: Pick<EstadoEntrada, 'pulsarUnaVez'>, fuente: FuenteEntrada): void {
+  entrada.pulsarUnaVez('subirNivel', fuente);
+}
 
 export function registrarInterfaz(ctx: Contexto): void {
   const { raiz, escena, entrada, modelo, catalogo, esTactil } = ctx;
@@ -37,7 +47,8 @@ export function registrarInterfaz(ctx: Contexto): void {
     tamanoSeleccion: (f: number) => void ctx.taller.tamanoSeleccion(f),
     pasoGiroSeleccion: (g: number) => ctx.taller.ponerPasoGiroGrupo(g),
     renombrar: (_pieza, nombre) => ctx.taller.renombrarElegida(nombre).ok,
-    soltarSeleccion: () => void ctx.taller.sel.elegir({ tipo: 'nada' }),
+    // BL-VR-15: el ✕ de la placa (`ctx-soltar`) es Esc: suelta un nivel por pulsación por la acción abstracta `subirNivel`, el mismo camino que la tecla.
+    soltarSeleccion: () => soltarUnNivel(entrada, esTactil() ? 'toque' : 'raton'),
   });
 
   registrarAtajos(ctx);
