@@ -146,19 +146,28 @@ async function appReal(navegador, t) {
   await ctx.close();
 }
 
-/** BL-VR-11: Vía (o Mundo), Atajos (?) y el sonido viven en «Más»; Intro sobre «Probar ▶» abre la prueba y no coloca nada. */
+/** BL-VR-11: Vía (o Mundo), Atajos (?), Vista (Aa) y el sonido viven en «Más»; Intro sobre «Probar ▶» abre la prueba y no coloca nada. */
 async function masArriba(page, t) {
   const tocar = (sel) => (t.tactil ? page.tap(sel) : page.click(sel));
   await tocar('[data-prueba="primeros-mas"]');
   await esperar(200);
   const entradas = await page.evaluate(() => [...document.querySelectorAll('[data-prueba="menu-mas"] > button')].filter((b) => !b.hidden).map((b) => ({ p: b.dataset.prueba, nombre: b.getAttribute('aria-label') || b.textContent.trim(), rol: b.getAttribute('role') })));
   console.log(`    «Más»: ${entradas.map((e) => `${e.p} (${e.nombre})`).join(' · ')}`);
-  for (const p of ['abrir-guia', 'abrir-ejemplos', 'boton-via', 'ayuda', 'mas-sonido']) afirmar(entradas.some((e) => e.p === p && e.nombre && e.rol === 'menuitem'), `«Más» trae ${p} con nombre y role=menuitem`);
+  for (const p of ['abrir-guia', 'abrir-ejemplos', 'boton-via', 'ayuda', 'vista', 'mas-sonido']) afirmar(entradas.some((e) => e.p === p && e.nombre && e.rol === 'menuitem'), `«Más» trae ${p} con nombre y role=menuitem`);
   // Atajos (?): abre la hoja de atajos y el menú se cierra.
   await tocar('[data-prueba="menu-mas"] [data-prueba="ayuda"]');
   await esperar(300);
   const hoja = await page.evaluate(() => ({ menu: document.querySelector('[data-prueba="menu-mas"]').hidden, hoja: !!document.querySelector('.bl-ayuda-teclas:not([hidden]), [data-prueba="ayuda-teclas"]:not([hidden])') }));
   afirmar(hoja.menu && hoja.hoja, `«Atajos (?)» abre la hoja de atajos y cierra «Más» (${JSON.stringify(hoja)})`);
+  await page.keyboard.press('Escape');
+  await esperar(200);
+  // Vista (Aa): abre la hoja «Vista» desde «Más».
+  await tocar('[data-prueba="primeros-mas"]');
+  await esperar(150);
+  await tocar('[data-prueba="menu-mas"] [data-prueba="vista"]');
+  await esperar(300);
+  const vista = await page.evaluate(() => { const h = document.querySelector('.bl-hoja-vista, [data-prueba="hoja-vista"]'); return !!h && !h.hidden && getComputedStyle(h).display !== 'none'; });
+  afirmar(vista, `«Vista (Aa)» abre la hoja «Vista» (${vista})`);
   await page.keyboard.press('Escape');
   await esperar(200);
   // Sonido y volumen: oculto en el taller hasta pedirlo.

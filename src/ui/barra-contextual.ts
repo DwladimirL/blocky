@@ -995,13 +995,15 @@ export function engancharAyuda(raiz: HTMLElement): void {
   });
 }
 
-// — BL-VR-11: el primer nivel del taller vuelve a 12 (meta de F9). «Vía» (o «Mundo» con `?f12`), «Atajos (?)» y el sonido pasan al menú «Más» de la barra
+// — BL-VR-11: el primer nivel del taller vuelve a 12 (meta de F9). «Vía» (o «Mundo» con `?f12`), «Atajos (?)», «Vista (Aa)» y el sonido pasan al menú «Más» de la barra
 // de arriba (el de BL-MJ-4). Se mueven los mismos botones (conservan su nombre accesible, su `title`, su tecla y lo que hacen al tocarlos) —
 
 /** Los botones de la barra de arriba que viven en «Más», en el orden en que salen en el menú, con el texto que llevan ahí. */
 export const ENTRADAS_MAS_ARRIBA = [
   { selector: '[data-prueba="boton-via"]', texto: null },
   { selector: '[data-prueba="ayuda"]', texto: 'Atajos (?)' },
+  // BL-MJ-11: «Aa», la hoja «Vista» (tema, contraste, texto, movimiento y calidad).
+  { selector: '[data-prueba="vista"]', texto: 'Vista (Aa)' },
 ] as const;
 
 /** La entrada «Sonido y volumen» de «Más»: en el taller el control del sonido se ve solo después de pedirlo (en la prueba sigue a la vista). */
@@ -1016,7 +1018,7 @@ function cerrarMenuMas(menu: HTMLElement): void {
   menu.parentElement?.querySelector('[data-prueba="primeros-mas"]')?.setAttribute('aria-expanded', 'false');
 }
 
-/** Pasa al menú los botones que ya existen y faltan en él. Devuelve si ya están todos (Vía, Atajos y la entrada del sonido). */
+/** Pasa al menú los botones que ya existen y faltan en él. Devuelve si ya están todos (Vía, Atajos, Vista y la entrada del sonido). */
 export function ponerEntradasEnMas(doc: ParentNode): boolean {
   const menu = doc.querySelector<HTMLElement>('[data-prueba="menu-mas"]');
   if (!menu) return false;
