@@ -184,7 +184,7 @@ async function recorrido(b, t) {
   afirmar(await page.isVisible('[data-prueba="hoja-pestana-puntos"]'), 'Modelar abre su hoja con la pestaña Puntos');
   await p.boton('[data-prueba="hoja-pestana-puntos"]');
   await esperar(250);
-  if (!(await page.isVisible('[data-prueba="punto-v0"]')) && (await page.isVisible('.bl-esc [data-prueba="hoja-mas"], [data-prueba="hoja-mas"]'))) {
+  if (!(await page.isVisible('[data-prueba="punto-v0"]')) && (await page.locator('[data-prueba="hoja-mas"]:visible').count()) > 0) {
     await p.boton('[data-prueba="hoja-mas"]:visible');
     await esperar(200);
   }
