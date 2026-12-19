@@ -37,3 +37,7 @@
 
 /* «Por caja» armado o pegando: el cursor lo dice. */
 [data-caja-armada] canvas, [data-pegando] canvas { cursor: crosshair; }
+
+/* BL-T11-DEUDA (S12): lo que la caja toca, con contorno discontinuo mientras se arrastra (la envolvente de cada pieza en pantalla). */
+.bl-caja-sel__marcas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: var(--z-hud); pointer-events: none; overflow: visible; }
+.bl-caja-sel__marca { fill: color-mix(in srgb, var(--accent) 10%, transparent); stroke: var(--accent-edge); stroke-width: 2; stroke-dasharray: 5 3; stroke-linejoin: round; }

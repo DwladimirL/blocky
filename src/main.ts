@@ -205,7 +205,10 @@ async function arrancar(): Promise<void> {
     void abrirPlanos().then(() => elegirPestanaPlanos('ensambles'));
   });
   // F10 (BL-T10-MISPIEZAS, D-94): «Guardar como pieza» escucha `bl:guardar-como-pieza` (lo emite «Guardar como pieza» de la barra o de «Más») y guarda en «Mis piezas».
-  escucharGuardarComoPieza({ raiz, almacen: ensambles, grafo: () => modelo.grafo, def, miniatura: () => escena.miniatura(), aviso: (t) => ui.aviso(t), alGuardar: () => void taller.refrescarPaletaEnsambles() });
+  escucharGuardarComoPieza({ raiz, almacen: ensambles, grafo: () => modelo.grafo, def, miniatura: () => escena.miniatura(),
+    // BL-T11-DEUDA (S17): la silueta de 64 × 48 de lo elegido (sus esquinas en pantalla; `esquinasEnPantalla` está más abajo y se llama al abrir la hoja).
+    siluetas: (uids) => modelo.grafo.piezas.filter((p) => uids.includes(p.uid)).map((p) => esquinasEnPantalla(p)).filter((e): e is [number, number][] => !!e),
+    aviso: (t) => ui.aviso(t), alGuardar: () => void taller.refrescarPaletaEnsambles() });
   // Cierre de la tanda 6 (`Seleccion.md` v3 S19): guardada la pieza, se suelta lo elegido; la pieza nueva queda primera en «Mis piezas».
   document.addEventListener(EVENTO_PIEZA_GUARDADA, () => taller.sel.elegir({ tipo: 'nada' }));
   // BL-VR-4: botones de la cámara del taller (enfocar, ver todo, vistas exactas, frente, copiar y pegar); pasan por la entrada como las teclas.
@@ -437,6 +440,11 @@ async function arrancar(): Promise<void> {
     activo: () => !prueba && !modoViaAbierto() && !taller.hayHojaAbierta,
     bajo: (x, y) => ({ pieza: escena.raycastPiezas(x, y) !== null, asa: escena.asaBajo(x, y) !== null }),
     contar: (r) => piezasDe(seleccionPorCaja(cajaEnPantalla(r), modelo.grafo)).length,
+    // BL-T11-DEUDA (S12): lo que la caja toca se marca con contorno mientras se arrastra (la silueta de cada pieza, la misma que decide si entra).
+    siluetas: (r) => {
+      const uids = new Set(piezasDe(seleccionPorCaja(cajaEnPantalla(r), modelo.grafo)));
+      return modelo.grafo.piezas.filter((p) => uids.has(p.uid)).map((p) => esquinasEnPantalla(p)).filter((e): e is [number, number][] => !!e);
+    },
     elegirCaja: (r, sumar) => {
       const res = taller.sel.elegirPorCaja(cajaEnPantalla(r), sumar);
       if (res.ok && res.aviso) ui.aviso(res.aviso);
@@ -1064,6 +1072,8 @@ async function arrancar(): Promise<void> {
       ponerEspejo,
       modoEncaje: () => taller.modoEncaje,
       apoyoVisible: () => escena.apoyoVisible,
+      /** BL-T11-DEUDA (ES5): el anillo «⟲N» del fantasma. */
+      anilloNormalVisible: () => escena.anilloNormalVisible,
       planoEspejoVisible: () => escena.planoEspejoVisible,
       /** Abre un grafo como si se cargara un plano (un paso de deshacer), para preparar una prueba sin contar sus pasos. */
       abrirGrafo: (g: GrafoVehiculo) => {

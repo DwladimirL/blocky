@@ -319,3 +319,8 @@ body[data-clase="A"] .bl-forma.bl-hoja--herr:not([hidden]) {
 }
 body[data-clase="A"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-stats { display: none; }
 body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-stats__cuerpo { display: none; }
+
+/* BL-T11-DEUDA (`Seleccion.md` S17): con «Guardar como pieza» abierta en el iPad horizontal y la laptop (A), los stats del vehículo se esconden (la hoja ya
+   dice cuántas piezas y cuánto pesan): la escena pasa de 56 % a ≥ 60 % en 1366 × 1024. En M quedan en su placa, plegados. */
+body[data-clase="A"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-stats { display: none; }
+body[data-clase="M"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-stats__cuerpo { display: none; }

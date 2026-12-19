@@ -11,6 +11,7 @@ import { fichaDe } from '../ensambles/almacen';
 import { guardarComoPieza, nombrePropuestoPieza, nombreSinRepetir } from '../ensambles/guardar';
 import { normalizarNombre } from '../contratos/nombres';
 import { escapar, formatear } from './cifras';
+import { envolvente } from './caja-seleccion';
 import './forma.css';
 import './biblioteca-ensambles.css';
 import './guardar-pieza.css';
@@ -39,6 +40,8 @@ export interface EstadoHojaPieza {
   piezas: number;
   masaKg: number;
   miniatura: string | null;
+  /** BL-T11-DEUDA (S17): la silueta de lo elegido, 64 × 48, como SVG (`svgSiluetaPiezas`); si está, va en lugar de la miniatura. */
+  silueta?: string | null;
   nombre: string;
   /** El nombre ya lo usa algo de «Mis piezas» (S18). */
   nombreUsado: boolean;
@@ -53,6 +56,29 @@ export interface EstadoHojaPieza {
 /** El texto de la línea de resumen: «3 piezas · 59 kg. Se guarda tal cual: forma, material y cómo están unidas por dentro» (S17). Pura. */
 export function resumenHojaPieza(piezas: number, masaKg: number): string {
   return `${textoPiezas(piezas)} · ${formatear(masaKg, masaKg < 10 ? 1 : 0)} kg. Se guarda tal cual: forma, material y cómo están unidas por dentro`;
+}
+
+/** El tamaño de la silueta de la hoja (`Seleccion.md` S17), en px. */
+export const SILUETA_GUARDAR_PX: readonly [number, number] = [64, 48];
+
+/**
+ * BL-T11-DEUDA (S17): la silueta de lo elegido para la hoja: la envolvente en pantalla de cada pieza (como la ve la cámara), escalada para caber en
+ * 64 × 48 con 4 px de margen y centrada. Devuelve el contenido de un `<svg viewBox="0 0 64 48">` (polígonos), o null si no hay nada que dibujar. Pura.
+ */
+export function svgSiluetaPiezas(poligonos: readonly (readonly [number, number][])[], tam: readonly [number, number] = SILUETA_GUARDAR_PX): string | null {
+  const ps = poligonos.filter((p) => p.length >= 3 && p.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+  if (!ps.length) return null;
+  const xs = ps.flatMap((p) => p.map((q) => q[0]));
+  const ys = ps.flatMap((p) => p.map((q) => q[1]));
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const margen = 4;
+  const k = Math.min((tam[0] - 2 * margen) / Math.max(x1 - x0, 1e-6), (tam[1] - 2 * margen) / Math.max(y1 - y0, 1e-6));
+  const dx = (tam[0] - (x1 - x0) * k) / 2;
+  const dy = (tam[1] - (y1 - y0) * k) / 2;
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  return ps
+    .map((p) => `<polygon points="${p.map(([x, y]) => `${r1(dx + (x - x0) * k)},${r1(dy + (y - y0) * k)}`).join(' ')}" />`)
+    .join('');
 }
 
 /** ¿Se puede tocar «Guardar»? Con un nombre no vacío que nadie use y sin estar guardando. Pura. */
@@ -138,8 +164,10 @@ export class HojaGuardarPieza {
     if (!e) return;
     this.caja.dataset.state = e.error ? 'error' : e.nombreUsado ? 'error' : 'normal';
     const campo = this.caja.querySelector<HTMLInputElement>('[data-mia="nombre"]');
-    if (!antes || !campo || antes.piezas !== e.piezas || antes.miniatura !== e.miniatura) {
-      const mini = e.miniatura
+    if (!antes || !campo || antes.piezas !== e.piezas || antes.miniatura !== e.miniatura || antes.silueta !== e.silueta) {
+      const mini = e.silueta
+        ? `<svg class="bl-guardar__silueta bl-guardar__silueta--svg" data-prueba="guardar-silueta" viewBox="0 0 ${SILUETA_GUARDAR_PX[0]} ${SILUETA_GUARDAR_PX[1]}" width="${SILUETA_GUARDAR_PX[0]}" height="${SILUETA_GUARDAR_PX[1]}" role="img" aria-label="Silueta de lo que se guarda">${e.silueta}</svg>`
+        : e.miniatura
         ? `<img class="bl-guardar__silueta" src="${escapar(e.miniatura)}" alt="" width="64" height="48" />`
         : `<span class="bl-guardar__silueta bl-guardar__silueta--sin" aria-hidden="true">▦</span>`;
       this.caja.innerHTML = `
@@ -197,6 +225,8 @@ export interface DependenciasGuardarPieza {
   def: BuscarDefinicion;
   /** La silueta de lo que se ve (data URL) o null. */
   miniatura: () => string | null;
+  /** BL-T11-DEUDA (S17): las siluetas en pantalla (esquinas proyectadas) de estas piezas, para dibujar la silueta de 64 × 48 de la hoja. */
+  siluetas?: (piezas: readonly Uid[]) => [number, number][][];
   aviso: (texto: string) => void;
   /** Tras guardar (para volver a leer la paleta, soltar la selección…). */
   alGuardar?: (e: EnsambleGuardado) => void;
@@ -276,7 +306,8 @@ export function escucharGuardarComoPieza(d: DependenciasGuardarPieza): { hoja: H
     }
     borrador = { ...r.ensamble, miniatura: d.miniatura() };
     const res = resumenEnsamble(borrador);
-    estado = { piezas: res.piezas, masaKg: res.masaKg, miniatura: borrador.miniatura, nombre, nombreUsado: false, nombreLibre: nombre, guardando: false, error: null };
+    const silueta = d.siluetas ? svgSiluetaPiezas(d.siluetas(piezas).map((p) => envolvente(p))) : null;
+    estado = { piezas: res.piezas, masaKg: res.masaKg, miniatura: borrador.miniatura, silueta, nombre, nombreUsado: false, nombreLibre: nombre, guardando: false, error: null };
     hoja.mostrar(null);
     pintar({});
   };

@@ -32,3 +32,7 @@ body[data-compacto] .bl-herramienta.bl-ens-pieza .bl-ens-pieza__datos .bl-ens-et
 body[data-compacto] .bl-ens-pieza__datos { align-items: center; text-align: center; width: 100%; }
 body[data-compacto] .bl-ens-pieza__linea { justify-content: center; }
 body[data-compacto] .bl-ens-pieza__linea small { font-size: 10px; white-space: normal; }
+
+/* BL-T11-DEUDA (S17): la silueta de lo elegido, en SVG, con el relleno del fantasma y borde `accent-edge`. */
+.bl-guardar__silueta--svg { display: block; padding: 0; }
+.bl-guardar__silueta--svg polygon { fill: var(--ink-muted); fill-opacity: 0.55; stroke: var(--ink); stroke-width: 0.75; stroke-linejoin: round; }

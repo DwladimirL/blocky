@@ -52,3 +52,7 @@ body[data-clase="M"] .bl-tecnico { top: auto; bottom: calc(var(--paleta-tira-tab
 /* Teléfono (comprobación): hoja abajo con desplazamiento. */
 body[data-compacto] .bl-tecnico { left: var(--space-2); right: var(--space-2); top: auto; bottom: 84px; width: auto; max-height: 55%; padding: var(--space-2) var(--space-3); }
 body[data-compacto] .bl-tecnico__nota { display: none; }
+/* BL-T11-DEUDA (teléfono, solo «no se rompe»): la hoja técnica deja ver parte de la escena. Vertical: hasta el 40 % del alto; horizontal: a la derecha,
+   la mitad del ancho, bajo la barra (la escena y la barra contextual quedan a la izquierda). */
+body[data-compacto][data-clase="CV"] .bl-tecnico { max-height: 40%; }
+body[data-compacto][data-clase="CH"] .bl-tecnico { left: auto; right: max(var(--space-2), var(--sa-r)); width: min(50%, 420px); top: calc(var(--d-barra-alto) + var(--sa-t) + var(--space-2)); bottom: var(--space-2); max-height: none; }

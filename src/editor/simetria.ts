@@ -284,6 +284,15 @@ export function duplicarVolteado(grafo: GrafoVehiculo, def: BuscarDef, uids: rea
 }
 
 /**
+ * BL-T11-DEUDA (`Simetria.md` SM6): la comprobación previa de «Duplicar volteado», para apagar el botón antes de tocarlo. Es la misma de `duplicarVolteado`
+ * (no se repite: se le pregunta a ella sin aplicar nada): null si se puede, o el motivo (cruza X = 0, ya tiene gemela, la copia chocaría con…).
+ */
+export function motivoSinVolteado(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[]): string | null {
+  const r = duplicarVolteado(grafo, def, uids);
+  return r.ok ? null : (r.motivo ?? 'Volteado no se puede aquí.');
+}
+
+/**
  * Crea en `g` (copia de `base`) la gemela reflejada de cada pieza de `uids` (que no la tienen y no cruzan el plano), con sus uniones, cables, controles y
  * soldaduras. `gOrigen` es el grafo del que se leen las uniones (el mismo `base`, o el de después de colocar).
  */
