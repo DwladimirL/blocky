@@ -14,7 +14,7 @@ import { angulosCorte, normalCorte } from '../../ui/panel-esculpir';
 import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from '../esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from '../esculpir';
 import type { VistaPrevia } from './tipos';
-import { DURACION_TOQUE_MS, MOVIMIENTO_TOQUE_PX, conConvexosDeMalla, programarFueraDelCuadro } from './tipos';
+import { DURACION_TOQUE_MS, MOVIMIENTO_TOQUE_PX, conConvexosDeMalla, programarConFisica } from './tipos';
 import { TallerAjustar } from './ajustar';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import type { IdArista } from '../../contratos/malla';
@@ -51,12 +51,13 @@ export abstract class TallerEsculpir extends TallerAjustar {
    * navegador queda libre, `mallaConConvexos` los calcula (0,05–0,46 s con VHACD, `PA-21`) sin frenar el cuadro del arrastre. Si nada cambió entretanto,
    * ese paso se reemplaza por el mismo con convexos (deshacer + aplicar): sigue siendo un solo paso de deshacer. Si algo cambió (deshacer, otra operación),
    * no se toca: la física los pide al armar.
+   * D-126 (BL-T14-CARGA): sin la física cargada, espera a que cargue (`programarConFisica`).
    */
   protected aplicarMallaAlSoltar(g: GrafoVehiculo, piezas: Uid[]): void {
     this.completarMallaAhora();
     this.modelo.aplicarCambio(g);
     const aplicado = this.modelo.vista;
-    const cancelar = programarFueraDelCuadro(() => this.completarMallaAhora());
+    const cancelar = programarConFisica(() => this.completarMallaAhora());
     this.pendienteMalla = { aplicado, piezas, cancelar };
   }
 

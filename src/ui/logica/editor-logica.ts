@@ -42,14 +42,9 @@ import type { IdPlantilla } from '../../logica/plantillas';
 import { plantillaLogica, sumarALogica, textoDePlantilla } from '../../logica/plantillas';
 import './logica.css';
 
-/** El evento del documento con que la barra pide abrir o cerrar el editor (el botón «Lógica» vive en `Interfaz`). */
-export const EVENTO_LOGICA_ALTERNAR = 'bl:logica-alternar';
-/** El evento con que el editor avisa que se abrió o cerró y si alguna regla no corre (`detail`: `{ abierto, conProblemas }`): lo oye `Interfaz` para marcar su botón. */
-export const EVENTO_LOGICA_ESTADO = 'bl:logica-estado';
-export interface DetalleLogicaEstado {
-  abierto: boolean;
-  conProblemas: boolean;
-}
+// Los eventos viven en `eventos.ts` (F14, D-127: el arranque los usa sin cargar este trozo); se reexportan para quien ya los importaba de aquí.
+import { EVENTO_LOGICA_ALTERNAR, EVENTO_LOGICA_ESTADO, type DetalleLogicaEstado } from './eventos';
+export { EVENTO_LOGICA_ALTERNAR, EVENTO_LOGICA_ESTADO, type DetalleLogicaEstado };
 
 export interface GanchosEditorLogica {
   /** Pide el próximo toque sobre una pieza de la escena (`null` cancela). Recibe el `uid` tocado, o `null` si tocó el vacío. */

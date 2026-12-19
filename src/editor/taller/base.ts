@@ -25,7 +25,7 @@ import type { EjeGiro } from '../giro';
 import { type CambioActuador, type CampoPosicion } from '../actuador';
 import type { ConfiguracionActuador, ConfiguracionRueda } from '../../contratos/vehiculo';
 import { comprobarNombrePieza } from '../../vehiculo/nombres-pieza';
-import { EditorLogica } from '../../ui/logica/editor-logica';
+import { EditorLogicaPerezoso } from '../../ui/logica/cargar-logica';
 import { fijarContextoLogica } from '../../ui/logica/contexto-logica';
 import { unidadLogicaDeActuador } from '../../contratos/logica';
 import { nombresDePiezas } from '../../contratos/nombres';
@@ -105,7 +105,8 @@ export abstract class TallerBase {
   protected pasoGrupoM: number = PASO_MOVER_GRUPO_POR_DEFECTO_M;
   protected pasoGiroGrupo = 15;
   protected readonly panelMotor: PanelMotor;
-  protected readonly editorLogica: EditorLogica;
+  /** El editor de lógica, que llega en su propio trozo la primera vez que se abre (F14, D-127). */
+  protected readonly editorLogica: EditorLogicaPerezoso;
   /** Quien espera el próximo toque sobre una pieza (el editor de lógica, al elegir la salida de una regla), o null. */
   protected pedidoPieza: ((uid: Uid | null) => void) | null = null;
   // — ajustar (panel del motor y del material, D-31 a D-33) —
@@ -349,7 +350,7 @@ export abstract class TallerBase {
       },
       reglaConPieza: () => void this.reglaConPieza(),
     });
-    this.editorLogica = new EditorLogica(escena.lienzo.parentElement ?? document.body, modelo, def, {
+    this.editorLogica = new EditorLogicaPerezoso(escena.lienzo.parentElement ?? document.body, modelo, def, {
       pedirPieza: (cb) => (this.pedidoPieza = cb),
       alAbrir: () => {
         // Una sola hoja a la vez: se suelta la herramienta que hubiera.

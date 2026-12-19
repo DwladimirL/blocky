@@ -1,0 +1,43 @@
+/* Placa «Cargando la física…» de la primera prueba (D-124, BL-T14-CARGA). Solo tokens de src/estilo/tokens.css. */
+.bl-cargando-fisica {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: calc(100vw - 2 * var(--space-4));
+  padding: var(--space-4) var(--space-5);
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-panel);
+  font-family: var(--font-body);
+  text-align: center;
+}
+.bl-cargando-fisica[hidden] { display: none; }
+.bl-cargando-fisica__texto { font-weight: 600; }
+.bl-cargando-fisica[data-estado='fallo'] .bl-cargando-fisica__texto {
+  color: var(--worse);
+}
+.bl-cargando-fisica__volver {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.bl-cargando-fisica__volver:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}

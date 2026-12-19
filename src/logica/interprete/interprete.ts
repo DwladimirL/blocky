@@ -13,7 +13,7 @@ import { normalizarNombre } from '../../contratos/nombres';
 import type { OrdenPieza } from '../../contratos/ordenes';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { PASO_FISICA_S } from '../../fisica/constantes';
-import { TOLERANCIA_GRADOS, TOLERANCIA_M } from '../../fisica/actuadores';
+import { TOLERANCIA_GRADOS, TOLERANCIA_M } from '../../fisica/puras';
 import { configuracionDeActuador } from '../../stats/mecanismo';
 
 /** Cuántas veces, como mucho, se vuelve a evaluar un paso para que `llego` no mienta justo cuando la lógica cambia el objetivo de un actuador (ver `avanzar`). */

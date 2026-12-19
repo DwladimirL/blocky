@@ -105,6 +105,9 @@ import { estimarFlotacion } from '../stats/flotacion';
 import { DanoEnPrueba, type ContactoPieza, type CorteUniones } from './dano';
 import type { DanoDePrueba, EventoGolpe, ResumenDano } from '../contratos/dano';
 import { unionesSinRomper } from '../contratos/vehiculo';
+// D-125 (BL-T14-CARGA): lo puro vive en `puras.ts` (sin Rapier) para que el arranque no arrastre este módulo; se vuelve a exportar aquí.
+import { esPuntoMovil, esUnionDeMecanismo, rotulasEntreRuedas } from './puras';
+export { esBisagraDeRueda, esPuntoMovil, esUnionDeMecanismo, rotulasEntreRuedas } from './puras';
 
 let listo: Promise<void> | null = null;
 
@@ -293,65 +296,12 @@ function aVec(r: { x: number; y: number; z: number }): Vector3 {
   return new Vector3(r.x, r.y, r.z);
 }
 
-/** ¿Este punto de un mecanismo es de su lado móvil? Todo punto que no es la `base` (la `salida` de la bisagra, la `punta` del pistón). */
-export function esPuntoMovil(def: BuscarDef, grafo: GrafoVehiculo, pieza: Uid, punto: string): boolean {
-  const p = grafo.piezas.find((x) => x.uid === pieza);
-  return !!p && !!def(p.tipo)?.actuador && punto !== 'base';
-}
 
 /**
  * Agrupa piezas por uniones fijas y por soldadura (union-find): cada grupo es un solo cuerpo. La unión fija que sale del lado móvil de un
  * mecanismo no junta: lo que cuelga de ahí es otro cuerpo, unido al primero por el actuador (D-39). Lo que cuelga de varias uniones móviles
  * de un mismo mecanismo va junto.
  */
-/**
- * ¿Es una unión de mecanismo armado a mano (BL-MEC: corredera, rótula o una bisagra hecha con «Unir», que trae su `ancla`)? Esas solo se mueven en el banco:
- * en el vehículo cuentan sus cifras y la unión queda rígida, como fija (decisión de 2026-12-04, que mantiene D-47).
- * Con `grafo` y `def`, una bisagra con una rueda en un solo lado (BL-VR-7) tampoco es mecanismo: es el eje de una rueda, puesta con «Unir» en vez de en su punto,
- * y la física la arma como rueda de rayo, igual que la del catálogo. Sin ellos no se puede saber qué pieza es, y la regla queda como antes.
- */
-export function esUnionDeMecanismo(u: Union, grafo?: GrafoVehiculo, def?: BuscarDef): boolean {
-  // F10 (D-90): una bisagra en un punto libre la deja el encaje a la superficie para una rueda (su `ancla` es el punto de la cara, no un giro armado con «Unir»):
-  // es una rueda como las de los puntos del catálogo, no un mecanismo que quede rígido fuera del banco.
-  return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined && !esUnionEnPuntoLibre(u) && !esBisagraDeRueda(u, grafo, def));
-}
-
-
-export { esBisagraDeRueda };
-
-/**
- * D-78 (F8): las rótulas que unen dos partes con ruedas propias. Fuera del banco y sin «Mecanismos en vivo» se simulan igual (los vagones de un tren toman las curvas);
- * todo otro mecanismo queda rígido (enmienda de D-47). Regla por forma, no por tren (RD-30): una parte es lo que queda unido sin pasar por esas rótulas, y tiene ruedas
- * si lleva alguna rueda o rueda de tren. Una rótula que no cumple cuenta rígida, y eso puede juntar partes: se repite hasta que nada cambia.
- */
-export function rotulasEntreRuedas(grafo: GrafoVehiculo, def: BuscarDef): Set<Uid> {
-  const vivas = new Set(grafo.uniones.filter((u) => u.tipo === 'rotula').map((u) => u.uid));
-  const esRueda = (uid: Uid) => esCategoriaRueda(def(grafo.piezas.find((p) => p.uid === uid)?.tipo ?? '')?.categoria);
-  for (let cambio = true; cambio && vivas.size > 0; ) {
-    cambio = false;
-    const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
-    const raiz = (x: Uid): Uid => {
-      while (padre.get(x) !== x) x = padre.get(x)!;
-      return x;
-    };
-    for (const u of grafo.uniones) {
-      if (vivas.has(u.uid) || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
-      padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
-    }
-    const conRuedas = new Set(grafo.piezas.filter((p) => esRueda(p.uid)).map((p) => raiz(p.uid)));
-    for (const u of grafo.uniones) {
-      if (!vivas.has(u.uid)) continue;
-      const a = padre.has(u.a.pieza) ? raiz(u.a.pieza) : null;
-      const b = padre.has(u.b.pieza) ? raiz(u.b.pieza) : null;
-      if (a === null || b === null || a === b || !conRuedas.has(a) || !conRuedas.has(b)) {
-        vivas.delete(u.uid);
-        cambio = true;
-      }
-    }
-  }
-  return vivas;
-}
-
 function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false, vivas: ReadonlySet<Uid> = new Set(), rigidasExtra: ReadonlySet<Uid> = new Set()): Uid[][] {
   const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
   const raiz = (x: Uid): Uid => {

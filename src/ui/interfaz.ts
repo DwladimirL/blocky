@@ -23,8 +23,8 @@ import { htmlVistaPrevia } from './vista-previa';
 import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, htmlDiagnostico, sinAvisosDeActuador, type DetalleDiagnostico, type DiagnosticoConSinCifra } from './diagnostico-html';
 import { diagnosticoDiceFaltaFuerza, SELECTOR_FALTA_FUERZA_HUD, sinFaltaFuerzaRepetida } from './un-aviso';
-import { EVENTO_LOGICA_ALTERNAR, EVENTO_LOGICA_ESTADO, type DetalleLogicaEstado } from './logica/editor-logica';
-import { MonitorLogica } from './logica/monitor-logica';
+import { EVENTO_LOGICA_ALTERNAR, EVENTO_LOGICA_ESTADO, type DetalleLogicaEstado } from './logica/eventos';
+import { MonitorLogicaPerezoso } from './logica/cargar-logica';
 import type { EstadoLogica } from '../contratos/logica';
 import { HojaVista } from './vista';
 import { conectarTeclasTecnico } from '../entrada/entrada';
@@ -121,7 +121,8 @@ export class Interfaz {
   private cuerpoStats: HTMLElement;
   private vista: HTMLElement;
   private hud: HTMLElement;
-  private monitorLogica: MonitorLogica;
+  /** El monitor de la prueba, que llega con el trozo del editor de lógica al probar con reglas (F14, D-127). */
+  private monitorLogica: MonitorLogicaPerezoso;
   private ultimoModoLogica: string | null | undefined = undefined;
   /** Un estado de la lógica puesto con `__blockyLogica.mostrar` (pruebas de punta a punta): el intérprete no lo pisa. */
   private logicaFijada = false;
@@ -226,7 +227,7 @@ export class Interfaz {
     this.cuerpoStats = el(raiz, '.bl-stats__cuerpo');
     this.vista = el(raiz, '.bl-vista');
     this.hud = el(raiz, '.bl-hud');
-    this.monitorLogica = new MonitorLogica(this.hud);
+    this.monitorLogica = new MonitorLogicaPerezoso(this.hud);
     // Para las pruebas de punta a punta: un estado puesto desde la consola (`__blockyLogica.mostrar(estado)`) queda fijo y el del intérprete (que `main.ts` manda cada 100 ms)
     // no lo pisa hasta `__blockyLogica.mostrar(null)` o hasta que la prueba empieza o termina. Sin efecto en el juego.
     (window as unknown as Record<string, unknown>).__blockyLogica = {
@@ -405,7 +406,7 @@ export class Interfaz {
     this.barraModo.textContent = modo === 'taller' ? 'Taller' : 'Prueba';
     this.botonProbar.hidden = modo !== 'taller';
     el<HTMLElement>(this.raiz, '[data-accion="logica"]').hidden = modo !== 'taller';
-    this.monitorLogica.reiniciar();
+    this.monitorLogica.reiniciar(modo === 'manejo');
     this.ultimoModoLogica = undefined;
     this.paleta.hidden = modo !== 'taller';
     this.stats.hidden = modo !== 'taller';

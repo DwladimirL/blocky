@@ -12,7 +12,7 @@ import type { AjustePincel, CifrasMalla, IdArista, IdCara, IdVertice, MallaPieza
 import { PUNTOS_CAJA_POR_DEFECTO, idArista, nombreDeCara, normalDeCara, triangulosDeMalla } from '../../contratos/malla';
 import { aMalla } from '../../catalogo/malla/nucleo/convertir';
 import { fusionarVertices, subdividir } from '../../catalogo/malla/operaciones/poligonal';
-import { mallaConConvexos } from '../../vehiculo/colliders-malla';
+import { cargarFisica, fisicaSiEsta } from '../../fisica/cargar';
 import { quitarConGemela } from '../../editor/simetria';
 import { sinConvexos } from '../../editor/malla';
 import { combinarPiezas, operarConEspejo, vistaPreviaMoldear, type VistaPreviaPieza } from '../../editor/malla/booleanas';
@@ -205,10 +205,15 @@ interface EstadoModelarF11 {
   cursorPincel: { uid: Uid; cursor: CursorPincel } | null;
 }
 
-/** La malla con sus convexos (al soltar, D-95); sin Rapier (pruebas en Node) queda como está y la física los calcula al probar. */
+/**
+ * La malla con sus convexos (al soltar, D-95); sin Rapier (pruebas en Node) queda como está y la física los calcula al probar.
+ * D-126 (BL-T14-CARGA): igual si la física aún no cargó (`fisicaSiEsta()` null).
+ */
 function conConvexosMalla(m: MallaPieza): MallaPieza {
+  const fisica = fisicaSiEsta();
+  if (!fisica) return m;
   try {
-    return mallaConConvexos(m);
+    return fisica.mallaConConvexos(m);
   } catch {
     return m;
   }
@@ -1584,6 +1589,8 @@ export class ModelarF11 {
   sincronizar(): boolean {
     const m = this.m11;
     const e = this.estadoHojaF11();
+    // D-126 (BL-T14-CARGA): con la hoja de Modelar de F11 abierta se pide la física, para que los convexos al soltar ya la tengan (una sola carga).
+    if (e && !fisicaSiEsta()) void cargarFisica().catch(() => {});
     if (e || m.hoja) this.hojaF11.actualizar(e);
     this.dibujarF11();
     if (!e && m.cursor) m.cursor.mostrar(null);

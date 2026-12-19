@@ -18,7 +18,7 @@ import type { ModoVia } from '../editor/modo-via';
 import type { ModoEscenario } from '../editor/modo-escenario';
 import { conectarTeclado, EstadoEntrada, type GestoGizmo } from '../entrada/entrada';
 import { crearControlesTactiles, type ControlesTactiles } from '../entrada/controles-tactiles';
-import { iniciarRapier } from '../fisica/simulacion';
+import { cargarFisica } from '../fisica/cargar';
 import type { SesionPrueba } from '../manejo/prueba';
 import { escenarioPorId } from '../mundo/escenarios';
 import { AlmacenPlanos } from '../planos/almacen';
@@ -92,10 +92,15 @@ export interface Contexto {
   /** El grafo y la hoja con que corre la prueba actual: el diagnóstico en vivo lee de aquí (la hoja no cambia mientras se prueba, D-11). */
   pruebaGrafo: GrafoVehiculo | null;
   pruebaHoja: ReturnType<typeof calcularHojaCarro> | null;
+  /** F13 (BL-VR-20): el golpe en N que cortó cada unión en las pruebas de esta sesión (unión → N). El diagnóstico del taller lo usa para decir «golpe X N > Y N»; solo cuenta para las uniones que siguen rotas. */
+  golpesUniones: Map<string, number>;
   /** El último diagnóstico (D-35, D-45): estimado en el taller, en vivo en la prueba. Lo muestran la interfaz y la escena; `__blocky.estado()` lo expone. */
   diagnostico: DiagnosticoCalculado | null;
+  /** «Probar ▶». Si la física aún no cargó (D-124), sale la placa «Cargando la física…» y la prueba empieza cuando carga (`arranque/prueba.ts`). */
   entrarPrueba: () => void;
   volverAlTaller: () => void;
+  /** BL-T14-CARGA (D-124): si se espera la física para entrar a la prueba (o la placa dice que falló), lo cancela y esconde la placa. true si había algo que cancelar. */
+  cancelarCargaFisica: () => boolean;
 
   // — interfaz-informacion (`interfaz.ts`) —
   ui: Interfaz;
@@ -193,8 +198,9 @@ export function f13Encendida(search: string): boolean {
 }
 
 /**
- * Lo primero del arranque, en el orden de siempre: catálogo, modelo, Rapier (WebAssembly), escenario, escena, entrada, rendimiento y planos.
- * El resto del contexto lo llenan las funciones `registrar…`.
+ * Lo primero del arranque, en el orden de siempre: catálogo, modelo, escenario, escena, entrada, rendimiento y planos.
+ * El resto del contexto lo llenan las funciones `registrar…`. Rapier ya no se espera aquí (D-124): la física se precarga tras mostrar el taller
+ * (`precargarFisicaAlQuedarLibre`, la llama `main.ts`) o se pide al probar.
  */
 export async function crearContexto(): Promise<Contexto> {
   const raiz = document.getElementById('bl-app')!;
@@ -212,8 +218,7 @@ export async function crearContexto(): Promise<Contexto> {
   // — modelo-vehiculo —
   const modelo = new ModeloVehiculo();
 
-  // — simulacion-fisica — (carga el WebAssembly de Rapier)
-  await iniciarRapier();
+  // — simulacion-fisica — a pedido (D-124, BL-T14-CARGA): `src/fisica/cargar.ts`; el taller abre sin esperar a Rapier.
 
   // — mundo-pruebas —
   // `?escenario=lomas-y-tramo` en la dirección elige el terreno; sin él, o con un id que no existe, el de F0.
@@ -264,6 +269,8 @@ export async function crearContexto(): Promise<Contexto> {
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,
+    golpesUniones: new Map<string, number>(),
+    cancelarCargaFisica: () => false,
     diagnostico: null,
     capas: null,
     dibujoEnganches: null,
@@ -274,4 +281,21 @@ export async function crearContexto(): Promise<Contexto> {
     elegirPestanaPlanos: () => {},
   } satisfies Partial<Contexto>;
   return ctx as Partial<Contexto> as Contexto;
+}
+
+/**
+ * D-124 (BL-T14-CARGA): la precarga de la física. `main.ts` la llama cuando el taller ya está listo (`window.__blocky.estado`); se pide en el primer
+ * momento libre (`requestIdleCallback`, o un `setTimeout` de 0 donde no está) para no frenar el primer dibujo. Si falla (sin red), no pasa nada:
+ * «Probar ▶» la vuelve a pedir y dice si no se pudo. Devuelve la promesa de la carga (resuelve también si falla).
+ */
+export function precargarFisicaAlQuedarLibre(): Promise<void> {
+  const g = globalThis as unknown as { requestIdleCallback?: (cb: () => void, op?: { timeout: number }) => number };
+  return new Promise<void>((listo) => {
+    const ir = (): void => void cargarFisica().then(
+      () => listo(),
+      () => listo(),
+    );
+    if (g.requestIdleCallback) g.requestIdleCallback(ir, { timeout: 500 });
+    else setTimeout(ir, 0);
+  });
 }

@@ -2,9 +2,11 @@
 import type { PerfilEntrada } from '../contratos/entrada';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { diagnosticarTaller, reiniciarDiagnosticoDePrueba } from '../diagnostico/diagnostico';
-import { esUnionDeMecanismo, rotulasEntreRuedas } from '../fisica/simulacion';
+import { esUnionDeMecanismo, rotulasEntreRuedas } from '../fisica/puras';
 import { puedeManejarse, tipoVehiculoDe, usaJoystick } from '../manejo/ordenes';
-import { SesionPrueba } from '../manejo/prueba';
+import type { SesionPrueba } from '../manejo/prueba';
+import { cargarFisica, estadoFisica, fisicaSiEsta } from '../fisica/cargar';
+import { PlacaCargandoFisica } from '../ui/cargando-fisica';
 import { DibujoEnganches } from '../render/enganche';
 import { avisoCintaQuieta } from '../render/objetos-mundo';
 import { mecanismosEnVivo } from '../rendimiento/ajustes';
@@ -18,7 +20,7 @@ import { escenarioPorId, OLEAJE_MAR_POR_DEFECTO, terrenosDeClima } from '../mund
 import { cifrasEnElAgua } from '../stats/agua';
 import { ClimaUI, PlacaAgua, type TerrenoClima } from '../ui/clima';
 import { PARED } from '../mundo/escenarios';
-import { QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE, textoPlacaAgua, textoPlacaHelicePrueba, type LecturaAgua } from '../manejo/prueba';
+import { QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE, textoPlacaAgua, textoPlacaHelicePrueba, type LecturaAgua } from '../manejo/textos-prueba';
 import type { AvisoBandaF13 } from '../ui/modo-escenario';
 
 /** BL-T13-ARREGLOS (BL-F13-VIVO 7): la placa del agua de la prueba (la monta `registrarClima`, solo con `?f13`). */
@@ -55,7 +57,10 @@ export function registrarPrueba(ctx: Contexto): void {
 
   const perfil = (modo: PerfilEntrada['modo'], vehiculo: PerfilEntrada['vehiculo'] = 'tierra'): PerfilEntrada => ({ modo, vehiculo });
 
+  /** Entra a la prueba con la física ya cargada (la envuelve `entrarConCarga`, abajo, que la espera si hace falta). */
   function entrarPrueba(): void {
+    const fisica = fisicaSiEsta();
+    if (!fisica) return;
     const g = modelo.grafo;
     // F8 (`ModoVia.md`, V1): «Probar ▶» con un tren y sin vía abre el modo «Vía» vacío.
     if (editorVia.via.tramos.length === 0 && g.piezas.some((p) => p.tipo === 'rueda-tren' || def(p.tipo)?.categoria === 'rueda-tren')) {
@@ -105,7 +110,7 @@ export function registrarPrueba(ctx: Contexto): void {
           }
         : {}),
     };
-    const prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), opcionesPrueba);
+    const prueba = new fisica.SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), opcionesPrueba);
     if (modoEsc) {
       // Los objetos se dibujan desde su lugar de salida; el bucle los mueve con la física cada cuadro.
       modoEsc.dibujo.mostrar(true);
@@ -151,6 +156,12 @@ export function registrarPrueba(ctx: Contexto): void {
   function volverAlTaller(): void {
     const prueba = ctx.prueba;
     if (!prueba) return;
+    // BL-VR-20: antes de `salir()` (que libera la física y manda el daño al taller), el golpe de cada unión que se cortó, para el diagnóstico.
+    if (ctx.f13) {
+      for (const l of prueba.danoFinal.resumen.lineas) {
+        if (l.tipo === 'suelta' && l.union && l.cifra.valor !== null) ctx.golpesUniones.set(l.union, l.cifra.valor);
+      }
+    }
     prueba.salir();
     pantallaConvoy.salirPrueba();
     ctx.toquePrueba?.salir();
@@ -185,7 +196,7 @@ export function registrarPrueba(ctx: Contexto): void {
     ctx.capas?.fijarModo('taller');
     taller.activar(true);
     taller.refrescar();
-    ctx.mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def)));
+    ctx.mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def), ctx.golpesUniones));
     ctx.pintarSeleccion();
   }
   ctx.entrarPrueba = entrarPrueba;
@@ -198,6 +209,57 @@ export function registrarPrueba(ctx: Contexto): void {
   // F13 (BL-T13-CIERRE-A): el clima, el oleaje y el terreno de la prueba (solo con `?f13`). Va aquí, tras la prueba, porque envuelve `entrarPrueba` y
   // `volverAlTaller` (y `main.ts` no es de este encargo).
   registrarClima(ctx);
+  // BL-T14-CARGA (D-124): la última envoltura de «Probar ▶», por fuera de la del clima: espera la física si aún no cargó.
+  registrarCargaFisica(ctx);
+}
+
+/**
+ * D-124 (BL-T14-CARGA): «Probar ▶» sin la física cargada. La escena del taller se queda y sale la placa «Cargando la física…» con «Volver al taller»;
+ * cuando carga, entra a la prueba (con lo que haya en el taller en ese momento). Cancelada (el botón, Esc, «◀ Taller»: `ctx.cancelarCargaFisica`), no
+ * entra aunque la carga termine. Si falla, la placa lo dice; «Probar ▶» otra vez lo vuelve a intentar. Con la física ya cargada, entra enseguida como antes.
+ */
+function registrarCargaFisica(ctx: Contexto): void {
+  let espera: { cancelada: boolean } | null = null;
+  const cancelar = (): boolean => {
+    if (!espera && placa.estado === null) return false;
+    if (espera) espera.cancelada = true;
+    espera = null;
+    placa.mostrar(null);
+    ctx.lienzo.focus({ preventScroll: true });
+    return true;
+  };
+  const placa = new PlacaCargandoFisica(ctx.raiz, () => void cancelar());
+  const entrarConFisica = ctx.entrarPrueba;
+  ctx.entrarPrueba = () => {
+    if (fisicaSiEsta()) {
+      if (placa.estado !== null) placa.mostrar(null);
+      entrarConFisica();
+      return;
+    }
+    if (espera) return;
+    const esta = { cancelada: false };
+    espera = esta;
+    placa.mostrar('cargando');
+    cargarFisica().then(
+      () => {
+        if (esta.cancelada || espera !== esta) return;
+        espera = null;
+        placa.mostrar(null);
+        if (!ctx.prueba) ctx.entrarPrueba();
+      },
+      () => {
+        if (esta.cancelada || espera !== esta) return;
+        espera = null;
+        placa.mostrar('fallo');
+      },
+    );
+  };
+  ctx.cancelarCargaFisica = cancelar;
+  // Para las pruebas de punta a punta (`humo.cjs`, `sin-conexion.cjs`): lo que dice la placa ahora (null escondida) y en qué va la carga de la física.
+  (window as unknown as { __blockyCarga?: object }).__blockyCarga = {
+    placa: () => placa.estado,
+    fisica: () => estadoFisica(),
+  };
 }
 
 /** El terreno como sale en la lista de la hoja: con agua calma (Lago) u oleaje (Mar), o seco. Pura. */
