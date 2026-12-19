@@ -2,12 +2,12 @@
 // Chromium del contenedor, 4 núcleos); el iPad de referencia (D-83) los confirma en BL-F11-VIVO. Son constantes: cambiarlos no cambia ningún contrato.
 
 /**
- * Más triángulos que esto por pieza y la operación no se aplica (`no-cabe`). Lo fija `validarMalla` al soltar, que crece con el cuadrado de los triángulos
- * (busca cruces arista × cara): 768 → 61 ms, 1 152 → 126 ms, 3 072 → 906 ms. Con 1 536, unos 220 ms (sin medir: cuenta cuadrática). Un trazo de pincel no
- * pesa (≤ 0,4 ms por cuadro con 3 072) ni los convexos (≤ 0,5 s, no dependen de los triángulos). Si `validarMalla` busca los cruces con la grilla, el tope
- * puede subir a 3 072 o más (pedido en la entrega).
+ * Más triángulos que esto por pieza y la operación no se aplica (`no-cabe`). Lo fija `validarMalla` al soltar. Con la grilla de cajas de BL-T11-T3-CIERRE
+ * ya no es cuadrática: 3 072 triángulos 906 → 34 ms (Chromium del contenedor). BL-T11-NUCLEO2 lo sube de 1 536 a 3 072 (decisión del central, 18-dic);
+ * `tests/unit/nucleo2-f11/tope.test.ts` mide `validarMalla` a 3 072 en Node. El iPad de referencia (D-83) lo vuelve a medir en BL-F11-VIVO. Un trazo de
+ * pincel no pesa (≤ 0,4 ms por cuadro con 3 072) ni los convexos (≤ 0,5 s, no dependen de los triángulos).
  */
-export const TOPE_TRIANGULOS_MALLA = 1536;
+export const TOPE_TRIANGULOS_MALLA = 3072;
 
 /**
  * Más convexos que esto por pieza y la física usa el casco convexo con el aviso «choque aproximado». El mismo tope que las esculpidas (`TOPE_CONVEXOS`):

@@ -154,6 +154,12 @@ export const MOTIVOS_MALLA: Record<ProblemaMalla, string> = {
   cruzada: 'la malla se cruza consigo misma',
 };
 
+/**
+ * BL-T11-NUCLEO2: el motivo de `partida` cuando uno de los trozos es una cavidad cerrada (sus caras miran hacia adentro: un hueco ciego que no toca ninguna
+ * cara de la pieza). El problema sigue siendo `partida`; solo cambia lo que dice el aviso.
+ */
+export const MOTIVO_HUECO_ENCERRADO = 'el hueco quedaría encerrado dentro de la pieza';
+
 /** El motivo de una booleana que deja la pieza en dos trozos (criterio 13). */
 export const MOTIVO_PARTE_EN_DOS = 'la resta parte la pieza en dos';
 
@@ -195,6 +201,28 @@ export function volumenMallaMm3(m: Pick<MallaPieza, 'vertices' | 'caras'>): numb
     v6 += punto(ps[0]!, newell(ps));
   }
   return v6 / 6;
+}
+
+/**
+ * BL-T11-NUCLEO2: el centroide del volumen encerrado (centro de masa con densidad pareja), en mm del marco de la pieza: suma de los tetraedros desde el
+ * origen con cada cara en abanico (con signo, así sirve para caras no convexas). null si la malla no encierra volumen. Pura.
+ */
+export function centroideMallaMm(m: Pick<MallaPieza, 'vertices' | 'caras'>): Vec3 | null {
+  const pos = posiciones(m);
+  let v6 = 0;
+  const c: Vec3 = [0, 0, 0];
+  for (const cara of m.caras) {
+    const a = pos.get(cara.v[0]!)!;
+    for (let k = 1; k < cara.v.length - 1; k++) {
+      const b = pos.get(cara.v[k]!)!;
+      const d = pos.get(cara.v[k + 1]!)!;
+      const vol = punto(a, [b[1] * d[2] - b[2] * d[1], b[2] * d[0] - b[0] * d[2], b[0] * d[1] - b[1] * d[0]]);
+      v6 += vol;
+      for (let e = 0; e < 3; e++) c[e] = c[e]! + (vol * (a[e]! + b[e]! + d[e]!)) / 4;
+    }
+  }
+  if (Math.abs(v6) < 1e-9) return null;
+  return [c[0] / v6, c[1] / v6, c[2] / v6];
 }
 
 /** Volumen en m³. Pura. */
@@ -288,7 +316,17 @@ export function validarMalla(x: unknown, opciones: { topeTriangulos?: number } =
   for (const v of m.vertices) padre.set(v.id, v.id);
   for (const c of m.caras) for (const i of c.v) padre.set(raiz(i), raiz(c.v[0]!));
   const trozos = new Set(m.vertices.map((v) => raiz(v.id))).size;
-  if (trozos > 1) return falla('partida', `${MOTIVOS_MALLA.partida} (${trozos})`);
+  if (trozos > 1) {
+    // BL-T11-NUCLEO2: un trozo con volumen negativo es una cavidad cerrada (sus caras miran hacia adentro), no un trozo suelto.
+    const porTrozo = new Map<number, number>();
+    for (const c of m.caras) {
+      const ps = c.v.map((i) => pos.get(i)!);
+      const r = raiz(c.v[0]!);
+      porTrozo.set(r, (porTrozo.get(r) ?? 0) + punto(ps[0]!, newell(ps)));
+    }
+    if ([...porTrozo.values()].some((v6) => v6 < 0)) return falla('partida', MOTIVO_HUECO_ENCERRADO);
+    return falla('partida', `${MOTIVOS_MALLA.partida} (${trozos})`);
+  }
 
   const volumenMm3 = volumenMallaMm3(m);
   if (Math.abs(volumenMm3) < VOLUMEN_MIN_MM3) return falla('volumenCero');
@@ -532,7 +570,8 @@ export type ResultadoOperacion =
 
 /**
  * Por qué no se aplica una operación, como código para la vista previa (BL-P9 `Malla.md`: la hoja apaga Aplicar y dice el motivo): `parte-en-dos`
- * (`MOTIVO_PARTE_EN_DOS`), `atravesaria` (`MOTIVO_ATRAVESARIA`, D-97), `no-cabe` (pasa el tope de triángulos de `PA-21`, con la cifra en el motivo),
+ * (`MOTIVO_PARTE_EN_DOS`), `atravesaria` (`MOTIVO_ATRAVESARIA`, D-97), `no-cabe` (pasa el tope de triángulos de `PA-21`, con la cifra en el motivo; el bisel lo usa también cuando el ancho no cabe en la
+ * arista, aviso MO4 de BL-P9),
  * `malla-abierta`, `se-cruza` (la herramienta de Combinar no toca la pieza o la cruza mal) y `caras-cruzadas` (el resultado se cruza consigo mismo).
  */
 export type CodigoNoAplica = 'parte-en-dos' | 'atravesaria' | 'no-cabe' | 'malla-abierta' | 'se-cruza' | 'caras-cruzadas';
@@ -632,6 +671,11 @@ export interface PedidoExtruir {
   caras: IdCara[];
   distanciaMm: number;
   atravesar?: true;
+  /**
+   * BL-T11-NUCLEO2 (de BL-T11-OPS-A, BL-P9 `Malla.md` 8–9): «Margen» en mm, encoge la cara antes de extruirla (*inset*). Sin él: 0 hacia afuera y
+   * `MARGEN_HUECO_POR_DEFECTO_MM` de `operaciones/extruir.ts` en el hueco.
+   */
+  margenMm?: number;
 }
 export type OperacionExtruir = (malla: MallaPieza, pedido: PedidoExtruir) => ResultadoOperacion;
 
@@ -657,12 +701,32 @@ export type BucleDeAristas = (malla: MallaPieza, arista: IdArista) => IdArista[]
 export interface PedidoSubdividir {
   caras?: IdCara[];
   aristaMaxMm?: number;
+  /** BL-T11-NUCLEO2 (de BL-T11-OPS-B, BL-P9): cuántas veces se subdivide (1, 2 o 3; sin él, una). */
+  veces?: number;
 }
 export type OperacionSubdividir = (malla: MallaPieza, pedido: PedidoSubdividir) => ResultadoOperacion;
 
 /** Cuchilla libre: un trazo de dos o más puntos sobre la superficie (cada uno con su cara), que parte las caras por donde pasa. */
+/**
+ * Cortar un bucle (*loop cut*, BL-P9 `Malla.md` MO5; BL-T11-NUCLEO2 lo trae de BL-T11-OPS-B): `cortes` cortes paralelos a lo largo del anillo de caras de
+ * cuatro lados que cruza la arista. No cambia el volumen.
+ */
+export interface PedidoCortarBucle {
+  arista: IdArista;
+  /** Cuántos cortes (1 por defecto); con más de uno, repartidos parejos. */
+  cortes?: number;
+  /** Dónde va el corte con uno solo, en % de la arista desde su vértice de id menor (1–99; 50 por defecto). */
+  dondePct?: number;
+}
+export type OperacionCortarBucle = (malla: MallaPieza, pedido: PedidoCortarBucle) => ResultadoOperacion;
+
 export interface PedidoCuchilla {
   puntos: { cara: IdCara; pMm: Vec3 }[];
+  /**
+   * BL-T11-NUCLEO2 (pedido de BL-T11-OPS-B, BL-P9 `Malla.md` 9 «Atravesar»): el corte pasa de lado a lado de la pieza siguiendo la dirección de la vista
+   * (vector del marco de la pieza, de la cámara hacia la pieza), no solo por las caras de enfrente. Sin él, solo las caras por donde pasa el trazo.
+   */
+  atravesar?: { direccion: Vec3 };
 }
 export type OperacionCuchilla = (malla: MallaPieza, pedido: PedidoCuchilla) => ResultadoOperacion;
 
@@ -680,6 +744,8 @@ export interface PedidoBoceto {
   contornoMm: [number, number][];
   profundidadMm: number;
   modo: 'extruir' | 'cortar';
+  /** BL-T11-NUCLEO2 (de BL-T11-OPS-A, BL-P9 `Malla.md` 9): solo al cortar, el corte pasa de lado a lado (la profundidad no cuenta). */
+  atravesar?: true;
 }
 export type OperacionBoceto = (malla: MallaPieza, pedido: PedidoBoceto) => ResultadoOperacion;
 

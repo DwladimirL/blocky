@@ -8,6 +8,7 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { cuaternionDe, esculpidaDe, masaKg, medidaBaseDeRueda, medidaDeRueda } from '../vehiculo/geometria';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { PiezaColocada, Union } from '../contratos/vehiculo';
+import { centroideMallaMm, MM_POR_M } from '../contratos/malla';
 import { AGARRE_RIEL_MU, ALTURA_PESTANA_MAX_M } from '../contratos/rieles';
 import {
   AGARRE_DEFECTO,
@@ -200,10 +201,16 @@ export interface RuedaDelantera {
 
 /**
  * Dónde está el centro de masa de una pieza colocada, en el marco del vehículo: su centro, salvo una pieza esculpida, donde es el de la forma
- * que queda con sus puntos movidos y sus huecos (D-29).
+ * que queda con sus puntos movidos y sus huecos (D-29). BL-T11-NUCLEO2: una pieza con malla (F11) usa el centroide del volumen de su malla (una malla
+ * extruida hacia un lado no tiene el centro de masa en el origen de la pieza), con la X local reflejada si está `espejada` (D-92).
  */
 export function centroDePieza(d: DefinicionPieza, p: PiezaColocada): Vector3 {
   const centro = new Vector3(...p.posicion);
+  const deMalla = p.malla ? centroideMallaMm(p.malla) : null;
+  if (deMalla) {
+    const local = new Vector3((p.espejada ? -deMalla[0] : deMalla[0]) / MM_POR_M, deMalla[1] / MM_POR_M, deMalla[2] / MM_POR_M);
+    return centro.add(local.applyQuaternion(cuaternionDe(p.rotacion)));
+  }
   const esculpida = esculpidaDe(d, p);
   if (!esculpida) return centro;
   return centro.add(new Vector3(...esculpida.centroideM).applyQuaternion(cuaternionDe(p.rotacion)));
