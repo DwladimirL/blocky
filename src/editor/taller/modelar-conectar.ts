@@ -1,7 +1,10 @@
 // Taller (editor-construccion), capa `modelar-conectar`: Boceto y extruir, Forma, Soldar y Unir.
 // El taller es una cadena de clases, una por archivo de `src/editor/taller/`; `src/editor/taller.ts` cierra la cadena con `Taller`.
 import type { CambioForma } from '../../catalogo/parametricas/forma';
-import { esParametrica, parametrosPorDefecto } from '../../catalogo/parametricas/forma';
+import { esParametrica, medidasForma, parametrosEfectivos, parametrosPorDefecto } from '../../catalogo/parametricas/forma';
+import type { DefinicionPieza } from '../../contratos/catalogo';
+import type { PiezaColocada } from '../../contratos/vehiculo';
+import { conMedida } from '../../historial/nombres';
 import type { Vec3 } from '../../contratos/comunes';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { diferenciaGrafos } from '../../stats/calculo';
@@ -99,7 +102,7 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
     if (!n) return this.oyentes.alAviso('Para extruir, pon una vista exacta y dibuja el contorno.');
     const r = extruirBoceto(this.modelo.grafo, this.def, this.puntosBoceto, n, this.altoBocetoM);
     if (!r.ok) return this.oyentes.alAviso(`No se puede extruir: ${r.motivo}.`);
-    this.modelo.aplicarCambio(r.grafo);
+    this.modelo.aplicarConNombre(r.grafo, conMedida('Extruir boceto', this.altoBocetoM * 1000, 'mm'));
     this.puntosBoceto = [];
     this.sincronizarPanel();
     this.oyentes.alAviso(`Pieza nueva de ${r.piezas.length} ${r.piezas.length === 1 ? 'bloque' : 'bloques soldados'}, ${this.altoBocetoM.toLocaleString('es-ES')} m de alto.${r.avisos.length ? ` ${r.avisos.join(' ')}` : ''} Puedes esculpirla, moverla o unirla.`);
@@ -115,7 +118,7 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
     const r = girarFrente(this.modelo.grafo, this.def, sentido);
     if (!r.ok) return this.oyentes.alAviso(`No se giró: ${r.motivo}.`);
     this.limpiarCandidata();
-    this.modelo.aplicarCambio(r.grafo);
+    this.modelo.aplicarConNombre(r.grafo, `Girar el frente ${sentido > 0 ? '+' : '−'}90°`);
     this.escena.centrarOrbita(r.grafo, this.def);
     this.oyentes.alAviso(textoFrente(sentido));
   }
@@ -162,7 +165,10 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
       return;
     }
     const igual = JSON.stringify(r.grafo.piezas) === JSON.stringify(this.modelo.vista.piezas);
-    if (!igual) this.modelo.aplicarCambio(r.grafo);
+    if (!igual) {
+      const despues = r.grafo.piezas.find((p) => p.uid === e.p.uid);
+      this.modelo.aplicarConNombre(r.grafo, despues ? nombrePasoForma(e.d, e.p, despues) : `Forma de ${e.d.nombre}`);
+    }
     if (r.estiradas) this.oyentes.alAviso(`${r.estiradas} unión(es) quedaron estiradas.`);
     this.sincronizarPanel();
   }
@@ -224,8 +230,8 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
       this.oyentes.alAviso(`No se puede unir: ${r.motivo}.`);
       return;
     }
-    this.modelo.aplicarCambio(r.grafo);
     const nombre = NOMBRE_UNION[tipo];
+    this.modelo.aplicarConNombre(r.grafo, `${r.cambiada ? 'Cambiar unión a' : 'Unir con'} ${nombre.toLowerCase()}`);
     this.oyentes.alAviso(`${r.cambiada ? 'Unión cambiada a' : 'Unidas con'} ${nombre}. Se mueve en el banco${mecanismosEnVivo() ? ' y en el vehículo (mecanismos en vivo)' : ''}.${r.notas.length ? ` ${r.notas.join(' ')}` : ''}`);
     this.sincronizarUnir();
   }
@@ -236,7 +242,7 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
       this.oyentes.alAviso(`No se puede quitar: ${r.motivo}.`);
       return;
     }
-    this.modelo.aplicarCambio(r.grafo);
+    this.modelo.aplicarConNombre(r.grafo, 'Quitar unión');
     this.oyentes.alAviso('Unión quitada. Si una pieza quedó suelta, se ve transparente.');
     this.sincronizarUnir();
   }
@@ -250,7 +256,7 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
     const resumen = resumenDe(r.grafo, this.def, r.piezas);
     this.seleccion = r.piezas;
     this.cancelarPrevia();
-    this.modelo.aplicarCambio(r.grafo);
+    this.modelo.aplicarConNombre(r.grafo, `Soldar ${r.piezas.length} piezas`);
     this.oyentes.alAviso(`${r.piezas.length} piezas soldadas en una (${resumen.masaKg.toLocaleString('es-ES', { maximumFractionDigits: 1 })} kg).`);
   }
 
@@ -263,7 +269,7 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
       return;
     }
     this.cancelarPrevia();
-    this.modelo.aplicarCambio(r.grafo);
+    this.modelo.aplicarConNombre(r.grafo, `Separar ${r.piezas.length} piezas`);
     this.oyentes.alAviso(`${r.piezas.length} piezas separadas: siguen unidas, sin la soldadura.`);
   }
 
@@ -339,4 +345,19 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
   protected override gizmoTapadoF11(): boolean {
     return this.modelarF11.gizmoTapado();
   }
+}
+
+/**
+ * BL-VR-18: el nombre del paso al cambiar la forma de una pieza, con su medida: «Tamaño X 750 mm», «Ahusado 30 %», «Densidad 2 700 kg/m³» (varias, unidas
+ * con « · »). Si no cambió nada que se mida, «Forma de <pieza>». Pura.
+ */
+export function nombrePasoForma(def: DefinicionPieza, antes: PiezaColocada, despues: PiezaColocada): string {
+  const a = parametrosEfectivos(def, antes.parametros);
+  const b = parametrosEfectivos(def, despues.parametros);
+  const partes: string[] = [];
+  const mb = medidasForma(def, b);
+  for (const i of [0, 1, 2] as const) if (a.escala[i] !== b.escala[i]) partes.push(conMedida(`Tamaño ${'XYZ'[i]}`, Math.round(mb[i]! * 1000), 'mm'));
+  if (a.ahusado !== b.ahusado) partes.push(conMedida('Ahusado', Math.round(b.ahusado * 100), '%'));
+  if (a.densidadKgM3 !== b.densidadKgM3) partes.push(conMedida('Densidad', b.densidadKgM3, 'kg/m³'));
+  return partes.length ? partes.join(' · ') : `Forma de ${def.nombre}`;
 }

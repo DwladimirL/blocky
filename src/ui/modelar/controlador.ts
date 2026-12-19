@@ -68,6 +68,7 @@ import type { PestanaHerramienta } from '../../contratos/seleccion';
 import { nombrePieza } from '../../contratos/nombres';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import type { ModeloVehiculo } from '../../vehiculo/modelo';
+import { conMedida } from '../../historial/nombres';
 import type { Escena } from '../../render/escena';
 import type { EditorSeleccion } from '../../editor/seleccion';
 import {
@@ -88,6 +89,47 @@ import {
   yDeArrastreCaja,
   type OpEnCurso,
 } from './operaciones';
+
+// — BL-VR-18: nombres de los pasos de Modelar en el historial, con su medida —
+
+/** El paso de «Afinar» (bajo el pincel o con el botón). */
+export const NOMBRE_PASO_AFINAR = 'Afinar bajo el pincel';
+
+const NOMBRE_PINCEL_PASO: Record<TipoPincel, string> = { empujar: 'Empujar', tirar: 'Tirar', suavizar: 'Suavizar', aplanar: 'Aplanar' };
+
+/**
+ * El nombre de una operación de Malla aplicada, con su medida: «Extruir 140 mm», «Hueco 100 mm», «Hueco de lado a lado», «Bisel 50 mm», «Redondeo 50 mm»,
+ * «Barrer 500 mm», «Bucle al 50 %», «Bucle de 3 cortes», «Subdividir 2 veces», «Cuchilla», «Dibujar cara». Pura.
+ */
+export function nombrePasoOperacion(o: Pick<OpEnCurso, 'op' | 'valores' | 'atravesar'>): string {
+  const v = (k: string) => o.valores[k] ?? VALORES_OPERACION[o.op][k] ?? 0;
+  switch (o.op) {
+    case 'hueco':
+      return o.atravesar ? 'Hueco de lado a lado' : conMedida('Hueco', v('hondo'), 'mm');
+    case 'extruir':
+      return conMedida('Extruir', v('largo'), 'mm');
+    case 'barrer':
+      return conMedida('Barrer', v('largo'), 'mm');
+    case 'bisel':
+      return conMedida(v('tramos') > 1 ? 'Redondeo' : 'Bisel', v('ancho'), 'mm');
+    case 'bucle':
+      return v('cortes') > 1 ? `Bucle de ${v('cortes')} cortes` : conMedida('Bucle al', v('donde'), '%');
+    case 'subdividir':
+      return `Subdividir ${v('veces')} ${v('veces') === 1 ? 'vez' : 'veces'}`;
+    default:
+      return NOMBRE_OPERACION[o.op];
+  }
+}
+
+/** El paso de un trazo del pincel: «Empujar 60 mm» (el radio del pincel). Pura. */
+export function nombrePasoPincel(tipo: TipoPincel, radioMm: number): string {
+  return conMedida(NOMBRE_PINCEL_PASO[tipo], Math.round(radioMm), 'mm');
+}
+
+/** El paso de la caja aplicada, desde su lectura: «Caja · X +10 mm» (lo que se movió el punto elegido) o «Caja de control». Pura. */
+export function nombrePasoCaja(lectura: string): string {
+  return lectura.startsWith('Punto de la caja · ') ? `Caja · ${lectura.slice('Punto de la caja · '.length)}` : lectura === 'Punto de la caja' ? 'Caja de control' : lectura;
+}
 
 /** Lo que el controlador lee y llama del taller. */
 export interface AnfitrionModelarF11 {
@@ -553,13 +595,14 @@ export class ModelarF11 {
   }
 
   /** Aplica las piezas nuevas en un paso de deshacer, con sus convexos calculados una vez (al soltar, D-95). */
-  private aplicarPiezasF11(piezas: readonly PiezaColocada[], quitar: Uid | null, pasoAMalla: boolean, uidAviso: Uid, lectura: string): void {
+  private aplicarPiezasF11(piezas: readonly PiezaColocada[], quitar: Uid | null, pasoAMalla: boolean, uidAviso: Uid, lectura: string, nombre: string = lectura): void {
     const m = this.m11;
     let g: GrafoVehiculo = structuredClone(this.h.modelo.grafo);
     const nuevas = new Map(piezas.map((p) => [p.uid, conConvexos(p)]));
     g.piezas = g.piezas.map((p) => nuevas.get(p.uid) ?? p);
     if (quitar) g = quitarConGemela(g, quitar, false).grafo;
-    this.h.modelo.aplicarCambio(g);
+    // BL-VR-18: el paso dice la operación y su medida en el historial («Extruir 140 mm»), no «Moldear pieza».
+    this.h.modelo.aplicarConNombre(g, nombre);
     if (pasoAMalla && !m.avisados.has(uidAviso)) {
       m.avisados.add(uidAviso);
       m.aviso = AVISO_UNA_VEZ_MALLA;
@@ -584,7 +627,7 @@ export class ModelarF11 {
     m.cursorLinea = null;
     m.op = null;
     m.previa = null;
-    this.aplicarPiezasF11(v.piezas, null, v.pasoAMalla, o.uid, lectura);
+    this.aplicarPiezasF11(v.piezas, null, v.pasoAMalla, o.uid, lectura, nombrePasoOperacion(o));
     this.h.sincronizarPanel();
     return { ok: true };
   }
@@ -661,7 +704,7 @@ export class ModelarF11 {
     const nombre = { restar: 'Restar', unir: 'Sumar', intersecar: 'Intersecar' }[c.tipo];
     m.combinar = null;
     m.previa = null;
-    this.aplicarPiezasF11(v.piezas, c.guardar ? null : c.herramienta, v.pasoAMalla, c.base, `Combinar · ${nombre}`);
+    this.aplicarPiezasF11(v.piezas, c.guardar ? null : c.herramienta, v.pasoAMalla, c.base, `Combinar · ${nombre}`, `${nombre} piezas`);
     this.h.sel.elegir({ tipo: 'pieza', pieza: c.base });
     this.h.sincronizarPanel();
     return { ok: true };
@@ -744,7 +787,7 @@ export class ModelarF11 {
       return { ok: false, motivo: r.motivo };
     }
     const lectura = c.estado.elegido !== null ? lecturaPuntoCaja(c.estado, c.estado.elegido) : 'Caja de control';
-    this.h.modelo.aplicarCambio(r.grafo);
+    this.h.modelo.aplicarConNombre(r.grafo, nombrePasoCaja(lectura));
     const nuevo = c.pasaAMalla.find((u) => !m.avisados.has(u));
     if (nuevo) {
       for (const u of c.pasaAMalla) m.avisados.add(u);
@@ -847,7 +890,7 @@ export class ModelarF11 {
       m.lectura = r.lectura;
     } else if (r.cambio) {
       const pasa = t.objetivos.some((o) => o.pasoAMalla);
-      this.h.modelo.aplicarCambio(r.grafo);
+      this.h.modelo.aplicarConNombre(r.grafo, nombrePasoPincel(t.ajuste.tipo, t.ajuste.radioMm));
       m.lectura = r.lectura;
       m.error = null;
       const uid = t.objetivos[0]!.uid;
@@ -874,7 +917,7 @@ export class ModelarF11 {
       return;
     }
     const pasa = !this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid)?.malla;
-    this.h.modelo.aplicarCambio(r.grafo);
+    this.h.modelo.aplicarConNombre(r.grafo, NOMBRE_PASO_AFINAR);
     const despues = this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid)?.malla;
     m.error = null;
     m.lectura = `Afinar · ${antes} → ${despues ? triangulosDeMalla(despues) : antes} triángulos bajo el pincel: pinta otra vez`;
@@ -912,7 +955,7 @@ export class ModelarF11 {
       return { ok: false, motivo: r.motivo };
     }
     const pasa = !e.p.malla;
-    this.h.modelo.aplicarCambio(r.grafo);
+    this.h.modelo.aplicarConNombre(r.grafo, NOMBRE_PASO_AFINAR);
     this.m11.lectura = 'Afinar · más triángulos bajo el pincel';
     this.anotarAplicado(e.p.uid, 'Afinar');
     if (pasa && !this.m11.avisados.has(e.p.uid)) (this.m11.avisados.add(e.p.uid), (this.m11.aviso = AVISO_UNA_VEZ_MALLA));
@@ -1097,7 +1140,7 @@ export class ModelarF11 {
     const r = fusionarVertices(p.malla, { vertices: ids });
     if (!r.ok) return this.h.avisarNo(`No se fusionaron: ${r.motivo}.`);
     this.cerrarTransitoriosF11();
-    this.aplicarPiezasF11([{ ...p, malla: r.malla }], null, false, p.uid, `Fusionar · ${ids.length} vértices en uno`);
+    this.aplicarPiezasF11([{ ...p, malla: r.malla }], null, false, p.uid, `Fusionar · ${ids.length} vértices en uno`, `Fusionar ${ids.length} vértices`);
     this.h.sel.elegirSubelemento(p.uid, 'vertice', [ids[0]!]);
     this.h.sincronizarPanel();
     return { ok: true };

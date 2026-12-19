@@ -132,6 +132,8 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const [c, m] of Object.entries(t.via)) j.mapeo(c, m, modo === 'mundo' && FLECHAS.has(c) ? SIN_SELECCION : undefined);
     j.tecla('deshacer', 0, 'Ctrl+KeyZ');
     j.tecla('rehacer', 0, 'Ctrl+KeyY');
+    // BL-VR-18: Ctrl + Mayús + Z también rehace en la Vía y en el Mundo (la misma rama de teclas del taller).
+    j.tecla('rehacer', 0, 'Ctrl+Shift+KeyZ');
     if (modo === 'mundo') {
       for (const b of OBJETOS_MUNDO_F9) {
         for (const c of TECLAS_TALLER_F9[b]) j.tecla(b, 0, c, b.startsWith('gizmo') ? 'con un objeto elegido' : undefined);
