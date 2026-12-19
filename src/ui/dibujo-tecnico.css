@@ -1,7 +1,7 @@
 /* BL-MJ-15: la hoja «Plano con cotas». Colores y medidas de src/estilo/tokens.css; al imprimir, el SVG cae a su negro sobre blanco. */
 .bl-dt {
   position: fixed; inset: 0; z-index: var(--z-sheet); display: flex; align-items: center; justify-content: center; padding: var(--space-3);
-  background: rgba(0, 0, 0, 0.35);
+  background: var(--velo-dialogo);
   /* Colores del dibujo en pantalla (el SVG los lee; sin ellos, negro sobre blanco). */
   --dt-papel: var(--surface-raised); --dt-trazo: var(--ink); --dt-oculta: var(--ink-muted); --dt-cota: var(--energy);
 }

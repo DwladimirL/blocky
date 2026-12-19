@@ -40,7 +40,8 @@
     "f12": "node tests/e2e/f12.cjs",
     "arreglos-f12": "node tests/e2e/arreglos-f12.cjs",
     "sin-conexion": "npx vite build && node tests/unit/pwa/sin-conexion.cjs",
-    "primeros-pasos": "node tests/e2e/primeros-pasos.cjs"
+    "primeros-pasos": "node tests/e2e/primeros-pasos.cjs",
+    "plano-cotas": "node tests/e2e/plano-cotas.cjs"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

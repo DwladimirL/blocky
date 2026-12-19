@@ -11,6 +11,15 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="description" content="Blocky: arma vehículos con bloques y piezas y manéjalos en el navegador." />
     <title>Blocky</title>
+    <!-- BL-VR-13: la hoja «Vista» (src/ui/vista.ts, clave blocky.vista) pone tema, contraste, texto y movimiento antes del primer dibujo: sin parpadeo del fondo. -->
+    <script>
+      try { var v = JSON.parse(localStorage.getItem('blocky.vista') || 'null') || {}, h = document.documentElement;
+        if (v.tema === 'claro' || v.tema === 'oscuro') h.setAttribute('data-tema', v.tema);
+        if (v.contraste === 'alto') h.setAttribute('data-contraste', 'alto');
+        if (v.tamanoTexto === 125 || v.tamanoTexto === 150) h.setAttribute('data-texto', String(v.tamanoTexto));
+        if (typeof v.movimientoReducido === 'boolean') h.setAttribute('data-movimiento', v.movimientoReducido ? 'reducido' : 'normal');
+      } catch (e) { /* sin localStorage o dato roto: manda el sistema */ }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=Rubik:wght@600;700&display=swap" />
