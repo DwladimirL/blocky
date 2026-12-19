@@ -1,0 +1,230 @@
+{
+  "agente": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36",
+  "nucleos": 4,
+  "filas": [
+    {
+      "nombre": "Bloque",
+      "triangulos": 12,
+      "vertices": 8,
+      "validarMs": 0.1,
+      "convexos32Ms": 0.3,
+      "convexos32": 1,
+      "convexos64Ms": 0.2,
+      "convexos64": 1
+    },
+    {
+      "nombre": "Esculpida 6 puntos",
+      "triangulos": 18,
+      "vertices": 11,
+      "validarMs": 0.2,
+      "convexos32Ms": 50.9,
+      "convexos32": 5,
+      "convexos64Ms": 272,
+      "convexos64": 5
+    },
+    {
+      "nombre": "En L (hueco de esquina)",
+      "triangulos": 20,
+      "vertices": 12,
+      "validarMs": 0.1,
+      "convexos32Ms": 147.4,
+      "convexos32": 19,
+      "convexos64Ms": 202.2,
+      "convexos64": 3
+    },
+    {
+      "nombre": "Hueco cilíndrico",
+      "triangulos": 256,
+      "vertices": 128,
+      "validarMs": 4,
+      "convexos32Ms": 167.7,
+      "convexos32": 17,
+      "convexos64Ms": 456.1,
+      "convexos64": 10,
+      "pincel100mm": {
+        "prepararMs": 1.1,
+        "cuadroMedianaMs": 0,
+        "cuadroP95Ms": 0.1,
+        "verticesTocadosMax": 0,
+        "vecinos": 128
+      },
+      "pincel200mm": {
+        "prepararMs": 0.5,
+        "cuadroMedianaMs": 0.1,
+        "cuadroP95Ms": 0.3,
+        "verticesTocadosMax": 5,
+        "vecinos": 128
+      }
+    },
+    {
+      "nombre": "Subdividida 2 veces",
+      "triangulos": 192,
+      "vertices": 98,
+      "validarMs": 5.7,
+      "convexos32Ms": 0.4,
+      "convexos32": 1,
+      "convexos64Ms": 0.3,
+      "convexos64": 1,
+      "pincel100mm": {
+        "prepararMs": 0.4,
+        "cuadroMedianaMs": 0,
+        "cuadroP95Ms": 0.1,
+        "verticesTocadosMax": 3,
+        "vecinos": 98
+      },
+      "pincel200mm": {
+        "prepararMs": 0.4,
+        "cuadroMedianaMs": 0.1,
+        "cuadroP95Ms": 0.2,
+        "verticesTocadosMax": 10,
+        "vecinos": 98
+      }
+    },
+    {
+      "nombre": "Subdividida 3 veces",
+      "triangulos": 768,
+      "vertices": 386,
+      "validarMs": 61.4,
+      "convexos32Ms": 3,
+      "convexos32": 1,
+      "convexos64Ms": 3.1,
+      "convexos64": 1,
+      "pincel100mm": {
+        "prepararMs": 1.6,
+        "cuadroMedianaMs": 0,
+        "cuadroP95Ms": 0.1,
+        "verticesTocadosMax": 9,
+        "vecinos": 386
+      },
+      "pincel200mm": {
+        "prepararMs": 1.8,
+        "cuadroMedianaMs": 0.1,
+        "cuadroP95Ms": 0.2,
+        "verticesTocadosMax": 42,
+        "vecinos": 386
+      }
+    },
+    {
+      "nombre": "Subdividida 4 veces",
+      "triangulos": 3072,
+      "vertices": 1538,
+      "validarMs": 906.3,
+      "convexos32Ms": 10.9,
+      "convexos32": 1,
+      "convexos64Ms": 10.6,
+      "convexos64": 1,
+      "pincel100mm": {
+        "prepararMs": 8,
+        "cuadroMedianaMs": 0,
+        "cuadroP95Ms": 0.1,
+        "verticesTocadosMax": 34,
+        "vecinos": 1538
+      },
+      "pincel200mm": {
+        "prepararMs": 7.6,
+        "cuadroMedianaMs": 0.1,
+        "cuadroP95Ms": 0.4,
+        "verticesTocadosMax": 159,
+        "vecinos": 1538
+      }
+    },
+    {
+      "nombre": "Esculpida 6 puntos subdividida 3 veces",
+      "triangulos": 1152,
+      "vertices": 578,
+      "validarMs": 125.8,
+      "convexos32Ms": 52.2,
+      "convexos32": 5,
+      "convexos64Ms": 270.3,
+      "convexos64": 5,
+      "pincel100mm": {
+        "prepararMs": 2.5,
+        "cuadroMedianaMs": 0,
+        "cuadroP95Ms": 0.1,
+        "verticesTocadosMax": 17,
+        "vecinos": 578
+      },
+      "pincel200mm": {
+        "prepararMs": 2.1,
+        "cuadroMedianaMs": 0.1,
+        "cuadroP95Ms": 0.2,
+        "verticesTocadosMax": 64,
+        "vecinos": 578
+      }
+    },
+    {
+      "nombre": "Subdividida 2 + hundido",
+      "triangulos": 192,
+      "vertices": 98,
+      "validarMs": 5.2,
+      "convexos32Ms": 107.5,
+      "convexos32": 17,
+      "convexos64Ms": 19.5,
+      "convexos64": 1,
+      "pincel100mm": {
+        "prepararMs": 0.3,
+        "cuadroMedianaMs": 0,
+        "cuadroP95Ms": 0.1,
+        "verticesTocadosMax": 3,
+        "vecinos": 98
+      },
+      "pincel200mm": {
+        "prepararMs": 0.5,
+        "cuadroMedianaMs": 0.1,
+        "cuadroP95Ms": 0.2,
+        "verticesTocadosMax": 10,
+        "vecinos": 98
+      }
+    },
+    {
+      "nombre": "Subdividida 3 + hundido",
+      "triangulos": 768,
+      "vertices": 386,
+      "validarMs": 70.8,
+      "convexos32Ms": 106.6,
+      "convexos32": 2,
+      "convexos64Ms": 26.3,
+      "convexos64": 1,
+      "pincel100mm": {
+        "prepararMs": 1.6,
+        "cuadroMedianaMs": 0,
+        "cuadroP95Ms": 0.1,
+        "verticesTocadosMax": 9,
+        "vecinos": 386
+      },
+      "pincel200mm": {
+        "prepararMs": 1.5,
+        "cuadroMedianaMs": 0.1,
+        "cuadroP95Ms": 0.3,
+        "verticesTocadosMax": 42,
+        "vecinos": 386
+      }
+    },
+    {
+      "nombre": "Subdividida 4 + hundido",
+      "triangulos": 3072,
+      "vertices": 1538,
+      "validarMs": 1055,
+      "convexos32Ms": 72.3,
+      "convexos32": 6,
+      "convexos64Ms": 36.3,
+      "convexos64": 1,
+      "pincel100mm": {
+        "prepararMs": 5.6,
+        "cuadroMedianaMs": 0,
+        "cuadroP95Ms": 0.1,
+        "verticesTocadosMax": 32,
+        "vecinos": 1538
+      },
+      "pincel200mm": {
+        "prepararMs": 5.6,
+        "cuadroMedianaMs": 0.1,
+        "cuadroP95Ms": 0.2,
+        "verticesTocadosMax": 159,
+        "vecinos": 1538
+      }
+    }
+  ],
+  "fecha": "2026-12-19T01:46:31.746Z",
+  "chromium": "158.0.8127.88"
+}
