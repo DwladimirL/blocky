@@ -5,6 +5,7 @@ import { esMotorCilindros } from '../energia/combustible';
 import { consumidoresConFuente, esConsumidor } from '../energia/red';
 import { calcularHojaCarro } from '../stats/carro';
 import { tienePropulsor } from '../ui/hud-vuelo';
+import { ponerChoqueEnStats } from '../ui/modelar/choque-stats';
 import type { Contexto } from './contexto';
 
 export function registrarTaller(ctx: Contexto): void {
@@ -23,6 +24,8 @@ export function registrarTaller(ctx: Contexto): void {
         conPropulsor: tienePropulsor(g, def),
         conMotor: g.piezas.some((p) => esMotorCilindros(p.tipo, def)),
       });
+      // F11 (BL-T11-ARREGLOS, `Malla.md` MC4): «Choque» en los stats cuando hay piezas con malla.
+      if (typeof document !== 'undefined') ponerChoqueEnStats(document, g);
       ui.habilitarDeshacer(modelo.puedeDeshacer(), modelo.puedeRehacer());
     },
     alVistaPrevia: (v) => {

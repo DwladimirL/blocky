@@ -401,6 +401,9 @@ export abstract class TallerEsculpir extends TallerAjustar {
         // El toque fue del subelemento: no llega al taller (no elige ni suelta la pieza).
         e.stopPropagation();
         e.preventDefault();
+        // BL-T11-ARREGLOS (BL-F11-VIVO 10): la cámara orbital vio la bajada y no ve esta subida; quedaba arrastrando y giraba con cada movimiento del ratón
+        // (al ir a la hoja, al tomar el gizmo). Un `pointercancel` la suelta sin que el taller tome el toque.
+        this.escena.lienzo.dispatchEvent(new PointerEvent('pointercancel', { pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: e.isPrimary, bubbles: true }));
         this.punteros.delete(e.pointerId);
         this.abajo = null;
       }

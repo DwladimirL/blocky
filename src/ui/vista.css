@@ -28,5 +28,6 @@
  * sus botones juntos, como el zoom del navegador, sin tocar el lienzo 3D ni lo que se coloca en píxeles de la escena (la barra contextual sigue al gizmo).
  */
 :root[data-texto] #bl-app > :not(canvas):not(.bl-ctx-caja):not(svg):not(.bl-etiquetas) { zoom: var(--escala-texto); }
-/* En el teléfono la barra de arriba ya es de íconos y llena el ancho: crece solo a 110 % (a 150 % «Probar» saldría de la pantalla). */
-:root[data-texto] body[data-compacto="si"] #bl-app > .bl-barra.bl-barra:not(canvas) { zoom: 1.1; }
+/* En el teléfono apaisado (CH) la barra de arriba ya es de íconos y llena el ancho: crece solo a 110 % (a 150 % «Probar» saldría de la pantalla).
+   BL-VR-15: solo en CH; en el teléfono vertical (CV) decide distribucion.css (BL-VR-13), así no quedan dos reglas que se contradicen. */
+:root[data-texto] body[data-clase="CH"][data-compacto="si"] #bl-app > .bl-barra.bl-barra:not(canvas) { zoom: 1.1; }

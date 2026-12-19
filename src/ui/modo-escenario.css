@@ -123,7 +123,9 @@ body[data-clase="A"] .bl-taller:has(.bl-hoja--escenarios:not([hidden])) .bl-stat
 /* BL-T12-ARREGLOS (BL-F12-VIVO 4): en la clase A la columna de cámara (Encuadrar · 3D · capas) va junto a la paleta y a la altura de la barra; en «Mundo ·
    Objetos» la barra suma el escenario abierto y el chip «sin guardar», que quedaban debajo de la columna (en el iPad horizontal, tocar el nombre caía en
    Encuadrar). Ahí la columna baja bajo la barra. */
-body[data-clase="A"][data-modo="mundo"] .bl-camara-taller { margin-top: calc(var(--touch-min) + var(--space-2)); }
+/* BL-VR-15 (pedido de BL-T12-BANDERA): también con la pestaña Vía de «Mundo», para que el contador de FPS no cruce la columna en 1080 × 810. */
+body[data-clase="A"][data-modo="mundo"] .bl-camara-taller,
+body[data-clase="A"][data-pestana="via"] .bl-camara-taller { margin-top: calc(var(--touch-min) + var(--space-2)); }
 
 /* BL-T12-ARREGLOS (BL-F12-VIVO 9 y 10, `ObjetosMundo.md` O1–O3, `Cinta.md` C5): la placa del objeto o la Cinta tocados en la prueba y la de la leyenda, bajo el
    HUD y la banda (su `top` lo pone `toque-prueba.ts`); la insignia «!» sobre el objeto que causa el aviso de la banda. */
