@@ -63,6 +63,8 @@ export function registrarBarra(ctx: Contexto): void {
     const g: GrafoVehiculo = taller.gizmo.grafoPrevia ?? (modelo.vista as GrafoVehiculo);
     const p = enTaller && taller.sel.eligeSubelementos && s.tipo !== 'nada' && 'pieza' in s ? g.piezas.find((x) => x.uid === s.pieza) : undefined;
     capaSub.mostrar(p?.malla ? p : null, p ? sub : null);
+    // F11 (`TECLAS_F11`): con Modelar abierta sobre una malla, V/A/C eligen vértice, arista o cara en vez de su uso de siempre.
+    entrada.fijarModelarMalla(!!p?.malla);
     const lienzo = escena.lienzo;
     if (sub && p) {
       lienzo.dataset.sub = sub.clase;

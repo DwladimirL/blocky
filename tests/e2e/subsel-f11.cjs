@@ -3,11 +3,19 @@
 // - un Bloque pasado a malla, elegido, con Modelar abierto; tocar su cara de arriba la elige (`data-sub=cara`, placa «Cara de arriba · Bloque · 500 × 500 mm»);
 // - el gizmo de la cara la sube de a 10 mm (flecha ↑ con teclado, la flecha Y con el dedo); la malla cambia, los convexos llegan fuera del cuadro y un solo
 //   Deshacer la devuelve;
-// - la clase Vértice (acción `subelementoVertice`: la tecla V la pone `src/entrada/entrada.ts`, pedido) y tocar una esquina elige el vértice; Mayús + clic suma otro;
+// - la clase Vértice (tecla V con teclado; acción `subelementoVertice` con toque hasta que exista el segmento) y tocar una esquina elige el vértice; Mayús + clic suma otro;
 //   Alt + clic en una arista elige toda la vuelta (teclado); Esc suelta el subelemento y deja la pieza con Modelar abierto;
 // - una pieza sin malla sigue como en F9: Modelar · Puntos con v0 en «Más» y el gizmo del punto (lo que `cierre-f9-t3` no llega a abrir).
 // Capturas en tests/capturas/subsel-f11/. Uso: node tests/e2e/subsel-f11.cjs   (levanta Vite en desarrollo; no corre en el CI)
 const { chromium } = require('playwright');
+/** La clase de subelemento: con teclado, la tecla de `TECLAS_F11` (y no abre la Vía ni mueve la cámara); con toque, la acción (el segmento es de la hoja Malla). */
+async function claseSub(page, tactil, tecla, boton) {
+  if (tactil) return page.evaluate((b) => window.__blocky.entrada.pulsarUnaVez(b, 'toque'), boton);
+  await page.keyboard.press(tecla);
+  await new Promise((r) => setTimeout(r, 150));
+  const via = await page.evaluate(() => window.__blocky.estado().modo === 'via');
+  if (via) throw new Error(`la tecla ${tecla} abrió el modo Vía en vez de elegir la clase`);
+}
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -134,7 +142,7 @@ async function recorrido(b, t) {
   afirmar(sel0.herramienta === 'modelar' && sel0.seleccion.tipo === 'pieza', `Modelar abierto sobre el Bloque con malla (${sel0.herramienta}/${sel0.seleccion.tipo})`);
 
   // 1. La cara de arriba (MV3): la clase Cara (segmento o C: acción `subelementoCara`) y tocarla.
-  await page.evaluate(() => window.__blocky.entrada.pulsarUnaVez('subelementoCara', 'teclado'));
+  await claseSub(page, t.tactil, 'KeyC', 'subelementoCara');
   await esperar(200);
   const arriba = await sinAsa(page, [[0.15, 0.5, -0.15], [-0.15, 0.5, 0.15], [0.15, 0.5, 0.15], [-0.15, 0.5, -0.15]]);
   await p.tocar(arriba.x, arriba.y);
@@ -180,7 +188,7 @@ async function recorrido(b, t) {
   afirmar(v(deshecha.malla, 7)[1] === v(antes.malla, 7)[1], `un Deshacer la devuelve (Y ${v(deshecha.malla, 7)[1]} mm)`);
 
   // 3. Vértice (MV1): la clase y tocar una esquina; Mayús + clic suma otro (teclado).
-  await page.evaluate(() => window.__blocky.entrada.pulsarUnaVez('subelementoVertice', 'teclado'));
+  await claseSub(page, t.tactil, 'KeyV', 'subelementoVertice');
   // La cámara del taller termina su movimiento (tras Deshacer) antes de medir dónde cae la esquina.
   await esperar(900);
   s = await sub(page);
@@ -200,7 +208,7 @@ async function recorrido(b, t) {
     s = await sub(page);
     afirmar(s.clase === 'vertice' && s.n === 2, `Mayús + clic suma otro vértice (n=${s.n})`);
     // Alt + clic en una arista: toda la vuelta.
-    await page.evaluate(() => window.__blocky.entrada.pulsarUnaVez('subelementoArista', 'teclado'));
+    await claseSub(page, t.tactil, 'KeyA', 'subelementoArista');
     await esperar(200);
     const borde = await sinAsa(page, [[0.25, 0.5, 0.1], [0.25, 0.5, -0.1], [0.1, 0.5, 0.25]]);
     await p.tocar(borde.x, borde.y, 'Alt');
