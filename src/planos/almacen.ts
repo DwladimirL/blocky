@@ -59,10 +59,37 @@ export class AlmacenPlanos {
       .sort((a, b) => b.actualizado.localeCompare(a.actualizado));
   }
 
+  /**
+   * BL-MJ-13: pone la foto de un plano sin tocar nada más (ni `actualizado`: la lista no cambia de orden por ganar la foto).
+   * true si la guardó; false si el plano ya no está.
+   */
+  async ponerMiniatura(id: string, miniatura: string): Promise<boolean> {
+    const p = await this.tienda.obtener(id);
+    if (!p) return false;
+    await this.tienda.poner({ ...p, miniatura });
+    return true;
+  }
+
   /** Busca por nombre para sobrescribir en vez de duplicar. */
   async porNombre(nombre: string): Promise<PlanoGuardado | undefined> {
     const todos = await this.tienda.todos();
     return todos.find((p) => p.nombre === nombre);
+  }
+}
+
+/**
+ * BL-MJ-13: un plano abierto que no tiene foto (viejo, de rescate o guardado sin dibujo) la gana: `dibujar` la saca del vehículo ya abierto y se guarda.
+ * Si ya tenía, o no se pudo dibujar, no hace nada. Devuelve la foto guardada o null. No falla (lo que falle queda en null).
+ */
+export async function completarMiniatura(almacen: Pick<AlmacenPlanos, 'cargar' | 'ponerMiniatura'>, id: string, dibujar: () => string | null): Promise<string | null> {
+  try {
+    const p = await almacen.cargar(id);
+    if (!p || p.miniatura) return null;
+    const foto = dibujar();
+    if (!foto) return null;
+    return (await almacen.ponerMiniatura(id, foto)) ? foto : null;
+  } catch {
+    return null;
   }
 }
 

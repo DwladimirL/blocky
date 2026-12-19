@@ -70,6 +70,17 @@ export interface EstadoOperacionHoja {
   motivo: string | null;
   /** La lectura de la medida: «Hondo −100 mm», «Ancho 50 mm · chaflán». */
   lectura: string;
+  /** Solo la Cuchilla (BL-VR-9): Libre · Plano y, en Plano, cómo se da el plano. */
+  plano?: EstadoPlanoHoja;
+}
+
+/** El modo Plano de la Cuchilla en la hoja (BL-VR-9). */
+export interface EstadoPlanoHoja {
+  modo: 'libre' | 'plano';
+  como: 'eje' | 'linea';
+  invertir: boolean;
+  /** Con una línea: cuántos puntos van (0–2), si hay vista exacta y la ayuda de qué hacer. */
+  linea?: { puntos: number; enVista: boolean; ayuda: string };
 }
 
 export interface EstadoCombinarHoja {
@@ -162,6 +173,11 @@ export interface AccionesHojaModelar {
   radioPincel(mm: number): void;
   fuerzaPincel(f: number): void;
   afinar(): void;
+  /** BL-VR-9: Cuchilla Libre o Plano, cómo se da el plano, Invertir y borrar la línea. */
+  modoCuchilla(m: 'libre' | 'plano'): void;
+  comoPlano(c: 'eje' | 'linea'): void;
+  invertirPlano(si: boolean): void;
+  borrarLinea(): void;
 }
 
 export const CLASES: { id: ClaseSubelemento; nombre: string; tecla: string }[] = [
@@ -269,9 +285,10 @@ export function htmlOperacion(o: EstadoOperacionHoja, antes: CifrasHoja | null):
       ? ''
       : `<button type="button" role="switch" class="bl-boton bl-esc__chico${o.atravesar ? ' bl-herramienta--activa' : ''}" aria-checked="${o.atravesar}" data-mod="atravesar" data-prueba="mod-atravesar" title="Corta de lado a lado (resta)">Atravesar</button>`;
   const puede = o.despues !== null && o.motivo === null;
-  return `<section class="bl-op" data-op="${o.op}" data-prueba="mod-op">
+  return `<section class="bl-op" data-op="${o.op}"${o.plano ? ` data-modo="${o.plano.modo}"` : ''} data-prueba="mod-op">
     <div class="bl-forma__linea"><span class="bl-forma__nombre">${NOMBRE_OPERACION[o.op]}</span><span class="bl-forma__valor" data-prueba="mod-objetivo">${escapar(o.objetivo)}</span></div>
-    ${objetivos}
+    ${o.plano ? htmlPlano(o.plano) : ''}
+    ${o.plano?.modo === 'plano' && o.plano.como === 'linea' ? '' : objetivos}
     ${o.campos.map(htmlCampo).join('')}
     ${atravesar}
     <p class="bl-mod__lectura" data-prueba="mod-lectura-op">${escapar(o.lectura)}</p>
@@ -282,6 +299,34 @@ export function htmlOperacion(o: EstadoOperacionHoja, antes: CifrasHoja | null):
       <button type="button" class="bl-boton bl-boton--primario" data-mod="aplicar-op" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'} title="${puede ? 'Aplica (un paso de Deshacer)' : escapar(o.motivo ?? '')}">${NOMBRE_OPERACION[o.op]}</button>
     </div>
   </section>`;
+}
+
+function htmlRadios(grupo: string, mod: string, opciones: readonly [string, string, string][], elegido: string): string {
+  return `<div class="bl-esc__chips" role="radiogroup" aria-label="${escapar(grupo)}">${opciones
+    .map(
+      ([id, nombre, ayuda]) =>
+        `<button type="button" role="radio" class="bl-boton bl-esc__chico${id === elegido ? ' bl-herramienta--activa' : ''}" aria-checked="${id === elegido}" data-mod="${mod}" data-id="${id}" data-prueba="mod-${mod}-${id}" title="${escapar(ayuda)}">${escapar(nombre)}</button>`,
+    )
+    .join('')}</div>`;
+}
+
+/** El modo de la Cuchilla (Libre · Plano) y, en Plano, «Por cara o eje · Con una línea», Invertir y la ayuda de la línea (BL-VR-9). Pura. */
+export function htmlPlano(p: EstadoPlanoHoja): string {
+  const modo = htmlRadios('Modo de la cuchilla', 'cuchilla-modo', [
+    ['libre', 'Libre', 'Corta por las aristas o vértices que eliges en la pieza'],
+    ['plano', 'Plano', 'Quita todo lo que queda de un lado de un plano'],
+  ], p.modo);
+  if (p.modo !== 'plano') return modo;
+  const como = htmlRadios('Cómo se da el plano', 'plano-como', [
+    ['eje', 'Por cara o eje', 'Un plano por un eje (X, Y, Z) o por una cara, con su distancia e inclinación'],
+    ['linea', 'Con una línea', 'En una vista exacta, dos toques: el plano pasa por la línea y mira como la vista'],
+  ], p.como);
+  const invertir = `<button type="button" role="switch" class="bl-boton bl-esc__chico${p.invertir ? ' bl-herramienta--activa' : ''}" aria-checked="${p.invertir}" data-mod="plano-invertir" data-prueba="mod-plano-invertir" title="Quita el otro lado: la flecha da la vuelta">⇅ Invertir</button>`;
+  const linea = p.como === 'linea' && p.linea
+    ? `<p class="bl-esc__ayuda" data-prueba="mod-plano-ayuda" data-puntos="${p.linea.puntos}">${escapar(p.linea.ayuda)}</p>
+       <button type="button" class="bl-boton bl-esc__chico" data-mod="plano-borrar" data-prueba="mod-plano-borrar" ${p.linea.puntos ? '' : 'aria-disabled="true"'}>Borrar la línea</button>`
+    : '';
+  return `${modo}${como}${linea}${invertir}`;
 }
 
 /** La hoja Combinar (`.bl-combinar[data-op]`, MB2–MB5). Pura. */
@@ -507,6 +552,14 @@ export class HojaModelarF11 {
         return id === 'radio' ? a.radioPincel(Number(t.dataset.valor)) : a.fuerzaPincel(Number(t.dataset.valor) / 100);
       case 'afinar':
         return apagado ? undefined : a.afinar();
+      case 'cuchilla-modo':
+        return a.modoCuchilla(id === 'libre' ? 'libre' : 'plano');
+      case 'plano-como':
+        return a.comoPlano(id === 'linea' ? 'linea' : 'eje');
+      case 'plano-invertir':
+        return a.invertirPlano(t.getAttribute('aria-checked') !== 'true');
+      case 'plano-borrar':
+        return apagado ? undefined : a.borrarLinea();
       default:
     }
   }

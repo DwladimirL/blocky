@@ -15,6 +15,8 @@ import type { EjeGiro } from './giro';
 import type { MallaPieza } from './encaje-superficie';
 import { caraBajoPunto, contactoEntreMallas, CONTACTO_LIBRE_M, mallaDePieza } from './encaje-superficie';
 import { contactoCercano } from './contacto-mallas';
+import { COORDENADA_MAX_MM, validarMalla, type VerticeMm } from '../contratos/malla';
+import { TOPE_TRIANGULOS_MALLA } from '../catalogo/malla/nucleo/topes';
 
 export interface ResultadoGrupo {
   ok: boolean;
@@ -436,7 +438,20 @@ export function escalarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonl
     p.posicion = v3(new Vector3(...p.posicion).sub(c).multiplyScalar(factor).add(c)).map(redondear) as Vec3;
     p.enGrilla = false;
     const rangos = rangosDe(d);
-    if (p.esculpido) {
+    if (p.malla) {
+      // BL-VR-9: una pieza moldeada escala sus vértices (mm enteros, marco de la pieza; con la posición ya escalada, el conjunto escala respecto del centro
+      // del grupo). Masa y volumen salen de la malla, así que la siguen. Si la malla escalada no sirve (se aplasta al redondear, pasa los límites), nada cambia.
+      const mm = (x: number) => Math.round(x * factor) || 0;
+      const malla = { ...p.malla, vertices: p.malla.vertices.map((v) => ({ id: v.id, p: v.p.map(mm) as VerticeMm })) };
+      if (p.malla.convexos) malla.convexos = p.malla.convexos.map((c) => c.map((q) => q.map(mm) as VerticeMm));
+      const fuera = malla.vertices.some((v) => v.p.some((x) => Math.abs(x) > COORDENADA_MAX_MM));
+      const v = fuera ? null : validarMalla(malla, { topeTriangulos: TOPE_TRIANGULOS_MALLA });
+      if (!v || !v.ok) {
+        const por = !v ? `pasaría el límite de ${COORDENADA_MAX_MM / 1000} m de la malla` : v.motivo;
+        return { ok: false, grafo, motivo: `la malla de ${d.nombre} no se puede ${factor < 1 ? 'achicar' : 'agrandar'} así: ${por}`, avisos: [], piezas: [...grupo] };
+      }
+      p.malla = malla;
+    } else if (p.esculpido) {
       for (const q of p.esculpido.puntos) q.posicion = q.posicion.map(f) as Vec3;
       for (const h of p.esculpido.huecos) {
         h.posicion = h.posicion.map(f) as Vec3;
