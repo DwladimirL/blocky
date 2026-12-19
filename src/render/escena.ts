@@ -86,6 +86,7 @@ import { geometriaDeMalla } from './caja-control';
 // F13 (BL-T13-CIERRE-A): el agua del Lago y del Mar, y la lluvia y la nieve (BL-T13-CLIMA).
 import { AguaDibujo } from './agua';
 import { ParticulasClima } from './clima';
+import { mallaAbollada } from './dano';
 import { SESION_CLIMA_INICIAL, type SesionClima } from '../contratos/clima';
 import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
@@ -647,6 +648,8 @@ export class Escena {
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
       else mat?.dispose();
       (m.userData?.matBase as Material | undefined)?.dispose();
+      // F13: la geometría sin abollar de una pieza abollada en la prueba (la que se ve es la copia hundida).
+      (m.userData?.geomOriginal as BufferGeometry | undefined)?.dispose();
     });
     g.clear();
   }
@@ -1605,6 +1608,81 @@ export class Escena {
     if (v.z > 1 || v.z < -1) return null;
     const r = this.lienzo.getBoundingClientRect();
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  }
+
+  /**
+   * F13 (BL-T13-CIERRE-B, D-116): dibuja una pieza de la prueba abollada (`mallaAbollada` de `render/dano.ts`) con `abolladura` de 0 a 1 y `punto` en el marco local
+   * de la pieza. La copia hundida reemplaza a la de antes (que se libera); la geometría original se guarda para liberarla al salir. Solo el dibujo (D-11).
+   */
+  abollarPieza(uid: Uid, abolladura: number, punto: Vec3): void {
+    const e = this.piezasManejo.get(uid);
+    if (!e || !(abolladura > 0)) return;
+    const m = e.malla;
+    const original = (m.userData.geomOriginal as BufferGeometry | undefined) ?? m.geometry;
+    if (!m.userData.geomOriginal) m.userData.geomOriginal = original;
+    else m.geometry.dispose();
+    // El punto llega sin la escala del dibujo: la geometría está antes de la escala de la malla.
+    const s = m.scale;
+    const local: Vec3 = [punto[0] / (s.x || 1), punto[1] / (s.y || 1), punto[2] / (s.z || 1)];
+    m.geometry = mallaAbollada(original, abolladura, local).geometria;
+    m.userData.abolladura = abolladura;
+  }
+
+  /**
+   * F13 (resto de BL-T13-CIERRE-A, en BL-T13-CIERRE-B): gira la Hélice de la prueba alrededor de su eje (Z local, el del collider) al ángulo dado, en radianes.
+   * La primera vez le pone una pala de lado a lado (el disco solo no deja ver que gira). La pose base se guarda; el contorno gira con la malla.
+   */
+  girarHelice(uid: Uid, anguloRad: number): void {
+    const e = this.piezasManejo.get(uid);
+    if (!e || !Number.isFinite(anguloRad)) return;
+    const m = e.malla;
+    if (!m.userData.giroBase) {
+      m.userData.giroBase = m.quaternion.clone();
+      m.geometry.computeBoundingBox();
+      const caja = m.geometry.boundingBox;
+      if (caja) {
+        const ancho = caja.max.x - caja.min.x;
+        const largo = caja.max.z - caja.min.z;
+        const base = (m.material as MeshToonMaterial).color ?? this.colores.helice!;
+        const pala = new Mesh(new BoxGeometry(ancho * 0.96, ancho * 0.1, largo * 1.25), new MeshToonMaterial({ color: base.clone().multiplyScalar(0.6) }));
+        pala.name = 'pala-helice';
+        m.add(pala);
+      }
+    }
+    const q = (m.userData.giroBase as Quaternion).clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), anguloRad));
+    m.quaternion.copy(q);
+    e.contorno.quaternion.copy(q);
+    m.userData.giroRad = anguloRad;
+  }
+
+  /** F13: el ángulo de giro dibujado de una Hélice de la prueba, en radianes (null si no giró nunca). Para las e2e. */
+  giroHelice(uid: Uid): number | null {
+    const g = this.piezasManejo.get(uid)?.malla.userData.giroRad;
+    return typeof g === 'number' ? g : null;
+  }
+
+  /** F13: cuántas piezas de la prueba se dibujan abolladas ahora (para las e2e). */
+  get cantidadAbolladas(): number {
+    let n = 0;
+    for (const e of this.piezasManejo.values()) if (e.malla.userData.geomOriginal) n++;
+    return n;
+  }
+
+  /** F13 (BL-T13-CIERRE-B): una pieza que se soltó pasa al grupo de su cuerpo nuevo (el mismo marco: no se mueve en la pantalla al partir). */
+  moverPiezaACuerpo(uid: Uid, id: number | undefined): void {
+    const e = this.piezasManejo.get(uid);
+    if (!e || id === undefined) return;
+    let g = this.gruposCuerpo.get(id);
+    if (g === e.grupo) return;
+    if (!g) {
+      g = new Group();
+      g.position.copy(e.grupo.position);
+      g.quaternion.copy(e.grupo.quaternion);
+      this.gruposCuerpo.set(id, g);
+      this.grupoManejo.add(g);
+    }
+    g.add(e.malla, e.contorno);
+    e.grupo = g;
   }
 
   moverCuerpo(id: number, posicion: Vector3, rotacion: Quaternion): void {

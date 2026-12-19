@@ -60,6 +60,9 @@ export const BOTONES = [
   // BL-VR-4: cámara del taller (enfocar la selección, ver todo, vistas exactas), copiar y pegar piezas y elegir el frente del vehículo.
   // Aditivo: ningún botón de antes cambia. Teclas en `src/entrada/entrada.ts`; los botones en pantalla, en `src/ui/camara-taller.ts`.
   'enfocar',
+  // F13 (BL-T13-CIERRE-B, BL-P11 `Clima.md`): N abre o cierra la hoja «Clima y terreno» en la prueba (solo con `?f13`; sin la hoja no hace nada). Aditivo: va entre
+  // «enfocar» y «ver todo», un hueco que ninguna prueba fija (el orden no tiene otro efecto: son claves).
+  'abrirClima',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -392,6 +395,7 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   herramientaAjustar: { texto: 'Ajustar lo elegido', grupo: 'general' },
   ayudaTeclas: { texto: 'Esta hoja de atajos', grupo: 'general' },
   silencio: { texto: 'Silenciar o activar el sonido', grupo: 'general' },
+  abrirClima: { texto: 'Abrir o cerrar Clima y terreno', grupo: 'manejo' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },
@@ -399,6 +403,9 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   viaAnadirPunto: { texto: 'Añadir un punto al trazo libre', grupo: 'via' },
   modoVia: { texto: 'Entrar o salir del modo Vía', grupo: 'general' },
 };
+
+/** F13 (BL-T13-CIERRE-B): evento del documento con que la entrada avisa que se pulsó «Clima y terreno» (N en la prueba); la hoja lo oye sin depender de la entrada. */
+export const EVENTO_ABRIR_CLIMA = 'bl:abrir-clima';
 
 /** Validador puro: las acciones del contrato sin descripción (debe salir vacío; el tipo ya lo exige, esto lo comprueba en ejecución). */
 export function accionesSinDescripcion(): string[] {

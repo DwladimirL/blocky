@@ -30,6 +30,8 @@ import { generarOrdenes } from './ordenes';
 import { MandoBanco } from './banco-motor';
 import { calcularMotorCilindros } from '../catalogo/motor';
 import { configuracionDeMotor } from '../energia/combustible';
+import type { DanoDePrueba, ResumenDano } from '../contratos/dano';
+import { cerrarResumenDano, mostrarResumenDano } from '../ui/resumen-dano';
 
 const cifraM = (x: number) => x.toFixed(2).replace('.', ',');
 
@@ -62,7 +64,28 @@ const TEXTO_AVISO: Record<AvisoFisica, string> = {
   // F13 (BL-T13-CIERRE-A, A8 y A11 de BL-P11): de respaldo; con la cifra sale `textoSeHunde` (masa contra empuje).
   'se-hunde': 'Se hunde: pesa más de lo que el agua puede sostener. Quita peso o suma piezas huecas y livianas (madera, tanques vacíos).',
   'helice-fuera-del-agua': 'La hélice no está en el agua: gira pero no empuja. Bota el barco o baja la hélice bajo la línea del agua.',
+  // F13 (BL-T13-CIERRE-B, A9 de BL-P11): de respaldo; con la cifra sale `textoSeSolto` (golpe contra lo que aguanta la unión).
+  'se-solto': 'Se soltó una pieza: un golpe pasó lo que aguanta su unión. Hazla más fuerte: una sección común más grande o un material más fuerte.',
 };
+
+/** F13 (A9 de BL-P11): qué hacer después de que una pieza se suelta por un golpe. */
+export const QUE_HACER_SE_SOLTO = 'Hazla más fuerte: una sección común más grande o un material más fuerte.';
+
+/** Un entero en N como lo escribe el resumen del daño (`fisica/dano.ts`): sin separador hasta 4 cifras, con espacio por miles desde 5 («442 691»). */
+const enteroN = (x: number): string => {
+  const t = String(Math.round(x));
+  return t.length <= 4 ? t : t.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+};
+
+/**
+ * F13 (A9 de BL-P11, `AvisosInteraccion.md`): el aviso «Se soltó» con su cifra: «Se soltó el Brazo: golpe de 5 200 N. La unión aguanta 4 500 N y el golpe la pasó
+ * un 16 %.» y qué hacer. `nombre`: el de la pieza golpeada. Pura.
+ */
+export function textoSeSolto(nombre: string, fuerzaN: number, capacidadN: number): string {
+  if (!(fuerzaN > 0) || !(capacidadN > 0)) return TEXTO_AVISO['se-solto'];
+  const pasa = Math.max(0, Math.round((fuerzaN / capacidadN - 1) * 100));
+  return `Se soltó ${nombre}: golpe de ${enteroN(fuerzaN)} N. Su unión aguanta ${enteroN(capacidadN)} N y el golpe la pasó un ${pasa} %. ${QUE_HACER_SE_SOLTO}`;
+}
 
 /**
  * F13 (A8 de BL-P11, `Agua.md` W6): el aviso «Se hunde» con su cifra: cuántos kg le faltan de empuje (masa del vehículo − lo que el agua sostiene con todo sumergido).
@@ -112,6 +135,8 @@ export class SesionPrueba {
   /** true si el vehículo tiene un motor de cilindros: el HUD suma el combustible. */
   readonly conMotorCilindros: boolean;
   private primerCuadro = true;
+  /** F13: el ángulo dibujado de cada Hélice, en radianes (se integra con las rpm de la física en cada cuadro). */
+  private readonly giroHelices = new Map<Uid, number>();
   /** Los botones de grupo 1 a 9 y el estado de cada actuador (D-39): vive en la sesión, nunca en el grafo (D-11). */
   private readonly actuadores = new MandoActuadores();
   /**
@@ -159,6 +184,8 @@ export class SesionPrueba {
     } = {},
   ) {
     this.grafo = structuredClone(grafo);
+    // F13: el resumen del daño de la prueba anterior se va al empezar otra.
+    if (typeof document !== 'undefined') cerrarResumenDano();
     // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).
     if (opciones.via) this.escenario = { ...escenario, via: structuredClone(opciones.via) };
     // F8 (BL-T8-ENGANCHE, PA-18): con un convoy, la prueba arma un solo grafo copia con todas sus creaciones (la del taller y las de sus planos, con el uid de cada
@@ -204,6 +231,21 @@ export class SesionPrueba {
     }
     escena.entrarManejo(this.grafo, def, (uid) => this.sim.cuerpoDe(uid));
     this.armarCortes();
+    // F13: para las e2e del daño (`tests/e2e/f13-dano.cjs`), leer el daño y poner un muro delante sin depender del dibujo. Solo con `?f13`.
+    if (opciones.f13 && typeof window !== 'undefined') {
+      (window as unknown as { __blockyDano?: object }).__blockyDano = {
+        muro: (zAdelanteM: number) => {
+          const c = this.sim.poseInterpolada(this.sim.idChasis, 1)?.posicion;
+          if (c) this.sim.agregarMuroDePrueba([c.x, 1.5, c.z + zAdelanteM], [12, 3, 1]);
+        },
+        velocidad: (ms: number) => this.sim.fijarVelocidad([0, 0, ms]),
+        cortes: () => this.sim.cortesDeLaPrueba.length,
+        resumen: () => this.sim.resumenDano(),
+        abolladas: () => this.escena.cantidadAbolladas ?? 0,
+        giro: (uid: Uid) => this.escena.giroHelice?.(uid) ?? null,
+        rpm: (uid: Uid) => this.sim.estadosHelices().find((h) => h.uid === uid)?.rpm ?? null,
+      };
+    }
   }
 
   /** F6: el motor en corte de cada motor de cilindros del banco (se rearma al reaparecer, cuando la escena rehace las mallas). */
@@ -278,6 +320,12 @@ export class SesionPrueba {
     }
     const reparto = comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto;
     const res = this.sim.avanzar(ordenes, reparto);
+    // F13 (BL-T13-CIERRE-B, D-116): lo que se soltó cuelga de su propio cuerpo; lo abollado se redibuja hundido (solo el dibujo, D-11).
+    for (const c of this.sim.cortesDelPaso) for (const uid of c.cuelga) this.escena.moverPiezaACuerpo?.(uid, this.sim.cuerpoDe(uid));
+    for (const g of this.sim.golpesDelPaso) {
+      const e = this.sim.estadoDanoDe(g.pieza);
+      if (e && e.abolladura > 0 && e.punto) this.escena.abollarPieza?.(g.pieza, e.abolladura, e.punto);
+    }
     // F7 (capas de aire y flujo): el último paso, solo para leer (D-11).
     this.estadoFisico = res.estado;
     this.reparto = reparto;
@@ -293,6 +341,9 @@ export class SesionPrueba {
       else if (a === 'enganche-suelto' && this.convoy && this.sim.enganchesSoltados.length > 0) {
         for (const g of this.sim.enganchesSoltados) this.avisar(`${textoEngancheSuelto(this.convoy.enganches.find((x) => x.id === g.id)?.nombre ?? g.id, g.fuerzaN, g.fuerzaMaxN)} ${QUE_HACER_ENGANCHE}`);
       } else if (a === 'se-hunde') this.avisar(textoSeHunde(this.sim.faltaEmpujeKg));
+      else if (a === 'se-solto' && this.sim.cortesDelPaso.length > 0) {
+        for (const c of this.sim.cortesDelPaso) this.avisar(textoSeSolto(this.nombrePieza(c.pieza), c.fuerzaN, c.capacidadN));
+      }
       else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
@@ -335,6 +386,12 @@ export class SesionPrueba {
         const angulo = v ? this.banco!.dibujar(m.anguloGrados, m.rpm, dt) : m.anguloGrados;
         this.escena.moverMotorCorte?.(c.uid, { anguloGrados: angulo, seccion: v?.seccion ?? 'todo', cilindro: v?.cilindro ?? 0, detonacion: c.detonacion });
       }
+    }
+    // F13: cada Hélice gira en el dibujo a las rpm de la física (dt del cuadro; en pausa dt es 0 y queda quieta).
+    for (const h of this.sim.estadosHelices()) {
+      const giro = ((this.giroHelices.get(h.uid) ?? 0) + (h.rpm * 2 * Math.PI * dt) / 60) % (2 * Math.PI);
+      this.giroHelices.set(h.uid, giro);
+      this.escena.girarHelice?.(h.uid, giro);
     }
   }
 
@@ -473,7 +530,26 @@ export class SesionPrueba {
     return [c];
   }
 
+  /** F13: el nombre de una pieza para los avisos: el que le puso el jugador o el de su tipo. */
+  nombrePieza(uid: Uid): string {
+    const p = this.grafo.piezas.find((x) => x.uid === uid);
+    return p?.nombre || (p ? (this.def(p.tipo)?.nombre ?? p.tipo) : uid);
+  }
+
+  /**
+   * F13 (BL-T13-CIERRE-B, D-121): el daño de esta prueba y su resumen, para el taller. Se lee antes de `salir()` (que libera la física). El grafo no cambia (D-11):
+   * escribir el daño en el plano es de BL-T13-REPARAR.
+   */
+  get danoFinal(): { dano: DanoDePrueba; resumen: ResumenDano } {
+    return { dano: this.sim.danoDePrueba(), resumen: this.sim.resumenDano() };
+  }
+
   salir(): void {
+    // F13: al volver al taller con daño, su resumen (`Dano.md`); sin `?f13` no hay daño y no sale nada.
+    if (this.opciones.f13 && typeof document !== 'undefined') {
+      const { dano, resumen } = this.danoFinal;
+      mostrarResumenDano(dano, resumen, (uid) => this.nombrePieza(uid));
+    }
     this.sim.liberar();
     this.escena.salirManejo();
   }

@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, TECLAS_ATAJOS, type ModoAyuda } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, type ModoAyuda } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
 import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_F11, TECLAS_PINCEL_TECLADO, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
@@ -39,6 +39,8 @@ MANEJO.KeyM = { boton: 'modoSiguiente' };
 MANEJO.KeyP = { boton: 'bancoPausa' };
 MANEJO.BracketLeft = { boton: 'bancoAtras15' };
 MANEJO.BracketRight = { boton: 'bancoAdelante15' };
+// F13 (BL-T13-CIERRE-B, BL-P11): N abre o cierra la hoja «Clima y terreno» de la prueba (la hoja oye `EVENTO_ABRIR_CLIMA`; sin `?f13` no está y no pasa nada).
+MANEJO.KeyN = { boton: 'abrirClima' };
 
 /** Evento del documento con que la entrada avisa que se pulsó «cámara siguiente» (el dibujo lo oye sin depender del nodo de entrada). `detail.fuente` es 'teclado' o 'toque'. */
 export const EVENTO_CAMARA_SIGUIENTE = 'bl:camara-siguiente';
@@ -229,6 +231,7 @@ export class EstadoEntrada {
   /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
   alPulsarBoton: ((b: BotonEntrada, fuente: FuenteEntrada) => void) | null = (b, fuente) => {
     if (b === 'camaraSiguiente' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_SIGUIENTE, { detail: { fuente } }));
+    if (b === 'abrirClima' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CLIMA, { detail: { fuente } }));
   };
 
   /**
@@ -477,6 +480,7 @@ export class EstadoEntrada {
     this.botonesUnaVez.clear();
     this.previos = { ...botones };
     if (this.alPulsarBoton && pulsados.camaraSiguiente) this.alPulsarBoton('camaraSiguiente', this.fuente);
+    if (this.alPulsarBoton && pulsados.abrirClima) this.alPulsarBoton('abrirClima', this.fuente);
     this.avisarOyentes(pulsados);
     return { cuadro, ejes, botones, pulsados, perfil: { ...this.perfil }, fuente: this.fuente };
   }

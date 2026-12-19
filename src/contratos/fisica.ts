@@ -105,6 +105,20 @@ export interface Telemetria {
    * Lo llena BL-T13-CIERRE-A.
    */
   potenciaMotorKW?: number;
+  /**
+   * F13 (BL-T13-CIERRE-B, aditivo): lo que se soltó en esta prueba por un golpe (D-116), en orden: la pieza golpeada, la unión que la sostenía (la más débil de
+   * las que se cortaron), el golpe y lo que aguantaban las uniones, en N, y todas las piezas que quedaron sueltas. Ausente sin `?f13` o sin nada suelto.
+   */
+  soltadas?: SoltadaPrueba[];
+}
+
+/** F13 (BL-T13-CIERRE-B): una pieza que se soltó en la prueba por un golpe, con su cifra (golpe contra capacidad). */
+export interface SoltadaPrueba {
+  pieza: string;
+  uniones: string[];
+  fuerzaN: number;
+  capacidadN: number;
+  cuelga: string[];
 }
 
 /**
@@ -147,4 +161,7 @@ export type AvisoFisica =
   // F13 (BL-T13-CIERRE-A, pedido de BL-T13-CONTRATOS, aditivo): el vehículo está en el agua y pesa más de lo que el agua puede sostener (A8 de BL-P11); una hélice
   // con par está fuera del agua y no empuja (A11).
   | 'se-hunde'
-  | 'helice-fuera-del-agua';
+  | 'helice-fuera-del-agua'
+  // F13 (BL-T13-CIERRE-B, A9 de BL-P11, aditivo): un golpe pasó lo que aguanta una unión y lo que colgaba de ella se soltó (D-111, D-116). El texto con la cifra
+  // (golpe contra capacidad, en N) sale del resumen del daño de la prueba.
+  | 'se-solto';
