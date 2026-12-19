@@ -23,6 +23,7 @@ import {
   LineDashedMaterial,
   LineSegments,
   Mesh,
+  PCFSoftShadowMap,
   MeshBasicMaterial,
   OctahedronGeometry,
   MeshToonMaterial,
@@ -58,6 +59,8 @@ import { camaraSiguiente, CAMPO_PERSECUCION_GRADOS, encuadreDeCamara, listaDeCam
 import { EVENTO_CAMARA_SIGUIENTE } from '../entrada/entrada';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_RESALTAR_PIEZAS, EVENTO_VEHICULO_EN_MANEJO, gruposUsados, posesDeReposo, type DetalleCamaraActiva, type DetalleResaltar, type DetalleVehiculoEnManejo } from '../vehiculo/mecanismos';
 import { Cielo } from './cielo';
+import { ControlCalidad, EVENTO_CALIDAD_CAMBIO, EVENTO_FIJAR_CALIDAD, pixelRatioDe, type AjusteCalidad, type CambioCalidad, type DetalleCalidad, type EscalonCalidad } from '../rendimiento/calidad';
+import { calidadElegida, escalonAutoGuardado, fijarCalidadElegida, fijarEscalonAutoGuardado } from '../rendimiento/ajustes';
 import { desplazamientoDeVista, EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import { tienePropulsor } from '../ui/hud-vuelo';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
@@ -239,10 +242,22 @@ export class Escena {
   tiempoGizmoMs = 0;
   /** Se llama cuando el contexto WebGL vuelve tras perderse: hay que reconstruir desde el grafo. */
   alRecuperarContexto: (() => void) | null = null;
+  // — BL-MJ-6: calidad gráfica adaptativa (`src/rendimiento/calidad.ts`). La escena mide sus propios cuadros en `dibujar()` y aplica el escalón. —
+  /** El controlador de calidad: decide el escalón con los FPS medidos o lo deja fijo si el jugador eligió un nivel. */
+  readonly calidad: ControlCalidad;
+  /** El sol, que proyecta las sombras en los escalones que las llevan. */
+  private sol!: DirectionalLight;
+  /** El antialias con que se creó el lienzo (WebGL no lo cambia en vivo). */
+  readonly antialiasDelLienzo: boolean;
+  /** Cuadros hasta volver a marcar qué mallas dan y reciben sombra (las piezas nuevas entran solas). */
+  private cuadrosHastaMarcarSombras = 0;
 
   constructor(readonly lienzo: HTMLCanvasElement) {
-    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const ajuste = calidadElegida();
+    this.calidad = new ControlCalidad(ajuste, escalonAutoGuardado());
+    this.antialiasDelLienzo = this.calidad.escalon.antialias;
+    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: this.antialiasDelLienzo, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.colores = {
       estructura: new Color(token('--bl-pieza-estructura', '#d9d4c7')),
       rueda: new Color(token('--bl-pieza-rueda', '#3b3f45')),
@@ -309,7 +324,19 @@ export class Escena {
     const hemi = new HemisphereLight('#ffffff', '#8a8f84', 1.6);
     const sol = new DirectionalLight('#ffffff', 2.2);
     sol.position.set(6, 12, -4);
-    this.scene.add(hemi, sol, new AmbientLight('#ffffff', 0.25));
+    // Sombras (solo en los escalones de calidad alta): un mapa de 1024 px que cubre 24 m alrededor de lo que se mira; el sol sigue a la cámara.
+    sol.shadow.mapSize.set(1024, 1024);
+    const cs = sol.shadow.camera;
+    cs.left = -12;
+    cs.right = 12;
+    cs.top = 12;
+    cs.bottom = -12;
+    cs.near = 1;
+    cs.far = 60;
+    sol.shadow.bias = -0.0005;
+    sol.shadow.normalBias = 0.02;
+    this.sol = sol;
+    this.scene.add(hemi, sol, sol.target, new AmbientLight('#ffffff', 0.25));
 
     this.rejilla = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejilla.position.y = 0.002;
@@ -324,6 +351,12 @@ export class Escena {
       this.punteroTactil = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
       // El tipo del último puntero decide el radio (un iPad con teclado y trackpad pasa a ratón y vuelve al dedo).
       lienzo.addEventListener('pointerdown', (e) => this.fijarPunteroGizmo(e.pointerType === 'touch' || e.pointerType === 'pen'), { capture: true });
+    }
+
+    this.aplicarCalidad(this.calidad.escalon, ajuste === 'automatica' ? 'al cargar' : 'calidad fija al cargar');
+    if (typeof document !== 'undefined') {
+      // La interfaz cambia «Calidad: automática · alta · media · baja» con este evento; se guarda en este navegador.
+      document.addEventListener(EVENTO_FIJAR_CALIDAD, (e) => this.fijarAjusteCalidad((e as CustomEvent<AjusteCalidad>).detail));
     }
 
     lienzo.addEventListener('webglcontextlost', (e) => e.preventDefault());
@@ -1688,8 +1721,79 @@ export class Escena {
     return this.cintas;
   }
 
+  /** Cambia el ajuste de calidad («automatica», «alta», «media», «baja»), lo guarda y lo aplica sin recrear la escena. */
+  fijarAjusteCalidad(ajuste: AjusteCalidad): void {
+    if (!['automatica', 'alta', 'media', 'baja'].includes(ajuste)) return;
+    fijarCalidadElegida(ajuste);
+    const cambio = this.calidad.fijarAjuste(ajuste);
+    if (cambio) this.alCambiarCalidad(cambio);
+    else this.avisarCalidad(this.calidad.escalon, ajuste === 'automatica' ? 'calidad automática' : 'calidad fija');
+  }
+
+  /** El pixel ratio con que se dibuja ahora. */
+  get pixelRatio(): number {
+    return this.renderer.getPixelRatio();
+  }
+
+  /** Densidad de efectos del escalón de calidad (0 a 1): quien dibuja partículas multiplica su cantidad por esto. */
+  get densidadEfectos(): number {
+    return this.calidad.escalon.densidadEfectos;
+  }
+
+  private alCambiarCalidad(cambio: CambioCalidad): void {
+    if (this.calidad.ajuste === 'automatica') fijarEscalonAutoGuardado(cambio.hacia.indice);
+    this.aplicarCalidad(cambio.hacia, cambio.motivo);
+  }
+
+  /** Aplica un escalón: pixel ratio y sombras en vivo, sin recrear la escena ni el lienzo. El antialias rige desde la próxima carga. */
+  private aplicarCalidad(escalon: EscalonCalidad, motivo: string): void {
+    const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+    const pr = pixelRatioDe(escalon, dpr);
+    // `setPixelRatio` vuelve a fijar el tamaño del búfer con el mismo tamaño en CSS: el raycast y la interfaz no cambian.
+    if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr);
+    if (this.renderer.shadowMap.enabled !== escalon.sombras) {
+      this.renderer.shadowMap.enabled = escalon.sombras;
+      this.sol.castShadow = escalon.sombras;
+      // Los programas de los materiales llevan las sombras compiladas: se recompilan una vez al cambiar.
+      this.scene.traverse((o) => {
+        const m = (o as Mesh).material;
+        if (!m) return;
+        for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true;
+      });
+      this.cuadrosHastaMarcarSombras = 0;
+    }
+    this.avisarCalidad(escalon, motivo);
+  }
+
+  private avisarCalidad(escalon: EscalonCalidad, motivo: string): void {
+    if (typeof document === 'undefined') return;
+    const detail: DetalleCalidad = { ajuste: this.calidad.ajuste, escalon, pixelRatio: this.renderer.getPixelRatio(), motivo };
+    document.dispatchEvent(new CustomEvent(EVENTO_CALIDAD_CAMBIO, { detail }));
+  }
+
+  /** Con sombras: las mallas opacas del vehículo y del mundo dan y reciben sombra (cada 30 cuadros entran las nuevas); el sol sigue a lo que se mira. */
+  private cuidarSombras(): void {
+    if (!this.renderer.shadowMap.enabled) return;
+    const centro = this.modo === 'taller' ? this.orbita.target : this.camaraManejo.position;
+    this.sol.target.position.set(centro.x, 0, centro.z);
+    this.sol.position.set(centro.x + 6, 12, centro.z - 4);
+    if (this.cuadrosHastaMarcarSombras-- > 0) return;
+    this.cuadrosHastaMarcarSombras = 30;
+    this.scene.traverse((o) => {
+      const malla = o as Mesh;
+      if (!malla.isMesh) return;
+      const m = Array.isArray(malla.material) ? malla.material[0] : malla.material;
+      const opaca = !!m && !m.transparent && m.depthTest !== false && m.visible !== false && m.side !== BackSide; // sin los cascos de contorno
+      malla.castShadow = opaca;
+      malla.receiveShadow = opaca;
+    });
+  }
+
   dibujar(): void {
     const t0 = performance.now();
+    const cambio = this.calidad.registrarCuadro(t0);
+    if (cambio) this.alCambiarCalidad(cambio);
+    this.cuidarSombras();
     this.cielo.avanzar(this.ultimoDibujoMs === 0 ? 0 : Math.min(0.25, (t0 - this.ultimoDibujoMs) / 1000));
     this.ultimoDibujoMs = t0;
     if (this.modo === 'taller') {

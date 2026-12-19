@@ -21,12 +21,28 @@ export function registrarVia(ctx: Contexto): ViaParaPruebas {
   const { raiz, lienzo, escena, escenario, entrada, modelo, def, ui, taller, camaraUI } = ctx;
   const dibujoVia = new DibujoVia(escena.scene);
   dibujoVia.mostrarEditor(false);
-  let almacenVias: AlmacenVias | null = null;
-  try {
-    almacenVias = new AlmacenVias();
-  } catch {
-    almacenVias = null;
-  }
+  // Desde BL-MJ-2 el constructor no tira: sin IndexedDB cae a la memoria de la pestaña (`listo()` da false).
+  const almacenVias: AlmacenVias | null = new AlmacenVias();
+  // BL-VR-10 (pedido de BL-MJ-2): como el chip de «Mis escenarios», el modo Vía dice «sin guardar» cuando la vía solo queda en la pestaña.
+  // El chip reutiliza `.bl-chip-sin-guardar` (src/ui/modo-escenario.css) y va en la barra, a la vista solo con la pestaña Vía abierta.
+  const chipSinGuardar = document.createElement('span');
+  chipSinGuardar.className = 'bl-chip-sin-guardar';
+  chipSinGuardar.dataset.prueba = 'chip-via-sin-guardar';
+  chipSinGuardar.title = 'Este navegador no deja guardar: la vía queda en esta pestaña y no se guarda al cerrar.';
+  chipSinGuardar.textContent = 'sin guardar';
+  chipSinGuardar.hidden = true;
+  const barra = raiz.querySelector<HTMLElement>('.bl-barra');
+  const modoBarra = barra?.querySelector<HTMLElement>('.bl-modo');
+  if (modoBarra) modoBarra.after(chipSinGuardar);
+  else barra?.prepend(chipSinGuardar);
+  let viaSinGuardar = false;
+  const pintarChipVia = () => {
+    chipSinGuardar.hidden = !(viaSinGuardar && modoVia.abierto);
+  };
+  void almacenVias.listo().then((persistente) => {
+    viaSinGuardar = !persistente;
+    pintarChipVia();
+  });
   const idVia = idViaDeEscenario(escenario.id);
   let temporizadorVia: ReturnType<typeof setTimeout> | null = null;
   /** La vía cambió: se redibuja (con lo que no guía discontinuo: el tramo entero o, en un trazo libre que guía en parte, solo su hueco) y se guarda un momento después (varios cambios seguidos, una escritura). */
@@ -98,6 +114,7 @@ export function registrarVia(ctx: Contexto): ViaParaPruebas {
       entrada.fijarObjetosMundo(false);
       modoVia.abrir();
     }
+    pintarChipVia();
   }
   function elegirPestanaMundo(p: PestanaMundo): void {
     pestanaMundo = p === 'objetos' && ctx.modoEscenario ? 'objetos' : 'via';
@@ -126,6 +143,7 @@ export function registrarVia(ctx: Contexto): ViaParaPruebas {
     entrada.fijarObjetosMundo(false);
     // `modoVia.cerrar` (aunque estuviera cerrado) devuelve lo del taller que esconde la pantalla del mundo.
     modoVia.cerrar();
+    pintarChipVia();
     ui.mostrarSubirNivel(false);
     entrada.fijarModoVia(false);
     taller.activar(true);

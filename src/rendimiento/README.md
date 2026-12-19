@@ -28,3 +28,31 @@ Prueba `tests/unit/carro/tiempo-paso.test.ts`: el carro de 5 filas (4 rayos, sus
 | Máximo | 2,8 a 5,1 ms (picos aislados) |
 
 El paso fijo dura 16,7 ms (1/60 s), así que la física ocupa cerca del 2 % del presupuesto en esa máquina. Es una medida de la nube (CPU de servidor), **no** de un teléfono: en el iPhone 12 el tiempo será mayor y sigue sin medir. La prueba solo exige que la media quede bajo 4 ms para que el CI no falle por máquinas lentas.
+
+## Calidad gráfica adaptativa (BL-MJ-6)
+
+`calidad.ts` lleva el controlador `ControlCalidad` y la escalera `ESCALONES_CALIDAD`; `Escena.dibujar()` (`src/render/escena.ts`) le pasa la hora de cada cuadro y aplica el escalón sin recrear la escena.
+
+| Escalón | Nivel | Resolución (× pixel ratio del aparato, tope 2, mínimo 0,6) | Sombras | Antialias | Efectos |
+| --- | --- | --- | --- | --- | --- |
+| 0 | alta | 1 | sí | sí | 1 |
+| 1 | alta | 0,85 | sí | sí | 1 |
+| 2 | media | 0,75 | no | sí | 0,6 |
+| 3 | media | 0,6 | no | sí | 0,6 |
+| 4 | baja | 0,5 | no | no | 0,3 |
+| 5 | baja | 0,4 | no | no | 0,3 |
+| 6 | baja | 0,3 | no | no | 0,3 |
+
+- Baja un escalón si la mediana de FPS de 2 s queda bajo 50 (dos si queda bajo 30); sube uno si la mediana de cada uno de los últimos 5 s pasa de 58. Si una subida se deshace en menos de 10 s, la próxima espera el doble (hasta 60 s).
+- Un cuadro de más de 250 ms (pestaña oculta, carga) descarta las muestras: no cuenta como fluidez baja.
+- El antialias lo fija WebGL al crear el lienzo: un cambio rige desde la próxima carga, que arranca en el último escalón automático guardado.
+- Ajuste: `ajustes.ts` (`calidadElegida`, `fijarCalidadElegida`; clave `blocky.calidad`), `?calidad=automatica|alta|media|baja` para una visita, o el evento `bl:fijar-calidad` con el ajuste en `detail`. La escena avisa cada cambio con `bl:calidad-cambio`.
+
+Medido en el contenedor (Chromium sin GPU, SwiftShader; **no es el iPad**), prueba con `?ejemplo=chasis-esculpido`, mediana tras 20 s:
+
+| Tamaño | Sueltos | Antes (develop) | Después |
+| --- | --- | --- | --- |
+| 1280 × 800, 1× | 0 | 51 FPS | 61 FPS (escalón 2) |
+| 1280 × 800, 1× | 40 | 40 FPS | 61 FPS (escalón 2) |
+| 1024 × 1366, 2× | 0 | 9 FPS | 61 FPS (escalón 6) |
+| 1024 × 1366, 2× | 40 | 8 FPS | 61 FPS (escalón 5–6) |

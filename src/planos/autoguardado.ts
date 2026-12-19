@@ -1,7 +1,7 @@
 // Nodo `guardado-planos` (BL-MJ-2): el guardado automático del taller. Una sola ranura («autoguardado») en su propia base IndexedDB
 // (`blocky-autoguardado`, aparte de los planos del jugador: guardar aquí nunca toca un plano), escrita 2 s después del último cambio del grafo.
 // Sin IndexedDB cae a la memoria de la pestaña (`tienda.ts`). Al abrir, `hayQueOfrecer` dice si lo guardado es distinto del vehículo de inicio.
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { FORMATO_GRAFO, type GrafoVehiculo } from '../contratos/vehiculo';
 import { serializarGrafo } from '../vehiculo/serializacion';
 import { fabricaDelNavegador, TiendaSegura, type TiendaObjetos } from './tienda';
 
@@ -144,4 +144,58 @@ export class Autoguardador {
   get sinEscribir(): boolean {
     return this.pendiente;
   }
+}
+
+// — BL-VR-10 (pedido de BL-MJ-7): la copia de rescate que deja la placa «Algo falló» —
+// Al fallar, `src/arranque/depuracion.ts` escribe el vehículo en `localStorage[CLAVE_RESCATE]` (síncrono: aguanta aunque la página muera) con la hora.
+// Al abrir, si esa copia es más nueva que lo autoguardado y trae otro vehículo, la hoja de recuperar ofrece «Recuperar el vehículo de antes del fallo».
+// Usada o descartada, la copia se borra.
+
+/** Clave de `localStorage` donde queda el vehículo al fallar. */
+export const CLAVE_RESCATE = 'blocky:rescate';
+
+/** La copia de rescate leída: el grafo serializado (como un plano), cuándo se escribió y cuántas piezas trae. */
+export interface Rescate {
+  /** ISO 8601. */
+  guardado: string;
+  vehiculo: ReturnType<typeof serializarGrafo>;
+  piezas: number;
+}
+
+/** El texto que se escribe en `localStorage`: el grafo serializado (lo lee `leerGrafo` tal cual) más `guardado`. Pura. */
+export function textoRescate(grafo: GrafoVehiculo, guardado: string): string {
+  return JSON.stringify({ ...serializarGrafo(grafo), guardado });
+}
+
+/**
+ * Lee la copia de rescate: `null` si no hay; `'rota'` si hay algo que no se puede usar (no es JSON, no es un vehículo de Blocky o no trae una hora válida,
+ * como las copias de antes de BL-VR-10, que no la guardaban). Pura.
+ */
+export function leerRescate(texto: string | null | undefined): Rescate | null | 'rota' {
+  if (texto == null || texto === '') return null;
+  let obj: unknown;
+  try {
+    obj = JSON.parse(texto);
+  } catch {
+    return 'rota';
+  }
+  if (!obj || typeof obj !== 'object') return 'rota';
+  const { guardado, ...vehiculo } = obj as { guardado?: unknown; formato?: unknown; grafo?: { piezas?: unknown } };
+  if (typeof guardado !== 'string' || !Number.isFinite(Date.parse(guardado))) return 'rota';
+  const piezas = vehiculo.grafo?.piezas;
+  if (vehiculo.formato !== FORMATO_GRAFO || !Array.isArray(piezas)) return 'rota';
+  return { guardado, vehiculo: vehiculo as ReturnType<typeof serializarGrafo>, piezas: piezas.length };
+}
+
+/**
+ * true si la copia de rescate merece el botón: trae piezas, es más nueva que lo autoguardado (o no hay autoguardado), y su vehículo no es ni
+ * el de lo autoguardado ni el de inicio (entonces «Seguir» o nada dan lo mismo). Pura.
+ */
+export function hayQueOfrecerRescate(rescate: Rescate | null | 'rota', guardado: Autoguardado | undefined, inicio: GrafoVehiculo): rescate is Rescate {
+  if (!rescate || rescate === 'rota' || rescate.piezas === 0) return false;
+  const texto = JSON.stringify(rescate.vehiculo);
+  if (texto === huellaGrafo(inicio)) return false;
+  if (!guardado) return true;
+  if (Date.parse(rescate.guardado) <= Date.parse(guardado.guardado)) return false;
+  return texto !== JSON.stringify(guardado.vehiculo);
 }
