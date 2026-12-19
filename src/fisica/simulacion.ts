@@ -101,6 +101,10 @@ import { densidadMedioEn, fuerzasAgua, muestreoDePieza, type MundoAgua, type Mue
 import { fuerzasHelice, type FluidoHelice, type FuerzasHelice } from './helice';
 import { inerciaHeliceKgM2 } from '../catalogo/helice';
 import { estimarFlotacion } from '../stats/flotacion';
+// F13 (BL-T13-CIERRE-B, D-116): golpes, uniones que se cortan y lo que cuelga como cuerpo propio, solo con `opciones.f13`.
+import { DanoEnPrueba, type ContactoPieza, type CorteUniones } from './dano';
+import type { DanoDePrueba, EventoGolpe, ResumenDano } from '../contratos/dano';
+import { unionesSinRomper } from '../contratos/vehiculo';
 
 let listo: Promise<void> | null = null;
 
@@ -218,6 +222,19 @@ interface ExtremoFisico {
   cuerpo: number;
   punto: Vector3;
   afuera: Vector3;
+}
+
+/** F13 (BL-T13-CIERRE-B): lo que se mide al partir un cuerpo: no debe haber saltos de energía ni de posición. */
+export interface MedidaCorte {
+  energiaAntesJ: number;
+  energiaDespuesJ: number;
+  /** El mayor corrimiento de una pieza que cuelga al partir, en m. */
+  saltoPosicionM: number;
+  /** El mayor cambio de velocidad de una pieza que cuelga al partir (en su centro), en m/s. */
+  saltoVelocidadMs: number;
+  /** La velocidad del centro de lo que cuelga antes y después, en m/s. */
+  velocidadAntesMs: number;
+  velocidadDespuesMs: number;
 }
 
 interface CuerpoArmado {
@@ -553,9 +570,32 @@ export class SimulacionVehiculo {
   private potenciaMotorW = 0;
   /** De 0 a 1: la parte del volumen del vehículo bajo el agua en el último paso. */
   private fraccionSumergidaPaso = 0;
+  // — F13 (BL-T13-CIERRE-B, D-116) —
+  /** Los eventos de fuerza de contacto de Rapier (solo con `f13`). */
+  private readonly eventos: RAPIER.EventQueue | null;
+  /** El daño de esta prueba (null sin `f13`): se crea al armar el vehículo (al empezar y al reaparecer). */
+  private dano: DanoEnPrueba | null = null;
+  /** De qué pieza es cada collider (por su handle) y los colliders de cada pieza: para leer los golpes y para pasar una pieza a otro cuerpo. */
+  private piezaDeCollider = new Map<number, Uid>();
+  private collidersDePieza = new Map<Uid, RAPIER.Collider[]>();
+  /** La junta de Rapier de cada unión móvil entre cuerpos, con cómo rehacerla si una de sus piezas pasa a otro cuerpo. */
+  private juntaDeUnion = new Map<Uid, { junta: RAPIER.ImpulseJoint; a: Uid; b: Uid; datos: () => RAPIER.JointData; limites?: [number, number] }>();
+  /** La bola de masa de cada rueda de rayo (va en el cuerpo de su apoyo) y la pieza donde se apoya. */
+  private bolaDeRueda = new Map<Uid, RAPIER.Collider>();
+  private apoyoDeRueda = new Map<Uid, Uid>();
+  /** Los cortes de este paso y los golpes de este paso (para el aviso «Se soltó» y la abolladura dibujada). */
+  private cortesPaso: CorteUniones[] = [];
+  private golpesPaso: EventoGolpe[] = [];
+  /** Todo lo que se soltó en esta prueba, en orden (el diagnóstico lo marca con su cifra). */
+  private cortesPrueba: CorteUniones[] = [];
+  /** La medida del último corte: energía cinética de todo el vehículo y posición de lo que cuelga, justo antes y justo después de partir (criterio 12). */
+  ultimoCorte: MedidaCorte | null = null;
+
+  /** La copia del grafo que arma la física: sin las uniones `rota` (F13, D-121: una unión rota no une; lo que colgaba de ella va suelto desde el inicio). */
+  private readonly grafo: GrafoVehiculo;
 
   constructor(
-    private readonly grafo: GrafoVehiculo,
+    grafoEntrada: GrafoVehiculo,
     private readonly def: BuscarDef,
     private readonly escenario: EscenarioMundo,
     /**
@@ -564,7 +604,11 @@ export class SimulacionVehiculo {
      */
     private readonly opciones: { mecanismosEnVivo?: boolean; creacionDe?: ReadonlyMap<Uid, string>; f12?: boolean; f13?: boolean; clima?: SesionClima } = {},
   ) {
+    // F13 (D-121): las uniones `rota` no unen. Sin ninguna rota, el mismo grafo (como antes de F13).
+    this.grafo = grafoEntrada.uniones.some((u) => u.rota === true) ? { ...grafoEntrada, uniones: unionesSinRomper(grafoEntrada.uniones) } : grafoEntrada;
+    const grafo = this.grafo;
     this.f13 = !!opciones.f13;
+    this.eventos = this.f13 ? new RAPIER.EventQueue(true) : null;
     if (opciones.clima) this.sesionClima = opciones.clima;
     this.creacionDe = escenario.convoy && escenario.via ? (opciones.creacionDe ?? new Map()) : new Map();
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
@@ -633,6 +677,11 @@ export class SimulacionVehiculo {
     if (this.cohete) this.calcularInerciaDeControl(this.cohete);
     this.aletasTierra = this.cohete ? [] : datosAletas(this.grafo, this.def);
     this.actuadores = null;
+    this.piezaDeCollider = new Map();
+    this.collidersDePieza = new Map();
+    this.juntaDeUnion = new Map();
+    this.bolaDeRueda = new Map();
+    this.apoyoDeRueda = new Map();
 
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
     // BL-MEC: los mecanismos armados a mano se mueven en el banco; fuera de él sus uniones son rígidas, salvo con el ajuste «Mecanismos en vivo».
@@ -674,7 +723,9 @@ export class SimulacionVehiculo {
         .setRotation({ x: this.rumbo.x, y: this.rumbo.y, z: this.rumbo.z, w: this.rumbo.w })
         .setAngularDamping(0.05)
         .setLinearDamping(0)
-        .setCcdEnabled(!esRayo);
+        .setCcdEnabled(!esRayo)
+        // F13 (BL-T13-DANO): un cuerpo dormido no da eventos de contacto; al despertar, el peso apoyado contaría como golpe. Con `f13` no duerme.
+        .setCanSleep(!this.f13);
       const cuerpo = this.mundo.createRigidBody(desc);
       const colliders: RAPIER.Collider[] = [];
       let masaGrupo = 0;
@@ -708,6 +759,7 @@ export class SimulacionVehiculo {
               cuerpo,
             ),
           );
+          for (const col of creados) this.registrarCollider(uid, col);
           const total = creados.reduce((sum, col) => sum + col.mass(), 0);
           for (const col of creados) col.setMass(total > 0 ? (m * col.mass()) / total : m / creados.length);
           colliders.push(...creados);
@@ -734,6 +786,7 @@ export class SimulacionVehiculo {
           .setRestitution(0)
           .setCollisionGroups(GRUPO_VEHICULO);
         const col = this.mundo.createCollider(this.contactoPieza(cd, d, p), cuerpo);
+        this.registrarCollider(uid, col);
         colliders.push(col);
         // F12 (BL-T12-CINTA): una pieza cinta suma su lona después del contacto (deja su fricción en 0 con la regla Min).
         if (this.cintas && d.cinta) {
@@ -779,6 +832,18 @@ export class SimulacionVehiculo {
             ? RAPIER.JointData.prismatic(v(ancla), v(ancla), v(eje))
             : RAPIER.JointData.revolute(v(ancla), v(ancla), v(eje));
       const junta = this.mundo.createImpulseJoint(datos, this.cuerpos[ca]!.cuerpo, this.cuerpos[cb]!.cuerpo, true);
+      // F13: cómo rehacer la junta si una de sus piezas pasa a otro cuerpo al soltarse algo (todos los cuerpos nacen con el mismo marco: el ancla local no cambia).
+      const tipo = u.tipo;
+      const anclaJ = ancla.clone();
+      const ejeJ = eje.clone();
+      this.juntaDeUnion.set(u.uid, {
+        junta,
+        a: u.a.pieza,
+        b: u.b.pieza,
+        datos: () =>
+          tipo === 'rotula' ? RAPIER.JointData.spherical(v(anclaJ), v(anclaJ)) : tipo === 'corredera' ? RAPIER.JointData.prismatic(v(anclaJ), v(anclaJ), v(ejeJ)) : RAPIER.JointData.revolute(v(anclaJ), v(anclaJ), v(ejeJ)),
+        ...(u.tipo === 'corredera' ? { limites: [...(u.recorrido ?? [0, 0.5])] as [number, number] } : {}),
+      });
       if (u.tipo !== 'rotula') juntas.push({ ca, cb, eje: eje.clone().normalize(), ancla: ancla.clone(), desliza: u.tipo === 'corredera' });
       if (u.tipo === 'corredera') {
         const [min, max] = u.recorrido ?? [0, 0.5];
@@ -827,10 +892,12 @@ export class SimulacionVehiculo {
     for (const p of this.grafo.piezas) {
       if (!ruedaDeRayo.has(p.uid)) continue;
       const mRueda = masaPiezaKg(this.def(p.tipo)!, p);
-      this.mundo.createCollider(
+      const bola = this.mundo.createCollider(
         RAPIER.ColliderDesc.ball(0.01).setTranslation(...p.posicion).setMass(mRueda).setCollisionGroups(0),
         this.cuerpos[this.cuerpoDePieza.get(apoyoDe(p.uid).otro)!]!.cuerpo,
       );
+      this.bolaDeRueda.set(p.uid, bola);
+      this.apoyoDeRueda.set(p.uid, apoyoDe(p.uid).otro);
       this.masaTotal += mRueda;
       this.masaCreacion.set(creacion(p.uid), (this.masaCreacion.get(creacion(p.uid)) ?? 0) + mRueda);
     }
@@ -900,7 +967,21 @@ export class SimulacionVehiculo {
     if (this.via && this.ruedas.some((r) => r.tren)) this.ponerEnVia();
     this.armarEnganches();
     if (this.f13) this.armarF13();
+    // F13 (BL-T13-CIERRE-B, D-116): el daño empieza de cero con el vehículo entero (al empezar y al reaparecer).
+    this.dano = this.f13 ? new DanoEnPrueba(this.grafo, this.def) : null;
+    this.cortesPaso = [];
+    this.golpesPaso = [];
+    this.cortesPrueba = [];
+    this.ultimoCorte = null;
     this.guardarPoses(true);
+  }
+
+  /** F13: anota de qué pieza es un collider del vehículo. */
+  private registrarCollider(uid: Uid, col: RAPIER.Collider): void {
+    this.piezaDeCollider.set(col.handle, uid);
+    const l = this.collidersDePieza.get(uid);
+    if (l) l.push(col);
+    else this.collidersDePieza.set(uid, [col]);
   }
 
   /**
@@ -1854,8 +1935,10 @@ export class SimulacionVehiculo {
     // F12: la lona empuja con los contactos del paso anterior y los cinemáticos van a donde deben estar al final de este paso (antes de `step`).
     this.cintas?.antesDelPaso();
     this.objetos?.antesDelPaso(PASO_FISICA_S);
-    this.mundo.step();
+    this.mundo.step(this.eventos ?? undefined);
     this.objetos?.despuesDelPaso();
+    // F13 (BL-T13-CIERRE-B): los golpes de este paso; lo que se suelta pasa a su propio cuerpo antes de leer las poses.
+    if (this.eventos) this.pasoDano(dt, avisos);
     if (this.cintas && this.noArrastra) this.noArrastra.seguir(this.cintas.lecturas(), PASO_FISICA_S);
     const ms = performance.now() - t0;
     this.paso++;
@@ -2384,6 +2467,9 @@ export class SimulacionVehiculo {
       ...via,
       ...enganches,
       ...potencia,
+      ...(this.cortesPrueba.length > 0
+        ? { soltadas: this.cortesPrueba.map((c) => ({ pieza: c.pieza, uniones: [...c.uniones], fuerzaN: c.fuerzaN, capacidadN: c.capacidadN, cuelga: [...c.cuelga] })) }
+        : {}),
     };
   }
 
@@ -2407,7 +2493,352 @@ export class SimulacionVehiculo {
 
   /** F12: la contacto por material de una pieza (solo con la bandera; sin ella, el agarre y rebote 0 de antes). */
   private contactoPieza(cd: RAPIER.ColliderDesc, d: DefinicionPieza, p: PiezaColocada): RAPIER.ColliderDesc {
-    return this.opciones.f12 ? aplicarContacto(cd, contactoDePieza(d, p.material)) : cd;
+    const r = this.opciones.f12 ? aplicarContacto(cd, contactoDePieza(d, p.material)) : cd;
+    // F13 (BL-T13-CIERRE-B, D-116): cada pieza da su fuerza de contacto (un evento por par de colliders).
+    return this.f13 ? r.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS) : r;
+  }
+
+  // ——— F13 (BL-T13-CIERRE-B, D-111, D-116, D-118): el daño en la prueba ———
+
+  /** Lo que la prueba devuelve al taller (D-121): abolladuras y uniones cortadas en esta prueba; vacío sin `f13`. No toca el grafo (D-11). */
+  danoDePrueba(): DanoDePrueba {
+    return this.dano?.danoDePrueba() ?? { abolladuras: [], unionesRotas: [] };
+  }
+
+  /** El resumen del daño (piezas sueltas con golpe contra capacidad, abolladas con su %); vacío sin `f13`. */
+  resumenDano(): ResumenDano {
+    return this.dano?.resumen() ?? { lineas: [] };
+  }
+
+  /** Los cortes del último paso (lo que se soltó en él), para el aviso «Se soltó». */
+  get cortesDelPaso(): readonly CorteUniones[] {
+    return this.cortesPaso;
+  }
+
+  /** Los golpes del último paso que abollaron o soltaron algo (la escena redibuja la abolladura de esas piezas). */
+  get golpesDelPaso(): readonly EventoGolpe[] {
+    return this.golpesPaso;
+  }
+
+  /** Todo lo que se soltó en esta prueba, en orden. */
+  get cortesDeLaPrueba(): readonly CorteUniones[] {
+    return this.cortesPrueba;
+  }
+
+  /** El estado de daño de una pieza (abolladura de 0 a 1 y punto local), o null sin `f13`. */
+  estadoDanoDe(uid: Uid): { abolladura: number; punto?: Vec3; suelta: boolean } | null {
+    return this.dano ? this.dano.estadoDe(uid) : null;
+  }
+
+  /**
+   * Para las pruebas de punta a punta del daño (`tests/e2e/f13-dano.cjs`): un muro fijo del mundo en la prueba en marcha (caja con su centro y medidas, en m). No es
+   * del escenario ni se guarda: se va con la prueba.
+   */
+  agregarMuroDePrueba(centro: Vec3, medidas: Vec3): void {
+    const c = this.mundo.createCollider(
+      RAPIER.ColliderDesc.cuboid(medidas[0] / 2, medidas[1] / 2, medidas[2] / 2).setTranslation(...centro).setFriction(0.6).setCollisionGroups(GRUPO_MUNDO),
+    );
+    if (this.f13) this.friccionMundo.set(c.handle, c.friction());
+  }
+
+  /** Energía cinética de todos los cuerpos dinámicos del vehículo, en J (traslación y giro en los ejes principales). */
+  energiaCineticaJ(): number {
+    let e = 0;
+    for (const c of this.cuerpos) {
+      const b = c.cuerpo;
+      if (!b.isDynamic()) continue;
+      const vl = b.linvel();
+      e += 0.5 * b.mass() * (vl.x * vl.x + vl.y * vl.y + vl.z * vl.z);
+      const r = b.rotation();
+      const pf = b.principalInertiaLocalFrame();
+      const w = aVec(b.angvel()).applyQuaternion(new Quaternion(r.x, r.y, r.z, r.w).invert()).applyQuaternion(new Quaternion(pf.x, pf.y, pf.z, pf.w).invert());
+      const I = b.principalInertia();
+      e += 0.5 * (I.x * w.x * w.x + I.y * w.y * w.y + I.z * w.z * w.z);
+    }
+    return e;
+  }
+
+  /** Dónde está una pieza en el mundo: su `posicion` del grafo llevada por la pose de su cuerpo (todos los cuerpos nacen con el marco del vehículo). */
+  private posicionPiezaMundo(uid: Uid): Vector3 | null {
+    const p = this.grafo.piezas.find((x) => x.uid === uid);
+    const c = this.cuerpos[this.cuerpoDePieza.get(uid) ?? -1]?.cuerpo;
+    if (!p || !c) return null;
+    const r = c.rotation();
+    return new Vector3(...p.posicion).applyQuaternion(new Quaternion(r.x, r.y, r.z, r.w)).add(aVec(c.translation()));
+  }
+
+  /** Un punto del mundo en el marco local de una pieza (sin la escala del dibujo), con la pose de su cuerpo de ahora. */
+  private aLocalDePieza(uid: Uid, punto: Vec3): Vec3 {
+    const p = this.grafo.piezas.find((x) => x.uid === uid);
+    const c = this.cuerpos[this.cuerpoDePieza.get(uid) ?? -1]?.cuerpo;
+    if (!p || !c) return [0, 0, 0];
+    const r = c.rotation();
+    const l = new Vector3(...punto)
+      .sub(aVec(c.translation()))
+      .applyQuaternion(new Quaternion(r.x, r.y, r.z, r.w).invert())
+      .sub(new Vector3(...p.posicion))
+      .applyQuaternion(cuaternionDe(p.rotacion).invert());
+    return [l.x, l.y, l.z];
+  }
+
+  /** El punto de un contacto entre dos colliders: el promedio de los puntos del solver (en el mundo), o el centro del collider de la pieza si no hay. */
+  private puntoDeContacto(pieza: RAPIER.Collider, otro: RAPIER.Collider | null): Vec3 {
+    let n = 0;
+    const s = new Vector3();
+    if (otro) {
+      this.mundo.contactPair(pieza, otro, (m) => {
+        for (let i = 0; i < m.numSolverContacts(); i++) {
+          const q = m.solverContactPoint(i);
+          if (!q) continue;
+          s.add(aVec(q));
+          n++;
+        }
+      });
+    }
+    if (n > 0) return [s.x / n, s.y / n, s.z / n];
+    return aV3(pieza.translation());
+  }
+
+  /** Lee los eventos de fuerza de contacto del paso, se los pasa a `DanoEnPrueba` y aplica sus cortes a la copia (D-116). */
+  private pasoDano(dt: number, avisos: AvisoFisica[]): void {
+    this.cortesPaso = [];
+    this.golpesPaso = [];
+    const contactos: ContactoPieza[] = [];
+    this.eventos!.drainContactForceEvents((e) => {
+      const f = e.totalForceMagnitude();
+      if (!(f > 0)) return;
+      const h1 = e.collider1();
+      const h2 = e.collider2();
+      for (const [h, o] of [
+        [h1, h2],
+        [h2, h1],
+      ] as const) {
+        const uid = this.piezaDeCollider.get(h);
+        if (uid === undefined) continue;
+        const col = this.mundo.getCollider(h);
+        if (!col) continue;
+        contactos.push({ pieza: uid, fuerzaN: f, punto: this.puntoDeContacto(col, this.mundo.getCollider(o) ?? null) });
+      }
+    });
+    if (!this.dano) return;
+    const r = this.dano.paso(contactos, (uid, punto) => this.aLocalDePieza(uid, punto), dt);
+    this.golpesPaso = r.golpes;
+    for (const c of r.cortes) {
+      this.partir(c);
+      this.cortesPaso.push(c);
+      this.cortesPrueba.push(c);
+    }
+    if (r.cortes.length > 0 && !avisos.includes('se-solto')) avisos.push('se-solto');
+  }
+
+  /** La copia de un collider para otro cuerpo: misma forma, lugar en el cuerpo, masa, contacto, grupos y eventos. */
+  private copiaDeCollider(col: RAPIER.Collider): RAPIER.ColliderDesc {
+    const t = col.translationWrtParent() ?? { x: 0, y: 0, z: 0 };
+    const r = col.rotationWrtParent() ?? { x: 0, y: 0, z: 0, w: 1 };
+    return new RAPIER.ColliderDesc(col.shape)
+      .setTranslation(t.x, t.y, t.z)
+      .setRotation(r)
+      .setMass(col.mass())
+      .setFriction(col.friction())
+      .setRestitution(col.restitution())
+      .setFrictionCombineRule(col.frictionCombineRule())
+      .setRestitutionCombineRule(col.restitutionCombineRule())
+      .setCollisionGroups(col.collisionGroups())
+      .setActiveEvents(col.activeEvents());
+  }
+
+  /**
+   * Aplica un corte a la copia (D-116): quita las juntas de las uniones cortadas y pasa lo que cuelga a un cuerpo nuevo por cada cuerpo que se parte, con la
+   * velocidad que tenía cada punto (lineal y angular del cuerpo de antes). Una rueda de rayo que se suelta de su apoyo pasa a ser un cuerpo con su collider.
+   * Mide la energía cinética y la posición de lo que cuelga antes y después (`ultimoCorte`, criterio 12).
+   */
+  private partir(corte: CorteUniones): void {
+    const cuelga = new Set(corte.cuelga);
+    const energiaAntesJ = this.energiaCineticaJ();
+    const posAntes = new Map<Uid, Vector3>();
+    const velAntes = new Map<Uid, Vector3>();
+    const velocidadEn = (b: RAPIER.RigidBody, punto: Vector3): Vector3 => aVec(b.linvel()).add(aVec(b.angvel()).cross(punto.clone().sub(aVec(b.worldCom()))));
+    for (const uid of cuelga) {
+      const pos = this.posicionPiezaMundo(uid);
+      const ruedaApoyo = this.apoyoDeRueda.get(uid);
+      const b = this.cuerpos[this.cuerpoDePieza.get(ruedaApoyo !== undefined && this.ruedas.some((r) => r.uid === uid) ? ruedaApoyo : uid) ?? -1]?.cuerpo;
+      if (pos) posAntes.set(uid, pos);
+      if (pos && b) velAntes.set(uid, velocidadEn(b, pos));
+    }
+
+    // 1. Las juntas de las uniones cortadas.
+    for (const id of corte.uniones) {
+      const j = this.juntaDeUnion.get(id);
+      if (!j) continue;
+      this.mundo.removeImpulseJoint(j.junta, true);
+      this.juntaDeUnion.delete(id);
+    }
+
+    // 2. Las ruedas de rayo que se sueltan de su apoyo: su cuerpo cinemático pasa a dinámico con su collider.
+    for (const r of [...this.ruedas]) {
+      if (!cuelga.has(r.uid)) continue;
+      const apoyo = this.apoyoDeRueda.get(r.uid);
+      if (apoyo !== undefined && cuelga.has(apoyo)) continue;
+      const b = this.cuerpos[r.cuerpo]?.cuerpo;
+      const p = this.grafo.piezas.find((x) => x.uid === r.uid);
+      const d = p && this.def(p.tipo);
+      if (!b || !p || !d) continue;
+      const vel = velAntes.get(r.uid) ?? new Vector3();
+      const bola = this.bolaDeRueda.get(r.uid);
+      if (bola) {
+        const apoyoB = bola.parent();
+        this.mundo.removeCollider(bola, true);
+        apoyoB?.recomputeMassPropertiesFromColliders();
+        this.bolaDeRueda.delete(r.uid);
+      }
+      this.ruedas = this.ruedas.filter((x) => x.uid !== r.uid);
+      b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      const c = colliderEscalado(d, p);
+      const qp = cuaternionDe(p.rotacion);
+      const radio = c.tipo === 'cilindro' ? c.radio : c.tipo === 'esfera' ? c.radio : Math.max(...c.medidas) / 2;
+      const alto = c.tipo === 'cilindro' ? c.alto : 2 * radio;
+      if (c.tipo === 'cilindro') {
+        const ajuste = new Quaternion();
+        if (c.eje === 'x') ajuste.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+        if (c.eje === 'z') ajuste.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
+        qp.multiply(ajuste);
+      }
+      const cd = RAPIER.ColliderDesc.roundCylinder(Math.max(0.01, alto / 2 - 0.03), Math.max(0.01, radio - 0.03), 0.03)
+        .setTranslation(...p.posicion)
+        .setRotation({ x: qp.x, y: qp.y, z: qp.z, w: qp.w })
+        .setMass(masaPiezaKg(d, p))
+        .setFriction(r.mu)
+        .setRestitution(0)
+        .setCollisionGroups(GRUPO_VEHICULO);
+      const col = this.mundo.createCollider(this.contactoPieza(cd, d, p), b);
+      this.registrarCollider(r.uid, col);
+      this.cuerpos[r.cuerpo]!.colliders.push(col);
+      b.recomputeMassPropertiesFromColliders();
+      b.setLinvel(v(vel), true);
+      b.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+
+    // 3. Cada cuerpo que queda partido: lo que cuelga pasa a un cuerpo nuevo con el mismo marco (los colliders conservan su lugar en el cuerpo).
+    const porCuerpo = new Map<number, Uid[]>();
+    for (const uid of cuelga) {
+      if (this.ruedas.some((r) => r.uid === uid)) continue; // rueda de rayo que se va con su apoyo: la mueve su bola (abajo)
+      const id = this.cuerpoDePieza.get(uid);
+      if (id === undefined) continue;
+      porCuerpo.set(id, [...(porCuerpo.get(id) ?? []), uid]);
+    }
+    const movidas = new Set<Uid>();
+    for (const [id, uids] of porCuerpo) {
+      const ca = this.cuerpos[id];
+      if (!ca || !ca.cuerpo.isDynamic()) continue;
+      // Todo el cuerpo cuelga: ya estaba separado por la junta que se quitó.
+      if (ca.piezas.every((u) => uids.includes(u))) continue;
+      const viejo = ca.cuerpo;
+      const v0 = aVec(viejo.linvel());
+      const w0 = aVec(viejo.angvel());
+      const c0 = aVec(viejo.worldCom());
+      const t = viejo.translation();
+      const rot = viejo.rotation();
+      const nuevo = this.mundo.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic().setTranslation(t.x, t.y, t.z).setRotation(rot).setAngularDamping(0.05).setLinearDamping(0).setCcdEnabled(true).setCanSleep(false),
+      );
+      const nuevoId = this.cuerpos.length;
+      const colliders: RAPIER.Collider[] = [];
+      const quitar = new Set<number>();
+      for (const uid of uids) {
+        const nuevos: RAPIER.Collider[] = [];
+        for (const col of this.collidersDePieza.get(uid) ?? []) {
+          const n = this.mundo.createCollider(this.copiaDeCollider(col), nuevo);
+          const mu = this.friccionVehiculo.get(col.handle);
+          if (mu !== undefined) this.friccionVehiculo.set(n.handle, mu);
+          quitar.add(col.handle);
+          this.piezaDeCollider.delete(col.handle);
+          this.mundo.removeCollider(col, false);
+          this.piezaDeCollider.set(n.handle, uid);
+          nuevos.push(n);
+        }
+        this.collidersDePieza.set(uid, nuevos);
+        colliders.push(...nuevos);
+        this.cuerpoDePieza.set(uid, nuevoId);
+        movidas.add(uid);
+      }
+      // Las bolas de masa de las ruedas de rayo que se apoyan en lo que se va.
+      for (const r of this.ruedas) {
+        const apoyo = this.apoyoDeRueda.get(r.uid);
+        if (apoyo === undefined || !uids.includes(apoyo)) continue;
+        const bola = this.bolaDeRueda.get(r.uid);
+        if (bola) {
+          const n = this.mundo.createCollider(this.copiaDeCollider(bola), nuevo);
+          quitar.add(bola.handle);
+          this.mundo.removeCollider(bola, false);
+          this.bolaDeRueda.set(r.uid, n);
+        }
+        r.chasis = nuevoId;
+      }
+      ca.piezas = ca.piezas.filter((u) => !uids.includes(u));
+      ca.colliders = ca.colliders.filter((c) => !quitar.has(c.handle));
+      viejo.recomputeMassPropertiesFromColliders();
+      nuevo.recomputeMassPropertiesFromColliders();
+      // La misma velocidad que tenía cada punto: v + ω × (centro nuevo − centro de antes), en los dos cuerpos.
+      const velEn = (b: RAPIER.RigidBody) => v0.clone().add(w0.clone().cross(aVec(b.worldCom()).sub(c0)));
+      viejo.setLinvel(v(velEn(viejo)), true);
+      viejo.setAngvel(v(w0), true);
+      nuevo.setLinvel(v(velEn(nuevo)), true);
+      nuevo.setAngvel(v(w0), true);
+      this.cuerpos.push({ id: nuevoId, cuerpo: nuevo, piezas: uids, colliders });
+      const pv = this.previas.get(id);
+      const pa = this.actuales.get(id);
+      if (pv) this.previas.set(nuevoId, { posicion: pv.posicion.clone(), rotacion: pv.rotacion.clone() });
+      if (pa) this.actuales.set(nuevoId, { posicion: pa.posicion.clone(), rotacion: pa.rotacion.clone() });
+      // El agua y las hélices leen el cuerpo de cada pieza.
+      for (const pa2 of this.piezasAgua) if (uids.includes(pa2.uid) || this.ruedas.some((r) => r.uid === pa2.uid && r.chasis === nuevoId)) pa2.cuerpo = nuevoId;
+      for (const h of this.helices) if (uids.includes(h.uid)) h.cuerpo = nuevoId;
+    }
+
+    // 4. Las juntas que sobreviven y tocan una pieza que cambió de cuerpo se rehacen entre los cuerpos de ahora.
+    if (movidas.size > 0) {
+      for (const [id, j] of this.juntaDeUnion) {
+        if (!movidas.has(j.a) && !movidas.has(j.b)) continue;
+        const ca = this.cuerpoDePieza.get(j.a);
+        const cb = this.cuerpoDePieza.get(j.b);
+        this.mundo.removeImpulseJoint(j.junta, true);
+        if (ca === undefined || cb === undefined || ca === cb) {
+          this.juntaDeUnion.delete(id);
+          continue;
+        }
+        const nueva = this.mundo.createImpulseJoint(j.datos(), this.cuerpos[ca]!.cuerpo, this.cuerpos[cb]!.cuerpo, true);
+        if (j.limites) (nueva as RAPIER.UnitImpulseJoint).setLimits(j.limites[0], j.limites[1]);
+        j.junta = nueva;
+      }
+    }
+
+    // 5. La medida (criterio 12): energía de todo el vehículo y posición y velocidad de lo que cuelga, antes y después.
+    let saltoPosicionM = 0;
+    let saltoVelocidadMs = 0;
+    const va = new Vector3();
+    const vd = new Vector3();
+    let n = 0;
+    for (const uid of cuelga) {
+      const pos = this.posicionPiezaMundo(uid);
+      const antes = posAntes.get(uid);
+      if (pos && antes) saltoPosicionM = Math.max(saltoPosicionM, pos.distanceTo(antes));
+      const b = this.cuerpos[this.cuerpoDePieza.get(this.ruedas.some((r) => r.uid === uid) ? (this.apoyoDeRueda.get(uid) ?? uid) : uid) ?? -1]?.cuerpo;
+      const vAntes = velAntes.get(uid);
+      if (pos && b && vAntes) {
+        const vDespues = velocidadEn(b, pos);
+        saltoVelocidadMs = Math.max(saltoVelocidadMs, vDespues.distanceTo(vAntes));
+        va.add(vAntes);
+        vd.add(vDespues);
+        n++;
+      }
+    }
+    this.ultimoCorte = {
+      energiaAntesJ,
+      energiaDespuesJ: this.energiaCineticaJ(),
+      saltoPosicionM,
+      saltoVelocidadMs,
+      velocidadAntesMs: n > 0 ? va.length() / n : 0,
+      velocidadDespuesMs: n > 0 ? vd.length() / n : 0,
+    };
   }
 
   liberar(): void {

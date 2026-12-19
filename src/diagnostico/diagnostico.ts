@@ -12,7 +12,7 @@
 import type { Causante, DeficitRecurso, Diagnostico, NivelMarca, PiezaMarcada } from '../contratos/diagnostico';
 import { fraccionDeficit, nivelDeUso } from '../contratos/diagnostico';
 import type { Uid } from '../contratos/comunes';
-import type { EstadoActuador, Telemetria } from '../contratos/fisica';
+import type { EstadoActuador, SoltadaPrueba, Telemetria } from '../contratos/fisica';
 import type { HojaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { calcularTren, planTren } from '../fisica/tren-motriz';
@@ -139,6 +139,21 @@ function aplicarPar(par: DeficitRecurso, falta: boolean, grafo: GrafoVehiculo, d
   for (const uid of motores) marcas.poner(uid, uso, `${nombreDe(grafo, def, uid)}: ${motivo}`);
   // Con un solo motor, el motor es el causante (además del recurso «par»); con varios, el recurso, que es de todos.
   if (falta) candidatas.push(candidataDeDeficit(par, motivo, motores.length === 1 ? motores[0] : undefined));
+}
+
+/**
+ * F13 (BL-T13-CIERRE-B, D-111, D-116): lo que se soltó por un golpe, con su cifra: el golpe contra lo que aguantaba su unión, en N. La pieza golpeada va en rojo
+ * (uso = golpe ÷ capacidad, siempre más de 1) y es candidata a causante; las que colgaban de ella, en rojo con el mismo motivo.
+ */
+function soltadas(grafo: GrafoVehiculo, def: BuscarDef, lista: readonly SoltadaPrueba[], marcas: Marcas, candidatas: (Candidata | null)[]): void {
+  for (const s of lista) {
+    if (!(s.capacidadN > 0) || !(s.fuerzaN > 0)) continue;
+    const uso = s.fuerzaN / s.capacidadN;
+    const nombre = nombreDe(grafo, def, s.pieza);
+    const motivo = `${nombre} se soltó: golpe de ${formato(Math.round(s.fuerzaN))} N contra ${formato(Math.round(s.capacidadN))} N que aguanta su unión`;
+    for (const uid of s.cuelga) marcas.poner(uid, uso, uid === s.pieza ? motivo : `${nombreDe(grafo, def, uid)}: suelta con ${nombre} (${motivo.slice(nombre.length + 1)})`);
+    candidatas.push(candidataDePieza(s.pieza, uso, motivo));
+  }
 }
 
 /** El par que pide una cuesta contra el que dan las ruedas, estimado con la hoja (taller). Sin cifra, el motivo. */
@@ -322,6 +337,7 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   usoDeActuadores(grafo, def, t.actuadores ?? [], marcas, candidatas);
   combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
+  soltadas(grafo, def, t.soltadas ?? [], marcas, candidatas);
 
   const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
   const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });

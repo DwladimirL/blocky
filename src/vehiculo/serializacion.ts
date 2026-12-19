@@ -1,7 +1,7 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
 import type { CintaPieza } from '../contratos/catalogo';
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas } from '../contratos/vehiculo';
+import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas, descartarDanoMalArmado } from '../contratos/vehiculo';
 import { cintaDeTipo } from '../catalogo/cinta';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
@@ -126,7 +126,19 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean,
   const faltantes = g.piezas.filter((p) => !tipoExiste(p.tipo)).map((p) => p.uid);
   const base = { ok: true as const, grafo: g, faltantes, migrado, soloLectura, ...(esculpidosDescartados.length ? { esculpidosDescartados } : {}), ...(camposDescartados.length ? { camposDescartados } : {}), ...(logicaDescartada ? { logicaDescartada } : {}), ...(unionesDescartadas.length ? { unionesDescartadas } : {}) };
   const leido: ResultadoLectura = motivo !== undefined ? { ...base, motivo } : base;
-  return descartarCintasMalArmadas(leido, (tipo) => cintaDe(tipo) !== undefined, (tipo) => cintaDe(tipo)?.velocidadMs);
+  const conCintas = descartarCintasMalArmadas(leido, (tipo) => cintaDe(tipo) !== undefined, (tipo) => cintaDe(tipo)?.velocidadMs);
+  // F13 (D-121, pedido de BL-T13-CONTRATOS): el daño mal armado (abolladura fuera de 0–1, punto no numérico, `rota` que no es `true`) se quita y el plano abre
+  // intacto en eso; los uids van a `danosDescartados` para el aviso (`motivoDanosDescartados`).
+  return descartarDanoMalArmado(conCintas);
+}
+
+/** F13: por qué se quitó el daño de un plano, para el aviso al abrirlo: «» si no se quitó nada. Pura. */
+export function motivoDanosDescartados(r: ResultadoLectura): string {
+  if (!r.ok || !r.danosDescartados?.length) return '';
+  const n = r.danosDescartados.length;
+  return n === 1
+    ? 'Una pieza o unión traía un daño que no se puede leer: se abre sin ese daño.'
+    : `${n} piezas o uniones traían un daño que no se puede leer: se abren sin ese daño.`;
 }
 
 /** Por qué se quitó la velocidad de las cintas de un plano, para el aviso al abrirlo: «» si no se quitó ninguna. Pura. */

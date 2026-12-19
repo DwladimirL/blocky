@@ -5,6 +5,7 @@ import type { Cifra } from '../contratos/stats';
 import type { EstadoClima, Oleaje, SesionClima, TipoClima } from '../contratos/clima';
 import { OLEAJE_ALTURA_MAX_M, OLEAJE_CALMA, OLEAJE_LONGITUD_MAX_M, OLEAJE_LONGITUD_MIN_M, OLEAJE_PERALTE_DIVISOR } from '../contratos/clima';
 import { factorDelClima } from '../clima/factores';
+import { EVENTO_ABRIR_CLIMA } from '../contratos/entrada';
 
 export type PestanaClima = 'clima' | 'oleaje' | 'terreno';
 
@@ -99,6 +100,13 @@ export class ClimaUI {
     this.raiz.appendChild(this.hoja);
     this.hoja.addEventListener('click', (e) => this.alTocar(e));
     this.hoja.addEventListener('input', (e) => this.alDeslizar(e));
+    // F13 (BL-T13-CIERRE-B, BL-P11): N en la prueba abre o cierra la hoja (la entrada lo avisa con `EVENTO_ABRIR_CLIMA`); en el taller el botón no está y no hace nada.
+    document.addEventListener(EVENTO_ABRIR_CLIMA, () => {
+      if (this.boton.hidden) return;
+      const abrir = !this.abierta;
+      this.abrir(abrir);
+      if (!abrir) this.boton.focus();
+    });
     this.hoja.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
