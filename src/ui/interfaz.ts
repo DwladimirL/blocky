@@ -1,5 +1,6 @@
 // Nodo `interfaz-informacion` (D-3, D-20): paneles HTML sobre el lienzo 3D. Panel fijo de stats, vista previa
 // del cambio en verde o rojo, HUD de manejo, avisos y la pantalla de planos. Se adapta a teléfono, tablet y laptop.
+import { htmlEnElAgua } from './clima';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { ResumenPlano } from '../contratos/planos';
 import type { Cifra, HojaStats } from '../contratos/stats';
@@ -78,7 +79,7 @@ export interface AccionesInterfaz {
 export const ID_PIEZA_BOCETO = 'boceto';
 
 /** El ícono de cada categoría de la paleta. El tanque y la transmisión (ejes y cajas) llevan su ícono en forma de texto (`\uFE0E`): sin ella algunos sistemas lo pintan como emoji de color. */
-export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉' };
+export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉', helice: '✢' };
 
 /** Un texto del jugador dentro de un atributo HTML. */
 function escaparAtributo(t: string): string {
@@ -521,6 +522,15 @@ export class Interfaz {
       clavesDelPanel(extra.conPropulsor ?? false, extra.conMotor ?? false, hoja)
         .map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila', conInfo: true }))
         .join('');
+  }
+
+  /**
+   * F13 (BL-T13-CIERRE-A, `Agua.md` W8–W12): «En el agua ≈» al pie de las stats del taller (solo con `?f13`; lo llama `arranque/clima.ts` tras cada `mostrarHoja`).
+   * null la quita (sin piezas no hay vehículo que flote).
+   */
+  mostrarEnElAgua(a: { flota: boolean | null; cifras: readonly Cifra[]; motivo?: string } | null): void {
+    this.cuerpoStats.querySelector('.bl-en-agua')?.remove();
+    if (a) this.cuerpoStats.insertAdjacentHTML('beforeend', htmlEnElAgua(a.flota, a.cifras, a.motivo));
   }
 
   /** Vista previa del cambio: antes y después, en verde si mejora y en rojo si empeora (sin color si se ven iguales). */

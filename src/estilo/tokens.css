@@ -51,6 +51,13 @@
   --force-weight: #5b4fc4;
   --piece-mechanism: #5b4fc4;
   --piece-camera: #f2b705;
+  /* F13 (BL-P11, BL-T13-CIERRE-A): agua, clima y hélice. Iguales en claro y oscuro (el agua y el cielo no cambian con el tema). */
+  --agua: #3a8cc4;
+  --agua-hondo: #2b72a6;
+  --agua-espuma: #eaf5fb;
+  --clima-lluvia: #4e6f8c;
+  --clima-nieve: #f4f8fb;
+  --piece-helice: #b8487f;
   --force-drag: #6a7684;
   --force-lift: #19a3c4;
   --com-a: #1a2026;
@@ -385,6 +392,7 @@
   --bl-pieza-contorno: var(--world-outline);
   --bl-pieza-mecanismo: var(--piece-mechanism);
   --bl-pieza-camara: var(--piece-camera);
+  --bl-pieza-helice: var(--piece-helice);
   --bl-fantasma-valido: var(--ghost-valid);
   --bl-fantasma-invalido: var(--ghost-invalid);
   --bl-cable: var(--piece-cable);

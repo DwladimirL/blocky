@@ -83,6 +83,10 @@ import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, IdAsa } from '../contratos/s
 import { asaEnPunto, CapaGizmo, disponerGizmo, ejesDeCamara, radioGizmoPx, radiosDeTokens, type DibujoGizmo, type Marco } from './gizmo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
 import { geometriaDeMalla } from './caja-control';
+// F13 (BL-T13-CIERRE-A): el agua del Lago y del Mar, y la lluvia y la nieve (BL-T13-CLIMA).
+import { AguaDibujo } from './agua';
+import { ParticulasClima } from './clima';
+import { SESION_CLIMA_INICIAL, type SesionClima } from '../contratos/clima';
 import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
@@ -192,6 +196,15 @@ export class Escena {
   /** Puntos de control, marcas de arista y el hueco elegido de la herramienta de esculpir. */
   private controles = new Group();
   private mundo = new Group();
+  /** F13: el agua dibujada de cada elemento `agua` del escenario (en vez de su caja), con la ola en el sombreador. */
+  private aguasDibujo: AguaDibujo[] = [];
+  private quitarEscuchasAgua: (() => void)[] = [];
+  /** F13: lluvia y nieve (solo al probar); se crean la primera vez que el clima no es seco. */
+  private particulas: ParticulasClima | null = null;
+  private quitarEscuchaParticulas: (() => void) | null = null;
+  private sesionClima: SesionClima = SESION_CLIMA_INICIAL;
+  /** F13: s de la prueba, el mismo que la física pasa a `alturaOla` (`SesionPrueba.dibujar`). */
+  private tiempoPrueba = 0;
   /**
    * Lo del banco que no es el suelo (la mesa y su caja): solo se ve al probar. En el taller el vehículo se arma sobre el suelo (y = 0)
    * y la mesa del banco (0,8 m) lo tapaba (BL-F6-VIVO hallazgo 5): en el taller no se dibuja.
@@ -276,6 +289,8 @@ export class Escena {
       // F4: mecanismos y cámaras con sus tokens (`--piece-mechanism`, `--piece-camera`).
       mecanismo: new Color(token('--bl-pieza-mecanismo', '#5b4fc4')),
       camara: new Color(token('--bl-pieza-camara', '#f2b705')),
+      // F13 (BL-P11): la hélice con su token.
+      helice: new Color(token('--bl-pieza-helice', '#b8487f')),
       lente: new Color(token('--world-outline', '#1a2026')),
       // Diagnóstico (D-35): `--diag-cerca` y `--diag-pasado` llegan con la tanda 4 (BL-T4-INTERFAZ); mientras, sus alias más cercanos del diseño.
       diagCerca: new Color(token('--diag-cerca', token('--accent-edge', '#b78700'))),
@@ -424,10 +439,22 @@ export class Escena {
 
   construirMundo(esc: EscenarioMundo): void {
     this.mundo.clear();
+    for (const q of this.quitarEscuchasAgua) q();
+    for (const a of this.aguasDibujo) a.dispose();
+    this.quitarEscuchasAgua = [];
+    this.aguasDibujo = [];
     this.obstaculosMundo = new Group();
     this.obstaculosMundo.visible = this.modo === 'manejo';
     this.mundo.add(this.obstaculosMundo);
     for (const e of esc.geometria) {
+      // F13 (pedido de BL-T13-CLIMA): un `agua` se dibuja con `AguaDibujo` (superficie con ola y borde), no como una caja. Solo los terrenos Lago y Mar la traen.
+      if (e.tipo === 'agua' && e.agua) {
+        const a = new AguaDibujo(e, this.sesionClima.oleaje);
+        this.quitarEscuchasAgua.push(a.escucharVista());
+        this.aguasDibujo.push(a);
+        this.mundo.add(a.grupo);
+        continue;
+      }
       const color = e.tipo === 'suelo' ? this.colores.suelo! : this.colores.rampa!;
       const m = new Mesh(new BoxGeometry(...e.medidas), new MeshToonMaterial({ color }));
       m.position.set(...e.posicion);
@@ -1731,6 +1758,36 @@ export class Escena {
     else this.avisarCalidad(this.calidad.escalon, ajuste === 'automatica' ? 'calidad automática' : 'calidad fija');
   }
 
+  /**
+   * F13 (D-120): el clima y el oleaje de la sesión en la escena: la lluvia o la nieve (`ParticulasClima`, con la calidad adaptativa) y la ola del agua dibujada.
+   */
+  fijarClimaEscena(s: SesionClima): void {
+    this.sesionClima = s;
+    for (const a of this.aguasDibujo) a.fijarOleaje(s.oleaje);
+    if (!this.particulas && s.clima.tipo !== 'seco') {
+      this.particulas = new ParticulasClima({ pixelRatio: this.renderer.getPixelRatio() });
+      this.particulas.fijarEscalon(this.calidad.escalon);
+      this.quitarEscuchaParticulas = this.particulas.escucharCalidad();
+      this.scene.add(this.particulas.grupo);
+    }
+    this.particulas?.fijarClima(s.clima);
+  }
+
+  /** F13: el tiempo de la prueba para la ola dibujada (el de la física). */
+  fijarTiempoPrueba(tiempoS: number): void {
+    this.tiempoPrueba = tiempoS;
+  }
+
+  /** F13: cuántas gotas y copos se dibujan ahora (para las pruebas y la medida de FPS). */
+  get cantidadParticulas(): { gotas: number; copos: number } {
+    return this.particulas?.cantidad ?? { gotas: 0, copos: 0 };
+  }
+
+  /** F13: el agua dibujada del escenario (para las pruebas). */
+  get aguas(): readonly AguaDibujo[] {
+    return this.aguasDibujo;
+  }
+
   /** El pixel ratio con que se dibuja ahora. */
   get pixelRatio(): number {
     return this.renderer.getPixelRatio();
@@ -1800,6 +1857,12 @@ export class Escena {
     if (this.modo === 'taller') {
       this.avanzarViaje(t0);
       this.orbita.update();
+    }
+    // F13: la ola con el tiempo de la prueba (quieta en el taller) y las partículas alrededor de la cámara de la prueba.
+    if (this.aguasDibujo.length > 0) for (const a of this.aguasDibujo) a.actualizar(this.modo === 'manejo' ? this.tiempoPrueba : 0);
+    if (this.particulas) {
+      this.particulas.grupo.visible = this.modo === 'manejo';
+      if (this.modo === 'manejo') this.particulas.actualizar(t0 / 1000, this.camaraManejo.position);
     }
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
     this.dibujarGizmo();

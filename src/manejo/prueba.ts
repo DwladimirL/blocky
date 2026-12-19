@@ -9,6 +9,7 @@ import type { EstadoLogica } from '../contratos/logica';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { SesionClima } from '../contratos/clima';
 import type { AvisoVia, ConvoyEnVia, Via } from '../contratos/rieles';
 import { ANCHO_VIA_M, erroresConvoy, prepararVia, TOLERANCIA_ANCHO_M } from '../contratos/rieles';
 import { armarGrafoConvoy, nombreEnganche } from '../rieles/convoy';
@@ -146,7 +147,16 @@ export class SesionPrueba {
      * BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco.
      * F8 (BL-T8-VIA): `via`, la vía del jugador (la del almacén de vías, aparte de los planos): se copia a `EscenarioMundo.via` de esta prueba y el tren empieza sobre ella.
      */
-    private readonly opciones: { mecanismosEnVivo?: boolean; via?: Via; planos?: (id: string) => GrafoVehiculo | null; /** F12 (D-108): contacto por material, cintas y objetos en la física. */ f12?: boolean } = {},
+    private readonly opciones: {
+      mecanismosEnVivo?: boolean;
+      via?: Via;
+      planos?: (id: string) => GrafoVehiculo | null;
+      /** F12 (D-108): contacto por material, cintas y objetos en la física. */
+      f12?: boolean;
+      /** F13 (BL-T13-CIERRE-A): agua, clima y hélice en la física, con el clima y el oleaje de la sesión (D-120). */
+      f13?: boolean;
+      clima?: SesionClima;
+    } = {},
   ) {
     this.grafo = structuredClone(grafo);
     // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).
@@ -282,7 +292,8 @@ export class SesionPrueba {
       if (a === 'fin-de-via' && this.sim.motivoFin === 'tramo-sin-guia') this.avisar(TEXTO_TRAMO_SIN_GUIA);
       else if (a === 'enganche-suelto' && this.convoy && this.sim.enganchesSoltados.length > 0) {
         for (const g of this.sim.enganchesSoltados) this.avisar(`${textoEngancheSuelto(this.convoy.enganches.find((x) => x.id === g.id)?.nombre ?? g.id, g.fuerzaN, g.fuerzaMaxN)} ${QUE_HACER_ENGANCHE}`);
-      } else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
+      } else if (a === 'se-hunde') this.avisar(textoSeHunde(this.sim.faltaEmpujeKg));
+      else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
         this.armarCortes();
@@ -291,7 +302,14 @@ export class SesionPrueba {
     }
   }
 
+  /** F13 (D-120): cambia el clima o el oleaje con la prueba en marcha (la física; la escena la pone `arranque/clima.ts`). No toca el grafo (D-11). */
+  fijarClima(s: SesionClima): void {
+    this.sim.fijarSesionClima(s);
+  }
+
   dibujar(alfa: number, dt: number): void {
+    // F13: el agua dibujada y la física con el mismo tiempo de la ola (`alturaOla`).
+    this.escena.fijarTiempoPrueba?.(this.sim.tiempoS);
     const ids = new Set<number>();
     for (const p of this.grafo.piezas) {
       const id = this.sim.cuerpoDe(p.uid);

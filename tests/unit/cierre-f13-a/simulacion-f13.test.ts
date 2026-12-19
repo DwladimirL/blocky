@@ -31,6 +31,14 @@ const BARCO_HELICE: GrafoVehiculo = {
   controles: [{ pieza: 'm1', accion: 'acelerar', invertir: false }],
 };
 
+/** El carro de ejemplo con una hélice atrás, unida al motor: baja por la rampa con sus ruedas y en el agua lo lleva la hélice (botar). */
+const CARRO_ANFIBIO: GrafoVehiculo = {
+  ...CARRO_EJEMPLO,
+  nombre: 'Carro anfibio',
+  piezas: [...CARRO_EJEMPLO.piezas, pieza('h1', 'helice', [0, 0.15, -0.9])],
+  uniones: [...CARRO_EJEMPLO.uniones, union('f9', 'bisagra', 'h1', 'eje', 'm1', 'base')],
+};
+
 function correr(sim: SimulacionVehiculo, g: GrafoVehiculo, pasos: number, acciones: AccionesEntrada = accionesVacias({ modo: 'manejo', vehiculo: 'tierra' }), cada?: (i: number) => void): void {
   let carga = cargasIniciales(g, def);
   for (let i = 0; i < pasos; i++) {
@@ -211,6 +219,20 @@ describe('F13 en la física (BL-T13-CIERRE-A)', () => {
     }
     expect(kw).toBeGreaterThan(0.5);
     expect(kw).toBeLessThan(8.5);
+    sim.liberar();
+  });
+
+  it('botar: el carro anfibio baja por la rampa del Lago, flota y la hélice lo lleva mar adentro', () => {
+    const sim = new SimulacionVehiculo(CARRO_ANFIBIO, def, LAGO, { f13: true });
+    let maxSumergida = 0;
+    correr(sim, CARRO_ANFIBIO, 60 * 25, acelerando(), () => (maxSumergida = Math.max(maxSumergida, sim.fraccionSumergida)));
+    const p = posChasis(sim);
+    const h = sim.estadosHelices()[0]!;
+    console.info(`[BL-T13-CIERRE-A] carro anfibio en el Lago: z ${p.z.toFixed(1)} m, y ${p.y.toFixed(2)} m, empuje ${h.empujeN.toFixed(0)} N, sumergida ${sim.fraccionSumergida.toFixed(2)}`);
+    // Pasó la rampa (entra 2,5 m de hondo a z ≈ 14 m; sale de z = −8 m) y sigue a flote, empujado por la hélice.
+    expect(p.z).toBeGreaterThan(15);
+    expect(p.y).toBeGreaterThan(-1.5);
+    expect(h.empujeN).toBeGreaterThan(50);
     sim.liberar();
   });
 });
