@@ -2,7 +2,8 @@
 // se queda detrás. «Volver al taller» la cancela: con toque o ratón, con Intro o Espacio sobre el botón, o con Esc (sobre la placa la atiende ella; con
 // el foco en la escena llega por la acción abstracta `subirNivel`, `src/arranque/bucle-juego.ts`). Cancelada, no se entra a la prueba aunque la carga
 // termine. Si la carga falla, la placa lo dice con el mismo botón; «Probar ▶» otra vez vuelve a intentarlo.
-// No toma el foco al aparecer (no corta lo que se está haciendo): se anuncia con role="status". Colores y medidas de tokens.css (vía cargando-fisica.css).
+// Al aparecer, el foco pasa a «Volver al taller» (BL-VR-22: antes quedaba a 36 Tab) y se anuncia con role="status". Colores y medidas de tokens.css
+// (vía cargando-fisica.css).
 import './cargando-fisica.css';
 
 export const TEXTO_CARGANDO_FISICA = 'Cargando la física…';
@@ -75,5 +76,7 @@ export class PlacaCargandoFisica {
     }
     this.el.dataset['estado'] = e;
     this.texto.textContent = textoPlacaFisica(e);
+    // BL-VR-22: con teclado, «Volver al taller» queda a un Intro (o Esc) de distancia.
+    this.boton.focus({ preventScroll: true });
   }
 }

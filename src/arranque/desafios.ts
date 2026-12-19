@@ -44,16 +44,19 @@ export interface CargaFisicaFranja {
  * Pinta la franja justo después de `ctx.entrarPrueba()` (BL-VR-21). Con la física ya cargada, la prueba abrió (o no) en el acto: la franja queda
  * «con prueba» o «sin prueba» enseguida, como antes de F14. Si la física aún carga (D-124), la prueba entra cuando termina: la franja se vuelve a
  * pintar entonces, después de que «Probar ▶» entró (la promesa es la misma y su `then` se pidió antes), salvo que el reto ya no sea el activo.
- * Si la carga se cancela o falla, la franja se queda «sin prueba». Devuelve la espera, o null si no hubo que esperar.
+ * Mientras espera, `mostrar` recibe `cargando` (BL-VR-22). Si la carga se cancela o falla, la franja se queda «sin prueba». Devuelve la espera, o null
+ * si no hubo que esperar.
  */
 export function pintarFranjaTrasEntrar(
-  mostrar: (enPrueba: boolean) => void,
+  mostrar: (enPrueba: boolean, cargando?: boolean) => void,
   hayPrueba: () => boolean,
   sigueActivo: () => boolean,
   fisica: CargaFisicaFranja = { estado: estadoFisica, cargar: cargarFisica },
 ): Promise<void> | null {
-  mostrar(hayPrueba());
-  if (hayPrueba() || fisica.estado() !== 'cargando') return null;
+  // BL-VR-22: mientras la física carga, la franja dice «Cargando la física…» en vez de «Pulsa «Probar ▶»» (la prueba ya se pidió).
+  const espera = !hayPrueba() && fisica.estado() === 'cargando';
+  mostrar(hayPrueba(), espera);
+  if (!espera) return null;
   const repintar = (): void => {
     if (sigueActivo()) mostrar(hayPrueba());
   };
@@ -116,7 +119,7 @@ export function registrarDesafios(ctx: Contexto): ApiDesafios {
     // Si la prueba no abrió (la creación no se puede manejar: el aviso ya lo dijo), el reto queda activo para «Probar ▶».
     // Si la física aún carga, la franja se vuelve a pintar cuando la prueba entra de verdad (BL-VR-21).
     void pintarFranjaTrasEntrar(
-      (enPrueba) => franja.mostrar(d, enPrueba),
+      (enPrueba, cargando) => franja.mostrar(d, enPrueba, cargando),
       () => !!ctx.prueba,
       () => activo === d,
     );
