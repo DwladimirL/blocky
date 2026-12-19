@@ -261,6 +261,26 @@ export const OLEAJE_MAR_POR_DEFECTO: Oleaje = { alturaM: 0.8, longitudM: 25, dir
  */
 export const ESCENARIOS_DE_AGUA: readonly EscenarioMundo[] = [LAGO, MAR];
 
+/**
+ * BL-VR-16 (pedido de BL-T13-CIERRE-B): terreno «Pared» para probar choques sin ganchos de depuración: suelo plano y, 60 m adelante, una pared fija de
+ * 20 m de ancho, 3 m de alto y 1 m de grueso (fija; sin rebote). El carro de ejemplo, a fondo, llega a ≈ 15 m/s y, con `?f13`, el golpe suelta
+ * piezas («Se soltó»). Se elige con `?escenario=pared`.
+ */
+export const PARED: EscenarioMundo = {
+  id: 'pared',
+  nombre: 'Pared',
+  geometria: [
+    { id: 'suelo', tipo: 'suelo', posicion: [0, -0.5, 0], medidas: [200, 1, 200], rotacion: [0, 0, 0], friccion: 1 },
+    { id: 'pared', tipo: 'plataforma', posicion: [0, 1.5, 60.5], medidas: [20, 3, 1], rotacion: [0, 0, 0], friccion: 1 },
+  ],
+  apariciones: [{ id: 'inicio', posicion: [0, 0, 0], rumboGrados: 0 }],
+  franjasAltitud: FRANJAS_ESTANDAR,
+  limites: { radioM: 95, alturaMinM: -20 },
+};
+
+/** Los terrenos para probar choques (BL-VR-16): aparte, como los de vuelo y carga, para no cambiar la lista del carro. */
+export const ESCENARIOS_DE_CHOQUE: readonly EscenarioMundo[] = [PARED];
+
 /** Los escenarios de tierra para probar un carro. El primero es el de F0. */
 export const ESCENARIOS: readonly EscenarioMundo[] = [SUELO_CON_RAMPA, LOMAS_Y_TRAMO];
 
@@ -290,7 +310,7 @@ export function escenarioPorId(id: string | null | undefined, opciones: { f13?: 
     const agua = ESCENARIOS_DE_AGUA.find((e) => e.id === id);
     if (agua) return agua;
   }
-  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS_DE_CARGA.find((e) => e.id === id) ?? ESCENARIOS_DE_BANCO.find((e) => e.id === id) ?? ESCENARIOS[0]!;
+  return ESCENARIOS.find((e) => e.id === id) ?? ESCENARIOS_DE_VUELO.find((e) => e.id === id) ?? ESCENARIOS_DE_CARGA.find((e) => e.id === id) ?? ESCENARIOS_DE_BANCO.find((e) => e.id === id) ?? ESCENARIOS_DE_CHOQUE.find((e) => e.id === id) ?? ESCENARIOS[0]!;
 }
 
 const suave = (t: number) => t * t * (3 - 2 * t);

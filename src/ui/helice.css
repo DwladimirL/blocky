@@ -1,0 +1,30 @@
+/* Nodo `interfaz-informacion` (F13, BL-VR-16): la hoja «Ajustar · Hélice» (`Helice.md` HE3, HE4) y la placa sobre la hélice elegida.
+   Todo sale de los tokens de src/estilo/tokens.css: barras de 44 px (--touch-min), la línea `warn` y el color de la pieza (--piece-helice). */
+.bl-helice { display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-helice[hidden] { display: none !important; }
+.bl-helice__titulo { margin: 0; font-size: 0.95em; color: var(--ink-muted); }
+.bl-helice__cifra { display: grid; grid-template-columns: 1fr auto; column-gap: var(--space-2); margin: 0; align-items: baseline; }
+.bl-helice__cifra b { font-variant-numeric: tabular-nums; }
+.bl-helice__cifra small { grid-column: 1 / -1; color: var(--ink-muted); font-size: 0.85em; }
+.bl-helice__aviso { margin: 0; }
+.bl-helice__unir { min-height: var(--touch-min); }
+.bl-helice__barra { display: grid; grid-template-columns: var(--touch-min) 1fr var(--touch-min); grid-template-rows: auto var(--touch-min); align-items: center; column-gap: var(--space-1); }
+.bl-helice__linea { grid-column: 1 / -1; display: flex; justify-content: space-between; }
+.bl-helice__valor { font-variant-numeric: tabular-nums; font-weight: 600; }
+.bl-helice__paso { min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-helice__deslizador { width: 100%; min-height: var(--touch-min); accent-color: var(--piece-helice); }
+.bl-helice__nota, .bl-helice__recorte { margin: 0; color: var(--ink-muted); font-size: 0.85em; }
+.bl-helice__recorte { color: var(--ink); border-left: 3px solid var(--warn); padding-left: var(--space-2); }
+.bl-helice__mas > summary { list-style: none; min-height: var(--touch-min); display: inline-flex; align-items: center; padding: 0 var(--space-2); cursor: pointer; }
+.bl-helice__mas > summary::-webkit-details-marker { display: none; }
+.bl-helice__mm-filas { display: flex; flex-direction: column; gap: var(--space-1); padding-top: var(--space-1); }
+.bl-helice__mm { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.bl-helice__mm input { width: 7ch; min-height: var(--touch-min); font: inherit; text-align: right; }
+.bl-helice :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bl-helice__placa {
+  position: absolute; left: 0; top: 0; pointer-events: none; z-index: var(--z-sheet); white-space: nowrap;
+  background: var(--surface-raised); color: var(--ink); border: 2px solid var(--accent); border-radius: var(--radius-s); padding: var(--space-1) var(--space-2);
+  box-shadow: var(--shadow-panel); font-size: 0.85em; font-variant-numeric: tabular-nums;
+}
+.bl-helice__placa[hidden] { display: none; }
+.bl-helice__placa--sin-motor { border-color: var(--warn); }
