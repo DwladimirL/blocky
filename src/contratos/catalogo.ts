@@ -155,6 +155,55 @@ export function contactoDeMaterial(
   return { friccion: f ?? agarreSinCifra, rebote: r ?? REBOTE_SIN_CIFRA, sinCifra: { friccion: f === null, rebote: r === null } };
 }
 
+/** Una superficie que toca otra: sus coeficientes (los que usa la física) y, si se sabe, qué le falta y cómo se llama (para el motivo). */
+export interface SuperficieContacto {
+  friccion: number;
+  rebote: number;
+  /** Qué cifra no salió del material sino de lo de hoy (fricción = agarre, rebote 0). Ausente: las dos tienen cifra. */
+  sinCifra?: { friccion: boolean; rebote: boolean };
+  /** Nombre para el motivo («Aluminio», «el suelo»). Ausente: «una de las dos superficies». */
+  nombre?: string;
+}
+
+/** Lo que resulta cuando dos superficies se tocan («Con lo que toca», M3 de `Materiales.md`). */
+export interface ContactoEntre {
+  /** Fricción del contacto con `REGLA_FRICCION` (el promedio), sin unidad. */
+  friccion: number;
+  /** Rebote del contacto con `REGLA_REBOTE` (el mayor), sin unidad. */
+  rebote: number;
+  /** true donde el resultado usa una cifra que falta en alguna de las dos: el panel muestra «—» con `motivo`, nunca el número como si fuera del material. */
+  sinCifra: { friccion: boolean; rebote: boolean };
+  /** Por qué falta la cifra, para mostrar junto a «—»; null si no falta nada. */
+  motivo: string | null;
+}
+
+/** El motivo de una superficie sin cifra (A3 y M4 de `AvisosInteraccion.md`/`Materiales.md`), o null si trae las dos. Pura. */
+export function motivoSinCifra(nombre: string, sinCifra: { friccion: boolean; rebote: boolean }): string | null {
+  if (sinCifra.friccion && sinCifra.rebote) return `${nombre} aún no trae fricción ni rebote: choca como antes.`;
+  if (sinCifra.friccion) return `${nombre} aún no trae fricción: agarra como antes.`;
+  if (sinCifra.rebote) return `${nombre} aún no trae rebote: no rebota, como antes.`;
+  return null;
+}
+
+/**
+ * «Con lo que toca» (M3, D-107): la fricción (promedio) y el rebote (el mayor) de dos superficies que se tocan, qué cifra falta y su motivo. Con las reglas del
+ * contrato, el rebote del contacto solo depende de una cifra faltante si esa superficie es la que manda (la del mayor); la fricción, de cualquiera de las dos. Pura.
+ */
+export function contactoEntre(a: SuperficieContacto, b: SuperficieContacto): ContactoEntre {
+  const friccion = combinarCoeficientes(a.friccion, b.friccion, REGLA_FRICCION);
+  const rebote = combinarCoeficientes(a.rebote, b.rebote, REGLA_REBOTE);
+  const faltaF = (s: SuperficieContacto) => !!s.sinCifra?.friccion;
+  const faltaR = (s: SuperficieContacto) => !!s.sinCifra?.rebote;
+  const mandaR = (s: SuperficieContacto, otra: SuperficieContacto) => faltaR(s) && s.rebote >= otra.rebote;
+  const sinCifra = { friccion: faltaF(a) || faltaF(b), rebote: mandaR(a, b) || mandaR(b, a) };
+  const motivos: string[] = [];
+  for (const [s, otra] of [[a, b], [b, a]] as const) {
+    const m = motivoSinCifra(s.nombre ?? 'Una de las dos superficies', { friccion: faltaF(s), rebote: mandaR(s, otra) });
+    if (m) motivos.push(m);
+  }
+  return { friccion, rebote, sinCifra, motivo: motivos.length ? motivos.join(' ') : null };
+}
+
 /** Errores de las cifras de contacto de un material (vacío si están bien o faltan, que es válido). Pura. */
 export function erroresDeContactoMaterial(m: Pick<MaterialPieza, 'friccion' | 'rebote'>): string[] {
   const errores: string[] = [];
