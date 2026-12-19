@@ -2,7 +2,7 @@
 import type { IdAccionSeleccion } from '../contratos/seleccion';
 import { Interfaz } from '../ui/interfaz';
 import { HojaAyudaTeclas } from '../ui/ayuda-teclas';
-import { EVENTO_LOGICA_ALTERNAR } from '../ui/logica/editor-logica';
+import { EVENTO_LOGICA_ALTERNAR } from '../ui/logica/eventos';
 import { EVENTO_ALTERNAR_SILENCIO } from '../entrada/entrada';
 import type { Contexto } from './contexto';
 import type { FuenteEntrada } from '../contratos/entrada';
