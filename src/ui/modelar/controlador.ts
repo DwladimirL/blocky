@@ -1,0 +1,974 @@
+// Modelar de F11 (BL-T11-HOJAS): el controlador de las pestañas Malla · Pincel · Caja y de Combinar (BL-P9). Lleva su estado (no va al plano), calcula la
+// vista previa una vez por cambio, aplica cada operación en un paso de deshacer y dibuja la previa, la caja y el cursor. El taller (`src/editor/taller/`,
+// capa `modelar-conectar`) lo crea con un anfitrión y le pasa las pestañas, las teclas, Esc y el puntero. Vive aquí porque cada archivo del taller
+// tiene menos de 700 líneas (`tests/unit/partir/`).
+import type { Uid } from '../../contratos/comunes';
+import type { AccionesEntrada } from '../../contratos/entrada';
+import type { DefinicionPieza } from '../../contratos/catalogo';
+import type { PiezaColocada } from '../../contratos/vehiculo';
+import type { AccionSeleccion, ClaseSubelemento, PestanaModelar, PestanaModelarF11, SeleccionSubelemento, SeleccionTaller } from '../../contratos/seleccion';
+import { ETIQUETAS_F11, MOTIVO_NO_MOLDEABLE, NOMBRE_SUBELEMENTO, PASO_SUBELEMENTO_M, esMoldeable, pestanasModelarF11, piezasDe } from '../../contratos/seleccion';
+import type { AjustePincel, CifrasMalla, IdArista, IdCara, IdVertice, MallaPieza, VerticeMm } from '../../contratos/malla';
+import { PUNTOS_CAJA_POR_DEFECTO, idArista, nombreDeCara, normalDeCara, triangulosDeMalla } from '../../contratos/malla';
+import { aMalla } from '../../catalogo/malla/nucleo/convertir';
+import { subdividir } from '../../catalogo/malla/operaciones/poligonal';
+import { mallaConConvexos } from '../../vehiculo/colliders-malla';
+import { quitarConGemela } from '../../editor/simetria';
+import { sinConvexos } from '../../editor/malla';
+import { combinarPiezas, operarConEspejo, vistaPreviaMoldear, type VistaPreviaPieza } from '../../editor/malla/booleanas';
+import { barrerPieza, extruirPieza, huecoEnPieza } from '../../editor/malla/extruir';
+import { bucleDePieza, vistaPreviaPoligonal, type OperacionPoligonal } from '../../editor/malla/poligonal';
+import {
+  AYUDA_CAJA_FUNCIONA,
+  PASO_TECLA_CAJA_MM,
+  aplicarCaja,
+  cambiarPuntosPorEje,
+  cancelarCaja,
+  cifrasCaja,
+  crearCajaControl,
+  desplazarPuntoCaja,
+  elegirPuntoCaja,
+  lecturaPuntoCaja,
+  moverPuntoCaja,
+  siguientePuntoCaja,
+  vistaPreviaCaja,
+  type CifrasCaja,
+  type EstadoCaja,
+  type VistaPreviaCaja,
+} from '../../editor/malla/caja';
+import { SUBDIVIDIR_PINCEL, afinarPieza, empezarTrazo, mallaCruzaPlanoCentral, mallasEnTrazo, moverTrazo, soltarTrazo, vehiculoALocalMm, type EstadoTrazo } from '../../editor/malla/pinceles';
+import { type ResultadoAccion } from '../../editor/seleccion';
+import {
+  FUERZA_PINCEL,
+  HojaModelarF11,
+  NOMBRE_OPERACION,
+  OPERACIONES_HOJA,
+  RADIO_PINCEL_MM,
+  type CampoHoja,
+  type CifrasHoja,
+  type EstadoHojaModelar,
+  type IdOperacionHoja,
+  type PestanaHojaF11,
+} from './hoja-modelar';
+import { DibujoModelar } from '../../render/caja-control';
+import { DibujoPincel, reflejoEnX } from '../../render/pincel';
+import type { TipoBooleana, TipoPincel } from '../../contratos/malla';
+
+import type { Vec3 } from '../../contratos/comunes';
+import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import type { PestanaHerramienta } from '../../contratos/seleccion';
+import { nombrePieza } from '../../contratos/nombres';
+import type { BuscarDef } from '../../vehiculo/geometria';
+import type { ModeloVehiculo } from '../../vehiculo/modelo';
+import type { Escena } from '../../render/escena';
+import type { EditorSeleccion } from '../../editor/seleccion';
+import {
+  AVISO_UNA_VEZ_MALLA,
+  VALORES_OPERACION,
+  acotarCampo,
+  ajustePincelAcotado,
+  camposDe,
+  camposMalos,
+  cifrasHoja,
+  lecturaDeOp,
+  mallaGruesaParaCaja,
+  nombreObjetivo,
+  objetivoInicial,
+  objetivosDe,
+  previaDeOp,
+  yDeArrastreCaja,
+  type OpEnCurso,
+} from './operaciones';
+
+/** Lo que el controlador lee y llama del taller. */
+export interface AnfitrionModelarF11 {
+  readonly sel: EditorSeleccion;
+  readonly def: BuscarDef;
+  readonly modelo: ModeloVehiculo;
+  readonly escena: Escena;
+  readonly espejo: boolean;
+  sincronizarPanel(): void;
+  avisarNo(motivo: string): ResultadoAccion;
+  aviso(texto: string): void;
+  elegirPestana(p: PestanaHerramienta): ResultadoAccion;
+  abrirHerramienta(h: 'modelar'): ResultadoAccion;
+}
+
+/** Lo abierto de Combinar: la pieza que queda, la herramienta, el tipo y si la herramienta se guarda. */
+export interface CombinarEnCurso {
+  base: Uid;
+  herramienta: Uid;
+  tipo: TipoBooleana;
+  guardar: boolean;
+}
+
+/** La vista previa de lo abierto (operación o Combinar), atada al grafo con que se calculó. */
+interface PreviaF11 {
+  grafo: GrafoVehiculo;
+  piezas: PiezaColocada[];
+  antes: CifrasMalla | null;
+  despues: CifrasMalla | null;
+  motivo: string | null;
+  pasoAMalla: boolean;
+}
+
+/** El estado de las pestañas de Modelar de F11 en el taller (no va al plano). */
+interface EstadoModelarF11 {
+  pest: PestanaHojaF11 | null;
+  clase: ClaseSubelemento;
+  pasoM: number;
+  op: OpEnCurso | null;
+  combinar: CombinarEnCurso | null;
+  caja: { estado: EstadoCaja; afinada: string | null; pasaAMalla: Uid[]; ayuda: string | null; previa: VistaPreviaCaja | undefined; cifras: CifrasCaja } | null;
+  pincel: { tipo: TipoPincel; radioMm: number; fuerza: number };
+  trazo: EstadoTrazo | null;
+  numeroTrazo: number;
+  /** Dónde tocó el pincel por última vez (mm, marco de la pieza): ahí afina «Afinar». */
+  ultimoToque: { uid: Uid; puntoMm: Vec3 } | null;
+  aviso: string | null;
+  avisados: Set<Uid>;
+  error: string | null;
+  lectura: string | null;
+  previa: PreviaF11 | null;
+  arrastreCaja: { indice: number } | null;
+  hoja: HojaModelarF11 | null;
+  dibujo: DibujoModelar | null;
+  cursor: DibujoPincel | null;
+  clavePrevia: string;
+}
+
+/** La malla con sus convexos (al soltar, D-95); sin Rapier (pruebas en Node) queda como está y la física los calcula al probar. */
+function conConvexosMalla(m: MallaPieza): MallaPieza {
+  try {
+    return mallaConConvexos(m);
+  } catch {
+    return m;
+  }
+}
+
+function conConvexos(p: PiezaColocada): PiezaColocada {
+  return p.malla ? { ...p, malla: conConvexosMalla(p.malla) } : p;
+}
+
+/** La caja se movió desde que se creó. */
+function cajaMovida(e: EstadoCaja): boolean {
+  return e.caja.puntos.some((q, i) => q.some((v, k) => Math.abs(v - e.inicial.puntos[i]![k]!) > 1e-9));
+}
+
+
+export class ModelarF11 {
+  constructor(private readonly h: AnfitrionModelarF11) {}
+
+  private readonly m11: EstadoModelarF11 = {
+    pest: null,
+    clase: 'cara',
+    pasoM: PASO_SUBELEMENTO_M,
+    op: null,
+    combinar: null,
+    caja: null,
+    pincel: { tipo: 'empujar', radioMm: RADIO_PINCEL_MM.porDefecto, fuerza: FUERZA_PINCEL.porDefecto },
+    trazo: null,
+    numeroTrazo: 0,
+    ultimoToque: null,
+    aviso: null,
+    avisados: new Set(),
+    error: null,
+    lectura: null,
+    previa: null,
+    arrastreCaja: null,
+    hoja: null,
+    dibujo: null,
+    cursor: null,
+    clavePrevia: '',
+  };
+
+  private get hojaF11(): HojaModelarF11 {
+    const m = this.m11;
+    if (!m.hoja)
+      m.hoja = new HojaModelarF11(this.h.escena.lienzo.parentElement ?? document.body, {
+        elegirClase: (c) => this.elegirClaseF11(c),
+        elegirPaso: (pm) => ((m.pasoM = pm), this.h.sincronizarPanel()),
+        abrirOperacion: (op) => void this.abrirOperacionF11(op),
+        campoOperacion: (id, v) => this.campoOperacionF11(id, v),
+        objetivoOperacion: (id) => this.cambiarOpF11((o) => (o.objetivo = id)),
+        atravesar: (si) => this.cambiarOpF11((o) => (o.atravesar = si)),
+        aplicarOperacion: () => void this.aplicarOperacionF11(),
+        cancelarOperacion: () => this.cancelarOperacionF11(),
+        tipoCombinar: (t) => this.cambiarCombinarF11((c) => (c.tipo = t)),
+        cambiarOrden: () => this.cambiarCombinarF11((c) => ([c.base, c.herramienta] = [c.herramienta, c.base])),
+        guardarHerramienta: (si) => this.cambiarCombinarF11((c) => (c.guardar = si)),
+        aplicarCombinar: () => void this.aplicarCombinarF11(),
+        cancelarCombinar: () => this.cancelarCombinarF11(),
+        puntosCaja: (n) => this.puntosCajaF11(n),
+        elegirPuntoCaja: (i) => this.elegirPuntoCajaF11(i),
+        moverPuntoCaja: (eje, mmV) => this.moverPuntoCajaF11(eje, mmV),
+        aplicarCaja: () => void this.aplicarCajaF11(),
+        cancelarCaja: () => this.cancelarCajaF11(),
+        tipoPincel: (t) => ((m.pincel.tipo = t), this.h.sincronizarPanel()),
+        radioPincel: (r) => this.ajustarPincelF11(r, m.pincel.fuerza),
+        fuerzaPincel: (fz) => this.ajustarPincelF11(m.pincel.radioMm, fz),
+        afinar: () => void this.afinarF11(),
+      });
+    return m.hoja;
+  }
+
+  private get dibujoF11(): DibujoModelar {
+    return (this.m11.dibujo ??= new DibujoModelar(this.h.escena));
+  }
+
+  private get cursorF11(): DibujoPincel {
+    return (this.m11.cursor ??= new DibujoPincel(this.h.escena));
+  }
+
+  /** La pestaña de Modelar de F11 abierta (Malla, Pincel o Caja), o null (Forma, otra herramienta o nada). */
+  get pestanaF11(): PestanaHojaF11 | null {
+    return this.h.sel.herramienta === 'modelar' && this.piezaF11() ? this.m11.pest : null;
+  }
+
+  /** La pieza sobre la que trabajan Malla y Pincel: la elegida, la del punto o la del subelemento. */
+  piezaF11(): { p: PiezaColocada; d: DefinicionPieza | undefined } | null {
+    const s = this.h.sel.seleccion as SeleccionTaller;
+    const uid = s.tipo === 'pieza' || s.tipo === 'punto' || s.tipo === 'subelemento' ? s.pieza : null;
+    const p = uid ? this.h.modelo.grafo.piezas.find((x) => x.uid === uid) : undefined;
+    return p ? { p, d: this.h.def(p.tipo) } : null;
+  }
+
+  /** Lo elegido en la pieza (vértices, aristas o caras), si la selección lo trae (`SeleccionSubelemento`, D-101). */
+  subelementoF11(): SeleccionSubelemento | null {
+    return this.h.sel.subelemento;
+  }
+
+  /** Las pestañas de Modelar de la pieza elegida: las 4 de BL-P9 si se moldea; si no, las de F9 que apliquen (Forma). */
+  pestanasHoja(): (PestanaModelar | PestanaModelarF11)[] {
+    const e = this.piezaF11();
+    if (!e) return this.h.sel.pestanas('modelar') as PestanaModelar[];
+    return pestanasModelarF11(e.p, e.d);
+  }
+
+  /** Abre una pestaña de Modelar: Forma vuelve a la hoja de F9; Malla, Pincel y Caja abren la de F11 (con la Caja se crea la caja). */
+  elegirPestanaF11(p: PestanaModelarF11): ResultadoAccion {
+    const m = this.m11;
+    this.cerrarTransitoriosF11();
+    if (p === 'forma') {
+      m.pest = null;
+      if (this.h.sel.herramienta === 'modelar' && this.h.sel.pestana !== 'forma') return this.h.elegirPestana('forma');
+      this.h.sincronizarPanel();
+      return { ok: true };
+    }
+    const e = this.piezaF11();
+    if (this.h.sel.herramienta !== 'modelar' || !e) return this.h.avisarNo('Elige una pieza y abre Modelar.');
+    if (!pestanasModelarF11(e.p, e.d).includes(p)) return this.h.avisarNo(`La ${e.d?.nombre ?? 'pieza'} no se moldea: ${MOTIVO_NO_MOLDEABLE}`);
+    m.pest = p;
+    m.error = null;
+    if (this.h.sel.pestana !== 'forma' && this.h.sel.pestanas('modelar').includes('forma')) this.h.sel.elegirPestana('forma');
+    if (p === 'caja') this.abrirCajaF11();
+    this.h.sincronizarPanel();
+    return { ok: true };
+  }
+
+  /** Vértice, arista o cara (V, A, C): qué eligen el dedo y el clic en la pieza (`Malla.md` 4). */
+  elegirClaseF11(c: ClaseSubelemento): void {
+    this.m11.clase = c;
+    // La selección de subelementos (BL-T11-SUBSEL) elige al tocar la clase del segmento (lo mismo que V, A, C).
+    this.h.sel.elegirClaseSubelemento(c);
+    this.h.sincronizarPanel();
+  }
+
+  /** La clase de subelemento elegida en la pestaña Malla (la lee la selección de vértices, aristas y caras). */
+  get claseSubelementoF11(): ClaseSubelemento {
+    return this.h.sel.claseSubelemento ?? this.m11.clase;
+  }
+
+  /** El paso de mover un subelemento elegido en la pestaña Malla (125 · 10 · 1 mm), en m. */
+  get pasoSubelementoF11M(): number {
+    return this.m11.pasoM;
+  }
+
+  private cerrarTransitoriosF11(): void {
+    const m = this.m11;
+    m.op = null;
+    m.caja = null;
+    m.arrastreCaja = null;
+    if (m.trazo) this.soltarTrazoF11();
+    m.previa = null;
+    m.clavePrevia = '';
+    if (m.dibujo) m.dibujo.limpiar();
+    if (m.cursor) m.cursor.mostrar(null);
+  }
+
+  // — Malla: operaciones —
+
+  /** La malla de partida de la pieza: la suya, o la que tendrá al pasar a malla (mismos ids). */
+  private mallaDe(p: PiezaColocada, d: DefinicionPieza | undefined): MallaPieza | null {
+    if (p.malla) return p.malla;
+    const r = aMalla(p, d);
+    return r.ok ? r.malla : null;
+  }
+
+  /** Abre la hoja de una operación (Hueco, Extruir, Bisel…) sobre la pieza elegida, con su vista previa. */
+  abrirOperacionF11(op: IdOperacionHoja): ResultadoAccion {
+    const e = this.piezaF11();
+    if (!e) return this.h.avisarNo('Elige una pieza para moldearla.');
+    if (!esMoldeable(e.p, e.d)) return this.h.avisarNo(MOTIVO_NO_MOLDEABLE);
+    const malla = this.mallaDe(e.p, e.d);
+    if (!malla) return this.h.avisarNo('Esta pieza no pasa a malla.');
+    const m = this.m11;
+    if (this.h.sel.herramienta !== 'modelar') this.h.abrirHerramienta('modelar');
+    this.cerrarTransitoriosF11();
+    m.pest = 'malla';
+    m.error = null;
+    m.op = { op, uid: e.p.uid, objetivo: objetivoInicial(op, malla, this.subelementoF11()), valores: { ...VALORES_OPERACION[op] }, atravesar: false };
+    this.h.sincronizarPanel();
+    return { ok: true };
+  }
+
+  private cambiarOpF11(f: (o: OpEnCurso) => void): void {
+    if (!this.m11.op) return;
+    f(this.m11.op);
+    this.h.sincronizarPanel();
+  }
+
+  campoOperacionF11(id: string, valor: number): void {
+    const o = this.m11.op;
+    if (!o) return;
+    const v = acotarCampo(o.op, id, valor);
+    if (v === null) return;
+    this.cambiarOpF11((x) => (x.valores[id] = v));
+  }
+
+  /** La vista previa de lo abierto (operación o Combinar), calculada una vez por cambio (no en cada cuadro). */
+  private previaF11(): PreviaF11 | null {
+    const m = this.m11;
+    const g = this.h.modelo.grafo;
+    if (m.op) {
+      const o = m.op;
+      const clave = `op|${JSON.stringify(o)}|${this.h.espejo}|${JSON.stringify(this.subelementoF11())}`;
+      if (m.previa && m.clavePrevia === clave && m.previa.grafo === g) return m.previa;
+      const p = g.piezas.find((x) => x.uid === o.uid);
+      if (!p) return null;
+      const d = this.h.def(p.tipo);
+      const malla = this.mallaDe(p, d);
+      if (!malla) return null;
+      const sub = this.subelementoF11();
+      const enSi = this.h.espejo && !p.gemela && mallaCruzaPlanoCentral(malla, p);
+      const r = operarConEspejo(g.piezas, o.uid, (q) => previaDeOp(q, this.h.def(q.tipo), o, q.uid === p.uid ? malla : (this.mallaDe(q, this.h.def(q.tipo)) ?? malla), sub, enSi), this.h.espejo);
+      const vista = r.ok ? r.vista : (r.vista ?? null);
+      m.previa = { grafo: g, piezas: r.ok ? r.piezas : [], antes: vista?.antes ?? null, despues: r.ok ? (vista?.despues ?? null) : null, motivo: r.ok ? null : r.motivo, pasoAMalla: !!vista?.pasoAMalla };
+      m.clavePrevia = clave;
+      return m.previa;
+    }
+    if (m.combinar) {
+      const c = m.combinar;
+      const clave = `comb|${JSON.stringify(c)}`;
+      if (m.previa && m.clavePrevia === clave && m.previa.grafo === g) return m.previa;
+      const base = g.piezas.find((x) => x.uid === c.base);
+      const herr = g.piezas.find((x) => x.uid === c.herramienta);
+      if (!base || !herr) return null;
+      const v = combinarPiezas(base, this.h.def(base.tipo), herr, this.h.def(herr.tipo), c.tipo);
+      m.previa = { grafo: g, piezas: v.pieza ? [v.pieza] : [], antes: v.antes, despues: v.despues ?? null, motivo: v.pieza ? null : (v.resultado as { motivo: string }).motivo, pasoAMalla: v.pasoAMalla };
+      m.clavePrevia = clave;
+      return m.previa;
+    }
+    return null;
+  }
+
+  /** Aplica las piezas nuevas en un paso de deshacer, con sus convexos calculados una vez (al soltar, D-95). */
+  private aplicarPiezasF11(piezas: readonly PiezaColocada[], quitar: Uid | null, pasoAMalla: boolean, uidAviso: Uid, lectura: string): void {
+    const m = this.m11;
+    let g: GrafoVehiculo = structuredClone(this.h.modelo.grafo);
+    const nuevas = new Map(piezas.map((p) => [p.uid, conConvexos(p)]));
+    g.piezas = g.piezas.map((p) => nuevas.get(p.uid) ?? p);
+    if (quitar) g = quitarConGemela(g, quitar, false).grafo;
+    this.h.modelo.aplicarCambio(g);
+    if (pasoAMalla && !m.avisados.has(uidAviso)) {
+      m.avisados.add(uidAviso);
+      m.aviso = AVISO_UNA_VEZ_MALLA;
+    } else m.aviso = null;
+    m.lectura = lectura;
+    m.error = null;
+    this.h.aviso(`${lectura}. Deshacer lo revierte.`);
+  }
+
+  aplicarOperacionF11(): ResultadoAccion {
+    const m = this.m11;
+    const o = m.op;
+    const v = this.previaF11();
+    if (!o || !v) return { ok: false, motivo: 'No hay ninguna operación abierta.' };
+    if (v.motivo || v.piezas.length === 0) {
+      m.error = `No se aplicó «${NOMBRE_OPERACION[o.op]}»: ${v.motivo ?? 'no cambió nada'}. La pieza quedó como estaba.`;
+      this.h.sincronizarPanel();
+      return { ok: false, motivo: v.motivo ?? 'no cambió nada' };
+    }
+    const lectura = `${NOMBRE_OPERACION[o.op]} · ${lecturaDeOp(o)}`;
+    m.op = null;
+    m.previa = null;
+    this.aplicarPiezasF11(v.piezas, null, v.pasoAMalla, o.uid, lectura);
+    this.h.sincronizarPanel();
+    return { ok: true };
+  }
+
+  cancelarOperacionF11(): void {
+    this.m11.op = null;
+    this.m11.previa = null;
+    this.h.sincronizarPanel();
+  }
+
+  // — Combinar (dos piezas, criterio 13) —
+
+  /** Las dos piezas de «varias» que se pueden combinar (la primera queda, la segunda es la herramienta), o el motivo. */
+  private parCombinar(): { base: Uid; herramienta: Uid } | { motivo: string } {
+    const s = this.h.sel.seleccion;
+    if (s.tipo !== 'varias' || s.piezas.length !== 2) return { motivo: 'Combinar junta exactamente 2 piezas: elige dos con «Elegir más».' };
+    const [a, b] = s.piezas as [Uid, Uid];
+    const g = this.h.modelo.grafo;
+    for (const u of [a, b]) {
+      const p = g.piezas.find((x) => x.uid === u);
+      if (!p || !esMoldeable(p, this.h.def(p.tipo))) return { motivo: MOTIVO_NO_MOLDEABLE };
+    }
+    return { base: a, herramienta: b };
+  }
+
+  /** Combinar en la barra (con dos piezas moldeables elegidas), para `BarraContextual.fijarAccionesF11`. */
+  accionesBarraF11(): AccionSeleccion[] {
+    const s = this.h.sel.seleccion;
+    if (s.tipo !== 'varias') return [];
+    const par = this.parCombinar();
+    const a = { id: 'combinar', etiqueta: ETIQUETAS_F11.combinar, herramienta: null, disponible: !('motivo' in par), lugar: 'barra' } as unknown as AccionSeleccion;
+    if ('motivo' in par) a.motivo = par.motivo;
+    return [a];
+  }
+
+  abrirCombinarF11(): ResultadoAccion {
+    const par = this.parCombinar();
+    if ('motivo' in par) return this.h.avisarNo(par.motivo);
+    this.cerrarTransitoriosF11();
+    this.m11.combinar = { base: par.base, herramienta: par.herramienta, tipo: 'restar', guardar: false };
+    this.m11.error = null;
+    this.h.sincronizarPanel();
+    return { ok: true };
+  }
+
+  private cambiarCombinarF11(f: (c: CombinarEnCurso) => void): void {
+    if (!this.m11.combinar) return;
+    f(this.m11.combinar);
+    this.h.sincronizarPanel();
+  }
+
+  aplicarCombinarF11(): ResultadoAccion {
+    const m = this.m11;
+    const c = m.combinar;
+    const v = this.previaF11();
+    if (!c || !v) return { ok: false, motivo: 'No hay nada que combinar.' };
+    if (v.motivo || !v.piezas.length) {
+      m.error = `No se aplicó «Combinar»: ${v.motivo ?? 'no cambió nada'}.`;
+      this.h.sincronizarPanel();
+      return { ok: false, motivo: v.motivo ?? 'no cambió nada' };
+    }
+    const nombre = { restar: 'Restar', unir: 'Sumar', intersecar: 'Intersecar' }[c.tipo];
+    m.combinar = null;
+    m.previa = null;
+    this.aplicarPiezasF11(v.piezas, c.guardar ? null : c.herramienta, v.pasoAMalla, c.base, `Combinar · ${nombre}`);
+    this.h.sel.elegir({ tipo: 'pieza', pieza: c.base });
+    this.h.sincronizarPanel();
+    return { ok: true };
+  }
+
+  cancelarCombinarF11(): void {
+    this.m11.combinar = null;
+    this.m11.previa = null;
+    this.h.sincronizarPanel();
+  }
+
+  // — Caja de control (lattice / FFD, criterio 16) —
+
+  /** Crea la caja alrededor de lo elegido; si es una sola pieza de malla gruesa (un Bloque de 8 esquinas), la afina una vez en la copia (Subdividir). */
+  private abrirCajaF11(n: number = PUNTOS_CAJA_POR_DEFECTO): void {
+    const m = this.m11;
+    const uids = piezasDe(this.h.sel.seleccion as SeleccionTaller);
+    const g = structuredClone(this.h.modelo.grafo);
+    let afinada: string | null = null;
+    const pasaAMalla = uids.filter((u) => {
+      const p = g.piezas.find((x) => x.uid === u);
+      return !!p && !p.malla && esMoldeable(p, this.h.def(p.tipo));
+    });
+    if (uids.length === 1) {
+      const p = g.piezas.find((x) => x.uid === uids[0]);
+      const d = p ? this.h.def(p.tipo) : undefined;
+      const base = p && esMoldeable(p, d) ? this.mallaDe(p, d) : null;
+      if (p && base && mallaGruesaParaCaja(base)) {
+        const r = subdividir(structuredClone(base), { veces: 1 });
+        if (r.ok) {
+          p.malla = sinConvexos(r.malla);
+          afinada = `La pieza se afinó una vez (${triangulosDeMalla(base)} → ${triangulosDeMalla(r.malla)} triángulos) para que la caja la deforme suave.`;
+        }
+      }
+    }
+    const r = crearCajaControl(g, uids, this.h.def, { puntosPorEje: n });
+    if (!r.ok) {
+      m.caja = null;
+      m.error = `No hay caja: ${r.motivo}.`;
+      return;
+    }
+    m.caja = { estado: r.estado, afinada, pasaAMalla, ayuda: r.avisos.find((a) => a === AYUDA_CAJA_FUNCIONA) ?? null, previa: undefined, cifras: cifrasCaja(r.estado) };
+    m.error = null;
+  }
+
+  puntosCajaF11(n: number): void {
+    const c = this.m11.caja;
+    if (!c) return;
+    c.estado = cambiarPuntosPorEje(c.estado, n);
+    c.cifras = cifrasCaja(c.estado);
+    this.h.sincronizarPanel();
+  }
+
+  elegirPuntoCajaF11(i: number | null): void {
+    const c = this.m11.caja;
+    if (!c) return;
+    c.estado = elegirPuntoCaja(c.estado, i);
+    this.h.sincronizarPanel();
+  }
+
+  /** Mueve el punto elegido `mmV` milímetros por un eje del vehículo (los botones − y + de la hoja y las flechas). */
+  moverPuntoCajaF11(eje: 0 | 1 | 2, mmV: number): void {
+    const c = this.m11.caja;
+    if (!c || c.estado.elegido === null) return;
+    const d: Vec3 = [0, 0, 0];
+    d[eje] = mmV / 1000;
+    c.estado = desplazarPuntoCaja(c.estado, c.estado.elegido, d);
+    c.cifras = cifrasCaja(c.estado);
+    this.h.sincronizarPanel();
+  }
+
+  aplicarCajaF11(): ResultadoAccion {
+    const m = this.m11;
+    const c = m.caja;
+    if (!c) return { ok: false, motivo: 'No hay caja.' };
+    const r = aplicarCaja(c.estado, this.h.modelo.grafo, { convexos: conConvexosMalla });
+    if (!r.ok) {
+      m.error = `No se aplicó la caja: ${r.motivo}.`;
+      this.h.sincronizarPanel();
+      return { ok: false, motivo: r.motivo };
+    }
+    const lectura = c.estado.elegido !== null ? lecturaPuntoCaja(c.estado, c.estado.elegido) : 'Caja de control';
+    this.h.modelo.aplicarCambio(r.grafo);
+    const nuevo = c.pasaAMalla.find((u) => !m.avisados.has(u));
+    if (nuevo) {
+      for (const u of c.pasaAMalla) m.avisados.add(u);
+      m.aviso = AVISO_UNA_VEZ_MALLA;
+    } else m.aviso = null;
+    m.lectura = `${lectura} · aplicada`;
+    this.h.aviso('Caja aplicada. Deshacer lo revierte.');
+    // La caja vuelve a armarse sobre la forma nueva, para seguir moldeando.
+    this.abrirCajaF11(c.estado.caja.puntosPorEje[0]);
+    this.h.sincronizarPanel();
+    return { ok: true };
+  }
+
+  cancelarCajaF11(): void {
+    const c = this.m11.caja;
+    if (!c) return;
+    c.estado = cancelarCaja(c.estado);
+    c.cifras = cifrasCaja(c.estado);
+    this.m11.arrastreCaja = null;
+    this.h.sincronizarPanel();
+  }
+
+  // — Pincel (criterio 17) —
+
+  ajustarPincelF11(radioMm: number, fuerza: number): void {
+    const a = ajustePincelAcotado(radioMm, fuerza);
+    this.m11.pincel.radioMm = a.radioMm;
+    this.m11.pincel.fuerza = a.fuerza;
+    this.h.sincronizarPanel();
+  }
+
+  private ajusteF11(): AjustePincel {
+    const p = this.m11.pincel;
+    return { tipo: p.tipo, radioMm: p.radioMm, fuerza: p.fuerza, espejo: this.h.espejo };
+  }
+
+  /** Lo que el pincel toca bajo el puntero: sobre la huella del trazo (vista previa) si la hay, si no sobre la escena. */
+  private superficiePincel(x: number, y: number): { pieza: Uid; punto: Vec3; normal: Vec3 } | null {
+    const h = this.dibujoF11.raycastPrevia(x, y);
+    if (h) return h;
+    const i = this.h.escena.raycastPiezas(x, y);
+    return i ? { pieza: i.pieza, punto: [i.punto.x, i.punto.y, i.punto.z], normal: [i.normal.x, i.normal.y, i.normal.z] } : null;
+  }
+
+  private mostrarCursorF11(s: { punto: Vec3; normal: Vec3 } | null): void {
+    if (!s) return this.cursorF11.mostrar(null);
+    this.cursorF11.mostrar({ punto: s.punto, normal: s.normal, radioM: this.m11.pincel.radioMm / 1000, gemelo: this.h.espejo ? reflejoEnX(s) : null });
+  }
+
+  private pasoTrazoF11(s: { pieza: Uid; punto: Vec3; normal: Vec3 }): void {
+    const m = this.m11;
+    const t = m.trazo;
+    if (!t) return;
+    const o = t.objetivos[0]!;
+    if (s.pieza !== o.uid) return;
+    const pMm: Vec3 = [s.punto[0] * 1000, s.punto[1] * 1000, s.punto[2] * 1000];
+    const puntoMm = vehiculoALocalMm(o.pose, pMm);
+    m.ultimoToque = { uid: o.uid, puntoMm };
+    m.trazo = moverTrazo(t, { puntoMm, normal: vehiculoALocalMm(o.pose, s.normal, true) });
+    const mallas = mallasEnTrazo(m.trazo);
+    this.dibujoF11.mostrarPrevia(
+      m.trazo.objetivos.map((x) => ({ pieza: { uid: x.uid, posicion: x.pose.posicion, rotacion: x.pose.rotacion, ...(x.pose.espejada ? { espejada: true as const } : {}) }, malla: mallas.get(x.uid)! })),
+    );
+  }
+
+  private empezarTrazoF11(x: number, y: number): boolean {
+    const m = this.m11;
+    const s = this.superficiePincel(x, y);
+    const e = this.piezaF11();
+    if (!s || !e || s.pieza !== e.p.uid) return false;
+    const r = empezarTrazo(this.h.modelo.grafo, this.h.def, s.pieza, this.ajusteF11(), m.numeroTrazo + 1);
+    if (!r.ok) {
+      m.error = `El pincel no pinta aquí: ${r.motivo}.`;
+      this.h.sincronizarPanel();
+      return true;
+    }
+    m.numeroTrazo++;
+    m.trazo = r.estado;
+    m.error = null;
+    this.pasoTrazoF11(s);
+    this.mostrarCursorF11(s);
+    return true;
+  }
+
+  /** Suelta el trazo (al levantar el dedo, si sale del área o si la pestaña pierde el foco): un paso de deshacer, o se deshace solo con su aviso. */
+  soltarTrazoF11(): void {
+    const m = this.m11;
+    const t = m.trazo;
+    if (!t) return;
+    m.trazo = null;
+    const r = soltarTrazo(this.h.modelo.grafo, this.h.def, t, { conConvexos: conConvexosMalla });
+    this.dibujoF11.mostrarPrevia(null);
+    if (!r.ok) {
+      m.error = r.aviso;
+      m.lectura = r.lectura;
+    } else if (r.cambio) {
+      const pasa = t.objetivos.some((o) => o.pasoAMalla);
+      this.h.modelo.aplicarCambio(r.grafo);
+      m.lectura = r.lectura;
+      m.error = null;
+      const uid = t.objetivos[0]!.uid;
+      if (pasa && !m.avisados.has(uid)) (m.avisados.add(uid), (m.aviso = AVISO_UNA_VEZ_MALLA));
+      else m.aviso = null;
+    }
+    this.h.sincronizarPanel();
+  }
+
+  afinarF11(): ResultadoAccion {
+    const e = this.piezaF11();
+    if (!e) return { ok: false, motivo: 'Elige una pieza.' };
+    const toque = this.m11.ultimoToque?.uid === e.p.uid ? this.m11.ultimoToque.puntoMm : null;
+    if (!toque) {
+      this.m11.error = 'Pinta una vez donde quieres más detalle: «Afinar» parte los triángulos bajo el pincel.';
+      this.h.sincronizarPanel();
+      return { ok: false, motivo: this.m11.error };
+    }
+    const r = afinarPieza(this.h.modelo.grafo, this.h.def, e.p.uid, { radioMm: this.m11.pincel.radioMm, puntoMm: toque, espejo: this.h.espejo });
+    if (!r.ok) {
+      this.m11.error = `No se afinó: ${r.motivo}.`;
+      this.h.sincronizarPanel();
+      return { ok: false, motivo: r.motivo };
+    }
+    const pasa = !e.p.malla;
+    this.h.modelo.aplicarCambio(r.grafo);
+    this.m11.lectura = 'Afinar · más triángulos bajo el pincel';
+    if (pasa && !this.m11.avisados.has(e.p.uid)) (this.m11.avisados.add(e.p.uid), (this.m11.aviso = AVISO_UNA_VEZ_MALLA));
+    this.h.sincronizarPanel();
+    return { ok: true };
+  }
+
+  // — Puntero (los enlaza `src/arranque/gizmo.ts` en captura, antes que la selección y la cámara) —
+
+  /**
+   * Un evento del puntero sobre el lienzo con una pestaña de F11 abierta: el pincel pinta sobre la pieza (fuera de ella, la cámara); en la Caja, tocar un
+   * punto lo elige y arrastrarlo lo mueve en el plano de la pantalla. true si lo usó (quien llama lo para ahí).
+   */
+  punteroF11(tipo: 'bajar' | 'mover' | 'subir' | 'cancelar', x: number, y: number, principal = true): boolean {
+    const pest = this.pestanaF11;
+    const m = this.m11;
+    if (tipo === 'subir' || tipo === 'cancelar') {
+      if (m.trazo) return (this.soltarTrazoF11(), true);
+      if (m.arrastreCaja) {
+        m.arrastreCaja = null;
+        if (m.caja) m.caja.cifras = cifrasCaja(m.caja.estado);
+        this.h.sincronizarPanel();
+        return true;
+      }
+      return false;
+    }
+    if (pest === 'pincel') {
+      if (tipo === 'bajar') return principal && this.empezarTrazoF11(x, y);
+      const s = this.superficiePincel(x, y);
+      this.mostrarCursorF11(s);
+      if (m.trazo && s) this.pasoTrazoF11(s);
+      return !!m.trazo;
+    }
+    if (pest === 'caja' && m.caja) {
+      if (tipo === 'bajar') {
+        const i = this.dibujoF11.puntoCajaBajo(x, y);
+        if (i === null) return false;
+        m.caja.estado = elegirPuntoCaja(m.caja.estado, i);
+        m.arrastreCaja = { indice: i };
+        this.h.sincronizarPanel();
+        return true;
+      }
+      if (m.arrastreCaja) {
+        const c = m.caja;
+        const por = c.estado.caja.puntos[m.arrastreCaja.indice]!;
+        const yM = yDeArrastreCaja(this.h.escena.rayoPantalla(x, y), por);
+        if (yM !== null) {
+          c.estado = moverPuntoCaja(c.estado, m.arrastreCaja.indice, [por[0], Math.round(yM * 1000) / 1000, por[2]]);
+          this.dibujarF11();
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** La pestaña pierde el foco o el dedo sale del área: el trazo se suelta y el arrastre de la caja termina (reglas de `src/entrada/`). */
+  soltarPunterosF11(): void {
+    this.punteroF11('cancelar', 0, 0);
+  }
+
+  // — Teclado y Esc (los llama la capa `seleccion`) —
+
+  teclas(a: AccionesEntrada): boolean {
+    const m = this.m11;
+    const pest = this.pestanaF11;
+    if (pest === 'caja' && m.caja) {
+      const p = a.pulsados;
+      if (p.asaSiguiente || p.asaAnterior) return (this.elegirPuntoCajaF11(siguientePuntoCaja(m.caja.estado, p.asaAnterior ? -1 : 1).elegido), true);
+      const mov: [boolean | undefined, 0 | 1 | 2, number][] = [
+        [p.gizmoDerecha, 0, -PASO_TECLA_CAJA_MM],
+        [p.gizmoIzquierda, 0, PASO_TECLA_CAJA_MM],
+        [p.gizmoArriba, 1, PASO_TECLA_CAJA_MM],
+        [p.gizmoAbajo, 1, -PASO_TECLA_CAJA_MM],
+        [p.gizmoLejos, 2, -PASO_TECLA_CAJA_MM],
+        [p.gizmoCerca, 2, PASO_TECLA_CAJA_MM],
+      ];
+      let uso = false;
+      for (const [si, eje, mmV] of mov) if (si) ((uso = true), this.moverPuntoCajaF11(eje, mmV));
+      if (p.colocar) return (this.aplicarCajaF11(), true);
+      return uso;
+    }
+    if (pest === 'pincel') {
+      if (a.pulsados.siguientePunto) return (this.ajustarPincelF11(m.pincel.radioMm + RADIO_PINCEL_MM.paso, m.pincel.fuerza), true);
+      if (a.pulsados.anteriorPunto) return (this.ajustarPincelF11(m.pincel.radioMm - RADIO_PINCEL_MM.paso, m.pincel.fuerza), true);
+    }
+    if ((m.op || m.combinar) && a.pulsados.colocar) return (m.op ? this.aplicarOperacionF11() : this.aplicarCombinarF11(), true);
+    return false;
+  }
+
+  subirNivel(): boolean {
+    const m = this.m11;
+    if (m.trazo) return (this.soltarTrazoF11(), true);
+    if (m.op) return (this.cancelarOperacionF11(), true);
+    if (m.combinar) return (this.cancelarCombinarF11(), true);
+    if (m.caja && this.pestanaF11 === 'caja' && cajaMovida(m.caja.estado)) return (this.cancelarCajaF11(), true);
+    return false;
+  }
+
+  accion(id: string): ResultadoAccion | null {
+    if (id === 'combinar') return this.abrirCombinarF11();
+    const op = id === 'quitarSubelemento' ? null : (OPERACIONES_HOJA as readonly string[]).includes(id) ? (id as IdOperacionHoja) : null;
+    if (op) return this.abrirOperacionF11(op);
+    if (id === 'quitarSubelemento') {
+      this.h.sel.soltarSubelemento();
+      this.h.sincronizarPanel();
+      return { ok: true };
+    }
+    if (id === 'fusionar') return this.h.avisarNo('Fusionar vértices llega más adelante: por ahora, mueve uno sobre el otro con el gizmo.');
+    if (id === 'todaLaVuelta') {
+      // Con una arista elegida, toda su vuelta (`bucleDePieza`, como Alt + clic); sin ella, el Bisel abre con la vuelta de arriba.
+      const sub = this.subelementoF11();
+      const p = sub?.clase === 'arista' ? this.h.modelo.grafo.piezas.find((x) => x.uid === sub.pieza) : undefined;
+      if (sub && p) {
+        const vuelta = bucleDePieza(p, sub.ids[0] as IdArista, { espejo: this.h.espejo });
+        if (vuelta.length) this.h.sel.elegirSubelemento(p.uid, 'arista', vuelta);
+      }
+      this.m11.clase = 'arista';
+      this.h.sel.elegirClaseSubelemento('arista');
+      return this.abrirOperacionF11('bisel');
+    }
+    return null;
+  }
+
+  gizmoTapado(): boolean {
+    const m = this.m11;
+    return !!(m.trazo || m.combinar || this.pestanaF11 === 'pincel' || this.pestanaF11 === 'caja');
+  }
+
+  // — Lo que se ve —
+
+  /** El estado de la hoja de F11, o null si no se ve (otra herramienta, Forma, o nada elegido). */
+  estadoHojaF11(): EstadoHojaModelar | null {
+    const m = this.m11;
+    const g = this.h.modelo.grafo;
+    if (m.combinar) {
+      const c = m.combinar;
+      const s = this.h.sel.seleccion;
+      const base = g.piezas.find((x) => x.uid === c.base);
+      const herr = g.piezas.find((x) => x.uid === c.herramienta);
+      if (s.tipo !== 'varias' || !base || !herr || !s.piezas.includes(c.base) || !s.piezas.includes(c.herramienta)) {
+        m.combinar = null;
+        m.previa = null;
+      } else {
+        const v = this.previaF11();
+        const nb = nombrePieza(g, base.uid, this.h.def);
+        const nh = nombrePieza(g, herr.uid, this.h.def);
+        return {
+          ...this.estadoHojaBase(nb, true, cifrasHoja(v?.antes)),
+          pest: 'malla',
+          pestanas: [],
+          combinar: { tipo: c.tipo, base: nb, herramienta: nh, guardarHerramienta: c.guardar, despues: cifrasHoja(v?.despues), motivo: v?.motivo ?? null },
+        };
+      }
+    }
+    const pest = this.pestanaF11;
+    const e = this.piezaF11();
+    if (!pest || !e) {
+      if (m.pest !== null && this.h.sel.herramienta !== 'modelar') this.cerrarTransitoriosF11();
+      if (this.h.sel.herramienta !== 'modelar') m.pest = null;
+      return null;
+    }
+    if (m.op && m.op.uid !== e.p.uid) (m.op = null), (m.previa = null);
+    if (m.caja && pest === 'caja' && !m.caja.estado.piezas.some((x) => x.pieza.uid === e.p.uid)) this.abrirCajaF11();
+    const d = e.d;
+    const nombre = nombrePieza(g, e.p.uid, this.h.def);
+    const moldeable = esMoldeable(e.p, d);
+    const base = this.estadoHojaBase(nombre, moldeable, cifrasHoja(this.cifrasPieza(e.p, d)));
+    base.pest = pest;
+    base.pestanas = pestanasModelarF11(e.p, d);
+    if (!moldeable) return { ...base, motivo: `La ${d?.nombre ?? 'pieza'} no se moldea: ${MOTIVO_NO_MOLDEABLE}` };
+    base.esMalla = !!e.p.malla;
+    const malla = this.mallaDe(e.p, d);
+    const sub = this.subelementoF11();
+    if (sub && sub.pieza === e.p.uid && malla) {
+      const [uno, varios] = NOMBRE_SUBELEMENTO[sub.clase];
+      base.elegido = sub.ids.length === 1 ? (sub.clase === 'cara' ? `${nombreDeCara(malla, sub.ids[0] as IdCara)} · ${nombre}` : `${uno} · ${nombre}`) : `${sub.ids.length} ${varios} · ${nombre}`;
+    }
+    base.operaciones = OPERACIONES_HOJA.map((id) => {
+      const motivo =
+        id === 'cuchilla' && !((sub?.clase === 'arista' || sub?.clase === 'vertice') && sub.ids.length >= 2)
+          ? 'Elige en la pieza 2 o más aristas (o vértices) por donde pasa el corte: Mayús + clic suma.'
+          : id === 'dibujarCara' && !(sub?.clase === 'vertice' && sub.ids.length >= 3 && sub.ids.length <= 4)
+            ? 'Elige en la pieza 3 o 4 vértices que rodean un hueco abierto.'
+            : null;
+      return motivo ? { id, disponible: false, motivo } : { id, disponible: true };
+    });
+    if (pest === 'malla' && m.op && malla) {
+      const v = this.previaF11();
+      const o = m.op;
+      const motivo = v?.motivo ?? null;
+      base.op = {
+        op: o.op,
+        objetivo: nombreObjetivo(o, malla, sub),
+        objetivos: objetivosDe(o.op, malla),
+        objetivoElegido: o.objetivo,
+        campos: camposDe(o, camposMalos(o, motivo)),
+        ...(o.op === 'hueco' ? { atravesar: o.atravesar } : {}),
+        despues: cifrasHoja(v?.despues),
+        motivo,
+        lectura: lecturaDeOp(o),
+      };
+      if (v?.antes) base.cifras = cifrasHoja(v.antes);
+    }
+    if (pest === 'caja') {
+      const c = m.caja;
+      if (c) {
+        const el = c.estado.elegido;
+        base.caja = {
+          n: c.estado.caja.puntosPorEje[0],
+          total: c.estado.caja.puntos.length,
+          elegido: el,
+          lectura: el === null ? '' : lecturaPuntoCaja(c.estado, el),
+          plegada: vistaPreviaCaja(c.estado).plegada,
+          masaAntesKg: c.cifras.antes.masaKg,
+          masaDespuesKg: c.cifras.despues.masaKg,
+          volumenAntesM3: c.cifras.antes.volumenM3,
+          volumenDespuesM3: c.cifras.despues.volumenM3,
+          movida: cajaMovida(c.estado),
+          ...(c.cifras.motivoSinDato && cajaMovida(c.estado) ? { motivo: c.cifras.motivoSinDato } : {}),
+          ...(c.ayuda ? { ayuda: c.ayuda } : {}),
+          ...(c.afinada ? { afinada: c.afinada } : {}),
+        };
+      }
+    }
+    if (pest === 'pincel') {
+      const p = m.pincel;
+      base.pincel = { tipo: p.tipo, radioMm: p.radioMm, fuerza: p.fuerza, espejo: this.h.espejo, lectura: m.lectura, ofreceAfinar: SUBDIVIDIR_PINCEL !== null, motivoAfinar: SUBDIVIDIR_PINCEL ? null : 'Afinar llega con Subdividir.' };
+    }
+    return base;
+  }
+
+  private estadoHojaBase(nombre: string, moldeable: boolean, cifras: CifrasHoja | null): EstadoHojaModelar {
+    const m = this.m11;
+    return {
+      pest: m.pest ?? 'malla',
+      pestanas: [],
+      nombre,
+      moldeable,
+      esMalla: false,
+      cifras,
+      aviso: m.aviso,
+      error: m.error,
+      lectura: m.lectura,
+      clase: this.claseSubelementoF11,
+      pasoM: m.pasoM,
+      elegido: null,
+      operaciones: [],
+      op: null,
+      combinar: null,
+      caja: null,
+      pincel: null,
+    };
+  }
+
+  /** Las cifras de la pieza (su malla, o la que tendría al pasar a malla). */
+  private cifrasPieza(p: PiezaColocada, d: DefinicionPieza | undefined): CifrasMalla | null {
+    if (!d || !esMoldeable(p, d)) return null;
+    return vistaPreviaMoldear(p, d, (mm) => ({ ok: true, malla: mm })).antes;
+  }
+
+  /** Dibuja en la escena lo de F11: la vista previa de la operación o de Combinar, o la caja y su deformación. */
+  dibujarF11(): void {
+    const m = this.m11;
+    if (!m.dibujo && !m.op && !m.combinar && !m.caja) return;
+    const pest = this.pestanaF11;
+    if (pest === 'caja' && m.caja) {
+      const c = m.caja;
+      const vp = vistaPreviaCaja(c.estado, c.previa);
+      c.previa = vp;
+      this.dibujoF11.mostrarCaja(c.estado.caja, c.estado.elegido, vp.plegada);
+      const previas = cajaMovida(c.estado)
+        ? vp.piezas.flatMap((x, i) => {
+            const pz = c.estado.piezas[i]!;
+            const malla = pz.enCaja.malla;
+            return malla && x.verticesMm ? [{ pieza: { uid: x.uid, posicion: x.posicion, rotacion: pz.pieza.rotacion, ...(pz.pieza.espejada ? { espejada: true as const } : {}) }, malla, verticesMm: x.verticesMm }] : [];
+          })
+        : [];
+      this.dibujoF11.mostrarPrevia(previas.length ? previas : null, !vp.plegada);
+      return;
+    }
+    this.dibujoF11.mostrarCaja(null);
+    if (m.trazo) return;
+    const v = m.op || m.combinar ? this.previaF11() : null;
+    this.dibujoF11.mostrarPrevia(v && !v.motivo ? v.piezas.map((p) => ({ pieza: p, malla: p.malla! })) : null);
+  }
+
+  /** Pone al día la hoja de F11 y lo que se dibuja; la llama `sincronizarPanel`. true si la hoja de F11 está abierta (tapa a Forma y a Puntos). */
+  sincronizar(): boolean {
+    const m = this.m11;
+    const e = this.estadoHojaF11();
+    if (e || m.hoja) this.hojaF11.actualizar(e);
+    this.dibujarF11();
+    if (!e && m.cursor) m.cursor.mostrar(null);
+    return e !== null;
+  }
+
+}

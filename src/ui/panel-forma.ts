@@ -13,7 +13,7 @@ import type { EjeGiro } from '../editor/giro';
 import { escapar, formatear, htmlCifra } from './cifras';
 import './forma.css';
 import { PASOS_LIBRE_M } from '../editor/libre';
-import type { PestanaConectar, PestanaModelar } from '../contratos/seleccion';
+import type { PestanaConectar, PestanaModelar, PestanaModelarF11 } from '../contratos/seleccion';
 import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja, instalarHoja, masAbierto, type HerramientaHoja } from './barra-contextual';
 
 export interface EstadoPanel {
@@ -37,8 +37,8 @@ export interface EstadoPanel {
     /** F9: el material que se elige en Modelar · Forma (antes en Ajustar). Sin el dato, no sale (`tieneMaterial` del contrato). */
     material?: { actual: string; opciones: { id: string; nombre: string }[] } | null;
   };
-  /** F9: las pestañas de Modelar que aplican a la pieza (`pestanasModelar`); sin el dato, solo Forma. */
-  pestanasModelar?: PestanaModelar[];
+  /** F9: las pestañas de Modelar que aplican a la pieza (`pestanasModelar`); sin el dato, solo Forma. F11: las de BL-P9 (`pestanasModelarF11`). */
+  pestanasModelar?: (PestanaModelar | PestanaModelarF11)[];
   /** F9: las pestañas de Conectar que aplican a lo elegido (`pestanasConectar`), para la hoja de Soldar; sin el dato, Unir y Soldar. */
   pestanasConectar?: PestanaConectar[];
   soldar: null | { elegidas: number; piezas: number; puede: boolean; motivo?: string; yaSoldada: boolean; masaKg: number };
@@ -138,7 +138,7 @@ export function htmlForma(e: EstadoPanel, abierto = masAbierto(herramientaDe(e) 
   if (h === 'pieza') return htmlColocar(e);
   if (h === 'soldar') return htmlSoldar(e);
   const f = e.forma;
-  const pestanas = e.pestanasModelar && e.pestanasModelar.length > 0 ? e.pestanasModelar : (['forma'] as PestanaModelar[]);
+  const pestanas: (PestanaModelar | PestanaModelarF11)[] = e.pestanasModelar && e.pestanasModelar.length > 0 ? e.pestanasModelar : ['forma'];
   const cabeza = htmlCabezaHoja({ herramienta: 'modelar', detalle: f?.nombre ?? '', pestanas, activa: 'forma' });
   if (!f) return `${cabeza}<p class="bl-forma__ayuda" data-campo="ayuda">Elige una pieza para darle forma.</p>`;
   const masa: Cifra = { nombre: 'Masa de la pieza', valor: f.masaKg, unidad: 'kg', estimada: true, queLaMueve: 'Sube con la escala y la densidad; baja al ahusar.', decimales: 1 };

@@ -48,7 +48,7 @@ export function registrarBarra(ctx: Contexto): void {
     entrada.fijarHaySeleccion((hay || taller.hayCandidataEnSuperficie) && !ctx.prueba && !ctx.modoViaAbierto());
     ctx.alPintarSeleccion();
     camaraUI.fijarHaySeleccion(hay);
-    ui.mostrarSeleccion(hay ? { seleccion: s, acciones: taller.sel.acciones(), nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM, todo: taller.sel.esTodo } : null);
+    ui.mostrarSeleccion(hay ? { seleccion: s, /* F11 (BL-T11-HOJAS): con un subelemento, las acciones de su clase */ acciones: (taller.sel.subelemento ? taller.sel.accionesMoldear() : taller.sel.acciones()) as ReturnType<typeof taller.sel.acciones>, nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM, todo: taller.sel.esTodo } : null);
     firmaAncla = '';
   }
   ctx.pintarSeleccion = pintarSeleccion;

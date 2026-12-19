@@ -80,7 +80,11 @@ export abstract class TallerAjustar extends TallerModelarConectar {
       };
     }
     // F9 (cierre de la tanda 3): la hoja muestra solo las pestañas que aplican a lo elegido, y Material pasa de Ajustar a Modelar · Forma.
-    estado.pestanasModelar = this.sel.pestanas('modelar') as PestanaModelar[];
+    // F11 (BL-T11-HOJAS): con una pieza moldeable, las 4 pestañas de BL-P9 (Forma · Malla · Pincel · Caja); Malla, Pincel y Caja tapan Forma y Puntos.
+    const pestanasModelar = this.pestanasHojaModelar();
+    const hojaF11 = this.sincronizarModelarF11();
+    if (hojaF11) estado.herramienta = null;
+    estado.pestanasModelar = pestanasModelar;
     estado.pestanasConectar = this.sel.pestanas('conectar') as PestanaConectar[];
     if (estado.forma) {
       const e = this.piezaElegida();
@@ -91,7 +95,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     }
     this.panel.actualizar(estado);
     this.panelUnir.fijarPestanas(this.sel.pestanas('conectar') as PestanaConectar[]);
-    this.panelEsc.actualizar(h === 'esculpir' ? { ...this.estadoEsculpir(), pestanasModelar: this.sel.pestanas('modelar') as PestanaModelar[] } : null);
+    this.panelEsc.actualizar(h === 'esculpir' && !hojaF11 ? { ...this.estadoEsculpir(), pestanasModelar } : null);
     this.panelUnir.actualizar(h === 'unir' ? this.estadoUnir() : null, mecanismosEnVivo(), h === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
     this.panelBoceto.actualizar(h === 'boceto' ? this.estadoBoceto() : null);
     this.panelMotor.actualizar(this.estadoAjustar());
