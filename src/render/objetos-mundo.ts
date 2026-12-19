@@ -31,7 +31,7 @@ import {
 } from 'three';
 import type { Vec3 } from '../contratos/comunes';
 import type { ElementoMundo } from '../contratos/mundo';
-import type { AvisoObjeto, PoseObjeto } from '../fisica/objetos';
+import type { AvisoObjeto, EventoObjeto, PoseObjeto } from '../fisica/objetos';
 import { fichaDe, letraPunto, medidasRecorrido, nombreElemento } from '../escenarios/editor-escenario';
 
 /** Los tokens que usa el dibujo (`ObjetosMundo.md` § Tokens), con su valor de `tokens.css` por si no hay documento (Node). */
@@ -109,7 +109,7 @@ export interface AvisoBanda {
 
 /**
  * El aviso de banda de un `AvisoObjeto` de la física (A5 cayó fuera, A7 aparecía dentro; «no aparece» y «mal armado» también).
- * La cifra de la subida se lee del texto del aviso (`subió 0,4 m`): `AvisoObjeto` no la trae aparte (pedido en la entrega). Pura.
+ * La cifra de la subida se lee del texto del aviso (`subió 0,4 m`); con los eventos de BL-T12-AVISOS, mejor `avisoDeEvento`. Pura.
  */
 export function avisoDeObjeto(a: AvisoObjeto, elementos: readonly ElementoMundo[]): AvisoBanda {
   const quien = nombreConNumero(a.id, elementos);
@@ -155,6 +155,12 @@ export function avisoDeObjeto(a: AvisoObjeto, elementos: readonly ElementoMundo[
         queHacer: 'Ábrela en el modo Escenario y ajústala, o quítala.',
       };
   }
+}
+
+/** El aviso de banda de un `EventoObjeto` de la física (BL-T12-AVISOS: título, cifra y «Qué hacer» ya escritos). Pura. */
+export function avisoDeEvento(ev: EventoObjeto): AvisoBanda {
+  const id = 'id' in ev ? ev.id : undefined;
+  return { tipo: ev.tipo, clave: `${ev.tipo}:${id ?? ''}`, titulo: ev.titulo, cifra: ev.cifra, queHacer: ev.queHacer, ...(id ? { id } : {}) };
 }
 
 /** Sueltos desde los que la fluidez baja se achaca a ellos (umbral propuesto; el tope lo mide BL-F12-VIVO, `TODO(spec)`). */

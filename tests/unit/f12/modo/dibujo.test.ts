@@ -2,8 +2,9 @@
 import { Group } from 'three';
 import { describe, expect, it } from 'vitest';
 import { elementoDeFicha } from '../../../../src/escenarios/editor-escenario';
-import { avisoDeObjeto, avisoFpsSueltos, DibujoObjetosMundo, formaDibujo, nombreConNumero, textoPlacaObjeto, TOKENS_OBJETOS } from '../../../../src/render/objetos-mundo';
+import { avisoDeEvento, avisoDeObjeto, avisoFpsSueltos, DibujoObjetosMundo, formaDibujo, nombreConNumero, textoPlacaObjeto, TOKENS_OBJETOS } from '../../../../src/render/objetos-mundo';
 import { readFileSync } from 'node:fs';
+import { eventoApareciaDentro, eventoFpsSueltos } from '../../../../src/fisica/objetos';
 
 const caja = elementoDeFicha('caja', 'c1', [0, 0, 0]);
 const caja2 = elementoDeFicha('caja', 'c2', [2, 0, 0]);
@@ -38,7 +39,7 @@ describe('el dibujo', () => {
     expect(nombres.filter((n) => n === 'bl-sombra')).toHaveLength(3);
     d.dibujar([caja, emp, cinta]);
     expect(d.cuantos).toBe(3);
-    d.ponerPoses([{ id: 'm1', tipo: 'cinematico', posicion: [0, 0.5, 6], cuaternion: { x: 0, y: 0, z: 0, w: 1 } }]);
+    d.ponerPoses([{ id: 'm1', tipo: 'cinematico', posicion: [0, 0.5, 6], cuaternion: { x: 0, y: 0, z: 0, w: 1 }, velocidadMs: [0, 0, 0.5], rapidezMs: 0.5 }]);
     const g = d.raiz.children.find((x) => x.userData.idElemento === 'm1')!;
     expect(g.position.z).toBe(6);
     expect(d.raiz.children.find((x) => x.userData.idElemento === 'c1')!.visible).toBe(false);
@@ -70,6 +71,11 @@ describe('textos', () => {
     expect(a7).toMatchObject({ tipo: 'aparecia-dentro', cifra: 'Se subió 0,4 m hasta quedar libre.' });
     expect(avisoDeObjeto({ id: 'c1', motivo: 'no-aparece', texto: '' }, todos).tipo).toBe('aparecia-dentro');
     expect(avisoDeObjeto({ id: 'x', motivo: 'mal-armado', texto: 'x: no aparece (masa no positiva)' }, todos).cifra).toContain('masa no positiva');
+  });
+  it('los eventos de la física (BL-T12-AVISOS) pasan a la banda tal cual', () => {
+    const a = avisoDeEvento(eventoApareciaDentro('c1', 'caja', 1, 0.4));
+    expect(a).toMatchObject({ tipo: 'aparecia-dentro', id: 'c1', cifra: 'Se subió 0,4 m hasta quedar libre.' });
+    expect(avisoDeEvento(eventoFpsSueltos(42, 40)).clave).toBe('fps-sueltos:');
   });
   it('fluidez baja (A4) solo bajo la meta y con sueltos de sobra', () => {
     expect(avisoFpsSueltos(42, 40)!.titulo).toBe('Fluidez baja: 42 FPS con 40 objetos sueltos.');
