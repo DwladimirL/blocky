@@ -55,7 +55,7 @@ async function arrancar(): Promise<void> {
 
   // — desafios — y — primeros-pasos —: huecos reservados para sus bloques.
   registrarDesafios();
-  registrarPrimerosPasos();
+  registrarPrimerosPasos(ctx);
 
   // — estilo-visual —: los tokens están en src/estilo/tokens.css (provisionales, TODO(spec)).
 

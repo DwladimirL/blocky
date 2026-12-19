@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, TECLAS_ATAJOS, type ModoAyuda } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
 import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_F11, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
@@ -126,6 +126,41 @@ for (const t of TECLAS_F10.sinGrilla) TALLER[t] = { boton: 'sinGrilla' };
  */
 const TALLER_CTRL: Record<string, BotonEntrada> = { KeyC: 'copiar', KeyV: 'pegar', KeyD: 'duplicar', KeyA: 'elegirTodo' };
 
+/**
+ * BL-MJ-5 (`TECLAS_ATAJOS`): P prueba, L abre Lógica, O / U / T abren Modelar, Conectar y Ajustar sobre lo elegido (teclas sin uso en el taller) y Ctrl + O abre Planos.
+ * Solo en el taller, fuera del modo «Vía». La hoja «?» vale en todos los modos (Mayús + / o el carácter «?» en cualquier distribución).
+ */
+for (const [boton, teclas] of Object.entries(TECLAS_ATAJOS) as [BotonEntrada, readonly string[]][]) {
+  for (const t of teclas) if (!t.includes('+')) TALLER[t] = { boton };
+}
+const TALLER_CTRL_ATAJOS: Record<string, BotonEntrada> = {};
+for (const [boton, teclas] of Object.entries(TECLAS_ATAJOS) as [BotonEntrada, readonly string[]][]) {
+  for (const t of teclas) if (t.startsWith('Ctrl+')) TALLER_CTRL_ATAJOS[t.slice(5)] = boton;
+}
+/** Las teclas de BL-MJ-5 que valen en todos los modos (la hoja «?» y el silencio), con Mayús: ganan a la tecla sola de cada tabla. */
+const TECLAS_GLOBALES = new Map<string, BotonEntrada>();
+for (const b of ['ayudaTeclas', 'silencio'] as const) for (const t of TECLAS_ATAJOS[b]) TECLAS_GLOBALES.set(t, b);
+
+/**
+ * BL-MJ-5 (pedido de BL-MJ-3): evento del documento con que el atajo de silencio pide alternar el sonido (el audio lo oye sin depender de la entrada).
+ * Es cancelable: quien lo atiende llama a `preventDefault()`, y así se sabe que alguien lo hizo.
+ */
+export const EVENTO_ALTERNAR_SILENCIO = 'bl:alternar-silencio';
+
+/**
+ * BL-MJ-5: las tablas de teclas de siempre, de solo lectura, para armar la hoja «?» (`src/entrada/atajos.ts`) desde lo que de verdad hace cada tecla.
+ * `taller`, `manejo` y `via`: código → acción; `tallerCtrl`: código con Ctrl → botón (copiar, pegar, duplicar, elegir todo y Planos).
+ */
+export function tablasDeTeclas(): {
+  taller: Readonly<Record<string, Mapeo>>;
+  manejo: Readonly<Record<string, Mapeo>>;
+  via: Readonly<Record<string, Mapeo>>;
+  tallerCtrl: Readonly<Record<string, BotonEntrada>>;
+} {
+  return { taller: TALLER, manejo: MANEJO, via: VIA, tallerCtrl: { ...TALLER_CTRL, ...TALLER_CTRL_ATAJOS } };
+}
+export type { Mapeo };
+
 export interface Modificadores {
   ctrl: boolean;
   shift: boolean;
@@ -178,6 +213,8 @@ export class EstadoEntrada {
   private seleccion = false;
   /** F11: Modelar está abierta sobre una pieza con malla (lo avisa quien tiene la selección): V/A/C eligen la clase de subelemento. */
   private modelarMalla = false;
+  /** BL-MJ-5: quienes oyen un botón (Probar, Lógica, Planos, herramientas, la hoja «?»). Se avisan después del cuadro, fuera de `leer()`. */
+  private oyentes = new Map<BotonEntrada, Set<(fuente: FuenteEntrada) => void>>();
   /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
   alPulsarBoton: ((b: BotonEntrada, fuente: FuenteEntrada) => void) | null = (b, fuente) => {
     if (b === 'camaraSiguiente' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_SIGUIENTE, { detail: { fuente } }));
@@ -233,6 +270,12 @@ export class EstadoEntrada {
       this.teclas.delete(codigo);
       return true;
     }
+    // BL-MJ-5: Mayús + / (el «?» de la distribución de EE. UU.) abre la hoja de atajos y Mayús + M silencia, en todos los modos.
+    const global = mod.ctrl || mod.alt ? undefined : TECLAS_GLOBALES.get(claveDeTecla(codigo, { ctrl: false, shift: mod.shift }));
+    if (global) {
+      if (bajando && !repetida) this.pulsarUnaVez(global, 'teclado');
+      return true;
+    }
     if (bajando) {
       const f9 = this.botonTallerF9(codigo, mod);
       if (f9) {
@@ -254,6 +297,12 @@ export class EstadoEntrada {
       }
       if (codigo === 'KeyY') {
         this.botonesUnaVez.add('rehacer');
+        this.fuente = 'teclado';
+        return true;
+      }
+      // BL-MJ-5 (`TECLAS_ATAJOS.abrirPlanos`): Ctrl + O abre Planos (en el taller, no en la Vía) en vez del «Abrir archivo» del navegador.
+      if (!mod.shift && !this.modoVia && TALLER_CTRL_ATAJOS[codigo]) {
+        this.botonesUnaVez.add(TALLER_CTRL_ATAJOS[codigo]!);
         this.fuente = 'teclado';
         return true;
       }
@@ -339,9 +388,44 @@ export class EstadoEntrada {
     return this.modoVia;
   }
 
+  /** BL-MJ-5: el modo que muestra la hoja «?»: la prueba, «Mundo · Objetos» (dentro de la Vía), el modo «Vía» o el taller. */
+  get modoAyuda(): ModoAyuda {
+    if (this.perfil.modo === 'manejo') return 'prueba';
+    if (this.modoVia) return this.objetosMundo ? 'mundo' : 'via';
+    return 'taller';
+  }
+
+  /**
+   * BL-MJ-5: oye un botón abstracto. Quien oye se entera cuando el botón bajó en el cuadro que se leyó (teclado, toque o `pulsarUnaVez`), después de `leer()`
+   * (en una microtarea), así un cambio de modo no pasa a medio cuadro. Devuelve la función que deja de oír.
+   */
+  oirBoton(b: BotonEntrada, oyente: (fuente: FuenteEntrada) => void): () => void {
+    let set = this.oyentes.get(b);
+    if (!set) this.oyentes.set(b, (set = new Set()));
+    set.add(oyente);
+    return () => void set.delete(oyente);
+  }
+
+  /** BL-MJ-5: el carácter «?» (en cualquier distribución de teclado) abre o cierra la hoja de atajos. */
+  pulsarAyuda(): void {
+    this.pulsarUnaVez('ayudaTeclas', 'teclado');
+  }
+
   cambiarPerfil(perfil: PerfilEntrada): void {
     this.perfil = perfil;
     this.soltarTodo();
+  }
+
+  private avisarOyentes(pulsados: Record<BotonEntrada, boolean>): void {
+    if (this.oyentes.size === 0) return;
+    const fuente = this.fuente;
+    for (const [b, set] of this.oyentes) {
+      if (!pulsados[b] || set.size === 0) continue;
+      const lista = [...set];
+      queueMicrotask(() => {
+        for (const o of lista) o(fuente);
+      });
+    }
   }
 
   leer(cuadro: number): AccionesEntrada {
@@ -361,6 +445,7 @@ export class EstadoEntrada {
     this.botonesUnaVez.clear();
     this.previos = { ...botones };
     if (this.alPulsarBoton && pulsados.camaraSiguiente) this.alPulsarBoton('camaraSiguiente', this.fuente);
+    this.avisarOyentes(pulsados);
     return { cuadro, ejes, botones, pulsados, perfil: { ...this.perfil }, fuente: this.fuente };
   }
 }
@@ -372,6 +457,12 @@ export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => v
   const focoLibre = (t: EventTarget | null) => !(t instanceof HTMLElement) || t === document.body || t === document.documentElement || t.tagName === 'CANVAS';
   const abajo = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;
+    // BL-MJ-5: «?» abre la hoja de atajos por el carácter, en cualquier distribución (en la española es Mayús + ', no Mayús + /).
+    if (e.key === '?' && !(e.ctrlKey || e.metaKey || e.altKey)) {
+      e.preventDefault();
+      if (!e.repeat) estado.pulsarAyuda();
+      return;
+    }
     if (e.code === 'Tab' && !focoLibre(e.target)) return;
     // Esc que ya usó un diálogo (lo cerró con preventDefault) no sube otro nivel.
     if (e.code === 'Escape' && e.defaultPrevented) return;

@@ -144,4 +144,9 @@ export function registrarPrueba(ctx: Contexto): void {
   }
   ctx.entrarPrueba = entrarPrueba;
   ctx.volverAlTaller = volverAlTaller;
+  // BL-MJ-5 (H5): P prueba desde el taller, como «Probar ▶» (la tecla solo está en la tabla del taller; en la prueba, P sigue pausando el banco).
+  // Esc ya volvía: `subirNivel` en la prueba llama a `volverAlTaller` (bucle-juego.ts).
+  entrada.oirBoton('probar', () => {
+    if (!ctx.prueba) entrarPrueba();
+  });
 }
