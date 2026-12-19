@@ -2,7 +2,7 @@
 // en orden, a la función `registrar…` de cada nodo; cada una llena su parte. Lo que cambia mientras se juega (la prueba, el HUD de vuelo, el
 // diagnóstico…) se lee siempre como `ctx.x` en el momento, nunca copiado, para que todos vean lo mismo.
 import type { Bucle } from '../bucle';
-import { cargarCatalogo, type Catalogo } from '../catalogo';
+import { cargarCatalogo, CATALOGO_BASE, CATALOGO_CON_CINTA, type Catalogo } from '../catalogo';
 import { banderaEncendida, BANDERA_F12 } from '../contratos/banderas';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { EscenarioMundo } from '../contratos/mundo';
@@ -12,6 +12,7 @@ import type { DiagnosticoCalculado } from '../diagnostico/diagnostico';
 import type { Taller } from '../editor/taller';
 import type { EditorTecnico } from '../editor/modo-tecnico';
 import type { ModoVia } from '../editor/modo-via';
+import type { ModoEscenario } from '../editor/modo-escenario';
 import { conectarTeclado, EstadoEntrada, type GestoGizmo } from '../entrada/entrada';
 import { crearControlesTactiles, type ControlesTactiles } from '../entrada/controles-tactiles';
 import { iniciarRapier } from '../fisica/simulacion';
@@ -30,7 +31,8 @@ import type { SeleccionEnPantalla } from '../ui/caja-seleccion';
 import type { PanelTecnico } from '../ui/modo-tecnico';
 import type { PanelBanco } from '../ui/panel-banco';
 import type { CapasUI } from '../ui/capas';
-import type { ModoViaUI } from '../ui/modo-via';
+import type { ModoViaUI, PestanaMundo } from '../ui/modo-via';
+import type { BandaAvisos12 } from '../ui/modo-escenario';
 import type { PantallaConvoy } from '../ui/convoy';
 import { ModeloVehiculo } from '../vehiculo/modelo';
 
@@ -53,7 +55,10 @@ export interface Contexto {
   esTactil: () => boolean;
   medidor: MedidorFps;
   almacen: AlmacenPlanos | null;
-  /** F12 (D-108): la bandera `?f12`, leída una sola vez aquí. Aún no la usa nadie: la engancha el cierre de F12. */
+  /**
+   * F12 (D-108): la bandera `?f12`, leída una sola vez aquí. Con ella: el catálogo trae la Cinta (paleta), la física hace contacto por material, cintas y objetos
+   * sueltos (`SimulacionVehiculo`, opción `f12`), «Vía» pasa a «Mundo» con las pestañas Vía · Objetos y la prueba suma el escenario armado. Sin ella, todo como F11.
+   */
   f12: boolean;
 
   // — manejo-vehiculo (`prueba.ts`) —
@@ -112,6 +117,14 @@ export interface Contexto {
   entrarVia: () => void;
   salirVia: () => void;
   pantallaConvoy: PantallaConvoy;
+  /** F12 (`via.ts`): la pestaña de «Mundo» que se abre (Vía u Objetos); con el mundo abierto, cambia a ella. Sin `f12`, solo hay Vía. */
+  elegirPestanaMundo: (p: PestanaMundo) => void;
+
+  // — escenario-armado (`escenario.ts`, F12) —
+  /** El modo «Escenario» (pestaña Objetos de «Mundo»): null sin `?f12`. La prueba suma `elementosParaPrueba()` a su geometría (D-11). */
+  modoEscenario: ModoEscenario | null;
+  /** La banda de avisos de F12 en la prueba (`AvisosInteraccion.md`): null sin `?f12`. */
+  bandaAvisos: BandaAvisos12 | null;
   /** «Vagones» del modo «Vía»: abre o cierra la hoja «Poner en la vía». */
   alternarHojaConvoy: () => Promise<void>;
   refrescarStatsTren: () => void;
@@ -142,7 +155,9 @@ export async function crearContexto(): Promise<Contexto> {
   const lienzo = document.getElementById('bl-lienzo') as HTMLCanvasElement;
 
   // — catalogo-piezas —
-  const catalogo = cargarCatalogo();
+  // F12 (D-108, BL-T12-CIERRE): con `?f12` el catálogo trae la Cinta (y la paleta la muestra); sin la bandera, el de F11.
+  const f12 = banderaEncendida(location.search, BANDERA_F12);
+  const catalogo = cargarCatalogo(f12 ? CATALOGO_CON_CINTA : CATALOGO_BASE);
   const def = catalogo.obtener;
 
   // — modelo-vehiculo —
@@ -190,7 +205,9 @@ export async function crearContexto(): Promise<Contexto> {
     esTactil,
     medidor,
     almacen,
-    f12: banderaEncendida(location.search, BANDERA_F12),
+    f12,
+    modoEscenario: null,
+    bandaAvisos: null,
     prueba: null,
     vuelo: null,
     pruebaGrafo: null,

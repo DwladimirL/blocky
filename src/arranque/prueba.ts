@@ -35,6 +35,12 @@ export function registrarPrueba(ctx: Contexto): void {
       return;
     }
     let escenario = ctx.escenarioDePrueba();
+    // F12 (BL-T12-CIERRE, D-110): con `?f12`, el escenario armado abierto (sueltos, cintas, empujadores) se suma a la geometría de esta prueba como copia (D-11).
+    const modoEsc = ctx.f12 ? ctx.modoEscenario : null;
+    if (modoEsc) {
+      const armados = modoEsc.elementosParaPrueba();
+      if (armados.length > 0) escenario = { ...escenario, geometria: [...escenario.geometria, ...armados] };
+    }
     const ok = puedeManejarse(g, def, escenario);
     if (!ok.ok) {
       ui.aviso(ok.motivo, 'mal');
@@ -52,11 +58,20 @@ export function registrarPrueba(ctx: Contexto): void {
     const convoy = ctx.convoyDePrueba(escenario, g);
     if (pantallaConvoy.elegidasAhora.length > 0 && escenario.via && !convoy) ui.aviso('Los vagones elegidos no caben en esta vía: pruebas tu creación sola.', 'mal');
     if (convoy) escenario = { ...escenario, convoy };
-    const prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), {
+    // F12: `f12` llega a `SimulacionVehiculo` por las opciones de la prueba (`SesionPrueba` las pasa enteras a la física).
+    const opcionesPrueba = {
       mecanismosEnVivo: mecanismosEnVivo(),
       ...(escenario.via ? { via: escenario.via } : {}),
-      planos: (id) => ctx.planosConvoy.get(id)?.vehiculo.grafo ?? null,
-    });
+      planos: (id: string) => ctx.planosConvoy.get(id)?.vehiculo.grafo ?? null,
+      f12: ctx.f12,
+    };
+    const prueba = new SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), opcionesPrueba);
+    if (modoEsc) {
+      // Los objetos se dibujan desde su lugar de salida; el bucle los mueve con la física cada cuadro.
+      modoEsc.dibujo.mostrar(true);
+      modoEsc.dibujo.dibujar(modoEsc.editor.elementos, null);
+    }
+    ctx.bandaAvisos?.vaciar();
     ctx.prueba = prueba;
     if (convoy && prueba.convoy) {
       pantallaConvoy.empezarPrueba(convoy, prueba.convoy);
@@ -94,6 +109,13 @@ export function registrarPrueba(ctx: Contexto): void {
     if (!prueba) return;
     prueba.salir();
     pantallaConvoy.salirPrueba();
+    // F12: la banda se vacía y los objetos vuelven a dibujarse en su lugar de salida (la prueba los movía; el escenario no cambió, D-11).
+    ctx.bandaAvisos?.vaciar();
+    const modoEsc = ctx.modoEscenario;
+    if (modoEsc) {
+      modoEsc.dibujo.quitarTodo();
+      modoEsc.dibujo.dibujar(modoEsc.editor.elementos, null);
+    }
     ctx.dibujoEnganches?.quitar();
     ctx.dibujoEnganches = null;
     panelBanco.actualizar(null);

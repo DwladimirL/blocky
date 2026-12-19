@@ -241,3 +241,85 @@ export function crearCintaDeElemento(
   cintas.agregar(e.id, collider, e.cinta!.velocidadMs, mu);
   return { ok: true, collider };
 }
+
+/** Aviso A1 (`AvisosInteraccion.md`): lo llevado va bajo esta fracción de la velocidad de la lona… */
+export const FRACCION_NO_ARRASTRA = 0.5;
+/** …sostenido este tiempo, en s (umbral de BL-P10). */
+export const NO_ARRASTRA_SOSTENIDO_S = 1.5;
+
+/**
+ * «La cinta no arrastra: falta fricción» (A1, BL-T12-CIERRE): misma forma que `EventoObjeto` de `objetos.ts` (tipo, título, cifra y «Qué hacer»), para que la
+ * banda lea uno solo. `cinta` es el id de la cinta (elemento o pieza); `collider`, el handle del que resbala; `id`, el objeto suelto que resbala si se sabe.
+ */
+export interface EventoCinta {
+  tipo: 'cinta-no-arrastra';
+  titulo: string;
+  cifra: string;
+  queHacer: string;
+  cinta: string;
+  collider?: number;
+  id?: string;
+  velocidadMs: number;
+  lonaMs: number;
+}
+
+const coma = (x: number, dec = 1) => x.toFixed(dec).replace('.', ',');
+
+/** El evento A1 con sus cifras (velocidades absolutas en m/s). Pura. */
+export function eventoCintaNoArrastra(cinta: string, velocidadMs: number, lonaMs: number, collider?: number): EventoCinta {
+  return {
+    tipo: 'cinta-no-arrastra',
+    titulo: 'La cinta no arrastra: falta fricción.',
+    cifra: `Lo que lleva resbala: va a ${coma(Math.abs(velocidadMs))} m/s y la cinta a ${coma(Math.abs(lonaMs))} m/s.`,
+    queHacer: 'Cambia la caja o la lona a Acero (fricción 0,57), o baja la velocidad de la cinta.',
+    cinta,
+    ...(collider !== undefined ? { collider } : {}),
+    velocidadMs,
+    lonaMs,
+  };
+}
+
+/**
+ * Sigue lo que llevan las cintas paso a paso: si algo va bajo `FRACCION_NO_ARRASTRA` de la lona durante `NO_ARRASTRA_SOSTENIDO_S` seguidos, sale A1 una vez por
+ * cinta hasta `reiniciar`. Una cinta quieta (|v| ≈ 0) no avisa. Puro (no toca Rapier): lee `CintasFisica.lecturas()`.
+ */
+export class SeguidorNoArrastra {
+  private lento = new Map<string, number>();
+  private avisadas = new Set<string>();
+  private nuevos: EventoCinta[] = [];
+
+  seguir(lecturas: readonly LecturaCinta[], dtS: number): void {
+    const vistos = new Set<string>();
+    for (const l of lecturas) {
+      if (this.avisadas.has(l.id) || Math.abs(l.velocidadMs) <= DIFERENCIA_MINIMA_MS) continue;
+      for (const c of l.llevados) {
+        const clave = `${l.id}:${c.collider}`;
+        // La velocidad a lo largo de la lona, en el sentido en que corre (negativa = va al revés de la lona).
+        const avance = Math.sign(l.velocidadMs) * c.velocidadMs;
+        if (avance >= FRACCION_NO_ARRASTRA * Math.abs(l.velocidadMs)) continue;
+        vistos.add(clave);
+        const t = (this.lento.get(clave) ?? 0) + dtS;
+        this.lento.set(clave, t);
+        if (t >= NO_ARRASTRA_SOSTENIDO_S - 1e-9) {
+          this.avisadas.add(l.id);
+          this.nuevos.push(eventoCintaNoArrastra(l.id, c.velocidadMs, l.velocidadMs, c.collider));
+          break;
+        }
+      }
+    }
+    for (const k of [...this.lento.keys()]) if (!vistos.has(k)) this.lento.delete(k);
+  }
+
+  /** Los eventos nuevos desde la última llamada. */
+  tomarEventos(): EventoCinta[] {
+    const n = this.nuevos;
+    this.nuevos = [];
+    return n;
+  }
+
+  reiniciar(): void {
+    this.lento.clear();
+    this.avisadas.clear();
+    this.nuevos = [];
+  }
+}
