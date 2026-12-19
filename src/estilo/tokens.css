@@ -286,6 +286,12 @@
   --outline-ui: 1.5px;
   --z-hud: 10;
   --z-sheet: 20;
+  /* BL-VR-13: velo de los diálogos (Planos, plano con cotas): el mismo en claro y oscuro. */
+  --velo-dialogo: rgba(0, 0, 0, 0.35);
+  /* BL-VR-12/BL-VR-13: foto de las tarjetas de Mis planos (16:10) y ancho de la caja de Planos. */
+  --plano-foto-ancho: 192px;
+  --plano-foto-alto: 120px;
+  --planos-caja-ancho: 880px;
   --z-tooltip: 30;
   --z-toast: 40;
   --font-display: Rubik, "Arial Rounded MT Bold", system-ui, sans-serif;

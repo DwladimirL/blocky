@@ -140,6 +140,53 @@ export interface PiezaColocada {
    * Sin la bandera `?f12` (D-108), un plano con cinta carga igual y la cinta queda quieta.
    */
   cinta?: ConfiguracionCinta;
+  /**
+   * F13 (D-121, campo añadido, opcional): la abolladura que dejó un golpe en una prueba y que sigue en el taller hasta «Reparar» (`DanoPieza`). Solo cambia el dibujo:
+   * la forma, la masa y el choque son los de siempre. La escribe `ModeloVehiculo` como una operación que se deshace. Mal armada, se descarta al leer el plano
+   * (`descartarDanoMalArmado`, `danosDescartados`) y la pieza se abre intacta.
+   */
+  dano?: DanoPieza;
+}
+
+/** F13 (D-121): cuánto está abollada una pieza (más de 0, hasta 1) y dónde, en m en el marco local de la pieza. La misma forma que `AbolladuraPieza` de `dano.ts`, sin el uid. */
+export interface DanoPieza {
+  abolladura: number;
+  punto: Vec3;
+}
+
+/** ¿Está bien armado el `dano` de una pieza? Abolladura de más de 0 a 1 y punto numérico. Pura. */
+export function danoPiezaBienFormado(x: unknown): x is DanoPieza {
+  if (!x || typeof x !== 'object') return false;
+  const d = x as Partial<DanoPieza>;
+  return typeof d.abolladura === 'number' && Number.isFinite(d.abolladura) && d.abolladura > 0 && d.abolladura <= 1 && esVec3(d.punto);
+}
+
+/**
+ * Quita el daño mal armado de un vehículo ya leído (F13, D-121): el `dano` de una pieza que no pasa `danoPiezaBienFormado` y el `rota` de una unión que no es `true`.
+ * Lista en `danosDescartados` los uids de esas piezas y uniones; el resto del resultado no cambia. Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
+ */
+export function descartarDanoMalArmado(r: ResultadoLectura): ResultadoLectura {
+  if (!r.ok) return r;
+  const danosDescartados: Uid[] = [];
+  const piezas = r.grafo.piezas.map((p) => {
+    if (p.dano === undefined || danoPiezaBienFormado(p.dano)) return p;
+    danosDescartados.push(p.uid);
+    const { dano: _quitado, ...resto } = p;
+    return resto;
+  });
+  const uniones = r.grafo.uniones.map((u) => {
+    if (u.rota === undefined || (u.rota as unknown) === true) return u;
+    danosDescartados.push(u.uid);
+    const { rota: _quitada, ...resto } = u;
+    return resto;
+  });
+  if (!danosDescartados.length) return r;
+  return { ...r, grafo: { ...r.grafo, piezas, uniones }, danosDescartados };
+}
+
+/** F13 (D-121): las uniones del grafo que siguen unidas (sin `rota`). La física de la prueba siguiente usa solo estas; las rotas se dibujan en rojo en el taller. Pura. */
+export function unionesSinRomper<U extends Pick<Union, 'rota'>>(uniones: readonly U[]): U[] {
+  return uniones.filter((u) => u.rota !== true);
 }
 
 /** F12 (D-106): la velocidad de la superficie de una cinta colocada, en m/s, a lo largo del +Z local de la pieza; negativa corre al revés. */
@@ -210,6 +257,11 @@ export interface Union {
   eje?: Vec3;
   /** Solo `corredera`: [mínimo, máximo] de lo que se desliza la pieza `b` respecto de la `a`, en m, desde como se armó (0). mínimo ≤ 0 ≤ máximo. */
   recorrido?: [number, number];
+  /**
+   * F13 (D-121, campo añadido, opcional): la unión se cortó por un golpe en una prueba (D-111). Sigue en el grafo, en rojo en el taller, y no une en la prueba siguiente
+   * (`unionesSinRomper`) hasta «Reparar», que la quita. Solo vale `true`; ausente, une como siempre.
+   */
+  rota?: true;
 }
 
 /** Tope del recorrido de una corredera que acepta un archivo, en m. */
@@ -353,6 +405,8 @@ export type ResultadoLectura =
       mallasDescartadas?: Uid[];
       /** F12 (D-106): piezas cuya `cinta` venía mal armada (`cintaBienFormada`) o que no son una cinta: se abren con la velocidad de su definición. */
       cintasDescartadas?: Uid[];
+      /** F13 (D-121): piezas con `dano` mal armado y uniones con `rota` que no es `true` (`descartarDanoMalArmado`): se abren intactas. */
+      danosDescartados?: Uid[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**

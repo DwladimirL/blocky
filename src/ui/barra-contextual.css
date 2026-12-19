@@ -92,7 +92,10 @@ body[data-clase="CV"] .bl-ctx { justify-content: space-around; height: var(--d-p
 body[data-clase="CV"] .bl-ctx__accion { flex: 1; min-width: 0; padding: 0 2px; }
 body[data-clase="CV"] .bl-ctx-nom { align-self: flex-start; }
 body[data-clase="CV"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility: hidden; }
-body[data-clase="CV"] .bl-con-forma .bl-ctx-caja { display: none; }
+/* BL-VR-14: con la hoja de abajo abierta la barra no cabe y se esconde, pero la placa con su ✕ queda encima de la hoja (el `bottom` lo pone
+   `abajoPlacaSobreHoja`): sin ella no había cómo soltar con el dedo. */
+body[data-clase="CV"] .bl-con-forma .bl-ctx { display: none; }
+body[data-clase="CV"] .bl-con-forma .bl-ctx-caja:not(.bl-ctx-caja--sobre-hoja) { display: none; }
 
 /* — CH (comprobación): en el sitio del riel, en columna. — */
 body[data-clase="CH"] .bl-ctx-caja { left: var(--sa-l); top: calc(var(--d-barra-alto) + var(--sa-t)); bottom: var(--sa-b); flex-direction: row; align-items: flex-start; }

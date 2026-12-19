@@ -6,6 +6,7 @@
 import './capas.css';
 import { Color, Matrix4, Vector3 } from 'three';
 import { META_FPS } from '../rendimiento/medidor';
+import { EVENTO_VISTA_CAMBIO, movimientoReducido, type DetalleVista } from './vista';
 import type { AccionesEntrada, BotonEntrada, FuenteEntrada } from '../contratos/entrada';
 import type { EstadoFisico, Telemetria } from '../contratos/fisica';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
@@ -153,7 +154,8 @@ export class CapasUI {
   private readonly etiquetas: HTMLElement;
   private readonly hojaDetalle: HTMLElement;
   private readonly fila: HTMLElement;
-  private readonly movimientoReducido: boolean;
+  /** BL-VR-13: «Menos movimiento» de la hoja Vista (`ui/vista.ts`), o el del sistema si no se eligió; se sigue con `bl:vista-cambio`. */
+  private movimientoReducido: boolean;
   private colorToken = new Map<string, Color>();
   private readonly matriz = new Matrix4();
 
@@ -163,7 +165,11 @@ export class CapasUI {
     private readonly op: OpcionesCapasUI,
   ) {
     this.dibujo = new DibujoCapas(escena);
-    this.movimientoReducido = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.movimientoReducido = movimientoReducido();
+    if (typeof document !== 'undefined')
+      document.addEventListener(EVENTO_VISTA_CAMBIO, (e) => {
+        this.movimientoReducido = (e as CustomEvent<DetalleVista>).detail?.movimientoReducido ?? movimientoReducido();
+      });
     this.boton = document.createElement('button');
     this.boton.type = 'button';
     this.boton.className = 'bl-boton bl-capas';
