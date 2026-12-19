@@ -19,6 +19,28 @@ export const SUBIDA_MAX_M = 5;
 /** Margen con que se encoge la forma al buscar si aparece dentro de otro, en m: apoyado sobre el suelo no cuenta como dentro. */
 const HOLGURA_M = 0.01;
 
+// — Umbrales de los avisos de F12 (BL-T12-AVISOS). BL-P10 los dejó como `TODO(spec)` (`AvisosInteraccion.md`); aquí quedan fijados con su porqué. —
+
+/**
+ * «Rebota de más» cuando un objeto sube, tras un golpe, más de esta fracción de la caída que lo llevó al golpe. 0,7 es lo que propuso BL-P10. La altura devuelta
+ * va con el cuadrado del rebote (Rapier, regla del mayor): salta desde un rebote de ≈ 0,84 (0,85 → 73 %, 0,9 → 82 %, 0,8 → 64 % no avisa; medido en
+ * `tests/unit/f12/avisos/rebote.test.ts`), así que lo que aconseja el aviso (0,4 o menos, 16 %) queda muy por debajo.
+ */
+export const FRACCION_REBOTE_DE_MAS = 0.7;
+/** Caída mínima para juzgar un rebote, en m: por debajo, los saltitos de un objeto que se asienta o que empuja el vehículo no cuentan. */
+export const CAIDA_MIN_REBOTE_M = 0.3;
+/** Velocidad vertical que separa subir de bajar, en m/s: el temblor de un objeto apoyado queda por debajo y no cuenta como golpe. */
+const VY_SENTIDO_MS = 0.05;
+/**
+ * «Fluidez baja con sueltos» cuando los FPS quedan bajo este valor. Es menor que `META_FPS` (60, `src/rendimiento/medidor.ts`) para que el temblor de la medida
+ * de 1 s (58–59 FPS) no lo dispare: ese caso ya lo dice el aviso de fluidez de siempre.
+ */
+export const FPS_BAJO_SUELTOS = 50;
+/** Cuántos sueltos en la prueba hacen falta para culparlos de los FPS bajos: con menos, cuestan poco (≈ 0,1 ms por paso con 40, BL-T12-OBJETOS) y la causa es otra. */
+export const SUELTOS_AVISO_FPS = 10;
+/** Cuánto tiempo seguido tienen que estar bajos los FPS antes del aviso, en s: un tirón al arrancar o al reiniciar no avisa. */
+export const FPS_BAJO_SOSTENIDO_S = 2;
+
 export type MotivoAvisoObjeto = 'subido' | 'no-aparece' | 'cayo-fuera' | 'mal-armado';
 
 /** Un aviso para la interfaz: qué le pasó a un objeto y cuánto (cifra con unidad cuando la hay). */
@@ -29,12 +51,94 @@ export interface AvisoObjeto {
   texto: string;
 }
 
-/** Dónde está un objeto ahora, para dibujarlo (posición en m y giro como cuaternión). */
+/** Dónde está un objeto ahora, para dibujarlo (posición en m y giro como cuaternión) y para su placa (velocidad, O2/O3 de `ObjetosMundo.md`). */
 export interface PoseObjeto {
   id: string;
   tipo: 'suelto' | 'cinematico';
   posicion: Vec3;
   cuaternion: { x: number; y: number; z: number; w: number };
+  /** Velocidad ahora, en m/s (marco del mundo): la de Rapier en los sueltos, la de su recorrido en los cinemáticos. Para la flecha de la placa. */
+  velocidadMs: Vec3;
+  /** Rapidez ahora, en m/s (el largo de `velocidadMs`). Para la cifra de la placa. */
+  rapidezMs: number;
+}
+
+/** Cómo se llama la forma de un objeto en los avisos: caja, pelota (esfera) o cilindro. */
+export type NombreObjeto = 'caja' | 'pelota' | 'cilindro';
+
+interface BaseEvento {
+  /** Título del aviso, en negrita en la banda (`AvisosInteraccion.md`). */
+  titulo: string;
+  /** La cifra que lo explica, con su unidad. */
+  cifra: string;
+  /** El texto de «Qué hacer:». */
+  queHacer: string;
+}
+
+/** Lo que le pasa a un objeto suelto durante la prueba, con su motivo y su cifra, para la banda de avisos de F12. Cada uno sale una vez por objeto y por prueba. */
+export type EventoObjeto =
+  | (BaseEvento & { tipo: 'cayo-fuera'; id: string; nombre: NombreObjeto; numero: number })
+  | (BaseEvento & { tipo: 'aparecia-dentro'; id: string; nombre: NombreObjeto; numero: number; subidoM: number })
+  | (BaseEvento & {
+      tipo: 'rebota-de-mas';
+      id: string;
+      nombre: NombreObjeto;
+      numero: number;
+      /** El rebote del objeto (0–1); con la regla del mayor, el que manda al chocar. */
+      rebote: number;
+      alturaCaidaM: number;
+      alturaReboteM: number;
+      /** alturaReboteM / alturaCaidaM. */
+      fraccion: number;
+    })
+  | (BaseEvento & { tipo: 'fps-sueltos'; fps: number; sueltos: number });
+
+export type TipoEventoObjeto = EventoObjeto['tipo'];
+
+/** Un número con coma decimal y `dec` decimales. */
+const coma = (x: number, dec = 1) => x.toFixed(dec).replace('.', ',');
+const NOMBRE_FORMA: Record<string, NombreObjeto> = { caja: 'caja', esfera: 'pelota', cilindro: 'cilindro' };
+const LA: Record<NombreObjeto, string> = { caja: 'La caja', pelota: 'La pelota', cilindro: 'El cilindro' };
+const UNA: Record<NombreObjeto, string> = { caja: 'Una caja', pelota: 'Una pelota', cilindro: 'Un cilindro' };
+
+/** El evento «cayó fuera» de un objeto (A5). Pura. */
+export function eventoCayoFuera(id: string, nombre: NombreObjeto, numero: number): EventoObjeto {
+  return {
+    tipo: 'cayo-fuera', id, nombre, numero,
+    titulo: `${UNA[nombre]} cayó fuera del mundo.`,
+    cifra: 'Se quitó de esta prueba y vuelve al reiniciar.',
+    queHacer: 'Reinicia la prueba, o aléjala del borde en el modo Escenario.',
+  };
+}
+
+/** El evento «aparecía dentro» de un objeto que subió `subidoM` m hasta quedar libre (A7). Pura. */
+export function eventoApareciaDentro(id: string, nombre: NombreObjeto, numero: number, subidoM: number): EventoObjeto {
+  return {
+    tipo: 'aparecia-dentro', id, nombre, numero, subidoM,
+    titulo: `${LA[nombre]} ${numero} aparecía dentro de otro objeto.`,
+    cifra: `Se subió ${coma(subidoM)} m hasta quedar libre.`,
+    queHacer: 'Muévela fuera de lo que toca en el modo Escenario.',
+  };
+}
+
+/** El evento «rebota de más» (A2): subió `alturaReboteM` de los `alturaCaidaM` m que cayó. Pura. */
+export function eventoRebotaDeMas(id: string, nombre: NombreObjeto, numero: number, rebote: number, alturaCaidaM: number, alturaReboteM: number): EventoObjeto {
+  return {
+    tipo: 'rebota-de-mas', id, nombre, numero, rebote, alturaCaidaM, alturaReboteM, fraccion: alturaReboteM / alturaCaidaM,
+    titulo: `${LA[nombre]} ${numero} rebota de más.`,
+    cifra: `Rebote ${String(Math.round(rebote * 100) / 100).replace('.', ',')}: sube a ${coma(alturaReboteM)} m de los ${coma(alturaCaidaM)} m de la caída (más del ${Math.round(FRACCION_REBOTE_DE_MAS * 100)} %).`,
+    queHacer: 'Baja su rebote a 0,4 o menos en el modo Escenario.',
+  };
+}
+
+/** El evento «fluidez baja con sueltos» (A4). Pura. */
+export function eventoFpsSueltos(fps: number, sueltos: number): EventoObjeto {
+  return {
+    tipo: 'fps-sueltos', fps, sueltos,
+    titulo: `Fluidez baja: ${Math.round(fps)} FPS con ${sueltos} objetos sueltos.`,
+    cifra: 'Cada objeto suelto suma cálculo en cada paso.',
+    queHacer: 'Quita sueltos en el modo Escenario o reinicia.',
+  };
 }
 
 export interface OpcionesObjetos {
@@ -44,9 +148,26 @@ export interface OpcionesObjetos {
   grupoColision?: number;
 }
 
+/** Seguimiento de los golpes de un suelto, para «rebota de más». */
+interface Rebote {
+  sube: boolean;
+  /** Lo más alto antes de la bajada de ahora (al salir, su altura de salida), en m. */
+  cimaM: number;
+  /** Lo más bajo de la bajada de ahora, en m. */
+  pisoM: number;
+  /** Lo más alto de la subida de ahora, en m. */
+  picoM: number;
+}
+
 interface Objeto {
   e: ElementoMundo;
   tipo: 'suelto' | 'cinematico';
+  /** Cómo se lo nombra en los avisos y su número (orden entre los sueltos, desde 1). */
+  nombre: NombreObjeto;
+  numero: number;
+  rebote: Rebote | null;
+  /** Tipos de evento que ya salieron de este objeto en esta prueba. */
+  avisado: Set<TipoEventoObjeto>;
   /** Posición de salida (ya subida si aparecía dentro de otro) y giro. */
   inicio: Vec3;
   giro: { x: number; y: number; z: number; w: number };
@@ -160,6 +281,15 @@ export class ObjetosMundo {
   private readonly grupo: number;
   /** Avisos de lo que pasó desde que se creó o reinició (aparecer subido, no aparecer, caer fuera, mal armado). */
   readonly avisos: AvisoObjeto[] = [];
+  /**
+   * Eventos con motivo y cifra para la banda de avisos de F12 (`AvisosInteraccion.md`), en orden de llegada, desde que se creó o reinició. Ninguno se repite:
+   * uno por objeto y tipo, y «fps-sueltos» uno por prueba. `tomarEventos()` da solo los nuevos.
+   */
+  readonly eventos: EventoObjeto[] = [];
+  private entregados = 0;
+  private ultimoDtS = 0;
+  private fpsBajoS = 0;
+  private fpsAvisado = false;
 
   constructor(
     private readonly mundo: RAPIER.World,
@@ -179,7 +309,9 @@ export class ObjetosMundo {
       const tipo = original.tipo;
       const camino = tipo === 'cinematico' ? prepararCamino(e.recorrido!) : null;
       const inicio: Vec3 = camino ? [...camino.puntos[0]!] : [...e.posicion];
-      this.lista.push({ e, tipo, inicio, giro: cuaternionDeGrados(e.rotacion), cuerpo: null, camino });
+      const numero = tipo === 'suelto' ? this.lista.filter((o) => o.tipo === 'suelto').length + 1 : 0;
+      const nombre = NOMBRE_FORMA[e.forma ?? 'caja'] ?? 'caja';
+      this.lista.push({ e, tipo, nombre, numero, rebote: null, avisado: new Set(), inicio, giro: cuaternionDeGrados(e.rotacion), cuerpo: null, camino });
     }
     this.crearTodos();
   }
@@ -197,6 +329,7 @@ export class ObjetosMundo {
   /** Mueve los cinemáticos a donde tienen que estar al final de este paso. Llamar justo antes de `mundo.step()`. */
   antesDelPaso(dtS: number): void {
     this.tS += dtS;
+    this.ultimoDtS = dtS;
     for (const o of this.lista) {
       if (o.tipo !== 'cinematico' || !o.cuerpo || !o.camino) continue;
       const p = puntoEnRecorrido(o.camino, this.tS);
@@ -204,19 +337,75 @@ export class ObjetosMundo {
     }
   }
 
-  /** Quita de la prueba lo que salió de los límites (con aviso). Llamar justo después de `mundo.step()`. */
+  /** Quita de la prueba lo que salió de los límites (con aviso) y sigue los golpes para «rebota de más». Llamar justo después de `mundo.step()`. */
   despuesDelPaso(): void {
     const l = this.opciones.limites;
-    if (!l) return;
     for (const o of this.lista) {
       if (!o.cuerpo || o.tipo !== 'suelto') continue;
       const t = o.cuerpo.translation();
-      const fuera = t.y < l.alturaMinM || Math.hypot(t.x, t.z) > l.radioM;
-      if (!fuera) continue;
+      const fuera = !!l && (t.y < l.alturaMinM || Math.hypot(t.x, t.z) > l.radioM);
+      if (!fuera) {
+        this.seguirRebote(o, t.y, o.cuerpo.linvel().y);
+        continue;
+      }
       this.mundo.removeRigidBody(o.cuerpo);
       o.cuerpo = null;
       this.avisos.push({ id: o.e.id, motivo: 'cayo-fuera', texto: `${o.e.id}: cayó fuera del mundo; vuelve al reiniciar la prueba` });
+      this.emitir(o, eventoCayoFuera(o.e.id, o.nombre, o.numero));
     }
+  }
+
+  /**
+   * Los FPS de ahora (los de `MedidorFps.fps`) y cuánto duró el cuadro, en s. Si quedan bajo `FPS_BAJO_SUELTOS` durante `FPS_BAJO_SOSTENIDO_S` seguidos con al menos
+   * `SUELTOS_AVISO_FPS` sueltos en la prueba, sale una vez el evento «fps-sueltos». Lo llama el cierre de F12 una vez por cuadro.
+   */
+  informarFps(fps: number, dtS: number): void {
+    if (this.fpsAvisado) return;
+    const sueltos = this.lista.filter((o) => o.tipo === 'suelto' && o.cuerpo).length;
+    if (!(fps > 0 && fps < FPS_BAJO_SUELTOS && sueltos >= SUELTOS_AVISO_FPS)) {
+      this.fpsBajoS = 0;
+      return;
+    }
+    this.fpsBajoS += dtS;
+    if (this.fpsBajoS + 1e-9 < FPS_BAJO_SOSTENIDO_S) return;
+    this.fpsAvisado = true;
+    this.eventos.push(eventoFpsSueltos(fps, sueltos));
+  }
+
+  /** Los eventos que llegaron desde la última llamada (para la banda de avisos, que los muestra uno a la vez). */
+  tomarEventos(): EventoObjeto[] {
+    const nuevos = this.eventos.slice(this.entregados);
+    this.entregados = this.eventos.length;
+    return nuevos;
+  }
+
+  private emitir(o: Objeto, ev: EventoObjeto): void {
+    if (o.avisado.has(ev.tipo)) return;
+    o.avisado.add(ev.tipo);
+    this.eventos.push(ev);
+  }
+
+  /** Sigue la altura de un suelto: al pasar de bajar a subir anota el golpe; al pasar de subir a bajar compara lo que subió con lo que cayó. */
+  private seguirRebote(o: Objeto, y: number, vy: number): void {
+    const r = (o.rebote ??= { sube: false, cimaM: y, pisoM: y, picoM: y });
+    if (!r.sube) {
+      r.pisoM = Math.min(r.pisoM, y);
+      if (vy > VY_SENTIDO_MS) {
+        r.sube = true;
+        r.picoM = y;
+      }
+      return;
+    }
+    r.picoM = Math.max(r.picoM, y);
+    if (vy >= -VY_SENTIDO_MS) return;
+    const caidaM = r.cimaM - r.pisoM;
+    const reboteM = r.picoM - r.pisoM;
+    if (caidaM >= CAIDA_MIN_REBOTE_M && reboteM > FRACCION_REBOTE_DE_MAS * caidaM) {
+      this.emitir(o, eventoRebotaDeMas(o.e.id, o.nombre, o.numero, o.e.rebote ?? 0, caidaM, reboteM));
+    }
+    r.sube = false;
+    r.cimaM = r.picoM;
+    r.pisoM = y;
   }
 
   /** Todo vuelve a su lugar de salida, quieto, y el reloj de los recorridos a 0 (al reiniciar la prueba). Los que cayeron fuera vuelven. */
@@ -226,6 +415,14 @@ export class ObjetosMundo {
       o.cuerpo = null;
     }
     this.avisos.length = 0;
+    this.eventos.length = 0;
+    this.entregados = 0;
+    this.fpsBajoS = 0;
+    this.fpsAvisado = false;
+    for (const o of this.lista) {
+      o.avisado.clear();
+      o.rebote = null;
+    }
     this.tS = 0;
     this.crearTodos();
   }
@@ -237,9 +434,23 @@ export class ObjetosMundo {
       if (!o.cuerpo) continue;
       const t = o.cuerpo.translation();
       const q = o.cuerpo.rotation();
-      r.push({ id: o.e.id, tipo: o.tipo, posicion: [t.x, t.y, t.z], cuaternion: { x: q.x, y: q.y, z: q.z, w: q.w } });
+      const v = this.velocidadDe(o);
+      r.push({ id: o.e.id, tipo: o.tipo, posicion: [t.x, t.y, t.z], cuaternion: { x: q.x, y: q.y, z: q.z, w: q.w }, velocidadMs: v, rapidezMs: Math.hypot(...v) });
     }
     return r;
+  }
+
+  /** Velocidad de un objeto en m/s: la de Rapier en un suelto; en un cinemático, la de su recorrido en el último paso (antes del primero, la de salida). */
+  private velocidadDe(o: Objeto): Vec3 {
+    if (o.tipo === 'suelto' || !o.camino) {
+      const v = o.cuerpo!.linvel();
+      return [v.x, v.y, v.z];
+    }
+    const dt = this.ultimoDtS > 0 ? this.ultimoDtS : 1e-3;
+    const t1 = this.ultimoDtS > 0 ? this.tS : dt;
+    const a = puntoEnRecorrido(o.camino, t1 - dt);
+    const b = puntoEnRecorrido(o.camino, t1);
+    return [(b[0] - a[0]) / dt, (b[1] - a[1]) / dt, (b[2] - a[2]) / dt];
   }
 
   /** Quita todos los cuerpos del mundo (al terminar la prueba, si el mundo sigue vivo). */
@@ -279,6 +490,7 @@ export class ObjetosMundo {
       }
       if (subidoM > 0) {
         this.avisos.push({ id: o.e.id, motivo: 'subido', texto: `${o.e.id}: aparecía dentro de otro; subió ${subidoM.toFixed(1).replace('.', ',')} m` });
+        this.emitir(o, eventoApareciaDentro(o.e.id, o.nombre, o.numero, subidoM));
       }
     }
     const desc = (o.tipo === 'suelto' ? RAPIER.RigidBodyDesc.dynamic() : RAPIER.RigidBodyDesc.kinematicPositionBased())

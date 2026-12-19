@@ -1,4 +1,5 @@
 // Contrato del nodo `guardado-planos` (MAPA.md, D-4): un plano guardado en IndexedDB o exportado a .json.
+import type { CintaPieza } from './catalogo';
 import type { GrafoSerializado, ResultadoLectura } from './vehiculo';
 // La lectura del grafo es pura (solo depende de los contratos), como en `ensambles.ts`.
 import { leerGrafo } from '../vehiculo/serializacion';
@@ -32,10 +33,12 @@ export interface ResumenPlano {
  * - F11 (D-95): `PiezaColocada.malla` se guarda tal cual (el plano es el grafo serializado: guardar no hace nada aparte) y al leer se comprueba su forma con
  *   `mallaBienFormada` (barato: no recorre cruces). Mal armada, se quita y la pieza va a `mallasDescartadas`: se abre con su forma de catálogo o esculpida.
  *   Un plano de F10 no trae mallas y se abre igual. `VERSION_GRAFO` no sube.
+ * - F12 (D-106): `PiezaColocada.cinta` se comprueba con `descartarCintasMalArmadas` (lo hace `leerGrafo`) contra la definición de cinta de su tipo, `cintaDe`
+ *   (por defecto la del catálogo): mal armada, se quita y la pieza va a `cintasDescartadas`. El motivo para el aviso: `motivoCintasDescartadas`.
  * Pura.
  */
-export function leerVehiculoDePlano(plano: Pick<PlanoGuardado, 'vehiculo'>, tipoExiste: (tipo: string) => boolean): ResultadoLectura {
-  const r = leerGrafo(plano.vehiculo, tipoExiste);
+export function leerVehiculoDePlano(plano: Pick<PlanoGuardado, 'vehiculo'>, tipoExiste: (tipo: string) => boolean, cintaDe?: (tipo: string) => CintaPieza | undefined): ResultadoLectura {
+  const r = leerGrafo(plano.vehiculo, tipoExiste, cintaDe);
   if (!r.ok) return r;
   const mallasDescartadas: string[] = [];
   for (const p of r.grafo.piezas) {
