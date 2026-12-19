@@ -349,9 +349,44 @@ function memoriaDePrueba(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, 
   return m;
 }
 
-/** Olvida lo que `diagnosticarPrueba` recuerda de un vehículo (al empezar una prueba nueva con el mismo grafo). */
+/** Olvida lo que `diagnosticarPrueba` recuerda de un vehículo (al empezar una prueba nueva con el mismo grafo), también si se hundía. */
 export function reiniciarDiagnosticoDePrueba(grafo: GrafoVehiculo): void {
   memorias.delete(grafo);
+  seHundeDePrueba = null;
+}
+
+// — Se hunde (F13, A3 de la puerta de F13, criterio 13) —
+
+/** Lo que dice «Se hunde» en el diagnóstico: la masa del vehículo y cuántos kg de empuje le faltan (masa − lo que el agua sostiene con todo sumergido). */
+export interface SeHundeDiagnostico {
+  masaKg: number;
+  faltanKg: number;
+}
+
+/**
+ * Lo que la prueba en curso anotó al hundirse (`anotarSeHunde`, lo llama `src/manejo/prueba.ts` con el aviso `se-hunde`). Una sola prueba corre a la vez; se
+ * borra al empezar otra o al reiniciar (`reiniciarDiagnosticoDePrueba`) y al crear la prueba (`anotarSeHunde(null)`).
+ */
+let seHundeDePrueba: SeHundeDiagnostico | null = null;
+
+/** La prueba en curso se hunde (o, con null, ya no): `diagnosticarPrueba` lo dice con su cifra mientras dure la prueba. */
+export function anotarSeHunde(cifra: SeHundeDiagnostico | null): void {
+  seHundeDePrueba = cifra && Number.isFinite(cifra.masaKg) && Number.isFinite(cifra.faltanKg) && cifra.masaKg > 0 && cifra.faltanKg > 0 ? { ...cifra } : null;
+}
+
+/** La línea del diagnóstico: «Se hunde: masa 16 018 kg contra 1225 kg de empuje; le faltan 14 793 kg» (miles como `enteroN`). Sube con la masa; baja con más volumen o Madera. Pura. */
+export function textoSeHundeDiagnostico(c: SeHundeDiagnostico): string {
+  const empuje = Math.max(0, c.masaKg - c.faltanKg);
+  return `Se hunde: masa ${enteroN(c.masaKg)} kg contra ${enteroN(empuje)} kg de empuje; le faltan ${enteroN(c.faltanKg)} kg`;
+}
+
+/**
+ * «Se hunde» como causante, sin pieza ni recurso del contrato (no hay recurso «empuje» en `DeficitRecurso`): su puntaje es la fracción de la masa que el agua
+ * no sostiene (`faltan ÷ masa`), como `fraccionDeficit` de un recurso. null si no se hunde o sin cifra.
+ */
+function candidataSeHunde(c: SeHundeDiagnostico | null | undefined): Candidata | null {
+  if (!c || !(c.masaKg > 0) || !(c.faltanKg > 0)) return null;
+  return { puntaje: Math.min(1, c.faltanKg / c.masaKg), causante: { motivo: textoSeHundeDiagnostico(c) } };
 }
 
 export interface EntradaDiagnosticoPrueba {
@@ -363,6 +398,8 @@ export interface EntradaDiagnosticoPrueba {
   acelerador: number;
   /** Tiempo de la prueba, en ms: sirve para la espera de 1 s del «Falta fuerza» y para saber cuánto sube el vehículo. */
   tiempoMs: number;
+  /** F13: se hunde, con su cifra. Sin este campo, lo que anotó la prueba en curso (`anotarSeHunde`); con null, no se hunde. */
+  seHunde?: SeHundeDiagnostico | null;
 }
 
 /**
@@ -381,6 +418,7 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
   soltadas(grafo, def, t.soltadas ?? [], marcas, candidatas);
+  candidatas.push(candidataSeHunde(e.seHunde === undefined ? seHundeDePrueba : e.seHunde));
 
   const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
   const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });

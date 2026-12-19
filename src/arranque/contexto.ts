@@ -76,8 +76,8 @@ export interface Contexto {
    */
   f12: boolean;
   /**
-   * F13 (BL-T13-CIERRE-A): `?f13` en la dirección (`banderaEncendida`, apagada por defecto). Encendida: el catálogo trae la Hélice, la física hace agua, clima y
-   * hélice (`SimulacionVehiculo`, opción `f13`), `?escenario=lago|mar` abre los terrenos con agua y la prueba suma el botón «Clima y terreno». Apagada, nada cambia.
+   * F13 (BL-T13-CIERRE-A; BL-T13-BANDERA: encendida para todos, `f13Encendida`; `?f13=0` la apaga). Encendida: el catálogo trae la Hélice, la física hace agua,
+   * clima y hélice (`SimulacionVehiculo`, opción `f13`), `?escenario=lago|mar` abre los terrenos con agua y la prueba suma el botón «Clima y terreno». Apagada, como F12.
    */
   f13: boolean;
   /** F13 (D-120): el clima y el oleaje de la sesión: se eligen en la prueba, en marcha, y no se guardan en el plano. Seco y calma al abrir. */
@@ -184,6 +184,15 @@ export function f12Encendida(search: string): boolean {
 }
 
 /**
+ * F13 encendida por defecto (BL-T13-BANDERA, criterio 9 de F13): sin `f13` en la dirección, encendida; con `?f13`, `?f13=1`, también; con `?f13=0`, `false`, `no`
+ * u `off`, apagada (solo para comparar con F12 si algo falla). Como `f12Encendida`, sin cambiar el contrato de `banderaEncendida`. Pura.
+ */
+export function f13Encendida(search: string): boolean {
+  if (!new URLSearchParams(search).has(BANDERA_F13)) return true;
+  return banderaEncendida(search, BANDERA_F13);
+}
+
+/**
  * Lo primero del arranque, en el orden de siempre: catálogo, modelo, Rapier (WebAssembly), escenario, escena, entrada, rendimiento y planos.
  * El resto del contexto lo llenan las funciones `registrar…`.
  */
@@ -195,8 +204,8 @@ export async function crearContexto(): Promise<Contexto> {
   // F12 (D-108): el catálogo trae siempre la Cinta, así un plano que la tiene la abre como Cinta (quieta con `?f12=0`, no un hueco «?», BL-F12-VIVO 6). La
   // paleta la muestra solo con F12 encendida (`piezasDePaleta`), que es lo de siempre desde BL-T12-BANDERA.
   const f12 = f12Encendida(location.search);
-  // F13 (BL-T13-CIERRE-A): con `?f13` el catálogo suma la Hélice tras la Cinta; sin ella, el de siempre.
-  const f13 = banderaEncendida(location.search, BANDERA_F13);
+  // F13 (BL-T13-CIERRE-A, encendida para todos desde BL-T13-BANDERA): el catálogo suma la Hélice tras la Cinta; con `?f13=0`, el de F12.
+  const f13 = f13Encendida(location.search);
   const catalogo = cargarCatalogo(f13 ? CATALOGO_F13 : CATALOGO_CON_CINTA);
   const def = catalogo.obtener;
 
@@ -208,7 +217,7 @@ export async function crearContexto(): Promise<Contexto> {
 
   // — mundo-pruebas —
   // `?escenario=lomas-y-tramo` en la dirección elige el terreno; sin él, o con un id que no existe, el de F0.
-  // F13: con `?f13`, también `?escenario=lago` y `?escenario=mar` (D-119); el Mar abre con su oleaje (`arranque/clima.ts`).
+  // F13: también `?escenario=lago` y `?escenario=mar` (D-119), salvo con `?f13=0`; el Mar abre con su oleaje (`arranque/clima.ts`).
   const escenario = escenarioPorId(new URLSearchParams(location.search).get('escenario'), { f13 });
 
   // — render-escena —

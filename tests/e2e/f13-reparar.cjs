@@ -1,7 +1,7 @@
-// BL-T13-REPARAR (D-121): el daño de la prueba vuelve al taller y se repara, en Chromium (Playwright) sobre dist/, con `?f13`.
+// BL-T13-REPARAR (D-121): el daño de la prueba vuelve al taller y se repara, en Chromium (Playwright) sobre dist/, sin bandera (F13 encendida para todos desde BL-T13-BANDERA).
 // 1280 × 800 con teclado: P, W contra el muro, Esc; el grafo trae la unión rota y las abolladuras, la escena las dibuja (disco rojo, malla hundida); Ctrl + Z deshace
 // «Daño de la prueba» y Ctrl + Mayús + Z lo rehace; en la hoja R repara la fila y Mayús + R todo; Ctrl + Z deshace las reparaciones; la prueba siguiente sigue sin
-// unir lo roto. 1024 × 1366 con el dedo: «Reparar todo», «Deshacer» y «Reparar» de una fila. Sin `?f13`: el taller vuelve sin daño.
+// unir lo roto. 1024 × 1366 con el dedo: «Reparar todo», «Deshacer» y «Reparar» de una fila. Con `?f13=0`: el taller vuelve sin daño.
 // Uso: npx vite build && node tests/e2e/f13-reparar.cjs   (capturas en tests/capturas/f13-reparar/)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -127,9 +127,9 @@ async function chocarYVolver(page, conDedo) {
 }
 
 async function apagada(navegador) {
-  console.log('Sin ?f13 (DA0): el mismo choque no deja daño en el taller');
+  console.log('Con ?f13=0 (DA0): el mismo choque no deja daño en el taller');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '', 'apagada');
+  const page = await abrir(ctx, '?f13=0', 'apagada');
   await page.locator('#bl-lienzo').focus();
   await page.keyboard.press('KeyP');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 }).catch(() => {});
@@ -145,7 +145,7 @@ async function apagada(navegador) {
 async function teclado(navegador) {
   console.log('1280 × 800, teclado: chocar, volver, ver lo rojo, reparar (R, Mayús + R), deshacer (Ctrl + Z)');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '?f13', 'teclado');
+  const page = await abrir(ctx, '', 'teclado');
   await cargar(page);
   await chocarYVolver(page, false);
   const g = await grafo(page);
@@ -211,7 +211,7 @@ async function teclado(navegador) {
 async function dedo(navegador) {
   console.log('1024 × 1366, dedo: Reparar todo, Deshacer, Reparar por fila');
   const ctx = await navegador.newContext({ viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
-  const page = await abrir(ctx, '?f13', 'dedo');
+  const page = await abrir(ctx, '', 'dedo');
   await cargar(page);
   await chocarYVolver(page, true);
   const g = await grafo(page);

@@ -1,9 +1,9 @@
-// BL-T13-CIERRE-B: el daño de F13 de punta a punta en Chromium (Playwright) sobre dist/, con `?f13`.
+// BL-T13-CIERRE-B: el daño de F13 de punta a punta en Chromium (Playwright) sobre dist/, sin bandera (F13 encendida para todos desde BL-T13-BANDERA).
 // 1280 × 800 con teclado: P prueba, N abre y cierra «Clima y terreno», W acelera hacia un muro; el frente se suelta («Se soltó» con su cifra), Esc vuelve al taller
 // y sale la placa «Daño de la prueba»; Tab llega a «Ver», Intro abre la hoja numerada, ↓ recorre y Esc la cierra. 1024 × 1366 con el dedo: lo mismo tocando.
 // Lago con un bote: la Hélice gira en el dibujo a las rpm de la física.
-// Sin `?f13`: el mismo choque no suelta nada y no sale placa (DA0).
-// El muro lo pone el gancho de la prueba (`window.__blockyDano.muro`, solo con `?f13`): ningún terreno trae un muro. El gancho también lleva la velocidad a 18 m/s
+// Con `?f13=0`: el mismo choque no suelta nada y no sale placa (DA0).
+// El muro lo pone el gancho de la prueba (`window.__blockyDano.muro`, salvo con `?f13=0`): ningún terreno trae un muro. El gancho también lleva la velocidad a 18 m/s
 // justo antes del golpe, para no depender de la pista.
 // Uso: npx vite build && node tests/e2e/f13-dano.cjs   (capturas en tests/capturas/f13-dano/)
 const { chromium } = require('playwright');
@@ -92,9 +92,9 @@ async function cargar(page) {
 }
 
 async function apagada(navegador) {
-  console.log('Sin ?f13 (DA0):');
+  console.log('Con ?f13=0 (DA0):');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '', 'apagada');
+  const page = await abrir(ctx, '?f13=0', 'apagada');
   await page.locator('#bl-lienzo').focus();
   await page.keyboard.press('KeyP');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 }).catch(() => {});
@@ -110,7 +110,7 @@ async function apagada(navegador) {
 async function teclado(navegador) {
   console.log('1280 × 800, teclado:');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '?f13', 'teclado');
+  const page = await abrir(ctx, '', 'teclado');
   await cargar(page);
   await page.locator('#bl-lienzo').focus();
   await page.keyboard.press('KeyP');
@@ -165,7 +165,7 @@ async function teclado(navegador) {
 async function dedo(navegador) {
   console.log('1024 × 1366, dedo:');
   const ctx = await navegador.newContext({ viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
-  const page = await abrir(ctx, '?f13', 'dedo');
+  const page = await abrir(ctx, '', 'dedo');
   await cargar(page);
   await page.locator('[data-prueba="probar"] >> visible=true').first().tap();
   await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 }).catch(() => {});
@@ -209,7 +209,7 @@ function bote() {
 async function helice(navegador) {
   console.log('Hélice que gira en el dibujo (resto de CIERRE-A), Lago, 1280 × 800:');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '?f13&escenario=lago', 'helice');
+  const page = await abrir(ctx, '?escenario=lago', 'helice');
   await page.evaluate((g) => window.__blockyF13.cargar(g), bote());
   await page.waitForTimeout(300);
   await page.locator('#bl-lienzo').focus();
