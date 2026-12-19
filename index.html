@@ -4,7 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#e9ecef" />
-    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./icons/icon-180.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -21,5 +20,7 @@
       <canvas id="bl-lienzo" tabindex="0" aria-label="Vista 3D del vehículo"></canvas>
     </div>
     <script type="module" src="/src/main.ts"></script>
+    <!-- BL-MJ-1: service worker (sin conexión, instalar) y placa «Hay una versión nueva». El plugin PWA pone el enlace al manifiesto. -->
+    <script type="module" src="/src/pwa/registro.ts"></script>
   </body>
 </html>
