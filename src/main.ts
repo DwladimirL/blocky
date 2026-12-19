@@ -70,7 +70,6 @@ import { cajaVehiculo } from './vehiculo/geometria';
 import { esUnionDeMecanismo, rotulasEntreRuedas } from './fisica/simulacion';
 
 async function arrancar(): Promise<void> {
-  throw new Error("humo: arranque roto a proposito (commit temporal)");
   const raiz = document.getElementById('bl-app')!;
   const lienzo = document.getElementById('bl-lienzo') as HTMLCanvasElement;
 
