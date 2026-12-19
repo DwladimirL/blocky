@@ -97,6 +97,8 @@ export function registrarBucle(ctx: Contexto): void {
       // F9: Esc o «◀ Taller» (`subirNivel`) corta el arrastre del gizmo y sale del modo Vía o de la prueba; en el taller lo baja un nivel el editor.
       if (a.pulsados.subirNivel) {
         if (gestoGizmo.asaActiva) gestoGizmo.cancelar('subirNivel');
+        // BL-T14-CARGA (D-124): esperando la física para probar, Esc o «◀ Taller» cancelan la espera y se queda en el taller.
+        if (ctx.cancelarCargaFisica()) return;
         // F12: en la pestaña Objetos, Esc cierra primero lo de más arriba (Mis escenarios, Ajustar, la ficha, lo elegido); sin nada, sale del mundo.
         if (ctx.modoEscenario?.abierto && ctx.modoEscenario.subirNivel()) return;
         if (ctx.modoViaAbierto()) return ctx.salirVia();
