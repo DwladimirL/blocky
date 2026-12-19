@@ -237,3 +237,19 @@ describe('silencio (pedido de BL-MJ-3)', () => {
     for (const m of MODOS_AYUDA) expect(atajosDelModo(m).find((f) => f.accion === 'silencio')?.teclas).toEqual(['Mayús + M']);
   });
 });
+
+describe('el audio atiende Mayús + M (BL-MJ-3 + BL-MJ-5)', () => {
+  it('oirAtajoSilencio alterna el sonido y marca el evento como atendido; al dejar de oír, nadie lo atiende', async () => {
+    const { oirAtajoSilencio } = await import('../../../src/audio/registro');
+    const { EVENTO_ALTERNAR_SILENCIO } = await import('../../../src/entrada/entrada');
+    const destino = new EventTarget();
+    let veces = 0;
+    const quitar = oirAtajoSilencio(destino, { alternarSilencio: () => void veces++ });
+    const nadie = destino.dispatchEvent(new Event(EVENTO_ALTERNAR_SILENCIO, { cancelable: true }));
+    expect(nadie).toBe(false);
+    expect(veces).toBe(1);
+    quitar();
+    expect(destino.dispatchEvent(new Event(EVENTO_ALTERNAR_SILENCIO, { cancelable: true }))).toBe(true);
+    expect(veces).toBe(1);
+  });
+});
