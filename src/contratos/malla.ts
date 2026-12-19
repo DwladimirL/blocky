@@ -236,7 +236,7 @@ export function aristasDeMalla(m: Pick<MallaPieza, 'caras'>): AristaMalla[] {
  * Valida una malla (criterio 12): forma, tope de triángulos (si se pide, `PA-21`), cerrada y variedad (cada arista con exactamente dos caras que la recorren
  * en sentidos opuestos), caras planas dentro de `TOLERANCIA_PLANA_MM` y con área, un solo trozo, volumen de al menos `VOLUMEN_MIN_MM3` mirando hacia afuera
  * y sin cruces (ninguna arista atraviesa una cara que no la toca; dos caras coplanares que se solapan no se detectan). Devuelve el primer problema, en ese
- * orden, con su motivo legible; con `ok`, el volumen y los triángulos. Costo: el de los cruces, aristas × caras con descarte por caja. Pura.
+ * orden, con su motivo legible; con `ok`, el volumen y los triángulos. Costo: casi lineal; los cruces se buscan con una grilla espacial de cajas (BL-T11-T3-CIERRE). Pura.
  */
 export function validarMalla(x: unknown, opciones: { topeTriangulos?: number } = {}): ResultadoValidacion {
   const falla = (problema: ProblemaMalla, motivo = MOTIVOS_MALLA[problema]): ResultadoValidacion => ({ ok: false, problema, motivo });
@@ -294,33 +294,91 @@ export function validarMalla(x: unknown, opciones: { topeTriangulos?: number } =
   if (Math.abs(volumenMm3) < VOLUMEN_MIN_MM3) return falla('volumenCero');
   if (volumenMm3 < 0) return falla('invertida');
 
-  // Cruces: una arista que atraviesa (estrictamente) una cara que no contiene ninguno de sus extremos.
-  const cajas = new Map<IdCara, [Vec3, Vec3]>();
-  for (const [id, pl] of planos) {
-    const lo: Vec3 = [Infinity, Infinity, Infinity];
-    const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
-    for (const p of pl.ps) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k]!, p[k]!), hi[k] = Math.max(hi[k]!, p[k]!));
-    cajas.set(id, [lo, hi]);
-  }
-  const verticesDe = new Map(m.caras.map((c) => [c.id, new Set(c.v)]));
-  for (const ar of aristasDeMalla(m)) {
+  // Cruces: una arista que atraviesa (estrictamente) una cara que no contiene ninguno de sus extremos. BL-T11-T3-CIERRE: los pares arista × cara salen de
+  // una grilla espacial de cajas (`paresPorGrilla`): solo se prueban los que comparten una celda, que son todos los que tienen las cajas solapadas (lo mismo
+  // que el descarte por caja de antes, sin recorrer aristas × caras).
+  const cajasCara: [Vec3, Vec3][] = [];
+  const carasOrden = m.caras.map((c) => {
+    const pl = planos.get(c.id)!;
+    cajasCara.push(cajaDePuntos(pl.ps));
+    return { pl, vs: new Set(c.v) };
+  });
+  const aristas = aristasDeMalla(m);
+  const cajasArista = aristas.map((ar) => cajaDePuntos([pos.get(ar.a)!, pos.get(ar.b)!]));
+  for (const [ia, ic] of paresPorGrilla(cajasArista, cajasCara)) {
+    const ar = aristas[ia]!;
+    const { pl, vs } = carasOrden[ic]!;
+    if (vs.has(ar.a) || vs.has(ar.b)) continue;
     const p0 = pos.get(ar.a)!;
     const p1 = pos.get(ar.b)!;
-    for (const c of m.caras) {
-      const vs = verticesDe.get(c.id)!;
-      if (vs.has(ar.a) || vs.has(ar.b)) continue;
-      const [lo, hi] = cajas.get(c.id)!;
-      if ([0, 1, 2].some((k) => Math.max(p0[k]!, p1[k]!) < lo[k]! || Math.min(p0[k]!, p1[k]!) > hi[k]!)) continue;
-      const pl = planos.get(c.id)!;
-      const d0 = punto(pl.n, p0) - pl.d;
-      const d1 = punto(pl.n, p1) - pl.d;
-      if (!(d0 * d1 < 0)) continue;
-      const t = d0 / (d0 - d1);
-      const q: Vec3 = [p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1]), p0[2] + t * (p1[2] - p0[2])];
-      if (dentroDePoligono(q, pl.ps, pl.n)) return falla('cruzada');
-    }
+    const d0 = punto(pl.n, p0) - pl.d;
+    const d1 = punto(pl.n, p1) - pl.d;
+    if (!(d0 * d1 < 0)) continue;
+    const t = d0 / (d0 - d1);
+    const q: Vec3 = [p0[0] + t * (p1[0] - p0[0]), p0[1] + t * (p1[1] - p0[1]), p0[2] + t * (p1[2] - p0[2])];
+    if (dentroDePoligono(q, pl.ps, pl.n)) return falla('cruzada');
   }
   return { ok: true, volumenMm3, triangulos };
+}
+
+/** La caja alineada de unos puntos: [mínimo, máximo]. */
+function cajaDePuntos(ps: readonly Vec3[]): [Vec3, Vec3] {
+  const lo: Vec3 = [Infinity, Infinity, Infinity];
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const p of ps) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k]!, p[k]!), hi[k] = Math.max(hi[k]!, p[k]!));
+  return [lo, hi];
+}
+
+/**
+ * Los pares (i de `a`, j de `b`) cuyas cajas se solapan o se tocan, sin repetir, por una grilla espacial uniforme (celdas cúbicas del tamaño medio de las
+ * cajas de `b`, nunca menos de 1 mm): cada caja se anota en las celdas que cubre y solo se emparejan las que comparten celda. Dos cajas que se solapan
+ * (aunque sea en un borde) siempre comparten una celda, así que no se pierde ningún par del descarte por caja. Costo ~ lineal en las cajas cuando son de
+ * tamaño parecido (una malla subdividida); una caja muy larga cubre más celdas, con un tope de celdas por caja: por encima, va a una lista que se prueba
+ * contra todo.
+ */
+function paresPorGrilla(a: readonly [Vec3, Vec3][], b: readonly [Vec3, Vec3][]): [number, number][] {
+  if (a.length === 0 || b.length === 0) return [];
+  let suma = 0;
+  for (const [lo, hi] of b) suma += Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  const celda = Math.max(1, suma / b.length);
+  const MAX_CELDAS = 512;
+  const rango = ([lo, hi]: [Vec3, Vec3]) => {
+    const i0 = lo.map((x) => Math.floor(x / celda));
+    const i1 = hi.map((x) => Math.floor(x / celda));
+    const n = (i1[0]! - i0[0]! + 1) * (i1[1]! - i0[1]! + 1) * (i1[2]! - i0[2]! + 1);
+    return { i0, i1, n };
+  };
+  const grilla = new Map<string, number[]>();
+  const grandesB: number[] = [];
+  b.forEach((caja, j) => {
+    const { i0, i1, n } = rango(caja);
+    if (n > MAX_CELDAS) return void grandesB.push(j);
+    for (let x = i0[0]!; x <= i1[0]!; x++)
+      for (let y = i0[1]!; y <= i1[1]!; y++)
+        for (let z = i0[2]!; z <= i1[2]!; z++) {
+          const k = `${x},${y},${z}`;
+          const l = grilla.get(k);
+          if (l) l.push(j);
+          else grilla.set(k, [j]);
+        }
+  });
+  const solapan = (p: [Vec3, Vec3], q: [Vec3, Vec3]) => [0, 1, 2].every((k) => !(p[1][k]! < q[0][k]! || p[0][k]! > q[1][k]!));
+  const pares: [number, number][] = [];
+  a.forEach((caja, i) => {
+    const vistos = new Set<number>();
+    const probar = (j: number) => {
+      if (vistos.has(j)) return;
+      vistos.add(j);
+      if (solapan(caja, b[j]!)) pares.push([i, j]);
+    };
+    const { i0, i1, n } = rango(caja);
+    if (n > MAX_CELDAS) b.forEach((_, j) => probar(j));
+    else
+      for (let x = i0[0]!; x <= i1[0]!; x++)
+        for (let y = i0[1]!; y <= i1[1]!; y++) for (let z = i0[2]!; z <= i1[2]!; z++) for (const j of grilla.get(`${x},${y},${z}`) ?? []) probar(j);
+    for (const j of grandesB) probar(j);
+  });
+  return pares;
 }
 
 /** ¿Está `q` (en el plano del polígono) estrictamente dentro de él? Proyecta al plano del eje dominante de la normal y cuenta cruces. */
