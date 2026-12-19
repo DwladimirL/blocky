@@ -1,8 +1,8 @@
-// BL-T13-CIERRE-A: F13 de punta a punta en Chromium (Playwright) sobre dist/, con `?f13`.
+// BL-T13-CIERRE-A: F13 de punta a punta en Chromium (Playwright) sobre dist/, sin bandera (F13 encendida para todos desde BL-T13-BANDERA).
 // 1280 × 800 con teclado: la Hélice en la paleta, «En el agua ≈ ✓ Flota» del carro anfibio, Probar (P), abrir «Clima y terreno» con el foco, elegir Lluvia y el
 // Mar con Tab e Intro, y botar: el carro baja por la rampa y la hélice empuja en el agua. 1024 × 1366 con el dedo: lo mismo tocando (Lluvia, Marejada) y el
 // acelerador del dedo. Además mide los FPS con lluvia y un barco de 100 piezas (SwiftShader: cifra relativa, no la del iPad).
-// Sin `?f13`: ni botón de clima ni Hélice (K0, W0, HE0).
+// Con `?f13=0`: ni botón de clima ni Hélice (K0, W0, HE0).
 // Uso: npx vite build && node tests/e2e/f13.cjs   (capturas en tests/capturas/f13/)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -108,9 +108,9 @@ async function botar(page, segundos, acelerar, soltar) {
 }
 
 async function apagada(navegador) {
-  console.log('Sin ?f13 (K0, W0, HE0):');
+  console.log('Con ?f13=0 (K0, W0, HE0):');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '?escenario=lago', 'apagada');
+  const page = await abrir(ctx, '?f13=0&escenario=lago', 'apagada');
   afirmar((await page.locator('[data-pieza="helice"]').count()) === 0, 'la paleta no trae la Hélice');
   afirmar((await page.evaluate(() => typeof window.__blockyF13)) === 'undefined', 'no hay clima registrado');
   await page.locator('[data-prueba="probar"] >> visible=true').first().click();
@@ -122,7 +122,7 @@ async function apagada(navegador) {
 async function teclado(navegador) {
   console.log('1280 × 800, teclado:');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '?f13&escenario=lago', 'teclado');
+  const page = await abrir(ctx, '?escenario=lago', 'teclado');
   afirmar((await page.locator('[data-pieza="helice"]').count()) > 0, 'la Hélice está en la paleta (HE1)');
   await f13(page, 'cargar', carroAnfibio());
   await page.waitForTimeout(300);
@@ -169,7 +169,7 @@ async function teclado(navegador) {
 async function dedo(navegador) {
   console.log('1024 × 1366, dedo:');
   const ctx = await navegador.newContext({ viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
-  const page = await abrir(ctx, '?f13&escenario=mar', 'dedo');
+  const page = await abrir(ctx, '?escenario=mar', 'dedo');
   await f13(page, 'cargar', carroAnfibio());
   await page.locator('[data-prueba="probar"] >> visible=true').first().tap();
   await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 }).catch(() => {});
@@ -202,7 +202,7 @@ async function dedo(navegador) {
 async function fps(navegador) {
   console.log('FPS con lluvia y un barco de 100 piezas (SwiftShader, sin GPU):');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '?f13&escenario=lago', 'fps');
+  const page = await abrir(ctx, '?escenario=lago', 'fps');
   const g = barco100();
   afirmar(g.piezas.length === 100, `el barco tiene ${g.piezas.length} piezas`);
   await f13(page, 'cargar', g);
@@ -263,7 +263,7 @@ async function arreglos(navegador, ancho, alto, conDedo) {
   console.log(`Arreglos de BL-F13-VIVO · ${ancho} × ${alto}${conDedo ? ', dedo' : ', teclado'}:`);
   const ctx = await navegador.newContext(conDedo ? { viewport: { width: ancho, height: alto }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 } : { viewport: { width: ancho, height: alto } });
   const etiqueta = `arreglos-${ancho}`;
-  const page = await abrir(ctx, '?f13', etiqueta);
+  const page = await abrir(ctx, '', etiqueta);
   const tocar = (loc) => (conDedo ? loc.tap() : loc.click());
   const probar = async () => {
     await tocar(page.locator('[data-prueba="probar"] >> visible=true').first());

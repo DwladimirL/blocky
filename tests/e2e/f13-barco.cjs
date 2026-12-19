@@ -1,4 +1,4 @@
-// BL-VR-16: armar a mano un barco con motor y hélice y botarlo en el Lago con `?f13`, en Chromium (Playwright) sobre dist/.
+// BL-VR-16: armar a mano un barco con motor y hélice y botarlo en el Lago (F13 encendida para todos desde BL-T13-BANDERA), en Chromium (Playwright) sobre dist/.
 // El casco con ruedas, el Motor eléctrico, la batería y su cable se cargan como un plano (como abrir uno guardado); la hélice se pone a mano: Piezas → Hélice,
 // tocar la popa (vista de atrás, tecla 2), elegirla, Ajustar (T), «Unir al Motor eléctrico» y subir el diámetro con la flecha. Después P y W: el carro baja por la
 // rampa, flota y la hélice lo lleva lago adentro. 1280 × 800 con ratón y teclado; 1024 × 1366 con el dedo (la hoja: botones de ≥ 44 px, + y Unir tocando).
@@ -113,7 +113,7 @@ async function elegir(page, uid, tocar) {
 async function teclado(navegador) {
   console.log('1280 × 800, ratón y teclado:');
   const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await abrir(ctx, '?f13&escenario=lago', 'teclado');
+  const page = await abrir(ctx, '?escenario=lago', 'teclado');
   await f13(page, 'cargar', casco());
   await esperar(300);
   const uid = await colocarHelice(page, false);
@@ -186,7 +186,7 @@ async function teclado(navegador) {
 async function dedo(navegador) {
   console.log('1024 × 1366, dedo:');
   const ctx = await navegador.newContext({ viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
-  const page = await abrir(ctx, '?f13&escenario=lago', 'dedo');
+  const page = await abrir(ctx, '?escenario=lago', 'dedo');
   await f13(page, 'cargar', casco());
   await esperar(300);
   const uid = await colocarHelice(page, true);
