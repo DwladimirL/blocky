@@ -2,7 +2,7 @@
 // Solo tipos, constantes y validadores puros. Guardar y montar los implementa BL-T6-ENSAMBLES (`src/ensambles/`).
 // Todo es general: un ensamble es cualquier grupo de piezas del jugador (un motor con su caja, un tren de engranajes, un ala…); ningún ejemplo es un caso aparte.
 import type { DefinicionPieza } from './catalogo';
-import type { Uid } from './comunes';
+import type { Uid, Vec3 } from './comunes';
 import type { GrafoSerializado, GrafoVehiculo } from './vehiculo';
 import { FORMATO_GRAFO } from './vehiculo';
 // La lectura del grafo es la de los planos (pura: solo depende de los contratos); así un ensamble lee sus piezas, uniones, cables y lógica igual que un plano.
@@ -94,6 +94,29 @@ export interface DondeMontar {
   pieza: Uid;
   punto: number;
   montaje: number;
+  /**
+   * F11 (D-103, campo añadido, opcional): montar en un punto libre de la superficie de `pieza`, en el marco del vehículo (m) con la normal de su cara (unitaria,
+   * hacia afuera), como la da el encaje (`SuperficieBajoPuntero`, D-90). Si está, `punto` se ignora y la unión es la fija con `ancla` de D-90
+   * (`PUNTO_LIBRE`). Ausente: el montaje de siempre, en el punto `punto` del catálogo.
+   */
+  superficie?: { posicion: Vec3; normal: Vec3 };
+}
+
+/** ¿Está bien armado un `DondeMontar` (pieza no vacía, índices enteros ≥ 0 y, si trae superficie, posición finita y normal unitaria)? Pura. */
+export function dondeMontarBienFormado(x: unknown): x is DondeMontar {
+  if (!x || typeof x !== 'object') return false;
+  const d = x as Partial<DondeMontar>;
+  const entero = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
+  if (!esTextoNoVacio(d.pieza) || !entero(d.punto) || !entero(d.montaje)) return false;
+  if (d.superficie === undefined) return true;
+  const s = d.superficie as { posicion?: unknown; normal?: unknown } | null;
+  const vec = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(esNumero);
+  return !!s && typeof s === 'object' && vec(s.posicion) && vec(s.normal) && Math.abs(Math.hypot(...s.normal) - 1) < 1e-3;
+}
+
+/** ¿Monta en la superficie (D-103) y no en un punto del catálogo? Pura. */
+export function montaEnSuperficie(d: DondeMontar): d is DondeMontar & { superficie: { posicion: Vec3; normal: Vec3 } } {
+  return d.superficie !== undefined;
 }
 
 /**
