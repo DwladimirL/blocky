@@ -5,7 +5,7 @@ import { diagnosticarTaller, reiniciarDiagnosticoDePrueba } from '../diagnostico
 import { esUnionDeMecanismo, rotulasEntreRuedas } from '../fisica/puras';
 import { puedeManejarse, tipoVehiculoDe, usaJoystick } from '../manejo/ordenes';
 import type { SesionPrueba } from '../manejo/prueba';
-import { cargarFisica, fisicaSiEsta } from '../fisica/cargar';
+import { cargarFisica, estadoFisica, fisicaSiEsta } from '../fisica/cargar';
 import { PlacaCargandoFisica } from '../ui/cargando-fisica';
 import { DibujoEnganches } from '../render/enganche';
 import { avisoCintaQuieta } from '../render/objetos-mundo';
@@ -255,9 +255,10 @@ function registrarCargaFisica(ctx: Contexto): void {
     );
   };
   ctx.cancelarCargaFisica = cancelar;
-  // Para las pruebas de punta a punta y la medida de carga (`tests/unit/f14/medir-carga.cjs`): lo que dice la placa ahora (null escondida).
+  // Para las pruebas de punta a punta (`humo.cjs`, `sin-conexion.cjs`): lo que dice la placa ahora (null escondida) y en qué va la carga de la física.
   (window as unknown as { __blockyCarga?: object }).__blockyCarga = {
     placa: () => placa.estado,
+    fisica: () => estadoFisica(),
   };
 }
 

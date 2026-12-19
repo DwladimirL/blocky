@@ -4,7 +4,9 @@
 //   2) el taller coloca una pieza: se toma el bloque de la paleta y se pone en el suelo (0 → 1 pieza);
 //   3) la prueba del carro corre: con `?ejemplo=chasis-esculpido`, «Probar», W unos segundos; hay telemetría y el carro avanza;
 //   4) la placa «Algo falló» (BL-VR-10, pedido de BL-MJ-7): `__blocky.fallo.probar()` la abre, Esc la cierra, el vehículo queda en la copia de rescate y,
-//      al volver a abrir, la hoja de recuperar ofrece «Recuperar el vehículo de antes del fallo», lo abre y borra la copia. El error provocado no cuenta como fallo.
+//      al volver a abrir, la hoja de recuperar ofrece «Recuperar el vehículo de antes del fallo», lo abre y borra la copia. El error provocado no cuenta como fallo;
+//   5) la física a pedido (BL-T14-CARGA, D-124): el trozo de la física no se pide antes del taller; «Probar ▶» mientras baja muestra «Cargando la física…»,
+//      Esc cancela (no entra aunque termine) y luego entra enseguida; con toque, si la carga falla, la placa lo dice y «Volver al taller» la cierra.
 // Uso: npx vite build && node tests/e2e/humo.cjs   (en 1280 × 800 con ratón y teclado; capturas en tests/capturas/humo/ si falla)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -165,6 +167,71 @@ async function placa(ctx) {
   await otra.close();
 }
 
+/** 5: la física a pedido (D-124). El trozo `modulo-fisica-*.js` se retiene hasta soltarlo, para ver la placa; luego, con toque, se corta para ver el fallo. */
+async function fisicaAPedido(navegador) {
+  console.log('Física a pedido');
+  const ctx = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
+  let soltar = () => {};
+  const retenida = new Promise((r) => (soltar = r));
+  await ctx.route('**/modulo-fisica-*.js', async (route) => {
+    await retenida;
+    await route.continue();
+  });
+  const page = await abrir(ctx, '?ejemplo=chasis-esculpido', 'física');
+  if (!(await arranca(page, 'física'))) {
+    soltar();
+    await capturar(page, 'fisica-arranque');
+    return ctx.close();
+  }
+  const pedida = await page.evaluate(() => {
+    const t = performance.getEntriesByType('resource').find((r) => /modulo-fisica/.test(r.name));
+    return t ? t.startTime : null;
+  });
+  const listo = await page.evaluate(() => performance.now());
+  afirmar(pedida === null || pedida > 0, `el trozo de la física no viene en la carga inicial (${pedida === null ? 'aún sin pedir' : `pedido a ${Math.round(pedida)} ms`}, taller a ${Math.round(listo)} ms)`);
+  await page.locator('[data-prueba="probar"] >> visible=true').first().click();
+  const placa = page.locator('.bl-cargando-fisica');
+  await placa.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  const texto = ((await placa.textContent().catch(() => '')) || '').trim();
+  let e = await estado(page);
+  if (!afirmar(texto.startsWith('Cargando la física…') && e.modo === 'taller', `«Probar ▶» sin la física: placa «${texto}», sigue en el taller`)) await capturar(page, 'fisica-placa');
+  await page.keyboard.press('Escape');
+  await esperar(200);
+  afirmar(!(await placa.isVisible()), 'Esc cancela la espera y esconde la placa');
+  soltar();
+  const lista = await page.waitForFunction(() => window.__blockyCarga.fisica() === 'lista', null, { timeout: 30000 }).then(() => true, () => false);
+  await esperar(500);
+  e = await estado(page);
+  afirmar(lista && e.modo === 'taller', `la física termina de cargar y, cancelada, no entra a la prueba (modo «${e.modo}»)`);
+  await page.locator('[data-prueba="probar"] >> visible=true').first().click();
+  await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 5000 }).catch(() => {});
+  e = await estado(page);
+  afirmar(e.modo === 'manejo' && !(await placa.isVisible()), '«Probar ▶» con la física cargada entra enseguida, sin placa');
+  await page.close();
+  await ctx.close();
+
+  // Con toque: la carga falla (sin red para ese trozo). El fallo del recurso en la consola es el provocado: no cuenta.
+  const tactil = await navegador.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+  await tactil.route('**/modulo-fisica-*.js', (route) => route.abort('internetdisconnected'));
+  const p2 = await tactil.newPage();
+  p2.on('pageerror', (err) => errores.push(`física (toque) · página: ${err.message}`));
+  await p2.goto(BASE + '?ejemplo=chasis-esculpido');
+  if (!(await arranca(p2, 'física con toque'))) return tactil.close();
+  await p2.locator('[data-prueba="probar"] >> visible=true').first().tap();
+  const placa2 = p2.locator('.bl-cargando-fisica[data-estado="fallo"]');
+  await placa2.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+  const texto2 = ((await placa2.textContent().catch(() => '')) || '').trim();
+  afirmar(texto2.startsWith('No se pudo cargar la física. Revisa la conexión y vuelve a probar.'), `si la carga falla, la placa lo dice («${texto2}»)`);
+  const volver = p2.locator('.bl-cargando-fisica__volver');
+  const caja = await volver.boundingBox().catch(() => null);
+  afirmar(Boolean(caja && caja.width >= 44 && caja.height >= 44), `«Volver al taller» mide al menos 44 × 44 (${caja ? `${Math.round(caja.width)} × ${Math.round(caja.height)}` : '—'})`);
+  await volver.tap().catch(() => {});
+  await esperar(200);
+  const e2 = await estado(p2);
+  afirmar(!(await p2.locator('.bl-cargando-fisica').isVisible()) && e2.modo === 'taller', 'un toque en «Volver al taller» cierra la placa y queda en el taller');
+  await tactil.close();
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
     console.error('Falta dist/: corre antes «npx vite build».');
@@ -181,6 +248,7 @@ async function main() {
     await prueba(ctx);
     await placa(ctx);
     await ctx.close();
+    await fisicaAPedido(navegador);
   } finally {
     await navegador.close();
     await servidor.close();
