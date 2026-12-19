@@ -2,7 +2,7 @@
 // El enganche de cada nodo vive en `src/arranque/<nodo>.ts` (BL-INF-PARTIR); aquí solo se llaman, en el orden de siempre (el orden importa: cada uno
 // lee lo que dejaron los anteriores en el contexto). Si un nodo nuevo necesita engancharse, se suma su archivo y su línea, y se pide en la entrega.
 import { registrarPrimerosPasos } from './primeros-pasos';
-import { crearContexto } from './arranque/contexto';
+import { crearContexto, precargarFisicaAlQuedarLibre } from './arranque/contexto';
 import { registrarInterfaz } from './arranque/interfaz';
 import { registrarTaller } from './arranque/taller';
 import { registrarEnsambles } from './arranque/ensambles';
@@ -103,6 +103,8 @@ async function arrancar(): Promise<void> {
   Object.assign((window as unknown as { __blocky: object }).__blocky, { desafios });
   // Pedido de BL-MJ-7: lo que falló antes de aquí, a la placa «Algo falló».
   temprana.entregar();
+  // — simulacion-fisica — (D-124, BL-T14-CARGA): con el taller ya a la vista, la física se precarga en el primer momento libre.
+  void precargarFisicaAlQuedarLibre();
 }
 
 arrancar().catch((e) => {
