@@ -41,7 +41,11 @@ export class MonitorLogica {
   private mandaClave = '';
   private mandaHasta = 0;
 
-  constructor(private readonly hud: HTMLElement) {
+  /** `lugar` (F14): un nodo del HUD antes del cual se pone el monitor, para que llegar en su propio trozo no cambie el orden del HUD; sin él, al final. */
+  constructor(
+    private readonly hud: HTMLElement,
+    lugar: Node | null = null,
+  ) {
     this.fila = document.createElement('div');
     this.fila.className = 'bl-hud__logica';
     this.fila.dataset.prueba = 'hud-logica';
@@ -60,7 +64,8 @@ export class MonitorLogica {
     this.monitor.dataset.prueba = 'monitor-logica';
     this.monitor.setAttribute('aria-label', 'Monitor de la lógica');
     this.monitor.hidden = true;
-    hud.append(this.fila, this.avisoPlegado, this.monitor);
+    if (lugar && lugar.parentNode === hud) for (const n of [this.fila, this.avisoPlegado, this.monitor]) hud.insertBefore(n, lugar);
+    else hud.append(this.fila, this.avisoPlegado, this.monitor);
     document.addEventListener('bl:clase-tamano', () => this.colocar());
     this.placaLogica.addEventListener('click', () => this.alternar(!this.abierto));
     this.monitor.addEventListener('click', (e) => {

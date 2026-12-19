@@ -277,3 +277,8 @@ body[data-clase="CH"] .bl-logica[data-teclado] .bl-logica__cab { display: none; 
 
 /* BL-T9-CIERRE (BL-F9-VIVO 3): «Listo» de la regla abierta queda fijo al pie del cuerpo mientras se desplaza: se alcanza sin desplazar. */
 .bl-regla__cuerpo > [data-prueba="regla-listo"] { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 calc(-1 * var(--space-2)) 0 var(--surface); }
+
+/* ——— F14 (D-127): el panel mientras llega el trozo del editor, y si la red falla. Mismo lugar y cabecera que el editor ——— */
+.bl-logica__carga { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); padding-top: var(--space-3); }
+.bl-logica__carga-texto { margin: 0; font-size: 15px; line-height: 22px; color: var(--ink-muted); }
+.bl-logica__carga-texto--fallo { color: var(--worse); font-weight: 600; }
