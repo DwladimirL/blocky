@@ -4,12 +4,14 @@
 // Sin DOM ni escena: se prueba en Node. Lo que vive fuera del editor (encuadrar la cámara, la biblioteca de ensambles, la candidata de pegar) se pide por oyentes.
 import { Box3, Vector3 } from 'three';
 import type { Uid } from '../contratos/comunes';
-import type { AccionSeleccion, CajaSeleccion, ContextoAcciones, HerramientaTaller, IdAccionF10, IdAccionSeleccion, PestanaHerramienta, Seleccion } from '../contratos/seleccion';
-import { accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, NADA, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionPorCaja, seleccionTodo, seleccionValida } from '../contratos/seleccion';
+import type { MallaPieza } from '../contratos/malla';
+import { aristasDeMalla, leerIdArista, MM_POR_M, nombreDeCara, normalDeCara } from '../contratos/malla';
+import type { AccionMoldear, AccionSeleccion, CajaSeleccion, ClaseSubelemento, IdSubelemento, ContextoAcciones, HerramientaTaller, IdAccionF10, IdAccionSeleccion, PestanaHerramienta, Seleccion, SeleccionSubelemento, SeleccionTaller } from '../contratos/seleccion';
+import { accionesMoldearPara, accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, idSubelementoBienFormado, NADA, NOMBRE_SUBELEMENTO, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionPorCaja, seleccionTodo, seleccionValida } from '../contratos/seleccion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaPieza } from '../vehiculo/geometria';
+import { cajaPieza, cuaternionDe } from '../vehiculo/geometria';
 import type { ModeloVehiculo } from '../vehiculo/modelo';
 import { comprobarNombrePieza } from '../vehiculo/nombres-pieza';
 import { desoldar, estaSoldada, soldar } from '../vehiculo/soldadura';
@@ -158,12 +160,87 @@ function seTocanSolas(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): boo
   return unionPorCercania(solo, def, a, b) !== null;
 }
 
+// — F11 (BL-T11-SUBSEL, D-101): la placa de un subelemento —
+
+/** Milímetros enteros con los miles separados por un espacio que no corta la línea, como en `Seleccion.md` v4 («1 000 mm»). */
+export const fmtMm = (x: number) => String(Math.round(x)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+const conSignoMm = (x: number) => `${Math.round(x) < 0 ? '−' : ''}${fmtMm(Math.abs(x))}`;
+
+/**
+ * La medida de la placa de un subelemento (`Seleccion.md` v4), sin el nombre de la pieza: «X −250 · Y 500 · Z 500 mm» (un vértice, en el marco del vehículo),
+ * «1 000 mm» (el largo de una arista, o la suma de varias), «1 000 × 500 mm» (una cara: su largo y su ancho en su plano). Vacía si no hay nada que medir. Pura.
+ */
+export function medidaDeSubelemento(malla: Pick<MallaPieza, 'vertices' | 'caras'>, s: Pick<SeleccionSubelemento, 'clase' | 'ids'>, aVehiculoMm?: (p: readonly number[]) => readonly number[]): string {
+  const pos = new Map(malla.vertices.map((v) => [v.id, v.p]));
+  if (s.clase === 'vertice') {
+    if (s.ids.length !== 1) return '';
+    const p = pos.get(s.ids[0] as number);
+    if (!p) return '';
+    const q = aVehiculoMm ? aVehiculoMm(p) : p;
+    return `X ${conSignoMm(q[0]!)} · Y ${conSignoMm(q[1]!)} · Z ${conSignoMm(q[2]!)} mm`;
+  }
+  if (s.clase === 'arista') {
+    let total = 0;
+    for (const id of s.ids) {
+      const ab = leerIdArista(String(id));
+      const a = ab && pos.get(ab[0]);
+      const b = ab && pos.get(ab[1]);
+      if (a && b) total += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    }
+    return total > 0 ? `${fmtMm(total)} mm` : '';
+  }
+  if (s.ids.length !== 1) return '';
+  const c = malla.caras.find((x) => x.id === s.ids[0]);
+  const n = normalDeCara(malla, s.ids[0] as number);
+  if (!c || !n) return '';
+  // El largo va por la arista más larga de la cara; el ancho, por la dirección de la cara que la cruza (n × u).
+  const ps = c.v.map((i) => pos.get(i)!);
+  let u: [number, number, number] = [1, 0, 0];
+  let mejor = -1;
+  for (let i = 0; i < ps.length; i++) {
+    const a = ps[i]!;
+    const b = ps[(i + 1) % ps.length]!;
+    const d: [number, number, number] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const l = Math.hypot(...d);
+    if (l > mejor) ((mejor = l), (u = [d[0] / l, d[1] / l, d[2] / l]));
+  }
+  const w: [number, number, number] = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+  const ext = (e: readonly number[]) => {
+    const t = ps.map((p) => p[0] * e[0]! + p[1] * e[1]! + p[2] * e[2]!);
+    return Math.max(...t) - Math.min(...t);
+  };
+  return `${fmtMm(ext(u))} × ${fmtMm(ext(w))} mm`;
+}
+
+/**
+ * La placa de un subelemento (`Seleccion.md` v4): «Vértice · Bloque · X −250 · Y 500 · Z 500 mm», «Arista · Bloque · 1 000 mm», «Cara de arriba · Bloque ·
+ * 1 000 × 500 mm», «4 aristas · Bloque · 3 000 mm», «3 vértices · Bloque». Pura.
+ */
+export function placaDeSubelemento(malla: Pick<MallaPieza, 'vertices' | 'caras'>, s: Pick<SeleccionSubelemento, 'clase' | 'ids'>, nombrePieza: string, aVehiculoMm?: (p: readonly number[]) => readonly number[]): string {
+  const cuantos = s.ids.length === 1 ? (s.clase === 'cara' ? nombreDeCara(malla, s.ids[0] as number) : NOMBRE_SUBELEMENTO[s.clase][0]) : `${s.ids.length} ${NOMBRE_SUBELEMENTO[s.clase][1]}`;
+  const medida = medidaDeSubelemento(malla, s, aVehiculoMm);
+  return [cuantos, nombrePieza, medida].filter(Boolean).join(' · ');
+}
+
+/** ¿Están todas las aristas en la malla? Sirve para la vuelta (Alt + clic). */
+function aristasExisten(malla: Pick<MallaPieza, 'caras'>, ids: readonly string[]): boolean {
+  const todas = new Set(aristasDeMalla(malla).map((a) => a.id as string));
+  return ids.every((id) => todas.has(id));
+}
+
 /**
  * La selección única del taller y su barra. La guarda el editor: nadie más la escribe. Herramienta abierta y pestaña van con ella porque la barra marca la
  * herramienta abierta (S7) y una herramienta que ya no aplica a lo elegido se cierra sola.
  */
 export class EditorSeleccion {
   private s: Seleccion = NADA;
+  /**
+   * F11 (BL-T11-SUBSEL, D-101): el subelemento elegido (vértice, arista o cara de la malla de la pieza `s`). Mientras hay uno, `s` es su pieza: así lo que
+   * recorre `Seleccion` (la barra de F10, el modo técnico) sigue igual, y quien sabe de F11 lee `seleccionTaller`.
+   */
+  private sub: SeleccionSubelemento | null = null;
+  /** La clase que se elige al tocar (segmento «Vértice · Arista · Cara», V/A/C). null: la que esté más cerca del toque (sin segmento todavía). */
+  private claseSub: ClaseSubelemento | null = null;
   private herr: HerramientaTaller | null = null;
   private pest: PestanaHerramienta | null = null;
   private mas = false;
@@ -195,6 +272,27 @@ export class EditorSeleccion {
 
   get seleccion(): Seleccion {
     return this.s;
+  }
+  /** F11: lo elegido con el caso `subelemento` (D-101): el subelemento si lo hay; si no, lo mismo que `seleccion`. */
+  get seleccionTaller(): SeleccionTaller {
+    return this.sub ?? this.s;
+  }
+  /** F11: el subelemento elegido, o null. */
+  get subelemento(): SeleccionSubelemento | null {
+    return this.sub;
+  }
+  /** F11: la clase que se elige al tocar la malla (null: la más cercana al toque). */
+  get claseSubelemento(): ClaseSubelemento | null {
+    return this.claseSub;
+  }
+  /**
+   * F11 (`Seleccion.md` v4): ¿se eligen vértices, aristas o caras al tocar? Con Modelar abierto sobre una sola pieza con malla (una pieza que funciona no
+   * tiene malla: D-99).
+   */
+  get eligeSubelementos(): boolean {
+    if (this.herr !== 'modelar' || (this.s.tipo !== 'pieza' && this.s.tipo !== 'punto')) return false;
+    const uid = this.s.pieza;
+    return !!this.grafo.piezas.find((p) => p.uid === uid)?.malla;
   }
   get herramienta(): HerramientaTaller | null {
     return this.herr;
@@ -244,11 +342,18 @@ export class EditorSeleccion {
   /** Revalida contra el grafo de ahora; cierra la herramienta si ya no aplica. Devuelve si algo cambió. */
   validar(): boolean {
     const v = seleccionValida(this.s, this.grafo);
-    const cambio = v !== this.s;
+    let cambio = v !== this.s;
     this.s = v;
+    if (this.sub) {
+      // Tras deshacer u otra operación: quedan los ids que siguen en la malla (D-101); si no queda ninguno, o la pieza ya no es la elegida, se limpia.
+      const w = this.s.tipo === 'pieza' && this.s.pieza === this.sub.pieza ? seleccionValida(this.sub, this.grafo) : this.s;
+      const nuevo = w.tipo === 'subelemento' ? w : null;
+      if (nuevo !== this.sub) ((this.sub = nuevo), (cambio = true));
+    }
     const herrAntes = this.herr;
     const pestAntes = this.pest;
     this.ajustarHerramienta();
+    if (this.sub && !this.eligeSubelementos) ((this.sub = null), (cambio = true));
     if (this.s.tipo === 'nada') this.mas = false;
     const algo = cambio || herrAntes !== this.herr || pestAntes !== this.pest;
     if (algo) this.avisar();
@@ -258,8 +363,13 @@ export class EditorSeleccion {
   /** Pone lo elegido (validado contra el grafo). Un punto abre Modelar · Puntos; dejar el punto vuelve a la pestaña Forma si la hay. */
   elegir(s: Seleccion): void {
     const v = seleccionValida(s, this.grafo);
-    if (mismaSeleccion(v, this.s)) return;
+    if (mismaSeleccion(v, this.s)) {
+      // Elegir la pieza del subelemento suelta el subelemento (sube un nivel).
+      if (this.sub) ((this.sub = null), this.avisar());
+      return;
+    }
     this.s = v;
+    this.sub = null;
     if (v.tipo === 'nada') this.mas = false;
     if (v.tipo === 'punto') {
       this.herr = 'modelar';
@@ -268,6 +378,59 @@ export class EditorSeleccion {
     this.ajustarHerramienta();
     this.sumandoPunto = false;
     this.avisar();
+  }
+
+  // — F11 (BL-T11-SUBSEL, D-101): vértices, aristas y caras —
+
+  /**
+   * La clase que se elige al tocar (segmento «Vértice · Arista · Cara» de la pestaña Malla, o V, A, C). Con un subelemento de otra clase elegido, se suelta
+   * (vuelve a la pieza). null: la más cercana al toque.
+   */
+  elegirClaseSubelemento(c: ClaseSubelemento | null): void {
+    if (c === this.claseSub && (!this.sub || this.sub.clase === c)) return;
+    this.claseSub = c;
+    if (this.sub && c !== null && this.sub.clase !== c) this.sub = null;
+    this.avisar();
+  }
+
+  /**
+   * Elige vértices, aristas o caras de la malla de una pieza (D-101): solo con Modelar abierto sobre esa pieza, que tiene malla. `sumar` (Mayús + clic o
+   * «Elegir más»): suma o quita los ids de la misma clase; con otra clase o en otra pieza, empieza de nuevo. Los ids que no están en la malla no se toman.
+   * Devuelve por qué no, si no se pudo.
+   */
+  elegirSubelemento(pieza: Uid, clase: ClaseSubelemento, ids: readonly IdSubelemento[], op: { sumar?: boolean } = {}): ResultadoAccion {
+    const p = this.grafo.piezas.find((x) => x.uid === pieza);
+    if (!p) return no('Esa pieza ya no está.');
+    if (!p.malla) return no('Esa pieza aún no es malla: la primera operación de Modelar la pasa.');
+    if (this.herr !== 'modelar') return no('Abre Modelar para elegir vértices, aristas o caras.');
+    const validos = [...new Set(ids)].filter((id) => idSubelementoBienFormado(clase, id));
+    if (clase === 'arista' && !aristasExisten(p.malla, validos as string[])) return no('Esa arista no está en la malla.');
+    if (validos.length === 0) return no(`Elige un ${NOMBRE_SUBELEMENTO[clase][0].toLowerCase()} de la malla.`);
+    const nuevo = seleccionValida({ tipo: 'subelemento', pieza, clase, ids: validos }, this.grafo);
+    if (nuevo.tipo !== 'subelemento') return no(`Ese ${NOMBRE_SUBELEMENTO[clase][0].toLowerCase()} no está en la malla.`);
+    let ids2 = nuevo.ids;
+    if ((op.sumar || this.mas) && this.sub && this.sub.pieza === pieza && this.sub.clase === clase) {
+      const antes = this.sub.ids;
+      const quitar = ids2.every((id) => antes.includes(id));
+      ids2 = quitar ? antes.filter((id) => !ids2.includes(id)) : [...antes, ...ids2.filter((id) => !antes.includes(id))];
+    }
+    if (this.s.tipo !== 'pieza' || this.s.pieza !== pieza) this.s = { tipo: 'pieza', pieza };
+    this.sub = ids2.length ? { tipo: 'subelemento', pieza, clase, ids: ids2 } : null;
+    this.avisar();
+    return ok();
+  }
+
+  /** Suelta el subelemento (vuelve a la pieza). */
+  soltarSubelemento(): void {
+    if (!this.sub) return;
+    this.sub = null;
+    this.avisar();
+  }
+
+  /** F11: las acciones de la barra con un subelemento (`accionesMoldearPara`: Espejo · las de su clase · Quitar · Elegir más · Más), o las de siempre. */
+  accionesMoldear(contextoF11?: ContextoAcciones['f11']): AccionMoldear[] {
+    if (!this.sub) return this.acciones();
+    return accionesMoldearPara(this.sub, this.grafo, this.def, { ...this.contexto(), ...(contextoF11 ? { f11: contextoF11 } : {}) });
   }
 
   /** Elige un punto de la escultura de la pieza (S3). */
@@ -305,11 +468,17 @@ export class EditorSeleccion {
    * Esc (`subirNivel`): suelta un nivel. «Elegir más» encendido → se apaga; una herramienta abierta → se cierra (con un punto elegido, el punto sube a su pieza);
    * algo elegido → nada. Devuelve qué soltó, o null si no había nada que soltar (para que la prueba o el modo Vía lo usen).
    */
-  subirNivel(): 'elegirMas' | 'herramienta' | 'punto' | 'seleccion' | null {
+  subirNivel(): 'elegirMas' | 'herramienta' | 'punto' | 'subelemento' | 'seleccion' | null {
     if (this.mas) {
       this.mas = false;
       this.avisar();
       return 'elegirMas';
+    }
+    // F11 (`Seleccion.md` v4): Esc suelta el subelemento y vuelve a la pieza, con Modelar abierto.
+    if (this.sub) {
+      this.sub = null;
+      this.avisar();
+      return 'subelemento';
     }
     if (this.s.tipo === 'punto') {
       this.s = { tipo: 'pieza', pieza: this.s.pieza };
@@ -376,6 +545,7 @@ export class EditorSeleccion {
       if (!desdeBarra.disponible) return no(desdeBarra.motivo ?? 'No se puede ahora.');
     }
     if (pestana && !ps.includes(pestana)) return no(`La pestaña ${pestana} no aplica a lo elegido.`);
+    if (h !== 'modelar') this.sub = null;
     this.herr = h;
     this.pest = pestana ?? (h === 'modelar' && this.s.tipo === 'punto' ? 'puntos' : (ps[0] ?? null));
     if (this.s.tipo === 'punto' && h === 'modelar' && this.pest !== 'puntos') this.s = { tipo: 'pieza', pieza: this.s.pieza };
@@ -398,6 +568,7 @@ export class EditorSeleccion {
   cerrarHerramienta(): void {
     if (!this.herr) return;
     this.herr = null;
+    this.sub = null;
     this.pest = null;
     this.sumandoPunto = false;
     if (this.s.tipo === 'punto') this.s = { tipo: 'pieza', pieza: this.s.pieza };
@@ -460,6 +631,15 @@ export class EditorSeleccion {
   /** La línea de la placa (sin la masa, que suma la hoja de stats). */
   nombre(): string {
     if (this.esTodo) return `Todo el vehículo · ${this.piezas.length} piezas`;
+    if (this.sub) {
+      const sub = this.sub;
+      const p = this.grafo.piezas.find((x) => x.uid === sub.pieza);
+      if (p?.malla) {
+        const pose = { q: cuaternionDe(p.rotacion), pos: new Vector3(...p.posicion), sx: p.espejada ? -1 : 1 };
+        const aVehiculoMm = (mm: readonly number[]) => new Vector3((pose.sx * mm[0]!) / MM_POR_M, mm[1]! / MM_POR_M, mm[2]! / MM_POR_M).applyQuaternion(pose.q).add(pose.pos).multiplyScalar(MM_POR_M).toArray();
+        return placaDeSubelemento(p.malla, sub, p.nombre ?? this.def(p.tipo)?.nombre ?? 'Pieza faltante', aVehiculoMm);
+      }
+    }
     return nombreDeSeleccion(this.s, this.grafo, this.def, { seTocan: (a, b) => seTocan(this.grafo, this.def, a, b) });
   }
 

@@ -8,6 +8,7 @@ import type { EjeGiro } from '../giro';
 import { type PiezaCopiada } from '../copiar';
 import type { IdVista } from '../../render/vistas-taller';
 import type { HerramientaTaller, Seleccion, PestanaHerramienta } from '../../contratos/seleccion';
+import { mallaConConvexos } from '../../vehiculo/colliders-malla';
 
 /** Boceto deja de ser herramienta (F9, `Herramientas.md`): es la primera pieza del catálogo. Elegir esta «pieza» abre su hoja como la herramienta de antes. */
 export const ID_PIEZA_BOCETO = 'boceto';
@@ -80,4 +81,50 @@ export function lugarDeNormal(n: { x: number; y: number; z: number }): string {
   if (ay >= ax && ay >= az) return n.y < 0 ? 'abajo' : 'arriba';
   if (az >= ax) return n.z > 0 ? 'adelante' : 'atrás';
   return n.x > 0 ? 'izquierda' : 'derecha';
+}
+
+/**
+ * F11 (BL-T11-SUBSEL, pedido de BL-T11-MALLA): el grafo con los convexos de la malla de cada pieza de `piezas` que no los tiene (`mallaConConvexos`, VHACD con el
+ * tope de `PA-21`; el casco convexo y «choque aproximado» si pasa el tope). Una pieza cuyo cálculo falla queda sin convexos (la física los pide al armar) y
+ * se dice. No cambia el grafo de entrada. Requiere Rapier iniciado.
+ */
+export function conConvexosDeMalla(grafo: GrafoVehiculo, piezas: readonly Uid[]): { grafo: GrafoVehiculo; avisos: string[] } {
+  const quiero = new Set(piezas);
+  const avisos: string[] = [];
+  const nuevas = grafo.piezas.map((p) => {
+    if (!quiero.has(p.uid) || !p.malla || (p.malla.convexos && p.malla.convexos.length > 0)) return p;
+    try {
+      return { ...p, malla: mallaConConvexos(p.malla) };
+    } catch {
+      avisos.push('No se pudo calcular el choque de la pieza moldeada: se calcula al probar.');
+      return p;
+    }
+  });
+  return { grafo: { ...grafo, piezas: nuevas }, avisos };
+}
+
+/**
+ * Corre `f` fuera del cuadro de ahora: cuando el navegador queda libre (`requestIdleCallback`, a más tardar en 200 ms) o, sin él, tras el próximo dibujo
+ * (`requestAnimationFrame` + `setTimeout`). En Node, con `setTimeout`. Devuelve cómo cancelarlo.
+ */
+export function programarFueraDelCuadro(f: () => void): () => void {
+  const g = globalThis as unknown as {
+    requestIdleCallback?: (cb: () => void, op?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+    requestAnimationFrame?: (cb: () => void) => number;
+    cancelAnimationFrame?: (id: number) => void;
+  };
+  if (g.requestIdleCallback && g.cancelIdleCallback) {
+    const id = g.requestIdleCallback(f, { timeout: 200 });
+    return () => g.cancelIdleCallback!(id);
+  }
+  let t: ReturnType<typeof setTimeout> | null = null;
+  let raf: number | null = null;
+  const despues = () => (t = setTimeout(f, 0));
+  if (g.requestAnimationFrame) raf = g.requestAnimationFrame(despues);
+  else despues();
+  return () => {
+    if (raf !== null) g.cancelAnimationFrame?.(raf);
+    if (t !== null) clearTimeout(t);
+  };
 }
