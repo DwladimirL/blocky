@@ -2,6 +2,7 @@
 import type { GrafoSerializado, ResultadoLectura } from './vehiculo';
 // La lectura del grafo es pura (solo depende de los contratos), como en `ensambles.ts`.
 import { leerGrafo } from '../vehiculo/serializacion';
+import { mallaBienFormada } from './malla';
 
 export interface PlanoGuardado {
   id: string;
@@ -28,8 +29,25 @@ export interface ResumenPlano {
  * así que un plano de F9 o de antes se abre igual.
  * - `PiezaColocada.espejada` (solo `true`) y `gemela` (recíproca, a otra pieza): mal armados, se quitan y la pieza va a `camposDescartados`.
  * - `Union` con un extremo `PUNTO_LIBRE`: con `ancla` y sin ser un acople; si no, la unión se quita y va a `unionesDescartadas`. Una `normal` mal armada se quita sola.
+ * - F11 (D-95): `PiezaColocada.malla` se guarda tal cual (el plano es el grafo serializado: guardar no hace nada aparte) y al leer se comprueba su forma con
+ *   `mallaBienFormada` (barato: no recorre cruces). Mal armada, se quita y la pieza va a `mallasDescartadas`: se abre con su forma de catálogo o esculpida.
+ *   Un plano de F10 no trae mallas y se abre igual. `VERSION_GRAFO` no sube.
  * Pura.
  */
 export function leerVehiculoDePlano(plano: Pick<PlanoGuardado, 'vehiculo'>, tipoExiste: (tipo: string) => boolean): ResultadoLectura {
-  return leerGrafo(plano.vehiculo, tipoExiste);
+  const r = leerGrafo(plano.vehiculo, tipoExiste);
+  if (!r.ok) return r;
+  const mallasDescartadas: string[] = [];
+  for (const p of r.grafo.piezas) {
+    if (p.malla !== undefined && !mallaBienFormada(p.malla)) {
+      delete p.malla;
+      mallasDescartadas.push(p.uid);
+    }
+  }
+  return mallasDescartadas.length ? { ...r, mallasDescartadas } : r;
+}
+
+/** Los uids de las piezas del plano que traen malla (F11), en el orden del grafo. Para el resumen y la medida de `PA-21`. Pura. */
+export function piezasConMalla(plano: Pick<PlanoGuardado, 'vehiculo'>): string[] {
+  return plano.vehiculo.grafo.piezas.filter((p) => p.malla !== undefined).map((p) => p.uid);
 }

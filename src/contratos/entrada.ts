@@ -68,6 +68,18 @@ export const BOTONES = [
   'vistaArriba',
   'vistaAbajo',
   'vistaLibre',
+  // F11 (BL-T11-CONTRATOS, D-100, D-101, BL-P9): moldear. Elegir la clase de subelemento (V vértice, A arista, C cara, con Modelar · Malla abierto) y el pincel
+  // ([ ] radio, Mayús + [ ] fuerza, Espacio un toque, Alt mantenido invierte Empujar ↔ Tirar). Aditivo: ningún botón de antes cambia. Van aquí, entre las vistas y copiar,
+  // porque las pruebas de F4 a F10 fijan todos los demás huecos de la lista (el orden no tiene otro efecto: son claves). Teclas propuestas en `TECLAS_F11` (`src/contratos/seleccion.ts`), de contexto; las pone cada bloque de F11 en `src/entrada/entrada.ts`.
+  'subelementoVertice',
+  'subelementoArista',
+  'subelementoCara',
+  'pincelRadioMenos',
+  'pincelRadioMas',
+  'pincelFuerzaMenos',
+  'pincelFuerzaMas',
+  'pincelToque',
+  'pincelInvertir',
   'copiar',
   'pegar',
   'duplicar',
@@ -150,7 +162,10 @@ export function accionesVacias(perfil: PerfilEntrada, cuadro = 0): AccionesEntra
   return { cuadro, ejes: ejesEnCero(), botones: botonesSueltos(), pulsados: botonesSueltos(), perfil, fuente: 'ninguna' };
 }
 
-/** Los botones de F10 (BL-T10-CONTRATOS), en el orden de `BOTONES`. */
+/**
+ * Los botones de F10 (BL-T10-CONTRATOS), en el orden de `BOTONES`. D-102: `sinGrilla` conserva su nombre, pero mantener: invierte el modo de colocar
+ * (encaje libre ↔ grilla); con el encaje libre por defecto, lleva a la grilla mientras se mantiene.
+ */
 export const BOTONES_F10 = [
   'espejo',
   'elegirTodo',
@@ -172,3 +187,27 @@ export const BOTONES_GRUPO = ['grupo1', 'grupo2', 'grupo3', 'grupo4', 'grupo5', 
 
 /** Las seis vistas exactas del taller (BL-VR-4), en orden de tecla: 1 Frente, 2 Atrás, 3 Izquierda, 4 Derecha, 5 Arriba, 6 Abajo. */
 export const BOTONES_VISTA = ['vistaFrente', 'vistaAtras', 'vistaIzquierda', 'vistaDerecha', 'vistaArriba', 'vistaAbajo'] as const satisfies readonly BotonEntrada[];
+
+/** Los botones de F11 (BL-T11-CONTRATOS), en el orden de `BOTONES`. */
+export const BOTONES_F11 = [
+  'subelementoVertice',
+  'subelementoArista',
+  'subelementoCara',
+  'pincelRadioMenos',
+  'pincelRadioMas',
+  'pincelFuerzaMenos',
+  'pincelFuerzaMas',
+  'pincelToque',
+  'pincelInvertir',
+] as const satisfies readonly BotonEntrada[];
+
+/**
+ * El trazo del pincel con el dedo o el ratón (D-100), como acción abstracta: empieza al apoyar sobre la pieza, se mueve cada cuadro y termina al soltar.
+ * `cancelar` (el dedo salió del área o la pestaña perdió el foco) termina el trazo como si se soltara (`pinceles-esculpido` § Fallos). x, y en px CSS del lienzo.
+ * Con teclado, las flechas llevan el pincel por la superficie y `pincelToque` (Espacio) da un toque donde está (BL-P9 `Pinceles.md` PI7).
+ */
+export type GestoPincel =
+  | { tipo: 'empezar'; x: number; y: number; fuente: FuenteEntrada }
+  | { tipo: 'mover'; x: number; y: number }
+  | { tipo: 'soltar' }
+  | { tipo: 'cancelar' };
