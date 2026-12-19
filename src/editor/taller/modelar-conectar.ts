@@ -19,6 +19,10 @@ import { mecanismosEnVivo } from '../../rendimiento/ajustes';
 import { girarFrente, textoFrente, type SentidoFrente } from '../frente';
 import type { VistaPrevia } from './tipos';
 import { TallerCamaraGrupo } from './camara-grupo';
+import type { AccionesEntrada } from '../../contratos/entrada';
+import type { ClaseSubelemento, PestanaModelar, PestanaModelarF11 } from '../../contratos/seleccion';
+import type { ResultadoAccion } from '../seleccion';
+import { ModelarF11 } from '../../ui/modelar/controlador';
 
 export abstract class TallerModelarConectar extends TallerCamaraGrupo {
   // ——— Boceto y extruir (BL-MOD parte 8) ———
@@ -261,5 +265,78 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
     this.cancelarPrevia();
     this.modelo.aplicarCambio(r.grafo);
     this.oyentes.alAviso(`${r.piezas.length} piezas separadas: siguen unidas, sin la soldadura.`);
+  }
+
+  // ——— F11 (BL-T11-HOJAS): pestañas de Modelar (Malla · Pincel · Caja) y Combinar; la lógica vive en `src/ui/modelar/controlador.ts` ———
+  // Sin campos con inicializador (regla de `src/editor/taller/`): el controlador se crea la primera vez que se lee.
+
+  declare private f11?: ModelarF11;
+
+  /** El controlador de las pestañas de Modelar de F11 (lo usan `src/arranque/gizmo.ts`, la selección de subelementos y las pruebas). */
+  get modelarF11(): ModelarF11 {
+    if (!this.f11) {
+      const t = this;
+      this.f11 = new ModelarF11({
+        get sel() {
+          return t.sel;
+        },
+        get def() {
+          return t.def;
+        },
+        get modelo() {
+          return t.modelo;
+        },
+        get escena() {
+          return t.escena;
+        },
+        get espejo() {
+          return t.espejo;
+        },
+        sincronizarPanel: () => this.sincronizarPanel(),
+        avisarNo: (m) => this.avisarNo(m),
+        aviso: (m) => this.oyentes.alAviso(m),
+        elegirPestana: (p) => this.elegirPestana(p),
+        abrirHerramienta: (h) => this.abrirHerramienta(h),
+      });
+    }
+    return this.f11;
+  }
+
+  /** Abre una pestaña de Modelar (Forma · Malla · Pincel · Caja). */
+  elegirPestanaF11(p: PestanaModelarF11): ResultadoAccion {
+    return this.modelarF11.elegirPestanaF11(p);
+  }
+
+  /** La clase de subelemento elegida en la pestaña Malla (V · A · C) y el paso de moverlo, en m: los lee la selección de subelementos. */
+  get claseSubelementoF11(): ClaseSubelemento {
+    return this.modelarF11.claseSubelementoF11;
+  }
+
+  get pasoSubelementoF11M(): number {
+    return this.modelarF11.pasoSubelementoF11M;
+  }
+
+  protected pestanasHojaModelar(): (PestanaModelar | PestanaModelarF11)[] {
+    return this.modelarF11.pestanasHoja();
+  }
+
+  protected sincronizarModelarF11(): boolean {
+    return this.modelarF11.sincronizar();
+  }
+
+  protected override teclasModelarF11(a: AccionesEntrada): boolean {
+    return this.modelarF11.teclas(a);
+  }
+
+  protected override subirNivelModelarF11(): boolean {
+    return this.modelarF11.subirNivel();
+  }
+
+  protected override accionModelarF11(id: string): ResultadoAccion | null {
+    return this.modelarF11.accion(id);
+  }
+
+  protected override gizmoTapadoF11(): boolean {
+    return this.modelarF11.gizmoTapado();
   }
 }

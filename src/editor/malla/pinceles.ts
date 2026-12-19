@@ -27,12 +27,10 @@ import type { AjustePincel, CopiaTrazo, GrillaEspacial, MallaPieza, OperacionSub
 import { masaMallaKg, MM_POR_M } from '../../contratos/malla';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { moldearPieza } from './index';
+import { subdividir } from '../../catalogo/malla/operaciones/poligonal';
 
-/**
- * La operación `subdividir` de `operaciones-malla` que usa «Afinar». Hoy null: BL-T11-OPS-B aún no está en `develop`. Al fusionarlo, el cierre la pone aquí
- * (o quien llama la pasa a `afinarPieza`).
- */
-export const SUBDIVIDIR_PINCEL: OperacionSubdividir | null = null;
+/** La operación `subdividir` de `operaciones-malla` (BL-T11-OPS-B) que usa «Afinar»: parte en cuatro los triángulos bajo el pincel (BL-T11-HOJAS). */
+export const SUBDIVIDIR_PINCEL: OperacionSubdividir | null = (malla, pedido) => subdividir(malla, pedido);
 
 /** Una pieza cruza el plano X = 0 si su malla entra más que esto del otro lado, en mm (como `MARGEN_PLANO_M` de `simetria.ts`). */
 export const MARGEN_PLANO_MM = 10;

@@ -49,6 +49,9 @@ export abstract class TallerSeleccion extends TallerBase {
 
   /** Aplica una acción de la barra contextual o de su menú «Más» por su `id` (`data-accion`); avisa lo hecho o el motivo. */
   aplicarAccion(id: IdAccionSeleccion): ResultadoAccion {
+    // F11 (BL-T11-HOJAS): Combinar y las operaciones de la barra por clase abren la hoja de Modelar.
+    const f11 = this.accionModelarF11(id as string);
+    if (f11) return f11;
     const r = this.sel.aplicarAccion(id);
     if (!r.ok) this.oyentes.alAviso(r.motivo);
     else if (r.aviso) this.oyentes.alAviso(r.aviso);
@@ -112,6 +115,7 @@ export abstract class TallerSeleccion extends TallerBase {
    */
   subirNivel(): boolean {
     if (this.gizmo.pulsar('subirNivel')) return true;
+    if (this.subirNivelModelarF11()) return true;
     // F9 (cierre de la tanda 3): Lógica es una hoja más: Esc o «◀ Taller» la cierran antes que soltar lo elegido.
     if (this.editorLogica.estaAbierto) return (this.editorLogica.cerrar(), true);
     if (this.montando) return (this.cancelarMontaje(false), true);
@@ -133,6 +137,28 @@ export abstract class TallerSeleccion extends TallerBase {
     return { ok: true };
   }
 
+  // ——— F11 (BL-T11-HOJAS): ganchos de las pestañas de Modelar; los pone la capa `modelar-conectar` ———
+
+  /** Teclas con una pestaña de Modelar de F11 abierta (Caja, Pincel, aplicar). true si las usó. */
+  protected teclasModelarF11(_a: AccionesEntrada): boolean {
+    return false;
+  }
+
+  /** Esc con algo de F11 abierto (trazo, operación, Combinar, caja movida): lo suelta. true si soltó algo. */
+  protected subirNivelModelarF11(): boolean {
+    return false;
+  }
+
+  /** Una acción de la barra que abre la hoja de Modelar de F11 (Combinar, Hueco, Bisel…), o null si no es de F11. */
+  protected accionModelarF11(_id: string): ResultadoAccion | null {
+    return null;
+  }
+
+  /** El gizmo no se dibuja ni se agarra (Pincel, Caja o Combinar abiertos). */
+  protected gizmoTapadoF11(): boolean {
+    return false;
+  }
+
   protected avisarNo(motivo: string): ResultadoAccion {
     this.oyentes.alAviso(motivo);
     return { ok: false, motivo };
@@ -151,6 +177,8 @@ export abstract class TallerSeleccion extends TallerBase {
     // del contorno): el gizmo no se dibuja ni se agarra, así tocar el centro de una pieza no la mueve.
     const t = this.herramienta?.tipo;
     if (t === 'unir' || t === 'soldar' || t === 'cable' || t === 'boceto') return null;
+    // F11 (BL-T11-HOJAS): con el Pincel, la Caja o Combinar abiertos el toque es de la hoja.
+    if (this.gizmoTapadoF11()) return null;
     // BL-T11-DEUDA (ES3): con una pieza en la mano el gizmo es el de su fantasma; sin fantasma no se dibuja el de lo elegido (la pieza recién puesta),
     // así un toque para poner otra no agarra un asa de la de antes.
     if (t === 'pieza' && !this.candidata) return null;
@@ -222,6 +250,7 @@ export abstract class TallerSeleccion extends TallerBase {
   /** Un botón de entrada del gizmo, de girar o de quitar con lo elegido y sin herramienta de antes abierta. true si lo usó. */
   protected pulsarSeleccion(a: AccionesEntrada): boolean {
     if (this.sel.seleccion.tipo === 'nada' || this.montando || this.guardando) return false;
+    if (this.teclasModelarF11(a)) return true;
     const vieja = this.herramienta?.tipo ?? null;
     if (vieja === 'pieza' || vieja === 'boceto' || vieja === 'cable') return false;
     const ejes = this.ejesPantalla?.() ?? undefined;

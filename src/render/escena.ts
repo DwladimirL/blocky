@@ -78,6 +78,7 @@ import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, IdAsa } from '../contratos/seleccion';
 import { asaEnPunto, CapaGizmo, disponerGizmo, ejesDeCamara, radioGizmoPx, radiosDeTokens, type DibujoGizmo, type Marco } from './gizmo';
 import { distanciaParaEncuadrar, EVENTO_VISTA_TALLER, medioAltoOrtografico, pasoTransicion, posicionRejilla, radioDe, vistaPorId, type DetalleVistaTaller, type IdVista } from './vistas-taller';
+import { geometriaDeMalla } from './caja-control';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
 export const FRACCION_ENCUADRE_BANCO = 0.55;
@@ -139,6 +140,7 @@ function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo
   // Una rueda con medida elegida se dibuja con ese radio y ese ancho (D-43), los mismos que usa la física.
   const rueda = medidaDeRuedaDibujada(def, p);
   if (rueda) return geometriaRueda(rueda.radioM, rueda.anchoM, rueda.eje, rueda.llantaPct);
+  if (p.malla && p.malla.vertices.length > 0) return geometriaDeMalla(p.malla); // F11 (BL-T11-HOJAS): la pieza moldeada se dibuja con su malla.
   const esculpida = def ? esculpidaDe(def, p) : null;
   if (esculpida) return esculpida.malla();
   if (def && esParametrica(def)) return geometriaForma(def, parametrosEfectivos(def, p.parametros));

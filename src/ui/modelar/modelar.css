@@ -1,0 +1,20 @@
+/* Nodo `interfaz-informacion` (F11 · BL-T11-HOJAS): la hoja de Modelar con Malla, Pincel y Caja (BL-P9). Todo sale de los tokens de src/estilo/tokens.css. */
+.bl-modelar .bl-mod__cifras { grid-template-columns: 1fr 1fr; }
+.bl-modelar .bl-cifra[data-choque="aprox"] { background: var(--warn-tint); border: 1px solid var(--warn); border-radius: var(--radius-s, 6px); padding: var(--space-1); }
+.bl-modelar .bl-cifra .bl-cifra__mueve { display: block; color: var(--ink-muted); font-size: 11px; line-height: 14px; }
+.bl-malla__aviso { margin: var(--space-1) 0; padding: var(--space-2); background: var(--energy-tint); color: var(--ink); border-radius: var(--radius-s, 6px); font-size: 13px; line-height: 18px; }
+.bl-mod__alerta { margin: var(--space-1) 0; padding: var(--space-2); background: var(--worse-tint); color: var(--ink); border-radius: var(--radius-s, 6px); font-size: 13px; line-height: 18px; }
+.bl-mod__lectura { margin: var(--space-1) 0; font-family: var(--font-data); font-size: 13px; }
+.bl-mod__ops { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-1) 0; }
+.bl-mod__ops .bl-boton, .bl-modelar .bl-esc__chico { min-height: var(--touch-min); min-width: var(--touch-min); }
+.bl-modelar [aria-disabled="true"] { border-style: dashed; opacity: 0.7; cursor: not-allowed; }
+.bl-mod__campo { display: grid; grid-template-columns: 1fr var(--touch-min) 88px auto var(--touch-min); align-items: center; column-gap: var(--space-1); margin: var(--space-1) 0; }
+.bl-mod__campo .bl-forma__mueve { grid-column: 1 / -1; }
+.bl-mod__numero { width: 100%; min-height: var(--touch-min); font-family: var(--font-data); font-size: 15px; text-align: right; border: 1px solid var(--line); border-radius: var(--radius-s, 6px); background: var(--surface); color: var(--ink); padding: 0 var(--space-1); }
+.bl-mod__campo--malo .bl-mod__numero { border-color: var(--worse); color: var(--worse); }
+.bl-mod__deltas { display: flex; flex-direction: column; gap: 2px; margin: var(--space-1) 0; font-family: var(--font-data); font-size: 13px; }
+.bl-mod__delta.bl-mejor { color: var(--better); }
+.bl-mod__delta.bl-peor { color: var(--worse); }
+.bl-mod__pie { position: sticky; bottom: calc(-1 * var(--space-3)); background: var(--surface); padding: var(--space-2) 0; }
+.bl-mod__teclas { font-size: 11px; }
+body[data-compacto] .bl-mod__teclas, body[data-compacto] .bl-modelar .bl-cifra .bl-cifra__mueve { display: none; }

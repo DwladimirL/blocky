@@ -23,6 +23,8 @@ import {
   type HerramientaTaller,
   type IdAccionSeleccion,
   type PestanaHerramienta,
+  type PestanaModelarF11,
+  type IdAccionF11,
   type Seleccion,
   type TipoSeleccion,
 } from '../contratos/seleccion';
@@ -65,7 +67,8 @@ export const EVENTO_SOLTAR_SELECCION = 'bl:soltar-seleccion';
 export const EVENTO_PESTANA_HOJA = 'bl:pestana-hoja';
 export interface DetallePestanaHoja {
   herramienta: HerramientaTaller;
-  pestana: PestanaHerramienta;
+  /** F11 (BL-T11-HOJAS): también las pestañas de Modelar de BL-P9 (`PESTANAS_MODELAR_F11`: Malla, Pincel, Caja). */
+  pestana: PestanaHerramienta | PestanaModelarF11;
 }
 /** El ✕ de una hoja de herramienta: cerrarla y dejar la selección (`Herramientas.md` § Salir). */
 export const EVENTO_CERRAR_HOJA = 'bl:cerrar-hoja';
@@ -114,6 +117,33 @@ export const ICONO_ACCION: Record<IdAccionSeleccion, string> = {
   guardarComoPieza: '▤',
 };
 
+/**
+ * F11 (BL-T11-HOJAS, BL-P9 `Seleccion.md` v4): el ícono de las acciones de moldear (`ACCIONES_F11`). La barra las dibuja cuando la selección de un vértice,
+ * una arista, una cara o dos piezas las ofrece (`accionesMoldearPara`).
+ */
+export const ICONO_ACCION_F11: Record<IdAccionF11, string> = {
+  combinar: '◐',
+  dibujarCara: '△',
+  fusionar: '⊙',
+  extruir: '⇡',
+  hueco: '◘',
+  barrer: '↝',
+  bisel: '◿',
+  todaLaVuelta: '⟳',
+  bucle: '◎',
+  subdividir: '⊞',
+  cuchilla: '✂︎',
+  quitarSubelemento: '✕',
+};
+
+/** El ícono de cualquier acción de la barra (F9, F10 u F11). */
+export function iconoAccion(id: string): string {
+  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? '•';
+}
+
+/** Las acciones de F11 que pasan a «Más» en la barra corta (`Malla.md`, iPad vertical): Barrer, Subdividir, Cuchilla, Toda la vuelta, Fusionar y Bucle. */
+export const F11_A_MAS_EN_BARRA_CORTA: readonly IdAccionF11[] = ['barrer', 'subdividir', 'cuchilla', 'todaLaVuelta', 'fusionar', 'bucle'];
+
 /** El `data-accion` de una acción en la página: el id, salvo «Volteado», que BL-P8 nombra `volteado` (`Simetria.md`). */
 export function datoAccion(id: IdAccionSeleccion): string {
   return id === 'duplicarVolteado' ? 'volteado' : id;
@@ -133,7 +163,7 @@ const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplic
  */
 export function barraCorta(acciones: readonly AccionSeleccion[], corta: boolean): AccionSeleccion[] {
   if (!corta) return [...acciones];
-  const aMas = (a: AccionSeleccion) => a.lugar === 'barra' && (a.id === 'copiar' || a.id === 'pegar' || a.id === 'duplicarVolteado' || (a.id === 'elegirMas' && !a.activa));
+  const aMas = (a: AccionSeleccion) => a.lugar === 'barra' && (a.id === 'copiar' || a.id === 'pegar' || a.id === 'duplicarVolteado' || (a.id === 'elegirMas' && !a.activa) || (F11_A_MAS_EN_BARRA_CORTA as readonly string[]).includes(a.id));
   return acciones.map((a) => (aMas(a) ? { ...a, lugar: 'mas' as const } : a));
 }
 
@@ -163,7 +193,7 @@ function htmlBoton(a: AccionSeleccion, clase: string): string {
   const presionado = a.activa !== undefined || a.herramienta !== null ? ` aria-pressed="${a.activa === true}"` : '';
   const apagado = a.disponible ? '' : ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}"`;
   const menu = a.id === 'mas' ? ' aria-haspopup="menu" aria-expanded="false"' : '';
-  return `<button type="button" class="${clase}" data-accion="${datoAccion(a.id)}" data-prueba="ctx-${a.id}"${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${ICONO_ACCION[a.id]}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
+  return `<button type="button" class="${clase}" data-accion="${datoAccion(a.id)}" data-prueba="ctx-${a.id}"${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${iconoAccion(a.id)}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
 }
 
 /** Los botones de la barra (las acciones con `lugar: 'barra'`, en el orden del contrato). Vacío con «nada». */
@@ -305,6 +335,18 @@ export interface DatosBarra {
   todo?: boolean;
 }
 
+/** Suma las acciones de F11 que aún no están: Combinar justo después de Unir (o al final de lo de la barra). Pura. */
+export function conAccionesF11(acciones: readonly AccionSeleccion[], extra: readonly AccionSeleccion[]): AccionSeleccion[] {
+  const r = [...acciones];
+  for (const a of extra) {
+    if (r.some((b) => b.id === a.id)) continue;
+    const tras = r.findIndex((b) => b.id === 'unir');
+    const i = tras >= 0 ? tras + 1 : r.findIndex((b) => b.lugar !== 'barra' || b.id === 'quitar' || b.id === 'elegirMas' || b.id === 'mas');
+    r.splice(i < 0 ? r.length : i, 0, a);
+  }
+  return r;
+}
+
 /** Los datos de la barra leídos del contrato (`accionesPara`, `nombreDeSeleccion`): la barra no pregunta nada al editor. */
 export function datosDeBarra(
   seleccion: Seleccion,
@@ -360,6 +402,8 @@ export class BarraContextual {
   private visible = true;
   /** El último lugar calculado (para las pruebas de punta a punta: `data-lado`). */
   lugar: LugarBarra | null = null;
+  /** F11 (BL-T11-HOJAS): acciones de moldear que suma quien sabe del grafo (Combinar con dos piezas); las que ya vienen no se repiten. */
+  private extraF11: ((d: DatosBarra) => AccionSeleccion[]) | null = null;
 
   constructor(
     private readonly raiz: HTMLElement,
@@ -413,9 +457,15 @@ export class BarraContextual {
     this.raiz.dataset.sel = 'nada';
   }
 
+  /** F11: quien suma las acciones de moldear a la barra (Combinar va después de Unir, `Seleccion.md` v4). */
+  fijarAccionesF11(fn: ((d: DatosBarra) => AccionSeleccion[]) | null): void {
+    this.extraF11 = fn;
+    if (this.datos) this.mostrar(this.datos);
+  }
+
   /** Dibuja lo elegido; null (o «nada») la esconde y deja la pista. Repinta solo si algo cambió. */
   mostrar(d: DatosBarra | null): void {
-    const datos = d && d.seleccion.tipo !== 'nada' && d.acciones.length > 0 ? d : null;
+    const datos = d && d.seleccion.tipo !== 'nada' && d.acciones.length > 0 ? { ...d, acciones: conAccionesF11(d.acciones, this.extraF11?.(d) ?? []) } : null;
     const antes = this.datos;
     this.datos = datos;
     const tipo: TipoSeleccion = datos?.seleccion.tipo ?? 'nada';
@@ -651,7 +701,7 @@ export class BarraContextual {
 export type HerramientaHoja = HerramientaTaller | 'boceto';
 
 const NOMBRE_HERRAMIENTA: Record<HerramientaHoja, string> = { modelar: 'Modelar', conectar: 'Conectar', ajustar: 'Ajustar', boceto: 'Boceto' };
-const NOMBRE_PESTANA: Record<PestanaHerramienta, string> = { forma: 'Forma', puntos: 'Puntos', huecos: 'Huecos', unir: 'Unir', soldar: 'Soldar', cable: 'Cable' };
+const NOMBRE_PESTANA: Record<PestanaHerramienta | PestanaModelarF11, string> = { forma: 'Forma', puntos: 'Puntos', huecos: 'Huecos', unir: 'Unir', soldar: 'Soldar', cable: 'Cable', malla: 'Malla', pincel: 'Pincel', caja: 'Caja' };
 
 /** ¿Está desplegado «Más» en esta herramienta? Se recuerda por herramienta mientras dura la sesión (`TODO(spec)` del diseño: por sesión o guardado). */
 const masDesplegado = new Map<HerramientaHoja, boolean>();
@@ -666,7 +716,7 @@ export function fijarMasAbierto(h: HerramientaHoja, si: boolean): void {
  * La cabecera de una hoja de herramienta: título «Modelar · Bloque», ✕ (cierra la hoja y deja la selección) y, si hay más de una, las pestañas que aplican
  * (`pestanasModelar`, `pestanasConectar`), con la activa marcada.
  */
-export function htmlCabezaHoja(o: { herramienta: HerramientaHoja; detalle?: string; pestanas?: readonly PestanaHerramienta[]; activa?: PestanaHerramienta | null }): string {
+export function htmlCabezaHoja(o: { herramienta: HerramientaHoja; detalle?: string; pestanas?: readonly (PestanaHerramienta | PestanaModelarF11)[]; activa?: PestanaHerramienta | PestanaModelarF11 | null }): string {
   const titulo = `${NOMBRE_HERRAMIENTA[o.herramienta]}${o.detalle ? ` · ${escapar(o.detalle)}` : ''}`;
   const pestanas = o.pestanas ?? [];
   const tabs =
@@ -742,7 +792,7 @@ export function instalarHoja(caja: HTMLElement, herramienta: () => HerramientaHo
       return;
     }
     if (t.dataset.hojaPestana && h !== 'boceto') {
-      document.dispatchEvent(new CustomEvent<DetallePestanaHoja>(EVENTO_PESTANA_HOJA, { detail: { herramienta: h, pestana: t.dataset.hojaPestana as PestanaHerramienta } }));
+      document.dispatchEvent(new CustomEvent<DetallePestanaHoja>(EVENTO_PESTANA_HOJA, { detail: { herramienta: h, pestana: t.dataset.hojaPestana as PestanaHerramienta | PestanaModelarF11 } }));
     }
   });
 }

@@ -205,9 +205,11 @@ describe('espejo en X = 0 (D-92)', () => {
 
 describe('«Afinar» (D-100)', () => {
   const g = grafoCon({ uid: 'b', tipo: 'bloque', posicion: [1, 0.25, 0], rotacion: [0, 0, 0], enGrilla: true });
-  it('hoy, sin subdividir de BL-T11-OPS-B, no se aplica y dice «sin subdividir todavía»', () => {
-    expect(SUBDIVIDIR_PINCEL).toBeNull();
-    expect(afinarPieza(g, DEF, 'b', { radioMm: 100 })).toEqual({ ok: false, motivo: MOTIVO_SIN_SUBDIVIDIR });
+  // BL-T11-HOJAS: SUBDIVIDIR_PINCEL ya es el subdividir de BL-T11-OPS-B; sin él, sigue el motivo.
+  it('sin subdividir no se aplica y dice «sin subdividir todavía»; con el de BL-T11-OPS-B, afina', () => {
+    expect(SUBDIVIDIR_PINCEL).not.toBeNull();
+    expect(afinarPieza(g, DEF, 'b', { radioMm: 100 }, null)).toEqual({ ok: false, motivo: MOTIVO_SIN_SUBDIVIDIR });
+    expect(afinarPieza(g, DEF, 'b', { radioMm: 300 }).ok).toBe(true);
   });
   it('se ofrece sobre un Bloque grueso (aristas de 500 mm, radio 100) y no sobre la caja fina con radio 150 (aristas de hasta 71 mm)', () => {
     const eb = empezarTrazo(g, DEF, 'b', ajuste());
