@@ -1,6 +1,7 @@
 // Arranque (BL-INF-PARTIR): lo que los archivos de enganche de `src/arranque/` comparten. `main.ts` crea el contexto con `crearContexto` y lo pasa,
 // en orden, a la función `registrar…` de cada nodo; cada una llena su parte. Lo que cambia mientras se juega (la prueba, el HUD de vuelo, el
 // diagnóstico…) se lee siempre como `ctx.x` en el momento, nunca copiado, para que todos vean lo mismo.
+import type { ToquePrueba } from './toque-prueba';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, type Catalogo } from '../catalogo';
 import { banderaEncendida, BANDERA_F12 } from '../contratos/banderas';
@@ -125,6 +126,8 @@ export interface Contexto {
   modoEscenario: ModoEscenario | null;
   /** La banda de avisos de F12 en la prueba (`AvisosInteraccion.md`): null sin `?f12`. */
   bandaAvisos: BandaAvisos12 | null;
+  /** F12 (BL-T12-ARREGLOS): tocar objetos y la Cinta en la prueba, la leyenda y la insignia «!» (`toque-prueba.ts`). null sin `?f12`. */
+  toquePrueba: ToquePrueba | null;
   /** «Vagones» del modo «Vía»: abre o cierra la hoja «Poner en la vía». */
   alternarHojaConvoy: () => Promise<void>;
   refrescarStatsTren: () => void;
@@ -211,6 +214,7 @@ export async function crearContexto(): Promise<Contexto> {
     f12,
     modoEscenario: null,
     bandaAvisos: null,
+    toquePrueba: null,
     prueba: null,
     vuelo: null,
     pruebaGrafo: null,

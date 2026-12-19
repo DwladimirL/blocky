@@ -112,6 +112,7 @@ export function registrarPrueba(ctx: Contexto): void {
     if (!prueba) return;
     prueba.salir();
     pantallaConvoy.salirPrueba();
+    ctx.toquePrueba?.salir();
     // F12: la banda se vacía y los objetos vuelven a dibujarse en su lugar de salida (la prueba los movía; el escenario no cambió, D-11).
     ctx.bandaAvisos?.vaciar();
     const modoEsc = ctx.modoEscenario;

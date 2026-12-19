@@ -239,7 +239,8 @@ async function sinBandera(ctx, t) {
   const texto = (await visible(page, '[data-prueba="boton-via"]').textContent()) ?? '';
   afirmar(texto.includes('Vía') && !texto.includes('Mundo'), `el botón dice «Vía» («${texto.trim()}»)`);
   afirmar((await page.locator('[data-pieza="cinta"], [data-prueba="pieza-cinta"]').count()) === 0, 'la Cinta no está en la paleta');
-  afirmar((await page.locator('.bl-aviso12').count()) === 0 && (await page.evaluate(() => !('__blockyF12' in window))), 'sin banda ni modo Escenario');
+  // BL-T12-ARREGLOS: la banda existe también sin ?f12 (escondida; solo dice A6 al probar con una Cinta de un plano), pero no se ve.
+  afirmar((await page.locator('.bl-aviso12:not([hidden])').count()) === 0 && (await page.evaluate(() => !('__blockyF12' in window))), 'sin banda a la vista ni modo Escenario');
   await page.close();
   const con = await abrir(ctx, '?f12', `${t.id} con f12`);
   afirmar((await con.locator('[data-prueba="pieza-cinta"]').count()) >= 1, 'con ?f12 la Cinta está en la paleta');

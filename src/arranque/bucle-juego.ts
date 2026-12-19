@@ -69,6 +69,7 @@ function cuadroF12(ctx: Contexto, prueba: SesionPrueba, dtS: number, base: BaseF
     }
   }
   if (banda) for (const ev of prueba.sim.tomarEventosCinta()) banda.avisar(avisoDeCinta(ev));
+  ctx.toquePrueba?.cuadro(prueba);
 }
 
 export function registrarBucle(ctx: Contexto): void {
@@ -141,6 +142,7 @@ export function registrarBucle(ctx: Contexto): void {
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
         // F12: la banda de avisos sigue el borde de abajo del HUD (su alto cambia con sus avisos).
         ctx.bandaAvisos?.colocar();
+        ctx.toquePrueba?.refrescar();
         if (prueba.convoy) pantallaConvoy.actualizar(prueba.telemetria.enganches ?? []);
         if (escenario.banco) {
           const b = prueba.banco;
