@@ -1,0 +1,32 @@
+/* BL-MJ-11: la hoja «Vista» y el tamaño del texto. Colores y medidas de src/estilo/tokens.css. */
+.bl-vista-fondo { position: fixed; inset: 0; z-index: var(--z-sheet); display: flex; align-items: center; justify-content: center; padding: var(--space-3); }
+.bl-vista-fondo[hidden] { display: none; }
+.bl-vista-hoja {
+  background: var(--bl-color-panel-solido); color: var(--bl-color-texto); border: 1px solid var(--bl-color-borde); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra);
+  width: min(var(--tarjeta-w-tableta), 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
+}
+.bl-vista-hoja__cabeza { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bl-color-borde); }
+.bl-vista-hoja__cabeza h2 { margin: 0; font-size: var(--bl-texto-grande); }
+.bl-vista-hoja__cerrar { min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-vista-hoja__cuerpo { overflow-y: auto; padding: var(--space-2) var(--space-3) var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+.bl-vista-hoja__grupo { border: 0; margin: 0; padding: 0; min-width: 0; }
+.bl-vista-hoja__grupo legend { padding: 0; margin-bottom: var(--space-1); font-size: var(--bl-texto-chico); font-weight: 600; color: var(--bl-color-texto-suave); text-transform: uppercase; letter-spacing: 0.04em; }
+.bl-vista-hoja__opciones { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.bl-vista-hoja__opcion { position: relative; flex: 1 1 auto; }
+.bl-vista-hoja__opcion input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.bl-vista-hoja__opcion span {
+  display: flex; align-items: center; justify-content: center; min-height: var(--touch-min); padding: 0 var(--space-3); white-space: nowrap;
+  border: 1px solid var(--bl-color-borde); border-radius: var(--bl-radio); background: var(--surface); font-weight: 600;
+}
+.bl-vista-hoja__opcion input:checked + span { background: var(--bl-color-acento); color: var(--bl-color-acento-texto); border-color: var(--accent-edge); }
+.bl-vista-hoja__opcion input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.bl-vista-hoja__nota { margin: 0; font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); }
+.bl-boton--vista { min-width: var(--touch-min); font-weight: 700; }
+
+/*
+ * Tamaño del texto (125 · 150 %): `zoom` con `--escala-texto` sobre los paneles que el CSS coloca (barra, paleta, hojas, HUD, diálogos). Crecen el texto y
+ * sus botones juntos, como el zoom del navegador, sin tocar el lienzo 3D ni lo que se coloca en píxeles de la escena (la barra contextual sigue al gizmo).
+ */
+:root[data-texto] #bl-app > :not(canvas):not(.bl-ctx-caja):not(svg):not(.bl-etiquetas) { zoom: var(--escala-texto); }
+/* En el teléfono la barra de arriba ya es de íconos y llena el ancho: crece solo a 110 % (a 150 % «Probar» saldría de la pantalla). */
+:root[data-texto] body[data-compacto="si"] #bl-app > .bl-barra.bl-barra:not(canvas) { zoom: 1.1; }
