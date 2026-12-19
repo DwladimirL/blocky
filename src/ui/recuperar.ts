@@ -72,11 +72,25 @@ export function htmlHojaRecuperar(datos: DatosRecuperar, ahora?: Date): string {
       </div>`;
 }
 
+/**
+ * BL-VR-14: los diálogos que tapan la hoja de recuperar, o que ella taparía (en el teléfono, «Cargar» de Planos quedaba debajo): mientras uno está a la
+ * vista, la hoja se aparta (se esconde sin elegir nada) y vuelve igual al cerrarlo.
+ */
+export const SELECTOR_DIALOGOS_ENCIMA = '.bl-modal:not([hidden]), .bl-vista-fondo:not([hidden]), .bl-ayuda:not([hidden])';
+
+/** ¿Se aparta la hoja? Sí si alguno de los diálogos está a la vista (ni él ni un contenedor suyo con `hidden`). Pura. */
+export function apartarHojaRecuperar(dialogos: readonly { visible: boolean }[]): boolean {
+  return dialogos.some((d) => d.visible);
+}
+
 export type EleccionRecuperar = 'seguir' | 'cero' | 'rescate';
 
 export class HojaRecuperar {
   readonly caja: HTMLElement;
   private cerrada = false;
+  private vigia: MutationObserver | null = null;
+  /** BL-VR-14: escondida porque hay un diálogo a la vista (Planos, Vista, ?). */
+  apartada = false;
 
   constructor(
     raiz: HTMLElement,
@@ -109,6 +123,14 @@ export class HojaRecuperar {
     });
     raiz.appendChild(caja);
     this.caja = caja;
+    // BL-VR-14: con Planos (u otro diálogo) abierto, la hoja se aparta para no tapar «Cargar»; vuelve al cerrarlo, sin perder lo que ofrece.
+    if (typeof MutationObserver !== 'undefined') {
+      const doc = raiz.ownerDocument;
+      this.vigia = new MutationObserver(() => this.revisarDialogos(doc));
+      // Solo el atributo `hidden` (así abren y cierran esos diálogos): sin medir nada, para no forzar el dibujo en cada cambio de la página.
+      this.vigia.observe(doc.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+      this.revisarDialogos(doc);
+    }
     // El foco va al primer botón: «Recuperar…» si hay rescate, si no «Seguir».
     caja.querySelector<HTMLButtonElement>('.bl-recuperar__botones button')?.focus({ preventScroll: true });
   }
@@ -128,6 +150,16 @@ export class HojaRecuperar {
   cerrar(): void {
     if (this.cerrada) return;
     this.cerrada = true;
+    this.vigia?.disconnect();
     this.caja.remove();
+  }
+
+  private revisarDialogos(doc: Document): void {
+    if (this.cerrada) return;
+    const dialogos = [...doc.querySelectorAll<HTMLElement>(SELECTOR_DIALOGOS_ENCIMA)].map((d) => ({ visible: d.isConnected && !d.closest('[hidden]') }));
+    const apartar = apartarHojaRecuperar(dialogos);
+    if (apartar === this.apartada) return;
+    this.apartada = apartar;
+    this.caja.hidden = apartar;
   }
 }
