@@ -92,6 +92,8 @@ export interface Contexto {
   /** El grafo y la hoja con que corre la prueba actual: el diagnóstico en vivo lee de aquí (la hoja no cambia mientras se prueba, D-11). */
   pruebaGrafo: GrafoVehiculo | null;
   pruebaHoja: ReturnType<typeof calcularHojaCarro> | null;
+  /** F13 (BL-VR-20): el golpe en N que cortó cada unión en las pruebas de esta sesión (unión → N). El diagnóstico del taller lo usa para decir «golpe X N > Y N»; solo cuenta para las uniones que siguen rotas. */
+  golpesUniones: Map<string, number>;
   /** El último diagnóstico (D-35, D-45): estimado en el taller, en vivo en la prueba. Lo muestran la interfaz y la escena; `__blocky.estado()` lo expone. */
   diagnostico: DiagnosticoCalculado | null;
   entrarPrueba: () => void;
@@ -264,6 +266,7 @@ export async function crearContexto(): Promise<Contexto> {
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,
+    golpesUniones: new Map<string, number>(),
     diagnostico: null,
     capas: null,
     dibujoEnganches: null,

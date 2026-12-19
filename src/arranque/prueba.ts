@@ -151,6 +151,12 @@ export function registrarPrueba(ctx: Contexto): void {
   function volverAlTaller(): void {
     const prueba = ctx.prueba;
     if (!prueba) return;
+    // BL-VR-20: antes de `salir()` (que libera la física y manda el daño al taller), el golpe de cada unión que se cortó, para el diagnóstico.
+    if (ctx.f13) {
+      for (const l of prueba.danoFinal.resumen.lineas) {
+        if (l.tipo === 'suelta' && l.union && l.cifra.valor !== null) ctx.golpesUniones.set(l.union, l.cifra.valor);
+      }
+    }
     prueba.salir();
     pantallaConvoy.salirPrueba();
     ctx.toquePrueba?.salir();
@@ -185,7 +191,7 @@ export function registrarPrueba(ctx: Contexto): void {
     ctx.capas?.fijarModo('taller');
     taller.activar(true);
     taller.refrescar();
-    ctx.mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def)));
+    ctx.mostrarDiag(diagnosticarTaller(modelo.grafo, def, calcularHojaCarro(modelo.grafo, def), ctx.golpesUniones));
     ctx.pintarSeleccion();
   }
   ctx.entrarPrueba = entrarPrueba;

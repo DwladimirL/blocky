@@ -16,7 +16,7 @@ export function registrarTaller(ctx: Contexto): void {
       const conFuente = consumidoresConFuente(g, def);
       const hoja = calcularHojaCarro(g, def);
       // En el taller el diagnóstico es un estimado sin simular; en la prueba lo da la telemetría (el bucle).
-      if (!ctx.prueba) ctx.mostrarDiag(diagnosticarTaller(g, def, hoja));
+      if (!ctx.prueba) ctx.mostrarDiag(diagnosticarTaller(g, def, hoja, ctx.golpesUniones));
       ui.mostrarHoja(hoja, {
         piezas: g.piezas.length,
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
