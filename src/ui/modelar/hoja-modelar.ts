@@ -369,8 +369,7 @@ export function htmlMalla(e: EstadoHojaModelar, abierto: boolean): string {
   const ops = `<div class="bl-mod__ops" role="group" aria-label="Operaciones">${e.operaciones
     .map(
       (o) =>
-        // BL-VR-9: la Cuchilla abre siempre (sin aristas elegidas, en modo Plano); su `motivo` es el de Libre y va en el título.
-        `<button type="button" class="bl-boton bl-esc__chico" data-mod="op" data-id="${o.id}" data-prueba="mod-abrir-${o.id}" ${o.disponible || o.id === 'cuchilla' ? '' : 'aria-disabled="true"'} title="${escapar(o.disponible ? NOMBRE_OPERACION[o.id] : (o.motivo ?? ''))}">${NOMBRE_OPERACION[o.id]}</button>`,
+        `<button type="button" class="bl-boton bl-esc__chico" data-mod="op" data-id="${o.id}" data-prueba="mod-abrir-${o.id}" ${o.disponible ? '' : 'aria-disabled="true"'} title="${escapar(o.disponible ? NOMBRE_OPERACION[o.id] : (o.motivo ?? ''))}">${NOMBRE_OPERACION[o.id]}</button>`,
     )
     .join('')}</div>`;
   const pasos = `<div class="bl-esc__fila" role="radiogroup" aria-label="Paso de mover">${PASOS_HOJA_M.map(

@@ -273,9 +273,9 @@ describe('el controlador: Malla · Cuchilla · Plano', () => {
     expect(c.estadoHojaF11()!.op?.objetivoElegido).toBe(`cara:${arriba.id}`);
     expect(c.estadoHojaF11()!.op?.despues?.volumenM3).toBeCloseTo(0.45 * 0.4 * 0.5, 6);
   });
-  it('el botón de la Cuchilla no se apaga sin aristas (abre en Plano)', () => {
+  it('la Cuchilla está disponible sin aristas elegidas (abre en Plano)', () => {
     const { c } = conControlador(null);
     const e = c.estadoHojaF11()!;
-    expect(e.operaciones.find((o) => o.id === 'cuchilla')?.motivo).toMatch(/Plano: corta sin elegir nada/);
+    expect(e.operaciones.find((o) => o.id === 'cuchilla')).toEqual({ id: 'cuchilla', disponible: true });
   });
 });

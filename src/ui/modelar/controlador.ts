@@ -998,11 +998,9 @@ export class ModelarF11 {
       base.elegido = sub.ids.length === 1 ? (sub.clase === 'cara' ? `${nombreDeCara(malla, sub.ids[0] as IdCara)} · ${nombre}` : `${uno} · ${nombre}`) : `${sub.ids.length} ${varios} · ${nombre}`;
     }
     base.operaciones = OPERACIONES_HOJA.map((id) => {
-      // BL-VR-9: `disponible` de la Cuchilla dice si su modo Libre tiene con qué cortar; el botón abre siempre (sin aristas elegidas, en modo Plano).
+      // BL-VR-9: la Cuchilla siempre está disponible (sin aristas o vértices elegidos abre en modo Plano).
       const motivo =
-        id === 'cuchilla' && !((sub?.clase === 'arista' || sub?.clase === 'vertice') && sub.ids.length >= 2)
-          ? 'Libre: elige en la pieza 2 o más aristas (o vértices) por donde pasa el corte (Mayús + clic suma). Plano: corta sin elegir nada.'
-          : id === 'dibujarCara' && !(sub?.clase === 'vertice' && sub.ids.length >= 3 && sub.ids.length <= 4)
+        id === 'dibujarCara' && !(sub?.clase === 'vertice' && sub.ids.length >= 3 && sub.ids.length <= 4)
             ? 'Elige en la pieza 3 o 4 vértices que rodean un hueco abierto.'
             : null;
       return motivo ? { id, disponible: false, motivo } : { id, disponible: true };

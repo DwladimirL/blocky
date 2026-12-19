@@ -190,11 +190,13 @@ describe('Con lo elegido en la pieza (BL-T11-SUBSEL)', async () => {
     const { c, sel, p, modelo } = enMalla();
     const arriba = caraDeArriba(p.malla!)!;
     const [a, , b] = aristasDeCara(p.malla!, arriba);
-    expect(c.estadoHojaF11()!.operaciones.find((o) => o.id === 'cuchilla')?.disponible).toBe(false);
+    // BL-VR-9: sin aristas elegidas la Cuchilla sigue disponible (abre en modo Plano); con 2 aristas abre en Libre.
+    expect(c.estadoHojaF11()!.operaciones.find((o) => o.id === 'cuchilla')?.disponible).toBe(true);
     expect(sel.elegirSubelemento(p.uid, 'arista', [a!, b!]).ok).toBe(true);
     expect(c.estadoHojaF11()!.operaciones.find((o) => o.id === 'cuchilla')?.disponible).toBe(true);
     c.abrirOperacionF11('cuchilla');
     const e = c.estadoHojaF11()!;
+    expect(e.op?.plano?.modo).toBe('libre');
     expect(e.op?.motivo).toBeNull();
     const caras = p.malla!.caras.length;
     expect(c.aplicarOperacionF11().ok).toBe(true);
