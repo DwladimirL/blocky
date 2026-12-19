@@ -61,6 +61,15 @@ export const BOTONES = [
   // Aditivo: ningún botón de antes cambia. Teclas en `src/entrada/entrada.ts`; los botones en pantalla, en `src/ui/camara-taller.ts`.
   'enfocar',
   'verTodo',
+  // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
+  // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
+  'probar',
+  'abrirLogica',
+  'abrirPlanos',
+  'herramientaModelar',
+  'herramientaConectar',
+  'herramientaAjustar',
+  'ayudaTeclas',
   'vistaFrente',
   'vistaAtras',
   'vistaIzquierda',
@@ -211,3 +220,182 @@ export type GestoPincel =
   | { tipo: 'mover'; x: number; y: number }
   | { tipo: 'soltar' }
   | { tipo: 'cancelar' };
+
+// — BL-MJ-5 (H5, H12 del inventario de F9): atajos coherentes y la hoja «?» —
+
+/** Los botones de BL-MJ-5, en el orden de `BOTONES`. */
+export const BOTONES_ATAJOS = [
+  'probar',
+  'abrirLogica',
+  'abrirPlanos',
+  'herramientaModelar',
+  'herramientaConectar',
+  'herramientaAjustar',
+  'ayudaTeclas',
+] as const satisfies readonly BotonEntrada[];
+
+/**
+ * Las teclas de BL-MJ-5, con el formato de `TECLAS_TALLER_F9` («Shift+Slash», «Ctrl+KeyO»). Todas solo en el taller (fuera del modo «Vía»), salvo `ayudaTeclas`,
+ * que vale en todos los modos. Son teclas que no tenían uso en el taller, y ninguna de las siete que ya cambian de sentido entre modos (H4: R, F, 1–6, WASD, [ ], V, D).
+ * P (Probar) ya era «pausa del banco» en la prueba y sigue siéndolo. «?» se lee por el carácter (`KeyboardEvent.key`), así vale en cualquier distribución de teclado;
+ * `Shift+Slash` es su lugar en la distribución de EE. UU. Las herramientas abren su hoja sobre lo elegido (sin nada elegido, avisan por qué no).
+ */
+export const TECLAS_ATAJOS = {
+  probar: ['KeyP'],
+  abrirLogica: ['KeyL'],
+  abrirPlanos: ['Ctrl+KeyO'],
+  herramientaModelar: ['KeyO'],
+  herramientaConectar: ['KeyU'],
+  herramientaAjustar: ['KeyT'],
+  ayudaTeclas: ['Shift+Slash'],
+} as const satisfies Record<(typeof BOTONES_ATAJOS)[number], readonly string[]>;
+
+/** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía» y «Mundo · Objetos» (dentro de la Vía, F12). */
+export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo';
+export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo'] as const satisfies readonly ModoAyuda[];
+
+/** Los grupos de la hoja «?», en el orden en que salen. */
+export const GRUPOS_ATAJO = ['general', 'camara', 'piezas', 'elegir', 'copiar', 'vistas', 'capas', 'modelar', 'tecnico', 'manejo', 'mecanismos', 'banco', 'via'] as const;
+export type GrupoAtajo = (typeof GRUPOS_ATAJO)[number];
+export const TITULO_GRUPO_ATAJO: Record<GrupoAtajo, string> = {
+  general: 'Modos y ayuda',
+  camara: 'Cámara',
+  piezas: 'Piezas',
+  elegir: 'Elegir y mover',
+  copiar: 'Copiar y deshacer',
+  vistas: 'Vistas exactas',
+  capas: 'Capas de análisis',
+  modelar: 'Modelar la malla',
+  tecnico: 'Modo técnico',
+  manejo: 'Manejar',
+  mecanismos: 'Mecanismos y lógica',
+  banco: 'Banco del motor',
+  via: 'Vía',
+};
+
+/**
+ * Lo que dice la hoja «?» de una acción. `texto`: qué hace, en una frase corta. En un eje, `texto` es el sentido + y `menos` el sentido −.
+ * `soloPantalla`: la acción no tiene tecla; se hace con el botón en pantalla que se nombra, y la hoja la lista igual en sus `modos`.
+ */
+export interface DescripcionAccion {
+  texto: string;
+  grupo: GrupoAtajo;
+  menos?: string;
+  soloPantalla?: { boton: string; modos: readonly ModoAyuda[] };
+}
+
+/** La descripción legible de cada acción del contrato (BL-MJ-5): la hoja «?» la lee de aquí, no se escribe a mano. Un botón o eje nuevo sin descripción no compila. */
+export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, DescripcionAccion> = {
+  // Ejes
+  acelerar: { texto: 'Acelerar', menos: 'Marcha atrás', grupo: 'manejo' },
+  girar: { texto: 'Girar a la derecha', menos: 'Girar a la izquierda', grupo: 'manejo' },
+  cabeceo: { texto: 'Nariz hacia adelante', menos: 'Nariz hacia atrás', grupo: 'manejo' },
+  alabeo: { texto: 'Alabeo (inclinar de lado)', grupo: 'manejo', soloPantalla: { boton: 'reservado: aún no lo mueve ningún control', modos: ['prueba'] } },
+  guinada: { texto: 'Guiñada a la derecha', menos: 'Guiñada a la izquierda', grupo: 'manejo' },
+  empuje: { texto: 'Empuje aparte', grupo: 'manejo', soloPantalla: { boton: 'reservado: el propulsor empuja con Acelerar', modos: ['prueba'] } },
+  camaraX: { texto: 'Cámara a la derecha', menos: 'Cámara a la izquierda', grupo: 'camara' },
+  camaraY: { texto: 'Cámara arriba', menos: 'Cámara abajo', grupo: 'camara' },
+  aceleradorBanco: { texto: 'Acelerador del motor en el banco', grupo: 'banco', soloPantalla: { boton: 'barra «Acelerador»', modos: ['prueba'] } },
+  // Botones
+  frenar: { texto: 'Frenar', grupo: 'manejo' },
+  colocar: { texto: 'Colocar la pieza', grupo: 'piezas' },
+  quitar: { texto: 'Quitar lo elegido', grupo: 'piezas' },
+  rotar: { texto: 'Girar 15° la pieza', grupo: 'piezas' },
+  rotarX: { texto: 'Girar alrededor de X', grupo: 'piezas' },
+  rotarY: { texto: 'Girar alrededor de Y', grupo: 'piezas' },
+  rotarZ: { texto: 'Girar alrededor de Z', grupo: 'piezas' },
+  deshacer: { texto: 'Deshacer', grupo: 'copiar' },
+  rehacer: { texto: 'Rehacer', grupo: 'copiar' },
+  siguientePunto: { texto: 'Punto de unión siguiente', grupo: 'piezas' },
+  anteriorPunto: { texto: 'Punto de unión anterior', grupo: 'piezas' },
+  reiniciar: { texto: 'Volver al punto de inicio', grupo: 'manejo' },
+  grupo1: { texto: 'Grupo de acción 1', grupo: 'mecanismos' },
+  grupo2: { texto: 'Grupo de acción 2', grupo: 'mecanismos' },
+  grupo3: { texto: 'Grupo de acción 3', grupo: 'mecanismos' },
+  grupo4: { texto: 'Grupo de acción 4', grupo: 'mecanismos' },
+  grupo5: { texto: 'Grupo de acción 5', grupo: 'mecanismos' },
+  grupo6: { texto: 'Grupo de acción 6', grupo: 'mecanismos' },
+  grupo7: { texto: 'Grupo de acción 7', grupo: 'mecanismos' },
+  grupo8: { texto: 'Grupo de acción 8', grupo: 'mecanismos' },
+  grupo9: { texto: 'Grupo de acción 9', grupo: 'mecanismos' },
+  camaraSiguiente: { texto: 'Pasar a la cámara siguiente', grupo: 'mecanismos' },
+  modoSiguiente: { texto: 'Modo siguiente de la lógica', grupo: 'mecanismos' },
+  subirNivel: { texto: 'Soltar un nivel; en la prueba, volver al taller', grupo: 'general' },
+  asaSiguiente: { texto: 'Asa siguiente del gizmo', grupo: 'elegir' },
+  asaAnterior: { texto: 'Asa anterior del gizmo', grupo: 'elegir' },
+  gizmoDerecha: { texto: 'Mover a la derecha', grupo: 'elegir' },
+  gizmoIzquierda: { texto: 'Mover a la izquierda', grupo: 'elegir' },
+  gizmoArriba: { texto: 'Mover arriba', grupo: 'elegir' },
+  gizmoAbajo: { texto: 'Mover abajo', grupo: 'elegir' },
+  gizmoLejos: { texto: 'Mover hacia el fondo', grupo: 'elegir' },
+  gizmoCerca: { texto: 'Mover hacia ti', grupo: 'elegir' },
+  gizmoEstirarAncho: { texto: 'Estirar a lo ancho', grupo: 'elegir' },
+  gizmoEncogerAncho: { texto: 'Encoger a lo ancho', grupo: 'elegir' },
+  gizmoEstirarAlto: { texto: 'Estirar a lo alto', grupo: 'elegir' },
+  gizmoEncogerAlto: { texto: 'Encoger a lo alto', grupo: 'elegir' },
+  gizmoEstirarFondo: { texto: 'Estirar a lo hondo', grupo: 'elegir' },
+  gizmoEncogerFondo: { texto: 'Encoger a lo hondo', grupo: 'elegir' },
+  rotarInverso: { texto: 'Girar −15°', grupo: 'piezas' },
+  enfocar: { texto: 'Enfocar lo elegido', grupo: 'camara' },
+  verTodo: { texto: 'Ver todo', grupo: 'camara' },
+  vistaFrente: { texto: 'Vista de frente', grupo: 'vistas' },
+  vistaAtras: { texto: 'Vista de atrás', grupo: 'vistas' },
+  vistaIzquierda: { texto: 'Vista izquierda', grupo: 'vistas' },
+  vistaDerecha: { texto: 'Vista derecha', grupo: 'vistas' },
+  vistaArriba: { texto: 'Vista de arriba', grupo: 'vistas' },
+  vistaAbajo: { texto: 'Vista de abajo', grupo: 'vistas' },
+  vistaLibre: { texto: 'Vista libre (perspectiva)', grupo: 'vistas' },
+  subelementoVertice: { texto: 'Elegir vértices', grupo: 'modelar' },
+  subelementoArista: { texto: 'Elegir aristas', grupo: 'modelar' },
+  subelementoCara: { texto: 'Elegir caras', grupo: 'modelar' },
+  pincelRadioMenos: { texto: 'Pincel más chico', grupo: 'modelar' },
+  pincelRadioMas: { texto: 'Pincel más grande', grupo: 'modelar' },
+  pincelFuerzaMenos: { texto: 'Pincel más suave', grupo: 'modelar' },
+  pincelFuerzaMas: { texto: 'Pincel más fuerte', grupo: 'modelar' },
+  pincelToque: { texto: 'Un toque del pincel', grupo: 'modelar' },
+  pincelInvertir: { texto: 'Invertir Empujar ↔ Tirar (mantener)', grupo: 'modelar' },
+  copiar: { texto: 'Copiar', grupo: 'copiar' },
+  pegar: { texto: 'Pegar', grupo: 'copiar' },
+  duplicar: { texto: 'Duplicar', grupo: 'copiar' },
+  espejo: { texto: 'Espejo en vivo', grupo: 'piezas' },
+  elegirTodo: { texto: 'Elegir todo', grupo: 'elegir' },
+  elegirCaja: { texto: 'Elegir por caja', grupo: 'elegir' },
+  duplicarVolteado: { texto: 'Duplicar volteado', grupo: 'copiar' },
+  menuVacio: { texto: 'Menú del espacio vacío', grupo: 'elegir' },
+  sinGrilla: { texto: 'Colocar en la grilla (mantener)', grupo: 'piezas' },
+  tecnicoCampoSiguiente: { texto: 'Campo siguiente', grupo: 'tecnico' },
+  tecnicoCampoAnterior: { texto: 'Campo anterior', grupo: 'tecnico' },
+  tecnicoAplicar: { texto: 'Aplicar el valor', grupo: 'tecnico' },
+  tecnicoSubir: { texto: 'Subir 1 mm o 0,1°', grupo: 'tecnico' },
+  tecnicoBajar: { texto: 'Bajar 1 mm o 0,1°', grupo: 'tecnico' },
+  tecnicoSubir10: { texto: 'Subir 10 mm o 1°', grupo: 'tecnico' },
+  tecnicoBajar10: { texto: 'Bajar 10 mm o 1°', grupo: 'tecnico' },
+  frenteIzquierda: { texto: 'El lado izquierdo pasa a ser el frente', grupo: 'camara', soloPantalla: { boton: '«⟲ Izquierda al frente» de la cámara', modos: ['taller'] } },
+  frenteDerecha: { texto: 'El lado derecho pasa a ser el frente', grupo: 'camara', soloPantalla: { boton: '«Derecha al frente ⟳» de la cámara', modos: ['taller'] } },
+  bancoPausa: { texto: 'Pausar o seguir el motor por dentro', grupo: 'banco' },
+  bancoAtras15: { texto: 'Cigüeñal −15° en pausa', grupo: 'banco' },
+  bancoAdelante15: { texto: 'Cigüeñal +15° en pausa', grupo: 'banco' },
+  alternarCapaEsfuerzo: { texto: 'Capa de esfuerzo', grupo: 'capas' },
+  alternarCapaAire: { texto: 'Capa de aire', grupo: 'capas' },
+  alternarCapaFlujo: { texto: 'Capa de flujo', grupo: 'capas' },
+  vientoSubir: { texto: 'Más viento en el túnel', grupo: 'capas' },
+  vientoBajar: { texto: 'Menos viento en el túnel', grupo: 'capas' },
+  probar: { texto: 'Probar el vehículo', grupo: 'general' },
+  abrirLogica: { texto: 'Abrir o cerrar Lógica', grupo: 'general' },
+  abrirPlanos: { texto: 'Abrir Planos', grupo: 'general' },
+  herramientaModelar: { texto: 'Modelar lo elegido', grupo: 'general' },
+  herramientaConectar: { texto: 'Conectar lo elegido', grupo: 'general' },
+  herramientaAjustar: { texto: 'Ajustar lo elegido', grupo: 'general' },
+  ayudaTeclas: { texto: 'Esta hoja de atajos', grupo: 'general' },
+  viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
+  viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
+  viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },
+  viaCambiarForma: { texto: 'Cambiar la forma del tramo', grupo: 'via' },
+  viaAnadirPunto: { texto: 'Añadir un punto al trazo libre', grupo: 'via' },
+  modoVia: { texto: 'Entrar o salir del modo Vía', grupo: 'general' },
+};
+
+/** Validador puro: las acciones del contrato sin descripción (debe salir vacío; el tipo ya lo exige, esto lo comprueba en ejecución). */
+export function accionesSinDescripcion(): string[] {
+  return [...EJES, ...BOTONES].filter((a) => !DESCRIPCION_ACCIONES[a]?.texto);
+}
