@@ -29,7 +29,7 @@ import { material as materialDe } from '../catalogo/materiales';
 import type { Candidata } from './candidata';
 import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, grafoSin, puntoBajo, puntosLibres, tipoUnionPara } from './candidata';
 import type { CandidataEncaje, ModoEncaje } from './encaje-superficie';
-import { deslizarSobreCara, encajar, superficieBajoRayo } from './encaje-superficie';
+import { deslizarSobreCara, encajar, superficieBajoRayo, superficieDePunto } from './encaje-superficie';
 import { fantasmaGemelo } from './simetria';
 import { aristasConCentro, cambiarHueco, cortarConLinea, esculpidoActual, lugarEnPieza, moverPuntoEnConjunto, motivoNoEsculpible, ponerHueco, quitarHueco, quitarPunto, restablecerEsculpido, segmentosHueco, sumarPunto, sumarPuntoEn } from './esculpir';
 import type { LugarEnPieza, ModoVecinas, ResultadoEsculpir } from './esculpir';
@@ -71,7 +71,7 @@ import type { AlmacenEnsambles, CalculoMontaje } from '../ensambles';
 import { calcularMontaje, calcularMontajeEnSuperficie, conPuntosMontaje, esSalidaDeGiro, guardarEnsamble, indicePunto, montarEnVacio } from '../ensambles';
 import type { EnsambleGuardado, PuntoMontaje } from '../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../ui/biblioteca-ensambles';
-import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, SuperficieBajoPuntero, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
+import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, SuperficieBajoPuntero, HerramientaTaller, Seleccion, IdAccionSeleccion, IdAsa, PestanaConectar, PestanaHerramienta, PestanaModelar } from '../contratos/seleccion';
 import { BOTONES_TALLER_F9, GIRO_GRUPO_MAX_GRADOS, GIRO_GRUPO_MIN_GRADOS, PASO_MOVER_GRUPO_POR_DEFECTO_M, acotarPasoMoverM, asaPorId, piezasDe } from '../contratos/seleccion';
 import { EditorSeleccion, seleccionDePiezas, type ResultadoAccion } from './seleccion';
 import { EditorGizmo, cantidadDePuntero } from './gizmo';
@@ -130,6 +130,14 @@ const VISTA_DE_BOTON: readonly IdVista[] = ['frente', 'atras', 'izquierda', 'der
 
 const MOVIMIENTO_TOQUE_PX = 8;
 const DURACION_TOQUE_MS = 350;
+
+/**
+ * BL-T11-DEUDA (`EncajeSuperficie.md` ES3): qué queda elegido después de colocar: la pieza que se puso (no su gemela del espejo), si está en el grafo (un
+ * filtro como el del espejo pudo no dejarla). Elegir no es un paso de deshacer. Pura.
+ */
+export function eleccionTrasColocar(grafo: GrafoVehiculo, uid: Uid): Seleccion | null {
+  return grafo.piezas.some((p) => p.uid === uid) ? { tipo: 'pieza', pieza: uid } : null;
+}
 
 export class Taller {
   private herramienta: HojaDeAntes = null;
@@ -596,6 +604,9 @@ export class Taller {
     // del contorno): el gizmo no se dibuja ni se agarra, así tocar el centro de una pieza no la mueve.
     const t = this.herramienta?.tipo;
     if (t === 'unir' || t === 'soldar' || t === 'cable' || t === 'boceto') return null;
+    // BL-T11-DEUDA (ES3): con una pieza en la mano el gizmo es el de su fantasma; sin fantasma no se dibuja el de lo elegido (la pieza recién puesta),
+    // así un toque para poner otra no agarra un asa de la de antes.
+    if (t === 'pieza' && !this.candidata) return null;
     return this.activo ? this.gizmo.estado() : null;
   }
 
@@ -1103,6 +1114,11 @@ export class Taller {
       const d = this.def(c.pieza.tipo);
       const inicial = d && !c.pieza.actuador ? configuracionInicial(d) : null;
       this.modelo.colocar(inicial ? { ...c.pieza, actuador: inicial } : c.pieza, c.uniones, c.controles);
+      // BL-T11-DEUDA (`EncajeSuperficie.md` ES3): la pieza recién puesta queda elegida y la barra muestra sus acciones (en la grilla, con encaje y con
+      // espejo: se elige la que se puso, no su gemela). La pieza sigue en la mano para poner otra; Esc la suelta y deja lo elegido. Elegir no es un paso
+      // de deshacer: el único es el de colocar.
+      const elegida = eleccionTrasColocar(this.modelo.grafo, c.pieza.uid);
+      if (elegida) this.sel.elegir(elegida);
       return;
     }
     if (h.tipo === 'soldar') return this.soldarSeleccion();
@@ -1175,6 +1191,8 @@ export class Taller {
       const eje = EJES_GIRO.find((e) => a.pulsados[ACCION_DE_EJE[e]]);
       if (eje) this.elegirEje(eje);
       if (eje || a.pulsados.rotar) this.girarPor(1);
+      // BL-T11-DEUDA (ES5): Mayús + R gira −15° (sobre la normal con el encaje; sobre el eje elegido en la grilla).
+      else if (a.pulsados.rotarInverso && tipo === 'pieza') this.girarPor(-1);
     }
     if (a.pulsados.colocar) this.aplicar('teclado');
   }
@@ -1194,6 +1212,15 @@ export class Taller {
       return;
     }
     this.indicePunto = (((this.indicePunto + paso) % libres.length) + libres.length) % libres.length;
+    // BL-T11-DEUDA (ES5): con el encaje, [ y ] ponen el fantasma sobre la cara de ese punto (así se coloca solo con el teclado: [ , flechas, R, Intro).
+    if (this.encajeActivo()) {
+      const p = libres[this.indicePunto]!;
+      this.superficie = superficieDePunto(p);
+      this.ultimoCursor = null;
+      const c = encajar(this.modelo.grafo, this.def, h.id, this.superficie, this.giroNormal, h.copia?.extras);
+      if (c) return this.fijarCandidata(c);
+      this.superficie = null;
+    }
     this.recalcularEnPunto();
   }
 
@@ -1313,7 +1340,9 @@ export class Taller {
 
   /** Una vista exacta, centrada en las piezas elegidas o, sin elegir nada, en todo el vehículo (la pieza bajo el cursor no cuenta: la vista es para ver el conjunto). */
   ponerVista(id: IdVista): void {
-    const elegidas = this.cajaDe(this.seleccion);
+    // BL-T11-DEUDA (ES3): con una pieza en la mano, lo elegido es la que se acaba de poner; la vista encuadra el vehículo entero para buscar dónde va la
+    // siguiente (como antes de que quedara elegida).
+    const elegidas = this.herramienta?.tipo === 'pieza' ? new Box3() : this.cajaDe(this.seleccion);
     this.escena.ponerVista(id, elegidas.isEmpty() ? cajaVehiculo(this.modelo.vista as GrafoVehiculo, this.def) : elegidas);
     if (this.herramienta?.tipo === 'boceto') this.sincronizarPanel();
   }

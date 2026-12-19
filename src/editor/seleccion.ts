@@ -19,6 +19,7 @@ import type { ModoVecinas } from './esculpir';
 import { quitarPunto, sumarPunto, aristasConCentro, esculpidoActual } from './esculpir';
 import { conUnionesDeContacto, unionPorCercania, duplicarGrupo, escalarGrupo, FACTORES_ESCALA, grupoDe, unionesPorContacto } from './grupo';
 import { HerramientaUnir } from './herramienta-unir';
+import { motivoSinVolteado } from './simetria';
 import { NOMBRE_UNION } from './unir';
 
 /** Lo que devuelve aplicar una acción: hecho (con el aviso para la placa) o no hecho con su motivo, en una frase. */
@@ -97,6 +98,20 @@ function ordenarEspejo(acciones: AccionSeleccion[]): AccionSeleccion[] {
     resto.splice(i + 1, 0, volteado);
   }
   return espejo ? [espejo, ...resto] : resto;
+}
+
+/**
+ * BL-T11-DEUDA (`Simetria.md` SM6): «Volteado» se apaga de antemano, con su motivo, si la comprobación de `duplicarVolteado` dice que no (cruza X = 0, ya
+ * tiene gemela o la copia chocaría). Solo pregunta si el botón está y encendido. Pura (recibe el motivo como función).
+ */
+export function apagarVolteadoSiNoSe(acciones: AccionSeleccion[], motivo: () => string | null): AccionSeleccion[] {
+  const i = acciones.findIndex((a) => a.id === 'duplicarVolteado' && a.disponible);
+  if (i < 0) return acciones;
+  const m = motivo();
+  if (!m) return acciones;
+  const r = [...acciones];
+  r[i] = { ...r[i]!, disponible: false, motivo: m };
+  return r;
 }
 
 const ok = (aviso?: string): ResultadoAccion => (aviso ? { ok: true, aviso } : { ok: true });
@@ -399,8 +414,30 @@ export class EditorSeleccion {
 
   /** Las acciones de la barra contextual y de su menú «Más» para lo elegido (con las de F10 si el taller da su contexto). */
   acciones(): AccionSeleccion[] {
+    return apagarVolteadoSiNoSe(this.accionesSinPrevia(), () => this.motivoVolteado());
+  }
+
+  /**
+   * Las acciones sin la comprobación previa de Volteado: las usa `aplicarAccion`, porque «Duplicar volteado» hace esa misma comprobación al aplicarse y
+   * devuelve el mismo motivo (no se pregunta dos veces).
+   */
+  private accionesSinPrevia(): AccionSeleccion[] {
     const c = this.contexto();
     return ordenarAccionesF10(accionesTallerPara(this.s, this.grafoParaSoldar(), this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined });
+  }
+
+  private memoVolteado: { grafo: GrafoVehiculo; clave: string; motivo: string | null } | null = null;
+  /**
+   * BL-T11-DEUDA (`Simetria.md` SM6): por qué «Duplicar volteado» no se puede con lo elegido de ahora (null si se puede), con la misma comprobación que lo
+   * hace (`motivoSinVolteado` de `simetria.ts`). Se recuerda mientras no cambien el grafo ni lo elegido: la barra se repinta seguido.
+   */
+  private motivoVolteado(): string | null {
+    const g = this.grafo;
+    const clave = JSON.stringify(this.s);
+    if (this.memoVolteado && this.memoVolteado.grafo === g && this.memoVolteado.clave === clave) return this.memoVolteado.motivo;
+    const motivo = motivoSinVolteado(g, this.def, this.piezas);
+    this.memoVolteado = { grafo: g, clave, motivo };
+    return motivo;
   }
 
   private memoSoldar: { grafo: GrafoVehiculo; clave: string; r: GrafoVehiculo } | null = null;
@@ -431,7 +468,7 @@ export class EditorSeleccion {
    * nada y devuelve su motivo (el mismo que muestra el botón). Cada cambio del grafo es un solo paso de deshacer.
    */
   aplicarAccion(id: IdAccionSeleccion): ResultadoAccion {
-    const a = (this.s.tipo === 'nada' ? this.accionesSinNada() : this.acciones()).find((x) => x.id === id);
+    const a = (this.s.tipo === 'nada' ? this.accionesSinNada() : this.accionesSinPrevia()).find((x) => x.id === id);
     if (!a) return no(this.s.tipo === 'nada' ? 'No hay nada elegido.' : 'Esa acción no aplica a lo elegido.');
     if (!a.disponible) return no(a.motivo ?? 'No se puede ahora.');
     const uids = this.piezas;
