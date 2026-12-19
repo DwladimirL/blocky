@@ -320,7 +320,7 @@ async function recorrido(nav, t) {
   const sil = await page.evaluate(() => {
     const s = document.querySelector('.bl-guardar [data-prueba="guardar-silueta"]');
     const r = s?.getBoundingClientRect();
-    return s ? { w: Math.round(r.width), h: Math.round(r.height), poligonos: s.querySelectorAll('polygon').length } : null;
+    return s ? { w: Math.round(r.width), h: Math.round(r.height), poligonos: (decodeURIComponent(s.getAttribute('src') ?? '').match(/<polygon /g) ?? []).length } : null;
   });
   afirmar(!!sil && sil.w === 64 && sil.h === 48 && sil.poligonos >= 1, `la hoja lleva la silueta de 64 × 48 (${JSON.stringify(sil)})`);
   const escG = await page.evaluate(escenaLibre);

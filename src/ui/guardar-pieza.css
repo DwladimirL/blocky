@@ -33,6 +33,5 @@ body[data-compacto] .bl-ens-pieza__datos { align-items: center; text-align: cent
 body[data-compacto] .bl-ens-pieza__linea { justify-content: center; }
 body[data-compacto] .bl-ens-pieza__linea small { font-size: 10px; white-space: normal; }
 
-/* BL-T11-DEUDA (S17): la silueta de lo elegido, en SVG, con el relleno del fantasma y borde `accent-edge`. */
-.bl-guardar__silueta--svg { display: block; padding: 0; }
-.bl-guardar__silueta--svg polygon { fill: var(--ink-muted); fill-opacity: 0.55; stroke: var(--ink); stroke-width: 0.75; stroke-linejoin: round; }
+/* BL-T11-DEUDA (S17): la silueta de lo elegido (un SVG como imagen, con los colores de los tokens) sin recortar: entera dentro de los 64 × 48. */
+.bl-guardar__silueta--svg { display: block; padding: 0; object-fit: contain; }

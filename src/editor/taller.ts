@@ -1340,7 +1340,9 @@ export class Taller {
 
   /** Una vista exacta, centrada en las piezas elegidas o, sin elegir nada, en todo el vehículo (la pieza bajo el cursor no cuenta: la vista es para ver el conjunto). */
   ponerVista(id: IdVista): void {
-    const elegidas = this.cajaDe(this.seleccion);
+    // BL-T11-DEUDA (ES3): con una pieza en la mano, lo elegido es la que se acaba de poner; la vista encuadra el vehículo entero para buscar dónde va la
+    // siguiente (como antes de que quedara elegida).
+    const elegidas = this.herramienta?.tipo === 'pieza' ? new Box3() : this.cajaDe(this.seleccion);
     this.escena.ponerVista(id, elegidas.isEmpty() ? cajaVehiculo(this.modelo.vista as GrafoVehiculo, this.def) : elegidas);
     if (this.herramienta?.tipo === 'boceto') this.sincronizarPanel();
   }

@@ -81,6 +81,18 @@ export function svgSiluetaPiezas(poligonos: readonly (readonly [number, number][
     .join('');
 }
 
+/**
+ * La silueta como imagen (data URL de un SVG de 64 × 48): una `<img>` como la miniatura de antes. Sus colores se leen de los tokens (`--ink-muted` el
+ * relleno, `--ink` el borde) en el elemento donde va, así sigue el tema claro u oscuro.
+ */
+function urlSilueta(poligonos: string, donde: HTMLElement): string {
+  const css = getComputedStyle(donde);
+  const relleno = css.getPropertyValue('--ink-muted').trim() || 'gray';
+  const borde = css.getPropertyValue('--ink').trim() || 'black';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SILUETA_GUARDAR_PX[0]} ${SILUETA_GUARDAR_PX[1]}" width="${SILUETA_GUARDAR_PX[0]}" height="${SILUETA_GUARDAR_PX[1]}"><g fill="${relleno}" fill-opacity="0.55" stroke="${borde}" stroke-width="0.75" stroke-linejoin="round">${poligonos}</g></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 /** ¿Se puede tocar «Guardar»? Con un nombre no vacío que nadie use y sin estar guardando. Pura. */
 export function puedeGuardarPieza(e: Pick<EstadoHojaPieza, 'nombre' | 'nombreUsado' | 'guardando'>): boolean {
   return e.nombre.trim().length > 0 && !e.nombreUsado && !e.guardando;
@@ -166,7 +178,7 @@ export class HojaGuardarPieza {
     const campo = this.caja.querySelector<HTMLInputElement>('[data-mia="nombre"]');
     if (!antes || !campo || antes.piezas !== e.piezas || antes.miniatura !== e.miniatura || antes.silueta !== e.silueta) {
       const mini = e.silueta
-        ? `<svg class="bl-guardar__silueta bl-guardar__silueta--svg" data-prueba="guardar-silueta" viewBox="0 0 ${SILUETA_GUARDAR_PX[0]} ${SILUETA_GUARDAR_PX[1]}" width="${SILUETA_GUARDAR_PX[0]}" height="${SILUETA_GUARDAR_PX[1]}" role="img" aria-label="Silueta de lo que se guarda">${e.silueta}</svg>`
+        ? `<img class="bl-guardar__silueta bl-guardar__silueta--svg" data-prueba="guardar-silueta" src="${escapar(urlSilueta(e.silueta, this.caja))}" alt="Silueta de lo que se guarda" width="${SILUETA_GUARDAR_PX[0]}" height="${SILUETA_GUARDAR_PX[1]}" />`
         : e.miniatura
         ? `<img class="bl-guardar__silueta" src="${escapar(e.miniatura)}" alt="" width="64" height="48" />`
         : `<span class="bl-guardar__silueta bl-guardar__silueta--sin" aria-hidden="true">▦</span>`;
