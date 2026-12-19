@@ -57,6 +57,17 @@ const nombreDe = (grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): string => {
   return p ? (def(p.tipo)?.nombre ?? p.tipo) : uid;
 };
 
+/** BL-T13-ARREGLOS (BL-F13-VIVO 3): un entero en N como la banda A9 y el resumen del daño: espacio de miles desde 5 cifras («442 690»), nunca punto. */
+const enteroN = (x: number): string => {
+  const t = String(Math.round(x));
+  return t.length <= 4 ? t : t.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+};
+/** BL-T13-ARREGLOS: el nombre de una pieza como lo dicen los avisos de la prueba: el que le puso el jugador o el de su tipo. */
+const nombreParaAviso = (grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): string => {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  return p?.nombre || nombreDe(grafo, def, uid);
+};
+
 /** Junta las marcas: una pieza marcada por varias razones queda con la de más uso. */
 class Marcas {
   private readonly porUid = new Map<Uid, Marca>();
@@ -149,8 +160,10 @@ function soltadas(grafo: GrafoVehiculo, def: BuscarDef, lista: readonly SoltadaP
   for (const s of lista) {
     if (!(s.capacidadN > 0) || !(s.fuerzaN > 0)) continue;
     const uso = s.fuerzaN / s.capacidadN;
-    const nombre = nombreDe(grafo, def, s.pieza);
-    const motivo = `${nombre} se soltó: golpe de ${formato(Math.round(s.fuerzaN))} N contra ${formato(Math.round(s.capacidadN))} N que aguanta su unión`;
+    // BL-T13-ARREGLOS (BL-F13-VIVO 3): el mismo nombre, la misma forma del % («la pasó un N %») y el mismo espacio de miles que la banda A9 (`avisoSeSolto`).
+    const nombre = nombreParaAviso(grafo, def, s.pieza);
+    const pasa = Math.max(0, Math.round((uso - 1) * 100));
+    const motivo = `${nombre} se soltó: golpe de ${enteroN(s.fuerzaN)} N contra ${enteroN(s.capacidadN)} N que aguanta su unión; la pasó un ${pasa} %`;
     for (const uid of s.cuelga) marcas.poner(uid, uso, uid === s.pieza ? motivo : `${nombreDe(grafo, def, uid)}: suelta con ${nombre} (${motivo.slice(nombre.length + 1)})`);
     candidatas.push(candidataDePieza(s.pieza, uso, motivo));
   }

@@ -20,6 +20,31 @@ import {
 } from '../escenarios/editor-escenario';
 import type { AjusteElemento } from '../escenarios/editor-escenario';
 import type { AvisoBanda } from '../render/objetos-mundo';
+
+/**
+ * BL-T13-ARREGLOS (BL-F13-VIVO 2, `AvisosInteraccion.md` A8, A9, A11, A12): los avisos de F13 en la misma banda. Su `tipo` (el `data-tipo`) es suyo, por eso no
+ * entran en `AvisoBanda` (de `render/objetos-mundo.ts`); `tono` dice el borde: `worse` (A8 se hunde, A9 se soltó) o `warn` (A11, A12). Los `worse` van primero.
+ */
+export interface AvisoBandaF13 extends Omit<AvisoBanda, 'tipo'> {
+  tipo: 'se-hunde' | 'se-solto' | 'helice-fuera-del-agua' | 'helice-sin-motor';
+  tono: 'worse' | 'warn';
+}
+
+/** Un aviso de la banda: de F12 (siempre `warn`) o de F13 (con su tono). */
+export type AvisoDeBanda = AvisoBanda | AvisoBandaF13;
+
+/** El tono de un aviso de la banda: el suyo en F13; `warn` en los de F12. Pura. */
+export const tonoDeAviso = (a: AvisoDeBanda): 'worse' | 'warn' => ('tono' in a ? a.tono : 'warn');
+
+/**
+ * Dónde entra un aviso nuevo en la cola de la banda: un `worse` va tras los `worse` que ya esperan (antes de los `warn`, aunque uno de ellos se esté viendo:
+ * «con A9 y otro a la vez, se ve A9 con «+1»»); un `warn`, al final. Pura.
+ */
+export function indiceEnCola(cola: readonly AvisoDeBanda[], nuevo: AvisoDeBanda): number {
+  if (tonoDeAviso(nuevo) !== 'worse') return cola.length;
+  const i = cola.findIndex((a) => tonoDeAviso(a) !== 'worse');
+  return i < 0 ? cola.length : i;
+}
 import { escapar, formatear, htmlCifra } from './cifras';
 import { htmlPestanasMundo, type PestanaMundo } from './modo-via';
 import './modo-escenario.css';
@@ -307,7 +332,7 @@ export function htmlHojaEscenarios(m: VistaMisEscenarios): string {
 }
 
 /** El HTML de la banda de avisos de F12 (`AvisosInteraccion.md`): uno a la vez, «+N» con los demás, ⌄ abre «Qué hacer», ✕ cierra. */
-export function htmlBandaAviso(a: AvisoBanda, mas: number, abierta: boolean): string {
+export function htmlBandaAviso(a: AvisoDeBanda, mas: number, abierta: boolean): string {
   return `<div class="bl-aviso12__fila"><strong class="bl-aviso12__titulo">${escapar(a.titulo)}</strong> <span class="bl-aviso12__cifra">${escapar(a.cifra)}</span>
       ${mas > 0 ? `<button type="button" class="bl-boton bl-aviso12__mas" data-aviso12="mas" aria-label="Ver ${mas} aviso${mas === 1 ? '' : 's'} más">+${mas}</button>` : ''}
       <button type="button" class="bl-boton bl-aviso12__abrir" data-aviso12="abrir" aria-expanded="${abierta}" aria-label="${abierta ? 'Cerrar el detalle' : 'Qué hacer'}">${abierta ? '⌃' : '⌄'}</button>
@@ -612,7 +637,7 @@ export class ModoEscenarioUI {
  */
 export class BandaAvisos12 {
   readonly el: HTMLElement;
-  private cola: AvisoBanda[] = [];
+  private cola: AvisoDeBanda[] = [];
   private vistos = new Set<string>();
   private abierta = false;
 
@@ -634,15 +659,15 @@ export class BandaAvisos12 {
   }
 
   /** Suma un aviso (si no salió ya en esta prueba). */
-  avisar(a: AvisoBanda): void {
+  avisar(a: AvisoDeBanda): void {
     if (this.vistos.has(a.clave)) return;
     this.vistos.add(a.clave);
-    this.cola.push(a);
+    this.cola.splice(indiceEnCola(this.cola, a), 0, a);
     this.pintar();
   }
 
   /** Los avisos que esperan (el primero es el que se ve). */
-  get pendientes(): readonly AvisoBanda[] {
+  get pendientes(): readonly AvisoDeBanda[] {
     return this.cola;
   }
 
@@ -680,9 +705,11 @@ export class BandaAvisos12 {
     if (!a) {
       this.el.innerHTML = '';
       delete this.el.dataset.tipo;
+      delete this.el.dataset.tono;
       return;
     }
     this.el.dataset.tipo = a.tipo;
+    this.el.dataset.tono = tonoDeAviso(a);
     this.el.classList.toggle('bl-aviso12--abierto', this.abierta);
     this.el.innerHTML = htmlBandaAviso(a, this.cola.length - 1, this.abierta);
     this.colocar();

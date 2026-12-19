@@ -127,10 +127,16 @@ async function teclado(navegador) {
   const cortes = await chocar(page);
   await page.keyboard.up('KeyW');
   afirmar(cortes > 0, `el golpe contra el muro suelta el frente (${cortes} corte)`);
-  const aviso = page.locator('.bl-aviso', { hasText: 'Se soltó' });
+  // BL-T13-ARREGLOS (BL-F13-VIVO 2 y 3): «Se soltó» va en la banda bajo el HUD (worse, ⌄ y ✕), con el mismo texto que el diagnóstico.
+  const aviso = page.locator('[data-prueba="aviso12"][data-tipo="se-solto"]');
   await aviso.first().waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
-  const texto = (await aviso.count()) > 0 ? await aviso.first().textContent() : '';
-  afirmar(/Se soltó .+: golpe de [\d\s.  ]+ N\. Su unión aguanta [\d\s.  ]+ N/.test(texto), `el aviso dice el golpe contra lo que aguanta, en N: «${texto.slice(0, 90)}…»`);
+  const texto = (await aviso.count()) > 0 ? (await aviso.first().textContent()).replace(/\s+/g, ' ') : '';
+  afirmar(/Se soltó .+: golpe de [\d  ]+ N\. Su unión aguanta [\d  ]+ N y el golpe la pasó un \d+ %/.test(texto), `la banda dice el golpe contra lo que aguanta, en N: «${texto.slice(0, 110)}…»`);
+  afirmar((await aviso.getAttribute('data-tono')) === 'worse', 'la banda «Se soltó» es worse (A9)');
+  afirmar((await page.locator('.bl-aviso', { hasText: 'Se soltó' }).count()) === 0, 'y no sale además como aviso pasajero');
+  const diag = await page.evaluate(() => [...document.querySelectorAll('.bl-diag, [data-prueba="diagnostico"]')].map((e) => e.textContent).join(' '));
+  const pct = texto.match(/la pasó un (\d+) %/)?.[1];
+  afirmar(!diag.includes('se soltó') || (!!pct && diag.includes(`la pasó un ${pct} %`) && !/\d\.\d{3} N/.test(diag)), `el diagnóstico dice el mismo % y sin punto de miles («${diag.replace(/\s+/g, ' ').slice(0, 120)}»)`);
   const r = await dano(page, 'resumen');
   const suelta = r.lineas.find((l) => l.tipo === 'suelta');
   if (suelta) cifras.push(`teclado: ${suelta.motivo}`);
@@ -138,6 +144,7 @@ async function teclado(navegador) {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 10000 }).catch(() => {});
   afirmar((await modo(page)) === 'taller', 'Esc vuelve al taller');
+  afirmar((await page.locator('.bl-avisos .bl-aviso').count()) === 0 && (await page.locator('[data-prueba="aviso12"]').isHidden()), 'al volver no queda ningún aviso de la prueba sobre la placa (BL-F13-VIVO 4)');
   const placa = page.locator('.bl-placa-dano');
   afirmar(await placa.isVisible(), 'sale la placa del daño (DA1)');
   afirmar(/Daño de la prueba · \d+ uni(ón rota|ones rotas)/.test(await placa.textContent()), `la placa cuenta: «${(await placa.textContent()).replace(/\s+/g, ' ').trim()}»`);
@@ -165,9 +172,14 @@ async function dedo(navegador) {
   afirmar((await modo(page)) === 'manejo', 'tocar Probar empieza la prueba');
   const cortes = await chocar(page);
   afirmar(cortes > 0, `el golpe contra el muro suelta el frente (${cortes} corte)`);
-  const aviso = page.locator('.bl-aviso', { hasText: 'Se soltó' });
+  const aviso = page.locator('[data-prueba="aviso12"][data-tipo="se-solto"]');
   await aviso.first().waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
-  afirmar((await aviso.count()) > 0, '«Se soltó» sale en la pantalla');
+  afirmar((await aviso.count()) > 0, '«Se soltó» sale en la banda');
+  const abrirA9 = page.locator('[data-prueba="aviso12"] [data-aviso12="abrir"]');
+  const cajaA9 = await abrirA9.boundingBox();
+  afirmar(!!cajaA9 && cajaA9.width >= 44 && cajaA9.height >= 44, '⌄ «Qué hacer» mide al menos 44 × 44 px');
+  await abrirA9.tap();
+  afirmar(await page.locator('.bl-aviso12__que').isVisible(), 'tocar ⌄ abre «Qué hacer» (AV9)');
   await capturar(page, 'dedo-choque');
   await page.locator('[data-prueba="volver"] >> visible=true').first().tap();
   await page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 10000 }).catch(() => {});

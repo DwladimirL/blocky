@@ -227,6 +227,171 @@ async function fps(navegador) {
   await ctx.close();
 }
 
+/** El carro anfibio con dos bloques del medio de acero: se hunde en el Lago (W6, A8) sin romper sus uniones al apoyarse (todo de acero, se suelta). */
+function carroDeAcero() {
+  const g = carroAnfibio();
+  g.nombre = 'Carro de acero';
+  for (const p of g.piezas) if (p.uid === 'b3' || p.uid === 'b4') p.material = 'acero';
+  return g;
+}
+
+/** El carro anfibio sin la bisagra hélice ↔ motor: la hélice no gira (A12). */
+function carroSinMotorEnHelice() {
+  const g = carroAnfibio();
+  g.uniones = g.uniones.filter((u) => u.uid !== 'u14');
+  return g;
+}
+
+/** ¿El centro del control se ve (lo de encima en ese punto es él o algo suyo)? */
+async function seVe(page, selector) {
+  return page.evaluate((s) => {
+    const el = [...document.querySelectorAll(s)].find((e) => e.getClientRects().length > 0);
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    const arriba = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!arriba && (arriba === el || el.contains(arriba));
+  }, selector);
+}
+
+const banda = (page, tipo) => page.locator(`[data-prueba="aviso12"][data-tipo="${tipo}"]`);
+
+/**
+ * BL-T13-ARREGLOS: los 7 arreglos de BL-F13-VIVO en 1280 × 800 (teclado) y 1024 × 1366 (dedo): la hoja Clima no tapa ◀ Taller ni el joystick; ↑ ↓ en Terreno
+ * y las teclas de la tarea K; «Pared» en la lista; A8/A12 en la banda (worse/warn); margen con signo; placas del agua y de la hélice, estela y burbujas.
+ */
+async function arreglos(navegador, ancho, alto, conDedo) {
+  console.log(`Arreglos de BL-F13-VIVO · ${ancho} × ${alto}${conDedo ? ', dedo' : ', teclado'}:`);
+  const ctx = await navegador.newContext(conDedo ? { viewport: { width: ancho, height: alto }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 } : { viewport: { width: ancho, height: alto } });
+  const etiqueta = `arreglos-${ancho}`;
+  const page = await abrir(ctx, '?f13', etiqueta);
+  const tocar = (loc) => (conDedo ? loc.tap() : loc.click());
+  const probar = async () => {
+    await tocar(page.locator('[data-prueba="probar"] >> visible=true').first());
+    await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 }).catch(() => {});
+  };
+  const volver = async () => {
+    await tocar(page.locator('[data-prueba="volver"] >> visible=true').first());
+    await page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 10000 }).catch(() => {});
+  };
+
+  // 5 · margen con signo en el taller (W9).
+  await f13(page, 'cargar', carroDeAcero());
+  await page.waitForTimeout(300);
+  const agua = (await page.locator('.bl-en-agua').textContent()).replace(/\s+/g, ' ');
+  afirmar(/Se hunde/.test(agua) && /Masa a flote ≈ −[\d  ]+ kg/.test(agua) && /Le faltan [\d  ]+ kg de empuje/.test(agua), `«Masa a flote» negativa con «Le faltan…» (W9): «${agua.slice(0, 120)}…»`);
+
+  // 1 · la hoja Clima no tapa ◀ Taller, el HUD ni el joystick; sus ayudas se leen.
+  await f13(page, 'cargar', carroAnfibio());
+  await probar();
+  if (conDedo) await page.locator('.bl-hud .bl-clima').tap();
+  else {
+    await page.locator('#bl-lienzo').focus();
+    await page.keyboard.press('KeyN');
+  }
+  afirmar(await page.locator('.bl-hoja-clima').isVisible(), 'la hoja Clima abre');
+  afirmar((await page.locator('.bl-hoja-clima .bl-ayuda, .bl-en-agua .bl-ayuda').count()) === 0, 'la hoja no usa la clase `.bl-ayuda` de la hoja de atajos');
+  afirmar(await seVe(page, '[data-prueba="volver"]'), '◀ Taller se ve con la hoja abierta');
+  afirmar(await seVe(page, '.bl-hud__cifras'), 'las cifras del HUD se ven con la hoja abierta');
+  if (conDedo) afirmar(await seVe(page, '[data-prueba="joystick"]'), 'el joystick se ve con la hoja abierta');
+  const ayuda = page.locator('.bl-hoja-clima__ayuda').first();
+  const caja = await ayuda.boundingBox();
+  const hoja = await page.locator('.bl-hoja-clima').boundingBox();
+  afirmar(!!caja && !!hoja && caja.x >= hoja.x - 1 && caja.x + caja.width <= hoja.x + hoja.width + 1, 'la ayuda queda dentro de la hoja (no en una columna aparte)');
+  await capturar(page, `${etiqueta}-clima`);
+  afirmar(!/(Lago|Mar) ·/.test((await f13(page, 'placa')) || ''), 'en un terreno sin agua la placa solo dice la hélice');
+
+  // 6 y 8 · Terreno con flechas y «Pared» en la lista.
+  if (conDedo) await page.locator('[data-tab="terreno"]').tap();
+  else {
+    await page.keyboard.press('ArrowRight');
+    afirmar(await page.evaluate(() => document.activeElement?.dataset.tab === 'terreno'), '→ pasa a la pestaña Terreno (Oleaje no se usa fuera del Mar)');
+  }
+  afirmar((await page.locator('[data-terreno="pared"]').count()) === 1, '«Pared» está en la lista de terrenos');
+  const ids = await page.locator('[data-terreno-lista] [data-terreno]').evaluateAll((els) => els.map((e) => e.dataset.terreno));
+  if (!conDedo) {
+    await page.keyboard.press('Tab');
+    const primero = await page.evaluate(() => document.activeElement?.dataset.terreno);
+    await page.keyboard.press('ArrowDown');
+    const segundo = await page.evaluate(() => document.activeElement?.dataset.terreno);
+    afirmar(primero === ids[0] && segundo === ids[1], `↓ recorre la lista (${primero} → ${segundo})`);
+    await page.keyboard.press('ArrowUp');
+    afirmar((await page.evaluate(() => document.activeElement?.dataset.terreno)) === ids[0], '↑ vuelve');
+    // Tarea K con teclado desde el taller: P · N · → · Tab · L… (salta de L en L: Lomas, Lago) · Intro. Con flechas serían ↓ × (puesto de Lago).
+    let eles = 0;
+    while (eles < 4 && (await page.evaluate(() => document.activeElement?.dataset.terreno)) !== 'lago') {
+      await page.keyboard.press('KeyL');
+      eles++;
+    }
+    afirmar((await page.evaluate(() => document.activeElement?.dataset.terreno)) === 'lago', `L salta de terreno en terreno hasta «Lago» (${eles} veces)`);
+    cifras.push(`tarea K con teclado: ${5 + eles} teclas (P · N · → · Tab · L×${eles} · Intro), o ${5 + ids.indexOf('lago')} con ↓ ×${ids.indexOf('lago')}; BL-F13-VIVO midió 12`);
+    await page.keyboard.press('Enter');
+  } else await page.locator('[data-terreno="lago"]').tap();
+  await page.waitForFunction(() => window.__blockyF13.terreno() === 'lago' && window.__blocky.estado().modo === 'manejo', null, { timeout: 15000 }).catch(() => {});
+  afirmar((await f13(page, 'terreno')) === 'lago', 'Lago elegido');
+  if (conDedo) await page.locator('[data-cerrar]').tap();
+  else await page.keyboard.press('Escape');
+
+  // 7 · placas, estela (W3, W4, HE5).
+  await page.waitForTimeout(400);
+  const placa0 = await f13(page, 'placa');
+  afirmar(!!placa0 && /Lago · baja por la rampa a \d+ km\/h/.test(placa0), `placa W3: «${placa0}»`);
+  afirmar(!!placa0 && /Hélice · [\d  ]+ rpm · empuje [\d  ]+ N/.test(placa0), 'placa HE5 con rpm y empuje');
+  if (!conDedo) await page.locator('#bl-lienzo').focus();
+  let estela = 0;
+  let placaAgua = '';
+  const acelerar = (v) => (conDedo ? page.evaluate((x) => window.__blocky.entrada.fijarEje('acelerar', x, 'toque'), v) : v ? page.keyboard.down('KeyW') : page.keyboard.up('KeyW'));
+  await acelerar(1);
+  for (let t = 0; t < 28; t++) {
+    await esperar(500);
+    estela = Math.max(estela, (await f13(page, 'efectos')).estela);
+    const p = (await f13(page, 'placa')) || '';
+    if (/A flote/.test(p)) placaAgua = p;
+  }
+  await acelerar(0);
+  afirmar(/A flote · calado ≈ \d,\d\d m · escora \d+°/.test(placaAgua), `placa W4: «${placaAgua}»`);
+  afirmar(estela > 0, `la hélice deja estela (${estela} puntos)`);
+  await capturar(page, `${etiqueta}-a-flote`);
+  await volver();
+  afirmar((await f13(page, 'placa')) === null, 'al volver la placa se va');
+
+  // 2 · A12 al empezar con la hélice sin motor.
+  await f13(page, 'cargar', carroSinMotorEnHelice());
+  await probar();
+  await banda(page, 'helice-sin-motor').waitFor({ state: 'visible', timeout: 4000 }).catch(() => {});
+  const a12 = banda(page, 'helice-sin-motor');
+  afirmar((await a12.count()) === 1 && (await a12.getAttribute('data-tono')) === 'warn', 'A12 «La hélice no gira» en la banda, warn');
+  afirmar(/Empuje 0 N/.test(await a12.textContent()), 'A12 dice «Empuje 0 N»');
+  await volver();
+
+  // 2 y 7 · A8 en la banda (worse) y burbujas al hundirse (W6).
+  await f13(page, 'cargar', carroDeAcero());
+  await probar();
+  if (!conDedo) await page.locator('#bl-lienzo').focus();
+  await acelerar(1);
+  let burbujas = 0;
+  let placaHunde = '';
+  for (let t = 0; t < 30; t++) {
+    await esperar(500);
+    burbujas = Math.max(burbujas, (await f13(page, 'efectos')).burbujas);
+    const p = (await f13(page, 'placa')) || '';
+    if (/Se hunde/.test(p)) placaHunde = p;
+    if (burbujas > 0 && placaHunde && (await banda(page, 'se-hunde').count()) > 0) break;
+  }
+  await acelerar(0);
+  const a8 = banda(page, 'se-hunde');
+  afirmar((await a8.count()) === 1 && (await a8.getAttribute('data-tono')) === 'worse', 'A8 «Se hunde» en la banda bajo el HUD, worse (W6, AV7)');
+  const textoA8 = (await a8.count()) ? (await a8.textContent()).replace(/\s+/g, ' ') : '';
+  afirmar(/Se hunde: le faltan [\d  ]+ kg de empuje\./.test(textoA8) && /Masa [\d  ]+ kg contra empuje [\d  ]+ kg/.test(textoA8), `A8 con su cifra: «${textoA8.slice(0, 100)}»`);
+  afirmar((await page.locator('.bl-aviso', { hasText: 'Se hunde' }).count()) === 0, 'y no como aviso pasajero');
+  afirmar(burbujas > 0, `burbujas al hundirse (${burbujas})`);
+  afirmar(/Se hunde · \d+ % bajo el agua/.test(placaHunde), `placa «${placaHunde}»`);
+  await capturar(page, `${etiqueta}-se-hunde`);
+  // 4 · al volver, ningún aviso de la prueba queda a la vista.
+  await volver();
+  afirmar((await page.locator('.bl-avisos .bl-aviso').count()) === 0 && (await page.locator('[data-prueba="aviso12"]').isHidden()), 'al volver no queda ningún aviso de la prueba');
+  await ctx.close();
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
     console.error('Falta dist/: corre antes «npx vite build».');
@@ -242,6 +407,8 @@ async function main() {
     await teclado(navegador);
     await dedo(navegador);
     await fps(navegador);
+    await arreglos(navegador, 1280, 800, false);
+    await arreglos(navegador, 1024, 1366, true);
   } finally {
     await navegador.close();
     await servidor.close();

@@ -112,6 +112,8 @@ body[data-modo="mundo"] .bl-diag-caja { display: none; }
   width: min(640px, 92vw); padding: var(--space-1) var(--space-2); border-radius: var(--radius-m); background: var(--warn-tint); border: 2px solid var(--warn); color: var(--ink);
 }
 .bl-aviso12[hidden] { display: none; }
+/* BL-T13-ARREGLOS (`AvisosInteraccion.md` A8, A9): algo se rompe o se pierde → `worse`; nunca solo el color: el título lo dice. */
+.bl-aviso12[data-tono="worse"] { background: var(--worse-tint); border-color: var(--worse); }
 .bl-aviso12__fila { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .bl-aviso12__cifra { flex: 1; font-size: var(--bl-texto-chico); }
 .bl-aviso12 .bl-boton { min-width: var(--touch-min); min-height: var(--touch-min); }
