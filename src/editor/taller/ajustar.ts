@@ -23,6 +23,33 @@ import { reconocerMecanismos } from '../../vehiculo/reconocer-mecanismos';
 import { mecanismosEnVivo } from '../../rendimiento/ajustes';
 import type { PestanaConectar, PestanaModelar } from '../../contratos/seleccion';
 import { TallerModelarConectar } from './modelar-conectar';
+import type { HelicePieza } from '../../contratos/catalogo';
+import type { Uid } from '../../contratos/comunes';
+import type { BuscarDef } from '../../vehiculo/geometria';
+import { clonarGrafo, nuevoUid } from '../../vehiculo/modelo';
+import { acotarHelice, heliceDePieza } from '../../catalogo/helice';
+import { estadoHojaHelice, motoresDeHelice, motorMasCercano, PanelHelice, type CampoHelice } from '../../ui/panel-helice';
+
+/**
+ * BL-VR-16 (pedido de BL-T13-CIERRE-A): une la hélice `uid` con una bisagra al Motor eléctrico más cercano (su `eje` con la `base` del motor), como la traen los
+ * planos de prueba: así recibe el par del motor, como una rueda. La pieza no se mueve. Si ya hay un motor unido a ella, o no hay ninguno, lo dice. Pura.
+ */
+export function unirHeliceAlMotor(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { ok: true; grafo: GrafoVehiculo; motor: Uid } | { ok: false; motivo: string } {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  if (!p || !heliceDePieza(p, def(p.tipo))) return { ok: false, motivo: 'elige una hélice' };
+  if (motoresDeHelice(grafo, def, uid).length) return { ok: false, motivo: 'ya está unida a un motor' };
+  const motor = motorMasCercano(grafo, def, uid);
+  if (!motor) return { ok: false, motivo: 'no hay ningún Motor eléctrico en el vehículo: pon uno' };
+  const dm = def(grafo.piezas.find((x) => x.uid === motor)!.tipo)!;
+  const puntoMotor = dm.puntosUnion.find((x) => x.id === 'base') ?? dm.puntosUnion[0];
+  if (!puntoMotor) return { ok: false, motivo: `${dm.nombre} no tiene dónde unirse` };
+  const g = clonarGrafo(grafo);
+  g.uniones.push({ uid: nuevoUid(g, 'u'), tipo: 'bisagra', a: { pieza: uid, punto: 'eje' }, b: { pieza: motor, punto: puntoMotor.id } });
+  return { ok: true, grafo: g, motor };
+}
+
+/** La hoja de la hélice de cada taller y lo que se arrastra (fuera de la clase: los campos de una capa se pisan si el constructor de la base ya sincroniza). */
+const PANELES_HELICE = new WeakMap<object, { panel: PanelHelice; previa: HelicePieza | null; recorte: string | null }>();
 
 export abstract class TallerAjustar extends TallerModelarConectar {
   /** Lleva al panel lo que hay que mostrar con la herramienta y la elección de ahora. */
@@ -113,7 +140,80 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     this.escena.marcarDetonacion(detonacionesDeGrafo(this.modelo.grafo, this.def, previaDet));
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
+    this.sincronizarHelice();
     this.refrescarControles();
+  }
+
+  // ——— Ajustar · Hélice (F13, BL-VR-16, `Helice.md` HE3 y HE4) ———
+
+  private datosHelice(): { panel: PanelHelice; previa: HelicePieza | null; recorte: string | null } | null {
+    let d = PANELES_HELICE.get(this);
+    if (!d) {
+      if (typeof document === 'undefined') return null;
+      const raiz = this.escena.lienzo.parentElement ?? document.body;
+      const panel = new PanelHelice(
+        raiz,
+        { previsualizar: (k, v) => this.previsualizarHelice(k, v), aplicar: (k, v) => this.aplicarHelice(k, v), unirAlMotor: () => this.unirHeliceElegida() },
+        (uid) => {
+          const p = this.modelo.vista.piezas.find((x) => x.uid === uid);
+          return p ? this.escena.aPantalla(p.posicion) : null;
+        },
+      );
+      d = { panel, previa: null, recorte: null };
+      PANELES_HELICE.set(this, d);
+    }
+    return d;
+  }
+
+  /** La hoja de la hélice con Ajustar abierto sobre una hélice; si no, escondida. */
+  protected sincronizarHelice(): void {
+    const e = this.piezaElegida();
+    const abierta = this.herramienta?.tipo === 'ajustar' && !!e?.d && !!heliceDePieza(e.p, e.d);
+    const d = abierta || PANELES_HELICE.has(this) ? this.datosHelice() : null;
+    if (!d) return;
+    if (!abierta || !e) {
+      d.previa = null;
+      d.recorte = null;
+      d.panel.actualizar(null);
+      return;
+    }
+    if (d.previa && !this.modelo.grafo.piezas.some((x) => x.uid === e.p.uid)) d.previa = null;
+    d.panel.actualizar(estadoHojaHelice(this.modelo.vista as GrafoVehiculo, this.def, e.p.uid, d.previa, d.recorte));
+  }
+
+  /** Mientras se arrastra una barra: el empuje con el valor nuevo y el de antes, sin aplicar. */
+  protected previsualizarHelice(campo: CampoHelice, valor: number): void {
+    const e = this.piezaElegida();
+    const d = this.datosHelice();
+    const h = e ? heliceDePieza(e.p, e.d) : undefined;
+    if (!e || !d || !h) return;
+    d.previa = acotarHelice({ ...(d.previa ?? h), [campo]: valor }, h).helice;
+    this.sincronizarHelice();
+  }
+
+  /** Aplica el diámetro o el paso como UN paso de deshacer. Fuera de rango se recorta y se avisa. */
+  protected aplicarHelice(campo: CampoHelice, valor: number): void {
+    const e = this.piezaElegida();
+    const d = this.datosHelice();
+    const h = e ? heliceDePieza(e.p, e.d) : undefined;
+    if (!e || !d || !h) return;
+    const r = acotarHelice({ ...(d.previa ?? h), [campo]: valor }, h);
+    d.previa = null;
+    d.recorte = r.recortada;
+    if (r.recortada) this.oyentes.alAviso(r.recortada);
+    if (r.helice.diametroM === h.diametroM && r.helice.pasoM === h.pasoM) return this.sincronizarHelice();
+    this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, { ...structuredClone(e.p), helice: r.helice }));
+  }
+
+  /** «Unir al motor» (HE4): la bisagra con el Motor eléctrico más cercano, en un paso de deshacer. */
+  protected unirHeliceElegida(): void {
+    const e = this.piezaElegida();
+    if (!e) return;
+    const r = unirHeliceAlMotor(this.modelo.grafo, this.def, e.p.uid);
+    if (!r.ok) return this.oyentes.alAviso(`No se puede unir: ${r.motivo}.`);
+    this.modelo.aplicarCambio(r.grafo);
+    const nombre = this.def(r.grafo.piezas.find((x) => x.uid === r.motor)!.tipo)?.nombre ?? 'motor';
+    this.oyentes.alAviso(`Hélice unida al ${nombre} con una bisagra: gira con él, como una rueda.`);
   }
 
   // ——— Ajustar: motor de cilindros y material (D-31, D-32, D-33) ———

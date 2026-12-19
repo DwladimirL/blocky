@@ -50,7 +50,9 @@ export const PIEZA_HELICE: DefinicionPieza = {
   reflejo: 'giro',
   masa: { modo: 'fija', kg: MASA_HELICE_KG },
   collider: { tipo: 'cilindro', radio: HELICE_POR_DEFECTO.diametroM / 2, alto: LARGO_CUBO_HELICE_M, eje: 'z' },
-  puntosUnion: [{ id: 'eje', posicion: [0, 0, LARGO_CUBO_HELICE_M / 2], normal: [0, 0, 1], tipos: ['bisagra'] }],
+  // BL-VR-16: también `fija`, para que el taller la pueda colocar (`tipoUnionPara` da `fija` a todo lo que no es rueda) apoyada en la popa con su eje mirando
+  // hacia adelante; la bisagra con el motor la pone «Unir al motor» de Ajustar · Hélice (`unirHeliceAlMotor`), como la de los planos de prueba.
+  puntosUnion: [{ id: 'eje', posicion: [0, 0, LARGO_CUBO_HELICE_M / 2], normal: [0, 0, 1], tipos: ['bisagra', 'fija'] }],
   stats: [
     { clave: 'diametro', nombre: 'Diámetro', valor: HELICE_POR_DEFECTO.diametroM, unidad: 'm' },
     { clave: 'paso', nombre: 'Paso', valor: HELICE_POR_DEFECTO.pasoM, unidad: 'm' },
@@ -60,6 +62,30 @@ export const PIEZA_HELICE: DefinicionPieza = {
   material: 'aluminio',
   helice: HELICE_POR_DEFECTO,
 };
+
+/** BL-VR-16: el paso de las barras de Ajustar · Hélice (−/+ y flechas), en m: 1 cm. «Más (2)» los da en mm. */
+export const PASO_AJUSTE_HELICE_M = 0.01;
+
+/** El diámetro y el paso de una hélice colocada: los suyos (`PiezaColocada.helice`) o los de su definición. Pura. */
+export function heliceDePieza(p: { helice?: HelicePieza }, d: DefinicionPieza | undefined): HelicePieza | undefined {
+  return p.helice ?? d?.helice;
+}
+
+/**
+ * BL-VR-16 (HE3): lleva un diámetro y un paso a sus rangos (`RANGOS_HELICE`), al mm. `recortada` dice qué se recortó, para avisarlo; un valor que no es un
+ * número se queda con el de `base`. Pura.
+ */
+export function acotarHelice(h: Partial<HelicePieza>, base: HelicePieza = HELICE_POR_DEFECTO): { helice: HelicePieza; recortada: string | null } {
+  const recortes: string[] = [];
+  const uno = (v: number | undefined, def: number, [min, max]: [number, number], nombre: string): number => {
+    const x = typeof v === 'number' && Number.isFinite(v) ? v : def;
+    const r = Math.round(Math.min(max, Math.max(min, x)) * 1000) / 1000;
+    if (Math.abs(r - x) > 0.0005) recortes.push(`${nombre} de ${String(min).replace('.', ',')} a ${String(max).replace('.', ',')} m`);
+    return r;
+  };
+  const helice = { diametroM: uno(h.diametroM, base.diametroM, RANGOS_HELICE.diametroM, 'el diámetro va'), pasoM: uno(h.pasoM, base.pasoM, RANGOS_HELICE.pasoM, 'el paso va') };
+  return { helice, recortada: recortes.length ? `Fuera de rango: ${recortes.join('; ')}.` : null };
+}
 
 /** Las piezas de F13. Hoy, solo la hélice. */
 export const PIEZAS_F13: DefinicionPieza[] = [PIEZA_HELICE];
