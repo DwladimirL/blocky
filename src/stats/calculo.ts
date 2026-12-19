@@ -20,6 +20,7 @@ import type { ClaveMecanismo } from './mecanismo';
 import { cifrasHojaMecanismo } from './mecanismo';
 import type { ClaveTren } from './tren';
 import { aporteTren, CLAVES_TREN, cifrasTren, velocidadConParTopeMs } from './tren';
+import { motivoMallaAbierta, resumenMallas } from './mallas';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
@@ -36,7 +37,7 @@ interface Plantilla {
 type ClaveConPlantilla = Exclude<ClaveStat, 'distanciaFrenado' | 'radioGiro' | 'tiempoEmpuje' | 'altitudMax' | ClaveMotor | ClaveTren | ClaveMecanismo>;
 
 const PLANTILLAS: Record<ClaveConPlantilla, Plantilla> = {
-  masa: { nombre: 'Masa', unidad: 'kg', queLaMueve: 'Sube con cada pieza y con la densidad; baja al quitar piezas o usar materiales ligeros.', mejorSi: 'baja', decimales: 0 },
+  masa: { nombre: 'Masa', unidad: 'kg', queLaMueve: 'Sube con cada pieza y con la densidad; baja al quitar piezas o usar materiales ligeros. En una pieza con malla, baja con huecos y booleanas que restan; sube al extruir o empujar hacia afuera.', mejorSi: 'baja', decimales: 0 },
   centroMasaAltura: { nombre: 'Centro de masa (altura)', unidad: 'm', queLaMueve: 'Sube con piezas pesadas arriba; baja con peso cerca del suelo (más estable).', mejorSi: 'baja', decimales: 2 },
   potencia: { nombre: 'Potencia', unidad: 'W', queLaMueve: 'Sube con motores cableados a una batería; baja si un motor queda sin cable.', mejorSi: 'sube', decimales: 0 },
   empuje: { nombre: 'Empuje', unidad: 'N', queLaMueve: 'Sube con propulsores cableados; baja si les falta energía.', mejorSi: 'sube', decimales: 0 },
@@ -210,6 +211,15 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   for (const k of CLAVES_TREN) hoja[k] = conCilindros ? t[k] : { ...t[k], valor: null, motivo: 'no hay motor de cilindros' };
   // Las cifras de F4 (D-39, D-43): el tiempo de despliegue del mecanismo más lento («—» sin mecanismos) y las dos de la suspensión, «—» hasta la tanda 3.
   Object.assign(hoja, cifrasHojaMecanismo(grafo, def));
+  // F11 (BL-T11-ARREGLOS, `Malla.md` MC3): con una malla abierta la masa no se puede calcular: «—» con su motivo, y lo que depende de ella también.
+  const mallas = resumenMallas(grafo);
+  if (mallas.abiertas > 0) {
+    const motivo = motivoMallaAbierta(mallas.abiertas);
+    hoja.masa = cifra('masa', null, motivo);
+    hoja.centroMasaAltura = cifra('centroMasaAltura', null, motivo);
+    if (hoja.empujePeso.valor !== null) hoja.empujePeso = cifra('empujePeso', null, motivo);
+    if (hoja.velocidadMax.valor !== null) hoja.velocidadMax = cifra('velocidadMax', null, motivo);
+  }
   return hoja;
 }
 

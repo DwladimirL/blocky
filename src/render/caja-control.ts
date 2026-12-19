@@ -12,6 +12,7 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Group,
+  LineBasicMaterial,
   LineDashedMaterial,
   LineSegments,
   Mesh,
@@ -48,6 +49,30 @@ export function geometriaDeMalla(malla: Pick<MallaPieza, 'vertices' | 'caras'>, 
   g.computeBoundingBox();
   g.computeBoundingSphere();
   return g;
+}
+
+/**
+ * BL-T11-ARREGLOS (BL-F11-VIVO 15): las aristas de las caras de una malla (no las diagonales de los triángulos), en m, para que la vista previa de un bisel,
+ * un bucle o un subdividir se vea (sin ellas, la pieza nueva tiene el mismo relleno que la de antes). `posicionesMm` en el orden de `malla.vertices`. Pura.
+ */
+export function segmentosDeAristas(malla: Pick<MallaPieza, 'vertices' | 'caras'>, posicionesMm?: ArrayLike<number> | null): Float32Array {
+  const indice = new Map(malla.vertices.map((v, i) => [v.id, i]));
+  const p = (id: number, k: number): number => {
+    const i = indice.get(id)!;
+    return (posicionesMm ? posicionesMm[i * 3 + k]! : malla.vertices[i]!.p[k]!) / MM_POR_M;
+  };
+  const vistas = new Set<string>();
+  const out: number[] = [];
+  for (const c of malla.caras)
+    for (let i = 0; i < c.v.length; i++) {
+      const a = c.v[i]!;
+      const b = c.v[(i + 1) % c.v.length]!;
+      const k = a < b ? `${a}-${b}` : `${b}-${a}`;
+      if (vistas.has(k) || !indice.has(a) || !indice.has(b)) continue;
+      vistas.add(k);
+      out.push(p(a, 0), p(a, 1), p(a, 2), p(b, 0), p(b, 1), p(b, 2));
+    }
+  return Float32Array.from(out);
 }
 
 /** Un token de color de `tokens.css` (variable CSS), con un valor de respaldo si no hay documento (pruebas en Node). */
@@ -139,26 +164,52 @@ export class DibujoModelar {
    * La vista previa de una operación, de la caja o del trazo: la pieza nueva en su pose (relleno de la pieza en tono `accent` si vale, `ghost-invalid` si
    * no) y la de antes oculta. null la quita.
    */
-  mostrarPrevia(previas: readonly PreviaDibujo[] | null, valida = true): void {
+  mostrarPrevia(previas: readonly PreviaDibujo[] | null, valida = true, herramientas: readonly PreviaDibujo[] = []): void {
     DibujoModelar.vaciar(this.grupoPrevia);
     this.mostrarOcultas();
-    if (!previas || previas.length === 0) return;
+    if ((!previas || previas.length === 0) && herramientas.length === 0) return;
     const color = valida ? token('--piece-structure', '#c9a26b').lerp(token('--accent', '#1f6feb'), 0.25) : token('--ghost-invalid', '#d04040');
-    for (const p of previas) {
+    const colorAristas = valida ? token('--accent', '#1f6feb') : token('--ghost-invalid', '#d04040');
+    const poner = (o: Object3D, p: PreviaDibujo) => {
+      o.position.set(...p.pieza.posicion);
+      o.quaternion.copy(cuaternionDe(p.pieza.rotacion));
+      if (p.pieza.espejada) o.scale.set(-1, 1, 1);
+    };
+    for (const p of previas ?? []) {
       const geo = geometriaDeMalla(p.malla, p.verticesMm ?? undefined);
-      const m = new Mesh(geo, new MeshToonMaterial({ color, transparent: !valida, opacity: valida ? 1 : 0.55, side: DoubleSide }));
-      m.position.set(...p.pieza.posicion);
-      m.quaternion.copy(cuaternionDe(p.pieza.rotacion));
-      if (p.pieza.espejada) m.scale.set(-1, 1, 1);
+      const m = new Mesh(geo, new MeshToonMaterial({ color, transparent: !valida, opacity: valida ? 1 : 0.55, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+      poner(m, p);
       m.userData.previa = p.pieza.uid;
       this.grupoPrevia.add(m);
+      // Las aristas de la pieza nueva, en `accent`: el chaflán del bisel, el corte del bucle y lo subdividido se ven antes de aplicar.
+      const geoL = new BufferGeometry();
+      geoL.setAttribute('position', new Float32BufferAttribute(segmentosDeAristas(p.malla, p.verticesMm), 3));
+      const l = new LineSegments(geoL, new LineBasicMaterial({ color: colorAristas, transparent: true, opacity: 0.9 }));
+      poner(l, p);
+      l.renderOrder = 5;
+      this.grupoPrevia.add(l);
     }
-    this.ocultar(new Set(previas.map((p) => p.pieza.uid)));
+    // BL-T11-ARREGLOS (BL-F11-VIVO 12): la herramienta de Combinar, en `ghost-valid` traslúcido (o `ghost-invalid` si no se puede): deja ver la resta.
+    const colorHerr = valida ? token('--ghost-valid', '#1fa187') : token('--ghost-invalid', '#d04040');
+    for (const p of herramientas) {
+      const m = new Mesh(geometriaDeMalla(p.malla, p.verticesMm ?? undefined), new MeshBasicMaterial({ color: colorHerr, transparent: true, opacity: 0.22, depthWrite: false, side: DoubleSide }));
+      poner(m, p);
+      m.userData.herramientaPrevia = p.pieza.uid;
+      m.renderOrder = 6;
+      this.grupoPrevia.add(m);
+      const geoL = new BufferGeometry();
+      geoL.setAttribute('position', new Float32BufferAttribute(segmentosDeAristas(p.malla, p.verticesMm), 3));
+      const l = new LineSegments(geoL, new LineBasicMaterial({ color: colorHerr, transparent: true, opacity: 0.9, depthTest: false }));
+      poner(l, p);
+      l.renderOrder = 7;
+      this.grupoPrevia.add(l);
+    }
+    this.ocultar(new Set([...(previas ?? []), ...herramientas].map((p) => p.pieza.uid)));
   }
 
   /** ¿Hay vista previa en la escena? */
   get hayPrevia(): boolean {
-    return this.grupoPrevia.children.length > 0;
+    return this.grupoPrevia.children.some((o) => o.userData.previa);
   }
 
   /**
@@ -169,7 +220,7 @@ export class DibujoModelar {
     if (!this.hayPrevia) return null;
     const r = this.escena.rayoPantalla(x, y);
     const rc = new Raycaster(new Vector3(...r.origen), new Vector3(...r.dir).normalize());
-    const h = rc.intersectObjects(this.grupoPrevia.children, false)[0];
+    const h = rc.intersectObjects(this.grupoPrevia.children.filter((o) => (o as Mesh).isMesh && o.userData.previa), false)[0];
     if (!h || !h.face) return null;
     const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
     // Con la cara de atrás (DoubleSide) la normal mira lejos del rayo: se da vuelta hacia afuera.
