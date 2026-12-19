@@ -14,6 +14,9 @@ import { elementoBienFormado, FRICCION_MAX_ELEMENTO } from '../contratos/mundo';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import { aplicarContacto, contactoDeElemento } from './contacto';
 import { cuaternionDeGrados, GRUPO_OBJETOS } from './objetos';
+// D-125 (BL-T14-CARGA): la velocidad de la cinta y su texto viven en `puras.ts` (sin Rapier); se vuelven a exportar aquí.
+import { velocidadDeCinta } from './puras';
+export { textoVelocidadCinta, velocidadDeCinta, type VelocidadCinta } from './puras';
 
 /** Coseno del ángulo máximo entre la normal del contacto y el +Y de la cinta para que cuente como «apoyado encima» (45°). Lo que toca un costado no corre. */
 export const COS_APOYO_ENCIMA = Math.SQRT1_2;
@@ -58,30 +61,6 @@ export function friccionDelPar(friccionLona: number, friccionOtro: number): numb
   return combinarCoeficientes(a, b, REGLA_FRICCION);
 }
 
-/** La velocidad con que corre una cinta colocada, o el motivo por el que no se puede decir (sale «—» en pantalla, nunca 0). Pura. */
-export type VelocidadCinta = { ok: true; velocidadMs: number } | { ok: false; motivo: string };
-
-/**
- * La velocidad de la lona de una pieza colocada: la suya (`PiezaColocada.cinta.velocidadMs`, acotada al rango de su definición) o la `porDefectoMs` de su
- * definición. Si la definición no es una cinta, o la velocidad no es un número, el motivo. Pura.
- */
-export function velocidadDeCinta(pieza: Pick<PiezaColocada, 'cinta'>, def: { cinta?: CintaPieza } | undefined): VelocidadCinta {
-  if (!def?.cinta) return { ok: false, motivo: 'la pieza no es una cinta' };
-  const propia = pieza.cinta?.velocidadMs;
-  if (propia !== undefined && !(typeof propia === 'number' && Number.isFinite(propia))) return { ok: false, motivo: 'la velocidad de la cinta no es un número' };
-  const v = propia ?? def.cinta.porDefectoMs;
-  if (!Number.isFinite(v)) return { ok: false, motivo: 'la velocidad de la cinta no es un número' };
-  const [min, max] = def.cinta.velocidadMs;
-  return { ok: true, velocidadMs: Math.min(max, Math.max(min, v)) };
-}
-
-/** El texto corto de la velocidad de una cinta para la placa: «1,0 m/s ▸», «−1,0 m/s ◂ (atrás)», «0,0 m/s (quieta)», o «—» con el motivo. Pura. */
-export function textoVelocidadCinta(v: VelocidadCinta): string {
-  if (!v.ok) return `— (${v.motivo})`;
-  const t = `${v.velocidadMs < 0 ? '−' : ''}${Math.abs(v.velocidadMs).toFixed(1).replace('.', ',')} m/s`;
-  if (Math.abs(v.velocidadMs) < 0.05) return `${t} (quieta)`;
-  return v.velocidadMs > 0 ? `${t} ▸` : `${t} ◂ (atrás)`;
-}
 
 /** Lo que una cinta lleva encima en este paso, para la placa de la prueba («la caja va a 0,9 m/s»). */
 export interface LlevadoPorCinta {

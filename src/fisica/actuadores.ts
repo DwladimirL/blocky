@@ -14,10 +14,10 @@ import type { Uid } from '../contratos/comunes';
 import type { EstadoActuador, AvisoFisica } from '../contratos/fisica';
 import type { RepartoEnergia } from '../contratos/energia';
 import type { OrdenesPiezas } from '../contratos/ordenes';
+// D-125 (BL-T14-CARGA): las tolerancias viven en `puras.ts` (sin Rapier); se vuelven a exportar aquí.
+import { TOLERANCIA_GRADOS, TOLERANCIA_M } from './puras';
+export { TOLERANCIA_GRADOS, TOLERANCIA_M } from './puras';
 
-/** Tolerancia con la que se da por llegado un actuador: grados en una bisagra, m en un pistón. */
-export const TOLERANCIA_GRADOS = 1;
-export const TOLERANCIA_M = 0.01;
 /** Velocidad que se pide por unidad de error (1/s): al acercarse al objetivo frena de forma suave, sin pasarse. */
 const GANANCIA_POSICION_S = 8;
 /**

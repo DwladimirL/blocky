@@ -5,7 +5,7 @@ import { diagnosticarPrueba, reiniciarDiagnosticoDePrueba } from '../diagnostico
 import { estadoPanelBanco } from '../ui/estado-banco';
 import { avisoDeEvento, avisoDeObjeto, type AvisoBanda } from '../render/objetos-mundo';
 import type { EventoCinta } from '../fisica/cinta';
-import { SUELTOS_AVISO_FPS } from '../fisica/objetos';
+import { SUELTOS_AVISO_FPS } from '../fisica/puras';
 import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
 import { registrarAudio } from '../audio/registro';
@@ -97,6 +97,8 @@ export function registrarBucle(ctx: Contexto): void {
       // F9: Esc o «◀ Taller» (`subirNivel`) corta el arrastre del gizmo y sale del modo Vía o de la prueba; en el taller lo baja un nivel el editor.
       if (a.pulsados.subirNivel) {
         if (gestoGizmo.asaActiva) gestoGizmo.cancelar('subirNivel');
+        // BL-T14-CARGA (D-124): esperando la física para probar, Esc o «◀ Taller» cancelan la espera y se queda en el taller.
+        if (ctx.cancelarCargaFisica()) return;
         // F12: en la pestaña Objetos, Esc cierra primero lo de más arriba (Mis escenarios, Ajustar, la ficha, lo elegido); sin nada, sale del mundo.
         if (ctx.modoEscenario?.abierto && ctx.modoEscenario.subirNivel()) return;
         if (ctx.modoViaAbierto()) return ctx.salirVia();

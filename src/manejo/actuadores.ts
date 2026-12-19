@@ -8,7 +8,7 @@ import type { AccionesEntrada } from '../contratos/entrada';
 import type { EstadoActuador } from '../contratos/fisica';
 import type { OrdenPieza } from '../contratos/ordenes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { TOLERANCIA_GRADOS, TOLERANCIA_M } from '../fisica/actuadores';
+import { TOLERANCIA_GRADOS, TOLERANCIA_M } from '../fisica/puras';
 import { configuracionDeActuador } from '../stats/mecanismo';
 import type { BuscarDef } from '../vehiculo/geometria';
 

@@ -10,7 +10,6 @@ import type { AjustePincel, CifrasMalla, IdArista, IdCara, IdVertice, MallaPieza
 import { PUNTOS_CAJA_POR_DEFECTO, idArista, nombreDeCara, normalDeCara, triangulosDeMalla } from '../../contratos/malla';
 import { aMalla } from '../../catalogo/malla/nucleo/convertir';
 import { subdividir } from '../../catalogo/malla/operaciones/poligonal';
-import { mallaConConvexos } from '../../vehiculo/colliders-malla';
 import { quitarConGemela } from '../../editor/simetria';
 import { sinConvexos } from '../../editor/malla';
 import { combinarPiezas, operarConEspejo, vistaPreviaMoldear, type VistaPreviaPieza } from '../../editor/malla/booleanas';

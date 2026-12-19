@@ -4,7 +4,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 // Sitio estático (D-2): `npm run build` deja todo en dist/.
 // `npm run dev -- --host` abre el servidor a la red de casa para la tablet y el teléfono.
 
-/** Tope de un archivo en el precache: el JS de la app lleva dentro el WebAssembly de Rapier (~6,3 MB sin comprimir). */
+/** Tope de un archivo en el precache: el trozo de la física (`modulo-fisica-*.js`, D-124) lleva dentro el WebAssembly de Rapier (~4,5 MB sin comprimir). */
 export const PRECACHE_TOPE_BYTES = 16 * 1024 * 1024;
 
 export default defineConfig({
@@ -12,7 +12,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     target: 'es2022',
-    // Rapier compat lleva su WebAssembly dentro del JS (~1,8 MB con gzip en total): se sabe y se acepta en F0.
+    // Rapier compat lleva su WebAssembly dentro del JS: desde F14 (D-124) va en su propio trozo, `modulo-fisica-*.js` (~1,7 MB con gzip), que se
+    // carga con `import()` tras mostrar el taller (`src/fisica/cargar.ts`). El precache de abajo lo incluye por `globPatterns` (js).
     chunkSizeWarningLimit: 6000,
   },
   plugins: [

@@ -7,7 +7,7 @@
 import { ArrowHelper, Color, Vector3 } from 'three';
 import type { ElementoMundo } from '../contratos/mundo';
 import { objetoEnPantalla } from '../editor/modo-escenario';
-import { textoVelocidadCinta } from '../fisica/cinta';
+import { textoVelocidadCinta } from '../fisica/puras';
 import type { PoseObjeto } from '../fisica/objetos';
 import { LEYENDA_OBJETOS, textoPlacaObjeto } from '../render/objetos-mundo';
 import type { SesionPrueba } from '../manejo/prueba';
