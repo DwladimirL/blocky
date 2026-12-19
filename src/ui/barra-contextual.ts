@@ -16,6 +16,7 @@ import {
   PASO_MOVER_GRUPO_POR_DEFECTO_M,
   acotarPasoMoverM,
   accionesPara,
+  piezasDe,
   nombreDeSeleccion,
   type AccionSeleccion,
   type ContextoAcciones,
@@ -29,6 +30,7 @@ import {
   type TipoSeleccion,
 } from '../contratos/seleccion';
 import { escapar } from './cifras';
+import { pedirReparar } from './resumen-dano';
 import type { ClaseTamano } from './clase-tamano';
 import type { Reserva } from './zona-libre';
 import './barra-contextual.css';
@@ -108,6 +110,8 @@ export const ICONO_ACCION: Record<IdAccionSeleccion, string> = {
   tamano: '⤢',
   pasoGiro: '⟲',
   pasoMover: '↔',
+  // F13 (`Dano.md` DA3/DA4).
+  reparar: '✚︎',
   // F10 (BL-P8 `Simetria.md`, `ModoTecnico.md`, `Seleccion.md` v3).
   espejo: '⇋',
   duplicarVolteado: '⇆',
@@ -135,6 +139,16 @@ export const ICONO_ACCION_F11: Record<IdAccionF11, string> = {
   cuchilla: '✂︎',
   quitarSubelemento: '✕',
 };
+
+/**
+ * BL-VR-19 (`Dano.md` DA3/DA4): «Reparar» va primero en la barra, antes que Espejo y lo que el editor ordena delante (`ordenarAccionesF10`). Sin «Reparar»,
+ * las acciones quedan como llegan. Pura.
+ */
+export function repararPrimero(acciones: readonly AccionSeleccion[]): AccionSeleccion[] {
+  const i = acciones.findIndex((a) => a.id === 'reparar');
+  if (i <= 0) return [...acciones];
+  return [acciones[i]!, ...acciones.slice(0, i), ...acciones.slice(i + 1)];
+}
 
 /** El ícono de cualquier acción de la barra (F9, F10 u F11). */
 export function iconoAccion(id: string): string {
@@ -481,7 +495,7 @@ export class BarraContextual {
 
   /** Dibuja lo elegido; null (o «nada») la esconde y deja la pista. Repinta solo si algo cambió. */
   mostrar(d: DatosBarra | null): void {
-    const datos = d && d.seleccion.tipo !== 'nada' && d.acciones.length > 0 ? { ...d, acciones: conAccionesF11(d.acciones, this.extraF11?.(d) ?? []) } : null;
+    const datos = d && d.seleccion.tipo !== 'nada' && d.acciones.length > 0 ? { ...d, acciones: repararPrimero(conAccionesF11(d.acciones, this.extraF11?.(d) ?? [])) } : null;
     const antes = this.datos;
     this.datos = datos;
     const tipo: TipoSeleccion = datos?.seleccion.tipo ?? 'nada';
@@ -647,6 +661,8 @@ export class BarraContextual {
       return;
     }
     if (accion.lugar === 'mas') this.abrirMenu(false);
+    // F13 (BL-VR-19, `Dano.md` DA3/DA4): «Reparar» hace lo mismo que «Reparar lo elegido» de la placa del daño: pide `bl:reparar` con lo elegido.
+    if (id === 'reparar') pedirReparar(piezasDe(this.datos.seleccion));
     this.oyentes.accion?.(id);
     this.emitir<DetalleAccionSeleccion>(EVENTO_ACCION_SELECCION, { id });
   }

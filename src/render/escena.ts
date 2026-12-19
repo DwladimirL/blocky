@@ -75,6 +75,7 @@ import { materialRayado, type PinturaCapa } from './capa-esfuerzo-material';
 import { ESCALA_CONTORNO_MARCADO, firmaDeMarcas, marcasDeDiagnostico, type MarcaPieza } from './marcas-diagnostico';
 import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../ui/diagnostico-html';
+import { piezasSueltasPorRotas } from '../diagnostico/rotas';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
 import { MotorCorte, OPACIDAD_CARCASA, type EstadoCorte } from './motor-corte';
@@ -100,6 +101,27 @@ function token(nombre: string, porDefecto: string): string {
   if (typeof document === 'undefined') return porDefecto;
   const v = getComputedStyle(document.documentElement).getPropertyValue(nombre).trim();
   return v || porDefecto;
+}
+
+/** BL-VR-19 (`Dano.md` DA2): una fila de la hoja del daño para la escena: la pieza y su número. */
+export interface FilaInsigniaDano {
+  pieza: Uid;
+  n: number;
+}
+
+/**
+ * BL-VR-19: las filas de la hoja «Daño de la prueba» abierta (`.bl-hoja-dano`, de `src/ui/resumen-dano.ts`), con el número que muestra cada una. Vacío si la
+ * hoja no está o está cerrada: las insignias solo salen con «Ver» (DA2).
+ */
+export function filasDeHojaDano(raiz: ParentNode | null = typeof document === 'undefined' ? null : document): FilaInsigniaDano[] {
+  const hoja = raiz?.querySelector<HTMLElement>('.bl-hoja-dano');
+  if (!hoja || hoja.hidden || !hoja.isConnected) return [];
+  const filas: FilaInsigniaDano[] = [];
+  hoja.querySelectorAll<HTMLElement>('.bl-dano-fila[data-pieza]').forEach((li, i) => {
+    const n = Number(li.querySelector('.bl-dano-n')?.textContent ?? '') || i + 1;
+    filas.push({ pieza: li.dataset.pieza!, n });
+  });
+  return filas;
 }
 
 export interface Marcas {
@@ -366,6 +388,11 @@ export class Escena {
     this.armarFlechaFrente();
     this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles);
 
+    // BL-VR-19 (`Dano.md` DA2): abrir o cerrar la hoja del daño («Ver») pone o quita las insignias numeradas sobre las piezas.
+    if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined')
+      new MutationObserver((ms) => {
+        if (ms.some((m) => (m.target as Element).classList?.contains('bl-hoja-dano'))) this.ponerInsigniasDano();
+      }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
     if (typeof document !== 'undefined') {
       this.capaGizmo = new CapaGizmo(lienzo);
       this.radiosGizmo = radiosDeTokens();
@@ -741,6 +768,25 @@ export class Escena {
       this.grupoTaller.add(disco);
       this.rotasDibujadas++;
     }
+    // BL-VR-19 (`Dano.md` DA1): la pieza que quedó suelta por una unión rota (y lo que cuelga de ella) lleva el contorno discontinuo `--diag-pasado`.
+    this.sueltasDibujadas = 0;
+    for (const uid of piezasSueltasPorRotas(grafo, def)) {
+      const m = this.mallas.get(uid);
+      if (!m || m.userData.hueco) continue;
+      const borde = new LineSegments(
+        new EdgesGeometry(m.geometry, 30),
+        new LineDashedMaterial({ color: this.colores.diagPasado!, dashSize: 0.06, gapSize: 0.04, depthTest: false, transparent: true }),
+      );
+      borde.position.copy(m.position);
+      borde.quaternion.copy(m.quaternion);
+      borde.scale.copy(m.scale).multiplyScalar(1.03);
+      borde.computeLineDistances();
+      borde.renderOrder = 11;
+      borde.name = 'bl-contorno-suelta';
+      borde.userData.pieza = uid;
+      this.grupoTaller.add(borde);
+      this.sueltasDibujadas++;
+    }
     // Cables: una línea de la fuente al consumidor, por arriba.
     for (const c of grafo.cables) {
       const a = grafo.piezas.find((p) => p.uid === c.desde);
@@ -765,10 +811,75 @@ export class Escena {
     for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
     this.colocarFlechaFrente(grafo, def);
     if (this.espejoEncendido) this.armarPlanoEspejo();
+    this.ponerInsigniasDano();
   }
 
   /** F13 (BL-T13-REPARAR): cuántas uniones rotas se dibujan en el taller ahora (para las e2e). */
   rotasDibujadas = 0;
+  /** BL-VR-19: cuántas piezas sueltas por una unión rota llevan el contorno discontinuo ahora (para las pruebas). */
+  sueltasDibujadas = 0;
+  /** BL-VR-19: las insignias numeradas de la hoja del daño sobre cada pieza (`Dano.md` DA2). */
+  private readonly insigniasDano = new Group();
+  private readonly texturasNumero = new Map<number, CanvasTexture>();
+  private filasDano: readonly FilaInsigniaDano[] | null = null;
+
+  /**
+   * BL-VR-19 (`Dano.md` DA2): pone sobre cada pieza la insignia con el número de su fila en la hoja «Daño de la prueba» (`hud-bg` con el número en `hud-ink`).
+   * `filas` null o vacío las quita. Una pieza que ya no tiene daño en el grafo (reparada) no lleva insignia. Sin `filas`, las lee de la hoja abierta.
+   */
+  ponerInsigniasDano(filas?: readonly FilaInsigniaDano[] | null): void {
+    if (filas !== undefined) this.filasDano = filas;
+    const lista = filas === undefined && this.filasDano === null ? filasDeHojaDano() : (this.filasDano ?? []);
+    this.vaciar(this.insigniasDano);
+    // Va dentro del vehículo del taller: se esconde con él en la prueba.
+    if (this.insigniasDano.parent !== this.grupoTaller) this.grupoTaller.add(this.insigniasDano);
+    const g = this.ultimoGrafo?.grafo;
+    if (!g || lista.length === 0) return;
+    const conDano = new Set(g.piezas.filter((p) => p.dano !== undefined).map((p) => p.uid));
+    for (const u of g.uniones) if (u.rota === true) (conDano.add(u.a.pieza), conDano.add(u.b.pieza));
+    const vistas = new Set<Uid>();
+    for (const f of lista) {
+      const m = this.mallas.get(f.pieza);
+      if (!m || !conDano.has(f.pieza) || vistas.has(f.pieza)) continue;
+      vistas.add(f.pieza);
+      const caja = new Box3().setFromObject(m);
+      const s = new Sprite(new SpriteMaterial({ map: this.texturaNumero(f.n), depthTest: false, transparent: true }));
+      s.position.set((caja.min.x + caja.max.x) / 2, caja.max.y + 0.22, (caja.min.z + caja.max.z) / 2);
+      s.scale.setScalar(0.3);
+      s.renderOrder = 21;
+      s.name = 'bl-insignia-dano';
+      s.userData.pieza = f.pieza;
+      s.userData.n = f.n;
+      this.insigniasDano.add(s);
+    }
+  }
+
+  /** BL-VR-19: cuántas insignias numeradas del daño hay en la escena ahora (para las pruebas). */
+  get insigniasDanoDibujadas(): number {
+    return this.insigniasDano.children.length;
+  }
+
+  private texturaNumero(n: number): CanvasTexture {
+    const hecha = this.texturasNumero.get(n);
+    if (hecha) return hecha;
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    if (x) {
+      x.fillStyle = token('--hud-bg', '#1a2026');
+      x.beginPath();
+      x.arc(32, 32, 29, 0, Math.PI * 2);
+      x.fill();
+      x.fillStyle = token('--hud-ink', '#ffffff');
+      x.font = '700 34px system-ui, sans-serif';
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.fillText(String(n), 32, 34);
+    }
+    const t = new CanvasTexture(c);
+    this.texturasNumero.set(n, t);
+    return t;
+  }
   private texturaRota: CanvasTexture | null = null;
 
   /** El disco de la unión rota (`Dano.md`): `--diag-pasado` con borde `world-outline` y ✕ en `surface-raised`. Una textura para todas. */

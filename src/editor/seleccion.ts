@@ -699,6 +699,9 @@ export class EditorSeleccion {
       case 'pasoMover':
         // Filas de pasos de «Más» (`Gizmo.md` G2): llevan un valor (factor, grados, metros); las aplica el taller con `escalar` o sus `ponerPaso*`.
         return ok();
+      case 'reparar':
+        // F13 (BL-VR-19): la barra pide `bl:reparar` con lo elegido; lo aplica el taller (`src/editor/taller/ajustar.ts`) como un paso del historial.
+        return ok();
       case 'elegirTodo':
         return this.elegirTodo();
       case 'espejo':

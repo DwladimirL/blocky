@@ -27,6 +27,7 @@ import {
 } from '../contratos/seleccion';
 import { partirCarasTorcidas } from '../catalogo/malla/deformar/caja';
 import { moldearPieza } from './malla';
+import { conMedida } from '../historial/nombres';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import { medidasForma, parametrosEfectivos, recortarParametros, sonDeFabrica } from '../catalogo/parametricas/forma';
@@ -212,6 +213,17 @@ export function nombreCortoSubelemento(malla: Pick<MallaPieza, 'vertices' | 'car
   return NOMBRE_SUBELEMENTO[s.clase][0];
 }
 
+/**
+ * BL-VR-19 (pedido de BL-VR-18): el nombre del paso del historial al mover o girar un subelemento con el gizmo, con su medida: «Mover cara 25 mm»,
+ * «Mover 3 vértices 10 mm», «Girar arista 15°». La medida es el largo del desplazamiento (mm) o el giro (°), sin signo. Puro.
+ */
+export function nombrePasoSubelemento(s: Pick<SeleccionSubelemento, 'clase' | 'ids'>, t: Transformacion): string {
+  const que = s.ids.length === 1 ? NOMBRE_SUBELEMENTO[s.clase][0].toLowerCase() : `${s.ids.length} ${NOMBRE_SUBELEMENTO[s.clase][1]}`;
+  if (t.modo === 'mover') return conMedida(`Mover ${que}`, Math.round(Math.hypot(...t.delta) * MM_POR_M * 10) / 10, 'mm');
+  if (t.modo === 'girar') return conMedida(`Girar ${que}`, Math.abs(t.grados), '°').replace(/ °$/, '°');
+  return conMedida(`Estirar ${que}`, Math.abs(t.deltaM) * MM_POR_M, 'mm');
+}
+
 /** La lectura de un arrastre de subelemento, en mm o en grados: «Cara de arriba · Y +90 mm», «Arista · giro alrededor de X: +15°». */
 export function lecturaSubelemento(nombre: string, asa: AsaGizmo, cantidad: number | [number, number]): string {
   const mm = (x: number) => `${x < 0 ? '−' : '+'}${fmtMm(Math.abs(x) * MM_POR_M)}`;
@@ -386,7 +398,7 @@ export interface OpcionesGizmo {
    * F11 (BL-T11-SUBSEL): aplicar el grafo de un arrastre que cambió la malla de un subelemento (un paso de deshacer). El taller lo engancha para calcular los
    * convexos fuera del cuadro (`mallaConConvexos`); sin él, se aplica enseguida sin convexos (la física los pide al armar).
    */
-  aplicarMalla?: (grafo: GrafoVehiculo, piezas: Uid[]) => void;
+  aplicarMalla?: (grafo: GrafoVehiculo, piezas: Uid[], nombre?: string) => void;
   /** F11: el modo técnico está encendido (el subelemento se mueve de a 1 mm y gira de a 0,1°). Sin él, se lee del contexto F10 de la selección. */
   modoTecnico?: () => boolean;
 }
@@ -587,8 +599,8 @@ export class EditorGizmo {
     if (!r.ok) return { ok: false, motivo: `${r.motivo ?? 'No cabe ahí'}: vuelve a donde estaba.` };
     if (a.seleccion.tipo === 'subelemento') {
       const sub = a.seleccion;
-      if (this.op.aplicarMalla) this.op.aplicarMalla(r.grafo, r.piezas);
-      else this.modelo.aplicarCambio(r.grafo);
+      const t = this.transformacion(a.asa, a.cantidad);
+      this.aplicarMallaConNombre(r.grafo, r.piezas, t ? nombrePasoSubelemento(sub, t) : 'Moldear pieza');
       const nombre = nombreCortoSubelemento(r.grafo.piezas.find((p) => p.uid === sub.pieza)?.malla, sub);
       return { ok: true, aviso: [lecturaSubelemento(nombre, a.asa, a.cantidad), ...r.avisos].join('. ') };
     }
@@ -635,10 +647,29 @@ export class EditorGizmo {
   private aplicarSubelemento(s: SeleccionSubelemento, t: Transformacion, lectura: string): ResultadoAccion {
     const r = transformarSubelemento(this.modelo.grafo, this.def, s, t);
     if (!r.ok) return { ok: false, motivo: r.motivo ?? 'No se puede.' };
-    if (this.op.aplicarMalla) this.op.aplicarMalla(r.grafo, r.piezas);
-    else this.modelo.aplicarCambio(r.grafo);
+    this.aplicarMallaConNombre(r.grafo, r.piezas, nombrePasoSubelemento(s, t));
     this.op.alCambiar?.();
     return { ok: true, aviso: [lectura, ...r.avisos].join('. ') };
+  }
+
+  /**
+   * BL-VR-19: aplica el cambio de malla de un subelemento como UN paso con su nombre («Mover cara 25 mm», `aplicarConNombre`). Con `aplicarMalla` del taller
+   * (que calcula los convexos fuera del cuadro y hoy aplica con `aplicarCambio`), mientras corre se le pasa el nombre y su `aplicarCambio` deja el paso con él:
+   * así el paso no queda «Moldear pieza» aunque el taller aún no lea `nombre`.
+   */
+  private aplicarMallaConNombre(g: GrafoVehiculo, piezas: Uid[], nombre: string): void {
+    const aplicar = this.op.aplicarMalla;
+    if (!aplicar) return void this.modelo.aplicarConNombre(g, nombre);
+    const m = this.modelo as unknown as { aplicarCambio: (x: GrafoVehiculo) => void };
+    const propio = Object.prototype.hasOwnProperty.call(m, 'aplicarCambio');
+    const antes = m.aplicarCambio;
+    m.aplicarCambio = (x) => void this.modelo.aplicarConNombre(x, nombre);
+    try {
+      aplicar(g, piezas, nombre);
+    } finally {
+      if (propio) m.aplicarCambio = antes;
+      else delete (m as Partial<typeof m>).aplicarCambio;
+    }
   }
 
   /** El dedo salió del marco, la pestaña perdió el foco o Esc: el arrastre se cancela y todo queda donde estaba. */

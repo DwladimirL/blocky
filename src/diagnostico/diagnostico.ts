@@ -21,6 +21,8 @@ import { motoresConCombustible } from '../stats/tren';
 import type { BuscarDef } from '../vehiculo/geometria';
 import type { DatosCuesta } from './falta-fuerza';
 import { calcularFaltaFuerza, datosCuesta, DetectorFaltaFuerza } from './falta-fuerza';
+import type { UnionRotaDiagnostico } from './rotas';
+import { cifraUnionRota, PISTA_UNION_ROTA, unionesRotasDelGrafo } from './rotas';
 
 /** La cuesta de referencia del taller, en grados: la del escenario `carga` (`?escenario=carga`). */
 export const CUESTA_REFERENCIA_GRADOS = 14;
@@ -34,6 +36,13 @@ export interface SinCifra {
 /** El diagnóstico del contrato más lo que no se pudo calcular. Es asignable a `Diagnostico`: quien no lo mire no pierde nada. */
 export interface DiagnosticoCalculado extends Diagnostico {
   sinCifra: SinCifra[];
+  /**
+   * F13 (D-121, BL-VR-19): las uniones rotas que trae el grafo y lo que cuelga de cada una (solo en el taller; vacío o ausente sin daño). Sus piezas van en
+   * rojo en `marcadas` con «Lo rojo es una unión rota: no une en la próxima prueba».
+   */
+  rotas?: UnionRotaDiagnostico[];
+  /** F13 (BL-VR-19): la pista del taller con una unión rota (`PISTA_UNION_ROTA`); ausente sin uniones rotas. */
+  pista?: string;
 }
 
 /** Dos causas empatan si su fracción de lo pedido queda a menos de este margen (2 puntos, D-45). */
@@ -262,10 +271,11 @@ function armar(marcas: Marcas, candidatas: (Candidata | null)[], sinCifra: SinCi
  * piezas del camino de fuerza a pleno acelerador?, ¿alcanza la energía?, ¿hay combustible al motor? Marca las piezas y nombra al causante.
  * No puede estimar un actuador (su carga sale de la física): para eso hay que probar.
  */
-export function diagnosticarTaller(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats): DiagnosticoCalculado {
+export function diagnosticarTaller(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, golpes?: ReadonlyMap<Uid, number>): DiagnosticoCalculado {
   const marcas = new Marcas();
   const candidatas: (Candidata | null)[] = [];
   const sinCifra: SinCifra[] = [];
+  const rotas = unionesRotas(grafo, def, golpes, marcas, candidatas);
 
   // Piezas del camino de fuerza: el par que les toca a pleno acelerador, de arranque (las ruedas aún no giran).
   const plan = planTren(grafo, def);
@@ -284,7 +294,27 @@ export function diagnosticarTaller(grafo: GrafoVehiculo, def: BuscarDef, hoja: H
 
   parDeCuesta(grafo, def, hoja, CUESTA_REFERENCIA_GRADOS, marcas, candidatas, sinCifra);
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
-  return armar(marcas, candidatas, sinCifra);
+  const d = armar(marcas, candidatas, sinCifra);
+  return rotas.length > 0 ? { ...d, rotas, pista: PISTA_UNION_ROTA } : d;
+}
+
+/**
+ * F13 (D-121, BL-VR-19, `Dano.md` DA1): cada unión rota del grafo marca en rojo su pieza suelta y todo lo que cuelga de ella, con la cifra del golpe contra lo
+ * que aguanta si se sabe («Brazo: unión rota · golpe 5 200 N > 4 500 N. Lo rojo es una unión rota: no une en la próxima prueba.»). Una unión rota no pasa
+ * nada de lo pedido: es causante con todo el puntaje (empata con otra unión rota o un recurso en cero, D-45).
+ */
+function unionesRotas(grafo: GrafoVehiculo, def: BuscarDef, golpes: ReadonlyMap<Uid, number> | undefined, marcas: Marcas, candidatas: (Candidata | null)[]): UnionRotaDiagnostico[] {
+  const rotas = unionesRotasDelGrafo(grafo, def, golpes);
+  for (const r of rotas) {
+    const nombre = nombreParaAviso(grafo, def, r.pieza);
+    const cifra = cifraUnionRota(r);
+    const uso = r.golpeN !== null && r.capacidadN !== null && r.capacidadN > 0 ? Math.max(1, r.golpeN / r.capacidadN) : 1;
+    const motivo = `${nombre}: unión rota${cifra ? ` · ${cifra}` : ''}. ${PISTA_UNION_ROTA}.`;
+    marcas.poner(r.pieza, uso, motivo);
+    for (const uid of r.cuelga) if (uid !== r.pieza) marcas.poner(uid, uso, `${nombreParaAviso(grafo, def, uid)}: cuelga de la unión rota de ${nombre}. ${PISTA_UNION_ROTA}.`);
+    candidatas.push({ puntaje: 1, causante: { uid: r.pieza, motivo } });
+  }
+  return rotas;
 }
 
 // — En una prueba —
