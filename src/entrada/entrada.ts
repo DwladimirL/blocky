@@ -450,6 +450,30 @@ export class EstadoEntrada {
   }
 }
 
+/** Lo que hace falta mirar del destino de una tecla para saber si es un control de la interfaz (un `HTMLElement` lo cumple; las pruebas pasan uno de mentira). */
+export interface DestinoTecla {
+  tagName?: string;
+  isContentEditable?: boolean;
+  closest?: (selector: string) => unknown;
+}
+
+/** Teclas que un botón o un campo atiende por sí mismo: Intro (también la del teclado numérico) y Espacio. */
+const TECLAS_DEL_CONTROL = new Set(['Enter', 'NumpadEnter', 'Space']);
+/** Controles de la interfaz que atienden Intro y Espacio: botones, enlaces, listas, campos y lo que se escribe. */
+const SELECTOR_CONTROL = 'button, [role="button"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="switch"], a[href], select, summary, input, textarea, [contenteditable="true"]';
+
+/**
+ * BL-VR-11: con el foco en un botón o un campo de la interfaz, Intro y Espacio son de ese control y no del teclado del juego (Intro = «colocar» cancelaba el
+ * clic de «Probar ▶» y de cualquier botón). Vale para todos los controles a la vez, no uno por uno. Con el foco en el lienzo o en la página, son del juego. Pura.
+ */
+export function teclaEsDelControl(codigo: string, destino: DestinoTecla | EventTarget | null): boolean {
+  if (!TECLAS_DEL_CONTROL.has(codigo) || !destino) return false;
+  const d = destino as DestinoTecla;
+  if (typeof d.tagName !== 'string') return false;
+  if (d.isContentEditable) return true;
+  return typeof d.closest === 'function' && d.closest(SELECTOR_CONTROL) != null;
+}
+
 /** Ata el teclado y la pérdida de foco del navegador al estado. Devuelve la función para soltar. */
 export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => void {
   const esCampo = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
@@ -464,6 +488,8 @@ export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => v
       return;
     }
     if (e.code === 'Tab' && !focoLibre(e.target)) return;
+    // BL-VR-11: Intro y Espacio sobre un botón o un campo los atiende el control (el clic del navegador), no el juego.
+    if (teclaEsDelControl(e.code, e.target)) return;
     // Esc que ya usó un diálogo (lo cerró con preventDefault) no sube otro nivel.
     if (e.code === 'Escape' && e.defaultPrevented) return;
     const mod: Modificadores = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
