@@ -12,7 +12,10 @@ import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almac
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
 import { HojaRecuperar } from '../ui/recuperar';
-import { leerGrafo, motivoCintasDescartadas } from '../vehiculo/serializacion';
+import { leerGrafo, motivoCintasDescartadas, motivoDanosDescartados } from '../vehiculo/serializacion';
+
+/** Lo que da `leerGrafo` (el tipo no se exporta). */
+type ResultadoLectura = ReturnType<typeof leerGrafo>;
 import type { Contexto } from './contexto';
 
 /** La copia de rescate en `localStorage` (Safari privado puede tirar al leer o escribir: entonces no hay copia). */
@@ -99,8 +102,8 @@ export function registrarPlanos(ctx: Contexto): void {
     escena.centrarOrbita(r.grafo, def);
     if (r.faltantes.length) ui.aviso(`${r.faltantes.length} pieza(s) faltante(s) en el catálogo: se ven como un hueco «?».`, 'mal');
     // BL-T12-ARREGLOS (pedido de BL-T12-CIERRE, criterio 11): una cinta con la velocidad mal armada se abre con la de su pieza, y se dice.
-    const cintas = motivoCintasDescartadas(r);
-    if (cintas) ui.aviso(cintas, 'mal');
+    // BL-VR-16 (pedido de BL-T13-CIERRE-B): también el daño mal armado que se quitó al leerlo (`motivoDanosDescartados`), igual que las cintas.
+    for (const t of avisosDescartadosAlAbrir(r)) ui.aviso(t, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
     else ui.aviso(avisoBien);
     return true;
@@ -211,4 +214,12 @@ export function registrarPlanos(ctx: Contexto): void {
   ctx.exportarPlano = exportarPlano;
   ctx.importar = importar;
   ctx.borrarPlano = borrarPlano;
+}
+
+/**
+ * BL-VR-16: los avisos de lo que `leerGrafo` quitó por venir mal armado, en el orden en que salen al abrir un plano: la velocidad de las cintas (F12) y el daño
+ * (F13, `motivoDanosDescartados`). Vacío si no se quitó nada. Pura.
+ */
+export function avisosDescartadosAlAbrir(r: ResultadoLectura): string[] {
+  return [motivoCintasDescartadas(r), motivoDanosDescartados(r)].filter((t) => t !== '');
 }

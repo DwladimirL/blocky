@@ -277,6 +277,8 @@ export function tieneAjuste(d: DefinicionPieza | undefined): boolean {
   if ((d.categoria === 'rueda' || d.categoria === 'rueda-tren') && d.rangosRueda) return true;
   // F12 (BL-T12-ARREGLOS, BL-F12-VIVO 7): la Cinta se ajusta (velocidad de la lona, `Cinta.md` C3).
   if (d.cinta) return true;
+  // F13 (BL-VR-16, aditivo): la Hélice se ajusta (diámetro y paso, `Helice.md` HE3).
+  if (d.helice) return true;
   return d.acople?.clase === 'engranaje' && !!d.acople.escape;
 }
 
