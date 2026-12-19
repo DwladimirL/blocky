@@ -994,3 +994,68 @@ export function engancharAyuda(raiz: HTMLElement): void {
     if (duenoAyuda && duenoAyuda === botonDe(e.target)) esconderAyuda();
   });
 }
+
+// — BL-VR-11: el primer nivel del taller vuelve a 12 (meta de F9). «Vía» (o «Mundo» con `?f12`), «Atajos (?)» y el sonido pasan al menú «Más» de la barra
+// de arriba (el de BL-MJ-4). Se mueven los mismos botones (conservan su nombre accesible, su `title`, su tecla y lo que hacen al tocarlos) —
+
+/** Los botones de la barra de arriba que viven en «Más», en el orden en que salen en el menú, con el texto que llevan ahí. */
+export const ENTRADAS_MAS_ARRIBA = [
+  { selector: '[data-prueba="boton-via"]', texto: null },
+  { selector: '[data-prueba="ayuda"]', texto: 'Atajos (?)' },
+] as const;
+
+/** La entrada «Sonido y volumen» de «Más»: en el taller el control del sonido se ve solo después de pedirlo (en la prueba sigue a la vista). */
+export const HTML_ENTRADA_SONIDO_MAS = `<button type="button" role="menuitem" class="bl-pp-mas__item" data-prueba="mas-sonido" aria-pressed="false" title="Sonido y volumen: muestra u oculta el botón de sonido y el volumen (Mayús + M silencia)">Sonido y volumen</button>`;
+
+/** La clase del `body` que muestra el control del sonido en el taller. */
+export const CLASE_SONIDO_A_LA_VISTA = 'bl-sonido-a-la-vista';
+
+/** Cierra el menú «Más» de arriba como lo hace él mismo (`MenuMas.cerrar`): oculto y `aria-expanded` en falso. */
+function cerrarMenuMas(menu: HTMLElement): void {
+  menu.hidden = true;
+  menu.parentElement?.querySelector('[data-prueba="primeros-mas"]')?.setAttribute('aria-expanded', 'false');
+}
+
+/** Pasa al menú los botones que ya existen y faltan en él. Devuelve si ya están todos (Vía, Atajos y la entrada del sonido). */
+export function ponerEntradasEnMas(doc: ParentNode): boolean {
+  const menu = doc.querySelector<HTMLElement>('[data-prueba="menu-mas"]');
+  if (!menu) return false;
+  let todos = true;
+  for (const e of ENTRADAS_MAS_ARRIBA) {
+    const b = doc.querySelector<HTMLElement>(e.selector);
+    if (!b) {
+      todos = false;
+      continue;
+    }
+    if (menu.contains(b)) continue;
+    b.setAttribute('role', 'menuitem');
+    b.classList.add('bl-pp-mas__item', 'bl-mas-arriba__item');
+    if (e.texto) b.textContent = e.texto;
+    b.addEventListener('click', () => cerrarMenuMas(menu));
+    menu.append(b);
+  }
+  if (!menu.querySelector('[data-prueba="mas-sonido"]')) {
+    if (doc.querySelector('.bl-sonido')) {
+      menu.insertAdjacentHTML('beforeend', HTML_ENTRADA_SONIDO_MAS);
+      const s = menu.querySelector<HTMLElement>('[data-prueba="mas-sonido"]')!;
+      s.addEventListener('click', () => {
+        const ver = document.body.classList.toggle(CLASE_SONIDO_A_LA_VISTA);
+        s.setAttribute('aria-pressed', String(ver));
+        cerrarMenuMas(menu);
+      });
+    } else todos = false;
+  }
+  return todos;
+}
+
+/**
+ * Ordena el menú «Más» de arriba ahora y cada vez que aparece uno de sus botones (la barra, el menú, la Vía, «?» y el sonido se montan en módulos distintos
+ * y en cualquier orden). Deja de mirar cuando están todos. Sin menú «Más» (una página sin primeros pasos), los botones quedan donde estaban.
+ */
+export function ordenarMenuMasArriba(doc: Document = document): void {
+  if (ponerEntradasEnMas(doc) || typeof MutationObserver === 'undefined') return;
+  const obs = new MutationObserver(() => {
+    if (ponerEntradasEnMas(doc)) obs.disconnect();
+  });
+  obs.observe(doc.body, { childList: true, subtree: true });
+}
