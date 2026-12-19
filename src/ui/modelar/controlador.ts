@@ -51,6 +51,12 @@ import {
   type PestanaHojaF11,
 } from './hoja-modelar';
 import { DibujoModelar } from '../../render/caja-control';
+import { vistaPorId } from '../../render/vistas-taller';
+import { Vector3 } from 'three';
+import type { PedidoCortePlano } from '../../catalogo/malla/operaciones/plano';
+import { DISTANCIA_CARA_MM, NOMBRE_COMO_PLANO, cursorLineaInicial, dibujoDelPlano, moverPuntoLinea, planoInicial, type ComoPlano, type ModoCuchilla } from './corte-plano';
+import { DibujoPlano } from './dibujo-plano';
+import { localAVehiculoMm } from '../../editor/malla/pinceles';
 import { DibujoPincel, reflejoEnX } from '../../render/pincel';
 import type { TipoBooleana, TipoPincel } from '../../contratos/malla';
 
@@ -76,6 +82,7 @@ import {
   objetivoInicial,
   objetivosDe,
   previaDeOp,
+  enModoPlano,
   yDeArrastreCaja,
   type OpEnCurso,
 } from './operaciones';
@@ -110,6 +117,8 @@ interface PreviaF11 {
   despues: CifrasMalla | null;
   motivo: string | null;
   pasoAMalla: boolean;
+  /** BL-VR-9: el plano de la Cuchilla en modo Plano, con el lado que se quita (para dibujarlo). */
+  plano?: PedidoCortePlano | null;
 }
 
 /** El estado de las pestañas de Modelar de F11 en el taller (no va al plano). */
@@ -135,6 +144,9 @@ interface EstadoModelarF11 {
   dibujo: DibujoModelar | null;
   cursor: DibujoPincel | null;
   clavePrevia: string;
+  /** BL-VR-9: el cursor de la línea con teclado (mm, marco de la pieza) y el dibujo del plano. */
+  cursorLinea: Vec3 | null;
+  dibujoPlano: DibujoPlano | null;
 }
 
 /** La malla con sus convexos (al soltar, D-95); sin Rapier (pruebas en Node) queda como está y la física los calcula al probar. */
@@ -180,6 +192,8 @@ export class ModelarF11 {
     dibujo: null,
     cursor: null,
     clavePrevia: '',
+    cursorLinea: null,
+    dibujoPlano: null,
   };
 
   private get hojaF11(): HojaModelarF11 {
@@ -190,7 +204,7 @@ export class ModelarF11 {
         elegirPaso: (pm) => ((m.pasoM = pm), this.h.sincronizarPanel()),
         abrirOperacion: (op) => void this.abrirOperacionF11(op),
         campoOperacion: (id, v) => this.campoOperacionF11(id, v),
-        objetivoOperacion: (id) => this.cambiarOpF11((o) => (o.objetivo = id)),
+        objetivoOperacion: (id) => this.objetivoOperacionF11(id),
         atravesar: (si) => this.cambiarOpF11((o) => (o.atravesar = si)),
         aplicarOperacion: () => void this.aplicarOperacionF11(),
         cancelarOperacion: () => this.cancelarOperacionF11(),
@@ -208,6 +222,10 @@ export class ModelarF11 {
         radioPincel: (r) => this.ajustarPincelF11(r, m.pincel.fuerza),
         fuerzaPincel: (fz) => this.ajustarPincelF11(m.pincel.radioMm, fz),
         afinar: () => void this.afinarF11(),
+        modoCuchilla: (mo) => this.modoCuchillaF11(mo),
+        comoPlano: (c) => this.comoPlanoF11(c),
+        invertirPlano: (si) => this.cambiarOpF11((o) => o.plano && (o.plano.invertir = si)),
+        borrarLinea: () => this.borrarLineaF11(),
       });
     return m.hoja;
   }
@@ -294,6 +312,8 @@ export class ModelarF11 {
     m.clavePrevia = '';
     if (m.dibujo) m.dibujo.limpiar();
     if (m.cursor) m.cursor.mostrar(null);
+    m.cursorLinea = null;
+    m.dibujoPlano?.mostrar(null);
   }
 
   // — Malla: operaciones —
@@ -317,7 +337,16 @@ export class ModelarF11 {
     this.cerrarTransitoriosF11();
     m.pest = 'malla';
     m.error = null;
-    m.op = { op, uid: e.p.uid, objetivo: objetivoInicial(op, malla, this.subelementoF11()), valores: { ...VALORES_OPERACION[op] }, atravesar: false };
+    const sub = this.subelementoF11();
+    m.op = { op, uid: e.p.uid, objetivo: objetivoInicial(op, malla, sub), valores: { ...VALORES_OPERACION[op] }, atravesar: false };
+    if (op === 'cuchilla') {
+      // BL-VR-9: con 2 o más aristas o vértices elegidos, la Cuchilla abre en Libre; si no, en Plano (por la cara elegida o el eje Y).
+      const libre = (sub?.clase === 'arista' || sub?.clase === 'vertice') && sub.pieza === e.p.uid && sub.ids.length >= 2;
+      m.op.plano = planoInicial(!!libre);
+      if (libre) m.op.objetivo = 'sel';
+      else if (m.op.objetivo.startsWith('cara:')) m.op.valores.distancia = DISTANCIA_CARA_MM;
+      m.cursorLinea = null;
+    }
     this.h.sincronizarPanel();
     return { ok: true };
   }
@@ -326,6 +355,105 @@ export class ModelarF11 {
     if (!this.m11.op) return;
     f(this.m11.op);
     this.h.sincronizarPanel();
+  }
+
+  // — Cuchilla · Plano (BL-VR-9) —
+
+  /** Sobre qué actúa la operación; en el Plano, pasar de un eje a una cara pone la tajada de 100 mm (y de una cara a un eje, por el centro). */
+  objetivoOperacionF11(id: string): void {
+    this.cambiarOpF11((o) => {
+      if (enModoPlano(o) && o.objetivo.slice(0, 4) !== id.slice(0, 4)) o.valores.distancia = id.startsWith('cara:') ? DISTANCIA_CARA_MM : 0;
+      o.objetivo = id;
+    });
+  }
+
+  modoCuchillaF11(modo: ModoCuchilla): void {
+    this.cambiarOpF11((o) => {
+      if (o.op !== 'cuchilla') return;
+      o.plano ??= planoInicial(modo === 'libre');
+      o.plano.modo = modo;
+      if (modo === 'libre') o.objetivo = 'sel';
+      else if (o.objetivo === 'sel') (o.objetivo = 'eje:y'), (o.valores.distancia = 0);
+    });
+  }
+
+  comoPlanoF11(como: ComoPlano): void {
+    this.m11.cursorLinea = null;
+    this.cambiarOpF11((o) => o.plano && (o.plano.como = como));
+  }
+
+  borrarLineaF11(): void {
+    this.m11.cursorLinea = null;
+    this.cambiarOpF11((o) => o.plano && (o.plano.linea = {}));
+  }
+
+  /** ¿Está abierta la Cuchilla en Plano «Con una línea» sobre la pieza elegida, en la pestaña Malla? */
+  private lineaAbierta(): { o: OpEnCurso & { plano: NonNullable<OpEnCurso['plano']> }; p: PiezaColocada } | null {
+    const o = this.m11.op;
+    if (!o || !enModoPlano(o) || o.plano.como !== 'linea' || this.pestanaF11 !== 'malla') return null;
+    const p = this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid);
+    return p ? { o: o as OpEnCurso & { plano: NonNullable<OpEnCurso['plano']> }, p } : null;
+  }
+
+  /** Fija un punto de la línea (mm, marco de la pieza) con la vista exacta puesta: el primero, el segundo, o uno nuevo (empieza otra línea). */
+  private fijarPuntoLinea(pMm: Vec3): boolean {
+    const l = this.lineaAbierta();
+    const v = this.h.escena.vistaActual;
+    if (!l) return false;
+    if (!v) {
+      this.m11.error = 'Para trazar la línea, pon una vista exacta: Frente, Izquierda o Arriba (teclas 1–6).';
+      this.h.sincronizarPanel();
+      return true;
+    }
+    const d = vistaPorId(v).direccion;
+    const vista = vehiculoALocalMm(l.p, [d.x, d.y, d.z], true);
+    const lin = l.o.plano.linea;
+    const misma = lin.vista && Math.abs(lin.vista[0] - vista[0]) + Math.abs(lin.vista[1] - vista[1]) + Math.abs(lin.vista[2] - vista[2]) < 1e-6;
+    const punto = pMm.map(Math.round) as Vec3;
+    this.m11.error = null;
+    this.cambiarOpF11((o) => {
+      if (!o.plano) return;
+      o.plano.linea = !lin.aMm || lin.bMm || !misma ? { aMm: punto, vista } : { ...lin, bMm: punto };
+    });
+    return true;
+  }
+
+  /** Las direcciones derecha y arriba de la pantalla, en el marco de la pieza (para mover el cursor de la línea con las flechas). */
+  private ejesPantallaLocal(p: PiezaColocada): { derecha: Vec3; arriba: Vec3 } {
+    const q = this.h.escena.camaraTaller.quaternion;
+    const r = new Vector3(1, 0, 0).applyQuaternion(q);
+    const u = new Vector3(0, 1, 0).applyQuaternion(q);
+    return { derecha: vehiculoALocalMm(p, [r.x, r.y, r.z], true), arriba: vehiculoALocalMm(p, [u.x, u.y, u.z], true) };
+  }
+
+  /** Flechas e Intro con la línea abierta: mueven el cursor por el plano de la vista y lo fijan; con los dos puntos, Intro aplica. */
+  private teclasLinea(a: AccionesEntrada): boolean | null {
+    const l = this.lineaAbierta();
+    if (!l) return null;
+    const p = a.pulsados;
+    const dx = (p.gizmoDerecha ? 1 : 0) - (p.gizmoIzquierda ? 1 : 0);
+    const dy = (p.gizmoArriba ? 1 : 0) - (p.gizmoAbajo ? 1 : 0);
+    const malla = this.mallaDe(l.p, this.h.def(l.p.tipo));
+    if ((dx || dy) && malla) {
+      const base = this.m11.cursorLinea ?? l.o.plano.linea.bMm ?? l.o.plano.linea.aMm ?? cursorLineaInicial(malla);
+      const ejes = this.ejesPantallaLocal(l.p);
+      this.m11.cursorLinea = moverPuntoLinea(base, ejes.derecha, ejes.arriba, dx, dy);
+      this.h.sincronizarPanel();
+      return true;
+    }
+    if (p.colocar) {
+      const lin = l.o.plano.linea;
+      if (lin.aMm && lin.bMm && !this.m11.cursorLinea) return (this.aplicarOperacionF11(), true);
+      const c = this.m11.cursorLinea ?? (malla ? cursorLineaInicial(malla) : null);
+      if (!c) return true;
+      this.fijarPuntoLinea(c);
+      // El cursor sigue donde quedó para el segundo punto; con los dos puestos se suelta (otro Intro aplica).
+      const ahora = this.m11.op?.plano?.linea;
+      this.m11.cursorLinea = ahora?.aMm && ahora.bMm ? null : c;
+      this.h.sincronizarPanel();
+      return true;
+    }
+    return null;
   }
 
   campoOperacionF11(id: string, valor: number): void {
@@ -353,7 +481,8 @@ export class ModelarF11 {
       const enSi = this.h.espejo && !p.gemela && mallaCruzaPlanoCentral(malla, p);
       const r = operarConEspejo(g.piezas, o.uid, (q) => previaDeOp(q, this.h.def(q.tipo), o, q.uid === p.uid ? malla : (this.mallaDe(q, this.h.def(q.tipo)) ?? malla), sub, enSi), this.h.espejo);
       const vista = r.ok ? r.vista : (r.vista ?? null);
-      m.previa = { grafo: g, piezas: r.ok ? r.piezas : [], antes: vista?.antes ?? null, despues: r.ok ? (vista?.despues ?? null) : null, motivo: r.ok ? null : r.motivo, pasoAMalla: !!vista?.pasoAMalla };
+      const plano = vista && 'pedido' in vista ? (vista.pedido as PedidoCortePlano | null) : null;
+      m.previa = { grafo: g, piezas: r.ok ? r.piezas : [], antes: vista?.antes ?? null, despues: r.ok ? (vista?.despues ?? null) : null, motivo: r.ok ? null : r.motivo, pasoAMalla: !!vista?.pasoAMalla, plano };
       m.clavePrevia = clave;
       return m.previa;
     }
@@ -400,6 +529,7 @@ export class ModelarF11 {
       return { ok: false, motivo: v.motivo ?? 'no cambió nada' };
     }
     const lectura = `${NOMBRE_OPERACION[o.op]} · ${lecturaDeOp(o)}`;
+    m.cursorLinea = null;
     m.op = null;
     m.previa = null;
     this.aplicarPiezasF11(v.piezas, null, v.pasoAMalla, o.uid, lectura);
@@ -700,6 +830,18 @@ export class ModelarF11 {
       }
       return false;
     }
+    if (pest === 'malla' && tipo === 'bajar' && principal) {
+      // BL-VR-9: con la Cuchilla en Plano «Con una línea», cada toque o clic en la vista exacta pone un punto (sobre el plano de la vista por la pieza).
+      const l = this.lineaAbierta();
+      if (l) {
+        // Sin vista exacta el toque sigue siendo de la cámara; la hoja dice que ponga una.
+        if (!this.h.escena.vistaActual) return false;
+        const w = this.h.escena.puntoEnPlanoCamara(x, y, l.p.posicion);
+        if (!w) return false;
+        m.cursorLinea = null;
+        return this.fijarPuntoLinea(vehiculoALocalMm(l.p, [w[0] * 1000, w[1] * 1000, w[2] * 1000]));
+      }
+    }
     if (pest === 'pincel') {
       if (tipo === 'bajar') return principal && this.empezarTrazoF11(x, y);
       const s = this.superficiePincel(x, y);
@@ -760,6 +902,8 @@ export class ModelarF11 {
       if (a.pulsados.siguientePunto) return (this.ajustarPincelF11(m.pincel.radioMm + RADIO_PINCEL_MM.paso, m.pincel.fuerza), true);
       if (a.pulsados.anteriorPunto) return (this.ajustarPincelF11(m.pincel.radioMm - RADIO_PINCEL_MM.paso, m.pincel.fuerza), true);
     }
+    const linea = this.teclasLinea(a);
+    if (linea !== null) return linea;
     if ((m.op || m.combinar) && a.pulsados.colocar) return (m.op ? this.aplicarOperacionF11() : this.aplicarCombinarF11(), true);
     return false;
   }
@@ -800,7 +944,8 @@ export class ModelarF11 {
 
   gizmoTapado(): boolean {
     const m = this.m11;
-    return !!(m.trazo || m.combinar || this.pestanaF11 === 'pincel' || this.pestanaF11 === 'caja');
+    // BL-VR-9: con la Cuchilla en Plano, el gizmo no tapa el plano y su flecha, ni los toques de la línea.
+    return !!(m.trazo || m.combinar || this.pestanaF11 === 'pincel' || this.pestanaF11 === 'caja' || (m.op && enModoPlano(m.op) && this.pestanaF11 === 'malla'));
   }
 
   // — Lo que se ve —
@@ -853,9 +998,10 @@ export class ModelarF11 {
       base.elegido = sub.ids.length === 1 ? (sub.clase === 'cara' ? `${nombreDeCara(malla, sub.ids[0] as IdCara)} · ${nombre}` : `${uno} · ${nombre}`) : `${sub.ids.length} ${varios} · ${nombre}`;
     }
     base.operaciones = OPERACIONES_HOJA.map((id) => {
+      // BL-VR-9: `disponible` de la Cuchilla dice si su modo Libre tiene con qué cortar; el botón abre siempre (sin aristas elegidas, en modo Plano).
       const motivo =
         id === 'cuchilla' && !((sub?.clase === 'arista' || sub?.clase === 'vertice') && sub.ids.length >= 2)
-          ? 'Elige en la pieza 2 o más aristas (o vértices) por donde pasa el corte: Mayús + clic suma.'
+          ? 'Libre: elige en la pieza 2 o más aristas (o vértices) por donde pasa el corte (Mayús + clic suma). Plano: corta sin elegir nada.'
           : id === 'dibujarCara' && !(sub?.clase === 'vertice' && sub.ids.length >= 3 && sub.ids.length <= 4)
             ? 'Elige en la pieza 3 o 4 vértices que rodean un hueco abierto.'
             : null;
@@ -865,10 +1011,11 @@ export class ModelarF11 {
       const v = this.previaF11();
       const o = m.op;
       const motivo = v?.motivo ?? null;
+      const plano = enModoPlano(o);
       base.op = {
         op: o.op,
         objetivo: nombreObjetivo(o, malla, sub),
-        objetivos: objetivosDe(o.op, malla),
+        objetivos: o.op === 'cuchilla' && !plano ? [] : objetivosDe(o.op, malla),
         objetivoElegido: o.objetivo,
         campos: camposDe(o, camposMalos(o, motivo)),
         ...(o.op === 'hueco' ? { atravesar: o.atravesar } : {}),
@@ -876,6 +1023,20 @@ export class ModelarF11 {
         motivo,
         lectura: lecturaDeOp(o),
       };
+      if (o.op === 'cuchilla' && o.plano) {
+        const lin = o.plano.linea;
+        const puntos = (lin.aMm ? 1 : 0) + (lin.bMm ? 1 : 0);
+        const enVista = !!this.h.escena.vistaActual;
+        const ayuda = !enVista
+          ? 'Pon una vista exacta (Frente, Izquierda, Arriba… teclas 1–6) y traza la línea con dos toques o clics.'
+          : puntos === 0
+            ? 'Toca o haz clic en dos puntos. Con teclado: flechas mueven el punto e Intro lo fija.'
+            : puntos === 1
+              ? 'Falta el segundo punto: toca o haz clic, o muévelo con las flechas y fíjalo con Intro.'
+              : 'Listo: la flecha muestra lo que se quita. Intro corta; Invertir quita el otro lado; otro toque empieza otra línea.';
+        base.op.plano = { modo: o.plano.modo, como: o.plano.como, invertir: o.plano.invertir, ...(o.plano.como === 'linea' ? { linea: { puntos, enVista, ayuda } } : {}) };
+        if (plano && o.plano.como === 'linea') base.op.objetivo = `${NOMBRE_COMO_PLANO.linea} · ${puntos} de 2 puntos`;
+      }
       if (v?.antes) base.cifras = cifrasHoja(v.antes);
     }
     if (pest === 'caja') {
@@ -938,7 +1099,7 @@ export class ModelarF11 {
   /** Dibuja en la escena lo de F11: la vista previa de la operación o de Combinar, o la caja y su deformación. */
   dibujarF11(): void {
     const m = this.m11;
-    if (!m.dibujo && !m.op && !m.combinar && !m.caja) return;
+    if (!m.dibujo && !m.op && !m.combinar && !m.caja) return void m.dibujoPlano?.mostrar(null);
     const pest = this.pestanaF11;
     if (pest === 'caja' && m.caja) {
       const c = m.caja;
@@ -959,6 +1120,28 @@ export class ModelarF11 {
     if (m.trazo) return;
     const v = m.op || m.combinar ? this.previaF11() : null;
     this.dibujoF11.mostrarPrevia(v && !v.motivo ? v.piezas.map((p) => ({ pieza: p, malla: p.malla! })) : null);
+    this.dibujarPlanoF11(v);
+  }
+
+  /** BL-VR-9: el plano de corte con su flecha y los puntos de la línea (o nada si la Cuchilla no está en Plano). */
+  private dibujarPlanoF11(v: PreviaF11 | null): void {
+    const m = this.m11;
+    const o = m.op;
+    if (!o || !enModoPlano(o) || this.pestanaF11 !== 'malla') {
+      m.dibujoPlano?.mostrar(null);
+      return;
+    }
+    const p = this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid);
+    const malla = p ? this.mallaDe(p, this.h.def(p.tipo)) : null;
+    if (!p || !malla) return void m.dibujoPlano?.mostrar(null);
+    const aM = (q: Vec3) => localAVehiculoMm(p, q).map((x) => x / 1000) as Vec3;
+    const lin = o.plano.linea;
+    const puntos = o.plano.como === 'linea' ? [lin.aMm, lin.bMm].filter((x): x is Vec3 => !!x).map(aM) : [];
+    (m.dibujoPlano ??= new DibujoPlano(this.h.escena)).mostrar({
+      plano: dibujoDelPlano(malla, p, v?.plano ?? null),
+      puntos,
+      cursor: o.plano.como === 'linea' && m.cursorLinea ? aM(m.cursorLinea) : null,
+    });
   }
 
   /** Pone al día la hoja de F11 y lo que se dibuja; la llama `sincronizarPanel`. true si la hoja de F11 está abierta (tapa a Forma y a Puntos). */

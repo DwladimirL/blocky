@@ -37,6 +37,16 @@ import {
 import { SUBDIVIDIR_PINCEL, afinarPieza, empezarTrazo, mallaCruzaPlanoCentral, mallasEnTrazo, moverTrazo, soltarTrazo, vehiculoALocalMm, type EstadoTrazo } from '../../editor/malla/pinceles';
 import { type ResultadoAccion } from '../../editor/seleccion';
 import {
+  acotarCampoPlano,
+  camposMalosPlano,
+  camposPlano,
+  lecturaPlano,
+  objetivoPlanoInicial,
+  objetivosPlano,
+  previaPlano,
+  type PlanoEnCurso,
+} from './corte-plano';
+import {
   FUERZA_PINCEL,
   HojaModelarF11,
   NOMBRE_OPERACION,
@@ -127,7 +137,12 @@ export interface OpEnCurso {
   objetivo: string;
   valores: Record<string, number>;
   atravesar: boolean;
+  /** Solo la Cuchilla (BL-VR-9): su modo (Libre o Plano) y lo abierto del plano. Ausente = Libre. */
+  plano?: PlanoEnCurso;
 }
+
+/** ¿Está la Cuchilla en modo Plano? */
+export const enModoPlano = (o: Pick<OpEnCurso, 'op' | 'plano'>): o is Pick<OpEnCurso, 'op'> & { plano: PlanoEnCurso } => o.op === 'cuchilla' && o.plano?.modo === 'plano';
 
 /** Las medidas de partida de cada operación (BL-P9 `Malla.md` 9 y la tarea I: hueco 100 mm, bisel 50 mm). */
 export const VALORES_OPERACION: Record<IdOperacionHoja, Record<string, number>> = {
@@ -137,7 +152,7 @@ export const VALORES_OPERACION: Record<IdOperacionHoja, Record<string, number>> 
   bisel: { ancho: 50, tramos: 1 },
   bucle: { cortes: 1, donde: 50 },
   subdividir: { veces: 1 },
-  cuchilla: {},
+  cuchilla: { distancia: 0, inclinacion: 0 },
   dibujarCara: {},
 };
 
@@ -168,12 +183,14 @@ const CAMPOS: Record<IdOperacionHoja, Omit<CampoHoja, 'valor'>[]> = {
 };
 
 /** Los campos de una operación con sus valores. Pura. */
-export function camposDe(o: Pick<OpEnCurso, 'op' | 'valores'>, malo: readonly string[] = []): CampoHoja[] {
+export function camposDe(o: Pick<OpEnCurso, 'op' | 'valores' | 'plano'>, malo: readonly string[] = []): CampoHoja[] {
+  if (enModoPlano(o)) return o.plano.como === 'eje' ? camposPlano(o.valores).map((c) => (malo.includes(c.id) ? { ...c, malo: true } : c)) : [];
   return CAMPOS[o.op].map((c) => ({ ...c, valor: o.valores[c.id] ?? VALORES_OPERACION[o.op][c.id] ?? c.min, ...(malo.includes(c.id) ? { malo: true } : {}) }));
 }
 
 /** Acota un valor de un campo a su rango y su paso entero (mm, %, veces). Pura. */
 export function acotarCampo(op: IdOperacionHoja, id: string, valor: number): number | null {
+  if (op === 'cuchilla') return acotarCampoPlano(id, valor);
   const c = CAMPOS[op].find((x) => x.id === id);
   if (!c || !Number.isFinite(valor)) return null;
   return Math.min(c.max, Math.max(c.min, Math.round(valor)));
@@ -185,6 +202,7 @@ export function objetivosDe(op: IdOperacionHoja, m: Pick<MallaPieza, 'vertices' 
   if (op === 'hueco' || op === 'extruir' || op === 'barrer') return caras.map((c) => ({ id: `cara:${c.id}`, nombre: c.nombre }));
   if (op === 'subdividir') return [{ id: 'todas', nombre: 'Todas las caras' }, ...caras.map((c) => ({ id: `cara:${c.id}`, nombre: c.nombre }))];
   if (op === 'bisel') return caras.map((c) => ({ id: `vuelta:${c.id}`, nombre: `La vuelta de la ${c.nombre.toLowerCase()}` }));
+  if (op === 'cuchilla') return objetivosPlano(caras);
   if (op === 'bucle') {
     const arriba = caraDeArriba(m);
     return arriba === null ? [] : aristasDeCara(m, arriba).map((a, i) => ({ id: `arista:${a}`, nombre: `Arista ${i + 1} de arriba` }));
@@ -197,6 +215,7 @@ export function objetivoInicial(op: IdOperacionHoja, m: Pick<MallaPieza, 'vertic
   if (sub && claseQuePide(op) === sub.clase) return 'sel';
   if (sub && op === 'cuchilla' && sub.clase === 'vertice') return 'sel';
   if (sub && op === 'bisel' && sub.clase === 'cara') return 'sel';
+  if (op === 'cuchilla') return objetivoPlanoInicial(sub?.clase === 'cara' && typeof sub.ids[0] === 'number' ? sub.ids[0] : null);
   const arriba = caraDeArriba(m);
   if (op === 'bisel') return arriba === null ? '' : `vuelta:${arriba}`;
   if (op === 'subdividir') return 'todas';
@@ -226,6 +245,7 @@ function aristasDeObjetivo(o: OpEnCurso, m: Pick<MallaPieza, 'caras'>, sub: Sele
 
 /** El nombre de lo que toca la operación, para la hoja («Cara de arriba», «4 aristas · la vuelta de la cara de arriba»). Pura. */
 export function nombreObjetivo(o: OpEnCurso, m: Pick<MallaPieza, 'vertices' | 'caras'>, sub: SeleccionSubelemento | null): string {
+  if (enModoPlano(o)) return o.plano.como === 'linea' ? 'Línea en la vista exacta' : (objetivosDe('cuchilla', m).find((x) => x.id === o.objetivo)?.nombre ?? 'Nada elegido');
   if (o.objetivo === 'sel' && sub) {
     const [uno, varios] = NOMBRE_SUBELEMENTO[sub.clase];
     return sub.ids.length === 1 ? `${uno} elegida` : `${sub.ids.length} ${varios} elegidas`;
@@ -236,7 +256,12 @@ export function nombreObjetivo(o: OpEnCurso, m: Pick<MallaPieza, 'vertices' | 'c
 }
 
 /** La lectura de la medida («Hondo −100 mm», «Largo +140 mm», «Ancho 50 mm · chaflán»). Pura. */
-export function lecturaDeOp(o: Pick<OpEnCurso, 'op' | 'valores' | 'atravesar'>): string {
+export function lecturaDeOp(o: Pick<OpEnCurso, 'op' | 'valores' | 'atravesar' | 'plano'> & { objetivo?: string }): string {
+  if (enModoPlano(o)) {
+    const obj = o.objetivo ?? '';
+    const nombre = /^eje:/.test(obj) ? `Eje ${obj.slice(4).toUpperCase()}` : 'cara';
+    return lecturaPlano({ objetivo: obj, valores: o.valores, plano: o.plano }, nombre);
+  }
   const v = (k: string) => o.valores[k] ?? VALORES_OPERACION[o.op][k] ?? 0;
   switch (o.op) {
     case 'hueco':
@@ -323,6 +348,7 @@ export function previaDeOp(p: PiezaColocada, d: DefinicionPieza | undefined, o: 
       return previaPoligonal(p, d, { tipo: 'caraNueva', pedido: { vertices: vs } }, espejoEnSi);
     }
     case 'cuchilla': {
+      if (enModoPlano(o)) return previaPlano(p, d, { objetivo: o.objetivo, valores: o.valores, plano: o.plano }, malla, espejoEnSi);
       const r = o.objetivo === 'sel' ? puntosDeCuchilla(malla, sub) : { motivo: 'elige en la pieza 2 o más aristas (o vértices) por donde pasa el corte' };
       if ('motivo' in r) return sinAplicar(r.motivo, antesBase());
       return previaPoligonal(p, d, { tipo: 'cuchilla', pedido: { puntos: r.puntos } }, espejoEnSi);
@@ -331,8 +357,9 @@ export function previaDeOp(p: PiezaColocada, d: DefinicionPieza | undefined, o: 
 }
 
 /** ¿Qué campo está mal según el motivo? (`Malla.md` MH2: Hondo en `worse` si atravesaría; MO4: Ancho si el bisel no cabe). Pura. */
-export function camposMalos(o: Pick<OpEnCurso, 'op'>, motivo: string | null): string[] {
+export function camposMalos(o: Pick<OpEnCurso, 'op' | 'plano'>, motivo: string | null): string[] {
   if (!motivo) return [];
+  if (enModoPlano(o)) return o.plano.como === 'eje' ? camposMalosPlano(motivo) : [];
   if (o.op === 'hueco' && /atraves/i.test(motivo)) return ['hondo'];
   if (o.op === 'bisel' && /(cabe|ancho)/i.test(motivo)) return ['ancho'];
   return [];
