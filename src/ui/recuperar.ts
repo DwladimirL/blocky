@@ -1,4 +1,4 @@
-// Nodo `interfaz-informacion` (BL-MJ-2): la hoja «Seguir con lo de la última vez · Empezar de cero» que sale al abrir cuando el autoguardado
+// Nodo `interfaz-informacion` (BL-MJ-2; rescate de BL-VR-10): la hoja «Seguir con lo de la última vez · Empezar de cero» que sale al abrir cuando el autoguardado
 // (`src/planos/autoguardado.ts`) trae un vehículo distinto del de inicio. No es modal: la escena sigue a la vista y usable; se cierra al elegir.
 // Dos botones nativos (ratón, toque, Tab + Intro/Espacio); al abrir, el foco va a «Seguir». Colores y medidas de tokens.css.
 import { escapar } from './cifras';
@@ -11,6 +11,10 @@ export interface DatosRecuperar {
   guardado: string;
   /** Nombre del vehículo guardado, si trae uno. */
   nombre?: string;
+  /** BL-VR-10: false si no hay autoguardado que ofrecer (solo el rescate): sin el botón «Seguir». Por defecto true. */
+  seguir?: boolean;
+  /** BL-VR-10: la copia de rescate de la placa «Algo falló», más nueva que lo autoguardado: añade «Recuperar el vehículo de antes del fallo». */
+  rescate?: { piezas: number; guardado: string; nombre?: string };
 }
 
 /** «1 pieza», «12 piezas». Pura. */
@@ -34,7 +38,41 @@ export function resumenRecuperar(d: DatosRecuperar, ahora?: Date): string {
   return `${textoPiezasRecuperar(d.piezas)} · guardado ${textoCuando(d.guardado, ahora)}`;
 }
 
-export type EleccionRecuperar = 'seguir' | 'cero';
+/** La hora del reloj, «20:31». Pura. */
+export function textoHora(iso: string): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return 'sin hora';
+  const d = new Date(t);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** El HTML de la hoja: título, resumen(es) y botones según lo que hay que ofrecer. Pura (se prueba en Node). */
+export function htmlHojaRecuperar(datos: DatosRecuperar, ahora?: Date): string {
+  const seguir = datos.seguir !== false;
+  const r = datos.rescate;
+  const titulo = r ? 'Algo falló la última vez: tu vehículo quedó guardado' : 'Tu vehículo de la última vez está guardado';
+  const nombre = datos.nombre ? `«${escapar(datos.nombre)}» · ` : '';
+  const lineaRescate = r
+    ? `<p class="bl-recuperar__linea" data-campo="rescate">Antes del fallo: ${r.nombre ? `«${escapar(r.nombre)}» · ` : ''}${escapar(textoPiezasRecuperar(r.piezas))} · guardado a las ${escapar(textoHora(r.guardado))} (${escapar(textoCuando(r.guardado, ahora))})</p>`
+    : '';
+  const lineaSeguir = seguir ? `<p class="bl-recuperar__linea" data-campo="resumen">${r ? 'Lo autoguardado: ' : ''}${nombre}${escapar(resumenRecuperar(datos, ahora))}</p>` : '';
+  const botonRescate = r
+    ? `<button type="button" class="bl-boton bl-boton--primario" data-accion="recuperar-rescate">Recuperar el vehículo de antes del fallo (${escapar(textoHora(r.guardado))})</button>`
+    : '';
+  const botonSeguir = seguir
+    ? `<button type="button" class="bl-boton${r ? '' : ' bl-boton--primario'}" data-accion="recuperar-seguir">Seguir con lo de la última vez</button>`
+    : '';
+  return `
+      <h3 class="bl-recuperar__titulo" id="bl-recuperar-titulo">${titulo}</h3>
+      ${lineaRescate}${lineaSeguir}
+      <p class="bl-recuperar__ayuda">Se guarda solo, 2 s después de cada cambio.</p>
+      <div class="bl-recuperar__botones">
+        ${botonRescate}${botonSeguir}
+        <button type="button" class="bl-boton" data-accion="recuperar-cero">Empezar de cero</button>
+      </div>`;
+}
+
+export type EleccionRecuperar = 'seguir' | 'cero' | 'rescate';
 
 export class HojaRecuperar {
   readonly caja: HTMLElement;
@@ -52,18 +90,11 @@ export class HojaRecuperar {
     caja.setAttribute('aria-modal', 'false');
     caja.setAttribute('aria-labelledby', 'bl-recuperar-titulo');
     caja.dataset.prueba = 'recuperar';
-    const nombre = datos.nombre ? `«${escapar(datos.nombre)}» · ` : '';
-    caja.innerHTML = `
-      <h3 class="bl-recuperar__titulo" id="bl-recuperar-titulo">Tu vehículo de la última vez está guardado</h3>
-      <p class="bl-recuperar__linea" data-campo="resumen">${nombre}${escapar(resumenRecuperar(datos, ahora))}</p>
-      <p class="bl-recuperar__ayuda">Se guarda solo, 2 s después de cada cambio.</p>
-      <div class="bl-recuperar__botones">
-        <button type="button" class="bl-boton bl-boton--primario" data-accion="recuperar-seguir">Seguir con lo de la última vez</button>
-        <button type="button" class="bl-boton" data-accion="recuperar-cero">Empezar de cero</button>
-      </div>`;
+    caja.innerHTML = htmlHojaRecuperar(datos, ahora);
     caja.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-accion]');
-      if (b?.dataset.accion === 'recuperar-seguir') this.elegir('seguir');
+      if (b?.dataset.accion === 'recuperar-rescate') this.elegir('rescate');
+      else if (b?.dataset.accion === 'recuperar-seguir') this.elegir('seguir');
       else if (b?.dataset.accion === 'recuperar-cero') this.elegir('cero');
     });
     // El teclado del juego (src/entrada/) escucha en la ventana y se queda con Intro y Espacio: dentro de la hoja, esas dos teclas son del botón
@@ -78,7 +109,8 @@ export class HojaRecuperar {
     });
     raiz.appendChild(caja);
     this.caja = caja;
-    caja.querySelector<HTMLButtonElement>('[data-accion="recuperar-seguir"]')?.focus({ preventScroll: true });
+    // El foco va al primer botón: «Recuperar…» si hay rescate, si no «Seguir».
+    caja.querySelector<HTMLButtonElement>('.bl-recuperar__botones button')?.focus({ preventScroll: true });
   }
 
   get abierta(): boolean {

@@ -7,6 +7,20 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { Contexto } from '../arranque/contexto';
 import { EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
+import { EVENTO_ALTERNAR_SILENCIO } from '../entrada/entrada';
+
+/**
+ * BL-MJ-5: Mayús + M (la acción `silencio` de la entrada) llega como `EVENTO_ALTERNAR_SILENCIO`; el audio lo atiende y lo marca con `preventDefault()`
+ * para que la entrada sepa que alguien lo hizo. Devuelve la función que deja de oír.
+ */
+export function oirAtajoSilencio(destino: EventTarget, sonido: Pick<Sonido, 'alternarSilencio'>): () => void {
+  const oyente = (e: Event) => {
+    e.preventDefault();
+    sonido.alternarSilencio();
+  };
+  destino.addEventListener(EVENTO_ALTERNAR_SILENCIO, oyente);
+  return () => destino.removeEventListener(EVENTO_ALTERNAR_SILENCIO, oyente);
+}
 
 /** Cilindros con que suena el motor del vehículo: los del motor de cilindros con más; 4 si tiene uno sin configurar; 0 (eléctrico) si no tiene. Pura. */
 export function cilindrosDelVehiculo(grafo: GrafoVehiculo, def: (tipo: string) => DefinicionPieza | undefined): number {
@@ -133,6 +147,7 @@ export function registrarAudio(ctx: Contexto): CuadroAudio {
       },
       { capture: true },
     );
+    oirAtajoSilencio(document, sonido);
     const caja = crearBoton(sonido);
     document.body.append(caja);
     // Se coloca en la zona libre (no tapa paleta, hojas, stats, HUD ni controles) cada vez que cambia y al entrar o salir de la prueba.

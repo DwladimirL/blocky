@@ -1,0 +1,23 @@
+/* BL-MJ-5: la hoja «?» de atajos. Colores y medidas de src/estilo/tokens.css. */
+.bl-ayuda { position: fixed; inset: 0; z-index: var(--z-sheet); display: flex; align-items: center; justify-content: center; padding: var(--space-3); }
+.bl-ayuda[hidden] { display: none; }
+.bl-ayuda__hoja {
+  background: var(--bl-color-panel-solido); color: var(--bl-color-texto); border: 1px solid var(--bl-color-borde); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra);
+  width: min(760px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
+}
+.bl-ayuda__cabeza { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--bl-color-borde); }
+.bl-ayuda__cabeza h2 { margin: 0; font-size: var(--bl-texto-grande); }
+.bl-ayuda__cerrar { min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-ayuda__nota { margin: var(--space-2) var(--space-3) 0; font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); }
+.bl-ayuda__cuerpo { overflow-y: auto; padding: var(--space-2) var(--space-3) var(--space-3); columns: 2 300px; column-gap: var(--space-5); }
+.bl-ayuda__grupo { break-inside: avoid; margin-bottom: var(--space-3); }
+.bl-ayuda__titulo { margin: 0 0 var(--space-1); font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); text-transform: uppercase; letter-spacing: 0.04em; }
+.bl-ayuda__lista { margin: 0; }
+.bl-ayuda__fila { display: grid; grid-template-columns: minmax(7em, auto) 1fr; gap: var(--space-2); padding: var(--space-1) 0; border-top: 1px solid var(--bl-color-borde); font-size: var(--bl-texto-normal); }
+.bl-ayuda__fila dt, .bl-ayuda__fila dd { margin: 0; }
+.bl-ayuda__fila kbd {
+  font-family: var(--font-data); font-size: var(--bl-texto-chico); padding: 0 var(--space-1); border: 1px solid var(--bl-color-borde); border-radius: var(--radius-s);
+  background: var(--surface-sunken); white-space: nowrap;
+}
+.bl-ayuda__o, .bl-ayuda__contexto, .bl-ayuda__pantalla { color: var(--bl-color-texto-suave); font-size: var(--bl-texto-chico); }
+.bl-boton--ayuda { min-width: var(--touch-min); font-weight: 700; }
