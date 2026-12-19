@@ -27,6 +27,7 @@ import {
   textoMarca,
 } from '../rieles/editor-via';
 import { escapar, formatear, htmlCifra } from './cifras';
+import { ordenarMenuMasArriba } from './barra-contextual';
 import './via.css';
 import './modo-escenario.css';
 
@@ -344,6 +345,8 @@ export class ModoViaUI {
     // «Vía» en la barra del taller, junto a Planos (mismo botón; ícono de dos rieles con traviesas).
     // F12 (BL-T12-MODO): con `f12` el mismo botón se llama «Mundo» (sigue en 12 entradas) y abre el taller del mundo con las pestañas Vía · Objetos.
     barra.querySelector('[data-accion="planos"]')!.insertAdjacentHTML('beforebegin', htmlBotonMundo(f12));
+    // BL-VR-11: el botón pasa al menú «Más» de arriba (primer nivel de vuelta a 12); con la tecla V sigue igual.
+    if (typeof document !== 'undefined' && document.body) ordenarMenuMasArriba(document);
     barra.querySelector('.bl-marca')!.insertAdjacentHTML(
       'beforebegin',
       `<button type="button" class="bl-boton bl-via-volver" data-via-barra="salir" data-prueba="via-volver" hidden aria-label="Volver al taller" title="Volver al taller (V)">◀</button>`,
