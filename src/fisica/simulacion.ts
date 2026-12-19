@@ -64,6 +64,7 @@ import {
   centroDeMasa,
   centroDePieza,
   distanciaEntreEjesM,
+  esBisagraDeRueda,
   esCategoriaRueda,
   fuerzasNeumatico,
   fuerzaSuspensionN,
@@ -243,13 +244,18 @@ export function esPuntoMovil(def: BuscarDef, grafo: GrafoVehiculo, pieza: Uid, p
  */
 /**
  * ¿Es una unión de mecanismo armado a mano (BL-MEC: corredera, rótula o una bisagra hecha con «Unir», que trae su `ancla`)? Esas solo se mueven en el banco:
- * en el vehículo cuentan sus cifras y la unión queda rígida, como fija (decisión de Wlady, 2026-12-04, que mantiene D-47).
+ * en el vehículo cuentan sus cifras y la unión queda rígida, como fija (decisión de 2026-12-04, que mantiene D-47).
+ * Con `grafo` y `def`, una bisagra con una rueda en un solo lado (BL-VR-7) tampoco es mecanismo: es el eje de una rueda, puesta con «Unir» en vez de en su punto,
+ * y la física la arma como rueda de rayo, igual que la del catálogo. Sin ellos no se puede saber qué pieza es, y la regla queda como antes.
  */
-export function esUnionDeMecanismo(u: Union): boolean {
+export function esUnionDeMecanismo(u: Union, grafo?: GrafoVehiculo, def?: BuscarDef): boolean {
   // F10 (D-90): una bisagra en un punto libre la deja el encaje a la superficie para una rueda (su `ancla` es el punto de la cara, no un giro armado con «Unir»):
   // es una rueda como las de los puntos del catálogo, no un mecanismo que quede rígido fuera del banco.
-  return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined && !esUnionEnPuntoLibre(u));
+  return u.tipo === 'corredera' || u.tipo === 'rotula' || esUnionAcople(u.tipo) || (u.tipo === 'bisagra' && u.ancla !== undefined && !esUnionEnPuntoLibre(u) && !esBisagraDeRueda(u, grafo, def));
 }
+
+
+export { esBisagraDeRueda };
 
 /**
  * D-78 (F8): las rótulas que unen dos partes con ruedas propias. Fuera del banco y sin «Mecanismos en vivo» se simulan igual (los vagones de un tren toman las curvas);
@@ -292,7 +298,7 @@ function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = f
   };
   const primeraMovil = new Map<Uid, Uid>();
   for (const u of grafo.uniones) {
-    const rigida = u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u) && !vivas.has(u.uid));
+    const rigida = u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u, grafo, def) && !vivas.has(u.uid));
     if (!rigida || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
     const movilA = esPuntoMovil(def, grafo, u.a.pieza, u.a.punto);
     const movilB = esPuntoMovil(def, grafo, u.b.pieza, u.b.punto);
@@ -521,8 +527,8 @@ export class SimulacionVehiculo {
     const mecanismosRigidos = !this.escenario.banco && !this.opciones.mecanismosEnVivo;
     // D-78: la rótula entre dos partes con ruedas propias se simula siempre; las demás uniones de mecanismo siguen rígidas.
     const vivas = mecanismosRigidos ? rotulasEntreRuedas(this.grafo, this.def) : new Set<Uid>();
-    this.rigidosQuedan = mecanismosRigidos && this.grafo.uniones.some((u) => esUnionDeMecanismo(u) && !vivas.has(u.uid));
-    const rigidaDeMecanismo = (u: Union) => mecanismosRigidos && esUnionDeMecanismo(u) && !vivas.has(u.uid);
+    this.rigidosQuedan = mecanismosRigidos && this.grafo.uniones.some((u) => esUnionDeMecanismo(u, this.grafo, this.def) && !vivas.has(u.uid));
+    const rigidaDeMecanismo = (u: Union) => mecanismosRigidos && esUnionDeMecanismo(u, this.grafo, this.def) && !vivas.has(u.uid);
     const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos, vivas);
     const grupoDe = new Map<Uid, number>();
     grupos.forEach((g, i) => g.forEach((uid) => grupoDe.set(uid, i)));
