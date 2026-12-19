@@ -5,6 +5,12 @@
 /** F12 «interacción»: con `?f12`, la cinta en la paleta, el modo «Escenario», el escenario armado en la prueba y materiales/cinta/objetos en la física. */
 export const BANDERA_F12 = 'f12';
 
+/**
+ * F13 «agua, clima y daño» (D-117): con `?f13`, los terrenos «Lago» y «Mar», el clima y el oleaje en la prueba, la hélice en la paleta y el daño por golpes.
+ * Apagada por defecto hasta la puerta de F13; la lee el arranque (`ctx.f13`, lo engancha BL-T13-CIERRE-A).
+ */
+export const BANDERA_F13 = 'f13';
+
 /** Valores que apagan una bandera escrita con valor (`?f12=0`). Sin valor (`?f12`) o con cualquier otro, está encendida. */
 const VALORES_APAGADO: readonly string[] = ['0', 'false', 'no', 'off'];
 

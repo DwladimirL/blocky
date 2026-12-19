@@ -100,6 +100,11 @@ export interface Telemetria {
    * y cuántas ruedas de tren guía la vía (`EstadoTren`). Ausente sin vía o sin ruedas de tren. Lo llena BL-T8-VIA (la masa con enganches, BL-T8-ENGANCHE).
    */
   tren?: EstadoTren;
+  /**
+   * F13 (aditivo, lo pide BL-MJ-9 para la telemetría): la potencia mecánica que entregan los motores en este paso (par × ω, sumada), en kW. Ausente sin motor.
+   * Lo llena BL-T13-CIERRE-A.
+   */
+  potenciaMotorKW?: number;
 }
 
 /**
