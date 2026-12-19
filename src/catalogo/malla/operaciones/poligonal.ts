@@ -14,7 +14,7 @@
 // - Si aun así una cara nueva queda torcida más que `TOLERANCIA_PLANA_MM`, se parte en triángulos (siempre planos).
 import type { Vec3 } from '../../../contratos/comunes';
 import type { CaraMalla, IdArista, IdCara, IdVertice, MallaPieza, PedidoBiselar, PedidoCaraNueva, PedidoCuchilla, PedidoSubdividir, ResultadoOperacion, VerticeMm } from '../../../contratos/malla';
-import { idArista, leerIdArista, TOLERANCIA_PLANA_MM, triangulosDeMalla, VERSION_MALLA } from '../../../contratos/malla';
+import { idArista, leerIdArista, TOLERANCIA_PLANA_MM, triangulosDeMalla, validarMalla, VERSION_MALLA } from '../../../contratos/malla';
 import type { P2 } from '../../parametricas/triangular';
 import { orejas } from '../../parametricas/triangular';
 import { TOPE_TRIANGULOS_MALLA } from '../nucleo/topes';
@@ -1425,4 +1425,40 @@ function esSimple(ps: readonly Vec3[], n: Vec3): boolean {
       if (orient(a, b, c) * orient(a, b, d) < 0 && orient(c, d, a) * orient(c, d, b) < 0) return false;
     }
   return true;
+}
+
+// — Fusionar vértices (BL-T11-ARREGLOS, BL-F11-VIVO 1) —
+
+/** Por qué no se fusionan unos vértices. */
+export const MOTIVOS_FUSIONAR = {
+  pocos: 'elige 2 o más vértices para fusionarlos',
+  noExiste: 'uno de los vértices elegidos ya no existe en la pieza',
+} as const;
+
+/**
+ * Fusiona los vértices elegidos en uno, en su punto medio (mm enteros): cada cara los recorre como uno solo; la que queda con menos de tres puntos se quita y la
+ * que deja de ser plana se parte en triángulos. Si la malla no queda cerrada y válida, no se aplica y dice por qué. Pura.
+ */
+export function fusionarVertices(malla: MallaPieza, pedido: { vertices: readonly IdVertice[] }): ResultadoOperacion {
+  const vs = [...new Set(pedido.vertices)];
+  if (vs.length < 2) return falla(MOTIVOS_FUSIONAR.pocos);
+  const t = new Trabajo(malla);
+  if (vs.some((v) => !t.pos.has(v))) return falla(MOTIVOS_FUSIONAR.noExiste);
+  const queda = vs[0]!;
+  const ps = t.ps(vs);
+  t.pos.set(queda, [0, 1, 2].map((k) => Math.round(ps.reduce((s, p) => s + p[k]!, 0) / ps.length)) as Vec3);
+  const fuera = new Set(vs.slice(1));
+  const tocadas: IdCara[] = [];
+  for (const [id, l] of [...t.caras]) {
+    if (!l.some((v) => v === queda || fuera.has(v))) continue;
+    const m = l.map((v) => (fuera.has(v) ? queda : v)).filter((v, i, a) => v !== a[(i + a.length - 1) % a.length]);
+    if (m.length < 3) t.quitarCara(id);
+    else (t.caras.set(id, m), tocadas.push(id));
+  }
+  t.aplanar(tocadas);
+  const r = t.resultado();
+  if (!r.ok) return r;
+  const v = validarMalla(r.malla);
+  if (!v.ok) return falla(`la pieza quedaría rota: ${v.motivo}`, { problema: v.problema });
+  return r;
 }

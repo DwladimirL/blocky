@@ -16,5 +16,7 @@
 .bl-mod__delta.bl-mejor { color: var(--better); }
 .bl-mod__delta.bl-peor { color: var(--worse); }
 .bl-mod__pie { position: sticky; bottom: calc(-1 * var(--space-3)); background: var(--surface); padding: var(--space-2) 0; }
+/* BL-T11-ARREGLOS (BL-F11-VIVO 13): el motivo y las cifras van en el pie fijo, encima de Cancelar · Aplicar: no quedan tapados al desplazar la hoja. */
+.bl-mod__pie .bl-mod__alerta, .bl-mod__pie .bl-mod__deltas { margin-top: 0; }
 .bl-mod__teclas { font-size: 11px; }
 body[data-compacto] .bl-mod__teclas, body[data-compacto] .bl-modelar .bl-cifra .bl-cifra__mueve { display: none; }
