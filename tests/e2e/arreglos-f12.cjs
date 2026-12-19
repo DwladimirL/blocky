@@ -1,10 +1,10 @@
 // Arreglos de la revisión en vivo de F12 (BL-T12-ARREGLOS sobre BL-F12-VIVO), de punta a punta en Chromium sobre dist/:
-//   en 1280 × 800 (ratón) y 1366 × 1024 (dedo, clase A), con `?f12`:
+//   en 1280 × 800 (ratón) y 1366 × 1024 (dedo, clase A), sin bandera (F12 encendida por defecto desde BL-T12-BANDERA):
 //   - la tarjeta «Escenario» no queda en la prueba (3) y la banda de avisos va bajo el HUD (2);
 //   - A1 «La cinta no arrastra» sale con caja y lona de fricción 0 (5), con la insignia «!» sobre la caja (10);
 //   - tocar una caja en la prueba abre su placa (10); la leyenda sale en la primera prueba con objetos (10);
 //   - en «Mundo · Objetos», la columna de cámara no tapa el botón del escenario (4);
-//   sin `?f12`: un plano con Cinta la abre como Cinta (no «?») y la prueba dice A6 (6).
+//   con `?f12=0`: un plano con Cinta la abre como Cinta (no «?») y la prueba dice A6 (6).
 // Uso: npx vite build && node tests/e2e/arreglos-f12.cjs
 const { chromium } = require('playwright');
 const path = require('node:path');
@@ -62,8 +62,10 @@ const caja = (page, sel) => page.evaluate((s) => {
 const cruzan = (a, b) => !!a && !!b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
 
 async function conF12(ctx, t) {
-  console.log(`Con ?f12 · ${t.id}`);
-  const page = await abrir(ctx, '?f12&ejemplo=chasis-esculpido', t.id);
+  console.log(`F12 encendida · ${t.id}`);
+  const page = await abrir(ctx, '?ejemplo=chasis-esculpido', t.id);
+  // BL-VR-11: «Vía/Mundo» está en «Más» de la barra superior.
+  if ((await page.locator('[data-prueba="boton-via"] >> visible=true').count()) === 0) await pulsar(page, t, '[data-prueba="primeros-mas"]');
   await pulsar(page, t, '[data-prueba="boton-via"]');
   await pulsar(page, t, '[data-pestana-mundo="objetos"]');
   await page.waitForFunction(() => window.__blockyF12.abierto(), null, { timeout: 5000 });
@@ -108,8 +110,8 @@ async function conF12(ctx, t) {
 
 /** BL-T12-ARREGLOS 1 (M1–M5): Modelar · Forma con fricción y rebote; la hoja «Material · Bloque» con teclado o con el dedo. */
 async function formaF12(ctx, t) {
-  console.log(`Forma con ?f12 · ${t.id}`);
-  const page = await abrir(ctx, '?f12&ejemplo=chasis-esculpido', `forma-${t.id}`);
+  console.log(`Forma con F12 · ${t.id}`);
+  const page = await abrir(ctx, '?ejemplo=chasis-esculpido', `forma-${t.id}`);
   const uids = await page.evaluate(() => window.__blocky.estado().grafo.piezas.map((p) => p.uid));
   let uid = null;
   for (const u of uids) {
@@ -176,15 +178,15 @@ async function formaF12(ctx, t) {
 }
 
 async function sinF12(ctx) {
-  console.log('Sin ?f12 · plano con Cinta');
-  const page = await abrir(ctx, '?ejemplo=chasis-esculpido', 'sin-f12');
+  console.log('Con ?f12=0 · plano con Cinta');
+  const page = await abrir(ctx, '?f12=0&ejemplo=chasis-esculpido', 'f12-0');
   await page.evaluate(() => {
     const g = structuredClone(window.__blocky.estado().grafo);
     g.piezas.push({ uid: 'k9', tipo: 'cinta', posicion: [0, 0.625, -1.25], rotacion: [0, 0, 0], enGrilla: false, cinta: { velocidadMs: 1 } });
     window.__blocky.f10.abrirGrafo(g);
   });
   await esperar(400);
-  afirmar((await page.locator('[data-prueba="pieza-cinta"] >> visible=true').count()) === 0, 'sin ?f12 la Cinta no está en la paleta');
+  afirmar((await page.locator('[data-prueba="pieza-cinta"] >> visible=true').count()) === 0, 'con ?f12=0 la Cinta no está en la paleta');
   await page.locator('[data-accion="probar"] >> visible=true').first().click();
   await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 8000 });
   await esperar(500);
