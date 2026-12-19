@@ -143,7 +143,7 @@ export class EditorLogicaPerezoso {
     if (!this.placa) {
       this.ganchos.alAbrir();
       this.placa = document.createElement('section');
-      this.placa.className = 'bl-logica bl-logica--carga';
+      this.placa.className = 'bl-logica-carga';
       this.placa.dataset.prueba = 'logica-carga';
       this.placa.setAttribute('aria-label', 'Editor de lógica');
       this.placa.addEventListener('click', (e) => {
