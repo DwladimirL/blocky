@@ -361,7 +361,7 @@ export class SesionPrueba {
     } = {},
   ) {
     this.grafo = structuredClone(grafo);
-    // A3 de la puerta de F13: lo que se hundía en la prueba anterior no sigue en el diagnóstico de esta.
+    // A3 de BL-T13-BANDERA: lo que se hundía en la prueba anterior no sigue en el diagnóstico de esta.
     anotarSeHunde(null);
     // F13: el resumen del daño de la prueba anterior se va al empezar otra.
     if (typeof document !== 'undefined') cerrarResumenDano();
@@ -526,7 +526,7 @@ export class SesionPrueba {
       else if (a === 'enganche-suelto' && this.convoy && this.sim.enganchesSoltados.length > 0) {
         for (const g of this.sim.enganchesSoltados) this.avisar(`${textoEngancheSuelto(this.convoy.enganches.find((x) => x.id === g.id)?.nombre ?? g.id, g.fuerzaN, g.fuerzaMaxN)} ${QUE_HACER_ENGANCHE}`);
       } else if (a === 'se-hunde') {
-        // A3 de la puerta de F13 (criterio 13): el diagnóstico también lo dice, con masa contra empuje.
+        // A3 de BL-T13-BANDERA (criterio 13 de F13): el diagnóstico también lo dice, con masa contra empuje.
         const faltan = this.sim.faltaEmpujeKg;
         anotarSeHunde(faltan === null ? null : { masaKg: masaVehiculoKg(this.grafo, this.def), faltanKg: faltan });
         if (banda) banda(avisoSeHunde(this.sim.faltaEmpujeKg, masaVehiculoKg(this.grafo, this.def)));
