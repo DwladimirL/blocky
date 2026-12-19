@@ -234,6 +234,27 @@ export function erroresDeCintaPieza(c: CintaPieza): string[] {
   return errores;
 }
 
+/**
+ * F13 (D-122, campo añadido, opcional): la pieza es una hélice de barco, movida por el motor a través de su eje; empuja solo dentro del agua (fuera da 0 con motivo).
+ * `diametroM`: el del disco de las palas; `pasoM`: lo que avanzaría en una vuelta sin resbalar. El empuje lo calcula BL-T13-HELICE (`src/fisica/helice.ts`).
+ */
+export interface HelicePieza {
+  diametroM: number;
+  pasoM: number;
+}
+
+/** Topes de una hélice que acepta el catálogo, en m (de un modelo de juguete a la de un remolcador). */
+export const HELICE_DIAMETRO_MAX_M = 5;
+export const HELICE_PASO_MAX_M = 10;
+
+/** Errores de la `helice` de una definición (vacío si es válida): diámetro de más de 0 a `HELICE_DIAMETRO_MAX_M` y paso de más de 0 a `HELICE_PASO_MAX_M`. Pura. */
+export function erroresDeHelice(h: HelicePieza): string[] {
+  const errores: string[] = [];
+  if (!(Number.isFinite(h.diametroM) && h.diametroM > 0 && h.diametroM <= HELICE_DIAMETRO_MAX_M)) errores.push(`el diámetro de la hélice no está entre 0 y ${HELICE_DIAMETRO_MAX_M} m`);
+  if (!(Number.isFinite(h.pasoM) && h.pasoM > 0 && h.pasoM <= HELICE_PASO_MAX_M)) errores.push(`el paso de la hélice no está entre 0 y ${HELICE_PASO_MAX_M} m`);
+  return errores;
+}
+
 /** Sección de una pieza, en m, perpendicular al eje por el que pasa el par o la carga. */
 export type SeccionPieza = { forma: 'redonda'; diametroM: number } | { forma: 'rectangular'; anchoM: number; altoM: number };
 
@@ -708,6 +729,8 @@ export interface DefinicionPieza {
   reflejo?: ReflejoPieza;
   /** F12 (D-106, campo añadido, opcional): la pieza es una cinta transportadora (`CintaPieza`). Su definición en el catálogo la pone BL-T12-CINTA. */
   cinta?: CintaPieza;
+  /** F13 (D-122, campo añadido, opcional): la pieza es una hélice de barco (`HelicePieza`). Su definición en el catálogo la pone BL-T13-HELICE. */
+  helice?: HelicePieza;
 }
 
 /**
@@ -825,6 +848,8 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
   }
   // F12 (D-106, aditivo): ninguna pieza de antes lleva `cinta`, así que ninguna cambia de válida a inválida.
   if (p.cinta) for (const e of erroresDeCintaPieza(p.cinta)) errores.push(e);
+  // F13 (D-122, aditivo): ninguna pieza de antes lleva `helice`.
+  if (p.helice) for (const e of erroresDeHelice(p.helice)) errores.push(e);
   if (p.material && p.materialesPermitidos && !p.materialesPermitidos.includes(p.material)) errores.push('el material por defecto no está entre los permitidos');
   for (const m of [p.material, ...(p.materialesPermitidos ?? [])]) {
     if (m !== undefined && !(IDS_MATERIAL as readonly string[]).includes(m)) errores.push(`material desconocido «${m}»`);
