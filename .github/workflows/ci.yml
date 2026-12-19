@@ -23,3 +23,32 @@ jobs:
         run: npx vitest run
       - name: Build (vite build)
         run: npx vite build
+
+  # Humo de punta a punta (BL-INF-CI): el build abre en Chromium, el taller coloca una pieza y la prueba del carro corre
+  # unos segundos sin errores de consola. Playwright se instala aquí, sin tocar package.json.
+  humo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Instalar
+        run: npm ci
+      - name: Instalar Playwright y Chromium
+        run: |
+          npm i --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Build (vite build)
+        run: npx vite build
+      - name: Humo (tests/e2e/humo.cjs)
+        run: node tests/e2e/humo.cjs
+      - name: Capturas si falla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: humo-capturas
+          path: tests/capturas/humo/
+          if-no-files-found: ignore
