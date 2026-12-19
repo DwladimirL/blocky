@@ -20,6 +20,7 @@ import { iniciarRapier } from '../fisica/simulacion';
 import type { SesionPrueba } from '../manejo/prueba';
 import { escenarioPorId } from '../mundo/escenarios';
 import { AlmacenPlanos } from '../planos/almacen';
+import type { Autoguardado } from '../planos/autoguardado';
 import { Escena } from '../render/escena';
 import type { DibujoEnganches } from '../render/enganche';
 import { MedidorFps } from '../rendimiento/medidor';
@@ -41,6 +42,16 @@ import { ModeloVehiculo } from '../vehiculo/modelo';
 export type AccionesLeidas = ReturnType<EstadoEntrada['leer']>;
 
 /** Lo que el arranque comparte entre los archivos de enganche. */
+/** BL-VR-10 (pedido de BL-MJ-2): lo que las e2e leen del autoguardado, para no esperar los 2 s. */
+export interface AutoguardadoParaPruebas {
+  /** Lo que hay en la ranura ahora. */
+  leer: () => Promise<Autoguardado | undefined>;
+  /** Escribe ya lo pendiente (si la hoja de recuperar no lo tiene en pausa). */
+  ya: () => Promise<void>;
+  /** true mientras la hoja de recuperar espera respuesta (no se escribe). */
+  enPausa: () => boolean;
+}
+
 export interface Contexto {
   // — arranque (`crearContexto`) —
   raiz: HTMLElement;
@@ -144,6 +155,8 @@ export interface Contexto {
   exportarPlano: (id: string) => Promise<void>;
   importar: (f: File) => Promise<void>;
   borrarPlano: (id: string) => Promise<void>;
+  /** BL-VR-10: el autoguardado del taller para las pruebas (`depuracion.ts` lo pone en `window.__blocky.autoguardado`). */
+  autoguardado: AutoguardadoParaPruebas;
 
   // — bucle (`bucle.ts`) —
   bucle: Bucle;
@@ -190,12 +203,8 @@ export async function crearContexto(): Promise<Contexto> {
   const medidor = new MedidorFps();
 
   // — guardado-planos —
-  let almacen: AlmacenPlanos | null = null;
-  try {
-    almacen = new AlmacenPlanos();
-  } catch {
-    almacen = null;
-  }
+  // Desde BL-MJ-2 el constructor no tira (sin IndexedDB cae a la memoria de la pestaña). El tipo sigue admitiendo null para quien lo mira.
+  const almacen: AlmacenPlanos | null = new AlmacenPlanos();
 
   // El resto (la interfaz, el taller, la vía…) lo llenan las funciones `registrar…` en el orden de `main.ts`.
   const ctx = {

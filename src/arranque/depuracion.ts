@@ -4,7 +4,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { puntosEnVehiculo } from '../vehiculo/geometria';
 import type { Contexto } from './contexto';
 import type { ViaParaPruebas } from './via';
-import { aTexto } from '../vehiculo/serializacion';
+import { CLAVE_RESCATE, textoRescate } from '../planos/autoguardado';
 import { crearPlano } from '../planos/almacen';
 import { instalarEnConsola, registro } from '../estabilidad/registro';
 import { instalarCaptura } from '../estabilidad/captura';
@@ -13,8 +13,8 @@ import { crearVigia } from '../estabilidad/vigia';
 import { mostrarPlacaFallo, type PlacaFallo } from '../ui/fallo';
 import paquete from '../../package.json';
 
-/** Clave de `localStorage` donde queda el vehículo al fallar (copia síncrona: se escribe aunque la página no aguante mucho más). */
-export const CLAVE_RESCATE = 'blocky:rescate';
+/** Clave de `localStorage` donde queda el vehículo al fallar (copia síncrona: se escribe aunque la página no aguante mucho más). Vive en `autoguardado.ts` (BL-VR-10), que la lee al abrir. */
+export { CLAVE_RESCATE };
 /** Nombre del plano que se guarda en «Planos» al fallar (se sobrescribe cada vez). */
 export const NOMBRE_PLANO_RESCATE = 'Rescate (antes del fallo)';
 
@@ -32,7 +32,8 @@ function registrarEstabilidad(ctx: Contexto) {
       if (!grafo.piezas.length) return 'no había piezas que guardar';
       let copia = true;
       try {
-        localStorage.setItem(CLAVE_RESCATE, aTexto(grafo));
+        // BL-VR-10: con la hora, para que al abrir se compare con lo autoguardado.
+        localStorage.setItem(CLAVE_RESCATE, textoRescate(grafo, new Date().toISOString()));
       } catch (e) {
         copia = false;
         registro.anotar('warn', `[rescate] sin copia en localStorage: ${e instanceof Error ? e.message : String(e)}`);
@@ -127,6 +128,8 @@ export function registrarDepuracion(ctx: Contexto, via: ViaParaPruebas): void {
         }, 0);
       },
     },
+    /** BL-VR-10 (pedido de BL-MJ-2): el autoguardado del taller, para que las e2e no esperen 2 s: `ranura()` lee lo guardado y `ya()` escribe ya. */
+    autoguardado: { ranura: ctx.autoguardado.leer, ya: ctx.autoguardado.ya, enPausa: ctx.autoguardado.enPausa },
     /** F7: las capas de análisis (encendidas, túnel, objetos en la escena, piezas pintadas, etiquetas y los datos que se dibujan). */
     capas: () => ctx.capas?.resumen() ?? null,
     /** F10 (cierre de la tanda 5): el modo técnico (hoja y editor), el espejo y el encaje, para las pruebas de punta a punta. */
