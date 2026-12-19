@@ -1,9 +1,31 @@
 // Nodo `interfaz-informacion` (F13, BL-T13-CIERRE-B, contrato visual `Dano.md` DA1/DA2/DA6/DA7): al volver al taller de una prueba con daño, la placa «Daño de la
-// prueba» con su cuenta y «Ver», que abre la hoja con una fila numerada por daño y su cifra (golpe contra capacidad, en N; abolladura, en %). Solo muestra: el daño
-// todavía no se escribe en el grafo (D-11; escribirlo y «Reparar» llegan con el deshacer unificado, BL-T13-REPARAR). Sin daño (DA7) no sale nada.
+// prueba» con su cuenta, «Reparar todo» y «Ver», que abre la hoja con una fila numerada por daño, su cifra (golpe contra capacidad, en N; abolladura, en %) y
+// «Reparar» por fila. Sin daño (DA7) no sale nada.
+// BL-T13-REPARAR (D-121, DA3/DA5): al mostrarse avisa al taller con `bl:dano-de-prueba` (el taller lo escribe en el grafo como un paso que se deshace); cada
+// «Reparar» avisa con `bl:reparar` ({ piezas: uids, o null = todo}); «Deshacer» de la placa «Reparado» avisa con `bl:deshacer-reparar`. Quien escucha es
+// `src/editor/taller/ajustar.ts`: esta hoja no toca el grafo.
 import './resumen-dano.css';
 import type { Uid } from '../contratos/comunes';
 import type { DanoDePrueba, LineaResumenDano, ResumenDano } from '../contratos/dano';
+
+/** Eventos de la hoja hacia el taller (en `window`). */
+export const EVENTO_DANO_DE_PRUEBA = 'bl:dano-de-prueba';
+export const EVENTO_REPARAR = 'bl:reparar';
+export const EVENTO_DESHACER_REPARAR = 'bl:deshacer-reparar';
+export interface DetalleReparar {
+  /** Las piezas a reparar; null = todo el vehículo. */
+  piezas: Uid[] | null;
+}
+
+function emitir(nombre: string, detalle: unknown): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(nombre, { detail: detalle }));
+}
+
+/** Pide reparar estas piezas (o todo con null): lo hace el taller como un paso del historial. */
+export function pedirReparar(piezas: Uid[] | null): void {
+  emitir(EVENTO_REPARAR, { piezas } satisfies DetalleReparar);
+}
 
 const n = (x: number): string => Math.round(x).toLocaleString('es-ES', { useGrouping: true });
 
@@ -29,7 +51,76 @@ export function textoFilaDano(l: LineaResumenDano, nombre: string): { titulo: st
   return { titulo: `${nombre} · abollado`, cifra: `abollado · ${l.cifra.valor === null ? '—' : n(l.cifra.valor)} ${l.cifra.unidad} de su unión` };
 }
 
-let actual: { placa: HTMLElement; hoja: HTMLElement } | null = null;
+interface ResumenEnPantalla {
+  placa: HTMLElement;
+  hoja: HTMLElement;
+  texto: HTMLElement;
+  elegido: HTMLButtonElement;
+  todo: HTMLButtonElement;
+  deshacer: HTMLButtonElement;
+  ver: HTMLButtonElement;
+}
+let actual: ResumenEnPantalla | null = null;
+
+function boton(clase: string, texto: string, accion: string, etiqueta?: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `bl-boton ${clase}`;
+  b.textContent = texto;
+  b.dataset.accion = accion;
+  if (etiqueta) b.setAttribute('aria-label', etiqueta);
+  return b;
+}
+
+/**
+ * BL-T13-REPARAR (DA3): con piezas dañadas elegidas en el taller, la placa suma «Reparar lo elegido (N)»; sin ellas, lo esconde. Lo llama el taller al cambiar
+ * la selección o el grafo. Sin placa a la vista no hace nada.
+ */
+export function ponerElegidasConDano(uids: readonly Uid[]): void {
+  if (!actual) return;
+  const b = actual.elegido;
+  b.hidden = uids.length === 0;
+  b.textContent = uids.length === 1 ? 'Reparar lo elegido' : `Reparar lo elegido (${uids.length})`;
+  b.dataset.piezas = uids.join(',');
+}
+
+/**
+ * BL-T13-REPARAR (DA5): tras reparar, la placa dice lo reparado («Reparado: 1 unión y 2 piezas») con «Deshacer». `quedaDano`: si aún queda daño en el grafo,
+ * «Reparar todo» sigue. Las filas de las piezas reparadas se marcan. Sin placa a la vista no hace nada.
+ */
+export function mostrarReparado(texto: string, piezas: readonly Uid[] | null, quedaDano: boolean, cuentaTras = 0): void {
+  if (!actual) return;
+  actual.placa.dataset.cuentaTras = String(cuentaTras);
+  actual.texto.textContent = texto;
+  actual.placa.dataset.estado = 'reparado';
+  actual.deshacer.hidden = false;
+  actual.todo.hidden = !quedaDano;
+  actual.elegido.hidden = true;
+  for (const f of actual.hoja.querySelectorAll<HTMLElement>('.bl-dano-fila')) {
+    if (piezas === null || piezas.includes(f.dataset.pieza ?? '')) {
+      f.dataset.reparada = '';
+      const b = f.querySelector<HTMLButtonElement>('[data-accion="reparar"]');
+      if (b) {
+        b.disabled = true;
+        b.textContent = 'Reparada';
+      }
+    }
+  }
+}
+
+/**
+ * BL-T13-REPARAR: el grafo cambió y ahora tiene `cuenta` daños (piezas abolladas + uniones rotas). Si la placa decía «Reparado» y el daño volvió (Ctrl + Z, o el
+ * historial), vuelve a contarlo y a ofrecer «Reparar».
+ */
+export function alCambiarDano(cuenta: number): void {
+  if (!actual || actual.placa.dataset.estado !== 'reparado') return;
+  if (cuenta > Number(actual.placa.dataset.cuentaTras ?? 0)) restaurarPlacaDano();
+}
+
+/** BL-T13-REPARAR: el texto de la placa ahora (para las pruebas), o null sin placa. */
+export function textoPlacaActual(): string | null {
+  return actual?.texto.textContent ?? null;
+}
 
 /** Quita la placa y la hoja (al empezar otra prueba o al cerrarlas). */
 export function cerrarResumenDano(): void {
@@ -37,6 +128,28 @@ export function cerrarResumenDano(): void {
   actual?.hoja.remove();
   actual = null;
   document.getElementById('bl-app')?.removeAttribute('data-dano');
+}
+
+/** Oculta la placa y la hoja sin olvidar el daño (✕ de la placa): el daño sigue en el grafo y se repara eligiendo la pieza. */
+function ocultarResumenDano(): void {
+  cerrarResumenDano();
+}
+
+/** BL-T13-REPARAR: tras deshacer lo reparado, la placa vuelve a contar el daño y las filas vuelven a ofrecer «Reparar». Sin placa no hace nada. */
+export function restaurarPlacaDano(): void {
+  if (!actual) return;
+  actual.texto.textContent = actual.placa.dataset.textoDano ?? actual.texto.textContent;
+  delete actual.placa.dataset.estado;
+  actual.deshacer.hidden = true;
+  actual.todo.hidden = false;
+  for (const f of actual.hoja.querySelectorAll<HTMLElement>('.bl-dano-fila[data-reparada]')) {
+    delete f.dataset.reparada;
+    const b = f.querySelector<HTMLButtonElement>('[data-accion="reparar"]');
+    if (b) {
+      b.disabled = false;
+      b.textContent = 'Reparar';
+    }
+  }
 }
 
 /**
@@ -47,6 +160,8 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
   cerrarResumenDano();
   const texto = textoPlacaDano(dano, resumen);
   if (!texto) return null;
+  // D-121: el taller escribe este daño en el grafo como el paso «Daño de la prueba» (se deshace con Ctrl+Z).
+  emitir(EVENTO_DANO_DE_PRUEBA, dano);
   const donde = raiz ?? document.body;
   donde.setAttribute('data-dano', '');
 
@@ -57,18 +172,16 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
   const etiqueta = document.createElement('span');
   etiqueta.className = 'bl-placa-dano__texto';
   etiqueta.textContent = texto;
-  const ver = document.createElement('button');
-  ver.type = 'button';
-  ver.className = 'bl-boton bl-placa-dano__ver';
-  ver.textContent = 'Ver';
-  ver.dataset.accion = 'ver-dano';
+  placa.dataset.textoDano = texto;
+  const elegido = boton('bl-placa-dano__elegido', 'Reparar lo elegido', 'reparar-elegido');
+  elegido.hidden = true;
+  const todo = boton('bl-boton--primario bl-placa-dano__todo', 'Reparar todo', 'reparar-todo');
+  const deshacer = boton('bl-placa-dano__deshacer', 'Deshacer', 'deshacer-reparar', 'Deshacer lo reparado (Ctrl + Z)');
+  deshacer.hidden = true;
+  const ver = boton('bl-placa-dano__ver', 'Ver', 'ver-dano');
   ver.setAttribute('aria-expanded', 'false');
-  const cerrar = document.createElement('button');
-  cerrar.type = 'button';
-  cerrar.className = 'bl-boton bl-placa-dano__cerrar';
-  cerrar.textContent = '✕';
-  cerrar.setAttribute('aria-label', 'Ocultar el daño de la prueba');
-  placa.append(etiqueta, ver, cerrar);
+  const cerrar = boton('bl-placa-dano__cerrar', '✕', 'ocultar-dano', 'Ocultar el daño de la prueba');
+  placa.append(etiqueta, elegido, todo, deshacer, ver, cerrar);
 
   const hoja = document.createElement('section');
   hoja.className = 'bl-hoja-dano';
@@ -83,7 +196,7 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
   titulo.textContent = 'Daño de la prueba';
   const sub = document.createElement('p');
   sub.className = 'bl-hoja-dano__sub';
-  sub.textContent = 'Lo que se soltó y lo que se abolló al chocar.';
+  sub.textContent = 'Lo que se soltó y lo que se abolló al chocar · Ctrl + Z lo deshace.';
   const cerrarHoja = document.createElement('button');
   cerrarHoja.type = 'button';
   cerrarHoja.className = 'bl-boton bl-hoja-dano__cerrar';
@@ -114,16 +227,21 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
     q.className = 'bl-dano-fila__que';
     q.textContent = l.cifra.queLaMueve;
     cuerpo.append(t, c, q);
-    li.append(num, cuerpo);
+    const rep = boton('bl-dano-fila__reparar', 'Reparar', 'reparar', `Reparar ${nombreDe(l.pieza)}`);
+    rep.tabIndex = -1;
+    rep.addEventListener('click', () => pedirReparar([l.pieza]));
+    li.append(num, cuerpo, rep);
     lista.appendChild(li);
   });
   const pie = document.createElement('p');
   pie.className = 'bl-hoja-dano__pie';
-  pie.textContent = 'Este daño es de la prueba: el vehículo del taller sigue entero. Abollar solo se ve: no cambia ninguna cifra.';
+  pie.textContent = 'Una unión rota no une en la próxima prueba: lo que cuelga va suelto. Abollar solo se ve: no cambia ninguna cifra.';
+  const todoHoja = boton('bl-boton--primario bl-hoja-dano__todo', 'Reparar todo', 'reparar-todo');
+  todoHoja.addEventListener('click', () => pedirReparar(null));
   const teclas = document.createElement('p');
   teclas.className = 'bl-hoja-dano__teclas';
-  teclas.textContent = '↑ ↓ recorren · Esc cierra';
-  hoja.append(cabeza, lista, pie, teclas);
+  teclas.textContent = '↑ ↓ recorren · R repara la fila · Mayús + R repara todo · Ctrl + Z deshace · Esc cierra';
+  hoja.append(cabeza, lista, pie, todoHoja, teclas);
 
   const abrir = (si: boolean) => {
     hoja.hidden = !si;
@@ -131,7 +249,10 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
     if (si) lista.querySelector<HTMLElement>('.bl-dano-fila')?.focus();
   };
   ver.addEventListener('click', () => abrir(hoja.hidden === true));
-  cerrar.addEventListener('click', () => cerrarResumenDano());
+  cerrar.addEventListener('click', () => ocultarResumenDano());
+  todo.addEventListener('click', () => pedirReparar(null));
+  elegido.addEventListener('click', () => pedirReparar((elegido.dataset.piezas ?? '').split(',').filter(Boolean)));
+  deshacer.addEventListener('click', () => emitir(EVENTO_DESHACER_REPARAR, null));
   cerrarHoja.addEventListener('click', () => {
     abrir(false);
     ver.focus();
@@ -144,6 +265,15 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
       ver.focus();
       return;
     }
+    // R repara la fila con el foco; Mayús + R, todo (dentro de la hoja R no gira: el foco está aquí, no en la escena).
+    if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.shiftKey) return pedirReparar(null);
+      const f = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.bl-dano-fila');
+      if (f?.dataset.pieza && !('reparada' in f.dataset)) pedirReparar([f.dataset.pieza]);
+      return;
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       e.stopPropagation();
@@ -154,6 +284,6 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
     }
   });
   donde.append(placa, hoja);
-  actual = { placa, hoja };
+  actual = { placa, hoja, texto: etiqueta, elegido, todo, deshacer, ver };
   return placa;
 }

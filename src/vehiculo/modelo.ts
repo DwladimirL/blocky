@@ -12,6 +12,8 @@ import { comprobarNombrePieza } from './nombres-pieza';
 import { Historial, type OpcionesPaso } from '../historial/historial';
 import { nombreCambioGrafo } from '../historial/nombres';
 import { registrarHistorial } from '../historial/registro';
+import type { DanoDePrueba } from '../contratos/dano';
+import { aplicarDano, nombrePasoReparar, reparar as repararDano } from './dano';
 
 export function clonarGrafo(g: GrafoVehiculo): GrafoVehiculo {
   return structuredClone(g);
@@ -389,6 +391,27 @@ export class ModeloVehiculo {
    */
   aplicarConNombre(g: GrafoVehiculo, nombre: string, op?: OpcionesPaso): boolean {
     return this.aplicar((actual) => this.copiarEn(actual, g), true, nombre, op);
+  }
+
+  /**
+   * F13 (D-121, BL-T13-REPARAR): escribe el daño de la prueba que terminó (`aplicarDano`) como UN paso «Daño de la prueba» del historial, que se deshace.
+   * Sin daño, o si no cambia nada, no deja paso y devuelve false. No pasa por el filtro del espejo: el daño es de cada pieza, no se refleja en su gemela.
+   */
+  aplicarDanoDePrueba(dano: DanoDePrueba): boolean {
+    const g = aplicarDano(this.actual, dano);
+    if (g === this.actual) return false;
+    return this.aplicar((actual) => this.copiarEn(actual, g), false, 'Daño de la prueba');
+  }
+
+  /**
+   * F13 (D-121): «Reparar» las piezas nombradas (su abolladura y las uniones rotas que las tocan) o, con `null`, todo; UN paso del historial
+   * («Reparar», «Reparar lo elegido» o «Reparar todo»). Devuelve cuánto reparó, o null si no había nada (sin paso).
+   */
+  reparar(piezas: readonly Uid[] | null = null): { uniones: number; piezas: number } | null {
+    const r = repararDano(this.actual, piezas);
+    if (r.grafo === this.actual) return null;
+    this.aplicar((actual) => this.copiarEn(actual, r.grafo), false, nombrePasoReparar(piezas));
+    return { uniones: r.uniones, piezas: r.piezas };
   }
 
   puedeDeshacer(): boolean {

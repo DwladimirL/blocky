@@ -88,6 +88,7 @@ import { AguaDibujo } from './agua';
 import { ParticulasClima } from './clima';
 import { EfectosAgua, type DatosEfectosAgua } from './estela';
 import { mallaAbollada } from './dano';
+import { puntoDeUnion } from '../vehiculo/dano';
 import { SESION_CLIMA_INICIAL, type SesionClima } from '../contratos/clima';
 import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
@@ -711,6 +712,35 @@ export class Escena {
       }
       this.grupoTaller.add(this.contornoSoldado(segmentos));
     }
+    // F13 (D-121, BL-T13-REPARAR, `Dano.md` DA1): el daño que trae el grafo. Las piezas abolladas se dibujan hundidas (`mallaAbollada`, solo el dibujo) y cada
+    // unión rota lleva el disco `--diag-pasado` con ✕ en su punto. Sin daño en el grafo (sin `?f13`, o reparado) no se dibuja nada de esto.
+    this.rotasDibujadas = 0;
+    for (const p of grafo.piezas) {
+      if (!p.dano) continue;
+      const m = this.mallas.get(p.uid);
+      if (!m || m.userData.hueco) continue;
+      const s = m.scale;
+      const local: Vec3 = [p.dano.punto[0] / (s.x || 1), p.dano.punto[1] / (s.y || 1), p.dano.punto[2] / (s.z || 1)];
+      m.userData.geomOriginal = m.geometry;
+      m.geometry = mallaAbollada(m.geometry, p.dano.abolladura, local).geometria;
+      m.userData.abolladura = p.dano.abolladura;
+    }
+    for (const u of grafo.uniones) {
+      if (u.rota !== true) continue;
+      const punto = puntoDeUnion(grafo, def, u);
+      if (!punto) continue;
+      const pose = reposo.get(u.a.pieza);
+      const v = new Vector3(...punto);
+      if (pose) v.applyMatrix4(pose);
+      const disco = new Sprite(new SpriteMaterial({ map: this.texturaUnionRota(), depthTest: false, transparent: true }));
+      disco.position.copy(v);
+      disco.scale.setScalar(0.22);
+      disco.renderOrder = 12;
+      disco.name = 'bl-union-rota';
+      disco.userData.union = u.uid;
+      this.grupoTaller.add(disco);
+      this.rotasDibujadas++;
+    }
     // Cables: una línea de la fuente al consumidor, por arriba.
     for (const c of grafo.cables) {
       const a = grafo.piezas.find((p) => p.uid === c.desde);
@@ -735,6 +765,45 @@ export class Escena {
     for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
     this.colocarFlechaFrente(grafo, def);
     if (this.espejoEncendido) this.armarPlanoEspejo();
+  }
+
+  /** F13 (BL-T13-REPARAR): cuántas uniones rotas se dibujan en el taller ahora (para las e2e). */
+  rotasDibujadas = 0;
+  private texturaRota: CanvasTexture | null = null;
+
+  /** El disco de la unión rota (`Dano.md`): `--diag-pasado` con borde `world-outline` y ✕ en `surface-raised`. Una textura para todas. */
+  private texturaUnionRota(): CanvasTexture {
+    if (this.texturaRota) return this.texturaRota;
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    if (x) {
+      x.fillStyle = `#${this.colores.diagPasado!.getHexString()}`;
+      x.strokeStyle = token('--world-outline', '#1a2026');
+      x.lineWidth = 4;
+      x.beginPath();
+      x.arc(32, 32, 28, 0, Math.PI * 2);
+      x.fill();
+      x.stroke();
+      x.strokeStyle = token('--surface-raised', '#ffffff');
+      x.lineWidth = 7;
+      x.lineCap = 'round';
+      x.beginPath();
+      x.moveTo(21, 21);
+      x.lineTo(43, 43);
+      x.moveTo(43, 21);
+      x.lineTo(21, 43);
+      x.stroke();
+    }
+    this.texturaRota = new CanvasTexture(c);
+    return this.texturaRota;
+  }
+
+  /** F13 (BL-T13-REPARAR): cuántas piezas del taller se dibujan abolladas ahora (para las e2e). */
+  get abolladasTaller(): number {
+    let n = 0;
+    for (const m of this.mallas.values()) if (m.userData.geomOriginal) n++;
+    return n;
   }
 
   // ——— Simetría (F10, D-92) ———

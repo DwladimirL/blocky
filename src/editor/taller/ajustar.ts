@@ -29,6 +29,10 @@ import type { BuscarDef } from '../../vehiculo/geometria';
 import { clonarGrafo, nuevoUid } from '../../vehiculo/modelo';
 import { acotarHelice, heliceDePieza, sentidoDeHelice } from '../../catalogo/helice';
 import { estadoHojaHelice, motoresDeHelice, motorMasCercano, PanelHelice, type CampoHelice } from '../../ui/panel-helice';
+import type { DanoDePrueba } from '../../contratos/dano';
+import { danoDePruebaBienFormado } from '../../contratos/dano';
+import { danoEnGrafo, grafoConDano, textoReparado } from '../../vehiculo/dano';
+import { alCambiarDano, EVENTO_DANO_DE_PRUEBA, EVENTO_DESHACER_REPARAR, EVENTO_REPARAR, mostrarReparado, ponerElegidasConDano, restaurarPlacaDano, type DetalleReparar } from '../../ui/resumen-dano';
 
 /**
  * BL-VR-16 (pedido de BL-T13-CIERRE-A): une la hélice `uid` con una bisagra al Motor eléctrico más cercano (su `eje` con la `base` del motor), como la traen los
@@ -52,8 +56,55 @@ export function unirHeliceAlMotor(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid
 const PANELES_HELICE = new WeakMap<object, { panel: PanelHelice; previa: HelicePieza | null; recorte: string | null }>();
 
 export abstract class TallerAjustar extends TallerModelarConectar {
+  constructor(...args: ConstructorParameters<typeof TallerModelarConectar>) {
+    super(...args);
+    // F13 (D-121, BL-T13-REPARAR): el daño de la prueba entra al grafo y «Reparar» lo quita, los dos como pasos del historial. Los eventos los manda la placa
+    // del daño (`src/ui/resumen-dano.ts`), que solo sale con `?f13`: sin la bandera ningún evento llega y el taller no cambia.
+    if (typeof window !== 'undefined') {
+      window.addEventListener(EVENTO_DANO_DE_PRUEBA, (e) => this.recibirDano((e as CustomEvent<DanoDePrueba>).detail));
+      window.addEventListener(EVENTO_REPARAR, (e) => this.repararDano((e as CustomEvent<DetalleReparar>).detail?.piezas ?? null));
+      window.addEventListener(EVENTO_DESHACER_REPARAR, () => this.deshacerReparar());
+    }
+  }
+
+  /** F13 (D-121): escribe el daño de la prueba que terminó en el grafo, como el paso «Daño de la prueba». Un daño mal armado se ignora. */
+  recibirDano(dano: DanoDePrueba): boolean {
+    if (!dano || !danoDePruebaBienFormado(dano).ok) return false;
+    return this.modelo.aplicarDanoDePrueba(dano);
+  }
+
+  /** F13 (D-121, DA3–DA5): «Reparar» estas piezas (null = todo) como un paso del historial; la placa pasa a «Reparado: …» con «Deshacer». */
+  repararDano(piezas: Uid[] | null): boolean {
+    const r = this.modelo.reparar(piezas);
+    if (!r) return false;
+    const d = danoEnGrafo(this.modelo.grafo);
+    mostrarReparado(textoReparado(r), piezas, grafoConDano(this.modelo.grafo), d.abolladas.length + d.rotas.length);
+    return true;
+  }
+
+  /** «Deshacer» de la placa «Reparado»: deshace el último paso (el de reparar) y la placa vuelve a contar el daño. */
+  private deshacerReparar(): void {
+    this.modelo.deshacer();
+    restaurarPlacaDano();
+  }
+
+  /** Las piezas elegidas que tienen daño (abolladas o tocadas por una unión rota): «Reparar lo elegido» en la placa. */
+  protected elegidasConDano(): Uid[] {
+    const g = this.modelo.grafo;
+    const rotas = new Set(g.uniones.filter((u) => u.rota === true).flatMap((u) => [u.a.pieza, u.b.pieza]));
+    return this.seleccion.filter((uid) => rotas.has(uid) || g.piezas.find((p) => p.uid === uid)?.dano !== undefined);
+  }
+
+  protected override alCambiarSeleccion(): void {
+    super.alCambiarSeleccion();
+    ponerElegidasConDano(this.elegidasConDano());
+  }
+
   /** Lleva al panel lo que hay que mostrar con la herramienta y la elección de ahora. */
   protected sincronizarPanel(): void {
+    ponerElegidasConDano(this.elegidasConDano());
+    const dano = danoEnGrafo(this.modelo.grafo);
+    alCambiarDano(dano.abolladas.length + dano.rotas.length);
     const h = this.herramienta?.tipo;
     const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null, encaje: this.libre ? null : this.modoEncaje };
     const g = this.modelo.vista as GrafoVehiculo;

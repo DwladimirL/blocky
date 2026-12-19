@@ -1,0 +1,119 @@
+// Nodo `modelo-vehiculo` (F13, D-121, BL-T13-REPARAR): el daño de una prueba escrito en el grafo y «Reparar», que lo quita. Puro: devuelve un grafo nuevo y no
+// cambia el de entrada. Lo aplica `ModeloVehiculo` (`aplicarDanoDePrueba`, `reparar`) como un paso del historial que se deshace; la prueba nunca escribe el grafo.
+import type { Uid, Vec3 } from '../contratos/comunes';
+import type { DanoDePrueba } from '../contratos/dano';
+import type { GrafoVehiculo, Union } from '../contratos/vehiculo';
+import { PUNTO_LIBRE, danoPiezaBienFormado } from '../contratos/vehiculo';
+import { puntosEnVehiculo, type BuscarDef } from './geometria';
+
+/** Lo que hay de daño en un grafo: piezas abolladas y uniones rotas, por uid. */
+export interface DanoEnGrafo {
+  abolladas: Uid[];
+  rotas: Uid[];
+}
+
+/** El daño que trae un grafo (de una prueba anterior o de un plano guardado con daño). Puro. */
+export function danoEnGrafo(g: Pick<GrafoVehiculo, 'piezas' | 'uniones'>): DanoEnGrafo {
+  return {
+    abolladas: g.piezas.filter((p) => p.dano !== undefined).map((p) => p.uid),
+    rotas: g.uniones.filter((u) => u.rota === true).map((u) => u.uid),
+  };
+}
+
+/** ¿Tiene el grafo algún daño? Puro. */
+export function grafoConDano(g: Pick<GrafoVehiculo, 'piezas' | 'uniones'>): boolean {
+  return g.piezas.some((p) => p.dano !== undefined) || g.uniones.some((u) => u.rota === true);
+}
+
+/**
+ * Escribe el daño de una prueba en una copia del grafo (D-121): `dano` en cada pieza abollada (si ya traía una abolladura, queda la mayor, con su punto) y
+ * `rota: true` en cada unión cortada. Lo que nombra un uid que el grafo no tiene, o una abolladura mal armada, se ignora. Devuelve el mismo grafo si no cambia nada.
+ */
+export function aplicarDano(g: GrafoVehiculo, dano: DanoDePrueba): GrafoVehiculo {
+  const abolladas = new Map(dano.abolladuras.filter((a) => danoPiezaBienFormado(a)).map((a) => [a.pieza, a]));
+  const rotas = new Set(dano.unionesRotas);
+  let cambia = false;
+  const piezas = g.piezas.map((p) => {
+    const a = abolladas.get(p.uid);
+    if (!a || (p.dano && p.dano.abolladura >= a.abolladura)) return p;
+    cambia = true;
+    return { ...p, dano: { abolladura: a.abolladura, punto: [...a.punto] as Vec3 } };
+  });
+  const uniones = g.uniones.map((u) => {
+    if (!rotas.has(u.uid) || u.rota === true) return u;
+    cambia = true;
+    return { ...u, rota: true as const };
+  });
+  return cambia ? { ...g, piezas, uniones } : g;
+}
+
+/** Las uniones rotas que tocan alguna de estas piezas. Puro. */
+export function rotasDePiezas(g: Pick<GrafoVehiculo, 'uniones'>, piezas: readonly Uid[]): Uid[] {
+  const s = new Set(piezas);
+  return g.uniones.filter((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza))).map((u) => u.uid);
+}
+
+/** Lo que «Reparar» quitó: cuántas uniones volvieron a unir y cuántas piezas dejaron de estar abolladas. */
+export interface Reparacion {
+  grafo: GrafoVehiculo;
+  uniones: number;
+  piezas: number;
+}
+
+/**
+ * «Reparar» (D-121): quita la abolladura de las piezas nombradas y el `rota` de toda unión que toca alguna de ellas. `piezas` null = todo el vehículo.
+ * Sin nada que reparar devuelve el mismo grafo y ceros. Puro.
+ */
+export function reparar(g: GrafoVehiculo, piezas: readonly Uid[] | null): Reparacion {
+  const s = piezas ? new Set(piezas) : null;
+  const toca = (uid: Uid) => s === null || s.has(uid);
+  let nPiezas = 0;
+  let nUniones = 0;
+  const ps = g.piezas.map((p) => {
+    if (p.dano === undefined || !toca(p.uid)) return p;
+    nPiezas++;
+    const { dano: _quitado, ...resto } = p;
+    void _quitado;
+    return resto;
+  });
+  const us = g.uniones.map((u): Union => {
+    if (u.rota !== true || !(toca(u.a.pieza) || toca(u.b.pieza))) return u;
+    nUniones++;
+    const { rota: _quitada, ...resto } = u;
+    void _quitada;
+    return resto;
+  });
+  if (nPiezas === 0 && nUniones === 0) return { grafo: g, uniones: 0, piezas: 0 };
+  return { grafo: { ...g, piezas: ps, uniones: us }, uniones: nUniones, piezas: nPiezas };
+}
+
+/** El nombre del paso en el historial: «Reparar todo», «Reparar» (una pieza) o «Reparar lo elegido». Puro. */
+export function nombrePasoReparar(piezas: readonly Uid[] | null): string {
+  if (piezas === null) return 'Reparar todo';
+  return piezas.length === 1 ? 'Reparar' : 'Reparar lo elegido';
+}
+
+/** Lo que dice la placa después de reparar (`Dano.md` DA5): «Reparado: 1 unión y 2 piezas». Puro. */
+export function textoReparado(r: Pick<Reparacion, 'uniones' | 'piezas'>): string {
+  const partes: string[] = [];
+  if (r.uniones > 0) partes.push(r.uniones === 1 ? '1 unión' : `${r.uniones} uniones`);
+  if (r.piezas > 0) partes.push(r.piezas === 1 ? '1 pieza' : `${r.piezas} piezas`);
+  return partes.length ? `Reparado: ${partes.join(' y ')}` : 'Nada que reparar';
+}
+
+/**
+ * Dónde se dibuja una unión rota (el disco ✕ de `Dano.md`), en m en el marco del vehículo: su `ancla` si la tiene (punto libre o «Unir»), si no el punto `a` de
+ * su pieza; si ese punto no se encuentra, el medio de las dos piezas. null si falta una pieza. Puro.
+ */
+export function puntoDeUnion(g: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, u: Union): Vec3 | null {
+  if (u.ancla) return [...u.ancla] as Vec3;
+  const pa = g.piezas.find((p) => p.uid === u.a.pieza);
+  const pb = g.piezas.find((p) => p.uid === u.b.pieza);
+  if (!pa || !pb) return null;
+  const da = def(pa.tipo);
+  if (da && u.a.punto !== PUNTO_LIBRE) {
+    const pt = puntosEnVehiculo(da, pa).find((x) => x.id === u.a.punto);
+    if (pt) return [pt.posicion.x, pt.posicion.y, pt.posicion.z];
+  }
+  return [(pa.posicion[0] + pb.posicion[0]) / 2, (pa.posicion[1] + pb.posicion[1]) / 2, (pa.posicion[2] + pb.posicion[2]) / 2];
+}
