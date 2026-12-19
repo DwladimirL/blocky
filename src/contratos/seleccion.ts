@@ -4,6 +4,8 @@
 import type { DefinicionPieza } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { BotonEntrada } from './entrada';
+import type { IdArista, IdCara, IdVertice, MallaPieza } from './malla';
+import { idArista, leerIdArista } from './malla';
 import type { GrafoVehiculo, PiezaColocada } from './vehiculo';
 import { CELDA_M, MAX_PUNTOS_CONTROL } from './vehiculo';
 
@@ -31,17 +33,42 @@ export type Seleccion =
   /** Varias elegidas a mano (S5) con «Elegir más» o Mayús + clic, dos o más, en el orden en que se eligieron (la primera es la base de Unir). */
   | { tipo: 'varias'; piezas: Uid[] };
 
+/**
+ * F11 (D-101): vértices, aristas o caras de la malla de una pieza (solo una pieza con `malla`), todos de la misma `clase`, uno o más, sin repetir, en el orden
+ * en que se eligieron. Los ids son los de `src/contratos/malla.ts`: `IdVertice` e `IdCara` enteros, `IdArista` «a-b». El gizmo trabaja sobre su centro.
+ * Es el sexto caso de la selección, pero va en `SeleccionTaller` y no dentro de `Seleccion` todavía (como `IdAccionTaller` en F10): `src/editor/modo-tecnico.ts`
+ * recorre `Seleccion` entero y dejaría de compilar. El bloque de F11 que engancha la selección de subelementos en el editor (SUBSEL) pasa `Seleccion` a ser
+ * `SeleccionTaller` en el mismo cambio.
+ */
+export interface SeleccionSubelemento {
+  tipo: 'subelemento';
+  pieza: Uid;
+  clase: ClaseSubelemento;
+  ids: IdSubelemento[];
+}
+
+/** La selección del taller con el caso de F11: los cinco de `Seleccion` (D-84) más `subelemento` (D-101). */
+export type SeleccionTaller = Seleccion | SeleccionSubelemento;
+export type TipoSeleccionTaller = SeleccionTaller['tipo'];
+
+/** La clase de subelemento de una malla que se elige (D-101). */
+export type ClaseSubelemento = 'vertice' | 'arista' | 'cara';
+export const CLASES_SUBELEMENTO = ['vertice', 'arista', 'cara'] as const satisfies readonly ClaseSubelemento[];
+/** Un id de vértice, de arista o de cara. */
+export type IdSubelemento = IdVertice | IdCara | IdArista;
+
 export type TipoSeleccion = Seleccion['tipo'];
 
 export const NADA: Seleccion = Object.freeze({ tipo: 'nada' }) as Seleccion;
 
-/** Las piezas que abarca la selección (la del punto, también), sin repetir. Vacío con «nada». */
-export function piezasDe(s: Seleccion): Uid[] {
+/** Las piezas que abarca la selección (la del punto y la del subelemento, también), sin repetir. Vacío con «nada». */
+export function piezasDe(s: SeleccionTaller): Uid[] {
   switch (s.tipo) {
     case 'nada':
       return [];
     case 'pieza':
     case 'punto':
+    case 'subelemento':
       return [s.pieza];
     case 'grupo':
     case 'varias':
@@ -60,9 +87,12 @@ export function existePunto(p: PiezaColocada, punto: string): boolean {
 /**
  * La selección que sigue valiendo con este grafo (tras deshacer, quitar o cargar): nunca apunta a una pieza que no existe.
  * Pieza que no está → «nada». Punto que no está, en una pieza que sí → la pieza (sube un nivel). Grupo o varias: quedan las piezas que existen;
- * con una sola, esa pieza; sin ninguna, «nada». Un grupo que perdió su ancla toma como ancla la primera que queda. Si nada cambió devuelve el mismo objeto.
+ * con una sola, esa pieza; sin ninguna, «nada». Un grupo que perdió su ancla toma como ancla la primera que queda. Subelemento (F11, D-101): quedan los ids que
+ * siguen en la malla; sin ninguno, o si la pieza ya no tiene malla, la pieza. Si nada cambió devuelve el mismo objeto.
  */
-export function seleccionValida(s: Seleccion, grafo: GrafoVehiculo): Seleccion {
+export function seleccionValida(s: Seleccion, grafo: GrafoVehiculo): Seleccion;
+export function seleccionValida(s: SeleccionTaller, grafo: GrafoVehiculo): SeleccionTaller;
+export function seleccionValida(s: SeleccionTaller, grafo: GrafoVehiculo): SeleccionTaller {
   const piezas = new Map(grafo.piezas.map((p) => [p.uid, p]));
   switch (s.tipo) {
     case 'nada':
@@ -74,6 +104,14 @@ export function seleccionValida(s: Seleccion, grafo: GrafoVehiculo): Seleccion {
       if (!p) return NADA;
       return existePunto(p, s.punto) ? s : { tipo: 'pieza', pieza: s.pieza };
     }
+    case 'subelemento': {
+      const p = piezas.get(s.pieza);
+      if (!p) return NADA;
+      if (!p.malla) return { tipo: 'pieza', pieza: s.pieza };
+      const quedan = s.ids.filter((id) => existeSubelemento(p.malla!, s.clase, id));
+      if (quedan.length === 0) return { tipo: 'pieza', pieza: s.pieza };
+      return quedan.length === s.ids.length ? s : { tipo: 'subelemento', pieza: s.pieza, clase: s.clase, ids: quedan };
+    }
     case 'grupo':
     case 'varias': {
       const quedan = [...new Set(s.piezas)].filter((u) => piezas.has(u));
@@ -84,6 +122,26 @@ export function seleccionValida(s: Seleccion, grafo: GrafoVehiculo): Seleccion {
       return quedan.length === s.piezas.length && ancla === s.ancla ? s : { tipo: 'grupo', ancla, piezas: quedan };
     }
   }
+}
+
+/** ¿Existe el subelemento en la malla? Vértice y cara por su id; arista, si sus dos vértices son consecutivos en alguna cara. Pura. */
+export function existeSubelemento(malla: Pick<MallaPieza, 'vertices' | 'caras'>, clase: ClaseSubelemento, id: IdSubelemento): boolean {
+  switch (clase) {
+    case 'vertice':
+      return malla.vertices.some((v) => v.id === id);
+    case 'cara':
+      return malla.caras.some((c) => c.id === id);
+    case 'arista': {
+      if (typeof id !== 'string' || !leerIdArista(id)) return false;
+      return malla.caras.some((c) => c.v.some((a, i) => idArista(a, c.v[(i + 1) % c.v.length]!) === id));
+    }
+  }
+}
+
+/** ¿Tiene `id` la forma de un id de esa clase (entero ≥ 0 para vértice y cara, «a-b» con a < b para arista)? Pura. */
+export function idSubelementoBienFormado(clase: ClaseSubelemento, id: unknown): id is IdSubelemento {
+  if (clase === 'arista') return typeof id === 'string' && leerIdArista(id) !== null;
+  return typeof id === 'number' && Number.isSafeInteger(id) && id >= 0;
 }
 
 const esTexto = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
@@ -107,6 +165,16 @@ export function seleccionBienFormada(x: unknown): x is Seleccion {
     default:
       return false;
   }
+}
+
+/** ¿Tiene `x` la forma de una `SeleccionTaller`: un caso de `Seleccion` o un subelemento con pieza, clase e ids de esa clase (uno o más, sin repetir)? Pura. */
+export function seleccionTallerBienFormada(x: unknown): x is SeleccionTaller {
+  if (seleccionBienFormada(x)) return true;
+  if (!x || typeof x !== 'object') return false;
+  const s = x as Record<string, unknown>;
+  if (s.tipo !== 'subelemento' || !esTexto(s.pieza) || !(CLASES_SUBELEMENTO as readonly unknown[]).includes(s.clase) || !Array.isArray(s.ids) || s.ids.length === 0) return false;
+  const clase = s.clase as ClaseSubelemento;
+  return s.ids.every((id) => idSubelementoBienFormado(clase, id)) && new Set(s.ids).size === s.ids.length;
 }
 
 /**
@@ -207,6 +275,10 @@ export function tieneAjuste(d: DefinicionPieza | undefined): boolean {
   if (!d) return false;
   if (d.categoria === 'motor-cilindros' || d.actuador || d.cilindro) return true;
   if ((d.categoria === 'rueda' || d.categoria === 'rueda-tren') && d.rangosRueda) return true;
+  // F12 (BL-T12-ARREGLOS, BL-F12-VIVO 7): la Cinta se ajusta (velocidad de la lona, `Cinta.md` C3).
+  if (d.cinta) return true;
+  // F13 (BL-VR-16, aditivo): la Hélice se ajusta (diámetro y paso, `Helice.md` HE3).
+  if (d.helice) return true;
   return d.acople?.clase === 'engranaje' && !!d.acople.escape;
 }
 
@@ -264,7 +336,9 @@ export type IdAccionF9 =
   // Menú «Más» de lo unido y de varias (`Gizmo.md` G2, BL-T10-PASOS): filas de pasos, no botones sueltos
   | 'tamano'
   | 'pasoGiro'
-  | 'pasoMover';
+  | 'pasoMover'
+  // F13 (D-121, `Dano.md` DA3/DA4, BL-VR-19, aditivo): primera de la barra con una pieza dañada (abollada o con una unión rota) entre lo elegido.
+  | 'reparar';
 
 /** Una acción que admite lo elegido. Una acción que aplica pero no se puede hacer ahora sale apagada con su motivo, no desaparece. */
 export interface AccionSeleccion {
@@ -311,6 +385,13 @@ export interface ContextoAcciones {
     modoTecnico?: boolean;
     /** ¿Cruza esta pieza el plano X = 0 (su forma real, no solo su centro)? Por defecto: su centro está en X = 0. Lo usa el motivo de Volteado. */
     cruzaX0?: (uid: Uid) => boolean;
+  };
+  /**
+   * F11 (D-101): las acciones de moldear (`ACCIONES_F11`), que da `accionesTallerPara` como las de F10. Sin este campo no salen. Las que no están en `listas`
+   * salen apagadas con `MOTIVO_LLEGA_EN_F11`; cada bloque de F11 suma su id al cierre, donde el taller arma el contexto.
+   */
+  f11?: {
+    listas?: readonly IdAccionF11[];
   };
 }
 
@@ -375,8 +456,18 @@ const accion = (
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /**
+ * F13 (D-121, BL-VR-19): ¿hay daño en lo elegido? Una pieza abollada (`dano`) o una unión rota (`rota: true`) que toca alguna de estas piezas: lo mismo que
+ * quita «Reparar» (`reparar` de `src/vehiculo/dano.ts`). Pura.
+ */
+export function hayDanoEn(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, uids: readonly Uid[]): boolean {
+  const s = new Set(uids);
+  return grafo.piezas.some((p) => s.has(p.uid) && p.dano !== undefined) || grafo.uniones.some((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza)));
+}
+
+/**
  * Las acciones de la barra contextual (y de su menú «Más») para lo elegido, en el orden de `Seleccion.md`. Pura.
  * - nada: ninguna (sin barra).
+ * - F13 (BL-VR-19): con daño en lo elegido (`hayDanoEn`), Reparar va antes que todo en pieza, grupo y varias.
  * - pieza: [Ajustar] · [Modelar] · Conectar · Duplicar · Quitar · Elegir más · Más. Ajustar solo si la pieza tiene algo que ajustar, Modelar solo si tiene
  *   forma, escultura o material (una herramienta que no aplica al tipo de pieza no sale; una que aplica pero no se puede ahora sale apagada).
  * - punto: Quitar punto · Sumar punto · Más.
@@ -421,10 +512,12 @@ export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, cat
   const sinNadaMas = unidoA.every((u) => uids.includes(u));
   const elegirLoUnido = accion('elegirLoUnido', 'Elegir lo unido', 'mas', s.tipo === 'grupo' ? 'Ya está elegido todo lo unido.' : sinNadaMas ? 'No hay nada más unido a lo elegido.' : null);
   const guardarMotivo = motivoFaltante;
+  // F13 (`Dano.md` DA3/DA4): con daño en lo elegido, «Reparar» va primero en la barra (repara lo elegido como un paso del historial).
+  const reparar: AccionSeleccion[] = hayDanoEn(grafo, uids) ? [accion('reparar', 'Reparar', 'barra', null)] : [];
 
   if (s.tipo === 'pieza') {
     const d = defs[0];
-    const r: AccionSeleccion[] = [];
+    const r: AccionSeleccion[] = [...reparar];
     if (tieneAjuste(d)) r.push(accion('ajustar', 'Ajustar', 'barra', null, { herramienta: 'ajustar', activa: abierta === 'ajustar' }));
     if (pestanasModelar(d).length > 0) r.push(accion('modelar', 'Modelar', 'barra', null, { herramienta: 'modelar', activa: abierta === 'modelar' }));
     r.push(accion('conectar', 'Conectar', 'barra', motivoFaltante, { herramienta: 'conectar', activa: abierta === 'conectar' }));
@@ -442,7 +535,7 @@ export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, cat
 
   // grupo y varias
   const tocan = contexto.seTocan ?? seTocanPorDefecto(grafo);
-  const r: AccionSeleccion[] = [];
+  const r: AccionSeleccion[] = [...reparar];
   const soldar = (lugar: 'barra' | 'mas') => {
     const m = motivoFaltante ?? motivoNoSoldar(grafo, buscar, uids);
     return accion('soldar', 'Soldar', lugar, m === null ? null : capital(m) + '.');
@@ -471,9 +564,12 @@ export function accionesPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, cat
   return r;
 }
 
-/** La línea de la placa de lo elegido (`.bl-ctx-nom`), sin el ✕: «Bloque», «Punto v3 · Bloque», «Lo unido · 3 piezas», «2 piezas · no se tocan». La masa la suma quien tiene los stats. */
-export function nombreDeSeleccion(s: Seleccion, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: Pick<ContextoAcciones, 'seTocan'> = {}): string {
-  const v = seleccionValida(s, grafo);
+/**
+ * La línea de la placa de lo elegido (`.bl-ctx-nom`), sin el ✕: «Bloque», «Punto v3 · Bloque», «Lo unido · 3 piezas», «2 piezas · no se tocan»; F11: «Cara · Bloque»,
+ * «3 vértices · Bloque». La masa la suma quien tiene los stats.
+ */
+export function nombreDeSeleccion(s: SeleccionTaller, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: Pick<ContextoAcciones, 'seTocan'> = {}): string {
+  const v: SeleccionTaller = seleccionValida(s, grafo);
   const buscar = buscador(catalogo);
   const nombre = (u: Uid) => {
     const p = grafo.piezas.find((x) => x.uid === u)!;
@@ -486,6 +582,8 @@ export function nombreDeSeleccion(s: Seleccion, grafo: GrafoVehiculo, catalogo: 
       return nombre(v.pieza);
     case 'punto':
       return `Punto ${v.punto} · ${nombre(v.pieza)}`;
+    case 'subelemento':
+      return `${v.ids.length === 1 ? NOMBRE_SUBELEMENTO[v.clase][0] : `${v.ids.length} ${NOMBRE_SUBELEMENTO[v.clase][1]}`} · ${nombre(v.pieza)}`;
     case 'grupo':
       return `Lo unido · ${v.piezas.length} piezas`;
     case 'varias': {
@@ -595,7 +693,7 @@ export function motivoNoVolteado(grafo: GrafoVehiculo, uids: readonly Uid[], cru
 
 /**
  * `accionesPara` más las acciones de F10 al final de «Más» (D-93). Sin `contexto.f10`, da lo mismo que `accionesPara`. Con «nada», [] como `accionesPara`
- * (lo que se ofrece sin nada elegido lo da `accionesSinSeleccion`). Pura.
+ * (lo que se ofrece sin nada elegido lo da `accionesSinSeleccion`). Las de F11 las da `accionesMoldearPara`. Pura.
  */
 export function accionesTallerPara(seleccionDada: Seleccion, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionTaller[] {
   const base: AccionTaller[] = accionesPara(seleccionDada, grafo, catalogo, contexto);
@@ -674,7 +772,8 @@ export function seleccionPorCaja(caja: CajaSeleccion, grafo: GrafoVehiculo, suma
  * Teclas propuestas para los botones de F10 (`BOTONES_F10` de `entrada.ts`), en el formato de `TECLAS_TALLER_F9` (`Ctrl+`, `Shift+`, `Alt+` y el `code`).
  * Solo en el taller. Las del modo técnico valen solo con un campo del panel en foco (entonces Tab no recorre las asas ni las flechas mueven la pieza).
  * `menuVacio` es también clic derecho y toque largo de `TOQUE_LARGO_MS` en vacío; `elegirCaja` también Mayús + arrastrar con ratón o mantener y arrastrar con el dedo.
- * `sinGrilla` se mantiene (como Alt mantenido al colocar); los demás se pulsan.
+ * `sinGrilla` se mantiene (como Alt mantenido al colocar); los demás se pulsan. D-102: `sinGrilla` conserva su nombre, pero mantener: invierte el modo de
+ * colocar (encaje libre ↔ grilla); con el encaje libre por defecto, lleva a la grilla mientras se mantiene.
  */
 export const TECLAS_F10 = {
   espejo: ['KeyM'],
@@ -694,6 +793,218 @@ export const TECLAS_F10 = {
 
 /** Cuánto hay que mantener el dedo en vacío para el menú del vacío o para empezar la caja (BL-P8, `TODO(spec)` de su contrato), en ms. */
 export const TOQUE_LARGO_MS = 400;
+
+// — F11: moldear (D-97 a D-101, BL-T11-CONTRATOS; barra por clase de BL-P9 `Seleccion.md` v4 y `Malla.md` v1) —
+
+/**
+ * Las acciones de F11 (D-101, BL-P9). No hay «Pasar a malla»: una pieza esculpible pasa a malla con la primera operación de F11 que se le aplica, con aviso
+ * (`Malla.md` 1). El pincel y la caja de control no son acciones de la barra: son pestañas de Modelar (`PESTANAS_MODELAR_F11`). `combinar` abre la hoja
+ * «Combinar · Restar | Sumar | Intersecar» con dos piezas; `quitarSubelemento` quita los vértices, aristas o caras elegidos (botón «Quitar» de la barra
+ * con un subelemento, misma tecla que `quitar`).
+ */
+export const ACCIONES_F11 = [
+  'combinar',
+  'dibujarCara',
+  'fusionar',
+  'extruir',
+  'hueco',
+  'barrer',
+  'bisel',
+  'todaLaVuelta',
+  'bucle',
+  'subdividir',
+  'cuchilla',
+  'quitarSubelemento',
+] as const;
+export type IdAccionF11 = (typeof ACCIONES_F11)[number];
+
+/**
+ * Los ids de acción del taller con los de F11. Como en F10, `IdAccionTaller` no se amplía en sitio: `src/editor/seleccion.ts` y `ICONO_ACCION`
+ * (`src/ui/barra-contextual.ts`) lo recorren entero. El bloque SUBSEL lo junta al enganchar las acciones de F11 en el editor y la barra.
+ */
+export type IdAccionMoldear = IdAccionTaller | IdAccionF11;
+
+/** Una acción del taller con los ids de F11: igual que `AccionSeleccion`. */
+export interface AccionMoldear extends Omit<AccionSeleccion, 'id'> {
+  id: IdAccionMoldear;
+}
+
+/** ¿Es una acción de F11? */
+export function esAccionF11(id: IdAccionMoldear): id is IdAccionF11 {
+  return (ACCIONES_F11 as readonly string[]).includes(id);
+}
+
+/** El motivo de una acción de F11 cuyo bloque aún no existe. */
+export const MOTIVO_LLEGA_EN_F11 = 'Llega en F11.';
+
+/** El nombre de cada botón, el de BL-P9 (`Seleccion.md` v4). */
+export const ETIQUETAS_F11: Record<IdAccionF11, string> = {
+  combinar: 'Combinar',
+  dibujarCara: 'Dibujar cara',
+  fusionar: 'Fusionar',
+  extruir: 'Extruir',
+  hueco: 'Hueco',
+  barrer: 'Barrer',
+  bisel: 'Bisel',
+  todaLaVuelta: 'Toda la vuelta',
+  bucle: 'Bucle',
+  subdividir: 'Subdividir',
+  cuchilla: 'Cuchilla',
+  quitarSubelemento: 'Quitar',
+};
+
+/** Las acciones de la barra de cada clase de subelemento, en el orden de BL-P9 (`Seleccion.md` v4), entre Espejo y Quitar. */
+export const BARRA_SUBELEMENTO: Record<ClaseSubelemento, readonly IdAccionF11[]> = {
+  vertice: ['dibujarCara', 'fusionar', 'bisel'],
+  arista: ['bisel', 'todaLaVuelta', 'bucle', 'subdividir', 'cuchilla'],
+  cara: ['extruir', 'hueco', 'barrer', 'bisel', 'subdividir'],
+};
+
+/**
+ * Las pestañas de Modelar en F11 (BL-P9 `Herramientas.md` v3): Forma · Malla · Pincel · Caja. Puntos queda dentro de Malla (modo Vértice) y Huecos se reparte en
+ * Hueco, Combinar y Cuchilla. `PESTANAS_HERRAMIENTA.modelar` sigue con las de F9 hasta que el bloque HOJAS las cambie (la hoja de hoy las recorre).
+ */
+export const PESTANAS_MODELAR_F11 = ['forma', 'malla', 'pincel', 'caja'] as const;
+export type PestanaModelarF11 = (typeof PESTANAS_MODELAR_F11)[number];
+
+/** El nombre de cada clase de subelemento, en singular y plural. */
+export const NOMBRE_SUBELEMENTO: Record<ClaseSubelemento, [string, string]> = {
+  vertice: ['Vértice', 'vértices'],
+  arista: ['Arista', 'aristas'],
+  cara: ['Cara', 'caras'],
+};
+
+/** El motivo para una pieza que funciona: no tiene subelementos ni se moldea (`Malla.md` MA6, D-99). */
+export const MOTIVO_NO_MOLDEABLE = 'Es una pieza que funciona (rueda, motor, actuador, batería): su forma no se moldea.';
+
+/** ¿Se puede moldear esta pieza (ya tiene malla, o es esculpible y pasa a malla con aviso)? Las que funcionan no (D-99). Pura. */
+export function esMoldeable(p: PiezaColocada, d: DefinicionPieza | undefined): boolean {
+  return !!p.malla || (!!d && esEsculpible(d));
+}
+
+/** Las pestañas de Modelar que aplican a una pieza en F11: sin Malla, Pincel ni Caja si funciona (MA6). Pura. */
+export function pestanasModelarF11(p: PiezaColocada, d: DefinicionPieza | undefined): PestanaModelarF11[] {
+  if (!esMoldeable(p, d)) return pestanasModelar(d).includes('forma') ? ['forma'] : [];
+  return [...PESTANAS_MODELAR_F11];
+}
+
+/** Las acciones de un subelemento ya validado: Espejo (con `contexto.f10`), las de su clase, Quitar, Elegir más y Más en la barra; Encuadrar y Modo técnico en «Más». */
+function accionesSubelemento(s: SeleccionSubelemento, contexto: ContextoAcciones): AccionMoldear[] {
+  const listas = new Set<IdAccionMoldear>(contexto.f11?.listas ?? []);
+  const f11 = (id: IdAccionF11, motivoPropio: string | null = null): AccionMoldear => {
+    const motivo = contexto.f11 ? (listas.has(id) ? motivoPropio : MOTIVO_LLEGA_EN_F11) : MOTIVO_LLEGA_EN_F11;
+    const a: AccionMoldear = { id, etiqueta: ETIQUETAS_F11[id], herramienta: null, disponible: motivo === null, lugar: 'barra' };
+    if (motivo !== null) a.motivo = motivo;
+    if (id === 'quitarSubelemento') a.boton = 'quitar';
+    return a;
+  };
+  const f10 = contexto.f10;
+  const listasF10 = new Set<IdAccionTaller>(f10?.listas ?? []);
+  const deF10 = (id: 'espejo' | 'modoTecnico', lugar: 'barra' | 'mas'): AccionMoldear => {
+    const motivo = listasF10.has(id) ? null : MOTIVO_LLEGA_EN_F10;
+    const a: AccionMoldear = { id, etiqueta: ETIQUETAS_F10[id], herramienta: null, disponible: motivo === null, lugar, activa: id === 'espejo' ? !!f10?.espejo : !!f10?.modoTecnico };
+    if (motivo !== null) a.motivo = motivo;
+    return a;
+  };
+  const propio: Partial<Record<IdAccionF11, string | null>> = {
+    dibujarCara: s.ids.length < 3 ? 'Elige 3 o 4 vértices que rodean un hueco abierto.' : s.ids.length > 4 ? 'Una cara nueva va entre 3 o 4 vértices.' : null,
+    fusionar: s.ids.length < 2 ? 'Elige 2 o más vértices para fusionarlos.' : null,
+  };
+  const r: AccionMoldear[] = [];
+  if (f10) r.push(deF10('espejo', 'barra'));
+  for (const id of BARRA_SUBELEMENTO[s.clase]) r.push(f11(id, propio[id] ?? null));
+  r.push(f11('quitarSubelemento'), accion('elegirMas', 'Elegir más', 'barra', null, { activa: !!contexto.eligiendoMas }), accion('mas', 'Más', 'barra', null));
+  r.push(accion('encuadrar', 'Encuadrar', 'mas', null, { boton: 'enfocar' }));
+  if (f10) r.push(deF10('modoTecnico', 'mas'));
+  return r;
+}
+
+/** Combinar con dos piezas (criterio 13): en la barra, si `contexto.f11`; apagado si no son exactamente 2 piezas moldeables. */
+function accionCombinar(s: Seleccion, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones): AccionMoldear[] {
+  if (!contexto.f11 || s.tipo !== 'varias') return [];
+  const buscar = buscador(catalogo);
+  const porUid = new Map(grafo.piezas.map((p) => [p.uid, p]));
+  const uids = piezasDe(s);
+  const defs = uids.map((u) => buscar(porUid.get(u)!.tipo));
+  const propio =
+    defs.some((d) => !d)
+      ? 'Hay una pieza cuyo tipo ya no está en el catálogo: quítala o elige sin ella.'
+      : uids.length !== 2
+        ? `Combinar junta exactamente 2 piezas: tienes ${uids.length}.`
+        : uids.some((u, i) => !esMoldeable(porUid.get(u)!, defs[i]))
+          ? MOTIVO_NO_MOLDEABLE
+          : null;
+  const motivo = (contexto.f11.listas ?? []).includes('combinar') ? propio : MOTIVO_LLEGA_EN_F11;
+  const a: AccionMoldear = { id: 'combinar', etiqueta: ETIQUETAS_F11.combinar, herramienta: null, disponible: motivo === null, lugar: 'barra' };
+  if (motivo !== null) a.motivo = motivo;
+  return [a];
+}
+
+/**
+ * Las acciones del taller con las de F11 (D-101, BL-P9). Con un caso de `Seleccion`: `accionesTallerPara` y, con `contexto.f11` y varias piezas, Combinar en la
+ * barra (el orden final de la barra de dos piezas, «Espejo · Unir · Combinar · Copiar · …», lo pone la barra). Con un subelemento: Espejo (con `contexto.f10`),
+ * las de su clase (`BARRA_SUBELEMENTO`), Quitar, Elegir más y Más en la barra; Encuadrar y Modo técnico en «Más». Sin `contexto.f11`, las de F11 salen apagadas
+ * con `MOTIVO_LLEGA_EN_F11` (con un subelemento) o no salen (con una pieza). Pura.
+ */
+export function accionesMoldearPara(seleccionDada: SeleccionTaller, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionMoldear[] {
+  const s: SeleccionTaller = seleccionValida(seleccionDada, grafo);
+  if (s.tipo === 'nada') return [];
+  if (s.tipo === 'subelemento') return accionesSubelemento(s, contexto);
+  return [...accionesTallerPara(s, grafo, catalogo, contexto), ...accionCombinar(s, grafo, catalogo, contexto)];
+}
+
+/**
+ * Teclas propuestas para los botones de F11 (`BOTONES_F11` de `entrada.ts`, BL-P9 `Malla.md` MV6 y `Pinceles.md` PI7), en el formato de `TECLAS_F10`.
+ * Son de contexto: valen solo con Modelar abierto sobre una pieza con malla (V, A, C eligen la clase: fuera de ahí V es Vía y A mueve la cámara) o con la
+ * pestaña Pincel abierta ([ ] radio ±10 mm y Mayús + [ ] fuerza ±10 %: fuera de ahí [ ] recorren los puntos; Espacio da un toque; Alt mantenido invierte
+ * Empujar ↔ Tirar; las flechas llevan el pincel por la superficie en vez de mover el gizmo). Alt + clic en una arista elige toda la vuelta (`Modificadores.alt`,
+ * sin botón). Con un subelemento, las flechas mueven `PASO_SUBELEMENTO_M`.
+ */
+export const TECLAS_F11 = {
+  subelementoVertice: ['KeyV'],
+  subelementoArista: ['KeyA'],
+  subelementoCara: ['KeyC'],
+  pincelRadioMenos: ['BracketLeft'],
+  pincelRadioMas: ['BracketRight'],
+  pincelFuerzaMenos: ['Shift+BracketLeft'],
+  pincelFuerzaMas: ['Shift+BracketRight'],
+  pincelToque: ['Space'],
+  pincelInvertir: ['AltLeft', 'AltRight'],
+} as const satisfies Partial<Record<BotonEntrada, readonly string[]>>;
+
+/** Teclas de F11 que ya tienen otro uso en el taller y solo cambian en su contexto (Modelar · Malla o Pincel abiertos). */
+export const TECLAS_F11_DE_CONTEXTO = ['KeyV', 'KeyA', 'KeyC', 'BracketLeft', 'BracketRight', 'AltLeft', 'AltRight'] as const;
+
+/** El paso de mover un subelemento con el gizmo y las flechas, en m (D-101: 10 mm; 1 mm en el modo técnico, D-91). */
+export const PASO_SUBELEMENTO_M = 0.01;
+export const PASO_SUBELEMENTO_TECNICO_M = 0.001;
+/** Los pasos que ofrece la pestaña Malla (BL-P9 `Malla.md` MA3: 125 · 10 · 1 mm), en m; por defecto `PASO_SUBELEMENTO_M`. */
+export const PASOS_SUBELEMENTO_M = [0.125, 0.01, 0.001] as const;
+/** El radio y la fuerza del pincel cambian de a 10 mm y 10 % con [ ] y Mayús + [ ] (BL-P9 `Pinceles.md`; el rango lo fija el bloque del pincel). */
+export const PASO_RADIO_PINCEL_MM = 10;
+export const PASO_FUERZA_PINCEL = 0.1;
+
+/**
+ * BL-T11-ASAS (desvío 14 de BL-T11-ARREGLOS, BL-P9 `Pinceles.md` PI7): el Pincel entero con teclado. Con la pestaña Pincel abierta (contexto que la entrada
+ * consulta, `EstadoEntrada.fijarConsultaPincel`): Espacio da un toque donde está el cursor del pincel (`pincelToque`); [ ] cambian el radio
+ * (`pincelRadioMenos`/`Mas`) y Mayús + [ ] la fuerza (`pincelFuerzaMenos`/`Mas`), en vez de pasar de punto; las flechas llevan el cursor por la superficie
+ * (son los botones de siempre `gizmoDerecha`… `gizmoAbajo`: no hay botón nuevo en `BOTONES`) y Tab sale de la escena (no recorre asas: el Pincel no tiene gizmo).
+ * Ninguna tecla de antes cambia fuera de ese contexto.
+ */
+export const TECLAS_PINCEL_TECLADO = {
+  pincelToque: ['Space'],
+  pincelRadioMenos: ['BracketLeft'],
+  pincelRadioMas: ['BracketRight'],
+  pincelFuerzaMenos: ['Shift+BracketLeft'],
+  pincelFuerzaMas: ['Shift+BracketRight'],
+  gizmoDerecha: ['ArrowRight'],
+  gizmoIzquierda: ['ArrowLeft'],
+  gizmoArriba: ['ArrowUp'],
+  gizmoAbajo: ['ArrowDown'],
+} as const satisfies Partial<Record<BotonEntrada, readonly string[]>>;
+
+/** Cuánto lleva cada flecha el cursor del pincel en el plano de la vista, en mm, si no hay un vértice más cerca en esa dirección. */
+export const PASO_CURSOR_PINCEL_MM = 10;
 
 // — Superficie bajo el puntero (D-90) —
 
@@ -813,8 +1124,12 @@ export function grafoATecnico(pose: { posicion: Vec3; rotacion: Vec3; tamanoM?: 
 export type ModoGizmo = 'mover' | 'girar' | 'estirar';
 export type EjeGizmo = 'x' | 'y' | 'z';
 
-/** Las asas del gizmo (`Gizmo.md` § Forma). Flecha: lado + del eje; cubo: lado −; anillo: giro; disco: el centro. */
-export type IdAsa = 'flechaX' | 'flechaY' | 'flechaZ' | 'cuboX' | 'cuboY' | 'cuboZ' | 'anilloX' | 'anilloY' | 'anilloZ' | 'disco';
+/**
+ * Las asas del gizmo (`Gizmo.md` § Forma). Flecha: lado + del eje; cubo: lado −; anillo: giro; disco: el centro.
+ * BL-T11-ASAS (`Gizmo.md` v4, desvío 6 de BL-T11-ARREGLOS, aditivo): `asaN` lleva la cara por su normal con Extruir o Hueco abiertos; `asaB` ensancha el
+ * bisel desde su arista. No van en `ASAS_GIZMO` (el gizmo de siempre) sino en `ASAS_OPERACION`: solo salen con esa operación abierta en Modelar · Malla.
+ */
+export type IdAsa = 'flechaX' | 'flechaY' | 'flechaZ' | 'cuboX' | 'cuboY' | 'cuboZ' | 'anilloX' | 'anilloY' | 'anilloZ' | 'disco' | 'asaN' | 'asaB';
 
 export interface AsaGizmo {
   id: IdAsa;
@@ -851,8 +1166,26 @@ export const ASAS_GIZMO: readonly AsaGizmo[] = [
   asa('disco', 'mover', null, 1),
 ];
 
+/**
+ * BL-T11-ASAS: las asas de una operación de Modelar · Malla (`Gizmo.md` v4). Sin eje del vehículo (`eje` null): su dirección la da `EstadoGizmo.direccionAsa`
+ * (la normal de la cara, o hacia afuera desde la arista del bisel). Se arrastran de a `PASO_ASA_OPERACION_MM` y mueven el mismo campo que la hoja y las
+ * flechas (Extruir: Largo; Hueco: Hondo; Bisel: Ancho).
+ */
+export const ASAS_OPERACION: readonly AsaGizmo[] = [
+  { id: 'asaN', modo: 'estirar', eje: null, signo: 1, clave: 'N', etiqueta: 'Llevar la cara por su normal' },
+  { id: 'asaB', modo: 'estirar', eje: null, signo: 1, clave: 'B', etiqueta: 'Ensanchar el bisel' },
+];
+
+/** ¿Es un asa de operación (N o B) y no del gizmo de siempre? */
+export function esAsaOperacion(id: IdAsa): id is 'asaN' | 'asaB' {
+  return id === 'asaN' || id === 'asaB';
+}
+
+/** El paso de las asas N y B al arrastrar, en mm (las flechas siguen de a 10 mm, `PASO_TECLA_OPERACION_MM` de Modelar). */
+export const PASO_ASA_OPERACION_MM = 1;
+
 export function asaPorId(id: IdAsa): AsaGizmo {
-  return ASAS_GIZMO.find((a) => a.id === id)!;
+  return ASAS_GIZMO.find((a) => a.id === id) ?? ASAS_OPERACION.find((a) => a.id === id)!;
 }
 
 /** Qué transforma el gizmo (`data-modo` de `.bl-gizmo`): G1 pieza, G2 grupo (lo unido o varias), G3 colocar una pieza nueva, G4 un punto. */
@@ -969,6 +1302,11 @@ export interface EstadoGizmo {
   arrastre: { cantidad: number; choca: boolean; motivo?: string } | null;
   /** El texto de la placa de lectura (`.bl-gizmo__lectura`) con su unidad, por ejemplo «Adelante (Z) +0,5 m · 1 celda»; null si no hay placa. */
   lectura: string | null;
+  /**
+   * BL-T11-ASAS (aditivo): con `asaN` o `asaB` en `asas`, hacia dónde apunta el asa desde el pivote: vector unitario en el marco del vehículo (la normal de la
+   * cara, o hacia afuera desde la arista). Ausente en el gizmo de siempre.
+   */
+  direccionAsa?: Vec3;
 }
 
 /** El estado en reposo para lo elegido, con el pivote que da el editor. null con «nada». */
@@ -989,7 +1327,7 @@ export function gizmoEnReposo(
 /** El asa que sigue (o la anterior) al recorrer con Tab (o Mayús + Tab) entre las visibles; desde ninguna, la primera (o la última). */
 export function asaVecina(asas: readonly IdAsa[], actual: IdAsa | null, sentido: 1 | -1): IdAsa | null {
   if (asas.length === 0) return null;
-  const orden = ASAS_GIZMO.map((a) => a.id).filter((id) => asas.includes(id));
+  const orden = [...ASAS_GIZMO, ...ASAS_OPERACION].map((a) => a.id).filter((id) => asas.includes(id));
   if (actual === null || !orden.includes(actual)) return sentido > 0 ? orden[0]! : orden[orden.length - 1]!;
   const i = orden.indexOf(actual);
   return orden[(i + sentido + orden.length) % orden.length]!;

@@ -1,10 +1,10 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, type ModoAyuda } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
-import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
+import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_F11, TECLAS_PINCEL_TECLADO, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
 
 type Mapeo = { eje: EjeEntrada; valor: number } | { boton: BotonEntrada };
 
@@ -39,6 +39,8 @@ MANEJO.KeyM = { boton: 'modoSiguiente' };
 MANEJO.KeyP = { boton: 'bancoPausa' };
 MANEJO.BracketLeft = { boton: 'bancoAtras15' };
 MANEJO.BracketRight = { boton: 'bancoAdelante15' };
+// F13 (BL-T13-CIERRE-B, BL-P11): N abre o cierra la hoja «Clima y terreno» de la prueba (la hoja oye `EVENTO_ABRIR_CLIMA`; sin `?f13` no está y no pasa nada).
+MANEJO.KeyN = { boton: 'abrirClima' };
 
 /** Evento del documento con que la entrada avisa que se pulsó «cámara siguiente» (el dibujo lo oye sin depender del nodo de entrada). `detail.fuente` es 'teclado' o 'toque'. */
 export const EVENTO_CAMARA_SIGUIENTE = 'bl:camara-siguiente';
@@ -126,6 +128,41 @@ for (const t of TECLAS_F10.sinGrilla) TALLER[t] = { boton: 'sinGrilla' };
  */
 const TALLER_CTRL: Record<string, BotonEntrada> = { KeyC: 'copiar', KeyV: 'pegar', KeyD: 'duplicar', KeyA: 'elegirTodo' };
 
+/**
+ * BL-MJ-5 (`TECLAS_ATAJOS`): P prueba, L abre Lógica, O / U / T abren Modelar, Conectar y Ajustar sobre lo elegido (teclas sin uso en el taller) y Ctrl + O abre Planos.
+ * Solo en el taller, fuera del modo «Vía». La hoja «?» vale en todos los modos (Mayús + / o el carácter «?» en cualquier distribución).
+ */
+for (const [boton, teclas] of Object.entries(TECLAS_ATAJOS) as [BotonEntrada, readonly string[]][]) {
+  for (const t of teclas) if (!t.includes('+')) TALLER[t] = { boton };
+}
+const TALLER_CTRL_ATAJOS: Record<string, BotonEntrada> = {};
+for (const [boton, teclas] of Object.entries(TECLAS_ATAJOS) as [BotonEntrada, readonly string[]][]) {
+  for (const t of teclas) if (t.startsWith('Ctrl+')) TALLER_CTRL_ATAJOS[t.slice(5)] = boton;
+}
+/** Las teclas de BL-MJ-5 que valen en todos los modos (la hoja «?» y el silencio), con Mayús: ganan a la tecla sola de cada tabla. */
+const TECLAS_GLOBALES = new Map<string, BotonEntrada>();
+for (const b of ['ayudaTeclas', 'silencio'] as const) for (const t of TECLAS_ATAJOS[b]) TECLAS_GLOBALES.set(t, b);
+
+/**
+ * BL-MJ-5 (pedido de BL-MJ-3): evento del documento con que el atajo de silencio pide alternar el sonido (el audio lo oye sin depender de la entrada).
+ * Es cancelable: quien lo atiende llama a `preventDefault()`, y así se sabe que alguien lo hizo.
+ */
+export const EVENTO_ALTERNAR_SILENCIO = 'bl:alternar-silencio';
+
+/**
+ * BL-MJ-5: las tablas de teclas de siempre, de solo lectura, para armar la hoja «?» (`src/entrada/atajos.ts`) desde lo que de verdad hace cada tecla.
+ * `taller`, `manejo` y `via`: código → acción; `tallerCtrl`: código con Ctrl → botón (copiar, pegar, duplicar, elegir todo y Planos).
+ */
+export function tablasDeTeclas(): {
+  taller: Readonly<Record<string, Mapeo>>;
+  manejo: Readonly<Record<string, Mapeo>>;
+  via: Readonly<Record<string, Mapeo>>;
+  tallerCtrl: Readonly<Record<string, BotonEntrada>>;
+} {
+  return { taller: TALLER, manejo: MANEJO, via: VIA, tallerCtrl: { ...TALLER_CTRL, ...TALLER_CTRL_ATAJOS } };
+}
+export type { Mapeo };
+
 export interface Modificadores {
   ctrl: boolean;
   shift: boolean;
@@ -142,6 +179,27 @@ for (const [boton, teclas] of Object.entries(TECLAS_TALLER_F9) as [BotonTallerF9
 /** Los botones del gizmo que repiten con la repetición del teclado (mantener → → mueve un paso por repetición). */
 const REPITEN_F9 = new Set<BotonEntrada>(BOTONES_TALLER_F9.filter((b) => b.startsWith('gizmo')));
 const SOLO_CON_SELECCION = (b: BotonTallerF9) => b !== 'subirNivel' && b !== 'rotarInverso';
+/**
+ * F12 (BL-T12-CIERRE, pedido de BL-T12-MODO): en «Mundo · Objetos» (sobre la tabla de la vía) también valen Tab / Mayús + Tab (pasan de objeto, aun sin nada
+ * elegido), Mayús + R (gira −15°) y, con un objeto elegido, las flechas (lo mueven 0,5 m), como en el taller F9.
+ */
+const OBJETOS_MUNDO_F9 = new Set<BotonTallerF9>(['asaSiguiente', 'asaAnterior', 'rotarInverso', 'gizmoDerecha', 'gizmoIzquierda', 'gizmoArriba', 'gizmoAbajo']);
+
+/**
+ * F11 (BL-T11-SUBSEL, `TECLAS_F11`): con Modelar abierta sobre una pieza con malla, V, A y C eligen la clase de subelemento (vértice, arista, cara) en vez de
+ * su uso de siempre (V modo «Vía», A cámara, C sin uso en el taller). Fuera de ese contexto siguen igual; con Ctrl son copiar/pegar/elegir todo.
+ */
+const SUBELEMENTO_F11 = new Map<string, BotonEntrada>();
+for (const b of ['subelementoVertice', 'subelementoArista', 'subelementoCara'] as const) for (const t of TECLAS_F11[b]) SUBELEMENTO_F11.set(t, b);
+
+/**
+ * BL-T11-ASAS (`TECLAS_PINCEL_TECLADO`): con la pestaña Pincel abierta, Espacio da un toque, [ ] cambian el radio y Mayús + [ ] la fuerza (cada pulsación y
+ * cada repetición del teclado cuentan una vez). Las flechas no van aquí: siguen siendo `gizmoDerecha`… y el Pincel las usa para llevar su cursor.
+ */
+const PINCEL_TECLADO = new Map<string, BotonEntrada>();
+for (const [b, teclas] of Object.entries(TECLAS_PINCEL_TECLADO) as [BotonEntrada, readonly string[]][]) {
+  if (b.startsWith('pincel')) for (const t of teclas) PINCEL_TECLADO.set(t, b);
+}
 
 /** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
 export function claveDeTecla(codigo: string, mod: Modificadores): string {
@@ -152,6 +210,8 @@ export class EstadoEntrada {
   perfil: PerfilEntrada = { modo: 'taller', vehiculo: 'tierra' };
   /** F8: el modo «Vía» está abierto (sobre el perfil del taller): las teclas salen de su tabla. */
   private modoVia = false;
+  /** F12: dentro del modo «Vía», la pestaña Objetos de «Mundo» está abierta (Tab y flechas del taller F9 para los objetos). */
+  private objetosMundo = false;
   private teclas = new Map<string, Mapeo>();
   private botonesTactiles = new Set<BotonEntrada>();
   /** Un botón táctil que bajó cuenta al menos un cuadro, aunque el dedo lo suelte antes de que se lea: un toque rápido no se pierde. */
@@ -162,9 +222,16 @@ export class EstadoEntrada {
   private fuente: FuenteEntrada = 'ninguna';
   /** F9: hay algo elegido en el taller (lo avisa quien tiene la selección): las flechas y Tab pasan al gizmo. */
   private seleccion = false;
+  /** F11: Modelar está abierta sobre una pieza con malla (lo avisa quien tiene la selección): V/A/C eligen la clase de subelemento. */
+  private modelarMalla = false;
+  /** BL-T11-ASAS: ¿está abierta la pestaña Pincel? Se pregunta en cada tecla (lo engancha `src/arranque/gizmo.ts`); sin consulta, nunca. */
+  private consultaPincel: (() => boolean) | null = null;
+  /** BL-MJ-5: quienes oyen un botón (Probar, Lógica, Planos, herramientas, la hoja «?»). Se avisan después del cuadro, fuera de `leer()`. */
+  private oyentes = new Map<BotonEntrada, Set<(fuente: FuenteEntrada) => void>>();
   /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
   alPulsarBoton: ((b: BotonEntrada, fuente: FuenteEntrada) => void) | null = (b, fuente) => {
     if (b === 'camaraSiguiente' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_SIGUIENTE, { detail: { fuente } }));
+    if (b === 'abrirClima' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_ABRIR_CLIMA, { detail: { fuente } }));
   };
 
   /**
@@ -175,6 +242,27 @@ export class EstadoEntrada {
     if (si === this.seleccion) return;
     this.seleccion = si;
     for (const c of [...this.teclas.keys()]) if (c.startsWith('Arrow') || c === 'Tab') this.teclas.delete(c);
+  }
+
+  /** F11 (BL-T11-SUBSEL): Modelar abierta sobre una pieza con malla; V/A/C pasan a elegir vértice, arista o cara (`TECLAS_F11`). */
+  fijarModelarMalla(si: boolean): void {
+    if (si === this.modelarMalla) return;
+    this.modelarMalla = si;
+    for (const c of SUBELEMENTO_F11.keys()) this.teclas.delete(c);
+  }
+
+  /** BL-T11-ASAS (`TECLAS_PINCEL_TECLADO`): quién dice si la pestaña Pincel está abierta (sus teclas valen solo entonces). null la quita. */
+  fijarConsultaPincel(f: (() => boolean) | null): void {
+    this.consultaPincel = f;
+  }
+
+  /** ¿Valen ahora las teclas del Pincel? (taller, fuera del modo «Vía», con la pestaña Pincel abierta). */
+  get pincelAbierto(): boolean {
+    return this.perfil.modo === 'taller' && !this.modoVia && !!this.consultaPincel?.();
+  }
+
+  get modelandoMalla(): boolean {
+    return this.modelarMalla;
   }
 
   get haySeleccion(): boolean {
@@ -188,8 +276,13 @@ export class EstadoEntrada {
     if (!b) return null;
     // Esc suelta un nivel en todos lados: el taller, el modo «Vía» y la prueba (vuelve al taller).
     if (b === 'subirNivel') return b;
+    if (this.perfil.modo === 'taller' && this.modoVia && this.objetosMundo && OBJETOS_MUNDO_F9.has(b)) {
+      return b.startsWith('gizmo') && !this.seleccion ? null : b;
+    }
     if (this.perfil.modo !== 'taller' || this.modoVia) return null;
     if (SOLO_CON_SELECCION(b) && !this.seleccion) return null;
+    // BL-T11-ASAS: con el Pincel no hay gizmo; Tab y Mayús + Tab son del navegador (llevan el foco de la hoja a la escena y de vuelta).
+    if ((b === 'asaSiguiente' || b === 'asaAnterior') && this.pincelAbierto) return null;
     return b;
   }
 
@@ -202,6 +295,21 @@ export class EstadoEntrada {
       // Una tecla del gizmo (Tab, Esc) que no está en la tabla de siempre: se suelta aquí.
       this.teclas.delete(codigo);
       return true;
+    }
+    // BL-MJ-5: Mayús + / (el «?» de la distribución de EE. UU.) abre la hoja de atajos y Mayús + M silencia, en todos los modos.
+    const global = mod.ctrl || mod.alt ? undefined : TECLAS_GLOBALES.get(claveDeTecla(codigo, { ctrl: false, shift: mod.shift }));
+    if (global) {
+      if (bajando && !repetida) this.pulsarUnaVez(global, 'teclado');
+      return true;
+    }
+    // BL-T11-ASAS: con el Pincel abierto, Espacio, [ ], Mayús + [ ] son del pincel (ganan a «punto siguiente/anterior»).
+    if (!mod.ctrl && !mod.alt && this.pincelAbierto) {
+      const b = PINCEL_TECLADO.get(claveDeTecla(codigo, { ctrl: false, shift: mod.shift }));
+      if (b) {
+        if (bajando) this.botonesUnaVez.add(b);
+        this.fuente = 'teclado';
+        return true;
+      }
     }
     if (bajando) {
       const f9 = this.botonTallerF9(codigo, mod);
@@ -227,6 +335,12 @@ export class EstadoEntrada {
         this.fuente = 'teclado';
         return true;
       }
+      // BL-MJ-5 (`TECLAS_ATAJOS.abrirPlanos`): Ctrl + O abre Planos (en el taller, no en la Vía) en vez del «Abrir archivo» del navegador.
+      if (!mod.shift && !this.modoVia && TALLER_CTRL_ATAJOS[codigo]) {
+        this.botonesUnaVez.add(TALLER_CTRL_ATAJOS[codigo]!);
+        this.fuente = 'teclado';
+        return true;
+      }
       // F10 (`TECLAS_F10.duplicarVolteado`): Ctrl + Mayús + D duplica volteado; Ctrl + D sigue siendo duplicar.
       const b = mod.shift && codigo === 'KeyD' ? 'duplicarVolteado' : TALLER_CTRL[codigo];
       if (b) {
@@ -234,6 +348,12 @@ export class EstadoEntrada {
         this.fuente = 'teclado';
         return true;
       }
+    }
+    // F11 (`TECLAS_F11`): V/A/C eligen la clase de subelemento con Modelar abierta sobre una malla (cuentan una vez; la tecla que sube no hace nada).
+    if (!mod.ctrl && !mod.alt && this.modelarMalla && this.perfil.modo === 'taller' && !this.modoVia && SUBELEMENTO_F11.has(codigo)) {
+      if (bajando && !repetida) this.botonesUnaVez.add(SUBELEMENTO_F11.get(codigo)!);
+      this.fuente = 'teclado';
+      return true;
     }
     // F10 (`TECLAS_F10.menuVacio`): Mayús + F10 abre el menú del vacío, como la tecla Menú.
     if (bajando && mod.shift && !mod.ctrl && codigo === 'F10' && this.perfil.modo === 'taller' && !this.modoVia) {
@@ -292,13 +412,55 @@ export class EstadoEntrada {
     this.soltarTodo();
   }
 
+  /** F12: abre o cierra la pestaña Objetos de «Mundo» (dentro del modo «Vía»). Suelta lo que estaba apretado. */
+  fijarObjetosMundo(si: boolean): void {
+    if (si === this.objetosMundo) return;
+    this.objetosMundo = si;
+    this.soltarTodo();
+  }
+
   get enModoVia(): boolean {
     return this.modoVia;
+  }
+
+  /** BL-MJ-5: el modo que muestra la hoja «?»: la prueba, «Mundo · Objetos» (dentro de la Vía), el modo «Vía» o el taller. */
+  get modoAyuda(): ModoAyuda {
+    if (this.perfil.modo === 'manejo') return 'prueba';
+    if (this.modoVia) return this.objetosMundo ? 'mundo' : 'via';
+    return 'taller';
+  }
+
+  /**
+   * BL-MJ-5: oye un botón abstracto. Quien oye se entera cuando el botón bajó en el cuadro que se leyó (teclado, toque o `pulsarUnaVez`), después de `leer()`
+   * (en una microtarea), así un cambio de modo no pasa a medio cuadro. Devuelve la función que deja de oír.
+   */
+  oirBoton(b: BotonEntrada, oyente: (fuente: FuenteEntrada) => void): () => void {
+    let set = this.oyentes.get(b);
+    if (!set) this.oyentes.set(b, (set = new Set()));
+    set.add(oyente);
+    return () => void set.delete(oyente);
+  }
+
+  /** BL-MJ-5: el carácter «?» (en cualquier distribución de teclado) abre o cierra la hoja de atajos. */
+  pulsarAyuda(): void {
+    this.pulsarUnaVez('ayudaTeclas', 'teclado');
   }
 
   cambiarPerfil(perfil: PerfilEntrada): void {
     this.perfil = perfil;
     this.soltarTodo();
+  }
+
+  private avisarOyentes(pulsados: Record<BotonEntrada, boolean>): void {
+    if (this.oyentes.size === 0) return;
+    const fuente = this.fuente;
+    for (const [b, set] of this.oyentes) {
+      if (!pulsados[b] || set.size === 0) continue;
+      const lista = [...set];
+      queueMicrotask(() => {
+        for (const o of lista) o(fuente);
+      });
+    }
   }
 
   leer(cuadro: number): AccionesEntrada {
@@ -318,8 +480,34 @@ export class EstadoEntrada {
     this.botonesUnaVez.clear();
     this.previos = { ...botones };
     if (this.alPulsarBoton && pulsados.camaraSiguiente) this.alPulsarBoton('camaraSiguiente', this.fuente);
+    if (this.alPulsarBoton && pulsados.abrirClima) this.alPulsarBoton('abrirClima', this.fuente);
+    this.avisarOyentes(pulsados);
     return { cuadro, ejes, botones, pulsados, perfil: { ...this.perfil }, fuente: this.fuente };
   }
+}
+
+/** Lo que hace falta mirar del destino de una tecla para saber si es un control de la interfaz (un `HTMLElement` lo cumple; las pruebas pasan uno de mentira). */
+export interface DestinoTecla {
+  tagName?: string;
+  isContentEditable?: boolean;
+  closest?: (selector: string) => unknown;
+}
+
+/** Teclas que un botón o un campo atiende por sí mismo: Intro (también la del teclado numérico) y Espacio. */
+const TECLAS_DEL_CONTROL = new Set(['Enter', 'NumpadEnter', 'Space']);
+/** Controles de la interfaz que atienden Intro y Espacio: botones, enlaces, listas, campos y lo que se escribe. */
+const SELECTOR_CONTROL = 'button, [role="button"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="switch"], a[href], select, summary, input, textarea, [contenteditable="true"]';
+
+/**
+ * BL-VR-11: con el foco en un botón o un campo de la interfaz, Intro y Espacio son de ese control y no del teclado del juego (Intro = «colocar» cancelaba el
+ * clic de «Probar ▶» y de cualquier botón). Vale para todos los controles a la vez, no uno por uno. Con el foco en el lienzo o en la página, son del juego. Pura.
+ */
+export function teclaEsDelControl(codigo: string, destino: DestinoTecla | EventTarget | null): boolean {
+  if (!TECLAS_DEL_CONTROL.has(codigo) || !destino) return false;
+  const d = destino as DestinoTecla;
+  if (typeof d.tagName !== 'string') return false;
+  if (d.isContentEditable) return true;
+  return typeof d.closest === 'function' && d.closest(SELECTOR_CONTROL) != null;
 }
 
 /** Ata el teclado y la pérdida de foco del navegador al estado. Devuelve la función para soltar. */
@@ -329,7 +517,15 @@ export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => v
   const focoLibre = (t: EventTarget | null) => !(t instanceof HTMLElement) || t === document.body || t === document.documentElement || t.tagName === 'CANVAS';
   const abajo = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;
+    // BL-MJ-5: «?» abre la hoja de atajos por el carácter, en cualquier distribución (en la española es Mayús + ', no Mayús + /).
+    if (e.key === '?' && !(e.ctrlKey || e.metaKey || e.altKey)) {
+      e.preventDefault();
+      if (!e.repeat) estado.pulsarAyuda();
+      return;
+    }
     if (e.code === 'Tab' && !focoLibre(e.target)) return;
+    // BL-VR-11: Intro y Espacio sobre un botón o un campo los atiende el control (el clic del navegador), no el juego.
+    if (teclaEsDelControl(e.code, e.target)) return;
     // Esc que ya usó un diálogo (lo cerró con preventDefault) no sube otro nivel.
     if (e.code === 'Escape' && e.defaultPrevented) return;
     const mod: Modificadores = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };

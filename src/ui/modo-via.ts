@@ -27,7 +27,26 @@ import {
   textoMarca,
 } from '../rieles/editor-via';
 import { escapar, formatear, htmlCifra } from './cifras';
+import { ordenarMenuMasArriba } from './barra-contextual';
 import './via.css';
+import './modo-escenario.css';
+
+/** F12 (BL-T12-MODO, `ModoEscenario.md`): las pestañas del taller del mundo, «Vía» y «Objetos». Solo con la bandera `f12`. */
+export type PestanaMundo = 'via' | 'objetos';
+
+/** El HTML de las pestañas Vía · Objetos de la paleta de «Mundo» (las usan el modo Vía y el modo Escenario). Pura. */
+export function htmlPestanasMundo(activa: PestanaMundo): string {
+  const p = (id: PestanaMundo, texto: string) =>
+    `<button type="button" class="bl-boton bl-pestana-mundo" role="tab" id="bl-pestana-${id}" data-pestana-mundo="${id}" data-prueba="pestana-${id}" aria-selected="${activa === id}" tabindex="${activa === id ? 0 : -1}">${texto}</button>`;
+  return `<div class="bl-pestanas-mundo" role="tablist" aria-label="Mundo">${p('via', 'Vía')}${p('objetos', 'Objetos')}</div>`;
+}
+
+/** El botón de la barra del taller: «Vía» como hoy, o «Mundo» con la bandera `f12` (decisión de BL-P10, aprobada). Pura. */
+export function htmlBotonMundo(f12: boolean): string {
+  if (!f12)
+    return `<button type="button" class="bl-boton bl-boton--planos bl-boton--via" data-via-barra="entrar" data-prueba="boton-via" data-modo-boton="via" aria-label="Vía: arma la vía del tren (V)" title="Vía: arma la vía del tren (V)"><span class="bl-boton__icono bl-via-icono" aria-hidden="true">☷</span><span class="bl-boton__texto">Vía</span></button>`;
+  return `<button type="button" class="bl-boton bl-boton--planos bl-boton--via bl-boton--mundo" data-via-barra="entrar" data-prueba="boton-via" data-modo-boton="mundo" aria-label="Mundo: arma la vía y los objetos del mundo (V)" title="Mundo: arma la vía y los objetos del mundo (V)"><span class="bl-boton__icono bl-via-icono" aria-hidden="true">⛰</span><span class="bl-boton__texto">Mundo</span></button>`;
+}
 
 /** Lo que la pantalla muestra del editor en un momento (una foto: el HTML sale de aquí y de nada más). */
 export interface VistaModoVia {
@@ -108,8 +127,8 @@ export function htmlPaletaVia(): string {
     <button type="button" class="bl-herramienta bl-herramienta--hundida bl-herramienta--trazo" data-tramo="trazo" data-prueba="tramo-trazo" aria-pressed="false" title="Trazo: toca el suelo para sumar puntos y arrastra uno para moverlo (N suma un punto)"><span class="bl-via-icono" aria-hidden="true">∿</span>Trazo</button>
     <button type="button" class="bl-herramienta bl-herramienta--hundida" data-tramo="quitar" data-prueba="via-quitar" aria-pressed="false" title="Toca un tramo para quitarlo (Supr)"><span aria-hidden="true">✕</span>Quitar</button>
     <span class="bl-paleta__sep"></span>
-    <button type="button" class="bl-herramienta" data-via="deshacer" data-prueba="via-deshacer" title="Deshacer (Ctrl+Z)"><span aria-hidden="true">↶</span>Deshacer</button>
-    <button type="button" class="bl-herramienta" data-via="rehacer" data-prueba="via-rehacer" title="Rehacer (Ctrl+Y)"><span aria-hidden="true">↷</span>Rehacer</button>`;
+    <button type="button" class="bl-herramienta" data-via="deshacer" data-prueba="via-deshacer" title="Deshacer (Ctrl+Z) · mantén pulsado para ver el historial" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↶</span>Deshacer</button>
+    <button type="button" class="bl-herramienta" data-via="rehacer" data-prueba="via-rehacer" title="Rehacer (Ctrl+Y o Ctrl+Mayús+Z) · mantén pulsado para ver el historial" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↷</span>Rehacer</button>`;
 }
 
 /** Verde si deja de pasar el límite, rojo si lo pasa ahora (radio bajo `RADIO_MIN_M`, pendiente sobre `PENDIENTE_MAX_PCT`); sin color en lo demás. */
@@ -288,6 +307,13 @@ export interface AccionesModoVia {
   entrar(): void;
   /** F8 (cierre de la tanda 4): «Vagones» abre o cierra la hoja «Poner en la vía» del convoy (`src/ui/convoy.ts`). */
   tren?(): void;
+  /** F12 (BL-T12-MODO): con la bandera `f12`, tocar la pestaña «Objetos» (o «Vía») del taller del mundo. Lo engancha el cierre de F12. */
+  pestana?(p: PestanaMundo): void;
+}
+
+export interface OpcionesModoViaUI {
+  /** F12 (BL-T12-MODO): la bandera `f12` (`f12Encendida`, la lee el arranque, no este módulo; encendida salvo con `?f12=0`). Apagada: todo como antes de F12. */
+  f12?: boolean;
 }
 
 /** El modo «Vía» en el DOM. Se monta una vez; `mostrar` lo abre o lo cierra y `pintar` cambia el contenido. */
@@ -311,14 +337,16 @@ export class ModoViaUI {
   constructor(
     private readonly raiz: HTMLElement,
     private readonly acciones: AccionesModoVia,
+    private readonly opciones: OpcionesModoViaUI = {},
   ) {
+    const f12 = !!opciones.f12;
     const barra = raiz.querySelector<HTMLElement>('.bl-barra')!;
     this.barra = barra;
     // «Vía» en la barra del taller, junto a Planos (mismo botón; ícono de dos rieles con traviesas).
-    barra.querySelector('[data-accion="planos"]')!.insertAdjacentHTML(
-      'beforebegin',
-      `<button type="button" class="bl-boton bl-boton--planos bl-boton--via" data-via-barra="entrar" data-prueba="boton-via" aria-label="Vía: arma la vía del tren (V)" title="Vía: arma la vía del tren (V)"><span class="bl-boton__icono bl-via-icono" aria-hidden="true">☷</span><span class="bl-boton__texto">Vía</span></button>`,
-    );
+    // F12 (BL-T12-MODO): con `f12` el mismo botón se llama «Mundo» (sigue en 12 entradas) y abre el taller del mundo con las pestañas Vía · Objetos.
+    barra.querySelector('[data-accion="planos"]')!.insertAdjacentHTML('beforebegin', htmlBotonMundo(f12));
+    // BL-VR-11: el botón pasa al menú «Más» de arriba (primer nivel de vuelta a 12); con la tecla V sigue igual.
+    if (typeof document !== 'undefined' && document.body) ordenarMenuMasArriba(document);
     barra.querySelector('.bl-marca')!.insertAdjacentHTML(
       'beforebegin',
       `<button type="button" class="bl-boton bl-via-volver" data-via-barra="salir" data-prueba="via-volver" hidden aria-label="Volver al taller" title="Volver al taller (V)">◀</button>`,
@@ -354,8 +382,15 @@ export class ModoViaUI {
     this.avisoRigidos = raiz.querySelector('[data-prueba="aviso-rigidos"]')!;
 
     const paletaTaller = raiz.querySelector<HTMLElement>('.bl-paleta')!;
-    paletaTaller.insertAdjacentHTML('afterend', `<nav class="bl-paleta bl-paleta--via" data-prueba="paleta-via" aria-label="Tramos de vía" hidden>${htmlPaletaVia()}</nav>`);
+    paletaTaller.insertAdjacentHTML(
+      'afterend',
+      `<nav class="bl-paleta bl-paleta--via" data-prueba="paleta-via" aria-label="Tramos de vía" hidden>${f12 ? htmlPestanasMundo('via') : ''}${htmlPaletaVia()}</nav>`,
+    );
     this.paleta = raiz.querySelector('.bl-paleta--via')!;
+    this.paleta.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-pestana-mundo]');
+      if (b && b.dataset.pestanaMundo !== 'via') this.acciones.pestana?.(b.dataset.pestanaMundo as PestanaMundo);
+    });
     const hojas = raiz.querySelector<HTMLElement>('.bl-hojas')!;
     hojas.insertAdjacentHTML(
       'afterbegin',
@@ -398,10 +433,13 @@ export class ModoViaUI {
   /** Abre o cierra el modo: esconde lo del taller (paleta, hoja, stats, Lógica, Planos, Probar) y muestra lo de la vía. */
   mostrar(si: boolean): void {
     this.abierto = si;
-    if (si) document.body.dataset.modo = 'via';
-    else {
+    if (si) {
+      document.body.dataset.modo = 'via';
+      if (this.opciones.f12) document.body.dataset.pestana = 'via';
+    } else {
       delete document.body.dataset.modo;
       delete document.body.dataset.state;
+      if (this.opciones.f12) delete document.body.dataset.pestana;
     }
     this.paleta.hidden = !si;
     this.hoja.hidden = !si;
@@ -410,13 +448,15 @@ export class ModoViaUI {
     this.puntos.hidden = !si;
     const modo = this.barra.querySelector<HTMLElement>('.bl-modo')!;
     modo.classList.toggle('bl-modo--via', si);
-    if (si) modo.textContent = 'Vía';
+    if (si) modo.textContent = this.opciones.f12 ? 'Mundo' : 'Vía';
     // F9 (cierre de la tanda 3): se sale del modo Vía con «◀ Taller» de la interfaz (o Esc), igual que de la prueba y de Lógica: el «◀» propio queda escondido.
     this.barra.querySelector<HTMLElement>('[data-via-barra="salir"]')!.hidden = true;
     this.barra.querySelector<HTMLElement>('[data-via-barra="probar"]')!.hidden = !si;
     this.barra.querySelector<HTMLElement>('[data-via-barra="tren"]')!.hidden = !si;
     this.botonEntrar.setAttribute('aria-pressed', String(si));
-    for (const sel of ['.bl-paleta:not(.bl-paleta--via)', '.bl-stats:not(.bl-stats--via)', '[data-accion="probar"]', '[data-accion="logica"]', '[data-accion="planos"]', '[data-via-barra="entrar"]']) {
+    // BL-T12-ARREGLOS (BL-F12-VIVO 3): la paleta y los stats del taller por su marca, no «el primero que no es de la vía»: con `?f12`, la tarjeta
+    // «Escenario» va antes en el DOM y se volvía a mostrar al salir del mundo (quedaba abierta en la prueba, detrás del HUD).
+    for (const sel of ['.bl-paleta:not(.bl-paleta--via):not(.bl-paleta--objetos)', '.bl-stats[data-prueba="panel-stats"]', '[data-accion="probar"]', '[data-accion="logica"]', '[data-accion="planos"]', '[data-via-barra="entrar"]']) {
       const e = this.raiz.querySelector<HTMLElement>(sel);
       if (e) e.hidden = si;
     }

@@ -1,5 +1,6 @@
 // Nodo `interfaz-informacion` (D-3, D-20): paneles HTML sobre el lienzo 3D. Panel fijo de stats, vista previa
 // del cambio en verde o rojo, HUD de manejo, avisos y la pantalla de planos. Se adapta a teléfono, tablet y laptop.
+import { htmlEnElAgua } from './clima';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { ResumenPlano } from '../contratos/planos';
 import type { Cifra, HojaStats } from '../contratos/stats';
@@ -25,6 +26,9 @@ import { diagnosticoDiceFaltaFuerza, SELECTOR_FALTA_FUERZA_HUD, sinFaltaFuerzaRe
 import { EVENTO_LOGICA_ALTERNAR, EVENTO_LOGICA_ESTADO, type DetalleLogicaEstado } from './logica/editor-logica';
 import { MonitorLogica } from './logica/monitor-logica';
 import type { EstadoLogica } from '../contratos/logica';
+import { HojaVista } from './vista';
+import { conectarTeclasTecnico } from '../entrada/entrada';
+import { HistorialVisible } from './historial';
 import './estilos.css';
 import './diagnostico.css';
 import './distribucion.css';
@@ -76,7 +80,32 @@ export interface AccionesInterfaz {
 export const ID_PIEZA_BOCETO = 'boceto';
 
 /** El ícono de cada categoría de la paleta. El tanque y la transmisión (ejes y cajas) llevan su ícono en forma de texto (`\uFE0E`): sin ella algunos sistemas lo pintan como emoji de color. */
-export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉' };
+export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉', helice: '✢' };
+
+/** Un texto del jugador dentro de un atributo HTML. */
+function escaparAtributo(t: string): string {
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** Medida de la foto de cada tarjeta de «Mis planos» en las clases M y A (BL-VR-12): la mitad de la captura de `src/render/captura.ts` (384 × 240), 16:10. En CH y CV ocupa el ancho de la tarjeta con la misma proporción (`estilos.css`). */
+export const FOTO_PLANO_ANCHO_PX = 192;
+export const FOTO_PLANO_ALTO_PX = 120;
+
+/** El HTML de una tarjeta de «Mis planos»: foto con el nombre del plano como `alt`, o «sin imagen» del mismo tamaño para que la lista no salte. */
+export function htmlTarjetaPlano(p: ResumenPlano): string {
+  const nombre = escaparAtributo(p.nombre);
+  const foto = p.miniatura
+    ? `<img class="bl-plano__foto" src="${escaparAtributo(p.miniatura)}" alt="${nombre}" width="${FOTO_PLANO_ANCHO_PX}" height="${FOTO_PLANO_ALTO_PX}" />`
+    : `<span class="bl-plano__foto bl-plano__sin" role="img" aria-label="${nombre}: sin imagen">sin imagen</span>`;
+  return `<li class="bl-plano" data-prueba="plano">
+          ${foto}
+          <div class="bl-plano__datos"><strong>${p.nombre.replace(/</g, '&lt;')}</strong><small>${new Date(p.actualizado).toLocaleString('es-ES')} · ${p.piezas} pieza(s)</small></div>
+          <div class="bl-plano__botones">
+            <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano" aria-label="Cargar ${nombre}">Cargar</button>
+            <button type="button" class="bl-boton" data-accion="exportar" data-id="${p.id}" aria-label="Exportar ${nombre}">Exportar</button>
+            <button type="button" class="bl-boton" data-accion="borrar" data-id="${p.id}" aria-label="Borrar ${nombre}">Borrar</button>
+          </div></li>`;
+}
 
 function el<T extends HTMLElement>(raiz: ParentNode, sel: string): T {
   const e = raiz.querySelector<T>(sel);
@@ -116,11 +145,15 @@ export class Interfaz {
   private textosHud = new Set<string>();
   /** F9: la barra contextual, su menú «Más», la placa y la pista sin nada elegido (`barra-contextual.ts`). */
   readonly barraCtx: BarraContextual;
+  /** BL-MJ-11: la hoja «Vista» (tema, contraste, texto, movimiento y calidad), desde el botón «Aa» de la barra. */
+  readonly hojaVista: HojaVista;
   private readonly subir: HTMLButtonElement;
   /** Lógica abierta (lo avisa su editor): «◀ Taller» a la vista y la barra contextual escondida. */
   private logicaAbierta = false;
   /** «◀ Taller» pedido desde afuera (el modo Vía, en el cierre). */
   private subirPedido = false;
+  /** BL-MJ-22: la lista de pasos que abre mantener pulsado ↶ ↷ (también los de la Vía y el Escenario). */
+  readonly historial: HistorialVisible;
 
   constructor(
     readonly raiz: HTMLElement,
@@ -132,16 +165,16 @@ export class Interfaz {
       'beforeend',
       `
       <header class="bl-barra">
-        <button type="button" class="bl-boton bl-subir" data-accion="subirNivel" data-prueba="subir-nivel" hidden title="Volver al taller (Esc)">◀ Taller</button>
+        <button type="button" class="bl-boton bl-subir" data-accion="subirNivel" data-prueba="subir-nivel" hidden title="Volver al taller (Esc)" aria-label="Volver al taller">◀ Taller</button>
         <span class="bl-marca">Blocky</span>
-        <span class="bl-modo" data-prueba="modo">Taller</span>
+        <span class="bl-modo" data-prueba="modo" aria-label="Modo">Taller</span>
         <span class="bl-fps" data-prueba="fps" title="Cuadros por segundo. Sube en un equipo más rápido o con menos piezas; baja con más piezas y efectos.">— <span class="bl-fps__unidad">FPS</span></span>
         <span class="bl-separador"></span>
-        <button type="button" class="bl-boton bl-boton--historial" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><span aria-hidden="true">↶</span></button>
-        <button type="button" class="bl-boton bl-boton--historial" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y)" aria-label="Rehacer"><span aria-hidden="true">↷</span></button>
+        <button type="button" class="bl-boton bl-boton--historial" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z) · mantén pulsado para ver el historial" aria-label="Deshacer" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↶</span></button>
+        <button type="button" class="bl-boton bl-boton--historial" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y o Ctrl+Mayús+Z) · mantén pulsado para ver el historial" aria-label="Rehacer" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↷</span></button>
         <button type="button" class="bl-boton bl-boton--planos bl-boton--logica" data-accion="logica" data-prueba="logica" aria-pressed="false" aria-label="Lógica: reglas del vehículo" title="Lógica: reglas del vehículo (qué hace cada pieza y cuándo)"><span class="bl-boton__icono" aria-hidden="true">⑂</span><span class="bl-boton__texto">Lógica</span></button>
         <button type="button" class="bl-boton bl-boton--planos" data-accion="planos" data-prueba="planos" aria-label="Planos"><span class="bl-boton__icono" aria-hidden="true">▤</span><span class="bl-boton__texto">Planos</span></button>
-        <button type="button" class="bl-boton bl-boton--primario" data-accion="probar" data-prueba="probar">Probar ▶</button>
+        <button type="button" class="bl-boton bl-boton--primario" data-accion="probar" data-prueba="probar" aria-label="Probar el vehículo">Probar <span aria-hidden="true">▶</span></button>
       </header>
       <nav class="bl-paleta" aria-label="Piezas">
         <button type="button" class="bl-herramienta bl-herramienta--boceto" data-pieza="${ID_PIEZA_BOCETO}" data-prueba="pieza-${ID_PIEZA_BOCETO}" title="Boceto: dibuja un contorno en una vista exacta (Frente, Izquierda, Arriba) y extrúyelo: una pieza nueva a tu medida"><span aria-hidden="true">✎</span>Boceto</button>
@@ -154,37 +187,39 @@ export class Interfaz {
         <span class="bl-paleta__mas" data-prueba="paleta-mas" aria-hidden="true" hidden><span class="bl-paleta__placa"></span></span>
       </nav>
       <div class="bl-hojas" data-prueba="hojas">
-        <section class="bl-vista" data-prueba="vista-previa" hidden aria-live="polite"></section>
+        <section class="bl-vista" data-prueba="vista-previa" hidden aria-live="polite" aria-label="Vista previa del cambio"></section>
         <aside class="bl-stats" data-prueba="panel-stats" aria-label="Stats del vehículo">
           <button type="button" class="bl-stats__titulo" aria-expanded="true"><span class="bl-stats__nombre">Stats del vehículo</span><span class="bl-stats__corto">Vehículo</span> <span class="bl-stats__resumen" data-prueba="resumen-stats"></span> <span class="bl-stats__flecha">▾</span></button>
           <div class="bl-stats__cuerpo"></div>
         </aside>
       </div>
-      <section class="bl-hud" data-prueba="hud" hidden>
+      <section class="bl-hud" data-prueba="hud" hidden aria-label="Prueba del vehículo">
         <div class="bl-hud__fila">
-          <div class="bl-hud__cifras"></div>
+          <div class="bl-hud__cifras" role="group" aria-label="Cifras de la prueba"></div>
           <button type="button" class="bl-boton bl-hud__boton" data-accion="reiniciar" data-prueba="reiniciar" title="Volver al punto de inicio (R)" aria-label="Volver al punto de inicio">⟲</button>
-          <button type="button" class="bl-boton bl-hud__boton" data-accion="volver" data-prueba="volver" title="Volver al taller">◀ Taller</button>
+          <button type="button" class="bl-boton bl-hud__boton" data-accion="volver" data-prueba="volver" title="Volver al taller" aria-label="Volver al taller">◀ Taller</button>
         </div>
         <p class="bl-camara-activa" data-prueba="camara-activa" hidden aria-live="polite"></p>
-        <div class="bl-vuelo" data-prueba="hud-vuelo" hidden aria-label="Vuelo"></div>
+        <div class="bl-vuelo" data-prueba="hud-vuelo" hidden role="group" aria-label="Vuelo"></div>
       </section>
-      <div class="bl-avisos" aria-live="polite"></div>
+      <div class="bl-avisos" role="status" aria-live="polite" aria-label="Avisos"></div>
       <div class="bl-modal" data-prueba="modal-planos" hidden>
-        <div class="bl-modal__caja" role="dialog" aria-label="Planos">
-          <header class="bl-modal__cabeza"><h2>Planos</h2><button type="button" class="bl-boton" data-accion="cerrar-planos" aria-label="Cerrar">✕</button></header>
+        <div class="bl-modal__caja bl-modal__caja--planos" role="dialog" aria-modal="true" aria-label="Planos">
+          <header class="bl-modal__cabeza"><h2>Planos</h2><button type="button" class="bl-boton" data-accion="cerrar-planos" aria-label="Cerrar Planos">✕</button></header>
           <form class="bl-planos__guardar">
             <label>Nombre <input type="text" name="nombre" maxlength="40" data-prueba="nombre-plano" /></label>
             <button type="submit" class="bl-boton bl-boton--primario" data-prueba="guardar-plano">Guardar</button>
           </form>
+          <button type="button" class="bl-boton bl-planos__dibujo" data-prueba="abrir-dibujo" title="Vistas de frente, lado y arriba con medidas en mm, en una hoja A4 para imprimir o descargar en SVG">Plano con cotas (imprimir)…</button>
           <p class="bl-planos__nota">Se guardan en este navegador. El navegador puede borrarlos: <strong>Exportar</strong> deja una copia en un archivo.</p>
           <p class="bl-planos__nota" data-prueba="nota-app">Si abres Blocky desde «Agregar a inicio», los planos se guardan aparte de los de Safari: pásalos con <strong>Exportar</strong> e <strong>Importar</strong>.</p>
-          <ul class="bl-planos__lista" data-prueba="lista-planos"></ul>
+          <ul class="bl-planos__lista" data-prueba="lista-planos" aria-label="Planos guardados"></ul>
           <label class="bl-boton bl-planos__importar">Importar archivo… <input type="file" accept=".json,application/json" hidden /></label>
         </div>
       </div>`,
     );
     this.barraModo = el(raiz, '.bl-modo');
+    this.historial = new HistorialVisible(raiz);
     this.botonProbar = el(raiz, '[data-accion="probar"]');
     this.paleta = el(raiz, '.bl-paleta');
     this.stats = el(raiz, '.bl-stats');
@@ -210,6 +245,14 @@ export class Interfaz {
     this.listaPlanos = el(raiz, '.bl-planos__lista');
     this.nombrePlano = el(raiz, '[name="nombre"]');
     this.subir = el<HTMLButtonElement>(raiz, '[data-accion="subirNivel"]');
+    this.hojaVista = new HojaVista(raiz);
+    // BL-MJ-11: la barra se nombra para los lectores de pantalla, y «Aa» (la hoja «Vista») va antes de «Probar». Se suma aquí y no en la plantilla, como
+    // el «?» de BL-MJ-5: la plantilla es la cuenta de primer nivel de F9 (12); con «?» y «Aa» la barra real suma 2 (lo dice la entrega de BL-MJ-11).
+    el(raiz, '.bl-barra').setAttribute('aria-label', 'Barra del juego');
+    this.botonProbar.insertAdjacentHTML(
+      'beforebegin',
+      '<button type="button" class="bl-boton bl-boton--vista" data-accion="vista" data-prueba="vista" aria-haspopup="dialog" aria-label="Vista: tema, contraste, tamaño del texto, movimiento y calidad" title="Vista: tema, contraste, tamaño del texto, movimiento y calidad"><span aria-hidden="true">Aa</span></button>',
+    );
     this.barraCtx = new BarraContextual(raiz, {
       accion: (id) => this.acciones.accionSeleccion?.(id),
       renombrar: (u, n) => this.acciones.renombrar?.(u, n),
@@ -248,6 +291,9 @@ export class Interfaz {
     vigilarZonaLibre(raiz);
 
     raiz.addEventListener('click', (e) => this.alClic(e));
+    // BL-MJ-11: Intro y Espacio sobre un botón de estos paneles son del botón (lo activan), no del juego: sin esto Intro = «colocar» cancelaba el clic
+    // y con teclado no se abría Lógica, Planos, «?» ni «Vista». Lo corta la entrada (`conectarTeclasTecnico`, la misma trampa de F8); estos paneles no tienen campos.
+    for (const panel of [el(raiz, '.bl-barra'), this.paleta, this.stats, this.hud]) conectarTeclasTecnico(panel, () => {});
     el<HTMLButtonElement>(raiz, '.bl-stats__titulo').addEventListener('click', () => this.plegarStats(!this.stats.classList.contains('bl-stats--plegado')));
     el<HTMLFormElement>(raiz, '.bl-planos__guardar').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -314,6 +360,8 @@ export class Interfaz {
         return;
       case 'planos':
         return this.acciones.abrirPlanos();
+      case 'vista':
+        return this.hojaVista.alternar();
       case 'cerrar-planos':
         this.modal.hidden = true;
         return;
@@ -480,6 +528,15 @@ export class Interfaz {
         .join('');
   }
 
+  /**
+   * F13 (BL-T13-CIERRE-A, `Agua.md` W8–W12): «En el agua ≈» al pie de las stats del taller (solo con `?f13`; lo llama `arranque/clima.ts` tras cada `mostrarHoja`).
+   * null la quita (sin piezas no hay vehículo que flote).
+   */
+  mostrarEnElAgua(a: { flota: boolean | null; cifras: readonly Cifra[]; motivo?: string } | null): void {
+    this.cuerpoStats.querySelector('.bl-en-agua')?.remove();
+    if (a) this.cuerpoStats.insertAdjacentHTML('beforeend', htmlEnElAgua(a.flota, a.cifras, a.motivo));
+  }
+
   /** Vista previa del cambio: antes y después, en verde si mejora y en rojo si empeora (sin color si se ven iguales). */
   mostrarVistaPrevia(v: VistaPrevia | null): void {
     if (!v) {
@@ -594,14 +651,7 @@ export class Interfaz {
     this.listaPlanos.innerHTML = lista.length
       ? lista
           .map(
-            (p) => `<li class="bl-plano" data-prueba="plano">
-          ${p.miniatura ? `<img src="${p.miniatura}" alt="" width="96" height="60" />` : '<span class="bl-plano__sin">sin imagen</span>'}
-          <div class="bl-plano__datos"><strong>${p.nombre.replace(/</g, '&lt;')}</strong><small>${new Date(p.actualizado).toLocaleString('es-ES')} · ${p.piezas} pieza(s)</small></div>
-          <div class="bl-plano__botones">
-            <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano">Cargar</button>
-            <button type="button" class="bl-boton" data-accion="exportar" data-id="${p.id}">Exportar</button>
-            <button type="button" class="bl-boton" data-accion="borrar" data-id="${p.id}">Borrar</button>
-          </div></li>`,
+            (p) => htmlTarjetaPlano(p),
           )
           .join('')
       : '<li class="bl-planos__vacio">Todavía no hay planos guardados.</li>';

@@ -1,0 +1,110 @@
+/* Historial visible (BL-MJ-22): la lista de pasos que abre mantener pulsado ↶. Medidas y colores de tokens.css. */
+.bl-historial {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  width: min(var(--panel-w), calc(100vw - 2 * var(--space-4)));
+  max-height: min(60vh, 520px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: var(--outline-ui) solid var(--line-strong);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-panel);
+  font-family: var(--font-body);
+  overflow: hidden;
+}
+.bl-historial[hidden] {
+  display: none;
+}
+.bl-historial__cabeza {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.bl-historial__titulo {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  flex: 1;
+}
+.bl-historial__cuenta {
+  color: var(--ink-muted);
+  font-family: var(--font-data);
+}
+.bl-historial__cerrar {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
+.bl-historial__lista {
+  overflow-y: auto;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.bl-historial__paso {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-min);
+  padding: var(--space-2) var(--space-3);
+  border: var(--outline-ui) solid transparent;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.bl-historial__paso:hover {
+  background: var(--surface-sunken);
+}
+.bl-historial__paso:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.bl-historial__paso[data-estado='ahora'] {
+  background: var(--warn-tint);
+  border-color: var(--accent-edge);
+  font-weight: 600;
+}
+.bl-historial__paso[data-estado='deshecho'] {
+  color: var(--ink-muted);
+}
+.bl-historial__paso[data-estado='deshecho'] .bl-historial__nombre {
+  text-decoration: line-through;
+}
+.bl-historial__num {
+  min-width: 2ch;
+  color: var(--ink-muted);
+  font-family: var(--font-data);
+  text-align: right;
+}
+.bl-historial__nombre {
+  flex: 1;
+}
+.bl-historial__marca {
+  font-family: var(--font-data);
+  font-size: 0.85em;
+  color: var(--ink-muted);
+}
+.bl-historial__pista {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+}
+/* Mantener pulsado ↶ abre el historial: que el sistema no saque su menú de copiar ni seleccione el texto. */
+[data-prueba='deshacer'],
+[data-prueba='rehacer'],
+[data-prueba='via-deshacer'],
+[data-prueba='via-rehacer'],
+[data-prueba='esc-deshacer'],
+[data-prueba='esc-rehacer'] {
+  -webkit-touch-callout: none;
+  user-select: none;
+}

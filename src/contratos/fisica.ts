@@ -100,6 +100,25 @@ export interface Telemetria {
    * y cuántas ruedas de tren guía la vía (`EstadoTren`). Ausente sin vía o sin ruedas de tren. Lo llena BL-T8-VIA (la masa con enganches, BL-T8-ENGANCHE).
    */
   tren?: EstadoTren;
+  /**
+   * F13 (aditivo, lo pide BL-MJ-9 para la telemetría): la potencia mecánica que entregan los motores en este paso (par × ω, sumada), en kW. Ausente sin motor.
+   * Lo llena BL-T13-CIERRE-A.
+   */
+  potenciaMotorKW?: number;
+  /**
+   * F13 (BL-T13-CIERRE-B, aditivo): lo que se soltó en esta prueba por un golpe (D-116), en orden: la pieza golpeada, la unión que la sostenía (la más débil de
+   * las que se cortaron), el golpe y lo que aguantaban las uniones, en N, y todas las piezas que quedaron sueltas. Ausente sin `?f13` o sin nada suelto.
+   */
+  soltadas?: SoltadaPrueba[];
+}
+
+/** F13 (BL-T13-CIERRE-B): una pieza que se soltó en la prueba por un golpe, con su cifra (golpe contra capacidad). */
+export interface SoltadaPrueba {
+  pieza: string;
+  uniones: string[];
+  fuerzaN: number;
+  capacidadN: number;
+  cuelga: string[];
 }
 
 /**
@@ -138,4 +157,11 @@ export type AvisoFisica =
   | 'fin-de-via'
   | 'fuera-de-via'
   // F8 (BL-T8-ENGANCHE, `AvisoVia`, aditivo): un enganche entre creaciones pasó su fuerza máxima y se soltó (no se rompe, D-17; se vuelve a enganchar al tocarse).
-  | 'enganche-suelto';
+  | 'enganche-suelto'
+  // F13 (BL-T13-CIERRE-A, pedido de BL-T13-CONTRATOS, aditivo): el vehículo está en el agua y pesa más de lo que el agua puede sostener (A8 de BL-P11); una hélice
+  // con par está fuera del agua y no empuja (A11).
+  | 'se-hunde'
+  | 'helice-fuera-del-agua'
+  // F13 (BL-T13-CIERRE-B, A9 de BL-P11, aditivo): un golpe pasó lo que aguanta una unión y lo que colgaba de ella se soltó (D-111, D-116). El texto con la cifra
+  // (golpe contra capacidad, en N) sale del resumen del daño de la prueba.
+  | 'se-solto';

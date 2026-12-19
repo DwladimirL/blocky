@@ -6,7 +6,7 @@ import type { Vec3 } from '../contratos/comunes';
 import type { Cifra } from '../contratos/stats';
 import type { Hueco } from '../contratos/vehiculo';
 import { escapar, formatear, htmlCifra } from './cifras';
-import type { PestanaModelar } from '../contratos/seleccion';
+import type { PestanaModelar, PestanaModelarF11 } from '../contratos/seleccion';
 import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja, instalarHoja, masAbierto } from './barra-contextual';
 import './forma.css';
 import './esculpir.css';
@@ -46,7 +46,7 @@ export interface EstadoEsculpir {
   /** BL-MOD parte 3: ¿está activo «Cortar con línea» (trazar sobre la pieza en una vista exacta)? */
   modoLinea: boolean;
   /** F9: las pestañas de Modelar que aplican (`pestanasModelar`); sin el dato, Forma · Puntos · Huecos. */
-  pestanasModelar?: PestanaModelar[];
+  pestanasModelar?: (PestanaModelar | PestanaModelarF11)[];
 }
 
 export type CampoHueco = 'pos0' | 'pos1' | 'pos2' | 'med0' | 'med1' | 'med2' | 'radio' | 'largo' | 'dist' | 'incl' | 'rumbo';
@@ -228,8 +228,9 @@ export class PanelEsculpir {
  * elegir y editar un hueco a mano (invertir, eje, medidas). «Forma de fábrica» va plegada en las dos.
  */
 export function htmlEsculpir(e: EstadoEsculpir, pestana: 'puntos' | 'huecos', abierto = masAbierto('modelar')): string {
-  const pestanas = e.pestanasModelar && e.pestanasModelar.length > 0 ? e.pestanasModelar : (['forma', 'puntos', 'huecos'] as PestanaModelar[]);
-  const titulo = htmlCabezaHoja({ herramienta: 'modelar', detalle: e.nombre, pestanas, activa: pestana });
+  const pestanas: (PestanaModelar | PestanaModelarF11)[] = e.pestanasModelar && e.pestanasModelar.length > 0 ? e.pestanasModelar : ['forma', 'puntos', 'huecos'];
+  // F11 (BL-T11-HOJAS, `Herramientas.md` v3): con las pestañas de BL-P9, los puntos de fábrica viven en «Malla» (modo Vértice).
+  const titulo = htmlCabezaHoja({ herramienta: 'modelar', detalle: e.nombre, pestanas, activa: pestanas.includes('malla') ? 'malla' : pestana });
   if (!e.esculpible) return `${titulo}<p class="bl-forma__motivo" data-prueba="esculpir-motivo">${escapar(e.motivo ?? 'Esta pieza no se puede esculpir.')}</p>`;
   const masa: Cifra = { nombre: 'Masa de la pieza', valor: e.masaKg, unidad: 'kg', estimada: true, queLaMueve: 'Sube si un punto sale de la pieza; baja con un hueco o con un punto hacia adentro. Masa = volumen × densidad.', decimales: 1 };
   const vol: Cifra = { nombre: 'Volumen de la pieza', valor: e.volumenM3, unidad: 'm³', estimada: true, queLaMueve: 'Sube al sacar puntos hacia afuera; baja al meterlos o al abrir huecos.', decimales: 3 };

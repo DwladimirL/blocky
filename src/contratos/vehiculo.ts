@@ -1,8 +1,9 @@
 // Contrato del nodo `modelo-vehiculo` (MAPA.md, D-10): el grafo del vehículo y su JSON versionado.
-import type { ConfiguracionMotorCilindros, EscapePieza, IdMaterial, MecanicaMotor, RangosRueda, TipoUnion } from './catalogo';
+import type { ConfiguracionMotorCilindros, EscapePieza, HelicePieza, IdMaterial, MecanicaMotor, RangosRueda, TipoUnion } from './catalogo';
 import { esUnionAcople, IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { LogicaVehiculo } from './logica';
+import type { MallaPieza } from './malla';
 
 // F5 (D-38): el nombre de una pieza y el validador de la lógica viven en sus archivos y se reexportan aquí, que es donde se busca todo lo del grafo.
 export { nombrePieza, nombresDePiezas, nombrePiezaBienFormado, normalizarNombre, uidDePiezaPorNombre, LARGO_MAX_NOMBRE_PIEZA } from './nombres';
@@ -127,6 +128,124 @@ export interface PiezaColocada {
    * (`problemasGemelas`). Una gemela rota se descarta al leer el plano y el modo espejo sigue sin ella.
    */
   gemela?: Uid;
+  /**
+   * F11 (D-95, campo añadido, opcional): la forma de la pieza como malla en milímetros enteros (`src/contratos/malla.ts`). Con ella, la forma, el volumen, la masa
+   * (con la densidad de `material` o de `parametros`) y el choque salen de la malla, no del catálogo ni de `esculpido`. Una pieza pasa a malla solo al aplicarle
+   * una operación de F11, con aviso. Ausente = la forma de siempre; mal armada, se descarta al leer el plano (`mallasDescartadas`) y la pieza se abre sin ella.
+   */
+  malla?: MallaPieza;
+  /**
+   * F12 (D-106, campo añadido, opcional): solo piezas con `DefinicionPieza.cinta`: la velocidad elegida de la cinta (`ConfiguracionCinta`). Ausente: la `porDefectoMs`
+   * de su definición. Mal armada, se descarta al leer el plano (`descartarCintasMalArmadas`, `cintasDescartadas`) y la pieza se abre con la de su definición.
+   * Sin la bandera `?f12` (D-108), un plano con cinta carga igual y la cinta queda quieta.
+   */
+  cinta?: ConfiguracionCinta;
+  /**
+   * F13 (D-121, campo añadido, opcional): la abolladura que dejó un golpe en una prueba y que sigue en el taller hasta «Reparar» (`DanoPieza`). Solo cambia el dibujo:
+   * la forma, la masa y el choque son los de siempre. La escribe `ModeloVehiculo` como una operación que se deshace. Mal armada, se descarta al leer el plano
+   * (`descartarDanoMalArmado`, `danosDescartados`) y la pieza se abre intacta.
+   */
+  dano?: DanoPieza;
+  /**
+   * F13 (D-122, aditivo, BL-T13-CIERRE-A; `VERSION_GRAFO` sigue en 1): el diámetro y el paso de esta hélice colocada, para la hoja Ajustar · Hélice (BL-P11).
+   * Ausente: los de su definición (`DefinicionPieza.helice`). Solo en piezas con `helice`.
+   * BL-T13-ARREGLOS (resto de BL-VR-16, aditivo, `VERSION_GRAFO` sigue en 1): `sentido`, hacia dónde gira mirada desde atrás; ausente = `derecha`.
+   */
+  helice?: HelicePieza & { sentido?: SentidoHelice };
+}
+
+/**
+ * BL-T13-ARREGLOS: el sentido de giro de una hélice, mirada desde atrás (desde la popa hacia la proa): `derecha` = horario (la de siempre), `izquierda` =
+ * antihorario. Cambia hacia dónde gira en el dibujo; el empuje es el mismo (el paso de la hélice se fabrica para su sentido).
+ */
+export type SentidoHelice = 'derecha' | 'izquierda';
+
+/** Los sentidos que se pueden elegir. */
+export const SENTIDOS_HELICE: readonly SentidoHelice[] = ['derecha', 'izquierda'];
+
+/** Un sentido leído de un plano: el que trae si es válido; si no, `derecha` (la de siempre). Pura. */
+export function sentidoHeliceValido(x: unknown): SentidoHelice {
+  return x === 'izquierda' ? 'izquierda' : 'derecha';
+}
+
+/** F13 (D-121): cuánto está abollada una pieza (más de 0, hasta 1) y dónde, en m en el marco local de la pieza. La misma forma que `AbolladuraPieza` de `dano.ts`, sin el uid. */
+export interface DanoPieza {
+  abolladura: number;
+  punto: Vec3;
+}
+
+/** ¿Está bien armado el `dano` de una pieza? Abolladura de más de 0 a 1 y punto numérico. Pura. */
+export function danoPiezaBienFormado(x: unknown): x is DanoPieza {
+  if (!x || typeof x !== 'object') return false;
+  const d = x as Partial<DanoPieza>;
+  return typeof d.abolladura === 'number' && Number.isFinite(d.abolladura) && d.abolladura > 0 && d.abolladura <= 1 && esVec3(d.punto);
+}
+
+/**
+ * Quita el daño mal armado de un vehículo ya leído (F13, D-121): el `dano` de una pieza que no pasa `danoPiezaBienFormado` y el `rota` de una unión que no es `true`.
+ * Lista en `danosDescartados` los uids de esas piezas y uniones; el resto del resultado no cambia. Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
+ */
+export function descartarDanoMalArmado(r: ResultadoLectura): ResultadoLectura {
+  if (!r.ok) return r;
+  const danosDescartados: Uid[] = [];
+  const piezas = r.grafo.piezas.map((p) => {
+    if (p.dano === undefined || danoPiezaBienFormado(p.dano)) return p;
+    danosDescartados.push(p.uid);
+    const { dano: _quitado, ...resto } = p;
+    return resto;
+  });
+  const uniones = r.grafo.uniones.map((u) => {
+    if (u.rota === undefined || (u.rota as unknown) === true) return u;
+    danosDescartados.push(u.uid);
+    const { rota: _quitada, ...resto } = u;
+    return resto;
+  });
+  if (!danosDescartados.length) return r;
+  return { ...r, grafo: { ...r.grafo, piezas, uniones }, danosDescartados };
+}
+
+/** F13 (D-121): las uniones del grafo que siguen unidas (sin `rota`). La física de la prueba siguiente usa solo estas; las rotas se dibujan en rojo en el taller. Pura. */
+export function unionesSinRomper<U extends Pick<Union, 'rota'>>(uniones: readonly U[]): U[] {
+  return uniones.filter((u) => u.rota !== true);
+}
+
+/** F12 (D-106): la velocidad de la superficie de una cinta colocada, en m/s, a lo largo del +Z local de la pieza; negativa corre al revés. */
+export interface ConfiguracionCinta {
+  velocidadMs: number;
+}
+
+/**
+ * ¿Está bien armada la `cinta` de una pieza? Un objeto con `velocidadMs` numérica y, si se da el rango de su definición (`CintaPieza.velocidadMs`), dentro de él.
+ * Pura.
+ */
+export function cintaBienFormada(x: unknown, rango?: [number, number]): x is ConfiguracionCinta {
+  if (!x || typeof x !== 'object') return false;
+  const v = (x as { velocidadMs?: unknown }).velocidadMs;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return false;
+  return !rango || (v >= rango[0] && v <= rango[1]);
+}
+
+/**
+ * Quita la `cinta` mal armada de las piezas de un vehículo ya leído (F12, D-106) y lista sus uids en `cintasDescartadas`; el resto del resultado no cambia, y lo de
+ * F11 (`malla`, `mallasDescartadas`) tampoco. `rangoDe(tipo)` da el rango de velocidad de la definición (o undefined: solo se comprueba que sea un número).
+ * Una pieza cuya definición no es una cinta pierde su `cinta` igual (no la usaría nadie). Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
+ */
+export function descartarCintasMalArmadas(
+  r: ResultadoLectura,
+  esCinta: (tipo: string) => boolean,
+  rangoDe?: (tipo: string) => [number, number] | undefined,
+): ResultadoLectura {
+  if (!r.ok) return r;
+  const cintasDescartadas: Uid[] = [];
+  const piezas = r.grafo.piezas.map((p) => {
+    if (p.cinta === undefined) return p;
+    if (esCinta(p.tipo) && cintaBienFormada(p.cinta, rangoDe?.(p.tipo))) return p;
+    cintasDescartadas.push(p.uid);
+    const { cinta: _quitada, ...resto } = p;
+    return resto;
+  });
+  if (!cintasDescartadas.length) return r;
+  return { ...r, grafo: { ...r.grafo, piezas }, cintasDescartadas };
 }
 
 /** F10 (D-90): el id de punto de un extremo de unión que no es un punto del catálogo sino un punto libre de la superficie, en `Union.ancla`. */
@@ -158,6 +277,11 @@ export interface Union {
   eje?: Vec3;
   /** Solo `corredera`: [mínimo, máximo] de lo que se desliza la pieza `b` respecto de la `a`, en m, desde como se armó (0). mínimo ≤ 0 ≤ máximo. */
   recorrido?: [number, number];
+  /**
+   * F13 (D-121, campo añadido, opcional): la unión se cortó por un golpe en una prueba (D-111). Sigue en el grafo, en rojo en el taller, y no une en la prueba siguiente
+   * (`unionesSinRomper`) hasta «Reparar», que la quita. Solo vale `true`; ausente, une como siempre.
+   */
+  rota?: true;
 }
 
 /** Tope del recorrido de una corredera que acepta un archivo, en m. */
@@ -297,6 +421,12 @@ export type ResultadoLectura =
        * Si la lógica venía mal armada y se descartó entera, la lista lleva además `UID_LOGICA_DESCARTADA` (no es el uid de ninguna pieza).
        */
       camposDescartados?: Uid[];
+      /** F11 (D-95): piezas cuya `malla` venía mal armada (`mallaBienFormada`): se abren sin malla, con su forma de catálogo o esculpida. */
+      mallasDescartadas?: Uid[];
+      /** F12 (D-106): piezas cuya `cinta` venía mal armada (`cintaBienFormada`) o que no son una cinta: se abren con la velocidad de su definición. */
+      cintasDescartadas?: Uid[];
+      /** F13 (D-121): piezas con `dano` mal armado y uniones con `rota` que no es `true` (`descartarDanoMalArmado`): se abren intactas. */
+      danosDescartados?: Uid[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**

@@ -6,6 +6,7 @@
 import './camara-taller.css';
 import type { BotonEntrada } from '../contratos/entrada';
 import { EVENTO_VISTA_TALLER, VISTAS, type DetalleVistaTaller, type IdVista } from '../render/vistas-taller';
+import { engancharAyuda, textoAyuda } from './barra-contextual';
 import { claseTamano, esTelefonoClase } from './clase-tamano';
 import { EVENTO_ZONA_LIBRE, type Reserva } from './zona-libre';
 
@@ -36,6 +37,36 @@ export function lugarColumna(r: Reserva, margen = 8): { izquierda: number; arrib
   return { izquierda: Math.round(r.izquierda + margen), arriba: Math.round(r.arriba + margen) };
 }
 
+/** La tecla de cada vista, para la ayuda de «Vistas» (de `VISTAS`: 1 a 6, y 0 la libre). */
+const TECLAS_VISTAS = `${VISTAS.map((v) => v.tecla).sort()[0]}–${VISTAS.map((v) => v.tecla).sort().at(-1)}, 0 libre`;
+
+/**
+ * La columna de la cámara y su hoja de vistas (puro, para las pruebas). BL-MJ-10: cada botón lleva `aria-label` o nombre a la vista y una ayuda
+ * (`data-ayuda` o `title`) con su tecla; en «A» se ve el nombre «Vistas» bajo el rótulo, como «Encuadrar».
+ */
+export function htmlCamaraTaller(): string {
+  const vistas = VISTAS.map((v) => {
+    const [f, c] = LUGAR[v.id];
+    return `<button type="button" class="bl-boton bl-camara-taller__vista" style="grid-row:${f};grid-column:${c}" data-boton="${BOTON_DE_VISTA[v.id]}" data-vista="${v.id}" data-prueba="vista-${v.id}" aria-pressed="false" data-ayuda="${textoAyuda(`Vista ${v.nombre.toLowerCase()}`, v.tecla)}" title="Vista ${v.nombre.toLowerCase()}, exacta y sin perspectiva (tecla ${v.tecla})">${v.nombre} <kbd>${v.tecla}</kbd></button>`;
+  }).join('');
+  return `
+      <div class="bl-camara-taller__columna">
+        <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__encuadrar" data-encuadrar data-prueba="encuadrar" data-ayuda="${textoAyuda('Encuadrar', 'F, Inicio')}" title="Encuadrar: centra la cámara en lo elegido, o en todo el vehículo si no hay nada elegido (F, Inicio)" aria-label="Encuadrar"><span aria-hidden="true">⌖</span><span class="bl-camara-taller__nombre">Encuadrar</span></button>
+        <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__vistas" data-abrir="vistas" data-prueba="vistas" aria-expanded="false" data-ayuda="${textoAyuda('Vistas exactas', TECLAS_VISTAS)}" title="Vistas exactas y frente del vehículo (${TECLAS_VISTAS})" aria-label="Vistas: 3D"><span class="bl-camara-taller__rotulo">3D</span><span class="bl-camara-taller__nombre bl-camara-taller__nombre--amplio" aria-hidden="true">Vistas</span></button>
+      </div>
+      <section class="bl-camara-taller__hoja" data-prueba="hoja-vistas" hidden aria-label="Vistas y frente">
+        <h3 class="bl-camara-taller__titulo">Vistas exactas</h3>
+        <div class="bl-camara-taller__cubo">${vistas}</div>
+        <button type="button" class="bl-boton bl-camara-taller__ancho" data-boton="vistaLibre" data-prueba="vista-libre" data-vista="libre" aria-pressed="true" data-ayuda="${textoAyuda('Vista 3D libre', '0')}" title="Volver a la vista libre en perspectiva (tecla 0)">3D libre <kbd>0</kbd></button>
+        <h3 class="bl-camara-taller__titulo">Frente del vehículo</h3>
+        <p class="bl-camara-taller__nota">El frente es hacia donde apunta la flecha del suelo. Si armaste mirando a otro lado, gira el vehículo:</p>
+        <div class="bl-camara-taller__fila">
+          <button type="button" class="bl-boton" data-boton="frenteIzquierda" data-prueba="frente-izquierda" data-ayuda="Izquierda al frente: gira 90° (Ctrl+Z deshace)" title="Gira el vehículo 90°: su lado izquierdo pasa a ser el frente (se deshace con Ctrl+Z)"><span aria-hidden="true">⟲</span> Izquierda al frente</button>
+          <button type="button" class="bl-boton" data-boton="frenteDerecha" data-prueba="frente-derecha" data-ayuda="Derecha al frente: gira 90° (Ctrl+Z deshace)" title="Gira el vehículo 90°: su lado derecho pasa a ser el frente (se deshace con Ctrl+Z)">Derecha al frente <span aria-hidden="true">⟳</span></button>
+        </div>
+      </section>`;
+}
+
 export class CamaraTallerUI {
   private readonly raiz: HTMLElement;
   private readonly hoja: HTMLElement;
@@ -53,26 +84,8 @@ export class CamaraTallerUI {
     this.raiz.dataset.prueba = 'camara-taller';
     this.raiz.setAttribute('role', 'toolbar');
     this.raiz.setAttribute('aria-label', 'Cámara del taller');
-    const vistas = VISTAS.map((v) => {
-      const [f, c] = LUGAR[v.id];
-      return `<button type="button" class="bl-boton bl-camara-taller__vista" style="grid-row:${f};grid-column:${c}" data-boton="${BOTON_DE_VISTA[v.id]}" data-vista="${v.id}" data-prueba="vista-${v.id}" aria-pressed="false" title="Vista ${v.nombre.toLowerCase()}, exacta y sin perspectiva (tecla ${v.tecla})">${v.nombre} <kbd>${v.tecla}</kbd></button>`;
-    }).join('');
-    this.raiz.innerHTML = `
-      <div class="bl-camara-taller__columna">
-        <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__encuadrar" data-encuadrar data-prueba="encuadrar" title="Encuadrar: centra la cámara en lo elegido, o en todo el vehículo si no hay nada elegido (F, Inicio)" aria-label="Encuadrar"><span aria-hidden="true">⌖</span><span class="bl-camara-taller__nombre">Encuadrar</span></button>
-        <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__vistas" data-abrir="vistas" data-prueba="vistas" aria-expanded="false" title="Vistas exactas, frente del vehículo y copiar o pegar" aria-label="Vistas: 3D"><span class="bl-camara-taller__rotulo">3D</span></button>
-      </div>
-      <section class="bl-camara-taller__hoja" data-prueba="hoja-vistas" hidden aria-label="Vistas y frente">
-        <h3 class="bl-camara-taller__titulo">Vistas exactas</h3>
-        <div class="bl-camara-taller__cubo">${vistas}</div>
-        <button type="button" class="bl-boton bl-camara-taller__ancho" data-boton="vistaLibre" data-prueba="vista-libre" data-vista="libre" aria-pressed="true" title="Volver a la vista libre en perspectiva (tecla 0)">3D libre <kbd>0</kbd></button>
-        <h3 class="bl-camara-taller__titulo">Frente del vehículo</h3>
-        <p class="bl-camara-taller__nota">El frente es hacia donde apunta la flecha del suelo. Si armaste mirando a otro lado, gira el vehículo:</p>
-        <div class="bl-camara-taller__fila">
-          <button type="button" class="bl-boton" data-boton="frenteIzquierda" data-prueba="frente-izquierda" title="Gira el vehículo 90°: su lado izquierdo pasa a ser el frente (se deshace con Ctrl+Z)">⟲ Izquierda al frente</button>
-          <button type="button" class="bl-boton" data-boton="frenteDerecha" data-prueba="frente-derecha" title="Gira el vehículo 90°: su lado derecho pasa a ser el frente (se deshace con Ctrl+Z)">Derecha al frente ⟳</button>
-        </div>
-      </section>`;
+    this.raiz.innerHTML = htmlCamaraTaller();
+    engancharAyuda(this.raiz);
     contenedor.appendChild(this.raiz);
     this.hoja = this.raiz.querySelector<HTMLElement>('.bl-camara-taller__hoja')!;
     this.botonVistas = this.raiz.querySelector<HTMLButtonElement>('[data-abrir="vistas"]')!;
@@ -89,9 +102,23 @@ export class CamaraTallerUI {
       }
       const accion = b.dataset.boton as BotonEntrada | undefined;
       if (accion) this.pulsar(accion);
-      // Elegir una vista o copiar cierra la hoja en el teléfono (tapa escena); en pantallas grandes queda abierta para cambiar de vista seguido.
-      if (accion && esTelefonoClase(claseTamano()) && accion !== 'frenteIzquierda' && accion !== 'frenteDerecha') this.abrirHoja(false);
+      // BL-T11-ARREGLOS (BL-F11-VIVO 7): elegir una vista cierra la hoja en todos los tamaños (en laptop e iPad también tapaba la escena); girar el frente
+      // la deja abierta para girar otra vez.
+      if (accion && accion !== 'frenteIzquierda' && accion !== 'frenteDerecha') this.abrirHoja(false);
     });
+    // Esc y un toque fuera de la hoja la cierran (como el menú de Capas). El Esc que la cierra queda usado: `subirNivel` no suelta además lo elegido.
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.hoja.hidden) (e.preventDefault(), this.abrirHoja(false));
+    });
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.hoja.hidden) return;
+        const t = e.target as Node;
+        if (!this.hoja.contains(t) && !this.botonVistas.contains(t)) this.abrirHoja(false);
+      },
+      true,
+    );
     // Que tocar los botones no gire la cámara ni elija piezas debajo.
     this.raiz.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.colocar(reservaInicial);
@@ -121,7 +148,9 @@ export class CamaraTallerUI {
   /** F9: si hay algo elegido, Encuadrar enfoca lo elegido; si no, ve todo. Lo llama el cierre al cambiar la selección. */
   fijarHaySeleccion(si: boolean): void {
     this.haySeleccion = si;
-    this.raiz.querySelector('[data-encuadrar]')?.setAttribute('title', si ? 'Encuadrar lo elegido (F)' : 'Encuadrar todo el vehículo (Inicio)');
+    const b = this.raiz.querySelector('[data-encuadrar]');
+    b?.setAttribute('title', si ? 'Encuadrar lo elegido (F)' : 'Encuadrar todo el vehículo (Inicio)');
+    b?.setAttribute('data-ayuda', si ? textoAyuda('Encuadrar lo elegido', 'F') : textoAyuda('Encuadrar todo el vehículo', 'Inicio'));
   }
 
   /** Solo en el taller: al probar el vehículo se esconde. */

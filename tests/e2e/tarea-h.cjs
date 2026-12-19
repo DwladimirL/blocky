@@ -11,10 +11,11 @@ const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'tarea-h');
 const PUERTO = 4249;
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+// Metas: 11 con teclado; 15 con el dedo (la acordada al cerrar F10; antes decía 14).
 const TAMANOS_TODOS = [
   { id: 'laptop-1280x800', w: 1280, h: 800, tactil: false, meta: 11 },
-  { id: 'ipad-1024x1366', w: 1024, h: 1366, tactil: true, meta: 14 },
-  { id: 'ipad-1366x1024', w: 1366, h: 1024, tactil: true, meta: 14 },
+  { id: 'ipad-1024x1366', w: 1024, h: 1366, tactil: true, meta: 15 },
+  { id: 'ipad-1366x1024', w: 1366, h: 1024, tactil: true, meta: 15 },
 ];
 const TAMANOS = process.env.SOLO ? TAMANOS_TODOS.filter((t) => t.id.startsWith(process.env.SOLO)) : TAMANOS_TODOS;
 const fallas = [];

@@ -142,7 +142,66 @@ async function appReal(navegador, t) {
     const modo = await page.evaluate(() => document.querySelector('#bl-app')?.dataset.modo);
     afirmar(modo === 'taller', `«◀ Taller» vuelve al taller (${modo})`);
   }
+  await masArriba(page, t);
   await ctx.close();
+}
+
+/** BL-VR-11: Vía (o Mundo), Atajos (?), Vista (Aa) y el sonido viven en «Más»; Intro sobre «Probar ▶» abre la prueba y no coloca nada. */
+async function masArriba(page, t) {
+  const tocar = (sel) => (t.tactil ? page.tap(sel) : page.click(sel));
+  await tocar('[data-prueba="primeros-mas"]');
+  await esperar(200);
+  const entradas = await page.evaluate(() => [...document.querySelectorAll('[data-prueba="menu-mas"] > button')].filter((b) => !b.hidden).map((b) => ({ p: b.dataset.prueba, nombre: b.getAttribute('aria-label') || b.textContent.trim(), rol: b.getAttribute('role') })));
+  console.log(`    «Más»: ${entradas.map((e) => `${e.p} (${e.nombre})`).join(' · ')}`);
+  for (const p of ['abrir-guia', 'abrir-ejemplos', 'boton-via', 'ayuda', 'vista', 'mas-sonido']) afirmar(entradas.some((e) => e.p === p && e.nombre && e.rol === 'menuitem'), `«Más» trae ${p} con nombre y role=menuitem`);
+  // Atajos (?): abre la hoja de atajos y el menú se cierra.
+  await tocar('[data-prueba="menu-mas"] [data-prueba="ayuda"]');
+  await esperar(300);
+  const hoja = await page.evaluate(() => ({ menu: document.querySelector('[data-prueba="menu-mas"]').hidden, hoja: !!document.querySelector('.bl-ayuda-teclas:not([hidden]), [data-prueba="ayuda-teclas"]:not([hidden])') }));
+  afirmar(hoja.menu && hoja.hoja, `«Atajos (?)» abre la hoja de atajos y cierra «Más» (${JSON.stringify(hoja)})`);
+  await page.keyboard.press('Escape');
+  await esperar(200);
+  // Vista (Aa): abre la hoja «Vista» desde «Más».
+  await tocar('[data-prueba="primeros-mas"]');
+  await esperar(150);
+  await tocar('[data-prueba="menu-mas"] [data-prueba="vista"]');
+  await esperar(300);
+  const vista = await page.evaluate(() => { const h = document.querySelector('.bl-hoja-vista, [data-prueba="hoja-vista"]'); return !!h && !h.hidden && getComputedStyle(h).display !== 'none'; });
+  afirmar(vista, `«Vista (Aa)» abre la hoja «Vista» (${vista})`);
+  await page.keyboard.press('Escape');
+  await esperar(200);
+  // Sonido y volumen: oculto en el taller hasta pedirlo.
+  const sonidoAntes = await page.evaluate(() => { const s = document.querySelector('.bl-sonido'); return !!s && getComputedStyle(s).display !== 'none'; });
+  await tocar('[data-prueba="primeros-mas"]');
+  await esperar(150);
+  await tocar('[data-prueba="mas-sonido"]');
+  await esperar(150);
+  const sonidoDespues = await page.evaluate(() => { const s = document.querySelector('.bl-sonido'); return !!s && getComputedStyle(s).display !== 'none'; });
+  afirmar(!sonidoAntes && sonidoDespues, `«Sonido y volumen» muestra el control del sonido (antes ${sonidoAntes}, después ${sonidoDespues})`);
+  await page.evaluate(() => document.body.classList.remove('bl-sonido-a-la-vista'));
+  // Vía (o Mundo): entra al modo Vía desde «Más», y V sale.
+  await tocar('[data-prueba="primeros-mas"]');
+  await esperar(150);
+  await tocar('[data-prueba="menu-mas"] [data-prueba="boton-via"]');
+  await esperar(800);
+  const enVia = await page.evaluate(() => window.__blocky.estado().modo);
+  afirmar(enVia === 'via' || enVia === 'mundo', `«Vía» en «Más» abre el modo Vía (${enVia})`);
+  await page.evaluate(() => document.querySelector('[data-prueba="via-volver"]')?.click());
+  await esperar(800);
+  if (!t.tactil) {
+    // Intro con el foco en «Probar ▶»: abre la prueba y no coloca una pieza.
+    const piezas = () => page.evaluate(() => window.__blocky.estado().grafo.piezas.length);
+    const antes = await piezas();
+    await page.focus('[data-prueba="probar"]');
+    await page.keyboard.press('Enter');
+    await esperar(1500);
+    const modo = await page.evaluate(() => window.__blocky.estado().modo);
+    afirmar(modo === 'manejo', `Intro sobre «Probar ▶» abre la prueba (${modo})`);
+    await page.evaluate(() => document.querySelector('[data-accion="subirNivel"]')?.click());
+    await esperar(800);
+    const despues = await piezas();
+    afirmar(antes === despues, `Intro sobre «Probar ▶» no coloca nada (piezas ${antes} → ${despues})`);
+  }
 }
 
 async function arnes(navegador, t) {

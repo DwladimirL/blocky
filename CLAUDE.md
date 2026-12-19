@@ -7,9 +7,10 @@ TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vites
 
 ## Carpetas: una por nodo de nivel 1 del mapa
 `src/catalogo` (catalogo-piezas) · `src/vehiculo` (modelo-vehiculo) · `src/editor` (editor-construccion) · `src/stats` (calculo-stats) · `src/fisica` (simulacion-fisica) · `src/energia` (red-energia) · `src/entrada` (entrada-controles) · `src/manejo` (manejo-vehiculo) · `src/render` (render-escena) · `src/ui` (interfaz-informacion) · `src/mundo` (mundo-pruebas) · `src/planos` (guardado-planos) · `src/desafios` · `src/primeros-pasos` · `src/estilo` (estilo-visual) · `src/rendimiento` (presupuesto-rendimiento) · `src/logica` (logica-programable) · `src/diagnostico` (diagnostico-fallas) · `src/ensambles` (ensambles) · `src/vistas` (vistas-analisis) · `src/rieles` (rieles, D-77) · `tools/mcp` (servidor MCP).
+- `src/pwa/` no es un nodo del mapa (BL-MJ-1): registro del service worker (`registro.ts`, lo carga `index.html`) y placa «Hay una versión nueva» (`aviso-version.ts`). El manifiesto y el precache viven en `vite.config.ts` (`vite-plugin-pwa`).
 - `mecanismos` no tiene carpeta propia (D-59): su código está repartido en las carpetas de los nodos que toca (física, actuadores, acoples, uniones y reconocimiento).
 - `src/contratos/`: los contratos entre nodos, un archivo por contrato, solo tipos y validadores puros. Sus datos de ejemplo están en `src/contratos/ejemplos/` para trabajar un nodo sin los demás. Cambiar un contrato es un cambio de contrato: se pide en la entrega, no se hace en silencio.
-- Archivos comunes: `src/main.ts` (arranque y registro, un punto por nodo), `src/bucle.ts` (paso fijo de física con acumulador y dibujo interpolado), `src/estilo/tokens.css` (tokens de diseño), `index.html`, `package.json`.
+- Archivos comunes: `src/main.ts` (arranque corto: crea el contexto y llama, en orden, al `registrar…` de cada nodo), `src/arranque/` (un archivo de enganche por nodo, con `contexto.ts` como lo compartido), `src/editor/taller.ts` (fachada del taller) y `src/editor/taller/` (el taller repartido por responsabilidad, una capa de clase por archivo), `src/bucle.ts` (paso fijo de física con acumulador y dibujo interpolado), `src/estilo/tokens.css` (tokens de diseño), `index.html`, `package.json`.
 - Un nodo lee de otro solo lo que exporta; nadie modifica el grafo del vehículo fuera de `ModeloVehiculo` (`src/vehiculo/modelo.ts`).
 
 ## Nombres
@@ -22,7 +23,7 @@ TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vites
 ## Reglas que no se rompen
 - **Toda cifra en pantalla lleva unidad y dice qué la sube o la baja** (tipo `Cifra` de `src/contratos/stats.ts`). Lo que no se puede calcular sale «—» con su motivo, nunca 0.
 - **Todo control funciona con teclado y con toque.** La entrada pasa por `src/entrada/` como acciones abstractas; ningún sistema lee teclas directamente. Si un dedo sale del área o la pestaña pierde el foco, los ejes vuelven a 0.
-- Probar el vehículo no modifica el grafo (D-11): la física trabaja sobre una copia.
+- Probar el vehículo no modifica el grafo (D-11): la física trabaja sobre una copia. Excepción de D-121 (con F13 encendida, salvo `?f13=0`): al volver al taller, el daño de la prueba (`DanoDePrueba`) entra al grafo por `ModeloVehiculo.aplicarDanoDePrueba` como el paso «Daño de la prueba», que se deshace; «Reparar» (`ModeloVehiculo.reparar`) lo quita, también como un paso. La prueba nunca escribe el grafo: el taller lo aplica (`src/vehiculo/dano.ts`).
 - Los colores y medidas de la interfaz salen de `src/estilo/tokens.css`; no se escriben a mano en otro lado.
 - **Cada sesión escribe solo en su territorio; lo demás se pide en la entrega.**
 
@@ -31,4 +32,6 @@ TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vites
 - `npm run build`: `tsc --noEmit` y `vite build`. Debe quedar sin errores.
 - `npm run capturas`: la rebanada de punta a punta en Chromium (Playwright ya instalado en la máquina), en 1280 × 800 y en 390 × 844 con toque; capturas en `tests/capturas/`. No corre en el CI.
 - CI (`.github/workflows/ci.yml`): instalar, `tsc --noEmit`, `vitest run`, `vite build` en cada PR y en `develop`.
+- `npm run humo` (tras `npx vite build`): prueba de humo en Chromium sobre `dist/` (arranca, coloca un bloque, prueba `?ejemplo=chasis-esculpido` 5 s y vuelve al taller, sin errores de consola). El CI la corre en su trabajo `humo`, aparte de `verificar`.
+- `npm run sin-conexion`: construye y comprueba en Chromium que, tras la primera visita, el taller abre sin red y que sale la placa de versión nueva (`tests/unit/pwa/sin-conexion.cjs`). El CI la corre en el trabajo `humo`.
 - `npm run dev -- --host` abre el servidor a la red de casa para probar en tablet y teléfono.

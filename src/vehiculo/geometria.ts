@@ -1,5 +1,6 @@
 // Geometría del grafo (nodo `modelo-vehiculo`): poses, puntos de unión en el marco del vehículo,
 // cajas envolventes, volumen y masa. Puro: sin WebGL, se prueba en Node.
+import { masaHeliceKg } from '../catalogo/helice';
 import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { ConfiguracionMotorCilindros, DefinicionPieza, FormaCollider, TipoUnion } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
@@ -10,6 +11,8 @@ import { calcularMotorCilindros } from '../catalogo/motor/calculo';
 import { masaRuedaPorMedidaKg } from '../fisica/constantes';
 import { construirEsculpido } from '../catalogo/parametricas/esculpido';
 import { esParametrica, masaForma, medidasForma, parametrosEfectivos, puntosUnionForma, volumenForma } from '../catalogo/parametricas/forma';
+import { densidadDeMallaKgM3 } from '../catalogo/malla/nucleo/cifras';
+import { cajaDeMalla, MM_POR_M, volumenMallaM3 } from '../contratos/malla';
 
 export const GRAVEDAD_REF = 9.81;
 
@@ -46,6 +49,24 @@ export function esculpidaDe(def: DefinicionPieza, p: PiezaColocada): PiezaEsculp
   return r.valido ? r : null;
 }
 
+/**
+ * F11 (D-95, criterio 18): la caja de la malla de una pieza en su marco local, en m, con su centro (una malla extruida hacia un lado no queda centrada en el
+ * origen de la pieza) y sus medidas. Una pieza `espejada` (D-92) refleja su X local, como el dibujo. null si la pieza no tiene malla o no tiene vértices. Pura.
+ */
+export function envolventeDeMalla(p: Pick<PiezaColocada, 'malla' | 'espejada'>): { centro: Vec3; medidas: Vec3 } | null {
+  const c = p.malla ? cajaDeMalla(p.malla) : null;
+  if (!c) return null;
+  const sx = p.espejada ? -1 : 1;
+  const centro: Vec3 = [(sx * (c.min[0] + c.max[0])) / 2 / MM_POR_M, (c.min[1] + c.max[1]) / 2 / MM_POR_M, (c.min[2] + c.max[2]) / 2 / MM_POR_M];
+  const medidas: Vec3 = [(c.max[0] - c.min[0]) / MM_POR_M, (c.max[1] - c.min[1]) / MM_POR_M, (c.max[2] - c.min[2]) / MM_POR_M];
+  return { centro, medidas };
+}
+
+/** El centro de la envolvente de una pieza en su marco local, en m: el de su malla, o el origen (las demás envolventes van centradas). */
+export function centroEnvolventeLocal(p: PiezaColocada): Vec3 {
+  return envolventeDeMalla(p)?.centro ?? [0, 0, 0];
+}
+
 export function escalaDe(p: PiezaColocada): Vec3 {
   return p.parametros?.escala ?? [1, 1, 1];
 }
@@ -57,6 +78,9 @@ export function matrizPieza(p: PiezaColocada): Matrix4 {
 /** El collider con la escala de los parámetros aplicada (la envolvente: con ahusado, la caja completa). */
 export function colliderEscalado(def: DefinicionPieza, p: PiezaColocada): FormaCollider {
   const c = def.collider;
+  // F11: pieza con malla: la caja que envuelve su malla (los convexos exactos están en `convexosDeMalla`; el centro, en `centroEnvolventeLocal`).
+  const deMalla = envolventeDeMalla(p);
+  if (deMalla) return { tipo: 'caja', medidas: deMalla.medidas };
   // Pieza esculpida: la caja que la envuelve (la física y la colocación usan esta; los convexos exactos están en `convexosDePieza`).
   const esculpida = esculpidaDe(def, p);
   if (esculpida) return { tipo: 'caja', medidas: esculpida.envolvente };
@@ -66,6 +90,8 @@ export function colliderEscalado(def: DefinicionPieza, p: PiezaColocada): FormaC
     if (c.tipo === 'caja') return { tipo: 'caja', medidas: m };
     if (c.tipo === 'esfera') return { tipo: 'esfera', radio: m[0] / 2 };
   }
+  // BL-T13-ARREGLOS (resto de BL-VR-16): una Hélice con su diámetro elegido (`PiezaColocada.helice`) tiene el disco de ese diámetro (dibujo y collider).
+  if (c.tipo === 'cilindro' && def.helice && p.helice && p.helice.diametroM > 0) return { ...c, radio: p.helice.diametroM / 2 };
   const [sx, sy, sz] = escalaDe(p);
   if (c.tipo === 'caja') return { tipo: 'caja', medidas: [c.medidas[0] * sx, c.medidas[1] * sy, c.medidas[2] * sz] };
   if (c.tipo === 'esfera') return { tipo: 'esfera', radio: c.radio * Math.max(sx, sy, sz) };
@@ -83,6 +109,8 @@ export function medidasLocales(c: FormaCollider): Vec3 {
 }
 
 export function volumenM3(def: DefinicionPieza, p: PiezaColocada): number {
+  // F11 (criterio 18): una pieza con malla tiene el volumen de su malla (huecos, extrusiones y deformaciones incluidos).
+  if (p.malla && p.malla.vertices.length > 0) return Math.abs(volumenMallaM3(p.malla));
   const esculpida = esculpidaDe(def, p);
   if (esculpida) return esculpida.volumenM3;
   if (esParametrica(def)) return volumenForma(def, parametrosEfectivos(def, p.parametros));
@@ -144,8 +172,15 @@ export function masaKg(def: DefinicionPieza, p: PiezaColocada): number {
 
 function masaSinMedidaKg(def: DefinicionPieza, p: PiezaColocada): number {
   if (def.categoria === 'motor-cilindros') return masaDeMotorKg(def, p);
+  // BL-T13-ARREGLOS (resto de BL-VR-16): la Hélice pesa según su diámetro elegido (`masaHeliceKg`, palas semejantes).
+  if (def.helice && p.helice && p.helice.diametroM > 0) return masaHeliceKg(p.helice.diametroM);
   if (def.masa.modo === 'fija') return def.masa.kg;
   if (p.material && admiteMaterial(def, p.material)) return masaDeVolumen(volumenM3(def, p), p.material);
+  // F11 (criterio 18): una pieza con malla pesa su volumen por la densidad de sus parámetros (la misma regla que `cifrasDeMallaPieza`).
+  if (p.malla && p.malla.vertices.length > 0) {
+    const densidad = densidadDeMallaKgM3(def, p);
+    if (densidad !== null) return volumenM3(def, p) * densidad;
+  }
   const esculpida = esculpidaDe(def, p);
   if (esculpida) return esculpida.volumenM3 * parametrosEfectivos(def, p.parametros).densidadKgM3;
   if (esParametrica(def)) return masaForma(def, parametrosEfectivos(def, p.parametros));
@@ -233,7 +268,8 @@ export function puntosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): PuntoE
 /** Caja envolvente alineada a los ejes del vehículo. */
 export function cajaPieza(def: DefinicionPieza, p: PiezaColocada): Box3 {
   const m = medidasLocales(colliderEscalado(def, p));
-  const local = new Box3(new Vector3(-m[0] / 2, -m[1] / 2, -m[2] / 2), new Vector3(m[0] / 2, m[1] / 2, m[2] / 2));
+  const [cx, cy, cz] = centroEnvolventeLocal(p);
+  const local = new Box3(new Vector3(cx - m[0] / 2, cy - m[1] / 2, cz - m[2] / 2), new Vector3(cx + m[0] / 2, cy + m[1] / 2, cz + m[2] / 2));
   return local.applyMatrix4(matrizPieza(p));
 }
 
@@ -271,7 +307,7 @@ export function cajaOrientada(def: DefinicionPieza, p: PiezaColocada): CajaOrien
   const m = medidasLocales(colliderEscalado(def, p));
   const q = cuaternionDe(p.rotacion);
   return {
-    centro: new Vector3(...p.posicion),
+    centro: new Vector3(...centroEnvolventeLocal(p)).applyQuaternion(q).add(new Vector3(...p.posicion)),
     ejes: [new Vector3(1, 0, 0).applyQuaternion(q), new Vector3(0, 1, 0).applyQuaternion(q), new Vector3(0, 0, 1).applyQuaternion(q)],
     mitad: [m[0] / 2, m[1] / 2, m[2] / 2],
   };

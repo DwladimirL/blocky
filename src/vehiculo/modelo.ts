@@ -1,5 +1,5 @@
-// Estado propio del nodo `modelo-vehiculo`: el vehículo en edición y su pila de deshacer.
-// Solo cambia por las operaciones de esta clase.
+// Estado propio del nodo `modelo-vehiculo`: el vehículo en edición y su historial de deshacer (el común de `src/historial/`, BL-MJ-22).
+// Solo cambia por las operaciones de esta clase. Cada paso lleva nombre («Mover 2 piezas», «Borrar pieza»).
 import type { ConfiguracionMotorCilindros, IdMaterial } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { BloqueLogica, LogicaVehiculo } from '../contratos/logica';
@@ -9,6 +9,11 @@ import type { AsignacionControl, Cable, ConfiguracionActuador, ConfiguracionRued
 import { grafoVacio } from '../contratos/vehiculo';
 import type { BuscarDef } from './geometria';
 import { comprobarNombrePieza } from './nombres-pieza';
+import { Historial, type OpcionesPaso } from '../historial/historial';
+import { nombreCambioGrafo } from '../historial/nombres';
+import { registrarHistorial } from '../historial/registro';
+import type { DanoDePrueba } from '../contratos/dano';
+import { aplicarDano, nombrePasoReparar, reparar as repararDano } from './dano';
 
 export function clonarGrafo(g: GrafoVehiculo): GrafoVehiculo {
   return structuredClone(g);
@@ -51,14 +56,16 @@ export type FiltroCambio = (antes: GrafoVehiculo, despues: GrafoVehiculo) => { o
 
 export class ModeloVehiculo {
   private actual: GrafoVehiculo;
-  private pilaDeshacer: GrafoVehiculo[] = [];
-  private pilaRehacer: GrafoVehiculo[] = [];
+  /** El historial común (BL-MJ-22): guarda los grafos de antes, como la pila de siempre, con el nombre de cada paso. Tope 200 pasos. */
+  readonly historial: Historial<GrafoVehiculo>;
   private oyentes: OyenteModelo[] = [];
   private filtro: FiltroCambio | null = null;
   private alRechazo: ((motivo: string) => void) | null = null;
 
   constructor(inicial: GrafoVehiculo = grafoVacio()) {
     this.actual = clonarGrafo(inicial);
+    this.historial = new Historial<GrafoVehiculo>(this.actual, { documento: 'vehiculo', topePasos: 200 });
+    registrarHistorial(this.historial, (k) => this.irA(k));
   }
 
   /** Copia del grafo. Nadie fuera de este nodo lo modifica en sitio. */
@@ -88,7 +95,8 @@ export class ModeloVehiculo {
   /** El último cambio pedido lo rechazó el filtro (el espejo: la gemela chocaría). Se borra con el siguiente cambio. */
   ultimoRechazo: string | null = null;
 
-  private aplicar(cambio: (g: GrafoVehiculo) => void, conFiltro = true): boolean {
+  /** `nombre`: el del paso; sin él (o con una función), se lee de lo que cambió (`nombreCambioGrafo`). */
+  private aplicar(cambio: (g: GrafoVehiculo) => void, conFiltro = true, nombre?: string | ((antes: GrafoVehiculo, despues: GrafoVehiculo) => string), op?: OpcionesPaso): boolean {
     let nuevo = clonarGrafo(this.actual);
     cambio(nuevo);
     this.ultimoRechazo = null;
@@ -101,10 +109,9 @@ export class ModeloVehiculo {
       }
       nuevo = clonarGrafo(r.grafo);
     }
-    this.pilaDeshacer.push(this.actual);
-    if (this.pilaDeshacer.length > 200) this.pilaDeshacer.shift();
-    this.pilaRehacer = [];
+    const n = typeof nombre === 'string' ? nombre : (nombre ?? nombreCambioGrafo)(this.actual, nuevo);
     this.actual = nuevo;
+    this.historial.registrar(nuevo, n, op);
     this.avisar();
     return true;
   }
@@ -118,7 +125,7 @@ export class ModeloVehiculo {
       g.piezas.push(structuredClone(pieza));
       g.uniones.push(...structuredClone(uniones));
       g.controles.push(...structuredClone(controles));
-    });
+    }, true, 'Colocar pieza');
   }
 
   quitar(uid: Uid): void {
@@ -132,7 +139,7 @@ export class ModeloVehiculo {
       for (const p of g.piezas) if (p.gemela === uid) delete p.gemela;
       // La pieza anclada a la mesa del banco ya no está: el banco queda sin ancla (D-44).
       if (g.anclaBanco === uid) delete g.anclaBanco;
-    });
+    }, true, 'Borrar pieza');
   }
 
   rotar(uid: Uid, rotacion: [number, number, number]): void {
@@ -143,14 +150,14 @@ export class ModeloVehiculo {
   }
 
   unir(u: Union): void {
-    this.aplicar((g) => g.uniones.push(structuredClone(u)));
+    this.aplicar((g) => g.uniones.push(structuredClone(u)), true, u.tipo === 'fija' ? 'Unir' : `Unir con ${u.tipo}`);
   }
 
   cablear(desde: Uid, hasta: Uid): Cable | null {
     if (desde === hasta) return null;
     if (this.actual.cables.some((c) => c.desde === desde && c.hasta === hasta)) return null;
     const cable: Cable = { uid: nuevoUid(this.actual, 'c'), desde, hasta };
-    this.aplicar((g) => g.cables.push(cable));
+    this.aplicar((g) => g.cables.push(cable), true, 'Cablear');
     return cable;
   }
 
@@ -162,12 +169,12 @@ export class ModeloVehiculo {
   }
 
   renombrar(nombre: string): void {
-    this.aplicar((g) => (g.nombre = nombre));
+    this.aplicar((g) => (g.nombre = nombre), true, 'Renombrar vehículo');
   }
 
   /** Reemplaza todo (al cargar un plano). Se puede deshacer. */
   reemplazar(g: GrafoVehiculo): void {
-    this.aplicar((actual) => this.copiarEn(actual, g), false);
+    this.aplicar((actual) => this.copiarEn(actual, g), false, 'Abrir plano');
   }
 
   /** Copia `g` sobre `actual`; un campo opcional que `g` no trae (`anclaBanco`) también se quita de `actual`, no queda el de antes. */
@@ -256,7 +263,7 @@ export class ModeloVehiculo {
    * Reemplaza la lógica entera como UN solo paso de deshacer. `null`, o una lógica sin modos ni bloques, la quita (un vehículo sin reglas no guarda el campo).
    * Rechaza (devuelve false, sin paso de deshacer) una lógica mal armada (`logicaBienFormada`) o igual a la que ya hay. Quien llama puede dejarla con problemas de sentido: eso lo dice `validarLogica`, no se impide.
    */
-  fijarLogica(logica: LogicaVehiculo | null): boolean {
+  fijarLogica(logica: LogicaVehiculo | null, nombre = 'Cambiar reglas'): boolean {
     const vacia = logica === null || (logica.modos.length === 0 && logica.bloques.length === 0);
     if (!vacia && !logicaBienFormada(logica)) return false;
     const nueva = vacia ? undefined : structuredClone(logica!);
@@ -264,14 +271,14 @@ export class ModeloVehiculo {
     this.aplicar((g) => {
       if (nueva === undefined) delete g.logica;
       else g.logica = nueva;
-    });
+    }, true, nombre);
     return true;
   }
 
-  private cambiarLogica(cambio: (l: LogicaVehiculo) => boolean | void): boolean {
+  private cambiarLogica(cambio: (l: LogicaVehiculo) => boolean | void, nombre: string): boolean {
     const base: LogicaVehiculo = this.logica ?? { modos: [], bloques: [] };
     if (cambio(base) === false) return false;
-    return this.fijarLogica(base);
+    return this.fijarLogica(base, nombre);
   }
 
   /** Añade un bloque al final de la lista, o justo antes de `antesDe`. Falla (false) si su `id` ya existe. */
@@ -280,7 +287,7 @@ export class ModeloVehiculo {
       if (l.bloques.some((b) => b.id === bloque.id)) return false;
       const i = antesDe === undefined ? -1 : l.bloques.findIndex((b) => b.id === antesDe);
       l.bloques.splice(i < 0 ? l.bloques.length : i, 0, structuredClone(bloque));
-    });
+    }, 'Añadir bloque');
   }
 
   /** Cambia parámetros, entradas o nota de un bloque (`nota: null` la quita). Un parámetro `undefined` se quita. */
@@ -300,7 +307,7 @@ export class ModeloVehiculo {
         if (cambios.nota === null || cambios.nota === '') delete b.nota;
         else b.nota = cambios.nota;
       }
-    });
+    }, 'Cambiar bloque');
   }
 
   /** Quita un bloque; los que lo citaban quedan con la ranura sin conectar (`''`), que `validarLogica` dice. */
@@ -309,7 +316,7 @@ export class ModeloVehiculo {
       if (!l.bloques.some((b) => b.id === id)) return false;
       l.bloques = l.bloques.filter((b) => b.id !== id);
       for (const b of l.bloques) b.entradas = b.entradas.map((e) => (e === id ? '' : e));
-    });
+    }, 'Quitar bloque');
   }
 
   /** Mueve una salida a otro lugar entre las salidas (`lugar` desde 0): el orden de las salidas es su prioridad (la de más abajo gana). */
@@ -324,7 +331,7 @@ export class ModeloVehiculo {
       salidas.splice(a, 0, s!);
       let k = 0;
       l.bloques = l.bloques.map((b) => (esSalida(b) ? salidas[k++]! : b));
-    });
+    }, 'Ordenar salidas');
   }
 
   /** Cambia la lista de modos (el primero es con el que arranca la prueba). Falla si pasa de `MAX_MODOS`, hay uno vacío o largo, o dos iguales ignorando mayúsculas. */
@@ -334,7 +341,7 @@ export class ModeloVehiculo {
     if (limpios.length > MAX_MODOS || vistos.size !== limpios.length || limpios.some((m) => m.length === 0 || m.length > LARGO_MAX_MODO)) return false;
     return this.cambiarLogica((l) => {
       l.modos = limpios;
-    });
+    }, 'Cambiar modos');
   }
 
   /** Renombra un modo y las reglas que lo citan (`modo-es`, `cambiar-modo`) lo siguen. Falla si el nombre nuevo ya existe en otro modo o no es válido. */
@@ -350,7 +357,7 @@ export class ModeloVehiculo {
         if (b.tipo === 'modo-es' && normalizarNombre(b.parametros.modo) === objetivo) b.parametros.modo = nuevo;
         if (b.tipo === 'cambiar-modo' && b.parametros.a !== undefined && normalizarNombre(b.parametros.a) === objetivo) b.parametros.a = nuevo;
       }
-    });
+    }, 'Renombrar modo');
   }
 
   /** El nombre de una pieza (`null` la devuelve al de por defecto), como UN paso de deshacer. Con `def` también rechaza el nombre por defecto de otra pieza; sin él, solo los nombres propios. */
@@ -373,33 +380,69 @@ export class ModeloVehiculo {
     return true;
   }
 
-  /** Aplica un grafo ya calculado (forma, giro, soldadura) como un solo paso de deshacer. */
+  /** Aplica un grafo ya calculado (forma, giro, soldadura) como un solo paso de deshacer. Su nombre sale de lo que cambió (`nombreCambioGrafo`). */
   aplicarCambio(g: GrafoVehiculo): void {
     this.aplicar((actual) => this.copiarEn(actual, g));
   }
 
+  /**
+   * BL-MJ-22: como `aplicarCambio`, con el nombre del paso que se ve en el historial («Extruir 100 mm», «Daño», «Reparar»). Un nombre vacío queda «Cambio».
+   * Con `op.grupo`, los pasos seguidos del mismo grupo se funden en uno (un arrastre = un paso). Devuelve false si el filtro (espejo) lo rechazó.
+   */
+  aplicarConNombre(g: GrafoVehiculo, nombre: string, op?: OpcionesPaso): boolean {
+    return this.aplicar((actual) => this.copiarEn(actual, g), true, nombre, op);
+  }
+
+  /**
+   * F13 (D-121, BL-T13-REPARAR): escribe el daño de la prueba que terminó (`aplicarDano`) como UN paso «Daño de la prueba» del historial, que se deshace.
+   * Sin daño, o si no cambia nada, no deja paso y devuelve false. No pasa por el filtro del espejo: el daño es de cada pieza, no se refleja en su gemela.
+   */
+  aplicarDanoDePrueba(dano: DanoDePrueba): boolean {
+    const g = aplicarDano(this.actual, dano);
+    if (g === this.actual) return false;
+    return this.aplicar((actual) => this.copiarEn(actual, g), false, 'Daño de la prueba');
+  }
+
+  /**
+   * F13 (D-121): «Reparar» las piezas nombradas (su abolladura y las uniones rotas que las tocan) o, con `null`, todo; UN paso del historial
+   * («Reparar», «Reparar lo elegido» o «Reparar todo»). Devuelve cuánto reparó, o null si no había nada (sin paso).
+   */
+  reparar(piezas: readonly Uid[] | null = null): { uniones: number; piezas: number } | null {
+    const r = repararDano(this.actual, piezas);
+    if (r.grafo === this.actual) return null;
+    this.aplicar((actual) => this.copiarEn(actual, r.grafo), false, nombrePasoReparar(piezas));
+    return { uniones: r.uniones, piezas: r.piezas };
+  }
+
   puedeDeshacer(): boolean {
-    return this.pilaDeshacer.length > 0;
+    return this.historial.puedeDeshacer;
   }
 
   puedeRehacer(): boolean {
-    return this.pilaRehacer.length > 0;
+    return this.historial.puedeRehacer;
   }
 
   deshacer(): void {
-    const prev = this.pilaDeshacer.pop();
+    const prev = this.historial.deshacer();
     if (!prev) return;
-    this.pilaRehacer.push(this.actual);
     this.actual = prev;
     this.avisar();
   }
 
   rehacer(): void {
-    const sig = this.pilaRehacer.pop();
+    const sig = this.historial.rehacer();
     if (!sig) return;
-    this.pilaDeshacer.push(this.actual);
     this.actual = sig;
     this.avisar();
+  }
+
+  /** BL-MJ-22: vuelve al paso `k` del historial (0 = como estaba al empezar). Devuelve si cambió algo. */
+  irA(k: number): boolean {
+    const g = this.historial.irA(k);
+    if (!g) return false;
+    this.actual = g;
+    this.avisar();
+    return true;
   }
 
   sueltas(): Uid[] {

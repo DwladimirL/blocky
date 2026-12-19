@@ -76,6 +76,9 @@ export class ModoVia {
       // La pestaña que pierde el foco suelta el punto donde quedó (como los ejes, que vuelven a 0).
       window.addEventListener('blur', () => this.soltarPunto());
     }
+    // BL-VR-18: volver a un paso desde la lista del historial (o deshacer y rehacer con los botones) repinta la pista y la hoja enseguida. El historial avisa
+    // antes de que el editor ponga su estado: el repintado va en una microtarea, una sola por tanda de avisos.
+    this.editor.historial.alCambiar(() => this.refrescarLuego());
   }
 
   // — Puntos del trazo: tocar, elegir y arrastrar —
@@ -349,6 +352,18 @@ export class ModoVia {
   }
 
   /** Redibuja el fantasma, los extremos, la marca de quitar, los chips y la hoja (no la vía: esa cambia con `alCambiar` del editor). */
+  private refrescoPendiente = false;
+
+  /** Repinta en la próxima microtarea (una vez aunque lleguen varios avisos seguidos). */
+  private refrescarLuego(): void {
+    if (this.refrescoPendiente) return;
+    this.refrescoPendiente = true;
+    queueMicrotask(() => {
+      this.refrescoPendiente = false;
+      this.refrescar();
+    });
+  }
+
   refrescar(): void {
     if (!this._abierto) return;
     const ed = this.editor;

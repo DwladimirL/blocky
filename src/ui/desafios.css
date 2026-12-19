@@ -1,0 +1,60 @@
+/* Desafíos (BL-MJ-8): hoja «Desafíos», franja del reto activo y placa «Logrado» / «Falta». Colores y medidas de tokens.css. */
+
+.bl-desafios { z-index: var(--z-sheet); }
+.bl-desafios .bl-modal__caja { width: min(640px, 100%); }
+.bl-desafios__nota { color: var(--ink-muted); margin: var(--space-2) 0 var(--space-3); line-height: 1.4; }
+.bl-desafios__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-desafio {
+  display: grid; grid-template-columns: 1fr auto auto; gap: var(--space-2) var(--space-3); align-items: center;
+  padding: var(--space-2) var(--space-3); background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: var(--radius-m);
+}
+.bl-desafio[data-estado="logrado"] { border-left-color: var(--better); }
+.bl-desafio[data-estado="falta"] { border-left-color: var(--warn); }
+.bl-desafio .bl-boton { min-height: var(--touch-min); min-width: var(--touch-min); }
+.bl-desafio__datos { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.bl-desafio__nombre { font-weight: 700; }
+.bl-desafio__pide { font-size: var(--bl-texto-normal); color: var(--ink-muted); line-height: 1.3; }
+.bl-desafio__mejor { font-family: var(--font-data); font-size: var(--bl-texto-chico); color: var(--ink-muted); }
+.bl-desafio__estado {
+  padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); font-size: var(--bl-texto-chico); font-weight: 700; white-space: nowrap;
+  background: var(--surface-sunken); color: var(--ink); border: 1px solid var(--line);
+}
+.bl-desafio__estado--logrado { background: var(--better-tint); border-color: var(--better); }
+.bl-desafio__estado--falta { background: var(--warn-tint); border-color: var(--warn); }
+
+/* En pantallas angostas, el botón baja a su propia línea. */
+@media (max-width: 520px) {
+  .bl-desafio { grid-template-columns: 1fr auto; }
+  .bl-desafio .bl-boton { grid-column: 1 / -1; }
+}
+
+/* Franja del reto activo: arriba al centro, debajo de la barra; no tapa la escena entera. */
+.bl-desafio-franja {
+  position: absolute; top: calc(var(--barra-alto) + var(--space-2)); left: 50%; transform: translateX(-50%); z-index: var(--z-hud);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); max-width: min(560px, calc(100% - 2 * var(--space-3)));
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-left: 4px solid var(--accent);
+  border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+}
+.bl-desafio-franja[hidden] { display: none; }
+.bl-desafio-franja--prueba { top: auto; bottom: var(--space-4); }
+.bl-desafio-franja__nombre { font-weight: 700; }
+.bl-desafio-franja__pide { flex: 1 1 200px; font-size: var(--bl-texto-chico); color: var(--ink-muted); line-height: 1.3; }
+.bl-desafio-franja .bl-boton { min-height: var(--touch-min); }
+
+/* Placa del resultado. */
+.bl-desafio-placa { z-index: var(--z-sheet); }
+.bl-desafio-placa .bl-modal__caja { width: min(420px, 100%); }
+.bl-desafio-placa__reto { margin: 0; color: var(--ink-muted); font-size: var(--bl-texto-chico); }
+.bl-desafio-placa__titulo { margin: var(--space-1) 0; font-size: var(--bl-texto-grande); padding-left: var(--space-2); border-left: 6px solid var(--line-strong); }
+.bl-desafio-placa__titulo--logrado { border-left-color: var(--better); }
+.bl-desafio-placa__titulo--falta { border-left-color: var(--warn); }
+.bl-desafio-placa__motivo { margin: var(--space-2) 0; line-height: 1.4; }
+.bl-desafio-placa__cifras { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin: var(--space-3) 0; }
+.bl-desafio-placa__cifras div { padding: var(--space-2); background: var(--surface-sunken); border-radius: var(--radius-s); }
+.bl-desafio-placa__cifras dt { font-size: var(--bl-texto-chico); color: var(--ink-muted); }
+.bl-desafio-placa__cifras dd { margin: 0; font-family: var(--font-data); font-size: var(--bl-texto-grande); }
+.bl-desafio-placa__mueve, .bl-desafio-placa__pista { margin: 0 0 var(--space-2); font-size: var(--bl-texto-chico); color: var(--ink-muted); line-height: 1.4; }
+.bl-desafio-placa__botones { display: flex; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; margin-top: var(--space-3); }
+.bl-desafio-placa__botones .bl-boton { min-height: var(--touch-min); }

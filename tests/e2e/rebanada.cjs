@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { puntoDePieza } = require('./f9-hojas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.join(RAIZ, 'tests', 'capturas');
@@ -33,6 +34,50 @@ async function servir() {
   throw new Error('vite preview no arrancó');
 }
 
+/**
+ * BL-MJ-16: en el teléfono vertical (clase CV) la paleta se esconde mientras hay algo elegido (barra-contextual.css), y desde
+ * BL-T11-DEUDA (ES3) la pieza recién colocada queda elegida. Antes de tocar un botón de la paleta se suelta lo elegido como lo haría el
+ * jugador: con la placa «✕» (ctx-soltar) cuando se ve. Devuelve true si ya no hace falta tocar el botón. Con la hoja «Colocar pieza» abierta en CV la placa no se ve y no hay otro control
+ * táctil para soltar (defecto anotado en la entrega de BL-MJ-16): ahí se usa Esc para que el resto del recorrido siga comprobando lo suyo.
+ */
+let avisoSinSoltar = false;
+async function paletaALaVista(page, sel) {
+  const boton = page.locator(sel).first();
+  const enPaleta = await boton.evaluate((el) => !!el.closest('.bl-paleta'), null, { timeout: 2000 }).catch(() => false);
+  if (!enPaleta) return false;
+  const enLaMano = (await boton.getAttribute('aria-pressed', { timeout: 500 }).catch(() => null)) === 'true';
+  for (let i = 0; i < 4 && !(await boton.isVisible()); i++) {
+    if (await page.isVisible('[data-prueba="ctx-soltar"]').catch(() => false)) await page.tap('[data-prueba="ctx-soltar"]');
+    else {
+      if (!avisoSinSoltar) console.log('  ⚠ defecto (teléfono vertical): con la hoja «Colocar pieza» abierta no hay control táctil para soltar lo elegido; se usa Esc');
+      avisoSinSoltar = true;
+      await page.focus('#bl-lienzo').catch(() => undefined);
+      await page.keyboard.press('Escape');
+    }
+    await esperar(200);
+  }
+  // Esc suelta también la pieza de la mano: si se iba a tocar su botón para soltarla, ya está suelta y no se toca (se volvería a tomar).
+  return enLaMano && (await boton.getAttribute('aria-pressed', { timeout: 500 }).catch(() => null)) !== 'true';
+}
+
+/**
+ * BL-MJ-2: al recargar con algo autoguardado sale la hoja «Seguir con lo de la última vez · Empezar de cero». En el teléfono tapa la
+ * lista de Planos, así que se responde como el jugador: «Seguir» (el foco ya está ahí). Después se carga el plano, que la reemplaza igual.
+ */
+async function responderRecuperar(page, tactil) {
+  const hoja = page.locator('[data-prueba="recuperar"]');
+  try {
+    await hoja.waitFor({ state: 'visible', timeout: 3000 });
+  } catch {
+    return;
+  }
+  const seguir = page.locator('[data-accion="recuperar-seguir"]');
+  if (tactil) await seguir.tap();
+  else await seguir.click();
+  await hoja.waitFor({ state: 'hidden', timeout: 3000 });
+  console.log('  ✓ hoja «Seguir con lo de la última vez» respondida con «Seguir»');
+}
+
 function crearKit(page, nombre, tactil) {
   let n = 0;
   const kit = {
@@ -48,6 +93,7 @@ function crearKit(page, nombre, tactil) {
     suelo: (x, z) => page.evaluate(([a, b]) => window.__blocky.escena.aPantalla([a, 0, b]), [x, z]),
     async tocar(sel) {
       if (!tactil) return page.click(sel);
+      if (await paletaALaVista(page, sel)) return;
       // Si algo queda fuera de la pantalla se avisa (cuenta como falla) y se pulsa igual, para que el resto del recorrido siga comprobando lo suyo.
       // BL-T9-CIERRE arregló «Probar ▶» fuera de los 390 px (distribucion.css, via.css).
       const fuera = await page.locator(sel).first().evaluate((el) => {
@@ -70,10 +116,16 @@ function crearKit(page, nombre, tactil) {
     async elegir(p) {
       // La pieza en la mano se suelta antes (Esc, o tocar otra vez su botón de la paleta): sin herramienta, tocar elige.
       if (await page.locator('.bl-paleta .bl-herramienta--activa').count()) {
-        if (tactil) await page.tap('.bl-paleta .bl-herramienta--activa');
+        if (tactil) {
+          // En el teléfono vertical la paleta puede estar escondida con algo elegido: primero se suelta (BL-MJ-16).
+          await paletaALaVista(page, '.bl-paleta .bl-herramienta--activa');
+          if (await page.isVisible('.bl-paleta .bl-herramienta--activa')) await page.tap('.bl-paleta .bl-herramienta--activa');
+        }
         else await page.keyboard.press('Escape');
         await esperar(150);
       }
+      // Con un uid se busca, ya sin la pieza en la mano, un punto de esa pieza que el rayo alcanza (puntoDePieza de f9-hojas.cjs).
+      if (typeof p === 'string') p = (await puntoDePieza(page, p)) ?? (await page.evaluate((u) => window.__blocky.enPantalla(u), p));
       if (tactil) await page.touchscreen.tap(p.x, p.y);
       else await page.mouse.click(p.x, p.y);
       await esperar(700);
@@ -176,7 +228,8 @@ async function construir(kit, page, tactil) {
   const motor = e.grafo.piezas.find((p) => p.tipo === 'motor-electrico').uid;
   const bat = e.grafo.piezas.find((p) => p.tipo === 'bateria').uid;
   // F9: Cable es una pestaña de Conectar; se abre desde la barra de la batería elegida.
-  await kit.elegir(await kit.enPantalla(bat));
+  // Se toca un punto de la batería que el rayo alcanza (el centro de su caja puede caer sobre el motor de al lado).
+  await kit.elegir(bat);
   await kit.tocar('[data-prueba="ctx-conectar"]');
   await kit.tocar('[data-prueba="hoja-pestana-cable"]');
   const pb = await kit.enPantalla(bat);
@@ -283,6 +336,7 @@ async function planos(kit, page, tactil) {
   // Recargar la página: el plano sigue en IndexedDB.
   await page.reload();
   await page.waitForFunction(() => window.__blocky);
+  await responderRecuperar(page, tactil);
   await kit.tocar('[data-prueba="planos"]');
   await page.waitForSelector('[data-prueba="plano"]');
   await kit.captura('lista-planos-tras-recargar');
