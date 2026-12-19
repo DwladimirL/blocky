@@ -7,11 +7,11 @@ import type { AccionesEntrada } from '../../contratos/entrada';
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { PiezaColocada } from '../../contratos/vehiculo';
 import type { AccionSeleccion, ClaseSubelemento, PestanaModelar, PestanaModelarF11, SeleccionSubelemento, SeleccionTaller } from '../../contratos/seleccion';
-import { ETIQUETAS_F11, MOTIVO_NO_MOLDEABLE, NOMBRE_SUBELEMENTO, PASO_SUBELEMENTO_M, esMoldeable, pestanasModelarF11, piezasDe } from '../../contratos/seleccion';
+import { ACCIONES_F11, ETIQUETAS_F11, type IdAccionF11, MOTIVO_NO_MOLDEABLE, NOMBRE_SUBELEMENTO, PASO_SUBELEMENTO_M, esMoldeable, pestanasModelarF11, piezasDe } from '../../contratos/seleccion';
 import type { AjustePincel, CifrasMalla, IdArista, IdCara, IdVertice, MallaPieza, VerticeMm } from '../../contratos/malla';
 import { PUNTOS_CAJA_POR_DEFECTO, idArista, nombreDeCara, normalDeCara, triangulosDeMalla } from '../../contratos/malla';
 import { aMalla } from '../../catalogo/malla/nucleo/convertir';
-import { subdividir } from '../../catalogo/malla/operaciones/poligonal';
+import { fusionarVertices, subdividir } from '../../catalogo/malla/operaciones/poligonal';
 import { mallaConConvexos } from '../../vehiculo/colliders-malla';
 import { quitarConGemela } from '../../editor/simetria';
 import { sinConvexos } from '../../editor/malla';
@@ -39,6 +39,7 @@ import {
 import { SUBDIVIDIR_PINCEL, afinarPieza, empezarTrazo, mallaCruzaPlanoCentral, mallasEnTrazo, moverTrazo, soltarTrazo, vehiculoALocalMm, type EstadoTrazo } from '../../editor/malla/pinceles';
 import { type ResultadoAccion } from '../../editor/seleccion';
 import {
+  articuloDe,
   FUERZA_PINCEL,
   HojaModelarF11,
   NOMBRE_OPERACION,
@@ -147,6 +148,11 @@ interface EstadoModelarF11 {
   /** BL-VR-9: el cursor de la línea con teclado (mm, marco de la pieza) y el dibujo del plano. */
   cursorLinea: Vec3 | null;
   dibujoPlano: DibujoPlano | null;
+  /**
+   * BL-T11-ARREGLOS (BL-F11-VIVO 2): lo último que aplicó la hoja, con la malla que dejó. Si la pieza ya no tiene esa malla (Deshacer, Rehacer u otro
+   * cambio), la lectura y el aviso caducan; si volvió a no tener malla, la hoja vuelve a Forma y dice que la pieza es de fábrica otra vez.
+   */
+  aplicado: { uid: Uid; firma: string; nombre: string } | null;
 }
 
 /** La malla con sus convexos (al soltar, D-95); sin Rapier (pruebas en Node) queda como está y la física los calcula al probar. */
@@ -161,6 +167,17 @@ function conConvexosMalla(m: MallaPieza): MallaPieza {
 function conConvexos(p: PiezaColocada): PiezaColocada {
   return p.malla ? { ...p, malla: conConvexosMalla(p.malla) } : p;
 }
+
+/** Una firma barata de la malla de una pieza (o de su falta): ids, cuentas y posiciones; cambia con cada operación, trazo o caja. */
+function firmaMalla(m: MallaPieza | undefined): string {
+  if (!m) return '-';
+  let h = 0;
+  for (const v of m.vertices) h = (Math.imul(h, 31) + v.id * 7 + v.p[0] * 3 + v.p[1] * 5 + v.p[2] * 11) | 0;
+  return `${m.siguienteId}:${m.vertices.length}:${m.caras.length}:${h}`;
+}
+
+/** Cuánto mueven ↑ ↓ (Extruir, Hueco) y → ← (Bisel) el campo de la operación abierta, en mm (`Gizmo.md` v4: el gizmo de subelemento va de a 10 mm). */
+export const PASO_TECLA_OPERACION_MM = 10;
 
 /** La caja se movió desde que se creó. */
 function cajaMovida(e: EstadoCaja): boolean {
@@ -194,6 +211,7 @@ export class ModelarF11 {
     clavePrevia: '',
     cursorLinea: null,
     dibujoPlano: null,
+    aplicado: null,
   };
 
   private get hojaF11(): HojaModelarF11 {
@@ -304,6 +322,8 @@ export class ModelarF11 {
 
   private cerrarTransitoriosF11(): void {
     const m = this.m11;
+    // MA2: el aviso «una vez» acompaña solo a la operación que pasó la pieza a malla; la siguiente que se abre ya no lo trae.
+    m.aviso = null;
     m.op = null;
     m.caja = null;
     m.arrastreCaja = null;
@@ -515,6 +535,7 @@ export class ModelarF11 {
     } else m.aviso = null;
     m.lectura = lectura;
     m.error = null;
+    this.anotarAplicado(uidAviso, lectura);
     this.h.aviso(`${lectura}. Deshacer lo revierte.`);
   }
 
@@ -687,6 +708,8 @@ export class ModelarF11 {
       m.aviso = AVISO_UNA_VEZ_MALLA;
     } else m.aviso = null;
     m.lectura = `${lectura} · aplicada`;
+    const uidCaja = piezasDe(this.h.sel.seleccion as SeleccionTaller)[0];
+    if (uidCaja) this.anotarAplicado(uidCaja, 'Caja');
     this.h.aviso('Caja aplicada. Deshacer lo revierte.');
     // La caja vuelve a armarse sobre la forma nueva, para seguir moldeando.
     this.abrirCajaF11(c.estado.caja.puntosPorEje[0]);
@@ -784,8 +807,47 @@ export class ModelarF11 {
       const uid = t.objetivos[0]!.uid;
       if (pasa && !m.avisados.has(uid)) (m.avisados.add(uid), (m.aviso = AVISO_UNA_VEZ_MALLA));
       else m.aviso = null;
-    }
+      this.anotarAplicado(uid, r.lectura ?? 'Pincel');
+    } else this.trazoVacioF11(t);
     this.h.sincronizarPanel();
+  }
+
+  /**
+   * BL-T11-ARREGLOS (BL-F11-VIVO 3, PI1–PI4): un trazo que no movió ningún vértice (pieza de fábrica o sin afinar: con 12 triángulos ningún vértice cae en el
+   * radio) no deja paso de deshacer; la pieza se afina bajo el pincel (un paso, «Deshacer» lo quita) y la hoja dice que se pinte otra vez. Si no se puede
+   * afinar, dice por qué.
+   */
+  private trazoVacioF11(t: EstadoTrazo): void {
+    const m = this.m11;
+    const o = t.objetivos[0]!;
+    const toque = m.ultimoToque?.uid === o.uid ? m.ultimoToque.puntoMm : null;
+    const antes = triangulosDeMalla(o.malla);
+    const r = toque ? this.afinarCabe(o.uid, toque) : null;
+    if (!r || !r.ok) {
+      m.error = `El trazo no movió nada: no hay vértices bajo el pincel${r && !r.ok ? ` y no se pudo afinar (${r.motivo})` : ''}. Agranda el radio o toca «Afinar».`;
+      return;
+    }
+    const pasa = !this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid)?.malla;
+    this.h.modelo.aplicarCambio(r.grafo);
+    const despues = this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid)?.malla;
+    m.error = null;
+    m.lectura = `Afinar · ${antes} → ${despues ? triangulosDeMalla(despues) : antes} triángulos bajo el pincel: pinta otra vez`;
+    if (pasa && !m.avisados.has(o.uid)) (m.avisados.add(o.uid), (m.aviso = AVISO_UNA_VEZ_MALLA));
+    this.anotarAplicado(o.uid, 'Afinar');
+    this.h.aviso('No había vértices bajo el pincel: la pieza se afinó ahí. Pinta otra vez; Deshacer lo revierte.');
+  }
+
+  /**
+   * Afina bajo el pincel: aristas de hasta el radio del pincel; si eso pasa el tope de triángulos (una cara grande de fábrica), con aristas 2, 4, 8 y 16 veces
+   * más largas, hasta que quepa (BL-T11-ARREGLOS: una cara de 1 000 mm con radio 60 mm daba 12 288 triángulos y no afinaba nada).
+   */
+  private afinarCabe(uid: Uid, puntoMm: Vec3): ReturnType<typeof afinarPieza> {
+    let r: ReturnType<typeof afinarPieza> = { ok: false, motivo: 'no se pudo afinar' };
+    for (const f of [1, 2, 4, 8, 16]) {
+      r = afinarPieza(this.h.modelo.grafo, this.h.def, uid, { radioMm: this.m11.pincel.radioMm * f, puntoMm, espejo: this.h.espejo });
+      if (r.ok) return r;
+    }
+    return r;
   }
 
   afinarF11(): ResultadoAccion {
@@ -797,7 +859,7 @@ export class ModelarF11 {
       this.h.sincronizarPanel();
       return { ok: false, motivo: this.m11.error };
     }
-    const r = afinarPieza(this.h.modelo.grafo, this.h.def, e.p.uid, { radioMm: this.m11.pincel.radioMm, puntoMm: toque, espejo: this.h.espejo });
+    const r = this.afinarCabe(e.p.uid, toque);
     if (!r.ok) {
       this.m11.error = `No se afinó: ${r.motivo}.`;
       this.h.sincronizarPanel();
@@ -806,6 +868,7 @@ export class ModelarF11 {
     const pasa = !e.p.malla;
     this.h.modelo.aplicarCambio(r.grafo);
     this.m11.lectura = 'Afinar · más triángulos bajo el pincel';
+    this.anotarAplicado(e.p.uid, 'Afinar');
     if (pasa && !this.m11.avisados.has(e.p.uid)) (this.m11.avisados.add(e.p.uid), (this.m11.aviso = AVISO_UNA_VEZ_MALLA));
     this.h.sincronizarPanel();
     return { ok: true };
@@ -902,6 +965,16 @@ export class ModelarF11 {
       if (a.pulsados.siguientePunto) return (this.ajustarPincelF11(m.pincel.radioMm + RADIO_PINCEL_MM.paso, m.pincel.fuerza), true);
       if (a.pulsados.anteriorPunto) return (this.ajustarPincelF11(m.pincel.radioMm - RADIO_PINCEL_MM.paso, m.pincel.fuerza), true);
     }
+    // BL-T11-ARREGLOS (BL-F11-VIVO 6, `Gizmo.md` v4 asas N y B, camino del teclado): con Extruir u Hueco abiertos, ↑ ↓ llevan la cara por su normal de a
+    // 10 mm (↑ afuera: más largo o menos hondo); con Bisel, → ← ensanchan o angostan el chaflán. Las asas que se arrastran piden un cambio de `IdAsa`.
+    if (m.op && pest === 'malla') {
+      const p = a.pulsados;
+      const o = m.op;
+      const paso = PASO_TECLA_OPERACION_MM;
+      const d = o.op === 'extruir' ? (p.gizmoArriba ? paso : p.gizmoAbajo ? -paso : 0) : o.op === 'hueco' ? (p.gizmoAbajo ? paso : p.gizmoArriba ? -paso : 0) : o.op === 'bisel' ? (p.gizmoDerecha ? paso : p.gizmoIzquierda ? -paso : 0) : 0;
+      const campo = o.op === 'extruir' ? 'largo' : o.op === 'hueco' ? 'hondo' : o.op === 'bisel' ? 'ancho' : null;
+      if (campo && d !== 0) return (this.campoOperacionF11(campo, Math.max(1, (o.valores[campo] ?? 0) + d)), true);
+    }
     const linea = this.teclasLinea(a);
     if (linea !== null) return linea;
     if ((m.op || m.combinar) && a.pulsados.colocar) return (m.op ? this.aplicarOperacionF11() : this.aplicarCombinarF11(), true);
@@ -926,7 +999,7 @@ export class ModelarF11 {
       this.h.sincronizarPanel();
       return { ok: true };
     }
-    if (id === 'fusionar') return this.h.avisarNo('Fusionar vértices llega más adelante: por ahora, mueve uno sobre el otro con el gizmo.');
+    if (id === 'fusionar') return this.fusionarF11();
     if (id === 'todaLaVuelta') {
       // Con una arista elegida, toda su vuelta (`bucleDePieza`, como Alt + clic); sin ella, el Bisel abre con la vuelta de arriba.
       const sub = this.subelementoF11();
@@ -942,6 +1015,29 @@ export class ModelarF11 {
     return null;
   }
 
+  /**
+   * BL-T11-ARREGLOS (BL-F11-VIVO 1): las acciones de subelemento que este controlador atiende, para el contexto `f11` de `accionesMoldearPara` (sin él, la barra
+   * de vértice, arista y cara sale apagada con «Llega en F11»).
+   */
+  listasF11(): readonly IdAccionF11[] {
+    return ACCIONES_F11;
+  }
+
+  /** Fusionar: los vértices elegidos pasan a uno, en su punto medio (un paso de deshacer). */
+  private fusionarF11(): ResultadoAccion {
+    const sub = this.subelementoF11();
+    const p = sub ? this.h.modelo.grafo.piezas.find((x) => x.uid === sub.pieza) : undefined;
+    if (!sub || sub.clase !== 'vertice' || !p?.malla) return this.h.avisarNo('Elige 2 o más vértices para fusionarlos.');
+    const ids = sub.ids as IdVertice[];
+    const r = fusionarVertices(p.malla, { vertices: ids });
+    if (!r.ok) return this.h.avisarNo(`No se fusionaron: ${r.motivo}.`);
+    this.cerrarTransitoriosF11();
+    this.aplicarPiezasF11([{ ...p, malla: r.malla }], null, false, p.uid, `Fusionar · ${ids.length} vértices en uno`);
+    this.h.sel.elegirSubelemento(p.uid, 'vertice', [ids[0]!]);
+    this.h.sincronizarPanel();
+    return { ok: true };
+  }
+
   gizmoTapado(): boolean {
     const m = this.m11;
     // BL-VR-9: con la Cuchilla en Plano, el gizmo no tapa el plano y su flecha, ni los toques de la línea.
@@ -950,8 +1046,38 @@ export class ModelarF11 {
 
   // — Lo que se ve —
 
+  /** Anota lo que acaba de aplicar la hoja (para saber después si Deshacer lo quitó). */
+  private anotarAplicado(uid: Uid, lectura: string): void {
+    const p = this.h.modelo.grafo.piezas.find((x) => x.uid === uid);
+    this.m11.aplicado = p ? { uid, firma: firmaMalla(p.malla), nombre: lectura.split(' · ')[0]! } : null;
+  }
+
+  /**
+   * MA4: si la malla que dejó lo último aplicado ya no está (Deshacer), la lectura y el aviso caducan; si la pieza volvió a ser de fábrica, la hoja vuelve a
+   * Forma y lo dice: «Deshacer: Hueco · el Bloque vuelve a ser de fábrica».
+   */
+  private revisarDeshacerF11(): void {
+    const m = this.m11;
+    const a = m.aplicado;
+    if (!a) return;
+    const p = this.h.modelo.grafo.piezas.find((x) => x.uid === a.uid);
+    if (p && firmaMalla(p.malla) === a.firma) return;
+    m.aplicado = null;
+    m.aviso = null;
+    m.lectura = null;
+    m.error = null;
+    if (!p || p.malla) return;
+    // Volvió a ser de fábrica: el aviso «una vez» saldrá otra vez si vuelve a pasar a malla.
+    m.avisados.delete(a.uid);
+    this.cerrarTransitoriosF11();
+    m.pest = null;
+    const nombre = nombrePieza(this.h.modelo.grafo, a.uid, this.h.def);
+    this.h.aviso(`Deshacer: ${a.nombre} · ${articuloDe(nombre)} ${nombre} vuelve a ser de fábrica.`);
+  }
+
   /** El estado de la hoja de F11, o null si no se ve (otra herramienta, Forma, o nada elegido). */
   estadoHojaF11(): EstadoHojaModelar | null {
+    this.revisarDeshacerF11();
     const m = this.m11;
     const g = this.h.modelo.grafo;
     if (m.combinar) {

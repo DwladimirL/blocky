@@ -329,6 +329,15 @@ export function htmlPlano(p: EstadoPlanoHoja): string {
   return `${modo}${como}${linea}${invertir}`;
 }
 
+/**
+ * BL-T11-ARREGLOS (BL-F11-VIVO 12): el artículo de una pieza por su nombre («la Varilla 1», «el Bloque 1»): femenino si la primera palabra acaba en «a».
+ * Los nombres del catálogo siguen esa regla (Bloque, Pistón, Eje… · Varilla, Rueda, Batería, Aleta…). Pura.
+ */
+export function articuloDe(nombre: string): 'el' | 'la' {
+  const w = (nombre.trim().split(/\s+/)[0] ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return w.endsWith('a') ? 'la' : 'el';
+}
+
 /** La hoja Combinar (`.bl-combinar[data-op]`, MB2–MB5). Pura. */
 export function htmlCombinar(c: EstadoCombinarHoja, antes: CifrasHoja | null): string {
   const tipos: [TipoBooleana, string, string][] = [
@@ -338,7 +347,7 @@ export function htmlCombinar(c: EstadoCombinarHoja, antes: CifrasHoja | null): s
   ];
   const dato = tipos.find((t) => t[0] === c.tipo)?.[2] ?? 'restar';
   const puede = c.despues !== null && c.motivo === null;
-  const ayuda = c.tipo === 'unir' ? 'Una sola pieza con el material de la primera: lo que se pisa cuenta una vez.' : c.tipo === 'intersecar' ? 'Queda solo lo que las dos tienen en común.' : `La ${escapar(c.herramienta)} hace el hueco en la ${escapar(c.base)}.`;
+  const ayuda = c.tipo === 'unir' ? 'Una sola pieza con el material de la primera: lo que se pisa cuenta una vez.' : c.tipo === 'intersecar' ? 'Queda solo lo que las dos tienen en común.' : `${articuloDe(c.herramienta) === 'la' ? 'La' : 'El'} ${escapar(c.herramienta)} hace el hueco en ${articuloDe(c.base)} ${escapar(c.base)}.`;
   return `<section class="bl-combinar" data-op="${dato}" data-prueba="mod-combinar">
     <div class="bl-forma__linea"><span class="bl-forma__nombre">Combinar</span><span class="bl-forma__valor">${escapar(c.base)} · ${escapar(c.herramienta)}</span></div>
     <div class="bl-esc__fila" role="tablist" aria-label="Cómo combinar">${tipos
@@ -347,7 +356,7 @@ export function htmlCombinar(c: EstadoCombinarHoja, antes: CifrasHoja | null): s
     <p class="bl-esc__ayuda">${ayuda}</p>
     <div class="bl-esc__fila">
       <button type="button" class="bl-boton bl-esc__chico" data-mod="orden" data-prueba="mod-orden" title="La herramienta pasa a ser la que queda">⇄ Cambiar el orden</button>
-      <button type="button" role="switch" class="bl-boton bl-esc__chico${c.guardarHerramienta ? ' bl-herramienta--activa' : ''}" aria-checked="${c.guardarHerramienta}" data-mod="guardar-herr" data-prueba="mod-guardar-herr">Guardar la ${escapar(c.herramienta)}</button>
+      <button type="button" role="switch" class="bl-boton bl-esc__chico${c.guardarHerramienta ? ' bl-herramienta--activa' : ''}" aria-checked="${c.guardarHerramienta}" data-mod="guardar-herr" data-prueba="mod-guardar-herr">Guardar ${articuloDe(c.herramienta)} ${escapar(c.herramienta)}</button>
     </div>
     ${htmlAlerta(c.motivo ? `No se puede: ${c.motivo}.` : null, 'mod-combinar-motivo')}
     ${puede && c.despues ? htmlDeltasMalla(antes, c.despues) : ''}
