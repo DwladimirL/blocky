@@ -28,6 +28,7 @@ import { MonitorLogica } from './logica/monitor-logica';
 import type { EstadoLogica } from '../contratos/logica';
 import { HojaVista } from './vista';
 import { conectarTeclasTecnico } from '../entrada/entrada';
+import { HistorialVisible } from './historial';
 import './estilos.css';
 import './diagnostico.css';
 import './distribucion.css';
@@ -151,6 +152,8 @@ export class Interfaz {
   private logicaAbierta = false;
   /** «◀ Taller» pedido desde afuera (el modo Vía, en el cierre). */
   private subirPedido = false;
+  /** BL-MJ-22: la lista de pasos que abre mantener pulsado ↶ ↷ (también los de la Vía y el Escenario). */
+  readonly historial: HistorialVisible;
 
   constructor(
     readonly raiz: HTMLElement,
@@ -167,8 +170,8 @@ export class Interfaz {
         <span class="bl-modo" data-prueba="modo" aria-label="Modo">Taller</span>
         <span class="bl-fps" data-prueba="fps" title="Cuadros por segundo. Sube en un equipo más rápido o con menos piezas; baja con más piezas y efectos.">— <span class="bl-fps__unidad">FPS</span></span>
         <span class="bl-separador"></span>
-        <button type="button" class="bl-boton bl-boton--historial" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><span aria-hidden="true">↶</span></button>
-        <button type="button" class="bl-boton bl-boton--historial" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y)" aria-label="Rehacer"><span aria-hidden="true">↷</span></button>
+        <button type="button" class="bl-boton bl-boton--historial" data-accion="deshacer" data-prueba="deshacer" title="Deshacer (Ctrl+Z) · mantén pulsado para ver el historial" aria-label="Deshacer" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↶</span></button>
+        <button type="button" class="bl-boton bl-boton--historial" data-accion="rehacer" data-prueba="rehacer" title="Rehacer (Ctrl+Y o Ctrl+Mayús+Z) · mantén pulsado para ver el historial" aria-label="Rehacer" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">↷</span></button>
         <button type="button" class="bl-boton bl-boton--planos bl-boton--logica" data-accion="logica" data-prueba="logica" aria-pressed="false" aria-label="Lógica: reglas del vehículo" title="Lógica: reglas del vehículo (qué hace cada pieza y cuándo)"><span class="bl-boton__icono" aria-hidden="true">⑂</span><span class="bl-boton__texto">Lógica</span></button>
         <button type="button" class="bl-boton bl-boton--planos" data-accion="planos" data-prueba="planos" aria-label="Planos"><span class="bl-boton__icono" aria-hidden="true">▤</span><span class="bl-boton__texto">Planos</span></button>
         <button type="button" class="bl-boton bl-boton--primario" data-accion="probar" data-prueba="probar" aria-label="Probar el vehículo">Probar <span aria-hidden="true">▶</span></button>
@@ -216,6 +219,7 @@ export class Interfaz {
       </div>`,
     );
     this.barraModo = el(raiz, '.bl-modo');
+    this.historial = new HistorialVisible(raiz);
     this.botonProbar = el(raiz, '[data-accion="probar"]');
     this.paleta = el(raiz, '.bl-paleta');
     this.stats = el(raiz, '.bl-stats');
