@@ -1,0 +1,121 @@
+/* Nodo `interfaz-informacion` · F12 (BL-T12-MODO): el taller del mundo con `?f12` — pestañas Vía · Objetos, el modo «Escenario», «Mis escenarios»
+   y la banda de avisos de F12 (`ModoEscenario.md`, `ObjetosMundo.md`, `AvisosInteraccion.md`). Solo lo que cambia: la paleta, las hojas y los stats son
+   los del taller. Colores y medidas de src/estilo/tokens.css (`--objeto-suelto`, `--piece-mechanism`, `--accent`, `--joint-free`, `--warn`, `--worse`…). */
+
+/* Las pestañas Vía · Objetos, arriba de la paleta del mundo. */
+.bl-pestanas-mundo { display: flex; gap: 2px; width: 100%; margin-bottom: var(--space-1); }
+.bl-pestana-mundo { flex: 1; min-height: var(--touch-min); min-width: var(--touch-min); font-weight: 600; }
+.bl-pestana-mundo[aria-selected="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--world-outline); font-weight: 700; }
+.bl-pestana-mundo:focus-visible { outline: 3px solid var(--focus, var(--accent)); outline-offset: 2px; }
+
+/* La placa «Mundo» en la barra (como la de «Vía») y el escenario abierto con su ▾. */
+.bl-modo.bl-modo--mundo, body[data-compacto] .bl-modo.bl-modo--mundo {
+  display: inline-block; background: var(--accent); color: var(--on-accent); border: 2px solid var(--world-outline); font-weight: 700; padding: 2px var(--space-3);
+}
+/* En «Mundo · Objetos» no van la pista ni el historial del taller (el modo tiene los suyos en la paleta) ni el diagnóstico del vehículo. */
+body[data-modo="mundo"] .bl-marca,
+body[data-modo="mundo"] .bl-pista,
+body[data-modo="mundo"] .bl-barra [data-accion="deshacer"],
+body[data-modo="mundo"] .bl-barra [data-accion="rehacer"],
+body[data-modo="mundo"] .bl-diag-caja { display: none; }
+.bl-modo-escenario { min-height: var(--touch-min); max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.bl-modo-escenario[hidden], .bl-esc-probar[hidden], .bl-chip-sin-guardar[hidden] { display: none; }
+.bl-chip-sin-guardar {
+  display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: var(--radius-pill); border: 1px solid var(--warn);
+  background: var(--warn-tint); color: var(--ink); font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+
+/* La paleta de objetos: fichas con ícono de color (suelto café con flejes, empujador morado con rayas, cinta lona con chevrón). */
+.bl-paleta--objetos[hidden] { display: none; }
+.bl-ficha-objeto__icono {
+  display: inline-grid; place-items: center; min-width: 1.5em; min-height: 1.5em; border-radius: var(--radius-s); border: 1px solid var(--world-outline);
+  color: var(--world-outline); font-weight: 700;
+}
+.bl-ficha-objeto__icono--caja, .bl-ficha-objeto__icono--pelota {
+  background: linear-gradient(45deg, transparent 44%, var(--world-outline) 44% 56%, transparent 56%), linear-gradient(-45deg, transparent 44%, var(--world-outline) 44% 56%, transparent 56%), var(--objeto-suelto);
+  color: transparent;
+}
+.bl-ficha-objeto__icono--pelota { border-radius: 50%; }
+.bl-ficha-objeto__icono--empujador { background: repeating-linear-gradient(-45deg, var(--piece-mechanism) 0 4px, var(--accent) 4px 6px); color: transparent; }
+.bl-ficha-objeto__icono--cinta { background: var(--piece-wheel); color: var(--accent); }
+
+/* La pista de arriba, la barra corta del objeto elegido y la línea de teclas. */
+.bl-pista-escenario {
+  position: absolute; top: calc(var(--touch-min) + var(--space-5)); left: 50%; transform: translateX(-50%); z-index: var(--z-hud);
+  max-width: min(640px, 90vw); margin: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); font-size: var(--bl-texto-chico); text-align: center; pointer-events: none;
+}
+.bl-pista-escenario[hidden], .bl-barra-objeto[hidden], .bl-lectura--teclas[hidden], .bl-esc-puntos[hidden] { display: none; }
+.bl-barra-objeto {
+  position: absolute; top: calc(var(--touch-min) + var(--space-5) + var(--space-7)); left: 50%; transform: translateX(-50%); z-index: var(--z-hud); display: flex; gap: var(--space-1);
+  padding: var(--space-1); border-radius: var(--radius-m); background: var(--surface-raised); border: 1px solid var(--line-strong);
+}
+.bl-barra-objeto .bl-boton { min-height: var(--touch-min); min-width: var(--touch-min); }
+.bl-boton--activo { background: var(--accent); color: var(--on-accent); }
+.bl-boton--peligro { background: var(--surface-raised); color: var(--worse); border-color: var(--worse); }
+.b--peligro { background: var(--worse); color: var(--surface-raised); border-color: var(--worse); font-weight: 700; }
+.bl-lectura--teclas {
+  position: absolute; top: calc(var(--touch-min) * 2 + var(--space-5) + var(--space-7) + var(--space-3)); left: 50%; transform: translateX(-50%); z-index: var(--z-hud);
+  margin: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius-m); background: var(--hud-bg, var(--surface-raised)); color: var(--hud-ink, var(--ink));
+  border: 1px solid var(--line-strong); font-size: 12px; white-space: nowrap;
+}
+
+/* Los discos A, B… del recorrido del empujador (`joint-free`, zona de toque de 44 px). */
+.bl-esc-puntos { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: var(--z-hud); }
+.bl-esc-punto {
+  position: absolute; left: 0; top: 0; width: var(--touch-min); height: var(--touch-min); display: grid; place-items: center;
+  border-radius: 50%; background: var(--joint-free); color: var(--world-outline); border: 2px solid var(--world-outline); font-weight: 800; font-family: var(--font-data);
+}
+.bl-esc-punto--elegido { outline: 3px solid var(--world-outline); outline-offset: 2px; }
+
+/* Las hojas: colocar, ajustar y Mis escenarios. */
+.bl-hoja--objetos[hidden], .bl-hoja--escenarios[hidden], .bl-stats--escenario[hidden] { display: none; }
+.bl-hoja--objetos h3, .bl-hoja--escenarios h3 { margin: 0 0 var(--space-1); }
+.bl-esc-barra { display: grid; grid-template-columns: 7ch 1fr 9ch; align-items: center; gap: var(--space-2); min-height: var(--touch-min); }
+.bl-esc-barra__rango { width: 100%; min-height: var(--touch-min); accent-color: var(--accent); }
+.bl-esc-barra__valor { font-family: var(--font-data); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.bl-esc-ayuda { font-size: var(--bl-texto-chico); }
+.bl-esc-recorrido { margin: 0 0 var(--space-1); font-family: var(--font-data); }
+.bl-esc-letra {
+  display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--joint-free); color: var(--world-outline);
+  border: 1px solid var(--world-outline); font-weight: 800;
+}
+.bl-esc-letra--elegida { outline: 2px solid var(--world-outline); }
+
+.bl-esc-lista { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: grid; gap: var(--space-1); }
+.bl-esc-fila { position: relative; display: flex; align-items: stretch; gap: var(--space-1); border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface-raised); }
+.bl-esc-fila--abierta { border: 2px solid var(--accent); }
+.bl-esc-fila--elegida { background: var(--surface-sunken); }
+.bl-esc-fila__boton {
+  flex: 1; min-height: var(--touch-min); display: grid; text-align: left; gap: 2px; padding: var(--space-1) var(--space-2);
+  background: transparent; border: 0; color: var(--ink); font: inherit; cursor: pointer;
+}
+.bl-esc-fila__boton:focus-visible, .bl-esc-fila__mas:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.bl-esc-fila__nombre { font-weight: 700; }
+.bl-esc-fila__detalle { font-size: 12px; color: var(--bl-color-texto-suave); font-family: var(--font-data); }
+.bl-esc-fila__mas { min-width: var(--touch-min); }
+.bl-esc-fila__campo { min-height: 36px; font: inherit; font-weight: 700; width: 100%; }
+.bl-esc-fila--esqueleto { min-height: var(--touch-min); border-style: dashed; background: transparent; }
+.bl-esc-menu { position: absolute; right: 0; top: 100%; z-index: 2; display: grid; gap: 2px; padding: var(--space-1); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
+.bl-esc-menu .bl-boton { min-height: var(--touch-min); text-align: left; }
+.bl-esc-archivos { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-bottom: var(--space-1); }
+.bl-esc-archivos .bl-boton { min-height: var(--touch-min); display: inline-flex; align-items: center; cursor: pointer; }
+.bl-esc-aviso { margin: var(--space-1) 0; padding: var(--space-1) var(--space-2); border-radius: var(--bl-radio); color: var(--ink); font-size: var(--bl-texto-chico); }
+.bl-esc-aviso--warn { background: var(--warn-tint); border: 1px solid var(--warn); }
+.bl-esc-aviso--worse { background: var(--worse-tint); border: 1px solid var(--worse); }
+.bl-confirma { margin: var(--space-2) 0; padding: var(--space-2); background: var(--worse-tint); border: 2px solid var(--worse); border-radius: var(--radius-m); color: var(--ink); }
+.bl-confirma p { margin: 0 0 var(--space-1); }
+
+/* La banda de avisos de F12 bajo el HUD: centrada, hasta 640 px, uno a la vez. */
+.bl-aviso12 {
+  position: absolute; top: calc(var(--touch-min) + var(--space-6)); left: 50%; transform: translateX(-50%); z-index: var(--z-hud);
+  width: min(640px, 92vw); padding: var(--space-1) var(--space-2); border-radius: var(--radius-m); background: var(--warn-tint); border: 2px solid var(--warn); color: var(--ink);
+}
+.bl-aviso12[hidden] { display: none; }
+.bl-aviso12__fila { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.bl-aviso12__cifra { flex: 1; font-size: var(--bl-texto-chico); }
+.bl-aviso12 .bl-boton { min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-aviso12__que { margin: var(--space-1) 0 0; font-size: var(--bl-texto-chico); }
+
+/* En la clase A (iPad horizontal) la hoja abierta tapa la columna de stats, como en el taller. */
+body[data-clase="A"] .bl-taller:has(.bl-hoja--escenarios:not([hidden])) .bl-stats--escenario { display: none; }

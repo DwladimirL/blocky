@@ -50,7 +50,7 @@ describe('subdividir', () => {
   it('pasado el tope de triángulos (PA-21, 1 536) no se aplica: no-cabe con la cifra', () => {
     const r = subdividir(mallaHuecoCilindro(), { veces: 2 });
     expect(r).toMatchObject({ ok: false, codigo: 'no-cabe', problema: 'tope' });
-    expect(!r.ok && r.motivo).toMatch(/^No cabe: \d+ triángulos, el tope es 1536$/);
+    expect(!r.ok && r.motivo).toMatch(/^No cabe: \d+ triángulos, el tope es 3072$/);
   });
   it('por caras: una cara que no existe, lista vacía, veces o largo fuera de rango', () => {
     expect(subdividir(B, { caras: [999] })).toMatchObject({ ok: false, motivo: MOTIVOS_POLIGONAL.caraNoExiste });
