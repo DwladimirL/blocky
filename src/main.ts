@@ -1,7 +1,6 @@
 // Arranque de Blocky y registro de sistemas: un punto por nodo del mapa.
 // El enganche de cada nodo vive en `src/arranque/<nodo>.ts` (BL-INF-PARTIR); aquí solo se llaman, en el orden de siempre (el orden importa: cada uno
 // lee lo que dejaron los anteriores en el contexto). Si un nodo nuevo necesita engancharse, se suma su archivo y su línea, y se pide en la entrega.
-import { registrarDesafios } from './desafios';
 import { registrarPrimerosPasos } from './primeros-pasos';
 import { crearContexto } from './arranque/contexto';
 import { registrarInterfaz } from './arranque/interfaz';
@@ -23,6 +22,38 @@ import { registrarPrueba } from './arranque/prueba';
 import { registrarPlanos } from './arranque/planos';
 import { registrarBucle } from './arranque/bucle-juego';
 import { registrarDepuracion } from './arranque/depuracion';
+import { registrarDesafios } from './arranque/desafios';
+import { instalarEnConsola } from './estabilidad/registro';
+
+/**
+ * Pedido de BL-MJ-7: la captura de fallos escucha desde la primera línea, antes de `registrarDepuracion`. Lo que falla mientras arranca (un error o
+ * una promesa rechazada sin atrapar) se guarda y, cuando `registrarDepuracion` ya instaló la captura de siempre y su placa, se le vuelve a entregar:
+ * así sale la placa «Algo falló» con el vehículo guardado antes. Si el arranque entero falla, el cartel «Blocky no pudo arrancar» lo cuenta.
+ */
+function capturaTemprana() {
+  instalarEnConsola();
+  const pendientes: Event[] = [];
+  const guardar = (e: Event): void => void pendientes.push(e);
+  window.addEventListener('error', guardar);
+  window.addEventListener('unhandledrejection', guardar);
+  const soltar = (): void => {
+    window.removeEventListener('error', guardar);
+    window.removeEventListener('unhandledrejection', guardar);
+  };
+  return {
+    pendientes,
+    /** Deja de guardar y entrega cada fallo pendiente a la captura de `registrarDepuracion` (una copia del evento: el navegador no deja despachar el mismo). */
+    entregar(): void {
+      soltar();
+      for (const e of pendientes.splice(0)) {
+        if (e instanceof ErrorEvent) window.dispatchEvent(new ErrorEvent('error', { message: e.message, error: e.error, filename: e.filename, lineno: e.lineno, colno: e.colno }));
+        else if (typeof PromiseRejectionEvent !== 'undefined' && e instanceof PromiseRejectionEvent) window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection', { promise: e.promise, reason: e.reason }));
+      }
+    },
+    soltar,
+  };
+}
+const temprana = capturaTemprana();
 
 async function arrancar(): Promise<void> {
   // — catalogo-piezas, modelo-vehiculo, simulacion-fisica, mundo-pruebas, render-escena, entrada-controles, presupuesto-rendimiento, guardado-planos —
@@ -53,9 +84,9 @@ async function arrancar(): Promise<void> {
   // `?ejemplo=…` en la dirección
   registrarEjemplos(ctx);
 
-  // — desafios — y — primeros-pasos —: huecos reservados para sus bloques.
-  registrarDesafios();
+  // — primeros-pasos — (BL-MJ-4) y — desafios — (BL-MJ-8): desafíos suma su entrada al menú «Más» de primeros pasos, por eso va después.
   registrarPrimerosPasos(ctx);
+  const desafios = registrarDesafios(ctx);
 
   // — estilo-visual —: los tokens están en src/estilo/tokens.css (provisionales, TODO(spec)).
 
@@ -68,12 +99,18 @@ async function arrancar(): Promise<void> {
 
   // Gancho para las pruebas automáticas y la depuración (sin efecto en el juego).
   registrarDepuracion(ctx, via);
+  // BL-MJ-8: los desafíos, para las pruebas de punta a punta.
+  Object.assign((window as unknown as { __blocky: object }).__blocky, { desafios });
+  // Pedido de BL-MJ-7: lo que falló antes de aquí, a la placa «Algo falló».
+  temprana.entregar();
 }
 
 arrancar().catch((e) => {
   console.error(e);
+  temprana.soltar();
+  const antes = temprana.pendientes.length;
   const div = document.createElement('div');
   div.className = 'bl-error';
-  div.textContent = `Blocky no pudo arrancar: ${e instanceof Error ? e.message : String(e)}`;
+  div.textContent = `Blocky no pudo arrancar: ${e instanceof Error ? e.message : String(e)}${antes > 0 ? ` (y ${antes} ${antes === 1 ? 'fallo' : 'fallos'} antes, en la consola)` : ''}`;
   document.body.appendChild(div);
 });
