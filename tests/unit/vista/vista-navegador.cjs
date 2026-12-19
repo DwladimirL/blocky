@@ -3,6 +3,7 @@
 //   2) se recuerda: al recargar, los atributos de <html> están puestos antes de que la interfaz exista y la hoja marca lo elegido;
 //   3) con toque (390 × 844, hasTouch): abrir, tocar «Claro», «Alto», «150 %», «Menos movimiento» y «Baja»; se aplica al instante;
 //   4) calidad: elegir despacha `bl:fijar-calidad` y la nota dice el escalón que contesta la escena (`bl:calidad-cambio`).
+// BL-VR-15: «Vista (Aa)» está en «Más» de arriba (BL-VR-11): `abrirMas` lo abre antes.
 // Uso: npx vite build && node tests/unit/vista/vista-navegador.cjs   (capturas en $CAPTURAS_VISTA o en la carpeta temporal, blocky-vista/)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -16,6 +17,18 @@ const fallas = [];
 const errores = [];
 const afirmar = (c, m) => (console.log(`  ${c ? '✓' : '✗'} ${m}`), c || fallas.push(m), c);
 const atributos = (page) => page.evaluate(() => Object.fromEntries([...document.documentElement.attributes].filter((a) => a.name.startsWith('data-')).map((a) => [a.name, a.value])));
+
+/** BL-VR-15: «Vista (Aa)» vive en el menú «Más» de arriba desde BL-VR-11; se abre antes si ◐ no se ve (con teclado, foco y Enter; con toque, un toque). */
+async function abrirMas(page, como) {
+  if (await page.isVisible('[data-prueba="vista"]')) return;
+  const mas = '[data-prueba="primeros-mas"] >> visible=true';
+  if (como === 'teclado') {
+    await page.focus('[data-prueba="primeros-mas"]');
+    await page.keyboard.press('Enter');
+  } else if (como === 'toque') await page.tap(mas);
+  else await page.click(mas);
+  await page.waitForSelector('[data-prueba="vista"]', { state: 'visible', timeout: 3000 }).catch(() => undefined);
+}
 
 async function abrir(ctx, etiqueta) {
   const page = await ctx.newPage();
@@ -47,6 +60,7 @@ async function abrir(ctx, etiqueta) {
     const calidadPedida = [];
     await page.exposeFunction('__anotarCalidad', (d) => calidadPedida.push(d));
     await page.evaluate(() => document.addEventListener('bl:fijar-calidad', (e) => window.__anotarCalidad(e.detail)));
+    await abrirMas(page, 'teclado');
     await page.focus('[data-prueba="vista"]');
     await page.keyboard.press('Enter');
     afirmar(await page.isVisible('[data-prueba="hoja-vista"]'), 'Enter sobre ◐ abre la hoja «Vista»');
@@ -85,7 +99,9 @@ async function abrir(ctx, etiqueta) {
     await page.screenshot({ path: path.join(CAPTURAS, 'teclado-oscuro-alto-150.png') });
     await page.keyboard.press('Escape');
     afirmar(!(await page.isVisible('[data-prueba="hoja-vista"]')), 'Esc cierra la hoja');
-    afirmar(await page.evaluate(() => document.activeElement?.dataset.prueba === 'vista'), 'el foco vuelve a ◐');
+    // ◐ vive en «Más» de arriba, que se cierra al elegir: el foco vuelve a ◐ si se ve y, si no, al botón «Más» que lo abrió (no al <body>).
+    const foco = await page.evaluate(() => document.activeElement?.dataset.prueba ?? document.activeElement?.tagName);
+    afirmar(foco === 'vista' || foco === 'primeros-mas', `el foco vuelve a ◐ o a «Más» (${foco})`);
     afirmar((await page.evaluate(() => window.__blocky.estado?.modo ?? 'taller')) !== 'manejo', 'Esc no sacó al juego del taller');
 
     console.log('2) Se recuerda al recargar');
@@ -94,6 +110,7 @@ async function abrir(ctx, etiqueta) {
     const alArmar = await page.evaluate(() => window.__attrsAlArmar);
     afirmar(alArmar && alArmar['data-tema'] === 'oscuro' && alArmar['data-contraste'] === 'alto' && alArmar['data-texto'] === '150' && alArmar['data-movimiento'] === 'reducido', `atributos puestos antes de armar la interfaz: ${JSON.stringify(alArmar)}`);
     afirmar((await page.evaluate(() => localStorage.getItem('blocky.calidad'))) === 'alta', 'la calidad elegida quedó guardada (blocky.calidad = alta)');
+    await abrirMas(page, 'raton');
     await page.click('[data-prueba="vista"]');
     const marcados = await page.$$eval('.bl-vista-hoja input:checked', (l) => l.map((i) => i.value));
     afirmar(JSON.stringify(marcados) === JSON.stringify(['oscuro', 'alto', '150', 'reducido', 'alta']), `la hoja marca lo guardado: ${marcados.join(', ')}`);
@@ -103,6 +120,7 @@ async function abrir(ctx, etiqueta) {
     console.log('3) Toque (390 × 844)');
     const tctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, serviceWorkers: 'block' });
     const tp = await abrir(tctx, 'toque');
+    await abrirMas(tp, 'toque');
     await tp.tap('[data-prueba="vista"]');
     afirmar(await tp.isVisible('[data-prueba="hoja-vista"]'), 'tocar ◐ abre la hoja');
     for (const [prueba, attr, valor] of [['vista-tema-claro', 'data-tema', 'claro'], ['vista-contraste-alto', 'data-contraste', 'alto'], ['vista-texto-125', 'data-texto', '125'], ['vista-movimiento-reducido', 'data-movimiento', 'reducido']]) {
