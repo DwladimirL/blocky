@@ -9,7 +9,10 @@ import type { MallaPieza } from '../../../src/contratos/malla';
 import { MOTIVO_PARTE_EN_DOS, masaMallaKg, resultadoOperacionBienFormado } from '../../../src/contratos/malla';
 import { mallaRelieve, volumenValido } from './comun';
 
-const mover = (m: MallaPieza, d: [number, number, number]): MallaPieza => ({ ...m, vertices: m.vertices.map((v) => ({ id: v.id, p: [v.p[0] + d[0], v.p[1] + d[1], v.p[2] + d[2]] })) });
+const mover = (m: MallaPieza, d: [number, number, number]): MallaPieza => ({
+  ...m,
+  vertices: m.vertices.map((v) => ({ id: v.id, p: [v.p[0] + d[0], v.p[1] + d[1], v.p[2] + d[2]] })),
+});
 const BLOQUE = BLOQUE_MALLA_EJEMPLO;
 const MADERA = 600; // kg/m³, solo para la cifra de masa de la prueba
 const ok = (r: ReturnType<typeof operarBooleana>) => {
@@ -77,7 +80,12 @@ describe('ids estables (D-101)', () => {
   it('una cara que no cambió conserva su id (la de atrás del Bloque tras un hueco por el frente)', () => {
     const r = ok(operarBooleana(BLOQUE, { tipo: 'restar', otra: mover(mallaCaja(100, 100, 100), [0, 0, 250]) }));
     const atras = BLOQUE.caras.find((c) => c.id === 13)!;
-    expect(r.malla.caras.find((c) => c.id === 13)?.v.slice().sort()).toEqual(atras.v.slice().sort());
+    expect(
+      r.malla.caras
+        .find((c) => c.id === 13)
+        ?.v.slice()
+        .sort(),
+    ).toEqual(atras.v.slice().sort());
   });
 
   it('conservarIds no reusa ids quitados', () => {
@@ -156,7 +164,12 @@ describe('piezas del CSG', () => {
     let bien = 0;
     for (let i = 0; i < 60; i++) {
       const tipo = (['restar', 'unir', 'intersecar'] as const)[i % 3]!;
-      const cil = solidoCilindro([((i * 37) % 100 - 50) / 1000, ((i * 11) % 60 - 30) / 1000, ((i * 53) % 100 - 50) / 1000], 0.05 + (i % 7) * 0.02, 0.8, (['x', 'y', 'z'] as const)[(i >> 1) % 3]!);
+      const cil = solidoCilindro(
+        [(((i * 37) % 100) - 50) / 1000, (((i * 11) % 60) - 30) / 1000, (((i * 53) % 100) - 50) / 1000],
+        0.05 + (i % 7) * 0.02,
+        0.8,
+        (['x', 'y', 'z'] as const)[(i >> 1) % 3]!,
+      );
       const r = booleanaConSolido(BLOQUE, tipo, cil);
       if (r.ok) {
         volumenValido(r.malla);

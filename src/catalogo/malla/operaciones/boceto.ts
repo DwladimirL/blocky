@@ -52,7 +52,11 @@ export function puntoDeBoceto(vista: VistaBoceto, uv: readonly [number, number],
 /** Por qué un contorno de boceto no sirve (o null): 3 o más puntos finitos, sin cruces y con área. Pura. */
 export function problemaDeContorno(contorno: unknown): string | null {
   if (!Array.isArray(contorno) || contorno.length < 3) return MOTIVOS_BOCETO.pocosPuntos;
-  if (!contorno.every((p) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= COORDENADA_MAX_MM)))
+  if (
+    !contorno.every(
+      (p) => Array.isArray(p) && p.length === 2 && p.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= COORDENADA_MAX_MM),
+    )
+  )
     return MOTIVOS_BOCETO.puntos;
   const pts = contorno as P2[];
   let area = 0;
@@ -77,7 +81,8 @@ export const boceto: OperacionBoceto = (malla: MallaPieza, pedido: PedidoBocetoC
   const problema = problemaDeContorno(pedido.contornoMm);
   if (problema) return { ok: false, motivo: problema };
   const prof = pedido.profundidadMm;
-  if (!(typeof prof === 'number' && Number.isSafeInteger(prof) && prof > 0 && prof <= 2 * COORDENADA_MAX_MM)) return { ok: false, motivo: MOTIVOS_BOCETO.profundidad };
+  if (!(typeof prof === 'number' && Number.isSafeInteger(prof) && prof > 0 && prof <= 2 * COORDENADA_MAX_MM))
+    return { ok: false, motivo: MOTIVOS_BOCETO.profundidad };
   if (pedido.atravesar && pedido.modo === 'extruir') return { ok: false, motivo: MOTIVOS_BOCETO.atravesarExtruir };
 
   // El plano de la pieza más cercano a la cámara (por su caja) y el más lejano.

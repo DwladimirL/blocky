@@ -21,7 +21,15 @@ import type {
   ResultadoOperacion,
   VerticeMm,
 } from '../../../contratos/malla';
-import { COORDENADA_MAX_MM, MOTIVO_ATRAVESARIA, PARED_MIN_HUECO_MM, TOLERANCIA_PLANA_MM, cajaDeMalla, codigoDeProblema, validarMalla } from '../../../contratos/malla';
+import {
+  COORDENADA_MAX_MM,
+  MOTIVO_ATRAVESARIA,
+  PARED_MIN_HUECO_MM,
+  TOLERANCIA_PLANA_MM,
+  cajaDeMalla,
+  codigoDeProblema,
+  validarMalla,
+} from '../../../contratos/malla';
 import { booleanaConSolido, normalPoligono, prismaPoligonos } from './booleanas';
 
 /** El margen por defecto del hueco, en mm (BL-P9 `Malla.md` MH1: «Hondo 100 mm, Margen 100 mm»). Extruir hacia afuera no lleva margen por defecto. */
@@ -63,7 +71,11 @@ const mm = (p: Vec3): VerticeMm => [Math.round(p[0]) || 0, Math.round(p[1]) || 0
 const esEntero = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x);
 
 type Ok = Extract<ResultadoOperacion, { ok: true }>;
-const falla = (motivo: string, codigo?: Extract<ResultadoOperacion, { ok: false }>['codigo']): ResultadoOperacion => ({ ok: false, motivo, ...(codigo ? { codigo } : {}) });
+const falla = (motivo: string, codigo?: Extract<ResultadoOperacion, { ok: false }>['codigo']): ResultadoOperacion => ({
+  ok: false,
+  motivo,
+  ...(codigo ? { codigo } : {}),
+});
 
 /** Valida el resultado de una operación: inválido → el motivo con su código; válido → tal cual. */
 export function validarResultado(r: Ok): ResultadoOperacion {
@@ -168,7 +180,13 @@ function dentroDe(q: Vec3, ps: readonly Vec3[], n: Vec3): boolean {
     const b = ps[j]!;
     // En el borde cuenta como dentro.
     const cr = (b[u]! - a[u]!) * (q[w]! - a[w]!) - (b[w]! - a[w]!) * (q[u]! - a[u]!);
-    if (Math.abs(cr) < 1e-6 && Math.min(a[u]!, b[u]!) - 1e-6 <= q[u]! && q[u]! <= Math.max(a[u]!, b[u]!) + 1e-6 && Math.min(a[w]!, b[w]!) - 1e-6 <= q[w]! && q[w]! <= Math.max(a[w]!, b[w]!) + 1e-6)
+    if (
+      Math.abs(cr) < 1e-6 &&
+      Math.min(a[u]!, b[u]!) - 1e-6 <= q[u]! &&
+      q[u]! <= Math.max(a[u]!, b[u]!) + 1e-6 &&
+      Math.min(a[w]!, b[w]!) - 1e-6 <= q[w]! &&
+      q[w]! <= Math.max(a[w]!, b[w]!) + 1e-6
+    )
       return true;
     if (a[w]! > q[w]! !== b[w]! > q[w]! && q[u]! < ((b[u]! - a[u]!) * (q[w]! - a[w]!)) / (b[w]! - a[w]!) + a[u]!) dentro = !dentro;
   }
@@ -321,7 +339,12 @@ export const extruir: OperacionExtruir = (malla: MallaPieza, pedido: PedidoExtru
   const regiones = regionesDeCaras(malla, [...new Set(pedido.caras)]);
   if (margen > 0 && regiones.some((r) => r.length > 1)) return falla(MOTIVOS_EXTRUIR.margenVarias);
 
-  if (pedido.atravesar) return atravesarCaras(malla, regiones.flat().map((c) => c.id), margen);
+  if (pedido.atravesar)
+    return atravesarCaras(
+      malla,
+      regiones.flat().map((c) => c.id),
+      margen,
+    );
 
   let m = malla;
   const nuevasV: IdVertice[] = [];
@@ -348,7 +371,9 @@ export const extruir: OperacionExtruir = (malla: MallaPieza, pedido: PedidoExtru
       const disponible = hondoDisponibleMm(malla, ids[0]!, boca);
       if (disponible - -d < PARED_MIN_HUECO_MM) {
         const hasta = Math.max(0, Math.floor(disponible - PARED_MIN_HUECO_MM));
-        const mide = Number.isFinite(disponible) ? ` (mide ${Math.round(disponible)} mm hasta la cara de enfrente; hasta ${hasta} mm deja ${PARED_MIN_HUECO_MM} mm de fondo)` : '';
+        const mide = Number.isFinite(disponible)
+          ? ` (mide ${Math.round(disponible)} mm hasta la cara de enfrente; hasta ${hasta} mm deja ${PARED_MIN_HUECO_MM} mm de fondo)`
+          : '';
         return falla(`${MOTIVO_ATRAVESARIA}${mide}`, 'atravesaria');
       }
     }
@@ -375,7 +400,14 @@ function atravesarCaras(malla: MallaPieza, ids: readonly IdCara[], margenMm: num
     const boca = margenMm > 0 ? puntosEncogidos(esquinas, margenMm) : esquinas;
     if (!boca) return falla(MOTIVOS_EXTRUIR.margenNoCabe);
     // El prisma empieza 1 mm afuera de la cara y sale por el otro lado.
-    const r = booleanaConSolido(m, 'restar', prismaPoligonos(boca.map((p) => add(p, n)), mul(n, -largo)));
+    const r = booleanaConSolido(
+      m,
+      'restar',
+      prismaPoligonos(
+        boca.map((p) => add(p, n)),
+        mul(n, -largo),
+      ),
+    );
     if (!r.ok) return r;
     m = r.malla;
   }
@@ -391,7 +423,8 @@ export const barrer: OperacionBarrer = (malla: MallaPieza, pedido: PedidoBarrer)
   if (malCaras) return falla(malCaras);
   const trazo = pedido.trazoMm;
   if (!Array.isArray(trazo) || trazo.length < 2) return falla(MOTIVOS_EXTRUIR.trazoCorto);
-  if (!trazo.every((p) => Array.isArray(p) && p.length === 3 && p.every((x) => esEntero(x) && Math.abs(x) <= COORDENADA_MAX_MM))) return falla(MOTIVOS_EXTRUIR.muyLejos);
+  if (!trazo.every((p) => Array.isArray(p) && p.length === 3 && p.every((x) => esEntero(x) && Math.abs(x) <= COORDENADA_MAX_MM)))
+    return falla(MOTIVOS_EXTRUIR.muyLejos);
   const ids = [...new Set(pedido.caras)];
   const pos = posicionesDe(malla);
   const normales = ids.map((id) => normalDe(malla.caras.find((c) => c.id === id)!, pos));

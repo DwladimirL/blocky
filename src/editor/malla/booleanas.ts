@@ -25,7 +25,15 @@ export interface VistaPreviaPieza extends VistaPreviaMalla {
   pasoAMalla: boolean;
 }
 
-const sinCifras = (motivo: string): CifrasMalla => ({ masaKg: null, volumenM3: null, triangulos: 0, topeTriangulos: TOPE_TRIANGULOS_MALLA, choque: 'sin-dato', piezasChoque: 0, motivoSinDato: motivo });
+const sinCifras = (motivo: string): CifrasMalla => ({
+  masaKg: null,
+  volumenM3: null,
+  triangulos: 0,
+  topeTriangulos: TOPE_TRIANGULOS_MALLA,
+  choque: 'sin-dato',
+  piezasChoque: 0,
+  motivoSinDato: motivo,
+});
 
 /** Las cifras de una malla con la densidad de su pieza (sin densidad: masa sin dato con su motivo). */
 function cifras(m: MallaPieza, def: DefinicionPieza | undefined, pieza: PiezaColocada): CifrasMalla {
@@ -36,13 +44,24 @@ function cifras(m: MallaPieza, def: DefinicionPieza | undefined, pieza: PiezaCol
  * La vista previa de `operar` sobre la pieza: las cifras de antes (de su malla, o de la que tendría al pasar a malla) y, si se aplica, las de después y la
  * pieza nueva. Si no se aplica, el motivo con su código (la hoja apaga Aplicar y lo dice). Pura.
  */
-export function vistaPreviaMoldear(pieza: PiezaColocada, def: DefinicionPieza | undefined, operar: OperarMalla, opciones: { topeTriangulos?: number } = {}): VistaPreviaPieza {
+export function vistaPreviaMoldear(
+  pieza: PiezaColocada,
+  def: DefinicionPieza | undefined,
+  operar: OperarMalla,
+  opciones: { topeTriangulos?: number } = {},
+): VistaPreviaPieza {
   const base = aMalla(pieza, def);
   const antes = base.ok ? cifras(base.malla, def, pieza) : sinCifras(base.motivo);
   const r = moldearPieza(pieza, def, operar, opciones);
   if (!r.ok) return { resultado: r, antes, pasoAMalla: false };
   const malla = r.pieza.malla!;
-  const resultado: ResultadoOperacion = { ok: true, malla, ...(r.nuevas ? { nuevas: r.nuevas } : {}), ...(r.avisos.length ? { avisos: r.avisos } : {}), ...(r.pasoAMalla ? { pasoAMalla: true } : {}) };
+  const resultado: ResultadoOperacion = {
+    ok: true,
+    malla,
+    ...(r.nuevas ? { nuevas: r.nuevas } : {}),
+    ...(r.avisos.length ? { avisos: r.avisos } : {}),
+    ...(r.pasoAMalla ? { pasoAMalla: true } : {}),
+  };
   return { resultado, antes, despues: cifras(malla, def, r.pieza), pieza: r.pieza, pasoAMalla: r.pasoAMalla };
 }
 
@@ -54,7 +73,10 @@ function deLocalAVehiculo(p: PiezaColocada, q: readonly [number, number, number]
 
 function deVehiculoALocal(p: PiezaColocada, v: Vector3): [number, number, number] {
   const inv = new Quaternion().copy(cuaternionDe(p.rotacion)).invert();
-  const l = v.clone().sub(new Vector3(...p.posicion)).applyQuaternion(inv);
+  const l = v
+    .clone()
+    .sub(new Vector3(...p.posicion))
+    .applyQuaternion(inv);
   return [p.espejada ? -l.x : l.x, l.y, l.z];
 }
 
@@ -97,7 +119,11 @@ export function combinarPiezas(
   const herramienta = aMalla(otra, defOtra);
   if (!herramienta.ok) {
     const b = aMalla(base, defBase);
-    return { resultado: { ok: false, motivo: `la herramienta no sirve: ${herramienta.motivo}` }, antes: b.ok ? cifras(b.malla, defBase, base) : sinCifras(b.motivo), pasoAMalla: false };
+    return {
+      resultado: { ok: false, motivo: `la herramienta no sirve: ${herramienta.motivo}` },
+      antes: b.ok ? cifras(b.malla, defBase, base) : sinCifras(b.motivo),
+      pasoAMalla: false,
+    };
   }
   const enBase = mallaEnMarcoDe(base, otra, herramienta.malla);
   return vistaPreviaMoldear(base, defBase, (m) => operarBooleana(m, { tipo, otra: enBase }), opciones);

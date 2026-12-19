@@ -1,7 +1,14 @@
 // F11 · BL-T11-OPS-A, criterio 14 y D-97: extruir una cara hacia afuera y hacia adentro (hueco ciego con margen), «atraviesa» con su medida, Atravesar como
 // resta del prisma, y barrer una cara por un trazo. Masa y volumen antes y después, ids estables.
 import { describe, expect, it } from 'vitest';
-import { barrer, extruir, hondoDisponibleMm, MOTIVOS_EXTRUIR, puntosEncogidos, type PedidoExtruirConMargen } from '../../../src/catalogo/malla/operaciones/extruir';
+import {
+  barrer,
+  extruir,
+  hondoDisponibleMm,
+  MOTIVOS_EXTRUIR,
+  puntosEncogidos,
+  type PedidoExtruirConMargen,
+} from '../../../src/catalogo/malla/operaciones/extruir';
 import { BLOQUE_CON_HUECO_EJEMPLO, BLOQUE_MALLA_EJEMPLO, CARA_ARRIBA_CAJA, FONDO_HUECO_EJEMPLO } from '../../../src/contratos/ejemplos/malla';
 import { MOTIVO_ATRAVESARIA, PARED_MIN_HUECO_MM, cajaDeMalla, masaMallaKg, normalDeCara } from '../../../src/contratos/malla';
 import { volumenValido } from './comun';
@@ -74,7 +81,16 @@ describe('hueco ciego (pocket, D-97)', () => {
   });
 
   it('mide contra lo que hay enfrente, no contra la caja: desde abajo, el fondo de un hueco de arriba está a 400 mm', () => {
-    expect(hondoDisponibleMm(BLOQUE_CON_HUECO_EJEMPLO, ABAJO, puntosEncogidos(BLOQUE_CON_HUECO_EJEMPLO.caras.find((c) => c.id === ABAJO)!.v.map((i) => BLOQUE_CON_HUECO_EJEMPLO.vertices.find((v) => v.id === i)!.p), 150)!)).toBe(400);
+    expect(
+      hondoDisponibleMm(
+        BLOQUE_CON_HUECO_EJEMPLO,
+        ABAJO,
+        puntosEncogidos(
+          BLOQUE_CON_HUECO_EJEMPLO.caras.find((c) => c.id === ABAJO)!.v.map((i) => BLOQUE_CON_HUECO_EJEMPLO.vertices.find((v) => v.id === i)!.p),
+          150,
+        )!,
+      ),
+    ).toBe(400);
     expect(ext({ caras: [ABAJO], distanciaMm: -400, margenMm: 150 }, BLOQUE_CON_HUECO_EJEMPLO)).toMatchObject({ ok: false, codigo: 'atravesaria' });
     expect(volumenValido(ok(ext({ caras: [ABAJO], distanciaMm: -399, margenMm: 150 }, BLOQUE_CON_HUECO_EJEMPLO)).malla)).toBe(121_000_000 - 200 * 200 * 399);
   });
@@ -107,21 +123,54 @@ describe('Atravesar (resta del prisma de la cara, D-97)', () => {
 
 describe('barrer una cara por un trazo', () => {
   it('sube 200 y luego 200 en diagonal: cada tramo suma área × avance por la normal (125 + 50 + 50 = 225 dm³)', () => {
-    const r = ok(barrer(BLOQUE, { caras: [ARRIBA], trazoMm: [[0, 250, 0], [0, 450, 0], [0, 650, 200]] }));
+    const r = ok(
+      barrer(BLOQUE, {
+        caras: [ARRIBA],
+        trazoMm: [
+          [0, 250, 0],
+          [0, 450, 0],
+          [0, 650, 200],
+        ],
+      }),
+    );
     expect(volumenValido(r.malla)).toBe(225_000_000);
     expect(cajaDeMalla(r.malla)!.max).toEqual([250, 650, 450]);
     expect(r.nuevas!.caras![0]).toBe(ARRIBA);
   });
 
   it('el trazo tiene que empezar sobre la cara y alejarse en cada tramo', () => {
-    expect(barrer(BLOQUE, { caras: [ARRIBA], trazoMm: [[0, 300, 0], [0, 450, 0]] })).toMatchObject({ ok: false, motivo: MOTIVOS_EXTRUIR.trazoLejos });
-    expect(barrer(BLOQUE, { caras: [ARRIBA], trazoMm: [[0, 250, 0], [0, 450, 0], [0, 400, 0]] })).toMatchObject({ ok: false, motivo: MOTIVOS_EXTRUIR.trazoVuelve });
+    expect(
+      barrer(BLOQUE, {
+        caras: [ARRIBA],
+        trazoMm: [
+          [0, 300, 0],
+          [0, 450, 0],
+        ],
+      }),
+    ).toMatchObject({ ok: false, motivo: MOTIVOS_EXTRUIR.trazoLejos });
+    expect(
+      barrer(BLOQUE, {
+        caras: [ARRIBA],
+        trazoMm: [
+          [0, 250, 0],
+          [0, 450, 0],
+          [0, 400, 0],
+        ],
+      }),
+    ).toMatchObject({ ok: false, motivo: MOTIVOS_EXTRUIR.trazoVuelve });
     expect(barrer(BLOQUE, { caras: [ARRIBA], trazoMm: [[0, 250, 0]] })).toMatchObject({ ok: false, motivo: MOTIVOS_EXTRUIR.trazoCorto });
   });
 
   it('un barrido que vuelve a meterse en la pieza se cruza: no se aplica', () => {
     // El fondo de un hueco (y = 150) sube 50 mm y luego se va de lado hacia la pared del hueco, por debajo de la boca (y = 250).
-    const r = barrer(BLOQUE_CON_HUECO_EJEMPLO, { caras: [FONDO_HUECO_EJEMPLO], trazoMm: [[0, 150, 0], [0, 200, 0], [300, 240, 0]] });
+    const r = barrer(BLOQUE_CON_HUECO_EJEMPLO, {
+      caras: [FONDO_HUECO_EJEMPLO],
+      trazoMm: [
+        [0, 150, 0],
+        [0, 200, 0],
+        [300, 240, 0],
+      ],
+    });
     expect(r.ok).toBe(false);
   });
 });

@@ -27,7 +27,19 @@ describe('tiempos con 1 516 triángulos (tope PA-21 1 536)', () => {
     ['validarMalla (referencia)', relieve, (m) => ({ ok: validarMalla(m).ok, malla: m }) as ResultadoOperacion],
     ['extruir +100 mm', relieve, (m) => extruir(m, { caras: [fondo(m)], distanciaMm: -0 + 100 })],
     ['hueco ciego 100 mm', relieve, (m) => extruir(m, { caras: [fondo(m)], distanciaMm: -100, margenMm: 100 } as Parameters<typeof extruir>[1])],
-    ['barrer 2 tramos', relieve, (m) => barrer(m, { caras: [fondo(m)], trazoMm: [[0, -200, 0], [0, -300, 0], [50, -400, 0]] })],
+    [
+      'barrer 2 tramos',
+      relieve,
+      (m) =>
+        barrer(m, {
+          caras: [fondo(m)],
+          trazoMm: [
+            [0, -200, 0],
+            [0, -300, 0],
+            [50, -400, 0],
+          ],
+        }),
+    ],
     ['restar (poste)', plana, (m) => operarBooleana(m, { tipo: 'restar', otra: poste })],
     ['unir (poste)', plana, (m) => operarBooleana(m, { tipo: 'unir', otra: poste })],
     ['intersecar (poste)', plana, (m) => operarBooleana(m, { tipo: 'intersecar', otra: poste })],

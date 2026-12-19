@@ -12,7 +12,12 @@ import { vistaPreviaMoldear, type VistaPreviaPieza } from './booleanas';
 type Opciones = { topeTriangulos?: number };
 
 /** Extruir (distancia > 0) o hueco (distancia < 0, con margen; `atravesar` para la resta de lado a lado) sobre una pieza. Pura. */
-export function extruirPieza(pieza: PiezaColocada, def: DefinicionPieza | undefined, pedido: PedidoExtruirConMargen, opciones: Opciones = {}): VistaPreviaPieza {
+export function extruirPieza(
+  pieza: PiezaColocada,
+  def: DefinicionPieza | undefined,
+  pedido: PedidoExtruirConMargen,
+  opciones: Opciones = {},
+): VistaPreviaPieza {
   return vistaPreviaMoldear(pieza, def, (m) => extruir(m, pedido), opciones);
 }
 
@@ -37,6 +42,11 @@ export function barrerPieza(pieza: PiezaColocada, def: DefinicionPieza | undefin
 }
 
 /** El boceto en vista exacta: extruir (une) o cortar (resta) el contorno sobre la pieza. Pura. */
-export function bocetoEnPieza(pieza: PiezaColocada, def: DefinicionPieza | undefined, pedido: PedidoBocetoConAtravesar, opciones: Opciones = {}): VistaPreviaPieza {
+export function bocetoEnPieza(
+  pieza: PiezaColocada,
+  def: DefinicionPieza | undefined,
+  pedido: PedidoBocetoConAtravesar,
+  opciones: Opciones = {},
+): VistaPreviaPieza {
   return vistaPreviaMoldear(pieza, def, (m) => boceto(m, pedido), opciones);
 }

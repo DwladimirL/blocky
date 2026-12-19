@@ -10,7 +10,10 @@ import { combinarPiezas, MOTIVO_EN_LA_GEMELA, operarConEspejo, seleccionTrasOper
 import { barrerPieza, bocetoEnPieza, extruirPieza, huecoEnPieza } from '../../../src/editor/malla/extruir';
 import { BLOQUE, pieza, volumenValido } from './comun';
 
-const mover = (m: MallaPieza, d: [number, number, number]): MallaPieza => ({ ...m, vertices: m.vertices.map((v) => ({ id: v.id, p: [v.p[0] + d[0], v.p[1] + d[1], v.p[2] + d[2]] })) });
+const mover = (m: MallaPieza, d: [number, number, number]): MallaPieza => ({
+  ...m,
+  vertices: m.vertices.map((v) => ({ id: v.id, p: [v.p[0] + d[0], v.p[1] + d[1], v.p[2] + d[2]] })),
+});
 const conVertice = (m: MallaPieza, p: [number, number, number]) => m.vertices.some((v) => v.p[0] === p[0] && v.p[1] === p[1] && v.p[2] === p[2]);
 
 describe('vista previa (VistaPreviaMalla)', () => {
@@ -41,9 +44,25 @@ describe('vista previa (VistaPreviaMalla)', () => {
     const e = extruirPieza(p1, BLOQUE, { caras: [12], distanciaMm: 50 });
     expect(e.pasoAMalla).toBe(false);
     expect(e.despues!.volumenM3!).toBeGreaterThan(e.antes.volumenM3!);
-    const b = barrerPieza(p1, BLOQUE, { caras: [12], trazoMm: [[0, 0, 250], [0, 0, 300]] });
+    const b = barrerPieza(p1, BLOQUE, {
+      caras: [12],
+      trazoMm: [
+        [0, 0, 250],
+        [0, 0, 300],
+      ],
+    });
     expect(b.despues!.volumenM3).toBeCloseTo(0.121 + 0.0125, 9);
-    const k = bocetoEnPieza(p1, BLOQUE, { vista: 'frente', contornoMm: [[-50, -50], [50, -50], [50, 50], [-50, 50]], profundidadMm: 100, modo: 'cortar' });
+    const k = bocetoEnPieza(p1, BLOQUE, {
+      vista: 'frente',
+      contornoMm: [
+        [-50, -50],
+        [50, -50],
+        [50, 50],
+        [-50, 50],
+      ],
+      profundidadMm: 100,
+      modo: 'cortar',
+    });
     expect(k.despues!.volumenM3).toBeCloseTo(0.12, 9);
   });
 

@@ -8,7 +8,14 @@ import type { PiezaColocada } from '../../../src/contratos/vehiculo';
 export const CATALOGO = cargarCatalogo();
 export const BLOQUE = CATALOGO.obtener('bloque')!;
 
-export const pieza = (extra: Partial<PiezaColocada> = {}): PiezaColocada => ({ uid: 'a', tipo: 'bloque', posicion: [0, 0.25, 0], rotacion: [0, 0, 0], enGrilla: true, ...extra });
+export const pieza = (extra: Partial<PiezaColocada> = {}): PiezaColocada => ({
+  uid: 'a',
+  tipo: 'bloque',
+  posicion: [0, 0.25, 0],
+  rotacion: [0, 0, 0],
+  enGrilla: true,
+  ...extra,
+});
 
 /** Volumen en mm³ de una malla que tiene que ser válida (falla la prueba si no lo es). */
 export function volumenValido(m: MallaPieza): number {
@@ -63,10 +70,30 @@ export function mallaRelieve(nx = 26, nz = 27, amplitudMm = 30): MallaPieza {
       cara([arriba(i, j), arriba(i + 1, j + 1), arriba(i, j + 1)], [0, 1, 0]);
     }
   const lado = (bordes: number[], a: number, c: number, afuera: Vec3) => cara([...bordes, c, a], afuera);
-  lado(Array.from({ length: nx + 1 }, (_, i) => arriba(i, 0)), b + 0, b + 1, [0, 0, -1]);
-  lado(Array.from({ length: nx + 1 }, (_, i) => arriba(i, nz)), b + 3, b + 2, [0, 0, 1]);
-  lado(Array.from({ length: nz + 1 }, (_, j) => arriba(0, j)), b + 0, b + 3, [-1, 0, 0]);
-  lado(Array.from({ length: nz + 1 }, (_, j) => arriba(nx, j)), b + 1, b + 2, [1, 0, 0]);
+  lado(
+    Array.from({ length: nx + 1 }, (_, i) => arriba(i, 0)),
+    b + 0,
+    b + 1,
+    [0, 0, -1],
+  );
+  lado(
+    Array.from({ length: nx + 1 }, (_, i) => arriba(i, nz)),
+    b + 3,
+    b + 2,
+    [0, 0, 1],
+  );
+  lado(
+    Array.from({ length: nz + 1 }, (_, j) => arriba(0, j)),
+    b + 0,
+    b + 3,
+    [-1, 0, 0],
+  );
+  lado(
+    Array.from({ length: nz + 1 }, (_, j) => arriba(nx, j)),
+    b + 1,
+    b + 2,
+    [1, 0, 0],
+  );
   cara([b, b + 1, b + 2, b + 3], [0, -1, 0]);
   return { version: VERSION_MALLA, vertices, caras, siguienteId: id };
 }

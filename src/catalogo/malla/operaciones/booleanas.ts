@@ -88,7 +88,10 @@ export function conservarIds(antes: Pick<MallaPieza, 'vertices' | 'caras' | 'sig
 }
 
 /** Lo que es nuevo en `despues` respecto de `antes` (para `ResultadoOperacion.nuevas`): ids que antes no existían. Pura. */
-export function idsNuevos(antes: Pick<MallaPieza, 'vertices' | 'caras'>, despues: Pick<MallaPieza, 'vertices' | 'caras'>): { vertices: IdVertice[]; caras: IdCara[] } {
+export function idsNuevos(
+  antes: Pick<MallaPieza, 'vertices' | 'caras'>,
+  despues: Pick<MallaPieza, 'vertices' | 'caras'>,
+): { vertices: IdVertice[]; caras: IdCara[] } {
   const va = new Set(antes.vertices.map((v) => v.id));
   const ca = new Set(antes.caras.map((c) => c.id));
   return { vertices: despues.vertices.filter((v) => !va.has(v.id)).map((v) => v.id), caras: despues.caras.filter((c) => !ca.has(c.id)).map((c) => c.id) };
@@ -213,7 +216,8 @@ export function sinAstillas(tris: readonly (readonly Vec3[])[], semillasMm: read
         const db = Math.hypot(...sub(pos[v]!, pos[b]!));
         const [cerca, d] = da <= db ? [a, da] : [b, db];
         const largo = Math.hypot(...sub(pos[a]!, pos[b]!));
-        if (d <= Math.max(COLAPSAR_MM, Math.min(COLAPSAR_MAX_MM, largo * COLAPSAR_RELATIVO)) && !destino.has(cerca) && ![...destino.values()].includes(v)) destino.set(v, cerca);
+        if (d <= Math.max(COLAPSAR_MM, Math.min(COLAPSAR_MAX_MM, largo * COLAPSAR_RELATIVO)) && !destino.has(cerca) && ![...destino.values()].includes(v))
+          destino.set(v, cerca);
       }
     if (destino.size > 0) {
       caras = caras.map((c) => c.map((i) => destino.get(i) ?? i)).filter((c) => new Set(c).size === 3);
@@ -283,7 +287,12 @@ export const MOTIVOS_OPS_BOOLEANAS = {
  */
 export const operarBooleana: OperacionBooleana = (base: MallaPieza, pedido: PedidoBooleana): ResultadoOperacion => {
   if (pedido.tipo !== 'unir' && pedido.tipo !== 'restar' && pedido.tipo !== 'intersecar') return { ok: false, motivo: MOTIVOS_OPS_BOOLEANAS.tipo };
-  return booleanaConSolido(base, pedido.tipo, mallaAPoligonos(pedido.otra), pedido.otra.vertices.map((v) => v.p as Vec3));
+  return booleanaConSolido(
+    base,
+    pedido.tipo,
+    mallaAPoligonos(pedido.otra),
+    pedido.otra.vertices.map((v) => v.p as Vec3),
+  );
 };
 
 // — Prismas —
@@ -406,7 +415,8 @@ export function contornoSeCruza(pts: readonly P2[]): boolean {
       const o4 = orient(c, d, b);
       if (o1 * o2 < 0 && o3 * o4 < 0) return true;
       // Toques en un punto (colineales que se solapan o un vértice sobre otro lado) también rompen el contorno.
-      const sobre = (p: P2, q: P2, r: P2) => Math.min(p[0], q[0]) <= r[0] && r[0] <= Math.max(p[0], q[0]) && Math.min(p[1], q[1]) <= r[1] && r[1] <= Math.max(p[1], q[1]);
+      const sobre = (p: P2, q: P2, r: P2) =>
+        Math.min(p[0], q[0]) <= r[0] && r[0] <= Math.max(p[0], q[0]) && Math.min(p[1], q[1]) <= r[1] && r[1] <= Math.max(p[1], q[1]);
       if ((o1 === 0 && sobre(a, b, c)) || (o2 === 0 && sobre(a, b, d)) || (o3 === 0 && sobre(c, d, a)) || (o4 === 0 && sobre(c, d, b))) return true;
     }
   }
