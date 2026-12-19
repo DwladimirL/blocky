@@ -9,6 +9,7 @@ import { escenarioPorId } from '../mundo/escenarios';
 import { FranjaDesafio, HojaDesafios, PlacaResultado } from '../ui/desafios';
 import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
+import { cargarFisica, estadoFisica, type EstadoCargaFisica } from '../fisica/cargar';
 
 /** Lo que el arranque deja a las pruebas de punta a punta (`window.__blocky.desafios`). */
 export interface ApiDesafios {
@@ -30,6 +31,33 @@ export function muestraDePrueba(p: SesionPrueba): MuestraDesafio | null {
     velocidadKmh: t.velocidadKmh,
     ...(t.escapesBanco ? { escapes: t.escapesBanco } : {}),
   };
+}
+
+/** Lo que la franja necesita saber de la carga de la física (en la app, `src/fisica/cargar.ts`; las pruebas pasan un cargador falso). */
+export interface CargaFisicaFranja {
+  estado: () => EstadoCargaFisica;
+  /** La misma promesa que espera «Probar ▶»: mientras carga, no pide otra carga. */
+  cargar: () => Promise<unknown>;
+}
+
+/**
+ * Pinta la franja justo después de `ctx.entrarPrueba()` (BL-VR-21). Con la física ya cargada, la prueba abrió (o no) en el acto: la franja queda
+ * «con prueba» o «sin prueba» enseguida, como antes de F14. Si la física aún carga (D-124), la prueba entra cuando termina: la franja se vuelve a
+ * pintar entonces, después de que «Probar ▶» entró (la promesa es la misma y su `then` se pidió antes), salvo que el reto ya no sea el activo.
+ * Si la carga se cancela o falla, la franja se queda «sin prueba». Devuelve la espera, o null si no hubo que esperar.
+ */
+export function pintarFranjaTrasEntrar(
+  mostrar: (enPrueba: boolean) => void,
+  hayPrueba: () => boolean,
+  sigueActivo: () => boolean,
+  fisica: CargaFisicaFranja = { estado: estadoFisica, cargar: cargarFisica },
+): Promise<void> | null {
+  mostrar(hayPrueba());
+  if (hayPrueba() || fisica.estado() !== 'cargando') return null;
+  const repintar = (): void => {
+    if (sigueActivo()) mostrar(hayPrueba());
+  };
+  return fisica.cargar().then(repintar, repintar);
 }
 
 /** Lo mismo que un `Storage`, o null si el navegador no deja usarlo. */
@@ -86,7 +114,12 @@ export function registrarDesafios(ctx: Contexto): ApiDesafios {
     franja.mostrar(d, false);
     ctx.entrarPrueba();
     // Si la prueba no abrió (la creación no se puede manejar: el aviso ya lo dijo), el reto queda activo para «Probar ▶».
-    franja.mostrar(d, !!ctx.prueba);
+    // Si la física aún carga, la franja se vuelve a pintar cuando la prueba entra de verdad (BL-VR-21).
+    void pintarFranjaTrasEntrar(
+      (enPrueba) => franja.mostrar(d, enPrueba),
+      () => !!ctx.prueba,
+      () => activo === d,
+    );
   }
 
   function dejar(): void {
