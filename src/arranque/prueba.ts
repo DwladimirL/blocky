@@ -2,7 +2,7 @@
 import type { PerfilEntrada } from '../contratos/entrada';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { diagnosticarTaller, reiniciarDiagnosticoDePrueba } from '../diagnostico/diagnostico';
-import { esUnionDeMecanismo, rotulasEntreRuedas } from '../fisica/simulacion';
+import { esUnionDeMecanismo, rotulasEntreRuedas } from '../fisica/puras';
 import { puedeManejarse, tipoVehiculoDe, usaJoystick } from '../manejo/ordenes';
 import { SesionPrueba } from '../manejo/prueba';
 import { DibujoEnganches } from '../render/enganche';
@@ -18,7 +18,7 @@ import { escenarioPorId, OLEAJE_MAR_POR_DEFECTO, terrenosDeClima } from '../mund
 import { cifrasEnElAgua } from '../stats/agua';
 import { ClimaUI, PlacaAgua, type TerrenoClima } from '../ui/clima';
 import { PARED } from '../mundo/escenarios';
-import { QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE, textoPlacaAgua, textoPlacaHelicePrueba, type LecturaAgua } from '../manejo/prueba';
+import { QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE, textoPlacaAgua, textoPlacaHelicePrueba, type LecturaAgua } from '../manejo/textos-prueba';
 import type { AvisoBandaF13 } from '../ui/modo-escenario';
 
 /** BL-T13-ARREGLOS (BL-F13-VIVO 7): la placa del agua de la prueba (la monta `registrarClima`, solo con `?f13`). */

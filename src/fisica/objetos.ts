@@ -6,6 +6,9 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import type { Vec3 } from '../contratos/comunes';
 import type { ElementoMundo, RecorridoElemento } from '../contratos/mundo';
 import { elementoBienFormado } from '../contratos/mundo';
+// D-125 (BL-T14-CARGA): `SUELTOS_AVISO_FPS` vive en `puras.ts` (sin Rapier); se vuelve a exportar aquí.
+import { SUELTOS_AVISO_FPS } from './puras';
+export { SUELTOS_AVISO_FPS } from './puras';
 
 /**
  * Grupo de colisión de los objetos: el mismo que el suelo de la prueba (miembro del grupo 1, choca con todos), así el vehículo (que solo choca con el grupo 1)
@@ -36,8 +39,6 @@ const VY_SENTIDO_MS = 0.05;
  * de 1 s (58–59 FPS) no lo dispare: ese caso ya lo dice el aviso de fluidez de siempre.
  */
 export const FPS_BAJO_SUELTOS = 50;
-/** Cuántos sueltos en la prueba hacen falta para culparlos de los FPS bajos: con menos, cuestan poco (≈ 0,1 ms por paso con 40, BL-T12-OBJETOS) y la causa es otra. */
-export const SUELTOS_AVISO_FPS = 10;
 /**
  * BL-T12-ARREGLOS (BL-F12-VIVO, umbral de A4): cuánto tienen que bajar los FPS respecto a los de base (la prueba sin sueltos) para culpar a los sueltos, como
  * fracción (0,1 = 10 %). Un equipo que ya iba bajo 50 FPS sin sueltos no recibe el aviso por ir igual de lento con ellos.

@@ -5,7 +5,7 @@ import { diagnosticarPrueba, reiniciarDiagnosticoDePrueba } from '../diagnostico
 import { estadoPanelBanco } from '../ui/estado-banco';
 import { avisoDeEvento, avisoDeObjeto, type AvisoBanda } from '../render/objetos-mundo';
 import type { EventoCinta } from '../fisica/cinta';
-import { SUELTOS_AVISO_FPS } from '../fisica/objetos';
+import { SUELTOS_AVISO_FPS } from '../fisica/puras';
 import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
 import { registrarAudio } from '../audio/registro';
