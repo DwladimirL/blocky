@@ -23,7 +23,7 @@ TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vites
 ## Reglas que no se rompen
 - **Toda cifra en pantalla lleva unidad y dice qué la sube o la baja** (tipo `Cifra` de `src/contratos/stats.ts`). Lo que no se puede calcular sale «—» con su motivo, nunca 0.
 - **Todo control funciona con teclado y con toque.** La entrada pasa por `src/entrada/` como acciones abstractas; ningún sistema lee teclas directamente. Si un dedo sale del área o la pestaña pierde el foco, los ejes vuelven a 0.
-- Probar el vehículo no modifica el grafo (D-11): la física trabaja sobre una copia.
+- Probar el vehículo no modifica el grafo (D-11): la física trabaja sobre una copia. Excepción de D-121 (solo con `?f13` hasta la puerta de F13): al volver al taller, el daño de la prueba (`DanoDePrueba`) entra al grafo por `ModeloVehiculo.aplicarDanoDePrueba` como el paso «Daño de la prueba», que se deshace; «Reparar» (`ModeloVehiculo.reparar`) lo quita, también como un paso. La prueba nunca escribe el grafo: el taller lo aplica (`src/vehiculo/dano.ts`).
 - Los colores y medidas de la interfaz salen de `src/estilo/tokens.css`; no se escriben a mano en otro lado.
 - **Cada sesión escribe solo en su territorio; lo demás se pide en la entrega.**
 

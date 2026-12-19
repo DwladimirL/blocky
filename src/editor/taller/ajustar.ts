@@ -27,8 +27,14 @@ import type { HelicePieza } from '../../contratos/catalogo';
 import type { Uid } from '../../contratos/comunes';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { clonarGrafo, nuevoUid } from '../../vehiculo/modelo';
+import { conMedida } from '../../historial/nombres';
+import type { DefinicionPieza } from '../../contratos/catalogo';
 import { acotarHelice, heliceDePieza, sentidoDeHelice } from '../../catalogo/helice';
 import { estadoHojaHelice, motoresDeHelice, motorMasCercano, PanelHelice, type CampoHelice } from '../../ui/panel-helice';
+import type { DanoDePrueba } from '../../contratos/dano';
+import { danoDePruebaBienFormado } from '../../contratos/dano';
+import { danoEnGrafo, grafoConDano, textoReparado } from '../../vehiculo/dano';
+import { alCambiarDano, EVENTO_DANO_DE_PRUEBA, EVENTO_DESHACER_REPARAR, EVENTO_REPARAR, mostrarReparado, ponerElegidasConDano, restaurarPlacaDano, type DetalleReparar } from '../../ui/resumen-dano';
 
 /**
  * BL-VR-16 (pedido de BL-T13-CIERRE-A): une la hélice `uid` con una bisagra al Motor eléctrico más cercano (su `eje` con la `base` del motor), como la traen los
@@ -48,12 +54,71 @@ export function unirHeliceAlMotor(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid
   return { ok: true, grafo: g, motor };
 }
 
+/** BL-VR-18 (pedido al cierre): el nombre del paso al cambiar la hélice, con su medida: «Diámetro de la hélice 0,3 m», «Paso de la hélice 0,2 m». Pura. */
+export function nombrePasoHelice(campo: CampoHelice, valorM: number): string {
+  return conMedida(campo === 'diametroM' ? 'Diámetro de la hélice' : 'Paso de la hélice', valorM, 'm');
+}
+
+/** BL-VR-18: el nombre del paso al ajustar el escape o la cinta, con la medida nueva («Largo del péndulo 0,25 m», «Velocidad 1,5 m/s»). Pura. */
+export function nombrePasoAjuste(d: DefinicionPieza, p: PiezaColocada, campo: CampoAjustePieza): string {
+  const f = filasAjustePieza(d, p).find((x) => x.campo === campo);
+  if (!f) return 'Ajustar pieza';
+  return f.unidad === 'dientes' ? `${f.nombre} ${f.valor}` : conMedida(f.nombre, f.valor, f.unidad);
+}
+
 /** La hoja de la hélice de cada taller y lo que se arrastra (fuera de la clase: los campos de una capa se pisan si el constructor de la base ya sincroniza). */
 const PANELES_HELICE = new WeakMap<object, { panel: PanelHelice; previa: HelicePieza | null; recorte: string | null }>();
 
 export abstract class TallerAjustar extends TallerModelarConectar {
+  constructor(...args: ConstructorParameters<typeof TallerModelarConectar>) {
+    super(...args);
+    // F13 (D-121, BL-T13-REPARAR): el daño de la prueba entra al grafo y «Reparar» lo quita, los dos como pasos del historial. Los eventos los manda la placa
+    // del daño (`src/ui/resumen-dano.ts`), que solo sale con `?f13`: sin la bandera ningún evento llega y el taller no cambia.
+    if (typeof window !== 'undefined') {
+      window.addEventListener(EVENTO_DANO_DE_PRUEBA, (e) => this.recibirDano((e as CustomEvent<DanoDePrueba>).detail));
+      window.addEventListener(EVENTO_REPARAR, (e) => this.repararDano((e as CustomEvent<DetalleReparar>).detail?.piezas ?? null));
+      window.addEventListener(EVENTO_DESHACER_REPARAR, () => this.deshacerReparar());
+    }
+  }
+
+  /** F13 (D-121): escribe el daño de la prueba que terminó en el grafo, como el paso «Daño de la prueba». Un daño mal armado se ignora. */
+  recibirDano(dano: DanoDePrueba): boolean {
+    if (!dano || !danoDePruebaBienFormado(dano).ok) return false;
+    return this.modelo.aplicarDanoDePrueba(dano);
+  }
+
+  /** F13 (D-121, DA3–DA5): «Reparar» estas piezas (null = todo) como un paso del historial; la placa pasa a «Reparado: …» con «Deshacer». */
+  repararDano(piezas: Uid[] | null): boolean {
+    const r = this.modelo.reparar(piezas);
+    if (!r) return false;
+    const d = danoEnGrafo(this.modelo.grafo);
+    mostrarReparado(textoReparado(r), piezas, grafoConDano(this.modelo.grafo), d.abolladas.length + d.rotas.length);
+    return true;
+  }
+
+  /** «Deshacer» de la placa «Reparado»: deshace el último paso (el de reparar) y la placa vuelve a contar el daño. */
+  private deshacerReparar(): void {
+    this.modelo.deshacer();
+    restaurarPlacaDano();
+  }
+
+  /** Las piezas elegidas que tienen daño (abolladas o tocadas por una unión rota): «Reparar lo elegido» en la placa. */
+  protected elegidasConDano(): Uid[] {
+    const g = this.modelo.grafo;
+    const rotas = new Set(g.uniones.filter((u) => u.rota === true).flatMap((u) => [u.a.pieza, u.b.pieza]));
+    return this.seleccion.filter((uid) => rotas.has(uid) || g.piezas.find((p) => p.uid === uid)?.dano !== undefined);
+  }
+
+  protected override alCambiarSeleccion(): void {
+    super.alCambiarSeleccion();
+    ponerElegidasConDano(this.elegidasConDano());
+  }
+
   /** Lleva al panel lo que hay que mostrar con la herramienta y la elección de ahora. */
   protected sincronizarPanel(): void {
+    ponerElegidasConDano(this.elegidasConDano());
+    const dano = danoEnGrafo(this.modelo.grafo);
+    alCambiarDano(dano.abolladas.length + dano.rotas.length);
     const h = this.herramienta?.tipo;
     const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null, encaje: this.libre ? null : this.modoEncaje };
     const g = this.modelo.vista as GrafoVehiculo;
@@ -202,7 +267,8 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     d.recorte = r.recortada;
     if (r.recortada) this.oyentes.alAviso(r.recortada);
     if (r.helice.diametroM === h.diametroM && r.helice.pasoM === h.pasoM) return this.sincronizarHelice();
-    this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, { ...structuredClone(e.p), helice: r.helice }));
+    const cambio: CampoHelice = r.helice.diametroM !== h.diametroM ? 'diametroM' : 'pasoM';
+    this.modelo.aplicarConNombre(grafoConPieza(this.modelo.grafo, { ...structuredClone(e.p), helice: r.helice }), nombrePasoHelice(cambio, r.helice[cambio]));
   }
 
   /** BL-T13-ARREGLOS (resto de BL-VR-16): el sentido de giro de la hélice elegida, en un paso de deshacer («Sentido de la hélice»). */
@@ -219,7 +285,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     if (!e) return;
     const r = unirHeliceAlMotor(this.modelo.grafo, this.def, e.p.uid);
     if (!r.ok) return this.oyentes.alAviso(`No se puede unir: ${r.motivo}.`);
-    this.modelo.aplicarCambio(r.grafo);
+    this.modelo.aplicarConNombre(r.grafo, 'Unir hélice al motor');
     const nombre = this.def(r.grafo.piezas.find((x) => x.uid === r.motor)!.tipo)?.nombre ?? 'motor';
     this.oyentes.alAviso(`Hélice unida al ${nombre} con una bisagra: gira con él, como una rueda.`);
   }
@@ -472,7 +538,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
       return;
     }
     if (tipo === 'cinta' ? JSON.stringify(r.pieza.cinta) === JSON.stringify(e.p.cinta) : JSON.stringify(r.pieza.escape) === JSON.stringify(e.p.escape)) return this.sincronizarPanel();
-    this.modelo.aplicarCambio(grafoConPieza(this.modelo.grafo, r.pieza));
+    this.modelo.aplicarConNombre(grafoConPieza(this.modelo.grafo, r.pieza), nombrePasoAjuste(e.d, r.pieza, campo));
   }
 
   /** Ancla la pieza elegida a la mesa del banco de pruebas, o la suelta. Un solo paso de deshacer; reemplaza a la que estuviera anclada. */

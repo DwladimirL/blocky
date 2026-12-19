@@ -152,6 +152,14 @@ export function avisoHeliceFuera(): AvisoBandaF13 {
   };
 }
 
+/**
+ * BL-T13-REPARAR (BL-F13-VIVO pasada 2): ¿alguna hélice empuja de nuevo? Empuje distinto de 0 N y sin motivo (está bajo el agua). Con esto se quita A11
+ * «La hélice no empuja: está fuera del agua», que si no seguía a la vista con el barco a flote y la hélice empujando ~975 N. Pura.
+ */
+export function heliceEmpujaDeNuevo(estados: readonly { empujeN: number; motivo?: string }[]): boolean {
+  return estados.some((h) => h.empujeN !== 0 && !h.motivo);
+}
+
 /** BL-T13-ARREGLOS (A12, nuevo): la banda «La hélice no gira: ningún motor la mueve» (`warn`), con «Empuje 0 N». Pura. */
 export function avisoHeliceSinMotor(uid: Uid): AvisoBandaF13 {
   return {
@@ -274,6 +282,8 @@ export class SesionPrueba {
   /** true si el vehículo tiene un motor de cilindros: el HUD suma el combustible. */
   readonly conMotorCilindros: boolean;
   private primerCuadro = true;
+  /** BL-T13-REPARAR: A11 «La hélice no empuja» está en la banda (para quitarlo cuando vuelve a empujar). */
+  private heliceFueraEnBanda = false;
   /** F13: el ángulo dibujado de cada Hélice, en radianes (se integra con las rpm de la física en cada cuadro). */
   private readonly giroHelices = new Map<Uid, number>();
   /** Los botones de grupo 1 a 9 y el estado de cada actuador (D-39): vive en la sesión, nunca en el grafo (D-11). */
@@ -325,6 +335,8 @@ export class SesionPrueba {
        * Sin ella (pruebas en Node), salen como texto por `avisar`, como antes.
        */
       avisarBanda?: (a: AvisoBandaF13) => void;
+      /** BL-T13-REPARAR (BL-F13-VIVO pasada 2): quita de la banda un aviso que ya no vale (A11 cuando la hélice vuelve a empujar). */
+      retirarBanda?: (clave: string) => void;
       /** BL-T13-ARREGLOS (BL-F13-VIVO 7): con `f13`, la lectura del agua para la placa de la prueba, cada 100 ms del dibujo. */
       alLeerAgua?: (l: LecturaAgua | null) => void;
     } = {},
@@ -482,6 +494,11 @@ export class SesionPrueba {
     // Los avisos de los actuadores ya no salen como aviso emergente (BL-T4-INTERFAZ): el HUD de mecanismos y la banda del diagnóstico los dicen, con su cifra, una sola vez.
     this.altitudMaxM = Math.max(this.altitudMaxM, res.telemetria.altitudM);
     const banda = this.opciones.f13 ? this.opciones.avisarBanda : undefined;
+    // BL-T13-REPARAR (BL-F13-VIVO pasada 2): A11 se va de la banda cuando la hélice vuelve a empujar.
+    if (this.heliceFueraEnBanda && heliceEmpujaDeNuevo(this.sim.estadosHelices())) {
+      this.heliceFueraEnBanda = false;
+      this.opciones.retirarBanda?.(avisoHeliceFuera().clave);
+    }
     for (const a of res.avisos) {
       // F8: si el tren paró antes de un tramo con fallo, el aviso lo dice (BL-P6 `TrenEnVia.md`).
       if (a === 'fin-de-via' && this.sim.motivoFin === 'tramo-sin-guia') this.avisar(TEXTO_TRAMO_SIN_GUIA);
@@ -495,7 +512,10 @@ export class SesionPrueba {
           if (banda) banda(avisoSeSolto(c.pieza, this.nombrePieza(c.pieza), c.fuerzaN, c.capacidadN));
           else this.avisar(textoSeSolto(this.nombrePieza(c.pieza), c.fuerzaN, c.capacidadN));
         }
-      } else if (a === 'helice-fuera-del-agua' && banda) banda(avisoHeliceFuera());
+      } else if (a === 'helice-fuera-del-agua' && banda) {
+        banda(avisoHeliceFuera());
+        this.heliceFueraEnBanda = true;
+      }
       else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));

@@ -72,3 +72,11 @@
 .bl-dano-fila__que { color: var(--ink-muted); font-size: 0.85em; }
 .bl-hoja-dano__pie { margin: 0; color: var(--ink-muted); }
 .bl-hoja-dano__teclas { margin: 0; padding: var(--space-1) var(--space-2); background: var(--surface-sunken); color: var(--ink-muted); border-radius: var(--radius-s); font-size: 0.85em; }
+/* BL-T13-REPARAR (DA3–DA5): «Reparar todo» en `accent`, «Reparar» por fila, placa «Reparado» con «Deshacer». */
+.bl-placa-dano [hidden] { display: none !important; }
+.bl-placa-dano[data-estado='reparado'] { border-color: var(--line-strong); }
+.bl-placa-dano__todo, .bl-hoja-dano__todo { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.bl-hoja-dano__todo { align-self: flex-start; min-height: var(--touch-min); }
+.bl-dano-fila__cuerpo { flex: 1; }
+.bl-dano-fila__reparar { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-dano-fila[data-reparada] { opacity: 0.6; border-color: var(--line); background: var(--surface-sunken); }

@@ -666,6 +666,19 @@ export class BandaAvisos12 {
     this.pintar();
   }
 
+  /**
+   * BL-T13-REPARAR (BL-F13-VIVO pasada 2): quita un aviso que ya no vale (la hélice vuelve a empujar) de la cola y lo olvida, para que pueda volver a salir si
+   * vuelve a pasar. Sin ese aviso no hace nada.
+   */
+  quitar(clave: string): void {
+    this.vistos.delete(clave);
+    const i = this.cola.findIndex((a) => a.clave === clave);
+    if (i < 0) return;
+    this.cola.splice(i, 1);
+    if (i === 0) this.abierta = false;
+    this.pintar();
+  }
+
   /** Los avisos que esperan (el primero es el que se ve). */
   get pendientes(): readonly AvisoDeBanda[] {
     return this.cola;
