@@ -36,7 +36,6 @@ export function registrarPlanos(ctx: Contexto): void {
   async function abrirPlanos(): Promise<void> {
     if (!almacen) return ui.aviso('Este navegador no deja guardar planos (IndexedDB).', 'mal');
     ui.abrirPlanos(modelo.vista.nombre, await almacen.listar());
-    ponerBotonDibujo();
   }
 
   // — BL-MJ-15: plano con cotas —
@@ -50,21 +49,8 @@ export function registrarPlanos(ctx: Contexto): void {
     });
     dibujo.abrir();
   }
-  /** El botón va en el panel de Planos (lo dibuja `ui/interfaz.ts`): se agrega una vez, debajo de «Guardar». */
-  function ponerBotonDibujo(): void {
-    const caja = ctx.raiz.querySelector('[data-prueba="modal-planos"] .bl-modal__caja');
-    if (!caja || caja.querySelector('[data-prueba="abrir-dibujo"]')) return;
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'bl-boton bl-planos__dibujo';
-    b.dataset.prueba = 'abrir-dibujo';
-    b.textContent = 'Plano con cotas (imprimir)…';
-    b.title = 'Vistas de frente, lado y arriba con medidas en mm, en una hoja A4 para imprimir o descargar en SVG';
-    b.addEventListener('click', abrirDibujo);
-    const form = caja.querySelector('.bl-planos__guardar');
-    if (form) form.after(b);
-    else caja.appendChild(b);
-  }
+  // BL-VR-13: el botón «Plano con cotas» viene en el HTML del panel de Planos (`ui/interfaz.ts`, debajo de «Guardar»); aquí solo se conecta.
+  ctx.raiz.querySelector('[data-prueba="abrir-dibujo"]')?.addEventListener('click', abrirDibujo);
 
   async function guardarPlano(nombre: string): Promise<void> {
     if (!almacen) return;

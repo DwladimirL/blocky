@@ -206,6 +206,7 @@ export class Interfaz {
             <label>Nombre <input type="text" name="nombre" maxlength="40" data-prueba="nombre-plano" /></label>
             <button type="submit" class="bl-boton bl-boton--primario" data-prueba="guardar-plano">Guardar</button>
           </form>
+          <button type="button" class="bl-boton bl-planos__dibujo" data-prueba="abrir-dibujo" title="Vistas de frente, lado y arriba con medidas en mm, en una hoja A4 para imprimir o descargar en SVG">Plano con cotas (imprimir)…</button>
           <p class="bl-planos__nota">Se guardan en este navegador. El navegador puede borrarlos: <strong>Exportar</strong> deja una copia en un archivo.</p>
           <p class="bl-planos__nota" data-prueba="nota-app">Si abres Blocky desde «Agregar a inicio», los planos se guardan aparte de los de Safari: pásalos con <strong>Exportar</strong> e <strong>Importar</strong>.</p>
           <ul class="bl-planos__lista" data-prueba="lista-planos" aria-label="Planos guardados"></ul>
