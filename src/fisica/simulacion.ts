@@ -1419,6 +1419,24 @@ export class SimulacionVehiculo {
 
   /** Vuelve a poner el vehículo en el punto de aparición. */
   /**
+   * F17 (D-153): el cuerpo que sostiene al Eje `eje` en el que gira el engranaje `engranaje` por la junta `en`: otro que gira sobre la misma línea, que tiene además
+   * alguna junta fuera de ella (un casquillo o un segundo engranaje en el mismo Eje no lo sostienen). null si el Eje no gira en nadie.
+   */
+  private soporteDelEje(juntas: JuntaAnotada[], en: JuntaAnotada, eje: number, engranaje: number): number | null {
+    const enLinea = (x: JuntaAnotada): boolean => {
+      if (x.desliza || Math.abs(x.eje.dot(en.eje)) < 0.99) return false;
+      const fuera = x.ancla.clone().sub(en.ancla);
+      return fuera.addScaledVector(en.eje, -fuera.dot(en.eje)).length() < 1e-3;
+    };
+    for (const x of juntas) {
+      const otro = x.ca === eje ? x.cb : x.cb === eje ? x.ca : null;
+      if (otro === null || otro === eje || otro === engranaje || !enLinea(x)) continue;
+      if (juntas.some((y) => (y.ca === otro || y.cb === otro) && !enLinea(y)) && !this.grafo.piezas.some((q) => this.cuerpoDePieza.get(q.uid) === otro && this.def(q.tipo)?.acople)) return otro;
+    }
+    return null;
+  }
+
+  /**
    * BL-MEC parte 2 (D-40): los acoples del grafo (engranaje, correa) con el eje de cada pieza: la junta que la deja girar (o deslizar, una cremallera) respecto de
    * otro cuerpo, paralela a su propio eje. Una pieza sin esa junta no se acopla (el taller ya lo avisó al unir).
    */
@@ -1438,7 +1456,10 @@ export class SimulacionVehiculo {
         if (!mejor || d < mejor.d) mejor = { j, d };
       }
       if (!mejor) return null;
-      const otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
+      let otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
+      // F17 (D-153): un engranaje chico suelto sobre un Eje que a su vez gira en su viga se mide contra la viga. Contra el Eje, el acople haría girar al Eje, que pesa
+      // mucho menos, y el engranaje se quedaría quieto.
+      if (!desliza && this.def(p.tipo)?.acople?.dientesAjustables) otro = this.soporteDelEje(juntas, mejor.j, otro, c) ?? otro;
       // El eje de la junta, con el sentido del eje de la pieza (la relación se mide sobre ese).
       const eje = mejor.j.eje.clone().multiplyScalar(Math.sign(mejor.j.eje.dot(ejePieza)));
       return { cuerpo: this.cuerpos[c]!.cuerpo, otro: this.cuerpos[otro]!.cuerpo, eje, ancla: mejor.j.ancla.clone(), desliza };
