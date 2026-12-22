@@ -175,6 +175,8 @@ async function teclado(navegador) {
   await page.keyboard.press('Shift+Slash');
   await page.waitForTimeout(200);
   afirmar(await page.locator('.bl-ayuda').first().isVisible() && (await page.locator('.bl-ayuda').first().innerText()).includes('Un cuadro atrás'), '«?» abre la hoja con las teclas de la repetición');
+  const anchoHoja = await page.locator('.bl-ayuda__hoja').evaluate((e) => ({ hoja: e.getBoundingClientRect().width, fondo: e.parentElement.getBoundingClientRect().width, toque: getComputedStyle(e).pointerEvents }));
+  afirmar(anchoHoja.fondo === 1280 && anchoHoja.hoja > 500 && anchoHoja.toque !== 'none', `la hoja «?» no sale como una columna cortada (${Math.round(anchoHoja.hoja)} px)`);
   await capturar(page, 'teclado-ayuda');
   await page.keyboard.press('Escape');
   await dosCuadros(page);

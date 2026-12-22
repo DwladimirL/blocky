@@ -572,11 +572,22 @@ export function teclaEsDelControl(codigo: string, destino: DestinoTecla | EventT
   return typeof d.closest === 'function' && d.closest(SELECTOR_CONTROL) != null;
 }
 
+/**
+ * BL-VR-23: con la repetición abierta, + y − valen por el carácter, en cualquier distribución (en la española, + es `BracketRight` y − es `Slash`), como «?».
+ * Las demás teclas, y las del teclado numérico, siguen por su código. Pura.
+ */
+export function codigoEnRepeticion(codigo: string, caracter: string): string {
+  if (codigo.startsWith('Numpad')) return codigo;
+  return caracter === '+' ? 'Equal' : caracter === '-' ? 'Minus' : codigo;
+}
+
 /** Ata el teclado y la pérdida de foco del navegador al estado. Devuelve la función para soltar. */
 export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => void {
   const esCampo = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
   // F9: Tab es del gizmo solo si el foco no está en un control de la interfaz (en un botón, Tab sigue recorriendo la página).
   const focoLibre = (t: EventTarget | null) => !(t instanceof HTMLElement) || t === document.body || t === document.documentElement || t.tagName === 'CANVAS';
+  // BL-VR-23: con qué código entró cada tecla, para soltar la misma aunque al soltarla el carácter sea otro (Mayús se soltó antes).
+  const comoEntro = new Map<string, string>();
   const abajo = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;
     // BL-MJ-5: «?» abre la hoja de atajos por el carácter, en cualquier distribución (en la española es Mayús + ', no Mayús + /).
@@ -591,15 +602,18 @@ export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => v
     // Esc que ya usó un diálogo (lo cerró con preventDefault) no sube otro nivel.
     if (e.code === 'Escape' && e.defaultPrevented) return;
     const mod: Modificadores = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
+    const codigo = estado.modoAyuda === 'repeticion' ? codigoEnRepeticion(e.code, e.key) : e.code;
+    if (codigo !== e.code) comoEntro.set(e.code, codigo);
     if (e.repeat && !(e.ctrlKey || e.metaKey)) {
-      if (estado.procesarTecla(e.code, true, mod, true)) e.preventDefault();
+      if (estado.procesarTecla(codigo, true, mod, true)) e.preventDefault();
       return;
     }
-    if (estado.procesarTecla(e.code, true, mod)) e.preventDefault();
+    if (estado.procesarTecla(codigo, true, mod)) e.preventDefault();
   };
   const arriba = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;
-    estado.procesarTecla(e.code, false);
+    estado.procesarTecla(comoEntro.get(e.code) ?? e.code, false);
+    comoEntro.delete(e.code);
   };
   const soltar = () => estado.soltarTodo();
   const visibilidad = () => {

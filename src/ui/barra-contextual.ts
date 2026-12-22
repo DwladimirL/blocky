@@ -923,7 +923,7 @@ let vigiaAyuda = 0;
 function elGloboAyuda(): HTMLElement {
   if (globoAyuda && globoAyuda.isConnected) return globoAyuda;
   globoAyuda = document.createElement('div');
-  globoAyuda.className = 'bl-ayuda';
+  globoAyuda.className = 'bl-globo-ayuda';
   globoAyuda.id = 'bl-ayuda-icono';
   globoAyuda.setAttribute('role', 'tooltip');
   globoAyuda.dataset.prueba = 'ayuda-icono';
