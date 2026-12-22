@@ -5,6 +5,7 @@ import { botonDeCara } from '../../catalogo/conectores';
 import type { Vec3 } from '../../contratos/comunes';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
 import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
+import { papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { Engrane } from '../../vehiculo/engranar';
 import type { BuscarDef } from '../../vehiculo/geometria';
@@ -55,6 +56,26 @@ type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { ti
  * alcance de su imán. */
 const SOBRE_AGUJERO_M = 0.06;
 const SOBRE_AGUJERO_PX = 14;
+
+/** Las piezas que van dentro del bloque de motor: buscan su conector detrás de la pared que se toca, a media anchura de un tramo. */
+const DENTRO_DEL_BLOQUE: ReadonlySet<PapelMotor | null> = new Set<PapelMotor>(['ciguenal', 'biela', 'piston']);
+
+/** Las piezas de los motores que ya tienen su bloque. Otro bloque en la mano no va en su cigüeñal ni en su pistón: va al lado. */
+function motoresConBloque(g: GrafoVehiculo): Set<string> {
+  const deMotor = new Set(g.piezas.filter((p) => papelDeTipo(p.tipo)).map((p) => p.uid));
+  const r = new Set(g.piezas.filter((p) => papelDeTipo(p.tipo) === 'bloque').map((p) => p.uid));
+  for (let antes = -1; antes !== r.size; ) {
+    antes = r.size;
+    for (const u of g.uniones) if (r.has(u.a.pieza) !== r.has(u.b.pieza) && deMotor.has(u.a.pieza) && deMotor.has(u.b.pieza)) r.add(u.a.pieza).add(u.b.pieza);
+  }
+  return r;
+}
+
+/** El vehículo como lo ve otro bloque en la mano: la punta del cigüeñal queda a ras del costado, y lo que se toca ahí es el costado. */
+function sinLoDeAdentro(g: GrafoVehiculo): GrafoVehiculo {
+  const armados = motoresConBloque(g);
+  return armados.size ? { ...g, piezas: g.piezas.filter((p) => !armados.has(p.uid) || !DENTRO_DEL_BLOQUE.has(papelDeTipo(p.tipo))) } : g;
+}
 
 const lejos = (): EncajeEnMano => ({ estado: 'lejos', candidatos: [], elegido: null, union: null, noEncaja: null });
 const claveCara = (c: Pick<CaraPuesta, 'pieza' | 'cara'>) => `${c.pieza}/${c.cara.punto}`;
@@ -167,7 +188,8 @@ export class ManoEncaje {
       const r = cara && this.enCara(g, mano, cara, null, this.fijado.celda);
       return r ?? nada;
     }
-    const sup = superficieBajoRayo(g, this.def, puntero.rayo);
+    const visible = papelDeTipo(mano.tipo) === 'bloque' ? sinLoDeAdentro(g) : g;
+    const sup = superficieBajoRayo(visible, this.def, puntero.rayo);
     const fondo = sup ? new Vector3(...sup.punto).distanceTo(new Vector3(...puntero.rayo.origen)) : null;
     const conector = this.sueltoAhora ? null : this.enConector(g, mano, puntero, fondo);
     if (conector) return conector;
@@ -175,8 +197,8 @@ export class ManoEncaje {
     if (!sup) return nada;
     const n = new Vector3(...sup.normal);
     const punto = new Vector3(...sup.punto);
-    const tocada = mano.caras.length && !this.sueltoAhora ? caraTocada(g, this.def, sup.pieza, punto, n) : null;
-    const cara = tocada && mano.ladoCortoM !== null ? caraMasChica(g, this.def, tocada, punto) : tocada;
+    const tocada = mano.caras.length && !this.sueltoAhora ? caraTocada(visible, this.def, sup.pieza, punto, n) : null;
+    const cara = tocada && mano.ladoCortoM !== null ? caraMasChica(visible, this.def, tocada, punto) : tocada;
     const enCuadricula = cara && this.enCara(g, mano, cara, punto, null);
     if (enCuadricula?.candidata?.valida) return enCuadricula;
     const enSup = encajar(g, this.def, mano.tipo, sup, this.giro, mano.extras);
@@ -194,7 +216,8 @@ export class ManoEncaje {
   }
 
   private sitios(g: GrafoVehiculo, mano: PiezaEnLaMano, p: PunteroMano, fondo: number | null): SitioConector[] {
-    const op = { chica: mano.ladoCortoM !== null, tuboM: mano.tuboM };
+    const papel = papelDeTipo(mano.tipo);
+    const op = { chica: mano.ladoCortoM !== null && !DENTRO_DEL_BLOQUE.has(papel), tuboM: mano.tuboM, ...(papel === 'bloque' ? { ignorar: motoresConBloque(g) } : {}) };
     if (this.todos) return sitiosCerca(g, this.def, mano.pasantes, p.rayo, () => Infinity, null, op);
     const radios = this.radios(p);
     return sitiosCerca(g, this.def, mano.pasantes, p.rayo, (f) => radios(f).sueltaM, fondo, op);
@@ -269,7 +292,9 @@ export class ManoEncaje {
     const { mia, cara } = conMismoPaso(suya, puesta);
     const clave = claveCara(cara);
     const previa = this.celda?.cara === clave ? this.celda.celda : null;
-    const celda = celdaFija ?? celdaEnCara(mia, giroSobreCara(mia, cara, this.base, this.cuartos), cara, punto ?? cara.centro, previa);
+    // Dos caras por las que sale un eje de giro se juntan con los ejes en línea: dos bloques de motor, dos cigüeñales. Las flechas la corren.
+    const alineada: Celda | null = mia.enEje && cara.cara.enEje ? [0, 0] : null;
+    const celda = celdaFija ?? alineada ?? celdaEnCara(mia, giroSobreCara(mia, cara, this.base, this.cuartos), cara, punto ?? cara.centro, previa);
     const c = candidataEnCelda(g, this.def, mano, mia, cara, celda, this.base, this.cuartos);
     if (!c) return null;
     this.celda = { cara: clave, celda };

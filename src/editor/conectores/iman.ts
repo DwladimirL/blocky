@@ -104,6 +104,8 @@ export interface OpcionesSitios {
   chica?: boolean;
   /** El radio por fuera de un tubo (el casquillo), en m: contra un agujero más angosto se dicen las dos medidas. */
   tuboM?: number | null;
+  /** Piezas en las que no se busca. */
+  ignorar?: ReadonlySet<Uid>;
 }
 
 /**
@@ -118,7 +120,7 @@ export function sitiosCerca(grafo: GrafoVehiculo, def: BuscarDef, mano: readonly
   if (!mios.length) return [];
   const r: SitioConector[] = [];
   for (const p of grafo.piezas) {
-    const dp = def(p.tipo);
+    const dp = op.ignorar?.has(p.uid) ? undefined : def(p.tipo);
     if (!dp) continue;
     for (const c of conectoresPuestos(dp, p).pasantes) {
       const m = medir(o, d, c);
