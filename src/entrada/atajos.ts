@@ -6,10 +6,12 @@ import {
   EJES,
   GRUPOS_ATAJO,
   TECLAS_ATAJOS,
+  TECLAS_F16,
   TECLAS_REPETICION,
   TITULO_GRUPO_ATAJO,
   type BotonEntrada,
   type EjeEntrada,
+  type FrenteF16,
   type GrupoAtajo,
   type ModoAyuda,
 } from '../contratos/entrada';
@@ -26,6 +28,8 @@ export interface FilaAtajo {
   contexto?: string;
   /** La acción no tiene tecla: el botón en pantalla que la hace. */
   soloPantalla?: string;
+  /** F16: la fila es de un frente que quizá aún no funciona; la hoja la muestra solo si el frente está listo (`hojaDeAtajos`). */
+  requiere?: FrenteF16;
 }
 
 export interface GrupoHojaAtajos {
@@ -79,12 +83,12 @@ export function etiquetaTecla(clave: string): string {
 class Juntador {
   private filas = new Map<string, FilaAtajo>();
 
-  tecla(accion: BotonEntrada | EjeEntrada, signo: 1 | -1 | 0, clave: string, contexto?: string): void {
+  tecla(accion: BotonEntrada | EjeEntrada, signo: 1 | -1 | 0, clave: string, contexto?: string, requiere?: FrenteF16): void {
     const d = DESCRIPCION_ACCIONES[accion];
     const texto = signo === -1 ? (d.menos ?? `${d.texto} (−)`) : d.texto;
     const id = `${accion}|${signo}|${contexto ?? ''}`;
     let f = this.filas.get(id);
-    if (!f) this.filas.set(id, (f = { accion, signo, texto, teclas: [], ...(contexto ? { contexto } : {}) }));
+    if (!f) this.filas.set(id, (f = { accion, signo, texto, teclas: [], ...(contexto ? { contexto } : {}), ...(requiere ? { requiere } : {}) }));
     const e = etiquetaTecla(clave);
     if (!f.teclas.includes(e)) f.teclas.push(e);
   }
@@ -121,9 +125,18 @@ const HERRAMIENTAS = new Set<BotonEntrada>(['herramientaModelar', 'herramientaCo
 
 const CON_SELECCION = 'con algo elegido';
 const SIN_SELECCION = 'sin nada elegido';
+/** F16: en qué contexto vale cada tecla de `TECLAS_F16` y de qué frente es. */
+const F16: Record<keyof typeof TECLAS_F16, { contexto: string; requiere: FrenteF16 }> = {
+  encajeSiguiente: { contexto: 'con una pieza en la mano', requiere: 'encajar' },
+  encajeAnterior: { contexto: 'con una pieza en la mano', requiere: 'encajar' },
+  encajeGirar: { contexto: 'con una pieza en la mano, sobre un conector o la cuadrícula', requiere: 'encajar' },
+  encajeGirarInverso: { contexto: 'con una pieza en la mano, sobre un conector o la cuadrícula', requiere: 'encajar' },
+  encajeSuelto: { contexto: 'con una pieza en la mano', requiere: 'encajar' },
+  dibujar: { contexto: CON_SELECCION, requiere: 'dibujar' },
+};
 const FLECHAS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
-/** Las filas de la hoja «?» en un modo, leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
+/** Las filas de la hoja «?» en un modo, también las de un frente de F16 que aún no funciona (`requiere`), leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
 export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   const t = tablasDeTeclas();
   const j = new Juntador();
@@ -168,6 +181,9 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const b of ['gizmoArriba', 'gizmoAbajo'] as const) for (const c of TECLAS_TALLER_F9[b]) j.tecla(b, 0, c, 'con Extruir o Hueco: llevan la cara 10 mm (asa N)');
     for (const b of ['gizmoDerecha', 'gizmoIzquierda'] as const) for (const c of TECLAS_TALLER_F9[b]) j.tecla(b, 0, c, 'con Bisel: ensanchan o angostan 10 mm (asa B)');
     for (const b of TECNICO) for (const c of TECLAS_F10[b]) j.tecla(b, 0, c, 'con un campo del modo técnico en foco');
+    for (const [b, d] of Object.entries(F16) as [keyof typeof F16, (typeof F16)[keyof typeof F16]][]) {
+      for (const c of TECLAS_F16[b]) j.tecla(b, 0, c, d.contexto, d.requiere);
+    }
   }
   // Esc, «?» y el silencio valen en todos los modos.
   for (const c of TECLAS_TALLER_F9.subirNivel) j.tecla('subirNivel', 0, c, modo === 'repeticion' ? 'cierra la repetición' : undefined);
@@ -181,9 +197,9 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   return j.todas();
 }
 
-/** La hoja «?» de un modo, agrupada en el orden de `GRUPOS_ATAJO` (los grupos vacíos no salen). */
-export function hojaDeAtajos(modo: ModoAyuda): GrupoHojaAtajos[] {
-  const filas = atajosDelModo(modo);
+/** La hoja «?» de un modo, agrupada en el orden de `GRUPOS_ATAJO` (los grupos vacíos no salen). `listos`: los frentes de F16 que ya funcionan; las filas de los demás no salen. */
+export function hojaDeAtajos(modo: ModoAyuda, listos: ReadonlySet<FrenteF16> = new Set()): GrupoHojaAtajos[] {
+  const filas = atajosDelModo(modo).filter((f) => !f.requiere || listos.has(f.requiere));
   return GRUPOS_ATAJO.map((g) => ({ grupo: g, titulo: TITULO_GRUPO_ATAJO[g], filas: filas.filter((f) => DESCRIPCION_ACCIONES[f.accion].grupo === g) })).filter(
     (g) => g.filas.length > 0,
   );

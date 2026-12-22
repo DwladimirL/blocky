@@ -76,6 +76,14 @@ export const BOTONES = [
   'repeticionAcercar',
   'repeticionAlejar',
   'seguirPrueba',
+  // F16 (BL-T16-CONTRATOS, D-140, D-144): con una pieza en la mano, pasar al conector siguiente o anterior, girarla 90° y «Suelto» (mantener: solo superficie); con una
+  // pieza elegida, «Dibujar» en sus caras. Aditivo: ningún botón de antes cambia. Van en el mismo hueco libre que los de la repetición. Teclas en `TECLAS_F16`, de contexto.
+  'encajeSiguiente',
+  'encajeAnterior',
+  'encajeGirar',
+  'encajeGirarInverso',
+  'encajeSuelto',
+  'dibujar',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -306,6 +314,39 @@ export const TECLAS_REPETICION = {
   seguirPrueba: ['Space'],
 } as const satisfies Record<(typeof BOTONES_REPETICION)[number], readonly string[]>;
 
+// — F16 (BL-T16-CONTRATOS, D-140, D-144): encajar piezas por sus conectores y dibujar en las caras —
+
+/** Los botones de F16, en el orden de `BOTONES`. Con toque los pulsan los botones en pantalla (`pulsarUnaVez`; «Suelto» se mantiene, con `botonTactil`). */
+export const BOTONES_F16 = [
+  'encajeSiguiente',
+  'encajeAnterior',
+  'encajeGirar',
+  'encajeGirarInverso',
+  'encajeSuelto',
+  'dibujar',
+] as const satisfies readonly BotonEntrada[];
+
+/**
+ * Las teclas de F16, con el formato de `TECLAS_TALLER_F9`. Son de contexto (`EstadoEntrada.fijarConsultaMano` y `fijarConsultaDibujar`): mientras nadie enganche su
+ * consulta, cada tecla hace lo de siempre. Con una pieza en la mano: [ ] pasan de conector (en vez de punto de unión), R y Mayús + R giran 90° si la pieza está
+ * sobre un conector o la cuadrícula (en superficie suelta, los 15° de siempre) y Alt mantenido deja solo la superficie (en vez de la grilla). E, que no tenía uso
+ * en el taller, abre «Dibujar» sobre la pieza elegida.
+ */
+export const TECLAS_F16 = {
+  encajeSiguiente: ['BracketRight'],
+  encajeAnterior: ['BracketLeft'],
+  encajeGirar: ['KeyR'],
+  encajeGirarInverso: ['Shift+KeyR'],
+  encajeSuelto: ['AltLeft', 'AltRight'],
+  dibujar: ['KeyE'],
+} as const satisfies Record<(typeof BOTONES_F16)[number], readonly string[]>;
+
+/** Las teclas de F16 que ya tienen otro uso en el taller y solo cambian con una pieza en la mano. */
+export const TECLAS_F16_DE_CONTEXTO = ['BracketRight', 'BracketLeft', 'KeyR', 'Shift+KeyR', 'AltLeft', 'AltRight'] as const;
+
+/** Los dos frentes de F16. La hoja «?» no lista las teclas de un frente hasta que él lo pide (`mostrarEnAyuda` de `src/ui/ayuda-teclas.ts`). */
+export type FrenteF16 = 'encajar' | 'dibujar';
+
 /** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía», «Mundo · Objetos» (dentro de la Vía, F12) y la repetición (F15). */
 export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo' | 'repeticion';
 export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo', 'repeticion'] as const satisfies readonly ModoAyuda[];
@@ -457,6 +498,12 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   repeticionAcercar: { texto: 'Acercar la cámara Libre', grupo: 'camara' },
   repeticionAlejar: { texto: 'Alejar la cámara Libre', grupo: 'camara' },
   seguirPrueba: { texto: 'Seguir la prueba', grupo: 'manejo' },
+  encajeSiguiente: { texto: 'Conector siguiente', grupo: 'piezas' },
+  encajeAnterior: { texto: 'Conector anterior', grupo: 'piezas' },
+  encajeGirar: { texto: 'Girar 90° la pieza en la mano', grupo: 'piezas' },
+  encajeGirarInverso: { texto: 'Girar −90° la pieza en la mano', grupo: 'piezas' },
+  encajeSuelto: { texto: 'Suelto: sin conectores ni cuadrícula (mantener)', grupo: 'piezas' },
+  dibujar: { texto: 'Dibujar en una cara', grupo: 'modelar' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },
