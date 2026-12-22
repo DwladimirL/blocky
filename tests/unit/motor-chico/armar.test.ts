@@ -60,6 +60,27 @@ describe('armar solo con el encaje', () => {
     expect(motoresArmados(t.grafo, def)).toHaveLength(1);
   });
 
+  it.each([100, 150])('el volante de %i mm, soltado en la punta del cigüeñal, se une a él y a nada más, centrado', (diametro) => {
+    const t = armar(['bloque', 'ciguenal', 'volante', 'biela', 'piston', 'culata'], { volante: { diametro } });
+    const [v, c] = [t.pieza('volante'), t.pieza('ciguenal')];
+    expect(t.grafo.uniones.filter((u) => u.a.pieza === v.uid || u.b.pieza === v.uid)).toMatchObject([{ tipo: 'fija', a: { pieza: c.uid }, b: { pieza: v.uid } }]);
+    expect([v.posicion[1], v.posicion[2]]).toEqual([c.posicion[1], c.posicion[2]]);
+    expect(diagnosticarMotor(conTanque(t.grafo), def)!.listo).toBe(true);
+  });
+
+  it('dos tramos seguidos, armados solo con el encaje: un motor de dos cilindros', () => {
+    const t = armar(['bloque', 'ciguenal', 'biela', 'piston', 'culata']);
+    t.poner('bloque', t.donde('bloque', 'lado-2'), COSTADO);
+    t.poner('ciguenal', t.donde('bloque', 'apoyo'), COSTADO, { angulo: 180 });
+    t.poner('biela', t.donde('ciguenal', 'munequilla'), COSTADO);
+    t.poner('piston', t.donde('bloque', 'tapa'), ARRIBA);
+    t.poner('culata', t.donde('bloque', 'tapa'), ARRIBA);
+    const motores = motoresArmados(t.grafo, def);
+    expect(motores).toHaveLength(1);
+    expect(motores[0]!.cilindros).toHaveLength(2);
+    expect(motores[0]!.cilindros[1]!.anguloPasadorGrados).toBeCloseTo(180, 0);
+  });
+
   it('un pistón más ancho que el cilindro no entra', () => {
     const t = armar(['bloque', 'ciguenal', 'biela']);
     const r = t.apuntar('piston', t.donde('bloque', 'tapa'), ARRIBA, { diametro: 60 });

@@ -152,6 +152,7 @@ export function armar(orden: readonly PapelMotor[], medidas: Partial<Record<Pape
     else if (papel === 'ciguenal') t.poner(papel, t.donde('bloque', 'apoyo'), COSTADO, m);
     else if (papel === 'biela') t.poner(papel, t.donde('ciguenal', 'munequilla'), COSTADO, m);
     else if (papel === 'piston') t.poner(papel, t.donde('bloque', 'tapa'), ARRIBA, m);
+    else if (papel === 'volante') t.poner(papel, t.donde('ciguenal', 'punta-2'), COSTADO, m);
     else t.poner(papel, t.donde('bloque', 'tapa'), ARRIBA, m);
   }
   return t;
