@@ -8,6 +8,7 @@
 import type { Vec3 } from '../../../contratos/comunes';
 import type {
   CaraMalla,
+  CodigoNoAplica,
   IdCara,
   IdVertice,
   MallaPieza,
@@ -18,10 +19,10 @@ import type {
   VerticeMalla,
   VerticeMm,
 } from '../../../contratos/malla';
-import { MM_POR_M, codigoDeProblema } from '../../../contratos/malla';
-import { booleana, poligono, triangulos, type Poligono } from '../../parametricas/csg';
+import { MM_POR_M, codigoDeProblema, volumenMallaMm3 } from '../../../contratos/malla';
+import { areaPoligono, booleana, poligono, triangulos, type Poligono } from '../../parametricas/csg';
 import { orejas, type P2 } from '../../parametricas/triangular';
-import { mallaDeTriangulos } from '../nucleo/convertir';
+import { mallaDeTriangulos, type ResultadoTriangulos } from '../nucleo/convertir';
 
 // — Malla ↔ sólido del CSG —
 
@@ -36,12 +37,22 @@ export function mallaAPoligonos(m: Pick<MallaPieza, 'vertices' | 'caras'>): Poli
   const out: Poligono[] = [];
   for (const c of m.caras) {
     const ps = c.v.map((i) => pos.get(i)!);
-    for (const tri of esConvexo(ps) ? [ps] : trianguloPlano(ps)) {
+    for (const tri of esConvexo(ps) && !estaTorcida(ps) ? [ps] : trianguloPlano(ps)) {
       const pol = poligono(tri.map(enM));
       if (pol) out.push(pol);
     }
   }
   return out;
+}
+
+/** Cuánto (mm) puede salirse un vértice del plano de su cara sin partirla: bajo la tolerancia del CSG (`EPS`, 0,01 mm). */
+const TORCIDA_MM = 0.005;
+
+/** ¿Algún vértice de la cara se sale de su plano? Pasa en las inclinadas: el redondeo al mm entero los corre hasta medio mm. */
+function estaTorcida(ps: readonly Vec3[]): boolean {
+  if (ps.length === 3) return false;
+  const n = normalPoligono(ps);
+  return !!n && ps.some((p) => Math.abs(dot(n, sub(p, ps[0]!))) > TORCIDA_MM);
 }
 
 /**
@@ -103,15 +114,54 @@ export function idsNuevos(
  */
 export function booleanaConSolido(base: MallaPieza, tipo: TipoBooleana, otra: Poligono[], semillasMm: readonly Vec3[] = []): ResultadoOperacion {
   if (otra.length === 0) return { ok: false, motivo: MOTIVOS_OPS_BOOLEANAS.herramientaVacia, codigo: 'se-cruza' };
-  const r = booleana(tipo, mallaAPoligonos(base), otra);
+  return intentoConSolido(base, tipo, mallaAPoligonos(base), otra, semillasMm);
+}
+
+/** Cuántos órdenes de cortes prueba Combinar antes de rendirse. Solo Combinar: es un toque; el hueco y el dibujo se rehacen mientras se arrastra. */
+const ORDENES_CSG = 6;
+/** Las fallas del cálculo, no de la forma: con otro orden de cortes el mismo pedido puede salir. */
+const REINTENTA: ReadonlySet<CodigoNoAplica> = new Set(['malla-abierta', 'caras-cruzadas']);
+
+/**
+ * Los mismos polígonos en otro orden (la vuelta 0, como vienen). El árbol del CSG toma sus planos en el orden de la lista: la forma pedida es la misma, pero los
+ * cortes caen en otros lugares y no se repite la astilla que dejó el resultado abierto. Repetible: el orden solo depende de la vuelta. Pura.
+ */
+function enOrden(ps: readonly Poligono[], vuelta: number): Poligono[] {
+  const r = [...ps];
+  if (vuelta === 0) return r;
+  let s = vuelta * 7919;
+  for (let i = r.length - 1; i > 0; i--) {
+    s = (s * 48271) % 2147483647;
+    const j = s % (i + 1);
+    [r[i], r[j]] = [r[j]!, r[i]!];
+  }
+  return r;
+}
+
+/** Hasta aquí la diferencia de volumen es la del redondeo al mm entero (en caras inclinadas de 500 mm se midió menos de 0,1 mm por cara). */
+const CORRIDA_BUENA_MM = 0.1;
+/** Más que esto ya no es redondeo: falta o sobra un trozo de la pieza. */
+const CORRIDA_MAX_MM = 0.25;
+
+/** Un intento de `booleanaConSolido` con los polígonos en el orden dado. Pura. */
+function intentoConSolido(base: MallaPieza, tipo: TipoBooleana, propios: Poligono[], otra: Poligono[], semillasMm: readonly Vec3[]): ResultadoOperacion {
+  const r = booleana(tipo, propios, otra);
   if (!r.ok) return { ok: false, motivo: r.motivo, ...(r.codigo ? { codigo: r.codigo } : {}) };
   // BL-T11-NUCLEO2: el núcleo ya resuelve las uniones en T en decimales; `sinAstillas` (que redondea al mm antes) queda para lo que el núcleo no acepta.
-  const directa = mallaDeTriangulos(triangulos(r.poligonos));
-  const m = directa.ok ? directa : mallaDeTriangulos(sinAstillas(triangulos(r.poligonos), [...base.vertices.map((v) => v.p as Vec3), ...semillasMm]));
+  // BL-VR-26: ni para lo que acepta deformado. Al cerrar las astillas, el núcleo podía dar una malla válida con hasta 4 % menos de volumen que el corte.
+  const areaMm2 = r.poligonos.reduce((s, p) => s + areaPoligono(p), 0) * MM_POR_M ** 2;
+  /** Cuánto se movieron en promedio las caras al pasar a malla, en mm; infinito si no hay malla. */
+  const corridaMm = (x: ResultadoTriangulos) => (x.ok ? Math.abs(volumenMallaMm3(x.malla) - r.volumen * MM_POR_M ** 3) / areaMm2 : Infinity);
+  let m = mallaDeTriangulos(triangulos(r.poligonos));
+  if (corridaMm(m) > CORRIDA_BUENA_MM) {
+    const otroCamino = mallaDeTriangulos(sinAstillas(triangulos(r.poligonos), [...base.vertices.map((v) => v.p as Vec3), ...semillasMm]));
+    if (!m.ok || corridaMm(otroCamino) < corridaMm(m)) m = otroCamino;
+  }
   if (!m.ok) {
     const codigo = m.problema ? codigoDeProblema(m.problema) : null;
     return { ok: false, motivo: m.motivo, ...(m.problema ? { problema: m.problema } : {}), ...(codigo ? { codigo } : {}) };
   }
+  if (corridaMm(m) > CORRIDA_MAX_MM) return { ok: false, motivo: MOTIVOS_OPS_BOOLEANAS.deformada, codigo: 'malla-abierta' };
   const malla = conservarIds(base, m.malla);
   return { ok: true, malla, nuevas: idsNuevos(base, malla) };
 }
@@ -278,6 +328,7 @@ export function sinPuas(poli: readonly number[]): number[] {
 
 export const MOTIVOS_OPS_BOOLEANAS = {
   herramientaVacia: 'la otra pieza no tiene forma para combinar',
+  deformada: 'la pieza saldría deformada: muévela un poco e intenta otra vez',
   tipo: 'esa combinación no existe: unir, restar o intersecar',
 } as const;
 
@@ -288,12 +339,17 @@ export const MOTIVOS_OPS_BOOLEANAS = {
  */
 export const operarBooleana: OperacionBooleana = (base: MallaPieza, pedido: PedidoBooleana): ResultadoOperacion => {
   if (pedido.tipo !== 'unir' && pedido.tipo !== 'restar' && pedido.tipo !== 'intersecar') return { ok: false, motivo: MOTIVOS_OPS_BOOLEANAS.tipo };
-  return booleanaConSolido(
-    base,
-    pedido.tipo,
-    mallaAPoligonos(pedido.otra),
-    pedido.otra.vertices.map((v) => v.p as Vec3),
-  );
+  const propios = mallaAPoligonos(base);
+  const otra = mallaAPoligonos(pedido.otra);
+  if (otra.length === 0) return { ok: false, motivo: MOTIVOS_OPS_BOOLEANAS.herramientaVacia, codigo: 'se-cruza' };
+  const semillas = pedido.otra.vertices.map((v) => v.p as Vec3);
+  const primero = intentoConSolido(base, pedido.tipo, propios, otra, semillas);
+  let r = primero;
+  for (let vuelta = 1; vuelta < ORDENES_CSG && !r.ok && r.codigo && REINTENTA.has(r.codigo); vuelta++) {
+    r = intentoConSolido(base, pedido.tipo, enOrden(propios, vuelta), enOrden(otra, vuelta), semillas);
+  }
+  // Sin ninguno que sirva, el motivo es el del primer intento; una falla de la forma (la parte en dos, no se tocan) sí se dice como salió.
+  return r.ok || (r.codigo && !REINTENTA.has(r.codigo)) ? r : primero;
 };
 
 // — Prismas —
