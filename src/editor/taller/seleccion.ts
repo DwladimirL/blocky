@@ -350,7 +350,9 @@ export abstract class TallerSeleccion extends TallerBase {
     // El lado móvil de un actuador se ve en su posición de reposo salvo al colocar, cablear, quitar, soldar o esculpir: ahí todo se mide sobre la pieza como se armó.
     const tipoHerramienta = this.herramienta?.tipo;
     const verReposo = !tipoHerramienta || tipoHerramienta === 'ajustar' || tipoHerramienta === 'forma';
-    const firma = [this.versionGrafo, this.origenCable, this.destinoCable, this.seleccion.join(','), verReposo, g.anclaBanco ?? ''].join('|');
+    // F16: al dibujar en sus caras, la pieza se ve de su color, sin el tinte de lo elegido: así se distinguen el contorno y el fondo del hoyo.
+    const seleccion = this.sel.dibujando ? [] : this.seleccion;
+    const firma = [this.versionGrafo, this.origenCable, this.destinoCable, seleccion.join(','), verReposo, g.anclaBanco ?? ''].join('|');
     if (firma !== this.firmaEscena) {
       this.firmaEscena = firma;
       const conFuente = consumidoresConFuente(g, this.def);
@@ -362,7 +364,7 @@ export abstract class TallerSeleccion extends TallerBase {
         aQuitar: null,
         origenCable: this.origenCable,
         resaltada: this.destinoCable,
-        seleccion: this.seleccion,
+        seleccion,
         reposo: verReposo,
         ancla: g.anclaBanco ?? null,
       });

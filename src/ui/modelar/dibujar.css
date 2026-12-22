@@ -1,0 +1,67 @@
+/* Nodo `interfaz-informacion` · F16 (BL-T16-DIBUJAR, `DibujarEnCara.md`): la hoja «Dibujar» y lo que va encima de la escena. Todo sale de src/estilo/tokens.css. */
+.bl-dibujar .bl-hoja__pestana { min-height: var(--touch-min); min-width: 0; flex: 1 1 auto; padding: 0 var(--space-1); }
+.bl-dibujar .bl-hoja__pestanas { flex-wrap: nowrap; }
+.bl-dib__grupo, .bl-dib__campo-nombre { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.bl-dib__grupo { margin-top: var(--space-1); }
+.bl-dibujar-formas { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-1); }
+.bl-dib__forma { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 50px; padding: 2px 0; overflow: hidden; font-size: 10.5px; line-height: 13px; letter-spacing: -0.02em; }
+.bl-dibujar svg, .bl-asa-dib svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.bl-dibujar-hondo { display: grid; grid-template-columns: 1fr 92px; gap: var(--space-1); margin-top: var(--space-2); }
+.bl-dib__lados { display: flex; gap: 2px; }
+.bl-dib__lados .bl-boton { flex: 1 1 0; min-width: 0; min-height: var(--touch-min); padding: 0 var(--space-1); display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 13px; }
+.bl-dib__campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--space-1); margin-top: var(--space-1); }
+.bl-dib__campo { display: flex; flex-direction: column; justify-content: center; min-height: var(--touch-min); padding: 2px var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--surface-sunken); }
+.bl-dib__campo:focus-within { outline: 3px solid var(--accent-edge); outline-offset: 1px; }
+.bl-dib__campo .bl-dib__campo-nombre { color: var(--ink); }
+.bl-dib__campo-valor { display: flex; align-items: baseline; gap: 3px; }
+.bl-dib__campo-valor .bl-forma__unidad { color: var(--ink); }
+.bl-dib__campo input, .bl-dib__campo select { flex: 1; min-width: 0; width: 100%; border: 0; padding: 0; outline: 0; background: transparent; color: var(--ink); font-family: var(--font-data); font-size: 16px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; appearance: textfield; }
+.bl-dib__campo select option { background: var(--surface-raised); color: var(--ink); }
+.bl-dib__campo input::-webkit-inner-spin-button { display: none; }
+.bl-dib__campo--malo { border-color: var(--worse); background: var(--worse-tint); }
+.bl-dib__campo--malo input { color: var(--worse); }
+.bl-dib__cifras { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin-top: var(--space-1); font-family: var(--font-data); font-size: 13px; }
+.bl-dib__botones, .bl-dib__pie { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
+.bl-dib__botones .bl-boton, .bl-dib__pie .bl-boton { min-height: var(--touch-min); }
+.bl-dib__pie .bl-boton--primario { margin-left: auto; }
+.bl-dib__pie { position: sticky; bottom: calc(-1 * var(--space-3)); padding: var(--space-2) 0 var(--space-3); margin-bottom: calc(-1 * var(--space-3)); background: var(--surface); }
+.bl-dib__opcion { margin-top: var(--space-1); }
+
+/* — Encima de la escena — */
+.bl-dibujar-capa { position: absolute; inset: 0; pointer-events: none; z-index: var(--z-hud); overflow: hidden; }
+.bl-dibujar-capa [hidden] { display: none !important; }
+.bl-asa-dib, .bl-medida, .bl-lupa, .bl-dibujar-marca { position: absolute; left: 0; top: 0; }
+.bl-asa-dib { pointer-events: auto; touch-action: none; width: var(--touch-min); height: var(--touch-min); display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--ink); cursor: grab; }
+.bl-asa-dib::before { content: ''; position: absolute; inset: 6px; z-index: -1; border-radius: var(--radius-pill); background: var(--surface-raised); border: 2px solid var(--world-outline); }
+.bl-asa-dib { isolation: isolate; }
+.bl-asa-dib[data-asa="ancho"]::before, .bl-asa-dib[data-asa="alto"]::before { border-radius: var(--radius-s); }
+.bl-asa-dib[data-asa="hondo"] { color: var(--on-accent); }
+.bl-asa-dib[data-asa="hondo"]::before { background: var(--accent); inset: 2px; }
+.bl-asa-dib[data-asa="mover"]::before { inset: 10px; }
+.bl-asa-dib__punto { fill: currentColor; stroke: none; }
+.bl-asa-dib:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-pill); }
+.bl-dibujar-capa[data-jalando] .bl-asa-dib:not([data-activa]) { opacity: 0.35; }
+.bl-asa-dib[data-activa] { cursor: grabbing; }
+.bl-medida { padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--ink); color: var(--surface); font-family: var(--font-data); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: var(--shadow-panel); }
+.bl-lupa { width: var(--lupa); height: var(--lupa); border-radius: 50%; overflow: hidden; background: var(--surface-raised); border: 3px solid var(--world-outline); box-sizing: border-box; box-shadow: var(--shadow-panel); }
+.bl-lupa svg { width: 100%; height: 100%; }
+.bl-lupa polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.bl-lupa__borde { stroke: var(--world-outline); stroke-width: 9; }
+.bl-lupa__trazo { stroke: var(--accent); stroke-width: 5; }
+.bl-lupa__inicio { fill: none; stroke: var(--accent-edge); stroke-width: 3; }
+.bl-lupa__punta { fill: var(--ink); }
+.bl-dibujar-marca { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--worse); color: var(--surface-raised); font-weight: 700; }
+.bl-dibujar-pie { position: absolute; left: var(--dib-izq, 0); right: var(--dib-der, 0); bottom: calc(var(--dib-abajo, 0px) + var(--space-3)); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+.bl-dibujar-actos { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1); }
+.bl-dibujar-actos .bl-boton, .bl-dibujar-aviso .bl-boton { pointer-events: auto; min-height: var(--touch-min); }
+.bl-dibujar-actos .bl-boton { box-shadow: var(--shadow-panel); }
+.bl-dibujar-placa, .bl-dibujar-aviso { display: flex; align-items: center; gap: var(--space-2); max-width: min(92%, 460px); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4); border-radius: var(--radius-m); background: var(--ink); color: var(--surface); box-shadow: var(--shadow-panel); pointer-events: auto; }
+.bl-dibujar-placa strong, .bl-dibujar-placa small { display: block; }
+.bl-dibujar-placa strong { font-size: 14px; line-height: 18px; }
+.bl-dibujar-placa small, .bl-dibujar-aviso span { font-size: 12px; line-height: 16px; }
+.bl-dibujar-placa__cerrar { font: inherit; width: var(--touch-min); height: var(--touch-min); flex: none; border: 0; border-radius: var(--radius-m); background: transparent; color: inherit; cursor: pointer; }
+.bl-dibujar-placa__cerrar:focus-visible { outline: 3px solid var(--accent); }
+/* Con «Dibujar» abierto, la barra de lo elegido se esconde: queda la placa. */
+[data-dibujando] .bl-ctx-caja { display: none !important; }
+.bl-dibujar .bl-hoja__mas { width: auto; flex: 0 0 auto; margin: 0; }
+.bl-dibujar .bl-hoja__avanzado { margin-top: var(--space-1); }

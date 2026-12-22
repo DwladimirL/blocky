@@ -335,6 +335,8 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
 
   protected sincronizarModelarF11(): boolean {
     const dibujar = this.dibujar.sincronizar();
+    // La pieza deja (o recupera) el tinte de lo elegido.
+    this.refrescar();
     return this.modelarF11.sincronizar() || dibujar;
   }
 

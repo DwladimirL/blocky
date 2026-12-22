@@ -57,6 +57,7 @@ import {
   type ImanMm,
   type Trazado,
 } from './gestos';
+import { lugarDeAsas, type Px } from './asas';
 import { alturaDeRayo, caraBajoRayo, deLadoGrados, direccionEnVehiculo, enVehiculoM, rayoEnPieza, uvDeRayo, type Rayo } from './marco';
 import { ContornosPendientes, listaParaNombrar } from './pendientes';
 import { piezaNuevaDeDibujo } from './pieza-nueva';
@@ -111,6 +112,8 @@ interface GestoAsa {
   limite: { hundirMm: number; levantarMm: number } | null;
   /** Píxeles por mm en la cara, para jalar el hondo con la cara de frente. */
   pxPorMm: number;
+  /** Del asa del hondo al borde que mueve (px): se mide ahí, así el borde va con el dedo. */
+  corre: [number, number];
   pared: string | null;
 }
 interface GestoToque {
@@ -132,11 +135,21 @@ const TOQUE_PX = 8;
 const TOQUE_MS = 350;
 /** Desde este ángulo la cara se ve tan de lado que se ofrece mirarla de frente (`DibujarEnCara.md`, 7). */
 export const DE_LADO_GRADOS = 65;
+/** Con la cara más chica que esto en pantalla, el dedo tapa lo que dibuja: también se ofrece. */
+export const CARA_CHICA_PX = 160;
 /** Lo que puede tardar la vista previa de la malla dentro del cuadro; si una pieza tarda más, se ve el contorno y la malla sale al parar el dedo. */
 export const PREVIA_MS = 8;
 const PARADO_MS = 90;
 
 const ahoraMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+/** Deja lo que tardó en las medidas del navegador (`performance.measure`): las lee la prueba de punta a punta y el panel de rendimiento. */
+const medir = (nombre: 'bl:dibujar-previa' | 'bl:dibujar-rehacer', ms: number): number => {
+  if (typeof performance !== 'undefined' && typeof performance.measure === 'function') {
+    performance.clearMeasures(nombre);
+    performance.measure(nombre, { start: Math.max(0, performance.now() - ms), duration: ms });
+  }
+  return ms;
+};
 const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const sinHondo = (d: DibujoVivo): ContornoPendiente => {
   const { hondoMm: _h, atravesar: _a, ...c } = d;
@@ -469,8 +482,8 @@ export class Dibujar {
     const uv = uvDeRayo(g.cara.plano, this.rayo(p, x, y));
     if (!uv) return;
     g.hasta = uv;
-    if (Math.hypot(x - g.px[0], y - g.px[1]) >= 2) g.puntos.push(uv);
-    g.px = [x, y];
+    // Un punto cada 2 px: moviendo despacio, los pasos chicos se juntan.
+    if (Math.hypot(x - g.px[0], y - g.px[1]) >= 2) (g.puntos.push(uv), (g.px = [x, y]));
     this.avisar();
   }
 
@@ -546,6 +559,7 @@ export class Dibujar {
     const p = this.piezaElegida();
     if (!p) return;
     if (g.falla) return this.fallaDeCara(g);
+    if (g.puntos.at(-1) !== g.hasta) g.puntos.push(g.hasta);
     if (this.herr === 'mano') return this.soltarMano(p, g.cara, g.puntos, false);
     if (this.herr === 'linea') return this.ponerLinea(p, g.cara, g.puntos);
     const t = dibujoDeArrastre(this.herr, g.desde, g.hasta, this.opcionesDe(g.cara));
@@ -613,7 +627,9 @@ export class Dibujar {
   empezarAsa(asa: IdAsaRasgo, x: number, y: number): boolean {
     const e = this.elegido();
     if (!e || this.gesto?.tipo === 'trazo') return false;
-    const r = this.rayo(e.p, x, y);
+    const base = this.enPantalla(e.p, puntoDeCara(e.d.plano, e.d.centroMm, -e.d.hondoMm));
+    const corre: [number, number] = asa === 'hondo' ? [base.x - x, base.y - y] : [0, 0];
+    const r = this.rayo(e.p, x + corre[0], y + corre[1]);
     const sin = asa === 'hondo' ? this.mallaSin(e.p, e.d.id) : null;
     this.limpiarMensajes();
     this.referencia = this.cifrasDe(e.p);
@@ -628,6 +644,7 @@ export class Dibujar {
       y,
       limite: sin && hondoMaximo(sin, sinHondo(e.d)),
       pxPorMm: this.pxPorMm(e.p, e.d.plano, e.d.centroMm),
+      corre,
       pared: null,
     };
     this.avisar();
@@ -638,7 +655,7 @@ export class Dibujar {
     const g = this.gesto;
     const e = this.elegido();
     if (g?.tipo !== 'asa' || !e) return;
-    const r = this.rayo(e.p, x, y);
+    const r = this.rayo(e.p, x + g.corre[0], y + g.corre[1]);
     const a = g.antes;
     g.pared = null;
     let n: DibujoVivo = a;
@@ -731,7 +748,7 @@ export class Dibujar {
   /** La pantalla dice cuánto tardó en poner la malla: cuenta en el mismo presupuesto. */
   sumarCosto(ms: number): void {
     this.costoMs += ms;
-    this.ultimaPreviaMs = this.costoMs;
+    this.ultimaPreviaMs = medir('bl:dibujar-previa', this.costoMs);
   }
 
   // — Cambiar —
@@ -764,7 +781,7 @@ export class Dibujar {
     this.referencia = this.cifrasDe(p);
     const nombre = nombrePasoDibujo(clase, nombres, antes.hondoMm === 0 ? null : (antes as Rasgo), hecho, medidasDeForma);
     if (!this.aplicarGrafo(r.grafo, [p.uid, ...(p.gemela ? [p.gemela] : [])], nombre)) return false;
-    this.ultimoRehacerMs = ahoraMs() - t0;
+    this.ultimoRehacerMs = medir('bl:dibujar-rehacer', ahoraMs() - t0);
     this.elegidoId = despues.id;
     if (r.pasoAMalla && !this.avisados.has(p.uid)) (this.avisados.add(p.uid), (this.avisoMalla = AVISO_A_MALLA));
     else this.avisoMalla = null;
@@ -1096,10 +1113,37 @@ export class Dibujar {
     const c = this.enPantalla(p, puntoDeCara(cara.plano, [0, 0], 0));
     return deLadoGrados(cara.plano, this.rayo(p, c.x, c.y));
   }
-  /** ¿Se ve la cara tan de lado que conviene mirarla de frente? Se pregunta en cada cuadro. */
-  get muyDeLado(): boolean {
+  /** ¿Se ve la cara tan de lado, o tan chica, que conviene mirarla de frente? Se pregunta en cada cuadro. */
+  get convieneDeFrente(): boolean {
     const p = this.abierta && !this.enGesto && this.cara ? this.piezaElegida() : null;
-    return !!p && this.deLado(p, this.cara!) >= DE_LADO_GRADOS;
+    return !!p && (this.deLado(p, this.cara!) >= DE_LADO_GRADOS || this.pxPorMm(p, this.cara!.plano, [0, 0]) * ladoDeCara(this.cara!) < CARA_CHICA_PX);
+  }
+
+  /** Lo que va encima de la escena, en px: las asas, la caja del contorno, el trazo a mano y la ✕. Se pregunta en cada cuadro. */
+  enPantallaAhora(): DibujoEnPantalla | null {
+    const p = this.abierta ? this.piezaElegida() : null;
+    if (!p) return null;
+    const g = this.gesto;
+    const e = this.elegido();
+    const vivo = g?.tipo === 'asa' ? g.ahora : (this.trazando() ?? e?.d ?? null);
+    const px = (plano: PlanoCara) => (uv: PuntoCara, alturaMm: number) => this.enPantalla(p, puntoDeCara(plano, uv, alturaMm));
+    const caja = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    if (vivo)
+      for (const v of contornosDeRasgo(vivo))
+        for (const uv of v)
+          for (const h of vivo.hondoMm ? [0, -vivo.hondoMm] : [0]) {
+            const q = px(vivo.plano)(uv, h);
+            (caja.x0 = Math.min(caja.x0, q.x)), (caja.x1 = Math.max(caja.x1, q.x)), (caja.y0 = Math.min(caja.y0, q.y)), (caja.y1 = Math.max(caja.y1, q.y));
+          }
+    const aTrazo = g?.tipo === 'trazo' && g.movido && !g.falla && (this.herr === 'mano' || this.herr === 'linea') ? g : null;
+    const marca = this.trazoMalo?.cruce ? puntoDeCara(this.trazoMalo.cara.plano, this.trazoMalo.cruce, 0) : this.lugarMalo;
+    return {
+      asas: e && vivo && g?.tipo !== 'trazo' ? lugarDeAsas(vivo, asasDeRasgo(vivo.forma), px(vivo.plano)) : {},
+      caja: caja.x0 <= caja.x1 ? caja : null,
+      trazo: aTrazo ? aTrazo.puntos.slice(-400).map((uv) => px(aTrazo.cara.plano)(uv, 0)) : null,
+      inicio: aTrazo ? px(aTrazo.cara.plano)(aTrazo.puntos[0]!, 0) : null,
+      marca: marca ? this.enPantalla(p, marca) : null,
+    };
   }
 
   /** Hacia dónde mirar para ver la cara de frente: su centro (m) y su normal, en el marco del vehículo. */
@@ -1146,6 +1190,16 @@ export class Dibujar {
       contornos: this.pend.piezas(g).map((x) => ({ pieza: x.pieza, contornos: x.contornos.filter((c) => x.pieza.uid !== p?.uid || c.id !== this.elegidoId) })),
     };
   }
+}
+
+/** Lo que la pantalla pone encima de la escena (px). */
+export interface DibujoEnPantalla {
+  asas: Partial<Record<IdAsaRasgo, Px>>;
+  caja: { x0: number; y0: number; x1: number; y1: number } | null;
+  trazo: Px[] | null;
+  /** Dónde empezó el trazo a mano: al volver a él, se cierra. */
+  inicio: Px | null;
+  marca: Px | null;
 }
 
 export interface EscenaDibujar {

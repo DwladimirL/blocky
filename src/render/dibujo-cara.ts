@@ -207,7 +207,7 @@ export class DibujoCara {
     const una = (col: Color, w: number, orden: number) => {
       const geo = new LineSegmentsGeometry();
       geo.setPositions(puntos);
-      const l = new LineSegments2(geo, new LineMaterial({ color: col.getHex(), linewidth: w, worldUnits: false, depthTest: conFondo, transparent: true, opacity: opacidad }));
+      const l = new LineSegments2(geo, new LineMaterial({ color: col.getHex(), linewidth: w, worldUnits: false, depthTest: conFondo, depthWrite: false, transparent: true, opacity: opacidad }));
       l.renderOrder = orden;
       g.add(l);
     };

@@ -303,6 +303,9 @@ export class EditorSeleccion {
     if (si) this.sub = null;
     this.avisar();
   }
+  get dibujando(): boolean {
+    return this.dibujandoCaras;
+  }
   get herramienta(): HerramientaTaller | null {
     return this.herr;
   }
