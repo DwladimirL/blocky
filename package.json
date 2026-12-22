@@ -42,6 +42,7 @@
     "sin-conexion": "npx vite build && node tests/unit/pwa/sin-conexion.cjs",
     "primeros-pasos": "node tests/e2e/primeros-pasos.cjs",
     "plano-cotas": "node tests/e2e/plano-cotas.cjs",
+    "enlace": "node tests/e2e/enlace.cjs",
     "medir-carga": "npx vite build && node tests/unit/f14/medir-carga.cjs"
   },
   "dependencies": {

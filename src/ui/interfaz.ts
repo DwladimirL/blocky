@@ -103,6 +103,7 @@ export function htmlTarjetaPlano(p: ResumenPlano): string {
           <div class="bl-plano__botones">
             <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano" aria-label="Cargar ${nombre}">Cargar</button>
             <button type="button" class="bl-boton" data-accion="exportar" data-id="${p.id}" aria-label="Exportar ${nombre}">Exportar</button>
+            <button type="button" class="bl-boton" data-accion="enlace" data-id="${p.id}" data-prueba="enlace-plano" aria-label="Copiar enlace de ${nombre}">Copiar enlace</button>
             <button type="button" class="bl-boton" data-accion="borrar" data-id="${p.id}" aria-label="Borrar ${nombre}">Borrar</button>
           </div></li>`;
 }
@@ -212,6 +213,7 @@ export class Interfaz {
             <button type="submit" class="bl-boton bl-boton--primario" data-prueba="guardar-plano">Guardar</button>
           </form>
           <button type="button" class="bl-boton bl-planos__dibujo" data-prueba="abrir-dibujo" title="Vistas de frente, lado y arriba con medidas en mm, en una hoja A4 para imprimir o descargar en SVG">Plano con cotas (imprimir)…</button>
+          <button type="button" class="bl-boton bl-planos__dibujo" data-accion="enlace" data-prueba="enlace-abierto" title="Una dirección con el vehículo del taller dentro: quien la abra lo ve en su taller">Copiar enlace del vehículo abierto</button>
           <p class="bl-planos__nota">Se guardan en este navegador. El navegador puede borrarlos: <strong>Exportar</strong> deja una copia en un archivo.</p>
           <p class="bl-planos__nota" data-prueba="nota-app">Si abres Blocky desde «Agregar a inicio», los planos se guardan aparte de los de Safari: pásalos con <strong>Exportar</strong> e <strong>Importar</strong>.</p>
           <ul class="bl-planos__lista" data-prueba="lista-planos" aria-label="Planos guardados"></ul>

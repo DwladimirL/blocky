@@ -1,0 +1,22 @@
+/* Nodo `interfaz-informacion` (BL-T15-ENLACE): hoja «Compartir por enlace». Solo tokens de src/estilo/tokens.css; ningún token nuevo. */
+.bl-compartir {
+  position: fixed; inset: 0; z-index: var(--z-sheet); display: flex; align-items: center; justify-content: center; padding: var(--space-3);
+  background: var(--velo-dialogo);
+}
+.bl-compartir[hidden] { display: none; }
+.bl-compartir__caja {
+  width: min(560px, 100%); max-height: 100%; overflow-y: auto; padding: var(--space-2) var(--space-3) var(--space-3);
+  background: var(--bl-color-panel-solido); color: var(--ink); border: 1px solid var(--accent-edge); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+}
+.bl-compartir__cabeza { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.bl-compartir__cabeza h2 { margin: 0; font-size: var(--bl-texto-grande); overflow-wrap: anywhere; }
+.bl-compartir__cerrar { min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-compartir__estado { margin: var(--space-2) 0; font-size: var(--bl-texto-normal); }
+.bl-compartir__fila { display: flex; gap: var(--space-2); margin: var(--space-2) 0; }
+.bl-compartir__fila[hidden] { display: none; }
+.bl-compartir__fila input {
+  flex: 1; min-width: 0; min-height: var(--touch-min); padding: 0 var(--space-2); font: inherit; font-family: var(--font-data);
+  color: var(--ink); background: var(--surface-sunken); border: 1px solid var(--bl-color-borde); border-radius: var(--radius-s);
+}
+.bl-compartir__fila .bl-boton, .bl-compartir__exportar { min-height: var(--touch-min); }
+.bl-compartir__nota { margin: var(--space-1) 0 0; font-size: var(--bl-texto-chico); color: var(--ink-muted); }
