@@ -101,6 +101,11 @@ async function recorrido(navegador, t, datos) {
     await esperar(400);
   };
 
+  /** F16: «Suelto» en la barra de la mano deja la pieza sobre la superficie, sin conectores ni cuadrícula (el encaje de F10). */
+  const suelto = async () => {
+    if ((await page.locator('[data-prueba="mano-suelto"]').getAttribute('aria-pressed')) !== 'true') await tocar('[data-prueba="mano-suelto"]');
+  };
+
   /** Esc hasta soltar lo elegido y la herramienta (tocar otra vez la pieza elegida la cerraría). */
   const soltarTodo = async () => {
     await page.evaluate(() => document.activeElement?.blur());
@@ -128,6 +133,7 @@ async function recorrido(navegador, t, datos) {
     await vista(r.lado > 0 ? 'izquierda' : 'derecha');
     await soltarTodo();
     await tocar('[data-prueba="pieza-rueda"]');
+    await suelto();
     const antes = (await estado()).grafo;
     const c = await colocarEn([r.lado * 0.49, 0.25, r.z]);
     const despues = (await estado()).grafo;
@@ -146,6 +152,7 @@ async function recorrido(navegador, t, datos) {
   await vista('arriba');
   await soltarTodo();
   await tocar('[data-prueba="pieza-bloque"]');
+  await suelto();
   // El teclado va al juego, no al botón que quedó con el foco.
   await page.evaluate(() => document.activeElement?.blur());
   const nPiezas = (await estado()).grafo.piezas.length;
@@ -159,8 +166,8 @@ async function recorrido(navegador, t, datos) {
   const c0 = (await estado()).candidata;
   const incl = c0 ? Math.abs(c0.pieza.rotacion[0]) : NaN;
   afirmar(!!c0 && c0.valida && c0.objetivo?.pieza === 'b1' && Math.abs(incl - 21.8) < 1, `fantasma sobre la rampa de b1, inclinado ${incl.toFixed(1)}° como la cara (21,8°)`);
-  const nota = await page.locator('[data-prueba="vista-nota"] >> visible=true').first().textContent().catch(() => '');
-  afirmar(/Sobre .*\(esculpida\)/.test(nota ?? ''), `la vista previa dice dónde se apoya («${nota}»)`);
+  const nota = await page.locator('.bl-mano-texto >> visible=true').first().textContent().catch(() => '');
+  afirmar(/Sobre .*\(esculpida\)/.test(nota ?? ''), `la placa dice dónde se apoya («${nota}»)`);
   await captura('bloque-rampa');
   if (t.tactil) await tocar('[data-prueba="confirmar"]');
   else await page.keyboard.press('Enter');
@@ -177,6 +184,7 @@ async function recorrido(navegador, t, datos) {
 
   // R gira la candidata 15° sobre la normal sin mover el punto de apoyo (arriba de b5, en un punto libre).
   await tocar('[data-prueba="pieza-bloque"]');
+  await suelto();
   await page.evaluate(() => document.activeElement?.blur());
   const s5 = await enPantalla([0.1, 0.5, -0.65]);
   if (t.tactil) await page.touchscreen.tap(s5.x, s5.y);

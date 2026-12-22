@@ -1,0 +1,124 @@
+/* Nodo `interfaz-informacion` · la barra de la mano (F16, `Encajar.md`). Colores y medidas, de src/estilo/tokens.css. */
+
+/* La hoja «Colocar pieza» y su tarjeta se van: la barra dice y hace lo mismo sin tapar la paleta. */
+#bl-app[data-mano] .bl-forma:has(.bl-colocar), #bl-app[data-mano] .bl-hojas > .bl-vista { display: none; }
+#bl-app[data-mano] .bl-pista { display: none; }
+/* Sin esa hoja, el panel Vehículo vuelve a su sitio: ahí salen las cifras de antes y después. */
+body[data-clase="A"] #bl-app[data-mano] .bl-stats:not([hidden]) { display: block; }
+
+.bl-mano {
+  position: absolute; left: var(--mano-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); z-index: var(--z-sheet);
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: max-content; max-width: var(--mano-ancho, calc(100% - 2 * var(--space-3))); pointer-events: none;
+}
+.bl-mano[hidden], .bl-mano [hidden] { display: none; }
+.bl-mano > * { pointer-events: auto; }
+[data-modo="manejo"] .bl-mano, [data-modo="manejo"] .bl-mano-capa { display: none; }
+
+.bl-mano-placa {
+  display: flex; align-items: center; gap: var(--space-2); max-width: 100%; min-height: var(--touch-min); padding-left: var(--space-3);
+  background: var(--hud-bg); color: var(--hud-ink); border: 1px solid transparent; border-radius: var(--radius-l); font-size: 14px; line-height: 18px; font-weight: 600;
+}
+.bl-mano-icono { flex: none; display: grid; place-items: center; width: 20px; font-size: 18px; line-height: 1; }
+.bl-mano-texto { padding: var(--space-1) 0; }
+.bl-mano[data-motivo] .bl-mano-placa, .bl-mano-placa:has([data-icono="no"]) { background: var(--worse-tint); color: var(--ink); border-color: var(--worse); }
+.bl-mano-placa:has([data-icono="no"]) .bl-mano-icono { color: var(--worse); }
+.bl-mano-soltar, .bl-mano-deshacer {
+  font: inherit; flex: none; min-width: var(--touch-min); min-height: var(--touch-min); border: 0; border-radius: var(--radius-l); background: transparent; color: inherit; cursor: pointer; touch-action: manipulation;
+}
+.bl-mano-soltar { font-size: 16px; }
+.bl-mano-deshacer { padding: 0 var(--space-2); text-decoration: underline; text-underline-offset: 3px; }
+
+.bl-mano-fila {
+  display: flex; align-items: stretch; gap: 2px; height: var(--barra-ctx); max-width: 100%; padding: 4px; box-sizing: border-box;
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-mano[data-vacia="si"] .bl-mano-fila, .bl-mano[data-vacia="si"] .bl-mano-teclas { display: none; }
+.bl-mano-mando {
+  font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 64px; min-height: var(--touch-min); padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink); cursor: pointer; touch-action: manipulation;
+}
+.bl-mano-mando[data-mano="siguiente"] { min-width: 108px; }
+.bl-mano-dibujo { font-size: 20px; line-height: 20px; }
+.bl-mano-nombre { font-size: 12px; line-height: 14px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bl-mano-mando:hover { background: var(--surface-sunken); }
+.bl-mano-mando[aria-pressed="true"], .bl-mano-mando[aria-expanded="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-mano-mando[aria-disabled="true"] { color: var(--ink-muted); cursor: default; }
+.bl-mano-mando[aria-disabled="true"] .bl-mano-dibujo { opacity: 0.55; }
+.bl-mano-colocar {
+  font: inherit; font-size: 16px; font-weight: 700; min-width: 96px; margin-left: var(--space-1); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-m);
+  background: var(--accent); color: var(--on-accent); cursor: pointer; touch-action: manipulation; white-space: nowrap;
+}
+.bl-mano-colocar[aria-disabled="true"] { background: var(--surface-sunken); color: var(--ink-muted); cursor: default; }
+.bl-mano button:focus-visible, .bl-conector-num:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+
+.bl-mano-mas {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-1) var(--space-2); max-width: 100%; padding: var(--space-1) var(--space-2); box-sizing: border-box;
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-mano-ejes { display: flex; gap: var(--space-1); }
+.bl-mano-rotulo { font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.bl-mano-mas .bl-boton { min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 14px; font-weight: 600; }
+.bl-mano-mas .bl-boton[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* La línea de teclas: donde no hay dedo. */
+.bl-mano-teclas {
+  pointer-events: none; margin: 0; padding: var(--space-1) var(--space-3); font-size: 12px; line-height: 18px; color: var(--hud-ink); background: var(--hud-bg); border-radius: var(--radius-m);
+}
+.bl-mano-teclas kbd { font: inherit; font-weight: 700; margin-left: var(--space-1); }
+body[data-tactil="si"] .bl-mano-teclas, body[data-compacto] .bl-mano-teclas { display: none; }
+
+/* Los conectores a la vista: el aro y su número, sobre la escena. */
+.bl-mano-capa { position: fixed; inset: 0; z-index: var(--z-hud); pointer-events: none; overflow: hidden; }
+.bl-conector { position: absolute; left: 0; top: 0; --lado: var(--halo); }
+body[data-tactil="si"] .bl-conector { --lado: var(--halo-tactil); }
+.bl-halo {
+  position: absolute; width: var(--lado); height: var(--lado); left: calc(var(--lado) / -2); top: calc(var(--lado) / -2); box-sizing: border-box; border-radius: 50%;
+  border: 2px dashed var(--accent); opacity: 0.9;
+}
+.bl-halo--elegido { border: 5px solid var(--accent); outline: 1.5px solid var(--world-outline); box-shadow: inset 0 0 0 1.5px var(--world-outline); opacity: 1; }
+.bl-halo--no { border-color: var(--worse); border-style: solid; }
+.bl-conector-num {
+  position: absolute; left: calc(var(--lado) * 0.36); top: calc(var(--lado) * -0.36 - 24px); width: 24px; height: 24px; padding: 0; border: 1.5px solid var(--world-outline); border-radius: 50%;
+  font: 700 13px/1 var(--font-data); background: var(--surface-raised); color: var(--ink); cursor: pointer; pointer-events: auto; touch-action: manipulation;
+}
+/* La zona de toque del número llega a 44 px sin agrandar el dibujo. */
+.bl-conector-num::before { content: ""; position: absolute; inset: calc((24px - var(--touch-min)) / 2); }
+.bl-conector-num[aria-current="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-conector--junto .bl-conector-num { pointer-events: none; }
+.bl-conector-num[hidden] { display: none; }
+
+.bl-destello { position: absolute; width: var(--halo-tactil); height: var(--halo-tactil); margin: calc(var(--halo-tactil) / -2) 0 0 calc(var(--halo-tactil) / -2); border-radius: 50%; }
+.bl-destello::before { content: ""; position: absolute; inset: 20%; border: 4px solid var(--accent); border-radius: 50%; outline: 1px solid var(--world-outline); animation: bl-destello-aro 180ms ease-out both; }
+.bl-destello i {
+  position: absolute; left: calc(50% - 2px); top: calc(50% - 7px); width: 4px; height: 14px; background: var(--accent); border-radius: 2px; --giro: rotate(calc(var(--n) * 45deg));
+  animation: bl-destello-raya 180ms ease-out both;
+}
+@keyframes bl-destello-aro { from { transform: scale(0.6); } to { transform: scale(1.15); opacity: 0.2; } }
+@keyframes bl-destello-raya { from { transform: var(--giro) translateY(-20px); } to { transform: var(--giro) translateY(-44px); opacity: 0; } }
+:root[data-movimiento="reducido"] .bl-destello i { display: none; }
+:root[data-movimiento="reducido"] .bl-destello::before { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-movimiento="normal"]) .bl-destello i { display: none; }
+  :root:not([data-movimiento="normal"]) .bl-destello::before { animation: none; }
+}
+
+/* Las cifras de antes y después en el panel Vehículo. */
+.bl-cifra__antes { display: block; font-family: var(--font-data); font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.bl-cifra__antes--mejor { color: var(--better); }
+.bl-cifra__antes--peor { color: var(--worse); }
+
+.bl-cifra--mano .bl-cifra__motivo { display: none; }
+
+/* — Por clase de tamaño — */
+body[data-clase="M"] .bl-mano { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
+/* Teléfono: la barra toma el sitio de la tira de piezas y las hojas se apartan mientras hay una pieza en la mano. */
+body[data-clase="CV"] #bl-app[data-mano] .bl-paleta { visibility: hidden; }
+body[data-clase="CV"] #bl-app[data-mano] .bl-hojas { display: none; }
+body[data-clase="CV"] .bl-mano { left: 0; right: 0; bottom: var(--sa-b); transform: none; width: auto; max-width: none; align-items: stretch; padding: 0 var(--space-2) var(--space-1); }
+body[data-clase="CV"] .bl-mano[data-vacia="si"] { bottom: calc(var(--d-paleta-tira) + var(--sa-b) + 2 * var(--space-7)); }
+body[data-clase="CV"] .bl-mano-mando { flex: 1; min-width: 0; padding: 0 2px; }
+body[data-clase="CV"] .bl-mano-mando[data-mano="siguiente"] { flex: 1.5; min-width: 0; }
+body[data-clase="CV"] .bl-mano-nombre { font-size: 11px; white-space: normal; text-align: center; line-height: 12px; }
+body[data-clase="CV"] .bl-mano-colocar { min-width: 80px; padding: 0 var(--space-2); }
+body[data-clase="CV"] .bl-mano-texto { flex: 1; font-size: 13px; }
+body[data-clase="CH"] .bl-mano { bottom: calc(var(--space-1) + var(--sa-b)); }

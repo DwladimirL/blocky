@@ -311,7 +311,7 @@ async function recorrido(navegador, t, datos) {
       const nueva = g.piezas.find((p) => !g0.piezas.some((x) => x.uid === p.uid));
       const u = nueva && unionesDe(g, nueva.uid)[0];
       afirmar(!!nueva && nueva.posicion[1] > 0.4 && nueva.enGrilla === false, `puesto encima de la rampa, fuera de la grilla (Y ${nueva?.posicion[1].toFixed(2)} m)`);
-      afirmar(!!u && [u.a.pieza, u.b.pieza].includes('b1') && [u.a.punto, u.b.punto].includes('libre'), `unido a la cuña en un punto libre (${u ? `${u.a.pieza}:${u.a.punto} · ${u.b.pieza}:${u.b.punto}` : 'sin unión'})`);
+      afirmar(!!u && [u.a.pieza, u.b.pieza].includes('b1') && u.tipo === 'fija' && u.conector?.a.clase === 'boton' && u.conector?.b.clase === 'boton', `unido a la cuña por los botones de las dos caras (F16, D-138: el conector gana al punto libre) (${u ? `${u.a.pieza}:${u.a.punto} · ${u.b.pieza}:${u.b.punto}` : 'sin unión'})`);
       await captura('foco-puesto');
       await tecla('Control+KeyZ');
       afirmar((await estado()).grafo.piezas.length === g0.piezas.length, 'un solo Deshacer lo quita');

@@ -3,12 +3,21 @@
 import { Vector3 } from 'three';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { AccionesEntrada } from '../../contratos/entrada';
+import type { EncajeEnMano, GuiaEncaje } from '../../contratos/conectores';
+import { GIRO_MANO_GRADOS } from '../../contratos/conectores';
+import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
+import type { DiferenciaStats } from '../../contratos/stats';
+import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../../contratos/vehiculo';
 import { esConsumidor, esFuente } from '../../energia/red';
 import { diferenciaGrafos } from '../../stats/calculo';
 import type { PuntoEnVehiculo } from '../../vehiculo/geometria';
 import type { Candidata } from '../candidata';
 import { candidataEnPunto, candidataEnSuelo, grafoCon, grafoConCable, puntoBajo, puntosLibres } from '../candidata';
+import type { LuzConector, PunteroMano, ResultadoMano } from '../conectores/mano';
+import { ManoEncaje } from '../conectores/mano';
+import { nombreCortoDe, nombreCortoDeTipo } from '../conectores/nombres';
+import { conectoresPuestos, type CaraPuesta } from '../conectores/puestos';
 import type { CandidataEncaje, ModoEncaje } from '../encaje-superficie';
 import { deslizarSobreCara, encajar, superficieBajoRayo, superficieDePunto } from '../encaje-superficie';
 import { fantasmaGemelo } from '../simetria';
@@ -20,10 +29,13 @@ import { nombrePieza } from '../../contratos/nombres';
 import { BOTONES_VISTA } from '../../contratos/entrada';
 import { normalizarGrados } from '../../vehiculo/geometria';
 import { ACCION_DE_EJE, VISTA_DE_BOTON, MOVIMIENTO_TOQUE_PX, DURACION_TOQUE_MS, eleccionTrasColocar } from './tipos';
-import type { VistaPrevia } from './tipos';
-import { TallerSeleccion } from './seleccion';
+import type { HojaDeAntes, VistaPrevia } from './tipos';
+import { TallerMano } from '../conectores/taller-mano';
 
-export abstract class TallerColocar extends TallerSeleccion {
+/** F16: la pantalla de la mano y lo que muestra (los exporta la capa de la mano). */
+export type { PantallaMano, VistaMano } from '../conectores/taller-mano';
+
+export abstract class TallerColocar extends TallerMano {
   // ——— Puntero ———
 
   protected alBajar(e: PointerEvent): void {
@@ -38,6 +50,8 @@ export abstract class TallerColocar extends TallerSeleccion {
     this.ultimoTipoPuntero = e.pointerType;
     if (e.pointerType === 'mouse') this.ultimoCursor = { x: e.clientX, y: e.clientY };
     if (!this.activo || e.pointerType !== 'mouse' || this.punteros.size > 0) return;
+    if (this.cursorQuieto && Math.hypot(e.clientX - this.cursorQuieto.x, e.clientY - this.cursorQuieto.y) <= MOVIMIENTO_TOQUE_PX) return;
+    this.cursorQuieto = null;
     if (this.montando) return this.apuntarMontaje(e.clientX, e.clientY);
     this.apuntar(e.clientX, e.clientY);
   }
@@ -106,7 +120,8 @@ export abstract class TallerColocar extends TallerSeleccion {
       return;
     }
     if (e.pointerType === 'mouse') {
-      this.apuntar(e.clientX, e.clientY);
+      // Un clic sin mover el ratón después de elegir con el teclado pone la pieza donde se ve.
+      if (!this.cursorQuieto || !this.candidata) this.apuntar(e.clientX, e.clientY);
       this.aplicar('raton');
       return;
     }
@@ -128,6 +143,7 @@ export abstract class TallerColocar extends TallerSeleccion {
   apuntar(x: number, y: number): void {
     const h = this.herramienta;
     if (!h) return;
+    if (this.conEncaje) return this.mostrarMano(this.mano!.apuntar(this.punteroEn(x, y)));
     const g = this.modelo.grafo;
     const imp = this.escena.raycastPiezas(x, y);
     if (h.tipo === 'cable') {
@@ -175,16 +191,25 @@ export abstract class TallerColocar extends TallerSeleccion {
       this.escena.mostrarGemela(null, undefined, false);
       this.escena.mostrarApoyo(null);
       this.oyentes.alVistaPrevia(null);
+      this.publicarMano();
       this.refrescar();
       return;
     }
     this.escena.mostrarFantasma(c.pieza, this.def(c.pieza.tipo), c.valida);
-    const g = this.modelo.grafo;
+    // La lectura sin copia: aquí no se cambia el grafo, y copiarlo en cada movimiento del dedo costaría más que el encaje.
+    const g = this.modelo.vista as GrafoVehiculo;
     // F10 (D-92, `Simetria.md` SM3): con el espejo, el fantasma gemelo del otro lado (nada si la pieza cruza X = 0).
     this.escena.mostrarGemela(this.espejo ? fantasmaGemelo(g, this.def, c.pieza) : null, this.def(c.pieza.tipo), c.valida);
     // F10 (D-90, `EncajeSuperficie.md` ES2): el disco de apoyo y la normal de la cara donde se apoya.
     const apoyo = (c as CandidataEncaje).encaje?.superficie;
     this.escena.mostrarApoyo(apoyo ? { punto: apoyo.punto, normal: apoyo.normal } : null);
+    if (this.conMano) {
+      // F16: la barra de la mano dice qué va a pasar; la tarjeta de antes no sale.
+      this.oyentes.alVistaPrevia(null);
+      this.publicarMano();
+      this.refrescar();
+      return;
+    }
     const v: VistaPrevia = {
       titulo: `${this.herramienta?.tipo === 'pieza' && this.herramienta.copia ? 'Pegar' : 'Colocar'} ${this.def(c.pieza.tipo)?.nombre ?? c.pieza.tipo}`,
       diferencia: diferenciaGrafos(g, grafoCon(g, c), this.def),
@@ -192,22 +217,9 @@ export abstract class TallerColocar extends TallerSeleccion {
       pideConfirmar: this.ultimoTipoPuntero !== 'mouse',
     };
     if (c.motivo) v.motivo = c.motivo;
-    const enc = (c as CandidataEncaje).encaje;
-    if (enc) {
-      const sobre = g.piezas.find((x) => x.uid === enc.superficie.pieza);
-      const nombre = sobre?.nombre ?? (sobre ? (this.def(sobre.tipo)?.nombre ?? sobre.tipo) : '');
-      // BL-T10-CIERRE (BL-F10-VIVO 6): el ángulo es el de la cara con el suelo (el de su normal con la vertical), dicho así para que no se lea al revés.
-      const inclinada = enc.inclinacionGrados > 0.5 && enc.inclinacionGrados < 179.5 ? ` · inclinada como la cara: ${String(enc.inclinacionGrados).replace('.', ',')}° sobre el suelo` : '';
-      v.nota = `Sobre ${nombre}${enc.esculpida ? ' (esculpida)' : ''} · ${enc.libre ? 'unida en un punto libre' : 'en su punto fijo'}${inclinada}`;
-      v.ayuda = 'Sigue la cara · Flechas: desliza 0,125 m · R gira 15° sobre la normal · Alt: grilla · Intro coloca · Esc cancela';
-    }
-    // F12 (BL-T12-ARREGLOS, `Cinta.md` C2): la hoja de colocar dice la velocidad de la lona de la Cinta.
-    const dc = this.def(c.pieza.tipo)?.cinta;
-    if (dc) {
-      const vl = c.pieza.cinta?.velocidadMs ?? dc.porDefectoMs;
-      const linea = `Velocidad de la lona ${Number.isFinite(vl) ? `${vl.toFixed(1).replace('.', ',')} m/s` : '— (la velocidad no es un número)'}`;
-      v.nota = v.nota ? `${v.nota} · ${linea}` : linea;
-    }
+    const nota = this.notaDe(c);
+    if (nota) v.nota = nota;
+    if ((c as CandidataEncaje).encaje) v.ayuda = 'Sigue la cara · Flechas: desliza 0,125 m · R gira 15° sobre la normal · Alt: grilla · Intro coloca · Esc cancela';
     this.oyentes.alVistaPrevia(v);
     this.refrescar();
   }
@@ -225,6 +237,7 @@ export abstract class TallerColocar extends TallerSeleccion {
 
   /** Hay una pieza por colocar apoyada en una superficie: las flechas la deslizan por la cara (el cierre lo pasa a `entrada.fijarHaySeleccion`). */
   get hayCandidataEnSuperficie(): boolean {
+    if (this.conEncaje) return !!this.candidata;
     return this.herramienta?.tipo === 'pieza' && this.encajeActivo() && !!this.superficie && !!(this.candidata as CandidataEncaje | null)?.encaje;
   }
 
@@ -256,6 +269,7 @@ export abstract class TallerColocar extends TallerSeleccion {
   protected reapuntar(): void {
     const h = this.herramienta;
     if (h?.tipo !== 'pieza') return;
+    if (this.conEncaje) return this.mostrarMano(this.mano!.recalcular());
     if (this.ultimoCursor && this.ultimoTipoPuntero === 'mouse') return this.apuntar(this.ultimoCursor.x, this.ultimoCursor.y);
     if (this.superficie && this.encajeActivo()) this.fijarCandidata(encajar(this.modelo.grafo, this.def, h.id, this.superficie, this.giroNormal, h.copia?.extras));
     else if (this.candidata?.objetivo && this.candidata.objetivo.punto !== PUNTO_LIBRE) this.recalcularEnPunto();
@@ -264,8 +278,7 @@ export abstract class TallerColocar extends TallerSeleccion {
   /** Flechas con una candidata en la superficie: desliza el punto por la cara `PASO_DESLIZAR_M`, hacia donde se ve la flecha en la pantalla. */
   protected deslizarCandidata(a: AccionesEntrada): boolean {
     const h = this.herramienta;
-    const sup = this.superficie;
-    if (h?.tipo !== 'pieza' || !sup || !this.encajeActivo() || !this.candidata) return false;
+    if (h?.tipo !== 'pieza' || !this.candidata || (!this.conEncaje && (!this.superficie || !this.encajeActivo()))) return false;
     const ejes = this.ejesPantalla?.();
     // La dirección del mundo que se ve hacia la derecha y hacia arriba en la pantalla (sin la proyección de la escena: −X y +Z, vista de arriba).
     const derecha: Vec3 = ejes ? [ejes.x.pantalla[0], ejes.y.pantalla[0], ejes.z.pantalla[0]] : [-1, 0, 0];
@@ -280,14 +293,26 @@ export abstract class TallerColocar extends TallerSeleccion {
     for (const [pulsado, dir] of mov) {
       if (!pulsado) continue;
       uso = true;
-      const nueva = deslizarSobreCara(this.modelo.grafo, this.def, this.superficie!, dir);
+      const movio = this.conEncaje ? this.mano!.mover(dir) : null;
+      if (movio !== null) {
+        this.cursorQuieto = this.ultimoCursor;
+        if (movio) this.mostrarMano(this.mano!.resultado);
+        else this.oyentes.alAviso('Por ahí no hay más: gira la vista o usa ] para pasar a otro sitio.');
+        continue;
+      }
+      if (!this.superficie) continue;
+      const nueva = deslizarSobreCara(this.modelo.vista as GrafoVehiculo, this.def, this.superficie!, dir);
       if (!nueva) {
         this.oyentes.alAviso('Ahí se acaba la cara: gira la vista o usa [ y ] para pasar a otro punto.');
         continue;
       }
       this.superficie = nueva;
+      if (this.conEncaje) {
+        this.cursorQuieto = this.ultimoCursor;
+        this.seguirSuperficie(nueva);
+      }
     }
-    if (uso) {
+    if (uso && !this.conEncaje) {
       // El teclado manda: el ratón quieto no la devuelve a donde apunta.
       this.ultimoCursor = null;
       this.fijarCandidata(encajar(this.modelo.grafo, this.def, h.id, this.superficie!, this.giroNormal, h.copia?.extras));
@@ -325,16 +350,18 @@ export abstract class TallerColocar extends TallerSeleccion {
   }
 
   /** Aplica lo que muestra la vista previa. */
-  aplicar(_fuente: 'raton' | 'toque' | 'teclado' = 'raton'): void {
+  aplicar(fuente: 'raton' | 'toque' | 'teclado' | 'arrastre' = 'raton'): void {
     const h = this.herramienta;
     if (!h) return;
     if (h.tipo === 'pieza') {
       const c = this.candidata;
       if (!c) return;
       if (!c.valida) {
-        this.oyentes.alAviso(`No se puede colocar: ${c.motivo ?? 'posición inválida'}.`);
+        // Con la barra de la mano, su placa ya dice por qué.
+        if (!this.conMano) this.oyentes.alAviso(`No se puede colocar: ${c.motivo ?? 'posición inválida'}.`);
         return;
       }
+      const guia = this.conEncaje ? this.guiaMano : null;
       this.candidata = null;
       this.escena.mostrarFantasma(null, undefined, false);
       this.oyentes.alVistaPrevia(null);
@@ -346,7 +373,12 @@ export abstract class TallerColocar extends TallerSeleccion {
       // espejo: se elige la que se puso, no su gemela). La pieza sigue en la mano para poner otra; Esc la suelta y deja lo elegido. Elegir no es un paso
       // de deshacer: el único es el de colocar.
       const elegida = eleccionTrasColocar(this.modelo.grafo, c.pieza.uid);
+      // F16 (`Encajar.md`): encajada en un conector, o soltada tras arrastrarla, la mano queda vacía. Puesta con «Colocar», Intro o un clic en la cuadrícula o
+      // en la superficie sigue en la mano para poner otra, como desde F11.
+      if (elegida && (guia === 'conector' || fuente === 'arrastre')) this.elegir(null);
+      else if (this.conMano) this.volverALaMano();
       if (elegida) this.sel.elegir(elegida);
+      if (elegida && guia && guia !== 'superficie' && c.objetivo) this.avisarEncaje(c, guia);
       return;
     }
     if (h.tipo === 'soldar') return this.soldarSeleccion();
@@ -410,13 +442,28 @@ export abstract class TallerColocar extends TallerSeleccion {
     }
     const tipo = this.herramienta?.tipo;
     // F10 (D-90): Alt mantenido lleva el encaje a la grilla; las flechas deslizan la candidata por la cara.
-    this.mantenerGrilla(!!a.botones.sinGrilla);
+    this.mantenerGrilla(!!a.botones.sinGrilla && !this.conMano);
+    this.sueltoAlt = !!a.botones.encajeSuelto && tipo === 'pieza';
+    this.ponerSuelto();
     if (tipo === 'pieza') this.deslizarCandidata(a);
+    if (tipo === 'pieza' && this.conMano) {
+      // F16 (`TECLAS_F16`): ] y [ pasan de conector; R y Mayús + R giran 90° en un conector o en la cuadrícula.
+      if (a.pulsados.encajeSiguiente || a.pulsados.encajeAnterior) this.siguienteEncaje(a.pulsados.encajeSiguiente ? 1 : -1);
+      if (a.pulsados.encajeGirar || a.pulsados.encajeGirarInverso) this.girarEnMano(a.pulsados.encajeGirar ? 1 : -1);
+    }
     if (tipo === 'pieza' || tipo === 'forma' || tipo === 'soldar') {
       // [ y ] cambian de punto de unión al colocar en la grilla.
       if ((a.pulsados.siguientePunto || a.pulsados.anteriorPunto) && tipo === 'pieza' && !this.libre) this.ciclarPunto(a.pulsados.siguientePunto ? 1 : -1);
       // X, Y y Z giran +15° sobre ese eje; R gira sobre el eje que está elegido en el panel.
       const eje = EJES_GIRO.find((e) => a.pulsados[ACCION_DE_EJE[e]]);
+      if (eje && tipo === 'pieza' && this.conEncaje) {
+        const enSuperficie = this.mano!.resultado?.encaje.estado === 'superficie';
+        this.cursorQuieto = this.ultimoCursor;
+        this.mano!.girar(GIRO_MANO_GRADOS[enSuperficie ? 'superficie' : 'conector'], eje);
+        this.mostrarMano(this.mano!.resultado);
+        if (a.pulsados.colocar) this.aplicar('teclado');
+        return;
+      }
       if (eje) this.elegirEje(eje);
       if (eje || a.pulsados.rotar) this.girarPor(1);
       // BL-T11-DEUDA (ES5): Mayús + R gira −15° (sobre la normal con el encaje; sobre el eje elegido en la grilla).
@@ -477,12 +524,14 @@ export abstract class TallerColocar extends TallerSeleccion {
     this.limpiarCandidata();
     this.oyentes.alAviso(si ? 'Colocar libre: sin grilla, la pieza se apoya donde apuntas.' : 'Colocar en la grilla: la pieza se engancha a un punto de unión.');
     this.sincronizarPanel();
+    this.publicarMano();
   }
 
   /** Gira 15° (sentido +1 o −1) sobre el eje elegido: la candidata, o la pieza elegida con la herramienta de forma. */
   girarPor(sentido: 1 | -1): void {
     const h = this.herramienta;
     const paso = sentido * 15;
+    if (this.conEncaje) return this.girarMano(paso);
     if (h?.tipo === 'pieza' && this.encajeActivo() && this.superficie && (this.candidata as CandidataEncaje | null)?.encaje) {
       // F10: un solo anillo «⟲N»: la pieza gira sobre la normal de la cara.
       this.giroNormal = normalizarGrados(this.giroNormal + paso);

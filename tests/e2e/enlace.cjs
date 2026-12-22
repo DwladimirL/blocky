@@ -214,7 +214,7 @@ const P = (n) => `[data-prueba="${n}"]`;
     for (let y = 120; y <= 700; y += 20) for (let x = 480; x <= 800; x += 20) {
       if (motivos.some((m) => m.includes('chocaría con'))) break;
       await h.mouse.move(x, y);
-      motivos.push(await h.evaluate(() => document.querySelector('.bl-vista__motivo')?.textContent ?? ''));
+      motivos.push(await h.evaluate(() => document.querySelector('.bl-mano-texto')?.textContent ?? ''));
     }
     afirmar(motivos.some((m) => m.includes('chocaría con <img')), 'el motivo de un choque enseña el nombre como texto');
     await h.keyboard.press('Escape');

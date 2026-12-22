@@ -32,10 +32,10 @@ import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import { medidasForma, parametrosEfectivos, recortarParametros, sonDeFabrica } from '../catalogo/parametricas/forma';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajasOrientadasSolapan, cuaternionDe, v3 } from '../vehiculo/geometria';
+import { cuaternionDe, v3 } from '../vehiculo/geometria';
 import type { ModeloVehiculo } from '../vehiculo/modelo';
 import { estaSoldada } from '../vehiculo/soldadura';
-import { cajaParaChoque } from './candidata';
+import { conQueChoca } from './candidata';
 import type { ModoVecinas } from './esculpir';
 import { esculpidoActual, moverPuntoEnConjunto } from './esculpir';
 import { reemplazarYAcomodar } from './forma';
@@ -82,14 +82,8 @@ export interface ResultadoTransformacion {
 export function conQuienChoca(g: GrafoVehiculo, def: BuscarDef, grupo: ReadonlySet<Uid>): Uid | null {
   for (const uid of grupo) {
     const p = g.piezas.find((x) => x.uid === uid);
-    const d = p && def(p.tipo);
-    if (!p || !d) continue;
-    const caja = cajaParaChoque(d, p);
-    for (const o of g.piezas) {
-      if (grupo.has(o.uid)) continue;
-      const od = def(o.tipo);
-      if (od && cajasOrientadasSolapan(caja, cajaParaChoque(od, o))) return o.uid;
-    }
+    const otra = p && conQueChoca(g, def, p, grupo);
+    if (otra) return otra;
   }
   return null;
 }

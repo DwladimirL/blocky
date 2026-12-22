@@ -1,7 +1,8 @@
 // Audio · el nodo `audio` (BL-MJ-3): un solo `AudioContext` para todo el juego, creado al primer gesto (política de autoplay de Safari e iOS), con
 // volumen general y silencio guardados en `localStorage`. Sin el gesto, o en silencio, no se crea nada ni suena nada.
+import { EVENTO_ENCAJE, type DetalleEncaje } from '../editor/conectores/evento';
 import { guardarPreferencia, leerPreferencia, acotar, type PreferenciaSonido } from './curvas';
-import { clic as vozClic, golpe as vozGolpe, MotorSonoro, VozCinta, VozViento } from './voces';
+import { clic as vozClic, encaje as vozEncaje, golpe as vozGolpe, MotorSonoro, VozCinta, VozViento } from './voces';
 
 /** Lo que el sonido necesita del navegador; inyectable para probar sin Web Audio. */
 export interface EntornoSonido {
@@ -38,6 +39,8 @@ export class Sonido {
 
   constructor(private readonly entorno: EntornoSonido = entornoNavegador()) {
     this.pref = leerPreferencia(entorno.almacen);
+    // F16: encajar o separar dos piezas en el taller llega como un evento, así ni el editor ni la barra de la mano saben del sonido.
+    if (typeof document !== 'undefined') document.addEventListener(EVENTO_ENCAJE, (e) => void this.encaje((e as CustomEvent<DetalleEncaje>).detail.tipo));
   }
 
   /** La preferencia actual (copia). */
@@ -111,6 +114,13 @@ export class Sonido {
     if (!v) return;
     if (rpm === null) v.motor.callar();
     else v.motor.fijar(rpm, carga, cilindros);
+  }
+
+  /** Dos piezas encajaron o se separaron (F16); devuelve si sonó (en silencio o sin contexto, no). */
+  encaje(tipo: 'encaja' | 'separa'): boolean {
+    const v = this.pref.silencio ? null : this.voces;
+    if (v) vozEncaje(v.ac, v.general, tipo);
+    return !!v;
   }
 
   /** Un golpe de `impulsoNs` N·s; devuelve si sonó (por debajo del mínimo, o sin contexto, no). */

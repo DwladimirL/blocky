@@ -51,6 +51,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { agujerosLocales } from '../vehiculo/agujeros';
+import { BotonesTaller, botonesVisibles } from './botones';
 import { esParametrica, geometriaForma, medidasForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
 import { bordeHueco, signoHueco } from './hueco-faltante';
@@ -444,6 +445,61 @@ export class Escena {
     });
   }
 
+  /** F16 (D-141): los botones de las caras. null hasta que el encaje se engancha (`verBotones`). */
+  private botones: BotonesTaller | null = null;
+  /** F16: con los botones a la vista, los puntos amarillos sobran para una pieza que encaja por ellos. */
+  private sinPuntos = false;
+
+  /** F16 (D-147): dibuja los botones de las piezas en el taller (en la prueba la pieza sale lisa). */
+  verBotones(): void {
+    if (this.botones) return;
+    this.botones = new BotonesTaller(this.colores.acento!);
+    this.scene.add(this.botones.grupo);
+    this.botones.grupo.visible = this.modo === 'taller';
+    this.ponerBotones();
+  }
+
+  /** Cuántos botones se dibujan ahora, y si van solo los de cerca (para la barra de la mano y las pruebas). */
+  get estadoBotones(): { cuantos: number; ritmoBajo: boolean; aLaVista: boolean } {
+    return { cuantos: this.botones?.cuantos ?? 0, ritmoBajo: this.botones?.ritmoBajo ?? false, aLaVista: !!this.botones?.grupo.visible };
+  }
+
+  private ponerBotones(): void {
+    if (!this.botones || !this.ultimoGrafo) return;
+    const { grafo, def, marcas } = this.ultimoGrafo;
+    const reposo = marcas.reposo ? posesDeReposo(grafo, def) : null;
+    this.botones.poner(botonesVisibles(grafo, def), (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => reposo?.get(uid) ?? null);
+  }
+
+  /** N17: con pocos cuadros por segundo, solo los botones cerca de `foco` (sin él, de lo que se mira). */
+  fijarRitmoBotones(bajo: boolean, foco: Vector3 | null = null): void {
+    this.botones?.fijarRitmo(bajo, foco ?? this.orbita.target);
+  }
+
+  /** Los botones que agarra la pieza en la mano, con la cara donde están; sin cara los quita. */
+  mostrarAgarrados(centros: readonly Vector3[], cara: { u: Vector3; normal: Vector3 } | null): void {
+    this.botones?.agarrar(centros, cara);
+  }
+
+  /** Con una pieza que encaja por conectores o botones en la mano, los puntos amarillos no se dibujan. */
+  ocultarPuntos(si: boolean): void {
+    this.sinPuntos = si;
+    if (si) this.vaciar(this.marcadores);
+  }
+
+  /** Cuánto mide un píxel a `fondoM` de la cámara del taller, en m: el imán agarra también por lo que se ve en la pantalla (D-140). */
+  metrosPorPx(fondoM: number): number {
+    const c = this.camaraTaller;
+    const alto = Math.max(1, this.lienzo.clientHeight);
+    if (c instanceof PerspectiveCamera) return (2 * Math.max(0, fondoM) * Math.tan((c.fov * Math.PI) / 360)) / c.zoom / alto;
+    return (c.top - c.bottom) / c.zoom / alto;
+  }
+
+  /** Mientras el dedo lleva la pieza, la cámara no gira con él. */
+  dejarGirar(si: boolean): void {
+    this.orbita.enabled = si;
+  }
+
   private reserva: Reserva = { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 };
 
   /** Lo que los paneles tapan en cada lado ahora, en px: el e2e y el medidor de BL-T4-INTERFAZ lo leen. */
@@ -576,7 +632,7 @@ export class Escena {
     if (def?.camara) m.add(this.lenteDeCamara(def));
     // BL-MEC: una pieza de armar con agujeros muestra sus agujeros (un solo dibujo para todos, para no sumar llamadas en el teléfono).
     if (def?.agujeros) {
-      const a = this.agujerosDibujo(def, p);
+      const a = this.agujerosDibujo(def, p, color);
       if (a) m.add(a);
     }
     // BL-MEC parte 2: dientes de engranaje y cremallera, y una marca en la polea, para ver el giro (una sola malla por pieza, del color de la pieza).
@@ -657,22 +713,31 @@ export class Escena {
   }
 
   /** Los agujeros de una pieza de armar con agujeros (BL-MEC): cilindros oscuros que la atraviesan, juntos en una sola malla. null si no tiene. */
-  private agujerosDibujo(def: DefinicionPieza, p: PiezaColocada): Mesh | null {
+  private agujerosDibujo(def: DefinicionPieza, p: PiezaColocada, color: Color): Mesh | null {
     const a = def.agujeros;
     const centros = agujerosLocales(def, p);
     if (!a || centros.length === 0) return null;
     const medidas = medidasForma(def, parametrosEfectivos(def, p.parametros));
     const espesor = medidas[a.eje === 'x' ? 0 : a.eje === 'y' ? 1 : 2];
-    const partes = centros.map((c) => {
-      const g = new CylinderGeometry(a.radioM, a.radioM, espesor + 0.004, 16);
-      if (a.eje === 'x') g.rotateZ(Math.PI / 2);
-      if (a.eje === 'z') g.rotateX(Math.PI / 2);
-      return g.translate(...c);
+    const pintar = (g: BufferGeometry, c: Color) => {
+      const n = g.getAttribute('position').count;
+      g.setAttribute('color', new Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
+      return g;
+    };
+    const partes = centros.flatMap((c) => {
+      // F16 (`Encajar.md`): el agujero lleva un aro del color de su pieza que sale un poco de la cara; así se distingue de un botón por la forma.
+      const aro = pintar(new CylinderGeometry(a.radioM * ARO_AGUJERO, a.radioM * ARO_AGUJERO, espesor + 0.012, 20), color);
+      const hueco = pintar(new CylinderGeometry(a.radioM, a.radioM, espesor + 0.014, 16), this.colores.lente!);
+      return [aro, hueco].map((g) => {
+        if (a.eje === 'x') g.rotateZ(Math.PI / 2);
+        if (a.eje === 'z') g.rotateX(Math.PI / 2);
+        return g.translate(...c);
+      });
     });
     const unida = mergeGeometries(partes);
     for (const g of partes) g.dispose();
     if (!unida) return null;
-    const malla = new Mesh(unida, new MeshBasicMaterial({ color: this.colores.lente! }));
+    const malla = new Mesh(unida, new MeshToonMaterial({ vertexColors: true }));
     malla.userData.esAgujero = true;
     return malla;
   }
@@ -842,6 +907,7 @@ export class Escena {
     this.colocarFlechaFrente(grafo, def);
     if (this.espejoEncendido) this.armarPlanoEspejo();
     this.ponerInsigniasDano();
+    this.ponerBotones();
   }
 
   /** F13 (BL-T13-REPARAR): cuántas uniones rotas se dibujan en el taller ahora (para las e2e). */
@@ -1068,6 +1134,7 @@ export class Escena {
   /** Puntitos en los puntos de unión libres; el elegido, más grande. */
   mostrarPuntos(puntos: { posicion: Vector3 }[], elegido: Vector3 | null): void {
     this.vaciar(this.marcadores);
+    if (this.sinPuntos) return;
     for (const p of puntos) {
       const m = new Mesh(new SphereGeometry(0.035, 8, 6), new MeshBasicMaterial({ color: this.colores.cable! }));
       m.position.copy(p.posicion);
@@ -1479,6 +1546,7 @@ export class Escena {
     this.flechaFrente.visible = false;
     this.rejillaVista.visible = false;
     this.grupoTaller.visible = false;
+    if (this.botones) this.botones.grupo.visible = false;
     this.cables.visible = false;
     this.rejilla.visible = false;
     this.vaciar(this.fantasma);
@@ -2242,6 +2310,7 @@ export class Escena {
       document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_ACTIVA, { detail: { texto: null, indice: 0, total: 1 } satisfies DetalleCamaraActiva }));
     }
     this.grupoTaller.visible = true;
+    if (this.botones) this.botones.grupo.visible = true;
     this.cables.visible = true;
     this.rejilla.visible = true;
     // Durante la prueba las marcas del diagnóstico se pintan solo en sus mallas: las del taller se ponen al día al volver, aunque el diagnóstico sea el mismo.
@@ -2360,7 +2429,8 @@ export class Escena {
       if (!malla.isMesh) return;
       const m = Array.isArray(malla.material) ? malla.material[0] : malla.material;
       const opaca = !!m && !m.transparent && m.depthTest !== false && m.visible !== false && m.side !== BackSide; // sin los cascos de contorno
-      malla.castShadow = opaca;
+      // Los botones reciben sombra pero no la hacen: sería otra pasada por cada uno (D-141).
+      malla.castShadow = opaca && malla.name !== 'bl-boton-cuadrado';
       malla.receiveShadow = opaca;
     });
   }
@@ -2408,6 +2478,9 @@ export class Escena {
 export function escalaDeDibujo(p: Pick<PiezaColocada, 'espejada'>): Vector3 {
   return new Vector3(p.espejada ? -1 : 1, 1, 1);
 }
+
+/** El borde del aro de un agujero, en radios del agujero: 58 mm para uno de 40 (`Encajar.md`). */
+const ARO_AGUJERO = 1.45;
 
 /** Margen del plano del espejo alrededor del vehículo, en m. */
 export const MARGEN_PLANO_ESPEJO_M = 0.3;
