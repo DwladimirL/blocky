@@ -6,6 +6,7 @@ import type { ConfiguracionMotorCilindros, DefinicionPieza, FormaCollider, TipoU
 import { acotarMedida, definicionConMedidas, medidasAjustablesDe, medidasDe } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
 import type { ConfiguracionRueda, GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import { esChica } from '../catalogo/chicas/comunes';
 import type { PiezaEsculpida } from '../catalogo/parametricas/esculpido';
 import { admiteMaterial, masaDeVolumen } from '../catalogo/materiales';
 import { calcularMotorCilindros } from '../catalogo/motor/calculo';
@@ -341,7 +342,14 @@ export interface CajaOrientada {
   centro: Vector3;
   ejes: [Vector3, Vector3, Vector3];
   mitad: Vec3;
+  /** F17: cuánto se puede meter en otra sin contar como choque, en m; ausente, `MARGEN_CHOQUE_M`. */
+  margenM?: number;
 }
+
+/** Lo que dos piezas se pueden meter una en la otra sin chocar, en m. */
+export const MARGEN_CHOQUE_M = 0.01;
+/** En una pieza chica, esta parte de su lado corto: con 10 mm, dos vigas de 25 mm se montarían casi hasta la mitad. */
+const PARTE_MARGEN_CHICA = 0.2;
 
 export function cajaOrientada(def: DefinicionPieza, p: PiezaColocada): CajaOrientada {
   const m = medidasLocales(colliderEscalado(def, p));
@@ -350,6 +358,7 @@ export function cajaOrientada(def: DefinicionPieza, p: PiezaColocada): CajaOrien
     centro: new Vector3(...centroEnvolventeLocal(p)).applyQuaternion(q).add(new Vector3(...p.posicion)),
     ejes: [new Vector3(1, 0, 0).applyQuaternion(q), new Vector3(0, 1, 0).applyQuaternion(q), new Vector3(0, 0, 1).applyQuaternion(q)],
     mitad: [m[0] / 2, m[1] / 2, m[2] / 2],
+    ...(esChica(def) ? { margenM: Math.min(MARGEN_CHOQUE_M, Math.min(...m) * PARTE_MARGEN_CHICA) } : {}),
   };
 }
 
@@ -357,7 +366,7 @@ export function cajaOrientada(def: DefinicionPieza, p: PiezaColocada): CajaOrien
  * true si dos cajas orientadas se meten una en la otra más que `margen` m (teorema del eje separador, 15 ejes).
  * Tocarse por una cara o una arista no cuenta.
  */
-export function cajasOrientadasSolapan(a: CajaOrientada, b: CajaOrientada, margen = 0.01): boolean {
+export function cajasOrientadasSolapan(a: CajaOrientada, b: CajaOrientada, margen = Math.min(a.margenM ?? MARGEN_CHOQUE_M, b.margenM ?? MARGEN_CHOQUE_M)): boolean {
   const t = b.centro.clone().sub(a.centro);
   const ejes: Vector3[] = [...a.ejes, ...b.ejes];
   for (const x of a.ejes) for (const y of b.ejes) {

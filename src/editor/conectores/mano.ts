@@ -4,15 +4,16 @@ import { Quaternion, Vector3 } from 'three';
 import { botonDeCara } from '../../catalogo/conectores';
 import type { Vec3 } from '../../contratos/comunes';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
-import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, radiosIman, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
+import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import type { Engrane } from '../../vehiculo/engranar';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import type { ExtrasPieza } from '../candidata';
 import { encajar, superficieBajoRayo, type CandidataEncaje, type RayoVehiculo } from '../encaje-superficie';
 import type { EjeGiro } from '../giro';
-import { candidataEnCelda, candidataEnConector, caraDeLaMano, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
-import { celdaEnCara, giroSobreCara, lugaresLibres, caraTocada, type Celda } from './cuadricula';
-import { claveDeSitio, elegirSitio, sitiosCerca, type SitioConector } from './iman';
+import { candidataEnCelda, candidataEnConector, caraDeLaMano, conEngranes, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
+import { celdaEnCara, conMismoPaso, giroSobreCara, caraMasChica, caraTocada, quedaLugar, type Celda } from './cuadricula';
+import { claveDeSitio, elegirSitio, radiosParaMano, sitiosCerca, type RadiosIman, type SitioConector } from './iman';
 import { conectoresPuestos, recibe, type CaraPuesta } from './puestos';
 import { nombreDeCara, nombreDeConector } from './nombres';
 
@@ -20,6 +21,8 @@ import { nombreDeCara, nombreDeConector } from './nombres';
 export interface PunteroMano {
   rayo: RayoVehiculo;
   metrosPorPx: (fondoM: number) => number;
+  /** ¿Con el dedo? Una pieza chica se agarra desde más lejos que con el ratón (F17). */
+  tactil?: boolean;
 }
 
 /** Un conector a la vista: dónde va su aro y qué número lleva. */
@@ -39,12 +42,17 @@ export interface ResultadoMano {
   superficie: SuperficieBajoPuntero | null;
   /** Los centros de los botones que agarra. */
   agarrados: Vector3[];
+  /** De un botón agarrado al de al lado, en m: con 0,025 se dibujan chicos (F17). */
+  pasoM: number;
+  /** Qué pasa con el engranaje que toca (F17, D-153). */
+  engrane: Engrane | null;
   luces: LuzConector[];
 }
 
 type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null };
 
-/** «Pon antes una varilla» solo sale con el dedo casi encima del agujero: más lejos, la pieza todavía puede ir por la superficie. En m y en px. */
+/** «Pon antes una varilla» solo sale con el dedo casi encima del agujero: más lejos, la pieza todavía puede ir por la superficie. En m y en px. Con una pieza chica, en el
+ * alcance de su imán. */
 const SOBRE_AGUJERO_M = 0.06;
 const SOBRE_AGUJERO_PX = 14;
 
@@ -150,7 +158,7 @@ export class ManoEncaje {
   }
 
   private calcular(): ResultadoMano {
-    const nada: ResultadoMano = { encaje: lejos(), candidata: null, superficie: null, agarrados: [], luces: [] };
+    const nada: ResultadoMano = { encaje: lejos(), candidata: null, superficie: null, agarrados: [], pasoM: PASO_CUADRICULA_M, engrane: null, luces: [] };
     const { mano, puntero } = this;
     if (!mano || !puntero) return nada;
     const g = this.grafo();
@@ -167,19 +175,29 @@ export class ManoEncaje {
     if (!sup) return nada;
     const n = new Vector3(...sup.normal);
     const punto = new Vector3(...sup.punto);
-    const cara = mano.caras.length && !this.sueltoAhora ? caraTocada(g, this.def, sup.pieza, punto, n) : null;
+    const tocada = mano.caras.length && !this.sueltoAhora ? caraTocada(g, this.def, sup.pieza, punto, n) : null;
+    const cara = tocada && mano.ladoCortoM !== null ? caraMasChica(g, this.def, tocada, punto) : tocada;
     const enCuadricula = cara && this.enCara(g, mano, cara, punto, null);
     if (enCuadricula?.candidata?.valida) return enCuadricula;
-    const c = encajar(g, this.def, mano.tipo, sup, this.giro, mano.extras);
+    const enSup = encajar(g, this.def, mano.tipo, sup, this.giro, mano.extras);
+    const c = enSup?.valida ? conEngranes(g, this.def, enSup) : enSup && { ...enSup, engrane: null };
     // Donde la cuadrícula choca y la superficie no (un motor de lado impar entre dos ruedas, que solo cabe centrado), manda la superficie: el dedo pide ese sitio.
     if (enCuadricula && !c?.valida) return enCuadricula;
     this.celda = null;
-    return { ...nada, superficie: sup, candidata: c, encaje: { ...lejos(), estado: 'superficie', union: c?.valida ? (c.uniones[0]?.tipo === 'bisagra' ? 'bisagra' : 'fija') : null } };
+    return { ...nada, superficie: sup, candidata: c, engrane: c?.engrane ?? null, encaje: { ...lejos(), estado: 'superficie', union: c?.valida ? (c.uniones[0]?.tipo === 'bisagra' ? 'bisagra' : 'fija') : null } };
+  }
+
+  /** El alcance del imán a ese fondo, según lo que se lleva y con qué se apunta. */
+  private radios(p: PunteroMano): (fondoM: number) => RadiosIman {
+    const lado = this.mano?.ladoCortoM ?? null;
+    return (f) => radiosParaMano(lado, p.metrosPorPx(f), !!p.tactil);
   }
 
   private sitios(g: GrafoVehiculo, mano: PiezaEnLaMano, p: PunteroMano, fondo: number | null): SitioConector[] {
-    if (this.todos) return sitiosCerca(g, this.def, mano.pasantes, p.rayo, () => Infinity, null);
-    return sitiosCerca(g, this.def, mano.pasantes, p.rayo, (f) => radiosIman(p.metrosPorPx(f)).sueltaM, fondo);
+    const op = { chica: mano.ladoCortoM !== null, tuboM: mano.tuboM };
+    if (this.todos) return sitiosCerca(g, this.def, mano.pasantes, p.rayo, () => Infinity, null, op);
+    const radios = this.radios(p);
+    return sitiosCerca(g, this.def, mano.pasantes, p.rayo, (f) => radios(f).sueltaM, fondo, op);
   }
 
   private enConector(g: GrafoVehiculo, mano: PiezaEnLaMano, p: PunteroMano, fondo: number | null): ResultadoMano | null {
@@ -187,7 +205,7 @@ export class ManoEncaje {
     const sitios = this.sitios(g, mano, p, fondo);
     const buenos = sitios.filter((s) => s.resultado.encaja);
     const fijado = this.fijado?.tipo === 'conector' ? this.fijado : null;
-    let elegido = fijado ? (buenos.find((s) => claveDeSitio(s) === fijado.clave) ?? null) : elegirSitio(buenos, this.agarrado, p.metrosPorPx);
+    let elegido = fijado ? (buenos.find((s) => claveDeSitio(s) === fijado.clave) ?? null) : elegirSitio(buenos, this.agarrado, this.radios(p));
     // F17: con un pistón que no cabe en el cilindro que se toca, lo útil es decirlo, y no saltar a otro agujero del mismo bloque que queda detrás.
     const [e, enBoca] = [elegido, sitios.find((s) => s.puesta.clase === 'camisa')];
     if (e && !fijado && enBoca && !enBoca.resultado.encaja && enBoca.puesta.pieza === e.puesta.pieza && enBoca.distanciaM <= e.distanciaM && enBoca.fondoM < e.fondoM) elegido = enBoca;
@@ -195,7 +213,7 @@ export class ManoEncaje {
     if (!elegido) return null;
     this.agarrado = elegido.resultado.encaja ? claveDeSitio(elegido) : null;
     // Lo que se ofrece en «Siguiente»: lo que está al alcance del imán y, siempre, lo elegido.
-    const lista = elegido.resultado.encaja ? buenos.filter((s) => s === elegido || this.todos || s.distanciaM <= radiosIman(p.metrosPorPx(s.fondoM)).agarraM) : [elegido];
+    const lista = elegido.resultado.encaja ? buenos.filter((s) => s === elegido || this.todos || s.distanciaM <= this.radios(p)(s.fondoM).agarraM) : [elegido];
     const c = candidataEnConector(g, this.def, mano, elegido, { base: this.base, giroGrados: this.cuartos, deslizM: fijado?.deslizM ?? null, haciaCamara: new Vector3(...p.rayo.dir).negate() });
     const indice = lista.indexOf(elegido);
     const candidatos: CandidatoEncaje[] = lista.map((s) => ({
@@ -215,7 +233,7 @@ export class ManoEncaje {
       luces.push({ indice: i, posicion: this.luzDe(s, p, i === indice ? c : null) });
     });
     const union = c.noEncaja ? null : elegido.resultado.encaja ? elegido.resultado.union : null;
-    return { encaje: { estado: 'conector', candidatos, elegido: indice, union, noEncaja: c.noEncaja }, candidata: c, superficie: null, agarrados: [], luces };
+    return { encaje: { estado: 'conector', candidatos, elegido: indice, union, noEncaja: c.noEncaja }, candidata: c, superficie: null, agarrados: [], pasoM: PASO_CUADRICULA_M, engrane: c.engrane, luces };
   }
 
   /** Dónde va el aro: en la boca del agujero que mira a la cámara, o en el tramo del eje donde queda la pieza. */
@@ -232,10 +250,9 @@ export class ManoEncaje {
   private sitioQueNoVale(sitios: readonly SitioConector[], p: PunteroMano): SitioConector | null {
     return (
       sitios.find((s) => {
-        const px = p.metrosPorPx(s.fondoM);
         if (s.resultado.encaja) return false;
-        if (s.resultado.codigo === 'dos-agujeros') return s.distanciaM <= Math.max(SOBRE_AGUJERO_M, SOBRE_AGUJERO_PX * px);
-        return s.distanciaM <= radiosIman(px).agarraM;
+        if (s.resultado.codigo === 'dos-agujeros' && this.mano?.ladoCortoM == null) return s.distanciaM <= Math.max(SOBRE_AGUJERO_M, SOBRE_AGUJERO_PX * p.metrosPorPx(s.fondoM));
+        return s.distanciaM <= this.radios(p)(s.fondoM).agarraM;
       }) ?? null
     );
   }
@@ -246,9 +263,10 @@ export class ManoEncaje {
     return p && d ? (conectoresPuestos(d, p).caras.find((c) => c.cara.punto === punto) ?? null) : null;
   }
 
-  private enCara(g: GrafoVehiculo, mano: PiezaEnLaMano, cara: CaraPuesta, punto: Vector3 | null, celdaFija: Celda | null): ResultadoMano | null {
-    const mia = caraDeLaMano(mano, cara.normal, this.base);
-    if (!mia) return null;
+  private enCara(g: GrafoVehiculo, mano: PiezaEnLaMano, puesta: CaraPuesta, punto: Vector3 | null, celdaFija: Celda | null): ResultadoMano | null {
+    const suya = caraDeLaMano(mano, puesta.normal, this.base);
+    if (!suya) return null;
+    const { mia, cara } = conMismoPaso(suya, puesta);
     const clave = claveCara(cara);
     const previa = this.celda?.cara === clave ? this.celda.celda : null;
     const celda = celdaFija ?? celdaEnCara(mia, giroSobreCara(mia, cara, this.base, this.cuartos), cara, punto ?? cara.centro, previa);
@@ -264,7 +282,7 @@ export class ManoEncaje {
       distanciaM: 0,
       resultado: c.noEncaja ?? { encaja: true, union: 'fija' },
     };
-    return { encaje: { estado: 'cuadricula', candidatos: [candidato], elegido: 0, union: c.valida ? 'fija' : null, noEncaja: c.noEncaja }, candidata: c, superficie: null, agarrados: c.agarrados, luces: [] };
+    return { encaje: { estado: 'cuadricula', candidatos: [candidato], elegido: 0, union: c.valida ? 'fija' : null, noEncaja: c.noEncaja }, candidata: c, superficie: null, agarrados: c.agarrados, pasoM: mia.pasoM, engrane: c.engrane, luces: [] };
   }
 
   // ——— Siguiente, girar y las flechas ———
@@ -285,7 +303,7 @@ export class ManoEncaje {
       return w.addScaledVector(dir, -f).length() + (c.normal.dot(dir) < 0 ? 0 : 1000);
     };
     return caras
-      .filter((c) => lugaresLibres(g, this.def, c).length > 0)
+      .filter((c) => quedaLugar(g, this.def, c, this.mano?.ladoCortoM != null))
       .map((c) => ({ c, d: lejosDe(c) }))
       .sort((a, b) => a.d - b.d)
       .map((x) => x.c);
@@ -304,7 +322,7 @@ export class ManoEncaje {
       const conUno = antes?.estado === 'conector' && !antes.noEncaja;
       if (!conUno || antes.candidatos.length < 2) this.todos = true;
       const g = this.grafo();
-      const lista = this.sitios(g, mano, this.puntero, null).filter((s) => s.resultado.encaja && (this.todos || s.distanciaM <= radiosIman(this.puntero!.metrosPorPx(s.fondoM)).agarraM || claveDeSitio(s) === this.agarrado));
+      const lista = this.sitios(g, mano, this.puntero, null).filter((s) => s.resultado.encaja && (this.todos || s.distanciaM <= this.radios(this.puntero!)(s.fondoM).agarraM || claveDeSitio(s) === this.agarrado));
       if (lista.length) {
         const i = this.agarrado ? lista.findIndex((s) => claveDeSitio(s) === this.agarrado) : -1;
         const j = i < 0 ? (paso > 0 ? 0 : lista.length - 1) : (i + paso + lista.length) % lista.length;
@@ -366,15 +384,16 @@ export class ManoEncaje {
     const d = new Vector3(...dir).normalize();
     if (r.encaje.estado === 'cuadricula' && this.celda) {
       const [pieza, punto] = this.celda.cara.split('/') as [string, string];
-      const cara = this.buscarCara(pieza, punto);
-      const mia = cara && caraDeLaMano(mano, cara.normal, this.base);
-      if (!cara || !mia) return null;
+      const puesta = this.buscarCara(pieza, punto);
+      const suya = puesta && caraDeLaMano(mano, puesta.normal, this.base);
+      if (!puesta || !suya) return null;
+      const { mia, cara } = conMismoPaso(suya, puesta);
       const [du, dv] = [d.dot(cara.u), d.dot(cara.v)];
       const k = Math.abs(du) >= Math.abs(dv) ? 0 : 1;
       const s = Math.sign(k ? dv : du);
       const antes = this.celda.celda;
       const quiero: Celda = [antes[0], antes[1]];
-      quiero[k] += s * PASO_CUADRICULA_M;
+      quiero[k] += s * mia.pasoM;
       const punteado = cara.centro.clone().addScaledVector(cara.u, quiero[0]).addScaledVector(cara.v, quiero[1]);
       const celda = celdaEnCara(mia, giroSobreCara(mia, cara, this.base, this.cuartos), cara, punteado);
       if (Math.abs(celda[k] - antes[k]) < 1e-6) return false;
@@ -390,7 +409,7 @@ export class ManoEncaje {
     if (!aqui) return null;
     const alLargo = d.dot(aqui.puesta.eje);
     if (Math.abs(alLargo) > 0.7) {
-      const paso = recibe(aqui.mano) ? PASO_CUADRICULA_FINO_M : PASO_CUADRICULA_M;
+      const paso = recibe(aqui.mano) || mano.ladoCortoM !== null ? PASO_CUADRICULA_FINO_M : PASO_CUADRICULA_M;
       const q = r.candidata.pieza;
       const mio = conectoresPuestos(mano.def, q).pasantes.find((x) => x.id === aqui.mano.id)!;
       const t = mio.posicion.clone().sub(aqui.puesta.posicion).dot(aqui.puesta.eje);

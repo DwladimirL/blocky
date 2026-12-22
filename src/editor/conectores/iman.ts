@@ -2,11 +2,30 @@
 import { Vector3 } from 'three';
 import type { Uid } from '../../contratos/comunes';
 import type { Conector, NoEncaja, ResultadoPareja } from '../../contratos/conectores';
-import { parejaDeConectores, radiosIman } from '../../contratos/conectores';
+import { IMAN_AGARRA_M, IMAN_AGARRA_MAX_M, IMAN_SUELTA_M, parejaDeConectores, radiosIman } from '../../contratos/conectores';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import type { RayoVehiculo } from '../encaje-superficie';
 import { conectoresPuestos, DONDE_ENTRA, pasaPor, recibe, type PasantePuesto } from './puestos';
+
+/** Lo menos que alcanza el imán en pantalla con una pieza chica en la mano, en px: la yema tapa más que la punta del ratón (F17, D-149 y BL-P14). */
+export const IMAN_CHICO_PX = { dedo: 24, raton: 12 } as const;
+
+export interface RadiosIman {
+  agarraM: number;
+  sueltaM: number;
+}
+
+/**
+ * F17 (D-149): los radios del imán con una pieza chica en la mano: el menor entre 0,12 m y la mitad de su lado corto, sin bajar de `IMAN_CHICO_PX` en pantalla ni pasar
+ * del tope de siempre. Con el de las grandes, de un agujero de la viga chica agarraría cinco. `ladoCortoM` null: pieza de siempre, imán de siempre. Pura.
+ */
+export function radiosParaMano(ladoCortoM: number | null, metrosPorPx: number, tactil: boolean): RadiosIman {
+  if (ladoCortoM === null) return radiosIman(metrosPorPx);
+  const enPantalla = Number.isFinite(metrosPorPx) ? metrosPorPx * (tactil ? IMAN_CHICO_PX.dedo : IMAN_CHICO_PX.raton) : 0;
+  const agarraM = Math.min(IMAN_AGARRA_MAX_M, Math.max(Math.min(IMAN_AGARRA_M, ladoCortoM / 2), enPantalla));
+  return { agarraM, sueltaM: agarraM * (IMAN_SUELTA_M / IMAN_AGARRA_M) };
+}
 
 /** Un sitio con conector para la pieza en la mano: qué conector suyo, cuál de la pieza puesta y qué darían. */
 export interface SitioConector {
@@ -76,15 +95,23 @@ function seBuscan(mio: Conector, c: PasantePuesto, mios: readonly Conector[]): b
   return c.clase !== 'embolo' && !mios.some(pareja);
 }
 
-/** Cuánto puede quedar un conector detrás de lo que toca el dedo sin contar como tapado, en m. */
+/** Cuánto puede quedar un conector detrás de lo que toca el dedo sin contar como tapado, en m; con una pieza chica en la mano, el grueso de dos. */
 const DETRAS_M = 0.15;
+const DETRAS_CHICA_M = 0.05;
+
+/** Lo que cambia con una pieza chica en la mano. */
+export interface OpcionesSitios {
+  chica?: boolean;
+  /** El radio por fuera de un tubo (el casquillo), en m: contra un agujero más angosto se dicen las dos medidas. */
+  tuboM?: number | null;
+}
 
 /**
  * Los sitios con conector alrededor del dedo, del más cercano al más lejano. `alcanceM`: hasta dónde se buscan (`Infinity`: todos, para el teclado); recibe el
  * fondo porque el radio del imán crece con la cámara lejos. `fondoTocadoM`: lo que toca el rayo; lo que queda detrás no cuenta. Solo clases que tienen algo
  * que decir: dos ejes no se buscan entre sí.
  */
-export function sitiosCerca(grafo: GrafoVehiculo, def: BuscarDef, mano: readonly Conector[], rayo: RayoVehiculo, alcanceM: (fondoM: number) => number, fondoTocadoM: number | null): SitioConector[] {
+export function sitiosCerca(grafo: GrafoVehiculo, def: BuscarDef, mano: readonly Conector[], rayo: RayoVehiculo, alcanceM: (fondoM: number) => number, fondoTocadoM: number | null, op: OpcionesSitios = {}): SitioConector[] {
   const o = new Vector3(...rayo.origen);
   const d = new Vector3(...rayo.dir).normalize();
   const mios = mano.filter((c) => c.clase !== 'boton');
@@ -96,11 +123,14 @@ export function sitiosCerca(grafo: GrafoVehiculo, def: BuscarDef, mano: readonly
     for (const c of conectoresPuestos(dp, p).pasantes) {
       const m = medir(o, d, c);
       if (m.distanciaM > alcanceM(m.fondoM)) continue;
-      if (fondoTocadoM !== null && m.fondoM > fondoTocadoM + DETRAS_M) continue;
+      if (fondoTocadoM !== null && m.fondoM > fondoTocadoM + (op.chica ? DETRAS_CHICA_M : DETRAS_M)) continue;
       let ocupa: Uid | null | undefined;
       for (const mio of mios) {
         if (!seBuscan(mio, c, mios)) continue;
         let resultado: SitioConector['resultado'] = parejaDeConectores(mio, c);
+        if (!resultado.encaja && resultado.codigo === 'dos-agujeros' && op.tuboM && op.tuboM > c.radioM) {
+          resultado = { encaja: false, codigo: 'muy-grueso', motivo: 'el casquillo es más grueso que el agujero', medidasMm: [Math.round(op.tuboM * 2000), Math.round(c.radioM * 2000)] };
+        }
         if (resultado.encaja && recibe(c)) {
           if (ocupa === undefined) ocupa = quienOcupa(grafo, def, c);
           if (ocupa) resultado = { encaja: false, codigo: 'ocupado', motivo: c.clase === 'camisa' ? 'el cilindro ya lo usa otra pieza' : 'el agujero ya lo usa otra pieza', con: ocupa };
@@ -122,10 +152,10 @@ const VENTAJA = 0.5;
  * Qué sitio agarra el imán. Sin nada agarrado, el más cercano a `agarraM` o menos. Con uno agarrado (`previo`), sigue hasta que el dedo pase de `sueltaM` o
  * hasta que otro quede a menos de la mitad de lejos: entre los dos radios la pieza no parpadea (D-140).
  */
-export function elegirSitio(sitios: readonly SitioConector[], previo: string | null, metrosPorPx: (fondoM: number) => number): SitioConector | null {
-  const cerca = sitios.find((s) => s.distanciaM <= radiosIman(metrosPorPx(s.fondoM)).agarraM) ?? null;
+export function elegirSitio(sitios: readonly SitioConector[], previo: string | null, radios: (fondoM: number) => RadiosIman): SitioConector | null {
+  const cerca = sitios.find((s) => s.distanciaM <= radios(s.fondoM).agarraM) ?? null;
   const agarrado = previo ? sitios.find((s) => claveDeSitio(s) === previo) : undefined;
-  if (!agarrado || agarrado.distanciaM > radiosIman(metrosPorPx(agarrado.fondoM)).sueltaM) return cerca;
+  if (!agarrado || agarrado.distanciaM > radios(agarrado.fondoM).sueltaM) return cerca;
   if (cerca && cerca.puesta.id + cerca.puesta.pieza !== agarrado.puesta.id + agarrado.puesta.pieza && cerca.distanciaM < agarrado.distanciaM * VENTAJA) return cerca;
   return agarrado;
 }

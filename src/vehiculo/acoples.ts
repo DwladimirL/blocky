@@ -5,7 +5,7 @@
 // - piñón → cremallera: m de la cremallera por rad del piñón; cremallera → piñón: rad por m.
 import { Vector3 } from 'three';
 import type { AcoplePieza, DefinicionPieza, EscapePieza, TipoAcople } from '../contratos/catalogo';
-import { periodoPenduloS, radioAcopleM, RANGOS_ESCAPE } from '../contratos/catalogo';
+import { MODULO_ENGRANAJE_M, moduloDeAcopleM, periodoPenduloS, radioAcopleM, RANGOS_ESCAPE } from '../contratos/catalogo';
 import type { Cifra } from '../contratos/stats';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
@@ -14,10 +14,18 @@ import { cuaternionDe, type BuscarDef } from './geometria';
 
 /** Dos engranajes engranan si la distancia entre sus centros se aparta como mucho esto (m) de la suma de sus radios. */
 export const TOLERANCIA_ENGRANE_M = 0.03;
+/** F17 (D-153): en un módulo más chico, la tolerancia es esta parte del módulo: en el de 6,25 mm, 1,9 mm. Con los 30 mm de siempre engranarían sin tocarse. */
+const TOLERANCIA_POR_MODULO = 0.3;
+/** Cuánto se pueden apartar sobre el eje dos engranajes del módulo de siempre, en m; en uno más chico baja con él. */
+const TOLERANCIA_PLANO_M = 0.06;
+export const toleranciaEngraneM = (moduloM: number): number => (moduloM < MODULO_ENGRANAJE_M ? moduloM * TOLERANCIA_POR_MODULO : TOLERANCIA_ENGRANE_M);
+export const toleranciaPlanoM = (moduloM: number): number => TOLERANCIA_PLANO_M * Math.min(1, moduloM / MODULO_ENGRANAJE_M);
+/** Por qué no engranan dos de distinto módulo, con los dos en mm. */
+export const motivoDeModulos = (aM: number, bM: number): string => `sus dientes son de distinto tamaño: ${Math.round(aM * 1000)} y ${Math.round(bM * 1000)} mm. Usa dos chicos`;
 /** Un piñón toca su cremallera si su centro está a su radio (± esto, en m) de la cara dentada. */
 export const TOLERANCIA_CREMALLERA_M = 0.08;
 /** Dos ejes son paralelos si el coseno entre ellos pasa de esto. */
-const PARALELOS = 0.99;
+export const PARALELOS = 0.99;
 
 export type ClaseAcople = 'engranaje' | 'correa' | 'cremallera' | 'leva';
 
@@ -61,13 +69,13 @@ function lado(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): Lado | string {
   if (!d.acople) return `${d.nombre} no es un engranaje, una polea ni una cremallera`;
   const q = cuaternionDe(p.rotacion);
   const local = d.acople.clase === 'cremallera' ? new Vector3(1, 0, 0) : new Vector3(0, 0, 1);
-  return { p, d, a: d.acople, centro: new Vector3(...p.posicion), eje: local.applyQuaternion(q).normalize(), radio: radioAcopleM(d.acople) };
+  return { p, d, a: d.acople, centro: new Vector3(...p.posicion), eje: local.applyQuaternion(q).normalize(), radio: radioAcopleM(d.acople, p) };
 }
 
 const fmt = (x: number, dec = 2) => (Math.round(x * 10 ** dec) / 10 ** dec).toLocaleString('es', { maximumFractionDigits: dec });
 
 /** «1 : 3» con la relación en módulo (cuántas vueltas da b por vuelta de a). */
-function textoRelacion(r: number): string {
+export function textoRelacion(r: number): string {
   const m = Math.abs(r);
   return m >= 1 ? `1 : ${fmt(m)}` : `${fmt(1 / m)} : 1`;
 }
@@ -91,6 +99,8 @@ export function relacionAcople(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: 
     if (clase === 'correa') return { ok: false, motivo: 'una cremallera va con engranaje, no con correa' };
     const [pin, crem] = cremA ? [lb, la] : [la, lb];
     if (pin.a.clase !== 'engranaje') return { ok: false, motivo: `${pin.d.nombre} no tiene dientes: una cremallera necesita un engranaje` };
+    // F17: los dientes de la cremallera son los de siempre.
+    if (moduloDeAcopleM(pin.a) !== MODULO_ENGRANAJE_M) return { ok: false, motivo: `sus dientes son de distinto tamaño: ${Math.round(moduloDeAcopleM(pin.a) * 1000)} y ${Math.round(MODULO_ENGRANAJE_M * 1000)} mm. Usa un engranaje de los grandes` };
     if (Math.abs(pin.eje.dot(crem.eje)) > 0.1) return { ok: false, motivo: 'el engranaje debe girar de lado a la cremallera (su eje, de través a ella)' };
     // Del centro del piñón a la línea de la cremallera, de través: ahí se tocan.
     const d = crem.centro.clone().sub(pin.centro);
@@ -115,13 +125,17 @@ export function relacionAcople(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: 
   const rb = lb.radio!;
   if (clase === 'engranaje') {
     if (la.a.clase !== 'engranaje' || lb.a.clase !== 'engranaje') return { ok: false, motivo: 'una polea no tiene dientes: únelas con correa' };
+    const modulo = moduloDeAcopleM(la.a);
+    if (modulo !== moduloDeAcopleM(lb.a)) return { ok: false, motivo: motivoDeModulos(modulo, moduloDeAcopleM(lb.a)) };
+    // En los chicos las distancias se dicen en mm: en m, con dos decimales, saldrían iguales.
+    const largo = (m: number) => (modulo < MODULO_ENGRANAJE_M ? `${fmt(m * 1000, 1)} mm` : `${fmt(m)} m`);
     const d = lb.centro.clone().sub(la.centro);
     const separacionEje = d.dot(la.eje);
     d.addScaledVector(la.eje, -separacionEje);
-    if (Math.abs(separacionEje) > 0.06) return { ok: false, motivo: `no están en el mismo plano: una está ${fmt(Math.abs(separacionEje))} m más adelante sobre el eje` };
+    if (Math.abs(separacionEje) > toleranciaPlanoM(modulo)) return { ok: false, motivo: `no están en el mismo plano: una está ${largo(Math.abs(separacionEje))} más adelante sobre el eje` };
     const dist = d.length();
-    if (Math.abs(dist - (ra + rb)) > TOLERANCIA_ENGRANE_M) {
-      return { ok: false, motivo: `no se tocan: sus centros están a ${fmt(dist)} m y deben estar a ${fmt(ra + rb)} m (la suma de sus radios)` };
+    if (Math.abs(dist - (ra + rb)) > toleranciaEngraneM(modulo)) {
+      return { ok: false, motivo: `no se tocan: sus centros están a ${largo(dist)} y deben estar a ${largo(ra + rb)} (la suma de sus radios)` };
     }
   }
   // Engranados giran al revés; con correa, igual. La velocidad del borde es la misma: ωb = ωa · ra / rb.

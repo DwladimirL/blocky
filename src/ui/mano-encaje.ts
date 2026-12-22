@@ -27,15 +27,18 @@ function textoNoEncaja(v: VistaMano, nombreDe: (uid: string) => string, nombrePr
   const no = (motivo: MotivoPlaca | null, texto: string): TextoPlaca => ({ icono: 'no', texto, motivo });
   switch (n.codigo) {
     case 'muy-grueso':
+      // F17 (`MesaDetalle.md` F4): en un agujero chico, las dos medidas y qué hacer.
+      if (v.chica && n.medidasMm && !n.motivo.includes('cilindro')) return no('grueso', `No entra: mide ${n.medidasMm[0]} mm y el agujero, ${n.medidasMm[1]}${v.tipo === 'casquillo' ? '. Va sobre un Eje chico' : ''}`);
       return no('grueso', `No entra: ${n.motivo}${n.medidasMm ? ` (${n.medidasMm[0]} y ${n.medidasMm[1]} mm)` : ''}`);
     case 'ocupado': {
       const otra = n.con ? nombreDe(n.con) : 'otra pieza';
       const mismo = otra.replace(/ \d+$/, '') === v.nombre;
-      return no('ocupado', `Agujero ocupado por ${mismo ? `${esFemenino(v.nombre) ? 'otra' : 'otro'} ${v.nombre}` : n.con && !nombrePropio(n.con) ? conArticulo(otra) : otra} · prueba con Siguiente`);
+      return no('ocupado', `${n.motivo.includes('cilindro') ? 'Cilindro' : 'Agujero'} ocupado por ${mismo ? `${esFemenino(v.nombre) ? 'otra' : 'otro'} ${v.nombre}` : n.con && !nombrePropio(n.con) ? conArticulo(otra) : otra} · prueba con Siguiente`);
     }
     case 'choca':
       return no('choca', `No cabe aquí: chocaría con ${!n.con ? 'otra pieza' : nombrePropio(n.con) ? nombreDe(n.con) : conArticulo(nombreDe(n.con))}. Muévelo o gíralo`);
     case 'dos-agujeros':
+      if (v.chica) return no('pide-pasador', `${v.nombre} · pon antes un Eje chico, y entra en él`);
       return no('pide-pasador', `${v.nombre} · pon antes una Varilla o un Eje, y entra en ${esFemenino('Varilla') ? 'ella' : 'él'}`);
     default:
       return no(null, `No encaja: ${n.motivo}`);
@@ -43,6 +46,7 @@ function textoNoEncaja(v: VistaMano, nombreDe: (uid: string) => string, nombrePr
 }
 
 const A_DONDE: Record<FormaDeEncajar, string> = { entra: 'a un agujero o a un botón', recibe: 'a una Varilla o a un Eje', botones: 'a los botones de otra pieza' };
+const A_DONDE_CHICA: Record<FormaDeEncajar, string> = { ...A_DONDE, entra: 'a un agujero', recibe: 'a un Eje chico' };
 
 /** Lo que dice la placa de la barra: ícono, texto y motivo. `enVivo`: si «Mecanismos en vivo» está encendido (D-47). Pura. */
 export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean }): TextoPlaca {
@@ -51,19 +55,22 @@ export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas:
   const e = v.encaje;
   const quien = v.pegando ? `Pegar · ${v.nombre}` : v.nombre;
   if (e.estado === 'lejos') {
-    const texto = !opciones.hayPiezas ? 'toca el suelo del taller para empezar' : `${esFemenino(v.nombre) ? 'acércala' : 'acércalo'} ${opciones.forma && !v.suelto ? A_DONDE[opciones.forma] : 'a otra pieza'}`;
+    const texto = !opciones.hayPiezas ? 'toca el suelo del taller para empezar' : `${esFemenino(v.nombre) ? 'acércala' : 'acércalo'} ${opciones.forma && !v.suelto ? (v.chica ? A_DONDE_CHICA : A_DONDE)[opciones.forma] : 'a otra pieza'}`;
     return { icono: 'mueve', texto: `${quien} · ${texto}`, motivo: null };
   }
   if (!v.valida) return { icono: 'no', texto: mayuscula(v.motivo?.startsWith('no ') ? v.motivo : `no cabe aquí: ${v.motivo ?? 'hay otra pieza'}`), motivo: 'choca' };
   const espejo = v.gemela ? ' · y su gemelo del otro lado' : '';
   const nota = v.nota ? ` · ${v.nota}` : '';
-  if (e.estado === 'superficie') return { icono: 'mueve', texto: `${quien}${nota || (opciones.hayPiezas ? ' · suelta por la superficie' : ' · se apoya en el suelo')}${espejo}`, motivo: null };
+  // F17 (D-153): con quién engrana, a qué relación y hacia dónde, o por qué no.
+  const engrane = v.engrane ? ` · ${v.engrane.texto}` : '';
+  if (e.estado === 'superficie') return { icono: 'mueve', texto: `${quien}${nota || (opciones.hayPiezas ? ' · suelta por la superficie' : ' · se apoya en el suelo')}${engrane}${espejo}`, motivo: null };
   const c = e.elegido === null ? null : e.candidatos[e.elegido];
   const donde = c?.nombre ?? '';
   const gira = e.union === 'bisagra';
-  const verbo = e.estado === 'cuadricula' ? `en la ${donde}` : donde.startsWith('agujero') ? `entra en el ${donde}` : `pasa por el ${donde}`;
-  const queda = gira ? `va a girar${opciones.enVivo ? '' : ' (al probar, solo con «Mecanismos en vivo»)'}` : `queda ${esFemenino(v.nombre) ? 'fija' : 'fijo'}`;
-  return { icono: gira ? 'gira' : 'fija', texto: `${quien} · ${verbo}${nota} · ${queda}${espejo}`, motivo: null };
+  const desliza = e.union === 'corredera';
+  const verbo = e.estado === 'cuadricula' ? `en la ${donde}` : /^(agujero|cilindro)/.test(donde) ? `entra en el ${donde}` : `pasa por el ${donde}`;
+  const queda = gira || desliza ? `va a ${gira ? 'girar' : 'deslizar'}${opciones.enVivo ? '' : ' (al probar, solo con «Mecanismos en vivo»)'}` : `queda ${esFemenino(v.nombre) ? 'fija' : 'fijo'}`;
+  return { icono: gira ? 'gira' : desliza ? 'mueve' : 'fija', texto: `${quien} · ${verbo}${nota} · ${queda}${engrane}${espejo}`, motivo: null };
 }
 
 export interface AccionesMano {
