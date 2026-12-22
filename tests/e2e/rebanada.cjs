@@ -320,7 +320,9 @@ async function manejar(kit, page, tactil, res) {
   await esperar(400);
   e = await kit.estado();
   afirmar(e.modo === 'taller', 'de vuelta en el taller');
-  afirmar(JSON.stringify(e.grafo) === antes, 'el vehículo vuelve intacto (D-11)');
+  // D-121: si el carro choca, el daño de la prueba entra al taller como un paso que se deshace; todo lo demás vuelve igual.
+  const sinDano = (g) => JSON.stringify({ ...g, piezas: g.piezas.map(({ dano: _d, ...p }) => p) });
+  afirmar(sinDano(e.grafo) === sinDano(JSON.parse(antes)), 'el vehículo vuelve intacto, sin contar el daño de la prueba (D-11, D-121)');
   await kit.captura('vuelta-al-taller');
 }
 

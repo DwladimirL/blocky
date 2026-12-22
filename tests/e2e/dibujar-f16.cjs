@@ -2,7 +2,10 @@
 // con teclado: 3 pasos, tope 4. Además, en 1280 × 800: un trazo a mano (y uno que se cruza y uno que no cierra), un sello, volver a cambiar un hoyo, deshacer un
 // contorno, el enlace de ida y vuelta y la prueba del vehículo. En 1024 × 1366: las cinco pestañas en una fila y el segundo dedo que devuelve la vista. Mide la vista
 // previa por cuadro y el rehacer al soltar. Capturas en tests/capturas/dibujar-f16/. No corre en el CI.
-// Uso: node tests/e2e/dibujar-f16.cjs   (levanta Vite en modo dev). SOLO=raton, carro, toque, teclado, laptop, vertical u horizontal para uno.
+// `ritmo-laptop` y `ritmo-vertical` (BL-T16-RITMO) juzgan cada gesto aparte: p90 de 8 ms o menos por cuadro, dentro de la cara, en el borde y con cinco dibujos, sin
+// contar los cuadros en que solo se corre el piso (el molde). Se miden con la máquina sola.
+// Uso: node tests/e2e/dibujar-f16.cjs   (levanta Vite en modo dev; con DIST=<carpeta>, sirve ese build). SOLO=raton, carro, toque, teclado, laptop, vertical,
+// horizontal, ritmo-laptop o ritmo-vertical para uno.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,8 +30,15 @@ async function abrir(nav, id, o, ejemplo = '') {
   page.on('pageerror', (e) => errores.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errores.push(m.text()));
   await page.addInitScript(() => {
-    window.__medidas = { previa: [], rehacer: [] };
-    new PerformanceObserver((l) => l.getEntries().forEach((e) => e.name.startsWith('bl:dibujar-') && window.__medidas[e.name.slice(11)].push(e.duration))).observe({ entryTypes: ['measure'] });
+    // `entera`: de las vistas previas, las que no salieron del molde. `alcance`: cuánto llevaba el dedo en ese sitio cuando la malla rehecha se vio.
+    window.__medidas = { previa: [], rehacer: [], alcance: [], entera: [] };
+    new PerformanceObserver((l) =>
+      l.getEntries().forEach((e) => {
+        if (!e.name.startsWith('bl:dibujar-')) return;
+        window.__medidas[e.name.slice(11)].push(e.duration);
+        if (e.name === 'bl:dibujar-previa' && !e.detail?.molde) window.__medidas.entera.push(e.duration);
+      }),
+    ).observe({ entryTypes: ['measure'] });
   });
   await page.goto(`http://127.0.0.1:${PUERTO}/${ejemplo}`);
   await page.waitForFunction(() => !!window.__blocky?.f10, null, { timeout: 90000 });
@@ -378,6 +388,100 @@ async function arreglos(nav, id, o) {
   return 0;
 }
 
+const cuantil = (l, p) => [...l].sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * p))];
+const ms = (x) => (x === undefined ? '—' : x.toFixed(1));
+const TOPE_CUADRO_MS = 8;
+const TOPE_ALCANCE_MS = 150;
+
+/** Criterio 13: cada gesto por separado, sin imán para que la medida cambie en cada cuadro, de ida y vuelta. */
+async function ritmo(nav, id, o) {
+  const t = await abrir(nav, `ritmo-${id}`, o);
+  const { page } = t;
+  const c = 0.25;
+  // En vertical, más lejos y corrida: el asa del ancho de un dibujo en el borde no queda bajo la hoja.
+  await page.evaluate(([mira, pos]) => {
+    const e = window.__blocky.escena;
+    e.verVistaLibre?.();
+    e.orbita.target.set(...mira);
+    e.orbita.object.position.set(...pos);
+    e.orbita.update();
+  }, t.tactil ? [[0.15, 0.1, 0], [0.85, 0.7, 2.8]] : [[0, 0.25, 0], [0.7, 0.8, 2]]);
+  await esperar(300);
+  const en = (a, b, hondo = 0) => t.aP([a / 1000, c + b / 1000, c - hondo / 1000]);
+  const tabla = [];
+  const alcances = [];
+  let sinIman = false;
+  /** Lleva un asa de `de` a `a` (mm) y vuelve casi hasta el comienzo, y juzga sus cuadros. */
+  const gesto = async (nombre, asa, de, a) => {
+    const p = await t.centro(`[data-asa="${asa}"]`);
+    const [q0, q1] = [await en(...de), await en(...a)];
+    const pasos = 24;
+    const camino = Array.from({ length: pasos + 1 }, (_, i) => {
+      const k = i <= pasos / 2 ? i / (pasos / 2) : 1 - ((i - pasos / 2) / (pasos / 2)) * 0.8;
+      return { x: p.x + (q1.x - q0.x) * k, y: p.y + (q1.y - q0.y) * k };
+    });
+    await page.evaluate(() => Object.assign(window.__medidas, { previa: [], alcance: [], entera: [] }));
+    let m;
+    await t.arrastrar(camino, async () => (m = await page.evaluate(() => structuredClone(window.__medidas))));
+    const p90 = cuantil(m.entera, 0.9);
+    const alcance = cuantil(m.alcance, 0.5);
+    tabla.push([nombre, m.previa.length - m.entera.length, m.entera.length, ms(cuantil(m.entera, 0.5)), ms(p90), ms(cuantil(m.entera, 1)), ms(alcance)]);
+    // Jalar el hondo puede salir entero del molde: entonces no hay nada que rehacer.
+    const vacio = m.entera.length === 0;
+    afirmar(m.previa.length > 0 && (vacio ? asa === 'hondo' : p90 <= TOPE_CUADRO_MS), `${nombre}: p90 ${ms(p90)} ms por cuadro, máximo ${ms(cuantil(m.entera, 1))} (tope ${TOPE_CUADRO_MS}); ${m.entera.length} cuadros, y ${m.previa.length - m.entera.length} del molde`);
+    alcances.push(...m.alcance);
+    // Con una sola malla (la que arma el molde) no hay mediana que juzgar: sale en la tabla y cuenta en la de todos los gestos.
+    if (m.alcance.length >= 5) afirmar(alcance <= TOPE_ALCANCE_MS, `${nombre}: la malla alcanza al dedo en ${ms(alcance)} ms de mediana (tope ${TOPE_ALCANCE_MS})`);
+    await page.waitForFunction(() => document.querySelector('.bl-dibujar').dataset.choque === 'listo', null, { timeout: 20000 });
+    await esperar(300);
+  };
+  const dibujar = async (forma, a, b) => {
+    await t.tocar(`[data-prueba="dib-forma-${forma}"]`);
+    await t.arrastrar([await en(...a), await en(...b)]);
+  };
+  const CENTRO = { circulo: [[0, 0], [70, 0]], rectangulo: [[-70, -50], [70, 50]] };
+  for (const [lugar, otros, x] of [['dentro', [], 0], ['en el borde', [], 200], ['con cinco dibujos', [[-160, 160], [160, 160], [-160, -160], [160, -160]], 0], ['con cinco, en el borde', [[-160, 160], [160, 160], [-160, -160], [160, -160]], 220]]) {
+    for (const forma of otros.length && x ? ['circulo'] : ['circulo', 'rectangulo']) {
+      if (await t.hay('.bl-dibujar')) await t.tocar('[data-prueba="dib-cerrar"]');
+      await page.evaluate(() => {
+        const g = structuredClone(window.__blocky.estado().grafo);
+        g.piezas = [{ uid: `r${(window.__n = (window.__n ?? 0) + 1)}`, tipo: 'bloque', posicion: [0, 0.25, 0], rotacion: [0, 0, 0], enGrilla: true }];
+        g.uniones = [];
+        window.__blocky.f10.abrirGrafo(g);
+      });
+      await esperar(500);
+      await page.keyboard.press('Escape');
+      for (let i = 0; i < 3 && !(await t.hay('.bl-ctx-caja')); i++) await t.tocarEn(await en(0, 0));
+      await t.tocar('[data-prueba="ctx-dibujar"]');
+      if (!sinIman) (await t.tocar('.bl-dibujar [data-prueba="hoja-mas"]'), await t.tocar('[data-prueba="dib-iman-0"]'), (sinIman = true));
+      for (const [u, v] of otros) (await dibujar('circulo', [u, v], [u + 45, v]), await t.tocar('[data-prueba="dib-hundir"]'));
+      const [a, b] = CENTRO[forma];
+      await dibujar(forma, [a[0], a[1]], [b[0], b[1]]);
+      if (x) {
+        // El contorno se lleva al borde antes de darle hondo: mover un contorno solo no rehace nada.
+        const p = await t.centro('[data-asa="mover"]');
+        const [q0, q1] = [await en(0, 0), await en(x, 0)];
+        await t.arrastrar([p, { x: p.x + q1.x - q0.x, y: p.y + q1.y - q0.y }]);
+      }
+      const n = `${lugar}, ${forma}`;
+      if (forma === 'circulo') {
+        await gesto(`${n}: jalar por primera vez`, 'hondo', [x, 0, 0], [x, 0, 90]);
+        await gesto(`${n}: jalar otra vez`, 'hondo', [x, 0, 0], [x, 0, 60]);
+        await gesto(`${n}: mover`, 'mover', [x, 0], [x + 40, 60]);
+        await gesto(`${n}: agrandar`, 'ancho', [x, 0], [x + 25, 0]);
+      } else {
+        await t.tocar('[data-prueba="dib-hundir"]');
+        await gesto(`${n}: girar`, 'giro', [x, 0], [x + 60, -60]);
+      }
+      if ((await t.piezas())[0].rasgos?.lista.length !== otros.length + 1) afirmar(false, `${n}: el dibujo quedó en la pieza`);
+    }
+  }
+  afirmar(cuantil(alcances, 0.5) <= TOPE_ALCANCE_MS, `en todos los gestos, la malla alcanza al dedo en ${ms(cuantil(alcances, 0.5))} ms de mediana (tope ${TOPE_ALCANCE_MS}), ${alcances.length} medidas`);
+  console.log(`\n  gesto | cuadros del molde | cuadros con la malla rehecha | mediana | p90 | máximo | alcanza al dedo (ms)\n${tabla.map((f) => '  ' + f.join(' | ')).join('\n')}`);
+  await cerrar(t);
+  return 0;
+}
+
 /** El carro de ejemplo con un dibujo en su asiento o su bloque: se guarda en Planos, se abre, se prueba y anda; volver no cambia nada. */
 async function carro(nav) {
   const t = await abrir(nav, 'carro-1280x800', { viewport: { width: 1280, height: 800 } }, '?ejemplo=carro');
@@ -510,9 +614,11 @@ async function teclado(nav) {
 
 (async () => {
   fs.mkdirSync(CAPTURAS, { recursive: true });
-  const { createServer } = await import('vite');
-  const sv = await createServer({ root: RAIZ, logLevel: 'error', server: { port: PUERTO, strictPort: true, host: '127.0.0.1' } });
-  await sv.listen();
+  const { createServer, preview } = await import('vite');
+  const donde = { port: PUERTO, strictPort: true, host: '127.0.0.1' };
+  const sv = process.env.DIST
+    ? await preview({ root: RAIZ, logLevel: 'error', build: { outDir: path.resolve(process.env.DIST) }, preview: donde })
+    : await createServer({ root: RAIZ, logLevel: 'error', server: donde }).then((x) => x.listen());
   const nav = await chromium.launch();
   const r = {};
   for (const [id, f] of Object.entries({
@@ -523,6 +629,8 @@ async function teclado(nav) {
     laptop: (n) => arreglos(n, '1280x800', { viewport: { width: 1280, height: 800 } }),
     vertical: (n) => arreglos(n, '1024x1366', { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true }),
     horizontal: (n) => arreglos(n, '1366x1024', { viewport: { width: 1366, height: 1024 }, hasTouch: true, isMobile: true }),
+    'ritmo-laptop': (n) => ritmo(n, '1280x800', { viewport: { width: 1280, height: 800 } }),
+    'ritmo-vertical': (n) => ritmo(n, '1024x1366', { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true }),
   })) {
     if (process.env.SOLO && process.env.SOLO !== id) continue;
     try {

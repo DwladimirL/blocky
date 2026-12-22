@@ -5,6 +5,7 @@ import { Box3, Vector3 } from 'three';
 import { pestanasModelarF16, type PestanaModelarF16 } from '../contratos/seleccion';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import type { Dibujar } from '../editor/dibujo/controlador';
+import { CalculoPrevia, type Obrero } from '../editor/dibujo/previa';
 import { DibujoCara } from '../render/dibujo-cara';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
 import { CapaDibujo } from '../ui/modelar/capa-dibujo';
@@ -20,6 +21,8 @@ export function registrarDibujo(ctx: Contexto): void {
   const { raiz, taller, escena, modelo, entrada } = ctx;
   const dibujar = taller.dibujar;
   ctx.dibujo = { dibujar };
+  // La vista previa que no sale del molde se rehace en su propio hilo; arranca al abrir «Dibujar».
+  dibujar.calculo = new CalculoPrevia(() => new Worker(new URL('../editor/dibujo/previa.worker.ts', import.meta.url), { type: 'module' }) as unknown as Obrero);
   entrada.fijarConsultaDibujar(() => dibujar.hayPieza);
   entrada.fijarConsultaDibujoAbierto(() => dibujar.abierta);
   mostrarEnAyuda('dibujar');

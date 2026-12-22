@@ -8,7 +8,7 @@ import { PASO_HONDO_MM } from '../../contratos/entrada';
 import type { IdCara, MallaPieza } from '../../contratos/malla';
 import { MM_POR_M, volumenMallaMm3 } from '../../contratos/malla';
 import type { ContornoPendiente, FormaRasgo, PlanoCara, PuntoCara, Rasgo } from '../../contratos/rasgos';
-import { CIERRE_CONTORNO_PX, HONDO_INICIAL_MM, MAX_BARRAS_REJILLA, MAX_RASGOS_POR_PIEZA, MEDIDA_MIN_RASGO_MM, nombreDeRasgo } from '../../contratos/rasgos';
+import { CIERRE_CONTORNO_PX, HONDO_INICIAL_MM, MAX_BARRAS_REJILLA, MAX_RASGOS_POR_PIEZA, MEDIDA_MIN_RASGO_MM, huellaDeMalla, nombreDeRasgo } from '../../contratos/rasgos';
 import type { IdAsaRasgo } from '../../contratos/seleccion';
 import { asasDeRasgo, esMoldeable } from '../../contratos/seleccion';
 import type { DefinicionPieza } from '../../contratos/catalogo';
@@ -64,6 +64,7 @@ import { lugarDeAsas, type Px } from './asas';
 import { alturaDeRayo, caraBajoRayo, deLadoGrados, direccionEnVehiculo, enVehiculoM, rayoEnPieza, uvDeRayo, type Rayo } from './marco';
 import { ContornosPendientes, listaParaNombrar } from './pendientes';
 import { piezaNuevaDeDibujo } from './pieza-nueva';
+import type { CalculoPrevia, LlegadaPrevia } from './previa';
 import { AVISO_A_MALLA, AVISO_BORDE, avisoPared, avisoSigno, errorDe, PARED_AL_JALAR_MM, textoFundidos, textoMedidaImposible, type ErrorDibujo } from './textos';
 
 /** Lo que el taller le presta. */
@@ -127,8 +128,11 @@ interface GestoAsa {
   /** La pieza sin este dibujo, para armar el molde del hondo (H4). */
   sin: MallaPieza | null;
   molde: MoldeHondo | null;
-  /** Se puede rehacer entera para armar otro molde, aunque tarde: el anterior sirvió para algún cuadro. */
-  otroMolde: boolean;
+  /** La forma de la que parten los dibujos de la pieza: lo que rehace el worker. */
+  base: MallaPieza | null;
+  /** Sube con cada cambio de medida, y la que ya se ve: un resultado de una más vieja no la pisa. */
+  version: number;
+  vista: number;
   /** Lo que se ve salió del molde de un dibujo tallado con el CSG: con el dedo quieto se rehace entera, por si ahí no cabe. */
   porRepasar: boolean;
 }
@@ -137,6 +141,17 @@ interface GestoToque {
   x: number;
   y: number;
   t: number;
+}
+
+/** De qué posición del dedo es un cálculo de la vista previa. */
+export interface MarcaPrevia {
+  gesto: object;
+  version: number;
+  hondoMm: number;
+  /** Cuándo llegó el dedo ahí. */
+  movMs: number;
+  /** Se pidió con el dedo quieto, para comprobar lo que ya se ve. */
+  repaso: boolean;
 }
 
 /** Lo que se ve mientras se jala o se dibuja sobre algo con hondo: la malla como quedaría. */
@@ -156,18 +171,15 @@ const TOQUE_MS = 350;
 export const DE_LADO_GRADOS = 65;
 /** Con la cara más chica que esto en pantalla, el dedo tapa lo que dibuja: también se ofrece. */
 export const CARA_CHICA_PX = 160;
-/** Lo que puede tardar la vista previa de la malla dentro del cuadro; si una pieza tarda más, se ve el contorno y la malla sale al parar el dedo. */
-export const PREVIA_MS = 8;
-const PARADO_MS = 90;
 /** Con el dedo quieto este rato, lo que salió del molde de un dibujo tallado con el CSG se rehace entero: ahí el CSG puede no salir, y se ve antes de soltar. */
 const REPASO_MS = 350;
 
 const ahoraMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** Deja lo que tardó en las medidas del navegador (`performance.measure`): las lee la prueba de punta a punta y el panel de rendimiento. */
-const medir = (nombre: 'bl:dibujar-previa' | 'bl:dibujar-rehacer', ms: number): number => {
+const medir = (nombre: 'bl:dibujar-previa' | 'bl:dibujar-rehacer' | 'bl:dibujar-alcance', ms: number, detail?: { molde: boolean }): number => {
   if (typeof performance !== 'undefined' && typeof performance.measure === 'function') {
     performance.clearMeasures(nombre);
-    performance.measure(nombre, { start: Math.max(0, performance.now() - ms), duration: ms });
+    performance.measure(nombre, { start: Math.max(0, performance.now() - ms), duration: ms, detail });
   }
   return ms;
 };
@@ -200,8 +212,16 @@ export class Dibujar {
   private readonly pend = new ContornosPendientes();
   private previa: PreviaDibujo | null = null;
   private previaSucia = false;
+  /** El último movimiento del dedo, aunque la medida no haya cambiado, y el último que la cambió. */
   private ultimoMovMs = 0;
+  private ultimoCambioMs = 0;
   private costoMs = 0;
+  /** Lo que ya costó en el hilo de la pantalla la malla que viene: pedirla y recibirla. */
+  private porSumarMs = 0;
+  /** Cuánto lleva el dedo en la posición de la malla que se va a poner, si salió del worker. */
+  private alcanceDesdeMs: number | null = null;
+  /** La malla que se va a poner sale del molde: su cuadro se mide aparte de los que ponen una rehecha. */
+  private soloMolde = false;
   /** El último dibujo de la vista previa se salía de su cara. */
   private tallaConCsg = false;
   private referencia: { masaKg: number; volumenM3: number } | null = null;
@@ -215,6 +235,8 @@ export class Dibujar {
   alFundir: ((texto: string) => void) | null = null;
   /** Pide el foco para un asa (tras poner o elegir un dibujo), o para el campo del hondo. */
   alEnfocar: ((donde: 'asa' | 'hondo') => void) | null = null;
+  /** Rehace la vista previa fuera del cuadro. Sin él, al jalar se ve el contorno y la malla sale al soltar. */
+  calculo: CalculoPrevia<MarcaPrevia> | null = null;
   /** Lo que tardó la última malla de la vista previa y el último rehacer al soltar, en ms (para medirlo). */
   ultimaPreviaMs: number | null = null;
   ultimoRehacerMs: number | null = null;
@@ -275,6 +297,7 @@ export class Dibujar {
       if (!r.ok) return r;
     }
     this.abiertaPedida = true;
+    this.calculo?.preparar();
     if (o.destino) this.dest = o.destino;
     this.entrarEn(p);
     if (deMalla?.ok) this.cara = deMalla.cara;
@@ -441,9 +464,17 @@ export class Dibujar {
   private mallaSin(p: PiezaColocada, id: string): MallaPieza | null {
     const lista = dibujosDe(p);
     if (!lista.some((r) => r.id === id)) return this.mallaDe(p);
-    const r = piezaConDibujos(p, this.defDe(p), borrarRasgo(lista, id));
-    return r.ok ? this.mallaDe(r.pieza) : null;
+    const otros = borrarRasgo(lista, id);
+    // Mover o cambiar este dibujo no la cambia: se guarda para no rehacerla al empezar cada gesto.
+    const { malla: _m, rasgos, posicion: _p, rotacion: _r, ...forma } = p;
+    const clave = JSON.stringify([forma, rasgos?.base && huellaDeMalla(rasgos.base), otros]);
+    if (this.memoSin?.clave !== clave) {
+      const r = piezaConDibujos(p, this.defDe(p), otros);
+      this.memoSin = { clave, malla: r.ok ? this.mallaDe(r.pieza) : null };
+    }
+    return this.memoSin.malla;
   }
+  private memoSin: { clave: string; malla: MallaPieza | null } | null = null;
 
   private elegir(id: string | null): void {
     const p = this.piezaElegida();
@@ -660,6 +691,7 @@ export class Dibujar {
     return id;
   }
 
+  /** Un cálculo a medias sigue en el worker, pero su marca ya no es la de ningún gesto: al llegar se tira. */
   private cancelarGesto(): void {
     this.gesto = null;
     this.previa = null;
@@ -693,6 +725,8 @@ export class Dibujar {
     const sin = asa === 'hondo' ? this.mallaSin(e.p, e.d.id) : null;
     this.limpiarMensajes();
     this.referencia = this.cifrasDe(e.p);
+    this.calculo?.preparar();
+    this.porSumarMs = 0;
     this.gesto = {
       tipo: 'asa',
       asa,
@@ -709,17 +743,28 @@ export class Dibujar {
       sin,
       // Un dibujo que ya tiene hondo trae su molde: la malla de la pieza.
       molde: sin && e.p.malla && e.d.hondoMm !== 0 ? moldeDeHondo(e.p.malla, sin, dibujosDe(e.p), e.d.id) : null,
-      otroMolde: sin !== null,
+      base: this.baseDe(e.p),
+      version: 0,
+      vista: 0,
       porRepasar: false,
     };
     this.avisar();
     return true;
   }
 
+  /** La forma de partida sin sus convexos: la vista previa no los usa y así viaja menos al worker. */
+  private baseDe(p: PiezaColocada): MallaPieza | null {
+    const f = formaDePartida(p, this.defDe(p));
+    if (!f.ok) return null;
+    const { convexos: _c, choqueAproximado: _a, ...base } = f.base;
+    return base;
+  }
+
   moverAsa(x: number, y: number): void {
     const g = this.gesto;
     const e = this.elegido();
     if (g?.tipo !== 'asa' || !e) return;
+    this.ultimoMovMs = ahoraMs();
     const r = this.rayo(e.p, x + g.corre[0], y + g.corre[1]);
     const a = g.antes;
     g.pared = null;
@@ -752,8 +797,9 @@ export class Dibujar {
     }
     if (igual(n, g.ahora)) return void this.avisar();
     g.ahora = n;
+    g.version++;
     this.previaSucia = true;
-    this.ultimoMovMs = ahoraMs();
+    this.ultimoCambioMs = this.ultimoMovMs;
     this.revisarBorde(n);
     this.avisar();
   }
@@ -795,43 +841,84 @@ export class Dibujar {
   }
 
   /**
-   * Una vez por cuadro del taller: la malla de lo que se jala. Al cambiar el hondo sale del molde (solo se corre el piso, H4); lo demás la rehace entera si cabe en
-   * el cuadro y, si no, cuando el dedo se queda quieto. true si hay malla nueva.
+   * Una vez por cuadro del taller: la malla de lo que se jala. Al cambiar el hondo sale del molde (solo se corre el piso, H4); lo demás lo rehace el worker, y aquí
+   * solo se pide y se recoge. Nunca se rehace dentro del cuadro. true si hay malla nueva.
    */
   cuadro(): boolean {
     const g = this.gesto;
     if (g?.tipo !== 'asa') return false;
-    const quietoMs = ahoraMs() - this.ultimoMovMs;
-    if (!this.previaSucia && !(g.porRepasar && quietoMs >= REPASO_MS)) return false;
-    const e = this.elegido();
-    const hondo = g.ahora.hondoMm;
     const t0 = ahoraMs();
-    const jalada = this.previaSucia && g.molde && e && this.dest !== 'nueva' ? mallaDelMolde(g.molde, hondo) : null;
-    if (!jalada && !g.otroMolde && this.costoMs > PREVIA_MS && quietoMs < PARADO_MS) return false;
-    this.previaSucia = false;
-    g.porRepasar = false;
-    this.previa = null;
-    if (!e || hondo === 0 || this.dest === 'nueva') return true;
-    if (jalada && g.molde) {
-      const { rasgos: _r, ...resto } = e.p;
-      this.previa = { pieza: { ...resto, malla: jalada }, volumenMm3: volumenMallaMm3(jalada), triangulos: g.molde.triangulos, molde: g.molde, hondoMm: hondo };
-      g.otroMolde = true;
-      g.porRepasar = this.tallaConCsg;
-    } else {
-      const lista = this.listaCon(e.p, g.ahora);
-      const r = piezaConDibujos(e.p, this.defDe(e.p), lista);
-      g.otroMolde = false;
-      if (r.ok) {
-        this.tallaConCsg = r.seSalen.includes(e.d.id);
-        g.molde = g.sin && r.pieza.malla ? moldeDeHondo(r.pieza.malla, g.sin, lista, e.d.id) : null;
-        this.previa = { pieza: r.pieza, volumenMm3: r.volumenMm3, triangulos: r.triangulos, molde: g.molde, hondoMm: hondo };
-      }
+    const e = this.elegido();
+    this.alcanceDesdeMs = null;
+    this.soloMolde = true;
+    const llego = this.calculo?.tomar() ?? null;
+    let nueva = llego?.de.gesto === g && e !== null && this.ponerLlegada(g, e.p, llego);
+    if (this.previaSucia && this.previaAlMomento(g, e?.p ?? null)) nueva = true;
+    if (e) this.pedirPrevia(g, e.p);
+    const ms = ahoraMs() - t0;
+    if (!nueva) {
+      this.porSumarMs += ms;
+      return false;
     }
-    this.costoMs = ahoraMs() - t0;
+    this.costoMs = ms + this.porSumarMs;
+    this.porSumarMs = 0;
     this.ultimaPreviaMs = this.costoMs;
     this.avisar();
     return true;
   }
+
+  /** Lo que se sabe sin rehacer: sin hondo no hay malla que enseñar, y dentro del molde se corre el piso. true si cambió lo que se ve. */
+  private previaAlMomento(g: GestoAsa, p: PiezaColocada | null): boolean {
+    const hondoMm = g.ahora.hondoMm;
+    if (!p || hondoMm === 0 || this.dest === 'nueva') this.previa = null;
+    else {
+      const jalada = g.molde && mallaDelMolde(g.molde, hondoMm);
+      if (jalada && g.molde) this.previa = this.previaCon(p, jalada, volumenMallaMm3(jalada), g.molde.triangulos, g.molde, hondoMm);
+      // Sin quien la rehaga, una malla de otra medida se quedaría colgada: mejor solo el contorno.
+      else if (this.previa && !this.calculo?.disponible) this.previa = null;
+      else return false;
+      g.porRepasar = jalada !== null && this.tallaConCsg;
+    }
+    this.previaSucia = false;
+    g.vista = g.version;
+    return true;
+  }
+
+  /** Pide la malla de ahora si hace falta y no hay otra en camino; si la hay, se pedirá la de ese momento cuando llegue. */
+  private pedirPrevia(g: GestoAsa, p: PiezaColocada): void {
+    const repaso = !this.previaSucia && g.porRepasar && ahoraMs() - this.ultimoMovMs >= REPASO_MS;
+    if (!(this.previaSucia || repaso) || !g.base || !this.calculo?.disponible || this.calculo.ocupado) return;
+    const marca: MarcaPrevia = { gesto: g, version: g.version, hondoMm: g.ahora.hondoMm, movMs: this.ultimoCambioMs, repaso };
+    if (!this.calculo.pedir({ base: g.base, sin: g.sin, lista: this.listaCon(p, g.ahora), id: g.ahora.id }, marca)) return;
+    this.previaSucia = false;
+    g.porRepasar = false;
+  }
+
+  /** Un resultado de este gesto. true si cambió lo que se ve. */
+  private ponerLlegada(g: GestoAsa, p: PiezaColocada, { de, r, ms }: LlegadaPrevia<MarcaPrevia>): boolean {
+    this.porSumarMs += ms;
+    // Mientras se calculaba, el molde ya enseñó una medida más nueva.
+    if (de.version < g.vista) return false;
+    if (!r) {
+      // El worker se cayó. Lo que salió del molde a esta medida sigue valiendo; lo demás se quita.
+      if (de.repaso) return false;
+      this.previa = null;
+      return true;
+    }
+    g.vista = de.version;
+    this.soloMolde = false;
+    if (!de.repaso) this.alcanceDesdeMs = de.movMs;
+    g.molde = r.ok ? r.molde : null;
+    if (r.ok) this.tallaConCsg = r.seSale;
+    this.previa = r.ok ? this.previaCon(p, r.malla, r.volumenMm3, r.triangulos, r.molde, de.hondoMm) : null;
+    return true;
+  }
+
+  private previaCon(p: PiezaColocada, malla: MallaPieza, volumenMm3: number, triangulos: number, molde: MoldeHondo | null, hondoMm: number): PreviaDibujo {
+    const { rasgos: _r, ...resto } = p;
+    return { pieza: { ...resto, malla }, volumenMm3, triangulos, molde, hondoMm };
+  }
+
   /** Lo que se ve al jalar, o null. Barato: se pregunta en cada cuadro. */
   get previaAhora(): PreviaDibujo | null {
     return this.previa;
@@ -839,7 +926,9 @@ export class Dibujar {
   /** La pantalla dice cuánto tardó en poner la malla: cuenta en el mismo presupuesto. */
   sumarCosto(ms: number): void {
     this.costoMs += ms;
-    this.ultimaPreviaMs = medir('bl:dibujar-previa', this.costoMs);
+    const desde = this.alcanceDesdeMs;
+    this.ultimaPreviaMs = medir('bl:dibujar-previa', this.costoMs, { molde: this.soloMolde });
+    if (desde !== null) medir('bl:dibujar-alcance', ahoraMs() - desde);
   }
 
   // — Cambiar —
