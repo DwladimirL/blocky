@@ -84,6 +84,11 @@ export const BOTONES = [
   'encajeGirarInverso',
   'encajeSuelto',
   'dibujar',
+  // Con «Dibujar» abierto: pasar a otra cara, el hondo ±10 mm y cambiar entre hundir y levantar.
+  'dibujarCaraSiguiente',
+  'dibujarHondoMas',
+  'dibujarHondoMenos',
+  'dibujarInvertir',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -324,13 +329,18 @@ export const BOTONES_F16 = [
   'encajeGirarInverso',
   'encajeSuelto',
   'dibujar',
+  'dibujarCaraSiguiente',
+  'dibujarHondoMas',
+  'dibujarHondoMenos',
+  'dibujarInvertir',
 ] as const satisfies readonly BotonEntrada[];
 
 /**
  * Las teclas de F16, con el formato de `TECLAS_TALLER_F9`. Son de contexto (`EstadoEntrada.fijarConsultaMano` y `fijarConsultaDibujar`): mientras nadie enganche su
  * consulta, cada tecla hace lo de siempre. Con una pieza en la mano: [ ] pasan de conector (en vez de punto de unión), R y Mayús + R giran 90° si la pieza está
  * sobre un conector o la cuadrícula (en superficie suelta, los 15° de siempre) y Alt mantenido deja solo la superficie (en vez de la grilla). E, que no tenía uso
- * en el taller, abre «Dibujar» sobre la pieza elegida.
+ * en el taller, abre «Dibujar» sobre la pieza elegida. Con «Dibujar» abierto (`fijarConsultaDibujoAbierto`), C pasa a la cara siguiente, [ ] cambian el hondo
+ * `PASO_HONDO_MM` e I, sin uso en el taller, cambia entre hundir y levantar. El hondo exacto se escribe en su campo de la hoja: no necesita acción.
  */
 export const TECLAS_F16 = {
   encajeSiguiente: ['BracketRight'],
@@ -339,10 +349,17 @@ export const TECLAS_F16 = {
   encajeGirarInverso: ['Shift+KeyR'],
   encajeSuelto: ['AltLeft', 'AltRight'],
   dibujar: ['KeyE'],
+  dibujarCaraSiguiente: ['KeyC'],
+  dibujarHondoMas: ['BracketRight'],
+  dibujarHondoMenos: ['BracketLeft'],
+  dibujarInvertir: ['KeyI'],
 } as const satisfies Record<(typeof BOTONES_F16)[number], readonly string[]>;
 
-/** Las teclas de F16 que ya tienen otro uso en el taller y solo cambian con una pieza en la mano. */
-export const TECLAS_F16_DE_CONTEXTO = ['BracketRight', 'BracketLeft', 'KeyR', 'Shift+KeyR', 'AltLeft', 'AltRight'] as const;
+/** Las teclas de F16 que ya tienen otro uso en el taller y solo cambian con una pieza en la mano o con «Dibujar» abierto. */
+export const TECLAS_F16_DE_CONTEXTO = ['BracketRight', 'BracketLeft', 'KeyR', 'Shift+KeyR', 'AltLeft', 'AltRight', 'KeyC'] as const;
+
+/** Lo que cambia el hondo cada pulsación de `dibujarHondoMas` y `dibujarHondoMenos`. */
+export const PASO_HONDO_MM = 10;
 
 /** Los dos frentes de F16. La hoja «?» no lista las teclas de un frente hasta que él lo pide (`mostrarEnAyuda` de `src/ui/ayuda-teclas.ts`). */
 export type FrenteF16 = 'encajar' | 'dibujar';
@@ -504,6 +521,10 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   encajeGirarInverso: { texto: 'Girar −90° la pieza en la mano', grupo: 'piezas' },
   encajeSuelto: { texto: 'Suelto: sin conectores ni cuadrícula (mantener)', grupo: 'piezas' },
   dibujar: { texto: 'Dibujar en una cara', grupo: 'modelar' },
+  dibujarCaraSiguiente: { texto: 'Dibujar en la cara siguiente', grupo: 'modelar' },
+  dibujarHondoMas: { texto: 'Hondo del dibujo +10 mm', grupo: 'modelar' },
+  dibujarHondoMenos: { texto: 'Hondo del dibujo −10 mm', grupo: 'modelar' },
+  dibujarInvertir: { texto: 'Cambiar entre hundir y levantar', grupo: 'modelar' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },

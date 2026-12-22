@@ -87,7 +87,21 @@ export type ResultadoPareja =
   /** `giraEn` (solo en la bisagra): de cuál de los dos conectores, el agujero, salen el `ancla` y el `eje` de la unión. */
   | { encaja: true; union: 'fija' }
   | { encaja: true; union: 'bisagra'; giraEn: 'mano' | 'puesta' }
-  | { encaja: false; codigo: CodigoNoEncaja; motivo: string };
+  | NoEncaja<CodigoNoEncaja>;
+
+/** Un «no encaja» con lo que la placa necesita para explicarlo. */
+export interface NoEncaja<C extends CodigoNoEncaja | CodigoSinLugar = CodigoNoEncaja | CodigoSinLugar> {
+  encaja: false;
+  codigo: C;
+  motivo: string;
+  /** Solo `muy-grueso`: los dos diámetros, el de lo que entra y el del agujero. */
+  medidasMm?: [number, number];
+  /** Solo `ocupado` y `choca`: la pieza que ya está ahí. */
+  con?: Uid;
+}
+
+/** La pareja encajaría, pero no ahí: el conector ya lo usa otra pieza, o la pieza chocaría con otra. Lo dice el encaje, que ve el vehículo; la tabla no. */
+export type CodigoSinLugar = 'ocupado' | 'choca';
 
 type LadoPareja = Pick<Conector, 'clase' | 'radioM'>;
 
@@ -107,7 +121,7 @@ export function parejaDeConectores(mano: LadoPareja, puesta: LadoPareja): Result
   const giraEn = mano.clase === 'agujero' ? 'mano' : 'puesta';
   const [agujero, entra] = giraEn === 'mano' ? [mano, puesta] : [puesta, mano];
   if (entra.radioM > agujero.radioM + TOLERANCIA_RADIO_M) {
-    return { encaja: false, codigo: 'muy-grueso', motivo: `el ${entra.clase} es más grueso que el agujero` };
+    return { encaja: false, codigo: 'muy-grueso', motivo: `el ${entra.clase} es más grueso que el agujero`, medidasMm: [Math.round(entra.radioM * 2000), Math.round(agujero.radioM * 2000)] };
   }
   return entra.clase === 'eje' ? { encaja: true, union: 'bisagra', giraEn } : { encaja: true, union: 'fija' };
 }
@@ -179,4 +193,29 @@ export const GIRO_MANO_GRADOS: Record<GuiaEncaje, number> = { conector: 90, cuad
 export interface ConectorDePieza {
   pieza: Uid;
   conector: string;
+}
+
+/** Un sitio posible para la pieza en la mano: su conector, el de la pieza puesta y qué darían. */
+export interface CandidatoEncaje {
+  /** Id del conector de la pieza en la mano. */
+  mano: string;
+  puesta: ConectorDePieza;
+  /** El de la pieza puesta, como lo lee el jugador: «agujero 4 de la Viga». */
+  nombre: string;
+  distanciaM: number;
+  resultado: ResultadoPareja | NoEncaja;
+}
+
+/** Lo que muestra la barra de la mano (`Encajar.md` de BL-P13). Lo publica el encaje; la pantalla solo lo lee. */
+export interface EncajeEnMano {
+  /** Qué guía a la pieza; `lejos`: aún no hay nada cerca. */
+  estado: GuiaEncaje | 'lejos';
+  /** Del más cercano al más lejano: «Siguiente 2 de 3» es el elegido y cuántos son. */
+  candidatos: CandidatoEncaje[];
+  /** Índice en `candidatos`, o null sin conector. */
+  elegido: number | null;
+  /** Cómo quedaría al soltar: fija o girando. null si no se uniría. */
+  union: 'fija' | 'bisagra' | null;
+  /** Por qué no se puede soltar ahí, o null. */
+  noEncaja: NoEncaja | null;
 }

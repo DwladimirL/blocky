@@ -60,8 +60,9 @@ describe('contrato: las teclas del Pincel', () => {
     // Ningún botón nuevo en BOTONES (BL-MJ-5: no quedan huecos sin fijar): los del pincel siguen entre vistaLibre y copiar.
     // BL-T13-CIERRE-B suma uno (`abrirClima`, la tecla N del clima que pide el encargo), entre «enfocar» y «ver todo»: el pincel sigue sin sumar.
     // BL-T15-REPETICION suma los 11 de `BOTONES_REPETICION` (F15) en ese mismo hueco: el pincel sigue sin sumar.
-    // BL-T16-CONTRATOS suma los 6 de `BOTONES_F16` (F16) en ese mismo hueco: el pincel sigue sin sumar.
-    expect(BOTONES).toHaveLength(115);
+    // BL-T16-CONTRATOS suma los 6 de encajar y dibujar de `BOTONES_F16` (uno es `encajeGirarInverso`, Mayús + R de D-140) en ese mismo hueco, y los 4 que pide el
+    // diseño de BL-P13 (`dibujarCaraSiguiente`, `dibujarHondoMas`, `dibujarHondoMenos`, `dibujarInvertir`): el pincel sigue sin sumar.
+    expect(BOTONES).toHaveLength(119);
     const i = BOTONES.indexOf('subelementoVertice');
     expect(BOTONES.slice(i, i + BOTONES_F11.length)).toEqual([...BOTONES_F11]);
     for (const b of Object.keys(TECLAS_PINCEL_TECLADO)) {

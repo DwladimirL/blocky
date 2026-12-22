@@ -1,7 +1,7 @@
 // F16 · BL-T16-CONTRATOS: `rasgos.ts` (D-142, D-143): las formas, la huella y el validador con datos buenos, rotos y de mala fe.
 import { describe, expect, it } from 'vitest';
 import { BLOQUE_CON_HUECO_EJEMPLO, BLOQUE_MALLA_EJEMPLO, CARRO_F16_EJEMPLO, FORMAS_EJEMPLO, MALLA_PLANA_EJEMPLO, PIEZA_B1_DIBUJADA_CON_BASE_EJEMPLO, PIEZA_B1_DIBUJADA_EJEMPLO, RASGO_HUECO_EJEMPLO } from '../../../src/contratos/ejemplos';
-import { huellaDeMalla, MAX_PUNTOS_TRAZO, MAX_RASGOS_POR_PIEZA, nombreDeRasgo, problemaDeContornoCara, problemaDeForma, problemaDeRasgo, problemaDeRasgos, TIPOS_FORMA_RASGO, type PuntoCara, type Rasgo } from '../../../src/contratos/rasgos';
+import { cruceDeContorno, huellaDeMalla, MAX_PUNTOS_TRAZO, MAX_RASGOS_POR_PIEZA, nombreDeRasgo, problemaDeContornoCara, problemaDeForma, problemaDeRasgo, problemaDeRasgos, TIPOS_FORMA_RASGO, type PuntoCara, type Rasgo } from '../../../src/contratos/rasgos';
 import { descartarF16MalArmado, motivoRasgosDescartados, type GrafoVehiculo, type ResultadoLectura } from '../../../src/contratos/vehiculo';
 
 const malla = BLOQUE_CON_HUECO_EJEMPLO;
@@ -66,6 +66,9 @@ describe('datos rotos o de mala fe: un motivo, sin lanzar', () => {
     ['trazo de un punto', { tipo: 'trazo', puntosMm: [[0, 0]], anchoMm: 5 }],
     ['trazo sin ancho', { tipo: 'trazo', puntosMm: [[0, 0], [9, 0]] }],
     ['sello desconocido', { tipo: 'sello', sello: 'logo', altoMm: 50 }],
+    ['rejilla sin ancho', { tipo: 'sello', sello: 'rejilla', altoMm: 50, barras: 3 }],
+    ['rejilla de medio barrote', { tipo: 'sello', sello: 'rejilla', anchoMm: 50, altoMm: 50, barras: 2.5 }],
+    ['rejilla de mil barras', { tipo: 'sello', sello: 'rejilla', anchoMm: 50, altoMm: 50, barras: 1000 }],
     ['letra de dos', { tipo: 'sello', sello: 'letra', letra: 'AB', altoMm: 50 }],
     ['letra con marcas', { tipo: 'sello', sello: 'letra', letra: '<', altoMm: 50 }],
   ])('forma: %s', (_n, forma) => {
@@ -79,6 +82,12 @@ describe('datos rotos o de mala fe: un motivo, sin lanzar', () => {
     expect(problemaDeContornoCara([[0, 0], [50, 0], [99, 0]])).toMatch(/área/);
     expect(problemaDeContornoCara([[0, 0], [100, 100], [100, 0], [0, 60]])).toMatch(/cruza/);
     expect(problemaDeContornoCara([[0, 0], [100, 0], [100, 100], [50, 0], [0, 100]])).toMatch(/cruza/);
+  });
+  it('dice dónde se cruza un contorno', () => {
+    expect(cruceDeContorno([[0, 0], [100, 100], [100, 0], [0, 100]])).toEqual([50, 50]);
+    expect(cruceDeContorno([[0, 0], [100, 0], [100, 100], [50, 0], [0, 100]])).toEqual([50, 0]);
+    expect(cruceDeContorno([[0, 0], [100, 0], [100, 50], [80, 0], [30, 0], [0, 50]])).not.toBeNull();
+    expect(cruceDeContorno(circulo(20))).toBeNull();
   });
   it('sin la malla que produjeron, o con una mal armada, no valen', () => {
     expect(problemaDeRasgos(buenos, undefined)).toMatch(/no trae la forma/);

@@ -45,7 +45,7 @@ export const FORMAS_EJEMPLO: FormaRasgo[] = [
   { tipo: 'ranura', largoMm: 180, anchoMm: 40 },
   { tipo: 'contorno', puntosMm: [[-60, -40], [70, -30], [20, 80]] },
   { tipo: 'trazo', puntosMm: [[-80, 0], [0, 30.5], [80, 0]], anchoMm: 12 },
-  { tipo: 'sello', sello: 'rejilla', altoMm: 120 },
+  { tipo: 'sello', sello: 'rejilla', anchoMm: 200, altoMm: 120, barras: 5 },
   { tipo: 'sello', sello: 'tornillo', altoMm: 40 },
   { tipo: 'sello', sello: 'letra', letra: 'Ñ', altoMm: 150 },
 ];

@@ -40,8 +40,8 @@ describe('tabla de parejas (D-138)', () => {
   }
   it('lo que entra no puede ser más grueso que el agujero, en los dos sentidos; igual de grueso sí', () => {
     const motivo = 'el eje es más grueso que el agujero';
-    expect(parejaDeConectores(CONECTOR_EJE_GRUESO_EJEMPLO, CONECTOR_AGUJERO_EJEMPLO)).toEqual({ encaja: false, codigo: 'muy-grueso', motivo });
-    expect(parejaDeConectores(CONECTOR_AGUJERO_EJEMPLO, CONECTOR_EJE_GRUESO_EJEMPLO)).toEqual({ encaja: false, codigo: 'muy-grueso', motivo });
+    expect(parejaDeConectores(CONECTOR_EJE_GRUESO_EJEMPLO, CONECTOR_AGUJERO_EJEMPLO)).toEqual({ encaja: false, codigo: 'muy-grueso', motivo, medidasMm: [100, 80] });
+    expect(parejaDeConectores(CONECTOR_AGUJERO_EJEMPLO, CONECTOR_EJE_GRUESO_EJEMPLO)).toEqual({ encaja: false, codigo: 'muy-grueso', motivo, medidasMm: [100, 80] });
     expect(parejaDeConectores({ clase: 'pasador', radioM: 0.05 }, CONECTOR_AGUJERO_EJEMPLO)).toMatchObject({ motivo: 'el pasador es más grueso que el agujero' });
     expect(parejaDeConectores({ clase: 'eje', radioM: 0.04 }, CONECTOR_AGUJERO_EJEMPLO).encaja).toBe(true);
   });

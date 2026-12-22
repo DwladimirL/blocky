@@ -24,6 +24,8 @@ export const HONDO_INICIAL_MM = 20;
 export const HONDO_SIN_CHOQUE_MM = 10;
 /** Un contorno a mano se cierra solo si sus puntas quedan a esta distancia en pantalla o menos. */
 export const CIERRE_CONTORNO_PX = 12;
+/** Las ranuras que admite una rejilla. */
+export const MAX_BARRAS_REJILLA = 24;
 /** La medida más chica de una forma, de un ancho o de un hondo: la malla guarda milímetros enteros. */
 export const MEDIDA_MIN_RASGO_MM = 1;
 
@@ -55,7 +57,10 @@ export type FormaRasgo =
   /** Un trazo abierto con ancho, para grabar o realzar. */
   | { tipo: 'trazo'; puntosMm: PuntoCara[]; anchoMm: number }
   /** Un sello del juego: `altoMm` es su alto. */
-  | { tipo: 'sello'; sello: 'rejilla' | 'tornillo'; altoMm: number }
+  /** `barras`: cuántas ranuras tiene la rejilla, repartidas en su alto. */
+  | { tipo: 'sello'; sello: 'rejilla'; anchoMm: number; altoMm: number; barras: number }
+  /** `altoMm` es el diámetro de su cabeza. */
+  | { tipo: 'sello'; sello: 'tornillo'; altoMm: number }
   | { tipo: 'sello'; sello: 'letra'; letra: string; altoMm: number };
 
 export type TipoFormaRasgo = FormaRasgo['tipo'];
@@ -144,6 +149,24 @@ function problemaDePuntos(puntos: unknown, minimo: number): string | null {
   return null;
 }
 
+/** Dónde se cruza (o se toca) un contorno cerrado consigo mismo, o null si no lo hace. Para marcar el sitio en la cara. Pura. */
+export function cruceDeContorno(p: readonly PuntoCara[]): PuntoCara | null {
+  const n = p.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const [a, b, c, d] = [p[i]!, p[(i + 1) % n]!, p[j]!, p[(j + 1) % n]!];
+      if (!seTocan(a, b, c, d)) continue;
+      const [da, db] = [cruz(c, d, a), cruz(c, d, b)];
+      // Sobre la misma recta no hay un punto único: sirve la punta de un lado que cae en el otro.
+      if (da === db) return [c, d, a].find((q) => (q === a ? enCaja(c, d, q) : enCaja(a, b, q)))!;
+      const t = da / (da - db);
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    }
+  }
+  return null;
+}
+
 /** Por qué unos puntos no sirven de contorno cerrado, o null: de 3 a `MAX_PUNTOS_TRAZO`, con área y sin cruzarse ni tocarse. La usa también el dibujo al soltar. Pura. */
 export function problemaDeContornoCara(puntos: unknown): string | null {
   const mal = problemaDePuntos(puntos, 3);
@@ -154,13 +177,7 @@ export function problemaDeContornoCara(puntos: unknown): string | null {
   let area = 0;
   for (let i = 0; i < n; i++) area += p[i]![0] * p[(i + 1) % n]![1] - p[(i + 1) % n]![0] * p[i]![1];
   if (Math.abs(area) / 2 < 1) return 'no encierra área';
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;
-      if (seTocan(p[i]!, p[(i + 1) % n]!, p[j]!, p[(j + 1) % n]!)) return 'se cruza consigo mismo';
-    }
-  }
-  return null;
+  return cruceDeContorno(p) ? 'se cruza consigo mismo' : null;
 }
 
 /** Por qué una forma no sirve, o null. Pura. */
@@ -185,6 +202,10 @@ export function problemaDeForma(x: unknown): string | null {
     case 'sello':
       if (!(TIPOS_SELLO as readonly unknown[]).includes(x.sello)) return 'es un sello que el juego no tiene';
       if (!esMedida(x.altoMm)) return MEDIDA;
+      if (x.sello === 'rejilla') {
+        if (!esMedida(x.anchoMm)) return MEDIDA;
+        return Number.isInteger(x.barras) && (x.barras as number) >= 1 && (x.barras as number) <= MAX_BARRAS_REJILLA ? null : `necesita de 1 a ${MAX_BARRAS_REJILLA} barras`;
+      }
       return x.sello !== 'letra' || (typeof x.letra === 'string' && LETRA_SELLO.test(x.letra)) ? null : 'necesita una letra mayúscula o una cifra';
     default:
       return 'es de un tipo que el juego no tiene';
@@ -227,15 +248,42 @@ export function problemaDeRasgos(x: unknown, malla: unknown): string | null {
   return null;
 }
 
+// — Lo que «Dibujar» cuenta a la pantalla (`DibujarEnCara.md` de BL-P13) —
+
+/** Por qué no se aplicó un dibujo o un cambio, con sus cifras. La pieza queda como estaba. */
+export type RechazoDibujo =
+  | { codigo: 'cara-curva' }
+  /** Una rueda, un motor…: su forma no se moldea (D-99). */
+  | { codigo: 'no-moldeable' }
+  /** El trazo no cerró: lo que falta entre sus puntas. */
+  | { codigo: 'abierto'; separacionMm: number }
+  /** Dónde se cruza (`cruceDeContorno`). */
+  | { codigo: 'se-cruza'; en: PuntoCara }
+  /** Más hondo dejaría la pared demasiado fina: lo que queda de ella. */
+  | { codigo: 'pared'; quedanMm: number }
+  | { codigo: 'no-cabe'; medidaMm: number; maximaMm: number }
+  /** Los triángulos que tendría la pieza; el tope es `TOPE_TRIANGULOS_MALLA`. */
+  | { codigo: 'tope'; triangulos: number };
+export type CodigoRechazoDibujo = RechazoDibujo['codigo'];
+
+/** Lo que pasó y conviene decir, sin que impida nada. */
+export type AvisoDibujo =
+  /** El primer dibujo de una pieza que no tenía malla. */
+  | { tipo: 'pasa-a-malla' }
+  /** Se esculpió encima: esos dibujos ya son parte de la forma. */
+  | { tipo: 'se-fundio'; cuantos: number }
+  /** El choque de un rasgo de más de `HONDO_SIN_CHOQUE_MM` se calcula aparte. */
+  | { tipo: 'choque'; estado: 'calculando' | 'listo' };
+
 // — Nombrar —
 
 const NOMBRE_FORMA: Record<Exclude<TipoFormaRasgo, 'sello'>, string> = {
   circulo: 'Círculo',
   rectangulo: 'Rectángulo',
-  esquinaRedonda: 'Esquina redonda',
+  esquinaRedonda: 'Redondeado',
   ranura: 'Ranura',
-  contorno: 'Contorno a mano',
-  trazo: 'Trazo',
+  contorno: 'A mano',
+  trazo: 'Línea',
 };
 const NOMBRE_SELLO: Record<TipoSello, string> = { rejilla: 'Rejilla', tornillo: 'Tornillo', letra: 'Letra' };
 

@@ -4,6 +4,7 @@
 import type { DefinicionPieza } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { BotonEntrada } from './entrada';
+import type { FormaRasgo } from './rasgos';
 import type { IdArista, IdCara, IdVertice, MallaPieza } from './malla';
 import { idArista, leerIdArista } from './malla';
 import type { GrafoVehiculo, PiezaColocada } from './vehiculo';
@@ -1022,6 +1023,31 @@ export interface AccionDibujar extends Omit<AccionSeleccion, 'id'> {
   id: IdAccionDibujar;
 }
 
+/**
+ * Un dibujo elegido (`rasgo`: el id de un `Rasgo` de la pieza). Va aparte de `SeleccionTaller`, que el editor de hoy recorre entera: el bloque DIBUJAR lo junta al
+ * engancharlo.
+ */
+export interface SeleccionRasgo {
+  tipo: 'rasgo';
+  pieza: Uid;
+  rasgo: string;
+}
+export type SeleccionDibujar = SeleccionTaller | SeleccionRasgo;
+
+/** ¿Sigue existiendo el dibujo elegido? Deja de existir al borrarlo, al fundirse o al quitar la pieza. Pura. */
+export function rasgoSigueElegible(s: SeleccionRasgo, grafo: GrafoVehiculo): boolean {
+  return !!grafo.piezas.find((p) => p.uid === s.pieza)?.rasgos?.lista.some((r) => r.id === s.rasgo);
+}
+
+/** Las asas de un dibujo: moverlo por la cara, su hondo sobre la normal, su tamaño a lo ancho y a lo alto, y su giro. */
+export type IdAsaRasgo = 'mover' | 'hondo' | 'ancho' | 'alto' | 'giro';
+
+/** Las asas que lleva una forma: el círculo, el tornillo y la letra tienen un solo tamaño. Pura. */
+export function asasDeRasgo(f: FormaRasgo): IdAsaRasgo[] {
+  const unTamano = f.tipo === 'circulo' || (f.tipo === 'sello' && f.sello !== 'rejilla');
+  return unTamano ? ['mover', 'hondo', 'ancho', 'giro'] : ['mover', 'hondo', 'ancho', 'alto', 'giro'];
+}
+
 export const ETIQUETAS_F16: Record<IdAccionF16, string> = { dibujar: 'Dibujar' };
 /** El motivo de «Dibujar» mientras su bloque no existe. */
 export const MOTIVO_LLEGA_EN_F16 = 'Llega en F16.';
@@ -1036,10 +1062,11 @@ export function pestanasModelarF16(p: PiezaColocada, d: DefinicionPieza | undefi
 }
 
 /**
- * Las acciones del taller con la de F16: `accionesMoldearPara` y, con `contexto.f16`, «Dibujar» en la barra de una pieza que admite malla (después de Modelar) o de una
- * o más caras elegidas (la primera de las de su clase; con más de una cara, apagada). Sin `contexto.f16`, las mismas que `accionesMoldearPara`. Pura.
+ * Las acciones del taller con la de F16: `accionesMoldearPara` y, con `contexto.f16`, «Dibujar» en la barra de una pieza que admite malla (antes de Modelar) o de una
+ * o más caras elegidas (la primera de las de su clase; con más de una cara, apagada). Con un dibujo elegido no hay barra: sus mandos están en la hoja Dibujar. Sin `contexto.f16`, las mismas que `accionesMoldearPara`. Pura.
  */
-export function accionesDibujarPara(seleccionDada: SeleccionTaller, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionDibujar[] {
+export function accionesDibujarPara(seleccionDada: SeleccionDibujar, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionDibujar[] {
+  if (seleccionDada.tipo === 'rasgo') return [];
   const acciones: AccionDibujar[] = accionesMoldearPara(seleccionDada, grafo, catalogo, contexto);
   if (!contexto.f16) return acciones;
   const s: SeleccionTaller = seleccionValida(seleccionDada, grafo);
@@ -1051,7 +1078,8 @@ export function accionesDibujarPara(seleccionDada: SeleccionTaller, grafo: Grafo
   } else if (s.tipo === 'pieza') {
     const p = grafo.piezas.find((x) => x.uid === s.pieza)!;
     if (!esMoldeable(p, buscador(catalogo)(p.tipo))) return acciones;
-    en = acciones.findIndex((a) => a.id === 'modelar') + 1;
+    en = acciones.findIndex((a) => a.id === 'modelar');
+    if (en < 0) en = acciones.length;
   } else return acciones;
   const motivo = contexto.f16.listas?.includes('dibujar') ? propio : MOTIVO_LLEGA_EN_F16;
   const a: AccionDibujar = { id: 'dibujar', etiqueta: ETIQUETAS_F16.dibujar, herramienta: 'modelar', disponible: motivo === null, lugar: 'barra', boton: 'dibujar' };

@@ -133,6 +133,10 @@ const F16: Record<keyof typeof TECLAS_F16, { contexto: string; requiere: FrenteF
   encajeGirarInverso: { contexto: 'con una pieza en la mano, sobre un conector o la cuadrícula', requiere: 'encajar' },
   encajeSuelto: { contexto: 'con una pieza en la mano', requiere: 'encajar' },
   dibujar: { contexto: CON_SELECCION, requiere: 'dibujar' },
+  dibujarCaraSiguiente: { contexto: 'con Dibujar abierto', requiere: 'dibujar' },
+  dibujarHondoMas: { contexto: 'con Dibujar abierto', requiere: 'dibujar' },
+  dibujarHondoMenos: { contexto: 'con Dibujar abierto', requiere: 'dibujar' },
+  dibujarInvertir: { contexto: 'con Dibujar abierto', requiere: 'dibujar' },
 };
 const FLECHAS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
