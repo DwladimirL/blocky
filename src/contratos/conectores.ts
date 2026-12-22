@@ -1,23 +1,27 @@
 // Contrato del nodo `conectores-piezas` (D-137, D-138) y las constantes de `encaje-conectores` (D-139, D-140). F16, BL-T16-CONTRATOS. Solo tipos, constantes y
 // funciones puras: los conectores de cada pieza los calcula `src/catalogo/conectores.ts` desde `puntosUnion`, `agujeros` y la forma, y el encaje lo hace
-// `src/editor/conectores/`. Un conector no es un tipo de unión nuevo: cada pareja da una unión de las de siempre (`fija` o `bisagra`), con puntos de nombre.
+// `src/editor/conectores/`. Un conector no es un tipo de unión nuevo: cada pareja da una unión de las de siempre (`fija`, `bisagra` o `corredera`), con puntos de nombre.
+// F17 (D-151, BL-T17-CONTRATOS, aditivo): las clases `embolo` y `camisa` (el pistón y el cilindro de un motor chico), que dan `corredera`.
 import type { TipoUnion } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { ExtremoUnion } from './vehiculo';
 
 // — El conector —
 
-/** `boton`: botón (macho) o base (hembra, donde entra un botón). `pasador`: sujeta sin girar. `agujero`: por donde pasa un pasador o un eje. `eje`: deja girar. */
-export type ClaseConector = 'boton' | 'pasador' | 'agujero' | 'eje';
-export const CLASES_CONECTOR = ['boton', 'pasador', 'agujero', 'eje'] as const satisfies readonly ClaseConector[];
+/** `boton`: botón (macho) o base (hembra, donde entra un botón). `pasador`: sujeta sin girar. `agujero`: por donde pasa un pasador o un eje. `eje`: deja girar.
+ * F17: `embolo`: el costado de un pistón, que entra en una camisa y desliza. `camisa`: el cilindro donde desliza un pistón. */
+export type ClaseConector = 'boton' | 'pasador' | 'agujero' | 'eje' | 'embolo' | 'camisa';
+export const CLASES_CONECTOR = ['boton', 'pasador', 'agujero', 'eje', 'embolo', 'camisa'] as const satisfies readonly ClaseConector[];
 export type SexoConector = 'macho' | 'hembra';
 
-/** Los sexos que admite cada clase: un botón puede ser botón o base; un pasador y un eje entran (macho); un agujero recibe (hembra). */
+/** Los sexos que admite cada clase: un botón puede ser botón o base; un pasador y un eje entran (macho); un agujero recibe (hembra). Un émbolo entra (macho) y una camisa recibe (hembra). */
 export const SEXOS_DE_CLASE: Record<ClaseConector, readonly SexoConector[]> = {
   boton: ['macho', 'hembra'],
   pasador: ['macho'],
   agujero: ['hembra'],
   eje: ['macho'],
+  embolo: ['macho'],
+  camisa: ['hembra'],
 };
 
 /** Un conector de una pieza, en el marco local de la pieza y ya con su tamaño (escala aplicada). */
@@ -26,13 +30,13 @@ export interface Conector {
   id: string;
   clase: ClaseConector;
   sexo: SexoConector;
-  /** En m. Un botón, en la superficie de la cara; un agujero, un eje o un pasador, a la mitad de su largo. */
+  /** En m. Un botón, en la superficie de la cara; los demás, a la mitad de su largo. */
   posicion: Vec3;
   /** Unitario. Un botón, hacia afuera de la cara; los demás, a lo largo. */
   eje: Vec3;
   /** Su propio radio, en m (en un botón, que es un cuadrado bajo, medio lado): no se calcula de la caja de la pieza (la varilla es una caja de 0,06 m de lado y su eje, de radio 0,03 m). */
   radioM: number;
-  /** En m: lo que sale un botón, lo que mide un eje o un pasador, lo hondo de un agujero. */
+  /** En m: lo que sale un botón, lo que mide un eje o un pasador, lo hondo de un agujero, lo alto de un pistón, lo que mide una camisa por dentro. */
   largoM: number;
   /** El punto de unión de fábrica con que se guarda la unión: un id de `puntosUnion` o de agujero (`agujero-<n>+`). Nunca `libre` (D-138). */
   punto: string;
@@ -73,20 +77,24 @@ export function erroresDeConectores(conectores: readonly Conector[]): string[] {
 // — La tabla de parejas (D-138) —
 
 /** Por qué dos conectores no encajan. */
-export type CodigoNoEncaja = 'dos-agujeros' | 'muy-grueso' | 'boton-y-agujero' | 'dos-que-entran' | 'boton-y-varilla';
+export type CodigoNoEncaja = 'dos-agujeros' | 'muy-grueso' | 'boton-y-agujero' | 'dos-que-entran' | 'boton-y-varilla' | 'embolo-y-otro' | 'camisa-y-otro';
 
-/** El motivo, en palabras del jugador. `muy-grueso` lo completa `parejaDeConectores` con «eje» o «pasador». */
+/** El motivo, en palabras del jugador. `muy-grueso` lo completa `parejaDeConectores` con «eje», «pasador» o «pistón». */
 export const MOTIVOS_NO_ENCAJA: Record<Exclude<CodigoNoEncaja, 'muy-grueso'>, string> = {
   'dos-agujeros': 'dos agujeros no se unen solos: pasa un pasador o un eje por los dos',
   'boton-y-agujero': 'un botón no entra en un agujero: pasa un pasador o un eje',
   'dos-que-entran': 'los dos entran en un agujero: ponlos en una pieza que tenga uno',
   'boton-y-varilla': 'un eje o un pasador va en un agujero, no en un botón',
+  'embolo-y-otro': 'el pistón solo entra en el cilindro de un bloque',
+  'camisa-y-otro': 'en el cilindro solo entra un pistón',
 };
 
 export type ResultadoPareja =
   /** `giraEn` (solo en la bisagra): de cuál de los dos conectores, el agujero, salen el `ancla` y el `eje` de la unión. */
   | { encaja: true; union: 'fija' }
   | { encaja: true; union: 'bisagra'; giraEn: 'mano' | 'puesta' }
+  /** `deslizaEn` (F17): de cuál de los dos conectores, la camisa, salen el `ancla` y el `eje` de la corredera; el `recorrido`, de `recorridoEnCamisa`. */
+  | { encaja: true; union: 'corredera'; deslizaEn: 'mano' | 'puesta' }
   | NoEncaja<CodigoNoEncaja>;
 
 /** Un «no encaja» con lo que la placa necesita para explicarlo. */
@@ -94,24 +102,28 @@ export interface NoEncaja<C extends CodigoNoEncaja | CodigoSinLugar = CodigoNoEn
   encaja: false;
   codigo: C;
   motivo: string;
-  /** Solo `muy-grueso`: los dos diámetros, el de lo que entra y el del agujero. */
+  /** Solo `muy-grueso`: los dos diámetros, el de lo que entra y el del agujero (o el del cilindro). */
   medidasMm?: [number, number];
   /** Solo `ocupado` y `choca`: la pieza que ya está ahí. */
   con?: Uid;
 }
 
-/** La pareja encajaría, pero no ahí: el conector ya lo usa otra pieza, o la pieza chocaría con otra. Lo dice el encaje, que ve el vehículo; la tabla no. */
-export type CodigoSinLugar = 'ocupado' | 'choca';
+/**
+ * La pareja encajaría, pero no ahí: el conector ya lo usa otra pieza, o la pieza chocaría con otra; o (F17, D-151) `lazo`: la biela o el pistón no llega a sus dos puntas, y el
+ * motivo dice qué medida lo arregla. Lo dice el encaje, que ve el vehículo; la tabla no. */
+export type CodigoSinLugar = 'ocupado' | 'choca' | 'lazo';
 
 type LadoPareja = Pick<Conector, 'clase' | 'radioM'>;
 
 /**
  * Qué unión dan el conector de la pieza en la mano y el de la pieza ya puesta, o por qué no encajan:
- * botón o base con botón o base → `fija`; pasador en agujero → `fija`; eje en agujero → `bisagra`; las dos últimas, igual al revés. Lo que entra no puede ser más
- * grueso que el agujero. Lo demás no encaja. Pura.
+ * botón o base con botón o base → `fija`; pasador en agujero → `fija`; eje en agujero → `bisagra`; émbolo en camisa → `corredera`; las tres últimas, igual al revés. Lo que entra no puede ser más
+ * grueso que el agujero o el cilindro. Lo demás no encaja. Pura.
  */
 export function parejaDeConectores(mano: LadoPareja, puesta: LadoPareja): ResultadoPareja {
   const no = (codigo: Exclude<CodigoNoEncaja, 'muy-grueso'>): ResultadoPareja => ({ encaja: false, codigo, motivo: MOTIVOS_NO_ENCAJA[codigo] });
+  if (mano.clase === 'embolo' || puesta.clase === 'embolo') return parejaDelPiston(mano, puesta, no);
+  if (mano.clase === 'camisa' || puesta.clase === 'camisa') return no('camisa-y-otro');
   const botones = [mano, puesta].filter((c) => c.clase === 'boton').length;
   const agujeros = [mano, puesta].filter((c) => c.clase === 'agujero').length;
   if (botones === 2) return { encaja: true, union: 'fija' };
@@ -124,6 +136,31 @@ export function parejaDeConectores(mano: LadoPareja, puesta: LadoPareja): Result
     return { encaja: false, codigo: 'muy-grueso', motivo: `el ${entra.clase} es más grueso que el agujero`, medidasMm: [Math.round(entra.radioM * 2000), Math.round(agujero.radioM * 2000)] };
   }
   return entra.clase === 'eje' ? { encaja: true, union: 'bisagra', giraEn } : { encaja: true, union: 'fija' };
+}
+
+/** F17 (D-151): lo que da un émbolo: `corredera` en una camisa donde quepa; con cualquier otra cosa, incluso otro émbolo, no encaja. */
+function parejaDelPiston(mano: LadoPareja, puesta: LadoPareja, no: (codigo: 'embolo-y-otro') => ResultadoPareja): ResultadoPareja {
+  const deslizaEn = mano.clase === 'camisa' ? 'mano' : 'puesta';
+  const [camisa, piston] = deslizaEn === 'mano' ? [mano, puesta] : [puesta, mano];
+  if (camisa.clase !== 'camisa') return no('embolo-y-otro');
+  if (piston.radioM > camisa.radioM + TOLERANCIA_RADIO_M) {
+    return { encaja: false, codigo: 'muy-grueso', motivo: 'el pistón es más ancho que el cilindro', medidasMm: [Math.round(piston.radioM * 2000), Math.round(camisa.radioM * 2000)] };
+  }
+  return { encaja: true, union: 'corredera', deslizaEn };
+}
+
+/**
+ * F17 (D-151): el `recorrido` de la corredera de un émbolo en su camisa (`Union.recorrido`: lo que se desliza `b` respecto de `a`, en m, desde como se armó), sin que
+ * el émbolo asome por ningún extremo. `corridoM`: cuánto está el centro del émbolo del centro de la camisa, a lo largo del eje de la camisa. `emboloEs`: qué extremo de
+ * la unión es el émbolo. null si no hay por dónde deslizar (un émbolo tan largo como la camisa) o si alguna medida no es un número. Siempre mínimo ≤ 0 ≤ máximo. Pura.
+ */
+export function recorridoEnCamisa(largoCamisaM: number, largoEmboloM: number, corridoM: number, emboloEs: 'a' | 'b'): [number, number] | null {
+  if (!esPositivo(largoCamisaM) || !esPositivo(largoEmboloM) || !Number.isFinite(corridoM)) return null;
+  const libre = (largoCamisaM - largoEmboloM) / 2;
+  if (!(libre > TOLERANCIA_RADIO_M)) return null;
+  const [min, max] = emboloEs === 'b' ? [-libre - corridoM, libre - corridoM] : [corridoM - libre, corridoM + libre];
+  const r6 = (x: number) => Math.round(x * 1e6) / 1e6 || 0;
+  return [r6(Math.min(0, min)), r6(Math.max(0, max))];
 }
 
 // — La pareja que recuerda una unión —
@@ -214,8 +251,8 @@ export interface EncajeEnMano {
   candidatos: CandidatoEncaje[];
   /** Índice en `candidatos`, o null sin conector. */
   elegido: number | null;
-  /** Cómo quedaría al soltar: fija o girando. null si no se uniría. */
-  union: 'fija' | 'bisagra' | null;
+  /** Cómo quedaría al soltar: fija, girando o (F17) deslizando. null si no se uniría. */
+  union: 'fija' | 'bisagra' | 'corredera' | null;
   /** Por qué no se puede soltar ahí, o null. */
   noEncaja: NoEncaja | null;
 }

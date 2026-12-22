@@ -4,7 +4,7 @@ import { Quaternion, Vector3 } from 'three';
 import { carasDePieza, pasantesDePieza, type CaraPlana } from '../../catalogo/conectores';
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
-import { PASO_CUADRICULA_FINO_M, parejaDeConectores, type Conector, type NoEncaja } from '../../contratos/conectores';
+import { PASO_CUADRICULA_FINO_M, parejaDeConectores, recorridoEnCamisa, type Conector, type NoEncaja } from '../../contratos/conectores';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { esculpidaDe } from '../../vehiculo/geometria';
@@ -63,7 +63,13 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
       if (!r.encaja) continue;
       const base = { a: { pieza: otra.uid, punto: suyo.punto }, b: { pieza: pieza.uid, punto: mio.punto }, conector: { a: { id: suyo.id, clase: suyo.clase }, b: { id: mio.id, clase: mio.clase } } };
       if (r.union === 'fija') nueva({ tipo: 'fija', ...base });
-      else {
+      else if (r.union === 'corredera') {
+        // F17 (D-151): el pistón en su cilindro. La pieza de la mano es el extremo `b`: el recorrido es lo que se desliza ella respecto de la puesta.
+        const [camisa, embolo] = r.deslizaEn === 'mano' ? [mio, suyo] : [suyo, mio];
+        const corridoM = embolo.posicion.clone().sub(camisa.posicion).dot(camisa.eje);
+        const recorrido = recorridoEnCamisa(camisa.largoM, embolo.largoM, corridoM, r.deslizaEn === 'mano' ? 'a' : 'b');
+        nueva({ tipo: 'corredera', ...base, ancla: vecR4(camisa.posicion), eje: camisa.eje.toArray().map(r6) as Vec3, ...(recorrido ? { recorrido } : {}) });
+      } else {
         const agujero = r.giraEn === 'mano' ? mio : suyo;
         nueva({ tipo: 'bisagra', ...base, ancla: vecR4(agujero.posicion), eje: agujero.eje.toArray().map(r6) as Vec3 });
       }
@@ -92,6 +98,26 @@ function cerrar(grafo: GrafoVehiculo, def: BuscarDef, mano: PiezaEnLaMano, pieza
   const base = { pieza, uniones, controles: controlesDe(pieza, mano.def.categoria), objetivo, agarrados };
   if (otra) return { ...base, valida: false, motivo: 'choca con otra pieza', noEncaja: { encaja: false, codigo: 'choca', motivo: 'choca con otra pieza', con: otra } };
   return { ...base, valida: true, noEncaja: null };
+}
+
+/** F17 (D-151): la pose de una pieza que cierra un lazo (una biela entre la muñequilla y el bulón), en el marco del vehículo. */
+export interface PoseDeLazo {
+  posicion: Vector3;
+  giro: Quaternion;
+  /** Piezas con las que no cuenta como choque: el pistón va dentro del bloque. */
+  ignorar?: readonly Uid[];
+}
+
+/**
+ * F17 (D-151): dónde va la pieza en la mano para cerrar el lazo que empieza en este sitio; un `NoEncaja` si no puede (la medida que lo arregla va en su motivo); null si aquí
+ * no hay lazo que cerrar y la pieza encaja como siempre. Pura: se llama en cada movimiento del dedo.
+ */
+export type CerrarLazo = (grafo: GrafoVehiculo, def: BuscarDef, mano: PiezaEnLaMano, sitio: SitioConector) => PoseDeLazo | NoEncaja<'lazo'> | null;
+
+let cerrarLazo: CerrarLazo | null = null;
+/** Quién cierra los lazos (el bloque MOTOR). Con la pose que da, la pieza se une por todos los conectores que coinciden, en un solo paso. null la quita. */
+export function fijarCerrarLazo(f: CerrarLazo | null): void {
+  cerrarLazo = f;
 }
 
 export interface OpcionesConector {
@@ -126,6 +152,9 @@ export function candidataEnConector(grafo: GrafoVehiculo, def: BuscarDef, mano: 
     const pieza = en(0);
     return { pieza, uniones: [], controles: [], objetivo, valida: false, motivo: s.resultado.motivo, noEncaja: s.resultado, agarrados: [] };
   }
+  const lazo = cerrarLazo?.(grafo, def, mano, s) ?? null;
+  if (lazo && 'encaja' in lazo) return { pieza: en(0), uniones: [], controles: [], objetivo, valida: false, motivo: lazo.motivo, noEncaja: lazo, agarrados: [] };
+  if (lazo) return cerrar(grafo, def, mano, piezaNueva(grafo, mano, lazo.posicion, lazo.giro), objetivo, new Set(lazo.ignorar));
   const acotar = (t: number) => Math.min(tope, Math.max(-tope, t));
   let tramos: number[];
   if (o.deslizM !== null) tramos = [acotar(o.deslizM)];

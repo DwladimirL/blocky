@@ -22,18 +22,20 @@ import { erroresDePieza } from '../../../src/contratos/catalogo';
 const EJEMPLOS = [CONECTOR_BOTON_EJEMPLO, CONECTOR_BASE_EJEMPLO, CONECTOR_AGUJERO_EJEMPLO, CONECTOR_EJE_EJEMPLO, CONECTOR_PASADOR_EJEMPLO];
 
 describe('tabla de parejas (D-138)', () => {
-  // [en la mano][puesta] → unión, o el código de por qué no.
+  // [en la mano][puesta] → unión, o el código de por qué no. Las filas y columnas del pistón y el cilindro son de F17 (D-151); las de F16 no cambian.
   const TABLA: Record<ClaseConector, Record<ClaseConector, string>> = {
-    boton: { boton: 'fija', pasador: 'boton-y-varilla', agujero: 'boton-y-agujero', eje: 'boton-y-varilla' },
-    pasador: { boton: 'boton-y-varilla', pasador: 'dos-que-entran', agujero: 'fija', eje: 'dos-que-entran' },
-    agujero: { boton: 'boton-y-agujero', pasador: 'fija', agujero: 'dos-agujeros', eje: 'bisagra/mano' },
-    eje: { boton: 'boton-y-varilla', pasador: 'dos-que-entran', agujero: 'bisagra/puesta', eje: 'dos-que-entran' },
+    boton: { boton: 'fija', pasador: 'boton-y-varilla', agujero: 'boton-y-agujero', eje: 'boton-y-varilla', embolo: 'embolo-y-otro', camisa: 'camisa-y-otro' },
+    pasador: { boton: 'boton-y-varilla', pasador: 'dos-que-entran', agujero: 'fija', eje: 'dos-que-entran', embolo: 'embolo-y-otro', camisa: 'camisa-y-otro' },
+    agujero: { boton: 'boton-y-agujero', pasador: 'fija', agujero: 'dos-agujeros', eje: 'bisagra/mano', embolo: 'embolo-y-otro', camisa: 'camisa-y-otro' },
+    eje: { boton: 'boton-y-varilla', pasador: 'dos-que-entran', agujero: 'bisagra/puesta', eje: 'dos-que-entran', embolo: 'embolo-y-otro', camisa: 'camisa-y-otro' },
+    embolo: { boton: 'embolo-y-otro', pasador: 'embolo-y-otro', agujero: 'embolo-y-otro', eje: 'embolo-y-otro', embolo: 'embolo-y-otro', camisa: 'corredera/puesta' },
+    camisa: { boton: 'camisa-y-otro', pasador: 'camisa-y-otro', agujero: 'camisa-y-otro', eje: 'camisa-y-otro', embolo: 'corredera/mano', camisa: 'camisa-y-otro' },
   };
   for (const mano of CLASES_CONECTOR) {
     for (const puesta of CLASES_CONECTOR) {
       it(`${mano} con ${puesta} → ${TABLA[mano][puesta]}`, () => {
         const r = parejaDeConectores({ clase: mano, radioM: 0.03 }, { clase: puesta, radioM: 0.03 });
-        expect(r.encaja ? (r.union === 'bisagra' ? `bisagra/${r.giraEn}` : r.union) : r.codigo).toBe(TABLA[mano][puesta]);
+        expect(r.encaja ? (r.union === 'bisagra' ? `bisagra/${r.giraEn}` : r.union === 'corredera' ? `corredera/${r.deslizaEn}` : r.union) : r.codigo).toBe(TABLA[mano][puesta]);
         if (!r.encaja && r.codigo !== 'muy-grueso') expect(r.motivo).toBe(MOTIVOS_NO_ENCAJA[r.codigo]);
       });
     }

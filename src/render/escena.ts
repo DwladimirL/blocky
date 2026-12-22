@@ -65,10 +65,11 @@ import { calidadElegida, escalonAutoGuardado, fijarCalidadElegida, fijarEscalonA
 import { desplazamientoDeVista, EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import { tienePropulsor } from '../ui/hud-vuelo';
 import type { DefinicionPieza, FormaCollider } from '../contratos/catalogo';
-import { MODULO_ENGRANAJE_M, radioAcopleM } from '../contratos/catalogo';
+import { definicionConMedidas, dientesDeAcople, MODULO_ENGRANAJE_M, moduloDeAcopleM, radioAcopleM } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import { vehiculoParcial } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { medidaDeRuedaDibujada } from './rueda-dibujo';
 import { DibujoCinta } from './cinta';
@@ -468,7 +469,7 @@ export class Escena {
     if (!this.botones || !this.ultimoGrafo) return;
     const { grafo, def, marcas } = this.ultimoGrafo;
     const reposo = marcas.reposo ? posesDeReposo(grafo, def) : null;
-    this.botones.poner(botonesVisibles(grafo, def), (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => reposo?.get(uid) ?? null);
+    this.botones.poner(botonesVisibles(this.aislar ? vehiculoParcial(grafo, this.aislar) : grafo, def), (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => reposo?.get(uid) ?? null);
   }
 
   /** La pieza que se dibuja (y su gemela) va sin botones: taparían el contorno. Vacía los devuelve. */
@@ -613,7 +614,9 @@ export class Escena {
     return new LineSegments(geo, new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }));
   }
 
-  private mallaPieza(p: PiezaColocada, def: DefinicionPieza | undefined, marcas: Marcas): Mesh {
+  private mallaPieza(p: PiezaColocada, deFabrica: DefinicionPieza | undefined, marcas: Marcas): Mesh {
+    // F17 (D-149): una pieza de medidas ajustables se dibuja con las suyas; las demás, con su definición de siempre.
+    const def = deFabrica && definicionConMedidas(deFabrica, p);
     let color = this.colorDe(def).clone();
     const faltante = !def || (marcas.faltantes?.includes(p.uid) ?? false);
     // Una pieza que ya no existe es un hueco «?» del mismo tamaño (EM4): relleno `warn-tint`, borde `warn` discontinuo.
@@ -675,15 +678,17 @@ export class Escena {
   private dientesDibujo(def: DefinicionPieza, p: PiezaColocada, mat: MeshToonMaterial): Mesh | null {
     const a = def.acople!;
     const partes: BufferGeometry[] = [];
-    const alto = MODULO_ENGRANAJE_M * 1.6;
+    // F17 (D-153): los dientes de un engranaje de otro módulo son a su escala.
+    const modulo = moduloDeAcopleM(a);
+    const alto = modulo * 1.6;
     if (a.clase === 'engranaje') {
-      const r = radioAcopleM(a)!;
-      const n = a.dientes ?? 8;
+      const r = radioAcopleM(a, p)!;
+      const n = dientesDeAcople(a, p) || 8;
       const ancho = ((2 * Math.PI * r) / n) * 0.5;
       for (let i = 0; i < n; i++) {
         const ang = (i / n) * Math.PI * 2;
-        const g = new BoxGeometry(alto, ancho, 0.09);
-        g.translate(r + alto / 2 - MODULO_ENGRANAJE_M * 0.4, 0, 0);
+        const g = new BoxGeometry(alto, ancho, 0.09 * (modulo / MODULO_ENGRANAJE_M));
+        g.translate(r + alto / 2 - modulo * 0.4, 0, 0);
         g.rotateZ(ang);
         partes.push(g);
       }
@@ -785,9 +790,23 @@ export class Escena {
     g.clear();
   }
 
+  /** F17 (D-148): qué piezas se ven con la mesa abierta, o null si se ven todas. */
+  private aislar: ((p: PiezaColocada) => boolean) | null = null;
+
+  /**
+   * F17 (D-148): en el taller, dibuja y deja tocar solo las piezas que cumplen `ver` (con sus uniones, cables y botones); `null` vuelve a mostrar todas. Vale también para
+   * las piezas que se pongan después. No toca el grafo ni la cámara (`enfocar`), y la prueba dibuja siempre el vehículo entero.
+   */
+  aislarPiezas(ver: ((p: PiezaColocada) => boolean) | null): void {
+    if (ver === this.aislar) return;
+    this.aislar = ver;
+    if (this.ultimoGrafo) this.construirTaller(this.ultimoGrafo.grafo, this.ultimoGrafo.def, this.ultimoGrafo.marcas);
+  }
+
   /** Reconstruye el vehículo del taller desde el grafo. */
-  construirTaller(grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas = {}): void {
-    this.ultimoGrafo = { grafo, def, marcas };
+  construirTaller(entero: GrafoVehiculo, def: BuscarDef, marcas: Marcas = {}): void {
+    this.ultimoGrafo = { grafo: entero, def, marcas };
+    const grafo = this.aislar ? vehiculoParcial(entero, this.aislar) : entero;
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
     this.mallas.clear();
@@ -795,7 +814,7 @@ export class Escena {
     const soldadas = gruposSoldados(grafo);
     const enSoldadura = new Set([...soldadas.values()].flat());
     // El lado móvil de cada actuador se ve donde lo deja su posición de reposo (D-39); sin la opción, todo como se armó.
-    const reposo = marcas.reposo ? posesDeReposo(grafo, def) : new Map<Uid, Matrix4>();
+    const reposo = marcas.reposo ? posesDeReposo(entero, def) : new Map<Uid, Matrix4>();
     for (const p of grafo.piezas) {
       const m = this.mallaPieza(p, def(p.tipo), marcas);
       const pose = reposo.get(p.uid);
@@ -909,7 +928,7 @@ export class Escena {
     }
     // Las marcas del diagnóstico (y la capa de esfuerzo, F7) siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
     for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
-    this.colocarFlechaFrente(grafo, def);
+    this.colocarFlechaFrente(entero, def);
     if (this.espejoEncendido) this.armarPlanoEspejo();
     this.ponerInsigniasDano();
     this.ponerBotones();

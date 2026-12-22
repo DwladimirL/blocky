@@ -1,6 +1,6 @@
 // Punto de entrada del nodo `catalogo-piezas`.
-import type { CatalogoPiezas, DefinicionPieza } from '../contratos/catalogo';
-import { validarCatalogo } from '../contratos/catalogo';
+import type { CatalogoPiezas, DefinicionPieza, MedidaAjustable } from '../contratos/catalogo';
+import { medidasAjustablesDe, validarCatalogo } from '../contratos/catalogo';
 import { CATALOGO_BASE, PIEZAS_F4 } from './piezas-base';
 import { PIEZAS_F12 } from './cinta';
 
@@ -39,7 +39,16 @@ function conCintaTrasBisagra(): CatalogoPiezas['piezas'] {
   piezas.splice(i >= 0 ? i + 1 : piezas.length, 0, ...PIEZAS_F12);
   return piezas;
 }
-export const CATALOGO_CON_CINTA: CatalogoPiezas = { ...CATALOGO_BASE, piezas: conCintaTrasBisagra() };
+
+// F17 (D-149, D-151, D-157, BL-T17-CONTRATOS): las piezas chicas y las de motor. Cada frente llena su carpeta (`./chicas`, `./motor-chico`) con un `index.ts` que exporta
+// `PIEZAS_F17: DefinicionPieza[]`, sin tocar este archivo; mientras la carpeta no existe, el catálogo es el de siempre.
+const CARPETAS_F17 = import.meta.glob<{ PIEZAS_F17: DefinicionPieza[] }>(['./chicas/index.ts', './motor-chico/index.ts'], { eager: true });
+/** Las piezas de F17, al final del catálogo: primero las chicas y luego las de motor. */
+export const PIEZAS_F17: DefinicionPieza[] = Object.keys(CARPETAS_F17)
+  .sort()
+  .flatMap((carpeta) => CARPETAS_F17[carpeta]!.PIEZAS_F17);
+
+export const CATALOGO_CON_CINTA: CatalogoPiezas = { ...CATALOGO_BASE, piezas: [...conCintaTrasBisagra(), ...PIEZAS_F17] };
 
 // F13 (BL-T13-CIERRE-A, D-122): la «Hélice» (`./helice`, BL-T13-HELICE) con su categoría nueva `helice`, tras la Cinta. Solo entra al catálogo con `?f13`
 // (`CATALOGO_F13`, lo elige `contexto.ts`): sin la bandera el catálogo y la paleta son los de siempre.
@@ -57,3 +66,10 @@ function conHeliceTrasCinta(): CatalogoPiezas['piezas'] {
 }
 /** F13: el catálogo con la Cinta y la Hélice (tras la Cinta, `Helice.md`). */
 export const CATALOGO_F13: CatalogoPiezas = { ...CATALOGO_CON_CINTA, piezas: conHeliceTrasCinta() };
+
+let medidasPorTipo: Map<string, MedidaAjustable[]> | null = null;
+/** F17 (D-156): las medidas ajustables de un tipo de pieza, para comprobar las de un plano; vacío si no se ajusta, `undefined` si el tipo no está en el catálogo. */
+export function medidasDeTipo(tipo: string): readonly MedidaAjustable[] | undefined {
+  medidasPorTipo ??= new Map(CATALOGO_F13.piezas.map((d) => [d.id, medidasAjustablesDe(d)]));
+  return medidasPorTipo.get(tipo);
+}
