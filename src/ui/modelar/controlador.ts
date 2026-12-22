@@ -1421,7 +1421,7 @@ export class ModelarF11 {
     const moldeable = esMoldeable(e.p, d);
     const base = this.estadoHojaBase(nombre, moldeable, cifrasHoja(this.cifrasPieza(e.p, d)));
     base.pest = pest;
-    base.pestanas = pestanasModelarF11(e.p, d);
+    base.pestanas = pestanasModelarF16(e.p, d);
     if (!moldeable) return { ...base, motivo: `La ${d?.nombre ?? 'pieza'} no se moldea: ${MOTIVO_NO_MOLDEABLE}` };
     base.esMalla = !!e.p.malla;
     const malla = this.mallaDe(e.p, d);

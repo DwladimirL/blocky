@@ -229,7 +229,26 @@ async function raton(nav) {
   await esperar(300);
   afirmar(JSON.stringify(await t.piezas()) === antes, 'Deshacer quita primero el contorno que esperaba');
 
-  // Sin nada pendiente: medidas, plano de ida y vuelta y prueba.
+  // Las otras pestañas de Modelar, de ida y vuelta.
+  await t.tocarEn(await t.en(-200, 0));
+  await t.tocar('[data-prueba="ctx-dibujar"]');
+  await t.tocar('.bl-dibujar [data-hoja-pestana="malla"]');
+  afirmar((await t.hay('.bl-dibujar')) === 0 && (await t.hay('[data-prueba="mod-clase-cara"]')) === 1, 'de Dibujar a Malla');
+  await t.tocar('[data-hoja-pestana="forma"]');
+  await t.tocar('[data-hoja-pestana="dibujar"]');
+  afirmar((await t.hay('.bl-dibujar')) === 1, 'y de Forma a Dibujar');
+  await t.tocar('[data-prueba="dib-listo"], [data-prueba="dib-cerrar"]');
+
+  // Boceto, en Piezas: dibuja en una cara y sale una pieza nueva.
+  await t.tocar('[data-prueba="pieza-boceto"]');
+  afirmar((await t.hay('.bl-dibujar[data-destino="nueva"]')) === 1, 'DC20: Boceto abre «Dibujar» para una pieza nueva');
+  await t.arrastrar([await t.en(-150, 150), await t.en(-100, 150)]);
+  await t.foto('14-pieza-nueva');
+  await t.tocar('[data-prueba="dib-levantar"]');
+  afirmar((await t.piezas()).length === 2, 'y sale otra pieza');
+  await t.foto('15-pieza-nueva-hecha');
+
+  // Lo que tardó.
   const medidas = await page.evaluate(() => window.__medidas);
   const resumen = (l) => [...l].sort((a, b) => a - b);
   for (const [k, l, tope] of [['vista previa por cuadro', resumen(medidas.previa), 8], ['rehacer al soltar, sin choque', resumen(medidas.rehacer), 100]]) {
@@ -272,8 +291,8 @@ async function carro(nav) {
   await page.keyboard.up('w');
   await t.foto('1-prueba');
   afirmar((await t.hay('.bl-dibujar, .bl-dibujar-placa')) === 0, 'la prueba no muestra «Dibujar»');
-  const vel = await page.evaluate(() => window.__blocky.estado().telemetria?.velocidadMs ?? null);
-  afirmar(vel === null || vel > 0.3, `el carro con dibujos anda (${vel === null ? 'sin dato' : vel.toFixed(1) + ' m/s'})`);
+  const vel = await page.evaluate(() => window.__blocky.estado().telemetria?.velocidadKmh ?? null);
+  afirmar(vel !== null && vel > 1, `el carro con dibujos anda (${vel === null ? 'sin dato' : vel.toFixed(1) + ' km/h'})`);
   const antes = JSON.stringify(await pieza());
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 10000 });
