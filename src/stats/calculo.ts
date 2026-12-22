@@ -22,8 +22,8 @@ import type { ClaveTren } from './tren';
 import { aporteTren, CLAVES_TREN, cifrasTren, velocidadConParTopeMs } from './tren';
 import { motivoMallaAbierta, resumenMallas } from './mallas';
 
-/** Motivo de la «Potencia» eléctrica con un motor armado a mano y ninguno eléctrico (D-154): la suya sale en «Potencia del motor». */
-export const MOTIVO_POTENCIA_ARMADO = 'no hay motor eléctrico; la del motor armado está en «Potencia del motor»';
+/** Motivo de la «Potencia» eléctrica con un motor armado a mano y ninguno eléctrico (D-154): sí hay motor, pero la suya sale en `potenciaMotor`. */
+export const MOTIVO_POTENCIA_ARMADO = 'no hay motor eléctrico: aquí no se cuenta el motor armado a mano';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
