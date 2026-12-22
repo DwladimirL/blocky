@@ -471,6 +471,11 @@ export class Escena {
     this.botones.poner(botonesVisibles(grafo, def), (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => reposo?.get(uid) ?? null);
   }
 
+  /** La pieza que se dibuja (y su gemela) va sin botones: taparían el contorno. Vacía los devuelve. */
+  ocultarBotonesDe(piezas: readonly Uid[]): void {
+    this.botones?.ocultar(piezas);
+  }
+
   /** N17: con pocos cuadros por segundo, solo los botones cerca de `foco` (sin él, de lo que se mira). */
   fijarRitmoBotones(bajo: boolean, foco: Vector3 | null = null): void {
     this.botones?.fijarRitmo(bajo, foco ?? this.orbita.target);

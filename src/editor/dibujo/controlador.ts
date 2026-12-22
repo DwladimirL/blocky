@@ -6,9 +6,9 @@ import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import { PASO_HONDO_MM } from '../../contratos/entrada';
 import type { IdCara, MallaPieza } from '../../contratos/malla';
-import { MM_POR_M } from '../../contratos/malla';
+import { MM_POR_M, volumenMallaMm3 } from '../../contratos/malla';
 import type { ContornoPendiente, FormaRasgo, PlanoCara, PuntoCara, Rasgo } from '../../contratos/rasgos';
-import { CIERRE_CONTORNO_PX, HONDO_INICIAL_MM, MAX_RASGOS_POR_PIEZA, nombreDeRasgo } from '../../contratos/rasgos';
+import { CIERRE_CONTORNO_PX, HONDO_INICIAL_MM, MAX_BARRAS_REJILLA, MAX_RASGOS_POR_PIEZA, MEDIDA_MIN_RASGO_MM, nombreDeRasgo } from '../../contratos/rasgos';
 import type { IdAsaRasgo } from '../../contratos/seleccion';
 import { asasDeRasgo, esMoldeable } from '../../contratos/seleccion';
 import type { DefinicionPieza } from '../../contratos/catalogo';
@@ -23,13 +23,16 @@ import {
   formaDePartida,
   hondoMaximo,
   lineaDeTrazo,
+  mallaDelMolde,
   medidasDeForma,
+  moldeDeHondo,
   puntoDeCara,
   puntoEnCara,
   rasgoEnPunto,
   type CambioRasgo,
   type CaraDePieza,
   type FallaRasgos,
+  type MoldeHondo,
 } from '../../catalogo/malla/rasgos';
 import { conMedida } from '../../historial/nombres';
 import type { BuscarDef } from '../../vehiculo/geometria';
@@ -61,7 +64,7 @@ import { lugarDeAsas, type Px } from './asas';
 import { alturaDeRayo, caraBajoRayo, deLadoGrados, direccionEnVehiculo, enVehiculoM, rayoEnPieza, uvDeRayo, type Rayo } from './marco';
 import { ContornosPendientes, listaParaNombrar } from './pendientes';
 import { piezaNuevaDeDibujo } from './pieza-nueva';
-import { AVISO_A_MALLA, AVISO_BORDE, avisoPared, errorDe, PARED_AL_JALAR_MM, textoFundidos, type ErrorDibujo } from './textos';
+import { AVISO_A_MALLA, AVISO_BORDE, avisoPared, avisoSigno, errorDe, PARED_AL_JALAR_MM, textoFundidos, textoMedidaImposible, type ErrorDibujo } from './textos';
 
 /** Lo que el taller le presta. */
 export interface AnfitrionDibujar {
@@ -77,6 +80,12 @@ export interface AnfitrionDibujar {
   abrirModelar(): ResultadoAccion;
   /** Un paso de deshacer con su nombre; el choque de esas piezas se calcula después, fuera del cuadro. false si no se aplicó (el espejo no lo dejó). */
   aplicar(g: GrafoVehiculo, piezas: Uid[], nombre: string): boolean;
+}
+
+/** Un aviso que no frena: llegó a la pared, se sale de la cara, o el signo menos lo pasó al otro lado. */
+export interface NotaDibujo {
+  motivo: 'pared' | 'borde' | 'signo';
+  texto: string;
 }
 
 /** Un dibujo a la vista: `hondoMm` 0 es solo el contorno. */
@@ -115,6 +124,13 @@ interface GestoAsa {
   /** Del asa del hondo al borde que mueve (px): se mide ahí, así el borde va con el dedo. */
   corre: [number, number];
   pared: string | null;
+  /** La pieza sin este dibujo, para armar el molde del hondo (H4). */
+  sin: MallaPieza | null;
+  molde: MoldeHondo | null;
+  /** Se puede rehacer entera para armar otro molde, aunque tarde: el anterior sirvió para algún cuadro. */
+  otroMolde: boolean;
+  /** Lo que se ve salió del molde de un dibujo tallado con el CSG: con el dedo quieto se rehace entera, por si ahí no cabe. */
+  porRepasar: boolean;
 }
 interface GestoToque {
   tipo: 'toque';
@@ -128,6 +144,9 @@ export interface PreviaDibujo {
   pieza: PiezaColocada;
   volumenMm3: number;
   triangulos: number;
+  /** De qué molde salió y a qué hondo: la escena corre los mismos vértices en la geometría que ya tiene. */
+  molde: MoldeHondo | null;
+  hondoMm: number;
 }
 
 const MOVIMIENTO_PX = 5;
@@ -140,6 +159,8 @@ export const CARA_CHICA_PX = 160;
 /** Lo que puede tardar la vista previa de la malla dentro del cuadro; si una pieza tarda más, se ve el contorno y la malla sale al parar el dedo. */
 export const PREVIA_MS = 8;
 const PARADO_MS = 90;
+/** Con el dedo quieto este rato, lo que salió del molde de un dibujo tallado con el CSG se rehace entero: ahí el CSG puede no salir, y se ve antes de soltar. */
+const REPASO_MS = 350;
 
 const ahoraMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** Deja lo que tardó en las medidas del navegador (`performance.measure`): las lee la prueba de punta a punta y el panel de rendimiento. */
@@ -171,7 +192,7 @@ export class Dibujar {
   private trazoMalo: { cara: CaraDePieza; puntos: PuntoCara[]; cruce: PuntoCara | null } | null = null;
   /** Dónde se tocó una cara que no sirve (marco de la pieza, mm). */
   private lugarMalo: Vec3 | null = null;
-  private nota: { motivo: 'pared' | 'borde'; texto: string } | null = null;
+  private nota: NotaDibujo | null = null;
   private avisoMalla: string | null = null;
   private readonly avisados = new Set<Uid>();
   /** El trazo crudo de lo hecho a mano, para poder cambiar su alisado. */
@@ -181,8 +202,12 @@ export class Dibujar {
   private previaSucia = false;
   private ultimoMovMs = 0;
   private costoMs = 0;
+  /** El último dibujo de la vista previa se salía de su cara. */
+  private tallaConCsg = false;
   private referencia: { masaKg: number; volumenM3: number } | null = null;
   private aplicando = false;
+  /** Lo que había a la vista antes de un cambio de la pieza, solo hasta que termine de correr el código de ahora (H3). */
+  private guardado: { clave: string; dejar: () => void } | null = null;
   private anterior: Readonly<GrafoVehiculo>;
   private readonly oyentes: (() => void)[] = [];
   /** Avisos con su botón Deshacer: los pone la pantalla. */
@@ -227,7 +252,11 @@ export class Dibujar {
   private defDe(p: PiezaColocada): DefinicionPieza | undefined {
     return this.h.def(p.tipo);
   }
-  /** ¿Se puede abrir «Dibujar» sobre lo elegido? (la tecla E lo pregunta). */
+  /** ¿Hay una pieza elegida? La tecla E lo pregunta: en una que no se moldea, `abrir` dice por qué (DC6). */
+  get hayPieza(): boolean {
+    return this.piezaElegida() !== null;
+  }
+  /** ¿Se puede dibujar en lo elegido? */
   get puedeAbrir(): boolean {
     const p = this.piezaElegida();
     return !!p && esMoldeable(p, this.defDe(p));
@@ -237,6 +266,7 @@ export class Dibujar {
   abrir(o: { id?: string; destino?: 'esta' | 'nueva' } = {}): ResultadoAccion {
     const p = this.piezaElegida();
     if (!p) return { ok: false, motivo: 'Elige una pieza para dibujar en ella.' };
+    if (!esMoldeable(p, this.defDe(p))) return { ok: false, motivo: this.noSeMoldea(p).texto };
     // La clave de la cara tocada en Malla: se dibuja en ella.
     const sub = this.h.sel.subelemento;
     const deMalla = sub?.clase === 'cara' && sub.ids.length === 1 && p.malla ? caraTocada(p.malla, sub.ids[0] as IdCara) : null;
@@ -280,9 +310,13 @@ export class Dibujar {
     this.uid = p.uid;
     this.limpiarMensajes();
     this.referencia = null;
-    const f = esMoldeable(p, this.defDe(p)) ? null : errorDe({ motivo: '', rechazo: { codigo: 'no-moldeable' } }, p.nombre ?? this.defDe(p)?.nombre);
+    const f = esMoldeable(p, this.defDe(p)) ? null : this.noSeMoldea(p);
     this.error = f;
     this.cara = f ? null : (this.carasParaElegir()[0] ?? null);
+  }
+
+  private noSeMoldea(p: PiezaColocada): ErrorDibujo {
+    return errorDe({ motivo: '', rechazo: { codigo: 'no-moldeable' } }, p.nombre ?? this.defDe(p)?.nombre);
   }
 
   private limpiarMensajes(): void {
@@ -324,6 +358,7 @@ export class Dibujar {
       for (const u of f.piezas) this.pend.quitar(u);
       if (f.cuantos) this.alFundir?.(textoFundidos(f.cuantos));
     }
+    if (this.soloCambioElChoque(antes)) return void this.avisar();
     if (this.gesto?.tipo === 'asa') this.cancelarGesto();
     this.previa = null;
     if (!this.abierta) return void this.avisar();
@@ -332,6 +367,31 @@ export class Dibujar {
     if (p && this.elegidoId && !this.vivo(p, this.elegidoId)) this.elegidoId = null;
     if (p && this.cara && !this.elegidoId) this.refrescarCara(p);
     this.avisar();
+  }
+
+  /**
+   * El choque se calcula después de aplicar y entra en el mismo paso: el taller deshace y vuelve a aplicar, seguido (`completarMallaAhora`). Para quien dibuja no
+   * cambió nada: los avisos con su botón, el dibujo elegido y lo que se esté jalando siguen. true si este cambio es el segundo de esos dos.
+   */
+  private soloCambioElChoque(antes: GrafoVehiculo): boolean {
+    const p = this.piezaElegida();
+    if (!this.abierta || !p) return false;
+    const clave = (g: GrafoVehiculo) => {
+      const q = g.piezas.find((x) => x.uid === p.uid);
+      return JSON.stringify(q ? [q.posicion, q.rotacion, q.parametros, q.rasgos?.huella, q.rasgos?.lista] : null);
+    };
+    if (this.guardado) {
+      if (this.guardado.clave !== clave(this.h.modelo.vista as GrafoVehiculo)) return false;
+      this.guardado.dejar();
+      this.guardado = null;
+      // Si se está jalando, la escena se rehízo: la vista previa va en la malla nueva.
+      this.previaSucia = this.gesto?.tipo === 'asa' && !igual(this.gesto.ahora, this.gesto.antes);
+      return true;
+    }
+    const { error, trazoMalo, lugarMalo, nota, avisoMalla, elegidoId, cara, gesto, referencia } = this;
+    this.guardado = { clave: clave(antes), dejar: () => Object.assign(this, { error, trazoMalo, lugarMalo, nota, avisoMalla, elegidoId, cara, gesto, referencia }) };
+    queueMicrotask(() => (this.guardado = null));
+    return false;
   }
 
   /** Tras un cambio de la pieza, la misma cara con su borde nuevo (o la de frente, si ya no está). */
@@ -646,6 +706,11 @@ export class Dibujar {
       pxPorMm: this.pxPorMm(e.p, e.d.plano, e.d.centroMm),
       corre,
       pared: null,
+      sin,
+      // Un dibujo que ya tiene hondo trae su molde: la malla de la pieza.
+      molde: sin && e.p.malla && e.d.hondoMm !== 0 ? moldeDeHondo(e.p.malla, sin, dibujosDe(e.p), e.d.id) : null,
+      otroMolde: sin !== null,
+      porRepasar: false,
     };
     this.avisar();
     return true;
@@ -716,8 +781,9 @@ export class Dibujar {
     this.cancelarGesto();
     if (e && !igual(g.ahora, g.antes)) {
       this.cambiar(e.p, g.antes, g.ahora, g.asa === 'hondo' ? 'hondo' : g.asa === 'mover' ? 'mover' : g.asa === 'giro' ? 'giro' : 'tamano');
-      if (g.pared && !this.error) this.nota = { motivo: 'pared', texto: g.pared };
     }
+    // También si ya estaba en el tope y se jaló otra vez.
+    if (e && g.pared && !this.error) this.nota = { motivo: 'pared', texto: g.pared };
     this.h.sincronizarPanel();
   }
 
@@ -728,22 +794,47 @@ export class Dibujar {
     this.avisar();
   }
 
-  /** Una vez por cuadro del taller: la malla de lo que se jala, si cabe en el cuadro; si no, cuando el dedo se queda quieto. true si hay malla nueva. */
+  /**
+   * Una vez por cuadro del taller: la malla de lo que se jala. Al cambiar el hondo sale del molde (solo se corre el piso, H4); lo demás la rehace entera si cabe en
+   * el cuadro y, si no, cuando el dedo se queda quieto. true si hay malla nueva.
+   */
   cuadro(): boolean {
     const g = this.gesto;
-    if (!this.previaSucia || g?.tipo !== 'asa') return false;
-    if (this.costoMs > PREVIA_MS && ahoraMs() - this.ultimoMovMs < PARADO_MS) return false;
-    this.previaSucia = false;
+    if (g?.tipo !== 'asa') return false;
+    const quietoMs = ahoraMs() - this.ultimoMovMs;
+    if (!this.previaSucia && !(g.porRepasar && quietoMs >= REPASO_MS)) return false;
     const e = this.elegido();
-    this.previa = null;
-    if (!e || g.ahora.hondoMm === 0 || this.dest === 'nueva') return true;
+    const hondo = g.ahora.hondoMm;
     const t0 = ahoraMs();
-    const r = piezaConDibujos(e.p, this.defDe(e.p), this.listaCon(e.p, g.ahora));
-    if (r.ok) this.previa = { pieza: r.pieza, volumenMm3: r.volumenMm3, triangulos: r.triangulos };
-    this.ultimaPreviaMs = ahoraMs() - t0;
-    this.costoMs = this.ultimaPreviaMs;
+    const jalada = this.previaSucia && g.molde && e && this.dest !== 'nueva' ? mallaDelMolde(g.molde, hondo) : null;
+    if (!jalada && !g.otroMolde && this.costoMs > PREVIA_MS && quietoMs < PARADO_MS) return false;
+    this.previaSucia = false;
+    g.porRepasar = false;
+    this.previa = null;
+    if (!e || hondo === 0 || this.dest === 'nueva') return true;
+    if (jalada && g.molde) {
+      const { rasgos: _r, ...resto } = e.p;
+      this.previa = { pieza: { ...resto, malla: jalada }, volumenMm3: volumenMallaMm3(jalada), triangulos: g.molde.triangulos, molde: g.molde, hondoMm: hondo };
+      g.otroMolde = true;
+      g.porRepasar = this.tallaConCsg;
+    } else {
+      const lista = this.listaCon(e.p, g.ahora);
+      const r = piezaConDibujos(e.p, this.defDe(e.p), lista);
+      g.otroMolde = false;
+      if (r.ok) {
+        this.tallaConCsg = r.seSalen.includes(e.d.id);
+        g.molde = g.sin && r.pieza.malla ? moldeDeHondo(r.pieza.malla, g.sin, lista, e.d.id) : null;
+        this.previa = { pieza: r.pieza, volumenMm3: r.volumenMm3, triangulos: r.triangulos, molde: g.molde, hondoMm: hondo };
+      }
+    }
+    this.costoMs = ahoraMs() - t0;
+    this.ultimaPreviaMs = this.costoMs;
     this.avisar();
     return true;
+  }
+  /** Lo que se ve al jalar, o null. Barato: se pregunta en cada cuadro. */
+  get previaAhora(): PreviaDibujo | null {
+    return this.previa;
   }
   /** La pantalla dice cuánto tardó en poner la malla: cuenta en el mismo presupuesto. */
   sumarCosto(ms: number): void {
@@ -775,7 +866,7 @@ export class Dibujar {
     const lista = this.listaCon(p, despues);
     const g = this.h.modelo.grafo;
     const r = grafoConDibujos(g, this.h.def, p.uid, lista);
-    if (!r.ok) return this.rechazar(r, p);
+    if (!r.ok) return this.rechazar(r, p, despues.id);
     const hecho = lista.find((x) => x.id === despues.id)!;
     const nombres = listaParaNombrar(lista, this.pend.de(p).filter((c) => c.id !== despues.id));
     this.referencia = this.cifrasDe(p);
@@ -803,8 +894,10 @@ export class Dibujar {
     return ok;
   }
 
-  private rechazar(f: FallaRasgos, p: PiezaColocada): false {
-    this.error = errorDe(f, p.nombre ?? this.defDe(p)?.nombre);
+  /** `cambiado`: el dibujo que se tocó. Si el que no cabe es otro, el motivo lo nombra (H8). */
+  private rechazar(f: FallaRasgos, p: PiezaColocada, cambiado: string): false {
+    const otro = f.rasgo && f.rasgo !== cambiado ? this.nombreDe(p, f.rasgo) : undefined;
+    this.error = errorDe(f, p.nombre ?? this.defDe(p)?.nombre, otro);
     return false;
   }
 
@@ -852,7 +945,10 @@ export class Dibujar {
   ponerHondo(mm: number): boolean {
     const n = Math.round(mm);
     if (!Number.isFinite(n) || n === 0) return ((this.error = { motivo: 'otro', texto: 'El hondo es de 1 mm o más. Para quitar el dibujo, usa Borrar dibujo.' }), this.avisar(), false);
-    return this.conElegido('hondo', ({ atravesar: _a, ...d }) => ({ ...d, hondoMm: (d.hondoMm < 0 || (d.hondoMm === 0 && this.dest === 'nueva') ? -1 : 1) * n }));
+    let lado = 1;
+    const ok = this.conElegido('hondo', ({ atravesar: _a, ...d }) => ({ ...d, hondoMm: (lado = d.hondoMm < 0 || (d.hondoMm === 0 && this.dest === 'nueva') ? -1 : 1) * n }));
+    if (ok && n < 0 && !this.nota) (this.nota = { motivo: 'signo', texto: avisoSigno(lado * n) }), this.avisar();
+    return ok;
   }
   atravesar(si: boolean): void {
     this.conElegido('atravesar', ({ atravesar: _a, ...d }) => ({ ...d, hondoMm: Math.abs(d.hondoMm) || HONDO_INICIAL_MM, ...(si ? { atravesar: true as const } : {}) }));
@@ -882,15 +978,32 @@ export class Dibujar {
     if (id === 'giro') return this.conElegido('giro', (d) => ({ ...d, giroGrados: giroNormal(n) }));
     if (id === 'alisado') return this.alisar(Math.min(1, Math.max(0, n / 100)));
     if (id === 'grueso') {
+      if (n < MEDIDA_MIN_RASGO_MM) return this.imposible(textoMedidaImposible(n, MEDIDA_MIN_RASGO_MM));
       this.ajustes.anchoLineaMm = Math.max(1, Math.round(n));
       return this.conElegido('tamano', (d) => (d.forma.tipo === 'trazo' ? { ...d, forma: { ...d.forma, anchoMm: this.ajustes.anchoLineaMm } } : null));
     }
     if (id === 'barras') {
+      if (n < 1 || n > MAX_BARRAS_REJILLA) return this.imposible(`La rejilla lleva de 1 a ${MAX_BARRAS_REJILLA} barras. El dibujo quedó como estaba.`);
       this.ajustes.barras = Math.max(1, Math.round(n));
       return this.conElegido('forma', (d) => (d.forma.tipo === 'sello' && d.forma.sello === 'rejilla' ? { ...d, forma: { ...d.forma, barras: this.ajustes.barras } } : null));
     }
+    if (id === 'esquina' && n < 1) return this.imposible(textoMedidaImposible(n, 1));
     if (id === 'esquina') return this.conElegido('tamano', (d) => (d.forma.tipo === 'esquinaRedonda' ? { ...d, forma: { ...d.forma, radioMm: Math.min(Math.max(1, n), Math.min(d.forma.anchoMm, d.forma.altoMm) / 2) } } : null));
-    return this.conElegido('tamano', (d) => ({ ...d, forma: conTamano(d.forma, id, n) }));
+    const d = this.elegido()?.d;
+    if (!d) return false;
+    // `conTamano` acerca lo que no se puede (un diámetro de 0 a 2 mm): al jalar está bien; lo escrito se rechaza y se dice.
+    const forma = conTamano(d.forma, id, n);
+    const queda = d.forma.tipo === 'sello' && 'altoMm' in forma && id === 'alto' ? forma.altoMm : medidasDeForma(forma)[id === 'ancho' ? 'anchoMm' : 'altoMm'];
+    if (Math.abs(queda - n) > 0.6) return this.imposible(textoMedidaImposible(n, queda));
+    return this.conElegido('tamano', (x) => ({ ...x, forma }));
+  }
+
+  /** Una medida que no se puede: el motivo, y todo queda como estaba. */
+  private imposible(texto: string): false {
+    this.limpiarMensajes();
+    this.error = { motivo: 'otro', texto };
+    this.avisar();
+    return false;
   }
 
   private alisar(a: number): boolean {
@@ -912,7 +1025,7 @@ export class Dibujar {
     else {
       const lista = dibujosDe(e.p);
       const r = grafoConDibujos(this.h.modelo.grafo, this.h.def, e.p.uid, borrarRasgo(lista, e.d.id));
-      if (!r.ok) return void (this.rechazar(r, e.p), this.avisar());
+      if (!r.ok) return void (this.rechazar(r, e.p, e.d.id), this.avisar());
       this.referencia = this.cifrasDe(e.p);
       if (!this.aplicarGrafo(r.grafo, [e.p.uid, ...(e.p.gemela ? [e.p.gemela] : [])], `Borrar ${nombre}`)) return void this.avisar();
       this.pend.quitar(e.p.uid, e.d.id);
@@ -1186,7 +1299,6 @@ export class Dibujar {
       trazoMalo: this.trazoMalo !== null,
       marca: this.trazoMalo?.cruce ? puntoDeCara(this.trazoMalo.cara.plano, this.trazoMalo.cruce, 0) : this.lugarMalo,
       fondoMm: p && st?.vivo?.atravesar && st.dibujo ? this.fondoDe(p, st.vivo) : null,
-      previa: this.previa?.pieza ?? null,
       contornos: this.pend.piezas(g).map((x) => ({ pieza: x.pieza, contornos: x.contornos.filter((c) => x.pieza.uid !== p?.uid || c.id !== this.elegidoId) })),
     };
   }
@@ -1218,7 +1330,6 @@ export interface EscenaDibujar {
   marca: Vec3 | null;
   /** Hasta dónde llega el dibujo si atraviesa (mm). */
   fondoMm: number | null;
-  previa: PiezaColocada | null;
   contornos: { pieza: PiezaColocada; contornos: ContornoPendiente[] }[];
 }
 
@@ -1246,7 +1357,7 @@ export interface EstadoDibujar {
   cifras: { masaKg: number; volumenM3: number; antes: { masaKg: number; volumenM3: number } | null } | null;
   triangulos: number | null;
   error: ErrorDibujo | null;
-  nota: { motivo: 'pared' | 'borde'; texto: string } | null;
+  nota: NotaDibujo | null;
   avisoMalla: string | null;
   choque: 'calculando' | 'listo';
   conGemela: boolean;

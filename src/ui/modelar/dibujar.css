@@ -61,6 +61,15 @@
 .bl-dibujar-placa small, .bl-dibujar-aviso span { font-size: 12px; line-height: 16px; }
 .bl-dibujar-placa__cerrar { font: inherit; width: var(--touch-min); height: var(--touch-min); flex: none; border: 0; border-radius: var(--radius-m); background: transparent; color: inherit; cursor: pointer; }
 .bl-dibujar-placa__cerrar:focus-visible { outline: 3px solid var(--accent); }
+/* H5: el texto cede y pasa de renglón; el botón se lee entero. */
+.bl-dibujar-aviso .bl-boton { flex: none; white-space: nowrap; }
+.bl-dibujar-teclas { margin: 0; max-width: 92%; padding: var(--space-1) var(--space-3); box-sizing: border-box; border-radius: var(--radius-m); background: var(--hud-bg); color: var(--hud-ink); font-size: 12px; line-height: 18px; text-align: center; }
+.bl-dibujar-teclas kbd { font: inherit; font-weight: 700; margin-left: var(--space-1); }
+body[data-tactil="si"] .bl-dibujar-teclas, body[data-compacto] .bl-dibujar-teclas { display: none; }
+.bl-dib__nota { display: flex; align-items: center; gap: var(--space-1); }
+.bl-dib__nota span { flex: 1; }
+.bl-dib__nota button { flex: none; width: var(--touch-min); height: var(--touch-min); border: 0; border-radius: var(--radius-m); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.bl-dib__nota button:focus-visible { outline: 3px solid var(--accent-edge); }
 /* Con «Dibujar» abierto, la barra de lo elegido se esconde: queda la placa. */
 [data-dibujando] .bl-ctx-caja { display: none !important; }
 .bl-dibujar .bl-hoja__mas { width: auto; flex: 0 0 auto; margin: 0; }

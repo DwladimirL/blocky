@@ -135,6 +135,8 @@ async function correr(browser, s, t) {
     await registrar(page, t, 'ES', 'Modelar · Puntos de un bloque (puntos, sumar punto, vecinas quietas)', { elegido: okE, panel: await visible(page, '.bl-esculpir') });
     await cerrarHoja(page, t.tactil);
     await abrirHoja(page, t.tactil, 'boceto');
+    // F16 (DC20): Boceto abre «Dibujar»; el plano de siempre está en «En una vista exacta».
+    await k.tocar('[data-prueba="dib-vista-exacta"]').catch(() => {});
     await k.tocar('[data-prueba="boceto-vista-arriba"]').catch(() => {});
     await registrar(page, t, 'BO', 'Boceto en la vista de arriba', { vista: await page.evaluate(() => window.__blocky.escena.vistaActual) });
     await cerrarHoja(page, t.tactil);

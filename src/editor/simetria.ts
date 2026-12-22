@@ -22,7 +22,10 @@ import { espejarVec3, nombrePieza, poseEspejada, problemasGemelas, PUNTO_LIBRE }
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaOrientada, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
+import { idDeBoton } from '../catalogo/conectores';
+import type { ExtremoConector } from '../contratos/conectores';
 import { conQueChoca, tipoUnionPara } from './candidata';
+import { botonPuesto, conectoresPuestos } from './conectores/puestos';
 import { esculpidoActual } from './esculpir';
 import { grupoDe } from './grupo';
 
@@ -108,6 +111,23 @@ function puntoReflejado(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: Bu
   return mejor;
 }
 
+/** El conector de `destino` que está donde el reflejo del conector `c` de `origen` (F16, D-138), de su misma clase; null si no hay uno ahí. */
+function conectorReflejado(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: BuscarDef, origen: Uid, c: ExtremoConector, destino: Uid): ExtremoConector | null {
+  const lugares = (g: GrafoVehiculo, uid: Uid): { id: string; en: Vec3 }[] => {
+    const p = g.piezas.find((x) => x.uid === uid);
+    const d = p && def(p.tipo);
+    if (!p || !d) return [];
+    const { pasantes, caras } = conectoresPuestos(d, p);
+    if (c.clase !== 'boton') return pasantes.filter((x) => x.clase === c.clase).map((x) => ({ id: x.id, en: v3(x.posicion) }));
+    return caras.flatMap((x) => x.cara.lugares.map((i) => ({ id: idDeBoton(x.cara, i), en: v3(botonPuesto(x, i)) })));
+  };
+  const suyo = lugares(gOrigen, origen).find((x) => x.id === c.id);
+  if (!suyo) return null;
+  const buscado = espejarVec3(suyo.en);
+  const otro = lugares(gDestino, destino).find((x) => Math.hypot(x.en[0] - buscado[0], x.en[1] - buscado[1], x.en[2] - buscado[2]) <= TOLERANCIA_PUNTO_M);
+  return otro ? { id: otro.id, clase: c.clase } : null;
+}
+
 /** El eje de una unión reflejado: dirección (corredera) o eje de giro (el resto, pseudovector). */
 export function ejeReflejado(tipo: Union['tipo'], e: Vec3): Vec3 {
   const m = espejarVec3(e);
@@ -169,6 +189,14 @@ function reflejarUniones(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: B
     const nu: Union = { ...structuredClone(u), uid: nuevoUid(gDestino, 'u'), a, b };
     if (u.ancla) nu.ancla = redondearVec(espejarVec3(u.ancla));
     if (u.eje) nu.eje = ejeReflejado(u.tipo, u.eje);
+    if (u.conector) {
+      // En la copia es el mismo conector; en una pieza que cruza el plano o en una pareja puesta a mano, el que queda del otro lado. Sin uno ahí, la unión se
+      // refleja igual y solo olvida cómo se armó.
+      const ca = conectorReflejado(gOrigen, gDestino, def, u.a.pieza, u.conector.a, a.pieza);
+      const cb = conectorReflejado(gOrigen, gDestino, def, u.b.pieza, u.conector.b, b.pieza);
+      if (ca && cb) nu.conector = { a: ca, b: cb };
+      else delete nu.conector;
+    }
     const k = claveUnion(nu);
     if (yaHay.has(k)) continue;
     yaHay.add(k);

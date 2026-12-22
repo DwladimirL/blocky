@@ -20,7 +20,7 @@ export function registrarDibujo(ctx: Contexto): void {
   const { raiz, taller, escena, modelo, entrada } = ctx;
   const dibujar = taller.dibujar;
   ctx.dibujo = { dibujar };
-  entrada.fijarConsultaDibujar(() => dibujar.puedeAbrir);
+  entrada.fijarConsultaDibujar(() => dibujar.hayPieza);
   entrada.fijarConsultaDibujoAbierto(() => dibujar.abierta);
   mostrarEnAyuda('dibujar');
 
@@ -37,6 +37,7 @@ export function registrarDibujo(ctx: Contexto): void {
     campo: (id, v) => dibujar.campo(id, v),
     borrar: () => dibujar.borrar(),
     terminar: () => dibujar.terminar(),
+    quitarNota: () => dibujar.descartar(),
     flecha: (dx, dy, largo) => dibujar.flecha(dx, dy, largo),
     bocetoEnVista: () => taller.bocetoEnVista(),
     enfocarAsa: () => (ponerAlDia(), capa.enfocarAsa()),
@@ -66,6 +67,7 @@ export function registrarDibujo(ctx: Contexto): void {
     const pestanas: PestanaModelarF16[] = p ? pestanasModelarF16(p, ctx.def(p.tipo)) : [];
     hoja.actualizar(e, pestanas);
     raiz.toggleAttribute('data-dibujando', e !== null);
+    escena.ocultarBotonesDe(p ? [p.uid, ...(p.gemela ? [p.gemela] : [])] : []);
     enEscena.mostrar(visible ? dibujar.escenaDibujo() : null);
     if (dibujar.hayContornoParaDeshacer) ctx.ui.habilitarDeshacer(true, modelo.puedeRehacer());
     else ctx.ui.habilitarDeshacer(modelo.puedeDeshacer(), modelo.puedeRehacer());
@@ -82,7 +84,7 @@ export function registrarDibujo(ctx: Contexto): void {
     if (taller.esperandoConvexos !== choque) ((choque = !choque), (sucia = true));
     if (visible && dibujar.cuadro()) {
       const t0 = performance.now();
-      enEscena.ponerPrevia(dibujar.escenaDibujo().previa);
+      enEscena.ponerPrevia(dibujar.previaAhora);
       dibujar.sumarCosto(performance.now() - t0);
       sucia = true;
     } else if (!dibujar.enGesto) enEscena.ponerPrevia(null);
@@ -94,18 +96,27 @@ export function registrarDibujo(ctx: Contexto): void {
       else hoja.enfocarHondo();
     }
     pedido = null;
-    if (e) ponerPie();
+    if (e || capa.conAviso) ponerPie();
   };
 
-  /** La placa va al centro de lo que dejan libre la paleta y las hojas. */
+  /** La placa y los avisos van al centro de lo que dejan libre la paleta y las hojas, y encima de la barra de lo elegido si queda debajo (H5). */
   function ponerPie(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const paleta = raiz.querySelector<HTMLElement>('.bl-paleta')?.getBoundingClientRect();
-    const r = hoja.caja.getBoundingClientRect();
-    const abajo = [paleta, r].filter((c): c is DOMRect => !!c && c.width > w * 0.7 && c.height > 0).map((c) => h - c.top);
-    const izq = paleta && paleta.width > 0 && paleta.width < w * 0.5 ? paleta.right : 0;
-    const der = r.width > 0 && r.width < w * 0.7 ? w - r.left : 0;
+    const cajas = (s: string) => [...raiz.querySelectorAll<HTMLElement>(s)].map((x) => x.getBoundingClientRect()).filter((c) => c.width > 0 && c.height > 0);
+    const [paleta] = cajas('.bl-paleta');
+    const hojas = cajas('.bl-hojas > :not([hidden])');
+    const abajo = [...(paleta ? [paleta] : []), ...hojas].filter((c) => c.width > w * 0.7).map((c) => h - c.top);
+    const izq = paleta && paleta.width < w * 0.5 ? paleta.right : 0;
+    const der = Math.max(0, ...hojas.filter((c) => c.width < w * 0.7).map((c) => w - c.left));
+    if (capa.conAviso) {
+      const alto = capa.altoPie + 24;
+      // De abajo hacia arriba: cada barra que caiga donde va el aviso lo sube.
+      for (const c of cajas('.bl-ctx-caja, .bl-mano').sort((a, b) => b.bottom - a.bottom)) {
+        const suelo = Math.max(0, ...abajo);
+        if (c.bottom > h - suelo - alto && c.top < h - suelo && c.left < w - der && c.right > izq && c.top > alto) abajo.push(h - c.top);
+      }
+    }
     const e = raiz.style;
     e.setProperty('--dib-izq', `${Math.round(izq)}px`);
     e.setProperty('--dib-der', `${Math.round(der)}px`);

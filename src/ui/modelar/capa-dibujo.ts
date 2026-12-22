@@ -37,6 +37,13 @@ export function textosPlaca(e: EstadoDibujar): { nombre: string; detalle: string
   return e.etapa === 'dibujando' ? { nombre: `${forma}${e.medida ? ` · ${e.medida}` : ''}`, detalle: `suelta y queda el contorno${gemelo}` } : { nombre: `${forma} en ${e.nombrePieza}`, detalle: `arrastra en una cara; fuera de la pieza se mueve la vista${gemelo}` };
 }
 
+/** La línea de teclas (DC7), como la de la mano: solo donde no hay dedo. Pura. */
+export function htmlTeclas(e: Pick<EstadoDibujar, 'dibujo' | 'error'>): string {
+  if (e.error?.motivo === 'funciona') return '';
+  const t = (tecla: string, que: string) => `<kbd>${tecla}</kbd> ${que}`;
+  return (e.dibujo ? [t('[ ]', 'hondo'), t('I', 'hunde o levanta'), t('flechas', 'mueven'), t('Alt + flechas', 'tamaño'), t('R', 'gira'), t('Supr', 'borra'), t('Esc', 'termina')] : [t('← →', 'forma'), t('C', 'otra cara'), t('Intro', 'la pone al centro'), t('Esc', 'cierra')]).join(' ');
+}
+
 export class CapaDibujo {
   private readonly caja: HTMLElement;
   private readonly asas = new Map<IdAsaRasgo, HTMLButtonElement>();
@@ -46,6 +53,7 @@ export class CapaDibujo {
   private readonly placa: HTMLElement;
   private readonly actos: HTMLElement;
   private readonly aviso: HTMLElement;
+  private readonly teclas: HTMLElement;
   private arrastre: { id: number; asa: IdAsaRasgo; x: number; y: number; en: { x: number; y: number }; movida: boolean } | null = null;
   private dedo: { x: number; y: number; tactil: boolean } | null = null;
   private relojAviso = 0;
@@ -64,6 +72,7 @@ export class CapaDibujo {
       <div class="bl-dibujar-pie">
         <div class="bl-dibujar-aviso" role="status" hidden></div>
         <div class="bl-dibujar-actos"></div>
+        <p class="bl-dibujar-teclas" data-prueba="dib-teclas" hidden></p>
         <div class="bl-dibujar-placa" data-prueba="dib-placa" hidden></div>
       </div>`;
     raiz.appendChild(this.caja);
@@ -74,6 +83,7 @@ export class CapaDibujo {
     this.placa = el('.bl-dibujar-placa');
     this.actos = el('.bl-dibujar-actos');
     this.aviso = el('.bl-dibujar-aviso');
+    this.teclas = el('.bl-dibujar-teclas');
     for (const [id] of ASAS) this.conectarAsa(id, el(`[data-asa="${id}"]`) as HTMLButtonElement);
     el('.bl-dibujar-pie').addEventListener('click', (ev) => this.alClic(ev));
     window.addEventListener('pointermove', (ev) => ev.isPrimary && (this.dedo = { x: ev.clientX, y: ev.clientY, tactil: ev.pointerType !== 'mouse' }), true);
@@ -145,6 +155,14 @@ export class CapaDibujo {
     this.aviso.hidden = false;
     clearTimeout(this.relojAviso);
     this.relojAviso = window.setTimeout(() => (this.aviso.hidden = true), PLACA_AVISO_MS);
+  }
+  /** ¿Hay un aviso con Deshacer a la vista? Sigue unos segundos aunque «Dibujar» esté cerrado. */
+  get conAviso(): boolean {
+    return !this.aviso.hidden;
+  }
+  /** Lo que ocupan la placa, sus botones y el aviso, en px. */
+  get altoPie(): number {
+    return this.aviso.parentElement!.offsetHeight;
   }
   quitarAviso(): void {
     this.aviso.hidden = true;
@@ -231,6 +249,7 @@ export class CapaDibujo {
       if (!this.firma) return;
       this.firma = '';
       this.placa.hidden = true;
+      this.teclas.hidden = true;
       this.actos.innerHTML = '';
       return;
     }
@@ -248,11 +267,14 @@ export class CapaDibujo {
               ? boton('data-accion="de-frente" data-prueba="dib-de-frente"', 'Mirarla de frente')
               : '';
     const html = `<div><strong>${escapar(t.nombre)}</strong><small>${escapar(t.detalle)}</small></div><button type="button" class="bl-dibujar-placa__cerrar" data-acto="cerrar" data-prueba="dib-cerrar" aria-label="Cerrar Dibujar" title="Cerrar (Esc)">✕</button>`;
-    if (html + actos === this.firma) return;
-    this.firma = html + actos;
+    const firma = `${html}${actos}${e.dibujo !== null}`;
+    if (firma === this.firma) return;
+    this.firma = firma;
     this.placa.hidden = false;
     this.placa.innerHTML = html;
     this.placa.dataset.espejo = String(e.conGemela);
     this.actos.innerHTML = actos;
+    this.teclas.innerHTML = htmlTeclas(e);
+    this.teclas.hidden = this.teclas.innerHTML === '';
   }
 }
