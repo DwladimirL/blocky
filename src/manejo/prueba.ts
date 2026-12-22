@@ -39,6 +39,7 @@ import { cifrasEnElAgua, masaVehiculoKg, rpmQueLaMueve } from '../stats/agua';
 import { sentidoDeHelice, signoGiroHelice } from '../catalogo/helice';
 // D-125 (BL-T14-CARGA): los textos que el arranque lee viven en `textos-prueba.ts` (sin la física); se vuelven a exportar aquí.
 import { enteroN, type LecturaAgua } from './textos-prueba';
+import { GrabadoraPrueba, type Grabacion } from './repeticion/grabadora';
 export { enteroN, QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE, textoPlacaAgua, textoPlacaHelicePrueba, type LecturaAgua } from './textos-prueba';
 
 const cifraM = (x: number) => x.toFixed(2).replace('.', ',');
@@ -273,6 +274,8 @@ export class SesionPrueba {
   readonly banco: MandoBanco | null = null;
   /** F6: los motores de cilindros del banco que se dibujan en corte, con su configuración. */
   private readonly cortes: { uid: Uid; config: ConfiguracionMotorCilindros; detonacion: 'ninguna' | 'leve' | 'fuerte' }[] = [];
+  /** F15 (D-129): graba los últimos 10 s de la prueba para la repetición. */
+  readonly grabadora: GrabadoraPrueba;
   /** Punto más alto del centro de masa en esta prueba, en m (medido, no estimado). */
   altitudMaxM = 0;
   /** F8 (BL-T8-ENGANCHE): el convoy armado de esta prueba (null sin convoy o si tenía errores). */
@@ -360,6 +363,15 @@ export class SesionPrueba {
     }
     escena.entrarManejo(this.grafo, def, (uid) => this.sim.cuerpoDe(uid));
     this.armarCortes();
+    this.grabadora = new GrabadoraPrueba(this.sim, {
+      grafo: this.grafo,
+      def,
+      escenario,
+      motores: this.cortes.map((c) => ({ ...c, seccion: 'todo' as const, cilindro: 0 })),
+      ...(opciones.clima ? { clima: opciones.clima } : {}),
+    });
+    // F15: para medir lo que cuesta grabar (`tests/unit/repeticion/medir-fps.cjs`) y las e2e de la repetición.
+    if (typeof window !== 'undefined') (window as unknown as { __blockyRepeticion?: object }).__blockyRepeticion = { grabadora: this.grabadora };
     // F13: para las e2e del daño (`tests/e2e/f13-dano.cjs`), leer el daño y poner un muro delante sin depender del dibujo. Solo con `?f13`.
     if (opciones.f13 && typeof window !== 'undefined') {
       (window as unknown as { __blockyDano?: object }).__blockyDano = {
@@ -411,6 +423,7 @@ export class SesionPrueba {
       this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
       this.armarCortes();
       this.primerCuadro = true;
+      this.grabadora.paso(this.telemetria, { reaparecio: true });
     }
   }
 
@@ -497,11 +510,22 @@ export class SesionPrueba {
         this.primerCuadro = true;
       }
     }
+    this.grabadora.paso(res.telemetria, {
+      reaparecio: res.avisos.includes('reaparicion-explosion') || res.avisos.includes('reaparicion-borde'),
+      cortes: this.sim.cortesDelPaso,
+      golpes: this.sim.golpesDelPaso,
+    });
+  }
+
+  /** F15: lo grabado de esta prueba, para la repetición (`ReproductorRepeticion`). Sigue valiendo después de `salir()`. */
+  get grabacion(): Grabacion {
+    return this.grabadora.grabacion;
   }
 
   /** F13 (D-120): cambia el clima o el oleaje con la prueba en marcha (la física; la escena la pone `arranque/clima.ts`). No toca el grafo (D-11). */
   fijarClima(s: SesionClima): void {
     this.sim.fijarSesionClima(s);
+    this.grabadora.clima(s);
   }
 
   dibujar(alfa: number, dt: number): void {
@@ -530,6 +554,7 @@ export class SesionPrueba {
         if (!m) continue;
         const v = this.banco && this.banco.uid === c.uid ? this.banco.vista : null;
         const angulo = v ? this.banco!.dibujar(m.anguloGrados, m.rpm, dt) : m.anguloGrados;
+        if (v) this.grabadora.vistaMotor(c.uid, v.seccion, v.cilindro);
         this.escena.moverMotorCorte?.(c.uid, { anguloGrados: angulo, seccion: v?.seccion ?? 'todo', cilindro: v?.cilindro ?? 0, detonacion: c.detonacion });
       }
     }

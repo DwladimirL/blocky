@@ -181,6 +181,34 @@ function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo
   return geometriaDe(def ? colliderEscalado(def, p) : { tipo: 'caja', medidas: [0.5, 0.5, 0.5] });
 }
 
+/** F15: al pasar a la cámara libre de la repetición, lo más cerca que queda el punto alrededor del que gira, en m. */
+const LIBRE_MINIMO_M = 3;
+
+/** F15: lo que guarda la escena mientras hay una repetición abierta. */
+interface RepeticionAbierta {
+  abriendo: boolean;
+  /** Abierta desde el taller: cómo devolver su vista. null desde la prueba. */
+  vistaTaller: (() => void) | null;
+  orbitaActiva: boolean;
+  seguimiento: CamaraSeguimiento;
+  camaraActiva: number;
+  posicion: Vector3;
+  giro: Quaternion;
+  bancoListo: boolean;
+  miraBanco: Vector3;
+  tiempoPrueba: number;
+  clima: SesionClima;
+  cielo: string;
+  /** El tiempo de la prueba al abrir y el que se dibuja ahora, en s, y el de las partículas al abrir. */
+  relojInicialS: number;
+  relojS: number;
+  relojClimaS: number;
+  libre: OrbitControls;
+  camara: 'libre' | number;
+  /** Dónde está el vehículo ahora: la cámara libre se mueve con él. */
+  ancla: Vector3;
+}
+
 export class Escena {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
@@ -228,6 +256,8 @@ export class Escena {
   private particulas: ParticulasClima | null = null;
   /** BL-T13-ARREGLOS (BL-F13-VIVO 7): estela de la hélice y burbujas al hundirse (`render/estela.ts`); se crean la primera vez que hacen falta. */
   private efectosAgua: EfectosAgua | null = null;
+  /** F15: la repetición abierta, con lo que hay que devolver al cerrarla; null si no hay. */
+  private repeticion: RepeticionAbierta | null = null;
   private quitarEscuchaParticulas: (() => void) | null = null;
   private sesionClima: SesionClima = SESION_CLIMA_INICIAL;
   /** F13: s de la prueba, el mismo que la física pasa a `alturaOla` (`SesionPrueba.dibujar`). */
@@ -242,7 +272,7 @@ export class Escena {
   private planoSuelo = new Plane(new Vector3(0, 1, 0), 0);
   private colores: Record<string, Color>;
   private ultimoGrafo: { grafo: GrafoVehiculo; def: BuscarDef; marcas: Marcas } | null = null;
-  private readonly seguimiento = new CamaraSeguimiento();
+  private seguimiento = new CamaraSeguimiento();
   // — manejo: cámaras (D-42), piezas y resaltado (D-35) —
   private camaras: CamaraVehiculo[] = [];
   private camaraActiva = 0;
@@ -1311,14 +1341,18 @@ export class Escena {
     // En una vista exacta no se gira: girar con el teclado vuelve a la vista libre desde ahí.
     if (this.vista) this.verVistaLibre();
     this.viaje = null;
-    const off = this.camaraTaller.position.clone().sub(this.orbita.target);
+    this.girarAlrededor(this.camaraTaller, this.orbita, dx, dy, dt);
+  }
+
+  private girarAlrededor(camara: PerspectiveCamera | OrthographicCamera, orbita: OrbitControls, dx: number, dy: number, dt: number): void {
+    const off = camara.position.clone().sub(orbita.target);
     off.applyAxisAngle(new Vector3(0, 1, 0), -dx * dt * 1.8);
     const lado = new Vector3().crossVectors(off, new Vector3(0, 1, 0)).normalize();
     const nuevo = off.clone().applyAxisAngle(lado, dy * dt * 1.2);
     const polar = nuevo.angleTo(new Vector3(0, 1, 0));
     if (polar > 0.15 && polar < Math.PI * 0.49) off.copy(nuevo);
-    this.camaraTaller.position.copy(this.orbita.target).add(off);
-    this.orbita.update();
+    camara.position.copy(orbita.target).add(off);
+    orbita.update();
   }
 
   private ndc(x: number, y: number): Vector2 {
@@ -1431,6 +1465,8 @@ export class Escena {
 
   /** Pasa al modo manejo: una malla por pieza, colgada del grupo de su cuerpo físico. */
   entrarManejo(grafo: GrafoVehiculo, def: BuscarDef, cuerpoDe: (uid: Uid) => number | undefined): void {
+    // F15: una prueba nueva cierra la repetición que hubiera.
+    if (this.repeticion && !this.repeticion.abriendo) this.cerrarRepeticion();
     const yaEnManejo = this.modo === 'manejo';
     // Al probar se maneja en el mundo: se sale de la vista exacta (que esconde el terreno) y se apaga lo que es solo del taller.
     this.verVistaLibre();
@@ -1487,7 +1523,7 @@ export class Escena {
     if (!yaEnManejo || this.camaraActiva >= this.camaras.length) this.camaraActiva = 0;
     this.aplicarCamara();
     const detalle: DetalleVehiculoEnManejo = { grupos: gruposUsados(grafo, def), camaras: this.camaras.length - 1, modos: [...(grafo.logica?.modos ?? [])] };
-    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_VEHICULO_EN_MANEJO, { detail: detalle }));
+    if (typeof document !== 'undefined' && !this.repeticion) document.dispatchEvent(new CustomEvent(EVENTO_VEHICULO_EN_MANEJO, { detail: detalle }));
   }
 
   /** La cámara que se está usando en la prueba (0 = persecución). */
@@ -1501,7 +1537,8 @@ export class Escena {
 
   /** «Cámara siguiente» (tecla C o botón): pasa a la próxima cámara de la lista y da la vuelta. */
   siguienteCamara(): void {
-    if (this.modo !== 'manejo' || this.camaras.length <= 1) return;
+    // F15: en la repetición la cámara la eligen sus mandos.
+    if (this.modo !== 'manejo' || this.repeticion || this.camaras.length <= 1) return;
     this.camaraActiva = camaraSiguiente(this.camaraActiva, this.camaras.length);
     this.aplicarCamara();
   }
@@ -1527,7 +1564,7 @@ export class Escena {
       }
     }
     this.fijarCampoVision(c?.campoVisionGrados ?? CAMPO_PERSECUCION_GRADOS);
-    if (typeof document !== 'undefined') {
+    if (typeof document !== 'undefined' && !this.repeticion) {
       const detalle: DetalleCamaraActiva = { texto: textoCamaraActiva(this.camaras, this.camaraActiva), indice: this.camaraActiva, total: this.camaras.length };
       document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_ACTIVA, { detail: detalle }));
     }
@@ -1694,7 +1731,9 @@ export class Escena {
     const base = malla.userData.colorBase as Color | undefined;
     if (!base) return;
     // F7: la capa de esfuerzo manda mientras está encendida; «sin dato» cambia el material por el rayado y lo devuelve al apagarla.
-    const capa = this.pinturaCapa.get(uid);
+    // F15 (D-131): la repetición no muestra capas, marcas del diagnóstico ni avisos: cada pieza va con su color.
+    const limpia = this.repeticion !== null;
+    const capa = limpia ? undefined : this.pinturaCapa.get(uid);
     if (capa?.rayado && !malla.userData.matBase) {
       malla.userData.matBase = malla.material;
       malla.material = materialRayado(malla.material as MeshToonMaterial, this.colores.lente!);
@@ -1705,8 +1744,8 @@ export class Escena {
     }
     const mat = malla.material as MeshToonMaterial;
     const det = this.detonan.get(uid);
-    const marca = this.marcasDiag.get(uid) ?? (det ? { uid, nivel: det === 'fuerte' ? ('rojo' as const) : ('amarillo' as const), uso: null, causante: det === 'fuerte' } : undefined);
-    const aviso = this.modo === 'manejo' ? this.resaltadas.get(uid) : undefined;
+    const marca = (limpia ? undefined : this.marcasDiag.get(uid)) ?? (det ? { uid, nivel: det === 'fuerte' ? ('rojo' as const) : ('amarillo' as const), uso: null, causante: det === 'fuerte' } : undefined);
+    const aviso = this.modo === 'manejo' && !limpia ? this.resaltadas.get(uid) : undefined;
     if (capa) mat.color.copy(capa.color);
     else if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
     else if (aviso) mat.color.copy(base).lerp(aviso === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
@@ -1809,6 +1848,17 @@ export class Escena {
     const local: Vec3 = [punto[0] / (s.x || 1), punto[1] / (s.y || 1), punto[2] / (s.z || 1)];
     m.geometry = mallaAbollada(original, abolladura, local).geometria;
     m.userData.abolladura = abolladura;
+  }
+
+  /** F15 (D-131): devuelve a una pieza abollada de la prueba su forma de siempre. Sin abolladura, nada. */
+  restaurarPieza(uid: Uid): void {
+    const m = this.piezasManejo.get(uid)?.malla;
+    const original = m?.userData.geomOriginal as BufferGeometry | undefined;
+    if (!m || !original) return;
+    m.geometry.dispose();
+    m.geometry = original;
+    delete m.userData.geomOriginal;
+    delete m.userData.abolladura;
   }
 
   /**
@@ -1917,6 +1967,164 @@ export class Escena {
     this.camaraManejo.lookAt(this.seguimiento.mira);
   }
 
+  // ——— Repetición (F15, D-131, D-132): la escena que mueve `ReproductorRepeticion` (`src/manejo/repeticion/reproductor.ts`) ———
+
+  /** ¿Hay una repetición abierta? */
+  get enRepeticion(): boolean {
+    return this.repeticion !== null;
+  }
+
+  /**
+   * Abre la repetición: guarda la cámara, el clima, el cielo y los relojes de ahora, y esconde la estela, las capas y las marcas. Sigue con la cámara que se
+   * usaba en la prueba; desde el taller, con la de persecución. `relojS`: el tiempo de la prueba en la última muestra; `vehiculo`: dónde estaba el vehículo en ella.
+   * `armar` (al abrirla desde el taller): el vehículo de esa prueba, que se arma sin física; al cerrar vuelve el taller con su vista.
+   */
+  abrirRepeticion(relojS: number, vehiculo: Vector3, armar: { grafo: GrafoVehiculo; def: BuscarDef; cuerpoDe: (uid: Uid) => number | undefined } | null = null): void {
+    if (this.repeticion) this.cerrarRepeticion();
+    const cam = this.camaraManejo;
+    const libre = new OrbitControls(cam, this.lienzo);
+    libre.enabled = false;
+    libre.enableDamping = true;
+    libre.minDistance = 0.5;
+    libre.maxDistance = 200;
+    libre.maxPolarAngle = Math.PI * 0.49;
+    const r: RepeticionAbierta = {
+      abriendo: true,
+      vistaTaller: armar ? this.guardarVistaTaller() : null,
+      orbitaActiva: this.orbita.enabled,
+      seguimiento: this.seguimiento,
+      camaraActiva: this.camaraActiva,
+      posicion: cam.position.clone(),
+      giro: cam.quaternion.clone(),
+      bancoListo: this.bancoListo,
+      miraBanco: this.miraBanco.clone(),
+      tiempoPrueba: this.tiempoPrueba,
+      clima: this.sesionClima,
+      cielo: `#${this.cielo.color.getHexString()}`,
+      relojInicialS: relojS,
+      relojS,
+      relojClimaS: this.particulas?.tiempoDibujadoS ?? 0,
+      libre,
+      camara: this.camaraActiva,
+      ancla: vehiculo.clone(),
+    };
+    this.repeticion = r;
+    this.orbita.enabled = false;
+    // La cámara de persecución de la prueba tiene memoria: la repetición usa otra, y al cerrar vuelve la misma.
+    this.seguimiento = new CamaraSeguimiento();
+    if (armar) this.entrarManejo(armar.grafo, armar.def, armar.cuerpoDe);
+    else if (this.manejoGrafo) this.seguimiento.reiniciar(tienePropulsor(this.manejoGrafo.grafo, this.manejoGrafo.def));
+    r.abriendo = false;
+    this.repintarMarcadas();
+    if (this.efectosAgua) this.efectosAgua.grupo.visible = false;
+    this.ponerCamaraRepeticion(this.camaraActiva);
+  }
+
+  /** Mueve los relojes de la escena al tiempo de la prueba `relojS`: las olas, las cintas, la lluvia y la nieve van al ritmo de la repetición, también hacia atrás. */
+  fijarTiempoRepeticion(relojS: number): void {
+    const r = this.repeticion;
+    if (!r) return;
+    this.tiempoPrueba = relojS;
+    for (const c of this.cintas.values()) c.avanzar(relojS - r.relojS);
+    this.particulas?.fijarTiempo(r.relojClimaS + relojS - r.relojInicialS);
+    r.relojS = relojS;
+  }
+
+  /** La cámara de la repetición: `libre` (se gira a mano y acompaña al vehículo) o una de `listaCamaras` por su lugar (0 = persecución). */
+  ponerCamaraRepeticion(cual: 'libre' | number): void {
+    const r = this.repeticion;
+    if (!r || (cual !== 'libre' && !this.camaras[cual])) return;
+    if (r.camara === 'libre' && cual === 'libre') return;
+    r.camara = cual;
+    this.camaraActiva = cual === 'libre' ? 0 : cual;
+    this.aplicarCamara();
+    r.libre.enabled = cual === 'libre';
+    if (cual !== 'libre') return;
+    // Sigue desde el ángulo que había: gira alrededor de lo que se miraba, a la distancia del vehículo (desde una pieza cámara, a unos metros por delante).
+    const lejos = Math.max(LIBRE_MINIMO_M, this.camaraManejo.position.distanceTo(r.ancla));
+    this.camaraManejo.getWorldDirection(r.libre.target).multiplyScalar(lejos).add(this.camaraManejo.position);
+    r.libre.update();
+  }
+
+  /** Un cuadro de la cámara de la repetición, con la pose del vehículo. `dtS`: lo que avanzó la repetición; `alinear`: fue un salto. */
+  seguirRepeticion(posicion: Vector3, rotacion: Quaternion, dtS: number, alinear: boolean): void {
+    const r = this.repeticion;
+    if (!r) return;
+    const delta = posicion.clone().sub(r.ancla);
+    r.ancla.copy(posicion);
+    if (r.camara !== 'libre') {
+      this.seguir(posicion, rotacion, dtS, alinear);
+      return;
+    }
+    // Acompaña al vehículo sin girar con él: la distancia y el ángulo que puso el jugador no cambian.
+    r.libre.target.add(delta);
+    this.camaraManejo.position.add(delta);
+    r.libre.update();
+  }
+
+  /** Gira la cámara libre de la repetición con el teclado (ejes de -1 a 1), como `girarOrbita` en el taller. */
+  girarRepeticion(dx: number, dy: number, dt: number): void {
+    const r = this.repeticion;
+    if (!r || r.camara !== 'libre' || (dx === 0 && dy === 0)) return;
+    this.girarAlrededor(this.camaraManejo, r.libre, dx, dy, dt);
+  }
+
+  /** Cierra la repetición y deja la escena como estaba: la prueba (con la misma cámara) o el taller (con la misma vista). Sin ninguna abierta, nada. */
+  cerrarRepeticion(): void {
+    const r = this.repeticion;
+    if (!r) return;
+    r.libre.dispose();
+    this.fijarTiempoRepeticion(r.relojInicialS);
+    this.repeticion = null;
+    this.particulas?.fijarTiempo(null);
+    this.tiempoPrueba = r.tiempoPrueba;
+    this.seguimiento = r.seguimiento;
+    this.orbita.enabled = r.orbitaActiva;
+    if (this.sesionClima !== r.clima) this.fijarClimaEscena(r.clima);
+    if (this.efectosAgua) this.efectosAgua.grupo.visible = true;
+    if (r.vistaTaller) this.salirManejo();
+    else {
+      this.camaraActiva = r.camaraActiva;
+      this.aplicarCamara();
+    }
+    this.fijarCielo(r.cielo, true);
+    this.camaraManejo.position.copy(r.posicion);
+    this.camaraManejo.quaternion.copy(r.giro);
+    this.bancoListo = r.bancoListo;
+    this.miraBanco.copy(r.miraBanco);
+    r.vistaTaller?.();
+    this.repintarMarcadas();
+  }
+
+  /** Vuelve a pintar las piezas con marca, aviso o capa: al abrir la repetición se quitan y al cerrarla vuelven. */
+  private repintarMarcadas(): void {
+    for (const uid of new Set([...this.marcasDiag.keys(), ...this.resaltadas.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
+  }
+
+  /** Guarda la cámara del taller (también una vista exacta, que `entrarManejo` quita) y devuelve cómo ponerla otra vez. */
+  private guardarVistaTaller(): () => void {
+    const vista = this.vista;
+    const centro = this.orbita.target.clone();
+    const libre = this.camaraPersp.position.clone();
+    const orto = { posicion: this.camaraOrto.position.clone(), zoom: this.camaraOrto.zoom, medioAlto: this.medioAltoOrto };
+    const rejilla = { posicion: this.rejillaVista.position.clone(), giro: this.rejillaVista.rotation.clone(), visible: this.rejillaVista.visible };
+    return () => {
+      if (vista) {
+        this.ponerVista(vista, new Box3());
+        this.camaraOrto.position.copy(orto.posicion);
+        this.camaraOrto.zoom = orto.zoom;
+        this.medioAltoOrto = orto.medioAlto;
+        this.ajustarOrto();
+        this.rejillaVista.position.copy(rejilla.posicion);
+        this.rejillaVista.rotation.copy(rejilla.giro);
+        this.rejillaVista.visible = rejilla.visible;
+      }
+      this.camaraPersp.position.copy(libre);
+      this.orbita.target.copy(centro);
+      this.orbita.update();
+    };
+  }
+
   private readonly esferaBanco = new Sphere();
   private readonly miraBanco = new Vector3();
   private readonly posBanco = new Vector3();
@@ -1990,6 +2198,12 @@ export class Escena {
   }
 
   salirManejo(): void {
+    if (this.repeticion) {
+      // Abierta desde el taller, al cerrarla ya vuelve él con su vista.
+      const alTaller = this.repeticion.vistaTaller !== null;
+      this.cerrarRepeticion();
+      if (alTaller) return;
+    }
     this.modo = 'taller';
     this.efectosAgua?.vaciar();
     this.planoEspejo.visible = true;
@@ -2023,6 +2237,8 @@ export class Escena {
 
   /** F12 (prueba): los chevrones de las Cintas del vehículo corren `dtS` segundos con su lona (quietas sin `?f12`). */
   avanzarCintas(dtS: number): void {
+    // F15: en la repetición las mueve `fijarTiempoRepeticion`.
+    if (this.repeticion) return;
     for (const c of this.cintas.values()) c.avanzar(dtS);
   }
 
