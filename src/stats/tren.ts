@@ -12,6 +12,7 @@ import { esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from '../fisica/rued
 import { calcularTren, planTren } from '../fisica/tren-motriz';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 
 export const CLAVES_TREN = ['parRueda', 'aceleracion'] as const;
 export type ClaveTren = (typeof CLAVES_TREN)[number];
@@ -63,12 +64,18 @@ export interface OpcionesTren {
   litros?: Record<Uid, number>;
 }
 
-/** Los motores de cilindros con un tanque con combustible en su grupo de cables: los únicos que dan par (D-32). */
+/**
+ * Los motores de cilindros con un tanque con combustible en su grupo de cables: los únicos que dan par (D-32). Un motor armado a mano (D-63) cuenta con el uid
+ * de su primer cilindro, el mismo de `planTren`, y le basta un tanque cableado a cualquiera de sus cilindros, como en la física del banco (`CombustionArmada`).
+ */
 export function motoresConCombustible(grafo: GrafoVehiculo, def: BuscarDef, litros: Record<Uid, number> = litrosIniciales(grafo, def)): Set<Uid> {
   const grupo = gruposPorCable(grafo);
   const gruposConCombustible = new Set<number>();
   for (const p of grafo.piezas) if (esTanque(p.tipo, def) && (litros[p.uid] ?? 0) > 0) gruposConCombustible.add(grupo.get(p.uid)!);
-  return new Set(grafo.piezas.filter((p) => esMotorCilindros(p.tipo, def) && gruposConCombustible.has(grupo.get(p.uid)!)).map((p) => p.uid));
+  const conCombustible = (uid: Uid) => gruposConCombustible.has(grupo.get(uid)!);
+  const r = new Set(grafo.piezas.filter((p) => esMotorCilindros(p.tipo, def) && conCombustible(p.uid)).map((p) => p.uid));
+  for (const { cilindros } of motoresArmados(grafo, def)) if (cilindros.some((c) => conCombustible(c.cilindro))) r.add(cilindros[0]!.cilindro);
+  return r;
 }
 
 /** Lo que los motores de cilindros dan al vehículo, estimado a pleno acelerador y a 0 de velocidad. */
