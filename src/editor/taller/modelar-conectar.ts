@@ -26,6 +26,10 @@ import type { AccionesEntrada } from '../../contratos/entrada';
 import type { ClaseSubelemento, PestanaModelar, PestanaModelarF11 } from '../../contratos/seleccion';
 import type { ResultadoAccion } from '../seleccion';
 import { ModelarF11 } from '../../ui/modelar/controlador';
+import { Dibujar } from '../dibujo/controlador';
+import { ID_PIEZA_BOCETO } from './tipos';
+import { esMoldeable, type PestanaModelarF16 } from '../../contratos/seleccion';
+import type { Uid } from '../../contratos/comunes';
 
 export abstract class TallerModelarConectar extends TallerCamaraGrupo {
   // ——— Boceto y extruir (BL-MOD parte 8) ———
@@ -308,8 +312,10 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
     return this.f11;
   }
 
-  /** Abre una pestaña de Modelar (Forma · Malla · Pincel · Caja). */
-  elegirPestanaF11(p: PestanaModelarF11): ResultadoAccion {
+  /** Abre una pestaña de Modelar (Dibujar · Forma · Malla · Pincel · Caja). */
+  elegirPestanaF11(p: PestanaModelarF16): ResultadoAccion {
+    if (p === 'dibujar') return this.abrirDibujar();
+    this.dibujar.cerrar();
     return this.modelarF11.elegirPestanaF11(p);
   }
 
@@ -323,27 +329,107 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
   }
 
   protected pestanasHojaModelar(): (PestanaModelar | PestanaModelarF11)[] {
-    return this.modelarF11.pestanasHoja();
+    // F16: con «Dibujar» delante. Las hojas de F9 nombran las suyas por su tipo; la cabecera (`htmlCabezaHoja`) las pinta todas.
+    return this.modelarF11.pestanasHoja() as (PestanaModelar | PestanaModelarF11)[];
   }
 
   protected sincronizarModelarF11(): boolean {
-    return this.modelarF11.sincronizar();
+    const dibujar = this.dibujar.sincronizar();
+    return this.modelarF11.sincronizar() || dibujar;
   }
 
   protected override teclasModelarF11(a: AccionesEntrada): boolean {
-    return this.modelarF11.teclas(a);
+    return this.dibujar.teclas(a) || this.modelarF11.teclas(a);
   }
 
   protected override subirNivelModelarF11(): boolean {
-    return this.modelarF11.subirNivel();
+    return this.dibujar.subirNivel() || this.modelarF11.subirNivel();
   }
 
   protected override accionModelarF11(id: string): ResultadoAccion | null {
-    return this.modelarF11.accion(id);
+    if (id === 'dibujar') return this.abrirDibujar();
+    const r = this.modelarF11.accion(id);
+    if (r?.ok) this.dibujar.cerrar();
+    return r;
   }
 
   protected override gizmoTapadoF11(): boolean {
-    return this.modelarF11.gizmoTapado();
+    return this.dibujar.abierta || this.modelarF11.gizmoTapado();
+  }
+
+  // ——— F16 (BL-T16-DIBUJAR, D-144): «Dibujar» en las caras; la lógica vive en `src/editor/dibujo/controlador.ts` ———
+
+  declare private f16?: Dibujar;
+
+  /** Aplica un cambio de malla como un paso y deja su choque para después del cuadro; lo hace la capa `esculpir`. */
+  protected abstract aplicarMallaAlSoltar(g: GrafoVehiculo, piezas: Uid[], nombre?: string): boolean;
+  abstract get esperandoConvexos(): boolean;
+
+  /** El controlador de «Dibujar» (lo usan `src/arranque/dibujo.ts`, `src/arranque/gizmo.ts` y las pruebas). */
+  get dibujar(): Dibujar {
+    if (!this.f16) {
+      const t = this;
+      this.f16 = new Dibujar({
+        sel: this.sel,
+        def: this.def,
+        modelo: this.modelo,
+        escena: this.escena,
+        get manosLibres() {
+          return t.activo && t.herramienta === null && t.sel.herramienta === null && !t.montando && !t.guardando;
+        },
+        get esperandoChoque() {
+          return t.esperandoConvexos;
+        },
+        sincronizarPanel: () => this.sincronizarPanel(),
+        aviso: (m) => this.oyentes.alAviso(m),
+        abrirModelar: () => this.abrirHerramienta('modelar'),
+        aplicar: (g, piezas, nombre) => this.aplicarMallaAlSoltar(g, piezas, nombre),
+      });
+    }
+    return this.f16;
+  }
+
+  /** Abre «Dibujar» sobre la pieza elegida (la barra, la tecla E, la pestaña de Modelar). */
+  abrirDibujar(destino: 'esta' | 'nueva' = 'esta'): ResultadoAccion {
+    this.modelarF11.dejarPestana();
+    const r = this.dibujar.abrir({ destino });
+    return r.ok ? r : this.avisarNo(r.motivo);
+  }
+
+  /** Boceto (Piezas): con una pieza donde dibujar, el dibujo va en una de sus caras y sale como pieza nueva; sin ninguna, la hoja de las vistas exactas. */
+  protected override bocetoEnCara(): boolean {
+    const seMoldea = (uid: Uid | undefined) => {
+      const p = this.modelo.vista.piezas.find((x) => x.uid === uid) as PiezaColocada | undefined;
+      return p && esMoldeable(p, this.def(p.tipo)) ? p.uid : null;
+    };
+    const s = this.sel.seleccion;
+    const r = this.escena.lienzo.getBoundingClientRect();
+    const uid =
+      seMoldea(s.tipo === 'pieza' ? s.pieza : undefined) ??
+      seMoldea(this.escena.raycastPiezas(r.left + r.width / 2, r.top + r.height / 2)?.pieza) ??
+      this.modelo.vista.piezas.map((p) => seMoldea(p.uid)).find((u) => u !== null);
+    if (!uid) return false;
+    this.elegir(null);
+    this.sel.elegir({ tipo: 'pieza', pieza: uid });
+    return this.abrirDibujar('nueva').ok;
+  }
+
+  /** El Boceto de siempre, sobre el plano de una vista exacta (lo ofrece «Dibujar» con destino «Pieza nueva»). */
+  bocetoEnVista(): void {
+    this.dibujar.terminar();
+    this.elegir({ tipo: 'boceto' });
+    this.oyentes.alCambiarPiezaEnMano({ tipo: 'pieza', id: ID_PIEZA_BOCETO });
+  }
+
+  override alCargarPlano(recortes?: ReadonlyMap<Uid, string>): void {
+    super.alCargarPlano(recortes);
+    this.dibujar.alCargarPlano();
+  }
+
+  override procesar(a: AccionesEntrada, dt: number): void {
+    // Deshacer quita primero el contorno que se dibujó después del último paso (no está en el historial).
+    if (a.pulsados.deshacer && this.dibujar.deshacerContorno()) a = { ...a, pulsados: { ...a.pulsados, deshacer: false } };
+    super.procesar(a, dt);
   }
 }
 

@@ -25,8 +25,9 @@ import {
   type HerramientaTaller,
   type IdAccionSeleccion,
   type PestanaHerramienta,
-  type PestanaModelarF11,
+  type PestanaModelarF16,
   type IdAccionF11,
+  type IdAccionF16,
   type Seleccion,
   type TipoSeleccion,
 } from '../contratos/seleccion';
@@ -70,8 +71,8 @@ export const EVENTO_SOLTAR_SELECCION = 'bl:soltar-seleccion';
 export const EVENTO_PESTANA_HOJA = 'bl:pestana-hoja';
 export interface DetallePestanaHoja {
   herramienta: HerramientaTaller;
-  /** F11 (BL-T11-HOJAS): también las pestañas de Modelar de BL-P9 (`PESTANAS_MODELAR_F11`: Malla, Pincel, Caja). */
-  pestana: PestanaHerramienta | PestanaModelarF11;
+  /** También las pestañas de Modelar de F11 y F16 (`PESTANAS_MODELAR_F16`: Dibujar, Malla, Pincel, Caja). */
+  pestana: PestanaHerramienta | PestanaModelarF16;
 }
 /** El ✕ de una hoja de herramienta: cerrarla y dejar la selección (`Herramientas.md` § Salir). */
 export const EVENTO_CERRAR_HOJA = 'bl:cerrar-hoja';
@@ -141,6 +142,9 @@ export const ICONO_ACCION_F11: Record<IdAccionF11, string> = {
   quitarSubelemento: '✕',
 };
 
+/** F16 (BL-T16-DIBUJAR, D-144): el ícono de «Dibujar» en la barra. */
+export const ICONO_ACCION_F16: Record<IdAccionF16, string> = { dibujar: '✎' };
+
 /**
  * BL-VR-19 (`Dano.md` DA3/DA4): «Reparar» va primero en la barra, antes que Espejo y lo que el editor ordena delante (`ordenarAccionesF10`). Sin «Reparar»,
  * las acciones quedan como llegan. Pura.
@@ -151,9 +155,9 @@ export function repararPrimero(acciones: readonly AccionSeleccion[]): AccionSele
   return [acciones[i]!, ...acciones.slice(0, i), ...acciones.slice(i + 1)];
 }
 
-/** El ícono de cualquier acción de la barra (F9, F10 u F11). */
+/** El ícono de cualquier acción de la barra (F9, F10, F11 o F16). */
 export function iconoAccion(id: string): string {
-  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? '•';
+  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? '•';
 }
 
 /** Las acciones de F11 que pasan a «Más» en la barra corta (`Malla.md`, iPad vertical): Barrer, Subdividir, Cuchilla, Toda la vuelta, Fusionar y Bucle. */
@@ -170,7 +174,7 @@ export function accionDeDato(dato: string): IdAccionSeleccion {
 }
 
 /** La tecla que hace lo mismo, para el `title` del botón (la pista). Solo las que ya existen en `src/entrada/`. */
-const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', duplicarVolteado: 'Ctrl+Mayús+D', elegirTodo: 'Ctrl+A', elegirCaja: 'B o Mayús + arrastrar' };
+const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', dibujar: 'E', duplicarVolteado: 'Ctrl+Mayús+D', elegirTodo: 'Ctrl+A', elegirCaja: 'B o Mayús + arrastrar' };
 
 /**
  * BL-T10-SELECCION (`Seleccion.md` v3, «Barra corta»): en el teléfono (CV) y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más (salvo encendido)
@@ -751,7 +755,7 @@ export class BarraContextual {
 export type HerramientaHoja = HerramientaTaller | 'boceto';
 
 const NOMBRE_HERRAMIENTA: Record<HerramientaHoja, string> = { modelar: 'Modelar', conectar: 'Conectar', ajustar: 'Ajustar', boceto: 'Boceto' };
-const NOMBRE_PESTANA: Record<PestanaHerramienta | PestanaModelarF11, string> = { forma: 'Forma', puntos: 'Puntos', huecos: 'Huecos', unir: 'Unir', soldar: 'Soldar', cable: 'Cable', malla: 'Malla', pincel: 'Pincel', caja: 'Caja' };
+const NOMBRE_PESTANA: Record<PestanaHerramienta | PestanaModelarF16, string> = { dibujar: 'Dibujar', forma: 'Forma', puntos: 'Puntos', huecos: 'Huecos', unir: 'Unir', soldar: 'Soldar', cable: 'Cable', malla: 'Malla', pincel: 'Pincel', caja: 'Caja' };
 
 /** ¿Está desplegado «Más» en esta herramienta? Se recuerda por herramienta mientras dura la sesión (`TODO(spec)` del diseño: por sesión o guardado). */
 const masDesplegado = new Map<HerramientaHoja, boolean>();
@@ -770,7 +774,7 @@ export const HTML_HOJA_MAS = `<div class="bl-hoja__cabeza"><h3 class="bl-forma__
  * La cabecera de una hoja de herramienta: título «Modelar · Bloque», ✕ (cierra la hoja y deja la selección) y, si hay más de una, las pestañas que aplican
  * (`pestanasModelar`, `pestanasConectar`), con la activa marcada.
  */
-export function htmlCabezaHoja(o: { herramienta: HerramientaHoja; detalle?: string; pestanas?: readonly (PestanaHerramienta | PestanaModelarF11)[]; activa?: PestanaHerramienta | PestanaModelarF11 | null }): string {
+export function htmlCabezaHoja(o: { herramienta: HerramientaHoja; detalle?: string; pestanas?: readonly (PestanaHerramienta | PestanaModelarF16)[]; activa?: PestanaHerramienta | PestanaModelarF16 | null }): string {
   const titulo = `${NOMBRE_HERRAMIENTA[o.herramienta]}${o.detalle ? ` · ${escapar(o.detalle)}` : ''}`;
   const pestanas = o.pestanas ?? [];
   const tabs =
@@ -846,7 +850,7 @@ export function instalarHoja(caja: HTMLElement, herramienta: () => HerramientaHo
       return;
     }
     if (t.dataset.hojaPestana && h !== 'boceto') {
-      document.dispatchEvent(new CustomEvent<DetallePestanaHoja>(EVENTO_PESTANA_HOJA, { detail: { herramienta: h, pestana: t.dataset.hojaPestana as PestanaHerramienta | PestanaModelarF11 } }));
+      document.dispatchEvent(new CustomEvent<DetallePestanaHoja>(EVENTO_PESTANA_HOJA, { detail: { herramienta: h, pestana: t.dataset.hojaPestana as PestanaHerramienta | PestanaModelarF16 } }));
     }
   });
 }

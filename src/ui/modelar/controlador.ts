@@ -2,12 +2,13 @@
 // vista previa una vez por cambio, aplica cada operación en un paso de deshacer y dibuja la previa, la caja y el cursor. El taller (`src/editor/taller/`,
 // capa `modelar-conectar`) lo crea con un anfitrión y le pasa las pestañas, las teclas, Esc y el puntero. Vive aquí porque cada archivo del taller
 // tiene menos de 700 líneas (`tests/unit/partir/`).
+import { sinDibujosFundidos } from '../../editor/dibujo/cambio';
 import type { Uid } from '../../contratos/comunes';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { PiezaColocada } from '../../contratos/vehiculo';
-import type { AccionSeleccion, ClaseSubelemento, EjeEnPantalla, EjeGizmo, EstadoGizmo, PestanaModelar, PestanaModelarF11, SeleccionSubelemento, SeleccionTaller } from '../../contratos/seleccion';
-import { ACCIONES_F11, ETIQUETAS_F11, type IdAccionF11, MOTIVO_NO_MOLDEABLE, NOMBRE_SUBELEMENTO, PASO_SUBELEMENTO_M, esMoldeable, pestanasModelarF11, piezasDe } from '../../contratos/seleccion';
+import type { AccionSeleccion, ClaseSubelemento, EjeEnPantalla, EjeGizmo, EstadoGizmo, PestanaModelar, PestanaModelarF11, PestanaModelarF16, SeleccionSubelemento, SeleccionTaller } from '../../contratos/seleccion';
+import { ACCIONES_F11, ETIQUETAS_F11, type IdAccionF11, MOTIVO_NO_MOLDEABLE, NOMBRE_SUBELEMENTO, PASO_SUBELEMENTO_M, esMoldeable, pestanasModelarF11, pestanasModelarF16, piezasDe } from '../../contratos/seleccion';
 import type { AjustePincel, CifrasMalla, IdArista, IdCara, IdVertice, MallaPieza, VerticeMm } from '../../contratos/malla';
 import { PUNTOS_CAJA_POR_DEFECTO, idArista, nombreDeCara, normalDeCara, triangulosDeMalla } from '../../contratos/malla';
 import { aMalla } from '../../catalogo/malla/nucleo/convertir';
@@ -350,11 +351,17 @@ export class ModelarF11 {
     return this.h.sel.subelemento;
   }
 
-  /** Las pestañas de Modelar de la pieza elegida: las 4 de BL-P9 si se moldea; si no, las de F9 que apliquen (Forma). */
-  pestanasHoja(): (PestanaModelar | PestanaModelarF11)[] {
+  /** Las pestañas de Modelar de la pieza elegida: las 4 de BL-P9 y «Dibujar» si se moldea; si no, las de F9 que apliquen (Forma). */
+  pestanasHoja(): (PestanaModelar | PestanaModelarF16)[] {
     const e = this.piezaF11();
     if (!e) return this.h.sel.pestanas('modelar') as PestanaModelar[];
-    return pestanasModelarF11(e.p, e.d);
+    return pestanasModelarF16(e.p, e.d);
+  }
+
+  /** F16: «Dibujar» toma la hoja: se suelta lo que haya abierto en Malla, Pincel o Caja. */
+  dejarPestana(): void {
+    this.cerrarTransitoriosF11();
+    this.m11.pest = null;
   }
 
   /** Abre una pestaña de Modelar: Forma vuelve a la hoja de F9; Malla, Pincel y Caja abren la de F11 (con la Caja se crea la caja). */
@@ -607,7 +614,7 @@ export class ModelarF11 {
     g.piezas = g.piezas.map((p) => nuevas.get(p.uid) ?? p);
     if (quitar) g = quitarConGemela(g, quitar, false).grafo;
     // BL-VR-18: el paso dice la operación y su medida en el historial («Extruir 140 mm»), no «Moldear pieza».
-    this.h.modelo.aplicarConNombre(g, nombre);
+    this.h.modelo.aplicarConNombre(sinDibujosFundidos(g), nombre);
     if (pasoAMalla && !m.avisados.has(uidAviso)) {
       m.avisados.add(uidAviso);
       m.aviso = AVISO_UNA_VEZ_MALLA;
@@ -792,7 +799,7 @@ export class ModelarF11 {
       return { ok: false, motivo: r.motivo };
     }
     const lectura = c.estado.elegido !== null ? lecturaPuntoCaja(c.estado, c.estado.elegido) : 'Caja de control';
-    this.h.modelo.aplicarConNombre(r.grafo, nombrePasoCaja(lectura));
+    this.h.modelo.aplicarConNombre(sinDibujosFundidos(r.grafo), nombrePasoCaja(lectura));
     const nuevo = c.pasaAMalla.find((u) => !m.avisados.has(u));
     if (nuevo) {
       for (const u of c.pasaAMalla) m.avisados.add(u);
@@ -895,7 +902,7 @@ export class ModelarF11 {
       m.lectura = r.lectura;
     } else if (r.cambio) {
       const pasa = t.objetivos.some((o) => o.pasoAMalla);
-      this.h.modelo.aplicarConNombre(r.grafo, nombrePasoPincel(t.ajuste.tipo, t.ajuste.radioMm));
+      this.h.modelo.aplicarConNombre(sinDibujosFundidos(r.grafo), nombrePasoPincel(t.ajuste.tipo, t.ajuste.radioMm));
       m.lectura = r.lectura;
       m.error = null;
       const uid = t.objetivos[0]!.uid;
@@ -922,7 +929,7 @@ export class ModelarF11 {
       return;
     }
     const pasa = !this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid)?.malla;
-    this.h.modelo.aplicarConNombre(r.grafo, NOMBRE_PASO_AFINAR);
+    this.h.modelo.aplicarConNombre(sinDibujosFundidos(r.grafo), NOMBRE_PASO_AFINAR);
     const despues = this.h.modelo.grafo.piezas.find((x) => x.uid === o.uid)?.malla;
     m.error = null;
     m.lectura = `Afinar · ${antes} → ${despues ? triangulosDeMalla(despues) : antes} triángulos bajo el pincel: pinta otra vez`;
@@ -960,7 +967,7 @@ export class ModelarF11 {
       return { ok: false, motivo: r.motivo };
     }
     const pasa = !e.p.malla;
-    this.h.modelo.aplicarConNombre(r.grafo, NOMBRE_PASO_AFINAR);
+    this.h.modelo.aplicarConNombre(sinDibujosFundidos(r.grafo), NOMBRE_PASO_AFINAR);
     this.m11.lectura = 'Afinar · más triángulos bajo el pincel';
     this.anotarAplicado(e.p.uid, 'Afinar');
     if (pasa && !this.m11.avisados.has(e.p.uid)) (this.m11.avisados.add(e.p.uid), (this.m11.aviso = AVISO_UNA_VEZ_MALLA));

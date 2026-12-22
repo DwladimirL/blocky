@@ -1,7 +1,7 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
 import type { CintaPieza } from '../contratos/catalogo';
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas, descartarDanoMalArmado } from '../contratos/vehiculo';
+import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas, descartarDanoMalArmado, descartarF16MalArmado } from '../contratos/vehiculo';
 import { cintaDeTipo } from '../catalogo/cinta';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
@@ -129,7 +129,9 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean,
   const conCintas = descartarCintasMalArmadas(leido, (tipo) => cintaDe(tipo) !== undefined, (tipo) => cintaDe(tipo)?.velocidadMs);
   // F13 (D-121, pedido de BL-T13-CONTRATOS): el daño mal armado (abolladura fuera de 0–1, punto no numérico, `rota` que no es `true`) se quita y el plano abre
   // intacto en eso; los uids van a `danosDescartados` para el aviso (`motivoDanosDescartados`).
-  return descartarDanoMalArmado(conCintas);
+  // F16 (D-138, D-143, pedido de BL-T16-CONTRATOS): los dibujos que ya no son los de su malla y los conectores mal armados se quitan aquí, a la vista; repetirlo no
+  // cambia nada (hoy `descartarDanoMalArmado` también lo llama).
+  return descartarF16MalArmado(descartarDanoMalArmado(conCintas));
 }
 
 /** F13: por qué se quitó el daño de un plano, para el aviso al abrirlo: «» si no se quitó nada. Pura. */

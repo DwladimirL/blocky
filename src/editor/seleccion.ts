@@ -7,7 +7,7 @@ import type { Uid } from '../contratos/comunes';
 import type { MallaPieza } from '../contratos/malla';
 import { aristasDeMalla, leerIdArista, MM_POR_M, nombreDeCara, normalDeCara } from '../contratos/malla';
 import type { AccionMoldear, AccionSeleccion, CajaSeleccion, ClaseSubelemento, IdSubelemento, ContextoAcciones, HerramientaTaller, IdAccionF10, IdAccionSeleccion, PestanaHerramienta, Seleccion, SeleccionSubelemento, SeleccionTaller } from '../contratos/seleccion';
-import { accionesMoldearPara, accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, idSubelementoBienFormado, NADA, NOMBRE_SUBELEMENTO, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionPorCaja, seleccionTodo, seleccionValida } from '../contratos/seleccion';
+import { accionesDibujarPara, accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, idSubelementoBienFormado, NADA, NOMBRE_SUBELEMENTO, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionPorCaja, seleccionTodo, seleccionValida } from '../contratos/seleccion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -290,9 +290,18 @@ export class EditorSeleccion {
    * tiene malla: D-99).
    */
   get eligeSubelementos(): boolean {
+    if (this.dibujandoCaras) return false;
     if (this.herr !== 'modelar' || (this.s.tipo !== 'pieza' && this.s.tipo !== 'punto')) return false;
     const uid = this.s.pieza;
     return !!this.grafo.piezas.find((p) => p.uid === uid)?.malla;
+  }
+  private dibujandoCaras = false;
+  /** F16 (D-144): «Dibujar» está abierto: el toque en la pieza dibuja, no elige vértices, aristas ni caras. */
+  set dibujando(si: boolean) {
+    if (si === this.dibujandoCaras) return;
+    this.dibujandoCaras = si;
+    if (si) this.sub = null;
+    this.avisar();
   }
   get herramienta(): HerramientaTaller | null {
     return this.herr;
@@ -427,10 +436,10 @@ export class EditorSeleccion {
     this.avisar();
   }
 
-  /** F11: las acciones de la barra con un subelemento (`accionesMoldearPara`: Espejo · las de su clase · Quitar · Elegir más · Más), o las de siempre. */
+  /** F11: las acciones de la barra con un subelemento (`accionesDibujarPara`: Espejo · las de su clase · Quitar · Elegir más · Más), o las de siempre. */
   accionesMoldear(contextoF11?: ContextoAcciones['f11']): AccionMoldear[] {
     if (!this.sub) return this.acciones();
-    return accionesMoldearPara(this.sub, this.grafo, this.def, { ...this.contexto(), ...(contextoF11 ? { f11: contextoF11 } : {}) });
+    return accionesDibujarPara(this.sub, this.grafo, this.def, { ...this.contexto(), ...(contextoF11 ? { f11: contextoF11 } : {}), f16: { listas: ['dibujar'] } }) as AccionMoldear[];
   }
 
   /** Elige un punto de la escultura de la pieza (S3). */
@@ -594,7 +603,16 @@ export class EditorSeleccion {
    */
   private accionesSinPrevia(): AccionSeleccion[] {
     const c = this.contexto();
-    return ordenarAccionesF10(accionesTallerPara(this.s, this.grafoParaSoldar(), this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined });
+    return this.conDibujar(ordenarAccionesF10(accionesTallerPara(this.s, this.grafoParaSoldar(), this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined }), c);
+  }
+
+  /** F16 (D-144): «Dibujar» en la barra de una pieza que se moldea, después de Espejo (antes de lo demás si no está). El id es de `IdAccionF16`, que la barra pinta igual. */
+  private conDibujar(acciones: AccionSeleccion[], c: ContextoAcciones): AccionSeleccion[] {
+    if (this.s.tipo !== 'pieza') return acciones;
+    const a = accionesDibujarPara(this.s, this.grafo, this.def, { ...c, f16: { listas: ['dibujar'] } }).find((x) => x.id === 'dibujar');
+    if (!a) return acciones;
+    const i = acciones.findIndex((x) => (x.id as string) === 'espejo') + 1;
+    return [...acciones.slice(0, i), a as AccionSeleccion, ...acciones.slice(i)];
   }
 
   private memoVolteado: { grafo: GrafoVehiculo; clave: string; motivo: string | null } | null = null;

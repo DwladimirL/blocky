@@ -159,6 +159,11 @@ export abstract class TallerSeleccion extends TallerBase {
     return false;
   }
 
+  /** F16 (D-144): Boceto con piezas en el taller abre «Dibujar» con destino «Pieza nueva». true si lo abrió. */
+  protected bocetoEnCara(): boolean {
+    return false;
+  }
+
   protected avisarNo(motivo: string): ResultadoAccion {
     this.oyentes.alAviso(motivo);
     return { ok: false, motivo };
@@ -317,6 +322,7 @@ export abstract class TallerSeleccion extends TallerBase {
   protected elegir(hPedida: HojaDeAntes): void {
     // F9: Boceto es la primera pieza del catálogo; elegirla abre su hoja (la herramienta de antes).
     const h: HojaDeAntes = hPedida?.tipo === 'pieza' && hPedida.id === ID_PIEZA_BOCETO && !hPedida.copia ? { tipo: 'boceto' } : hPedida;
+    if (h !== hPedida && this.bocetoEnCara()) return;
     if (this.guardando) this.cerrarGuardar();
     if (this.montando) this.cancelarMontaje(false);
     this.herramienta = h;
