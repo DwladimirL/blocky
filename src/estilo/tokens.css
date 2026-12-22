@@ -30,6 +30,7 @@
   --world-grid-major: #8d9792;
   /* F12 (BL-P10, `ObjetosMundo.md`): objeto suelto del mundo (caja, pelota, cilindro que se empuja). Color del mundo: el mismo en los dos temas. */
   --objeto-suelto: #c0884a;
+  --forma-herramienta: #2f8fb0; /* BL-P9 (F11), BL-P13 (F16): lo que corta — el dibujo que hunde */
   --piece-structure: #d8cfc0;
   --piece-wheel: #3a4046;
   --piece-motor: #e06f2a;
@@ -93,6 +94,7 @@
   --line: #33404b;
   --line-strong: #7b8894;
   --accent-edge: #9c7300;
+  --forma-herramienta: #5cc0e0;
   --on-accent: #11161b;
   --focus: #f2b705;
   --energy: #79b8f5;
@@ -124,6 +126,7 @@
     --line: #33404b;
     --line-strong: #7b8894;
     --accent-edge: #9c7300;
+    --forma-herramienta: #5cc0e0;
     --on-accent: #11161b;
     --focus: #f2b705;
     --energy: #79b8f5;
