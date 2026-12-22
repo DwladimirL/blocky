@@ -198,7 +198,7 @@ const P = (n) => `[data-prueba="${n}"]`;
     const datos = await a.evaluate(async ({ malo }) => {
       const g = structuredClone(window.__blocky.estado().grafo);
       g.nombre = malo;
-      g.piezas.forEach((p, i) => (p.nombre = `${malo}${i}`.slice(0, 200)));
+      g.piezas.forEach((p, i) => (p.nombre = `<img src=x>${i}`));
       g.logica.modos = ['<b>m</b>'];
       g.logica.bloques.forEach((b) => (b.nota = malo));
       const s = new Blob([JSON.stringify({ formato: 'blocky.vehiculo', version: 1, grafo: g })]).stream().pipeThrough(new CompressionStream('deflate-raw'));
@@ -208,6 +208,16 @@ const P = (n) => `[data-prueba="${n}"]`;
     await h.goto(`${BASE}?guia=0#plano=1.${datos}`);
     await listo(h);
     afirmar(await avisoCon(h, 'abierto desde un enlace'), 'se abre (un nombre es texto libre)');
+    // La vista previa de una pieza que choca con otra lleva su nombre en el motivo.
+    await h.click(P('pieza-bloque'));
+    const motivos = [];
+    for (let y = 120; y <= 700; y += 20) for (let x = 480; x <= 800; x += 20) {
+      if (motivos.some((m) => m.includes('chocaría con'))) break;
+      await h.mouse.move(x, y);
+      motivos.push(await h.evaluate(() => document.querySelector('.bl-vista__motivo')?.textContent ?? ''));
+    }
+    afirmar(motivos.some((m) => m.includes('chocaría con <img')), 'el motivo de un choque enseña el nombre como texto');
+    await h.keyboard.press('Escape');
     await h.click('[data-prueba="logica"]');
     await h.waitForTimeout(1200);
     await h.click('[data-prueba="logica"]');

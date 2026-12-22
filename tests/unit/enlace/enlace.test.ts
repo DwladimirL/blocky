@@ -16,6 +16,7 @@ import {
 } from '../../../src/planos/enlace';
 import { textoTamanoEnlace } from '../../../src/ui/compartir';
 import { htmlTarjetaPlano } from '../../../src/ui/interfaz';
+import { htmlVistaPrevia } from '../../../src/ui/vista-previa';
 import { serializarGrafo } from '../../../src/vehiculo/serializacion';
 import { def } from '../cohete/ayudas';
 
@@ -182,6 +183,15 @@ describe('enlaces rotos o escritos con mala intención', () => {
     s.grafo.piezas.find((p: any) => p.malla).malla.caras[0].v = [999, 998, 997];
     const r = await leerEnlace(await aMano(s), existe);
     expect(r.ok && r.lectura.mallasDescartadas).toHaveLength(1);
+  });
+});
+
+describe('nombres de otra persona en la vista previa', () => {
+  it('el nombre de una pieza dentro del motivo, el título o la nota no se vuelve HTML', () => {
+    const malo = '<img src=x onerror=alert(1)>';
+    const html = htmlVistaPrevia({ titulo: malo, motivo: `chocaría con ${malo}`, nota: malo, ayuda: malo, valida: false, pideConfirmar: false, diferencia: { cambios: [] } } as never);
+    expect(html).not.toContain('<img');
+    expect(html).toContain('chocaría con &lt;img');
   });
 });
 

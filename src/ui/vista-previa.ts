@@ -77,21 +77,24 @@ export function resumenSinCalculo(cambios: CambioStat[]): string {
   return [...grupos.entries()].map(([motivo, nombres]) => `— ${nombres.join(', ')}: ${motivo}`).join(' · ');
 }
 
-/** El contenido completo de la tarjeta: título, tabla, motivo, nota y botones. */
+/**
+ * El contenido completo de la tarjeta: título, tabla, motivo, nota y botones. Todo texto se escapa: el motivo puede traer el nombre que un jugador le puso a
+ * una pieza («chocaría con …»), y ese nombre puede venir de otra persona (un enlace o un archivo).
+ */
 export function htmlVistaPrevia(v: VistaPrevia): string {
   const filas = v.diferencia.cambios.filter((c) => SIEMPRE.includes(c.clave) || c.sentido !== 'igual');
-  const motivo = v.motivo ? `<p class="bl-vista__motivo">${v.valida ? '' : '✕ '}${v.motivo}</p>` : '';
+  const motivo = v.motivo ? `<p class="bl-vista__motivo">${v.valida ? '' : '✕ '}${escapar(v.motivo)}</p>` : '';
   const botones = v.pideConfirmar
     ? `<div class="bl-vista__botones">
           <button type="button" class="bl-boton" data-accion="cancelar">Cancelar</button>
-          <button type="button" class="bl-boton bl-boton--primario" data-accion="confirmar" data-prueba="confirmar" ${v.valida ? '' : 'disabled'}>${v.etiquetaConfirmar ?? (v.titulo.startsWith('Quitar') ? 'Quitar' : v.titulo.startsWith('Cable') ? 'Cablear' : 'Colocar')}</button>
+          <button type="button" class="bl-boton bl-boton--primario" data-accion="confirmar" data-prueba="confirmar" ${v.valida ? '' : 'disabled'}>${v.etiquetaConfirmar !== undefined ? escapar(v.etiquetaConfirmar) : v.titulo.startsWith('Quitar') ? 'Quitar' : v.titulo.startsWith('Cable') ? 'Cablear' : 'Colocar'}</button>
         </div>`
-    : `<p class="bl-vista__ayuda">${v.ayuda ?? (v.valida ? 'Clic para aplicar · Enter' : 'No se puede aplicar aquí')}</p>`;
-  const nota = v.nota ? `<p class="bl-vista__nota" data-prueba="vista-nota">${v.nota}</p>` : '';
+    : `<p class="bl-vista__ayuda">${escapar(v.ayuda ?? (v.valida ? 'Clic para aplicar · Enter' : 'No se puede aplicar aquí'))}</p>`;
+  const nota = v.nota ? `<p class="bl-vista__nota" data-prueba="vista-nota">${escapar(v.nota)}</p>` : '';
   const sinCalculo = resumenSinCalculo(filas);
   const compactas = clavesCompactas(filas);
   const resumen = sinCalculo ? `<p class="bl-vista__sin-calculo" data-prueba="vista-sin-calculo">${escapar(sinCalculo)}</p>` : '';
-  return `<h3>${v.titulo} <span class="bl-vista__etiqueta">vista previa ≈</span></h3>
+  return `<h3>${escapar(v.titulo)} <span class="bl-vista__etiqueta">vista previa ≈</span></h3>
       <div class="bl-vista__cuerpo"><table><thead><tr><th></th><th>antes</th><th></th><th>después</th></tr></thead><tbody>${filas.map((c) => htmlFilaVista(c, compactas.has(c.clave))).join('')}</tbody></table>
       ${resumen}${motivo}${nota}</div>
       ${botones}`;
