@@ -29,6 +29,9 @@ export interface LuzConector {
   indice: number;
 }
 
+/** `entra`: un eje o un pasador; `recibe`: solo tiene agujeros; `botones`: sus caras agarran las de otra pieza. */
+export type FormaDeEncajar = 'entra' | 'recibe' | 'botones';
+
 export interface ResultadoMano {
   encaje: EncajeEnMano;
   candidata: CandidataMano | CandidataEncaje | null;
@@ -117,6 +120,13 @@ export class ManoEncaje {
   /** ¿Tiene esta pieza algún conector o cara con botones? Sin nada de eso, siempre va por la superficie. */
   get tieneConectores(): boolean {
     return !!this.mano && (this.mano.pasantes.length > 0 || this.mano.caras.length > 0);
+  }
+
+  get formaDeEncajar(): FormaDeEncajar | null {
+    const p = this.mano?.pasantes ?? [];
+    if (p.some((c) => c.sexo === 'macho')) return 'entra';
+    if (p.length) return this.mano!.caras.length ? 'botones' : 'recibe';
+    return this.mano?.caras.length ? 'botones' : null;
   }
 
   /** El dedo se movió: vuelve a mandar él, no lo elegido con «Siguiente» ni con las flechas. */

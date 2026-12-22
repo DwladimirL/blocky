@@ -10,6 +10,7 @@ import type { SuperficieBajoPuntero } from '../contratos/seleccion';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
 import { chocaConAlguna, orientarEnPunto, puntosLibres, tipoUnionPara } from '../editor/candidata';
+import { unionesDeConectores } from '../editor/conectores/candidatas';
 import { puntoFijoCercano } from '../editor/encaje-superficie';
 import { unionesPorContacto } from '../editor/grupo';
 import { cajaOrientada, cuaternionDe, esculpidaDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
@@ -123,6 +124,18 @@ function puntosQueEncajan(g: GrafoVehiculo, ensamble: EnsambleGuardado, mapa: Re
   return r;
 }
 
+/** F16 (D-138): las uniones por conector de la copia con lo que ya estaba: cada eje que pasa por un agujero y cada cara que comparte botones. */
+function unionesPorConector(destino: GrafoVehiculo, g: GrafoVehiculo, def: BuscarDefinicion, piezas: readonly Uid[], principal: Uid): Union[] {
+  const r: Union[] = [];
+  for (const uid of piezas) {
+    const p = g.piezas.find((x) => x.uid === uid)!;
+    r.push(...unionesDeConectores({ ...g, piezas: destino.piezas, uniones: [...g.uniones, ...r] }, def, p, principal).uniones);
+  }
+  return r;
+}
+
+const parDe = (u: Union) => [u.a.pieza, u.b.pieza].sort().join('|');
+
 /**
  * Calcula el montaje del ensamble en `destino` por `donde`, con `giroGrados` (múltiplo de 15) sobre la normal del punto. Devuelve también el fantasma
  * cuando no encaja, para dibujarlo en rojo. `tipoExiste` dice qué piezas siguen en el catálogo (por defecto, las que `def` conoce).
@@ -175,6 +188,8 @@ export function calcularMontaje(destino: GrafoVehiculo, def: BuscarDefinicion, e
   }
   const principal: Union = { uid: nuevoUid(g, 'u'), tipo, a: { pieza: pd.uid, punto: suyo.id }, b: { pieza: uidMio, punto: mio.id } };
   g.uniones.push(principal);
+  // F16: los ejes que quedaron dentro de un agujero (o los botones que coinciden con otra pieza) se unen por su conector.
+  g.uniones.push(...unionesPorConector(destino, g, def, piezas, pd.uid).filter((u) => parDe(u) !== parDe(principal)));
   // Lo demás que quede apoyado cara con cara también se une fijo (como un grupo movido).
   g.uniones.push(...unionesPorContacto(g, def, nuevas));
   const conRuedas = unirRuedasEnSusPuntos(g, def, piezas);
@@ -240,8 +255,11 @@ export function calcularMontajeEnSuperficie(destino: GrafoVehiculo, def: BuscarD
     b: { pieza: mapa.get(m.pieza)!, punto: mio.id },
     ancla: v3(ancla).map(redondear) as Vec3,
   };
-  g.uniones.push(principal);
-  g.uniones.push(...unionesPorContacto(g, def, nuevas));
+  const conectadas = unionesPorConector(destino, g, def, piezas, sup.pieza);
+  // Con botones que coinciden, la unión va entre los puntos con nombre de las dos caras; si no, en el punto libre tocado.
+  if (!conectadas.some((u) => parDe(u) === parDe(principal))) g.uniones.push(principal);
+  g.uniones.push(...conectadas);
+  g.uniones.push(...unionesPorContacto(g, def, nuevas).filter((u) => !conectadas.some((c) => parDe(c) === parDe(u))));
   return { ok: true, fantasma: unirRuedasEnSusPuntos(g, def, piezas), piezas, encajan: [montaje], faltantes, avisos };
 }
 

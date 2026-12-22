@@ -6,7 +6,7 @@ import { frecuenciaMotorHz, ruidoPorCarga, ritmoCintaHz, tonoGolpeHz, tonoViento
 const SEGUIR_S = 0.06;
 
 /** Ganancia máxima de cada voz antes del volumen general (para que todas juntas no saturen). */
-const GANANCIA = { motor: 0.32, golpe: 0.9, viento: 0.28, cinta: 0.18, clic: 0.12 } as const;
+const GANANCIA = { motor: 0.32, golpe: 0.9, viento: 0.28, cinta: 0.18, clic: 0.12, encaje: 0.4 } as const;
 
 /** Un búfer de 1 s de ruido blanco, compartido por las voces de un mismo contexto. */
 const ruidos = new WeakMap<BaseAudioContext, AudioBuffer>();
@@ -239,5 +239,44 @@ export function clic(ac: BaseAudioContext, destino: AudioNode): void {
   o.connect(g);
   o.start(t);
   o.stop(t + 0.035);
+  o.onended = () => g.disconnect();
+}
+
+/**
+ * Dos piezas que encajan (F16): un golpe seco de plástico, dos chasquidos muy juntos sobre un cuerpo corto y grave. Al separarlas, uno solo y al revés: el tono
+ * sube. Dura menos de 0,1 s y se suelta solo.
+ */
+export function encaje(ac: BaseAudioContext, destino: AudioNode, tipo: 'encaja' | 'separa'): void {
+  const t = ac.currentTime;
+  const dur = 0.09;
+  const g = ac.createGain();
+  g.gain.value = GANANCIA.encaje;
+  g.connect(destino);
+  const chasquido = (cuando: number, hz: number, vol: number) => {
+    const f = ac.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = hz;
+    f.Q.value = 2.5;
+    const v = ac.createGain();
+    v.gain.setValueAtTime(vol, cuando);
+    v.gain.exponentialRampToValueAtTime(0.0001, cuando + 0.022);
+    const r = fuenteRuido(ac);
+    r.connect(f).connect(v).connect(g);
+    r.start(cuando, 0.11);
+    r.stop(cuando + 0.025);
+  };
+  const [de, a] = tipo === 'encaja' ? [420, 190] : [230, 480];
+  if (tipo === 'encaja') chasquido(t, 3200, 0.7);
+  chasquido(tipo === 'encaja' ? t + 0.028 : t, tipo === 'encaja' ? 1900 : 2600, 1);
+  const o = ac.createOscillator();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(de, t);
+  o.frequency.exponentialRampToValueAtTime(a, t + dur);
+  const cuerpo = ac.createGain();
+  cuerpo.gain.setValueAtTime(0.5, t);
+  cuerpo.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(cuerpo).connect(g);
+  o.start(t);
+  o.stop(t + dur);
   o.onended = () => g.disconnect();
 }
