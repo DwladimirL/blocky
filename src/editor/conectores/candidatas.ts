@@ -12,7 +12,7 @@ import { nuevoUid } from '../../vehiculo/modelo';
 import { conQueChoca, controlesDe, puntosUnionCon, type Candidata, type ExtrasPieza } from '../candidata';
 import { alinearSobreEje, botonesQueAgarran, giroSobreCara, gradosDelGiro, posicionEnCelda, vecR4, type Celda } from './cuadricula';
 import type { SitioConector } from './iman';
-import { conectoresPuestos, guiaDe, parejasPasantes, type CaraPuesta, type ConectoresPuestos } from './puestos';
+import { conectoresPuestos, guiaDe, parejasPasantes, recibe, type CaraPuesta, type ConectoresPuestos } from './puestos';
 
 /** La pieza que el jugador lleva en la mano, sin colocar: sus conectores y sus caras en su propio marco. */
 export interface PiezaEnLaMano {
@@ -158,7 +158,7 @@ export function candidataEnConector(grafo: GrafoVehiculo, def: BuscarDef, mano: 
   const acotar = (t: number) => Math.min(tope, Math.max(-tope, t));
   let tramos: number[];
   if (o.deslizM !== null) tramos = [acotar(o.deslizM)];
-  else if (s.mano.clase === 'agujero') {
+  else if (recibe(s.mano)) {
     const paso = PASO_CUADRICULA_FINO_M;
     const desde = Math.round(acotar(s.tramoM) / paso) * paso;
     tramos = [acotar(desde)];

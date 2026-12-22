@@ -719,7 +719,10 @@ export class SimulacionVehiculo {
         if (c.tipo === 'caja') cd = colliderDeCaja(d, p, c.medidas);
         else if (c.tipo === 'esfera') cd = RAPIER.ColliderDesc.ball(c.radio);
         else {
-          cd = RAPIER.ColliderDesc.roundCylinder(c.alto / 2 - 0.03, c.radio - 0.03, 0.03);
+          // F17: a un eje de 20 mm no le caben 30 mm de canto redondeado (daría medidas negativas): en una pieza así de chica el canto es una parte de su lado corto.
+          const corto = Math.min(c.alto / 2, c.radio);
+          const canto = corto > 0.03 ? 0.03 : corto * 0.3;
+          cd = RAPIER.ColliderDesc.roundCylinder(c.alto / 2 - canto, c.radio - canto, canto);
           // El cilindro de Rapier va a lo largo de Y; se gira al eje declarado.
           const ajuste = new Quaternion();
           if (c.eje === 'x') ajuste.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);

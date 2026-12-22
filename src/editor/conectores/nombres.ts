@@ -34,6 +34,9 @@ export function nombreCortoDe(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): s
 
 export function nombreDeConector(grafo: GrafoVehiculo, def: BuscarDef, c: PasantePuesto): string {
   const de = conArticulo(nombreCortoDe(grafo, def, c.pieza), true);
+  // F17: en palabras del jugador, la camisa es el cilindro y el émbolo, el pistón.
+  if (c.clase === 'camisa') return `cilindro ${de}`;
+  if (c.clase === 'embolo') return `costado ${de}`;
   if (c.clase !== 'agujero') return `${c.clase} ${de}`;
   const n = Number(c.id.replace('agujero-', ''));
   const d = def(grafo.piezas.find((x) => x.uid === c.pieza)?.tipo ?? '');

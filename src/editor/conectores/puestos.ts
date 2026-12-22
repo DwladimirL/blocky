@@ -56,7 +56,7 @@ export function guiaDe(eje: Vec3): Vector3 {
 
 /** Los conectores de una pieza puesta (de la memoria si no cambió). */
 export function conectoresPuestos(d: DefinicionPieza, p: PiezaColocada): ConectoresPuestos {
-  const clave = JSON.stringify([p.uid, p.posicion, p.rotacion, p.parametros ?? null, p.espejada ?? false]);
+  const clave = JSON.stringify([p.uid, p.posicion, p.rotacion, p.parametros ?? null, p.espejada ?? false, p.medidas ?? null]);
   const previo = RECUERDOS.get(p);
   if (previo && previo.def === d && previo.clave === clave && previo.malla === p.malla && previo.esculpido === p.esculpido) return previo.puestos;
   const q = cuaternionDe(p.rotacion);
@@ -80,9 +80,14 @@ export function botonPuesto(c: CaraPuesta, lugar: number): Vector3 {
 /** Cuánto se pueden apartar dos ejes para contar como el mismo, en m. */
 const COAXIAL_M = 2e-3;
 
-/** ¿Pasa `entra` (eje o pasador) por `agujero`? Mismo eje, cabe y comparten un tramo. */
+/** En qué clase entra cada una de las que entran: un eje o un pasador, en un agujero; el émbolo de un pistón, en la camisa de un cilindro (F17, D-151). */
+export const DONDE_ENTRA: Partial<Record<ClaseConector, ClaseConector>> = { eje: 'agujero', pasador: 'agujero', embolo: 'camisa' };
+/** ¿Recibe a otra pieza dentro? */
+export const recibe = (c: { clase: ClaseConector }): boolean => c.clase === 'agujero' || c.clase === 'camisa';
+
+/** ¿Está `entra` (eje, pasador o émbolo) dentro de `agujero` (o de la camisa)? Mismo eje, cabe y comparten un tramo. */
 export function pasaPor(entra: PasantePuesto, agujero: PasantePuesto): boolean {
-  if (entra.clase === 'agujero' || entra.clase === 'boton' || agujero.clase !== 'agujero') return false;
+  if (DONDE_ENTRA[entra.clase] !== agujero.clase) return false;
   if (entra.radioM > agujero.radioM + TOLERANCIA_RADIO_M || Math.abs(entra.eje.dot(agujero.eje)) < 0.9999) return false;
   const dif = entra.posicion.clone().sub(agujero.posicion);
   const largo = dif.dot(agujero.eje);
@@ -90,7 +95,7 @@ export function pasaPor(entra: PasantePuesto, agujero: PasantePuesto): boolean {
   return dif.addScaledVector(agujero.eje, -largo).length() <= COAXIAL_M;
 }
 
-/** Las parejas eje–agujero que forman dos piezas, con cuál es de cada una. */
+/** Las parejas eje–agujero y émbolo–camisa que forman dos piezas, con cuál es de cada una. */
 export function parejasPasantes(a: ConectoresPuestos, b: ConectoresPuestos): { a: PasantePuesto; b: PasantePuesto }[] {
   const r: { a: PasantePuesto; b: PasantePuesto }[] = [];
   for (const x of a.pasantes) for (const y of b.pasantes) if (pasaPor(x, y) || pasaPor(y, x)) r.push({ a: x, b: y });
