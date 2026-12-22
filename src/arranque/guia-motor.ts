@@ -1,7 +1,11 @@
-// Arranque · F17 (nodo `guia-motor`, D-152): engancha la guía que dice qué le falta a un motor a medio armar. Vacío hasta que el bloque MOTOR lo llene: sin él no hay guía, Q
-// no hace nada en el taller y nada cambia a la vista. Al llenarlo: `ctx.guiaMotor`, `ctx.entrada.fijarConsultaGuia`, `fijarCerrarLazo` (`src/editor/conectores/candidatas.ts`)
-// y `mostrarEnAyuda('guia')`. Se registra tras la mesa y las medidas, así que las lee ya puestas.
+// Arranque · F17 (nodo `guia-motor`, D-152): el diagnóstico del motor a medio armar, para la guía y para la prueba, y el encaje que cierra el lazo de biela y pistón.
+// Nada de esto se ve todavía: la pantalla engancha `ctx.entrada.fijarConsultaGuia` y `mostrarEnAyuda('guia')` cuando llegue, y hasta entonces Q sigue igual.
 import type { DiagnosticoMotor } from '../contratos/motor-chico';
+import { piezasDe } from '../contratos/seleccion';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { fijarCerrarLazo } from '../editor/conectores/candidatas';
+import { cerrarLazoDeMotor } from '../editor/motor-chico/cerrar-lazo';
+import { diagnosticarConCompletar } from '../vehiculo/completar-motor';
 import type { Contexto } from './contexto';
 
 /** Lo que la guía comparte con los demás archivos de enganche (`ctx.guiaMotor`): lo lee también la prueba, para decir por qué no arranca. */
@@ -10,4 +14,15 @@ export interface GuiaMotorEnJuego {
   readonly diagnostico: DiagnosticoMotor | null;
 }
 
-export function registrarGuiaMotor(_ctx: Contexto): void {}
+export function registrarGuiaMotor(ctx: Contexto): void {
+  fijarCerrarLazo(cerrarLazoDeMotor);
+  let visto: { grafo: GrafoVehiculo; cerca: string | undefined; diagnostico: DiagnosticoMotor | null } | null = null;
+  ctx.guiaMotor = {
+    get diagnostico() {
+      const grafo = ctx.modelo.vista as GrafoVehiculo;
+      const cerca = piezasDe(ctx.taller.sel.seleccion)[0];
+      if (!visto || visto.grafo !== grafo || visto.cerca !== cerca) visto = { grafo, cerca, diagnostico: diagnosticarConCompletar(grafo, ctx.def, cerca === undefined ? {} : { cerca }) };
+      return visto.diagnostico;
+    },
+  };
+}

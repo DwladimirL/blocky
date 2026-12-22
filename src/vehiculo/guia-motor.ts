@@ -3,10 +3,10 @@
 // - Las medidas salen de los conectores de cada pieza con sus medidas elegidas y de las anclas con que se armó, no de lo que diga el reconocimiento.
 // - `listo` pide además que `motoresArmados` lo reconozca.
 // Puro.
-import { Quaternion, Vector3 } from 'three';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 import { tanquesCableados } from '../catalogo/motor/armado';
 import { triangularMalla } from '../catalogo/malla/nucleo/triangular';
-import { definicionConMedidas, medidaDe, type DefinicionPieza, type MedidasPieza } from '../contratos/catalogo';
+import { medidaDe, type DefinicionPieza, type MedidasPieza } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { Conector } from '../contratos/conectores';
 import {
@@ -28,7 +28,7 @@ import {
   type PapelMotor,
 } from '../contratos/motor-chico';
 import { unionesSinRomper, type GrafoVehiculo, type PiezaColocada, type Union } from '../contratos/vehiculo';
-import { cajaOrientada, cajasOrientadasSolapan, colliderEscalado, cuaternionDe, esculpidaDe, v3, type BuscarDef, type CajaOrientada } from './geometria';
+import { cajaOrientada, cajasOrientadasSolapan, colliderEscalado, cuaternionDe, defAjustada, esculpidaDe, v3, type BuscarDef, type CajaOrientada } from './geometria';
 import { cifrasBielaManivela, cuerposDelGrafo, motoresArmados } from './reconocer-mecanismos';
 
 const K = CONECTORES_MOTOR;
@@ -52,7 +52,7 @@ export interface ConectorPuesto {
 
 /** Un conector de una pieza puesta, con sus medidas elegidas, en el marco del vehículo; null si la pieza no lo tiene. Pura. */
 export function conectorEn(d: DefinicionPieza | undefined, p: PiezaColocada, id: string): ConectorPuesto | null {
-  const c = d && definicionConMedidas(d, p).conectores?.find((x) => x.id === id);
+  const c = d && defAjustada(d, p).conectores?.find((x) => x.id === id);
   if (!c) return null;
   const q = cuaternionDe(p.rotacion);
   const s = p.espejada ? -1 : 1;
@@ -73,7 +73,7 @@ export interface MedidasLazo {
 }
 export type MedidasDePapel = Partial<Record<PapelMotor, MedidasPieza | undefined>>;
 
-const local = (d: DefinicionPieza | undefined, medidas: MedidasPieza | undefined, id: string): Conector | undefined => d && definicionConMedidas(d, { ...(medidas ? { medidas } : {}) }).conectores?.find((c) => c.id === id);
+const local = (d: DefinicionPieza | undefined, medidas: MedidasPieza | undefined, id: string): Conector | undefined => d && defAjustada(d, medidas ? { medidas } : {}).conectores?.find((c) => c.id === id);
 
 /** Las medidas del lazo que dan esas cuatro piezas armadas; null si a una le falta un conector. Lo que no se diga vale lo de fábrica. Pura. */
 export function lazoDeMedidas(def: BuscarDef, m: MedidasDePapel): MedidasLazo | null {
@@ -302,6 +302,73 @@ function correLibre(a: LazoArmado): boolean {
   return !a.recorrido || (c.xMin - a.bulonM >= a.recorrido[0] - HOLGURA_MOTOR_M && c.xMax - a.bulonM <= a.recorrido[1] + HOLGURA_MOTOR_M);
 }
 
+// — Dónde va cada pieza para cerrar el lazo: lo usan el encaje (`src/editor/motor-chico/`) y «Completar» —
+
+/** El motor visto desde su bloque y su cigüeñal ya unido: el giro, el cilindro y la muñequilla, en el marco del vehículo. */
+export interface MarcoMotor {
+  /** Unitarios: el eje del cigüeñal, el del cilindro hacia la culata y el que cruza a los dos. */
+  n: Vector3;
+  u: Vector3;
+  w: Vector3;
+  /** Un punto del eje del cigüeñal a la altura del cilindro. */
+  centro: Vector3;
+  camisa: ConectorPuesto;
+  /** null sin cigüeñal. */
+  munequilla: ConectorPuesto | null;
+}
+
+/** El marco de un bloque, con o sin cigüeñal; null si el bloque no tiene apoyo y cilindro. Pura. */
+export function marcoDeMotor(def: BuscarDef, bloque: PiezaColocada, ciguenal: PiezaColocada | undefined): MarcoMotor | null {
+  const apoyo = conectorEn(def(bloque.tipo), bloque, K.bloque.apoyo);
+  const camisa = conectorEn(def(bloque.tipo), bloque, K.bloque.cilindro);
+  if (!apoyo || !camisa) return null;
+  const n = apoyo.eje;
+  const u = camisa.eje.clone().addScaledVector(n, -camisa.eje.dot(n)).normalize();
+  const centro = apoyo.posicion.clone().addScaledVector(n, camisa.posicion.clone().sub(apoyo.posicion).dot(n));
+  return { n, u, w: n.clone().cross(u), centro, camisa, munequilla: ciguenal ? conectorEn(def(ciguenal.tipo), ciguenal, K.ciguenal.munequilla) : null };
+}
+
+/** Dónde queda el bulón, sobre el eje del cilindro, con una biela de `largoM` en la muñequilla; null si no lo alcanza. Pura. */
+export function bulonConBiela(m: MarcoMotor, largoM: number): Vector3 | null {
+  if (!m.munequilla) return null;
+  const brazo = m.munequilla.posicion.clone().sub(m.centro);
+  const q = largoM * largoM - brazo.dot(m.w) ** 2;
+  return q > 0 ? m.centro.clone().addScaledVector(m.u, brazo.dot(m.u) + Math.sqrt(q)) : null;
+}
+
+export interface PosePieza {
+  posicion: Vector3;
+  giro: Quaternion;
+}
+
+/** El giro que lleva dos ejes de la pieza (perpendiculares) a otros dos del vehículo. */
+function giroEntre(a: Vec3, b: Vec3, A: Vector3, B: Vector3): Quaternion {
+  const base = (x: Vector3, y: Vector3) => {
+    const e1 = x.clone().normalize();
+    const e2 = y.clone().addScaledVector(e1, -y.dot(e1)).normalize();
+    return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(e1, e2, e1.clone().cross(e2)));
+  };
+  return base(A, B).multiply(base(new Vector3(...a), new Vector3(...b)).invert());
+}
+
+/** La pose de una biela con el pie en `pie` y la cabeza hacia `bulon`. null si la pieza no es una biela. Pura. */
+export function poseDeBiela(d: DefinicionPieza, medidas: MedidasPieza | undefined, m: MarcoMotor, pie: Vector3, bulon: Vector3): PosePieza | null {
+  const [a, b] = [local(d, medidas, K.biela.pie), local(d, medidas, K.biela.cabeza)];
+  if (!a || !b) return null;
+  const alLargo = new Vector3(...b.posicion).sub(new Vector3(...a.posicion));
+  const hacia = bulon.clone().sub(pie);
+  const giro = giroEntre(a.eje, v3(alLargo), m.n, hacia);
+  return { giro, posicion: pie.clone().sub(new Vector3(...a.posicion).applyQuaternion(giro)) };
+}
+
+/** La pose de un pistón con el bulón en `bulon`, derecho en su cilindro. null si la pieza no es un pistón. Pura. */
+export function poseDePiston(d: DefinicionPieza, medidas: MedidasPieza | undefined, m: MarcoMotor, bulon: Vector3): PosePieza | null {
+  const [a, b] = [local(d, medidas, K.piston.bulon), local(d, medidas, K.piston.costado)];
+  if (!a || !b) return null;
+  const giro = giroEntre(a.eje, b.eje, m.n, m.u);
+  return { giro, posicion: bulon.clone().sub(new Vector3(...a.posicion).applyQuaternion(giro)) };
+}
+
 // — El paso del cigüeñal —
 
 /** Los triángulos de una pieza tallada o con malla, en su marco; null si es la forma de su collider. */
@@ -352,14 +419,14 @@ function encierran(d: DefinicionPieza, p: PiezaColocada): CajaOrientada[] {
 
 /** ¿Se meten una en la otra? Las piezas talladas, por la caja que las envuelve. */
 export function seMeten(da: DefinicionPieza, a: PiezaColocada, db: DefinicionPieza, b: PiezaColocada): boolean {
-  const deB = encierran(definicionConMedidas(db, b), b);
-  return encierran(definicionConMedidas(da, a), a).every((x) => deB.every((y) => cajasOrientadasSolapan(x, y, CHOQUE_M)));
+  const deB = encierran(db, b);
+  return encierran(da, a).every((x) => deB.every((y) => cajasOrientadasSolapan(x, y, CHOQUE_M)));
 }
 
 /** La primera pieza que no es del motor y está en el paso del cigüeñal, o null. Lo que gira con él no estorba. */
 function enElPaso(l: Lectura, ciguenal: PiezaColocada, delMotor: ReadonlySet<Uid>): PiezaColocada | null {
   const d = l.def(ciguenal.tipo);
-  const c = d && colliderEscalado(definicionConMedidas(d, ciguenal), ciguenal);
+  const c = d && colliderEscalado(d, ciguenal);
   if (!d || !c || c.tipo !== 'cilindro') return null;
   const alEje = cuaternionDe(ciguenal.rotacion).multiply(new Quaternion().setFromUnitVectors(new Vector3(1, 0, 0), new Vector3(c.eje === 'x' ? 1 : 0, c.eje === 'y' ? 1 : 0, c.eje === 'z' ? 1 : 0))).invert();
   const centro = new Vector3(...ciguenal.posicion);
@@ -369,7 +436,7 @@ function enElPaso(l: Lectura, ciguenal: PiezaColocada, delMotor: ReadonlySet<Uid
     if (delMotor.has(p.uid) || l.cuerpo.get(p.uid) === gira) continue;
     const dp = l.def(p.tipo);
     if (!dp) continue;
-    const caja = cajaOrientada(definicionConMedidas(dp, p), p);
+    const caja = cajaOrientada(dp, p);
     if (caja.centro.distanceTo(centro) > alcance + Math.hypot(...caja.mitad)) continue;
     // Una pieza tallada se mide por su cara de verdad: una caja ahuecada con el motor dentro no estorba.
     const tallada = triangulosTallados(dp, p);
@@ -395,8 +462,8 @@ const elegida = (papel: PapelMotor, id: string, p: PiezaColocada | undefined) =>
 /** Dónde se marca un conector de una pieza: en él, o en el centro de la pieza si no lo tiene. */
 const marcar = (l: Lectura, p: PiezaColocada, id: string | null): Vec3 => redondo((id ? conectorEn(l.def(p.tipo), p, id)?.posicion : undefined) ?? new Vector3(...p.posicion));
 
-/** Lo que «Completar» pondría en este tramo, sin probarlo: null si aquí no le toca (solo pone biela y pistón, D-152). */
-export type PreguntarCompletar = (grafo: GrafoVehiculo, def: BuscarDef, falta: FaltaMotor) => OfertaCompletar | undefined;
+/** Lo que ofrece «Completar» para una falta; undefined si esa no se completa sola (solo pone biela y pistón, D-152). */
+export type PreguntarCompletar = (grafo: GrafoVehiculo, def: BuscarDef, falta: FaltaMotor, tramo: PiezasDelTramo) => OfertaCompletar | undefined;
 
 type FaltaDeTramo = FaltaMotor & { eslabon: EslabonMotor; tramo: PiezasDelTramo };
 
@@ -526,10 +593,10 @@ function faltaDeCombustible(l: Lectura, tramos: PiezasDelTramo[], litros: Readon
 const orden = new Map<CodigoFalta, number>(CODIGOS_FALTA.map((c, i) => [c, i]));
 
 /**
- * `diagnosticarMotor` con quién contesta por «Completar»: `src/vehiculo/completar-motor.ts` va aparte para poder quitarlo (D-152, por autoavance). Sin él, ninguna falta
- * lo ofrece. Pura.
+ * `diagnosticarMotor` con quién contesta por «Completar». Va por parámetro porque «Completar» vive aparte (`completar-motor.ts`, D-152) y se puede quitar: con null, ninguna
+ * falta lo ofrece. Pura.
  */
-export function diagnosticar(completar: PreguntarCompletar | null): DiagnosticarMotor {
+export function diagnosticadorDeMotor(completar: PreguntarCompletar | null): DiagnosticarMotor {
   return (entrada, def, op = {}) => {
     const l = leer(entrada, def);
     if (!l) return null;
@@ -570,10 +637,13 @@ export function diagnosticar(completar: PreguntarCompletar | null): Diagnosticar
     if (!tramo.tapado) pendientes.add('culata');
     if (motor.faltas.some((f) => f.eslabon === 'combustible')) pendientes.add('combustible');
     const cadena: DiagnosticoMotor['cadena'] = ESLABONES_MOTOR.map((eslabon) => ({ eslabon, estado: eslabon === primera?.eslabon ? 'ahora' : pendientes.has(eslabon) ? 'pendiente' : 'hecho' }));
-    const faltas = motor.faltas.map(({ eslabon: _e, tramo: _t, ...f }): FaltaMotor => {
-      const oferta = completar?.(l.grafo, def, f);
+    const faltas = motor.faltas.map(({ eslabon: _e, tramo: t, ...f }): FaltaMotor => {
+      const oferta = completar?.(l.grafo, def, f, t);
       return oferta ? { ...f, completar: oferta } : f;
     });
     return { bloque: tramo.bloque.uid, faltas, cadena, listo: faltas.length === 0, aMedias: aMedias.length };
   };
 }
+
+/** Lo que le falta a un motor para girar (D-152), sin ofrecer «Completar»: para la prueba y para quien solo pregunta si está listo. Pura. */
+export const diagnosticarMotor: DiagnosticarMotor = diagnosticadorDeMotor(null);
