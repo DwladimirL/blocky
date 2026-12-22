@@ -1358,6 +1358,46 @@ export class SimulacionVehiculo {
     }
   }
 
+  /** F15 (D-130): cuántos cuerpos tiene el vehículo ahora (sube cuando algo se suelta); sus ids van de 0 a este número. */
+  get cantidadCuerpos(): number {
+    return this.cuerpos.length;
+  }
+
+  /**
+   * F15 (D-130): escribe la pose de cada cuerpo tras el último paso, por su id, a partir de la pose `desde`: 3 números en `posiciones` y 4 (x, y, z, w) en
+   * `rotaciones`. No crea objetos: la repetición lo llama en cada paso.
+   */
+  escribirPoses(posiciones: Float64Array, rotaciones: Float32Array, desde: number): void {
+    for (let id = 0; id < this.cuerpos.length; id++) {
+      const pose = this.actuales.get(id);
+      if (!pose) continue;
+      pose.posicion.toArray(posiciones, (desde + id) * 3);
+      pose.rotacion.toArray(rotaciones, (desde + id) * 4);
+    }
+  }
+
+  /** F15: las hélices de la prueba, en el orden de `escribirRpmHelices`. */
+  get uidsHelices(): readonly Uid[] {
+    return this.helices.map((h) => h.uid);
+  }
+
+  /** F15: las rpm de cada hélice (las de `estadosHelices`), sin crear objetos. */
+  escribirRpmHelices(salida: Float64Array, desde: number): void {
+    for (let i = 0; i < this.helices.length; i++) salida[desde + i] = (this.helices[i]!.omega * 60) / (2 * Math.PI);
+  }
+
+  /** F15: 9 números por enganche: sus dos extremos en el mundo (6, en m), la fuerza (N), la separación (m) y el estado (0 esperando, 1 enganchado, 2 suelto). */
+  escribirEnganches(salida: Float64Array, desde: number): void {
+    this.puntosEnganches().forEach(({ a, b, estado }, i) => {
+      const o = desde + i * 9;
+      salida.set(a, o);
+      salida.set(b, o + 3);
+      salida[o + 6] = estado.fuerzaN;
+      salida[o + 7] = estado.separacionM;
+      salida[o + 8] = estado.estado === 'suelto' ? 2 : estado.estado === 'enganchado' ? 1 : 0;
+    });
+  }
+
   /** Pose interpolada de cada cuerpo entre los dos últimos pasos (alfa de 0 a 1). */
   poseInterpolada(cuerpo: number, alfa: number): Pose | undefined {
     const a = this.previas.get(cuerpo);

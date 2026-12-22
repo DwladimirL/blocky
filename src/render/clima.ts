@@ -177,6 +177,10 @@ export class ParticulasClima {
   readonly nieve: Points<InstancedBufferGeometry, ShaderMaterial>;
   private clima: EstadoClima = { tipo: 'seco', intensidad: 0 };
   private escalon: Pick<EscalonCalidad, 'indice' | 'densidadEfectos'> = ESCALONES_CALIDAD[0]!;
+  /** F15: el tiempo que manda la repetición (null: corre con el de cada cuadro), el último dibujado y lo que se atrasó el de cada cuadro mientras mandó ella. */
+  private tiempoFijoS: number | null = null;
+  private ultimoS = 0;
+  private atrasoS: number | null = 0;
 
   constructor(opciones: { pixelRatio?: number } = {}) {
     const col = coloresClima();
@@ -277,13 +281,27 @@ export class ParticulasClima {
     return { gotas: this.lluvia.geometry.instanceCount, copos: this.nieve.geometry.instanceCount };
   }
 
+  /** El tiempo con que se dibujaron las partículas la última vez, en s. */
+  get tiempoDibujadoS(): number {
+    return this.ultimoS;
+  }
+
+  /** F15 (D-131): con un número, las gotas y los copos se quedan en ese instante (la repetición lo mueve a su ritmo, también hacia atrás). Con null vuelven a caer solos desde donde están. */
+  fijarTiempo(tiempoS: number | null): void {
+    if (tiempoS === null && this.tiempoFijoS !== null) this.atrasoS = null;
+    if (tiempoS !== null) this.ultimoS = tiempoS;
+    this.tiempoFijoS = tiempoS;
+  }
+
   /** Una vez por cuadro: el tiempo (s) y dónde está la cámara (m). Solo uniformes: O(1) en CPU con cualquier cantidad. */
   actualizar(tiempoS: number, camara: Vector3 | Vec3): void {
     const c = Array.isArray(camara) ? camara : [camara.x, camara.y, camara.z];
+    this.atrasoS ??= tiempoS - this.ultimoS;
+    this.ultimoS = this.tiempoFijoS ?? tiempoS - this.atrasoS;
     for (const o of [this.lluvia, this.nieve]) {
       if (!o.visible) continue;
       const u = o.material.uniforms;
-      u.uTiempo!.value = tiempoS;
+      u.uTiempo!.value = this.ultimoS;
       (u.uCamara!.value as Vector3).set(c[0]!, c[1]!, c[2]!);
     }
   }
