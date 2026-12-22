@@ -6,6 +6,7 @@ import {
   EJES,
   GRUPOS_ATAJO,
   TECLAS_ATAJOS,
+  TECLAS_REPETICION,
   TITULO_GRUPO_ATAJO,
   type BotonEntrada,
   type EjeEntrada,
@@ -126,8 +127,12 @@ const FLECHAS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   const t = tablasDeTeclas();
   const j = new Juntador();
-  if (modo === 'prueba') {
+  if (modo === 'repeticion') {
+    for (const [c, m] of Object.entries(t.repeticion)) j.mapeo(c, m);
+  } else if (modo === 'prueba') {
     for (const [c, m] of Object.entries(t.manejo)) j.mapeo(c, m);
+    for (const c of TECLAS_REPETICION.repeticion) j.tecla('repeticion', 0, c);
+    for (const c of TECLAS_REPETICION.seguirPrueba) j.tecla('seguirPrueba', 0, c, 'en pausa, al volver de la repetición');
   } else if (modo === 'via' || modo === 'mundo') {
     for (const [c, m] of Object.entries(t.via)) j.mapeo(c, m, modo === 'mundo' && FLECHAS.has(c) ? SIN_SELECCION : undefined);
     j.tecla('deshacer', 0, 'Ctrl+KeyZ');
@@ -148,6 +153,7 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     j.tecla('deshacer', 0, 'Ctrl+KeyZ');
     j.tecla('rehacer', 0, 'Ctrl+KeyY');
     j.tecla('rehacer', 0, 'Ctrl+Shift+KeyZ');
+    for (const c of TECLAS_REPETICION.repeticion) j.tecla('repeticion', 0, c);
     for (const c of TECLAS_F10.duplicarVolteado) j.tecla('duplicarVolteado', 0, c);
     for (const c of TECLAS_F10.menuVacio) j.tecla('menuVacio', 0, c);
     for (const [b, teclas] of Object.entries(TECLAS_TALLER_F9) as [BotonTallerF9, readonly string[]][]) {
@@ -164,7 +170,7 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const b of TECNICO) for (const c of TECLAS_F10[b]) j.tecla(b, 0, c, 'con un campo del modo técnico en foco');
   }
   // Esc, «?» y el silencio valen en todos los modos.
-  for (const c of TECLAS_TALLER_F9.subirNivel) j.tecla('subirNivel', 0, c);
+  for (const c of TECLAS_TALLER_F9.subirNivel) j.tecla('subirNivel', 0, c, modo === 'repeticion' ? 'cierra la repetición' : undefined);
   for (const c of TECLAS_ATAJOS.ayudaTeclas) j.tecla('ayudaTeclas', 0, c);
   for (const c of TECLAS_ATAJOS.silencio) j.tecla('silencio', 0, c);
   // Las acciones sin tecla, con el botón en pantalla que las hace.
@@ -183,4 +189,4 @@ export function hojaDeAtajos(modo: ModoAyuda): GrupoHojaAtajos[] {
   );
 }
 
-export const TITULO_MODO_AYUDA: Record<ModoAyuda, string> = { taller: 'Taller', prueba: 'Prueba', via: 'Vía', mundo: 'Mundo · Objetos' };
+export const TITULO_MODO_AYUDA: Record<ModoAyuda, string> = { taller: 'Taller', prueba: 'Prueba', via: 'Vía', mundo: 'Mundo · Objetos', repeticion: 'Repetición' };

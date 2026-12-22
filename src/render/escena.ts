@@ -2069,6 +2069,17 @@ export class Escena {
     this.girarAlrededor(this.camaraManejo, r.libre, dx, dy, dt);
   }
 
+  /** Acerca (1) o aleja (−1) la cámara libre de la repetición mientras se mantiene la tecla: el doble o la mitad de lejos cada 0,6 s, dentro de sus topes. */
+  acercarRepeticion(sentido: number, dt: number): void {
+    const r = this.repeticion;
+    if (!r || r.camara !== 'libre' || sentido === 0) return;
+    const off = this.camaraManejo.position.clone().sub(r.libre.target);
+    const lejos = off.length() * 2 ** ((-sentido * dt) / 0.6);
+    off.setLength(Math.min(r.libre.maxDistance, Math.max(r.libre.minDistance, lejos)));
+    this.camaraManejo.position.copy(r.libre.target).add(off);
+    r.libre.update();
+  }
+
   /** Cierra la repetición y deja la escena como estaba: la prueba (con la misma cámara) o el taller (con la misma vista). Sin ninguna abierta, nada. */
   cerrarRepeticion(): void {
     const r = this.repeticion;

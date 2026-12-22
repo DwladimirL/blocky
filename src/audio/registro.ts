@@ -282,7 +282,11 @@ export function registrarAudio(ctx: Contexto): CuadroAudio {
       desdeColocarS = 0;
       colocarAhora();
     }
-    if (!p) return seguidor.fuera();
+    // F15: la repetición no suena, y tampoco la prueba en pausa al volver de ella.
+    if (!p || ctx.repeticion?.detenida) {
+      prueba = null;
+      return seguidor.fuera();
+    }
     if (p !== prueba) {
       prueba = p;
       seguidor.olvidar();

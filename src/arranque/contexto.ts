@@ -2,6 +2,7 @@
 // en orden, a la función `registrar…` de cada nodo; cada una llena su parte. Lo que cambia mientras se juega (la prueba, el HUD de vuelo, el
 // diagnóstico…) se lee siempre como `ctx.x` en el momento, nunca copiado, para que todos vean lo mismo.
 import type { ToquePrueba } from './toque-prueba';
+import type { RepeticionEnJuego } from './repeticion';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
 import { banderaEncendida, BANDERA_F12, BANDERA_F13 } from '../contratos/banderas';
@@ -101,6 +102,10 @@ export interface Contexto {
   volverAlTaller: () => void;
   /** BL-T14-CARGA (D-124): si se espera la física para entrar a la prueba (o la placa dice que falló), lo cancela y esconde la placa. true si había algo que cancelar. */
   cancelarCargaFisica: () => boolean;
+
+  // — repeticion-prueba (`repeticion.ts`, F15) —
+  /** La repetición de los últimos 10 s y la pausa al volver de ella. null hasta que se registra. */
+  repeticion: RepeticionEnJuego | null;
 
   // — interfaz-informacion (`interfaz.ts`) —
   ui: Interfaz;
@@ -266,6 +271,7 @@ export async function crearContexto(): Promise<Contexto> {
     bandaAvisos: null,
     toquePrueba: null,
     prueba: null,
+    repeticion: null,
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,

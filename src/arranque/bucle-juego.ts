@@ -88,6 +88,8 @@ export function registrarBucle(ctx: Contexto): void {
   const bucle = new Bucle({
     alCuadro: (dt) => {
       const a = entrada.leer(cuadro++);
+      // F15 (D-132): con la repetición abierta, la entrada es toda de sus mandos; si no, Mayús + P o «Repetición» la abren.
+      if (ctx.repeticion?.atender(a, dt)) return;
       aceleradorHud = a.ejes.acelerar;
       aceleradorBanco = a.ejes.aceleradorBanco;
       // Reaparecer olvida lo que el diagnóstico recuerda de la cuesta (la espera de 1 s de «Falta fuerza»).
@@ -122,17 +124,33 @@ export function registrarBucle(ctx: Contexto): void {
         return;
       }
       ctx.capas?.procesar(a);
-      if (ctx.prueba) ctx.prueba.fijarAcciones(a);
+      if (ctx.prueba) {
+        // F15: en pausa al volver de la repetición, el vehículo no recibe mandos.
+        if (!ctx.repeticion?.enPausa) ctx.prueba.fijarAcciones(a);
+      }
       else taller.procesar(ctx.procesarSeleccionAmplia(a), dt);
     },
-    alPaso: (dt) => ctx.prueba?.avanzar(dt),
+    alPaso: (dt) => {
+      if (!ctx.repeticion?.detenida) ctx.prueba?.avanzar(dt);
+    },
     alDibujar: (alfa, dt) => {
       const prueba = ctx.prueba;
       const vuelo = ctx.vuelo;
       const dibujoEnganches = ctx.dibujoEnganches;
       const ahora = performance.now();
       medidor.marcar(ahora);
-      prueba?.dibujar(alfa, dt);
+      const repe = ctx.repeticion;
+      if (repe?.abierta) {
+        // F15: la escena la mueve el reproductor. Ni física, ni telemetría, ni avisos; el sonido calla solo.
+        repe.cuadro(dt);
+        sonarCuadro(dt, 0);
+        escena.dibujar();
+        return;
+      }
+      const enPausa = !!repe?.enPausa;
+      // En pausa se dibuja el último paso, quieto (`alfa` seguiría moviéndose entre los dos últimos).
+      if (repe && enPausa) dt = repe.dtEnPausa(dt);
+      prueba?.dibujar(enPausa ? 1 : alfa, dt);
       // F12: los chevrones de las Cintas del vehículo corren en la prueba (quietas sin `?f12`: `escena.cintasQuietas`).
       if (prueba) escena.avanzarCintas(dt);
       if (prueba && dibujoEnganches) dibujoEnganches.actualizar(prueba.sim.puntosEnganches());
@@ -141,7 +159,9 @@ export function registrarBucle(ctx: Contexto): void {
       ctx.modoEscenario?.cuadro();
       sonarCuadro(dt, aceleradorHud);
       telemetriaCuadro(ahora);
-      if (prueba) cuadroF12(ctx, prueba, dt, baseFps);
+      repe?.cuadroPrueba(ahora);
+      if (prueba && enPausa) ctx.modoEscenario?.dibujo.ponerPoses(prueba.sim.objetos?.poses() ?? []);
+      else if (prueba) cuadroF12(ctx, prueba, dt, baseFps);
       else if (ctx.f12) baseFps.taller(medidor.fps);
       ctx.cuadroGizmo();
       escena.dibujar();
@@ -172,7 +192,7 @@ export function registrarBucle(ctx: Contexto): void {
         ui.mostrarEstadoLogica(prueba.estadoLogica);
         const pruebaGrafo = ctx.pruebaGrafo;
         const pruebaHoja = ctx.pruebaHoja;
-        if (pruebaGrafo && pruebaHoja) {
+        if (pruebaGrafo && pruebaHoja && !enPausa) {
           ctx.mostrarDiag(diagnosticarPrueba({ grafo: pruebaGrafo, def, telemetria: prueba.telemetria, hoja: pruebaHoja, acelerador: aceleradorHud, tiempoMs: ahora }));
         }
       }
