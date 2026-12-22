@@ -15,6 +15,9 @@ import { registrarSeleccionAmplia } from './arranque/seleccion-amplia';
 import { registrarEncaje } from './arranque/encaje';
 import { registrarGizmo } from './arranque/gizmo';
 import { registrarDibujo } from './arranque/dibujo';
+import { registrarMesa } from './arranque/mesa';
+import { registrarMedidas } from './arranque/medidas';
+import { registrarGuiaMotor } from './arranque/guia-motor';
 import { registrarVia } from './arranque/via';
 import { registrarConvoy } from './arranque/convoy';
 import { registrarEscenario } from './arranque/escenario';
@@ -82,6 +85,10 @@ async function arrancar(): Promise<void> {
   registrarGizmo(ctx);
   // — dibujo-caras — (F16): tras el gizmo, cuyos gestos usa el asa de hondo
   registrarDibujo(ctx);
+  // — mesa-detalle, piezas-chicas y guia-motor — (F17): la mesa primero, porque las otras dos leen si está abierta; la guía al final, porque usa las dos
+  registrarMesa(ctx);
+  registrarMedidas(ctx);
+  registrarGuiaMotor(ctx);
   // — rieles — (F8): modo «Vía» y convoy
   const via = registrarVia(ctx);
   registrarConvoy(ctx);
