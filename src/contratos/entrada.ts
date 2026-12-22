@@ -63,6 +63,19 @@ export const BOTONES = [
   // F13 (BL-T13-CIERRE-B, BL-P11 `Clima.md`): N abre o cierra la hoja «Clima y terreno» en la prueba (solo con `?f13`; sin la hoja no hace nada). Aditivo: va entre
   // «enfocar» y «ver todo», un hueco que ninguna prueba fija (el orden no tiene otro efecto: son claves).
   'abrirClima',
+  // F15 (BL-T15-REPETICION, D-132, `Repeticion.md`): abrir la repetición (en la prueba y en el taller), sus mandos y «▶ Seguir» de la prueba en pausa. La cámara usa
+  // `camaraSiguiente`, `camaraX` y `camaraY`; salir, `subirNivel`. Aditivo: van en el mismo hueco libre que «Clima y terreno». Teclas en `TECLAS_REPETICION`.
+  'repeticion',
+  'repeticionMarcha',
+  'repeticionAtras',
+  'repeticionAdelante',
+  'repeticionCuadroAtras',
+  'repeticionCuadroAdelante',
+  'repeticionLenta',
+  'repeticionRapida',
+  'repeticionAcercar',
+  'repeticionAlejar',
+  'seguirPrueba',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -257,12 +270,48 @@ export const TECLAS_ATAJOS = {
   silencio: ['Shift+KeyM'],
 } as const satisfies Record<(typeof BOTONES_ATAJOS)[number], readonly string[]>;
 
-/** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía» y «Mundo · Objetos» (dentro de la Vía, F12). */
-export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo';
-export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo'] as const satisfies readonly ModoAyuda[];
+// — F15 (BL-T15-REPETICION, D-132): la repetición de la prueba —
+
+/** Los botones de la repetición, en el orden de `BOTONES`. */
+export const BOTONES_REPETICION = [
+  'repeticion',
+  'repeticionMarcha',
+  'repeticionAtras',
+  'repeticionAdelante',
+  'repeticionCuadroAtras',
+  'repeticionCuadroAdelante',
+  'repeticionLenta',
+  'repeticionRapida',
+  'repeticionAcercar',
+  'repeticionAlejar',
+  'seguirPrueba',
+] as const satisfies readonly BotonEntrada[];
+
+/**
+ * Las teclas de la repetición, con el formato de `TECLAS_TALLER_F9`. `repeticion` vale en la prueba y en el taller (Mayús + P; la P sola sigue siendo «Probar» y la
+ * pausa del banco); `seguirPrueba`, solo con la prueba en pausa al volver de ella; las demás, solo con la repetición abierta, junto con W A S D (`camaraX`,
+ * `camaraY`), C (`camaraSiguiente`) y Esc (`subirNivel`). Con ella abierta ninguna tecla del manejo ni del taller vale.
+ */
+export const TECLAS_REPETICION = {
+  repeticion: ['Shift+KeyP'],
+  repeticionMarcha: ['Space'],
+  repeticionAtras: ['ArrowLeft'],
+  repeticionAdelante: ['ArrowRight'],
+  repeticionCuadroAtras: ['Shift+ArrowLeft'],
+  repeticionCuadroAdelante: ['Shift+ArrowRight'],
+  repeticionLenta: ['ArrowDown'],
+  repeticionRapida: ['ArrowUp'],
+  repeticionAcercar: ['Equal', 'NumpadAdd'],
+  repeticionAlejar: ['Minus', 'NumpadSubtract'],
+  seguirPrueba: ['Space'],
+} as const satisfies Record<(typeof BOTONES_REPETICION)[number], readonly string[]>;
+
+/** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía», «Mundo · Objetos» (dentro de la Vía, F12) y la repetición (F15). */
+export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo' | 'repeticion';
+export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo', 'repeticion'] as const satisfies readonly ModoAyuda[];
 
 /** Los grupos de la hoja «?», en el orden en que salen. */
-export const GRUPOS_ATAJO = ['general', 'camara', 'piezas', 'elegir', 'copiar', 'vistas', 'capas', 'modelar', 'tecnico', 'manejo', 'mecanismos', 'banco', 'via'] as const;
+export const GRUPOS_ATAJO = ['general', 'camara', 'piezas', 'elegir', 'copiar', 'vistas', 'capas', 'modelar', 'tecnico', 'manejo', 'repeticion', 'mecanismos', 'banco', 'via'] as const;
 export type GrupoAtajo = (typeof GRUPOS_ATAJO)[number];
 export const TITULO_GRUPO_ATAJO: Record<GrupoAtajo, string> = {
   general: 'Modos y ayuda',
@@ -275,6 +324,7 @@ export const TITULO_GRUPO_ATAJO: Record<GrupoAtajo, string> = {
   modelar: 'Modelar la malla',
   tecnico: 'Modo técnico',
   manejo: 'Manejar',
+  repeticion: 'Repetición',
   mecanismos: 'Mecanismos y lógica',
   banco: 'Banco del motor',
   via: 'Vía',
@@ -396,6 +446,17 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   ayudaTeclas: { texto: 'Esta hoja de atajos', grupo: 'general' },
   silencio: { texto: 'Silenciar o activar el sonido', grupo: 'general' },
   abrirClima: { texto: 'Abrir o cerrar Clima y terreno', grupo: 'manejo' },
+  repeticion: { texto: 'Ver la repetición de los últimos 10 s', grupo: 'general' },
+  repeticionMarcha: { texto: 'Correr, pausar o ver de nuevo', grupo: 'repeticion' },
+  repeticionAtras: { texto: 'Atrás 0,5 s', grupo: 'repeticion' },
+  repeticionAdelante: { texto: 'Adelante 0,5 s', grupo: 'repeticion' },
+  repeticionCuadroAtras: { texto: 'Un cuadro atrás', grupo: 'repeticion' },
+  repeticionCuadroAdelante: { texto: 'Un cuadro adelante', grupo: 'repeticion' },
+  repeticionLenta: { texto: 'Más lento (1×, ½×, ¼×)', grupo: 'repeticion' },
+  repeticionRapida: { texto: 'Más rápido (¼×, ½×, 1×)', grupo: 'repeticion' },
+  repeticionAcercar: { texto: 'Acercar la cámara Libre', grupo: 'camara' },
+  repeticionAlejar: { texto: 'Alejar la cámara Libre', grupo: 'camara' },
+  seguirPrueba: { texto: 'Seguir la prueba', grupo: 'manejo' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },

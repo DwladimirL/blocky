@@ -62,7 +62,8 @@ export class ToquePrueba {
     this.placa = this.insignia.previousElementSibling as HTMLElement;
     const lienzo = ctx.lienzo;
     lienzo.addEventListener('pointerdown', (e) => {
-      this.abajo = ctx.prueba ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+      // F15: con la repetición abierta, la escena es de su cámara.
+      this.abajo = ctx.prueba && !ctx.repeticion?.abierta ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
     });
     lienzo.addEventListener('pointerup', (e) => {
       const a = this.abajo;

@@ -122,6 +122,8 @@ export function registrarPrueba(ctx: Contexto): void {
     // BL-T13-ARREGLOS (A12): con `?f13`, una hélice que ningún motor mueve se dice al empezar.
     for (const a of prueba.avisosAlEmpezar()) ctx.bandaAvisos?.avisar(a);
     ctx.prueba = prueba;
+    // F15: otra prueba suelta la grabación de la anterior.
+    ctx.repeticion?.alEmpezarPrueba();
     if (convoy && prueba.convoy) {
       pantallaConvoy.empezarPrueba(convoy, prueba.convoy);
       ctx.dibujoEnganches = new DibujoEnganches(escena.scene);
@@ -156,6 +158,8 @@ export function registrarPrueba(ctx: Contexto): void {
   function volverAlTaller(): void {
     const prueba = ctx.prueba;
     if (!prueba) return;
+    // F15 (D-132): cierra la repetición si está abierta y guarda lo grabado, para verlo desde el taller.
+    ctx.repeticion?.alVolverAlTaller(prueba.grabacion);
     // BL-VR-20: antes de `salir()` (que libera la física y manda el daño al taller), el golpe de cada unión que se cortó, para el diagnóstico.
     if (ctx.f13) {
       for (const l of prueba.danoFinal.resumen.lineas) {
@@ -245,6 +249,8 @@ function registrarCargaFisica(ctx: Contexto): void {
         if (esta.cancelada || espera !== esta) return;
         espera = null;
         placa.mostrar(null);
+        // El foco estaba en «Volver al taller» (BL-VR-22): vuelve a la escena, como al cancelar.
+        ctx.lienzo.focus({ preventScroll: true });
         if (!ctx.prueba) ctx.entrarPrueba();
       },
       () => {

@@ -19,6 +19,7 @@ import { registrarEscenario } from './arranque/escenario';
 import { registrarToquePrueba } from './arranque/toque-prueba';
 import { registrarEjemplos } from './arranque/ejemplos';
 import { registrarPrueba } from './arranque/prueba';
+import { registrarRepeticion } from './arranque/repeticion';
 import { registrarPlanos } from './arranque/planos';
 import { registrarBucle } from './arranque/bucle-juego';
 import { registrarDepuracion } from './arranque/depuracion';
@@ -93,6 +94,8 @@ async function arrancar(): Promise<void> {
   // — manejo-vehiculo — y — guardado-planos —
   registrarPrueba(ctx);
   registrarPlanos(ctx);
+  // — repeticion-prueba — (F15): los últimos 10 s de la prueba
+  registrarRepeticion(ctx);
 
   // — bucle —
   registrarBucle(ctx);

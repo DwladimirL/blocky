@@ -223,9 +223,11 @@ async function laptop(nav) {
   await page.waitForFunction(() => window.__blocky && window.__blocky.estado, null, { timeout: 60000 });
   await esperar(800);
   afirmar((await k.guia()) === null, 'al recargar no vuelve sola');
-  // «Más» con el teclado: Enter abre el menú, Enter en «Guía de primeros pasos»; Tab llega a «Siguiente» y Esc la salta.
+  // «Más» con el teclado: Enter abre el menú con el foco en su primera fila («Repetición», F15) y Tab llega a «Guía de primeros pasos»; Tab llega a «Siguiente» y Esc la salta.
   await k.enter('[data-prueba="primeros-mas"]');
-  afirmar(await page.evaluate(() => document.activeElement?.dataset?.prueba === 'abrir-guia'), 'Enter en «Más» abre el menú con el foco en «Guía de primeros pasos»');
+  afirmar(await page.evaluate(() => document.activeElement?.dataset?.accion === 'repeticion'), 'Enter en «Más» abre el menú con el foco en «Repetición»');
+  await page.keyboard.press('Tab');
+  afirmar(await page.evaluate(() => document.activeElement?.dataset?.prueba === 'abrir-guia'), 'Tab pasa a «Guía de primeros pasos»');
   await page.keyboard.press('Enter');
   await esperar(400);
   let g = await k.guia();

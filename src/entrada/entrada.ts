@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, type ModoAyuda } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_REPETICION, type ModoAyuda } from '../contratos/entrada';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
 import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_F11, TECLAS_PINCEL_TECLADO, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
@@ -150,6 +150,24 @@ for (const b of ['ayudaTeclas', 'silencio'] as const) for (const t of TECLAS_ATA
 export const EVENTO_ALTERNAR_SILENCIO = 'bl:alternar-silencio';
 
 /**
+ * F15 (BL-T15-REPETICION, `TECLAS_REPETICION`): la tabla de la repetición abierta. Es la única que vale entonces: ni el vehículo ni el taller se enteran de una tecla.
+ * W A S D giran la cámara (la primera pasa a Libre), C pasa a la siguiente y Esc sale.
+ */
+const REPETICION: Record<string, Mapeo> = {
+  KeyA: { eje: 'camaraX', valor: -1 },
+  KeyD: { eje: 'camaraX', valor: 1 },
+  KeyW: { eje: 'camaraY', valor: 1 },
+  KeyS: { eje: 'camaraY', valor: -1 },
+  KeyC: { boton: 'camaraSiguiente' },
+};
+for (const [boton, teclas] of Object.entries(TECLAS_REPETICION) as [BotonEntrada, readonly string[]][]) {
+  if (boton !== 'repeticion' && boton !== 'seguirPrueba') for (const t of teclas) REPETICION[t] = { boton };
+}
+/** Las que se mantienen (la cámara se acerca mientras se aprietan) y las que se repiten con la repetición del teclado (el tiempo). */
+const MANTIENEN_REPETICION = new Set<BotonEntrada>(['repeticionAcercar', 'repeticionAlejar']);
+const REPITEN_REPETICION = new Set<BotonEntrada>(['repeticionAtras', 'repeticionAdelante', 'repeticionCuadroAtras', 'repeticionCuadroAdelante']);
+
+/**
  * BL-MJ-5: las tablas de teclas de siempre, de solo lectura, para armar la hoja «?» (`src/entrada/atajos.ts`) desde lo que de verdad hace cada tecla.
  * `taller`, `manejo` y `via`: código → acción; `tallerCtrl`: código con Ctrl → botón (copiar, pegar, duplicar, elegir todo y Planos).
  */
@@ -157,9 +175,10 @@ export function tablasDeTeclas(): {
   taller: Readonly<Record<string, Mapeo>>;
   manejo: Readonly<Record<string, Mapeo>>;
   via: Readonly<Record<string, Mapeo>>;
+  repeticion: Readonly<Record<string, Mapeo>>;
   tallerCtrl: Readonly<Record<string, BotonEntrada>>;
 } {
-  return { taller: TALLER, manejo: MANEJO, via: VIA, tallerCtrl: { ...TALLER_CTRL, ...TALLER_CTRL_ATAJOS } };
+  return { taller: TALLER, manejo: MANEJO, via: VIA, repeticion: REPETICION, tallerCtrl: { ...TALLER_CTRL, ...TALLER_CTRL_ATAJOS } };
 }
 export type { Mapeo };
 
@@ -226,6 +245,9 @@ export class EstadoEntrada {
   private modelarMalla = false;
   /** BL-T11-ASAS: ¿está abierta la pestaña Pincel? Se pregunta en cada tecla (lo engancha `src/arranque/gizmo.ts`); sin consulta, nunca. */
   private consultaPincel: (() => boolean) | null = null;
+  /** F15: la repetición está abierta (su tabla de teclas es la única que vale) y la prueba quedó en pausa al volver de ella (Espacio la sigue). */
+  private repeticion = false;
+  private pausa = false;
   /** BL-MJ-5: quienes oyen un botón (Probar, Lógica, Planos, herramientas, la hoja «?»). Se avisan después del cuadro, fuera de `leer()`. */
   private oyentes = new Map<BotonEntrada, Set<(fuente: FuenteEntrada) => void>>();
   /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
@@ -291,6 +313,7 @@ export class EstadoEntrada {
    * mantenida; los botones del gizmo cuentan una pulsación por repetición, los demás siguen mantenidos.
    */
   procesarTecla(codigo: string, bajando: boolean, mod: Modificadores = { ctrl: false, shift: false }, repetida = false): boolean {
+    if (this.repeticion) return this.teclaDeRepeticion(codigo, bajando, mod, repetida);
     if (!bajando && this.teclas.has(codigo) && !(this.perfil.modo === 'manejo' ? MANEJO : this.modoVia ? VIA : TALLER)[codigo]) {
       // Una tecla del gizmo (Tab, Esc) que no está en la tabla de siempre: se suelta aquí.
       this.teclas.delete(codigo);
@@ -301,6 +324,14 @@ export class EstadoEntrada {
     if (global) {
       if (bajando && !repetida) this.pulsarUnaVez(global, 'teclado');
       return true;
+    }
+    // F15 (`TECLAS_REPETICION`): Mayús + P abre la repetición en la prueba y en el taller (la P sola sigue igual); Espacio sigue la prueba en pausa.
+    if (bajando && !mod.ctrl && !mod.alt && !this.modoVia) {
+      const abre = mod.shift && codigo === 'KeyP';
+      if (abre || (this.pausa && codigo === 'Space')) {
+        if (!repetida) this.pulsarUnaVez(abre ? 'repeticion' : 'seguirPrueba', 'teclado');
+        return true;
+      }
     }
     // BL-T11-ASAS: con el Pincel abierto, Espacio, [ ], Mayús + [ ] son del pincel (ganan a «punto siguiente/anterior»).
     if (!mod.ctrl && !mod.alt && this.pincelAbierto) {
@@ -377,6 +408,25 @@ export class EstadoEntrada {
     return true;
   }
 
+  /** F15: una tecla con la repetición abierta. Con Ctrl o Alt es del navegador; «?» y el silencio valen como en los demás modos. */
+  private teclaDeRepeticion(codigo: string, bajando: boolean, mod: Modificadores, repetida: boolean): boolean {
+    if (!bajando) return this.teclas.delete(codigo) || codigo in REPETICION;
+    if (mod.ctrl || mod.alt) return false;
+    const clave = claveDeTecla(codigo, { ctrl: false, shift: mod.shift });
+    const m: Mapeo | undefined = codigo === 'Escape' ? { boton: 'subirNivel' } : (REPETICION[clave] ?? REPETICION[codigo]);
+    const global = TECLAS_GLOBALES.get(clave);
+    if (global || !m) {
+      if (global && !repetida) this.pulsarUnaVez(global, 'teclado');
+      return !!global;
+    }
+    if ('eje' in m || MANTIENEN_REPETICION.has(m.boton)) {
+      this.teclas.set(codigo, m);
+      if ('boton' in m) this.retenidos.add(m.boton);
+    } else if (!repetida || REPITEN_REPETICION.has(m.boton)) this.botonesUnaVez.add(m.boton);
+    this.fuente = 'teclado';
+    return true;
+  }
+
   /** El joystick virtual o el arrastre táctil fijan un eje. */
   fijarEje(eje: EjeEntrada, valor: number, fuente: FuenteEntrada = 'toque'): void {
     this.ejeTactil[eje] = Math.max(-1, Math.min(1, valor));
@@ -419,12 +469,24 @@ export class EstadoEntrada {
     this.soltarTodo();
   }
 
+  /** F15: abre o cierra la repetición (sus teclas son las únicas que valen). Suelta lo que estaba apretado: al volver, los ejes están en 0. */
+  fijarRepeticion(si: boolean): void {
+    this.repeticion = si;
+    this.soltarTodo();
+  }
+
+  /** F15: la prueba quedó en pausa al volver de la repetición: Espacio la sigue en vez de frenar. */
+  fijarPausa(si: boolean): void {
+    this.pausa = si;
+  }
+
   get enModoVia(): boolean {
     return this.modoVia;
   }
 
-  /** BL-MJ-5: el modo que muestra la hoja «?»: la prueba, «Mundo · Objetos» (dentro de la Vía), el modo «Vía» o el taller. */
+  /** BL-MJ-5: el modo que muestra la hoja «?»: la repetición, la prueba, «Mundo · Objetos» (dentro de la Vía), el modo «Vía» o el taller. */
   get modoAyuda(): ModoAyuda {
+    if (this.repeticion) return 'repeticion';
     if (this.perfil.modo === 'manejo') return 'prueba';
     if (this.modoVia) return this.objetosMundo ? 'mundo' : 'via';
     return 'taller';
@@ -510,11 +572,22 @@ export function teclaEsDelControl(codigo: string, destino: DestinoTecla | EventT
   return typeof d.closest === 'function' && d.closest(SELECTOR_CONTROL) != null;
 }
 
+/**
+ * BL-VR-24: con la repetición abierta, + y − valen por el carácter, en cualquier distribución (en la española, + es `BracketRight` y − es `Slash`), como «?».
+ * Las demás teclas, y las del teclado numérico, siguen por su código. Pura.
+ */
+export function codigoEnRepeticion(codigo: string, caracter: string): string {
+  if (codigo.startsWith('Numpad')) return codigo;
+  return caracter === '+' ? 'Equal' : caracter === '-' ? 'Minus' : codigo;
+}
+
 /** Ata el teclado y la pérdida de foco del navegador al estado. Devuelve la función para soltar. */
 export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => void {
   const esCampo = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
   // F9: Tab es del gizmo solo si el foco no está en un control de la interfaz (en un botón, Tab sigue recorriendo la página).
   const focoLibre = (t: EventTarget | null) => !(t instanceof HTMLElement) || t === document.body || t === document.documentElement || t.tagName === 'CANVAS';
+  // BL-VR-24: con qué código entró cada tecla, para soltar la misma aunque al soltarla el carácter sea otro (Mayús se soltó antes).
+  const comoEntro = new Map<string, string>();
   const abajo = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;
     // BL-MJ-5: «?» abre la hoja de atajos por el carácter, en cualquier distribución (en la española es Mayús + ', no Mayús + /).
@@ -529,15 +602,18 @@ export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => v
     // Esc que ya usó un diálogo (lo cerró con preventDefault) no sube otro nivel.
     if (e.code === 'Escape' && e.defaultPrevented) return;
     const mod: Modificadores = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey };
+    const codigo = estado.modoAyuda === 'repeticion' ? codigoEnRepeticion(e.code, e.key) : e.code;
+    if (codigo !== e.code) comoEntro.set(e.code, codigo);
     if (e.repeat && !(e.ctrlKey || e.metaKey)) {
-      if (estado.procesarTecla(e.code, true, mod, true)) e.preventDefault();
+      if (estado.procesarTecla(codigo, true, mod, true)) e.preventDefault();
       return;
     }
-    if (estado.procesarTecla(e.code, true, mod)) e.preventDefault();
+    if (estado.procesarTecla(codigo, true, mod)) e.preventDefault();
   };
   const arriba = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;
-    estado.procesarTecla(e.code, false);
+    estado.procesarTecla(comoEntro.get(e.code) ?? e.code, false);
+    comoEntro.delete(e.code);
   };
   const soltar = () => estado.soltarTodo();
   const visibilidad = () => {

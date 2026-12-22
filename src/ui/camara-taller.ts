@@ -8,7 +8,7 @@ import type { BotonEntrada } from '../contratos/entrada';
 import { EVENTO_VISTA_TALLER, VISTAS, type DetalleVistaTaller, type IdVista } from '../render/vistas-taller';
 import { engancharAyuda, textoAyuda } from './barra-contextual';
 import { claseTamano, esTelefonoClase } from './clase-tamano';
-import { EVENTO_ZONA_LIBRE, type Reserva } from './zona-libre';
+import { EVENTO_ZONA_LIBRE, type Caja, type Reserva } from './zona-libre';
 
 const BOTON_DE_VISTA: Record<IdVista, BotonEntrada> = {
   frente: 'vistaFrente',
@@ -32,9 +32,30 @@ export function botonEncuadrar(haySeleccion: boolean | null): BotonEntrada {
   return haySeleccion ? 'enfocar' : 'verTodo';
 }
 
-/** Dónde poner la columna: dentro de la zona libre, a `margen` px de su esquina de arriba a la izquierda. */
-export function lugarColumna(r: Reserva, margen = 8): { izquierda: number; arriba: number } {
-  return { izquierda: Math.round(r.izquierda + margen), arriba: Math.round(r.arriba + margen) };
+/**
+ * Dónde poner la columna: dentro de la zona libre, a `margen` px de su esquina de arriba a la izquierda. `tapa` (BL-VR-22) es el grupo de la izquierda
+ * de la barra («◀ Taller», Blocky, el modo y los FPS): si la columna caería encima (en «A» con Lógica abierta la paleta se esconde y la zona libre
+ * empieza en x = 0), baja hasta debajo de él.
+ */
+export function lugarColumna(r: Reserva, margen = 8, tapa: Caja | null = null): { izquierda: number; arriba: number } {
+  const izquierda = Math.round(r.izquierda + margen);
+  let arriba = Math.round(r.arriba + margen);
+  if (tapa && izquierda < tapa.derecha && arriba < tapa.abajo) arriba = Math.round(tapa.abajo + margen);
+  return { izquierda, arriba };
+}
+
+/** El grupo de la izquierda de la barra que la columna no debe tapar: la caja que junta lo que se ve de «◀ Taller», la marca, el modo y los FPS. */
+function grupoIzquierdoBarra(): Caja | null {
+  let caja: Caja | null = null;
+  for (const el of document.querySelectorAll<HTMLElement>('.bl-barra > .bl-subir, .bl-barra > .bl-marca, .bl-barra > .bl-modo, .bl-barra > .bl-fps')) {
+    if (el.hidden) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    caja = caja
+      ? { izquierda: Math.min(caja.izquierda, r.left), arriba: Math.min(caja.arriba, r.top), derecha: Math.max(caja.derecha, r.right), abajo: Math.max(caja.abajo, r.bottom) }
+      : { izquierda: r.left, arriba: r.top, derecha: r.right, abajo: r.bottom };
+  }
+  return caja;
 }
 
 /** La tecla de cada vista, para la ayuda de «Vistas» (de `VISTAS`: 1 a 6, y 0 la libre). */
@@ -123,6 +144,11 @@ export class CamaraTallerUI {
     this.raiz.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.colocar(reservaInicial);
     document.addEventListener(EVENTO_ZONA_LIBRE, (e) => this.colocar((e as CustomEvent<Reserva>).detail));
+    // BL-VR-22: «◀ Taller» sale y se va sin cambiar la zona libre; al cambiar lo que se ve de la barra, la columna se recoloca.
+    const barra = document.querySelector('.bl-barra');
+    if (barra && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => this.colocar(this.reserva)).observe(barra, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    }
     document.addEventListener(EVENTO_VISTA_TALLER, (e) => this.marcar((e as CustomEvent<DetalleVistaTaller>).detail.vista));
   }
 
@@ -131,8 +157,11 @@ export class CamaraTallerUI {
     this.botonVistas.setAttribute('aria-expanded', String(si));
   }
 
+  private reserva: Reserva = { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 };
+
   private colocar(r: Reserva): void {
-    const l = lugarColumna(r);
+    this.reserva = r;
+    const l = lugarColumna(r, 8, grupoIzquierdoBarra());
     this.raiz.style.left = `${l.izquierda}px`;
     this.raiz.style.top = `${l.arriba}px`;
   }

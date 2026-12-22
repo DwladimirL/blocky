@@ -2,17 +2,20 @@
 // BL-MJ-2: el autoguardado del taller (2 s después de cada cambio, una ranura) y, al abrir, la hoja «Seguir con lo de la última vez · Empezar de cero».
 // BL-VR-10: si la placa «Algo falló» dejó una copia de rescate más nueva, la hoja ofrece además «Recuperar el vehículo de antes del fallo».
 // Sin IndexedDB todo cae a la memoria de la pestaña y se avisa una vez («no se guarda al cerrar»).
+// BL-T15-ENLACE (D-13): «Copiar enlace» (el plano comprimido en la dirección, `planos/enlace.ts` + `ui/compartir.ts`) y abrir uno al llegar o al pegarlo.
 // BL-MJ-15: «Plano con cotas…» en el panel de Planos (hoja A4 con vistas y cotas, `planos/dibujo/` + `ui/dibujo-tecnico.ts`), e importar guarda en «Planos».
 import { recortarMecanicaDeGrafo } from '../editor/motor';
 import { dibujarHoja, nombreArchivoSvg } from '../planos/dibujo/hoja';
-import { guardarImportado, leerArchivoImportado } from '../planos/dibujo/importar';
+import { guardarImportado, leerArchivoImportado, nombreLibre } from '../planos/dibujo/importar';
+import { crearEnlace, direccionSinPlano, leerEnlace, planoDelFragmento } from '../planos/enlace';
 import { calcularHoja } from '../stats/calculo';
+import { HojaCompartir } from '../ui/compartir';
 import { HojaDibujoTecnico } from '../ui/dibujo-tecnico';
 import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almacen';
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
 import { HojaRecuperar } from '../ui/recuperar';
-import { leerGrafo, motivoCintasDescartadas, motivoDanosDescartados } from '../vehiculo/serializacion';
+import { aTexto, leerGrafo, motivoCintasDescartadas, motivoDanosDescartados, serializarGrafo } from '../vehiculo/serializacion';
 
 /** Lo que da `leerGrafo` (el tipo no se exporta). */
 type ResultadoLectura = ReturnType<typeof leerGrafo>;
@@ -114,6 +117,70 @@ export function registrarPlanos(ctx: Contexto): void {
     if (p) exportarArchivo(p);
   }
 
+  // — BL-T15-ENLACE: compartir por enlace —
+  let compartir: HojaCompartir | null = null;
+  /** Abre la hoja con el enlace del plano guardado `id`; sin `id`, el del vehículo del taller. */
+  async function compartirPlano(id?: string): Promise<void> {
+    const guardado = id ? await almacen?.cargar(id) : undefined;
+    if (id && !guardado) return ui.aviso('No encontré ese plano.', 'mal');
+    const plano = guardado ?? crearPlano(modelo.grafo, modelo.vista.nombre, null);
+    compartir ??= new HojaCompartir();
+    await compartir.abrir({
+      nombre: plano.nombre,
+      crear: () => crearEnlace({ ...plano.vehiculo.grafo, nombre: plano.nombre }, location.origin + location.pathname, (t) => !!def(t)),
+      exportar: () => exportarArchivo(plano),
+    });
+  }
+  ctx.raiz.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-accion="enlace"]');
+    if (b) void compartirPlano(b.dataset.id);
+  });
+
+  /**
+   * Antes de abrir un enlace encima, lo de la última vez que aún no se eligió (autoguardado o rescate) se guarda en «Planos», sin pisar ninguno, y pasa por
+   * el taller para que Deshacer también vuelva a ello. Si ya hay un plano igual con ese nombre, no se repite. Devuelve los nombres con que quedaron.
+   */
+  async function conservarAnteriores(vehiculos: unknown[]): Promise<string[]> {
+    const nombres: string[] = [];
+    for (const v of vehiculos) {
+      const r = leerGrafo(v, (t) => !!def(t));
+      if (!r.ok) continue;
+      modelo.reemplazar(r.grafo);
+      const nombre = r.grafo.nombre || 'Vehículo sin nombre';
+      try {
+        const igual = await almacen?.porNombre(nombre);
+        if (igual && aTexto(igual.vehiculo.grafo) === aTexto({ ...r.grafo, nombre })) nombres.push(nombre);
+        else if (almacen) nombres.push((await guardarImportado(almacen, r.grafo, nombre)).plano.nombre);
+      } catch {
+        /* sin sitio donde guardar queda Deshacer */
+      }
+    }
+    return nombres;
+  }
+
+  /** Abre el plano de un enlace. Un enlace roto avisa y deja el taller como está: false. */
+  async function abrirEnlace(datos: string, anteriores: unknown[]): Promise<boolean> {
+    history.replaceState(history.state, '', direccionSinPlano(location.pathname, location.search));
+    const r = await leerEnlace(datos, (t) => !!def(t));
+    if (!r.ok) {
+      ui.aviso(`No se pudo abrir el enlace: ${r.motivo}.`, 'mal');
+      return false;
+    }
+    // Con la repetición abierta desde el taller, el vehículo cambiaba debajo y su aviso no se veía.
+    ctx.repeticion?.cerrar();
+    if (ctx.prueba) ctx.volverAlTaller();
+    if (ctx.modoViaAbierto()) ctx.salirVia();
+    ui.cerrarPlanos();
+    const conservados = await conservarAnteriores(anteriores);
+    // Con otro nombre si ya hay un plano que se llama igual: así «Guardar» no pisa el que estaba.
+    const usados = new Set(((await almacen?.listar().catch(() => [])) ?? []).map((p) => p.nombre));
+    const nombre = nombreLibre(r.lectura.grafo.nombre || 'Vehículo compartido', usados);
+    abrirGrafo(serializarGrafo({ ...r.lectura.grafo, nombre }), nombre, `«${nombre}» abierto desde un enlace. Para quedártelo, guárdalo en Planos.`);
+    if (r.lectura.mallasDescartadas?.length) ui.aviso(`${r.lectura.mallasDescartadas.length} pieza(s) traían una forma moldeada que no se puede leer: se abren con la de fábrica.`, 'mal');
+    if (conservados.length) ui.aviso(`Lo que tenías de la última vez quedó en Planos como ${conservados.map((n) => `«${n}»`).join(' y ')}.`);
+    return true;
+  }
+
   /**
    * BL-MJ-15: importar abre el archivo y lo guarda en «Planos» al instante (sin foto: la gana enseguida, con el taller ya dibujado, como en BL-MJ-13).
    * Si ya hay uno con ese id o ese nombre, va como copia («… (2)») y el vehículo abierto toma ese nombre.
@@ -153,6 +220,8 @@ export function registrarPlanos(ctx: Contexto): void {
   guardador.pausar();
   modelo.alCambiar(() => guardador.cambio());
   let hoja: HojaRecuperar | null = null;
+  /** Lo que ofrece la hoja mientras está abierta: si llega un enlace antes de elegir, se conserva. */
+  let ofrecidos: unknown[] = [];
   /** El jugador abrió otro plano antes de responder: la hoja se va y el autoguardado sigue con lo que abrió. */
   function soltarHoja(): void {
     if (!hoja?.abierta) return;
@@ -169,15 +238,31 @@ export function registrarPlanos(ctx: Contexto): void {
   window.addEventListener('pagehide', escribirYa);
   // Una dirección que pide un vehículo (`?ejemplo=…`) manda: no se ofrece lo de la última vez.
   const pideVehiculo = new URLSearchParams(location.search).has('ejemplo');
+  // BL-T15-ENLACE: el plano que trae la dirección (`#plano=…`) manda sobre todo, pero no se pierde lo de la última vez (`conservarAnteriores`).
+  const enlace = planoDelFragmento(location.hash);
+  // Un enlace pegado en una pestaña que ya tiene el juego abierto no recarga la página: llega por aquí.
+  window.addEventListener('hashchange', () => {
+    const datos = planoDelFragmento(location.hash);
+    if (datos === null) return;
+    const pendientes = hoja?.abierta ? ofrecidos : [];
+    void abrirEnlace(datos, pendientes).then((bien) => bien && soltarHoja());
+  });
   void (async () => {
     const persistente = await auto.listo();
     if (!persistente) ui.aviso(AVISO_SIN_GUARDAR, 'mal');
-    const guardado = pideVehiculo ? undefined : await auto.leer().catch(() => undefined);
+    const guardado = pideVehiculo && enlace === null ? undefined : await auto.leer().catch(() => undefined);
     // La copia de rescate se mira solo si nadie pidió un vehículo por la dirección; rota o sin nada nuevo que ofrecer, se borra.
-    const rescateLeido = pideVehiculo ? null : leerRescate(leerCopiaRescate());
+    const rescateLeido = pideVehiculo && enlace === null ? null : leerRescate(leerCopiaRescate());
     const rescate = hayQueOfrecerRescate(rescateLeido, guardado, inicio) ? rescateLeido : null;
     if (!rescate && rescateLeido) borrarCopiaRescate();
     const seguir = hayQueOfrecer(guardado, inicio);
+    ofrecidos = [...(seguir && guardado ? [guardado.vehiculo] : []), ...(rescate ? [rescate.vehiculo] : [])];
+    if (enlace !== null && (await abrirEnlace(enlace, ofrecidos))) {
+      // Sin dónde guardar de verdad, la copia de rescate se queda para la próxima vez.
+      if (await almacen?.listo()) borrarCopiaRescate();
+      guardador.reanudar();
+      return;
+    }
     if (!seguir && !rescate) {
       guardador.reanudar();
       return;

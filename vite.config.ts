@@ -45,7 +45,8 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
         runtimeCaching: [
-          // Fuentes de Google: la hoja cambia poco y los archivos nunca; quedan guardados tras la primera visita con red.
+          // Fuentes de Google: la hoja cambia poco y los archivos nunca; quedan guardados tras la primera visita con red. BL-VR-22: `src/pwa/fuentes.ts`
+          // carga todas las caras latinas con el service worker al mando (no solo las que se vieron), de ahí el tope de 60.
           {
             urlPattern: ({ url }) => url.origin === 'https://fonts.googleapis.com',
             handler: 'StaleWhileRevalidate',
@@ -57,7 +58,7 @@ export default defineConfig({
             options: {
               cacheName: 'blocky-fuentes',
               cacheableResponse: { statuses: [0, 200] },
-              expiration: { maxEntries: 30, maxAgeSeconds: 365 * 24 * 60 * 60 },
+              expiration: { maxEntries: 60, maxAgeSeconds: 365 * 24 * 60 * 60 },
             },
           },
         ],

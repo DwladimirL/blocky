@@ -461,6 +461,41 @@ export class ObjetosMundo {
     return r;
   }
 
+  /** F15: qué objetos tiene la prueba, en el orden de `escribirPoses` (también los que cayeron fuera). */
+  get identidades(): readonly { id: string; tipo: 'suelto' | 'cinematico' }[] {
+    return this.lista.map((o) => ({ id: o.e.id, tipo: o.tipo }));
+  }
+
+  private readonly lecturaPos = new RAPIER.Vector3(0, 0, 0);
+  private readonly lecturaRot = new RAPIER.Quaternion(0, 0, 0, 1);
+
+  /**
+   * F15 (D-130): escribe la pose de cada objeto, en el orden de `identidades`, a partir de la pose `desde`: 3 números en `posiciones` y 4 (x, y, z, w) en
+   * `rotaciones`. El que no está en la prueba lleva la posición en NaN. No crea objetos: la repetición lo llama en cada paso.
+   */
+  escribirPoses(posiciones: Float64Array, rotaciones: Float32Array, desde: number): void {
+    const t = this.lecturaPos;
+    const q = this.lecturaRot;
+    for (let i = 0; i < this.lista.length; i++) {
+      const p = (desde + i) * 3;
+      const cuerpo = this.lista[i]!.cuerpo;
+      if (!cuerpo) {
+        posiciones[p] = posiciones[p + 1] = posiciones[p + 2] = NaN;
+        continue;
+      }
+      cuerpo.translation(t);
+      cuerpo.rotation(q);
+      posiciones[p] = t.x;
+      posiciones[p + 1] = t.y;
+      posiciones[p + 2] = t.z;
+      const r = (desde + i) * 4;
+      rotaciones[r] = q.x;
+      rotaciones[r + 1] = q.y;
+      rotaciones[r + 2] = q.z;
+      rotaciones[r + 3] = q.w;
+    }
+  }
+
   /** Velocidad de un objeto en m/s: la de Rapier en un suelto; en un cinemático, la de su recorrido en el último paso (antes del primero, la de salida). */
   private velocidadDe(o: Objeto): Vec3 {
     if (o.tipo === 'suelto' || !o.camino) {

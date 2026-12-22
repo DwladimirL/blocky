@@ -195,6 +195,9 @@ async function fisicaAPedido(navegador) {
   const texto = ((await placa.textContent().catch(() => '')) || '').trim();
   let e = await estado(page);
   if (!afirmar(texto.startsWith('Cargando la física…') && e.modo === 'taller', `«Probar ▶» sin la física: placa «${texto}», sigue en el taller`)) await capturar(page, 'fisica-placa');
+  // BL-VR-22: el foco pasa a «Volver al taller» al aparecer la placa (antes quedaba a 36 Tab).
+  const conFoco = await page.evaluate(() => document.activeElement?.classList.contains('bl-cargando-fisica__volver') ?? false);
+  afirmar(conFoco, 'la placa pone el foco en «Volver al taller»');
   await page.keyboard.press('Escape');
   await esperar(200);
   afirmar(!(await placa.isVisible()), 'Esc cancela la espera y esconde la placa');

@@ -6,6 +6,7 @@
 // enganchado en `src/main.ts`. Todo con teclado y con toque: botones de `--touch-min` o más, Esc cierra el menú y el campo.
 import { htmlInterruptorTecnico } from './modo-tecnico';
 import type { Uid } from '../contratos/comunes';
+import type { DisponibilidadRepeticion } from '../contratos/repeticion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import {
   FACTORES_ESCALA,
@@ -922,7 +923,7 @@ let vigiaAyuda = 0;
 function elGloboAyuda(): HTMLElement {
   if (globoAyuda && globoAyuda.isConnected) return globoAyuda;
   globoAyuda = document.createElement('div');
-  globoAyuda.className = 'bl-ayuda';
+  globoAyuda.className = 'bl-globo-ayuda';
   globoAyuda.id = 'bl-ayuda-icono';
   globoAyuda.setAttribute('role', 'tooltip');
   globoAyuda.dataset.prueba = 'ayuda-icono';
@@ -1096,6 +1097,36 @@ export function ponerEntradasEnMas(doc: ParentNode): boolean {
     } else todos = false;
   }
   return todos;
+}
+
+// — F15 (BL-T15-REPETICION, `Repeticion.md` R4–R6): «Repetición», la primera fila de «Más» en el taller. No suma entradas de primer nivel —
+
+/** Lo que dice la fila «Repetición» debajo de su nombre: cuánto hay de la última prueba, o por qué no se puede. Pura. */
+export function detalleRepeticionMas(d: DisponibilidadRepeticion, duracionS: number): string {
+  return d.ok ? `Última prueba · ${duracionS.toFixed(1).replace('.', ',').replace(/,0$/, '')} s` : d.texto;
+}
+
+/**
+ * Pone la fila «Repetición» en «Más» y devuelve la función que la pone al día. Apagada conserva el foco y lleva el motivo escrito: tocarla no hace nada. Sin menú
+ * «Más» (una página sin primeros pasos) no pone nada.
+ */
+export function ponerRepeticionEnMas(doc: ParentNode, alPulsar: () => void): (d: DisponibilidadRepeticion, duracionS: number) => void {
+  const menu = doc.querySelector<HTMLElement>('[data-prueba="menu-mas"]');
+  if (!menu) return () => {};
+  menu.insertAdjacentHTML(
+    'afterbegin',
+    `<button type="button" role="menuitem" class="bl-pp-mas__item bl-mas-repeticion" data-accion="repeticion" data-prueba="mas-repeticion"><span><b>Repetición</b><small></small></span><kbd>Mayús P</kbd></button>`,
+  );
+  const fila = menu.firstElementChild as HTMLElement;
+  fila.addEventListener('click', () => {
+    if (fila.getAttribute('aria-disabled') === 'true') return;
+    cerrarMenuMas(menu);
+    alPulsar();
+  });
+  return (d, duracionS) => {
+    fila.setAttribute('aria-disabled', String(!d.ok));
+    fila.querySelector('small')!.textContent = detalleRepeticionMas(d, duracionS);
+  };
 }
 
 /**
