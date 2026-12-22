@@ -3,7 +3,7 @@
 // operaciones con su hoja: Hueco, Extruir, Barrer, Bisel, Bucle, Subdividir, Cuchilla, Dibujar cara), Combinar (dos piezas), Caja y Pincel.
 // La hoja no sabe del grafo: dibuja un `EstadoHojaModelar` y avisa por `AccionesHojaModelar`. Toda cifra lleva unidad y qué la mueve (`Cifra`); lo que no
 // se puede calcular sale «—» con su motivo. Todo control es un botón o un campo: se maneja con el dedo, con el ratón y con el teclado (Tab, Intro, Espacio).
-import type { ClaseSubelemento, PestanaModelarF11 } from '../../contratos/seleccion';
+import type { ClaseSubelemento, PestanaModelarF11, PestanaModelarF16 } from '../../contratos/seleccion';
 import type { Cifra } from '../../contratos/stats';
 import type { TipoBooleana, TipoPincel } from '../../contratos/malla';
 import { escapar, formatear, htmlCifra } from '../cifras';
@@ -127,7 +127,7 @@ export interface EstadoPincelHoja {
 
 export interface EstadoHojaModelar {
   pest: PestanaHojaF11;
-  pestanas: PestanaModelarF11[];
+  pestanas: PestanaModelarF16[];
   nombre: string;
   /** false: pieza que funciona (MA6). */
   moldeable: boolean;

@@ -131,7 +131,7 @@ function reflejarSobre(p: PiezaColocada, q: PiezaColocada): void {
   q.enGrilla = p.enGrilla;
   // BL-T11-NUCLEO2: también la malla (F11). Se copia tal cual, como el esculpido: la marca `espejada` (alternada por `poseEspejada`) refleja la X local,
   // así la gemela queda reflejada en X = 0 con su forma moldeada y los mismos ids (lo que supone el espejo de las operaciones, `operarConEspejo`).
-  for (const k of ['parametros', 'esculpido', 'malla', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const) {
+  for (const k of ['parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const) {
     if (p[k] === undefined) delete q[k];
     else (q as unknown as Record<string, unknown>)[k] = structuredClone(p[k]);
   }
@@ -337,7 +337,7 @@ function reflejarConjunto(base: GrafoVehiculo, gOrigen: GrafoVehiculo, def: Busc
 // — Espejo en vivo —
 
 /** Los campos que, si cambian, se repiten en la gemela. */
-const CAMPOS_ESPEJO = ['posicion', 'rotacion', 'enGrilla', 'parametros', 'esculpido', 'malla', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const;
+const CAMPOS_ESPEJO = ['posicion', 'rotacion', 'enGrilla', 'parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const;
 
 function cambio(a: PiezaColocada, b: PiezaColocada): boolean {
   return CAMPOS_ESPEJO.some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));

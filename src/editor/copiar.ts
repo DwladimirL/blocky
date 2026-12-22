@@ -22,7 +22,8 @@ export interface PiezaCopiada {
   rotacion: [number, number, number];
 }
 
-const CAMPOS: readonly (keyof ExtrasPieza)[] = ['parametros', 'esculpido', 'material', 'motor', 'actuador', 'rueda'];
+/** `malla` y `rasgos` (F16): la copia de una pieza moldeada o con dibujos sale igual, y sus dibujos se siguen pudiendo cambiar. Van en `extras` aunque `ExtrasPieza` no los nombra. */
+const CAMPOS: readonly (keyof PiezaColocada)[] = ['parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda'];
 
 /** Lo que se lleva una copia de la pieza: solo los campos que tiene (sin uid, lugar, nombre ni soldadura). */
 export function extrasDe(p: PiezaColocada): ExtrasPieza {
