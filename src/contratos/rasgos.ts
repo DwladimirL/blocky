@@ -18,6 +18,8 @@ export const LADOS_CURVO_CHICO = 16;
 export const CURVO_CHICO_MM = 20;
 /** Un trazo a mano se simplifica a estos puntos o menos antes de guardarlo. */
 export const MAX_PUNTOS_TRAZO = 64;
+/** El hondo que ponen «Hundir» y «Levantar» a un dibujo que aún no tiene. Al soltarlo no se aplica: queda solo el contorno (`ContornoPendiente`). */
+export const HONDO_INICIAL_MM = 20;
 /** Un rasgo de este hondo o menos conserva los convexos de la forma de partida: un grabado no cambia el choque. */
 export const HONDO_SIN_CHOQUE_MM = 10;
 /** Un contorno a mano se cierra solo si sus puntas quedan a esta distancia en pantalla o menos. */
@@ -84,7 +86,7 @@ export interface Rasgo {
 }
 
 /**
- * Un dibujo recién soltado: solo el contorno, sin hondo, hasta que se jala el asa o se escribe la medida. No cambia la forma ni va al
+ * Un dibujo recién soltado: solo el contorno, sin hondo, hasta que se jala el asa, se toca «Hundir» o «Levantar» o se escribe la medida. No cambia la forma ni va al
  * plano: es de la sesión de edición, como la selección. Al recibir su hondo pasa a ser un `Rasgo`.
  */
 export type ContornoPendiente = Omit<Rasgo, 'hondoMm' | 'atravesar'>;

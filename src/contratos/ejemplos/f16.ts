@@ -10,15 +10,15 @@ import { CARRO_EJEMPLO } from './vehiculo';
 
 // — Conectores: uno de cada clase, con el punto de fábrica que nombra su unión —
 
-/** Un botón de la cara de arriba de un Bloque, a medio paso del centro. */
+/** Un botón (cuadrado de 70 mm de lado y 20 mm de alto) de la cara de arriba de un Bloque, a medio paso del centro. */
 export const CONECTOR_BOTON_EJEMPLO: Conector = {
   id: 'boton-y+1',
   clase: 'boton',
   sexo: 'macho',
   posicion: [PASO_CUADRICULA_M / 2, 0.25, PASO_CUADRICULA_M / 2],
   eje: [0, 1, 0],
-  radioM: 0.04,
-  largoM: 0.03,
+  radioM: 0.035,
+  largoM: 0.02,
   punto: 'y+',
 };
 /** La base de abajo de un Bloque, donde entra un botón. */
