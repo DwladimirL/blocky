@@ -218,6 +218,19 @@ async function teclado(navegador) {
   afirmar((await page.evaluate(() => window.__blocky.estado().modo)) === 'taller' && (await p(page, 'prueba-pausa').isHidden()), 'Esc vuelve al taller');
   afirmar((await grafo(page)) === enTaller, 'el grafo del taller es el mismo');
   await capturar(page, 'teclado-taller-despues');
+  // Un enlace pegado con la repetición abierta desde el taller la cierra: se ve el vehículo que llegó, no lo grabado.
+  await lienzo.focus();
+  await page.keyboard.press('Shift+KeyP');
+  await dosCuadros(page);
+  await page.evaluate(async () => {
+    const g = { ...window.__blocky.estado().grafo, nombre: 'Por enlace' };
+    const s = new Blob([JSON.stringify({ formato: 'blocky.vehiculo', version: 1, grafo: g })]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const bytes = new Uint8Array(await new Response(s).arrayBuffer());
+    location.hash = `plano=1.${btoa(Array.from(bytes, (x) => String.fromCharCode(x)).join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  });
+  const llego = await page.waitForFunction(() => window.__blocky.estado().grafo.nombre.startsWith('Por enlace'), null, { timeout: 8000 }).then(() => true, () => false);
+  await dosCuadros(page);
+  afirmar(llego && (await page.evaluate(() => document.body.dataset.repeticion)) === undefined && !(await page.locator('.bl-repeticion-tablero').isVisible()), 'un enlace pegado cierra la repetición y abre el vehículo');
   // Abrir Mundo suelta lo grabado.
   await p(page, 'primeros-mas').click();
   await p(page, 'boton-via').first().click();

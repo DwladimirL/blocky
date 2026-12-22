@@ -101,6 +101,12 @@ describe('grabar y ver una prueba', () => {
     }
     r.ordenar({ orden: 'saltar-muestras', muestras: -6 });
     expect(r.estado).toMatchObject({ instanteS: expect.closeTo(59 / 60, 9), enMarcha: false });
+    // Pegado a una muestra (como queda al pausar), «un cuadro» va a la de al lado y no a la que ya se ve.
+    for (const [desvio, muestras, llega] of [[-1e-4, 1, 61], [1e-4, 1, 61], [-1e-4, -1, 59], [1e-4, -1, 59], [0.008, 1, 61], [0.008, -1, 60]] as const) {
+      r.ordenar({ orden: 'ir-a', instanteS: 1 + desvio });
+      r.ordenar({ orden: 'saltar-muestras', muestras });
+      expect(r.estado.instanteS, `${desvio} ${muestras}`).toBeCloseTo(llega / 60, 9);
+    }
     r.ordenar({ orden: 'reproducir' });
     r.ordenar({ orden: 'velocidad', velocidad: 1 });
     r.cuadro(5);

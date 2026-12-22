@@ -2030,6 +2030,12 @@ export class Escena {
     r.relojS = relojS;
   }
 
+  /** Con la prueba en pausa, la lluvia y la nieve se quedan donde están; al seguir, caen desde ahí. */
+  pausarParticulas(si: boolean): void {
+    if (this.repeticion || !this.particulas) return;
+    this.particulas.fijarTiempo(si ? this.particulas.tiempoDibujadoS : null);
+  }
+
   /** La cámara de la repetición: `libre` (se gira a mano y acompaña al vehículo) o una de `listaCamaras` por su lugar (0 = persecución). */
   ponerCamaraRepeticion(cual: 'libre' | number): void {
     const r = this.repeticion;
@@ -2238,6 +2244,8 @@ export class Escena {
     this.grupoTaller.visible = true;
     this.cables.visible = true;
     this.rejilla.visible = true;
+    // Durante la prueba las marcas del diagnóstico se pintan solo en sus mallas: las del taller se ponen al día al volver, aunque el diagnóstico sea el mismo.
+    for (const uid of this.mallas.keys()) this.repintar(uid);
     if (this.ultimoGrafo) this.colocarFlechaFrente(this.ultimoGrafo.grafo, this.ultimoGrafo.def);
   }
 

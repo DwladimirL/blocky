@@ -51,6 +51,9 @@ export interface DestinoRepeticion {
 const TEXTO_FALLO = 'No se pudo mostrar la repetición. La prueba sigue donde estaba. Puedes abrirla de nuevo.';
 const TEXTO_FALLO_TALLER = 'No se pudo mostrar la repetición. Puedes abrirla de nuevo.';
 
+/** A qué parte del paso entre dos muestras (0 a 1) se toma un instante por la muestra de al lado, al ir de muestra en muestra. */
+const PEGADO_A_MUESTRA = 0.1;
+
 export class ReproductorRepeticion {
   private abiertaDesde: OrigenRepeticion | null = null;
   private instanteS = 0;
@@ -122,7 +125,10 @@ export class ReproductorRepeticion {
         this.enMarcha = false;
         const { anillo } = this.grabacion;
         const { k, alfa } = anillo.buscar(anillo.inicioS + this.instanteS);
-        const base = o.muestras < 0 && alfa > 0 ? k + 1 : k;
+        // BL-T15-ARREGLOS: al pausar, el instante cae casi siempre a una fracción de milisegundo de una muestra. Pegado a ella, cuenta como esa muestra: si no,
+        // el primer «un cuadro» iba a la que ya se veía y no movía nada.
+        const pegada = alfa <= PEGADO_A_MUESTRA ? k : alfa >= 1 - PEGADO_A_MUESTRA ? k + 1 : null;
+        const base = pegada ?? (o.muestras < 0 ? k + 1 : k);
         const destino = Math.min(anillo.cuantas - 1, Math.max(0, base + o.muestras));
         return this.irA(anillo.tiempo(destino) - anillo.inicioS);
       }
