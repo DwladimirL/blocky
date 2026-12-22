@@ -1,7 +1,8 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
-import type { CintaPieza } from '../contratos/catalogo';
+import type { CintaPieza, MedidaAjustable } from '../contratos/catalogo';
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
-import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas, descartarDanoMalArmado, descartarF16MalArmado } from '../contratos/vehiculo';
+import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas, descartarDanoMalArmado, descartarF16MalArmado, descartarF17MalArmado } from '../contratos/vehiculo';
+import { medidasDeTipo } from '../catalogo';
 import { cintaDeTipo } from '../catalogo/cinta';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
@@ -29,8 +30,15 @@ function esGrafo(x: unknown): x is GrafoVehiculo {
  * F12 (D-106): la `cinta` de cada pieza se comprueba con `descartarCintasMalArmadas` y la definición de cinta de su tipo (`cintaDe`, por defecto la del catálogo,
  * `cintaDeTipo`): una velocidad que no es número, fuera del rango o en una pieza que no es cinta se quita y la pieza va a `cintasDescartadas` (se abre con la de su
  * definición). Un plano de F10 o F11 no trae cintas y se abre igual.
+ * F17 (D-156): los conjuntos y las medidas de cada pieza se comprueban con `descartarF17MalArmado` y las medidas ajustables de su tipo (`medidasDe`, por defecto las del
+ * catálogo, `medidasDeTipo`); lo que no vale va a `descartesF17`. Un plano de antes no los trae y se abre igual.
  */
-export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean, cintaDe: (tipo: string) => CintaPieza | undefined = cintaDeTipo): ResultadoLectura {
+export function leerGrafo(
+  datos: unknown,
+  tipoExiste: (tipo: string) => boolean,
+  cintaDe: (tipo: string) => CintaPieza | undefined = cintaDeTipo,
+  medidasDe: (tipo: string) => readonly MedidaAjustable[] | undefined = medidasDeTipo,
+): ResultadoLectura {
   let obj: unknown = datos;
   if (typeof datos === 'string') {
     try {
@@ -131,7 +139,7 @@ export function leerGrafo(datos: unknown, tipoExiste: (tipo: string) => boolean,
   // intacto en eso; los uids van a `danosDescartados` para el aviso (`motivoDanosDescartados`).
   // F16 (D-138, D-143, pedido de BL-T16-CONTRATOS): los dibujos que ya no son los de su malla y los conectores mal armados se quitan aquí, a la vista; repetirlo no
   // cambia nada (hoy `descartarDanoMalArmado` también lo llama).
-  return descartarF16MalArmado(descartarDanoMalArmado(conCintas));
+  return descartarF17MalArmado(descartarF16MalArmado(descartarDanoMalArmado(conCintas)), medidasDe);
 }
 
 /** F13: por qué se quitó el daño de un plano, para el aviso al abrirlo: «» si no se quitó nada. Pura. */

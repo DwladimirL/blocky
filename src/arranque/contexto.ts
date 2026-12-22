@@ -5,6 +5,9 @@ import type { ToquePrueba } from './toque-prueba';
 import type { RepeticionEnJuego } from './repeticion';
 import type { EncajeEnJuego } from './encaje';
 import type { DibujoEnJuego } from './dibujo';
+import type { MesaEnJuego } from './mesa';
+import type { MedidasEnJuego } from './medidas';
+import type { GuiaMotorEnJuego } from './guia-motor';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
 import { banderaEncendida, BANDERA_F12, BANDERA_F13 } from '../contratos/banderas';
@@ -139,6 +142,11 @@ export interface Contexto {
   encaje: EncajeEnJuego | null;
   /** Lo que «Dibujar» comparte. null hasta que su frente se engancha. */
   dibujo: DibujoEnJuego | null;
+
+  // — mesa-detalle (`mesa.ts`), piezas-chicas (`medidas.ts`) y guia-motor (`guia-motor.ts`), F17. null hasta que su frente se engancha. —
+  mesa: MesaEnJuego | null;
+  medidas: MedidasEnJuego | null;
+  guiaMotor: GuiaMotorEnJuego | null;
 
   // — ensambles (`ensambles.ts`) —
   elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void;
@@ -282,6 +290,9 @@ export async function crearContexto(): Promise<Contexto> {
     repeticion: null,
     encaje: null,
     dibujo: null,
+    mesa: null,
+    medidas: null,
+    guiaMotor: null,
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,

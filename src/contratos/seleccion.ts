@@ -4,6 +4,7 @@
 import type { DefinicionPieza } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { BotonEntrada } from './entrada';
+import { PASO_CUADRICULA_FINO_M } from './conectores';
 import type { FormaRasgo } from './rasgos';
 import type { IdArista, IdCara, IdVertice, MallaPieza } from './malla';
 import { idArista, leerIdArista } from './malla';
@@ -397,6 +398,10 @@ export interface ContextoAcciones {
   /** F16 (D-144): «Dibujar», que da `accionesDibujarPara`. Sin este campo no sale; si no está en `listas`, sale apagada con `MOTIVO_LLEGA_EN_F16`. */
   f16?: {
     listas?: readonly IdAccionF16[];
+  };
+  /** F17 (D-148): «Abrir en la mesa», que da `accionesConjuntoPara`. Si no está en `listas`, sale apagada con `MOTIVO_LLEGA_EN_F17`. */
+  f17?: {
+    listas?: readonly IdAccionF17[];
   };
 }
 
@@ -1087,6 +1092,74 @@ export function accionesDibujarPara(seleccionDada: SeleccionDibujar, grafo: Graf
   return [...acciones.slice(0, en), a, ...acciones.slice(en)];
 }
 
+// — F17: un conjunto y la mesa de detalle (D-148, BL-T17-CONTRATOS) —
+
+/** La acción nueva de F17. Las demás de un conjunto son las de siempre. */
+export const ACCIONES_F17 = ['mesa'] as const;
+export type IdAccionF17 = (typeof ACCIONES_F17)[number];
+export const ETIQUETAS_F17: Record<IdAccionF17, string> = { mesa: 'Abrir en la mesa' };
+/** El motivo de «Abrir en la mesa» mientras su bloque no existe. */
+export const MOTIVO_LLEGA_EN_F17 = 'Llega en F17.';
+
+/**
+ * Un conjunto elegido desde afuera de la mesa (`GrafoVehiculo.conjuntos`): se mueve, se copia y se quita como una sola pieza. Va aparte de `SeleccionTaller`, que el editor
+ * de hoy recorre entera: el bloque MESA lo junta al engancharlo.
+ */
+export interface SeleccionConjunto {
+  tipo: 'conjunto';
+  /** El id del conjunto. */
+  conjunto: string;
+}
+export type SeleccionMesa = SeleccionDibujar | SeleccionConjunto;
+
+/** La mesa de detalle abierta, como la lee el taller (`TallerBase.fijarMesa`): es de la sesión, no va al plano. */
+export interface MesaDeTaller {
+  /** El id del conjunto abierto. */
+  conjunto: string;
+  /** El paso de mover dentro de ella, en m (`PASO_MOVER_MESA_M`). */
+  pasoM: number;
+  /** El paso del historial al entrar: dentro de la mesa no se deshace más atrás. */
+  pasoDeEntrada: number;
+}
+
+/** ¿Sigue existiendo el conjunto elegido, con alguna pieza? Pura. */
+export function conjuntoSigueElegible(s: SeleccionConjunto, grafo: GrafoVehiculo): boolean {
+  return !!grafo.conjuntos?.some((c) => c.id === s.conjunto) && grafo.piezas.some((p) => p.conjunto === s.conjunto);
+}
+
+/**
+ * Lo que se elige al tocar la pieza `uid`: afuera de la mesa, su conjunto entero si está en uno; con la mesa abierta en `mesa`, solo las piezas de ese conjunto, de a una
+ * (tocar otra no elige nada). «nada» si la pieza no existe. Pura.
+ */
+export function seleccionAlTocar(grafo: GrafoVehiculo, uid: Uid, mesa: string | null = null): Seleccion | SeleccionConjunto {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  if (!p || (mesa !== null && p.conjunto !== mesa)) return NADA;
+  if (mesa === null && p.conjunto !== undefined && conjuntoSigueElegible({ tipo: 'conjunto', conjunto: p.conjunto }, grafo)) return { tipo: 'conjunto', conjunto: p.conjunto };
+  return { tipo: 'pieza', pieza: uid };
+}
+
+/** Las piezas que abarca un conjunto elegido. Pura. */
+export function piezasDeSeleccionConjunto(s: SeleccionConjunto, grafo: GrafoVehiculo): Uid[] {
+  return grafo.piezas.filter((p) => p.conjunto === s.conjunto).map((p) => p.uid);
+}
+
+/** Una acción de la barra de un conjunto. */
+export interface AccionConjunto extends Omit<AccionSeleccion, 'id'> {
+  id: IdAccionF17 | Extract<IdAccionSeleccion, 'duplicar' | 'quitar' | 'encuadrar'>;
+}
+
+/** Las acciones de un conjunto elegido desde afuera, en el orden de la barra. Vacío si ya no existe. Pura. */
+export function accionesConjuntoPara(s: SeleccionConjunto, grafo: GrafoVehiculo, contexto: ContextoAcciones = {}): AccionConjunto[] {
+  if (!conjuntoSigueElegible(s, grafo)) return [];
+  const lista = !!contexto.f17?.listas?.includes('mesa');
+  return [
+    { id: 'mesa', etiqueta: ETIQUETAS_F17.mesa, herramienta: null, disponible: lista, ...(lista ? {} : { motivo: MOTIVO_LLEGA_EN_F17 }), lugar: 'barra', boton: 'mesaAbrir' },
+    { id: 'duplicar', etiqueta: 'Duplicar', herramienta: null, disponible: true, lugar: 'barra', boton: 'duplicar' },
+    { id: 'quitar', etiqueta: 'Quitar', herramienta: null, disponible: true, lugar: 'barra', boton: 'quitar' },
+    { id: 'encuadrar', etiqueta: 'Encuadrar', herramienta: null, disponible: true, lugar: 'mas', boton: 'enfocar' },
+  ];
+}
+
 // — Superficie bajo el puntero (D-90) —
 
 /**
@@ -1274,6 +1347,8 @@ export type ObjetivoGizmo = 'pieza' | 'grupo' | 'colocar' | 'punto';
 
 /** Paso de mover una pieza, un grupo y estirar con el gizmo y con las flechas, en m: la celda de la grilla (`CELDA_M`, D-49). */
 export const PASO_GIZMO_M = CELDA_M;
+/** F17 (D-148): el paso de mover dentro de la mesa de detalle, en m: el de la cuadrícula fina (`PASO_CUADRICULA_FINO_M`). */
+export const PASO_MOVER_MESA_M = PASO_CUADRICULA_FINO_M;
 /** Paso de girar al colocar y una pieza, en grados (D-49). */
 export const PASO_GIRO_GRADOS = 15;
 /** Giro de un grupo: libre de 1 a 90°, por defecto 15° (D-49, `PASOS_GIRO_GRUPO`). */
@@ -1390,17 +1465,17 @@ export interface EstadoGizmo {
   direccionAsa?: Vec3;
 }
 
-/** El estado en reposo para lo elegido, con el pivote que da el editor. null con «nada». */
+/** El estado en reposo para lo elegido, con el pivote que da el editor. null con «nada». `pasoPiezaM` (F17): el paso de mover una pieza dentro de la mesa. */
 export function gizmoEnReposo(
   seleccion: Seleccion,
   grafo: GrafoVehiculo,
   catalogo: FuenteCatalogo,
   pivote: EstadoGizmo['pivote'],
-  op: { colocando?: boolean; pasoGrupoM?: number; pasoGiroGrupoGrados?: number; pasoPuntoM?: number } = {},
+  op: { colocando?: boolean; pasoGrupoM?: number; pasoGiroGrupoGrados?: number; pasoPuntoM?: number; pasoPiezaM?: number } = {},
 ): EstadoGizmo | null {
   const v = asasDelGizmo(seleccion, grafo, catalogo, op.colocando);
   if (!v) return null;
-  const pasoM = v.objetivo === 'grupo' ? (op.pasoGrupoM === undefined ? PASO_MOVER_GRUPO_POR_DEFECTO_M : (acotarPasoMoverM(op.pasoGrupoM) ?? PASO_MOVER_GRUPO_POR_DEFECTO_M)) : v.objetivo === 'punto' ? (op.pasoPuntoM ?? PASO_PUNTO_GRILLA_M) : PASO_GIZMO_M;
+  const pasoM = v.objetivo === 'grupo' ? (op.pasoGrupoM === undefined ? PASO_MOVER_GRUPO_POR_DEFECTO_M : (acotarPasoMoverM(op.pasoGrupoM) ?? PASO_MOVER_GRUPO_POR_DEFECTO_M)) : v.objetivo === 'punto' ? (op.pasoPuntoM ?? PASO_PUNTO_GRILLA_M) : (op.pasoPiezaM ?? PASO_GIZMO_M);
   const pasoGrados = v.objetivo === 'grupo' ? Math.min(GIRO_GRUPO_MAX_GRADOS, Math.max(GIRO_GRUPO_MIN_GRADOS, op.pasoGiroGrupoGrados ?? PASO_GIRO_GRADOS)) : PASO_GIRO_GRADOS;
   return { objetivo: v.objetivo, asas: v.asas, activa: null, modo: null, foco: null, pivote, pasoM, pasoGrados, arrastre: null, lectura: null };
 }

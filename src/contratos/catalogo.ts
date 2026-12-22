@@ -557,8 +557,63 @@ export interface AgujerosPieza {
 /** Módulo de los engranajes (BL-MEC parte 2), en m: radio primitivo = dientes × módulo ÷ 2. Con 0,025 m, un engranaje de 8 y uno de 24 engranan a 0,4 m: dos agujeros de viga. */
 export const MODULO_ENGRANAJE_M = 0.025;
 
+// — Medidas ajustables (F17, D-149, D-151, D-153, BL-T17-CONTRATOS). Todo aditivo: ninguna pieza de antes las lleva. —
+
+/** La unidad de una medida ajustable, como sale en pantalla. */
+export type UnidadMedida = 'mm' | 'dientes' | '°';
+
+/**
+ * Una medida que se cambia con − y + en una pieza colocada. La elegida va en `PiezaColocada.medidas[id]`; ausente, vale `porDefecto`. Los valores posibles son
+ * `min`, `min + paso`… hasta `max`.
+ */
+export interface MedidaAjustable {
+  /** Único en la pieza: letras minúsculas sin tildes («largo», «diametro»). */
+  id: string;
+  /** Como lo lee el jugador: «Largo». */
+  nombre: string;
+  unidad: UnidadMedida;
+  porDefecto: number;
+  min: number;
+  max: number;
+  paso: number;
+  /** Qué sube o baja al cambiarla (regla de las cifras): «Más larga pesa más y llega más lejos». */
+  queCambia: string;
+  /** La que cambian las teclas − y + sin elegir otra. Si ninguna lo dice, la primera. */
+  principal?: true;
+}
+
+/** Las medidas elegidas de una pieza colocada: id de la medida → valor en su unidad. */
+export type MedidasPieza = Record<string, number>;
+
+/** Lo que cambia en una definición con las medidas elegidas (`DefinicionPieza.segunMedidas`). */
+export type FormaSegunMedidas = Partial<Pick<DefinicionPieza, 'masa' | 'collider' | 'puntosUnion' | 'conectores' | 'agujeros' | 'cilindro' | 'stats'>>;
+
+/** Tope de medidas ajustables por pieza. */
+export const MAX_MEDIDAS_POR_PIEZA = 6;
+/** Los dientes elegidos de un engranaje van en esta medida (D-153). */
+export const ID_MEDIDA_DIENTES = 'dientes';
+const ID_MEDIDA = /^[a-z][a-z0-9-]{0,23}$/;
+
+/** ¿Es un id de medida que se puede guardar en un plano? Nunca un nombre propio de los objetos («constructor»). Pura. */
+export function idMedidaBienFormado(x: unknown): x is string {
+  return typeof x === 'string' && ID_MEDIDA.test(x) && !(x in Object.prototype);
+}
+
+/** Módulo de los engranajes chicos (D-153), en m: la cuarta parte del de hoy. La distancia entre dos ejes cae siempre en múltiplos de 12,5 mm. */
+export const MODULO_ENGRANAJE_CHICO_M = 0.00625;
+/** Los dientes de un engranaje chico: de 8 a 40, de 4 en 4. */
+export const DIENTES_ENGRANAJE_CHICO: DientesAjustables = { min: 8, max: 40, paso: 4 };
+
+/** Hasta dónde se cambian los dientes de un engranaje. */
+export interface DientesAjustables {
+  min: number;
+  max: number;
+  paso: number;
+}
+
 /**
  * Lo que acopla una pieza con otra (BL-MEC parte 2, D-40). `engranaje`: radio primitivo = dientes × `MODULO_ENGRANAJE_M` ÷ 2, gira sobre su eje Z local.
+ * Con `moduloM` (F17), con ese módulo.
  * `polea`: solo con correa, de radio `radioM`, gira sobre su eje Z local. `cremallera`: se desliza a lo largo de su eje X local; los dientes en su cara +Y.
  * `parMaxNm`: el par que aguantan sus dientes; pasarse no la rompe (D-17): el acople patina hasta que la carga baja y después se pone al día.
  */
@@ -566,8 +621,12 @@ export interface AcoplePieza {
   clase: 'engranaje' | 'polea' | 'cremallera' | 'leva';
   /** Solo leva (BL-MEC parte 3): cuánto se corre su disco del eje de giro, en m, hacia su +X local. El seguidor sube y baja el doble. */
   excentricidadM?: number;
-  /** Solo engranaje. */
+  /** Solo engranaje. Con `dientesAjustables`, los de fábrica. */
   dientes?: number;
+  /** F17 (D-153, aditivo, opcional): solo engranaje, el módulo en m. Ausente: `MODULO_ENGRANAJE_M`, el de siempre. Dos engranajes solo engranan con el mismo. */
+  moduloM?: number;
+  /** F17 (D-153, aditivo, opcional): solo engranaje; sus dientes se eligen por pieza, en `PiezaColocada.medidas.dientes`. */
+  dientesAjustables?: DientesAjustables;
   /** Polea: su radio. Engranaje: se deduce de los dientes (si viene, debe coincidir). Cremallera: no aplica. */
   radioM?: number;
   parMaxNm: number;
@@ -740,6 +799,101 @@ export interface DefinicionPieza {
   cinta?: CintaPieza;
   /** F13 (D-122, campo añadido, opcional): la pieza es una hélice de barco (`HelicePieza`). Su definición en el catálogo la pone BL-T13-HELICE. */
   helice?: HelicePieza;
+  /** F17 (D-149, D-151, campo añadido, opcional): las medidas que se cambian con − y +. Las de los dientes salen solas de `acople.dientesAjustables` (`medidasAjustablesDe`). */
+  medidas?: MedidaAjustable[];
+  /**
+   * F17 (campo añadido, opcional): la forma, los puntos, los conectores y la masa que da la pieza con las medidas elegidas. Recibe todas, con las de fábrica en las que
+   * faltan y siempre dentro de sus límites. Pura y con el mismo resultado para las mismas medidas. Se lee con `definicionConMedidas`, nunca directo.
+   */
+  segunMedidas?: (medidas: Readonly<MedidasPieza>) => FormaSegunMedidas;
+}
+
+/** Lo que las funciones de medidas leen de una pieza colocada. */
+type ConMedidas = { medidas?: MedidasPieza };
+
+/** Todas las medidas ajustables de una pieza, en su orden: las de su definición y, en un engranaje con `dientesAjustables`, sus dientes. Vacío si no se ajusta. Pura. */
+export function medidasAjustablesDe(d: Pick<DefinicionPieza, 'medidas' | 'acople'> | undefined): MedidaAjustable[] {
+  if (!d) return [];
+  const medidas = [...(d.medidas ?? [])];
+  const a = d.acople;
+  if (a?.clase === 'engranaje' && a.dientesAjustables && !medidas.some((m) => m.id === ID_MEDIDA_DIENTES)) {
+    medidas.push({
+      id: ID_MEDIDA_DIENTES,
+      nombre: 'Dientes',
+      unidad: 'dientes',
+      porDefecto: a.dientes ?? a.dientesAjustables.min,
+      ...a.dientesAjustables,
+      queCambia: 'Con más dientes es más grande y pesa más; movido por uno más chico, gira más lento y con más par.',
+    });
+  }
+  return medidas;
+}
+
+/** La medida que cambian las teclas − y +: la `principal`, o la primera. undefined si la pieza no se ajusta. Pura. */
+export function medidaPrincipal(d: Pick<DefinicionPieza, 'medidas' | 'acople'> | undefined): MedidaAjustable | undefined {
+  const medidas = medidasAjustablesDe(d);
+  return medidas.find((m) => m.principal) ?? medidas[0];
+}
+
+const enPaso = (m: Pick<MedidaAjustable, 'min' | 'paso'>, v: number): boolean => Math.abs((v - m.min) / m.paso - Math.round((v - m.min) / m.paso)) < 1e-6;
+
+/** Por qué `v` no vale para esa medida, o null si vale: un número, dentro de sus límites y en su paso. Pura. */
+export function problemaDeMedida(m: MedidaAjustable, v: unknown): string | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return `«${m.nombre}» no es un número`;
+  if (v < m.min || v > m.max) return `«${m.nombre}» va de ${m.min} a ${m.max} ${m.unidad}`;
+  if (!enPaso(m, v)) return `«${m.nombre}» va de ${m.paso} en ${m.paso} ${m.unidad}`;
+  return null;
+}
+
+/** La medida elegida de una pieza, o la de fábrica si no la trae o no vale. Pura. */
+export function medidaDe(m: MedidaAjustable, p: ConMedidas | undefined): number {
+  const v = p?.medidas && Object.hasOwn(p.medidas, m.id) ? p.medidas[m.id] : undefined;
+  return problemaDeMedida(m, v) === null ? v! : m.porDefecto;
+}
+
+/** Todas las medidas de una pieza, elegidas o de fábrica. Pura. */
+export function medidasDe(d: Pick<DefinicionPieza, 'medidas' | 'acople'> | undefined, p: ConMedidas | undefined): MedidasPieza {
+  return Object.fromEntries(medidasAjustablesDe(d).map((m) => [m.id, medidaDe(m, p)]));
+}
+
+/** `valor` llevado al paso y a los límites de la medida; `recortada` si se salía de los límites. Un valor que no es número da la de fábrica. Pura. */
+export function acotarMedida(m: MedidaAjustable, valor: number): { valor: number; recortada: boolean } {
+  if (!Number.isFinite(valor)) return { valor: m.porDefecto, recortada: true };
+  const pasos = Math.min(Math.floor((m.max - m.min) / m.paso + 1e-6), Math.max(0, Math.round((valor - m.min) / m.paso)));
+  return { valor: Math.round((m.min + pasos * m.paso) * 1e6) / 1e6, recortada: valor < m.min || valor > m.max };
+}
+
+/** Lo que pasa al pulsar − (`-1`) o + (`1`): la medida un paso más allá, y `recortada` si ya estaba en su límite. Pura. */
+export function pasoDeMedida(m: MedidaAjustable, p: ConMedidas | undefined, sentido: 1 | -1): { valor: number; recortada: boolean } {
+  return acotarMedida(m, medidaDe(m, p) + sentido * m.paso);
+}
+
+/**
+ * La definición de una pieza con sus medidas elegidas: la misma si la pieza no se ajusta (todas las de antes de F17); si no, con lo que dé `segunMedidas`. La forma, los
+ * puntos, los conectores y la masa de una pieza ajustable se leen de aquí. Pura.
+ */
+export function definicionConMedidas(d: DefinicionPieza, p: ConMedidas | undefined): DefinicionPieza {
+  return d.segunMedidas ? { ...d, ...d.segunMedidas(medidasDe(d, p)) } : d;
+}
+
+/** Errores de las medidas ajustables de una definición (vacío si están bien). Pura. */
+export function erroresDeMedidas(medidas: readonly MedidaAjustable[]): string[] {
+  const errores: string[] = [];
+  const ids = new Set<string>();
+  if (medidas.length > MAX_MEDIDAS_POR_PIEZA) errores.push(`tiene ${medidas.length} medidas; el máximo es ${MAX_MEDIDAS_POR_PIEZA}`);
+  if (medidas.filter((m) => m.principal).length > 1) errores.push('tiene más de una medida principal');
+  for (const m of medidas) {
+    const n = `la medida «${m.id}»`;
+    if (!idMedidaBienFormado(m.id)) errores.push(`${n} tiene un id que no se puede guardar`);
+    if (ids.has(m.id)) errores.push(`${n} está repetida`);
+    ids.add(m.id);
+    if (!m.nombre?.trim() || !m.queCambia?.trim()) errores.push(`${n} necesita su nombre y qué cambia`);
+    if (!['mm', 'dientes', '°'].includes(m.unidad)) errores.push(`${n} no tiene una unidad conocida`);
+    if (!esRango([m.min, m.max]) || !(Number.isFinite(m.paso) && m.paso > 0)) errores.push(`${n} necesita un mínimo menor que su máximo y un paso positivo`);
+    else if (!enPaso(m, m.max)) errores.push(`${n} no llega a su máximo con su paso`);
+    else if (problemaDeMedida(m, m.porDefecto) !== null) errores.push(`${n} trae de fábrica un valor que no vale`);
+  }
+  return errores;
 }
 
 /**
@@ -771,10 +925,21 @@ export function reflejoPorDefecto(d: Pick<DefinicionPieza, 'categoria' | 'reflej
   }
 }
 
-/** El radio primitivo de una pieza con acople, en m (null en una cremallera o sin acople). */
-export function radioAcopleM(a: AcoplePieza | undefined): number | null {
+/** El módulo de un engranaje, en m: el suyo o el de siempre. Pura. */
+export function moduloDeAcopleM(a: AcoplePieza): number {
+  return a.moduloM ?? MODULO_ENGRANAJE_M;
+}
+
+/** Los dientes de un engranaje colocado: los elegidos si se ajustan, o los de su definición. Pura. */
+export function dientesDeAcople(a: AcoplePieza, p?: ConMedidas): number {
+  const m = a.dientesAjustables ? medidasAjustablesDe({ acople: a })[0] : undefined;
+  return m ? medidaDe(m, p) : (a.dientes ?? 0);
+}
+
+/** El radio primitivo de una pieza con acople, en m (null en una cremallera o sin acople). `p`, la pieza colocada, cuenta en un engranaje de dientes ajustables (F17). */
+export function radioAcopleM(a: AcoplePieza | undefined, p?: ConMedidas): number | null {
   if (!a || a.clase === 'cremallera' || a.clase === 'leva') return null;
-  if (a.clase === 'engranaje') return ((a.dientes ?? 0) * MODULO_ENGRANAJE_M) / 2;
+  if (a.clase === 'engranaje') return (dientesDeAcople(a, p) * moduloDeAcopleM(a)) / 2;
   return a.radioM ?? null;
 }
 
@@ -823,6 +988,14 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
     const a = p.acople;
     if (!(Number.isFinite(a.parMaxNm) && a.parMaxNm > 0)) errores.push('el par máximo del acople no es positivo');
     if (a.clase === 'engranaje' && !(Number.isInteger(a.dientes) && a.dientes! >= 6)) errores.push('un engranaje necesita 6 dientes o más');
+    // F17 (D-153, aditivo): ninguna pieza de antes lleva `moduloM` ni `dientesAjustables`.
+    if ((a.moduloM !== undefined || a.dientesAjustables) && a.clase !== 'engranaje') errores.push('solo un engranaje lleva módulo o dientes ajustables');
+    if (a.moduloM !== undefined && !(Number.isFinite(a.moduloM) && a.moduloM > 0)) errores.push('el módulo del engranaje no es positivo');
+    if (a.dientesAjustables) {
+      const { min, max, paso } = a.dientesAjustables;
+      if (![min, max, paso].every(Number.isInteger) || min < 6) errores.push('los dientes ajustables son enteros, de 6 o más');
+      if (p.medidas?.some((m) => m.id === ID_MEDIDA_DIENTES)) errores.push('los dientes ajustables ya son una medida: no se repiten en `medidas`');
+    }
     if (a.clase === 'polea' && !(Number.isFinite(a.radioM) && a.radioM! > 0)) errores.push('una polea necesita su radio');
     if (a.clase === 'leva' && !(Number.isFinite(a.excentricidadM) && a.excentricidadM! > 0 && Number.isFinite(a.radioM) && a.radioM! > a.excentricidadM!)) {
       errores.push('una leva necesita su excentricidad y un radio mayor que ella');
@@ -861,6 +1034,10 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
   if (p.cinta) for (const e of erroresDeCintaPieza(p.cinta)) errores.push(e);
   // F13 (D-122, aditivo): ninguna pieza de antes lleva `helice`.
   if (p.helice) for (const e of erroresDeHelice(p.helice)) errores.push(e);
+  // F17 (D-149, D-151, aditivo): ninguna pieza de antes lleva `medidas`.
+  const ajustables = medidasAjustablesDe(p);
+  if (ajustables.length) errores.push(...erroresDeMedidas(ajustables));
+  if (p.segunMedidas && !ajustables.length) errores.push('da una forma según sus medidas, pero no tiene medidas que ajustar');
   if (p.material && p.materialesPermitidos && !p.materialesPermitidos.includes(p.material)) errores.push('el material por defecto no está entre los permitidos');
   for (const m of [p.material, ...(p.materialesPermitidos ?? [])]) {
     if (m !== undefined && !(IDS_MATERIAL as readonly string[]).includes(m)) errores.push(`material desconocido «${m}»`);

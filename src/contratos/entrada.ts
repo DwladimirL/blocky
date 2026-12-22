@@ -89,6 +89,15 @@ export const BOTONES = [
   'dibujarHondoMas',
   'dibujarHondoMenos',
   'dibujarInvertir',
+  // F17 (BL-T17-CONTRATOS, D-148, D-149, D-152): entrar y salir de la mesa de detalle, cambiar la medida de la pieza elegida y seguir la guía del motor. Aditivo: ningún botón
+  // de antes cambia. Teclas en `TECLAS_F17`, de contexto.
+  'mesaAbrir',
+  'mesaSalir',
+  'medidaMas',
+  'medidaMenos',
+  'medidaSiguiente',
+  'guiaIr',
+  'guiaCompletar',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -364,6 +373,36 @@ export const PASO_HONDO_MM = 10;
 /** Los dos frentes de F16. La hoja «?» no lista las teclas de un frente hasta que él lo pide (`mostrarEnAyuda` de `src/ui/ayuda-teclas.ts`). */
 export type FrenteF16 = 'encajar' | 'dibujar';
 
+// — F17 (BL-T17-CONTRATOS, D-148, D-149, D-152): la mesa de detalle, las medidas de una pieza y la guía del motor —
+
+/** Los botones de F17, en el orden de `BOTONES`. Con toque los pulsan los botones en pantalla (`pulsarUnaVez`). */
+export const BOTONES_F17 = ['mesaAbrir', 'mesaSalir', 'medidaMas', 'medidaMenos', 'medidaSiguiente', 'guiaIr', 'guiaCompletar'] as const satisfies readonly BotonEntrada[];
+
+/**
+ * Las teclas de F17, con el formato de `TECLAS_TALLER_F9`. Son de contexto (`EstadoEntrada.fijarConsultaMesa`, `fijarConsultaMedidas` y `fijarConsultaGuia`): mientras nadie
+ * enganche su consulta, cada tecla hace lo de siempre. K, N y Q no tenían uso en el taller. K abre en la mesa lo elegido y, con la mesa abierta, sale de ella. Con una pieza
+ * de medidas ajustables elegida, − y + cambian la medida (en vez de la velocidad del túnel) y N pasa a la medida siguiente. Con la guía a la vista, Q hace lo que dice la
+ * primera falta y Mayús + Q lo completa.
+ */
+export const TECLAS_F17 = {
+  mesaAbrir: ['KeyK'],
+  mesaSalir: ['KeyK'],
+  medidaMas: ['Equal', 'NumpadAdd'],
+  medidaMenos: ['Minus', 'NumpadSubtract'],
+  medidaSiguiente: ['KeyN'],
+  guiaIr: ['KeyQ'],
+  guiaCompletar: ['Shift+KeyQ'],
+} as const satisfies Record<(typeof BOTONES_F17)[number], readonly string[]>;
+
+/** Las teclas de F17 que ya tienen otro uso en el taller y solo cambian con una pieza de medidas ajustables elegida. */
+export const TECLAS_F17_DE_CONTEXTO = ['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract'] as const;
+
+/** Lo que hace K: abrir en la mesa lo elegido, salir de ella, o nada (null). */
+export type EstadoTeclaMesa = 'abrir' | 'salir';
+
+/** Los frentes de F17 con teclas. Como en F16, la hoja «?» no las lista hasta que el frente lo pide. */
+export type FrenteF17 = 'mesa' | 'medidas' | 'guia';
+
 /** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía», «Mundo · Objetos» (dentro de la Vía, F12) y la repetición (F15). */
 export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo' | 'repeticion';
 export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo', 'repeticion'] as const satisfies readonly ModoAyuda[];
@@ -525,6 +564,13 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   dibujarHondoMas: { texto: 'Hondo del dibujo +10 mm', grupo: 'modelar' },
   dibujarHondoMenos: { texto: 'Hondo del dibujo −10 mm', grupo: 'modelar' },
   dibujarInvertir: { texto: 'Cambiar entre hundir y levantar', grupo: 'modelar' },
+  mesaAbrir: { texto: 'Abrir en la mesa', grupo: 'elegir' },
+  mesaSalir: { texto: 'Salir de la mesa', grupo: 'elegir' },
+  medidaMas: { texto: 'Aumentar la medida de la pieza', grupo: 'piezas' },
+  medidaMenos: { texto: 'Reducir la medida de la pieza', grupo: 'piezas' },
+  medidaSiguiente: { texto: 'Cambiar otra medida de la pieza', grupo: 'piezas' },
+  guiaIr: { texto: 'Hacer lo que dice la guía del motor', grupo: 'mecanismos' },
+  guiaCompletar: { texto: 'Completar lo que le falta al motor', grupo: 'mecanismos' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },

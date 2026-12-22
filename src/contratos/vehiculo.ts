@@ -1,11 +1,12 @@
 // Contrato del nodo `modelo-vehiculo` (MAPA.md, D-10): el grafo del vehículo y su JSON versionado.
-import type { ConfiguracionMotorCilindros, EscapePieza, HelicePieza, IdMaterial, MecanicaMotor, RangosRueda, TipoUnion } from './catalogo';
-import { esUnionAcople, IDS_MATERIAL } from './catalogo';
+import type { ConfiguracionMotorCilindros, EscapePieza, HelicePieza, IdMaterial, MecanicaMotor, MedidaAjustable, MedidasPieza, RangosRueda, TipoUnion } from './catalogo';
+import { esUnionAcople, idMedidaBienFormado, IDS_MATERIAL, MAX_MEDIDAS_POR_PIEZA, problemaDeMedida } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { LogicaVehiculo } from './logica';
 import type { MallaPieza } from './malla';
 import type { ParejaUnida } from './conectores';
-import { parejaUnidaBienFormada } from './conectores';
+import { idConectorBienFormado, parejaUnidaBienFormada } from './conectores';
+import { nombrePiezaBienFormado } from './nombres';
 import type { RasgosPieza } from './rasgos';
 import { problemaDeRasgos } from './rasgos';
 
@@ -162,6 +163,159 @@ export interface PiezaColocada {
    * (`descartarF16MalArmado`, `rasgosDescartados`) y la pieza conserva su malla.
    */
   rasgos?: RasgosPieza;
+  /**
+   * F17 (D-149, D-156, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): las medidas elegidas con − y + (id de la medida → valor en su unidad). Ausente, o sin una
+   * de ellas: la de fábrica (`medidaDe` de `catalogo.ts`). La que no vale se quita al leer el plano (`descartarF17MalArmado`).
+   */
+  medidas?: MedidasPieza;
+  /** F17 (D-148, D-156, campo añadido, opcional): el id del conjunto al que pertenece (`GrafoVehiculo.conjuntos`). Una pieza está en uno o en ninguno. */
+  conjunto?: string;
+}
+
+/**
+ * F17 (D-148): un grupo de piezas que se arma en la mesa y que desde afuera se elige, se mueve, se copia y se quita como una sola. No une nada: las piezas se sujetan
+ * con sus uniones de siempre, y la física no lo ve. No hay conjuntos dentro de conjuntos.
+ */
+export interface ConjuntoPiezas {
+  /** Único en el vehículo; mismas reglas que el id de un conector (`idConectorBienFormado`). */
+  id: string;
+  /** Del jugador, o de quien mandó el plano: se trata como texto ajeno, nunca como HTML. Hasta 24 caracteres (`nombreConjuntoBienFormado`). */
+  nombre: string;
+  /** Su marco en el del vehículo, en m y en grados: con él se encuadra y se gira como una sola. */
+  posicion: Vec3;
+  rotacion: Vec3;
+}
+
+/** El nombre de un conjunto que no trae uno que valga. */
+export const NOMBRE_CONJUNTO_POR_DEFECTO = 'Conjunto';
+
+/** Caracteres que no se ven o que cambian el sentido de lectura: no van en un nombre que puede venir de otra persona. */
+const INVISIBLES = /[\u0080-\u009f\u00ad\u061c\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/;
+
+/** ¿Vale como nombre de un conjunto? Como el de una pieza (hasta 24 caracteres, sin caracteres de control) y sin caracteres invisibles. Pura. */
+export function nombreConjuntoBienFormado(x: unknown): x is string {
+  return nombrePiezaBienFormado(x) && !INVISIBLES.test(x);
+}
+
+/** Las piezas de un conjunto, en el orden del vehículo. Pura. */
+export function piezasDeConjunto(grafo: Pick<GrafoVehiculo, 'piezas'>, id: string): PiezaColocada[] {
+  return grafo.piezas.filter((p) => p.conjunto === id);
+}
+
+/** El vehículo visto solo con las piezas que cumplen `ver`, con las uniones, los cables y los controles que quedan entre ellas. Para dibujar o tocar una parte; no se guarda. Pura. */
+export function vehiculoParcial(grafo: GrafoVehiculo, ver: (p: PiezaColocada) => boolean): GrafoVehiculo {
+  const piezas = grafo.piezas.filter(ver);
+  const hay = new Set(piezas.map((p) => p.uid));
+  return {
+    ...grafo,
+    piezas,
+    uniones: grafo.uniones.filter((u) => hay.has(u.a.pieza) && hay.has(u.b.pieza)),
+    cables: grafo.cables.filter((c) => hay.has(c.desde) && hay.has(c.hasta)),
+    controles: grafo.controles.filter((c) => hay.has(c.pieza)),
+  };
+}
+
+/** F17 (D-156): algo de los conjuntos o de las medidas que se quitó al leer un plano, y por qué. */
+export interface DescarteF17 {
+  /** `conjunto`: el conjunto entero. `nombre`: solo su nombre. `pertenencia`: una pieza que decía estar en uno que no existe. `medida`: una medida de una pieza. */
+  que: 'conjunto' | 'nombre' | 'pertenencia' | 'medida';
+  /** La pieza, en `pertenencia` y `medida`. */
+  pieza?: Uid;
+  /** En palabras del jugador. No repite texto del plano. */
+  motivo: string;
+}
+
+/** Por qué un conjunto leído de un plano no vale (sin mirar su nombre ni sus piezas), o null. Pura. */
+function problemaDeConjunto(x: unknown): string | null {
+  if (!x || typeof x !== 'object') return 'no es un conjunto';
+  const c = x as Partial<ConjuntoPiezas>;
+  if (!idConectorBienFormado(c.id)) return 'su id no vale';
+  if (!esVec3(c.posicion)) return 'no tiene una posición que valga';
+  if (!Array.isArray(c.rotacion) || c.rotacion.length !== 3 || !c.rotacion.every((g) => esNumeroEn(g, -360, 360))) return 'no tiene un giro que valga';
+  return null;
+}
+
+/** Las medidas de una pieza que valen, y por qué se quitaron las demás. Sin las medidas de su tipo (pieza faltante), solo mira la forma del dato. Pura. */
+function medidasQueValen(x: unknown, ajustables: readonly MedidaAjustable[] | undefined): { medidas: MedidasPieza | undefined; motivos: string[] } {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return { medidas: undefined, motivos: ['sus medidas no se pueden leer'] };
+  const entradas = Object.entries(x);
+  if (entradas.length > MAX_MEDIDAS_POR_PIEZA) return { medidas: undefined, motivos: ['trae más medidas de las que puede tener una pieza'] };
+  const motivos: string[] = [];
+  const buenas = entradas.filter(([id, valor]) => {
+    const m = ajustables?.find((a) => a.id === id);
+    let motivo: string | null = null;
+    if (!idMedidaBienFormado(id) || (ajustables && !m)) motivo = 'trae una medida que esa pieza no tiene';
+    else if (m) motivo = problemaDeMedida(m, valor);
+    else if (!esNumeroEn(valor, -MAX_MEDIDA_ARCHIVO, MAX_MEDIDA_ARCHIVO)) motivo = 'trae una medida que no es un número';
+    if (motivo) motivos.push(motivo);
+    return motivo === null;
+  });
+  return { medidas: buenas.length ? (Object.fromEntries(buenas) as MedidasPieza) : undefined, motivos };
+}
+
+/** Tope de una medida de una pieza que ya no está en el catálogo: solo corta lo absurdo. */
+const MAX_MEDIDA_ARCHIVO = 10000;
+
+/**
+ * F17 (D-156): quita lo que venga mal armado de los conjuntos y las medidas de un vehículo ya leído, y lo cuenta en `descartesF17`. Un conjunto con id, posición o giro que
+ * no valen, con el id repetido (gana el primero) o sin piezas se quita entero; con un nombre que no vale, se queda como «Conjunto». Una pieza que dice estar en un
+ * conjunto que no existe queda suelta de él. Una medida fuera de sus límites o de su paso se quita y vuelve a la de fábrica. `medidasDe` da las de un tipo, o
+ * `undefined` si el tipo no está en el catálogo. Nada de esto quita una pieza ni una unión. Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
+ */
+export function descartarF17MalArmado(r: ResultadoLectura, medidasDe: (tipo: string) => readonly MedidaAjustable[] | undefined): ResultadoLectura {
+  if (!r.ok) return r;
+  const descartesF17: DescarteF17[] = [];
+  const conPiezas = new Set<unknown>(r.grafo.piezas.map((p) => p.conjunto));
+  const validos = new Map<string, ConjuntoPiezas>();
+  const leidos: unknown = r.grafo.conjuntos;
+  if (leidos !== undefined && !Array.isArray(leidos)) descartesF17.push({ que: 'conjunto', motivo: 'la lista de conjuntos no se puede leer' });
+  for (const x of Array.isArray(leidos) ? leidos : []) {
+    const c = x as ConjuntoPiezas;
+    const motivo = problemaDeConjunto(x) ?? (validos.has(c.id) ? 'su id está repetido' : conPiezas.has(c.id) ? null : 'no tiene piezas');
+    if (motivo !== null) {
+      descartesF17.push({ que: 'conjunto', motivo });
+      continue;
+    }
+    const conNombre = nombreConjuntoBienFormado(c.nombre);
+    if (!conNombre) descartesF17.push({ que: 'nombre', motivo: 'el nombre de un conjunto no se puede usar' });
+    validos.set(c.id, conNombre ? c : { ...c, nombre: NOMBRE_CONJUNTO_POR_DEFECTO });
+  }
+  const piezas = r.grafo.piezas.map((p) => {
+    let q = p;
+    if (p.conjunto !== undefined && !validos.has(p.conjunto)) {
+      descartesF17.push({ que: 'pertenencia', pieza: p.uid, motivo: 'su conjunto no existe' });
+      const { conjunto: _quitado, ...resto } = q;
+      q = resto;
+    }
+    if (p.medidas !== undefined) {
+      const { medidas, motivos } = medidasQueValen(p.medidas, medidasDe(p.tipo));
+      if (motivos.length) {
+        for (const motivo of motivos) descartesF17.push({ que: 'medida', pieza: p.uid, motivo });
+        const { medidas: _quitadas, ...resto } = q;
+        q = medidas ? { ...resto, medidas } : resto;
+      }
+    }
+    return q;
+  });
+  if (!descartesF17.length) return r;
+  const { conjuntos: _antes, ...grafo } = r.grafo;
+  return { ...r, grafo: { ...grafo, piezas, ...(validos.size ? { conjuntos: [...validos.values()] } : {}) }, descartesF17 };
+}
+
+/** F17 (D-156): el aviso al abrir un plano que perdió conjuntos o medidas: «» si no perdió nada. Pura. */
+export function motivoDescartesF17(r: ResultadoLectura): string {
+  if (!r.ok || !r.descartesF17?.length) return '';
+  const cuantas = (que: DescarteF17['que']) => r.descartesF17!.filter((d) => d.que === que);
+  const medidas = new Set(cuantas('medida').map((d) => d.pieza)).size;
+  const conjuntos = cuantas('conjunto');
+  const frases: string[] = [];
+  if (medidas === 1) frases.push(`Una pieza traía una medida que no vale (${cuantas('medida')[0]!.motivo}): vuelve a la de fábrica.`);
+  if (medidas > 1) frases.push(`${medidas} piezas traían medidas que no valen: vuelven a las de fábrica.`);
+  if (conjuntos.length === 1) frases.push(`Un conjunto no se pudo leer (${conjuntos[0]!.motivo}): sus piezas siguen ahí, sueltas de él.`);
+  if (conjuntos.length > 1) frases.push(`${conjuntos.length} conjuntos no se pudieron leer: sus piezas siguen ahí, sueltas de ellos.`);
+  if (!conjuntos.length && cuantas('pertenencia').length) frases.push('Unas piezas eran de un conjunto que no está: siguen ahí, sueltas de él.');
+  if (cuantas('nombre').length) frases.push(`Un nombre de conjunto no se podía usar: ahora se llama «${NOMBRE_CONJUNTO_POR_DEFECTO}».`);
+  return frases.join(' ');
 }
 
 /**
@@ -464,6 +618,11 @@ export interface GrafoVehiculo {
    * probar el vehículo no la modifica (D-11). Ausente si el vehículo no tiene lógica; un plano de F4 sigue cargando igual y `VERSION_GRAFO` no sube.
    */
   logica?: LogicaVehiculo;
+  /**
+   * F17 (D-148, D-156, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): los conjuntos armados en la mesa; sus piezas los nombran con `PiezaColocada.conjunto`. Ausente si
+   * no hay ninguno. Mal armados, se descartan al leer el plano (`descartarF17MalArmado`).
+   */
+  conjuntos?: ConjuntoPiezas[];
 }
 
 /** Forma del JSON guardado. `version` sube cuando cambia el grafo; los planos viejos se migran al cargar. */
@@ -497,6 +656,8 @@ export type ResultadoLectura =
       rasgosDescartados?: RasgosDescartados[];
       /** F16 (D-138): uniones cuyo `conector` venía mal armado: siguen uniendo igual, sin él. */
       conectoresDescartados?: Uid[];
+      /** F17 (D-156): lo que se quitó de los conjuntos y de las medidas de las piezas, con su motivo (`motivoDescartesF17`). */
+      descartesF17?: DescarteF17[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**

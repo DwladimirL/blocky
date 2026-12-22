@@ -1,15 +1,15 @@
 // Nodo `interfaz-informacion` · BL-MJ-5 (H12 del inventario de F9): la hoja «?» con los atajos del modo actual. El contenido sale de `hojaDeAtajos`
 // (`src/entrada/atajos.ts`), que lo arma desde las tablas de teclas y las descripciones del contrato `entrada.ts`: aquí solo se dibuja.
-import type { FrenteF16, ModoAyuda } from '../contratos/entrada';
+import type { FrenteF16, FrenteF17, ModoAyuda } from '../contratos/entrada';
 import { hojaDeAtajos, TITULO_MODO_AYUDA, type GrupoHojaAtajos } from '../entrada/atajos';
 import './ayuda-teclas.css';
 
 const escapar = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-const listos = new Set<FrenteF16>();
+const listos = new Set<FrenteF16 | FrenteF17>();
 
-/** F16: el frente ya funciona, así que la hoja «?» lista sus teclas. Lo llama su `registrar…` (`src/arranque/encaje.ts` o `dibujo.ts`) al enganchar la entrada. */
-export function mostrarEnAyuda(frente: FrenteF16): void {
+/** F16, F17: el frente ya funciona, así que la hoja «?» lista sus teclas. Lo llama su `registrar…` (`src/arranque/encaje.ts`, `dibujo.ts`, `mesa.ts`, `medidas.ts` o `guia-motor.ts`) al enganchar la entrada. */
+export function mostrarEnAyuda(frente: FrenteF16 | FrenteF17): void {
   listos.add(frente);
 }
 
