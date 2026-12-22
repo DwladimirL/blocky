@@ -60,7 +60,7 @@ function enElBanco(g: GrafoVehiculo, segundos = 6) {
 
 describe('el motor chico en el banco', () => {
   it.each([
-    ['armado con el encaje, con su volante', () => conVolante(conTanque(armar(['bloque', 'ciguenal', 'biela', 'piston', 'culata']).grafo)), 0.05],
+    ['armado con el encaje, con su volante', () => conTanque(armar(['bloque', 'ciguenal', 'volante', 'biela', 'piston', 'culata']).grafo), 0.05],
     ['con carrera de 80 y volante de 200', () => conVolante(motorAMano({ carrera: 80, largo: 150, alto: 230, diametro: 70 }), 200), 0.08],
     ['con carrera de 120 y volante de 250', () => conVolante(motorAMano({ carrera: 120, largo: 220, alto: 330, diametro: 120 }), 250), 0.12],
   ] as const)('%s: gira, recorre su carrera y no se suelta', (nombre, hacer, carreraM) => {
