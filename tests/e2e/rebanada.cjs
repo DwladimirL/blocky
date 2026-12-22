@@ -132,7 +132,9 @@ function crearKit(page, nombre, tactil) {
     },
     async aplicar(p) {
       if (tactil) {
-        if (await page.locator('[data-prueba="confirmar"]').isVisible()) await page.tap('[data-prueba="confirmar"]');
+        // «Colocar» está en la barra de la mano y, con «Colocar libre», en la hoja: se toca el que se ve.
+        const colocar = page.locator('[data-prueba="confirmar"] >> visible=true').first();
+        if (await colocar.count()) await colocar.tap();
       } else {
         await page.mouse.click(p.x, p.y);
       }
@@ -251,10 +253,18 @@ async function construir(kit, page, tactil) {
   await kit.captura('carro-armado-stats');
   if (tactil) await page.locator('.bl-stats__titulo >> visible=true').first().dispatchEvent('click');
   // Toda cifra en pantalla lleva unidad y su línea de qué la mueve.
+  // No todas lo llevan en `data-mueve`: Fricción y Rebote lo dicen a la vista, y Masa a flote y Calado en `.bl-cifra__que`, con la unidad dentro del valor.
   const sinUnidad = await page.evaluate(() =>
-    [...document.querySelectorAll('.bl-cifra')].filter((c) => !c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || !c.getAttribute('data-mueve')).length,
+    [...document.querySelectorAll('.bl-cifra')]
+      .filter((c) => {
+        const unidad = c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || /\d\s+[^\d\s]+$/.test(c.querySelector('.bl-cifra__valor')?.textContent?.trim() ?? '');
+        const mueve = c.getAttribute('data-mueve') || c.querySelector('.bl-cifra__mueve')?.textContent?.trim() || c.querySelector('.bl-cifra__que')?.textContent?.trim();
+        return !unidad || !mueve;
+      })
+      .map((c) => c.outerHTML.slice(0, 400)),
   );
-  afirmar(sinUnidad === 0, 'toda cifra del panel tiene unidad y «qué la mueve»');
+  if (sinUnidad.length) console.log(sinUnidad.join('\n'));
+  afirmar(sinUnidad.length === 0, 'toda cifra del panel tiene unidad y «qué la mueve»');
   return e;
 }
 

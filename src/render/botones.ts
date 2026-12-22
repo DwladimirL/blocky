@@ -66,9 +66,10 @@ export class BotonesTaller {
   readonly grupo = new Group();
   private readonly malla: InstancedMesh;
   private readonly marca: InstancedMesh;
-  private todos: { matriz: Matrix4; posicion: Vector3; color: Color }[] = [];
+  private todos: { pieza: Uid; matriz: Matrix4; posicion: Vector3; color: Color }[] = [];
   private foco: Vector3 | null = null;
   private bajo = false;
+  private ocultas: readonly Uid[] = [];
 
   constructor(acento: Color) {
     this.grupo.name = 'bl-botones';
@@ -105,7 +106,7 @@ export class BotonesTaller {
       const matriz = new Matrix4().compose(b.posicion, b.giro, uno);
       const pose = poseDe(b.pieza);
       if (pose) matriz.premultiply(pose);
-      this.todos.push({ matriz, posicion: new Vector3().setFromMatrixPosition(matriz), color });
+      this.todos.push({ pieza: b.pieza, matriz, posicion: new Vector3().setFromMatrixPosition(matriz), color });
     }
     this.escribir();
   }
@@ -119,8 +120,15 @@ export class BotonesTaller {
     this.escribir();
   }
 
+  /** Las piezas que no enseñan sus botones ahora: en la que se dibuja, taparían el contorno (`DibujarEnCara.md`). Vacía los devuelve. */
+  ocultar(piezas: readonly Uid[]): void {
+    if (piezas.join() === this.ocultas.join()) return;
+    this.ocultas = [...piezas];
+    this.escribir();
+  }
+
   private escribir(): void {
-    let lista = this.todos;
+    let lista = this.ocultas.length ? this.todos.filter((b) => !this.ocultas.includes(b.pieza)) : this.todos;
     const f = this.foco;
     if (this.bajo && f) lista = lista.filter((b) => b.posicion.distanceTo(f) <= CERCA_RITMO_BAJO_M);
     if (lista.length > MAX_BOTONES) {

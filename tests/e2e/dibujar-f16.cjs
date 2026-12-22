@@ -2,7 +2,7 @@
 // con teclado: 3 pasos, tope 4. Además, en 1280 × 800: un trazo a mano (y uno que se cruza y uno que no cierra), un sello, volver a cambiar un hoyo, deshacer un
 // contorno, el enlace de ida y vuelta y la prueba del vehículo. En 1024 × 1366: las cinco pestañas en una fila y el segundo dedo que devuelve la vista. Mide la vista
 // previa por cuadro y el rehacer al soltar. Capturas en tests/capturas/dibujar-f16/. No corre en el CI.
-// Uso: node tests/e2e/dibujar-f16.cjs   (levanta Vite en modo dev). SOLO=raton, carro, toque o teclado para uno.
+// Uso: node tests/e2e/dibujar-f16.cjs   (levanta Vite en modo dev). SOLO=raton, carro, toque, teclado, laptop, vertical u horizontal para uno.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -51,6 +51,8 @@ async function abrir(nav, id, o, ejemplo = '') {
     ctx,
     errores,
     tactil,
+    /** Los botones de conector que se dibujan ahora en el taller. */
+    botones: () => page.evaluate(() => window.__blocky.escena.estadoBotones.cuantos),
     piezas: () => page.evaluate(() => window.__blocky.estado().grafo.piezas),
     aP: (q) => page.evaluate((q) => window.__blocky.escena.aPantalla(q), q),
     foto: (n) => page.screenshot({ path: path.join(CAPTURAS, `${id}-${n}.png`) }),
@@ -109,11 +111,13 @@ const cerrar = async (t) => {
 /** 1 · Dibujar; 2 · arrastrar en la cara; 3 · jalar el asa hasta 50 mm. */
 async function tareaN(t, extra = async () => {}) {
   await t.tocarEn(await t.en(0, 0));
+  const botones = await t.botones();
   let pasos = 0;
   await t.tocar('[data-prueba="ctx-dibujar"]');
   pasos++;
   afirmar((await t.hay('.bl-dibujar[data-estado="elegir"]')) === 1, 'DC1: «Dibujar» abre y pide una cara');
   afirmar((await t.hay('.bl-ctx-caja')) === 0, 'la barra de la pieza se esconde');
+  afirmar(botones > 0 && (await t.botones()) === 0, `H1: sus botones se esconden mientras se dibuja (${botones} → ${await t.botones()})`);
   await t.foto('1-elegir');
   const antes = JSON.stringify(await t.piezas());
   await t.arrastrar([await t.en(0, 0), await t.en(100, 0)], async () => {
@@ -159,6 +163,7 @@ async function raton(nav) {
 
   // Volver a cambiar un hoyo: cerrar, tocarlo dos veces (elegir la pieza y abrir su dibujo), y su diámetro.
   await t.tocar('[data-prueba="dib-cerrar"]');
+  afirmar((await t.botones()) > 0, 'H1: al cerrar «Dibujar» los botones vuelven');
   await t.tocarEn(await t.en(0, 0));
   afirmar((await t.hay('.bl-dibujar[data-rasgo]')) === 1, 'DC21: tocar un dibujo hecho lo abre con sus asas');
   await page.fill('[data-prueba="dib-campo-ancho"]', '150');
@@ -170,6 +175,11 @@ async function raton(nav) {
   await esperar(400);
   afirmar((await hondoDe(t)) === 50 && (await t.hay('.bl-dibujar [data-motivo="no-cabe"], .bl-dibujar [data-motivo="pared"]')) === 1, 'un hondo que no cabe dice por qué y deja todo como estaba');
   await t.foto('6-no-cabe');
+  // Un diámetro de 0 se rechaza con su motivo.
+  await page.fill('[data-prueba="dib-campo-ancho"]', '0');
+  await page.keyboard.press('Enter');
+  await esperar(300);
+  afirmar((await t.piezas())[0].rasgos.lista[0].forma.radioMm === 75 && /0 mm no se puede: lo más cerca es 2 mm/.test((await t.texto('[data-prueba="dib-motivo"]')) ?? ''), `un diámetro de 0 dice por qué no (${await t.texto('[data-prueba="dib-motivo"]')})`);
   // Mover con su asa: el contorno de antes queda a rayas.
   const m = await t.centro('[data-asa="mover"]');
   const [q0, q1] = [await t.en(0, 0), await t.en(-125, 100)];
@@ -259,6 +269,115 @@ async function raton(nav) {
   return pasos;
 }
 
+/** Lo que halló la revisión en vivo: los avisos que se borraban solos (H3), la vista previa de un gesto grande (H4), Deshacer cortado (H5) y E donde no se dibuja (H6). */
+async function arreglos(nav, id, o) {
+  const t = await abrir(nav, `arreglos-${id}`, o);
+  const { page } = t;
+  const nuevo = async (tipo = 'bloque') => {
+    if (await t.hay('.bl-dibujar')) await t.tocar('[data-prueba="dib-cerrar"]');
+    await page.evaluate((tipo) => {
+      const g = structuredClone(window.__blocky.estado().grafo);
+      g.piezas = [{ uid: `p${(window.__n = (window.__n ?? 0) + 1)}`, tipo, posicion: [0, 0.25, 0], rotacion: [0, 0, 0], enGrilla: true }];
+      g.uniones = [];
+      window.__blocky.f10.abrirGrafo(g);
+    }, tipo);
+    await esperar(600);
+    await page.keyboard.press('Escape');
+    // Sin GPU, el primer cuadro tras abrir puede tardar y el toque cuenta como uno largo: se repite.
+    for (let i = 0; i < 3 && !(await t.hay('.bl-ctx-caja')); i++) await t.tocarEn(await t.en(0, 0));
+  };
+  const listo = () => page.waitForFunction(() => document.querySelector('.bl-dibujar').dataset.choque === 'listo', null, { timeout: 20000 });
+  const hacia = (h) => t.aP(t.cara.eje === 2 ? [0, 0.25, (0.25 - h / 1000) * t.cara.s] : [(0.25 - h / 1000) * t.cara.s, 0.25, 0]);
+  /** Jala el asa del hondo tantos mm, en muchos pasos: como un dedo que no para. */
+  const jalarHondo = async (mm, pasos = 30) => {
+    const asa = await t.centro('[data-asa="hondo"]');
+    const [p0, p1] = [await hacia(0), await hacia(mm)];
+    await t.arrastrar(Array.from({ length: pasos + 1 }, (_, i) => ({ x: asa.x + ((p1.x - p0.x) * i) / pasos, y: asa.y + ((p1.y - p0.y) * i) / pasos })));
+  };
+  // H3: la pared, con Atravesar; se espera a que termine el choque y un poco más.
+  await nuevo();
+  await t.tocar('[data-prueba="ctx-dibujar"]');
+  await t.arrastrar([await t.en(0, 0), await t.en(100, 0)]);
+  await jalarHondo(700);
+  await listo();
+  await esperar(1200);
+  afirmar((await t.hay('[data-prueba="dib-nota"][data-motivo="pared"]')) === 1 && (await t.hay('[data-prueba="dib-atravesar-placa"]')) === 1, 'H3: «Hasta aquí…» y Atravesar siguen cuando termina el choque');
+  await t.foto('1-pared');
+  await t.tocar('[data-prueba="dib-quitar-nota"]');
+  afirmar((await t.hay('[data-prueba="dib-nota"]')) === 0, 'H3: la ✕ quita el aviso');
+  await jalarHondo(-440);
+  await listo();
+  const m = await t.centro('[data-asa="mover"]');
+  const [q0, q1] = [await t.en(0, 0), await t.en(200, 0)];
+  await t.arrastrar([m, { x: m.x + q1.x - q0.x, y: m.y + q1.y - q0.y }]);
+  await listo();
+  await esperar(1200);
+  afirmar((await t.hay('[data-prueba="dib-nota"][data-motivo="borde"]')) === 1, 'H3: «Se sale de la cara…» sigue cuando termina el choque');
+
+  // H4: el gesto grande de la revisión: un círculo de 250 mm que se sale de la cara, jalado seguido.
+  await nuevo();
+  await t.tocar('[data-prueba="ctx-dibujar"]');
+  const s = await t.en(-150, 100);
+  const f = await t.en(-30, 140);
+  await t.arrastrar([s, f]);
+  await page.evaluate(() => (window.__medidas.previa = []));
+  for (const mm of [60, 30, 80]) await jalarHondo(mm);
+  const l = (await page.evaluate(() => window.__medidas.previa)).sort((a, b) => a - b);
+  const mediana = l[Math.floor(l.length / 2)];
+  afirmar(mediana <= 8, `H4: vista previa del gesto grande: mediana ${mediana?.toFixed(1)} ms, p90 ${l[Math.floor(l.length * 0.9)]?.toFixed(1)} ms, máximo ${l.at(-1)?.toFixed(1)} ms, ${l.length} medidas (tope 8 ms; Chromium sin GPU)`);
+
+  // H5: esculpir encima funde el dibujo; el aviso, con su Deshacer entero, no tapa ni la hoja del pincel ni, al cerrarla, la barra de lo elegido.
+  const aviso = () =>
+    page.evaluate(() => {
+      const a = document.querySelector('.bl-aviso-fundir');
+      const b = a?.querySelector('button');
+      if (!b || !a.checkVisibility()) return null;
+      const r = a.getBoundingClientRect();
+      const q = b.getBoundingClientRect();
+      const cruza = (x) => {
+        const c = x.getBoundingClientRect();
+        return c.width > 0 && c.left < r.right - 1 && c.right > r.left + 1 && c.top < r.bottom - 1 && c.bottom > r.top + 1;
+      };
+      return {
+        barra: !!document.querySelector('.bl-ctx-caja')?.checkVisibility(),
+        entero: b.scrollWidth <= b.clientWidth + 1 && q.right <= r.right && q.left >= r.left && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+        tapa: [...document.querySelectorAll('.bl-ctx-caja > *, .bl-paleta, .bl-hojas > :not([hidden])')].filter((x) => x.checkVisibility() && cruza(x)).map((x) => x.className),
+      };
+    });
+  await nuevo();
+  await t.tocar('[data-prueba="ctx-dibujar"]');
+  for (const x of [-100, 100]) {
+    await t.tocar('[data-prueba="dib-forma-circulo"]');
+    await t.arrastrar([await t.en(x, 0), await t.en(x + 60, 0)]);
+    await t.tocar('[data-prueba="dib-hundir"]');
+  }
+  await listo();
+  await t.tocar('.bl-dibujar [data-hoja-pestana="pincel"]');
+  await t.arrastrar([await t.en(-150, 150), await t.en(-50, 170), await t.en(60, 150)]);
+  await page.waitForFunction(() => document.querySelector('.bl-aviso-fundir')?.checkVisibility(), null, { timeout: 5000 });
+  const conHoja = await aviso();
+  await t.foto('2-fundir');
+  await page.keyboard.press('Escape');
+  await esperar(400);
+  const sinHoja = await aviso();
+  await t.foto('3-fundir-barra');
+  afirmar(conHoja?.entero && sinHoja?.entero, 'H5: «Deshacer» se lee entero en el aviso de fundir');
+  afirmar(conHoja?.tapa.length === 0, `H5: con el pincel abierto, el aviso no tapa su hoja (${conHoja?.tapa.join(' | ') || 'nada'})`);
+  afirmar(sinHoja?.barra && sinHoja.tapa.length === 0, `H5: al cerrarla, el aviso no tapa la barra (${sinHoja?.barra ? sinHoja.tapa.join(' | ') || 'nada' : 'sin barra'})`);
+
+  // H6: E sobre una pieza que no se moldea.
+  if (!t.tactil) {
+    await nuevo('motor-electrico');
+    await page.keyboard.press('e');
+    await esperar(300);
+    const dice = await page.evaluate(() => [...document.querySelectorAll('[role="status"], [role="alert"], .bl-aviso')].filter((x) => x.checkVisibility()).map((x) => x.textContent).join(' '));
+    afirmar(/no se dibuja: es una pieza que funciona/.test(dice) && (await t.hay('.bl-dibujar')) === 0, 'H6: E en un motor dice por qué no se dibuja');
+    await t.foto('4-motor');
+  }
+  await cerrar(t);
+  return 0;
+}
+
 /** El carro de ejemplo con un dibujo en su asiento o su bloque: se guarda en Planos, se abre, se prueba y anda; volver no cambia nada. */
 async function carro(nav) {
   const t = await abrir(nav, 'carro-1280x800', { viewport: { width: 1280, height: 800 } }, '?ejemplo=carro');
@@ -317,6 +436,7 @@ async function toque(nav) {
     afirmar((await t.hay('.bl-lupa')) === 1, 'DC9: la lupa sale con el dedo');
     await t.foto('6-lupa');
   });
+  afirmar((await t.hay('[data-prueba="dib-teclas"]')) === 0, 'con el dedo no sale la línea de teclas');
   await t.tocar('[data-prueba="dib-descartar"]');
   // Un segundo dedo deja de dibujar y mueve la vista.
   const cam = () => t.page.evaluate(() => window.__blocky.escena.camaraTaller.position.toArray());
@@ -349,6 +469,7 @@ async function teclado(nav) {
   pasos++;
   const foco = await t.page.evaluate(() => document.activeElement?.dataset.asa ?? null);
   afirmar(foco === 'hondo', `DC7: tras Intro el foco está en el asa del hondo (${foco})`);
+  afirmar(/hondo.*borra.*termina/.test((await t.texto('[data-prueba="dib-teclas"]')) ?? '') && (await t.hay('[data-prueba="dib-teclas"]')) === 1, 'DC7: la línea de teclas se ve');
   await t.foto('1-foco');
   await k.type('50');
   pasos++;
@@ -394,7 +515,15 @@ async function teclado(nav) {
   await sv.listen();
   const nav = await chromium.launch();
   const r = {};
-  for (const [id, f] of Object.entries({ raton, carro, toque, teclado })) {
+  for (const [id, f] of Object.entries({
+    raton,
+    carro,
+    toque,
+    teclado,
+    laptop: (n) => arreglos(n, '1280x800', { viewport: { width: 1280, height: 800 } }),
+    vertical: (n) => arreglos(n, '1024x1366', { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true }),
+    horizontal: (n) => arreglos(n, '1366x1024', { viewport: { width: 1366, height: 1024 }, hasTouch: true, isMobile: true }),
+  })) {
     if (process.env.SOLO && process.env.SOLO !== id) continue;
     try {
       r[id] = await f(nav);

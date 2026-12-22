@@ -3,6 +3,7 @@
 export { caraTocada, carasPlanas, type CaraDePieza, type ResultadoCara } from './cara';
 export { areaDeContorno, contornosDeForma, contornosDeRasgo, medidasDeForma, puntoDeCara, puntoEnCara } from './formas';
 export { ALISADO_POR_DEFECTO, alisarTrazo, contornoDeTrazo, lineaDeTrazo, simplificarTrazo, type ResultadoTrazo } from './trazo';
+export { correDelMolde, enElMolde, mallaDelMolde, moldeDeHondo, type MoldeHondo } from './jalar';
 export {
   aplicarRasgos,
   borrarRasgo,

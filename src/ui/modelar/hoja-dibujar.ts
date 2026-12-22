@@ -19,6 +19,8 @@ type IdCampo = Parameters<Dibujar['campo']>[0];
 export type AccionesHojaDibujar = Pick<Dibujar, 'elegirHerramienta' | 'hundir' | 'levantar' | 'ponerHondo' | 'atravesar' | 'centrar' | 'ponerIman' | 'ponerDestino' | 'campo' | 'borrar' | 'terminar' | 'flecha'> & {
   /** «En una vista exacta»: el Boceto de siempre, para una pieza suelta. */
   bocetoEnVista(): void;
+  /** La ✕ de un aviso. */
+  quitarNota(): void;
   /** Tras escribir una medida con Intro, el foco vuelve al asa. */
   enfocarAsa(): void;
 };
@@ -120,7 +122,7 @@ export function htmlHojaDibujar(e: EstadoDibujar, pestanas: readonly PestanaMode
   const d = e.dibujo;
   const elegida = d ? herramientaDe(d.forma) : e.herramienta;
   const formas = htmlFormas('Formas', FORMAS_HOJA, elegida, !(FORMAS_HOJA as readonly string[]).includes(elegida)) + htmlFormas('Detalles', DETALLES_HOJA, elegida, !(DETALLES_HOJA as readonly string[]).includes(elegida));
-  const nota = !e.error && e.nota ? `<p class="bl-malla__aviso" role="status" data-motivo="${e.nota.motivo}" data-prueba="dib-nota">${escapar(e.nota.texto)}</p>` : '';
+  const nota = !e.error && e.nota ? `<div class="bl-malla__aviso bl-dib__nota" role="status" data-motivo="${e.nota.motivo}" data-prueba="dib-nota"><span>${escapar(e.nota.texto)}</span>${e.asa ? '' : '<button type="button" data-dib="quitar-nota" data-prueba="dib-quitar-nota" aria-label="Quitar el aviso" title="Quitar el aviso">✕</button>'}</div>` : '';
   const malla = e.avisoMalla ? `<p class="bl-malla__aviso bl-dibujar-malla" role="status" data-prueba="dib-malla">${escapar(e.avisoMalla)}</p>` : '';
 
   const letraDe = d?.forma.tipo === 'sello' && d.forma.sello === 'letra' ? d.forma.letra : !d && e.herramienta === 'letra' ? e.ajustes.letra : null;
@@ -274,6 +276,8 @@ export class HojaDibujar {
         return a.ponerDestino(id as 'esta' | 'nueva');
       case 'iman':
         return a.ponerIman(Number(id) as ImanMm);
+      case 'quitar-nota':
+        return a.quitarNota();
       case 'vista':
         return a.bocetoEnVista();
       default:

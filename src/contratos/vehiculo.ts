@@ -196,8 +196,7 @@ export function danoPiezaBienFormado(x: unknown): x is DanoPieza {
  * Lista en `danosDescartados` los uids de esas piezas y uniones; el resto del resultado no cambia. Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
  */
 export function descartarDanoMalArmado(r: ResultadoLectura): ResultadoLectura {
-  // F16: es el último paso de `leerGrafo`, y por aquí pasa todo plano y todo enlace; lo de F16 se comprueba en el mismo paso.
-  return descartarF16MalArmado(descartarDano(r));
+  return descartarDano(r);
 }
 
 /** F16 (D-143): una pieza que perdió sus `rasgos` al leer el plano, y por qué (`problemaDeRasgos`). */

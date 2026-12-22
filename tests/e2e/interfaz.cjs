@@ -310,8 +310,9 @@ async function correrTamano(browser, servido, t, modoNav) {
       await page.keyboard.press('Escape');
       await esperar(200);
     }
-    // Desde F8 hay dos hojas de stats (la del taller y la de la vía, escondida): se toca el título de la del taller.
-    if (await page.locator('.bl-stats--plegado:not(.bl-stats--via)').count()) await tocar('.bl-stats:not(.bl-stats--via) .bl-stats__titulo');
+    // Hay tres hojas de stats (la del taller y, escondidas, la de la vía y la del escenario): se toca el título de la del taller.
+    const TITULO = '.bl-stats:not(.bl-stats--via):not(.bl-stats--escenario) .bl-stats__titulo';
+    if (await page.locator('.bl-stats--plegado:not(.bl-stats--via):not(.bl-stats--escenario)').count()) await tocar(TITULO);
     await esperar(200);
     const infos = page.locator('.bl-stats .bl-cifra__info');
     const k = await infos.count();
@@ -329,7 +330,7 @@ async function correrTamano(browser, servido, t, modoNav) {
       afirmar(abiertas2 === 1, `${etiqueta} · al abrir otra, la anterior se cierra (una a la vez)`);
       await captura('taller-stats-info');
     }
-    await tocar('.bl-stats:not(.bl-stats--via) .bl-stats__titulo');
+    await tocar(TITULO);
   } else {
     const visibles = await page.evaluate(() => [...document.querySelectorAll('.bl-stats .bl-cifra__mueve')].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).display !== 'none').length);
     if (t.clase !== 'CH') afirmar(visibles > 0, `${etiqueta} · «qué la mueve» sigue a la vista fuera del teléfono vertical (${visibles} cifras)`);

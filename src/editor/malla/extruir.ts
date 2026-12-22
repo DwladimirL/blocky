@@ -1,8 +1,7 @@
-// Entrada pura del editor para la familia de extruir y el boceto (F11 · BL-T11-OPS-A, criterio 14, D-97): extruir una cara, el hueco ciego o que atraviesa,
-// barrer por un trazo y el boceto en vista exacta, sobre una pieza colocada. Cada una devuelve la vista previa (`VistaPreviaMalla`: masa y volumen antes →
+// Entrada pura del editor para la familia de extruir (F11 · BL-T11-OPS-A, criterio 14, D-97): extruir una cara, el hueco ciego o que atraviesa y barrer por un
+// trazo, sobre una pieza colocada (dibujar en una cara es de `src/editor/dibujo/`, F16). Cada una devuelve la vista previa (`VistaPreviaMalla`: masa y volumen antes →
 // después, o el motivo por el que no se aplica) y la pieza nueva; con el modo espejo, `operarConEspejo` de `./booleanas` la repite en la gemela.
 // La pieza pasa a malla con la primera operación (aviso una vez, `pasoAMalla`); deshacer la devuelve de fábrica (`sinMalla`). No toca el grafo.
-import { boceto, type PedidoBocetoConAtravesar } from '../../catalogo/malla/operaciones/boceto';
 import { barrer, extruir, MARGEN_HUECO_POR_DEFECTO_MM, type PedidoExtruirConMargen } from '../../catalogo/malla/operaciones/extruir';
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { IdCara, PedidoBarrer } from '../../contratos/malla';
@@ -39,14 +38,4 @@ export function huecoEnPieza(
 /** Barrer las caras elegidas por un trazo de puntos en mm (marco de la pieza; el primero sobre la cara). Pura. */
 export function barrerPieza(pieza: PiezaColocada, def: DefinicionPieza | undefined, pedido: PedidoBarrer, opciones: Opciones = {}): VistaPreviaPieza {
   return vistaPreviaMoldear(pieza, def, (m) => barrer(m, pedido), opciones);
-}
-
-/** El boceto en vista exacta: extruir (une) o cortar (resta) el contorno sobre la pieza. Pura. */
-export function bocetoEnPieza(
-  pieza: PiezaColocada,
-  def: DefinicionPieza | undefined,
-  pedido: PedidoBocetoConAtravesar,
-  opciones: Opciones = {},
-): VistaPreviaPieza {
-  return vistaPreviaMoldear(pieza, def, (m) => boceto(m, pedido), opciones);
 }

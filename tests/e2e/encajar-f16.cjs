@@ -116,6 +116,16 @@ async function probar(nav, t) {
   m = await hasta((x) => x.estado === 'conector');
   afirmar(m.estado === 'conector' && /entra en el agujero \d de la Viga/.test(m.texto) && /va a girar/.test(m.texto), `N2 «${m.texto}»`);
   afirmar(m.aros > 0, `aro en el conector (${m.aros})`);
+  // H2 (`Encajar.md`, qué cambia 3): con la pieza en la mano, el panel Vehículo dice antes y después, en los tres tamaños.
+  // Las cifras salen con la pieza quieta un momento.
+  await page.waitForFunction(() => document.querySelector('.bl-cifra__antes')?.checkVisibility(), null, { timeout: 3000 }).catch(() => {});
+  const antes = await page.evaluate(() => {
+    const p = document.querySelector('.bl-stats:not(.bl-stats--via):not(.bl-stats--escenario)');
+    const c = [...p.querySelectorAll('.bl-cifra__antes')].filter((x) => x.checkVisibility());
+    const r = c[0]?.getBoundingClientRect();
+    return { cuantas: c.length, texto: c[0]?.textContent.trim() ?? '', dentro: !!r && r.top >= 0 && r.bottom <= innerHeight && p.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) };
+  });
+  afirmar(antes.cuantas > 0 && antes.dentro && /antes/i.test(antes.texto), `N2: el antes y después se ve con la pieza en la mano (${antes.cuantas} cifras, «${antes.texto}»)`);
   await foto('conector');
   await page.evaluate(() => {
     window.__sonidos = [];

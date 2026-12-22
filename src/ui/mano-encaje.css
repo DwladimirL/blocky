@@ -5,6 +5,8 @@
 #bl-app[data-mano] .bl-pista { display: none; }
 /* Sin esa hoja, el panel Vehículo vuelve a su sitio: ahí salen las cifras de antes y después. */
 body[data-clase="A"] #bl-app[data-mano] .bl-stats:not([hidden]) { display: block; }
+/* En el iPad vertical la hoja de Colocar, escondida, no pliega el panel: su cuerpo sigue a la vista (H2). */
+body[data-clase="M"] #bl-app[data-mano] .bl-stats:not(.bl-stats--plegado) .bl-stats__cuerpo { display: block; }
 
 .bl-mano {
   position: absolute; left: var(--mano-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); z-index: var(--z-sheet);

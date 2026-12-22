@@ -119,7 +119,9 @@ function crearKit(page, nombre, tactil) {
     },
     async aplicar(p) {
       if (tactil) {
-        if (await page.locator('[data-prueba="confirmar"]').isVisible()) await page.tap('[data-prueba="confirmar"]');
+        // «Colocar» está en la barra de la mano y, con «Colocar libre», en la hoja: se toca el que se ve.
+        const colocar = page.locator('[data-prueba="confirmar"] >> visible=true').first();
+        if (await colocar.count()) await colocar.tap();
       } else {
         await page.mouse.click(p.x, p.y);
       }
@@ -212,6 +214,7 @@ async function recorrido(kit, page, tactil, res) {
   await kit.tocar('[data-prueba="eje-z"]');
   const sobre = await kit.enPantalla('b2', 'y+');
   await kit.apuntar(sobre);
+  if (tactil) await esperar(500); // el panel ignora un toque dentro de 450 ms del último en la escena (clic fantasma)
   for (let i = 0; i < 3; i++) await kit.tocar('[data-prueba="girar-mas"]');
   e = await kit.estado();
   afirmar(JSON.stringify(e.candidata.pieza.rotacion) === '[0,0,45]', `la candidata libre se gira en pasos de 15°: ${JSON.stringify(e.candidata.pieza.rotacion)}`);
@@ -266,7 +269,9 @@ async function recorrido(kit, page, tactil, res) {
     const hoja = [...document.querySelectorAll('.bl-forma')].find((h) => !h.hidden);
     const cifras = [...(hoja?.querySelectorAll('.bl-cifra') ?? [])];
     const malas = filas.filter((f) => !f.querySelector('.bl-forma__unidad')?.textContent?.trim() || !f.getAttribute('title')).length;
-    const malas2 = cifras.filter((c) => !c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || !c.getAttribute('data-mueve')).length;
+    // Las tarjetas de Fricción y Rebote dicen qué las mueve a la vista (`.bl-cifra__mueve`), no en el atributo.
+    const mueve = (c) => c.getAttribute('data-mueve') || c.querySelector('.bl-cifra__mueve')?.textContent?.trim();
+    const malas2 = cifras.filter((c) => !c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || !mueve(c)).length;
     return { filas: filas.length, cifras: cifras.length, malas: malas + malas2 };
   });
   console.log('  cifras del panel:', JSON.stringify(sinUnidad));
@@ -332,9 +337,11 @@ async function recorrido(kit, page, tactil, res) {
 
   // 8 · Colocar libre: con b2 girada y soldada, apoyar un bloque sobre b1 se mete en ella (fantasma rojo).
   await kit.tocar('[data-prueba="pieza-bloque"]');
-  // F16: «Colocar libre» se enciende en «Más» de la barra de la mano.
-  await kit.tocar('[data-prueba="mano-mas-boton"]');
-  await kit.tocar('[data-prueba="mano-libre"]');
+  // F16: «Colocar libre» se enciende en «Más» de la barra de la mano; si sigue encendido desde el paso 1b, está la hoja y no la barra.
+  if ((await page.locator('[data-prueba="libre"]').getAttribute('aria-pressed')) !== 'true') {
+    await kit.tocar('[data-prueba="mano-mas-boton"]');
+    await kit.tocar('[data-prueba="mano-libre"]');
+  }
   afirmar((await page.locator('[data-prueba="libre"]').getAttribute('aria-pressed')) === 'true', 'modo libre activado');
   // Fantasma rojo: apoyado sobre b1 y corrido 0,035 m hacia b2, la caja se mete en b2 (que está girada).
   const arriba = await kit.enPantalla('b1', 'y+');
