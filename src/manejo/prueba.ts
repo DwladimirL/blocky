@@ -17,7 +17,7 @@ import { ANCHO_VIA_M, erroresConvoy, prepararVia, TOLERANCIA_ANCHO_M } from '../
 import { armarGrafoConvoy, nombreEnganche } from '../rieles/convoy';
 import { masaPiezaKg } from '../fisica/ruedas';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
-import { esMotorCilindros, litrosIniciales, repartirCombustible } from '../energia/combustible';
+import { esMotorCilindros, litrosIniciales, motoresQueQueman, repartirCombustible } from '../energia/combustible';
 import { cargasIniciales, repartirEnergia } from '../energia/red';
 import { datosCohete } from '../fisica/cohete';
 import { SimulacionVehiculo } from '../fisica/simulacion';
@@ -249,8 +249,13 @@ export class SesionPrueba {
   /** Combustible de cada tanque (D-32), en L, y su balance: el panel y el HUD lo leen. */
   private litros: Record<Uid, number>;
   balanceCombustible: BalanceCombustible;
-  /** true si el vehículo tiene un motor de cilindros: el HUD suma el combustible. */
+  /**
+   * true si el vehículo tiene un motor de cilindros: el HUD suma el combustible. Uno armado a mano cuenta igual (D-154), salvo en el banco: ahí la mesa mide su mecanismo
+   * y su lectura no cambia.
+   */
   readonly conMotorCilindros: boolean;
+  /** Los uid de los motores que queman combustible, de catálogo y armados (`motoresQueQueman`): los que piden al tanque en cada paso, también en el banco. */
+  private readonly queman: Uid[];
   private primerCuadro = true;
   /** BL-T13-REPARAR: A11 «La hélice no empuja» está en la banda (para quitarlo cuando vuelve a empujar). */
   private heliceFueraEnBanda = false;
@@ -351,7 +356,8 @@ export class SesionPrueba {
     this.litros = litrosIniciales(this.grafo, def);
     const litrosTotal = Object.values(this.litros).reduce((s, x) => s + x, 0);
     this.balanceCombustible = { consumoLh: 0, faltanteLh: 0, litros: { ...this.litros }, litrosTotal, capacidadTotalL: litrosTotal, sinCombustible: [] };
-    this.conMotorCilindros = this.grafo.piezas.some((p) => esMotorCilindros(p.tipo, def));
+    this.queman = motoresQueQueman(this.grafo, def).map((m) => m.uid);
+    this.conMotorCilindros = escenario.banco ? this.grafo.piezas.some((p) => esMotorCilindros(p.tipo, def)) : this.queman.length > 0;
     if (escenario.banco) {
       for (const m of this.sim.motoresBanco()) {
         const p = this.grafo.piezas.find((x) => x.uid === m.uid);
@@ -448,15 +454,10 @@ export class SesionPrueba {
     const r = repartirEnergia(this.grafo, this.def, ordenes, this.carga, dt);
     this.carga = r.cargaWh;
     this.balance = r.balance;
-    // Combustible (D-32): cada motor de cilindros pide según su acelerador; sin combustible recibe 0 y se detiene.
+    // Combustible (D-32, D-154): cada motor de cilindros, de catálogo o armado a mano, pide según su acelerador; sin combustible recibe 0 y se detiene.
     const cargas: Record<Uid, number> = {};
-    const configs: Record<Uid, ConfiguracionMotorCilindros> = {};
-    for (const p of this.grafo.piezas) {
-      if (!esMotorCilindros(p.tipo, this.def)) continue;
-      cargas[p.uid] = Math.min(1, Math.abs(ordenes.ordenes.find((o) => o.pieza === p.uid && o.tipo === 'acelerar')?.intensidad ?? 0));
-      if (p.motor) configs[p.uid] = p.motor;
-    }
-    const comb = this.conMotorCilindros ? repartirCombustible(this.grafo, this.def, this.litros, dt, { cargas, configs }) : null;
+    for (const uid of this.queman) cargas[uid] = Math.min(1, Math.abs(ordenes.ordenes.find((o) => o.pieza === uid && o.tipo === 'acelerar')?.intensidad ?? 0));
+    const comb = this.queman.length > 0 ? repartirCombustible(this.grafo, this.def, this.litros, dt, { cargas }) : null;
     if (comb) {
       this.litros = comb.litros;
       this.balanceCombustible = comb.balance;
