@@ -20,9 +20,9 @@ import { motivoNoVolteado } from '../contratos/seleccion';
 import type { AsignacionControl, Cable, Esculpido, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { espejarVec3, nombrePieza, poseEspejada, problemasGemelas, PUNTO_LIBRE } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaOrientada, cajasOrientadasSolapan, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import { cajaOrientada, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
-import { cajaParaChoque, tipoUnionPara } from './candidata';
+import { conQueChoca, tipoUnionPara } from './candidata';
 import { esculpidoActual } from './esculpir';
 import { grupoDe } from './grupo';
 
@@ -112,20 +112,6 @@ function puntoReflejado(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: Bu
 export function ejeReflejado(tipo: Union['tipo'], e: Vec3): Vec3 {
   const m = espejarVec3(e);
   return tipo === 'corredera' ? m : redondearVec([-m[0], -m[1], -m[2]]);
-}
-
-/** Con quién choca una pieza (la caja orientada, como al colocar), sin contar las de `ignorar`. */
-function conQuienChoca(grafo: GrafoVehiculo, def: BuscarDef, p: PiezaColocada, ignorar: ReadonlySet<Uid>): Uid | null {
-  const d = def(p.tipo);
-  if (!d) return null;
-  // La caja justa de los puntos de una esculpida, no la envolvente centrada (que crece hacia el plano y chocaba con la gemela).
-  const caja = cajaParaChoque(d, p);
-  for (const o of grafo.piezas) {
-    if (o.uid === p.uid || ignorar.has(o.uid)) continue;
-    const od = def(o.tipo);
-    if (od && cajasOrientadasSolapan(caja, cajaParaChoque(od, o))) return o.uid;
-  }
-  return null;
 }
 
 /** Las gemelas rotas se quitan (el modo espejo sigue sin ellas y la marca desaparece). Devuelve el mismo grafo, cambiado en sitio. */
@@ -323,7 +309,7 @@ function reflejarConjunto(base: GrafoVehiculo, gOrigen: GrafoVehiculo, def: Busc
   const copias = new Set(mapa.values());
   for (const c of copias) {
     const p = g.piezas.find((x) => x.uid === c)!;
-    const otra = conQuienChoca(g, def, p, new Set([...copias].filter((x) => x !== c && !mapa.has(x))));
+    const otra = conQueChoca(g, def, p, new Set([...copias].filter((x) => x !== c && !mapa.has(x))));
     if (otra) {
       const deQuien = [...mapa].find(([, v]) => v === c)![0];
       return {
@@ -448,7 +434,7 @@ export function aplicarEspejo(antes: GrafoVehiculo, despues: GrafoVehiculo, def:
   if (mapa.size) {
     const gemelas = new Set(mapa.values());
     for (const gem of gemelas) {
-      const otra = conQuienChoca(g, def, g.piezas.find((x) => x.uid === gem)!, new Set());
+      const otra = conQueChoca(g, def, g.piezas.find((x) => x.uid === gem)!, new Set());
       if (otra) {
         const deQuien = [...mapa].find(([, v]) => v === gem)![0];
         return { ok: false, grafo: antes, motivo: `Espejo: la gemela de ${nombrePieza(despues, deQuien, def)} chocaría con ${nombrePieza(g, otra, def)}.`, avisos: [], piezas: [], saltadas: [], conGiro: [] };

@@ -293,6 +293,8 @@ const varilla: DefinicionPieza = {
   accion: 'ninguna',
   material: 'acero',
   materialesPermitidos: ['aluminio', 'acero', 'fibra'],
+  // F16 (D-137): su collider es una caja de 60 mm de lado; por el agujero pasa como un eje de 30 mm de radio. Todo lo que mide sale de esta línea.
+  conectores: [{ id: 'eje', clase: 'eje', sexo: 'macho', posicion: [0, 0, 0], eje: [1, 0, 0], radioM: 0.03, largoM: 1, punto: 'x+' }],
 };
 
 // — Engranajes, polea y cremallera (BL-MEC parte 2, D-40): se acoplan con «Unir» (engranaje o correa); la física acopla sus giros por relación, sin dientes que choquen. —

@@ -9,6 +9,7 @@ import type { BuscarDef, CajaOrientada, PuntoEnVehiculo } from '../vehiculo/geom
 import { cajaOrientada, cajasOrientadasSolapan, cuaternionDe, esculpidaDe, gradosDe, medidasLocales, normalizarGrados, colliderEscalado, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 import { agujeroCercano } from '../vehiculo/agujeros';
+import { conectoresPuestos, parejasPasantes } from './conectores/puestos';
 
 export interface Candidata {
   pieza: PiezaColocada;
@@ -73,17 +74,46 @@ export function cajaParaChoque(d: DefinicionPieza, p: PiezaColocada): CajaOrient
   return { centro: caja.centro.clone().add(medio), ejes: caja.ejes, mitad: [(max[0]! - min[0]!) / 2, (max[1]! - min[1]!) / 2, (max[2]! - min[2]!) / 2] };
 }
 
-/** ¿Choca la pieza con alguna otra? Con cajas orientadas: una pieza girada no choca por la esquina de su caja alineada. */
-export function chocaConAlguna(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColocada, ignorar: ReadonlySet<Uid> = new Set()): boolean {
+/** Los giros de la caja de un cilindro que lo encierran sin sus esquinas falsas, en grados: si en alguno las dos piezas no se tocan, no chocan. */
+const GIROS_CILINDRO = [22.5, 45, 67.5];
+
+/** Las cajas que encierran a la pieza: la suya y, si es un cilindro sin tallar, la misma girada sobre su eje. */
+function cajasQueEncierran(d: DefinicionPieza, p: PiezaColocada, caja: CajaOrientada): CajaOrientada[] {
+  const c = colliderEscalado(d, p);
+  if (c.tipo !== 'cilindro' || p.malla || esculpidaDe(d, p)) return [caja];
+  const eje = caja.ejes[c.eje === 'x' ? 0 : c.eje === 'y' ? 1 : 2];
+  return [caja, ...GIROS_CILINDRO.map((g) => ({ ...caja, ejes: caja.ejes.map((x) => x.clone().applyAxisAngle(eje, (g * Math.PI) / 180)) as CajaOrientada['ejes'] }))];
+}
+
+/**
+ * ¿Choca una pieza con otra? La cuenta que comparten colocar, mover, el espejo y los conjuntos. Con cajas orientadas: una pieza girada no choca por la esquina
+ * de su caja alineada. F16 (D-138, RD-71): un cilindro choca por su redondo y no por las esquinas de su caja (un engranaje sobre una viga apoyada), y un eje
+ * dentro de un agujero donde cabe no choca con la pieza del agujero, solo con las demás.
+ */
+export function chocanPiezas(da: DefinicionPieza, a: PiezaColocada, db: DefinicionPieza, b: PiezaColocada, cajaA: CajaOrientada = cajaParaChoque(da, a)): boolean {
+  const cajaB = cajaParaChoque(db, b);
+  if (!cajasOrientadasSolapan(cajaA, cajaB)) return false;
+  const deB = cajasQueEncierran(db, b, cajaB);
+  if (cajasQueEncierran(da, a, cajaA).some((x) => deB.some((y) => !cajasOrientadasSolapan(x, y)))) return false;
+  return parejasPasantes(conectoresPuestos(da, a), conectoresPuestos(db, b)).length === 0;
+}
+
+/** La primera pieza (fuera de `ignorar`) con la que choca `pieza`, o null. */
+export function conQueChoca(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, pieza: PiezaColocada, ignorar: ReadonlySet<Uid> = new Set()): Uid | null {
   const d = def(pieza.tipo);
-  if (!d) return false;
+  if (!d) return null;
   const caja = cajaParaChoque(d, pieza);
   for (const otra of grafo.piezas) {
     if (otra.uid === pieza.uid || ignorar.has(otra.uid)) continue;
     const od = def(otra.tipo);
-    if (od && cajasOrientadasSolapan(caja, cajaParaChoque(od, otra))) return true;
+    if (od && chocanPiezas(d, pieza, od, otra, caja)) return otra.uid;
   }
-  return false;
+  return null;
+}
+
+/** ¿Choca la pieza con alguna otra? */
+export function chocaConAlguna(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColocada, ignorar: ReadonlySet<Uid> = new Set()): boolean {
+  return conQueChoca(grafo, def, pieza, ignorar) !== null;
 }
 
 /** El punto más bajo de la pieza, en m (el suelo es y = 0). */
