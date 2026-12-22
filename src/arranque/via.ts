@@ -126,6 +126,8 @@ export function registrarVia(ctx: Contexto): ViaParaPruebas {
   function entrarVia(): void {
     if (modoViaAbierto()) return;
     if (ctx.prueba) ctx.volverAlTaller();
+    // F15 (D-132): en el mundo se cambia lo que había alrededor: la grabación ya no vale. Con F12 el botón se llama «Mundo», sea cual sea la pestaña.
+    ctx.repeticion?.soltar(ctx.f12 ? 'abrir Mundo' : 'abrir Vía');
     taller.soltarTodo();
     taller.activar(false);
     entrada.fijarModoVia(true);
