@@ -1,4 +1,4 @@
-// BL-VR-23: la hoja «?» y la ayuda al pasar no comparten clase, y + y − de la repetición valen en un teclado español.
+// BL-VR-24: la hoja «?» y la ayuda al pasar no comparten clase, y + y − de la repetición valen en un teclado español.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { codigoEnRepeticion, conectarTeclado, EstadoEntrada } from '../../../src/entrada/entrada';

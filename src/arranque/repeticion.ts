@@ -34,6 +34,8 @@ export interface RepeticionEnJuego {
   dtEnPausa(dtS: number): number;
   /** Cada cuadro sin la repetición abierta: el botón, la placa de la pausa y su sitio. */
   cuadroPrueba(ahoraMs: number): void;
+  /** Cierra la repetición si está abierta: la prueba o el taller vuelven donde estaban. */
+  cerrar(): void;
   alEmpezarPrueba(): void;
   alVolverAlTaller(g: Grabacion): void;
   /** Lo grabado ya no vale. `causa`: como sigue a «se borró al». */
@@ -175,6 +177,7 @@ export function registrarRepeticion(ctx: Contexto): void {
     asentarS = 0;
     entrada.fijarPausa(si);
     pantalla.mostrarPausa(si);
+    escena.pausarParticulas(si);
     if (!si) ctx.bucle.reiniciarAcumulador();
   }
 
@@ -312,6 +315,9 @@ export function registrarRepeticion(ctx: Contexto): void {
         pantalla.mostrarBoton(prueba.grabacion.disponible, { izquierda: graficas.style.left, arriba: graficas.style.top });
       } else pantalla.mostrarBoton(prueba.grabacion.disponible, { izquierda: '8px', arriba: `${bajoLoDeArriba(raiz) + 8}px` });
       pantalla.colocarPlacas(bajoLoDeArriba(raiz) + 8);
+    },
+    cerrar() {
+      if (repro) ordenar({ orden: 'cerrar' });
     },
     alEmpezarPrueba() {
       if (repro) ordenar({ orden: 'cerrar' });

@@ -207,7 +207,7 @@ body[data-clase="CH"] .bl-taller:not([data-sel="nada"]) .bl-paleta { visibility:
 #bl-app[data-pegando] .bl-ctx-caja { visibility: hidden; }
 
 /* — BL-MJ-10: ayuda al pasar (mantener el dedo 500 ms o llegar con Tab). Una línea pegada al botón: tapa menos que la barra. — */
-/* BL-VR-23: clase propia; `.bl-ayuda` es la hoja de atajos (`ayuda-teclas.css`) y esta regla la dejaba en una columna de 260 px. */
+/* BL-VR-24: clase propia; `.bl-ayuda` es la hoja de atajos (`ayuda-teclas.css`) y esta regla la dejaba en una columna de 260 px. */
 .bl-globo-ayuda {
   position: fixed; z-index: var(--z-tooltip); max-width: min(260px, calc(100vw - 2 * var(--space-2))); padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-m); background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: var(--shadow-panel);

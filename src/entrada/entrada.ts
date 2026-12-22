@@ -573,7 +573,7 @@ export function teclaEsDelControl(codigo: string, destino: DestinoTecla | EventT
 }
 
 /**
- * BL-VR-23: con la repetición abierta, + y − valen por el carácter, en cualquier distribución (en la española, + es `BracketRight` y − es `Slash`), como «?».
+ * BL-VR-24: con la repetición abierta, + y − valen por el carácter, en cualquier distribución (en la española, + es `BracketRight` y − es `Slash`), como «?».
  * Las demás teclas, y las del teclado numérico, siguen por su código. Pura.
  */
 export function codigoEnRepeticion(codigo: string, caracter: string): string {
@@ -586,7 +586,7 @@ export function conectarTeclado(estado: EstadoEntrada, ventana: Window): () => v
   const esCampo = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
   // F9: Tab es del gizmo solo si el foco no está en un control de la interfaz (en un botón, Tab sigue recorriendo la página).
   const focoLibre = (t: EventTarget | null) => !(t instanceof HTMLElement) || t === document.body || t === document.documentElement || t.tagName === 'CANVAS';
-  // BL-VR-23: con qué código entró cada tecla, para soltar la misma aunque al soltarla el carácter sea otro (Mayús se soltó antes).
+  // BL-VR-24: con qué código entró cada tecla, para soltar la misma aunque al soltarla el carácter sea otro (Mayús se soltó antes).
   const comoEntro = new Map<string, string>();
   const abajo = (e: KeyboardEvent) => {
     if (esCampo(e.target)) return;

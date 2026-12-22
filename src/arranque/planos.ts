@@ -166,6 +166,8 @@ export function registrarPlanos(ctx: Contexto): void {
       ui.aviso(`No se pudo abrir el enlace: ${r.motivo}.`, 'mal');
       return false;
     }
+    // Con la repetición abierta desde el taller, el vehículo cambiaba debajo y su aviso no se veía.
+    ctx.repeticion?.cerrar();
     if (ctx.prueba) ctx.volverAlTaller();
     if (ctx.modoViaAbierto()) ctx.salirVia();
     ui.cerrarPlanos();
