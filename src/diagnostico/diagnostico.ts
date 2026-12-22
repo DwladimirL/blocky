@@ -353,6 +353,7 @@ function memoriaDePrueba(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, 
 export function reiniciarDiagnosticoDePrueba(grafo: GrafoVehiculo): void {
   memorias.delete(grafo);
   seHundeDePrueba = null;
+  sumergidaDePrueba = 0;
 }
 
 // — Se hunde (F13, A3 de la puerta de F13, criterio 13) —
@@ -372,6 +373,17 @@ let seHundeDePrueba: SeHundeDiagnostico | null = null;
 /** La prueba en curso se hunde (o, con null, ya no): `diagnosticarPrueba` lo dice con su cifra mientras dure la prueba. */
 export function anotarSeHunde(cifra: SeHundeDiagnostico | null): void {
   seHundeDePrueba = cifra && Number.isFinite(cifra.masaKg) && Number.isFinite(cifra.faltanKg) && cifra.masaKg > 0 && cifra.faltanKg > 0 ? { ...cifra } : null;
+}
+
+/** Parte del vehículo bajo el agua (0 a 1) desde la que hundirse manda sobre «Falta fuerza»: la misma mitad con la que la física avisa `se-hunde`. */
+export const SUMERGIDA_SIN_CUESTA = 0.5;
+
+/** Cuánto del volumen del vehículo está bajo el agua en este paso de la prueba, de 0 a 1 (`anotarSumergida`, lo llama `src/manejo/prueba.ts` en cada paso). */
+let sumergidaDePrueba = 0;
+
+/** BL-VR-25: la parte del vehículo bajo el agua en este paso, de 0 a 1. Sin cifra válida, 0 (en seco). */
+export function anotarSumergida(fraccion: number): void {
+  sumergidaDePrueba = Number.isFinite(fraccion) ? Math.min(1, Math.max(0, fraccion)) : 0;
 }
 
 /** La línea del diagnóstico: «Se hunde: masa 16 018 kg contra 1225 kg de empuje; le faltan 14 793 kg» (miles como `enteroN`). Sube con la masa; baja con más volumen o Madera. Pura. */
@@ -400,6 +412,8 @@ export interface EntradaDiagnosticoPrueba {
   tiempoMs: number;
   /** F13: se hunde, con su cifra. Sin este campo, lo que anotó la prueba en curso (`anotarSeHunde`); con null, no se hunde. */
   seHunde?: SeHundeDiagnostico | null;
+  /** F13: parte del vehículo bajo el agua, de 0 a 1. Sin este campo, la que anotó la prueba en curso (`anotarSumergida`). */
+  sumergida?: number;
 }
 
 /**
@@ -418,10 +432,14 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
   soltadas(grafo, def, t.soltadas ?? [], marcas, candidatas);
-  candidatas.push(candidataSeHunde(e.seHunde === undefined ? seHundeDePrueba : e.seHunde));
+  const hunde = candidataSeHunde(e.seHunde === undefined ? seHundeDePrueba : e.seHunde);
+  candidatas.push(hunde);
+  // BL-VR-25: hundido, «Falta fuerza» no aplica: su cuenta usa todo el peso sobre las ruedas, sin lo que sostiene el agua, y tapaba «Se hunde» unos 10 s
+  // mientras el vehículo bajaba por la rampa del lago. Sin acelerador, el detector tampoco acumula su espera de 1 s bajo el agua.
+  const hundido = hunde !== null && (e.sumergida ?? sumergidaDePrueba) > SUMERGIDA_SIN_CUESTA;
 
   const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
-  const aviso = m.detector.leer({ acelerador: e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });
+  const aviso = m.detector.leer({ acelerador: hundido ? 0 : e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });
   if (aviso) {
     // BL-T9-CIERRE (respuesta 1a de la revisión de F9): a medio acelerador, con cuánto y si a fondo sube.
     const extra =
