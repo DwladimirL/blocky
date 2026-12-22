@@ -3,6 +3,7 @@
 // que se mueva el dedo se pide junto al terminar. Lo que queda en la pieza al soltar no pasa por aquí. Sin DOM: el worker lo crea `src/arranque/dibujo.ts`.
 import type { MallaPieza } from '../../contratos/malla';
 import type { Rasgo } from '../../contratos/rasgos';
+import type { MallaDibujada } from '../../render/malla-dibujada';
 import { moldeDeHondo, rehacerRasgos, type MoldeHondo } from '../../catalogo/malla/rasgos';
 
 export interface PedidoPrevia {
@@ -16,7 +17,7 @@ export interface PedidoPrevia {
 }
 
 export type RespuestaPrevia =
-  | { ok: true; malla: MallaPieza; volumenMm3: number; triangulos: number; /** El dibujo que se jala se sale de su cara. */ seSale: boolean; molde: MoldeHondo | null }
+  | { ok: true; malla: MallaPieza; volumenMm3: number; triangulos: number; /** El dibujo que se jala se sale de su cara. */ seSale: boolean; molde: MoldeHondo | null; /** La malla lista para la escena: armarla cuesta más que un cuadro. */ dibujada: MallaDibujada | null }
   /** Ahí no cabe: se ve la pieza de antes, con el contorno. */
   | { ok: false };
 
@@ -24,7 +25,7 @@ export type RespuestaPrevia =
 export function calcularPrevia({ base, sin, lista, id }: PedidoPrevia): RespuestaPrevia {
   const r = rehacerRasgos(base, lista);
   if (!r.ok) return { ok: false };
-  return { ok: true, malla: r.malla, volumenMm3: r.volumenMm3, triangulos: r.triangulos, seSale: r.porCsg.includes(id), molde: sin && moldeDeHondo(r.malla, sin, lista, id) };
+  return { ok: true, malla: r.malla, volumenMm3: r.volumenMm3, triangulos: r.triangulos, seSale: r.porCsg.includes(id), molde: sin && moldeDeHondo(r.malla, sin, lista, id), dibujada: null };
 }
 
 /** Lo que va al worker: las mallas de un gesto viajan una sola vez, con su primer pedido. */
@@ -37,14 +38,15 @@ export interface MensajePrevia {
 /** Lo que vuelve: primero «listo», al cargar; después, una respuesta por pedido. */
 export type AvisoPrevia = { listo: true } | { n: number; r: RespuestaPrevia };
 
-/** El lado del worker: atiende un mensaje, recordando las mallas del último gesto. */
-export function atenderPrevia(): (m: MensajePrevia) => AvisoPrevia {
+/** El lado del worker: atiende un mensaje, recordando las mallas del último gesto. `dibujar` arma lo que la escena necesita (este archivo no usa three). */
+export function atenderPrevia(dibujar?: (malla: MallaPieza, molde: MoldeHondo | null) => MallaDibujada): (m: MensajePrevia) => AvisoPrevia {
   let mallas: MensajePrevia['mallas'];
   return ({ n, mallas: nuevas, lista, id }) => {
     mallas = nuevas ?? mallas;
     let r: RespuestaPrevia = { ok: false };
     try {
       if (mallas) r = calcularPrevia({ ...mallas, lista, id });
+      if (r.ok && dibujar) r = { ...r, dibujada: dibujar(r.malla, r.molde) };
     } catch {
       // Un dibujo que hace fallar el cálculo cuenta como uno que no cabe: al soltar, el camino de siempre dice por qué.
     }

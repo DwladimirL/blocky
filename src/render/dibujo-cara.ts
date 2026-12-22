@@ -9,9 +9,13 @@ import type { Uid, Vec3 } from '../contratos/comunes';
 import { MM_POR_M } from '../contratos/malla';
 import type { ContornoPendiente, PlanoCara, PuntoCara } from '../contratos/rasgos';
 import type { PiezaColocada } from '../contratos/vehiculo';
-import { areaDeContorno, contornosDeRasgo, correDelMolde, puntoDeCara, type CaraDePieza, type MoldeHondo } from '../catalogo/malla/rasgos';
+import { areaDeContorno, contornosDeRasgo, correDelMolde, puntoDeCara, type CaraDePieza } from '../catalogo/malla/rasgos';
 import { cuaternionDe } from '../vehiculo/geometria';
+import type { PreviaDibujo } from '../editor/dibujo/controlador';
 import { geometriaDeMalla } from './caja-control';
+import { BORDE_GRADOS, baseDelPiso, calcoDe, geometriasDe, type CalcoMolde } from './malla-dibujada';
+
+export { calcoDe } from './malla-dibujada';
 
 /** Las líneas de guía de la cara, cada tantos mm desde su centro (la cuadrícula de encajar, D-140). */
 export const GUIA_CARA_MM = 125;
@@ -120,35 +124,12 @@ function token(nombre: string, porDefecto: string): Color {
   return new Color(v || porDefecto);
 }
 
-export interface CalcoMolde {
-  molde: MoldeHondo;
-  /** De cada geometría, los números de su `position` que son la altura de un vértice del piso, y cuánto valen con el hondo del molde (m). */
-  partes: { geo: BufferGeometry; lugares: number[]; base: number }[];
-}
-
-/** Qué se corre en unas geometrías hechas con la malla del molde (la de la pieza y la de sus bordes). Pura. */
-export function calcoDe(molde: MoldeHondo, geos: readonly BufferGeometry[]): CalcoMolde {
-  const { eje, fondo, malla } = molde;
-  const clave = (x: number, y: number, z: number) => `${Math.round(x * MM_POR_M)},${Math.round(y * MM_POR_M)},${Math.round(z * MM_POR_M)}`;
-  const suyos = new Set([...fondo].map((i) => malla.vertices[i]!.p.join()));
-  const base = malla.vertices[[...fondo][0]!]!.p[eje] / MM_POR_M;
-  return {
-    molde,
-    partes: geos.map((geo) => {
-      const a = geo.getAttribute('position').array;
-      const lugares: number[] = [];
-      for (let k = 0; k < a.length; k += 3) if (suyos.has(clave(a[k]!, a[k + 1]!, a[k + 2]!))) lugares.push(k + eje);
-      return { geo, lugares, base };
-    }),
-  };
-}
-
 /** Lleva el piso de esas geometrías a otro hondo. Las paredes siguen verticales: las normales no cambian. */
 export function correrPiso(c: CalcoMolde, hondoMm: number): void {
   const corre = correDelMolde(c.molde, hondoMm) / MM_POR_M;
   for (const { geo, lugares, base } of c.partes) {
     const pos = geo.getAttribute('position');
-    for (const k of lugares) pos.array[k] = base + corre;
+    for (let i = 0; i < lugares.length; i++) pos.array[lugares[i]!] = base + corre;
     pos.needsUpdate = true;
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
@@ -253,9 +234,9 @@ export class DibujoCara {
 
   /**
    * Cambia la malla dibujada de la pieza por la de la vista previa; null la devuelve. La escena no se reconstruye: solo cambia una geometría, y si sale del mismo
-   * molde que la que está puesta, solo se corren los vértices del piso (H4).
+   * molde que la que está puesta, solo se corren los vértices del piso (H4). Si el worker ya la trajo dibujada, aquí no se arma nada.
    */
-  ponerPrevia(v: { pieza: PiezaColocada; molde: MoldeHondo | null; hondoMm: number } | null): void {
+  ponerPrevia(v: Pick<PreviaDibujo, 'pieza' | 'molde' | 'hondoMm' | 'dibujada'> | null): void {
     const p = v?.pieza;
     if (!v || !p?.malla) return this.quitarPrevia();
     // Si el taller se reconstruyó a medio jalar, la malla que se cambió ya no está en la escena.
@@ -273,11 +254,21 @@ export class DibujoCara {
       if (this.cambiada.borde) this.cambiada.borde.geometry.dispose();
     }
     const { borde } = this.cambiada;
-    malla.geometry = geometriaDeMalla(v.molde?.malla ?? p.malla);
-    if (borde) borde.geometry = new EdgesGeometry(malla.geometry, 30);
     this.calco = null;
-    if (!v.molde) return;
-    this.calco = calcoDe(v.molde, borde ? [malla.geometry, borde.geometry] : [malla.geometry]);
+    if (v.dibujada) {
+      const { pieza, bordes } = geometriasDe(v.dibujada);
+      malla.geometry = pieza;
+      if (borde) borde.geometry = bordes;
+      const { piso } = v.dibujada;
+      if (!v.molde || !piso) return;
+      const base = baseDelPiso(v.molde);
+      this.calco = { molde: v.molde, partes: [{ geo: pieza, lugares: piso.puntos, base }, ...(borde ? [{ geo: bordes, lugares: piso.bordes, base }] : [])] };
+    } else {
+      malla.geometry = geometriaDeMalla(v.molde?.malla ?? p.malla);
+      if (borde) borde.geometry = new EdgesGeometry(malla.geometry, BORDE_GRADOS);
+      if (!v.molde) return;
+      this.calco = calcoDe(v.molde, borde ? [malla.geometry, borde.geometry] : [malla.geometry]);
+    }
     correrPiso(this.calco, v.hondoMm);
   }
 
