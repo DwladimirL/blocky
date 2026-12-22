@@ -63,6 +63,8 @@ export class EjeMotorBanco {
   parMotorNm = 0;
   /** Par que el freno aplicó en el último paso, en N·m (puede ser menos que la carga pedida si el motor ya está parado). */
   parFrenoNm = 0;
+  /** Par que se fue en acelerar el volante en el último paso, en N·m (negativo si se frenaba). */
+  parAceleraNm = 0;
   /** Carga pedida en el último paso, en N·m. */
   cargaPedidaNm = 0;
   readonly inerciaKgM2: number;
@@ -92,6 +94,7 @@ export class EjeMotorBanco {
     if (omega <= 0) omega = 0;
     // Lo que el freno aplicó de verdad: toda la carga mientras gira; parado, lo justo para sostenerlo.
     this.parFrenoNm = omega > 0 ? carga : Math.min(carga, Math.max(0, this.parMotorNm - roce));
+    this.parAceleraNm = (this.inerciaKgM2 * (omega - this.omegaRadS)) / dtS;
     this.omegaRadS = omega;
     this.anguloGrados = (((this.anguloGrados + (omega * dtS * 180) / Math.PI) % 720) + 720) % 720;
   }
@@ -101,13 +104,14 @@ export class EjeMotorBanco {
     this.anguloGrados = 0;
     this.parMotorNm = 0;
     this.parFrenoNm = 0;
+    this.parAceleraNm = 0;
     this.cargaPedidaNm = 0;
   }
 }
 
 /**
  * El dinamómetro sobre un eje: mira cada paso si el giro quedó estable cerca de una rpm del barrido y, si se sostiene `TIEMPO_ESTABLE_S`, guarda el punto
- * con el par promedio al freno (lo que mide un dinamómetro de verdad: el par que hace falta para sostener el motor a esas rpm).
+ * con el par promedio al freno, corregido por lo que el giro aún cambia (lo que mide un dinamómetro de verdad: el par que hace falta para sostener el motor a esas rpm).
  * Solo mide con carga (sin freno no hay par que leer) y con combustible.
  */
 export class Dinamometro {
@@ -135,7 +139,8 @@ export class Dinamometro {
     if (!this.enCurso || this.enCurso.rpm !== objetivo) this.enCurso = { rpm: objetivo, t: 0, sumaPar: 0, sumaRpm: 0, n: 0 };
     const c = this.enCurso;
     c.t += dtS;
-    c.sumaPar += e.parFrenoNm;
+    // El freno más lo que el motor gasta en acelerar: uno chico tarda en asentarse, y con el freno solo el punto saldría hasta 27 % corrido.
+    c.sumaPar += e.parFrenoNm + e.parAceleraNm;
     c.sumaRpm += rpm;
     c.n++;
     if (c.t >= TIEMPO_ESTABLE_S) {

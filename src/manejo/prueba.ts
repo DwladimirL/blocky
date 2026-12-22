@@ -32,6 +32,8 @@ import { generarOrdenes } from './ordenes';
 import { MandoBanco } from './banco-motor';
 import { calcularMotorCilindros } from '../catalogo/motor';
 import { configuracionDeMotor } from '../energia/combustible';
+import type { EstadoMotorArmado } from './motor-armado';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import type { DanoDePrueba, ResumenDano } from '../contratos/dano';
 import { cerrarResumenDano, mostrarResumenDano } from '../ui/resumen-dano';
 import type { AvisoBandaF13 } from '../ui/modo-escenario';
@@ -279,6 +281,12 @@ export class SesionPrueba {
   readonly banco: MandoBanco | null = null;
   /** F6: los motores de cilindros del banco que se dibujan en corte, con su configuración. */
   private readonly cortes: { uid: Uid; config: ConfiguracionMotorCilindros; detonacion: 'ninguna' | 'leve' | 'fuerte' }[] = [];
+  /** F17: la configuración del motor medido del banco, de catálogo o armado a mano. */
+  private configBanco: ConfiguracionMotorCilindros | null = null;
+  /** F17 (D-150): los motores armados a mano que se mueven por fórmula (su primer cilindro). */
+  private readonly armados: readonly Uid[];
+  /** F17: el grafo sin los motores que se pararon porque se soltó una pieza: esos ya no gastan combustible. */
+  private grafoCombustible: GrafoVehiculo;
   /** F15 (D-129): graba los últimos 10 s de la prueba para la repetición. */
   readonly grabadora: GrabadoraPrueba;
   /** Punto más alto del centro de masa en esta prueba, en m (medido, no estimado). */
@@ -356,16 +364,31 @@ export class SesionPrueba {
     this.litros = litrosIniciales(this.grafo, def);
     const litrosTotal = Object.values(this.litros).reduce((s, x) => s + x, 0);
     this.balanceCombustible = { consumoLh: 0, faltanteLh: 0, litros: { ...this.litros }, litrosTotal, capacidadTotalL: litrosTotal, sinCombustible: [] };
+    this.grafoCombustible = this.grafo;
+    this.armados = [...this.sim.uidsArmados];
     this.queman = motoresQueQueman(this.grafo, def).map((m) => m.uid);
     this.conMotorCilindros = escenario.banco ? this.grafo.piezas.some((p) => esMotorCilindros(p.tipo, def)) : this.queman.length > 0;
     if (escenario.banco) {
+      const deArmado = new Map(motoresArmados(this.grafo, def).map((m) => [m.cilindros[0]!.cilindro, m.configuracion]));
       for (const m of this.sim.motoresBanco()) {
         const p = this.grafo.piezas.find((x) => x.uid === m.uid);
         if (!p) continue;
+        // F17: uno armado a mano se ve por sus propias piezas, que se mueven: no lleva el motor en corte dentro.
+        const armado = deArmado.get(p.uid);
+        if (armado) {
+          if (p.uid === this.sim.uidDinamometro) {
+            this.banco = new MandoBanco(p.uid, calcularMotorCilindros(armado));
+            this.configBanco = armado;
+          }
+          continue;
+        }
         const config = configuracionDeMotor(p.tipo, def, undefined, p.uid, this.grafo);
         const r = calcularMotorCilindros(config);
         this.cortes.push({ uid: p.uid, config, detonacion: r.detonacion?.nivel ?? 'ninguna' });
-        if (p.uid === this.sim.uidDinamometro) this.banco = new MandoBanco(p.uid, r);
+        if (p.uid === this.sim.uidDinamometro) {
+          this.banco = new MandoBanco(p.uid, r);
+          this.configBanco = config;
+        }
       }
     }
     escena.entrarManejo(this.grafo, def, (uid) => this.sim.cuerpoDe(uid));
@@ -398,6 +421,7 @@ export class SesionPrueba {
 
   /** F6: el motor en corte de cada motor de cilindros del banco (se rearma al reaparecer, cuando la escena rehace las mallas). */
   private armarCortes(): void {
+    if (this.armados.length > 0) this.escena.mostrarMotoresArmados?.(this.armados);
     // Sin motor en el banco no hay nada que dibujar (y una escena sin pantalla, la del servidor MCP, no tiene estos métodos).
     if (this.cortes.length === 0) return;
     for (const c of this.cortes) this.escena.mostrarMotorCorte?.(c.uid, c.config);
@@ -425,6 +449,7 @@ export class SesionPrueba {
       if (this.esCohete) this.carga = cargasIniciales(this.grafo, this.def);
       // Un vehículo de combustible vuelve con los tanques llenos: sin esto, quedarse sin gasolina no tendría salida.
       this.litros = litrosIniciales(this.grafo, this.def);
+      this.grafoCombustible = this.grafo;
       this.altitudMaxM = 0;
       this.pasosDesdeInicio = 0;
       this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
@@ -457,7 +482,7 @@ export class SesionPrueba {
     // Combustible (D-32, D-154): cada motor de cilindros, de catálogo o armado a mano, pide según su acelerador; sin combustible recibe 0 y se detiene.
     const cargas: Record<Uid, number> = {};
     for (const uid of this.queman) cargas[uid] = Math.min(1, Math.abs(ordenes.ordenes.find((o) => o.pieza === uid && o.tipo === 'acelerar')?.intensidad ?? 0));
-    const comb = this.queman.length > 0 ? repartirCombustible(this.grafo, this.def, this.litros, dt, { cargas }) : null;
+    const comb = this.queman.length > 0 ? repartirCombustible(this.grafoCombustible, this.def, this.litros, dt, { cargas }) : null;
     if (comb) {
       this.litros = comb.litros;
       this.balanceCombustible = comb.balance;
@@ -465,6 +490,11 @@ export class SesionPrueba {
     const reparto = comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto;
     const res = this.sim.avanzar(ordenes, reparto);
     // F13 (BL-T13-CIERRE-B, D-116): lo que se soltó cuelga de su propio cuerpo; lo abollado se redibuja hundido (solo el dibujo, D-11).
+    if (this.sim.cortesDelPaso.length > 0) {
+      this.grafoCombustible = this.sinMotoresRotos();
+      // Lo que se suelta de un motor armado queda en el ángulo que tenía al soltarse.
+      for (const uid of this.armados) this.escena.moverMotorArmado?.(uid, this.sim.anguloArmado(uid, 1));
+    }
     for (const c of this.sim.cortesDelPaso) for (const uid of c.cuelga) this.escena.moverPiezaACuerpo?.(uid, this.sim.cuerpoDe(uid));
     for (const g of this.sim.golpesDelPaso) {
       const e = this.sim.estadoDanoDe(g.pieza);
@@ -509,6 +539,7 @@ export class SesionPrueba {
       }
       else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
+        this.grafoCombustible = this.grafo;
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
         this.armarCortes();
         this.primerCuadro = true;
@@ -561,6 +592,12 @@ export class SesionPrueba {
         if (v) this.grabadora.vistaMotor(c.uid, v.seccion, v.cilindro);
         this.escena.moverMotorCorte?.(c.uid, { anguloGrados: angulo, seccion: v?.seccion ?? 'todo', cilindro: v?.cilindro ?? 0, detonacion: c.detonacion });
       }
+    }
+    // F17 (D-150): los motores armados, a su ángulo; el que mide el banco, al de la vista elegida (real, ⅟₁₆ o en pausa).
+    for (const uid of this.armados) {
+      const real = this.sim.anguloArmado(uid, alfa);
+      const medido = this.banco?.uid === uid ? this.motorBanco : null;
+      this.escena.moverMotorArmado?.(uid, medido ? this.banco!.dibujar(real, medido.rpm, dt) : real);
     }
     // F13: cada Hélice gira en el dibujo a las rpm de la física (dt del cuadro; en pausa dt es 0 y queda quieta).
     // BL-T13-ARREGLOS (resto de BL-VR-16): en el sentido elegido en Ajustar · Hélice (a la izquierda, al revés).
@@ -631,7 +668,23 @@ export class SesionPrueba {
 
   /** F6: la configuración del motor medido del banco (para la línea de la pausa), o null. */
   get configMotorBanco(): ConfiguracionMotorCilindros | null {
-    return this.cortes.find((c) => c.uid === this.banco?.uid)?.config ?? null;
+    return this.configBanco;
+  }
+
+  /**
+   * F17 (D-150): los motores armados a mano de la prueba, cada uno con el ángulo de su cigüeñal, sus rpm y si gira; y, si su mecanismo lo lleva la física, el tope de
+   * giro que tiene y qué mueve que lo obliga a ella. Vacío sin ninguno.
+   */
+  get motoresArmados(): EstadoMotorArmado[] {
+    return this.sim.motoresArmados();
+  }
+
+  /** El grafo sin las uniones que hacen girar a los motores que se pararon: `repartirCombustible` ya no los cuenta. */
+  private sinMotoresRotos(): GrafoVehiculo {
+    const rotos = new Set(this.sim.motoresArmados().filter((m) => m.roto).map((m) => m.uid));
+    if (rotos.size === 0) return this.grafo;
+    const pistones = new Set(motoresArmados(this.grafo, this.def).filter((m) => rotos.has(m.cilindros[0]!.cilindro)).flatMap((m) => m.cilindros.flatMap((c) => c.piston)));
+    return { ...this.grafo, uniones: this.grafo.uniones.filter((u) => u.tipo === 'fija' || (!pistones.has(u.a.pieza) && !pistones.has(u.b.pieza))) };
   }
 
   /** F6: giro (rpm) y ángulo del cigüeñal del motor medido del banco, o null. */

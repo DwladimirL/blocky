@@ -29,18 +29,28 @@ export const GRADOS_POR_PASO_RESUELTO = 20;
 export const RPM_ARRANQUE = 120;
 export const FRACCION_PAR_ARRANQUE = 0.5;
 /**
- * Tope de giro del motor armado en el banco, en rpm: el lazo de biela, pistón y guía armado con piezas sueltas no se puede seguir con el paso de física de 1/60 s
+ * Tope de giro del motor armado cuyo mecanismo se simula (en el banco o con «Mecanismos en vivo»), en rpm: solo el que mueve algo más con su cigüeñal (engranaje,
+ * correa, leva…). Uno que no mueve nada más gira por fórmula y no tiene este tope (D-150, `src/manejo/motor-armado.ts`). El lazo de biela, pistón y guía armado con piezas sueltas no se puede seguir con el paso de física de 1/60 s
  * a giros de calle. Desde aquí se corta el encendido (como un limitador). No cambia las cifras: par, potencia y curva salen de las fórmulas.
  */
 export const RPM_TOPE_BANCO_ARMADO = 300;
+
+/**
+ * Cuánto puede cambiar el giro del cigüeñal en un paso por la combustión y el arranque, en rad/s (≈ 29 rpm). Un cigüeñal chico sin volante tiene tan poca inercia
+ * que el par entero de un paso de 1/60 s lo lleva a miles de rpm, y el lazo de biela y pistón se desarma.
+ */
+export const GIRO_MAX_POR_PASO_RADS = 3;
 
 const PI2 = Math.PI * 2;
 const aRad = (g: number) => (g * Math.PI) / 180;
 const mod = (x: number, m: number) => ((x % m) + m) % m;
 
-/** Lo que bajó el pistón desde el punto muerto superior, en m, con la manivela a θ (rad): (r + L) − (r·cos θ + √(L² − r²·sen² θ)). */
-export function bajadaPistonM(r: number, L: number, theta: number): number {
-  const s = r * Math.sin(theta);
+/**
+ * Lo que bajó el pistón desde el punto muerto superior, en m, con la manivela a θ (rad): (r + L) − (r·cos θ + √(L² − r²·sen² θ)).
+ * `e`: el desfase de la guía, en m y con signo, como en `cifrasBielaManivela` (la raíz pasa a √(L² − (e − r·sen θ)²)); sin él, la guía pasa por el eje.
+ */
+export function bajadaPistonM(r: number, L: number, theta: number, e = 0): number {
+  const s = e - r * Math.sin(theta);
   return r + L - (r * Math.cos(theta) + Math.sqrt(Math.max(0, L * L - s * s)));
 }
 
@@ -92,6 +102,8 @@ export interface PoseCuerpo {
 
 /** Lo que la combustión aplica en un paso: fuerzas (N) en un punto y pares (N·m) sobre el cuerpo de una pieza, en el marco del mundo. */
 export interface EmpujeCombustion {
+  /** El motor que empuja (su primer cilindro) y la pieza que recibe el empuje. */
+  motor: Uid;
   pieza: Uid;
   fuerza?: Vec3;
   punto?: Vec3;
@@ -111,6 +123,8 @@ export interface LecturaMotorArmado {
   litros: number;
   /** El ángulo del cigüeñal en el ciclo de 720° del primer cilindro (0 = explosión). */
   cicloGrados: number;
+  /** El ángulo acumulado del cigüeñal, en grados (0 = el pasador del primer cilindro hacia su pistón): no da la vuelta a 720. */
+  anguloGrados: number;
 }
 
 interface CilindroFisico {
@@ -200,10 +214,31 @@ export class CombustionArmada {
   }
 
   /**
-   * Un paso de `dtS` segundos. `pose(pieza)` da la pose del cuerpo de esa pieza (undefined si no está). `acelerador(uidCilindro)`, de 0 a 1: cuánto se pide al motor
-   * (el del primer cilindro). Devuelve lo que hay que aplicar; la reacción va sobre la bancada (el empuje de los gases empuja también la culata).
+   * Por cuánto multiplicar lo que `paso` pide para un motor (`uid`, su primer cilindro) para que su cigüeñal no gane más de `GIRO_MAX_POR_PASO_RADS` en un paso:
+   * 1 si no hace falta. `inercia`: la del cuerpo de esa pieza alrededor de ese eje del mundo, en kg·m².
    */
-  paso(dtS: number, pose: (pieza: Uid) => PoseCuerpo | undefined, acelerador: (uidCilindro: Uid) => number): EmpujeCombustion[] {
+  freno(uid: Uid, empujes: readonly EmpujeCombustion[], pose: (pieza: Uid) => PoseCuerpo | undefined, inercia: (pieza: Uid, eje: Vector3) => number, dtS: number): number {
+    const m = this.motores.find((x) => x.cilindros[0]!.cilindro === uid);
+    const pb = m && pose(m.motor.bancada[0]!);
+    if (!m || !pb) return 1;
+    const cig = m.motor.ciguenal[0]!;
+    let par = 0;
+    for (const e of empujes) {
+      if (e.motor !== uid) continue;
+      if (e.pieza === cig && e.par) par += Math.hypot(...e.par);
+      const c = e.fuerza && m.cilindros.find((x) => x.piston === e.pieza);
+      if (c) par += Math.hypot(...e.fuerza!) * c.r;
+    }
+    if (!(par > 0)) return 1;
+    return Math.min(1, (inercia(cig, m.n.clone().applyQuaternion(pb.rotacion)) * GIRO_MAX_POR_PASO_RADS) / (par * dtS));
+  }
+
+  /**
+   * Un paso de `dtS` segundos. `pose(pieza)` da la pose del cuerpo de esa pieza (undefined si no está). `acelerador(uidCilindro)`, de 0 a 1: cuánto se pide al motor
+   * (el del primer cilindro). `combustible(uidCilindro)`, de 0 a 1: la fracción que le tocó en el reparto de la prueba (D-154); si la da, manda sobre los litros de
+   * aquí, que son de quien usa esta clase sin reparto. Devuelve lo que hay que aplicar; la reacción va sobre la bancada (el empuje de los gases empuja también la culata).
+   */
+  paso(dtS: number, pose: (pieza: Uid) => PoseCuerpo | undefined, acelerador: (uidCilindro: Uid) => number, combustible?: (uidCilindro: Uid) => number | undefined): EmpujeCombustion[] {
     const salida: EmpujeCombustion[] = [];
     this.ultimas = [];
     if (!this.opciones.activa) return salida;
@@ -221,9 +256,10 @@ export class CombustionArmada {
       const theta = (Math.atan2(m.n.dot(c0.guia.clone().cross(brazo)), c0.guia.dot(brazo)) * 180) / Math.PI;
       if (m.angulo === null) m.angulo = theta;
       else m.angulo += mod(theta - m.angulo + 180, 360) - 180;
-      const pedido = Math.min(1, Math.max(0, acelerador(c0.cilindro) || 0));
+      const fraccion = combustible?.(c0.cilindro);
+      const pedido = Math.min(1, Math.max(0, acelerador(c0.cilindro) || 0)) * (fraccion === undefined ? 1 : Math.min(1, Math.max(0, fraccion)));
       const disponibles = m.tanques.reduce((s, t) => s + Math.max(0, this.litros.get(t) ?? 0), 0);
-      const conCombustible = disponibles > 0;
+      const conCombustible = fraccion === undefined ? disponibles > 0 : fraccion > 0;
       const rpmCorte = Math.min(m.res.rpmMax, this.opciones.rpmTope ?? RPM_TOPE_BANCO_ARMADO);
       const enciende = pedido > 0 && conCombustible && rpm < rpmCorte;
       const parMedio = enciende ? parCurvaNm(m.res, Math.abs(rpm)) * pedido : 0;
@@ -240,16 +276,16 @@ export class CombustionArmada {
           if (!pp) continue;
           // Los gases empujan el pistón hacia el cigüeñal y la culata (la bancada) hacia el otro lado.
           const dir = c.guia.clone().applyQuaternion(pb.rotacion).multiplyScalar(-f);
-          salida.push({ pieza: c.piston, fuerza: [dir.x, dir.y, dir.z], punto: [pp.posicion.x, pp.posicion.y, pp.posicion.z] });
-          salida.push({ pieza: m.motor.bancada[0]!, fuerza: [-dir.x, -dir.y, -dir.z], punto: [pp.posicion.x, pp.posicion.y, pp.posicion.z] });
+          salida.push({ motor: c0.cilindro, pieza: c.piston, fuerza: [dir.x, dir.y, dir.z], punto: [pp.posicion.x, pp.posicion.y, pp.posicion.z] });
+          salida.push({ motor: c0.cilindro, pieza: m.motor.bancada[0]!, fuerza: [-dir.x, -dir.y, -dir.z], punto: [pp.posicion.x, pp.posicion.y, pp.posicion.z] });
         }
       } else if (parMedio > 0) {
         const t = nMundo.clone().multiplyScalar(parMedio);
-        salida.push({ pieza: m.motor.ciguenal[0]!, par: [t.x, t.y, t.z] }, { pieza: m.motor.bancada[0]!, par: [-t.x, -t.y, -t.z] });
+        salida.push({ motor: c0.cilindro, pieza: m.motor.ciguenal[0]!, par: [t.x, t.y, t.z] }, { motor: c0.cilindro, pieza: m.motor.bancada[0]!, par: [-t.x, -t.y, -t.z] });
       }
       if (arranque) {
         const t = nMundo.clone().multiplyScalar(m.res.parMaxNm * FRACCION_PAR_ARRANQUE);
-        salida.push({ pieza: m.motor.ciguenal[0]!, par: [t.x, t.y, t.z] }, { pieza: m.motor.bancada[0]!, par: [-t.x, -t.y, -t.z] });
+        salida.push({ motor: c0.cilindro, pieza: m.motor.ciguenal[0]!, par: [t.x, t.y, t.z] }, { motor: c0.cilindro, pieza: m.motor.bancada[0]!, par: [-t.x, -t.y, -t.z] });
       }
       // Combustible: el del motor con esta carga mientras gira (al ralentí si no se pide nada); los tanques bajan en proporción a lo que tenían.
       const gira = Math.abs(rpm) > 30;
@@ -266,6 +302,7 @@ export class CombustionArmada {
         arranque,
         litros: m.tanques.reduce((s, t) => s + (this.litros.get(t) ?? 0), 0),
         cicloGrados: mod(m.angulo, 720),
+        anguloGrados: m.angulo,
       });
     }
     return salida;
