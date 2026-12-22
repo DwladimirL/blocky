@@ -1,7 +1,7 @@
 // Nodo `encaje-conectores` (F16, D-139): la cuadrícula de botones. Dónde cae una pieza sobre la cara de otra para que sus botones coincidan, qué botones agarra
 // y cuáles tapa otra pieza. Las dos cuadrículas van centradas en su cara, así que un lado par sobre uno impar se corre medio paso. Puro.
 import { Quaternion, Vector3 } from 'three';
-import { ALTO_BOTON_M, caraFina, escalaDeBoton, idDeBoton, type CaraPlana } from '../../catalogo/conectores';
+import { alcanceDeCara, ALTO_BOTON_M, caraFina, escalaDeBoton, idDeBoton, limitesDeCara, type CaraPlana } from '../../catalogo/conectores';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { cajaParaChoque } from '../candidata';
@@ -104,7 +104,7 @@ function lugarEn(c: CaraPuesta, p: Vector3): number | null {
 export function botonesQueAgarran(a: CaraPuesta, b: CaraPuesta): { a: string; b: string; centro: Vector3 }[] {
   if (a.normal.dot(b.normal) > -0.9999) return [];
   if (Math.abs(b.centro.clone().sub(a.centro).dot(a.normal)) > 2e-3) return [];
-  const lejos = Math.hypot(...a.cara.largoM) / 2 + Math.hypot(...b.cara.largoM) / 2;
+  const lejos = alcanceDeCara(a.cara) + alcanceDeCara(b.cara);
   if (a.centro.distanceTo(b.centro) > lejos) return [];
   if (a.cara.pasoM !== b.cara.pasoM) [a, b] = [enFino(a), enFino(b)];
   // Se recorre la cara con menos botones: una cara de 0,5 m mirada cada 25 mm tiene 400.
@@ -156,7 +156,7 @@ function dentroDe(t: Tapa, p: Vector3): boolean {
 function quienTapa(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, cara: CaraPuesta): ((lugar: number) => boolean) | null {
   const altoM = ALTO_BOTON_M * escalaDeBoton(cara.cara.pasoM);
   const cerca: Tapa[] = [];
-  const alcanceCara = Math.hypot(...cara.cara.largoM) / 2 + altoM;
+  const alcanceCara = alcanceDeCara(cara.cara) + altoM;
   for (const p of grafo.piezas) {
     if (p.uid === cara.pieza) continue;
     const t = tapaDe(def, p);
@@ -206,7 +206,9 @@ export function caraTocada(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef,
     if (c.normal.dot(normal) < 0.999) continue;
     const dif = punto.clone().sub(c.centro);
     if (Math.abs(dif.dot(c.normal)) > 5e-3) continue;
-    if (Math.abs(dif.dot(c.u)) <= c.cara.largoM[0] / 2 + 1e-3 && Math.abs(dif.dot(c.v)) <= c.cara.largoM[1] / 2 + 1e-3) return c;
+    const [u, v] = [dif.dot(c.u), dif.dot(c.v)];
+    const [u0, u1, v0, v1] = limitesDeCara(c.cara);
+    if (u >= u0 - 1e-3 && u <= u1 + 1e-3 && v >= v0 - 1e-3 && v <= v1 + 1e-3) return c;
   }
   return null;
 }

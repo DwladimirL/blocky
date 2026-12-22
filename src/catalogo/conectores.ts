@@ -41,6 +41,21 @@ export interface CaraPlana {
   tipo: 'boton' | 'base';
   /** Los lugares de la cuadrícula que de verdad caen en la cara (una cara redonda o tallada no los tiene todos): índice `j · cuantos[0] + i`. */
   lugares: number[];
+  /**
+   * F17 (D-151): su cuadrícula va centrada en un eje de giro que sale por ella (el apoyo del bloque de motor, la punta del cigüeñal), y no en la cara. Dos así se juntan con
+   * los ejes en línea. `limites`: hasta dónde llega la cara desde ahí, `[u mín, u máx, v mín, v máx]` en m.
+   */
+  enEje?: { limites: [number, number, number, number] };
+}
+
+/** Hasta dónde llega una cara desde `centro`: `[u mín, u máx, v mín, v máx]`, en m. */
+export function limitesDeCara(c: Pick<CaraPlana, 'largoM' | 'enEje'>): [number, number, number, number] {
+  return c.enEje?.limites ?? [-c.largoM[0] / 2, c.largoM[0] / 2, -c.largoM[1] / 2, c.largoM[1] / 2];
+}
+/** Lo más lejos de `centro` que tiene cara, en m. */
+export function alcanceDeCara(c: Pick<CaraPlana, 'largoM' | 'enEje'>): number {
+  const [a, b, d, e] = limitesDeCara(c);
+  return Math.hypot(Math.max(-a, b), Math.max(-d, e));
 }
 
 /** Cuántos botones caben en un largo, en m. */
@@ -163,6 +178,31 @@ function puntosLocales(d: DefinicionPieza, p: PiezaColocada): PuntoUnion[] {
 
 const INDICE = { x: 0, y: 1, z: 2 } as const;
 
+/** F17 (D-151): dónde sale por esta cara un eje de giro declarado (el agujero del bloque o el eje del cigüeñal), o null. */
+function ejeQueSale(declarados: readonly Conector[], centro: Vector3, n: Vector3): Vector3 | null {
+  for (const c of declarados) {
+    if ((c.clase !== 'agujero' && c.clase !== 'eje') || Math.abs(new Vector3(...c.eje).dot(n)) < 0.999) continue;
+    const punta = new Vector3(...c.posicion).addScaledVector(n, c.largoM / 2);
+    if (Math.abs(punta.clone().sub(centro).dot(n)) < 2e-3) return punta;
+  }
+  return null;
+}
+
+/** La cara de una pieza chica con la cuadrícula centrada en el eje que sale por ella. `cabe` dice qué parte es cara. */
+function caraEnEje(punto: PuntoUnion, centro: Vector3, n: Vector3, u: Vector3, v: Vector3, largoM: [number, number], cabe: Cabe, sale: Vector3): CaraPlana | null {
+  const d = centro.clone().sub(sale);
+  const [du, dv] = [d.dot(u), d.dot(v)];
+  const limites: [number, number, number, number] = [du - largoM[0] / 2, du + largoM[0] / 2, dv - largoM[1] / 2, dv + largoM[1] / 2];
+  const alrededor = (min: number, max: number) => 2 * Math.max(-min, max);
+  const dentro = (p: Vector3) => {
+    const w = p.clone().sub(sale);
+    const [a, b] = [w.dot(u), w.dot(v)];
+    return a >= limites[0] - 1e-6 && a <= limites[1] + 1e-6 && b >= limites[2] - 1e-6 && b <= limites[3] + 1e-6 && (!cabe || cabe(p));
+  };
+  const c = conCuadricula(punto, sale, n, u, v, [alrededor(limites[0], limites[1]), alrededor(limites[2], limites[3])], dentro, PASO_CUADRICULA_FINO_M, true);
+  return c && { ...c, largoM, enEje: { limites } };
+}
+
 /** F17: un botón no va sobre la boca de un agujero o de un cilindro declarados que salen a esa cara (el bloque de motor). null si a la cara no sale ninguno. */
 function fueraDeBocas(bocas: readonly Conector[], centro: Vector3, n: Vector3): Cabe {
   const aqui = bocas.flatMap((c) => {
@@ -191,7 +231,8 @@ export function carasDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Cara
   const ahusada = !tallada && !!p.parametros?.ahusado;
   const chica = esChica(d);
   const pasoM = chica ? PASO_CUADRICULA_FINO_M : PASO_CUADRICULA_M;
-  const bocas = chica ? declarados(d, p).filter((c) => c.clase === 'agujero' || c.clase === 'camisa') : [];
+  const suyos = chica ? declarados(d, p) : [];
+  const bocas = suyos.filter((c) => c.clase === 'agujero' || c.clase === 'camisa');
   const r: CaraPlana[] = [];
   for (const punto of puntos) {
     const n = new Vector3(...punto.normal).normalize();
@@ -205,12 +246,16 @@ export function carasDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Cara
       const [u, v] = ejesDeCara(n);
       const largo = (x: Vector3) => Math.abs(x.x) * col.medidas[0] + Math.abs(x.y) * col.medidas[1] + Math.abs(x.z) * col.medidas[2];
       const centro = n.clone().multiplyScalar(col.medidas[eje]! / 2);
-      c = armarCara(punto, centro, n, u, v, [largo(u), largo(v)], fueraDeBocas(bocas, centro, n), pasoM);
+      const sale = ejeQueSale(suyos, centro, n);
+      const fuera = fueraDeBocas(bocas, centro, n);
+      c = sale ? caraEnEje(punto, centro, n, u, v, [largo(u), largo(v)], fuera, sale) : armarCara(punto, centro, n, u, v, [largo(u), largo(v)], fuera, pasoM);
     } else if (eje >= 0 && col.tipo === 'cilindro' && eje === INDICE[col.eje]) {
       const [u, v] = ejesDeCara(n);
       const centro = n.clone().multiplyScalar(col.alto / 2);
       const fuera = fueraDeBocas(bocas, centro, n);
-      c = armarCara(punto, centro, n, u, v, [col.radio * 2, col.radio * 2], (x) => x.distanceTo(centro) <= col.radio + 1e-6 && (!fuera || fuera(x)), pasoM, true);
+      const cabe = (x: Vector3) => x.distanceTo(centro) <= col.radio + 1e-6 && (!fuera || fuera(x));
+      const sale = ejeQueSale(suyos, centro, n);
+      c = sale ? caraEnEje(punto, centro, n, u, v, [col.radio * 2, col.radio * 2], cabe, sale) : armarCara(punto, centro, n, u, v, [col.radio * 2, col.radio * 2], cabe, pasoM, true);
     }
     if (c) r.push(c);
   }

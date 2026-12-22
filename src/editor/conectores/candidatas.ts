@@ -72,7 +72,22 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
   const mias = conectoresPuestos(d, pieza);
   const nueva = (u: Omit<Union, 'uid'>) => uniones.push({ uid: nuevoUid({ ...grafo, uniones: [...grafo.uniones, ...uniones] }, 'u'), ...u });
   const otras = [...grafo.piezas].sort((a, b) => Number(b.uid === principal) - Number(a.uid === principal));
-  const trabaria = esChica(d) ? queGiranContra(grafo, principal) : null;
+  // F17: con quiénes no se puede quedar fija por sus botones. Un volante en la punta del cigüeñal queda a ras del costado del bloque, y fijo a los dos trabaría el giro; un
+  // cigüeñal gira en su bloque y sí se queda fijo al del tramo de al lado.
+  const trabaria = new Set<Uid>();
+  const suma = (de: Iterable<Uid>) => {
+    for (const x of de) trabaria.add(x);
+  };
+  if (esChica(d)) {
+    let gira = false;
+    for (const otra of otras) {
+      const od = def(otra.tipo);
+      if (!od || otra.uid === pieza.uid || !parejasPasantes(mias, conectoresPuestos(od, otra)).some(({ a, b }) => seMueve(parejaDeConectores(a, b)))) continue;
+      gira = true;
+      suma(cuerpoDe(grafo, [otra.uid]));
+    }
+    if (!gira) suma(queGiranContra(grafo, principal));
+  }
   for (const otra of otras) {
     const od = def(otra.tipo);
     if (!od || otra.uid === pieza.uid) continue;
@@ -93,8 +108,7 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
         nueva({ tipo: 'bisagra', ...base, ancla: vecR4(agujero.posicion), eje: agujero.eje.toArray().map(r6) as Vec3 });
       }
     }
-    // F17: un volante en la punta del cigüeñal queda a ras del costado del bloque. Fijo a los dos, trabaría el giro: se queda con el que se apuntó.
-    if (trabaria?.has(otra.uid)) continue;
+    if (trabaria.has(otra.uid)) continue;
     const comunes = compartenBotones(mias, suyas);
     if (comunes) {
       agarrados.push(...comunes.centros);
@@ -104,19 +118,23 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
   return { uniones, agarrados };
 }
 
+const seMueve = (r: ReturnType<typeof parejaDeConectores>): boolean => r.encaja && r.union !== 'fija';
+
+/** Esas piezas y todas las que están fijas a ellas. */
+function cuerpoDe(grafo: Pick<GrafoVehiculo, 'uniones'>, uids: Iterable<Uid>): Set<Uid> {
+  const r = new Set(uids);
+  for (let antes = -1; antes !== r.size; ) {
+    antes = r.size;
+    for (const u of grafo.uniones) if (u.tipo === 'fija' && r.has(u.a.pieza) !== r.has(u.b.pieza)) r.add(u.a.pieza).add(u.b.pieza);
+  }
+  return r;
+}
+
 /** Las piezas que se mueven respecto de `pieza` por una sola unión (bisagra, corredera o rótula) entre su cuerpo y el de ella. */
 function queGiranContra(grafo: Pick<GrafoVehiculo, 'uniones'>, pieza: Uid): Set<Uid> {
-  const cuerpo = (uids: Iterable<Uid>): Set<Uid> => {
-    const r = new Set(uids);
-    for (let antes = -1; antes !== r.size; ) {
-      antes = r.size;
-      for (const u of grafo.uniones) if (u.tipo === 'fija' && r.has(u.a.pieza) !== r.has(u.b.pieza)) r.add(u.a.pieza).add(u.b.pieza);
-    }
-    return r;
-  };
-  const suyo = cuerpo([pieza]);
+  const suyo = cuerpoDe(grafo, [pieza]);
   const alOtroLado = grafo.uniones.filter((u) => u.tipo === 'bisagra' || u.tipo === 'corredera' || u.tipo === 'rotula').flatMap((u) => (suyo.has(u.a.pieza) === suyo.has(u.b.pieza) ? [] : suyo.has(u.a.pieza) ? [u.b.pieza] : [u.a.pieza]));
-  const r = cuerpo(alOtroLado);
+  const r = cuerpoDe(grafo, alOtroLado);
   for (const x of suyo) r.delete(x);
   return r;
 }
