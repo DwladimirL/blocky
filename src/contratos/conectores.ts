@@ -30,7 +30,7 @@ export interface Conector {
   posicion: Vec3;
   /** Unitario. Un botón, hacia afuera de la cara; los demás, a lo largo. */
   eje: Vec3;
-  /** Su propio radio, en m: no se calcula de la caja de la pieza (la varilla es una caja de 0,06 m de lado y su eje, de radio 0,03 m). */
+  /** Su propio radio, en m (en un botón, que es un cuadrado bajo, medio lado): no se calcula de la caja de la pieza (la varilla es una caja de 0,06 m de lado y su eje, de radio 0,03 m). */
   radioM: number;
   /** En m: lo que sale un botón, lo que mide un eje o un pasador, lo hondo de un agujero. */
   largoM: number;
