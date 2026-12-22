@@ -20,9 +20,12 @@ import { motivoNoVolteado } from '../contratos/seleccion';
 import type { AsignacionControl, Cable, Esculpido, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { espejarVec3, nombrePieza, poseEspejada, problemasGemelas, PUNTO_LIBRE } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { cajaOrientada, cajasOrientadasSolapan, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import { cajaOrientada, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
-import { cajaParaChoque, tipoUnionPara } from './candidata';
+import { idDeBoton } from '../catalogo/conectores';
+import type { ExtremoConector } from '../contratos/conectores';
+import { conQueChoca, tipoUnionPara } from './candidata';
+import { botonPuesto, conectoresPuestos } from './conectores/puestos';
 import { esculpidoActual } from './esculpir';
 import { grupoDe } from './grupo';
 
@@ -108,24 +111,27 @@ function puntoReflejado(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: Bu
   return mejor;
 }
 
+/** El conector de `destino` que está donde el reflejo del conector `c` de `origen` (F16, D-138), de su misma clase; null si no hay uno ahí. */
+function conectorReflejado(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: BuscarDef, origen: Uid, c: ExtremoConector, destino: Uid): ExtremoConector | null {
+  const lugares = (g: GrafoVehiculo, uid: Uid): { id: string; en: Vec3 }[] => {
+    const p = g.piezas.find((x) => x.uid === uid);
+    const d = p && def(p.tipo);
+    if (!p || !d) return [];
+    const { pasantes, caras } = conectoresPuestos(d, p);
+    if (c.clase !== 'boton') return pasantes.filter((x) => x.clase === c.clase).map((x) => ({ id: x.id, en: v3(x.posicion) }));
+    return caras.flatMap((x) => x.cara.lugares.map((i) => ({ id: idDeBoton(x.cara, i), en: v3(botonPuesto(x, i)) })));
+  };
+  const suyo = lugares(gOrigen, origen).find((x) => x.id === c.id);
+  if (!suyo) return null;
+  const buscado = espejarVec3(suyo.en);
+  const otro = lugares(gDestino, destino).find((x) => Math.hypot(x.en[0] - buscado[0], x.en[1] - buscado[1], x.en[2] - buscado[2]) <= TOLERANCIA_PUNTO_M);
+  return otro ? { id: otro.id, clase: c.clase } : null;
+}
+
 /** El eje de una unión reflejado: dirección (corredera) o eje de giro (el resto, pseudovector). */
 export function ejeReflejado(tipo: Union['tipo'], e: Vec3): Vec3 {
   const m = espejarVec3(e);
   return tipo === 'corredera' ? m : redondearVec([-m[0], -m[1], -m[2]]);
-}
-
-/** Con quién choca una pieza (la caja orientada, como al colocar), sin contar las de `ignorar`. */
-function conQuienChoca(grafo: GrafoVehiculo, def: BuscarDef, p: PiezaColocada, ignorar: ReadonlySet<Uid>): Uid | null {
-  const d = def(p.tipo);
-  if (!d) return null;
-  // La caja justa de los puntos de una esculpida, no la envolvente centrada (que crece hacia el plano y chocaba con la gemela).
-  const caja = cajaParaChoque(d, p);
-  for (const o of grafo.piezas) {
-    if (o.uid === p.uid || ignorar.has(o.uid)) continue;
-    const od = def(o.tipo);
-    if (od && cajasOrientadasSolapan(caja, cajaParaChoque(od, o))) return o.uid;
-  }
-  return null;
 }
 
 /** Las gemelas rotas se quitan (el modo espejo sigue sin ellas y la marca desaparece). Devuelve el mismo grafo, cambiado en sitio. */
@@ -145,7 +151,7 @@ function reflejarSobre(p: PiezaColocada, q: PiezaColocada): void {
   q.enGrilla = p.enGrilla;
   // BL-T11-NUCLEO2: también la malla (F11). Se copia tal cual, como el esculpido: la marca `espejada` (alternada por `poseEspejada`) refleja la X local,
   // así la gemela queda reflejada en X = 0 con su forma moldeada y los mismos ids (lo que supone el espejo de las operaciones, `operarConEspejo`).
-  for (const k of ['parametros', 'esculpido', 'malla', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const) {
+  for (const k of ['parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const) {
     if (p[k] === undefined) delete q[k];
     else (q as unknown as Record<string, unknown>)[k] = structuredClone(p[k]);
   }
@@ -183,6 +189,14 @@ function reflejarUniones(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: B
     const nu: Union = { ...structuredClone(u), uid: nuevoUid(gDestino, 'u'), a, b };
     if (u.ancla) nu.ancla = redondearVec(espejarVec3(u.ancla));
     if (u.eje) nu.eje = ejeReflejado(u.tipo, u.eje);
+    if (u.conector) {
+      // En la copia es el mismo conector; en una pieza que cruza el plano o en una pareja puesta a mano, el que queda del otro lado. Sin uno ahí, la unión se
+      // refleja igual y solo olvida cómo se armó.
+      const ca = conectorReflejado(gOrigen, gDestino, def, u.a.pieza, u.conector.a, a.pieza);
+      const cb = conectorReflejado(gOrigen, gDestino, def, u.b.pieza, u.conector.b, b.pieza);
+      if (ca && cb) nu.conector = { a: ca, b: cb };
+      else delete nu.conector;
+    }
     const k = claveUnion(nu);
     if (yaHay.has(k)) continue;
     yaHay.add(k);
@@ -323,7 +337,7 @@ function reflejarConjunto(base: GrafoVehiculo, gOrigen: GrafoVehiculo, def: Busc
   const copias = new Set(mapa.values());
   for (const c of copias) {
     const p = g.piezas.find((x) => x.uid === c)!;
-    const otra = conQuienChoca(g, def, p, new Set([...copias].filter((x) => x !== c && !mapa.has(x))));
+    const otra = conQueChoca(g, def, p, new Set([...copias].filter((x) => x !== c && !mapa.has(x))));
     if (otra) {
       const deQuien = [...mapa].find(([, v]) => v === c)![0];
       return {
@@ -351,7 +365,7 @@ function reflejarConjunto(base: GrafoVehiculo, gOrigen: GrafoVehiculo, def: Busc
 // — Espejo en vivo —
 
 /** Los campos que, si cambian, se repiten en la gemela. */
-const CAMPOS_ESPEJO = ['posicion', 'rotacion', 'enGrilla', 'parametros', 'esculpido', 'malla', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const;
+const CAMPOS_ESPEJO = ['posicion', 'rotacion', 'enGrilla', 'parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const;
 
 function cambio(a: PiezaColocada, b: PiezaColocada): boolean {
   return CAMPOS_ESPEJO.some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
@@ -448,7 +462,7 @@ export function aplicarEspejo(antes: GrafoVehiculo, despues: GrafoVehiculo, def:
   if (mapa.size) {
     const gemelas = new Set(mapa.values());
     for (const gem of gemelas) {
-      const otra = conQuienChoca(g, def, g.piezas.find((x) => x.uid === gem)!, new Set());
+      const otra = conQueChoca(g, def, g.piezas.find((x) => x.uid === gem)!, new Set());
       if (otra) {
         const deQuien = [...mapa].find(([, v]) => v === gem)![0];
         return { ok: false, grafo: antes, motivo: `Espejo: la gemela de ${nombrePieza(despues, deQuien, def)} chocaría con ${nombrePieza(g, otra, def)}.`, avisos: [], piezas: [], saltadas: [], conGiro: [] };

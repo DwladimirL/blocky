@@ -1,0 +1,419 @@
+// Nodo `encaje-conectores` (F16, D-140): la pieza en la mano. Con cada movimiento del dedo decide qué la guía (conector, cuadrícula o superficie), y guarda lo
+// que eligió el jugador: su giro, el conector de «Siguiente» y lo que corrió con las flechas. No toca la pantalla ni el modelo; se prueba en Node.
+import { Quaternion, Vector3 } from 'three';
+import { botonDeCara } from '../../catalogo/conectores';
+import type { Vec3 } from '../../contratos/comunes';
+import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
+import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, radiosIman, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
+import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import type { BuscarDef } from '../../vehiculo/geometria';
+import type { ExtrasPieza } from '../candidata';
+import { encajar, superficieBajoRayo, type CandidataEncaje, type RayoVehiculo } from '../encaje-superficie';
+import type { EjeGiro } from '../giro';
+import { candidataEnCelda, candidataEnConector, caraDeLaMano, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
+import { celdaEnCara, giroSobreCara, lugaresLibres, caraTocada, type Celda } from './cuadricula';
+import { claveDeSitio, elegirSitio, sitiosCerca, type SitioConector } from './iman';
+import { conectoresPuestos, type CaraPuesta } from './puestos';
+import { nombreDeCara, nombreDeConector } from './nombres';
+
+/** Dónde apunta el dedo o el ratón: el rayo de la cámara y cuánto mide un píxel a cada fondo. */
+export interface PunteroMano {
+  rayo: RayoVehiculo;
+  metrosPorPx: (fondoM: number) => number;
+}
+
+/** Un conector a la vista: dónde va su aro y qué número lleva. */
+export interface LuzConector {
+  posicion: Vector3;
+  /** El índice en `EncajeEnMano.candidatos`. */
+  indice: number;
+}
+
+/** `entra`: un eje o un pasador; `recibe`: solo tiene agujeros; `botones`: sus caras agarran las de otra pieza. */
+export type FormaDeEncajar = 'entra' | 'recibe' | 'botones';
+
+export interface ResultadoMano {
+  encaje: EncajeEnMano;
+  candidata: CandidataMano | CandidataEncaje | null;
+  /** La cara bajo el dedo cuando manda la superficie. */
+  superficie: SuperficieBajoPuntero | null;
+  /** Los centros de los botones que agarra. */
+  agarrados: Vector3[];
+  luces: LuzConector[];
+}
+
+type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null };
+
+/** «Pon antes una varilla» solo sale con el dedo casi encima del agujero: más lejos, la pieza todavía puede ir por la superficie. En m y en px. */
+const SOBRE_AGUJERO_M = 0.06;
+const SOBRE_AGUJERO_PX = 14;
+
+const lejos = (): EncajeEnMano => ({ estado: 'lejos', candidatos: [], elegido: null, union: null, noEncaja: null });
+const claveCara = (c: Pick<CaraPuesta, 'pieza' | 'cara'>) => `${c.pieza}/${c.cara.punto}`;
+
+export class ManoEncaje {
+  private mano: PiezaEnLaMano | null = null;
+  private base = new Quaternion();
+  private giro = 0;
+  /** El eje de «Más»: null gira sobre la normal de la cara o el eje del agujero. */
+  private ejeElegido: EjeGiro | null = null;
+  private puntero: PunteroMano | null = null;
+  private agarrado: string | null = null;
+  private celda: { cara: string; celda: Celda } | null = null;
+  private fijado: Fijado | null = null;
+  /** «Siguiente» desde lejos recorre todos los sitios del vehículo, no solo los de alrededor del dedo. */
+  private todos = false;
+  private ultimo: ResultadoMano | null = null;
+  private sueltoAhora = false;
+
+  constructor(
+    private readonly grafo: () => GrafoVehiculo,
+    private readonly def: BuscarDef,
+  ) {}
+
+  /** Toma otra pieza (o ninguna): el giro y lo elegido vuelven a cero. */
+  tomar(tipo: string | null, extras?: ExtrasPieza): void {
+    this.mano = tipo ? piezaEnLaMano(this.def, tipo, extras) : null;
+    this.base = new Quaternion();
+    this.giro = 0;
+    this.ejeElegido = null;
+    this.puntero = null;
+    this.soltarSitio();
+  }
+
+  private soltarSitio(): void {
+    this.agarrado = null;
+    this.celda = null;
+    this.fijado = null;
+    this.todos = false;
+    this.ultimo = null;
+  }
+
+  get resultado(): ResultadoMano | null {
+    return this.ultimo;
+  }
+
+  get eje(): EjeGiro | null {
+    return this.ejeElegido;
+  }
+
+  /** «Suelto»: sin conector ni cuadrícula, manda la superficie. */
+  get suelto(): boolean {
+    return this.sueltoAhora;
+  }
+  ponerSuelto(si: boolean): void {
+    if (si === this.sueltoAhora) return;
+    this.sueltoAhora = si;
+    this.fijado = null;
+    this.todos = false;
+    this.recalcular();
+  }
+
+  /** El giro sobre la normal, en grados. En un conector o en la cuadrícula vale el cuarto de vuelta más cercano. */
+  get giroGrados(): number {
+    return this.giro;
+  }
+  private get cuartos(): number {
+    return Math.round(this.giro / GIRO_MANO_GRADOS.conector) * GIRO_MANO_GRADOS.conector;
+  }
+
+  /** ¿Tiene esta pieza algún conector o cara con botones? Sin nada de eso, siempre va por la superficie. */
+  get tieneConectores(): boolean {
+    return !!this.mano && (this.mano.pasantes.length > 0 || this.mano.caras.length > 0);
+  }
+
+  get formaDeEncajar(): FormaDeEncajar | null {
+    const p = this.mano?.pasantes ?? [];
+    if (p.some((c) => c.sexo === 'macho')) return 'entra';
+    if (p.length) return this.mano!.caras.length ? 'botones' : 'recibe';
+    return this.mano?.caras.length ? 'botones' : null;
+  }
+
+  /** El dedo se movió: vuelve a mandar él, no lo elegido con «Siguiente» ni con las flechas. */
+  apuntar(p: PunteroMano): ResultadoMano {
+    if (this.fijado?.tipo === 'conector') this.agarrado = this.fijado.clave;
+    this.fijado = null;
+    this.todos = false;
+    this.puntero = p;
+    return this.recalcular();
+  }
+
+  /** La pieza salió de la escena. */
+  alejar(): void {
+    this.soltarSitio();
+  }
+
+  /** Vuelve a calcular con lo último que se apuntó o eligió (cambió el giro o el vehículo). */
+  recalcular(): ResultadoMano {
+    this.ultimo = this.calcular();
+    return this.ultimo;
+  }
+
+  private calcular(): ResultadoMano {
+    const nada: ResultadoMano = { encaje: lejos(), candidata: null, superficie: null, agarrados: [], luces: [] };
+    const { mano, puntero } = this;
+    if (!mano || !puntero) return nada;
+    const g = this.grafo();
+    if (this.fijado?.tipo === 'cara') {
+      const cara = this.buscarCara(this.fijado.pieza, this.fijado.punto);
+      const r = cara && this.enCara(g, mano, cara, null, this.fijado.celda);
+      return r ?? nada;
+    }
+    const sup = superficieBajoRayo(g, this.def, puntero.rayo);
+    const fondo = sup ? new Vector3(...sup.punto).distanceTo(new Vector3(...puntero.rayo.origen)) : null;
+    const conector = this.sueltoAhora ? null : this.enConector(g, mano, puntero, fondo);
+    if (conector) return conector;
+    this.agarrado = null;
+    if (!sup) return nada;
+    const n = new Vector3(...sup.normal);
+    const punto = new Vector3(...sup.punto);
+    const cara = mano.caras.length && !this.sueltoAhora ? caraTocada(g, this.def, sup.pieza, punto, n) : null;
+    const enCuadricula = cara && this.enCara(g, mano, cara, punto, null);
+    if (enCuadricula?.candidata?.valida) return enCuadricula;
+    const c = encajar(g, this.def, mano.tipo, sup, this.giro, mano.extras);
+    // Donde la cuadrícula choca y la superficie no (un motor de lado impar entre dos ruedas, que solo cabe centrado), manda la superficie: el dedo pide ese sitio.
+    if (enCuadricula && !c?.valida) return enCuadricula;
+    this.celda = null;
+    return { ...nada, superficie: sup, candidata: c, encaje: { ...lejos(), estado: 'superficie', union: c?.valida ? (c.uniones[0]?.tipo === 'bisagra' ? 'bisagra' : 'fija') : null } };
+  }
+
+  private sitios(g: GrafoVehiculo, mano: PiezaEnLaMano, p: PunteroMano, fondo: number | null): SitioConector[] {
+    if (this.todos) return sitiosCerca(g, this.def, mano.pasantes, p.rayo, () => Infinity, null);
+    return sitiosCerca(g, this.def, mano.pasantes, p.rayo, (f) => radiosIman(p.metrosPorPx(f)).sueltaM, fondo);
+  }
+
+  private enConector(g: GrafoVehiculo, mano: PiezaEnLaMano, p: PunteroMano, fondo: number | null): ResultadoMano | null {
+    if (!mano.pasantes.length) return null;
+    const sitios = this.sitios(g, mano, p, fondo);
+    const buenos = sitios.filter((s) => s.resultado.encaja);
+    const fijado = this.fijado?.tipo === 'conector' ? this.fijado : null;
+    let elegido = fijado ? (buenos.find((s) => claveDeSitio(s) === fijado.clave) ?? null) : elegirSitio(buenos, this.agarrado, p.metrosPorPx);
+    if (!elegido) elegido = this.sitioQueNoVale(sitios, p);
+    if (!elegido) return null;
+    this.agarrado = elegido.resultado.encaja ? claveDeSitio(elegido) : null;
+    // Lo que se ofrece en «Siguiente»: lo que está al alcance del imán y, siempre, lo elegido.
+    const lista = elegido.resultado.encaja ? buenos.filter((s) => s === elegido || this.todos || s.distanciaM <= radiosIman(p.metrosPorPx(s.fondoM)).agarraM) : [elegido];
+    const c = candidataEnConector(g, this.def, mano, elegido, { base: this.base, giroGrados: this.cuartos, deslizM: fijado?.deslizM ?? null, haciaCamara: new Vector3(...p.rayo.dir).negate() });
+    const indice = lista.indexOf(elegido);
+    const candidatos: CandidatoEncaje[] = lista.map((s) => ({
+      mano: s.mano.id,
+      puesta: { pieza: s.puesta.pieza, conector: s.puesta.id },
+      nombre: nombreDeConector(g, this.def, s.puesta),
+      distanciaM: s.distanciaM,
+      resultado: s === elegido && c.noEncaja ? c.noEncaja : s.resultado,
+    }));
+    const vistos = new Set<string>();
+    const luces: LuzConector[] = [];
+    [indice, ...lista.keys()].forEach((i) => {
+      const s = lista[i]!;
+      const donde = `${s.puesta.pieza}/${s.puesta.id}`;
+      if (vistos.has(donde)) return;
+      vistos.add(donde);
+      luces.push({ indice: i, posicion: this.luzDe(s, p, i === indice ? c : null) });
+    });
+    const union = c.noEncaja ? null : elegido.resultado.encaja ? elegido.resultado.union : null;
+    return { encaje: { estado: 'conector', candidatos, elegido: indice, union, noEncaja: c.noEncaja }, candidata: c, superficie: null, agarrados: [], luces };
+  }
+
+  /** Dónde va el aro: en la boca del agujero que mira a la cámara, o en el tramo del eje donde queda la pieza. */
+  private luzDe(s: SitioConector, p: PunteroMano, c: CandidataMano | null): Vector3 {
+    if (s.puesta.clase !== 'agujero') {
+      const t = c ? new Vector3(...c.pieza.posicion).sub(s.puesta.posicion).dot(s.puesta.eje) : s.tramoM;
+      return s.puesta.posicion.clone().addScaledVector(s.puesta.eje, Math.max(-s.puesta.largoM / 2, Math.min(s.puesta.largoM / 2, t)));
+    }
+    const lado = s.puesta.eje.dot(new Vector3(...p.rayo.dir)) < 0 ? 1 : -1;
+    return s.puesta.posicion.clone().addScaledVector(s.puesta.eje, (lado * s.puesta.largoM) / 2);
+  }
+
+  /** Sin nada que encaje cerca: el conector que el jugador parece buscar y por qué no se puede. */
+  private sitioQueNoVale(sitios: readonly SitioConector[], p: PunteroMano): SitioConector | null {
+    return (
+      sitios.find((s) => {
+        const px = p.metrosPorPx(s.fondoM);
+        if (s.resultado.encaja) return false;
+        if (s.resultado.codigo === 'dos-agujeros') return s.distanciaM <= Math.max(SOBRE_AGUJERO_M, SOBRE_AGUJERO_PX * px);
+        return s.distanciaM <= radiosIman(px).agarraM;
+      }) ?? null
+    );
+  }
+
+  private buscarCara(pieza: string, punto: string): CaraPuesta | null {
+    const p = this.grafo().piezas.find((x) => x.uid === pieza);
+    const d = p && this.def(p.tipo);
+    return p && d ? (conectoresPuestos(d, p).caras.find((c) => c.cara.punto === punto) ?? null) : null;
+  }
+
+  private enCara(g: GrafoVehiculo, mano: PiezaEnLaMano, cara: CaraPuesta, punto: Vector3 | null, celdaFija: Celda | null): ResultadoMano | null {
+    const mia = caraDeLaMano(mano, cara.normal, this.base);
+    if (!mia) return null;
+    const clave = claveCara(cara);
+    const previa = this.celda?.cara === clave ? this.celda.celda : null;
+    const celda = celdaFija ?? celdaEnCara(mia, giroSobreCara(mia, cara, this.base, this.cuartos), cara, punto ?? cara.centro, previa);
+    const c = candidataEnCelda(g, this.def, mano, mia, cara, celda, this.base, this.cuartos);
+    if (!c) return null;
+    this.celda = { cara: clave, celda };
+    if (this.fijado?.tipo === 'cara') this.fijado = { ...this.fijado, celda };
+    const u = c.uniones.find((x) => x.a.pieza === cara.pieza)!;
+    const candidato: CandidatoEncaje = {
+      mano: u.conector?.b.id ?? botonDeCara(mia, mia.lugares[0]!).id,
+      puesta: { pieza: cara.pieza, conector: u.conector?.a.id ?? botonDeCara(cara.cara, cara.cara.lugares[0]!).id },
+      nombre: nombreDeCara(g, this.def, cara),
+      distanciaM: 0,
+      resultado: c.noEncaja ?? { encaja: true, union: 'fija' },
+    };
+    return { encaje: { estado: 'cuadricula', candidatos: [candidato], elegido: 0, union: c.valida ? 'fija' : null, noEncaja: c.noEncaja }, candidata: c, superficie: null, agarrados: c.agarrados, luces: [] };
+  }
+
+  // ——— Siguiente, girar y las flechas ———
+
+  /** Las caras con botones a la vista de todo el vehículo, de la más cercana al dedo a la más lejana: por donde pasa «Siguiente» con una pieza sin ejes ni agujeros. */
+  private carasLibres(): CaraPuesta[] {
+    const g = this.grafo();
+    const r = this.puntero!.rayo;
+    const [o, dir] = [new Vector3(...r.origen), new Vector3(...r.dir).normalize()];
+    const caras = g.piezas.flatMap((p) => {
+      const d = this.def(p.tipo);
+      return d ? conectoresPuestos(d, p).caras : [];
+    });
+    const lejosDe = (c: CaraPuesta) => {
+      const w = c.centro.clone().sub(o);
+      const f = Math.max(0, w.dot(dir));
+      // Una cara que no mira a la cámara va después de todas las que sí.
+      return w.addScaledVector(dir, -f).length() + (c.normal.dot(dir) < 0 ? 0 : 1000);
+    };
+    return caras
+      .filter((c) => lugaresLibres(g, this.def, c).length > 0)
+      .map((c) => ({ c, d: lejosDe(c) }))
+      .sort((a, b) => a.d - b.d)
+      .map((x) => x.c);
+  }
+
+  /**
+   * «Siguiente» (] y [): pasa a otro conector que sirve, por distancia. Con uno solo cerca, o con la pieza lejos de todo, recorre los de todo el vehículo empezando
+   * por el más cercano. Devuelve false si la pieza no tiene por dónde encajar (sigue los puntos de siempre).
+   */
+  siguiente(paso: 1 | -1, puntero: PunteroMano): boolean {
+    const mano = this.mano;
+    if (!mano || !this.tieneConectores || this.sueltoAhora) return false;
+    this.puntero ??= puntero;
+    if (mano.pasantes.length) {
+      const antes = this.ultimo?.encaje;
+      const conUno = antes?.estado === 'conector' && !antes.noEncaja;
+      if (!conUno || antes.candidatos.length < 2) this.todos = true;
+      const g = this.grafo();
+      const lista = this.sitios(g, mano, this.puntero, null).filter((s) => s.resultado.encaja && (this.todos || s.distanciaM <= radiosIman(this.puntero!.metrosPorPx(s.fondoM)).agarraM || claveDeSitio(s) === this.agarrado));
+      if (lista.length) {
+        const i = this.agarrado ? lista.findIndex((s) => claveDeSitio(s) === this.agarrado) : -1;
+        const j = i < 0 ? (paso > 0 ? 0 : lista.length - 1) : (i + paso + lista.length) % lista.length;
+        this.fijado = { tipo: 'conector', clave: claveDeSitio(lista[j]!), deslizM: null };
+        this.recalcular();
+        return true;
+      }
+      this.todos = false;
+    }
+    if (!mano.caras.length) return false;
+    const caras = this.carasLibres();
+    if (!caras.length) return false;
+    let i = this.celda ? caras.findIndex((c) => claveCara(c) === this.celda!.cara) : -1;
+    if (i < 0 && paso < 0) i = 0;
+    for (let k = 0; k < caras.length; k++) {
+      i = (i + paso + caras.length) % caras.length;
+      this.celda = null;
+      this.fijado = { tipo: 'cara', pieza: caras[i]!.pieza, punto: caras[i]!.cara.punto, celda: null };
+      const r = this.recalcular();
+      if (r.candidata?.valida) return true;
+    }
+    return !!this.ultimo?.candidata;
+  }
+
+  /** Elige un conector de la lista a la vista (tocar su número). */
+  elegir(indice: number): boolean {
+    const c = this.ultimo?.encaje.candidatos[indice];
+    if (!c || this.ultimo!.encaje.estado !== 'conector') return false;
+    this.fijado = { tipo: 'conector', clave: `${c.mano}>${c.puesta.pieza}/${c.puesta.conector}`, deslizM: null };
+    this.recalcular();
+    return true;
+  }
+
+  /** El eje de «Más»; elegir el mismo lo suelta. */
+  elegirEje(e: EjeGiro | null): void {
+    this.ejeElegido = this.ejeElegido === e ? null : e;
+  }
+
+  /** Gira la pieza en la mano: sobre la normal o el eje del conector, o sobre el eje elegido en «Más». En la superficie, siempre sobre la normal de la cara. */
+  girar(grados: number, eje: EjeGiro | null = this.ejeElegido): void {
+    if (!eje || this.ultimo?.encaje.estado === 'superficie') this.giro = (((this.giro + grados) % 360) + 360) % 360;
+    else {
+      const v = new Vector3(eje === 'x' ? 1 : 0, eje === 'y' ? 1 : 0, eje === 'z' ? 1 : 0);
+      this.base = new Quaternion().setFromAxisAngle(v, (grados * Math.PI) / 180).multiply(this.base);
+    }
+    this.celda = null;
+    if (this.fijado?.tipo === 'cara') this.fijado = { ...this.fijado, celda: null };
+    this.recalcular();
+  }
+
+  /**
+   * Una flecha: en la cuadrícula mueve un botón; en un conector, a lo largo de su eje corre la pieza, y de lado pasa al conector que sigue hacia allá. `dir`, en el
+   * marco del vehículo. Devuelve false si por ahí no hay más, y null si la pieza no está ni en uno ni en otra.
+   */
+  mover(dir: Vec3): boolean | null {
+    const r = this.ultimo;
+    const mano = this.mano;
+    if (!r || !mano || !this.puntero) return null;
+    const d = new Vector3(...dir).normalize();
+    if (r.encaje.estado === 'cuadricula' && this.celda) {
+      const [pieza, punto] = this.celda.cara.split('/') as [string, string];
+      const cara = this.buscarCara(pieza, punto);
+      const mia = cara && caraDeLaMano(mano, cara.normal, this.base);
+      if (!cara || !mia) return null;
+      const [du, dv] = [d.dot(cara.u), d.dot(cara.v)];
+      const k = Math.abs(du) >= Math.abs(dv) ? 0 : 1;
+      const s = Math.sign(k ? dv : du);
+      const antes = this.celda.celda;
+      const quiero: Celda = [antes[0], antes[1]];
+      quiero[k] += s * PASO_CUADRICULA_M;
+      const punteado = cara.centro.clone().addScaledVector(cara.u, quiero[0]).addScaledVector(cara.v, quiero[1]);
+      const celda = celdaEnCara(mia, giroSobreCara(mia, cara, this.base, this.cuartos), cara, punteado);
+      if (Math.abs(celda[k] - antes[k]) < 1e-6) return false;
+      this.fijado = { tipo: 'cara', pieza, punto, celda };
+      if (this.recalcular().candidata) return true;
+      this.fijado = { tipo: 'cara', pieza, punto, celda: antes };
+      this.recalcular();
+      return false;
+    }
+    if (r.encaje.estado !== 'conector' || !this.agarrado || !r.candidata) return null;
+    const sitios = sitiosCerca(this.grafo(), this.def, mano.pasantes, this.puntero.rayo, () => Infinity, null).filter((s) => s.resultado.encaja);
+    const aqui = sitios.find((s) => claveDeSitio(s) === this.agarrado);
+    if (!aqui) return null;
+    const alLargo = d.dot(aqui.puesta.eje);
+    if (Math.abs(alLargo) > 0.7) {
+      const paso = aqui.mano.clase === 'agujero' ? PASO_CUADRICULA_FINO_M : PASO_CUADRICULA_M;
+      const q = r.candidata.pieza;
+      const mio = conectoresPuestos(mano.def, q).pasantes.find((x) => x.id === aqui.mano.id)!;
+      const t = mio.posicion.clone().sub(aqui.puesta.posicion).dot(aqui.puesta.eje);
+      const tope = recorridoM(aqui);
+      const nuevo = Math.min(tope, Math.max(-tope, t + Math.sign(alLargo) * paso));
+      if (Math.abs(nuevo - t) < 1e-6) return false;
+      this.fijarConector(aqui, nuevo);
+      return true;
+    }
+    let mejor: SitioConector | null = null;
+    let cerca = Infinity;
+    for (const s of sitios) {
+      if (s.mano.id !== aqui.mano.id || s.puesta === aqui.puesta) continue;
+      const v = s.puesta.posicion.clone().sub(aqui.puesta.posicion);
+      const largo = v.length();
+      if (largo < 1e-6 || v.dot(d) / largo < 0.6 || largo >= cerca) continue;
+      [mejor, cerca] = [s, largo];
+    }
+    if (!mejor) return false;
+    this.fijarConector(mejor, null);
+    return true;
+  }
+
+  private fijarConector(s: SitioConector, deslizM: number | null): void {
+    this.fijado = { tipo: 'conector', clave: claveDeSitio(s), deslizM };
+    this.todos = true;
+    this.recalcular();
+  }
+}

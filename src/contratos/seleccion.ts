@@ -4,6 +4,7 @@
 import type { DefinicionPieza } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { BotonEntrada } from './entrada';
+import type { FormaRasgo } from './rasgos';
 import type { IdArista, IdCara, IdVertice, MallaPieza } from './malla';
 import { idArista, leerIdArista } from './malla';
 import type { GrafoVehiculo, PiezaColocada } from './vehiculo';
@@ -392,6 +393,10 @@ export interface ContextoAcciones {
    */
   f11?: {
     listas?: readonly IdAccionF11[];
+  };
+  /** F16 (D-144): «Dibujar», que da `accionesDibujarPara`. Sin este campo no sale; si no está en `listas`, sale apagada con `MOTIVO_LLEGA_EN_F16`. */
+  f16?: {
+    listas?: readonly IdAccionF16[];
   };
 }
 
@@ -1005,6 +1010,82 @@ export const TECLAS_PINCEL_TECLADO = {
 
 /** Cuánto lleva cada flecha el cursor del pincel en el plano de la vista, en mm, si no hay un vértice más cerca en esa dirección. */
 export const PASO_CURSOR_PINCEL_MM = 10;
+
+// — F16: dibujar en las caras (D-144, BL-T16-CONTRATOS) —
+
+/** Las acciones de F16. Las de encajar no están: son de la pieza en la mano, no de lo elegido (`BOTONES_F16` de `entrada.ts`). */
+export const ACCIONES_F16 = ['dibujar'] as const;
+export type IdAccionF16 = (typeof ACCIONES_F16)[number];
+
+/** Los ids de acción del taller con los de F16. Como en F11, no se amplía en sitio: el bloque DIBUJAR lo junta al engancharla en el editor y la barra. */
+export type IdAccionDibujar = IdAccionMoldear | IdAccionF16;
+export interface AccionDibujar extends Omit<AccionSeleccion, 'id'> {
+  id: IdAccionDibujar;
+}
+
+/**
+ * Un dibujo elegido (`rasgo`: el id de un `Rasgo` de la pieza). Va aparte de `SeleccionTaller`, que el editor de hoy recorre entera: el bloque DIBUJAR lo junta al
+ * engancharlo.
+ */
+export interface SeleccionRasgo {
+  tipo: 'rasgo';
+  pieza: Uid;
+  rasgo: string;
+}
+export type SeleccionDibujar = SeleccionTaller | SeleccionRasgo;
+
+/** ¿Sigue existiendo el dibujo elegido? Deja de existir al borrarlo, al fundirse o al quitar la pieza. Pura. */
+export function rasgoSigueElegible(s: SeleccionRasgo, grafo: GrafoVehiculo): boolean {
+  return !!grafo.piezas.find((p) => p.uid === s.pieza)?.rasgos?.lista.some((r) => r.id === s.rasgo);
+}
+
+/** Las asas de un dibujo: moverlo por la cara, su hondo sobre la normal, su tamaño a lo ancho y a lo alto, y su giro. */
+export type IdAsaRasgo = 'mover' | 'hondo' | 'ancho' | 'alto' | 'giro';
+
+/** Las asas que lleva una forma: el círculo, el tornillo y la letra tienen un solo tamaño. Pura. */
+export function asasDeRasgo(f: FormaRasgo): IdAsaRasgo[] {
+  const unTamano = f.tipo === 'circulo' || (f.tipo === 'sello' && f.sello !== 'rejilla');
+  return unTamano ? ['mover', 'hondo', 'ancho', 'giro'] : ['mover', 'hondo', 'ancho', 'alto', 'giro'];
+}
+
+export const ETIQUETAS_F16: Record<IdAccionF16, string> = { dibujar: 'Dibujar' };
+/** El motivo de «Dibujar» mientras su bloque no existe. */
+export const MOTIVO_LLEGA_EN_F16 = 'Llega en F16.';
+
+/** Las pestañas de Modelar en F16: Dibujar va primera (D-144). `PESTANAS_MODELAR_F11`, que recorre la hoja de hoy, no cambia: la hoja pasa a estas en DIBUJAR. */
+export const PESTANAS_MODELAR_F16 = ['dibujar', ...PESTANAS_MODELAR_F11] as const;
+export type PestanaModelarF16 = (typeof PESTANAS_MODELAR_F16)[number];
+
+/** Las pestañas de Modelar que aplican a una pieza en F16: Dibujar, solo si admite malla. Pura. */
+export function pestanasModelarF16(p: PiezaColocada, d: DefinicionPieza | undefined): PestanaModelarF16[] {
+  return esMoldeable(p, d) ? [...PESTANAS_MODELAR_F16] : pestanasModelarF11(p, d);
+}
+
+/**
+ * Las acciones del taller con la de F16: `accionesMoldearPara` y, con `contexto.f16`, «Dibujar» en la barra de una pieza que admite malla (antes de Modelar) o de una
+ * o más caras elegidas (la primera de las de su clase; con más de una cara, apagada). Con un dibujo elegido no hay barra: sus mandos están en la hoja Dibujar. Sin `contexto.f16`, las mismas que `accionesMoldearPara`. Pura.
+ */
+export function accionesDibujarPara(seleccionDada: SeleccionDibujar, grafo: GrafoVehiculo, catalogo: FuenteCatalogo, contexto: ContextoAcciones = {}): AccionDibujar[] {
+  if (seleccionDada.tipo === 'rasgo') return [];
+  const acciones: AccionDibujar[] = accionesMoldearPara(seleccionDada, grafo, catalogo, contexto);
+  if (!contexto.f16) return acciones;
+  const s: SeleccionTaller = seleccionValida(seleccionDada, grafo);
+  let propio: string | null = null;
+  let en: number;
+  if (s.tipo === 'subelemento' && s.clase === 'cara') {
+    if (s.ids.length > 1) propio = 'Elige una sola cara para dibujar en ella.';
+    en = acciones.findIndex((a) => a.id === BARRA_SUBELEMENTO.cara[0]);
+  } else if (s.tipo === 'pieza') {
+    const p = grafo.piezas.find((x) => x.uid === s.pieza)!;
+    if (!esMoldeable(p, buscador(catalogo)(p.tipo))) return acciones;
+    en = acciones.findIndex((a) => a.id === 'modelar');
+    if (en < 0) en = acciones.length;
+  } else return acciones;
+  const motivo = contexto.f16.listas?.includes('dibujar') ? propio : MOTIVO_LLEGA_EN_F16;
+  const a: AccionDibujar = { id: 'dibujar', etiqueta: ETIQUETAS_F16.dibujar, herramienta: 'modelar', disponible: motivo === null, lugar: 'barra', boton: 'dibujar' };
+  if (motivo !== null) a.motivo = motivo;
+  return [...acciones.slice(0, en), a, ...acciones.slice(en)];
+}
 
 // — Superficie bajo el puntero (D-90) —
 

@@ -3,6 +3,8 @@
 // diagnóstico…) se lee siempre como `ctx.x` en el momento, nunca copiado, para que todos vean lo mismo.
 import type { ToquePrueba } from './toque-prueba';
 import type { RepeticionEnJuego } from './repeticion';
+import type { EncajeEnJuego } from './encaje';
+import type { DibujoEnJuego } from './dibujo';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
 import { banderaEncendida, BANDERA_F12, BANDERA_F13 } from '../contratos/banderas';
@@ -131,6 +133,12 @@ export interface Contexto {
   esquinasEnPantalla: (p: PiezaColocada) => [number, number][] | null;
   selPantalla: SeleccionEnPantalla;
   procesarSeleccionAmplia: (a: AccionesLeidas) => AccionesLeidas;
+
+  // — encaje-conectores (`encaje.ts`) y dibujo-caras (`dibujo.ts`), F16 —
+  /** Lo que el encaje por conectores comparte. null hasta que su frente se engancha. */
+  encaje: EncajeEnJuego | null;
+  /** Lo que «Dibujar» comparte. null hasta que su frente se engancha. */
+  dibujo: DibujoEnJuego | null;
 
   // — ensambles (`ensambles.ts`) —
   elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void;
@@ -272,6 +280,8 @@ export async function crearContexto(): Promise<Contexto> {
     toquePrueba: null,
     prueba: null,
     repeticion: null,
+    encaje: null,
+    dibujo: null,
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,

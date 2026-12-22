@@ -65,7 +65,7 @@ describe('taller F9 · selección única', () => {
   it('tres herramientas con sus pestañas según la pieza; la batería no tiene Ajustar', () => {
     const f = fila();
     f.sel.elegir({ tipo: 'pieza', pieza: f.b1 });
-    expect(f.sel.acciones().filter((a) => a.lugar === 'barra').map((a) => a.id)).toEqual(['modelar', 'conectar', 'duplicar', 'quitar', 'elegirMas', 'mas']);
+    expect(f.sel.acciones().filter((a) => a.lugar === 'barra').map((a) => a.id)).toEqual(['dibujar', 'modelar', 'conectar', 'duplicar', 'quitar', 'elegirMas', 'mas']);
     expect(f.sel.pestanas('modelar')).toEqual(['forma', 'puntos', 'huecos']);
     expect(f.sel.pestanas('conectar')).toEqual(['unir', 'soldar']);
     expect(f.sel.abrirHerramienta('modelar').ok).toBe(true);

@@ -4,13 +4,12 @@
 // resistencia en cada cable): así, en cada fuente, lo que sale por sus cables es lo que entrega (±1 %), sea la red una estrella, una cadena o un anillo.
 // En el taller no hay paso: cada consumidor a su consumo nominal (motores de cilindros a pleno) con las baterías y los tanques llenos, y lo dice.
 // Puro: no cambia el grafo (D-11). Aproximación (D-41): no hay voltios, ohmios ni presiones.
-import { calcularMotorCilindros, consumoConCargaLh } from '../catalogo/motor/calculo';
-import type { ConfiguracionMotorCilindros, ResultadoMotorCilindros } from '../contratos/catalogo';
+import { consumoConCargaLh } from '../catalogo/motor/calculo';
 import type { Uid } from '../contratos/comunes';
 import type { OrdenesPiezas } from '../contratos/ordenes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDefinicion, CalcularFlujo, CapaFlujo, DatosFlujo, TramoFlujo } from '../contratos/vistas';
-import { configuracionDeMotor, esMotorCilindros, esTanque, litrosIniciales, repartirCombustible } from '../energia/combustible';
+import { esMotorCilindros, esTanque, litrosIniciales, motoresQueQueman, repartirCombustible, type MotorQueQuema } from '../energia/combustible';
 import { cargasIniciales, esConsumidor, gruposPorCable, repartirEnergia } from '../energia/red';
 
 /** Textos de los tramos quietos y del taller. */
@@ -37,37 +36,26 @@ export interface FlujoCalculado {
   salidas: SalidaFuentes;
 }
 
-const resultadosMotor = new WeakMap<ConfiguracionMotorCilindros, ResultadoMotorCilindros>();
-/** `calcularMotorCilindros` con memoria por configuración (es la misma en cada paso). */
-function resultadoMotor(c: ConfiguracionMotorCilindros): ResultadoMotorCilindros {
-  let r = resultadosMotor.get(c);
-  if (!r) {
-    r = calcularMotorCilindros(c);
-    resultadosMotor.set(c, r);
-  }
-  return r;
-}
-
-/** Las órdenes del taller: cada consumidor pide su consumo nominal y cada motor de cilindros acelera a fondo. */
-function ordenesNominales(grafo: GrafoVehiculo, def: BuscarDefinicion): OrdenesPiezas {
+/** Las órdenes del taller: cada consumidor pide su consumo nominal y cada motor de cilindros, de catálogo o armado a mano, acelera a fondo. */
+function ordenesNominales(grafo: GrafoVehiculo, def: BuscarDefinicion, motores: readonly MotorQueQuema[]): OrdenesPiezas {
   const ordenes = grafo.piezas.flatMap((p) => {
     const d = def(p.tipo);
     if (!d) return [];
     if (esMotorCilindros(p.tipo, def)) return [{ pieza: p.uid, tipo: 'acelerar' as const, intensidad: 1, demandaW: 0 }];
     return d.energia.consumoW > 0 ? [{ pieza: p.uid, tipo: 'acelerar' as const, intensidad: 1, demandaW: d.energia.consumoW }] : [];
   });
+  for (const m of motores) if (m.armado) ordenes.push({ pieza: m.uid, tipo: 'acelerar', intensidad: 1, demandaW: 0 });
   return { paso: 0, ordenes, demandaTotalW: ordenes.reduce((s, o) => s + o.demandaW, 0) };
 }
 
 /** Lo que la capa necesita del paso; en el taller, lo arma con el reparto de `red-energia` sobre las órdenes nominales, llenas las baterías y los tanques. */
-function datosDelPaso(grafo: GrafoVehiculo, def: BuscarDefinicion, datos: DatosFlujo): { datos: DatosFlujo; taller: boolean } {
+function datosDelPaso(grafo: GrafoVehiculo, def: BuscarDefinicion, datos: DatosFlujo, motores: readonly MotorQueQuema[]): { datos: DatosFlujo; taller: boolean } {
   if (datos.reparto) return { datos, taller: false };
-  const ordenes = ordenesNominales(grafo, def);
+  const ordenes = ordenesNominales(grafo, def, motores);
   const e = repartirEnergia(grafo, def, ordenes, cargasIniciales(grafo, def), 0);
-  const conMotor = grafo.piezas.some((p) => esMotorCilindros(p.tipo, def));
   const cargas: Record<Uid, number> = {};
-  for (const p of grafo.piezas) if (esMotorCilindros(p.tipo, def)) cargas[p.uid] = 1;
-  const c = conMotor ? repartirCombustible(grafo, def, litrosIniciales(grafo, def), 0, { cargas }) : null;
+  for (const m of motores) cargas[m.uid] = 1;
+  const c = motores.length > 0 ? repartirCombustible(grafo, def, litrosIniciales(grafo, def), 0, { cargas }) : null;
   return {
     datos: { reparto: { ...e.reparto, ...(c ? { fraccionesCombustible: c.fracciones } : {}) }, ordenes, balance: e.balance, combustible: c?.balance ?? null },
     taller: true,
@@ -150,7 +138,8 @@ function repartirPorCables(cables: readonly { uid: Uid; desde: Uid; hasta: Uid }
 
 /** La capa de flujo con su sentido y lo que entrega cada fuente. Es `calcularFlujo` con lo que la capa sola no dice (para el dibujo y las pruebas). */
 export function calcularFlujoConSentido(grafo: GrafoVehiculo, def: BuscarDefinicion, datosEntrada: DatosFlujo): FlujoCalculado {
-  const { datos, taller } = datosDelPaso(grafo, def, datosEntrada);
+  const motores = motoresQueQueman(grafo, def);
+  const { datos, taller } = datosDelPaso(grafo, def, datosEntrada, motores);
   const reparto = datos.reparto!;
   const porUid = new Map(grafo.piezas.map((p) => [p.uid, p]));
   const grupo = gruposPorCable(grafo);
@@ -181,14 +170,27 @@ export function calcularFlujoConSentido(grafo: GrafoVehiculo, def: BuscarDefinic
   const pedidoL = new Map<Uid, number>();
   const recibeL = new Map<Uid, number>();
   const acelera = (uid: Uid) => Math.min(1, Math.abs(datos.ordenes?.ordenes.find((o) => o.pieza === uid && o.tipo === 'acelerar')?.intensidad ?? (datos.ordenes ? 0 : 1)));
-  for (const p of grafo.piezas) {
-    if (!esMotorCilindros(p.tipo, def)) continue;
-    const r = resultadoMotor(configuracionDeMotor(p.tipo, def, undefined, p.uid, grafo));
-    const pide = r.cilindros.length === 0 ? 0 : consumoConCargaLh(r, acelera(p.uid));
-    const sin = datos.combustible?.sinCombustible.includes(p.uid) ?? false;
-    const fraccion = sin ? 0 : Math.max(0, Math.min(1, reparto.fraccionesCombustible?.[p.uid] ?? 1));
-    pedidoL.set(p.uid, pide);
-    recibeL.set(p.uid, pide * fraccion);
+  const tanques = grafo.piezas.filter((p) => esTanque(p.tipo, def));
+  const litrosDe = (uid: Uid) => datos.combustible?.litros[uid] ?? def(tipoDe(uid))?.combustible?.capacidadL ?? 0;
+  const sinCombustible = new Set<Uid>();
+  for (const m of motores) {
+    const pide = m.resultado.cilindros.length === 0 ? 0 : consumoConCargaLh(m.resultado, acelera(m.uid));
+    const sin = datos.combustible?.sinCombustible.includes(m.uid) ?? false;
+    const fraccion = sin ? 0 : Math.max(0, Math.min(1, reparto.fraccionesCombustible?.[m.uid] ?? 1));
+    if (sin) for (const e of m.entradas) sinCombustible.add(e);
+    for (const [e, parte] of partesDe(m)) {
+      pedidoL.set(e, pide * parte);
+      recibeL.set(e, pide * parte * fraccion);
+    }
+  }
+  /** Por qué pieza le entra a un motor cada parte de lo que gasta: en uno armado a mano, por los cilindros que llegan a un tanque, según lo que tenga su grupo de cables. */
+  function partesDe(m: MotorQueQuema): [Uid, number][] {
+    if (m.entradas.length === 1) return [[m.uid, 1]];
+    const deGrupo = (e: Uid) => tanques.filter((t) => grupo.get(t.uid) === grupo.get(e));
+    const litros = m.entradas.map((e) => deGrupo(e).reduce((x, t) => x + Math.max(0, litrosDe(t.uid)), 0));
+    const pesos = m.entradas.map((e, i) => (litros.some((l) => l > 0) ? litros[i]! : Number(deGrupo(e).length > 0)) / m.entradas.filter((o) => grupo.get(o) === grupo.get(e)).length);
+    const total = pesos.reduce((x, p) => x + p, 0);
+    return m.entradas.map((e, i) => [e, total > 0 ? pesos[i]! / total : 1 / m.entradas.length]);
   }
   // El gasto total manda (`BalanceCombustible.consumoLh`): lo de cada motor se escala a él, en proporción a lo que pide cada uno.
   const sumaL = [...recibeL.values()].reduce((s, x) => s + x, 0);
@@ -196,12 +198,10 @@ export function calcularFlujoConSentido(grafo: GrafoVehiculo, def: BuscarDefinic
     const meta = Math.max(0, datos.combustible.consumoLh);
     if (sumaL > CERO) for (const [uid, l] of recibeL) recibeL.set(uid, (l * meta) / sumaL);
     else if (meta > CERO) {
-      const conComb = [...recibeL.keys()].filter((uid) => !(datos.combustible!.sinCombustible.includes(uid)));
+      const conComb = [...recibeL.keys()].filter((uid) => !sinCombustible.has(uid));
       for (const uid of conComb) recibeL.set(uid, meta / conComb.length);
     }
   }
-  const tanques = grafo.piezas.filter((p) => esTanque(p.tipo, def));
-  const litrosDe = (uid: Uid) => datos.combustible?.litros[uid] ?? def(tipoDe(uid))?.combustible?.capacidadL ?? 0;
   const entregaL = new Map<Uid, number>();
   const usadoL = new Map<number, number>();
   for (const [uid, l] of recibeL) usadoL.set(grupo.get(uid)!, (usadoL.get(grupo.get(uid)!) ?? 0) + l);
@@ -220,8 +220,8 @@ export function calcularFlujoConSentido(grafo: GrafoVehiculo, def: BuscarDefinic
   };
   const netoW = neto(entregaW, recibeW);
   const netoL = neto(entregaL, recibeL);
-  // Cada cable lleva una sola cosa: combustible si toca un tanque o un motor de cilindros, energía si no. Cada una se reparte por sus propios cables.
-  const esDeCombustible = (uid: Uid) => esTanque(tipoDe(uid), def) || esMotorCilindros(tipoDe(uid), def);
+  // Cada cable lleva una sola cosa: combustible si toca un tanque o un motor que lo quema, energía si no. Cada una se reparte por sus propios cables.
+  const esDeCombustible = (uid: Uid) => esTanque(tipoDe(uid), def) || pedidoL.has(uid);
   const unidadDe = (c: { desde: Uid; hasta: Uid }): TramoFlujo['unidad'] => (esDeCombustible(c.desde) || esDeCombustible(c.hasta) ? 'L/h' : 'W');
   const enGrafo = grafo.cables.filter((c) => porUid.has(c.desde) && porUid.has(c.hasta));
   const flujoW = repartirPorCables(enGrafo.filter((c) => unidadDe(c) === 'W'), netoW);
@@ -256,7 +256,7 @@ export function calcularFlujoConSentido(grafo: GrafoVehiculo, def: BuscarDefinic
     }
     const delGrupo = tanques.filter((p) => grupo.get(p.uid) === g);
     if (delGrupo.length === 0) return MOTIVO_SIN_TANQUE;
-    if (!delGrupo.some((p) => litrosDe(p.uid) > 0) || (consumidor !== undefined && datos.combustible?.sinCombustible.includes(consumidor))) return MOTIVO_TANQUE_VACIO;
+    if (!delGrupo.some((p) => litrosDe(p.uid) > 0) || (consumidor !== undefined && sinCombustible.has(consumidor))) return MOTIVO_TANQUE_VACIO;
     if (consumidor !== undefined && !((pedidoL.get(consumidor) ?? 0) > CERO)) return MOTIVO_SIN_GASTO;
     return MOTIVO_DE_PASO;
   }

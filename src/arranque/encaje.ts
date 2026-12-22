@@ -1,0 +1,123 @@
+// Arranque · F16 (nodo `encaje-conectores`, D-140): engancha la pieza en la mano. El taller calcula el encaje (`ManoEncaje`); aquí se une con la entrada (teclas de
+// `TECLAS_F16`), la barra de la mano, las cifras de antes y después, los botones a la vista según el ritmo, el destello y el aviso para el sonido.
+import type { EncajeEnMano } from '../contratos/conectores';
+import type { GrafoVehiculo, Union } from '../contratos/vehiculo';
+import { EVENTO_ENCAJE, type DetalleEncaje } from '../editor/conectores/evento';
+import { nombreCortoDe } from '../editor/conectores/nombres';
+import type { VistaMano } from '../editor/conectores/taller-mano';
+import { FPS_BAJAR, FPS_SUBIR } from '../rendimiento/calidad';
+import { mecanismosEnVivo } from '../rendimiento/ajustes';
+import { mostrarEnAyuda } from '../ui/ayuda-teclas';
+import { BarraMano, CifrasDeMano, textoEncajada, textoPlaca } from '../ui/mano-encaje';
+import type { Contexto } from './contexto';
+
+/** Lo que el encaje comparte con los demás archivos de enganche (`ctx.encaje`). */
+export interface EncajeEnJuego {
+  /** Qué guía a la pieza en la mano; null con la mano vacía. */
+  readonly enMano: EncajeEnMano | null;
+  /** Los botones a la vista y si el ritmo bajo los recorta. */
+  readonly botones: { cuantos: number; ritmoBajo: boolean; aLaVista: boolean };
+}
+
+/** Las cifras se calculan con la pieza quieta este rato: recalcular la hoja entera en cada movimiento del dedo costaría más que el encaje. */
+const ESPERA_CIFRAS_MS = 150;
+/** El ritmo tiene que seguir bajo (o alto) este rato para esconder (o devolver) los botones lejanos. */
+const ESPERA_RITMO_MS = 2000;
+
+const avisarSonido = (tipo: DetalleEncaje['tipo']) => document.dispatchEvent(new CustomEvent<DetalleEncaje>(EVENTO_ENCAJE, { detail: { tipo } }));
+
+const pareja = (u: Union) => [u.a.pieza, u.b.pieza].sort().join('|');
+
+/** ¿Se separó alguna pareja que estaba encajada? Borrar las dos piezas o cambiar de vehículo no es separar. Pura. */
+export function seSeparo(antes: Pick<GrafoVehiculo, 'uniones'>, despues: Pick<GrafoVehiculo, 'piezas' | 'uniones'>): boolean {
+  const unidas = new Set(despues.uniones.map(pareja));
+  const quedan = new Set(despues.piezas.map((p) => p.uid));
+  return antes.uniones.some((u) => u.conector && !unidas.has(pareja(u)) && (quedan.has(u.a.pieza) || quedan.has(u.b.pieza)));
+}
+
+export function registrarEncaje(ctx: Contexto): void {
+  const { raiz, escena, entrada, modelo, def, taller, ui } = ctx;
+  let vista: VistaMano | null = null;
+  const barra = new BarraMano(raiz, {
+    girar: () => entrada.pulsarUnaVez('encajeGirar', 'toque'),
+    siguiente: () => entrada.pulsarUnaVez('encajeSiguiente', 'toque'),
+    colocar: () => entrada.pulsarUnaVez('colocar', 'toque'),
+    deshacer: () => entrada.pulsarUnaVez('deshacer', 'toque'),
+    suelto: () => taller.alternarSuelto(),
+    soltarPieza: () => taller.tomarPieza(null),
+    eje: (e) => taller.elegirEjeMano(e),
+    espejo: () => ctx.ponerEspejo(!ctx.espejo),
+    libre: () => taller.fijarLibre(true),
+    unirAMano: () => taller.unirAMano(),
+    elegirConector: (i) => taller.elegirEncaje(i),
+  });
+  const cifras = new CifrasDeMano(() => raiz.querySelector('[data-prueba="panel-stats"]'));
+  let relojCifras = 0;
+  const pedirCifras = () => {
+    window.clearTimeout(relojCifras);
+    if (!vista?.valida) return cifras.mostrar(null);
+    relojCifras = window.setTimeout(() => cifras.mostrar(taller.diferenciaDeMano), ESPERA_CIFRAS_MS);
+  };
+  taller.ponerPantallaMano({
+    alMano: (v) => {
+      vista = v;
+      barra.mostrar(v, v && textoPlaca(v, { enVivo: mecanismosEnVivo(), hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(modelo.vista as GrafoVehiculo, def, uid), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
+      if (v) barra.tomarFoco();
+      pedirCifras();
+      ctx.alCambiarCandidata();
+    },
+    alEncajar: (d) => {
+      barra.mostrarEncajada(textoEncajada(d.nombreCon));
+      const { x, y } = escena.aPantalla(d.donde);
+      barra.destello(x, y);
+      avisarSonido('encaja');
+    },
+  });
+  escena.verBotones();
+  entrada.fijarConsultaMano(() => (ctx.prueba || ctx.modoViaAbierto() ? null : taller.guiaMano));
+  mostrarEnAyuda('encajar');
+
+  let antes = modelo.vista as GrafoVehiculo;
+  modelo.alCambiar(() => {
+    const ahora = modelo.vista as GrafoVehiculo;
+    if (seSeparo(antes, ahora)) avisarSonido('separa');
+    antes = ahora;
+  });
+
+  // El centro y el ancho de la escena libre, para la barra; los aros, en su sitio aunque gire la cámara; y el ritmo.
+  let desde = performance.now();
+  let bajo = false;
+  let firma = '';
+  const cuadro = (ahora: number) => {
+    requestAnimationFrame(cuadro);
+    if (ctx.prueba) return;
+    const z = escena.zonaReservada;
+    const ancho = escena.lienzo.clientWidth - z.izquierda - z.derecha;
+    const f = `${z.izquierda}|${ancho}`;
+    if (f !== firma) {
+      firma = f;
+      barra.caja.style.setProperty('--mano-centro', `${Math.round(z.izquierda + ancho / 2)}px`);
+      barra.caja.style.setProperty('--mano-ancho', `${Math.round(ancho - 16)}px`);
+    }
+    barra.seguir((p) => escena.aPantalla(p));
+    const fps = ctx.medidor.fps;
+    if (!(fps > 0) || (bajo ? fps < FPS_SUBIR : fps >= FPS_BAJAR)) desde = ahora;
+    else if (ahora - desde > ESPERA_RITMO_MS) {
+      bajo = !bajo;
+      desde = ahora;
+      barra.fijarRitmo(bajo);
+      if (bajo && vista) ui.aviso('Ritmo bajo: se ven solo los botones a 2 m o menos de la pieza.');
+    }
+    escena.fijarRitmoBotones(bajo, taller.posicionDeMano);
+  };
+  requestAnimationFrame(cuadro);
+
+  ctx.encaje = {
+    get enMano() {
+      return vista?.encaje ?? null;
+    },
+    get botones() {
+      return escena.estadoBotones;
+    },
+  };
+}

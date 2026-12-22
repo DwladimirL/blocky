@@ -94,6 +94,8 @@ body[data-clase="CV"] .bl-hojas > .bl-vista { padding: var(--space-2) var(--spac
 body[data-clase="CV"] .bl-hojas > .bl-forma { padding: var(--space-1) var(--space-3); }
 body[data-clase="CV"] .bl-hojas > .bl-forma.bl-motor, body[data-clase="CV"] .bl-hojas > .bl-forma.bl-esculpir { padding-top: 0; }
 body[data-clase="CV"] .bl-con-forma .bl-hojas > .bl-stats, body[data-clase="CV"] .bl-con-motor .bl-hojas > .bl-stats { display: none; }
+/* Con «Ajustar» abierta, la placa de lo elegido quedaba debajo de la hoja y su ✕ no se podía tocar: se esconde, y vuelve al cerrar la hoja con la suya. */
+body[data-clase="CV"] .bl-con-motor .bl-ctx-nom { display: none; }
 body[data-clase="CV"] .bl-vista__fila--igual { display: none; }
 /* Panel «Ajustar» (rueda, actuador, motor) en la hoja de 170 px del teléfono vertical: la vista previa «AHORA» no queda fija arriba; si lo hiciera ocuparía toda la hoja y los controles pasarían por debajo sin poder tocarse (BL-F4-VIVO, 390 × 844). */
 body[data-clase="CV"] .bl-motor__vista { position: static; }

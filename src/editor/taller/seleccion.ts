@@ -159,6 +159,11 @@ export abstract class TallerSeleccion extends TallerBase {
     return false;
   }
 
+  /** F16 (D-144): Boceto con piezas en el taller abre «Dibujar» con destino «Pieza nueva». true si lo abrió. */
+  protected bocetoEnCara(): boolean {
+    return false;
+  }
+
   protected avisarNo(motivo: string): ResultadoAccion {
     this.oyentes.alAviso(motivo);
     return { ok: false, motivo };
@@ -317,6 +322,7 @@ export abstract class TallerSeleccion extends TallerBase {
   protected elegir(hPedida: HojaDeAntes): void {
     // F9: Boceto es la primera pieza del catálogo; elegirla abre su hoja (la herramienta de antes).
     const h: HojaDeAntes = hPedida?.tipo === 'pieza' && hPedida.id === ID_PIEZA_BOCETO && !hPedida.copia ? { tipo: 'boceto' } : hPedida;
+    if (h !== hPedida && this.bocetoEnCara()) return;
     if (this.guardando) this.cerrarGuardar();
     if (this.montando) this.cancelarMontaje(false);
     this.herramienta = h;
@@ -344,7 +350,9 @@ export abstract class TallerSeleccion extends TallerBase {
     // El lado móvil de un actuador se ve en su posición de reposo salvo al colocar, cablear, quitar, soldar o esculpir: ahí todo se mide sobre la pieza como se armó.
     const tipoHerramienta = this.herramienta?.tipo;
     const verReposo = !tipoHerramienta || tipoHerramienta === 'ajustar' || tipoHerramienta === 'forma';
-    const firma = [this.versionGrafo, this.origenCable, this.destinoCable, this.seleccion.join(','), verReposo, g.anclaBanco ?? ''].join('|');
+    // F16: al dibujar en sus caras, la pieza se ve de su color, sin el tinte de lo elegido: así se distinguen el contorno y el fondo del hoyo.
+    const seleccion = this.sel.dibujando ? [] : this.seleccion;
+    const firma = [this.versionGrafo, this.origenCable, this.destinoCable, seleccion.join(','), verReposo, g.anclaBanco ?? ''].join('|');
     if (firma !== this.firmaEscena) {
       this.firmaEscena = firma;
       const conFuente = consumidoresConFuente(g, this.def);
@@ -356,7 +364,7 @@ export abstract class TallerSeleccion extends TallerBase {
         aQuitar: null,
         origenCable: this.origenCable,
         resaltada: this.destinoCable,
-        seleccion: this.seleccion,
+        seleccion,
         reposo: verReposo,
         ancla: g.anclaBanco ?? null,
       });

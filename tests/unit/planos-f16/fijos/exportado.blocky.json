@@ -1,0 +1,558 @@
+{
+  "formato": "blocky.vehiculo",
+  "version": 1,
+  "grafo": {
+    "nombre": "Plano exportado",
+    "piezas": [
+      {
+        "uid": "b1",
+        "tipo": "bloque",
+        "posicion": [
+          0.25,
+          0.25,
+          0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true,
+        "malla": {
+          "version": 1,
+          "vertices": [
+            {
+              "id": 0,
+              "p": [
+                -250,
+                -250,
+                -250
+              ]
+            },
+            {
+              "id": 1,
+              "p": [
+                250,
+                -250,
+                -250
+              ]
+            },
+            {
+              "id": 2,
+              "p": [
+                -250,
+                250,
+                -250
+              ]
+            },
+            {
+              "id": 3,
+              "p": [
+                250,
+                250,
+                -250
+              ]
+            },
+            {
+              "id": 4,
+              "p": [
+                -250,
+                -250,
+                250
+              ]
+            },
+            {
+              "id": 5,
+              "p": [
+                250,
+                -250,
+                250
+              ]
+            },
+            {
+              "id": 6,
+              "p": [
+                -250,
+                250,
+                250
+              ]
+            },
+            {
+              "id": 7,
+              "p": [
+                250,
+                250,
+                250
+              ]
+            }
+          ],
+          "caras": [
+            {
+              "id": 8,
+              "v": [
+                1,
+                3,
+                7,
+                5
+              ]
+            },
+            {
+              "id": 9,
+              "v": [
+                0,
+                4,
+                6,
+                2
+              ]
+            },
+            {
+              "id": 10,
+              "v": [
+                2,
+                6,
+                7,
+                3
+              ]
+            },
+            {
+              "id": 11,
+              "v": [
+                0,
+                1,
+                5,
+                4
+              ]
+            },
+            {
+              "id": 12,
+              "v": [
+                4,
+                5,
+                7,
+                6
+              ]
+            },
+            {
+              "id": 13,
+              "v": [
+                0,
+                2,
+                3,
+                1
+              ]
+            }
+          ],
+          "siguienteId": 14
+        },
+        "nombre": "Ñandú «1»",
+        "material": "aluminio"
+      },
+      {
+        "uid": "b2",
+        "tipo": "bloque",
+        "posicion": [
+          -0.25,
+          0.25,
+          0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b3",
+        "tipo": "bloque",
+        "posicion": [
+          0.25,
+          0.25,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b4",
+        "tipo": "bloque",
+        "posicion": [
+          -0.25,
+          0.25,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b5",
+        "tipo": "bloque",
+        "posicion": [
+          0.25,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b6",
+        "tipo": "bloque",
+        "posicion": [
+          -0.25,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "r1",
+        "tipo": "rueda",
+        "posicion": [
+          0.625,
+          0.25,
+          0.5
+        ],
+        "rotacion": [
+          0,
+          180,
+          0
+        ],
+        "enGrilla": true,
+        "dano": {
+          "abolladura": 0.6,
+          "punto": [
+            0.1,
+            0,
+            0.2
+          ]
+        }
+      },
+      {
+        "uid": "r2",
+        "tipo": "rueda",
+        "posicion": [
+          -0.625,
+          0.25,
+          0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "r3",
+        "tipo": "rueda",
+        "posicion": [
+          0.625,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          180,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "r4",
+        "tipo": "rueda",
+        "posicion": [
+          -0.625,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "m1",
+        "tipo": "motor-electrico",
+        "posicion": [
+          -0.25,
+          0.65,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "e1",
+        "tipo": "bateria",
+        "posicion": [
+          0.25,
+          0.625,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      }
+    ],
+    "uniones": [
+      {
+        "uid": "u1",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b1",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "b2",
+          "punto": "x+"
+        }
+      },
+      {
+        "uid": "u2",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b3",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "b4",
+          "punto": "x+"
+        }
+      },
+      {
+        "uid": "u3",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b5",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "b6",
+          "punto": "x+"
+        }
+      },
+      {
+        "uid": "u4",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b1",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "b3",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u5",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b3",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "b5",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u6",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b2",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "b4",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u7",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b4",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "b6",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u8",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b1",
+          "punto": "x+"
+        },
+        "b": {
+          "pieza": "r1",
+          "punto": "eje"
+        },
+        "rota": true
+      },
+      {
+        "uid": "u9",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b2",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "r2",
+          "punto": "eje"
+        }
+      },
+      {
+        "uid": "u10",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b5",
+          "punto": "x+"
+        },
+        "b": {
+          "pieza": "r3",
+          "punto": "eje"
+        }
+      },
+      {
+        "uid": "u11",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b6",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "r4",
+          "punto": "eje"
+        }
+      },
+      {
+        "uid": "u12",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b4",
+          "punto": "y+"
+        },
+        "b": {
+          "pieza": "m1",
+          "punto": "base"
+        }
+      },
+      {
+        "uid": "u13",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b3",
+          "punto": "y+"
+        },
+        "b": {
+          "pieza": "e1",
+          "punto": "base"
+        }
+      }
+    ],
+    "cables": [
+      {
+        "uid": "c1",
+        "desde": "e1",
+        "hasta": "m1"
+      }
+    ],
+    "controles": [
+      {
+        "pieza": "m1",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r1",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r1",
+        "accion": "girar",
+        "invertir": false
+      },
+      {
+        "pieza": "r1",
+        "accion": "frenar",
+        "invertir": false
+      },
+      {
+        "pieza": "r2",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r2",
+        "accion": "girar",
+        "invertir": false
+      },
+      {
+        "pieza": "r2",
+        "accion": "frenar",
+        "invertir": false
+      },
+      {
+        "pieza": "r3",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r3",
+        "accion": "girar",
+        "invertir": false
+      },
+      {
+        "pieza": "r3",
+        "accion": "frenar",
+        "invertir": false
+      },
+      {
+        "pieza": "r4",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r4",
+        "accion": "girar",
+        "invertir": false
+      },
+      {
+        "pieza": "r4",
+        "accion": "frenar",
+        "invertir": false
+      }
+    ]
+  }
+}

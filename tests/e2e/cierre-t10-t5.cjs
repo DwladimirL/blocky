@@ -142,10 +142,11 @@ async function recorrido(navegador, t, datos) {
   await esperar(1200);
   afirmar((await estado()).grafo.nombre === 'Carro con chasis esculpido', '`?ejemplo=chasis-esculpido` abre el carro con el chasis en cuña');
 
-  // — Encaje: «Superficie | Grilla» en la hoja de colocar, disco de apoyo y Alt —
+  // — Encaje: «Suelto» en la barra de la mano (F16, D-140, reemplaza «Superficie | Grilla»), disco de apoyo y Alt —
   await soltarTodo();
   await tocar('[data-prueba="pieza-bloque"]');
-  afirmar(await page.locator('.bl-colocar[data-encaje=superficie] >> visible=true').count() === 1, 'ES2: la hoja de colocar abre con «Superficie» activa');
+  await tocar('[data-prueba="mano-suelto"]');
+  afirmar(await page.locator('[data-prueba="mano-suelto"][aria-pressed=true] >> visible=true').count() === 1, 'ES2: «Suelto» encendido: la pieza va sobre la superficie');
   const sR = await enPantalla([0.25, 0.36, 0.6]);
   if (t.tactil) await page.touchscreen.tap(sR.x, sR.y);
   else {
@@ -155,21 +156,21 @@ async function recorrido(navegador, t, datos) {
   await esperar(300);
   afirmar(await f10('apoyoVisible'), 'ES2: el fantasma lleva el disco de apoyo y la normal de la cara');
   await captura('encaje-superficie');
+  await tocar('[data-prueba="mano-suelto"]');
+  afirmar(await page.locator('[data-prueba="mano-suelto"][aria-pressed=false] >> visible=true').count() === 1, 'ES1: tocar «Suelto» otra vez vuelve a los conectores y la cuadrícula');
+  await captura('encaje-grilla');
   if (!t.tactil) {
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.down('AltLeft');
     await esperar(250);
-    afirmar((await f10('modoEncaje')) === 'grilla', 'Alt mantenido vuelve a la grilla');
-    afirmar(await page.locator('.bl-colocar[data-encaje=grilla] >> visible=true').count() === 1, 'con Alt la hoja dice «Grilla»');
+    afirmar((await f10('modoEncaje')) === 'superficie', 'Alt mantenido va a la superficie');
+    afirmar(await page.locator('[data-prueba="mano-suelto"][aria-pressed=true] >> visible=true').count() === 1, 'con Alt la barra dice «Suelto»');
     await page.keyboard.up('AltLeft');
     await esperar(250);
-    afirmar((await f10('modoEncaje')) === 'superficie', 'al soltar Alt vuelve a la superficie');
+    afirmar(await page.locator('[data-prueba="mano-suelto"][aria-pressed=false] >> visible=true').count() === 1, 'al soltar Alt vuelve a la cuadrícula');
   }
-  await tocar('[data-prueba="encaje-grilla"]');
-  afirmar(await page.locator('.bl-colocar[data-encaje=grilla] >> visible=true').count() === 1, 'ES1: tocar «Grilla» apaga el encaje');
-  await captura('encaje-grilla');
-  await tocar('[data-prueba="encaje-superficie"]');
-  afirmar((await f10('modoEncaje')) === 'superficie', '«Superficie» lo vuelve a encender');
+  await tocar('[data-prueba="mano-suelto"]');
+  afirmar((await f10('modoEncaje')) === 'superficie', '«Suelto» lo vuelve a encender');
   await soltarTodo();
 
   // — Criterio 20: el carro de 4 ruedas sobre el chasis esculpido con encaje y Volteado —

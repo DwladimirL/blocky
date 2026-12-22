@@ -163,7 +163,7 @@ const local = (page, uid, l) =>
 async function poner(kit, page, tactil, p) {
   if (tactil) {
     await kit.tocarEn(p);
-    await page.tap('[data-prueba="confirmar"]');
+    await page.tap('[data-prueba="confirmar"] >> visible=true');
     await esperar(250);
   } else {
     await page.mouse.move(p.x, p.y, { steps: 3 });
@@ -243,6 +243,7 @@ async function recorrido(kit, page, tactil, res) {
   // F9: Conectar · Soldar desde el bloque de abajo, luego se toca el de arriba.
   await abrirHoja(page, tactil, 'soldar', a);
   await kit.tocarEn(await local(page, b, [0, 0, 0]));
+  await esperar(500); // el panel ignora un toque dentro de 450 ms del último en la escena (clic fantasma)
   await kit.tocar('[data-prueba="soldar"]');
   e = await kit.estado();
   afirmar(!!pieza(e, a).soldadura && pieza(e, a).soldadura === pieza(e, b).soldadura, 'los dos bloques quedan soldados');
@@ -290,7 +291,9 @@ async function recorrido(kit, page, tactil, res) {
   // 9 · Parte 4: colocar libre con paso de 0,1 m: la pieza cae en la sub-grilla de la cara apuntada.
   await cerrarHoja(page, tactil);
   await kit.tocar('[data-prueba="pieza-bloque"]');
-  await kit.tocar('[data-prueba="libre"]');
+  // F16: «Colocar libre» se enciende en «Más» de la barra de la mano.
+  await kit.tocar('[data-prueba="mano-mas-boton"]');
+  await kit.tocar('[data-prueba="mano-libre"]');
   await kit.tocar('[data-prueba="paso-libre-0.1"]');
   afirmar((await page.locator('[data-prueba="paso-libre-0.1"]').getAttribute('aria-checked')) === 'true', 'el paso de 0,1 m queda elegido');
   const pb = pieza(await kit.estado(), b).posicion;
@@ -301,7 +304,7 @@ async function recorrido(kit, page, tactil, res) {
   const rel = [cand.pieza.posicion[0] - pb[0], cand.pieza.posicion[2] - pb[2]];
   afirmar(cand.valida && rel.every((v) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-6), `la candidata cae en la sub-grilla de 0,1 m: ${JSON.stringify(rel.map((v) => Math.round(v * 1000) / 1000))} m desde el centro`);
   await kit.captura('paso-libre');
-  if (tactil) await page.tap('[data-prueba="confirmar"]');
+  if (tactil) await page.tap('[data-prueba="confirmar"] >> visible=true');
   else await page.mouse.click(sobre.x, sobre.y);
   await esperar(250);
   e = await kit.estado();
@@ -397,6 +400,8 @@ async function recorrido(kit, page, tactil, res) {
 
   // 13 · Parte 8: boceto en la vista de arriba (un triángulo y un cuadrado = 4 puntos) y extruir 0,2 m: sale una pieza nueva apoyada arriba.
   await abrirHoja(page, tactil, 'boceto'); // F9: Boceto es la primera pieza de la paleta
+  // F16 (DC20): con una pieza en el taller, Boceto abre «Dibujar» para una pieza nueva; el plano de siempre está en «En una vista exacta».
+  await kit.tocar('[data-prueba="dib-vista-exacta"]');
   await kit.tocar('[data-prueba="boceto-vista-arriba"]');
   await esperar(900);
   afirmar((await kit.texto('[data-prueba="boceto-vista"]')) === 'Arriba', 'el boceto se dibuja en la vista de arriba');

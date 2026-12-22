@@ -2,11 +2,12 @@
 // Aparte del reparto eléctrico (D-7), que no cambia: los motores eléctricos siguen con baterías.
 // Un tanque y un motor se conectan con un cable, igual que una batería y un motor eléctrico.
 import { calcularMotorCilindros, consumoConCargaLh } from '../catalogo/motor/calculo';
-import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
+import type { ConfiguracionMotorCilindros, ResultadoMotorCilindros } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { BalanceCombustible } from '../contratos/energia';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import { gruposPorCable } from './red';
 
 export function esTanque(tipo: string, def: BuscarDef): boolean {
@@ -35,6 +36,33 @@ export function configuracionDeMotor(tipo: string, def: BuscarDef, configs: Reco
   return configs?.[uid] ?? grafo?.piezas.find((p) => p.uid === uid)?.motor ?? def(tipo)?.motorCilindros ?? { cilindros: [] };
 }
 
+/** Un motor que quema combustible (D-154): una pieza `motor-cilindros` o un motor armado a mano (D-63). */
+export interface MotorQueQuema {
+  /** El de la pieza; en un armado, el de su primer cilindro (el mismo de `planTren`). */
+  uid: Uid;
+  /** Las piezas por donde le entra el combustible: la pieza misma, o cada cilindro del armado (le basta un tanque cableado a cualquiera). */
+  entradas: Uid[];
+  resultado: ResultadoMotorCilindros;
+  armado: boolean;
+}
+
+/** Las cifras de cada motor armado ya calculadas: su configuración vive lo que vive el reconocimiento de su grafo (`motoresArmados`). */
+const CIFRAS_ARMADO = new WeakMap<ConfiguracionMotorCilindros, ResultadoMotorCilindros>();
+
+/** Todos los motores del vehículo que queman combustible: los de catálogo y los armados a mano, en ese orden. La hoja, el diagnóstico, el reparto y la prueba preguntan aquí. */
+export function motoresQueQueman(grafo: GrafoVehiculo, def: BuscarDef, configs?: Record<Uid, ConfiguracionMotorCilindros>): MotorQueQuema[] {
+  const motores: MotorQueQuema[] = grafo.piezas
+    .filter((p) => esMotorCilindros(p.tipo, def))
+    .map((p) => ({ uid: p.uid, entradas: [p.uid], resultado: calcularMotorCilindros(configuracionDeMotor(p.tipo, def, configs, p.uid, grafo)), armado: false }));
+  for (const m of motoresArmados(grafo, def)) {
+    if (m.cilindros.length === 0) continue;
+    let resultado = CIFRAS_ARMADO.get(m.configuracion);
+    if (!resultado) CIFRAS_ARMADO.set(m.configuracion, (resultado = calcularMotorCilindros(m.configuracion)));
+    motores.push({ uid: m.cilindros[0]!.cilindro, entradas: m.cilindros.map((c) => c.cilindro), resultado, armado: true });
+  }
+  return motores;
+}
+
 export interface PedidoCombustible {
   /** Carga pedida a cada motor de cilindros, de 0 (ralentí) a 1 (a pleno). Si falta un motor, ralentí. */
   cargas?: Record<Uid, number>;
@@ -52,22 +80,23 @@ export interface ResultadoCombustible {
 /**
  * Reparte el combustible de un paso de `dtS` segundos. Por cada grupo de cables: si los tanques tienen menos de lo que los motores
  * gastan en el paso, cada motor recibe la misma fracción (reparto proporcional, como D-7); un motor sin tanque cableado, o con el tanque
- * vacío, recibe 0. Cada tanque baja en proporción a lo que tenía.
+ * vacío, recibe 0. Cada tanque baja en proporción a lo que tenía. Un motor armado a mano pide igual (D-154); si sus cilindros están en grupos de cables distintos,
+ * toma de los tanques de todos ellos, después de los motores de un solo grupo.
  */
 export function repartirCombustible(grafo: GrafoVehiculo, def: BuscarDef, litros: Record<Uid, number>, dtS: number, pedido: PedidoCombustible = {}): ResultadoCombustible {
   const grupo = gruposPorCable(grafo);
   const nuevos: Record<Uid, number> = { ...litros };
   const tanquesDe = new Map<number, Uid[]>();
-  const motoresDe = new Map<number, Array<{ uid: Uid; consumoLh: number }>>();
-
-  for (const p of grafo.piezas) {
-    const g = grupo.get(p.uid)!;
-    if (esTanque(p.tipo, def)) tanquesDe.set(g, [...(tanquesDe.get(g) ?? []), p.uid]);
-    if (esMotorCilindros(p.tipo, def)) {
-      const r = calcularMotorCilindros(configuracionDeMotor(p.tipo, def, pedido.configs, p.uid, grafo));
-      const consumoLh = r.cilindros.length === 0 ? 0 : consumoConCargaLh(r, pedido.cargas?.[p.uid] ?? 0);
-      motoresDe.set(g, [...(motoresDe.get(g) ?? []), { uid: p.uid, consumoLh }]);
-    }
+  for (const p of grafo.piezas) if (esTanque(p.tipo, def)) tanquesDe.set(grupo.get(p.uid)!, [...(tanquesDe.get(grupo.get(p.uid)!) ?? []), p.uid]);
+  // Los motores que toman de los mismos grupos de cables reparten juntos.
+  const repartos = new Map<string, { grupos: number[]; motores: Array<{ uid: Uid; consumoLh: number }> }>();
+  for (const m of motoresQueQueman(grafo, def, pedido.configs)) {
+    const grupos = [...new Set(m.entradas.map((e) => grupo.get(e)!))].sort((a, b) => a - b);
+    const consumoLh = m.resultado.cilindros.length === 0 ? 0 : consumoConCargaLh(m.resultado, pedido.cargas?.[m.uid] ?? 0);
+    const clave = grupos.join(',');
+    const r = repartos.get(clave) ?? { grupos, motores: [] };
+    r.motores.push({ uid: m.uid, consumoLh });
+    repartos.set(clave, r);
   }
 
   const fracciones: Record<Uid, number> = {};
@@ -75,8 +104,8 @@ export function repartirCombustible(grafo: GrafoVehiculo, def: BuscarDef, litros
   let consumoLh = 0;
   let faltanteLh = 0;
   const horas = Math.max(0, dtS) / 3600;
-  for (const [g, motores] of motoresDe) {
-    const tanques = tanquesDe.get(g) ?? [];
+  for (const { grupos, motores } of [...repartos.values()].sort((a, b) => a.grupos.length - b.grupos.length)) {
+    const tanques = grupos.flatMap((g) => tanquesDe.get(g) ?? []);
     const disponibleL = tanques.reduce((s, t) => s + Math.max(0, nuevos[t] ?? 0), 0);
     const pedidoLh = motores.reduce((s, m) => s + m.consumoLh, 0);
     const pedidoL = pedidoLh * horas;

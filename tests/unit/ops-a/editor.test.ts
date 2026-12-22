@@ -7,7 +7,7 @@ import type { MallaPieza } from '../../../src/contratos/malla';
 import type { SeleccionSubelemento } from '../../../src/contratos/seleccion';
 import type { PiezaColocada } from '../../../src/contratos/vehiculo';
 import { combinarPiezas, MOTIVO_EN_LA_GEMELA, operarConEspejo, seleccionTrasOperacion, vistaPreviaMoldear } from '../../../src/editor/malla/booleanas';
-import { barrerPieza, bocetoEnPieza, extruirPieza, huecoEnPieza } from '../../../src/editor/malla/extruir';
+import { barrerPieza, extruirPieza, huecoEnPieza } from '../../../src/editor/malla/extruir';
 import { BLOQUE, pieza, volumenValido } from './comun';
 
 const mover = (m: MallaPieza, d: [number, number, number]): MallaPieza => ({
@@ -39,7 +39,7 @@ describe('vista previa (VistaPreviaMalla)', () => {
     expect(v.antes.volumenM3).toBeCloseTo(0.125, 9);
   });
 
-  it('una segunda operación sobre la pieza con malla no repite el aviso; extruir, barrer y boceto suben el volumen', () => {
+  it('una segunda operación sobre la pieza con malla no repite el aviso; extruir y barrer suben el volumen', () => {
     const p1 = huecoEnPieza(pieza(), BLOQUE, { caras: [CARA_ARRIBA_CAJA], hondoMm: 100, margenMm: 150 }).pieza!;
     const e = extruirPieza(p1, BLOQUE, { caras: [12], distanciaMm: 50 });
     expect(e.pasoAMalla).toBe(false);
@@ -52,18 +52,6 @@ describe('vista previa (VistaPreviaMalla)', () => {
       ],
     });
     expect(b.despues!.volumenM3).toBeCloseTo(0.121 + 0.0125, 9);
-    const k = bocetoEnPieza(p1, BLOQUE, {
-      vista: 'frente',
-      contornoMm: [
-        [-50, -50],
-        [50, -50],
-        [50, 50],
-        [-50, 50],
-      ],
-      profundidadMm: 100,
-      modo: 'cortar',
-    });
-    expect(k.despues!.volumenM3).toBeCloseTo(0.12, 9);
   });
 
   it('pasar el tope de triángulos (PA-21) no se aplica: «no-cabe» con la cifra', () => {

@@ -15,12 +15,12 @@ function abierto(dos = false) {
 describe('Pestañas de Modelar (BL-P9: Forma · Malla · Pincel · Caja)', () => {
   it('un Bloque tiene las 4 pestañas y Malla abre la hoja de F11', () => {
     const { c } = abierto();
-    expect(c.pestanasHoja()).toEqual(['forma', 'malla', 'pincel', 'caja']);
+    expect(c.pestanasHoja()).toEqual(['dibujar', 'forma', 'malla', 'pincel', 'caja']);
     expect(c.elegirPestanaF11('malla')).toEqual({ ok: true });
     expect(c.pestanaF11).toBe('malla');
     const e = c.estadoHojaF11()!;
     expect(e.pest).toBe('malla');
-    expect(e.pestanas).toEqual(['forma', 'malla', 'pincel', 'caja']);
+    expect(e.pestanas).toEqual(['dibujar', 'forma', 'malla', 'pincel', 'caja']);
     expect(e.cifras?.volumenM3).toBeCloseTo(0.125, 6);
     expect(e.operaciones.map((o) => o.id)).toEqual(['hueco', 'extruir', 'barrer', 'bisel', 'bucle', 'subdividir', 'cuchilla', 'dibujarCara']);
   });
