@@ -3,9 +3,10 @@
 // contorno, el enlace de ida y vuelta y la prueba del vehículo. En 1024 × 1366: las cinco pestañas en una fila y el segundo dedo que devuelve la vista. Mide la vista
 // previa por cuadro y el rehacer al soltar. Capturas en tests/capturas/dibujar-f16/. No corre en el CI.
 // `ritmo-laptop` y `ritmo-vertical` (BL-T16-RITMO) juzgan cada gesto aparte: p90 de 8 ms o menos por cuadro, dentro de la cara, en el borde y con cinco dibujos, sin
-// contar los cuadros en que solo se corre el piso (el molde). Se miden con la máquina sola.
+// contar los cuadros en que solo se corre el piso (el molde). `primer-laptop` y `primer-vertical` repiten diez veces, con la página recién abierta, el único cuadro
+// caro del primer jalón con cinco dibujos. Se miden con la máquina sola.
 // Uso: node tests/e2e/dibujar-f16.cjs   (levanta Vite en modo dev; con DIST=<carpeta>, sirve ese build). SOLO=raton, carro, toque, teclado, laptop, vertical,
-// horizontal, ritmo-laptop o ritmo-vertical para uno.
+// horizontal, ritmo-laptop, ritmo-vertical, primer-laptop o primer-vertical para uno.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -393,13 +394,11 @@ const ms = (x) => (x === undefined ? '—' : x.toFixed(1));
 const TOPE_CUADRO_MS = 8;
 const TOPE_ALCANCE_MS = 150;
 
-/** Criterio 13: cada gesto por separado, sin imán para que la medida cambie en cada cuadro, de ida y vuelta. */
-async function ritmo(nav, id, o) {
-  const t = await abrir(nav, `ritmo-${id}`, o);
-  const { page } = t;
+/** La vista de las medidas de ritmo, y un punto de la cara de adelante (mm desde su centro) en la pantalla. */
+async function vistaDeRitmo(t) {
   const c = 0.25;
   // En vertical, más lejos y corrida: el asa del ancho de un dibujo en el borde no queda bajo la hoja.
-  await page.evaluate(([mira, pos]) => {
+  await t.page.evaluate(([mira, pos]) => {
     const e = window.__blocky.escena;
     e.verVistaLibre?.();
     e.orbita.target.set(...mira);
@@ -407,7 +406,43 @@ async function ritmo(nav, id, o) {
     e.orbita.update();
   }, t.tactil ? [[0.15, 0.1, 0], [0.85, 0.7, 2.8]] : [[0, 0.25, 0], [0.7, 0.8, 2]]);
   await esperar(300);
-  const en = (a, b, hondo = 0) => t.aP([a / 1000, c + b / 1000, c - hondo / 1000]);
+  return (a, b, hondo = 0) => t.aP([a / 1000, c + b / 1000, c - hondo / 1000]);
+}
+
+const VECES_PRIMER = 10;
+/** Criterio 13, el cuadro que recibe la malla y su molde: jalar por primera vez con cinco dibujos en la cara. Es un cuadro por gesto, así que se repite con la página recién abierta. */
+async function primerJalon(nav, id, o) {
+  const entera = [];
+  for (let i = 1; i <= VECES_PRIMER; i++) {
+    const t = await abrir(nav, `primer-${id} (${i} de ${VECES_PRIMER})`, o);
+    const en = await vistaDeRitmo(t);
+    await t.tocarEn(await en(0, 0));
+    await t.tocar('[data-prueba="ctx-dibujar"]');
+    for (const [u, v] of [[-160, 160], [160, 160], [-160, -160], [160, -160], [0, 0]]) {
+      await t.tocar('[data-prueba="dib-forma-circulo"]');
+      await t.arrastrar([await en(u, v), await en(u + (u ? 45 : 70), v)]);
+      if (u) await t.tocar('[data-prueba="dib-hundir"]');
+    }
+    const p = await t.centro('[data-asa="hondo"]');
+    const [q0, q1] = [await en(0, 0, 0), await en(0, 0, 90)];
+    await t.page.evaluate(() => Object.assign(window.__medidas, { previa: [], alcance: [], entera: [] }));
+    let m;
+    await t.arrastrar(Array.from({ length: 25 }, (_, k) => ({ x: p.x + ((q1.x - q0.x) * k) / 24, y: p.y + ((q1.y - q0.y) * k) / 24 })), async () => (m = await t.page.evaluate(() => structuredClone(window.__medidas))));
+    if (!m.entera.length || (await t.piezas())[0].rasgos?.lista.length !== 5) afirmar(false, `la vez ${i} rehízo la malla con cinco dibujos`);
+    console.log(`  · cuadros con la malla rehecha: ${m.entera.map(ms).join(', ')} ms`);
+    entera.push(...m.entera);
+    await cerrar(t);
+  }
+  const p90 = cuantil(entera, 0.9);
+  afirmar(entera.length >= VECES_PRIMER && p90 <= TOPE_CUADRO_MS, `primer jalón con cinco dibujos, ${id}: mediana ${ms(cuantil(entera, 0.5))}, p90 ${ms(p90)}, máximo ${ms(cuantil(entera, 1))} ms en ${entera.length} cuadros (tope ${TOPE_CUADRO_MS})`);
+  return 0;
+}
+
+/** Criterio 13: cada gesto por separado, sin imán para que la medida cambie en cada cuadro, de ida y vuelta. */
+async function ritmo(nav, id, o) {
+  const t = await abrir(nav, `ritmo-${id}`, o);
+  const { page } = t;
+  const en = await vistaDeRitmo(t);
   const tabla = [];
   const alcances = [];
   let sinIman = false;
@@ -631,6 +666,8 @@ async function teclado(nav) {
     horizontal: (n) => arreglos(n, '1366x1024', { viewport: { width: 1366, height: 1024 }, hasTouch: true, isMobile: true }),
     'ritmo-laptop': (n) => ritmo(n, '1280x800', { viewport: { width: 1280, height: 800 } }),
     'ritmo-vertical': (n) => ritmo(n, '1024x1366', { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true }),
+    'primer-laptop': (n) => primerJalon(n, '1280x800', { viewport: { width: 1280, height: 800 } }),
+    'primer-vertical': (n) => primerJalon(n, '1024x1366', { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true }),
   })) {
     if (process.env.SOLO && process.env.SOLO !== id) continue;
     try {

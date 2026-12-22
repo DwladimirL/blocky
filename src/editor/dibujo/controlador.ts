@@ -64,6 +64,7 @@ import { lugarDeAsas, type Px } from './asas';
 import { alturaDeRayo, caraBajoRayo, deLadoGrados, direccionEnVehiculo, enVehiculoM, rayoEnPieza, uvDeRayo, type Rayo } from './marco';
 import { ContornosPendientes, listaParaNombrar } from './pendientes';
 import { piezaNuevaDeDibujo } from './pieza-nueva';
+import type { MallaDibujada } from '../../render/malla-dibujada';
 import type { CalculoPrevia, LlegadaPrevia } from './previa';
 import { AVISO_A_MALLA, AVISO_BORDE, avisoPared, avisoSigno, errorDe, PARED_AL_JALAR_MM, textoFundidos, textoMedidaImposible, type ErrorDibujo } from './textos';
 
@@ -128,6 +129,8 @@ interface GestoAsa {
   /** La pieza sin este dibujo, para armar el molde del hondo (H4). */
   sin: MallaPieza | null;
   molde: MoldeHondo | null;
+  /** La malla de ese molde, ya dibujada, si la trajo el worker. */
+  dibujada: MallaDibujada | null;
   /** La forma de la que parten los dibujos de la pieza: lo que rehace el worker. */
   base: MallaPieza | null;
   /** Sube con cada cambio de medida, y la que ya se ve: un resultado de una más vieja no la pisa. */
@@ -162,6 +165,8 @@ export interface PreviaDibujo {
   /** De qué molde salió y a qué hondo: la escena corre los mismos vértices en la geometría que ya tiene. */
   molde: MoldeHondo | null;
   hondoMm: number;
+  /** La malla (la del molde, si hay uno) lista para la escena; null si la tiene que armar ella. */
+  dibujada: MallaDibujada | null;
 }
 
 const MOVIMIENTO_PX = 5;
@@ -743,6 +748,7 @@ export class Dibujar {
       sin,
       // Un dibujo que ya tiene hondo trae su molde: la malla de la pieza.
       molde: sin && e.p.malla && e.d.hondoMm !== 0 ? moldeDeHondo(e.p.malla, sin, dibujosDe(e.p), e.d.id) : null,
+      dibujada: null,
       base: this.baseDe(e.p),
       version: 0,
       vista: 0,
@@ -848,10 +854,17 @@ export class Dibujar {
     const g = this.gesto;
     if (g?.tipo !== 'asa') return false;
     const t0 = ahoraMs();
-    const e = this.elegido();
     this.alcanceDesdeMs = null;
     this.soloMolde = true;
     const llego = this.calculo?.tomar() ?? null;
+    // Sin nada que poner ni que pedir se sale antes de buscar el dibujo elegido, que recorre la malla entera para ver si su receta sigue vigente: con el dedo
+    // quieto, o esperando la primera malla.
+    const espera = this.calculo?.ocupado && !g.molde && g.ahora.hondoMm !== 0 && this.dest !== 'nueva';
+    if (!llego && (espera || !(this.previaSucia || g.porRepasar))) {
+      this.porSumarMs += ahoraMs() - t0;
+      return false;
+    }
+    const e = this.elegido();
     let nueva = llego?.de.gesto === g && e !== null && this.ponerLlegada(g, e.p, llego);
     if (this.previaSucia && this.previaAlMomento(g, e?.p ?? null)) nueva = true;
     if (e) this.pedirPrevia(g, e.p);
@@ -873,7 +886,7 @@ export class Dibujar {
     if (!p || hondoMm === 0 || this.dest === 'nueva') this.previa = null;
     else {
       const jalada = g.molde && mallaDelMolde(g.molde, hondoMm);
-      if (jalada && g.molde) this.previa = this.previaCon(p, jalada, volumenMallaMm3(jalada), g.molde.triangulos, g.molde, hondoMm);
+      if (jalada && g.molde) this.previa = this.previaCon(p, jalada, volumenMallaMm3(jalada), g.molde.triangulos, g.molde, hondoMm, g.dibujada);
       // Sin quien la rehaga, una malla de otra medida se quedaría colgada: mejor solo el contorno.
       else if (this.previa && !this.calculo?.disponible) this.previa = null;
       else return false;
@@ -909,14 +922,15 @@ export class Dibujar {
     this.soloMolde = false;
     if (!de.repaso) this.alcanceDesdeMs = de.movMs;
     g.molde = r.ok ? r.molde : null;
+    g.dibujada = r.ok ? r.dibujada : null;
     if (r.ok) this.tallaConCsg = r.seSale;
-    this.previa = r.ok ? this.previaCon(p, r.malla, r.volumenMm3, r.triangulos, r.molde, de.hondoMm) : null;
+    this.previa = r.ok ? this.previaCon(p, r.malla, r.volumenMm3, r.triangulos, r.molde, de.hondoMm, r.dibujada) : null;
     return true;
   }
 
-  private previaCon(p: PiezaColocada, malla: MallaPieza, volumenMm3: number, triangulos: number, molde: MoldeHondo | null, hondoMm: number): PreviaDibujo {
+  private previaCon(p: PiezaColocada, malla: MallaPieza, volumenMm3: number, triangulos: number, molde: MoldeHondo | null, hondoMm: number, dibujada: MallaDibujada | null): PreviaDibujo {
     const { rasgos: _r, ...resto } = p;
-    return { pieza: { ...resto, malla }, volumenMm3, triangulos, molde, hondoMm };
+    return { pieza: { ...resto, malla }, volumenMm3, triangulos, molde, hondoMm, dibujada };
   }
 
   /** Lo que se ve al jalar, o null. Barato: se pregunta en cada cuadro. */
