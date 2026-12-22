@@ -21,7 +21,7 @@ export interface TextoPlaca {
 const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** Por qué no se puede soltar ahí, en palabras del jugador. Pura. */
-function textoNoEncaja(v: VistaMano, nombreDe: (uid: string) => string): TextoPlaca | null {
+function textoNoEncaja(v: VistaMano, nombreDe: (uid: string) => string, nombrePropio: (uid: string) => boolean): TextoPlaca | null {
   const n = v.encaje.noEncaja;
   if (!n) return null;
   const no = (motivo: MotivoPlaca | null, texto: string): TextoPlaca => ({ icono: 'no', texto, motivo });
@@ -31,10 +31,10 @@ function textoNoEncaja(v: VistaMano, nombreDe: (uid: string) => string): TextoPl
     case 'ocupado': {
       const otra = n.con ? nombreDe(n.con) : 'otra pieza';
       const mismo = otra.replace(/ \d+$/, '') === v.nombre;
-      return no('ocupado', `Agujero ocupado por ${mismo ? `${esFemenino(v.nombre) ? 'otra' : 'otro'} ${v.nombre}` : n.con ? conArticulo(otra) : otra} · prueba con Siguiente`);
+      return no('ocupado', `Agujero ocupado por ${mismo ? `${esFemenino(v.nombre) ? 'otra' : 'otro'} ${v.nombre}` : n.con && !nombrePropio(n.con) ? conArticulo(otra) : otra} · prueba con Siguiente`);
     }
     case 'choca':
-      return no('choca', `No cabe aquí: chocaría con ${n.con ? conArticulo(nombreDe(n.con)) : 'otra pieza'}. Muévelo o gíralo`);
+      return no('choca', `No cabe aquí: chocaría con ${!n.con ? 'otra pieza' : nombrePropio(n.con) ? nombreDe(n.con) : conArticulo(nombreDe(n.con))}. Muévelo o gíralo`);
     case 'dos-agujeros':
       return no('pide-pasador', `${v.nombre} · pon antes una Varilla o un Eje, y entra en ${esFemenino('Varilla') ? 'ella' : 'él'}`);
     default:
@@ -45,13 +45,13 @@ function textoNoEncaja(v: VistaMano, nombreDe: (uid: string) => string): TextoPl
 const A_DONDE: Record<FormaDeEncajar, string> = { entra: 'a un agujero o a un botón', recibe: 'a una Varilla o a un Eje', botones: 'a los botones de otra pieza' };
 
 /** Lo que dice la placa de la barra: ícono, texto y motivo. `enVivo`: si «Mecanismos en vivo» está encendido (D-47). Pura. */
-export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string }): TextoPlaca {
-  const no = textoNoEncaja(v, opciones.nombreDe);
+export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean }): TextoPlaca {
+  const no = textoNoEncaja(v, opciones.nombreDe, opciones.nombrePropio ?? (() => false));
   if (no) return no;
   const e = v.encaje;
   const quien = v.pegando ? `Pegar · ${v.nombre}` : v.nombre;
   if (e.estado === 'lejos') {
-    const texto = !opciones.hayPiezas ? 'toca el suelo del taller para empezar' : `${esFemenino(v.nombre) ? 'acércala' : 'acércalo'} ${opciones.forma ? A_DONDE[opciones.forma] : 'a otra pieza'}`;
+    const texto = !opciones.hayPiezas ? 'toca el suelo del taller para empezar' : `${esFemenino(v.nombre) ? 'acércala' : 'acércalo'} ${opciones.forma && !v.suelto ? A_DONDE[opciones.forma] : 'a otra pieza'}`;
     return { icono: 'mueve', texto: `${quien} · ${texto}`, motivo: null };
   }
   if (!v.valida) return { icono: 'no', texto: mayuscula(v.motivo?.startsWith('no ') ? v.motivo : `no cabe aquí: ${v.motivo ?? 'hay otra pieza'}`), motivo: 'choca' };
@@ -74,6 +74,7 @@ export interface AccionesMano {
   soltarPieza(): void;
   eje(e: EjeGiro): void;
   espejo(): void;
+  libre(): void;
   unirAMano(): void;
   deshacer(): void;
   elegirConector(indice: number): void;
@@ -129,6 +130,7 @@ export class BarraMano {
         <span class="bl-mano-rotulo" id="bl-mano-eje">Girar sobre</span>
         <span class="bl-mano-ejes" role="group" aria-labelledby="bl-mano-eje">${(['x', 'y', 'z'] as const).map((e) => `<button type="button" class="bl-boton" data-mano-eje="${e}" data-prueba="eje-${e}" aria-pressed="false" title="Girar sobre el eje ${e.toUpperCase()} (tecla ${e.toUpperCase()})">Eje ${e.toUpperCase()}</button>`).join('')}</span>
         <button type="button" class="bl-boton" data-mano="espejo" data-prueba="colocar-espejo" aria-pressed="false" title="Repite del otro lado lo que pongas (M)">⇋ Espejo</button>
+        <button type="button" class="bl-boton" data-mano="libre" data-prueba="mano-libre" title="Sin unir a nada, donde toques: abre la hoja con el paso y los giros de 15°">Colocar libre</button>
         <button type="button" class="bl-boton" data-mano="unir" data-prueba="mano-unir" title="Suelta la pieza y abre Conectar · Unir">Unir a mano</button>
       </div>
       <div class="bl-mano-fila" role="toolbar" aria-label="Mandos de la pieza en la mano">
@@ -164,6 +166,7 @@ export class BarraMano {
       case 'colocar': return this.acciones.colocar();
       case 'soltar': return this.vista ? this.acciones.soltarPieza() : this.terminarEncajada();
       case 'espejo': return this.acciones.espejo();
+      case 'libre': return this.acciones.libre();
       case 'unir': return this.acciones.unirAMano();
       case 'deshacer':
         this.terminarEncajada();
@@ -207,6 +210,11 @@ export class BarraMano {
     window.setTimeout(() => d.remove(), DESTELLO_MS);
   }
 
+  /** Con la pieza tomada desde el teclado, el foco pasa a «Colocar»: en la paleta, Intro volvería a tocar la misma pieza en vez de colocarla. */
+  tomarFoco(): void {
+    if (document.activeElement?.matches('.bl-paleta :focus-visible')) this.caja.querySelector<HTMLElement>('[data-mano="colocar"]')!.focus({ preventScroll: true });
+  }
+
   fijarRitmo(bajo: boolean): void {
     if (bajo) this.caja.dataset.ritmo = 'bajo';
     else delete this.caja.dataset.ritmo;
@@ -244,7 +252,7 @@ export class BarraMano {
     boton('deshacer').hidden = !encajada;
     boton('soltar').setAttribute('aria-label', v ? 'Soltar la pieza sin ponerla' : 'Cerrar');
     this.partes.cuenta.textContent = cuantos > 1 ? `Siguiente ${(e!.elegido ?? 0) + 1} de ${cuantos}` : 'Siguiente';
-    boton('girar').querySelector('.bl-mano-nombre')!.textContent = e?.estado === 'superficie' ? 'Girar 15°' : 'Girar 90°';
+    boton('girar').querySelector('.bl-mano-nombre')!.textContent = e?.estado === 'superficie' || v?.suelto ? 'Girar 15°' : 'Girar 90°';
     apagar('girar', lejos);
     apagar('siguiente', !!v?.suelto);
     apagar('colocar', lejos || !v?.valida);
@@ -324,7 +332,7 @@ export class CifrasDeMano {
       const nota = document.createElement('small');
       nota.className = `bl-cifra__antes${c.esMejor === null ? '' : c.esMejor ? ' bl-cifra__antes--mejor' : ' bl-cifra__antes--peor'}`;
       const flecha = c.sentido === 'sube' ? '▲ · ' : c.sentido === 'baja' ? '▼ · ' : '';
-      nota.textContent = `${flecha}antes ${viejo}${c.antes.valor === null ? '' : ` ${c.antes.unidad}`}`;
+      nota.textContent = `${flecha}antes ${viejo}${c.antes.valor === null ? '' : ` ${c.antes.unidad}`}${c.despues.valor === null && c.despues.motivo ? ` · ${c.despues.motivo}` : ''}`;
       numero.closest('.bl-cifra__valor')!.after(nota);
       this.puestas.push({ cifra, numero, antes: numero.textContent ?? '', nota });
       numero.textContent = texto;

@@ -286,14 +286,15 @@ async function correrTamano(browser, servido, t, modoNav) {
     if (punto && punto.x > 0 && punto.y > 0 && punto.x < t.w && punto.y < alto) break;
   }
   if (punto) await apuntar(punto);
-  const hayVista = await page.locator('[data-prueba="vista-previa"]').isVisible();
-  afirmar(hayVista, `${etiqueta} · la vista previa de colocar se abre al apuntar`);
+  // F16: la barra de la mano reemplaza la vista previa de colocar.
+  const hayVista = await page.locator('[data-prueba="mano"]').isVisible();
+  afirmar(hayVista, `${etiqueta} · la barra de la mano se abre al apuntar`);
   const m2 = await registrar('taller-colocar', 'taller', 'carro');
   if (t.clase === 'CV') {
     afirmar(m2.libre.fraccionAlto >= 0.55, `${etiqueta} · taller-colocar: escena libre ${(m2.libre.fraccionAlto * 100).toFixed(1)} % ≥ 55 % con la hoja de colocar abierta`);
     afirmar(m2.libreDom >= 0.55, `${etiqueta} · taller-colocar: lo mismo medido de los rectángulos del DOM, ${(m2.libreDom * 100).toFixed(1)} % ≥ 55 %`);
   }
-  await tocar('[data-prueba="pieza-bloque"]');
+  await tocar('[data-prueba="mano-soltar"]'); // F16: con la pieza en la mano, el teléfono esconde la bandeja; se suelta con ✕
 
   // Forma: elegir una pieza.
   // F9: Forma se abre desde lo elegido (barra contextual · Modelar).

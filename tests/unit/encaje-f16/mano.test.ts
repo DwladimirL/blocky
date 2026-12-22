@@ -157,6 +157,20 @@ describe('cuadrícula de botones (D-139)', () => {
   });
 });
 
+describe('donde la cuadrícula choca y la superficie cabe', () => {
+  it('el motor de lado impar entra centrado entre dos ruedas pegadas al bloque', () => {
+    const b = new Banco(pz('b', 'bloque', [-0.25, 0.25, 0.25]), pz('r1', 'rueda', [0.125, 0.25, 0.25], [-180, 0, -180]), pz('r2', 'rueda', [-0.625, 0.25, 0.25]));
+    for (const x of [-0.27, -0.25, -0.2501, -0.23]) {
+      const r = b.apuntar('motor-electrico', [x, 0.5, 0.25], [0, 1, 0.001]);
+      expect(r.encaje.estado, `x ${x}`).toBe('superficie');
+      expect(r.candidata!.valida).toBe(true);
+      expect(r.candidata!.pieza.posicion[0]).toBeCloseTo(-0.25, 6);
+      // Se queda quieta la mano y se vuelve a calcular: no parpadea.
+      expect(b.mano.recalcular().encaje.estado).toBe('superficie');
+    }
+  });
+});
+
 describe('imán (D-140)', () => {
   const viga = pz('v', 'viga', [0, 1, 0]);
   it('agarra a 0,12 m y suelta a 0,18 m: temblar en el borde no lo hace parpadear', () => {

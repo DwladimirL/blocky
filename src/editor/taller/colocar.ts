@@ -524,6 +524,7 @@ export abstract class TallerColocar extends TallerMano {
     this.limpiarCandidata();
     this.oyentes.alAviso(si ? 'Colocar libre: sin grilla, la pieza se apoya donde apuntas.' : 'Colocar en la grilla: la pieza se engancha a un punto de unión.');
     this.sincronizarPanel();
+    this.publicarMano();
   }
 
   /** Gira 15° (sentido +1 o −1) sobre el eje elegido: la candidata, o la pieza elegida con la herramienta de forma. */

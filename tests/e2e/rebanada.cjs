@@ -165,8 +165,8 @@ async function colocar(kit, page, tipo, punto, esperado) {
   await kit.apuntar(punto);
   let e = await kit.estado();
   afirmar(e.candidata && e.candidata.valida, `candidata válida para ${tipo} en ${esperado}`);
-  const vp = await page.locator('[data-prueba="vista-previa"]').isVisible();
-  afirmar(vp, 'la vista previa se ve al pasar la candidata');
+  const vp = await page.locator('[data-prueba="mano"]').isVisible(); // F16: la barra de la mano reemplaza la vista previa de colocar
+  afirmar(vp, 'la barra de la mano se ve al pasar la candidata');
   await kit.aplicar(punto);
   e = await kit.estado();
   afirmar(e.grafo.piezas.length === antes + 1, `${tipo} colocada (${e.grafo.piezas.length} piezas)`);

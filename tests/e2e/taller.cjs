@@ -205,7 +205,9 @@ async function recorrido(kit, page, tactil, res) {
 
   // 1b · Colocar libre sobre b2: fuera de la grilla, con giro de 15° en 15°; después se deshace para seguir con las dos cajas.
   await kit.tocar('[data-prueba="pieza-bloque"]');
-  await kit.tocar('[data-prueba="libre"]');
+  // F16: «Colocar libre» se enciende en «Más» de la barra de la mano.
+  await kit.tocar('[data-prueba="mano-mas-boton"]');
+  await kit.tocar('[data-prueba="mano-libre"]');
   afirmar((await page.locator('[data-prueba="libre"]').getAttribute('aria-pressed')) === 'true', 'modo libre activado');
   await kit.tocar('[data-prueba="eje-z"]');
   const sobre = await kit.enPantalla('b2', 'y+');
@@ -330,7 +332,9 @@ async function recorrido(kit, page, tactil, res) {
 
   // 8 · Colocar libre: con b2 girada y soldada, apoyar un bloque sobre b1 se mete en ella (fantasma rojo).
   await kit.tocar('[data-prueba="pieza-bloque"]');
-  await kit.tocar('[data-prueba="libre"]');
+  // F16: «Colocar libre» se enciende en «Más» de la barra de la mano.
+  await kit.tocar('[data-prueba="mano-mas-boton"]');
+  await kit.tocar('[data-prueba="mano-libre"]');
   afirmar((await page.locator('[data-prueba="libre"]').getAttribute('aria-pressed')) === 'true', 'modo libre activado');
   // Fantasma rojo: apoyado sobre b1 y corrido 0,035 m hacia b2, la caja se mete en b2 (que está girada).
   const arriba = await kit.enPantalla('b1', 'y+');

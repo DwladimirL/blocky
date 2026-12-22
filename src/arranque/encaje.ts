@@ -47,6 +47,7 @@ export function registrarEncaje(ctx: Contexto): void {
     soltarPieza: () => taller.tomarPieza(null),
     eje: (e) => taller.elegirEjeMano(e),
     espejo: () => ctx.ponerEspejo(!ctx.espejo),
+    libre: () => taller.fijarLibre(true),
     unirAMano: () => taller.unirAMano(),
     elegirConector: (i) => taller.elegirEncaje(i),
   });
@@ -60,7 +61,8 @@ export function registrarEncaje(ctx: Contexto): void {
   taller.ponerPantallaMano({
     alMano: (v) => {
       vista = v;
-      barra.mostrar(v, v && textoPlaca(v, { enVivo: mecanismosEnVivo(), hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(modelo.vista as GrafoVehiculo, def, uid) }));
+      barra.mostrar(v, v && textoPlaca(v, { enVivo: mecanismosEnVivo(), hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(modelo.vista as GrafoVehiculo, def, uid), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
+      if (v) barra.tomarFoco();
       pedirCifras();
       ctx.alCambiarCandidata();
     },

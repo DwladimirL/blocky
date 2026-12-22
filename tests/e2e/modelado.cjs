@@ -290,7 +290,9 @@ async function recorrido(kit, page, tactil, res) {
   // 9 · Parte 4: colocar libre con paso de 0,1 m: la pieza cae en la sub-grilla de la cara apuntada.
   await cerrarHoja(page, tactil);
   await kit.tocar('[data-prueba="pieza-bloque"]');
-  await kit.tocar('[data-prueba="libre"]');
+  // F16: «Colocar libre» se enciende en «Más» de la barra de la mano.
+  await kit.tocar('[data-prueba="mano-mas-boton"]');
+  await kit.tocar('[data-prueba="mano-libre"]');
   await kit.tocar('[data-prueba="paso-libre-0.1"]');
   afirmar((await page.locator('[data-prueba="paso-libre-0.1"]').getAttribute('aria-checked')) === 'true', 'el paso de 0,1 m queda elegido');
   const pb = pieza(await kit.estado(), b).posicion;

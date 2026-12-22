@@ -169,9 +169,11 @@ export class ManoEncaje {
     const punto = new Vector3(...sup.punto);
     const cara = mano.caras.length && !this.sueltoAhora ? caraTocada(g, this.def, sup.pieza, punto, n) : null;
     const enCuadricula = cara && this.enCara(g, mano, cara, punto, null);
-    if (enCuadricula) return enCuadricula;
-    this.celda = null;
+    if (enCuadricula?.candidata?.valida) return enCuadricula;
     const c = encajar(g, this.def, mano.tipo, sup, this.giro, mano.extras);
+    // Donde la cuadrícula choca y la superficie no (un motor de lado impar entre dos ruedas, que solo cabe centrado), manda la superficie: el dedo pide ese sitio.
+    if (enCuadricula && !c?.valida) return enCuadricula;
+    this.celda = null;
     return { ...nada, superficie: sup, candidata: c, encaje: { ...lejos(), estado: 'superficie', union: c?.valida ? (c.uniones[0]?.tipo === 'bisagra' ? 'bisagra' : 'fija') : null } };
   }
 

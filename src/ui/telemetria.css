@@ -6,6 +6,8 @@
 /* En el taller el botón va abajo a la derecha: el panel se abre hacia arriba. */
 .bl-telemetria:not(.bl-telemetria--prueba) { flex-direction: column-reverse; align-items: flex-end; }
 .bl-telemetria[hidden] { display: none; }
+/* «Última prueba» no tapa «Guardar» ni «Montar» mientras se guarda o se monta una pieza (en tableta caen en la misma esquina). */
+body:has(.bl-guardar:not([hidden]), aside[aria-label="Montar ensamble"]:not([hidden])) .bl-telemetria:not(.bl-telemetria--prueba) { visibility: hidden; }
 .bl-telemetria__boton {
   min-height: var(--bl-toque-min); min-width: var(--bl-toque-min); padding: 0 var(--bl-espacio-3);
   background: var(--bl-color-panel-solido); color: var(--bl-color-texto); border: 1px solid var(--bl-color-borde); border-radius: var(--bl-radio);

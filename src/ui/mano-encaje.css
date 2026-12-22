@@ -62,7 +62,7 @@ body[data-clase="A"] #bl-app[data-mano] .bl-stats:not([hidden]) { display: block
 
 /* La línea de teclas: donde no hay dedo. */
 .bl-mano-teclas {
-  margin: 0; padding: var(--space-1) var(--space-3); font-size: 12px; line-height: 18px; color: var(--hud-ink); background: var(--hud-bg); border-radius: var(--radius-m);
+  pointer-events: none; margin: 0; padding: var(--space-1) var(--space-3); font-size: 12px; line-height: 18px; color: var(--hud-ink); background: var(--hud-bg); border-radius: var(--radius-m);
 }
 .bl-mano-teclas kbd { font: inherit; font-weight: 700; margin-left: var(--space-1); }
 body[data-tactil="si"] .bl-mano-teclas, body[data-compacto] .bl-mano-teclas { display: none; }
@@ -106,6 +106,8 @@ body[data-tactil="si"] .bl-conector { --lado: var(--halo-tactil); }
 .bl-cifra__antes { display: block; font-family: var(--font-data); font-size: 13px; font-weight: 600; color: var(--ink-muted); }
 .bl-cifra__antes--mejor { color: var(--better); }
 .bl-cifra__antes--peor { color: var(--worse); }
+
+.bl-cifra--mano .bl-cifra__motivo { display: none; }
 
 /* — Por clase de tamaño — */
 body[data-clase="M"] .bl-mano { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
