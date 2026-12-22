@@ -74,9 +74,9 @@ describe('el motor chico en el banco', () => {
     expect(r.peorM).toBeLessThan(0.01);
   });
 
-  // Sin volante el cigüeñal casi no tiene inercia: el par de un solo paso de 1/60 s lo lleva a miles de rpm y el lazo se desarma. Lo arregla `src/fisica/combustion.ts`
-  // (parche medido en la entrega BL-T17-MOTOR) o la animación por fórmula de `D-150`.
-  it.todo('sin volante: gira sin que el lazo se desarme');
+  // Sin volante el cigüeñal casi no tiene inercia: el par de un solo paso de 1/60 s lo lleva a miles de rpm y el lazo se desarma. Lo cierra BL-T17-GIRO: el motor suelto en el
+  // banco gira por fórmula (`D-150`).
+  it.todo('sin volante: gira sin que el lazo se desarme (BL-T17-GIRO)');
 
   it('sin tanque no gira', () => {
     const r = enElBanco(sin(motorAMano(), UIDS.tanque), 2);
