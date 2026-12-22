@@ -1,13 +1,15 @@
 // Nodo `encaje-conectores` (F16, D-138, D-139): la pieza en la mano puesta en un conector o en la cuadrícula, con sus uniones. Cada pareja se guarda como una de
 // las uniones de siempre, entre puntos con nombre y con los conectores que se encajaron. Puro: no copia el grafo.
 import { Quaternion, Vector3 } from 'three';
+import { esChica } from '../../catalogo/chicas/comunes';
 import { carasDePieza, pasantesDePieza, type CaraPlana } from '../../catalogo/conectores';
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import { PASO_CUADRICULA_FINO_M, parejaDeConectores, recorridoEnCamisa, type Conector, type NoEncaja } from '../../contratos/conectores';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
-import { esculpidaDe } from '../../vehiculo/geometria';
+import { engranesDe, unionesDeEngrane, type Engrane } from '../../vehiculo/engranar';
+import { colliderEscalado, defAjustada, esculpidaDe, medidasLocales } from '../../vehiculo/geometria';
 import { nuevoUid } from '../../vehiculo/modelo';
 import { conQueChoca, controlesDe, puntosUnionCon, type Candidata, type ExtrasPieza } from '../candidata';
 import { alinearSobreEje, botonesQueAgarran, giroSobreCara, gradosDelGiro, posicionEnCelda, vecR4, type Celda } from './cuadricula';
@@ -21,13 +23,27 @@ export interface PiezaEnLaMano {
   extras?: ExtrasPieza;
   pasantes: Conector[];
   caras: CaraPlana[];
+  /** F17: el lado corto de una pieza chica, en m: el imán va a su escala. null en las de siempre. */
+  ladoCortoM: number | null;
+  /** F17: el radio por fuera de un tubo chico (el casquillo), en m; null en lo demás. */
+  tuboM: number | null;
 }
 
 export function piezaEnLaMano(def: BuscarDef, tipo: string, extras?: ExtrasPieza): PiezaEnLaMano | null {
   const d = def(tipo);
   if (!d) return null;
   const p: PiezaColocada = { ...(extras ?? {}), uid: '', tipo, posicion: [0, 0, 0], rotacion: [0, 0, 0], enGrilla: true };
-  return { tipo, def: d, ...(extras ? { extras } : {}), pasantes: pasantesDePieza(d, p), caras: carasDePieza(d, p) };
+  const c = colliderEscalado(d, p);
+  const chica = esChica(d);
+  return {
+    tipo,
+    def: d,
+    ...(extras ? { extras } : {}),
+    pasantes: pasantesDePieza(d, p),
+    caras: carasDePieza(d, p),
+    ladoCortoM: chica ? Math.min(...medidasLocales(c)) : null,
+    tuboM: chica && c.tipo === 'cilindro' && !d.acople && defAjustada(d, p).agujeros ? c.radio : null,
+  };
 }
 
 /** Una candidata del encaje, con lo que la pantalla enseña. */
@@ -36,6 +52,8 @@ export interface CandidataMano extends Candidata {
   noEncaja: NoEncaja | null;
   /** Los botones que se agarran (centro de cada uno), en el marco del vehículo. */
   agarrados: Vector3[];
+  /** F17 (D-153): qué pasa con el engranaje que toca, si la pieza es un engranaje; null si no toca ninguno. */
+  engrane: Engrane | null;
 }
 
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6 || 0;
@@ -54,6 +72,7 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
   const mias = conectoresPuestos(d, pieza);
   const nueva = (u: Omit<Union, 'uid'>) => uniones.push({ uid: nuevoUid({ ...grafo, uniones: [...grafo.uniones, ...uniones] }, 'u'), ...u });
   const otras = [...grafo.piezas].sort((a, b) => Number(b.uid === principal) - Number(a.uid === principal));
+  const trabaria = esChica(d) ? queGiranContra(grafo, principal) : null;
   for (const otra of otras) {
     const od = def(otra.tipo);
     if (!od || otra.uid === pieza.uid) continue;
@@ -74,6 +93,8 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
         nueva({ tipo: 'bisagra', ...base, ancla: vecR4(agujero.posicion), eje: agujero.eje.toArray().map(r6) as Vec3 });
       }
     }
+    // F17: un volante en la punta del cigüeñal queda a ras del costado del bloque. Fijo a los dos, trabaría el giro: se queda con el que se apuntó.
+    if (trabaria?.has(otra.uid)) continue;
     const comunes = compartenBotones(mias, suyas);
     if (comunes) {
       agarrados.push(...comunes.centros);
@@ -81,6 +102,23 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
     }
   }
   return { uniones, agarrados };
+}
+
+/** Las piezas que se mueven respecto de `pieza` por una sola unión (bisagra, corredera o rótula) entre su cuerpo y el de ella. */
+function queGiranContra(grafo: Pick<GrafoVehiculo, 'uniones'>, pieza: Uid): Set<Uid> {
+  const cuerpo = (uids: Iterable<Uid>): Set<Uid> => {
+    const r = new Set(uids);
+    for (let antes = -1; antes !== r.size; ) {
+      antes = r.size;
+      for (const u of grafo.uniones) if (u.tipo === 'fija' && r.has(u.a.pieza) !== r.has(u.b.pieza)) r.add(u.a.pieza).add(u.b.pieza);
+    }
+    return r;
+  };
+  const suyo = cuerpo([pieza]);
+  const alOtroLado = grafo.uniones.filter((u) => u.tipo === 'bisagra' || u.tipo === 'corredera' || u.tipo === 'rotula').flatMap((u) => (suyo.has(u.a.pieza) === suyo.has(u.b.pieza) ? [] : suyo.has(u.a.pieza) ? [u.b.pieza] : [u.a.pieza]));
+  const r = cuerpo(alOtroLado);
+  for (const x of suyo) r.delete(x);
+  return r;
 }
 
 function compartenBotones(mias: ConectoresPuestos, suyas: ConectoresPuestos): { mia: CaraPuesta; suya: CaraPuesta; ids: [string, string]; centros: Vector3[] } | null {
@@ -95,9 +133,17 @@ function compartenBotones(mias: ConectoresPuestos, suyas: ConectoresPuestos): { 
 function cerrar(grafo: GrafoVehiculo, def: BuscarDef, mano: PiezaEnLaMano, pieza: PiezaColocada, objetivo: { pieza: Uid; punto: string }, ignorar: ReadonlySet<Uid>): CandidataMano {
   const otra = conQueChoca(grafo, def, pieza, ignorar);
   const { uniones, agarrados } = unionesDeConectores(grafo, def, pieza, objetivo.pieza);
-  const base = { pieza, uniones, controles: controlesDe(pieza, mano.def.categoria), objetivo, agarrados };
+  const base = { pieza, uniones, controles: controlesDe(pieza, mano.def.categoria), objetivo, agarrados, engrane: null };
   if (otra) return { ...base, valida: false, motivo: 'choca con otra pieza', noEncaja: { encaja: false, codigo: 'choca', motivo: 'choca con otra pieza', con: otra } };
-  return { ...base, valida: true, noEncaja: null };
+  return { ...base, ...conEngranes(grafo, def, { pieza, uniones }), valida: true, noEncaja: null };
+}
+
+/** F17 (D-153): la candidata con la unión `engranaje` de cada engranaje chico que toca, detrás de las suyas: todo entra en el mismo paso de Deshacer. */
+export function conEngranes<C extends Pick<Candidata, 'pieza' | 'uniones'>>(grafo: GrafoVehiculo, def: BuscarDef, c: C): C & { engrane: Engrane | null } {
+  const engranes = engranesDe(grafo, def, c.pieza);
+  const uniones = [...c.uniones];
+  for (const u of unionesDeEngrane(grafo, def, c.pieza, engranes)) uniones.push({ uid: nuevoUid({ ...grafo, uniones: [...grafo.uniones, ...uniones] }, 'u'), ...u });
+  return { ...c, uniones, engrane: engranes[0] ?? null };
 }
 
 /** F17 (D-151): la pose de una pieza que cierra un lazo (una biela entre la muñequilla y el bulón), en el marco del vehículo. */
@@ -150,10 +196,10 @@ export function candidataEnConector(grafo: GrafoVehiculo, def: BuscarDef, mano: 
   const objetivo = { pieza: s.puesta.pieza, punto: s.puesta.punto };
   if (!s.resultado.encaja) {
     const pieza = en(0);
-    return { pieza, uniones: [], controles: [], objetivo, valida: false, motivo: s.resultado.motivo, noEncaja: s.resultado, agarrados: [] };
+    return { pieza, uniones: [], controles: [], objetivo, valida: false, motivo: s.resultado.motivo, noEncaja: s.resultado, agarrados: [], engrane: null };
   }
   const lazo = cerrarLazo?.(grafo, def, mano, s) ?? null;
-  if (lazo && 'encaja' in lazo) return { pieza: en(0), uniones: [], controles: [], objetivo, valida: false, motivo: lazo.motivo, noEncaja: lazo, agarrados: [] };
+  if (lazo && 'encaja' in lazo) return { pieza: en(0), uniones: [], controles: [], objetivo, valida: false, motivo: lazo.motivo, noEncaja: lazo, agarrados: [], engrane: null };
   if (lazo) return cerrar(grafo, def, mano, piezaNueva(grafo, mano, lazo.posicion, lazo.giro), objetivo, new Set(lazo.ignorar));
   const acotar = (t: number) => Math.min(tope, Math.max(-tope, t));
   let tramos: number[];
@@ -193,5 +239,5 @@ export function candidataEnCelda(grafo: GrafoVehiculo, def: BuscarDef, mano: Pie
   // Como en la superficie: la caja de una pieza tallada no es su forma, y la nueva se apoya en su cara de verdad, por fuera.
   const ignorar = new Set(puesta && dp && (puesta.malla || esculpidaDe(dp, puesta)) ? [puesta.uid] : []);
   const c = cerrar(grafo, def, mano, pieza, { pieza: cara.pieza, punto: cara.cara.punto }, ignorar);
-  return c.uniones.some((u) => u.a.pieza === cara.pieza) ? c : null;
+  return c.uniones.some((u) => u.tipo === 'fija' && u.a.pieza === cara.pieza) ? c : null;
 }

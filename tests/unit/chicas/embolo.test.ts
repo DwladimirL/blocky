@@ -53,3 +53,25 @@ describe('émbolo en camisa', () => {
     expect(r.encaje).toMatchObject({ estado: 'conector', union: 'bisagra', noEncaja: null });
   });
 });
+
+describe('el volante en la punta del cigüeñal', () => {
+  const sinVolante = () => {
+    const g = structuredClone(MOTOR_CHICO_EJEMPLO);
+    g.piezas = g.piezas.filter((p) => p.uid !== U.volante);
+    g.uniones = g.uniones.filter((u) => u.a.pieza !== U.volante && u.b.pieza !== U.volante);
+    return g;
+  };
+  it('queda fijo al cigüeñal y no al bloque, aunque la punta y el costado estén a ras', () => {
+    const g = sinVolante();
+    const c = g.piezas.find((p) => p.uid === U.ciguenal)!;
+    const b = new Banco();
+    b.grafo = g;
+    const punta: [number, number, number] = [c.posicion[0] + 0.05, c.posicion[1] + 0.004, c.posicion[2] + 0.003];
+    const r = b.tomar('motor-volante', { diametro: 100 }).apuntar(punta, [1, 0.2, 0.2]);
+    expect(r.encaje).toMatchObject({ estado: 'cuadricula', union: 'fija' });
+    expect(r.candidata!.uniones.map((u) => [u.tipo, u.a.pieza])).toEqual([['fija', U.ciguenal]]);
+    const v = b.soltar();
+    expect(v.posicion[1]).toBeCloseTo(c.posicion[1], 6);
+    expect(v.posicion[2]).toBeCloseTo(c.posicion[2], 6);
+  });
+});

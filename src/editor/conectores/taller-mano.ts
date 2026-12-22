@@ -1,6 +1,7 @@
 // Nodo `encaje-conectores` (F16, D-138 a D-140): la capa del taller que lleva la pieza en la mano. Une `ManoEncaje` (que decide dónde cae la pieza) con el dedo, el
 // ratón y los mandos de la barra. Sin una pantalla enganchada (`ponerPantallaMano`) no hace nada y el taller coloca como en F10.
 import { Vector3 } from 'three';
+import { esChica } from '../../catalogo/chicas/comunes';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { EncajeEnMano, GuiaEncaje } from '../../contratos/conectores';
 import { GIRO_MANO_GRADOS } from '../../contratos/conectores';
@@ -8,6 +9,7 @@ import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
 import type { DiferenciaStats } from '../../contratos/stats';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { diferenciaGrafos } from '../../stats/calculo';
+import type { Engrane } from '../../vehiculo/engranar';
 import type { Candidata } from '../candidata';
 import { grafoCon } from '../candidata';
 import type { CandidataEncaje } from '../encaje-superficie';
@@ -39,6 +41,10 @@ export interface VistaMano {
   /** «Sobre Bloque · …» y otras notas de la superficie. */
   nota: string | null;
   luces: LuzConector[];
+  /** F17: es una pieza del juego chico o de motor. */
+  chica?: boolean;
+  /** F17 (D-153): qué pasa con el engranaje que toca; ausente o null, nada. */
+  engrane?: Engrane | null;
   suelto: boolean;
   eje: EjeGiro | null;
   espejo: boolean;
@@ -141,7 +147,7 @@ export abstract class TallerMano extends TallerSeleccion {
   }
 
   protected punteroEn(x: number, y: number): PunteroMano {
-    return { rayo: this.escena.rayoPantalla(x, y), metrosPorPx: (f) => this.escena.metrosPorPx(f) };
+    return { rayo: this.escena.rayoPantalla(x, y), metrosPorPx: (f) => this.escena.metrosPorPx(f), tactil: this.ultimoTipoPuntero === 'touch' };
   }
 
   /** El puntero de ahora; sin ratón (teclado o dedo que aún no tocó), el centro de lo que se ve. */
@@ -165,7 +171,9 @@ export abstract class TallerMano extends TallerSeleccion {
     const c = this.candidata;
     const r = this.conEncaje ? this.mano!.resultado : null;
     const cara = r?.agarrados.length && c?.objetivo ? this.caraDe(c.objetivo.pieza, c.objetivo.punto) : null;
-    this.escena.mostrarAgarrados(r?.agarrados ?? [], cara);
+    // El paso viaja con la cara: `BotonesTaller.agarrar` dibuja chicos los de 25 mm (F17).
+    const conPaso = cara && { ...cara, pasoM: r!.pasoM };
+    this.escena.mostrarAgarrados(r?.agarrados ?? [], conPaso);
     if (h?.tipo !== 'pieza' || !this.activo || this.libre) return this.pantallaMano.alMano(null);
     const enSuelo: EncajeEnMano = { estado: c ? 'superficie' : 'lejos', candidatos: [], elegido: null, union: null, noEncaja: null };
     const d = this.def(h.id);
@@ -178,6 +186,8 @@ export abstract class TallerMano extends TallerSeleccion {
       motivo: c && !c.valida ? (c.motivo ?? 'ahí no cabe') : null,
       nota: c ? this.notaDe(c, true) : null,
       luces: r?.luces ?? [],
+      chica: !!d && esChica(d),
+      engrane: r?.engrane ?? null,
       suelto: this.mano!.suelto,
       eje: this.mano!.eje,
       espejo: this.espejo,

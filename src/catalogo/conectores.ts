@@ -4,10 +4,11 @@
 import { Vector3 } from 'three';
 import type { DefinicionPieza, PuntoUnion } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
-import { PASO_CUADRICULA_M, type Conector } from '../contratos/conectores';
+import { PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, type Conector } from '../contratos/conectores';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import { agujerosLocales } from '../vehiculo/agujeros';
 import { colliderEscalado, defAjustada, esculpidaDe, escalaDe, puntosEnVehiculo } from '../vehiculo/geometria';
+import { esChica } from './chicas/comunes';
 import { triangularMalla } from './malla/nucleo/triangular';
 
 /** El botón es un cuadrado bajo (`Encajar.md`): medio lado y alto, en m. */
@@ -15,12 +16,14 @@ export const MEDIO_LADO_BOTON_M = 0.035;
 export const ALTO_BOTON_M = 0.02;
 /** El canto del botón, en m: lo que su cara de arriba se mete por cada lado. */
 export const CANTO_BOTON_M = 0.005;
+/** Cuánto se achica el botón en una cuadrícula de ese paso: el de 25 mm mide 14 mm de lado y 4 mm de alto (F17, `MesaDetalle.md`), un quinto en todo. */
+export const escalaDeBoton = (pasoM: number): number => (pasoM < PASO_CUADRICULA_M ? 0.2 : 1);
 /** Holgura para comparar puntos y planos de una misma pieza, en m. */
 const IGUAL_M = 1e-3;
 
 /**
  * Una cara plana con su cuadrícula de botones, en el marco local de la pieza (ya con su tamaño; sin el reflejo de una pieza `espejada`). Los botones van cada
- * `PASO_CUADRICULA_M`, centrados en la región plana: `cuantos` por lado, y lo que sobra queda en el borde.
+ * `pasoM`, centrados en la región plana: `cuantos` por lado, y lo que sobra queda en el borde.
  */
 export interface CaraPlana {
   /** El punto de unión de fábrica de esta cara: con él se guarda la unión. */
@@ -32,6 +35,8 @@ export interface CaraPlana {
   v: Vec3;
   largoM: [number, number];
   cuantos: [number, number];
+  /** De un botón al de al lado: 0,125 m, o 0,025 en una pieza chica (F17). */
+  pasoM: number;
   /** `boton`: sale; `base`: ahí entra. Las dos se dibujan y encajan igual (D-138). */
   tipo: 'boton' | 'base';
   /** Los lugares de la cuadrícula que de verdad caen en la cara (una cara redonda o tallada no los tiene todos): índice `j · cuantos[0] + i`. */
@@ -39,8 +44,8 @@ export interface CaraPlana {
 }
 
 /** Cuántos botones caben en un largo, en m. */
-export function botonesEnLargo(largoM: number): number {
-  return Math.max(0, Math.floor(largoM / PASO_CUADRICULA_M + 1e-6));
+export function botonesEnLargo(largoM: number, pasoM: number = PASO_CUADRICULA_M): number {
+  return Math.max(0, Math.floor(largoM / pasoM + 1e-6));
 }
 
 const v3 = (v: Vector3): Vec3 => [v.x, v.y, v.z];
@@ -56,20 +61,52 @@ function ejesDeCara(n: Vector3): [Vector3, Vector3] {
 }
 
 /** El centro del lugar `i` de la cuadrícula, en el marco local. */
-export function lugarDeBoton(c: Pick<CaraPlana, 'centro' | 'u' | 'v' | 'cuantos'>, i: number): Vec3 {
+export function lugarDeBoton(c: Pick<CaraPlana, 'centro' | 'u' | 'v' | 'cuantos' | 'pasoM'>, i: number): Vec3 {
   const [nu, nv] = c.cuantos;
-  const a = ((i % nu) - (nu - 1) / 2) * PASO_CUADRICULA_M;
-  const b = (Math.floor(i / nu) - (nv - 1) / 2) * PASO_CUADRICULA_M;
+  const a = ((i % nu) - (nu - 1) / 2) * c.pasoM;
+  const b = (Math.floor(i / nu) - (nv - 1) / 2) * c.pasoM;
   return [0, 1, 2].map((k) => c.centro[k]! + c.u[k]! * a + c.v[k]! * b) as Vec3;
 }
 
-export const idDeBoton = (c: Pick<CaraPlana, 'punto' | 'tipo'>, lugar: number): string => `${c.tipo}-${c.punto}${lugar + 1}`;
+/** Cómo se mira una cara grande con la cuadrícula de 25 mm: se arma la primera vez que hace falta. */
+const FINAS = new WeakMap<CaraPlana, { armar: () => CaraPlana; hecha?: CaraPlana }>();
 
-function armarCara(punto: PuntoUnion, centro: Vector3, n: Vector3, u: Vector3, v: Vector3, largoM: [number, number], cabe: ((p: Vector3) => boolean) | null): CaraPlana | null {
-  const cuantos: [number, number] = [botonesEnLargo(largoM[0]), botonesEnLargo(largoM[1])];
+/**
+ * La misma cara con botones cada 25 mm (F17, D-149): con ella encaja una pieza chica sobre una grande. En una pieza chica es ella misma. La cara grande se sigue
+ * dibujando con sus botones de 125 mm.
+ */
+export function caraFina(c: CaraPlana): CaraPlana {
+  const f = FINAS.get(c);
+  return f ? (f.hecha ??= f.armar()) : c;
+}
+const REFINADAS = new WeakSet<CaraPlana>();
+
+/** «boton-y+5»; en una cara grande mirada cada 25 mm, «boton-y+:5», que es otro sitio. */
+export const idDeBoton = (c: CaraPlana, lugar: number): string => `${c.tipo}-${c.punto}${REFINADAS.has(c) ? ':' : ''}${lugar + 1}`;
+
+type Cabe = ((p: Vector3) => boolean) | null;
+
+function armarCara(punto: PuntoUnion, centro: Vector3, n: Vector3, u: Vector3, v: Vector3, largoM: [number, number], cabe: Cabe, pasoM: number, redonda = false): CaraPlana | null {
+  const c = conCuadricula(punto, centro, n, u, v, largoM, cabe, pasoM, redonda);
+  if (c && pasoM > PASO_CUADRICULA_FINO_M) {
+    FINAS.set(c, {
+      armar: () => {
+        const fina = conCuadricula(punto, centro, n, u, v, largoM, cabe, PASO_CUADRICULA_FINO_M, redonda)!;
+        REFINADAS.add(fina);
+        return fina;
+      },
+    });
+  }
+  return c;
+}
+
+function conCuadricula(punto: PuntoUnion, centro: Vector3, n: Vector3, u: Vector3, v: Vector3, largoM: [number, number], cabe: Cabe, pasoM: number, redonda: boolean): CaraPlana | null {
+  // F17: cada 25 mm, una cara redonda lleva siempre un botón en su centro: un volante de cualquier diámetro queda centrado en la punta de su cigüeñal.
+  const conCentro = (x: number) => (redonda && pasoM === PASO_CUADRICULA_FINO_M && x > 0 && x % 2 === 0 ? x + 1 : x);
+  const cuantos: [number, number] = [conCentro(botonesEnLargo(largoM[0], pasoM)), conCentro(botonesEnLargo(largoM[1], pasoM))];
   if (cuantos[0] < 1 || cuantos[1] < 1) return null;
-  const c: CaraPlana = { punto: punto.id, centro: v3(centro), normal: v3(n), u: v3(u), v: v3(v), largoM, cuantos, tipo: n.x + n.y + n.z < 0 ? 'base' : 'boton', lugares: [] };
-  const m = MEDIO_LADO_BOTON_M;
+  const c: CaraPlana = { punto: punto.id, centro: v3(centro), normal: v3(n), u: v3(u), v: v3(v), largoM, cuantos, pasoM, tipo: n.x + n.y + n.z < 0 ? 'base' : 'boton', lugares: [] };
+  const m = MEDIO_LADO_BOTON_M * escalaDeBoton(pasoM);
   for (let i = 0; i < cuantos[0] * cuantos[1]; i++) {
     const p = new Vector3(...lugarDeBoton(c, i));
     const esquinas = cabe ? [p, ...[[m, m], [m, -m], [-m, m], [-m, -m]].map(([a, b]) => p.clone().addScaledVector(u, a!).addScaledVector(v, b!))] : [];
@@ -89,7 +126,7 @@ function triangulosTallados(d: DefinicionPieza, p: PiezaColocada): [Vec3, Vec3, 
 }
 
 /** La región plana de una cara tallada: los triángulos en el plano del punto. */
-function caraTallada(punto: PuntoUnion, tris: readonly [Vec3, Vec3, Vec3][]): CaraPlana | null {
+function caraTallada(punto: PuntoUnion, tris: readonly [Vec3, Vec3, Vec3][], pasoM: number): CaraPlana | null {
   const n = new Vector3(...punto.normal).normalize();
   const o = new Vector3(...punto.posicion);
   const propios: [Vector3, Vector3, Vector3][] = [];
@@ -115,7 +152,7 @@ function caraTallada(punto: PuntoUnion, tris: readonly [Vec3, Vec3, Vec3][]): Ca
         return borde.clone().cross(p.clone().sub(x)).dot(n) >= -1e-6 * Math.max(1, borde.length());
       }),
     );
-  return armarCara(punto, centro, n, u, v, [u1 - u0, v1 - v0], dentro);
+  return armarCara(punto, centro, n, u, v, [u1 - u0, v1 - v0], dentro, pasoM);
 }
 
 /** Los puntos de unión con nombre en el marco local, con el tamaño de la pieza y sin su reflejo. */
@@ -126,8 +163,23 @@ function puntosLocales(d: DefinicionPieza, p: PiezaColocada): PuntoUnion[] {
 
 const INDICE = { x: 0, y: 1, z: 2 } as const;
 
+/** F17: un botón no va sobre la boca de un agujero o de un cilindro declarados que salen a esa cara (el bloque de motor). null si a la cara no sale ninguno. */
+function fueraDeBocas(bocas: readonly Conector[], centro: Vector3, n: Vector3): Cabe {
+  const aqui = bocas.flatMap((c) => {
+    const eje = new Vector3(...c.eje);
+    if (Math.abs(eje.dot(n)) < 0.999) return [];
+    const boca = new Vector3(...c.posicion).addScaledVector(n, c.largoM / 2);
+    return Math.abs(boca.clone().sub(centro).dot(n)) < 2e-3 ? [{ boca, radioM: c.radioM }] : [];
+  });
+  if (!aqui.length) return null;
+  return (p) => aqui.every(({ boca, radioM }) => {
+    const d = p.clone().sub(boca);
+    return d.addScaledVector(n, -d.dot(n)).length() >= radioM;
+  });
+}
+
 /**
- * Las caras planas de una pieza donde van botones: las que tienen un punto de unión fijo con nombre y al menos 0,125 m por lado. No llevan una cara curva, una
+ * Las caras planas de una pieza donde van botones: las que tienen un punto de unión fijo con nombre y al menos 0,125 m por lado (0,025 en una pieza chica, F17). No llevan una cara curva, una
  * con agujeros (ahí entra un eje, no un botón) ni las ruedas, hélices y cintas, que no se arman por sus caras. Marco local, sin el reflejo de `espejada`.
  */
 export function carasDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): CaraPlana[] {
@@ -137,6 +189,9 @@ export function carasDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Cara
   const col = colliderEscalado(d, p);
   const tallada = triangulosTallados(d, p);
   const ahusada = !tallada && !!p.parametros?.ahusado;
+  const chica = esChica(d);
+  const pasoM = chica ? PASO_CUADRICULA_FINO_M : PASO_CUADRICULA_M;
+  const bocas = chica ? declarados(d, p).filter((c) => c.clase === 'agujero' || c.clase === 'camisa') : [];
   const r: CaraPlana[] = [];
   for (const punto of puntos) {
     const n = new Vector3(...punto.normal).normalize();
@@ -145,15 +200,17 @@ export function carasDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Cara
     // El Ahusado achica la cara de arriba e inclina las de los lados: solo la de abajo sigue entera.
     if (ahusada && punto.normal[1] > -0.999) continue;
     let c: CaraPlana | null = null;
-    if (tallada) c = caraTallada(punto, tallada);
+    if (tallada) c = caraTallada(punto, tallada, pasoM);
     else if (eje >= 0 && col.tipo === 'caja') {
       const [u, v] = ejesDeCara(n);
       const largo = (x: Vector3) => Math.abs(x.x) * col.medidas[0] + Math.abs(x.y) * col.medidas[1] + Math.abs(x.z) * col.medidas[2];
-      c = armarCara(punto, n.clone().multiplyScalar(col.medidas[eje]! / 2), n, u, v, [largo(u), largo(v)], null);
+      const centro = n.clone().multiplyScalar(col.medidas[eje]! / 2);
+      c = armarCara(punto, centro, n, u, v, [largo(u), largo(v)], fueraDeBocas(bocas, centro, n), pasoM);
     } else if (eje >= 0 && col.tipo === 'cilindro' && eje === INDICE[col.eje]) {
       const [u, v] = ejesDeCara(n);
       const centro = n.clone().multiplyScalar(col.alto / 2);
-      c = armarCara(punto, centro, n, u, v, [col.radio * 2, col.radio * 2], (x) => x.distanceTo(centro) <= col.radio + 1e-6);
+      const fuera = fueraDeBocas(bocas, centro, n);
+      c = armarCara(punto, centro, n, u, v, [col.radio * 2, col.radio * 2], (x) => x.distanceTo(centro) <= col.radio + 1e-6 && (!fuera || fuera(x)), pasoM, true);
     }
     if (c) r.push(c);
   }
@@ -191,7 +248,7 @@ function ejeDe(d: DefinicionPieza, p: PiezaColocada): Conector[] {
 /** Los conectores que declara la definición, con la escala de la pieza: el largo crece a lo largo del eje; el grueso, con el lado más ancho. */
 function declarados(d: DefinicionPieza, p: PiezaColocada): Conector[] {
   const s = escalaDe(p);
-  return d.conectores!.map((c) => {
+  return (d.conectores ?? []).map((c) => {
     const largo = Math.hypot(...c.eje.map((x, i) => x * s[i]!));
     const lados = s.filter((_, i) => Math.abs(c.eje[i]!) < 0.5);
     return { ...c, posicion: c.posicion.map((x, i) => x * s[i]!) as Vec3, largoM: c.largoM * largo, radioM: c.radioM * (lados.length ? Math.max(...lados) : 1) };
@@ -207,7 +264,7 @@ export function pasantesDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): C
 
 /** El botón de un lugar de la cara, como conector. */
 export function botonDeCara(c: CaraPlana, lugar: number): Conector {
-  return { id: idDeBoton(c, lugar), clase: 'boton', sexo: c.tipo === 'boton' ? 'macho' : 'hembra', posicion: lugarDeBoton(c, lugar), eje: c.normal, radioM: MEDIO_LADO_BOTON_M, largoM: ALTO_BOTON_M, punto: c.punto };
+  return { id: idDeBoton(c, lugar), clase: 'boton', sexo: c.tipo === 'boton' ? 'macho' : 'hembra', posicion: lugarDeBoton(c, lugar), eje: c.normal, radioM: MEDIO_LADO_BOTON_M * escalaDeBoton(c.pasoM), largoM: ALTO_BOTON_M * escalaDeBoton(c.pasoM), punto: c.punto };
 }
 
 /** Todos los conectores de una pieza (D-137): los pasantes y los botones de sus caras. Con `conectores` en la definición, son esos y no los calculados. */
