@@ -7,7 +7,7 @@ import type { Vec3 } from '../contratos/comunes';
 import { PASO_CUADRICULA_M, type Conector } from '../contratos/conectores';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import { agujerosLocales } from '../vehiculo/agujeros';
-import { colliderEscalado, esculpidaDe, escalaDe, puntosEnVehiculo } from '../vehiculo/geometria';
+import { colliderEscalado, defAjustada, esculpidaDe, escalaDe, puntosEnVehiculo } from '../vehiculo/geometria';
 import { triangularMalla } from './malla/nucleo/triangular';
 
 /** El botón es un cuadrado bajo (`Encajar.md`): medio lado y alto, en m. */
@@ -130,7 +130,8 @@ const INDICE = { x: 0, y: 1, z: 2 } as const;
  * Las caras planas de una pieza donde van botones: las que tienen un punto de unión fijo con nombre y al menos 0,125 m por lado. No llevan una cara curva, una
  * con agujeros (ahí entra un eje, no un botón) ni las ruedas, hélices y cintas, que no se arman por sus caras. Marco local, sin el reflejo de `espejada`.
  */
-export function carasDePieza(d: DefinicionPieza, p: PiezaColocada): CaraPlana[] {
+export function carasDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): CaraPlana[] {
+  const d = defAjustada(deFabrica, p);
   if (d.categoria === 'rueda' || d.categoria === 'rueda-tren' || d.helice || d.cinta) return [];
   const puntos = puntosLocales(d, p).filter((x) => x.tipos.includes('fija') && !x.id.startsWith('agujero-'));
   const col = colliderEscalado(d, p);
@@ -198,7 +199,8 @@ function declarados(d: DefinicionPieza, p: PiezaColocada): Conector[] {
 }
 
 /** Los conectores por los que pasa algo (eje, pasador y agujero), sin los botones. Marco local. */
-export function pasantesDePieza(d: DefinicionPieza, p: PiezaColocada): Conector[] {
+export function pasantesDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Conector[] {
+  const d = defAjustada(deFabrica, p);
   if (d.conectores) return declarados(d, p).filter((c) => c.clase !== 'boton');
   return [...agujerosDe(d, p), ...ejeDe(d, p)];
 }
@@ -209,7 +211,8 @@ export function botonDeCara(c: CaraPlana, lugar: number): Conector {
 }
 
 /** Todos los conectores de una pieza (D-137): los pasantes y los botones de sus caras. Con `conectores` en la definición, son esos y no los calculados. */
-export function conectoresDePieza(d: DefinicionPieza, p: PiezaColocada): Conector[] {
+export function conectoresDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Conector[] {
+  const d = defAjustada(deFabrica, p);
   if (d.conectores) return declarados(d, p);
   return [...pasantesDePieza(d, p), ...carasDePieza(d, p).flatMap((c) => c.lugares.map((i) => botonDeCara(c, i)))];
 }

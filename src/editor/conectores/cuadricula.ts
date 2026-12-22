@@ -105,7 +105,7 @@ const TAPAS = new WeakMap<PiezaColocada, { clave: string; malla: unknown; esculp
 function tapaDe(def: BuscarDef, p: PiezaColocada): Tapa | null {
   const d = def(p.tipo);
   if (!d) return null;
-  const clave = JSON.stringify([p.uid, p.tipo, p.posicion, p.rotacion, p.parametros ?? null, p.espejada ?? false]);
+  const clave = JSON.stringify([p.uid, p.tipo, p.posicion, p.rotacion, p.parametros ?? null, p.espejada ?? false, p.medidas ?? null]);
   const previa = TAPAS.get(p);
   if (previa && previa.clave === clave && previa.malla === p.malla && previa.esculpido === p.esculpido) return previa.tapa;
   const caja = cajaParaChoque(d, p);

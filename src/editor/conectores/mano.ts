@@ -13,7 +13,7 @@ import type { EjeGiro } from '../giro';
 import { candidataEnCelda, candidataEnConector, caraDeLaMano, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
 import { celdaEnCara, giroSobreCara, lugaresLibres, caraTocada, type Celda } from './cuadricula';
 import { claveDeSitio, elegirSitio, sitiosCerca, type SitioConector } from './iman';
-import { conectoresPuestos, type CaraPuesta } from './puestos';
+import { conectoresPuestos, recibe, type CaraPuesta } from './puestos';
 import { nombreDeCara, nombreDeConector } from './nombres';
 
 /** Dónde apunta el dedo o el ratón: el rayo de la cámara y cuánto mide un píxel a cada fondo. */
@@ -188,6 +188,9 @@ export class ManoEncaje {
     const buenos = sitios.filter((s) => s.resultado.encaja);
     const fijado = this.fijado?.tipo === 'conector' ? this.fijado : null;
     let elegido = fijado ? (buenos.find((s) => claveDeSitio(s) === fijado.clave) ?? null) : elegirSitio(buenos, this.agarrado, p.metrosPorPx);
+    // F17: con un pistón que no cabe en el cilindro que se toca, lo útil es decirlo, y no saltar a otro agujero del mismo bloque que queda detrás.
+    const [e, enBoca] = [elegido, sitios.find((s) => s.puesta.clase === 'camisa')];
+    if (e && !fijado && enBoca && !enBoca.resultado.encaja && enBoca.puesta.pieza === e.puesta.pieza && enBoca.distanciaM <= e.distanciaM && enBoca.fondoM < e.fondoM) elegido = enBoca;
     if (!elegido) elegido = this.sitioQueNoVale(sitios, p);
     if (!elegido) return null;
     this.agarrado = elegido.resultado.encaja ? claveDeSitio(elegido) : null;
@@ -217,7 +220,7 @@ export class ManoEncaje {
 
   /** Dónde va el aro: en la boca del agujero que mira a la cámara, o en el tramo del eje donde queda la pieza. */
   private luzDe(s: SitioConector, p: PunteroMano, c: CandidataMano | null): Vector3 {
-    if (s.puesta.clase !== 'agujero') {
+    if (!recibe(s.puesta)) {
       const t = c ? new Vector3(...c.pieza.posicion).sub(s.puesta.posicion).dot(s.puesta.eje) : s.tramoM;
       return s.puesta.posicion.clone().addScaledVector(s.puesta.eje, Math.max(-s.puesta.largoM / 2, Math.min(s.puesta.largoM / 2, t)));
     }
@@ -387,7 +390,7 @@ export class ManoEncaje {
     if (!aqui) return null;
     const alLargo = d.dot(aqui.puesta.eje);
     if (Math.abs(alLargo) > 0.7) {
-      const paso = aqui.mano.clase === 'agujero' ? PASO_CUADRICULA_FINO_M : PASO_CUADRICULA_M;
+      const paso = recibe(aqui.mano) ? PASO_CUADRICULA_FINO_M : PASO_CUADRICULA_M;
       const q = r.candidata.pieza;
       const mio = conectoresPuestos(mano.def, q).pasantes.find((x) => x.id === aqui.mano.id)!;
       const t = mio.posicion.clone().sub(aqui.puesta.posicion).dot(aqui.puesta.eje);

@@ -6,7 +6,7 @@ import { parejaDeConectores, radiosIman } from '../../contratos/conectores';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import type { RayoVehiculo } from '../encaje-superficie';
-import { conectoresPuestos, pasaPor, type PasantePuesto } from './puestos';
+import { conectoresPuestos, DONDE_ENTRA, pasaPor, recibe, type PasantePuesto } from './puestos';
 
 /** Un sitio con conector para la pieza en la mano: qué conector suyo, cuál de la pieza puesta y qué darían. */
 export interface SitioConector {
@@ -36,14 +36,16 @@ function rayoYSegmento(o: Vector3, d: Vector3, centro: Vector3, eje: Vector3, mi
   return { distanciaM: p.distanceTo(o.clone().addScaledVector(d, fondoM)), fondoM, t };
 }
 
-/** Lo que se mide de un pasante: la boca de un agujero que mira a la cámara, o el tramo más cercano de un eje. */
+/** Lo que se mide de un pasante: la boca de un agujero o de un cilindro que mira a la cámara, o el tramo más cercano de un eje. */
 function medir(o: Vector3, d: Vector3, c: PasantePuesto): { distanciaM: number; fondoM: number; t: number } {
-  if (c.clase !== 'agujero') return rayoYSegmento(o, d, c.posicion, c.eje, c.largoM / 2);
+  if (!recibe(c)) return rayoYSegmento(o, d, c.posicion, c.eje, c.largoM / 2);
   const frente = c.eje.dot(d);
   if (Math.abs(frente) < 0.17) return { ...rayoYSegmento(o, d, c.posicion, c.eje, c.largoM / 2), t: 0 };
   const boca = c.posicion.clone().addScaledVector(c.eje, (frente < 0 ? 1 : -1) * (c.largoM / 2));
   const fondoM = Math.max(0, boca.clone().sub(o).dot(d));
-  return { distanciaM: boca.distanceTo(o.clone().addScaledVector(d, fondoM)), fondoM, t: 0 };
+  const alCentro = boca.distanceTo(o.clone().addScaledVector(d, fondoM));
+  // F17: la boca de un cilindro es ancha: tocarla en cualquier parte es apuntarle. Si no, ganaría el apoyo del cigüeñal, que pasa por debajo.
+  return { distanciaM: c.clase === 'camisa' ? Math.max(0, alCentro - c.radioM) : alCentro, fondoM, t: 0 };
 }
 
 /** Quién está dentro de un agujero: la pieza cuyo eje pasa por él, o la que gira en él con una bisagra puesta ahí a mano. null si está libre. */
@@ -60,6 +62,18 @@ export function quienOcupa(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, def
     if (Math.abs(largo) <= h.largoM / 2 + 1e-3 && dif.addScaledVector(h.eje, -largo).length() < 5e-3) return u.a.pieza === h.pieza ? u.b.pieza : u.a.pieza;
   }
   return null;
+}
+
+/**
+ * ¿Tiene algo que decir esta pareja? Dos que entran no se buscan entre sí. Con un émbolo o una camisa (F17), la pareja que no encaja solo cuenta si la pieza en la mano no
+ * tiene un conector que sí es para ese sitio: al llevar un pistón a una biela habla su bulón, no su costado.
+ */
+function seBuscan(mio: Conector, c: PasantePuesto, mios: readonly Conector[]): boolean {
+  if (!recibe(mio) && !recibe(c)) return false;
+  const pareja = (x: Conector) => DONDE_ENTRA[x.clase] === c.clase || DONDE_ENTRA[c.clase] === x.clase;
+  if (pareja(mio) || ![mio.clase, c.clase].some((k) => k === 'embolo' || k === 'camisa')) return true;
+  // Un pistón o un bloque ya puestos también tienen su bulón y su apoyo: por ellos se habla.
+  return c.clase !== 'embolo' && !mios.some(pareja);
 }
 
 /** Cuánto puede quedar un conector detrás de lo que toca el dedo sin contar como tapado, en m. */
@@ -85,19 +99,20 @@ export function sitiosCerca(grafo: GrafoVehiculo, def: BuscarDef, mano: readonly
       if (fondoTocadoM !== null && m.fondoM > fondoTocadoM + DETRAS_M) continue;
       let ocupa: Uid | null | undefined;
       for (const mio of mios) {
-        if (mio.clase !== 'agujero' && c.clase !== 'agujero') continue;
+        if (!seBuscan(mio, c, mios)) continue;
         let resultado: SitioConector['resultado'] = parejaDeConectores(mio, c);
-        if (resultado.encaja && c.clase === 'agujero') {
+        if (resultado.encaja && recibe(c)) {
           if (ocupa === undefined) ocupa = quienOcupa(grafo, def, c);
-          if (ocupa) resultado = { encaja: false, codigo: 'ocupado', motivo: 'el agujero ya lo usa otra pieza', con: ocupa };
+          if (ocupa) resultado = { encaja: false, codigo: 'ocupado', motivo: c.clase === 'camisa' ? 'el cilindro ya lo usa otra pieza' : 'el agujero ya lo usa otra pieza', con: ocupa };
         }
         r.push({ mano: mio, puesta: c, distanciaM: m.distanciaM, tramoM: m.t, fondoM: m.fondoM, resultado });
       }
     }
   }
-  // A igual distancia (los agujeros de una viga sobre el mismo eje) gana el del medio de la pieza en la mano.
+  // A igual distancia gana el que está más cerca de la cámara; y en el mismo sitio (los agujeros de una viga sobre el mismo eje), el del medio de la pieza en la mano.
   const alMedio = (s: SitioConector) => Math.hypot(...s.mano.posicion);
-  return r.sort((a, b) => (Math.abs(a.distanciaM - b.distanciaM) > 1e-6 ? a.distanciaM - b.distanciaM : alMedio(a) - alMedio(b)));
+  const distinto = (x: number, y: number) => Math.abs(x - y) > 1e-6;
+  return r.sort((a, b) => (distinto(a.distanciaM, b.distanciaM) ? a.distanciaM - b.distanciaM : distinto(a.fondoM, b.fondoM) ? a.fondoM - b.fondoM : alMedio(a) - alMedio(b)));
 }
 
 /** Un vecino tiene que estar a menos de esta parte de la distancia del agarrado para quitárselo. */
