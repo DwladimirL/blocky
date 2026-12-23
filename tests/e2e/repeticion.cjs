@@ -120,7 +120,8 @@ async function teclado(navegador) {
   // Tarea L: 3 pasos.
   await page.keyboard.press('Shift+KeyP');
   await page.keyboard.press('ArrowDown');
-  await dosCuadros(page);
+  // En una máquina lenta la barra tarda en decir ½×: el segundo ↓ espera a leerlo.
+  await page.waitForFunction(() => document.querySelector('[data-velocidad][aria-pressed="true"]')?.textContent.trim() === '½×', null, { timeout: 10000 });
   await page.keyboard.press('ArrowDown');
   await dosCuadros(page);
   afirmar((await velocidad(page)) === '¼×' && (await estado(page)) === 'marcha', 'Mayús + P, ↓, ↓: la repetición corre a ¼× (3 pasos)');

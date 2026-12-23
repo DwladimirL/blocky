@@ -106,9 +106,9 @@ describe('el motor de ejemplo', () => {
         const donde = new Vector3(...c.posicion).add(new Vector3(...p.posicion));
         expect(donde.distanceTo(new Vector3(...esperada.punto)), codigo).toBeLessThan(1e-6);
       }
-      // Lo que falta de pieza o de unión rompe el lazo; lo demás lo deja reconocido.
+      // Lo que falta de pieza o de unión rompe el lazo o destapa el cilindro; lo demás lo deja reconocido.
       const reconocido = motoresArmados(grafo, def).length;
-      const abierto = ['sin-ciguenal', 'sin-biela', 'sin-piston', 'sin-unir'].includes(codigo);
+      const abierto = ['sin-ciguenal', 'sin-biela', 'sin-piston', 'sin-culata', 'sin-unir'].includes(codigo);
       expect(reconocido, codigo).toBe(abierto ? 0 : 1);
     }
   });

@@ -151,6 +151,10 @@ export function filasDeHojaDano(raiz: ParentNode | null = typeof document === 'u
 /** El lado de la insignia «!», en m, y su parte de la medida del medio de la pieza: 0,34 m en un bloque de 0,5 m o en algo mayor, y menos en una pieza chica (BL-VR-30). */
 const LADO_INSIGNIA_M = 0.34;
 const INSIGNIA_DE_LA_PIEZA = 0.68;
+/** El lado del disco de una unión rota entre dos piezas grandes, en m. */
+const LADO_UNION_ROTA_M = 0.22;
+/** El lado del número de una fila de la hoja del daño, en m. */
+const LADO_NUMERO_M = 0.3;
 /** Lo menos y lo más que ocupa del alto de la pantalla. */
 const MINIMO_INSIGNIA = 0.022;
 const TOPE_INSIGNIA = 0.07;
@@ -928,7 +932,11 @@ export class Escena {
       if (pose) v.applyMatrix4(pose);
       const disco = new Sprite(new SpriteMaterial({ map: this.texturaUnionRota(), depthTest: false, transparent: true }));
       disco.position.copy(v);
-      disco.scale.setScalar(0.22);
+      // BL-T17-ARREGLOS (H5): a la medida de la más chica de las dos piezas, como la insignia «!»: en un motor de un palmo, 22 cm lo tapaban entero.
+      this.aLaMedida(disco, Math.min(LADO_UNION_ROTA_M, ...[u.a.pieza, u.b.pieza].flatMap((uid) => {
+        const m = this.mallas.get(uid);
+        return m ? [this.ladoDeInsignia(m.geometry)] : [];
+      })));
       disco.renderOrder = 12;
       disco.name = 'bl-union-rota';
       disco.userData.union = u.uid;
@@ -1284,8 +1292,10 @@ export class Escena {
       vistas.add(f.pieza);
       const caja = new Box3().setFromObject(m);
       const s = new Sprite(new SpriteMaterial({ map: this.texturaNumero(f.n), depthTest: false, transparent: true }));
-      s.position.set((caja.min.x + caja.max.x) / 2, caja.max.y + 0.22, (caja.min.z + caja.max.z) / 2);
-      s.scale.setScalar(0.3);
+      // El lado y lo que flota sobre la pieza, a su medida: en una chica, 30 cm taparían el motor.
+      const lado = Math.min(LADO_NUMERO_M, this.ladoDeInsignia(m.geometry));
+      s.position.set((caja.min.x + caja.max.x) / 2, caja.max.y + 0.73 * lado, (caja.min.z + caja.max.z) / 2);
+      this.aLaMedida(s, lado);
       s.renderOrder = 21;
       s.name = 'bl-insignia-dano';
       s.userData.pieza = f.pieza;
@@ -2166,11 +2176,21 @@ export class Escena {
       this.texturaInsignia = new CanvasTexture(c);
     }
     const s = new Sprite(new SpriteMaterial({ map: this.texturaInsignia, depthTest: false, transparent: true }));
-    if (!geometria.boundingBox) geometria.computeBoundingBox();
-    const lado = Math.min(LADO_INSIGNIA_M, INSIGNIA_DE_LA_PIEZA * geometria.boundingBox!.getSize(this.vInsignia).toArray().sort((a, b) => a - b)[1]!);
-    s.scale.setScalar(lado);
     s.renderOrder = 20;
     s.userData.insignia = true;
+    this.aLaMedida(s, Math.min(LADO_INSIGNIA_M, this.ladoDeInsignia(geometria)));
+    return s;
+  }
+
+  /** Lo que puede medir una insignia sobre esa pieza sin taparla, en m: una parte de su medida del medio. */
+  private ladoDeInsignia(geometria: BufferGeometry): number {
+    if (!geometria.boundingBox) geometria.computeBoundingBox();
+    return INSIGNIA_DE_LA_PIEZA * geometria.boundingBox!.getSize(this.vInsignia).toArray().sort((a, b) => a - b)[1]!;
+  }
+
+  /** Le da ese lado (m) a una marca que mira a la cámara, entre `MINIMO_INSIGNIA` y `TOPE_INSIGNIA` del alto de la pantalla. */
+  private aLaMedida(s: Sprite, lado: number): void {
+    s.scale.setScalar(lado);
     // F17: de cerca (la cámara «Motor») no crece más que un tope de la pantalla, para no tapar la pieza que marca; de lejos se sigue viendo. El paso siguiente de matrices parte otra vez de `scale`.
     s.onBeforeRender = (_r, _e, camara) => {
       if (!(camara instanceof PerspectiveCamera)) return;
@@ -2179,7 +2199,6 @@ export class Escena {
       const visto = Math.min(TOPE_INSIGNIA * alto, Math.max(MINIMO_INSIGNIA * alto, lado));
       if (visto !== lado) s.matrixWorld.scale(this.vInsignia.setScalar(visto / lado));
     };
-    return s;
   }
 
   /**

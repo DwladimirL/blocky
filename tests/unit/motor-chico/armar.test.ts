@@ -57,6 +57,7 @@ describe('armar solo con el encaje', () => {
     const larga = t.apuntar('biela', t.donde('ciguenal', 'munequilla'), COSTADO, { largo: 150 });
     expect(larga.encaje.noEncaja!.motivo).toBe('a la biela le sobran 50 mm hasta el pistón: ponla de 100 mm');
     t.poner('biela', t.donde('ciguenal', 'munequilla'), COSTADO, { largo: 100 });
+    t.poner('culata', t.donde('bloque', 'tapa'), ARRIBA);
     expect(motoresArmados(t.grafo, def)).toHaveLength(1);
   });
 
@@ -107,12 +108,12 @@ describe('lo que reconoce el juego', () => {
 
   it('el pistón y el bloque solos, unidos al revés (el pistón como primera pieza), son el mismo motor', () => {
     const g = motorAMano();
-    const suelto = { ...g, piezas: g.piezas.filter((p) => !['b1', 't1', 'k1'].includes(p.uid)), uniones: g.uniones.filter((u) => ['u2', 'u3', 'u4', 'u5'].includes(u.uid)), cables: [], anclaBanco: undefined };
+    const suelto = { ...g, piezas: g.piezas.filter((p) => !['b1', 't1'].includes(p.uid)), uniones: g.uniones.filter((u) => ['u2', 'u3', 'u4', 'u5', 'u6'].includes(u.uid)), cables: [], anclaBanco: undefined };
     const u = suelto.uniones.find((x) => x.uid === 'u5')!;
     const reves = { ...suelto, uniones: suelto.uniones.map((x) => (x === u ? { ...u, a: u.b, b: u.a, recorrido: [-u.recorrido![1], -u.recorrido![0]] as [number, number] } : x)) };
     expect(motoresArmados(suelto, def)).toHaveLength(1);
     expect(motoresArmados(reves, def)).toHaveLength(1);
-    expect(diagnosticarMotor(reves, def)!.faltas.map((f) => f.codigo)).toEqual(['sin-culata', 'sin-tanque']);
+    expect(diagnosticarMotor(reves, def)!.faltas.map((f) => f.codigo)).toEqual(['sin-tanque']);
   });
 
   it('«Mi primer motor» se reconoce como antes, y la guía no habla de él: no tiene bloque de motor', () => {

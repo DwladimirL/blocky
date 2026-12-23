@@ -1,17 +1,23 @@
 // BL-T17-GUIA (D-152): lo que dice la guía en cada estado, con su botón; nunca «Listo» si el motor no se reconoce o no tiene combustible; y los nombres de quien arma, escapados.
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { medidasAjustablesDe } from '../../../src/contratos/catalogo';
 import { CODIGOS_FALTA } from '../../../src/contratos/motor-chico';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
 import { filasAjustePieza } from '../../../src/editor/ajuste-pieza';
 import { textoLazo } from '../../../src/editor/motor-chico/lugar';
 import { CODIGO_EN_PANTALLA, GUIA_VACIA, vistaDeGuia, type OpcionesGuia, type VistaGuia } from '../../../src/editor/motor-chico/vista-guia';
+import { fijarCerrarLazo } from '../../../src/editor/conectores/candidatas';
+import { cerrarLazoDeMotor } from '../../../src/editor/motor-chico/cerrar-lazo';
 import { datosDeMedida, filasDeMedidas } from '../../../src/editor/motor-chico/vista-medidas';
 import { htmlGuia } from '../../../src/ui/guia-motor';
 import { diagnosticarConCompletar } from '../../../src/vehiculo/completar-motor';
 import { motoresDe } from '../../../src/vehiculo/guia-motor';
 import { motoresArmados } from '../../../src/vehiculo/reconocer-mecanismos';
 import { def, junto, motorAMano, sin, UIDS as U } from '../motor-chico/ayudas';
+
+// Como en el juego: la guía prueba su botón antes de ofrecerlo.
+beforeAll(() => fijarCerrarLazo(cerrarLazoDeMotor));
+afterAll(() => fijarCerrarLazo(null));
 
 const MESA: OpcionesGuia = { donde: 'mesa', hayVehiculo: false };
 const ver = (g: GrafoVehiculo, op: Partial<OpcionesGuia> & { cerca?: string } = {}): VistaGuia => {
@@ -35,7 +41,7 @@ const ESTADOS: [string, GrafoVehiculo, string, string][] = [
   ['la biela no da la vuelta', M({ carrera: 80, largo: 100, alto: 230 }), 'biela-no-gira', 'Ponerla de 130 mm'],
   ['el tope corta la carrera', M({ largo: 110, alto: 120 }), 'tope', 'Poner el bloque de 155 mm de alto'],
   ['algo choca con el cigüeñal', cubo(M(), [0.06, 0.58, 0], 0.1), 'choca', 'Elegir el Bloque'],
-  ['falta el tanque', sin(M(), U.tanque), 'sin-tanque', 'Poner tanque con cable'],
+  ['falta el tanque', sin(M(), U.tanque, U.chasis), 'sin-tanque', 'Poner tanque con cable'],
   ['falta el cable', { ...M(), cables: [] }, 'sin-cable', 'Cablear al tanque'],
 ];
 

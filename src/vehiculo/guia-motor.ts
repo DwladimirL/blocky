@@ -29,7 +29,7 @@ import {
 } from '../contratos/motor-chico';
 import { unionesSinRomper, type GrafoVehiculo, type PiezaColocada, type Union } from '../contratos/vehiculo';
 import { cajaOrientada, cajasOrientadasSolapan, colliderEscalado, cuaternionDe, defAjustada, esculpidaDe, v3, type BuscarDef, type CajaOrientada } from './geometria';
-import { cifrasBielaManivela, cuerposDelGrafo, motoresArmados } from './reconocer-mecanismos';
+import { cifrasBielaManivela, conectorEn, cuerposDelGrafo, culataEnTapa, motoresArmados, type ConectorPuesto } from './reconocer-mecanismos';
 
 const K = CONECTORES_MOTOR;
 /** Lo que se perdona en las medidas armadas, en m: el redondeo de las posiciones que se guardan (0,1 mm) y el de los giros. */
@@ -43,22 +43,7 @@ const redondo = (v: Vector3): Vec3 => v3(v).map(r6) as Vec3;
 
 // — Los conectores de una pieza puesta —
 
-export interface ConectorPuesto {
-  posicion: Vector3;
-  eje: Vector3;
-  radioM: number;
-  largoM: number;
-}
-
-/** Un conector de una pieza puesta, con sus medidas elegidas, en el marco del vehículo; null si la pieza no lo tiene. Pura. */
-export function conectorEn(d: DefinicionPieza | undefined, p: PiezaColocada, id: string): ConectorPuesto | null {
-  const c = d && defAjustada(d, p).conectores?.find((x) => x.id === id);
-  if (!c) return null;
-  const q = cuaternionDe(p.rotacion);
-  const s = p.espejada ? -1 : 1;
-  const girar = (v: Vec3) => new Vector3(s * v[0], v[1], v[2]).applyQuaternion(q);
-  return { posicion: girar(c.posicion).add(new Vector3(...p.posicion)), eje: girar(c.eje).normalize(), radioM: c.radioM, largoM: c.largoM };
-}
+export { conectorEn, type ConectorPuesto };
 
 // — La cuenta del lazo desde las medidas —
 
@@ -169,6 +154,17 @@ interface Lectura {
 const otra = (u: Union, uid: Uid): Uid => (u.a.pieza === uid ? u.b.pieza : u.a.pieza);
 const lejos = (a: PiezaColocada, b: PiezaColocada) => new Vector3(...a.posicion).distanceTo(new Vector3(...b.posicion));
 
+/**
+ * ¿Entra ese cigüeñal en el apoyo por su muñón? Por la muñequilla también cabe, pero así gira sobre la biela y el pistón no se mueve: hay motores guardados de esa manera.
+ */
+function porElMunon(def: BuscarDef, bloque: PiezaColocada, ciguenal: PiezaColocada): boolean {
+  const apoyo = conectorEn(def(bloque.tipo), bloque, K.bloque.apoyo);
+  const [munon, munequilla] = [K.ciguenal.munon, K.ciguenal.munequilla].map((id) => conectorEn(def(ciguenal.tipo), ciguenal, id));
+  if (!apoyo || !munon || !munequilla) return true;
+  const alEje = (c: ConectorPuesto) => c.posicion.clone().sub(apoyo.posicion).cross(apoyo.eje).length();
+  return alEje(munon) <= alEje(munequilla);
+}
+
 /** Lee los motores del vehículo: cada bloque con las piezas que tiene unidas y, en lo que le falte, las sueltas más cercanas. Una unión rota no une. */
 function leer(entrada: GrafoVehiculo, def: BuscarDef): Lectura | null {
   if (!entrada.piezas.some((p) => papelDeTipo(p.tipo) === 'bloque')) return null;
@@ -192,7 +188,8 @@ function leer(entrada: GrafoVehiculo, def: BuscarDef): Lectura | null {
   // 1. Lo unido, desde el bloque: el cigüeñal en su apoyo y el pistón en su cilindro; la biela, desde cualquiera de los dos; y el pistón, desde la biela.
   for (const t of tramos) {
     const c = unida(t.bloque.uid, 'bisagra', 'ciguenal');
-    if (c) [t.apoyo, t.ciguenal] = [c[0], usar(c[1])];
+    if (c) t.ciguenal = usar(c[1]);
+    if (c && porElMunon(def, t.bloque, c[1])) t.apoyo = c[0];
     const p = unida(t.bloque.uid, 'corredera', 'piston');
     if (p) [t.cilindro, t.piston] = [p[0], usar(p[1])];
   }
@@ -211,14 +208,13 @@ function leer(entrada: GrafoVehiculo, def: BuscarDef): Lectura | null {
       if (p) [t.bulon, t.piston] = [p[0], usar(p[1])];
     }
   }
-  // 2. La culata: la que está fija a este bloque o, soldada o fija a otra cosa del mismo cuerpo, la que está en su tapa.
-  const culatas = grafo.piezas.filter((p) => papel.get(p.uid) === 'culata');
+  // 2. La culata: la que cubre el cilindro. Una pegada a un costado es suya, pero no lo tapa: hay que llevarla a su lugar.
   for (const t of tramos) {
-    const fija = unida(t.bloque.uid, 'fija', 'culata')?.[1];
-    const tapa = conectorEn(def(t.bloque.tipo), t.bloque, K.bloque.tapa);
-    const puesta = fija ?? culatas.find((k) => !usadas.has(k.uid) && cuerpo.get(k.uid) === cuerpo.get(t.bloque.uid) && !!tapa && (conectorEn(def(k.tipo), k, K.culata.base)?.posicion.distanceTo(tapa.posicion) ?? 1) < 0.005);
+    const puesta = culataEnTapa(grafo.piezas, def, cuerpo, t.bloque);
     if (puesta) [t.culata, t.tapado] = [usar(puesta), true];
   }
+  for (const t of tramos) if (!t.culata) t.culata = unida(t.bloque.uid, 'fija', 'culata')?.[1];
+  for (const t of tramos) if (t.culata) usar(t.culata);
   // 3. Las sueltas, a lo que le falte al bloque más cercano.
   for (const busco of ['ciguenal', 'biela', 'piston', 'culata'] as const) {
     const parejas = grafo.piezas
@@ -484,6 +480,28 @@ function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid
     r.push({ codigo, pieza: pieza.uid, con: con?.uid ?? null, conector, punto: punto ?? marcar(l, pieza, conector), titulo, texto, ...(accion ? { accion } : {}), eslabon, tramo: t });
   const { bloque, ciguenal, biela, piston, culata } = t;
 
+  const juntar = (eslabon: EslabonMotor, a: PiezaColocada, ca: string, b: PiezaColocada, cb: string) => {
+    const [pa, pb] = [papelDeTipo(a.tipo)!, papelDeTipo(b.tipo)!];
+    const [xa, xb] = [conectorEn(l.def(a.tipo), a, ca), conectorEn(l.def(b.tipo), b, cb)];
+    const hueco = xa && xb ? mm(xa.posicion.distanceTo(xb.posicion)) : 0;
+    const titulo = `Falta unir ${NOMBRE_DE_PAPEL[pa]} ${A_PAPEL[pb]}`;
+    const anchoP = elegida('piston', 'diametro', b);
+    const anchoC = elegida('bloque', 'diametro', a);
+    if (eslabon === 'cilindro' && anchoP > anchoC) {
+      di(eslabon, 'sin-unir', a, b, ca, titulo, `El pistón no entra en el cilindro: mide ${anchoP} mm y el cilindro, ${anchoC}. Ponlo de ${anchoC} mm.`, { tipo: 'ajustar', pieza: b.uid, medida: 'diametro', valor: anchoC });
+    } else if (eslabon === 'culata' && l.cuerpo.get(a.uid) === l.cuerpo.get(b.uid)) {
+      di(eslabon, 'sin-unir', a, b, ca, 'La culata no tapa el cilindro', 'La culata no tapa el cilindro: está pegada en otro lado. Va arriba del bloque; sin ella ahí, el gas se escapa y no empuja.', { tipo: 'juntar' });
+    } else di(eslabon, 'sin-unir', a, b, ca, titulo, `${titulo}. ${hueco > 0 ? `Están a ${hueco} mm una de la otra.` : 'Están juntas, pero sueltas.'}`, { tipo: 'juntar' });
+  };
+
+  // El cigüeñal.
+  if (ciguenal && !t.apoyo) {
+    const alReves = (l.uniones.get(bloque.uid) ?? []).some((u) => u.tipo === 'bisagra' && otra(u, bloque.uid) === ciguenal.uid);
+    if (alReves) {
+      di('apoyo', 'sin-unir', bloque, ciguenal, K.bloque.apoyo, 'El cigüeñal está puesto por la muñequilla', 'El cigüeñal está puesto por la muñequilla, que es donde va la biela: así no mueve el pistón. En el apoyo del bloque va su eje del medio.', { tipo: 'juntar' });
+    } else juntar('apoyo', bloque, K.bloque.apoyo, ciguenal, K.ciguenal.munon);
+  }
+
   // Piezas.
   if (!ciguenal) di('apoyo', 'sin-ciguenal', bloque, null, K.bloque.apoyo, 'Falta el cigüeñal', 'Falta el cigüeñal: entra en el apoyo del bloque y es lo que gira.', { tipo: 'tomar', papel: 'ciguenal' });
   if (!biela) {
@@ -498,18 +516,6 @@ function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid
   if (!culata) di('culata', 'sin-culata', bloque, null, K.bloque.tapa, 'Falta la culata', 'Falta la culata: tapa el cilindro por arriba. Sin ella, el gas se escapa y no empuja.', { tipo: 'tomar', papel: 'culata' });
 
   // Uniones.
-  const juntar = (eslabon: EslabonMotor, a: PiezaColocada, ca: string, b: PiezaColocada, cb: string) => {
-    const [pa, pb] = [papelDeTipo(a.tipo)!, papelDeTipo(b.tipo)!];
-    const [xa, xb] = [conectorEn(l.def(a.tipo), a, ca), conectorEn(l.def(b.tipo), b, cb)];
-    const hueco = xa && xb ? mm(xa.posicion.distanceTo(xb.posicion)) : 0;
-    const titulo = `Falta unir ${NOMBRE_DE_PAPEL[pa]} ${A_PAPEL[pb]}`;
-    const anchoP = elegida('piston', 'diametro', b);
-    const anchoC = elegida('bloque', 'diametro', a);
-    if (eslabon === 'cilindro' && anchoP > anchoC) {
-      di(eslabon, 'sin-unir', a, b, ca, titulo, `El pistón no entra en el cilindro: mide ${anchoP} mm y el cilindro, ${anchoC}. Ponlo de ${anchoC} mm.`, { tipo: 'ajustar', pieza: b.uid, medida: 'diametro', valor: anchoC });
-    } else di(eslabon, 'sin-unir', a, b, ca, titulo, `${titulo}. ${hueco > 0 ? `Están a ${hueco} mm una de la otra.` : 'Están juntas, pero sueltas.'}`, { tipo: 'juntar' });
-  };
-  if (ciguenal && !t.apoyo) juntar('apoyo', bloque, K.bloque.apoyo, ciguenal, K.ciguenal.munon);
   if (ciguenal && biela && !t.munequilla) juntar('munequilla', ciguenal, K.ciguenal.munequilla, biela, K.biela.pie);
   if (biela && piston && !t.bulon) juntar('bulon', biela, K.biela.cabeza, piston, K.piston.bulon);
   if (piston && (!t.cilindro || elegida('piston', 'diametro', piston) > elegida('bloque', 'diametro', bloque))) juntar('cilindro', bloque, K.bloque.cilindro, piston, K.piston.costado);
@@ -539,6 +545,9 @@ function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid
       const porArriba = a.largoM + a.radioM > a.bulon[1];
       const quien = arreglo && { bloque, ciguenal, biela, piston, culata, volante: undefined }[arreglo.papel];
       const nombre = arreglo?.papel === 'biela' ? 'Pon la biela de' : arreglo?.papel === 'bloque' ? 'Sube el bloque a' : 'Pon la carrera de';
+      // Ninguna medida lo arregla sola: primero la biela más parecida con la que sirve algún bloque, y después el alto de ese bloque.
+      const otraBiela = arreglo ? undefined : valores('biela', 'largo', largo, (v) => v >= RELACION_BIELA_MOTOR[0] * carrera).find((v) => altoPara(l.def, medidasDelTramo(t), v) !== undefined);
+      const suAlto = otraBiela === undefined ? undefined : altoPara(l.def, medidasDelTramo(t), otraBiela);
       const igual = arreglo && quien && elegida(arreglo.papel, arreglo.medida, quien) === arreglo.valor;
       di(
         'cilindro',
@@ -547,8 +556,8 @@ function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid
         piston,
         K.bloque.cilindro,
         'El pistón pega antes de terminar',
-        `El pistón pega antes de terminar la vuelta: con carrera de ${carrera} mm y biela de ${largo} mm ${porArriba ? 'sale por arriba' : 'no cabe entero en'} ${porArriba ? 'del' : 'el'} cilindro.${arreglo && !igual ? ` ${nombre} ${arreglo.valor} mm.` : igual ? ' Quita el pistón y vuelve a ponerlo: la medida sirve, el tope quedó de antes.' : ' Cambia la biela y el alto del bloque.'}`,
-        arreglo && quien && !igual ? { tipo: 'ajustar', pieza: quien.uid, medida: arreglo.medida, valor: arreglo.valor } : undefined,
+        `El pistón pega antes de terminar la vuelta: con carrera de ${carrera} mm y biela de ${largo} mm ${porArriba ? 'sale por arriba' : 'no cabe entero en'} ${porArriba ? 'del' : 'el'} cilindro.${arreglo && !igual ? ` ${nombre} ${arreglo.valor} mm.` : igual ? ' Quita el pistón y vuelve a ponerlo: la medida sirve, el tope quedó de antes.' : otraBiela === largo ? ` Pon el bloque de ${suAlto} mm de alto.` : otraBiela !== undefined ? ` Pon la biela de ${otraBiela} mm y el bloque de ${suAlto} mm de alto.` : ' Cambia la biela y el alto del bloque.'}`,
+        arreglo && quien && !igual ? { tipo: 'ajustar', pieza: quien.uid, medida: arreglo.medida, valor: arreglo.valor } : suAlto !== undefined && otraBiela === largo ? { tipo: 'ajustar', pieza: bloque.uid, medida: 'alto', valor: suAlto } : otraBiela !== undefined ? { tipo: 'ajustar', pieza: biela.uid, medida: 'largo', valor: otraBiela } : undefined,
       );
     }
   }
@@ -602,6 +611,8 @@ function faltaDeCombustible(l: Lectura, tramos: PiezasDelTramo[], litros: Readon
 }
 
 const orden = new Map<CodigoFalta, number>(CODIGOS_FALTA.map((c, i) => [c, i]));
+/** El orden en que se dicen. Un cigüeñal que está pero no gira en su apoyo va donde iría el que falta: sin él, la biela no tiene dónde ir. */
+const lugarDeFalta = (f: FaltaDeTramo): number => orden.get(f.codigo === 'sin-unir' && f.eslabon === 'apoyo' ? 'sin-ciguenal' : f.codigo)!;
 
 /**
  * `diagnosticarMotor` con quién contesta por «Completar». Va por parámetro porque «Completar» vive aparte (`completar-motor.ts`, D-152) y se puede quitar: con null, ninguna
@@ -625,7 +636,7 @@ export function diagnosticadorDeMotor(completar: PreguntarCompletar | null): Dia
         const f = faltaDeCombustible(l, juntos, op.litros);
         if (f) faltas.push(f);
       }
-      faltas.sort((a, b) => orden.get(a.codigo)! - orden.get(b.codigo)! || ESLABONES_MOTOR.indexOf(a.eslabon) - ESLABONES_MOTOR.indexOf(b.eslabon));
+      faltas.sort((a, b) => lugarDeFalta(a) - lugarDeFalta(b) || ESLABONES_MOTOR.indexOf(a.eslabon) - ESLABONES_MOTOR.indexOf(b.eslabon));
       return { tramos, delMotor, faltas };
     });
     const aMedias = motores.filter((m) => m.faltas.length > 0);

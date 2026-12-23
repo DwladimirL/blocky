@@ -7,7 +7,7 @@ import type { SalidaMesa, VistaMesa } from '../editor/taller/mesa';
 import { masaDePiezasKg } from '../ensambles/guardar';
 import { TableroMesa } from '../render/aislar';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
-import { type AvisoMesa, detalleDeConjunto, EVENTO_ABRIR_MESA, PantallaDeMesa, TEXTO_ENTRADA } from '../ui/mesa';
+import { type AvisoMesa, detalleDeConjunto, EVENTO_ABRIR_MESA, PantallaDeMesa } from '../ui/mesa';
 import type { Contexto } from './contexto';
 import { conjuntoEnBanco } from './prueba';
 import { diagnosticarEnTaller, masaDelVehiculoKg } from './taller';
@@ -72,8 +72,8 @@ export function registrarMesa(ctx: Contexto): void {
 
   const abrir = (id: string | null) => {
     const r = taller.abrirMesa(id);
+    // Vacía no hace falta otro aviso: la guía y la línea de abajo ya dicen por dónde se empieza.
     if (!r.ok) ui.aviso(r.motivo, 'mal');
-    else if (!taller.vistaMesa()?.piezas.length) ui.aviso(TEXTO_ENTRADA);
   };
   document.addEventListener(EVENTO_ABRIR_MESA, () => abrir(null));
   entrada.fijarConsultaMesa(() => (ctx.prueba || ctx.modoViaAbierto() ? null : taller.teclaMesa));

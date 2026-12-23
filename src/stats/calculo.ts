@@ -12,10 +12,11 @@ import { datosCohete } from '../fisica/cohete';
 import { centroDePieza, esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
+import { bloquesSinTapa } from '../vehiculo/reconocer-mecanismos';
 import { cifrasCarro } from './carro';
 import { cifrasCohete, empujeEfectivoN } from './cohete';
 import type { ClaveMotor } from './motor';
-import { cifrasMotor } from './motor';
+import { CLAVES_MOTOR, cifrasMotor } from './motor';
 import type { ClaveMecanismo } from './mecanismo';
 import { cifrasHojaMecanismo } from './mecanismo';
 import type { ClaveTren } from './tren';
@@ -23,7 +24,9 @@ import { aporteTren, CLAVES_TREN, cifrasTren, velocidadConParTopeMs } from './tr
 import { motivoMallaAbierta, resumenMallas } from './mallas';
 
 /** Motivo de la «Potencia» eléctrica con un motor armado a mano y ninguno eléctrico (D-154): sí hay motor, pero la suya sale en `potenciaMotor`. */
-export const MOTIVO_POTENCIA_ARMADO = 'no hay motor eléctrico: aquí no se cuenta el motor armado a mano';
+export const MOTIVO_POTENCIA_ARMADO = 'esta es la de motores eléctricos; la del motor que armaste está en «Potencia del motor»';
+/** Motivo de las cifras del motor con uno armado a mano sin su culata en la tapa (D-151, BL-T17-ARREGLOS): no empuja. */
+export const MOTIVO_SIN_CULATA = 'al motor le falta la culata en la tapa del bloque: sin ella no empuja';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
@@ -139,10 +142,12 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   const motores = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor');
   const queman = motoresQueQueman(grafo, def);
   const motoresConEnergia = motores.filter((p) => conFuente.has(p.uid));
+  // Si nada más quema, el motor al que le falta la tapa es la razón de que no haya cifras de motor.
+  const sinCulata = queman.length === 0 && bloquesSinTapa(grafo, def).length > 0;
   const potencia = motoresConEnergia.reduce((s, p) => s + (stat(def, p.tipo, 'potencia') ?? 0), 0);
   hoja.potencia =
     motores.length === 0
-      ? cifra('potencia', null, queman.some((m) => m.armado) ? MOTIVO_POTENCIA_ARMADO : 'no hay motor')
+      ? cifra('potencia', null, queman.some((m) => m.armado) ? MOTIVO_POTENCIA_ARMADO : sinCulata ? MOTIVO_SIN_CULATA : 'no hay motor')
       : motoresConEnergia.length === 0
         ? cifra('potencia', null, 'el motor no tiene cable a una batería')
         : cifra('potencia', potencia);
@@ -212,6 +217,7 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
   // Las dos cifras del tren motriz (D-34): par en las ruedas y 0 a 30 km/h, con las mismas configuraciones; sin motor de cilindros (de catálogo o armado a mano, D-154) salen «—» con su motivo y el panel las oculta.
   const t = cifrasTren(grafo, def, { aporte: tren });
   for (const k of CLAVES_TREN) hoja[k] = queman.length > 0 ? t[k] : { ...t[k], valor: null, motivo: 'no hay motor de cilindros' };
+  if (sinCulata) for (const k of [...CLAVES_MOTOR, ...CLAVES_TREN]) hoja[k] = { ...hoja[k], valor: null, motivo: MOTIVO_SIN_CULATA };
   // Las cifras de F4 (D-39, D-43): el tiempo de despliegue del mecanismo más lento («—» sin mecanismos) y las dos de la suspensión, «—» hasta la tanda 3.
   Object.assign(hoja, cifrasHojaMecanismo(grafo, def));
   // F11 (BL-T11-ARREGLOS, `Malla.md` MC3): con una malla abierta la masa no se puede calcular: «—» con su motivo, y lo que depende de ella también.

@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import type { Uid } from '../../contratos/comunes';
 import type { Conector, NoEncaja, ResultadoPareja } from '../../contratos/conectores';
 import { IMAN_AGARRA_M, IMAN_AGARRA_MAX_M, IMAN_SUELTA_M, parejaDeConectores, radiosIman } from '../../contratos/conectores';
+import { CONECTORES_MOTOR } from '../../contratos/motor-chico';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import type { RayoVehiculo } from '../encaje-superficie';
@@ -85,10 +86,13 @@ export function quienOcupa(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, def
 
 /**
  * ¿Tiene algo que decir esta pareja? Dos que entran no se buscan entre sí. Con un émbolo o una camisa (F17), la pareja que no encaja solo cuenta si la pieza en la mano no
- * tiene un conector que sí es para ese sitio: al llevar un pistón a una biela habla su bulón, no su costado.
+ * tiene un conector que sí es para ese sitio: al llevar un pistón a una biela habla su bulón, no su costado. En el apoyo del bloque gira el muñón del cigüeñal: la muñequilla
+ * cabe, pero es de la biela.
  */
 function seBuscan(mio: Conector, c: PasantePuesto, mios: readonly Conector[]): boolean {
   if (!recibe(mio) && !recibe(c)) return false;
+  const { bloque, ciguenal } = CONECTORES_MOTOR;
+  if ((mio.id === ciguenal.munequilla && c.id === bloque.apoyo) || (mio.id === bloque.apoyo && c.id === ciguenal.munequilla)) return false;
   const pareja = (x: Conector) => DONDE_ENTRA[x.clase] === c.clase || DONDE_ENTRA[c.clase] === x.clase;
   if (pareja(mio) || ![mio.clase, c.clase].some((k) => k === 'embolo' || k === 'camisa')) return true;
   // Un pistón o un bloque ya puestos también tienen su bulón y su apoyo: por ellos se habla.

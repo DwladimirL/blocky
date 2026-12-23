@@ -16,12 +16,12 @@ import {
   type FaltaMotor,
   type PapelMotor,
 } from '../../contratos/motor-chico';
-import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
-import { motoresDe } from '../../vehiculo/guia-motor';
+import { diagnosticarMotor, motoresDe, tramoDe, type PiezasDelTramo } from '../../vehiculo/guia-motor';
 import { motoresArmados } from '../../vehiculo/reconocer-mecanismos';
 import { conArticulo, nombreCortoDe } from '../conectores/nombres';
-import { TIPO_TANQUE } from './acciones';
+import { estorboDeLaQueFalta, hacerAccion, TIPO_TANQUE } from './acciones';
 
 /** El código de cada estado en la página (`MotorChico.md` v2, «Selector de listo»). */
 export const CODIGO_EN_PANTALLA: Record<CodigoFalta, string> = {
@@ -45,8 +45,10 @@ export type BotonGuia =
   | 'completar'
   /** Tomar la pieza que falta cuando lo primero es quitar la que estorba. */
   | 'tomar'
-  /** Elegir la pieza que no deja completar. */
+  /** Elegir la pieza que no deja (`VistaGuia.sobre`). */
   | 'estorbo'
+  /** Quitar esa pieza, cuando elegirla ya no cambia nada o hay que volver a ponerla. */
+  | 'quitar'
   | 'volver'
   | 'mesa'
   | 'tomar-tanque'
@@ -60,7 +62,8 @@ export interface AccionGuia {
   texto: string;
 }
 
-export type EstadoCosa = 'hecho' | 'ahora' | 'revisa' | 'falta';
+/** `suelta`: está, pero sin unir donde va. */
+export type EstadoCosa = 'hecho' | 'ahora' | 'revisa' | 'suelta' | 'falta';
 
 /** Una marca en la escena: el lugar de lo que falta, o la pieza que estorba. */
 export interface MarcaGuia {
@@ -76,9 +79,11 @@ export interface VistaGuia {
   texto: string;
   /** Por qué no se puede completar, si se ofrecería y no se puede. */
   noCompleta: string | null;
-  /** El botón amarillo: lo que hace Q. */
+  /** El botón amarillo: lo que hace Q. Nunca uno que al tocarlo deje todo igual. */
   principal: AccionGuia | null;
   secundarias: AccionGuia[];
+  /** De qué pieza hablan «Elegir…» y «Quitar…». */
+  sobre: Uid | null;
   /** ¿Va Mayús + Q? */
   completa: boolean;
   hechas: number;
@@ -100,6 +105,8 @@ export interface OpcionesGuia {
   /** ¿Hay vehículo donde montar este conjunto? */
   hayVehiculo: boolean;
   litros?: Readonly<Record<Uid, number>>;
+  /** La pieza elegida: ofrecer elegirla otra vez no haría nada. */
+  elegida?: Uid;
 }
 
 const mayuscula = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
@@ -107,19 +114,19 @@ const LA = new Set<PapelMotor>(['biela', 'culata']);
 const tomar = (p: PapelMotor) => `Tomar ${NOMBRE_DE_PAPEL[p]}`;
 
 /** Las seis cosas de la lista. El pistón está hecho cuando está unido a la biela y al cilindro. */
-function lista(d: DiagnosticoMotor): VistaGuia['lista'] {
+function lista(d: DiagnosticoMotor, t: PiezasDelTramo | null): VistaGuia['lista'] {
   const revisa = d.faltas[0] && CLASE_DE_FALTA[d.faltas[0].codigo] === 'medida';
-  const estado = (...eslabones: string[]): EstadoCosa => {
+  const estado = (pieza: PiezaColocada | undefined, ...eslabones: string[]): EstadoCosa => {
     const e = d.cadena.filter((c) => eslabones.includes(c.eslabon)).map((c) => c.estado);
-    return e.includes('ahora') ? (revisa ? 'revisa' : 'ahora') : e.includes('pendiente') ? 'falta' : 'hecho';
+    return e.includes('ahora') ? (revisa ? 'revisa' : 'ahora') : e.includes('pendiente') ? (pieza ? 'suelta' : 'falta') : 'hecho';
   };
   return [
     { nombre: 'Bloque', estado: 'hecho' },
-    { nombre: 'Cigüeñal', estado: estado('apoyo') },
-    { nombre: 'Biela', estado: estado('munequilla') },
-    { nombre: 'Pistón', estado: estado('bulon', 'cilindro') },
-    { nombre: 'Culata', estado: estado('culata') },
-    { nombre: 'Tanque con cable', estado: estado('combustible') },
+    { nombre: 'Cigüeñal', estado: estado(t?.ciguenal, 'apoyo') },
+    { nombre: 'Biela', estado: estado(t?.biela, 'munequilla') },
+    { nombre: 'Pistón', estado: estado(t?.piston, 'bulon', 'cilindro') },
+    { nombre: 'Culata', estado: estado(t?.culata, 'culata') },
+    { nombre: 'Tanque con cable', estado: estado(undefined, 'combustible') },
   ];
 }
 
@@ -145,6 +152,7 @@ export const GUIA_VACIA: VistaGuia = {
   noCompleta: null,
   principal: { id: 'arreglar', texto: 'Poner el bloque' },
   secundarias: [],
+  sobre: null,
   completa: false,
   hechas: 0,
   lista: ['Bloque', 'Cigüeñal', 'Biela', 'Pistón', 'Culata', 'Tanque con cable'].map((nombre, i) => ({ nombre, estado: i === 0 ? 'ahora' : 'falta' })),
@@ -155,12 +163,20 @@ export const GUIA_VACIA: VistaGuia = {
   sigue: TIPO_DE_PAPEL.bloque,
 };
 
+/** Lo que muestra con piezas de motor en la mesa y sin bloque: esas se usan después. */
+export const GUIA_SIN_BLOQUE: VistaGuia = {
+  ...GUIA_VACIA,
+  titulo: 'Empieza por el bloque',
+  texto: 'Todo lo demás va dentro de él o encima. Lo que ya pusiste se queda y se usa: la guía dice dónde va.',
+};
+
 /** Lo que se ve de un motor a medio armar o listo. Pura. */
 export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: DiagnosticoMotor, op: OpcionesGuia): VistaGuia {
   const motores = motoresDe(grafo, def);
   const cual = motores.findIndex((m) => m.includes(d.bloque));
   const otro = motores.length > 1 ? (cual + 1) % motores.length : -1;
-  const cosas = lista(d);
+  const tramo = tramoDe(grafo, def, d.bloque);
+  const cosas = lista(d, tramo);
   const base = {
     noCompleta: null,
     completa: false,
@@ -170,6 +186,7 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
     potenciaKW: null,
     enRojo: null,
     sigue: null,
+    sobre: null,
   } satisfies Partial<VistaGuia>;
 
   const f = d.faltas[0];
@@ -209,6 +226,27 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
     marcas: [],
     sigue: papel ? TIPO_DE_PAPEL[papel] : null,
   };
+  const enMotor = (uid: Uid) => piezaDe(uid)?.conjunto === piezaDe(d.bloque)!.conjunto;
+  /** El botón para una pieza que no deja: elegirla o, si ya lo está, quitarla. De una de afuera del conjunto no se ofrece quitarla: se mueve. */
+  const elegirO = (uid: Uid): AccionGuia | null => {
+    v.sobre = uid;
+    if (op.elegida !== uid) return { id: 'estorbo', texto: `Elegir ${nombre(uid)}` };
+    if (enMotor(uid)) return { id: 'quitar', texto: `Quitar ${nombre(uid)}` };
+    v.texto = `${v.texto} Ya está elegida: muévela.`;
+    return null;
+  };
+  const quitar = (uid: Uid): AccionGuia => ((v.sobre = uid), { id: 'quitar', texto: `Quitar ${nombre(uid)}` });
+  /** Si lo que arregla la falta no se puede hacer con el motor como está, dice por qué y ofrece lo que sí lo destraba. `otra`: la pieza que se quita para volver a ponerla. */
+  const siNoSePuede = (otra: Uid) => {
+    const r = hacerAccion(grafo, def, f);
+    // Puede moverse algo y seguir faltando lo mismo (una biela que no cabe en ese bloque): tampoco sirve.
+    const sigue = r.ok && diagnosticarMotor(r.grafo, def, { cerca: f.pieza })?.faltas[0];
+    if (r.ok && !(sigue && sigue.codigo === f.codigo && sigue.pieza === f.pieza && sigue.con === f.con && JSON.stringify(sigue.accion) === JSON.stringify(a))) return;
+    v.texto = `${v.texto} No se arregla solo: ${r.ok ? 'con estas medidas no cierra' : r.motivo}.`;
+    if (r.ok) return void (v.principal = quitar(tramo?.biela?.uid ?? otra));
+    const papelQue = r.choca !== null && piezaDe(r.choca) ? papelDeTipo(piezaDe(r.choca)!.tipo) : 'bloque';
+    v.principal = papelQue === null || papelQue === 'volante' ? elegirO(r.choca!) : quitar(otra);
+  };
   const marcar = (texto: string, punto = f.punto, estorba = false) => v.marcas.push({ punto, texto, estorba });
 
   switch (a?.tipo) {
@@ -226,8 +264,15 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
           v.marcas = [];
           marcar('Estorba', donde(o.choca!), true);
           v.secundarias.push({ id: 'tomar', texto: v.principal.texto });
-          v.principal = { id: 'estorbo', texto: `Elegir ${nombre(o.choca!)}` };
+          v.principal = elegirO(o.choca!);
+          break;
         }
+      }
+      // Tomarla para ver que choca no lleva a nada: primero sale lo que no la deja entrar.
+      const choca = o?.puede ? null : estorboDeLaQueFalta(grafo, def, a.papel, d.bloque);
+      if (choca && piezaDe(choca) && choca !== d.bloque) {
+        v.texto = `${v.texto} Así no entra: no deja ${nombre(choca)}.`;
+        v.principal = papelDeTipo(piezaDe(choca)!.tipo) === null ? elegirO(choca) : quitar(choca);
       }
       break;
     }
@@ -236,6 +281,7 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
       const masc = !LA.has(papelDeTipo(con.tipo)!) || !LA.has(papelDeTipo(piezaDe(f.pieza)!.tipo)!);
       v.principal = { id: 'arreglar', texto: masc ? 'Juntarlos' : 'Juntarlas' };
       marcar(`Aquí va ${NOMBRE_DE_PAPEL[papelDeTipo(con.tipo)!]}`);
+      siNoSePuede(con.uid);
       break;
     }
     case 'ajustar': {
@@ -246,16 +292,22 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
       const m = MEDIDAS_MOTOR[papelDeTipo(p.tipo)!].find((x) => x.id === a.medida)!;
       const ahora = medidaDe(m, p);
       marcar(`${ahora} mm: ${a.medida === 'largo' ? (ahora < a.valor ? 'muy corta' : 'muy larga') : a.medida === 'diametro' ? 'muy ancho' : ahora < a.valor ? 'le falta' : 'le sobra'}`, f.codigo === 'biela-no-da-la-vuelta' ? donde(mala) : f.punto);
+      // Con otro bloque no se arregla: lo que se vuelve a poner con su medida es la biela.
+      siNoSePuede(papelDeTipo(p.tipo) === 'bloque' ? (tramo?.biela?.uid ?? mala) : mala);
       break;
     }
     case 'elegir':
-      v.principal = { id: 'arreglar', texto: `Elegir ${nombre(a.pieza)}` };
+      v.principal = op.elegida === a.pieza ? elegirO(a.pieza) : { id: 'arreglar', texto: `Elegir ${nombre(a.pieza)}` };
       v.enRojo = a.pieza;
       marcar('Choca aquí', donde(a.pieza), true);
       break;
     case 'poner-tanque':
       v.principal = { id: 'arreglar', texto: 'Poner tanque con cable' };
       marcar('Falta el tanque');
+      if (op.donde === 'mesa') {
+        const r = hacerAccion(grafo, def, f);
+        if (!r.ok) [v.texto, v.principal] = [`${mayuscula(r.motivo)}.`, { id: 'volver', texto: 'Volver al vehículo' }];
+      }
       break;
     case 'cablear': {
       const l = def(piezaDe(f.con)!.tipo)?.combustible?.capacidadL ?? 0;
@@ -269,6 +321,8 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
       marcar('Vacío');
       break;
     default:
+      // Sin una sola medida que lo arregle, se vuelve a poner una pieza: el pistón si el tope quedó de antes; si no, la biela, que entra con la que sirve.
+      if (f.codigo === 'tope-corta-la-carrera' || f.codigo === 'biela-no-da-la-vuelta') v.principal = quitar(f.texto.includes('Quita el pistón') ? f.con! : (tramo?.biela?.uid ?? f.pieza));
   }
 
   // Fuera de la mesa, o con el conjunto ya montado, el tanque va en el vehículo; y las piezas chicas se arreglan en la mesa.
