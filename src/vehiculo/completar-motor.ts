@@ -34,7 +34,7 @@ const no = (motivo: string, choca: Uid | null = null): ResultadoCompletar => ({ 
 const medida = (papel: PapelMotor, id: string) => MEDIDAS_MOTOR[papel].find((m) => m.id === id)!;
 
 /** Los grados de un giro: en pasos de 15° si así sale exacto (D-21); si no, con tres decimales, como el encaje. */
-function grados(q: Quaternion): Vec3 {
+export function grados(q: Quaternion): Vec3 {
   const enPasos = gradosDe(q);
   return Math.abs(cuaternionDe(enPasos).dot(q)) > 1 - 1e-9 ? enPasos : (gradosDe(q, 0.001).map((x) => Math.round(x * 1000) / 1000 || 0) as Vec3);
 }

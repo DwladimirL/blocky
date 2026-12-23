@@ -50,6 +50,9 @@ export interface ResultadoMano {
   luces: LuzConector[];
 }
 
+/** F17 (BL-T17-GUIA): un sitio exacto donde poner la pieza de la mano, sin apuntar: uno de sus conectores en uno puesto, o su cara contra otra. */
+export type SitioDeMano = { tipo: 'conector'; mano: string; pieza: string; conector: string } | { tipo: 'cara'; pieza: string; punto: string };
+
 type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null };
 
 /** «Pon antes una varilla» solo sale con el dedo casi encima del agujero: más lejos, la pieza todavía puede ir por la superficie. En m y en px. Con una pieza chica, en el
@@ -92,6 +95,8 @@ export class ManoEncaje {
   private fijado: Fijado | null = null;
   /** «Siguiente» desde lejos recorre todos los sitios del vehículo, no solo los de alrededor del dedo. */
   private todos = false;
+  /** La puso la guía en su sitio (`ponerEn`): se ofrece solo ese, aunque no encaje, para decir por qué. */
+  private guiado = false;
   private ultimo: ResultadoMano | null = null;
   private sueltoAhora = false;
 
@@ -115,7 +120,24 @@ export class ManoEncaje {
     this.celda = null;
     this.fijado = null;
     this.todos = false;
+    this.guiado = false;
     this.ultimo = null;
+  }
+
+  /** F17: pone la pieza en ese sitio sin que nadie lo toque. Se queda ahí hasta que el dedo, «Siguiente» o las flechas la lleven a otro. */
+  ponerEn(s: SitioDeMano, puntero: PunteroMano): ResultadoMano {
+    this.soltarSitio();
+    this.puntero = puntero;
+    this.guiado = this.todos = true;
+    this.fijado = s.tipo === 'cara' ? { tipo: 'cara', pieza: s.pieza, punto: s.punto, celda: null } : { tipo: 'conector', clave: `${s.mano}>${s.pieza}/${s.conector}`, deslizM: null };
+    return this.recalcular();
+  }
+
+  /** F17: la misma pieza en el mismo sitio con otra medida. */
+  cambiarExtras(extras: ExtrasPieza | undefined): void {
+    if (!this.mano) return;
+    this.mano = piezaEnLaMano(this.def, this.mano.tipo, extras);
+    if (this.puntero) this.recalcular();
   }
 
   get resultado(): ResultadoMano | null {
@@ -162,7 +184,7 @@ export class ManoEncaje {
   apuntar(p: PunteroMano): ResultadoMano {
     if (this.fijado?.tipo === 'conector') this.agarrado = this.fijado.clave;
     this.fijado = null;
-    this.todos = false;
+    this.todos = this.guiado = false;
     this.puntero = p;
     return this.recalcular();
   }
@@ -228,7 +250,7 @@ export class ManoEncaje {
     const sitios = this.sitios(g, mano, p, fondo);
     const buenos = sitios.filter((s) => s.resultado.encaja);
     const fijado = this.fijado?.tipo === 'conector' ? this.fijado : null;
-    let elegido = fijado ? (buenos.find((s) => claveDeSitio(s) === fijado.clave) ?? null) : elegirSitio(buenos, this.agarrado, this.radios(p));
+    let elegido = fijado ? (buenos.find((s) => claveDeSitio(s) === fijado.clave) ?? (this.guiado ? sitios.find((s) => claveDeSitio(s) === fijado.clave) : null) ?? null) : elegirSitio(buenos, this.agarrado, this.radios(p));
     // F17: con un pistón que no cabe en el cilindro que se toca, lo útil es decirlo, y no saltar a otro agujero del mismo bloque que queda detrás.
     const [e, enBoca] = [elegido, sitios.find((s) => s.puesta.clase === 'camisa')];
     if (e && !fijado && enBoca && !enBoca.resultado.encaja && enBoca.puesta.pieza === e.puesta.pieza && enBoca.distanciaM <= e.distanciaM && enBoca.fondoM < e.fondoM) elegido = enBoca;
@@ -236,7 +258,7 @@ export class ManoEncaje {
     if (!elegido) return null;
     this.agarrado = elegido.resultado.encaja ? claveDeSitio(elegido) : null;
     // Lo que se ofrece en «Siguiente»: lo que está al alcance del imán y, siempre, lo elegido.
-    const lista = elegido.resultado.encaja ? buenos.filter((s) => s === elegido || this.todos || s.distanciaM <= this.radios(p)(s.fondoM).agarraM) : [elegido];
+    const lista = elegido.resultado.encaja && !this.guiado ? buenos.filter((s) => s === elegido || this.todos || s.distanciaM <= this.radios(p)(s.fondoM).agarraM) : [elegido];
     const c = candidataEnConector(g, this.def, mano, elegido, { base: this.base, giroGrados: this.cuartos, deslizM: fijado?.deslizM ?? null, haciaCamara: new Vector3(...p.rayo.dir).negate() });
     const indice = lista.indexOf(elegido);
     const candidatos: CandidatoEncaje[] = lista.map((s) => ({
@@ -255,6 +277,8 @@ export class ManoEncaje {
       vistos.add(donde);
       luces.push({ indice: i, posicion: this.luzDe(s, p, i === indice ? c : null) });
     });
+    // F17: una biela que se une por las dos puntas a la vez lleva un aro en cada una.
+    for (const u of c.valida && papelDeTipo(mano.tipo) === 'biela' ? c.uniones.slice(1) : []) if (u.ancla) luces.push({ indice, posicion: new Vector3(...u.ancla) });
     const union = c.noEncaja ? null : elegido.resultado.encaja ? elegido.resultado.union : null;
     return { encaje: { estado: 'conector', candidatos, elegido: indice, union, noEncaja: c.noEncaja }, candidata: c, superficie: null, agarrados: [], pasoM: PASO_CUADRICULA_M, engrane: c.engrane, luces };
   }
@@ -342,6 +366,7 @@ export class ManoEncaje {
     const mano = this.mano;
     if (!mano || !this.tieneConectores || this.sueltoAhora) return false;
     this.puntero ??= puntero;
+    this.guiado = false;
     if (mano.pasantes.length) {
       const antes = this.ultimo?.encaje;
       const conUno = antes?.estado === 'conector' && !antes.noEncaja;
@@ -406,6 +431,7 @@ export class ManoEncaje {
     const r = this.ultimo;
     const mano = this.mano;
     if (!r || !mano || !this.puntero) return null;
+    this.guiado = false;
     const d = new Vector3(...dir).normalize();
     if (r.encaje.estado === 'cuadricula' && this.celda) {
       const [pieza, punto] = this.celda.cara.split('/') as [string, string];
