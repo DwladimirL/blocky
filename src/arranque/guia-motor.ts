@@ -170,7 +170,7 @@ export function registrarGuiaMotor(ctx: Contexto): void {
     pantalla.mostrar(e && { vista: vista!, masaKg: e.masaKg, enMano: taller.guiada && papel ? { nombre: NOMBRE_DE_PAPEL[papel], entra: taller.cabeEnMano } : null }, taller.mesaAbierta !== null);
     if (ctx.prueba) return;
     // En la mesa no salen las marcas del diagnóstico: la única pieza en rojo es la que dice la guía.
-    if (taller.mesaAbierta !== null) escena.marcarPiezas({ marcadas: e?.vista.enRojo && tipo === undefined ? [{ uid: e.vista.enRojo, nivel: 'rojo', uso: null }] : [], causantes: [] });
+    if (taller.mesaAbierta !== null) escena.marcarPiezas({ marcadas: e?.vista.enRojo && tipo === undefined ? [{ uid: e.vista.enRojo, nivel: 'rojo', uso: 1, motivo: e.vista.titulo }] : [], causantes: [] });
   };
   // En el mismo cuadro en que cambia el vehículo: «Listo: gira» no puede quedar a la vista con una pieza de menos.
   modelo.alCambiar(refrescar);

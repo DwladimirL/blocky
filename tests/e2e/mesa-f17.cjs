@@ -274,7 +274,7 @@ async function probar(nav, t) {
   await paso(() => tomar('piezas-chicas'));
   await paso(() => tomar('motor-bloque'));
   await esperar(500);
-  for (const [id, donde] of [['motor-ciguenal', /agujero/], ['motor-biela', /Cigüeñal/], ['motor-piston', /Biela/], ['motor-culata', /cara de arriba/]]) {
+  for (const [id, donde] of [['motor-ciguenal', /apoyo/], ['motor-biela', /Cigüeñal/], ['motor-piston', /Biela/], ['motor-culata', /cara de arriba/]]) {
     await paso(() => tomar(id));
     await tocar('[data-mano="siguiente"]');
     pasos++;
