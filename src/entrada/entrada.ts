@@ -42,6 +42,8 @@ MANEJO.BracketLeft = { boton: 'bancoAtras15' };
 MANEJO.BracketRight = { boton: 'bancoAdelante15' };
 // F13 (BL-T13-CIERRE-B, BL-P11): N abre o cierra la hoja «Clima y terreno» de la prueba (la hoja oye `EVENTO_ABRIR_CLIMA`; sin `?f13` no está y no pasa nada).
 MANEJO.KeyN = { boton: 'abrirClima' };
+// F17 (BL-T17-VISTA): X abre en corte los motores armados con piezas chicas, o los cierra (sin ninguno no hace nada). En el taller, X sigue girando la pieza.
+MANEJO.KeyX = { boton: 'verPorDentro' };
 
 /** Evento del documento con que la entrada avisa que se pulsó «cámara siguiente» (el dibujo lo oye sin depender del nodo de entrada). `detail.fuente` es 'teclado' o 'toque'. */
 export const EVENTO_CAMARA_SIGUIENTE = 'bl:camara-siguiente';
@@ -509,7 +511,7 @@ export class EstadoEntrada {
     // Con Ctrl, X, Y y Z son del navegador o de deshacer/rehacer, no giros; Ctrl+1…6 cambia de pestaña en el navegador, no de vista.
     // Ctrl + − y Ctrl + + son el zoom del navegador, y Ctrl+G/H/J sus atajos: no mueven el túnel ni las capas.
     if (mod.ctrl && 'boton' in m && (m.boton === 'vientoSubir' || m.boton === 'vientoBajar' || m.boton.startsWith('alternarCapa'))) return false;
-    if (mod.ctrl && 'boton' in m && (m.boton === 'rotarX' || m.boton === 'rotarY' || m.boton === 'rotarZ' || m.boton.startsWith('vista') || m.boton === 'enfocar')) return false;
+    if (mod.ctrl && 'boton' in m && (m.boton === 'rotarX' || m.boton === 'rotarY' || m.boton === 'rotarZ' || m.boton.startsWith('vista') || m.boton === 'enfocar' || m.boton === 'verPorDentro')) return false;
     if (bajando) {
       this.teclas.set(codigo, m);
       // Una tecla que baja y sube entre dos cuadros (un toque rápido con pocos FPS) cuenta igual un cuadro, como un botón táctil.

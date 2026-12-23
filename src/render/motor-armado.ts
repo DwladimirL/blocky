@@ -74,7 +74,8 @@ interface Miembro {
   /** Su parte de los índices de la malla y del contorno: [desde, cuántos]. */
   tramoMalla: [number, number];
   tramoLineas: [number, number];
-  junta: boolean;
+  /** Quién la dibuja: la malla junta, la suya, o la vista del motor por dentro (`motor-interior.ts`). */
+  estado: 'junta' | 'suya' | 'tapada' | null;
 }
 
 /** Las piezas que no se mueven entre sí, en una malla y un contorno. */
@@ -121,7 +122,7 @@ class MallaJunta {
         giro: p.malla.quaternion.clone(),
         tramoMalla: [desde, nIndices - desde],
         tramoLineas: [nLineas, borde.count],
-        junta: false,
+        estado: null,
       });
       nLineas += borde.count;
     }
@@ -156,8 +157,12 @@ class MallaJunta {
     this.lineas = new LineSegments(bordes, new LineBasicMaterial({ color: deMuestra.color, transparent: true, opacity: deMuestra.opacity }));
   }
 
-  /** Pone cada pieza en la malla junta o la deja con la suya, según cómo se ve ahora. `enSuSitio`: sigue colgada del mismo soporte que la malla junta. */
-  alDia(enSuSitio: (uid: Uid) => boolean): void {
+  lleva(uid: Uid): boolean {
+    return this.miembros.some((m) => m.uid === uid);
+  }
+
+  /** Pone cada pieza en la malla junta o la deja con la suya, según cómo se ve ahora. `enSuSitio`: sigue colgada del mismo soporte que la malla junta. `tapada`: la dibuja la vista por dentro. */
+  alDia(enSuSitio: (uid: Uid) => boolean, tapada: (uid: Uid) => boolean): void {
     let cambio = false;
     for (const m of this.miembros) {
       const { malla, contorno } = m.p;
@@ -171,21 +176,25 @@ class MallaJunta {
         malla.visible &&
         contorno.visible &&
         enSuSitio(m.uid);
-      if (junta === m.junta) continue;
-      m.junta = junta;
+      const estado = tapada(m.uid) ? 'tapada' : junta ? 'junta' : 'suya';
+      if (estado === m.estado) continue;
+      const estaba = m.estado === 'junta';
+      m.estado = estado;
+      for (const o of m.objetos) o.layers.set(estado === 'suya' ? 0 : CAPA_JUNTAS);
+      const esta = estado === 'junta';
+      if (esta === estaba) continue;
       cambio = true;
-      for (const o of m.objetos) o.layers.set(junta ? CAPA_JUNTAS : 0);
       // Fuera de la malla junta, sus triángulos y sus líneas quedan en un solo punto: no se dibujan.
       const poner = (g: BufferGeometry, todos: Uint32Array, [desde, n]: [number, number]) => {
         const destino = g.index!.array as Uint32Array;
-        if (junta) destino.set(todos.subarray(desde, desde + n), desde);
+        if (esta) destino.set(todos.subarray(desde, desde + n), desde);
         else destino.fill(0, desde, desde + n);
         g.index!.needsUpdate = true;
       };
       poner(this.malla.geometry, this.indicesMalla, m.tramoMalla);
       poner(this.lineas.geometry, this.indicesLineas, m.tramoLineas);
     }
-    if (cambio) this.malla.visible = this.lineas.visible = this.miembros.some((m) => m.junta);
+    if (cambio) this.malla.visible = this.lineas.visible = this.miembros.some((m) => m.estado === 'junta');
   }
 }
 
@@ -310,8 +319,13 @@ export class DibujoMotoresArmados {
     return true;
   }
 
-  /** Antes de dibujar: cada pieza que se ve distinta sale de su malla junta, y la que volvió a verse como siempre entra. */
-  alDia(): void {
-    for (const parte of this.partes) parte.junta?.alDia((uid) => this.cuerpos.get(uid) === parte.cuerpoJunta);
+  /** ¿Va esta pieza en una malla junta (o puede volver a ella)? */
+  lleva(uid: Uid): boolean {
+    return this.parteDe.get(uid)?.junta?.lleva(uid) ?? false;
+  }
+
+  /** Antes de dibujar: cada pieza que se ve distinta sale de su malla junta, y la que volvió a verse como siempre entra. `tapada`: la dibuja la vista por dentro. */
+  alDia(tapada: (uid: Uid) => boolean = () => false): void {
+    for (const parte of this.partes) parte.junta?.alDia((uid) => this.cuerpos.get(uid) === parte.cuerpoJunta, tapada);
   }
 }

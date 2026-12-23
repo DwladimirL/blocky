@@ -1592,6 +1592,17 @@ export class SimulacionVehiculo {
     });
   }
 
+  /** F17: las rpm de cada motor de cilindros de la prueba, de catálogo o armado a mano. Vacío sin ninguno. */
+  girosDeMotores(): { uid: Uid; rpm: number }[] {
+    const armados = this.motoresArmados();
+    const deEje = new Map(this.ejesMotor.map((e) => [e.uid, e.rpm]));
+    const otros = (this.plan?.motores ?? []).filter((m) => m.resultado.cilindros.length > 0 && !armados.some((a) => a.uid === m.uid));
+    return [
+      ...otros.map((m) => ({ uid: m.uid, rpm: deEje.get(m.uid) ?? (m.ramas.length > 0 ? this.rpmDeMotorConRuedas(m) : 0) })),
+      ...armados.map((m) => ({ uid: m.uid, rpm: m.rpm })),
+    ];
+  }
+
   /** F17: los ángulos entre los dos últimos pasos (alfa de 0 a 1), en grados, para dibujar. */
   anguloArmado(uid: Uid, alfa: number): number {
     const m = this.giroArmados.de(uid);
@@ -2684,6 +2695,13 @@ export class SimulacionVehiculo {
     if (this.f13) this.friccionMundo.set(c.handle, c.friction());
   }
 
+  private golpesDePrueba: Uid[] = [];
+
+  /** Para las pruebas de punta a punta (`tests/e2e/motor-dentro.cjs`): un golpe de 10 000 N a la pieza en el próximo paso. El daño decide qué uniones corta, como con uno de verdad. */
+  golpearEnPrueba(uid: Uid): void {
+    this.golpesDePrueba.push(uid);
+  }
+
   /** Energía cinética de todos los cuerpos dinámicos del vehículo, en J (traslación y giro en los ejes principales). */
   energiaCineticaJ(): number {
     let e = 0;
@@ -2746,7 +2764,7 @@ export class SimulacionVehiculo {
   private pasoDano(dt: number, avisos: AvisoFisica[]): void {
     this.cortesPaso = [];
     this.golpesPaso = [];
-    const contactos: ContactoPieza[] = [];
+    const contactos: ContactoPieza[] = this.golpesDePrueba.splice(0).map((pieza) => ({ pieza, fuerzaN: 1e4, punto: [0, 1, 0] }));
     this.eventos!.drainContactForceEvents((e) => {
       const f = e.totalForceMagnitude();
       if (!(f > 0)) return;

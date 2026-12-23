@@ -210,6 +210,8 @@ export function registrarRepeticion(ctx: Contexto): void {
       reservaTaller = escena.zonaReservada;
       escena.reservarEspacio(0, 0);
     }
+    // F17: los motores de una prueba en el banco van en corte también al repetirla.
+    escena.motoresEnCorte = !!g.escenario.banco;
     repro = new ReproductorRepeticion(g, { escena, objetos: mundo, enganches: enganchesPropios ?? ctx.dibujoEnganches });
     entrada.fijarRepeticion(true);
     pantalla.mostrarPausa(false);
@@ -309,11 +311,17 @@ export function registrarRepeticion(ctx: Contexto): void {
       const { prueba } = ctx;
       if (!prueba) return pantalla.mostrarBoton(null);
       // Encima de «Gráficas», que ya se coloca sola bajo el HUD (`src/telemetria/registro.ts`); aquí también se le dice cuánto alto calculó.
+      // F17: arriba de los dos va «Ver por dentro» cuando hay un motor armado con piezas chicas (`src/ui/motor-prueba.ts`), y «Repetición» baja un puesto.
+      const dentro = raiz.querySelector<HTMLElement>('.bl-ver-dentro:not([hidden])');
+      const poner = (izquierda: string, arriba: string) => {
+        if (dentro) Object.assign(dentro.style, { left: izquierda, top: arriba });
+        pantalla.mostrarBoton(prueba.grabacion.disponible, { izquierda, arriba: dentro ? `calc(${arriba} + var(--touch-min) + var(--space-2))` : arriba });
+      };
       const graficas = document.querySelector<HTMLElement>('.bl-telemetria--prueba');
       if (graficas) {
         graficas.style.setProperty('--bl-telemetria-alto', graficas.querySelector<HTMLElement>('.bl-telemetria__cuerpo')?.style.maxHeight || 'calc(100vh - 140px)');
-        pantalla.mostrarBoton(prueba.grabacion.disponible, { izquierda: graficas.style.left, arriba: graficas.style.top });
-      } else pantalla.mostrarBoton(prueba.grabacion.disponible, { izquierda: '8px', arriba: `${bajoLoDeArriba(raiz) + 8}px` });
+        poner(graficas.style.left || '8px', graficas.style.top || '0px');
+      } else poner('8px', `${bajoLoDeArriba(raiz) + 8}px`);
       pantalla.colocarPlacas(bajoLoDeArriba(raiz) + 8);
     },
     cerrar() {
