@@ -148,8 +148,11 @@ export function filasDeHojaDano(raiz: ParentNode | null = typeof document === 'u
   return filas;
 }
 
-/** El lado de la insignia «!», en m, y lo más que ocupa del alto de la pantalla. */
+/** El lado de la insignia «!», en m, y su parte de la medida del medio de la pieza: 0,34 m en un bloque de 0,5 m o en algo mayor, y menos en una pieza chica (BL-VR-30). */
 const LADO_INSIGNIA_M = 0.34;
+const INSIGNIA_DE_LA_PIEZA = 0.68;
+/** Lo menos y lo más que ocupa del alto de la pantalla. */
+const MINIMO_INSIGNIA = 0.022;
 const TOPE_INSIGNIA = 0.07;
 
 export interface Marcas {
@@ -2143,8 +2146,8 @@ export class Escena {
 
   private readonly vInsignia = new Vector3();
 
-  /** La insignia «!» del causante: un círculo del color del contorno con el signo en blanco. Una sola textura para todas. */
-  private insignia(): Sprite {
+  /** La insignia «!» del causante: un círculo del color del contorno con el signo en blanco, a la medida de su pieza. Una sola textura para todas. */
+  private insignia(geometria: BufferGeometry): Sprite {
     if (!this.texturaInsignia && typeof document !== 'undefined') {
       const c = document.createElement('canvas');
       c.width = c.height = 64;
@@ -2163,15 +2166,18 @@ export class Escena {
       this.texturaInsignia = new CanvasTexture(c);
     }
     const s = new Sprite(new SpriteMaterial({ map: this.texturaInsignia, depthTest: false, transparent: true }));
-    s.scale.setScalar(LADO_INSIGNIA_M);
+    if (!geometria.boundingBox) geometria.computeBoundingBox();
+    const lado = Math.min(LADO_INSIGNIA_M, INSIGNIA_DE_LA_PIEZA * geometria.boundingBox!.getSize(this.vInsignia).toArray().sort((a, b) => a - b)[1]!);
+    s.scale.setScalar(lado);
     s.renderOrder = 20;
     s.userData.insignia = true;
-    // F17: de cerca (la cámara «Motor») no crece más que un tope de la pantalla, para no tapar la pieza que marca. El paso siguiente de matrices parte otra vez de `scale`.
+    // F17: de cerca (la cámara «Motor») no crece más que un tope de la pantalla, para no tapar la pieza que marca; de lejos se sigue viendo. El paso siguiente de matrices parte otra vez de `scale`.
     s.onBeforeRender = (_r, _e, camara) => {
       if (!(camara instanceof PerspectiveCamera)) return;
       const lejos = this.vInsignia.setFromMatrixPosition(s.matrixWorld).distanceTo(camara.position);
-      const tope = TOPE_INSIGNIA * 2 * lejos * Math.tan((camara.fov * Math.PI) / 360);
-      if (tope < LADO_INSIGNIA_M) s.matrixWorld.scale(this.vInsignia.setScalar(tope / LADO_INSIGNIA_M));
+      const alto = 2 * lejos * Math.tan((camara.fov * Math.PI) / 360);
+      const visto = Math.min(TOPE_INSIGNIA * alto, Math.max(MINIMO_INSIGNIA * alto, lado));
+      if (visto !== lado) s.matrixWorld.scale(this.vInsignia.setScalar(visto / lado));
     };
     return s;
   }
@@ -2220,7 +2226,7 @@ export class Escena {
     casco.scale.setScalar(ESCALA_CONTORNO_MARCADO);
     casco.userData.diagnostico = true;
     malla.add(casco);
-    if (capa ? capa.insignia : suelta || marca?.causante) malla.add(this.insignia());
+    if (capa ? capa.insignia : suelta || marca?.causante) malla.add(this.insignia(malla.geometry));
   }
 
   /**
