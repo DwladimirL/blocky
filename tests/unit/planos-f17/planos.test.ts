@@ -103,7 +103,7 @@ describe('un plano con conjuntos y medidas va y vuelve sin subir la versión', (
     }
   });
   it('en un juego sin esas piezas salen como faltantes, y no se pierde nada', () => {
-    const r = leerGrafo(JSON.parse(aTexto(G)), existe, undefined, () => undefined);
+    const r = leerGrafo(JSON.parse(aTexto(G)), (t) => existe(t) && !ajustables.has(t), undefined, () => undefined);
     if (!r.ok) throw new Error(r.motivo);
     expect(r.faltantes).toEqual(['m1', 'c1', 'd1', 'p1', 'k1', 'v1']);
     igual(r.grafo, G);
