@@ -1,7 +1,7 @@
 // Arranque · editor-construccion: el taller (`src/editor/taller.ts`) y lo que avisa a la interfaz cuando cambia el grafo.
 import { diagnosticarTaller } from '../diagnostico/diagnostico';
 import { Taller } from '../editor/taller';
-import { esMotorCilindros } from '../energia/combustible';
+import { motoresQueQueman } from '../energia/combustible';
 import { consumidoresConFuente, esConsumidor } from '../energia/red';
 import { calcularHojaCarro } from '../stats/carro';
 import { tienePropulsor } from '../ui/hud-vuelo';
@@ -22,7 +22,7 @@ export function registrarTaller(ctx: Contexto): void {
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
         sueltas: modelo.sueltas().length,
         conPropulsor: tienePropulsor(g, def),
-        conMotor: g.piezas.some((p) => esMotorCilindros(p.tipo, def)),
+        conMotor: motoresQueQueman(g, def).length > 0,
       });
       // F11 (BL-T11-ARREGLOS, `Malla.md` MC4): «Choque» en los stats cuando hay piezas con malla.
       if (typeof document !== 'undefined') ponerChoqueEnStats(document, g);
