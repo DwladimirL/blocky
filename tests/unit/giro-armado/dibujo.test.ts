@@ -151,7 +151,7 @@ describe('lo que se suelta', () => {
     return { posicion: new Vector3().setFromMatrixPosition(malla.matrixWorld), giro: new Quaternion().setFromRotationMatrix(malla.matrixWorld) };
   };
 
-  it('la biela: sale de donde estaba, sin salto, y se va con su cuerpo; la repetición la muestra igual', () => {
+  it('la biela rota: se queda en su última pose dentro del cilindro, aunque su cuerpo caiga; la repetición la muestra igual', () => {
     const g = carroChico();
     const { s, e } = probar(g);
     avanzar(s, 90);
@@ -164,7 +164,8 @@ describe('lo que se suelta', () => {
     avanzar(s, 40);
     expect(s.motoresArmados[0]!.anguloGrados).toBe(roto);
     const fin = ['ac1', 'ad1', 'ap1', 'am1'].map((uid) => pose(e, uid));
-    const cuerpo = s.sim.poseInterpolada(s.sim.cuerpoDe('ad1')!, 1)!;
+    expect(s.sim.cuerpoDe('ad1')).not.toBe(s.sim.cuerpoDe('am1'));
+    const cuerpo = s.sim.poseInterpolada(s.sim.cuerpoDe('am1')!, 1)!;
     const c = cinematicasDeMotores(g, def)[0]!;
     const p = posesDePartes(c, roto)[1]!;
     const donde = new Vector3(...g.piezas.find((x) => x.uid === 'ad1')!.posicion).applyQuaternion(p.giro).add(p.posicion).applyQuaternion(cuerpo.rotacion).add(cuerpo.posicion);
@@ -180,6 +181,22 @@ describe('lo que se suelta', () => {
       expect(pose(e, uid).giro.angleTo(fin[i]!.giro), uid).toBeLessThan(1e-2);
     });
     r.ordenar({ orden: 'cerrar' });
+  });
+
+  it('el cilindro: se lleva a su biela y a su pistón', () => {
+    const g = carroChico();
+    const { s, e } = probar(g);
+    avanzar(s, 90);
+    golpear(s, 'am1');
+    avanzar(s, 40);
+    expect(s.sim.cuerpoDe('am1')).not.toBe(s.sim.cuerpoDe('ch'));
+    const cuerpo = s.sim.poseInterpolada(s.sim.cuerpoDe('am1')!, 1)!;
+    const poses = posesDePartes(cinematicasDeMotores(g, def)[0]!, s.motoresArmados[0]!.anguloGrados);
+    for (const [uid, i] of [['ad1', 1], ['ap1', 2]] as const) {
+      const donde = new Vector3(...g.piezas.find((x) => x.uid === uid)!.posicion).applyQuaternion(poses[i]!.giro).add(poses[i]!.posicion);
+      expect(pose(e, uid).posicion.distanceTo(donde.applyQuaternion(cuerpo.rotacion).add(cuerpo.posicion)), uid).toBeLessThan(1e-3);
+    }
+    s.salir();
   });
 });
 
