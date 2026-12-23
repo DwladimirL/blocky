@@ -81,6 +81,8 @@ import { piezasSueltasPorRotas } from '../diagnostico/rotas';
 import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza } from '../vehiculo/geometria';
 import { gruposSoldados } from '../vehiculo/soldadura';
 import { MotorCorte, OPACIDAD_CARCASA, type EstadoCorte } from './motor-corte';
+import { CAPA_JUNTAS, DibujoMotoresArmados } from './motor-armado';
+import { cinematicasDeMotores } from '../manejo/motor-armado';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, IdAsa } from '../contratos/seleccion';
 import { asaEnPunto, CapaGizmo, disponerGizmo, ejesDeCamara, radioGizmoPx, radiosDeTokens, type DibujoGizmo, type Marco } from './gizmo';
@@ -280,6 +282,8 @@ export class Escena {
   private camaraActiva = 0;
   private manejoGrafo: { grafo: GrafoVehiculo; def: BuscarDef } | null = null;
   private piezasManejo = new Map<Uid, { malla: Mesh; contorno: LineSegments; grupo: Group }>();
+  /** F17 (D-150): los motores armados a mano que se mueven por fórmula en la prueba, dibujados por partes. null si no hay. */
+  private motoresArmados: DibujoMotoresArmados | null = null;
   /** F6: el motor dibujado en corte en el banco, por uid del motor (solo en la prueba del banco). */
   private cortes = new Map<Uid, MotorCorte>();
   /** F6 (D-35): los motores que detonan, para pintarlos aunque el diagnóstico no los marque (leve = amarillo, fuerte = rojo con «!»). */
@@ -1577,6 +1581,7 @@ export class Escena {
     this.vaciar(this.marcadores);
     this.vaciar(this.controles);
     this.vaciar(this.grupoManejo);
+    this.motoresArmados = null;
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
     // Las Cintas que corren son las del vehículo de la prueba (las del taller quedan en sus mallas, sin moverse).
@@ -1589,12 +1594,7 @@ export class Escena {
     for (const p of grafo.piezas) {
       const id = cuerpoDe(p.uid);
       if (id === undefined) continue;
-      let g = this.gruposCuerpo.get(id);
-      if (!g) {
-        g = new Group();
-        this.gruposCuerpo.set(id, g);
-        this.grupoManejo.add(g);
-      }
+      const g = this.grupoDeCuerpo(id);
       const m = this.mallaPieza(p, def(p.tipo), {});
       const contorno = this.contorno(m);
       g.add(m, contorno);
@@ -1749,6 +1749,40 @@ export class Escena {
   /** ¿Hay un motor en corte en esta pieza? (pruebas y depuración). */
   tieneMotorCorte(uid: Uid): boolean {
     return this.cortes.has(uid);
+  }
+
+  /**
+   * F17 (D-150): los motores armados a mano de la prueba que se mueven por fórmula (`uids`: el primer cilindro de cada uno). Sus piezas se dibujan por partes y
+   * `moverMotorArmado` las pone. `cuerpoAlEmpezar`: el cuerpo de cada pieza con el vehículo entero, si no es el de ahora (la repetición abierta desde el taller).
+   */
+  mostrarMotoresArmados(uids: readonly Uid[], cuerpoAlEmpezar?: (uid: Uid) => number | undefined): void {
+    if (this.motoresArmados || !this.manejoGrafo) return;
+    const cinematicas = cinematicasDeMotores(this.manejoGrafo.grafo, this.manejoGrafo.def).filter((c) => uids.includes(c.uid));
+    if (cinematicas.length === 0) return;
+    const idDe = new Map([...this.gruposCuerpo].map(([id, g]) => [g, id]));
+    this.motoresArmados = new DibujoMotoresArmados(cinematicas, {
+      piezas: this.piezasManejo,
+      cuerpoDe: (uid) => idDe.get(this.piezasManejo.get(uid)!.grupo),
+      cuerpoAlEmpezar,
+      grupo: (id) => this.grupoDeCuerpo(id),
+    });
+    // Las piezas que dibuja la malla junta se siguen pudiendo tocar.
+    this.raycaster.layers.enable(CAPA_JUNTAS);
+  }
+
+  /** F17: pone un motor armado a mano con su cigüeñal a ese ángulo, en grados. */
+  moverMotorArmado(uid: Uid, anguloGrados: number): void {
+    this.motoresArmados?.mover(uid, anguloGrados);
+  }
+
+  private grupoDeCuerpo(id: number): Group {
+    let g = this.gruposCuerpo.get(id);
+    if (!g) {
+      g = new Group();
+      this.gruposCuerpo.set(id, g);
+      this.grupoManejo.add(g);
+    }
+    return g;
   }
 
   private carcasa(malla: Mesh, abierta: boolean): void {
@@ -2026,7 +2060,7 @@ export class Escena {
       this.gruposCuerpo.set(id, g);
       this.grupoManejo.add(g);
     }
-    g.add(e.malla, e.contorno);
+    if (!this.motoresArmados?.moverPieza(uid, id)) g.add(e.malla, e.contorno);
     e.grupo = g;
   }
 
@@ -2319,6 +2353,7 @@ export class Escena {
     this.obstaculosMundo.visible = false;
     this.quitarCortes();
     this.vaciar(this.grupoManejo);
+    this.motoresArmados = null;
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
     this.cintas.clear();
@@ -2476,6 +2511,7 @@ export class Escena {
       this.particulas.grupo.visible = this.modo === 'manejo';
       if (this.modo === 'manejo') this.particulas.actualizar(t0 / 1000, this.camaraManejo.position);
     }
+    this.motoresArmados?.alDia();
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
     this.dibujarGizmo();
     this.tiempoCuadroMs = performance.now() - t0;
