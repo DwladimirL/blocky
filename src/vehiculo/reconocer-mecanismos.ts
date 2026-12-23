@@ -11,6 +11,7 @@ import { ajusteDeCilindro, cifrasMotorArmado, configuracionEquivalente, esCilind
 import type { CilindroArmado, MotorArmado } from '../contratos/catalogo';
 import { esUnionAcople } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
+import { TIPO_DE_PAPEL } from '../contratos/motor-chico';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { relacionAcople } from './acoples';
 import { cuaternionDe, puntosEnVehiculo, type BuscarDef } from './geometria';
@@ -183,13 +184,17 @@ function bielasManivela(grafo: GrafoVehiculo, def: BuscarDef, cuerpos: Uid[][], 
     const p = grafo.piezas.find((x) => x.uid === cuerpos[c]![0]);
     return p ? (p.nombre ?? def(p.tipo)?.nombre ?? p.tipo) : '—';
   };
+  const bloques = new Set(grafo.piezas.filter((p) => p.tipo === TIPO_DE_PAPEL.bloque).map((p) => p.uid));
+  const llevaBloque = (c: number) => bloques.size > 0 && cuerpos[c]!.some((uid) => bloques.has(uid));
   const giros = juntas.filter((j) => !j.desliza);
   for (const guia of juntas.filter((j) => j.desliza)) {
     for (const [bancada, piston, ladoPiston] of [[guia.a, guia.b, 1], [guia.b, guia.a, -1]] as const) {
       // La bancada es el cuerpo más grande de los dos (con la misma cantidad de piezas, el lado `a` de la corredera): así no se cuenta el mismo lazo al revés.
       const nb = cuerpos[bancada]!.length;
       const np = cuerpos[piston]!.length;
-      if (nb < np || (nb === np && ladoPiston < 0)) continue;
+      // F17 (D-151): si uno de los dos lleva el bloque de motor, la bancada es ese, aunque pesen lo mismo o el pistón haya entrado primero.
+      const [conBloque, otroConBloque] = [llevaBloque(bancada), llevaBloque(piston)];
+      if (conBloque !== otroConBloque ? otroConBloque : nb < np || (nb === np && ladoPiston < 0)) continue;
       // El bulón del pistón: una bisagra del pistón a la biela.
       for (const bulon of giros.filter((j) => j.a === piston || j.b === piston)) {
         const biela = bulon.a === piston ? bulon.b : bulon.a;

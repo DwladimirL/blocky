@@ -7,7 +7,7 @@ import { FORMATO_GRAFO, VERSION_GRAFO } from '../../../../src/contratos/vehiculo
 import { CARRO_F12_EJEMPLO, PLANO_F12_CINTA_ROTA_EJEMPLO, PLANO_F12_EJEMPLO } from '../../../../src/contratos/ejemplos/f12';
 import { PLANO_F11_EJEMPLO } from '../../../../src/contratos/ejemplos/malla';
 import { PLANO_EJEMPLO, PLANO_F10_EJEMPLO } from '../../../../src/contratos/ejemplos';
-import { CATALOGO_BASE, CATALOGO_CON_CINTA, cargarCatalogo, cintaDeTipo, friccionLona, ID_PIEZA_CINTA, PIEZA_CINTA, VELOCIDAD_CINTA } from '../../../../src/catalogo';
+import { CATALOGO_BASE, CATALOGO_CON_CINTA, cargarCatalogo, cintaDeTipo, friccionLona, ID_PIEZA_CINTA, PIEZA_CINTA, PIEZAS_F17, VELOCIDAD_CINTA } from '../../../../src/catalogo';
 import { leerGrafo, motivoCintasDescartadas } from '../../../../src/vehiculo/serializacion';
 
 const catalogo = cargarCatalogo(CATALOGO_CON_CINTA);
@@ -23,7 +23,7 @@ describe('la pieza «Cinta» del catálogo', () => {
     expect(validarCatalogo(CATALOGO_CON_CINTA).ok).toBe(true);
     expect(catalogo.obtener(ID_PIEZA_CINTA)).toBe(PIEZA_CINTA);
     expect(CATALOGO_BASE.piezas.some((p) => p.id === ID_PIEZA_CINTA)).toBe(false);
-    expect(CATALOGO_CON_CINTA.piezas).toHaveLength(CATALOGO_BASE.piezas.length + 1);
+    expect(CATALOGO_CON_CINTA.piezas).toHaveLength(CATALOGO_BASE.piezas.length + 1 + PIEZAS_F17.length);
   });
   it('trae su rango de velocidad (−3 a 3 m/s, 1 m/s por defecto), stats con unidad y sin punto de unión arriba', () => {
     expect(PIEZA_CINTA.cinta).toEqual({ velocidadMs: [-3, 3], porDefectoMs: 1 });

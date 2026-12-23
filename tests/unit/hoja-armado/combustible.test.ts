@@ -1,14 +1,15 @@
 // BL-T17-HOJA (D-154): fuera del banco, un motor armado a mano pide su tanque igual que `motor-cilindros`: con combustible empuja y gasta; sin tanque, sin cable o vacío, no.
 import { beforeAll, describe, expect, it } from 'vitest';
+import { calcularMotorCilindros } from '../../../src/catalogo/motor';
 import { accionesVacias } from '../../../src/contratos/entrada';
 import { primerMotor } from '../../../src/contratos/ejemplos';
 import { diagnosticarPrueba } from '../../../src/diagnostico/diagnostico';
 import { litrosIniciales, motoresQueQueman, repartirCombustible } from '../../../src/energia/combustible';
-import { RPM_TOPE_BANCO_ARMADO } from '../../../src/fisica/combustion';
 import { iniciarRapier } from '../../../src/fisica/simulacion';
 import { BANCO } from '../../../src/mundo/escenarios';
 import { calcularHojaCarro } from '../../../src/stats/carro';
 import { motoresConCombustible } from '../../../src/stats/tren';
+import { motoresArmados } from '../../../src/vehiculo/reconocer-mecanismos';
 import { dosCilindros } from '../armado/ayudas';
 import { carroArmado, carroSinMotor, conMotor, conMotorDeCatalogo, conTanqueDe, correr, def, PASO_S } from './ayudas';
 
@@ -100,13 +101,14 @@ describe('repartirCombustible con motores armados', () => {
   });
 });
 
-describe('en el banco, «Mi primer motor» sigue como antes', () => {
-  it('gira con combustible hasta su tope de 300 rpm y el HUD no gana cifras', () => {
+describe('en el banco, «Mi primer motor»', () => {
+  it('gira con combustible hasta las rpm de su hoja, sin el tope de 300 (D-150), y el HUD no gana cifras', () => {
     let mayor = 0;
     const r = correr(primerMotor(), 8, { escenario: BANCO, cadaPaso: (s) => (mayor = Math.max(mayor, s.telemetria.rpmMotor ?? 0)) });
     console.log(`[BL-T17-HOJA] banco: ${r.sesion.telemetria.rpmMotor?.toFixed(0)} rpm (máx. ${mayor.toFixed(0)})`);
-    expect(mayor).toBeGreaterThan(RPM_TOPE_BANCO_ARMADO * 0.8);
-    expect(mayor).toBeLessThan(RPM_TOPE_BANCO_ARMADO * 1.3);
+    const { rpmMax } = calcularMotorCilindros(motoresArmados(primerMotor(), def)[0]!.configuracion);
+    expect(mayor).toBeGreaterThan(rpmMax * 0.95);
+    expect(mayor).toBeLessThan(rpmMax * 1.05);
     expect(combustibleHUD(r)).toBeUndefined();
   });
 

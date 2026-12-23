@@ -84,8 +84,9 @@ import { datosAletas } from './aletas';
 import type { PlanTren, SalidaTren } from './tren-motriz';
 import { calcularTren, planTren } from './tren-motriz';
 import { Dinamometro, EjeMotorBanco } from './dinamometro';
-import { CombustionArmada, type PoseCuerpo } from './combustion';
-import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
+import { CombustionArmada, RPM_TOPE_BANCO_ARMADO, type PoseCuerpo } from './combustion';
+import { GiroMotoresArmados, unionesDelMotor, type EstadoMotorArmado } from '../manejo/motor-armado';
+import { tanquesCableados } from '../catalogo/motor/armado';
 import { aplicarContacto, contactoDeElemento, contactoDePieza } from './contacto';
 import { CintasFisica, crearCintaDeElemento, SeguidorNoArrastra, velocidadDeCinta, type EventoCinta } from './cinta';
 import { ObjetosMundo } from './objetos';
@@ -459,6 +460,17 @@ export class SimulacionVehiculo {
   private anclado = false;
   /** F6 tanda 3 (D-63): la combustión de los motores armados a mano. Solo empuja donde el mecanismo se mueve (banco o «Mecanismos en vivo», D-47). */
   private combustion: CombustionArmada | null = null;
+  /**
+   * F17 (D-150): el giro de los motores armados a mano. Uno que con su cigüeñal no mueve nada más va por fórmula, también en el banco: sus piezas quedan en el cuerpo
+   * de la bancada, sin uniones que simular, y el ángulo sale de sumar sus rpm. Lo lee el dibujo.
+   */
+  private readonly giroArmados: GiroMotoresArmados;
+  /** true donde los mecanismos armados se mueven (el banco o «Mecanismos en vivo»): ahí, un motor armado que mueve algo más lo lleva la física. */
+  private readonly mecanismosVivos: boolean;
+  /** Los motores armados con un tanque cableado: sin reparto de combustible (la física sola, en pruebas), estos tienen y los demás no. */
+  private readonly armadosConTanque: ReadonlySet<Uid>;
+  /** true si el vehículo tiene otro motor que mueva ruedas o hélices además de los armados. */
+  private readonly otrosMotores: boolean;
   /** Ruedas que recibieron orden de acelerar en el último paso (las motrices del banco). */
   private motrizPaso = new Set<Uid>();
   /** true si el vehículo tiene algún motor (eléctrico o de cilindros): sin él, el sensor `rpm` de la lógica no tiene dato. Se calcula una vez. */
@@ -566,8 +578,17 @@ export class SimulacionVehiculo {
     this.mundo.timestep = PASO_FISICA_S;
     const plan = planTren(grafo, def);
     this.plan = plan.motores.length > 0 ? plan : null;
+    this.mecanismosVivos = !!escenario.banco || !!opciones.mecanismosEnVivo;
+    this.giroArmados = new GiroMotoresArmados(grafo, def, (uid) => !!this.plan?.motores.some((m) => m.uid === uid && m.ramas.length > 0));
+    const esTanque = (tipo: string) => (def(tipo)?.combustible?.capacidadL ?? 0) > 0;
+    this.armadosConTanque = new Set(
+      this.giroArmados.motores.filter((m) => m.motor.cilindros.some((c) => tanquesCableados(grafo, esTanque, c.cilindro).length > 0)).map((m) => m.cinematica.uid),
+    );
+    this.otrosMotores = grafo.piezas.some((p) => ['motor', 'motor-cilindros'].includes(def(p.tipo)?.categoria ?? ''));
     if (escenario.banco && this.plan) {
-      this.ejesMotor = this.plan.motores.filter((m) => !m.armado && m.ramas.length === 0 && m.resultado.cilindros.length > 0).map((m) => new EjeMotorBanco(m.uid, m.resultado));
+      // Un motor armado que no mueve nada más es, en el banco, un eje como el de un motor de cilindros: sin tope y con dinamómetro (D-150).
+      const conEje = (m: PlanTren['motores'][number]) => !m.armado || this.giroArmados.de(m.uid)?.mueve === null;
+      this.ejesMotor = this.plan.motores.filter((m) => conEje(m) && m.ramas.length === 0 && m.resultado.cilindros.length > 0).map((m) => new EjeMotorBanco(m.uid, m.resultado));
       this.dino = this.ejesMotor[0] ? new Dinamometro(this.ejesMotor[0]) : null;
       this.dinoActivo = !!escenario.banco.dinamometro;
     }
@@ -608,8 +629,8 @@ export class SimulacionVehiculo {
     this.armarVehiculo();
     // F12: los objetos después del suelo y del vehículo (buscan solapes con lo ya creado para subir lo que aparece dentro, BL-T12-OBJETOS).
     if (f12) this.objetos = new ObjetosMundo(this.mundo, escenario.geometria, { limites: escenario.limites, grupoColision: GRUPO_MUNDO });
-    const armados = motoresArmados(grafo, def);
-    if (armados.length > 0) this.combustion = new CombustionArmada(grafo, def, armados, { activa: !!escenario.banco || !!opciones.mecanismosEnVivo });
+    const simulados = this.giroArmados.motores.filter((m) => this.mecanismosVivos && m.mueve !== null);
+    if (simulados.length > 0) this.combustion = new CombustionArmada(grafo, def, simulados.map((m) => m.motor));
   }
 
   private armarVehiculo(): void {
@@ -635,7 +656,7 @@ export class SimulacionVehiculo {
 
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));
     // BL-MEC: los mecanismos armados a mano se mueven en el banco; fuera de él sus uniones son rígidas, salvo con el ajuste «Mecanismos en vivo».
-    const mecanismosRigidos = !this.escenario.banco && !this.opciones.mecanismosEnVivo;
+    const mecanismosRigidos = !this.mecanismosVivos;
     // D-78: la rótula entre dos partes con ruedas propias se simula siempre; las demás uniones de mecanismo siguen rígidas.
     const vivas = mecanismosRigidos ? rotulasEntreRuedas(this.grafo, this.def) : new Set<Uid>();
     // F13: las bisagras de las hélices quedan rígidas en el cuerpo de lo que las sostiene (el giro lo lleva `HeliceFisica`).
@@ -643,7 +664,11 @@ export class SimulacionVehiculo {
     const unionesHelice = new Set(this.grafo.uniones.filter((u) => u.tipo === 'bisagra' && (conHelice.has(u.a.pieza) || conHelice.has(u.b.pieza))).map((u) => u.uid));
     this.rigidosQuedan = mecanismosRigidos && this.grafo.uniones.some((u) => esUnionDeMecanismo(u, this.grafo, this.def) && !vivas.has(u.uid) && !unionesHelice.has(u.uid));
     const rigidaDeMecanismo = (u: Union) => mecanismosRigidos && esUnionDeMecanismo(u, this.grafo, this.def) && !vivas.has(u.uid);
-    const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos, vivas, unionesHelice);
+    // F17 (D-150): las uniones de un motor armado que va por fórmula tampoco se simulan, ni en el banco: sus piezas son un cuerpo con la bancada.
+    this.giroArmados.reiniciar();
+    const rigidas = new Set(unionesHelice);
+    for (const m of this.giroArmados.motores) if (m.mueve === null) for (const u of unionesDelMotor(this.grafo, m.motor)) rigidas.add(u);
+    const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos, vivas, rigidas);
     const grupoDe = new Map<Uid, number>();
     grupos.forEach((g, i) => g.forEach((uid) => grupoDe.set(uid, i)));
 
@@ -719,7 +744,10 @@ export class SimulacionVehiculo {
         if (c.tipo === 'caja') cd = colliderDeCaja(d, p, c.medidas);
         else if (c.tipo === 'esfera') cd = RAPIER.ColliderDesc.ball(c.radio);
         else {
-          cd = RAPIER.ColliderDesc.roundCylinder(c.alto / 2 - 0.03, c.radio - 0.03, 0.03);
+          // F17: a un eje de 20 mm no le caben 30 mm de canto redondeado (daría medidas negativas): en una pieza así de chica el canto es una parte de su lado corto.
+          const corto = Math.min(c.alto / 2, c.radio);
+          const canto = corto > 0.03 ? 0.03 : corto * 0.3;
+          cd = RAPIER.ColliderDesc.roundCylinder(c.alto / 2 - canto, c.radio - canto, canto);
           // El cilindro de Rapier va a lo largo de Y; se gira al eje declarado.
           const ajuste = new Quaternion();
           if (c.eje === 'x') ajuste.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
@@ -1416,6 +1444,24 @@ export class SimulacionVehiculo {
 
   /** Vuelve a poner el vehículo en el punto de aparición. */
   /**
+   * F17 (D-153): el cuerpo que sostiene al Eje `eje` en el que gira el engranaje `engranaje` por la junta `en`: otro que gira sobre la misma línea, que tiene además
+   * alguna junta fuera de ella (un casquillo o un segundo engranaje en el mismo Eje no lo sostienen). null si el Eje no gira en nadie.
+   */
+  private soporteDelEje(juntas: JuntaAnotada[], en: JuntaAnotada, eje: number, engranaje: number): number | null {
+    const enLinea = (x: JuntaAnotada): boolean => {
+      if (x.desliza || Math.abs(x.eje.dot(en.eje)) < 0.99) return false;
+      const fuera = x.ancla.clone().sub(en.ancla);
+      return fuera.addScaledVector(en.eje, -fuera.dot(en.eje)).length() < 1e-3;
+    };
+    for (const x of juntas) {
+      const otro = x.ca === eje ? x.cb : x.cb === eje ? x.ca : null;
+      if (otro === null || otro === eje || otro === engranaje || !enLinea(x)) continue;
+      if (juntas.some((y) => (y.ca === otro || y.cb === otro) && !enLinea(y)) && !this.grafo.piezas.some((q) => this.cuerpoDePieza.get(q.uid) === otro && this.def(q.tipo)?.acople)) return otro;
+    }
+    return null;
+  }
+
+  /**
    * BL-MEC parte 2 (D-40): los acoples del grafo (engranaje, correa) con el eje de cada pieza: la junta que la deja girar (o deslizar, una cremallera) respecto de
    * otro cuerpo, paralela a su propio eje. Una pieza sin esa junta no se acopla (el taller ya lo avisó al unir).
    */
@@ -1435,7 +1481,10 @@ export class SimulacionVehiculo {
         if (!mejor || d < mejor.d) mejor = { j, d };
       }
       if (!mejor) return null;
-      const otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
+      let otro = mejor.j.ca === c ? mejor.j.cb : mejor.j.ca;
+      // F17 (D-153): un engranaje chico suelto sobre un Eje que a su vez gira en su viga se mide contra la viga. Contra el Eje, el acople haría girar al Eje, que pesa
+      // mucho menos, y el engranaje se quedaría quieto.
+      if (!desliza && this.def(p.tipo)?.acople?.dientesAjustables) otro = this.soporteDelEje(juntas, mejor.j, otro, c) ?? otro;
       // El eje de la junta, con el sentido del eje de la pieza (la relación se mide sobre ese).
       const eje = mejor.j.eje.clone().multiplyScalar(Math.sign(mejor.j.eje.dot(ejePieza)));
       return { cuerpo: this.cuerpos[c]!.cuerpo, otro: this.cuerpos[otro]!.cuerpo, eje, ancla: mejor.j.ancla.clone(), desliza };
@@ -1515,12 +1564,90 @@ export class SimulacionVehiculo {
 
   motoresBanco(): { uid: Uid; rpm: number; anguloGrados: number }[] {
     if (!this.escenario.banco || !this.plan) return [];
-    const res = this.ejesMotor.map((e) => ({ uid: e.uid, rpm: e.rpm, anguloGrados: e.anguloGrados }));
+    const res = this.ejesMotor.map((e) => {
+      const armado = this.giroArmados.de(e.uid);
+      // El de uno armado empieza como se armó, no en 0.
+      return { uid: e.uid, rpm: e.rpm, anguloGrados: armado ? ((armado.anguloGrados % 720) + 720) % 720 : e.anguloGrados };
+    });
     for (const m of this.plan.motores) {
       if (m.ramas.length === 0) continue;
       res.push({ uid: m.uid, rpm: this.rpmDeMotorConRuedas(m), anguloGrados: this.angulosMotor.get(m.uid) ?? 0 });
     }
     return res;
+  }
+
+  /** F17: los motores armados a mano, con su ángulo y sus rpm. Vacío sin ninguno. */
+  motoresArmados(): EstadoMotorArmado[] {
+    return this.giroArmados.motores.map((m) => {
+      const simulado = this.vaSimulado(m);
+      return {
+        uid: m.cinematica.uid,
+        anguloGrados: m.anguloGrados,
+        rpm: m.rpm,
+        gira: m.rpm > 0,
+        porFormula: !simulado,
+        tope: simulado ? { rpm: RPM_TOPE_BANCO_ARMADO, mueve: m.mueve! } : null,
+        roto: m.roto,
+      };
+    });
+  }
+
+  /** F17: los ángulos entre los dos últimos pasos (alfa de 0 a 1), en grados, para dibujar. */
+  anguloArmado(uid: Uid, alfa: number): number {
+    const m = this.giroArmados.de(uid);
+    return m ? m.previoGrados + (m.anguloGrados - m.previoGrados) * alfa : 0;
+  }
+
+  /** F17: los motores armados que van por fórmula, en el orden de `escribirAngulosArmados`. */
+  get uidsArmados(): readonly Uid[] {
+    return this.giroArmados.motores.filter((m) => !this.vaSimulado(m)).map((m) => m.cinematica.uid);
+  }
+
+  /** F17: el ángulo de cada motor de `uidsArmados`, en grados y sin dar la vuelta, sin crear objetos: la repetición lo llama en cada paso. */
+  escribirAngulosArmados(salida: Float64Array, desde: number): void {
+    let i = desde;
+    for (const m of this.giroArmados.motores) if (!this.vaSimulado(m)) salida[i++] = m.anguloGrados;
+  }
+
+  private vaSimulado(m: { mueve: string | null }): boolean {
+    return this.mecanismosVivos && m.mueve !== null;
+  }
+
+  /** La parte del combustible pedido que recibió un motor armado, de 0 a 1. */
+  private combustibleArmado(uid: Uid, reparto: RepartoEnergia): number {
+    return reparto.fraccionesCombustible?.[uid] ?? (this.armadosConTanque.has(uid) ? 1 : 0);
+  }
+
+  /** La rueda motriz que más gira, en rpm: el giro de un motor sin camino a las ruedas. */
+  private rpmRuedaMotriz(): number {
+    let mayor = 0;
+    for (const r of this.ruedas) if (this.motrizPaso.has(r.uid)) mayor = Math.max(mayor, (Math.abs(r.omega) * 60) / (2 * Math.PI));
+    return mayor;
+  }
+
+  /**
+   * F17 (D-150): suma el giro de este paso a cada motor armado, con las mismas rpm que lleva la telemetría: las de su eje en el banco; al manejar, las de sus ruedas por
+   * lo que multiplica el camino o, sin camino, las de la rueda motriz, si tiene combustible. El que mueve algo más donde los mecanismos se mueven lo lee de la física.
+   */
+  private girarArmados(reparto: RepartoEnergia): void {
+    if (this.giroArmados.motores.length === 0) return;
+    const lecturas = this.combustion?.lecturas() ?? [];
+    for (const m of this.giroArmados.motores) {
+      const uid = m.cinematica.uid;
+      if (this.vaSimulado(m)) {
+        const l = lecturas.find((x) => x.uid === uid);
+        m.previoGrados = m.anguloGrados;
+        if (l) [m.anguloGrados, m.rpm] = [l.anguloGrados, l.rpm];
+        continue;
+      }
+      const eje = this.ejesMotor.find((e) => e.uid === uid);
+      const plan = this.plan?.motores.find((x) => x.uid === uid);
+      let rpm = 0;
+      if (eje) rpm = eje.rpm;
+      else if (plan && plan.ramas.length > 0) rpm = this.rpmDeMotorConRuedas(plan);
+      else if (!this.escenario.banco && this.combustibleArmado(uid, reparto) > 0) rpm = this.rpmRuedaMotriz();
+      this.giroArmados.girar(m, rpm, PASO_FISICA_S);
+    }
   }
 
   private rpmDeMotorConRuedas(m: PlanTren['motores'][number]): number {
@@ -1593,7 +1720,7 @@ export class SimulacionVehiculo {
     let tren: SalidaTren | null = null;
     if (this.plan) {
       const acelerador: Record<Uid, number> = {};
-      for (const m of this.plan.motores) acelerador[m.uid] = ordenesDe.get(m.uid)?.get('acelerar') ?? 0;
+      for (const m of this.plan.motores) acelerador[m.uid] = this.giroArmados.de(m.uid)?.roto ? 0 : (ordenesDe.get(m.uid)?.get('acelerar') ?? 0);
       const omegaRueda = new Map(this.ruedas.map((r) => [r.uid, r.omega]));
       for (const h of this.helices) omegaRueda.set(h.uid, h.omega);
       tren = calcularTren(this.plan, { acelerador, combustible: reparto.fraccionesCombustible, omegaRueda });
@@ -1610,7 +1737,12 @@ export class SimulacionVehiculo {
     for (const e of this.ejesMotor) {
       const carga = ordenes.ordenes.find((o) => o.pieza === e.uid && o.tipo === 'frenar' && o.cargaNm !== undefined)?.cargaNm;
       if (carga !== undefined && e === this.dino?.eje) this.dinoActivo = true;
-      const combustible = reparto.fraccionesCombustible?.[e.uid] ?? 1;
+      const armado = this.giroArmados.de(e.uid);
+      if (armado?.roto) {
+        e.reiniciar();
+        continue;
+      }
+      const combustible = armado ? this.combustibleArmado(e.uid, reparto) : (reparto.fraccionesCombustible?.[e.uid] ?? 1);
       e.avanzar(dt, { acelerador: ordenesDe.get(e.uid)?.get('acelerar') ?? 0, combustible, ...(carga !== undefined ? { cargaNm: carga } : {}) });
       if (e === this.dino?.eje) this.dino.registrar(dt, combustible);
     }
@@ -1912,7 +2044,7 @@ export class SimulacionVehiculo {
     for (const a of avisosActuador) if (!avisos.includes(a.aviso)) avisos.push(a.aviso);
 
     if (this.acoples) this.acoples.aplicar(dt, cond.gravedadMs2);
-    if (this.combustion) this.aplicarCombustion(dt, ordenesDe);
+    if (this.combustion) this.aplicarCombustion(dt, ordenesDe, reparto);
     // F13 (BL-T13-CIERRE-A): el agua y las hélices, antes del paso (impulsos de este paso, como las ruedas).
     let potenciaHelices = 0;
     if (this.f13) {
@@ -1947,6 +2079,7 @@ export class SimulacionVehiculo {
       this.colocarRuedas();
     }
     if (ms > PASO_FISICA_S * 1000 * 0.5) avisos.push('paso-lento');
+    this.girarArmados(reparto);
     this.guardarPoses();
     return { estado: this.estado(fuerzas, contactos), telemetria: this.telemetria(ms), avisos, ruedas: salidaRuedas, avisosActuador };
   }
@@ -2358,7 +2491,7 @@ export class SimulacionVehiculo {
   }
 
   /** F6 tanda 3 (D-63): aplica el empuje de la combustión de los motores armados (fuerza sobre cada pistón, o par medio sobre el cigüeñal a mucho giro). */
-  private aplicarCombustion(dt: number, ordenesDe: Map<Uid, Map<string, number>>): void {
+  private aplicarCombustion(dt: number, ordenesDe: Map<Uid, Map<string, number>>, reparto: RepartoEnergia): void {
     const cuerpo = (pieza: Uid) => {
       const i = this.cuerpoDePieza.get(pieza);
       return i === undefined ? undefined : this.cuerpos[i]?.cuerpo;
@@ -2371,11 +2504,29 @@ export class SimulacionVehiculo {
       const w = c.angvel();
       return { posicion: new Vector3(t.x, t.y, t.z), rotacion: new Quaternion(r.x, r.y, r.z, r.w), velAngular: new Vector3(w.x, w.y, w.z) };
     };
-    for (const e of this.combustion!.paso(dt, pose, (uid) => Math.max(0, ordenesDe.get(uid)?.get('acelerar') ?? 0))) {
+    const inercia = (pieza: Uid, eje: Vector3): number => {
+      const c = cuerpo(pieza);
+      if (!c) return 0;
+      const i = c.principalInertia();
+      const q = c.principalInertiaLocalFrame();
+      const r = c.rotation();
+      const l = eje.clone().applyQuaternion(new Quaternion(r.x, r.y, r.z, r.w).multiply(new Quaternion(q.x, q.y, q.z, q.w)).invert());
+      return i.x * l.x * l.x + i.y * l.y * l.y + i.z * l.z * l.z;
+    };
+    const empujes = this.combustion!.paso(
+      dt,
+      pose,
+      (uid) => (this.giroArmados.de(uid)?.roto ? 0 : Math.max(0, ordenesDe.get(uid)?.get('acelerar') ?? 0)),
+      (uid) => reparto.fraccionesCombustible?.[uid],
+    );
+    // Un cigüeñal liviano (un motor chico sin volante) no gana de golpe más giro del que el lazo sigue en un paso.
+    const freno = new Map([...new Set(empujes.map((e) => e.motor))].map((uid) => [uid, this.combustion!.freno(uid, empujes, pose, inercia, dt)]));
+    for (const e of empujes) {
       const c = cuerpo(e.pieza);
       if (!c) continue;
-      if (e.fuerza && e.punto) c.applyImpulseAtPoint(v(new Vector3(...e.fuerza).multiplyScalar(dt)), v(e.punto), true);
-      if (e.par) c.applyTorqueImpulse(v(new Vector3(...e.par).multiplyScalar(dt)), true);
+      const k = freno.get(e.motor)! * dt;
+      if (e.fuerza && e.punto) c.applyImpulseAtPoint(v(new Vector3(...e.fuerza).multiplyScalar(k)), v(e.punto), true);
+      if (e.par) c.applyTorqueImpulse(v(new Vector3(...e.par).multiplyScalar(k)), true);
     }
   }
 
@@ -2401,14 +2552,16 @@ export class SimulacionVehiculo {
   private rpmMotor(): number {
     const aRpm = (omega: number) => (Math.abs(omega) * 60) / (2 * Math.PI);
     const omegaDe = new Map(this.ruedas.map((r) => [r.uid, r.omega]));
-    let mayor = 0;
-    for (const r of this.ruedas) if (this.motrizPaso.has(r.uid)) mayor = Math.max(mayor, aRpm(r.omega));
+    // F17: con solo motores armados y ninguno en marcha (sin combustible o con una pieza suelta), las ruedas giran pero ningún motor.
+    const sinCamino = this.giroArmados.motores.filter((m) => !this.vaSimulado(m));
+    const parados = !this.otrosMotores && sinCamino.length > 0 && sinCamino.every((m) => m.rpm === 0);
+    let mayor = parados ? 0 : this.rpmRuedaMotriz();
     for (const e of this.ejesMotor) mayor = Math.max(mayor, e.rpm);
     for (const h of this.helices) if (h.parMotorNm !== 0) mayor = Math.max(mayor, aRpm(h.omega));
     // F6 (D-63): el cigüeñal de un motor armado que gira en el banco o con «Mecanismos en vivo».
     for (const l of this.combustion?.lecturas() ?? []) mayor = Math.max(mayor, l.rpm);
     for (const m of this.plan?.motores ?? []) {
-      if (m.ramas.length === 0) continue;
+      if (m.ramas.length === 0 || this.giroArmados.de(m.uid)?.roto) continue;
       const omega = m.ramas.reduce((suma, r) => suma + Math.abs(omegaDe.get(r.rueda) ?? 0) * r.ganancia, 0) / m.ramas.length;
       mayor = Math.max(mayor, aRpm(omega));
     }
@@ -2618,6 +2771,7 @@ export class SimulacionVehiculo {
       this.cortesPaso.push(c);
       this.cortesPrueba.push(c);
     }
+    if (r.cortes.length > 0) this.giroArmados.revisar(new Set(this.cortesPrueba.flatMap((c) => c.uniones)), new Set(this.cortesPrueba.flatMap((c) => c.cuelga)));
     if (r.cortes.length > 0 && !avisos.includes('se-solto')) avisos.push('se-solto');
   }
 

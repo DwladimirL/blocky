@@ -39,7 +39,8 @@ export type EscenaRepeticion = Pick<
   | 'moverMotorCorte'
   | 'fijarCielo'
   | 'fijarClimaEscena'
->;
+> &
+  Partial<Pick<Escena, 'mostrarMotoresArmados' | 'moverMotorArmado'>>;
 
 /** Dónde se dibuja: la escena y, si la prueba los tenía, los objetos del escenario (`DibujoObjetosMundo`) y los enganches (`DibujoEnganches`). */
 export interface DestinoRepeticion {
@@ -171,6 +172,7 @@ export class ReproductorRepeticion {
       if (desde === 'taller') {
         // La escena se arma con la copia del grafo de esa prueba, como quedó en la última muestra.
         for (const m of g.motores) escena.mostrarMotorCorte(m.uid, m.config);
+        if (g.armados.length > 0) escena.mostrarMotoresArmados?.(g.armados, (uid) => g.cuerpoAlEmpezar(uid));
         for (const [uid, a] of ultima.abolladuras) escena.abollarPieza(uid, a.abolladura, a.punto);
         if (ultima.clima) escena.fijarClimaEscena(ultima.clima);
       }
@@ -272,7 +274,17 @@ export class ReproductorRepeticion {
     this.k = k;
 
     const cambios = this.cursor!.irA(Math.max(tS, anillo.tiempo(k)));
-    for (const [uid, id] of cambios.cuerpos) escena.moverPiezaACuerpo(uid, id);
+    // Lo que se soltó de un motor armado queda en el ángulo que tenía al soltarse: el motor va antes a ese instante.
+    let puestos: number | null = null;
+    for (const [uid, id] of cambios.cuerpos) {
+      const llego = g.armados.length > 0 ? this.cursor!.llegoS(uid) : null;
+      if (llego !== null && llego !== puestos) {
+        const m = anillo.buscar(Math.max(llego, anillo.inicioS));
+        this.moverArmados((c) => anillo.canal(m.k, c));
+        puestos = llego;
+      }
+      escena.moverPiezaACuerpo(uid, id);
+    }
     for (const [uid, n] of cambios.abolladuras) {
       if (n) escena.abollarPieza(uid, n.abolladura, n.punto);
       else escena.restaurarPieza(uid);
@@ -289,6 +301,7 @@ export class ReproductorRepeticion {
     g.motores.forEach((m, i) =>
       escena.moverMotorCorte(m.uid, { anguloGrados: ((canal(g.canalMotores + i) % 720) + 720) % 720, seccion: m.seccion, cilindro: m.cilindro, detonacion: m.detonacion }),
     );
+    this.moverArmados(canal);
     this.pintarEnganches(k, canal);
 
     this.lectura = { velocidadKmh: canal(CANAL.velocidadKmh), altitudM: canal(CANAL.altitudM) };
@@ -296,6 +309,11 @@ export class ReproductorRepeticion {
     escena.fijarCielo(condicionesEn(g.escenario, this.lectura.altitudM).colorCielo, salto);
     this.leerPose(anillo.nObjetos + g.idChasis, k, alfa);
     escena.seguirRepeticion(this.pos, this.rot, dtS, salto);
+  }
+
+  private moverArmados(canal: (c: number) => number): void {
+    const g = this.grabacion;
+    g.armados.forEach((uid, i) => this.destino.escena.moverMotorArmado?.(uid, canal(g.canalArmados + i)));
   }
 
   private pintarObjetos(k: number, alfa: number): void {

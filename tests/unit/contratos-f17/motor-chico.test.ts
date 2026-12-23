@@ -178,8 +178,8 @@ describe('los enganches del encaje', () => {
     fijarCerrarLazo(() => ({ encaja: false, codigo: 'lazo', motivo }));
     expect(candidataEnConector(sinPiston, def, mano, sitio, op)).toMatchObject({ valida: false, motivo, uniones: [], noEncaja: { codigo: 'lazo', motivo } });
   });
-  it('hoy un pistón junto a un cilindro no se une solo: lo suma el bloque KIT en `parejasPasantes`', () => {
+  it('un pistón dentro del cilindro se une a la biela por su bulón y al bloque por su costado (BL-T17-KIT)', () => {
     const { uniones } = unionesDeConectores(sinPiston, def, { ...pistonEn(MOTOR_CHICO_EJEMPLO), uid: 'p9' }, U.biela);
-    expect(uniones.map((u) => u.tipo)).toEqual(['bisagra']);
+    expect(uniones.map((u) => [u.tipo, u.a.pieza])).toEqual([['bisagra', U.biela], ['corredera', U.bloque]]);
   });
 });

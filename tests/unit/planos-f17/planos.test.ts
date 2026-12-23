@@ -17,6 +17,8 @@ const EXPORTADO = JSON.parse(fijo('exportado.blocky.json')) as GrafoSerializado;
 const DEL_ENLACE = JSON.parse(fijo('enlace-f16.json')) as GrafoSerializado;
 const MARCHA = JSON.parse(fijo('marcha.json')) as Record<string, { cuerpos: number; posiciones: number[][] }>;
 const TOLERANCIA_M = 0.02;
+/** D-150 (F17): los cuerpos de `marcha.json` que ya no existen. Son el cigüeñal, la biela y el pistón de «Mi primer motor», que en el banco se mueven por fórmula. */
+const POR_FORMULA: Record<string, readonly number[]> = { 'primer-motor': [1, 2, 3], enlace: [1, 2, 3] };
 
 type Leido = Extract<ResultadoLectura, { ok: true }>;
 function abrir(s: GrafoSerializado): Leido {
@@ -33,9 +35,10 @@ function igual(leido: GrafoVehiculo, fijado: GrafoVehiculo): void {
   expect(leido).toEqual(fijado);
 }
 function andaIgual(grafo: GrafoVehiculo, id: string): void {
-  const [ahora, antes] = [marcha(grafo), MARCHA[id]!];
-  expect(ahora.cuerpos).toBe(antes.cuerpos);
-  ahora.posiciones.forEach((p, i) => p.forEach((x, k) => expect(Math.abs(x - antes.posiciones[i]![k]!), `cuerpo ${i}, eje ${k}`).toBeLessThan(TOLERANCIA_M)));
+  const ahora = marcha(grafo);
+  const antes = MARCHA[id]!.posiciones.filter((_, i) => !POR_FORMULA[id]?.includes(i));
+  expect(ahora.cuerpos).toBe(antes.length);
+  ahora.posiciones.forEach((p, i) => p.forEach((x, k) => expect(Math.abs(x - antes[i]![k]!), `cuerpo ${i}, eje ${k}`).toBeLessThan(TOLERANCIA_M)));
 }
 const sinDescartes = (r: Leido) => expect(Object.keys(r).filter((k) => k.endsWith('Descartados') || k.endsWith('Descartadas') || k === 'descartesF17' || k === 'logicaDescartada')).toEqual([]);
 
@@ -103,7 +106,7 @@ describe('un plano con conjuntos y medidas va y vuelve sin subir la versión', (
     }
   });
   it('en un juego sin esas piezas salen como faltantes, y no se pierde nada', () => {
-    const r = leerGrafo(JSON.parse(aTexto(G)), existe, undefined, () => undefined);
+    const r = leerGrafo(JSON.parse(aTexto(G)), (t) => existe(t) && !ajustables.has(t), undefined, () => undefined);
     if (!r.ok) throw new Error(r.motivo);
     expect(r.faltantes).toEqual(['m1', 'c1', 'd1', 'p1', 'k1', 'v1']);
     igual(r.grafo, G);

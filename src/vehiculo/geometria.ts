@@ -3,8 +3,10 @@
 import { masaHeliceKg } from '../catalogo/helice';
 import { Box3, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { ConfiguracionMotorCilindros, DefinicionPieza, FormaCollider, TipoUnion } from '../contratos/catalogo';
+import { acotarMedida, definicionConMedidas, medidasAjustablesDe, medidasDe } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
 import type { ConfiguracionRueda, GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import { esChica } from '../catalogo/chicas/comunes';
 import type { PiezaEsculpida } from '../catalogo/parametricas/esculpido';
 import { admiteMaterial, masaDeVolumen } from '../catalogo/materiales';
 import { calcularMotorCilindros } from '../catalogo/motor/calculo';
@@ -15,6 +17,29 @@ import { densidadDeMallaKgM3 } from '../catalogo/malla/nucleo/cifras';
 import { cajaDeMalla, MM_POR_M, volumenMallaM3 } from '../contratos/malla';
 
 export const GRAVEDAD_REF = 9.81;
+
+/** Cuántas combinaciones de medidas se recuerdan por definición: más que las que un vehículo usa a la vez. */
+const MAX_AJUSTADAS = 256;
+const AJUSTADAS = new WeakMap<DefinicionPieza, Map<string, DefinicionPieza>>();
+
+/**
+ * F17 (D-149): la definición de una pieza colocada con sus medidas elegidas. Una pieza que no se ajusta (todas las de antes) recibe la suya, la misma. Con memoria:
+ * las mismas medidas dan siempre el mismo objeto, y el encaje la pide en cada movimiento del dedo. Todo lo que mide una pieza pasa por aquí.
+ */
+export function defAjustada(def: DefinicionPieza, p: Pick<PiezaColocada, 'medidas'>): DefinicionPieza {
+  if (!def.segunMedidas) return def;
+  let deEsta = AJUSTADAS.get(def);
+  if (!deEsta) AJUSTADAS.set(def, (deEsta = new Map()));
+  const clave = Object.values(medidasDe(def, p)).join();
+  let r = deEsta.get(clave);
+  if (!r) {
+    if (deEsta.size >= MAX_AJUSTADAS) deEsta.clear();
+    deEsta.set(clave, (r = definicionConMedidas(def, p)));
+    // Pedir la ajustada de una ya ajustada, con las mismas medidas, da ella misma.
+    AJUSTADAS.set(r, new Map([[clave, r]]));
+  }
+  return r;
+}
 
 export function cuaternionDe(rotGrados: Vec3): Quaternion {
   return new Quaternion().setFromEuler(
@@ -76,7 +101,8 @@ export function matrizPieza(p: PiezaColocada): Matrix4 {
 }
 
 /** El collider con la escala de los parámetros aplicada (la envolvente: con ahusado, la caja completa). */
-export function colliderEscalado(def: DefinicionPieza, p: PiezaColocada): FormaCollider {
+export function colliderEscalado(deFabrica: DefinicionPieza, p: PiezaColocada): FormaCollider {
+  const def = defAjustada(deFabrica, p);
   const c = def.collider;
   // F11: pieza con malla: la caja que envuelve su malla (los convexos exactos están en `convexosDeMalla`; el centro, en `centroEnvolventeLocal`).
   const deMalla = envolventeDeMalla(p);
@@ -108,7 +134,8 @@ export function medidasLocales(c: FormaCollider): Vec3 {
   return [d, d, c.alto];
 }
 
-export function volumenM3(def: DefinicionPieza, p: PiezaColocada): number {
+export function volumenM3(deFabrica: DefinicionPieza, p: PiezaColocada): number {
+  const def = defAjustada(deFabrica, p);
   // F11 (criterio 18): una pieza con malla tiene el volumen de su malla (huecos, extrusiones y deformaciones incluidos).
   if (p.malla && p.malla.vertices.length > 0) return Math.abs(volumenMallaM3(p.malla));
   const esculpida = esculpidaDe(def, p);
@@ -162,12 +189,24 @@ export function medidaDeRueda(d: DefinicionPieza, p: PiezaColocada): { radioM: n
  * Masa de una pieza colocada, en kg. En una rueda con medida elegida crece con el radio y el ancho (D-43, `masaRuedaPorMedidaKg`): es la misma masa
  * que usan la física y las cifras de stats, así el panel, el editor y la soldadura muestran lo que pesa de verdad.
  */
-export function masaKg(def: DefinicionPieza, p: PiezaColocada): number {
+export function masaKg(deFabrica: DefinicionPieza, p: PiezaColocada): number {
+  const def = defAjustada(deFabrica, p);
   const m = masaSinMedidaKg(def, p);
   if (def.categoria !== 'rueda' || !p.rueda || !def.rangosRueda) return m;
   const base = medidaBaseDeRueda(def, p);
   const medida = medidaDeRueda(def, p);
   return masaRuedaPorMedidaKg(m, medida.radioM, medida.anchoM, base.radioM, base.anchoM);
+}
+
+/**
+ * F17: lo que pesa una pieza hoy y lo que pesaría con una de sus medidas en `valor` (llevado a su paso y a sus límites; `recortada` si se salía). null si la pieza no
+ * tiene esa medida. No cambia la pieza: es para decir el peso de antes y el de después en la pantalla de las medidas. Pura.
+ */
+export function pesoConMedida(def: DefinicionPieza, p: PiezaColocada, id: string, valor: number): { antesKg: number; despuesKg: number; valor: number; recortada: boolean } | null {
+  const m = medidasAjustablesDe(def).find((x) => x.id === id);
+  if (!m) return null;
+  const nueva = acotarMedida(m, valor);
+  return { antesKg: masaKg(def, p), despuesKg: masaKg(def, { ...p, medidas: { ...p.medidas, [id]: nueva.valor } }), ...nueva };
 }
 
 function masaSinMedidaKg(def: DefinicionPieza, p: PiezaColocada): number {
@@ -221,7 +260,8 @@ const INDICE_EJE = { x: 0, y: 1, z: 2 } as const;
  * Los puntos de unión de los agujeros de una pieza (BL-MEC parte 2), en su marco y ya escalados: `agujero-<n>+` y `agujero-<n>-` en las dos caras que atraviesa
  * cada agujero, con la normal a lo largo del agujero. Se saltan los que caen donde ya hay un punto de fábrica (el agujero del centro de una viga es su `z+`/`z-`).
  */
-export function puntosDeAgujeros(def: DefinicionPieza, p: PiezaColocada, deFabrica: readonly { posicion: Vec3 }[] = []): { id: string; posicion: Vec3; normal: Vec3; tipos: TipoUnion[] }[] {
+export function puntosDeAgujeros(sinAjustar: DefinicionPieza, p: PiezaColocada, deFabrica: readonly { posicion: Vec3 }[] = []): { id: string; posicion: Vec3; normal: Vec3; tipos: TipoUnion[] }[] {
+  const def = defAjustada(sinAjustar, p);
   const a = def.agujeros;
   if (!a) return [];
   const medidas = esParametrica(def) ? medidasForma(def, parametrosEfectivos(def, p.parametros)) : medidasLocales(colliderEscalado(def, p));
@@ -244,7 +284,8 @@ export function puntosDeAgujeros(def: DefinicionPieza, p: PiezaColocada, deFabri
 }
 
 /** Puntos de unión de una pieza colocada, en el marco del vehículo. */
-export function puntosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): PuntoEnVehiculo[] {
+export function puntosEnVehiculo(deFabrica: DefinicionPieza, p: PiezaColocada): PuntoEnVehiculo[] {
+  const def = defAjustada(deFabrica, p);
   const q = cuaternionDe(p.rotacion);
   const s = escalaDe(p);
   const origen = new Vector3(...p.posicion);
@@ -301,7 +342,14 @@ export interface CajaOrientada {
   centro: Vector3;
   ejes: [Vector3, Vector3, Vector3];
   mitad: Vec3;
+  /** F17: cuánto se puede meter en otra sin contar como choque, en m; ausente, `MARGEN_CHOQUE_M`. */
+  margenM?: number;
 }
+
+/** Lo que dos piezas se pueden meter una en la otra sin chocar, en m. */
+export const MARGEN_CHOQUE_M = 0.01;
+/** En una pieza chica, esta parte de su lado corto: con 10 mm, dos vigas de 25 mm se montarían casi hasta la mitad. */
+const PARTE_MARGEN_CHICA = 0.2;
 
 export function cajaOrientada(def: DefinicionPieza, p: PiezaColocada): CajaOrientada {
   const m = medidasLocales(colliderEscalado(def, p));
@@ -310,6 +358,7 @@ export function cajaOrientada(def: DefinicionPieza, p: PiezaColocada): CajaOrien
     centro: new Vector3(...centroEnvolventeLocal(p)).applyQuaternion(q).add(new Vector3(...p.posicion)),
     ejes: [new Vector3(1, 0, 0).applyQuaternion(q), new Vector3(0, 1, 0).applyQuaternion(q), new Vector3(0, 0, 1).applyQuaternion(q)],
     mitad: [m[0] / 2, m[1] / 2, m[2] / 2],
+    ...(esChica(def) ? { margenM: Math.min(MARGEN_CHOQUE_M, Math.min(...m) * PARTE_MARGEN_CHICA) } : {}),
   };
 }
 
@@ -317,7 +366,7 @@ export function cajaOrientada(def: DefinicionPieza, p: PiezaColocada): CajaOrien
  * true si dos cajas orientadas se meten una en la otra más que `margen` m (teorema del eje separador, 15 ejes).
  * Tocarse por una cara o una arista no cuenta.
  */
-export function cajasOrientadasSolapan(a: CajaOrientada, b: CajaOrientada, margen = 0.01): boolean {
+export function cajasOrientadasSolapan(a: CajaOrientada, b: CajaOrientada, margen = Math.min(a.margenM ?? MARGEN_CHOQUE_M, b.margenM ?? MARGEN_CHOQUE_M)): boolean {
   const t = b.centro.clone().sub(a.centro);
   const ejes: Vector3[] = [...a.ejes, ...b.ejes];
   for (const x of a.ejes) for (const y of b.ejes) {

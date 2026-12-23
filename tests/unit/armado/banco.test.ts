@@ -1,11 +1,12 @@
 // F6 tanda 3 (D-63, D-47): en el banco, «Mi primer motor» gira solo con combustible; sin combustible o sin acelerador se queda quieto; fuera del banco es rígido.
-// Necesita el enganche de la combustión en `src/fisica/simulacion.ts` (parche de la entrega BL-T6-ARMADO, territorio de BL-T6-BANCO): hasta que entre, se salta.
+// Desde D-150 (F17) su cigüeñal, que no mueve nada más, va por fórmula: sin el tope de 300 rpm y sin cuerpos propios; la pose de cada pieza sale del ángulo.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { primerMotor } from '../../../src/contratos/ejemplos';
 import { SimulacionVehiculo } from '../../../src/fisica/simulacion';
 import { RPM_TOPE_BANCO_ARMADO } from '../../../src/fisica/combustion';
 import { BANCO } from '../../../src/mundo/escenarios';
-import { iniciarRapier, Mesa, suelo } from '../actuadores/ayudas';
+import { cinematicasDeMotores, posesDePartes } from '../../../src/manejo/motor-armado';
+import { def, iniciarRapier, Mesa, suelo } from '../actuadores/ayudas';
 
 const enganchada = 'aplicarCombustion' in SimulacionVehiculo.prototype;
 const lectura = (m: Mesa) => m.ultimo.telemetria.ejesBanco?.find((e) => e.uid === 'k1');
@@ -19,19 +20,21 @@ describe.skipIf(!enganchada)('motor armado en el banco (con el enganche en simul
     const g = primerMotor();
     const antes = JSON.stringify(g);
     const m = new Mesa(g, BANCO);
+    const c = cinematicasDeMotores(g, def)[0]!;
     m.correr(30);
     m.correr(60, {}, 1);
     let min = Infinity;
     let max = -Infinity;
     let rpmMin = Infinity;
     m.correr(120, {}, 1, () => {
-      const y = m.cuerpoDe('p1').posicion[1]! - m.cuerpoDe('b1').posicion[1]!;
+      const y = posesDePartes(c, m.sim.anguloArmado('k1', 1))[2]!.posicion.y;
       min = Math.min(min, y);
       max = Math.max(max, y);
       rpmMin = Math.min(rpmMin, lectura(m)!.rpm);
     });
     console.log(`[armado] banco: giro mínimo ${rpmMin.toFixed(0)} rpm (tope ${RPM_TOPE_BANCO_ARMADO}) · carrera medida ${(max - min).toFixed(4)} m (0,1 m)`);
-    expect(rpmMin).toBeGreaterThan(150);
+    expect(rpmMin).toBeGreaterThan(RPM_TOPE_BANCO_ARMADO);
+    expect(m.sim.cuerpoDe('p1')).toBe(m.sim.cuerpoDe('b1'));
     expect(Math.abs(max - min - 0.1)).toBeLessThan(0.005);
     expect(JSON.stringify(g)).toBe(antes);
     m.liberar();
@@ -64,15 +67,16 @@ describe.skipIf(!enganchada)('cifras del motor armado en el banco', () => {
   it('el par y la potencia leídos no son 0 mientras gira, y la potencia es par × giro', () => {
     const m = new Mesa(primerMotor(), BANCO);
     m.correr(30);
+    // Mientras sube: sin carga y ya en su giro máximo, el par de un eje de banco cae a 0, igual que en el motor de cilindros de catálogo.
     let parMin = Infinity;
-    m.correr(180, {}, 1, (_r, i) => {
-      if (i < 60) return;
-      parMin = Math.min(parMin, lectura(m)!.parNm);
-    });
-    const l = lectura(m)!;
+    let l = lectura(m)!;
+    for (let i = 0; i < 180 && !(l.rpm > 3000); i++) {
+      m.paso({}, 1);
+      l = lectura(m)!;
+      if (l.rpm > 150) parMin = Math.min(parMin, l.parNm);
+    }
     console.log(`[armado] banco: ${l.rpm.toFixed(0)} rpm · par leído ${l.parNm.toFixed(2)} N·m (mínimo ${parMin.toFixed(2)}) · ${l.potenciaKW.toFixed(3)} kW`);
-    expect(l.rpm).toBeGreaterThan(150);
-    // Sin carga, al tope de 300 rpm del banco, el motor solo vence el roce: el par medio es chico pero no 0 (antes el HUD decía 0,0 N·m).
+    expect(l.rpm).toBeGreaterThan(3000);
     expect(parMin).toBeGreaterThan(0.2);
     expect(l.potenciaKW).toBeCloseTo((l.parNm * l.rpm * 2 * Math.PI) / 60 / 1000, 6);
     m.liberar();
