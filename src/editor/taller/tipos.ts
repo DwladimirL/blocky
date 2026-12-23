@@ -5,6 +5,7 @@ import type { BotonEntrada } from '../../contratos/entrada';
 import type { DiferenciaStats } from '../../contratos/stats';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { EjeGiro } from '../giro';
+import type { MedidasPieza } from '../../contratos/catalogo';
 import { type PiezaCopiada } from '../copiar';
 import type { IdVista } from '../../render/vistas-taller';
 import type { HerramientaTaller, Seleccion, PestanaHerramienta } from '../../contratos/seleccion';
@@ -25,9 +26,17 @@ export const VIEJAS_DEL_TALLER_F9 = new Set(['forma', 'esculpir', 'unir', 'solda
 /**
  * La hoja de antes que está abierta (sus paneles y lo que hace el toque). Interna del taller desde el cierre de la tanda 3 de F9: fuera solo se ve
  * `HerramientaTaller` (selección, `src/contratos/seleccion.ts`) y la pieza en la mano (`PiezaEnMano`). Quitar y Mover dejaron de ser herramientas:
- * Quitar es una acción de la barra y Mover es el gizmo. `copia`: la pieza viene del portapapeles (BL-VR-4) con su forma, escultura, material y ajustes.
+ * Quitar es una acción de la barra y Mover es el gizmo. `copia`: la pieza viene del portapapeles (BL-VR-4) con su forma, escultura, material y ajustes. `medidas`: las que se eligieron con la pieza en la mano (F17), sin las de fábrica.
  */
-export type HojaDeAntes = { tipo: 'pieza'; id: string; copia?: PiezaCopiada } | { tipo: 'cable' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'boceto' } | null;
+export type HojaDeAntes = { tipo: 'pieza'; id: string; copia?: PiezaCopiada; medidas?: MedidasPieza } | { tipo: 'cable' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'boceto' } | null;
+
+/** Lo que trae la pieza de la mano además de su tipo: lo de la copia y, encima, las medidas que se le cambiaron en la mano (F17). Pura. */
+export function extrasDeHoja(h: HojaDeAntes): PiezaCopiada['extras'] | undefined {
+  if (h?.tipo !== 'pieza') return undefined;
+  if (!h.medidas) return h.copia?.extras;
+  const { medidas: _deLaCopia, ...resto } = h.copia?.extras ?? {};
+  return Object.keys(h.medidas).length ? { ...resto, medidas: h.medidas } : resto;
+}
 
 /** Lo que la paleta tiene en la mano: una pieza del catálogo (Boceto es la pieza `boceto`), o nada. Lo marca la interfaz. */
 export type PiezaEnMano = { tipo: 'pieza'; id: string } | null;

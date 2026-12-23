@@ -224,10 +224,24 @@ export function cambiarMedida(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, me
   return { ok: true, grafo: g, ...paso };
 }
 
-/** «El pistón y la culata también pasan a 55 mm.»: lo que se dice antes de cambiar una medida que comparten; null si solo cambia ella. Pura. */
+const enLista = (l: readonly string[]) => {
+  const t = l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l.at(-1)}` : l[0]!;
+  return `${t[0]!.toUpperCase()}${t.slice(1)}`;
+};
+const nombresDePapel = (piezas: readonly PiezaColocada[]) => piezas.map((x) => papelDeTipo(x.tipo)).flatMap((x) => (x ? [NOMBRE_DE_PAPEL[x]] : []));
+
+/** «El pistón y la culata cambian con ella. Es un solo Deshacer.»: lo que se dice antes de tocar − o + en una medida que comparten; null si solo cambia ella. Pura. */
+export function textoComparte(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, medida: string): string | null {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  const papel = p && papelDeTipo(p.tipo);
+  if (!papel) return null;
+  const otras = nombresDePapel(comparten(tramosDe(grafo, def), p, medida).filter((x) => x.uid !== uid));
+  return otras.length ? `${enLista(otras)} ${otras.length > 1 ? 'cambian' : 'cambia'} con ${NOMBRE_DE_PAPEL[papel].startsWith('la ') ? 'ella' : 'él'}. Es un solo Deshacer.` : null;
+}
+
+/** «El pistón y la culata también pasan a 55 mm.»: lo que se dice al cambiar una medida que comparten; null si solo cambió ella. Pura. */
 export function textoArrastra(grafo: GrafoVehiculo, c: CambioDeMedida): string | null {
   if (!c.ok || !c.arrastra.length) return null;
-  const papeles = c.arrastra.map((x) => papelDeTipo(grafo.piezas.find((p) => p.uid === x)!.tipo)).flatMap((x) => (x ? [NOMBRE_DE_PAPEL[x]] : []));
-  const lista = papeles.length > 1 ? `${papeles.slice(0, -1).join(', ')} y ${papeles.at(-1)}` : papeles[0]!;
-  return `${lista[0]!.toUpperCase()}${lista.slice(1)} también ${papeles.length > 1 ? 'pasan' : 'pasa'} a ${c.valor} ${c.medida.unidad}. Es un solo Deshacer.`;
+  const papeles = nombresDePapel(c.arrastra.map((x) => grafo.piezas.find((p) => p.uid === x)!));
+  return `${enLista(papeles)} también ${papeles.length > 1 ? 'pasan' : 'pasa'} a ${c.valor} ${c.medida.unidad}. Es un solo Deshacer.`;
 }

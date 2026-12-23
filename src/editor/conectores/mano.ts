@@ -140,6 +140,11 @@ export class ManoEncaje {
     if (this.puntero) this.recalcular();
   }
 
+  /** ¿Sigue donde la puso la guía? */
+  get estaGuiada(): boolean {
+    return this.guiado;
+  }
+
   get resultado(): ResultadoMano | null {
     return this.ultimo;
   }
@@ -156,7 +161,7 @@ export class ManoEncaje {
     if (si === this.sueltoAhora) return;
     this.sueltoAhora = si;
     this.fijado = null;
-    this.todos = false;
+    this.todos = this.guiado = false;
     this.recalcular();
   }
 

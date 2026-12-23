@@ -24,7 +24,7 @@ const CASOS: Record<CodigoFalta, { grafo: GrafoVehiculo; litros?: Record<Uid, nu
   'sin-unir': { grafo: { ...motorAMano(), uniones: motorAMano().uniones.filter((u) => u.uid !== 'u4') }, accion: { tipo: 'juntar' } },
   'biela-no-da-la-vuelta': { grafo: motorAMano({ carrera: 80, largo: 100, alto: 230 }), accion: { tipo: 'ajustar', pieza: UIDS.biela, medida: 'largo', valor: 130 } },
   'tope-corta-la-carrera': { grafo: motorAMano({ largo: 110, alto: 120 }), accion: { tipo: 'ajustar', pieza: UIDS.bloque, medida: 'alto', valor: 155 } },
-  'ciguenal-choca': { grafo: cubo(motorAMano()), accion: undefined },
+  'ciguenal-choca': { grafo: cubo(motorAMano()), accion: { tipo: 'elegir', pieza: 'x1' } },
   'sin-tanque': { grafo: sin(motorAMano(), UIDS.tanque), accion: { tipo: 'poner-tanque' } },
   'tanque-sin-cable': { grafo: { ...motorAMano(), cables: [] }, accion: { tipo: 'cablear' } },
   'tanque-vacio': { grafo: motorAMano(), litros: { [UIDS.tanque]: 0 }, accion: { tipo: 'llenar' } },

@@ -51,6 +51,7 @@ export function registrarEncaje(ctx: Contexto): void {
     libre: () => taller.fijarLibre(true),
     unirAMano: () => taller.unirAMano(),
     elegirConector: (i) => taller.elegirEncaje(i),
+    arreglar: () => vista?.arreglo && taller.medirEnMano(vista.arreglo.medida, vista.arreglo.valor),
   });
   const cifras = new CifrasDeMano(() => raiz.querySelector('[data-prueba="panel-stats"]'));
   let relojCifras = 0;

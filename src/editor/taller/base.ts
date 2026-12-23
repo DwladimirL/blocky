@@ -242,7 +242,7 @@ export abstract class TallerBase {
       this.abajo = null;
     });
     lienzo.addEventListener('pointerleave', () => {
-      if (this.ultimoTipoPuntero === 'mouse') this.limpiarCandidata();
+      if (this.ultimoTipoPuntero === 'mouse' && !this.quietaEnSuLugar) this.limpiarCandidata();
     });
     // Los puntos de control se agarran antes que la cámara: en la fase de captura del contenedor, para que la órbita no gire con ellos.
     const contenedor = lienzo.parentElement ?? lienzo;
@@ -462,6 +462,10 @@ export abstract class TallerBase {
   protected abstract registrarCambioAjuste(): void;
   abstract reglaConPieza(): ResultadoAccion;
   protected abstract reiniciarAjustar(): void;
+  /** F17: la pieza de la mano espera donde la puso la guía, aunque el ratón se vaya a los paneles. */
+  protected get quietaEnSuLugar(): boolean {
+    return false;
+  }
   protected abstract reiniciarEsculpir(): void;
   protected abstract restablecerEscultura(): void;
   abstract restablecerForma(): void;

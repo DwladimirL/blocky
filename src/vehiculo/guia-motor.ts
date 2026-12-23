@@ -261,6 +261,12 @@ function agrupar(l: Lectura): PiezasDelTramo[][] {
   return [...grupos.values()];
 }
 
+/** Los motores del vehículo, cada uno con sus bloques, en el orden en que se pusieron. Pura. */
+export function motoresDe(grafo: GrafoVehiculo, def: BuscarDef): Uid[][] {
+  const l = leer(grafo, def);
+  return l ? agrupar(l).map((ts) => ts.map((t) => t.bloque.uid)) : [];
+}
+
 // — Las medidas, como quedó armado —
 
 /** El lazo cerrado tal como se armó: las anclas de sus uniones y los conectores del bloque. null si no está cerrado. */

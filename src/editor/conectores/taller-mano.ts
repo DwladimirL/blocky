@@ -2,7 +2,9 @@
 // ratón y los mandos de la barra. Sin una pantalla enganchada (`ponerPantallaMano`) no hace nada y el taller coloca como en F10.
 import { Vector3 } from 'three';
 import { esChica } from '../../catalogo/chicas/comunes';
+import { acotarMedida, medidasAjustablesDe, type MedidasPieza } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
+import { papelDeTipo } from '../../contratos/motor-chico';
 import type { EncajeEnMano, GuiaEncaje } from '../../contratos/conectores';
 import { GIRO_MANO_GRADOS } from '../../contratos/conectores';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
@@ -11,14 +13,15 @@ import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { diferenciaGrafos } from '../../stats/calculo';
 import type { Engrane } from '../../vehiculo/engranar';
 import type { Candidata } from '../candidata';
-import { grafoCon } from '../candidata';
+import { arregloEnMano } from '../motor-chico/lugar';
+import { grafoConMano } from './candidatas';
 import type { CandidataEncaje } from '../encaje-superficie';
 import type { EjeGiro } from '../giro';
 import { fantasmaGemelo } from '../simetria';
 import { TallerSeleccion } from '../taller/seleccion';
 import type { HojaDeAntes } from '../taller/tipos';
-import { MOVIMIENTO_TOQUE_PX } from '../taller/tipos';
-import type { FormaDeEncajar, LuzConector, PunteroMano, ResultadoMano } from './mano';
+import { extrasDeHoja, MOVIMIENTO_TOQUE_PX } from '../taller/tipos';
+import type { FormaDeEncajar, LuzConector, PunteroMano, ResultadoMano, SitioDeMano } from './mano';
 import { ManoEncaje } from './mano';
 import { nombreCortoDe, nombreCortoDeTipo } from './nombres';
 import { conectoresPuestos, type CaraPuesta } from './puestos';
@@ -31,6 +34,14 @@ export interface VistaMano {
   /** El id de catálogo de la pieza en la mano y su nombre. */
   tipo: string;
   nombre: string;
+  /** F17: la puso la guía en su lugar; espera ahí a que la dejen o la arrastren. */
+  guiada?: boolean;
+  /** F17: en cuántos conectores encaja a la vez (la biela que cierra el lazo, en dos). */
+  conectores?: number;
+  /** F17: con qué medida entraría donde ahora no entra. */
+  arreglo?: ArregloEnMano | null;
+  /** F17: las medidas elegidas para ella, sin las de fábrica. */
+  medidas?: MedidasPieza;
   /** Viene del portapapeles: la barra dice «Pegar». */
   pegando: boolean;
   encaje: EncajeEnMano;
@@ -51,6 +62,10 @@ export interface VistaMano {
   /** Con el espejo, ¿sale su gemela del otro lado? (no si la pieza cruza el plano). */
   gemela: boolean;
 }
+
+export type ArregloEnMano = NonNullable<ReturnType<typeof arregloEnMano>>;
+/** F17 (D-152): dónde poner una pieza recién tomada y con qué medidas; null si la guía no la espera en ningún lado. */
+export type BuscarLugar = (tipo: string) => { sitio: SitioDeMano; medidas: MedidasPieza } | null;
 
 /** F16: la pantalla de la mano. Con una enganchada (`ponerPantallaMano`), la pieza encaja por conectores y cuadrícula; sin ella, coloca como en F10. */
 export interface PantallaMano {
@@ -125,16 +140,76 @@ export abstract class TallerMano extends TallerSeleccion {
     return e === 'conector' || e === 'cuadricula' ? e : 'superficie';
   }
 
-  protected override elegir(h: HojaDeAntes): void {
+  protected override elegir(pedida: HojaDeAntes): void {
+    const lugar = pedida?.tipo === 'pieza' && !pedida.copia && this.conEncajeCon(pedida) ? (this.buscarLugar?.(pedida.id) ?? null) : null;
+    const h: HojaDeAntes = lugar && pedida?.tipo === 'pieza' ? { ...pedida, medidas: lugar.medidas } : pedida;
     super.elegir(h);
     if (!this.mano) return;
     this.dejarDeLlevar();
     this.sueltoFijo = false;
     const p = this.herramienta?.tipo === 'pieza' ? this.herramienta : null;
-    this.mano.tomar(p?.id ?? null, p?.copia?.extras);
+    this.mano.tomar(p?.id ?? null, p ? extrasDeHoja(p) : undefined);
     this.mano.ponerSuelto(this.sueltoAlt);
     this.escena.ocultarPuntos(!!p && this.mano.tieneConectores);
+    if (lugar && this.conEncaje) return this.mostrarMano(this.mano.ponerEn(lugar.sitio, this.punteroAhora()));
     this.publicarMano();
+  }
+
+  // ——— F17: la pieza que falta sale ya en su lugar (D-152) y se le cambian las medidas en la mano (D-149) ———
+
+  private buscarLugar: BuscarLugar | null = null;
+
+  /** Quién dice dónde va una pieza recién tomada. */
+  fijarBuscarLugar(f: BuscarLugar | null): void {
+    this.buscarLugar = f;
+  }
+
+  /** ¿Habrá encaje al tomar esa pieza? */
+  private conEncajeCon(h: HojaDeAntes): boolean {
+    return !!this.pantallaMano && this.activo && h?.tipo === 'pieza' && !this.libre && this.piezasALaVista > 0;
+  }
+
+  /** Cuántas piezas puede tocar la mano: las del vehículo o, en la mesa, las del conjunto. */
+  protected get piezasALaVista(): number {
+    return this.modelo.vista.piezas.length;
+  }
+
+  /** ¿Espera la pieza en el lugar donde la puso la guía? */
+  get guiada(): boolean {
+    return this.conMano && !!this.mano?.estaGuiada && !!this.candidata;
+  }
+
+  protected override get quietaEnSuLugar(): boolean {
+    return this.guiada;
+  }
+
+  /** ¿Cae ese punto de la pantalla en la pieza que puso la guía, o en el motor donde va? */
+  protected tocaLaGuiada(x: number, y: number): boolean {
+    const c = this.candidata!.pieza;
+    const p = this.escena.aPantalla(c.posicion);
+    if (Math.hypot(p.x - x, p.y - y) <= RADIO_TOMAR_PX) return true;
+    const toca = this.escena.raycastPiezas(x, y);
+    return !!toca && papelDeTipo(c.tipo) !== null && papelDeTipo(this.modelo.vista.piezas.find((q) => q.uid === toca.pieza)?.tipo ?? '') !== null;
+  }
+
+  /** La pieza en la mano con sus medidas, como si ya estuviera puesta; null con la mano vacía. */
+  get piezaDeMano(): { tipo: string; medidas: MedidasPieza } | null {
+    const h = this.conMano && this.activo && this.herramienta?.tipo === 'pieza' ? this.herramienta : null;
+    return h && { tipo: h.id, medidas: extrasDeHoja(h)?.medidas ?? {} };
+  }
+
+  /** Cambia una medida de la pieza en la mano (llevada a su paso y a sus límites). Se queda donde está y, si no entraba, prueba otra vez. */
+  medirEnMano(medida: string, valor: number): void {
+    const h = this.herramienta;
+    const m = h?.tipo === 'pieza' ? medidasAjustablesDe(this.def(h.id)).find((x) => x.id === medida) : undefined;
+    if (h?.tipo !== 'pieza' || !m || !this.mano) return;
+    const { [medida]: _antes, ...otras } = extrasDeHoja(h)?.medidas ?? {};
+    const v = acotarMedida(m, valor).valor;
+    this.herramienta = { ...h, medidas: v === m.porDefecto ? otras : { ...otras, [medida]: v } };
+    this.mano.cambiarExtras(extrasDeHoja(this.herramienta));
+    this.cursorQuieto = this.ultimoCursor;
+    if (this.conEncaje && this.mano.resultado) this.mostrarMano(this.mano.resultado);
+    else this.publicarMano();
   }
 
   protected override limpiarCandidata(): void {
@@ -181,6 +256,10 @@ export abstract class TallerMano extends TallerSeleccion {
       tipo: h.id,
       nombre: h.copia?.nombre ?? nombreCortoDeTipo(d?.nombre ?? h.id),
       pegando: !!h.copia,
+      guiada: this.guiada,
+      conectores: r?.luces.filter((l) => l.indice === r.encaje.elegido).length ?? 0,
+      arreglo: r ? arregloEnMano(this.modelo.vista as GrafoVehiculo, this.def, h.id, r.encaje.noEncaja, r.encaje.candidatos[r.encaje.elegido ?? 0]?.puesta.pieza ?? null) : null,
+      medidas: extrasDeHoja(h)?.medidas ?? {},
       encaje: r?.encaje ?? enSuelo,
       valida: !!c?.valida,
       motivo: c && !c.valida ? (c.motivo ?? 'ahí no cabe') : null,
@@ -298,7 +377,7 @@ export abstract class TallerMano extends TallerSeleccion {
   /** El vehículo con la pieza en la mano puesta, para las cifras de antes y después; null si no hay pieza que quepa. */
   get diferenciaDeMano(): DiferenciaStats | null {
     const g = this.modelo.vista as GrafoVehiculo;
-    return this.conMano && this.candidata?.valida ? diferenciaGrafos(g, grafoCon(g, this.candidata), this.def) : null;
+    return this.conMano && this.candidata?.valida ? diferenciaGrafos(g, grafoConMano(g, this.candidata), this.def) : null;
   }
 
   /** La mano sigue a un punto de una cara elegido con el teclado, como si el dedo lo tocara de frente. */

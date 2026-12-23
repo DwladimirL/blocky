@@ -63,7 +63,7 @@ export function detalleDeConjunto(d: { piezas: number; masaKg: number; unidoA: r
 
 // — Los huecos que llena la guía del motor (BL-T17-GUIA) —
 
-/** `guia`: en el panel derecho, el de la mesa y el del vehículo. `medida`: el primero de la barra contextual. */
+/** `guia`: en el panel derecho, el de la mesa y el del vehículo. `medida`: el primero de la barra contextual y de la barra de la mano. */
 export type NombreHueco = 'guia' | 'medida';
 
 /**
@@ -87,8 +87,8 @@ export interface DatosMesa {
 }
 
 export interface AvisoMesa {
-  /** Para las pruebas y para el estilo: `sitio`, `suelto` o `deshizo`. */
-  tipo: 'sitio' | 'suelto' | 'deshizo';
+  /** Para las pruebas y para el estilo: cómo se salió de la mesa o, `completado`, lo que puso la guía del motor. */
+  tipo: 'sitio' | 'suelto' | 'deshizo' | 'completado';
   titulo: string;
   texto: string;
   boton: string;
@@ -239,8 +239,8 @@ export class PantallaDeMesa {
 
   mostrarAviso(a: AvisoMesa): void {
     window.clearTimeout(this.reloj);
-    const que = a.tipo === 'suelto' ? 'data-conjunto="suelto"' : `data-mesa-salida="${a.tipo}"`;
-    this.aviso.innerHTML = `<div class="bl-mesa-aviso__placa" ${que}><span class="bl-mesa-aviso__icono" aria-hidden="true">${a.tipo === 'sitio' ? '✓' : '!'}</span><span class="bl-mesa-aviso__texto"><b>${escapar(a.titulo)}</b> <small>${escapar(a.texto)}</small></span><button type="button" class="bl-boton" data-prueba="mesa-aviso-boton">${escapar(a.boton)}</button><button type="button" class="bl-mesa-aviso__cerrar" aria-label="Cerrar el aviso" data-prueba="mesa-aviso-cerrar">✕</button></div>`;
+    const que = a.tipo === 'suelto' ? 'data-conjunto="suelto"' : a.tipo === 'completado' ? 'data-guia-aviso="completado"' : `data-mesa-salida="${a.tipo}"`;
+    this.aviso.innerHTML = `<div class="bl-mesa-aviso__placa" ${que}><span class="bl-mesa-aviso__icono" aria-hidden="true">${a.tipo === 'sitio' || a.tipo === 'completado' ? '✓' : '!'}</span><span class="bl-mesa-aviso__texto"><b>${escapar(a.titulo)}</b> <small>${escapar(a.texto)}</small></span><button type="button" class="bl-boton" data-prueba="mesa-aviso-boton">${escapar(a.boton)}</button><button type="button" class="bl-mesa-aviso__cerrar" aria-label="Cerrar el aviso" data-prueba="mesa-aviso-cerrar">✕</button></div>`;
     this.aviso.hidden = false;
     this.raiz.dataset.mesaAviso = a.tipo;
     const [accion, cerrar] = this.aviso.querySelectorAll('button');
