@@ -9,6 +9,7 @@ import { FPS_BAJAR, FPS_SUBIR } from '../rendimiento/calidad';
 import { mecanismosEnVivo } from '../rendimiento/ajustes';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
 import { BarraMano, CifrasDeMano, textoEncajada, textoPlaca } from '../ui/mano-encaje';
+import { TIPO_CONJUNTO } from '../editor/mesa/montar';
 import type { Contexto } from './contexto';
 
 /** Lo que el encaje comparte con los demás archivos de enganche (`ctx.encaje`). */
@@ -59,9 +60,13 @@ export function registrarEncaje(ctx: Contexto): void {
     relojCifras = window.setTimeout(() => cifras.mostrar(taller.diferenciaDeMano), ESPERA_CIFRAS_MS);
   };
   taller.ponerPantallaMano({
-    alMano: (v) => {
+    alMano: (mano) => {
+      // F17 (D-148): un conjunto entero en la mano no viene del portapapeles, y su «no» lo dice quien lo monta.
+      const conjunto = mano?.tipo === TIPO_CONJUNTO;
+      const v = mano && conjunto ? { ...mano, pegando: false } : mano;
       vista = v;
-      barra.mostrar(v, v && textoPlaca(v, { enVivo: mecanismosEnVivo(), hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(modelo.vista as GrafoVehiculo, def, uid), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
+      const no = conjunto ? taller.motivoDeMontaje : null;
+      barra.mostrar(v, v && no ? { icono: 'no', texto: no.texto, motivo: no.motivo as 'choca' } : v && textoPlaca(v, { enVivo: mecanismosEnVivo(), hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(modelo.vista as GrafoVehiculo, def, uid), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
       if (v) barra.tomarFoco();
       pedirCifras();
       ctx.alCambiarCandidata();

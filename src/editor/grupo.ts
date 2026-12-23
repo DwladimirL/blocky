@@ -10,8 +10,12 @@ import { cajaOrientada, cuaternionDe, gradosDe, normalizarGrados, puntosEnVehicu
 import { nuevoUid } from '../vehiculo/modelo';
 import { ampliarConGrupos } from '../vehiculo/soldadura';
 import { parametrosEfectivos, rangosDe } from '../catalogo/parametricas/forma';
+import { esChica } from '../catalogo/chicas/comunes';
 import { chocaConAlguna, tipoUnionPara } from './candidata';
+import { PASO_CUADRICULA_FINO_M } from '../contratos/conectores';
 import type { EjeGiro } from './giro';
+import { unirConAfuera } from './mesa/afuera';
+import { conjuntoExacto } from './mesa/conjuntos';
 import type { MallaPieza } from './encaje-superficie';
 import { caraBajoPunto, contactoEntreMallas, CONTACTO_LIBRE_M, mallaDePieza } from './encaje-superficie';
 import { contactoCercano } from './contacto-mallas';
@@ -227,9 +231,7 @@ function cerrar(grafo: GrafoVehiculo, def: BuscarDef, g: GrafoVehiculo, grupo: S
   // si su punto sigue sobre la otra pieza, se conserva con su extremo de afuera en un punto libre (D-90). Antes se perdía y la rueda quedaba suelta.
   const moviles = unionesMovilesQueSiguen(grafo, g, def, grupo);
   g.uniones = g.uniones.filter((u) => grupo.has(u.a.pieza) === grupo.has(u.b.pieza));
-  const par = (u: Union) => [u.a.pieza, u.b.pieza].sort().join('|');
-  const paresMoviles = new Set(moviles.map(par));
-  const nuevas = [...moviles, ...unionesPorContacto(g, def, grupo).filter((u) => !paresMoviles.has(par(u)))];
+  const nuevas = unionesHaciaAfuera(g, def, grupo, moviles);
   g.uniones.push(...nuevas);
   // El banco y los controles siguen igual; la lógica cita piezas por uid y no cambia.
   const avisos: string[] = [];
@@ -237,6 +239,70 @@ function cerrar(grafo: GrafoVehiculo, def: BuscarDef, g: GrafoVehiculo, grupo: S
   if (quedanFuera && nuevas.length === 0) avisos.push('El grupo quedó suelto: no se apoya en ninguna cara del resto. Al probar, cae por su cuenta; muévelo hasta que toque.');
   else if (externasAntes && nuevas.length !== externasAntes) avisos.push(`Uniones con el resto: ${externasAntes} antes, ${nuevas.length} ahora (por las caras que se tocan).`);
   return { ok: true, grafo: g, avisos, piezas };
+}
+
+const parDe = (u: Union) => [u.a.pieza, u.b.pieza].sort().join('|');
+
+/**
+ * Las uniones del grupo con lo de afuera, donde quedó: las que siguen (`moviles`), y las que salen de apoyar una cara en otra. F17 (D-149, D-153): una pieza chica se une por sus
+ * conectores, como al encajarla con la mano, y sus dientes engranan; entre dos chicas el contacto solo no une (un volante roza el bloque y tiene que girar). En `g` ya no
+ * están las uniones de antes con lo de afuera.
+ */
+function unionesHaciaAfuera(g: GrafoVehiculo, def: BuscarDef, grupo: ReadonlySet<Uid>, moviles: Union[]): Union[] {
+  const chica = (p: PiezaColocada) => {
+    const d = def(p.tipo);
+    return !!d && esChica(d);
+  };
+  if (!g.piezas.some(chica)) {
+    const ya = new Set(moviles.map(parDe));
+    return [...moviles, ...unionesPorContacto(g, def, grupo).filter((u) => !ya.has(parDe(u)))];
+  }
+  const suyas = g.piezas.filter((p) => grupo.has(p.uid) && def(p.tipo));
+  const fuera = g.piezas.filter((p) => !grupo.has(p.uid) && def(p.tipo));
+  const cercanas = new Set<PiezaColocada>();
+  const aLaPar = suyas.map((p) => {
+    const cerca = fuera.filter((q) => cajasCerca(def(p.tipo)!, p, def(q.tipo)!, q));
+    for (const q of cerca) cercanas.add(q);
+    return [p, chica(p) ? cerca : cerca.filter(chica)] as const;
+  });
+  const cercaDe = new Map(aLaPar.filter(([, cerca]) => cerca.length));
+  const nuevas = unirConAfuera(g, def, [...cercaDe.keys()], (p) => cercaDe.get(p)!, { engranan: chica }).uniones;
+  const ya = new Set(nuevas.map(parDe));
+  // Un eje en su agujero ya salió de sus conectores; lo que gira o desliza sin ellos (una rueda) sigue como estaba.
+  for (const u of moviles) if (!ya.has(parDe(u)) && !(u.conector && chicaDe(g, u, chica))) nuevas.push(u);
+  for (const u of nuevas) ya.add(parDe(u));
+  const contacto = (mias: PiezaColocada[], otras: PiezaColocada[]) => {
+    if (!mias.length || !otras.length) return;
+    const quedan = new Set([...mias, ...otras]);
+    const vista: GrafoVehiculo = { ...g, piezas: g.piezas.filter((p) => quedan.has(p)), uniones: [...g.uniones, ...nuevas] };
+    for (const u of unionesPorContacto(vista, def, new Set(mias.map((p) => p.uid)))) if (!ya.has(parDe(u))) (ya.add(parDe(u)), nuevas.push(u));
+  };
+  const cerca = [...cercanas];
+  contacto(suyas.filter(chica), cerca.filter((q) => !chica(q)));
+  contacto(suyas.filter((p) => !chica(p)), cerca);
+  return nuevas;
+}
+const chicaDe = (g: GrafoVehiculo, u: Union, chica: (p: PiezaColocada) => boolean) => g.piezas.some((p) => (p.uid === u.a.pieza || p.uid === u.b.pieza) && chica(p));
+
+/** F17: las uniones de unas piezas chicas con el resto, otra vez, después de girarlas en su sitio. Pura; el mismo grafo si ninguna es chica. */
+export function conUnionesRehechas(antes: GrafoVehiculo, g: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[]): GrafoVehiculo {
+  const grupo = new Set(uids);
+  if (!g.piezas.some((p) => grupo.has(p.uid) && def(p.tipo) && esChica(def(p.tipo)!))) return g;
+  const adentro = { ...g, uniones: g.uniones.filter((u) => grupo.has(u.a.pieza) === grupo.has(u.b.pieza)) };
+  return { ...adentro, uniones: [...adentro.uniones, ...unionesHaciaAfuera(adentro, def, grupo, unionesMovilesQueSiguen(antes, g, def, grupo))] };
+}
+
+/** Lleva con el grupo el ancla, el eje y la normal de sus uniones de adentro: están en el marco del vehículo. */
+function llevarUniones(g: GrafoVehiculo, grupo: ReadonlySet<Uid>, punto: (v: Vec3) => Vec3, q: Quaternion | null = null): void {
+  const girar = (v: Vec3) => (q ? (v3(new Vector3(...v).applyQuaternion(q)).map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3) : v);
+  g.uniones = g.uniones.map((u) => {
+    if (!grupo.has(u.a.pieza) || !grupo.has(u.b.pieza) || !(u.ancla || u.eje || u.a.normal || u.b.normal)) return u;
+    const n: Union = { ...u, a: { ...u.a }, b: { ...u.b } };
+    if (n.ancla) n.ancla = punto(n.ancla);
+    if (n.eje) n.eje = girar(n.eje);
+    for (const e of [n.a, n.b]) if (e.normal) e.normal = girar(e.normal);
+    return n;
+  });
 }
 
 /** Cuánto puede separarse de la otra pieza el punto de una unión que gira o desliza y seguir unido, en m. */
@@ -315,8 +381,10 @@ export function unionesMovilesQueSiguen(antes: GrafoVehiculo, despues: GrafoVehi
 export function moverGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[], delta: Vec3): ResultadoGrupo {
   const grupo = new Set(grupoDe(grafo, uids));
   if (!grupo.size) return { ok: false, grafo, motivo: 'elige una o más piezas', avisos: [], piezas: [] };
-  const g = structuredClone(grafo);
-  for (const p of g.piezas) if (grupo.has(p.uid)) (p.posicion = p.posicion.map((x, i) => redondear(x + delta[i]!)) as Vec3), (p.enGrilla = false);
+  const mover = (v: Vec3) => v.map((x, i) => redondear(x + delta[i]!)) as Vec3;
+  // Se llama en cada movimiento del dedo: solo se copia lo que cambia (las piezas de afuera conservan sus conectores ya calculados).
+  const g: GrafoVehiculo = { ...grafo, piezas: grafo.piezas.map((p) => (grupo.has(p.uid) ? { ...p, posicion: mover(p.posicion), enGrilla: false } : p)) };
+  llevarUniones(g, grupo, mover);
   return cerrar(grafo, def, g, grupo, 'al moverlo');
 }
 
@@ -345,13 +413,10 @@ export function girarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly 
   const pivote = centroDe(grafo, def, grupo);
   const ejeV = new Vector3(eje === 'x' ? 1 : 0, eje === 'y' ? 1 : 0, eje === 'z' ? 1 : 0);
   const q = new Quaternion().setFromAxisAngle(ejeV, (grados * Math.PI) / 180);
-  const g = structuredClone(grafo);
-  for (const p of g.piezas) {
-    if (!grupo.has(p.uid)) continue;
-    p.posicion = v3(new Vector3(...p.posicion).sub(pivote).applyQuaternion(q).add(pivote)).map(redondear) as Vec3;
-    p.rotacion = gradosDe(q.clone().multiply(cuaternionDe(p.rotacion)), 0.001).map((x) => normalizarGrados(Math.round(x * 1000) / 1000)) as Vec3;
-    p.enGrilla = false;
-  }
+  const llevar = (v: Vec3) => v3(new Vector3(...v).sub(pivote).applyQuaternion(q).add(pivote)).map(redondear) as Vec3;
+  const rotar = (v: Vec3) => gradosDe(q.clone().multiply(cuaternionDe(v)), 0.001).map((x) => normalizarGrados(Math.round(x * 1000) / 1000)) as Vec3;
+  const g: GrafoVehiculo = { ...grafo, piezas: grafo.piezas.map((p) => (grupo.has(p.uid) ? { ...p, posicion: llevar(p.posicion), rotacion: rotar(p.rotacion), enGrilla: false } : p)) };
+  llevarUniones(g, grupo, llevar, q);
   return cerrar(grafo, def, g, grupo, 'al girarlo');
 }
 
@@ -365,6 +430,9 @@ function idSoldaduraNuevo(g: GrafoVehiculo, dadas: ReadonlyMap<string, string>):
   while (usadas.has(`s${n}`)) n++;
   return `s${n}`;
 }
+
+/** El hueco entre un conjunto y su copia, en m. */
+const AIRE_CONJUNTO_M = 0.1;
 
 /**
  * Duplica el grupo `delta` m más allá (por defecto, justo al lado en +X): copias con uids nuevos, con sus uniones de adentro, su soldadura
@@ -385,7 +453,9 @@ export function duplicarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readon
       min = Math.min(min, c.centro.x - ext);
       max = Math.max(max, c.centro.x + ext);
     }
-    d = [redondear(max - min), 0, 0];
+    // F17 (D-148): la copia de un conjunto es otro, suelto: va con aire de por medio, y en pasos de 25 mm.
+    const aire = conjuntoExacto(grafo, grupo) ? Math.ceil((max - min + AIRE_CONJUNTO_M) / PASO_CUADRICULA_FINO_M) * PASO_CUADRICULA_FINO_M : max - min;
+    d = [redondear(aire), 0, 0];
   }
   const g = structuredClone(grafo);
   const mapa = new Map<Uid, Uid>();

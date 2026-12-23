@@ -15,7 +15,7 @@ import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almac
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
 import { HojaRecuperar } from '../ui/recuperar';
-import { motivoRasgosDescartados } from '../contratos/vehiculo';
+import { motivoDescartesF17, motivoRasgosDescartados } from '../contratos/vehiculo';
 import { aTexto, leerGrafo, motivoCintasDescartadas, motivoDanosDescartados, serializarGrafo } from '../vehiculo/serializacion';
 
 /** Lo que da `leerGrafo` (el tipo no se exporta). */
@@ -45,6 +45,9 @@ export function registrarPlanos(ctx: Contexto): void {
     ui.abrirPlanos(modelo.vista.nombre, await almacen.listar());
   }
 
+  /** F17 (D-148): la foto es del vehículo entero también con la mesa abierta. */
+  const foto = () => taller.conTodoALaVista(() => escena.miniatura());
+
   // — BL-MJ-15: plano con cotas —
   const masa = () => calcularHoja(modelo.grafo, def).masa;
   let dibujo: HojaDibujoTecnico | null = null;
@@ -63,7 +66,7 @@ export function registrarPlanos(ctx: Contexto): void {
     if (!almacen) return;
     modelo.renombrar(nombre);
     const previo = await almacen.porNombre(nombre);
-    const plano = crearPlano(modelo.grafo, nombre, escena.miniatura(), previo?.id, previo?.creado);
+    const plano = crearPlano(modelo.grafo, nombre, foto(), previo?.id, previo?.creado);
     await almacen.guardar(plano);
     ui.mostrarPlanos(await almacen.listar());
     if (await almacen.listo()) ui.aviso(`Plano «${nombre}» guardado en este navegador. Exportar deja una copia en archivo.`);
@@ -85,8 +88,8 @@ export function registrarPlanos(ctx: Contexto): void {
   function fotoQueFalta(id: string): void {
     if (!almacen) return;
     setTimeout(() => {
-      void completarMiniatura(almacen, id, () => escena.miniatura()).then(async (foto) => {
-        if (foto) ui.mostrarPlanos(await almacen.listar());
+      void completarMiniatura(almacen, id, foto).then(async (puesta) => {
+        if (puesta) ui.mostrarPlanos(await almacen.listar());
       });
     }, 0);
   }
@@ -100,6 +103,8 @@ export function registrarPlanos(ctx: Contexto): void {
     }
     // Criterio 4 de F6: la mecánica de un motor fuera de rango se recorta al abrir y se avisa (no queda guardada fuera de rango).
     const rec = recortarMecanicaDeGrafo(r.grafo, def);
+    // F17: la mesa se cierra antes de cambiar de vehículo.
+    taller.soltarTodo();
     modelo.reemplazar(rec.grafo);
     taller.alCargarPlano(rec.recortes);
     if (rec.recortes.size) ui.aviso(`Motor con valores fuera de rango: ${[...rec.recortes.values()][0]} Ajustar → motor → Por dentro lo muestra.`, 'mal');
@@ -143,6 +148,7 @@ export function registrarPlanos(ctx: Contexto): void {
    */
   async function conservarAnteriores(vehiculos: unknown[]): Promise<string[]> {
     const nombres: string[] = [];
+    if (vehiculos.length) taller.soltarTodo();
     for (const v of vehiculos) {
       const r = leerGrafo(v, (t) => !!def(t));
       if (!r.ok) continue;
@@ -179,8 +185,7 @@ export function registrarPlanos(ctx: Contexto): void {
     abrirGrafo(serializarGrafo({ ...r.lectura.grafo, nombre }), nombre, `«${nombre}» abierto desde un enlace. Para quedártelo, guárdalo en Planos.`);
     if (r.lectura.mallasDescartadas?.length) ui.aviso(`${r.lectura.mallasDescartadas.length} pieza(s) traían una forma moldeada que no se puede leer: se abren con la de fábrica.`, 'mal');
     // F16: el enlace se abre ya limpio (`serializarGrafo`), así que lo que se quitó se dice desde su propia lectura.
-    const dibujos = motivoRasgosDescartados(r.lectura);
-    if (dibujos) ui.aviso(dibujos, 'mal');
+    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura)]) if (t) ui.aviso(t, 'mal');
     if (conservados.length) ui.aviso(`Lo que tenías de la última vez quedó en Planos como ${conservados.map((n) => `«${n}»`).join(' y ')}.`);
     return true;
   }
@@ -307,8 +312,8 @@ export function registrarPlanos(ctx: Contexto): void {
 
 /**
  * BL-VR-16: los avisos de lo que `leerGrafo` quitó por venir mal armado, en el orden en que salen al abrir un plano: la velocidad de las cintas (F12) y el daño
- * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`). Vacío si no se quitó nada. Pura.
+ * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), y los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`). Vacío si no se quitó nada. Pura.
  */
 export function avisosDescartadosAlAbrir(r: ResultadoLectura): string[] {
-  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r)].filter((t) => t !== '');
+  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r)].filter((t) => t !== '');
 }
