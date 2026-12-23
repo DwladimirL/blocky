@@ -14,6 +14,7 @@ import { unionesDeConectores } from '../editor/conectores/candidatas';
 import { puntoFijoCercano } from '../editor/encaje-superficie';
 import { unionesPorContacto } from '../editor/grupo';
 import { cajaOrientada, cuaternionDe, esculpidaDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
+import { llevarGiro, llevarPunto, nuevoIdConjunto } from '../editor/mesa/conjuntos';
 import { nuevoUid } from '../vehiculo/modelo';
 import { sumarLogica } from './logica';
 
@@ -56,6 +57,13 @@ function copiarEn(destino: GrafoVehiculo, ensamble: EnsambleGuardado, q: Quatern
   // Los ids de soldadura son de su propio espacio: los nuevos no chocan con los del destino.
   const soldUsadas = new Set(destino.piezas.map((p) => p.soldadura).filter((x): x is string => !!x));
   const nombresDestino = new Set(destino.piezas.map((p) => p.nombre).filter((n): n is string => typeof n === 'string').map(normalizarNombre));
+  // F17 (D-148): cada conjunto del ensamble entra como un conjunto nuevo, con su nombre.
+  const conjuntos = new Map<string, string>();
+  for (const k of c.conjuntos ?? []) {
+    const id = nuevoIdConjunto(g);
+    conjuntos.set(k.id, id);
+    g.conjuntos = [...(g.conjuntos ?? []), { ...k, id, posicion: llevarPunto({ q, t }, k.posicion), rotacion: llevarGiro({ q, t }, k.rotacion) }];
+  }
   const llevar = (v: Vec3) => v3(new Vector3(...v).applyQuaternion(q).add(t)).map(redondear) as Vec3;
   for (const p of c.piezas) {
     const nuevo = nuevoUid(g, prefijo(p.tipo));
@@ -75,6 +83,11 @@ function copiarEn(destino: GrafoVehiculo, ensamble: EnsambleGuardado, q: Quatern
         soldaduras.set(p.soldadura, `s${n}`);
       }
       copia.soldadura = soldaduras.get(p.soldadura)!;
+    }
+    if (p.conjunto !== undefined) {
+      const id = conjuntos.get(p.conjunto);
+      if (id) copia.conjunto = id;
+      else delete copia.conjunto;
     }
     if (copia.nombre !== undefined && nombresDestino.has(normalizarNombre(copia.nombre))) {
       avisos.push(`«${copia.nombre}» ya existe en esta creación: la copia queda con su nombre por defecto.`);

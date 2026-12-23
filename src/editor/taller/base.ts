@@ -222,6 +222,7 @@ export abstract class TallerBase {
     this.gizmo = new EditorGizmo(modelo, def, this.sel, {
       pasoGrupoM: () => this.mesa?.pasoM ?? this.pasoGrupoM,
       pasoGiroGrupoGrados: () => this.pasoGiroGrupo,
+      pasoPiezaM: () => this.mesa?.pasoM,
       pasoPuntoM: () => (this.paso === 'libre' ? PASO_LIBRE_M : PASO_PUNTO_M),
       vecinas: () => this.vecinas,
       colocando: () => (this.herramienta?.tipo === 'pieza' && this.candidata ? { pivote: [...this.candidata.pieza.posicion] as Vec3 } : null),

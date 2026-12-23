@@ -28,10 +28,12 @@ import {
   type PestanaModelarF16,
   type IdAccionF11,
   type IdAccionF16,
+  type IdAccionF17,
   type Seleccion,
   type TipoSeleccion,
 } from '../contratos/seleccion';
 import { escapar } from './cifras';
+import { nuevoHueco } from './mesa';
 import { pedirReparar } from './resumen-dano';
 import type { ClaseTamano } from './clase-tamano';
 import type { Reserva } from './zona-libre';
@@ -145,6 +147,9 @@ export const ICONO_ACCION_F11: Record<IdAccionF11, string> = {
 /** F16 (BL-T16-DIBUJAR, D-144): el ícono de «Dibujar» en la barra. */
 export const ICONO_ACCION_F16: Record<IdAccionF16, string> = { dibujar: '✎' };
 
+/** F17 (D-148): el ícono de «Abrir en la mesa». */
+export const ICONO_ACCION_F17: Record<IdAccionF17, string> = { mesa: '⌕' };
+
 /**
  * BL-VR-19 (`Dano.md` DA3/DA4): «Reparar» va primero en la barra, antes que Espejo y lo que el editor ordena delante (`ordenarAccionesF10`). Sin «Reparar»,
  * las acciones quedan como llegan. Pura.
@@ -155,9 +160,9 @@ export function repararPrimero(acciones: readonly AccionSeleccion[]): AccionSele
   return [acciones[i]!, ...acciones.slice(0, i), ...acciones.slice(i + 1)];
 }
 
-/** El ícono de cualquier acción de la barra (F9, F10, F11 o F16). */
+/** El ícono de cualquier acción de la barra (F9, F10, F11, F16 o F17). */
 export function iconoAccion(id: string): string {
-  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? '•';
+  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? (ICONO_ACCION_F17 as Record<string, string>)[id] ?? '•';
 }
 
 /** Las acciones de F11 que pasan a «Más» en la barra corta (`Malla.md`, iPad vertical): Barrer, Subdividir, Cuchilla, Toda la vuelta, Fusionar y Bucle. */
@@ -174,7 +179,7 @@ export function accionDeDato(dato: string): IdAccionSeleccion {
 }
 
 /** La tecla que hace lo mismo, para el `title` del botón (la pista). Solo las que ya existen en `src/entrada/`. */
-const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', dibujar: 'E', duplicarVolteado: 'Ctrl+Mayús+D', elegirTodo: 'Ctrl+A', elegirCaja: 'B o Mayús + arrastrar' };
+const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', dibujar: 'E', mesaAbrir: 'K', duplicarVolteado: 'Ctrl+Mayús+D', elegirTodo: 'Ctrl+A', elegirCaja: 'B o Mayús + arrastrar' };
 
 /**
  * BL-T10-SELECCION (`Seleccion.md` v3, «Barra corta»): en el teléfono (CV) y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más (salvo encendido)
@@ -267,7 +272,11 @@ export function htmlMenuGrupo(pasoGiro: number, pasoMoverM: number = PASO_MOVER_
       `<button type="button" class="bl-boton bl-ctx-menu__chip" data-ctx="paso-mover" data-m="${m}" data-prueba="ctx-paso-mover-${m}" aria-pressed="${m === pasoMoverM}" aria-label="Mover de a ${numero(m)} m" data-ayuda="Mover de a ${numero(m)} m (flechas)">${numero(m)} m</button>`,
   ).join('');
   const campo = `<label class="bl-ctx-menu__libre"><input type="text" inputmode="decimal" class="bl-ctx-menu__campo" data-ctx="paso-mover-libre" data-prueba="ctx-paso-mover-libre" value="${enBoton ? '' : numero(pasoMoverM)}" placeholder="otro" aria-label="Mover de a, en metros, de ${numero(PASO_MOVER_GRUPO_MIN_M)} a ${numero(PASO_MOVER_GRUPO_MAX_M)}" enterkeyhint="done" autocomplete="off" /><span class="bl-ctx-menu__unidad" aria-hidden="true">m</span></label>`;
-  return `<div class="bl-ctx-menu__grupo" role="group" aria-label="Tamaño" data-prueba="ctx-fila-tamano"><span class="bl-ctx-menu__rotulo">Tamaño</span><span class="bl-ctx-menu__chips">${tam}</span></div>
+  // F17 (D-148): un conjunto no se escala desde afuera; sus piezas cambian de medida en la mesa.
+  const filaTamano = acciones.some((a) => (a.id as string) === 'mesa')
+    ? ''
+    : `<div class="bl-ctx-menu__grupo" role="group" aria-label="Tamaño" data-prueba="ctx-fila-tamano"><span class="bl-ctx-menu__rotulo">Tamaño</span><span class="bl-ctx-menu__chips">${tam}</span></div>`;
+  return `${filaTamano}
     <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de giro"><span class="bl-ctx-menu__rotulo">Giro de a</span><span class="bl-ctx-menu__chips">${giro}</span></div>
     <div class="bl-ctx-menu__grupo" role="group" aria-label="Paso de mover" data-prueba="ctx-fila-paso-mover"><span class="bl-ctx-menu__rotulo">Mover de a</span><span class="bl-ctx-menu__chips">${mover}${campo}</span></div>`;
 }
@@ -424,6 +433,8 @@ export class BarraContextual {
   /** ¿Había una hoja abierta la última vez que se dibujó la barra? (la barra corta de M depende de eso). */
   private hojaAbiertaAntes = false;
   private readonly placa: HTMLElement;
+  /** F17: el sitio del paso de la medida (− +) en la barra. Es siempre el mismo elemento: la barra se redibuja alrededor. */
+  private readonly huecoMedida = nuevoHueco('medida');
   private readonly pistaEl: HTMLElement;
   private datos: DatosBarra | null = null;
   private editando = false;
@@ -500,7 +511,7 @@ export class BarraContextual {
 
   /** Dibuja lo elegido; null (o «nada») la esconde y deja la pista. Repinta solo si algo cambió. */
   mostrar(d: DatosBarra | null): void {
-    const datos = d && d.seleccion.tipo !== 'nada' && d.acciones.length > 0 ? { ...d, acciones: repararPrimero(conAccionesF11(d.acciones, this.extraF11?.(d) ?? [])) } : null;
+    const datos = d && d.seleccion.tipo !== 'nada' && d.acciones.length > 0 ? { ...d, acciones: repararPrimero(conAccionesF11(d.acciones, d.acciones.some((a) => (a.id as string) === 'mesa') ? [] : (this.extraF11?.(d) ?? []))) } : null;
     const antes = this.datos;
     this.datos = datos;
     const tipo: TipoSeleccion = datos?.seleccion.tipo ?? 'nada';
@@ -531,6 +542,7 @@ export class BarraContextual {
     if (datos.todo) this.caja.dataset.todo = '';
     else delete this.caja.dataset.todo;
     this.barra.innerHTML = htmlBarraContextual(acciones);
+    this.barra.prepend(this.huecoMedida);
     this.menu.innerHTML = htmlMenuMas(acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
     this.tituloMas.textContent = `Más · ${datos.nombre}`;
     if (menuAbierto) this.abrirMenu(true);
