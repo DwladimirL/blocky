@@ -15,8 +15,8 @@ export interface DatosGuia {
   enMano: { nombre: string; entra: boolean } | null;
 }
 
-const MARCA: Record<EstadoCosa, string> = { hecho: '✓', ahora: '●', revisa: '●', falta: '' };
-const DICE: Record<EstadoCosa, string> = { hecho: '', ahora: 'ahora', revisa: 'revisa', falta: 'falta' };
+const MARCA: Record<EstadoCosa, string> = { hecho: '✓', ahora: '●', revisa: '●', suelta: '', falta: '' };
+const DICE: Record<EstadoCosa, string> = { hecho: '', ahora: 'ahora', revisa: 'revisa', suelta: 'sin unir', falta: 'falta' };
 
 const boton = (id: BotonGuia, texto: string, clase: string, tecla?: string) =>
   `<button type="button" class="bl-boton ${clase}" data-guia="${id}" data-prueba="guia-${id}">${escapar(texto)}${tecla ? ` <kbd>${tecla}</kbd>` : ''}</button>`;

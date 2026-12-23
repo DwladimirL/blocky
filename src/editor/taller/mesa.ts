@@ -7,6 +7,7 @@ import { radioAcopleM } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { DiferenciaStats } from '../../contratos/stats';
 import { PASO_MOVER_MESA_M, type MesaDeTaller } from '../../contratos/seleccion';
+import { papelDeTipo } from '../../contratos/motor-chico';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import type { Escena } from '../../render/escena';
 import type { IdVista } from '../../render/vistas-taller';
@@ -66,6 +67,8 @@ const DOBLE_TOQUE_MS = 400;
 const LEJOS_PX = 24;
 /** Lo que se ve de una mesa vacía, en m: caben un motor de un cilindro y sus manos. */
 const MESA_VACIA_M = 0.45;
+/** A qué distancia de lo que ya está cae el bloque que se pone después, en m. */
+const AL_LADO_M = 0.05;
 /** Hasta qué medida un conjunto se encuadra más de cerca, en m, y cuánto de él entra en el encuadre. */
 const CHICO_M = 0.2;
 const ACERCAR_LO_CHICO = 0.68;
@@ -75,6 +78,18 @@ interface EnMano {
   nombre: string;
   base: Uid;
   montaje: MontajeConjunto | null;
+}
+
+/** ¿Cae sola en la mesa? La primera pieza, que no tiene a qué unirse; y el bloque de un motor que se empezó por otra pieza, que tampoco. Pura. */
+export function caeSola(tipo: string, suyas: readonly PiezaColocada[]): boolean {
+  const papeles = suyas.map((p) => papelDeTipo(p.tipo));
+  return suyas.length === 0 || (papelDeTipo(tipo) === 'bloque' && papeles.some((x) => x !== null) && !papeles.includes('bloque'));
+}
+
+/** Las piezas que se encuadran. De un motor con su tanque, el motor: el tanque es varias veces más grande y lo dejaría chico. Pura. */
+export function aEncuadrar(piezas: readonly PiezaColocada[], def: BuscarDef): PiezaColocada[] {
+  const hayMotor = piezas.some((p) => papelDeTipo(p.tipo) !== null);
+  return piezas.filter((p) => !hayMotor || !def(p.tipo)?.combustible);
 }
 
 export abstract class TallerMesa extends TallerCamaraGrupo {
@@ -293,9 +308,9 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     return this.mesa ? piezasSueltas(this.grafoALaVista()) : super.sueltasALaVista();
   }
 
-  /** Lo que se encuadra: el conjunto o, vacía, el centro de la mesa. */
+  /** Lo que se encuadra: el conjunto (`aEncuadrar`) o, vacía, el centro de la mesa. */
   private cajaDeTrabajo(): Box3 {
-    const caja = this.vistaMesa()?.caja ?? new Box3();
+    const caja = this.cajaDe(aEncuadrar(this.vistaMesa()?.piezas ?? [], this.def).map((p) => p.uid));
     if (!caja.isEmpty()) {
       // Algo de un palmo se acerca más: con el dedo hacen falta unos 44 px por cada 25 mm.
       const t = caja.getSize(new Vector3());
@@ -411,7 +426,7 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
         this.oyentes.alAviso('Esa pieza va en el vehículo: sal de la mesa para ponerla.');
         return this.elegir(null);
       }
-      if (this.grafoALaVista().piezas.length === 0) return this.ponerPrimera(h.id, extrasDeHoja(h));
+      if (caeSola(h.id, this.grafoALaVista().piezas)) return this.ponerPrimera(h.id, extrasDeHoja(h));
     }
     const tenia = this.enMano;
     if (tenia && !(h?.tipo === 'pieza' && h.id === TIPO_CONJUNTO)) {
@@ -430,16 +445,21 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     super.elegir(h);
   }
 
-  /** La primera pieza cae sola en el centro: no tiene a qué unirse. */
+  /** La primera pieza cae sola en el centro: no tiene a qué unirse. Con otras en la mesa, al lado de ellas. */
   private ponerPrimera(tipo: string, extras: Parameters<typeof primeraEnMesa>[4]): void {
     const p = primeraEnMesa(this.modelo.vista as GrafoVehiculo, this.def, tipo, this.lugar, extras);
     super.elegir(null);
     if (!p) return;
+    const hay = this.vistaMesa()!.caja;
+    if (!hay.isEmpty()) {
+      const suya = cajaPieza(this.def(tipo)!, p);
+      p.posicion = [Math.round((p.posicion[0] + hay.max.x + AL_LADO_M - suya.min.x) * 1e4) / 1e4, p.posicion[1], p.posicion[2]];
+    }
     this.modelo.colocar(p, [], controlesDe(p, this.def(tipo)!.categoria));
     this.sel.elegir({ tipo: 'pieza', pieza: p.uid });
     this.escena.enfocar(this.cajaDeTrabajo(), true);
     const nombre = nombreCortoDe(this.modelo.vista as GrafoVehiculo, this.def, p.uid);
-    this.oyentes.alAviso(`${esFemenino(nombre) ? 'La' : 'El'} ${nombre} cayó en el centro de la mesa.`);
+    this.oyentes.alAviso(`${esFemenino(nombre) ? 'La' : 'El'} ${nombre} cayó ${hay.isEmpty() ? 'en el centro de la mesa' : 'al lado de lo que ya está'}.`);
   }
 
   protected override fijarCandidata(c: Candidata | null): void {

@@ -8,13 +8,13 @@
 // Puro: sin física. Lee la geometría tal como se armó (las uniones con su ancla y su eje).
 import { Vector3 } from 'three';
 import { ajusteDeCilindro, cifrasMotorArmado, configuracionEquivalente, esCilindroCombustion, tanquesCableados } from '../catalogo/motor/armado';
-import type { CilindroArmado, MotorArmado } from '../contratos/catalogo';
+import type { CilindroArmado, DefinicionPieza, MotorArmado } from '../contratos/catalogo';
 import { esUnionAcople } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
-import { TIPO_DE_PAPEL } from '../contratos/motor-chico';
-import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import { CONECTORES_MOTOR, papelDeTipo, TIPO_DE_PAPEL } from '../contratos/motor-chico';
+import { unionesSinRomper, type GrafoVehiculo, type PiezaColocada, type Union } from '../contratos/vehiculo';
 import { relacionAcople } from './acoples';
-import { cuaternionDe, puntosEnVehiculo, type BuscarDef } from './geometria';
+import { cuaternionDe, defAjustada, puntosEnVehiculo, type BuscarDef } from './geometria';
 
 /** Una junta que gira o desliza entre dos cuerpos (índices de `cuerpos`). */
 interface Junta {
@@ -313,6 +313,47 @@ function levas(grafo: GrafoVehiculo, def: BuscarDef): MecanismoReconocido[] {
 const aVec3 = (v: Vector3): Vec3 => [v.x, v.y, v.z];
 const EJE_LOCAL: Record<'x' | 'y' | 'z', Vector3> = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(0, 0, 1) };
 
+// — La culata de un bloque de motor (F17, D-151) —
+
+export interface ConectorPuesto {
+  posicion: Vector3;
+  eje: Vector3;
+  radioM: number;
+  largoM: number;
+}
+
+/** Un conector de una pieza puesta, con sus medidas elegidas, en el marco del vehículo; null si la pieza no lo tiene. Pura. */
+export function conectorEn(d: DefinicionPieza | undefined, p: PiezaColocada, id: string): ConectorPuesto | null {
+  const c = d && defAjustada(d, p).conectores?.find((x) => x.id === id);
+  if (!c) return null;
+  const q = cuaternionDe(p.rotacion);
+  const s = p.espejada ? -1 : 1;
+  const girar = (v: Vec3) => new Vector3(s * v[0], v[1], v[2]).applyQuaternion(q);
+  return { posicion: girar(c.posicion).add(new Vector3(...p.posicion)), eje: girar(c.eje).normalize(), radioM: c.radioM, largoM: c.largoM };
+}
+
+/** Cuánto puede quedar corrida la culata de la tapa del bloque y cubrirla igual, en m. */
+const EN_LA_TAPA_M = 0.005;
+
+/** La culata que cubre el cilindro de ese bloque: la que está en su mismo cuerpo con la base en la tapa. Una fija a un costado no lo cubre. Pura. */
+export function culataEnTapa(piezas: readonly PiezaColocada[], def: BuscarDef, deLaPieza: ReadonlyMap<Uid, number>, bloque: PiezaColocada): PiezaColocada | undefined {
+  const tapa = conectorEn(def(bloque.tipo), bloque, CONECTORES_MOTOR.bloque.tapa);
+  if (!tapa) return undefined;
+  return piezas.find((k) => {
+    if (papelDeTipo(k.tipo) !== 'culata' || deLaPieza.get(k.uid) !== deLaPieza.get(bloque.uid)) return false;
+    const base = conectorEn(def(k.tipo), k, CONECTORES_MOTOR.culata.base);
+    return !!base && base.posicion.distanceTo(tapa.posicion) < EN_LA_TAPA_M;
+  });
+}
+
+/** Los bloques de motor sin su culata en la tapa: ese motor no gira ni empuja (D-151). Una unión rota no la sujeta. Pura. */
+export function bloquesSinTapa(entrada: GrafoVehiculo, def: BuscarDef): Uid[] {
+  const bloques = entrada.piezas.filter((p) => papelDeTipo(p.tipo) === 'bloque');
+  if (!bloques.length) return [];
+  const { deLaPieza } = cuerposDelGrafo({ ...entrada, uniones: unionesSinRomper(entrada.uniones) }, def);
+  return bloques.filter((b) => !culataEnTapa(entrada.piezas, def, deLaPieza, b)).map((b) => b.uid);
+}
+
 /** El cilindro de combustión que hace de guía de esta biela-manivela: una pieza cilindro en la bancada, unida al pistón por la corredera, con su eje a lo largo de ella. */
 function cilindroDeLaGuia(grafo: GrafoVehiculo, def: BuscarDef, cuerpos: Uid[][], b: BielaMedida): Uid | undefined {
   for (const uid of b.guia.piezas ?? []) {
@@ -342,7 +383,14 @@ function motoresDeLasBielas(grafo: GrafoVehiculo, def: BuscarDef, cuerpos: Uid[]
     porCiguenal.set(clave, [...(porCiguenal.get(clave) ?? []), { b, cilindro }]);
   }
   const r: { motor: MotorArmado; avisos: string[] }[] = [];
+  const deLaPieza = new Map(cuerpos.flatMap((c, i) => c.map((uid) => [uid, i] as const)));
+  const destapado = (uid: Uid) => {
+    const p = grafo.piezas.find((x) => x.uid === uid)!;
+    return papelDeTipo(p.tipo) === 'bloque' && !culataEnTapa(grafo.piezas, def, deLaPieza, p);
+  };
   for (const lista of porCiguenal.values()) {
+    // F17 (D-151): con un tramo sin culata el motor entero no gira, igual que en la guía, que hasta taparlo no dice «Listo». La hoja dice por qué (`bloquesSinTapa`).
+    if (lista.some((x) => destapado(x.cilindro))) continue;
     const primero = lista[0]!.b;
     const n = primero.n;
     const O = primero.eje0.ancla;

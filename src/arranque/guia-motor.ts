@@ -10,7 +10,7 @@ import { unidoA } from '../editor/mesa/conjuntos';
 import { hacerAccion, TIPO_TANQUE } from '../editor/motor-chico/acciones';
 import { cerrarLazoDeMotor } from '../editor/motor-chico/cerrar-lazo';
 import { lugarDePapel } from '../editor/motor-chico/lugar';
-import { GUIA_VACIA, vistaDeGuia, type BotonGuia, type VistaGuia } from '../editor/motor-chico/vista-guia';
+import { GUIA_SIN_BLOQUE, GUIA_VACIA, vistaDeGuia, type BotonGuia, type VistaGuia } from '../editor/motor-chico/vista-guia';
 import { masaDePiezasKg } from '../ensambles/guardar';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
 import { PantallaGuia } from '../ui/guia-motor';
@@ -31,7 +31,7 @@ const AVISO_COMPLETADO_MS = 6000;
 
 interface Estado {
   grafo: GrafoVehiculo;
-  /** null con la mesa vacía. */
+  /** null con la mesa vacía o sin bloque. */
   diagnostico: DiagnosticoMotor | null;
   vista: VistaGuia;
   masaKg: number | null;
@@ -51,22 +51,23 @@ export function registrarGuiaMotor(ctx: Contexto): void {
     const esMotor = (uid: Uid | undefined) => uid !== undefined && papelDeTipo(g.piezas.find((p) => p.uid === uid)?.tipo ?? '') !== null;
     const elegidas = piezasDe(taller.sel.seleccion);
     const elegida = elegidas.find(esMotor);
+    const opciones = { ...(litros ? { litros } : {}), ...(elegidas.length === 1 ? { elegida: elegidas[0]! } : {}) };
     if (elegida) tocada = elegida;
     if (conjunto === null) {
       // En el vehículo, solo con algo de un motor sin terminar elegido.
       if (!elegida) return null;
       const d = diagnosticarConCompletar(g, def, { cerca: elegida, ...(litros ? { litros } : {}) });
-      return d?.faltas.length ? { grafo: g, diagnostico: d, vista: vistaDeGuia(g, def, d, { donde: 'vehiculo', hayVehiculo: true, ...(litros ? { litros } : {}) }), masaKg: null } : null;
+      return d?.faltas.length ? { grafo: g, diagnostico: d, vista: vistaDeGuia(g, def, d, { donde: 'vehiculo', hayVehiculo: true, ...opciones }), masaKg: null } : null;
     }
     const suyas = g.piezas.filter((p) => p.conjunto === conjunto);
     if (!suyas.length) return { grafo: g, diagnostico: null, vista: GUIA_VACIA, masaKg: null };
     const bloque = suyas.find((p) => papelDeTipo(p.tipo) === 'bloque');
-    if (!bloque) return null;
+    if (!bloque) return suyas.some((p) => papelDeTipo(p.tipo) !== null) ? { grafo: g, diagnostico: null, vista: GUIA_SIN_BLOQUE, masaKg: masaDePiezasKg(suyas, def) } : null;
     const montada = unidoA(g, conjunto).length > 0;
     const gd = montada ? g : vehiculoParcial(g, (p) => p.conjunto === conjunto);
     const cerca = [elegida, tocada].find((uid) => esMotor(uid) && suyas.some((p) => p.uid === uid)) ?? bloque.uid;
     const d = diagnosticarConCompletar(gd, def, { cerca, ...(litros ? { litros } : {}) });
-    return d && { grafo: g, diagnostico: d, vista: vistaDeGuia(gd, def, d, { donde: montada ? 'montada' : 'mesa', hayVehiculo: suyas.length < g.piezas.length, ...(litros ? { litros } : {}) }), masaKg: masaDePiezasKg(suyas, def) };
+    return d && { grafo: g, diagnostico: d, vista: vistaDeGuia(gd, def, d, { donde: montada ? 'montada' : 'mesa', hayVehiculo: suyas.length < g.piezas.length, ...opciones }), masaKg: masaDePiezasKg(suyas, def) };
   };
 
   let visto: unknown[] = [];
@@ -87,8 +88,10 @@ export function registrarGuiaMotor(ctx: Contexto): void {
 
   const arreglar = (e: Estado): void => {
     if (!e.diagnostico) {
+      const antes = taller.vistaMesa()?.piezas.length;
       taller.tomarPieza(TIPO_DE_PAPEL.bloque);
-      return taller.sel.elegir({ tipo: 'nada' });
+      // Con la mesa vacía no queda elegido; al lado de otras piezas, sí: se ve cuál cayó.
+      return antes ? undefined : taller.sel.elegir({ tipo: 'nada' });
     }
     const falta = e.diagnostico.faltas[0];
     const a = falta?.accion;
@@ -103,10 +106,9 @@ export function registrarGuiaMotor(ctx: Contexto): void {
     if (!r.ok) return noSePuede(r.motivo);
     modelo.aplicarConNombre(r.grafo, r.nombre);
     if (a.tipo !== 'poner-tanque') return elegir(r.pieza);
-    // El tanque es varias veces más grande que el motor: se encuadran los dos, sin elegirlo.
+    // El tanque es varias veces más grande que el motor: queda a la vista por debajo, sin elegirlo, y se encuadra el motor.
     taller.sel.elegir({ tipo: 'nada' });
-    const caja = taller.vistaMesa()?.caja;
-    if (caja) escena.enfocar(caja, true);
+    taller.verTodo();
   };
 
   const completar = (e: Estado): void => {
@@ -134,10 +136,10 @@ export function registrarGuiaMotor(ctx: Contexto): void {
         const a = d?.faltas[0]?.accion;
         return a?.tipo === 'tomar' ? taller.tomarPieza(TIPO_DE_PAPEL[a.papel]) : undefined;
       }
-      case 'estorbo': {
-        const o = d?.faltas[0]?.completar;
-        return o && !o.puede && o.choca ? elegir(o.choca) : undefined;
-      }
+      case 'estorbo':
+        return e.vista.sobre ? elegir(e.vista.sobre) : undefined;
+      case 'quitar':
+        return e.vista.sobre ? modelo.quitar(e.vista.sobre) : undefined;
       case 'volver':
         return void taller.cerrarMesa();
       case 'mesa': {

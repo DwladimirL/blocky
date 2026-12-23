@@ -4,6 +4,7 @@
 import type { HojaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { COEF_RODADURA } from '../fisica/constantes';
+import { esCategoriaRueda } from '../fisica/ruedas';
 import { aporteTren } from '../stats/tren';
 import { datosTrenVia } from '../stats/tren-via';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
@@ -49,6 +50,12 @@ export function parPedidoCuestaNm(masaKg: number, radioM: number, inclinacionGra
   return masaKg * g * (Math.sin(a) + crr * Math.cos(a)) * radioM;
 }
 
+/** Con qué empuje se da por arrancado un vehículo en llano, en m/s²: llega a 10 km/h en 10 s. Con menos, vencida la rodadura, se queda a paso de hormiga. */
+export const ARRANQUE_REF_MS2 = 10 / 3.6 / 10;
+
+/** El par que pide arrancar en llano, sumado entre las ruedas, en N·m: vencer la rodadura y todavía ganar `ARRANQUE_REF_MS2`. */
+export const parPedidoArranqueNm = (masaKg: number, radioM: number): number => parPedidoCuestaNm(masaKg, radioM, 0) + masaKg * ARRANQUE_REF_MS2 * radioM;
+
 /** Lo que el cálculo necesita del vehículo: sale de la hoja de stats y del tren motriz, una vez al entrar a la prueba. */
 export interface DatosCuesta {
   /** Masa total en kg, o null si no se puede calcular. */
@@ -60,6 +67,8 @@ export interface DatosCuesta {
   /** Por qué no hay par en las ruedas (lo da la hoja), si no lo hay. */
   motivoPar?: string;
   ruedasMotrices: number;
+  /** BL-T17-ARREGLOS (H3): el motor mueve las ruedas por cable, sin ejes ni caja. Sin reducción puede no alcanzar ni en llano, y ahí también se avisa. */
+  porCable?: boolean;
 }
 
 /** Los datos del vehículo para el cálculo, leídos de lo que exportan `src/stats/` (hoja y tren motriz). */
@@ -76,6 +85,8 @@ export function datosCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: Pick<Hoj
       ruedasMotrices: via.ruedasMotrices,
     };
   const tren = aporteTren(grafo, def);
+  // Por cable el par lo comparten todas las ruedas: `aporteTren` no cuenta ninguna como motriz.
+  const porCable = tren.motores > 0 && tren.ruedasMotrices === 0 && tren.radioM !== null;
   const masa = hoja.masa.valor;
   const par = hoja.parRueda.valor;
   return {
@@ -83,7 +94,8 @@ export function datosCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: Pick<Hoj
     radioM: tren.radioM !== null && tren.radioM > 0 ? tren.radioM : null,
     parRuedaNm: par !== null && Number.isFinite(par) ? par : null,
     ...(par === null && hoja.parRueda.motivo ? { motivoPar: hoja.parRueda.motivo } : {}),
-    ruedasMotrices: tren.ruedasMotrices,
+    ruedasMotrices: porCable ? grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria)).length : tren.ruedasMotrices,
+    ...(porCable ? { porCable } : {}),
   };
 }
 
@@ -92,15 +104,17 @@ export type ResultadoFaltaFuerza = { tipo: 'deficit'; deficit: DeficitRecurso } 
 
 /**
  * Cuánto par falta para subir esta cuesta. «Sin cifra» cuando no se puede calcular (sin pendiente medible, sin ruedas motrices, sin masa):
- * el HUD dice «—» con el motivo, nunca un número inventado.
+ * el HUD dice «—» con el motivo, nunca un número inventado. En llano solo hay cuenta con el motor por cable: la de arrancar (`parPedidoArranqueNm`).
  */
 export function calcularFaltaFuerza(d: DatosCuesta, inclinacionGrados: number | null | undefined): ResultadoFaltaFuerza {
-  if (inclinacionGrados === null || inclinacionGrados === undefined || !Number.isFinite(inclinacionGrados) || inclinacionGrados <= CUESTA_MIN_GRADOS)
+  const medible = inclinacionGrados !== null && inclinacionGrados !== undefined && Number.isFinite(inclinacionGrados);
+  const enLlano = medible && inclinacionGrados <= CUESTA_MIN_GRADOS;
+  if (!medible || (enLlano && !(d.porCable && inclinacionGrados >= -CUESTA_MIN_GRADOS)))
     return { tipo: 'sin-cifra', motivo: 'sin pendiente medible' };
   if (d.ruedasMotrices === 0 || d.radioM === null) return { tipo: 'sin-cifra', motivo: 'no hay ruedas motrices' };
   if (d.masaKg === null) return { tipo: 'sin-cifra', motivo: 'no se puede calcular la masa' };
   if (d.parRuedaNm === null) return { tipo: 'sin-cifra', motivo: d.motivoPar ?? 'no se puede calcular el par en las ruedas' };
-  const deficit: DeficitRecurso = { recurso: 'par', pedido: parPedidoCuestaNm(d.masaKg, d.radioM, inclinacionGrados), disponible: d.parRuedaNm, unidad: 'N·m' };
+  const deficit: DeficitRecurso = { recurso: 'par', pedido: enLlano ? parPedidoArranqueNm(d.masaKg, d.radioM) : parPedidoCuestaNm(d.masaKg, d.radioM, inclinacionGrados), disponible: d.parRuedaNm, unidad: 'N·m' };
   return deficit.pedido > deficit.disponible ? { tipo: 'deficit', deficit } : { tipo: 'alcanza', deficit };
 }
 
@@ -147,23 +161,23 @@ export const QUE_MUEVE_FALTA_FUERZA =
 /**
  * Cuándo sale el aviso (D-36, ampliado por la respuesta 1a de la revisión de F9): acelerador pedido (≥ 0,2), en una cuesta de más de 3°, sin avanzar — bajo 2 km/h sin ganar
  * altura, o cayendo hacia atrás — durante más de 1 s seguido. Se va en cuanto el vehículo avanza (gana altura) o el jugador suelta el acelerador. A medio
- * acelerador la cifra «tienes» es la de ese acelerador y el aviso dice si a fondo sube.
+ * acelerador la cifra «tienes» es la de ese acelerador y el aviso dice si a fondo sube. Con el motor por cable sale también en llano (BL-T17-ARREGLOS).
  */
 export class DetectorFaltaFuerza {
   private desdeMs: number | null = null;
 
-  constructor(private readonly datos: DatosCuesta) {}
+  constructor(readonly datos: DatosCuesta) {}
 
   /** ¿El vehículo está atascado en la cuesta en esta lectura? */
-  static atascado(l: Omit<LecturaFaltaFuerza, 'ahoraMs'>): boolean {
-    if (!(l.acelerador >= ACELERADOR_MINIMO_AVISO) || !(l.inclinacionGrados > CUESTA_MIN_GRADOS)) return false;
+  static atascado(l: Omit<LecturaFaltaFuerza, 'ahoraMs'>, porCable = false): boolean {
+    if (!(l.acelerador >= ACELERADOR_MINIMO_AVISO) || !(l.inclinacionGrados > (porCable ? -CUESTA_MIN_GRADOS : CUESTA_MIN_GRADOS))) return false;
     const cae = l.velocidadVerticalMs < -SUBE_MIN_MS;
     const detenido = l.velocidadKmh < VELOCIDAD_DETENIDO_KMH && l.velocidadVerticalMs <= SUBE_MIN_MS;
     return cae || detenido;
   }
 
   leer(l: LecturaFaltaFuerza): AvisoFaltaFuerza | null {
-    if (!DetectorFaltaFuerza.atascado(l)) {
+    if (!DetectorFaltaFuerza.atascado(l, this.datos.porCable)) {
       this.desdeMs = null;
       return null;
     }

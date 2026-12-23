@@ -118,7 +118,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
   protected sincronizarPanel(): void {
     ponerElegidasConDano(this.elegidasConDano());
     const dano = danoEnGrafo(this.modelo.grafo);
-    alCambiarDano(dano.abolladas.length + dano.rotas.length);
+    alCambiarDano({ rotas: dano.rotas.length, abolladas: dano.abolladas.length });
     const h = this.herramienta?.tipo;
     const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null, encaje: this.libre ? null : this.modoEncaje };
     const g = this.modelo.vista as GrafoVehiculo;

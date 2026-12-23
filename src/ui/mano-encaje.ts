@@ -53,7 +53,9 @@ const A_DONDE: Record<FormaDeEncajar, string> = { entra: 'a un agujero o a un bo
 const A_DONDE_CHICA: Record<FormaDeEncajar, string> = { ...A_DONDE, entra: 'a un agujero', recibe: 'a un Eje chico' };
 
 /** Lo que dice la placa de la barra: ícono, texto y motivo. `enVivo`: si «Mecanismos en vivo» está encendido (D-47). Pura. */
-export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean; /** F17: con qué cierra la biela o el pistón y qué va a hacer («se une a la Biela · sube y baja 50 mm»). */ lazo?: string | null; /** F17: lo que pesa la pieza con la medida elegida («0,8 kg»). */ peso?: string | null }): TextoPlaca {
+export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean; /** F17: con qué cierra la biela o el pistón y qué va a hacer («se une a la Biela · sube y baja 50 mm»). */ lazo?: string | null; /** F17: lo que pesa la pieza con la medida elegida («0,8 kg»). */ peso?: string | null; /** F17: la pieza del motor que tiene que estar antes que esta («el Bloque»); null si no falta. */ antes?: string | null }): TextoPlaca {
+  const codigo = v.encaje.noEncaja?.codigo;
+  if (opciones.antes && !v.guiada && (v.encaje.estado === 'lejos' || codigo === 'dos-agujeros')) return { icono: 'mueve', texto: `${v.nombre} · primero va ${opciones.antes}: tócalo en la lista`, motivo: null };
   const no = textoNoEncaja(v, opciones.nombreDe, opciones.nombrePropio ?? (() => false));
   if (no) return no;
   const e = v.encaje;

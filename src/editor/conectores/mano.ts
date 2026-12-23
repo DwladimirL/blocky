@@ -5,7 +5,7 @@ import { botonDeCara } from '../../catalogo/conectores';
 import type { Vec3 } from '../../contratos/comunes';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
 import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
-import { papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
+import { CONECTORES_MOTOR, papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { Engrane } from '../../vehiculo/engranar';
 import type { BuscarDef } from '../../vehiculo/geometria';
@@ -341,14 +341,19 @@ export class ManoEncaje {
 
   // ——— Siguiente, girar y las flechas ———
 
-  /** Las caras con botones a la vista de todo el vehículo, de la más cercana al dedo a la más lejana: por donde pasa «Siguiente» con una pieza sin ejes ni agujeros. */
+  /**
+   * Las caras con botones a la vista de todo el vehículo, de la más cercana al dedo a la más lejana: por donde pasa «Siguiente» con una pieza sin ejes ni agujeros. De un
+   * motor, a la culata solo se le ofrece la tapa del bloque: en un costado, o en la punta del cigüeñal que asoma por él, no tapa nada.
+   */
   private carasLibres(): CaraPuesta[] {
     const g = this.grafo();
     const r = this.puntero!.rayo;
     const [o, dir] = [new Vector3(...r.origen), new Vector3(...r.dir).normalize()];
+    const esCulata = papelDeTipo(this.mano?.tipo ?? '') === 'culata';
     const caras = g.piezas.flatMap((p) => {
       const d = this.def(p.tipo);
-      return d ? conectoresPuestos(d, p).caras : [];
+      const suyas = d ? conectoresPuestos(d, p).caras : [];
+      return esCulata && papelDeTipo(p.tipo) !== null ? suyas.filter((c) => papelDeTipo(p.tipo) === 'bloque' && c.cara.punto === CONECTORES_MOTOR.bloque.tapa) : suyas;
     });
     const lejosDe = (c: CaraPuesta) => {
       const w = c.centro.clone().sub(o);
@@ -389,7 +394,8 @@ export class ManoEncaje {
     }
     if (!mano.caras.length) return false;
     const caras = this.carasLibres();
-    if (!caras.length) return false;
+    // Una culata sin más tapas se queda donde está: los puntos de siempre la llevarían a un costado del bloque.
+    if (!caras.length) return papelDeTipo(mano.tipo) === 'culata' && this.grafo().piezas.some((p) => papelDeTipo(p.tipo) === 'bloque');
     let i = this.celda ? caras.findIndex((c) => claveCara(c) === this.celda!.cara) : -1;
     if (i < 0 && paso < 0) i = 0;
     for (let k = 0; k < caras.length; k++) {

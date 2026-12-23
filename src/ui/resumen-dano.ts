@@ -35,6 +35,10 @@ export function textoPlacaDano(dano: DanoDePrueba, resumen: ResumenDano): string
   const sueltas = resumen.lineas.filter((l) => l.tipo === 'suelta').length;
   const abolladas = resumen.lineas.filter((l) => l.tipo === 'abollada').length;
   if (rotas === 0 && sueltas === 0 && abolladas === 0) return null;
+  return cuentaDano(rotas, abolladas);
+}
+
+function cuentaDano(rotas: number, abolladas: number): string {
   const partes: string[] = [];
   if (rotas > 0) partes.push(rotas === 1 ? '1 unión rota' : `${rotas} uniones rotas`);
   if (abolladas > 0) partes.push(abolladas === 1 ? '1 abollada' : `${abolladas} abolladas`);
@@ -110,11 +114,32 @@ export function mostrarReparado(texto: string, piezas: readonly Uid[] | null, qu
 
 /**
  * BL-T13-REPARAR: el grafo cambió y ahora tiene `cuenta` daños (piezas abolladas + uniones rotas). Si la placa decía «Reparado» y el daño volvió (Ctrl + Z, o el
- * historial), vuelve a contarlo y a ofrecer «Reparar».
+ * historial), vuelve a contarlo y a ofrecer «Reparar». Si se arregló de otra forma («Juntarlos» en la guía del motor), la placa baja su cuenta y sin daño se va; con Deshacer
+ * vuelve.
  */
-export function alCambiarDano(cuenta: number): void {
-  if (!actual || actual.placa.dataset.estado !== 'reparado') return;
-  if (cuenta > Number(actual.placa.dataset.cuentaTras ?? 0)) restaurarPlacaDano();
+export function alCambiarDano(dano: { rotas: number; abolladas: number }): void {
+  if (!actual) return;
+  const { placa, hoja, texto } = actual;
+  const cuenta = dano.rotas + dano.abolladas;
+  if (placa.dataset.estado === 'reparado') {
+    if (cuenta > Number(placa.dataset.cuentaTras ?? 0)) restaurarPlacaDano();
+    return;
+  }
+  // Antes de que el taller escriba el daño en el grafo no hay nada que comparar.
+  const deLaPrueba = Number(placa.dataset.cuenta ?? 0);
+  if (cuenta > deLaPrueba) placa.dataset.cuenta = String(cuenta);
+  if (deLaPrueba === 0) return;
+  const queda = textoDanoQueQueda(dano, deLaPrueba, placa.dataset.textoDano ?? '');
+  placa.hidden = queda === null;
+  if (queda === null) hoja.hidden = true;
+  else texto.textContent = queda;
+}
+
+/** Lo que dice la placa con el daño que queda en el grafo: null si ya no queda nada, y el texto de la prueba si sigue entero. Pura. */
+export function textoDanoQueQueda(dano: { rotas: number; abolladas: number }, deLaPrueba: number, textoDano: string): string | null {
+  const cuenta = dano.rotas + dano.abolladas;
+  if (cuenta === 0) return null;
+  return cuenta >= deLaPrueba ? textoDano : cuentaDano(dano.rotas, dano.abolladas);
 }
 
 /** BL-T13-REPARAR: el texto de la placa ahora (para las pruebas), o null sin placa. */

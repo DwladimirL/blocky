@@ -177,54 +177,29 @@ export class PlacaGuia {
     });
   }
 
-  /**
-   * Pone el contorno sobre el control y la placa al lado: prueba a la derecha, abajo, arriba y a la izquierda del control, y arriba al centro bajo la
-   * barra; se queda con el primer lugar que cabe en la ventana sin tapar una hoja, la barra contextual u otro diálogo (o con el que tape menos).
-   */
+  /** Pone el contorno sobre el control y la placa donde dice `lugarDePlaca`. */
   private colocar(): void {
     if (!this.datos) return;
     const el = primeroVisible(this.raiz, this.datos.objetivo);
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const pw = this.placa.offsetWidth;
-    const ph = this.placa.offsetHeight;
-    const m = 8;
-    const candidatos: [number, number][] = [];
-    if (el) {
-      const r = el.getBoundingClientRect();
-      Object.assign(this.resalte.style, { left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px` });
-      this.resalte.hidden = false;
-      const cy = r.top + r.height / 2 - ph / 2;
-      const cx = r.left + r.width / 2 - pw / 2;
-      candidatos.push([r.right + 2 * m, cy], [cx, r.bottom + 2 * m], [cx, r.top - 2 * m - ph], [r.left - 2 * m - pw, cy], [r.right - pw, r.top - 2 * m - ph], [r.left, r.top - 2 * m - ph]);
-    } else this.resalte.hidden = true;
-    const barra = this.raiz.querySelector('.bl-barra')?.getBoundingClientRect();
-    candidatos.push([vw / 2 - pw / 2, (barra?.bottom ?? 0) + m], [vw / 2 - pw / 2, vh - ph - 6 * m]);
-    const tapables = this.tapables();
-    const resalte = el?.getBoundingClientRect();
-    let mejor: [number, number] = candidatos[candidatos.length - 1]!;
-    let menor = Infinity;
-    for (const [x0, y0] of candidatos) {
-      const cabe = x0 >= m && y0 >= m && x0 + pw <= vw - m && y0 + ph <= vh - m;
-      const x = Math.max(m, Math.min(vw - pw - m, x0));
-      const y = Math.max(m, Math.min(vh - ph - m, y0));
-      const caja = { left: x, top: y, right: x + pw, bottom: y + ph };
-      let tapa = tapables.reduce((s, t) => s + solape(caja, t), 0);
-      if (resalte) tapa += 10 * solape(caja, resalte);
-      if (!cabe) tapa += 1;
-      if (tapa < menor) {
-        menor = tapa;
-        mejor = [x, y];
-      }
-      if (tapa === 0) break;
-    }
+    const r = el?.getBoundingClientRect() ?? null;
+    if (r) Object.assign(this.resalte.style, { left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px` });
+    this.resalte.hidden = !r;
+    const mano = this.raiz.querySelector('.bl-mano:not([hidden])')?.getBoundingClientRect();
+    const mejor = lugarDePlaca({
+      ventana: [window.innerWidth, window.innerHeight],
+      placa: [this.placa.offsetWidth, this.placa.offsetHeight],
+      control: r,
+      bajoBarra: this.raiz.querySelector('.bl-barra')?.getBoundingClientRect().bottom ?? 0,
+      mano: mano?.width ? mano : null,
+      tapables: this.tapables(),
+    });
     this.placa.style.left = `${Math.round(mejor[0])}px`;
     this.placa.style.top = `${Math.round(mejor[1])}px`;
   }
 
-  /** Lo que la placa no debe tapar: las hojas, la barra contextual con su placa y los diálogos a la vista. */
+  /** Lo que la placa no debe tapar: las hojas, la barra contextual con su placa, la de la pieza en la mano y los diálogos a la vista. */
   private tapables(): DOMRect[] {
-    const sel = 'aside:not(.bl-pp-placa), .bl-ctx, .bl-ctx-nom, [role="dialog"]:not(.bl-pp-placa), .bl-hud';
+    const sel = 'aside:not(.bl-pp-placa), .bl-mano, .bl-ctx, .bl-ctx-nom, [role="dialog"]:not(.bl-pp-placa), .bl-hud';
     return Array.from(this.raiz.querySelectorAll<HTMLElement>(sel))
       .filter((e) => !e.closest('[hidden]') && !this.placa.contains(e))
       .map((e) => e.getBoundingClientRect())
@@ -232,8 +207,61 @@ export class PlacaGuia {
   }
 }
 
+interface CajaPx {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Dónde va la placa, en px: a la derecha, abajo, arriba o a la izquierda del control, sobre la barra de la mano, y arriba al centro bajo la barra; el primer lugar que cabe en la
+ * ventana sin tapar una hoja, una barra u otro diálogo (o el que tape menos). Pura.
+ */
+export function lugarDePlaca(d: {
+  ventana: [ancho: number, alto: number];
+  placa: [ancho: number, alto: number];
+  /** El control del paso, o null si no está a la vista. */
+  control: CajaPx | null;
+  bajoBarra: number;
+  /** La barra de la pieza en la mano, o null con la mano vacía. */
+  mano: CajaPx | null;
+  tapables: readonly CajaPx[];
+}): [number, number] {
+  const [vw, vh] = d.ventana;
+  const [pw, ph] = d.placa;
+  const m = 8;
+  const candidatos: [number, number][] = [];
+  const r = d.control;
+  if (r) {
+    const cy = (r.top + r.bottom) / 2 - ph / 2;
+    const cx = (r.left + r.right) / 2 - pw / 2;
+    candidatos.push([r.right + 2 * m, cy], [cx, r.bottom + 2 * m], [cx, r.top - 2 * m - ph], [r.left - 2 * m - pw, cy], [r.right - pw, r.top - 2 * m - ph], [r.left, r.top - 2 * m - ph]);
+  }
+  // Con una pieza en la mano, encima de su barra: «Colocar» es lo que sigue y no se puede tapar.
+  if (d.mano) candidatos.push([(d.mano.left + d.mano.right) / 2 - pw / 2, d.mano.top - 2 * m - ph]);
+  candidatos.push([vw / 2 - pw / 2, d.bajoBarra + m], [vw / 2 - pw / 2, vh - ph - 6 * m]);
+  let mejor = candidatos[candidatos.length - 1]!;
+  let menor = Infinity;
+  for (const [x0, y0] of candidatos) {
+    const cabe = x0 >= m && y0 >= m && x0 + pw <= vw - m && y0 + ph <= vh - m;
+    const x = Math.max(m, Math.min(vw - pw - m, x0));
+    const y = Math.max(m, Math.min(vh - ph - m, y0));
+    const caja = { left: x, top: y, right: x + pw, bottom: y + ph };
+    let tapa = d.tapables.reduce((s, t) => s + solape(caja, t), 0);
+    if (r) tapa += 10 * solape(caja, r);
+    if (!cabe) tapa += 1;
+    if (tapa < menor) {
+      menor = tapa;
+      mejor = [x, y];
+    }
+    if (tapa === 0) break;
+  }
+  return mejor;
+}
+
 /** Área común de dos cajas de pantalla, en px². */
-function solape(a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }): number {
+function solape(a: CajaPx, b: CajaPx): number {
   return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 }
 

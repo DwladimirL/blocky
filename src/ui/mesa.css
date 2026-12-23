@@ -15,7 +15,7 @@
 .bl-mesa-nombre b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bl-mesa-nombre__que { font-size: 13px; }
 .bl-mesa-nombre label { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; }
-.bl-mesa-nombre input { font: inherit; font-size: 16px; font-weight: 700; width: 12em; min-height: 36px; box-sizing: border-box; padding: 0 var(--space-2); background: var(--surface-raised); color: var(--ink); border: 2px solid var(--accent); border-radius: var(--radius-s); }
+.bl-mesa-nombre input { font: inherit; font-size: 16px; font-weight: 700; width: 12em; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-2); background: var(--surface-raised); color: var(--ink); border: 2px solid var(--accent); border-radius: var(--radius-s); }
 .bl-mesa-nombre form { padding-right: 0; }
 .bl-mesa-nombre form .bl-boton { min-height: var(--touch-min); }
 .bl-mesa-nombre__ayuda { position: absolute; left: 0; top: calc(100% + var(--space-1)); z-index: var(--z-sheet); margin: 0; padding: var(--space-1) var(--space-3); width: max-content; max-width: 320px; font-size: 13px; line-height: 18px; background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-m); }

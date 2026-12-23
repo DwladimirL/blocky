@@ -2,7 +2,7 @@
 // y cablear el que ya está. Cada uno da un grafo nuevo para un solo paso de Deshacer, o dice por qué no se puede. Puro.
 import { Vector3 } from 'three';
 import type { Uid, Vec3 } from '../../contratos/comunes';
-import { CONECTORES_MOTOR, NOMBRE_DE_PAPEL, papelDeTipo, type FaltaMotor, type PapelMotor } from '../../contratos/motor-chico';
+import { CONECTORES_MOTOR, NOMBRE_DE_PAPEL, papelDeTipo, TIPO_DE_PAPEL, type FaltaMotor, type PapelMotor } from '../../contratos/motor-chico';
 import { PUNTO_LIBRE, unionesSinRomper, type GrafoVehiculo, type PiezaColocada, type Union } from '../../contratos/vehiculo';
 import { defAjustada, puntosEnVehiculo, v3, type BuscarDef } from '../../vehiculo/geometria';
 import { conectorEn, tramoConPieza, tramoDe } from '../../vehiculo/guia-motor';
@@ -14,7 +14,7 @@ import { conArticulo, nombreCortoDe } from '../conectores/nombres';
 import { candidataEnSuperficie } from '../encaje-superficie';
 import { moverGrupo } from '../grupo';
 import { llevarGiro, llevarPunto, rigidaEntre } from '../mesa/conjuntos';
-import { lugarDePapel } from './lugar';
+import { arregloEnMano, lugarDePapel } from './lugar';
 import { cambiarMedida } from './medidas';
 
 export type ResultadoAccion =
@@ -39,6 +39,17 @@ const mirada = (a: Vec3): PunteroMano => {
 
 /** `grafo` sin esa pieza y sin sus uniones, dejando lo demás (sus cables y su nombre vuelven con ella). */
 const sinPieza = (g: GrafoVehiculo, uid: Uid): GrafoVehiculo => ({ ...g, piezas: g.piezas.filter((p) => p.uid !== uid), uniones: g.uniones.filter((u) => u.a.pieza !== uid && u.b.pieza !== uid) });
+
+/** Qué pieza no deja poner la que falta en su lugar: la que choca, o el pistón que quedó donde ninguna biela llega. null si entra, o si entra con otra medida (la barra de la mano la ofrece). Pura. */
+export function estorboDeLaQueFalta(grafo: GrafoVehiculo, def: BuscarDef, papel: PapelMotor, bloque: Uid): Uid | null {
+  const lugar = lugarDePapel(grafo, def, papel, bloque);
+  if (!lugar) return null;
+  const mano = new ManoEncaje(() => grafo, def);
+  mano.tomar(TIPO_DE_PAPEL[papel], { medidas: lugar.medidas } as ExtrasPieza);
+  const no = mano.ponerEn(lugar.sitio, mirada(lugar.punto)).encaje.noEncaja;
+  if (no?.codigo === 'lazo' && papel === 'biela' && !arregloEnMano(grafo, def, TIPO_DE_PAPEL[papel], no, bloque)) return tramoDe(grafo, def, bloque)?.piston?.uid ?? null;
+  return no?.codigo === 'choca' ? (no.con ?? null) : null;
+}
 
 /** Une las dos piezas de la falta: la de afuera (y las del motor que cuelgan de ella) va a su lugar, con sus medidas y lo que lleve unido. */
 function juntar(grafo: GrafoVehiculo, def: BuscarDef, falta: FaltaMotor): ResultadoAccion {
@@ -161,6 +172,7 @@ export function hacerAccion(grafo: GrafoVehiculo, def: BuscarDef, falta: FaltaMo
       return juntar(grafo, def, falta);
     case 'ajustar': {
       const r = cambiarMedida(grafo, def, a.pieza, a.medida, a.valor);
+      if (r.ok && r.grafo === grafo) return no('ya tiene esa medida');
       return r.ok ? { ok: true, grafo: r.grafo, nombre: r.nombre, pieza: a.pieza } : r;
     }
     case 'poner-tanque':
