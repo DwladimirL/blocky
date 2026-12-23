@@ -100,7 +100,8 @@ it('no suma nada a la física: los mismos cuerpos, uniones y formas de colisión
   // Medidos en cc23b7e, antes de este cambio.
   expect(enLaFisica(carroArmado())).toEqual([5, 0, 22]);
   expect(enLaFisica(carroChico())).toEqual([5, 0, 21]);
-  expect(enLaFisica(vehiculoGrande())).toEqual([1, 0, 104]);
+  // Las cuatro ruedas, cada una en su cuerpo: antes los uid repetidos de la ayuda las dejaban pegadas al chasis.
+  expect(enLaFisica(vehiculoGrande())).toEqual([5, 0, 104]);
 });
 
 describe('una pieza que se suelta', () => {

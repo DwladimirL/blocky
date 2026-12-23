@@ -10,6 +10,8 @@ import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
 import { registrarAudio } from '../audio/registro';
 import { registrarTelemetria } from '../telemetria/registro';
+import { AvisoQuieto, MotorPruebaUI, type EstadoMotorPrueba } from '../ui/motor-prueba';
+import { conjuntoEnBanco } from './prueba';
 
 /** F12: el aviso de banda A1 de un evento de la cinta (misma forma que los de los objetos). Pura. */
 export function avisoDeCinta(ev: EventoCinta): AvisoBanda {
@@ -74,14 +76,38 @@ function cuadroF12(ctx: Contexto, prueba: SesionPrueba, dtS: number, base: BaseF
   ctx.toquePrueba?.cuadro(prueba);
 }
 
+/** F17 (R1 a R7): lo que la pantalla dice de los motores armados de la prueba. */
+function estadoDeMotores(ctx: Contexto, prueba: SesionPrueba, quieto: AvisoQuieto, ahoraMs: number): EstadoMotorPrueba {
+  const vistas = ctx.escena.vistasDeMotores;
+  const cerca = vistas.reduce<(typeof vistas)[number] | null>((m, v) => (m && m.fraccion >= v.fraccion ? m : v), null);
+  const parado = vistas.length > 0 && !prueba.enBanco ? prueba.motorQuieto : null;
+  return {
+    conBoton: hayMotorPorVer(ctx),
+    encendido: ctx.escena.verPorDentro,
+    vista: cerca?.vista ?? null,
+    quieto: parado,
+    aviso: prueba.avisoMotor(quieto.toca(parado, ahoraMs)),
+  };
+}
+
+/** «Ver por dentro» vale en la prueba, con un motor armado con piezas chicas. En el banco ya van siempre en corte. */
+const hayMotorPorVer = (ctx: Contexto): boolean => !!ctx.prueba && !ctx.prueba.enBanco && ctx.escena.vistasDeMotores.some((m) => m.chico);
+
 export function registrarBucle(ctx: Contexto): void {
-  const { escena, escenario, entrada, medidor, def, ui, taller, panelBanco, modoVia, pantallaConvoy, gestoGizmo } = ctx;
+  const { raiz, escena, entrada, medidor, def, ui, taller, panelBanco, modoVia, pantallaConvoy, gestoGizmo } = ctx;
   let cuadro = 0;
   const baseFps = new BaseFps();
   // BL-MJ-3: el sonido sigue a la telemetría en cada cuadro de dibujo (motor, viento, cinta y golpes).
   const sonarCuadro = registrarAudio(ctx);
   // BL-MJ-9: la telemetría muestrea la prueba cada 100 ms (búfer de 5 min) y pone al día su panel de gráficas.
   const telemetriaCuadro = registrarTelemetria(ctx);
+  // F17: «Ver por dentro» y los avisos de los motores armados a mano.
+  const motorUI = new MotorPruebaUI(raiz, {
+    verPorDentro: () => entrada.pulsarUnaVez('verPorDentro', ctx.esTactil() ? 'toque' : 'raton'),
+    alTaller: () => entrada.pulsarUnaVez('subirNivel', ctx.esTactil() ? 'toque' : 'raton'),
+  });
+  const quieto = new AvisoQuieto();
+  let conMotorUI = false;
   let ultimoHud = 0;
   let aceleradorHud = 0;
   let aceleradorBanco = 0;
@@ -124,6 +150,7 @@ export function registrarBucle(ctx: Contexto): void {
         return;
       }
       ctx.capas?.procesar(a);
+      if (a.pulsados.verPorDentro && hayMotorPorVer(ctx)) escena.verPorDentro = !escena.verPorDentro;
       if (ctx.prueba) {
         // F15: en pausa al volver de la repetición, el vehículo no recibe mandos.
         if (!ctx.repeticion?.enPausa) ctx.prueba.fijarAcciones(a);
@@ -146,6 +173,12 @@ export function registrarBucle(ctx: Contexto): void {
         sonarCuadro(dt, 0);
         escena.dibujar();
         return;
+      }
+      // F17 (D-148): con la mesa abierta, el motor chico se ve en corte.
+      escena.fijarCorteTaller(!!ctx.mesa?.conjunto);
+      if (!prueba && conMotorUI) {
+        conMotorUI = false;
+        motorUI.mostrar(null);
       }
       const enPausa = !!repe?.enPausa;
       // En pausa se dibuja el último paso, quieto (`alfa` seguiría moviéndose entre los dos últimos).
@@ -170,21 +203,26 @@ export function registrarBucle(ctx: Contexto): void {
         ultimoHud = ahora;
         ui.mostrarHUDVuelo(vuelo ? vuelo.leer(prueba.telemetria, prueba.balance, ahora, aceleradorHud) : null);
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
+        conMotorUI = true;
+        motorUI.mostrar(estadoDeMotores(ctx, prueba, quieto, ahora));
         // F12: la banda de avisos sigue el borde de abajo del HUD (su alto cambia con sus avisos).
         ctx.bandaAvisos?.colocar();
         ctx.toquePrueba?.refrescar();
         if (prueba.convoy) pantallaConvoy.actualizar(prueba.telemetria.enganches ?? []);
-        if (escenario.banco) {
+        if (prueba.enBanco) {
           const b = prueba.banco;
           const mb = prueba.motorBanco;
+          const tope = prueba.motorConTope;
           panelBanco.actualizar(
             estadoPanelBanco({
               telemetria: prueba.telemetria,
               tiempoS: prueba.tiempoS,
               motor:
                 b && mb
-                  ? { uid: b.uid, config: prueba.configMotorBanco!, resultado: b.resultado, vista: b.vista, freno: b.estadoFreno, cargaMaxNm: b.cargaMaxNm, bancadas: b.bancadas, rpm: mb.rpm, acelerador: aceleradorBanco }
+                  ? { uid: b.uid, config: prueba.configMotorBanco!, resultado: b.resultado, vista: b.vista, freno: b.estadoFreno, cargaMaxNm: b.cargaMaxNm, bancadas: b.bancadas, rpm: mb.rpm, acelerador: aceleradorBanco, armado: prueba.bancoArmado, sinCarga: prueba.giraSinCarga }
                   : null,
+              conTope: tope ? { rpm: tope.rpm, topeRpm: tope.tope!.rpm, mueve: tope.tope!.mueve, acelerador: aceleradorBanco } : null,
+              deConjunto: conjuntoEnBanco() !== null,
             }),
           );
         }

@@ -71,9 +71,9 @@ export function rellenar(g: GrafoVehiculo, a: string, piezas: number): GrafoVehi
   let previa = a;
   const [x, y, z] = g.piezas.find((p) => p.uid === a)!.posicion;
   for (let i = 1; g.piezas.length < piezas; i++) {
-    const uid = `r${i}`;
+    const uid = `relleno${i}`;
     g.piezas.push({ uid, tipo: 'bloque', posicion: [x, y + 0.5 * Math.floor(i / 8), z - 0.5 * (1 + (i % 8))], rotacion: [0, 0, 0], enGrilla: true });
-    g.uniones.push({ uid: `ur${i}`, tipo: 'fija', a: { pieza: previa, punto: 'z-' }, b: { pieza: uid, punto: 'z+' } });
+    g.uniones.push({ uid: `urelleno${i}`, tipo: 'fija', a: { pieza: previa, punto: 'z-' }, b: { pieza: uid, punto: 'z+' } });
     previa = uid;
   }
   return g;

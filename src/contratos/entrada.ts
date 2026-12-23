@@ -63,6 +63,8 @@ export const BOTONES = [
   // F13 (BL-T13-CIERRE-B, BL-P11 `Clima.md`): N abre o cierra la hoja «Clima y terreno» en la prueba (solo con `?f13`; sin la hoja no hace nada). Aditivo: va entre
   // «enfocar» y «ver todo», un hueco que ninguna prueba fija (el orden no tiene otro efecto: son claves).
   'abrirClima',
+  // F17 (BL-T17-VISTA, `MotorChico.md` v2): X enciende o apaga «Ver por dentro» en la prueba (en el taller, X sigue siendo `rotarX`). Aditivo, en el mismo hueco.
+  'verPorDentro',
   // F15 (BL-T15-REPETICION, D-132, `Repeticion.md`): abrir la repetición (en la prueba y en el taller), sus mandos y «▶ Seguir» de la prueba en pausa. La cámara usa
   // `camaraSiguiente`, `camaraX` y `camaraY`; salir, `subirNivel`. Aditivo: van en el mismo hueco libre que «Clima y terreno». Teclas en `TECLAS_REPETICION`.
   'repeticion',
@@ -543,6 +545,7 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   ayudaTeclas: { texto: 'Esta hoja de atajos', grupo: 'general' },
   silencio: { texto: 'Silenciar o activar el sonido', grupo: 'general' },
   abrirClima: { texto: 'Abrir o cerrar Clima y terreno', grupo: 'manejo' },
+  verPorDentro: { texto: 'Ver el motor por dentro', grupo: 'manejo' },
   repeticion: { texto: 'Ver la repetición de los últimos 10 s', grupo: 'general' },
   repeticionMarcha: { texto: 'Correr, pausar o ver de nuevo', grupo: 'repeticion' },
   repeticionAtras: { texto: 'Atrás 0,5 s', grupo: 'repeticion' },

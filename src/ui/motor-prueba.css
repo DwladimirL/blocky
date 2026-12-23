@@ -1,0 +1,38 @@
+/* Nodo `interfaz-informacion` (F17, `MotorChico.md` v2): «Ver por dentro» y el aviso del motor en la prueba. Colores y medidas de `tokens.css`; sin tokens nuevos. */
+
+/* — El botón, con el marco de «Repetición», que va debajo; «Gráficas» baja otros 52 px (44 del botón y 8 de aire). — */
+.bl-ver-dentro {
+  position: absolute; z-index: 6; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); padding: 0 var(--space-3);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-m); box-shadow: var(--shadow-panel);
+  font: inherit; font-size: var(--bl-texto-normal); cursor: pointer; touch-action: manipulation;
+}
+.bl-ver-dentro[hidden], .bl-aviso-motor[hidden], .bl-aviso-motor [hidden] { display: none; }
+.bl-ver-dentro svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bl-ver-dentro[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
+.bl-ver-dentro:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+body[data-ver-dentro] .bl-telemetria--prueba { margin-top: calc(2 * (var(--touch-min) + var(--space-2))); }
+
+/* — El aviso, bajo las cifras. — */
+.bl-aviso-motor {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: var(--z-hud); box-sizing: border-box; width: max-content; max-width: min(640px, 60vw);
+  display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-m);
+  background: var(--warn-tint); border: 2px solid var(--warn); color: var(--ink);
+}
+.bl-aviso-motor[data-tono="worse"] { background: var(--worse-tint); border-color: var(--worse); }
+.bl-aviso-motor[data-tono="info"] { background: var(--surface-raised); border-color: var(--line-strong); }
+.bl-aviso-motor p { margin: 0; padding: var(--space-1) var(--space-2) var(--space-1) 0; font: 400 15px/20px var(--font-body); }
+.bl-aviso-motor .bl-boton { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-hud > .bl-aviso-motor { position: static; transform: none; width: auto; max-width: none; padding: var(--space-1) var(--space-2); }
+.bl-hud > .bl-aviso-motor p { font-size: 13px; line-height: 16px; }
+
+/* La cifra de la que habla el aviso queda marcada, y la línea «Sin combustible» de siempre no lo repite. */
+#bl-app:has(.bl-aviso-motor[data-aviso="sin-combustible"]:not([hidden])) .bl-hud__cifra[data-nombre="Combustible"],
+#bl-app:has(.bl-aviso-motor[data-aviso="motor-suelto"]:not([hidden])) .bl-hud__cifra[data-nombre^="Motor"] {
+  background: var(--worse-tint); color: var(--worse); border-radius: var(--radius-s); outline: 2px solid var(--worse);
+}
+#bl-app:has(.bl-aviso-motor[data-aviso="sin-combustible"]:not([hidden])) .bl-alerta--sin-combustible { display: none; }
+
+/* Con la cifra «Motor» el HUD lleva una más: gana ancho donde lo hay, cada cifra va en una línea y «Fluidez» se queda en la barra de arriba, que ya la da. */
+body[data-clase="M"] #bl-app[data-motor-chico] .bl-hud, body[data-clase="A"] #bl-app[data-motor-chico] .bl-hud { max-width: min(1080px, calc(100% - 2 * var(--space-4))); }
+body:not([data-compacto]) #bl-app[data-motor-chico] .bl-hud__cifra[data-nombre="Fluidez"] { display: none; }
+#bl-app[data-motor-chico] .bl-hud__cifra .bl-cifra__valor { min-width: 0; white-space: nowrap; }

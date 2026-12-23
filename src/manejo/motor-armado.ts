@@ -57,6 +57,8 @@ export interface CinematicaMotor {
   partes: readonly ParteMotor[];
   /** Las piezas de la bancada: el cuerpo que no se mueve con el motor. */
   bancada: readonly Uid[];
+  /** Las piezas que hacen de bloque: el cilindro de combustión de cada pistón. */
+  bloques: readonly Uid[];
 }
 
 /** El grafo que se prueba: sin las uniones rotas (D-121), igual que en la física. */
@@ -94,7 +96,7 @@ export function cinematicaDeMotor(grafo: GrafoVehiculo, m: MotorArmado): Cinemat
     partes.push({ clase: 'biela', cilindro: i, piezas: c.biela }, { clase: 'piston', cilindro: i, piezas: c.piston });
   }
   if (cilindros.length === 0) return null;
-  return { uid: m.cilindros[0]!.cilindro, eje, ancla, armadoGrados: cilindros[0]!.armadoRad / A_RAD, cilindros, partes, bancada: m.bancada };
+  return { uid: m.cilindros[0]!.cilindro, eje, ancla, armadoGrados: cilindros[0]!.armadoRad / A_RAD, cilindros, partes, bancada: m.bancada, bloques: m.cilindros.map((c) => c.cilindro) };
 }
 
 /** Los motores armados a mano de un vehículo, listos para moverse. Los que tienen una unión rota que los para no salen. */

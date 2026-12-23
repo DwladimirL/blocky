@@ -34,6 +34,7 @@ import {
   TOUCH,
   Plane,
   Quaternion,
+  Ray,
   Raycaster,
   Scene,
   SphereGeometry,
@@ -45,6 +46,7 @@ import {
   Sphere,
   WebGLRenderer,
   type BufferGeometry as Geo,
+  type Intersection,
   type Material,
   type Object3D,
 } from 'three';
@@ -82,7 +84,10 @@ import { cajaVehiculo, colliderEscalado, cuaternionDe, esculpidaDe, matrizPieza 
 import { gruposSoldados } from '../vehiculo/soldadura';
 import { MotorCorte, OPACIDAD_CARCASA, type EstadoCorte } from './motor-corte';
 import { CAPA_JUNTAS, DibujoMotoresArmados } from './motor-armado';
-import { cinematicasDeMotores } from '../manejo/motor-armado';
+import { cinematicasDeMotores, type CinematicaMotor } from '../manejo/motor-armado';
+import { detalleDePieza, formaDeBloque, MotorPorDentro, type VistaMotor } from './motor-interior';
+import { papelDeTipo, type PapelMotor } from '../contratos/motor-chico';
+import { esMotorCilindros } from '../energia/combustible';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, IdAsa } from '../contratos/seleccion';
 import { asaEnPunto, CapaGizmo, disponerGizmo, ejesDeCamara, radioGizmoPx, radiosDeTokens, type DibujoGizmo, type Marco } from './gizmo';
@@ -100,6 +105,21 @@ import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
 export const FRACCION_ENCUADRE_BANCO = 0.55;
 const DIRECCION_ENCUADRE_BANCO = new Vector3(-0.55, 0.45, 0.7).normalize();
+
+/** F17: de qué color va cada pieza del motor chico (`MotorChico.md`, «Las seis piezas»). */
+const COLOR_DE_PAPEL: Record<PapelMotor, string> = { bloque: 'motor', ciguenal: 'rueda', biela: 'mecanismo', piston: 'estructura', culata: 'riel', volante: 'rueda' };
+/** F17: la cámara «Motor»: su campo de visión y qué parte del alto libre llena el motor (de sobra para que se vea transparente). */
+export const ID_CAMARA_MOTOR = 'camara:motor';
+const CAMPO_CAMARA_MOTOR_GRADOS = 45;
+const FRACCION_CAMARA_MOTOR = 0.55;
+
+/** F17: lo que sigue la cámara «Motor»: la caja del motor y desde dónde se mira, en el marco del vehículo, y una pieza de su cuerpo. */
+interface MiraMotor {
+  pieza: Uid;
+  centro: Vector3;
+  radio: number;
+  direccion: Vector3;
+}
 
 function token(nombre: string, porDefecto: string): string {
   if (typeof document === 'undefined') return porDefecto;
@@ -127,6 +147,10 @@ export function filasDeHojaDano(raiz: ParentNode | null = typeof document === 'u
   });
   return filas;
 }
+
+/** El lado de la insignia «!», en m, y lo más que ocupa del alto de la pantalla. */
+const LADO_INSIGNIA_M = 0.34;
+const TOPE_INSIGNIA = 0.07;
 
 export interface Marcas {
   sueltas?: Uid[];
@@ -352,6 +376,8 @@ export class Escena {
       // F4: mecanismos y cámaras con sus tokens (`--piece-mechanism`, `--piece-camera`).
       mecanismo: new Color(token('--bl-pieza-mecanismo', '#5b4fc4')),
       camara: new Color(token('--bl-pieza-camara', '#f2b705')),
+      // F17: la culata del motor chico.
+      riel: new Color(token('--riel', '#9aa3ab')),
       // F13 (BL-P11): la hélice con su token.
       helice: new Color(token('--bl-pieza-helice', '#b8487f')),
       lente: new Color(token('--world-outline', '#1a2026')),
@@ -599,6 +625,8 @@ export class Escena {
 
   private colorDe(def: DefinicionPieza | undefined): Color {
     if (!def) return this.colores.otro!;
+    const papel = papelDeTipo(def.id);
+    if (papel) return this.colores[COLOR_DE_PAPEL[papel]]!;
     if (def.categoria === 'mecanismo') return this.colores.mecanismo!;
     if (def.categoria === 'camara') return this.colores.camara!;
     return this.colores[def.categoria] ?? this.colores.otro!;
@@ -814,6 +842,10 @@ export class Escena {
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
     this.mallas.clear();
+    this.contornosTaller.clear();
+    this.soldadurasTaller = [];
+    this.interiorTaller = null;
+    this.cerrarCorteTaller = [];
     this.cintas.clear();
     const soldadas = gruposSoldados(grafo);
     const enSoldadura = new Set([...soldadas.values()].flat());
@@ -827,9 +859,13 @@ export class Escena {
       // Las piezas soldadas se dibujan como una sola: su contorno es uno para todo el grupo.
       // El hueco de una pieza faltante ya trae su borde discontinuo.
       if (enSoldadura.has(p.uid) || m.userData.hueco) this.grupoTaller.add(m);
-      else this.grupoTaller.add(m, this.contorno(m));
+      else {
+        const contorno = this.contorno(m);
+        this.contornosTaller.set(p.uid, contorno);
+        this.grupoTaller.add(m, contorno);
+      }
     }
-    for (const uids of soldadas.values()) {
+    const contornoDe = (uids: readonly Uid[]): LineSegments => {
       const partes = uids.flatMap((uid) => {
         const pieza = grafo.piezas.find((x) => x.uid === uid)!;
         const d = def(pieza.tipo);
@@ -860,7 +896,12 @@ export class Escena {
           segmentos[i + 2] = v.z;
         }
       }
-      this.grupoTaller.add(this.contornoSoldado(segmentos));
+      return this.contornoSoldado(segmentos);
+    };
+    for (const uids of soldadas.values()) {
+      const linea = contornoDe(uids);
+      this.grupoTaller.add(linea);
+      this.soldadurasTaller.push({ uids, linea, sin: (fuera) => contornoDe(uids.filter((u) => !fuera.has(u))) });
     }
     // F13 (D-121, BL-T13-REPARAR, `Dano.md` DA1): el daño que trae el grafo. Las piezas abolladas se dibujan hundidas (`mallaAbollada`, solo el dibujo) y cada
     // unión rota lleva el disco `--diag-pasado` con ✕ en su punto. Sin daño en el grafo (sin `?f13`, o reparado) no se dibuja nada de esto.
@@ -932,10 +973,282 @@ export class Escena {
     }
     // Las marcas del diagnóstico (y la capa de esfuerzo, F7) siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
     for (const uid of new Set([...this.marcasDiag.keys(), ...this.detonan.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
+    if (this.corteTaller) this.abrirCorteTaller();
     this.colocarFlechaFrente(entero, def);
     if (this.espejoEncendido) this.armarPlanoEspejo();
     this.ponerInsigniasDano();
     this.ponerBotones();
+  }
+
+  // ——— El motor chico por dentro (F17, PA-29, `motor-interior.ts`) ———
+
+  /** Los contornos del taller, para cambiar solo los del motor al verlo por dentro. */
+  private readonly contornosTaller = new Map<Uid, LineSegments>();
+  private soldadurasTaller: { uids: readonly Uid[]; linea: LineSegments; sin: (fuera: ReadonlySet<Uid>) => LineSegments }[] = [];
+  private corteTaller = false;
+  private interiorTaller: MotorPorDentro | null = null;
+  private cerrarCorteTaller: (() => void)[] = [];
+
+  /** Con la mesa abierta, los motores chicos del taller van en corte y sus piezas de adentro, con detalle. No rehace el taller: cambia solo las piezas del motor. */
+  fijarCorteTaller(si: boolean): void {
+    if (si === this.corteTaller) return;
+    this.corteTaller = si;
+    if (!this.ultimoGrafo) return;
+    if (si) this.abrirCorteTaller();
+    else {
+      for (const deshacer of this.cerrarCorteTaller) deshacer();
+      this.cerrarCorteTaller = [];
+      this.interiorTaller = null;
+    }
+  }
+
+  private abrirCorteTaller(): void {
+    const { grafo, def } = this.ultimoGrafo!;
+    const suyas = grafo.piezas.flatMap((p) => {
+      const [d, malla] = [def(p.tipo), this.mallas.get(p.uid)];
+      const papel = papelDeTipo(p.tipo);
+      return d && malla && papel && !malla.userData.hueco ? [{ p, d, malla, papel }] : [];
+    });
+    const bloques = suyas.flatMap(({ p, d, malla, papel }) => {
+      const forma = papel === 'bloque' ? formaDeBloque(d, p) : null;
+      return forma ? [{ uid: p.uid, malla, forma, grupo: () => this.grupoTaller }] : [];
+    });
+    if (bloques.length === 0) return;
+    const deshacer = this.cerrarCorteTaller;
+    // Los bordes de siempre de lo que cambia de forma se van: los de una pieza suelta se esconden y los de una soldadura se rehacen sin ella.
+    const fuera = new Set<Uid>(bloques.map((b) => b.uid));
+    for (const { p, d, malla } of suyas) {
+      // Una pieza abollada conserva su forma hundida.
+      const detalle = fuera.has(p.uid) || malla.userData.geomOriginal ? null : detalleDePieza(d, p);
+      if (!detalle) continue;
+      fuera.add(p.uid);
+      const antes = malla.geometry;
+      const puestos: Object3D[] = [new LineSegments(detalle.bordes, new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }))];
+      if (detalle.munequilla) puestos.push(new Mesh(detalle.munequilla, new MeshToonMaterial({ color: this.colores.acento! })));
+      malla.geometry = detalle.geometria;
+      malla.userData.geomOriginal = antes;
+      malla.add(...puestos);
+      deshacer.push(() => {
+        malla.geometry.dispose();
+        malla.geometry = antes;
+        delete malla.userData.geomOriginal;
+        for (const o of puestos) {
+          malla.remove(o);
+          (o as Mesh).geometry.dispose();
+          ((o as Mesh).material as Material).dispose();
+        }
+      });
+    }
+    for (const uid of fuera) {
+      const c = this.contornosTaller.get(uid);
+      if (!c) continue;
+      c.visible = false;
+      deshacer.push(() => (c.visible = true));
+    }
+    for (const s of this.soldadurasTaller) {
+      if (!s.uids.some((u) => fuera.has(u))) continue;
+      const resto = s.sin(fuera);
+      s.linea.visible = false;
+      this.grupoTaller.add(resto);
+      deshacer.push(() => {
+        s.linea.visible = true;
+        this.grupoTaller.remove(resto);
+        resto.geometry.dispose();
+        (resto.material as Material).dispose();
+      });
+    }
+    const interior = new MotorPorDentro('mesa', bloques, new Box3(), this.colores.contorno!);
+    this.interiorTaller = interior;
+    interior.actualizar(this.camaraTaller, true, 0, true);
+    for (const b of bloques) b.malla.traverse((o) => o.layers.set(CAPA_JUNTAS));
+    deshacer.push(() => {
+      interior.quitar();
+      for (const b of bloques) b.malla.traverse((o) => o.layers.set(0));
+    });
+  }
+
+  private interiores: MotorPorDentro[] = [];
+  /** Los que tienen piezas chicas: solo con ellos hay botón «Ver por dentro». */
+  private uidsChicos = new Set<Uid>();
+  private miraMotor: MiraMotor | null = null;
+  private sueltasMotor = new Set<Uid>();
+  /** «Ver por dentro» (X) encendido: abre en corte todos los motores armados. Se apaga al salir de la prueba. */
+  verPorDentro = false;
+  /** En el banco los motores armados van siempre en corte. */
+  motoresEnCorte = false;
+  /** Cambiar de vista de golpe, sin los 200 ms (con `prefers-reduced-motion`, siempre). */
+  sinTransiciones = false;
+  private readonly menosMovimiento = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+  /** Cada motor armado a mano de la prueba y cómo se ve ahora; `chico`: armado con las piezas del motor chico. */
+  get vistasDeMotores(): { uid: Uid; vista: VistaMotor; fraccion: number; chico: boolean }[] {
+    return this.interiores.map((m) => ({ uid: m.uid, vista: m.vista, fraccion: m.fraccion, chico: this.uidsChicos.has(m.uid) }));
+  }
+
+  /** La caja de una pieza de la prueba, en el marco del vehículo. */
+  private cajaDePieza(uid: Uid, caja: Box3): Box3 {
+    const malla = this.piezasManejo.get(uid)?.malla;
+    if (!malla) return caja.makeEmpty();
+    malla.updateMatrix();
+    if (!malla.geometry.boundingBox) malla.geometry.computeBoundingBox();
+    return caja.copy(malla.geometry.boundingBox!).applyMatrix4(malla.matrix);
+  }
+
+  /** Al armar la prueba: el detalle de las piezas de adentro y las tres vistas de cada motor armado a mano. */
+  private armarInteriores(grafo: GrafoVehiculo, def: BuscarDef): void {
+    const piezas = new Map(grafo.piezas.map((p) => [p.uid, p]));
+    const hayCilindros = grafo.piezas.some((p) => def(p.tipo)?.cilindro);
+    const cinematicas: CinematicaMotor[] = hayCilindros ? cinematicasDeMotores(grafo, def) : [];
+    const caja = new Box3();
+    const esDe = (uid: Uid, papel: PapelMotor) => papelDeTipo(piezas.get(uid)?.tipo ?? '') === papel;
+    const cajaDe = (uids: readonly Uid[]) => uids.reduce((c, uid) => c.union(this.cajaDePieza(uid, caja)), new Box3());
+    let mira: { bloque: Uid; caja: Box3; normal: Vector3; eje: Vector3; suyas: Set<Uid> } | null = null;
+    for (const c of cinematicas) {
+      const bloques = c.bloques.flatMap((uid) => {
+        const [p, e] = [piezas.get(uid), this.piezasManejo.get(uid)];
+        const forma = p && e ? formaDeBloque(def(p.tipo), p) : null;
+        return forma ? [{ uid, malla: e!.malla, forma, grupo: () => this.piezasManejo.get(uid)!.grupo, ...(forma.tipo === 'cilindro' ? { eje: c.eje } : {}) }] : [];
+      });
+      if (bloques.length === 0) continue;
+      for (const uid of c.partes.flatMap((p) => p.piezas)) {
+        const [p, e] = [piezas.get(uid), this.piezasManejo.get(uid)];
+        const detalle = p && e ? detalleDePieza(def(p.tipo), p) : null;
+        if (!detalle || !e) continue;
+        e.malla.geometry.dispose();
+        e.malla.geometry = detalle.geometria;
+        e.contorno.geometry.dispose();
+        e.contorno.geometry = detalle.bordes;
+        if (detalle.munequilla) e.malla.add(new Mesh(detalle.munequilla, new MeshToonMaterial({ color: this.colores.acento! })));
+      }
+      const chico = bloques.some((b) => esDe(b.uid, 'bloque'));
+      const cuerpo = cajaDe(bloques.map((b) => b.uid));
+      if (chico) {
+        const cerca = cuerpo.clone().expandByScalar(0.03);
+        for (const uid of c.bancada) if (esDe(uid, 'culata') && cerca.containsPoint(this.cajaDePieza(uid, caja).getCenter(new Vector3()))) cuerpo.union(caja);
+      } else cuerpo.union(cajaDe(c.partes.flatMap((p) => p.piezas)));
+      const m = new MotorPorDentro(c.uid, bloques, cuerpo, this.colores.contorno!);
+      this.interiores.push(m);
+      if (chico) this.uidsChicos.add(c.uid);
+      mira ??= { bloque: c.uid, caja: cuerpo, normal: m.normal, eje: c.eje, suyas: new Set([...c.bloques, ...c.partes.flatMap((p) => p.piezas), ...c.bancada.filter((uid) => esDe(uid, 'culata'))]) };
+    }
+    if (!mira) {
+      // Sin ninguno armado a mano, la cámara «Motor» mira el primer motor de cilindros de catálogo.
+      const p = grafo.piezas.find((x) => esMotorCilindros(x.tipo, def) && !def(x.tipo)?.cilindro && this.piezasManejo.has(x.uid));
+      if (p) mira = { bloque: p.uid, caja: this.cajaDePieza(p.uid, caja).clone(), normal: new Vector3(0, 0, 1), eje: new Vector3(1, 0, 0), suyas: new Set([p.uid]) };
+    }
+    if (mira) this.miraMotor = this.elegirMira(mira.bloque, mira.caja, mira.normal, mira.eje, mira.suyas);
+  }
+
+  /** Desde dónde mira la cámara «Motor»: en tres cuartos del plano del corte, del lado con menos piezas del vehículo por delante. */
+  private elegirMira(pieza: Uid, cajaMotor: Box3, normal: Vector3, eje: Vector3, suyas: ReadonlySet<Uid>): MiraMotor {
+    const esfera = cajaMotor.getBoundingSphere(new Sphere());
+    const otras = [...this.piezasManejo.keys()].filter((uid) => !suyas.has(uid)).map((uid) => this.cajaDePieza(uid, new Box3()));
+    const lejos = this.distanciaMotor(esfera.radius, 1);
+    const choca = new Vector3();
+    const [rayo, hacia] = [new Ray(), new Vector3()];
+    let mejor = { direccion: new Vector3(0, 1, 0), tapan: Infinity };
+    for (const alto of [0.35, 0.9]) {
+      for (const lado of [1, -1]) {
+        for (const punta of [-1, 1]) {
+          const direccion = normal.clone().multiplyScalar(0.85 * lado).addScaledVector(eje, 0.4 * punta);
+          direccion.y += alto;
+          direccion.normalize();
+          hacia.copy(esfera.center).addScaledVector(direccion, lejos);
+          let tapan = 0;
+          for (const y of [cajaMotor.min.y, esfera.center.y, cajaMotor.max.y]) {
+            rayo.origin.copy(hacia);
+            const punto = new Vector3(esfera.center.x, y, esfera.center.z);
+            rayo.direction.copy(punto).sub(hacia).normalize();
+            const hasta = punto.distanceTo(hacia);
+            for (const b of otras) if (b.containsPoint(hacia) || (rayo.intersectBox(b, choca) && choca.distanceTo(hacia) < hasta)) tapan++;
+          }
+          if (tapan < mejor.tapan) mejor = { direccion, tapan };
+        }
+      }
+    }
+    return { pieza, centro: esfera.center.clone(), radio: esfera.radius, direccion: mejor.direccion };
+  }
+
+  /** A qué distancia el motor llena `FRACCION_CAMARA_MOTOR` del alto libre. */
+  private distanciaMotor(radio: number, fraccionLibre: number): number {
+    const tan = Math.tan((CAMPO_CAMARA_MOTOR_GRADOS * Math.PI) / 360);
+    return Math.max(radio, 0.05) / tan / (FRACCION_CAMARA_MOTOR * Math.max(0.4, fraccionLibre) * Math.min(1, (this.camaraManejo.aspect || 1) * 1.3));
+  }
+
+  /** La cámara «Motor»: va con el cuerpo del motor, sin ladearse con él. */
+  private seguirMotor(mira: MiraMotor): void {
+    const grupo = this.piezasManejo.get(mira.pieza)?.grupo;
+    if (!grupo) return;
+    grupo.updateWorldMatrix(true, false);
+    this.miraBanco.copy(mira.centro).applyMatrix4(grupo.matrixWorld);
+    this.camaraManejo.position
+      .copy(mira.direccion)
+      .multiplyScalar(this.distanciaMotor(mira.radio, this.libreVisible().fraccionAlto))
+      .add(mira.centro)
+      .applyMatrix4(grupo.matrixWorld);
+    this.camaraManejo.position.y = Math.max(this.camaraManejo.position.y, 0.12);
+    this.camaraManejo.lookAt(this.miraBanco);
+  }
+
+  private soltarInteriores(): void {
+    // Sus mallas cuelgan de `grupoManejo`: ya se soltaron con él.
+    this.interiores = [];
+    this.uidsChicos.clear();
+    this.sueltasMotor.clear();
+    this.miraMotor = null;
+  }
+
+  /** La cámara saltó: cada motor en corte elige otra vez la mitad que quita. */
+  private soltarMitades(): void {
+    for (const m of this.interiores) m.soltarMitad();
+  }
+
+  /** Antes de dibujar: la vista de cada motor y qué piezas dibuja ella en lugar de su malla. */
+  private actualizarInteriores(dtS: number): void {
+    if (this.modo === 'taller') {
+      this.interiorTaller?.actualizar(this.camaraTaller, true, 0, true);
+      return;
+    }
+    if (this.interiores.length === 0) return;
+    const deGolpe = this.sinTransiciones || this.motoresEnCorte || !!this.menosMovimiento?.matches;
+    for (const m of this.interiores) {
+      m.actualizar(this.camaraManejo, this.verPorDentro || this.motoresEnCorte, dtS, deGolpe);
+      // Los bloques que no van en una malla junta (el motor que mueve la física, uno pintado) se esconden aquí.
+      for (const b of m.bloques) {
+        const capa = m.tapa(b.uid) ? CAPA_JUNTAS : 0;
+        if (!this.motoresArmados?.lleva(b.uid)) {
+          b.malla.layers.set(capa);
+          this.piezasManejo.get(b.uid)?.contorno.layers.set(capa);
+        }
+        // El casco oscuro de una pieza marcada se vería detrás del bloque transparente; su insignia «!» se queda.
+        for (const h of b.malla.children) h.layers.set(h.userData.insignia ? 0 : capa);
+      }
+    }
+  }
+
+  /** Las piezas de un motor armado que se soltaron: van en el color de «no se puede» y marcadas. Una lista vacía las devuelve a su color. */
+  marcarSueltasDelMotor(uids: readonly Uid[]): void {
+    const antes = this.sueltasMotor;
+    this.sueltasMotor = new Set(uids);
+    for (const uid of new Set([...antes, ...uids])) this.repintar(uid);
+  }
+
+  /** Las mallas que se tocan ahora: en lugar de un bloque en corte, la mitad que se ve, para llegar a lo de adentro. */
+  private tocables(): Mesh[] {
+    const [mallas, interiores] = this.modo === 'manejo' ? [[...this.piezasManejo.values()].map((e) => e.malla), this.interiores] : [[...this.mallas.values()], this.interiorTaller ? [this.interiorTaller] : []];
+    const abiertos = interiores.filter((m) => m.vista === 'corte');
+    if (abiertos.length === 0) return mallas;
+    return [...mallas.filter((x) => !abiertos.some((m) => m.tapa(x.userData.uid as Uid))), ...abiertos.flatMap((m) => m.mallasTocables())];
+  }
+
+  private piezaTocada(h: Intersection): Uid | null {
+    const propia = h.object.userData.uid as Uid | undefined;
+    if (propia) return propia;
+    for (const m of [...this.interiores, ...(this.interiorTaller ? [this.interiorTaller] : [])]) {
+      const uid = m.bloqueDe(h.object, h.faceIndex ?? 0);
+      if (uid) return uid;
+    }
+    return null;
   }
 
   /** F13 (BL-T13-REPARAR): cuántas uniones rotas se dibujan en el taller ahora (para las e2e). */
@@ -1458,13 +1771,14 @@ export class Escena {
   /** Qué pieza hay bajo el cursor o el dedo (raycast de selección). */
   raycastPiezas(x: number, y: number): Impacto | null {
     this.raycaster.setFromCamera(this.ndc(x, y), this.camaraTaller);
-    const hits = this.raycaster.intersectObjects([...this.mallas.values()], false);
+    const hits = this.raycaster.intersectObjects(this.tocables(), false);
     const h = hits[0];
-    if (!h || !h.face) return null;
+    const pieza = h ? this.piezaTocada(h) : null;
+    if (!h || !h.face || !pieza) return null;
     const m = h.object as Mesh;
     // Una pieza espejada (escala −1 en X local): la normal de la cara se refleja igual que la malla.
     const normal = h.face.normal.clone().multiply(m.scale).applyQuaternion(m.quaternion).normalize();
-    return { pieza: m.userData.uid as Uid, punto: h.point.clone(), normal };
+    return { pieza, punto: h.point.clone(), normal };
   }
 
   /** BL-MOD: el rayo de la cámara del taller que pasa por un punto de la pantalla (origen y dirección unitaria, marco del vehículo). */
@@ -1582,6 +1896,7 @@ export class Escena {
     this.vaciar(this.controles);
     this.vaciar(this.grupoManejo);
     this.motoresArmados = null;
+    this.soltarInteriores();
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
     // Las Cintas que corren son las del vehículo de la prueba (las del taller quedan en sus mallas, sin moverse).
@@ -1600,6 +1915,7 @@ export class Escena {
       g.add(m, contorno);
       this.piezasManejo.set(p.uid, { malla: m, contorno, grupo: g });
     }
+    this.armarInteriores(grafo, def);
     this.seguimiento.reiniciar(tienePropulsor(grafo, def));
     this.camaraManejo.position.copy(this.seguimiento.posicion);
     this.bancoListo = false;
@@ -1612,6 +1928,9 @@ export class Escena {
     this.grupoChasis = [...cuenta].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     this.manejoGrafo = { grafo, def };
     this.camaras = listaDeCamaras(grafo, def);
+    // F17: la cámara «Motor», la última del ciclo. Lleva la pieza del motor: con ella la repetición la ofrece entre las de «Pieza».
+    const delMotor = this.miraMotor && grafo.piezas.find((p) => p.uid === this.miraMotor!.pieza);
+    if (delMotor) this.camaras.push({ id: ID_CAMARA_MOTOR, nombre: 'Motor', campoVisionGrados: CAMPO_CAMARA_MOTOR_GRADOS, pieza: delMotor });
     if (!yaEnManejo || this.camaraActiva >= this.camaras.length) this.camaraActiva = 0;
     this.aplicarCamara();
     const detalle: DetalleVehiculoEnManejo = { grupos: gruposUsados(grafo, def), camaras: this.camaras.length - 1, modos: [...(grafo.logica?.modos ?? [])] };
@@ -1643,8 +1962,9 @@ export class Escena {
     }
     for (const uid of this.transparentes) this.ponerTransparente(uid, false);
     this.transparentes.clear();
+    this.soltarMitades();
     const c = this.camaras[this.camaraActiva];
-    if (c?.pieza && this.manejoGrafo) {
+    if (c?.pieza && c.id !== ID_CAMARA_MOTOR && this.manejoGrafo) {
       const propia = this.piezasManejo.get(c.pieza.uid);
       if (propia) {
         propia.malla.visible = false;
@@ -1821,6 +2141,8 @@ export class Escena {
     return this.marcasDiag;
   }
 
+  private readonly vInsignia = new Vector3();
+
   /** La insignia «!» del causante: un círculo del color del contorno con el signo en blanco. Una sola textura para todas. */
   private insignia(): Sprite {
     if (!this.texturaInsignia && typeof document !== 'undefined') {
@@ -1841,9 +2163,16 @@ export class Escena {
       this.texturaInsignia = new CanvasTexture(c);
     }
     const s = new Sprite(new SpriteMaterial({ map: this.texturaInsignia, depthTest: false, transparent: true }));
-    s.scale.setScalar(0.34);
+    s.scale.setScalar(LADO_INSIGNIA_M);
     s.renderOrder = 20;
     s.userData.insignia = true;
+    // F17: de cerca (la cámara «Motor») no crece más que un tope de la pantalla, para no tapar la pieza que marca. El paso siguiente de matrices parte otra vez de `scale`.
+    s.onBeforeRender = (_r, _e, camara) => {
+      if (!(camara instanceof PerspectiveCamera)) return;
+      const lejos = this.vInsignia.setFromMatrixPosition(s.matrixWorld).distanceTo(camara.position);
+      const tope = TOPE_INSIGNIA * 2 * lejos * Math.tan((camara.fov * Math.PI) / 360);
+      if (tope < LADO_INSIGNIA_M) s.matrixWorld.scale(this.vInsignia.setScalar(tope / LADO_INSIGNIA_M));
+    };
     return s;
   }
 
@@ -1872,7 +2201,9 @@ export class Escena {
     const det = this.detonan.get(uid);
     const marca = (limpia ? undefined : this.marcasDiag.get(uid)) ?? (det ? { uid, nivel: det === 'fuerte' ? ('rojo' as const) : ('amarillo' as const), uso: null, causante: det === 'fuerte' } : undefined);
     const aviso = this.modo === 'manejo' && !limpia ? this.resaltadas.get(uid) : undefined;
+    const suelta = this.modo === 'manejo' && !limpia && this.sueltasMotor.has(uid);
     if (capa) mat.color.copy(capa.color);
+    else if (suelta) mat.color.copy(this.colores.invalido!);
     else if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
     else if (aviso) mat.color.copy(base).lerp(aviso === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
     else mat.color.copy(base);
@@ -1883,13 +2214,13 @@ export class Escena {
       const m = h as Mesh;
       (m.material as Material | undefined)?.dispose();
     }
-    const grueso = capa ? capa.grueso : !!marca;
+    const grueso = capa ? capa.grueso : suelta || !!marca;
     if (!grueso) return;
     const casco = new Mesh(malla.geometry, new MeshBasicMaterial({ color: this.colores.lente!, side: BackSide }));
     casco.scale.setScalar(ESCALA_CONTORNO_MARCADO);
     casco.userData.diagnostico = true;
     malla.add(casco);
-    if (capa ? capa.insignia : marca?.causante) malla.add(this.insignia());
+    if (capa ? capa.insignia : suelta || marca?.causante) malla.add(this.insignia());
   }
 
   /**
@@ -1945,9 +2276,8 @@ export class Escena {
   /** F7: la pieza bajo un punto de la pantalla con la cámara de ahora (taller o prueba), o null. */
   piezaBajo(x: number, y: number): Uid | null {
     this.raycaster.setFromCamera(this.ndc(x, y), this.camaraActual);
-    const mallas: Object3D[] = this.modo === 'manejo' ? [...this.piezasManejo.values()].map((e) => e.malla) : [...this.mallas.values()];
-    const h = this.raycaster.intersectObjects(mallas, false)[0];
-    return h ? ((h.object.userData.uid as Uid | undefined) ?? null) : null;
+    const h = this.raycaster.intersectObjects(this.tocables(), false)[0];
+    return h ? this.piezaTocada(h) : null;
   }
 
   /** F7: posición en pantalla (px del documento) de un punto del mundo con la cámara de ahora; null si queda detrás de la cámara. */
@@ -2079,6 +2409,7 @@ export class Escena {
     const activa = this.camaras[this.camaraActiva];
     if (!activa?.pieza) this.encuadrarAlto(posicion, dt, alinear);
     this.seguimiento.actualizar(posicion, rotacion, dt, alinear);
+    if (activa?.id === ID_CAMARA_MOTOR && this.miraMotor) return this.seguirMotor(this.miraMotor);
     const grupo = activa?.pieza ? this.piezasManejo.get(activa.pieza.uid)?.grupo : undefined;
     if (activa?.pieza && grupo) {
       // Una pieza cámara va donde la lleve su cuerpo y mira hacia su cara delantera (D-42).
@@ -2241,7 +2572,7 @@ export class Escena {
 
   /** Vuelve a pintar las piezas con marca, aviso o capa: al abrir la repetición se quitan y al cerrarla vuelven. */
   private repintarMarcadas(): void {
-    for (const uid of new Set([...this.marcasDiag.keys(), ...this.resaltadas.keys(), ...this.pinturaCapa.keys()])) this.repintar(uid);
+    for (const uid of new Set([...this.marcasDiag.keys(), ...this.resaltadas.keys(), ...this.pinturaCapa.keys(), ...this.sueltasMotor])) this.repintar(uid);
   }
 
   /** Guarda la cámara del taller (también una vista exacta, que `entrarManejo` quita) y devuelve cómo ponerla otra vez. */
@@ -2280,14 +2611,16 @@ export class Escena {
    */
   private encuadrarBanco(dt: number, alinear: boolean): boolean {
     const corte = this.cortes.keys().next();
+    // F17: con un motor armado con piezas chicas se encuadra él: el vehículo entero lo dejaría en unos pocos píxeles.
+    const chico = this.interiores.find((m) => this.uidsChicos.has(m.uid));
     const objeto = corte.done ? this.grupoManejo : this.piezasManejo.get(corte.value)?.malla;
     if (!objeto) return false;
-    const caja = this.cajaVehiculo.setFromObject(objeto);
+    const caja = chico?.cuerpo ? this.cajaVehiculo.copy(chico.caja).applyMatrix4(chico.cuerpo.matrixWorld) : this.cajaVehiculo.setFromObject(objeto);
     if (caja.isEmpty()) return false;
     caja.getBoundingSphere(this.esferaBanco);
     const libre = this.libreVisible();
     const medioFov = (this.camaraManejo.fov * Math.PI) / 360;
-    const radio = Math.max(this.esferaBanco.radius, 0.2);
+    const radio = Math.max(this.esferaBanco.radius, chico ? 0.05 : 0.2);
     // Que quepa a lo alto (la fracción del alto libre) y a lo ancho (70 % del ancho, para el teléfono vertical).
     const tanV = Math.tan(medioFov);
     const aspecto = this.camaraManejo.aspect || 1;
@@ -2354,6 +2687,9 @@ export class Escena {
     this.quitarCortes();
     this.vaciar(this.grupoManejo);
     this.motoresArmados = null;
+    this.soltarInteriores();
+    this.verPorDentro = false;
+    this.motoresEnCorte = false;
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();
     this.cintas.clear();
@@ -2499,6 +2835,7 @@ export class Escena {
     const cambio = this.calidad.registrarCuadro(t0);
     if (cambio) this.alCambiarCalidad(cambio);
     this.cuidarSombras();
+    const pasaronS = this.ultimoDibujoMs === 0 ? 0 : (t0 - this.ultimoDibujoMs) / 1000;
     this.cielo.avanzar(this.ultimoDibujoMs === 0 ? 0 : Math.min(0.25, (t0 - this.ultimoDibujoMs) / 1000));
     this.ultimoDibujoMs = t0;
     if (this.modo === 'taller') {
@@ -2511,7 +2848,8 @@ export class Escena {
       this.particulas.grupo.visible = this.modo === 'manejo';
       if (this.modo === 'manejo') this.particulas.actualizar(t0 / 1000, this.camaraManejo.position);
     }
-    this.motoresArmados?.alDia();
+    this.actualizarInteriores(pasaronS);
+    this.motoresArmados?.alDia((uid) => this.interiores.some((m) => m.tapa(uid)));
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
     this.dibujarGizmo();
     this.tiempoCuadroMs = performance.now() - t0;
