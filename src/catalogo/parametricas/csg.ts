@@ -137,10 +137,17 @@ class Nodo {
 
   construir(poligonos: Poligono[]): void {
     if (poligonos.length === 0) return;
-    if (!this.plano) this.plano = { n: [...poligonos[0]!.n], w: poligonos[0]!.w };
     const frente: Poligono[] = [];
     const atras: Poligono[] = [];
-    for (const p of poligonos) partir(this.plano, p, this.poligonos, this.poligonos, frente, atras);
+    let resto = poligonos;
+    if (!this.plano) {
+      // El primero da el plano y se queda en él sin medirlo: una astilla larga puede salirse de su propio plano más que `EPS`, y entonces bajaba entera a un
+      // nodo nuevo que volvía a tomarla de plano, sin fin (BL-T16-RASGOS: el desborde de pila de `RD-70`).
+      this.plano = { n: [...poligonos[0]!.n], w: poligonos[0]!.w };
+      this.poligonos.push(poligonos[0]!);
+      resto = poligonos.slice(1);
+    }
+    for (const p of resto) partir(this.plano, p, this.poligonos, this.poligonos, frente, atras);
     if (frente.length) (this.frente ??= new Nodo()).construir(frente);
     if (atras.length) (this.atras ??= new Nodo()).construir(atras);
   }
@@ -606,6 +613,8 @@ export const MOTIVOS_BOOLEANA = {
   restaVacia: 'la resta se come toda la pieza',
   abierta: 'el resultado queda abierto',
   cruzada: 'el resultado se cruza consigo mismo',
+  /** El árbol de cortes no cabe en la pila (`RangeError`): sin esto, el error salía sin atrapar. */
+  muyCargada: 'la forma tiene demasiados cortes para esta operación: simplifícala o dibuja más lejos de los otros cortes',
 } as const;
 
 function revisarResultado(tipo: TipoBooleana, ps: Poligono[], volumenMin: number): ResultadoBooleana {
@@ -660,7 +669,13 @@ function revisarResultado(tipo: TipoBooleana, ps: Poligono[], volumenMin: number
 /** La booleana `tipo` entre `a` y `b`, revisada: cerrado, sin cruces, con volumen y en un cuerpo; si no, el motivo. Puro. */
 export function booleana(tipo: TipoBooleana, a: Poligono[], b: Poligono[]): ResultadoBooleana {
   const volumenMin = Math.min(Math.abs(volumenPoligonos(a)), Math.abs(volumenPoligonos(b))) * VOLUMEN_VACIO_RELATIVO;
-  const ps = tipo === 'unir' ? unirSinRevisar(a, b) : tipo === 'intersecar' ? intersecarSinRevisar(a, b) : restarSinRevisar(a, b);
+  let ps: Poligono[];
+  try {
+    ps = tipo === 'unir' ? unirSinRevisar(a, b) : tipo === 'intersecar' ? intersecarSinRevisar(a, b) : restarSinRevisar(a, b);
+  } catch (e) {
+    if (e instanceof RangeError) return { ok: false, motivo: MOTIVOS_BOOLEANA.muyCargada, codigo: 'no-cabe' };
+    throw e;
+  }
   return revisarResultado(tipo, ps, volumenMin);
 }
 

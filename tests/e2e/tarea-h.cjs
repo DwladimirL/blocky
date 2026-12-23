@@ -101,17 +101,22 @@ async function tarea(nav, t) {
   // 1. El espejo: M con el teclado; con el dedo, en la hoja de colocar (después de tocar Bloque).
   if (!t.tactil) await tecla('KeyM', 'M (espejo)');
   await sel('[data-prueba="pieza-bloque"]', 'Bloque en la paleta');
-  if (t.tactil) await sel('[data-prueba="colocar-espejo"]', '⇋ Espejo (hoja de colocar)');
+  if (t.tactil) {
+    // F16: en la barra de la mano, el espejo está en «Más».
+    await sel('[data-prueba="mano-mas-boton"]', 'Más (barra de la mano)');
+    await sel('[data-prueba="colocar-espejo"]', '⇋ Espejo');
+  }
   // 2. El chasis: dos Bloques en el suelo, uno detrás del otro, a la izquierda (X+); con el espejo, sus gemelos a la derecha (1 × 1 m).
   // El primero en el suelo; el segundo en la cara de atrás del primero (con piezas, una pieza nueva se une a una cara, no va suelta al suelo).
   await esperar(800);
   await poner(await aP([0.25, 0, 0.25]), 'el suelo');
   await esperar(1200); // la cámara se acomoda a lo puesto
-  await poner(await aP([0.25, 0.25, -0.001]), 'la cara de atrás del Bloque');
+  // F16: con el dedo, la pieza se lleva arrastrando y al soltarla encaja sola (sin «Colocar»), y la mano queda vacía.
+  if (t.tactil) await arrastrar(await aP([0.25, 0.5, 0.25]), await aP([0.25, 0.25, -0.001]), 'arrastra el Bloque hasta la cara de atrás del otro y suelta');
+  else await poner(await aP([0.25, 0.25, -0.001]), 'la cara de atrás del Bloque');
   let g = (await est()).grafo;
   const bloques = g.piezas.filter((p) => p.tipo === 'bloque');
-  if (t.tactil) await sel('[data-prueba="pieza-bloque"]', 'soltar Bloque (tocarlo otra vez)');
-  else await tecla('Escape', 'Esc (soltar Bloque)');
+  if (!t.tactil) await tecla('Escape', 'Esc (soltar Bloque)');
   // 3. Un punto: el de arriba, adelante a la izquierda, del Bloque de adelante, hacia abajo (la cuña). Elegir · Modelar · Puntos · arrastrar.
   const ade = bloques.find((b) => b.posicion[2] > 0 && b.posicion[0] > 0) ?? bloques[0];
   if (ade) {

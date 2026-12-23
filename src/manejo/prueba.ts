@@ -1,6 +1,6 @@
 // Nodo `manejo-vehiculo`: la sesión de prueba. Arma la física desde una copia del grafo (D-11), traduce
 // la entrada en órdenes, reparte energía y avanza la simulación. Al salir se descarta todo: el grafo queda intacto.
-import { anotarSeHunde } from '../diagnostico/diagnostico';
+import { anotarSeHunde, anotarSumergida } from '../diagnostico/diagnostico';
 import { unionesRotasDelGrafo } from '../diagnostico/rotas';
 import type { Uid } from '../contratos/comunes';
 import type { AccionesEntrada } from '../contratos/entrada';
@@ -316,6 +316,7 @@ export class SesionPrueba {
     this.grafo = structuredClone(grafo);
     // A3 de BL-T13-BANDERA: lo que se hundía en la prueba anterior no sigue en el diagnóstico de esta.
     anotarSeHunde(null);
+    anotarSumergida(0);
     // F13: el resumen del daño de la prueba anterior se va al empezar otra.
     if (typeof document !== 'undefined') cerrarResumenDano();
     // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).
@@ -483,6 +484,8 @@ export class SesionPrueba {
       this.heliceFueraEnBanda = false;
       this.opciones.retirarBanda?.(avisoHeliceFuera().clave);
     }
+    // BL-VR-25: con el vehículo hundido, el diagnóstico no lo tapa con «Falta fuerza».
+    anotarSumergida(this.sim.fraccionSumergida);
     for (const a of res.avisos) {
       // F8: si el tren paró antes de un tramo con fallo, el aviso lo dice (BL-P6 `TrenEnVia.md`).
       if (a === 'fin-de-via' && this.sim.motivoFin === 'tramo-sin-guia') this.avisar(TEXTO_TRAMO_SIN_GUIA);

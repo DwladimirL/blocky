@@ -1,7 +1,8 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_REPETICION, type ModoAyuda } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_REPETICION, type ModoAyuda } from '../contratos/entrada';
+import type { GuiaEncaje } from '../contratos/conectores';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
 import { BOTONES_TALLER_F9, TECLAS_F10, TECLAS_F11, TECLAS_PINCEL_TECLADO, TECLAS_TALLER_F9, TOQUE_CORTO_MS, TOQUE_CORTO_PX, type BotonTallerF9, type IdAsa } from '../contratos/seleccion';
@@ -220,6 +221,20 @@ for (const [b, teclas] of Object.entries(TECLAS_PINCEL_TECLADO) as [BotonEntrada
   if (b.startsWith('pincel')) for (const t of teclas) PINCEL_TECLADO.set(t, b);
 }
 
+/** F16 (`TECLAS_F16`): las teclas que cambian de uso con una pieza en la mano y la de «Dibujar», que solo vale con una pieza en cuyas caras se puede dibujar. */
+const MANO_F16 = new Map<string, BotonEntrada>();
+/** Las que valen con «Dibujar» abierto. */
+const DIBUJO_F16 = new Map<string, BotonEntrada>();
+for (const [b, teclas] of Object.entries(TECLAS_F16) as [BotonEntrada, readonly string[]][]) {
+  const tabla = b.startsWith('encaje') ? MANO_F16 : b === 'dibujar' ? null : DIBUJO_F16;
+  if (tabla) for (const t of teclas) tabla.set(t, b);
+}
+const DIBUJAR_F16 = new Set<string>(TECLAS_F16.dibujar);
+/** Mantener [ o ] sigue cambiando el hondo; las demás de F16 cuentan una vez. */
+const REPITEN_F16 = new Set<BotonEntrada>(['dibujarHondoMas', 'dibujarHondoMenos']);
+/** Giran 90° solo sobre un conector o la cuadrícula: en superficie suelta, R sigue girando 15°. */
+const GIRAN_90_F16 = new Set<BotonEntrada>(['encajeGirar', 'encajeGirarInverso']);
+
 /** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
 export function claveDeTecla(codigo: string, mod: Modificadores): string {
   return `${mod.alt ? 'Alt+' : ''}${mod.shift ? 'Shift+' : ''}${codigo}`;
@@ -245,6 +260,12 @@ export class EstadoEntrada {
   private modelarMalla = false;
   /** BL-T11-ASAS: ¿está abierta la pestaña Pincel? Se pregunta en cada tecla (lo engancha `src/arranque/gizmo.ts`); sin consulta, nunca. */
   private consultaPincel: (() => boolean) | null = null;
+  /** F16: qué guía a la pieza en la mano, o null sin una. Se pregunta en cada tecla; sin consulta, nunca hay. */
+  private consultaMano: (() => GuiaEncaje | null) | null = null;
+  /** F16: ¿se puede dibujar en lo elegido? Se pregunta en cada tecla; sin consulta, nunca. */
+  private consultaDibujar: (() => boolean) | null = null;
+  /** F16: ¿está abierto «Dibujar»? Se pregunta en cada tecla; sin consulta, nunca. */
+  private consultaDibujoAbierto: (() => boolean) | null = null;
   /** F15: la repetición está abierta (su tabla de teclas es la única que vale) y la prueba quedó en pausa al volver de ella (Espacio la sigue). */
   private repeticion = false;
   private pausa = false;
@@ -281,6 +302,36 @@ export class EstadoEntrada {
   /** ¿Valen ahora las teclas del Pincel? (taller, fuera del modo «Vía», con la pestaña Pincel abierta). */
   get pincelAbierto(): boolean {
     return this.perfil.modo === 'taller' && !this.modoVia && !!this.consultaPincel?.();
+  }
+
+  /**
+   * F16 (D-140, `TECLAS_F16`): quién dice qué guía a la pieza en la mano (`null` sin pieza en la mano; lejos de todo, `superficie`). Con una, [ ] pasan de conector, Alt mantenido es «Suelto» y,
+   * con guía de conector o cuadrícula, R y Mayús + R giran 90°. Sin consulta, esas teclas hacen lo de siempre.
+   */
+  fijarConsultaMano(f: (() => GuiaEncaje | null) | null): void {
+    this.consultaMano = f;
+  }
+
+  /** F16 (D-144, `TECLAS_F16.dibujar`): quién dice si E abre «Dibujar» sobre lo elegido. Sin consulta, E no hace nada en el taller. */
+  fijarConsultaDibujar(f: (() => boolean) | null): void {
+    this.consultaDibujar = f;
+  }
+
+  /** F16 (D-144): quién dice si «Dibujar» está abierto: C, [ ] e I son suyas. Sin consulta, hacen lo de siempre. */
+  fijarConsultaDibujoAbierto(f: (() => boolean) | null): void {
+    this.consultaDibujoAbierto = f;
+  }
+
+  /** F16: el botón de una tecla en el taller (fuera del modo «Vía»), o null si la tecla sigue su uso de siempre. */
+  private botonF16(codigo: string, mod: Modificadores): BotonEntrada | null {
+    if (mod.ctrl || this.perfil.modo !== 'taller' || this.modoVia) return null;
+    // La propia tecla Alt llega con `alt` puesto: se busca sola. Con Alt mantenido, las demás siguen su uso de siempre.
+    const b = codigo.startsWith('Alt') ? MANO_F16.get(codigo) : MANO_F16.get(claveDeTecla(codigo, mod));
+    const guia = b ? (this.consultaMano?.() ?? null) : null;
+    if (b && guia !== null) return guia === 'superficie' && GIRAN_90_F16.has(b) ? null : b;
+    const d = DIBUJO_F16.get(claveDeTecla(codigo, mod));
+    if (d && this.consultaDibujoAbierto?.()) return d;
+    return DIBUJAR_F16.has(claveDeTecla(codigo, mod)) && this.consultaDibujar?.() ? 'dibujar' : null;
   }
 
   get modelandoMalla(): boolean {
@@ -341,6 +392,16 @@ export class EstadoEntrada {
         this.fuente = 'teclado';
         return true;
       }
+    }
+    // F16: con una pieza en la mano, [ ], R y Alt son del encaje; E abre «Dibujar» si se puede dibujar en lo elegido.
+    const f16 = bajando ? this.botonF16(codigo, mod) : null;
+    if (f16) {
+      if (f16 === 'encajeSuelto') {
+        this.teclas.set(codigo, { boton: f16 });
+        this.retenidos.add(f16);
+      } else if (!repetida || REPITEN_F16.has(f16)) this.botonesUnaVez.add(f16);
+      this.fuente = 'teclado';
+      return true;
     }
     if (bajando) {
       const f9 = this.botonTallerF9(codigo, mod);

@@ -206,13 +206,18 @@ async function recorrido(nav, t) {
   await soltar();
   afirmar((await page.evaluate(() => window.__blocky.f10.espejo())) === false, 'el espejo empieza apagado');
   await tocar('[data-prueba="pieza-bloque"]');
-  afirmar((await visible('.bl-colocar [data-prueba="colocar-espejo"]')) === 1, 'la hoja de colocar lleva «⇋ Espejo» (SM2)');
+  // F16: la barra de la mano reemplaza la hoja de colocar; el espejo está en su «Más».
+  await tocar('[data-prueba="mano-mas-boton"]');
+  afirmar((await visible('.bl-mano [data-prueba="colocar-espejo"]')) === 1, 'la barra de la mano lleva «⇋ Espejo» (SM2)');
   afirmar((await visible('[data-prueba="pista-taller"]')) === 0, 'mientras se coloca no está la pista general');
   await tocar('[data-prueba="colocar-espejo"]');
   afirmar((await page.evaluate(() => window.__blocky.f10.espejo())) === true, '«⇋ Espejo» de la hoja enciende el espejo sin nada elegido');
-  afirmar(/gemela/.test((await page.locator('.bl-colocar [data-campo="ayuda"]').innerText()) ?? ''), 'la hoja dice que también va su gemela (SM3)');
   const suelo = await aPant([0.75, 0, 0]);
-  await tocarEn(suelo);
+  if (t.tactil) await tocarEn(suelo);
+  else await page.mouse.move(suelo.x, suelo.y);
+  await esperar(300);
+  afirmar(/gemel[ao]/.test((await page.locator('.bl-mano .bl-mano-texto').innerText()) ?? ''), 'la placa dice que también va su gemela (SM3)');
+  if (!t.tactil) await tocarEn(suelo);
   if (t.tactil) await tocar('[data-prueba="confirmar"]');
   await esperar(300);
   const bloques = (await estado()).grafo.piezas.filter((p) => p.tipo === 'bloque');

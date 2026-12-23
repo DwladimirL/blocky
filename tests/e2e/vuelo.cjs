@@ -64,18 +64,25 @@ const rect = (page, sel) =>
     return { x: r.x, y: r.y, w: r.width, h: r.height, l: r.left, r: r.right, t: r.top, b: r.bottom };
   }, sel);
 
-/** Cada fila de la vista previa: lo que se lee en antes y después, su flecha y su color. */
+/** Cada cifra al colocar: lo que se lee en antes y después, su flecha y su color. F16: las cifras de antes y después salen en el panel de stats mientras la pieza está en la mano; sin nota, la cifra no cambió. */
 const filasVista = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('.bl-vista__fila')].map((f) => ({
-      clave: f.dataset.clave,
-      antes: f.querySelector('.bl-vista__antes').textContent.trim(),
-      despues: f.querySelector('.bl-vista__despues').textContent.replace(/\s+/g, ' ').trim(),
-      flecha: f.querySelector('.bl-vista__flecha').textContent.trim(),
-      color: f.classList.contains('bl-mejor') ? 'verde' : f.classList.contains('bl-peor') ? 'rojo' : '',
-      oculta: getComputedStyle(f).display === 'none',
-    })),
+    [...document.querySelectorAll('[data-prueba="panel-stats"] .bl-cifra[data-nombre]')].map((f) => {
+      const nota = f.querySelector('.bl-cifra__antes');
+      const despues = f.querySelector('.bl-cifra__valor').textContent.replace(/\s+/g, ' ').trim();
+      const texto = nota ? nota.textContent.trim() : '';
+      return {
+        clave: f.dataset.nombre,
+        antes: nota ? texto.replace(/^[▲▼] · /, '').replace(/^antes /, '').replace(/ \S+$/, '') : f.querySelector('.bl-cifra__numero').textContent.trim(),
+        despues,
+        flecha: /^[▲▼]/.test(texto) ? texto[0] : nota ? '' : '＝',
+        color: nota?.classList.contains('bl-cifra__antes--mejor') ? 'verde' : nota?.classList.contains('bl-cifra__antes--peor') ? 'rojo' : '',
+        oculta: getComputedStyle(f).display === 'none',
+      };
+    }),
   );
+
+const visibilidadBandeja = (page) => page.evaluate(() => getComputedStyle(document.querySelector('.bl-paleta')).visibility);
 
 async function correr(browser, nombre, opciones, tactil, datos) {
   console.log(`\n== ${nombre} ==`);
@@ -104,13 +111,13 @@ async function correr(browser, nombre, opciones, tactil, datos) {
   // 1 · Primer bloque en el taller vacío: Potencia, Balance y Velocidad máxima salen «—» y dicen por qué.
   await kit.tocar('[data-prueba="pieza-bloque"]');
   await kit.apuntar(await kit.suelo(-0.25, 0.25));
-  await page.waitForSelector('.bl-vista:not([hidden])');
-  const motivos = await page.evaluate(() => [...document.querySelectorAll('.bl-vista__sub')].map((r) => ({ de: r.dataset.motivoDe, texto: r.textContent.trim() })));
+  await page.waitForSelector('[data-prueba="mano"]:not([hidden])'); // F16: la barra de la mano reemplaza la vista previa de colocar
+  const motivos = await page.evaluate(() => [...document.querySelectorAll('[data-prueba="panel-stats"] .bl-cifra__motivo')].map((r) => ({ de: r.closest('.bl-cifra').dataset.nombre, texto: r.textContent.trim() })).filter((r) => r.texto));
   res.motivosPrimerBloque = motivos;
   afirmar(motivos.length >= 3 && motivos.every((m) => m.texto.length > 3), `la vista previa del primer bloque escribe el motivo de cada «—»: ${motivos.map((m) => `${m.de}: ${m.texto}`).join(' | ')}`);
   afirmar(motivos.some((m) => m.texto.includes('no hay motor')), 'uno de los motivos es «no hay motor», como en el panel de stats');
   await kit.captura('vista-previa-sin-valor');
-  await kit.tocar('[data-prueba="pieza-bloque"]');
+  await kit.tocar('[data-prueba="mano-soltar"]'); // F16: el teléfono esconde la bandeja con la pieza en la mano
 
   // 2 · Con el carro cargado: batería sobre una unión libre. En el teléfono la vista previa va abajo y no tapa la candidata.
   await (tactil ? page.tap('[data-prueba="planos"]') : page.click('[data-prueba="planos"]'));
@@ -128,23 +135,41 @@ async function correr(browser, nombre, opciones, tactil, datos) {
   res.filasVistaBateria = filas.map((f) => `${f.clave}: ${f.antes} ${f.flecha} ${f.despues} ${f.color}`);
   const mentirosas = filas.filter((f) => f.antes === f.despues.replace(/ \S+$/, '') && (f.flecha !== '＝' || f.color !== ''));
   afirmar(mentirosas.length === 0, `ninguna fila muestra el mismo número con flecha o color (${filas.length} filas; ${filas.filter((f) => f.flecha === '＝').length} con «＝»)`);
-  // Desde BL-T4-INTERFAZ, en el teléfono vertical la vista previa vive dentro de la hoja única `.bl-hojas` (`.bl-vista` es `display: contents`): se mide la hoja.
-  // La hoja «Vagones» (F8) también lleva la clase .bl-vista: se mide la vista previa por su data-prueba.
-  let vista = await rect(page, '[data-prueba="vista-previa"]');
-  if (tactil && vista.h === 0 && vista.w === 0) vista = await rect(page, '.bl-hojas');
+  // F16: lo que sale abajo al colocar es la barra de la mano.
+  const vista = await rect(page, tactil ? '[data-prueba="mano"]' : '.bl-mano-fila');
   if (tactil) {
     const pos = await page.evaluate((p) => window.__blocky.escena.aPantalla(p), cand.pieza.posicion);
     const paleta = await rect(page, '.bl-paleta');
     res.telefono = { vista, paleta, candidata: pos };
     afirmar(vista.t > H * 0.4, `la vista previa va abajo (arriba de ella: ${Math.round(vista.t)} px de ${H})`);
-    afirmar(vista.b <= paleta.t + 1, `la vista previa queda sobre la bandeja de piezas (termina en ${Math.round(vista.b)}, la bandeja empieza en ${Math.round(paleta.t)})`);
+    // F16 (Encajar.md, tamaños): en el teléfono la barra toma el sitio de la bandeja, que se esconde mientras hay una pieza en la mano.
+    const bandeja = await visibilidadBandeja(page);
+    afirmar(bandeja === 'hidden', `con la pieza en la mano la bandeja se esconde («${bandeja}»)`);
+    afirmar(vista.b <= H, `la barra cabe en la pantalla (termina en ${Math.round(vista.b)} de ${H})`);
     const dentro = pos.x >= vista.l && pos.x <= vista.r && pos.y >= vista.t && pos.y <= vista.b;
     afirmar(!dentro && pos.y < vista.t, `la pieza candidata (${Math.round(pos.x)}, ${Math.round(pos.y)}) queda a la vista, encima de la vista previa`);
   } else {
+    // La barra entera (con su placa y la línea de teclas) no tapa ningún panel ni botón.
+    const tapa = await page.evaluate(() => {
+      const barra = document.querySelector('[data-prueba="mano"]');
+      const m = barra.getBoundingClientRect();
+      return [...document.querySelectorAll('#bl-app button, .bl-paleta, .bl-stats, .bl-barra')]
+        .filter((e) => !barra.contains(e) && !e.closest('.bl-mano-capa') && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+        .filter((e) => {
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top;
+        })
+        .map((e) => e.dataset.prueba || e.className);
+    });
+    afirmar(tapa.length === 0, `la barra de la mano no tapa ningún panel ni botón (${tapa.join(', ') || 'nada'})`);
     afirmar(vista.b < H && vista.l > W * 0.3, `en escritorio la vista previa sigue abajo a la derecha (${JSON.stringify(vista)})`);
   }
   await kit.captura('vista-previa-bateria');
-  await kit.tocar('[data-prueba="pieza-bateria"]');
+  await kit.tocar('[data-prueba="mano-soltar"]');
+  if (tactil) {
+    const vuelta = await visibilidadBandeja(page);
+    afirmar(vuelta === 'visible', `al soltar la pieza la bandeja vuelve («${vuelta}»)`);
+  }
 
   // 3 · Manejo del carro: HUD, joystick/teclado y freno.
   await kit.tocar('[data-prueba="probar"]');

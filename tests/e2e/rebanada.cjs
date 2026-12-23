@@ -132,7 +132,9 @@ function crearKit(page, nombre, tactil) {
     },
     async aplicar(p) {
       if (tactil) {
-        if (await page.locator('[data-prueba="confirmar"]').isVisible()) await page.tap('[data-prueba="confirmar"]');
+        // «Colocar» está en la barra de la mano y, con «Colocar libre», en la hoja: se toca el que se ve.
+        const colocar = page.locator('[data-prueba="confirmar"] >> visible=true').first();
+        if (await colocar.count()) await colocar.tap();
       } else {
         await page.mouse.click(p.x, p.y);
       }
@@ -165,8 +167,8 @@ async function colocar(kit, page, tipo, punto, esperado) {
   await kit.apuntar(punto);
   let e = await kit.estado();
   afirmar(e.candidata && e.candidata.valida, `candidata válida para ${tipo} en ${esperado}`);
-  const vp = await page.locator('[data-prueba="vista-previa"]').isVisible();
-  afirmar(vp, 'la vista previa se ve al pasar la candidata');
+  const vp = await page.locator('[data-prueba="mano"]').isVisible(); // F16: la barra de la mano reemplaza la vista previa de colocar
+  afirmar(vp, 'la barra de la mano se ve al pasar la candidata');
   await kit.aplicar(punto);
   e = await kit.estado();
   afirmar(e.grafo.piezas.length === antes + 1, `${tipo} colocada (${e.grafo.piezas.length} piezas)`);
@@ -251,10 +253,18 @@ async function construir(kit, page, tactil) {
   await kit.captura('carro-armado-stats');
   if (tactil) await page.locator('.bl-stats__titulo >> visible=true').first().dispatchEvent('click');
   // Toda cifra en pantalla lleva unidad y su línea de qué la mueve.
+  // No todas lo llevan en `data-mueve`: Fricción y Rebote lo dicen a la vista, y Masa a flote y Calado en `.bl-cifra__que`, con la unidad dentro del valor.
   const sinUnidad = await page.evaluate(() =>
-    [...document.querySelectorAll('.bl-cifra')].filter((c) => !c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || !c.getAttribute('data-mueve')).length,
+    [...document.querySelectorAll('.bl-cifra')]
+      .filter((c) => {
+        const unidad = c.querySelector('.bl-cifra__unidad')?.textContent?.trim() || /\d\s+[^\d\s]+$/.test(c.querySelector('.bl-cifra__valor')?.textContent?.trim() ?? '');
+        const mueve = c.getAttribute('data-mueve') || c.querySelector('.bl-cifra__mueve')?.textContent?.trim() || c.querySelector('.bl-cifra__que')?.textContent?.trim();
+        return !unidad || !mueve;
+      })
+      .map((c) => c.outerHTML.slice(0, 400)),
   );
-  afirmar(sinUnidad === 0, 'toda cifra del panel tiene unidad y «qué la mueve»');
+  if (sinUnidad.length) console.log(sinUnidad.join('\n'));
+  afirmar(sinUnidad.length === 0, 'toda cifra del panel tiene unidad y «qué la mueve»');
   return e;
 }
 
@@ -310,7 +320,9 @@ async function manejar(kit, page, tactil, res) {
   await esperar(400);
   e = await kit.estado();
   afirmar(e.modo === 'taller', 'de vuelta en el taller');
-  afirmar(JSON.stringify(e.grafo) === antes, 'el vehículo vuelve intacto (D-11)');
+  // D-121: si el carro choca, el daño de la prueba entra al taller como un paso que se deshace; todo lo demás vuelve igual.
+  const sinDano = (g) => JSON.stringify({ ...g, piezas: g.piezas.map(({ dano: _d, ...p }) => p) });
+  afirmar(sinDano(e.grafo) === sinDano(JSON.parse(antes)), 'el vehículo vuelve intacto, sin contar el daño de la prueba (D-11, D-121)');
   await kit.captura('vuelta-al-taller');
 }
 

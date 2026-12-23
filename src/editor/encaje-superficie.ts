@@ -9,13 +9,13 @@ import type { Uid, Vec3 } from '../contratos/comunes';
 import type { SuperficieBajoPuntero } from '../contratos/seleccion';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
+import { triangularMalla } from '../catalogo/malla/nucleo/triangular';
 import { solidoCilindro, triangulos } from '../catalogo/parametricas/csg';
 import type { BuscarDef, PuntoEnVehiculo } from '../vehiculo/geometria';
 import { colliderEscalado, cuaternionDe, esculpidaDe, gradosDe, normalizarGrados, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 import type { Candidata, ExtrasPieza } from './candidata';
-import { candidataEnPunto, cajaParaChoque, chocaConAlguna, controlesDe, puntosLibres, puntosUnionCon, tipoUnionPara } from './candidata';
-import { cajasOrientadasSolapan } from '../vehiculo/geometria';
+import { candidataEnPunto, conQueChoca, controlesDe, puntosLibres, puntosUnionCon, tipoUnionPara } from './candidata';
 
 /** Cómo se apoya la pieza que se coloca o se pega: en la superficie real (D-90) o en la grilla y los puntos fijos (F9, `EncajeSuperficie.md` ES1). */
 export type ModoEncaje = 'superficie' | 'grilla';
@@ -61,7 +61,7 @@ function trisCaja(m: Vec3): [Vec3, Vec3, Vec3][] {
 }
 
 /**
- * La malla real de una pieza en el marco del vehículo: los triángulos de su forma esculpida (con los huecos y cortes restados), o los de su caja o su
+ * La malla real de una pieza en el marco del vehículo: los triángulos de su malla moldeada o de su forma esculpida (con los huecos y cortes restados), o los de su caja o su
  * cilindro (una rueda) si no está esculpida. Una forma que no es caja ni cilindro (esfera, ahusado) va con su caja y `aproximada`.
  */
 export function mallaDePieza(d: DefinicionPieza, p: PiezaColocada): MallaPieza {
@@ -69,9 +69,14 @@ export function mallaDePieza(d: DefinicionPieza, p: PiezaColocada): MallaPieza {
   const o = new Vector3(...p.posicion);
   let locales: [Vec3, Vec3, Vec3][];
   let aproximada = false;
-  const esculpida = esculpidaDe(d, p);
+  const esculpida = p.malla ? null : esculpidaDe(d, p);
   const c = colliderEscalado(d, p);
-  if (esculpida) locales = esculpida.triangulos;
+  // F16 (D-139): la malla moldeada manda sobre las demás formas, como en el dibujo y en la física.
+  if (p.malla) {
+    const { posiciones: x, indices } = triangularMalla(p.malla, { enMetros: true });
+    const en = (i: number): Vec3 => [x[i * 3]!, x[i * 3 + 1]!, x[i * 3 + 2]!];
+    locales = Array.from({ length: indices.length / 3 }, (_, k) => [en(indices[k * 3]!), en(indices[k * 3 + 1]!), en(indices[k * 3 + 2]!)]);
+  } else if (esculpida) locales = esculpida.triangulos;
   else if (c.tipo === 'cilindro') locales = triangulos(solidoCilindro([0, 0, 0], c.radio, c.alto, c.eje));
   else if (c.tipo === 'caja') {
     locales = trisCaja(c.medidas);
@@ -81,6 +86,8 @@ export function mallaDePieza(d: DefinicionPieza, p: PiezaColocada): MallaPieza {
     locales = trisCaja([c.radio * 2, c.radio * 2, c.radio * 2]);
     aproximada = true;
   }
+  // F10 (D-92): una pieza `espejada` refleja su X local; el triángulo reflejado queda al revés y se le cambia el orden para que siga mirando hacia afuera.
+  if (p.espejada) locales = locales.map(([a, b, cc]) => [[-a[0], a[1], a[2]], [-cc[0], cc[1], cc[2]], [-b[0], b[1], b[2]]]);
   const tris: TrianguloVehiculo[] = [];
   for (const [a, b, cc] of locales) {
     const A = new Vector3(...a).applyQuaternion(q).add(o);
@@ -121,6 +128,8 @@ function cortar(origen: Vector3, dir: Vector3, t: TrianguloVehiculo): number | n
 /** La malla de una pieza con su esfera envolvente (centro y radio, marco del vehículo), para descartar la pieza entera antes de mirar sus triángulos. */
 interface MallaConEsfera {
   clave: string;
+  /** La malla moldeada con que se calculó: se compara el objeto, porque escribirla entera en la clave costaría más que rehacerla. */
+  moldeada: PiezaColocada['malla'];
   def: DefinicionPieza;
   malla: MallaPieza;
   centro: Vector3;
@@ -135,14 +144,14 @@ interface MallaConEsfera {
 const MALLAS = new WeakMap<PiezaColocada, MallaConEsfera>();
 
 function claveMalla(p: PiezaColocada): string {
-  return JSON.stringify([p.tipo, p.posicion, p.rotacion, p.parametros ?? null, p.esculpido ?? null]);
+  return JSON.stringify([p.tipo, p.posicion, p.rotacion, p.parametros ?? null, p.esculpido ?? null, p.espejada ?? false]);
 }
 
 /** La malla de la pieza y su esfera, de la memoria si la pieza no cambió. */
 export function mallaConEsfera(d: DefinicionPieza, p: PiezaColocada): MallaConEsfera {
   const clave = claveMalla(p);
   const previa = MALLAS.get(p);
-  if (previa && previa.def === d && previa.clave === clave) return previa;
+  if (previa && previa.def === d && previa.moldeada === p.malla && previa.clave === clave) return previa;
   const malla = mallaDePieza(d, p);
   const centro = new Vector3();
   let radio = 0;
@@ -154,7 +163,7 @@ export function mallaConEsfera(d: DefinicionPieza, p: PiezaColocada): MallaConEs
     for (const t of malla.tris) for (const v of [t.a, t.b, t.c]) radio = Math.max(radio, centro.distanceToSquared(v));
     radio = Math.sqrt(radio) + 1e-6;
   }
-  const r: MallaConEsfera = { clave, def: d, malla, centro, radio };
+  const r: MallaConEsfera = { clave, moldeada: p.malla, def: d, malla, centro, radio };
   MALLAS.set(p, r);
   return r;
 }
@@ -339,19 +348,6 @@ function nombreDe(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): string {
   return p?.nombre ?? (p ? (def(p.tipo)?.nombre ?? p.tipo) : uid);
 }
 
-/** La primera pieza (fuera de `ignorar`) con la que choca la caja de `pieza`, o null. */
-function conQueChoca(grafo: GrafoVehiculo, def: BuscarDef, pieza: PiezaColocada, ignorar: ReadonlySet<Uid>): Uid | null {
-  const d = def(pieza.tipo);
-  if (!d || !chocaConAlguna(grafo, def, pieza, ignorar)) return null;
-  const caja = cajaParaChoque(d, pieza);
-  for (const otra of grafo.piezas) {
-    if (otra.uid === pieza.uid || ignorar.has(otra.uid)) continue;
-    const od = def(otra.tipo);
-    if (od && cajasOrientadasSolapan(caja, cajaParaChoque(od, otra))) return otra.uid;
-  }
-  return null;
-}
-
 /** Datos del encaje que la vista previa muestra (además de la candidata). */
 export interface InfoEncaje {
   superficie: SuperficieBajoPuntero;
@@ -400,8 +396,8 @@ export function candidataEnSuperficie(grafo: GrafoVehiculo, def: BuscarDef, tipo
   const catObj = dObj.categoria;
   if (catObj === 'rueda' || catObj === 'rueda-tren') return { ...base, valida: false, motivo: 'no se apoya sobre una rueda: elige otra cara' };
   if (tipoUnion === 'bisagra' && catObj !== 'estructura') return { ...base, valida: false, motivo: 'una rueda va sobre una pieza de estructura' };
-  // La pieza tocada no cuenta para el choque si está esculpida: su caja no es su forma y la pieza se apoya en su cara real, por fuera.
-  const otra = conQueChoca(grafo, def, pieza, esculpida ? new Set([sup.pieza]) : new Set());
+  // La pieza tocada no cuenta para el choque si está esculpida o moldeada: su caja no es su forma y la pieza se apoya en su cara real, por fuera.
+  const otra = conQueChoca(grafo, def, pieza, esculpida || objetivo.malla ? new Set([sup.pieza]) : new Set());
   if (otra) return { ...base, valida: false, motivo: `no cabe aquí: chocaría con ${nombreDe(grafo, def, otra)}. Muévela por la cara o gírala` };
   const principal: Union = {
     uid: nuevoUid(grafo, 'u'),

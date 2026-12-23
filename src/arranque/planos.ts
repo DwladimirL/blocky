@@ -15,6 +15,7 @@ import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almac
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
 import { HojaRecuperar } from '../ui/recuperar';
+import { motivoRasgosDescartados } from '../contratos/vehiculo';
 import { aTexto, leerGrafo, motivoCintasDescartadas, motivoDanosDescartados, serializarGrafo } from '../vehiculo/serializacion';
 
 /** Lo que da `leerGrafo` (el tipo no se exporta). */
@@ -177,6 +178,9 @@ export function registrarPlanos(ctx: Contexto): void {
     const nombre = nombreLibre(r.lectura.grafo.nombre || 'Vehículo compartido', usados);
     abrirGrafo(serializarGrafo({ ...r.lectura.grafo, nombre }), nombre, `«${nombre}» abierto desde un enlace. Para quedártelo, guárdalo en Planos.`);
     if (r.lectura.mallasDescartadas?.length) ui.aviso(`${r.lectura.mallasDescartadas.length} pieza(s) traían una forma moldeada que no se puede leer: se abren con la de fábrica.`, 'mal');
+    // F16: el enlace se abre ya limpio (`serializarGrafo`), así que lo que se quitó se dice desde su propia lectura.
+    const dibujos = motivoRasgosDescartados(r.lectura);
+    if (dibujos) ui.aviso(dibujos, 'mal');
     if (conservados.length) ui.aviso(`Lo que tenías de la última vez quedó en Planos como ${conservados.map((n) => `«${n}»`).join(' y ')}.`);
     return true;
   }
@@ -303,8 +307,8 @@ export function registrarPlanos(ctx: Contexto): void {
 
 /**
  * BL-VR-16: los avisos de lo que `leerGrafo` quitó por venir mal armado, en el orden en que salen al abrir un plano: la velocidad de las cintas (F12) y el daño
- * (F13, `motivoDanosDescartados`). Vacío si no se quitó nada. Pura.
+ * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`). Vacío si no se quitó nada. Pura.
  */
 export function avisosDescartadosAlAbrir(r: ResultadoLectura): string[] {
-  return [motivoCintasDescartadas(r), motivoDanosDescartados(r)].filter((t) => t !== '');
+  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r)].filter((t) => t !== '');
 }

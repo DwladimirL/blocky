@@ -61,13 +61,16 @@ export function moldearPieza(
     for (const a of r.avisos ?? []) if (!avisos.includes(a)) avisos.push(a);
     nuevas = r.nuevas;
   }
-  const out: ResultadoMoldear = { ok: true, pieza: { ...structuredClone(pieza), malla }, pasoAMalla, avisos };
+  const nueva: PiezaColocada = { ...structuredClone(pieza), malla };
+  // F16 (D-143): esculpir encima funde los dibujos con la forma: la receta ya no la describe.
+  if (operar) delete nueva.rasgos;
+  const out: ResultadoMoldear = { ok: true, pieza: nueva, pasoAMalla, avisos };
   if (nuevas) out.nuevas = nuevas;
   return out;
 }
 
 /** La pieza sin malla (deshacer el paso a malla): vuelve su forma de catálogo o esculpida, que nunca se tocó. Pura. */
 export function sinMalla(pieza: PiezaColocada): PiezaColocada {
-  const { malla: _m, ...resto } = structuredClone(pieza);
+  const { malla: _m, rasgos: _r, ...resto } = structuredClone(pieza);
   return resto;
 }

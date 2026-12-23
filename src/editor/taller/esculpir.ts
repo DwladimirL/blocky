@@ -23,6 +23,7 @@ import { esAsaOperacion } from '../../contratos/seleccion';
 import { bucleDeAristas } from '../../catalogo/malla/operaciones/poligonal';
 import { mallaEnVehiculo, subelementoBajo } from '../../render/subelementos';
 import type { ResultadoAccion } from '../seleccion';
+import { sinDibujosFundidos } from '../dibujo/cambio';
 import { conMedida } from '../../historial/nombres';
 
 export abstract class TallerEsculpir extends TallerAjustar {
@@ -42,7 +43,7 @@ export abstract class TallerEsculpir extends TallerAjustar {
   ultimosConvexosMs: number | null = null;
 
   /** ¿Hay un cambio de malla soltado que aún espera sus convexos? */
-  get esperandoConvexos(): boolean {
+  override get esperandoConvexos(): boolean {
     return this.pendienteMalla !== null;
   }
 
@@ -53,12 +54,16 @@ export abstract class TallerEsculpir extends TallerAjustar {
    * no se toca: la física los pide al armar.
    * D-126 (BL-T14-CARGA): sin la física cargada, espera a que cargue (`programarConFisica`).
    */
-  protected aplicarMallaAlSoltar(g: GrafoVehiculo, piezas: Uid[]): void {
+  protected override aplicarMallaAlSoltar(g: GrafoVehiculo, piezas: Uid[], nombre?: string): boolean {
+    // F16: un dibujo tras otro no espera el choque del anterior: se calcula una vez, para las piezas de los dos.
+    if (nombre && this.pendienteMalla) (this.pendienteMalla.cancelar(), (piezas = [...new Set([...this.pendienteMalla.piezas, ...piezas])]), (this.pendienteMalla = null));
     this.completarMallaAhora();
-    this.modelo.aplicarCambio(g);
+    const s = sinDibujosFundidos(g);
+    if ((nombre ? this.modelo.aplicarConNombre(s, nombre) : this.modelo.aplicarCambio(s)) === false) return false;
     const aplicado = this.modelo.vista;
     const cancelar = programarConFisica(() => this.completarMallaAhora());
     this.pendienteMalla = { aplicado, piezas, cancelar };
+    return true;
   }
 
   /** Calcula ya los convexos pendientes (antes de otro gesto). true si había algo pendiente. */
@@ -110,7 +115,7 @@ export abstract class TallerEsculpir extends TallerAjustar {
 
   /** V, A y C (`TECLAS_F11`, de contexto: las pone `src/entrada/entrada.ts`) eligen la clase; lo pendiente se aplica antes de cualquier otra tecla. */
   override procesar(a: AccionesEntrada, dt: number): void {
-    if (this.pendienteMalla && Object.values(a.pulsados).some(Boolean)) this.completarMallaAhora();
+    if (this.pendienteMalla && !this.dibujar.abierta && Object.values(a.pulsados).some(Boolean)) this.completarMallaAhora();
     if (this.sel.eligeSubelementos || this.sel.subelemento) {
       if (a.pulsados.subelementoVertice) this.sel.elegirClaseSubelemento('vertice');
       if (a.pulsados.subelementoArista) this.sel.elegirClaseSubelemento('arista');
@@ -325,7 +330,7 @@ export abstract class TallerEsculpir extends TallerAjustar {
 
   protected alBajarControl(e: PointerEvent): void {
     // F11: un toque nuevo aplica antes lo que esperaba sus convexos; con la malla en Modelar, el toque es para elegir (o, si se arrastra, para la cámara).
-    this.completarMallaAhora();
+    if (!this.dibujar.abierta) this.completarMallaAhora();
     this.toqueSub = null;
     if (this.tocaSubelemento(e)) {
       this.toqueSub = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), sumar: e.shiftKey, vuelta: e.altKey, raton: e.pointerType === 'mouse' };
@@ -333,7 +338,7 @@ export abstract class TallerEsculpir extends TallerAjustar {
     }
     // BL-T10-CIERRE (tarea H, Wlady 1a): con Modelar abierto en «Forma», agarrar una esquina de la pieza elegida pasa a «Puntos» y la arrastra en el mismo
     // gesto (antes el toque soltaba la pieza y hacía falta tocar la pestaña «Puntos»: un paso más).
-    if (this.activo && e.target === this.escena.lienzo && !this.arrastre && this.herramienta?.tipo === 'forma') {
+    if (this.activo && e.target === this.escena.lienzo && !this.arrastre && this.herramienta?.tipo === 'forma' && !this.dibujar.abierta) {
       const pe = this.piezaParaEsculpir();
       const radio = e.pointerType === 'mouse' ? 16 : 30;
       if (pe && motivoNoEsculpible(this.modelo.vista as GrafoVehiculo, this.def, pe.p.uid) === null && this.controlCerca(e.clientX, e.clientY, radio)?.tipo === 'punto')

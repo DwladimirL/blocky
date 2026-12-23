@@ -2,6 +2,8 @@
 import type { Uid, Vec3 } from './comunes';
 import type { RuedaTrenPieza } from './rieles';
 import { erroresDeRuedaTren } from './rieles';
+import type { Conector } from './conectores';
+import { erroresDeConectores } from './conectores';
 
 export const VERSION_CATALOGO = 1;
 
@@ -714,6 +716,11 @@ export interface DefinicionPieza {
   rangosRueda?: RangosRueda;
   /** Solo piezas de armar con agujeros con agujeros (BL-MEC, campo añadido, opcional). */
   agujeros?: AgujerosPieza;
+  /**
+   * F16 (D-137, D-138, campo añadido, opcional): los conectores de esta pieza a tamaño de fábrica, cuando no salen bien de `puntosUnion`, `agujeros` y la forma
+   * (la varilla es una caja y su eje tiene otro radio). Con el campo, son estos y no los calculados; ausente, los calcula `conectores-piezas`.
+   */
+  conectores?: Conector[];
   /** Solo engranajes, poleas y cremalleras (BL-MEC parte 2, campo añadido, opcional). */
   acople?: AcoplePieza;
   /** Solo el cilindro de combustión del motor armado a mano (F6, D-63, campo añadido, opcional). */
@@ -811,6 +818,7 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
   if (p.agujeros && !(p.agujeros.pasoM > 0 && p.agujeros.radioM > 0 && p.agujeros.radioM < p.agujeros.pasoM / 2 && p.agujeros.aLoLargo !== p.agujeros.eje)) {
     errores.push('los agujeros necesitan paso y radio positivos (radio menor que medio paso) y un eje distinto de la fila');
   }
+  if (p.conectores) errores.push(...erroresDeConectores(p.conectores));
   if (p.acople) {
     const a = p.acople;
     if (!(Number.isFinite(a.parMaxNm) && a.parMaxNm > 0)) errores.push('el par máximo del acople no es positivo');

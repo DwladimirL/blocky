@@ -91,6 +91,6 @@ describe('F11 · elegir vértices, aristas y caras', () => {
     const t = bloqueConMalla();
     t.sel.elegirSubelemento(t.uid, 'cara', [10]);
     const barra = t.sel.accionesMoldear().filter((a) => a.lugar === 'barra').map((a) => a.id);
-    expect(barra).toEqual(['espejo', 'extruir', 'hueco', 'barrer', 'bisel', 'subdividir', 'quitarSubelemento', 'elegirMas', 'mas']);
+    expect(barra).toEqual(['espejo', 'dibujar', 'extruir', 'hueco', 'barrer', 'bisel', 'subdividir', 'quitarSubelemento', 'elegirMas', 'mas']);
   });
 });

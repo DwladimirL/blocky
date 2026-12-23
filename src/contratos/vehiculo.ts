@@ -4,6 +4,10 @@ import { esUnionAcople, IDS_MATERIAL } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { LogicaVehiculo } from './logica';
 import type { MallaPieza } from './malla';
+import type { ParejaUnida } from './conectores';
+import { parejaUnidaBienFormada } from './conectores';
+import type { RasgosPieza } from './rasgos';
+import { problemaDeRasgos } from './rasgos';
 
 // F5 (D-38): el nombre de una pieza y el validador de la lógica viven en sus archivos y se reexportan aquí, que es donde se busca todo lo del grafo.
 export { nombrePieza, nombresDePiezas, nombrePiezaBienFormado, normalizarNombre, uidDePiezaPorNombre, LARGO_MAX_NOMBRE_PIEZA } from './nombres';
@@ -152,6 +156,12 @@ export interface PiezaColocada {
    * BL-T13-ARREGLOS (resto de BL-VR-16, aditivo, `VERSION_GRAFO` sigue en 1): `sentido`, hacia dónde gira mirada desde atrás; ausente = `derecha`.
    */
   helice?: HelicePieza & { sentido?: SentidoHelice };
+  /**
+   * F16 (D-143, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): los dibujos de sus caras como receta, para cambiarlos después (`src/contratos/rasgos.ts`). La
+   * forma sigue saliendo de `malla`, que es la que ellos producen. Mal armados, o si la malla cambió por otro camino, se descartan al leer el plano
+   * (`descartarF16MalArmado`, `rasgosDescartados`) y la pieza conserva su malla.
+   */
+  rasgos?: RasgosPieza;
 }
 
 /**
@@ -186,6 +196,57 @@ export function danoPiezaBienFormado(x: unknown): x is DanoPieza {
  * Lista en `danosDescartados` los uids de esas piezas y uniones; el resto del resultado no cambia. Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
  */
 export function descartarDanoMalArmado(r: ResultadoLectura): ResultadoLectura {
+  return descartarDano(r);
+}
+
+/** F16 (D-143): una pieza que perdió sus `rasgos` al leer el plano, y por qué (`problemaDeRasgos`). */
+export interface RasgosDescartados {
+  pieza: Uid;
+  motivo: string;
+}
+
+/**
+ * Quita lo de F16 que venga mal armado en un vehículo ya leído: los `rasgos` de una pieza que no pasan `problemaDeRasgos` (la pieza conserva su malla; van a
+ * `rasgosDescartados` con su motivo) y el `conector` de una unión que no pasa `parejaUnidaBienFormada` (la unión sigue igual; su uid va a `conectoresDescartados`).
+ * El resto del resultado no cambia. Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
+ */
+export function descartarF16MalArmado(r: ResultadoLectura): ResultadoLectura {
+  if (!r.ok) return r;
+  const rasgosDescartados: RasgosDescartados[] = [];
+  const conectoresDescartados: Uid[] = [];
+  const piezas = r.grafo.piezas.map((p) => {
+    if (p.rasgos === undefined) return p;
+    const motivo = problemaDeRasgos(p.rasgos, p.malla);
+    if (motivo === null) return p;
+    rasgosDescartados.push({ pieza: p.uid, motivo });
+    const { rasgos: _quitados, ...resto } = p;
+    return resto;
+  });
+  const uniones = r.grafo.uniones.map((u) => {
+    if (u.conector === undefined || parejaUnidaBienFormada(u.conector, u)) return u;
+    conectoresDescartados.push(u.uid);
+    const { conector: _quitado, ...resto } = u;
+    return resto;
+  });
+  if (!rasgosDescartados.length && !conectoresDescartados.length) return r;
+  return {
+    ...r,
+    grafo: { ...r.grafo, piezas, uniones },
+    ...(rasgosDescartados.length ? { rasgosDescartados } : {}),
+    ...(conectoresDescartados.length ? { conectoresDescartados } : {}),
+  };
+}
+
+/** F16 (D-143): el aviso al abrir un plano que perdió dibujos: «» si no perdió ninguno. Lo del `conector` no se avisa: la unión es la misma. Pura. */
+export function motivoRasgosDescartados(r: ResultadoLectura): string {
+  if (!r.ok || !r.rasgosDescartados?.length) return '';
+  const [primero, ...mas] = r.rasgosDescartados;
+  return mas.length === 0
+    ? `Los dibujos de una pieza ya no se pueden cambiar (${primero!.motivo}): la pieza conserva su forma.`
+    : `Los dibujos de ${mas.length + 1} piezas ya no se pueden cambiar: las piezas conservan su forma.`;
+}
+
+function descartarDano(r: ResultadoLectura): ResultadoLectura {
   if (!r.ok) return r;
   const danosDescartados: Uid[] = [];
   const piezas = r.grafo.piezas.map((p) => {
@@ -282,6 +343,11 @@ export interface Union {
    * (`unionesSinRomper`) hasta «Reparar», que la quita. Solo vale `true`; ausente, une como siempre.
    */
   rota?: true;
+  /**
+   * F16 (D-138, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): los conectores que encajaron, para volver a encontrarlos. No cambia lo que une ni cómo se mueve.
+   * Ausente: una unión como las de siempre. Mal armado, se descarta solo él al leer el plano (`descartarF16MalArmado`).
+   */
+  conector?: ParejaUnida;
 }
 
 /** Tope del recorrido de una corredera que acepta un archivo, en m. */
@@ -427,6 +493,10 @@ export type ResultadoLectura =
       cintasDescartadas?: Uid[];
       /** F13 (D-121): piezas con `dano` mal armado y uniones con `rota` que no es `true` (`descartarDanoMalArmado`): se abren intactas. */
       danosDescartados?: Uid[];
+      /** F16 (D-143): piezas cuyos `rasgos` venían mal armados o ya no eran los de su malla, con el motivo: conservan su malla (`motivoRasgosDescartados`). */
+      rasgosDescartados?: RasgosDescartados[];
+      /** F16 (D-138): uniones cuyo `conector` venía mal armado: siguen uniendo igual, sin él. */
+      conectoresDescartados?: Uid[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**
