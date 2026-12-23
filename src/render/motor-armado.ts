@@ -209,6 +209,8 @@ interface Parte {
   soportes: Map<number, Group>;
   /** El cuerpo de la parte con el vehículo entero. */
   cuerpoInicial: number;
+  /** El cilindro con el que se dibuja siempre una biela o un pistón, aunque se suelte (BL-VR-29); null en lo demás. */
+  dentroDe: Uid | null;
 }
 
 interface MotorDibujado {
@@ -229,6 +231,7 @@ export class DibujoMotoresArmados {
   private readonly motores = new Map<Uid, MotorDibujado>();
   private readonly partes: Parte[] = [];
   private readonly parteDe = new Map<Uid, Parte>();
+  /** El cuerpo con el que se dibuja cada pieza: el suyo, o el de su cilindro si es una biela o un pistón. */
   private readonly cuerpos = new Map<Uid, number>();
 
   constructor(
@@ -238,8 +241,18 @@ export class DibujoMotoresArmados {
     const agregar = (piezas: readonly Uid[], mueve: Parte['mueve']) => {
       const suyas = piezas.filter((uid) => escena.piezas.has(uid) && !this.parteDe.has(uid) && escena.cuerpoDe(uid) !== undefined);
       if (suyas.length === 0) return;
-      for (const uid of suyas) this.cuerpos.set(uid, escena.cuerpoDe(uid)!);
-      const parte: Parte = { piezas: suyas, junta: null, cuerpoJunta: NaN, mueve, soportes: new Map(), cuerpoInicial: escena.cuerpoAlEmpezar?.(suyas[0]!) ?? this.cuerpos.get(suyas[0]!)! };
+      const c = mueve?.motor.cinematica;
+      const dentroDe = c?.bloques[c.partes[mueve!.indice]!.cilindro] ?? null;
+      for (const uid of suyas) this.cuerpos.set(uid, (dentroDe === null ? undefined : escena.cuerpoDe(dentroDe)) ?? escena.cuerpoDe(uid)!);
+      const parte: Parte = {
+        piezas: suyas,
+        junta: null,
+        cuerpoJunta: NaN,
+        mueve,
+        soportes: new Map(),
+        cuerpoInicial: escena.cuerpoAlEmpezar?.(suyas[0]!) ?? this.cuerpos.get(suyas[0]!)!,
+        dentroDe,
+      };
       const juntables = suyas.flatMap((uid) => {
         const p = escena.piezas.get(uid)!;
         const mallas = mallasDe(p);
@@ -308,15 +321,25 @@ export class DibujoMotoresArmados {
     }
   }
 
-  /** Una pieza pasó a otro cuerpo: se va con la pose que tiene ahora. Devuelve false si no es de un motor (la mueve la escena). */
+  /**
+   * Una pieza pasó a otro cuerpo: se va con la pose que tiene ahora. Una biela o un pistón rotos no: se quedan en su última pose dentro de su cilindro, y van con él
+   * si es él quien se suelta (D-150, BL-VR-29). Devuelve false si no es de un motor (la mueve la escena).
+   */
   moverPieza(uid: Uid, cuerpo: number): boolean {
     const parte = this.parteDe.get(uid);
     if (!parte) return false;
-    this.cuerpos.set(uid, cuerpo);
-    this.colgar(uid, parte);
+    if (parte.dentroDe === null) this.llevar(parte, [uid], cuerpo);
+    for (const p of this.partes) if (p.dentroDe === uid) this.llevar(p, p.piezas, cuerpo);
+    return true;
+  }
+
+  private llevar(parte: Parte, piezas: readonly Uid[], cuerpo: number): void {
+    for (const uid of piezas) {
+      this.cuerpos.set(uid, cuerpo);
+      this.colgar(uid, parte);
+    }
     if (parte.mueve) this.posar(parte, this.soporte(parte, cuerpo));
     this.colgarJunta(parte);
-    return true;
   }
 
   /** ¿Va esta pieza en una malla junta (o puede volver a ella)? */
