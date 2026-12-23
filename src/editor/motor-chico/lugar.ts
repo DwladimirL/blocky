@@ -75,6 +75,15 @@ export function lugarDePapel(grafo: GrafoVehiculo, def: BuscarDef, papel: PapelM
   return null;
 }
 
+/** Con qué cierra el motor la biela o el pistón que va en la mano, y qué va a hacer: «se une a la Biela · sube y baja 50 mm»; null si todavía no lo cierra. Pura. */
+export function textoLazo(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, con: Uid): string | null {
+  const t = tramoConPieza(grafo, def, con);
+  if (!t?.ciguenal) return null;
+  const papel = papelDeTipo(tipo);
+  const sube = `sube y baja ${medidaDe(medida('ciguenal', 'carrera'), t.ciguenal)} mm`;
+  return papel === 'piston' && t.biela ? `se une a la Biela · ${sube}` : papel === 'biela' && t.piston ? `se une al Pistón, que ${sube}` : null;
+}
+
 /** Con qué medida entraría la pieza de la mano donde no entra (`Ponerlo de 50 mm`), o null si no es cosa de medidas. Pura. */
 export function arregloEnMano(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, no: NoEncaja | null, con: Uid | null): { medida: string; valor: number; texto: string } | null {
   const papel = papelDeTipo(tipo);

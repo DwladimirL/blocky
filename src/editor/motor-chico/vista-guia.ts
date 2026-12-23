@@ -184,7 +184,7 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
       codigo: 'listo',
       tono: 'listo',
       titulo: 'Listo: gira',
-      texto: `Da la vuelta entera y ${tanques.length > 1 ? 'sus tanques tienen' : 'su tanque tiene'} ${litros} L.`,
+      texto: `Da la vuelta entera y ${tanques.length > 1 ? 'sus tanques tienen' : 'su tanque tiene'} ${litros}\u00a0L.`,
       principal: op.donde === 'vehiculo' ? null : { id: 'girar', texto: 'Verlo girar ▶' },
       secundarias: [...(op.donde === 'mesa' && op.hayVehiculo ? [{ id: 'montar', texto: 'Montar en el vehículo' } as const] : []), ...(op.donde === 'vehiculo' || conVolante ? [] : [{ id: 'volante', texto: 'Volante (opcional): suaviza el giro' } as const])],
       potenciaKW: motor ? calcularMotorCilindros(motor.configuracion).potenciaKW : null,
@@ -194,7 +194,8 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
 
   const papel = PAPEL_QUE_FALTA[f.codigo];
   const piezaDe = (uid: Uid | null | undefined) => grafo.piezas.find((p) => p.uid === uid);
-  const nombre = (uid: Uid) => conArticulo(nombreCortoDe(grafo, def, uid));
+  // Con el nombre que le puso quien arma, sin artículo.
+  const nombre = (uid: Uid) => (piezaDe(uid)!.nombre ? nombreCortoDe(grafo, def, uid) : conArticulo(nombreCortoDe(grafo, def, uid)));
   const donde = (uid: Uid): Vec3 => [...piezaDe(uid)!.posicion];
   const a = f.accion;
   const v: VistaGuia = {
@@ -222,6 +223,7 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
         v.noCompleta = `${mayuscula(o.motivo)}.`;
         // Si lo que estorba no es del motor, quitarlo va primero; si es una pieza suya, lo dice y se puede tomar igual la que falta.
         if (papelDeTipo(piezaDe(o.choca)!.tipo) === null) {
+          v.marcas = [];
           marcar('Estorba', donde(o.choca!), true);
           v.secundarias.push({ id: 'tomar', texto: v.principal.texto });
           v.principal = { id: 'estorbo', texto: `Elegir ${nombre(o.choca!)}` };

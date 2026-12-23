@@ -91,11 +91,21 @@ function llenarPaso(caja: HTMLElement, d: Pick<DatosMedida, 'nombre' | 'valor' |
 
 /** El paso de la medida, en cada barra donde hay sitio para él: siempre dicen lo mismo y se ve el de la barra abierta. */
 export class PasoDeMedida {
-  private readonly cajas: HTMLElement[];
+  private readonly cajas = new Map<HTMLElement, HTMLElement>();
   private firma = '';
 
-  constructor(raiz: HTMLElement, acciones: AccionesMedidas) {
-    this.cajas = huecosDe(raiz, 'medida').map((hueco) => {
+  constructor(
+    private readonly raiz: HTMLElement,
+    private readonly acciones: AccionesMedidas,
+  ) {}
+
+  /** La barra contextual entra a la página con la primera pieza elegida: su hueco se llena cuando aparece. */
+  private llenarHuecos(): boolean {
+    const { acciones } = this;
+    let nuevos = false;
+    for (const hueco of huecosDe(this.raiz, 'medida')) {
+      if (this.cajas.has(hueco)) continue;
+      nuevos = true;
       const caja = document.createElement('div');
       caja.className = 'bl-paso-medida';
       caja.dataset.prueba = 'paso-medida';
@@ -107,17 +117,17 @@ export class PasoDeMedida {
         if (que === 'siguiente') acciones.siguiente();
         else if (que === 'hoja') acciones.abrirHoja();
       });
-      caja.hidden = true;
       hueco.append(caja);
-      return caja;
-    });
+      this.cajas.set(hueco, caja);
+    }
+    return nuevos;
   }
 
   mostrar(d: DatosMedida | null): void {
     const firma = JSON.stringify(d);
-    if (firma === this.firma) return;
+    if (!this.llenarHuecos() && firma === this.firma) return;
     this.firma = firma;
-    for (const caja of this.cajas) {
+    for (const caja of this.cajas.values()) {
       caja.hidden = !d;
       if (!d) continue;
       const varias = d.cuantas > 1;

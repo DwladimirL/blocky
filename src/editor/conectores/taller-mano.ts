@@ -183,6 +183,11 @@ export abstract class TallerMano extends TallerSeleccion {
     return this.guiada;
   }
 
+  /** ¿Se puede dejar donde está? */
+  get cabeEnMano(): boolean {
+    return !!this.candidata?.valida;
+  }
+
   /** ¿Cae ese punto de la pantalla en la pieza que puso la guía, o en el motor donde va? */
   protected tocaLaGuiada(x: number, y: number): boolean {
     const c = this.candidata!.pieza;

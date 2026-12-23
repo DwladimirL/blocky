@@ -24,8 +24,6 @@ export interface GuiaMotorEnJuego {
   readonly diagnostico: DiagnosticoMotor | null;
   /** Lo que muestra; null si no está a la vista. */
   readonly vista: VistaGuia | null;
-  /** Los litros de cada tanque, si no están llenos. En el juego todo tanque empieza lleno: solo lo usan las pruebas. */
-  litros: Readonly<Record<Uid, number>> | undefined;
 }
 
 /** Cuánto queda a la vista «Puse la biela y el pistón», en ms. */
@@ -42,6 +40,7 @@ interface Estado {
 export function registrarGuiaMotor(ctx: Contexto): void {
   const { raiz, escena, entrada, modelo, def, taller, ui } = ctx;
   fijarCerrarLazo(cerrarLazoDeMotor);
+  /** Los litros de cada tanque, si no están llenos. En el juego toda prueba empieza con el tanque lleno. */
   let litros: Readonly<Record<Uid, number>> | undefined;
   /** La última pieza de un motor que se tocó: con nada elegido, la guía sigue hablando de ese. */
   let tocada: Uid | undefined;
@@ -87,7 +86,10 @@ export function registrarGuiaMotor(ctx: Contexto): void {
   const noSePuede = (motivo: string) => ui.aviso(`${motivo[0]!.toUpperCase()}${motivo.slice(1)}.`, 'mal');
 
   const arreglar = (e: Estado): void => {
-    if (!e.diagnostico) return taller.tomarPieza(TIPO_DE_PAPEL.bloque);
+    if (!e.diagnostico) {
+      taller.tomarPieza(TIPO_DE_PAPEL.bloque);
+      return taller.sel.elegir({ tipo: 'nada' });
+    }
     const falta = e.diagnostico.faltas[0];
     const a = falta?.accion;
     if (!falta || !a) return;
@@ -100,8 +102,11 @@ export function registrarGuiaMotor(ctx: Contexto): void {
     const r = hacerAccion(e.grafo, def, falta);
     if (!r.ok) return noSePuede(r.motivo);
     modelo.aplicarConNombre(r.grafo, r.nombre);
-    // Con el tanque puesto la guía ya dice «Listo»: elegirlo solo taparía el motor.
-    if (a.tipo !== 'poner-tanque' && a.tipo !== 'cablear') elegir(r.pieza);
+    if (a.tipo !== 'poner-tanque') return elegir(r.pieza);
+    // El tanque es varias veces más grande que el motor: se encuadran los dos, sin elegirlo.
+    taller.sel.elegir({ tipo: 'nada' });
+    const caja = taller.vistaMesa()?.caja;
+    if (caja) escena.enfocar(caja, true);
   };
 
   const completar = (e: Estado): void => {
@@ -157,17 +162,15 @@ export function registrarGuiaMotor(ctx: Contexto): void {
   };
 
   const pantalla = new PantallaGuia(raiz, hacer);
-  let enRojo: Uid | null = null;
   const refrescar = (): void => {
     const e = estado();
     const tipo = taller.piezaDeMano?.tipo;
     const papel = tipo === undefined ? null : papelDeTipo(tipo);
     const vista = e && (tipo === undefined || taller.guiada ? e.vista : { ...e.vista, marcas: [] });
-    pantalla.mostrar(e && { vista: vista!, masaKg: e.masaKg, enMano: taller.guiada && papel ? NOMBRE_DE_PAPEL[papel] : null }, taller.mesaAbierta !== null);
+    pantalla.mostrar(e && { vista: vista!, masaKg: e.masaKg, enMano: taller.guiada && papel ? { nombre: NOMBRE_DE_PAPEL[papel], entra: taller.cabeEnMano } : null }, taller.mesaAbierta !== null);
     if (ctx.prueba) return;
-    const rojo = tipo === undefined ? (e?.vista.enRojo ?? null) : null;
-    if (rojo !== enRojo) escena.resaltarManejo(rojo ? [{ uid: rojo, nivel: 'rojo' }] : []);
-    enRojo = rojo;
+    // En la mesa no salen las marcas del diagnóstico: la única pieza en rojo es la que dice la guía.
+    if (taller.mesaAbierta !== null) escena.marcarPiezas({ marcadas: e?.vista.enRojo && tipo === undefined ? [{ uid: e.vista.enRojo, nivel: 'rojo', uso: null }] : [], causantes: [] });
   };
   // En el mismo cuadro en que cambia el vehículo: «Listo: gira» no puede quedar a la vista con una pieza de menos.
   modelo.alCambiar(refrescar);
@@ -175,7 +178,7 @@ export function registrarGuiaMotor(ctx: Contexto): void {
   let antes: unknown[] = [];
   const cuadro = () => {
     requestAnimationFrame(cuadro);
-    const ahora = [modelo.vista, taller.sel.seleccion, taller.mesaAbierta, taller.piezaDeMano?.tipo, taller.guiada, ctx.prueba];
+    const ahora = [modelo.vista, taller.sel.seleccion, taller.mesaAbierta, taller.piezaDeMano?.tipo, taller.guiada, taller.cabeEnMano, ctx.prueba];
     if (ahora.some((x, i) => x !== antes[i])) refrescar();
     antes = ahora;
     if (pantalla.visible) pantalla.seguir((p) => escena.aPantalla(p));
@@ -204,6 +207,20 @@ export function registrarGuiaMotor(ctx: Contexto): void {
   });
   mostrarEnAyuda('guia');
 
+  // Para las e2e (`tests/e2e/guia-f17.cjs`): el tanque a medio llenar, que en el juego no pasa, y lo que cuesta volver a calcular y dibujar la guía.
+  if (typeof window !== 'undefined') {
+    (window as unknown as { __blockyGuia?: object }).__blockyGuia = {
+      litros: (l: Record<Uid, number>) => ((litros = l), refrescar()),
+      abrir: (conjunto: string) => taller.abrirMesa(conjunto).ok,
+      medir: () => {
+        const t0 = performance.now();
+        visto = [];
+        refrescar();
+        return performance.now() - t0;
+      },
+    };
+  }
+
   let deAntes: { grafo: GrafoVehiculo; cerca: string | undefined; diagnostico: DiagnosticoMotor | null } | null = null;
   ctx.guiaMotor = {
     get diagnostico() {
@@ -216,13 +233,6 @@ export function registrarGuiaMotor(ctx: Contexto): void {
     },
     get vista() {
       return estado()?.vista ?? null;
-    },
-    get litros() {
-      return litros;
-    },
-    set litros(l) {
-      litros = l;
-      refrescar();
     },
   };
 }

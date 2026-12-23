@@ -393,7 +393,8 @@ export abstract class TallerColocar extends TallerMano {
       // en la superficie sigue en la mano para poner otra, como desde F11.
       if (elegida && (guia === 'conector' || fuente === 'arrastre' || guiada)) this.elegir(null);
       else if (this.conMano) this.volverALaMano();
-      if (elegida) this.sel.elegir(elegida);
+      // La que puso la guía no queda elegida: su barra y sus asas taparían el lugar de la que sigue.
+      if (elegida) this.sel.elegir(guiada ? { tipo: 'nada' } : elegida);
       if (elegida && guia && guia !== 'superficie' && c.objetivo) this.avisarEncaje(c, guia);
       return;
     }

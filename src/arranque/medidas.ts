@@ -25,6 +25,9 @@ export function registrarMedidas(ctx: Contexto): void {
   /** La medida que se eligió en cada tipo de pieza; sin elegir, la principal. */
   const elegida = new Map<string, string>();
   let hojaDe: Uid | null = null;
+  // Para las e2e (`tests/e2e/guia-f17.cjs`): lo que costó el último cambio, sin y con volver a dibujar el vehículo.
+  const ritmo = { ms: 0, total: 0 };
+  if (typeof window !== 'undefined') (window as unknown as { __blockyMedidas?: object }).__blockyMedidas = ritmo;
   /** Lo que dejó dicho el último cambio, mientras el vehículo siga siendo ese. */
   let dicho: { grafo: GrafoVehiculo; texto: string | null } | null = null;
 
@@ -46,15 +49,20 @@ export function registrarMedidas(ctx: Contexto): void {
     if (!p || !m) return;
     const { valor } = pasoDeMedida(m, p, sentido);
     if (valor === medidaDe(m, p)) return;
+    const t0 = performance.now();
     if (p.uid === undefined) taller.medirEnMano(id, valor);
     else {
       const r = cambiarMedida(grafo(), def, p.uid, id, valor);
       if (!r.ok) return ui.aviso(`${r.motivo[0]!.toUpperCase()}${r.motivo.slice(1)}.`, 'mal');
       const texto = textoArrastra(grafo(), r);
+      ritmo.ms = performance.now() - t0;
       modelo.aplicarConNombre(r.grafo, r.nombre, { grupo: `medida:${p.uid}:${id}`, ventanaMs: VENTANA_MS });
       dicho = { grafo: grafo(), texto };
     }
+    const t1 = performance.now();
     refrescar();
+    ritmo.ms += performance.now() - t1;
+    ritmo.total = performance.now() - t0;
   };
   const acciones: AccionesMedidas & { cerrar(): void } = {
     cambiar: (s) => entrada.pulsarUnaVez(s > 0 ? 'medidaMas' : 'medidaMenos', 'toque'),

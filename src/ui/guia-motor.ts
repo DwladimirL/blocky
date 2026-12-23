@@ -11,8 +11,8 @@ export interface DatosGuia {
   vista: VistaGuia;
   /** La masa del conjunto, en kg; null si no hay piezas. */
   masaKg: number | null;
-  /** La pieza que la guía puso en la mano («la biela»); null con la mano vacía. */
-  enMano: string | null;
+  /** La pieza que la guía puso en la mano («la biela») y si entra con la medida que tiene; null con la mano vacía. */
+  enMano: { nombre: string; entra: boolean } | null;
 }
 
 const MARCA: Record<EstadoCosa, string> = { hecho: '✓', ahora: '●', revisa: '●', falta: '' };
@@ -25,9 +25,9 @@ const boton = (id: BotonGuia, texto: string, clase: string, tecla?: string) =>
 export function htmlGuia(d: DatosGuia): string {
   const { vista: v, enMano } = d;
   const m = v.motor;
-  const esLa = enMano?.startsWith('la ');
+  const esLa = enMano?.nombre.startsWith('la ');
   const texto = enMano
-    ? `<p class="bl-guia-texto">${escapar(enMano[0]!.toUpperCase() + enMano.slice(1))} ya está en su lugar. Tóca${esLa ? 'la' : 'lo'} para dejar${esLa ? 'la' : 'lo'} ahí, o arrástra${esLa ? 'la' : 'lo'}.</p>`
+    ? !enMano.entra ? `<p class="bl-guia-texto">Así no entra. Cambia su medida con − y +, o arrástra${esLa ? 'la' : 'lo'} a otro lado.</p>` : `<p class="bl-guia-texto">${escapar(enMano.nombre[0]!.toUpperCase() + enMano.nombre.slice(1))} ya está en su lugar. Tóca${esLa ? 'la' : 'lo'} para dejar${esLa ? 'la' : 'lo'} ahí, o arrástra${esLa ? 'la' : 'lo'}.</p>`
     : `<p class="bl-guia-texto">${v.noCompleta ? `<b>No la puedo completar.</b> ${escapar(v.noCompleta)}` : escapar(v.texto)}</p>`;
   const botones = enMano
     ? ''
