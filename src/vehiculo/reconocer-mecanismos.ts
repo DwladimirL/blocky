@@ -11,7 +11,7 @@ import { ajusteDeCilindro, cifrasMotorArmado, configuracionEquivalente, esCilind
 import type { CilindroArmado, MotorArmado } from '../contratos/catalogo';
 import { esUnionAcople } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { relacionAcople } from './acoples';
 import { cuaternionDe, puntosEnVehiculo, type BuscarDef } from './geometria';
 
@@ -416,8 +416,25 @@ function mecanismoDeMotor(grafo: GrafoVehiculo, def: BuscarDef, motor: MotorArma
   };
 }
 
-/** Los motores armados a mano del vehículo (D-63), con su configuración paramétrica equivalente. Puro: lo usan las cifras, la física del banco y el vehículo. */
+/** Lo reconocido de cada grafo, para no repetirlo dentro de una hoja ni en cada paso de la prueba (D-154). Las uniones y piezas contadas delatan un grafo a medio armar. */
+const RECONOCIDOS = new WeakMap<GrafoVehiculo, { def: BuscarDef; piezas: PiezaColocada[]; uniones: Union[]; cuantas: string; motores: MotorArmado[] }>();
+
+/**
+ * Los motores armados a mano del vehículo (D-63), con su configuración paramétrica equivalente. Puro: lo usan las cifras, el combustible, el diagnóstico, la física
+ * del banco y el vehículo. Guarda el resultado por grafo (D-154): un grafo no se modifica en sitio (`ModeloVehiculo` da uno nuevo por cambio). Solo lectura.
+ */
 export function motoresArmados(grafo: GrafoVehiculo, def: BuscarDef): MotorArmado[] {
+  const cuantas = `${grafo.piezas.length}:${grafo.uniones.length}`;
+  const guardado = RECONOCIDOS.get(grafo);
+  if (guardado && guardado.def === def && guardado.piezas === grafo.piezas && guardado.uniones === grafo.uniones && guardado.cuantas === cuantas) return guardado.motores;
+  const motores = reconocerMotores(grafo, def);
+  RECONOCIDOS.set(grafo, { def, piezas: grafo.piezas, uniones: grafo.uniones, cuantas, motores });
+  return motores;
+}
+
+function reconocerMotores(grafo: GrafoVehiculo, def: BuscarDef): MotorArmado[] {
+  // Sin una pieza cilindro no hay motor armado: es lo de casi todos los vehículos.
+  if (!grafo.piezas.some((p) => esCilindroCombustion(def(p.tipo)))) return [];
   const { cuerpos, deLaPieza } = cuerposDelGrafo(grafo, def);
   const medidas: BielaMedida[] = [];
   bielasManivela(grafo, def, cuerpos, juntasDelGrafo(grafo, def, deLaPieza), medidas);
