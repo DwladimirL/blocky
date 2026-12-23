@@ -27,7 +27,7 @@ import type { ClaseSubelemento, PestanaModelar, PestanaModelarF11 } from '../../
 import type { ResultadoAccion } from '../seleccion';
 import { ModelarF11 } from '../../ui/modelar/controlador';
 import { Dibujar } from '../dibujo/controlador';
-import { ID_PIEZA_BOCETO } from './tipos';
+import { extrasDeHoja, ID_PIEZA_BOCETO } from './tipos';
 import { esMoldeable, type PestanaModelarF16 } from '../../contratos/seleccion';
 import type { Uid } from '../../contratos/comunes';
 
@@ -113,8 +113,7 @@ export abstract class TallerModelarConectar extends TallerMesa {
   }
 
   protected extrasCopia() {
-    const h = this.herramienta;
-    return h?.tipo === 'pieza' ? h.copia?.extras : undefined;
+    return extrasDeHoja(this.herramienta);
   }
 
   /** Gira el vehículo 90° para que su lado izquierdo (−90) o derecho (+90) quede de frente (+Z). Se deshace con Ctrl+Z. */

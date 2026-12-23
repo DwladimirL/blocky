@@ -168,6 +168,8 @@ export type AccionDeFalta =
   | { tipo: 'juntar' }
   /** Cambiar una medida de una pieza al valor que lo arregla. */
   | { tipo: 'ajustar'; pieza: Uid; medida: string; valor: number }
+  /** Elegir la pieza que estorba, para moverla o quitarla (BL-T17-GUIA). */
+  | { tipo: 'elegir'; pieza: Uid }
   | { tipo: 'poner-tanque' }
   | { tipo: 'cablear' }
   | { tipo: 'llenar' };
@@ -265,6 +267,7 @@ export function problemaDeFalta(f: FaltaMotor, grafo: Pick<GrafoVehiculo, 'pieza
     const malo = problemaDeMedida(m, valor);
     if (malo) return `propone una medida que no vale: ${malo}`;
   }
+  if (f.accion?.tipo === 'elegir' && !hay(f.accion.pieza)) return 'propone elegir una pieza que no está';
   if (f.completar?.puede === true && f.completar.piezas.length === 0) return 'ofrece completar sin decir qué pondría';
   if (f.completar?.puede === false && !esTexto(f.completar.motivo)) return 'no dice por qué no se puede completar';
   return null;

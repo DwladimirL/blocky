@@ -7,10 +7,11 @@ import type { FormaDeEncajar } from '../editor/conectores/mano';
 import type { VistaMano } from '../editor/conectores/taller-mano';
 import { formatear } from './cifras';
 import type { DiferenciaStats } from '../contratos/stats';
+import { nuevoHueco } from './mesa';
 import './mano-encaje.css';
 
 export type IconoPlaca = 'gira' | 'fija' | 'no' | 'mueve';
-export type MotivoPlaca = 'grueso' | 'ocupado' | 'choca' | 'pide-pasador';
+export type MotivoPlaca = 'grueso' | 'corta' | 'ocupado' | 'choca' | 'pide-pasador';
 
 export interface TextoPlaca {
   icono: IconoPlaca;
@@ -30,6 +31,9 @@ function textoNoEncaja(v: VistaMano, nombreDe: (uid: string) => string, nombrePr
       // F17 (`MesaDetalle.md` F4): en un agujero chico, las dos medidas y qué hacer.
       if (v.chica && n.medidasMm && !n.motivo.includes('cilindro')) return no('grueso', `No entra: mide ${n.medidasMm[0]} mm y el agujero, ${n.medidasMm[1]}${v.tipo === 'casquillo' ? '. Va sobre un Eje chico' : ''}`);
       return no('grueso', `No entra: ${n.motivo}${n.medidasMm ? ` (${n.medidasMm[0]} y ${n.medidasMm[1]} mm)` : ''}`);
+    // F17: la biela y el pistón no se encuentran con esas medidas.
+    case 'lazo':
+      return no('corta', mayuscula(n.motivo));
     case 'ocupado': {
       const otra = n.con ? nombreDe(n.con) : 'otra pieza';
       const mismo = otra.replace(/ \d+$/, '') === v.nombre;
@@ -49,11 +53,11 @@ const A_DONDE: Record<FormaDeEncajar, string> = { entra: 'a un agujero o a un bo
 const A_DONDE_CHICA: Record<FormaDeEncajar, string> = { ...A_DONDE, entra: 'a un agujero', recibe: 'a un Eje chico' };
 
 /** Lo que dice la placa de la barra: ícono, texto y motivo. `enVivo`: si «Mecanismos en vivo» está encendido (D-47). Pura. */
-export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean }): TextoPlaca {
+export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean; /** F17: con qué cierra la biela o el pistón y qué va a hacer («se une a la Biela · sube y baja 50 mm»). */ lazo?: string | null; /** F17: lo que pesa la pieza con la medida elegida («0,8 kg»). */ peso?: string | null }): TextoPlaca {
   const no = textoNoEncaja(v, opciones.nombreDe, opciones.nombrePropio ?? (() => false));
   if (no) return no;
   const e = v.encaje;
-  const quien = v.pegando ? `Pegar · ${v.nombre}` : v.nombre;
+  const quien = `${v.pegando ? 'Pegar · ' : ''}${v.nombre}${opciones.peso && !v.guiada ? ` · ${opciones.peso}` : ''}`;
   if (e.estado === 'lejos') {
     const texto = !opciones.hayPiezas ? 'toca el suelo del taller para empezar' : `${esFemenino(v.nombre) ? 'acércala' : 'acércalo'} ${opciones.forma && !v.suelto ? (v.chica ? A_DONDE_CHICA : A_DONDE)[opciones.forma] : 'a otra pieza'}`;
     return { icono: 'mueve', texto: `${quien} · ${texto}`, motivo: null };
@@ -64,12 +68,15 @@ export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas:
   // F17 (D-153): con quién engrana, a qué relación y hacia dónde, o por qué no.
   const engrane = v.engrane ? ` · ${v.engrane.texto}` : '';
   if (e.estado === 'superficie') return { icono: 'mueve', texto: `${quien}${nota || (opciones.hayPiezas ? ' · suelta por la superficie' : ' · se apoya en el suelo')}${engrane}${espejo}`, motivo: null };
+  // F17 (D-152): la guía ya la puso en su sitio; falta dejarla ahí.
+  if (v.guiada) return { icono: 'fija', texto: `${quien} · ${opciones.lazo ?? 'ya está en su lugar'}: ${esFemenino(v.nombre) ? 'tócala para dejarla ahí, o arrástrala' : 'tócalo para dejarlo ahí, o arrástralo'}`, motivo: null };
   const c = e.elegido === null ? null : e.candidatos[e.elegido];
   const donde = c?.nombre ?? '';
   const gira = e.union === 'bisagra';
   const desliza = e.union === 'corredera';
   const verbo = e.estado === 'cuadricula' ? `en la ${donde}` : /^(agujero|cilindro)/.test(donde) ? `entra en el ${donde}` : `pasa por el ${donde}`;
-  const queda = gira || desliza ? `va a ${gira ? 'girar' : 'deslizar'}${opciones.enVivo ? '' : ' (al probar, solo con «Mecanismos en vivo»)'}` : `queda ${esFemenino(v.nombre) ? 'fija' : 'fijo'}`;
+  const queda = gira || desliza ? `va a ${gira ? 'girar' : 'deslizar'}${opciones.enVivo || v.tipo.startsWith('motor-') ? '' : ' (al probar, solo con «Mecanismos en vivo»)'}` : `queda ${esFemenino(v.nombre) ? 'fija' : 'fijo'}`;
+  if (opciones.lazo) return { icono: 'mueve', texto: `${quien} · ${verbo} y ${opciones.lazo}${espejo}`, motivo: null };
   return { icono: gira ? 'gira' : desliza ? 'mueve' : 'fija', texto: `${quien} · ${verbo}${nota} · ${queda}${engrane}${espejo}`, motivo: null };
 }
 
@@ -85,6 +92,8 @@ export interface AccionesMano {
   unirAMano(): void;
   deshacer(): void;
   elegirConector(indice: number): void;
+  /** F17: le da a la pieza la medida con que entra. */
+  arreglar(): void;
 }
 
 const ICONOS: Record<IconoPlaca, string> = {
@@ -130,6 +139,7 @@ export class BarraMano {
       <div class="bl-mano-placa" data-prueba="mano-placa">
         <span class="bl-mano-icono" role="img"></span>
         <span class="bl-mano-texto" role="status"></span>
+        <button type="button" class="bl-mano-deshacer" data-mano="arreglar" data-prueba="mano-arreglar" hidden></button>
         <button type="button" class="bl-mano-deshacer" data-mano="deshacer" data-prueba="mano-deshacer">Deshacer</button>
         <button type="button" class="bl-mano-soltar" data-mano="soltar" data-prueba="mano-soltar" data-accion="cancelar" aria-label="Soltar la pieza sin ponerla" title="Soltar la pieza (Esc)">✕</button>
       </div>
@@ -147,6 +157,8 @@ export class BarraMano {
         ${this.mando('mas', '⋯', 'Más', 'mano-mas-boton', 'Eje de giro, espejo y unir a mano')}
         <button type="button" class="bl-mano-colocar" data-mano="colocar" data-accion="confirmar" data-prueba="confirmar" title="Deja la pieza ahí (Intro)">Colocar</button>
       </div>`;
+    // Lo llena el paso de la medida (`src/ui/medidas.ts`).
+    this.caja.querySelector('.bl-mano-fila')!.prepend(nuevoHueco('medida'));
     raiz.append(this.capa, this.caja);
     const parte = (c: string) => this.caja.querySelector<HTMLElement>(c)!;
     this.partes = { icono: parte('.bl-mano-icono'), texto: parte('.bl-mano-texto'), cuenta: parte('[data-mano="siguiente"] .bl-mano-nombre') };
@@ -172,6 +184,7 @@ export class BarraMano {
       case 'suelto': return this.acciones.suelto();
       case 'colocar': return this.acciones.colocar();
       case 'soltar': return this.vista ? this.acciones.soltarPieza() : this.terminarEncajada();
+      case 'arreglar': return this.acciones.arreglar();
       case 'espejo': return this.acciones.espejo();
       case 'libre': return this.acciones.libre();
       case 'unir': return this.acciones.unirAMano();
@@ -239,7 +252,7 @@ export class BarraMano {
     const e = v?.encaje;
     const cuantos = e?.estado === 'conector' ? e.candidatos.length : 0;
     const lejos = !e || e.estado === 'lejos';
-    const firma = JSON.stringify([estado, p, !!v, cuantos, e?.elegido, v?.suelto, v?.eje, v?.espejo, v?.valida, v?.pegando, this.masAbierta]);
+    const firma = JSON.stringify([estado, p, !!v, cuantos, e?.elegido, v?.suelto, v?.eje, v?.espejo, v?.valida, v?.pegando, v?.conectores, v?.arreglo?.texto, this.masAbierta]);
     if (firma === this.firma) return;
     this.firma = firma;
     const d = this.caja.dataset;
@@ -257,6 +270,11 @@ export class BarraMano {
     const boton = (id: string) => this.caja.querySelector<HTMLButtonElement>(`[data-mano="${id}"]`)!;
     const apagar = (id: string, si: boolean) => boton(id).setAttribute('aria-disabled', String(si));
     boton('deshacer').hidden = !encajada;
+    const arreglo = encajada ? null : v?.arreglo;
+    boton('arreglar').hidden = !arreglo;
+    if (arreglo) boton('arreglar').textContent = arreglo.texto;
+    if ((v?.conectores ?? 0) > 1) d.conectores = String(v!.conectores);
+    else delete d.conectores;
     boton('soltar').setAttribute('aria-label', v ? 'Soltar la pieza sin ponerla' : 'Cerrar');
     this.partes.cuenta.textContent = cuantos > 1 ? `Siguiente ${(e!.elegido ?? 0) + 1} de ${cuantos}` : 'Siguiente';
     boton('girar').querySelector('.bl-mano-nombre')!.textContent = e?.estado === 'superficie' || v?.suelto ? 'Girar 15°' : 'Girar 90°';

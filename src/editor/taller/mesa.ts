@@ -24,7 +24,7 @@ import { seleccionDePiezas, type ResultadoAccion } from '../seleccion';
 import type { PuntoEnVehiculo } from '../../vehiculo/geometria';
 import { TallerCamaraGrupo } from './camara-grupo';
 import type { HojaDeAntes, OyentesTaller } from './tipos';
-import { DURACION_TOQUE_MS, MOVIMIENTO_TOQUE_PX } from './tipos';
+import { DURACION_TOQUE_MS, extrasDeHoja, MOVIMIENTO_TOQUE_PX } from './tipos';
 
 /** Cómo se salió de la mesa, para lo que dice la pantalla. */
 export type SalidaMesa =
@@ -385,6 +385,10 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     return this.conMano && this.grafoALaVista().piezas.length > 0;
   }
 
+  protected override get piezasALaVista(): number {
+    return this.grafoALaVista().piezas.length;
+  }
+
   protected override libresOrdenados(): PuntoEnVehiculo[] {
     return puntosLibres(this.grafoALaVista(), this.def);
   }
@@ -407,7 +411,7 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
         this.oyentes.alAviso('Esa pieza va en el vehículo: sal de la mesa para ponerla.');
         return this.elegir(null);
       }
-      if (this.grafoALaVista().piezas.length === 0) return this.ponerPrimera(h.id, h.copia?.extras);
+      if (this.grafoALaVista().piezas.length === 0) return this.ponerPrimera(h.id, extrasDeHoja(h));
     }
     const tenia = this.enMano;
     if (tenia && !(h?.tipo === 'pieza' && h.id === TIPO_CONJUNTO)) {
@@ -539,7 +543,7 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     // El punto de la cara justo debajo de la pieza, que puede no ser el del dedo.
     const bajo = centro.addScaledVector(n, new Vector3(...s.punto).sub(centro).dot(n));
     const donde = deslizarSobreCara(g, this.def, { ...s, punto: bajo.toArray() }, hacia.toArray(), hacia.length() - suma);
-    const libre = donde && candidataEnSuperficie(g, this.def, c.pieza.tipo, donde, this.giroNormal, this.extrasEnMano());
+    const libre = donde && candidataEnSuperficie(g, this.def, c.pieza.tipo, donde, this.giroNormal, this.extrasCopia());
     if (!libre?.valida) return false;
     const junta = conEngranes(g, this.def, libre);
     if (junta.engrane?.caso !== 'engranan') return false;
@@ -548,9 +552,5 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     Object.assign(r, { candidata: junta, superficie: donde, engrane: junta.engrane });
     this.mostrarMano(r);
     return true;
-  }
-
-  private extrasEnMano() {
-    return this.herramienta?.tipo === 'pieza' ? this.herramienta.copia?.extras : undefined;
   }
 }

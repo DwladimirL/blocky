@@ -1,14 +1,18 @@
 // Arranque · F16 (nodo `encaje-conectores`, D-140): engancha la pieza en la mano. El taller calcula el encaje (`ManoEncaje`); aquí se une con la entrada (teclas de
 // `TECLAS_F16`), la barra de la mano, las cifras de antes y después, los botones a la vista según el ritmo, el destello y el aviso para el sonido.
 import type { EncajeEnMano } from '../contratos/conectores';
+import { TIPO_DE_PAPEL } from '../contratos/motor-chico';
 import type { GrafoVehiculo, Union } from '../contratos/vehiculo';
 import { EVENTO_ENCAJE, type DetalleEncaje } from '../editor/conectores/evento';
 import { nombreCortoDe } from '../editor/conectores/nombres';
 import type { VistaMano } from '../editor/conectores/taller-mano';
+import { masaDePiezasKg } from '../ensambles/guardar';
 import { FPS_BAJAR, FPS_SUBIR } from '../rendimiento/calidad';
 import { mecanismosEnVivo } from '../rendimiento/ajustes';
+import { formatear } from '../ui/cifras';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
 import { BarraMano, CifrasDeMano, textoEncajada, textoPlaca } from '../ui/mano-encaje';
+import { textoLazo } from '../editor/motor-chico/lugar';
 import { TIPO_CONJUNTO } from '../editor/mesa/montar';
 import type { Contexto } from './contexto';
 
@@ -51,6 +55,7 @@ export function registrarEncaje(ctx: Contexto): void {
     libre: () => taller.fijarLibre(true),
     unirAMano: () => taller.unirAMano(),
     elegirConector: (i) => taller.elegirEncaje(i),
+    arreglar: () => vista?.arreglo && taller.medirEnMano(vista.arreglo.medida, vista.arreglo.valor),
   });
   const cifras = new CifrasDeMano(() => raiz.querySelector('[data-prueba="panel-stats"]'));
   let relojCifras = 0;
@@ -66,7 +71,9 @@ export function registrarEncaje(ctx: Contexto): void {
       const v = mano && conjunto ? { ...mano, pegando: false } : mano;
       vista = v;
       const no = conjunto ? taller.motivoDeMontaje : null;
-      barra.mostrar(v, v && no ? { icono: 'no', texto: no.texto, motivo: no.motivo as 'choca' } : v && textoPlaca(v, { enVivo: mecanismosEnVivo(), hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(modelo.vista as GrafoVehiculo, def, uid), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
+      const g = modelo.vista as GrafoVehiculo;
+      const puesta = v && ((v.conectores ?? 0) > 1 || (v.tipo === TIPO_DE_PAPEL.piston && v.encaje.estado === 'conector')) ? v.encaje.candidatos[v.encaje.elegido ?? 0]?.puesta.pieza : undefined;
+      barra.mostrar(v, v && no ? { icono: 'no', texto: no.texto, motivo: no.motivo as 'choca' } : v && textoPlaca(v, { enVivo: mecanismosEnVivo(), hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(g, def, uid), peso: v.chica && !conjunto && taller.piezaDeMano ? `${formatear(masaDePiezasKg([{ ...taller.piezaDeMano, uid: '', posicion: [0, 0, 0], rotacion: [0, 0, 0], enGrilla: false }], def), 1)} kg` : null, lazo: puesta === undefined ? null : textoLazo(g, def, v.tipo, puesta), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
       if (v) barra.tomarFoco();
       pedirCifras();
       ctx.alCambiarCandidata();

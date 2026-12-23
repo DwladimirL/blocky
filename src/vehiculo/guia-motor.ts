@@ -235,6 +235,11 @@ export function tramoDe(grafo: GrafoVehiculo, def: BuscarDef, bloque: Uid): Piez
   return leer(grafo, def)?.tramos.find((t) => t.bloque.uid === bloque) ?? null;
 }
 
+/** Los tramos de todos los motores del vehículo, uno por bloque. Pura. */
+export function tramosDe(grafo: GrafoVehiculo, def: BuscarDef): PiezasDelTramo[] {
+  return leer(grafo, def)?.tramos ?? [];
+}
+
 /** El tramo del que es parte una pieza (o que le tocaría a una suelta), o null. Pura. */
 export function tramoConPieza(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): PiezasDelTramo | null {
   return leer(grafo, def)?.tramos.find((t) => [t.bloque, t.ciguenal, t.biela, t.piston, t.culata].some((p) => p?.uid === uid)) ?? null;
@@ -254,6 +259,12 @@ function agrupar(l: Lectura): PiezasDelTramo[][] {
   const grupos = new Map<number, PiezasDelTramo[]>();
   l.tramos.forEach((t, i) => grupos.set(raiz(i), [...(grupos.get(raiz(i)) ?? []), t]));
   return [...grupos.values()];
+}
+
+/** Los motores del vehículo, cada uno con sus bloques, en el orden en que se pusieron. Pura. */
+export function motoresDe(grafo: GrafoVehiculo, def: BuscarDef): Uid[][] {
+  const l = leer(grafo, def);
+  return l ? agrupar(l).map((ts) => ts.map((t) => t.bloque.uid)) : [];
 }
 
 // — Las medidas, como quedó armado —
@@ -543,7 +554,7 @@ function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid
   }
   if (ciguenal && t.apoyo) {
     const estorba = enElPaso(l, ciguenal, delMotor);
-    if (estorba) di('apoyo', 'ciguenal-choca', ciguenal, estorba, null, `El cigüeñal choca con ${nombreDe(l, estorba)}`, `El cigüeñal choca con ${nombreDe(l, estorba)} al girar. Mueve esa pieza, o pon una carrera más corta: ocupa menos.`);
+    if (estorba) di('apoyo', 'ciguenal-choca', ciguenal, estorba, null, `El cigüeñal choca con ${nombreDe(l, estorba)}`, `El cigüeñal choca con ${nombreDe(l, estorba)} al girar. Mueve esa pieza, o pon una carrera más corta: ocupa menos.`, { tipo: 'elegir', pieza: estorba.uid });
   }
 
   // Todo está unido y aun así el juego no lo reconoce: una unión quedó fuera de su sitio. Se dice la peor.

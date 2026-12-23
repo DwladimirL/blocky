@@ -51,11 +51,11 @@ describe('armar solo con el encaje', () => {
 
   it('si la biela no llega al pistón ya puesto, dice los milímetros y la medida que sirve; con esa, cierra', () => {
     const t = armar(['bloque', 'ciguenal', 'piston']);
-    const r = t.apuntar('biela', t.donde('ciguenal', 'munequilla'), COSTADO, { largo: 85 });
+    const r = t.apuntar('biela', t.donde('ciguenal', 'munequilla'), COSTADO, { largo: 75 });
     expect(r.candidata!.valida).toBe(false);
-    expect(r.encaje.noEncaja).toEqual({ encaja: false, codigo: 'lazo', motivo: 'a la biela le faltan 15 mm para llegar al pistón: ponla de 100 mm' });
-    const larga = t.apuntar('biela', t.donde('ciguenal', 'munequilla'), COSTADO, { largo: 110 });
-    expect(larga.encaje.noEncaja!.motivo).toBe('a la biela le sobran 10 mm hasta el pistón: ponla de 100 mm');
+    expect(r.encaje.noEncaja).toEqual({ encaja: false, codigo: 'lazo', motivo: 'a la biela le faltan 25 mm para llegar al pistón: ponla de 100 mm' });
+    const larga = t.apuntar('biela', t.donde('ciguenal', 'munequilla'), COSTADO, { largo: 150 });
+    expect(larga.encaje.noEncaja!.motivo).toBe('a la biela le sobran 50 mm hasta el pistón: ponla de 100 mm');
     t.poner('biela', t.donde('ciguenal', 'munequilla'), COSTADO, { largo: 100 });
     expect(motoresArmados(t.grafo, def)).toHaveLength(1);
   });

@@ -7,7 +7,7 @@ import type { SalidaMesa, VistaMesa } from '../editor/taller/mesa';
 import { masaDePiezasKg } from '../ensambles/guardar';
 import { TableroMesa } from '../render/aislar';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
-import { detalleDeConjunto, EVENTO_ABRIR_MESA, PantallaDeMesa, TEXTO_ENTRADA } from '../ui/mesa';
+import { type AvisoMesa, detalleDeConjunto, EVENTO_ABRIR_MESA, PantallaDeMesa, TEXTO_ENTRADA } from '../ui/mesa';
 import type { Contexto } from './contexto';
 import { conjuntoEnBanco } from './prueba';
 import { diagnosticarEnTaller, masaDelVehiculoKg } from './taller';
@@ -16,6 +16,8 @@ import { diagnosticarEnTaller, masaDelVehiculoKg } from './taller';
 export interface MesaEnJuego {
   /** El id del conjunto abierto; null con la mesa cerrada. */
   readonly conjunto: string | null;
+  /** Dice algo abajo de la escena, con un botón; null lo quita. */
+  avisar(a: AvisoMesa | null): void;
 }
 
 /** Cuánto queda a la vista lo que dice la mesa al cerrarse, en ms. */
@@ -133,5 +135,6 @@ export function registrarMesa(ctx: Contexto): void {
     get conjunto() {
       return taller.mesaAbierta;
     },
+    avisar: (a) => (a ? pantalla.mostrarAviso(a) : pantalla.quitarAviso()),
   };
 }

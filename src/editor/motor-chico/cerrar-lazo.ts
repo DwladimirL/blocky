@@ -3,11 +3,13 @@
 // a la que llega la biela que pide esa carrera. `candidataEnConector` hace las uniones con todo lo que coincide, en un solo paso. Puro: corre en cada movimiento del dedo.
 import { Vector3 } from 'three';
 import { medidaDe, type MedidaAjustable, type MedidasPieza } from '../../contratos/catalogo';
-import type { NoEncaja } from '../../contratos/conectores';
+import type { Vec3 } from '../../contratos/comunes';
+import { recorridoEnCamisa, type NoEncaja } from '../../contratos/conectores';
 import { CONECTORES_MOTOR, MEDIDAS_MOTOR, papelDeTipo, TIPO_DE_PAPEL, type PapelMotor } from '../../contratos/motor-chico';
-import type { PiezaColocada } from '../../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
+import type { BuscarDef } from '../../vehiculo/geometria';
 import { bielasQueSirven, bulonConBiela, conectorEn, marcoDeMotor, poseDeBiela, poseDePiston, tramoConPieza, type MarcoMotor, type PiezasDelTramo } from '../../vehiculo/guia-motor';
-import type { CerrarLazo, PiezaEnLaMano, PoseDeLazo } from '../conectores/candidatas';
+import type { CerrarLazo, LoQueSeMueve, PiezaEnLaMano, PoseDeLazo } from '../conectores/candidatas';
 
 const K = CONECTORES_MOTOR;
 /** Cuánto pueden no coincidir las dos puntas y encajar igual, en m: menos que lo que perdona el encaje de un eje en su agujero (2 mm). */
@@ -24,6 +26,17 @@ const sinChocar = (t: PiezasDelTramo) => [t.bloque, t.ciguenal, t.biela, t.pisto
 function conCiguenalDeFabrica(def: Parameters<CerrarLazo>[1], t: PiezasDelTramo, m: MarcoMotor): MarcoMotor {
   const c = conectorEn(def(TIPO_DE_PAPEL.ciguenal), { uid: '', tipo: TIPO_DE_PAPEL.ciguenal, posicion: [0, 0, 0], rotacion: t.bloque.rotacion, enGrilla: false }, K.ciguenal.munequilla);
   return c ? { ...m, munequilla: { ...c, posicion: c.posicion.add(m.centro) } } : m;
+}
+
+/** El pistón corrido por su cilindro hasta que su bulón quede en `bulon`, con sus topes desde ahí; null si está unido a algo más y no puede ir solo. */
+export function llevarPiston(grafo: GrafoVehiculo, def: BuscarDef, t: PiezasDelTramo, bulon: Vector3): LoQueSeMueve | null {
+  const [p, u] = [t.piston!, t.cilindro!];
+  if (grafo.uniones.some((x) => x.uid !== u.uid && !x.rota && (x.a.pieza === p.uid || x.b.pieza === p.uid))) return null;
+  const va = bulon.clone().sub(conectorEn(def(p.tipo), p, K.piston.bulon)!.posicion);
+  const pieza: PiezaColocada = { ...p, posicion: p.posicion.map((x, i) => Math.round((x + va.getComponent(i)) * 1e4) / 1e4 || 0) as Vec3 };
+  const [camisa, costado] = [conectorEn(def(t.bloque.tipo), t.bloque, K.bloque.cilindro)!, conectorEn(def(p.tipo), pieza, K.piston.costado)!];
+  const recorrido = recorridoEnCamisa(camisa.largoM, costado.largoM, costado.posicion.clone().sub(camisa.posicion).dot(camisa.eje), u.b.pieza === p.uid ? 'b' : 'a');
+  return { piezas: [pieza], uniones: [{ ...u, ...(recorrido ? { recorrido } : {}) }] };
 }
 
 export const cerrarLazoDeMotor: CerrarLazo = (grafo, def, mano, sitio) => {
@@ -49,7 +62,14 @@ export const cerrarLazoDeMotor: CerrarLazo = (grafo, def, mano, sitio) => {
       const hace = falta.addScaledVector(marco.n, -falta.dot(marco.n)).length();
       const difiere = hace - largo / 1000;
       if (Math.abs(difiere) > JUNTAS_M) {
-        const sirve = bielasQueSirven(def, { bloque: t.bloque.medidas, ciguenal: t.ciguenal!.medidas, piston: t.piston.medidas }, hace * 1000)[0];
+        const sirven = bielasQueSirven(def, { bloque: t.bloque.medidas, ciguenal: t.ciguenal!.medidas, piston: t.piston.medidas }, hace * 1000);
+        // Con una biela que sirve en este motor, el pistón corre por su cilindro hasta donde ella llega.
+        const mueve = sirven.includes(largo) && llevarPiston(grafo, def, t, bulon);
+        if (mueve) {
+          const pose = listo(poseDeBiela(mano.def, suyas, marco, marco.munequilla.posicion, bulon));
+          return pose && { ...pose, mueve };
+        }
+        const sirve = sirven[0];
         const arreglo = sirve !== undefined && Math.abs(sirve / 1000 - hace) <= JUNTAS_M ? `ponla de ${sirve} mm` : 'quita el pistón y ponlo después de la biela';
         return no(difiere > 0 ? `a la biela le faltan ${mm(difiere)} mm para llegar al pistón: ${arreglo}` : `a la biela le sobran ${mm(-difiere)} mm hasta el pistón: ${arreglo}`);
       }

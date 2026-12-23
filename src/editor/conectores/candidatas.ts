@@ -11,7 +11,7 @@ import type { BuscarDef } from '../../vehiculo/geometria';
 import { engranesDe, unionesDeEngrane, type Engrane } from '../../vehiculo/engranar';
 import { colliderEscalado, defAjustada, esculpidaDe, medidasLocales } from '../../vehiculo/geometria';
 import { nuevoUid } from '../../vehiculo/modelo';
-import { conQueChoca, controlesDe, puntosUnionCon, type Candidata, type ExtrasPieza } from '../candidata';
+import { conQueChoca, controlesDe, grafoCon, puntosUnionCon, type Candidata, type ExtrasPieza } from '../candidata';
 import { alinearSobreEje, botonesQueAgarran, giroSobreCara, gradosDelGiro, posicionEnCelda, vecR4, type Celda } from './cuadricula';
 import type { SitioConector } from './iman';
 import { conectoresPuestos, guiaDe, parejasPasantes, recibe, type CaraPuesta, type ConectoresPuestos } from './puestos';
@@ -54,7 +54,25 @@ export interface CandidataMano extends Candidata {
   agarrados: Vector3[];
   /** F17 (D-153): qué pasa con el engranaje que toca, si la pieza es un engranaje; null si no toca ninguno. */
   engrane: Engrane | null;
+  /** F17 (BL-T17-GUIA): lo que se corre para que encaje (el pistón baja hasta donde llega la biela), como queda. Entra en el mismo paso de Deshacer. */
+  mueve?: LoQueSeMueve;
 }
+
+/** Piezas ya puestas que cambian de sitio con la que se coloca, y sus uniones que cambian con ellas. */
+export interface LoQueSeMueve {
+  piezas: PiezaColocada[];
+  uniones: Union[];
+}
+
+/** El vehículo con lo que se corre ya en su sitio nuevo; el mismo si no se corre nada. Pura. */
+export function conLoMovido(grafo: GrafoVehiculo, m: LoQueSeMueve | undefined): GrafoVehiculo {
+  if (!m) return grafo;
+  const cambia = <T extends { uid: Uid }>(todas: T[], nuevas: T[]) => todas.map((x) => nuevas.find((n) => n.uid === x.uid) ?? x);
+  return { ...grafo, piezas: cambia(grafo.piezas, m.piezas), uniones: cambia(grafo.uniones, m.uniones) };
+}
+
+/** El vehículo con la pieza de la mano puesta y lo que se corrió para que encajara. Pura. */
+export const grafoConMano = (grafo: GrafoVehiculo, c: Candidata): GrafoVehiculo => grafoCon(conLoMovido(grafo, (c as CandidataMano).mueve), c);
 
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6 || 0;
 
@@ -170,6 +188,8 @@ export interface PoseDeLazo {
   giro: Quaternion;
   /** Piezas con las que no cuenta como choque: el pistón va dentro del bloque. */
   ignorar?: readonly Uid[];
+  /** Lo que se corre para que cierre. */
+  mueve?: LoQueSeMueve;
 }
 
 /**
@@ -218,7 +238,10 @@ export function candidataEnConector(grafo: GrafoVehiculo, def: BuscarDef, mano: 
   }
   const lazo = cerrarLazo?.(grafo, def, mano, s) ?? null;
   if (lazo && 'encaja' in lazo) return { pieza: en(0), uniones: [], controles: [], objetivo, valida: false, motivo: lazo.motivo, noEncaja: lazo, agarrados: [], engrane: null };
-  if (lazo) return cerrar(grafo, def, mano, piezaNueva(grafo, mano, lazo.posicion, lazo.giro), objetivo, new Set(lazo.ignorar));
+  if (lazo) {
+    const c = cerrar(conLoMovido(grafo, lazo.mueve), def, mano, piezaNueva(grafo, mano, lazo.posicion, lazo.giro), objetivo, new Set(lazo.ignorar));
+    return lazo.mueve ? { ...c, mueve: lazo.mueve } : c;
+  }
   const acotar = (t: number) => Math.min(tope, Math.max(-tope, t));
   let tramos: number[];
   if (o.deslizM !== null) tramos = [acotar(o.deslizM)];

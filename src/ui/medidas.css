@@ -1,0 +1,33 @@
+/* Nodos `piezas-chicas` y `piezas-motor` (F17, D-149, `MesaDetalle.md` P1–P4): − medida + en las dos barras y la hoja de medidas. Todo sale de src/estilo/tokens.css. */
+.bl-paso-medida { position: relative; display: flex; align-items: stretch; border-right: 1px solid var(--line); padding-right: 2px; margin-right: 2px; height: 100%; box-sizing: border-box; }
+.bl-paso-medida[hidden], .bl-paso-medida [hidden] { display: none; }
+.bl-hueco--medida { display: flex; flex: none; }
+.bl-paso-medida button { font: inherit; min-width: var(--touch-min); min-height: var(--touch-min); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--ink); cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.bl-paso-medida__boton { font-size: 22px !important; line-height: 1; font-weight: 600 !important; }
+.bl-paso-medida__valor { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 84px !important; padding: 0 var(--space-1); border-radius: var(--radius-m); background: var(--surface-sunken) !important; }
+.bl-paso-medida__valor b { font: 700 15px/18px var(--font-data); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bl-paso-medida__valor small { font-size: 12px; line-height: 14px; font-weight: 600; color: var(--ink-muted); white-space: nowrap; }
+.bl-paso-medida__valor small:empty { display: none; }
+.bl-paso-medida__valor[aria-disabled="true"] { cursor: default !important; }
+.bl-paso-medida__hoja { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0 var(--space-2); font-size: 12px !important; line-height: 14px !important; font-weight: 600 !important; }
+.bl-paso-medida__hoja span { font-size: 20px; line-height: 20px; }
+.bl-paso-medida button:hover { background: var(--surface-sunken); }
+.bl-paso-medida__boton[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.bl-paso-medida button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+/* En la barra de la mano no va la hoja: la pieza todavía no está puesta. */
+.bl-mano .bl-paso-medida__hoja { display: none; }
+
+/* Qué hacer en el tope, o qué cambia con ella: encima de la barra. */
+.bl-paso-medida__nota { position: absolute; left: 0; bottom: calc(100% + var(--space-2)); width: max-content; max-width: 280px; margin: 0; padding: var(--space-1) var(--space-3); box-sizing: border-box; background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-m); font-size: 13px; line-height: 18px; font-weight: 600; pointer-events: none; }
+/* La placa de la mano está justo arriba: la nota va adentro de la barra de abajo. */
+.bl-mano .bl-paso-medida__nota { display: none; }
+body[data-compacto] .bl-paso-medida__valor { min-width: 64px !important; }
+
+.bl-hoja-medidas__fila { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.bl-hoja-medidas__fila:first-child { border-top: 0; }
+.bl-hoja-medidas__fila h4 { margin: 0; font-size: 15px; line-height: 20px; }
+.bl-hoja-medidas__fila .bl-paso-medida { height: 48px; border: 1px solid var(--line-strong); border-radius: var(--radius-m); padding: 0; margin: 0; }
+.bl-hoja-medidas__fila p { grid-column: 1 / -1; margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.bl-hoja-medidas__fila .bl-hoja-medidas__peso { color: var(--ink); font-variant-numeric: tabular-nums; }
+.bl-hoja-medidas__fila .bl-hoja-medidas__nota { color: var(--ink); font-weight: 600; }
+.bl-hoja-medidas__nota[hidden] { display: none; }

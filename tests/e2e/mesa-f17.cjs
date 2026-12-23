@@ -274,13 +274,16 @@ async function probar(nav, t) {
   await paso(() => tomar('piezas-chicas'));
   await paso(() => tomar('motor-bloque'));
   await esperar(500);
-  for (const [id, donde] of [['motor-ciguenal', /agujero/], ['motor-biela', /Cigüeñal/], ['motor-piston', /Biela/], ['motor-culata', /cara de arriba/]]) {
+  for (const [id, donde] of [['motor-ciguenal', /apoyo/], ['motor-biela', /Cigüeñal/], ['motor-piston', /Biela/], ['motor-culata', /cara de arriba/]]) {
     await paso(() => tomar(id));
-    await tocar('[data-mano="siguiente"]');
-    pasos++;
-    const n = await siguienteHasta(donde);
-    if (n < 0) afirmar(false, `${id}: Siguiente llega a su sitio (dice «${await mano()}»)`);
-    pasos += Math.max(0, n);
+    // BL-T17-GUIA: la pieza que falta ya sale en su lugar; «Siguiente» la llevaría a otro.
+    if (!/para dejarl[oa] ahí/.test((await mano()) ?? '')) {
+      await tocar('[data-mano="siguiente"]');
+      pasos++;
+      const n = await siguienteHasta(donde);
+      if (n < 0) afirmar(false, `${id}: Siguiente llega a su sitio (dice «${await mano()}»)`);
+      pasos += Math.max(0, n);
+    }
     await paso(() => tocar('[data-mano="colocar"]'));
   }
   const armado = await grafo();

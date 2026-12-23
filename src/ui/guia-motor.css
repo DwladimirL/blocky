@@ -1,0 +1,55 @@
+/* Nodo `guia-motor` (F17, D-152, `MotorChico.md` v2): la guía del motor en el panel derecho y el aro de lo que falta sobre la escena. Colores y medidas, de src/estilo/tokens.css. */
+/* Con la guía, el título del panel y la masa los dice ella. */
+#bl-app .bl-mesa-panel:has(.bl-guia) > :is(.bl-mesa-panel__titulo, .bl-stats__cuerpo), body[data-clase="M"] #bl-app[data-mano] .bl-mesa-panel:has(.bl-guia):not(.bl-stats--plegado) > .bl-stats__cuerpo { display: none; }
+/* Y la pista del taller sobra: la guía dice qué tocar. «Encajó en…» deja el sitio a «Puse la biela y el pistón». */
+#bl-app:has(.bl-mesa-panel:not([hidden]) .bl-guia) .bl-pista:not(.bl-mesa-pista), #bl-app[data-mesa-aviso="completado"] .bl-mano[data-vacia="si"] { display: none; }
+
+.bl-guia { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); }
+.bl-guia-cabeza { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
+.bl-guia-cabeza h2 { margin: 0; font-size: 16px; line-height: 20px; }
+.bl-guia-cuenta { flex: none; font-size: 13px; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
+.bl-guia-ahora { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius-m); }
+.bl-guia-ahora[data-tono="mal"] { background: var(--worse-tint); border-color: var(--worse); }
+.bl-guia-ahora[data-tono="listo"] { background: var(--better-tint); border-color: var(--better); }
+.bl-guia-ahora h3 { margin: 0; font-size: 16px; line-height: 20px; }
+.bl-guia-ahora[data-tono="listo"] h3 span { color: var(--better); }
+.bl-guia-texto { margin: 0; font-size: 14px; line-height: 19px; overflow-wrap: anywhere; }
+.bl-guia .bl-boton { width: 100%; min-height: var(--touch-min); font-weight: 600; white-space: normal; }
+.bl-guia-otra--suave { background: transparent; border-style: dashed; font-size: 13px; }
+.bl-guia kbd { margin-left: var(--space-1); padding: 0 var(--space-1); border: 1px solid currentColor; border-radius: var(--radius-s); font: 600 12px/16px var(--font-data); white-space: nowrap; }
+body[data-tactil="si"] .bl-guia kbd, body[data-compacto] .bl-guia kbd { display: none; }
+
+.bl-guia-lista { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.bl-guia-lista li { display: flex; align-items: center; gap: var(--space-2); min-height: 26px; }
+.bl-guia-lista small { margin-left: auto; font-size: 13px; color: var(--ink-muted); }
+.bl-guia-marca { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 20px; height: 20px; border: 1.5px solid var(--line-strong); border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 1; }
+.bl-guia-lista [data-estado="hecho"] .bl-guia-marca { background: var(--better); border-color: var(--better); color: var(--surface-raised); }
+.bl-guia-lista :is([data-estado="ahora"], [data-estado="revisa"]) { font-weight: 700; }
+.bl-guia-lista :is([data-estado="ahora"], [data-estado="revisa"]) .bl-guia-marca { background: var(--accent); border-color: var(--on-accent); color: var(--on-accent); }
+.bl-solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bl-guia-cifras { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.bl-guia-cifras :is(.bl-cifra, .bl-cifra__rotulo, .bl-cifra__motivo, .bl-cifra__mueve) { display: block; }
+/* En el teléfono y con el vehículo, solo el problema: la lista y las cifras viven en la mesa. */
+body[data-compacto] .bl-guia :is(.bl-guia-lista, .bl-guia-cifras), .bl-stats:not(.bl-mesa-panel) .bl-guia :is(.bl-guia-lista, .bl-guia-cifras) { display: none; }
+/* En el iPad vertical la guía flota y necesita más alto que las cifras. */
+body[data-clase="M"] .bl-mesa-panel:has(.bl-guia) { max-height: 60%; }
+
+/* La pieza que sigue, en la paleta. */
+.bl-herramienta--sigue:not([aria-pressed="true"]) { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* El lugar de lo que falta. */
+.bl-lugares { position: fixed; inset: 0; z-index: var(--z-hud); overflow: hidden; pointer-events: none; }
+.bl-lugar { position: absolute; left: 0; top: 0; --lado: var(--halo); }
+body[data-tactil="si"] .bl-lugar { --lado: 52px; }
+.bl-lugar-aro { position: absolute; display: grid; place-items: center; width: var(--lado); height: var(--lado); left: calc(var(--lado) / -2); top: calc(var(--lado) / -2); box-sizing: border-box; border: 3px dashed var(--accent); border-radius: 50%; filter: drop-shadow(0 0 1px var(--world-outline)); }
+.bl-lugar--estorba .bl-lugar-aro { border: 3px solid var(--worse); color: var(--worse); font-size: 22px; font-weight: 700; }
+.bl-lugar-texto { position: absolute; bottom: calc(var(--lado) / 2 + var(--space-1)); transform: translateX(-50%); padding: var(--space-1) var(--space-3); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-m); font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.bl-lugar--estorba .bl-lugar-texto { bottom: auto; top: calc(var(--lado) / 2 + var(--space-1)); }
+[data-modo="manejo"] .bl-lugares { display: none; }
+.bl-lugar:not(.bl-lugar--estorba) .bl-lugar-aro { animation: bl-lugar-late 1.6s ease-in-out infinite; }
+:root[data-movimiento="reducido"] .bl-lugar-aro { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-movimiento="normal"]) .bl-lugar-aro { animation: none !important; }
+}
+@keyframes bl-lugar-late { 50% { scale: 1.12; } }
