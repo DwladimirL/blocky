@@ -403,6 +403,10 @@ export interface ContextoAcciones {
   f17?: {
     listas?: readonly IdAccionF17[];
   };
+  /** F18 (D-164): «Separar», que da `accionSepararPara`. Si no está en `listas`, no sale. */
+  f18?: {
+    listas?: readonly IdAccionF18[];
+  };
 }
 
 const MOTIVO_FALTANTE = 'Su tipo ya no está en el catálogo: solo se puede quitar.';
@@ -1159,6 +1163,70 @@ export function accionesConjuntoPara(s: SeleccionConjunto, grafo: GrafoVehiculo,
     { id: 'encuadrar', etiqueta: 'Encuadrar', herramienta: null, disponible: true, lugar: 'mas', boton: 'enfocar' },
   ];
 }
+
+// — F18: separar, y abrir la mesa con una pieza en la mano (D-164, D-166, BL-T18-CONTRATOS) —
+
+/** La acción nueva de F18 en la barra contextual. Las del kit y las de la paleta van en su panel y en el buscador, no en la barra. */
+export const ACCIONES_F18 = ['separar'] as const;
+export type IdAccionF18 = (typeof ACCIONES_F18)[number];
+export const ETIQUETAS_F18: Record<IdAccionF18, string> = { separar: 'Separar' };
+
+export interface AccionSeparar extends Omit<AccionSeleccion, 'id'> {
+  id: IdAccionF18;
+}
+
+/** Lo elegido con lo que viaja con ello: su soldadura y, desde afuera de la mesa, su conjunto entero. En el orden del vehículo. Pura. */
+export function conLoSoldado(piezas: readonly Uid[], grafo: Pick<GrafoVehiculo, 'piezas'>, mesa: string | null = null): Uid[] {
+  const dentro = new Set(piezas);
+  for (let antes = -1; antes !== dentro.size; ) {
+    antes = dentro.size;
+    const suyas = grafo.piezas.filter((p) => dentro.has(p.uid));
+    const soldaduras = new Set(suyas.map((p) => p.soldadura));
+    const conjuntos = new Set(mesa === null ? suyas.map((p) => p.conjunto) : []);
+    for (const p of grafo.piezas) if ((p.soldadura !== undefined && soldaduras.has(p.soldadura)) || (p.conjunto !== undefined && conjuntos.has(p.conjunto))) dentro.add(p.uid);
+  }
+  return grafo.piezas.filter((p) => dentro.has(p.uid)).map((p) => p.uid);
+}
+
+/**
+ * «Separar» para las piezas elegidas (`piezasDeSeleccion` o `piezasDeSeleccionConjunto`); `mesa` es el conjunto abierto. Null si no hay nada elegido o si el bloque SEPARAR
+ * todavía no la puso en `contexto.f18.listas`: no sale ni apagada. Sin ninguna unión hacia afuera sale apagada con su motivo. Pura.
+ */
+export function accionSepararPara(piezas: readonly Uid[], grafo: GrafoVehiculo, contexto: ContextoAcciones = {}, mesa: string | null = null): AccionSeparar | null {
+  const van = new Set(conLoSoldado(piezas, grafo, mesa));
+  if (!van.size || !contexto.f18?.listas?.includes('separar')) return null;
+  const unida = grafo.uniones.some((u) => van.has(u.a.pieza) !== van.has(u.b.pieza));
+  return { id: 'separar', etiqueta: ETIQUETAS_F18.separar, herramienta: null, disponible: unida, ...(unida ? {} : { motivo: 'No está unida a nada más.' }), lugar: 'barra', boton: 'separar' };
+}
+
+/** D-164: cuánto hay que jalar para que una pieza elegida se desprenda, en px de la pantalla. */
+export const UMBRAL_SEPARAR_PX = { raton: 12, dedo: 24 } as const;
+
+/** Qué asa del gizmo hay bajo ese punto de la pantalla (coordenadas del cliente), o null. La da `render-escena` (`Escena.asaBajo`); separar la recibe, no la busca en el gizmo. */
+export type ConsultarAsa = (x: number, y: number) => IdAsa | null;
+
+/** Dónde empezó un arrastre que quizá separa. */
+export interface InicioDeJalar {
+  /** La pieza bajo el puntero, o null. */
+  pieza: Uid | null;
+  /** Lo que dio `ConsultarAsa` en ese punto: con un asa, manda el gizmo. */
+  asa: IdAsa | null;
+  /** Lo elegido en ese momento, ya con lo que viaja con ello (`conLoSoldado`). */
+  elegidas: readonly Uid[];
+  /** Mayús apretada: el arrastre es de la caja de selección. */
+  mayus: boolean;
+}
+
+/** ¿Puede ese arrastre separar algo? Solo si empieza sobre lo ya elegido y fuera de las asas; si no, sigue siendo de la cámara, del gizmo o de la caja. Pura. */
+export function puedeJalar(i: InicioDeJalar): boolean {
+  return i.pieza !== null && i.asa === null && !i.mayus && i.elegidas.includes(i.pieza);
+}
+
+/**
+ * Abre la mesa con una pieza de ese tipo en la mano (D-166: una pieza chica elegida en el buscador). Con la mesa ya abierta, la toma ahí; cerrada, entra a un conjunto nuevo. Si no
+ * se puede, no abre nada y dice por qué. La da `mesa-detalle` (`src/arranque/mesa.ts`) y la usa la paleta.
+ */
+export type AbrirMesaCon = (tipo: string) => { ok: true } | { ok: false; motivo: string };
 
 // — Superficie bajo el puntero (D-90) —
 

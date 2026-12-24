@@ -101,6 +101,7 @@ import { EfectosAgua, type DatosEfectosAgua } from './estela';
 import { mallaAbollada } from './dano';
 import { puntoDeUnion } from '../vehiculo/dano';
 import { SESION_CLIMA_INICIAL, type SesionClima } from '../contratos/clima';
+import { Silueta } from './silueta';
 import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
@@ -274,6 +275,8 @@ export class Escena {
   /** Sin `?f12` (D-108) la Cinta se dibuja quieta: lona oscurecida y chevrones apagados. Lo fija el arranque. */
   cintasQuietas = false;
   private fantasma = new Group();
+  /** F18 (D-167): las piezas que faltan de un kit. Vacía si no hay ninguno abierto. */
+  readonly silueta = new Silueta();
   /** F10 (D-92, BL-P8 `Simetria.md`): el plano X = 0 con el espejo encendido y la gemela de lo que se coloca (contorno de puntos al 50 %). */
   private planoEspejo = new Group();
   private fantasmaGemela = new Group();
@@ -456,7 +459,7 @@ export class Escena {
     this.rejillaVista = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejillaVista.visible = false;
     this.armarFlechaFrente();
-    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles);
+    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles, this.silueta.grupo);
 
     // BL-VR-19 (`Dano.md` DA2): abrir o cerrar la hoja del daño («Ver») pone o quita las insignias numeradas sobre las piezas.
     if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined')
@@ -1902,6 +1905,7 @@ export class Escena {
     this.flechaFrente.visible = false;
     this.rejillaVista.visible = false;
     this.grupoTaller.visible = false;
+    this.silueta.grupo.visible = false;
     if (this.botones) this.botones.grupo.visible = false;
     this.cables.visible = false;
     this.rejilla.visible = false;
@@ -2731,6 +2735,7 @@ export class Escena {
       document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_ACTIVA, { detail: { texto: null, indice: 0, total: 1 } satisfies DetalleCamaraActiva }));
     }
     this.grupoTaller.visible = true;
+    this.silueta.grupo.visible = true;
     if (this.botones) this.botones.grupo.visible = true;
     this.cables.visible = true;
     this.rejilla.visible = true;

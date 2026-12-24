@@ -100,6 +100,16 @@ export const BOTONES = [
   'medidaSiguiente',
   'guiaIr',
   'guiaCompletar',
+  // F18 (BL-T18-CONTRATOS, D-162, D-164, D-166): seguir un kit, separar lo elegido, ir al buscador de piezas y pasar una pieza de etapa. Aditivo: ningún botón de antes cambia.
+  // Teclas en `TECLAS_F18`, de contexto.
+  'kitTomar',
+  'kitCompletar',
+  'kitSiguiente',
+  'kitAnterior',
+  'separar',
+  'paletaBuscar',
+  'etapaSiguiente',
+  'etapaAnterior',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -405,6 +415,49 @@ export type EstadoTeclaMesa = 'abrir' | 'salir';
 /** Los frentes de F17 con teclas. Como en F16, la hoja «?» no las lista hasta que el frente lo pide. */
 export type FrenteF17 = 'mesa' | 'medidas' | 'guia';
 
+// — F18 (BL-T18-CONTRATOS, D-162, D-164, D-166): el kit, separar, el buscador de la paleta y las etapas —
+
+/** Los frentes de F18 con teclas, en el orden en que se pregunta. Cada uno engancha una consulta (`EstadoEntrada.fijarConsultaF18`) y llama a `mostrarEnAyuda` con su nombre. */
+export const FRENTES_F18 = ['kit', 'separar', 'paleta', 'instrucciones'] as const;
+export type FrenteF18 = (typeof FRENTES_F18)[number];
+
+/** Los botones de F18, en el orden de `BOTONES`. Con toque los pulsan los botones en pantalla (`pulsarUnaVez`). */
+export const BOTONES_F18 = ['kitTomar', 'kitCompletar', 'kitSiguiente', 'kitAnterior', 'separar', 'paletaBuscar', 'etapaSiguiente', 'etapaAnterior'] as const satisfies readonly BotonEntrada[];
+export type BotonF18 = (typeof BOTONES_F18)[number];
+
+/** De qué frente es cada botón. */
+export const FRENTE_DE_BOTON_F18 = {
+  kitTomar: 'kit',
+  kitCompletar: 'kit',
+  kitSiguiente: 'kit',
+  kitAnterior: 'kit',
+  separar: 'separar',
+  paletaBuscar: 'paleta',
+  etapaSiguiente: 'instrucciones',
+  etapaAnterior: 'instrucciones',
+} as const satisfies Record<BotonF18, FrenteF18>;
+
+/**
+ * Las teclas de F18, con el formato de `TECLAS_TALLER_F9` y «Ctrl+» delante. Son de contexto: mientras un frente no enganche su consulta, o si dice que no, cada tecla hace lo de
+ * siempre. Con un kit abierto, Q toma la pieza que falta y Mayús + Q completa la etapa (D-162: la guía del motor, que usa las mismas, calla entonces), y «,» y «.» pasan a
+ * otra pieza que falta. Con las instrucciones abiertas y una pieza elegida, «,» y «.» la pasan de etapa; el kit y las instrucciones no están abiertos a la vez.
+ */
+export const TECLAS_F18 = {
+  kitTomar: ['KeyQ'],
+  kitCompletar: ['Shift+KeyQ'],
+  kitSiguiente: ['Period'],
+  kitAnterior: ['Comma'],
+  separar: ['Shift+KeyU'],
+  paletaBuscar: ['Ctrl+KeyF'],
+  etapaSiguiente: ['Period'],
+  etapaAnterior: ['Comma'],
+} as const satisfies Record<BotonF18, readonly string[]>;
+
+/**
+ * Las teclas de F18 que sin su frente ya hacían algo en el taller: Mayús + U abría Conectar igual que la U sola, que lo sigue haciendo, y Q y Mayús + Q son de la guía del motor.
+ */
+export const TECLAS_F18_DE_CONTEXTO = ['KeyQ', 'Shift+KeyQ', 'Shift+KeyU'] as const;
+
 /** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía», «Mundo · Objetos» (dentro de la Vía, F12) y la repetición (F15). */
 export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo' | 'repeticion';
 export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo', 'repeticion'] as const satisfies readonly ModoAyuda[];
@@ -574,6 +627,14 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   medidaSiguiente: { texto: 'Cambiar otra medida de la pieza', grupo: 'piezas' },
   guiaIr: { texto: 'Hacer lo que dice la guía del motor', grupo: 'mecanismos' },
   guiaCompletar: { texto: 'Completar lo que le falta al motor', grupo: 'mecanismos' },
+  kitTomar: { texto: 'Tomar la pieza que falta del kit, ya en su lugar', grupo: 'piezas' },
+  kitCompletar: { texto: 'Completar la etapa del kit', grupo: 'piezas' },
+  kitSiguiente: { texto: 'Pasar a la pieza que falta siguiente', grupo: 'piezas' },
+  kitAnterior: { texto: 'Pasar a la pieza que falta anterior', grupo: 'piezas' },
+  separar: { texto: 'Separar lo elegido de lo que lo une', grupo: 'elegir' },
+  paletaBuscar: { texto: 'Buscar una pieza', grupo: 'piezas' },
+  etapaSiguiente: { texto: 'Pasar la pieza a la etapa siguiente', grupo: 'elegir' },
+  etapaAnterior: { texto: 'Pasar la pieza a la etapa anterior', grupo: 'elegir' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },

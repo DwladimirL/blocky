@@ -124,10 +124,12 @@ export async function leerEnlace(datos: string, tipoExiste: (tipo: string) => bo
     if (!plano) return no('el enlace trae dentro más datos de los que acepta el juego');
     const obj: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plano));
     if (esObjeto(obj) && typeof obj.version === 'number' && obj.version > VERSION_GRAFO) return no('el vehículo es de una versión más nueva del juego: recarga la página');
-    const problema = problemaDeVehiculo(obj);
+    const { vehiculo, motivoKit } = sinKitSucio(obj);
+    const problema = problemaDeVehiculo(vehiculo);
     if (problema) return no(problema);
-    const r = leerVehiculoDePlano({ vehiculo: obj as never }, tipoExiste);
-    return r.ok ? { ok: true, lectura: r } : no(r.motivo);
+    const r = leerVehiculoDePlano({ vehiculo: vehiculo as never }, tipoExiste);
+    if (!r.ok) return no(r.motivo);
+    return { ok: true, lectura: motivoKit ? { ...r, descartesF18: [{ que: 'kit', motivo: motivoKit }] } : r };
   } catch {
     return no(ROTO);
   }
@@ -155,6 +157,18 @@ function valoresLimpios(x: unknown, clave: string, profundidad: number): boolean
   if (Array.isArray(x)) return x.every((v) => valoresLimpios(v, clave, profundidad + 1));
   if (!esObjeto(x)) return false;
   return Object.keys(x).every((k) => !CLAVES_PROHIBIDAS.has(k) && ID.test(k) && valoresLimpios(x[k], k, profundidad + 1));
+}
+
+/**
+ * F18 (D-159): el vehículo sin su kit si este trae algo que no pasa `valoresLimpios`, con el motivo. Un kit solo dice en qué orden se arma: si está sucio, se quita entero antes de
+ * mirar lo demás y el vehículo abre igual. Uno limpio se deja y lo comprueba `leerVehiculoDePlano`. No cambia la entrada. Pura.
+ */
+export function sinKitSucio(obj: unknown): { vehiculo: unknown; motivoKit: string | null } {
+  const g = esObjeto(obj) ? obj.grafo : undefined;
+  // La misma profundidad que tiene dentro del vehículo.
+  if (!esObjeto(obj) || !esObjeto(g) || g.kit === undefined || valoresLimpios(g.kit, 'kit', 2)) return { vehiculo: obj, motivoKit: null };
+  const { kit: _sucio, ...grafo } = g;
+  return { vehiculo: { ...obj, grafo }, motivoKit: 'traen texto o datos que no valen' };
 }
 
 const esVec3Hasta = (x: unknown, tope: number): boolean => Array.isArray(x) && x.length === 3 && x.every((n) => typeof n === 'number' && Math.abs(n) <= tope);
