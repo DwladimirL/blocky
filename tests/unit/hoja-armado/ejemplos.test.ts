@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { ejemplosDelTaller } from '../../../src/arranque/ejemplos';
 import { iniciarRapier } from '../../../src/fisica/simulacion';
 import { motoresArmados } from '../../../src/vehiculo/reconocer-mecanismos';
+import { piezasSinUnir } from '../../../src/vehiculo/unido';
 import { conMotorDeCatalogo, carroSinMotor, def, retrato } from './ayudas';
 
 const ANTES = JSON.parse(readFileSync(new URL('./fijos/antes.json', import.meta.url), 'utf8')) as Record<string, ReturnType<typeof retrato>>;
@@ -20,13 +21,30 @@ beforeAll(async () => {
   await iniciarRapier();
 });
 
+/** Los que traen piezas sin unir (el tanque y el motor de la red de flujo): desde D-165 lo suelto no cuenta, así que su hoja se compara con todo unido. */
+const CON_SUELTAS = ['capas-red', 'capas-red-vacia'];
+function todoUnido(g: ReturnType<typeof carroSinMotor>) {
+  const sueltas = [...piezasSinUnir(g, def)];
+  return { ...g, uniones: [...g.uniones, ...sueltas.map((uid) => ({ uid: `u-${uid}`, tipo: 'fija' as const, a: { pieza: 'b2', punto: 'y+' }, b: { pieza: uid, punto: 'base' } }))] };
+}
+
 describe('sin motor armado, nada cambia', () => {
   it('están todos los ejemplos menos los de motor armado', () => {
     const sin = Object.keys(AHORA).filter((id) => motoresArmados(AHORA[id]!(), def).length === 0);
     expect(Object.keys(ANTES).sort()).toEqual(sin.sort());
   });
+  it('los demás no traen piezas sueltas (`z1`, en los `capas-carro`, es de un tipo que el catálogo no tiene)', () => {
+    expect(Object.keys(ANTES).filter((id) => [...piezasSinUnir(AHORA[id]!(), def)].some((uid) => uid !== 'z1'))).toEqual(CON_SUELTAS);
+  });
   it.each(Object.keys(ANTES))('%s', (id) => {
     const [ahora, antes] = [retrato(AHORA[id]!()), ANTES[id]!];
+    if (CON_SUELTAS.includes(id)) {
+      // Suelto, su motor ya no gasta del tanque; unido, la hoja y el gasto son los de antes.
+      expect(ahora.gastoL).toBe(0);
+      const unido = retrato(todoUnido(AHORA[id]!()));
+      ahora.hoja = unido.hoja;
+      ahora.gastoL = unido.gastoL;
+    }
     for (const [k, v] of Object.entries(antes.hoja)) {
       if (typeof v === 'number') expect(ahora.hoja[k], k).toBeCloseTo(v, 6);
       else expect(ahora.hoja[k], k).toBe(v);

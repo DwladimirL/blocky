@@ -78,19 +78,19 @@ describe('los planos de antes de F18 abren iguales y andan igual', () => {
     igual(r.lectura.grafo, plano('enlace-f17.json').grafo);
     andaIgual(r.lectura.grafo, 'enlace');
   });
-  it('el que lleva una pieza suelta abre igual y no anda más lento que en F17', () => {
+  it('el que lleva una pieza suelta abre igual y anda como sin ella', () => {
     const s = plano('suelta.blocky.json');
     const r = abrir(s);
     sinDescartes(r);
     igual(r.grafo, s.grafo);
-    const antes = JSON.parse(fijo('suelta-velocidad.json')) as { segundos: number; conSueltaKmh: number };
+    const antes = JSON.parse(fijo('suelta-velocidad.json')) as { segundos: number; sinSueltaKmh: number };
     const prueba = new SesionPrueba(r.grafo, def, SUELO_CON_RAMPA, escenaMuda, () => {}, { f12: true, f13: true });
     const a = accionesVacias({ modo: 'manejo', vehiculo: 'tierra' });
     a.ejes.acelerar = 1;
     prueba.fijarAcciones(a);
     for (let i = 0; i < antes.segundos * 60; i++) prueba.avanzar(1 / 60);
-    // Solo un mínimo: D-165 lo hará andar más rápido, y la cifra nueva la fijan las pruebas de SEPARAR.
-    expect(prueba.telemetria.velocidadKmh).toBeGreaterThan(antes.conSueltaKmh - 0.5);
+    // D-165 (BL-VR-33): lo suelto ya no lo frena; anda como si no estuviera (en F17, 28,49 km/h). Es el cambio declarado del criterio 8 de F18.
+    expect(Math.abs(prueba.telemetria.velocidadKmh - antes.sinSueltaKmh)).toBeLessThan(0.5);
     prueba.salir();
   });
 });

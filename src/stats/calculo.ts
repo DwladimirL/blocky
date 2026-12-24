@@ -13,6 +13,7 @@ import { centroDePieza, esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from 
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import { bloquesSinTapa } from '../vehiculo/reconocer-mecanismos';
+import { vehiculoUnido } from '../vehiculo/unido';
 import { cifrasCarro } from './carro';
 import { cifrasCohete, empujeEfectivoN } from './cohete';
 import type { ClaveMotor } from './motor';
@@ -119,7 +120,9 @@ export function velocidadEquilibrio(potenciaW: number, masa: number, cdA: number
   return (lo + hi) / 2;
 }
 
-export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
+/** La hoja del vehículo. Lo suelto (sin camino de uniones hasta el núcleo, D-165) no cuenta en ninguna cifra; la de la masa dice cuánto quedó fuera. */
+export function calcularHoja(completo: GrafoVehiculo, def: BuscarDef): HojaStats {
+  const grafo = vehiculoUnido(completo, def);
   let masa = 0;
   const com = new Vector3();
   for (const p of grafo.piezas) {
@@ -137,6 +140,8 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
     com.divideScalar(masa);
     hoja.centroMasaAltura = cifra('centroMasaAltura', com.y - caja.min.y);
   } else hoja.centroMasaAltura = cifra('centroMasaAltura', null, 'no hay piezas');
+
+  if (grafo !== completo) hoja.masa.queLaMueve = `${hoja.masa.queLaMueve} ${textoSueltas(completo, grafo, def)}`;
 
   const conFuente = consumidoresConFuente(grafo, def);
   const motores = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor');
@@ -230,6 +235,15 @@ export function calcularHoja(grafo: GrafoVehiculo, def: BuscarDef): HojaStats {
     if (hoja.velocidadMax.valor !== null) hoja.velocidadMax = cifra('velocidadMax', null, motivo);
   }
   return hoja;
+}
+
+/** «No cuenta 2 piezas sueltas (50 kg): únelas para que cuenten.» */
+function textoSueltas(completo: GrafoVehiculo, unido: GrafoVehiculo, def: BuscarDef): string {
+  const dentro = new Set(unido.piezas.map((p) => p.uid));
+  const sueltas = completo.piezas.filter((p) => !dentro.has(p.uid));
+  const kg = sueltas.reduce((s, p) => s + (def(p.tipo) ? masaPiezaKg(def(p.tipo)!, p) : 0), 0);
+  const peso = `${kg < 10 ? kg.toFixed(1).replace('.', ',') : String(Math.round(kg))} kg`;
+  return sueltas.length === 1 ? `No cuenta 1 pieza suelta (${peso}): únela para que cuente.` : `No cuenta ${sueltas.length} piezas sueltas (${peso}): únelas para que cuenten.`;
 }
 
 export function sentidoDe(a: number | null, b: number | null): Sentido {

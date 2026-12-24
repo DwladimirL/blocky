@@ -4,6 +4,7 @@ import type { Cifra } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { masaKg } from '../vehiculo/geometria';
+import { vehiculoUnido } from '../vehiculo/unido';
 import { estimarFlotacion } from './flotacion';
 import { cifraEmpujeEnAgua } from '../fisica/helice';
 
@@ -31,7 +32,9 @@ export function rpmQueLaMueve(grafo: GrafoVehiculo, def: BuscarDef, uid: string)
  * «En el agua ≈» (D-114): flota o se hunde, masa a flote y calado en agua dulce y calma; con hélices, el empuje de cada una a punto fijo. null sin piezas (W12:
  * no se muestra). Toda cifra con unidad y qué la mueve; «—» con motivo.
  */
-export function cifrasEnElAgua(grafo: GrafoVehiculo, def: BuscarDef): EnElAgua | null {
+export function cifrasEnElAgua(completo: GrafoVehiculo, def: BuscarDef): EnElAgua | null {
+  // F18 (D-165): lo suelto flota o se hunde por su cuenta.
+  const grafo = vehiculoUnido(completo, def);
   if (grafo.piezas.length === 0) return null;
   const v = estimarFlotacion(grafo, def).vehiculo;
   const cifras: Cifra[] = [cifraMargenAFlote(v.masaAFlote, masaVehiculoKg(grafo, def)), v.calado];

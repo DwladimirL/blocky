@@ -11,7 +11,7 @@ import { iniciarRapier } from '../../../src/fisica/simulacion';
 import { calcularHoja } from '../../../src/stats/calculo';
 import { cajaOrientada, cajaPieza, colliderEscalado, envolventeDeMalla, masaKg, volumenM3 } from '../../../src/vehiculo/geometria';
 import ANTES from './huella-antes.json';
-import { CAT, carroConEsculpida, huella } from './huella';
+import { CAT, carroConEsculpida, huella, UNION_X1 } from './huella';
 
 const BLOQUE = CAT.obtener('bloque')!;
 const HUECO: Esculpido = { ...esculpidoInicial(BLOQUE), huecos: [{ id: 'h1', tipo: 'caja', posicion: [0, 0, 0], medidas: [0.2, 0.2, 0.54] }] };
@@ -49,8 +49,8 @@ describe('masa y volumen desde la malla', () => {
   });
 
   it('la masa de la hoja (calcularHoja) cuenta la malla', () => {
-    const conMalla: GrafoVehiculo = { ...CARRO_EJEMPLO, piezas: [...CARRO_EJEMPLO.piezas, base({ uid: 'x1', posicion: [0, 1.5, 0], malla: mallaDe(HUECO) })] };
-    const sinMalla: GrafoVehiculo = { ...CARRO_EJEMPLO, piezas: [...CARRO_EJEMPLO.piezas, base({ uid: 'x1', posicion: [0, 1.5, 0] })] };
+    const conMalla: GrafoVehiculo = { ...CARRO_EJEMPLO, piezas: [...CARRO_EJEMPLO.piezas, base({ uid: 'x1', posicion: [0, 1.5, 0], malla: mallaDe(HUECO) })], uniones: [...CARRO_EJEMPLO.uniones, UNION_X1] };
+    const sinMalla: GrafoVehiculo = { ...CARRO_EJEMPLO, piezas: [...CARRO_EJEMPLO.piezas, base({ uid: 'x1', posicion: [0, 1.5, 0] })], uniones: [...CARRO_EJEMPLO.uniones, UNION_X1] };
     const def = CAT.obtener;
     const diferencia = calcularHoja(sinMalla, def).masa.valor! - calcularHoja(conMalla, def).masa.valor!;
     const masaHueco = masaKg(BLOQUE, base()) * (0.02 / 0.125);
@@ -76,6 +76,13 @@ describe('envolvente desde la malla', () => {
 
 describe('un plano sin malla da lo mismo que antes', () => {
   it('carro de ejemplo y carro con una esculpida: masa, volumen, cajas, hoja y 60 pasos de física iguales a develop', () => {
-    expect(JSON.parse(JSON.stringify({ carro: huella(CARRO_EJEMPLO), esculpida: huella(carroConEsculpida()) }))).toEqual(ANTES);
+    const ahora = JSON.parse(JSON.stringify({ carro: huella(CARRO_EJEMPLO), esculpida: huella(carroConEsculpida()) })) as typeof ANTES;
+    expect(ahora.carro).toEqual(ANTES.carro);
+    // La esculpida va suelta y ya no pesa en el carro ni lo frena (D-165): tras un segundo a fondo, los cuerpos quedan a milímetros de donde quedaban.
+    const { cuerpos, ...resto } = ahora.esculpida;
+    const { cuerpos: antes, ...restoAntes } = ANTES.esculpida;
+    expect(resto).toEqual(restoAntes);
+    expect(cuerpos.map((c) => c.piezas)).toEqual(antes.map((c) => c.piezas));
+    cuerpos.forEach((c, i) => c.pos.forEach((x, k) => expect(Math.abs(x - antes[i]!.pos[k]!), `cuerpo ${i}, eje ${k}`).toBeLessThan(0.01)));
   });
 });
