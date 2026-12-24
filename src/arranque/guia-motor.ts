@@ -7,7 +7,7 @@ import { piezasDe } from '../contratos/seleccion';
 import { vehiculoParcial, type GrafoVehiculo } from '../contratos/vehiculo';
 import { fijarCerrarLazo } from '../editor/conectores/candidatas';
 import { unidoA } from '../editor/mesa/conjuntos';
-import { hacerAccion, TIPO_TANQUE } from '../editor/motor-chico/acciones';
+import { hacerAccion, unirVolante, TIPO_TANQUE } from '../editor/motor-chico/acciones';
 import { cerrarLazoDeMotor } from '../editor/motor-chico/cerrar-lazo';
 import { lugarDePapel } from '../editor/motor-chico/lugar';
 import { GUIA_SIN_BLOQUE, GUIA_VACIA, vistaDeGuia, type BotonGuia, type VistaGuia } from '../editor/motor-chico/vista-guia';
@@ -158,6 +158,13 @@ export function registrarGuiaMotor(ctx: Contexto): void {
         return;
       case 'volante':
         return taller.tomarPieza(TIPO_DE_PAPEL.volante);
+      case 'unir-volante': {
+        const r = d && unirVolante(e.grafo, def, d.bloque);
+        if (!r) return;
+        if (!r.ok) return noSePuede(r.motivo);
+        modelo.aplicarConNombre(r.grafo, r.nombre);
+        return elegir(r.pieza);
+      }
       case 'otro-motor':
         return e.vista.motor ? elegir(e.vista.motor.bloqueDelOtro) : undefined;
     }
