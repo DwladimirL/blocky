@@ -1,7 +1,7 @@
 // F17 (BL-T17-ARREGLOS): los seis arreglos de la revisión en vivo (H1 a H6, `BL/revisiones/F17-vivo.md`), como los encontró, y los chicos H8, H11 y H12.
 // - Con el dedo en 1024 × 1366 (iPad Air 13" vertical) y con el ratón en 1280 × 800, sobre el `dist/` que haya (hace falta `npx vite build`).
 // - Los siete órdenes de armado de la revisión y empezar por cualquier pieza: tocando solo lo que dice la pantalla terminan en «Listo» y giran.
-// Uso: node tests/e2e/arreglos-f17.cjs   (no corre en el CI). SOLO=laptop|ipad deja un tamaño; PARTE=h1,h2,h3,h4,h5,h6,ordenes,ritmo unas partes; PUERTO=<n> permite correrlos a la vez;
+// Uso: node tests/e2e/arreglos-f17.cjs   (no corre en el CI). SOLO=laptop|ipad deja un tamaño; PARTE=h1,h2,h3,h4,h5,h6,ordenes,volante,ritmo unas partes; PUERTO=<n> permite correrlos a la vez;
 // CAPTURAS=<carpeta>; DIST=<raíz de otra construcción> repite el recorrido sobre ella, para las capturas de antes.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -15,7 +15,7 @@ const TAMANOS = [
   { id: 'ipad-1024x1366', w: 1024, h: 1366, tactil: true },
   { id: 'laptop-1280x800', w: 1280, h: 800, tactil: false },
 ].filter((t) => !process.env.SOLO || t.id.includes(process.env.SOLO));
-const PARTES = process.env.PARTE?.split(',') ?? ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ordenes', 'ritmo'];
+const PARTES = process.env.PARTE?.split(',') ?? ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ordenes', 'volante', 'ritmo'];
 const PIEZAS = ['bloque', 'ciguenal', 'biela', 'piston', 'culata'];
 const fallas = [];
 
@@ -345,6 +345,25 @@ async function probar(nav, t, carros) {
         if (!r.listo) await foto(`orden-${orden.join('-')}`);
         afirmar(r.listo && una && (await gira()), `orden ${orden.join(', ')}: «Listo», una de cada una y gira${r.vistos.length > 1 || !r.listo ? ` (${r.vistos.join(' › ')})` : ''}`);
       }
+    },
+
+    // BL-VR-31: el volante que se puso primero no queda suelto al lado del motor.
+    async volante() {
+      await mesa();
+      await tomar('volante');
+      const r = await seguir();
+      const unido = (g) => {
+        const uid = (tipo) => g.piezas.find((p) => p.tipo === `motor-${tipo}`)?.uid;
+        return g.uniones.some((u) => [u.a.pieza, u.b.pieza].includes(uid('volante')) && [u.a.pieza, u.b.pieza].includes(uid('ciguenal')));
+      };
+      await foto('volante-suelto');
+      const antes = await grafo();
+      afirmar(r.listo && !unido(antes) && (await ve('[data-guia="unir-volante"]')), `volante primero: «Listo» y la guía ofrece «${await leer('[data-guia="unir-volante"]')}» (${r.vistos.join(' › ')})`);
+      await tocar('[data-guia="unir-volante"]');
+      const g = await grafo();
+      await foto('volante-unido');
+      afirmar(unido(g) && g.piezas.length === antes.piezas.length && (await codigo()) === 'listo' && !(await ve('[data-guia="volante"], [data-guia="unir-volante"]')), 'un toque lo une al cigüeñal, sin otro volante, y sigue en «Listo»');
+      afirmar(await gira(), 'con el volante unido, gira');
     },
 
     // La guía con el motor de fábrica y con el tanque puesto (H12): la cámara encuadra el motor.

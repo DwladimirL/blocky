@@ -11,8 +11,6 @@ import './mesa.css';
 export const ID_PIEZAS_CHICAS = 'piezas-chicas';
 /** Lo pide la paleta del taller; lo oye `src/arranque/mesa.ts`. */
 export const EVENTO_ABRIR_MESA = 'bl:abrir-mesa';
-/** Lo que dice la mesa la primera vez. */
-export const TEXTO_ENTRADA = 'Las chicas se arman en su mesa, con zoom, y vuelven ya armadas';
 /** El largo del nombre de un conjunto, en caracteres (`nombreConjuntoBienFormado`). */
 export const LARGO_NOMBRE_CONJUNTO = 24;
 
