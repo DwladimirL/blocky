@@ -53,6 +53,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { agujerosLocales } from '../vehiculo/agujeros';
+import { bordesDePieza } from './bordes';
 import { BotonesTaller, botonesVisibles } from './botones';
 import { esParametrica, geometriaForma, medidasForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
 import { contornoSoldadura } from './contorno';
@@ -639,8 +640,8 @@ export class Escena {
     return this.colores[def.categoria] ?? this.colores.otro!;
   }
 
-  private contorno(m: Mesh): LineSegments {
-    const l = new LineSegments(new EdgesGeometry(m.geometry, 30), new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }));
+  private contorno(m: Mesh, bordes: BufferGeometry = new EdgesGeometry(m.geometry, 30)): LineSegments {
+    const l = new LineSegments(bordes, new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }));
     l.position.copy(m.position);
     l.quaternion.copy(m.quaternion);
     l.scale.copy(m.scale);
@@ -867,7 +868,7 @@ export class Escena {
       // El hueco de una pieza faltante ya trae su borde discontinuo.
       if (enSoldadura.has(p.uid) || m.userData.hueco) this.grupoTaller.add(m);
       else {
-        const contorno = this.contorno(m);
+        const contorno = this.contorno(m, bordesDePieza(def(p.tipo), p, m.geometry));
         this.contornosTaller.set(p.uid, contorno);
         this.grupoTaller.add(m, contorno);
       }

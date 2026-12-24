@@ -121,7 +121,7 @@ export function botonesQueAgarran(a: CaraPuesta, b: CaraPuesta): { a: string; b:
 }
 
 /** Lo que hace falta de una pieza para saber si tapa un punto: su caja y, si es un cilindro entero, su eje y su radio. */
-interface Tapa {
+export interface Tapa {
   uid: Uid;
   caja: CajaOrientada;
   alcance: number;
@@ -152,15 +152,18 @@ function dentroDe(t: Tapa, p: Vector3): boolean {
   return d.addScaledVector(t.redondo.eje, -largo).length() <= t.redondo.radio + 1e-4;
 }
 
+/** Lo que tapa cada pieza del vehículo: quien pregunta por muchas caras seguidas lo saca una vez y lo pasa (con 100 piezas, 50 000 miradas menos). */
+export function tapasDe(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef): readonly Tapa[] {
+  return grafo.piezas.flatMap((p) => tapaDe(def, p) ?? []);
+}
+
 /** Si un botón de la cara está tapado por otra pieza; null si no hay ninguna cerca. */
-function quienTapa(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, cara: CaraPuesta): ((lugar: number) => boolean) | null {
+function quienTapa(tapas: readonly Tapa[], cara: CaraPuesta): ((lugar: number) => boolean) | null {
   const altoM = ALTO_BOTON_M * escalaDeBoton(cara.cara.pasoM);
   const cerca: Tapa[] = [];
   const alcanceCara = alcanceDeCara(cara.cara) + altoM;
-  for (const p of grafo.piezas) {
-    if (p.uid === cara.pieza) continue;
-    const t = tapaDe(def, p);
-    if (t && t.caja.centro.distanceTo(cara.centro) <= t.alcance + alcanceCara) cerca.push(t);
+  for (const t of tapas) {
+    if (t.uid !== cara.pieza && t.caja.centro.distanceTo(cara.centro) <= t.alcance + alcanceCara) cerca.push(t);
   }
   if (!cerca.length) return null;
   return (i) => {
@@ -170,15 +173,15 @@ function quienTapa(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, cara: C
 }
 
 /** Los lugares de una cara que ninguna otra pieza tapa (N16): se dibujan y reciben una pieza. */
-export function lugaresLibres(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, cara: CaraPuesta): number[] {
-  const tapado = quienTapa(grafo, def, cara);
+export function lugaresLibres(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, cara: CaraPuesta, tapas: readonly Tapa[] = tapasDe(grafo, def)): number[] {
+  const tapado = quienTapa(tapas, cara);
   return tapado ? cara.cara.lugares.filter((i) => !tapado(i)) : cara.cara.lugares;
 }
 
 /** ¿Le queda a la cara algún lugar libre? `fino`: para una pieza chica, que cabe entre los botones grandes. */
-export function quedaLugar(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, cara: CaraPuesta, fino: boolean): boolean {
+export function quedaLugar(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, cara: CaraPuesta, fino: boolean, tapas: readonly Tapa[] = tapasDe(grafo, def)): boolean {
   const c = fino ? enFino(cara) : cara;
-  const tapado = quienTapa(grafo, def, c);
+  const tapado = quienTapa(tapas, c);
   return tapado ? c.cara.lugares.some((i) => !tapado(i)) : c.cara.lugares.length > 0;
 }
 

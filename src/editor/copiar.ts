@@ -3,6 +3,7 @@
 // y se engancha a un punto de unión como cualquier pieza nueva. Así nunca queda una copia suelta ni metida dentro de otra.
 import { Box3, Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
+import { papelDeTipo, type PapelMotor } from '../contratos/motor-chico';
 import type { AsignacionControl, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -149,6 +150,9 @@ export interface ResultadoPegar {
   avisos: string[];
 }
 
+/** Las piezas de un motor chico que se mueven dentro del bloque. */
+const GIRA_EN_EL_MOTOR: ReadonlySet<PapelMotor | null> = new Set<PapelMotor | null>(['ciguenal', 'biela', 'piston']);
+
 /** Un id de soldadura que no usa ninguna pieza (ni las que ya se dieron): `nuevoUid` no mira las soldaduras. */
 function soldaduraNueva(g: GrafoVehiculo, dadas: ReadonlyMap<string, string>): string {
   const usadas = new Set<string>([...g.piezas.flatMap((p) => (p.soldadura ? [p.soldadura] : [])), ...dadas.values()]);
@@ -249,7 +253,9 @@ export function pegarGrupo(grafo: GrafoVehiculo, def: BuscarDef, copia: GrupoCop
   }
   const par = (u: Union) => [u.a.pieza, u.b.pieza].sort().join('|');
   const paresMoviles = new Set(moviles.map(par));
-  const contacto = unionesPorContacto(g, def, grupo).filter((u) => !paresMoviles.has(par(u)));
+  // BL-VR-31 (H10): lo que gira en un motor chico no se pega por contacto a lo de al lado: la punta de un cigüeñal queda a ras del bloque, y pegada a otro motor los trababa a los dos.
+  const deAdentro = (uid: Uid) => GIRA_EN_EL_MOTOR.has(papelDeTipo(g.piezas.find((p) => p.uid === uid)!.tipo));
+  const contacto = unionesPorContacto(g, def, grupo).filter((u) => !paresMoviles.has(par(u)) && deAdentro(u.a.pieza) === deAdentro(u.b.pieza));
   g.uniones.push(...contacto);
   const avisos: string[] = [];
   const hayResto = g.piezas.length > grupo.size;
