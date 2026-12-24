@@ -24,6 +24,8 @@ function sustentacionCapa(grafo: GrafoVehiculo): number {
 const conAletas = (g: GrafoVehiculo, aletas: { uid: string; posicion: [number, number, number]; rotacion: [number, number, number] }[]): GrafoVehiculo => ({
   ...g,
   piezas: [...g.piezas, ...aletas.map((a) => ({ ...a, tipo: 'aleta', enGrilla: false }))],
+  // Unidas: una aleta suelta no es del vehículo (D-165).
+  uniones: [...g.uniones, ...aletas.map((a) => ({ uid: `u-${a.uid}`, tipo: 'fija' as const, a: { pieza: g.piezas[0]!.uid, punto: 'y+' }, b: { pieza: a.uid, punto: 'base' } }))],
 });
 
 describe('criterio 4 · el avión pequeño', () => {

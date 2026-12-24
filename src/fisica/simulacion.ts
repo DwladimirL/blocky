@@ -79,6 +79,7 @@ import {
 import { Actuadores } from './actuadores';
 import { Acoples, entradasEscape, type EjeAcople, type EntradaAcople } from './acoples';
 import { relacionAcople } from '../vehiculo/acoples';
+import { partesUnidas, vehiculoUnido } from '../vehiculo/unido';
 import type { AvisoActuador, EntradaActuador, EstadoActuadorFisica, FuerzaAplicada } from './actuadores';
 import { datosAletas } from './aletas';
 import type { PlanTren, SalidaTren } from './tren-motriz';
@@ -553,6 +554,9 @@ export class SimulacionVehiculo {
   /** La medida del último corte: energía cinética de todo el vehículo y posición de lo que cuelga, justo antes y justo después de partir (criterio 12). */
   ultimoCorte: MedidaCorte | null = null;
 
+  /** F18 (D-165): el vehículo sin lo suelto (el mismo grafo si todo está unido). De aquí salen la masa, el aire, el centro de masa y el reparto; lo suelto es su propio cuerpo. */
+  private readonly unido: GrafoVehiculo;
+  private readonly delVehiculo: ReadonlySet<Uid>;
   /** La copia del grafo que arma la física: sin las uniones `rota` (F13, D-121: una unión rota no une; lo que colgaba de ella va suelto desde el inicio). */
   private readonly grafo: GrafoVehiculo;
 
@@ -573,6 +577,9 @@ export class SimulacionVehiculo {
     this.eventos = this.f13 ? new RAPIER.EventQueue(true) : null;
     if (opciones.clima) this.sesionClima = opciones.clima;
     this.creacionDe = escenario.convoy && escenario.via ? (opciones.creacionDe ?? new Map()) : new Map();
+    // En el banco no se separa nada: lo que se mide está puesto en la mesa, y un tanque solo cableado también lo alimenta.
+    this.unido = escenario.banco ? grafo : vehiculoUnido(grafo, def, this.creacionDe);
+    this.delVehiculo = new Set(this.unido.piezas.map((p) => p.uid));
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
     this.mundo = new RAPIER.World(new RAPIER.Vector3(0, -g0, 0));
     this.mundo.timestep = PASO_FISICA_S;
@@ -643,8 +650,8 @@ export class SimulacionVehiculo {
     this.origen.set(ap.posicion[0], ap.posicion[1] + elevar, ap.posicion[2]);
     this.rumbo = cuaternionDe([0, ap.rumboGrados, 0]);
     // Arrastre del cuerpo (BL-T8-AIRE): sin las aletas ni las alas, que llevan el suyo (`aplicarAletasTierra`).
-    this.cdA = cdACuerpoVehiculoM2(this.grafo, this.def);
-    this.cohete = datosCohete(this.grafo, this.def);
+    this.cdA = cdACuerpoVehiculoM2(this.unido, this.def);
+    this.cohete = datosCohete(this.unido, this.def);
     if (this.cohete) this.calcularInerciaDeControl(this.cohete);
     this.aletasTierra = this.cohete ? [] : datosAletas(this.grafo, this.def);
     this.actuadores = null;
@@ -773,9 +780,13 @@ export class SimulacionVehiculo {
           this.cintasPieza.push(uid);
         }
       }
-      this.masaTotal += masaGrupo;
-      this.masaCreacion.set(creacion(grupo[0]!), (this.masaCreacion.get(creacion(grupo[0]!)) ?? 0) + masaGrupo);
-      if (masaGrupo > masaMayor && (this.creacionDe.size === 0 || creacion(grupo[0]!) === primera)) {
+      // F18 (D-165): un cuerpo suelto no suma a la masa del vehículo ni puede ser el chasis.
+      const cuenta = this.delVehiculo.has(grupo[0]!);
+      if (cuenta) {
+        this.masaTotal += masaGrupo;
+        this.masaCreacion.set(creacion(grupo[0]!), (this.masaCreacion.get(creacion(grupo[0]!)) ?? 0) + masaGrupo);
+      }
+      if (cuenta && masaGrupo > masaMayor && (this.creacionDe.size === 0 || creacion(grupo[0]!) === primera)) {
         masaMayor = masaGrupo;
         this.chasis = id;
       }
@@ -876,21 +887,30 @@ export class SimulacionVehiculo {
       );
       this.bolaDeRueda.set(p.uid, bola);
       this.apoyoDeRueda.set(p.uid, apoyoDe(p.uid).otro);
+      if (!this.delVehiculo.has(p.uid)) continue;
       this.masaTotal += mRueda;
       this.masaCreacion.set(creacion(p.uid), (this.masaCreacion.get(creacion(p.uid)) ?? 0) + mRueda);
     }
 
     // Parámetros de cada rueda: eje, lado, suspensión y agarre.
-    const centro = centroDeMasa(this.grafo, this.def);
-    const delanteras = new Set(ruedasDelanteras(this.grafo, this.def));
+    const centro = centroDeMasa(this.unido, this.def);
+    const delanteras = new Set(ruedasDelanteras(this.unido, this.def));
     this.conDireccion = delanteras.size > 0;
-    this.distanciaEjesM = distanciaEntreEjesM(this.grafo, this.def);
-    this.agarreMinimo = Math.min(1e9, ...[...ruedaDeRayo].map((u) => parametrosDeRueda(this.def, this.grafo, u)?.agarreMu ?? 1));
-    const nRuedas = Math.max(1, ruedaDeRayo.size);
+    this.distanciaEjesM = distanciaEntreEjesM(this.unido, this.def);
+    this.agarreMinimo = Math.min(1e9, ...[...ruedaDeRayo].filter((u) => this.delVehiculo.has(u)).map((u) => parametrosDeRueda(this.def, this.grafo, u)?.agarreMu ?? 1));
+    const nRuedas = Math.max(1, [...ruedaDeRayo].filter((u) => this.delVehiculo.has(u)).length);
     // F8: en un convoy, cada rueda sostiene la masa de su creación (una locomotora pesada y un vagón liviano no se reparten el peso entre sí).
     const ruedasDe = new Map<string, number>();
-    for (const uid of ruedaDeRayo) ruedasDe.set(creacion(uid), (ruedasDe.get(creacion(uid)) ?? 0) + 1);
+    for (const uid of ruedaDeRayo) if (this.delVehiculo.has(uid)) ruedasDe.set(creacion(uid), (ruedasDe.get(creacion(uid)) ?? 0) + 1);
+    // F18 (D-165): las ruedas de una parte suelta (un eje con sus ruedas al lado del carro) sostienen esa parte, no el vehículo.
+    const partes = this.delVehiculo.size < this.grafo.piezas.length ? partesUnidas(this.grafo) : null;
+    const masaPorRuedaSuelta = (uid: Uid) => {
+      const suyas = this.grafo.piezas.filter((p) => partes!.get(p.uid) === partes!.get(uid));
+      const masa = suyas.reduce((suma, p) => suma + (this.def(p.tipo) ? masaPiezaKg(this.def(p.tipo)!, p) : 0), 0);
+      return masa / Math.max(1, suyas.filter((p) => ruedaDeRayo.has(p.uid)).length);
+    };
     const masaPorRuedaDe = (uid: Uid) =>
+      !this.delVehiculo.has(uid) ? masaPorRuedaSuelta(uid) :
       this.creacionDe.size === 0 ? this.masaTotal / nRuedas : (this.masaCreacion.get(creacion(uid)) ?? 0) / Math.max(1, ruedasDe.get(creacion(uid)) ?? 1);
     for (const p of this.grafo.piezas) {
       if (!ruedaDeRayo.has(p.uid)) continue;
@@ -984,7 +1004,7 @@ export class SimulacionVehiculo {
         if (cuerpo === undefined || !this.cuerpos[cuerpo]?.cuerpo.isDynamic()) continue;
         this.piezasAgua.push({ uid: p.uid, muestreo: m, cuerpo, pos: new Vector3(...p.posicion), rot: cuaternionDe(p.rotacion) });
       }
-      const est = estimarFlotacion(this.grafo, this.def, densidadFluido(this.aguas[0]!)).vehiculo;
+      const est = estimarFlotacion(this.unido, this.def, densidadFluido(this.aguas[0]!)).vehiculo;
       this.faltaEmpujeKgEstimado = est.flota === false && est.masaAFlote.valor !== null ? Math.max(0, this.masaTotal - est.masaAFlote.valor) : null;
     }
     const porUid = new Map(this.grafo.piezas.map((p) => [p.uid, p]));

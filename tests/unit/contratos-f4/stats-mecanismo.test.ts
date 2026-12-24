@@ -52,7 +52,7 @@ describe('las tres claves nuevas de la hoja', () => {
     expect(h.tiempoDespliegue.valor).toBeCloseTo(1, 9);
     expect(h.tiempoDespliegue.unidad).toBe('s');
     expect(h.tiempoDespliegue.queLaMueve.length).toBeGreaterThan(20);
-    const conPiston = { ...PUERTA_EJEMPLO, piezas: [...PUERTA_EJEMPLO.piezas, colocada('piston', { uid: 'p9', posicion: [3, 3, 3] })] };
+    const conPiston = { ...PUERTA_EJEMPLO, piezas: [...PUERTA_EJEMPLO.piezas, colocada('piston', { uid: 'p9', posicion: [3, 3, 3] })], uniones: [...PUERTA_EJEMPLO.uniones, { uid: 'up9', tipo: 'fija' as const, a: { pieza: PUERTA_EJEMPLO.piezas[0]!.uid, punto: 'y+' }, b: { pieza: 'p9', punto: 'base' } }] };
     expect(calcularHoja(conPiston, def).tiempoDespliegue.valor).toBeCloseTo(2, 9);
   });
 

@@ -96,7 +96,12 @@ describe('«En el agua ≈» del taller', () => {
     const con = (unida: boolean) => ({
       ...BARCO_MADERA_EJEMPLO,
       piezas: [...BARCO_MADERA_EJEMPLO.piezas, { uid: 'm1', tipo: 'motor-electrico', posicion: [0.25, 0.65, -0.75] as [number, number, number], rotacion: [0, 0, 0] as [number, number, number], enGrilla: false }, { uid: 'h1', tipo: 'helice', posicion: [0, 0.12, -1.1] as [number, number, number], rotacion: [0, 0, 0] as [number, number, number], enGrilla: false }],
-      uniones: [...BARCO_MADERA_EJEMPLO.uniones, ...(unida ? [{ uid: 'b', tipo: 'bisagra' as const, a: { pieza: 'h1', punto: 'eje' }, b: { pieza: 'm1', punto: 'base' } }] : [])],
+      uniones: [
+        ...BARCO_MADERA_EJEMPLO.uniones,
+        { uid: 'm', tipo: 'fija' as const, a: { pieza: 'c1', punto: 'y+' }, b: { pieza: 'm1', punto: 'base' } },
+        // La hélice va siempre en el barco (suelta no contaría, D-165): unida al motor o al casco.
+        unida ? { uid: 'b', tipo: 'bisagra' as const, a: { pieza: 'h1', punto: 'eje' }, b: { pieza: 'm1', punto: 'base' } } : { uid: 'b', tipo: 'fija' as const, a: { pieza: 'c1', punto: 'z-' }, b: { pieza: 'h1', punto: 'eje' } },
+      ],
     });
     const e = cifrasEnElAgua(con(true), def)!.cifras.find((c) => c.nombre === 'Empuje en el agua')!;
     expect(e.unidad).toBe('N');
