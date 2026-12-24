@@ -403,9 +403,13 @@ export interface ContextoAcciones {
   f17?: {
     listas?: readonly IdAccionF17[];
   };
-  /** F18 (D-164): «Separar», que da `accionSepararPara`. Si no está en `listas`, no sale. */
+  /** F18 (D-164): las acciones que da `accionesF18Para`. La que no está en `listas` no sale. */
   f18?: {
     listas?: readonly IdAccionF18[];
+    /** Las piezas que no están unidas al vehículo (D-165): las calcula el bloque SEPARAR. */
+    sueltas?: readonly Uid[];
+    /** Se llegó a la pieza elegida con «Verlas». */
+    viendoSueltas?: boolean;
   };
 }
 
@@ -1166,13 +1170,19 @@ export function accionesConjuntoPara(s: SeleccionConjunto, grafo: GrafoVehiculo,
 
 // — F18: separar, y abrir la mesa con una pieza en la mano (D-164, D-166, BL-T18-CONTRATOS) —
 
-/** La acción nueva de F18 en la barra contextual. Las del kit y las de la paleta van en su panel y en el buscador, no en la barra. */
-export const ACCIONES_F18 = ['separar'] as const;
+/**
+ * Las acciones nuevas de F18 en la barra contextual. Las demás del kit y las de la paleta van en su panel y en el buscador, no en la barra. `unirSuelta` es «Unir» de una pieza
+ * suelta (la lleva al sitio libre más cercano donde encaja), distinta de `unir`, que abre Conectar.
+ */
+export const ACCIONES_F18 = ['separar', 'unirSuelta', 'otraSuelta', 'convertirEnKit'] as const;
 export type IdAccionF18 = (typeof ACCIONES_F18)[number];
-export const ETIQUETAS_F18: Record<IdAccionF18, string> = { separar: 'Separar' };
+export const ETIQUETAS_F18: Record<IdAccionF18, string> = { separar: 'Separar', unirSuelta: 'Unir', otraSuelta: 'La otra', convertirEnKit: 'Convertir en kit' };
 
-export interface AccionSeparar extends Omit<AccionSeleccion, 'id'> {
+export interface AccionF18 extends Omit<AccionSeleccion, 'id'> {
   id: IdAccionF18;
+}
+export interface AccionSeparar extends AccionF18 {
+  id: 'separar';
 }
 
 /** Lo elegido con lo que viaja con ello: su soldadura y, desde afuera de la mesa, su conjunto entero. En el orden del vehículo. Pura. */
@@ -1197,6 +1207,32 @@ export function accionSepararPara(piezas: readonly Uid[], grafo: GrafoVehiculo, 
   if (!van.size || !contexto.f18?.listas?.includes('separar')) return null;
   const unida = grafo.uniones.some((u) => van.has(u.a.pieza) !== van.has(u.b.pieza));
   return { id: 'separar', etiqueta: ETIQUETAS_F18.separar, herramienta: null, disponible: unida, ...(unida ? {} : { motivo: 'No está unida a nada más.' }), lugar: 'barra', boton: 'separar' };
+}
+
+/**
+ * Todas las de F18 para lo elegido, en el orden de la barra. Solo salen las que están en `contexto.f18.listas`. Con todo lo elegido suelto (`f18.sueltas`), «Unir» va en el lugar de
+ * «Separar», y «La otra» lo sigue si se llegó con «Verlas» y hay otra pieza suelta. «Convertir en kit» sale en «Más» con un conjunto entero elegido desde afuera de la mesa. Pura.
+ */
+export function accionesF18Para(piezas: readonly Uid[], grafo: GrafoVehiculo, contexto: ContextoAcciones = {}, mesa: string | null = null): AccionF18[] {
+  const van = conLoSoldado(piezas, grafo, mesa);
+  const f18 = contexto.f18;
+  if (!van.length || !f18) return [];
+  const lista = (id: IdAccionF18) => !!f18.listas?.includes(id);
+  const accion = (id: IdAccionF18, lugar: AccionF18['lugar']): AccionF18 => ({ id, etiqueta: ETIQUETAS_F18[id], herramienta: null, disponible: true, lugar });
+  const r: AccionF18[] = [];
+  const sueltas = f18.sueltas ?? [];
+  if (lista('unirSuelta') && van.every((u) => sueltas.includes(u))) {
+    r.push(accion('unirSuelta', 'barra'));
+    if (lista('otraSuelta') && f18.viendoSueltas && sueltas.some((u) => !van.includes(u))) r.push(accion('otraSuelta', 'barra'));
+  } else {
+    const separar = accionSepararPara(piezas, grafo, contexto, mesa);
+    if (separar) r.push(separar);
+  }
+  const elegidas = grafo.piezas.filter((p) => piezas.includes(p.uid));
+  const conjunto = elegidas[0]?.conjunto;
+  const entero = conjunto !== undefined && elegidas.every((p) => p.conjunto === conjunto) && grafo.piezas.every((p) => p.conjunto !== conjunto || piezas.includes(p.uid));
+  if (lista('convertirEnKit') && mesa === null && entero) r.push(accion('convertirEnKit', 'mas'));
+  return r;
 }
 
 /** D-164: cuánto hay que jalar para que una pieza elegida se desprenda, en px de la pantalla. */

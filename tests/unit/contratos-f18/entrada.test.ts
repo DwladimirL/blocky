@@ -13,7 +13,7 @@ import {
   type BotonEntrada,
 } from '../../../src/contratos/entrada';
 import { KIT_MOTOR_EJEMPLO } from '../../../src/contratos/ejemplos';
-import { accionSepararPara, conLoSoldado, puedeJalar, TECLAS_F10, TECLAS_F11, TECLAS_TALLER_F9, UMBRAL_SEPARAR_PX, type InicioDeJalar } from '../../../src/contratos/seleccion';
+import { ACCIONES_F18, accionesF18Para, accionSepararPara, conLoSoldado, puedeJalar, TECLAS_F10, TECLAS_F11, TECLAS_TALLER_F9, UMBRAL_SEPARAR_PX, type InicioDeJalar } from '../../../src/contratos/seleccion';
 import { hojaDeAtajos } from '../../../src/entrada/atajos';
 import { EstadoEntrada } from '../../../src/entrada/entrada';
 
@@ -140,6 +140,28 @@ describe('separar (D-164)', () => {
     expect(accionSepararPara(['t1'], { ...g, uniones: [] }, LISTA)).toMatchObject({ disponible: false, motivo: 'No está unida a nada más.' });
     // Todo elegido: no queda nada de qué separarlo.
     expect(accionSepararPara(g.piezas.map((p) => p.uid), g, LISTA)).toMatchObject({ disponible: false });
+  });
+  it('una pieza suelta trae «Unir» en lugar de «Separar», y «La otra» solo desde «Verlas»', () => {
+    const suelto = { ...g, uniones: [] };
+    const ids = (piezas: string[], f18: object, mesa: string | null = null) => accionesF18Para(piezas, suelto, { f18: { listas: ACCIONES_F18, ...f18 } }, mesa).map((a) => a.id);
+    expect(accionesF18Para(['t1'], g)).toEqual([]);
+    expect(accionesF18Para(['t1'], g, { f18: { sueltas: ['t1'], viendoSueltas: true } })).toEqual([]);
+    expect(ids(['t1'], {})).toEqual(['separar']);
+    expect(ids(['t1'], { sueltas: ['t1', 'b1'] })).toEqual(['unirSuelta']);
+    expect(ids(['t1'], { sueltas: ['t1', 'b1'], viendoSueltas: true })).toEqual(['unirSuelta', 'otraSuelta']);
+    expect(ids(['t1'], { sueltas: ['t1'], viendoSueltas: true })).toEqual(['unirSuelta']);
+    // Una suelta y otra que no: manda separar. En la mesa, la pieza suelta del conjunto va sola.
+    expect(ids(['t1', 'b1'], { sueltas: ['t1'] })).toEqual(['separar']);
+    expect(ids(['d1'], { sueltas: ['d1'] }, 'motor-1')).toEqual(['unirSuelta']);
+    expect(accionesF18Para(['t1'], g, { f18: { listas: ['unirSuelta'], sueltas: ['t1'] } })).toEqual([{ id: 'unirSuelta', etiqueta: 'Unir', herramienta: null, disponible: true, lugar: 'barra' }]);
+  });
+  it('«Convertir en kit» sale en «Más» solo con un conjunto entero elegido desde afuera', () => {
+    const motor = g.piezas.filter((p) => p.conjunto === 'motor-1').map((p) => p.uid);
+    const f18 = { listas: ['convertirEnKit'] } as const;
+    expect(accionesF18Para(motor, g, { f18 })).toEqual([{ id: 'convertirEnKit', etiqueta: 'Convertir en kit', herramienta: null, disponible: true, lugar: 'mas' }]);
+    expect(accionesF18Para(motor, g, { f18 }, 'motor-1')).toEqual([]);
+    for (const otras of [motor.slice(1), [...motor, 't1'], ['t1'], []]) expect(accionesF18Para(otras, g, { f18 })).toEqual([]);
+    expect(accionesF18Para(motor, g, { f18: { listas: ACCIONES_F18 } }).map((a) => a.id)).toEqual(['separar', 'convertirEnKit']);
   });
   it('solo empieza sobre lo ya elegido, fuera de las asas y sin Mayús', () => {
     const i: InicioDeJalar = { pieza: 't1', asa: null, elegidas: ['t1'], mayus: false };
