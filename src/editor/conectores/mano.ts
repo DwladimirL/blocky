@@ -13,7 +13,7 @@ import type { ExtrasPieza } from '../candidata';
 import { encajar, superficieBajoRayo, type CandidataEncaje, type RayoVehiculo } from '../encaje-superficie';
 import type { EjeGiro } from '../giro';
 import { candidataEnCelda, candidataEnConector, caraDeLaMano, conEngranes, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
-import { celdaEnCara, conMismoPaso, giroSobreCara, caraMasChica, caraTocada, quedaLugar, type Celda } from './cuadricula';
+import { celdaEnCara, conMismoPaso, giroSobreCara, caraMasChica, caraTocada, quedaLugar, tapasDe, type Celda } from './cuadricula';
 import { claveDeSitio, elegirSitio, radiosParaMano, sitiosCerca, type RadiosIman, type SitioConector } from './iman';
 import { conectoresPuestos, recibe, type CaraPuesta } from './puestos';
 import { nombreDeCara, nombreDeConector } from './nombres';
@@ -361,8 +361,9 @@ export class ManoEncaje {
       // Una cara que no mira a la cámara va después de todas las que sí.
       return w.addScaledVector(dir, -f).length() + (c.normal.dot(dir) < 0 ? 0 : 1000);
     };
+    const tapas = tapasDe(g, this.def);
     return caras
-      .filter((c) => quedaLugar(g, this.def, c, this.mano?.ladoCortoM != null))
+      .filter((c) => quedaLugar(g, this.def, c, this.mano?.ladoCortoM != null, tapas))
       .map((c) => ({ c, d: lejosDe(c) }))
       .sort((a, b) => a.d - b.d)
       .map((x) => x.c);
