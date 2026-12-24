@@ -1,5 +1,6 @@
 // Contrato del nodo `kit-etapas` (F18, D-159 a D-162): un kit es un vehículo normal con una lista de etapas que apunta a sus piezas (`GrafoVehiculo.kit`). Aquí viven las
 // etapas y cómo se ajustan al vehículo, el resultado de comparar lo puesto con la referencia y el sitio de una pieza. Todo puro. Comparar, dibujar y poner son de `src/kits/`.
+import type { UnidadMedida } from './catalogo';
 import type { Uid } from './comunes';
 import { idConectorBienFormado } from './conectores';
 import { textoAjenoBienFormado } from './vehiculo';
@@ -174,6 +175,16 @@ export const ETIQUETA_ESTADO_KIT: Record<EstadoPiezaKit, string> = { falta: 'Fal
 /** D-161: hasta dónde una pieza está «en su lugar»: `posicionM` o esa fracción de su lado más corto, lo que sea menos, y `giroGrados`. */
 export const TOLERANCIA_KIT = { posicionM: 0.01, fraccionLadoCorto: 0.25, giroGrados: 3 } as const;
 
+/** Los datos con que la pantalla arma su mensaje, cuando los hay. Uno por clase de problema. */
+export type DetallePiezaKit =
+  /** Con `otra-medida`, si lo que cambia es una medida ajustable: cuál (`MedidaAjustable.id` y su nombre), cuánto pide el kit y cuánto tiene la puesta, en su unidad. */
+  | { tipo: 'medida'; medida: string; nombre: string; unidad: UnidadMedida; pide: number; tiene: number }
+  /** Con `fuera-de-lugar`: a cuánto está de su sitio y cuánto le sobra de giro. */
+  | { tipo: 'lugar'; distanciaMm: number; giroGrados: number }
+  /** Con `falta`: una pieza de más ocupa su sitio, y se puede cambiar por ella. */
+  | { tipo: 'ocupado'; pieza: Uid };
+const ESTADO_DE_DETALLE: Record<DetallePiezaKit['tipo'], EstadoPiezaKit> = { medida: 'otra-medida', lugar: 'fuera-de-lugar', ocupado: 'falta' };
+
 /** Una pieza de la referencia y qué hay de ella en lo armado. */
 export interface PiezaKit {
   /** Su uid en la referencia. */
@@ -183,6 +194,10 @@ export interface PiezaKit {
   puesta: Uid | null;
   /** Por qué no cuenta, en palabras del jugador; null solo si está hecha. */
   motivo: string | null;
+  /** Ausente si no hay más que decir que el motivo (otra forma esculpida, sin unir…). */
+  detalle?: DetallePiezaKit;
+  /** La misma en todas las piezas intercambiables de la referencia (su firma, D-161): con ella la lista las junta (`juntarIguales`). Es una clave, no se muestra. */
+  firma: string;
 }
 
 export interface EtapaComparada extends Omit<EtapaKit, 'piezas'> {
@@ -204,6 +219,13 @@ export interface ComparacionKit {
 /** Cuántas piezas de la etapa están hechas. Pura. */
 export const hechasDe = (e: EtapaComparada): number => e.piezas.filter((p) => p.estado === 'hecha').length;
 
+/** Las piezas de la etapa, juntas las que son iguales, en el orden en que sale la primera: «Rueda × 4, faltan 3». `sinHacer` cuenta las que no están hechas. Pura. */
+export function juntarIguales(e: EtapaComparada): { firma: string; piezas: PiezaKit[]; sinHacer: number }[] {
+  const grupos = new Map<string, PiezaKit[]>();
+  for (const p of e.piezas) grupos.set(p.firma, [...(grupos.get(p.firma) ?? []), p]);
+  return [...grupos].map(([firma, piezas]) => ({ firma, piezas, sinHacer: piezas.filter((p) => p.estado !== 'hecha').length }));
+}
+
 /** El índice de la primera etapa con algo sin hacer, o null. Pura. */
 export function etapaActual(etapas: readonly EtapaComparada[]): number | null {
   const i = etapas.findIndex((e) => hechasDe(e) < e.piezas.length);
@@ -221,9 +243,15 @@ export function erroresDeComparacion(c: ComparacionKit, referencia: GrafoVehicul
   if (c.actual !== etapaActual(c.etapas)) errores.push('la etapa actual no es la primera con algo sin hacer');
   const armadas = new Set(armado.piezas.map((p) => p.uid));
   const tomadas = new Set<Uid>();
+  const tipoDe = new Map(referencia.piezas.map((p) => [p.uid, p.tipo]));
+  const tipoDeFirma = new Map<string, string | undefined>();
   for (const p of c.etapas.flatMap((e) => e.piezas)) {
     if ((p.estado === 'falta') !== (p.puesta === null)) errores.push(`${p.pieza}: ${p.estado === 'falta' ? 'falta y dice cuál es' : 'está puesta y no dice cuál es'}`);
     if ((p.estado === 'hecha') !== (p.motivo === null)) errores.push(`${p.pieza}: ${p.estado === 'hecha' ? 'está hecha y trae un motivo' : 'no cuenta y no dice por qué'}`);
+    if (p.detalle && ESTADO_DE_DETALLE[p.detalle.tipo] !== p.estado) errores.push(`${p.pieza}: su detalle no es de su estado`);
+    if (p.detalle?.tipo === 'ocupado' && !c.deMas.includes(p.detalle.pieza)) errores.push(`${p.pieza}: la que ocupa su sitio no es de las de más`);
+    if (tipoDeFirma.has(p.firma) && tipoDeFirma.get(p.firma) !== tipoDe.get(p.pieza)) errores.push(`${p.pieza}: tiene la firma de una pieza de otro tipo`);
+    tipoDeFirma.set(p.firma, tipoDe.get(p.pieza));
     if (p.puesta === null) continue;
     if (!armadas.has(p.puesta)) errores.push(`${p.pieza}: nombra una pieza que no está armada`);
     if (tomadas.has(p.puesta)) errores.push(`${p.pieza}: la pieza ${p.puesta} ya cuenta por otra`);

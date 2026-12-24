@@ -288,8 +288,8 @@ export class EstadoEntrada {
   private consultaMedidas: (() => boolean) | null = null;
   /** F17: ¿está a la vista la guía del motor con algo que hacer? Se pregunta en cada tecla; sin consulta, nunca. */
   private consultaGuia: (() => boolean) | null = null;
-  /** F18: ¿valen ahora las teclas de ese frente? Se pregunta en cada tecla; sin consulta, nunca. */
-  private consultasF18: Partial<Record<FrenteF18, () => boolean>> = {};
+  /** F18: ¿vale ahora la tecla de ese botón? Se pregunta a su frente en cada tecla; sin consulta, nunca. */
+  private consultasF18: Partial<Record<FrenteF18, (boton: BotonF18) => boolean>> = {};
   /** F15: la repetición está abierta (su tabla de teclas es la única que vale) y la prueba quedó en pausa al volver de ella (Espacio la sigue). */
   private repeticion = false;
   private pausa = false;
@@ -385,8 +385,11 @@ export class EstadoEntrada {
     return guia && this.consultaGuia?.() ? guia : null;
   }
 
-  /** F18 (`TECLAS_F18`): quién dice si las teclas de ese frente valen ahora (un kit abierto, algo elegido que separar…). Sin consulta, cada tecla hace lo de siempre. null la quita. */
-  fijarConsultaF18(frente: FrenteF18, f: (() => boolean) | null): void {
+  /**
+   * F18 (`TECLAS_F18`): quién dice si la tecla de cada botón de ese frente vale ahora: `kitAbrir`, casi siempre; los demás del kit, solo con uno abierto. Sin consulta, cada tecla
+   * hace lo de siempre. null la quita.
+   */
+  fijarConsultaF18(frente: FrenteF18, f: ((boton: BotonF18) => boolean) | null): void {
     if (f) this.consultasF18[frente] = f;
     else delete this.consultasF18[frente];
   }
@@ -397,7 +400,7 @@ export class EstadoEntrada {
     const clave = `${mod.ctrl ? 'Ctrl+' : ''}${claveDeTecla(codigo, mod)}`;
     for (const frente of FRENTES_F18) {
       const b = F18[frente].get(clave);
-      if (b && this.consultasF18[frente]?.()) return b;
+      if (b && this.consultasF18[frente]?.(b)) return b;
     }
     return null;
   }

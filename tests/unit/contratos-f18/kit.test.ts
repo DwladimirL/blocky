@@ -11,6 +11,7 @@ import {
   etapaActual,
   etapasDe,
   hechasDe,
+  juntarIguales,
   LARGO_MAX_NOMBRE_ETAPA,
   MAX_ETAPAS_KIT,
   motivoDescartesF18,
@@ -197,8 +198,18 @@ describe('los ejemplos y el resultado de comparar', () => {
     expect(mal((x) => (x.etapas[0]!.piezas[0]!.puesta = 't1'))).toMatch(/ya cuenta por otra/);
     expect(mal((x) => (x.etapas[0]!.piezas[0]!.puesta = 'zz'))).toMatch(/no está armada/);
     expect(mal((x) => (x.deMas = []))).toMatch(/de más/);
+    expect(mal((x) => (x.etapas[2]!.piezas[0]!.detalle = { tipo: 'lugar', distanciaMm: 25, giroGrados: 0 }))).toMatch(/no es de su estado/);
+    expect(mal((x) => (x.etapas[2]!.piezas[0]!.detalle = { tipo: 'ocupado', pieza: 'b1' }))).toMatch(/no es de las de más/);
+    expect(mal((x) => (x.etapas[2]!.piezas[0]!.detalle = { tipo: 'ocupado', pieza: 'x1' }))).toBe('');
+    expect(mal((x) => (x.etapas[2]!.piezas[0]!.firma = 'p1'))).toMatch(/otro tipo/);
     // Una pieza que el juego ya no tiene es un hueco: no se pide.
     expect(mal((x) => (x.huecos.push('v1'), x.etapas[3]!.piezas.pop()))).toBe('');
+  });
+  it('las iguales se juntan en la lista, con cuántas quedan por hacer', () => {
+    const rueda = (pieza: string, estado: 'hecha' | 'falta') => ({ pieza, estado, puesta: estado === 'hecha' ? pieza : null, motivo: estado === 'hecha' ? null : 'Falta.', firma: 'rueda' });
+    const eje = { ...rueda('e', 'falta'), firma: 'eje' };
+    const r = juntarIguales({ id: 'x', nombre: 'X', piezas: [rueda('a', 'hecha'), eje, rueda('b', 'falta'), rueda('c', 'falta'), rueda('d', 'falta')] });
+    expect(r.map((g) => [g.firma, g.piezas.map((p) => p.pieza).join(''), g.sinHacer])).toEqual([['rueda', 'abcd', 3], ['eje', 'e', 1]]);
   });
   it('el sitio del pistón se puede aplicar, y uno que ya no vale dice por qué', () => {
     const { armado, sitio } = SITIO_PISTON_EJEMPLO;

@@ -154,8 +154,9 @@ const F17: Record<keyof typeof TECLAS_F17, { contexto: string; requiere: FrenteF
   guiaIr: { contexto: 'con la guía del motor a la vista', requiere: 'guia' },
   guiaCompletar: { contexto: 'con la guía del motor a la vista', requiere: 'guia' },
 };
-/** F18: en qué contexto vale cada tecla de `TECLAS_F18`; su frente sale de `FRENTE_DE_BOTON_F18`. «Buscar una pieza» vale siempre. */
+/** F18: en qué contexto vale cada tecla de `TECLAS_F18`; su frente sale de `FRENTE_DE_BOTON_F18`. «Abrir los kits» y «Buscar una pieza» valen siempre. */
 const CONTEXTO_F18: Record<BotonF18, string | undefined> = {
+  kitAbrir: undefined,
   kitTomar: 'con un kit abierto',
   kitCompletar: 'con un kit abierto',
   kitSiguiente: 'con un kit abierto',

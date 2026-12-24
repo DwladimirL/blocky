@@ -102,6 +102,7 @@ export const BOTONES = [
   'guiaCompletar',
   // F18 (BL-T18-CONTRATOS, D-162, D-164, D-166): seguir un kit, separar lo elegido, ir al buscador de piezas y pasar una pieza de etapa. Aditivo: ningún botón de antes cambia.
   // Teclas en `TECLAS_F18`, de contexto.
+  'kitAbrir',
   'kitTomar',
   'kitCompletar',
   'kitSiguiente',
@@ -422,11 +423,12 @@ export const FRENTES_F18 = ['kit', 'separar', 'paleta', 'instrucciones'] as cons
 export type FrenteF18 = (typeof FRENTES_F18)[number];
 
 /** Los botones de F18, en el orden de `BOTONES`. Con toque los pulsan los botones en pantalla (`pulsarUnaVez`). */
-export const BOTONES_F18 = ['kitTomar', 'kitCompletar', 'kitSiguiente', 'kitAnterior', 'separar', 'paletaBuscar', 'etapaSiguiente', 'etapaAnterior'] as const satisfies readonly BotonEntrada[];
+export const BOTONES_F18 = ['kitAbrir', 'kitTomar', 'kitCompletar', 'kitSiguiente', 'kitAnterior', 'separar', 'paletaBuscar', 'etapaSiguiente', 'etapaAnterior'] as const satisfies readonly BotonEntrada[];
 export type BotonF18 = (typeof BOTONES_F18)[number];
 
 /** De qué frente es cada botón. */
 export const FRENTE_DE_BOTON_F18 = {
+  kitAbrir: 'kit',
   kitTomar: 'kit',
   kitCompletar: 'kit',
   kitSiguiente: 'kit',
@@ -439,10 +441,11 @@ export const FRENTE_DE_BOTON_F18 = {
 
 /**
  * Las teclas de F18, con el formato de `TECLAS_TALLER_F9` y «Ctrl+» delante. Son de contexto: mientras un frente no enganche su consulta, o si dice que no, cada tecla hace lo de
- * siempre. Con un kit abierto, Q toma la pieza que falta y Mayús + Q completa la etapa (D-162: la guía del motor, que usa las mismas, calla entonces), y «,» y «.» pasan a
+ * siempre. Mayús + K abre la hoja de kits y ejemplos. Con un kit abierto, Q pone en su lugar la pieza que sigue, de una vez, como tocar su silueta, y Mayús + Q completa la etapa (D-162: la guía del motor, que usa las mismas, calla entonces), y «,» y «.» pasan a
  * otra pieza que falta. Con las instrucciones abiertas y una pieza elegida, «,» y «.» la pasan de etapa; el kit y las instrucciones no están abiertos a la vez.
  */
 export const TECLAS_F18 = {
+  kitAbrir: ['Shift+KeyK'],
   kitTomar: ['KeyQ'],
   kitCompletar: ['Shift+KeyQ'],
   kitSiguiente: ['Period'],
@@ -627,7 +630,8 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   medidaSiguiente: { texto: 'Cambiar otra medida de la pieza', grupo: 'piezas' },
   guiaIr: { texto: 'Hacer lo que dice la guía del motor', grupo: 'mecanismos' },
   guiaCompletar: { texto: 'Completar lo que le falta al motor', grupo: 'mecanismos' },
-  kitTomar: { texto: 'Tomar la pieza que falta del kit, ya en su lugar', grupo: 'piezas' },
+  kitAbrir: { texto: 'Abrir los kits y ejemplos', grupo: 'general' },
+  kitTomar: { texto: 'Poner la pieza que sigue del kit, en su lugar', grupo: 'piezas' },
   kitCompletar: { texto: 'Completar la etapa del kit', grupo: 'piezas' },
   kitSiguiente: { texto: 'Pasar a la pieza que falta siguiente', grupo: 'piezas' },
   kitAnterior: { texto: 'Pasar a la pieza que falta anterior', grupo: 'piezas' },

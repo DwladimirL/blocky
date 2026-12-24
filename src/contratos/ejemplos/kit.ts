@@ -117,8 +117,9 @@ export const CASOS_KIT_EJEMPLO: Record<Exclude<EstadoPiezaKit, 'hecha'>, CasoPie
 export const KIT_A_MEDIAS_EJEMPLO: { armado: GrafoVehiculo; comparacion: ComparacionKit } = (() => {
   const armado = armadoCon([U.chasis, U.tanque, U.bloque, U.ciguenal]);
   armado.piezas.push(pieza('x1', 'bloque', [2, 0.25, 0]));
-  const hecha = (uid: Uid) => ({ pieza: uid, estado: 'hecha' as const, puesta: uid, motivo: null });
-  const falta = (uid: Uid, nombre: string) => ({ pieza: uid, estado: 'falta' as const, puesta: null, motivo: `Falta ${nombre}.` });
+  // Las ocho piezas son distintas: cada una con su firma. La de verdad la calcula quien compara.
+  const hecha = (uid: Uid) => ({ pieza: uid, estado: 'hecha' as const, puesta: uid, motivo: null, firma: uid });
+  const falta = (uid: Uid, nombre: string) => ({ pieza: uid, estado: 'falta' as const, puesta: null, motivo: `Falta ${nombre}.`, firma: uid });
   const [base, ciguenal, piston, cierre] = KIT_MOTOR_ETAPAS_EJEMPLO.etapas.map(({ id, nombre }) => ({ id, nombre })) as [{ id: string; nombre: string }, { id: string; nombre: string }, { id: string; nombre: string }, { id: string; nombre: string }];
   return {
     armado,

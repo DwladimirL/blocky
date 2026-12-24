@@ -87,6 +87,14 @@ describe('teclas de F18', () => {
     e.procesarTecla('KeyQ', true, { ctrl: false, shift: false, alt: true });
     expect(e.leer(1).pulsados.kitTomar).toBe(false);
   });
+  it('la consulta sabe por qué botón se pregunta: abrir los kits vale sin ninguno abierto', () => {
+    const e = new EstadoEntrada();
+    e.fijarConsultaF18('kit', (b) => b === 'kitAbrir');
+    expect(['Shift+KeyK', 'KeyQ', 'Period'].map((t) => toque(e, t).botones)).toEqual([['kitAbrir'], [], []]);
+    // K sola sigue siendo de la mesa.
+    e.fijarConsultaMesa(() => 'abrir');
+    expect(toque(e, 'KeyK').botones).toEqual(['mesaAbrir']);
+  });
   it('mantener no repite, y en la prueba, en la Vía y en la repetición no hay ninguna', () => {
     const todos = { kit: true, separar: true, paleta: true, instrucciones: true };
     const e = entrada(todos);
