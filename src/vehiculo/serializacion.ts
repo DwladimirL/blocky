@@ -1,4 +1,5 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
+import { descartarF18MalArmado } from '../contratos/kit';
 import type { CintaPieza, MedidaAjustable } from '../contratos/catalogo';
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
 import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas, descartarDanoMalArmado, descartarF16MalArmado, descartarF17MalArmado } from '../contratos/vehiculo';
@@ -139,7 +140,8 @@ export function leerGrafo(
   // intacto en eso; los uids van a `danosDescartados` para el aviso (`motivoDanosDescartados`).
   // F16 (D-138, D-143, pedido de BL-T16-CONTRATOS): los dibujos que ya no son los de su malla y los conectores mal armados se quitan aquí, a la vista; repetirlo no
   // cambia nada (hoy `descartarDanoMalArmado` también lo llama).
-  return descartarF17MalArmado(descartarF16MalArmado(descartarDanoMalArmado(conCintas)), medidasDe);
+  // F18 (D-159): el kit, al final: sus etapas nombran las piezas que quedaron.
+  return descartarF18MalArmado(descartarF17MalArmado(descartarF16MalArmado(descartarDanoMalArmado(conCintas)), medidasDe));
 }
 
 /** F13: por qué se quitó el daño de un plano, para el aviso al abrirlo: «» si no se quitó nada. Pura. */

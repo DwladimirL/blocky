@@ -2,6 +2,7 @@
 import type { ConfiguracionMotorCilindros, EscapePieza, HelicePieza, IdMaterial, MecanicaMotor, MedidaAjustable, MedidasPieza, RangosRueda, TipoUnion } from './catalogo';
 import { esUnionAcople, idMedidaBienFormado, IDS_MATERIAL, MAX_MEDIDAS_POR_PIEZA, problemaDeMedida } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
+import type { DescarteF18, KitVehiculo } from './kit';
 import type { LogicaVehiculo } from './logica';
 import type { MallaPieza } from './malla';
 import type { ParejaUnida } from './conectores';
@@ -195,6 +196,11 @@ const INVISIBLES = /[\u0080-\u009f\u00ad\u061c\u200b\u200c\u200e\u200f\u2028-\u2
 /** ¿Vale como nombre de un conjunto? Como el de una pieza (hasta 24 caracteres, sin caracteres de control) y sin caracteres invisibles. Pura. */
 export function nombreConjuntoBienFormado(x: unknown): x is string {
   return nombrePiezaBienFormado(x) && !INVISIBLES.test(x);
+}
+
+/** F18: ¿es un texto corto que puede venir de otra persona? No vacío, de hasta `largoMax` caracteres, sin caracteres de control ni invisibles. Pura. */
+export function textoAjenoBienFormado(x: unknown, largoMax: number): x is string {
+  return typeof x === 'string' && x.trim() !== '' && x.length <= largoMax && !/[\u0000-\u001f\u007f]/.test(x) && !INVISIBLES.test(x);
 }
 
 /** Las piezas de un conjunto, en el orden del vehículo. Pura. */
@@ -623,6 +629,11 @@ export interface GrafoVehiculo {
    * no hay ninguno. Mal armados, se descartan al leer el plano (`descartarF17MalArmado`).
    */
   conjuntos?: ConjuntoPiezas[];
+  /**
+   * F18 (D-159, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): las etapas con que se arma este vehículo. Con él, el vehículo es un kit y también uno normal: abre, se
+   * prueba y se comparte igual. Se lee con `etapasDe` (`src/contratos/kit.ts`), que lo ajusta a las piezas de ahora. Mal armado, se descarta al leer (`descartarF18MalArmado`).
+   */
+  kit?: KitVehiculo;
 }
 
 /** Forma del JSON guardado. `version` sube cuando cambia el grafo; los planos viejos se migran al cargar. */
@@ -658,6 +669,8 @@ export type ResultadoLectura =
       conectoresDescartados?: Uid[];
       /** F17 (D-156): lo que se quitó de los conjuntos y de las medidas de las piezas, con su motivo (`motivoDescartesF17`). */
       descartesF17?: DescarteF17[];
+      /** F18 (D-159): el kit que se quitó por venir roto, o el nombre de una etapa que no valía, con su motivo (`motivoDescartesF18` de `kit.ts`). */
+      descartesF18?: DescarteF18[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**
