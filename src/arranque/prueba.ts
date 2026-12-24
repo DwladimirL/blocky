@@ -4,7 +4,10 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { diagnosticarTaller, reiniciarDiagnosticoDePrueba } from '../diagnostico/diagnostico';
 import { esUnionDeMecanismo, rotulasEntreRuedas } from '../fisica/puras';
 import { puedeManejarse, tipoVehiculoDe, usaJoystick } from '../manejo/ordenes';
+import { unionesDelMotor } from '../manejo/motor-armado';
 import type { SesionPrueba } from '../manejo/prueba';
+import type { BuscarDef } from '../vehiculo/geometria';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import { cargarFisica, estadoFisica, fisicaSiEsta } from '../fisica/cargar';
 import { PlacaCargandoFisica } from '../ui/cargando-fisica';
 import { DibujoEnganches } from '../render/enganche';
@@ -16,7 +19,7 @@ import { crearSeguidorAvisos, crearSeguidorVuelo } from '../ui/hud-vuelo';
 import type { Contexto } from './contexto';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { SesionClima } from '../contratos/clima';
-import { escenarioPorId, OLEAJE_MAR_POR_DEFECTO, terrenosDeClima } from '../mundo/escenarios';
+import { BANCO, escenarioPorId, OLEAJE_MAR_POR_DEFECTO, terrenosDeClima } from '../mundo/escenarios';
 import { cifrasEnElAgua } from '../stats/agua';
 import { ClimaUI, PlacaAgua, type TerrenoClima } from '../ui/clima';
 import { PARED } from '../mundo/escenarios';
@@ -43,6 +46,36 @@ export function terrenosDeLaHoja(lista: readonly EscenarioMundo[]): EscenarioMun
   return r;
 }
 
+/** Cuántas uniones de mecanismo quedan rígidas fuera del banco: sin las rótulas entre partes con ruedas ni las de un motor armado a mano. Pura. */
+export function cuantosQuedanRigidos(g: GrafoVehiculo, def: BuscarDef): number {
+  const vivas = rotulasEntreRuedas(g, def);
+  // F17: un motor armado a mano no queda rígido: gira por fórmula (D-150). Sus uniones no cuentan.
+  for (const m of motoresArmados(g, def)) for (const uid of unionesDelMotor(g, m)) vivas.add(uid);
+  return g.uniones.filter((u) => esUnionDeMecanismo(u, g, def) && !vivas.has(u.uid)).length;
+}
+
+/**
+ * F17 («Verlo girar»): lo que `probarEnBanco` pide probar en el banco en vez del vehículo del taller. Espera aquí mientras carga la física (D-124); cancelar la espera
+ * o que falle la carga lo suelta.
+ */
+let pedidoDeBanco: { grafo: GrafoVehiculo; conjunto: string } | null = null;
+/** El conjunto que se está probando en el banco, o null. */
+let conjuntoProbado: string | null = null;
+
+export const conjuntoEnBanco = (): string | null => conjuntoProbado;
+
+/** El acelerador con que abre el banco de un conjunto (`BancoMotor.md` v4). */
+export const ACELERADOR_AL_VER_GIRAR = 0.4;
+
+/**
+ * F17: prueba `grafo` (una copia con su `anclaBanco`) en el banco, sin tocar el modelo del taller. Al salir vuelve el taller como estaba, con su terreno. La usa
+ * `verGirarConjunto` (`src/arranque/banco.ts`).
+ */
+export function probarEnBanco(ctx: Contexto, grafo: GrafoVehiculo, conjunto: string): void {
+  pedidoDeBanco = { grafo, conjunto };
+  ctx.entrarPrueba();
+}
+
 export function registrarPrueba(ctx: Contexto): void {
   const { lienzo, escena, entrada, tactil, modelo, def, ui, taller, camaraUI, panelBanco, editorVia, modoViaUI, pantallaConvoy, esTactil } = ctx;
   /**
@@ -51,8 +84,7 @@ export function registrarPrueba(ctx: Contexto): void {
    */
   function mecanismosRigidos(sesion: SesionPrueba, g: GrafoVehiculo): number {
     if (!sesion.mecanismosQuedanRigidos) return 0;
-    const vivas = rotulasEntreRuedas(g, def);
-    return Math.max(1, g.uniones.filter((u) => esUnionDeMecanismo(u, g, def) && !vivas.has(u.uid)).length);
+    return cuantosQuedanRigidos(g, def);
   }
 
   const perfil = (modo: PerfilEntrada['modo'], vehiculo: PerfilEntrada['vehiculo'] = 'tierra'): PerfilEntrada => ({ modo, vehiculo });
@@ -61,16 +93,18 @@ export function registrarPrueba(ctx: Contexto): void {
   function entrarPrueba(): void {
     const fisica = fisicaSiEsta();
     if (!fisica) return;
-    const g = modelo.grafo;
+    const pedido = pedidoDeBanco;
+    pedidoDeBanco = null;
+    const g = pedido?.grafo ?? modelo.grafo;
     // F8 (`ModoVia.md`, V1): «Probar ▶» con un tren y sin vía abre el modo «Vía» vacío.
-    if (editorVia.via.tramos.length === 0 && g.piezas.some((p) => p.tipo === 'rueda-tren' || def(p.tipo)?.categoria === 'rueda-tren')) {
+    if (!pedido && editorVia.via.tramos.length === 0 && g.piezas.some((p) => p.tipo === 'rueda-tren' || def(p.tipo)?.categoria === 'rueda-tren')) {
       ctx.entrarVia();
       ui.aviso('Tu tren necesita vía: arma una con Recto, Curva o Pendiente y toca «Probar en la vía».');
       return;
     }
-    let escenario = ctx.escenarioDePrueba();
+    let escenario = pedido ? BANCO : ctx.escenarioDePrueba();
     // F12 (BL-T12-CIERRE, D-110): con `?f12`, el escenario armado abierto (sueltos, cintas, empujadores) se suma a la geometría de esta prueba como copia (D-11).
-    const modoEsc = ctx.f12 ? ctx.modoEscenario : null;
+    const modoEsc = ctx.f12 && !pedido ? ctx.modoEscenario : null;
     if (modoEsc) {
       const armados = modoEsc.elementosParaPrueba();
       if (armados.length > 0) escenario = { ...escenario, geometria: [...escenario.geometria, ...armados] };
@@ -89,8 +123,8 @@ export function registrarPrueba(ctx: Contexto): void {
     // BL-MEC: «Mecanismos en vivo» (ajuste de rendimiento) mueve los mecanismos armados también fuera del banco.
     // F8 (cierre de la tanda 3): la vía del modo «Vía» va a la prueba por `opciones.via`; la prueba la copia (D-11) y pone el tren sobre ella.
     // F8 (cierre de la tanda 4): con vagones elegidos en «Poner en la vía», el escenario lleva el convoy y la prueba lee sus planos (copias, D-11).
-    const convoy = ctx.convoyDePrueba(escenario, g);
-    if (pantallaConvoy.elegidasAhora.length > 0 && escenario.via && !convoy) ui.aviso('Los vagones elegidos no caben en esta vía: pruebas tu creación sola.', 'mal');
+    const convoy = pedido ? null : ctx.convoyDePrueba(escenario, g);
+    if (!pedido && pantallaConvoy.elegidasAhora.length > 0 && escenario.via && !convoy) ui.aviso('Los vagones elegidos no caben en esta vía: pruebas tu creación sola.', 'mal');
     if (convoy) escenario = { ...escenario, convoy };
     // F12: `f12` llega a `SimulacionVehiculo` por las opciones de la prueba (`SesionPrueba` las pasa enteras a la física).
     const opcionesPrueba = {
@@ -100,7 +134,8 @@ export function registrarPrueba(ctx: Contexto): void {
       f12: ctx.f12,
       // F13 (BL-T13-CIERRE-A): agua, clima y hélice con `?f13`, con el clima y el oleaje de la sesión (D-120).
       // BL-T13-ARREGLOS (BL-F13-VIVO 2 y 7): los avisos A8, A9 y A11 van a la banda bajo el HUD; la placa del agua lee la prueba cada 100 ms.
-      ...(ctx.f13
+      // F17: el banco de un conjunto va sin ella: sin daño, nada llega al grafo al volver (D-121).
+      ...(ctx.f13 && !pedido
         ? {
             f13: true,
             clima: ctx.sesionClima,
@@ -110,6 +145,10 @@ export function registrarPrueba(ctx: Contexto): void {
           }
         : {}),
     };
+    if (pedido) {
+      conjuntoProbado = pedido.conjunto;
+      escena.construirMundo(BANCO);
+    }
     const prueba = new fisica.SesionPrueba(g, def, escenario, escena, (t) => ui.aviso(t), opcionesPrueba);
     if (modoEsc) {
       // Los objetos se dibujan desde su lugar de salida; el bucle los mueve con la física cada cuadro.
@@ -149,8 +188,14 @@ export function registrarPrueba(ctx: Contexto): void {
     ctx.capas?.fijarModo('manejo');
     // En el banco (D-44), un mecanismo sin ruedas ni motores se manda solo con los botones de grupo: sin joystick ni freno (Distribucion.md D8).
     // F6 (`BancoMotor.md`, Controles): un motor anclado solo tampoco tiene joystick ni freno: el gas va en la barra «Acelerador» y el freno es el del dinamómetro.
-    const soloMotor = !!prueba.banco && !g.piezas.some((p) => ['rueda', 'rueda-tren', 'propulsor'].includes(def(p.tipo)?.categoria ?? ''));
+    const soloMotor = (!!prueba.banco || !!prueba.motorConTope) && !g.piezas.some((p) => ['rueda', 'rueda-tren', 'propulsor'].includes(def(p.tipo)?.categoria ?? ''));
     tactil.mostrar(esTactil(), { sinMarcha: !!escenario.banco && (!usaJoystick(g, def) || soloMotor) });
+    if (pedido) {
+      // `BancoMotor.md` v4 y B1: la pestaña Motor, el acelerador en 40 % y la vista a ⅟₁₆ (la que mueve la física solo va en tiempo real).
+      panelBanco.elegirPestana('motor');
+      entrada.fijarEje('aceleradorBanco', ACELERADOR_AL_VER_GIRAR, 'ninguna');
+      prueba.banco?.fijarVista('lenta');
+    }
     ctx.pintarSeleccion();
     lienzo.focus();
   }
@@ -167,6 +212,12 @@ export function registrarPrueba(ctx: Contexto): void {
       }
     }
     prueba.salir();
+    if (conjuntoProbado !== null) {
+      conjuntoProbado = null;
+      // Lo grabado en el banco no se puede repetir sobre el terreno del taller.
+      ctx.repeticion?.soltar('salir del banco');
+      escena.construirMundo(ctx.escenario);
+    }
     pantallaConvoy.salirPrueba();
     ctx.toquePrueba?.salir();
     // F12: la banda se vacía y los objetos vuelven a dibujarse en su lugar de salida (la prueba los movía; el escenario no cambió, D-11).
@@ -227,6 +278,7 @@ function registrarCargaFisica(ctx: Contexto): void {
   const cancelar = (): boolean => {
     if (!espera && placa.estado === null) return false;
     if (espera) espera.cancelada = true;
+    pedidoDeBanco = null;
     espera = null;
     placa.mostrar(null);
     ctx.lienzo.focus({ preventScroll: true });
@@ -256,6 +308,7 @@ function registrarCargaFisica(ctx: Contexto): void {
       () => {
         if (esta.cancelada || espera !== esta) return;
         espera = null;
+        pedidoDeBanco = null;
         placa.mostrar('fallo');
       },
     );
@@ -332,7 +385,8 @@ function registrarClima(ctx: Contexto): void {
   const entrar = ctx.entrarPrueba;
   ctx.entrarPrueba = () => {
     entrar();
-    climaUI.mostrar(!!ctx.prueba);
+    // El banco de un conjunto (F17) no tiene clima ni terreno que elegir.
+    climaUI.mostrar(!!ctx.prueba && conjuntoProbado === null);
   };
   const volver = ctx.volverAlTaller;
   ctx.volverAlTaller = () => {

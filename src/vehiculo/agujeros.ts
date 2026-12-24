@@ -5,14 +5,15 @@ import type { DefinicionPieza } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import { medidasForma, parametrosEfectivos } from '../catalogo/parametricas/forma';
-import { cuaternionDe } from './geometria';
+import { cuaternionDe, defAjustada } from './geometria';
 
 const INDICE = { x: 0, y: 1, z: 2 } as const;
 /** A esta distancia (m) o menos de un agujero, un toque se pega a él. */
 export const RADIO_PEGADO_M = 0.12;
 
 /** Los centros de los agujeros en el marco de la pieza: uno cada `pasoM`, centrados, mientras quepan con medio paso de borde. Vacío si la pieza no tiene agujeros. */
-export function agujerosLocales(def: DefinicionPieza, p: PiezaColocada): Vec3[] {
+export function agujerosLocales(deFabrica: DefinicionPieza, p: PiezaColocada): Vec3[] {
+  const def = defAjustada(deFabrica, p);
   const a = def.agujeros;
   if (!a) return [];
   const medidas = medidasForma(def, parametrosEfectivos(def, p.parametros));
@@ -28,7 +29,8 @@ export function agujerosLocales(def: DefinicionPieza, p: PiezaColocada): Vec3[] 
 }
 
 /** Los agujeros en el marco del vehículo, con su eje (unitario). */
-export function agujerosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): { posicion: Vector3; eje: Vector3 }[] {
+export function agujerosEnVehiculo(deFabrica: DefinicionPieza, p: PiezaColocada): { posicion: Vector3; eje: Vector3 }[] {
+  const def = defAjustada(deFabrica, p);
   const a = def.agujeros;
   if (!a) return [];
   const q = cuaternionDe(p.rotacion);
@@ -43,7 +45,8 @@ export function agujerosEnVehiculo(def: DefinicionPieza, p: PiezaColocada): { po
  */
 export function agujeroCercano(def: DefinicionPieza, p: PiezaColocada, punto: Vector3): { posicion: Vector3; eje: Vector3 } | null {
   let mejor: { posicion: Vector3; eje: Vector3 } | null = null;
-  let dMejor = RADIO_PEGADO_M;
+  // F17: en una viga chica, con un agujero cada 50 mm, el toque se pega desde un paso como mucho; en las de antes (paso de 0,12 m o más), como siempre.
+  let dMejor = Math.min(RADIO_PEGADO_M, defAjustada(def, p).agujeros?.pasoM ?? RADIO_PEGADO_M);
   for (const h of agujerosEnVehiculo(def, p)) {
     const d = punto.clone().sub(h.posicion);
     d.addScaledVector(h.eje, -d.dot(h.eje));

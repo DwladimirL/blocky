@@ -82,19 +82,15 @@ async function correr(browser, nombre, opciones, tactil) {
     return Math.max(t?.ejesBanco?.find((e) => e.uid === 'k1')?.rpm ?? 0, t?.rpmMotor ?? 0);
   };
   if (tactil) {
-    const j = await page.locator('[data-prueba="joystick"]').boundingBox();
-    afirmar(!!j, 'con un cilindro hay joystick para el gas en el teléfono');
-    const c = { x: j.x + j.width / 2, y: j.y + j.height / 2 };
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y, id: 7 }] });
-    for (let i = 0; i < 150; i++) {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: c.x + (i % 2), y: c.y - 60, id: 7 }] });
-      await esperar(16);
-    }
+    // F17 (D-150): el motor armado suelto en el banco va por fórmula, como uno de catálogo: sin joystick, el gas es la barra «Acelerador» de la hoja.
+    const barra = page.locator('.bl-banco6 input[data-prueba="acelerador"]');
+    await barra.scrollIntoViewIfNeeded();
+    const j = await barra.boundingBox();
+    afirmar(!!j, 'con un cilindro la barra «Acelerador» lleva el gas en el teléfono');
+    await page.touchscreen.tap(j.x + j.width * 0.9, j.y + j.height / 2);
+    await esperar(2500);
     var girando = await rpm();
     await captura('primer-motor-gira');
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await cdp.detach();
   } else {
     await page.focus('canvas');
     await page.keyboard.down('KeyW');

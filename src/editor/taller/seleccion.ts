@@ -344,6 +344,15 @@ export abstract class TallerSeleccion extends TallerBase {
     this.sincronizarPanel();
   }
 
+  /** El vehículo que se ve y se toca. F17 (D-148): con la mesa abierta, solo su conjunto; con un conjunto en la mano, todo menos él (capa `mesa`). */
+  protected grafoALaVista(): GrafoVehiculo {
+    return this.modelo.vista as GrafoVehiculo;
+  }
+
+  protected sueltasALaVista(): Uid[] {
+    return this.modelo.sueltas();
+  }
+
   refrescar(): void {
     const g = this.modelo.vista;
     // Solo se reconstruye lo que cambió: mover el cursor no debe rehacer todas las mallas.
@@ -358,7 +367,7 @@ export abstract class TallerSeleccion extends TallerBase {
       const conFuente = consumidoresConFuente(g, this.def);
       const sinEnergia = g.piezas.filter((p) => esConsumidor(p.tipo, this.def) && !conFuente.has(p.uid)).map((p) => p.uid);
       this.escena.construirTaller(this.modelo.grafo, this.def, {
-        sueltas: this.modelo.sueltas(),
+        sueltas: this.sueltasALaVista(),
         sinEnergia,
         faltantes: g.piezas.filter((p) => !this.def(p.tipo)).map((p) => p.uid),
         aQuitar: null,
@@ -373,7 +382,7 @@ export abstract class TallerSeleccion extends TallerBase {
     const firmaP = [this.versionGrafo, this.herramienta?.tipo ?? '', obj ? `${obj.pieza}/${obj.punto}` : '', this.montando ? 'montando' : ''].join('|');
     if (firmaP !== this.firmaPuntos) {
       this.firmaPuntos = firmaP;
-      const libres = this.herramienta?.tipo === 'pieza' || this.montando ? puntosLibres(g as GrafoVehiculo, this.def) : [];
+      const libres = this.herramienta?.tipo === 'pieza' || this.montando ? puntosLibres(this.grafoALaVista(), this.def) : [];
       this.escena.mostrarPuntos(libres, obj ? (libres.find((p) => p.pieza === obj.pieza && p.id === obj.punto)?.posicion ?? null) : null);
     }
   }

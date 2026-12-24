@@ -7,11 +7,13 @@ import {
   GRUPOS_ATAJO,
   TECLAS_ATAJOS,
   TECLAS_F16,
+  TECLAS_F17,
   TECLAS_REPETICION,
   TITULO_GRUPO_ATAJO,
   type BotonEntrada,
   type EjeEntrada,
   type FrenteF16,
+  type FrenteF17,
   type GrupoAtajo,
   type ModoAyuda,
 } from '../contratos/entrada';
@@ -28,8 +30,8 @@ export interface FilaAtajo {
   contexto?: string;
   /** La acción no tiene tecla: el botón en pantalla que la hace. */
   soloPantalla?: string;
-  /** F16: la fila es de un frente que quizá aún no funciona; la hoja la muestra solo si el frente está listo (`hojaDeAtajos`). */
-  requiere?: FrenteF16;
+  /** F16, F17: la fila es de un frente que quizá aún no funciona; la hoja la muestra solo si el frente está listo (`hojaDeAtajos`). */
+  requiere?: FrenteF16 | FrenteF17;
 }
 
 export interface GrupoHojaAtajos {
@@ -83,7 +85,7 @@ export function etiquetaTecla(clave: string): string {
 class Juntador {
   private filas = new Map<string, FilaAtajo>();
 
-  tecla(accion: BotonEntrada | EjeEntrada, signo: 1 | -1 | 0, clave: string, contexto?: string, requiere?: FrenteF16): void {
+  tecla(accion: BotonEntrada | EjeEntrada, signo: 1 | -1 | 0, clave: string, contexto?: string, requiere?: FrenteF16 | FrenteF17): void {
     const d = DESCRIPCION_ACCIONES[accion];
     const texto = signo === -1 ? (d.menos ?? `${d.texto} (−)`) : d.texto;
     const id = `${accion}|${signo}|${contexto ?? ''}`;
@@ -138,9 +140,19 @@ const F16: Record<keyof typeof TECLAS_F16, { contexto: string; requiere: FrenteF
   dibujarHondoMenos: { contexto: 'con Dibujar abierto', requiere: 'dibujar' },
   dibujarInvertir: { contexto: 'con Dibujar abierto', requiere: 'dibujar' },
 };
+/** F17: lo mismo para `TECLAS_F17`. */
+const F17: Record<keyof typeof TECLAS_F17, { contexto: string; requiere: FrenteF17 }> = {
+  mesaAbrir: { contexto: 'con un conjunto elegido', requiere: 'mesa' },
+  mesaSalir: { contexto: 'con la mesa abierta', requiere: 'mesa' },
+  medidaMas: { contexto: 'con una pieza de medidas ajustables elegida', requiere: 'medidas' },
+  medidaMenos: { contexto: 'con una pieza de medidas ajustables elegida', requiere: 'medidas' },
+  medidaSiguiente: { contexto: 'con una pieza de medidas ajustables elegida', requiere: 'medidas' },
+  guiaIr: { contexto: 'con la guía del motor a la vista', requiere: 'guia' },
+  guiaCompletar: { contexto: 'con la guía del motor a la vista', requiere: 'guia' },
+};
 const FLECHAS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
-/** Las filas de la hoja «?» en un modo, también las de un frente de F16 que aún no funciona (`requiere`), leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
+/** Las filas de la hoja «?» en un modo, también las de un frente de F16 o F17 que aún no funciona (`requiere`), leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
 export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   const t = tablasDeTeclas();
   const j = new Juntador();
@@ -188,6 +200,9 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const [b, d] of Object.entries(F16) as [keyof typeof F16, (typeof F16)[keyof typeof F16]][]) {
       for (const c of TECLAS_F16[b]) j.tecla(b, 0, c, d.contexto, d.requiere);
     }
+    for (const [b, d] of Object.entries(F17) as [keyof typeof F17, (typeof F17)[keyof typeof F17]][]) {
+      for (const c of TECLAS_F17[b]) j.tecla(b, 0, c, d.contexto, d.requiere);
+    }
   }
   // Esc, «?» y el silencio valen en todos los modos.
   for (const c of TECLAS_TALLER_F9.subirNivel) j.tecla('subirNivel', 0, c, modo === 'repeticion' ? 'cierra la repetición' : undefined);
@@ -201,8 +216,8 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   return j.todas();
 }
 
-/** La hoja «?» de un modo, agrupada en el orden de `GRUPOS_ATAJO` (los grupos vacíos no salen). `listos`: los frentes de F16 que ya funcionan; las filas de los demás no salen. */
-export function hojaDeAtajos(modo: ModoAyuda, listos: ReadonlySet<FrenteF16> = new Set()): GrupoHojaAtajos[] {
+/** La hoja «?» de un modo, agrupada en el orden de `GRUPOS_ATAJO` (los grupos vacíos no salen). `listos`: los frentes de F16 y F17 que ya funcionan; las filas de los demás no salen. */
+export function hojaDeAtajos(modo: ModoAyuda, listos: ReadonlySet<FrenteF16 | FrenteF17> = new Set()): GrupoHojaAtajos[] {
   const filas = atajosDelModo(modo).filter((f) => !f.requiere || listos.has(f.requiere));
   return GRUPOS_ATAJO.map((g) => ({ grupo: g, titulo: TITULO_GRUPO_ATAJO[g], filas: filas.filter((f) => DESCRIPCION_ACCIONES[f.accion].grupo === g) })).filter(
     (g) => g.filas.length > 0,

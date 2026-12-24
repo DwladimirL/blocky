@@ -41,7 +41,7 @@ import type { IdVista } from '../../render/vistas-taller';
 import type { AlmacenEnsambles, CalculoMontaje } from '../../ensambles';
 import type { EnsambleGuardado } from '../../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles } from '../../ui/biblioteca-ensambles';
-import type { EjeEnPantalla, EjeGizmo, SuperficieBajoPuntero, IdAccionSeleccion } from '../../contratos/seleccion';
+import type { EjeEnPantalla, EjeGizmo, SuperficieBajoPuntero, IdAccionSeleccion, MesaDeTaller } from '../../contratos/seleccion';
 import { PASO_MOVER_GRUPO_POR_DEFECTO_M, piezasDe } from '../../contratos/seleccion';
 import { EditorSeleccion, seleccionDePiezas, type ResultadoAccion } from '../seleccion';
 import { EditorGizmo } from '../gizmo';
@@ -104,6 +104,8 @@ export abstract class TallerBase {
   /** Cuánto se mueve lo unido o varias con las flechas y con cada paso del asa, en m (BL-T10-PASOS: «Más» · Mover de a). En la sesión, no en el plano. */
   protected pasoGrupoM: number = PASO_MOVER_GRUPO_POR_DEFECTO_M;
   protected pasoGiroGrupo = 15;
+  /** F17 (D-148): la mesa de detalle abierta, o null. La pone el bloque MESA con `fijarMesa`; sin ella el taller es el de siempre. */
+  protected mesa: MesaDeTaller | null = null;
   protected readonly panelMotor: PanelMotor;
   /** El editor de lógica, que llega en su propio trozo la primera vez que se abre (F14, D-127). */
   protected readonly editorLogica: EditorLogicaPerezoso;
@@ -218,8 +220,9 @@ export abstract class TallerBase {
       pegar: () => this.pegar(),
     });
     this.gizmo = new EditorGizmo(modelo, def, this.sel, {
-      pasoGrupoM: () => this.pasoGrupoM,
+      pasoGrupoM: () => this.mesa?.pasoM ?? this.pasoGrupoM,
       pasoGiroGrupoGrados: () => this.pasoGiroGrupo,
+      pasoPiezaM: () => this.mesa?.pasoM,
       pasoPuntoM: () => (this.paso === 'libre' ? PASO_LIBRE_M : PASO_PUNTO_M),
       vecinas: () => this.vecinas,
       colocando: () => (this.herramienta?.tipo === 'pieza' && this.candidata ? { pivote: [...this.candidata.pieza.posicion] as Vec3 } : null),
@@ -239,7 +242,7 @@ export abstract class TallerBase {
       this.abajo = null;
     });
     lienzo.addEventListener('pointerleave', () => {
-      if (this.ultimoTipoPuntero === 'mouse') this.limpiarCandidata();
+      if (this.ultimoTipoPuntero === 'mouse' && !this.quietaEnSuLugar) this.limpiarCandidata();
     });
     // Los puntos de control se agarran antes que la cámara: en la fase de captura del contenedor, para que la órbita no gire con ellos.
     const contenedor = lienzo.parentElement ?? lienzo;
@@ -387,6 +390,11 @@ export abstract class TallerBase {
     });
   }
 
+  /** F17 (D-148): abre o cierra la mesa para el taller. Solo cambia el paso de mover varias: elegir, deshacer y colocar dentro de ella los suma el bloque MESA. */
+  fijarMesa(mesa: MesaDeTaller | null): void {
+    this.mesa = mesa;
+  }
+
   // — Lo que implementan las capas de después (la cadena se cierra en `Taller`, `src/editor/taller.ts`) —
   protected abstract abrirGuardarEnsamble(): Promise<void>;
   protected abstract alBajar(e: PointerEvent): void;
@@ -454,6 +462,10 @@ export abstract class TallerBase {
   protected abstract registrarCambioAjuste(): void;
   abstract reglaConPieza(): ResultadoAccion;
   protected abstract reiniciarAjustar(): void;
+  /** F17: la pieza de la mano espera donde la puso la guía, aunque el ratón se vaya a los paneles. */
+  protected get quietaEnSuLugar(): boolean {
+    return false;
+  }
   protected abstract reiniciarEsculpir(): void;
   protected abstract restablecerEscultura(): void;
   abstract restablecerForma(): void;

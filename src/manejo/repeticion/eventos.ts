@@ -173,4 +173,13 @@ export class CursorSucesos {
     }
     return { cuerpos, abolladuras, clima: this.estado.clima !== climaAntes ? this.estado.clima : null };
   }
+
+  /** Cuándo llegó una pieza al cuerpo en que va ahora, en s; null si ya estaba ahí en el estado base. */
+  llegoS(pieza: Uid): number | null {
+    for (let j = this.i - 1; j >= 0; j--) {
+      const s = this.sucesos.lista[j]!;
+      if (s.tipo === 'cuerpo' && s.pieza === pieza) return s.tS;
+    }
+    return null;
+  }
 }

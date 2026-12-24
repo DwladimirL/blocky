@@ -49,6 +49,11 @@ export function nivelDeAviso(d: Diagnostico | null): NivelAviso | null {
   return d.marcadas.length > 0 ? 'cerca' : null;
 }
 
+/** El uso que pone el cálculo cuando no llega nada (`src/diagnostico/diagnostico.ts`): sirve para ordenar, no es una cifra. */
+const USO_SIN_NADA = 99;
+/** ¿Va el motivo sin su %? Porque ya lo trae, o porque no llega nada y no hay con qué comparar (BL-VR-30: «≈ 9900 %»). */
+const sinPorcentaje = (uso: number, motivo: string): boolean => uso === USO_SIN_NADA || traePorcentaje(motivo);
+
 /**
  * La línea de un causante, con su cifra: «Falta fuerza: necesitas 838 N·m, tienes 531 N·m». Si es una pieza con su uso, suma «(137 %)»; en el taller el uso va con «≈».
  * El texto de la cifra es el que escribió el cálculo (`Causante.motivo`): no se rehace aquí.
@@ -56,7 +61,7 @@ export function nivelDeAviso(d: Diagnostico | null): NivelAviso | null {
 export function textoCausante(c: Causante, d: Diagnostico, estimado: boolean): string {
   const marca = marcaDe(d, c.uid);
   // BL-T13-ARREGLOS (BL-F13-VIVO 3): si el motivo ya trae su % («la pasó un 269 %»), no se le suma otro.
-  const uso = marca && marca.uso > 1 && !traePorcentaje(c.motivo) ? ` (${estimado ? '≈ ' : ''}${porcentaje(marca.uso)})` : '';
+  const uso = marca && marca.uso > 1 && !sinPorcentaje(marca.uso, c.motivo) ? ` (${estimado ? '≈ ' : ''}${porcentaje(marca.uso)})` : '';
   const motivo = c.motivo.replace(/\.$/, '');
   return `${motivo}${uso}`;
 }
@@ -84,7 +89,7 @@ export function htmlDiagnostico(d: DiagnosticoConSinCifra | null, estimado: bool
     .sort((a, b) => b.uso - a.uso)
     .map((m) => {
       const causa = d.causantes.some((c) => c.uid === m.uid);
-      return `<li class="bl-diag__pieza bl-diag__pieza--${m.nivel}" data-uid="${escapar(m.uid)}" data-nivel="${m.nivel}"${causa ? ' data-causante' : ''}>${causa ? '<span class="bl-diag__insignia" aria-hidden="true">!</span>' : ''}<span>${escapar(m.motivo)}${traePorcentaje(m.motivo) ? '' : ` <b>${estimado ? '≈ ' : ''}${porcentaje(m.uso)}</b>`} <small>${NIVEL_TEXTO[m.nivel]}</small></span></li>`;
+      return `<li class="bl-diag__pieza bl-diag__pieza--${m.nivel}" data-uid="${escapar(m.uid)}" data-nivel="${m.nivel}"${causa ? ' data-causante' : ''}>${causa ? '<span class="bl-diag__insignia" aria-hidden="true">!</span>' : ''}<span>${escapar(m.motivo)}${sinPorcentaje(m.uso, m.motivo) ? '' : ` <b>${estimado ? '≈ ' : ''}${porcentaje(m.uso)}</b>`} <small>${NIVEL_TEXTO[m.nivel]}</small></span></li>`;
     });
   const sinCifra = (d.sinCifra ?? []).map((s) => `<li class="bl-diag__sin" data-recurso="${escapar(s.recurso)}">— ${escapar(s.motivo)}</li>`);
   const lista = [...filas, ...sinCifra].join('');

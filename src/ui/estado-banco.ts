@@ -6,6 +6,7 @@ import type { Cifra } from '../contratos/stats';
 import { compararCurvas, rpmsDelBarrido } from '../fisica/dinamometro';
 import type { EstadoFreno, EstadoVistaMotor } from '../manejo/banco-motor';
 import { cifrasRelojHUD } from '../manejo/cifras-hud';
+import { MOTIVO_SIN_CARGA } from '../manejo/textos-prueba';
 import { formatear } from './cifras';
 import type { EstadoPanelBanco, PestanaBanco } from './panel-banco';
 
@@ -26,7 +27,15 @@ export interface DatosBanco {
     rpm: number;
     /** La barra del acelerador (0 a 1). */
     acelerador: number;
+    /** F17: armado a mano: se ve por sus propias piezas, así que no hay sección que elegir. */
+    armado?: boolean;
+    /** F17: gira libre: su par es 0 y se dice por qué. */
+    sinCarga?: boolean;
   };
+  /** F17 (B2): el motor armado que mueve algo más. Lo simula la física pieza por pieza, con tope de giro y sin dinamómetro ni vista lenta. */
+  conTope?: null | { rpm: number; topeRpm: number; mueve: string; acelerador: number };
+  /** F17: el banco se abrió con un conjunto («Verlo girar»): se dice que el vehículo no cambia. */
+  deConjunto?: boolean;
   /** Segundos de prueba (para la línea del reloj). */
   tiempoS: number;
 }
@@ -36,6 +45,12 @@ export function lineaPausa(config: ConfiguracionMotorCilindros, cilindro: number
   const p = posesMotor(config, anguloGrados)[cilindro];
   if (!p) return null;
   return `Cilindro ${cilindro + 1} · cigüeñal ${Math.round(p.anguloCiguenalGrados)}° · pistón a ${Math.round(p.pistonM * 1000)} mm del punto muerto superior · biela a ${Math.round(Math.abs(p.bielaAnguloGrados))}°`;
+}
+
+/** Por qué un motor armado tiene tope en el banco (B2). `mueve`: lo que mueve su cigüeñal, con su artículo («un engranaje», «las ruedas»). Pura. */
+export function porqueDelTope(mueve: string): string {
+  const quita = mueve.startsWith('las ') ? 'Quítalas' : mueve.startsWith('un ') ? 'Quítalo' : 'Quítala';
+  return `Tu cigüeñal mueve ${mueve}, y el banco simula ese mecanismo pieza por pieza. ${quita} para ver el motor a fondo.`;
 }
 
 export function estadoPanelBanco(d: DatosBanco): EstadoPanelBanco | null {
@@ -54,6 +69,8 @@ export function estadoPanelBanco(d: DatosBanco): EstadoPanelBanco | null {
       bancadas: m.bancadas,
       acelerador: m.acelerador,
       rpm: m.rpm,
+      ...(m.armado ? { armado: true } : {}),
+      ...(d.deConjunto ? { deConjunto: true } : {}),
       lineaPausa: m.vista.vista === 'pausa' ? lineaPausa(m.config, m.vista.cilindro, m.vista.anguloDibujoGrados) : null,
       detonacion: {
         nivel: det.nivel,
@@ -69,11 +86,12 @@ export function estadoPanelBanco(d: DatosBanco): EstadoPanelBanco | null {
     const rpms = rpmsDelBarrido(m.resultado);
     const sinMotivo = (c: Cifra, hay: boolean, motivo: string): Cifra => (hay ? c : { ...c, valor: null, motivo });
     const gira = rpmAhora >= 30;
-    const motivo = sinCombustible ? 'sin combustible: el motor no arranca' : 'el motor está quieto';
+    const libre = !!m.sinCarga && gira && !sinCombustible;
+    const motivo = libre ? MOTIVO_SIN_CARGA : sinCombustible ? 'sin combustible: el motor no arranca' : 'el motor está quieto';
     const cifras: Cifra[] = [
       sinMotivo({ nombre: 'Giro', valor: rpmAhora, unidad: 'rpm', estimada: false, decimales: 0, queLaMueve: 'Sube con más acelerador; baja con más carga del freno.' }, gira, motivo),
-      sinMotivo({ nombre: 'Par', valor: dn?.parNm ?? 0, unidad: 'N·m', estimada: false, decimales: 1, queLaMueve: 'El que da el motor a este giro: sigue su curva. Sube con más acelerador; con mecánica, cambia en Por dentro.' }, gira && !!dn, motivo),
-      sinMotivo({ nombre: 'Potencia', valor: dn?.potenciaKW ?? 0, unidad: 'kW', estimada: false, decimales: 1, queLaMueve: 'Par por giro. Sube con más giro o más par; baja al frenar.' }, gira && !!dn, motivo),
+      sinMotivo({ nombre: 'Par', valor: dn?.parNm ?? 0, unidad: 'N·m', estimada: false, decimales: 1, queLaMueve: 'El que da el motor a este giro: sigue su curva. Sube con más acelerador; con mecánica, cambia en Por dentro.' }, gira && !!dn && !libre, motivo),
+      sinMotivo({ nombre: 'Potencia', valor: dn?.potenciaKW ?? 0, unidad: 'kW', estimada: false, decimales: 1, queLaMueve: 'Par por giro. Sube con más giro o más par; baja al frenar.' }, gira && !!dn && !libre, motivo),
     ];
     // DN4: con carga a mano, el motor se paró porque la carga pasa su par.
     const parado = m.freno.freno === 'mano' && !gira && m.freno.cargaManoNm > 0 && m.acelerador > 0 && !sinCombustible;
@@ -105,6 +123,24 @@ export function estadoPanelBanco(d: DatosBanco): EstadoPanelBanco | null {
           : `Medida contra calculada: máx. ${pct(comp.maxPct)} % a ${miles(comp.rpmMax!)} rpm (${medida.length} ${medida.length === 1 ? 'punto' : 'puntos'})`,
       aviso,
       sinCombustible,
+    };
+  }
+  const tope = d.conTope;
+  if (!m && tope) {
+    pestanas.push('motor');
+    e.motor = {
+      vista: 'real',
+      seccion: 'todo',
+      cilindro: 0,
+      cilindros: 1,
+      bancadas: 1,
+      acelerador: tope.acelerador,
+      rpm: tope.rpm,
+      armado: true,
+      ...(d.deConjunto ? { deConjunto: true } : {}),
+      tope: { rpm: tope.topeRpm, porque: porqueDelTope(tope.mueve) },
+      lineaPausa: null,
+      detonacion: { nivel: 'ninguna', texto: '' },
     };
   }
   const reloj = cifrasRelojHUD(t.escapesBanco);

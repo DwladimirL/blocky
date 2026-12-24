@@ -8,6 +8,7 @@ import type { PiezaEnMano, VistaPrevia } from '../editor/taller';
 import { htmlCifra, htmlMotivoComun, motivosComunes } from './cifras';
 import { clavesDelPanel } from './claves-panel';
 import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano';
+import { EVENTO_ABRIR_MESA, htmlPiezasChicas, ID_PIEZAS_CHICAS, nuevoHueco, sinChicas } from './mesa';
 import { vigilarPaleta } from './paleta-mas';
 import { EVENTO_ZONA_LIBRE, vigilarZonaLibre, type Reserva } from './zona-libre';
 import { BarraContextual, type DatosBarra } from './barra-contextual';
@@ -159,10 +160,11 @@ export class Interfaz {
 
   constructor(
     readonly raiz: HTMLElement,
-    piezas: DefinicionPieza[],
+    catalogo: DefinicionPieza[],
     private readonly acciones: AccionesInterfaz,
   ) {
     iniciarClaseTamano();
+    const piezas = sinChicas(catalogo);
     raiz.insertAdjacentHTML(
       'beforeend',
       `
@@ -180,6 +182,7 @@ export class Interfaz {
       </header>
       <nav class="bl-paleta" aria-label="Piezas">
         <button type="button" class="bl-herramienta bl-herramienta--boceto" data-pieza="${ID_PIEZA_BOCETO}" data-prueba="pieza-${ID_PIEZA_BOCETO}" title="Boceto: dibuja un contorno en una vista exacta (Frente, Izquierda, Arriba) y extrúyelo: una pieza nueva a tu medida"><span aria-hidden="true">✎</span>Boceto</button>
+        ${htmlPiezasChicas()}
         ${piezas
           .map(
             (p) =>
@@ -227,6 +230,8 @@ export class Interfaz {
     this.paleta = el(raiz, '.bl-paleta');
     this.stats = el(raiz, '.bl-stats');
     this.cuerpoStats = el(raiz, '.bl-stats__cuerpo');
+    // F17: el sitio de la guía del motor en el panel del vehículo (el de la mesa trae el suyo).
+    this.cuerpoStats.before(nuevoHueco('guia'));
     this.vista = el(raiz, '.bl-vista');
     this.hud = el(raiz, '.bl-hud');
     this.monitorLogica = new MonitorLogicaPerezoso(this.hud);
@@ -389,6 +394,8 @@ export class Interfaz {
   }
 
   private alternar(pieza: string, boton: HTMLElement): void {
+    // F17 (D-148): «Piezas chicas» no se toma: abre la mesa.
+    if (pieza === ID_PIEZAS_CHICAS) return void document.dispatchEvent(new CustomEvent(EVENTO_ABRIR_MESA));
     const activa = boton.classList.contains('bl-herramienta--activa');
     this.acciones.tomarPieza(activa ? null : pieza);
   }
@@ -396,7 +403,8 @@ export class Interfaz {
   marcarHerramienta(h: PiezaEnMano): void {
     // El CSS del teléfono vertical junta la vista previa y el panel de colocar en una sola hoja cuando se está colocando una pieza.
     this.raiz.dataset.herramienta = h === null ? '' : h.id === ID_PIEZA_BOCETO ? 'boceto' : 'pieza';
-    for (const b of this.paleta.querySelectorAll<HTMLElement>('.bl-herramienta')) {
+    // La paleta del taller y la de la mesa.
+    for (const b of this.raiz.querySelectorAll<HTMLElement>('.bl-paleta .bl-herramienta')) {
       const activa = h !== null && b.dataset.pieza === h.id;
       b.classList.toggle('bl-herramienta--activa', activa);
       b.setAttribute('aria-pressed', String(activa));
@@ -487,8 +495,17 @@ export class Interfaz {
    * (contrato `seleccion.ts`); null o «nada» = S1. Lo llama el cierre en `main.ts` cada vez que cambia la selección, el grafo o la herramienta abierta.
    */
   mostrarSeleccion(datos: DatosBarra | null): void {
-    this.barraCtx.mostrar(datos);
+    const conjunto = datos ? this.detalleConjunto?.() : null;
+    this.barraCtx.mostrar(datos && conjunto ? { ...datos, detalle: conjunto } : datos);
+    if (conjunto) this.barraCtx.caja.dataset.seleccion = 'conjunto';
+    else delete this.barraCtx.caja.dataset.seleccion;
     this.ponerSubirNivel();
+  }
+
+  private detalleConjunto: (() => string | null) | null = null;
+  /** F17 (D-148): quién dice cuántas piezas, qué masa y a qué está unido el conjunto elegido; null si lo elegido no es un conjunto. */
+  fijarDetalleConjunto(f: () => string | null): void {
+    this.detalleConjunto = f;
   }
 
   /** Recoloca la barra contextual junto a lo elegido (cuando la cámara se mueve o el gizmo cambia de sitio): centro en pantalla y radio del gizmo, en px. */

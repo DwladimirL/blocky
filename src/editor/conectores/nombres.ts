@@ -32,10 +32,17 @@ export function nombreCortoDe(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): s
   return nombreCortoDeTipo(unica ? (def(p.tipo)?.nombre ?? p.tipo) : nombrePieza(grafo, uid, def));
 }
 
+const CON_NOMBRE: Record<string, string> = { apoyo: 'apoyo', pie: 'agujero de abajo', cabeza: 'agujero de arriba' };
+
 export function nombreDeConector(grafo: GrafoVehiculo, def: BuscarDef, c: PasantePuesto): string {
   const de = conArticulo(nombreCortoDe(grafo, def, c.pieza), true);
+  // F17: en palabras del jugador, la camisa es el cilindro y el émbolo, el pistón.
+  if (c.clase === 'camisa') return `cilindro ${de}`;
+  if (c.clase === 'embolo') return `costado ${de}`;
   if (c.clase !== 'agujero') return `${c.clase} ${de}`;
-  const n = Number(c.id.replace('agujero-', ''));
+  // F17: los agujeros con nombre propio del motor (el apoyo del bloque, el pie y la cabeza de la biela).
+  if (!c.id.startsWith('agujero-')) return `${CON_NOMBRE[c.id] ?? 'agujero'} ${de}`;
+  const n = Number(c.id.slice('agujero-'.length));
   const d = def(grafo.piezas.find((x) => x.uid === c.pieza)?.tipo ?? '');
   // Una pieza con un solo agujero (un engranaje) no lo numera.
   return d?.agujeros && d.acople ? `agujero ${de}` : `agujero ${n + 1} ${de}`;

@@ -21,17 +21,17 @@ import { conUnionesDeContacto } from '../grupo';
 import { mecanismosEnVivo } from '../../rendimiento/ajustes';
 import { girarFrente, textoFrente, type SentidoFrente } from '../frente';
 import type { VistaPrevia } from './tipos';
-import { TallerCamaraGrupo } from './camara-grupo';
+import { TallerMesa } from './mesa';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import type { ClaseSubelemento, PestanaModelar, PestanaModelarF11 } from '../../contratos/seleccion';
 import type { ResultadoAccion } from '../seleccion';
 import { ModelarF11 } from '../../ui/modelar/controlador';
 import { Dibujar } from '../dibujo/controlador';
-import { ID_PIEZA_BOCETO } from './tipos';
+import { extrasDeHoja, ID_PIEZA_BOCETO } from './tipos';
 import { esMoldeable, type PestanaModelarF16 } from '../../contratos/seleccion';
 import type { Uid } from '../../contratos/comunes';
 
-export abstract class TallerModelarConectar extends TallerCamaraGrupo {
+export abstract class TallerModelarConectar extends TallerMesa {
   // ——— Boceto y extruir (BL-MOD parte 8) ———
 
   /** La normal de la vista exacta puesta (hacia la cámara), o null en la vista libre. */
@@ -113,12 +113,12 @@ export abstract class TallerModelarConectar extends TallerCamaraGrupo {
   }
 
   protected extrasCopia() {
-    const h = this.herramienta;
-    return h?.tipo === 'pieza' ? h.copia?.extras : undefined;
+    return extrasDeHoja(this.herramienta);
   }
 
   /** Gira el vehículo 90° para que su lado izquierdo (−90) o derecho (+90) quede de frente (+Z). Se deshace con Ctrl+Z. */
   girarFrente(sentido: SentidoFrente): void {
+    if (this.mesaAbierta) return this.oyentes.alAviso('El frente es del vehículo: sal de la mesa para girarlo.');
     const r = girarFrente(this.modelo.grafo, this.def, sentido);
     if (!r.ok) return this.oyentes.alAviso(`No se giró: ${r.motivo}.`);
     this.limpiarCandidata();

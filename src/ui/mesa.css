@@ -1,0 +1,69 @@
+/* Nodo `mesa-detalle` (F17, D-148, `MesaDetalle.md`): la mesa de piezas chicas. La barra, la paleta y el panel son los del taller (`estilos.css`, `distribucion.css`). */
+.bl-mesa-barra { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.bl-mesa-barra[hidden], .bl-mesa-paleta[hidden], .bl-mesa-panel[hidden], .bl-mesa-aviso[hidden] { display: none; }
+/* Adentro, lo del vehículo entero no va: la marca, el modo, Lógica, Planos y «◀ Taller». */
+.bl-mesa > .bl-barra > :is(.bl-marca, .bl-modo, .bl-subir, .bl-boton--planos) { display: none; }
+.bl-mesa-volver { white-space: nowrap; font-weight: 600; }
+
+.bl-mesa-nombre { position: relative; min-width: 0; }
+.bl-mesa-nombre > button, .bl-mesa-nombre form {
+  font: inherit; display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); max-width: 100%; box-sizing: border-box; padding: 0 var(--space-3);
+  background: var(--hud-bg); color: var(--hud-ink); border: 0; border-radius: var(--radius-pill);
+}
+.bl-mesa-nombre > button { cursor: pointer; touch-action: manipulation; }
+.bl-mesa-nombre > button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+.bl-mesa-nombre b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-mesa-nombre__que { font-size: 13px; }
+.bl-mesa-nombre label { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; }
+.bl-mesa-nombre input { font: inherit; font-size: 16px; font-weight: 700; width: 12em; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-2); background: var(--surface-raised); color: var(--ink); border: 2px solid var(--accent); border-radius: var(--radius-s); }
+.bl-mesa-nombre form { padding-right: 0; }
+.bl-mesa-nombre form .bl-boton { min-height: var(--touch-min); }
+.bl-mesa-nombre__ayuda { position: absolute; left: 0; top: calc(100% + var(--space-1)); z-index: var(--z-sheet); margin: 0; padding: var(--space-1) var(--space-3); width: max-content; max-width: 320px; font-size: 13px; line-height: 18px; background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-m); }
+
+/* La paleta: la misma, con dos rótulos. */
+.bl-mesa-rotulo { flex: none; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-muted); }
+.bl-herramienta svg { display: block; }
+.bl-mesa-paleta { gap: var(--space-1); }
+body[data-clase="M"] .bl-mesa-paleta { justify-content: center; }
+body[data-clase="M"] .bl-mesa-paleta .bl-herramienta { width: 78px; min-width: 78px; }
+body[data-clase="M"] .bl-mesa-rotulo, body[data-compacto] .bl-mesa-rotulo { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; }
+body[data-clase="CH"] .bl-mesa-rotulo { writing-mode: initial; transform: none; }
+body[data-clase="M"] .bl-herramienta svg, body[data-compacto] .bl-herramienta svg { margin: 0 auto; }
+
+/* El panel del conjunto. */
+.bl-mesa-panel__titulo { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); margin: 0; padding: var(--space-3); font-size: 16px; line-height: 20px; }
+.bl-mesa-panel__cuantas { flex: none; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+body[data-clase="CV"] .bl-mesa-panel__titulo { padding-block: var(--space-2); }
+
+/* Los huecos de la guía: vacíos no ocupan nada. */
+.bl-hueco:empty { display: none; }
+.bl-hueco--guia { padding: 0 var(--space-3) var(--space-2); }
+.bl-hueco--medida { display: flex; align-items: stretch; flex: none; }
+
+/* La pista de la mesa vacía; con piezas, la del taller. Donde hay un aviso no va ninguna. */
+#bl-app:not([data-piezas="0"]) .bl-mesa-pista, #bl-app[data-piezas="0"] .bl-pista:not(.bl-mesa-pista), #bl-app[data-mesa-aviso] .bl-pista { display: none; }
+
+/* Lo que dice al salir. Va donde la barra de la mano, que entonces está vacía. */
+.bl-mesa-aviso {
+  position: absolute; left: var(--mesa-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); z-index: var(--z-sheet);
+  width: max-content; max-width: var(--mesa-ancho, calc(100% - 2 * var(--space-3)));
+}
+.bl-mesa-aviso__placa { display: flex; align-items: center; gap: var(--space-2); padding-left: var(--space-3); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-l); font-size: 14px; line-height: 18px; }
+.bl-mesa-aviso__icono { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.bl-mesa-aviso__texto { padding: var(--space-2) 0; min-width: 0; }
+.bl-mesa-aviso__texto :is(b, small) { display: block; font-size: inherit; }
+.bl-mesa-aviso__texto small { font-size: 13px; }
+.bl-mesa-aviso .bl-boton { flex: none; min-height: var(--touch-min); }
+.bl-mesa-aviso__cerrar { font: inherit; flex: none; min-width: var(--touch-min); min-height: var(--touch-min); border: 0; border-radius: var(--radius-l); background: transparent; color: inherit; cursor: pointer; touch-action: manipulation; }
+.bl-mesa-aviso button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+[data-modo="manejo"] .bl-mesa-aviso { display: none; }
+body[data-clase="M"] .bl-mesa-aviso { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
+body[data-clase="CV"] .bl-mesa-aviso { left: var(--space-2); right: var(--space-2); width: auto; max-width: none; transform: none; bottom: calc(var(--d-paleta-tira) + var(--sa-b) + 2 * var(--space-7)); }
+
+/* La yema y la pieza que va por encima (F2). */
+.bl-mesa-dedo { position: fixed; inset: 0; width: 100%; height: 100%; z-index: var(--z-hud); pointer-events: none; }
+.bl-mesa-dedo line { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.bl-mesa-dedo__yema { fill: var(--ink); opacity: 0.25; }
+.bl-mesa-dedo__aro { fill: none; stroke: var(--halo, var(--accent)); stroke-width: 3; }
+/* Como la pieza va por encima de la yema, el aro no necesita asomar por los lados del dedo. */
+body[data-tactil="si"] .bl-mesa .bl-conector { --lado: var(--halo); }

@@ -6,13 +6,14 @@ import type { BloqueLogica, LogicaVehiculo } from '../contratos/logica';
 import { esSalida, LARGO_MAX_MODO, logicaBienFormada, MAX_MODOS } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
 import type { AsignacionControl, Cable, ConfiguracionActuador, ConfiguracionRueda, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
-import { grafoVacio } from '../contratos/vehiculo';
+import { grafoVacio, nombreConjuntoBienFormado } from '../contratos/vehiculo';
 import type { BuscarDef } from './geometria';
 import { comprobarNombrePieza } from './nombres-pieza';
 import { Historial, type OpcionesPaso } from '../historial/historial';
 import { nombreCambioGrafo } from '../historial/nombres';
 import { registrarHistorial } from '../historial/registro';
 import type { DanoDePrueba } from '../contratos/dano';
+import { ordenarConjuntos, type ConjuntoAbierto } from '../editor/mesa/conjuntos';
 import { aplicarDano, nombrePasoReparar, reparar as repararDano } from './dano';
 
 export function clonarGrafo(g: GrafoVehiculo): GrafoVehiculo {
@@ -54,6 +55,9 @@ export type OyenteModelo = (g: GrafoVehiculo) => void;
  */
 export type FiltroCambio = (antes: GrafoVehiculo, despues: GrafoVehiculo) => { ok: true; grafo: GrafoVehiculo } | { ok: false; motivo: string };
 
+/** La mesa abierta, como la lleva el modelo: el estado al entrar es el piso de Deshacer. */
+export type MesaDelModelo = ConjuntoAbierto & { piso: GrafoVehiculo; rehacerAfuera: boolean };
+
 export class ModeloVehiculo {
   private actual: GrafoVehiculo;
   /** El historial común (BL-MJ-22): guarda los grafos de antes, como la pila de siempre, con el nombre de cada paso. Tope 200 pasos. */
@@ -61,6 +65,11 @@ export class ModeloVehiculo {
   private oyentes: OyenteModelo[] = [];
   private filtro: FiltroCambio | null = null;
   private alRechazo: ((motivo: string) => void) | null = null;
+  /**
+   * F17 (D-148): la mesa abierta. Lo que se coloca es de su conjunto, el filtro (espejo) no actúa y no se deshace más atrás de `piso`, el estado al entrar. `rehacerAfuera`: lo
+   * que se podía rehacer al entrar es de afuera, y adentro no se rehace.
+   */
+  private mesa: MesaDelModelo | null = null;
 
   constructor(inicial: GrafoVehiculo = grafoVacio()) {
     this.actual = clonarGrafo(inicial);
@@ -100,7 +109,7 @@ export class ModeloVehiculo {
     let nuevo = clonarGrafo(this.actual);
     cambio(nuevo);
     this.ultimoRechazo = null;
-    if (conFiltro && this.filtro) {
+    if (conFiltro && this.filtro && !this.mesa) {
       const r = this.filtro(this.actual, nuevo);
       if (!r.ok) {
         this.ultimoRechazo = r.motivo;
@@ -109,6 +118,9 @@ export class ModeloVehiculo {
       }
       nuevo = clonarGrafo(r.grafo);
     }
+    // Un plano o un daño que entran (`conFiltro` false) traen sus conjuntos como vienen.
+    if (conFiltro) ordenarConjuntos(this.actual, nuevo, this.mesa);
+    if (this.mesa) this.mesa.rehacerAfuera = false;
     const n = typeof nombre === 'string' ? nombre : (nombre ?? nombreCambioGrafo)(this.actual, nuevo);
     this.actual = nuevo;
     this.historial.registrar(nuevo, n, op);
@@ -182,6 +194,7 @@ export class ModeloVehiculo {
     Object.assign(actual, clonarGrafo(g));
     if (g.anclaBanco === undefined) delete actual.anclaBanco;
     if (g.logica === undefined) delete actual.logica;
+    if (g.conjuntos === undefined) delete actual.conjuntos;
   }
 
   /**
@@ -414,35 +427,73 @@ export class ModeloVehiculo {
     return { uniones: r.uniones, piezas: r.piezas };
   }
 
+  /** F17 (D-148): abre la mesa con ese conjunto (existe o no) y fija ahí el piso de Deshacer. No cambia el vehículo. */
+  abrirMesa(c: ConjuntoAbierto): void {
+    this.mesa = { id: c.id, nombre: c.nombre, piso: this.historial.actual, rehacerAfuera: this.historial.puedeRehacer };
+  }
+
+  /** Cierra la mesa: Deshacer vuelve a pasar por todos los pasos. Devuelve cómo estaba, para `reanudarMesa`. */
+  cerrarMesa(): MesaDelModelo | null {
+    const m = this.mesa;
+    this.mesa = null;
+    return m;
+  }
+
+  /** La abre como estaba, con el mismo piso de Deshacer: al volver de verla girar en el banco, que no cambia el vehículo. */
+  reanudarMesa(m: MesaDelModelo): void {
+    this.mesa = m;
+  }
+
+  /** El nombre de un conjunto, como un paso de Deshacer. El de la mesa vacía todavía no está en el vehículo: se guarda para cuando tenga su primera pieza. */
+  nombrarConjunto(id: string, nombre: string): boolean {
+    const limpio = nombre.replace(/\s+/g, ' ').trim();
+    if (!nombreConjuntoBienFormado(limpio)) return false;
+    const c = this.actual.conjuntos?.find((x) => x.id === id);
+    if (!c) {
+      if (this.mesa?.id !== id) return false;
+      this.mesa.nombre = limpio;
+      return true;
+    }
+    if (c.nombre === limpio) return true;
+    return this.aplicar((g) => (g.conjuntos!.find((x) => x.id === id)!.nombre = limpio), true, 'Renombrar conjunto');
+  }
+
+  /** ¿Está el historial en el estado con que se entró a la mesa? */
+  private get enElPiso(): boolean {
+    return this.mesa !== null && this.historial.actual === this.mesa.piso;
+  }
+
   puedeDeshacer(): boolean {
-    return this.historial.puedeDeshacer;
+    return this.historial.puedeDeshacer && !this.enElPiso;
   }
 
   puedeRehacer(): boolean {
-    return this.historial.puedeRehacer;
+    return this.historial.puedeRehacer && !this.mesa?.rehacerAfuera;
   }
 
   deshacer(): void {
-    const prev = this.historial.deshacer();
-    if (!prev) return;
-    this.actual = prev;
-    this.avisar();
+    if (this.puedeDeshacer()) this.poner(this.historial.deshacer());
   }
 
   rehacer(): void {
-    const sig = this.historial.rehacer();
-    if (!sig) return;
-    this.actual = sig;
-    this.avisar();
+    if (this.puedeRehacer()) this.poner(this.historial.rehacer());
   }
 
-  /** BL-MJ-22: vuelve al paso `k` del historial (0 = como estaba al empezar). Devuelve si cambió algo. */
-  irA(k: number): boolean {
-    const g = this.historial.irA(k);
+  private poner(g: GrafoVehiculo | null): boolean {
     if (!g) return false;
     this.actual = g;
     this.avisar();
     return true;
+  }
+
+  /** BL-MJ-22: vuelve al paso `k` del historial (0 = como estaba al empezar). Devuelve si cambió algo. */
+  irA(k: number): boolean {
+    if (!this.mesa) return this.poner(this.historial.irA(k));
+    // Adentro de la mesa, el salto se detiene en el paso con que se entró.
+    let g: GrafoVehiculo | null = null;
+    while (this.historial.indice > k && this.puedeDeshacer()) g = this.historial.deshacer();
+    while (this.historial.indice < k && this.puedeRehacer()) g = this.historial.rehacer();
+    return this.poner(g);
   }
 
   sueltas(): Uid[] {

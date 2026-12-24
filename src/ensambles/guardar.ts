@@ -154,6 +154,11 @@ export function subgrafoEnOrigen(grafo: GrafoVehiculo, def: BuscarDefinicion, gr
     cables: grafo.cables.filter((k) => grupo.has(k.desde) && grupo.has(k.hasta)).map((k) => ({ ...k })),
     controles: grafo.controles.filter((k) => grupo.has(k.pieza)).map((k) => ({ ...k })),
   };
+  // F17 (D-148): un conjunto que va entero sigue siendo un conjunto; de uno a medias, sus piezas van sueltas de él.
+  const enteros = new Set((grafo.conjuntos ?? []).filter((k) => grafo.piezas.every((p) => p.conjunto !== k.id || grupo.has(p.uid))).map((k) => k.id));
+  const conjuntos = (grafo.conjuntos ?? []).filter((k) => enteros.has(k.id) && piezas.some((p) => p.conjunto === k.id));
+  if (conjuntos.length) sub.conjuntos = conjuntos.map((k) => ({ ...k, posicion: mover(k.posicion), rotacion: [...k.rotacion] }));
+  for (const p of piezas) if (p.conjunto !== undefined && !enteros.has(p.conjunto)) delete p.conjunto;
   const logica = logicaDeEnsamble(grafo.logica, grupo);
   if (logica) sub.logica = logica;
   return sub;

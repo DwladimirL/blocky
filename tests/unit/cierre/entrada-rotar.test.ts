@@ -37,7 +37,8 @@ describe('acciones de giro por eje', () => {
   it('al manejar, esas teclas no hacen nada', () => {
     const e = new EstadoEntrada();
     e.cambiarPerfil({ modo: 'manejo', vehiculo: 'tierra' });
-    expect(e.procesarTecla('KeyX', true)).toBe(false);
+    // F17 (BL-T17-VISTA): X es ahora «Ver por dentro» en la prueba; sigue sin girar nada.
+    expect(e.procesarTecla('KeyX', true)).toBe(true);
     expect(e.leer(1).pulsados.rotarX).toBe(false);
   });
 

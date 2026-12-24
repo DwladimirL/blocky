@@ -1,12 +1,23 @@
 // Arranque · editor-construccion: el taller (`src/editor/taller.ts`) y lo que avisa a la interfaz cuando cambia el grafo.
+import type { HojaStats } from '../contratos/stats';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { diagnosticarTaller } from '../diagnostico/diagnostico';
 import { Taller } from '../editor/taller';
-import { esMotorCilindros } from '../energia/combustible';
+import { motoresQueQueman } from '../energia/combustible';
 import { consumidoresConFuente, esConsumidor } from '../energia/red';
 import { calcularHojaCarro } from '../stats/carro';
 import { tienePropulsor } from '../ui/hud-vuelo';
 import { ponerChoqueEnStats } from '../ui/modelar/choque-stats';
 import type { Contexto } from './contexto';
+
+let ultimaHoja: HojaStats | null = null;
+/** La masa del vehículo de la última hoja del taller, en kg: la mesa la muestra sin calcular la hoja otra vez. null sin piezas. */
+export const masaDelVehiculoKg = (): number | null => ultimaHoja?.masa.valor ?? null;
+
+/** El diagnóstico del taller con la última hoja. F17: con la mesa abierta no hay: lo que está a medio armar ahí no es una falla del vehículo. En la prueba no hace nada. */
+export function diagnosticarEnTaller(ctx: Contexto, g: GrafoVehiculo): void {
+  if (!ctx.prueba && ultimaHoja) ctx.mostrarDiag(ctx.taller?.mesaAbierta ? null : diagnosticarTaller(g, ctx.def, ultimaHoja, ctx.golpesUniones));
+}
 
 export function registrarTaller(ctx: Contexto): void {
   const { modelo, def, escena, entrada, ui } = ctx;
@@ -15,14 +26,15 @@ export function registrarTaller(ctx: Contexto): void {
       ctx.capas?.invalidar();
       const conFuente = consumidoresConFuente(g, def);
       const hoja = calcularHojaCarro(g, def);
+      ultimaHoja = hoja;
       // En el taller el diagnóstico es un estimado sin simular; en la prueba lo da la telemetría (el bucle).
-      if (!ctx.prueba) ctx.mostrarDiag(diagnosticarTaller(g, def, hoja, ctx.golpesUniones));
+      diagnosticarEnTaller(ctx, g);
       ui.mostrarHoja(hoja, {
         piezas: g.piezas.length,
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
         sueltas: modelo.sueltas().length,
         conPropulsor: tienePropulsor(g, def),
-        conMotor: g.piezas.some((p) => esMotorCilindros(p.tipo, def)),
+        conMotor: motoresQueQueman(g, def).length > 0,
       });
       // F11 (BL-T11-ARREGLOS, `Malla.md` MC4): «Choque» en los stats cuando hay piezas con malla.
       if (typeof document !== 'undefined') ponerChoqueEnStats(document, g);

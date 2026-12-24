@@ -27,6 +27,12 @@ export interface EstadoPanelBanco {
     /** Línea de la pausa: «Cilindro 2 · cigüeñal 135° · pistón a 62 mm del punto muerto superior · biela a 12°». */
     lineaPausa: string | null;
     detonacion: { nivel: 'ninguna' | 'leve' | 'fuerte'; texto: string };
+    /** F17: armado a mano (se ve por sus propias piezas): sin «Un cilindro / Todo el motor». */
+    armado?: boolean;
+    /** F17: el banco se abrió con un conjunto: probarlo no cambia el vehículo. */
+    deConjunto?: boolean;
+    /** F17 (B2): el tope de giro, en rpm, y por qué. Sin vista lenta ni pausa: lo mueve la física. */
+    tope?: { rpm: number; porque: string };
   };
   dino?: {
     freno: FrenoUI;
@@ -117,11 +123,13 @@ export class PanelBanco {
         .join('')}</div>
       <section class="bl-banco6__motor bl-banco__motor" data-pestana="motor" role="tabpanel" hidden>
         <p class="bl-banco6__aviso" data-campo="m-aviso" role="status"></p>
+        <p class="bl-banco6__aviso" data-campo="m-tope" data-prueba="aviso-tope" data-nivel="warn" role="status" hidden></p>
         <div class="bl-banco6__fila" data-fila="seccion"><span class="bl-banco6__etq">Sección</span>${seg('seccion', [['cilindro', 'Un cilindro'], ['bancada', 'Una bancada'], ['todo', 'Todo el motor']])}</div>
         <div class="bl-banco6__fila" data-campo="m-cil"><button type="button" class="bl-boton bl-banco6__flecha" data-cil="-1" aria-label="Cilindro anterior">‹</button><span data-campo="m-cil-texto" data-prueba="cilindro-elegido">Cil. 1</span><button type="button" class="bl-boton bl-banco6__flecha" data-cil="1" aria-label="Cilindro siguiente">›</button></div>
         <div class="bl-banco6__fila" data-fila="vista"><span class="bl-banco6__etq">Vista</span>${seg('vista', [['real', 'Real'], ['lenta', '⅟₁₆', 'Vista a un dieciseisavo'], ['pausa', '❚❚', 'Pausa (P)']])}</div>
         <div class="bl-banco6__fila" data-campo="m-pausa"><button type="button" class="bl-boton bl-banco6__flecha" data-mover="-1" data-prueba="pausa-atras" aria-label="15° atrás ([)">◀ 15°</button><button type="button" class="bl-boton bl-banco6__flecha" data-mover="1" data-prueba="pausa-adelante" aria-label="15° adelante (])">15° ▶</button></div>
         <p class="bl-banco6__nota" data-campo="m-nota" data-prueba="nota-motor"></p>
+        <p class="bl-banco6__nota" data-campo="m-conjunto" data-prueba="nota-conjunto" hidden>Verlo girar no cambia tu vehículo. Esc vuelve a donde estabas.</p>
         ${barra('acelerador', 'Acelerador', '%', 100, 5)}
         <small class="bl-banco6__mueve">Sube el giro y el par del motor; sin carga, el motor sube de rpm hasta su tope. W y S también aceleran.</small>
         <p class="bl-banco6__teclas" data-prueba="guia-teclas">W S Acelerador · P Pausa · [ ] ±15° · C Cámara</p>
@@ -232,10 +240,22 @@ export class PanelBanco {
     this.marcar('seccion', m.seccion);
     this.marcar('vista', m.vista);
     el(this.caja, '[data-seccion="bancada"]').hidden = m.bancadas <= 1;
-    el(this.caja, '[data-campo="m-cil"]').hidden = m.seccion !== 'cilindro';
+    el(this.caja, '[data-fila="seccion"]').hidden = !!m.armado;
+    el(this.caja, '[data-fila="vista"]').hidden = !!m.tope;
+    el(this.caja, '[data-campo="m-conjunto"]').hidden = !m.deConjunto;
+    const tope = el(this.caja, '[data-campo="m-tope"]');
+    tope.hidden = !m.tope;
+    if (m.tope) {
+      tope.dataset.topeRpm = String(m.tope.rpm);
+      const texto = `<strong>Tope de ${formatear(m.tope.rpm, 0)} rpm</strong> · ${escapar(m.tope.porque)}`;
+      if (tope.innerHTML !== texto) tope.innerHTML = texto;
+    } else delete tope.dataset.topeRpm;
+    el(this.caja, '[data-prueba="guia-teclas"]').textContent = m.tope ? 'W S Acelerador · C Cámara' : 'W S Acelerador · P Pausa · [ ] ±15° · C Cámara';
+    el(this.caja, '[data-campo="m-cil"]').hidden = !!m.armado || m.seccion !== 'cilindro';
     el(this.caja, '[data-campo="m-cil-texto"]').textContent = `Cil. ${m.cilindro + 1} de ${m.cilindros}`;
     el(this.caja, '[data-campo="m-pausa"]').hidden = m.vista !== 'pausa';
     const aviso = el(this.caja, '[data-campo="m-aviso"]');
+    aviso.hidden = !m.detonacion.texto;
     aviso.textContent = m.detonacion.texto;
     aviso.dataset.nivel = m.detonacion.nivel;
     const rpm = formatear(Math.round(m.rpm), 0);
@@ -244,6 +264,10 @@ export class PanelBanco {
         ? m.lineaPausa
         : quieto
           ? 'Quieto. Sube el acelerador (o mantén W) para encenderlo.'
+          : m.tope
+            ? `Gira a ${rpm} rpm.`
+            : m.vista === 'lenta' && m.armado
+              ? `A ${rpm} rpm el ojo no sigue el pistón: se ve a ⅟₁₆. Las cifras van en tiempo real.`
           : m.vista === 'lenta'
             ? `Vista a ⅟₁₆: ${rpm} rpm reales se ven a ${formatear(Math.round(m.rpm / 16), 0)} rpm. Las cifras siguen en tiempo real.`
             : m.rpm > 600

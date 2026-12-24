@@ -23,6 +23,8 @@ body:has(.bl-guardar:not([hidden]), aside[aria-label="Montar ensamble"]:not([hid
 .bl-telemetria__cuerpo[hidden] { display: none; }
 /* F15: en la prueba «Repetición» va encima y la baja 52 px (`repeticion.css`); su alto pierde lo mismo. `--bl-telemetria-alto`: el que calculó el panel (`src/arranque/repeticion.ts`). */
 .bl-telemetria--prueba .bl-telemetria__cuerpo { max-height: max(96px, calc(var(--bl-telemetria-alto, calc(100vh - 140px)) - 52px)) !important; }
+/* F17: con «Ver por dentro» encima baja otros 52 px (`motor-prueba.css`). */
+body[data-ver-dentro] .bl-telemetria--prueba .bl-telemetria__cuerpo { max-height: max(96px, calc(var(--bl-telemetria-alto, calc(100vh - 140px)) - 104px)) !important; }
 .bl-telemetria__titulo { margin: 0; font-size: var(--bl-texto-chico); color: var(--bl-color-texto-suave); }
 .bl-telemetria__variables { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 0 var(--bl-espacio-2); }
 /* «Qué se ve» solo para lectores de pantalla: las casillas ya muestran su color y su nombre. */

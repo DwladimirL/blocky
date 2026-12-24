@@ -27,7 +27,7 @@ const redondear = (x: number) => Math.round(x * 10000) / 10000;
  * Lo que una pieza copiada lleva consigo además de su tipo (BL-VR-4): forma, escultura, material, motor, mecanismo y rueda.
  * No lleva uid, lugar, giro, nombre ni soldadura: la copia es una pieza nueva que se coloca como cualquier otra.
  */
-export type ExtrasPieza = Pick<PiezaColocada, 'parametros' | 'esculpido' | 'material' | 'motor' | 'actuador' | 'rueda'>;
+export type ExtrasPieza = Pick<PiezaColocada, 'parametros' | 'esculpido' | 'material' | 'motor' | 'actuador' | 'rueda' | 'medidas'>;
 
 /** Los puntos de unión de una pieza con esos extras, en su propio marco (con su escala y su escultura). Sin extras, los del catálogo. */
 export function puntosUnionCon(d: DefinicionPieza, tipo: string, extras?: ExtrasPieza): PuntoUnion[] {

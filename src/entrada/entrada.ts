@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_REPETICION, type ModoAyuda } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_F17, TECLAS_REPETICION, type EstadoTeclaMesa, type ModoAyuda } from '../contratos/entrada';
 import type { GuiaEncaje } from '../contratos/conectores';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
@@ -42,6 +42,8 @@ MANEJO.BracketLeft = { boton: 'bancoAtras15' };
 MANEJO.BracketRight = { boton: 'bancoAdelante15' };
 // F13 (BL-T13-CIERRE-B, BL-P11): N abre o cierra la hoja «Clima y terreno» de la prueba (la hoja oye `EVENTO_ABRIR_CLIMA`; sin `?f13` no está y no pasa nada).
 MANEJO.KeyN = { boton: 'abrirClima' };
+// F17 (BL-T17-VISTA): X abre en corte los motores armados con piezas chicas, o los cierra (sin ninguno no hace nada). En el taller, X sigue girando la pieza.
+MANEJO.KeyX = { boton: 'verPorDentro' };
 
 /** Evento del documento con que la entrada avisa que se pulsó «cámara siguiente» (el dibujo lo oye sin depender del nodo de entrada). `detail.fuente` es 'teclado' o 'toque'. */
 export const EVENTO_CAMARA_SIGUIENTE = 'bl:camara-siguiente';
@@ -234,6 +236,16 @@ const DIBUJAR_F16 = new Set<string>(TECLAS_F16.dibujar);
 const REPITEN_F16 = new Set<BotonEntrada>(['dibujarHondoMas', 'dibujarHondoMenos']);
 /** Giran 90° solo sobre un conector o la cuadrícula: en superficie suelta, R sigue girando 15°. */
 const GIRAN_90_F16 = new Set<BotonEntrada>(['encajeGirar', 'encajeGirarInverso']);
+/** F17 (`TECLAS_F17`): las teclas de las medidas y de la guía. K, que abre y cierra la mesa, va aparte. */
+const MEDIDAS_F17 = new Map<string, BotonEntrada>();
+const GUIA_F17 = new Map<string, BotonEntrada>();
+for (const [b, teclas] of Object.entries(TECLAS_F17) as [BotonEntrada, readonly string[]][]) {
+  const tabla = b.startsWith('medida') ? MEDIDAS_F17 : b.startsWith('guia') ? GUIA_F17 : null;
+  if (tabla) for (const t of teclas) tabla.set(t, b);
+}
+const MESA_F17 = new Set<string>(TECLAS_F17.mesaAbrir);
+/** Mantener − o + sigue cambiando la medida; las demás de F17 cuentan una vez. */
+const REPITEN_F17 = new Set<BotonEntrada>(['medidaMas', 'medidaMenos']);
 
 /** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
 export function claveDeTecla(codigo: string, mod: Modificadores): string {
@@ -266,6 +278,12 @@ export class EstadoEntrada {
   private consultaDibujar: (() => boolean) | null = null;
   /** F16: ¿está abierto «Dibujar»? Se pregunta en cada tecla; sin consulta, nunca. */
   private consultaDibujoAbierto: (() => boolean) | null = null;
+  /** F17: qué hace K (abrir la mesa, salir de ella o nada). Se pregunta en cada tecla; sin consulta, nada. */
+  private consultaMesa: (() => EstadoTeclaMesa | null) | null = null;
+  /** F17: ¿tiene medidas que ajustar la pieza elegida? Se pregunta en cada tecla; sin consulta, nunca. */
+  private consultaMedidas: (() => boolean) | null = null;
+  /** F17: ¿está a la vista la guía del motor con algo que hacer? Se pregunta en cada tecla; sin consulta, nunca. */
+  private consultaGuia: (() => boolean) | null = null;
   /** F15: la repetición está abierta (su tabla de teclas es la única que vale) y la prueba quedó en pausa al volver de ella (Espacio la sigue). */
   private repeticion = false;
   private pausa = false;
@@ -332,6 +350,33 @@ export class EstadoEntrada {
     const d = DIBUJO_F16.get(claveDeTecla(codigo, mod));
     if (d && this.consultaDibujoAbierto?.()) return d;
     return DIBUJAR_F16.has(claveDeTecla(codigo, mod)) && this.consultaDibujar?.() ? 'dibujar' : null;
+  }
+
+  /** F17 (D-148, `TECLAS_F17`): quién dice si K abre en la mesa lo elegido, sale de ella o no hace nada (null). Sin consulta, K no hace nada en el taller. */
+  fijarConsultaMesa(f: (() => EstadoTeclaMesa | null) | null): void {
+    this.consultaMesa = f;
+  }
+
+  /** F17 (D-149): quién dice si la pieza elegida tiene medidas que ajustar: − y + las cambian y N pasa a otra. Sin consulta, − y + siguen siendo del túnel. */
+  fijarConsultaMedidas(f: (() => boolean) | null): void {
+    this.consultaMedidas = f;
+  }
+
+  /** F17 (D-152): quién dice si la guía del motor está a la vista con algo que hacer (Q y Mayús + Q). Sin consulta, Q no hace nada en el taller. */
+  fijarConsultaGuia(f: (() => boolean) | null): void {
+    this.consultaGuia = f;
+  }
+
+  /** F17: el botón de una tecla en el taller (fuera del modo «Vía»), o null si la tecla sigue su uso de siempre. */
+  private botonF17(codigo: string, mod: Modificadores): BotonEntrada | null {
+    if (mod.ctrl || this.perfil.modo !== 'taller' || this.modoVia) return null;
+    const clave = claveDeTecla(codigo, mod);
+    const estado = MESA_F17.has(clave) ? this.consultaMesa?.() : null;
+    if (estado) return estado === 'abrir' ? 'mesaAbrir' : 'mesaSalir';
+    const medida = MEDIDAS_F17.get(clave);
+    if (medida && this.consultaMedidas?.()) return medida;
+    const guia = GUIA_F17.get(clave);
+    return guia && this.consultaGuia?.() ? guia : null;
   }
 
   get modelandoMalla(): boolean {
@@ -403,6 +448,13 @@ export class EstadoEntrada {
       this.fuente = 'teclado';
       return true;
     }
+    // F17: K es de la mesa, − + y N de las medidas de la pieza elegida, y Q de la guía del motor, cada una solo si su frente lo dice.
+    const f17 = bajando ? this.botonF17(codigo, mod) : null;
+    if (f17) {
+      if (!repetida || REPITEN_F17.has(f17)) this.botonesUnaVez.add(f17);
+      this.fuente = 'teclado';
+      return true;
+    }
     if (bajando) {
       const f9 = this.botonTallerF9(codigo, mod);
       if (f9) {
@@ -459,7 +511,7 @@ export class EstadoEntrada {
     // Con Ctrl, X, Y y Z son del navegador o de deshacer/rehacer, no giros; Ctrl+1…6 cambia de pestaña en el navegador, no de vista.
     // Ctrl + − y Ctrl + + son el zoom del navegador, y Ctrl+G/H/J sus atajos: no mueven el túnel ni las capas.
     if (mod.ctrl && 'boton' in m && (m.boton === 'vientoSubir' || m.boton === 'vientoBajar' || m.boton.startsWith('alternarCapa'))) return false;
-    if (mod.ctrl && 'boton' in m && (m.boton === 'rotarX' || m.boton === 'rotarY' || m.boton === 'rotarZ' || m.boton.startsWith('vista') || m.boton === 'enfocar')) return false;
+    if (mod.ctrl && 'boton' in m && (m.boton === 'rotarX' || m.boton === 'rotarY' || m.boton === 'rotarZ' || m.boton.startsWith('vista') || m.boton === 'enfocar' || m.boton === 'verPorDentro')) return false;
     if (bajando) {
       this.teclas.set(codigo, m);
       // Una tecla que baja y sube entre dos cuadros (un toque rápido con pocos FPS) cuenta igual un cuadro, como un botón táctil.

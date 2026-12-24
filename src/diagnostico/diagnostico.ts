@@ -19,6 +19,7 @@ import { calcularTren, planTren } from '../fisica/tren-motriz';
 import { esCategoriaRueda, parametrosDeRueda } from '../fisica/ruedas';
 import { motoresConCombustible } from '../stats/tren';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import type { DatosCuesta } from './falta-fuerza';
 import { calcularFaltaFuerza, datosCuesta, DetectorFaltaFuerza } from './falta-fuerza';
 import type { UnionRotaDiagnostico } from './rotas';
@@ -120,8 +121,13 @@ export function elegirCausantes(candidatas: readonly (Candidata | null)[]): Caus
 
 /** El motor (de cilindros o eléctrico) que da el par que la cuesta pide: sus uids, para marcarlos. */
 function motoresDelPar(grafo: GrafoVehiculo, def: BuscarDef): Uid[] {
-  return grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' || def(p.tipo)?.categoria === 'motor-cilindros').map((p) => p.uid);
+  // Uno armado a mano cuenta con el uid de su primer cilindro, como en el tren motriz.
+  const armados = motoresArmados(grafo, def).map((m) => m.cilindros[0]!.cilindro);
+  return grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' || def(p.tipo)?.categoria === 'motor-cilindros' || armados.includes(p.uid)).map((p) => p.uid);
 }
+
+/** Qué hacer si el motor que no alcanza va por cable: así no hay reducción que multiplique su par. */
+const QUE_HACER_POR_CABLE = '. El motor va por cable, sin reducción: ponle más cilindros o más diámetro, o llévalo a las ruedas con ejes y una caja de cambios';
 
 /** El par que los motores eléctricos con energía dan a las ruedas, en N·m (el stat `par` de cada uno). */
 function parElectricoNm(hoja: Pick<HojaStats, 'potencia'>, grafo: GrafoVehiculo, def: BuscarDef): number | null {
@@ -180,9 +186,10 @@ function soltadas(grafo: GrafoVehiculo, def: BuscarDef, lista: readonly SoltadaP
 
 /** El par que pide una cuesta contra el que dan las ruedas, estimado con la hoja (taller). Sin cifra, el motivo. */
 function parDeCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, inclinacionGrados: number, marcas: Marcas, candidatas: (Candidata | null)[], sinCifra: SinCifra[]): void {
-  const r = calcularFaltaFuerza(datosDeCuesta(grafo, def, hoja), inclinacionGrados);
+  const datos = datosDeCuesta(grafo, def, hoja);
+  const r = calcularFaltaFuerza(datos, inclinacionGrados);
   if (r.tipo === 'sin-cifra') sinCifra.push({ recurso: 'par', motivo: r.motivo });
-  else aplicarPar(r.deficit, r.tipo === 'deficit', grafo, def, marcas, candidatas);
+  else aplicarPar(r.deficit, r.tipo === 'deficit', grafo, def, marcas, candidatas, datos.porCable ? QUE_HACER_POR_CABLE : '');
 }
 
 /** La energía: lo que piden los consumidores contra lo que dan las fuentes, en W (D-7). Marca las fuentes. */
@@ -446,7 +453,7 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
       aviso.acelerador === undefined
         ? ''
         : ` con el acelerador al ${Math.round(aviso.acelerador * 100)} %; ${aviso.aFondoSube ? 'a fondo sí sube' : `a fondo tampoco (${formato(Math.round(aviso.disponibleAFondo ?? 0))} N·m)`}`;
-    if (aviso.deficit) aplicarPar(aviso.deficit, true, grafo, def, marcas, candidatas, extra);
+    if (aviso.deficit) aplicarPar(aviso.deficit, true, grafo, def, marcas, candidatas, `${extra}${m.detector.datos.porCable ? QUE_HACER_POR_CABLE : ''}`);
     else sinCifra.push({ recurso: 'par', motivo: aviso.motivo ?? 'no se puede calcular el par que pide la cuesta' });
   }
   return armar(marcas, candidatas, sinCifra);

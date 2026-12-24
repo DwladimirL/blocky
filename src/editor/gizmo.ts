@@ -40,7 +40,7 @@ import type { ModoVecinas } from './esculpir';
 import { esculpidoActual, moverPuntoEnConjunto } from './esculpir';
 import { reemplazarYAcomodar } from './forma';
 import { girarPieza } from './giro';
-import { centroDe, girarGrupo, grupoDe, moverGrupo } from './grupo';
+import { centroDe, conUnionesRehechas, girarGrupo, grupoDe, moverGrupo } from './grupo';
 import type { EditorSeleccion, ResultadoAccion } from './seleccion';
 import { fmtMm } from './seleccion';
 
@@ -55,6 +55,8 @@ const MEDIDA: Record<EjeGizmo, string> = { x: 'Ancho', y: 'Alto', z: 'Largo' };
 export const EJES_TECLADO_POR_DEFECTO: EjesDeTeclado = { derecha: { eje: 'z', signo: 1 }, arriba: { eje: 'y', signo: 1 }, lejos: { eje: 'x', signo: 1 } };
 /** La placa E7 con el foco del teclado en el gizmo. */
 export const LECTURA_TECLADO = '← → mover 0,5 m · ↑ ↓ subir y bajar · R girar 15° · Esc soltar';
+/** F17 (D-148): lo mismo dentro de la mesa. */
+export const LECTURA_TECLADO_MESA = '← → mover 25 mm · ↑ ↓ subir y bajar · R girar 15° · Esc soltar';
 
 const num = (x: number) => redondear(x, 1000).toLocaleString('es-ES', { maximumFractionDigits: 3 });
 const conSigno = (x: number) => `${x < 0 ? '−' : '+'}${num(Math.abs(x))}`;
@@ -309,7 +311,7 @@ export function transformar(grafo: GrafoVehiculo, def: BuscarDef, s: Seleccion, 
   if (s.tipo === 'pieza') {
     const r = girarPieza(grafo, def, s.pieza, t.eje, t.grados);
     if (!r.ok) return nada(r.motivo.charAt(0).toUpperCase() + r.motivo.slice(1) + '.');
-    return { ok: true, grafo: r.grafo, piezas: r.piezas, avisos: [] };
+    return { ok: true, grafo: conUnionesRehechas(grafo, r.grafo, def, r.piezas), piezas: r.piezas, avisos: [] };
   }
   const r = girarGrupo(grafo, def, uids, t.eje, t.grados);
   if (!r.ok) return { ok: false, grafo: r.grafo, motivo: motivoChoque(r.grafo, def, grupo, r.motivo ?? 'choca con otra pieza'), piezas: r.piezas, avisos: [] };
@@ -317,9 +319,10 @@ export function transformar(grafo: GrafoVehiculo, def: BuscarDef, s: Seleccion, 
 }
 
 /** La placa de lectura (`.bl-gizmo__lectura`) de un arrastre, con su unidad. */
-export function lecturaDe(asa: AsaGizmo, objetivo: EstadoGizmo['objetivo'], cantidad: number | [number, number], extra: { punto?: string; medida?: [number, number] } = {}): string {
+export function lecturaDe(asa: AsaGizmo, objetivo: EstadoGizmo['objetivo'], cantidad: number | [number, number], extra: { punto?: string; medida?: [number, number]; enMm?: boolean } = {}): string {
   if (asa.eje === null) {
     const [x, z] = Array.isArray(cantidad) ? cantidad : [0, 0];
+    if (extra.enMm) return `Sobre la mesa: X ${conSigno(x * 1000)} · Z ${conSigno(z * 1000)} mm`;
     return `${objetivo === 'punto' && extra.punto ? `Punto ${extra.punto} · ` : ''}Sobre el suelo: X ${conSigno(x)} · Z ${conSigno(z)} m`;
   }
   const c = Array.isArray(cantidad) ? 0 : cantidad;
@@ -330,6 +333,7 @@ export function lecturaDe(asa: AsaGizmo, objetivo: EstadoGizmo['objetivo'], cant
     return extra.medida ? `${MEDIDA[asa.eje]} en ${E}: ${num(a)} → ${num(b)} m` : `${MEDIDA[asa.eje]} en ${E}: ${conSigno(c)} m`;
   }
   if (objetivo === 'punto') return `Punto ${extra.punto ?? ''} · ${E} ${conSigno(c)} m`;
+  if (extra.enMm) return `${DIRECCION[asa.eje][c < 0 ? 1 : 0]} (${E}) ${conSigno(c * 1000)} mm`;
   const celdas = Math.abs(c) / PASO_GIZMO_M;
   const enCeldas = Math.abs(celdas - Math.round(celdas)) < 1e-6 && c !== 0 ? ` · ${Math.round(celdas)} ${Math.round(celdas) === 1 ? 'celda' : 'celdas'}` : '';
   return `${DIRECCION[asa.eje][c < 0 ? 1 : 0]} (${E}) ${conSigno(c)} m${enCeldas}`;
@@ -379,6 +383,8 @@ export interface OpcionesGizmo {
   pasoGrupoM?: () => number;
   pasoGiroGrupoGrados?: () => number;
   pasoPuntoM?: () => number;
+  /** F17 (D-148): el paso de mover dentro de la mesa, en m, para una pieza y para varias; undefined con la mesa cerrada. */
+  pasoPiezaM?: () => number | undefined;
   vecinas?: () => ModoVecinas;
   /** Con una pieza nueva en la mano (G3): dónde está el fantasma; null si no se está colocando. */
   colocando?: () => { pivote: Vec3 } | null;
@@ -483,8 +489,11 @@ export class EditorGizmo {
     const grafo = this.arr?.resultado?.ok ? this.arr.resultado.grafo : this.grafo;
     const pivote = col ? col.pivote : pivoteDe(grafo, this.def, s);
     if (!pivote) return null;
-    const e = gizmoEnReposo(s, this.grafo, this.def, { posicion: pivote, orientacionGrados: [0, 0, 0] }, { colocando: !!col, pasoGrupoM: this.op.pasoGrupoM?.(), pasoGiroGrupoGrados: this.op.pasoGiroGrupoGrados?.(), pasoPuntoM: this.op.pasoPuntoM?.() });
+    const fino = this.op.pasoPiezaM?.();
+    const e = gizmoEnReposo(s, this.grafo, this.def, { posicion: pivote, orientacionGrados: [0, 0, 0] }, { colocando: !!col, pasoGrupoM: this.op.pasoGrupoM?.(), pasoGiroGrupoGrados: this.op.pasoGiroGrupoGrados?.(), pasoPuntoM: this.op.pasoPuntoM?.(), ...(fino === undefined ? {} : { pasoPiezaM: fino }) });
     if (!e) return null;
+    // El paso de un grupo se redondea a centímetros (`acotarPasoMoverM`): el de la mesa va tal cual.
+    if (fino !== undefined && e.objetivo === 'grupo') e.pasoM = fino;
     if (this.foco && !e.asas.includes(this.foco)) this.foco = null;
     e.foco = this.foco;
     if (this.arr) {
@@ -493,8 +502,8 @@ export class EditorGizmo {
       e.modo = a.asa.modo;
       const cantidad = Array.isArray(a.cantidad) ? Math.hypot(...a.cantidad) : a.cantidad;
       e.arrastre = a.resultado && !a.resultado.ok ? { cantidad, choca: true, motivo: a.resultado.motivo ?? 'No cabe ahí.' } : { cantidad, choca: false };
-      e.lectura = lecturaDe(a.asa, e.objetivo, a.cantidad, { ...(s.tipo === 'punto' ? { punto: s.punto } : {}), ...(a.resultado?.medida ? { medida: a.resultado.medida } : {}) });
-    } else if (this.foco) e.lectura = LECTURA_TECLADO;
+      e.lectura = lecturaDe(a.asa, e.objetivo, a.cantidad, { ...(s.tipo === 'punto' ? { punto: s.punto } : {}), ...(a.resultado?.medida ? { medida: a.resultado.medida } : {}), enMm: fino !== undefined });
+    } else if (this.foco) e.lectura = fino === undefined ? LECTURA_TECLADO : LECTURA_TECLADO_MESA;
     return e;
   }
 
@@ -599,7 +608,7 @@ export class EditorGizmo {
       return { ok: true, aviso: [lecturaSubelemento(nombre, a.asa, a.cantidad), ...r.avisos].join('. ') };
     }
     this.modelo.aplicarCambio(r.grafo);
-    const lectura = lecturaDe(a.asa, e?.objetivo ?? 'pieza', a.cantidad, { ...(a.seleccion.tipo === 'punto' ? { punto: a.seleccion.punto } : {}), ...(r.medida ? { medida: r.medida } : {}) });
+    const lectura = lecturaDe(a.asa, e?.objetivo ?? 'pieza', a.cantidad, { ...(a.seleccion.tipo === 'punto' ? { punto: a.seleccion.punto } : {}), ...(r.medida ? { medida: r.medida } : {}), enMm: this.op.pasoPiezaM?.() !== undefined });
     return { ok: true, aviso: [lectura, ...r.avisos].join('. ') };
   }
 

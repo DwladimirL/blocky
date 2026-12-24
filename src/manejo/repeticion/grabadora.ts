@@ -237,6 +237,9 @@ export interface FuenteFisica {
   escribirEnganches(salida: Float64Array, desde: number): void;
   estadosEnganches(): { id: string; fuerzaMaxN: number }[];
   motoresBanco(): { uid: Uid; rpm: number; anguloGrados: number }[];
+  /** F17 (D-150): los motores armados a mano que se mueven por fórmula y el ángulo de cada uno, en grados y sin dar la vuelta, en ese orden. Ausentes: ninguno. */
+  readonly uidsArmados?: readonly Uid[];
+  escribirAngulosArmados?(salida: Float64Array, desde: number): void;
   estadoDanoDe(pieza: Uid): { abolladura: number; punto?: Vec3 } | null;
   readonly objetos: {
     readonly identidades: readonly { id: string; tipo: 'suelto' | 'cinematico' }[];
@@ -271,10 +274,12 @@ export class Grabacion {
     readonly motores: readonly CorteGrabado[],
     readonly enganches: readonly { id: string; fuerzaMaxN: number }[],
     medidas: Omit<MedidasAnillo, 'canales' | 'objetos'>,
-    inicio: { cuerpoDe: ReadonlyMap<Uid, number>; clima: SesionClima | null },
+    private readonly inicio: { cuerpoDe: ReadonlyMap<Uid, number>; clima: SesionClima | null },
+    /** F17: los motores armados a mano que se mueven por fórmula: un canal por motor, con su ángulo (8 bytes por muestra). Vacío en una grabación sin ellos. */
+    readonly armados: readonly Uid[] = [],
   ) {
     this.sucesos = new Sucesos(inicio.cuerpoDe, inicio.clima);
-    this.anillo = new Anillo({ ...medidas, objetos: objetos.length, canales: CANALES_FIJOS + helices.length + motores.length + enganches.length * CANALES_POR_ENGANCHE });
+    this.anillo = new Anillo({ ...medidas, objetos: objetos.length, canales: CANALES_FIJOS + helices.length + motores.length + enganches.length * CANALES_POR_ENGANCHE + armados.length });
   }
 
   get canalHelices(): number {
@@ -285,6 +290,15 @@ export class Grabacion {
   }
   get canalEnganches(): number {
     return CANALES_FIJOS + this.helices.length + this.motores.length;
+  }
+
+  get canalArmados(): number {
+    return this.canalEnganches + this.enganches.length * CANALES_POR_ENGANCHE;
+  }
+
+  /** En qué cuerpo iba cada pieza al empezar la prueba, con el vehículo entero. */
+  cuerpoAlEmpezar(uid: Uid): number | undefined {
+    return this.inicio.cuerpoDe.get(uid);
   }
 
   get duracionS(): number {
@@ -345,6 +359,7 @@ export class GrabadoraPrueba {
       // Cada cuerpo lleva al menos una pieza: con todo suelto hay tantos como piezas.
       { cuerpos: sim.cantidadCuerpos, cuerposMax: o.grafo.piezas.length, ...(o.topeBytes !== undefined ? { topeBytes: o.topeBytes } : {}) },
       { cuerpoDe, clima: o.clima ?? null },
+      [...(sim.uidsArmados ?? [])],
     );
     this.signos = helices.map((uid) => signoGiroHelice(sentidoDeHelice(o.grafo.piezas.find((p) => p.uid === uid) ?? {})));
     this.giros = new Float64Array(helices.length);
@@ -422,5 +437,6 @@ export class GrabadoraPrueba {
       for (let i = 0; i < this.angulos.length; i++) c[o + grabacion.canalMotores + i] = this.angulos[i]!;
     }
     if (grabacion.enganches.length > 0) sim.escribirEnganches(c, o + grabacion.canalEnganches);
+    if (grabacion.armados.length > 0) sim.escribirAngulosArmados?.(c, o + grabacion.canalArmados);
   }
 }

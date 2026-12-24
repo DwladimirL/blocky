@@ -5,7 +5,7 @@
 import { ajusteDeCilindro } from '../catalogo/motor/armado';
 import { calcularMotorCilindros } from '../catalogo/motor/calculo';
 import type { DefinicionPieza, EscapePieza, MecanicaMotor } from '../contratos/catalogo';
-import { GRAVEDAD_PENDULO_MS2, META_VUELTA_POR_DEFECTO_S, periodoPenduloS, RANGOS_ESCAPE, RANGOS_MECANICA } from '../contratos/catalogo';
+import { medidasAjustablesDe, GRAVEDAD_PENDULO_MS2, META_VUELTA_POR_DEFECTO_S, periodoPenduloS, RANGOS_ESCAPE, RANGOS_MECANICA } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { CambioStat, Cifra } from '../contratos/stats';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
@@ -76,8 +76,13 @@ export function filasAjustePieza(d: DefinicionPieza, p: PiezaColocada): FilaAjus
       const [min, max] = RANGOS_MECANICA[campo];
       return { campo, nombre: t.nombre, unidad: t.unidad, valor: a.mecanica[campo], min, max, paso: campo === 'compresion' ? 0.5 : campo === 'mezcla' ? 0.01 : 1, decimales: t.decimales, queLaMueve: t.queLaMueve };
     };
-    return [
+    // F17 (D-151): el bloque chico lleva su diámetro entre sus medidas, que cambian también el pistón y la culata.
+    const conSuMedida = medidasAjustablesDe(d).some((m) => m.id === 'diametro');
+    const diametro: FilaAjustePieza[] = conSuMedida ? [] : [
       { campo: 'diametroMm', nombre: 'Diámetro', unidad: 'mm', valor: a.diametroMm, min: dMin, max: dMax, paso: 1, decimales: 0, queLaMueve: TEXTO_DIAMETRO },
+    ];
+    return [
+      ...diametro,
       barra('compresion'),
       barra('mezcla'),
       barra('avanceGrados'),

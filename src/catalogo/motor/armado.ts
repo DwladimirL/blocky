@@ -2,7 +2,7 @@
 // manivela, largo de su biela) sale una `ConfiguracionMotorCilindros` equivalente, y con ella las cifras de siempre (`calcularMotorCilindros`): par, potencia,
 // curva, consumo y detonación con las mismas fórmulas que el motor por parámetros (criterio 9b). Nada aquí sabe qué ejemplo lo llama (criterio 10). Puro.
 import type { CilindroMotor, ConfiguracionMotorCilindros, DefinicionPieza, IdMaterial, MecanicaMotor, ResultadoMotorCilindros } from '../../contratos/catalogo';
-import { MECANICA_POR_DEFECTO } from '../../contratos/catalogo';
+import { MECANICA_POR_DEFECTO, medidaDe } from '../../contratos/catalogo';
 import type { Uid } from '../../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { calcularMotorCilindros } from './calculo';
@@ -20,11 +20,14 @@ export const esCilindroCombustion = (d: DefinicionPieza | undefined): d is Defin
 
 /**
  * El ajuste de una pieza cilindro colocada: el de `PiezaColocada.motor` (su primer cilindro da el diámetro; su `mecanica`, la compresión, la mezcla y el avance)
- * o, si falta, el de fábrica. El diámetro se recorta al rango de la pieza. El largo de la biela de la mecánica no cuenta: lo da la biela armada.
+ * o, si falta, el de fábrica. En una pieza que se ajusta por medidas (F17, D-151) el diámetro es siempre
+ * su medida `diametro`: es el que tienen su forma y su pistón. El diámetro se recorta al rango de la pieza. El
+ * largo de la biela de la mecánica no cuenta: lo da la biela armada.
  */
-export function ajusteDeCilindro(d: DefinicionPieza, p: Pick<PiezaColocada, 'motor' | 'material'>): AjusteCilindro {
+export function ajusteDeCilindro(d: DefinicionPieza, p: Pick<PiezaColocada, 'motor' | 'material' | 'medidas'>): AjusteCilindro {
   const c = d.cilindro!;
-  const pedido = p.motor?.cilindros[0]?.diametroMm;
+  const medida = d.medidas?.find((m) => m.id === 'diametro');
+  const pedido = medida ? medidaDe(medida, p) : p.motor?.cilindros[0]?.diametroMm;
   const diametroMm = Math.min(c.rangoDiametroMm[1], Math.max(c.rangoDiametroMm[0], Number.isFinite(pedido) ? pedido! : c.diametroMm));
   const material = p.motor?.material ?? p.material ?? d.material;
   return { diametroMm, mecanica: { ...MECANICA_POR_DEFECTO, ...(p.motor?.mecanica ?? {}) }, ...(material ? { material } : {}) };

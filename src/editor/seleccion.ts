@@ -7,7 +7,7 @@ import type { Uid } from '../contratos/comunes';
 import type { MallaPieza } from '../contratos/malla';
 import { aristasDeMalla, leerIdArista, MM_POR_M, nombreDeCara, normalDeCara } from '../contratos/malla';
 import type { AccionMoldear, AccionSeleccion, CajaSeleccion, ClaseSubelemento, IdSubelemento, ContextoAcciones, HerramientaTaller, IdAccionF10, IdAccionSeleccion, PestanaHerramienta, Seleccion, SeleccionSubelemento, SeleccionTaller } from '../contratos/seleccion';
-import { accionesDibujarPara, accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, idSubelementoBienFormado, NADA, NOMBRE_SUBELEMENTO, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionPorCaja, seleccionTodo, seleccionValida } from '../contratos/seleccion';
+import { accionesConjuntoPara, accionesDibujarPara, accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, idSubelementoBienFormado, NADA, NOMBRE_SUBELEMENTO, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionPorCaja, seleccionTodo, seleccionValida } from '../contratos/seleccion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -21,6 +21,7 @@ import type { ModoVecinas } from './esculpir';
 import { quitarPunto, sumarPunto, aristasConCentro, esculpidoActual } from './esculpir';
 import { conUnionesDeContacto, unionPorCercania, duplicarGrupo, escalarGrupo, FACTORES_ESCALA, grupoDe, unionesPorContacto } from './grupo';
 import { HerramientaUnir } from './herramienta-unir';
+import { conConjuntosEnteros, conjuntoExacto } from './mesa/conjuntos';
 import { motivoSinVolteado } from './simetria';
 import { NOMBRE_UNION } from './unir';
 
@@ -44,9 +45,16 @@ export interface OyentesSeleccion {
    * cruza X = 0). Sin él, las acciones de F10 no salen.
    */
   contextoF10?(): ContextoAcciones['f10'];
+  /** F17 (D-148): abrir en la mesa ese conjunto. Sin él, «Abrir en la mesa» no sale. */
+  abrirMesa?(conjunto: string): ResultadoAccion;
   /** F10: hacer una acción de F10 (espejo, Volteado, modo técnico…) con estas piezas; la hacen el taller y `src/main.ts`. */
   accionF10?(id: IdAccionF10, piezas: Uid[]): ResultadoAccion;
 }
+
+/** F17 (D-148): lo que no se le hace a un conjunto desde afuera (sus piezas se cambian en la mesa, y las chicas no se escalan). */
+const DE_ADENTRO: ReadonlySet<string> = new Set(['ajustar', 'modelar', 'conectar', 'unir', 'soldar', 'reparar', 'tamano', 'anclarBanco']);
+/** Lo que no actúa dentro de la mesa: el espejo es del vehículo, y se guarda el conjunto entero desde afuera. */
+const FUERA_DE_LA_MESA: ReadonlySet<string> = new Set(['modelar', 'espejo', 'duplicarVolteado', 'guardar', 'guardarComoPieza', 'tamano', 'anclarBanco', 'pasoMover']);
 
 /**
  * Dónde va cada acción de F10 (BL-P8 `Simetria.md`): «⇋ Espejo» es el primer botón de la barra y «Volteado» va junto a Duplicar; las demás, en «Más».
@@ -253,6 +261,8 @@ export class EditorSeleccion {
   vecinas: ModoVecinas = 'apoyar';
   sumandoPunto = false;
   private oyentes: OyentesSeleccion;
+  /** F17 (D-148): el conjunto abierto en la mesa, o null. */
+  private mesa: string | null = null;
   private escuchas: (() => void)[] = [];
 
   constructor(
@@ -272,6 +282,30 @@ export class EditorSeleccion {
 
   get seleccion(): Seleccion {
     return this.s;
+  }
+  /** F17 (D-148): el conjunto elegido desde afuera de la mesa, si lo elegido es él entero y nada más; si no, null. */
+  get conjunto(): string | null {
+    return this.mesa === null && this.s.tipo !== 'punto' ? conjuntoExacto(this.grafo, this.piezas) : null;
+  }
+  /** Con la mesa abierta solo se eligen piezas de su conjunto, de a una; cerrada, un conjunto se elige entero. Suelta lo elegido. */
+  fijarMesa(conjunto: string | null): void {
+    this.mesa = conjunto;
+    this.elegir(NADA);
+  }
+  /** Lo que de verdad se elige al pedir `s`, según la mesa. */
+  private segunMesa(s: Seleccion): Seleccion {
+    if (s.tipo === 'nada') return s;
+    const g = this.grafo;
+    if (this.mesa === null) {
+      if (!g.conjuntos?.length) return s;
+      const uids = piezasDe(s);
+      const todas = conConjuntosEnteros(g, uids);
+      return todas.length === uids.length ? s : seleccionDePiezas(todas);
+    }
+    const suyas = new Set(g.piezas.filter((p) => p.conjunto === this.mesa).map((p) => p.uid));
+    const uids = piezasDe(s);
+    const quedan = uids.filter((u) => suyas.has(u));
+    return quedan.length === uids.length ? s : seleccionDePiezas(quedan);
   }
   /** F11: lo elegido con el caso `subelemento` (D-101): el subelemento si lo hay; si no, lo mismo que `seleccion`. */
   get seleccionTaller(): SeleccionTaller {
@@ -326,7 +360,7 @@ export class EditorSeleccion {
   get esTodo(): boolean {
     const g = this.grafo;
     const elegidas = new Set(this.piezas);
-    return this.s.tipo === 'varias' && g.piezas.length > 1 && g.piezas.every((p) => elegidas.has(p.uid));
+    return this.mesa === null && !this.conjunto && this.s.tipo === 'varias' && g.piezas.length > 1 && g.piezas.every((p) => elegidas.has(p.uid));
   }
   get portapapeles(): PiezaCopiada | null {
     return this.copia;
@@ -353,7 +387,7 @@ export class EditorSeleccion {
 
   /** Revalida contra el grafo de ahora; cierra la herramienta si ya no aplica. Devuelve si algo cambió. */
   validar(): boolean {
-    const v = seleccionValida(this.s, this.grafo);
+    const v = this.segunMesa(seleccionValida(this.s, this.grafo));
     let cambio = v !== this.s;
     this.s = v;
     if (this.sub) {
@@ -374,7 +408,7 @@ export class EditorSeleccion {
 
   /** Pone lo elegido (validado contra el grafo). Un punto abre Modelar · Puntos; dejar el punto vuelve a la pestaña Forma si la hay. */
   elegir(s: Seleccion): void {
-    const v = seleccionValida(s, this.grafo);
+    const v = this.segunMesa(seleccionValida(s, this.grafo));
     if (mismaSeleccion(v, this.s)) {
       // Elegir la pieza del subelemento suelta el subelemento (sube un nivel).
       if (this.sub) ((this.sub = null), this.avisar());
@@ -460,7 +494,12 @@ export class EditorSeleccion {
       if (!sumar) this.elegir(NADA);
       return;
     }
-    if (sumar) return this.elegir(alternarEnSeleccion(this.s, uid));
+    if (sumar) {
+      const enteras = this.mesa === null ? conConjuntosEnteros(this.grafo, [uid]) : [uid];
+      if (enteras.length === 1) return this.elegir(alternarEnSeleccion(this.s, uid));
+      const antes = this.piezas;
+      return this.elegir(seleccionDePiezas(antes.includes(uid) ? antes.filter((u) => !enteras.includes(u)) : [...antes, ...enteras]));
+    }
     // Tocar otra vez la pieza del punto no suelta el punto; tocar otra pieza la elige sola.
     if (this.s.tipo === 'punto' && this.s.pieza === uid) return;
     this.elegir({ tipo: 'pieza', pieza: uid });
@@ -606,7 +645,18 @@ export class EditorSeleccion {
    */
   private accionesSinPrevia(): AccionSeleccion[] {
     const c = this.contexto();
+    if (this.conjunto) return this.accionesConjunto(c);
+    if (this.mesa !== null) return ordenarAccionesF10(accionesTallerPara(this.s, this.grafoParaSoldar(), this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined }).filter((a) => !FUERA_DE_LA_MESA.has(a.id));
     return this.conDibujar(ordenarAccionesF10(accionesTallerPara(this.s, this.grafoParaSoldar(), this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined }), c);
+  }
+
+  /** F17 (D-148): las de un conjunto elegido desde afuera: «Abrir en la mesa» primero, y las que se le hacen a una pieza entera. Lo de adentro se cambia en la mesa. */
+  private accionesConjunto(c: ContextoAcciones): AccionSeleccion[] {
+    const suyas = accionesTallerPara({ tipo: 'varias', piezas: this.piezas }, this.grafo, this.def, c);
+    const otras = ordenarAccionesF10(suyas, { eligiendoMas: this.mas, f10: c.f10 !== undefined }).filter((a) => !DE_ADENTRO.has(a.id)).map((a) => (a.id === 'espejo' ? { ...a, lugar: 'mas' as const } : a));
+    if (!this.oyentes.abrirMesa) return otras;
+    const mesa = accionesConjuntoPara({ tipo: 'conjunto', conjunto: this.conjunto! }, this.grafo, { ...c, f17: { listas: ['mesa'] } }).find((a) => a.id === 'mesa');
+    return mesa ? [mesa as unknown as AccionSeleccion, ...otras] : otras;
   }
 
   /** F16 (D-144): «Dibujar» en la barra de una pieza que se moldea, después de Espejo (antes de lo demás si no está). El id es de `IdAccionF16`, que la barra pinta igual. */
@@ -651,6 +701,8 @@ export class EditorSeleccion {
 
   /** La línea de la placa (sin la masa, que suma la hoja de stats). */
   nombre(): string {
+    const conjunto = this.conjunto;
+    if (conjunto) return this.grafo.conjuntos!.find((c) => c.id === conjunto)!.nombre;
     if (this.esTodo) return `Todo el vehículo · ${this.piezas.length} piezas`;
     if (this.sub) {
       const sub = this.sub;
@@ -673,6 +725,7 @@ export class EditorSeleccion {
     if (!a) return no(this.s.tipo === 'nada' ? 'No hay nada elegido.' : 'Esa acción no aplica a lo elegido.');
     if (!a.disponible) return no(a.motivo ?? 'No se puede ahora.');
     const uids = this.piezas;
+    if ((id as string) === 'mesa') return this.oyentes.abrirMesa!(this.conjunto!);
     switch (id) {
       case 'ajustar':
       case 'modelar':
@@ -823,9 +876,11 @@ export class EditorSeleccion {
   private quitar(): ResultadoAccion {
     let g = this.modelo.grafo;
     const uids = this.piezas;
+    const conjunto = this.conjunto && this.nombre();
     for (const u of uids) g = grafoSin(g, u);
     this.modelo.aplicarCambio(g);
     this.elegir(NADA);
+    if (conjunto) return ok(`«${conjunto}» quitado. Deshacer lo devuelve.`);
     return ok(`Quitada${uids.length > 1 ? 's' : ''} ${uids.length} pieza${uids.length > 1 ? 's' : ''}. Deshacer la${uids.length > 1 ? 's' : ''} devuelve.`);
   }
 
@@ -901,6 +956,7 @@ export class EditorSeleccion {
     const g = this.grafo;
     if (g.piezas.length === 0) return no('No hay piezas que elegir.');
     this.elegir(seleccionTodo(g));
+    if (this.mesa !== null) return ok(`Todo el conjunto · ${this.piezas.length} pieza${this.piezas.length === 1 ? '' : 's'}.`);
     return ok(`Todo el vehículo · ${g.piezas.length} pieza${g.piezas.length > 1 ? 's' : ''}.`);
   }
 
@@ -912,7 +968,7 @@ export class EditorSeleccion {
     const antes = this.piezas.length;
     const s = seleccionPorCaja(caja, this.grafo, sumar || this.mas ? this.s : undefined);
     this.elegir(s);
-    const n = piezasDe(s).length;
+    const n = this.piezas.length;
     if (n === 0) return ok('La caja no tocó ninguna pieza.');
     return ok(sumar || this.mas ? `Caja · ${n - antes > 0 ? `+${n - antes}` : 'ninguna nueva'} · ${n} elegidas.` : `Caja · ${n} pieza${n > 1 ? 's' : ''}.`);
   }
