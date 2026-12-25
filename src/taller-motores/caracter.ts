@@ -1,11 +1,12 @@
-// Taller de motores (F21) · el carácter del sonido: cuatro mezclas afinadas a oído en un banco de sonido propio, y cómo las mueven las piezas de cada motor. Puro.
-import { MATERIALES, TOMAS, type ConfigMotor } from './modelo';
+// Taller de motores (F21) · el carácter del sonido: mezclas afinadas en un banco de sonido propio, y cómo las mueven las piezas de cada motor. Puro.
+import { MATERIALES, TOMAS, esDosTiempos, esRotativo, type ConfigMotor } from './modelo';
 import { cilindradaCm3 } from './calculo';
+import { golpesPorCiclo } from './encendido';
 import type { Caracter } from './sintesis';
 
-export type IdMezcla = 'cavernoso' | 'clasico' | 'biturbo' | 'agudo';
+export type IdMezcla = 'cavernoso' | 'clasico' | 'biturbo' | 'agudo' | 'rotor' | 'avispa';
 
-/** Afinadas a oído sobre motores de 8 cilindros. No son cálculos: no se redondean ni se «corrigen». */
+/** Las cuatro primeras, afinadas a oído sobre motores de 8 cilindros. No son cálculos: no se redondean ni se «corrigen». Las de rotor y dos tiempos salen de medir el espectro. */
 export const MEZCLAS: Record<IdMezcla, { nombre: string; nota: string; caracter: Caracter }> = {
   cavernoso: {
     nombre: 'Cavernoso',
@@ -47,6 +48,26 @@ export const MEZCLAS: Record<IdMezcla, { nombre: string; nota: string; caracter:
       microfono: 0.34, ancho: 1.4, espacio: 0.12, difusion: 0.25, aireHz: 8500, opacidad: 0.46, corteGraves: 48, dbGrave: 1.5, dbGolpe: 4, dbMedio: -4, dbTrompeta: 4, dbRasgado: 5, rasgadoHz: 2400, dbFilo: 3.5, dbAgudo: 3, compensa: 1.08,
     },
   },
+  rotor: {
+    nombre: 'Rotativo',
+    nota: 'Zumbido hueco y parejo; en ralentí, brap, brap. Escupe petardos.',
+    caracter: {
+      primarios: 0.5, cola: 1.7, resonancia: 0.8, apertura: 0.66, camara: 0.45, dual: 0.4, tuboH: 0.3, colector: 0.9, radiacion: 0.5, asimetria: 1.04, valvula: 0.75, turbinas: 0,
+      rasgado: 0.8, restallido: 0.62, grave: 0.52, cajaHz: 108, cajaQ: 0.72, flujo: 0.3, barrido: 0.3, desequilibrio: 0.14, mutacion: 0.9, aspiracion: 0.24, etapas: 0, mecanico: 0.1, metal: 0.16, metalHz: 560,
+      petardos: 1.8, petardoHz: 200, petardoSeco: 0.6, petardoDentro: 0.5, oscA: 4, oscANivel: 0.3, oscB: 8, oscBNivel: 0.2, ordenA: 4, ordenADb: 5, ordenB: 8, ordenBDb: 4,
+      microfono: 0.5, ancho: 1.5, espacio: 0.3, difusion: 0.35, aireHz: 8200, opacidad: 0.34, corteGraves: 40, dbGrave: 1.5, dbGolpe: 3, dbMedio: 0, dbTrompeta: 6, dbRasgado: 4.5, rasgadoHz: 2200, dbFilo: 4, dbAgudo: 1.5, compensa: 0.84,
+    },
+  },
+  avispa: {
+    nombre: 'Dos tiempos',
+    nota: 'Rin, din, din: seco y de lata. En su banda, un enjambre.',
+    caracter: {
+      primarios: 0.6, cola: 1.1, resonancia: 0.9, apertura: 0.6, camara: 0.85, dual: 0.3, tuboH: 0.2, colector: 0.45, radiacion: 0.6, asimetria: 1.02, valvula: 0.5, turbinas: 0,
+      rasgado: 0.7, restallido: 0.6, grave: 0.3, cajaHz: 135, cajaQ: 0.8, flujo: 0.16, barrido: 0.34, desequilibrio: 0.22, mutacion: 0.75, aspiracion: 0.26, etapas: 0, mecanico: 0.34, metal: 0.5, metalHz: 620,
+      petardos: 0.5, petardoHz: 420, petardoSeco: 0.7, petardoDentro: 0.3, oscA: 4, oscANivel: 0.2, oscB: 8, oscBNivel: 0.18, ordenA: 4, ordenADb: 3, ordenB: 8, ordenBDb: 4,
+      microfono: 0.44, ancho: 1.3, espacio: 0.2, difusion: 0.3, aireHz: 8000, opacidad: 0.3, corteGraves: 60, dbGrave: -5, dbGolpe: 0, dbMedio: 2, dbTrompeta: 5.5, dbRasgado: 4.5, rasgadoHz: 2600, dbFilo: 3, dbAgudo: 0, compensa: 0.82,
+    },
+  },
 };
 
 /** Las piezas con las que se afinó cada mezcla: con ellas, el carácter sale tal cual. */
@@ -54,6 +75,8 @@ const AFINADA = { escapeLargoM: 2.6, silenciador: 25, escapeDiametroMm: 70, peta
 
 /** Qué mezcla le toca a este motor si nadie elige otra. */
 export function mezclaDe(c: ConfigMotor): IdMezcla {
+  if (esRotativo(c)) return 'rotor';
+  if (esDosTiempos(c)) return 'avispa';
   if (c.aspiracion === 'turbo') return 'biturbo';
   if (c.rpmCorte >= 8000) return 'agudo';
   if (c.combustible === 'diesel' || c.disposicion === 'radial' || c.levaDuracionGrados - 2 * c.levaSeparacionGrados > 60) return 'clasico';
@@ -91,7 +114,8 @@ export function caracterDe(c: ConfigMotor, id: IdMezcla = mezclaDe(c)): Caracter
   if (c.cruce === 'separados') [p.tuboH, p.dual] = [0, Math.min(1, p.dual * 1.1)];
   else if (c.cruce === 'x') [p.tuboH, p.dual] = [entre(p.tuboH + 0.35, 0, 0.95), p.dual * 0.8];
   else if (c.cruce === 'junto') [p.tuboH, p.dual] = [1, 0.1];
-  for (const k of ['oscA', 'oscB', 'ordenA', 'ordenB'] as const) if (p[k] > 1.5 || c.cilindros > 8) p[k] = orden(p[k], c.cilindros);
+  const n = golpesPorCiclo(c);
+  for (const k of ['oscA', 'oscB', 'ordenA', 'ordenB'] as const) if (p[k] > 1.5 || n > 8) p[k] = orden(p[k], n);
   p.turbinas = c.aspiracion === 'turbo' ? Math.max(0.35, p.turbinas) : 0;
   p.compensa *= parejo(c, id);
   return p;
@@ -99,7 +123,8 @@ export function caracterDe(c: ConfigMotor, id: IdMezcla = mezclaDe(c)): Caracter
 
 /** Deja todos los motores más o menos al mismo volumen. Medido, no a oído: pocos cilindros por tubo dan picos altos y muchos se reparten. */
 function parejo(c: ConfigMotor, id: IdMezcla): number {
-  const porTubo = c.disposicion === 'linea' || c.disposicion === 'radial' ? c.cilindros : c.cilindros / 2;
+  const n = golpesPorCiclo(c);
+  const porTubo = c.disposicion === 'linea' || c.disposicion === 'radial' || esRotativo(c) ? n : n / 2;
   return ((porTubo + 1) / 5) ** (porTubo < 4 ? 0.85 : 0.6) * (id === 'agudo' ? 0.75 : 1);
 }
 

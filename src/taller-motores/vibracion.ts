@@ -1,8 +1,8 @@
 // Taller de motores (F21) · cómo se sacude el bloque: los pistones que frenan y arrancan en cada media vuelta, el tirón de cada explosión y el par que lo tuerce sobre sus
 // soportes. Sale de los mismos grados y del mismo llenado que el sonido. Puro.
-import type { ConfigMotor } from './modelo';
+import { esRotativo, type ConfigMotor } from './modelo';
 import type { ResultadoMotor } from './calculo';
-import { encendidos, llenaCiclo, type CilindroEncendido } from './encendido';
+import { cojeraDe, encendidos, llenaCiclo, pulsos, type CilindroEncendido, type Cojera, type Pulso } from './encendido';
 import type { EstadoSonido, GolpeSonido } from './sintesis';
 
 const RAD = Math.PI / 180;
@@ -52,11 +52,15 @@ export function desbalance(es: readonly CilindroEncendido[]): Desbalance {
   return { unoAtras, dosAdelante, dosAtras, parUno: Math.hypot(...p1), parDos: Math.hypot(...p2) + Math.hypot(...p3) };
 }
 
+/** Un rotor gira en círculo y su contrapeso lo anula entero: no queda nada que sacuda. */
+const NADA: Desbalance = { unoAtras: [0, 0], dosAdelante: [0, 0], dosAtras: [0, 0], parUno: 0, parDos: 0 };
+const desbalanceDe = (c: ConfigMotor): Desbalance => (esRotativo(c) ? NADA : desbalance(encendidos(c)));
+
 /** Peso de lo que sube y baja en un cilindro (pistón, bulón y parte de la biela), en kg. Supuesto: 0,75 kg con 102 mm. */
 const vaivenKg = (c: ConfigMotor) => 0.75 * (c.diametroMm / 102) ** 2.6;
 
 /** Cuánto sacude al bloque suelto lo que no se equilibra, en g. */
-export function sacudidaG(c: ConfigMotor, masaKg: number, rpm: number, d: Desbalance = desbalance(encendidos(c))): number {
+export function sacudidaG(c: ConfigMotor, masaKg: number, rpm: number, d: Desbalance = desbalanceDe(c)): number {
   const w = (rpm * Math.PI) / 30;
   const f = Math.hypot(...d.unoAtras) + Math.hypot(...d.dosAdelante) + Math.hypot(...d.dosAtras) + 0.5 * (d.parUno + d.parDos);
   return (vaivenKg(c) * (c.carreraMm / 2000) * w * w * f) / masaKg / 9.81;
@@ -72,11 +76,12 @@ export interface Meneo {
 
 export class Vibracion {
   meneo: Meneo = { ladeo: 0, cabeceo: 0, x: 0, y: 0 };
-  private es: CilindroEncendido[] = [];
+  private es: Pulso[] = [];
   private d: Desbalance = desbalance([{ numero: 1, bancada: 0, puesto: 0, inclinacion: 0, enciende: 0 }]);
   private c: ConfigMotor | null = null;
   private masa = 100;
   private temblor = 0;
+  private cojera: Cojera | null = null;
   private tuerce = 1;
   private ladeo = 0;
   private vLadeo = 0;
@@ -90,10 +95,11 @@ export class Vibracion {
 
   configurar(c: ConfigMotor, r: ResultadoMotor): void {
     this.c = c;
-    this.es = encendidos(c);
-    this.d = desbalance(this.es);
+    this.es = pulsos(c);
+    this.d = desbalanceDe(c);
     this.masa = r.masaKg;
     this.temblor = r.temblor;
+    this.cojera = cojeraDe(c);
     // Más par lo tuerce más: hasta algo más de 1° a fondo, lo que ceden unos soportes de goma firmes.
     this.tuerce = (1.25 * r.parMaxNm) / (r.parMaxNm + 220);
   }
@@ -130,7 +136,7 @@ export class Vibracion {
             k--;
           }
           // Empuja media vuelta; antes, la compresión lo frena.
-          if (a < 180) golpe += Math.sin((a * Math.PI) / 180) ** 2 * (s.encendido ? (0.28 + 0.72 * Math.max(s.gas * 0.6, s.carga)) * (1 - s.corte) * llenaCiclo(k, i, this.temblor, s.gas) : 0);
+          if (a < 180) golpe += Math.sin((a * Math.PI) / 180) ** 2 * (s.encendido ? (0.28 + 0.72 * Math.max(s.gas * 0.6, s.carga)) * (1 - s.corte) * llenaCiclo(k, i, this.temblor, s.gas, this.cojera) : 0);
           else if (a > 600) golpe -= Math.sin(((a - 600) * Math.PI) / 120) ** 2 * 0.3;
         }
       }

@@ -91,6 +91,38 @@ export function tramo(g: THREE.BufferGeometry, a: number, b: number): THREE.Buff
 /** Un tubo por esos puntos, sin las barrigas que hace la curva cuando están a distancias muy distintas. */
 export const geoTubo = (puntos: THREE.Vector3[], r: number, largo = 32, vuelta = 12): THREE.BufferGeometry => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(puntos, false, 'centripetal'), largo, r, vuelta);
 
+/** Engorda o adelgaza un tubo de `geoTubo` a lo largo: `forma(t)` multiplica su radio, con `t` de 0 a 1. */
+export function engordar(g: THREE.BufferGeometry, puntos: THREE.Vector3[], forma: (t: number) => number): THREE.BufferGeometry {
+  const curva = new THREE.CatmullRomCurve3(puntos, false, 'centripetal');
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const uv = g.attributes.uv as THREE.BufferAttribute;
+  const p = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    curva.getPointAt(uv.getX(i), c);
+    p.fromBufferAttribute(pos, i).sub(c).multiplyScalar(forma(uv.getX(i))).add(c);
+    pos.setXYZ(i, p.x, p.y, p.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+/** La panza de un escape de dos tiempos (cámara de expansión): se abre para chupar, y se cierra para devolver la onda que empuja la mezcla adentro. */
+export function panza(t: number): number {
+  const pasos = [
+    [0, 1],
+    [0.3, 1.05],
+    [0.52, 2.5],
+    [0.68, 2.5],
+    [0.84, 0.72],
+    [1, 0.72],
+  ] as const;
+  const k = Math.max(1, pasos.findIndex((x) => x[0] >= t));
+  const [a, va] = pasos[k - 1]!;
+  const [b, vb] = pasos[k]!;
+  return va + ((vb - va) * (t - a)) / (b - a);
+}
+
 /** Una brida o abrazadera: un anillo macizo en `p`, con el eje hacia `eje`. */
 export function geoBrida(p: THREE.Vector3, eje: THREE.Vector3, r: number, grueso: number, donde: number): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(r, r, grueso, 24);

@@ -1,5 +1,5 @@
 // Taller de motores (F21) · retos cortos: qué piden, con qué motor empiezan y cuándo están hechos. Puro: la pantalla le pasa lo que hace el motor.
-import type { ConfigMotor } from './modelo';
+import { esDosTiempos, esRotativo, type ConfigMotor } from './modelo';
 import { HP_POR_KW, type ResultadoMotor } from './calculo';
 import type { Marcha } from './marcha';
 import { sacudidaG } from './vibracion';
@@ -23,6 +23,11 @@ export interface Reto {
 }
 
 const anda = (v: Visto) => v.m.estado === 'encendido';
+/** Cuánto sube el par al entrar la leva brava: 1,1 es 10 % más que justo antes. */
+function salto({ c, r }: Visto): number {
+  const en = (rpm: number) => r.curva.reduce((a, b) => (Math.abs(b.rpm - rpm) < Math.abs(a.rpm - rpm) ? b : a)).parNm;
+  return en(c.levaCambioRpm + 150) / Math.max(1, en(c.levaCambioRpm - 150));
+}
 /** Una salida a fondo que llegó a 100 km/h con estas piezas y sin trampa. */
 const salio = (v: Visto, s: number) => anda(v) && !v.c.irrompible && v.m.prueba !== null && v.m.prueba.a100 !== null && v.m.prueba.a100 <= s;
 
@@ -30,7 +35,10 @@ export const RETOS: readonly Reto[] = [
   { id: 'grito', nombre: 'Del ronquido al grito', pide: 'Haz que un V8 deje de roncar y chille: pásalo de 6000 rpm.', pista: 'Está en Bloque: el cigüeñal decide en qué orden salen los golpes. Compáralo con el botón A/B.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 0, cumple: (v) => anda(v) && v.c.disposicion === 'v' && v.c.cilindros === 8 && v.c.ciguenal === 'normal' && v.m.rpm > 6000 },
   { id: 'gigante', nombre: 'Un solo pistón gigante', pide: 'Enciende un motor de un cilindro con un pistón de 180 mm o más.', pista: 'Si no enciende, mira los avisos. Oye qué lento golpea.', empieza: { fabrica: 'uno' }, aguanta: 2, cumple: (v) => anda(v) && v.c.cilindros === 1 && v.c.diametroMm >= 180 },
   { id: 'cojo', nombre: 'El ralentí más cojo', pide: 'Ponle levas tan bravas que tiemble parado.', pista: 'En Levas: más duración y menos separación. Quédate en ralentí y escucha cómo falla.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 3, cumple: (v) => anda(v) && v.r.temblor >= 0.7 && v.m.rpm < v.r.rpmRalenti * 1.6 && v.m.gas === 0 },
-  { id: 'suave', nombre: 'Suave como seda', pide: 'Con 6 cilindros o menos, baja el desbalance a 0,1 g o menos y enciéndelo.', pista: 'Prueba formas distintas: hay dos en las que cada pistón tiene quien lo compense.', empieza: { fabrica: 'l4-turbo' }, aguanta: 1, cumple: (v) => anda(v) && v.c.cilindros <= 6 && v.c.rpmCorte >= 5000 && sacudidaG(v.c, v.r.masaKg, v.c.rpmCorte) <= 0.1 },
+  { id: 'suave', nombre: 'Suave como seda', pide: 'Con 6 cilindros o menos, baja el desbalance a 0,1 g o menos y enciéndelo.', pista: 'Prueba formas distintas: hay dos en las que cada pistón tiene quien lo compense.', empieza: { fabrica: 'l4-turbo' }, aguanta: 1, cumple: (v) => anda(v) && !esRotativo(v.c) && v.c.cilindros <= 6 && v.c.rpmCorte >= 5000 && sacudidaG(v.c, v.r.masaKg, v.c.rpmCorte) <= 0.1 },
+  { id: 'sin-pistones', nombre: 'Sin un solo pistón', pide: 'Arma un motor sin pistones y pásalo de 9000 rpm sin que se rompa.', pista: 'Está en Bloque, en «Forma». Escúchalo primero en ralentí.', empieza: { fabrica: 'l4-turbo' }, aguanta: 0.2, cumple: (v) => anda(v) && !v.c.irrompible && esRotativo(v.c) && v.m.rpm > 9000 && v.m.dano < 0.05 },
+  { id: 'patada', nombre: 'La patada', pide: 'Saca 50 hp o más de un dos tiempos de 250 cm³, sin turbo ni compresor, y llévalo a su banda.', pista: 'El largo del escape y los puertos deciden dónde pega. Más compresión también ayuda.', empieza: { fabrica: 'dos-tiempos' }, aguanta: 0.2, cumple: (v) => anda(v) && esDosTiempos(v.c) && v.c.aspiracion === 'natural' && v.r.cilindradaCm3 <= 260 && v.r.potenciaKW * HP_POR_KW >= 50 && v.m.rpm > v.r.rpmPotencia * 0.92 },
+  { id: 'despierta', nombre: 'Que despierte de golpe', pide: 'Ponle leva doble a este motor y haz que, al entrar la brava, la fuerza suba 10 % de un salto.', pista: 'Una brava de verdad y que entre más tarde. En la curva, el escalón se ve.', empieza: { fabrica: 'leva-doble', cambios: { levaDoble: false, levaAltaGrados: 262, levaAltaMm: 9, levaCambioRpm: 4000 } }, aguanta: 0.1, cumple: (v) => anda(v) && v.c.levaDoble && v.m.rpm > v.c.levaCambioRpm + 200 && salto(v) >= 1.1 },
   { id: 'cascabel', nombre: 'Cúrale el cascabeleo', pide: 'Este motor cascabelea. Quítaselo sin bajar de 14:1 de compresión y llévalo a 5000 rpm.', pista: 'El problema no es la compresión: es lo que le das de beber.', empieza: { fabrica: 'v8-cruzado', cambios: { compresion: 14, combustible: 'regular' } }, aguanta: 0.5, cumple: (v) => anda(v) && v.c.compresion >= 14 && v.c.aspiracion === 'natural' && v.c.combustible !== 'diesel' && v.r.detona <= 0.3 && v.m.rpm > 5000 },
   { id: 'quincemil', nombre: 'Quince mil vueltas', pide: 'Pasa de 15 000 rpm sin que se rompa.', pista: 'Carrera corta y las mejores piezas: a esas vueltas manda la velocidad del pistón.', empieza: { fabrica: 'v8-plano' }, aguanta: 0.15, cumple: (v) => anda(v) && !v.c.irrompible && v.m.rpm > 15000 && v.m.dano < 0.05 },
   { id: 'mil', nombre: 'Mil caballos enteros', pide: 'Pasa de 1000 hp y haz una salida a fondo sin que se rompa.', pista: 'Aire a presión, combustible que lo aguante, piezas fuertes y una transmisión a la medida. La salida, con la tecla T.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 0, cumple: (v) => v.r.potenciaKW * HP_POR_KW >= 1000 && salio(v, 60) },

@@ -1,6 +1,6 @@
 // Taller de motores (F21) · lo que sale por el escape: vapor con el tubo frío, hollín cuando sobra combustible y aceite quemado cuando el motor sufre. Un motor de gasolina
 // sano y caliente casi no echa nada. Puro. Las proporciones son reglas de taller llevadas a escala de 0 a 1, no una medida de gases.
-import type { ConfigMotor } from './modelo';
+import { esDosTiempos, esRotativo, type ConfigMotor } from './modelo';
 
 export interface EntradaHumo {
   encendido: boolean;
@@ -27,6 +27,13 @@ export interface Humo {
 
 const tope = (x: number) => Math.min(1, Math.max(0, x));
 
+/** El que cada motor quema aunque esté sano: el dos tiempos lo lleva mezclado en la gasolina, al rotativo se lo inyectan para los sellos y en los de estrella se cuela en los cilindros de abajo. */
+function aceitePropio(c: ConfigMotor, giro: number, carga: number): number {
+  if (esDosTiempos(c)) return 0.3 + 0.12 * carga * giro;
+  if (esRotativo(c)) return 0.1 + 0.05 * (1 - giro);
+  return c.disposicion === 'radial' ? 0.1 * (1 - 0.5 * giro) : 0;
+}
+
 export function humoDe(c: ConfigMotor, gastoLh: number, e: EntradaHumo): Humo {
   if (!e.encendido) return { vapor: 0, hollin: 0, aceite: 0, empuje: 0 };
   const diesel = c.combustible === 'diesel';
@@ -40,8 +47,7 @@ export function humoDe(c: ConfigMotor, gastoLh: number, e: EntradaHumo): Humo {
     // El agua de la combustión se condensa hasta que la punta pasa de unos 100 °C. El alcohol da más agua.
     vapor: tope(tope((130 - e.puntaC) / 80) * (0.28 + 0.3 * tope(e.giro)) * agua),
     hollin: tope(quema * (diesel ? 0.16 + 0.85 * faltaAire + 1.6 * rica : 0.02 + 0.1 * faltaAire + 2.6 * rica)),
-    // En los de estrella, el aceite se cuela en los cilindros de abajo: siempre humean un poco.
-    aceite: tope(e.dano * 0.95 - 0.08 + (c.disposicion === 'radial' ? 0.1 * (1 - 0.5 * tope(e.giro)) : 0)),
+    aceite: tope(e.dano * 0.95 - 0.08 + aceitePropio(c, tope(e.giro), tope(e.carga))),
     empuje: 0.12 + 0.88 * tope(e.giro) * (0.35 + 0.65 * tope(e.carga)),
   };
 }

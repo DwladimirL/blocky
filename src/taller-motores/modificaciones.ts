@@ -1,12 +1,13 @@
 // Taller de motores (F21) · modificaciones de un toque: cada una cambia dos o tres piezas a la vez, con nombre de lo que se busca y no de la medida. Puro.
-import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, cilindrosPosibles, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
+import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, cilindrosPosibles, esRotativo, llevaValvulas, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
 import { calcular, HP_POR_KW } from './calculo';
+import type { Texto } from './fichas';
 import { aLaMedida } from './transmision';
 
 export interface Modificacion {
   id: string;
-  nombre: string;
-  dice: string;
+  nombre: Texto;
+  dice: Texto;
   /** Lo que cambia, o `null` si a este motor ya no se le puede hacer. */
   hace(c: ConfigMotor): Partial<ConfigMotor> | null;
 }
@@ -19,14 +20,14 @@ const siguiente = <T>(l: readonly T[], v: T): T | null => l[l.indexOf(v) + 1] ??
 const GASOLINAS: readonly Combustible[] = ['regular', 'premium', 'carrera', 'metanol', 'nitro'];
 
 export const MODIFICACIONES: readonly Modificacion[] = [
-  { id: 'pistones', nombre: 'Pistones más grandes', dice: '6 mm más de diámetro', hace: (c) => suma(c, 'diametroMm', 6) },
-  { id: 'carrera', nombre: 'Más carrera', dice: '6 mm más de recorrido: fuerza abajo', hace: (c) => suma(c, 'carreraMm', 6) },
+  { id: 'pistones', nombre: (c) => (esRotativo(c) ? 'Rotores más grandes' : 'Pistones más grandes'), dice: '6 mm más de diámetro', hace: (c) => suma(c, 'diametroMm', 6) },
+  { id: 'carrera', nombre: (c) => (esRotativo(c) ? 'Rotores más anchos' : 'Más carrera'), dice: (c) => (esRotativo(c) ? '6 mm más de ancho' : '6 mm más de recorrido: fuerza abajo'), hace: (c) => suma(c, 'carreraMm', 6) },
   {
     id: 'cilindros',
-    nombre: 'Más cilindros',
+    nombre: (c) => (esRotativo(c) ? 'Más rotores' : 'Más cilindros'),
     dice: 'el siguiente motor más grande de su forma',
     hace: (c) => {
-      const n = siguiente(cilindrosPosibles(c.disposicion), c.cilindros);
+      const n = siguiente(cilindrosPosibles(c.disposicion, c.ciclo), c.cilindros);
       return n ? { cilindros: n } : null;
     },
   },
@@ -34,13 +35,19 @@ export const MODIFICACIONES: readonly Modificacion[] = [
   {
     id: 'piezas',
     nombre: 'Piezas más fuertes',
-    dice: 'pistones y bielas del nivel siguiente',
+    dice: (c) => (esRotativo(c) ? 'rotores y sellos del nivel siguiente' : 'pistones y bielas del nivel siguiente'),
     hace: (c) => {
       const p = siguiente(Object.keys(INTERNOS) as Internos[], c.internos);
       return p && { internos: p };
     },
   },
-  { id: 'levas', nombre: 'Levas bravas', dice: 'abren más y por más tiempo: ralentí cojo', hace: (c) => (c.levaDuracionGrados >= 325 ? null : { ...suma(c, 'levaDuracionGrados', 14), ...suma(c, 'levaAlzadaMm', 1), ...suma(c, 'levaSeparacionGrados', -2) }) },
+  {
+    id: 'levas',
+    nombre: (c) => (llevaValvulas(c) ? 'Levas bravas' : 'Puertos más grandes'),
+    dice: (c) => (llevaValvulas(c) ? 'abren más y por más tiempo: ralentí cojo' : 'más fuerza arriba y menos abajo'),
+    hace: (c) => (c.levaDuracionGrados >= 325 ? null : { ...suma(c, 'levaDuracionGrados', 14), ...(llevaValvulas(c) && suma(c, 'levaAlzadaMm', 1)), ...suma(c, 'levaSeparacionGrados', -2) }),
+  },
+  { id: 'leva-doble', nombre: 'Leva doble', dice: 'mansa abajo; arriba entra otra más brava', hace: (c) => (llevaValvulas(c) && !c.levaDoble ? conDobleLeva(c) : null) },
   {
     id: 'gasolina',
     nombre: 'Mejor combustible',
@@ -64,6 +71,22 @@ export const MODIFICACIONES: readonly Modificacion[] = [
   { id: 'convertidor', nombre: 'Convertidor de par', dice: 'aceite en vez de embrague: multiplica la fuerza al salir', hace: (c) => (c.acople === 'convertidor' ? null : { acople: 'convertidor' }) },
   { id: 'engranes', nombre: 'Engranes rectos', dice: 'caja de carreras: aúlla y cambia en seco', hace: (c) => (c.engranes === 'rectos' ? null : { engranes: 'rectos', cambioMs: Math.min(c.cambioMs, 60) }) },
 ];
+
+/** Dos levas donde había una: la mansa, más corta que la de antes, para abajo; la brava, la que más potencia dé, entra donde ya empuja más que la mansa. */
+function conDobleLeva(c: ConfigMotor): Partial<ConfigMotor> {
+  const mansa = { levaDuracionGrados: Math.max(RANGOS.levaDuracionGrados.min, c.levaDuracionGrados - 12), levaAlzadaMm: Math.round(c.levaAlzadaMm * 9.4) / 10 };
+  const abajo = calcular(normalizar({ ...c, ...mansa })).curva;
+  let mejor: { kW: number; cambio: Partial<ConfigMotor> } | null = null;
+  for (const mas of [8, 16, 26, 38]) {
+    const brava = { levaDoble: true, levaAltaGrados: Math.min(RANGOS.levaAltaGrados.max, c.levaDuracionGrados + mas), levaAltaMm: Math.round(Math.min(RANGOS.levaAltaMm.max, c.levaAlzadaMm * (1 + mas / 100)) * 10) / 10 };
+    const arriba = calcular(normalizar({ ...c, ...mansa, ...brava, levaCambioRpm: RANGOS.levaCambioRpm.min })).curva;
+    const cruce = abajo.find((p, i) => p.rpm > c.rpmCorte * 0.35 && arriba[i]!.parNm > p.parNm)?.rpm;
+    const cambio = { ...mansa, ...brava, levaCambioRpm: Math.round(Math.min(c.rpmCorte * 0.88, cruce ?? c.rpmCorte) / 100) * 100 };
+    const kW = calcular(normalizar({ ...c, ...cambio })).potenciaKW;
+    if (!mejor || kW > mejor.kW) mejor = { kW, cambio };
+  }
+  return mejor!.cambio;
+}
 
 /** Par más alto que puede salir de este motor, con todo el óxido nitroso. */
 export function parTopeNm(c: ConfigMotor): number {
@@ -91,23 +114,27 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
   const uno = <T>(l: readonly T[]): T => l[Math.min(l.length - 1, Math.floor(azar() * l.length))]!;
   const entre = (a: number, b: number) => a + (b - a) * azar();
   for (let i = 0; i < 40; i++) {
-    const disposicion = uno(['linea', 'v', 'v', 'boxer', 'radial'] as const);
+    const disposicion = uno(['linea', 'v', 'v', 'w', 'boxer', 'radial', 'rotativo'] as const);
+    const ciclo = uno(['cuatro', 'cuatro', 'cuatro', 'dos'] as const);
+    const rotor = disposicion === 'rotativo';
     const carreraMm = Math.round(entre(35, 190));
     const internos = uno(Object.keys(INTERNOS) as Internos[]);
     const c = normalizar({
       ...DE_FABRICA[0]!.config,
       nombre: `Invento ${Math.floor(entre(100, 999))}`,
       disposicion,
-      cilindros: uno(cilindrosPosibles(disposicion)),
+      ciclo,
+      cilindros: uno(cilindrosPosibles(disposicion, ciclo)),
       anguloV: uno([30, 45, 60, 72, 90, 120]),
       ciguenal: uno(['normal', 'normal', 'cruzado', 'juntos']),
-      diametroMm: Math.round(entre(50, 210)),
+      diametroMm: Math.round(rotor ? entre(150, 250) : entre(50, 210)),
       carreraMm,
       internos,
       compresion: Math.round(entre(8, 12) * 10) / 10,
       // Casi siempre dentro de lo que aguantan sus piezas; a veces, un poco de más.
-      rpmCorte: Math.round((INTERNOS[internos].pistonMs * 300) / carreraMm * entre(0.7, 1.05)) * 100,
+      rpmCorte: rotor ? Math.round(entre(80, 115)) * 100 : Math.round((INTERNOS[internos].pistonMs * 300) / carreraMm * entre(0.7, 1.05)) * 100,
       levaDuracionGrados: Math.round(entre(225, 315)),
+      levaDoble: azar() > 0.8,
       combustible: uno((Object.keys(COMBUSTIBLES) as Combustible[]).filter((x) => x !== 'diesel')),
       toma: uno(['serie', 'deportivo', 'trompetas']),
       aspiracion: uno(['natural', 'natural', 'turbo', 'compresor']),

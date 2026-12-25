@@ -1,6 +1,6 @@
 // Taller de motores (F21) · cuándo enciende cada cilindro. De la disposición, el ángulo y el cigüeñal salen los grados de encendido (0 a 720: dos vueltas) y la bancada de
 // cada cilindro. De aquí salen el sonido (los pulsos del escape) y el dibujo (dónde va cada muñón). Puro.
-import type { ConfigMotor } from './modelo';
+import { esDosTiempos, esRotativo, type ConfigMotor } from './modelo';
 
 export interface CilindroEncendido {
   /** Número del cilindro, desde 1. */
@@ -11,9 +11,14 @@ export interface CilindroEncendido {
   puesto: number;
   /** Hacia dónde apunta el cilindro, en grados desde la vertical. */
   inclinacion: number;
-  /** Grados de cigüeñal en que enciende, de 0 a 720. */
+  /** Grados de cigüeñal en que enciende, de 0 a 720 (de 0 a 360 si enciende en cada vuelta). */
   enciende: number;
 }
+
+/** Cada cuántos grados vuelve a encender el mismo cilindro. Un rotor también da un golpe por vuelta del eje: gira a un tercio y tiene tres caras. */
+export const cicloGrados = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo'>): 360 | 720 => (esRotativo(c) || esDosTiempos(c) ? 360 : 720);
+/** Golpes de todo el motor en dos vueltas: los que daría un cuatro tiempos con esa cantidad de cilindros. */
+export const golpesPorCiclo = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros'>): number => (c.cilindros * 720) / cicloGrados(c);
 
 const ORDEN_LINEA: Record<number, number[]> = {
   1: [1],
@@ -27,6 +32,8 @@ const ORDEN_LINEA: Record<number, number[]> = {
   10: [1, 8, 5, 7, 2, 10, 3, 6, 4, 9],
   12: [1, 9, 5, 11, 3, 7, 12, 4, 8, 2, 10, 6],
 };
+/** Lo que se abren las dos filas de cada bancada de un motor en W, en grados a cada lado. Los de verdad abren unos 7,5: aquí más, para que quepan sin correrlos del eje. */
+const ABRE_W = 10.5;
 /** Orden 1-5-4-2-6-3-7-8: el del V8 de cigüeñal cruzado de referencia (1 a 4 en una bancada, 5 a 8 en la otra). */
 const ORDEN_V8_CRUZADO = [1, 5, 4, 2, 6, 3, 7, 8];
 const ORDEN_BOXER: Record<number, number[]> = { 2: [1, 2], 4: [1, 3, 2, 4], 6: [1, 6, 2, 4, 3, 5] };
@@ -34,17 +41,22 @@ const ORDEN_BOXER: Record<number, number[]> = { 2: [1, 2], 4: [1, 3, 2, 4], 6: [
 const mod = (x: number, m: number) => ((x % m) + m) % m;
 
 /** Grados que se corre la segunda bancada cuando el ángulo de la V no es un múltiplo del intervalo de encendido (0 si los muñones van partidos). */
-export function desfaseV(anguloV: number, cilindros: number, partidos: boolean): number {
+export function desfaseV(anguloV: number, cilindros: number, partidos: boolean, ciclo = 720): number {
   if (partidos) return 0;
-  const intervalo = 720 / cilindros;
+  const intervalo = ciclo / cilindros;
   return anguloV - Math.round(anguloV / intervalo) * intervalo;
 }
 
-export function encendidos(c: Pick<ConfigMotor, 'disposicion' | 'cilindros' | 'anguloV' | 'ciguenal' | 'munonesPartidos'>): CilindroEncendido[] {
+export function encendidos(c: Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros' | 'anguloV' | 'ciguenal' | 'munonesPartidos'>): CilindroEncendido[] {
   const n = c.cilindros;
-  const paso = 720 / n;
+  const ciclo = cicloGrados(c);
+  const paso = ciclo / n;
   let r: CilindroEncendido[] = [];
-  if (c.disposicion === 'linea') {
+  if (c.disposicion === 'rotativo') {
+    // Los rotores van repartidos en el eje, primero los opuestos: con cuatro, 1-3-2-4.
+    const orden = n === 4 ? [1, 3, 2, 4] : n === 6 ? [1, 3, 5, 2, 4, 6] : Array.from({ length: n }, (_, i) => i + 1);
+    r = orden.map((numero, k) => ({ numero, bancada: 0, puesto: numero - 1, inclinacion: 0, enciende: k * paso }));
+  } else if (c.disposicion === 'linea') {
     const orden = ORDEN_LINEA[n] ?? Array.from({ length: n }, (_, i) => i + 1);
     const cruzado = c.ciguenal === 'cruzado' ? (n === 4 ? [0, 270, 450, 540] : n === 2 ? [0, 270] : null) : null;
     r = orden.map((numero, k) => ({ numero, bancada: 0, puesto: numero - 1, inclinacion: 0, enciende: cruzado?.[k] ?? k * paso }));
@@ -68,23 +80,27 @@ export function encendidos(c: Pick<ConfigMotor, 'disposicion' | 'cilindros' | 'a
         const puesto = n === 6 ? numero - 1 - (b ? 3 : 0) : Math.floor((numero - 1) / 2);
         return { numero, bancada: b, puesto, inclinacion: b ? 90 : -90, enciende: k * paso };
       });
-    } else r = enV(n, 0, 180);
+    } else r = enV(n, 0, 180, ciclo);
   } else if (n === 8 && c.ciguenal === 'cruzado') {
     const corre = desfaseV(c.anguloV, n, c.munonesPartidos);
     r = ORDEN_V8_CRUZADO.map((numero, k) => {
       const b = (numero <= 4 ? 0 : 1) as 0 | 1;
       return { numero, bancada: b, puesto: (numero - 1) % 4, inclinacion: (b ? 1 : -1) * (c.anguloV / 2), enciende: k * paso + (b ? corre : 0) };
     });
-  } else r = enV(n, desfaseV(c.anguloV, n, c.munonesPartidos), c.anguloV);
+  } else {
+    r = enV(n, desfaseV(c.anguloV, n, c.munonesPartidos, ciclo), c.anguloV, ciclo);
+    // Una W son dos V angostas: en cada bancada los cilindros se turnan entre dos filas casi juntas.
+    if (c.disposicion === 'w') r = r.map((x) => ({ ...x, inclinacion: x.inclinacion + (x.puesto % 2 ? ABRE_W : -ABRE_W) }));
+  }
   if (c.ciguenal === 'juntos') r = r.map((x, k) => ({ ...x, enciende: k * Math.min(12, 90 / n) }));
-  return r.map((x) => ({ ...x, enciende: mod(x.enciende, 720) })).sort((a, b) => a.enciende - b.enciende);
+  return r.map((x) => ({ ...x, enciende: mod(x.enciende, ciclo) })).sort((a, b) => a.enciende - b.enciende);
 }
 
 /** Una V corriente: cada bancada es un motor en línea y la segunda enciende justo después de su pareja. */
-function enV(n: number, corre: number, angulo: number): CilindroEncendido[] {
+function enV(n: number, corre: number, angulo: number, ciclo: number): CilindroEncendido[] {
   const m = n / 2;
   const orden = ORDEN_LINEA[m] ?? Array.from({ length: m }, (_, i) => i + 1);
-  const paso = 720 / n;
+  const paso = ciclo / n;
   return orden.flatMap((o, k) => [
     { numero: o, bancada: 0 as const, puesto: o - 1, inclinacion: -angulo / 2, enciende: 2 * k * paso },
     { numero: o + m, bancada: 1 as const, puesto: o - 1, inclinacion: angulo / 2, enciende: (2 * k + 1) * paso + corre },
@@ -92,15 +108,51 @@ function enV(n: number, corre: number, angulo: number): CilindroEncendido[] {
 }
 
 /** Los intervalos entre encendidos seguidos, en grados: todos iguales si el motor es parejo. */
-export function intervalos(e: readonly CilindroEncendido[]): number[] {
+export function intervalos(e: readonly { enciende: number }[]): number[] {
   return e.map((x, i) => (i + 1 < e.length ? e[i + 1]!.enciende - x.enciende : 720 - x.enciende + e[0]!.enciende));
+}
+
+/** Un golpe del escape: cuándo cae en dos vueltas (0 a 720), por qué tubo sale y de qué cilindro es (su lugar en la lista de `encendidos`). */
+export interface Pulso {
+  enciende: number;
+  bancada: 0 | 1;
+  de: number;
+}
+
+/** Todos los golpes de dos vueltas. El que enciende en cada vuelta sale dos veces. */
+export function pulsos(c: Parameters<typeof encendidos>[0]): Pulso[] {
+  const es = encendidos(c).map((e, de) => ({ enciende: e.enciende, bancada: e.bancada, de }));
+  return cicloGrados(c) === 720 ? es : [...es, ...es.map((e) => ({ ...e, enciende: e.enciende + 360 }))];
+}
+
+/** Los que encienden en cada vuelta no fallan al azar: el gas quemado que se queda adentro los hace encender a tandas. */
+export interface Cojera {
+  tipo: 'rotor' | 'dos-tiempos';
+  /** Cilindros o rotores: con cuántos golpes se completa una vuelta. */
+  de: number;
+}
+export const cojeraDe = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros'>): Cojera | null => (esRotativo(c) ? { tipo: 'rotor', de: c.cilindros } : esDosTiempos(c) ? { tipo: 'dos-tiempos', de: c.cilindros } : null);
+
+/** Un rotor da dos golpes buenos, uno flojo y falla: «brap». Un dos tiempos enciende fuerte una vuelta de cada dos o tres: «rin, din, din». */
+const TANDAS = { rotor: [1.8, 1.25, 0.3, 0.05], 'dos-tiempos': [1.4, 0.18, 0.95, 0.15, 0.9, 0.2] };
+function aTandas(ciclo: number, i: number, cojea: number, { tipo, de }: Cojera): number {
+  const vuelta = 2 * ciclo + (i >= de ? 1 : 0);
+  const cual = i % de;
+  const l = TANDAS[tipo];
+  // Cada ocho tandas se le va una vuelta: si fuera exacto, sonaría a máquina.
+  const h = Math.imul((vuelta >> 5) + 7, 0x9e3779b1) >>> 28;
+  // Los rotores respiran del mismo múltiple y van juntos; los cilindros de un dos tiempos, cada uno por su lado.
+  const k = vuelta + h + (tipo === 'rotor' ? 0 : cual * 2);
+  const a = (Math.imul(vuelta * 8 + cual + 1, 0x85ebca6b) >>> 16) / 65536;
+  return 1 + Math.min(1, cojea * 1.3) * (l[k % l.length]! - 1) + 0.05 * (a - 0.5);
 }
 
 /**
  * Cuánto se llena un cilindro en un ciclo dado (1 es normal). Con levas bravas y poco gas, unos ciclos se llenan mal y otros casi fallan. El sonido y el temblor del dibujo
  * preguntan aquí: el cilindro que se oye fallar es el que sacude el bloque.
  */
-export function llenaCiclo(ciclo: number, i: number, temblor: number, gas: number): number {
+export function llenaCiclo(ciclo: number, i: number, temblor: number, gas: number, cojera?: Cojera | null): number {
+  if (cojera) return aTandas(ciclo, i, temblor * (1 - Math.min(1, gas * 2.5)), cojera);
   let h = Math.imul(ciclo * 32 + i + 1, 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   const a = ((h ^ (h >>> 13)) >>> 0) / 4294967296;

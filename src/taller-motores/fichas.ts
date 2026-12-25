@@ -1,36 +1,43 @@
 // Taller de motores (F21) · qué controles hay en cada pestaña y qué dice cada uno. Solo datos: `pantalla.ts` los dibuja todos igual. Cada nota dice qué sube y qué baja.
+import { SELLO_POR_PISTON } from './calculo';
 import { MATERIALES_CARDAN } from './transmision';
-import { COMBUSTIBLES, INTERNOS, MATERIALES, TOMAS, admiteCruzado, cilindrosPosibles, type ClaveNumero, type ConfigMotor } from './modelo';
+import { COMBUSTIBLES, INTERNOS, MATERIALES, TOMAS, admiteCruzado, admiteDosTiempos, cilindrosPosibles, esDosTiempos, esRotativo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
+
+/** Un texto fijo, o el que toca según el motor: en un rotativo no hay pistones que nombrar. */
+export type Texto = string | ((c: ConfigMotor) => string);
+export const texto = (t: Texto, c: ConfigMotor): string => (typeof t === 'string' ? t : t(c));
 
 export interface CampoNumero {
   tipo: 'numero';
   clave: ClaveNumero;
-  nombre: string;
+  nombre: Texto;
   unidad: string;
   decimales: number;
-  nota: string;
+  nota: Texto;
   si?: (c: ConfigMotor) => boolean;
 }
 export interface CampoOpcion {
   tipo: 'opcion';
   clave: keyof ConfigMotor;
-  nombre: string;
+  nombre: Texto;
   opciones: (c: ConfigMotor) => { valor: string | number; texto: string }[];
   nota: (c: ConfigMotor) => string;
   si?: (c: ConfigMotor) => boolean;
 }
 export interface CampoSiNo {
   tipo: 'sino';
-  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador';
+  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador' | 'levaDoble';
   nombre: string;
   nota: string;
   si?: (c: ConfigMotor) => boolean;
 }
 export type Campo = CampoNumero | CampoOpcion | CampoSiNo;
 
-const num = (clave: ClaveNumero, nombre: string, unidad: string, decimales: number, nota: string, si?: CampoNumero['si']): CampoNumero => ({ tipo: 'numero', clave, nombre, unidad, decimales, nota, si });
+const num = (clave: ClaveNumero, nombre: Texto, unidad: string, decimales: number, nota: Texto, si?: CampoNumero['si']): CampoNumero => ({ tipo: 'numero', clave, nombre, unidad, decimales, nota, si });
 const conSoplo = (c: ConfigMotor) => c.aspiracion !== 'natural';
 const conTurbo = (c: ConfigMotor) => c.aspiracion === 'turbo';
+const enDosBancadas = (c: ConfigMotor) => c.disposicion === 'v' || c.disposicion === 'w';
+const conLevaDoble = (c: ConfigMotor) => llevaValvulas(c) && c.levaDoble;
 
 export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'ruedas' | 'sonido';
 
@@ -49,25 +56,46 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
         opciones: () => [
           { valor: 'linea', texto: 'En línea' },
           { valor: 'v', texto: 'En V' },
+          { valor: 'w', texto: 'En W' },
           { valor: 'boxer', texto: 'Bóxer' },
           { valor: 'radial', texto: 'Estrella' },
+          { valor: 'rotativo', texto: 'Rotativo' },
         ],
-        nota: (c) => ({ linea: 'Todos en fila, un solo tubo de escape.', v: 'Dos bancadas inclinadas, cada una con su tubo.', boxer: 'Acostados, frente a frente: bajo y ancho.', radial: 'En círculo, como un avión viejo. Con 14 y 18, dos estrellas.' })[c.disposicion],
+        nota: (c) =>
+          ({
+            linea: 'Todos en fila, un solo tubo de escape.',
+            v: 'Dos bancadas inclinadas, cada una con su tubo.',
+            w: 'Dos V muy angostas en el mismo cigüeñal: muchos cilindros en poco largo.',
+            boxer: 'Acostados, frente a frente: bajo y ancho.',
+            radial: 'En círculo, como un avión viejo. Con 14 y 18, dos estrellas.',
+            rotativo: 'Sin pistones: un rotor de tres puntas gira en una carcasa con forma de ocho. Casi no vibra y sube muchísimo de vueltas.',
+          })[c.disposicion],
+      },
+      {
+        tipo: 'opcion',
+        clave: 'ciclo',
+        nombre: 'Tiempos',
+        opciones: () => [
+          { valor: 'cuatro', texto: 'Cuatro' },
+          { valor: 'dos', texto: 'Dos' },
+        ],
+        nota: (c) => (c.ciclo === 'dos' ? 'Cada cilindro explota en cada vuelta: el doble de golpes. Sin válvulas, quema aceite y solo empuja de verdad en su banda.' : 'Cada cilindro explota una vez cada dos vueltas: traga, aprieta, explota y saca.'),
+        si: (c) => admiteDosTiempos(c.disposicion),
       },
       {
         tipo: 'opcion',
         clave: 'cilindros',
-        nombre: 'Cilindros',
-        opciones: (c) => cilindrosPosibles(c.disposicion).map((n) => ({ valor: n, texto: String(n) })),
-        nota: () => 'Más cilindros: más cilindrada y un sonido más seguido.',
+        nombre: (c) => (esRotativo(c) ? 'Rotores' : 'Cilindros'),
+        opciones: (c) => cilindrosPosibles(c.disposicion, c.ciclo).map((n) => ({ valor: n, texto: String(n) })),
+        nota: (c) => (esRotativo(c) ? 'Más rotores: más cilindrada y un aullido más seguido.' : 'Más cilindros: más cilindrada y un sonido más seguido.'),
       },
-      num('anguloV', 'Inclinación de la V', '°', 0, 'Si no es la ideal, los golpes salen disparejos y suena cojo. Pruébalo.', (c) => c.disposicion === 'v'),
+      num('anguloV', (c) => (c.disposicion === 'w' ? 'Inclinación entre las dos V' : 'Inclinación de la V'), '°', 0, 'Si no es la ideal, los golpes salen disparejos y suena cojo. Pruébalo.', enDosBancadas),
       {
         tipo: 'sino',
         clave: 'munonesPartidos',
         nombre: 'Corregir el cigüeñal al ángulo',
         nota: 'Con él, el encendido queda parejo con cualquier ángulo.',
-        si: (c) => c.disposicion === 'v',
+        si: enDosBancadas,
       },
       {
         tipo: 'opcion',
@@ -79,16 +107,17 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
           { valor: 'juntos', texto: 'Todos juntos' },
         ],
         nota: (c) => ({ normal: 'Golpes parejos: suena agudo y limpio.', cruzado: 'Golpes disparejos en cada tubo: el borboteo ronco.', juntos: 'Todos explotan casi a la vez. Una locura.' })[c.ciguenal],
+        si: (c) => !esRotativo(c),
       },
-      num('diametroMm', 'Diámetro del pistón', 'mm', 1, 'Más ancho: más cilindrada, más fuerza y más gasto.'),
-      num('carreraMm', 'Carrera del pistón', 'mm', 1, 'Más larga: más fuerza abajo, pero aguanta menos vueltas.'),
+      num('diametroMm', (c) => (esRotativo(c) ? 'Tamaño del rotor' : 'Diámetro del pistón'), 'mm', 1, (c) => (esRotativo(c) ? 'Más grande: más cilindrada y más fuerza, pero sus puntas rozan más rápido y los sellos aguantan menos vueltas.' : 'Más ancho: más cilindrada, más fuerza y más gasto.')),
+      num('carreraMm', (c) => (esRotativo(c) ? 'Ancho del rotor' : 'Carrera del pistón'), 'mm', 1, (c) => (esRotativo(c) ? 'Más ancho: más cilindrada sin perder vueltas.' : 'Más larga: más fuerza abajo, pero aguanta menos vueltas.')),
       num('compresion', 'Compresión', ':1', 1, 'Más alta: más fuerza, hasta que el combustible cascabelea.'),
       {
         tipo: 'opcion',
         clave: 'internos',
-        nombre: 'Pistones y bielas',
+        nombre: (c) => (esRotativo(c) ? 'Rotores y sellos' : 'Pistones y bielas'),
         opciones: () => (Object.keys(INTERNOS) as (keyof typeof INTERNOS)[]).map((k) => ({ valor: k, texto: INTERNOS[k].nombre })),
-        nota: (c) => `${INTERNOS[c.internos].nota} Aguantan ${INTERNOS[c.internos].pistonMs} m/s de pistón y ${INTERNOS[c.internos].empujeBar} bar de empuje.`,
+        nota: (c) => `${INTERNOS[c.internos].nota} Aguantan ${esRotativo(c) ? `${Math.round(INTERNOS[c.internos].pistonMs * SELLO_POR_PISTON)} m/s en las puntas del rotor` : `${INTERNOS[c.internos].pistonMs} m/s de pistón`} y ${INTERNOS[c.internos].empujeBar} bar de empuje.`,
       },
       {
         tipo: 'opcion',
@@ -96,6 +125,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
         nombre: 'Válvulas por cilindro',
         opciones: () => [2, 3, 4, 5].map((n) => ({ valor: n, texto: String(n) })),
         nota: () => 'Más válvulas: respira mejor a muchas vueltas.',
+        si: llevaValvulas,
       },
       {
         tipo: 'opcion',
@@ -104,7 +134,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
         opciones: () => (Object.keys(MATERIALES) as (keyof typeof MATERIALES)[]).map((k) => ({ valor: k, texto: MATERIALES[k].nombre })),
         nota: (c) => MATERIALES[c.material].nota,
       },
-      num('rpmCorte', 'Corte de vueltas', 'rpm', 0, 'Dónde termina el rojo. Los resortes de las válvulas van hechos para llegar ahí, con 10 % de margen. Muy alto rompe las bielas.'),
+      num('rpmCorte', 'Corte de vueltas', 'rpm', 0, (c) => (llevaValvulas(c) ? 'Dónde termina el rojo. Los resortes de las válvulas van hechos para llegar ahí, con 10 % de margen. Muy alto rompe las bielas.' : `Dónde termina el rojo. Aquí no hay válvulas que floten: pasado ese punto ${esRotativo(c) ? 'se gastan los sellos del rotor' : 'se rompe la biela'}.`)),
       { tipo: 'sino', clave: 'limitador', nombre: 'Limitador de vueltas', nota: 'La computadora quita la chispa en el corte. Sin él, el motor pasa del rojo hasta que las válvulas flotan o algo se rompe.' },
       num('volanteKg', 'Volante', 'kg', 1, 'Ligero: sube y baja de vueltas al instante. Pesado: suave.'),
       { tipo: 'sino', clave: 'irrompible', nombre: 'Irrompible', nota: 'Para probar locuras sin que vuele en pedazos.' },
@@ -114,9 +144,19 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
     id: 'levas',
     nombre: 'Levas',
     campos: [
-      num('levaDuracionGrados', 'Duración', '°', 0, 'Más larga: fuerza arriba y ralentí tembloroso. Corta: fuerza abajo.'),
-      num('levaAlzadaMm', 'Alzada', 'mm', 1, 'Cuánto abren las válvulas. Más: respira mejor a muchas vueltas.'),
-      num('levaSeparacionGrados', 'Separación', '°', 0, 'Más cerrada: admisión y escape se cruzan más, y borbotea en ralentí.'),
+      num(
+        'levaDuracionGrados',
+        (c) => (llevaValvulas(c) ? 'Duración' : 'Apertura de los puertos'),
+        '°',
+        0,
+        (c) => (llevaValvulas(c) ? 'Más larga: fuerza arriba y ralentí tembloroso. Corta: fuerza abajo.' : esRotativo(c) ? 'Este motor no lleva levas: respira por ventanas en la carcasa. Más grandes: aúlla arriba y en ralentí hace brap, brap.' : 'Este motor no lleva levas: respira por ventanas que destapa el pistón. Más altas: la banda sube y pega más, pero abajo no hay nada.'),
+      ),
+      num('levaAlzadaMm', 'Alzada', 'mm', 1, 'Cuánto abren las válvulas. Más: respira mejor a muchas vueltas.', llevaValvulas),
+      num('levaSeparacionGrados', 'Separación', '°', 0, 'Más cerrada: admisión y escape se cruzan más, y borbotea en ralentí.', (c) => !esDosTiempos(c)),
+      { tipo: 'sino', clave: 'levaDoble', nombre: 'Leva doble', nota: 'Dos perfiles en el mismo árbol: uno manso para abajo y uno bravo para arriba. Al pasar las vueltas de cambio entra el bravo, y se oye.', si: llevaValvulas },
+      num('levaCambioRpm', 'Entra la leva brava', 'rpm', 0, 'Muy pronto se ahoga y pierde fuerza; muy tarde casi no la usas. El punto justo es donde se cruzan las dos curvas.', conLevaDoble),
+      num('levaAltaGrados', 'Duración de la brava', '°', 0, 'Más larga: más fuerza al final y más salto al entrar.', conLevaDoble),
+      num('levaAltaMm', 'Alzada de la brava', 'mm', 1, 'Cuánto abre las válvulas la leva brava. Más: respira mejor arriba.', conLevaDoble),
     ],
   },
   {
@@ -127,7 +167,8 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
         tipo: 'opcion',
         clave: 'combustible',
         nombre: 'Combustible',
-        opciones: () => (Object.keys(COMBUSTIBLES) as (keyof typeof COMBUSTIBLES)[]).map((k) => ({ valor: k, texto: COMBUSTIBLES[k].nombre })),
+        // Un diésel enciende apretando el aire: aquí, sin válvulas, no se puede.
+        opciones: (c) => (Object.keys(COMBUSTIBLES) as (keyof typeof COMBUSTIBLES)[]).filter((k) => k !== 'diesel' || llevaValvulas(c)).map((k) => ({ valor: k, texto: COMBUSTIBLES[k].nombre })),
         nota: (c) => COMBUSTIBLES[c.combustible].nota,
       },
       num('mezcla', 'Mezcla (λ)', 'λ', 2, 'Menos de 1: más gasolina, más frío. Más de 1: pobre, gasta menos y detona antes.'),
@@ -169,7 +210,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
     campos: [
       num('silenciador', 'Silenciador', '%', 0, '0 % es escape libre. Más: más callado, más grave y algo menos de fuerza.'),
       num('escapeDiametroMm', 'Diámetro del tubo', 'mm', 0, 'Muy fino ahoga arriba; muy ancho pierde algo abajo.'),
-      num('escapeLargoM', 'Largo del tubo', 'm', 1, 'Largo suena grave; corto, agudo y crudo.'),
+      num('escapeLargoM', 'Largo del tubo', 'm', 1, (c) => (esDosTiempos(c) ? 'En un dos tiempos manda: la onda rebota en la panza del escape y vuelve a meter la mezcla. Largo: la banda baja. Corto: sube.' : 'Largo suena grave; corto, agudo y crudo.')),
       { tipo: 'sino', clave: 'tubosParejos', nombre: 'Tubos parejos', nota: 'Apagado, cada golpe llega a su tiempo: borboteo de rally.' },
       {
         tipo: 'opcion',
@@ -182,7 +223,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
           { valor: 'junto', texto: 'Uno solo' },
         ],
         nota: (c) => ({ separados: 'Cada lado por su cuenta: lo más crudo.', h: 'Se comunican un poco: ronco.', x: 'Se mezclan del todo: agudo y parejo.', junto: 'Un solo tubo para los dos.' })[c.cruce],
-        si: (c) => c.disposicion === 'v' || c.disposicion === 'boxer',
+        si: (c) => enDosBancadas(c) || c.disposicion === 'boxer',
       },
       num('petardeo', 'Petardeo', '%', 0, 'Explosiones en el escape al soltar el gas y al cambiar.', (c) => c.combustible !== 'diesel'),
       { tipo: 'sino', clave: 'llamas', nombre: 'Modo llamas', nota: 'Chispa tardía y gasolina de más al soltar el gas y al cambiar: arde en el escape. Petardea más y calienta más los tubos.', si: (c) => c.combustible !== 'diesel' },

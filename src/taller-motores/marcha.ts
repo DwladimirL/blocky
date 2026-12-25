@@ -2,9 +2,10 @@
 // Un paso fijo de 1 ms. Sin DOM ni audio: devuelve su estado y los sucesos que oye el sonido.
 import { EMBRAGUE_QUEMA_C, eficienciaTren, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, velocidadCriticaRpm, type IdEslabon } from './transmision';
 import { eficienciaCaja } from './transmision/caja';
-import { INTERNOS, type ConfigMotor } from './modelo';
+import { INTERNOS, esDosTiempos, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
+import { golpesPorCiclo } from './encendido';
 import { TrenMotriz } from './tren-motriz';
-import { HP_POR_KW, calcular, detonacion, parFrenoNm, parNm, presionBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
+import { HP_POR_KW, calcular, detonacion, empujeBar, parFrenoNm, parNm, presionBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
 
 export type Suceso = 'arranque' | 'enciende' | 'apaga' | 'cambio-sube' | 'cambio-baja' | 'mete' | 'saca' | 'engrana' | 'holgura' | 'soplo' | 'revienta' | 'no-enciende' | 'rompe-tren';
 export type EstadoMotor = 'apagado' | 'arrancando' | 'encendido' | 'roto';
@@ -90,6 +91,7 @@ export class Marcha {
   private animo = 0;
   private castigo = 0;
   private topes: { embrague: number; embragueKg: number; caja: number[]; cardan: number[]; diferencial: number[]; latigo: number };
+  private rpmPatada = 0;
   private tabla: { par: Float64Array; bar: Float64Array; atm: Float64Array; freno: Float64Array; paso: number; tope: number };
 
   constructor(c: ConfigMotor) {
@@ -98,6 +100,7 @@ export class Marcha {
     this.tabla = this.tabular();
     this.topes = this.medirTren();
     this.tren.configurar(c);
+    this.rpmPatada = this.medirPatada();
   }
 
   get velMs(): number {
@@ -124,10 +127,18 @@ export class Marcha {
     this.tabla = this.tabular();
     this.topes = this.medirTren();
     this.tren.configurar(c);
+    this.rpmPatada = this.medirPatada();
     if (this.marcha > c.marchas.length) this.marcha = c.marchas.length;
     if (this.haciaMarcha > c.marchas.length) this.haciaMarcha = c.marchas.length;
     if (!this.r.enciende && this.estado === 'encendido') this.apagar();
     return this.r;
+  }
+
+  /** Desde dónde empuja en serio: en un dos tiempos, donde llega a siete décimas de su par; en los demás, desde el ralentí. */
+  private medirPatada(): number {
+    const { r } = this;
+    if (!esDosTiempos(this.c)) return r.rpmRalenti * 1.15;
+    return Math.max(r.rpmRalenti * 1.15, 0.94 * (r.curva.find((p) => p.parNm >= 0.7 * r.parMaxNm)?.rpm ?? 0));
   }
 
   /** Lo que aguanta cada parte de la transmisión, en par a la entrada de la caja y para cada marcha. */
@@ -343,7 +354,7 @@ export class Marcha {
     if (this.estado === 'arrancando') {
       this.tArranque += dt;
       // El motor de arranque se atora en cada compresión y se suelta tras ella.
-      const objetivo = 230 + 55 * Math.sin((this.grados * this.c.cilindros * Math.PI) / 360);
+      const objetivo = 230 + 55 * Math.sin((this.grados * golpesPorCiclo(this.c) * Math.PI) / 360);
       this.rpm += (objetivo - this.rpm) * Math.min(1, dt * 14);
       if (this.tArranque > 0.75) {
         if (r.enciende) {
@@ -400,7 +411,7 @@ export class Marcha {
       if (prueba && par > 0) par *= limita(1 - (this.tren.deslizaMs - 0.9 - 0.05 * this.velMs) / 2.2, 0.05, 1);
     } else if (this.rpm > 0) {
       // Al pararse, cada compresión lo frena a tirones: renquea el último medio giro.
-      const renquea = this.rpm < 420 ? 1 + 1.6 * Math.abs(Math.sin((this.grados * c.cilindros * Math.PI) / 1440)) : 1;
+      const renquea = this.rpm < 420 ? 1 + 1.6 * Math.abs(Math.sin((this.grados * golpesPorCiclo(c) * Math.PI) / 1440)) : 1;
       par = -(this.en(this.tabla.freno, this.rpm) + 3) * renquea;
     }
     // — Óxido nitroso: solo entra a fondo, ya girando y con botella —
@@ -448,7 +459,8 @@ export class Marcha {
       return 0;
     }
     let relacion = c.marchas[this.marcha - 1]! * c.relacionFinal;
-    const abre = r.rpmRalenti * 1.15;
+    // Un dos tiempos fuera de su banda no jala: con gas, el embrague patina hasta que entra la patada.
+    const abre = r.rpmRalenti * 1.15 + (this.rpmPatada - r.rpmRalenti * 1.15) * Math.min(1, this.aire * 1.1);
     const wRueda = (tren.llanta * relacion) / RAD_S;
     let capacidadNm: number;
     if (c.acople === 'convertidor') {
@@ -543,15 +555,16 @@ export class Marcha {
   private desgastar(dt: number, gas: number): void {
     const { c } = this;
     const piezas = INTERNOS[c.internos];
-    const piston = velocidadPistonMs(c.carreraMm, this.rpm) / piezas.pistonMs - 1.02;
-    const empuje = (Math.max(0, this.par) * 4 * Math.PI) / (this.r.cilindradaCm3 / 1e6) / 1e5 / piezas.empujeBar - 1.02;
+    const piston = velocidadPistonMs(c, this.rpm) / piezas.pistonMs - 1.02;
+    const empuje = empujeBar(c, Math.max(0, this.par), this.r.cilindradaCm3) / piezas.empujeBar - 1.02;
     const de = gas > 0.6 ? detonacion(c, this.bar, c.nitrosoHp * this.chorro) - 2.5 : 0;
     const flota = this.rpm / c.rpmCorte / FLOTAN - 1;
+    const rotor = esRotativo(c);
     const causas: [number, string][] = [
-      [flota > 0 ? 0.08 + flota * 3 : 0, 'Las válvulas flotaron: a esas vueltas el resorte no alcanza a cerrarlas y un pistón les pegó. Sube el corte o vuelve a poner el limitador.'],
-      [piston > 0 ? 0.15 + piston * 6 : 0, 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
-      [empuje > 0 ? 0.12 + empuje * 2.5 : 0, 'La culata voló: demasiado empuje para estas piezas.'],
-      [de > 0 ? 0.05 + de * 0.06 : 0, 'Un pistón se fundió: el combustible detonaba.'],
+      [flota > 0 ? 0.08 + flota * 3 : 0, rotor ? 'Los sellos del rotor saltaron: a esas vueltas ya no se pegan a la carcasa. Sube el corte o vuelve a poner el limitador.' : llevaValvulas(c) ? 'Las válvulas flotaron: a esas vueltas el resorte no alcanza a cerrarlas y un pistón les pegó. Sube el corte o vuelve a poner el limitador.' : 'El pistón se pegó al cilindro: a esas vueltas la mezcla ya no alcanza a aceitarlo. Sube el corte o vuelve a poner el limitador.'],
+      [piston > 0 ? 0.15 + piston * 6 : 0, rotor ? 'Un sello del rotor se partió: giró más rápido de lo que aguantan las piezas.' : 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
+      [empuje > 0 ? 0.12 + empuje * 2.5 : 0, rotor ? 'La carcasa se rajó: demasiado empuje para estas piezas.' : 'La culata voló: demasiado empuje para estas piezas.'],
+      [de > 0 ? 0.05 + de * 0.06 : 0, rotor ? 'El combustible detonaba y arrancó los sellos del rotor.' : 'Un pistón se fundió: el combustible detonaba.'],
     ];
     const peor = causas.reduce((a, b) => (b[0] > a[0] ? b : a));
     this.dano = Math.max(0, Math.min(c.irrompible ? 0.99 : 1, this.dano + (peor[0] > 0 ? peor[0] : -0.08) * dt));

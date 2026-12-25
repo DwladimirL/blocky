@@ -1,16 +1,17 @@
 // Taller de motores (F21) · del motor (sus piezas) a lo que necesita el sintetizador. Lo que cambia mientras anda sale de `sensacion.ts`. Puro.
 import type { ConfigMotor } from './modelo';
 import type { ResultadoMotor } from './calculo';
-import { encendidos } from './encendido';
+import { cojeraDe, pulsos } from './encendido';
 import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
 import type { ConfigSonido } from './sintesis';
 
 export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto'): ConfigSonido {
   return {
-    cilindros: encendidos(c).map((e) => ({ enciende: e.enciende, bancada: e.bancada })),
+    cilindros: pulsos(c).map((e) => ({ enciende: e.enciende, bancada: e.bancada })),
     rpmCorte: c.rpmCorte,
     caracter: conPerillas(caracterDe(c, mezcla === 'auto' ? mezclaDe(c) : mezcla), perillas),
     temblor: r.temblor,
+    cojera: cojeraDe(c),
     tubosParejos: c.tubosParejos,
     tamano: tamanoCilindro(c),
     rectos: c.engranes === 'rectos',

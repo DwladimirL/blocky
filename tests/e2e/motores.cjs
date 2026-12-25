@@ -159,7 +159,7 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.click('[data-mod=nitroso]');
     await p.screenshot({ path: path.join(CAPTURAS, 'motores-modificar.png') });
     afirmar(await p.isVisible('#tm-nitro'), 'con óxido nitroso sale su botón');
-    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella']]) {
+    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella'], ['Cuatro rotores', 'rotativo'], ['Tres de dos tiempos', 'dos-tiempos'], ['W16 de cuatro turbos', 'w16'], ['Cuatro de dos levas', 'leva-doble']]) {
       await p.click('[data-ficha=motores]');
       await p.locator('[data-fabrica]', { hasText: nombre }).first().click();
       if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
@@ -169,6 +169,15 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.screenshot({ path: path.join(CAPTURAS, `motores-${archivo}.png`) });
       await p.keyboard.up('ArrowUp');
     }
+
+    // La ficha habla del motor que hay: un rotativo no tiene pistones ni válvulas
+    await p.click('[data-ficha=bloque]');
+    await p.click('#c-disposicion-rotativo');
+    const ficha = await p.textContent('#tm-ficha');
+    afirmar(/Tamaño del rotor/.test(ficha) && !/Válvulas por cilindro|Diámetro del pistón/.test(ficha), 'al pasarlo a rotativo, la ficha habla de rotores y quita válvulas y pistones');
+    await p.click('[data-ficha=levas]');
+    afirmar(/Apertura de los puertos/.test(await p.textContent('#tm-ficha')) && (await p.locator('#c-levaDoble').count()) === 0, 'y en «Levas» quedan los puertos');
+    await p.click('[data-a=deshacer]').catch(() => {});
 
     // Modo llamas: el escape se calienta, y al soltar el gas salen llamas de color fuego por la punta
     await p.click('[data-ficha=motores]');

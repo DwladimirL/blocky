@@ -13,7 +13,7 @@ describe('muchos cilindros', () => {
   it('todos los tamaños que se ofrecen encienden parejo, y cada cilindro una vez', () => {
     for (const [disposicion, anguloV] of [['linea', 90], ['v', 0], ['boxer', 90], ['radial', 90]] as const)
       for (const n of cilindrosPosibles(disposicion)) {
-        const e = encendidos({ disposicion, cilindros: n, anguloV: anguloV || 720 / n, ciguenal: 'normal', munonesPartidos: true });
+        const e = encendidos({ disposicion, cilindros: n, anguloV: anguloV || 720 / n, ciguenal: 'normal', munonesPartidos: true, ciclo: 'cuatro' });
         expect(new Set(e.map((x) => x.numero)).size, `${disposicion} ${n}`).toBe(n);
         for (const i of intervalos(e)) expect(i, `${disposicion} ${n}`).toBeCloseTo(720 / n, 6);
       }

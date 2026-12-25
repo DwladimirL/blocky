@@ -1,6 +1,6 @@
 // Taller de motores (F21) · la pantalla: pestañas con los controles, el motor en 3D, las cifras con su curva y los mandos. HTML y CSS sobre el lienzo (D-3).
 import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada/taller-motores';
-import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, copiar, normalizar, type ConfigMotor, type Rango } from './modelo';
+import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, copiar, esRotativo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
 import { humoDe } from './emisiones';
 import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
 import { FLOTAN, Marcha, type Suceso } from './marcha';
@@ -14,8 +14,9 @@ import { MODIFICACIONES, efecto, motorAlAzar, parTopeNm, transmisionALaMedida } 
 import { CAJAS } from './transmision/cajas';
 import { masaTransmisionKg, peorCaso, velocidadCriticaRpm } from './transmision';
 import { Vibracion, sacudidaG } from './vibracion';
+import { Latido } from './latido';
 import { Medidor } from './medidor';
-import { FICHAS, type Campo, type CampoNumero, type IdFicha } from './fichas';
+import { FICHAS, texto, type Campo, type CampoNumero, type IdFicha } from './fichas';
 import { conCaja, conMotor, guardarAjustes, guardarCajas, guardarMios, guardarRetos, guardarUltimo, leerAjustes, leerCajas, leerMios, leerRetos, leerUltimo, soloCaja } from './guardados';
 
 const almacen = (() => {
@@ -99,6 +100,7 @@ export class Pantalla {
   private readonly sensacion = new Sensacion();
   private readonly vibracion = new Vibracion();
   private readonly medidor = new Medidor();
+  private readonly latido = new Latido();
   private medida = '';
   private readonly calma = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly ajustes = leerAjustes(almacen);
@@ -237,7 +239,7 @@ export class Pantalla {
       <ul class="tm-lista">${MODIFICACIONES.map((m) => {
         const e = efecto(this.c, m);
         const hp = !e ? '' : m.id === 'nitroso' ? 'con el botón Nitro' : Math.abs(e.hp) < 1 ? 'misma fuerza' : `<i class="${e.hp > 0 ? 'mejor' : 'peor'}">${e.hp > 0 ? '+' : ''}${fmt(e.hp)} hp</i>`;
-        return `<li><button class="tm-motor" id="mod-${m.id}" data-mod="${m.id}" ${e ? '' : 'disabled'}><b>${m.nombre}</b><small>${m.dice}${e ? ` · ${hp}${e.peligro ? ' · <i class="peor">se puede romper</i>' : ''}` : ' · ya no se puede más'}</small></button></li>`;
+        return `<li><button class="tm-motor" id="mod-${m.id}" data-mod="${m.id}" ${e ? '' : 'disabled'}><b>${texto(m.nombre, this.c)}</b><small>${texto(m.dice, this.c)}${e ? ` · ${hp}${e.peligro ? ' · <i class="peor">se puede romper</i>' : ''}` : ' · ya no se puede más'}</small></button></li>`;
       }).join('')}</ul>`;
   }
 
@@ -362,10 +364,10 @@ export class Pantalla {
   }
 
   private htmlCampo(x: Campo): string {
-    if (x.tipo === 'numero') return this.deslizador(`c-${x.clave}`, x.nombre, this.c[x.clave], RANGOS[x.clave], x.unidad, x.decimales, x.nota);
+    if (x.tipo === 'numero') return this.deslizador(`c-${x.clave}`, texto(x.nombre, this.c), this.c[x.clave], RANGOS[x.clave], x.unidad, x.decimales, texto(x.nota, this.c));
     if (x.tipo === 'sino') return `<div class="tm-campo"><label class="tm-sino"><input type="checkbox" id="c-${x.clave}" ${this.c[x.clave] ? 'checked' : ''}><span>${x.nombre}</span></label><p class="tm-nota">${x.nota}</p></div>`;
     const v = this.c[x.clave];
-    return `<fieldset class="tm-campo"><legend>${x.nombre}</legend><div class="tm-opciones">${x.opciones(this.c).map((o) => `<label><input type="radio" name="c-${x.clave}" id="c-${x.clave}-${o.valor}" value="${o.valor}" ${o.valor === v ? 'checked' : ''}><span>${o.texto}</span></label>`).join('')}</div><p class="tm-nota">${x.nota(this.c)}</p></fieldset>`;
+    return `<fieldset class="tm-campo"><legend>${texto(x.nombre, this.c)}</legend><div class="tm-opciones">${x.opciones(this.c).map((o) => `<label><input type="radio" name="c-${x.clave}" id="c-${x.clave}-${o.valor}" value="${o.valor}" ${o.valor === v ? 'checked' : ''}><span>${o.texto}</span></label>`).join('')}</div><p class="tm-nota">${x.nota(this.c)}</p></fieldset>`;
   }
 
   // — La caja, pieza aparte —
@@ -629,6 +631,7 @@ export class Pantalla {
     } else if (a === 'medir') {
       this.medida = '';
       this.medidor.empezar(performance.now(), this.sonido.huecos);
+      this.latido.empezar();
       this.pintarFicha();
       this.decir('Midiendo: enciende, mete primera, acelera y suelta.');
     } else if (a === 'copiar-medida') void this.copiar();
@@ -648,7 +651,7 @@ export class Pantalla {
       this.pintarModos();
       this.pintarReloj();
       if (this.ficha === 'bloque') this.pintarFicha();
-      this.decir(this.c.limitador ? 'Limitador puesto: corta la chispa al final del rojo.' : `Sin limitador: pasa del rojo. Desde ${fmt(this.c.rpmCorte * FLOTAN)} rpm las válvulas flotan y se puede romper.`);
+      this.decir(this.c.limitador ? 'Limitador puesto: corta la chispa al final del rojo.' : `Sin limitador: pasa del rojo. Desde ${fmt(this.c.rpmCorte * FLOTAN)} rpm ${llevaValvulas(this.c) ? 'las válvulas flotan y ' : ''}se puede romper.`);
     } else if (a === 'lento') {
       this.escena.lento = !this.escena.lento;
       $('[data-a="lento"]').setAttribute('aria-pressed', String(this.escena.lento));
@@ -752,12 +755,13 @@ export class Pantalla {
     const no = r.enciende ? null : '—';
     const g = sacudidaG(c, r.masaKg, c.rpmCorte);
     this.gAhora = g;
+    const rotor = esRotativo(c);
     $('#tm-cifras').innerHTML =
       fila('Potencia', no ?? fmt(hp), 'hp', r.enciende ? `a ${fmt(r.rpmPotencia)} rpm. Sube con más vueltas, aire y cilindrada` : 'no enciende', cambio(hp, antes ? antes.potenciaKW * HP_POR_KW : undefined, 0, true)) +
       fila('Par', no ?? fmt(r.parMaxNm), 'N·m', r.enciende ? `a ${fmt(r.rpmParMax)} rpm. Sube con cilindrada, compresión y turbo` : 'no enciende', cambio(r.parMaxNm, antes?.parMaxNm, 0, true)) +
-      fila('Cilindrada', fmt(r.cilindradaCm3 / 1000, r.cilindradaCm3 < 1000 ? 2 : 1), 'L', 'Sube con diámetro, carrera y cilindros', cambio(r.cilindradaCm3 / 1000, antes ? antes.cilindradaCm3 / 1000 : undefined, 1, null)) +
-      fila('Aguanta', fmt(r.rpmAguanta), 'rpm', 'Baja con la carrera; sube con mejores piezas', cambio(r.rpmAguanta, antes?.rpmAguanta, 0, true)) +
-      fila('Desbalance', fmt(g, 1), 'g', 'lo que los pistones no compensan entre sí, en el corte. Sube con vueltas y pistones grandes; 0 es equilibrado', cambio(g, this.gAntes, 1, false)) +
+      fila('Cilindrada', fmt(r.cilindradaCm3 / 1000, r.cilindradaCm3 < 1000 ? 2 : 1), 'L', rotor ? 'Sube con el tamaño, el ancho y los rotores' : 'Sube con diámetro, carrera y cilindros', cambio(r.cilindradaCm3 / 1000, antes ? antes.cilindradaCm3 / 1000 : undefined, 1, null)) +
+      fila('Aguanta', fmt(r.rpmAguanta), 'rpm', rotor ? 'Baja con el tamaño del rotor; sube con mejores sellos' : 'Baja con la carrera; sube con mejores piezas', cambio(r.rpmAguanta, antes?.rpmAguanta, 0, true)) +
+      fila('Desbalance', fmt(g, 1), 'g', rotor ? 'los rotores giran, no suben y bajan: el contrapeso lo anula' : 'lo que los pistones no compensan entre sí, en el corte. Sube con vueltas y pistones grandes; 0 es equilibrado', cambio(g, this.gAntes, 1, false)) +
       fila('Peso', fmt(r.masaKg), 'kg', 'Estimado. Sube con la cilindrada y los turbos', cambio(r.masaKg, antes?.masaKg, 0, false)) +
       fila('Gasto a fondo', no ?? fmt(r.gastoLh), 'L/h', `Baja con mezcla pobre. Ralentí a ${fmt(r.rpmRalenti)} rpm`, cambio(r.gastoLh, antes?.gastoLh, 0, false));
     const avisos = [...r.avisos];
@@ -880,7 +884,8 @@ export class Pantalla {
 
   private medir(t: number, entre: number, cuentas: number): void {
     if (!this.medidor.activo) return;
-    const listo = this.medidor.cuadro({ t, entre, cuentas }, () => this.sonido.huecos, () => `${this.c.nombre} · ${this.escena.equipo()}`);
+    const listo = this.medidor.cuadro({ t, entre, cuentas }, () => this.sonido.huecos, () => `${this.c.nombre} · ${this.escena.equipo()}`, () => this.latido.huecos());
+    if (listo) this.latido.parar();
     const b = document.getElementById('tm-medir');
     const dice = listo ? 'Medir 20 segundos' : `Midiendo… ${fmt(Math.ceil(this.medidor.falta(t)))} s`;
     if (b && b.textContent !== dice) b.textContent = dice;

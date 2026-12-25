@@ -2,7 +2,7 @@
 // versión propia: el gas que suelta cada cilindro entra a su tubo, los tubos se juntan en el colector y se empujan entre sí, pasan por las cámaras, la cola y el silenciador,
 // y aparte llegan el hierro del bloque, la caja y la correa. No usa nada del navegador: corre en el hilo de audio, en el principal (respaldo) y en Node (pruebas).
 import { Biquad, Estado, Limitador, Linea, PasaTodo, paraEstado } from './filtros';
-import { llenaCiclo } from './encendido';
+import { llenaCiclo, type Cojera } from './encendido';
 import { CILINDROS_MAX } from './modelo';
 
 export interface PulsoCilindro {
@@ -86,6 +86,8 @@ export interface ConfigSonido {
   caracter: Caracter;
   /** Levas bravas: cuánto cojea en ralentí, de 0 a 1. */
   temblor: number;
+  /** Cómo cojea uno que enciende en cada vuelta; `null` en los de cuatro tiempos. */
+  cojera: Cojera | null;
   tubosParejos: boolean;
   /** 1: cilindros de 776 cm³. Menos: golpes más cortos y agudos. */
   tamano: number;
@@ -131,13 +133,15 @@ export interface EstadoSonido {
   /** Vueltas del cardán por segundo, y cuánto latiguea, de 0 a 1. */
   cardanHz: number;
   latigo: number;
+  /** La leva brava ya entró, o el dos tiempos ya está en su banda, de 0 a 1. */
+  despierta: number;
   /** Óxido nitroso que entra, de 0 a 1. */
   nitroso: number;
   /** Puntos de detonación (0: no cascabelea). */
   detona: number;
 }
 
-export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, nitroso: 0, detona: 0 };
+export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, detona: 0 };
 
 /**
  * horquilla: la marcha que sale · sincro: los conos que igualan las vueltas · dientes: el engrane que entra y rebota en su juego ·
@@ -217,6 +221,7 @@ export class Sintetizador {
   private rpm = 0;
   private gas = 0;
   private carga = 0;
+  private despierta = 0;
   // — Cilindros —
   private n = 0;
   private readonly bancos: [number[], number[]] = [[], []];
@@ -440,7 +445,8 @@ export class Sintetizador {
     // Con pocas vueltas manda el grave; al subir le cede el sitio al filo.
     const mu = p.mutacion * Math.min(1, Math.max(0, (regimen - 0.32) / 0.56));
     const grave = p.grave * (1 - mu * 0.58);
-    const rasga = p.rasgado * (1 + mu * 0.85);
+    this.despierta += (m.despierta - this.despierta) * Math.min(1, paso / 0.03);
+    const rasga = p.rasgado * (1 + mu * 0.85) * (1 + 0.35 * this.despierta);
     // El escape tarda unos 12 s en calentarse y 45 en enfriarse; caliente, el sonido corre más por el tubo y los petardos prenden.
     const metaCalor = m.encendido ? Math.min(1, (0.18 + 0.52 * m.gas + 0.34 * m.carga) * (0.35 + 0.65 * Math.min(1, regimen / 0.78))) : 0;
     this.calor += (metaCalor - this.calor) * (paso / (metaCalor > this.calor ? 12.3 : 45));
@@ -454,7 +460,7 @@ export class Sintetizador {
     const vuelveC = 0.46 + 0.44 * p.resonancia;
     const apagaP = 0.4 - 0.22 * p.resonancia;
     const apagaC = 0.3 - 0.2 * p.resonancia;
-    const abre = Math.min(0.98, p.apertura + p.valvula * (0.95 - p.apertura) * Math.min(1, (0.55 * m.gas + 0.45 * m.carga) * (0.22 + 0.88 * Math.min(1, regimen))));
+    const abre = Math.min(0.98, p.apertura + 0.14 * this.despierta + p.valvula * (0.95 - p.apertura) * Math.min(1, (0.55 * m.gas + 0.45 * m.carga) * (0.22 + 0.88 * Math.min(1, regimen))));
     const silHz = 240 * 38 ** abre;
     const compensa = compensaSilenciador(abre) * 1.22;
     this.sil1.fijar('bajo', silHz, 0.72);
@@ -532,7 +538,9 @@ export class Sintetizador {
           hz = 250 + 400 * e1 + 540 * e2;
           nivelAdm = 0.42 + 0.58 * e1 + 0.8 * e2;
         }
-        fAdm = ff(hz / c.tamano ** 0.3);
+        // Al entrar la leva brava, la admisión se abre de golpe: ese es el grito.
+        nivelAdm *= 1 + 1.3 * this.despierta;
+        fAdm = ff((hz * (1 + 0.22 * this.despierta)) / c.tamano ** 0.3);
       }
       this.dP += (dP - this.dP) * 0.0009;
       this.dC += (dC - this.dC) * 0.0009;
@@ -742,7 +750,7 @@ export class Sintetizador {
     if (!apagado) {
       f = (0.26 + 0.74 * this.gas) * (0.72 + 0.48 * Math.min(1, giro / 0.76)) * (1 + m.reentrada * 0.85) * (0.8 + 0.34 * this.carga);
       // El mismo llenado que sacude el bloque en el dibujo.
-      f *= llenaCiclo(this.ciclo, i, c.temblor, this.gas);
+      f *= llenaCiclo(this.ciclo, i, c.temblor, this.gas, c.cojera);
     } else if (m.encendido && !this.revientan && this.azar() < 0.16 * p.petardos) {
       const g = 0.45 + 0.55 * this.azar();
       this.prender(0.55 + 0.9 * g, g, 0);
@@ -902,11 +910,11 @@ export function calentar(fs: number, c: ConfigSonido): void {
   const der = new Float32Array(128);
   const s = new Sintetizador(fs);
   for (let i = 0; i < 360; i++) {
-    if (i % 120 === 0) s.configurar({ ...c, soplador: ([1, 2, c.soplador] as const)[i / 120]!, rectos: i === 120 });
+    if (i % 120 === 0) s.configurar({ ...c, soplador: ([1, 2, c.soplador] as const)[i / 120]!, rectos: i === 120, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
     const u = (i % 120) / 120;
     const gas = i % 90 < 50 ? 1 : 0;
     if (i % 13 === 0) s.golpe({ tipo: GOLPES[(i / 13) % GOLPES.length]!, fuerza: 0.8 });
-    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, soplo: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, nitroso: u > 0.6 ? 1 : 0, detona: u > 0.5 ? 1 : 0 });
+    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, soplo: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, despierta: u > 0.6 ? 1 : 0, nitroso: u > 0.6 ? 1 : 0, detona: u > 0.5 ? 1 : 0 });
     s.procesar(izq, der);
   }
 }
