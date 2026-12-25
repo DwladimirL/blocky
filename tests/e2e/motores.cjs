@@ -175,13 +175,38 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.click('[data-fabrica="0"]');
     if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
     await p.waitForTimeout(1500);
+    // Al rojo: con limitador se queda dentro; sin él, pasa. De paso se mide si se traba, y se lee al final.
+    await p.click('[data-ficha=sonido]');
+    await p.click('[data-a=medir]');
+    await p.click('[data-ficha=motores]');
+    const altas = async (n) => {
+      const l = [];
+      for (let i = 0; i < n; i++) {
+        await p.waitForTimeout(60);
+        l.push(await rpm(p));
+      }
+      return l;
+    };
+    await p.keyboard.down('ArrowUp');
+    await p.waitForTimeout(1500);
+    const rojo = await altas(12);
+    afirmar(Math.min(...rojo) > 7200 * 0.93 && Math.max(...rojo) < 7200 * 1.03, `a fondo en punto muerto se queda en el rojo (${Math.min(...rojo)} a ${Math.max(...rojo)} rpm)`);
+    await p.keyboard.press('KeyX');
+    const pasado = Math.max(...(await altas(8)));
+    await p.keyboard.up('ArrowUp');
+    afirmar(pasado > 7200 * 1.08 && (await p.getAttribute('[data-a=limite]', 'aria-pressed')) === 'true', `sin limitador pasa del rojo (${pasado} rpm)`);
+    await p.keyboard.press('KeyX');
+    await p.waitForTimeout(500);
+    if (await p.isVisible('#tm-roto')) await p.keyboard.press('KeyR'); // pasarse de vueltas sin limitador puede romperlo: es lo que se espera
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    for (let i = 0; i < 40 && ((await rpm(p)) > 900 || (await rpm(p)) < 500); i++) await p.waitForTimeout(100); // en ralentí, «Fijar» pone las vueltas de crucero
     const grados = async () => Number(/Escape a ([\d\s\u00a0]+)/.exec(await p.textContent('#tm-lento'))?.[1].replace(/\D/g, '') ?? 0);
     const frio = await grados();
     await p.keyboard.press('KeyG');
     await p.keyboard.press('KeyF');
     await p.waitForTimeout(9000);
     const caliente = await grados();
-    afirmar(caliente > frio + 300, `a fondo, el escape se calienta (${frio} → ${caliente} °C)`);
+    afirmar(caliente > frio + 300, `con carga, el escape se calienta (${frio} → ${caliente} °C)`);
     await p.keyboard.press('KeyF');
     await p.keyboard.press('KeyL');
     await p.keyboard.down('ArrowUp');
@@ -190,6 +215,12 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.waitForTimeout(150);
     await p.screenshot({ path: path.join(CAPTURAS, 'motores-llamas.png') });
     await p.keyboard.press('KeyL');
+    await p.click('[data-ficha=sonido]');
+    await p.waitForSelector('#tm-medida', { state: 'visible', timeout: 25000 });
+    const medida = await p.textContent('#tm-medida');
+    afirmar(/cuadros por segundo en 2\d s/.test(medida) && /cortes? de la imagen|Ningún corte/.test(medida), `el medidor da su informe: «${medida.split('\n').slice(0, 2).join(' ')}»`);
+    await p.locator('#tm-medida').scrollIntoViewIfNeeded();
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-medidor.png') });
     afirmar((await p.getAttribute('[data-a=llamas]', 'aria-pressed')) === 'true', 'el modo llamas queda puesto');
 
     // La transmisión: otra caja, romperla, repararla y guardarla sola

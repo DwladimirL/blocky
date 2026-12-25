@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` · taller de motores (F21): teclas → acciones abstractas. La pantalla no lee teclas: recibe estas acciones y ejes de gas, freno y óxido nitroso de 0 a 1.
 // Al perder el foco, todos vuelven a 0.
 
-export type AccionMotor = 'encender' | 'subir' | 'bajar' | 'salida' | 'camara-lenta' | 'comparar' | 'fijar' | 'llamas';
+export type AccionMotor = 'encender' | 'subir' | 'bajar' | 'salida' | 'camara-lenta' | 'comparar' | 'fijar' | 'llamas' | 'limite';
 
 export type EjeMotor = 'gas' | 'freno' | 'nitroso';
 
@@ -21,6 +21,7 @@ export const TECLAS_MOTOR: Readonly<Record<string, AccionMotor | EjeMotor>> = {
   KeyC: 'comparar',
   KeyF: 'fijar',
   KeyG: 'llamas',
+  KeyX: 'limite',
   KeyN: 'nitroso',
 };
 

@@ -1,11 +1,12 @@
-// Taller de motores (F21) · el motor andando: arranca, sube y baja de vueltas, carga el turbo, cambia de marcha, mueve el carro y, si se le pide demasiado, se rompe.
+// Taller de motores (F21) · el motor andando: arranca, sube y baja de vueltas, carga el turbo, cambia de marcha, mueve el carro (con `tren-motriz.ts`) y, si se le pide demasiado, se rompe.
 // Un paso fijo de 1 ms. Sin DOM ni audio: devuelve su estado y los sucesos que oye el sonido.
-import { APROVECHA_AGARRE, EMBRAGUE_QUEMA_C, convertidor, eficienciaTren, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, velocidadCriticaRpm, type IdEslabon } from './transmision';
+import { EMBRAGUE_QUEMA_C, eficienciaTren, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, velocidadCriticaRpm, type IdEslabon } from './transmision';
 import { eficienciaCaja } from './transmision/caja';
 import { INTERNOS, type ConfigMotor } from './modelo';
+import { TrenMotriz } from './tren-motriz';
 import { HP_POR_KW, calcular, detonacion, parFrenoNm, parNm, presionBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
 
-export type Suceso = 'arranque' | 'enciende' | 'apaga' | 'cambio-sube' | 'cambio-baja' | 'soplo' | 'revienta' | 'no-enciende' | 'rompe-tren';
+export type Suceso = 'arranque' | 'enciende' | 'apaga' | 'cambio-sube' | 'cambio-baja' | 'mete' | 'saca' | 'engrana' | 'holgura' | 'soplo' | 'revienta' | 'no-enciende' | 'rompe-tren';
 export type EstadoMotor = 'apagado' | 'arrancando' | 'encendido' | 'roto';
 
 export const PASO_S = 0.001;
@@ -21,19 +22,19 @@ const AMBIENTE_C = 25;
 
 /** Óxido nitroso que se va por segundo por cada 100 hp que suma, en kg. Regla de taller redondeada. */
 const NITROSO_KGS = 0.06;
-const GRAVEDAD = 9.81;
-/** Parte del peso que va en las ruedas que empujan al acelerar. Supuesto. */
-const PESO_ATRAS = 0.68;
-/** Media área de frente × coeficiente × densidad del aire, en kg/m, para un carro. Supuesto. */
-const ARRASTRE = 0.42;
+const RAD_S = Math.PI / 30;
+const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
+/** Los resortes de las válvulas van hechos para el corte, con este margen. De ahí en adelante las válvulas flotan. */
+export const FLOTAN = 1.1;
 
 export class Marcha {
   estado: EstadoMotor = 'apagado';
   rpm = 0;
   /** Grados girados por el cigüeñal desde que se encendió. Los siguen el dibujo, el temblor y el sonido. */
   grados = 0;
-  /** Pedal, de 0 a 1. */
+  /** Pedal, de 0 a 1, y la mariposa, que lo sigue con un retraso corto. */
   gas = 0;
+  aire = 0;
   freno = 0;
   /** ¿Está apretado el botón del óxido nitroso? */
   nitroso = false;
@@ -42,7 +43,6 @@ export class Marcha {
   chorro = 0;
   /** 0 es punto muerto. */
   marcha = 0;
-  velMs = 0;
   bar = 0;
   /** De 0 a 1: a 1 el motor se rompe. */
   dano = 0;
@@ -55,9 +55,13 @@ export class Marcha {
   embragueC = AMBIENTE_C;
   /** ¿Patina el embrague o el convertidor? */
   resbala = false;
+  /** Lo cerrado que está el embrague, de 0 a 1. */
+  embrague = 1;
+  /** Qué tan distintas iban las vueltas al entrar la última marcha, y qué tan fuerte chocaron los dientes, de 0 a 1. */
+  tiron = 0;
+  golpeHolgura = 0;
   automatica = true;
   cortando = false;
-  patina = false;
   cambiando = 0;
   /** Prueba de arranque: tiempo en curso y lo que tardó en llegar a 100 y a 200 km/h. */
   prueba: { t: number; a100: number | null; a200: number | null; tope: number; activa: boolean } | null = null;
@@ -75,7 +79,17 @@ export class Marcha {
   private pausa = 0;
   private sucesos: Suceso[] = [];
   private c: ConfigMotor;
-  private topes: { embrague: number; embragueKg: number; caja: number[]; cardan: number[]; diferencial: number[]; latigo: number; eficiencia: number };
+  readonly tren = new TrenMotriz();
+  /** El cambio en curso: hacia dónde va (0 si sale de punto muerto), cuánto dura y si la marcha nueva ya entró. */
+  private sentido = 0;
+  private cambioDura = 0.1;
+  private metida = true;
+  private bloqueo = 0;
+  private cuelga = 0;
+  /** Lo fuerte que se viene manejando: sube con el gas y baja en unos segundos. */
+  private animo = 0;
+  private castigo = 0;
+  private topes: { embrague: number; embragueKg: number; caja: number[]; cardan: number[]; diferencial: number[]; latigo: number };
   private tabla: { par: Float64Array; bar: Float64Array; atm: Float64Array; freno: Float64Array; paso: number; tope: number };
 
   constructor(c: ConfigMotor) {
@@ -83,6 +97,18 @@ export class Marcha {
     this.r = calcular(c);
     this.tabla = this.tabular();
     this.topes = this.medirTren();
+    this.tren.configurar(c);
+  }
+
+  get velMs(): number {
+    return this.tren.velMs;
+  }
+  set velMs(v: number) {
+    this.tren.rodar(v);
+  }
+  /** ¿Patinan las ruedas? */
+  get patina(): boolean {
+    return this.tren.patina;
   }
 
   get resultado(): ResultadoMotor {
@@ -91,10 +117,13 @@ export class Marcha {
 
   /** Cambia las piezas sin apagarlo: sigue girando con las nuevas. */
   configurar(c: ConfigMotor): ResultadoMotor {
+    // El que entra no paga las vueltas del que estaba: un motor lento puesto en lugar de uno rápido no nace roto.
+    if (c.rpmCorte !== this.c.rpmCorte) this.rpm = Math.min(this.rpm, c.rpmCorte);
     this.c = c;
     this.r = calcular(c);
     this.tabla = this.tabular();
     this.topes = this.medirTren();
+    this.tren.configurar(c);
     if (this.marcha > c.marchas.length) this.marcha = c.marchas.length;
     if (this.haciaMarcha > c.marchas.length) this.haciaMarcha = c.marchas.length;
     if (!this.r.enciende && this.estado === 'encendido') this.apagar();
@@ -113,7 +142,6 @@ export class Marcha {
       cardan: c.marchas.map((g) => parCardanNm(c) / g / ec),
       diferencial: c.marchas.map((g) => parDiferencialNm(c) / (g * c.relacionFinal * eficiencia)),
       latigo: velocidadCriticaRpm(c),
-      eficiencia,
     };
   }
 
@@ -126,9 +154,12 @@ export class Marcha {
     for (let i = 0; i < n + 2; i++) {
       const rpm = i * paso;
       t.bar[i] = presionBar(this.c, rpm);
-      t.par[i] = parNm(this.c, rpm, t.bar[i]!);
-      t.atm[i] = parNm(this.c, rpm, 0);
-      t.freno[i] = parFrenoNm(this.c, rpm);
+      // Con las válvulas flotando ya casi no entra aire.
+      const flota = 1 - 0.97 * limita((rpm / this.c.rpmCorte - FLOTAN) / 0.09, 0, 1);
+      const freno = parFrenoNm(this.c, rpm);
+      t.par[i] = (parNm(this.c, rpm, t.bar[i]!) + freno) * flota - freno;
+      t.atm[i] = (parNm(this.c, rpm, 0) + freno) * flota - freno;
+      t.freno[i] = freno;
     }
     return t;
   }
@@ -189,28 +220,35 @@ export class Marcha {
     this.prueba = null;
   }
 
-  /** Pide otra marcha (0 = punto muerto). No deja bajar a una que pase el motor de vueltas. */
+  /** Pide otra marcha (0 = punto muerto). Con limitador, no deja bajar a una que pase el motor de vueltas; sin él, allá tú. */
   pedirMarcha(m: number): boolean {
     if (this.fijo !== null || m < 0 || m > this.c.marchas.length || m === this.haciaMarcha || this.cambiando > 0) return false;
-    if (m > 0 && this.rpmRueda(m) > this.c.rpmCorte * 1.05) return false;
+    if (m > 0 && this.rpmRueda(m) > this.c.rpmCorte * (this.c.limitador ? 1.05 : 1.6)) return false;
     const antes = this.marcha;
     this.haciaMarcha = m;
-    if (m === 0 || antes === 0) {
-      this.marcha = m;
+    const vivo = this.estado === 'encendido';
+    if (m === 0) {
+      this.marcha = 0;
+      this.metida = true;
+      if (vivo) this.sucesos.push('saca');
       return true;
     }
-    this.cambiando = this.c.cambioMs / 1000;
-    if (this.estado === 'encendido') this.sucesos.push(m > antes ? 'cambio-sube' : 'cambio-baja');
+    this.sentido = antes === 0 ? 0 : Math.sign(m - antes);
+    // Desde punto muerto hay que parar los engranes que venían girando con el motor.
+    this.cambioDura = antes === 0 ? limita((0.9 * this.c.cambioMs) / 1000, 0.16, 0.32) : Math.max(0.02, this.c.cambioMs / 1000);
+    this.cambiando = this.cambioDura;
+    this.metida = false;
+    if (vivo) this.sucesos.push(antes === 0 ? 'mete' : m > antes ? 'cambio-sube' : 'cambio-baja');
     return true;
   }
 
   /** Vueltas a las que entra la fuerza a la caja. */
   get rpmCaja(): number {
-    return this.marcha > 0 && this.cambiando === 0 ? this.rpmRueda(this.marcha) : this.rpm;
+    return this.tren.eje / RAD_S;
   }
   /** Vueltas del cardán: siguen a las ruedas. */
   get rpmCardan(): number {
-    return ((this.velMs / this.c.radioRuedaM) * this.c.relacionFinal * 30) / Math.PI;
+    return (Math.max(0, this.tren.llanta) * this.c.relacionFinal) / RAD_S;
   }
 
   subir(): boolean {
@@ -227,6 +265,9 @@ export class Marcha {
     this.velMs = 0;
     this.cambiando = 0;
     this.marcha = this.haciaMarcha = 1;
+    this.metida = true;
+    this.embrague = 0;
+    this.tren.engranar(this.c.marchas[0]! * this.c.relacionFinal);
     this.automatica = true;
     this.prueba = { t: 0, a100: null, a200: null, tope: 0, activa: true };
   }
@@ -241,20 +282,25 @@ export class Marcha {
 
   /** ¿Hay chispa ahora? No la hay apagado, en el corte ni en medio de un cambio hacia arriba. */
   get chispa(): boolean {
-    return this.estado === 'encendido' && !this.cortando && !(this.c.acople === 'embrague' && this.cambiando > 0 && this.haciaMarcha > this.marcha);
+    return this.estado === 'encendido' && !this.cortando && !(this.c.acople === 'embrague' && this.subiendo);
+  }
+
+  /** ¿El cambio en curso es hacia una marcha más larga? */
+  get subiendo(): boolean {
+    return this.cambiando > 0 && this.sentido > 0;
   }
 
   /** ¿El cambio en curso es hacia una marcha más corta? */
   get bajando(): boolean {
-    return this.haciaMarcha < this.marcha;
+    return this.cambiando > 0 && this.sentido < 0;
   }
 
   /**
-   * Hasta qué fracción del corte caen las vueltas antes de volver la chispa. Con marcha, apenas; en punto muerto caen más cuanto más petardea, y el motor rebota contra el corte.
+   * Hasta qué fracción del corte caen las vueltas antes de volver la chispa. Con marcha, apenas; en punto muerto rebota unas ocho veces por segundo, siempre dentro del rojo.
    */
   private get suelta(): number {
     if (this.marcha > 0) return 0.978;
-    return this.c.combustible === 'diesel' ? 0.97 : Math.max(0.7, 0.97 - 0.32 * (this.c.petardeo / 100));
+    return this.c.combustible === 'diesel' ? 0.97 : 0.975 - 0.03 * (this.c.petardeo / 100);
   }
 
   /** Gas que recibe de verdad: a fondo en la prueba y en el banco. */
@@ -285,7 +331,11 @@ export class Marcha {
     const { c, r } = this;
     const prueba = this.prueba?.activa ? this.prueba : null;
     const fijo = this.fijo !== null && this.estado === 'encendido';
-    const gas = prueba || fijo ? 1 : this.gas;
+    const pedal = prueba || fijo ? 1 : this.gas;
+    // La mariposa abre en unas décimas y al soltar cierra un poco más despacio: por eso el par no se corta de golpe.
+    this.aire += (pedal - this.aire) * Math.min(1, dt / (pedal > this.aire ? 0.035 : 0.06));
+    if (Math.abs(pedal - this.aire) < 0.002) this.aire = pedal;
+    const gas = this.aire;
     const vivo = this.estado === 'encendido';
     const J = this.inercia;
     let par = 0;
@@ -309,7 +359,8 @@ export class Marcha {
       return;
     }
     if (this.cortando) this.cortando = this.rpm > c.rpmCorte * this.suelta;
-    else if (this.rpm > c.rpmCorte) this.cortando = true;
+    else if (this.rpm > c.rpmCorte && c.limitador) this.cortando = true;
+    if (!c.limitador) this.cortando = false;
     // — Turbo: tarda en cargar y se vacía al soltar —
     const meta = vivo ? this.en(this.tabla.bar, this.rpm) * Math.min(1, gas * 1.15) : 0;
     const tau = c.aspiracion === 'turbo' ? (meta > this.bar ? 0.12 + 0.55 * (c.turboTamano / 100) : 0.18) : 0.04;
@@ -329,7 +380,10 @@ export class Marcha {
       const freno = this.en(this.tabla.freno, this.rpm);
       // En ralentí, el control mete justo el gas que hace falta; al encender, un poco de más (el salto de vueltas del arranque).
       this.espera = Math.max(0, this.espera - dt);
-      const objetivo = r.rpmRalenti * (this.espera > 0 ? 1.9 : 1);
+      // Al volver de arriba se queda un momento alto y se asienta.
+      if (gas > 0.08) this.cuelga = 1;
+      else if (this.rpm < r.rpmRalenti * 2.2) this.cuelga = Math.max(0, this.cuelga - dt / 1.1);
+      const objetivo = r.rpmRalenti * (this.espera > 0 ? 1.9 : 1 + 0.2 * this.cuelga);
       const sostiene = Math.min(1, Math.max(0, (objetivo - this.rpm) / (0.12 * r.rpmRalenti) + 0.5));
       if (this.chispa) {
         const g = gas ** 0.85;
@@ -337,11 +391,13 @@ export class Marcha {
         const minimo = Math.min(conTurbo * 0.6, freno * 2.4) * sostiene - freno;
         par = Math.max(par, minimo);
       } else par = -freno;
-      if (this.cambiando > 0 && this.haciaMarcha < this.marcha) {
-        // Bajar de marcha: golpe de gas hasta las vueltas de la marcha nueva.
-        const falta = Math.min(c.rpmCorte * 0.98, Math.max(r.rpmRalenti, this.rpmRueda(this.haciaMarcha))) - this.rpm;
-        par = Math.min(Math.max(par, falta * 0.5), conTurbo);
+      if (this.cambiando > 0 && !this.subiendo && this.velMs > 1) {
+        // Bajar de marcha (o meterla rodando): golpe de gas hasta las vueltas de la marcha nueva.
+        const falta = limita(this.rpmRueda(this.haciaMarcha), r.rpmRalenti, c.rpmCorte * 0.98) - this.rpm;
+        if (falta > 0) par = Math.min(Math.max(par, (falta * J * RAD_S) / (0.22 * this.cambioDura)), conTurbo);
       }
+      // La salida a fondo lleva control de tracción: quita gas cuando la llanta corre de más.
+      if (prueba && par > 0) par *= limita(1 - (this.tren.deslizaMs - 0.9 - 0.05 * this.velMs) / 2.2, 0.05, 1);
     } else if (this.rpm > 0) {
       // Al pararse, cada compresión lo frena a tirones: renquea el último medio giro.
       const renquea = this.rpm < 420 ? 1 + 1.6 * Math.abs(Math.sin((this.grados * c.cilindros * Math.PI) / 1440)) : 1;
@@ -355,74 +411,92 @@ export class Marcha {
     else if (!this.nitroso) this.botella = Math.min(1, this.botella + dt / 6); // Se rellena sola al soltarlo: aquí es gratis.
     if (this.chorro > 0 && this.chispa) par += (this.chorro * (c.nitrosoHp / HP_POR_KW) * 30000) / Math.PI / Math.max(500, this.rpm);
     this.par = par;
-    // — Caja: el cambio, el embrague y el carro —
-    let parRueda = 0;
-    if (this.cambiando > 0) {
-      this.cambiando -= dt;
-      if (this.haciaMarcha > this.marcha) {
-        // Hacia arriba, el embrague doble lleva el motor a las vueltas de la marcha siguiente.
-        const meta2 = Math.max(r.rpmRalenti, this.rpmRueda(this.haciaMarcha));
-        this.rpm += (meta2 - this.rpm) * Math.min(1, (dt * 3.2) / Math.max(0.02, c.cambioMs / 1000));
-      }
-      if (this.cambiando <= 0) {
-        this.cambiando = 0;
-        this.marcha = this.haciaMarcha;
-      }
-    } else if (this.marcha > 0 && !this.trenRoto) {
-      const rel = c.marchas[this.marcha - 1]! * c.relacionFinal;
-      const wRueda = this.rpmRueda(this.marcha);
-      const abre = r.rpmRalenti * 1.15;
-      const muerde = wRueda > abre ? 1 : Math.min(1, Math.max(0, (this.rpm - abre) / Math.max(500, c.rpmCorte * 0.2)));
-      const dw = ((this.rpm - wRueda) * Math.PI) / 30;
-      const jCarro = (c.masaCarroKg * c.radioRuedaM ** 2) / (rel * rel);
-      const jEq = 1 / (1 / J + 1 / jCarro);
-      const topeSuelo = (APROVECHA_AGARRE[c.diferencial] * c.agarre * PESO_ATRAS * c.masaCarroKg * GRAVEDAD * c.radioRuedaM) / rel;
-      const rigido = (0.25 * jEq * dw) / dt;
-      let pasa: number;
-      let quita: number;
-      // El convertidor se bloquea desde segunda, cuando motor y caja ya giran casi iguales.
-      const bloqueado = c.acople === 'convertidor' && c.convertidorBloqueo && this.marcha > 1 && wRueda > abre * 1.3 && Math.abs(this.rpm / wRueda - 1) < (this.resbala ? 0.12 : 0.3);
-      if (c.acople === 'convertidor' && !bloqueado) {
-        const p = convertidor(c.convertidorDiametroMm, this.rpm, wRueda);
-        const cabe = Math.abs(p.parBombaNm) > Math.abs(rigido) ? Math.abs(rigido / p.parBombaNm) : 1;
-        pasa = p.parTurbinaNm * cabe;
-        quita = p.parBombaNm * cabe;
-        this.resbala = true;
-      } else {
-        const tope = c.acople === 'convertidor' ? 1e9 : this.topes.embrague * (vivo ? muerde : wRueda > 50 ? 1 : 0);
-        pasa = quita = Math.min(tope, Math.max(-tope, rigido));
-        // Si el suelo cede antes, patinan las ruedas y no el embrague.
-        this.resbala = Math.abs(rigido) > tope && Math.abs(dw) > 4 && tope < topeSuelo;
-        if (c.acople === 'embrague' && tope < topeSuelo) this.embragueC += (Math.abs(pasa * dw) * dt) / (this.topes.embragueKg * 500);
-      }
-      this.patina = pasa > topeSuelo;
-      if (this.patina && pasa === quita) quita = topeSuelo;
-      pasa = Math.min(topeSuelo, Math.max(-topeSuelo, pasa));
-      par -= quita;
-      parRueda = pasa * rel * this.topes.eficiencia;
-      this.desgastarTren(dt, Math.abs(pasa), wRueda);
-    } else this.patina = this.resbala = false;
+    // — De la caja al suelo —
+    par -= this.mover(dt, par, J, vivo);
     this.embragueC += (AMBIENTE_C - this.embragueC) * (dt / 25);
     // El freno del banco se come justo el par que sobra; nunca lo deja llegar al corte.
     if (fijo) this.rpm += (Math.min(this.fijo!, c.rpmCorte * 0.985) - this.rpm) * Math.min(1, dt * 7);
     else this.rpm = Math.max(0, this.rpm + ((par / J) * dt * 30) / Math.PI);
     if (!vivo && this.rpm < 8) this.rpm = 0;
-    const resiste = this.velMs > 0.01 ? c.masaCarroKg * GRAVEDAD * 0.012 + ARRASTRE * this.velMs ** 2 + this.freno * c.masaCarroKg * GRAVEDAD : 0;
-    this.velMs = Math.max(0, this.velMs + ((parRueda / c.radioRuedaM - resiste) / (c.masaCarroKg * 1.04)) * dt);
     if (vivo && this.automatica && this.cambiando === 0 && this.marcha > 0) this.cajaSola(gas, dt);
     if (prueba) this.cronometrar(prueba, dt);
     if (vivo) this.desgastar(dt, gas);
   }
 
+  /** El cambio en curso, el embrague y el tren. Devuelve el par que le quitan al motor. */
+  private mover(dt: number, par: number, J: number, vivo: boolean): number {
+    const { c, r, tren } = this;
+    const w = this.rpm * RAD_S;
+    const vieja = this.marcha;
+    if (this.cambiando > 0) {
+      this.cambiando = Math.max(0, this.cambiando - dt);
+      if (!this.metida && this.cambiando <= 0.4 * this.cambioDura) {
+        this.metida = true;
+        this.marcha = this.haciaMarcha;
+        if (!this.trenRoto) {
+          this.tiron = Math.min(1, Math.abs(this.rpm - this.rpmRueda(this.marcha)) / c.rpmCorte / 0.35);
+          if (c.acople === 'embrague' || vieja === 0) tren.engranar(c.marchas[this.marcha - 1]! * c.relacionFinal);
+          if (vivo) this.sucesos.push('engrana');
+        }
+      }
+    }
+    if (this.marcha === 0 || this.trenRoto) {
+      this.embrague = this.cambiando > 0 ? 0 : 1;
+      this.resbala = false;
+      this.bloqueo = 0;
+      tren.suelto(dt, w, this.freno);
+      return 0;
+    }
+    let relacion = c.marchas[this.marcha - 1]! * c.relacionFinal;
+    const abre = r.rpmRalenti * 1.15;
+    const wRueda = (tren.llanta * relacion) / RAD_S;
+    let capacidadNm: number;
+    if (c.acople === 'convertidor') {
+      // Por dentro, un paquete suelta mientras otro agarra: la relación pasa de una a otra sin cortar la fuerza.
+      if (this.cambiando > 0 && this.sentido !== 0) {
+        const x = 1 - this.cambiando / this.cambioDura;
+        const [a, b] = this.metida ? [c.marchas[this.marcha - 1 - this.sentido]!, c.marchas[this.marcha - 1]!] : [c.marchas[this.marcha - 1]!, c.marchas[this.haciaMarcha - 1]!];
+        relacion = (a + (b - a) * x * x * (3 - 2 * x)) * c.relacionFinal;
+      }
+      // Se bloquea desde segunda, cuando motor y caja ya giran casi iguales.
+      const junto = Math.abs(this.rpm / Math.max(1, this.rpmCaja) - 1) < (this.bloqueo > 0 ? 0.3 : 0.12);
+      const cierra = c.convertidorBloqueo && this.marcha > 1 && this.cambiando === 0 && wRueda > abre * 1.3 && junto;
+      this.bloqueo = limita(this.bloqueo + (cierra ? dt / 0.3 : -dt / 0.06), 0, 1);
+      capacidadNm = this.bloqueo * 2.5 * Math.max(r.parMaxNm, Math.abs(par));
+    } else {
+      // Rodando, cerrado del todo; saliendo, agarra según las vueltas que le des; sin gas y casi parado, suelto.
+      const muerde = !vivo ? (wRueda > 50 ? 1 : 0) : wRueda > abre ? 1 : limita((this.rpm - abre) / Math.max(500, c.rpmCorte * 0.2), 0, 1);
+      const objetivo = this.metida ? muerde : 0;
+      const cambioS = c.cambioMs / 1000;
+      const cierraS = wRueda > abre ? limita(0.5 * cambioS, 0.03, 0.25) : 0.22;
+      this.embrague += limita(objetivo - this.embrague, -dt / Math.max(0.012, 0.12 * cambioS), dt / cierraS);
+      capacidadNm = this.topes.embrague * this.embrague;
+      // La caja automática deja el embrague apenas rozando: sin gas, el carro camina solo hasta que pisas el freno.
+      if (this.automatica && vivo && this.metida && this.freno < 0.05 && wRueda < r.rpmRalenti * 0.97 && this.rpm > r.rpmRalenti * 0.9) capacidadNm = Math.max(capacidadNm, tren.parArrastreNm(relacion));
+    }
+    const dw = w - tren.eje;
+    const quita = tren.paso(dt, w, par, J, { relacion, capacidadNm, convertidorMm: c.acople === 'convertidor' ? c.convertidorDiametroMm : null }, this.freno);
+    this.resbala = c.acople === 'convertidor' ? this.bloqueo < 0.9 : tren.resbala;
+    if (c.acople === 'embrague') this.embragueC += (Math.abs(quita * dw) * dt) / (this.topes.embragueKg * 500);
+    if (tren.choque > 0) {
+      this.golpeHolgura = Math.min(1, tren.choque / 45);
+      tren.choque = 0;
+      if (this.golpeHolgura > 0.08) this.sucesos.push('holgura');
+    }
+    this.castigo += (Math.abs(tren.parEjeNm) - this.castigo) * Math.min(1, dt / 0.03);
+    this.desgastarTren(dt, this.castigo);
+    return quita;
+  }
+
   /** Cada parte de la transmisión contra lo que aguanta. Pasada de su límite, se castiga; si dura, se parte. */
-  private desgastarTren(dt: number, pasa: number, rpmCaja: number): void {
+  private desgastarTren(dt: number, pasa: number): void {
     const { c, topes } = this;
     const k = this.marcha - 1;
     const usos: [IdEslabon, number][] = [
       ['caja', pasa / topes.caja[k]!],
       ['cardan', pasa / topes.cardan[k]!],
       ['diferencial', pasa / topes.diferencial[k]!],
-      ['latigo', rpmCaja / c.marchas[k]! / topes.latigo],
+      ['latigo', this.rpmCardan / topes.latigo],
       ['embrague', c.acople === 'embrague' ? this.embragueC / EMBRAGUE_QUEMA_C : 0],
     ];
     const [id, uso] = usos.reduce((a, b) => (b[1] > a[1] ? b : a));
@@ -438,16 +512,19 @@ export class Marcha {
 
   private cajaSola(gas: number, dt: number): void {
     this.pausa = Math.max(0, this.pausa - dt);
-    if (this.pausa > 0) return;
     const { c, r } = this;
-    // A fondo cambia cerca del corte; con poco gas, mucho antes.
-    const sube = Math.min(c.rpmCorte * 0.985, r.rpmRalenti * 2 + (c.rpmCorte * 0.985 - r.rpmRalenti * 2) * Math.min(1, 0.12 + gas * 0.95));
+    // A fondo cambia cerca del corte; con poco gas, mucho antes. Al soltar de golpe se queda en la marcha y el motor frena, como en modo deportivo.
+    this.animo = gas > this.animo ? gas : Math.max(gas, this.animo - dt / 3.5);
+    if (this.pausa > 0) return;
+    const g = this.animo;
+    const sube = Math.min(c.rpmCorte * 0.985, r.rpmRalenti * 2 + (c.rpmCorte * 0.985 - r.rpmRalenti * 2) * Math.min(1, 0.12 + g * 0.95));
+    // La caja mira su eje de salida: si las ruedas patinan, también sube.
     const wR = this.rpmRueda(this.marcha);
-    if (this.rpm > sube && this.marcha < c.marchas.length && wR > sube * 0.9) {
+    if (this.rpm > sube && this.marcha < c.marchas.length && this.rpmRueda(this.marcha, this.tren.llanta * c.radioRuedaM) > sube * 0.9) {
       if (this.subir()) this.pausa = 0.35 + c.cambioMs / 1000;
     } else if (this.marcha > 1) {
       const abajo = this.rpmRueda(this.marcha - 1);
-      if (wR < r.rpmRalenti * 1.7 + gas * c.rpmCorte * 0.3 && abajo < sube * 0.86 && this.bajar()) this.pausa = 0.35 + c.cambioMs / 1000;
+      if (wR < r.rpmRalenti * 1.7 + Math.max(gas, 0.7 * g) * c.rpmCorte * 0.3 && abajo < sube * 0.86 && this.bajar()) this.pausa = 0.35 + c.cambioMs / 1000;
     }
   }
 
@@ -469,7 +546,9 @@ export class Marcha {
     const piston = velocidadPistonMs(c.carreraMm, this.rpm) / piezas.pistonMs - 1.02;
     const empuje = (Math.max(0, this.par) * 4 * Math.PI) / (this.r.cilindradaCm3 / 1e6) / 1e5 / piezas.empujeBar - 1.02;
     const de = gas > 0.6 ? detonacion(c, this.bar, c.nitrosoHp * this.chorro) - 2.5 : 0;
+    const flota = this.rpm / c.rpmCorte / FLOTAN - 1;
     const causas: [number, string][] = [
+      [flota > 0 ? 0.08 + flota * 3 : 0, 'Las válvulas flotaron: a esas vueltas el resorte no alcanza a cerrarlas y un pistón les pegó. Sube el corte o vuelve a poner el limitador.'],
       [piston > 0 ? 0.15 + piston * 6 : 0, 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
       [empuje > 0 ? 0.12 + empuje * 2.5 : 0, 'La culata voló: demasiado empuje para estas piezas.'],
       [de > 0 ? 0.05 + de * 0.06 : 0, 'Un pistón se fundió: el combustible detonaba.'],

@@ -84,6 +84,8 @@ export class Vibracion {
   private media = 0;
   private salto = 0;
   private vSalto = 0;
+  private inclina = 0;
+  private vInclina = 0;
   private resto = 0;
 
   configurar(c: ConfigMotor, r: ResultadoMotor): void {
@@ -96,8 +98,8 @@ export class Vibracion {
     this.tuerce = (1.25 * r.parMaxNm) / (r.parMaxNm + 220);
   }
 
-  /** `parRel`: par de ahora sobre el máximo (negativo al frenar). `mueve`: 1 normal, 0 con «menos movimiento». */
-  avanzar(dt: number, s: EstadoSonido, parRel: number, golpes: readonly GolpeSonido[], mueve = 1): Meneo {
+  /** `parRel`: par de ahora sobre el máximo (negativo al frenar). `mueve`: 1 normal, 0 con «menos movimiento». `empujeG`: lo que acelera el carro; echa el motor para atrás sobre sus soportes. */
+  avanzar(dt: number, s: EstadoSonido, parRel: number, golpes: readonly GolpeSonido[], mueve = 1, empujeG = 0): Meneo {
     const { c, es } = this;
     if (!c) return this.meneo;
     for (const g of golpes) {
@@ -140,6 +142,8 @@ export class Vibracion {
       this.ladeo += this.vLadeo * PASO;
       this.vSalto += (-55 * 55 * this.salto - 22 * this.vSalto) * PASO;
       this.salto += this.vSalto * PASO;
+      this.vInclina += (34 * 34 * (0.55 * empujeG - this.inclina) - 16 * this.vInclina) * PASO;
+      this.inclina += this.vInclina * PASO;
     }
     // — Lo que vibra a la velocidad del cigüeñal. A muchas vueltas da varias por cuadro: se mira en un punto al azar del último, como lo vería el ojo. —
     const w = s.grados * RAD - Math.random() * Math.min(2 * Math.PI, porSeg * RAD * dt);
@@ -159,7 +163,7 @@ export class Vibracion {
     this.meneo = {
       // Cada explosión da su tirón: en ralentí, con pocos cilindros o levas bravas, se cuentan una por una.
       ladeo: (this.ladeo + this.pulso * 1.5 + azar() * zumba * 22) * mueve,
-      cabeceo: ((0.24 * parG) / (parG + 5)) * Math.sin(w) * mueve,
+      cabeceo: (((0.24 * parG) / (parG + 5)) * Math.sin(w) + this.inclina) * mueve,
       x: (fx * gs * ve + azar() * zumba) * mueve,
       y: (fy * gs * ve + azar() * zumba + this.salto * 0.12) * mueve,
     };
@@ -167,6 +171,6 @@ export class Vibracion {
   }
 
   quieto(): void {
-    this.ladeo = this.vLadeo = this.pulso = this.media = this.salto = this.vSalto = 0;
+    this.ladeo = this.vLadeo = this.pulso = this.media = this.salto = this.vSalto = this.inclina = this.vInclina = 0;
   }
 }

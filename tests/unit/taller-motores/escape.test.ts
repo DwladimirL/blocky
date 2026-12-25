@@ -27,6 +27,12 @@ describe('calor del escape', () => {
     expect(c.puntaC()).toBeLessThan(c.peorC - 200);
     expect(c.puntaC()).toBeGreaterThan(150);
   });
+  it('con pocos cuadros por segundo calienta igual de rápido', () => {
+    const [a, b] = [nuevo(), nuevo()];
+    corre(a, FONDO, 9);
+    for (let i = 0; i < 90; i++) b.avanzar(0.1, FONDO);
+    expect(Math.abs(a.peorC - b.peorC)).toBeLessThan(15);
+  });
   it('el calor avanza: primero la culata, después la punta, y cada pedazo más frío que el anterior', () => {
     const c = nuevo();
     corre(c, FONDO, 1.5);

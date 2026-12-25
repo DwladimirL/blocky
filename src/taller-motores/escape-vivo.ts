@@ -55,6 +55,15 @@ export class MetalCaliente {
       this.uMax.value[i] = x.max[k]! + (x.max[k + 1]! - x.max[k]!) * f;
     }
   }
+  /** Lo que une dos tubos: empieza como la punta del primero y termina como la entrada del segundo. */
+  ponerEntre(a: Tubo, b: Tubo): void {
+    const f = a.t.length - 1;
+    for (let i = 0; i < NODOS_MAX; i++) {
+      const k = i / (NODOS_MAX - 1);
+      this.uT.value[i] = a.t[f]! + (b.t[0]! - a.t[f]!) * k;
+      this.uMax.value[i] = a.max[f]! + (b.max[0]! - a.max[f]!) * k;
+    }
+  }
   /** Una pieza que está toda igual, a la temperatura de un punto del tubo (0 a 1), más fría en `menos`. */
   ponerPunto(x: Tubo, donde: number, menos = 1): void {
     const k = Math.round(donde * (x.t.length - 1));
@@ -177,69 +186,122 @@ float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32);
 float vr(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1., 0.)), f.x), mix(h21(i + vec2(0., 1.)), h21(i + vec2(1.)), f.x), f.y); }
 float nube(vec2 p) { return vr(p) * .55 + vr(p * 2.1 + 7.) * .3 + vr(p * 4.3 + 3.) * .15; }`;
 
-/** Una lengua de fuego en la punta de un escape. Nace de golpe, se estira, se suelta del tubo y se apaga. */
+// El color sale de lo denso y caliente que está el gas: rojo hondo en el borde, naranja, amarillo y casi blanco en el corazón.
+const FUEGO = /* glsl */ `
+vec3 fuego(float t) {
+  vec3 c = mix(vec3(.55, .02, .002), vec3(1., .16, .008), smoothstep(0., .3, t));
+  c = mix(c, vec3(1., .45, .05), smoothstep(.25, .58, t));
+  c = mix(c, vec3(1., .78, .34), smoothstep(.52, .85, t));
+  return mix(c, vec3(1., .96, .82), smoothstep(.85, 1.25, t));
+}`;
+
+/** La lengua vista de lado: `x` a lo ancho (−1 a 1) y `y` a lo largo. Densidad de gas ardiendo en el camino del ojo, como si fuera redonda. */
+const LENGUA = /* glsl */ `
+float cuerpo(vec2 p, float t) {
+  float n = nube(vec2(p.x * 1.5 + uSemilla, p.y * 2.3 - t * 9.));
+  float m = nube(vec2(p.x * 3.4 - uSemilla + n * 1.3, p.y * 5.2 - t * 17. + n));
+  // Más lejos de la boca, más se revuelve.
+  float x = p.x + (n - .5) * 1.1 * p.y + (m - .5) * .62 * (p.y + .08);
+  // Angosta al salir, se abre; una bola más gorda corre hacia la punta, y la punta se deshilacha.
+  float w = .13 + .3 * smoothstep(0., .5, p.y) + .24 * exp(-pow((p.y - .25 - .55 * uEdad) / .2, 2.));
+  w *= 1. - smoothstep(.45, .95, p.y + (n - .5) * .6);
+  float q = x / max(w, .015);
+  // Donde la punta ya es un hilo, se desvanece en vez de dibujar rayas.
+  float g = max(0., 1. - q * q) * smoothstep(.01, .16, w);
+  // Al apagarse se suelta del tubo: se vacía desde la boca.
+  float suelta = smoothstep(.3, 1., uEdad);
+  return g * sqrt(g) * (.12 + 2.6 * m * m) * smoothstep(suelta * 1.05 - .3, suelta * 1.05 + .02, p.y);
+}`;
+
+const VERTICE = 'varying vec2 vU; varying float vY; void main() { vU = uv; vY = (modelMatrix * vec4(position, 1.)).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
+/** Suma su luz a lo de atrás y a la vez lo tapa un poco: lo que hace el fuego sobre un fondo claro. */
+const SALE = /* glsl */ `
+  #include <colorspace_fragment>
+  gl_FragColor.rgb *= gl_FragColor.a * uLuz;
+  gl_FragColor.a *= uTapa;`;
+
+/** Una lengua de fuego en la punta de un escape. Nace de golpe, se estira, se suelta del tubo y se apaga. Cada punto promedia cinco instantes del cuadro (motion blur) y el borde se desvanece. */
 export class Llama {
   readonly grupo = new THREE.Group();
-  private readonly u = { uT: { value: 0 }, uEdad: { value: 1 }, uFuerza: { value: 0 }, uSemilla: { value: 0 }, uFrente: { value: 0 } };
+  /** El resplandor que deja en el piso; va suelto en la escena. */
+  readonly suelo: THREE.Mesh;
+  private readonly u = { uT: { value: 0 }, uEdad: { value: 1 }, uFuerza: { value: 0 }, uSemilla: { value: 0 }, uBarre: { value: 0 }, uLado: { value: 1 }, uBrillo: { value: 0 }, uPiso: { value: 0.1 } };
   private readonly lengua: THREE.Mesh;
   private readonly boca: THREE.Mesh;
+  private readonly halo: THREE.Mesh;
   private edad = 9;
   private fuerza = 0;
   private dura = 0.12;
   private sostenida = 0;
   private readonly m = new THREE.Vector3();
+  private readonly q = new THREE.Quaternion();
 
   constructor(private readonly r: number) {
-    const mat = (frente: number) =>
+    this.u.uPiso.value = r * 2.2;
+    const mat = (fragmento: string, luz: number, tapa: number) =>
       new THREE.ShaderMaterial({
         transparent: true,
+        premultipliedAlpha: true,
         depthWrite: false,
         side: THREE.DoubleSide,
         forceSinglePass: true,
-        uniforms: { ...this.u, uFrente: { value: frente } },
-        vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-        fragmentShader: `varying vec2 vU; uniform float uT, uEdad, uFuerza, uSemilla, uFrente;
-${RUIDO}
+        uniforms: { ...this.u, uLuz: { value: luz }, uTapa: { value: tapa } },
+        vertexShader: VERTICE,
+        fragmentShader: `varying vec2 vU; varying float vY; uniform float uT, uEdad, uFuerza, uSemilla, uBarre, uLado, uBrillo, uPiso, uLuz, uTapa;\n${fragmento}`,
+      });
+    const lengua = mat(
+      `${RUIDO}${FUEGO}${LENGUA}
+void main() {
+  vec2 p = vec2(vU.x * 2. - 1., vU.y);
+  float d = 0.;
+  for (int k = 0; k < 5; k++) { float a = float(k) * .25; d += cuerpo(vec2(p.x, p.y + a * uBarre), uT - a * .016); }
+  // Cerca del piso se desvanece, para que no se vea cortada (soft particles).
+  d *= .2 * uBrillo * uLado * smoothstep(0., uPiso, vY);
+  float a = 1. - exp(-d * (2.6 + 1.8 * uFuerza));
+  if (a < .004) discard;
+  vec3 c = fuego(d * (1.45 - .75 * p.y) - .28 * uEdad);
+  // Junto al tubo arde lo mejor mezclado: azul.
+  c = mix(c, vec3(.13, .3, 1.), (1. - smoothstep(.02, .24, p.y)) * .8 * (1. - smoothstep(.55, 1., d)));
+  gl_FragColor = vec4(c, a);${SALE}
+}`,
+      1.18,
+      0.86,
+    );
+    // Mirándola de punta se ve redonda.
+    const boca = mat(
+      `${RUIDO}${FUEGO}
 void main() {
   vec2 q = vU * 2. - 1.;
-  float calor, y;
-  if (uFrente > .5) { float r = length(q); y = r; float n = nube(q * 2.6 + vec2(uSemilla, -uT * 9.)); calor = 1. - r * 1.15 - n * .35; calor *= 1. - uEdad; }
-  else {
-    y = vU.y;
-    float n = nube(vec2(q.x * 1.6 + uSemilla, y * 4.2 - uT * 15.));
-    float n2 = nube(vec2(q.x * 3. - uSemilla, y * 8. - uT * 24.));
-    // Angosta en la boca, gorda a un tercio y deshilachada en la punta.
-    float ancho = (.26 + .74 * smoothstep(0., .34, y)) * (1. - smoothstep(.42, 1.02, y + (n - .5) * .5));
-    calor = 1. - abs(q.x + (n - .5) * .55 * y) / max(.02, ancho) - (n2 * .5) * y;
-    // Se suelta de la boca al apagarse.
-    calor -= smoothstep(uEdad * 1.15, uEdad * 1.15 - .3, y) * 1.3 * step(.02, uEdad);
-    calor -= uEdad * .45;
-  }
-  if (calor <= 0.) discard;
-  vec3 c = mix(vec3(.75, .05, .005), vec3(1., .26, .015), smoothstep(.02, .28, calor));
-  c = mix(c, vec3(1., .62, .1), smoothstep(.22, .55, calor));
-  c = mix(c, vec3(1., .93, .66), smoothstep(.5, .85, calor));
-  // Junto al tubo arde lo mejor mezclado: azul.
-  if (uFrente < .5) c = mix(c, vec3(.10, .24, 1.), (1. - smoothstep(.0, .2, y)) * .75 * (1. - smoothstep(.45, .8, calor)));
-  gl_FragColor = vec4(c, smoothstep(0., .22, calor) * min(1., .5 + uFuerza));
-  #include <colorspace_fragment>
+  float n = nube(q * 2.4 + vec2(uSemilla, -uT * 8.)), m = nube(q * 4.6 - vec2(uT * 5., uSemilla) + n);
+  float g = max(0., 1. - length(q) * (1.25 + (n - .5) * .9));
+  float d = g * sqrt(g) * (.5 + 1.3 * m) * uBrillo * (1. - .85 * uLado) * (1. - smoothstep(.55, 1., uEdad)) * smoothstep(0., uPiso, vY);
+  float a = 1. - exp(-d * 3.4);
+  if (a < .004) discard;
+  gl_FragColor = vec4(fuego(d * 1.35 - .25 * uEdad), a);${SALE}
 }`,
-      });
+      1.18,
+      0.86,
+    );
+    const luz = (tapa: number) => mat(`void main() { float r = length(vU * 2. - 1.); float a = max(0., 1. - r); a = a * a * a * .62 * uBrillo * uFuerza; if (a < .002) discard; gl_FragColor = vec4(1., .34, .07, a);${SALE}\n}`, 1, tapa);
     // La lengua va hacia −Z, que es hacia donde sopla; `cuadro` la gira sobre su eje para que mire a la cámara.
-    this.lengua = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1).translate(0, 0.5, 0).rotateX(-Math.PI / 2), mat(0));
-    this.boca = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateY(Math.PI), mat(1));
-    this.grupo.add(this.lengua, this.boca);
+    this.lengua = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 1, 1).translate(0, 0.5, 0).rotateX(-Math.PI / 2), lengua);
+    this.boca = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), boca);
+    this.halo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), luz(0.5));
+    this.suelo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), luz(0.55));
+    // El resplandor pasa en el lente, no en el aire: no lo corta ni el piso ni el motor (bloom).
+    (this.halo.material as THREE.ShaderMaterial).depthTest = false;
+    this.halo.renderOrder = 5.5;
     this.lengua.renderOrder = this.boca.renderOrder = 6;
-    this.lengua.scale.setScalar(0.01);
-    this.boca.scale.setScalar(0.01);
-    this.grupo.visible = false;
+    this.grupo.add(this.halo, this.lengua, this.boca);
+    for (const o of [this.lengua, this.boca, this.halo, this.suelo]) o.scale.setScalar(0.01);
+    this.grupo.visible = this.suelo.visible = false;
   }
 
   soltar(fuerza: number): void {
     if (this.edad < this.dura * 0.35 && fuerza < this.fuerza) return;
     this.fuerza = fuerza;
     this.edad = 0;
-    this.dura = 0.09 + 0.13 * fuerza + 0.04 * Math.random();
+    this.dura = 0.11 + 0.17 * fuerza + 0.05 * Math.random();
     this.u.uSemilla.value = Math.random() * 40;
   }
   /** Fuego seguido, de 0 a 1: el óxido nitroso a fondo. */
@@ -247,26 +309,42 @@ void main() {
     this.sostenida = cuanto;
   }
 
-  cuadro(dt: number, camara: THREE.Vector3, se: boolean): void {
+  cuadro(dt: number, camara: THREE.Camera, se: boolean): void {
     this.edad += dt;
     const { u } = this;
     u.uT.value = (u.uT.value + dt) % 100;
     const u1 = this.edad / this.dura;
     const viva = u1 < 1;
-    this.grupo.visible = se && (viva || this.sostenida > 0.05);
+    this.grupo.visible = this.suelo.visible = se && (viva || this.sostenida > 0.05);
     if (!this.grupo.visible) return;
     const f = viva ? Math.max(this.fuerza, this.sostenida * 0.6) : this.sostenida * (0.55 + 0.2 * Math.random());
+    const seguida = this.sostenida > 0.05;
     u.uFuerza.value = f;
-    u.uEdad.value = viva && this.sostenida < 0.05 ? Math.max(0, (u1 - 0.25) / 0.75) : 0;
-    // Crece en unos 25 ms y sigue estirándose.
-    const crece = viva ? Math.min(1, this.edad / 0.025) * (0.8 + 0.35 * u1) : 1;
-    const largo = this.r * (5 + 17 * f) * crece;
-    const ancho = this.r * (2.6 + 3.6 * f);
-    this.lengua.scale.set(ancho, 1, largo);
-    this.boca.scale.setScalar(this.r * (2.4 + 1.8 * f));
-    this.boca.position.z = -this.r * 0.3;
-    this.m.copy(camara);
+    u.uEdad.value = seguida ? 0.25 : u1;
+    // Prende en unos 20 ms, sigue estirándose y se apaga sin escalón.
+    const nace = viva && !seguida ? Math.min(1, (this.edad + 0.006) / 0.022) : 1;
+    u.uBrillo.value = nace * (seguida ? 0.8 + 0.2 * Math.random() : 1.12 * (1 - u1) ** 0.5);
+    const largo = this.r * (7 + 22 * f) * (viva ? nace * (0.72 + 0.42 * u1) : 1);
+    // Lo que avanza el gas en este cuadro, en partes de la lengua.
+    u.uBarre.value = Math.min(0.16, 0.05 + dt * 4);
+    this.lengua.scale.set(this.r * (6.5 + 8 * f), 1, largo);
+    this.boca.scale.setScalar(this.r * (4 + 4.5 * f));
+    this.boca.position.z = -largo * 0.22;
+    this.halo.position.z = -largo * 0.4;
+    this.halo.scale.setScalar(largo * 1.5 + this.r * 8);
+    // De lado se ve la lengua; de punta, la bola.
+    this.grupo.updateWorldMatrix(true, false);
+    this.m.setFromMatrixPosition(camara.matrixWorld);
     this.grupo.worldToLocal(this.m);
     this.lengua.rotation.z = Math.atan2(this.m.y, this.m.x) - Math.PI / 2;
+    this.m.z += largo * 0.35;
+    u.uLado.value = THREE.MathUtils.smoothstep(Math.hypot(this.m.x, this.m.y) / this.m.length(), 0.12, 0.62);
+    this.grupo.getWorldQuaternion(this.q).invert().multiply(camara.quaternion);
+    this.boca.quaternion.copy(this.q);
+    this.halo.quaternion.copy(this.q);
+    this.m.set(0, 0, -largo * 0.4);
+    this.grupo.localToWorld(this.m);
+    this.suelo.position.set(this.m.x, 0.03, this.m.z);
+    this.suelo.scale.set(this.r * 12 + largo * 0.7, 1, this.r * 10 + largo * 1.6);
   }
 }

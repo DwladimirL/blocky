@@ -21,7 +21,7 @@ export interface CampoOpcion {
 }
 export interface CampoSiNo {
   tipo: 'sino';
-  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas';
+  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador';
   nombre: string;
   nota: string;
   si?: (c: ConfigMotor) => boolean;
@@ -104,7 +104,8 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
         opciones: () => (Object.keys(MATERIALES) as (keyof typeof MATERIALES)[]).map((k) => ({ valor: k, texto: MATERIALES[k].nombre })),
         nota: (c) => MATERIALES[c.material].nota,
       },
-      num('rpmCorte', 'Corte de vueltas', 'rpm', 0, 'Hasta dónde lo dejas girar. Muy alto rompe las bielas.'),
+      num('rpmCorte', 'Corte de vueltas', 'rpm', 0, 'Dónde termina el rojo. Los resortes de las válvulas van hechos para llegar ahí, con 10 % de margen. Muy alto rompe las bielas.'),
+      { tipo: 'sino', clave: 'limitador', nombre: 'Limitador de vueltas', nota: 'La computadora quita la chispa en el corte. Sin él, el motor pasa del rojo hasta que las válvulas flotan o algo se rompe.' },
       num('volanteKg', 'Volante', 'kg', 1, 'Ligero: sube y baja de vueltas al instante. Pesado: suave.'),
       { tipo: 'sino', clave: 'irrompible', nombre: 'Irrompible', nota: 'Para probar locuras sin que vuele en pedazos.' },
     ],

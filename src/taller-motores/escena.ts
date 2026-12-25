@@ -9,6 +9,7 @@ import { encendidos, llenaCiclo, type CilindroEncendido } from './encendido';
 import { CalorEscape, type EntradaCalor } from './calor';
 import type { Humo } from './emisiones';
 import { HumoEscape, Llama, MetalCaliente } from './escape-vivo';
+import { geoBrida, geoColector, geoTubo, haz, juntar, radioHaz, tramo } from './escape-forma';
 import { TrenEnEscena, type CuadroTren } from './escena-tren';
 import type { Meneo } from './vibracion';
 
@@ -50,6 +51,30 @@ class Resorte {
     }
     return this.d;
   }
+}
+
+/** Lo que mide el motor que se está armando. */
+interface Medidas {
+  d: number;
+  arriba: number;
+  largo: number;
+  esRadial: boolean;
+}
+
+/** Por dónde va el escape de un lado: el haz de tubos, el colector y, si lleva, sus turbos. */
+interface RutaEscape {
+  /** Boca del colector. Los tubos llegan de +Z y sale hacia −Z. */
+  boca: THREE.Vector3;
+  tubos: { x: number; y: number }[];
+  /** Radio de los tubos de cada cilindro y de la salida del colector. */
+  r: number;
+  sale: number;
+  cono: number;
+  rt: number;
+  /** Centro de la turbina de cada turbo de este lado. */
+  turbinas: THREE.Vector3[];
+  /** Donde empieza la cola. */
+  cola: THREE.Vector3;
 }
 
 interface Trozo {
@@ -137,6 +162,8 @@ export class EscenaMotor {
   private rotores: THREE.Object3D[] = [];
   private colas: Cola[] = [];
   private metalTubos: MetalCaliente[] = [];
+  /** Los colectores, con el cilindro y la cola entre los que van. */
+  private colectores: { m: MetalCaliente; tubo: number; lado: number }[] = [];
   /** Caracoles de turbo y tubos de cruce: a la temperatura de un punto del escape. */
   private calientes: { m: MetalCaliente; lado: number; donde: number; turbo: boolean }[] = [];
   private turbos: { g: THREE.Group; r: Resorte }[] = [];
@@ -258,6 +285,7 @@ export class EscenaMotor {
     this.rotores = [];
     this.colas = [];
     this.metalTubos = [];
+    this.colectores = [];
     this.turbos = [];
     this.gomas = [];
     this.calientes = [];
@@ -412,12 +440,27 @@ export class EscenaMotor {
       // — Tubo de escape de este cilindro —
       const metal = new MetalCaliente(this.mat('--riel', { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide }));
       this.metalTubos.push(metal);
-      const gr = Math.max(0.09, Math.min(d * 0.2, c.escapeDiametroMm * MM * 0.28));
       const sale = new THREE.Vector3(fuera * d * 0.5, techo + d * 0.12, 0);
-      const colector = this.puntoColector(c, e, { d, arriba, largo, esRadial });
-      const local = colector.clone().sub(g.position).applyAxisAngle(new THREE.Vector3(0, 0, 1), e.inclinacion * RAD);
-      const medio = sale.clone().add(new THREE.Vector3(fuera * d * (0.55 + (c.tubosParejos ? 0 : 0.12 * (e.puesto % 3))), d * 0.05, 0));
-      const tubo = this.malla(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([sale, medio, local.clone().lerp(medio, 0.35), local]), 24, gr, 10), metal.material);
+      const medio = sale.clone().add(new THREE.Vector3(fuera * d * (0.5 + (c.tubosParejos ? 0 : 0.12 * (e.puesto % 3))), d * 0.03, 0));
+      const aqui = (p: THREE.Vector3) => p.sub(g.position).applyAxisAngle(new THREE.Vector3(0, 0, 1), e.inclinacion * RAD);
+      const medidas = { d, arriba, largo, esRadial };
+      const puntos = [sale, medio];
+      let gr = Math.max(0.09, Math.min(d * 0.2, c.escapeDiametroMm * MM * 0.28));
+      if (esRadial) {
+        const local = aqui(this.puntoColector(c, e, medidas));
+        puntos.push(local.clone().lerp(medio, 0.35), local);
+      } else {
+        // Baja a su lugar en el haz, corre derecho junto a los otros y entra en el colector. El de atrás va arriba; los de adelante pasan por debajo.
+        const lado = c.disposicion === 'linea' ? 1 : e.bancada ? 1 : -1;
+        const ruta = this.rutaEscape(c, es, lado, medidas);
+        gr = ruta.r;
+        const suyos = es.filter((x) => c.disposicion === 'linea' || (x.bancada ? 1 : -1) === lado).sort((a, b) => b.puesto - a.puesto);
+        const h = ruta.tubos[suyos.findIndex((x) => x.numero === e.numero)]!;
+        const zP = g.position.z;
+        const zc = ruta.boca.z;
+        for (const zz of [Math.min(zP - d * 0.12, Math.max(zc + d * 0.42, zP - d * 0.75)), zc + d * 0.1, zc - gr * 0.9]) puntos.push(aqui(new THREE.Vector3(ruta.boca.x + h.x, ruta.boca.y + h.y, zz)));
+      }
+      const tubo = this.malla(juntar([geoTubo(puntos, gr, 36), geoBrida(sale, new THREE.Vector3(1, 0, 0), Math.min(gr * 1.55, d * 0.3), d * 0.07, 0)]), metal.material);
       g.add(piston, biela, cam, culata, fuego, tubo);
       this.motor.add(g);
       return { e, grupo: g, piston, biela, fuego, valvulas };
@@ -435,7 +478,7 @@ export class EscenaMotor {
     const lados = esRadial ? [] : [...new Set(es.map((e) => (c.disposicion === 'linea' ? 1 : e.bancada ? 1 : -1)))];
     this.calor.configurar(es.map((e) => (esRadial ? 9 : lados.indexOf(c.disposicion === 'linea' ? 1 : e.bancada ? 1 : -1))), lados.length, nuevo);
     this.ponerEscape(c, es, lados, { d, arriba, largo, esRadial });
-    this.ponerSoplador(c, { d, arriba, largo, esRadial });
+    this.ponerSoplador(c, es, { d, arriba, largo, esRadial });
     this.radio = r;
     this.biela = L;
     this.verCerrado(this.cerrado);
@@ -462,10 +505,43 @@ export class EscenaMotor {
     this.humoEscape.vaciar();
     // Todo compilado antes de que haga falta, también lo que aún no se ve: la primera llama ya no traba el dibujo.
     this.renderer.compile(this.escena, this.camara);
+    this.ensayar();
     this.renderer.shadowMap.needsUpdate = true;
     for (const x of this.viejos) x.dispose();
     this.viejos = [];
     this.lentos = -120;
+  }
+
+  /** Con qué se dibuja, para el que mide los cortes. */
+  equipo(): string {
+    const gl = this.renderer.getContext();
+    const x = gl.getExtension('WEBGL_debug_renderer_info');
+    const l = this.renderer.domElement;
+    return `${l.width} × ${l.height} puntos · ${x ? String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) : 'tarjeta sin decir'}`;
+  }
+
+  private ensayados = '';
+  /**
+   * Compilar no basta: muchas tarjetas de video terminan de armar cada material la primera vez que lo dibujan. Aquí se dibuja todo una vez, también lo escondido, en una esquina de
+   * 2 × 2 puntos que el cuadro de verdad tapa enseguida. Así la primera llama, el primer humo y la primera estela no traban nada.
+   */
+  private ensayar(): void {
+    const { renderer: r, escena } = this;
+    const lista = (r.info.programs ?? []).map((p) => (p as { id?: number }).id).join();
+    if (lista === this.ensayados) return;
+    this.ensayados = lista;
+    const eran: [THREE.Object3D, boolean, boolean][] = [];
+    escena.traverse((o) => {
+      eran.push([o, o.visible, o.frustumCulled]);
+      o.visible = true;
+      o.frustumCulled = false;
+    });
+    const mide = r.getSize(new THREE.Vector2());
+    r.setViewport(0, 0, 2, 2);
+    r.shadowMap.needsUpdate = true;
+    r.render(escena, this.camara);
+    r.setViewport(0, 0, mide.x, mide.y);
+    for (const [o, visible, recorta] of eran) [o.visible, o.frustumCulled] = [visible, recorta];
   }
 
   /** Funde un grupo de un solo material en una malla: con 24 cilindros, dibujar pieza por pieza saldría caro. */
@@ -527,7 +603,7 @@ export class EscenaMotor {
     else for (const sx of [-1, 1]) for (const sz of [-1, 1]) pone(m.x + sx * x, m.z + sz * z, m.y + bajo);
   }
 
-  private puntoColector(c: ConfigMotor, e: CilindroEncendido, m: { d: number; arriba: number; largo: number; esRadial: boolean }): THREE.Vector3 {
+  private puntoColector(c: ConfigMotor, e: CilindroEncendido, m: Medidas): THREE.Vector3 {
     if (m.esRadial) {
       const a = (e.inclinacion + 180 / (c.cilindros > 9 ? c.cilindros / 2 : c.cilindros)) * RAD;
       return new THREE.Vector3(Math.sin(a) * m.arriba, Math.cos(a) * m.arriba, -m.d * 0.9);
@@ -537,7 +613,28 @@ export class EscenaMotor {
     return new THREE.Vector3(lado * (abre + m.d * 1.35), c.disposicion === 'boxer' ? -m.d * 1.05 : m.d * 0.1, -m.largo * 0.5 - m.d * 0.25);
   }
 
-  private ponerEscape(c: ConfigMotor, es: CilindroEncendido[], lados: readonly number[], m: { d: number; arriba: number; largo: number; esRadial: boolean }): void {
+  private rutaEscape(c: ConfigMotor, es: readonly CilindroEncendido[], lado: number, m: Medidas): RutaEscape {
+    const enLinea = c.disposicion === 'linea';
+    const n = enLinea ? es.length : es.filter((e) => (e.bancada ? 1 : -1) === lado).length;
+    const r = Math.max(0.09, Math.min(m.d * 0.2, c.escapeDiametroMm * MM * 0.28));
+    const tubos = haz(n, r);
+    const R = radioHaz(tubos, r);
+    const boca = this.puntoColector(c, { ...es[0]!, bancada: lado > 0 ? 1 : 0 }, m);
+    boca.x += lado * Math.max(0, R - m.d * 0.4);
+    const cuantos = c.aspiracion !== 'turbo' ? 0 : enLinea ? c.turbos : Array.from({ length: c.turbos }, (_, k) => (k % 2 ? 1 : -1)).filter((s) => s === lado).length;
+    // Del tamaño que pide el aire de este motor, repartido entre los turbos.
+    const rt = (0.32 + 0.0075 * c.turboTamano) * Math.cbrt(cilindradaCm3(c) / Math.max(1, c.turbos) / 2000) ** 0.9;
+    const cola = c.escapeDiametroMm * MM * 0.5;
+    const sale = cuantos ? Math.min(cola, rt * 0.32) : cola;
+    const cono = Math.min(m.d * 1.7, Math.max(m.d * 0.55, 2.4 * Math.abs(R - sale)));
+    const fin = boca.clone().setZ(boca.z - cono);
+    // El codo sube por fuera y entra de lado al caracol: el gas hace girar la turbina.
+    const alto = Math.max(rt * 1.95, R + rt * 1.35);
+    const turbinas = Array.from({ length: cuantos }, (_, k) => new THREE.Vector3(fin.x + lado * rt * 0.75, fin.y + alto + k * rt * 2.75, fin.z - sale * 1.7));
+    return { boca, tubos, r, sale, cono, rt, turbinas, cola: cuantos ? turbinas[0]!.clone().setZ(turbinas[0]!.z - rt * 0.3) : fin };
+  }
+
+  private ponerEscape(c: ConfigMotor, es: CilindroEncendido[], lados: readonly number[], m: Medidas): void {
     this.radioBoca = Math.max(0.12, c.escapeDiametroMm * MM * (m.esRadial ? 0.3 : 0.5));
     // En estrella no hay cola: cada tubo sopla solo. Humean unos pocos, repartidos.
     this.bocas = m.esRadial ? es.filter((_, i) => i % Math.ceil(es.length / 4) === 0).map((e) => ({ p: this.puntoColector(c, e, m), v: new THREE.Vector3(0, 0, -1) })) : lados.map(() => ({ p: new THREE.Vector3(), v: new THREE.Vector3() }));
@@ -545,14 +642,37 @@ export class EscenaMotor {
     const gr = c.escapeDiametroMm * MM * 0.5;
     const largo = Math.min(9, 1 + c.escapeLargoM * 1.6);
     lados.forEach((lado, k) => {
-      const p = this.puntoColector(c, { ...es[0]!, bancada: lado > 0 ? 1 : 0 }, m);
-      const bajo = Math.min(p.y, 0) - m.d * 0.25 - p.y;
+      const ruta = this.rutaEscape(c, es, lado, m);
+      const { boca, sale, cono, rt, turbinas } = ruta;
+      // — El colector y, con turbo, el codo que sube al caracol: soldados al bloque —
+      const conTurbo = turbinas.length > 0;
+      const piezas = [tramo(geoColector(ruta.tubos, ruta.r, sale, cono), 0, conTurbo ? 0.5 : 1), geoBrida(new THREE.Vector3(0, 0, -cono), new THREE.Vector3(0, 0, 1), sale * 1.28, m.d * 0.08, conTurbo ? 0.5 : 1)];
+      if (conTurbo) {
+        const sube = turbinas.at(-1)!.y - boca.y;
+        const zt = turbinas[0]!.z - boca.z;
+        piezas.push(tramo(geoTubo([new THREE.Vector3(0, 0, -cono), new THREE.Vector3(0, sale * 0.25, (zt - cono) / 2 - sale * 0.3), new THREE.Vector3(0, sale * 1.6, zt), new THREE.Vector3(0, sube * 0.6, zt), new THREE.Vector3(0, sube, zt)], sale), 0.5, 1));
+      }
+      const caliente = new MetalCaliente(this.mat('--riel', { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide }));
+      const colector = this.malla(juntar(piezas), caliente.material);
+      colector.position.copy(boca);
+      this.motor.add(colector);
+      this.colectores.push({ m: caliente, tubo: es.findIndex((e) => c.disposicion === 'linea' || (e.bancada ? 1 : -1) === lado), lado: k });
+      // — La cola —
+      const p = ruta.cola;
+      const bajo = Math.min(boca.y, 0) - m.d * 0.25 - p.y;
       const metal = new MetalCaliente(this.mat('--riel', { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide }));
       // Todo cuelga de la boca del colector: de ahí se mece.
       const g = new THREE.Group();
       g.position.copy(p);
-      const curva = new THREE.CatmullRomCurve3([new THREE.Vector3(), new THREE.Vector3(0, bajo, -largo * 0.22), new THREE.Vector3(0, bajo, -largo * 0.6), new THREE.Vector3(0, bajo, -largo)]);
-      g.add(this.malla(new THREE.TubeGeometry(curva, 40, gr, 14), metal.material));
+      const baja = Math.max(largo * 0.24, Math.min(largo * 0.45, Math.abs(bajo) * 0.9));
+      const puntos = [new THREE.Vector3(0, 0, gr * 0.2), new THREE.Vector3(0, 0, -gr * 0.9), new THREE.Vector3(0, bajo, -baja), new THREE.Vector3(0, bajo, -largo * 0.6), new THREE.Vector3(0, bajo, -largo)];
+      const tubos = [geoTubo(puntos, gr, 48, 16)];
+      // El segundo turbo de este lado suelta su gas en la misma cola.
+      for (const t of turbinas.slice(1)) {
+        const y = t.y - p.y;
+        tubos.push(tramo(geoTubo([new THREE.Vector3(0, y, 0), new THREE.Vector3(0, y, -rt * 0.9), new THREE.Vector3(0, y * 0.5, -rt * 1.5), new THREE.Vector3(0, 0, -gr * 1.1), new THREE.Vector3(0, -gr * 0.4, -gr * 1.3)], gr * 0.85), 0, 0.1));
+      }
+      g.add(this.malla(juntar(tubos), metal.material));
       let lata: MetalCaliente | null = null;
       if (c.silenciador > 0) {
         lata = new MetalCaliente(this.mat('--piece-wheel', { metalness: 0.4 }));
@@ -564,11 +684,14 @@ export class EscenaMotor {
       const llama = new Llama(gr);
       llama.grupo.position.set(0, bajo, -largo);
       g.add(llama.grupo);
+      this.patas.add(llama.suelo);
       if (k === 1 && c.cruce !== 'separados') {
         const cruza = new MetalCaliente(this.mat('--riel', { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide }));
         this.calientes.push({ m: cruza, lado: k, donde: 0.42, turbo: false });
         const zc = -largo * 0.42;
-        const une = (z1: number, z2: number) => g.add(this.malla(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(0, bajo, zc + z1), new THREE.Vector3(-2 * p.x, bajo, zc + z2)), 2, gr * 0.85, 12), cruza.material));
+        // Los dos lados pueden no ser iguales: con un solo turbo, una cola empieza en otra parte.
+        const otra = this.rutaEscape(c, es, lados[0]!, m).cola;
+        const une = (z1: number, z2: number) => g.add(this.malla(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(0, bajo, zc + z1), new THREE.Vector3(otra.x - p.x, bajo, zc + z2)), 2, gr * 0.85, 12), cruza.material));
         if (c.cruce === 'x') {
           une(0.5, -0.5);
           une(-0.5, 0.5);
@@ -579,13 +702,12 @@ export class EscenaMotor {
     });
   }
 
-  private ponerSoplador(c: ConfigMotor, m: { d: number; arriba: number; largo: number; esRadial: boolean }): void {
+  private ponerSoplador(c: ConfigMotor, es: readonly CilindroEncendido[], m: Medidas): void {
     if (c.aspiracion === 'natural') return;
     const lata = this.mat('--piece-battery', { metalness: 0.3 });
     const acero = this.mat('--riel', { metalness: 0.6, roughness: 0.3 });
     if (c.aspiracion === 'turbo') {
-      // Del tamaño que pide el aire de este motor, repartido entre los turbos.
-      const rt = (0.32 + 0.0075 * c.turboTamano) * Math.cbrt(cilindradaCm3(c) / c.turbos / 2000) ** 0.9;
+      const { rt } = this.rutaEscape(c, es, 1, m);
       const dosLados = c.disposicion === 'v' || c.disposicion === 'boxer';
       for (let k = 0; k < c.turbos; k++) {
         const g = new THREE.Group();
@@ -598,6 +720,8 @@ export class EscenaMotor {
         this.turbos.push({ g, r: new Resorte(17 + 3 * k, 0.07) });
         const turbina = this.malla(new THREE.TorusGeometry(rt * 0.75, rt * 0.34, 14, 32), caliente.material);
         turbina.position.z = -rt * 1.15;
+        // El cuerpo del centro, con el eje que une las dos ruedas, y la salida de la turbina.
+        const centro = this.malla(juntar([new THREE.CylinderGeometry(rt * 0.44, rt * 0.44, rt * 1.15, 20).rotateX(Math.PI / 2).translate(0, 0, -rt * 0.58), new THREE.CylinderGeometry(rt * 0.8, rt * 0.8, rt * 0.1, 28).rotateX(Math.PI / 2).translate(0, 0, -rt * 0.42), new THREE.CylinderGeometry(rt * 0.8, rt * 0.8, rt * 0.1, 28).rotateX(Math.PI / 2).translate(0, 0, -rt * 0.86)]), acero);
         const rueda = new THREE.Group();
         for (let q = 0; q < 8; q++) {
           const aspa = this.malla(new THREE.BoxGeometry(rt * 0.08, rt * 0.52, rt * 0.3), acero, false);
@@ -609,12 +733,14 @@ export class EscenaMotor {
           rueda.add(w);
         }
         rueda.position.z = rt * 0.45;
-        g.add(caracol, boca, turbina, rueda);
+        g.add(caracol, boca, turbina, centro, rueda);
         this.turbinas.push(rueda);
         const lado = dosLados ? (k % 2 ? 1 : -1) : 1;
-        const p = this.puntoColector(c, { numero: 1, puesto: 0, inclinacion: 0, enciende: 0, bancada: lado > 0 ? 1 : 0 }, m);
-        g.position.set(p.x + lado * rt * 0.6, p.y + rt * 0.5, m.esRadial ? -m.d * 1.6 : m.largo * 0.5 + rt * 1.2 - Math.floor(dosLados ? k / 2 : k) * rt * 2.9);
-        if (m.esRadial) g.position.x = 0;
+        if (m.esRadial) g.position.set(0, this.puntoColector(c, es[0]!, m).y + rt * 0.5, -m.d * 1.6);
+        else {
+          const t = this.rutaEscape(c, es, lado, m).turbinas[Math.floor(dosLados ? k / 2 : k)]!;
+          g.position.set(t.x, t.y, t.z + rt * 1.15);
+        }
         this.motor.add(g);
       }
       return;
@@ -874,7 +1000,7 @@ export class EscenaMotor {
     for (const t of this.rotores) t.rotation.z += dtS * rps * this.factor * 2 * Math.PI * 2 * t.userData.s;
     this.tren.cuadro({ dtS, rpmMotor: e.rpm, factor: this.factor, calma: e.calma, ...e.tren });
     this.orbita.update();
-    this.afinarNitidez(dtS);
+    this.afinarNitidez(dtS, e.gas < 0.05);
     this.renderer.shadowMap.needsUpdate = this.cuadroN++ % 2 === 0;
     this.renderer.render(this.escena, this.camara);
   }
@@ -884,6 +1010,7 @@ export class EscenaMotor {
     const { calor } = this;
     calor.avanzar(dtS, e.calor);
     this.metalTubos.forEach((m, i) => m.poner(calor.tubos[i]!));
+    for (const k of this.colectores) k.m.ponerEntre(calor.tubos[k.tubo]!, calor.colas[k.lado]!);
     this.colas.forEach((k, i) => {
       k.tubo.poner(calor.colas[i]!);
       k.lata?.ponerPunto(calor.colas[i]!, 0.74, 0.4);
@@ -897,7 +1024,7 @@ export class EscenaMotor {
     const dt = dtS * Math.max(0.12, this.factor);
     this.colas.forEach((k, i) => {
       k.llama.sostener(e.fuego);
-      k.llama.cuadro(dt, this.camara.position, !this.conTren && !this.trozos);
+      k.llama.cuadro(dt, this.camara, !this.conTren && !this.trozos);
       k.llama.grupo.updateWorldMatrix(true, false);
       const b = this.bocas[i]!;
       b.p.setFromMatrixPosition(k.llama.grupo.matrixWorld);
@@ -908,11 +1035,11 @@ export class EscenaMotor {
     this.humoEscape.avanzar(dt, this.conTren || this.trozos ? [] : this.bocas, e.humo, this.radioBoca, pulso);
   }
 
-  /** Si la máquina no alcanza, se baja un poco la nitidez antes que la fluidez. Nunca por debajo de un punto por punto. */
-  private afinarNitidez(dtS: number): void {
+  /** Si la máquina no alcanza, se baja un poco la nitidez antes que la fluidez. Nunca por debajo de un punto por punto. Rehacer el lienzo también traba: se espera a que sueltes el gas, salvo que ya vaya muy lento. */
+  private afinarNitidez(dtS: number, tranquilo: boolean): void {
     this.lentos = dtS > 0.022 ? this.lentos + 1 : Math.max(this.lentos < 0 ? this.lentos + 1 : 0, this.lentos - 2);
     const ahora = this.renderer.getPixelRatio();
-    if (this.lentos < 40 || ahora <= 1) return;
+    if (this.lentos < (tranquilo ? 40 : 240) || ahora <= 1) return;
     this.lentos = -60;
     this.renderer.setPixelRatio(Math.max(1, ahora * 0.8));
   }

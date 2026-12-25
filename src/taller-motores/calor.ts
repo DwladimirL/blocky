@@ -52,8 +52,13 @@ export class CalorEscape {
     this.lado = [...lados];
   }
 
+  /** En pasos cortos: con pocos cuadros por segundo calienta igual de rápido que con muchos. */
   avanzar(dtS: number, e: EntradaCalor): void {
-    const dt = Math.min(0.05, dtS);
+    const pasos = Math.max(1, Math.ceil(dtS / 0.05 - 1e-9));
+    for (let i = 0; i < pasos; i++) this.paso(dtS / pasos, e);
+  }
+
+  private paso(dt: number, e: EntradaCalor): void {
     const gas = gasC(e);
     const flujo = flujoDe(e);
     const llega = this.colas.map(() => 0);

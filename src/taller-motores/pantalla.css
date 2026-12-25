@@ -19,6 +19,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 400 calc(16px 
 .tm-boton:disabled { opacity: 0.45; cursor: default; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .tm-nota { font-size: calc(14px * var(--escala-texto)); color: var(--ink-muted); margin: 0; }
+.tm-medida { margin: 0; font: inherit; font-size: calc(14px * var(--escala-texto)); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.tm-medida[hidden] { display: none; }
 
 .tm-panel { grid-area: panel; display: grid; grid-template-columns: 104px minmax(0, 1fr); background: var(--surface); border-right: 1px solid var(--line); overflow: hidden; }
 .tm-tabs { display: flex; flex-direction: column; background: var(--surface-sunken); overflow: auto; }

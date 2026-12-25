@@ -34,6 +34,8 @@ export interface ConfigMotor extends ConfigTransmision {
   internos: Internos;
   volanteKg: number;
   rpmCorte: number;
+  /** Limitador de vueltas. Sin él, el motor gira hasta donde le dé la fuerza, o hasta romperse. */
+  limitador: boolean;
   levaDuracionGrados: number;
   levaAlzadaMm: number;
   levaSeparacionGrados: number;
@@ -168,6 +170,7 @@ const base: ConfigMotor = {
   internos: 'serie',
   volanteKg: 9,
   rpmCorte: 7200,
+  limitador: true,
   levaDuracionGrados: 260,
   levaAlzadaMm: 11,
   levaSeparacionGrados: 112,
@@ -277,7 +280,7 @@ export function normalizar(entrada: unknown): ConfigMotor {
   for (const k of Object.keys(LISTAS) as (keyof typeof LISTAS)[]) {
     if ((LISTAS[k] as readonly unknown[]).includes(e[k])) r[k] = e[k];
   }
-  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
+  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas', 'limitador'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
   if (typeof e.nombre === 'string' && e.nombre.trim()) s.nombre = e.nombre.trim().slice(0, 40);
   if (typeof e.nombreCaja === 'string' && e.nombreCaja.trim()) s.nombreCaja = e.nombreCaja.trim().slice(0, 40);
   if (Array.isArray(e.marchas)) {

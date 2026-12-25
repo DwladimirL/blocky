@@ -55,8 +55,6 @@ export class Sensacion {
   private corte = 0;
   private petardeo = 0;
   private reentrada = 0;
-  private parLento = 0;
-  private signo = 0;
   private sinHolgura = 0;
   private giraba = false;
   private semilla = 7;
@@ -100,7 +98,7 @@ export class Sensacion {
   avanzar(dt: number, m: Marcha, c: ConfigMotor, r: ResultadoMotor, sucesos: readonly Suceso[]): GolpeSonido[] {
     const g = rasgosDe(c);
     const vivo = m.estado === 'encendido';
-    const gas = vivo ? m.gasReal : 0;
+    const gas = vivo ? m.aire : 0;
     const quema = Math.min(1, g.petardos * 2);
     for (const s of sucesos) {
       if (s === 'cambio-sube') {
@@ -114,12 +112,25 @@ export class Sensacion {
         this.petardeo = Math.max(this.petardeo, 0.65 * g.petardos);
       }
       if (s === 'cambio-sube' || s === 'cambio-baja') {
-        // La caja, en orden: la horquilla saca un engrane, los conos igualan las vueltas, los dientes entran y la fuerza vuelve de golpe al eje.
+        // La caja, en orden: la horquilla saca un engrane y los conos igualan las vueltas. Los dientes entran cuando la marcha lo dice.
         this.en(0, 'horquilla', g.horquilla);
         if (g.cambioS > 0.07) this.en(g.cambioS * 0.25, 'sincro', g.sincro);
-        this.en(g.cambioS, 'dientes', g.dientes * (0.55 + 0.45 * gas));
-        this.en(g.cambioS + 0.012, 'acople', g.acople * (0.5 + 0.5 * gas));
         this.cola.push({ en: g.cambioS, golpe: 'reentra' });
+      } else if (s === 'mete') {
+        this.en(0, 'horquilla', 0.8 * g.horquilla);
+        this.en(0.05, 'sincro', 0.25 + 0.5 * g.sincro);
+      } else if (s === 'saca') this.en(0, 'horquilla', 0.7 * g.horquilla);
+      else if (s === 'engrana') {
+        // Entran los dientes y el embrague agarra: cuanto más distintas iban las vueltas, más fuerte.
+        this.en(0, 'dientes', g.dientes * Math.min(1.1, 0.42 + 0.33 * gas + 0.4 * m.tiron));
+        this.en(0.014, 'acople', g.acople * Math.min(1.1, 0.25 + 0.35 * gas + 0.55 * m.tiron));
+      } else if (s === 'holgura') {
+        // Los dientes recorren su holgura y chocan del otro lado.
+        const f = Math.min(1, 1.3 * m.golpeHolgura) * g.holgura;
+        if (f > 0.1 && this.sinHolgura <= 0) {
+          this.en(0, 'holgura', f);
+          this.sinHolgura = 0.12;
+        }
       } else if (s === 'enciende') {
         this.en(0, 'ladrido', 0.7 + 0.5 * g.ladrido * 0.6);
         this.en(0, 'acople', 0.55);
@@ -138,7 +149,7 @@ export class Sensacion {
     // — Corte —
     if (m.cortando && vivo) this.corte = Math.min(g.corteMax, this.corte + dt * g.corteRapidez);
     else this.corte = Math.max(0, this.corte - dt * g.corteRapidez * 0.7);
-    const sube = vivo && c.acople === 'embrague' && m.cambiando > 0 && !m.bajando;
+    const sube = vivo && c.acople === 'embrague' && m.subiendo;
     // — Gasolina que se quema en el escape al soltar el gas —
     const alto = m.rpm / c.rpmCorte;
     const suelta = vivo && gas < 0.05 && alto > 0.5 ? Math.min(1, (alto - 0.5) / 0.42) : 0;
@@ -147,18 +158,7 @@ export class Sensacion {
     this.calor += (pide - this.calor) * Math.min(1, dt / (pide > this.calor ? 12.3 : 45));
     this.crepitar(dt, this.petardeo * Math.min(1, Math.max(c.llamas ? 0.35 : 0, (this.calor - 0.3) / 0.3)), g.petardos);
     this.reentrada = Math.max(0, this.reentrada - dt * 7);
-    // — El par cambia de lado: los dientes recorren su holgura y chocan —
     this.sinHolgura -= dt;
-    const signo = Math.sign(m.par);
-    if (m.marcha > 0 && signo && this.signo && signo !== this.signo && this.sinHolgura <= 0) {
-      const f = Math.min(1, Math.abs(m.par - this.parLento) / (0.85 * Math.max(20, r.parMaxNm))) * g.holgura;
-      if (f > 0.12) {
-        this.en(0, 'holgura', f);
-        this.sinHolgura = 0.15;
-      }
-    }
-    if (signo) this.signo = signo;
-    this.parLento += (m.par - this.parLento) * Math.min(1, dt / 0.08);
     // — El último giro al apagarse —
     if (this.giraba && m.rpm === 0 && m.estado === 'apagado') {
       this.en(0, 'acople', 0.5);
