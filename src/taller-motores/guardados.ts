@@ -1,0 +1,65 @@
+// Taller de motores (F21) · «Mis motores» en este navegador. Si no deja guardar (ventana privada), todo sigue y se avisa.
+import { copiar, motorBase, normalizar, type ConfigMotor } from './modelo';
+import { MEZCLA_NORMAL, type MezclaSonido } from './sintesis';
+import type { Lugar } from './sonido';
+
+export const CLAVE_MIOS = 'blocky.motores';
+export const CLAVE_ULTIMO = 'blocky.motores.ultimo';
+export const CLAVE_AJUSTES = 'blocky.motores.ajustes';
+
+type Almacen = Pick<Storage, 'getItem' | 'setItem'>;
+
+function leer(a: Almacen | null, clave: string): unknown {
+  try {
+    return JSON.parse(a?.getItem(clave) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+function escribir(a: Almacen | null, clave: string, v: unknown): boolean {
+  try {
+    if (!a) return false;
+    a.setItem(clave, JSON.stringify(v));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const leerMios = (a: Almacen | null): ConfigMotor[] => {
+  const v = leer(a, CLAVE_MIOS);
+  return Array.isArray(v) ? v.map(normalizar) : [];
+};
+export const guardarMios = (a: Almacen | null, l: ConfigMotor[]) => escribir(a, CLAVE_MIOS, l);
+export const leerUltimo = (a: Almacen | null): ConfigMotor => {
+  const v = leer(a, CLAVE_ULTIMO);
+  return v ? normalizar(v) : motorBase();
+};
+export const guardarUltimo = (a: Almacen | null, c: ConfigMotor) => escribir(a, CLAVE_ULTIMO, c);
+
+/** Guarda con su nombre; si ya hay uno que se llama igual, lo reemplaza. */
+export function conMotor(l: readonly ConfigMotor[], c: ConfigMotor): ConfigMotor[] {
+  const i = l.findIndex((x) => x.nombre === c.nombre);
+  return i < 0 ? [...l, copiar(c)] : l.map((x, j) => (j === i ? copiar(c) : x));
+}
+
+export interface AjustesSonido {
+  volumen: number;
+  lugar: Lugar;
+  mezcla: MezclaSonido;
+}
+
+export function leerAjustes(a: Almacen | null): AjustesSonido {
+  const v = (leer(a, CLAVE_AJUSTES) ?? {}) as Partial<AjustesSonido>;
+  const mezcla = { ...MEZCLA_NORMAL };
+  for (const k of Object.keys(mezcla) as (keyof MezclaSonido)[]) {
+    const x = v.mezcla?.[k];
+    if (typeof x === 'number' && Number.isFinite(x)) mezcla[k] = Math.min(2, Math.max(0, x));
+  }
+  return {
+    volumen: typeof v.volumen === 'number' && Number.isFinite(v.volumen) ? Math.min(1, Math.max(0, v.volumen)) : 0.8,
+    lugar: v.lugar === 'garaje' || v.lugar === 'tunel' ? v.lugar : 'aire',
+    mezcla,
+  };
+}
+export const guardarAjustes = (a: Almacen | null, v: AjustesSonido) => escribir(a, CLAVE_AJUSTES, v);

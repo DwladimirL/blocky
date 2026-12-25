@@ -1,0 +1,153 @@
+// Taller de motores (F21) · Web Audio: pone el sintetizador a sonar, con el lugar (al aire, garaje, túnel) y el volumen. Nace dentro de un gesto, como piden Safari y Chrome.
+import urlProcesador from './procesador.worklet.ts?worker&url';
+import { Sintetizador, type ConfigSonido, type EstadoSonido, type GolpeSonido } from './sintesis';
+
+export type Lugar = 'aire' | 'garaje' | 'tunel';
+export type ModoSonido = 'apagado' | 'hilo-de-audio' | 'respaldo';
+
+interface Motor {
+  config(c: ConfigSonido): void;
+  estado(e: EstadoSonido): void;
+  golpe(g: GolpeSonido): void;
+}
+
+const LUGARES: Record<Lugar, { s: number; caida: number; mezcla: number; corte: number }> = {
+  aire: { s: 0.25, caida: 14, mezcla: 0.1, corte: 0.5 },
+  garaje: { s: 0.9, caida: 6, mezcla: 0.45, corte: 0.35 },
+  tunel: { s: 2.6, caida: 2.2, mezcla: 0.75, corte: 0.22 },
+};
+
+/** Un eco inventado: ruido que se apaga, sin agudos. No es la grabación de ningún lugar. */
+function eco(ac: BaseAudioContext, l: (typeof LUGARES)[Lugar]): AudioBuffer {
+  const n = Math.floor(ac.sampleRate * l.s);
+  const b = ac.createBuffer(2, n, ac.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    let lp = 0;
+    let s = 7919 * (c + 1);
+    for (let i = 0; i < n; i++) {
+      s = (s * 1103515245 + 12345) >>> 0;
+      lp += ((s / 0xffffffff) * 2 - 1 - lp) * l.corte;
+      d[i] = lp * Math.exp((-l.caida * i) / ac.sampleRate) * Math.min(1, i / 200);
+    }
+  }
+  return b;
+}
+
+export class SonidoMotor {
+  modo: ModoSonido = 'apagado';
+  private ac: AudioContext | null = null;
+  private motor: Motor | null = null;
+  private volumen: GainNode | null = null;
+  private seco: GainNode | null = null;
+  private mojado: GainNode | null = null;
+  private conv: ConvolverNode | null = null;
+  private ultima: ConfigSonido | null = null;
+  private vol = 0.8;
+  private lugar: Lugar = 'aire';
+  private naciendo: Promise<void> | null = null;
+
+  /** Llamar dentro de un toque o una tecla. Se puede llamar las veces que sea. */
+  despertar(): Promise<void> {
+    if (this.ac && this.ac.state !== 'running') void this.ac.resume();
+    return (this.naciendo ??= this.nacer());
+  }
+
+  private async nacer(): Promise<void> {
+    const Clase = globalThis.AudioContext ?? (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Clase) return;
+    // En iPad, que suene aunque el interruptor de silencio esté puesto (Safari 16.4 en adelante).
+    const sesion = (navigator as { audioSession?: { type: string } }).audioSession;
+    if (sesion) sesion.type = 'playback';
+    const ac = new Clase({ latencyHint: 'interactive' });
+    this.ac = ac;
+    void ac.resume();
+    const entrada = ac.createGain();
+    this.volumen = ac.createGain();
+    this.volumen.gain.value = this.vol;
+    this.seco = ac.createGain();
+    this.mojado = ac.createGain();
+    this.conv = ac.createConvolver();
+    const tope = ac.createDynamicsCompressor();
+    tope.threshold.value = -8;
+    tope.ratio.value = 6;
+    tope.attack.value = 0.004;
+    tope.release.value = 0.12;
+    entrada.connect(this.seco).connect(tope);
+    entrada.connect(this.conv).connect(this.mojado).connect(tope);
+    tope.connect(this.volumen).connect(ac.destination);
+    this.ponerLugar(this.lugar);
+    this.motor = (await this.enHiloDeAudio(ac, entrada)) ?? this.respaldo(ac, entrada);
+    if (this.ultima) this.motor.config(this.ultima);
+  }
+
+  private async enHiloDeAudio(ac: AudioContext, destino: AudioNode): Promise<Motor | null> {
+    if (!ac.audioWorklet) return null;
+    const intentos = [
+      () => ac.audioWorklet.addModule(urlProcesador),
+      // Dentro de un marco aislado el módulo no se deja pedir directo: se baja y se carga desde la memoria.
+      async () => {
+        const texto = await (await fetch(urlProcesador)).text();
+        const url = URL.createObjectURL(new Blob([texto], { type: 'text/javascript' }));
+        await ac.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      },
+    ];
+    for (const intento of intentos) {
+      try {
+        await intento();
+        const nodo = new AudioWorkletNode(ac, 'motor-blocky', { numberOfInputs: 0, outputChannelCount: [2] });
+        nodo.connect(destino);
+        this.modo = 'hilo-de-audio';
+        return {
+          config: (config) => nodo.port.postMessage({ config }),
+          estado: (estado) => nodo.port.postMessage({ estado }),
+          golpe: (golpe) => nodo.port.postMessage({ golpe }),
+        };
+      } catch {
+        /* se prueba el siguiente */
+      }
+    }
+    return null;
+  }
+
+  private respaldo(ac: AudioContext, destino: AudioNode): Motor {
+    const s = new Sintetizador(ac.sampleRate);
+    const nodo = ac.createScriptProcessor(1024, 0, 2);
+    nodo.onaudioprocess = (e) => s.procesar(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1));
+    nodo.connect(destino);
+    this.modo = 'respaldo';
+    return { config: (c) => s.configurar(c), estado: (e) => s.fijar(e), golpe: (g) => s.golpe(g) };
+  }
+
+  configurar(c: ConfigSonido): void {
+    this.ultima = c;
+    this.motor?.config(c);
+  }
+
+  fijar(e: EstadoSonido): void {
+    this.motor?.estado(e);
+  }
+
+  golpe(g: GolpeSonido): void {
+    this.motor?.golpe(g);
+  }
+
+  ponerVolumen(v: number): void {
+    this.vol = Math.min(1, Math.max(0, v));
+    if (this.ac && this.volumen) this.volumen.gain.setTargetAtTime(this.vol, this.ac.currentTime, 0.03);
+  }
+
+  ponerLugar(l: Lugar): void {
+    this.lugar = l;
+    if (!this.ac || !this.conv || !this.mojado || !this.seco) return;
+    this.conv.buffer = eco(this.ac, LUGARES[l]);
+    this.mojado.gain.value = LUGARES[l].mezcla;
+    this.seco.gain.value = 1 - 0.35 * LUGARES[l].mezcla;
+  }
+
+  /** Con la página escondida no suena. */
+  dormir(si: boolean): void {
+    if (!this.ac) return;
+    void (si ? this.ac.suspend() : this.ac.resume());
+  }
+}

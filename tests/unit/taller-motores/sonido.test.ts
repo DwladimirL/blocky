@@ -1,0 +1,99 @@
+// Taller de motores (F21): lo que se puede medir del sonido sin oírlo (criterios 4 y 9 de la fase).
+import { describe, expect, it } from 'vitest';
+import { configSonido, estadoSonido } from '../../../src/taller-motores/a-sonido';
+import { calcular } from '../../../src/taller-motores/calculo';
+import { Marcha } from '../../../src/taller-motores/marcha';
+import { DE_FABRICA, motorBase, type ConfigMotor } from '../../../src/taller-motores/modelo';
+import { MEZCLA_NORMAL, Sintetizador, type ConfigSonido } from '../../../src/taller-motores/sintesis';
+
+const FS = 48000;
+const BLOQUE = 128;
+
+/** El canal izquierdo a vueltas fijas y a fondo, ya asentado. */
+function sostenido(cfg: ConfigSonido, rpm: number, segundos: number): Float32Array {
+  const s = new Sintetizador(FS);
+  s.configurar(cfg);
+  const L = new Float32Array(BLOQUE);
+  const R = new Float32Array(BLOQUE);
+  const salta = Math.ceil(FS / BLOQUE);
+  const n = Math.floor((segundos * FS) / BLOQUE);
+  const out = new Float32Array(n * BLOQUE);
+  for (let i = -salta; i < n; i++) {
+    s.fijar({ rpm, gas: 1, chispa: true, bar: 0, arrancando: false, detona: 0 });
+    s.procesar(L, R);
+    if (i >= 0) out.set(L, i * BLOQUE);
+  }
+  return out;
+}
+
+/** Energía cerca de una frecuencia (Goertzel con ventana de Hann). */
+function energia(x: Float32Array, hz: number): number {
+  let re = 0;
+  let im = 0;
+  const w = (2 * Math.PI * hz) / FS;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i]! * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / x.length));
+    re += v * Math.cos(w * i);
+    im += v * Math.sin(w * i);
+  }
+  return (re * re + im * im) / x.length ** 2;
+}
+
+describe('sonido', () => {
+  it('la nota de encendido sale en su frecuencia (±2 %)', () => {
+    for (const id of ['v8-plano', 'v10', 'l4-turbo']) {
+      const c = DE_FABRICA.find((m) => m.id === id)!.config;
+      const rpm = c.rpmCorte * 0.5;
+      const nota = (rpm / 60) * (c.cilindros / 2);
+      const x = sostenido(configSonido(c, calcular(c), MEZCLA_NORMAL), rpm, 2);
+      let mejor = 0;
+      let tope = -1;
+      for (let f = nota * 0.8; f <= nota * 1.2; f += nota * 0.005) {
+        const e = energia(x, f);
+        if (e > tope) [tope, mejor] = [e, f];
+      }
+      expect(Math.abs(mejor / nota - 1), id).toBeLessThan(0.02);
+    }
+  });
+
+  it('cada bancada del V8 cruzado borbotea: sus medios órdenes suman 10 dB más que con el plano', () => {
+    const medios = (c: ConfigMotor) => {
+      const cfg = configSonido(c, calcular(c), MEZCLA_NORMAL);
+      const x = sostenido({ ...cfg, cilindros: cfg.cilindros.filter((p) => p.bancada === 0) }, 3000, 3);
+      return 10 * Math.log10([0.5, 1.5, 2.5].reduce((a, o) => a + energia(x, o * 50), 0));
+    };
+    expect(medios(motorBase()) - medios({ ...motorBase(), ciguenal: 'normal' })).toBeGreaterThan(10);
+  });
+
+  it('ningún motor de fábrica satura ni da números rotos, y con 16 cilindros cuesta menos del 25 % de un núcleo', () => {
+    for (const m of DE_FABRICA) {
+      const k = new Marcha(m.config);
+      const s = new Sintetizador(FS);
+      s.configurar(configSonido(m.config, k.resultado, MEZCLA_NORMAL));
+      const L = new Float32Array(BLOQUE);
+      const R = new Float32Array(BLOQUE);
+      let pico = 0;
+      let malos = 0;
+      let ms = 0;
+      k.encender();
+      for (let i = 0; i < (6 * FS) / BLOQUE; i++) {
+        const t = (i * BLOQUE) / FS;
+        k.gas = t > 2 && t < 4.5 ? 1 : 0;
+        k.avanzar(BLOQUE / FS);
+        for (const e of k.sacarSucesos()) if (e === 'soplo' || e === 'revienta') s.golpe(e);
+        s.fijar(estadoSonido(k, m.config));
+        const a = performance.now();
+        s.procesar(L, R);
+        ms += performance.now() - a;
+        for (const v of [...L, ...R]) {
+          if (!Number.isFinite(v)) malos++;
+          pico = Math.max(pico, Math.abs(v));
+        }
+      }
+      expect(malos, m.id).toBe(0);
+      expect(pico, m.id).toBeGreaterThan(0.1);
+      expect(pico, m.id).toBeLessThan(0.99);
+      if (m.config.cilindros === 16) expect(ms / 6000, m.id).toBeLessThan(0.25);
+    }
+  }, 60000);
+});

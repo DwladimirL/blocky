@@ -15,6 +15,8 @@ export default defineConfig({
     // Rapier compat lleva su WebAssembly dentro del JS: desde F14 (D-124) va en su propio trozo, `modulo-fisica-*.js` (~1,7 MB con gzip), que se
     // carga con `import()` tras mostrar el taller (`src/fisica/cargar.ts`). El precache de abajo lo incluye por `globPatterns` (js).
     chunkSizeWarningLimit: 6000,
+    // F21: el taller de motores es una segunda página, con su propio trozo: el taller de vehículos no lo carga.
+    rollupOptions: { input: ['index.html', 'motores.html'] },
   },
   plugins: [
     // BL-MJ-1: jugar sin conexión e instalar como app. El registro lo hace src/pwa/registro.ts (placa «Hay una versión nueva»).

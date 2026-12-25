@@ -1,0 +1,241 @@
+// Taller de motores (F21) · qué es un motor aquí: sus medidas, sus topes, los motores de fábrica y cómo se guarda. Puro: sin DOM ni Web Audio.
+
+export type Disposicion = 'linea' | 'v' | 'boxer' | 'radial';
+export type Ciguenal = 'normal' | 'cruzado' | 'juntos';
+export type Combustible = 'regular' | 'premium' | 'carrera' | 'e85' | 'metanol' | 'nitro' | 'diesel';
+export type Aspiracion = 'natural' | 'turbo' | 'compresor';
+export type Cruce = 'separados' | 'h' | 'x' | 'junto';
+export type Internos = 'serie' | 'forjados' | 'competicion';
+
+export interface ConfigMotor {
+  nombre: string;
+  disposicion: Disposicion;
+  cilindros: number;
+  /** Ángulo entre las dos bancadas de un motor en V, en grados. */
+  anguloV: number;
+  ciguenal: Ciguenal;
+  /** Muñones partidos: el encendido queda parejo aunque el ángulo de la V no sea el ideal. */
+  munonesPartidos: boolean;
+  diametroMm: number;
+  carreraMm: number;
+  compresion: number;
+  internos: Internos;
+  volanteKg: number;
+  rpmCorte: number;
+  levaDuracionGrados: number;
+  levaAlzadaMm: number;
+  levaSeparacionGrados: number;
+  combustible: Combustible;
+  /** λ: 1 es la mezcla justa; menos es rica; más es pobre. */
+  mezcla: number;
+  aspiracion: Aspiracion;
+  presionBar: number;
+  turbos: number;
+  /** De 0 (chico: responde pronto) a 100 (grande: respira arriba). */
+  turboTamano: number;
+  intercooler: boolean;
+  escapeDiametroMm: number;
+  escapeLargoM: number;
+  silenciador: number;
+  tubosParejos: boolean;
+  cruce: Cruce;
+  petardeo: number;
+  marchas: number[];
+  relacionFinal: number;
+  cambioMs: number;
+  masaCarroKg: number;
+  radioRuedaM: number;
+  /** Agarre de las llantas: 1,1 de calle, 1,6 de pista, 4 de dragster. */
+  agarre: number;
+  /** Con él, el motor nunca se rompe por más que se le pida. */
+  irrompible: boolean;
+}
+
+export type ClaveNumero = {
+  [K in keyof ConfigMotor]: ConfigMotor[K] extends number ? K : never;
+}[keyof ConfigMotor];
+
+export interface Rango {
+  min: number;
+  max: number;
+  paso: number;
+}
+
+export const RANGOS: Record<ClaveNumero, Rango> = {
+  cilindros: { min: 1, max: 16, paso: 1 },
+  anguloV: { min: 15, max: 170, paso: 1 },
+  diametroMm: { min: 30, max: 200, paso: 0.2 },
+  carreraMm: { min: 30, max: 200, paso: 0.2 },
+  compresion: { min: 6, max: 22, paso: 0.1 },
+  volanteKg: { min: 2, max: 40, paso: 0.5 },
+  rpmCorte: { min: 1500, max: 20000, paso: 100 },
+  levaDuracionGrados: { min: 200, max: 330, paso: 1 },
+  levaAlzadaMm: { min: 4, max: 18, paso: 0.1 },
+  levaSeparacionGrados: { min: 98, max: 120, paso: 1 },
+  mezcla: { min: 0.7, max: 1.2, paso: 0.01 },
+  presionBar: { min: 0.1, max: 4, paso: 0.1 },
+  turbos: { min: 1, max: 4, paso: 1 },
+  turboTamano: { min: 0, max: 100, paso: 5 },
+  escapeDiametroMm: { min: 20, max: 150, paso: 1 },
+  escapeLargoM: { min: 0.3, max: 6, paso: 0.1 },
+  silenciador: { min: 0, max: 100, paso: 5 },
+  petardeo: { min: 0, max: 100, paso: 5 },
+  relacionFinal: { min: 1.5, max: 8, paso: 0.01 },
+  cambioMs: { min: 40, max: 900, paso: 10 },
+  masaCarroKg: { min: 100, max: 5000, paso: 10 },
+  radioRuedaM: { min: 0.2, max: 0.7, paso: 0.005 },
+  agarre: { min: 0.3, max: 4.5, paso: 0.05 },
+};
+
+export const RANGO_MARCHA: Rango = { min: 0.4, max: 8, paso: 0.01 };
+export const MARCHAS_MAX = 9;
+
+export interface DatosCombustible {
+  nombre: string;
+  /** Octanaje de bomba en Estados Unidos (AKI). El diésel no detona así: null. */
+  octanaje: number | null;
+  /** Energía por kg de combustible, en MJ. */
+  energiaMJkg: number;
+  /** Kilos de aire por kilo de combustible en la mezcla justa. */
+  aire: number;
+  /** Aire de más que entra porque el combustible enfría la carga al evaporarse (fracción). */
+  frio: number;
+  densidadKgL: number;
+  nota: string;
+}
+
+// Energía y mezcla justa: valores de manual redondeados; octanaje del nitro y del metanol, aproximado.
+export const COMBUSTIBLES: Record<Combustible, DatosCombustible> = {
+  regular: { nombre: 'Regular 87', octanaje: 87, energiaMJkg: 43.4, aire: 14.7, frio: 0, densidadKgL: 0.745, nota: 'Barata. Detona pronto si comprimes mucho.' },
+  premium: { nombre: 'Premium 91', octanaje: 91, energiaMJkg: 43.4, aire: 14.7, frio: 0, densidadKgL: 0.75, nota: 'La de los deportivos: aguanta más compresión.' },
+  carrera: { nombre: 'De carrera 110', octanaje: 110, energiaMJkg: 43.2, aire: 14.7, frio: 0.01, densidadKgL: 0.74, nota: 'Aguanta mucha compresión y mucho turbo.' },
+  e85: { nombre: 'Etanol E85', octanaje: 102, energiaMJkg: 29.2, aire: 9.8, frio: 0.05, densidadKgL: 0.78, nota: 'Enfría el motor y aguanta turbo, pero gasta más.' },
+  metanol: { nombre: 'Metanol', octanaje: 108, energiaMJkg: 19.9, aire: 6.45, frio: 0.1, densidadKgL: 0.79, nota: 'Muy frío y muy potente. Gasta más del doble.' },
+  nitro: { nombre: 'Nitrometano', octanaje: 96, energiaMJkg: 11.3, aire: 1.7, frio: 0.12, densidadKgL: 1.13, nota: 'Lleva su propio oxígeno: el doble de energía. Rompe motores.' },
+  diesel: { nombre: 'Diésel', octanaje: null, energiaMJkg: 42.6, aire: 14.5, frio: 0, densidadKgL: 0.84, nota: 'Sin bujía: enciende por compresión. Pide 14:1 o más y gira poco.' },
+};
+
+/** Cuánto aguantan las piezas de adentro: velocidad media del pistón y empuje medio (presión media efectiva). Topes del juego, no de un fabricante. */
+export const INTERNOS: Record<Internos, { nombre: string; pistonMs: number; empujeBar: number; nota: string }> = {
+  serie: { nombre: 'De serie', pistonMs: 24, empujeBar: 22, nota: 'Para la calle.' },
+  forjados: { nombre: 'Forjados', pistonMs: 28, empujeBar: 40, nota: 'Aguantan turbo y más giro.' },
+  competicion: { nombre: 'De competición', pistonMs: 34, empujeBar: 90, nota: 'Lo más fuerte que hay.' },
+};
+
+const base: ConfigMotor = {
+  nombre: 'Mi motor',
+  disposicion: 'v',
+  cilindros: 8,
+  anguloV: 90,
+  ciguenal: 'cruzado',
+  munonesPartidos: false,
+  diametroMm: 102.2,
+  carreraMm: 94.6,
+  compresion: 11.3,
+  internos: 'serie',
+  volanteKg: 9,
+  rpmCorte: 7200,
+  levaDuracionGrados: 260,
+  levaAlzadaMm: 11,
+  levaSeparacionGrados: 112,
+  combustible: 'premium',
+  mezcla: 0.88,
+  aspiracion: 'natural',
+  presionBar: 0.8,
+  turbos: 1,
+  turboTamano: 40,
+  intercooler: true,
+  escapeDiametroMm: 70,
+  escapeLargoM: 2.6,
+  silenciador: 25,
+  tubosParejos: true,
+  cruce: 'h',
+  petardeo: 60,
+  marchas: [4.38, 2.86, 1.92, 1.37, 1, 0.82, 0.73],
+  relacionFinal: 2.82,
+  cambioMs: 100,
+  masaCarroKg: 1710,
+  radioRuedaM: 0.327,
+  agarre: 1.2,
+  irrompible: false,
+};
+
+export interface MotorDeFabrica {
+  id: string;
+  resumen: string;
+  config: ConfigMotor;
+}
+
+const de = (id: string, resumen: string, cambios: Partial<ConfigMotor>): MotorDeFabrica => ({ id, resumen, config: { ...base, marchas: [...base.marchas], ...cambios } });
+
+/**
+ * Los motores de fábrica. Se llaman por lo que son, sin marcas. El primero lleva las cifras publicadas del V8 atmosférico de 6 208 cm³ de referencia (diámetro, carrera,
+ * compresión, marchas y relación final); lo demás (levas, escape, volante) es un supuesto que se afinó para dar su potencia.
+ */
+export const DE_FABRICA: readonly MotorDeFabrica[] = [
+  de('v8-cruzado', 'V8 atmosférico de cigüeñal cruzado, 7 marchas de 100 ms. Ronco abajo, rabioso arriba.', { nombre: 'V8 6.2 atmosférico' }),
+  de('v8-plano', 'Las explosiones se turnan de lado a lado: chilla en vez de roncar.', { nombre: 'V8 de cigüeñal plano', ciguenal: 'normal', diametroMm: 94, carreraMm: 81, compresion: 12, rpmCorte: 9000, levaDuracionGrados: 285, levaAlzadaMm: 12, volanteKg: 5, silenciador: 15, escapeLargoM: 1.8, cruce: 'x', masaCarroKg: 1470, marchas: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84, 0.69], relacionFinal: 4.4, internos: 'forjados', cambioMs: 60 }),
+  de('l4-turbo', 'Cuatro en línea con un turbo grande. Silba y sopla.', { nombre: 'Cuatro turbo', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 86, carreraMm: 86, compresion: 9, rpmCorte: 7600, aspiracion: 'turbo', presionBar: 1.5, turboTamano: 55, internos: 'forjados', volanteKg: 6, escapeDiametroMm: 76, escapeLargoM: 3, silenciador: 20, cruce: 'junto', petardeo: 80, combustible: 'carrera', masaCarroKg: 1350, marchas: [3.6, 2.2, 1.5, 1.15, 0.92, 0.76], relacionFinal: 4.1, cambioMs: 180 }),
+  de('boxer', 'Cuatro cilindros acostados con tubos disparejos: el borboteo de los rallies.', { nombre: 'Bóxer de rally', disposicion: 'boxer', cilindros: 4, ciguenal: 'normal', diametroMm: 99.5, carreraMm: 79, compresion: 8.4, rpmCorte: 7000, aspiracion: 'turbo', presionBar: 1.2, turboTamano: 35, internos: 'forjados', tubosParejos: false, cruce: 'junto', escapeDiametroMm: 74, escapeLargoM: 2.8, silenciador: 20, petardeo: 85, masaCarroKg: 1450, marchas: [3.64, 2.24, 1.59, 1.14, 0.89, 0.71], relacionFinal: 3.9, cambioMs: 200 }),
+  de('v2-moto', 'Dos cilindros a 45° en el mismo muñón: patatas, patatas.', { nombre: 'V2 de moto', cilindros: 2, anguloV: 45, ciguenal: 'normal', diametroMm: 100, carreraMm: 111, compresion: 10, rpmCorte: 5600, levaDuracionGrados: 238, levaAlzadaMm: 11.5, volanteKg: 12, escapeDiametroMm: 45, escapeLargoM: 0.9, silenciador: 10, cruce: 'separados', petardeo: 40, masaCarroKg: 390, radioRuedaM: 0.32, marchas: [3.34, 2.3, 1.72, 1.39, 1.19, 1], relacionFinal: 2.9, cambioMs: 220 }),
+  de('v10', 'Diez cilindros a 18 000 rpm: el grito de las carreras de antes.', { nombre: 'V10 de carreras', cilindros: 10, anguloV: 72, ciguenal: 'normal', diametroMm: 96, carreraMm: 41.4, compresion: 13.5, internos: 'competicion', rpmCorte: 18500, levaDuracionGrados: 315, levaAlzadaMm: 14, volanteKg: 2, combustible: 'carrera', escapeDiametroMm: 60, escapeLargoM: 0.8, silenciador: 0, cruce: 'separados', petardeo: 50, masaCarroKg: 680, agarre: 1.7, radioRuedaM: 0.33, marchas: [2.9, 2.2, 1.8, 1.52, 1.32, 1.17, 1.05], relacionFinal: 5.6, cambioMs: 40 }),
+  de('v8-compresor', 'V8 americano con compresor y levas bravas: tiembla en ralentí y silba al pisarlo.', { nombre: 'V8 con compresor', diametroMm: 103.9, carreraMm: 90.9, compresion: 9.5, internos: 'forjados', rpmCorte: 6600, levaDuracionGrados: 284, levaAlzadaMm: 14, levaSeparacionGrados: 108, aspiracion: 'compresor', presionBar: 0.8, combustible: 'premium', escapeDiametroMm: 76, silenciador: 10, cruce: 'h', petardeo: 50, masaCarroKg: 1950, marchas: [4.71, 3.14, 2.1, 1.67, 1.29, 1, 0.84, 0.67], relacionFinal: 2.62, cambioMs: 160, radioRuedaM: 0.36 }),
+  de('diesel', 'Seis cilindros enormes de camión: golpea, empuja y gira despacio.', { nombre: 'Diésel de camión', disposicion: 'linea', cilindros: 6, ciguenal: 'normal', diametroMm: 137, carreraMm: 169, compresion: 17, internos: 'forjados', rpmCorte: 2300, levaDuracionGrados: 215, levaAlzadaMm: 14, volanteKg: 40, combustible: 'diesel', mezcla: 1.2, aspiracion: 'turbo', presionBar: 2, turboTamano: 30, escapeDiametroMm: 125, escapeLargoM: 4, silenciador: 35, cruce: 'junto', petardeo: 0, masaCarroKg: 5000, radioRuedaM: 0.5, marchas: [8, 5.6, 3.9, 2.7, 1.9, 1.35, 1, 0.78], relacionFinal: 3.4, cambioMs: 500 }),
+  de('uno', 'Un solo cilindro: cada explosión se oye.', { nombre: 'Monocilíndrico', disposicion: 'linea', cilindros: 1, ciguenal: 'normal', diametroMm: 97, carreraMm: 60.8, compresion: 12, internos: 'forjados', rpmCorte: 10500, levaDuracionGrados: 280, volanteKg: 2, escapeDiametroMm: 45, escapeLargoM: 1, silenciador: 10, cruce: 'junto', petardeo: 70, masaCarroKg: 190, radioRuedaM: 0.33, marchas: [2.6, 1.9, 1.5, 1.2, 1], relacionFinal: 7.5, cambioMs: 120 }),
+  de('radial', 'Nueve cilindros en estrella, como los aviones viejos.', { nombre: 'Estrella de avión', disposicion: 'radial', cilindros: 9, ciguenal: 'normal', diametroMm: 155, carreraMm: 174, compresion: 6.5, rpmCorte: 2600, levaDuracionGrados: 230, volanteKg: 40, escapeDiametroMm: 90, escapeLargoM: 0.6, silenciador: 0, cruce: 'junto', petardeo: 40, combustible: 'carrera', masaCarroKg: 3000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
+  de('locura', 'V16 con cuatro turbos y nitrometano. Algo va a pasar.', { nombre: 'Locura V16', cilindros: 16, anguloV: 45, ciguenal: 'normal', diametroMm: 110, carreraMm: 95, compresion: 7, internos: 'competicion', rpmCorte: 9000, levaDuracionGrados: 295, levaAlzadaMm: 15, combustible: 'nitro', aspiracion: 'turbo', presionBar: 3, turbos: 4, turboTamano: 70, escapeDiametroMm: 120, escapeLargoM: 0.7, silenciador: 0, cruce: 'separados', petardeo: 100, volanteKg: 14, masaCarroKg: 1100, agarre: 4, marchas: [3, 2, 1.5, 1.15, 0.9, 0.7], relacionFinal: 3 }),
+];
+
+export const motorBase = (): ConfigMotor => copiar(DE_FABRICA[0]!.config);
+export const copiar = (c: ConfigMotor): ConfigMotor => ({ ...c, marchas: [...c.marchas] });
+
+const acotar = (v: number, r: Rango) => Math.min(r.max, Math.max(r.min, v));
+
+/** ¿Cabe este cigüeñal en este motor? El cruzado solo cambia algo en un V8, y en un dos o un cuatro en línea. */
+export function admiteCruzado(c: Pick<ConfigMotor, 'disposicion' | 'cilindros'>): boolean {
+  return (c.disposicion === 'v' && c.cilindros === 8) || (c.disposicion === 'linea' && (c.cilindros === 2 || c.cilindros === 4));
+}
+
+/** El número de cilindros más cercano que admite la disposición: par en V y bóxer, impar de 3 a 9 en estrella. */
+export function cilindrosPosibles(d: Disposicion): number[] {
+  if (d === 'linea') return [1, 2, 3, 4, 5, 6, 8];
+  if (d === 'v') return [2, 4, 6, 8, 10, 12, 16];
+  if (d === 'boxer') return [2, 4, 6, 8, 12];
+  return [3, 5, 7, 9];
+}
+
+const LISTAS = {
+  disposicion: ['linea', 'v', 'boxer', 'radial'],
+  ciguenal: ['normal', 'cruzado', 'juntos'],
+  combustible: Object.keys(COMBUSTIBLES),
+  aspiracion: ['natural', 'turbo', 'compresor'],
+  cruce: ['separados', 'h', 'x', 'junto'],
+  internos: Object.keys(INTERNOS),
+} as const;
+
+/** Deja un motor (o lo que venga de un archivo) dentro de sus topes; lo que falta o está mal escrito toma el valor del motor base. */
+export function normalizar(entrada: unknown): ConfigMotor {
+  const e = (entrada && typeof entrada === 'object' ? entrada : {}) as Record<string, unknown>;
+  const s = motorBase();
+  const r = s as unknown as Record<string, unknown>;
+  for (const k of Object.keys(RANGOS) as ClaveNumero[]) {
+    const v = e[k];
+    if (typeof v === 'number' && Number.isFinite(v)) r[k] = acotar(v, RANGOS[k]);
+  }
+  for (const k of Object.keys(LISTAS) as (keyof typeof LISTAS)[]) {
+    if ((LISTAS[k] as readonly unknown[]).includes(e[k])) r[k] = e[k];
+  }
+  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
+  if (typeof e.nombre === 'string' && e.nombre.trim()) s.nombre = e.nombre.trim().slice(0, 40);
+  if (Array.isArray(e.marchas)) {
+    const m = e.marchas.filter((x): x is number => typeof x === 'number' && Number.isFinite(x)).slice(0, MARCHAS_MAX);
+    if (m.length) s.marchas = m.map((x) => acotar(x, RANGO_MARCHA));
+  }
+  const posibles = cilindrosPosibles(s.disposicion);
+  s.cilindros = posibles.reduce((a, b) => (Math.abs(b - s.cilindros) < Math.abs(a - s.cilindros) ? b : a));
+  s.turbos = Math.round(s.turbos);
+  if (s.ciguenal === 'cruzado' && !admiteCruzado(s)) s.ciguenal = 'normal';
+  // Una sola fila de cilindros tiene un solo colector: no hay nada que cruzar.
+  if (s.disposicion === 'linea' || s.disposicion === 'radial') s.cruce = 'junto';
+  return s;
+}

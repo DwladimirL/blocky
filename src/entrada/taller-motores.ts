@@ -1,0 +1,67 @@
+// Nodo `entrada-controles` · taller de motores (F21): teclas → acciones abstractas. La pantalla no lee teclas: recibe estas acciones y un eje de gas y de freno de 0 a 1.
+// Al perder el foco, el gas y el freno vuelven a 0.
+
+export type AccionMotor = 'encender' | 'subir' | 'bajar' | 'salida' | 'camara-lenta';
+
+export const TECLAS_MOTOR: Readonly<Record<string, AccionMotor | 'gas' | 'freno'>> = {
+  ArrowUp: 'gas',
+  KeyW: 'gas',
+  Space: 'gas',
+  ArrowDown: 'freno',
+  KeyS: 'freno',
+  ArrowRight: 'subir',
+  KeyE: 'subir',
+  ArrowLeft: 'bajar',
+  KeyQ: 'bajar',
+  KeyR: 'encender',
+  KeyT: 'salida',
+  KeyL: 'camara-lenta',
+};
+
+export interface OyenteMotor {
+  accion(a: AccionMotor): void;
+  eje(eje: 'gas' | 'freno', valor: number): void;
+}
+
+/** Los controles que usan estas mismas teclas para lo suyo: ahí mandan ellos. */
+function ocupada(e: KeyboardEvent): boolean {
+  const t = e.target as Element | null;
+  if (!t?.closest) return false;
+  if (t.closest('input:not([type="range"]), textarea, select, [contenteditable]')) return true;
+  if (t.closest('input[type="range"], [role="tab"], [role="radio"]') && e.code.startsWith('Arrow')) return true;
+  return e.code === 'Space' && !!t.closest('button, summary, a[href], input');
+}
+
+export function conectarTeclasMotor(oyente: OyenteMotor, ventana: Window = window): () => void {
+  const puestas = new Set<string>();
+  const eje = (cual: 'gas' | 'freno') => oyente.eje(cual, [...puestas].some((k) => TECLAS_MOTOR[k] === cual) ? 1 : 0);
+  const baja = (e: KeyboardEvent) => {
+    const a = TECLAS_MOTOR[e.code];
+    if (!a || e.ctrlKey || e.metaKey || e.altKey || ocupada(e)) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (a === 'gas' || a === 'freno') {
+      puestas.add(e.code);
+      eje(a);
+    } else oyente.accion(a);
+  };
+  const sube = (e: KeyboardEvent) => {
+    const a = TECLAS_MOTOR[e.code];
+    if (puestas.delete(e.code) && (a === 'gas' || a === 'freno')) eje(a);
+  };
+  const suelta = () => {
+    puestas.clear();
+    oyente.eje('gas', 0);
+    oyente.eje('freno', 0);
+  };
+  ventana.addEventListener('keydown', baja);
+  ventana.addEventListener('keyup', sube);
+  ventana.addEventListener('blur', suelta);
+  ventana.document.addEventListener('visibilitychange', suelta);
+  return () => {
+    ventana.removeEventListener('keydown', baja);
+    ventana.removeEventListener('keyup', sube);
+    ventana.removeEventListener('blur', suelta);
+    ventana.document.removeEventListener('visibilitychange', suelta);
+  };
+}

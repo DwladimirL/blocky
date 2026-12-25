@@ -1,0 +1,605 @@
+// Taller de motores (F21) · la pantalla: pestañas con los controles, el motor en 3D, las cifras con su curva y los mandos. HTML y CSS sobre el lienzo (D-3).
+import { conectarTeclasMotor, type AccionMotor } from '../entrada/taller-motores';
+import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, copiar, normalizar, type ConfigMotor, type Rango } from './modelo';
+import { HP_POR_KW, calcular, fmt, type ResultadoMotor } from './calculo';
+import { Marcha } from './marcha';
+import { EscenaMotor } from './escena';
+import { SonidoMotor, type Lugar } from './sonido';
+import { configSonido, estadoSonido } from './a-sonido';
+import { FICHAS, type Campo, type CampoNumero, type IdFicha } from './fichas';
+import { MEZCLA_NORMAL, type MezclaSonido } from './sintesis';
+import { conMotor, guardarAjustes, guardarMios, guardarUltimo, leerAjustes, leerMios, leerUltimo } from './guardados';
+
+const almacen = (() => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+})();
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (x) => `&#${x.charCodeAt(0)};`);
+const $ = <T extends Element = HTMLElement>(s: string, en: ParentNode = document) => en.querySelector<T>(s)!;
+
+const MEZCLAS: { clave: keyof MezclaSonido; nombre: string; nota: string }[] = [
+  { clave: 'escape', nombre: 'Escape', nota: 'Lo que sale por los tubos.' },
+  { clave: 'ronco', nombre: 'Ronco', nota: 'Más grave y más lleno.' },
+  { clave: 'aspero', nombre: 'Áspero', nota: 'Más rabioso y más sucio al acelerar.' },
+  { clave: 'admision', nombre: 'Admisión', nota: 'El motor tragando aire.' },
+  { clave: 'mecanica', nombre: 'Mecánica', nota: 'El tictac de las válvulas.' },
+  { clave: 'soplador', nombre: 'Turbo o compresor', nota: 'El silbido y el soplido.' },
+];
+
+const HTML = `
+<header class="tm-cab">
+  <a class="tm-boton" href="./index.html" aria-label="Volver al taller de Blocky">← Blocky</a>
+  <h1 class="tm-titulo">Taller de motores</h1>
+  <label class="tm-nombre"><span>Nombre</span><input id="tm-nombre" maxlength="40" autocomplete="off"></label>
+  <button class="tm-boton" data-a="guardar">Guardar</button>
+  <span class="tm-dicho" role="status" id="tm-dicho"></span>
+</header>
+<section class="tm-panel" aria-label="Piezas del motor">
+  <div class="tm-tabs" role="tablist" aria-label="Partes del motor">${FICHAS.map((f) => `<button role="tab" id="tab-${f.id}" aria-controls="tm-ficha" data-ficha="${f.id}">${f.nombre}</button>`).join('')}</div>
+  <div class="tm-ficha" id="tm-ficha" role="tabpanel" tabindex="-1"></div>
+</section>
+<section class="tm-vista" aria-label="El motor en 3D">
+  <canvas id="tm-lienzo" aria-label="Motor en 3D: arrastra para girarlo, pellizca o usa la rueda para acercarlo"></canvas>
+  <div class="tm-sobre">
+    <button class="tm-boton" data-a="cerrado" aria-pressed="false">Ver cerrado</button>
+    <button class="tm-boton" data-a="lento" title="Cámara lenta (L)">Cámara lenta</button>
+    <span id="tm-lento" class="tm-nota"></span>
+  </div>
+  <div class="tm-roto" id="tm-roto" hidden role="alert"><strong>¡Se rompió!</strong><p id="tm-causa"></p><button class="tm-boton tm-fuerte" data-a="reparar">Reparar</button></div>
+</section>
+<section class="tm-cifras" aria-label="Lo que da este motor">
+  <ul id="tm-avisos"></ul>
+  <figure class="tm-curva"><figcaption><b class="par">Par</b> y <b class="pot">potencia</b> según las vueltas <span id="tm-antes" hidden>· a rayas, antes del cambio</span></figcaption><svg id="tm-curva" role="img" aria-label="Curva de par y potencia"></svg></figure>
+  <dl id="tm-cifras"></dl>
+</section>
+<section class="tm-mandos" aria-label="Mandos">
+  <div class="tm-llave"><button class="tm-encender" data-a="encender">Encender</button><span class="tm-nota">Tecla R</span></div>
+  <svg class="tm-reloj" id="tm-reloj" viewBox="0 0 220 176" role="img" aria-label="Cuentavueltas"></svg>
+  <div class="tm-lecturas">
+    <p><b id="tm-kmh">0</b> <span>km/h</span></p>
+    <p id="tm-lbar" hidden><b id="tm-bar">0,0</b> <span>bar de presión</span></p>
+    <p class="tm-dano" id="tm-ldano" hidden><span>Castigo</span><meter id="tm-dano" min="0" max="1" high="0.6" optimum="0" value="0"></meter></p>
+    <p id="tm-prueba" class="tm-nota"></p>
+  </div>
+  <div class="tm-caja">
+    <div class="tm-cambios"><button class="tm-boton" data-a="bajar" aria-label="Bajar marcha (flecha izquierda)">−</button><output id="tm-marcha" aria-label="Marcha">N</output><button class="tm-boton" data-a="subir" aria-label="Subir marcha (flecha derecha)">+</button></div>
+    <button class="tm-boton" data-a="auto" aria-pressed="true">Caja automática</button>
+    <button class="tm-boton" data-a="salida" title="Tecla T">Salida a fondo</button>
+  </div>
+  <div class="tm-pedales">
+    <div class="tm-pedal tm-freno" data-eje="freno" role="slider" tabindex="0" aria-label="Freno (flecha abajo)" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><span>Freno</span></div>
+    <div class="tm-pedal" data-eje="gas" role="slider" tabindex="0" aria-label="Acelerador (flecha arriba o espacio)" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><span>Gas</span></div>
+  </div>
+</section>`;
+
+export class Pantalla {
+  private c: ConfigMotor = leerUltimo(almacen);
+  private r: ResultadoMotor;
+  private antes: ResultadoMotor | null = null;
+  private antesHasta = 0;
+  private readonly m: Marcha;
+  private readonly escena: EscenaMotor;
+  private readonly sonido = new SonidoMotor();
+  private readonly ajustes = leerAjustes(almacen);
+  private ficha: IdFicha = 'motores';
+  private mios = leerMios(almacen);
+  private rehacer = false;
+  private cuadroPrevio = 0;
+  private marchaPintada = '';
+  private readonly raiz: HTMLElement;
+
+  constructor(raiz: HTMLElement) {
+    this.raiz = raiz;
+    raiz.innerHTML = HTML;
+    this.r = calcular(this.c);
+    this.m = new Marcha(this.c);
+    const lienzo = $<HTMLCanvasElement>('#tm-lienzo');
+    this.escena = new EscenaMotor(lienzo);
+    const caja = $('.tm-vista');
+    const mide = new ResizeObserver(() => {
+      this.escena.medir(caja.clientWidth, caja.clientHeight);
+      this.pintarCurva();
+    });
+    mide.observe(caja);
+    mide.observe($('#tm-curva'));
+    this.escena.medir(caja.clientWidth, caja.clientHeight);
+    this.sonido.ponerVolumen(this.ajustes.volumen);
+    this.sonido.ponerLugar(this.ajustes.lugar);
+    $<HTMLInputElement>('#tm-nombre').value = this.c.nombre;
+    this.conectar();
+    this.abrir('motores');
+    this.aplicar(true);
+    requestAnimationFrame((t) => this.cuadro(t));
+  }
+
+  // — Cambios del motor —
+  /** Recuerda cómo era antes de tocar, para decir cuánto ganó o perdió. Un arrastre entero cuenta como un solo cambio. */
+  private recordar(): void {
+    const ya = performance.now();
+    if (ya > this.antesHasta) this.antes = this.r;
+    this.antesHasta = ya + 1500;
+  }
+
+  private cambiar(cambio: Partial<ConfigMotor>, repintar = false): void {
+    this.recordar();
+    this.c = normalizar({ ...this.c, ...cambio });
+    this.aplicar(false);
+    if (repintar) this.pintarFicha();
+  }
+
+  private cargar(c: ConfigMotor): void {
+    this.antes = null;
+    this.antesHasta = 0;
+    this.c = copiar(normalizar(c));
+    $<HTMLInputElement>('#tm-nombre').value = this.c.nombre;
+    if (this.m.estado === 'roto') this.m.reparar();
+    this.m.pedirMarcha(0);
+    this.aplicar(true);
+  }
+
+  private aplicar(todo: boolean): void {
+    this.r = this.m.configurar(this.c);
+    this.sonar();
+    this.rehacer = true;
+    guardarUltimo(almacen, this.c);
+    this.pintarCifras();
+    this.pintarCurva();
+    this.pintarReloj();
+    if (todo) this.pintarFicha();
+  }
+
+  private sonar(): void {
+    this.sonido.configurar(configSonido(this.c, this.r, this.ajustes.mezcla));
+  }
+
+  // — Fichas —
+  private abrir(id: IdFicha): void {
+    this.ficha = id;
+    for (const b of this.raiz.querySelectorAll<HTMLElement>('[data-ficha]')) {
+      const si = b.dataset.ficha === id;
+      b.setAttribute('aria-selected', String(si));
+      b.tabIndex = si ? 0 : -1;
+    }
+    $('#tm-ficha').setAttribute('aria-labelledby', `tab-${id}`);
+    $('#tm-ficha').scrollTop = 0;
+    this.pintarFicha();
+  }
+
+  private pintarFicha(): void {
+    const caja = $('#tm-ficha');
+    const foco = (document.activeElement as HTMLElement | null)?.id;
+    if (this.ficha === 'motores') caja.innerHTML = this.htmlMotores();
+    else if (this.ficha === 'sonido') caja.innerHTML = this.htmlSonido();
+    else caja.innerHTML = FICHAS.find((f) => f.id === this.ficha)!.campos.filter((x) => !x.si || x.si(this.c)).map((x) => this.htmlCampo(x)).join('') + (this.ficha === 'caja' ? this.htmlMarchas() : '');
+    if (foco && foco !== 'tm-ficha') document.getElementById(foco)?.focus({ preventScroll: true });
+  }
+
+  private htmlMotores(): string {
+    const tarjeta = (c: ConfigMotor, resumen: string, dato: string, borrar = '') =>
+      `<li><button class="tm-motor" ${dato} aria-pressed="${c.nombre === this.c.nombre}"><b>${esc(c.nombre)}</b><small>${esc(resumen)}</small></button>${borrar}</li>`;
+    const mios = this.mios.map((c, i) => {
+      const r = calcular(c);
+      return tarjeta(c, `${fmt(r.cilindradaCm3 / 1000, 1)} L · ${fmt(r.potenciaKW * HP_POR_KW)} hp`, `data-mio="${i}"`, `<button class="tm-boton tm-quitar" data-quitar="${i}" aria-label="Quitar ${esc(c.nombre)}">✕</button>`);
+    });
+    return `<h2>Mis motores</h2>${mios.length ? `<ul class="tm-lista">${mios.join('')}</ul>` : '<p class="tm-nota">Cambia lo que quieras, ponle nombre y toca «Guardar».</p>'}
+      <h2>Para empezar</h2><ul class="tm-lista">${DE_FABRICA.map((f, i) => tarjeta(f.config, f.resumen, `data-fabrica="${i}"`)).join('')}</ul>`;
+  }
+
+  private deslizador(id: string, nombre: string, valor: number, r: Rango, unidad: string, dec: number, nota: string): string {
+    return `<div class="tm-campo"><label for="${id}">${nombre}</label><output id="${id}-v">${fmt(valor, dec)} ${unidad}</output>
+      <div class="tm-desliza"><button class="tm-boton" data-paso="-1" data-de="${id}" aria-label="Bajar ${nombre}">−</button><input type="range" id="${id}" min="${r.min}" max="${r.max}" step="${r.paso}" value="${valor}"><button class="tm-boton" data-paso="1" data-de="${id}" aria-label="Subir ${nombre}">+</button></div>
+      <p class="tm-nota">${nota}</p></div>`;
+  }
+
+  private htmlCampo(x: Campo): string {
+    if (x.tipo === 'numero') return this.deslizador(`c-${x.clave}`, x.nombre, this.c[x.clave], RANGOS[x.clave], x.unidad, x.decimales, x.nota);
+    if (x.tipo === 'sino') return `<div class="tm-campo"><label class="tm-sino"><input type="checkbox" id="c-${x.clave}" ${this.c[x.clave] ? 'checked' : ''}><span>${x.nombre}</span></label><p class="tm-nota">${x.nota}</p></div>`;
+    const v = this.c[x.clave];
+    return `<fieldset class="tm-campo"><legend>${x.nombre}</legend><div class="tm-opciones">${x.opciones(this.c).map((o) => `<label><input type="radio" name="c-${x.clave}" id="c-${x.clave}-${o.valor}" value="${o.valor}" ${o.valor === v ? 'checked' : ''}><span>${o.texto}</span></label>`).join('')}</div><p class="tm-nota">${x.nota(this.c)}</p></fieldset>`;
+  }
+
+  private htmlMarchas(): string {
+    const { marchas } = this.c;
+    return `<h2>Marchas</h2><p class="tm-nota">Número alto: más empuje y menos velocidad. Al lado, hasta cuánto llega cada una en el corte.</p>${marchas.map((x, i) => this.deslizador(`g-${i}`, `${i + 1}.ª`, x, RANGO_MARCHA, `:1 · ${fmt(this.topeMarcha(i))} km/h`, 2, '')).join('')}
+      <div class="tm-fila"><button class="tm-boton" data-a="mas-marcha" ${marchas.length >= MARCHAS_MAX ? 'disabled' : ''}>+ Marcha</button><button class="tm-boton" data-a="menos-marcha" ${marchas.length <= 1 ? 'disabled' : ''}>− Marcha</button></div>`;
+  }
+
+  private topeMarcha(i: number): number {
+    return ((this.c.rpmCorte * Math.PI) / 30 / (this.c.marchas[i]! * this.c.relacionFinal)) * this.c.radioRuedaM * 3.6;
+  }
+
+  private htmlSonido(): string {
+    const l: [Lugar, string][] = [['aire', 'Al aire libre'], ['garaje', 'Garaje'], ['tunel', 'Túnel']];
+    const r = { min: 0, max: 200, paso: 5 };
+    return `${this.deslizador('s-volumen', 'Volumen', Math.round(this.ajustes.volumen * 100), { min: 0, max: 100, paso: 5 }, '%', 0, '')}
+      <fieldset class="tm-campo"><legend>Dónde suena</legend><div class="tm-opciones">${l.map(([v, t]) => `<label><input type="radio" name="s-lugar" id="s-lugar-${v}" value="${v}" ${v === this.ajustes.lugar ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
+      <h2>Afínalo a tu oído</h2>${MEZCLAS.map((x) => this.deslizador(`m-${x.clave}`, x.nombre, Math.round(this.ajustes.mezcla[x.clave] * 100), r, '%', 0, x.nota)).join('')}
+      <button class="tm-boton" data-a="mezcla-normal">Volver al sonido normal</button>`;
+  }
+
+  private entradaFicha(t: HTMLInputElement): void {
+    const v = Number(t.value);
+    const [grupo, ...resto] = t.id.split('-');
+    const clave = resto.join('-');
+    if (t.type === 'radio') {
+      if (t.name === 's-lugar') {
+        this.ajustes.lugar = t.value as Lugar;
+        this.sonido.ponerLugar(this.ajustes.lugar);
+        guardarAjustes(almacen, this.ajustes);
+        return;
+      }
+      const k = t.name.slice(2);
+      this.cambiar({ [k]: k === 'cilindros' ? v : t.value }, true);
+      return;
+    }
+    if (t.type === 'checkbox') return this.cambiar({ [clave]: t.checked });
+    const dice = document.getElementById(`${t.id}-v`);
+    if (grupo === 'c') {
+      this.cambiar({ [clave]: v });
+      const campo = FICHAS.flatMap((f) => f.campos).find((x): x is CampoNumero => x.tipo === 'numero' && x.clave === clave)!;
+      if (dice) dice.textContent = `${fmt(this.c[campo.clave], campo.decimales)} ${campo.unidad}`;
+      if (this.ficha === 'caja') this.c.marchas.forEach((_, i) => this.decirMarcha(i));
+    } else if (grupo === 'g') {
+      const marchas = [...this.c.marchas];
+      marchas[Number(clave)] = v;
+      this.cambiar({ marchas });
+      this.decirMarcha(Number(clave));
+    } else {
+      if (grupo === 'm') {
+        this.ajustes.mezcla[clave as keyof MezclaSonido] = v / 100;
+        this.sonar();
+      } else {
+        this.ajustes.volumen = v / 100;
+        this.sonido.ponerVolumen(this.ajustes.volumen);
+      }
+      if (dice) dice.textContent = `${fmt(v)} %`;
+      guardarAjustes(almacen, this.ajustes);
+    }
+  }
+
+  private decirMarcha(i: number): void {
+    const o = document.getElementById(`g-${i}-v`);
+    if (o) o.textContent = `${fmt(this.c.marchas[i]!, 2)} :1 · ${fmt(this.topeMarcha(i))} km/h`;
+  }
+
+  // — Conexiones —
+  private conectar(): void {
+    const { raiz } = this;
+    raiz.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.id === 'tm-nombre') {
+        this.c.nombre = t.value.trim() || 'Mi motor';
+        guardarUltimo(almacen, this.c);
+      } else if (t.closest('#tm-ficha')) this.entradaFicha(t);
+    });
+    raiz.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLElement>('button');
+      if (!b) return;
+      const d = b.dataset;
+      if (d.ficha) this.abrir(d.ficha as IdFicha);
+      else if (d.fabrica) this.cargar(DE_FABRICA[Number(d.fabrica)]!.config);
+      else if (d.mio) this.cargar(this.mios[Number(d.mio)]!);
+      else if (d.quitar) this.quitar(Number(d.quitar));
+      else if (d.paso) {
+        const t = document.getElementById(d.de!) as HTMLInputElement;
+        if (d.paso === '1') t.stepUp();
+        else t.stepDown();
+        this.entradaFicha(t);
+      } else if (d.a) this.boton(d.a, b);
+    });
+    $('.tm-tabs').addEventListener('keydown', (e) => {
+      const k = (e as KeyboardEvent).key;
+      const salto = k === 'ArrowRight' || k === 'ArrowDown' ? 1 : k === 'ArrowLeft' || k === 'ArrowUp' ? -1 : 0;
+      if (!salto) return;
+      e.preventDefault();
+      const i = FICHAS.findIndex((f) => f.id === this.ficha);
+      const f = FICHAS[(i + salto + FICHAS.length) % FICHAS.length]!;
+      this.abrir(f.id);
+      $(`#tab-${f.id}`).focus();
+    });
+    // Tras tocar un control con el dedo o el ratón, las flechas vuelven a ser gas, freno y marchas. Con Tab, el foco se queda donde está.
+    raiz.addEventListener('pointerup', () => {
+      requestAnimationFrame(() => {
+        const f = document.activeElement as HTMLInputElement | null;
+        if (f && raiz.contains(f) && f.id !== 'tm-nombre') f.blur();
+      });
+    });
+    for (const p of raiz.querySelectorAll<HTMLElement>('.tm-pedal')) this.conectarPedal(p);
+    conectarTeclasMotor({ accion: (a) => this.accion(a), eje: (k, v) => this.eje(k, v) });
+    document.addEventListener('visibilitychange', () => this.sonido.dormir(document.hidden));
+  }
+
+  private conectarPedal(p: HTMLElement): void {
+    const cual = p.dataset.eje as 'gas' | 'freno';
+    let dedo: number | null = null;
+    const lee = (e: PointerEvent) => {
+      const r = p.getBoundingClientRect();
+      // Un toque en medio ya es bastante gas: el último cuarto de arriba es a fondo.
+      this.eje(cual, Math.min(1, Math.max(0.05, (r.bottom - e.clientY) / (r.height * 0.75))));
+    };
+    p.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dedo = e.pointerId;
+      p.setPointerCapture(e.pointerId);
+      void this.sonido.despertar();
+      lee(e);
+    });
+    p.addEventListener('pointermove', (e) => {
+      if (e.pointerId === dedo) lee(e);
+    });
+    const suelta = (e: PointerEvent) => {
+      if (e.pointerId !== dedo) return;
+      dedo = null;
+      this.eje(cual, 0);
+    };
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) p.addEventListener(t, suelta);
+  }
+
+  private eje(cual: 'gas' | 'freno', v: number): void {
+    if (cual === 'gas' && v > 0 && this.m.prueba?.activa) this.m.terminarPrueba();
+    this.m[cual] = v;
+    if (cual === 'freno' && v > 0) this.m.terminarPrueba();
+  }
+
+  private accion(a: AccionMotor): void {
+    if (a === 'camara-lenta') this.boton('lento');
+    else this.boton(a);
+  }
+
+  private boton(a: string, b?: HTMLElement): void {
+    const { m } = this;
+    if (a === 'encender') {
+      void this.sonido.despertar();
+      if (m.estado === 'roto') return this.reparar();
+      if (m.estado === 'apagado') m.encender();
+      else m.apagar();
+    } else if (a === 'subir' || a === 'bajar') {
+      const llega = a === 'subir' ? m.subir() : m.bajar();
+      if (!llega && a === 'bajar' && m.marcha > 1) this.decir('Esa marcha pasaría el motor de vueltas.');
+      if (m.automatica && m.marcha > 0 && a === 'subir' && this.c.marchas.length > 1 && m.velMs > 1) this.ponerAuto(false);
+    } else if (a === 'auto') this.ponerAuto(!m.automatica);
+    else if (a === 'salida') {
+      void this.sonido.despertar();
+      if (m.prueba?.activa) return m.terminarPrueba();
+      if (m.estado === 'roto') this.reparar();
+      if (m.estado === 'apagado') m.encender();
+      this.ponerAuto(true);
+      this.saleEn = m.estado === 'encendido' ? 0.6 : 2;
+    } else if (a === 'reparar') this.reparar();
+    else if (a === 'lento') {
+      this.escena.lento = this.escena.lento === 0 ? 1 : this.escena.lento === 1 ? 1 / 200 : 0;
+    } else if (a === 'cerrado') {
+      const si = b?.getAttribute('aria-pressed') !== 'true';
+      b?.setAttribute('aria-pressed', String(si));
+      this.escena.verCerrado(si);
+    } else if (a === 'guardar') {
+      this.mios = conMotor(this.mios, this.c);
+      this.decir(guardarMios(almacen, this.mios) ? `«${this.c.nombre}» guardado en Mis motores.` : 'Este navegador no deja guardar.');
+      if (this.ficha === 'motores') this.pintarFicha();
+    } else if (a === 'mas-marcha') this.cambiar({ marchas: [...this.c.marchas, Math.max(RANGO_MARCHA.min, this.c.marchas.at(-1)! * 0.82)] }, true);
+    else if (a === 'menos-marcha') this.cambiar({ marchas: this.c.marchas.slice(0, -1) }, true);
+    else if (a === 'mezcla-normal') {
+      this.ajustes.mezcla = { ...MEZCLA_NORMAL };
+      guardarAjustes(almacen, this.ajustes);
+      this.sonar();
+      this.pintarFicha();
+    }
+  }
+
+  private saleEn = 0;
+
+  private ponerAuto(si: boolean): void {
+    this.m.automatica = si;
+    const b = $('[data-a="auto"]');
+    b.setAttribute('aria-pressed', String(si));
+    b.textContent = si ? 'Caja automática' : 'Caja manual';
+  }
+
+  private reparar(): void {
+    this.m.reparar();
+    this.rehacer = true;
+    $('#tm-roto').hidden = true;
+  }
+
+  private quitado: { c: ConfigMotor; i: number } | null = null;
+  private quitar(i: number): void {
+    const c = this.mios[i];
+    if (!c) return;
+    this.quitado = { c, i };
+    this.mios = this.mios.filter((_, j) => j !== i);
+    guardarMios(almacen, this.mios);
+    this.pintarFicha();
+    this.decir(`«${c.nombre}» quitado.`, 'Deshacer', () => {
+      if (!this.quitado) return;
+      this.mios = [...this.mios.slice(0, this.quitado.i), this.quitado.c, ...this.mios.slice(this.quitado.i)];
+      this.quitado = null;
+      guardarMios(almacen, this.mios);
+      this.pintarFicha();
+    });
+  }
+
+  private dichoFin = 0;
+  private decir(t: string, boton?: string, hace?: () => void): void {
+    const d = $('#tm-dicho');
+    d.textContent = t;
+    if (boton && hace) {
+      const b = document.createElement('button');
+      b.className = 'tm-boton';
+      b.textContent = boton;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        d.textContent = '';
+        hace();
+      });
+      d.append(' ', b);
+    }
+    this.dichoFin = performance.now() + (boton ? 8000 : 3500);
+  }
+
+  // — Cifras —
+  private pintarCifras(): void {
+    const { r, antes, c } = this;
+    const cambio = (v: number, a: number | undefined, dec: number, subeEsBueno: boolean | null) => {
+      if (a === undefined) return '';
+      const d = v - a;
+      if (Math.abs(d) < 0.5 / 10 ** dec) return '';
+      const clase = subeEsBueno === null ? '' : d > 0 === subeEsBueno ? 'mejor' : 'peor';
+      return ` <i class="${clase}">${d > 0 ? '▲ +' : '▼ '}${fmt(d, dec)}</i>`;
+    };
+    const fila = (n: string, v: string, u: string, ayuda: string, d = '') => `<div><dt>${n}</dt><dd><b>${v}</b> ${u}${d}<small>${ayuda}</small></dd></div>`;
+    const hp = r.potenciaKW * HP_POR_KW;
+    const no = r.enciende ? null : '—';
+    $('#tm-cifras').innerHTML =
+      fila('Potencia', no ?? fmt(hp), 'hp', r.enciende ? `a ${fmt(r.rpmPotencia)} rpm. Sube con más vueltas, aire y cilindrada` : 'no enciende', cambio(hp, antes ? antes.potenciaKW * HP_POR_KW : undefined, 0, true)) +
+      fila('Par', no ?? fmt(r.parMaxNm), 'N·m', r.enciende ? `a ${fmt(r.rpmParMax)} rpm. Sube con cilindrada, compresión y turbo` : 'no enciende', cambio(r.parMaxNm, antes?.parMaxNm, 0, true)) +
+      fila('Cilindrada', fmt(r.cilindradaCm3 / 1000, r.cilindradaCm3 < 1000 ? 2 : 1), 'L', 'Sube con diámetro, carrera y cilindros', cambio(r.cilindradaCm3 / 1000, antes ? antes.cilindradaCm3 / 1000 : undefined, 1, null)) +
+      fila('Aguanta', fmt(r.rpmAguanta), 'rpm', 'Baja con la carrera; sube con mejores piezas', cambio(r.rpmAguanta, antes?.rpmAguanta, 0, true)) +
+      fila('Peso', fmt(r.masaKg), 'kg', 'Estimado. Sube con la cilindrada y los turbos', cambio(r.masaKg, antes?.masaKg, 0, false)) +
+      fila('Gasto a fondo', no ?? fmt(r.gastoLh), 'L/h', `Baja con mezcla pobre. Ralentí a ${fmt(r.rpmRalenti)} rpm`, cambio(r.gastoLh, antes?.gastoLh, 0, false));
+    const avisos = [...r.avisos];
+    if (!r.parejo && c.ciguenal !== 'juntos') avisos.push({ nivel: 'aviso', texto: 'Enciende disparejo: los golpes no llegan a compás.' });
+    $('#tm-avisos').innerHTML = avisos.map((a) => `<li class="${a.nivel}">${esc(a.texto)}</li>`).join('');
+  }
+
+  private escala = { x: (_: number) => 0 };
+  private pintarCurva(): void {
+    const svg = $<SVGSVGElement>('#tm-curva');
+    const w = svg.clientWidth || 280;
+    const h = svg.clientHeight || 150;
+    const { r, antes } = this;
+    const m = { i: 36, d: 38, a: 8, b: 20 };
+    const rpmMax = Math.max(r.curva.at(-1)!.rpm, antes?.curva.at(-1)!.rpm ?? 0);
+    const parMax = Math.max(r.parMaxNm, antes?.parMaxNm ?? 0, 1) * 1.08;
+    const hpMax = Math.max(r.potenciaKW, antes?.potenciaKW ?? 0, 0.5) * HP_POR_KW * 1.08;
+    const x = (v: number) => m.i + (v / rpmMax) * (w - m.i - m.d);
+    const y = (f: number) => h - m.b - f * (h - m.a - m.b);
+    this.escala = { x };
+    const linea = (q: ResultadoMotor, que: 'par' | 'pot') => q.curva.map((p, i) => `${i ? 'L' : 'M'}${x(p.rpm).toFixed(1)} ${y(que === 'par' ? p.parNm / parMax : (p.potenciaKW * HP_POR_KW) / hpMax).toFixed(1)}`).join('');
+    const paso = rpmMax > 16000 ? 5000 : rpmMax > 9000 ? 3000 : rpmMax > 5000 ? 2000 : rpmMax > 2500 ? 1000 : 500;
+    let marcas = '';
+    for (let v = paso; v <= rpmMax; v += paso) marcas += `<line x1="${x(v)}" x2="${x(v)}" y1="${m.a}" y2="${h - m.b}"/><text x="${x(v)}" y="${h - 5}" text-anchor="middle">${fmt(v)}</text>`;
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.innerHTML = `<g class="rejilla">${marcas}<line x1="${m.i}" x2="${w - m.d}" y1="${h - m.b}" y2="${h - m.b}"/></g>
+      ${antes ? `<path class="vieja" d="${linea(antes, 'par')}"/><path class="vieja" d="${linea(antes, 'pot')}"/>` : ''}
+      <path class="par" d="${linea(r, 'par')}"/><path class="pot" d="${linea(r, 'pot')}"/>
+      <text class="par" x="${m.i - 4}" y="${y(r.parMaxNm / parMax) + 4}" text-anchor="end">${fmt(r.parMaxNm)}</text><text class="par" x="${m.i - 4}" y="${h - m.b}" text-anchor="end">N·m</text>
+      <text class="pot" x="${w - m.d + 4}" y="${y((r.potenciaKW * HP_POR_KW) / hpMax) + 4}">${fmt(r.potenciaKW * HP_POR_KW)}</text><text class="pot" x="${w - m.d + 4}" y="${h - m.b}">hp</text>
+      <line class="ahora" id="tm-ahora" y1="${m.a}" y2="${h - m.b}" x1="0" x2="0" visibility="hidden"/>`;
+    $('#tm-antes').hidden = !antes;
+  }
+
+  private topeReloj = 8000;
+  private pintarReloj(): void {
+    const { c } = this;
+    const paso = c.rpmCorte > 10000 ? 2000 : c.rpmCorte > 3500 ? 1000 : 500;
+    this.topeReloj = Math.ceil((c.rpmCorte * 1.08) / paso) * paso;
+    const p = (v: number, r: number) => {
+      const a = ((-215 + (250 * v) / this.topeReloj) * Math.PI) / 180;
+      return [110 + r * Math.cos(a), 104 + r * Math.sin(a)] as const;
+    };
+    const arco = (a: number, b: number, r: number) => {
+      const [x1, y1] = p(a, r);
+      const [x2, y2] = p(b, r);
+      return `M${x1} ${y1}A${r} ${r} 0 ${((b - a) / this.topeReloj) * 250 > 180 ? 1 : 0} 1 ${x2} ${y2}`;
+    };
+    let t = '';
+    for (let v = 0; v <= this.topeReloj; v += paso) {
+      const [x1, y1] = p(v, 92);
+      const [x2, y2] = p(v, 82);
+      const [x3, y3] = p(v, 69);
+      t += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/><text x="${x3}" y="${y3 + 5}" text-anchor="middle">${fmt(v / 1000, paso === 500 && v % 1000 ? 1 : 0)}</text>`;
+    }
+    $('#tm-reloj').innerHTML = `<path class="fondo" d="${arco(0, this.topeReloj, 92)}"/><path class="rojo" d="${arco(c.rpmCorte * 0.93, this.topeReloj, 92)}"/><g class="marcas">${t}</g>
+      <g id="tm-aguja"><path d="M110 104m-4 0L110 22L114 104z"/><circle cx="110" cy="104" r="9"/></g>
+      <text class="rpm" id="tm-rpm" x="110" y="148" text-anchor="middle">0</text><text class="uni" x="110" y="166" text-anchor="middle">rpm · la esfera, en miles</text>`;
+  }
+
+  // — Cada cuadro —
+  private cuadro(t: number): void {
+    requestAnimationFrame((x) => this.cuadro(x));
+    const dt = Math.min(0.1, (t - (this.cuadroPrevio || t)) / 1000);
+    this.cuadroPrevio = t;
+    const { m } = this;
+    if (this.saleEn > 0) {
+      this.saleEn -= dt;
+      if (this.saleEn <= 0 && m.estado === 'encendido') m.salidaAFondo();
+    }
+    m.avanzar(dt);
+    for (const s of m.sacarSucesos()) {
+      if (s === 'cambio-sube') {
+        this.sonido.golpe('cambio');
+        if (this.c.petardeo > 20) this.escena.petardo(0.5 + this.c.petardeo / 200);
+      } else if (s === 'soplo') this.sonido.golpe('soplo');
+      else if (s === 'revienta') {
+        this.sonido.golpe('revienta');
+        this.escena.reventar();
+        $('#tm-causa').textContent = m.causa;
+        $('#tm-roto').hidden = false;
+      } else if (s === 'no-enciende') this.decir('Gira pero no enciende: mira los avisos.');
+    }
+    this.sonido.fijar(estadoSonido(m, this.c));
+    // Petardos a la vista al soltar el gas arriba, con el mismo humor que el sonido.
+    const alto = m.rpm / this.c.rpmCorte;
+    if (m.estado === 'encendido' && this.c.combustible !== 'diesel' && this.gasReciente > 0 && m.gas < 0.1 && !m.prueba?.activa && alto > 0.35 && Math.random() < dt * 9 * (this.c.petardeo / 100)) this.escena.petardo(0.4 + 0.5 * Math.random());
+    this.gasReciente = m.gas > 0.35 ? 1.6 : this.gasReciente - dt;
+    if (this.rehacer) {
+      this.rehacer = false;
+      this.escena.construir(this.c);
+    }
+    const gas = m.prueba?.activa ? 1 : m.gas;
+    this.escena.cuadro(dt, { rpm: m.rpm, gas, chispa: m.chispa, bar: m.bar, roto: m.estado === 'roto', dano: m.dano });
+    this.pintarMandos(gas, t);
+  }
+  private gasReciente = 0;
+
+  private pintarMandos(gas: number, t: number): void {
+    const { m } = this;
+    const pon = (id: string, v: string) => {
+      const e = document.getElementById(id)!;
+      if (e.textContent !== v) e.textContent = v;
+    };
+    document.getElementById('tm-aguja')!.setAttribute('transform', `rotate(${-125 + (250 * Math.min(this.topeReloj, m.rpm)) / this.topeReloj} 110 104)`);
+    pon('tm-rpm', fmt(Math.round(m.rpm / 10) * 10));
+    pon('tm-kmh', fmt(m.velMs * 3.6));
+    pon('tm-bar', fmt(m.bar, 1));
+    $('#tm-lbar').hidden = this.c.aspiracion === 'natural';
+    $('#tm-ldano').hidden = m.dano < 0.02;
+    $<HTMLMeterElement>('#tm-dano').value = m.dano;
+    const g = m.marcha ? String(m.marcha) : 'N';
+    if (g !== this.marchaPintada) {
+      this.marchaPintada = g;
+      pon('tm-marcha', g);
+    }
+    const llave = $('[data-a="encender"]');
+    const dice = m.estado === 'apagado' ? 'Encender' : m.estado === 'roto' ? 'Reparar' : 'Apagar';
+    if (llave.textContent !== dice) llave.textContent = dice;
+    llave.classList.toggle('vivo', m.estado === 'encendido');
+    for (const [eje, v] of [['gas', gas], ['freno', m.freno]] as const) {
+      const p = $(`[data-eje="${eje}"]`);
+      p.style.setProperty('--v', v.toFixed(2));
+      p.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+    }
+    const p = m.prueba;
+    pon('tm-prueba', p ? `${p.a100 !== null ? `0 a 100 km/h en ${fmt(p.a100, 1)} s` : `${fmt(p.t, 1)} s`}${p.a200 !== null ? ` · a 200 en ${fmt(p.a200, 1)} s` : ''}${m.patina ? ' · patina' : ''}` : m.marcha === 0 && m.estado === 'encendido' ? 'En punto muerto: solo suena. Sube una marcha para rodar.' : m.patina ? 'Patina' : '');
+    const salida = $('[data-a="salida"]');
+    const ds = p?.activa ? 'Parar la prueba' : 'Salida a fondo';
+    if (salida.textContent !== ds) salida.textContent = ds;
+    const f = this.escena.factor;
+    pon('tm-lento', m.rpm < 30 ? '' : f > 0.99 ? 'A velocidad real' : `Dibujo ${fmt(1 / f)} veces más lento`);
+    const l = document.getElementById('tm-ahora');
+    if (l) {
+      const x = String(this.escala.x(Math.min(m.rpm, this.r.curva.at(-1)!.rpm)));
+      l.setAttribute('x1', x);
+      l.setAttribute('x2', x);
+      l.setAttribute('visibility', m.rpm > this.r.rpmRalenti * 0.8 ? 'visible' : 'hidden');
+    }
+    if (this.dichoFin && t > this.dichoFin) {
+      this.dichoFin = 0;
+      $('#tm-dicho').textContent = '';
+    }
+  }
+}

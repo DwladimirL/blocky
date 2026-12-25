@@ -1,0 +1,89 @@
+// Taller de motores (F21) · cuándo enciende cada cilindro. De la disposición, el ángulo y el cigüeñal salen los grados de encendido (0 a 720: dos vueltas) y la bancada de
+// cada cilindro. De aquí salen el sonido (los pulsos del escape) y el dibujo (dónde va cada muñón). Puro.
+import type { ConfigMotor } from './modelo';
+
+export interface CilindroEncendido {
+  /** Número del cilindro, desde 1. */
+  numero: number;
+  /** Bancada: 0 o 1 (en línea y en estrella, siempre 0). Decide a qué tubo de escape va. */
+  bancada: 0 | 1;
+  /** Puesto a lo largo del cigüeñal, desde 0. */
+  puesto: number;
+  /** Hacia dónde apunta el cilindro, en grados desde la vertical. */
+  inclinacion: number;
+  /** Grados de cigüeñal en que enciende, de 0 a 720. */
+  enciende: number;
+}
+
+const ORDEN_LINEA: Record<number, number[]> = {
+  1: [1],
+  2: [1, 2],
+  3: [1, 3, 2],
+  4: [1, 3, 4, 2],
+  5: [1, 2, 4, 5, 3],
+  6: [1, 5, 3, 6, 2, 4],
+  8: [1, 6, 2, 5, 8, 3, 7, 4],
+};
+/** Orden 1-5-4-2-6-3-7-8: el del V8 de cigüeñal cruzado de referencia (1 a 4 en una bancada, 5 a 8 en la otra). */
+const ORDEN_V8_CRUZADO = [1, 5, 4, 2, 6, 3, 7, 8];
+const ORDEN_BOXER: Record<number, number[]> = { 2: [1, 2], 4: [1, 3, 2, 4], 6: [1, 6, 2, 4, 3, 5] };
+
+const mod = (x: number, m: number) => ((x % m) + m) % m;
+
+/** Grados que se corre la segunda bancada cuando el ángulo de la V no es un múltiplo del intervalo de encendido (0 si los muñones van partidos). */
+export function desfaseV(anguloV: number, cilindros: number, partidos: boolean): number {
+  if (partidos) return 0;
+  const intervalo = 720 / cilindros;
+  return anguloV - Math.round(anguloV / intervalo) * intervalo;
+}
+
+export function encendidos(c: Pick<ConfigMotor, 'disposicion' | 'cilindros' | 'anguloV' | 'ciguenal' | 'munonesPartidos'>): CilindroEncendido[] {
+  const n = c.cilindros;
+  const paso = 720 / n;
+  let r: CilindroEncendido[] = [];
+  if (c.disposicion === 'linea') {
+    const orden = ORDEN_LINEA[n] ?? Array.from({ length: n }, (_, i) => i + 1);
+    const cruzado = c.ciguenal === 'cruzado' ? (n === 4 ? [0, 270, 450, 540] : n === 2 ? [0, 270] : null) : null;
+    r = orden.map((numero, k) => ({ numero, bancada: 0, puesto: numero - 1, inclinacion: 0, enciende: cruzado?.[k] ?? k * paso }));
+  } else if (c.disposicion === 'radial') {
+    // Un solo muñón para todos: se enciende uno sí y uno no, dos vueltas a la estrella.
+    r = Array.from({ length: n }, (_, k) => {
+      const i = (2 * k) % n;
+      return { numero: i + 1, bancada: 0 as const, puesto: 0, inclinacion: (i * 360) / n, enciende: k * paso };
+    });
+  } else if (c.disposicion === 'boxer') {
+    const orden = ORDEN_BOXER[n];
+    if (orden) {
+      r = orden.map((numero, k) => {
+        // Con 4, los impares van a un lado; con 6, del 1 al 3.
+        const b = (n === 6 ? (numero <= 3 ? 0 : 1) : numero % 2 ? 0 : 1) as 0 | 1;
+        const puesto = n === 6 ? numero - 1 - (b ? 3 : 0) : Math.floor((numero - 1) / 2);
+        return { numero, bancada: b, puesto, inclinacion: b ? 90 : -90, enciende: k * paso };
+      });
+    } else r = enV(n, 0, 180);
+  } else if (n === 8 && c.ciguenal === 'cruzado') {
+    const corre = desfaseV(c.anguloV, n, c.munonesPartidos);
+    r = ORDEN_V8_CRUZADO.map((numero, k) => {
+      const b = (numero <= 4 ? 0 : 1) as 0 | 1;
+      return { numero, bancada: b, puesto: (numero - 1) % 4, inclinacion: (b ? 1 : -1) * (c.anguloV / 2), enciende: k * paso + (b ? corre : 0) };
+    });
+  } else r = enV(n, desfaseV(c.anguloV, n, c.munonesPartidos), c.anguloV);
+  if (c.ciguenal === 'juntos') r = r.map((x, k) => ({ ...x, enciende: k * Math.min(12, 90 / n) }));
+  return r.map((x) => ({ ...x, enciende: mod(x.enciende, 720) })).sort((a, b) => a.enciende - b.enciende);
+}
+
+/** Una V corriente: cada bancada es un motor en línea y la segunda enciende justo después de su pareja. */
+function enV(n: number, corre: number, angulo: number): CilindroEncendido[] {
+  const m = n / 2;
+  const orden = ORDEN_LINEA[m] ?? Array.from({ length: m }, (_, i) => i + 1);
+  const paso = 720 / n;
+  return orden.flatMap((o, k) => [
+    { numero: o, bancada: 0 as const, puesto: o - 1, inclinacion: -angulo / 2, enciende: 2 * k * paso },
+    { numero: o + m, bancada: 1 as const, puesto: o - 1, inclinacion: angulo / 2, enciende: (2 * k + 1) * paso + corre },
+  ]);
+}
+
+/** Los intervalos entre encendidos seguidos, en grados: todos iguales si el motor es parejo. */
+export function intervalos(e: readonly CilindroEncendido[]): number[] {
+  return e.map((x, i) => (i + 1 < e.length ? e[i + 1]!.enciende - x.enciende : 720 - x.enciende + e[0]!.enciende));
+}
