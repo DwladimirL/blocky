@@ -3,7 +3,7 @@
 // - estados: I1 a I10, Deshacer, guardar solo, nombres con HTML, el enlace y el archivo, y salir.
 // - conjunto: el kit de un conjunto elegido, en un plano aparte, y el de un vehículo que mezcla mesa y piezas de afuera.
 // - ritmo: con 100 piezas, lo que tarda cada cambio de etapa y cada movimiento del arrastre (p90 ≤ 8 ms) y que la etapa abierta quede a la vista.
-// Uso: node tests/e2e/instrucciones-f18.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño, PARTE=tarea, estados, conjunto o ritmo una parte, PUERTO=<n> permite correrlos a la vez, OSCURO=1 en oscuro y CAPTURAS=<carpeta>.
+// Uso: node tests/e2e/instrucciones-f18.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño, PARTE=tarea, estados, conjunto, planos, guia o ritmo una parte, PUERTO=<n> permite correrlos a la vez, OSCURO=1 en oscuro y CAPTURAS=<carpeta>.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -429,6 +429,46 @@ async function probar(nav, t, datos) {
     console.log(`  · kit mixto: ${mixto?.hechas} de ${mixto?.total}, ${igual ? 'el mismo vehículo' : 'NO es el mismo'}; avisos: ${await leer('.bl-avisos')}`);
     await foto('mixto-armado');
     afirmar(mixto?.listo && igual, 'un kit que mezcla la mesa y piezas de afuera se arma y da el mismo vehículo');
+  }
+
+  if (PARTE === '' || PARTE === 'planos') {
+    // BL-VR-37: la barra de lo elegido flotaba encima de la hoja de Planos y tapaba sus botones.
+    await conPlano({ ...datos.carroConMotor }, 'Con motor');
+    await page.evaluate((c) => window.__blockyInstr.elegirConjunto(c), datos.carroConMotor.conjuntos[0].id);
+    await hasta('.bl-ctx-caja');
+    await tocar('[data-prueba="planos"]');
+    const encima = await page.evaluate(() => {
+      const c = document.querySelector('[data-prueba="modal-planos"] .bl-modal__caja').getBoundingClientRect();
+      const otros = new Set();
+      for (let x = c.left + 4; x < c.right; x += 12) for (let y = c.top + 4; y < c.bottom; y += 12) {
+        const e = document.elementFromPoint(x, y);
+        if (e && !e.closest('.bl-modal')) otros.add(e.className);
+      }
+      return [...otros];
+    });
+    afirmar(encima.length === 0, `nada queda encima de la hoja de Planos${encima.length ? `: ${encima.join(', ')}` : ''}`);
+  }
+
+  if (PARTE === '' || PARTE === 'guia') {
+    // Con las etapas a la vista no hay nada elegido en el taller: la guía del motor calla y Q no pone la pieza que falta.
+    const g = datos.carroConMotor;
+    const falta = g.piezas.find((p) => /biela/.test(p.tipo)).uid;
+    const cojo = { ...g, piezas: g.piezas.filter((p) => p.uid !== falta), uniones: g.uniones.filter((u) => u.a.pieza !== falta && u.b.pieza !== falta) };
+    await deCero();
+    await ponerVehiculo(cojo);
+    await page.evaluate((c) => window.__blockyInstr.elegirConjunto(c), g.conjuntos[0].id);
+    await esperar(300);
+    afirmar(await ve('.bl-guia'), 'con el motor a medias elegido, la guía del motor se ve en el taller');
+    await tocar('[data-prueba="ctx-mas"]');
+    await tocar('[data-accion="convertirEnKit"]');
+    await hasta('.bl-instr');
+    await esperar(500);
+    afirmar(!(await ve('.bl-guia')), 'con las etapas a la vista, la guía del motor no');
+    await tocar('[data-instr-pieza]');
+    afirmar(!(await ve('.bl-guia')), 'ni con una pieza del motor elegida en la lista');
+    const antes = (await grafo()).piezas.length;
+    await tecla('KeyQ');
+    afirmar((await instr()) !== null && (await ve('.bl-instr')) && (await grafo()).piezas.length === antes, `Q no pone nada ni cierra las etapas (${antes} piezas)`);
   }
 
   if (PARTE === '' || PARTE === 'ritmo') {
