@@ -6,7 +6,7 @@
 .bl-mesa-volver { white-space: nowrap; font-weight: 600; }
 
 .bl-mesa-nombre { position: relative; min-width: 0; }
-.bl-mesa-nombre > button, .bl-mesa-nombre form {
+.bl-mesa-nombre > button, .bl-mesa-nombre__fijo, .bl-mesa-nombre form {
   font: inherit; display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); max-width: 100%; box-sizing: border-box; padding: 0 var(--space-3);
   background: var(--hud-bg); color: var(--hud-ink); border: 0; border-radius: var(--radius-pill);
 }

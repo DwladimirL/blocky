@@ -23,6 +23,8 @@ export interface MesaEnJuego {
   avisar(a: AvisoMesa | null): void;
   /** F18 (D-166): abre la mesa con una pieza chica en la mano; ya abierta, la toma ahí. */
   abrirCon: AbrirMesaCon;
+  /** Con un kit abierto (F18), el nombre de la mesa se lee y no se cambia. */
+  fijarNombre(si: boolean): void;
   /** El buscador de su paleta. */
   readonly buscador: PaletaConBuscador;
 }
@@ -163,6 +165,7 @@ export function registrarMesa(ctx: Contexto): void {
     },
     avisar: (a) => (a ? pantalla.mostrarAviso(a) : pantalla.quitarAviso()),
     abrirCon,
+    fijarNombre: (si) => pantalla.fijarNombre(si),
     buscador: pantalla.buscador,
   };
 }

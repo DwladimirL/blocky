@@ -443,6 +443,12 @@ export function registrarKit(ctx: Contexto): void {
 
   // — Abrir y cerrar —
 
+  /** Con un kit abierto no van «Mis piezas» ni cambiar el nombre de la mesa (`KitEtapas.md`, primer nivel; `Paleta.md`). */
+  function loQueNoVa(abierto: boolean): void {
+    ctx.paleta?.esconderMias(abierto);
+    ctx.mesa?.fijarNombre(abierto);
+  }
+
   function abrir(referencia: GrafoVehiculo, armado?: GrafoVehiculo): { ok: true } | { ok: false; motivo: string } {
     const r = KitAbierto.abrir(referencia, def);
     if (!r.ok) return r;
@@ -456,6 +462,7 @@ export function registrarKit(ctx: Contexto): void {
     if (!armado) modelo.reemplazar({ ...grafoVacio(), nombre: referencia.nombre, kit: undefined } as GrafoVehiculo);
     else if (armado !== modelo.vista) modelo.reemplazar({ ...armado, kit: undefined } as GrafoVehiculo);
     kit = r.kit;
+    loQueNoVa(true);
     inicio = modelo.historial.indice;
     const a = kit.avance(grafo());
     sigueDeAntes = !!armado && a.hechas > 0 && !a.listo;
@@ -474,6 +481,7 @@ export function registrarKit(ctx: Contexto): void {
     if (!kit) return;
     if (enMano && taller.piezaDeMano) taller.tomarPieza(null);
     kit = null;
+    loQueNoVa(false);
     [mesaPropia, enMano, etapaAntes, arrastre] = [null, null, null, null];
     [sigueDeAntes, volvio] = [false, false];
     if (raiz.dataset.kitAviso) ctx.mesa?.avisar(null);

@@ -30,10 +30,10 @@ button.bl-kit-fila { background: var(--surface-raised); border-color: var(--line
 .bl-kit :is(button):focus-visible, .bl-kits button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .bl-kit-nota { margin: 0; padding: var(--space-2) var(--space-3); font-size: 14px; line-height: 18px; background: var(--surface-sunken); color: var(--ink); border-radius: var(--radius-m); }
 
-/* El panel del kit ocupa el de los datos: ni su título ni sus cifras; y ni Lógica ni «Mis piezas» mientras se arma. */
+/* El panel del kit ocupa el de los datos: ni su título ni sus cifras; y sin Lógica mientras se arma («Mis piezas» la esconde el buscador: `esconderMias`). */
 .bl-hojas .bl-stats:has(.bl-kit) > :not(.bl-hueco--guia) { display: none; }
 .bl-hojas .bl-stats:has(.bl-kit) .bl-hueco--guia { overflow-y: auto; }
-#bl-app[data-kit] .bl-boton--logica, #bl-app[data-kit] .bl-ens-pestanas { display: none; }
+#bl-app[data-kit] .bl-boton--logica { display: none; }
 body[data-clase="M"] .bl-hojas .bl-stats:has(.bl-kit) { max-height: 60%; }
 
 /* Una sola línea abajo: la del kit. */
