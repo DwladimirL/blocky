@@ -30,8 +30,8 @@ import { NOMBRE_UNION } from './unir';
 export type ResultadoAccion = { ok: true; aviso?: string } | { ok: false; motivo: string };
 
 /** Lo que el editor de la selección pide a quien tiene la cámara, la biblioteca y la candidata (el taller; lo engancha el cierre). Todo opcional. */
-/** Las acciones de F18 que ya hacen algo. «Convertir en kit» llega con su bloque. */
-const LISTAS_F18: IdAccionF18[] = ['separar', 'unirSuelta', 'otraSuelta'];
+/** Las acciones de F18 que ya hacen algo. */
+const LISTAS_F18: IdAccionF18[] = ['separar', 'unirSuelta', 'otraSuelta', 'convertirEnKit'];
 
 export interface OyentesSeleccion {
   /** Cambió lo elegido, la herramienta abierta, su pestaña o «Elegir más». */
@@ -55,6 +55,8 @@ export interface OyentesSeleccion {
   contextoF18?(): { sueltas: readonly Uid[]; viendoSueltas: boolean; solo: boolean | null };
   /** F18: Separar, Unir y La otra de una suelta, y el interruptor «Solo esta». */
   accionF18?(id: IdAccionF18 | typeof SOLO_ESTA): ResultadoAccion;
+  /** F18 (D-159): «Convertir en kit» con ese conjunto. Sin él, la acción no sale. */
+  convertirEnKit?(conjunto: string): ResultadoAccion;
   /** F10: hacer una acción de F10 (espejo, Volteado, modo técnico…) con estas piezas; la hacen el taller y `src/main.ts`. */
   accionF10?(id: IdAccionF10, piezas: Uid[]): ResultadoAccion;
 }
@@ -664,7 +666,7 @@ export class EditorSeleccion {
   private conF18(acciones: AccionSeleccion[]): AccionSeleccion[] {
     const f18 = this.oyentes.contextoF18?.();
     if (!f18 || this.s.tipo === 'nada' || this.s.tipo === 'punto') return acciones;
-    const suyas = accionesF18Para(this.piezas, this.grafo, { f18: { listas: LISTAS_F18, sueltas: [...f18.sueltas], viendoSueltas: f18.viendoSueltas } }, this.mesa) as unknown as AccionSeleccion[];
+    const suyas = accionesF18Para(this.piezas, this.grafo, { f18: { listas: LISTAS_F18.filter((id) => id !== 'convertirEnKit' || this.oyentes.convertirEnKit), sueltas: [...f18.sueltas], viendoSueltas: f18.viendoSueltas } }, this.mesa) as unknown as AccionSeleccion[];
     const solo = f18.solo === null || !suyas.some((a) => (a.id as string) === 'separar') ? [] : [{ id: SOLO_ESTA as unknown as IdAccionSeleccion, etiqueta: 'Solo esta', herramienta: null, disponible: true, lugar: 'barra' as const, activa: f18.solo }];
     // Lo suelto ya está unido entre sí y «Unir» lo lleva al vehículo: el otro «Unir», el de las elegidas entre ellas, sobra.
     const quedan = suyas.some((a) => (a.id as string) === 'unirSuelta') ? acciones.filter((a) => a.id !== 'unir') : [...acciones];
@@ -756,6 +758,7 @@ export class EditorSeleccion {
     if (!a.disponible) return no(a.motivo ?? 'No se puede ahora.');
     const uids = this.piezas;
     if ((id as string) === 'mesa') return this.oyentes.abrirMesa!(this.conjunto!);
+    if ((id as string) === 'convertirEnKit') return this.oyentes.convertirEnKit!(this.conjunto!);
     if ((id as string) === SOLO_ESTA || (LISTAS_F18 as readonly string[]).includes(id)) return this.oyentes.accionF18!(id as unknown as IdAccionF18);
     switch (id) {
       case 'ajustar':

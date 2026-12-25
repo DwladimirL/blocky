@@ -107,7 +107,8 @@ export function htmlTarjetaPlano(p: ResumenPlano): string {
           ${foto}
           <div class="bl-plano__datos"><strong>${p.nombre.replace(/</g, '&lt;')}</strong><small>${new Date(p.actualizado).toLocaleString('es-ES')} · ${p.piezas} pieza(s)</small></div>
           <div class="bl-plano__botones">
-            <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano" aria-label="Cargar ${nombre}">Cargar</button>
+            <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano" aria-label="Cargar ${nombre}">Cargar</button>${p.piezas ? `
+            <button type="button" class="bl-boton" data-accion="convertirEnKit" data-id="${p.id}" data-prueba="convertir-plano" title="Repartir sus piezas en etapas, para armarlo paso a paso" aria-label="Convertir en kit ${nombre}">Convertir en kit</button>` : ''}
             <button type="button" class="bl-boton" data-accion="exportar" data-id="${p.id}" aria-label="Exportar ${nombre}">Exportar</button>
             <button type="button" class="bl-boton" data-accion="enlace" data-id="${p.id}" data-prueba="enlace-plano" aria-label="Copiar enlace de ${nombre}">Copiar enlace</button>
             <button type="button" class="bl-boton" data-accion="borrar" data-id="${p.id}" aria-label="Borrar ${nombre}">Borrar</button>
@@ -563,11 +564,10 @@ export class Interfaz {
     if (this.logicaAbierta) document.dispatchEvent(new CustomEvent(EVENTO_LOGICA_ALTERNAR));
   }
 
-  /** Panel fijo de stats. */
-  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas: number; conPropulsor?: boolean; conMotor?: boolean }): void {
+  /** Panel fijo de stats. `sueltas` ya no se dice aquí: lo suelto tiene su línea (`src/ui/sueltas.ts`). */
+  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas?: number; conPropulsor?: boolean; conMotor?: boolean }): void {
     const avisos: string[] = [];
     if (extra.sinEnergia > 0) avisos.push(`<p class="bl-aviso-linea bl-aviso-linea--mal">${extra.sinEnergia} pieza(s) sin energía: cablea una batería.</p>`);
-    if (extra.sueltas > 0) avisos.push(`<p class="bl-aviso-linea">${extra.sueltas} pieza(s) suelta(s), sin unión con el resto.</p>`);
     const resumen = el<HTMLElement>(this.stats, '.bl-stats__resumen');
     resumen.textContent = resumenDeHoja(hoja);
     resumen.title = ayudaDeResumen(hoja);
