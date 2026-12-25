@@ -107,3 +107,7 @@ body:is([data-clase="M"], [data-clase="CV"], [data-clase="CH"]) .bl-paleta[data-
 body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] > .bl-paleta__mas { display: none; }
 /* Los tres botones de vista quedarían debajo. */
 body[data-clase="M"] #bl-app:has(> .bl-paleta[data-buscando]:not([hidden])) .bl-camara-taller__columna { visibility: hidden; }
+/* Con el texto a 125 o 150 %, en la columna ancha chocarían con la barra de arriba. */
+:root[data-texto] body[data-clase="A"] #bl-app:has(> .bl-paleta[data-buscando]:not([hidden])) .bl-camara-taller__columna { visibility: hidden; }
+/* «Todas las piezas» y «Biblioteca»: el acento de borde no se lee sobre el oscuro. */
+.bl-paleta .bl-ens-pieza--biblio { color: var(--ink); }
