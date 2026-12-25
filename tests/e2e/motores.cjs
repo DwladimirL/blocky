@@ -120,6 +120,56 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.waitForTimeout(300);
     afirmar(!(await p.isVisible('#tm-roto')), '«Reparar» lo deja como nuevo');
 
+    // Comparar A y B a las mismas vueltas, y un reto
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    await p.keyboard.press('KeyR');
+    await p.waitForTimeout(2500);
+    await p.click('[data-ficha=escape]');
+    await p.fill('#c-silenciador', '0');
+    await p.keyboard.press('KeyF');
+    await p.waitForTimeout(1500);
+    const b = await rpm(p);
+    await p.keyboard.press('KeyC');
+    await p.waitForTimeout(1500);
+    const a = await rpm(p);
+    afirmar(a === b && a > 3000 && (await p.inputValue('#c-silenciador')) === '25', `A/B: el de antes suena a las mismas vueltas (${a} y ${b} rpm)`);
+    await p.keyboard.press('KeyC');
+    afirmar((await p.inputValue('#c-silenciador')) === '0', 'y de vuelta, con tus cambios');
+    await p.keyboard.press('KeyF');
+    await p.click('[data-ficha=retos]');
+    await p.click('[data-reto=grito]');
+    await p.click('[data-ficha=bloque]');
+    await p.click('#c-ciguenal-normal');
+    await p.keyboard.down('ArrowUp');
+    await p.waitForFunction(() => document.querySelector('#tm-dicho').textContent.includes('Reto logrado'), null, { timeout: 15000 });
+    await p.keyboard.up('ArrowUp');
+    await p.click('[data-ficha=retos]');
+    await p.click('[data-reto=cascabel]');
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-retos.png') });
+    afirmar((await p.textContent('[data-reto=grito]')).includes('✓'), 'un reto se logra y queda marcado');
+
+    // Modificar de un toque, óxido nitroso y las piezas más locas
+    await p.click('[data-ficha=modificar]');
+    const antesMod = await p.textContent('#tm-cifras');
+    await p.click('[data-mod=pistones]');
+    afirmar((await p.textContent('#tm-cifras')) !== antesMod, 'una modificación de un toque cambia las cifras');
+    await p.click('[data-a=deshacer]');
+    afirmar((await p.textContent('#tm-cifras')) === antesMod, '«Deshacer» la quita');
+    await p.click('[data-mod=nitroso]');
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-modificar.png') });
+    afirmar(await p.isVisible('#tm-nitro'), 'con óxido nitroso sale su botón');
+    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella']]) {
+      await p.click('[data-ficha=motores]');
+      await p.locator('[data-fabrica]', { hasText: nombre }).first().click();
+      if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+      await p.keyboard.down('ArrowUp');
+      await p.waitForTimeout(3500);
+      afirmar((await rpm(p)) > 1000, `${nombre}: enciende y sube de vueltas`);
+      await p.screenshot({ path: path.join(CAPTURAS, `motores-${archivo}.png`) });
+      await p.keyboard.up('ArrowUp');
+    }
+
     await p.fill('#tm-nombre', 'Prueba guardada');
     await p.click('text=Guardar >> nth=0');
     await p.reload();

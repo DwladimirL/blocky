@@ -13,6 +13,8 @@ export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perill
     temblor: r.temblor,
     tubosParejos: c.tubosParejos,
     tamano: tamanoCilindro(c),
+    rectos: c.engranes === 'rectos',
+    cambioLento: Math.min(1, Math.max(0, (c.cambioMs - 60) / 240)),
     diesel: c.combustible === 'diesel',
     soplador: c.aspiracion === 'turbo' ? 1 : c.aspiracion === 'compresor' ? 2 : 0,
     nivelSoplador: perillas.soplador,
