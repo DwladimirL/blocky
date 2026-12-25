@@ -38,6 +38,7 @@
     "deuda-f10": "node tests/e2e/deuda-f10.cjs",
     "humo": "node tests/e2e/humo.cjs",
     "motores": "node tests/e2e/motores.cjs",
+    "entrada-motores": "node tests/e2e/entrada-motores.cjs",
     "f12": "node tests/e2e/f12.cjs",
     "arreglos-f12": "node tests/e2e/arreglos-f12.cjs",
     "sin-conexion": "npx vite build && node tests/unit/pwa/sin-conexion.cjs",
