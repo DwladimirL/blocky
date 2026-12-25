@@ -1,0 +1,62 @@
+// Taller de motores (F21) · retos cortos: qué piden, con qué motor empiezan y cuándo están hechos. Puro: la pantalla le pasa lo que hace el motor.
+import type { ConfigMotor } from './modelo';
+import { HP_POR_KW, type ResultadoMotor } from './calculo';
+import type { Marcha } from './marcha';
+import { sacudidaG } from './vibracion';
+
+export interface Visto {
+  c: ConfigMotor;
+  r: ResultadoMotor;
+  m: Marcha;
+}
+
+export interface Reto {
+  id: string;
+  nombre: string;
+  pide: string;
+  pista: string;
+  /** Motor de fábrica con el que empieza, y lo que se le cambia. */
+  empieza: { fabrica: string; cambios?: Partial<ConfigMotor> };
+  /** Segundos seguidos que tiene que cumplirse. */
+  aguanta: number;
+  cumple(v: Visto): boolean;
+}
+
+const anda = (v: Visto) => v.m.estado === 'encendido';
+/** Una salida a fondo que llegó a 100 km/h con estas piezas y sin trampa. */
+const salio = (v: Visto, s: number) => anda(v) && !v.c.irrompible && v.m.prueba !== null && v.m.prueba.a100 !== null && v.m.prueba.a100 <= s;
+
+export const RETOS: readonly Reto[] = [
+  { id: 'grito', nombre: 'Del ronquido al grito', pide: 'Haz que un V8 deje de roncar y chille: pásalo de 6000 rpm.', pista: 'Está en Bloque: el cigüeñal decide en qué orden salen los golpes. Compáralo con el botón A/B.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 0, cumple: (v) => anda(v) && v.c.disposicion === 'v' && v.c.cilindros === 8 && v.c.ciguenal === 'normal' && v.m.rpm > 6000 },
+  { id: 'gigante', nombre: 'Un solo pistón gigante', pide: 'Enciende un motor de un cilindro con un pistón de 180 mm o más.', pista: 'Si no enciende, mira los avisos. Oye qué lento golpea.', empieza: { fabrica: 'uno' }, aguanta: 2, cumple: (v) => anda(v) && v.c.cilindros === 1 && v.c.diametroMm >= 180 },
+  { id: 'cojo', nombre: 'El ralentí más cojo', pide: 'Ponle levas tan bravas que tiemble parado.', pista: 'En Levas: más duración y menos separación. Quédate en ralentí y escucha cómo falla.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 3, cumple: (v) => anda(v) && v.r.temblor >= 0.7 && v.m.rpm < v.r.rpmRalenti * 1.6 && v.m.gas === 0 },
+  { id: 'suave', nombre: 'Suave como seda', pide: 'Con 6 cilindros o menos, baja el desbalance a 0,1 g o menos y enciéndelo.', pista: 'Prueba formas distintas: hay dos en las que cada pistón tiene quien lo compense.', empieza: { fabrica: 'l4-turbo' }, aguanta: 1, cumple: (v) => anda(v) && v.c.cilindros <= 6 && v.c.rpmCorte >= 5000 && sacudidaG(v.c, v.r.masaKg, v.c.rpmCorte) <= 0.1 },
+  { id: 'cascabel', nombre: 'Cúrale el cascabeleo', pide: 'Este motor cascabelea. Quítaselo sin bajar de 14:1 de compresión y llévalo a 5000 rpm.', pista: 'El problema no es la compresión: es lo que le das de beber.', empieza: { fabrica: 'v8-cruzado', cambios: { compresion: 14, combustible: 'regular' } }, aguanta: 0.5, cumple: (v) => anda(v) && v.c.compresion >= 14 && v.c.aspiracion === 'natural' && v.c.combustible !== 'diesel' && v.r.detona <= 0.3 && v.m.rpm > 5000 },
+  { id: 'quincemil', nombre: 'Quince mil vueltas', pide: 'Pasa de 15 000 rpm sin que se rompa.', pista: 'Carrera corta y las mejores piezas: a esas vueltas manda la velocidad del pistón.', empieza: { fabrica: 'v8-plano' }, aguanta: 0.15, cumple: (v) => anda(v) && !v.c.irrompible && v.m.rpm > 15000 && v.m.dano < 0.05 },
+  { id: 'mil', nombre: 'Mil caballos enteros', pide: 'Pasa de 1000 hp y haz una salida a fondo sin que se rompa.', pista: 'Aire a presión, combustible que lo aguante y piezas fuertes. La salida, con la tecla T.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 0, cumple: (v) => v.r.potenciaKW * HP_POR_KW >= 1000 && salio(v, 60) },
+  { id: 'tres', nombre: 'A 100 en menos de 3 segundos', pide: 'Haz una salida a fondo de 0 a 100 km/h en menos de 3 s.', pista: 'Si patina, no es fuerza lo que falta. Mira la pestaña Caja.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 0, cumple: (v) => salio(v, 2.999) },
+  { id: 'velocidad', nombre: 'Trescientos cincuenta por hora', pide: 'Llega a 350 km/h.', pista: 'El aire frena cada vez más: hace falta fuerza arriba y una última marcha larga.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 0, cumple: (v) => anda(v) && v.m.velMs * 3.6 >= 350 },
+  { id: 'revienta', nombre: '¡Que vuele!', pide: 'Rompe uno a propósito.', pista: 'Súbele el corte a un motor de serie, o métele mucha presión, y no sueltes el gas.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 0, cumple: (v) => v.m.estado === 'roto' },
+];
+
+/** Lleva la cuenta del reto elegido. */
+export class Juez {
+  private reto: Reto | null = null;
+  private lleva = 0;
+  elegir(r: Reto | null): void {
+    this.reto = r;
+    this.lleva = 0;
+  }
+  get elegido(): Reto | null {
+    return this.reto;
+  }
+  /** Devuelve el reto una sola vez, cuando se cumple. */
+  mirar(dt: number, v: Visto): Reto | null {
+    const r = this.reto;
+    if (!r) return null;
+    this.lleva = r.cumple(v) ? this.lleva + dt : 0;
+    if (this.lleva <= r.aguanta) return null;
+    this.elegir(null);
+    return r;
+  }
+}

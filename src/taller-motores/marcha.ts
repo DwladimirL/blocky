@@ -36,6 +36,8 @@ export class Marcha {
   prueba: { t: number; a100: number | null; a200: number | null; tope: number; activa: boolean } | null = null;
   /** Par que entrega ahora, en N·m. */
   par = 0;
+  /** Banco de pruebas: sostiene el motor a estas vueltas, a fondo y con carga, sin mover el carro. `null`: suelto. */
+  fijo: number | null = null;
   private r: ResultadoMotor;
   private resto = 0;
   private tArranque = 0;
@@ -98,7 +100,18 @@ export class Marcha {
     this.sucesos.push('arranque');
   }
 
+  /** Fija las vueltas dentro de lo que gira este motor; con `null` lo suelta. */
+  fijar(rpm: number | null): void {
+    this.fijo = rpm === null ? null : Math.max(this.r.rpmRalenti, rpm);
+    if (rpm === null) return;
+    this.terminarPrueba();
+    this.marcha = this.haciaMarcha = 0;
+    this.cambiando = 0;
+    this.velMs = 0;
+  }
+
   apagar(): void {
+    this.fijo = null;
     if (this.estado === 'encendido' || this.estado === 'arrancando') {
       this.estado = 'apagado';
       this.sucesos.push('apaga');
@@ -107,6 +120,7 @@ export class Marcha {
 
   reparar(): void {
     this.dano = 0;
+    this.fijo = null;
     this.causa = '';
     this.estado = 'apagado';
     this.rpm = 0;
@@ -119,7 +133,7 @@ export class Marcha {
 
   /** Pide otra marcha (0 = punto muerto). No deja bajar a una que pase el motor de vueltas. */
   pedirMarcha(m: number): boolean {
-    if (m < 0 || m > this.c.marchas.length || m === this.haciaMarcha || this.cambiando > 0) return false;
+    if (this.fijo !== null || m < 0 || m > this.c.marchas.length || m === this.haciaMarcha || this.cambiando > 0) return false;
     if (m > 0 && this.rpmRueda(m) > this.c.rpmCorte * 1.05) return false;
     const antes = this.marcha;
     this.haciaMarcha = m;
@@ -142,6 +156,7 @@ export class Marcha {
 
   /** Para el carro y sale a fondo, contando el tiempo. */
   salidaAFondo(): void {
+    this.fijo = null;
     this.velMs = 0;
     this.cambiando = 0;
     this.marcha = this.haciaMarcha = 1;
@@ -175,6 +190,11 @@ export class Marcha {
     return this.c.combustible === 'diesel' ? 0.97 : Math.max(0.7, 0.97 - 0.32 * (this.c.petardeo / 100));
   }
 
+  /** Gas que recibe de verdad: a fondo en la prueba y en el banco. */
+  get gasReal(): number {
+    return this.prueba?.activa || this.fijo !== null ? 1 : this.gas;
+  }
+
   get inercia(): number {
     return 0.02 * this.c.volanteKg + 0.032 * (this.r.cilindradaCm3 / 1000) ** 1.2 + 0.006;
   }
@@ -197,7 +217,8 @@ export class Marcha {
     this.grados += this.rpm * 6 * dt;
     const { c, r } = this;
     const prueba = this.prueba?.activa ? this.prueba : null;
-    const gas = prueba ? 1 : this.gas;
+    const fijo = this.fijo !== null && this.estado === 'encendido';
+    const gas = prueba || fijo ? 1 : this.gas;
     const vivo = this.estado === 'encendido';
     const J = this.inercia;
     let par = 0;
@@ -289,7 +310,9 @@ export class Marcha {
       par -= pasa;
       parRueda = pasa * rel * 0.92;
     } else this.patina = false;
-    this.rpm = Math.max(0, this.rpm + ((par / J) * dt * 30) / Math.PI);
+    // El freno del banco se come justo el par que sobra; nunca lo deja llegar al corte.
+    if (fijo) this.rpm += (Math.min(this.fijo!, c.rpmCorte * 0.985) - this.rpm) * Math.min(1, dt * 7);
+    else this.rpm = Math.max(0, this.rpm + ((par / J) * dt * 30) / Math.PI);
     if (!vivo && this.rpm < 8) this.rpm = 0;
     const resiste = this.velMs > 0.01 ? c.masaCarroKg * GRAVEDAD * 0.012 + ARRASTRE * this.velMs ** 2 + this.freno * c.masaCarroKg * GRAVEDAD : 0;
     this.velMs = Math.max(0, this.velMs + ((parRueda / c.radioRuedaM - resiste) / (c.masaCarroKg * 1.04)) * dt);

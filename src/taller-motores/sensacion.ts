@@ -64,7 +64,7 @@ export class Sensacion {
   avanzar(dt: number, m: Marcha, c: ConfigMotor, r: ResultadoMotor, sucesos: readonly Suceso[]): GolpeSonido[] {
     const g = rasgosDe(c);
     const vivo = m.estado === 'encendido';
-    const gas = vivo ? (m.prueba?.activa ? 1 : m.gas) : 0;
+    const gas = vivo ? m.gasReal : 0;
     const quema = Math.min(1, g.petardos * 2);
     for (const s of sucesos) {
       if (s === 'cambio-sube') {

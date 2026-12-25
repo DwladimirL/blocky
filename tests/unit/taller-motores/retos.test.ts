@@ -1,0 +1,74 @@
+// Taller de motores (F21): cada reto se puede lograr con las piezas que hay, y no viene logrado de entrada. Y las vueltas fijas del A/B.
+import { describe, expect, it } from 'vitest';
+import { calcular } from '../../../src/taller-motores/calculo';
+import { Marcha } from '../../../src/taller-motores/marcha';
+import { DE_FABRICA, motorBase, normalizar, type ConfigMotor } from '../../../src/taller-motores/modelo';
+import { Juez, RETOS, type Reto } from '../../../src/taller-motores/retos';
+
+const inicio = (r: Reto): ConfigMotor => normalizar({ ...DE_FABRICA.find((f) => f.id === r.empieza.fabrica)!.config, ...r.empieza.cambios });
+
+function jugar(r: Reto, c: ConfigMotor, como: 'gas' | 'ralenti' | 'salida'): boolean {
+  const m = new Marcha(c);
+  const j = new Juez();
+  j.elegir(r);
+  m.encender();
+  for (let t = 0; t < 60; t += 0.02) {
+    if (t > 2.5 && como === 'gas') m.gas = 1;
+    if (como === 'salida' && t > 2.5 && !m.prueba) m.salidaAFondo();
+    if (como === 'salida' && m.prueba && !m.prueba.activa) m.gas = 1;
+    m.avanzar(0.02);
+    if (j.mirar(0.02, { c, r: calcularUna(c), m })) return true;
+  }
+  return false;
+}
+const memo = new WeakMap<ConfigMotor, ReturnType<typeof calcular>>();
+function calcularUna(c: ConfigMotor) {
+  let r = memo.get(c);
+  if (!r) memo.set(c, (r = calcular(c)));
+  return r;
+}
+
+const bruto: Partial<ConfigMotor> = { aspiracion: 'turbo', presionBar: 1.6, turbos: 2, turboTamano: 40, internos: 'competicion', combustible: 'metanol', compresion: 9.5 };
+const SOLUCION: Record<string, [Partial<ConfigMotor>, 'gas' | 'ralenti' | 'salida']> = {
+  grito: [{ ciguenal: 'normal' }, 'gas'],
+  gigante: [{ diametroMm: 190 }, 'ralenti'],
+  cojo: [{ levaDuracionGrados: 300, levaSeparacionGrados: 104 }, 'ralenti'],
+  suave: [{ cilindros: 6 }, 'ralenti'],
+  cascabel: [{ combustible: 'metanol' }, 'gas'],
+  quincemil: [{ carreraMm: 45, internos: 'competicion', rpmCorte: 16500, levaDuracionGrados: 315 }, 'gas'],
+  mil: [bruto, 'salida'],
+  tres: [{ ...bruto, agarre: 2.5 }, 'salida'],
+  velocidad: [bruto, 'salida'],
+  revienta: [{ rpmCorte: 12000 }, 'gas'],
+};
+
+describe('retos', () => {
+  for (const r of RETOS)
+    it(`«${r.nombre}» no viene logrado y se puede lograr`, () => {
+      const [cambios, como] = SOLUCION[r.id]!;
+      expect(jugar(r, inicio(r), como), 'de entrada').toBe(false);
+      expect(jugar(r, normalizar({ ...inicio(r), ...cambios }), como), 'con la solución').toBe(true);
+    });
+});
+
+describe('vueltas fijas', () => {
+  it('al cambiar de A a B el motor sigue a las mismas vueltas y a fondo', () => {
+    const a = motorBase();
+    const b = normalizar({ ...a, ciguenal: 'normal', silenciador: 0 });
+    const m = new Marcha(a);
+    m.encender();
+    m.avanzar(0.1);
+    for (let i = 0; i < 30; i++) m.avanzar(0.1);
+    m.fijar(4300);
+    for (let i = 0; i < 20; i++) m.avanzar(0.1);
+    expect(m.rpm).toBeCloseTo(4300, 0);
+    m.configurar(b);
+    for (let i = 0; i < 20; i++) m.avanzar(0.1);
+    expect(m.rpm).toBeCloseTo(4300, 0);
+    expect(m.gasReal).toBe(1);
+    expect(m.cortando).toBe(false);
+    m.fijar(null);
+    for (let i = 0; i < 40; i++) m.avanzar(0.1);
+    expect(m.rpm).toBeLessThan(1000);
+  });
+});

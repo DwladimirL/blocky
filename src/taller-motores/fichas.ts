@@ -31,10 +31,11 @@ const num = (clave: ClaveNumero, nombre: string, unidad: string, decimales: numb
 const conSoplo = (c: ConfigMotor) => c.aspiracion !== 'natural';
 const conTurbo = (c: ConfigMotor) => c.aspiracion === 'turbo';
 
-export type IdFicha = 'motores' | 'bloque' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'sonido';
+export type IdFicha = 'motores' | 'retos' | 'bloque' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'sonido';
 
 export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
   { id: 'motores', nombre: 'Motores', campos: [] },
+  { id: 'retos', nombre: 'Retos', campos: [] },
   {
     id: 'bloque',
     nombre: 'Bloque',

@@ -7,6 +7,8 @@ export const CLAVE_MIOS = 'blocky.motores';
 export const CLAVE_ULTIMO = 'blocky.motores.ultimo';
 export const CLAVE_AJUSTES = 'blocky.motores.ajustes';
 
+export const CLAVE_RETOS = 'blocky.motores.retos';
+
 type Almacen = Pick<Storage, 'getItem' | 'setItem'>;
 
 function leer(a: Almacen | null, clave: string): unknown {
@@ -36,6 +38,12 @@ export const leerUltimo = (a: Almacen | null): ConfigMotor => {
   return v ? normalizar(v) : motorBase();
 };
 export const guardarUltimo = (a: Almacen | null, c: ConfigMotor) => escribir(a, CLAVE_ULTIMO, c);
+
+export const leerRetos = (a: Almacen | null): string[] => {
+  const v = leer(a, CLAVE_RETOS);
+  return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+};
+export const guardarRetos = (a: Almacen | null, l: readonly string[]) => escribir(a, CLAVE_RETOS, l);
 
 /** Guarda con su nombre; si ya hay uno que se llama igual, lo reemplaza. */
 export function conMotor(l: readonly ConfigMotor[], c: ConfigMotor): ConfigMotor[] {
