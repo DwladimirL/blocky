@@ -138,8 +138,14 @@ export function cifrasDeEnsamble(grafo: GrafoVehiculo, def: BuscarDefinicion): E
 export function subgrafoEnOrigen(grafo: GrafoVehiculo, def: BuscarDefinicion, grupo: ReadonlySet<Uid>, nombre: string): GrafoVehiculo {
   const c = centroDe(grafo, def, grupo);
   const centro = Number.isFinite(c.x) && Number.isFinite(c.y) && Number.isFinite(c.z) ? c : new Vector3();
-  const mover = (v: Vec3) => [redondear(v[0] - centro.x), redondear(v[1] - centro.y), redondear(v[2] - centro.z)] as Vec3;
+  return subgrafoDe(grafo, grupo, nombre, (v) => [redondear(v[0] - centro.x), redondear(v[1] - centro.y), redondear(v[2] - centro.z)]);
+}
+
+/** Las piezas `grupo` con todo lo que hay entre ellas (uniones, cables, controles, reglas y conjuntos enteros), corridas con `mover`. */
+export function subgrafoDe(grafo: GrafoVehiculo, grupo: ReadonlySet<Uid>, nombre: string, mover: (v: Vec3) => Vec3): GrafoVehiculo {
   const piezas = grafo.piezas.filter((p) => grupo.has(p.uid)).map((p) => ({ ...structuredClone(p), posicion: mover(p.posicion) }));
+  // Una gemela que no viene no se puede nombrar.
+  for (const p of piezas) if (p.gemela !== undefined && !grupo.has(p.gemela)) delete p.gemela;
   const uniones = grafo.uniones
     .filter((u) => grupo.has(u.a.pieza) && grupo.has(u.b.pieza))
     .map((u) => {
