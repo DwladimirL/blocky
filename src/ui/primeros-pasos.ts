@@ -1,4 +1,4 @@
-// Primeros pasos (BL-MJ-4) · lo que se ve: el menú «Más» de la barra (Kits y ejemplos · Guía), la placa de la guía con el resaltado del control
+// Primeros pasos (BL-MJ-4) · lo que se ve: el menú «Más» de la barra (Kits y ejemplos · Guía · Taller de motores), la placa de la guía con el resaltado del control
 // (coach mark: contorno alrededor del control y la placa con el texto al lado, «Siguiente · Saltar») y la hoja «Kits y ejemplos» (F18: arriba los que se arman por
 // etapas, abajo los ejemplos ya armados) con la pregunta antes de reemplazar lo que hay en el taller. Con teclado (Tab recorre, Enter elige, Esc cierra) y con toque. Sin lógica de la guía: la da `src/primeros-pasos/`.
 import type { EjemploGaleria } from '../primeros-pasos/galeria';
@@ -39,9 +39,14 @@ export interface DatosPlacaGuia {
 export interface AccionesMenuMas {
   guia: () => void;
   ejemplos: () => void;
+  /** Escribe lo pendiente antes de salir a `motores.html` (otra página): al cerrarse, el navegador no siempre deja terminar la escritura. */
+  antesDeMotores: () => Promise<void>;
 }
 
-/** «Más» en la barra de arriba: un botón que abre un menú corto con «Kits y ejemplos» y «Guía de primeros pasos». */
+/** Lo más que espera «Taller de motores» a que se guarde lo armado; después sale igual. */
+const ESPERA_AL_SALIR_MS = 2000;
+
+/** «Más» en la barra de arriba: un botón que abre un menú corto con «Kits y ejemplos», «Guía de primeros pasos» y «Taller de motores» (F21, otra página). */
 export class MenuMas {
   readonly boton: HTMLButtonElement;
   readonly menu: HTMLElement;
@@ -49,10 +54,11 @@ export class MenuMas {
   constructor(barra: HTMLElement, acciones: AccionesMenuMas) {
     const caja = document.createElement('div');
     caja.className = 'bl-pp-mas';
-    caja.innerHTML = `<button type="button" class="bl-boton bl-boton--planos" data-prueba="primeros-mas" aria-haspopup="menu" aria-expanded="false" aria-label="Más: kits, ejemplos y guía" title="Más: kits, ejemplos y guía de primeros pasos"><span class="bl-boton__icono" aria-hidden="true">⋯</span><span class="bl-boton__texto">Más</span></button>
+    caja.innerHTML = `<button type="button" class="bl-boton bl-boton--planos" data-prueba="primeros-mas" aria-haspopup="menu" aria-expanded="false" aria-label="Más: kits, ejemplos, guía y motores" title="Más: kits, ejemplos, guía de primeros pasos y taller de motores"><span class="bl-boton__icono" aria-hidden="true">⋯</span><span class="bl-boton__texto">Más</span></button>
       <div class="bl-pp-mas__menu bl-menu-mas" role="menu" hidden data-prueba="menu-mas">
         <button type="button" role="menuitem" class="bl-pp-mas__item" data-prueba="abrir-ejemplos">Kits y ejemplos <kbd>Mayús K</kbd></button>
         <button type="button" role="menuitem" class="bl-pp-mas__item" data-prueba="abrir-guia">Guía de primeros pasos</button>
+        <a role="menuitem" class="bl-pp-mas__item" href="./motores.html" data-prueba="abrir-motores">Taller de motores</a>
       </div>`;
     // Antes de «Probar ▶» (el último de la barra), si está.
     const probar = barra.querySelector('[data-accion="probar"]');
@@ -67,6 +73,15 @@ export class MenuMas {
     };
     caja.querySelector('[data-prueba="abrir-guia"]')!.addEventListener('click', elegir(acciones.guia));
     caja.querySelector('[data-prueba="abrir-ejemplos"]')!.addEventListener('click', elegir(acciones.ejemplos));
+    const motores = caja.querySelector<HTMLAnchorElement>('[data-prueba="abrir-motores"]')!;
+    motores.addEventListener('click', (e) => {
+      // Con Ctrl, Mayús o ⌘ se abre aparte y esta página sigue: el enlace hace lo suyo.
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      this.cerrar(false);
+      const tope = new Promise<void>((r) => setTimeout(r, ESPERA_AL_SALIR_MS));
+      void Promise.race([acciones.antesDeMotores().catch(() => undefined), tope]).then(() => location.assign(motores.href));
+    });
     caja.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !this.menu.hidden) {
         e.preventDefault();

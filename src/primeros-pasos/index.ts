@@ -109,6 +109,7 @@ export function registrarPrimerosPasos(ctx: Contexto): void {
     new MenuMas(barra, {
       guia: () => abrirGuia(true),
       ejemplos: abrirHoja,
+      antesDeMotores: () => ctx.autoguardado.ya(),
     });
   }
   document.addEventListener(EVENTO_ABRIR_KITS, () => !hoja.abierta && abrirHoja());
