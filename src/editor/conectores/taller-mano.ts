@@ -23,7 +23,7 @@ import type { HojaDeAntes } from '../taller/tipos';
 import { extrasDeHoja, MOVIMIENTO_TOQUE_PX } from '../taller/tipos';
 import type { FormaDeEncajar, LuzConector, PunteroMano, ResultadoMano, SitioDeMano } from './mano';
 import { ManoEncaje } from './mano';
-import { nombreCortoDe, nombreCortoDeTipo } from './nombres';
+import { esFemenino, nombreCortoDe, nombreCortoDeTipo } from './nombres';
 import { conectoresPuestos, type CaraPuesta } from './puestos';
 
 /** A esta distancia de la pieza que se lleva, el dedo la toma aunque no toque ninguna otra, en px. */
@@ -260,7 +260,7 @@ export abstract class TallerMano extends TallerSeleccion {
     this.pantallaMano.alMano({
       tipo: h.id,
       nombre: h.copia?.nombre ?? nombreCortoDeTipo(d?.nombre ?? h.id),
-      pegando: !!h.copia,
+      pegando: !!h.copia && !this.llevaPuestas,
       guiada: this.guiada,
       conectores: r?.luces.filter((l) => l.indice === r.encaje.elegido).length ?? 0,
       arreglo: r ? arregloEnMano(this.modelo.vista as GrafoVehiculo, this.def, h.id, r.encaje.noEncaja, r.encaje.candidatos[r.encaje.elegido ?? 0]?.puesta.pieza ?? null) : null,
@@ -268,15 +268,22 @@ export abstract class TallerMano extends TallerSeleccion {
       encaje: r?.encaje ?? enSuelo,
       valida: !!c?.valida,
       motivo: c && !c.valida ? (c.motivo ?? 'ahí no cabe') : null,
-      nota: c ? this.notaDe(c, true) : null,
+      nota: r?.enSuelo ? this.notaDelSuelo() : c ? this.notaDe(c, true) : null,
       luces: r?.luces ?? [],
       chica: !!d && esChica(d),
       engrane: r?.engrane ?? null,
       suelto: this.mano!.suelto,
       eje: this.mano!.eje,
       espejo: this.espejo,
-      gemela: this.espejo && !!c && !!fantasmaGemelo(this.modelo.vista as GrafoVehiculo, this.def, c.pieza),
+      gemela: this.espejo && !this.llevaPuestas && !!c && !!fantasmaGemelo(this.modelo.vista as GrafoVehiculo, this.def, c.pieza),
     });
+  }
+
+  /** F18 (D-165): qué pasa si se deja en el suelo. */
+  protected notaDelSuelo(): string {
+    const h = this.herramienta;
+    const fem = h?.tipo === 'pieza' && esFemenino(h.copia?.nombre ?? nombreCortoDeTipo(this.def(h.id)?.nombre ?? h.id));
+    return `en el suelo, ${fem ? 'suelta' : 'suelto'} · ${fem ? 'acércala' : 'acércalo'} al carro para ${fem ? 'unirla' : 'unirlo'}`;
   }
 
   private caraDe(uid: Uid, punto: string): { u: Vector3; normal: Vector3 } | null {

@@ -246,8 +246,8 @@ function agujeroDebajo(def: BuscarDef, padre: PiezaColocada, objetivo: PuntoEnVe
   return { posicion: h.posicion, eje };
 }
 
-/** La primera pieza va al suelo, en la grilla. Con el vehículo ya empezado, el suelo no vale: hay que unirla. `rot` la gira antes de apoyarla. */
-export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, punto: Vector3, rot: Vec3 = [0, 0, 0], extras?: ExtrasPieza): Candidata | null {
+/** Una pieza en el suelo, en la grilla. Con el vehículo ya empezado queda suelta (F18, D-165). `rot` la gira antes de apoyarla. */
+export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: string, punto: Vector3, rot: Vec3 = [0, 0, 0], extras?: ExtrasPieza, op: { /** La altura del suelo (el piso de la mesa), en m. */ alturaM?: number; /** De a cuánto se corre por él, en m, en vez de la grilla. */ pasoM?: number } = {}): Candidata | null {
   const d = def(tipo);
   if (!d) return null;
   const base: PiezaColocada = { ...structuredClone(extras ?? {}), uid: '', tipo, posicion: [0, 0, 0], rotacion: rot, enGrilla: true };
@@ -255,6 +255,7 @@ export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
   const c = cajaOrientada(d, base);
   const extension = (i: number) => c.mitad[0] * Math.abs(c.ejes[0].getComponent(i)) + c.mitad[1] * Math.abs(c.ejes[1].getComponent(i)) + c.mitad[2] * Math.abs(c.ejes[2].getComponent(i));
   const ajustar = (x: number, medida: number) => {
+    if (op.pasoM) return Math.round(Math.round(x / op.pasoM) * op.pasoM * 1e4) / 1e4;
     const n = Math.max(1, Math.round(medida / CELDA_M));
     const off = n % 2 === 1 ? CELDA_M / 2 : 0;
     return redondear(Math.round((x - off) / CELDA_M) * CELDA_M + off);
@@ -263,13 +264,12 @@ export function candidataEnSuelo(grafo: GrafoVehiculo, def: BuscarDef, tipo: str
     ...structuredClone(extras ?? {}),
     uid: nuevoUid(grafo, tipo === 'bloque' ? 'b' : tipo.slice(0, 1)),
     tipo,
-    posicion: [ajustar(punto.x, 2 * extension(0)), redondear(extension(1)), ajustar(punto.z, 2 * extension(2))],
+    posicion: [ajustar(punto.x, 2 * extension(0)), redondear(extension(1) + (op.alturaM ?? 0)), ajustar(punto.z, 2 * extension(2))],
     rotacion: [...rot],
-    enGrilla: true,
+    enGrilla: !op.pasoM,
   };
-  if (grafo.piezas.length > 0) {
-    return { pieza, uniones: [], controles: [], valida: false, motivo: 'únela a un punto de unión del vehículo', objetivo: null };
-  }
+  // F18 (D-165): con piezas ya puestas también vale; queda suelta hasta que se una.
+  if (chocaConAlguna(grafo, def, pieza)) return { pieza, uniones: [], controles: [], valida: false, motivo: 'choca con otra pieza', objetivo: null };
   return { pieza, uniones: [], controles: controlesDe(pieza, d.categoria), valida: true, objetivo: null };
 }
 

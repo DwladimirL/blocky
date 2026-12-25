@@ -7,7 +7,7 @@
 // en `TAU_CARGA_S`). Así el peso apoyado, empujar una pared con el motor o la carga en marcha nunca cortan (D-111 enmienda D-35 solo para golpes); el par del
 // motor no es una fuerza de contacto y no entra.
 //
-// Qué unión carga un golpe: la pieza más pesada del vehículo es el núcleo (el chasis). Un golpe en otra pieza pasa a él por las uniones de esa pieza que
+// Qué unión carga un golpe: la pieza más pesada de lo unido es el núcleo (el chasis; un bloque suelto que pese más no lo es, D-165). Un golpe en otra pieza pasa a él por las uniones de esa pieza que
 // llevan al núcleo; trabajan en paralelo, así que el golpe se compara con la suma de sus capacidades, y si la pasa se cortan todas y la pieza se suelta con
 // todo lo que cuelga de ella. Un golpe en el núcleo, o en una pieza que ya se soltó, solo abolla.
 import type { TipoUnion } from '../contratos/catalogo';
@@ -19,7 +19,8 @@ import type { CapacidadUnionDetalle } from '../catalogo/capacidad-union';
 import { capacidadesDeUniones, FACTOR_UNION, materialDePieza } from '../catalogo/capacidad-union';
 import { material, seccionDePieza } from '../catalogo/materiales';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { escalaDe, masaKg } from '../vehiculo/geometria';
+import { escalaDe } from '../vehiculo/geometria';
+import { nucleoUnido } from '../vehiculo/unido';
 
 /** Constante de tiempo de la carga de base, en s: lo que una pieza aguanta de forma sostenida (peso, empuje) no cuenta como golpe. */
 export const TAU_CARGA_S = 0.5;
@@ -57,7 +58,7 @@ export interface PasoDano {
 export interface OpcionesDano {
   /** Capacidades ya calculadas (por ejemplo, en una prueba de unidades). Si falta, se calculan del grafo con `capacidadesDeUniones`. */
   capacidades?: ReadonlyMap<Uid, Pick<CapacidadUnionDetalle, 'union' | 'capacidadN'> & Partial<CapacidadUnionDetalle>>;
-  /** Masa de cada pieza, en kg (para elegir el núcleo). Si falta, `masaKg` del catálogo. */
+  /** Masa de cada pieza, en kg (para elegir el núcleo). Si falta, la del catálogo (`nucleoUnido`). */
   masaPiezaKg?: (uid: Uid) => number;
 }
 
@@ -144,21 +145,7 @@ export class DanoEnPrueba {
       this.vecinos.get(u.a.pieza)?.push({ union: u.uid, otra: u.b.pieza });
       this.vecinos.get(u.b.pieza)?.push({ union: u.uid, otra: u.a.pieza });
     }
-    const masa = opciones.masaPiezaKg ?? ((uid: Uid) => {
-      const p = grafo.piezas.find((x) => x.uid === uid);
-      const d = p && buscar(p.tipo);
-      return p && d ? masaKg(d, p) : 0;
-    });
-    let nucleo: Uid | null = null;
-    let mayor = -Infinity;
-    for (const uid of this.orden) {
-      const m = masa(uid);
-      if (m > mayor) {
-        mayor = m;
-        nucleo = uid;
-      }
-    }
-    this.nucleo = nucleo;
+    this.nucleo = nucleoUnido(grafo, buscar, opciones.masaPiezaKg);
   }
 
   /** Lo que aguanta una unión, en N, o null si no se corta por golpes. */

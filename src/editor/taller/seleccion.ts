@@ -14,6 +14,7 @@ import { type ResultadoAccion } from '../seleccion';
 import { cantidadDePuntero } from '../gizmo';
 import { ID_PIEZA_BOCETO, herramientaViejaDe, VIEJAS_DEL_TALLER_F9 } from './tipos';
 import type { HojaDeAntes, VistaPrevia } from './tipos';
+import { sueltasDe, type Sueltas } from '../sueltas';
 import { TallerBase } from './base';
 
 export abstract class TallerSeleccion extends TallerBase {
@@ -349,8 +350,23 @@ export abstract class TallerSeleccion extends TallerBase {
     return this.modelo.vista as GrafoVehiculo;
   }
 
-  protected sueltasALaVista(): Uid[] {
-    return this.modelo.sueltas();
+  /** F18: lo que va en la mano ya estaba puesto (se separa o se monta): no es una copia y el espejo no le hace gemela. Siempre va con el encaje, sin los puntos amarillos. */
+  protected get llevaPuestas(): boolean {
+    return false;
+  }
+
+  private sueltasVistas: { de: GrafoVehiculo; sueltas: Sueltas } | null = null;
+
+  /** F18 (D-165): lo suelto de lo que se ve: del vehículo o, con la mesa abierta, de su conjunto. */
+  sueltasALaVista(): Sueltas {
+    const g = this.grafoALaVista();
+    if (this.sueltasVistas?.de !== g) this.sueltasVistas = { de: g, sueltas: sueltasDe(g, this.def) };
+    return this.sueltasVistas.sueltas;
+  }
+
+  /** La altura donde se apoya lo que queda suelto, en m (capa `mesa`). */
+  protected get alturaDelSuelo(): number {
+    return 0;
   }
 
   refrescar(): void {
@@ -367,7 +383,9 @@ export abstract class TallerSeleccion extends TallerBase {
       const conFuente = consumidoresConFuente(g, this.def);
       const sinEnergia = g.piezas.filter((p) => esConsumidor(p.tipo, this.def) && !conFuente.has(p.uid)).map((p) => p.uid);
       this.escena.construirTaller(this.modelo.grafo, this.def, {
-        sueltas: this.sueltasALaVista(),
+        // Lo que se soltó por una unión rota lleva solo la marca del daño (D-121).
+        sueltas: this.sueltasALaVista().grupos.filter((s) => !s.porDano).map((s) => s.uids),
+        sueloM: this.alturaDelSuelo,
         sinEnergia,
         faltantes: g.piezas.filter((p) => !this.def(p.tipo)).map((p) => p.uid),
         aQuitar: null,
@@ -382,7 +400,7 @@ export abstract class TallerSeleccion extends TallerBase {
     const firmaP = [this.versionGrafo, this.herramienta?.tipo ?? '', obj ? `${obj.pieza}/${obj.punto}` : '', this.montando ? 'montando' : ''].join('|');
     if (firmaP !== this.firmaPuntos) {
       this.firmaPuntos = firmaP;
-      const libres = this.herramienta?.tipo === 'pieza' || this.montando ? puntosLibres(this.grafoALaVista(), this.def) : [];
+      const libres = (this.herramienta?.tipo === 'pieza' && !this.llevaPuestas) || this.montando ? puntosLibres(this.grafoALaVista(), this.def) : [];
       this.escena.mostrarPuntos(libres, obj ? (libres.find((p) => p.pieza === obj.pieza && p.id === obj.punto)?.posicion ?? null) : null);
     }
   }

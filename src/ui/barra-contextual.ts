@@ -32,6 +32,8 @@ import {
   type Seleccion,
   type TipoSeleccion,
 } from '../contratos/seleccion';
+import type { IdAccionF18 } from '../contratos/seleccion';
+import { SOLO_ESTA } from '../editor/separar';
 import { escapar } from './cifras';
 import { nuevoHueco } from './mesa';
 import { pedirReparar } from './resumen-dano';
@@ -150,6 +152,9 @@ export const ICONO_ACCION_F16: Record<IdAccionF16, string> = { dibujar: '✎' };
 /** F17 (D-148): el ícono de «Abrir en la mesa». */
 export const ICONO_ACCION_F17: Record<IdAccionF17, string> = { mesa: '⌕' };
 
+/** F18 (D-164, D-165): los íconos de separar y de lo suelto, y el del interruptor «Solo esta» (encendido lleva ✓). */
+export const ICONO_ACCION_F18: Record<IdAccionF18 | typeof SOLO_ESTA, string> = { separar: '⇱', unirSuelta: '⇲', otraSuelta: '→', convertirEnKit: '▦', soloEsta: '1' };
+
 /**
  * BL-VR-19 (`Dano.md` DA3/DA4): «Reparar» va primero en la barra, antes que Espejo y lo que el editor ordena delante (`ordenarAccionesF10`). Sin «Reparar»,
  * las acciones quedan como llegan. Pura.
@@ -160,9 +165,9 @@ export function repararPrimero(acciones: readonly AccionSeleccion[]): AccionSele
   return [acciones[i]!, ...acciones.slice(0, i), ...acciones.slice(i + 1)];
 }
 
-/** El ícono de cualquier acción de la barra (F9, F10, F11, F16 o F17). */
+/** El ícono de cualquier acción de la barra (F9, F10, F11, F16, F17 o F18). */
 export function iconoAccion(id: string): string {
-  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? (ICONO_ACCION_F17 as Record<string, string>)[id] ?? '•';
+  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? (ICONO_ACCION_F17 as Record<string, string>)[id] ?? (ICONO_ACCION_F18 as Record<string, string>)[id] ?? '•';
 }
 
 /** Las acciones de F11 que pasan a «Más» en la barra corta (`Malla.md`, iPad vertical): Barrer, Subdividir, Cuchilla, Toda la vuelta, Fusionar y Bucle. */
@@ -179,7 +184,7 @@ export function accionDeDato(dato: string): IdAccionSeleccion {
 }
 
 /** La tecla que hace lo mismo, para el `title` del botón (la pista). Solo las que ya existen en `src/entrada/`. */
-const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', dibujar: 'E', mesaAbrir: 'K', duplicarVolteado: 'Ctrl+Mayús+D', elegirTodo: 'Ctrl+A', elegirCaja: 'B o Mayús + arrastrar' };
+const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplicar: 'Ctrl+D', copiar: 'Ctrl+C', pegar: 'Ctrl+V', enfocar: 'F', espejo: 'M', dibujar: 'E', mesaAbrir: 'K', separar: 'Mayús+U', duplicarVolteado: 'Ctrl+Mayús+D', elegirTodo: 'Ctrl+A', elegirCaja: 'B o Mayús + arrastrar' };
 
 /**
  * BL-T10-SELECCION (`Seleccion.md` v3, «Barra corta»): en el teléfono (CV) y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más (salvo encendido)
@@ -187,7 +192,9 @@ const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplic
  */
 export function barraCorta(acciones: readonly AccionSeleccion[], corta: boolean): AccionSeleccion[] {
   if (!corta) return [...acciones];
-  const aMas = (a: AccionSeleccion) => a.lugar === 'barra' && (a.id === 'copiar' || a.id === 'pegar' || a.id === 'duplicarVolteado' || (a.id === 'elegirMas' && !a.activa) || (F11_A_MAS_EN_BARRA_CORTA as readonly string[]).includes(a.id));
+  // F18 (`SepararPiezas.md`): con «Solo esta» a la vista, Dibujar le deja su lugar.
+  const conSolo = acciones.some((a) => (a.id as string) === SOLO_ESTA);
+  const aMas = (a: AccionSeleccion) => a.lugar === 'barra' && ((conSolo && (a.id as string) === 'dibujar') || a.id === 'copiar' || a.id === 'pegar' || a.id === 'duplicarVolteado' || (a.id === 'elegirMas' && !a.activa) || (F11_A_MAS_EN_BARRA_CORTA as readonly string[]).includes(a.id));
   return acciones.map((a) => (aMas(a) ? { ...a, lugar: 'mas' as const } : a));
 }
 
@@ -213,7 +220,14 @@ function pista(a: AccionSeleccion): string {
   return a.disponible ? base : `${base}: ${a.motivo ?? 'no se puede ahora'}`;
 }
 
+/** El interruptor «Solo esta»: se elige antes de jalar y dice si lo que cuelga va también. */
+function htmlSoloEsta(encendido: boolean, clase: string): string {
+  const pista = encendido ? 'Sale solo esta; lo que cuelga de ella se queda suelto en su sitio' : 'Al separar, lo que cuelga va con ella; enciéndelo para sacar solo esta';
+  return `<button type="button" role="switch" aria-checked="${encendido}" class="${clase} ${clase}--solo" data-accion="${SOLO_ESTA}" data-separar-solo data-prueba="ctx-${SOLO_ESTA}" title="${pista}"><span class="${clase}-icono" aria-hidden="true">${encendido ? '✓' : iconoAccion(SOLO_ESTA)}</span><span class="${clase}-nombre">Solo esta</span></button>`;
+}
+
 function htmlBoton(a: AccionSeleccion, clase: string): string {
+  if ((a.id as string) === SOLO_ESTA) return htmlSoloEsta(a.activa === true, clase);
   const presionado = a.activa !== undefined || a.herramienta !== null ? ` aria-pressed="${a.activa === true}"` : '';
   const apagado = a.disponible ? '' : ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}"`;
   const menu = a.id === 'mas' ? ' aria-haspopup="menu" aria-expanded="false"' : '';

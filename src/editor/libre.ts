@@ -1,6 +1,6 @@
 // Nodo `editor-construccion`: colocar libre (free placement), fuera de la grilla de 0,5 m. La pieza se apoya pegada
 // a la superficie que apunta el cursor, en el punto exacto, con el giro que se elija; `enGrilla` queda en false.
-// Es válida si no choca y si toca un punto de unión del vehículo (el fantasma sale rojo si no).
+// Es válida si no choca y si toca un punto de unión del vehículo (el fantasma sale rojo si no) o si se deja en el suelo, suelta (F18, D-165).
 import { Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
@@ -129,6 +129,8 @@ export function candidataLibre(grafo: GrafoVehiculo, def: BuscarDef, tipo: strin
       }
     }
   }
+  // F18 (D-165): apoyada en el suelo y sin tocar nada, vale: queda suelta hasta que se una.
+  if (uniones.length === 0 && !impacto) return { ...base, controles: controlesDe(pieza, d.categoria), valida: true };
   if (uniones.length === 0) return { ...base, valida: false, motivo: 'no toca ningún punto de unión del vehículo' };
   const objetivo = { pieza: uniones[0]!.a.pieza, punto: uniones[0]!.a.punto };
   return { ...base, uniones, objetivo, controles: controlesDe(pieza, d.categoria), valida: true };

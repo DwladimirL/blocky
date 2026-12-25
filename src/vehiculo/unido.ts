@@ -43,9 +43,10 @@ export function partesUnidas(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, r
   return partes;
 }
 
-const masaDe = (grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef): Map<Uid, number> =>
+const masaDe = (grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, masaKg?: (uid: Uid) => number): Map<Uid, number> =>
   new Map(
     grafo.piezas.map((p) => {
+      if (masaKg) return [p.uid, masaKg(p.uid)];
       const d = def(p.tipo);
       return [p.uid, d ? masaPiezaKg(d, p) : 0];
     }),
@@ -53,11 +54,11 @@ const masaDe = (grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef): Map<Uid, 
 
 /**
  * El núcleo: la pieza más pesada de la parte unida con más masa (con empate, la primera del grafo). Se busca primero la parte y no la pieza, para que un bloque
- * suelto más pesado que cualquier pieza del carro no pase por el vehículo (el daño, en `dano.ts` y `rotas.ts`, todavía mira solo la pieza más pesada). Las uniones rotas cuentan aquí como unión: el daño no cambia cuál es el vehículo.
- * null sin piezas.
+ * suelto más pesado que cualquier pieza del carro no pase por el vehículo. Es el mismo núcleo del daño (`src/fisica/dano.ts`, `src/diagnostico/rotas.ts`). Las uniones rotas cuentan aquí
+ * como unión: el daño no cambia cuál es el vehículo. `masaKg`: la masa de cada pieza si quien llama ya la tiene. null sin piezas.
  */
-export function nucleoUnido(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, def: BuscarDef): Uid | null {
-  const masa = masaDe(grafo, def);
+export function nucleoUnido(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, def: BuscarDef, masaKg?: (uid: Uid) => number): Uid | null {
+  const masa = masaDe(grafo, def, masaKg);
   const partes = partesUnidas(grafo, true);
   const total = new Map<number, number>();
   for (const p of grafo.piezas) total.set(partes.get(p.uid)!, (total.get(partes.get(p.uid)!) ?? 0) + masa.get(p.uid)!);

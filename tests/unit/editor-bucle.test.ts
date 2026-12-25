@@ -34,8 +34,9 @@ describe('editor: candidata con grilla y puntos de unión', () => {
     expect(c.valida).toBe(true);
     const encima = candidataEnPunto(g, def, 'bateria', puntosLibres(g, def).find((x) => x.pieza === 'b1' && x.id === 'z+')!)!;
     expect(encima.valida).toBe(true);
-    const enSuelo = candidataEnSuelo(g, def, 'bloque', new Vector3(3, 0, 3))!;
-    expect(enSuelo.valida).toBe(false);
+    // F18 (D-165): lejos, en el suelo, ya se acepta; encima de otra pieza, no.
+    expect(candidataEnSuelo(g, def, 'bloque', new Vector3(3, 0, 3))).toMatchObject({ valida: true, uniones: [] });
+    expect(candidataEnSuelo(g, def, 'bloque', new Vector3(0, 0, 0))).toMatchObject({ valida: false, motivo: 'choca con otra pieza' });
   });
 });
 

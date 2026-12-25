@@ -13,6 +13,7 @@ import { cajaPieza, cajaVehiculo, defAjustada, esculpidaDe, type BuscarDef } fro
 import { nuevoUid } from '../../vehiculo/modelo';
 import { conQueChoca, type Candidata, type ExtrasPieza } from '../candidata';
 import { botonPuesto, conectoresPuestos, pasaPor, recibe, type CaraPuesta } from '../conectores/puestos';
+import { conLoMovido, type CandidataMano } from '../conectores/candidatas';
 import { unirConAfuera } from './afuera';
 import { llevarGiro, llevarPunto, rigidaEntre } from './conjuntos';
 
@@ -51,12 +52,18 @@ export function conectoresLibres(una: Puesta, otras: readonly Puesta[]): { pasan
   return { pasantes: pasantesDePieza(una.d, una.p).filter((x) => libres.has(x.id)), caras: c.caras.filter((x) => x.cara.lugares.some((l) => !tapado(x, l))) };
 }
 
+/** Las piezas de un conjunto. */
+export const deConjunto = (grafo: Pick<GrafoVehiculo, 'piezas'>, id: string): Set<Uid> => new Set(grafo.piezas.filter((p) => p.conjunto === id).map((p) => p.uid));
+
 /**
  * Las piezas del conjunto por las que puede montarse, de la mejor a la peor: el bloque de motor, que es su base; después, la que tiene más abajo una cara con botones libre;
  * y al final las que solo entran por un eje o un agujero.
  */
-export function basesDeConjunto(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, id: string): Uid[] {
-  const suyas = puestas(grafo.piezas.filter((p) => p.conjunto === id), def);
+export const basesDeConjunto = (grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, id: string): Uid[] => basesDe(grafo, def, deConjunto(grafo, id));
+
+/** Lo mismo con cualquier grupo de piezas (F18: lo que se separa va así en la mano). */
+export function basesDe(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, uids: ReadonlySet<Uid>): Uid[] {
+  const suyas = puestas(grafo.piezas.filter((p) => uids.has(p.uid)), def);
   return suyas
     .flatMap((x) => {
       const libres = conectoresLibres(x, suyas);
@@ -70,8 +77,9 @@ export function basesDeConjunto(grafo: Pick<GrafoVehiculo, 'piezas'>, def: Busca
 }
 
 /** La definición con que la base va en la mano: la suya con sus medidas puestas, el nombre del conjunto y solo los conectores libres. */
-export function defEnLaMano(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, id: string, base: Uid, nombre: string): { def: DefinicionPieza; extras: ExtrasPieza } | null {
-  const suyas = puestas(grafo.piezas.filter((p) => p.conjunto === id), def);
+export function defEnLaMano(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, id: string | ReadonlySet<Uid>, base: Uid, nombre: string): { def: DefinicionPieza; extras: ExtrasPieza } | null {
+  const uids = typeof id === 'string' ? deConjunto(grafo, id) : id;
+  const suyas = puestas(grafo.piezas.filter((p) => uids.has(p.uid)), def);
   const una = suyas.find((x) => x.p.uid === base);
   if (!una) return null;
   const { segunMedidas: _s, ...d } = defAjustada(una.d, una.p);
@@ -99,15 +107,22 @@ const cerrada = (caja: Box3) => caja.clone().expandByScalar(0.05);
 
 /**
  * El conjunto con su base en la pose de `mano`. Se une por cada conector que coincide con lo de afuera; si no toca ninguno, no vale (`motivo: 'base'`), salvo `suelto`: entonces
- * se une donde la base se apoya.
+ * se une donde la base se apoya. F18: también cualquier grupo (`id` son sus piezas); con `sueloM` se deja apoyado a esa altura, sin unirse a nada.
  */
-export function montarConjunto(grafo: GrafoVehiculo, def: BuscarDef, id: string, base: Uid, mano: Pick<Candidata, 'pieza' | 'uniones' | 'objetivo'>, op: { suelto?: boolean } = {}): MontajeConjunto {
+export function montarConjunto(grafo: GrafoVehiculo, def: BuscarDef, id: string | ReadonlySet<Uid>, base: Uid, mano: Pick<Candidata, 'pieza' | 'uniones' | 'objetivo'>, op: { suelto?: boolean; sueloM?: number | null } = {}): MontajeConjunto {
   const original = grafo.piezas.find((p) => p.uid === base)!;
   const m = rigidaEntre(original, mano.pieza);
-  const suyas = new Set(grafo.piezas.filter((p) => p.conjunto === id).map((p) => p.uid));
+  const suyas = typeof id === 'string' ? deConjunto(grafo, id) : id;
+  const enSuelo = typeof op.sueloM === 'number';
   const mover = (p: PiezaColocada): PiezaColocada =>
     p.uid === base ? { ...p, posicion: [...mano.pieza.posicion], rotacion: [...mano.pieza.rotacion], enGrilla: false } : { ...p, posicion: llevarPunto(m, p.posicion), rotacion: llevarGiro(m, p.rotacion), enGrilla: false };
-  const todas = grafo.piezas.map((p) => (suyas.has(p.uid) ? mover(p) : p));
+  let todas = grafo.piezas.map((p) => (suyas.has(p.uid) ? mover(p) : p));
+  if (enSuelo) {
+    // La base se apoya; si otra de las suyas baja más, sube todo el grupo lo que haga falta.
+    const sube = op.sueloM! - cajaVehiculo({ ...grafo, piezas: todas.filter((p) => suyas.has(p.uid)) }, def).min.y;
+    m.t.y += sube;
+    todas = todas.map((p) => (suyas.has(p.uid) ? { ...p, posicion: [p.posicion[0], Math.round((p.posicion[1] + sube) * 1e4) / 1e4, p.posicion[2]] } : p));
+  }
   const piezas = todas.filter((p) => suyas.has(p.uid));
   const girar = (v: Vec3) => new Vector3(...v).applyQuaternion(m.q).toArray().map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3;
   const adentro = grafo.uniones
@@ -129,6 +144,7 @@ export function montarConjunto(grafo: GrafoVehiculo, def: BuscarDef, id: string,
     const con = conQueChoca({ piezas: cerca }, def, p, ignorar);
     if (con) return mal('choca', con);
   }
+  if (enSuelo) return { ok: true, grafo: g, piezas, motivo: null, con: null, engrane: null };
   const { uniones: nuevas, engrane } = unirConAfuera(g, def, piezas, () => cerca);
   if (!nuevas.length) {
     if (!op.suelto || !mano.uniones.length) return mal('base');
@@ -138,6 +154,25 @@ export function montarConjunto(grafo: GrafoVehiculo, def: BuscarDef, id: string,
     }
   }
   return { ok: true, grafo: { ...g, uniones: [...adentro, ...nuevas] }, piezas, motivo: null, con: null, engrane };
+}
+
+/**
+ * F18 (D-164): una pieza ya puesta, en la pose de `mano`: la misma pieza con sus cables y sus controles, unida solo por lo que encontró la mano. Va por su tipo de verdad, así el encaje
+ * la trata como a una nueva (la biela cierra su lazo, un engranaje engrana). `mano` se calculó contra el vehículo sin ella y sin lo `escondido` (lo de afuera de la
+ * mesa), que aquí solo cuenta para no chocar.
+ */
+export function montarPieza(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, mano: Candidata & Partial<Pick<CandidataMano, 'mueve' | 'engrane' | 'noEncaja'>>, escondido: readonly PiezaColocada[] = []): MontajeConjunto {
+  const vieja = grafo.piezas.find((p) => p.uid === uid)!;
+  const pieza: PiezaColocada = { ...vieja, posicion: [...mano.pieza.posicion], rotacion: [...mano.pieza.rotacion], enGrilla: mano.pieza.enGrilla };
+  const sin: GrafoVehiculo = { ...grafo, uniones: grafo.uniones.filter((u) => u.a.pieza !== uid && u.b.pieza !== uid) };
+  const base = conLoMovido(sin, mano.mueve);
+  const uniones = [...base.uniones];
+  const punta = (e: Union['a']) => (e.pieza === mano.pieza.uid ? { ...e, pieza: uid } : e);
+  for (const u of mano.uniones) uniones.push({ ...structuredClone(u), uid: nuevoUid({ ...base, uniones }, 'u'), a: punta(u.a), b: punta(u.b) });
+  const g: GrafoVehiculo = { ...base, piezas: base.piezas.map((p) => (p.uid === uid ? pieza : p)), uniones };
+  const con = mano.valida ? conQueChoca({ piezas: [...escondido] }, def, pieza) : (mano.noEncaja?.con ?? null);
+  const ok = mano.valida && con === null;
+  return { ok, grafo: ok ? g : { ...sin, piezas: g.piezas }, piezas: [pieza], motivo: ok ? null : 'choca', con, engrane: mano.engrane ?? null };
 }
 
 /** Por qué un conjunto no va ahí y qué hacer, en palabras del jugador. */
