@@ -21,7 +21,7 @@ import type { BuscarDef } from '../../vehiculo/geometria';
 import { diagnosticarMotor, motoresDe, tramoDe, type PiezasDelTramo } from '../../vehiculo/guia-motor';
 import { motoresArmados } from '../../vehiculo/reconocer-mecanismos';
 import { conArticulo, nombreCortoDe } from '../conectores/nombres';
-import { estorboDeLaQueFalta, hacerAccion, TIPO_TANQUE } from './acciones';
+import { estorboDeLaQueFalta, hacerAccion, TIPO_TANQUE, volanteSuelto } from './acciones';
 
 /** El código de cada estado en la página (`MotorChico.md` v2, «Selector de listo»). */
 export const CODIGO_EN_PANTALLA: Record<CodigoFalta, string> = {
@@ -55,6 +55,8 @@ export type BotonGuia =
   | 'girar'
   | 'montar'
   | 'volante'
+  /** Llevar al cigüeñal el volante que se puso antes que el motor y quedó suelto. */
+  | 'unir-volante'
   | 'otro-motor';
 
 export interface AccionGuia {
@@ -203,7 +205,7 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
       titulo: 'Listo: gira',
       texto: `Da la vuelta entera y ${tanques.length > 1 ? 'sus tanques tienen' : 'su tanque tiene'} ${litros}\u00a0L.`,
       principal: op.donde === 'vehiculo' ? null : { id: 'girar', texto: 'Verlo girar ▶' },
-      secundarias: [...(op.donde === 'mesa' && op.hayVehiculo ? [{ id: 'montar', texto: 'Montar en el vehículo' } as const] : []), ...(op.donde === 'vehiculo' || conVolante ? [] : [{ id: 'volante', texto: 'Volante (opcional): suaviza el giro' } as const])],
+      secundarias: [...(op.donde === 'mesa' && op.hayVehiculo ? [{ id: 'montar', texto: 'Montar en el vehículo' } as const] : []), ...(op.donde === 'vehiculo' || conVolante ? [] : [volanteSuelto(grafo, d.bloque) ? ({ id: 'unir-volante', texto: 'Unir el volante al cigüeñal' } as const) : ({ id: 'volante', texto: 'Volante (opcional): suaviza el giro' } as const)])],
       potenciaKW: motor ? calcularMotorCilindros(motor.configuracion).potenciaKW : null,
       marcas: [],
     };

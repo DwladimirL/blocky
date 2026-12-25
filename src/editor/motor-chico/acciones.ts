@@ -14,7 +14,7 @@ import { conArticulo, nombreCortoDe } from '../conectores/nombres';
 import { candidataEnSuperficie } from '../encaje-superficie';
 import { moverGrupo } from '../grupo';
 import { llevarGiro, llevarPunto, rigidaEntre } from '../mesa/conjuntos';
-import { arregloEnMano, lugarDePapel } from './lugar';
+import { arregloEnMano, lugarDePapel, type LugarDePieza } from './lugar';
 import { cambiarMedida } from './medidas';
 
 export type ResultadoAccion =
@@ -28,7 +28,7 @@ export type ResultadoAccion =
     }
   | { ok: false; motivo: string; choca: Uid | null };
 
-const no = (motivo: string, choca: Uid | null = null): ResultadoAccion => ({ ok: false, motivo, choca });
+const no = (motivo: string, choca: Uid | null = null): Extract<ResultadoAccion, { ok: false }> => ({ ok: false, motivo, choca });
 export const TIPO_TANQUE = 'tanque-combustible';
 
 /** Una mirada cualquiera al motor: el sitio lo dice la guía, y la mano solo la usa para elegir de qué lado sale una varilla. */
@@ -49,6 +49,18 @@ export function estorboDeLaQueFalta(grafo: GrafoVehiculo, def: BuscarDef, papel:
   const no = mano.ponerEn(lugar.sitio, mirada(lugar.punto)).encaje.noEncaja;
   if (no?.codigo === 'lazo' && papel === 'biela' && !arregloEnMano(grafo, def, TIPO_DE_PAPEL[papel], no, bloque)) return tramoDe(grafo, def, bloque)?.piston?.uid ?? null;
   return no?.codigo === 'choca' ? (no.con ?? null) : null;
+}
+
+/** Pone en `lugar` una pieza que ya estaba y se quitó de `g`: la misma, con su uid, sus medidas y su nombre. */
+function ponerDeNuevo(g: GrafoVehiculo, def: BuscarDef, p: PiezaColocada, lugar: LugarDePieza): { ok: true; grafo: GrafoVehiculo; puesta: PiezaColocada } | Extract<ResultadoAccion, { ok: false }> {
+  const mano = new ManoEncaje(() => g, def);
+  const { uid, tipo, posicion: _p, rotacion: _r, enGrilla: _g, nombre: _n, conjunto: _c, ...extras } = p;
+  mano.tomar(tipo, extras as ExtrasPieza);
+  const c = mano.ponerEn(lugar.sitio, mirada(lugar.punto)).candidata;
+  if (!c?.valida) return no(c?.motivo ?? `no hay lugar para ${NOMBRE_DE_PAPEL[lugar.papel]}`, (c && 'noEncaja' in c && c.noEncaja && 'con' in c.noEncaja && (c.noEncaja.con as Uid)) || null);
+  const puesta: PiezaColocada = { ...p, posicion: c.pieza.posicion, rotacion: c.pieza.rotacion };
+  const conSuUid = (u: Union): Union => ({ ...u, a: u.a.pieza === c.pieza.uid ? { ...u.a, pieza: uid } : u.a, b: u.b.pieza === c.pieza.uid ? { ...u.b, pieza: uid } : u.b });
+  return { ok: true, grafo: grafoConMano(g, { ...c, pieza: puesta, uniones: c.uniones.map(conSuUid), controles: [] }), puesta };
 }
 
 /** Une las dos piezas de la falta: la de afuera (y las del motor que cuelgan de ella) va a su lugar, con sus medidas y lo que lleve unido. */
@@ -93,15 +105,11 @@ function juntar(grafo: GrafoVehiculo, def: BuscarDef, falta: FaltaMotor): Result
   for (const [suPapel, p] of van) {
     const lugar = lugarDePapel(g, def, suPapel, t.bloque.uid);
     if (!lugar || lugar.bloque !== t.bloque.uid) return no(`no hay lugar para ${NOMBRE_DE_PAPEL[suPapel]} en este motor`);
-    const vista = g;
-    const mano = new ManoEncaje(() => vista, def);
-    const { uid, tipo, posicion: _p, rotacion: _r, enGrilla: _g, nombre: _n, conjunto: _c, ...extras } = p;
-    mano.tomar(tipo, extras as ExtrasPieza);
-    const c = mano.ponerEn(lugar.sitio, mirada(lugar.punto)).candidata;
-    if (!c?.valida) return no(c?.motivo ?? `no hay lugar para ${NOMBRE_DE_PAPEL[suPapel]}`, (c && 'noEncaja' in c && c.noEncaja && 'con' in c.noEncaja && (c.noEncaja.con as Uid)) || null);
-    const puesta: PiezaColocada = { ...p, posicion: c.pieza.posicion, rotacion: c.pieza.rotacion };
-    const conSuUid = (u: Union): Union => ({ ...u, a: u.a.pieza === c.pieza.uid ? { ...u.a, pieza: uid } : u.a, b: u.b.pieza === c.pieza.uid ? { ...u.b, pieza: uid } : u.b });
-    g = grafoConMano(g, { ...c, pieza: puesta, uniones: c.uniones.map(conSuUid), controles: [] });
+    const r = ponerDeNuevo(g, def, p, lugar);
+    if (!r.ok) return r;
+    g = r.grafo;
+    const { uid } = p;
+    const { puesta } = r;
     // Lo que va con ella, como estaba respecto de ella.
     const m = rigidaEntre(p, puesta);
     const suyos = new Set([uid, ...pasajeros.get(uid)!]);
@@ -122,6 +130,27 @@ function juntar(grafo: GrafoVehiculo, def: BuscarDef, falta: FaltaMotor): Result
   const lugarDe = new Map(grafo.piezas.map((p, i) => [p.uid, i]));
   g = { ...g, piezas: [...g.piezas].sort((a, b) => lugarDe.get(a.uid)! - lugarDe.get(b.uid)!) };
   return { ok: true, grafo: g, nombre: `Unir ${NOMBRE_DE_PAPEL[papel]}`, pieza: con.uid };
+}
+
+/** El volante que ya está en el conjunto de ese bloque sin girar con ningún cigüeñal (se puso antes que el motor): suelto, o pegado al bloque. null si no hay. Pura. */
+export function volanteSuelto(grafo: GrafoVehiculo, bloque: Uid): Uid | null {
+  const suyo = grafo.piezas.find((p) => p.uid === bloque)?.conjunto;
+  const uniones = unionesSinRomper(grafo.uniones);
+  const libre = (uid: Uid) => uniones.every((u) => (u.a.pieza !== uid && u.b.pieza !== uid) || u.a.pieza === bloque || u.b.pieza === bloque);
+  return grafo.piezas.find((p) => papelDeTipo(p.tipo) === 'volante' && p.conjunto === suyo && libre(p.uid))?.uid ?? null;
+}
+
+/** Lleva ese volante a la punta libre del cigüeñal, con sus medidas y su nombre, en un paso. Pura. */
+export function unirVolante(grafo: GrafoVehiculo, def: BuscarDef, bloque: Uid): ResultadoAccion {
+  const p = grafo.piezas.find((x) => x.uid === volanteSuelto(grafo, bloque));
+  if (!p) return no('ese volante ya no está suelto');
+  const g = sinPieza(grafo, p.uid);
+  const lugar = lugarDePapel(g, def, 'volante', bloque);
+  if (!lugar) return no('el cigüeñal no tiene una punta libre para el volante');
+  const puesta = ponerDeNuevo(g, def, p, lugar);
+  if (!puesta.ok) return puesta;
+  const lugarDe = new Map(grafo.piezas.map((x, i) => [x.uid, i]));
+  return { ok: true, grafo: { ...puesta.grafo, piezas: [...puesta.grafo.piezas].sort((a, b) => lugarDe.get(a.uid)! - lugarDe.get(b.uid)!) }, nombre: 'Unir el volante', pieza: p.uid };
 }
 
 /** Un tanque con su cable, pegado al bloque: debajo, y el conjunto entero sube para que apoye en la mesa; o, si ahí no cabe, a un costado. */

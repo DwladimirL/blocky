@@ -184,7 +184,7 @@ describe('4 · los avisos pasajeros de la prueba se van al volver al taller', ()
 
 describe('5 · «Masa a flote» es el margen con signo (decisión a del central)', () => {
   it('un casco de acero: negativa, con «Le faltan N kg…», igual al aviso A8', () => {
-    const g: GrafoVehiculo = { ...structuredClone(CARRO_EJEMPLO), piezas: [0, 1, 2, 3].map((i) => pieza(`a${i}`, 'bloque', [0, 0.25, i * 0.5], { material: 'acero' })), uniones: [] };
+    const g: GrafoVehiculo = { ...structuredClone(CARRO_EJEMPLO), piezas: [0, 1, 2, 3].map((i) => pieza(`a${i}`, 'bloque', [0, 0.25, i * 0.5], { material: 'acero' })), uniones: [0, 1, 2].map((i) => ({ uid: `u${i}`, tipo: 'fija' as const, a: { pieza: `a${i}`, punto: 'z+' }, b: { pieza: `a${i + 1}`, punto: 'z-' } })) };
     const r = cifrasEnElAgua(g, def)!;
     const masa = r.cifras.find((c) => c.nombre === 'Masa a flote')!;
     const est = estimarFlotacion(g, def).vehiculo;

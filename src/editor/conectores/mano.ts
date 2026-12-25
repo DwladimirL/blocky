@@ -2,18 +2,18 @@
 // que eligió el jugador: su giro, el conector de «Siguiente» y lo que corrió con las flechas. No toca la pantalla ni el modelo; se prueba en Node.
 import { Quaternion, Vector3 } from 'three';
 import { botonDeCara } from '../../catalogo/conectores';
-import type { Vec3 } from '../../contratos/comunes';
+import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
 import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
 import { CONECTORES_MOTOR, papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
-import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import type { AsignacionControl, GrafoVehiculo, PiezaColocada, Union } from '../../contratos/vehiculo';
 import type { Engrane } from '../../vehiculo/engranar';
 import type { BuscarDef } from '../../vehiculo/geometria';
-import type { ExtrasPieza } from '../candidata';
+import { conQueChoca, controlesDe, type ExtrasPieza } from '../candidata';
 import { encajar, superficieBajoRayo, type CandidataEncaje, type RayoVehiculo } from '../encaje-superficie';
 import type { EjeGiro } from '../giro';
 import { candidataEnCelda, candidataEnConector, caraDeLaMano, conEngranes, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
-import { celdaEnCara, conMismoPaso, giroSobreCara, caraMasChica, caraTocada, quedaLugar, type Celda } from './cuadricula';
+import { celdaEnCara, conMismoPaso, giroSobreCara, caraMasChica, caraTocada, quedaLugar, tapasDe, type Celda } from './cuadricula';
 import { claveDeSitio, elegirSitio, radiosParaMano, sitiosCerca, type RadiosIman, type SitioConector } from './iman';
 import { conectoresPuestos, recibe, type CaraPuesta } from './puestos';
 import { nombreDeCara, nombreDeConector } from './nombres';
@@ -50,10 +50,29 @@ export interface ResultadoMano {
   luces: LuzConector[];
 }
 
-/** F17 (BL-T17-GUIA): un sitio exacto donde poner la pieza de la mano, sin apuntar: uno de sus conectores en uno puesto, o su cara contra otra. */
-export type SitioDeMano = { tipo: 'conector'; mano: string; pieza: string; conector: string } | { tipo: 'cara'; pieza: string; punto: string };
+/**
+ * F18 (D-162): la pieza ya con su pose y sus uniones, sin buscar un encaje. La pone quien ya sabe dónde va (un kit). Entra tal cual, con su uid y sus uniones, si el uid está libre,
+ * sus vecinas están puestas y no choca. Solo el dedo o «Siguiente» la llevan a otro lado; R y las flechas no la mueven.
+ */
+export interface SitioPose {
+  tipo: 'pose';
+  /** La pieza puesta con la que encaja, como en los otros sitios: la que se nombra al soltarla. Null si no se une a ninguna. */
+  pieza: Uid | null;
+  /** La de la mano, ya puesta: del mismo tipo, con su uid, su pose y sus medidas. */
+  colocada: PiezaColocada;
+  uniones: Union[];
+  /** Ausente: los de fábrica de su categoría, como en cualquier pieza que se coloca. */
+  controles?: AsignacionControl[];
+  /** Piezas con las que se cruza a propósito (el pistón va dentro del bloque): no cuentan como choque. */
+  ignorar?: readonly Uid[];
+  /** Con la mesa abierta, la mano solo ve el conjunto: las piezas de afuera a las que esta también se une (el bloque del motor, a su chasis). */
+  afuera?: readonly Uid[];
+}
 
-type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null };
+/** F17 (BL-T17-GUIA): un sitio exacto donde poner la pieza de la mano, sin apuntar: uno de sus conectores en uno puesto, su cara contra otra o (F18) una pose ya lista. */
+export type SitioDeMano = { tipo: 'conector'; mano: string; pieza: string; conector: string } | { tipo: 'cara'; pieza: string; punto: string } | SitioPose;
+
+type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null } | SitioPose;
 
 /** «Pon antes una varilla» solo sale con el dedo casi encima del agujero: más lejos, la pieza todavía puede ir por la superficie. En m y en px. Con una pieza chica, en el
  * alcance de su imán. */
@@ -78,6 +97,16 @@ function motoresConBloque(g: GrafoVehiculo): Set<string> {
 function sinLoDeAdentro(g: GrafoVehiculo): GrafoVehiculo {
   const armados = motoresConBloque(g);
   return armados.size ? { ...g, piezas: g.piezas.filter((p) => !armados.has(p.uid) || !DENTRO_DEL_BLOQUE.has(papelDeTipo(p.tipo))) } : g;
+}
+
+/** Por qué una pose ya no se puede poner tal cual (el vehículo cambió desde que se pidió), o null. */
+function problemaDePose(g: GrafoVehiculo, s: SitioPose): string | null {
+  const { uid } = s.colocada;
+  const puestas = new Set(g.piezas.map((p) => p.uid));
+  if (puestas.has(uid)) return 'esa pieza ya está puesta';
+  for (const u of s.afuera ?? []) puestas.add(u);
+  const une = (a: Uid, b: Uid) => (a === uid && puestas.has(b)) || (b === uid && puestas.has(a));
+  return s.uniones.every((u) => une(u.a.pieza, u.b.pieza)) ? null : 'falta una pieza a la que se une';
 }
 
 const lejos = (): EncajeEnMano => ({ estado: 'lejos', candidatos: [], elegido: null, union: null, noEncaja: null });
@@ -129,13 +158,20 @@ export class ManoEncaje {
     this.soltarSitio();
     this.puntero = puntero;
     this.guiado = this.todos = true;
-    this.fijado = s.tipo === 'cara' ? { tipo: 'cara', pieza: s.pieza, punto: s.punto, celda: null } : { tipo: 'conector', clave: `${s.mano}>${s.pieza}/${s.conector}`, deslizM: null };
+    if (s.tipo === 'pose') this.fijado = s;
+    else this.fijado = s.tipo === 'cara' ? { tipo: 'cara', pieza: s.pieza, punto: s.punto, celda: null } : { tipo: 'conector', clave: `${s.mano}>${s.pieza}/${s.conector}`, deslizM: null };
     return this.recalcular();
   }
 
-  /** F17: la misma pieza en el mismo sitio con otra medida. */
+  private soltarPose(): void {
+    this.fijado = null;
+    this.todos = this.guiado = false;
+  }
+
+  /** F17: la misma pieza en el mismo sitio con otra medida. En una pose (F18) ya no es la pieza que iba ahí: vuelve a mandar el dedo. */
   cambiarExtras(extras: ExtrasPieza | undefined): void {
     if (!this.mano) return;
+    if (this.fijado?.tipo === 'pose') this.soltarPose();
     this.mano = piezaEnLaMano(this.def, this.mano.tipo, extras);
     if (this.puntero) this.recalcular();
   }
@@ -210,6 +246,7 @@ export class ManoEncaje {
     const { mano, puntero } = this;
     if (!mano || !puntero) return nada;
     const g = this.grafo();
+    if (this.fijado?.tipo === 'pose') return this.fijado.colocada.tipo === mano.tipo ? { ...nada, ...this.enPose(g, mano, this.fijado) } : nada;
     if (this.fijado?.tipo === 'cara') {
       const cara = this.buscarCara(this.fijado.pieza, this.fijado.punto);
       const r = cara && this.enCara(g, mano, cara, null, this.fijado.celda);
@@ -234,6 +271,27 @@ export class ManoEncaje {
     if (enCuadricula && !c?.valida) return enCuadricula;
     this.celda = null;
     return { ...nada, superficie: sup, candidata: c, engrane: c?.engrane ?? null, encaje: { ...lejos(), estado: 'superficie', union: c?.valida ? (c.uniones[0]?.tipo === 'bisagra' ? 'bisagra' : 'fija') : null } };
+  }
+
+  /** F18 (D-162): la candidata de una pose ya lista. No se buscan conectores: las uniones son las que trae. */
+  private enPose(g: GrafoVehiculo, mano: PiezaEnLaMano, s: SitioPose): Pick<ResultadoMano, 'candidata' | 'encaje'> {
+    const pieza = structuredClone(s.colocada);
+    const uniones = structuredClone(s.uniones);
+    const controles = s.controles ? structuredClone(s.controles) : controlesDe(pieza, mano.def.categoria);
+    const primera = uniones.find((u) => u.a.pieza === s.pieza || u.b.pieza === s.pieza) ?? uniones[0];
+    const objetivo = primera ? (primera.a.pieza === pieza.uid ? primera.b : primera.a) : null;
+    const base = { pieza, uniones, controles, objetivo: objetivo && { pieza: objetivo.pieza, punto: objetivo.punto }, agarrados: [], engrane: null };
+    // Sin uniones se apoya donde dice; con ellas queda encajada, como en la cuadrícula.
+    const estado = primera ? 'cuadricula' : 'superficie';
+    const motivo = problemaDePose(g, s);
+    const con = motivo ? null : conQueChoca(g, this.def, pieza, new Set(s.ignorar));
+    if (motivo || con) {
+      const choca = 'choca con otra pieza';
+      const noEncaja = con ? { encaja: false as const, codigo: 'choca' as const, motivo: choca, con } : null;
+      return { candidata: { ...base, valida: false, motivo: motivo ?? choca, noEncaja }, encaje: { ...lejos(), estado, noEncaja } };
+    }
+    const tipo = primera?.tipo;
+    return { candidata: { ...base, valida: true, noEncaja: null }, encaje: { ...lejos(), estado, union: tipo === undefined ? null : tipo === 'bisagra' || tipo === 'corredera' ? tipo : 'fija' } };
   }
 
   /** El alcance del imán a ese fondo, según lo que se lleva y con qué se apunta. */
@@ -361,8 +419,9 @@ export class ManoEncaje {
       // Una cara que no mira a la cámara va después de todas las que sí.
       return w.addScaledVector(dir, -f).length() + (c.normal.dot(dir) < 0 ? 0 : 1000);
     };
+    const tapas = tapasDe(g, this.def);
     return caras
-      .filter((c) => quedaLugar(g, this.def, c, this.mano?.ladoCortoM != null))
+      .filter((c) => quedaLugar(g, this.def, c, this.mano?.ladoCortoM != null, tapas))
       .map((c) => ({ c, d: lejosDe(c) }))
       .sort((a, b) => a.d - b.d)
       .map((x) => x.c);
@@ -376,6 +435,7 @@ export class ManoEncaje {
     const mano = this.mano;
     if (!mano || !this.tieneConectores || this.sueltoAhora) return false;
     this.puntero ??= puntero;
+    if (this.fijado?.tipo === 'pose') this.soltarPose();
     this.guiado = false;
     if (mano.pasantes.length) {
       const antes = this.ultimo?.encaje;
@@ -424,6 +484,7 @@ export class ManoEncaje {
 
   /** Gira la pieza en la mano: sobre la normal o el eje del conector, o sobre el eje elegido en «Más». En la superficie, siempre sobre la normal de la cara. */
   girar(grados: number, eje: EjeGiro | null = this.ejeElegido): void {
+    if (this.fijado?.tipo === 'pose') return;
     if (!eje || this.ultimo?.encaje.estado === 'superficie') this.giro = (((this.giro + grados) % 360) + 360) % 360;
     else {
       const v = new Vector3(eje === 'x' ? 1 : 0, eje === 'y' ? 1 : 0, eje === 'z' ? 1 : 0);
@@ -441,7 +502,7 @@ export class ManoEncaje {
   mover(dir: Vec3): boolean | null {
     const r = this.ultimo;
     const mano = this.mano;
-    if (!r || !mano || !this.puntero) return null;
+    if (!r || !mano || !this.puntero || this.fijado?.tipo === 'pose') return null;
     this.guiado = false;
     const d = new Vector3(...dir).normalize();
     if (r.encaje.estado === 'cuadricula' && this.celda) {

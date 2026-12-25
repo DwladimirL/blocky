@@ -3,7 +3,7 @@ import { cargarCatalogo } from '../../../src/catalogo';
 import { esculpidoInicial } from '../../../src/catalogo/parametricas/esculpido';
 import { accionesVacias } from '../../../src/contratos/entrada';
 import { CARRO_EJEMPLO, CATALOGO_EJEMPLO, ESCENARIO_EJEMPLO } from '../../../src/contratos/ejemplos';
-import type { GrafoVehiculo, PiezaColocada } from '../../../src/contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada, Union } from '../../../src/contratos/vehiculo';
 import { cargasIniciales, repartirEnergia } from '../../../src/energia/red';
 import { SimulacionVehiculo } from '../../../src/fisica/simulacion';
 import { generarOrdenes } from '../../../src/manejo/ordenes';
@@ -15,6 +15,9 @@ const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 export const CAT = cargarCatalogo(CATALOGO_EJEMPLO);
 
 /** El carro de ejemplo con un Bloque esculpido con un hueco pasante (sin malla) encima. */
+/** Lo que une `x1` al carro: suelta no contaría en la hoja (D-165). */
+export const UNION_X1: Union = { uid: 'ux1', tipo: 'fija', a: { pieza: CARRO_EJEMPLO.piezas[0]!.uid, punto: 'y+' }, b: { pieza: 'x1', punto: 'y-' } };
+
 export function carroConEsculpida(): GrafoVehiculo {
   const bloque = CAT.obtener('bloque')!;
   const e = { ...esculpidoInicial(bloque), huecos: [{ id: 'h1', tipo: 'caja' as const, posicion: [0, 0, 0] as [number, number, number], medidas: [0.2, 0.2, 0.54] as [number, number, number] }] };
@@ -37,7 +40,9 @@ export function huella(grafo: GrafoVehiculo): unknown {
       collider: JSON.stringify(colliderEscalado(d, p)),
     };
   });
-  const hoja = calcularHoja(grafo, def);
+  // La huella se tomó cuando la hoja contaba lo suelto: la hoja se compara con `x1` unida, y la física con el plano tal como era.
+  const unida = grafo.piezas.some((p) => p.uid === 'x1') ? { ...grafo, uniones: [...grafo.uniones, UNION_X1] } : grafo;
+  const hoja = calcularHoja(unida, def);
   const sim = new SimulacionVehiculo(grafo, def, ESCENARIO_EJEMPLO);
   let carga = cargasIniciales(grafo, def);
   const a = accionesVacias({ modo: 'manejo', vehiculo: 'tierra' });
