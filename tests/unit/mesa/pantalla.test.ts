@@ -3,7 +3,9 @@ import { Box3, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CATALOGO_F13 } from '../../../src/catalogo';
 import { ladoDeMesa, rayasDeMesa } from '../../../src/render/aislar';
-import { detalleDeConjunto, htmlPaletaMesa, sinChicas } from '../../../src/ui/mesa';
+import { entradasDePaleta, ID_BOCETO } from '../../../src/catalogo/paleta';
+import { detalleDeConjunto, htmlPaletaMesa } from '../../../src/ui/mesa';
+import { htmlPaleta } from '../../../src/ui/paleta';
 
 const piezas = CATALOGO_F13.piezas;
 
@@ -23,9 +25,10 @@ describe('el tablero', () => {
 
 describe('la paleta', () => {
   it('las 11 chicas están solo en la mesa', () => {
-    const enMesa = [...htmlPaletaMesa(piezas).matchAll(/data-pieza="([^"]+)"/g)].map((m) => m[1]!);
+    const idsEn = (html: string) => [...html.matchAll(/data-pieza="([^"]+)"/g)].map((m) => m[1]!);
+    const enMesa = idsEn(htmlPaletaMesa(piezas));
     expect(enMesa).toHaveLength(11);
-    const afuera = sinChicas(piezas).map((p) => p.id);
+    const afuera = idsEn(htmlPaleta(entradasDePaleta(piezas), { enMesa: false, icono: () => '' })).filter((id) => id !== ID_BOCETO);
     expect(afuera).toHaveLength(piezas.length - 11);
     expect(afuera.filter((id) => enMesa.includes(id))).toEqual([]);
   });
