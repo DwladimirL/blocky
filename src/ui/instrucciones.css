@@ -70,6 +70,11 @@ body[data-compacto] #bl-app[data-instr] :is(.bl-instr-que, .bl-fps, .bl-instr-pl
 body[data-clase="CV"] .bl-instr-pie { left: 0; right: 0; bottom: calc(var(--sa-b) + 2px); transform: none; width: auto; max-width: none; padding: 0 var(--space-2); }
 body[data-clase="CV"] .bl-instr-barra { align-self: stretch; align-items: stretch; }
 body[data-clase="CV"] .bl-instr-pie .bl-ctx__accion { flex: 1; min-width: 0; padding: 0 2px; }
+/* Los avisos, al lado de los botones de la cámara: abajo tapaban la lista. */
+body[data-clase="CV"] .bl-instr-aviso { position: fixed; top: calc(var(--sa-t) + var(--touch-min) + var(--space-4)); bottom: auto; left: calc(var(--touch-min) + var(--space-5)); right: var(--space-2); width: auto; max-width: none; transform: none; }
+body[data-clase="CV"] .bl-instr-aviso { flex-wrap: wrap; justify-content: flex-end; }
+body[data-clase="CV"] .bl-instr-aviso .bl-mesa-aviso__texto { flex: 1 1 60%; }
+body[data-clase="CV"] .bl-instr-pista[data-instr-teclas] { display: none; }
 
 #bl-app[data-instr-oferta-abierta] .bl-pista { display: none; }
 
