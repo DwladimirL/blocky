@@ -65,6 +65,8 @@ export class TrenEnEscena {
   private tubo: THREE.Mesh | null = null;
   private corona: THREE.Mesh | null = null;
   private ruedas = new THREE.Group();
+  /** Lo que va atornillado al motor y se mece con él. */
+  private caja = new THREE.Group();
   private quieto!: THREE.MeshStandardMaterial;
   private activo!: THREE.MeshStandardMaterial;
   private rojo!: THREE.MeshStandardMaterial;
@@ -75,6 +77,7 @@ export class TrenEnEscena {
   private entra = 0;
   private sale = 0;
   private motor = 0;
+  private yCardan = 0;
 
   /** `z0`: dónde acaba el motor por detrás. */
   construir(c: ConfigMotor, z0: number, pinta: Pinta): void {
@@ -91,7 +94,7 @@ export class TrenEnEscena {
     this.final = c.relacionFinal;
     const acero = pinta('--riel', { metalness: 0.6, roughness: 0.35 });
     const oscuro = pinta('--piece-wheel', { metalness: 0.4 });
-    const goma = pinta('--piece-wheel', { roughness: 0.9 });
+    const goma = pinta('--piece-wheel', { roughness: 0.9, side: THREE.DoubleSide });
     const aceite = pinta('--piece-battery', { transparent: true, opacity: 0.35, depthWrite: false });
     this.quieto = pinta('--piece-structure', { metalness: 0.35, roughness: 0.4 });
     this.activo = pinta('--piece-control', { metalness: 0.35, roughness: 0.35 });
@@ -102,7 +105,7 @@ export class TrenEnEscena {
       en.add(o);
       return o;
     };
-    [this.entrada, this.motorDisco, this.salida, this.cardan, this.ruedas] = [new THREE.Group(), new THREE.Group(), new THREE.Group(), new THREE.Group(), new THREE.Group()];
+    [this.entrada, this.motorDisco, this.salida, this.cardan, this.ruedas, this.caja] = [new THREE.Group(), new THREE.Group(), new THREE.Group(), new THREE.Group(), new THREE.Group(), new THREE.Group()];
     let z = z0 - 0.25;
     // — Embrague o convertidor —
     if (c.acople === 'embrague') {
@@ -151,7 +154,7 @@ export class TrenEnEscena {
       const g1 = malla(engrane(d.entra, r1, ancho, tuerce / (r1 / a) / 2, eje), this.quieto, p1);
       const g2 = malla(engrane(d.sale, r2, ancho, -tuerce / (r2 / a) / 2, eje), this.quieto, p2);
       const vela = malla(mergeGeometries([cilindroZ(r1 * 1.03, ancho * 0.98, 0), cilindroZ(r2 * 1.03, ancho * 0.98, 0).translate(0, -a, 0)]), pinta('--riel', { transparent: true, opacity: 0, depthWrite: false }), p1);
-      this.grupo.add(p1, p2);
+      this.caja.add(p1, p2);
       this.pares.push({ a: g1, b: g2, vela, razon: d.entra / d.sale });
     });
     z -= largo + 0.4;
@@ -184,15 +187,26 @@ export class TrenEnEscena {
     else malla(new THREE.BoxGeometry(rk * 0.7, rk * 0.5, rk * 0.5), oscuro, this.ruedas);
     const an = Math.min(2.6, 1.2 + 0.7 * c.agarre);
     for (const s of [-1, 1]) {
-      malla(new THREE.CylinderGeometry(rr, rr, an, 40, 1, true).rotateZ(Math.PI / 2).translate(s * (via + an / 2), 0, 0), goma, this.ruedas);
-      const rayos: THREE.BufferGeometry[] = [new THREE.TorusGeometry(rr * 0.8, rr * 0.2, 10, 40).rotateY(Math.PI / 2).translate(s * (via + an / 2), 0, 0)];
-      malla(rayos[0]!, goma, this.ruedas);
+      // La llanta de una pieza: banda plana, hombros redondos y el aro por dentro.
+      const h = an / 2;
+      const perfil = [[0.66, -h * 0.8], [0.84, -h], [0.95, -h * 0.94], [1, -h * 0.72], [1, h * 0.72], [0.95, h * 0.94], [0.84, h], [0.66, h * 0.8], [0.66, -h * 0.8]].map(([k, y]) => new THREE.Vector2(rr * k!, y!));
+      malla(new THREE.LatheGeometry(perfil, 44).rotateZ(Math.PI / 2).translate(s * (via + h), 0, 0), goma, this.ruedas);
       const l: THREE.BufferGeometry[] = [];
       for (let k = 0; k < 5; k++) l.push(new THREE.BoxGeometry(0.16, rr * 0.62, rr * 0.14).translate(0, rr * 0.32, 0).rotateX((k * 2 * Math.PI) / 5).translate(s * (via + an * 0.5), 0, 0));
       malla(mergeGeometries(l), acero, this.ruedas);
     }
     this.ruedas.position.set(0, -a, z - rk * 0.55 - rp);
-    this.grupo.add(this.motorDisco, this.entrada, this.salida, this.cardan, this.ruedas);
+    this.caja.add(this.motorDisco, this.entrada, this.salida);
+    this.grupo.add(this.caja, this.cardan, this.ruedas);
+    this.yCardan = -a;
+  }
+
+  /** La caja va atornillada al bloque y se mece con él; las ruedas están en el piso. El cardán queda en medio. */
+  mecer(ladeo: number, x: number, y: number): void {
+    this.caja.rotation.z = ladeo;
+    this.caja.position.set(x, y, 0);
+    this.cardan.position.x = x * 0.5 - (ladeo * this.yCardan) / 2;
+    this.cardan.position.y = this.yCardan + y * 0.5;
   }
 
   cuadro(e: CuadroTren): void {

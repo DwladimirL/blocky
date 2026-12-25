@@ -1,7 +1,8 @@
 // Taller de motores (F21) · la pantalla: pestañas con los controles, el motor en 3D, las cifras con su curva y los mandos. HTML y CSS sobre el lienzo (D-3).
 import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada/taller-motores';
 import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, copiar, normalizar, type ConfigMotor, type Rango } from './modelo';
-import { HP_POR_KW, calcular, fmt, type ResultadoMotor } from './calculo';
+import { humoDe } from './emisiones';
+import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
 import { Marcha } from './marcha';
 import { EscenaMotor } from './escena';
 import { SonidoMotor, type Lugar } from './sonido';
@@ -46,6 +47,7 @@ const HTML = `
     <button class="tm-boton" data-a="lento" aria-pressed="false" title="Cámara lenta (L)">Cámara lenta</button>
     <button class="tm-boton" data-a="comparar" aria-pressed="false" title="Comparar con el de antes (C)" disabled>A/B</button>
     <button class="tm-boton" data-a="fijar" aria-pressed="false" title="Fijar las vueltas (F)">Fijar vueltas</button>
+    <button class="tm-boton" data-a="llamas" aria-pressed="false" title="Modo llamas (G)">Modo llamas</button>
     <span id="tm-lento" class="tm-nota"></span>
     <p id="tm-reto" class="tm-reto" hidden></p>
   </div>
@@ -99,6 +101,8 @@ export class Pantalla {
   private mios = leerMios(almacen);
   private cajas = leerCajas(almacen);
   private rehacer = false;
+  /** El motor que viene es otro: su escape está frío. */
+  private otroMotor = false;
   private readonly juez = new Juez();
   private hechos = leerRetos(almacen);
   /** A: el motor como se cargó. `tuyo` guarda el cambiado mientras se oye el A. */
@@ -154,6 +158,7 @@ export class Pantalla {
   }
 
   private cargar(c: ConfigMotor): void {
+    this.otroMotor = true;
     this.antes = null;
     this.gAntes = undefined;
     this.antesHasta = 0;
@@ -203,6 +208,10 @@ export class Pantalla {
     else if (m.estado === 'encendido') m.fijar(m.rpm > this.r.rpmRalenti * 1.5 ? Math.round(m.rpm / 100) * 100 : Math.round((this.c.rpmCorte * 0.6) / 100) * 100);
     else return this.decir('Enciéndelo primero.');
     this.pintarFijo();
+  }
+
+  private pintarLlamas(): void {
+    $('[data-a="llamas"]').setAttribute('aria-pressed', String(this.c.llamas && this.c.combustible !== 'diesel'));
   }
 
   private pintarFijo(): void {
@@ -282,6 +291,7 @@ export class Pantalla {
   private criticaRpm = 1e9;
   private aplicar(todo: boolean): void {
     this.criticaRpm = velocidadCriticaRpm(this.c);
+    this.pintarLlamas();
     this.r = this.m.configurar(this.c);
     this.vibracion.configurar(this.c, this.r);
     this.sonar();
@@ -567,7 +577,7 @@ export class Pantalla {
     const { m } = this;
     if (a === 'encender') {
       void this.sonido.despertar();
-      if (m.estado === 'roto') return this.reparar();
+      if (m.estado === 'roto' || m.trenRoto) return this.reparar();
       if (m.estado === 'apagado') m.encender();
       else m.apagar();
       this.pintarFijo();
@@ -603,7 +613,16 @@ export class Pantalla {
       this.cambiar(t, true);
       this.decir('Embrague, engranes, cardán y diferencial ajustados a este motor.');
     } else if (a === 'reparar') this.reparar();
-    else if (a === 'lento') {
+    else if (a === 'llamas') {
+      if (this.c.combustible === 'diesel') return this.decir('El diésel no echa llamas: su gas sale con aire de sobra y más frío.');
+      // Solo cambia lo que arde en el escape: no hay que armar el motor otra vez.
+      this.c.llamas = !this.c.llamas;
+      guardarUltimo(almacen, this.c);
+      this.pintarLlamas();
+      this.escena.verLlamas(this.c.llamas);
+      if (this.ficha === 'escape') this.pintarFicha();
+      this.decir(this.c.llamas ? 'Modo llamas: acelera a fondo y suelta de golpe.' : 'Modo llamas apagado.');
+    } else if (a === 'lento') {
       this.escena.lento = !this.escena.lento;
       $('[data-a="lento"]').setAttribute('aria-pressed', String(this.escena.lento));
     } else if (a === 'cerrado') {
@@ -788,25 +807,30 @@ export class Pantalla {
     }
     const golpes = this.sensacion.avanzar(dt, m, this.c, this.r, sucesos);
     const e = this.sensacion.estado;
+    const conLlamas = this.c.llamas && this.c.combustible !== 'diesel';
+    const calma = this.calma.matches;
     for (const g of golpes) {
       this.sonido.golpe(g);
       // La llama sale con el mismo petardo que se oye.
-      if (g.tipo === 'petardo' || (g.tipo === 'ladrido' && this.c.petardeo > 20)) this.escena.petardo(0.4 + 0.5 * g.fuerza);
+      // Sin el modo llamas, solo asoma una punta en los más fuertes; lo demás es humo.
+      if (g.tipo === 'petardo' || (g.tipo === 'ladrido' && conLlamas)) this.escena.petardo(g.fuerza, calma ? 0 : conLlamas ? 0.25 + 0.6 * g.fuerza : g.fuerza > 0.75 ? 0.28 * g.fuerza : 0);
     }
-    if (e.nitroso > 0.3 && Math.random() < dt * 20) this.escena.petardo(0.5 + 0.4 * Math.random());
-    if (e.petardeo > 0.1 && Math.random() < dt * 14 * e.petardeo) this.escena.petardo(0.35 + 0.5 * Math.random());
     this.sonido.fijar(e);
     if (this.rehacer) {
       this.rehacer = false;
-      this.escena.construir(this.c);
+      this.escena.construir(this.c, this.otroMotor);
+      this.otroMotor = false;
     }
     const logrado = this.tuyo ? null : this.juez.mirar(dt, { c: this.c, r: this.r, m });
     if (logrado) this.lograr(logrado.id);
     if (sucesos.includes('revienta')) this.pintarFijo();
     const gas = m.gasReal;
-    const calma = this.calma.matches;
+    const giro = m.rpm / this.c.rpmCorte;
+    const encendido = m.estado === 'encendido';
+    const calor = { encendido, giro, carga: e.carga, corte: e.corte, petardeo: e.petardeo * (conLlamas ? 1.4 : 1), nitroso: e.nitroso, diesel: this.c.combustible === 'diesel', mezcla: this.c.mezcla };
+    const humo = humoDe(this.c, this.r.gastoLh, { encendido, giro, carga: e.carga, gas, bar: m.bar, barPide: this.c.aspiracion === 'turbo' ? presionBar(this.c, m.rpm) * gas : 0, dano: m.dano, puntaC: this.escena.calor.puntaC() });
     const meneo = this.vibracion.avanzar(dt, e, m.par / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1);
-    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, bar: m.bar, roto: m.estado === 'roto', dano: m.dano, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
+    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, bar: m.bar, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
     this.pintarMandos(gas, t);
   }
 
@@ -848,7 +872,7 @@ export class Pantalla {
     const ds = p?.activa ? 'Parar la prueba' : 'Salida a fondo';
     if (salida.textContent !== ds) salida.textContent = ds;
     const f = this.escena.factor;
-    pon('tm-lento', m.rpm < 30 ? '' : f > 0.99 ? `${fmt(m.rpm / 60)} vueltas por segundo, a velocidad real. Temblor agrandado` : `Dibujo ${fmt(1 / f)} veces más lento`);
+    pon('tm-lento', m.rpm < 30 ? '' : f > 0.99 ? `${fmt(m.rpm / 60)} vueltas por segundo, a velocidad real. Escape a ${fmt(Math.round(this.escena.calor.peorC / 10) * 10)} °C` : `Dibujo ${fmt(1 / f)} veces más lento`);
     const l = document.getElementById('tm-ahora');
     if (l) {
       const x = String(this.escala.x(Math.min(m.rpm, this.r.curva.at(-1)!.rpm)));

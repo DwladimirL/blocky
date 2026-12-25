@@ -62,7 +62,7 @@ export function sacudidaG(c: ConfigMotor, masaKg: number, rpm: number, d: Desbal
   return (vaivenKg(c) * (c.carreraMm / 2000) * w * w * f) / masaKg / 9.81;
 }
 
-/** Dónde está el bloque: grados de ladeo y de cabeceo, y corrimiento en partes del tamaño del motor. Está agrandado para que se vea; la proporción entre motores y vueltas se conserva. */
+/** Dónde está el bloque: grados de ladeo y de cabeceo, y corrimiento en partes del tamaño del motor. Va cerca de lo real, apenas agrandado para que se vea; la proporción entre motores y vueltas se conserva. */
 export interface Meneo {
   ladeo: number;
   cabeceo: number;
@@ -92,8 +92,8 @@ export class Vibracion {
     this.d = desbalance(this.es);
     this.masa = r.masaKg;
     this.temblor = r.temblor;
-    // Más par lo tuerce más: hasta unos 2° a fondo.
-    this.tuerce = (2.1 * r.parMaxNm) / (r.parMaxNm + 220);
+    // Más par lo tuerce más: hasta algo más de 1° a fondo, lo que ceden unos soportes de goma firmes.
+    this.tuerce = (1.25 * r.parMaxNm) / (r.parMaxNm + 220);
   }
 
   /** `parRel`: par de ahora sobre el máximo (negativo al frenar). `mueve`: 1 normal, 0 con «menos movimiento». */
@@ -101,9 +101,9 @@ export class Vibracion {
     const { c, es } = this;
     if (!c) return this.meneo;
     for (const g of golpes) {
-      if (g.tipo === 'acople') this.vLadeo += 26 * g.fuerza;
-      else if (g.tipo === 'ladrido') this.vSalto += 0.1 * g.fuerza;
-      else if (g.tipo === 'petardo') this.vSalto += 0.05 * g.fuerza;
+      if (g.tipo === 'acople') this.vLadeo += 11 * g.fuerza;
+      else if (g.tipo === 'ladrido') this.vSalto += 0.05 * g.fuerza;
+      else if (g.tipo === 'petardo') this.vSalto += 0.02 * g.fuerza;
       else if (g.tipo === 'revienta') {
         this.vLadeo += 160;
         this.vSalto += 1.2;
@@ -135,7 +135,7 @@ export class Vibracion {
       // Muchos cilindros se tapan los huecos: queda la diferencia con el promedio.
       this.media += (golpe - this.media) * PASO * 4;
       this.pulso += (golpe - this.media - this.pulso) * PASO * 90;
-      const empuja = this.tuerce * parRel + this.pulso;
+      const empuja = this.tuerce * parRel + this.pulso * 0.55;
       this.vLadeo += (w0 * w0 * (empuja - this.ladeo) - 0.3 * w0 * this.vLadeo) * PASO;
       this.ladeo += this.vLadeo * PASO;
       this.vSalto += (-55 * 55 * this.salto - 22 * this.vSalto) * PASO;
@@ -151,15 +151,15 @@ export class Vibracion {
     const fy = a[0] * s1 + a[1] * c1 + (b[0] * s2 + b[1] * c2) + (e[1] * c2 - e[0] * s2);
     const total = gs * (Math.hypot(...a) + Math.hypot(...b) + Math.hypot(...e)) || 1e-9;
     // De g a lo que se ve: crece rápido al principio y se frena, para que nada salga volando.
-    const ve = (0.02 * total) / (total + 5) / total;
+    const ve = (0.0075 * total) / (total + 5) / total;
     // Ningún motor es perfecto: todos zumban, y más con vueltas y con carga.
-    const zumba = 0.002 * Math.min(1, s.rpm / 400) + 0.0085 * alto ** 1.4 * (0.45 + 0.55 * Math.max(s.gas, s.carga)) + (s.corte > 0.02 ? 0.006 * s.corte * alto : 0);
+    const zumba = 0.0005 * Math.min(1, s.rpm / 400) + 0.0022 * alto ** 1.4 * (0.45 + 0.55 * Math.max(s.gas, s.carga)) + (s.corte > 0.02 ? 0.0018 * s.corte * alto : 0);
     const azar = () => Math.random() * 2 - 1;
     const parG = gs * (this.d.parUno + this.d.parDos);
     this.meneo = {
       // Cada explosión da su tirón: en ralentí, con pocos cilindros o levas bravas, se cuentan una por una.
-      ladeo: (this.ladeo + this.pulso * 4.5 + azar() * zumba * 30) * mueve,
-      cabeceo: ((0.55 * parG) / (parG + 5)) * Math.sin(w) * mueve,
+      ladeo: (this.ladeo + this.pulso * 1.5 + azar() * zumba * 22) * mueve,
+      cabeceo: ((0.24 * parG) / (parG + 5)) * Math.sin(w) * mueve,
       x: (fx * gs * ve + azar() * zumba) * mueve,
       y: (fy * gs * ve + azar() * zumba + this.salto * 0.12) * mueve,
     };

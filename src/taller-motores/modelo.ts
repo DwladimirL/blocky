@@ -56,6 +56,8 @@ export interface ConfigMotor extends ConfigTransmision {
   tubosParejos: boolean;
   cruce: Cruce;
   petardeo: number;
+  /** Modo llamas: chispa tardía y gasolina de más al soltar y al cambiar. Lo que no se quemó en el motor arde en el escape. */
+  llamas: boolean;
   masaCarroKg: number;
   radioRuedaM: number;
   /** Agarre de las llantas: 1,1 de calle, 1,6 de pista, 4 de dragster. */
@@ -185,6 +187,7 @@ const base: ConfigMotor = {
   tubosParejos: true,
   cruce: 'h',
   petardeo: 60,
+  llamas: false,
   ...TRANSMISION_BASE,
   masaCarroKg: 1710,
   radioRuedaM: 0.327,
@@ -274,7 +277,7 @@ export function normalizar(entrada: unknown): ConfigMotor {
   for (const k of Object.keys(LISTAS) as (keyof typeof LISTAS)[]) {
     if ((LISTAS[k] as readonly unknown[]).includes(e[k])) r[k] = e[k];
   }
-  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
+  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
   if (typeof e.nombre === 'string' && e.nombre.trim()) s.nombre = e.nombre.trim().slice(0, 40);
   if (typeof e.nombreCaja === 'string' && e.nombreCaja.trim()) s.nombreCaja = e.nombreCaja.trim().slice(0, 40);
   if (Array.isArray(e.marchas)) {

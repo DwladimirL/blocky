@@ -100,7 +100,7 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.keyboard.down('ArrowUp');
     await p.waitForTimeout(700);
     await p.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await p.waitForTimeout(2500);
+    await p.waitForTimeout(3500);
     afirmar((await rpm(p)) < 1500, 'perder el foco con la tecla puesta suelta el gas');
     await p.keyboard.up('ArrowUp');
 
@@ -169,6 +169,28 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.screenshot({ path: path.join(CAPTURAS, `motores-${archivo}.png`) });
       await p.keyboard.up('ArrowUp');
     }
+
+    // Modo llamas: el escape se calienta, y al soltar el gas salen llamas de color fuego por la punta
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    await p.waitForTimeout(1500);
+    const grados = async () => Number(/Escape a ([\d\s\u00a0]+)/.exec(await p.textContent('#tm-lento'))?.[1].replace(/\D/g, '') ?? 0);
+    const frio = await grados();
+    await p.keyboard.press('KeyG');
+    await p.keyboard.press('KeyF');
+    await p.waitForTimeout(9000);
+    const caliente = await grados();
+    afirmar(caliente > frio + 300, `a fondo, el escape se calienta (${frio} → ${caliente} °C)`);
+    await p.keyboard.press('KeyF');
+    await p.keyboard.press('KeyL');
+    await p.keyboard.down('ArrowUp');
+    await p.waitForTimeout(2500);
+    await p.keyboard.up('ArrowUp');
+    await p.waitForTimeout(150);
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-llamas.png') });
+    await p.keyboard.press('KeyL');
+    afirmar((await p.getAttribute('[data-a=llamas]', 'aria-pressed')) === 'true', 'el modo llamas queda puesto');
 
     // La transmisión: otra caja, romperla, repararla y guardarla sola
     await p.click('[data-ficha=motores]');

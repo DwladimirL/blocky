@@ -21,7 +21,7 @@ export interface CampoOpcion {
 }
 export interface CampoSiNo {
   tipo: 'sino';
-  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo';
+  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas';
   nombre: string;
   nota: string;
   si?: (c: ConfigMotor) => boolean;
@@ -184,6 +184,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
         si: (c) => c.disposicion === 'v' || c.disposicion === 'boxer',
       },
       num('petardeo', 'Petardeo', '%', 0, 'Explosiones en el escape al soltar el gas y al cambiar.', (c) => c.combustible !== 'diesel'),
+      { tipo: 'sino', clave: 'llamas', nombre: 'Modo llamas', nota: 'Chispa tardía y gasolina de más al soltar el gas y al cambiar: arde en el escape. Petardea más y calienta más los tubos.', si: (c) => c.combustible !== 'diesel' },
     ],
   },
   {

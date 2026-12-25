@@ -146,6 +146,8 @@ export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, 
  */
 export type TipoGolpe = 'ladrido' | 'bufido' | 'soplo' | 'horquilla' | 'sincro' | 'dientes' | 'holgura' | 'acople' | 'petardo' | 'revienta';
 export interface GolpeSonido {
+  /** Dentro de cuánto, en segundos. Solo los petardos. */
+  en?: number;
   tipo: TipoGolpe;
   fuerza: number;
 }
@@ -206,7 +208,7 @@ export class Sintetizador {
   readonly tope: Limitador;
   private readonly fs: number;
   private cfg: ConfigSonido | null = null;
-  private meta: EstadoSonido = EN_SILENCIO;
+  private readonly meta: EstadoSonido = { ...EN_SILENCIO };
   private semilla = 22222;
   // — Cigüeñal —
   private grados = 0;
@@ -291,9 +293,10 @@ export class Sintetizador {
   private readonly fCascabel: Biquad;
   private readonly fAire: Biquad;
   // — Golpes —
-  private readonly petardo = suelto();
-  private petardoGrande = 0;
-  private esperaPetardo = 0;
+  /** Hasta cuatro petardos a la vez: uno nuevo ya no corta la cola del anterior. */
+  private readonly petardos = [0, 1, 2, 3].map(() => ({ f: 0, t: 0, g: 0 }));
+  private tocaPetardo = 0;
+  private revientan = 0;
   private readonly fPetardo = new Estado();
   private readonly fPetardo2 = new Estado();
   private readonly ladrido = suelto();
@@ -368,7 +371,8 @@ export class Sintetizador {
   }
 
   fijar(e: EstadoSonido): void {
-    this.meta = e;
+    // Se copia en el mismo objeto: recibir uno distinto cada vez obliga al navegador a recompilar el bucle del audio.
+    Object.assign(this.meta, e);
     // El dibujo y el sonido giran con las mismas vueltas; aquí se pone además la misma fase, despacio para que no se oiga.
     const falta = e.grados - (this.ciclo * 720 + this.grados);
     const ciclos = Math.round(falta / 720);
@@ -384,11 +388,23 @@ export class Sintetizador {
       this.boom = this.chatarra = 1;
       return;
     }
-    if (tipo === 'petardo') this.petardoGrande = Math.min(1, fuerza * 0.7);
+    if (tipo === 'petardo') {
+      this.prender(fuerza, Math.min(1, fuerza * 0.7), g.en ?? 0);
+      return;
+    }
     if (tipo === 'horquilla' || tipo === 'sincro' || tipo === 'dientes' || tipo === 'holgura') this.cajaViva = 1;
     const s = tipo === 'dientes' ? this.dientesGolpe : this[tipo];
     s.f = fuerza;
     s.t = 0;
+  }
+
+  private prender(f: number, g: number, en: number): void {
+    const p = this.petardos[this.tocaPetardo]!;
+    this.tocaPetardo = (this.tocaPetardo + 1) % this.petardos.length;
+    p.f = f;
+    p.g = g;
+    p.t = -Math.round(en * this.fs);
+    this.revientan = 1;
   }
 
   /** De −1 a 1. xorshift: barato y siempre igual, así las pruebas dan lo mismo cada vez. */
@@ -470,7 +486,6 @@ export class Sintetizador {
     const micGrave = 1.6 - 0.8 * p.microfono;
     const razon = 0.16 - p.rasgado * 0.1;
     const norma = 0.72 / Math.max(0.05, razon ** (razon / (1 - razon)) - razon ** (1 / (1 - razon)));
-    const prende = Math.max(0, Math.min(1, (this.calor - 0.3) / 0.3));
     const fPet = ff(p.petardoHz);
     const fPet2 = ff(p.petardoHz * 0.48);
     const seco = p.petardoSeco;
@@ -567,25 +582,26 @@ export class Sintetizador {
       }
       // — Petardos y golpe del cambio: entran al tubo, así que resuenan —
       let pop = 0;
-      if (m.petardeo * prende > 0.008) {
-        if (--this.esperaPetardo <= 0) {
-          const f = m.petardeo;
-          this.esperaPetardo = Math.max(90, (fs / (4 + 42 * f * prende)) * (0.2 + 1.7 * this.azar()));
-          if (this.azar() < 0.55 + 0.4 * f) {
-            this.petardoGrande = this.azar() ** 2.3;
-            this.petardo.f = (0.3 + 1.45 * this.petardoGrande) * f * p.petardos ** 0.5;
-            this.petardo.t = 0;
-          }
+      if (this.revientan) {
+        this.revientan = 0;
+        let chispa = 0;
+        let hondo = 0;
+        for (let q = 0; q < 4; q++) {
+          const e = this.petardos[q]!;
+          if (e.f <= 1e-4) continue;
+          this.revientan = 1;
+          if (e.t++ < 0) continue;
+          const tau = fs * (0.0016 + 0.003 * e.g);
+          const x = e.f * Math.exp(-e.t / tau);
+          // El estallido empuja y luego chupa: una sola onda, más larga cuanto más grande. Encima, el chasquido.
+          const w = e.t / (fs * (0.0011 + 0.0026 * e.g));
+          chispa += x * this.ruido() + (w < 2 ? e.f * Math.sin(Math.PI * w) * (1 - 0.35 * w) * (0.35 + 0.75 * e.g) : 0);
+          hondo += x * e.g;
+          if (e.t > tau * 22) e.f = 0;
         }
-      } else this.esperaPetardo = 0;
-      if (this.petardo.f > 1e-4) {
-        const g = this.petardoGrande;
-        const tau = fs * (0.0016 + 0.003 * g);
-        const x = this.petardo.f * Math.exp(-this.petardo.t / tau) * this.ruido();
-        this.fPetardo.paso(x, fPet, 0.13);
-        this.fPetardo2.paso(x, fPet2, 0.1);
-        pop = (x * (0.22 + 1.05 * seco) + this.fPetardo.banda * (2.5 - 1.3 * seco) + this.fPetardo2.banda * (2.2 - 1.4 * seco) * g) * 1.35;
-        if (++this.petardo.t > tau * 22) this.petardo.f = 0;
+        this.fPetardo.paso(chispa, fPet, 0.13);
+        this.fPetardo2.paso(chispa * Math.min(1, hondo * 4 + 0.2), fPet2, 0.1);
+        pop = (chispa * (0.22 + 1.05 * seco) + this.fPetardo.banda * (2.5 - 1.3 * seco) + this.fPetardo2.banda * (2.2 - 1.4 * seco)) * 1.1;
       }
       let ladra = 0;
       if (this.ladrido.f > 1e-4) {
@@ -727,10 +743,9 @@ export class Sintetizador {
       f = (0.26 + 0.74 * this.gas) * (0.72 + 0.48 * Math.min(1, giro / 0.76)) * (1 + m.reentrada * 0.85) * (0.8 + 0.34 * this.carga);
       // El mismo llenado que sacude el bloque en el dibujo.
       f *= llenaCiclo(this.ciclo, i, c.temblor, this.gas);
-    } else if (m.encendido && this.petardo.f < 0.05 && this.azar() < 0.16 * p.petardos) {
-      this.petardoGrande = 0.45 + 0.55 * this.azar();
-      this.petardo.f = 0.55 + 0.9 * this.petardoGrande;
-      this.petardo.t = 0;
+    } else if (m.encendido && !this.revientan && this.azar() < 0.16 * p.petardos) {
+      const g = 0.45 + 0.55 * this.azar();
+      this.prender(0.55 + 0.9 * g, g, 0);
     }
     if (c.diesel) this.toc = apagado ? 0 : 0.75 + 0.25 * this.ruido();
     else if (this.esperaToc <= 0 && this.azar() < 0.4) {
@@ -877,6 +892,25 @@ export class Sintetizador {
     this.continua = this.fondo = this.energia = this.ecoCamaras = 0;
   }
 }
+
+/**
+ * Pasa una vez por todo lo que puede sonar (arranque, cambios, petardos, corte, turbo, compresor, rotura) sin que se oiga. El navegador compila cada parte la primera vez que la usa,
+ * y eso tardaba más que un bloque de audio: el sonido se cortaba justo al meter primera o al soltar el gas.
+ */
+export function calentar(fs: number, c: ConfigSonido): void {
+  const izq = new Float32Array(128);
+  const der = new Float32Array(128);
+  const s = new Sintetizador(fs);
+  for (let i = 0; i < 360; i++) {
+    if (i % 120 === 0) s.configurar({ ...c, soplador: ([1, 2, c.soplador] as const)[i / 120]!, rectos: i === 120 });
+    const u = (i % 120) / 120;
+    const gas = i % 90 < 50 ? 1 : 0;
+    if (i % 13 === 0) s.golpe({ tipo: GOLPES[(i / 13) % GOLPES.length]!, fuerza: 0.8 });
+    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, soplo: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, nitroso: u > 0.6 ? 1 : 0, detona: u > 0.5 ? 1 : 0 });
+    s.procesar(izq, der);
+  }
+}
+const GOLPES: readonly TipoGolpe[] = ['ladrido', 'horquilla', 'sincro', 'dientes', 'acople', 'bufido', 'petardo', 'holgura', 'soplo', 'dientes', 'petardo', 'sincro', 'revienta'];
 
 const ff380 = (fs: number) => (2 * Math.PI * 380) / fs;
 const ff430 = (fs: number) => (2 * Math.PI * 430) / fs;

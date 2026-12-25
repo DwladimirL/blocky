@@ -23,7 +23,7 @@ export interface Rasgos {
 }
 
 export function rasgosDe(c: ConfigMotor): Rasgos {
-  const p = c.combustible === 'diesel' ? 0 : c.petardeo / 100;
+  const p = c.combustible === 'diesel' ? 0 : c.llamas ? Math.max(0.7, c.petardeo / 100) : c.petardeo / 100;
   // Cambios rápidos agarran de golpe; los lentos dejan que los dientes recorran su holgura.
   const lento = Math.min(1, Math.max(0, (c.cambioMs - 60) / 240));
   // Con convertidor la fuerza nunca se corta del todo: el cambio se siente como un empujón.
@@ -32,7 +32,7 @@ export function rasgosDe(c: ConfigMotor): Rasgos {
     corteMax: Math.min(0.95, 0.4 + 0.8 * p),
     corteRapidez: 14 + 20 * p,
     ladrido: 0.45 + 0.75 * p,
-    petardos: 3.17 * p,
+    petardos: (c.llamas ? 4 : 3.17) * p,
     holgura: 0.5 + 0.35 * lento,
     acople: (0.85 - 0.2 * lento) * blando,
     horquilla: (0.4 + 0.35 * lento) * blando,
@@ -60,6 +60,9 @@ export class Sensacion {
   private sinHolgura = 0;
   private giraba = false;
   private semilla = 7;
+  /** El escape tarda unos 12 s en calentarse; frío, la gasolina no prende. */
+  private calor = 0;
+  private esperaPetardo = 0;
 
   private azar(): number {
     this.semilla = (Math.imul(this.semilla, 1103515245) + 12345) & 0x7fffffff;
@@ -74,6 +77,22 @@ export class Sensacion {
     for (let q = 0; q < cuantos; q++) {
       this.en(t, 'petardo', (minimo + 0.5 * this.azar()) * (q ? 0.55 + 0.4 * this.azar() : 1));
       t += cada * (0.5 + 1.6 * this.azar());
+    }
+  }
+
+  /** La gasolina que quedó en el escape prende a trozos: un estallido grande de vez en cuando y, pegados a él, varios chicos. Cada uno es el mismo para el oído y para la llama. */
+  private crepitar(dt: number, cuanto: number, petardos: number): void {
+    if (cuanto < 0.008) {
+      this.esperaPetardo = 0;
+      return;
+    }
+    this.esperaPetardo -= dt;
+    while (this.esperaPetardo <= 0) {
+      const grande = this.azar() ** 2.3;
+      this.en(Math.max(0, dt + this.esperaPetardo), 'petardo', Math.min(1.5, (0.3 + 1.45 * grande) * cuanto ** 0.7 * Math.sqrt(petardos / 1.9)));
+      // En racimos: cuatro de cada diez llegan pegados al anterior.
+      const cada = 1 / ((3 + 26 * cuanto) * Math.max(1, petardos / 1.9));
+      this.esperaPetardo += this.azar() < 0.4 ? 0.012 + 0.03 * this.azar() : cada * (0.35 + 2.2 * this.azar() ** 1.6);
     }
   }
 
@@ -124,6 +143,9 @@ export class Sensacion {
     const alto = m.rpm / c.rpmCorte;
     const suelta = vivo && gas < 0.05 && alto > 0.5 ? Math.min(1, (alto - 0.5) / 0.42) : 0;
     this.petardeo = Math.max(this.petardeo * 0.92 ** (dt * 240), suelta * 0.5 * Math.min(1, g.petardos / 1.9));
+    const pide = vivo ? Math.min(1, (0.18 + 0.52 * gas + 0.34 * Math.max(0, m.par / Math.max(1, r.parMaxNm))) * (0.35 + 0.65 * Math.min(1, alto / 0.78))) : 0;
+    this.calor += (pide - this.calor) * Math.min(1, dt / (pide > this.calor ? 12.3 : 45));
+    this.crepitar(dt, this.petardeo * Math.min(1, Math.max(c.llamas ? 0.35 : 0, (this.calor - 0.3) / 0.3)), g.petardos);
     this.reentrada = Math.max(0, this.reentrada - dt * 7);
     // — El par cambia de lado: los dientes recorren su holgura y chocan —
     this.sinHolgura -= dt;
@@ -145,9 +167,11 @@ export class Sensacion {
     this.giraba = m.rpm > 0;
     const salen: GolpeSonido[] = [];
     this.cola = this.cola.filter((x) => {
+      // Los petardos se avisan con lo que falta: así caen en su instante y no al compás de los cuadros.
+      const falta = x.en;
       if ((x.en -= dt) > 0) return true;
       if (x.golpe === 'reentra') this.reentrada = 1;
-      else salen.push(x.golpe);
+      else salen.push(x.golpe.tipo === 'petardo' ? { ...x.golpe, en: Math.max(0, falta) } : x.golpe);
       return false;
     });
     this.estado = {
