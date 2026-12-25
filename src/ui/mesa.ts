@@ -110,6 +110,7 @@ export class PantallaDeMesa {
   private readonly dedo: SVGSVGElement;
   private datos: DatosMesa | null = null;
   private editando = false;
+  private nombreFijo = false;
   private reloj = 0;
   private firma = '';
 
@@ -206,12 +207,23 @@ export class PantallaDeMesa {
       htmlCifra(cifra('Masa del vehículo', d.vehiculoKg, 'Suma este conjunto y todo lo de afuera; baja al quitar piezas.', 'todavía no hay piezas'), { clase: 'bl-stats__fila' });
   }
 
+  /** Con un kit abierto el nombre es el de su referencia: se lee, pero no se cambia (y no cuenta como entrada, `KitEtapas.md`). */
+  fijarNombre(si: boolean): void {
+    if (si === this.nombreFijo) return;
+    if (si) this.terminarNombre(true);
+    this.nombreFijo = si;
+    this.pintarNombre();
+  }
+
   private pintarNombre(): void {
     const caja = this.barra.querySelector<HTMLElement>('.bl-mesa-nombre')!;
     const n = escapar(this.datos?.nombre ?? '');
-    caja.innerHTML = this.editando
-      ? `<form><label>Mesa <input type="text" value="${n}" maxlength="${LARGO_NOMBRE_CONJUNTO}" aria-label="Nombre del conjunto" enterkeyhint="done" autocomplete="off" data-prueba="mesa-nombre-campo"/></label><button type="submit" class="bl-boton" data-prueba="mesa-nombre-listo">Listo</button></form><p class="bl-mesa-nombre__ayuda">Con este nombre lo encuentras en el vehículo. Hasta ${LARGO_NOMBRE_CONJUNTO} letras.</p>`
-      : `<button type="button" data-mesa="nombrar" data-prueba="mesa-nombrar" title="Toca para cambiarle el nombre"><span class="bl-mesa-nombre__que">Mesa</span> <b>${n}</b> <span aria-hidden="true">✎</span></button>`;
+    const dentro = `<span class="bl-mesa-nombre__que">Mesa</span> <b>${n}</b>`;
+    caja.innerHTML = this.nombreFijo
+      ? `<span class="bl-mesa-nombre__fijo">${dentro}</span>`
+      : this.editando
+        ? `<form><label>Mesa <input type="text" value="${n}" maxlength="${LARGO_NOMBRE_CONJUNTO}" aria-label="Nombre del conjunto" enterkeyhint="done" autocomplete="off" data-prueba="mesa-nombre-campo"/></label><button type="submit" class="bl-boton" data-prueba="mesa-nombre-listo">Listo</button></form><p class="bl-mesa-nombre__ayuda">Con este nombre lo encuentras en el vehículo. Hasta ${LARGO_NOMBRE_CONJUNTO} letras.</p>`
+        : `<button type="button" data-mesa="nombrar" data-prueba="mesa-nombrar" title="Toca para cambiarle el nombre">${dentro} <span aria-hidden="true">✎</span></button>`;
   }
 
   private alClic(e: Event): void {

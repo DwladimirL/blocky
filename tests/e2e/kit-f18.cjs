@@ -283,6 +283,9 @@ async function probar(nav, t, grande) {
 
   if (PARTE === '' || PARTE === 'carro') {
     await abrirKit('kit-carro');
+    const nivel = await page.evaluate(primerNivel);
+    afirmar(nivel.length <= TOPE.primerNivel, `primer nivel con el kit del carro: ${nivel.length} (tope ${TOPE.primerNivel}): ${nivel.join(' · ')}`);
+    afirmar(!(await ve('[data-prueba="pestana-mis-piezas"]')), 'con el kit abierto no sale «Mis piezas»');
     const donde = await silueta('b1');
     for (let i = 0, e = await kit(); !e.listo && i < 14; i++, e = await kit()) await tocarSilueta(e.sigue);
     const [fin, ahora] = [await kit(), await silueta('b1')];
