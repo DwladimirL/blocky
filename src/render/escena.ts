@@ -23,6 +23,9 @@ import {
   LineDashedMaterial,
   LineSegments,
   Mesh,
+  Points,
+  PointsMaterial,
+  SRGBColorSpace,
   PCFSoftShadowMap,
   MeshBasicMaterial,
   OctahedronGeometry,
@@ -161,8 +164,40 @@ const LADO_NUMERO_M = 0.3;
 const MINIMO_INSIGNIA = 0.022;
 const TOPE_INSIGNIA = 0.07;
 
+/** El lado de la placa de una pieza suelta, en px. */
+const LADO_PLACA_SUELTA_PX = 26;
+/** Cuánto asoma el contorno de lo que se separa, en m. */
+const BORDE_LLEVADA_M = 0.025;
+/** De un punto al siguiente de los que marcan de dónde salió lo que se separa, en m. */
+const PASO_PUNTOS_M = 0.1;
+
+/** La geometría con todos sus vértices de un color. Cambia `g`. */
+function pintada(g: BufferGeometry, color: Color): BufferGeometry {
+  const n = g.getAttribute('position').count;
+  const c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) color.toArray(c, i * 3);
+  return g.setAttribute('color', new Float32BufferAttribute(c, 3));
+}
+
+/** Puntos a lo largo de unas aristas, seguidos como una línea de puntos. */
+function puntosDeBordes(bordes: BufferGeometry): number[] {
+  const p = bordes.getAttribute('position');
+  const [a, b] = [new Vector3(), new Vector3()];
+  const r: number[] = [];
+  for (let i = 0; i + 1 < p.count; i += 2) {
+    a.fromBufferAttribute(p, i);
+    b.fromBufferAttribute(p, i + 1);
+    const n = Math.max(1, Math.round(a.distanceTo(b) / PASO_PUNTOS_M));
+    for (let k = 0; k < n; k++) r.push(...a.clone().lerp(b, k / n).toArray());
+  }
+  return r;
+}
+
 export interface Marcas {
-  sueltas?: Uid[];
+  /** F18 (D-165): lo suelto, por grupos de piezas unidas entre sí: cada uno lleva un anillo doble en el suelo y la placa de la cadena abierta. */
+  sueltas?: readonly (readonly Uid[])[];
+  /** La altura del suelo donde van los anillos (el piso de la mesa), en m. */
+  sueloM?: number;
   sinEnergia?: Uid[];
   faltantes?: Uid[];
   resaltada?: Uid | null;
@@ -670,7 +705,7 @@ export class Escena {
     if (marcas.seleccion?.includes(p.uid)) color.lerp(this.colores.seleccion!, 0.65);
     if (marcas.aQuitar === p.uid) color = this.colores.invalido!.clone();
     if (marcas.ancla === p.uid) color.lerp(this.colores.seleccion!, 0.35);
-    const mat = new MeshToonMaterial({ color, transparent: marcas.sueltas?.includes(p.uid) ?? false, opacity: marcas.sueltas?.includes(p.uid) ? 0.6 : 1 });
+    const mat = new MeshToonMaterial({ color });
     const m = new Mesh(geometriaPieza(def, p), mat);
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
@@ -846,9 +881,26 @@ export class Escena {
     if (this.ultimoGrafo) this.construirTaller(this.ultimoGrafo.grafo, this.ultimoGrafo.def, this.ultimoGrafo.marcas);
   }
 
+  private juntando = false;
+  private porRehacer = false;
+
+  /** F18: varios cambios seguidos (el grafo, lo que se ve, lo elegido) rehacen el taller una sola vez, al final. */
+  deUnaVez<T>(hacer: () => T): T {
+    if (this.juntando) return hacer();
+    this.juntando = true;
+    try {
+      return hacer();
+    } finally {
+      this.juntando = false;
+      if (this.porRehacer && this.ultimoGrafo) this.construirTaller(this.ultimoGrafo.grafo, this.ultimoGrafo.def, this.ultimoGrafo.marcas);
+      this.porRehacer = false;
+    }
+  }
+
   /** Reconstruye el vehículo del taller desde el grafo. */
   construirTaller(entero: GrafoVehiculo, def: BuscarDef, marcas: Marcas = {}): void {
     this.ultimoGrafo = { grafo: entero, def, marcas };
+    if (this.juntando) return void (this.porRehacer = true);
     const grafo = this.aislar ? vehiculoParcial(entero, this.aislar) : entero;
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
@@ -966,6 +1018,7 @@ export class Escena {
       this.grupoTaller.add(borde);
       this.sueltasDibujadas++;
     }
+    this.marcarSueltas(grafo, def, marcas);
     // Cables: una línea de la fuente al consumidor, por arriba.
     for (const c of grafo.cables) {
       const a = grafo.piezas.find((p) => p.uid === c.desde);
@@ -1362,6 +1415,147 @@ export class Escena {
     }
     this.texturaRota = new CanvasTexture(c);
     return this.texturaRota;
+  }
+
+  // ——— F18: piezas sueltas y lo que se separa (D-164, D-165, `SepararPiezas.md`) ———
+
+  /** Cuántos grupos sueltos llevan anillo ahora (para las pruebas). */
+  anillosDibujados = 0;
+  private texturaSuelta: CanvasTexture | null = null;
+  /** Lo que se está separando: una sola malla y un solo contorno para todo, los puntos de donde salió y su anillo. */
+  private llevadas: { grupo: Group; malla: Mesh; halo: Mesh; contorno: LineSegments; anillo: Mesh; puntos: Points } | null = null;
+
+  /** El anillo doble de cada grupo suelto (blanco por dentro y `--world-outline` por fuera) y su placa: dos dibujos para todos. */
+  private marcarSueltas(grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas): void {
+    this.anillosDibujados = 0;
+    const cajas = (marcas.sueltas ?? []).flatMap((uids) => {
+      const caja = cajaVehiculo({ ...grafo, piezas: grafo.piezas.filter((p) => uids.includes(p.uid)) }, def);
+      return caja.isEmpty() ? [] : [caja];
+    });
+    if (!cajas.length) return;
+    this.anillosDibujados = cajas.length;
+    const anillos = this.mallaDeAnillos(cajas, marcas.sueloM ?? 0);
+    anillos.name = 'bl-anillos-sueltas';
+    const lugares = cajas.flatMap((c) => [(c.min.x + c.max.x) / 2, c.max.y + 0.06 + 0.12 * Math.min(1, c.max.y - c.min.y), (c.min.z + c.max.z) / 2]);
+    const placas = new Points(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(lugares, 3)), new PointsMaterial({ map: this.texturaDeSuelta(), size: LADO_PLACA_SUELTA_PX, sizeAttenuation: false, transparent: true, depthTest: false }));
+    placas.name = 'bl-placas-sueltas';
+    placas.renderOrder = 12;
+    this.grupoTaller.add(anillos, placas);
+  }
+
+  private mallaDeAnillos(cajas: readonly Box3[], sueloM: number): Mesh {
+    const partes = cajas.flatMap((c) => {
+      const t = c.getSize(new Vector3());
+      const radio = Math.hypot(t.x, t.z) / 2;
+      const ancho = Math.min(0.05, 0.09 * radio);
+      return [[radio + ancho, '#ffffff'] as const, [radio + 2.6 * ancho, token('--world-outline', '#1a2026')] as const].map(([r, color]) => {
+        const g = new RingGeometry(r, r + ancho, 48).rotateX(-Math.PI / 2).translate((c.min.x + c.max.x) / 2, sueloM + 0.006, (c.min.z + c.max.z) / 2);
+        return pintada(g, new Color(color));
+      });
+    });
+    const malla = new Mesh(mergeGeometries(partes)!, new MeshBasicMaterial({ vertexColors: true, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    for (const p of partes) p.dispose();
+    malla.renderOrder = 2;
+    return malla;
+  }
+
+  /** La placa cuadrada con la cadena abierta: por la forma no se confunde con el disco ✕ del daño, tampoco en gris. */
+  private texturaDeSuelta(): CanvasTexture {
+    if (this.texturaSuelta) return this.texturaSuelta;
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    if (x) {
+      x.fillStyle = token('--surface-raised', '#ffffff');
+      x.strokeStyle = token('--world-outline', '#1a2026');
+      x.lineWidth = 4;
+      x.beginPath();
+      x.roundRect(4, 4, 56, 56, 10);
+      x.fill();
+      x.stroke();
+      // Dos eslabones separados, en diagonal.
+      x.strokeStyle = token('--ink', '#1a2026');
+      x.lineWidth = 5;
+      x.lineCap = 'round';
+      x.translate(32, 32);
+      x.rotate(-Math.PI / 4);
+      for (const lado of [-1, 1]) {
+        x.beginPath();
+        x.moveTo(lado * 5, -7);
+        x.lineTo(lado * 13, -7);
+        x.arc(lado * 13, 0, 7, -Math.PI / 2, Math.PI / 2, lado < 0);
+        x.lineTo(lado * 5, 7);
+        x.stroke();
+      }
+    }
+    this.texturaSuelta = new CanvasTexture(c);
+    this.texturaSuelta.colorSpace = SRGBColorSpace;
+    return this.texturaSuelta;
+  }
+
+  /** Toma `piezas` (en su lugar de ahora) para llevarlas: se funden una sola vez y después solo se mueven (D-167). null las suelta. */
+  llevarPiezas(piezas: readonly PiezaColocada[] | null, def: BuscarDef): void {
+    if (this.llevadas) {
+      this.vaciar(this.llevadas.grupo);
+      this.scene.remove(this.llevadas.grupo, this.llevadas.puntos);
+      this.llevadas.puntos.geometry.dispose();
+      (this.llevadas.puntos.material as Material).dispose();
+      this.llevadas = null;
+    }
+    if (!piezas?.length) return;
+    const cuerpos: BufferGeometry[] = [];
+    const bordes: BufferGeometry[] = [];
+    const puntos: number[] = [];
+    for (const p of piezas) {
+      const d = def(p.tipo);
+      const suya = d && definicionConMedidas(d, p);
+      const g = geometriaPieza(suya, p);
+      const pose = new Matrix4().compose(new Vector3(...p.posicion), cuaternionDe(p.rotacion), escalaDeDibujo(p));
+      const b = new BufferGeometry().setAttribute('position', (suya ? bordesDePieza(suya, p, g) : new EdgesGeometry(g, 30)).getAttribute('position').clone()).applyMatrix4(pose);
+      bordes.push(b);
+      puntos.push(...puntosDeBordes(b));
+      const suelta = g.index ? g.toNonIndexed() : g;
+      const c = new BufferGeometry();
+      for (const atributo of ['position', 'normal']) c.setAttribute(atributo, suelta.getAttribute(atributo).clone());
+      cuerpos.push(pintada(c.applyMatrix4(pose), this.colorDe(suya)));
+      if (suelta !== g) suelta.dispose();
+      g.dispose();
+    }
+    const malla = new Mesh(mergeGeometries(cuerpos)!, new MeshToonMaterial({ vertexColors: true, side: DoubleSide }));
+    const contorno = new LineSegments(mergeGeometries(bordes)!, new LineBasicMaterial({ color: this.colores.acento! }));
+    contorno.renderOrder = 3;
+    const caja = new Box3().setFromBufferAttribute(malla.geometry.getAttribute('position') as Float32BufferAttribute);
+    // Las líneas son de un píxel: el contorno que se ve de lejos es la misma malla, un poco más grande y por dentro.
+    const [lado, centro] = [caja.getSize(new Vector3()), caja.getCenter(new Vector3())];
+    const borde = 2 * Math.min(BORDE_LLEVADA_M, 0.06 * Math.max(lado.x, lado.y, lado.z));
+    const halo = new Mesh(malla.geometry, new MeshBasicMaterial({ color: this.colores.acento!, side: BackSide }));
+    halo.scale.set(1 + borde / lado.x, 1 + borde / lado.y, 1 + borde / lado.z);
+    halo.position.copy(centro).multiply(new Vector3(1, 1, 1).sub(halo.scale));
+    const anillo = this.mallaDeAnillos([caja], caja.min.y);
+    const grupo = new Group();
+    grupo.add(malla, halo, contorno, anillo);
+    grupo.matrixAutoUpdate = false;
+    const deDonde = new Points(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(puntos, 3)), new PointsMaterial({ color: this.colores.contorno!, size: 3, sizeAttenuation: false }));
+    for (const g of [...cuerpos, ...bordes]) g.dispose();
+    this.scene.add(grupo, deDonde);
+    this.llevadas = { grupo, malla, halo, contorno, anillo, puntos: deDonde };
+    this.moverLlevadas(new Matrix4(), { valida: true, enSuelo: false });
+  }
+
+  /** Lleva lo tomado con `llevarPiezas` desde donde estaba. En rojo si ahí no cabe; con su anillo si se quedaría suelto en el suelo. */
+  moverLlevadas(desde: Matrix4, op: { valida: boolean; enSuelo: boolean }): void {
+    const l = this.llevadas;
+    if (!l) return;
+    l.grupo.matrix.copy(desde);
+    l.grupo.matrixWorldNeedsUpdate = true;
+    l.anillo.visible = op.enSuelo && op.valida;
+    for (const m of [l.contorno, l.halo]) (m.material as LineBasicMaterial | MeshBasicMaterial).color.copy(op.valida ? this.colores.acento! : this.colores.invalido!);
+    (l.malla.material as MeshToonMaterial).color.copy(op.valida ? new Color('#ffffff') : this.colores.invalido!);
+  }
+
+  /** ¿Se ve ahora algo que se está separando? (para las pruebas) */
+  get hayLlevadas(): boolean {
+    return this.llevadas !== null;
   }
 
   /** F13 (BL-T13-REPARAR): cuántas piezas del taller se dibujan abolladas ahora (para las e2e). */

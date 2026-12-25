@@ -162,7 +162,8 @@ export abstract class TallerColocar extends TallerMano {
     if (h.tipo !== 'pieza') return;
     let c: Candidata | null = null;
     if (this.libre) {
-      const suelo = g.piezas.length === 0 ? this.escena.raycastSuelo(x, y) : null;
+      // F18 (D-165): sin nada debajo, el suelo: ahí queda suelta.
+      const suelo = imp || (this.mesa && g.piezas.length > 0) ? null : this.escena.raycastSuelo(x, y);
       this.ultimoApunte = { impacto: imp ? { pieza: imp.pieza, punto: imp.punto, normal: imp.normal } : null, suelo };
       c = this.candidataLibreAhora(h.id);
     } else if (imp) {
@@ -178,7 +179,7 @@ export abstract class TallerColocar extends TallerMano {
         this.indicePunto = libres.findIndex((q) => q.pieza === p.pieza && q.id === p.id);
         c = candidataEnPunto(g, this.def, h.id, p, this.giroCandidata, extrasDeHoja(h));
       }
-    } else if (g.piezas.length === 0) {
+    } else {
       const s = this.escena.raycastSuelo(x, y);
       this.ultimoApunte = { impacto: null, suelo: s };
       if (s) c = candidataEnSuelo(g, this.def, h.id, s, this.giroCandidata, extrasDeHoja(h));

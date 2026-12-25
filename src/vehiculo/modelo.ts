@@ -15,28 +15,15 @@ import { registrarHistorial } from '../historial/registro';
 import type { DanoDePrueba } from '../contratos/dano';
 import { ordenarConjuntos, type ConjuntoAbierto } from '../editor/mesa/conjuntos';
 import { aplicarDano, nombrePasoReparar, reparar as repararDano } from './dano';
+import { piezasSinUnir } from './unido';
 
 export function clonarGrafo(g: GrafoVehiculo): GrafoVehiculo {
   return structuredClone(g);
 }
 
-/** Piezas sin unión con la primera pieza (marcadas como sueltas, nunca borradas). */
-export function piezasSueltas(g: GrafoVehiculo): Uid[] {
-  if (g.piezas.length === 0) return [];
-  const vecinos = new Map<Uid, Uid[]>();
-  for (const p of g.piezas) vecinos.set(p.uid, []);
-  for (const u of g.uniones) {
-    vecinos.get(u.a.pieza)?.push(u.b.pieza);
-    vecinos.get(u.b.pieza)?.push(u.a.pieza);
-  }
-  const raiz = g.piezas[0]!.uid;
-  const vistos = new Set<Uid>([raiz]);
-  const cola = [raiz];
-  while (cola.length) {
-    const x = cola.pop()!;
-    for (const y of vecinos.get(x) ?? []) if (!vistos.has(y)) (vistos.add(y), cola.push(y));
-  }
-  return g.piezas.filter((p) => !vistos.has(p.uid)).map((p) => p.uid);
+/** Las piezas sueltas, en el orden del grafo: las que no tienen camino de uniones hasta el núcleo (D-165). Sin `def` no hay masas y el núcleo es la primera parte. */
+export function piezasSueltas(g: GrafoVehiculo, def: BuscarDef = () => undefined): Uid[] {
+  return [...piezasSinUnir(g, def)];
 }
 
 export function nuevoUid(g: GrafoVehiculo, prefijo: string): Uid {
@@ -195,6 +182,7 @@ export class ModeloVehiculo {
     if (g.anclaBanco === undefined) delete actual.anclaBanco;
     if (g.logica === undefined) delete actual.logica;
     if (g.conjuntos === undefined) delete actual.conjuntos;
+    if (g.kit === undefined) delete actual.kit;
   }
 
   /**
@@ -496,7 +484,7 @@ export class ModeloVehiculo {
     return this.poner(g);
   }
 
-  sueltas(): Uid[] {
-    return piezasSueltas(this.actual);
+  sueltas(def?: BuscarDef): Uid[] {
+    return piezasSueltas(this.actual, def);
   }
 }

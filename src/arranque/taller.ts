@@ -32,7 +32,8 @@ export function registrarTaller(ctx: Contexto): void {
       ui.mostrarHoja(hoja, {
         piezas: g.piezas.length,
         sinEnergia: g.piezas.filter((p) => esConsumidor(p.tipo, def) && !conFuente.has(p.uid)).length,
-        sueltas: modelo.sueltas().length,
+        // F18: lo suelto lo dice su propia línea, con lo que pesa y «Verlas» (`src/ui/sueltas.ts`).
+        sueltas: 0,
         conPropulsor: tienePropulsor(g, def),
         conMotor: motoresQueQueman(g, def).length > 0,
       });

@@ -1,0 +1,49 @@
+/* Nodo `separar-piezas` (F18, `SepararPiezas.md`). Colores y medidas, de src/estilo/tokens.css. El centro y el ancho libres los pone la mesa (`src/arranque/mesa.ts`). */
+.bl-separar[hidden], .bl-separar [hidden], .bl-separar-aro[hidden], .bl-jala[hidden], .bl-aviso-sueltas[hidden] { display: none; }
+
+.bl-separar, .bl-aviso-sueltas {
+  position: absolute; left: var(--mesa-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); z-index: var(--z-sheet);
+  display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; width: max-content; max-width: var(--mesa-ancho, calc(100% - 2 * var(--space-3)));
+  border-radius: var(--radius-l); font-size: 14px; line-height: 18px;
+}
+/* Mientras se jala, el puntero pasa por encima de ella y la pieza se puede dejar debajo. */
+.bl-separar { min-height: var(--touch-min); padding: var(--space-2) var(--space-3); background: var(--hud-bg); color: var(--hud-ink); pointer-events: none; }
+.bl-separar__icono { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-pill); background: var(--accent); color: var(--on-accent); }
+.bl-separar__textos { min-width: 0; }
+.bl-separar :is(b, small) { display: block; font-size: inherit; }
+.bl-separar small { font-size: 13px; }
+
+/* Lo que se jala lo dice su placa: la barra de la mano, solo con «Separar». */
+#bl-app[data-separar] .bl-mano, #bl-app[data-separar] .bl-pista { display: none; }
+
+.bl-separar-aro {
+  position: fixed; z-index: var(--z-hud); box-sizing: border-box; transform: translate(-50%, -50%); border: 2px dashed var(--accent); border-radius: 50%; outline: 1px solid var(--world-outline); pointer-events: none;
+}
+.bl-jala {
+  position: fixed; left: 0; top: 0; z-index: var(--z-hud); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--hud-bg); color: var(--hud-ink); font-size: 16px; line-height: 1; font-weight: 700; pointer-events: none;
+}
+
+.bl-suelta { flex: none; }
+.bl-stats-sueltas {
+  display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  background: var(--surface-sunken); color: var(--ink); border-radius: var(--radius-m); font-size: 13px; line-height: 17px; font-weight: 600;
+}
+.bl-stats-sueltas__texto { flex: 1; min-width: 0; }
+.bl-stats-sueltas .bl-boton { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-2); }
+.bl-mesa-panel > .bl-stats-sueltas { margin: 0 var(--space-3) var(--space-2); }
+
+.bl-aviso-sueltas { padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); background: var(--warn-tint); color: var(--ink); border: 1px solid var(--warn); font-weight: 600; }
+.bl-aviso-sueltas__texto { min-width: 0; }
+.bl-aviso-sueltas .bl-boton { flex: none; min-height: var(--touch-min); }
+.bl-aviso-sueltas .bl-boton--primario { background: var(--accent); color: var(--on-accent); }
+.bl-aviso-sueltas button:focus-visible, .bl-stats-sueltas button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+[data-modo="manejo"] :is(.bl-separar, .bl-separar-aro, .bl-jala, .bl-aviso-sueltas) { display: none; }
+
+.bl-ctx__accion--solo[aria-checked="true"] { background: var(--accent); color: var(--on-accent); }
+
+/* Abajo, sobre la paleta: iPad vertical y teléfono. */
+body[data-clase="M"] :is(.bl-separar, .bl-aviso-sueltas) { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
+body[data-clase="CV"] :is(.bl-separar, .bl-aviso-sueltas) { left: var(--space-2); right: var(--space-2); width: auto; max-width: none; transform: none; bottom: calc(var(--d-paleta-tira) + var(--sa-b) + 2 * var(--space-7)); }
+body[data-clase="CV"] .bl-aviso-sueltas { flex-wrap: wrap; padding: var(--space-2) var(--space-3); }
+body[data-clase="CV"] .bl-aviso-sueltas__texto { flex-basis: 100%; }

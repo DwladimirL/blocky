@@ -6,10 +6,10 @@ import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
 import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
 import { CONECTORES_MOTOR, papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
-import type { AsignacionControl, GrafoVehiculo, PiezaColocada, Union } from '../../contratos/vehiculo';
+import { CELDA_M, type AsignacionControl, type GrafoVehiculo, type PiezaColocada, type Union } from '../../contratos/vehiculo';
 import type { Engrane } from '../../vehiculo/engranar';
-import type { BuscarDef } from '../../vehiculo/geometria';
-import { conQueChoca, controlesDe, type ExtrasPieza } from '../candidata';
+import { gradosDe, type BuscarDef } from '../../vehiculo/geometria';
+import { candidataEnSuelo, conQueChoca, controlesDe, type ExtrasPieza } from '../candidata';
 import { encajar, superficieBajoRayo, type CandidataEncaje, type RayoVehiculo } from '../encaje-superficie';
 import type { EjeGiro } from '../giro';
 import { candidataEnCelda, candidataEnConector, caraDeLaMano, conEngranes, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
@@ -48,6 +48,8 @@ export interface ResultadoMano {
   /** Qué pasa con el engranaje que toca (F17, D-153). */
   engrane: Engrane | null;
   luces: LuzConector[];
+  /** F18 (D-165): no hay nada cerca y se ofrece el suelo: ahí queda suelta. */
+  enSuelo?: boolean;
 }
 
 /**
@@ -72,7 +74,14 @@ export interface SitioPose {
 /** F17 (BL-T17-GUIA): un sitio exacto donde poner la pieza de la mano, sin apuntar: uno de sus conectores en uno puesto, su cara contra otra o (F18) una pose ya lista. */
 export type SitioDeMano = { tipo: 'conector'; mano: string; pieza: string; conector: string } | { tipo: 'cara'; pieza: string; punto: string } | SitioPose;
 
-type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null } | SitioPose;
+/** F18 (D-165): en el suelo, o en el piso de la mesa, sin unirse a nada. */
+export interface SitioSuelo {
+  tipo: 'suelo';
+  x: number;
+  z: number;
+}
+
+type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null } | SitioSuelo | SitioPose;
 
 /** «Pon antes una varilla» solo sale con el dedo casi encima del agujero: más lejos, la pieza todavía puede ir por la superficie. En m y en px. Con una pieza chica, en el
  * alcance de su imán. */
@@ -109,6 +118,18 @@ function problemaDePose(g: GrafoVehiculo, s: SitioPose): string | null {
   return s.uniones.every((u) => une(u.a.pieza, u.b.pieza)) ? null : 'falta una pieza a la que se une';
 }
 
+/** Más allá, el rayo casi va paralelo al suelo y un píxel son varios metros. */
+const SUELO_LEJOS_M = 60;
+
+/** Dónde corta el rayo el suelo, o null si no lo toca o lo toca lejísimos. */
+function sueloBajoRayo(r: RayoVehiculo, alturaM: number): Pick<SitioSuelo, 'x' | 'z'> | null {
+  const [o, d] = [new Vector3(...r.origen), new Vector3(...r.dir).normalize()];
+  const t = d.y < -1e-3 ? (alturaM - o.y) / d.y : -1;
+  if (t <= 0 || t > SUELO_LEJOS_M) return null;
+  const p = o.addScaledVector(d, t);
+  return { x: p.x, z: p.z };
+}
+
 const lejos = (): EncajeEnMano => ({ estado: 'lejos', candidatos: [], elegido: null, union: null, noEncaja: null });
 const claveCara = (c: Pick<CaraPuesta, 'pieza' | 'cara'>) => `${c.pieza}/${c.cara.punto}`;
 
@@ -132,6 +153,9 @@ export class ManoEncaje {
   constructor(
     private readonly grafo: () => GrafoVehiculo,
     private readonly def: BuscarDef,
+    /** F18: a qué altura está el suelo donde se deja una pieza suelta, en m, y si ahí se va de a 25 mm (la mesa). */
+    private readonly sueloM: () => number = () => 0,
+    private readonly pasoFino: () => boolean = () => false,
   ) {}
 
   /** Toma otra pieza (o ninguna): el giro y lo elegido vuelven a cero. */
@@ -154,11 +178,11 @@ export class ManoEncaje {
   }
 
   /** F17: pone la pieza en ese sitio sin que nadie lo toque. Se queda ahí hasta que el dedo, «Siguiente» o las flechas la lleven a otro. */
-  ponerEn(s: SitioDeMano, puntero: PunteroMano): ResultadoMano {
+  ponerEn(s: SitioDeMano | SitioSuelo, puntero: PunteroMano): ResultadoMano {
     this.soltarSitio();
     this.puntero = puntero;
-    this.guiado = this.todos = true;
-    if (s.tipo === 'pose') this.fijado = s;
+    this.guiado = this.todos = s.tipo !== 'suelo';
+    if (s.tipo === 'pose' || s.tipo === 'suelo') this.fijado = s;
     else this.fijado = s.tipo === 'cara' ? { tipo: 'cara', pieza: s.pieza, punto: s.punto, celda: null } : { tipo: 'conector', clave: `${s.mano}>${s.pieza}/${s.conector}`, deslizM: null };
     return this.recalcular();
   }
@@ -252,13 +276,14 @@ export class ManoEncaje {
       const r = cara && this.enCara(g, mano, cara, null, this.fijado.celda);
       return r ?? nada;
     }
+    if (this.fijado?.tipo === 'suelo') return this.enElSuelo(g, mano, this.fijado) ?? nada;
     const visible = papelDeTipo(mano.tipo) === 'bloque' ? sinLoDeAdentro(g) : g;
     const sup = superficieBajoRayo(visible, this.def, puntero.rayo);
     const fondo = sup ? new Vector3(...sup.punto).distanceTo(new Vector3(...puntero.rayo.origen)) : null;
     const conector = this.sueltoAhora ? null : this.enConector(g, mano, puntero, fondo);
     if (conector) return conector;
     this.agarrado = null;
-    if (!sup) return nada;
+    if (!sup) return this.enElSuelo(g, mano, sueloBajoRayo(puntero.rayo, this.sueloM())) ?? nada;
     const n = new Vector3(...sup.normal);
     const punto = new Vector3(...sup.punto);
     const tocada = mano.caras.length && !this.sueltoAhora ? caraTocada(visible, this.def, sup.pieza, punto, n) : null;
@@ -271,6 +296,17 @@ export class ManoEncaje {
     if (enCuadricula && !c?.valida) return enCuadricula;
     this.celda = null;
     return { ...nada, superficie: sup, candidata: c, engrane: c?.engrane ?? null, encaje: { ...lejos(), estado: 'superficie', union: c?.valida ? (c.uniones[0]?.tipo === 'bisagra' ? 'bisagra' : 'fija') : null } };
+  }
+
+  /** F18 (D-165): la pieza apoyada en el suelo, sin uniones, en la cuadrícula de 0,5 m (de 25 mm si es chica). Con el vehículo vacío no se ofrece: la primera cae como siempre. */
+  private enElSuelo(g: GrafoVehiculo, mano: PiezaEnLaMano, donde: Pick<SitioSuelo, 'x' | 'z'> | null): ResultadoMano | null {
+    if (!donde || !g.piezas.length) return null;
+    const giro = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), (this.giro * Math.PI) / 180).multiply(this.base);
+    const c = candidataEnSuelo(g, this.def, mano.tipo, new Vector3(donde.x, 0, donde.z), gradosDe(giro), mano.extras, { alturaM: this.sueloM(), ...(mano.ladoCortoM !== null || this.pasoFino() ? { pasoM: PASO_CUADRICULA_FINO_M } : {}) });
+    if (!c) return null;
+    const con = c.valida ? null : conQueChoca(g, this.def, c.pieza);
+    const noEncaja = con ? { encaja: false as const, codigo: 'choca' as const, motivo: c.motivo!, con } : null;
+    return { encaje: { ...lejos(), estado: 'superficie', noEncaja }, candidata: { ...c, agarrados: [], engrane: null, noEncaja }, superficie: null, agarrados: [], pasoM: PASO_CUADRICULA_M, engrane: null, luces: [], enSuelo: true };
   }
 
   /** F18 (D-162): la candidata de una pose ya lista. No se buscan conectores: las uniones son las que trae. */
@@ -526,6 +562,7 @@ export class ManoEncaje {
       this.recalcular();
       return false;
     }
+    if (r.enSuelo && r.candidata) return this.moverPorElSuelo(d, r.candidata.pieza.posicion);
     if (r.encaje.estado !== 'conector' || !this.agarrado || !r.candidata) return null;
     const sitios = sitiosCerca(this.grafo(), this.def, mano.pasantes, this.puntero.rayo, () => Infinity, null).filter((s) => s.resultado.encaja);
     const aqui = sitios.find((s) => claveDeSitio(s) === this.agarrado);
@@ -553,6 +590,15 @@ export class ManoEncaje {
     }
     if (!mejor) return false;
     this.fijarConector(mejor, null);
+    return true;
+  }
+
+  /** Una flecha en el suelo: un paso por el eje del vehículo que más se parece a ella. */
+  private moverPorElSuelo(d: Vector3, [x, , z]: Vec3): boolean {
+    const paso = this.mano!.ladoCortoM !== null || this.pasoFino() ? PASO_CUADRICULA_FINO_M : CELDA_M;
+    const porX = Math.abs(d.x) >= Math.abs(d.z);
+    this.fijado = { tipo: 'suelo', x: x + (porX ? Math.sign(d.x) * paso : 0), z: z + (porX ? 0 : Math.sign(d.z) * paso) };
+    this.recalcular();
     return true;
   }
 
