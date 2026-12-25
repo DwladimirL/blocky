@@ -131,7 +131,9 @@ export function geoBrida(p: THREE.Vector3, eje: THREE.Vector3, r: number, grueso
 }
 
 export function juntar(l: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const g = mergeGeometries(l);
+  // Unas traen índice y otras no: mezcladas no se pueden soldar.
+  const mezcla = l.some((x) => x.index) && l.some((x) => !x.index);
+  const g = mergeGeometries(mezcla ? l.map((x) => (x.index ? x.toNonIndexed() : x)) : l);
   for (const x of l) x.dispose();
   return g;
 }

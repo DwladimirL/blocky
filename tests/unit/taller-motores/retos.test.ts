@@ -8,13 +8,16 @@ import { Juez, RETOS, type Reto } from '../../../src/taller-motores/retos';
 
 const inicio = (r: Reto): ConfigMotor => normalizar({ ...DE_FABRICA.find((f) => f.id === r.empieza.fabrica)!.config, ...r.empieza.cambios });
 
-function jugar(r: Reto, c: ConfigMotor, como: 'gas' | 'ralenti' | 'salida'): boolean {
+type Como = 'gas' | 'ralenti' | 'salida' | 'suelta';
+function jugar(r: Reto, c: ConfigMotor, como: Como): boolean {
   const m = new Marcha(c);
   const j = new Juez();
   j.elegir(r);
   m.encender();
   for (let t = 0; t < 60; t += 0.02) {
     if (t > 2.5 && como === 'gas') m.gas = 1;
+    // A fondo dos segundos, y suelta; así una y otra vez.
+    if (t > 2.5 && como === 'suelta') m.gas = (t - 2.5) % 6 < 2 ? 1 : 0;
     m.nitroso = t > 2.5 && como !== 'ralenti';
     if (como === 'salida' && t > 2.5 && !m.prueba) m.salidaAFondo();
     if (como === 'salida' && m.prueba && !m.prueba.activa) m.gas = 1;
@@ -31,7 +34,7 @@ function calcularUna(c: ConfigMotor) {
 }
 
 const bruto: Partial<ConfigMotor> = { aspiracion: 'turbo', presionBar: 1.6, turbos: 2, turboTamano: 40, internos: 'competicion', combustible: 'metanol', compresion: 9.5 };
-const SOLUCION: Record<string, [Partial<ConfigMotor>, 'gas' | 'ralenti' | 'salida']> = {
+const SOLUCION: Record<string, [Partial<ConfigMotor>, Como]> = {
   grito: [{ ciguenal: 'normal' }, 'gas'],
   gigante: [{ diametroMm: 190 }, 'ralenti'],
   cojo: [{ levaDuracionGrados: 300, levaSeparacionGrados: 104 }, 'ralenti'],
@@ -39,6 +42,8 @@ const SOLUCION: Record<string, [Partial<ConfigMotor>, 'gas' | 'ralenti' | 'salid
   'sin-pistones': [{ disposicion: 'rotativo', cilindros: 2, diametroMm: 210, carreraMm: 80, aspiracion: 'natural', rpmCorte: 9600, levaDuracionGrados: 300, internos: 'competicion' }, 'gas'],
   patada: [{ compresion: 12, combustible: 'carrera' }, 'gas'],
   despierta: [{ levaDoble: true, levaAltaGrados: 296, levaAltaMm: 13, levaCambioRpm: 6300 }, 'gas'],
+  'sin-espera': [{ aspiracion: 'doble', compresorTipo: 'lobulos', presionBar: 1.7 }, 'gas'],
+  antilag: [{ antilag: true }, 'suelta'],
   cascabel: [{ combustible: 'metanol' }, 'gas'],
   quincemil: [{ carreraMm: 45, internos: 'competicion', rpmCorte: 16500, levaDuracionGrados: 315 }, 'gas'],
   mil: [bruto, 'salida'],

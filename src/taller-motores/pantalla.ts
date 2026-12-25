@@ -1,6 +1,6 @@
 // Taller de motores (F21) · la pantalla: pestañas con los controles, el motor en 3D, las cifras con su curva y los mandos. HTML y CSS sobre el lienzo (D-3).
 import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada/taller-motores';
-import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, copiar, esRotativo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
+import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, copiar, esRotativo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
 import { humoDe } from './emisiones';
 import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
 import { FLOTAN, Marcha, type Suceso } from './marcha';
@@ -854,7 +854,8 @@ export class Pantalla {
     }
     const golpes = this.sensacion.avanzar(dt, m, this.c, this.r, sucesos);
     const e = this.sensacion.estado;
-    const conLlamas = this.c.llamas && this.c.combustible !== 'diesel';
+    // El anti-lag quema mezcla en el escape: mientras trabaja, sale fuego aunque el modo llamas esté apagado.
+    const conLlamas = (this.c.llamas && this.c.combustible !== 'diesel') || m.antilag > 0.1;
     const calma = this.calma.matches;
     for (const g of golpes) {
       this.sonido.golpe(g);
@@ -874,10 +875,10 @@ export class Pantalla {
     const gas = m.gasReal;
     const giro = m.rpm / this.c.rpmCorte;
     const encendido = m.estado === 'encendido';
-    const calor = { encendido, giro, carga: e.carga, corte: e.corte, petardeo: e.petardeo * (conLlamas ? 1.4 : 1), nitroso: e.nitroso, diesel: this.c.combustible === 'diesel', mezcla: this.c.mezcla };
-    const humo = humoDe(this.c, this.r.gastoLh, { encendido, giro, carga: e.carga, gas, bar: m.bar, barPide: this.c.aspiracion === 'turbo' ? presionBar(this.c, m.rpm) * gas : 0, dano: m.dano, puntaC: this.escena.calor.puntaC() });
+    const calor = { encendido, giro, carga: Math.max(e.carga, 0.5 * m.antilag), corte: e.corte, petardeo: e.petardeo * (conLlamas ? 1.4 : 1), nitroso: e.nitroso, diesel: this.c.combustible === 'diesel', mezcla: this.c.mezcla };
+    const humo = humoDe(this.c, this.r.gastoLh, { encendido, giro, carga: e.carga, gas, bar: m.bar, barPide: llevaTurbo(this.c) ? presionBar(this.c, m.rpm) * gas : 0, dano: m.dano, puntaC: this.escena.calor.puntaC() });
     const meneo = this.vibracion.avanzar(dt, e, (0.6 * m.par + 0.5 * m.tren.parEjeNm) / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1, m.tren.empujeG);
-    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, bar: m.bar, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
+    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, turbo: m.turbo, compresor: m.compresor, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
     this.pintarMandos(gas, t);
     this.medir(t, entre, performance.now() - empieza);
   }
@@ -928,7 +929,7 @@ export class Pantalla {
       p.setAttribute('aria-valuenow', String(Math.round(v * 100)));
     }
     const p = m.prueba;
-    pon('tm-prueba', m.fijo !== null ? `Fijo a ${fmt(Math.min(m.fijo, this.c.rpmCorte * 0.985))} rpm y a fondo. − y + lo mueven de 500 en 500.` : p ? `${p.a100 !== null ? `0 a 100 km/h en ${fmt(p.a100, 1)} s` : `${fmt(p.t, 1)} s`}${p.a200 !== null ? ` · a 200 en ${fmt(p.a200, 1)} s` : ''}${m.patina ? ' · patina' : ''}` : m.marcha === 0 && m.estado === 'encendido' ? 'En punto muerto: solo suena. Sube una marcha para rodar.' : m.trenRoto ? 'Sin transmisión: el motor gira pero no empuja.' : m.patina ? 'Patinan las ruedas' : m.resbala && m.marcha ? (this.c.acople === 'convertidor' ? 'El convertidor patina: multiplica la fuerza' : m.embragueC > 150 ? `Patina el embrague: ${fmt(m.embragueC)} °C` : '') : '');
+    pon('tm-prueba', m.fijo !== null ? `Fijo a ${fmt(Math.min(m.fijo, this.c.rpmCorte * 0.985))} rpm y a fondo. − y + lo mueven de 500 en 500.` : m.sostiene > 0 ? `Espera a ${fmt(m.rpmSalida)} rpm… suelta en ${fmt(m.sostiene, 1)} s` : p ? `${p.a100 !== null ? `0 a 100 km/h en ${fmt(p.a100, 1)} s` : `${fmt(p.t, 1)} s`}${p.a200 !== null ? ` · a 200 en ${fmt(p.a200, 1)} s` : ''}${m.patina ? ' · patina' : ''}` : m.marcha === 0 && m.estado === 'encendido' ? 'En punto muerto: solo suena. Sube una marcha para rodar.' : m.trenRoto ? 'Sin transmisión: el motor gira pero no empuja.' : m.patina ? 'Patinan las ruedas' : m.resbala && m.marcha ? (this.c.acople === 'convertidor' ? 'El convertidor patina: multiplica la fuerza' : m.embragueC > 150 ? `Patina el embrague: ${fmt(m.embragueC)} °C` : '') : '');
     const salida = $('[data-a="salida"]');
     const ds = p?.activa ? 'Parar la prueba' : 'Salida a fondo';
     if (salida.textContent !== ds) salida.textContent = ds;

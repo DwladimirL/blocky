@@ -1,5 +1,5 @@
 // Taller de motores (F21) · el carácter del sonido: mezclas afinadas en un banco de sonido propio, y cómo las mueven las piezas de cada motor. Puro.
-import { MATERIALES, TOMAS, esDosTiempos, esRotativo, type ConfigMotor } from './modelo';
+import { MATERIALES, TOMAS, esDosTiempos, esRotativo, llevaTurbo, type ConfigMotor } from './modelo';
 import { cilindradaCm3 } from './calculo';
 import { golpesPorCiclo } from './encendido';
 import type { Caracter } from './sintesis';
@@ -77,7 +77,7 @@ const AFINADA = { escapeLargoM: 2.6, silenciador: 25, escapeDiametroMm: 70, peta
 export function mezclaDe(c: ConfigMotor): IdMezcla {
   if (esRotativo(c)) return 'rotor';
   if (esDosTiempos(c)) return 'avispa';
-  if (c.aspiracion === 'turbo') return 'biturbo';
+  if (llevaTurbo(c)) return 'biturbo';
   if (c.rpmCorte >= 8000) return 'agudo';
   if (c.combustible === 'diesel' || c.disposicion === 'radial' || c.levaDuracionGrados - 2 * c.levaSeparacionGrados > 60) return 'clasico';
   return 'cavernoso';
@@ -116,7 +116,7 @@ export function caracterDe(c: ConfigMotor, id: IdMezcla = mezclaDe(c)): Caracter
   else if (c.cruce === 'junto') [p.tuboH, p.dual] = [1, 0.1];
   const n = golpesPorCiclo(c);
   for (const k of ['oscA', 'oscB', 'ordenA', 'ordenB'] as const) if (p[k] > 1.5 || n > 8) p[k] = orden(p[k], n);
-  p.turbinas = c.aspiracion === 'turbo' ? Math.max(0.35, p.turbinas) : 0;
+  p.turbinas = llevaTurbo(c) ? Math.max(0.35, p.turbinas) : 0;
   p.compensa *= parejo(c, id);
   return p;
 }

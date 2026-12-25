@@ -5,7 +5,7 @@ import { eficienciaCaja } from './transmision/caja';
 import { INTERNOS, esDosTiempos, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
 import { golpesPorCiclo } from './encendido';
 import { TrenMotriz } from './tren-motriz';
-import { HP_POR_KW, calcular, detonacion, empujeBar, parFrenoNm, parNm, presionBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
+import { HP_POR_KW, calcular, compresorBar, compresorPuesto, detonacion, empujeBar, parFrenoNm, parNm, presionBar, turboBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
 
 export type Suceso = 'arranque' | 'enciende' | 'apaga' | 'cambio-sube' | 'cambio-baja' | 'mete' | 'saca' | 'engrana' | 'holgura' | 'soplo' | 'revienta' | 'no-enciende' | 'rompe-tren';
 export type EstadoMotor = 'apagado' | 'arrancando' | 'encendido' | 'roto';
@@ -27,6 +27,12 @@ const RAD_S = Math.PI / 30;
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 /** Los resortes de las válvulas van hechos para el corte, con este margen. De ahí en adelante las válvulas flotan. */
 export const FLOTAN = 1.1;
+/** El anti-lag trabaja desde esta parte del corte, guarda esta parte de la presión y la turbina lo aguanta estos segundos seguidos. Valores del juego. */
+const ANTILAG_DESDE = 0.35;
+const ANTILAG_GUARDA = 0.72;
+const ANTILAG_AGUANTA_S = 12;
+/** Lo que la salida lanzada sostiene el motor antes de soltar, en segundos. */
+const SOSTIENE_S = 1.8;
 
 export class Marcha {
   estado: EstadoMotor = 'apagado';
@@ -70,6 +76,9 @@ export class Marcha {
   par = 0;
   /** Banco de pruebas: sostiene el motor a estas vueltas, a fondo y con carga, sin mover el carro. `null`: suelto. */
   fijo: number | null = null;
+  /** Salida lanzada: lo que falta para soltar, en segundos, y a cuántas vueltas espera. */
+  sostiene = 0;
+  rpmSalida = 0;
   private r: ResultadoMotor;
   private resto = 0;
   private tArranque = 0;
@@ -77,6 +86,14 @@ export class Marcha {
   private espera = 0;
   private gasAntes = 0;
   private sinSoplo = 0;
+  /** Lo que sopla cada uno ahora, en bar. */
+  turbo = 0;
+  sopla = 0;
+  /** Cuánto agarra el embrague del compresor, y cuánto trabaja el anti-lag, de 0 a 1. */
+  compresor = 0;
+  antilag = 0;
+  /** Lo cerca que está la turbina de deshacerse con el anti-lag: pasado 1, se empieza a romper. */
+  rojo = 0;
   private pausa = 0;
   private sucesos: Suceso[] = [];
   private c: ConfigMotor;
@@ -92,7 +109,7 @@ export class Marcha {
   private castigo = 0;
   private topes: { embrague: number; embragueKg: number; caja: number[]; cardan: number[]; diferencial: number[]; latigo: number };
   private rpmPatada = 0;
-  private tabla: { par: Float64Array; bar: Float64Array; atm: Float64Array; freno: Float64Array; paso: number; tope: number };
+  private tabla: { par: Float64Array; bar: Float64Array; turbo: Float64Array; compresor: Float64Array; atm: Float64Array; freno: Float64Array; paso: number; tope: number };
 
   constructor(c: ConfigMotor) {
     this.c = c;
@@ -101,6 +118,7 @@ export class Marcha {
     this.topes = this.medirTren();
     this.tren.configurar(c);
     this.rpmPatada = this.medirPatada();
+    this.rpmSalida = this.medirSalida();
   }
 
   get velMs(): number {
@@ -128,6 +146,7 @@ export class Marcha {
     this.topes = this.medirTren();
     this.tren.configurar(c);
     this.rpmPatada = this.medirPatada();
+    this.rpmSalida = this.medirSalida();
     if (this.marcha > c.marchas.length) this.marcha = c.marchas.length;
     if (this.haciaMarcha > c.marchas.length) this.haciaMarcha = c.marchas.length;
     if (!this.r.enciende && this.estado === 'encendido') this.apagar();
@@ -139,6 +158,14 @@ export class Marcha {
     const { r } = this;
     if (!esDosTiempos(this.c)) return r.rpmRalenti * 1.15;
     return Math.max(r.rpmRalenti * 1.15, 0.94 * (r.curva.find((p) => p.parNm >= 0.7 * r.parMaxNm)?.rpm ?? 0));
+  }
+
+  /** Las vueltas de espera de la salida lanzada: las primeras con casi todo el par y casi toda la presión. */
+  private medirSalida(): number {
+    const { c, r } = this;
+    const lleno = Math.max(...r.curva.map((p) => p.presionBar));
+    const p = r.curva.find((x) => x.parNm >= 0.85 * r.parMaxNm && x.presionBar >= 0.8 * lleno);
+    return Math.round(limita(p?.rpm ?? 0, 0.42 * c.rpmCorte, 0.8 * c.rpmCorte) / 100) * 100;
   }
 
   /** Lo que aguanta cada parte de la transmisión, en par a la entrada de la caja y para cada marcha. */
@@ -161,10 +188,12 @@ export class Marcha {
     const n = 100;
     const tope = this.c.rpmCorte * 1.6;
     const paso = tope / n;
-    const t = { par: new Float64Array(n + 2), bar: new Float64Array(n + 2), atm: new Float64Array(n + 2), freno: new Float64Array(n + 2), paso, tope };
+    const t = { par: new Float64Array(n + 2), bar: new Float64Array(n + 2), turbo: new Float64Array(n + 2), compresor: new Float64Array(n + 2), atm: new Float64Array(n + 2), freno: new Float64Array(n + 2), paso, tope };
     for (let i = 0; i < n + 2; i++) {
       const rpm = i * paso;
       t.bar[i] = presionBar(this.c, rpm);
+      t.turbo[i] = turboBar(this.c, rpm);
+      t.compresor[i] = compresorBar(this.c, rpm);
       // Con las válvulas flotando ya casi no entra aire.
       const flota = 1 - 0.97 * limita((rpm / this.c.rpmCorte - FLOTAN) / 0.09, 0, 1);
       const freno = parFrenoNm(this.c, rpm);
@@ -220,6 +249,7 @@ export class Marcha {
     this.repararTren();
     this.botella = 1;
     this.dano = 0;
+    this.rojo = 0;
     this.fijo = null;
     this.causa = '';
     this.estado = 'apagado';
@@ -281,10 +311,12 @@ export class Marcha {
     this.tren.engranar(this.c.marchas[0]! * this.c.relacionFinal);
     this.automatica = true;
     this.prueba = { t: 0, a100: null, a200: null, tope: 0, activa: true };
+    this.sostiene = this.c.salidaLanzada ? SOSTIENE_S : 0;
   }
 
   terminarPrueba(): void {
     if (this.prueba) this.prueba.activa = false;
+    this.sostiene = 0;
   }
 
   rpmRueda(m: number, v = this.velMs): number {
@@ -369,26 +401,42 @@ export class Marcha {
       }
       return;
     }
-    if (this.cortando) this.cortando = this.rpm > c.rpmCorte * this.suelta;
-    else if (this.rpm > c.rpmCorte && c.limitador) this.cortando = true;
-    if (!c.limitador) this.cortando = false;
-    // — Turbo: tarda en cargar y se vacía al soltar —
-    const meta = vivo ? this.en(this.tabla.bar, this.rpm) * Math.min(1, gas * 1.15) : 0;
-    const tau = c.aspiracion === 'turbo' ? (meta > this.bar ? 0.12 + 0.55 * (c.turboTamano / 100) : 0.18) : 0.04;
+    // En la salida lanzada el corte baja a las vueltas de espera, y ahí rebota.
+    const espera = this.sostiene > 0;
+    if (espera) this.sostiene = Math.max(0, this.sostiene - dt);
+    const tope = espera ? this.rpmSalida : c.rpmCorte;
+    const conTope = c.limitador || espera;
+    if (this.cortando) this.cortando = this.rpm > tope * this.suelta;
+    else if (this.rpm > tope && conTope) this.cortando = true;
+    if (!conTope) this.cortando = false;
+    // — Compresor: atado al motor, responde con él. Turbo: tarda en cargar y se vacía al soltar —
+    const abierto = vivo ? Math.min(1, gas * 1.15) : 0;
+    const despierto = vivo && c.antilag && (gas < 0.3 || this.cambiando > 0 || espera) && this.rpm > ANTILAG_DESDE * c.rpmCorte;
+    this.antilag += ((despierto ? 1 : 0) - this.antilag) * Math.min(1, dt / 0.05);
+    if (this.antilag < 0.002) this.antilag = 0;
+    // La turbina aguanta un rato al rojo; después se empieza a deshacer.
+    this.rojo = Math.max(0, this.rojo + (this.antilag > 0.5 ? dt / ANTILAG_AGUANTA_S : -dt / 14));
+    let meta = this.en(this.tabla.turbo, this.rpm) * abierto;
+    if (despierto) meta = Math.max(meta, ANTILAG_GUARDA * this.en(this.tabla.turbo, Math.max(this.rpm, 0.75 * c.rpmCorte)));
+    this.turbo += (meta - this.turbo) * Math.min(1, dt / (meta > this.turbo ? 0.12 + 0.55 * (c.turboTamano / 100) : 0.18));
+    this.sopla += (this.en(this.tabla.compresor, this.rpm) * abierto - this.sopla) * Math.min(1, dt / 0.04);
     this.sinSoplo = Math.max(0, this.sinSoplo - dt);
-    if (c.aspiracion === 'turbo' && this.sinSoplo === 0 && this.gasAntes > 0.5 && this.bar > 0.25 && (gas < 0.3 || this.cambiando > 0)) {
+    // Con anti-lag la válvula no abre: el aire sigue pasando y se quema en el escape.
+    if (!c.antilag && this.sinSoplo === 0 && this.gasAntes > 0.5 && this.turbo > 0.25 && (gas < 0.3 || this.cambiando > 0)) {
       this.sinSoplo = 0.4;
       this.sucesos.push('soplo');
     }
     if (Math.abs(gas - this.gasAntes) > 0.02) this.gasAntes += Math.sign(gas - this.gasAntes) * dt * 12;
     else this.gasAntes = gas;
-    this.bar += (meta - this.bar) * Math.min(1, dt / tau);
-    if (this.bar < 0.002) this.bar = 0;
+    this.bar = Math.max(this.turbo, this.sopla);
+    if (this.bar < 0.002) this.bar = this.turbo = this.sopla = 0;
+    this.compresor = compresorPuesto(this.en(this.tabla.compresor, this.rpm), this.turbo);
     if (vivo) {
       const lleno = this.en(this.tabla.bar, this.rpm);
       const atm = this.en(this.tabla.atm, this.rpm);
       const conTurbo = lleno > 0.01 ? atm + (this.en(this.tabla.par, this.rpm) - atm) * Math.min(1, this.bar / lleno) : atm;
-      const freno = this.en(this.tabla.freno, this.rpm);
+      // El anti-lag deja la mariposa entreabierta: el motor frena menos.
+      const freno = this.en(this.tabla.freno, this.rpm) * (1 - 0.35 * this.antilag);
       // En ralentí, el control mete justo el gas que hace falta; al encender, un poco de más (el salto de vueltas del arranque).
       this.espera = Math.max(0, this.espera - dt);
       // Al volver de arriba se queda un momento alto y se asienta.
@@ -451,16 +499,18 @@ export class Marcha {
         }
       }
     }
-    if (this.marcha === 0 || this.trenRoto) {
-      this.embrague = this.cambiando > 0 ? 0 : 1;
+    if (this.marcha === 0 || this.trenRoto || this.sostiene > 0) {
+      this.embrague = this.cambiando > 0 || this.sostiene > 0 ? 0 : 1;
       this.resbala = false;
       this.bloqueo = 0;
-      tren.suelto(dt, w, this.freno);
+      tren.suelto(dt, w, this.sostiene > 0 ? 1 : this.freno);
       return 0;
     }
     let relacion = c.marchas[this.marcha - 1]! * c.relacionFinal;
     // Un dos tiempos fuera de su banda no jala: con gas, el embrague patina hasta que entra la patada.
-    const abre = r.rpmRalenti * 1.15 + (this.rpmPatada - r.rpmRalenti * 1.15) * Math.min(1, this.aire * 1.1);
+    // En la salida lanzada el embrague patina lo justo para que el motor no se caiga de sus vueltas.
+    const lanzada = c.salidaLanzada && this.prueba?.activa === true;
+    const abre = Math.max(r.rpmRalenti * 1.15 + (this.rpmPatada - r.rpmRalenti * 1.15) * Math.min(1, this.aire * 1.1), lanzada ? 0.72 * this.rpmSalida : 0);
     const wRueda = (tren.llanta * relacion) / RAD_S;
     let capacidadNm: number;
     if (c.acople === 'convertidor') {
@@ -541,6 +591,7 @@ export class Marcha {
   }
 
   private cronometrar(p: NonNullable<Marcha['prueba']>, dt: number): void {
+    if (this.sostiene > 0) return;
     p.t += dt;
     const kmh = this.velMs * 3.6;
     p.tope = Math.max(p.tope, kmh);
@@ -564,6 +615,7 @@ export class Marcha {
       [flota > 0 ? 0.08 + flota * 3 : 0, rotor ? 'Los sellos del rotor saltaron: a esas vueltas ya no se pegan a la carcasa. Sube el corte o vuelve a poner el limitador.' : llevaValvulas(c) ? 'Las válvulas flotaron: a esas vueltas el resorte no alcanza a cerrarlas y un pistón les pegó. Sube el corte o vuelve a poner el limitador.' : 'El pistón se pegó al cilindro: a esas vueltas la mezcla ya no alcanza a aceitarlo. Sube el corte o vuelve a poner el limitador.'],
       [piston > 0 ? 0.15 + piston * 6 : 0, rotor ? 'Un sello del rotor se partió: giró más rápido de lo que aguantan las piezas.' : 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
       [empuje > 0 ? 0.12 + empuje * 2.5 : 0, rotor ? 'La carcasa se rajó: demasiado empuje para estas piezas.' : 'La culata voló: demasiado empuje para estas piezas.'],
+      [this.rojo > 1 ? 0.22 : 0, 'La turbina se deshizo: el anti-lag la tuvo al rojo demasiado tiempo. Dale gas de vez en cuando para que se enfríe.'],
       [de > 0 ? 0.05 + de * 0.06 : 0, rotor ? 'El combustible detonaba y arrancó los sellos del rotor.' : 'Un pistón se fundió: el combustible detonaba.'],
     ];
     const peor = causas.reduce((a, b) => (b[0] > a[0] ? b : a));

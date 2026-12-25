@@ -8,7 +8,9 @@ export type Disposicion = 'linea' | 'v' | 'w' | 'boxer' | 'radial' | 'rotativo';
 export type Ciclo = 'cuatro' | 'dos';
 export type Ciguenal = 'normal' | 'cruzado' | 'juntos';
 export type Combustible = 'regular' | 'premium' | 'carrera' | 'e85' | 'metanol' | 'nitro' | 'diesel';
-export type Aspiracion = 'natural' | 'turbo' | 'compresor';
+/** `doble`: compresor abajo y turbo arriba, en el mismo motor. */
+export type Aspiracion = 'natural' | 'turbo' | 'compresor' | 'doble';
+export type TipoCompresor = 'lobulos' | 'tornillo' | 'centrifugo';
 export type Cruce = 'separados' | 'h' | 'x' | 'junto';
 export type Internos = 'serie' | 'forjados' | 'competicion';
 export type Toma = 'serie' | 'deportivo' | 'trompetas';
@@ -55,10 +57,13 @@ export interface ConfigMotor extends ConfigTransmision {
   mezcla: number;
   toma: Toma;
   aspiracion: Aspiracion;
+  compresorTipo: TipoCompresor;
   presionBar: number;
   turbos: number;
   /** De 0 (chico: responde pronto) a 100 (grande: respira arriba). */
   turboTamano: number;
+  /** Al soltar el gas sigue quemando mezcla en el escape para que la turbina no se frene. */
+  antilag: boolean;
   intercooler: boolean;
   /** Óxido nitroso: caballos que suma mientras se aprieta su botón. 0: no lleva. */
   nitrosoHp: number;
@@ -75,6 +80,8 @@ export interface ConfigMotor extends ConfigTransmision {
   radioRuedaM: number;
   /** Agarre de las llantas: 1,1 de calle, 1,6 de pista, 4 de dragster. */
   agarre: number;
+  /** En la salida a fondo: sostiene el motor alto, con el carro frenado, y lo suelta de golpe. */
+  salidaLanzada: boolean;
   /** Con él, el motor nunca se rompe por más que se le pida. */
   irrompible: boolean;
 }
@@ -162,6 +169,13 @@ export const MATERIALES: Record<Material, { nombre: string; peso: number; tono: 
   titanio: { nombre: 'Titanio', peso: 0.78, tono: 1.22, nota: 'El más ligero: suena más agudo y tiembla más.' },
 };
 
+/** Los tres compresores. `rinde`: lo que no se va en calentar el aire. `come`: presión media que le quita al motor por cada bar que sopla. Órdenes de magnitud usuales de cada tipo. */
+export const COMPRESORES: Record<TipoCompresor, { nombre: string; rinde: number; come: number; nota: string }> = {
+  lobulos: { nombre: 'De lóbulos', rinde: 0.55, come: 1.5, nota: 'Dos rotores empujan bocanadas de aire: presión casi entera desde el ralentí. Calienta el aire y le pesa al motor. Ruge.' },
+  tornillo: { nombre: 'De tornillo', rinde: 0.7, come: 1.25, nota: 'Dos tornillos aprietan el aire entre ellos: empuja desde abajo y calienta menos. Aúlla agudo.' },
+  centrifugo: { nombre: 'Centrífugo', rinde: 0.76, come: 1.05, nota: 'Una rueda como la de un turbo, pero movida por la correa: abajo casi nada, y crece con las vueltas. Silba.' },
+};
+
 /** Cuánto aguantan las piezas de adentro: velocidad media del pistón y empuje medio (presión media efectiva). Topes del juego, no de un fabricante. */
 export const INTERNOS: Record<Internos, { nombre: string; pistonMs: number; empujeBar: number; nota: string }> = {
   serie: { nombre: 'De serie', pistonMs: 24, empujeBar: 22, nota: 'Para la calle.' },
@@ -197,9 +211,11 @@ const base: ConfigMotor = {
   mezcla: 0.88,
   toma: 'serie',
   aspiracion: 'natural',
+  compresorTipo: 'tornillo',
   presionBar: 0.8,
   turbos: 1,
   turboTamano: 40,
+  antilag: false,
   intercooler: true,
   nitrosoHp: 0,
   botellaKg: 4.5,
@@ -214,6 +230,7 @@ const base: ConfigMotor = {
   masaCarroKg: 1710,
   radioRuedaM: 0.327,
   agarre: 1.2,
+  salidaLanzada: false,
   irrompible: false,
 };
 
@@ -251,13 +268,15 @@ export const DE_FABRICA: readonly MotorDeFabrica[] = [
   de('radial', 'Nueve cilindros en estrella, como los aviones viejos.', { nombre: 'Estrella de avión', diferencial: 'abierto', disposicion: 'radial', cilindros: 9, ciguenal: 'normal', diametroMm: 155, carreraMm: 174, compresion: 6.5, rpmCorte: 2600, levaDuracionGrados: 230, volanteKg: 40, escapeDiametroMm: 90, escapeLargoM: 0.6, silenciador: 0, cruce: 'junto', petardeo: 40, combustible: 'carrera', masaCarroKg: 3000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
   de('v24', 'Veinticuatro cilindros: dos V12 pegados. Más que golpes, un solo zumbido.', { nombre: 'V24', cilindros: 24, anguloV: 60, ciguenal: 'normal', diametroMm: 95, carreraMm: 80, compresion: 11, internos: 'forjados', rpmCorte: 8500, levaDuracionGrados: 280, levaAlzadaMm: 12, volanteKg: 16, toma: 'trompetas', escapeDiametroMm: 110, escapeLargoM: 1.4, silenciador: 5, cruce: 'x', combustible: 'carrera', masaCarroKg: 1900, agarre: 1.6, marchas: [2.9, 2.05, 1.55, 1.25, 1.02, 0.85], relacionFinal: 2.9, cambioMs: 80 }),
   de('canon', 'Un solo pistón de 250 mm. Se cuentan las explosiones.', { nombre: 'El cañón', disposicion: 'linea', cilindros: 1, ciguenal: 'normal', diametroMm: 250, carreraMm: 250, compresion: 8, valvulas: 2, material: 'hierro', internos: 'forjados', rpmCorte: 1900, levaDuracionGrados: 235, levaAlzadaMm: 24, volanteKg: 120, escapeDiametroMm: 140, escapeLargoM: 1.2, silenciador: 0, cruce: 'junto', petardeo: 80, masaCarroKg: 2200, radioRuedaM: 0.55, marchas: [5.5, 3.4, 2.1, 1.4, 1], relacionFinal: 2.2, cambioMs: 450 }),
-  de('doble-estrella', 'Dieciocho cilindros en dos estrellas, una detrás de la otra.', { nombre: 'Doble estrella', disposicion: 'radial', cilindros: 18, ciguenal: 'normal', diametroMm: 146, carreraMm: 152, compresion: 6.7, valvulas: 2, rpmCorte: 2900, levaDuracionGrados: 235, levaAlzadaMm: 15, volanteKg: 40, aspiracion: 'compresor', presionBar: 0.6, internos: 'forjados', escapeDiametroMm: 120, escapeLargoM: 0.6, silenciador: 0, cruce: 'junto', petardeo: 50, combustible: 'carrera', masaCarroKg: 5000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
+  de('doble-estrella', 'Dieciocho cilindros en dos estrellas, una detrás de la otra.', { nombre: 'Doble estrella', disposicion: 'radial', cilindros: 18, ciguenal: 'normal', diametroMm: 146, carreraMm: 152, compresion: 6.7, valvulas: 2, rpmCorte: 2900, levaDuracionGrados: 235, levaAlzadaMm: 15, volanteKg: 40, aspiracion: 'compresor', compresorTipo: 'centrifugo', presionBar: 0.6, internos: 'forjados', escapeDiametroMm: 120, escapeLargoM: 0.6, silenciador: 0, cruce: 'junto', petardeo: 50, combustible: 'carrera', masaCarroKg: 5000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
   de('rotativo', 'Sin pistones: dos rotores de tres puntas dan vueltas dentro de una carcasa. Zumba parejo y en ralentí hace brap, brap.', { nombre: 'Rotativo de dos', disposicion: 'rotativo', cilindros: 2, ciguenal: 'normal', diametroMm: 210, carreraMm: 80, compresion: 10, rpmCorte: 9000, levaDuracionGrados: 288, levaSeparacionGrados: 110, internos: 'forjados', volanteKg: 5, escapeDiametroMm: 70, escapeLargoM: 2, silenciador: 10, cruce: 'junto', petardeo: 90, masaCarroKg: 1250, marchas: [3.48, 2.02, 1.39, 1, 0.76], relacionFinal: 4.3, cambioMs: 180 }),
   de('cuatro-rotores', 'Cuatro rotores con los puertos en la carcasa: aúlla como nada más.', { nombre: 'Cuatro rotores', disposicion: 'rotativo', cilindros: 4, ciguenal: 'normal', diametroMm: 210, carreraMm: 80, compresion: 10, rpmCorte: 9500, levaDuracionGrados: 318, levaSeparacionGrados: 108, internos: 'competicion', toma: 'trompetas', volanteKg: 4, combustible: 'carrera', escapeDiametroMm: 95, escapeLargoM: 1.2, silenciador: 0, cruce: 'junto', petardeo: 80, masaCarroKg: 830, agarre: 1.8, marchas: [2.75, 1.9, 1.45, 1.17, 0.98], relacionFinal: 3.6, cambioMs: 60 }),
   de('dos-tiempos', 'Un dos tiempos de 250: flojo abajo, y de pronto la patada.', { nombre: 'Dos tiempos', disposicion: 'linea', ciclo: 'dos', cilindros: 1, ciguenal: 'normal', diametroMm: 66.4, carreraMm: 72, compresion: 9, internos: 'forjados', rpmCorte: 9600, levaDuracionGrados: 285, volanteKg: 2, escapeDiametroMm: 40, escapeLargoM: 0.9, silenciador: 10, cruce: 'junto', petardeo: 40, masaCarroKg: 180, radioRuedaM: 0.33, marchas: [2.74, 2.24, 1.82, 1.47, 1.26], relacionFinal: 7.5, cambioMs: 120 }),
   de('tres-dos-tiempos', 'Tres cilindros de dos tiempos con humo azul: un enjambre.', { nombre: 'Tres de dos tiempos', disposicion: 'linea', ciclo: 'dos', cilindros: 3, ciguenal: 'normal', diametroMm: 71, carreraMm: 63, compresion: 8.5, rpmCorte: 8000, levaDuracionGrados: 240, volanteKg: 4, escapeDiametroMm: 52, escapeLargoM: 1.05, silenciador: 5, cruce: 'junto', petardeo: 40, masaCarroKg: 280, radioRuedaM: 0.32, marchas: [2.8, 1.85, 1.38, 1.1, 0.93], relacionFinal: 5.6, cambioMs: 160 }),
   de('w16', 'Dos V angostas en el mismo cigüeñal, y cuatro turbos.', { nombre: 'W16 de cuatro turbos', disposicion: 'w', cilindros: 16, anguloV: 90, ciguenal: 'normal', diametroMm: 86, carreraMm: 86, compresion: 9, internos: 'forjados', rpmCorte: 6800, levaDuracionGrados: 246, levaAlzadaMm: 10, volanteKg: 14, combustible: 'carrera', aspiracion: 'turbo', presionBar: 1.3, turbos: 4, turboTamano: 35, escapeDiametroMm: 95, escapeLargoM: 2.4, silenciador: 25, cruce: 'x', petardeo: 60, masaCarroKg: 1990, agarre: 1.8, marchas: [3.2, 2.1, 1.55, 1.18, 0.95, 0.78, 0.64], relacionFinal: 3.3, cambioMs: 90, radioRuedaM: 0.355 }),
   de('leva-doble', 'Un cuatro chico con dos levas en una: a 6200 despierta y grita hasta 9000.', { nombre: 'Cuatro de dos levas', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 87, carreraMm: 84, compresion: 11.7, internos: 'forjados', rpmCorte: 9000, levaDuracionGrados: 222, levaAlzadaMm: 7.4, levaDoble: true, levaCambioRpm: 6200, levaAltaGrados: 296, levaAltaMm: 13, volanteKg: 4, toma: 'deportivo', escapeDiametroMm: 76, escapeLargoM: 1.7, silenciador: 15, cruce: 'junto', petardeo: 50, masaCarroKg: 1270, marchas: [3.13, 2.05, 1.48, 1.16, 0.97, 0.81], relacionFinal: 4.1, cambioMs: 160 }),
+  de('doble-soplo', 'Un cuatro de rally: el compresor empuja abajo, el turbo arriba, y al soltar el gas no se calla.', { nombre: 'Cuatro de doble soplado', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 88.5, carreraMm: 71.5, compresion: 7.5, internos: 'competicion', rpmCorte: 8400, levaDuracionGrados: 254, volanteKg: 4, combustible: 'carrera', aspiracion: 'doble', compresorTipo: 'lobulos', presionBar: 2.1, turboTamano: 70, antilag: true, salidaLanzada: true, escapeDiametroMm: 80, escapeLargoM: 1.6, silenciador: 5, cruce: 'junto', petardeo: 100, masaCarroKg: 960, agarre: 1.6, marchas: [3.5, 2.23, 1.6, 1.24, 1], relacionFinal: 4.4, cambioMs: 90 }),
+  de('dragster', 'Un V8 de nitrometano con un compresor del tamaño de un motor. Salida a fondo y agárrate.', { nombre: 'V8 de arrancones', diametroMm: 106.4, carreraMm: 114.3, compresion: 6.5, valvulas: 2, internos: 'competicion', rpmCorte: 8000, levaDuracionGrados: 285, levaAlzadaMm: 18, combustible: 'nitro', aspiracion: 'compresor', compresorTipo: 'lobulos', presionBar: 3.5, intercooler: false, escapeDiametroMm: 115, escapeLargoM: 0.6, silenciador: 0, cruce: 'separados', petardeo: 100, llamas: true, volanteKg: 14, masaCarroKg: 1050, agarre: 4.5, radioRuedaM: 0.46, marchas: [2.2, 1.45, 1], relacionFinal: 3.2, cambioMs: 60, engranes: 'rectos', salidaLanzada: true }),
   de('locura', 'V16 con cuatro turbos y nitrometano. Algo va a pasar.', { nombre: 'Locura V16', cilindros: 16, anguloV: 45, ciguenal: 'normal', diametroMm: 110, carreraMm: 95, compresion: 7, internos: 'competicion', rpmCorte: 9000, levaDuracionGrados: 295, levaAlzadaMm: 15, combustible: 'nitro', aspiracion: 'turbo', presionBar: 3, turbos: 4, turboTamano: 70, escapeDiametroMm: 120, escapeLargoM: 0.7, silenciador: 0, cruce: 'separados', petardeo: 100, volanteKg: 14, masaCarroKg: 1100, agarre: 4, marchas: [3, 2, 1.5, 1.15, 0.9, 0.7], relacionFinal: 3 }),
 ];
 
@@ -277,6 +296,11 @@ export const admiteDosTiempos = (d: Disposicion): boolean => d === 'linea' || d 
 /** Los rotativos y los de dos tiempos respiran por puertos que tapa el rotor o el pistón: no llevan válvulas ni levas. */
 export const llevaValvulas = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo'>): boolean => !esRotativo(c) && !esDosTiempos(c);
 
+export const llevaTurbo = (c: Pick<ConfigMotor, 'aspiracion'>): boolean => c.aspiracion === 'turbo' || c.aspiracion === 'doble';
+export const llevaCompresor = (c: Pick<ConfigMotor, 'aspiracion'>): boolean => c.aspiracion === 'compresor' || c.aspiracion === 'doble';
+/** El anti-lag atrasa la chispa: un diésel no tiene. */
+export const admiteAntilag = (c: Pick<ConfigMotor, 'aspiracion' | 'combustible'>): boolean => llevaTurbo(c) && c.combustible !== 'diesel';
+
 /** El número de cilindros más cercano que admite la disposición: par en V y bóxer, impar de 3 a 9 en estrella, y 14 o 18 con dos estrellas. */
 export function cilindrosPosibles(d: Disposicion, ciclo: Ciclo = 'cuatro'): number[] {
   // En dos tiempos cada cilindro da el doble de golpes: caben la mitad.
@@ -294,7 +318,8 @@ const LISTAS = {
   ciclo: ['cuatro', 'dos'],
   ciguenal: ['normal', 'cruzado', 'juntos'],
   combustible: Object.keys(COMBUSTIBLES),
-  aspiracion: ['natural', 'turbo', 'compresor'],
+  aspiracion: ['natural', 'turbo', 'compresor', 'doble'],
+  compresorTipo: ['lobulos', 'tornillo', 'centrifugo'],
   cruce: ['separados', 'h', 'x', 'junto'],
   internos: Object.keys(INTERNOS),
   toma: ['serie', 'deportivo', 'trompetas'],
@@ -317,7 +342,7 @@ export function normalizar(entrada: unknown): ConfigMotor {
   for (const k of Object.keys(LISTAS) as (keyof typeof LISTAS)[]) {
     if ((LISTAS[k] as readonly unknown[]).includes(e[k])) r[k] = e[k];
   }
-  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas', 'limitador', 'levaDoble'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
+  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas', 'limitador', 'levaDoble', 'antilag', 'salidaLanzada'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
   if (typeof e.nombre === 'string' && e.nombre.trim()) s.nombre = e.nombre.trim().slice(0, 40);
   if (typeof e.nombreCaja === 'string' && e.nombreCaja.trim()) s.nombreCaja = e.nombreCaja.trim().slice(0, 40);
   if (Array.isArray(e.marchas)) {
@@ -330,6 +355,7 @@ export function normalizar(entrada: unknown): ConfigMotor {
     if (s.combustible === 'diesel') s.combustible = 'regular';
     if (esRotativo(s) || s.ciguenal === 'cruzado') s.ciguenal = 'normal';
   }
+  if (!admiteAntilag(s)) s.antilag = false;
   const posibles = cilindrosPosibles(s.disposicion, s.ciclo);
   s.cilindros = posibles.reduce((a, b) => (Math.abs(b - s.cilindros) < Math.abs(a - s.cilindros) ? b : a));
   s.turbos = Math.round(s.turbos);

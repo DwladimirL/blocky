@@ -1,6 +1,6 @@
 // Taller de motores (F21) · de las medidas a las cifras: par y potencia en cada giro, turbo, detonación, gasto y lo que aguanta. Cuentas cortas y puras, afinadas para que el
 // V8 de referencia dé sus cifras publicadas (criterio 3); el resto de los motores es una estimación.
-import { COMBUSTIBLES, INTERNOS, MATERIALES, TOMAS, esDosTiempos, esRotativo, type ConfigMotor } from './modelo';
+import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, esDosTiempos, esRotativo, llevaCompresor, llevaTurbo, type ConfigMotor } from './modelo';
 import { cicloGrados, intervalos, pulsos } from './encendido';
 
 const limitar = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -104,11 +104,22 @@ export function llenado(de: ConfigMotor, rpm: number): number {
 
 const presionPedida = (c: ConfigMotor) => (c.aspiracion === 'natural' ? 0 : c.presionBar);
 
-/** Presión de más en la admisión a fondo, en bar, ya con el turbo cargado. El compresor sopla desde abajo; el turbo, desde que el escape le da para girar. */
-export function presionBar(c: ConfigMotor, rpm: number): number {
-  if (c.aspiracion === 'natural') return 0;
-  if (c.aspiracion === 'compresor') return c.presionBar * limitar(0.55 + (0.45 * rpm) / (0.6 * c.rpmCorte), 0, 1);
-  const flujo = ((cilindradaCm3(c) / 1000) * rpm) / 1000;
+/** Con los dos, el compresor pone esta parte de la presión y el turbo termina de subirla. */
+const PARTE_COMPRESOR = 0.62;
+/** Lo que sopla el compresor a fondo, en bar. Va atado al motor: su presión depende solo de las vueltas. */
+export function compresorBar(c: ConfigMotor, rpm: number): number {
+  if (!llevaCompresor(c)) return 0;
+  const x = rpm / c.rpmCorte;
+  // Los de lóbulos y de tornillo echan la misma bocanada en cada vuelta; en el centrífugo la presión va con el cuadrado del giro.
+  const llega = { lobulos: 0.78 + 0.9 * x, tornillo: 0.55 + 0.75 * x, centrifugo: x * x }[c.compresorTipo];
+  return c.presionBar * (c.aspiracion === 'doble' ? PARTE_COMPRESOR : 1) * limitar(llega, 0, 1);
+}
+
+/** Lo que sopla el turbo a fondo y ya cargado, en bar: nada hasta que el escape le da para girar. */
+export function turboBar(c: ConfigMotor, rpm: number): number {
+  if (!llevaTurbo(c)) return 0;
+  // El aire que ya mete el compresor también sale por el escape y mueve la turbina antes.
+  const flujo = ((cilindradaCm3(c) / 1000) * rpm * (1 + 0.5 * compresorBar(c, rpm))) / 1000;
   const pide = c.turbos * (1.6 + 7 * (c.turboTamano / 100)) * (0.7 + 0.3 * c.presionBar);
   const carga = 1 / (1 + Math.exp(-7 * (flujo / pide - 0.8)));
   // Un turbo chico se queda sin aire arriba.
@@ -116,10 +127,24 @@ export function presionBar(c: ConfigMotor, rpm: number): number {
   return c.presionBar * carga * Math.min(1, (topeFlujo / Math.max(flujo, 0.01)) ** 0.8);
 }
 
+/** Presión de más en la admisión a fondo, en bar, ya con el turbo cargado. Con los dos manda el que más sopla: una compuerta deja pasar de largo al otro. */
+export const presionBar = (c: ConfigMotor, rpm: number): number => Math.max(compresorBar(c, rpm), turboBar(c, rpm));
+
+/** Cuánto agarra el embrague del compresor, de 0 a 1: cuando el turbo ya sopla más que él, se suelta y deja de quitar fuerza. */
+export const compresorPuesto = (compresor: number, turbo: number): number => (compresor < 0.01 ? 0 : limitar((1.35 * compresor - turbo) / (0.35 * compresor), 0, 1));
+
+/** Lo que el aire a presión le quita al empuje, en bar: la correa del compresor o el tapón del turbo en el escape. */
+function comeBar(c: ConfigMotor, rpm: number, bar: number): number {
+  const turbo = llevaTurbo(c) ? 0.25 * bar : 0;
+  if (!llevaCompresor(c)) return turbo;
+  const sopla = Math.min(bar, compresorBar(c, rpm));
+  return turbo + COMPRESORES[c.compresorTipo].come * sopla * compresorPuesto(sopla, turboBar(c, rpm));
+}
+
 /** Aire más denso por la presión, contando que comprimirlo lo calienta. */
 function densidad(c: ConfigMotor, bar: number): { factor: number; calor: number } {
   const pr = 1 + bar;
-  const sube = (pr ** 0.286 - 1) / 0.7;
+  const sube = (pr ** 0.286 - 1) / (c.aspiracion === 'compresor' ? COMPRESORES[c.compresorTipo].rinde : 0.7);
   const calor = 1 + sube * (c.intercooler ? 0.35 : 1);
   return { factor: pr / calor, calor };
 }
@@ -157,9 +182,7 @@ export function parNm(c: ConfigMotor, rpm: number, bar = presionBar(c, rpm)): nu
   const de = detonacion(c, bar);
   if (de > 0) trabajoJ *= 1 / (1 + 0.07 * de + 0.02 * de * de);
   if (f.octanaje === null) trabajoJ *= limitar(1.15 - rpm / 9000, 0.35, 1);
-  // El compresor se come parte de lo que da; el turbo estorba un poco al escape.
-  const come = c.aspiracion === 'compresor' ? 1.25 * bar : c.aspiracion === 'turbo' ? 0.25 * bar : 0;
-  return Math.max(0, ((trabajoJ - (roceBar(c, rpm) + come) * 1e5 * v) * golpes(c)) / (4 * Math.PI));
+  return Math.max(0, ((trabajoJ - (roceBar(c, rpm) + comeBar(c, rpm, bar)) * 1e5 * v) * golpes(c)) / (4 * Math.PI));
 }
 
 /** Par con que el motor frena al soltar el gas, en N·m (positivo). */
@@ -211,10 +234,10 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
     const banda = rpmRespira(c);
     if (banda > c.rpmCorte * 1.03 || banda < c.rpmCorte * 0.6) avisos.push({ nivel: 'aviso', texto: `El tubo está afinado para ${fmt(Math.round(banda / 100) * 100)} rpm y el corte está en ${fmt(c.rpmCorte)}. ${banda > c.rpmCorte ? 'Alárgalo' : 'Acórtalo'} para que la patada caiga dentro.` });
   } else if (temblor > 0.35 && enciende) avisos.push({ nivel: 'aviso', texto: `${esRotativo(c) ? 'Puertos bravos' : 'Levas bravas'}: tiembla en ralentí y flojea abajo.` });
-  if (c.aspiracion === 'turbo' && enciende) {
+  if (llevaTurbo(c) && enciende) {
     const t = curva.find((p) => p.presionBar > 0.9 * c.presionBar);
     if (!t) avisos.push({ nivel: 'aviso', texto: 'El turbo es muy grande para este motor: nunca llega a su presión. Ponlo más chico.' });
-    else if (t.rpm > 0.65 * c.rpmCorte) avisos.push({ nivel: 'aviso', texto: `El turbo despierta tarde: a ${fmt(t.rpm, 0)} rpm. Más chico responde antes.` });
+    else if (c.aspiracion === 'turbo' && t.rpm > 0.65 * c.rpmCorte) avisos.push({ nivel: 'aviso', texto: `El turbo despierta tarde: a ${fmt(t.rpm, 0)} rpm. Más chico responde antes.` });
   }
   return {
     cilindradaCm3: cm3,
@@ -226,7 +249,7 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
     rpmRalenti,
     cruceGrados,
     temblor,
-    masaKg: MATERIALES[c.material].peso * (esRotativo(c) ? 40 + (cm3 / 1000) * 52 : esDosTiempos(c) ? 14 + (cm3 / 1000) * 24 + c.cilindros * 3 : 38 + (cm3 / 1000) * 21 + c.cilindros * 4) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (c.aspiracion === 'turbo' ? 12 * c.turbos : c.aspiracion === 'compresor' ? 25 : 0),
+    masaKg: MATERIALES[c.material].peso * (esRotativo(c) ? 40 + (cm3 / 1000) * 52 : esDosTiempos(c) ? 14 + (cm3 / 1000) * 24 + c.cilindros * 3 : 38 + (cm3 / 1000) * 21 + c.cilindros * 4) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (llevaTurbo(c) ? 12 * c.turbos : 0) + (llevaCompresor(c) ? 25 : 0),
     pistonMs,
     rpmAguanta,
     empujeMaxBar,

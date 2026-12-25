@@ -1,5 +1,5 @@
 // Taller de motores (F21) · modificaciones de un toque: cada una cambia dos o tres piezas a la vez, con nombre de lo que se busca y no de la medida. Puro.
-import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, cilindrosPosibles, esRotativo, llevaValvulas, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
+import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, admiteAntilag, cilindrosPosibles, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
 import { calcular, HP_POR_KW } from './calculo';
 import type { Texto } from './fichas';
 import { aLaMedida } from './transmision';
@@ -60,14 +60,26 @@ export const MODIFICACIONES: readonly Modificacion[] = [
   { id: 'escape', nombre: 'Escape libre', dice: 'sin silenciador y tubo más ancho', hace: (c) => (c.silenciador === 0 ? null : { silenciador: 0, ...suma(c, 'escapeDiametroMm', 10) }) },
   { id: 'borboteo', nombre: 'Que borbotee', dice: 'tubos de largos distintos', hace: (c) => (c.tubosParejos ? { tubosParejos: false } : null) },
   { id: 'trompetas', nombre: 'Trompetas', dice: 'una boca de aire por cilindro', hace: (c) => (c.toma === 'trompetas' ? null : { toma: 'trompetas' }) },
-  { id: 'turbo', nombre: 'Un turbo más', dice: 'silba, sopla y empuja', hace: (c) => (c.aspiracion === 'turbo' ? suma(c, 'turbos', 1) : { aspiracion: 'turbo', turbos: 1, presionBar: 0.8 }) },
-  { id: 'compresor', nombre: 'Compresor', dice: 'aúlla y empuja desde abajo', hace: (c) => (c.aspiracion === 'compresor' ? null : { aspiracion: 'compresor', presionBar: 0.7 }) },
+  {
+    id: 'turbo',
+    nombre: 'Un turbo más',
+    dice: (c) => (c.aspiracion === 'compresor' ? 'el compresor empuja abajo y el turbo, arriba' : 'silba, sopla y empuja'),
+    hace: (c) => (llevaTurbo(c) ? suma(c, 'turbos', 1) : c.aspiracion === 'compresor' ? { aspiracion: 'doble', turbos: 1 } : { aspiracion: 'turbo', turbos: 1, presionBar: 0.8 }),
+  },
+  {
+    id: 'compresor',
+    nombre: 'Compresor',
+    dice: (c) => (llevaTurbo(c) ? 'empuja abajo mientras el turbo despierta' : 'aúlla y empuja desde abajo'),
+    hace: (c) => (llevaCompresor(c) ? null : c.aspiracion === 'turbo' ? { aspiracion: 'doble' } : { aspiracion: 'compresor', presionBar: 0.7 }),
+  },
+  { id: 'antilag', nombre: 'Anti-lag', dice: 'el turbo no se duerme al soltar: truena y echa fuego', hace: (c) => (admiteAntilag(c) && !c.antilag ? { antilag: true } : null) },
   { id: 'presion', nombre: 'Más presión', dice: '0,3 bar más de aire', hace: (c) => (c.aspiracion === 'natural' ? null : suma(c, 'presionBar', 0.3)) },
   { id: 'nitroso', nombre: 'Óxido nitroso', dice: '150 hp más mientras aprietas su botón', hace: (c) => suma(c, 'nitrosoHp', 150) },
   { id: 'volante', nombre: 'Volante ligero', dice: 'sube y baja de vueltas al instante', hace: (c) => suma(c, 'volanteKg', -c.volanteKg * 0.35) },
   { id: 'peso', nombre: 'Aligerar el carro', dice: '15 % menos de peso', hace: (c) => suma(c, 'masaCarroKg', -Math.round(c.masaCarroKg * 0.015) * 10) },
   { id: 'llantas', nombre: 'Mejores llantas', dice: 'más agarre para salir sin patinar', hace: (c) => suma(c, 'agarre', 0.4) },
   { id: 'medida', nombre: 'Transmisión a la medida', dice: 'embrague, engranes, cardán y diferencial que aguanten este motor', hace: (c) => transmisionALaMedida(c) },
+  { id: 'lanzada', nombre: 'Salida lanzada', dice: 'espera alto de vueltas y suelta de golpe', hace: (c) => (c.salidaLanzada ? null : { salidaLanzada: true }) },
   { id: 'convertidor', nombre: 'Convertidor de par', dice: 'aceite en vez de embrague: multiplica la fuerza al salir', hace: (c) => (c.acople === 'convertidor' ? null : { acople: 'convertidor' }) },
   { id: 'engranes', nombre: 'Engranes rectos', dice: 'caja de carreras: aúlla y cambia en seco', hace: (c) => (c.engranes === 'rectos' ? null : { engranes: 'rectos', cambioMs: Math.min(c.cambioMs, 60) }) },
 ];
@@ -137,7 +149,9 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
       levaDoble: azar() > 0.8,
       combustible: uno((Object.keys(COMBUSTIBLES) as Combustible[]).filter((x) => x !== 'diesel')),
       toma: uno(['serie', 'deportivo', 'trompetas']),
-      aspiracion: uno(['natural', 'natural', 'turbo', 'compresor']),
+      aspiracion: uno(['natural', 'natural', 'turbo', 'compresor', 'doble']),
+      compresorTipo: uno(['lobulos', 'tornillo', 'centrifugo']),
+      antilag: azar() > 0.7,
       presionBar: Math.round(entre(0.4, 2) * 10) / 10,
       turbos: uno([1, 1, 2, 4]),
       turboTamano: Math.round(entre(10, 70)),

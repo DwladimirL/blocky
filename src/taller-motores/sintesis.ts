@@ -79,6 +79,19 @@ export interface Caracter {
   compensa: number;
 }
 
+/** Cómo canta un compresor. */
+export interface VozCompresor {
+  /** Veces que su nota se repite en cada vuelta del motor. */
+  porVuelta: number;
+  /** Cuánto pesan la nota y sus tres armónicos. */
+  peso: readonly [number, number, number, number];
+  /** 0: suena desde abajo. 1: crece con el cuadrado del giro. */
+  crece: number;
+  /** Aire que se oye, y cuánto late al paso de los lóbulos, de 0 a 1. */
+  aire: number;
+  late: number;
+}
+
 /** Lo que cambia al cambiar piezas o mover perillas. */
 export interface ConfigSonido {
   cilindros: PulsoCilindro[];
@@ -96,8 +109,8 @@ export interface ConfigSonido {
   /** 0: caja de carreras, seca. 1: caja vieja, con juego. */
   cambioLento: number;
   diesel: boolean;
-  /** 0 nada, 1 turbo, 2 compresor. */
-  soplador: 0 | 1 | 2;
+  turbo: boolean;
+  compresor: VozCompresor | null;
   nivelSoplador: number;
   turboTamano: number;
   /** Tono del motor de arranque. */
@@ -124,6 +137,8 @@ export interface EstadoSonido {
   estres: number;
   /** Presión del turbo o compresor sobre su tope. */
   soplo: number;
+  /** Cuánto trabaja el compresor: 0 si su embrague lo suelta. */
+  compresor: number;
   /** Dientes que pasan por cada vuelta del motor en la marcha puesta; 0 en punto muerto. */
   dientes: number;
   /** Dientes por segundo del piñón del diferencial: sigue a las ruedas, no al motor. */
@@ -141,7 +156,7 @@ export interface EstadoSonido {
   detona: number;
 }
 
-export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, detona: 0 };
+export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, compresor: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, detona: 0 };
 
 /**
  * horquilla: la marcha que sale · sincro: los conos que igualan las vueltas · dientes: el engrane que entra y rebota en su juego ·
@@ -287,6 +302,8 @@ export class Sintetizador {
   private faseArranque = 0;
   private faseEstres = 0;
   private faseSoplador = 0;
+  private faseCompresor = 0;
+  private compresor = 0;
   private toc = 0;
   private esperaToc = 0;
   private cascabel = 0;
@@ -827,12 +844,14 @@ export class Sintetizador {
       this.faseEstres = vuelta(this.faseEstres, enciendeHz * 2.5);
       y += Math.sin(this.faseEstres) * (0.55 + 0.45 * Math.sin(this.faseEstres * 3)) * m.estres * 0.11;
     }
-    if (c.soplador === 1) {
+    let aire = 0;
+    if (c.turbo) {
       const t = c.turboTamano / 100;
       this.giroTurbo += (m.soplo - this.giroTurbo) * dt * 7;
       const g = this.giroTurbo;
       this.faseSoplador = vuelta(this.faseSoplador, 3200 - 1200 * t + (8200 - 3200 * t) * g);
-      y += ((Math.sin(this.faseSoplador) * 0.72 + Math.sin(this.faseSoplador * 2) * 0.2) * 0.04 * g + this.fAire.paso(this.ruido()) * 0.03 * g * (0.3 + this.gas)) * c.nivelSoplador;
+      y += (Math.sin(this.faseSoplador) * 0.72 + Math.sin(this.faseSoplador * 2) * 0.2) * 0.04 * g * c.nivelSoplador;
+      aire = 0.03 * g * (0.3 + this.gas);
       if (this.soplo.f > 1e-4) {
         const tb = this.fs * 0.045;
         const x = this.soplo.t / tb;
@@ -840,11 +859,18 @@ export class Sintetizador {
         y += this.fSoplo.banda * this.soplo.f * Math.exp(-x * 1.7) * 2 * c.nivelSoplador;
         if (++this.soplo.t > tb * 5) this.soplo.f = 0;
       }
-    } else if (c.soplador === 2) {
-      this.faseSoplador = vuelta(this.faseSoplador, (rpm / 60) * 9.2);
-      const w = this.faseSoplador;
-      y += (Math.sin(w) * 0.6 + Math.sin(2 * w) * 0.35 + Math.sin(3 * w) * 0.15) * 0.1 * Math.min(1, giro) * (0.25 + 0.75 * this.gas) * c.nivelSoplador;
     }
+    const v = c.compresor;
+    if (v) {
+      this.compresor += (m.compresor - this.compresor) * dt * 18;
+      this.faseCompresor = vuelta(this.faseCompresor, Math.min(this.fs * 0.12, (rpm / 60) * v.porVuelta));
+      const w = this.faseCompresor;
+      const g = Math.min(1, giro);
+      const cuanto = g * (1 - v.crece + v.crece * g) * (0.25 + 0.75 * this.gas) * this.compresor;
+      y += (Math.sin(w) * v.peso[0] + Math.sin(2 * w) * v.peso[1] + Math.sin(3 * w) * v.peso[2] + Math.sin(4 * w) * v.peso[3]) * 0.1 * cuanto * c.nivelSoplador;
+      aire += v.aire * cuanto * (1 - v.late * (0.5 + 0.5 * Math.sin(w)));
+    }
+    if (aire > 1e-4) y += this.fAire.paso(this.ruido()) * aire * c.nivelSoplador;
     return y;
   }
 
@@ -910,11 +936,11 @@ export function calentar(fs: number, c: ConfigSonido): void {
   const der = new Float32Array(128);
   const s = new Sintetizador(fs);
   for (let i = 0; i < 360; i++) {
-    if (i % 120 === 0) s.configurar({ ...c, soplador: ([1, 2, c.soplador] as const)[i / 120]!, rectos: i === 120, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
+    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
     const u = (i % 120) / 120;
     const gas = i % 90 < 50 ? 1 : 0;
     if (i % 13 === 0) s.golpe({ tipo: GOLPES[(i / 13) % GOLPES.length]!, fuerza: 0.8 });
-    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, soplo: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, despierta: u > 0.6 ? 1 : 0, nitroso: u > 0.6 ? 1 : 0, detona: u > 0.5 ? 1 : 0 });
+    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, soplo: u, compresor: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, despierta: u > 0.6 ? 1 : 0, nitroso: u > 0.6 ? 1 : 0, detona: u > 0.5 ? 1 : 0 });
     s.procesar(izq, der);
   }
 }

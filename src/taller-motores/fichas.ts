@@ -1,7 +1,7 @@
 // Taller de motores (F21) · qué controles hay en cada pestaña y qué dice cada uno. Solo datos: `pantalla.ts` los dibuja todos igual. Cada nota dice qué sube y qué baja.
 import { SELLO_POR_PISTON } from './calculo';
 import { MATERIALES_CARDAN } from './transmision';
-import { COMBUSTIBLES, INTERNOS, MATERIALES, TOMAS, admiteCruzado, admiteDosTiempos, cilindrosPosibles, esDosTiempos, esRotativo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
+import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDosTiempos, cilindrosPosibles, esDosTiempos, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
 
 /** Un texto fijo, o el que toca según el motor: en un rotativo no hay pistones que nombrar. */
 export type Texto = string | ((c: ConfigMotor) => string);
@@ -26,7 +26,7 @@ export interface CampoOpcion {
 }
 export interface CampoSiNo {
   tipo: 'sino';
-  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador' | 'levaDoble';
+  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador' | 'levaDoble' | 'antilag' | 'salidaLanzada';
   nombre: string;
   nota: string;
   si?: (c: ConfigMotor) => boolean;
@@ -35,7 +35,6 @@ export type Campo = CampoNumero | CampoOpcion | CampoSiNo;
 
 const num = (clave: ClaveNumero, nombre: Texto, unidad: string, decimales: number, nota: Texto, si?: CampoNumero['si']): CampoNumero => ({ tipo: 'numero', clave, nombre, unidad, decimales, nota, si });
 const conSoplo = (c: ConfigMotor) => c.aspiracion !== 'natural';
-const conTurbo = (c: ConfigMotor) => c.aspiracion === 'turbo';
 const enDosBancadas = (c: ConfigMotor) => c.disposicion === 'v' || c.disposicion === 'w';
 const conLevaDoble = (c: ConfigMotor) => llevaValvulas(c) && c.levaDoble;
 
@@ -193,12 +192,22 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
           { valor: 'natural', texto: 'Natural' },
           { valor: 'turbo', texto: 'Turbo' },
           { valor: 'compresor', texto: 'Compresor' },
+          { valor: 'doble', texto: 'Los dos' },
         ],
-        nota: (c) => ({ natural: 'Traga el aire solo: responde al instante.', turbo: 'El escape mueve una turbina que mete aire a presión. Silba y tarda en cargar.', compresor: 'Lo mueve el motor con una correa: empuja desde abajo y aúlla.' })[c.aspiracion],
+        nota: (c) => ({ natural: 'Traga el aire solo: responde al instante.', turbo: 'El escape mueve una turbina que mete aire a presión. Silba y tarda en cargar.', compresor: 'Lo mueve el motor con una correa: empuja desde abajo y aúlla.', doble: 'El compresor empuja abajo mientras el turbo despierta; cuando el turbo ya sopla más, el compresor se suelta.' })[c.aspiracion],
+      },
+      {
+        tipo: 'opcion',
+        clave: 'compresorTipo',
+        nombre: 'Tipo de compresor',
+        opciones: () => (Object.keys(COMPRESORES) as (keyof typeof COMPRESORES)[]).map((k) => ({ valor: k, texto: COMPRESORES[k].nombre })),
+        nota: (c) => COMPRESORES[c.compresorTipo].nota,
+        si: llevaCompresor,
       },
       num('presionBar', 'Presión de más', 'bar', 1, 'Más aire y más fuerza. También más calor, y puede romperlo.', conSoplo),
-      num('turbos', 'Turbos', '', 0, 'Repartir el aire entre varios los hace cargar arriba.', conTurbo),
-      num('turboTamano', 'Tamaño del turbo', '%', 0, 'Chico: responde pronto y se ahoga arriba. Grande: tarda y empuja más.', conTurbo),
+      num('turbos', 'Turbos', '', 0, 'Repartir el aire entre varios los hace cargar arriba.', llevaTurbo),
+      num('turboTamano', 'Tamaño del turbo', '%', 0, 'Chico: responde pronto y se ahoga arriba. Grande: tarda y empuja más.', llevaTurbo),
+      { tipo: 'sino', clave: 'antilag', nombre: 'Anti-lag', nota: 'Al soltar el gas sigue quemando mezcla en el escape: la turbina no se frena y el turbo responde al instante. Truena, echa fuego y, si dura mucho, funde la turbina.', si: admiteAntilag },
       { tipo: 'sino', clave: 'intercooler', nombre: 'Enfriador de aire', nota: 'Enfría el aire comprimido: más fuerza y menos cascabeleo.', si: conSoplo },
       num('nitrosoHp', 'Óxido nitroso', 'hp', 0, 'Lo que suma de golpe mientras aprietas su botón (tecla N) a fondo. 0: sin botella. Mucho rompe piezas.'),
       num('botellaKg', 'Botella', 'kg', 1, 'Más grande: dura más. También pesa.', (c) => c.nitrosoHp > 0),
@@ -259,6 +268,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
       },
       num('engraneTamanoMm', 'Tamaño de los engranes', 'mm', 0, 'Distancia entre los dos ejes. Más grande: aguanta mucho más. También pesa.'),
       num('engraneAnchoMm', 'Ancho de los engranes', 'mm', 0, 'Más ancho: más diente para repartir la fuerza.'),
+      { tipo: 'sino', clave: 'salidaLanzada', nombre: 'Salida lanzada', nota: 'En la salida a fondo (tecla T) sostiene el motor alto con el carro frenado, con el turbo ya cargado, y lo suelta de golpe.' },
       num('cambioMs', 'Tiempo de cambio', 'ms', 0, 'Más corto: golpe seco y menos tiempo perdido.'),
     ],
   },

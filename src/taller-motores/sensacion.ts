@@ -1,6 +1,6 @@
 // Taller de motores (F21) · lo que el motor hace sentir. De la marcha (vueltas, gas, par, cambios) saca las variables que mueven a la vez el sonido, el temblor del bloque y las
 // llamas, y suelta los golpes a su tiempo. Un solo estado para todo: si las vueltas suben, suben para los tres. Puro.
-import { esDosTiempos, type ConfigMotor } from './modelo';
+import { esDosTiempos, llevaTurbo, type ConfigMotor } from './modelo';
 import { dientes, velocidadCriticaRpm } from './transmision';
 import { detonacion, type ResultadoMotor } from './calculo';
 import type { Marcha, Suceso } from './marcha';
@@ -23,7 +23,7 @@ export interface Rasgos {
 }
 
 export function rasgosDe(c: ConfigMotor): Rasgos {
-  const p = c.combustible === 'diesel' ? 0 : c.llamas ? Math.max(0.7, c.petardeo / 100) : c.petardeo / 100;
+  const p = c.combustible === 'diesel' ? 0 : Math.max(c.petardeo / 100, c.llamas ? 0.7 : 0, c.antilag ? 0.85 : 0);
   // Cambios rápidos agarran de golpe; los lentos dejan que los dientes recorran su holgura.
   const lento = Math.min(1, Math.max(0, (c.cambioMs - 60) / 240));
   // Con convertidor la fuerza nunca se corta del todo: el cambio se siente como un empujón.
@@ -153,10 +153,11 @@ export class Sensacion {
     // — Gasolina que se quema en el escape al soltar el gas —
     const alto = m.rpm / c.rpmCorte;
     const suelta = vivo && gas < 0.05 && alto > 0.5 ? Math.min(1, (alto - 0.5) / 0.42) : 0;
-    this.petardeo = Math.max(this.petardeo * 0.92 ** (dt * 240), suelta * 0.5 * Math.min(1, g.petardos / 1.9));
+    // Con anti-lag la mezcla arde en el escape todo el tiempo que está suelto: una ráfaga, no unos cuantos tronidos.
+    this.petardeo = Math.max(this.petardeo * 0.92 ** (dt * 240), suelta * 0.5 * Math.min(1, g.petardos / 1.9), 0.85 * m.antilag, m.sostiene > 0 && m.cortando ? 0.5 * Math.min(1, g.petardos / 1.9) : 0);
     const pide = vivo ? Math.min(1, (0.18 + 0.52 * gas + 0.34 * Math.max(0, m.par / Math.max(1, r.parMaxNm))) * (0.35 + 0.65 * Math.min(1, alto / 0.78))) : 0;
     this.calor += (pide - this.calor) * Math.min(1, dt / (pide > this.calor ? 12.3 : 45));
-    this.crepitar(dt, this.petardeo * Math.min(1, Math.max(c.llamas ? 0.35 : 0, (this.calor - 0.3) / 0.3)), g.petardos);
+    this.crepitar(dt, this.petardeo * Math.min(1, Math.max(c.llamas || c.antilag ? 0.35 : 0, (this.calor - 0.3) / 0.3)), g.petardos);
     this.reentrada = Math.max(0, this.reentrada - dt * 7);
     this.sinHolgura -= dt;
     // — El último giro al apagarse —
@@ -185,7 +186,8 @@ export class Sensacion {
       petardeo: this.petardeo,
       reentrada: this.reentrada,
       estres: vivo && alto > 0.9 ? Math.min(1, (alto - 0.9) / 0.13) * g.estres : 0,
-      soplo: c.aspiracion === 'natural' ? 0 : Math.min(1.2, m.bar / Math.max(0.1, c.presionBar)),
+      soplo: llevaTurbo(c) ? Math.min(1.2, m.turbo / Math.max(0.1, c.presionBar)) : 0,
+      compresor: vivo ? m.compresor : 0,
       dientes: m.marcha > 0 ? dientes(c.marchas[(m.cambiando > 0 ? m.haciaMarcha : m.marcha) - 1]!).entra : 0,
       pinionHz: (m.velMs / (2 * Math.PI * c.radioRuedaM)) * c.relacionFinal * DIENTES_PINON,
       parCaja: m.marcha > 0 ? Math.min(1, Math.abs(m.par) / Math.max(20, r.parMaxNm)) * (m.cambiando > 0 ? 0.25 : 1) : 0,

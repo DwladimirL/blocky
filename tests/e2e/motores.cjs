@@ -159,7 +159,7 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.click('[data-mod=nitroso]');
     await p.screenshot({ path: path.join(CAPTURAS, 'motores-modificar.png') });
     afirmar(await p.isVisible('#tm-nitro'), 'con óxido nitroso sale su botón');
-    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella'], ['Cuatro rotores', 'rotativo'], ['Tres de dos tiempos', 'dos-tiempos'], ['W16 de cuatro turbos', 'w16'], ['Cuatro de dos levas', 'leva-doble']]) {
+    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella'], ['Cuatro rotores', 'rotativo'], ['Tres de dos tiempos', 'dos-tiempos'], ['W16 de cuatro turbos', 'w16'], ['Cuatro de dos levas', 'leva-doble'], ['Cuatro de doble soplado', 'doble-soplo'], ['V8 de arrancones', 'dragster']]) {
       await p.click('[data-ficha=motores]');
       await p.locator('[data-fabrica]', { hasText: nombre }).first().click();
       if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
@@ -178,6 +178,36 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.click('[data-ficha=levas]');
     afirmar(/Apertura de los puertos/.test(await p.textContent('#tm-ficha')) && (await p.locator('#c-levaDoble').count()) === 0, 'y en «Levas» quedan los puertos');
     await p.click('[data-a=deshacer]').catch(() => {});
+
+    // Aire: el tipo de compresor y el anti-lag salen cuando tocan
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    await p.click('[data-ficha=aire]');
+    const hay = (id) => p.locator(id).count();
+    const atmosferico = (await hay('#c-compresorTipo-lobulos')) + (await hay('#c-antilag'));
+    await p.click('#c-aspiracion-compresor');
+    const soloCompresor = [await hay('#c-compresorTipo-lobulos'), await hay('#c-antilag')];
+    await p.click('#c-aspiracion-doble');
+    afirmar(atmosferico === 0 && soloCompresor.join() === '1,0' && (await hay('#c-antilag')) === 1, 'el tipo de compresor y el anti-lag solo salen en los motores que los llevan');
+    // Salida lanzada: espera frenado con presión, y luego suelta
+    await p.click('[data-ficha=motores]');
+    await p.locator('[data-fabrica]', { hasText: 'Cuatro de doble soplado' }).first().click();
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    await p.waitForTimeout(1500);
+    await p.keyboard.press('KeyT');
+    const visto = { espera: 0, bar: 0, kmhEspera: 0, kmh: 0 };
+    for (let i = 0; i < 160 && visto.kmh < 40; i++) {
+      await p.waitForTimeout(50);
+      const [dice, bar, kmh] = await p.evaluate(() => ['tm-prueba', 'tm-bar', 'tm-kmh'].map((x) => document.getElementById(x).textContent));
+      const n = Number(kmh.replace(/\D/g, ''));
+      if (/^Espera a/.test(dice)) {
+        visto.espera++;
+        visto.bar = Math.max(visto.bar, Number(bar.replace(',', '.')));
+        visto.kmhEspera = Math.max(visto.kmhEspera, n);
+      } else if (visto.espera) visto.kmh = n;
+    }
+    afirmar(visto.espera > 0 && visto.bar > 1 && visto.kmhEspera === 0 && visto.kmh >= 40, `la salida lanzada espera quieta con ${visto.bar} bar y luego sale (${visto.kmh} km/h)`);
+    await p.keyboard.press('KeyT');
 
     // Modo llamas: el escape se calienta, y al soltar el gas salen llamas de color fuego por la punta
     await p.click('[data-ficha=motores]');
