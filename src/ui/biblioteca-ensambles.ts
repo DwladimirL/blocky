@@ -9,6 +9,7 @@ import type { AlmacenEnsambles, FichaEnsamble } from '../ensambles/almacen';
 import { exportarArchivoEnsamble } from '../ensambles/almacen';
 import { GLIFO_MONTAJE, NOMBRE_MONTAJE } from '../ensambles/montar';
 import { escapar, formatear } from './cifras';
+import { EVENTO_MIS_PIEZAS, type MiaEnPaleta } from './paleta';
 import './forma.css';
 import './biblioteca-ensambles.css';
 import './guardar-pieza.css';
@@ -246,7 +247,7 @@ export interface AccionesPaletaEnsambles {
 }
 
 /**
- * Las pestañas «Piezas · Ensambles» al inicio de la paleta y la lista de ensambles. Se pone dentro del elemento de la paleta (`.bl-paleta`):
+ * El botón «Mis piezas», junto al campo «Buscar» de la paleta, y la lista de lo guardado. Se pone dentro del elemento de la paleta (`.bl-paleta`):
  * con «Ensambles» elegida, la paleta lleva `data-pestana-paleta="ensambles"` y su CSS esconde las piezas.
  */
 export class PaletaEnsambles {
@@ -259,35 +260,35 @@ export class PaletaEnsambles {
     private readonly paleta: HTMLElement,
     private readonly acciones: AccionesPaletaEnsambles,
   ) {
-    this.pestanas = document.createElement('div');
-    this.pestanas.className = 'bl-ens-pestanas';
-    this.pestanas.setAttribute('role', 'tablist');
-    this.pestanas.setAttribute('aria-label', 'Qué colocar');
-    this.pestanas.innerHTML = `
-      <button type="button" role="tab" class="bl-ens-pestana" id="bl-pestana-piezas" data-pestana-boton="piezas" aria-selected="true">Piezas</button>
-      <button type="button" role="tab" class="bl-ens-pestana" id="bl-pestana-ensambles" data-pestana-boton="ensambles" data-prueba="pestana-mis-piezas" aria-selected="false" aria-controls="bl-lista-ensambles" tabindex="-1">${CATEGORIA_MIS_PIEZAS}</button>`;
+    // F18 (D-166): el campo «Buscar» de la paleta ocupa el sitio de la pestaña «Piezas»; aquí queda «Mis piezas». De su lista se vuelve con «Todas las piezas» o yendo al campo.
+    const boton = `<button type="button" class="bl-ens-pestana bl-paleta-mias" id="bl-pestana-ensambles" data-pestana-boton="ensambles" data-prueba="pestana-mis-piezas" aria-pressed="false" aria-controls="bl-lista-ensambles" title="Lo que guardaste: tus piezas y tus ensambles">${CATEGORIA_MIS_PIEZAS}</button>`;
+    const cabeza = paleta.querySelector<HTMLElement>('.bl-paleta-cabeza');
+    cabeza?.querySelector('.bl-paleta-mias')?.remove();
+    this.pestanas = cabeza ?? document.createElement('div');
+    if (cabeza) cabeza.querySelector('.bl-paleta-buscar')!.insertAdjacentHTML('afterend', boton);
+    else {
+      this.pestanas.className = 'bl-ens-pestanas';
+      this.pestanas.innerHTML = boton;
+      paleta.prepend(this.pestanas);
+    }
     this.lista = document.createElement('div');
     this.lista.className = 'bl-ens-lista';
     this.lista.id = 'bl-lista-ensambles';
-    this.lista.setAttribute('role', 'tabpanel');
+    this.lista.setAttribute('role', 'group');
     this.lista.setAttribute('aria-labelledby', 'bl-pestana-ensambles');
     this.lista.hidden = true;
-    paleta.prepend(this.pestanas);
     this.pestanas.after(this.lista);
     this.pestanas.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-pestana-boton]');
-      if (b) this.elegirPestana(b.dataset.pestanaBoton as 'piezas' | 'ensambles');
+      if ((e.target as HTMLElement).closest('[data-pestana-boton]')) this.elegirPestana('ensambles');
     });
-    // Flechas entre pestañas (patrón de pestañas de WAI-ARIA).
-    this.pestanas.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      e.preventDefault();
-      this.elegirPestana(this.pestana === 'piezas' ? 'ensambles' : 'piezas');
-      this.pestanas.querySelector<HTMLButtonElement>(`[data-pestana-boton="${this.pestana}"]`)?.focus();
+    // Ir al campo «Buscar» vuelve a las piezas.
+    this.pestanas.addEventListener('focusin', (e) => {
+      if (e.target instanceof HTMLInputElement && this.pestana === 'ensambles') this.elegirPestana('piezas');
     });
     this.lista.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
       if (!b) return;
+      if (b.dataset.ens === 'piezas') return this.volverAPiezas();
       if (b.dataset.ens === 'biblioteca') return this.acciones.abrirBiblioteca();
       if (b.dataset.ensamble) this.acciones.elegir(b.dataset.ensamble);
     });
@@ -314,26 +315,32 @@ export class PaletaEnsambles {
   elegirPestana(p: 'piezas' | 'ensambles'): void {
     this.pestana = p;
     this.paleta.dataset.pestanaPaleta = p;
-    for (const b of this.pestanas.querySelectorAll<HTMLButtonElement>('[data-pestana-boton]')) {
-      const si = b.dataset.pestanaBoton === p;
-      b.setAttribute('aria-selected', String(si));
-      b.tabIndex = si ? 0 : -1;
-    }
+    this.pestanas.querySelector('[data-pestana-boton]')?.setAttribute('aria-pressed', String(p === 'ensambles'));
     this.lista.hidden = p !== 'ensambles';
     this.acciones.cambiarPestana(p);
+  }
+
+  private volverAPiezas(): void {
+    this.elegirPestana('piezas');
+    this.paleta.scrollTo(0, 0);
+    // El foco no se pierde con el botón que se esconde.
+    this.pestanas.querySelector<HTMLElement>('[data-pestana-boton="ensambles"]')?.focus({ preventScroll: true });
   }
 
   /** La lista de «Mis piezas» (vacía: EM5): silueta, nombre, cuenta de piezas, masa y etiqueta. `elegido` resalta la que se está poniendo. */
   mostrar(fichas: readonly FichaEnsamble[], elegido: string | null = this.elegido): void {
     this.elegido = elegido;
     this.fichas = conNuevasPrimero(fichas, this.nuevas);
+    // F18: el buscador de la paleta también las encuentra.
+    document.dispatchEvent(new CustomEvent<MiaEnPaleta[]>(EVENTO_MIS_PIEZAS, { detail: this.fichas.map((f) => ({ id: miPiezaDesde(f).idCatalogo, nombre: f.nombre, descripcion: datosFicha(f) })) }));
     const n = this.fichas.length;
     this.paleta.dataset.state = n ? 'normal' : 'vacio';
     const boton = this.pestanas.querySelector<HTMLElement>('[data-pestana-boton="ensambles"]');
     if (boton) boton.textContent = n ? `${CATEGORIA_MIS_PIEZAS} (${n})` : CATEGORIA_MIS_PIEZAS;
     const biblio = `<button type="button" class="bl-herramienta bl-ens-pieza bl-ens-pieza--biblio" data-ens="biblioteca">Biblioteca ›</button>`;
+    const volver = `<button type="button" class="bl-herramienta bl-ens-pieza bl-ens-pieza--biblio" data-ens="piezas" data-prueba="mias-volver">‹ Todas las piezas</button>`;
     this.lista.innerHTML = n
-      ? `${this.fichas
+      ? `${volver}${this.fichas
           .map((f) => {
             const m = miPiezaDesde(f);
             const nueva = this.nuevas.includes(f.id);
@@ -343,7 +350,7 @@ export class PaletaEnsambles {
                 ${htmlMiniatura(f.miniatura, 'bl-ens-pieza__mini')}<span class="bl-ens-pieza__datos"><span class="bl-ens-pieza__nombre">${escapar(f.nombre)}</span><span class="bl-ens-pieza__linea"><small>${escapar(datosFicha(f))}</small>${nueva ? '<span class="bl-ens-etiqueta bl-ens-etiqueta--nueva">Nueva</span>' : `<span class="bl-ens-etiqueta bl-ens-etiqueta--${m.clase}">${escapar(m.etiqueta)}</span>`}</span></span></button>`;
           })
           .join('')}${biblio}`
-      : `<p class="bl-ens-lista__vacio">Todavía no tienes piezas tuyas: elige lo que quieras guardar y toca «Guardar» en la barra. También salen aquí tus ensambles.</p>${biblio}`;
+      : `${volver}<p class="bl-ens-lista__vacio">Todavía no tienes piezas tuyas: elige lo que quieras guardar y toca «Guardar» en la barra. También salen aquí tus ensambles.</p>${biblio}`;
   }
 }
 

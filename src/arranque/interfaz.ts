@@ -27,6 +27,8 @@ export function registrarInterfaz(ctx: Contexto): void {
   const piezasDePaleta = ctx.f12 ? catalogo.datos.piezas : catalogo.datos.piezas.filter((p) => !p.cinta);
   ctx.ui = new Interfaz(raiz, piezasDePaleta, {
     tomarPieza: (id) => ctx.taller.tomarPieza(id),
+    tomarMia: (id) => void ctx.taller.elegirEnsamble(id),
+    abrirMesaCon: (id) => ctx.mesa!.abrirCon(id),
     probar: () => ctx.entrarPrueba(),
     volver: () => ctx.volverAlTaller(),
     reiniciar: () => entrada.pulsarUnaVez('reiniciar'),

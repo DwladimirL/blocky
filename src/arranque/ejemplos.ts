@@ -15,6 +15,7 @@ import { coheteGaleria, ID_EJEMPLO_ESCENARIO_CINTA } from '../primeros-pasos/gal
 import { calcularHojaCarro } from '../stats/carro';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from '../ui/capas-ejemplos';
+import { kitDeFabrica } from '../primeros-pasos/kits';
 import type { Contexto } from './contexto';
 
 /** Los grafos de ejemplo por id (`?ejemplo=…` y la galería). Cada llamada da una copia nueva. */
@@ -65,13 +66,28 @@ export function escenarioCintaDeEjemplo(base: string, ahora: string = new Date()
 export async function abrirEjemplo(ctx: Contexto, id: string): Promise<boolean> {
   const crear = ejemplosDelTaller(ctx.def)[id];
   if (!crear) return false;
-  if (ctx.prueba) ctx.volverAlTaller();
-  if (ctx.modoViaAbierto()) ctx.salirVia();
-  ctx.modelo.reemplazar(crear());
-  ctx.taller.refrescar();
-  ctx.escena.centrarOrbita(ctx.modelo.grafo, ctx.def);
+  abrirEnElTaller(ctx, crear());
   if (id === ID_EJEMPLO_ESCENARIO_CINTA && ctx.modoEscenario) await abrirEscenarioCinta(ctx);
   return true;
+}
+
+/** Reemplaza lo que hay en el taller por `g`, en un paso que se deshace. Un kit a medio armar se cierra: ese vehículo ya no es el suyo (F18). */
+function abrirEnElTaller(ctx: Contexto, g: GrafoVehiculo): void {
+  if (ctx.prueba) ctx.volverAlTaller();
+  if (ctx.modoViaAbierto()) ctx.salirVia();
+  ctx.kit?.cerrar();
+  ctx.taller.soltarTodo();
+  // Las etapas se dicen aunque no haya: si no, quedarían las del vehículo de antes (`ModeloVehiculo.reemplazar`).
+  ctx.modelo.reemplazar({ kit: undefined, ...g } as GrafoVehiculo);
+  ctx.taller.refrescar();
+  ctx.escena.centrarOrbita(ctx.modelo.grafo, ctx.def);
+}
+
+/** «Abrir armado» (F18): el vehículo terminado de un kit de fábrica, con sus etapas. false si el id no existe. */
+export function abrirKitArmado(ctx: Contexto, id: string): boolean {
+  const k = kitDeFabrica(id);
+  if (k) abrirEnElTaller(ctx, k.crear());
+  return !!k;
 }
 
 async function abrirEscenarioCinta(ctx: Contexto): Promise<void> {

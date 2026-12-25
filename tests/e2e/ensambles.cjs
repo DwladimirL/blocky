@@ -44,9 +44,9 @@ async function montar(page) {
     const avisos = [];
     const hojaG = new ui.HojaGuardarEnsamble(raiz, { cambiarNombre() {}, guardar() {}, reemplazar() {}, cancelar() {}, quitarPunto() {}, sumarPunto() {}, terminarPunto() {} });
     const hojaM = new ui.HojaMontarEnsamble(raiz, { girar() {}, montar() {}, cancelar() {}, quitarHueco() {} });
-    // El taller ya engancha sus pestañas «Piezas · Ensambles» en la paleta (BL-T6-T2-CIERRE): se quitan antes de montar las de la prueba, para no tener dos
+    // El taller ya engancha su botón «Mis piezas» en la paleta (F18, D-166: antes, dos pestañas): se quita antes de montar el de la prueba, para no tener dos
     // (con las dos, las de la prueba quedaban corridas fuera de la tira en el teléfono vertical: la falla EM3/EM5 de BL-F6-VIVO era de la prueba, no de la app).
-    for (const v of document.querySelectorAll('.bl-paleta > .bl-ens-pestanas, .bl-paleta > .bl-ens-lista')) v.remove();
+    for (const v of document.querySelectorAll('.bl-paleta #bl-pestana-ensambles, .bl-paleta .bl-ens-lista')) v.remove();
     const paleta = new ui.PaletaEnsambles(document.querySelector('.bl-paleta'), { cambiarPestana() {}, elegir() {}, abrirBiblioteca() {} });
     const modal = document.querySelector('[data-prueba="modal-planos"]');
     const caja = modal.querySelector('.bl-modal__caja');
@@ -204,13 +204,13 @@ async function main() {
       await page.evaluate(() => window.__ens.poblar());
       await recorrer(CON_DATOS);
       await recorrer(SOLO_HOJAS);
-      // Teclado: Tab llega a las pestañas de la paleta y las flechas cambian de pestaña.
+      // Teclado: Tab llega a «Mis piezas» en la paleta e Intro la elige.
       await page.evaluate(() => window.__ens.cerrar());
-      await page.focus('#bl-pestana-piezas');
-      await page.keyboard.press('ArrowRight');
+      await page.focus('#bl-pestana-ensambles');
+      await page.keyboard.press('Enter');
       await esperar(150);
       const conTeclado = await page.evaluate(() => document.activeElement?.id === 'bl-pestana-ensambles' && document.querySelector('.bl-paleta')?.dataset.pestanaPaleta === 'ensambles');
-      comprobar(t, conTeclado, 'teclado: la flecha lleva a «Ensambles» y la elige');
+      comprobar(t, conTeclado, 'teclado: Intro en «Mis piezas» la elige');
       await ctx.close();
     }
   } finally {
