@@ -101,7 +101,7 @@ class Biquad {
 }
 
 /** Volumen general: deja margen para que lo sostenido no llegue al limitador. */
-const NIVEL = 0.4;
+const NIVEL = 0.52;
 
 /**
  * Limitador que mira hacia delante (lookahead limiter): baja el volumen antes de que llegue el pico, sin doblar la onda. Los dos canales bajan juntos.
@@ -289,7 +289,7 @@ export class Sintetizador {
       t.aire.fijar('alto', 900, 0.7);
       t.petardoFiltro.fijar('banda', 620, 0.6);
     }
-    this.norma = 0.62 / Math.sqrt(Math.max(1, this.n) / 8) ** 0.7;
+    this.norma = 0.62 / Math.sqrt(Math.max(1, this.n) / 8) ** 0.35;
     this.fAdmisionTono.fijar('banda', Math.min(700, 230 / Math.sqrt(tamano)), 1.6);
     this.fToc.fijar('banda', c.diesel ? 1700 : 2900, c.diesel ? 2 : 3);
   }
