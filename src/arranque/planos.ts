@@ -5,9 +5,11 @@
 // BL-T15-ENLACE (D-13): «Copiar enlace» (el plano comprimido en la dirección, `planos/enlace.ts` + `ui/compartir.ts`) y abrir uno al llegar o al pegarlo.
 // BL-MJ-15: «Plano con cotas…» en el panel de Planos (hoja A4 con vistas y cotas, `planos/dibujo/` + `ui/dibujo-tecnico.ts`), e importar guarda en «Planos».
 // F18 (D-160): con un kit a medio armar se guarda también su referencia (`armando`), en el plano y en el autoguardado; al abrirlo el kit sigue donde iba.
-import { motivoDescartesF18 } from '../contratos/kit';
+import { etapasDe, motivoDescartesF18 } from '../contratos/kit';
 import { leerArmandoDePlano, type PlanoGuardado } from '../contratos/planos';
-import { resumenDeKit } from '../kits';
+import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { ResultadoAccion } from '../editor/seleccion';
+import { convertirEnKit, kitDeConjunto, resumenDeKit } from '../kits';
 import { recortarMecanicaDeGrafo } from '../editor/motor';
 import { dibujarHoja, nombreArchivoSvg } from '../planos/dibujo/hoja';
 import { guardarImportado, leerArchivoImportado, nombreLibre } from '../planos/dibujo/importar';
@@ -49,6 +51,8 @@ export function registrarPlanos(ctx: Contexto): void {
   const { escena, modelo, def, almacen, ui, taller } = ctx;
   async function abrirPlanos(): Promise<void> {
     if (!almacen) return ui.aviso('Este navegador no deja guardar planos (IndexedDB).', 'mal');
+    // F18: de las instrucciones se sale con el kit ya guardado; su foto y su lista son las del vehículo entero.
+    ctx.instrucciones?.cerrar();
     ui.abrirPlanos(modelo.vista.nombre, await almacen.listar());
   }
 
@@ -110,7 +114,7 @@ export function registrarPlanos(ctx: Contexto): void {
   }
 
   /** Abre el vehículo, y el kit que se armaba sobre él si viene; true si se abrió. */
-  function abrirGrafo(datos: unknown, nombre: string, avisoBien = `Plano «${nombre}» cargado.`, armando?: PlanoGuardado['armando']): boolean {
+  function abrirGrafo(datos: unknown, nombre: string, avisoBien: string | null = `Plano «${nombre}» cargado.`, armando?: PlanoGuardado['armando']): boolean {
     const r = leerGrafo(datos, (t) => !!def(t));
     if (!r.ok) {
       ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
@@ -131,7 +135,7 @@ export function registrarPlanos(ctx: Contexto): void {
     // BL-VR-16 (pedido de BL-T13-CIERRE-B): también el daño mal armado que se quitó al leerlo (`motivoDanosDescartados`), igual que las cintas.
     for (const t of avisosDescartadosAlAbrir(r)) ui.aviso(t, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
-    else ui.aviso(avisoBien);
+    else if (avisoBien !== null) ui.aviso(avisoBien);
     if (armando) seguirKit(armando);
     return true;
   }
@@ -151,6 +155,7 @@ export function registrarPlanos(ctx: Contexto): void {
     compartir ??= new HojaCompartir();
     await compartir.abrir({
       nombre: plano.nombre,
+      etapas: etapasDe(plano.vehiculo.grafo).length,
       crear: () => crearEnlace({ ...plano.vehiculo.grafo, nombre: plano.nombre }, location.origin + location.pathname, (t) => !!def(t)),
       exportar: () => exportarArchivo(plano),
     });
@@ -210,6 +215,7 @@ export function registrarPlanos(ctx: Contexto): void {
     if (r.lectura.mallasDescartadas?.length) ui.aviso(`${r.lectura.mallasDescartadas.length} pieza(s) traían una forma moldeada que no se puede leer: se abren con la de fábrica.`, 'mal');
     // F16: el enlace se abre ya limpio (`serializarGrafo`), así que lo que se quitó se dice desde su propia lectura.
     for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura), motivoDescartesF18(r.lectura)]) if (t) ui.aviso(t, 'mal');
+    ctx.instrucciones?.ofrecerArmar();
     if (conservados.length) ui.aviso(`Lo que tenías de la última vez quedó en Planos como ${conservados.map((n) => `«${n}»`).join(' y ')}.`);
     return true;
   }
@@ -225,7 +231,9 @@ export function registrarPlanos(ctx: Contexto): void {
     const nombre = archivo.nombre ?? (typeof delGrafo === 'string' && delGrafo ? delGrafo : f.name.replace(/\.blocky\.json$|\.json$/, ''));
     const abierto = abrirGrafo(archivo.vehiculo, nombre);
     ui.cerrarPlanos();
-    if (!abierto || !almacen) return;
+    if (!abierto) return;
+    // El nombre definitivo llega al guardarlo: la oferta de armarlo sale después.
+    if (!almacen) return ctx.instrucciones?.ofrecerArmar();
     try {
       const { plano, copia } = await guardarImportado(almacen, modelo.grafo, nombre, archivo.id);
       if (plano.nombre !== modelo.grafo.nombre) modelo.renombrar(plano.nombre);
@@ -235,6 +243,7 @@ export function registrarPlanos(ctx: Contexto): void {
     } catch {
       ui.aviso('Se abrió, pero no se pudo guardar en Planos. Guárdalo con «Guardar».', 'mal');
     }
+    ctx.instrucciones?.ofrecerArmar();
   }
 
   async function borrarPlano(id: string): Promise<void> {
@@ -242,6 +251,56 @@ export function registrarPlanos(ctx: Contexto): void {
     await almacen.borrar(id);
     ui.mostrarPlanos(await almacen.listar());
   }
+
+  // — F18 (D-159): convertir en kit y cambiar las etapas —
+
+  /** Pone el plano al día con las etapas de ahora, con la foto que tenía. false si ya no está. */
+  async function guardarKit(id: string, grafo: GrafoVehiculo): Promise<boolean> {
+    const p = await almacen?.cargar(id);
+    if (!p) return false;
+    await almacen!.guardar(crearPlano(grafo, p.nombre, p.miniatura, p.id, p.creado));
+    return true;
+  }
+  /** Las etapas de un plano: las que tiene o, si todavía no es un kit, las que propone el juego. Lo que había en el taller vuelve con Deshacer. */
+  async function verEtapas(id: string): Promise<void> {
+    const p = await almacen?.cargar(id);
+    if (!p) return ui.aviso('No encontré ese plano.', 'mal');
+    const leido = leerGrafo(structuredClone(p.vehiculo), (t) => !!def(t));
+    const kit = leido.ok ? convertirEnKit({ ...leido.grafo, nombre: p.nombre }, def) : leido;
+    if (!kit.ok) return ui.aviso(`No se puede convertir en kit: ${kit.motivo}`, 'mal');
+    const eraKit = leido.ok && etapasDe(leido.grafo).length > 0;
+    soltarHoja();
+    // Con lo que haya que avisar al abrirlo (piezas que ya no están…), pero sin «cargado»: lo que se ve son sus etapas.
+    if (!abrirGrafo({ ...p.vehiculo, grafo: kit.grafo }, p.nombre, null)) return;
+    ui.cerrarPlanos();
+    if (!eraKit || !p.miniatura) await almacen!.guardar(crearPlano(modelo.grafo, p.nombre, p.miniatura ?? foto(), p.id, p.creado));
+    ctx.instrucciones?.abrir({ plano: p.id });
+  }
+  /** El kit de un conjunto del vehículo va en un plano nuevo; al salir se vuelve al vehículo. */
+  function convertirConjunto(conjunto: string): ResultadoAccion {
+    const entero = modelo.vista as GrafoVehiculo;
+    const suyo = entero.conjuntos?.find((c) => c.id === conjunto)?.nombre ?? 'Conjunto';
+    const r = kitDeConjunto(modelo.grafo, def, conjunto, suyo);
+    if (!r.ok) return r;
+    void (async () => {
+      const usados = new Set(((await almacen?.listar().catch(() => [])) ?? []).map((p) => p.nombre));
+      const nombre = nombreLibre(suyo, usados);
+      ctx.kit?.cerrar();
+      taller.soltarTodo();
+      modelo.reemplazar({ ...r.grafo, nombre });
+      escena.centrarOrbita(modelo.grafo, def);
+      const plano = almacen && crearPlano(modelo.grafo, nombre, foto());
+      const bien = plano && (await almacen.guardar(plano).then(() => true, () => false));
+      if (!bien) ui.aviso('No pude guardar el kit en Planos: se queda en el taller.', 'mal');
+      ctx.instrucciones?.abrir({ plano: bien ? plano.id : null, ...(bien ? { volverA: entero } : {}) });
+    })();
+    return { ok: true };
+  }
+  ctx.instrucciones?.fijarPlanos({ guardar: guardarKit, compartir: (id) => void compartirPlano(id ?? undefined), convertirConjunto });
+  ctx.raiz.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('.bl-planos [data-accion="convertirEnKit"], [data-kit-etapas]');
+    if (b) void verEtapas(b.dataset.id!);
+  });
 
   // — F18: los kits en la lista de Planos —
   const listaPlanos = ctx.raiz.querySelector<HTMLElement>('.bl-planos__lista');
@@ -278,7 +337,15 @@ export function registrarPlanos(ctx: Contexto): void {
         ui.cerrarPlanos();
         ui.aviso(`Kit «${p.nombre}» abierto. Lo que había en el taller vuelve con Deshacer.`);
       });
-      cargar.after(armar);
+      const ver = document.createElement('button');
+      ver.type = 'button';
+      ver.className = 'bl-boton';
+      ver.dataset.kitEtapas = '';
+      ver.dataset.id = p.id;
+      ver.textContent = 'Etapas';
+      ver.title = 'Ver sus etapas y cambiarlas';
+      ver.setAttribute('aria-label', `Ver las etapas de ${p.nombre}`);
+      cargar.after(armar, ver);
     }
   }
   if (listaPlanos) new MutationObserver(() => void marcarKits()).observe(listaPlanos, { childList: true });
@@ -293,6 +360,7 @@ export function registrarPlanos(ctx: Contexto): void {
   // Hasta saber si hay algo que ofrecer, no se escribe: así un cambio temprano no pisa lo de la última vez.
   guardador.pausar();
   modelo.alCambiar(() => guardador.cambio());
+  modelo.alCambiarEtapas(() => guardador.cambio());
   ctx.kit?.alCambiar(() => guardador.cambio());
   let hoja: HojaRecuperar | null = null;
   /** Lo que ofrece la hoja mientras está abierta: si llega un enlace antes de elegir, se conserva. */

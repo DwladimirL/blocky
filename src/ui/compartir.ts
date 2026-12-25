@@ -7,6 +7,8 @@ import './compartir.css';
 
 export interface FuenteCompartir {
   nombre: string;
+  /** F18: cuántas etapas lleva, si es un kit. */
+  etapas?: number;
   crear(): Promise<EnlaceCreado>;
   exportar(): void;
 }
@@ -27,10 +29,15 @@ async function copiar(texto: string): Promise<boolean> {
   }
 }
 
+/** F18 (`Instrucciones.md`): qué recibe quien abre el enlace de un kit. Vacío si no es un kit. Pura. */
+export const textoKitCompartido = (nombre: string, etapas: number): string =>
+  etapas ? `El enlace lleva «${nombre}» con ${etapas === 1 ? 'su etapa' : `sus ${etapas} etapas`}. Quien lo abra puede armarlo pieza por pieza o verlo ya armado.` : '';
+
 export class HojaCompartir {
   private readonly fondo: HTMLDivElement;
   private readonly titulo: HTMLElement;
   private readonly estado: HTMLElement;
+  private readonly kit: HTMLElement;
   private readonly tamano: HTMLElement;
   private readonly nota: HTMLElement;
   private readonly fila: HTMLElement;
@@ -47,6 +54,7 @@ export class HojaCompartir {
       `<div class="bl-compartir" data-prueba="compartir" hidden>
         <section class="bl-compartir__caja" role="dialog" aria-modal="true" aria-labelledby="bl-compartir-titulo">
           <header class="bl-compartir__cabeza"><h2 id="bl-compartir-titulo"></h2><button type="button" class="bl-boton bl-compartir__cerrar" aria-label="Cerrar Compartir">✕</button></header>
+          <p class="bl-compartir__estado" data-prueba="compartir-kit" hidden></p>
           <p class="bl-compartir__estado" role="status" data-prueba="compartir-estado"></p>
           <div class="bl-compartir__fila">
             <input type="text" readonly aria-label="Enlace del vehículo" data-prueba="compartir-enlace" />
@@ -62,6 +70,7 @@ export class HojaCompartir {
     const parte = <T extends HTMLElement>(s: string) => this.fondo.querySelector<T>(s)!;
     this.titulo = parte('h2');
     this.estado = parte('[data-prueba="compartir-estado"]');
+    this.kit = parte('[data-prueba="compartir-kit"]');
     this.tamano = parte('[data-prueba="compartir-tamano"]');
     this.nota = parte('[data-prueba="compartir-nota"]');
     this.fila = parte('.bl-compartir__fila');
@@ -98,6 +107,14 @@ export class HojaCompartir {
     const turno = ++this.turno;
     this.fuente = fuente;
     this.titulo.textContent = `Compartir «${fuente.nombre}»`;
+    const etapas = fuente.etapas ?? 0;
+    this.fondo.toggleAttribute('data-instr-compartir', etapas > 0);
+    this.kit.textContent = textoKitCompartido(fuente.nombre, etapas);
+    this.fila.querySelector('button')!.textContent = etapas ? 'Copiar enlace' : 'Copiar';
+    this.botonExportar.textContent = etapas ? 'Guardar archivo .json' : 'Exportar archivo';
+    // Con el enlace a la vista, el archivo es la otra salida; si no hay enlace, la principal (abajo).
+    this.botonExportar.classList.toggle('bl-boton--primario', !etapas);
+    this.kit.hidden = !etapas;
     this.estado.textContent = 'Armando el enlace…';
     this.tamano.textContent = '';
     this.campo.value = '';
@@ -108,13 +125,16 @@ export class HojaCompartir {
     if (turno !== this.turno || !this.abierta) return;
     this.tamano.textContent = textoTamanoEnlace(r);
     if (!r.ok) {
-      this.estado.textContent = `No hay enlace: ${r.motivo}. Mándalo como archivo con «Exportar archivo»; se abre con «Importar archivo…» en Planos.`;
+      this.estado.textContent = `No hay enlace: ${r.motivo}. Mándalo como archivo con «${this.botonExportar.textContent}»; se abre con «Importar archivo…» en Planos.`;
+      this.botonExportar.classList.add('bl-boton--primario');
       this.botonExportar.hidden = false;
       this.botonExportar.focus();
       return;
     }
     this.campo.value = r.enlace;
     this.fila.hidden = this.nota.hidden = false;
+    // El archivo lleva lo mismo que el enlace: con un kit se ofrecen los dos.
+    this.botonExportar.hidden = !fuente.etapas;
     this.fila.querySelector('button')!.focus();
     await this.copiarAhora(turno);
   }
@@ -130,6 +150,6 @@ export class HojaCompartir {
   private async copiarAhora(turno = this.turno): Promise<void> {
     const bien = await copiar(this.campo.value);
     if (turno !== this.turno) return;
-    this.estado.textContent = bien ? 'Enlace copiado. Pégalo donde quieras: al abrirlo, el vehículo aparece en el taller.' : 'El navegador no dejó copiar solo. Toca «Copiar» o copia el texto del campo.';
+    this.estado.textContent = bien ? 'Enlace copiado. Pégalo donde quieras: al abrirlo, el vehículo aparece en el taller.' : `El navegador no dejó copiar solo. Toca «${this.fila.querySelector('button')!.textContent}» o copia el texto del campo.`;
   }
 }

@@ -2,6 +2,7 @@
 // Solo cambia por las operaciones de esta clase. Cada paso lleva nombre («Mover 2 piezas», «Borrar pieza»).
 import type { ConfiguracionMotorCilindros, IdMaterial } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
+import type { EtapaKit } from '../contratos/kit';
 import type { BloqueLogica, LogicaVehiculo } from '../contratos/logica';
 import { esSalida, LARGO_MAX_MODO, logicaBienFormada, MAX_MODOS } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
@@ -33,6 +34,12 @@ export function nuevoUid(g: GrafoVehiculo, prefijo: string): Uid {
   return `${prefijo}${n}`;
 }
 
+/** ¿Es el mismo vehículo, con otras etapas? Lo es si todo lo demás es el mismo objeto (`fijarEtapas` lo comparte entre un estado y el siguiente). */
+function soloCambianEtapas(a: GrafoVehiculo, b: GrafoVehiculo): boolean {
+  const campos = (g: GrafoVehiculo) => Object.keys(g).filter((k) => k !== 'kit') as (keyof GrafoVehiculo)[];
+  return a !== b && a.kit !== b.kit && campos(a).length === campos(b).length && campos(a).every((k) => a[k] === b[k]);
+}
+
 export type OyenteModelo = (g: GrafoVehiculo) => void;
 
 /**
@@ -50,6 +57,7 @@ export class ModeloVehiculo {
   /** El historial común (BL-MJ-22): guarda los grafos de antes, como la pila de siempre, con el nombre de cada paso. Tope 200 pasos. */
   readonly historial: Historial<GrafoVehiculo>;
   private oyentes: OyenteModelo[] = [];
+  private oyentesEtapas: OyenteModelo[] = [];
   private filtro: FiltroCambio | null = null;
   private alRechazo: ((motivo: string) => void) | null = null;
   /**
@@ -77,6 +85,15 @@ export class ModeloVehiculo {
   alCambiar(f: OyenteModelo): () => void {
     this.oyentes.push(f);
     return () => (this.oyentes = this.oyentes.filter((o) => o !== f));
+  }
+
+  /**
+   * F18 (D-159): cambiaron solo las etapas del kit (`fijarEtapas`, o al deshacerlo). Las piezas son las mismas, así que esos cambios no llegan a `alCambiar`: con ellos no hay que volver
+   * a dibujar el taller ni a calcular la hoja. Quien guarda el vehículo oye los dos.
+   */
+  alCambiarEtapas(f: OyenteModelo): () => void {
+    this.oyentesEtapas.push(f);
+    return () => (this.oyentesEtapas = this.oyentesEtapas.filter((o) => o !== f));
   }
 
   /**
@@ -115,8 +132,8 @@ export class ModeloVehiculo {
     return true;
   }
 
-  private avisar(): void {
-    for (const o of this.oyentes) o(this.actual);
+  private avisar(antes?: GrafoVehiculo): void {
+    for (const o of antes && soloCambianEtapas(antes, this.actual) ? this.oyentesEtapas : this.oyentes) o(this.actual);
   }
 
   colocar(pieza: PiezaColocada, uniones: Union[] = [], controles: AsignacionControl[] = []): void {
@@ -169,6 +186,19 @@ export class ModeloVehiculo {
 
   renombrar(nombre: string): void {
     this.aplicar((g) => (g.nombre = nombre), true, 'Renombrar vehículo');
+  }
+
+  /**
+   * F18 (D-159): las etapas del kit, como UN paso de Deshacer. Quien llama las trae ya ajustadas al vehículo (`src/kits/orden.ts`). No hace nada, ni deja paso, si son las que
+   * había. Lo demás del grafo es el mismo objeto de antes, y no pasa por el filtro del espejo: ninguna pieza cambia.
+   */
+  fijarEtapas(etapas: readonly EtapaKit[], nombre: string): boolean {
+    if (JSON.stringify(etapas) === JSON.stringify(this.actual.kit?.etapas)) return false;
+    const antes = this.actual;
+    this.actual = { ...antes, kit: { etapas: structuredClone(etapas) as EtapaKit[] } };
+    this.historial.registrar(this.actual, nombre);
+    this.avisar(antes);
+    return true;
   }
 
   /** Reemplaza todo (al cargar un plano). Se puede deshacer. */
@@ -469,8 +499,9 @@ export class ModeloVehiculo {
 
   private poner(g: GrafoVehiculo | null): boolean {
     if (!g) return false;
+    const antes = this.actual;
     this.actual = g;
-    this.avisar();
+    this.avisar(antes);
     return true;
   }
 
