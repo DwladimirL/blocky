@@ -150,7 +150,7 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
       ...base,
       tono: 'listo',
       titulo: gira ? '¡Listo! Ahora hazlo girar' : '¡Listo! Ahora pruébalo',
-      texto: gira ? 'Da la vuelta entera y ya tiene su combustible.' : 'Todo está unido y con su cable.',
+      texto: gira ? 'Da la vuelta entera y ya tiene su combustible.' : 'Las piezas del kit están en su sitio, unidas como en él.',
       principal: gira ? { id: 'girar', texto: 'Verlo girar ▶', tecla: 'Q' } : { id: 'probar', texto: 'Probar ▶', tecla: 'Q' },
     };
   }
@@ -220,7 +220,9 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
   }
   if (!a.volvioAtras) return v;
   const hasta = etapas.findLastIndex((x) => x.piezas.some((p) => p.puesta !== null)) + 1;
-  return { ...v, atras: true, titulo: `La etapa ${i + 1} volvió a abrirse`, texto: `${suyo ? `${suyo.titulo}. ${suyo.texto}` : `Falta ${que}.`} Lo de la etapa ${hasta} sigue contado.`, secundaria: { id: 'dejar-asi', texto: `Dejarlo así y seguir en la etapa ${i + 2}` } };
+  // Con todo lo de después hecho no hay a dónde seguir: solo queda arreglar esta.
+  const otra = etapas.findIndex((x, j) => j > i && x.piezas.some((p) => p.estado !== 'hecha'));
+  return { ...v, atras: true, titulo: `La etapa ${i + 1} volvió a abrirse`, texto: `${suyo ? `${suyo.titulo}. ${suyo.texto}` : `Falta ${que}.`} Lo de la etapa ${hasta} sigue contado.`, secundaria: otra < 0 ? null : { id: 'dejar-asi', texto: `Dejarlo así y seguir en la etapa ${otra + 1}` } };
 }
 
 const boton = (id: BotonKit, texto: string, clase: string, tecla?: string) =>

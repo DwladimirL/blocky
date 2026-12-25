@@ -229,13 +229,13 @@ export function registrarPlanos(ctx: Contexto): void {
     const archivo = leerArchivoImportado(await f.text());
     const delGrafo = (archivo.vehiculo as { grafo?: { nombre?: unknown } } | null)?.grafo?.nombre;
     const nombre = archivo.nombre ?? (typeof delGrafo === 'string' && delGrafo ? delGrafo : f.name.replace(/\.blocky\.json$|\.json$/, ''));
-    const abierto = abrirGrafo(archivo.vehiculo, nombre);
+    const abierto = abrirGrafo(archivo.vehiculo, nombre, undefined, archivo.armando);
     ui.cerrarPlanos();
     if (!abierto) return;
     // El nombre definitivo llega al guardarlo: la oferta de armarlo sale después.
     if (!almacen) return ctx.instrucciones?.ofrecerArmar();
     try {
-      const { plano, copia } = await guardarImportado(almacen, modelo.grafo, nombre, archivo.id);
+      const { plano, copia } = await guardarImportado(almacen, modelo.grafo, nombre, archivo.id, null, ctx.kit?.armando ?? null);
       if (plano.nombre !== modelo.grafo.nombre) modelo.renombrar(plano.nombre);
       ui.aviso(copia ? `Guardado en Planos como «${plano.nombre}» (ya había uno igual).` : `Guardado en Planos como «${plano.nombre}».`);
       ui.mostrarPlanos(await almacen.listar());
@@ -425,7 +425,7 @@ export function registrarPlanos(ctx: Contexto): void {
         hoja = null;
         // Usada o descartada, la copia de rescate se borra.
         borrarCopiaRescate();
-        if (e === 'rescate' && rescate) abrirGrafo(rescate.vehiculo, nombreRescate ?? '', 'Recuperamos el vehículo de antes del fallo.');
+        if (e === 'rescate' && rescate) abrirGrafo(rescate.vehiculo, nombreRescate ?? '', 'Recuperamos el vehículo de antes del fallo.', rescate.armando);
         else if (e === 'seguir' && guardado) abrirGrafo(guardado.vehiculo, nombre ?? '', 'Seguimos con lo de la última vez.', guardado.armando);
         else void auto.descartar().catch(() => undefined);
         guardador.reanudar();

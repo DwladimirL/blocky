@@ -196,6 +196,8 @@ async function recorrido(nav, t) {
   // — SM6 · Volteado apagado antes —
   await abrir({ ...vacio(), piezas: [bloque('b1', 0), bloque('b2', 1), bloque('b3', -1, 0.25, 1.5), bloque('b4', 1, 0.25, 1.5)] });
   afirmar(await elegir('b1'), 'elegir el Bloque que cruza X = 0');
+  // F18: «Volteado» está en «Más».
+  await tocar('[data-prueba="ctx-mas"]');
   const v1 = await page.evaluate(() => {
     const b = [...document.querySelectorAll('[data-accion="volteado"]')].find((x) => x.getBoundingClientRect().width > 0);
     return b ? { apagado: b.getAttribute('aria-disabled') === 'true', title: b.title, motivo: b.dataset.motivo } : null;
@@ -204,6 +206,7 @@ async function recorrido(nav, t) {
   await captura('SM6-cruza');
   await soltar();
   afirmar(await elegir('b4'), 'elegir el Bloque cuya copia chocaría (otro en el lugar del otro lado)');
+  await tocar('[data-prueba="ctx-mas"]');
   const v2 = await page.evaluate(() => {
     const b = [...document.querySelectorAll('[data-accion="volteado"]')].find((x) => x.getBoundingClientRect().width > 0);
     return b ? { apagado: b.getAttribute('aria-disabled') === 'true', title: b.title } : null;
@@ -221,6 +224,7 @@ async function recorrido(nav, t) {
   afirmar((await estado()).grafo.piezas.length === nAntes && /chocar/.test(motivo), `tocarlo no cambia nada y dice por qué («${motivo}»)`);
   await soltar();
   afirmar(await elegir('b2'), 'elegir el Bloque con lugar libre del otro lado');
+  await tocar('[data-prueba="ctx-mas"]');
   const v3 = await page.evaluate(() => [...document.querySelectorAll('[data-accion="volteado"]')].find((x) => x.getBoundingClientRect().width > 0)?.getAttribute('aria-disabled'));
   afirmar(v3 !== 'true', '«Volteado» encendido cuando sí se puede');
 

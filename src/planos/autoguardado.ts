@@ -167,11 +167,13 @@ export interface Rescate {
   guardado: string;
   vehiculo: ReturnType<typeof serializarGrafo>;
   piezas: number;
+  /** F18 (D-160): la referencia del kit que se estaba armando. */
+  armando?: ReturnType<typeof serializarGrafo>;
 }
 
 /** El texto que se escribe en `localStorage`: el grafo serializado (lo lee `leerGrafo` tal cual) más `guardado`. Pura. */
-export function textoRescate(grafo: GrafoVehiculo, guardado: string): string {
-  return JSON.stringify({ ...serializarGrafo(grafo), guardado });
+export function textoRescate(grafo: GrafoVehiculo, guardado: string, armando: GrafoVehiculo | null = null): string {
+  return JSON.stringify({ ...serializarGrafo(grafo), guardado, ...(armando ? { armando: serializarGrafo(armando) } : {}) });
 }
 
 /**
@@ -187,11 +189,11 @@ export function leerRescate(texto: string | null | undefined): Rescate | null | 
     return 'rota';
   }
   if (!obj || typeof obj !== 'object') return 'rota';
-  const { guardado, ...vehiculo } = obj as { guardado?: unknown; formato?: unknown; grafo?: { piezas?: unknown } };
+  const { guardado, armando, ...vehiculo } = obj as { guardado?: unknown; armando?: Rescate['armando']; formato?: unknown; grafo?: { piezas?: unknown } };
   if (typeof guardado !== 'string' || !Number.isFinite(Date.parse(guardado))) return 'rota';
   const piezas = vehiculo.grafo?.piezas;
   if (vehiculo.formato !== FORMATO_GRAFO || !Array.isArray(piezas)) return 'rota';
-  return { guardado, vehiculo: vehiculo as ReturnType<typeof serializarGrafo>, piezas: piezas.length };
+  return { guardado, vehiculo: vehiculo as ReturnType<typeof serializarGrafo>, piezas: piezas.length, ...(armando ? { armando } : {}) };
 }
 
 /**
