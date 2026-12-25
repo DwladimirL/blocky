@@ -74,7 +74,8 @@ export function registrarGuiaMotor(ctx: Contexto): void {
   let guardado: Estado | null = null;
   /** Lo que dice la guía con lo que hay ahora; se vuelve a calcular solo si cambió algo de lo que lee. */
   const estado = (): Estado | null => {
-    if (ctx.prueba || ctx.modoViaAbierto()) return null;
+    // F18 (D-162): con un kit abierto habla él; la guía vuelve al cerrarlo.
+    if (ctx.prueba || ctx.modoViaAbierto() || ctx.kit?.abierto) return null;
     const ahora = [modelo.vista, taller.sel.seleccion, taller.mesaAbierta, litros];
     if (!visto.length || ahora.some((x, i) => x !== visto[i])) {
       visto = ahora;
@@ -178,6 +179,7 @@ export function registrarGuiaMotor(ctx: Contexto): void {
     const vista = e && (tipo === undefined || taller.guiada ? e.vista : { ...e.vista, marcas: [] });
     pantalla.mostrar(e && { vista: vista!, masaKg: e.masaKg, enMano: taller.guiada && papel ? { nombre: NOMBRE_DE_PAPEL[papel], entra: taller.cabeEnMano } : null }, taller.mesaAbierta !== null);
     if (ctx.prueba) return;
+    if (ctx.kit?.abierto) return;
     // En la mesa no salen las marcas del diagnóstico: la única pieza en rojo es la que dice la guía.
     if (taller.mesaAbierta !== null) escena.marcarPiezas({ marcadas: e?.vista.enRojo && tipo === undefined ? [{ uid: e.vista.enRojo, nivel: 'rojo', uso: 1, motivo: e.vista.titulo }] : [], causantes: [] });
   };
@@ -187,7 +189,7 @@ export function registrarGuiaMotor(ctx: Contexto): void {
   let antes: unknown[] = [];
   const cuadro = () => {
     requestAnimationFrame(cuadro);
-    const ahora = [modelo.vista, taller.sel.seleccion, taller.mesaAbierta, taller.piezaDeMano?.tipo, taller.guiada, taller.cabeEnMano, ctx.prueba];
+    const ahora = [modelo.vista, taller.sel.seleccion, taller.mesaAbierta, taller.piezaDeMano?.tipo, taller.guiada, taller.cabeEnMano, ctx.prueba, ctx.kit?.abierto];
     if (ahora.some((x, i) => x !== antes[i])) refrescar();
     antes = ahora;
     if (pantalla.visible) pantalla.seguir((p) => escena.aPantalla(p));
@@ -196,6 +198,8 @@ export function registrarGuiaMotor(ctx: Contexto): void {
 
   // La pieza que se toma sale ya en su lugar, si la mesa abierta la espera en alguno.
   taller.fijarBuscarLugar((tipo) => {
+    // Con un kit abierto lo dice él, también cuando no la espera en ningún lado.
+    if (ctx.kit?.abierto) return ctx.kit.buscarLugar(tipo);
     const papel = papelDeTipo(tipo);
     const conjunto = taller.mesaAbierta;
     if (papel === null || conjunto === null) return null;
