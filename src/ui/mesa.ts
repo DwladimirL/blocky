@@ -4,7 +4,8 @@ import { esChica } from '../catalogo/chicas/comunes';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { Cifra } from '../contratos/stats';
 import { escapar, htmlCifra } from './cifras';
-import { vigilarPaleta } from './paleta-mas';
+import { entradasDePaleta } from '../catalogo/paleta';
+import { htmlPaleta, type OpcionesPaleta, PaletaConBuscador } from './paleta';
 import './mesa.css';
 
 /** La «pieza» de la paleta del taller que abre una mesa vacía. No es del catálogo. */
@@ -31,22 +32,15 @@ const DIBUJOS: Record<string, string> = {
 };
 const DIBUJO_CHICAS = svg('<circle cx="7" cy="12.5" r="4"/><circle cx="7" cy="12.5" r="1.2"/><path d="m11.5 8.5 4-4 2 2-4 4z"/>');
 
-/** El botón «Piezas chicas» de la paleta del taller, segundo después de Boceto. */
+/** El botón «Piezas chicas» de la paleta del taller, al final de la lista. */
 export const htmlPiezasChicas = (): string =>
   `<button type="button" class="bl-herramienta bl-herramienta--chicas" data-pieza="${ID_PIEZAS_CHICAS}" data-prueba="pieza-${ID_PIEZAS_CHICAS}" title="Piezas chicas: abre la mesa donde se arman motores, ejes y engranajes chicos (K)"><span aria-hidden="true">${DIBUJO_CHICAS}</span>Piezas chicas</button>`;
 
-/** Las piezas de la paleta del taller: todas menos las chicas, que viven en la de la mesa. Pura. */
-export const sinChicas = (piezas: readonly DefinicionPieza[]): DefinicionPieza[] => piezas.filter((p) => !esChica(p));
+/** El dibujo de una pieza chica; undefined si no es una de ellas. */
+export const dibujoDeChica = (id: string): string | undefined => DIBUJOS[id];
 
-/** La paleta de la mesa: las de motor y, debajo, las de armar. Pura. */
-export function htmlPaletaMesa(piezas: readonly DefinicionPieza[]): string {
-  const chicas = piezas.filter(esChica);
-  const deMotor = (p: DefinicionPieza) => p.id.startsWith('motor-');
-  const boton = (p: DefinicionPieza) =>
-    `<button type="button" class="bl-herramienta" data-pieza="${p.id}" data-prueba="pieza-${p.id}" aria-pressed="false" title="${escapar(p.descripcion)}"><span aria-hidden="true">${DIBUJOS[p.id] ?? '◆'}</span>${escapar(p.nombre.replace(/^Pistón de motor$/, 'Pistón'))}</button>`;
-  const grupo = (titulo: string, de: DefinicionPieza[]) => (de.length ? `<span class="bl-mesa-rotulo">${titulo}</span>${de.map(boton).join('')}` : '');
-  return `${grupo('Motor', chicas.filter(deMotor))}${grupo('Para armar', chicas.filter((p) => !deMotor(p)))}<span class="bl-paleta__mas" aria-hidden="true" hidden><span class="bl-paleta__placa"></span></span>`;
-}
+/** La paleta de la mesa: el buscador, las de motor y, debajo, las de armar (`TABLA_PALETA`). Pura. */
+export const htmlPaletaMesa = (piezas: readonly DefinicionPieza[]): string => htmlPaleta(entradasDePaleta(piezas.filter(esChica)), { enMesa: true, icono: (id) => DIBUJOS[id] ?? '◆' });
 
 const piezasTexto = (n: number) => `${n} ${n === 1 ? 'pieza' : 'piezas'}`;
 const formatoKg = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
@@ -101,12 +95,17 @@ export interface AccionesMesa {
   nombrar(nombre: string): boolean;
 }
 
+/** Lo que la paleta de la mesa comparte con la del taller. */
+export type PaletaDeMesa = Omit<OpcionesPaleta, 'enMesa'>;
+
 export class PantallaDeMesa {
   /** La paleta y el panel del taller: se ven ellos o los de la mesa. */
   private readonly deAfuera: HTMLElement[];
   private readonly barra: HTMLElement;
   private readonly paleta: HTMLElement;
   private readonly panel: HTMLElement;
+  /** F18 (D-166): el buscador de la paleta de la mesa. */
+  readonly buscador: PaletaConBuscador;
   private readonly aviso: HTMLElement;
   private readonly dedo: SVGSVGElement;
   private datos: DatosMesa | null = null;
@@ -118,6 +117,7 @@ export class PantallaDeMesa {
     private readonly raiz: HTMLElement,
     piezas: readonly DefinicionPieza[],
     private readonly acciones: AccionesMesa,
+    paleta: PaletaDeMesa,
   ) {
     this.barra = document.createElement('div');
     this.barra.className = 'bl-mesa-barra';
@@ -134,7 +134,7 @@ export class PantallaDeMesa {
     const [paletaTaller, panelTaller] = [raiz.querySelector<HTMLElement>('.bl-paleta')!, raiz.querySelector<HTMLElement>('.bl-hojas .bl-stats')!];
     this.deAfuera = [paletaTaller, panelTaller];
     paletaTaller.after(this.paleta);
-    vigilarPaleta(this.paleta);
+    this.buscador = new PaletaConBuscador(this.paleta, { ...paleta, enMesa: true });
 
     this.panel = document.createElement('aside');
     this.panel.className = 'bl-stats bl-mesa-panel';
@@ -184,6 +184,7 @@ export class PantallaDeMesa {
       this.barra.hidden = this.paleta.hidden = this.panel.hidden = !abierta;
       for (const otro of this.deAfuera) otro.hidden = abierta;
       this.editando = false;
+      this.buscador.cerrar();
       this.firma = '';
       if (abierta) this.quitarAviso();
     }

@@ -19,18 +19,18 @@ export function textoPlacaMas(n: number, horizontal: boolean): string {
   return n > 0 ? `+${n} ${horizontal ? '›' : '▾'}` : '';
 }
 
-/** Vigila la paleta y mantiene su placa «+N» al día cuando se desliza, cambia de tamaño o de clase. */
-export function vigilarPaleta(paleta: HTMLElement): void {
+/** Vigila la paleta y mantiene su placa «+N» al día cuando se desliza, cambia de tamaño o de clase. Devuelve cómo medir otra vez, para quien cambia lo que hay adentro. */
+export function vigilarPaleta(paleta: HTMLElement): () => void {
   const placa = paleta.querySelector<HTMLElement>('.bl-paleta__mas');
   const texto = placa?.querySelector<HTMLElement>('.bl-paleta__placa');
-  if (!placa || !texto) return;
+  if (!placa || !texto) return () => {};
   const medir = () => {
     if (paleta.hidden || paleta.clientWidth === 0) {
       placa.hidden = true;
       return;
     }
     const horizontal = getComputedStyle(paleta).flexDirection.startsWith('row');
-    const tramos: Tramo[] = [...paleta.querySelectorAll<HTMLElement>('.bl-herramienta')]
+    const tramos: Tramo[] = [...paleta.querySelectorAll<HTMLElement>('.bl-herramienta, .bl-paleta-res')]
       .filter((b) => !b.hidden && b.offsetParent !== null)
       .map((b) => (horizontal ? { inicio: b.offsetLeft, fin: b.offsetLeft + b.offsetWidth } : { inicio: b.offsetTop, fin: b.offsetTop + b.offsetHeight }));
     const fin = horizontal ? paleta.scrollLeft + paleta.clientWidth : paleta.scrollTop + paleta.clientHeight;
@@ -44,4 +44,5 @@ export function vigilarPaleta(paleta: HTMLElement): void {
   document.addEventListener('bl:clase-tamano', medir);
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(medir).observe(paleta);
   medir();
+  return medir;
 }

@@ -1,0 +1,113 @@
+/* Nodo `paleta-piezas` (F18, D-166, contrato visual `Paleta.md`): el buscador, los grupos, las favoritas y recientes y los resultados. La columna, la tira y el riel son los de
+   siempre (`estilos.css`, `distribucion.css`). Colores y medidas, de src/estilo/tokens.css. */
+/* `scroll-padding`: al ir a una pieza con Tab o con el dedo, no queda debajo del campo. */
+.bl-paleta { overflow-anchor: none; scroll-padding-top: calc(var(--touch-min) + 2 * var(--space-4)); --paleta-buscando: 320px; --paleta-abajo: calc(var(--paleta-teclado, 0px) / var(--escala-texto)); --paleta-arriba: calc(var(--paleta-corrida, 0px) / var(--escala-texto)); }
+.bl-paleta-cuerpo, .bl-paleta-lista, .bl-paleta-fichas-caja { display: contents; }
+.bl-paleta-cuerpo [hidden], .bl-mano .bl-paleta-estrella[hidden] { display: none; }
+
+/* — El campo — */
+.bl-paleta-cabeza { display: flex; align-items: stretch; gap: var(--space-1); flex: none; position: sticky; top: calc(-1 * var(--space-2)); z-index: 2; margin: calc(-1 * var(--space-2)) 0 0; padding: var(--space-2) 0 var(--space-1); background: var(--surface); }
+.bl-paleta-buscar { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; color: var(--ink); }
+.bl-paleta-buscar > svg { position: absolute; left: var(--space-2); pointer-events: none; }
+/* 16 px: con menos, el iPad agranda la página al tocar el campo. */
+.bl-paleta-campo { font: inherit; font-size: 16px; width: 100%; min-width: 0; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-1) 0 calc(var(--space-2) + 24px); color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
+.bl-paleta-campo::placeholder { color: var(--ink-muted); opacity: 1; }
+.bl-paleta-campo:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: -1px; }
+.bl-paleta-cabeza .bl-paleta-mias { flex: 0 1 auto; max-width: 84px; padding: 0 var(--space-2); line-height: 16px; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
+.bl-paleta-mias[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
+.bl-paleta[data-buscando] .bl-paleta-mias, .bl-paleta[data-sin-mias] .bl-paleta-mias { display: none; }
+.bl-paleta-borrar { flex: none; min-width: var(--touch-min); padding: 0; }
+/* «Mis piezas»: se ve su lista en vez de los grupos; el campo sigue. */
+.bl-paleta.bl-paleta[data-pestana-paleta="ensambles"] > .bl-paleta-cuerpo.bl-paleta-cuerpo { display: contents !important; }
+.bl-paleta[data-pestana-paleta="ensambles"] :is(.bl-paleta-lista, .bl-paleta-resultados) { display: none; }
+
+/* — Los grupos — */
+.bl-paleta-seccion { flex: none; display: flex; flex-direction: column; gap: var(--space-1); }
+.bl-paleta-grupo { flex: none; position: sticky; top: calc(var(--touch-min) + var(--space-1)); z-index: 1; padding: var(--space-1) 0; font-size: 13px; line-height: 16px; font-weight: 600; color: var(--ink); background: var(--surface); }
+.bl-paleta-piezas { display: flex; flex-direction: column; gap: var(--space-1); }
+.bl-paleta-piezas > .bl-herramienta { min-width: 0; min-height: var(--touch-min); white-space: normal; line-height: 1.15; }
+.bl-paleta-piezas > .bl-herramienta > span { flex: none; }
+.bl-paleta-fichas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.bl-paleta-piezas > .bl-paleta-ficha { flex-direction: column; justify-content: center; align-items: center; gap: 2px; min-height: 52px; padding: 2px; text-align: center; }
+.bl-paleta-ficha > b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 14px; font-weight: 500; }
+
+/* — Los resultados — */
+.bl-paleta-resultados { flex: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-paleta-filtros { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.bl-paleta-filtro { font: inherit; font-size: 13px; font-weight: 600; min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-3); color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); cursor: pointer; touch-action: manipulation; }
+.bl-paleta-filtro[aria-checked="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
+.bl-paleta-hallazgos { display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-paleta-hallazgos:empty, .bl-paleta-aviso:empty { display: none; }
+.bl-paleta-res { display: flex; gap: var(--space-1); }
+.bl-paleta-res__pieza { font: inherit; flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); min-height: 52px; padding: var(--space-1) var(--space-2); text-align: left; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); cursor: pointer; touch-action: manipulation; scroll-margin: 64px 0 var(--space-2); }
+.bl-paleta-res__pieza[aria-selected="true"] { outline: 2px solid var(--focus); outline-offset: 1px; }
+.bl-paleta-res__icono { flex: none; width: 24px; display: grid; place-items: center; font-size: 18px; }
+.bl-paleta-res__texto { min-width: 0; display: flex; flex-direction: column; }
+.bl-paleta-res__texto > b { font-size: 15px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.bl-paleta-res__texto > small { font-size: 13px; line-height: 16px; color: var(--ink-muted); }
+.bl-paleta-estrella { font: inherit; flex: none; display: grid; place-items: center; width: var(--touch-min); min-height: var(--touch-min); padding: 0; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); cursor: pointer; touch-action: manipulation; }
+.bl-paleta-estrella[aria-pressed="true"] svg { fill: var(--accent); }
+.bl-paleta-estrella--mano { background: transparent; border-color: transparent; color: var(--hud-ink); }
+.bl-mano[data-motivo] .bl-paleta-estrella--mano, .bl-mano-placa:has([data-icono="no"]) .bl-paleta-estrella--mano { color: var(--ink); }
+.bl-paleta :is(.bl-paleta-filtro, .bl-paleta-estrella, .bl-paleta-res__pieza):focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 1px; }
+.bl-paleta-nada { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); color: var(--ink); }
+.bl-paleta-nada > b { font-size: 16px; line-height: 21px; overflow-wrap: anywhere; }
+.bl-paleta-nada > p { margin: 0; font-size: 14px; line-height: 19px; }
+.bl-paleta-nada > .bl-boton { min-height: var(--touch-min); white-space: normal; }
+
+/* — Mientras se busca — la columna se ensancha y termina donde empieza el teclado en pantalla. */
+body[data-clase="A"] .bl-paleta[data-buscando], .bl-paleta[data-buscando] { width: var(--paleta-buscando); }
+body[data-clase="A"] .bl-paleta[data-buscando] { box-sizing: border-box; top: max(64px, var(--paleta-arriba)); max-height: calc(100% - max(64px, var(--paleta-arriba)) - max(var(--space-4), var(--paleta-abajo))); }
+
+/* La tira de abajo (iPad y teléfono verticales): el rótulo va encima de cada grupo. */
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta-cabeza { position: sticky; top: auto; left: calc(-1 * var(--space-3)); align-self: stretch; align-items: center; margin: 0 0 0 calc(-1 * var(--space-3)); padding: 0 var(--space-2) 0 var(--space-3); }
+body[data-clase="M"] .bl-paleta:has(> .bl-paleta-cuerpo) { padding-block: var(--space-1) calc(var(--space-1) + var(--sa-b)); }
+body[data-clase="M"] .bl-paleta-buscar { flex: none; width: 116px; }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta-grupo { position: static; padding: 0; white-space: nowrap; }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta-piezas { display: flex; flex-direction: row; }
+body[data-clase="M"] .bl-paleta-seccion { justify-content: center; }
+body[data-clase="M"] .bl-paleta-piezas > .bl-herramienta { height: 52px; gap: 0; line-height: 12px; }
+body[data-clase="M"] .bl-paleta-piezas > .bl-herramienta > span { font-size: 16px; line-height: 18px; }
+body[data-clase="M"] .bl-paleta-piezas > .bl-herramienta svg { width: 18px; height: 18px; }
+body[data-clase="CV"] .bl-paleta-buscar { flex: none; width: 100px; }
+body[data-clase="CV"] .bl-paleta-seccion { justify-content: center; }
+body[data-clase="CV"] .bl-paleta-grupo { display: none; }
+body[data-clase="M"] .bl-paleta { scroll-padding: 0 72px 0 216px; }
+body[data-clase="CV"] .bl-paleta { scroll-padding: 0 72px 0 200px; }
+/* En el teléfono, «Mis piezas» se desliza por dentro: el campo y su botón se quedan. */
+body[data-clase="CV"] .bl-ens-lista { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+body[data-clase="CV"] .bl-paleta[data-pestana-paleta="ensambles"] > .bl-paleta__mas { display: none; }
+
+/* El riel (teléfono horizontal). */
+body[data-clase="CH"] .bl-paleta { scroll-padding: calc(2 * var(--touch-min) + var(--space-4)) 0 40px; }
+body[data-clase="CH"] .bl-paleta-cabeza { flex-direction: column; top: calc(-1 * var(--space-1)); margin-top: calc(-1 * var(--space-1)); padding-top: var(--space-1); }
+body[data-clase="CH"] .bl-paleta-buscar { flex: none; }
+body[data-clase="CH"] .bl-paleta:not([data-buscando]) .bl-paleta-buscar > svg { display: none; }
+body[data-clase="CH"] .bl-paleta:not([data-buscando]) .bl-paleta-campo { padding: 0; text-align: center; font-size: 16px; }
+body[data-clase="CH"] .bl-paleta-cabeza .bl-paleta-mias { max-width: none; min-height: var(--touch-min); }
+body[data-clase="CH"] .bl-paleta-grupo { position: static; font-size: 11px; line-height: 13px; }
+body[data-clase="CH"] .bl-paleta:not([data-buscando]) .bl-paleta-fichas { grid-template-columns: minmax(0, 1fr); }
+body[data-clase="CH"] .bl-paleta[data-buscando] { width: calc(var(--paleta-buscando) + var(--sa-l)); bottom: var(--paleta-abajo); }
+body[data-clase="CH"] .bl-paleta[data-buscando] .bl-paleta-cabeza { flex-direction: row; }
+body[data-clase="CH"] .bl-paleta[data-buscando] .bl-paleta-buscar { flex: 1; }
+
+/* En la tira no hay sitio para los resultados: lo de adentro sube a una columna, entre la barra de arriba y el teclado, y la tira se queda donde está. */
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] > .bl-paleta-cuerpo {
+  position: fixed; left: 0; z-index: var(--z-sheet); display: flex; flex-direction: column; gap: var(--space-2); box-sizing: border-box; width: min(100%, var(--paleta-buscando)); overflow-y: auto; overscroll-behavior: contain;
+  top: max(calc(var(--d-barra-alto) + var(--sa-t) + var(--space-3)), var(--paleta-arriba)); bottom: var(--paleta-abajo); padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--sa-b)); background: var(--surface); border-radius: 0 var(--radius-l) 0 0; box-shadow: var(--shadow-panel);
+}
+body[data-clase="CV"] .bl-paleta[data-buscando] > .bl-paleta-cuerpo { width: 100%; top: max(50% - var(--paleta-abajo) / 2, var(--paleta-arriba)); }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-cabeza { top: calc(-1 * var(--space-2)); left: auto; align-items: stretch; margin: calc(-1 * var(--space-2)) 0 0; padding: var(--space-2) 0 var(--space-1); }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-buscar { flex: 1; width: auto; }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-piezas:not(.bl-paleta-fichas) { flex-direction: column; }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-fichas { display: grid; }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-grupo { display: block; }
+body:is([data-clase="M"], [data-clase="CV"], [data-clase="CH"]) .bl-paleta[data-buscando] .bl-paleta-piezas > .bl-herramienta { width: 100%; max-width: none; min-width: 0; }
+body:is([data-clase="M"], [data-clase="CV"], [data-clase="CH"]) .bl-paleta[data-buscando] .bl-paleta-piezas > .bl-herramienta:not(.bl-paleta-ficha) { flex-direction: row; justify-content: flex-start; gap: var(--space-2); height: auto; min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 14px; text-align: left; }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] > .bl-paleta__mas { display: none; }
+/* Los tres botones de vista quedarían debajo. */
+body[data-clase="M"] #bl-app:has(> .bl-paleta[data-buscando]:not([hidden])) .bl-camara-taller__columna { visibility: hidden; }
+/* Con el texto a 125 o 150 %, en la columna ancha chocarían con la barra de arriba. */
+:root[data-texto] body[data-clase="A"] #bl-app:has(> .bl-paleta[data-buscando]:not([hidden])) .bl-camara-taller__columna { visibility: hidden; }
+/* «Todas las piezas» y «Biblioteca»: el acento de borde no se lee sobre el oscuro. */
+.bl-paleta .bl-ens-pieza--biblio { color: var(--ink); }
