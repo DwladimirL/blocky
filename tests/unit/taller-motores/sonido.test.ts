@@ -1,13 +1,19 @@
 // Taller de motores (F21): lo que se puede medir del sonido sin oírlo (criterios 4 y 9 de la fase).
 import { describe, expect, it } from 'vitest';
-import { configSonido, estadoSonido } from '../../../src/taller-motores/a-sonido';
+import { configSonido } from '../../../src/taller-motores/a-sonido';
 import { calcular } from '../../../src/taller-motores/calculo';
 import { Marcha } from '../../../src/taller-motores/marcha';
 import { DE_FABRICA, motorBase, type ConfigMotor } from '../../../src/taller-motores/modelo';
-import { Limitador, MEZCLA_NORMAL, Sintetizador, type ConfigSonido } from '../../../src/taller-motores/sintesis';
+import { PERILLAS_NORMALES } from '../../../src/taller-motores/caracter';
+import { Limitador } from '../../../src/taller-motores/filtros';
+import { Sensacion } from '../../../src/taller-motores/sensacion';
+import { EN_SILENCIO, Sintetizador, type ConfigSonido, type EstadoSonido } from '../../../src/taller-motores/sintesis';
 
 const FS = 48000;
 const BLOQUE = 128;
+
+const aFondo = (rpm: number): EstadoSonido => ({ ...EN_SILENCIO, rpm, gas: 1, carga: 1, encendido: true });
+const deMotor = (c: ConfigMotor) => configSonido(c, calcular(c), PERILLAS_NORMALES);
 
 /** El canal izquierdo a vueltas fijas y a fondo, ya asentado. */
 function sostenido(cfg: ConfigSonido, rpm: number, segundos: number): Float32Array {
@@ -19,7 +25,7 @@ function sostenido(cfg: ConfigSonido, rpm: number, segundos: number): Float32Arr
   const n = Math.floor((segundos * FS) / BLOQUE);
   const out = new Float32Array(n * BLOQUE);
   for (let i = -salta; i < n; i++) {
-    s.fijar({ rpm, gas: 1, chispa: true, bar: 0, arrancando: false, detona: 0 });
+    s.fijar(aFondo(rpm));
     s.procesar(L, R);
     if (i >= 0) out.set(L, i * BLOQUE);
   }
@@ -45,7 +51,7 @@ describe('sonido', () => {
       const c = DE_FABRICA.find((m) => m.id === id)!.config;
       const rpm = c.rpmCorte * 0.5;
       const nota = (rpm / 60) * (c.cilindros / 2);
-      const x = sostenido(configSonido(c, calcular(c), MEZCLA_NORMAL), rpm, 2);
+      const x = sostenido(deMotor(c), rpm, 2);
       let mejor = 0;
       let tope = -1;
       for (let f = nota * 0.8; f <= nota * 1.2; f += nota * 0.005) {
@@ -58,8 +64,10 @@ describe('sonido', () => {
 
   it('cada bancada del V8 cruzado borbotea: sus medios órdenes suman 10 dB más que con el plano', () => {
     const medios = (c: ConfigMotor) => {
-      const cfg = configSonido(c, calcular(c), MEZCLA_NORMAL);
-      const x = sostenido({ ...cfg, cilindros: cfg.cilindros.filter((p) => p.bancada === 0) }, 3000, 3);
+      const cfg = deMotor(c);
+      // Sin los tonos ni los realces enganchados a esos órdenes: tiene que salir solo del encendido.
+      const caracter = { ...cfg.caracter, desequilibrio: 0, oscANivel: 0, oscBNivel: 0, ordenADb: 0, ordenBDb: 0 };
+      const x = sostenido({ ...cfg, caracter, cilindros: cfg.cilindros.filter((p) => p.bancada === 0) }, 3000, 3);
       return 10 * Math.log10([0.5, 1.5, 2.5].reduce((a, o) => a + energia(x, o * 50), 0));
     };
     expect(medios(motorBase()) - medios({ ...motorBase(), ciguenal: 'normal' })).toBeGreaterThan(10);
@@ -69,13 +77,13 @@ describe('sonido', () => {
     const c = motorBase();
     for (const rpm of [3000, 5200, 7000]) {
       const s = new Sintetizador(FS);
-      s.configurar(configSonido(c, calcular(c), MEZCLA_NORMAL));
+      s.configurar(deMotor(c));
       const L = new Float32Array(BLOQUE);
       const R = new Float32Array(BLOQUE);
       let baja = 1;
       const n = FS / BLOQUE;
       for (let i = 0; i < 2 * n; i++) {
-        s.fijar({ rpm, gas: 1, chispa: true, bar: 0, arrancando: false, detona: 0 });
+        s.fijar(aFondo(rpm));
         s.procesar(L, R);
         if (i < n) continue;
         baja = Math.min(baja, s.tope.ganancia);
@@ -100,7 +108,8 @@ describe('sonido', () => {
     for (const m of DE_FABRICA) {
       const k = new Marcha(m.config);
       const s = new Sintetizador(FS);
-      s.configurar(configSonido(m.config, k.resultado, MEZCLA_NORMAL));
+      const sensacion = new Sensacion();
+      s.configurar(deMotor(m.config));
       const L = new Float32Array(BLOQUE);
       const R = new Float32Array(BLOQUE);
       let pico = 0;
@@ -111,8 +120,8 @@ describe('sonido', () => {
         const t = (i * BLOQUE) / FS;
         k.gas = t > 2 && t < 4.5 ? 1 : 0;
         k.avanzar(BLOQUE / FS);
-        for (const e of k.sacarSucesos()) if (e === 'soplo' || e === 'revienta') s.golpe(e);
-        s.fijar(estadoSonido(k, m.config));
+        for (const g of sensacion.avanzar(BLOQUE / FS, k, m.config, k.resultado, k.sacarSucesos())) s.golpe(g);
+        s.fijar(sensacion.estado);
         const a = performance.now();
         s.procesar(L, R);
         ms += performance.now() - a;

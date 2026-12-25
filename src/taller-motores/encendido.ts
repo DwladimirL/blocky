@@ -87,3 +87,16 @@ function enV(n: number, corre: number, angulo: number): CilindroEncendido[] {
 export function intervalos(e: readonly CilindroEncendido[]): number[] {
   return e.map((x, i) => (i + 1 < e.length ? e[i + 1]!.enciende - x.enciende : 720 - x.enciende + e[0]!.enciende));
 }
+
+/**
+ * Cuánto se llena un cilindro en un ciclo dado (1 es normal). Con levas bravas y poco gas, unos ciclos se llenan mal y otros casi fallan. El sonido y el temblor del dibujo
+ * preguntan aquí: el cilindro que se oye fallar es el que sacude el bloque.
+ */
+export function llenaCiclo(ciclo: number, i: number, temblor: number, gas: number): number {
+  let h = Math.imul(ciclo * 16 + i + 1, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  const a = ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+  const cojea = temblor * (1 - Math.min(1, gas * 2.5));
+  if (a < cojea * 0.28) return 0.2;
+  return 1 + (0.03 + 0.45 * cojea) * (((a * 97) % 1) * 2 - 1);
+}

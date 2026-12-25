@@ -16,6 +16,8 @@ const ARRASTRE = 0.42;
 export class Marcha {
   estado: EstadoMotor = 'apagado';
   rpm = 0;
+  /** Grados girados por el cigüeñal desde que se encendió. Los siguen el dibujo, el temblor y el sonido. */
+  grados = 0;
   /** Pedal, de 0 a 1. */
   gas = 0;
   freno = 0;
@@ -160,6 +162,19 @@ export class Marcha {
     return this.estado === 'encendido' && !this.cortando && !(this.cambiando > 0 && this.haciaMarcha > this.marcha);
   }
 
+  /** ¿El cambio en curso es hacia una marcha más corta? */
+  get bajando(): boolean {
+    return this.haciaMarcha < this.marcha;
+  }
+
+  /**
+   * Hasta qué fracción del corte caen las vueltas antes de volver la chispa. Con marcha, apenas; en punto muerto caen más cuanto más petardea, y el motor rebota contra el corte.
+   */
+  private get suelta(): number {
+    if (this.marcha > 0) return 0.978;
+    return this.c.combustible === 'diesel' ? 0.97 : Math.max(0.7, 0.97 - 0.32 * (this.c.petardeo / 100));
+  }
+
   get inercia(): number {
     return 0.02 * this.c.volanteKg + 0.032 * (this.r.cilindradaCm3 / 1000) ** 1.2 + 0.006;
   }
@@ -179,6 +194,7 @@ export class Marcha {
   }
 
   private paso(dt: number): void {
+    this.grados += this.rpm * 6 * dt;
     const { c, r } = this;
     const prueba = this.prueba?.activa ? this.prueba : null;
     const gas = prueba ? 1 : this.gas;
@@ -188,7 +204,8 @@ export class Marcha {
     // — Vueltas propias del motor —
     if (this.estado === 'arrancando') {
       this.tArranque += dt;
-      const objetivo = 230 + 45 * Math.sin(this.tArranque * 40);
+      // El motor de arranque se atora en cada compresión y se suelta tras ella.
+      const objetivo = 230 + 55 * Math.sin((this.grados * this.c.cilindros * Math.PI) / 360);
       this.rpm += (objetivo - this.rpm) * Math.min(1, dt * 14);
       if (this.tArranque > 0.75) {
         if (r.enciende) {
@@ -203,7 +220,7 @@ export class Marcha {
       }
       return;
     }
-    if (this.cortando) this.cortando = this.rpm > c.rpmCorte - Math.max(60, c.rpmCorte * 0.022);
+    if (this.cortando) this.cortando = this.rpm > c.rpmCorte * this.suelta;
     else if (this.rpm > c.rpmCorte) this.cortando = true;
     // — Turbo: tarda en cargar y se vacía al soltar —
     const meta = vivo ? this.en(this.tabla.bar, this.rpm) * Math.min(1, gas * 1.15) : 0;
@@ -237,7 +254,11 @@ export class Marcha {
         const falta = Math.min(c.rpmCorte * 0.98, Math.max(r.rpmRalenti, this.rpmRueda(this.haciaMarcha))) - this.rpm;
         par = Math.min(Math.max(par, falta * 0.5), conTurbo);
       }
-    } else if (this.rpm > 0) par = -this.en(this.tabla.freno, this.rpm) - 3;
+    } else if (this.rpm > 0) {
+      // Al pararse, cada compresión lo frena a tirones: renquea el último medio giro.
+      const renquea = this.rpm < 420 ? 1 + 1.6 * Math.abs(Math.sin((this.grados * c.cilindros * Math.PI) / 1440)) : 1;
+      par = -(this.en(this.tabla.freno, this.rpm) + 3) * renquea;
+    }
     this.par = par;
     // — Caja: el cambio, el embrague y el carro —
     let parRueda = 0;

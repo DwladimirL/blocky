@@ -5,9 +5,11 @@ import { HP_POR_KW, calcular, fmt, type ResultadoMotor } from './calculo';
 import { Marcha } from './marcha';
 import { EscenaMotor } from './escena';
 import { SonidoMotor, type Lugar } from './sonido';
-import { configSonido, estadoSonido } from './a-sonido';
+import { configSonido } from './a-sonido';
+import { MEZCLAS, PERILLAS, PERILLAS_NORMALES, mezclaDe, type ClavePerilla, type IdMezcla } from './caracter';
+import { Sensacion } from './sensacion';
+import { Vibracion, sacudidaG } from './vibracion';
 import { FICHAS, type Campo, type CampoNumero, type IdFicha } from './fichas';
-import { MEZCLA_NORMAL, type MezclaSonido } from './sintesis';
 import { conMotor, guardarAjustes, guardarMios, guardarUltimo, leerAjustes, leerMios, leerUltimo } from './guardados';
 
 const almacen = (() => {
@@ -20,15 +22,6 @@ const almacen = (() => {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (x) => `&#${x.charCodeAt(0)};`);
 const $ = <T extends Element = HTMLElement>(s: string, en: ParentNode = document) => en.querySelector<T>(s)!;
-
-const MEZCLAS: { clave: keyof MezclaSonido; nombre: string; nota: string }[] = [
-  { clave: 'escape', nombre: 'Escape', nota: 'Lo que sale por los tubos.' },
-  { clave: 'ronco', nombre: 'Ronco', nota: 'Más grave y más lleno.' },
-  { clave: 'aspero', nombre: 'Áspero', nota: 'Más rabioso y más sucio al acelerar.' },
-  { clave: 'admision', nombre: 'Admisión', nota: 'El motor tragando aire.' },
-  { clave: 'mecanica', nombre: 'Mecánica', nota: 'El tictac de las válvulas.' },
-  { clave: 'soplador', nombre: 'Turbo o compresor', nota: 'El silbido y el soplido.' },
-];
 
 const HTML = `
 <header class="tm-cab">
@@ -46,7 +39,7 @@ const HTML = `
   <canvas id="tm-lienzo" aria-label="Motor en 3D: arrastra para girarlo, pellizca o usa la rueda para acercarlo"></canvas>
   <div class="tm-sobre">
     <button class="tm-boton" data-a="cerrado" aria-pressed="false">Ver cerrado</button>
-    <button class="tm-boton" data-a="lento" title="Cámara lenta (L)">Cámara lenta</button>
+    <button class="tm-boton" data-a="lento" aria-pressed="false" title="Cámara lenta (L)">Cámara lenta</button>
     <span id="tm-lento" class="tm-nota"></span>
   </div>
   <div class="tm-roto" id="tm-roto" hidden role="alert"><strong>¡Se rompió!</strong><p id="tm-causa"></p><button class="tm-boton tm-fuerte" data-a="reparar">Reparar</button></div>
@@ -81,9 +74,16 @@ export class Pantalla {
   private r: ResultadoMotor;
   private antes: ResultadoMotor | null = null;
   private antesHasta = 0;
+  /** Sacudida del bloque, en g: la de ahora y la de antes del cambio. */
+  private gAhora = 0;
+  private gAntes: number | undefined;
   private readonly m: Marcha;
   private readonly escena: EscenaMotor;
   private readonly sonido = new SonidoMotor();
+  /** Un solo estado para lo que se oye, lo que tiembla y lo que se ve. */
+  private readonly sensacion = new Sensacion();
+  private readonly vibracion = new Vibracion();
+  private readonly calma = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly ajustes = leerAjustes(almacen);
   private ficha: IdFicha = 'motores';
   private mios = leerMios(almacen);
@@ -120,7 +120,7 @@ export class Pantalla {
   /** Recuerda cómo era antes de tocar, para decir cuánto ganó o perdió. Un arrastre entero cuenta como un solo cambio. */
   private recordar(): void {
     const ya = performance.now();
-    if (ya > this.antesHasta) this.antes = this.r;
+    if (ya > this.antesHasta) [this.antes, this.gAntes] = [this.r, this.gAhora];
     this.antesHasta = ya + 1500;
   }
 
@@ -133,6 +133,7 @@ export class Pantalla {
 
   private cargar(c: ConfigMotor): void {
     this.antes = null;
+    this.gAntes = undefined;
     this.antesHasta = 0;
     this.c = copiar(normalizar(c));
     $<HTMLInputElement>('#tm-nombre').value = this.c.nombre;
@@ -143,6 +144,7 @@ export class Pantalla {
 
   private aplicar(todo: boolean): void {
     this.r = this.m.configurar(this.c);
+    this.vibracion.configurar(this.c, this.r);
     this.sonar();
     this.rehacer = true;
     guardarUltimo(almacen, this.c);
@@ -153,7 +155,7 @@ export class Pantalla {
   }
 
   private sonar(): void {
-    this.sonido.configurar(configSonido(this.c, this.r, this.ajustes.mezcla));
+    this.sonido.configurar(configSonido(this.c, this.r, this.ajustes.perillas, this.ajustes.mezcla));
   }
 
   // — Fichas —
@@ -215,9 +217,12 @@ export class Pantalla {
   private htmlSonido(): string {
     const l: [Lugar, string][] = [['aire', 'Al aire libre'], ['garaje', 'Garaje'], ['tunel', 'Túnel']];
     const r = { min: 0, max: 200, paso: 5 };
+    const m: [IdMezcla | 'auto', string][] = [['auto', 'El de este motor'], ...(Object.keys(MEZCLAS) as IdMezcla[]).map((k): [IdMezcla, string] => [k, MEZCLAS[k].nombre])];
     return `${this.deslizador('s-volumen', 'Volumen', Math.round(this.ajustes.volumen * 100), { min: 0, max: 100, paso: 5 }, '%', 0, '')}
       <fieldset class="tm-campo"><legend>Dónde suena</legend><div class="tm-opciones">${l.map(([v, t]) => `<label><input type="radio" name="s-lugar" id="s-lugar-${v}" value="${v}" ${v === this.ajustes.lugar ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
-      <h2>Afínalo a tu oído</h2>${MEZCLAS.map((x) => this.deslizador(`m-${x.clave}`, x.nombre, Math.round(this.ajustes.mezcla[x.clave] * 100), r, '%', 0, x.nota)).join('')}
+      <fieldset class="tm-campo"><legend>Carácter</legend><div class="tm-opciones">${m.map(([v, t]) => `<label><input type="radio" name="s-mezcla" id="s-mezcla-${v}" value="${v}" ${v === this.ajustes.mezcla ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+        <p class="tm-nota">${this.ajustes.mezcla === 'auto' ? `A este motor le toca «${MEZCLAS[mezclaDe(this.c)].nombre}». ` : ''}${MEZCLAS[this.ajustes.mezcla === 'auto' ? mezclaDe(this.c) : this.ajustes.mezcla].nota} Las piezas lo mueven desde ahí.</p></fieldset>
+      <h2>Afínalo a tu oído</h2><p class="tm-nota">100 % es lo que dan las piezas de este motor.</p>${PERILLAS.map((x) => this.deslizador(`m-${x.clave}`, x.nombre, Math.round(this.ajustes.perillas[x.clave] * 100), r, '%', 0, x.nota)).join('')}
       <button class="tm-boton" data-a="mezcla-normal">Volver al sonido normal</button>`;
   }
 
@@ -231,6 +236,12 @@ export class Pantalla {
         this.sonido.ponerLugar(this.ajustes.lugar);
         guardarAjustes(almacen, this.ajustes);
         return;
+      }
+      if (t.name === 's-mezcla') {
+        this.ajustes.mezcla = t.value as IdMezcla | 'auto';
+        this.sonar();
+        guardarAjustes(almacen, this.ajustes);
+        return this.pintarFicha();
       }
       const k = t.name.slice(2);
       this.cambiar({ [k]: k === 'cilindros' ? v : t.value }, true);
@@ -250,7 +261,7 @@ export class Pantalla {
       this.decirMarcha(Number(clave));
     } else {
       if (grupo === 'm') {
-        this.ajustes.mezcla[clave as keyof MezclaSonido] = v / 100;
+        this.ajustes.perillas[clave as ClavePerilla] = v / 100;
         this.sonar();
       } else {
         this.ajustes.volumen = v / 100;
@@ -371,7 +382,8 @@ export class Pantalla {
       this.saleEn = m.estado === 'encendido' ? 0.6 : 2;
     } else if (a === 'reparar') this.reparar();
     else if (a === 'lento') {
-      this.escena.lento = this.escena.lento === 0 ? 1 : this.escena.lento === 1 ? 1 / 200 : 0;
+      this.escena.lento = !this.escena.lento;
+      $('[data-a="lento"]').setAttribute('aria-pressed', String(this.escena.lento));
     } else if (a === 'cerrado') {
       const si = b?.getAttribute('aria-pressed') !== 'true';
       b?.setAttribute('aria-pressed', String(si));
@@ -383,7 +395,8 @@ export class Pantalla {
     } else if (a === 'mas-marcha') this.cambiar({ marchas: [...this.c.marchas, Math.max(RANGO_MARCHA.min, this.c.marchas.at(-1)! * 0.82)] }, true);
     else if (a === 'menos-marcha') this.cambiar({ marchas: this.c.marchas.slice(0, -1) }, true);
     else if (a === 'mezcla-normal') {
-      this.ajustes.mezcla = { ...MEZCLA_NORMAL };
+      this.ajustes.mezcla = 'auto';
+      this.ajustes.perillas = { ...PERILLAS_NORMALES };
       guardarAjustes(almacen, this.ajustes);
       this.sonar();
       this.pintarFicha();
@@ -453,11 +466,14 @@ export class Pantalla {
     const fila = (n: string, v: string, u: string, ayuda: string, d = '') => `<div><dt>${n}</dt><dd><b>${v}</b> ${u}${d}<small>${ayuda}</small></dd></div>`;
     const hp = r.potenciaKW * HP_POR_KW;
     const no = r.enciende ? null : '—';
+    const g = sacudidaG(c, r.masaKg, c.rpmCorte);
+    this.gAhora = g;
     $('#tm-cifras').innerHTML =
       fila('Potencia', no ?? fmt(hp), 'hp', r.enciende ? `a ${fmt(r.rpmPotencia)} rpm. Sube con más vueltas, aire y cilindrada` : 'no enciende', cambio(hp, antes ? antes.potenciaKW * HP_POR_KW : undefined, 0, true)) +
       fila('Par', no ?? fmt(r.parMaxNm), 'N·m', r.enciende ? `a ${fmt(r.rpmParMax)} rpm. Sube con cilindrada, compresión y turbo` : 'no enciende', cambio(r.parMaxNm, antes?.parMaxNm, 0, true)) +
       fila('Cilindrada', fmt(r.cilindradaCm3 / 1000, r.cilindradaCm3 < 1000 ? 2 : 1), 'L', 'Sube con diámetro, carrera y cilindros', cambio(r.cilindradaCm3 / 1000, antes ? antes.cilindradaCm3 / 1000 : undefined, 1, null)) +
       fila('Aguanta', fmt(r.rpmAguanta), 'rpm', 'Baja con la carrera; sube con mejores piezas', cambio(r.rpmAguanta, antes?.rpmAguanta, 0, true)) +
+      fila('Desbalance', fmt(g, 1), 'g', 'lo que los pistones no compensan entre sí, en el corte. Sube con vueltas y pistones grandes; 0 es equilibrado', cambio(g, this.gAntes, 1, false)) +
       fila('Peso', fmt(r.masaKg), 'kg', 'Estimado. Sube con la cilindrada y los turbos', cambio(r.masaKg, antes?.masaKg, 0, false)) +
       fila('Gasto a fondo', no ?? fmt(r.gastoLh), 'L/h', `Baja con mezcla pobre. Ralentí a ${fmt(r.rpmRalenti)} rpm`, cambio(r.gastoLh, antes?.gastoLh, 0, false));
     const avisos = [...r.avisos];
@@ -529,32 +545,33 @@ export class Pantalla {
       if (this.saleEn <= 0 && m.estado === 'encendido') m.salidaAFondo();
     }
     m.avanzar(dt);
-    for (const s of m.sacarSucesos()) {
-      if (s === 'cambio-sube') {
-        this.sonido.golpe('cambio');
-        if (this.c.petardeo > 20) this.escena.petardo(0.5 + this.c.petardeo / 200);
-      } else if (s === 'soplo') this.sonido.golpe('soplo');
-      else if (s === 'revienta') {
-        this.sonido.golpe('revienta');
+    const sucesos = m.sacarSucesos();
+    for (const s of sucesos) {
+      if (s === 'revienta') {
         this.escena.reventar();
         $('#tm-causa').textContent = m.causa;
         $('#tm-roto').hidden = false;
       } else if (s === 'no-enciende') this.decir('Gira pero no enciende: mira los avisos.');
     }
-    this.sonido.fijar(estadoSonido(m, this.c));
-    // Petardos a la vista al soltar el gas arriba, con el mismo humor que el sonido.
-    const alto = m.rpm / this.c.rpmCorte;
-    if (m.estado === 'encendido' && this.c.combustible !== 'diesel' && this.gasReciente > 0 && m.gas < 0.1 && !m.prueba?.activa && alto > 0.35 && Math.random() < dt * 9 * (this.c.petardeo / 100)) this.escena.petardo(0.4 + 0.5 * Math.random());
-    this.gasReciente = m.gas > 0.35 ? 1.6 : this.gasReciente - dt;
+    const golpes = this.sensacion.avanzar(dt, m, this.c, this.r, sucesos);
+    const e = this.sensacion.estado;
+    for (const g of golpes) {
+      this.sonido.golpe(g);
+      // La llama sale con el mismo petardo que se oye.
+      if (g.tipo === 'petardo' || (g.tipo === 'ladrido' && this.c.petardeo > 20)) this.escena.petardo(0.4 + 0.5 * g.fuerza);
+    }
+    if (e.petardeo > 0.1 && Math.random() < dt * 14 * e.petardeo) this.escena.petardo(0.35 + 0.5 * Math.random());
+    this.sonido.fijar(e);
     if (this.rehacer) {
       this.rehacer = false;
       this.escena.construir(this.c);
     }
     const gas = m.prueba?.activa ? 1 : m.gas;
-    this.escena.cuadro(dt, { rpm: m.rpm, gas, chispa: m.chispa, bar: m.bar, roto: m.estado === 'roto', dano: m.dano });
+    const calma = this.calma.matches;
+    const meneo = this.vibracion.avanzar(dt, e, m.par / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1);
+    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, bar: m.bar, roto: m.estado === 'roto', dano: m.dano });
     this.pintarMandos(gas, t);
   }
-  private gasReciente = 0;
 
   private pintarMandos(gas: number, t: number): void {
     const { m } = this;
@@ -589,7 +606,7 @@ export class Pantalla {
     const ds = p?.activa ? 'Parar la prueba' : 'Salida a fondo';
     if (salida.textContent !== ds) salida.textContent = ds;
     const f = this.escena.factor;
-    pon('tm-lento', m.rpm < 30 ? '' : f > 0.99 ? 'A velocidad real' : `Dibujo ${fmt(1 / f)} veces más lento`);
+    pon('tm-lento', m.rpm < 30 ? '' : f > 0.99 ? `${fmt(m.rpm / 60)} vueltas por segundo, a velocidad real. Temblor agrandado` : `Dibujo ${fmt(1 / f)} veces más lento`);
     const l = document.getElementById('tm-ahora');
     if (l) {
       const x = String(this.escala.x(Math.min(m.rpm, this.r.curva.at(-1)!.rpm)));

@@ -100,8 +100,16 @@ describe('marcha', () => {
     m.encender();
     andar(m, 2);
     m.gas = 1;
-    andar(m, 4);
-    cerca(m.rpm, c.rpmCorte, 0.05);
+    andar(m, 2);
+    let [menos, mas] = [1e9, 0];
+    for (let t = 0; t < 2; t += 0.005) {
+      m.avanzar(0.005);
+      menos = Math.min(menos, m.rpm);
+      mas = Math.max(mas, m.rpm);
+    }
+    // Con 60 % de petardeo corta y no suelta hasta un 78 % de las vueltas: rebota.
+    cerca(mas, c.rpmCorte, 0.03);
+    cerca(menos, c.rpmCorte * 0.78, 0.03);
     expect(m.estado).toBe('encendido');
   });
 
@@ -163,9 +171,11 @@ describe('guardados', () => {
     expect(leerUltimo(null)).toEqual(motorBase());
     const a = almacen();
     a.setItem('blocky.motores', '{roto');
-    a.setItem('blocky.motores.ajustes', '{"volumen":99,"mezcla":{"escape":-5}}');
+    a.setItem('blocky.motores.ajustes', '{"volumen":99,"mezcla":{"escape":-5},"perillas":{"grave":-5,"rasgado":"x"}}');
     expect(leerMios(a)).toEqual([]);
     expect(leerAjustes(a).volumen).toBe(1);
-    expect(leerAjustes(a).mezcla.escape).toBe(0);
+    expect(leerAjustes(a).mezcla).toBe('auto');
+    expect(leerAjustes(a).perillas.grave).toBe(0);
+    expect(leerAjustes(a).perillas.rasgado).toBe(1);
   });
 });

@@ -1,39 +1,22 @@
-// Taller de motores (F21) · del motor (sus medidas y lo que hace ahora) a lo que necesita el sintetizador. Puro.
+// Taller de motores (F21) · del motor (sus piezas) a lo que necesita el sintetizador. Lo que cambia mientras anda sale de `sensacion.ts`. Puro.
 import type { ConfigMotor } from './modelo';
-import { cilindradaCm3, detonacion, type ResultadoMotor } from './calculo';
+import type { ResultadoMotor } from './calculo';
 import { encendidos } from './encendido';
-import type { Marcha } from './marcha';
-import type { ConfigSonido, EstadoSonido, MezclaSonido } from './sintesis';
+import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
+import type { ConfigSonido } from './sintesis';
 
-export function configSonido(c: ConfigMotor, r: ResultadoMotor, mezcla: MezclaSonido): ConfigSonido {
+export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto'): ConfigSonido {
   return {
     cilindros: encendidos(c).map((e) => ({ enciende: e.enciende, bancada: e.bancada })),
-    cilindroCm3: cilindradaCm3(c) / c.cilindros,
     rpmCorte: c.rpmCorte,
-    largoM: c.escapeLargoM,
-    diametroMm: c.escapeDiametroMm,
-    silenciador: c.silenciador,
-    tubosParejos: c.tubosParejos,
-    cruce: c.cruce,
-    duracionLeva: c.levaDuracionGrados,
+    caracter: conPerillas(caracterDe(c, mezcla === 'auto' ? mezclaDe(c) : mezcla), perillas),
     temblor: r.temblor,
-    petardeo: c.combustible === 'diesel' ? 0 : c.petardeo,
+    tubosParejos: c.tubosParejos,
+    tamano: tamanoCilindro(c),
     diesel: c.combustible === 'diesel',
     soplador: c.aspiracion === 'turbo' ? 1 : c.aspiracion === 'compresor' ? 2 : 0,
-    presionBar: c.presionBar,
+    nivelSoplador: perillas.soplador,
     turboTamano: c.turboTamano,
-    mezcla,
-  };
-}
-
-export function estadoSonido(m: Marcha, c: ConfigMotor): EstadoSonido {
-  const gas = m.prueba?.activa ? 1 : m.gas;
-  return {
-    rpm: m.rpm,
-    gas: m.estado === 'encendido' ? gas : 0,
-    chispa: m.chispa,
-    bar: m.bar,
-    arrancando: m.estado === 'arrancando',
-    detona: m.estado === 'encendido' ? Math.max(0, detonacion(c, m.bar)) : 0,
+    arranqueHz: Math.min(2200, Math.max(700, 1240 / tamanoCilindro(c) ** 0.25)),
   };
 }

@@ -1,13 +1,17 @@
-// Taller de motores (F21) · el motor en 3D: pistones, bielas, cigüeñal, levas, válvulas, turbos y escape, hechos con las medidas elegidas. Girando de verdad no se vería nada:
-// se dibuja en cámara lenta, con el mismo orden de encendido que se oye. 1 unidad = 100 mm.
+// Taller de motores (F21) · el motor en 3D: pistones, bielas, cigüeñal, levas, válvulas, turbos y escape, hechos con las medidas elegidas. Giran a la
+// velocidad de verdad, con los mismos grados que se oyen; cuando dan más de un cuarto de vuelta por cuadro dejan estela (motion blur), como los vería el ojo. 1 unidad = 100 mm.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ConfigMotor } from './modelo';
 import { cilindradaCm3 } from './calculo';
-import { encendidos, type CilindroEncendido } from './encendido';
+import { encendidos, llenaCiclo, type CilindroEncendido } from './encendido';
+import type { Meneo } from './vibracion';
 
 const RAD = Math.PI / 180;
 const MM = 0.01;
+/** Copias de cada pieza en la estela. */
+const ESTELA = 7;
 
 interface Parte {
   e: CilindroEncendido;
@@ -27,6 +31,12 @@ interface Trozo {
 
 export interface CuadroEscena {
   rpm: number;
+  /** Los grados del cigüeñal, los mismos del sonido. */
+  grados: number;
+  temblor: number;
+  meneo: Meneo;
+  /** «Menos movimiento» del sistema: estela pareja, sin destellos. */
+  calma: boolean;
   gas: number;
   chispa: boolean;
   bar: number;
@@ -59,12 +69,31 @@ function bolaDeHumo(): THREE.DataTexture {
   return t;
 }
 
+/** Todo lo de adentro en una sola malla, sin el grupo: así se repite barato. */
+function fundir(de: THREE.Object3D): THREE.BufferGeometry {
+  de.updateMatrixWorld(true);
+  const quita = de.matrixWorld.clone().invert();
+  const l: THREE.BufferGeometry[] = [];
+  de.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) l.push(m.geometry.clone().applyMatrix4(m.matrixWorld.clone().premultiply(quita)));
+  });
+  const junta = mergeGeometries(l);
+  for (const g of l) g.dispose();
+  return junta;
+}
+
 export class EscenaMotor {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly escena = new THREE.Scene();
   private readonly camara = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
   private readonly orbita: OrbitControls;
+  /** Lo que se sacude: gira alrededor del cigüeñal sobre sus soportes de goma. */
+  private readonly soporte = new THREE.Group();
+  private readonly patas = new THREE.Group();
   private motor = new THREE.Group();
+  private estelas: { piston: THREE.InstancedMesh; biela: THREE.InstancedMesh; ciguenal: THREE.InstancedMesh } | null = null;
+  private moviles: THREE.MeshStandardMaterial[] = [];
   private ciguenal = new THREE.Group();
   private partes: Parte[] = [];
   private levas: THREE.Object3D[] = [];
@@ -77,13 +106,16 @@ export class EscenaMotor {
   private humo: THREE.Points;
   private humoEdad = 9;
   private grados = 0;
+  /** Grados del dibujo sin el salto de la estela. */
+  private lenta = 0;
   private llama = 0;
   private c: ConfigMotor | null = null;
   private radio = 0;
+  private biela = 1;
   private tam = 0;
   private cerrado = false;
-  /** Vueltas del dibujo por cada vuelta real; 0 = la que mejor se ve. */
-  lento = 0;
+  /** Cámara lenta: el dibujo gira como mucho a algo más de una vuelta por segundo. */
+  lento = false;
   /** Por cuánto se está frenando el dibujo ahora mismo (1 = velocidad real). */
   factor = 1;
 
@@ -102,7 +134,8 @@ export class EscenaMotor {
     piso.rotation.x = -Math.PI / 2;
     piso.name = 'piso';
     piso.receiveShadow = true;
-    this.escena.add(piso, this.motor);
+    this.soporte.add(this.motor);
+    this.escena.add(piso, this.patas, this.soporte);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(120 * 3), 3));
     this.humo = new THREE.Points(g, new THREE.PointsMaterial({ color: 0x5a626b, map: bolaDeHumo(), size: 1.6, transparent: true, opacity: 0, depthWrite: false }));
@@ -146,13 +179,19 @@ export class EscenaMotor {
   construir(c: ConfigMotor): void {
     const antes = this.c;
     this.c = c;
-    this.motor.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-      for (const x of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) x.dispose();
-    });
-    this.motor.clear();
+    for (const g of [this.motor, this.patas]) {
+      g.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose();
+        if (o instanceof THREE.InstancedMesh) o.dispose();
+        for (const x of Array.isArray(m.material) ? m.material : m.material ? [m.material] : []) x.dispose();
+      });
+      g.clear();
+    }
     this.motor.position.set(0, 0, 0);
+    this.soporte.position.set(0, 0, 0);
+    this.soporte.rotation.set(0, 0, 0);
+    this.soporte.updateMatrixWorld(true);
     this.trozos = null;
     this.humoEdad = 9;
     this.levas = [];
@@ -179,6 +218,9 @@ export class EscenaMotor {
     const oscuro = this.mat('--piece-wheel', { metalness: 0.4 });
     const claro = this.mat('--piece-wing');
     const naranja = this.mat('--piece-motor');
+    const munon = this.mat('--riel', { metalness: 0.6, roughness: 0.35 });
+    const brazos = this.mat('--piece-wheel', { metalness: 0.4 });
+    this.moviles = [claro, naranja, munon, brazos];
     const tapa = this.mat('--piece-motor', { transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
     const camisa = this.mat('--piece-structure', { transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
     this.bloque.push(tapa, camisa);
@@ -193,14 +235,14 @@ export class EscenaMotor {
       if (pines.has(clave)) continue;
       pines.add(clave);
       const g = new THREE.Group();
-      const pin = this.malla(new THREE.CylinderGeometry(radioPin, radioPin, paso * 0.5, 18), acero);
+      const pin = this.malla(new THREE.CylinderGeometry(radioPin, radioPin, paso * 0.5, 18), munon);
       pin.rotation.x = Math.PI / 2;
       pin.position.y = r;
       g.add(pin);
       for (const s of [-1, 1]) {
-        const brazo = this.malla(new THREE.BoxGeometry(radioPin * 2.6, r * 1.9 + radioPin * 2, paso * 0.13), oscuro);
+        const brazo = this.malla(new THREE.BoxGeometry(radioPin * 2.6, r * 1.9 + radioPin * 2, paso * 0.13), brazos);
         brazo.position.set(0, r * 0.05, s * paso * 0.3);
-        const peso = this.malla(new THREE.CylinderGeometry(r * 0.95 + radioPin, r * 0.95 + radioPin, paso * 0.13, 24, 1, false, Math.PI / 2, Math.PI), oscuro);
+        const peso = this.malla(new THREE.CylinderGeometry(r * 0.95 + radioPin, r * 0.95 + radioPin, paso * 0.13, 24, 1, false, Math.PI / 2, Math.PI), brazos);
         peso.rotation.x = Math.PI / 2;
         peso.position.set(0, -radioPin * 0.4, s * paso * 0.3);
         g.add(brazo, peso);
@@ -220,6 +262,7 @@ export class EscenaMotor {
     marca.position.set(0, radioVol * 0.6, volante.position.z - 0.05 - 0.006 * c.volanteKg);
     this.ciguenal.add(eje, volante, marca);
     this.motor.add(this.ciguenal);
+    const geoCiguenal = fundir(this.ciguenal);
     // — Cilindros —
     const rVal = d * 0.17;
     const altoCamisa = r * 2 + altoP * 1.1;
@@ -299,6 +342,7 @@ export class EscenaMotor {
       this.motor.add(g);
       return { e, grupo: g, piston, biela, fuego, valvulas, tubo };
     });
+    this.ponerEstelas(this.partes[0]!, geoCiguenal);
     // — Cárter —
     if (!esRadial) {
       const carter = new THREE.Mesh(new THREE.BoxGeometry((r + radioPin) * 2.5, (r + radioPin) * 2.3, largo + d * 0.25), tapa);
@@ -311,10 +355,12 @@ export class EscenaMotor {
     this.ponerEscape(c, es, { d, arriba, largo, esRadial });
     this.ponerSoplador(c, { d, arriba, largo, esRadial });
     this.radio = r;
+    this.biela = L;
     this.verCerrado(this.cerrado);
-    // Apoyado en el piso.
     const caja = new THREE.Box3().setFromObject(this.motor);
-    this.motor.position.y = -caja.min.y;
+    // Sobre un banco: el cárter queda en alto aunque el escape no lo levante.
+    const bajoCarter = esRadial ? -arriba : -(r + radioPin) * 1.15;
+    this.motor.position.y = Math.max(-caja.min.y + d * 0.06, d * 0.5 - bajoCarter);
     const centro = caja.getCenter(new THREE.Vector3());
     this.motor.position.z = -centro.z;
     this.motor.position.x = -centro.x;
@@ -322,9 +368,43 @@ export class EscenaMotor {
     const nuevo = Math.hypot(tam.x, tam.y, tam.z) / 2;
     const cambio = !antes || Math.abs(nuevo / this.tam - 1) > 0.12 || antes.disposicion !== c.disposicion;
     this.tam = nuevo;
-    this.orbita.target.set(0, tam.y / 2, 0);
+    this.ponerPatas(esRadial, bajoCarter, (r + radioPin) * 0.95, largo * 0.38, d, paso);
+    this.orbita.target.set(0, this.motor.position.y + centro.y, 0);
     if (cambio) this.encuadrar(!antes);
     this.posar();
+  }
+
+  /** Las piezas que se mueven, repetidas y casi transparentes: juntas pintan el recorrido de un cuadro. */
+  private ponerEstelas(una: Parte, ciguenal: THREE.BufferGeometry): void {
+    const [claro, naranja, , brazos] = this.moviles as [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial, THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
+    const haz = (g: THREE.BufferGeometry, m: THREE.MeshStandardMaterial, n: number) => {
+      const velo = m.clone();
+      Object.assign(velo, { transparent: true, depthWrite: false, opacity: 0 });
+      const o = new THREE.InstancedMesh(g, velo, n);
+      o.frustumCulled = false;
+      o.visible = false;
+      this.motor.add(o);
+      return o;
+    };
+    const n = this.partes.length * ESTELA;
+    this.estelas = { piston: haz(fundir(una.piston), claro, n), biela: haz(fundir(una.biela), naranja, n), ciguenal: haz(ciguenal, brazos, ESTELA) };
+  }
+
+  /** El banco: patas fijas con tacos de goma. Contra ellas se ve cuánto se mueve el bloque. */
+  private ponerPatas(esRadial: boolean, bajo: number, x: number, z: number, d: number, paso: number): void {
+    const pata = this.mat('--piece-wheel', { metalness: 0.4 });
+    const goma = this.mat('--accent');
+    const m = this.motor.position;
+    const pone = (px: number, pz: number, tope: number) => {
+      const alto = tope - d * 0.16;
+      const p = this.malla(new THREE.BoxGeometry(d * 0.26, alto, d * 0.26), pata);
+      p.position.set(px, alto / 2, pz);
+      const g = this.malla(new THREE.CylinderGeometry(d * 0.17, d * 0.17, d * 0.16, 20), goma);
+      g.position.set(px, tope - d * 0.08, pz);
+      this.patas.add(p, g);
+    };
+    if (esRadial) pone(m.x, m.z - paso * 0.95, m.y + d * 0.1);
+    else for (const sx of [-1, 1]) for (const sz of [-1, 1]) pone(m.x + sx * x, m.z + sz * z, m.y + bajo);
   }
 
   private puntoColector(c: ConfigMotor, e: CilindroEncendido, m: { d: number; arriba: number; largo: number; esRadial: boolean }): THREE.Vector3 {
@@ -478,6 +558,7 @@ export class EscenaMotor {
   /** Vuela en pedazos: los pistones y las bielas salen disparados y sale humo. */
   reventar(): void {
     if (this.trozos) return;
+    this.velar(0, 0, true);
     const cosas: THREE.Object3D[] = [];
     for (const p of this.partes) cosas.push(p.piston, p.biela, p.valvulas[0], p.valvulas[1]);
     this.trozos = cosas.map((o, i) => {
@@ -493,21 +574,23 @@ export class EscenaMotor {
     (this.humo.material as THREE.PointsMaterial).size = this.tam * 0.42;
   }
 
+  /** Altura del pistón y ángulo de su biela con el cigüeñal a `a` radianes de su cilindro. */
+  private brazo(a: number): { y: number; x: number; m: number; giro: number } {
+    const { radio: r, biela: l } = this;
+    return { y: r + l - bajaPiston(a, r, l), x: r * Math.sin(a), m: r * Math.cos(a), giro: Math.asin((r * Math.sin(a)) / l) };
+  }
+
   private posar(): void {
     const c = this.c!;
-    const r = this.radio;
     this.ciguenal.rotation.z = -this.grados * RAD;
     if (this.trozos) return;
-    const l0 = r * 2 * 1.65;
-    const aleja = c.disposicion === 'radial' ? Math.max(0, (c.diametroMm * MM * 0.62) / Math.sin(Math.PI / c.cilindros) - l0) : 0;
-    const l = l0 + aleja;
     const alzada = c.levaAlzadaMm * MM * 1.4;
     for (const p of this.partes) {
       const ciclo = (((this.grados - p.e.enciende) % 720) + 720) % 720;
-      const a = ciclo * RAD;
-      p.piston.position.y = r + l - bajaPiston(a, r, l);
-      p.biela.position.set(r * Math.sin(a), r * Math.cos(a), 0);
-      p.biela.rotation.z = Math.asin((r * Math.sin(a)) / l);
+      const b = this.brazo(ciclo * RAD);
+      p.piston.position.y = b.y;
+      p.biela.position.set(b.x, b.m, 0);
+      p.biela.rotation.z = b.giro;
       const esc = abreValvula(ciclo, 360 - c.levaSeparacionGrados, c.levaDuracionGrados);
       const adm = abreValvula(ciclo, 360 + c.levaSeparacionGrados, c.levaDuracionGrados);
       p.valvulas[0].position.y = p.valvulas[0].userData.y - adm * alzada;
@@ -519,18 +602,76 @@ export class EscenaMotor {
     }
   }
 
-  cuadro(dtS: number, e: CuadroEscena): void {
-    // Cámara lenta sola: el dibujo no pasa de unas 1,2 vueltas por segundo.
-    const rps = e.rpm / 60;
-    const quiere = this.lento > 0 ? this.lento : rps > 0 ? Math.min(1, (0.35 + 0.95 * Math.min(1, e.rpm / Math.max(1, this.c?.rpmCorte ?? 7000))) / rps) : 1;
-    this.factor = quiere;
-    if (!e.roto) this.grados = (this.grados + rps * 360 * quiere * dtS) % 720;
-    this.posar();
-    if (!this.trozos) {
+  private readonly m1 = new THREE.Matrix4();
+  private readonly m2 = new THREE.Matrix4();
+
+  /** Las copias de la estela, repartidas por lo que se movió cada pieza en el cuadro. */
+  private velar(estela: number, barre: number, calma: boolean): void {
+    const v = this.estelas;
+    if (!v) return;
+    const se = estela > 0.01;
+    for (const m of this.moviles) {
+      m.opacity = 1 - estela * (calma ? 1 : 0.62);
+      if (m.transparent !== se) {
+        m.transparent = se;
+        m.needsUpdate = true;
+      }
+    }
+    for (const o of [v.piston, v.biela, v.ciguenal]) {
+      o.visible = se;
+      (o.material as THREE.Material).opacity = estela * 0.3;
+    }
+    if (!se) return;
+    const { m1, m2 } = this;
+    let i = 0;
+    for (let k = 0; k < ESTELA; k++) {
+      const g = (this.lenta - ((k + (calma ? 0.5 : Math.random())) / ESTELA) * Math.min(360, barre)) * RAD;
+      v.ciguenal.setMatrixAt(k, m1.makeRotationZ(-g));
       for (const p of this.partes) {
-        const ciclo = (((this.grados - p.e.enciende) % 720) + 720) % 720;
-        p.fuego.material.opacity = e.chispa && e.rpm > 300 && ciclo < 110 ? (1 - ciclo / 110) * (0.35 + 0.65 * e.gas) : 0;
-        p.fuego.visible = p.fuego.material.opacity > 0.01;
+        const b = this.brazo(g - p.e.enciende * RAD);
+        v.piston.setMatrixAt(i, m2.multiplyMatrices(p.grupo.matrix, m1.makeTranslation(0, b.y, 0)));
+        v.biela.setMatrixAt(i, m2.multiplyMatrices(p.grupo.matrix, m1.makeRotationZ(b.giro).setPosition(b.x, b.m, 0)));
+        i++;
+      }
+    }
+    for (const o of [v.piston, v.biela, v.ciguenal]) o.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Mueve el bloque entero alrededor del cigüeñal. */
+  private menear(m: Meneo): void {
+    const { x, y } = this.motor.position;
+    const a = m.ladeo * RAD;
+    const s = Math.sin(a);
+    const c = Math.cos(a);
+    this.soporte.rotation.set(m.cabeceo * RAD, 0, a);
+    this.soporte.position.set(x - (x * c - y * s) + m.x * this.tam, y - (x * s + y * c) + m.y * this.tam, 0);
+  }
+
+  cuadro(dtS: number, e: CuadroEscena): void {
+    const rps = e.rpm / 60;
+    const lenta = rps > 0 ? Math.min(1, (0.35 + 0.95 * Math.min(1, e.rpm / Math.max(1, this.c?.rpmCorte ?? 7000))) / rps) : 1;
+    this.factor = this.lento ? lenta : 1;
+    // Grados que da en este cuadro. Pasado un cuarto de vuelta, la pieza ya no se ve: se ve su recorrido.
+    const avance = rps * 360 * this.factor * dtS;
+    const estela = this.lento || this.trozos ? 0 : THREE.MathUtils.smoothstep(avance, 45, 170);
+    if (this.lento) this.lenta += avance;
+    else this.lenta = e.grados;
+    const barre = Math.min(720, avance);
+    // Un punto al azar del recorrido: si fuera siempre el mismo, a 3 600 rpm y 60 cuadros por segundo los pistones se verían quietos (efecto rueda de carreta).
+    if (!e.roto) this.grados = this.lenta - (e.calma ? 0.5 : Math.random()) * barre * estela;
+    this.posar();
+    this.velar(estela, barre, e.calma);
+    this.menear(e.meneo);
+    if (!this.trozos) {
+      const seguido = 0.22 * (0.35 + 0.65 * e.gas);
+      for (const p of this.partes) {
+        const g = this.lenta - p.e.enciende;
+        const vuelta = Math.floor(g / 720);
+        const ciclo = g - vuelta * 720;
+        const destello = ciclo < 110 && llenaCiclo(vuelta, this.partes.indexOf(p), e.temblor, e.gas) > 0.3 ? (1 - ciclo / 110) * (0.35 + 0.65 * e.gas) : 0;
+        const o = e.chispa && e.rpm > 300 ? destello * (1 - estela) + seguido * estela * (e.calma ? 1 : 0.7 + 0.6 * Math.random()) : 0;
+        p.fuego.material.opacity = o;
+        p.fuego.visible = o > 0.01;
       }
     } else {
       const piso = -this.motor.position.y;
@@ -571,7 +712,7 @@ export class EscenaMotor {
       x.scale.set(0.6 + this.llama * 0.6, this.llama, 0.6 + this.llama * 0.6);
     }
     for (const t of this.turbinas) t.rotation.z -= dtS * (1 + 26 * Math.min(1, e.bar)) * (e.rpm > 50 ? 1 : 0);
-    for (const t of this.rotores) t.rotation.z += dtS * rps * quiere * 2 * Math.PI * 2 * t.userData.s;
+    for (const t of this.rotores) t.rotation.z += dtS * rps * this.factor * 2 * Math.PI * 2 * t.userData.s;
     this.orbita.update();
     this.renderer.render(this.escena, this.camara);
   }
