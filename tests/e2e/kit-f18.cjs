@@ -189,9 +189,15 @@ async function probar(nav, t, grande) {
       const r = document.querySelector(`[data-kit-pieza="${u}"]`).getBoundingClientRect();
       return { x: r.x + 40, y: r.y + r.height / 2 };
     }, uid);
+    const suelta = () => ve('[data-kit-demas]');
     const s = await silueta('m4');
-    await arrastrar(await fila('m4'), { x: s.x, y: s.y + 330 });
-    afirmar((await kit()).hechas === 3, 'soltarla lejos no pone nada');
+    await arrastrar(await fila('m4'), { x: 8, y: 8 });
+    afirmar((await kit()).hechas === 3 && !(await suelta()), 'soltarla fuera de la escena la devuelve a la lista');
+    await arrastrar(await fila('m4'), { x: s.x - 160, y: s.y + 200 }, () => foto('arrastrando-lejos'));
+    afirmar((await kit()).hechas === 3 && (await suelta()), 'soltarla lejos la deja suelta: no cuenta para el kit y el panel lo dice');
+    await foto('suelta');
+    await tocar('[data-accion="deshacer"]');
+    afirmar(!(await suelta()), 'un Deshacer la devuelve a la lista');
     // Con el dedo, la pieza va 64 px por encima.
     await arrastrar(await fila('m4'), { x: s.x + 8, y: s.y + (t.tactil ? 64 : 0) + 8 }, () => foto('arrastrando'));
     afirmar(await van(4), 'soltarla sobre su silueta la pone');

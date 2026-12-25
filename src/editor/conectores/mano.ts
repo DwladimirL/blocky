@@ -122,7 +122,7 @@ function problemaDePose(g: GrafoVehiculo, s: SitioPose): string | null {
 const SUELO_LEJOS_M = 60;
 
 /** Dónde corta el rayo el suelo, o null si no lo toca o lo toca lejísimos. */
-function sueloBajoRayo(r: RayoVehiculo, alturaM: number): Pick<SitioSuelo, 'x' | 'z'> | null {
+export function sueloBajoRayo(r: RayoVehiculo, alturaM: number): Pick<SitioSuelo, 'x' | 'z'> | null {
   const [o, d] = [new Vector3(...r.origen), new Vector3(...r.dir).normalize()];
   const t = d.y < -1e-3 ? (alturaM - o.y) / d.y : -1;
   if (t <= 0 || t > SUELO_LEJOS_M) return null;
