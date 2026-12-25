@@ -188,6 +188,8 @@ async function sinF12(ctx) {
   await esperar(400);
   afirmar((await page.locator('[data-prueba="pieza-cinta"] >> visible=true').count()) === 0, 'con ?f12=0 la Cinta no está en la paleta');
   await page.locator('[data-accion="probar"] >> visible=true').first().click();
+  // La Cinta va sin unir a propósito: desde F18 se avisa antes de entrar.
+  await page.click('[data-prueba="aviso-probar-igual"]');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 8000 });
   await esperar(500);
   const aviso = await page.evaluate(() => document.querySelector('[data-prueba="aviso12"]:not([hidden])')?.dataset.tipo ?? null);

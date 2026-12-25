@@ -64,6 +64,13 @@ describe('el panel del kit', () => {
     expect(textoPista(1, false, true)?.teclas).toBe(true);
   });
 
+  it('una etapa que se reabre ofrece seguir en la próxima sin terminar, y nada si no queda ninguna', () => {
+    const armado = (menos: string[]) => ({ ...carro, piezas: carro.piezas.filter((p) => !menos.includes(p.uid)), uniones: carro.uniones.filter((u) => !menos.includes(u.a.pieza) && !menos.includes(u.b.pieza)) });
+    expect(ver(carro, armado(['b5', 'r1'])).secundaria).toEqual({ id: 'dejar-asi', texto: 'Dejarlo así y seguir en la etapa 2' });
+    const v = ver(carro, armado(['b5']));
+    expect([v.atras, v.secundaria]).toEqual([true, null]);
+  });
+
   it('enPlural', () => {
     expect(['rueda', 'bloque', 'motor eléctrico', 'pistón de motor', 'tanque de combustible'].map(enPlural)).toEqual(['ruedas', 'bloques', 'motores eléctricos', 'pistones de motor', 'tanques de combustible']);
   });

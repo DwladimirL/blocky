@@ -25,6 +25,12 @@ describe('copia de rescate: leer', () => {
     expect(CLAVE_RESCATE).toBe('blocky:rescate');
   });
 
+  it('con un kit a medio armar guarda también su referencia, fuera del vehículo (F18, D-160)', () => {
+    const r = leerRescate(textoRescate(PUERTA_EJEMPLO, DESPUES, CARRO_EJEMPLO));
+    expect(r).toMatchObject({ armando: serializarGrafo(CARRO_EJEMPLO), vehiculo: serializarGrafo(PUERTA_EJEMPLO) });
+    expect((r as { vehiculo: object }).vehiculo).not.toHaveProperty('armando');
+  });
+
   it('lee el vehículo y la hora; el texto lo abre leerGrafo tal cual (como un plano)', () => {
     const texto = textoRescate(CARRO_EJEMPLO, DESPUES);
     const r = leerRescate(texto);

@@ -3,7 +3,7 @@
 // - estados: tomar de la lista, arrastrar, lo que está mal puesto (fuera de lugar, otra medida, de más, la etapa que se reabre), salir a medias, recargar y seguir, y los planos.
 // - carro: el kit del carro tocando sus siluetas, sin que la cámara se mueva, y se maneja.
 // - ritmo: comparar y volver a armar la silueta con 100 piezas y 40 en silueta (p90 ≤ 8 ms cada uno) y lo que suma al dibujo (`TOPE_SILUETA`).
-// Uso: node tests/e2e/kit-f18.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño, PARTE=tareas, estados, carro o ritmo una parte, PUERTO=<n> permite correrlos a la vez y CAPTURAS=<carpeta>.
+// Uso: node tests/e2e/kit-f18.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño, PARTE=tareas, estados, carro, archivo o ritmo una parte, PUERTO=<n> permite correrlos a la vez y CAPTURAS=<carpeta>.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -309,6 +309,52 @@ async function probar(nav, t, grande) {
     await tecla('Escape');
     await esperar(500);
     afirmar(await ve('.bl-kit'), 'al volver, el panel sigue en «¡Listo!»');
+    // Con una pieza suelta al lado, el «Probar» del panel avisa como el de arriba.
+    await cambiar((g) => ({ ...g, piezas: [...g.piezas, { uid: 'mio', tipo: 'bloque', posicion: [3, 0.25, 3], rotacion: [0, 0, 0], enGrilla: true }] }));
+    await tocar('[data-prueba="kit-probar"]');
+    afirmar((await ve('[data-prueba="aviso-sueltas"]')) && (await page.evaluate(() => document.querySelector('#bl-app').dataset.modo)) !== 'manejo', 'con una suelta, «Probar» del panel avisa antes de entrar');
+    await tocar('[data-prueba="aviso-probar-igual"]');
+    afirmar(await page.waitForFunction(() => document.querySelector('#bl-app').dataset.modo === 'manejo', null, { timeout: 20000 }).then(() => true, () => false), 'y «Probar igual» entra');
+    await tecla('Escape');
+    await esperar(500);
+    // Tras una prueba sale «Última prueba» abajo: no puede tapar la ✕ de la pregunta.
+    await cambiar((g) => {
+      const r = g.piezas.find((p) => p.tipo === 'rueda').uid;
+      return { ...g, piezas: g.piezas.filter((p) => p.uid !== r), uniones: g.uniones.filter((u) => u.a.pieza !== r && u.b.pieza !== r) };
+    });
+    await tocar('[data-prueba="kit-salir"]');
+    const tapa = await page.evaluate(() => {
+      const r = document.querySelector('[data-prueba="kit-no-salir"]').getBoundingClientRect();
+      const e = [0.2, 0.5, 0.8].flatMap((x) => [0.2, 0.5, 0.8].map((y) => document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)));
+      return e.filter((x) => !x?.closest('[data-prueba="kit-no-salir"]')).length;
+    });
+    afirmar(tapa === 0, `nada tapa la ✕ de «¿Salir del kit?» después de probar (${tapa} de 9 puntos)`);
+    await tocar('[data-prueba="kit-no-salir"]');
+  }
+
+  if (PARTE === '' || PARTE === 'archivo') {
+    // Un kit a medio armar viaja en su archivo: en otro aparato sigue donde iba.
+    await abrirKit('kit-carro');
+    await tocar('[data-prueba="kit-completar"]');
+    const antes = await kit();
+    await tocar('[data-prueba="kit-salir"]');
+    await tocar('[data-prueba="kit-seguir-despues"]');
+    await esperar(400);
+    await tocar('[data-prueba="planos"]');
+    const [bajada] = await Promise.all([page.waitForEvent('download'), tocar('.bl-planos [data-accion="exportar"]')]);
+    const texto = fs.readFileSync(await bajada.path());
+    await deCero();
+    await tocar('[data-prueba="planos"]');
+    await page.setInputFiles('.bl-planos__importar input', { name: 'kit.blocky.json', mimeType: 'application/json', buffer: texto });
+    await esperar(900);
+    const despues = await kit();
+    afirmar(antes.hechas > 0 && !antes.listo && despues?.hechas === antes.hechas && despues.total === antes.total, `un kit a medias exportado e importado sigue en ${despues?.hechas} de ${despues?.total}`);
+    // La copia de rescate también lo lleva.
+    await page.evaluate(() => window.__blocky.fallo.probar());
+    await esperar(300);
+    const copia = await page.evaluate(() => JSON.parse(localStorage.getItem('blocky:rescate') ?? '{}').armando?.grafo?.kit?.etapas?.length ?? 0);
+    afirmar(copia > 0, `la copia de rescate guarda el kit con sus ${copia} etapas`);
+    errores.splice(0, errores.length, ...errores.filter((e) => !e.includes('Fallo de prueba')));
   }
 
   if (PARTE === '' || PARTE === 'ritmo') {

@@ -26,14 +26,23 @@ function registrarEstabilidad(ctx: Contexto) {
   const { modelo, almacen, escena } = ctx;
   instalarEnConsola();
   let placa: PlacaFallo | null = null;
+  /** El kit a medio armar, para seguirlo después. Si el fallo es suyo, se guarda el vehículo sin él. */
+  const kitAMedias = () => {
+    try {
+      return ctx.kit?.armando ?? null;
+    } catch {
+      return null;
+    }
+  };
   const vigia = crearVigia({
     guardar: () => {
       const grafo = modelo.grafo;
       if (!grafo.piezas.length) return 'no había piezas que guardar';
+      const armando = kitAMedias();
       let copia = true;
       try {
         // BL-VR-10: con la hora, para que al abrir se compare con lo autoguardado.
-        localStorage.setItem(CLAVE_RESCATE, textoRescate(grafo, new Date().toISOString()));
+        localStorage.setItem(CLAVE_RESCATE, textoRescate(grafo, new Date().toISOString(), armando));
       } catch (e) {
         copia = false;
         registro.anotar('warn', `[rescate] sin copia en localStorage: ${e instanceof Error ? e.message : String(e)}`);
@@ -42,7 +51,7 @@ function registrarEstabilidad(ctx: Contexto) {
         // IndexedDB es asíncrono: se lanza ya y, si la página sigue viva, queda en «Planos». La copia de localStorage ya está.
         void almacen
           .porNombre(NOMBRE_PLANO_RESCATE)
-          .then((previo) => almacen.guardar(crearPlano(grafo, NOMBRE_PLANO_RESCATE, null, previo?.id, previo?.creado)))
+          .then((previo) => almacen.guardar(crearPlano(grafo, NOMBRE_PLANO_RESCATE, null, previo?.id, previo?.creado, armando)))
           .catch((e: unknown) => registro.anotar('warn', `[rescate] no quedó en Planos: ${e instanceof Error ? e.message : String(e)}`));
         return `tu vehículo (${grafo.piezas.length} piezas) quedó guardado: ábrelo en Planos → «${NOMBRE_PLANO_RESCATE}»`;
       }

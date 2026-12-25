@@ -203,10 +203,17 @@ async function recorrido(navegador, t, datos) {
   await tocarEn(await piezaEnPantalla(puestas[1]));
   const sel = (await estado()).seleccion.seleccion;
   afirmar(sel.tipo === 'varias' && sel.piezas.length === 2, `las dos ruedas elegidas (${sel.tipo})`);
-  afirmar(await page.locator('.bl-ctx [data-accion=volteado]:not([aria-disabled]) >> visible=true').count() === 1, 'SM5: «Volteado» está en la barra, junto a Duplicar');
-  afirmar(await page.locator('.bl-ctx [data-accion=espejo] >> visible=true').count() === 1, 'SM1: «⇋ Espejo» es el primer botón de la barra');
-  if (t.tactil) await tocar('.bl-ctx [data-accion=volteado]');
-  else await tecla('Control+Shift+KeyD');
+  // F18: Separar tomó el primer lugar de la barra; «Volteado» y «Espejo» están en «Más», a un toque.
+  await tocar('[data-prueba="ctx-mas"]');
+  afirmar(await page.locator('[data-accion=volteado]:not([aria-disabled]) >> visible=true').count() === 1, 'SM5: «Volteado» está en «Más»');
+  afirmar(await page.locator('[data-accion=espejo] >> visible=true').count() === 1, 'SM1: «⇋ Espejo» está en «Más»');
+  if (t.tactil) await tocar('[data-accion=volteado]');
+  else {
+    // Con teclado se abrió solo para mirar: el atajo no pasa por «Más», y ese toque no es un paso de la tarea.
+    cuenta--;
+    registro.pop();
+    await tecla('Control+Shift+KeyD');
+  }
   let g = (await estado()).grafo;
   const ruedas = g.piezas.filter(esRueda);
   afirmar(ruedas.length === 4, `Volteado: 4 ruedas (${ruedas.length})`);
@@ -224,7 +231,8 @@ async function recorrido(navegador, t, datos) {
   await soltarTodo();
   if (t.tactil) {
     await tocarEn(await piezaEnPantalla(puestas[1]));
-    await tocar('.bl-ctx [data-accion=espejo]');
+    await tocar('[data-prueba="ctx-mas"]');
+    await tocar('[data-accion=espejo]');
   } else await tecla('KeyM');
   afirmar(await f10('espejo'), 'el espejo se enciende');
   afirmar(await f10('planoEspejoVisible'), 'SM2: se ve el plano X = 0');

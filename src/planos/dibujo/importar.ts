@@ -10,6 +10,8 @@ export type AlmacenImportar = Pick<AlmacenPlanos, 'cargar' | 'guardar' | 'listar
 /** Lo que trae un archivo importado: el vehículo (lo que se abre) y, si era un plano entero, su id y nombre. */
 export interface ArchivoImportado {
   vehiculo: unknown;
+  /** F18 (D-160): la referencia del kit que se estaba armando. Sin validar: la revisa `leerArmandoDePlano`. */
+  armando?: PlanoGuardado['armando'];
   id?: string;
   nombre?: string;
 }
@@ -25,7 +27,11 @@ export function leerArchivoImportado(texto: string): ArchivoImportado {
   }
   if (datos && typeof datos === 'object' && 'vehiculo' in datos && typeof (datos as { id?: unknown }).id === 'string') {
     const p = datos as Partial<PlanoGuardado>;
-    return { vehiculo: p.vehiculo, id: p.id, ...(typeof p.nombre === 'string' ? { nombre: p.nombre } : {}) };
+    return { vehiculo: p.vehiculo, id: p.id, ...(typeof p.nombre === 'string' ? { nombre: p.nombre } : {}), ...(p.armando ? { armando: p.armando } : {}) };
+  }
+  if (datos && typeof datos === 'object' && 'armando' in datos) {
+    const { armando, ...vehiculo } = datos as { armando?: PlanoGuardado['armando'] };
+    return { vehiculo, ...(armando ? { armando } : {}) };
   }
   return { vehiculo: datos };
 }
@@ -50,6 +56,7 @@ export async function guardarImportado(
   nombre: string,
   idArchivo?: string,
   miniatura: string | null = null,
+  armando: GrafoVehiculo | null = null,
 ): Promise<{ plano: PlanoGuardado; copia: boolean }> {
   const lista = await almacen.listar();
   const usados = new Set(lista.map((p) => p.nombre));
@@ -58,7 +65,7 @@ export async function guardarImportado(
   // Una copia siempre lleva su número, aunque su nombre no estuviera: así se ve que es otra copia del mismo plano.
   const final = copia ? nombreLibre(nombre, new Set([...usados, nombre])) : nombre;
   const id = idArchivo && !idOcupado ? idArchivo : nuevoId();
-  const plano = crearPlano(grafo, final, miniatura, id);
+  const plano = crearPlano(grafo, final, miniatura, id, undefined, armando);
   await almacen.guardar(plano);
   return { plano, copia };
 }
