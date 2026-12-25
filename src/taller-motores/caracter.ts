@@ -1,0 +1,131 @@
+// Taller de motores (F21) · el carácter del sonido: cuatro mezclas afinadas a oído en un banco de sonido propio, y cómo las mueven las piezas de cada motor. Puro.
+import type { ConfigMotor } from './modelo';
+import { cilindradaCm3 } from './calculo';
+import type { Caracter } from './sintesis';
+
+export type IdMezcla = 'cavernoso' | 'clasico' | 'biturbo' | 'agudo';
+
+/** Afinadas a oído sobre motores de 8 cilindros. No son cálculos: no se redondean ni se «corrigen». */
+export const MEZCLAS: Record<IdMezcla, { nombre: string; nota: string; caracter: Caracter }> = {
+  cavernoso: {
+    nombre: 'Cavernoso',
+    nota: 'Murmullo hondo abajo, metal y petardos arriba.',
+    caracter: {
+      primarios: 0.42, cola: 3.05, resonancia: 0.82, apertura: 0.58, camara: 0.7, dual: 0.88, tuboH: 0.55, colector: 1, radiacion: 0.38, asimetria: 1.16, valvula: 0.6, turbinas: 0,
+      rasgado: 0.58, restallido: 0.52, grave: 0.72, cajaHz: 84, cajaQ: 0.7, flujo: 0.26, barrido: 0.32, desequilibrio: 0.38, mutacion: 0.9, aspiracion: 0.09, etapas: 0, mecanico: 0.2, metal: 0.46, metalHz: 470,
+      petardos: 1.9, petardoHz: 118, petardoSeco: 0.22, petardoDentro: 0.45, oscA: 2, oscANivel: 0.28, oscB: 6, oscBNivel: 0.2, ordenA: 0.5, ordenADb: 4, ordenB: 4, ordenBDb: 3.5,
+      microfono: 0.46, ancho: 2, espacio: 0.6, difusion: 0.383, aireHz: 7500, opacidad: 0.34, corteGraves: 30, dbGrave: 4.5, dbGolpe: 1, dbMedio: -2.5, dbTrompeta: 6, dbRasgado: 3.5, rasgadoHz: 1900, dbFilo: 3.5, dbAgudo: 1.5, compensa: 0.836,
+    },
+  },
+  clasico: {
+    nombre: 'Clásico',
+    nota: 'Borboteo oscuro, válvulas y engranes que se oyen.',
+    caracter: {
+      primarios: 1.45, cola: 3.821, resonancia: 0.845, apertura: 0.208, camara: 0.834, dual: 0.816, tuboH: 0, colector: 0.65, radiacion: 0.3, asimetria: 1.107, valvula: 0.25, turbinas: 0,
+      rasgado: 0.066, restallido: 0.35, grave: 0.945, cajaHz: 78, cajaQ: 0.623, flujo: 0.32, barrido: 0.38, desequilibrio: 0.107, mutacion: 0.55, aspiracion: 0.217, etapas: 0, mecanico: 0.55, metal: 0.42, metalHz: 430,
+      petardos: 1, petardoHz: 175, petardoSeco: 0.45, petardoDentro: 0.55, oscA: 4, oscANivel: 0.121, oscB: 12, oscBNivel: 0.067, ordenA: 0.5, ordenADb: 5, ordenB: 1.5, ordenBDb: 4,
+      microfono: 0.378, ancho: 1.8, espacio: 0.6, difusion: 0.383, aireHz: 7500, opacidad: 0.18, corteGraves: 22.7, dbGrave: -5.98, dbGolpe: -5.966, dbMedio: -4.69, dbTrompeta: 0, dbRasgado: -1.161, rasgadoHz: 1500, dbFilo: 0, dbAgudo: 0.684, compensa: 2.428,
+    },
+  },
+  biturbo: {
+    nombre: 'Biturbo',
+    nota: 'Denso y gutural: las turbinas se tragan el filo.',
+    caracter: {
+      primarios: 0.62, cola: 3.15, resonancia: 0.84, apertura: 0.48, camara: 0.42, dual: 0.8, tuboH: 0.3, colector: 1, radiacion: 0.45, asimetria: 1.24, valvula: 0.8, turbinas: 0.72,
+      rasgado: 0.5, restallido: 0.55, grave: 0.66, cajaHz: 92, cajaQ: 0.9, flujo: 0.42, barrido: 0.35, desequilibrio: 0.42, mutacion: 0.72, aspiracion: 0.14, etapas: 0, mecanico: 0.26, metal: 0.34, metalHz: 505,
+      petardos: 2.2, petardoHz: 260, petardoSeco: 0.9, petardoDentro: 0.9, oscA: 2, oscANivel: 0.26, oscB: 3.5, oscBNivel: 0.2, ordenA: 3, ordenADb: 7, ordenB: 3.5, ordenBDb: 6,
+      microfono: 0.52, ancho: 1.6, espacio: 0.4, difusion: 0.55, aireHz: 7000, opacidad: 0.52, corteGraves: 36, dbGrave: 4, dbGolpe: 1.5, dbMedio: -3, dbTrompeta: 3, dbRasgado: 3, rasgadoHz: 2100, dbFilo: 4, dbAgudo: 2.5, compensa: 0.62,
+    },
+  },
+  agudo: {
+    nombre: 'De altas vueltas',
+    nota: 'Educado abajo; arriba abre la admisión y grita.',
+    caracter: {
+      primarios: 0.46, cola: 0.85, resonancia: 0.76, apertura: 0.55, camara: 0.16, dual: 0.6, tuboH: 0.22, colector: 0.8, radiacion: 0.55, asimetria: 1.03, valvula: 0.85, turbinas: 0,
+      rasgado: 0.76, restallido: 0.3, grave: 0.44, cajaHz: 118, cajaQ: 0.45, flujo: 0.3, barrido: 0.22, desequilibrio: 0.8, mutacion: 0.97, aspiracion: 0.22, etapas: 1, mecanico: 0.28, metal: 0.3, metalHz: 680,
+      petardos: 0.45, petardoHz: 400, petardoSeco: 0.62, petardoDentro: 0.25, oscA: 4, oscANivel: 0.22, oscB: 8, oscBNivel: 0.18, ordenA: 4, ordenADb: 4, ordenB: 8, ordenBDb: 3,
+      microfono: 0.34, ancho: 1.4, espacio: 0.12, difusion: 0.25, aireHz: 8500, opacidad: 0.46, corteGraves: 48, dbGrave: 1.5, dbGolpe: 4, dbMedio: -4, dbTrompeta: 4, dbRasgado: 5, rasgadoHz: 2400, dbFilo: 3.5, dbAgudo: 3, compensa: 1.08,
+    },
+  },
+};
+
+/** Las piezas con las que se afinó cada mezcla: con ellas, el carácter sale tal cual. */
+const AFINADA = { escapeLargoM: 2.6, silenciador: 25, escapeDiametroMm: 70, petardeo: 60, cilindroCm3: 776 };
+
+/** Qué mezcla le toca a este motor si nadie elige otra. */
+export function mezclaDe(c: ConfigMotor): IdMezcla {
+  if (c.aspiracion === 'turbo') return 'biturbo';
+  if (c.rpmCorte >= 8000) return 'agudo';
+  if (c.combustible === 'diesel' || c.disposicion === 'radial' || c.levaDuracionGrados - 2 * c.levaSeparacionGrados > 60) return 'clasico';
+  return 'cavernoso';
+}
+
+export const tamanoCilindro = (c: ConfigMotor): number => cilindradaCm3(c) / c.cilindros / AFINADA.cilindroCm3;
+
+const entre = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+/** Un orden de un V8 llevado a otro número de cilindros: misma nota respecto al encendido. Uno que no era el del encendido nunca cae sobre él: lo haría zumbar. */
+function orden(o: number, cil: number): number {
+  const x = Math.max(0.5, Math.round((o * cil) / 4) / 2);
+  return o !== 4 && x === cil / 2 ? Math.max(0.5, x - 0.5) : x;
+}
+
+/** La mezcla movida por las piezas: el largo y el diámetro del escape, el silenciador, la unión, el tamaño de los cilindros y el petardeo. */
+export function caracterDe(c: ConfigMotor, id: IdMezcla = mezclaDe(c)): Caracter {
+  const p = { ...MEZCLAS[id].caracter };
+  const t = tamanoCilindro(c);
+  const abre = (AFINADA.silenciador - c.silenciador) / 100;
+  p.cola = entre(p.cola * (c.escapeLargoM / AFINADA.escapeLargoM), 0.25, 8);
+  p.primarios = entre(p.primarios * t ** 0.2, 0.15, 1.8);
+  p.apertura = entre(p.apertura + abre * (abre > 0 ? 1.2 : 0.75), 0.02, 0.95);
+  p.valvula = entre(p.valvula * (1 - Math.max(0, -abre) * 1.2), 0, 1);
+  p.camara = entre(p.camara * (1 - abre * 1.3), 0, 1);
+  p.rasgado = entre(p.rasgado + abre * 0.35, 0.03, 1);
+  p.restallido = entre(p.restallido + abre * 0.4 + (c.escapeDiametroMm / AFINADA.escapeDiametroMm - 1) * 0.15, 0, 1);
+  p.grave = entre(p.grave * (c.escapeDiametroMm / AFINADA.escapeDiametroMm) ** 0.35, 0.1, 1.3);
+  p.cajaHz = entre(p.cajaHz / t ** 0.22, 55, 260);
+  p.metalHz = entre(p.metalHz / t ** 0.25, 220, 1500);
+  p.petardoHz = entre(p.petardoHz / t ** 0.2, 70, 700);
+  p.petardos *= c.combustible === 'diesel' ? 0 : c.petardeo / AFINADA.petardeo;
+  // El punto afinado es la unión en H; las otras se mueven desde ahí.
+  if (c.cruce === 'separados') [p.tuboH, p.dual] = [0, Math.min(1, p.dual * 1.1)];
+  else if (c.cruce === 'x') [p.tuboH, p.dual] = [entre(p.tuboH + 0.35, 0, 0.95), p.dual * 0.8];
+  else if (c.cruce === 'junto') [p.tuboH, p.dual] = [1, 0.1];
+  for (const k of ['oscA', 'oscB', 'ordenA', 'ordenB'] as const) if (p[k] > 1.5 || c.cilindros > 8) p[k] = orden(p[k], c.cilindros);
+  p.turbinas = c.aspiracion === 'turbo' ? Math.max(0.35, p.turbinas) : 0;
+  p.compensa *= parejo(c, id);
+  return p;
+}
+
+/** Deja todos los motores más o menos al mismo volumen. Medido, no a oído: pocos cilindros por tubo dan picos altos y muchos se reparten. */
+function parejo(c: ConfigMotor, id: IdMezcla): number {
+  const porTubo = c.disposicion === 'linea' || c.disposicion === 'radial' ? c.cilindros : c.cilindros / 2;
+  return ((porTubo + 1) / 5) ** (porTubo < 4 ? 0.85 : 0.6) * (id === 'agudo' ? 0.75 : 1);
+}
+
+/** Las perillas de «Sonido»: cada una multiplica lo que dan las piezas (1 = tal cual). */
+export type ClavePerilla = 'rasgado' | 'grave' | 'resonancia' | 'restallido' | 'metal' | 'mutacion' | 'mecanico' | 'aspiracion' | 'petardos' | 'espacio' | 'soplador' | 'microfono';
+export type Perillas = Record<ClavePerilla, number>;
+export const PERILLAS_NORMALES: Perillas = { rasgado: 1, grave: 1, resonancia: 1, restallido: 1, metal: 1, mutacion: 1, mecanico: 1, aspiracion: 1, petardos: 1, espacio: 1, soplador: 1, microfono: 1 };
+
+export const PERILLAS: readonly { clave: ClavePerilla; nombre: string; nota: string }[] = [
+  { clave: 'grave', nombre: 'Grave', nota: 'El cuerpo: cuánto retumba la caja del escape.' },
+  { clave: 'rasgado', nombre: 'Rasgado', nota: 'La rabia. Más: golpes más bruscos y ásperos.' },
+  { clave: 'restallido', nombre: 'Restallido', nota: 'Más: a fondo, cada golpe sale con un latigazo.' },
+  { clave: 'resonancia', nombre: 'Resonancia', nota: 'Menos: seco y corto. Más: hueco, de tubo.' },
+  { clave: 'mutacion', nombre: 'Mutación', nota: 'Cuánto pasa de ronco a metálico al subir de vueltas.' },
+  { clave: 'metal', nombre: 'Metal del bloque', nota: 'El hierro que timbra con cada explosión.' },
+  { clave: 'petardos', nombre: 'Petardos', nota: 'Más y más fuertes al soltar el gas, en el corte y al cambiar.' },
+  { clave: 'aspiracion', nombre: 'Aspiración', nota: 'El motor tragando aire.' },
+  { clave: 'mecanico', nombre: 'Mecánica', nota: 'Válvulas, correa y engranes de la caja.' },
+  { clave: 'soplador', nombre: 'Turbo o compresor', nota: 'El silbido y el soplido.' },
+  { clave: 'microfono', nombre: 'Micrófono', nota: 'Menos: desde adentro, oscuro. Más: pegado al tubo, brillante.' },
+  { clave: 'espacio', nombre: 'Espacio', nota: 'El aire alrededor del carro.' },
+];
+
+const TOPES: Partial<Record<ClavePerilla, number>> = { rasgado: 1, resonancia: 0.98, restallido: 1, mutacion: 1.4, grave: 1.6, metal: 1.2, mecanico: 1.5, aspiracion: 1, espacio: 1, microfono: 1, petardos: 5 };
+
+export function conPerillas(p: Caracter, q: Perillas): Caracter {
+  const r = { ...p };
+  for (const k of Object.keys(q) as ClavePerilla[]) if (k !== 'soplador') r[k] = Math.min(TOPES[k]!, r[k] * q[k]);
+  return r;
+}
