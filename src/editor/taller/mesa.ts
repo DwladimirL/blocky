@@ -13,9 +13,9 @@ import type { Escena } from '../../render/escena';
 import type { IdVista } from '../../render/vistas-taller';
 import { diferenciaGrafos } from '../../stats/calculo';
 import { nuevoUid, type MesaDelModelo, type ModeloVehiculo } from '../../vehiculo/modelo';
-import { conQueChoca, controlesDe, puntosLibres, type Candidata } from '../candidata';
+import { candidataEnSuelo, conQueChoca, controlesDe, puntosLibres, type Candidata } from '../candidata';
 import { conEngranes } from '../conectores/candidatas';
-import { ManoEncaje, type PunteroMano } from '../conectores/mano';
+import { ManoEncaje, sueloBajoRayo, type PunteroMano } from '../conectores/mano';
 import { esFemenino, nombreCortoDe } from '../conectores/nombres';
 import type { PantallaMano } from '../conectores/taller-mano';
 import { candidataEnSuperficie, deslizarSobreCara } from '../encaje-superficie';
@@ -426,6 +426,26 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
   /** La altura donde se apoya lo que queda suelto: el suelo del taller o el piso de la mesa, en m. */
   protected override get alturaDelSuelo(): number {
     return this.mesa ? this.lugar[1] : 0;
+  }
+
+  /**
+   * F18 (D-165, `KitEtapas.md`): dónde queda una pieza que se suelta en ese punto de la pantalla sin unirse a nada: en el suelo o en el piso de la mesa, con su giro y
+   * sus medidas. Null si ahí no hay suelo o si todavía no hay ninguna puesta (la primera va a su lugar).
+   */
+  sueltaEn(pieza: PiezaColocada, x: number, y: number): Candidata | null {
+    const { origen, dir } = this.escena.rayoPantalla(x, y);
+    const donde = sueloBajoRayo({ origen, dir }, this.alturaDelSuelo);
+    const d = this.def(pieza.tipo);
+    if (!donde || !d || !this.piezasALaVista || (this.mesa && !vaEnLaMesa(d))) return null;
+    const { uid: _u, tipo, posicion: _p, rotacion, enGrilla: _g, conjunto: _c, gemela: _m, ...extras } = pieza;
+    const fino = this.mesa !== null || vaEnLaMesa(d);
+    return candidataEnSuelo(this.grafoALaVista(), this.def, tipo, new Vector3(donde.x, 0, donde.z), rotacion, extras, { alturaM: this.alturaDelSuelo, ...(fino ? { pasoM: PASO_MOVER_MESA_M } : {}) });
+  }
+
+  /** Deja esa candidata suelta, en un paso de Deshacer. */
+  dejarSuelta(c: Candidata): void {
+    const uid = nuevoUid(this.modelo.vista as GrafoVehiculo, c.pieza.uid.replace(/\d+$/, ''));
+    this.modelo.colocar({ ...c.pieza, uid }, [], c.controles.map((k) => ({ ...k, pieza: uid })));
   }
 
   protected override get conEncaje(): boolean {

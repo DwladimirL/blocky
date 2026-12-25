@@ -5,6 +5,7 @@ import { Box3, Vector3 } from 'three';
 import type { Uid } from '../contratos/comunes';
 import { hechasDe, juntarIguales, type PiezaKit } from '../contratos/kit';
 import { grafoVacio, type GrafoVehiculo } from '../contratos/vehiculo';
+import type { Candidata } from '../editor/candidata';
 import type { BuscarLugar } from '../editor/conectores/taller-mano';
 import { ALTO_SOBRE_DEDO_PX, aEncuadrar, caeSola } from '../editor/taller/mesa';
 import { DURACION_TOQUE_MS, MOVIMIENTO_TOQUE_PX } from '../editor/taller/tipos';
@@ -61,7 +62,7 @@ export function registrarKit(ctx: Contexto): void {
   /** La pieza del kit que va en la mano, y lo que falta sumarle al soltarla (el cable, que no pasa por la mano). */
   let enMano: Uid | null = null;
   let pedida: Uid | null = null;
-  let arrastre: { uid: Uid; sobre: Uid | null } | null = null;
+  let arrastre: { uid: Uid; sobre: Uid | null; suelta: Candidata | null } | null = null;
   let conTeclado = false;
   let marcada: Uid | null = null;
   const oyentes: (() => void)[] = [];
@@ -225,7 +226,7 @@ export function registrarKit(ctx: Contexto): void {
     if (!a || a.etapa === null || !enSuSitio(a)) return;
     if (!arrastre) {
       if (taller.piezaDeMano) taller.tomarPieza(null);
-      arrastre = { uid, sobre: null };
+      arrastre = { uid, sobre: null, suelta: null };
       raiz.dataset.kitLleva = uid;
     }
     const en = dedo ? y - ALTO_SOBRE_DEDO_PX : y;
@@ -238,8 +239,10 @@ export function registrarKit(ctx: Contexto): void {
     arrastre.sobre = bajo && iguales.some((p) => p.pieza === bajo.uid) ? bajo.uid : cerca && cerca.lejos <= IMAN_PX ? cerca.uid : null;
     const pieza = llevarPieza(a.marco, definida(arrastre.sobre ?? cerca?.uid ?? uid));
     const d = def(pieza.tipo);
-    const donde = arrastre.sobre ? null : escena.puntoEnPlanoCamara(x, en, pieza.posicion);
-    escena.mostrarFantasma(donde ? { ...pieza, posicion: donde } : pieza, d, arrastre.sobre !== null);
+    // Lejos de la silueta queda suelta en el suelo (D-165); sobre un panel, o donde no hay suelo, vuelve a la lista.
+    arrastre.suelta = arrastre.sobre || document.elementFromPoint(x, y) !== escena.lienzo ? null : taller.sueltaEn(pieza, x, en);
+    const donde = arrastre.sobre || arrastre.suelta ? null : escena.puntoEnPlanoCamara(x, en, pieza.posicion);
+    escena.mostrarFantasma(arrastre.suelta?.pieza ?? (donde ? { ...pieza, posicion: donde } : pieza), d, arrastre.sobre !== null || !!arrastre.suelta?.valida);
     pintar();
   };
   const soltar = (donde: { x: number; y: number } | null): void => {
@@ -249,8 +252,12 @@ export function registrarKit(ctx: Contexto): void {
     if (!era) return;
     escena.mostrarFantasma(null, undefined, true);
     if (donde && era.sobre) return poner(era.sobre);
-    // Dejarla suelta donde caiga es de BL-T18-SEPARAR (piezas sueltas): hasta entonces vuelve a la lista.
-    if (donde) ui.aviso(`Suelta ${enFrase(era.uid)} sobre su silueta y se pone sola.`);
+    if (donde && era.suelta?.valida) {
+      taller.dejarSuelta(era.suelta);
+      return pintar();
+    }
+    if (donde && era.suelta) noSePuede(`no se puede dejar ahí: ${era.suelta.motivo}`);
+    else if (donde) ui.aviso(`Suelta ${enFrase(era.uid)} sobre su silueta y se pone sola.`);
     pintar();
   };
 
