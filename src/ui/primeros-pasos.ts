@@ -1,7 +1,8 @@
-// Primeros pasos (BL-MJ-4) · lo que se ve: el menú «Más» de la barra (Guía · Ejemplos), la placa de la guía con el resaltado del control
-// (coach mark: contorno alrededor del control y la placa con el texto al lado, «Siguiente · Saltar») y la hoja «Ejemplos» con la pregunta antes de
-// reemplazar lo que hay en el taller. Con teclado (Tab recorre, Enter elige, Esc cierra) y con toque. Sin lógica de la guía: la da `src/primeros-pasos/`.
+// Primeros pasos (BL-MJ-4) · lo que se ve: el menú «Más» de la barra (Kits y ejemplos · Guía), la placa de la guía con el resaltado del control
+// (coach mark: contorno alrededor del control y la placa con el texto al lado, «Siguiente · Saltar») y la hoja «Kits y ejemplos» (F18: arriba los que se arman por
+// etapas, abajo los ejemplos ya armados) con la pregunta antes de reemplazar lo que hay en el taller. Con teclado (Tab recorre, Enter elige, Esc cierra) y con toque. Sin lógica de la guía: la da `src/primeros-pasos/`.
 import type { EjemploGaleria } from '../primeros-pasos/galeria';
+import type { KitDeFabrica } from '../primeros-pasos/kits';
 import './primeros-pasos.css';
 
 /**
@@ -40,7 +41,7 @@ export interface AccionesMenuMas {
   ejemplos: () => void;
 }
 
-/** «Más» en la barra de arriba: un botón que abre un menú corto con «Guía de primeros pasos» y «Ejemplos». */
+/** «Más» en la barra de arriba: un botón que abre un menú corto con «Kits y ejemplos» y «Guía de primeros pasos». */
 export class MenuMas {
   readonly boton: HTMLButtonElement;
   readonly menu: HTMLElement;
@@ -48,10 +49,10 @@ export class MenuMas {
   constructor(barra: HTMLElement, acciones: AccionesMenuMas) {
     const caja = document.createElement('div');
     caja.className = 'bl-pp-mas';
-    caja.innerHTML = `<button type="button" class="bl-boton bl-boton--planos" data-prueba="primeros-mas" aria-haspopup="menu" aria-expanded="false" aria-label="Más: guía y ejemplos" title="Más: guía de primeros pasos y ejemplos"><span class="bl-boton__icono" aria-hidden="true">⋯</span><span class="bl-boton__texto">Más</span></button>
-      <div class="bl-pp-mas__menu" role="menu" hidden data-prueba="menu-mas">
+    caja.innerHTML = `<button type="button" class="bl-boton bl-boton--planos" data-prueba="primeros-mas" aria-haspopup="menu" aria-expanded="false" aria-label="Más: kits, ejemplos y guía" title="Más: kits, ejemplos y guía de primeros pasos"><span class="bl-boton__icono" aria-hidden="true">⋯</span><span class="bl-boton__texto">Más</span></button>
+      <div class="bl-pp-mas__menu bl-menu-mas" role="menu" hidden data-prueba="menu-mas">
+        <button type="button" role="menuitem" class="bl-pp-mas__item" data-prueba="abrir-ejemplos">Kits y ejemplos <kbd>Mayús K</kbd></button>
         <button type="button" role="menuitem" class="bl-pp-mas__item" data-prueba="abrir-guia">Guía de primeros pasos</button>
-        <button type="button" role="menuitem" class="bl-pp-mas__item" data-prueba="abrir-ejemplos">Ejemplos</button>
       </div>`;
     // Antes de «Probar ▶» (el último de la barra), si está.
     const probar = barra.querySelector('[data-accion="probar"]');
@@ -268,17 +269,24 @@ function solape(a: CajaPx, b: CajaPx): number {
 export interface AccionesHojaEjemplos {
   /** Abrir el ejemplo (ya con la pregunta contestada si hacía falta). */
   abrir: (e: EjemploGaleria, guardarAntes: boolean) => void;
+  /** Empezar a armar el kit por etapas o, con `armado`, abrirlo ya terminado (igual, con la pregunta contestada). */
+  kit: (k: KitDeFabrica, armado: boolean, guardarAntes: boolean) => void;
 }
 
+/** Lo que se eligió en la hoja, mientras se pregunta. */
+type Elegido = { tipo: 'ejemplo'; e: EjemploGaleria } | { tipo: 'kit'; k: KitDeFabrica; armado: boolean };
+
 /**
- * La hoja «Ejemplos»: una tarjeta por ejemplo con su miniatura de texto, su nombre y qué enseña. Elegir uno con el taller vacío lo abre; con piezas
- * en el taller pregunta antes (guardar como plano y abrir · abrir sin guardar · cancelar), para no perder lo que había.
+ * La hoja «Kits y ejemplos»: arriba, una caja por kit con «Armar» y «Abrir armado»; abajo, una tarjeta por ejemplo con su miniatura de texto, su nombre y qué enseña. Elegir
+ * uno con el taller vacío lo abre; con piezas en el taller pregunta antes (guardar como plano · sin guardar · cancelar), para no perder lo que había.
  */
 export class HojaEjemplos {
   readonly fondo: HTMLElement;
   private readonly caja: HTMLElement;
   private volverFoco: HTMLElement | null = null;
   private ejemplos: readonly EjemploGaleria[] = [];
+  private kits: readonly KitDeFabrica[] = [];
+  private elegido: Elegido | null = null;
   private piezasEnTaller = 0;
   private puedeGuardar = false;
   private notaF12 = false;
@@ -297,20 +305,17 @@ export class HojaEjemplos {
     teclasDeBotonPropias(this.fondo);
     this.fondo.addEventListener('click', (e) => {
       if (e.target === this.fondo) this.cerrar();
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-ejemplo],[data-pp]');
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-ejemplo],[data-kit-armar],[data-kit-abrir],[data-pp]');
       if (!b) return;
-      if (b.dataset.pp === 'cerrar' || b.dataset.pp === 'cancelar') {
-        if (b.dataset.pp === 'cancelar') this.lista();
-        else this.cerrar();
-        return;
-      }
-      const e2 = this.ejemplos.find((x) => x.id === (b.dataset.ejemplo ?? b.dataset.id));
-      if (!e2) return;
-      if (b.dataset.ejemplo !== undefined) {
-        if (this.piezasEnTaller > 0) this.preguntar(e2);
-        else this.elegir(e2, false);
-      } else if (b.dataset.pp === 'guardar') this.elegir(e2, true);
-      else if (b.dataset.pp === 'sin-guardar') this.elegir(e2, false);
+      if (b.dataset.pp === 'cerrar') return this.cerrar();
+      if (b.dataset.pp === 'cancelar') return this.lista();
+      if (b.dataset.pp) return this.elegido ? this.elegir(this.elegido, b.dataset.pp === 'guardar') : undefined;
+      const ejemplo = this.ejemplos.find((x) => x.id === b.dataset.ejemplo);
+      const kit = this.kits.find((x) => x.id === (b.dataset.kitArmar ?? b.dataset.kitAbrir));
+      const que: Elegido | null = ejemplo ? { tipo: 'ejemplo', e: ejemplo } : kit ? { tipo: 'kit', k: kit, armado: b.dataset.kitAbrir !== undefined } : null;
+      if (!que) return;
+      if (this.piezasEnTaller > 0) this.preguntar(que);
+      else this.elegir(que, false);
     });
     this.fondo.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -325,8 +330,9 @@ export class HojaEjemplos {
     return !this.fondo.hidden;
   }
 
-  /** Abre la hoja con los ejemplos; `piezas` es lo que hay en el taller ahora (con piezas, pregunta antes de reemplazar). */
-  abrir(ejemplos: readonly EjemploGaleria[], piezas: number, puedeGuardar: boolean, conF12: boolean): void {
+  /** Abre la hoja con los kits y los ejemplos; `piezas` es lo que hay en el taller ahora (con piezas, pregunta antes de reemplazar). */
+  abrir(kits: readonly KitDeFabrica[], ejemplos: readonly EjemploGaleria[], piezas: number, puedeGuardar: boolean, conF12: boolean): void {
+    this.kits = kits;
     this.ejemplos = ejemplos;
     this.piezasEnTaller = piezas;
     this.puedeGuardar = puedeGuardar;
@@ -342,13 +348,25 @@ export class HojaEjemplos {
     this.volverFoco = null;
   }
 
-  private elegir(e: EjemploGaleria, guardarAntes: boolean): void {
+  private elegir(que: Elegido, guardarAntes: boolean): void {
     this.fondo.hidden = true;
     this.volverFoco = null;
-    this.acciones.abrir(e, guardarAntes);
+    this.elegido = null;
+    if (que.tipo === 'ejemplo') this.acciones.abrir(que.e, guardarAntes);
+    else this.acciones.kit(que.k, que.armado, guardarAntes);
   }
 
   private lista(): void {
+    this.elegido = null;
+    const cajas = this.kits
+      .map((k) => {
+        const g = k.crear();
+        const etapas = g.kit!.etapas.length;
+        return `<li class="bl-kits-caja" data-prueba="${esc(k.id)}"><pre class="bl-pp-ejemplo__mini" aria-hidden="true">${esc(k.miniatura)}</pre>
+          <div><b>${esc(k.nombre)}</b><small>${g.piezas.length} piezas · ${etapas} etapas · se arma ${esc(k.donde.toLowerCase())}. ${esc(k.ensena)}</small></div>
+          <div class="bl-kits-botones"><button type="button" class="bl-boton bl-boton--primario" data-kit-armar="${esc(k.id)}" data-prueba="armar-${esc(k.id)}" aria-label="Armar ${esc(k.nombre)} por etapas">Armar</button><button type="button" class="bl-boton" data-kit-abrir="${esc(k.id)}" data-prueba="abrir-${esc(k.id)}" aria-label="Abrir ${esc(k.nombre)} ya armado">Abrir armado</button></div></li>`;
+      })
+      .join('');
     const tarjetas = this.ejemplos
       .map(
         (e) => `<li><button type="button" class="bl-pp-ejemplo" data-ejemplo="${esc(e.id)}" data-prueba="ejemplo-${esc(e.id)}">
@@ -358,22 +376,30 @@ export class HojaEjemplos {
           }</span></button></li>`,
       )
       .join('');
-    this.caja.innerHTML = `<div class="bl-modal__cabeza"><h2 id="bl-pp-ejemplos-titulo">Ejemplos</h2><button type="button" class="bl-boton" data-pp="cerrar" data-prueba="cerrar-ejemplos" aria-label="Cerrar">✕</button></div>
-      <p class="bl-pp-ejemplos__nota">Ábrelos para ver cómo están armados y pruébalos: cada uno enseña una idea.</p>
-      <ul class="bl-pp-ejemplos__lista">${tarjetas}</ul>`;
-    this.caja.querySelector<HTMLElement>('[data-ejemplo]')?.focus({ preventScroll: true });
+    this.caja.innerHTML = `<div class="bl-modal__cabeza"><h2 id="bl-pp-ejemplos-titulo">Kits y ejemplos</h2><button type="button" class="bl-boton" data-pp="cerrar" data-prueba="cerrar-ejemplos" aria-label="Cerrar">✕</button></div>
+      <div class="bl-kits"><h3>Para armar por etapas</h3><ul class="bl-kits-lista">${cajas}</ul>
+      <h3>Ya armados</h3><p class="bl-pp-ejemplos__nota">Ábrelos para ver cómo están armados y pruébalos: cada uno enseña una idea.</p>
+      <ul class="bl-pp-ejemplos__lista">${tarjetas}</ul></div>`;
+    this.caja.querySelector<HTMLElement>('[data-kit-armar], [data-ejemplo]')?.focus({ preventScroll: true });
   }
 
   /** La pregunta antes de reemplazar lo que hay en el taller. */
-  private preguntar(e: EjemploGaleria): void {
+  private preguntar(que: Elegido): void {
+    this.elegido = que;
     const n = this.piezasEnTaller;
-    this.caja.innerHTML = `<div class="bl-modal__cabeza"><h2 id="bl-pp-ejemplos-titulo">Abrir «${esc(e.nombre)}»</h2></div>
-      <p class="bl-pp-ejemplos__pregunta" data-prueba="pregunta-reemplazar">Abrir el ejemplo reemplaza lo que hay en el taller (${n} ${n === 1 ? 'pieza' : 'piezas'}). Después puedes volver con Deshacer, o guardarlo antes como plano.</p>
+    const piezas = `${n} ${n === 1 ? 'pieza' : 'piezas'}`;
+    const armar = que.tipo === 'kit' && !que.armado;
+    const verbo = armar ? 'Armar' : 'Abrir';
+    const texto = armar
+      ? `El kit empieza con el taller vacío. Lo que hay ahora, ${piezas}, se quita. Vuelve con Deshacer, o guárdalo antes como plano.`
+      : `Abrir ${que.tipo === 'kit' ? 'el kit armado' : 'el ejemplo'} reemplaza lo que hay en el taller (${piezas}). Después puedes volver con Deshacer, o guardarlo antes como plano.`;
+    this.caja.innerHTML = `<div class="bl-modal__cabeza"><h2 id="bl-pp-ejemplos-titulo">${verbo} «${esc(que.tipo === 'kit' ? que.k.nombre : que.e.nombre)}»</h2></div>
+      <div data-kit-pregunta="reemplazar"><p class="bl-pp-ejemplos__pregunta" data-prueba="pregunta-reemplazar">${texto}</p>
       <div class="bl-pp-ejemplos__botones">
-        ${this.puedeGuardar ? `<button type="button" class="bl-boton bl-boton--primario" data-pp="guardar" data-id="${esc(e.id)}" data-prueba="guardar-y-abrir">Guardar como plano y abrir</button>` : ''}
-        <button type="button" class="bl-boton" data-pp="sin-guardar" data-id="${esc(e.id)}" data-prueba="abrir-sin-guardar">Abrir sin guardar</button>
+        ${this.puedeGuardar ? `<button type="button" class="bl-boton bl-boton--primario" data-pp="guardar" data-prueba="guardar-y-abrir">Guardar como plano y ${verbo.toLowerCase()}</button>` : ''}
+        <button type="button" class="bl-boton" data-pp="sin-guardar" data-prueba="abrir-sin-guardar">${verbo} sin guardar</button>
         <button type="button" class="bl-boton" data-pp="cancelar" data-prueba="cancelar-ejemplo">Cancelar</button>
-      </div>`;
+      </div></div>`;
     this.caja.querySelector<HTMLElement>('[data-pp="guardar"],[data-pp="sin-guardar"]')?.focus({ preventScroll: true });
   }
 }

@@ -1,10 +1,13 @@
-// Nodo `primeros-pasos` (BL-MJ-4): la guía corta de 5 pasos (de cero a probar un carro) y la galería «Ejemplos», las dos en «Más» de la barra.
+// Nodo `primeros-pasos` (BL-MJ-4): la guía corta de 5 pasos (de cero a probar un carro) y la hoja «Kits y ejemplos»
+// (F18: los kits de fábrica que se arman por etapas y la galería de ejemplos), las dos en «Más» de la barra; la hoja, también con Mayús + K.
 // La guía se abre sola la primera vez (`debeAbrirseSola`), «Saltar» la cierra y no vuelve sola. Abrir un ejemplo con piezas en el taller pregunta
 // antes (guardar como plano y abrir · abrir sin guardar · cancelar): lo que había no se pierde sin preguntar.
-import { abrirEjemplo } from '../arranque/ejemplos';
+import { abrirEjemplo, abrirKitArmado } from '../arranque/ejemplos';
+import { EVENTO_ABRIR_KITS } from '../arranque/kit';
 import type { Contexto } from '../arranque/contexto';
 import { HojaEjemplos, MenuMas, PlacaGuia } from '../ui/primeros-pasos';
 import { direccionParaEjemplo, EJEMPLOS_GALERIA, type EjemploGaleria } from './galeria';
+import { KITS_DE_FABRICA, type KitDeFabrica } from './kits';
 import { contarPiezas, debeAbrirseSola, GuiaPrimerosPasos, marcarGuiaVista } from './guia';
 
 export { EJEMPLOS_GALERIA } from './galeria';
@@ -65,13 +68,33 @@ export function registrarPrimerosPasos(ctx: Contexto): void {
 
   const hoja = new HojaEjemplos(raiz, {
     abrir: (e, guardarAntes) => void abrirDeGaleria(e, guardarAntes),
+    kit: (k, armado, guardarAntes) => void abrirKit(k, armado, guardarAntes),
   });
+  const abrirHoja = () => hoja.abrir(KITS_DE_FABRICA, EJEMPLOS_GALERIA, modelo.vista.piezas.length, !!ctx.almacen, ctx.f12);
+
+  async function guardarLoDeAntes(nombre: string): Promise<void> {
+    const t = new Date();
+    await ctx.guardarPlano(`Antes de «${nombre}» ${dosCifras(t.getHours())}:${dosCifras(t.getMinutes())}`);
+  }
+
+  async function abrirKit(k: KitDeFabrica, armado: boolean, guardarAntes: boolean): Promise<void> {
+    if (guardarAntes) await guardarLoDeAntes(k.nombre);
+    // El kit dice solo qué sigue: con la placa de los primeros pasos encima habría dos guías a la vez.
+    if (guia) {
+      guia = null;
+      placa.esconder();
+      marcarGuiaVista(almacenLocal(), 'saltada');
+    }
+    if (armado) {
+      if (abrirKitArmado(ctx, k.id)) ui.aviso(`«${k.nombre}» abierto, ya armado. ${k.ensena}`);
+      return;
+    }
+    const r = ctx.kit?.abrir(k.crear());
+    if (r && !r.ok) ui.aviso(`El kit no se puede armar: ${r.motivo}.`, 'mal');
+  }
 
   async function abrirDeGaleria(e: EjemploGaleria, guardarAntes: boolean): Promise<void> {
-    if (guardarAntes) {
-      const t = new Date();
-      await ctx.guardarPlano(`Antes de «${e.nombre}» ${dosCifras(t.getHours())}:${dosCifras(t.getMinutes())}`);
-    }
+    if (guardarAntes) await guardarLoDeAntes(e.nombre);
     // Un ejemplo que necesita el modo Escenario sin la bandera `?f12`: se abre con la dirección que la trae.
     const dir = direccionParaEjemplo(e, location.search, ctx.f12);
     if (dir) {
@@ -85,9 +108,10 @@ export function registrarPrimerosPasos(ctx: Contexto): void {
   if (barra) {
     new MenuMas(barra, {
       guia: () => abrirGuia(true),
-      ejemplos: () => hoja.abrir(EJEMPLOS_GALERIA, modelo.grafo.piezas.length, !!ctx.almacen, ctx.f12),
+      ejemplos: abrirHoja,
     });
   }
+  document.addEventListener(EVENTO_ABRIR_KITS, () => !hoja.abierta && abrirHoja());
 
   if (debeAbrirseSola(almacenLocal(), location.search, typeof navigator !== 'undefined' && navigator.webdriver === true)) abrirGuia(true);
 }

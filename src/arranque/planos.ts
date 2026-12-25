@@ -4,6 +4,10 @@
 // Sin IndexedDB todo cae a la memoria de la pestaña y se avisa una vez («no se guarda al cerrar»).
 // BL-T15-ENLACE (D-13): «Copiar enlace» (el plano comprimido en la dirección, `planos/enlace.ts` + `ui/compartir.ts`) y abrir uno al llegar o al pegarlo.
 // BL-MJ-15: «Plano con cotas…» en el panel de Planos (hoja A4 con vistas y cotas, `planos/dibujo/` + `ui/dibujo-tecnico.ts`), e importar guarda en «Planos».
+// F18 (D-160): con un kit a medio armar se guarda también su referencia (`armando`), en el plano y en el autoguardado; al abrirlo el kit sigue donde iba.
+import { motivoDescartesF18 } from '../contratos/kit';
+import { leerArmandoDePlano, type PlanoGuardado } from '../contratos/planos';
+import { resumenDeKit } from '../kits';
 import { recortarMecanicaDeGrafo } from '../editor/motor';
 import { dibujarHoja, nombreArchivoSvg } from '../planos/dibujo/hoja';
 import { guardarImportado, leerArchivoImportado, nombreLibre } from '../planos/dibujo/importar';
@@ -21,6 +25,9 @@ import { aTexto, leerGrafo, motivoCintasDescartadas, motivoDanosDescartados, ser
 /** Lo que da `leerGrafo` (el tipo no se exporta). */
 type ResultadoLectura = ReturnType<typeof leerGrafo>;
 import type { Contexto } from './contexto';
+
+/** Un vehículo guardado, con el kit que se arma sobre él si lo hay. */
+type Guardado = { vehiculo: unknown; armando?: PlanoGuardado['armando'] };
 
 /** La copia de rescate en `localStorage` (Safari privado puede tirar al leer o escribir: entonces no hay copia). */
 function leerCopiaRescate(): string | null {
@@ -66,7 +73,7 @@ export function registrarPlanos(ctx: Contexto): void {
     if (!almacen) return;
     modelo.renombrar(nombre);
     const previo = await almacen.porNombre(nombre);
-    const plano = crearPlano(modelo.grafo, nombre, foto(), previo?.id, previo?.creado);
+    const plano = crearPlano(modelo.grafo, nombre, foto(), previo?.id, previo?.creado, ctx.kit?.armando);
     await almacen.guardar(plano);
     ui.mostrarPlanos(await almacen.listar());
     if (await almacen.listo()) ui.aviso(`Plano «${nombre}» guardado en este navegador. Exportar deja una copia en archivo.`);
@@ -78,7 +85,7 @@ export function registrarPlanos(ctx: Contexto): void {
     const p = await almacen.cargar(id);
     if (!p) return ui.aviso('No encontré ese plano.', 'mal');
     soltarHoja();
-    if (abrirGrafo(p.vehiculo, p.nombre) && !p.miniatura) fotoQueFalta(p.id);
+    if (abrirGrafo(p.vehiculo, p.nombre, undefined, p.armando) && !p.miniatura) fotoQueFalta(p.id);
   }
 
   /**
@@ -94,8 +101,16 @@ export function registrarPlanos(ctx: Contexto): void {
     }, 0);
   }
 
-  /** Abre el vehículo; true si se abrió. */
-  function abrirGrafo(datos: unknown, nombre: string, avisoBien = `Plano «${nombre}» cargado.`): boolean {
+  /** Sigue el kit que venía a medio armar. Si su referencia no sirve, lo armado queda como un vehículo normal y se dice. */
+  function seguirKit(armando: PlanoGuardado['armando']): void {
+    const r = leerArmandoDePlano({ armando }, (t) => !!def(t));
+    if (!r || !ctx.kit) return;
+    const abierto = r.ok ? ctx.kit.abrir(r.referencia, modelo.vista as typeof modelo.grafo) : r;
+    if (!abierto.ok) ui.aviso(`El kit no se puede seguir (${abierto.motivo.replace(/\.$/, '')}): lo armado queda como un vehículo normal.`, 'mal');
+  }
+
+  /** Abre el vehículo, y el kit que se armaba sobre él si viene; true si se abrió. */
+  function abrirGrafo(datos: unknown, nombre: string, avisoBien = `Plano «${nombre}» cargado.`, armando?: PlanoGuardado['armando']): boolean {
     const r = leerGrafo(datos, (t) => !!def(t));
     if (!r.ok) {
       ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
@@ -104,8 +119,10 @@ export function registrarPlanos(ctx: Contexto): void {
     // Criterio 4 de F6: la mecánica de un motor fuera de rango se recorta al abrir y se avisa (no queda guardada fuera de rango).
     const rec = recortarMecanicaDeGrafo(r.grafo, def);
     // F17: la mesa se cierra antes de cambiar de vehículo.
+    ctx.kit?.cerrar();
     taller.soltarTodo();
-    modelo.reemplazar(rec.grafo);
+    // `kit` se dice aunque no venga: si no, quedarían las etapas del vehículo de antes (`ModeloVehiculo.reemplazar`).
+    modelo.reemplazar({ kit: undefined, ...rec.grafo } as typeof rec.grafo);
     taller.alCargarPlano(rec.recortes);
     if (rec.recortes.size) ui.aviso(`Motor con valores fuera de rango: ${[...rec.recortes.values()][0]} Ajustar → motor → Por dentro lo muestra.`, 'mal');
     escena.centrarOrbita(r.grafo, def);
@@ -115,6 +132,7 @@ export function registrarPlanos(ctx: Contexto): void {
     for (const t of avisosDescartadosAlAbrir(r)) ui.aviso(t, 'mal');
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
     else ui.aviso(avisoBien);
+    if (armando) seguirKit(armando);
     return true;
   }
 
@@ -129,7 +147,7 @@ export function registrarPlanos(ctx: Contexto): void {
   async function compartirPlano(id?: string): Promise<void> {
     const guardado = id ? await almacen?.cargar(id) : undefined;
     if (id && !guardado) return ui.aviso('No encontré ese plano.', 'mal');
-    const plano = guardado ?? crearPlano(modelo.grafo, modelo.vista.nombre, null);
+    const plano: PlanoGuardado = guardado ?? crearPlano(modelo.grafo, modelo.vista.nombre, null);
     compartir ??= new HojaCompartir();
     await compartir.abrir({
       nombre: plano.nombre,
@@ -146,18 +164,24 @@ export function registrarPlanos(ctx: Contexto): void {
    * Antes de abrir un enlace encima, lo de la última vez que aún no se eligió (autoguardado o rescate) se guarda en «Planos», sin pisar ninguno, y pasa por
    * el taller para que Deshacer también vuelva a ello. Si ya hay un plano igual con ese nombre, no se repite. Devuelve los nombres con que quedaron.
    */
-  async function conservarAnteriores(vehiculos: unknown[]): Promise<string[]> {
+  async function conservarAnteriores(vehiculos: Guardado[]): Promise<string[]> {
     const nombres: string[] = [];
-    if (vehiculos.length) taller.soltarTodo();
-    for (const v of vehiculos) {
-      const r = leerGrafo(v, (t) => !!def(t));
+    if (vehiculos.length) {
+      ctx.kit?.cerrar();
+      taller.soltarTodo();
+    }
+    for (const { vehiculo, armando } of vehiculos) {
+      const r = leerGrafo(vehiculo, (t) => !!def(t));
       if (!r.ok) continue;
-      modelo.reemplazar(r.grafo);
+      modelo.reemplazar({ kit: undefined, ...r.grafo } as typeof r.grafo);
       const nombre = r.grafo.nombre || 'Vehículo sin nombre';
       try {
         const igual = await almacen?.porNombre(nombre);
-        if (igual && aTexto(igual.vehiculo.grafo) === aTexto({ ...r.grafo, nombre })) nombres.push(nombre);
-        else if (almacen) nombres.push((await guardarImportado(almacen, r.grafo, nombre)).plano.nombre);
+        const esIgual = !!igual && aTexto(igual.vehiculo.grafo) === aTexto({ ...r.grafo, nombre });
+        const plano = esIgual ? igual : almacen && (await guardarImportado(almacen, r.grafo, nombre)).plano;
+        if (!plano) continue;
+        if (armando) await almacen?.guardar({ ...plano, armando });
+        nombres.push(plano.nombre);
       } catch {
         /* sin sitio donde guardar queda Deshacer */
       }
@@ -166,7 +190,7 @@ export function registrarPlanos(ctx: Contexto): void {
   }
 
   /** Abre el plano de un enlace. Un enlace roto avisa y deja el taller como está: false. */
-  async function abrirEnlace(datos: string, anteriores: unknown[]): Promise<boolean> {
+  async function abrirEnlace(datos: string, anteriores: Guardado[]): Promise<boolean> {
     history.replaceState(history.state, '', direccionSinPlano(location.pathname, location.search));
     const r = await leerEnlace(datos, (t) => !!def(t));
     if (!r.ok) {
@@ -185,7 +209,7 @@ export function registrarPlanos(ctx: Contexto): void {
     abrirGrafo(serializarGrafo({ ...r.lectura.grafo, nombre }), nombre, `«${nombre}» abierto desde un enlace. Para quedártelo, guárdalo en Planos.`);
     if (r.lectura.mallasDescartadas?.length) ui.aviso(`${r.lectura.mallasDescartadas.length} pieza(s) traían una forma moldeada que no se puede leer: se abren con la de fábrica.`, 'mal');
     // F16: el enlace se abre ya limpio (`serializarGrafo`), así que lo que se quitó se dice desde su propia lectura.
-    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura)]) if (t) ui.aviso(t, 'mal');
+    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura), motivoDescartesF18(r.lectura)]) if (t) ui.aviso(t, 'mal');
     if (conservados.length) ui.aviso(`Lo que tenías de la última vez quedó en Planos como ${conservados.map((n) => `«${n}»`).join(' y ')}.`);
     return true;
   }
@@ -219,18 +243,60 @@ export function registrarPlanos(ctx: Contexto): void {
     ui.mostrarPlanos(await almacen.listar());
   }
 
+  // — F18: los kits en la lista de Planos —
+  const listaPlanos = ctx.raiz.querySelector<HTMLElement>('.bl-planos__lista');
+  /** Marca cada tarjeta que trae un kit: «Kit», con «Armar por etapas», o «Kit a medias», con cuántas piezas lleva y «Seguir armando». */
+  async function marcarKits(): Promise<void> {
+    for (const p of (await almacen?.conKit().catch(() => [])) ?? []) {
+      const cargar = listaPlanos?.querySelector<HTMLElement>(`[data-accion="cargar"][data-id="${CSS.escape(p.id)}"]`);
+      const tarjeta = cargar?.closest<HTMLElement>('.bl-plano');
+      const vehiculo = leerGrafo(structuredClone(p.vehiculo), (t) => !!def(t));
+      const armando = leerArmandoDePlano(p, (t) => !!def(t));
+      if (!cargar || !tarjeta || tarjeta.dataset.kit || !vehiculo.ok) continue;
+      const k = resumenDeKit(vehiculo.grafo, armando?.ok ? armando.referencia : null, def);
+      if (!k) continue;
+      tarjeta.dataset.kit = k.clase;
+      const marca = document.createElement('span');
+      marca.className = 'bl-plano-kit';
+      marca.textContent = k.clase === 'medias' ? `Kit a medias · ${k.hechas} de ${k.total} piezas` : `Kit · ${k.piezas} piezas · ${k.etapas} ${k.etapas === 1 ? 'etapa' : 'etapas'}`;
+      tarjeta.querySelector('.bl-plano__datos')?.append(marca);
+      if (k.clase === 'medias') {
+        cargar.textContent = 'Seguir armando';
+        cargar.setAttribute('aria-label', `Seguir armando ${p.nombre}`);
+        continue;
+      }
+      const armar = document.createElement('button');
+      armar.type = 'button';
+      armar.className = 'bl-boton';
+      armar.dataset.kitPlano = p.id;
+      armar.textContent = 'Armar por etapas';
+      armar.setAttribute('aria-label', `Armar por etapas ${p.nombre}`);
+      armar.addEventListener('click', () => {
+        const r = ctx.kit?.abrir(vehiculo.grafo);
+        if (r && !r.ok) return ui.aviso(`El kit no se puede armar: ${r.motivo}.`, 'mal');
+        soltarHoja();
+        ui.cerrarPlanos();
+        ui.aviso(`Kit «${p.nombre}» abierto. Lo que había en el taller vuelve con Deshacer.`);
+      });
+      cargar.after(armar);
+    }
+  }
+  if (listaPlanos) new MutationObserver(() => void marcarKits()).observe(listaPlanos, { childList: true });
+
   // — BL-MJ-2: autoguardado y hoja de recuperar —
   const inicio = modelo.grafo;
   const auto = new AlmacenAutoguardado();
   const guardador = new Autoguardador(auto, () => modelo.grafo, {
+    armando: () => ctx.kit?.armando ?? null,
     alFallar: () => ui.aviso('No se pudo guardar solo lo que armaste (almacenamiento del navegador). Guarda un plano o expórtalo.', 'mal'),
   });
   // Hasta saber si hay algo que ofrecer, no se escribe: así un cambio temprano no pisa lo de la última vez.
   guardador.pausar();
   modelo.alCambiar(() => guardador.cambio());
+  ctx.kit?.alCambiar(() => guardador.cambio());
   let hoja: HojaRecuperar | null = null;
   /** Lo que ofrece la hoja mientras está abierta: si llega un enlace antes de elegir, se conserva. */
-  let ofrecidos: unknown[] = [];
+  let ofrecidos: Guardado[] = [];
   /** El jugador abrió otro plano antes de responder: la hoja se va y el autoguardado sigue con lo que abrió. */
   function soltarHoja(): void {
     if (!hoja?.abierta) return;
@@ -265,7 +331,7 @@ export function registrarPlanos(ctx: Contexto): void {
     const rescate = hayQueOfrecerRescate(rescateLeido, guardado, inicio) ? rescateLeido : null;
     if (!rescate && rescateLeido) borrarCopiaRescate();
     const seguir = hayQueOfrecer(guardado, inicio);
-    ofrecidos = [...(seguir && guardado ? [guardado.vehiculo] : []), ...(rescate ? [rescate.vehiculo] : [])];
+    ofrecidos = [...(seguir && guardado ? [guardado] : []), ...(rescate ? [rescate] : [])];
     if (enlace !== null && (await abrirEnlace(enlace, ofrecidos))) {
       // Sin dónde guardar de verdad, la copia de rescate se queda para la próxima vez.
       if (await almacen?.listo()) borrarCopiaRescate();
@@ -292,7 +358,7 @@ export function registrarPlanos(ctx: Contexto): void {
         // Usada o descartada, la copia de rescate se borra.
         borrarCopiaRescate();
         if (e === 'rescate' && rescate) abrirGrafo(rescate.vehiculo, nombreRescate ?? '', 'Recuperamos el vehículo de antes del fallo.');
-        else if (e === 'seguir' && guardado) abrirGrafo(guardado.vehiculo, nombre ?? '', 'Seguimos con lo de la última vez.');
+        else if (e === 'seguir' && guardado) abrirGrafo(guardado.vehiculo, nombre ?? '', 'Seguimos con lo de la última vez.', guardado.armando);
         else void auto.descartar().catch(() => undefined);
         guardador.reanudar();
       },
@@ -312,8 +378,8 @@ export function registrarPlanos(ctx: Contexto): void {
 
 /**
  * BL-VR-16: los avisos de lo que `leerGrafo` quitó por venir mal armado, en el orden en que salen al abrir un plano: la velocidad de las cintas (F12) y el daño
- * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), y los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`). Vacío si no se quitó nada. Pura.
+ * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`), y el kit o los nombres de etapa que no valían (F18, `motivoDescartesF18`). Vacío si no se quitó nada. Pura.
  */
 export function avisosDescartadosAlAbrir(r: ResultadoLectura): string[] {
-  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r)].filter((t) => t !== '');
+  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r), motivoDescartesF18(r)].filter((t) => t !== '');
 }

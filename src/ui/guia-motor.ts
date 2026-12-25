@@ -51,8 +51,8 @@ export function htmlGuia(d: DatosGuia): string {
     <div class="bl-guia-cifras">${htmlCifra(masa, { clase: 'bl-stats__fila' })}${htmlCifra(potencia, { clase: 'bl-stats__fila' })}</div>`;
 }
 
-/** Los aros sobre la escena: dónde va lo que falta y qué estorba. */
-class Lugares {
+/** Los aros sobre la escena: dónde va lo que falta y qué estorba. Los usa también el kit (`kit.ts`). */
+export class Lugares {
   private readonly capa = document.createElement('div');
   private marcas: MarcaGuia[] = [];
 
