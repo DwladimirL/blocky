@@ -68,14 +68,10 @@ export class SonidoMotor {
     this.seco = ac.createGain();
     this.mojado = ac.createGain();
     this.conv = ac.createConvolver();
-    const tope = ac.createDynamicsCompressor();
-    tope.threshold.value = -8;
-    tope.ratio.value = 6;
-    tope.attack.value = 0.004;
-    tope.release.value = 0.12;
-    entrada.connect(this.seco).connect(tope);
-    entrada.connect(this.conv).connect(this.mojado).connect(tope);
-    tope.connect(this.volumen).connect(ac.destination);
+    entrada.connect(this.seco).connect(this.volumen);
+    entrada.connect(this.conv).connect(this.mojado).connect(this.volumen);
+    // Sin compresor aquí: el del navegador sube el volumen por su cuenta y muerde los golpes. El limitador va dentro del sintetizador.
+    this.volumen.connect(ac.destination);
     this.ponerLugar(this.lugar);
     this.motor = (await this.enHiloDeAudio(ac, entrada)) ?? this.respaldo(ac, entrada);
     if (this.ultima) this.motor.config(this.ultima);

@@ -4,7 +4,7 @@ import { configSonido, estadoSonido } from '../../../src/taller-motores/a-sonido
 import { calcular } from '../../../src/taller-motores/calculo';
 import { Marcha } from '../../../src/taller-motores/marcha';
 import { DE_FABRICA, motorBase, type ConfigMotor } from '../../../src/taller-motores/modelo';
-import { MEZCLA_NORMAL, Sintetizador, type ConfigSonido } from '../../../src/taller-motores/sintesis';
+import { Limitador, MEZCLA_NORMAL, Sintetizador, type ConfigSonido } from '../../../src/taller-motores/sintesis';
 
 const FS = 48000;
 const BLOQUE = 128;
@@ -63,6 +63,37 @@ describe('sonido', () => {
       return 10 * Math.log10([0.5, 1.5, 2.5].reduce((a, o) => a + energia(x, o * 50), 0));
     };
     expect(medios(motorBase()) - medios({ ...motorBase(), ciguenal: 'normal' })).toBeGreaterThan(10);
+  });
+
+  it('un V8 a fondo sostenido no llega al limitador', () => {
+    const c = motorBase();
+    for (const rpm of [3000, 5200, 7000]) {
+      const s = new Sintetizador(FS);
+      s.configurar(configSonido(c, calcular(c), MEZCLA_NORMAL));
+      const L = new Float32Array(BLOQUE);
+      const R = new Float32Array(BLOQUE);
+      let baja = 1;
+      const n = FS / BLOQUE;
+      for (let i = 0; i < 2 * n; i++) {
+        s.fijar({ rpm, gas: 1, chispa: true, bar: 0, arrancando: false, detona: 0 });
+        s.procesar(L, R);
+        if (i < n) continue;
+        baja = Math.min(baja, s.tope.ganancia);
+      }
+      expect(baja, `${rpm} rpm`).toBeGreaterThan(0.999);
+    }
+  });
+
+  it('el limitador no deja pasar un pico diez veces más alto y no toca lo que cabe', () => {
+    const t = new Limitador(FS);
+    const L = new Float32Array(FS);
+    for (let i = 0; i < FS; i++) L[i] = 0.5 * Math.sin(i * 0.05) + (i > 20000 && i < 20400 ? 9 * Math.sin(i * 0.3) : 0);
+    const R = L.slice();
+    const x = L.slice();
+    for (let i = 0; i < FS; i++) t.paso(L, R, i);
+    const espera = Math.round(FS * 0.003);
+    expect(L.reduce((a, v) => Math.max(a, Math.abs(v)), 0)).toBeLessThanOrEqual(0.891);
+    expect(L[10000]).toBeCloseTo(x[10000 - espera]!, 5);
   });
 
   it('ningún motor de fábrica satura ni da números rotos, y con 16 cilindros cuesta menos del 25 % de un núcleo', () => {

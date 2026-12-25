@@ -100,6 +100,65 @@ class Biquad {
   }
 }
 
+/** Volumen general: deja margen para que lo sostenido no llegue al limitador. */
+const NIVEL = 0.4;
+
+/**
+ * Limitador que mira hacia delante (lookahead limiter): baja el volumen antes de que llegue el pico, sin doblar la onda. Los dos canales bajan juntos.
+ * La ganancia es el mínimo de la ventana pasado por su media, así que en el pico ya bajó del todo.
+ */
+export class Limitador {
+  /** Cuánto baja ahora: 1 es nada. */
+  ganancia = 1;
+  private readonly n: number;
+  private readonly l: Float32Array;
+  private readonly r: Float32Array;
+  private readonly g: Float32Array;
+  private suma: number;
+  private i = 0;
+  private minimo = 1;
+  /** Lo que pide cada muestra de la ventana, solo los que aún pueden ser el mínimo (cola monótona): su valor y cuándo entró. */
+  private readonly pide: Float32Array;
+  private readonly cuando: Float64Array;
+  private cabeza = 0;
+  private cola = 0;
+  private t = 0;
+  private readonly suelta: number;
+  constructor(fs: number, private readonly techo = 0.89) {
+    this.n = Math.round(fs * 0.003);
+    this.l = new Float32Array(this.n);
+    this.r = new Float32Array(this.n);
+    this.g = new Float32Array(this.n).fill(1);
+    this.suma = this.n;
+    this.pide = new Float32Array(this.n + 2);
+    this.cuando = new Float64Array(this.n + 2);
+    this.suelta = 1 / (fs * 0.18);
+  }
+  paso(izq: Float32Array, der: Float32Array, k: number): void {
+    const x = izq[k]!;
+    const y = der[k]!;
+    const pico = Math.max(Math.abs(x), Math.abs(y));
+    const pide = pico > this.techo ? this.techo / pico : 1;
+    const m = this.pide.length;
+    while (this.cola !== this.cabeza && this.pide[(this.cola + m - 1) % m]! >= pide) this.cola = (this.cola + m - 1) % m;
+    this.pide[this.cola] = pide;
+    this.cuando[this.cola] = this.t;
+    this.cola = (this.cola + 1) % m;
+    if (this.cuando[this.cabeza]! < this.t - this.n) this.cabeza = (this.cabeza + 1) % m;
+    this.t++;
+    this.minimo = Math.min(this.pide[this.cabeza]!, this.minimo + (1 - this.minimo) * this.suelta);
+    const i = this.i;
+    this.suma += this.minimo - this.g[i]!;
+    this.g[i] = this.minimo;
+    this.ganancia = this.suma / this.n;
+    izq[k] = this.l[i]! * this.ganancia;
+    der[k] = this.r[i]! * this.ganancia;
+    this.l[i] = x;
+    this.r[i] = y;
+    this.i = (i + 1) % this.n;
+  }
+}
+
 interface Tubo {
   /** Lo que sueltan los cilindros, con el retraso de su tubo. */
   entrada: Float32Array;
@@ -135,8 +194,10 @@ export class Sintetizador {
   private readonly tubos: [Tubo, Tubo];
   private i = 0;
   private semilla = 22222;
+  readonly tope: Limitador;
   private norma = 0.2;
   private ida = 200;
+  private metaIda = 200;
   private rebota = 0.5;
   private filtraPunta = 0.4;
   private desdeSoltar = 9;
@@ -168,6 +229,7 @@ export class Sintetizador {
 
   constructor(fs: number) {
     this.fs = fs;
+    this.tope = new Limitador(fs);
     const tubo = (): Tubo => ({
       entrada: new Float32Array(LARGO_LINEA),
       onda: new Float32Array(LARGO_LINEA),
@@ -212,7 +274,7 @@ export class Sintetizador {
       const largo = c.tubosParejos ? 0.55 + 0.012 * ((p * 7) % 5) : 0.35 + 0.33 * ((p * 3) % 4);
       this.retraso[k] = Math.round((largo / C_ESCAPE) * fs);
     }
-    this.ida = Math.min(LARGO_LINEA - 2, Math.max(8, ((2 * c.largoM) / C_ESCAPE) * fs));
+    this.metaIda = Math.min(LARGO_LINEA - 2, Math.max(8, ((2 * c.largoM) / C_ESCAPE) * fs));
     const s = Math.min(1, Math.max(0, c.silenciador / 100));
     this.rebota = 0.58 - 0.25 * s;
     this.filtraPunta = Math.min(0.9, 0.22 + 0.0035 * c.diametroMm);
@@ -267,14 +329,14 @@ export class Sintetizador {
     const dt = 1 / fs;
     const mz = c.mezcla;
     const sil = Math.min(1, c.silenciador / 100);
-    const kRpm = 1 - Math.exp(-dt / 0.012);
+    const kRpm = 1 - Math.exp(-dt / 0.025);
     const kGas = 1 - Math.exp(-dt / 0.02);
     const [A, B] = tubos;
     const cruza = c.cruce === 'x' ? 0.5 : c.cruce === 'h' ? 0.22 : c.cruce === 'junto' ? 0.5 : 0;
     const altoGiro = Math.min(1, this.rpm / c.rpmCorte);
     // El golpe de apertura dura casi lo mismo en tiempo, así que en grados se estira con las vueltas.
     const anchoGolpe = 8 + Math.min(39, this.rpm * 0.0049);
-    const grano = 0.10 + 0.32 * this.carga * mz.aspero;
+    const grano = 0.04 + 0.12 * this.carga * mz.aspero;
     const empuja = (0.85 + 1.5 * this.carga * (1 - 0.6 * sil)) * mz.aspero ** 0.5;
     const kGris = 1 - Math.exp((-2 * Math.PI * 1300) / fs);
     const largoSilbido = c.turboTamano / 100;
@@ -341,6 +403,8 @@ export class Sintetizador {
         }
       }
       // — Los tubos —
+      // El largo cambia de a poco: saltar de golpe al mover el deslizador sonaría a chasquido.
+      this.ida += (this.metaIda - this.ida) * dt * 12;
       let sa = 0;
       let sb = 0;
       for (let t = 0; t < 2; t++) {
@@ -348,7 +412,7 @@ export class Sintetizador {
         let x = T.entrada[i]!;
         T.entrada[i] = 0;
         if (T.petardo > 0.002) {
-          x += T.petardoFiltro.paso(ruido) * T.petardo * 6 + T.petardo * 1.1;
+          x += T.petardoFiltro.paso(ruido) * T.petardo * 3 + T.petardo * 0.8;
           T.petardo *= 1 - dt / 0.009;
         }
         const j = i - this.ida;
@@ -409,8 +473,9 @@ export class Sintetizador {
         this.chatarra *= 1 - dt / 0.7;
       }
       const medio = admision + extra;
-      izq[k] = this.limita((a * 0.78 + d * 0.42) * this.norma + medio, 0);
-      der[k] = this.limita((d * 0.78 + a * 0.42) * this.norma + medio, 1);
+      izq[k] = this.sinContinua((a * 0.78 + d * 0.42) * this.norma + medio, 0) * NIVEL;
+      der[k] = this.sinContinua((d * 0.78 + a * 0.42) * this.norma + medio, 1) * NIVEL;
+      this.tope.paso(izq, der, k);
       this.i = (i + 1) & MASCARA;
     }
   }
@@ -422,15 +487,13 @@ export class Sintetizador {
     const cambio = (y - T.previa) * this.fs * 0.00014;
     T.previa = y;
     const cuerpo = T.ronco.paso(y) * 1.7 * mz.ronco + T.grunido.paso(y) * 1.5;
-    return Math.tanh((cuerpo + cambio * 0.9 + T.aire.paso(y) * 0.25) * empuja) * mz.escape;
+    // Nada recorta aquí: sumar golpes y volver a recortarlos es lo que lo hacía sonar saturado y roto.
+    return (cuerpo + cambio * 0.9 + T.aire.paso(y) * 0.25) * empuja * mz.escape;
   }
 
-  private limita(x: number, canal: 0 | 1): number {
-    if (canal) {
-      this.dcD += (x - this.dcD) * 0.0007;
-      return Math.tanh((x - this.dcD) * 0.95) * 0.92;
-    }
-    this.dc += (x - this.dc) * 0.0007;
-    return Math.tanh((x - this.dc) * 0.95) * 0.92;
+  /** Quita la continua (nadie oye 0 Hz y se come el margen). */
+  private sinContinua(x: number, canal: 0 | 1): number {
+    if (canal) return x - (this.dcD += (x - this.dcD) * 0.0007);
+    return x - (this.dc += (x - this.dc) * 0.0007);
   }
 }
