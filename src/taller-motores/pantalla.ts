@@ -1,5 +1,5 @@
 // Taller de motores (F21) · la pantalla: pestañas con los controles, el motor en 3D, las cifras con su curva y los mandos. HTML y CSS sobre el lienzo (D-3).
-import { conectarTeclasMotor, type AccionMotor } from '../entrada/taller-motores';
+import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada/taller-motores';
 import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, copiar, normalizar, type ConfigMotor, type Rango } from './modelo';
 import { HP_POR_KW, calcular, fmt, type ResultadoMotor } from './calculo';
 import { Marcha } from './marcha';
@@ -9,6 +9,7 @@ import { configSonido } from './a-sonido';
 import { MEZCLAS, PERILLAS, PERILLAS_NORMALES, mezclaDe, type ClavePerilla, type IdMezcla } from './caracter';
 import { Sensacion } from './sensacion';
 import { Juez, RETOS } from './retos';
+import { MODIFICACIONES, efecto, motorAlAzar } from './modificaciones';
 import { Vibracion, sacudidaG } from './vibracion';
 import { FICHAS, type Campo, type CampoNumero, type IdFicha } from './fichas';
 import { conMotor, guardarAjustes, guardarMios, guardarRetos, guardarUltimo, leerAjustes, leerMios, leerRetos, leerUltimo } from './guardados';
@@ -46,6 +47,7 @@ const HTML = `
     <span id="tm-lento" class="tm-nota"></span>
     <p id="tm-reto" class="tm-reto" hidden></p>
   </div>
+  <button class="tm-nitro tm-pedal" id="tm-nitro" data-eje="nitroso" hidden aria-label="Óxido nitroso: mantén apretado (tecla N)" aria-pressed="false"><i></i><span>Nitro</span></button>
   <div class="tm-roto" id="tm-roto" hidden role="alert"><strong>¡Se rompió!</strong><p id="tm-causa"></p><button class="tm-boton tm-fuerte" data-a="reparar">Reparar</button></div>
 </section>
 <section class="tm-cifras" aria-label="Lo que da este motor">
@@ -90,6 +92,8 @@ export class Pantalla {
   private readonly calma = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly ajustes = leerAjustes(almacen);
   private ficha: IdFicha = 'motores';
+  /** Los motores de antes de cada cambio, para deshacer. */
+  private pila: ConfigMotor[] = [];
   private mios = leerMios(almacen);
   private rehacer = false;
   private readonly juez = new Juez();
@@ -129,7 +133,10 @@ export class Pantalla {
   /** Recuerda cómo era antes de tocar, para decir cuánto ganó o perdió. Un arrastre entero cuenta como un solo cambio. */
   private recordar(): void {
     const ya = performance.now();
-    if (ya > this.antesHasta) [this.antes, this.gAntes] = [this.r, this.gAhora];
+    if (ya > this.antesHasta) {
+      [this.antes, this.gAntes] = [this.r, this.gAhora];
+      this.pila = [...this.pila.slice(-29), copiar(this.c)];
+    }
     this.antesHasta = ya + 1500;
   }
 
@@ -150,6 +157,9 @@ export class Pantalla {
     this.c = copiar(normalizar(c));
     this.original = copiar(this.c);
     this.tuyo = null;
+    this.pila = [];
+    this.juez.elegir(null);
+    this.pintarReto();
     this.pintarComparar();
     $<HTMLInputElement>('#tm-nombre').value = this.c.nombre;
     if (this.m.estado === 'roto') this.m.reparar();
@@ -196,6 +206,37 @@ export class Pantalla {
     const b = $('[data-a="fijar"]');
     b.setAttribute('aria-pressed', String(this.m.fijo !== null));
     b.textContent = this.m.fijo !== null ? 'Soltar' : 'Fijar vueltas';
+  }
+
+  // — Modificar de un toque —
+  private htmlModificar(): string {
+    return `<div class="tm-fila"><button class="tm-boton tm-fuerte" data-a="azar">Sorpréndeme</button><button class="tm-boton" data-a="deshacer" ${this.pila.length ? '' : 'disabled'}>Deshacer</button></div>
+      <p class="tm-nota">Toca una y óyela. Se pueden repetir. «Sorpréndeme» inventa un motor entero.</p>
+      <ul class="tm-lista">${MODIFICACIONES.map((m) => {
+        const e = efecto(this.c, m);
+        const hp = !e ? '' : m.id === 'nitroso' ? 'con el botón Nitro' : Math.abs(e.hp) < 1 ? 'misma fuerza' : `<i class="${e.hp > 0 ? 'mejor' : 'peor'}">${e.hp > 0 ? '+' : ''}${fmt(e.hp)} hp</i>`;
+        return `<li><button class="tm-motor" id="mod-${m.id}" data-mod="${m.id}" ${e ? '' : 'disabled'}><b>${m.nombre}</b><small>${m.dice}${e ? ` · ${hp}${e.peligro ? ' · <i class="peor">se puede romper</i>' : ''}` : ' · ya no se puede más'}</small></button></li>`;
+      }).join('')}</ul>`;
+  }
+
+  private modificar(id: string): void {
+    const cambio = MODIFICACIONES.find((m) => m.id === id)!.hace(this.c);
+    if (!cambio) return;
+    // Cada toque es un cambio aparte, aunque vengan seguidos.
+    this.antesHasta = 0;
+    this.cambiar(cambio, true);
+  }
+
+  private deshacer(): void {
+    const c = this.pila.pop();
+    if (!c) return;
+    this.antes = null;
+    this.gAntes = undefined;
+    this.antesHasta = 0;
+    this.tuyo = null;
+    this.c = c;
+    this.aplicar(true);
+    this.pintarComparar();
   }
 
   // — Retos —
@@ -268,6 +309,7 @@ export class Pantalla {
     const caja = $('#tm-ficha');
     const foco = (document.activeElement as HTMLElement | null)?.id;
     if (this.ficha === 'motores') caja.innerHTML = this.htmlMotores();
+    else if (this.ficha === 'modificar') caja.innerHTML = this.htmlModificar();
     else if (this.ficha === 'retos') caja.innerHTML = this.htmlRetos();
     else if (this.ficha === 'sonido') caja.innerHTML = this.htmlSonido();
     else caja.innerHTML = FICHAS.find((f) => f.id === this.ficha)!.campos.filter((x) => !x.si || x.si(this.c)).map((x) => this.htmlCampo(x)).join('') + (this.ficha === 'caja' ? this.htmlMarchas() : '');
@@ -338,7 +380,7 @@ export class Pantalla {
         return this.pintarFicha();
       }
       const k = t.name.slice(2);
-      this.cambiar({ [k]: k === 'cilindros' ? v : t.value }, true);
+      this.cambiar({ [k]: k === 'cilindros' || k === 'valvulas' ? v : t.value }, true);
       return;
     }
     if (t.type === 'checkbox') return this.cambiar({ [clave]: t.checked });
@@ -388,6 +430,7 @@ export class Pantalla {
       if (d.ficha) this.abrir(d.ficha as IdFicha);
       else if (d.fabrica) this.cargar(DE_FABRICA[Number(d.fabrica)]!.config);
       else if (d.mio) this.cargar(this.mios[Number(d.mio)]!);
+      else if (d.mod) this.modificar(d.mod);
       else if (d.reto) this.elegirReto(d.reto);
       else if (d.quitar) this.quitar(Number(d.quitar));
       else if (d.paso) {
@@ -420,7 +463,7 @@ export class Pantalla {
   }
 
   private conectarPedal(p: HTMLElement): void {
-    const cual = p.dataset.eje as 'gas' | 'freno';
+    const cual = p.dataset.eje as EjeMotor;
     let dedo: number | null = null;
     const lee = (e: PointerEvent) => {
       const r = p.getBoundingClientRect();
@@ -445,7 +488,13 @@ export class Pantalla {
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) p.addEventListener(t, suelta);
   }
 
-  private eje(cual: 'gas' | 'freno', v: number): void {
+  private eje(cual: EjeMotor, v: number): void {
+    if (cual === 'nitroso') {
+      this.m.nitroso = v > 0;
+      if (v > 0 && this.c.nitrosoHp <= 0) this.decir('Este motor no lleva óxido nitroso: ponlo en «Aire» o en «Modificar».');
+      else if (v > 0 && (this.m.gasReal < 0.6 || this.m.estado !== 'encendido')) this.decir('El óxido nitroso entra con el motor a fondo.');
+      return;
+    }
     if (cual === 'gas' && v > 0 && this.m.prueba?.activa) this.m.terminarPrueba();
     if (v > 0 && this.m.fijo !== null) {
       this.m.fijar(null);
@@ -471,6 +520,10 @@ export class Pantalla {
     } else if ((a === 'subir' || a === 'bajar') && m.fijo !== null) m.fijar(Math.min(this.c.rpmCorte * 0.98, m.fijo + (a === 'subir' ? 500 : -500)));
     else if (a === 'comparar') this.comparar();
     else if (a === 'fijar') this.fijar();
+    else if (a === 'azar') {
+      this.cargar(motorAlAzar());
+      this.decir(`«${this.c.nombre}»: enciéndelo.`);
+    } else if (a === 'deshacer') this.deshacer();
     else if (a === 'subir' || a === 'bajar') {
       const llega = a === 'subir' ? m.subir() : m.bajar();
       if (!llega && a === 'bajar' && m.marcha > 1) this.decir('Esa marcha pasaría el motor de vueltas.');
@@ -668,6 +721,7 @@ export class Pantalla {
       // La llama sale con el mismo petardo que se oye.
       if (g.tipo === 'petardo' || (g.tipo === 'ladrido' && this.c.petardeo > 20)) this.escena.petardo(0.4 + 0.5 * g.fuerza);
     }
+    if (e.nitroso > 0.3 && Math.random() < dt * 20) this.escena.petardo(0.5 + 0.4 * Math.random());
     if (e.petardeo > 0.1 && Math.random() < dt * 14 * e.petardeo) this.escena.petardo(0.35 + 0.5 * Math.random());
     this.sonido.fijar(e);
     if (this.rehacer) {
@@ -695,6 +749,10 @@ export class Pantalla {
     pon('tm-kmh', fmt(m.velMs * 3.6));
     pon('tm-bar', fmt(m.bar, 1));
     $('#tm-lbar').hidden = this.c.aspiracion === 'natural';
+    const nitro = $('#tm-nitro');
+    nitro.hidden = this.c.nitrosoHp <= 0;
+    nitro.style.setProperty('--v', m.botella.toFixed(2));
+    nitro.setAttribute('aria-pressed', String(m.chorro > 0.5));
     $('#tm-ldano').hidden = m.dano < 0.02;
     $<HTMLMeterElement>('#tm-dano').value = m.dano;
     const g = m.marcha ? String(m.marcha) : 'N';

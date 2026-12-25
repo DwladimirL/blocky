@@ -33,6 +33,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 400 calc(16px 
 .tm-motor { flex: 1; text-align: left; padding: var(--space-2) var(--space-3); background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-m); color: var(--ink); font: 400 14px/18px var(--font-body); cursor: pointer; }
 .tm-motor b { display: block; font: 600 16px/22px var(--font-body); }
 .tm-motor small { font-size: 14px; color: var(--ink-muted); }
+.tm-motor i { font-style: normal; font-weight: 600; white-space: nowrap; }
+.tm-motor:disabled { opacity: 0.55; cursor: default; }
 .tm-motor[aria-pressed='true'] { border: 2px solid var(--accent-edge); background: var(--warn-tint); }
 .tm-campo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-2); margin: 0 0 var(--space-4); padding: 0; border: 0; align-items: baseline; }
 .tm-campo > label, .tm-campo legend { font-weight: 600; padding: 0; }
@@ -57,6 +59,9 @@ input[type='range'] { width: 100%; height: var(--touch-min); margin: 0; accent-c
 .tm-sobre > button { pointer-events: auto; }
 .tm-sobre .tm-nota { color: #1a2026; }
 .tm-reto { flex-basis: 100%; width: fit-content; margin: 0; padding: var(--space-2) var(--space-3); background: var(--warn-tint); color: var(--ink); border-radius: var(--radius-m); font-weight: 600; font-size: 15px; }
+.tm-vista .tm-nitro { position: absolute; right: var(--space-3); bottom: var(--space-3); width: 96px; height: 96px; padding: 0; align-items: center; border-radius: 50%; color: var(--ink); }
+.tm-vista .tm-nitro i { background: var(--aire-1); }
+.tm-vista .tm-nitro[aria-pressed='true'] { border-color: var(--accent); border-width: 6px; }
 .tm-roto { position: absolute; left: 50%; bottom: var(--space-4); transform: translateX(-50%); width: min(380px, 92%); padding: var(--space-4); text-align: center; background: var(--surface-raised); border-radius: var(--radius-l); box-shadow: var(--shadow-panel); }
 .tm-roto strong { font: 700 25px/30px var(--font-display); color: var(--worse); }
 .tm-roto p { margin: var(--space-1) 0 var(--space-3); }
@@ -120,7 +125,7 @@ path.vieja { stroke: var(--curva-antes); stroke-width: 1.5; stroke-dasharray: 5 
   .tm-mandos { padding-inline: var(--space-4); gap: var(--space-3); }
 }
 @media (max-width: 1299px) and (max-height: 860px) {
-  .tm-reloj { height: 148px; width: 185px; } .tm-pedal { height: 148px; } .tm-encender { width: 88px; height: 88px; }
+  .tm-reloj { height: 148px; width: 185px; } .tm-pedales .tm-pedal { height: 148px; } .tm-encender { width: 88px; height: 88px; }
 }
 @media (max-width: 999px), (orientation: portrait) {
   #tm-app { grid-template: 'cab cab' auto 'vista vista' minmax(0, 1.05fr) 'panel cifras' minmax(0, 1fr) 'mandos mandos' auto / minmax(0, 1.25fr) minmax(0, 1fr); }
@@ -132,7 +137,7 @@ path.vieja { stroke: var(--curva-antes); stroke-width: 1.5; stroke-dasharray: 5 
   .tm-panel { grid-template-columns: minmax(0, 1fr); } .tm-tabs { flex-direction: row; } .tm-tabs button { flex: none; }
   .tm-mandos { position: sticky; bottom: 0; z-index: var(--z-sheet); padding: var(--space-2); gap: 6px; }
   .tm-pedales { gap: var(--space-1); }
-  .tm-encender { width: 60px; height: 60px; font-size: 12px; padding: 0; } .tm-reloj { width: 80px; height: 72px; flex: 0 1 80px; min-width: 0; } .tm-pedal { width: 56px; height: 116px; } .tm-freno { width: 44px; } .tm-freno span { font-size: 13px; }
+  .tm-encender { width: 60px; height: 60px; font-size: 12px; padding: 0; } .tm-reloj { width: 80px; height: 72px; flex: 0 1 80px; min-width: 0; } .tm-pedales .tm-pedal { width: 56px; height: 116px; } .tm-pedales .tm-freno { width: 44px; } .tm-freno span { font-size: 13px; }
   .tm-cambios { grid-template-columns: 44px 24px 44px; } .tm-cambios output { font-size: 26px; } .tm-cambios .tm-boton { min-height: 44px; }
   .tm-caja { width: 112px; } .tm-caja > .tm-boton { font-size: 13px; padding: 0 2px; }
   .tm-boton { white-space: nowrap; }

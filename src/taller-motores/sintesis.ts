@@ -3,6 +3,7 @@
 // y aparte llegan el hierro del bloque, la caja y la correa. No usa nada del navegador: corre en el hilo de audio, en el principal (respaldo) y en Node (pruebas).
 import { Biquad, Estado, Limitador, Linea, PasaTodo, paraEstado } from './filtros';
 import { llenaCiclo } from './encendido';
+import { CILINDROS_MAX } from './modelo';
 
 export interface PulsoCilindro {
   enciende: number;
@@ -88,6 +89,10 @@ export interface ConfigSonido {
   tubosParejos: boolean;
   /** 1: cilindros de 776 cm³. Menos: golpes más cortos y agudos. */
   tamano: number;
+  /** Engranes rectos: aúllan. Los helicoidales apenas cantan. */
+  rectos: boolean;
+  /** 0: caja de carreras, seca. 1: caja vieja, con juego. */
+  cambioLento: number;
   diesel: boolean;
   /** 0 nada, 1 turbo, 2 compresor. */
   soplador: 0 | 1 | 2;
@@ -117,19 +122,26 @@ export interface EstadoSonido {
   estres: number;
   /** Presión del turbo o compresor sobre su tope. */
   soplo: number;
-  /** Relación de la marcha puesta; 0 en punto muerto. */
-  relacion: number;
+  /** Dientes que pasan por cada vuelta del motor en la marcha puesta; 0 en punto muerto. */
+  dientes: number;
+  /** Dientes por segundo del piñón del diferencial: sigue a las ruedas, no al motor. */
+  pinionHz: number;
+  /** Fuerza que pasa por los engranes, de 0 a 1. */
+  parCaja: number;
+  /** Óxido nitroso que entra, de 0 a 1. */
+  nitroso: number;
   /** Puntos de detonación (0: no cascabelea). */
   detona: number;
 }
 
-export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, relacion: 0, detona: 0 };
+export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, dientes: 0, pinionHz: 0, parCaja: 0, nitroso: 0, detona: 0 };
 
 /**
+ * horquilla: la marcha que sale · sincro: los conos que igualan las vueltas · dientes: el engrane que entra y rebota en su juego ·
  * ladrido: el golpe de presión del cambio · bufido: la mariposa que cierra · soplo: la válvula del turbo · holgura: los dientes de la caja al chocar ·
  * acople: la marcha que agarra · petardo: una explosión en el escape · revienta: se rompió.
  */
-export type TipoGolpe = 'ladrido' | 'bufido' | 'soplo' | 'holgura' | 'acople' | 'petardo' | 'revienta';
+export type TipoGolpe = 'ladrido' | 'bufido' | 'soplo' | 'horquilla' | 'sincro' | 'dientes' | 'holgura' | 'acople' | 'petardo' | 'revienta';
 export interface GolpeSonido {
   tipo: TipoGolpe;
   fuerza: number;
@@ -151,6 +163,27 @@ const MODOS: readonly (readonly [number, number, number])[] = [
   [4.04, 19, 0.27],
   [5.87, 15, 0.15],
 ];
+/** Modos de una caja de cambios: el cárter abajo y los engranes de acero arriba. [Hz, Q, peso]. A oído, sin medir en una caja real. */
+const MODOS_CAJA: readonly (readonly [number, number, number])[] = [
+  [148, 6, 1],
+  [236, 9, 0.95],
+  [392, 13, 0.8],
+  [655, 17, 0.6],
+  [1130, 24, 0.42],
+  [1195, 26, 0.3],
+  [1980, 28, 0.16],
+];
+/** Cuándo toca cada diente al entrar, en segundos, y con cuánta fuerza: entra, rebota en su juego y asienta. */
+const REBOTES: readonly (readonly [number, number])[] = [
+  [0, 1],
+  [0.0085, 0.5],
+  [0.0205, 0.24],
+];
+/** Un golpe de acero: medio seno de `ancho` segundos. Corto, agudo; largo, sordo. */
+const golpeSeco = (t: number, ancho: number): number => (t >= 0 && t < ancho ? Math.sin((Math.PI * t) / ancho) : 0);
+
+const GOLPE_CAJA = 0.55;
+
 /** Lo que pierde el silenciador según cuánto abre, medido en el banco: así abrirlo cambia el color y no el volumen. */
 const PIERDE = [1.19, 0.82, 0.83, 0.89, 1.05, 1.3];
 function compensaSilenciador(o: number): number {
@@ -182,21 +215,21 @@ export class Sintetizador {
   // — Cilindros —
   private n = 0;
   private readonly bancos: [number[], number[]] = [[], []];
-  private readonly angulo = new Float64Array(16);
-  private readonly fuerza = new Float64Array(16);
-  private readonly anchura = new Float64Array(16);
-  private readonly largo = new Float64Array(16);
-  private readonly tubos = Array.from({ length: 16 }, () => new Linea(4096));
-  private readonly lpTubo = new Float64Array(16);
-  private readonly llega = new Float64Array(16);
-  private readonly envA = new Float64Array(16);
-  private readonly envD = new Float64Array(16);
-  private readonly envE = new Float64Array(16);
-  private readonly kA = new Float64Array(16);
-  private readonly kD = new Float64Array(16);
-  private readonly kE = new Float64Array(16);
+  private readonly angulo = new Float64Array(CILINDROS_MAX);
+  private readonly fuerza = new Float64Array(CILINDROS_MAX);
+  private readonly anchura = new Float64Array(CILINDROS_MAX);
+  private readonly largo = new Float64Array(CILINDROS_MAX);
+  private readonly tubos = Array.from({ length: CILINDROS_MAX }, () => new Linea(4096));
+  private readonly lpTubo = new Float64Array(CILINDROS_MAX);
+  private readonly llega = new Float64Array(CILINDROS_MAX);
+  private readonly envA = new Float64Array(CILINDROS_MAX);
+  private readonly envD = new Float64Array(CILINDROS_MAX);
+  private readonly envE = new Float64Array(CILINDROS_MAX);
+  private readonly kA = new Float64Array(CILINDROS_MAX);
+  private readonly kD = new Float64Array(CILINDROS_MAX);
+  private readonly kE = new Float64Array(CILINDROS_MAX);
   private readonly banco = new Float64Array(2);
-  private readonly vuelve = new Float64Array(16);
+  private readonly vuelve = new Float64Array(CILINDROS_MAX);
   private ecoCamaras = 0;
   // — Escape —
   private readonly colas = [new Linea(16384), new Linea(16384)] as const;
@@ -224,7 +257,19 @@ export class Sintetizador {
   private readonly modos = MODOS.map(() => new Estado());
   private readonly fModos = new Estado();
   private faseAdm = 0;
+  private readonly modosCaja = MODOS_CAJA.map(() => new Estado());
+  private cajaViva = 0;
   private faseEngrane = 0;
+  private fasePinon = 0;
+  private dientes = 0;
+  private canta = 0;
+  private pinionHz = 0;
+  private readonly horquilla = suelto();
+  private readonly dientesGolpe = suelto();
+  private readonly sincro = suelto();
+  private readonly fSincro = new Estado();
+  private readonly fNitroso: Biquad;
+  private nitroso = 0;
   private faseEje = 0;
   private faseCorrea = 0;
   private faseArranque = 0;
@@ -252,7 +297,6 @@ export class Sintetizador {
   private readonly soplo = suelto();
   private readonly fSoplo = new Estado();
   private readonly holgura = suelto();
-  private readonly fHolgura = new Estado();
   private readonly acople = suelto();
   private readonly fAcople = new Estado();
   private boom = 0;
@@ -285,19 +329,20 @@ export class Sintetizador {
     this.fCascabel = f('banda', 6200, 9);
     this.fAire = f('alto', 3800, 0.7);
     this.fBoom = f('bajo', 170, 0.9);
+    this.fNitroso = f('banda', 5200, 0.8);
     this.eq = [Array.from({ length: 13 }, b), Array.from({ length: 13 }, b)];
   }
 
   configurar(c: ConfigSonido): void {
     this.cfg = c;
-    this.n = Math.min(16, c.cilindros.length);
+    this.n = Math.min(CILINDROS_MAX, c.cilindros.length);
     this.bancos[0] = [];
     this.bancos[1] = [];
     // Cada cilindro es ESE cilindro: su mezcla, su tubo y su carbón son siempre los mismos, y el oído lo aprende. Al azar en cada golpe sería ruido.
     let s = 20260812;
     const azar = () => (s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff;
     const puesto = [0, 0];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < CILINDROS_MAX; i++) {
       const [g, d, w, l] = [azar(), azar(), azar(), azar()];
       const x = c.cilindros[i];
       if (!x || i >= this.n) {
@@ -335,7 +380,8 @@ export class Sintetizador {
       return;
     }
     if (tipo === 'petardo') this.petardoGrande = Math.min(1, fuerza * 0.7);
-    const s = this[tipo];
+    if (tipo === 'horquilla' || tipo === 'sincro' || tipo === 'dientes' || tipo === 'holgura') this.cajaViva = 1;
+    const s = tipo === 'dientes' ? this.dientesGolpe : this[tipo];
     s.f = fuerza;
     s.t = 0;
   }
@@ -432,6 +478,7 @@ export class Sintetizador {
     const kGas = 1 - Math.exp(-dt / 0.006);
     const gAire = 0.45 + 0.25 * p.difusion;
     const [ladoA, ladoB] = this.aires;
+    const fCajaModos = MODOS_CAJA.map((x) => ff(x[0] * (c.rectos ? 1.18 : 1) * (1 - 0.14 * c.cambioLento)));
     const fModo = MODOS.map((x) => ff(p.metalHz * x[0]));
     // Al cambiar de fase hacia la del dibujo, nunca más de medio por ciento: no se oye.
     const alcanza = Math.max(-0.005, Math.min(0.005, this.corrige / 1500));
@@ -596,13 +643,7 @@ export class Sintetizador {
       const traga = this.fAdmision.banda * 0.45 * nivelAdm * p.aspiracion * gas * (0.25 + Math.min(1, giro * 0.8)) * micMotor + bufa * (0.5 + 0.55 * micMotor);
       const mec = this.mecanica(c, m, p, rpm, giro, cil, dt);
       let golpes = hierro;
-      if (this.holgura.f > 1e-4) {
-        const tl = fs * 0.0011;
-        const x = this.holgura.t / tl;
-        this.fHolgura.paso(this.ruido(), ff(1700 + 2400 * Math.exp(-x * 2.5)), 0.62);
-        golpes += this.fHolgura.banda * this.holgura.f * Math.exp(-x * 2.2) * 3;
-        if (++this.holgura.t > tl * 10) this.holgura.f = 0;
-      }
+      if (this.cajaViva > 1e-3) golpes += this.golpesDeCaja(c, fCajaModos, dt);
       if (this.acople.f > 1e-4) {
         const tt = fs * 0.01;
         const x = this.acople.t / tt;
@@ -709,12 +750,22 @@ export class Sintetizador {
     const enciendeHz = (rpm / 120) * cil;
     this.faseAdm = vuelta(this.faseAdm, enciendeHz * 1.5);
     let y = Math.sin(this.faseAdm) * 0.018 * alto;
-    if (m.relacion > 0.01) {
-      // Cada marcha tiene su nota: dientes × vueltas.
-      this.faseEngrane = vuelta(this.faseEngrane, (rpm / 60) * (14 + 18 / Math.max(0.5, m.relacion)));
+    // — Los engranes cantan: dientes × vueltas. Cada marcha tiene su nota, y al cambiar se desliza a la siguiente —
+    if (m.dientes > 0) this.dientes = this.dientes > 0 ? this.dientes + (m.dientes - this.dientes) * dt * 45 : m.dientes;
+    this.canta += ((m.dientes > 0 ? 0.3 + 0.7 * m.parCaja : 0) - this.canta) * dt * 30;
+    this.pinionHz += (m.pinionHz - this.pinionHz) * dt * 30;
+    if (this.canta > 0.002) {
+      this.faseEngrane = vuelta(this.faseEngrane, (rpm / 60) * this.dientes);
       this.faseEje = vuelta(this.faseEje, rpm / 60);
-      y += (Math.sin(this.faseEngrane) * 0.62 + Math.sin(this.faseEngrane * 2) * 0.26 + Math.sin(this.faseEngrane * 3) * 0.12) * (1 + 0.22 * Math.sin(this.faseEje)) * 0.024 * p.mecanico * Math.min(1, giro / 0.36);
+      this.fasePinon = vuelta(this.fasePinon, this.pinionHz);
+      const e = this.faseEngrane;
+      // Los rectos chocan diente a diente: más fuertes y con más armónicos. El eje un poco descentrado los hace latir.
+      const nota = c.rectos ? Math.sin(e) * 0.6 + Math.sin(2 * e) * 0.34 + Math.sin(3 * e) * 0.2 : Math.sin(e) * 0.85 + Math.sin(2 * e) * 0.15;
+      const nivel = c.rectos ? 0.075 : 0.017;
+      y += (nota * (1 + 0.3 * Math.sin(this.faseEje)) * Math.min(1, giro / 0.3) + Math.sin(this.fasePinon) * 0.4 * Math.min(1, this.pinionHz / 300)) * nivel * this.canta * (0.6 + p.mecanico);
     }
+    this.nitroso += (m.nitroso - this.nitroso) * dt * 60;
+    if (this.nitroso > 0.003) y += this.fNitroso.paso(this.ruido()) * 0.16 * this.nitroso;
     this.arranca += ((m.arrancando ? 1 : 0) - this.arranca) * dt * 40;
     if (this.arranca > 0.003) {
       this.faseArranque = vuelta(this.faseArranque, c.arranqueHz * 0.081 + rpm * 0.12);
@@ -764,9 +815,54 @@ export class Sintetizador {
     return y;
   }
 
+  /** Los golpes de la caja: pulsos cortos que hacen timbrar el cárter y los engranes. Es metal que resuena, no ruido filtrado. */
+  private golpesDeCaja(c: ConfigSonido, f: readonly number[], dt: number): number {
+    let x = 0;
+    let roza = 0;
+    const paso = (s: Suelto, dura: number): number => {
+      const t = s.t * dt;
+      if (++s.t * dt > dura) s.f = 0;
+      return t;
+    };
+    if (this.horquilla.f > 0) {
+      const f0 = this.horquilla.f;
+      const t = paso(this.horquilla, 0.02);
+      x += f0 * 0.42 * (golpeSeco(t, 0.0006) + 0.5 * golpeSeco(t - 0.006, 0.0008));
+    }
+    if (this.dientesGolpe.f > 0) {
+      const f0 = this.dientesGolpe.f;
+      const t = paso(this.dientesGolpe, 0.05);
+      // Con más juego, los rebotes llegan más separados.
+      for (const [en, cuanto] of REBOTES) x += f0 * cuanto * golpeSeco(t - en * (0.8 + 0.7 * c.cambioLento), 0.0009);
+    }
+    if (this.holgura.f > 0) {
+      const f0 = this.holgura.f;
+      const t = paso(this.holgura, 0.03);
+      x += f0 * 0.7 * (golpeSeco(t, 0.0014) + 0.4 * golpeSeco(t - 0.011, 0.0016));
+    }
+    if (this.sincro.f > 0) {
+      // Dos conos que se frotan hasta girar igual: un roce que sube y se calla.
+      const f0 = this.sincro.f;
+      const dura = 0.05 + 0.09 * c.cambioLento;
+      const t = paso(this.sincro, dura) / dura;
+      this.fSincro.paso(this.ruido(), paraEstado(420 + 520 * t, this.fs), 0.16);
+      roza = this.fSincro.banda * f0 * Math.sin(Math.PI * Math.min(1, t)) * 0.05;
+    }
+    let y = 0;
+    for (let q = 0; q < MODOS_CAJA.length; q++) {
+      const [, Q, peso] = MODOS_CAJA[q]!;
+      const m = this.modosCaja[q]!;
+      m.paso(x, f[q]!, 1 / Q);
+      y += m.banda * peso;
+    }
+    const callados = this.horquilla.f + this.dientesGolpe.f + this.holgura.f + this.sincro.f === 0;
+    this.cajaViva = callados ? this.cajaViva * (1 - dt / 0.06) : 1;
+    return y * GOLPE_CAJA + roza;
+  }
+
   /** Si un número roto se cuela, vacía todo: si no, el motor quedaría mudo para siempre. */
   private limpiar(): void {
-    for (const x of [...this.tubos, ...this.colas, ...this.camaras, ...this.sala, this.retraso, ...this.modos, ...this.eq[0], ...this.eq[1], ...this.aires[0], ...this.aires[1], this.sil1, this.sil2, this.cabina, this.fTurbulencia, this.fTurbulencia2, this.fTurbina, this.fRasgado, this.fCaja, this.fSub, this.fAdmision, this.fModos, this.fPetardo, this.fPetardo2, this.fBufido, this.fSoplo, this.fHolgura, this.fAcople, this.fToc, this.fArranque, this.fClac, this.fCascabel, this.fAire, this.fBoom]) x.vacia();
+    for (const x of [...this.tubos, ...this.colas, ...this.camaras, ...this.sala, this.retraso, ...this.modos, ...this.eq[0], ...this.eq[1], ...this.aires[0], ...this.aires[1], this.sil1, this.sil2, this.cabina, this.fTurbulencia, this.fTurbulencia2, this.fTurbina, this.fRasgado, this.fCaja, this.fSub, this.fAdmision, this.fModos, this.fPetardo, this.fPetardo2, this.fBufido, this.fSoplo, this.fSincro, this.fNitroso, ...this.modosCaja, this.fAcople, this.fToc, this.fArranque, this.fClac, this.fCascabel, this.fAire, this.fBoom]) x.vacia();
     for (const v of [this.lpTubo, this.vuelve, this.envA, this.envD, this.envE, this.banco, this.lpCola, this.lpCamara, this.radia]) v.fill(0);
     this.continua = this.fondo = this.energia = this.ecoCamaras = 0;
   }

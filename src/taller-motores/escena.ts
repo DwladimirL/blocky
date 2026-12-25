@@ -206,7 +206,7 @@ export class EscenaMotor {
     const l = r * 2 * 1.65;
     const esRadial = c.disposicion === 'radial';
     // En estrella los cilindros no caben tan cerca del eje: se alejan hasta que no se pisan.
-    const aleja = esRadial ? Math.max(0, d * 0.62 / Math.sin(Math.PI / c.cilindros) - l) : 0;
+    const aleja = esRadial ? Math.max(0, d * 0.62 / Math.sin(Math.PI / (c.cilindros > 9 ? c.cilindros / 2 : c.cilindros)) - l) : 0;
     const L = l + aleja;
     const altoP = Math.max(d * 0.5, 0.25);
     const arriba = r + L;
@@ -265,6 +265,7 @@ export class EscenaMotor {
     const geoCiguenal = fundir(this.ciguenal);
     // — Cilindros —
     const rVal = d * 0.17;
+    const bronce = this.mat('--piece-battery', { metalness: 0.5, roughness: 0.3, side: THREE.DoubleSide });
     const altoCamisa = r * 2 + altoP * 1.1;
     this.partes = es.map((e) => {
       const g = new THREE.Group();
@@ -298,11 +299,19 @@ export class EscenaMotor {
       fuego.scale.y = 0.55;
       fuego.position.y = techo - d * 0.02;
       const valvula = (lado: number, m: THREE.Material) => {
-        const v = new THREE.Group();
-        const plato = this.malla(new THREE.CylinderGeometry(rVal * 0.5, rVal, d * 0.06, 18), m, false);
-        const vastago = this.malla(new THREE.CylinderGeometry(rVal * 0.17, rVal * 0.17, d * 0.62, 8), m, false);
-        vastago.position.y = d * 0.31;
-        v.add(plato, vastago);
+        // De 2 a 5 por cilindro; con las impares, la de más es de admisión.
+        const cuantas = lado === -fuera ? Math.ceil(c.valvulas / 2) : Math.floor(c.valvulas / 2);
+        const rv = rVal * (cuantas === 1 ? 1.15 : cuantas === 2 ? 0.92 : 0.7);
+        const haz = new THREE.Group();
+        for (let q = 0; q < cuantas; q++) {
+          const zv = (q - (cuantas - 1) / 2) * rv * 2.2;
+          const plato = new THREE.Mesh(new THREE.CylinderGeometry(rv * 0.5, rv, d * 0.06, 16));
+          const vastago = new THREE.Mesh(new THREE.CylinderGeometry(rv * 0.17, rv * 0.17, d * 0.62, 8));
+          plato.position.z = zv;
+          vastago.position.set(0, d * 0.31, zv);
+          haz.add(plato, vastago);
+        }
+        const v = this.unaSola(haz, m);
         v.position.set(lado * d * 0.23, techo, 0);
         v.userData.y = techo;
         g.add(v);
@@ -313,7 +322,7 @@ export class EscenaMotor {
       const valvulas: [THREE.Object3D, THREE.Object3D] = [valvula(-fuera, this.mat('--aire-1')), valvula(fuera, this.mat('--forma-herramienta', { color: this.mat('--force-thrust').color }))];
       for (const lado of [-1, 1]) {
         // Cada válvula con su leva: la punta la empuja cuando abre.
-        const leva = new THREE.Group();
+        const haz = new THREE.Group();
         const base = this.malla(new THREE.CylinderGeometry(rVal * 0.75, rVal * 0.75, paso * 0.2, 18), acero, false);
         base.rotation.x = Math.PI / 2;
         const alza = Math.min(d * 0.25, c.levaAlzadaMm * MM * 1.4);
@@ -322,12 +331,19 @@ export class EscenaMotor {
         punta.position.y = -(rVal * 0.4 + alza);
         const lomo = this.malla(new THREE.BoxGeometry(rVal * 0.9, rVal * 0.5 + alza, paso * 0.2), acero, false);
         lomo.position.y = -(rVal * 0.2 + alza * 0.5);
-        leva.add(base, punta, lomo);
+        haz.add(base, punta, lomo);
+        const leva = this.unaSola(haz, acero);
         leva.position.set(lado * d * 0.23, techo + d * 0.62 + rVal * 0.8, 0);
         const centro = lado === fuera ? 360 - c.levaSeparacionGrados : 360 + c.levaSeparacionGrados;
         leva.userData = { enciende: e.enciende, centro };
         this.levas.push(leva);
         g.add(leva);
+      }
+      if (c.toma === 'trompetas' && c.aspiracion === 'natural') {
+        const boca = this.malla(new THREE.CylinderGeometry(d * 0.24, d * 0.13, d * 0.75, 20, 1, true), bronce, false);
+        boca.position.set(-fuera * d * 0.62, techo + d * 0.5, 0);
+        boca.rotation.z = fuera * 0.45;
+        g.add(boca);
       }
       // — Tubo de escape de este cilindro —
       const matTubo = this.mat('--riel', { metalness: 0.5, roughness: 0.4 });
@@ -348,7 +364,7 @@ export class EscenaMotor {
       const carter = new THREE.Mesh(new THREE.BoxGeometry((r + radioPin) * 2.5, (r + radioPin) * 2.3, largo + d * 0.25), tapa);
       this.motor.add(carter);
     } else {
-      const carter = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.6 + 0.2, r * 1.6 + 0.2, paso, 40), tapa);
+      const carter = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.6 + 0.2, r * 1.6 + 0.2, largo, 40), tapa);
       carter.rotation.x = Math.PI / 2;
       this.motor.add(carter);
     }
@@ -366,12 +382,38 @@ export class EscenaMotor {
     this.motor.position.x = -centro.x;
     const tam = caja.getSize(new THREE.Vector3());
     const nuevo = Math.hypot(tam.x, tam.y, tam.z) / 2;
-    const cambio = !antes || Math.abs(nuevo / this.tam - 1) > 0.12 || antes.disposicion !== c.disposicion;
+    const cambio = !antes || Math.abs(nuevo / this.tam - 1) > 0.12 || antes.disposicion !== c.disposicion || antes.nitrosoHp > 0 !== c.nitrosoHp > 0;
     this.tam = nuevo;
     this.ponerPatas(esRadial, bajoCarter, (r + radioPin) * 0.95, largo * 0.38, d, paso);
+    this.ponerBotella(c, tam.x / 2, tam.z / 2);
     this.orbita.target.set(0, this.motor.position.y + centro.y, 0);
     if (cambio) this.encuadrar(!antes);
     this.posar();
+  }
+
+  /** Funde un grupo de un solo material en una malla: con 24 cilindros, dibujar pieza por pieza saldría caro. */
+  private unaSola(g: THREE.Group, m: THREE.Material): THREE.Mesh {
+    const geo = fundir(g);
+    for (const o of g.children) (o as THREE.Mesh).geometry.dispose();
+    return this.malla(geo, m, false);
+  }
+
+  /** La botella de óxido nitroso, parada junto al motor, con su tamaño de verdad (unos 0,75 kg por litro). */
+  private ponerBotella(c: ConfigMotor, lado: number, frente: number): void {
+    if (c.nitrosoHp <= 0) return;
+    const r = 0.92 * Math.cbrt(c.botellaKg / 4.5);
+    const alto = r * 4.4;
+    const g = new THREE.Group();
+    const cuerpo = new THREE.Mesh(new THREE.CylinderGeometry(r, r, alto, 28));
+    const hombro = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 10, 0, 2 * Math.PI, 0, Math.PI / 2));
+    hombro.position.y = alto / 2;
+    const llave = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.22, r * 0.22, r * 0.9, 12));
+    llave.position.y = alto / 2 + r * 1.2;
+    g.add(cuerpo, hombro, llave);
+    const o = this.unaSola(g, this.mat('--aire-1', { metalness: 0.3, roughness: 0.35 }));
+    o.castShadow = true;
+    o.position.set(-(lado + r * 1.4), alto / 2, frente - r);
+    this.patas.add(o);
   }
 
   /** Las piezas que se mueven, repetidas y casi transparentes: juntas pintan el recorrido de un cuadro. */
@@ -409,7 +451,7 @@ export class EscenaMotor {
 
   private puntoColector(c: ConfigMotor, e: CilindroEncendido, m: { d: number; arriba: number; largo: number; esRadial: boolean }): THREE.Vector3 {
     if (m.esRadial) {
-      const a = (e.inclinacion + 180 / c.cilindros) * RAD;
+      const a = (e.inclinacion + 180 / (c.cilindros > 9 ? c.cilindros / 2 : c.cilindros)) * RAD;
       return new THREE.Vector3(Math.sin(a) * m.arriba, Math.cos(a) * m.arriba, -m.d * 0.9);
     }
     const lado = c.disposicion === 'linea' ? 1 : e.bancada ? 1 : -1;
@@ -529,7 +571,7 @@ export class EscenaMotor {
   private encuadrar(primera: boolean): void {
     const dir = (primera ? new THREE.Vector3(0.85, 0.5, 1) : this.camara.position.clone().sub(this.orbita.target)).normalize();
     this.motor.updateMatrixWorld(true);
-    const caja = new THREE.Box3().setFromObject(this.motor);
+    const caja = new THREE.Box3().setFromObject(this.motor).union(new THREE.Box3().setFromObject(this.patas));
     let lejos = this.tam * 3;
     const p = new THREE.Vector3();
     for (let vuelta = 0; vuelta < 5; vuelta++) {

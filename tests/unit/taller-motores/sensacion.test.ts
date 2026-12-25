@@ -77,6 +77,20 @@ describe('un solo estado', () => {
     expect(sigue.indexOf('petardo')).toBeGreaterThan(sigue.indexOf('ladrido'));
     expect(sigue).toContain('acople');
   });
+  it('al cambiar, la horquilla saca una marcha y los dientes entran al final; los petardos no van a compás', () => {
+    const c = motorBase();
+    const l: [string, number][] = [];
+    rodar(c, 5, (t) => (t > 1.5 ? 1 : 0), (m, _s, _v, t, golpes) => {
+      if (t > 1.5 && m.marcha === 0 && m.velMs === 0) m.pedirMarcha(1);
+      if (m.velMs > 3) l.push(...golpes.map((g): [string, number] => [g.tipo, t]));
+    });
+    const i = l.findIndex((x) => x[0] === 'horquilla');
+    const d = l.findIndex((x, j) => j > i && x[0] === 'dientes');
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(l[d]![1] - l[i]![1]).toBeGreaterThan(0.08);
+    const siguiente = l.findIndex((x, j) => j > i && x[0] === 'horquilla');
+    expect(l.slice(i, siguiente < 0 ? undefined : siguiente).filter((x) => x[0] === 'petardo').length).toBeLessThanOrEqual(4);
+  });
   it('el diésel no petardea', () => {
     rodar(de('diesel'), 5, (t) => (t > 2 && t < 4 ? 1 : 0), (_m, s, _v, _t, golpes) => {
       expect(s.estado.petardeo).toBe(0);

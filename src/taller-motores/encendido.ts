@@ -23,6 +23,9 @@ const ORDEN_LINEA: Record<number, number[]> = {
   5: [1, 2, 4, 5, 3],
   6: [1, 5, 3, 6, 2, 4],
   8: [1, 6, 2, 5, 8, 3, 7, 4],
+  // En 10 y 12, un cilindro y su reflejo (1 y el último…) van a la par y encienden con una vuelta de diferencia: el cigüeñal no cabecea.
+  10: [1, 8, 5, 7, 2, 10, 3, 6, 4, 9],
+  12: [1, 9, 5, 11, 3, 7, 12, 4, 8, 2, 10, 6],
 };
 /** Orden 1-5-4-2-6-3-7-8: el del V8 de cigüeñal cruzado de referencia (1 a 4 en una bancada, 5 a 8 en la otra). */
 const ORDEN_V8_CRUZADO = [1, 5, 4, 2, 6, 3, 7, 8];
@@ -47,9 +50,14 @@ export function encendidos(c: Pick<ConfigMotor, 'disposicion' | 'cilindros' | 'a
     r = orden.map((numero, k) => ({ numero, bancada: 0, puesto: numero - 1, inclinacion: 0, enciende: cruzado?.[k] ?? k * paso }));
   } else if (c.disposicion === 'radial') {
     // Un solo muñón para todos: se enciende uno sí y uno no, dos vueltas a la estrella.
-    r = Array.from({ length: n }, (_, k) => {
-      const i = (2 * k) % n;
-      return { numero: i + 1, bancada: 0 as const, puesto: 0, inclinacion: (i * 360) / n, enciende: k * paso };
+    // Con dos estrellas, la de atrás va volteada, en el muñón opuesto y a media fase: cada cilindro cae en el hueco de los de adelante.
+    const filas = n % 2 ? 1 : 2;
+    const m = n / filas;
+    r = Array.from({ length: n }, (_, j) => {
+      const atras = j >= m ? 1 : 0;
+      const k = j % m;
+      const i = (2 * k) % m;
+      return { numero: i + 1 + atras * m, bancada: 0 as const, puesto: atras, inclinacion: (i * 360) / m + atras * 180, enciende: k * paso * filas + atras * 360 };
     });
   } else if (c.disposicion === 'boxer') {
     const orden = ORDEN_BOXER[n];
@@ -93,7 +101,7 @@ export function intervalos(e: readonly CilindroEncendido[]): number[] {
  * preguntan aquí: el cilindro que se oye fallar es el que sacude el bloque.
  */
 export function llenaCiclo(ciclo: number, i: number, temblor: number, gas: number): number {
-  let h = Math.imul(ciclo * 16 + i + 1, 0x9e3779b1);
+  let h = Math.imul(ciclo * 32 + i + 1, 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   const a = ((h ^ (h >>> 13)) >>> 0) / 4294967296;
   const cojea = temblor * (1 - Math.min(1, gas * 2.5));

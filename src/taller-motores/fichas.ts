@@ -1,5 +1,5 @@
 // Taller de motores (F21) · qué controles hay en cada pestaña y qué dice cada uno. Solo datos: `pantalla.ts` los dibuja todos igual. Cada nota dice qué sube y qué baja.
-import { COMBUSTIBLES, INTERNOS, admiteCruzado, cilindrosPosibles, type ClaveNumero, type ConfigMotor } from './modelo';
+import { COMBUSTIBLES, INTERNOS, MATERIALES, TOMAS, admiteCruzado, cilindrosPosibles, type ClaveNumero, type ConfigMotor } from './modelo';
 
 export interface CampoNumero {
   tipo: 'numero';
@@ -31,10 +31,11 @@ const num = (clave: ClaveNumero, nombre: string, unidad: string, decimales: numb
 const conSoplo = (c: ConfigMotor) => c.aspiracion !== 'natural';
 const conTurbo = (c: ConfigMotor) => c.aspiracion === 'turbo';
 
-export type IdFicha = 'motores' | 'retos' | 'bloque' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'sonido';
+export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'sonido';
 
 export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
   { id: 'motores', nombre: 'Motores', campos: [] },
+  { id: 'modificar', nombre: 'Modificar', campos: [] },
   { id: 'retos', nombre: 'Retos', campos: [] },
   {
     id: 'bloque',
@@ -50,7 +51,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
           { valor: 'boxer', texto: 'Bóxer' },
           { valor: 'radial', texto: 'Estrella' },
         ],
-        nota: (c) => ({ linea: 'Todos en fila, un solo tubo de escape.', v: 'Dos bancadas inclinadas, cada una con su tubo.', boxer: 'Acostados, frente a frente: bajo y ancho.', radial: 'En círculo, como un avión viejo.' })[c.disposicion],
+        nota: (c) => ({ linea: 'Todos en fila, un solo tubo de escape.', v: 'Dos bancadas inclinadas, cada una con su tubo.', boxer: 'Acostados, frente a frente: bajo y ancho.', radial: 'En círculo, como un avión viejo. Con 14 y 18, dos estrellas.' })[c.disposicion],
       },
       {
         tipo: 'opcion',
@@ -88,6 +89,20 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
         opciones: () => (Object.keys(INTERNOS) as (keyof typeof INTERNOS)[]).map((k) => ({ valor: k, texto: INTERNOS[k].nombre })),
         nota: (c) => `${INTERNOS[c.internos].nota} Aguantan ${INTERNOS[c.internos].pistonMs} m/s de pistón y ${INTERNOS[c.internos].empujeBar} bar de empuje.`,
       },
+      {
+        tipo: 'opcion',
+        clave: 'valvulas',
+        nombre: 'Válvulas por cilindro',
+        opciones: () => [2, 3, 4, 5].map((n) => ({ valor: n, texto: String(n) })),
+        nota: () => 'Más válvulas: respira mejor a muchas vueltas.',
+      },
+      {
+        tipo: 'opcion',
+        clave: 'material',
+        nombre: 'Material del bloque',
+        opciones: () => (Object.keys(MATERIALES) as (keyof typeof MATERIALES)[]).map((k) => ({ valor: k, texto: MATERIALES[k].nombre })),
+        nota: (c) => MATERIALES[c.material].nota,
+      },
       num('rpmCorte', 'Corte de vueltas', 'rpm', 0, 'Hasta dónde lo dejas girar. Muy alto rompe las bielas.'),
       num('volanteKg', 'Volante', 'kg', 1, 'Ligero: sube y baja de vueltas al instante. Pesado: suave.'),
       { tipo: 'sino', clave: 'irrompible', nombre: 'Irrompible', nota: 'Para probar locuras sin que vuele en pedazos.' },
@@ -118,8 +133,15 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
   },
   {
     id: 'aire',
-    nombre: 'Turbo',
+    nombre: 'Aire',
     campos: [
+      {
+        tipo: 'opcion',
+        clave: 'toma',
+        nombre: 'Toma de aire',
+        opciones: () => (Object.keys(TOMAS) as (keyof typeof TOMAS)[]).map((k) => ({ valor: k, texto: TOMAS[k].nombre })),
+        nota: (c) => TOMAS[c.toma].nota,
+      },
       {
         tipo: 'opcion',
         clave: 'aspiracion',
@@ -135,6 +157,8 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
       num('turbos', 'Turbos', '', 0, 'Repartir el aire entre varios los hace cargar arriba.', conTurbo),
       num('turboTamano', 'Tamaño del turbo', '%', 0, 'Chico: responde pronto y se ahoga arriba. Grande: tarda y empuja más.', conTurbo),
       { tipo: 'sino', clave: 'intercooler', nombre: 'Enfriador de aire', nota: 'Enfría el aire comprimido: más fuerza y menos cascabeleo.', si: conSoplo },
+      num('nitrosoHp', 'Óxido nitroso', 'hp', 0, 'Lo que suma de golpe mientras aprietas su botón (tecla N) a fondo. 0: sin botella. Mucho rompe piezas.'),
+      num('botellaKg', 'Botella', 'kg', 1, 'Más grande: dura más. También pesa.', (c) => c.nitrosoHp > 0),
     ],
   },
   {
@@ -165,6 +189,16 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
     id: 'caja',
     nombre: 'Caja',
     campos: [
+      {
+        tipo: 'opcion',
+        clave: 'engranes',
+        nombre: 'Engranes',
+        opciones: () => [
+          { valor: 'helicoidales', texto: 'Inclinados' },
+          { valor: 'rectos', texto: 'Rectos' },
+        ],
+        nota: (c) => ({ helicoidales: 'Dientes en diagonal: entran suave y casi no se oyen.', rectos: 'De carreras: aúllan en cada marcha y entran de golpe.' })[c.engranes],
+      },
       num('cambioMs', 'Tiempo de cambio', 'ms', 0, 'Más corto: golpe seco y menos tiempo perdido.'),
       num('relacionFinal', 'Relación final', ':1', 2, 'Más alta: más empuje y menos velocidad máxima.'),
       num('masaCarroKg', 'Peso del carro', 'kg', 0, 'Más pesado: tarda más en todo.'),

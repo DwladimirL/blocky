@@ -149,6 +149,27 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.screenshot({ path: path.join(CAPTURAS, 'motores-retos.png') });
     afirmar((await p.textContent('[data-reto=grito]')).includes('✓'), 'un reto se logra y queda marcado');
 
+    // Modificar de un toque, óxido nitroso y las piezas más locas
+    await p.click('[data-ficha=modificar]');
+    const antesMod = await p.textContent('#tm-cifras');
+    await p.click('[data-mod=pistones]');
+    afirmar((await p.textContent('#tm-cifras')) !== antesMod, 'una modificación de un toque cambia las cifras');
+    await p.click('[data-a=deshacer]');
+    afirmar((await p.textContent('#tm-cifras')) === antesMod, '«Deshacer» la quita');
+    await p.click('[data-mod=nitroso]');
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-modificar.png') });
+    afirmar(await p.isVisible('#tm-nitro'), 'con óxido nitroso sale su botón');
+    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella']]) {
+      await p.click('[data-ficha=motores]');
+      await p.locator('[data-fabrica]', { hasText: nombre }).first().click();
+      if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+      await p.keyboard.down('ArrowUp');
+      await p.waitForTimeout(3500);
+      afirmar((await rpm(p)) > 1000, `${nombre}: enciende y sube de vueltas`);
+      await p.screenshot({ path: path.join(CAPTURAS, `motores-${archivo}.png`) });
+      await p.keyboard.up('ArrowUp');
+    }
+
     await p.fill('#tm-nombre', 'Prueba guardada');
     await p.click('text=Guardar >> nth=0');
     await p.reload();

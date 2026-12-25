@@ -1,0 +1,116 @@
+// Taller de motores (F21) · modificaciones de un toque: cada una cambia dos o tres piezas a la vez, con nombre de lo que se busca y no de la medida. Puro.
+import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, cilindrosPosibles, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
+import { calcular, HP_POR_KW } from './calculo';
+
+export interface Modificacion {
+  id: string;
+  nombre: string;
+  dice: string;
+  /** Lo que cambia, o `null` si a este motor ya no se le puede hacer. */
+  hace(c: ConfigMotor): Partial<ConfigMotor> | null;
+}
+
+const suma = (c: ConfigMotor, k: ClaveNumero, cuanto: number): Partial<ConfigMotor> | null => {
+  const v = Math.min(RANGOS[k].max, Math.max(RANGOS[k].min, Math.round((c[k] + cuanto) * 100) / 100));
+  return v === c[k] ? null : { [k]: v };
+};
+const siguiente = <T>(l: readonly T[], v: T): T | null => l[l.indexOf(v) + 1] ?? null;
+const GASOLINAS: readonly Combustible[] = ['regular', 'premium', 'carrera', 'metanol', 'nitro'];
+
+export const MODIFICACIONES: readonly Modificacion[] = [
+  { id: 'pistones', nombre: 'Pistones más grandes', dice: '6 mm más de diámetro', hace: (c) => suma(c, 'diametroMm', 6) },
+  { id: 'carrera', nombre: 'Más carrera', dice: '6 mm más de recorrido: fuerza abajo', hace: (c) => suma(c, 'carreraMm', 6) },
+  {
+    id: 'cilindros',
+    nombre: 'Más cilindros',
+    dice: 'el siguiente motor más grande de su forma',
+    hace: (c) => {
+      const n = siguiente(cilindrosPosibles(c.disposicion), c.cilindros);
+      return n ? { cilindros: n } : null;
+    },
+  },
+  { id: 'vueltas', nombre: 'Que gire más', dice: '1000 rpm más antes del corte', hace: (c) => suma(c, 'rpmCorte', 1000) },
+  {
+    id: 'piezas',
+    nombre: 'Piezas más fuertes',
+    dice: 'pistones y bielas del nivel siguiente',
+    hace: (c) => {
+      const p = siguiente(Object.keys(INTERNOS) as Internos[], c.internos);
+      return p && { internos: p };
+    },
+  },
+  { id: 'levas', nombre: 'Levas bravas', dice: 'abren más y por más tiempo: ralentí cojo', hace: (c) => (c.levaDuracionGrados >= 325 ? null : { ...suma(c, 'levaDuracionGrados', 14), ...suma(c, 'levaAlzadaMm', 1), ...suma(c, 'levaSeparacionGrados', -2) }) },
+  {
+    id: 'gasolina',
+    nombre: 'Mejor combustible',
+    dice: 'el siguiente más bravo',
+    hace: (c) => {
+      const f = c.combustible === 'e85' ? 'metanol' : siguiente(GASOLINAS, c.combustible);
+      return c.combustible !== 'diesel' && f ? { combustible: f } : null;
+    },
+  },
+  { id: 'escape', nombre: 'Escape libre', dice: 'sin silenciador y tubo más ancho', hace: (c) => (c.silenciador === 0 ? null : { silenciador: 0, ...suma(c, 'escapeDiametroMm', 10) }) },
+  { id: 'borboteo', nombre: 'Que borbotee', dice: 'tubos de largos distintos', hace: (c) => (c.tubosParejos ? { tubosParejos: false } : null) },
+  { id: 'trompetas', nombre: 'Trompetas', dice: 'una boca de aire por cilindro', hace: (c) => (c.toma === 'trompetas' ? null : { toma: 'trompetas' }) },
+  { id: 'turbo', nombre: 'Un turbo más', dice: 'silba, sopla y empuja', hace: (c) => (c.aspiracion === 'turbo' ? suma(c, 'turbos', 1) : { aspiracion: 'turbo', turbos: 1, presionBar: 0.8 }) },
+  { id: 'compresor', nombre: 'Compresor', dice: 'aúlla y empuja desde abajo', hace: (c) => (c.aspiracion === 'compresor' ? null : { aspiracion: 'compresor', presionBar: 0.7 }) },
+  { id: 'presion', nombre: 'Más presión', dice: '0,3 bar más de aire', hace: (c) => (c.aspiracion === 'natural' ? null : suma(c, 'presionBar', 0.3)) },
+  { id: 'nitroso', nombre: 'Óxido nitroso', dice: '150 hp más mientras aprietas su botón', hace: (c) => suma(c, 'nitrosoHp', 150) },
+  { id: 'volante', nombre: 'Volante ligero', dice: 'sube y baja de vueltas al instante', hace: (c) => suma(c, 'volanteKg', -c.volanteKg * 0.35) },
+  { id: 'peso', nombre: 'Aligerar el carro', dice: '15 % menos de peso', hace: (c) => suma(c, 'masaCarroKg', -Math.round(c.masaCarroKg * 0.015) * 10) },
+  { id: 'llantas', nombre: 'Mejores llantas', dice: 'más agarre para salir sin patinar', hace: (c) => suma(c, 'agarre', 0.4) },
+  { id: 'engranes', nombre: 'Engranes rectos', dice: 'caja de carreras: aúlla y cambia en seco', hace: (c) => (c.engranes === 'rectos' ? null : { engranes: 'rectos', cambioMs: Math.min(c.cambioMs, 60) }) },
+];
+
+/** Caballos que gana o pierde el motor con una modificación, y si con ella pasa a romperse. El óxido nitroso cuenta aparte: solo suma mientras se aprieta. */
+export function efecto(c: ConfigMotor, m: Modificacion): { hp: number; peligro: boolean } | null {
+  const cambio = m.hace(c);
+  if (!cambio) return null;
+  const a = calcular(c);
+  const b = calcular(normalizar({ ...c, ...cambio }));
+  const grave = (r: typeof a) => r.avisos.filter((x) => x.nivel === 'peligro').length;
+  return { hp: (b.potenciaKW - a.potenciaKW) * HP_POR_KW, peligro: grave(b) > grave(a) };
+}
+
+/** Un motor inventado que siempre enciende. `azar` da números de 0 a 1. */
+export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
+  const uno = <T>(l: readonly T[]): T => l[Math.min(l.length - 1, Math.floor(azar() * l.length))]!;
+  const entre = (a: number, b: number) => a + (b - a) * azar();
+  for (let i = 0; i < 40; i++) {
+    const disposicion = uno(['linea', 'v', 'v', 'boxer', 'radial'] as const);
+    const carreraMm = Math.round(entre(35, 190));
+    const internos = uno(Object.keys(INTERNOS) as Internos[]);
+    const c = normalizar({
+      ...DE_FABRICA[0]!.config,
+      nombre: `Invento ${Math.floor(entre(100, 999))}`,
+      disposicion,
+      cilindros: uno(cilindrosPosibles(disposicion)),
+      anguloV: uno([30, 45, 60, 72, 90, 120]),
+      ciguenal: uno(['normal', 'normal', 'cruzado', 'juntos']),
+      diametroMm: Math.round(entre(50, 210)),
+      carreraMm,
+      internos,
+      compresion: Math.round(entre(8, 12) * 10) / 10,
+      // Casi siempre dentro de lo que aguantan sus piezas; a veces, un poco de más.
+      rpmCorte: Math.round((INTERNOS[internos].pistonMs * 300) / carreraMm * entre(0.7, 1.05)) * 100,
+      levaDuracionGrados: Math.round(entre(225, 315)),
+      combustible: uno((Object.keys(COMBUSTIBLES) as Combustible[]).filter((x) => x !== 'diesel')),
+      toma: uno(['serie', 'deportivo', 'trompetas']),
+      aspiracion: uno(['natural', 'natural', 'turbo', 'compresor']),
+      presionBar: Math.round(entre(0.4, 2) * 10) / 10,
+      turbos: uno([1, 1, 2, 4]),
+      turboTamano: Math.round(entre(10, 70)),
+      nitrosoHp: uno([0, 0, 100, 300]),
+      escapeDiametroMm: Math.round(entre(45, 160)),
+      escapeLargoM: Math.round(entre(0.5, 4) * 10) / 10,
+      silenciador: uno([0, 0, 20, 50]),
+      tubosParejos: azar() > 0.35,
+      cruce: uno(['separados', 'h', 'x', 'junto']),
+      petardeo: uno([20, 60, 100]),
+      engranes: uno(['helicoidales', 'rectos']),
+      cambioMs: uno([50, 100, 250]),
+    });
+    if (calcular(c).enciende) return c;
+  }
+  return DE_FABRICA[0]!.config;
+}

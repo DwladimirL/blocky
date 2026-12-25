@@ -1,12 +1,14 @@
 // Taller de motores (F21) · el motor andando: arranca, sube y baja de vueltas, carga el turbo, cambia de marcha, mueve el carro y, si se le pide demasiado, se rompe.
 // Un paso fijo de 1 ms. Sin DOM ni audio: devuelve su estado y los sucesos que oye el sonido.
 import { INTERNOS, type ConfigMotor } from './modelo';
-import { calcular, detonacion, parFrenoNm, parNm, presionBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
+import { HP_POR_KW, calcular, detonacion, parFrenoNm, parNm, presionBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
 
 export type Suceso = 'arranque' | 'enciende' | 'apaga' | 'cambio-sube' | 'cambio-baja' | 'soplo' | 'revienta' | 'no-enciende';
 export type EstadoMotor = 'apagado' | 'arrancando' | 'encendido' | 'roto';
 
 export const PASO_S = 0.001;
+/** Óxido nitroso que se va por segundo por cada 100 hp que suma, en kg. Regla de taller redondeada. */
+const NITROSO_KGS = 0.06;
 const GRAVEDAD = 9.81;
 /** Parte del peso que va en las ruedas que empujan al acelerar. Supuesto. */
 const PESO_ATRAS = 0.68;
@@ -21,6 +23,11 @@ export class Marcha {
   /** Pedal, de 0 a 1. */
   gas = 0;
   freno = 0;
+  /** ¿Está apretado el botón del óxido nitroso? */
+  nitroso = false;
+  /** Lo que queda en la botella, de 0 a 1, y lo que está entrando ahora. */
+  botella = 1;
+  chorro = 0;
   /** 0 es punto muerto. */
   marcha = 0;
   velMs = 0;
@@ -41,7 +48,7 @@ export class Marcha {
   private r: ResultadoMotor;
   private resto = 0;
   private tArranque = 0;
-  private haciaMarcha = 0;
+  haciaMarcha = 0;
   private espera = 0;
   private gasAntes = 0;
   private sinSoplo = 0;
@@ -119,6 +126,7 @@ export class Marcha {
   }
 
   reparar(): void {
+    this.botella = 1;
     this.dano = 0;
     this.fijo = null;
     this.causa = '';
@@ -280,6 +288,13 @@ export class Marcha {
       const renquea = this.rpm < 420 ? 1 + 1.6 * Math.abs(Math.sin((this.grados * c.cilindros * Math.PI) / 1440)) : 1;
       par = -(this.en(this.tabla.freno, this.rpm) + 3) * renquea;
     }
+    // — Óxido nitroso: solo entra a fondo, ya girando y con botella —
+    const abre = this.nitroso && c.nitrosoHp > 0 && this.chispa && gas > 0.6 && this.botella > 0 && this.rpm > c.rpmCorte * 0.3;
+    this.chorro += ((abre ? 1 : 0) - this.chorro) * Math.min(1, dt / 0.04);
+    if (this.chorro < 0.002) this.chorro = 0;
+    if (abre) this.botella = Math.max(0, this.botella - (dt * NITROSO_KGS * c.nitrosoHp) / 100 / c.botellaKg);
+    else if (!this.nitroso) this.botella = Math.min(1, this.botella + dt / 6); // Se rellena sola al soltarlo: aquí es gratis.
+    if (this.chorro > 0 && this.chispa) par += (this.chorro * (c.nitrosoHp / HP_POR_KW) * 30000) / Math.PI / Math.max(500, this.rpm);
     this.par = par;
     // — Caja: el cambio, el embrague y el carro —
     let parRueda = 0;
@@ -299,7 +314,7 @@ export class Marcha {
       const wRueda = this.rpmRueda(this.marcha);
       const abre = r.rpmRalenti * 1.15;
       const muerde = wRueda > abre ? 1 : Math.min(1, Math.max(0, (this.rpm - abre) / Math.max(500, c.rpmCorte * 0.2)));
-      const topeEmbrague = 1.6 * Math.max(20, r.parMaxNm) * (vivo ? muerde : wRueda > 50 ? 1 : 0);
+      const topeEmbrague = 1.6 * Math.max(20, r.parMaxNm, par) * (vivo ? muerde : wRueda > 50 ? 1 : 0);
       const dw = ((this.rpm - wRueda) * Math.PI) / 30;
       const jCarro = (c.masaCarroKg * c.radioRuedaM ** 2) / (rel * rel);
       const jEq = 1 / (1 / J + 1 / jCarro);
@@ -353,7 +368,7 @@ export class Marcha {
     const piezas = INTERNOS[c.internos];
     const piston = velocidadPistonMs(c.carreraMm, this.rpm) / piezas.pistonMs - 1.02;
     const empuje = (Math.max(0, this.par) * 4 * Math.PI) / (this.r.cilindradaCm3 / 1e6) / 1e5 / piezas.empujeBar - 1.02;
-    const de = gas > 0.6 ? detonacion(c, this.bar) - 2.5 : 0;
+    const de = gas > 0.6 ? detonacion(c, this.bar, c.nitrosoHp * this.chorro) - 2.5 : 0;
     const causas: [number, string][] = [
       [piston > 0 ? 0.15 + piston * 6 : 0, 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
       [empuje > 0 ? 0.12 + empuje * 2.5 : 0, 'La culata voló: demasiado empuje para estas piezas.'],

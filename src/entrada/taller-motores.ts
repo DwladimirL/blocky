@@ -1,9 +1,11 @@
-// Nodo `entrada-controles` · taller de motores (F21): teclas → acciones abstractas. La pantalla no lee teclas: recibe estas acciones y un eje de gas y de freno de 0 a 1.
-// Al perder el foco, el gas y el freno vuelven a 0.
+// Nodo `entrada-controles` · taller de motores (F21): teclas → acciones abstractas. La pantalla no lee teclas: recibe estas acciones y ejes de gas, freno y óxido nitroso de 0 a 1.
+// Al perder el foco, todos vuelven a 0.
 
 export type AccionMotor = 'encender' | 'subir' | 'bajar' | 'salida' | 'camara-lenta' | 'comparar' | 'fijar';
 
-export const TECLAS_MOTOR: Readonly<Record<string, AccionMotor | 'gas' | 'freno'>> = {
+export type EjeMotor = 'gas' | 'freno' | 'nitroso';
+
+export const TECLAS_MOTOR: Readonly<Record<string, AccionMotor | EjeMotor>> = {
   ArrowUp: 'gas',
   KeyW: 'gas',
   Space: 'gas',
@@ -18,12 +20,15 @@ export const TECLAS_MOTOR: Readonly<Record<string, AccionMotor | 'gas' | 'freno'
   KeyL: 'camara-lenta',
   KeyC: 'comparar',
   KeyF: 'fijar',
+  KeyN: 'nitroso',
 };
 
 export interface OyenteMotor {
   accion(a: AccionMotor): void;
-  eje(eje: 'gas' | 'freno', valor: number): void;
+  eje(eje: EjeMotor, valor: number): void;
 }
+
+const esEje = (a: AccionMotor | EjeMotor): a is EjeMotor => a === 'gas' || a === 'freno' || a === 'nitroso';
 
 /** Los controles que usan estas mismas teclas para lo suyo: ahí mandan ellos. */
 function ocupada(e: KeyboardEvent): boolean {
@@ -36,25 +41,26 @@ function ocupada(e: KeyboardEvent): boolean {
 
 export function conectarTeclasMotor(oyente: OyenteMotor, ventana: Window = window): () => void {
   const puestas = new Set<string>();
-  const eje = (cual: 'gas' | 'freno') => oyente.eje(cual, [...puestas].some((k) => TECLAS_MOTOR[k] === cual) ? 1 : 0);
+  const eje = (cual: EjeMotor) => oyente.eje(cual, [...puestas].some((k) => TECLAS_MOTOR[k] === cual) ? 1 : 0);
   const baja = (e: KeyboardEvent) => {
     const a = TECLAS_MOTOR[e.code];
     if (!a || e.ctrlKey || e.metaKey || e.altKey || ocupada(e)) return;
     e.preventDefault();
     if (e.repeat) return;
-    if (a === 'gas' || a === 'freno') {
+    if (esEje(a)) {
       puestas.add(e.code);
       eje(a);
     } else oyente.accion(a);
   };
   const sube = (e: KeyboardEvent) => {
     const a = TECLAS_MOTOR[e.code];
-    if (puestas.delete(e.code) && (a === 'gas' || a === 'freno')) eje(a);
+    if (puestas.delete(e.code) && a && esEje(a)) eje(a);
   };
   const suelta = () => {
     puestas.clear();
     oyente.eje('gas', 0);
     oyente.eje('freno', 0);
+    oyente.eje('nitroso', 0);
   };
   ventana.addEventListener('keydown', baja);
   ventana.addEventListener('keyup', sube);

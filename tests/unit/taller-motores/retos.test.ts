@@ -14,6 +14,7 @@ function jugar(r: Reto, c: ConfigMotor, como: 'gas' | 'ralenti' | 'salida'): boo
   m.encender();
   for (let t = 0; t < 60; t += 0.02) {
     if (t > 2.5 && como === 'gas') m.gas = 1;
+    m.nitroso = t > 2.5 && como !== 'ralenti';
     if (como === 'salida' && t > 2.5 && !m.prueba) m.salidaAFondo();
     if (como === 'salida' && m.prueba && !m.prueba.activa) m.gas = 1;
     m.avanzar(0.02);
@@ -39,6 +40,8 @@ const SOLUCION: Record<string, [Partial<ConfigMotor>, 'gas' | 'ralenti' | 'salid
   mil: [bruto, 'salida'],
   tres: [{ ...bruto, agarre: 2.5 }, 'salida'],
   velocidad: [bruto, 'salida'],
+  veinticuatro: [{ disposicion: 'v', cilindros: 24, diametroMm: 70, carreraMm: 60, rpmCorte: 10500, internos: 'competicion' }, 'gas'],
+  botella: [{ nitrosoHp: 300, internos: 'forjados', combustible: 'carrera' }, 'salida'],
   revienta: [{ rpmCorte: 12000 }, 'gas'],
 };
 

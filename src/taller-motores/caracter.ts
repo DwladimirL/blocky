@@ -1,5 +1,5 @@
 // Taller de motores (F21) · el carácter del sonido: cuatro mezclas afinadas a oído en un banco de sonido propio, y cómo las mueven las piezas de cada motor. Puro.
-import type { ConfigMotor } from './modelo';
+import { MATERIALES, TOMAS, type ConfigMotor } from './modelo';
 import { cilindradaCm3 } from './calculo';
 import type { Caracter } from './sintesis';
 
@@ -83,9 +83,10 @@ export function caracterDe(c: ConfigMotor, id: IdMezcla = mezclaDe(c)): Caracter
   p.restallido = entre(p.restallido + abre * 0.4 + (c.escapeDiametroMm / AFINADA.escapeDiametroMm - 1) * 0.15, 0, 1);
   p.grave = entre(p.grave * (c.escapeDiametroMm / AFINADA.escapeDiametroMm) ** 0.35, 0.1, 1.3);
   p.cajaHz = entre(p.cajaHz / t ** 0.22, 55, 260);
-  p.metalHz = entre(p.metalHz / t ** 0.25, 220, 1500);
+  p.metalHz = entre((p.metalHz * MATERIALES[c.material].tono) / t ** 0.25, 220, 1500);
   p.petardoHz = entre(p.petardoHz / t ** 0.2, 70, 700);
   p.petardos *= c.combustible === 'diesel' ? 0 : c.petardeo / AFINADA.petardeo;
+  p.aspiracion = entre(p.aspiracion * TOMAS[c.toma].suena, 0, 0.8);
   // El punto afinado es la unión en H; las otras se mueven desde ahí.
   if (c.cruce === 'separados') [p.tuboH, p.dual] = [0, Math.min(1, p.dual * 1.1)];
   else if (c.cruce === 'x') [p.tuboH, p.dual] = [entre(p.tuboH + 0.35, 0, 0.95), p.dual * 0.8];

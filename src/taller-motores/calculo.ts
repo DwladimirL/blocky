@@ -1,6 +1,6 @@
 // Taller de motores (F21) · de las medidas a las cifras: par y potencia en cada giro, turbo, detonación, gasto y lo que aguanta. Cuentas cortas y puras, afinadas para que el
 // V8 de referencia dé sus cifras publicadas (criterio 3); el resto de los motores es una estimación.
-import { COMBUSTIBLES, INTERNOS, type ConfigMotor } from './modelo';
+import { COMBUSTIBLES, INTERNOS, MATERIALES, TOMAS, type ConfigMotor } from './modelo';
 import { encendidos, intervalos } from './encendido';
 
 const limitar = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -52,10 +52,13 @@ export interface ResultadoMotor {
 export const cilindradaCm3 = (c: Pick<ConfigMotor, 'cilindros' | 'diametroMm' | 'carreraMm'>) => (c.cilindros * Math.PI * (c.diametroMm / 20) ** 2 * c.carreraMm) / 10;
 export const velocidadPistonMs = (carreraMm: number, rpm: number) => (2 * carreraMm * rpm) / 60000;
 
+/** Con 2, 3, 4 y 5 válvulas por cilindro: más paso de aire arriba. */
+const RESPIRA_VALVULAS = [0.84, 0.93, 1, 1.04];
+
 /** Giro en que el motor respira mejor: más leva y más alzada lo suben; más carrera lo baja. */
 export function rpmRespira(c: ConfigMotor): number {
   const piston = 18.6 * (1 + (c.levaDuracionGrados - 260) / 130) * (c.levaAlzadaMm / (c.diametroMm * 0.1076)) ** 0.3;
-  return limitar((piston * 30000) / c.carreraMm, 900, 19000);
+  return limitar((piston * RESPIRA_VALVULAS[c.valvulas - 2]! * 30000) / c.carreraMm, 700, 23000);
 }
 
 /** Llenado de los cilindros (1 = un cilindro entero de aire de fuera). */
@@ -72,7 +75,7 @@ export function llenado(c: ConfigMotor, rpm: number): number {
   const escape = (1 / (1 + 0.5 * falta ** 1.5)) * (1 - 0.03 * Math.min(sobra, 3)) * (1 - 0.07 * (c.silenciador / 100));
   // La onda que vuelve del tubo ayuda en un giro y estorba en otros.
   const onda = 1 + (c.tubosParejos ? 0.03 : 0.012) * Math.cos(2 * Math.PI * ((rpm * c.escapeLargoM) / 13500 - 1));
-  return Math.max(0.15, 1.05 * Math.max(0.12, forma) * escape * onda);
+  return Math.max(0.15, 1.05 * TOMAS[c.toma].llena * Math.max(0.12, forma) * escape * onda);
 }
 
 const presionPedida = (c: ConfigMotor) => (c.aspiracion === 'natural' ? 0 : c.presionBar);
@@ -98,13 +101,14 @@ function densidad(c: ConfigMotor, bar: number): { factor: number; calor: number 
 }
 
 /** Puntos de compresión de más para el combustible: positivo, detona. */
-export function detonacion(c: ConfigMotor, bar: number): number {
+export function detonacion(c: ConfigMotor, bar: number, nitrosoHp = 0): number {
   const f = COMBUSTIBLES[c.combustible];
   if (f.octanaje === null) return 0;
   const { calor } = densidad(c, bar);
   const efectiva = c.compresion * (1 + bar) ** 0.33 * calor ** 0.5;
   const aguanta = 10.6 + 0.24 * (f.octanaje - 87) + 40 * f.frio + 8 * Math.max(0, 0.95 - c.mezcla) - 10 * Math.max(0, c.mezcla - 1);
-  return efectiva - aguanta;
+  // Más oxígeno, más calor: un punto por cada 45 hp de nitroso y litro.
+  return efectiva - aguanta + nitrosoHp / (cilindradaCm3(c) / 1000) / 45;
 }
 
 const factorMezcla = (c: ConfigMotor) => (c.combustible === 'diesel' ? 0.74 / c.mezcla ** 0.5 : c.mezcla <= 1 ? 1 - 2.2 * (c.mezcla - 0.88) ** 2 : 0.97 - 1.4 * (c.mezcla - 1));
@@ -139,7 +143,7 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
   const cm3 = cilindradaCm3(c);
   const cruceGrados = c.levaDuracionGrados - 2 * c.levaSeparacionGrados;
   const temblor = limitar((cruceGrados - 38) / 45, 0, 1);
-  const rpmRalenti = Math.round(limitar(620 * (95 / c.carreraMm) ** 0.8 + 4 * Math.max(0, cruceGrados - 20) + (c.cilindros < 4 ? 150 : 0), 450, Math.max(500, c.rpmCorte * 0.35)) / 10) * 10;
+  const rpmRalenti = Math.round(limitar(620 * (95 / c.carreraMm) ** 0.8 + 4 * Math.max(0, cruceGrados - 20) + (c.cilindros < 4 ? 150 : 0), 300, Math.max(500, c.rpmCorte * 0.35)) / 10) * 10;
   const curva: PuntoCurva[] = [];
   const pasos = 60;
   let detonaMax = -99;
@@ -167,6 +171,11 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
     avisos.push({ nivel: detonaMax > 2.5 ? 'peligro' : 'aviso', texto: `Cascabelea: ${fmt(detonaMax, 1)} puntos de compresión de más para ${f.nombre}. Baja la compresión o la presión, o ponle mejor combustible.` });
   if (pistonMs > piezas.pistonMs) avisos.push({ nivel: 'peligro', texto: `Se rompe por encima de ${fmt(rpmAguanta, 0)} rpm: los pistones irían a ${fmt(pistonMs, 1)} m/s y aguantan ${piezas.pistonMs}. Baja el corte o la carrera, o pon piezas más fuertes.` });
   if (empujeMaxBar > piezas.empujeBar) avisos.push({ nivel: 'peligro', texto: `Demasiado empuje: ${fmt(empujeMaxBar, 0)} bar y las piezas aguantan ${piezas.empujeBar}. Baja la presión o pon piezas más fuertes.` });
+  if (c.nitrosoHp > 0 && enciende) {
+    const con = detonacion(c, pPot.presionBar, c.nitrosoHp);
+    const empuje = ((pPot.parNm + (c.nitrosoHp / HP_POR_KW) * 1000 / ((pPar.rpm * Math.PI) / 30)) * 4 * Math.PI) / (cm3 / 1e6) / 1e5;
+    if (con > 2.5 || empuje > piezas.empujeBar) avisos.push({ nivel: 'aviso', texto: 'Con ese golpe de óxido nitroso las piezas no aguantan mucho: apriétalo poco a poco, o pon piezas y combustible más fuertes.' });
+  }
   if (temblor > 0.35 && enciende) avisos.push({ nivel: 'aviso', texto: 'Levas bravas: tiembla en ralentí y flojea abajo.' });
   if (c.aspiracion === 'turbo' && enciende) {
     const t = curva.find((p) => p.presionBar > 0.9 * c.presionBar);
@@ -183,7 +192,7 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
     rpmRalenti,
     cruceGrados,
     temblor,
-    masaKg: 38 + (cm3 / 1000) * 21 + c.cilindros * 4 + (c.aspiracion === 'turbo' ? 12 * c.turbos : c.aspiracion === 'compresor' ? 25 : 0),
+    masaKg: MATERIALES[c.material].peso * (38 + (cm3 / 1000) * 21 + c.cilindros * 4) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (c.aspiracion === 'turbo' ? 12 * c.turbos : c.aspiracion === 'compresor' ? 25 : 0),
     pistonMs,
     rpmAguanta,
     empujeMaxBar,
