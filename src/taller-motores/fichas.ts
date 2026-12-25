@@ -1,4 +1,5 @@
 // Taller de motores (F21) · qué controles hay en cada pestaña y qué dice cada uno. Solo datos: `pantalla.ts` los dibuja todos igual. Cada nota dice qué sube y qué baja.
+import { MATERIALES_CARDAN } from './transmision';
 import { COMBUSTIBLES, INTERNOS, MATERIALES, TOMAS, admiteCruzado, cilindrosPosibles, type ClaveNumero, type ConfigMotor } from './modelo';
 
 export interface CampoNumero {
@@ -20,7 +21,7 @@ export interface CampoOpcion {
 }
 export interface CampoSiNo {
   tipo: 'sino';
-  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible';
+  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo';
   nombre: string;
   nota: string;
   si?: (c: ConfigMotor) => boolean;
@@ -31,7 +32,7 @@ const num = (clave: ClaveNumero, nombre: string, unidad: string, decimales: numb
 const conSoplo = (c: ConfigMotor) => c.aspiracion !== 'natural';
 const conTurbo = (c: ConfigMotor) => c.aspiracion === 'turbo';
 
-export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'sonido';
+export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'ruedas' | 'sonido';
 
 export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
   { id: 'motores', nombre: 'Motores', campos: [] },
@@ -191,6 +192,20 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
     campos: [
       {
         tipo: 'opcion',
+        clave: 'acople',
+        nombre: 'Entre el motor y la caja',
+        opciones: () => [
+          { valor: 'embrague', texto: 'Embrague' },
+          { valor: 'convertidor', texto: 'Convertidor de par' },
+        ],
+        nota: (c) => ({ embrague: 'Discos que se frotan hasta girar juntos. Directo; si patina mucho, se quema.', convertidor: 'Una hélice empuja aceite contra otra. Al salir multiplica la fuerza más de dos veces; a cambio, patina.' })[c.acople],
+      },
+      num('embragueDiametroMm', 'Diámetro del embrague', 'mm', 0, 'Más grande: pasa más fuerza sin patinar.', (c) => c.acople === 'embrague'),
+      num('embragueDiscos', 'Discos', '', 0, 'Cada disco suma la misma fuerza otra vez.', (c) => c.acople === 'embrague'),
+      num('convertidorDiametroMm', 'Diámetro del convertidor', 'mm', 0, 'Chico: deja subir más de vueltas antes de empujar. Grande: agarra pronto.', (c) => c.acople === 'convertidor'),
+      { tipo: 'sino', clave: 'convertidorBloqueo', nombre: 'Bloqueo al rodar', nota: 'Desde segunda une motor y caja: ya no patina.', si: (c) => c.acople === 'convertidor' },
+      {
+        tipo: 'opcion',
         clave: 'engranes',
         nombre: 'Engranes',
         opciones: () => [
@@ -199,7 +214,37 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
         ],
         nota: (c) => ({ helicoidales: 'Dientes en diagonal: entran suave y casi no se oyen.', rectos: 'De carreras: aúllan en cada marcha y entran de golpe.' })[c.engranes],
       },
+      num('engraneTamanoMm', 'Tamaño de los engranes', 'mm', 0, 'Distancia entre los dos ejes. Más grande: aguanta mucho más. También pesa.'),
+      num('engraneAnchoMm', 'Ancho de los engranes', 'mm', 0, 'Más ancho: más diente para repartir la fuerza.'),
       num('cambioMs', 'Tiempo de cambio', 'ms', 0, 'Más corto: golpe seco y menos tiempo perdido.'),
+    ],
+  },
+  {
+    id: 'ruedas',
+    nombre: 'A las ruedas',
+    campos: [
+      {
+        tipo: 'opcion',
+        clave: 'cardanMaterial',
+        nombre: 'Cardán',
+        opciones: () => (Object.keys(MATERIALES_CARDAN) as (keyof typeof MATERIALES_CARDAN)[]).map((k) => ({ valor: k, texto: MATERIALES_CARDAN[k].nombre })),
+        nota: (c) => `El tubo que lleva la fuerza de la caja al diferencial. ${MATERIALES_CARDAN[c.cardanMaterial].nota}`,
+      },
+      num('cardanDiametroMm', 'Diámetro del cardán', 'mm', 0, 'Más grueso: aguanta más fuerza y más vueltas.'),
+      num('cardanParedMm', 'Pared del tubo', 'mm', 1, 'Más gruesa: aguanta más fuerza, pero pesa.'),
+      num('cardanLargoM', 'Largo del cardán', 'm', 2, 'Más largo: latiguea a menos vueltas. El doble de largo, la cuarta parte.'),
+      {
+        tipo: 'opcion',
+        clave: 'diferencial',
+        nombre: 'Diferencial',
+        opciones: () => [
+          { valor: 'abierto', texto: 'Abierto' },
+          { valor: 'autoblocante', texto: 'Autoblocante' },
+          { valor: 'bloqueado', texto: 'Bloqueado' },
+        ],
+        nota: (c) => ({ abierto: 'Las dos ruedas reciben lo que aguanta la que menos agarra: patina antes.', autoblocante: 'Si una patina, le pasa fuerza a la otra.', bloqueado: 'Las dos giran juntas siempre: la mejor salida en recta.' })[c.diferencial],
+      },
+      num('coronaMm', 'Corona del diferencial', 'mm', 0, 'La rueda dentada grande. Más grande: aguanta más.'),
       num('relacionFinal', 'Relación final', ':1', 2, 'Más alta: más empuje y menos velocidad máxima.'),
       num('masaCarroKg', 'Peso del carro', 'kg', 0, 'Más pesado: tarda más en todo.'),
       num('radioRuedaM', 'Radio de la rueda', 'm', 3, 'Más grande: más velocidad por vuelta y menos empuje.'),

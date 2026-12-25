@@ -1,6 +1,7 @@
 // Taller de motores (F21) · lo que el motor hace sentir. De la marcha (vueltas, gas, par, cambios) saca las variables que mueven a la vez el sonido, el temblor del bloque y las
 // llamas, y suelta los golpes a su tiempo. Un solo estado para todo: si las vueltas suben, suben para los tres. Puro.
 import type { ConfigMotor } from './modelo';
+import { dientes, velocidadCriticaRpm } from './transmision';
 import { detonacion, type ResultadoMotor } from './calculo';
 import type { Marcha, Suceso } from './marcha';
 import { EN_SILENCIO, type EstadoSonido, type GolpeSonido, type TipoGolpe } from './sintesis';
@@ -25,27 +26,25 @@ export function rasgosDe(c: ConfigMotor): Rasgos {
   const p = c.combustible === 'diesel' ? 0 : c.petardeo / 100;
   // Cambios rápidos agarran de golpe; los lentos dejan que los dientes recorran su holgura.
   const lento = Math.min(1, Math.max(0, (c.cambioMs - 60) / 240));
+  // Con convertidor la fuerza nunca se corta del todo: el cambio se siente como un empujón.
+  const blando = c.acople === 'convertidor' ? 0.5 : 1;
   return {
     corteMax: Math.min(0.95, 0.4 + 0.8 * p),
     corteRapidez: 14 + 20 * p,
     ladrido: 0.45 + 0.75 * p,
     petardos: 3.17 * p,
     holgura: 0.5 + 0.35 * lento,
-    acople: 0.85 - 0.2 * lento,
-    horquilla: 0.4 + 0.35 * lento,
+    acople: (0.85 - 0.2 * lento) * blando,
+    horquilla: (0.4 + 0.35 * lento) * blando,
     // Los engranes rectos entran por garras, sin conos que igualen: golpean más.
     sincro: c.engranes === 'rectos' ? 0 : 0.35 + 0.65 * lento,
-    dientes: (c.engranes === 'rectos' ? 1.25 : 0.85) + 0.15 * lento,
+    dientes: ((c.engranes === 'rectos' ? 1.25 : 0.85) + 0.15 * lento) * blando,
     estres: { serie: 0.6, forjados: 0.45, competicion: 0.3 }[c.internos],
     cambioS: c.cambioMs / 1000,
   };
 }
 
-/** Dientes que suman las dos ruedas de cada marcha: fija la nota de cada una. Supuesto, igual para todas las cajas. */
-const DIENTES_PAR = 62;
 const DIENTES_PINON = 11;
-/** Dientes de la rueda que va con el motor: la primera lleva pocos y la última muchos, por eso cada marcha canta más agudo. */
-export const dientesDe = (relacion: number): number => Math.max(9, Math.round(DIENTES_PAR / (1 + relacion)));
 
 /** Parte de los cilindros que calla un cambio hacia arriba: los demás siguen bombeando, y eso es el grito del cambio. */
 const CORTE_CAMBIO = 0.72;
@@ -107,7 +106,12 @@ export class Sensacion {
         this.en(0, 'acople', 0.55);
         this.petardos(Math.round(2.1 * g.petardos), 0.035, 0.068, 0.35);
       } else if (s === 'soplo') this.en(0, 'soplo', 0.45 + 0.55 * this.estado.soplo);
-      else if (s === 'revienta') {
+      else if (s === 'rompe-tren') {
+        // Se parte: un golpe enorme y los pedazos dando vueltas en el cárter.
+        this.en(0, 'dientes', 1.7);
+        this.en(0, 'acople', 1);
+        for (const [t, f] of [[0.05, 1.2], [0.13, 1], [0.18, 0.8], [0.31, 0.9], [0.42, 0.5], [0.61, 0.4], [0.9, 0.25]] as const) this.en(t, t > 0.3 ? 'holgura' : 'dientes', f);
+      } else if (s === 'revienta') {
         this.cola = [];
         this.en(0, 'revienta', 1);
       }
@@ -115,7 +119,7 @@ export class Sensacion {
     // — Corte —
     if (m.cortando && vivo) this.corte = Math.min(g.corteMax, this.corte + dt * g.corteRapidez);
     else this.corte = Math.max(0, this.corte - dt * g.corteRapidez * 0.7);
-    const sube = vivo && m.cambiando > 0 && !m.bajando;
+    const sube = vivo && c.acople === 'embrague' && m.cambiando > 0 && !m.bajando;
     // — Gasolina que se quema en el escape al soltar el gas —
     const alto = m.rpm / c.rpmCorte;
     const suelta = vivo && gas < 0.05 && alto > 0.5 ? Math.min(1, (alto - 0.5) / 0.42) : 0;
@@ -158,9 +162,11 @@ export class Sensacion {
       reentrada: this.reentrada,
       estres: vivo && alto > 0.9 ? Math.min(1, (alto - 0.9) / 0.13) * g.estres : 0,
       soplo: c.aspiracion === 'natural' ? 0 : Math.min(1.2, m.bar / Math.max(0.1, c.presionBar)),
-      dientes: m.marcha > 0 ? dientesDe(c.marchas[(m.cambiando > 0 ? m.haciaMarcha : m.marcha) - 1]!) : 0,
+      dientes: m.marcha > 0 ? dientes(c.marchas[(m.cambiando > 0 ? m.haciaMarcha : m.marcha) - 1]!).entra : 0,
       pinionHz: (m.velMs / (2 * Math.PI * c.radioRuedaM)) * c.relacionFinal * DIENTES_PINON,
       parCaja: m.marcha > 0 ? Math.min(1, Math.abs(m.par) / Math.max(20, r.parMaxNm)) * (m.cambiando > 0 ? 0.25 : 1) : 0,
+      cardanHz: m.rpmCardan / 60,
+      latigo: m.trenRoto ? 0 : Math.min(1, Math.max(0, (m.rpmCardan / velocidadCriticaRpm(c) - 0.85) / 0.15)),
       nitroso: m.chorro,
       detona: vivo ? Math.max(0, detonacion(c, m.bar, c.nitrosoHp * m.chorro)) : 0,
     };

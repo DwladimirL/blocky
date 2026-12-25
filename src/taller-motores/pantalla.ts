@@ -9,10 +9,12 @@ import { configSonido } from './a-sonido';
 import { MEZCLAS, PERILLAS, PERILLAS_NORMALES, mezclaDe, type ClavePerilla, type IdMezcla } from './caracter';
 import { Sensacion } from './sensacion';
 import { Juez, RETOS } from './retos';
-import { MODIFICACIONES, efecto, motorAlAzar } from './modificaciones';
+import { MODIFICACIONES, efecto, motorAlAzar, parTopeNm, transmisionALaMedida } from './modificaciones';
+import { CAJAS } from './transmision/cajas';
+import { masaTransmisionKg, peorCaso, velocidadCriticaRpm } from './transmision';
 import { Vibracion, sacudidaG } from './vibracion';
 import { FICHAS, type Campo, type CampoNumero, type IdFicha } from './fichas';
-import { conMotor, guardarAjustes, guardarMios, guardarRetos, guardarUltimo, leerAjustes, leerMios, leerRetos, leerUltimo } from './guardados';
+import { conCaja, conMotor, guardarAjustes, guardarCajas, guardarMios, guardarRetos, guardarUltimo, leerAjustes, leerCajas, leerMios, leerRetos, leerUltimo, soloCaja } from './guardados';
 
 const almacen = (() => {
   try {
@@ -48,7 +50,7 @@ const HTML = `
     <p id="tm-reto" class="tm-reto" hidden></p>
   </div>
   <button class="tm-nitro tm-pedal" id="tm-nitro" data-eje="nitroso" hidden aria-label="Óxido nitroso: mantén apretado (tecla N)" aria-pressed="false"><i></i><span>Nitro</span></button>
-  <div class="tm-roto" id="tm-roto" hidden role="alert"><strong>¡Se rompió!</strong><p id="tm-causa"></p><button class="tm-boton tm-fuerte" data-a="reparar">Reparar</button></div>
+  <div class="tm-roto" id="tm-roto" hidden role="alert"><strong id="tm-que">¡Se rompió!</strong><p id="tm-causa"></p><button class="tm-boton tm-fuerte" data-a="reparar">Reparar</button></div>
 </section>
 <section class="tm-cifras" aria-label="Lo que da este motor">
   <ul id="tm-avisos"></ul>
@@ -95,6 +97,7 @@ export class Pantalla {
   /** Los motores de antes de cada cambio, para deshacer. */
   private pila: ConfigMotor[] = [];
   private mios = leerMios(almacen);
+  private cajas = leerCajas(almacen);
   private rehacer = false;
   private readonly juez = new Juez();
   private hechos = leerRetos(almacen);
@@ -162,7 +165,7 @@ export class Pantalla {
     this.pintarReto();
     this.pintarComparar();
     $<HTMLInputElement>('#tm-nombre').value = this.c.nombre;
-    if (this.m.estado === 'roto') this.m.reparar();
+    if (this.m.estado === 'roto' || this.m.trenRoto) this.reparar();
     this.m.fijar(null);
     this.pintarFijo();
     this.m.pedirMarcha(0);
@@ -276,7 +279,9 @@ export class Pantalla {
     this.decir(`¡Reto logrado! ${r.nombre}.`);
   }
 
+  private criticaRpm = 1e9;
   private aplicar(todo: boolean): void {
+    this.criticaRpm = velocidadCriticaRpm(this.c);
     this.r = this.m.configurar(this.c);
     this.vibracion.configurar(this.c, this.r);
     this.sonar();
@@ -285,6 +290,7 @@ export class Pantalla {
     this.pintarCifras();
     this.pintarCurva();
     this.pintarReloj();
+    this.pintarAguante();
     if (todo) this.pintarFicha();
   }
 
@@ -303,6 +309,7 @@ export class Pantalla {
     $('#tm-ficha').setAttribute('aria-labelledby', `tab-${id}`);
     $('#tm-ficha').scrollTop = 0;
     this.pintarFicha();
+    this.escena.verTren(id === 'caja' || id === 'ruedas');
   }
 
   private pintarFicha(): void {
@@ -312,7 +319,8 @@ export class Pantalla {
     else if (this.ficha === 'modificar') caja.innerHTML = this.htmlModificar();
     else if (this.ficha === 'retos') caja.innerHTML = this.htmlRetos();
     else if (this.ficha === 'sonido') caja.innerHTML = this.htmlSonido();
-    else caja.innerHTML = FICHAS.find((f) => f.id === this.ficha)!.campos.filter((x) => !x.si || x.si(this.c)).map((x) => this.htmlCampo(x)).join('') + (this.ficha === 'caja' ? this.htmlMarchas() : '');
+    else caja.innerHTML = (this.ficha === 'caja' ? this.htmlCajas() : this.ficha === 'ruedas' ? '<div id="tm-aguante"></div>' : '') + FICHAS.find((f) => f.id === this.ficha)!.campos.filter((x) => !x.si || x.si(this.c)).map((x) => this.htmlCampo(x)).join('') + (this.ficha === 'caja' ? this.htmlMarchas() : '');
+    this.pintarAguante();
     if (foco && foco !== 'tm-ficha') document.getElementById(foco)?.focus({ preventScroll: true });
   }
 
@@ -338,6 +346,46 @@ export class Pantalla {
     if (x.tipo === 'sino') return `<div class="tm-campo"><label class="tm-sino"><input type="checkbox" id="c-${x.clave}" ${this.c[x.clave] ? 'checked' : ''}><span>${x.nombre}</span></label><p class="tm-nota">${x.nota}</p></div>`;
     const v = this.c[x.clave];
     return `<fieldset class="tm-campo"><legend>${x.nombre}</legend><div class="tm-opciones">${x.opciones(this.c).map((o) => `<label><input type="radio" name="c-${x.clave}" id="c-${x.clave}-${o.valor}" value="${o.valor}" ${o.valor === v ? 'checked' : ''}><span>${o.texto}</span></label>`).join('')}</div><p class="tm-nota">${x.nota(this.c)}</p></fieldset>`;
+  }
+
+  // — La caja, pieza aparte —
+  private htmlCajas(): string {
+    const c = this.c;
+    const tarjeta = (nombre: string, resumen: string, dato: string, borrar = '') => `<li><button class="tm-motor" ${dato} aria-pressed="${nombre === c.nombreCaja}"><b>${esc(nombre)}</b><small>${esc(resumen)}</small></button>${borrar}</li>`;
+    const mias = this.cajas.map((t, i) => tarjeta(t.nombreCaja, `${t.marchas.length} marchas · ${t.acople === 'embrague' ? 'embrague' : 'convertidor de par'}`, `data-caja-mia="${i}"`, `<button class="tm-boton tm-quitar" data-quitar-caja="${i}" aria-label="Quitar ${esc(t.nombreCaja)}">✕</button>`));
+    return `<div class="tm-campo"><label for="k-nombre">Esta caja</label><input class="tm-texto" id="k-nombre" maxlength="40" autocomplete="off" value="${esc(c.nombreCaja)}"></div>
+      <div class="tm-fila"><button class="tm-boton" data-a="guardar-caja">Guardar caja</button><button class="tm-boton" data-a="medida">A la medida del motor</button></div>
+      <div id="tm-aguante"></div>
+      <details class="tm-cajas"><summary>Ponerle otra caja</summary>${mias.length ? `<h2>Mis cajas</h2><ul class="tm-lista">${mias.join('')}</ul>` : ''}<h2>De fábrica</h2><ul class="tm-lista">${CAJAS.map((k, i) => tarjeta(k.config.nombreCaja, k.resumen, `data-caja="${i}"`)).join('')}</ul></details>`;
+  }
+
+  /** Cada pieza de la transmisión contra lo peor que le puede mandar este motor. */
+  private pintarAguante(): void {
+    const caja = document.getElementById('tm-aguante');
+    if (!caja) return;
+    const l = peorCaso(this.c, parTopeNm(this.c), this.c.rpmCorte);
+    caja.innerHTML = `<h2>¿Aguanta este motor?</h2><ul class="tm-aguante">${l.map((e) => `<li class="${e.uso > 1 ? 'mal' : e.uso > 0.85 ? 'justo' : ''}"><b>${e.nombre}</b><span>${e.uso > 1 ? (e.id === 'embrague' ? 'patina' : 'se rompe') : e.uso > 0.85 ? 'justo' : 'aguanta'}</span><meter min="0" max="1.5" low="0.85" high="1" optimum="0" value="${Math.min(1.5, e.uso)}"></meter><small>le llegan ${fmt(e.llega)} de ${fmt(e.aguanta)} ${e.unidad}</small></li>`).join('')}</ul>
+      <p class="tm-nota">Lo peor que le puede pasar: a fondo en la marcha más corta, y al corte en la más larga. Toda la transmisión pesa unos ${fmt(masaTransmisionKg(this.c))} kg (estimado). Sube con el tamaño de cada pieza.</p>`;
+  }
+
+  private ponerCaja(t: ReturnType<typeof soloCaja>): void {
+    this.antesHasta = 0;
+    this.cambiar({ ...t, marchas: [...t.marchas] }, true);
+    this.m.pedirMarcha(0);
+    this.decir(`Puesta: ${t.nombreCaja}.`);
+  }
+
+  private quitarCaja(i: number): void {
+    const t = this.cajas[i];
+    if (!t) return;
+    const pon = (l: typeof this.cajas) => {
+      this.cajas = l;
+      guardarCajas(almacen, l);
+      this.pintarFicha();
+      $<HTMLDetailsElement>('.tm-cajas').open = true;
+    };
+    pon(this.cajas.filter((_, j) => j !== i));
+    this.decir(`«${t.nombreCaja}» quitada.`, 'Deshacer', () => pon([...this.cajas.slice(0, i), t, ...this.cajas.slice(i)]));
   }
 
   private htmlMarchas(): string {
@@ -421,6 +469,9 @@ export class Pantalla {
       if (t.id === 'tm-nombre') {
         this.c.nombre = t.value.trim() || 'Mi motor';
         guardarUltimo(almacen, this.c);
+      } else if (t.id === 'k-nombre') {
+        this.c.nombreCaja = t.value.trim() || 'Mi caja';
+        guardarUltimo(almacen, this.c);
       } else if (t.closest('#tm-ficha')) this.entradaFicha(t);
     });
     raiz.addEventListener('click', (e) => {
@@ -430,6 +481,9 @@ export class Pantalla {
       if (d.ficha) this.abrir(d.ficha as IdFicha);
       else if (d.fabrica) this.cargar(DE_FABRICA[Number(d.fabrica)]!.config);
       else if (d.mio) this.cargar(this.mios[Number(d.mio)]!);
+      else if (d.caja) this.ponerCaja(CAJAS[Number(d.caja)]!.config);
+      else if (d.cajaMia) this.ponerCaja(this.cajas[Number(d.cajaMia)]!);
+      else if (d.quitarCaja) this.quitarCaja(Number(d.quitarCaja));
       else if (d.mod) this.modificar(d.mod);
       else if (d.reto) this.elegirReto(d.reto);
       else if (d.quitar) this.quitar(Number(d.quitar));
@@ -454,7 +508,7 @@ export class Pantalla {
     raiz.addEventListener('pointerup', () => {
       requestAnimationFrame(() => {
         const f = document.activeElement as HTMLInputElement | null;
-        if (f && raiz.contains(f) && f.id !== 'tm-nombre') f.blur();
+        if (f && raiz.contains(f) && f.type !== 'text') f.blur();
       });
     });
     for (const p of raiz.querySelectorAll<HTMLElement>('.tm-pedal')) this.conectarPedal(p);
@@ -538,6 +592,16 @@ export class Pantalla {
       m.fijar(null);
       this.pintarFijo();
       this.saleEn = m.estado === 'encendido' ? 0.6 : 2;
+    } else if (a === 'guardar-caja') {
+      this.cajas = conCaja(this.cajas, soloCaja(this.c));
+      this.decir(guardarCajas(almacen, this.cajas) ? `«${this.c.nombreCaja}» guardada: ya se la puedes poner a cualquier motor.` : 'Este navegador no deja guardar.');
+      this.pintarFicha();
+    } else if (a === 'medida') {
+      const t = transmisionALaMedida(this.c);
+      if (!t) return this.decir('Ya está a la medida de este motor.');
+      this.antesHasta = 0;
+      this.cambiar(t, true);
+      this.decir('Embrague, engranes, cardán y diferencial ajustados a este motor.');
     } else if (a === 'reparar') this.reparar();
     else if (a === 'lento') {
       this.escena.lento = !this.escena.lento;
@@ -574,7 +638,8 @@ export class Pantalla {
   }
 
   private reparar(): void {
-    this.m.reparar();
+    if (this.m.estado === 'roto') this.m.reparar();
+    else this.m.repararTren();
     this.rehacer = true;
     $('#tm-roto').hidden = true;
   }
@@ -695,6 +760,12 @@ export class Pantalla {
       <text class="rpm" id="tm-rpm" x="110" y="148" text-anchor="middle">0</text><text class="uni" x="110" y="166" text-anchor="middle">rpm · la esfera, en miles</text>`;
   }
 
+  private avisarRoto(que: string): void {
+    $('#tm-que').textContent = que;
+    $('#tm-causa').textContent = this.m.causa;
+    $('#tm-roto').hidden = false;
+  }
+
   // — Cada cuadro —
   private cuadro(t: number): void {
     requestAnimationFrame((x) => this.cuadro(x));
@@ -710,8 +781,9 @@ export class Pantalla {
     for (const s of sucesos) {
       if (s === 'revienta') {
         this.escena.reventar();
-        $('#tm-causa').textContent = m.causa;
-        $('#tm-roto').hidden = false;
+        this.avisarRoto('¡Se rompió!');
+      } else if (s === 'rompe-tren') {
+        this.avisarRoto('¡Tronó la transmisión!');
       } else if (s === 'no-enciende') this.decir('Gira pero no enciende: mira los avisos.');
     }
     const golpes = this.sensacion.avanzar(dt, m, this.c, this.r, sucesos);
@@ -734,7 +806,7 @@ export class Pantalla {
     const gas = m.gasReal;
     const calma = this.calma.matches;
     const meneo = this.vibracion.avanzar(dt, e, m.par / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1);
-    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, bar: m.bar, roto: m.estado === 'roto', dano: m.dano });
+    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, bar: m.bar, roto: m.estado === 'roto', dano: m.dano, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
     this.pintarMandos(gas, t);
   }
 
@@ -753,8 +825,9 @@ export class Pantalla {
     nitro.hidden = this.c.nitrosoHp <= 0;
     nitro.style.setProperty('--v', m.botella.toFixed(2));
     nitro.setAttribute('aria-pressed', String(m.chorro > 0.5));
-    $('#tm-ldano').hidden = m.dano < 0.02;
-    $<HTMLMeterElement>('#tm-dano').value = m.dano;
+    const dano = Math.max(m.dano, m.danoTren);
+    $('#tm-ldano').hidden = dano < 0.02;
+    $<HTMLMeterElement>('#tm-dano').value = dano;
     const g = m.marcha ? String(m.marcha) : 'N';
     if (g !== this.marchaPintada) {
       this.marchaPintada = g;
@@ -770,7 +843,7 @@ export class Pantalla {
       p.setAttribute('aria-valuenow', String(Math.round(v * 100)));
     }
     const p = m.prueba;
-    pon('tm-prueba', m.fijo !== null ? `Fijo a ${fmt(Math.min(m.fijo, this.c.rpmCorte * 0.985))} rpm y a fondo. − y + lo mueven de 500 en 500.` : p ? `${p.a100 !== null ? `0 a 100 km/h en ${fmt(p.a100, 1)} s` : `${fmt(p.t, 1)} s`}${p.a200 !== null ? ` · a 200 en ${fmt(p.a200, 1)} s` : ''}${m.patina ? ' · patina' : ''}` : m.marcha === 0 && m.estado === 'encendido' ? 'En punto muerto: solo suena. Sube una marcha para rodar.' : m.patina ? 'Patina' : '');
+    pon('tm-prueba', m.fijo !== null ? `Fijo a ${fmt(Math.min(m.fijo, this.c.rpmCorte * 0.985))} rpm y a fondo. − y + lo mueven de 500 en 500.` : p ? `${p.a100 !== null ? `0 a 100 km/h en ${fmt(p.a100, 1)} s` : `${fmt(p.t, 1)} s`}${p.a200 !== null ? ` · a 200 en ${fmt(p.a200, 1)} s` : ''}${m.patina ? ' · patina' : ''}` : m.marcha === 0 && m.estado === 'encendido' ? 'En punto muerto: solo suena. Sube una marcha para rodar.' : m.trenRoto ? 'Sin transmisión: el motor gira pero no empuja.' : m.patina ? 'Patinan las ruedas' : m.resbala && m.marcha ? (this.c.acople === 'convertidor' ? 'El convertidor patina: multiplica la fuerza' : m.embragueC > 150 ? `Patina el embrague: ${fmt(m.embragueC)} °C` : '') : '');
     const salida = $('[data-a="salida"]');
     const ds = p?.activa ? 'Parar la prueba' : 'Salida a fondo';
     if (salida.textContent !== ds) salida.textContent = ds;

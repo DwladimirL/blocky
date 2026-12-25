@@ -170,6 +170,38 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.keyboard.up('ArrowUp');
     }
 
+    // La transmisión: otra caja, romperla, repararla y guardarla sola
+    await p.click('[data-ficha=motores]');
+    await p.locator('[data-fabrica]', { hasText: 'V24' }).first().click();
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    await p.click('[data-ficha=caja]');
+    await p.waitForTimeout(600);
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-caja.png') });
+    await p.click('#c-acople-embrague');
+    await p.fill('#c-embragueDiametroMm', '150');
+    await p.fill('#c-embragueDiscos', '1');
+    afirmar((await p.textContent('#tm-aguante')).includes('patina'), 'avisa de que un embrague chico patina con un V24');
+    await p.keyboard.press('KeyT');
+    await p.waitForSelector('#tm-roto', { state: 'visible', timeout: 25000 });
+    afirmar(/transmisión/.test(await p.textContent('#tm-que')), `y al salir a fondo truena: «${await p.textContent('#tm-causa')}»`);
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-caja-rota.png') });
+    await p.keyboard.press('KeyR');
+    await p.click('[data-a=medida]');
+    afirmar(!(await p.textContent('#tm-aguante')).includes('patina'), '«A la medida del motor» la deja aguantando');
+    await p.click('#c-acople-convertidor');
+    await p.fill('#k-nombre', 'Mi caja de prueba');
+    await p.click('[data-a=guardar-caja]');
+    await p.click('[data-ficha=ruedas]');
+    await p.waitForTimeout(600);
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-ruedas.png') });
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    await p.click('[data-ficha=caja]');
+    await p.click('.tm-cajas summary');
+    await p.click('[data-caja-mia="0"]');
+    afirmar((await p.inputValue('#k-nombre')) === 'Mi caja de prueba', 'una caja guardada se le pone a otro motor');
+    await p.click('[data-ficha=motores]');
+
     await p.fill('#tm-nombre', 'Prueba guardada');
     await p.click('text=Guardar >> nth=0');
     await p.reload();

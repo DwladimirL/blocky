@@ -1,4 +1,5 @@
 // Taller de motores (F21) · «Mis motores» en este navegador. Si no deja guardar (ventana privada), todo sigue y se avisa.
+import { CLAVES_TRANSMISION, type ConfigTransmision } from './transmision';
 import { copiar, motorBase, normalizar, type ConfigMotor } from './modelo';
 import { MEZCLAS, PERILLAS_NORMALES, type ClavePerilla, type IdMezcla, type Perillas } from './caracter';
 import type { Lugar } from './sonido';
@@ -8,6 +9,8 @@ export const CLAVE_ULTIMO = 'blocky.motores.ultimo';
 export const CLAVE_AJUSTES = 'blocky.motores.ajustes';
 
 export const CLAVE_RETOS = 'blocky.motores.retos';
+
+export const CLAVE_CAJAS = 'blocky.motores.cajas';
 
 type Almacen = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -38,6 +41,19 @@ export const leerUltimo = (a: Almacen | null): ConfigMotor => {
   return v ? normalizar(v) : motorBase();
 };
 export const guardarUltimo = (a: Almacen | null, c: ConfigMotor) => escribir(a, CLAVE_ULTIMO, c);
+
+/** Solo la transmisión de un motor. */
+export const soloCaja = (c: ConfigMotor): ConfigTransmision => Object.fromEntries(CLAVES_TRANSMISION.map((k) => [k, k === 'marchas' ? [...c.marchas] : c[k]])) as unknown as ConfigTransmision;
+export const leerCajas = (a: Almacen | null): ConfigTransmision[] => {
+  const v = leer(a, CLAVE_CAJAS);
+  return Array.isArray(v) ? v.map((x) => soloCaja(normalizar(x))) : [];
+};
+export const guardarCajas = (a: Almacen | null, l: readonly ConfigTransmision[]) => escribir(a, CLAVE_CAJAS, l);
+/** Guarda la transmisión con su nombre; si ya hay una que se llama igual, la reemplaza. */
+export function conCaja(l: readonly ConfigTransmision[], t: ConfigTransmision): ConfigTransmision[] {
+  const i = l.findIndex((x) => x.nombreCaja === t.nombreCaja);
+  return i < 0 ? [...l, t] : l.map((x, j) => (j === i ? t : x));
+}
 
 export const leerRetos = (a: Almacen | null): string[] => {
   const v = leer(a, CLAVE_RETOS);

@@ -51,7 +51,16 @@ input[type='range'] { width: 100%; height: var(--touch-min); margin: 0; accent-c
 .tm-opciones input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
 .tm-sino { display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); cursor: pointer; }
 .tm-sino input { width: 24px; height: 24px; accent-color: var(--accent-edge); }
-.tm-fila { display: flex; gap: var(--space-2); }
+.tm-texto { grid-column: 1 / -1; width: 100%; height: var(--touch-min); padding: 0 var(--space-3); font: 600 16px/1 var(--font-body); color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
+.tm-cajas { margin: 0 0 var(--space-4); }
+.tm-cajas summary { min-height: var(--touch-min); display: flex; align-items: center; padding: 0 var(--space-3); font-weight: 600; background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); cursor: pointer; }
+.tm-aguante { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.tm-aguante li { display: grid; grid-template-columns: minmax(0, 1fr) auto; font-size: 15px; }
+.tm-aguante span { font-weight: 600; color: var(--better); }
+.tm-aguante .justo span { color: var(--ink); } .tm-aguante .mal span { color: var(--worse); }
+.tm-aguante meter { grid-column: 1 / -1; width: 100%; height: 14px; } .tm-aguante small { grid-column: 1 / -1; font-size: 13px; color: var(--ink-muted); }
+#tm-aguante { margin: var(--space-3) 0 var(--space-4); }
+.tm-fila { flex-wrap: wrap; display: flex; gap: var(--space-2); }
 
 .tm-vista { grid-area: vista; position: relative; overflow: hidden; background: var(--world-floor); }
 .tm-vista canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }

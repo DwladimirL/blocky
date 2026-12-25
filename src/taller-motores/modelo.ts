@@ -1,5 +1,8 @@
 // Taller de motores (F21) · qué es un motor aquí: sus medidas, sus topes, los motores de fábrica y cómo se guarda. Puro: sin DOM ni Web Audio.
 
+import { RANGOS_TRANSMISION, aLaMedida, type ConfigTransmision } from './transmision';
+import { TRANSMISION_BASE } from './transmision/cajas';
+
 export type Disposicion = 'linea' | 'v' | 'boxer' | 'radial';
 export type Ciguenal = 'normal' | 'cruzado' | 'juntos';
 export type Combustible = 'regular' | 'premium' | 'carrera' | 'e85' | 'metanol' | 'nitro' | 'diesel';
@@ -8,12 +11,12 @@ export type Cruce = 'separados' | 'h' | 'x' | 'junto';
 export type Internos = 'serie' | 'forjados' | 'competicion';
 export type Toma = 'serie' | 'deportivo' | 'trompetas';
 export type Material = 'hierro' | 'aluminio' | 'titanio';
-export type Engranes = 'helicoidales' | 'rectos';
 
 /** El motor más grande que caben el sonido y el dibujo. */
 export const CILINDROS_MAX = 24;
 
-export interface ConfigMotor {
+/** El motor con la transmisión y el carro que mueve. La transmisión es una pieza aparte: se guarda sola y se le pone a cualquier motor. */
+export interface ConfigMotor extends ConfigTransmision {
   nombre: string;
   disposicion: Disposicion;
   cilindros: number;
@@ -53,10 +56,6 @@ export interface ConfigMotor {
   tubosParejos: boolean;
   cruce: Cruce;
   petardeo: number;
-  marchas: number[];
-  relacionFinal: number;
-  cambioMs: number;
-  engranes: Engranes;
   masaCarroKg: number;
   radioRuedaM: number;
   /** Agarre de las llantas: 1,1 de calle, 1,6 de pista, 4 de dragster. */
@@ -97,8 +96,7 @@ export const RANGOS: Record<ClaveNumero, Rango> = {
   escapeLargoM: { min: 0.3, max: 6, paso: 0.1 },
   silenciador: { min: 0, max: 100, paso: 5 },
   petardeo: { min: 0, max: 100, paso: 5 },
-  relacionFinal: { min: 1.5, max: 8, paso: 0.01 },
-  cambioMs: { min: 40, max: 900, paso: 10 },
+  ...RANGOS_TRANSMISION,
   masaCarroKg: { min: 100, max: 10000, paso: 10 },
   radioRuedaM: { min: 0.2, max: 0.7, paso: 0.005 },
   agarre: { min: 0.3, max: 4.5, paso: 0.05 },
@@ -187,10 +185,7 @@ const base: ConfigMotor = {
   tubosParejos: true,
   cruce: 'h',
   petardeo: 60,
-  marchas: [4.38, 2.86, 1.92, 1.37, 1, 0.82, 0.73],
-  relacionFinal: 2.82,
-  cambioMs: 100,
-  engranes: 'helicoidales',
+  ...TRANSMISION_BASE,
   masaCarroKg: 1710,
   radioRuedaM: 0.327,
   agarre: 1.2,
@@ -203,7 +198,15 @@ export interface MotorDeFabrica {
   config: ConfigMotor;
 }
 
-const de = (id: string, resumen: string, cambios: Partial<ConfigMotor>): MotorDeFabrica => ({ id, resumen, config: { ...base, marchas: [...base.marchas], ...cambios } });
+/** Par que puede dar, a ojo (una cuenta corta: el de verdad sale de `calculo.ts`). Solo sirve para escoger una transmisión que lo aguante. */
+function parAproximadoNm(c: ConfigMotor): number {
+  const litros = (c.cilindros * Math.PI * (c.diametroMm / 20) ** 2 * c.carreraMm) / 1e4;
+  const bravo = { regular: 1, premium: 1, carrera: 1.02, e85: 1.08, metanol: 1.2, nitro: 2.4, diesel: 1 }[c.combustible];
+  return litros * 102 * bravo * (1 + (c.aspiracion === 'natural' ? 0 : 0.95 * c.presionBar)) + (c.nitrosoHp * 7120) / Math.max(1500, c.rpmCorte * 0.5);
+}
+const conCajaALaMedida = (c: ConfigMotor): ConfigMotor => aLaMedida(c, parAproximadoNm(c), c.rpmCorte);
+
+const de = (id: string, resumen: string, cambios: Partial<ConfigMotor>): MotorDeFabrica => ({ id, resumen, config: conCajaALaMedida({ ...base, marchas: [...base.marchas], ...(cambios.marchas ? { nombreCaja: 'La de este motor' } : {}), ...cambios }) });
 
 /**
  * Los motores de fábrica. Se llaman por lo que son, sin marcas. El primero lleva las cifras publicadas del V8 atmosférico de 6 208 cm³ de referencia (diámetro, carrera,
@@ -216,10 +219,10 @@ export const DE_FABRICA: readonly MotorDeFabrica[] = [
   de('boxer', 'Cuatro cilindros acostados con tubos disparejos: el borboteo de los rallies.', { nombre: 'Bóxer de rally', disposicion: 'boxer', cilindros: 4, ciguenal: 'normal', diametroMm: 99.5, carreraMm: 79, compresion: 8.4, rpmCorte: 7000, aspiracion: 'turbo', presionBar: 1.2, turboTamano: 35, internos: 'forjados', tubosParejos: false, cruce: 'junto', escapeDiametroMm: 74, escapeLargoM: 2.8, silenciador: 20, petardeo: 85, masaCarroKg: 1450, marchas: [3.64, 2.24, 1.59, 1.14, 0.89, 0.71], relacionFinal: 3.9, cambioMs: 200 }),
   de('v2-moto', 'Dos cilindros a 45° en el mismo muñón: patatas, patatas.', { nombre: 'V2 de moto', cilindros: 2, anguloV: 45, ciguenal: 'normal', diametroMm: 100, carreraMm: 111, compresion: 10, rpmCorte: 5600, levaDuracionGrados: 238, levaAlzadaMm: 11.5, volanteKg: 12, escapeDiametroMm: 45, escapeLargoM: 0.9, silenciador: 10, cruce: 'separados', petardeo: 40, masaCarroKg: 390, radioRuedaM: 0.32, marchas: [3.34, 2.3, 1.72, 1.39, 1.19, 1], relacionFinal: 2.9, cambioMs: 220 }),
   de('v10', 'Diez cilindros a 18 000 rpm: el grito de las carreras de antes.', { nombre: 'V10 de carreras', cilindros: 10, anguloV: 72, ciguenal: 'normal', diametroMm: 96, carreraMm: 41.4, compresion: 13.5, internos: 'competicion', rpmCorte: 18500, levaDuracionGrados: 315, levaAlzadaMm: 14, volanteKg: 2, combustible: 'carrera', escapeDiametroMm: 60, escapeLargoM: 0.8, silenciador: 0, cruce: 'separados', petardeo: 50, masaCarroKg: 680, agarre: 1.7, radioRuedaM: 0.33, marchas: [2.9, 2.2, 1.8, 1.52, 1.32, 1.17, 1.05], relacionFinal: 5.6, cambioMs: 40 }),
-  de('v8-compresor', 'V8 americano con compresor y levas bravas: tiembla en ralentí y silba al pisarlo.', { nombre: 'V8 con compresor', diametroMm: 103.9, carreraMm: 90.9, compresion: 9.5, internos: 'forjados', rpmCorte: 6600, levaDuracionGrados: 284, levaAlzadaMm: 14, levaSeparacionGrados: 108, aspiracion: 'compresor', presionBar: 0.8, combustible: 'premium', escapeDiametroMm: 76, silenciador: 10, cruce: 'h', petardeo: 50, masaCarroKg: 1950, marchas: [4.71, 3.14, 2.1, 1.67, 1.29, 1, 0.84, 0.67], relacionFinal: 2.62, cambioMs: 160, radioRuedaM: 0.36 }),
+  de('v8-compresor', 'V8 americano con compresor y levas bravas: tiembla en ralentí y silba al pisarlo.', { nombre: 'V8 con compresor', acople: 'convertidor', diametroMm: 103.9, carreraMm: 90.9, compresion: 9.5, internos: 'forjados', rpmCorte: 6600, levaDuracionGrados: 284, levaAlzadaMm: 14, levaSeparacionGrados: 108, aspiracion: 'compresor', presionBar: 0.8, combustible: 'premium', escapeDiametroMm: 76, silenciador: 10, cruce: 'h', petardeo: 50, masaCarroKg: 1950, marchas: [4.71, 3.14, 2.1, 1.67, 1.29, 1, 0.84, 0.67], relacionFinal: 2.62, cambioMs: 160, radioRuedaM: 0.36 }),
   de('diesel', 'Seis cilindros enormes de camión: golpea, empuja y gira despacio.', { nombre: 'Diésel de camión', disposicion: 'linea', cilindros: 6, ciguenal: 'normal', diametroMm: 137, carreraMm: 169, compresion: 17, internos: 'forjados', rpmCorte: 2300, levaDuracionGrados: 215, levaAlzadaMm: 14, volanteKg: 40, combustible: 'diesel', mezcla: 1.2, aspiracion: 'turbo', presionBar: 2, turboTamano: 30, escapeDiametroMm: 125, escapeLargoM: 4, silenciador: 35, cruce: 'junto', petardeo: 0, masaCarroKg: 5000, radioRuedaM: 0.5, marchas: [8, 5.6, 3.9, 2.7, 1.9, 1.35, 1, 0.78], relacionFinal: 3.4, cambioMs: 500 }),
   de('uno', 'Un solo cilindro: cada explosión se oye.', { nombre: 'Monocilíndrico', disposicion: 'linea', cilindros: 1, ciguenal: 'normal', diametroMm: 97, carreraMm: 60.8, compresion: 12, internos: 'forjados', rpmCorte: 10500, levaDuracionGrados: 280, volanteKg: 2, escapeDiametroMm: 45, escapeLargoM: 1, silenciador: 10, cruce: 'junto', petardeo: 70, masaCarroKg: 190, radioRuedaM: 0.33, marchas: [2.6, 1.9, 1.5, 1.2, 1], relacionFinal: 7.5, cambioMs: 120 }),
-  de('radial', 'Nueve cilindros en estrella, como los aviones viejos.', { nombre: 'Estrella de avión', disposicion: 'radial', cilindros: 9, ciguenal: 'normal', diametroMm: 155, carreraMm: 174, compresion: 6.5, rpmCorte: 2600, levaDuracionGrados: 230, volanteKg: 40, escapeDiametroMm: 90, escapeLargoM: 0.6, silenciador: 0, cruce: 'junto', petardeo: 40, combustible: 'carrera', masaCarroKg: 3000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
+  de('radial', 'Nueve cilindros en estrella, como los aviones viejos.', { nombre: 'Estrella de avión', diferencial: 'abierto', disposicion: 'radial', cilindros: 9, ciguenal: 'normal', diametroMm: 155, carreraMm: 174, compresion: 6.5, rpmCorte: 2600, levaDuracionGrados: 230, volanteKg: 40, escapeDiametroMm: 90, escapeLargoM: 0.6, silenciador: 0, cruce: 'junto', petardeo: 40, combustible: 'carrera', masaCarroKg: 3000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
   de('v24', 'Veinticuatro cilindros: dos V12 pegados. Más que golpes, un solo zumbido.', { nombre: 'V24', cilindros: 24, anguloV: 60, ciguenal: 'normal', diametroMm: 95, carreraMm: 80, compresion: 11, internos: 'forjados', rpmCorte: 8500, levaDuracionGrados: 280, levaAlzadaMm: 12, volanteKg: 16, toma: 'trompetas', escapeDiametroMm: 110, escapeLargoM: 1.4, silenciador: 5, cruce: 'x', combustible: 'carrera', masaCarroKg: 1900, agarre: 1.6, marchas: [2.9, 2.05, 1.55, 1.25, 1.02, 0.85], relacionFinal: 2.9, cambioMs: 80 }),
   de('canon', 'Un solo pistón de 250 mm. Se cuentan las explosiones.', { nombre: 'El cañón', disposicion: 'linea', cilindros: 1, ciguenal: 'normal', diametroMm: 250, carreraMm: 250, compresion: 8, valvulas: 2, material: 'hierro', internos: 'forjados', rpmCorte: 1900, levaDuracionGrados: 235, levaAlzadaMm: 24, volanteKg: 120, escapeDiametroMm: 140, escapeLargoM: 1.2, silenciador: 0, cruce: 'junto', petardeo: 80, masaCarroKg: 2200, radioRuedaM: 0.55, marchas: [5.5, 3.4, 2.1, 1.4, 1], relacionFinal: 2.2, cambioMs: 450 }),
   de('doble-estrella', 'Dieciocho cilindros en dos estrellas, una detrás de la otra.', { nombre: 'Doble estrella', disposicion: 'radial', cilindros: 18, ciguenal: 'normal', diametroMm: 146, carreraMm: 152, compresion: 6.7, valvulas: 2, rpmCorte: 2900, levaDuracionGrados: 235, levaAlzadaMm: 15, volanteKg: 40, aspiracion: 'compresor', presionBar: 0.6, internos: 'forjados', escapeDiametroMm: 120, escapeLargoM: 0.6, silenciador: 0, cruce: 'junto', petardeo: 50, combustible: 'carrera', masaCarroKg: 5000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
@@ -254,6 +257,9 @@ const LISTAS = {
   toma: ['serie', 'deportivo', 'trompetas'],
   material: ['hierro', 'aluminio', 'titanio'],
   engranes: ['helicoidales', 'rectos'],
+  acople: ['embrague', 'convertidor'],
+  cardanMaterial: ['acero', 'aluminio', 'carbono'],
+  diferencial: ['abierto', 'autoblocante', 'bloqueado'],
 } as const;
 
 /** Deja un motor (o lo que venga de un archivo) dentro de sus topes; lo que falta o está mal escrito toma el valor del motor base. */
@@ -268,8 +274,9 @@ export function normalizar(entrada: unknown): ConfigMotor {
   for (const k of Object.keys(LISTAS) as (keyof typeof LISTAS)[]) {
     if ((LISTAS[k] as readonly unknown[]).includes(e[k])) r[k] = e[k];
   }
-  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
+  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
   if (typeof e.nombre === 'string' && e.nombre.trim()) s.nombre = e.nombre.trim().slice(0, 40);
+  if (typeof e.nombreCaja === 'string' && e.nombreCaja.trim()) s.nombreCaja = e.nombreCaja.trim().slice(0, 40);
   if (Array.isArray(e.marchas)) {
     const m = e.marchas.filter((x): x is number => typeof x === 'number' && Number.isFinite(x)).slice(0, MARCHAS_MAX);
     if (m.length) s.marchas = m.map((x) => acotar(x, RANGO_MARCHA));
@@ -278,8 +285,10 @@ export function normalizar(entrada: unknown): ConfigMotor {
   s.cilindros = posibles.reduce((a, b) => (Math.abs(b - s.cilindros) < Math.abs(a - s.cilindros) ? b : a));
   s.turbos = Math.round(s.turbos);
   s.valvulas = Math.round(s.valvulas);
+  s.embragueDiscos = Math.round(s.embragueDiscos);
   if (s.ciguenal === 'cruzado' && !admiteCruzado(s)) s.ciguenal = 'normal';
   // Una sola fila de cilindros tiene un solo colector: no hay nada que cruzar.
   if (s.disposicion === 'linea' || s.disposicion === 'radial') s.cruce = 'junto';
-  return s;
+  // Un motor guardado antes de que la transmisión fuera una pieza: se le pone una que lo aguante.
+  return 'nombre' in e && !('engraneTamanoMm' in e) ? { ...conCajaALaMedida(s), nombreCaja: 'La de este motor' } : s;
 }

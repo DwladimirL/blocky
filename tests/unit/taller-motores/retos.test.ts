@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { calcular } from '../../../src/taller-motores/calculo';
 import { Marcha } from '../../../src/taller-motores/marcha';
 import { DE_FABRICA, motorBase, normalizar, type ConfigMotor } from '../../../src/taller-motores/modelo';
+import { transmisionALaMedida } from '../../../src/taller-motores/modificaciones';
 import { Juez, RETOS, type Reto } from '../../../src/taller-motores/retos';
 
 const inicio = (r: Reto): ConfigMotor => normalizar({ ...DE_FABRICA.find((f) => f.id === r.empieza.fabrica)!.config, ...r.empieza.cambios });
@@ -42,6 +43,7 @@ const SOLUCION: Record<string, [Partial<ConfigMotor>, 'gas' | 'ralenti' | 'salid
   velocidad: [bruto, 'salida'],
   veinticuatro: [{ disposicion: 'v', cilindros: 24, diametroMm: 70, carreraMm: 60, rpmCorte: 10500, internos: 'competicion' }, 'gas'],
   botella: [{ nitrosoHp: 300, internos: 'forjados', combustible: 'carrera' }, 'salida'],
+  cardan: [{ cardanLargoM: 3, cardanDiametroMm: 100, cardanParedMm: 4 }, 'salida'],
   revienta: [{ rpmCorte: 12000 }, 'gas'],
 };
 
@@ -50,7 +52,8 @@ describe('retos', () => {
     it(`«${r.nombre}» no viene logrado y se puede lograr`, () => {
       const [cambios, como] = SOLUCION[r.id]!;
       expect(jugar(r, inicio(r), como), 'de entrada').toBe(false);
-      expect(jugar(r, normalizar({ ...inicio(r), ...cambios }), como), 'con la solución').toBe(true);
+      const c = normalizar({ ...inicio(r), ...cambios });
+      expect(jugar(r, r.id === 'cardan' ? c : { ...c, ...transmisionALaMedida(c) }, como), 'con la solución').toBe(true);
     });
 });
 

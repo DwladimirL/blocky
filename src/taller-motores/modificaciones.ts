@@ -1,6 +1,7 @@
 // Taller de motores (F21) · modificaciones de un toque: cada una cambia dos o tres piezas a la vez, con nombre de lo que se busca y no de la medida. Puro.
 import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, cilindrosPosibles, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
 import { calcular, HP_POR_KW } from './calculo';
+import { aLaMedida } from './transmision';
 
 export interface Modificacion {
   id: string;
@@ -59,8 +60,21 @@ export const MODIFICACIONES: readonly Modificacion[] = [
   { id: 'volante', nombre: 'Volante ligero', dice: 'sube y baja de vueltas al instante', hace: (c) => suma(c, 'volanteKg', -c.volanteKg * 0.35) },
   { id: 'peso', nombre: 'Aligerar el carro', dice: '15 % menos de peso', hace: (c) => suma(c, 'masaCarroKg', -Math.round(c.masaCarroKg * 0.015) * 10) },
   { id: 'llantas', nombre: 'Mejores llantas', dice: 'más agarre para salir sin patinar', hace: (c) => suma(c, 'agarre', 0.4) },
+  { id: 'medida', nombre: 'Transmisión a la medida', dice: 'embrague, engranes, cardán y diferencial que aguanten este motor', hace: (c) => transmisionALaMedida(c) },
+  { id: 'convertidor', nombre: 'Convertidor de par', dice: 'aceite en vez de embrague: multiplica la fuerza al salir', hace: (c) => (c.acople === 'convertidor' ? null : { acople: 'convertidor' }) },
   { id: 'engranes', nombre: 'Engranes rectos', dice: 'caja de carreras: aúlla y cambia en seco', hace: (c) => (c.engranes === 'rectos' ? null : { engranes: 'rectos', cambioMs: Math.min(c.cambioMs, 60) }) },
 ];
+
+/** Par más alto que puede salir de este motor, con todo el óxido nitroso. */
+export function parTopeNm(c: ConfigMotor): number {
+  const r = calcular(c);
+  return r.parMaxNm + ((c.nitrosoHp / HP_POR_KW) * 30000) / Math.PI / Math.max(1000, r.rpmParMax);
+}
+/** Solo las medidas que cambian para que la transmisión aguante; `null` si ya está a la medida. */
+export function transmisionALaMedida(c: ConfigMotor): Partial<ConfigMotor> | null {
+  const b = aLaMedida(c, parTopeNm(c), c.rpmCorte);
+  return JSON.stringify(b) === JSON.stringify(c) ? null : b;
+}
 
 /** Caballos que gana o pierde el motor con una modificación, y si con ella pasa a romperse. El óxido nitroso cuenta aparte: solo suma mientras se aprieta. */
 export function efecto(c: ConfigMotor, m: Modificacion): { hp: number; peligro: boolean } | null {
@@ -109,8 +123,9 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
       petardeo: uno([20, 60, 100]),
       engranes: uno(['helicoidales', 'rectos']),
       cambioMs: uno([50, 100, 250]),
+      acople: uno(['embrague', 'embrague', 'convertidor']),
     });
-    if (calcular(c).enciende) return c;
+    if (calcular(c).enciende) return { ...c, ...transmisionALaMedida(c), nombreCaja: 'La de este invento' };
   }
   return DE_FABRICA[0]!.config;
 }

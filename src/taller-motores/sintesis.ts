@@ -128,13 +128,16 @@ export interface EstadoSonido {
   pinionHz: number;
   /** Fuerza que pasa por los engranes, de 0 a 1. */
   parCaja: number;
+  /** Vueltas del cardán por segundo, y cuánto latiguea, de 0 a 1. */
+  cardanHz: number;
+  latigo: number;
   /** Óxido nitroso que entra, de 0 a 1. */
   nitroso: number;
   /** Puntos de detonación (0: no cascabelea). */
   detona: number;
 }
 
-export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, dientes: 0, pinionHz: 0, parCaja: 0, nitroso: 0, detona: 0 };
+export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, nitroso: 0, detona: 0 };
 
 /**
  * horquilla: la marcha que sale · sincro: los conos que igualan las vueltas · dientes: el engrane que entra y rebota en su juego ·
@@ -264,6 +267,8 @@ export class Sintetizador {
   private dientes = 0;
   private canta = 0;
   private pinionHz = 0;
+  private faseCardan = 0;
+  private latigo = 0;
   private readonly horquilla = suelto();
   private readonly dientesGolpe = suelto();
   private readonly sincro = suelto();
@@ -763,6 +768,11 @@ export class Sintetizador {
       const nota = c.rectos ? Math.sin(e) * 0.6 + Math.sin(2 * e) * 0.34 + Math.sin(3 * e) * 0.2 : Math.sin(e) * 0.85 + Math.sin(2 * e) * 0.15;
       const nivel = c.rectos ? 0.075 : 0.017;
       y += (nota * (1 + 0.3 * Math.sin(this.faseEje)) * Math.min(1, giro / 0.3) + Math.sin(this.fasePinon) * 0.4 * Math.min(1, this.pinionHz / 300)) * nivel * this.canta * (0.6 + p.mecanico);
+    }
+    this.latigo += (m.latigo - this.latigo) * dt * 12;
+    if (this.latigo > 0.003) {
+      this.faseCardan = vuelta(this.faseCardan, m.cardanHz);
+      y += (Math.sin(this.faseCardan) + 0.5 * Math.sin(2 * this.faseCardan) + 0.25 * Math.sin(3 * this.faseCardan)) * 0.16 * this.latigo;
     }
     this.nitroso += (m.nitroso - this.nitroso) * dt * 60;
     if (this.nitroso > 0.003) y += this.fNitroso.paso(this.ruido()) * 0.16 * this.nitroso;

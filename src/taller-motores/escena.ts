@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ConfigMotor } from './modelo';
 import { cilindradaCm3 } from './calculo';
 import { encendidos, llenaCiclo, type CilindroEncendido } from './encendido';
+import { TrenEnEscena, type CuadroTren } from './escena-tren';
 import type { Meneo } from './vibracion';
 
 const RAD = Math.PI / 180;
@@ -42,6 +43,7 @@ export interface CuadroEscena {
   bar: number;
   roto: boolean;
   dano: number;
+  tren: Pick<CuadroTren, 'rpmEntra' | 'rpmSale' | 'marcha' | 'roto' | 'latigo'>;
 }
 
 /** Cuánto baja el pistón desde arriba, en las mismas unidades que `r` y `l`, con el muñón a `a` radianes del eje del cilindro. */
@@ -92,6 +94,10 @@ export class EscenaMotor {
   private readonly soporte = new THREE.Group();
   private readonly patas = new THREE.Group();
   private motor = new THREE.Group();
+  private readonly tren = new TrenEnEscena();
+  /** Lo que tapa la transmisión: se esconde al mirarla. */
+  private delante: THREE.Object3D[] = [];
+  private conTren = false;
   private estelas: { piston: THREE.InstancedMesh; biela: THREE.InstancedMesh; ciguenal: THREE.InstancedMesh } | null = null;
   private moviles: THREE.MeshStandardMaterial[] = [];
   private ciguenal = new THREE.Group();
@@ -188,6 +194,7 @@ export class EscenaMotor {
       });
       g.clear();
     }
+    this.tren.grupo.position.set(0, 0, 0);
     this.motor.position.set(0, 0, 0);
     this.soporte.position.set(0, 0, 0);
     this.soporte.rotation.set(0, 0, 0);
@@ -368,7 +375,9 @@ export class EscenaMotor {
       carter.rotation.x = Math.PI / 2;
       this.motor.add(carter);
     }
+    const hasta = this.motor.children.length;
     this.ponerEscape(c, es, { d, arriba, largo, esRadial });
+    this.delante = this.motor.children.slice(hasta);
     this.ponerSoplador(c, { d, arriba, largo, esRadial });
     this.radio = r;
     this.biela = L;
@@ -385,9 +394,12 @@ export class EscenaMotor {
     const cambio = !antes || Math.abs(nuevo / this.tam - 1) > 0.12 || antes.disposicion !== c.disposicion || antes.nitrosoHp > 0 !== c.nitrosoHp > 0;
     this.tam = nuevo;
     this.ponerPatas(esRadial, bajoCarter, (r + radioPin) * 0.95, largo * 0.38, d, paso);
+    this.tren.construir(c, -largo / 2 - d * 0.5 - 0.006 * c.volanteKg, (t, x) => this.mat(t, x));
+    // La caja sigue el eje del motor. Las ruedas llegan más abajo que el banco: el piso baja con ellas.
+    this.tren.grupo.position.copy(this.motor.position);
+    this.soporte.add(this.tren.grupo);
     this.ponerBotella(c, tam.x / 2, tam.z / 2);
-    this.orbita.target.set(0, this.motor.position.y + centro.y, 0);
-    if (cambio) this.encuadrar(!antes);
+    this.verTren(this.conTren, cambio, !antes);
     this.posar();
   }
 
@@ -567,11 +579,28 @@ export class EscenaMotor {
     this.motor.add(g);
   }
 
+  /** Mirar la transmisión o el motor. Al cambiar, la cámara se acomoda sola. */
+  verTren(si: boolean, acomoda = si !== this.conTren, primera = false): void {
+    this.conTren = si;
+    this.tren.grupo.visible = si;
+    for (const o of this.delante) o.visible = !si;
+    for (const l of this.llamas) l.visible = false;
+    if (!this.tam) return;
+    const centro = this.cajaVista().getCenter(new THREE.Vector3());
+    this.orbita.target.set(si ? centro.x : 0, centro.y, si ? centro.z : 0);
+    if (acomoda) this.encuadrar(primera);
+  }
+
+  private cajaVista(): THREE.Box3 {
+    this.soporte.updateMatrixWorld(true);
+    if (this.conTren) return new THREE.Box3().setFromObject(this.tren.grupo).union(new THREE.Box3().setFromObject(this.ciguenal));
+    return new THREE.Box3().setFromObject(this.motor).union(new THREE.Box3().setFromObject(this.patas));
+  }
+
   /** Acerca la cámara hasta que el motor entero llena la vista, sin cambiar desde dónde se mira. */
   private encuadrar(primera: boolean): void {
     const dir = (primera ? new THREE.Vector3(0.85, 0.5, 1) : this.camara.position.clone().sub(this.orbita.target)).normalize();
-    this.motor.updateMatrixWorld(true);
-    const caja = new THREE.Box3().setFromObject(this.motor).union(new THREE.Box3().setFromObject(this.patas));
+    const caja = this.cajaVista();
     let lejos = this.tam * 3;
     const p = new THREE.Vector3();
     for (let vuelta = 0; vuelta < 5; vuelta++) {
@@ -749,12 +778,13 @@ export class EscenaMotor {
     }
     this.llama *= Math.exp(-dtS * 16);
     for (const x of this.llamas) {
-      x.visible = this.llama > 0.05;
+      x.visible = this.llama > 0.05 && !this.conTren;
       x.material.opacity = Math.min(0.9, this.llama);
       x.scale.set(0.6 + this.llama * 0.6, this.llama, 0.6 + this.llama * 0.6);
     }
     for (const t of this.turbinas) t.rotation.z -= dtS * (1 + 26 * Math.min(1, e.bar)) * (e.rpm > 50 ? 1 : 0);
     for (const t of this.rotores) t.rotation.z += dtS * rps * this.factor * 2 * Math.PI * 2 * t.userData.s;
+    this.tren.cuadro({ dtS, rpmMotor: e.rpm, factor: this.factor, calma: e.calma, ...e.tren });
     this.orbita.update();
     this.renderer.render(this.escena, this.camara);
   }
