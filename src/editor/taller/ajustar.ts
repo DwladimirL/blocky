@@ -31,6 +31,9 @@ import { conMedida } from '../../historial/nombres';
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import { acotarHelice, heliceDePieza, sentidoDeHelice } from '../../catalogo/helice';
 import { estadoHojaHelice, motoresDeHelice, motorMasCercano, PanelHelice, type CampoHelice } from '../../ui/panel-helice';
+import { papelDeTransmision } from '../../catalogo/transmision-armada/piezas';
+import { ajusteDeTransmision, configTrasCambio, nombreDeCambio, textoDeLargos, type CambioTransmision } from '../conectores/ajustes-transmision';
+import { PanelAjusteTransmision } from '../../ui/panel-transmision';
 import type { DanoDePrueba } from '../../contratos/dano';
 import { danoDePruebaBienFormado } from '../../contratos/dano';
 import { danoEnGrafo, grafoConDano, textoReparado } from '../../vehiculo/dano';
@@ -67,6 +70,8 @@ export function nombrePasoAjuste(d: DefinicionPieza, p: PiezaColocada, campo: Ca
 }
 
 /** La hoja de la hélice de cada taller y lo que se arrastra (fuera de la clase: los campos de una capa se pisan si el constructor de la base ya sincroniza). */
+/** F19: la sección de la transmisión de cada taller, por lo mismo. */
+const PANELES_TRANSMISION = new WeakMap<object, PanelAjusteTransmision>();
 const PANELES_HELICE = new WeakMap<object, { panel: PanelHelice; previa: HelicePieza | null; recorte: string | null }>();
 
 export abstract class TallerAjustar extends TallerModelarConectar {
@@ -206,7 +211,40 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     const sel = this.piezaElegida();
     this.piezaVista = h === 'ajustar' && sel ? structuredClone(sel.p) : null;
     this.sincronizarHelice();
+    this.sincronizarTransmision();
     this.refrescarControles();
+  }
+
+  // ——— Ajustar · Transmisión (F19, D-174, `Transmision.md`) ———
+
+  /** La sección del acople, la caja, el cardán o el diferencial, con Ajustar abierto sobre uno; si no, escondida. */
+  protected sincronizarTransmision(): void {
+    const e = this.piezaElegida();
+    const abierta = this.herramienta?.tipo === 'ajustar' && !!e && papelDeTransmision(e.p.tipo) !== null;
+    let panel = PANELES_TRANSMISION.get(this);
+    if (!abierta) return panel?.actualizar(null);
+    if (!panel) {
+      if (typeof document === 'undefined') return;
+      panel = new PanelAjusteTransmision(this.escena.lienzo.parentElement ?? document.body, (c) => this.ajustarTransmision(c));
+      PANELES_TRANSMISION.set(this, panel);
+    }
+    panel.actualizar(ajusteDeTransmision(this.modelo.vista as GrafoVehiculo, this.def, e.p.uid));
+  }
+
+  /** Un cambio de la hoja, en un paso de Deshacer; pulsar − o + varias veces seguidas cuenta como uno. Lo que se corre con él (una caja más corta, el cardán que se estira) va en el mismo paso y se dice. */
+  protected ajustarTransmision(cambio: CambioTransmision): void {
+    const e = this.piezaElegida();
+    const antes = this.modelo.vista as GrafoVehiculo;
+    const a = e && ajusteDeTransmision(antes, this.def, e.p.uid);
+    if (!e || !a) return;
+    const config = configTrasCambio(a, cambio);
+    if (JSON.stringify(config ?? {}) === JSON.stringify(a.propia)) return;
+    const { transmision: _antes, ...pieza } = structuredClone(e.p);
+    const cual = 'campo' in cambio ? cambio.campo : cambio.que === 'marcha' ? String(cambio.marcha) : '';
+    const seguidos = cambio.que === 'numero' || cambio.que === 'medida' || cambio.que === 'marcha';
+    if (!this.modelo.aplicarConNombre(grafoConPieza(this.modelo.grafo, config ? { ...pieza, transmision: config } : pieza), nombreDeCambio(a, cambio), seguidos ? { grupo: `transmision:${e.p.uid}:${cambio.que}:${cual}` } : undefined)) return;
+    const largos = textoDeLargos(antes, this.modelo.vista as GrafoVehiculo, this.def);
+    if (largos) this.oyentes.alAviso(largos);
   }
 
   // ——— Ajustar · Hélice (F13, BL-VR-16, `Helice.md` HE3 y HE4) ———
@@ -362,7 +400,9 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     const e = this.piezaElegida();
     if (!vacio.abierto || !e?.d) return vacio;
     const d = e.d;
-    const tipo = tipoDeAjuste(d);
+    // F19: una pieza de la transmisión no elige material ni va al banco: todo lo suyo está en su sección.
+    const deTransmision = d.piezaTransmision !== undefined;
+    const tipo = deTransmision ? 'ninguno' : tipoDeAjuste(d);
     const previa = this.piezaConPrevia();
     const hayPrevia = previa !== null && JSON.stringify(previa) !== JSON.stringify(e.p);
     const filasDe = (a: PiezaColocada, b: PiezaColocada) =>
@@ -388,10 +428,10 @@ export abstract class TallerAjustar extends TallerModelarConectar {
           propio: e.p.nombre !== undefined,
           sub: tipo === 'actuador' && d.actuador ? `${d.nombre} · ${configuracionDeActuador(e.p, d.actuador).grupo === null ? 'sin tecla' : `tecla ${configuracionDeActuador(e.p, d.actuador).grupo}`}` : d.nombre,
         },
-        ...(tipo === 'ninguno' ? { motivo: `${d.nombre} no tiene material, motor ni mecanismo que ajustar.` } : {}),
+        ...(tipo === 'ninguno' ? { motivo: deTransmision ? 'Arriba, lo que eliges tú. Abajo, las medidas, que salen solas del motor.' : `${d.nombre} no tiene material, motor ni mecanismo que ajustar.` } : {}),
       },
       aviso: tipo === 'actuador' ? avisoDeActuador(this.modelo.vista as GrafoVehiculo, this.def, e.p.uid) : null,
-      banco: { anclada: g.anclaBanco === e.p.uid, otra: ancla && ancla.uid !== e.p.uid ? (this.def(ancla.tipo)?.nombre ?? null) : null },
+      banco: deTransmision ? null : { anclada: g.anclaBanco === e.p.uid, otra: ancla && ancla.uid !== e.p.uid ? (this.def(ancla.tipo)?.nombre ?? null) : null },
       filas: tipo === 'ninguno' ? [] : hayPrevia ? filasDe(e.p, previa!) : (this.filasUltimas ?? filasDe(e.p, e.p)),
       etiquetaVista: hayPrevia ? 'Vista previa · antes de aplicar' : this.filasUltimas ? 'Último cambio' : 'Ahora',
     };

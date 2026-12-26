@@ -86,7 +86,7 @@ export interface AccionesInterfaz {
 export const ID_PIEZA_BOCETO = ID_BOCETO;
 
 /** El ícono de cada categoría de la paleta. El tanque y la transmisión (ejes y cajas) llevan su ícono en forma de texto (`\uFE0E`): sin ella algunos sistemas lo pintan como emoji de color. */
-export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉', helice: '✢' };
+export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', 'transmision-armada': '⛓\uFE0E', mecanismo: '⇅', camara: '◉', helice: '✢' };
 
 /** Un texto del jugador dentro de un atributo HTML. */
 function escaparAtributo(t: string): string {
