@@ -5,11 +5,13 @@ import { chasisDeEscalera } from '../../../src/catalogo/transmision-armada/ejemp
 import { CARRO_EJEMPLO } from '../../../src/contratos/ejemplos/vehiculo';
 import { CAMPOS_A_LA_MEDIDA, type RoturaTransmision } from '../../../src/contratos/transmision';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
+import { diagnosticarTaller } from '../../../src/diagnostico/diagnostico';
 import { cadenasDe } from '../../../src/editor/conectores/cadena';
 import { vistaDelCamino } from '../../../src/editor/conectores/camino';
 import { ponerLoQueFalta } from '../../../src/editor/conectores/sitios-transmision';
+import { calcularHojaCarro } from '../../../src/stats/carro';
 import { cifrasTransmision } from '../../../src/stats/transmision';
-import { arbolesDeGiro, medidasDeTransmision } from '../../../src/transmision';
+import { arbolesDeGiro, esUnionDeBridas, medidasDeTransmision } from '../../../src/transmision';
 import { htmlCamino, htmlEnLasRuedas, htmlMarchas } from '../../../src/ui/panel-transmision';
 import { completo, conMotorArmado, def, pieza } from './ayudas';
 
@@ -73,6 +75,18 @@ describe('el camino', () => {
     expect(v.limita!.papel).toBe('cardan');
   });
 
+  it('rota sin golpe: el diagnóstico no da los newtons de la unión, que no son la causa; con golpe, sí', () => {
+    const g = completo();
+    const cardan = pieza(g, 'cardan').uid;
+    const tramo = g.uniones.find((u) => esUnionDeBridas(u) && [u.a.pieza, u.b.pieza].includes(cardan))!;
+    const rota = { ...g, uniones: g.uniones.map((u) => (u === tramo ? { ...u, rota: true as const } : u)) };
+    const motivoDe = (golpes?: Map<string, number>) => {
+      const d = diagnosticarTaller(rota, def, calcularHojaCarro(rota, def), golpes);
+      return d.marcadas.find((m) => m.uid === d.rotas![0]!.pieza)!.motivo;
+    };
+    expect(motivoDe()).toMatch(/: unión rota\. /);
+    expect(motivoDe(new Map([[tramo.uid, 99999]]))).toContain('unión rota · golpe 99 999 N');
+  });
   it('rota: cuál, con lo que le llegó y lo que aguantaba, y qué hacer', () => {
     const g = completo();
     const cardan = pieza(g, 'cardan').uid;
