@@ -211,7 +211,11 @@ export function registrarTransmision(ctx: Contexto): void {
   let mano: unknown = null;
   const cuadro = () => {
     requestAnimationFrame(cuadro);
-    if (ctx.prueba) return void (antes = []);
+    if (ctx.prueba) {
+      // Con sus vueltas giran el cardán y los semiejes, y lo que se rompió se recuerda para decir la causa al volver.
+      escena.transmision.poner(ctx.prueba.telemetria.transmisiones ?? []);
+      return void (antes = []);
+    }
     const ahora = [modelo.vista, taller.mesaAbierta, ctx.modoViaAbierto(), conKit(), elegida()];
     if (ahora.some((x, i) => x !== antes[i]) || !antes.length) {
       if (ahora[4] !== antes[4]) mirado = null;

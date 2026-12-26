@@ -4,9 +4,9 @@ import type { Uid } from '../../contratos/comunes';
 import { CAMPOS_A_LA_MEDIDA, PAPELES_TRANSMISION, type ConfigTransmision, type PapelTransmision } from '../../contratos/transmision';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { aLaMedida } from '../../taller-motores/transmision';
-import { escalaDe, configuracionDeMotorPieza, type BuscarDef } from '../../vehiculo/geometria';
+import { datosDeMotor as deSuMotor, grafoSinBridas } from '../../transmision';
+import { escalaDe, type BuscarDef } from '../../vehiculo/geometria';
 import { motoresArmados } from '../../vehiculo/reconocer-mecanismos';
-import { calcularMotorCilindros } from '../motor/calculo';
 import { TRANSMISION_DE_FABRICA, type ConfigConLargo } from './piezas';
 
 /** Lo que la transmisión necesita saber del motor para quedar a su medida. */
@@ -15,27 +15,13 @@ export interface DatosDeMotor {
   rpmCorte: number;
 }
 
-const conPar = (parMaxNm: number, rpmCorte: number): DatosDeMotor | null => (parMaxNm > 0 && rpmCorte > 0 && Number.isFinite(parMaxNm + rpmCorte) ? { parMaxNm, rpmCorte } : null);
-
 /** El par y las vueltas de un motor: de cilindros, eléctrico o armado a mano (por su primer cilindro o por la pieza que lleva la brida). null si no da par. Pura. */
 export function datosDeMotor(grafo: GrafoVehiculo, def: BuscarDef, motor: Uid): DatosDeMotor | null {
-  const p = grafo.piezas.find((x) => x.uid === motor);
-  const d = p && def(p.tipo);
-  if (!p || !d) return null;
-  if (d.categoria === 'motor') {
-    const stat = (clave: string) => d.stats.find((s) => s.clave === clave)?.valor ?? 0;
-    return conPar(stat('par'), stat('rpmMax'));
-  }
-  const config = d.categoria === 'motor-cilindros' ? configuracionDeMotorPieza(d, p) : configDeArmado(grafo, def, motor);
-  if (!config) return null;
-  const r = calcularMotorCilindros(config);
-  return conPar(r.parMaxNm, r.rpmMax);
-}
-
-function configDeArmado(grafo: GrafoVehiculo, def: BuscarDef, pieza: Uid) {
-  // Las uniones de bridas no son del motor: con ellas el cigüeñal parecería fijo al chasis.
-  const suyo = { ...grafo, uniones: grafo.uniones.filter((u) => u.conector?.a.clase !== 'brida') };
-  return motoresArmados(suyo, def).find((m) => m.ciguenal.includes(pieza) || m.cilindros.some((c) => c.cilindro === pieza))?.configuracion ?? null;
+  let r: DatosDeMotor = deSuMotor(grafo, def, motor);
+  // En uno armado, la brida está en el cigüeñal o en su volante; el motor se nombra por su primer cilindro.
+  const armado = r.parMaxNm > 0 ? undefined : motoresArmados(grafoSinBridas(grafo), def).find((m) => m.ciguenal.includes(motor));
+  if (armado) r = deSuMotor(grafo, def, armado.cilindros[0]!.cilindro);
+  return r.parMaxNm > 0 && r.rpmCorte > 0 && Number.isFinite(r.parMaxNm + r.rpmCorte) ? { parMaxNm: r.parMaxNm, rpmCorte: r.rpmCorte } : null;
 }
 
 /** Lo que mide un cardán puesto, de brida a brida, en m. Pura. */

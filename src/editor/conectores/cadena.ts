@@ -8,6 +8,7 @@ import { DIAMETRO_GRANDE_MM, LADO_GRANDE_M, LADO_TRANSMISION_M, largoDeCajaM, pa
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import { ANGULO_CARDAN_GRADOS, LARGO_CARDAN_M, PAPELES_TRANSMISION, TOLERANCIA_SEMIEJE_M, type ConfigTransmisionCompleta, type ExtremoGiro, type Giro, type PapelTransmision } from '../../contratos/transmision';
 import type { GrafoVehiculo, ParametrosForma, PiezaColocada, Union } from '../../contratos/vehiculo';
+import { esCategoriaRueda } from '../../fisica/ruedas';
 import { esUnionDeBridas } from '../../transmision';
 import { cuaternionDe, escalaDe, gradosDe, medidasLocales, colliderEscalado, puntosEnVehiculo, type BuscarDef } from '../../vehiculo/geometria';
 import { nuevoUid } from '../../vehiculo/modelo';
@@ -169,7 +170,7 @@ export function ruedasLibres(g: GrafoVehiculo, def: BuscarDef, aunque: Uid | nul
   const movidas = new Set((g.giros ?? []).filter((x) => x.a.pieza !== aunque && x.b.pieza !== aunque).flatMap((x) => [x.a.pieza, x.b.pieza]));
   return g.piezas.flatMap((p) => {
     const d = def(p.tipo);
-    if (d?.categoria !== 'rueda' || movidas.has(p.uid)) return [];
+    if (!d || !esCategoriaRueda(d.categoria) || movidas.has(p.uid)) return [];
     const eje = puntosEnVehiculo(d, p).find((x) => x.id === 'eje');
     return eje ? [{ pieza: p.uid, posicion: eje.posicion, normal: eje.normal }] : [];
   });
@@ -281,7 +282,7 @@ export function ponerSemiejes(c: Cambio, def: BuscarDef, uid: Uid): number {
   for (const x of c.grafo.giros!) {
     const mia = [x.a, x.b].find((e) => e.pieza === uid && (SALIDAS_DIFERENCIAL as readonly string[]).includes(e.brida));
     const otra = mia === x.a ? x.b : x.a;
-    if (mia && def(c.pieza(otra.pieza)?.tipo ?? '')?.categoria === 'rueda' && !buenos.some((s) => tiene(x, s))) c.quitarGiro(x.uid);
+    if (mia && esCategoriaRueda(def(c.pieza(otra.pieza)?.tipo ?? '')?.categoria) && !buenos.some((s) => tiene(x, s))) c.quitarGiro(x.uid);
   }
   for (const s of buenos) c.girar({ pieza: uid, brida: s.brida }, { pieza: s.rueda, brida: 'eje' });
   return buenos.length;

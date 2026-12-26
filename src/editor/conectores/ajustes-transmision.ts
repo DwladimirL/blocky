@@ -7,6 +7,7 @@ import {
   CAMPOS_A_LA_MEDIDA,
   camposAMano,
   configALaMedida,
+  nodosDeGiro,
   MAX_MARCHAS,
   RANGO_MARCHA_TRANSMISION,
   RANGOS_CONFIG_TRANSMISION,
@@ -22,7 +23,8 @@ import { convertidor, MATERIALES_CARDAN } from '../../taller-motores/transmision
 import { formatear } from '../../ui/cifras';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { anguloDeCardan, bridaDe, cadenasDe } from './cadena';
-import { marchasDe, nombreDeMarcha, radioDeRuedas, usosDe, vistaDelCamino } from './camino';
+import { marchasDe, nombreDeMarcha, usosDe } from './camino';
+import { arbolesDeGiro, estimarTransmision } from '../../transmision';
 import { numero } from './textos-transmision';
 
 export interface OpcionAjuste {
@@ -118,13 +120,13 @@ export function ajusteDeTransmision(g: GrafoVehiculo, def: BuscarDef, uid: Uid):
   const propia = p.transmision ?? {};
   const cuentan = medidasDe(papel, config);
   const aMano = camposAMano(propia).some((c) => cuentan.includes(c));
-  const avisos = aMano && datos ? usosDe(config, datos, puestas).filter((u) => u.pieza === uid && u.uso >= USO_AVISO).map((u) => `${u.parte}: al ${formatear(u.uso * 100, 0)} %. Le llegan ${formatear(u.llega, 0)} ${u.unidad} y aguanta ${formatear(u.aguanta, 0)}. ${u.queSube}`) : [];
+  const arbol = cadena && arbolesDeGiro(g, def).find((a) => !a.falta && nodosDeGiro(a.raiz).some((n) => n.pieza === uid));
+  const estimada = arbol ? estimarTransmision(arbol, g, def) : null;
+  const avisos = aMano && estimada ? usosDe(estimada).filter((u) => u.pieza === uid && u.uso >= USO_AVISO).map((u) => `${u.parte}: al ${formatear(u.uso * 100, 0)} %. Le llegan ${formatear(u.llega, 0)} ${u.unidad} y aguanta ${formatear(u.aguanta, 0)}. ${u.queSube}`) : [];
 
   let marchas: AjusteTransmision['marchas'] = [];
   if (papel === 'caja') {
-    const v = vistaDelCamino(g, def, uid);
-    const radio = v?.completo && datos ? radioDeRuedas(g, def, [v.filas.at(-1)!.uid!]) : null;
-    const conCifras = radio && datos ? marchasDe(config, datos, radio) : null;
+    const conCifras = marchasDe(estimada);
     marchas = [...config.marchas, config.reversa].map((relacion, i) => ({ nombre: nombreDeMarcha(i < config.marchas.length ? i + 1 : -1), relacion, kmh: conCifras?.[i]!.kmh ?? null }));
   }
 

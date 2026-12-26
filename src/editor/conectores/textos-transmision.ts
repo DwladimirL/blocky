@@ -4,6 +4,7 @@ import { papelDeTransmision, TIPO_DE_TRANSMISION } from '../../catalogo/transmis
 import type { Uid } from '../../contratos/comunes';
 import { ANGULO_CARDAN_GRADOS, LARGO_CARDAN_M, type PapelTransmision } from '../../contratos/transmision';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import { esCategoriaRueda } from '../../fisica/ruedas';
 import { arbolesDeGiro } from '../../transmision';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { cadenasDe, parejasDeBridas } from './cadena';
@@ -19,7 +20,7 @@ export const NOMBRE_PAPEL: Record<PapelTransmision, string> = { acople: 'Acople'
 /** «de atrás», «de adelante» o «del medio»: dónde caen esas ruedas entre todas las del carro. */
 export function deDonde(g: GrafoVehiculo, def: BuscarDef, ruedas: readonly Uid[]): string {
   const z = (uid: Uid) => g.piezas.find((p) => p.uid === uid)!.posicion[2];
-  const todas = g.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda').map((p) => p.posicion[2]);
+  const todas = g.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria)).map((p) => p.posicion[2]);
   const media = ruedas.reduce((s, u) => s + z(u), 0) / Math.max(1, ruedas.length);
   const [min, max] = [Math.min(...todas), Math.max(...todas)];
   if (max - min < 0.1) return 'del medio';

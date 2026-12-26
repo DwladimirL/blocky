@@ -2,7 +2,7 @@
 // Recorre los estados T1 a T21 sobre el chasis de escalera de la galería y cuenta los pasos 1 a 9 de la tarea W (del chasis con motor a probar): tope 9; con teclado, 8.
 // T20 (rota) usa una unión marcada como rota y una causa de ejemplo: quien la escribe al volver de la prueba es el bloque FUERZA.
 // Tamaños: 1280 × 800 con ratón y teclado; 1024 × 1366 y 1366 × 1024 (iPad Air 13") con toque. Capturas en tests/capturas/transmision-f19/ (o en CAPTURAS). OSCURO=1, en oscuro.
-// Uso: node tests/e2e/transmision-f19.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño, PARTE=estados, tarea o ritmo una parte y PUERTO=<n> permite correrlos a la vez.
+// Uso: node tests/e2e/transmision-f19.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño, PARTE=estados, tarea, rota o ritmo una parte y PUERTO=<n> permite correrlos a la vez.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -274,6 +274,85 @@ async function probar(nav, t) {
     afirmar(await ve('.bl-camino[data-completo]'), 'Mayús + Q las pone todas');
     await tecla('Control+KeyZ');
     afirmar(JSON.stringify(await grafo()) === JSON.stringify(SIN_DIF), 'y un solo Deshacer las quita todas');
+  }
+
+  // — De verdad: un cardán flaco puesto a mano se rompe en la prueba y vuelve roto —
+  if (!PARTE || PARTE === 'rota') {
+    await cargar();
+    await ficha('acople');
+    await tocar('[data-mano="colocar"]');
+    await tocar('[data-camino="completar"]');
+    const g = await grafo();
+    await abrir({ ...g, piezas: g.piezas.map((p) => (p.tipo === 'cardan' ? { ...p, transmision: { cardanMaterial: 'aluminio', cardanDiametroMm: 25, cardanParedMm: 1 } } : p)) });
+    afirmar(await ve('.bl-camino [data-pieza="cardan"][data-e="avisa"]'), `antes de probar avisa: ${await leer('.bl-camino [data-pieza="cardan"]')}`);
+    await tocar('[data-accion="probar"]');
+    await enManejo();
+    await page.keyboard.down('KeyW');
+    const rompio = await page.waitForFunction(() => window.__blocky.estado().telemetria?.transmisiones?.some((x) => x.rotas.length), null, { timeout: 30000 }).then(() => true, () => false);
+    await page.keyboard.up('KeyW');
+    afirmar(rompio, 'en la prueba el cardán flaco se rompe');
+    await esperar(400);
+    await foto('manejo-rota');
+    await tocar('[data-accion="volver"]');
+    await esperar(900);
+    afirmar((await ve('.bl-camino [data-pieza="cardan"][data-e="rota"]')) && /(Le llegaron|Giró a)/.test((await leer('.bl-camino-ahora')) ?? ''), `vuelve roto y dice la causa de la prueba: ${await leer('.bl-camino-ahora')}`);
+    await foto('volvio-rota');
+    await tocar('[data-camino="a-la-medida"]');
+    afirmar((await ve('.bl-camino[data-completo]')) && !(await grafo()).piezas.find((p) => p.tipo === 'cardan').transmision?.cardanDiametroMm, '«Hacerlo a la medida» la repara y vuelve a seguir al motor');
+  }
+
+  // — Ritmo con 100 piezas —
+  if (!PARTE || PARTE === 'ritmo') {
+    await cargar();
+    await ficha('acople');
+    await tocar('[data-mano="colocar"]');
+    await tocar('[data-camino="completar"]');
+    const g = await grafo();
+    const faltan = 100 - g.piezas.length;
+    const piezas = Array.from({ length: faltan }, (_, i) => ({ uid: `q${i}`, tipo: 'bloque', posicion: [((i % 10) - 4.5) * 0.5, 1.8 + Math.floor(i / 10) * 0.5, 1.5], rotacion: [0, 0, 0], enGrilla: true }));
+    const uniones = piezas.map((p, i) => ({ uid: `qu${i}`, tipo: 'fija', a: i % 10 ? { pieza: `q${i - 1}`, punto: 'x+' } : i ? { pieza: `q${i - 10}`, punto: 'y+' } : { pieza: 'm1', punto: 'libre' }, b: { pieza: p.uid, punto: i % 10 ? 'x-' : 'y-' } })).slice(1);
+    const cien = { ...g, piezas: [...g.piezas, ...piezas], uniones: [...g.uniones, ...uniones] };
+    const p90 = (x) => [...x].sort((a, b) => a - b)[Math.floor(x.length * 0.9)];
+    const dice = (que, ms, tope) => afirmar(ms <= tope, `ritmo, 100 piezas: ${que}, ${ms.toFixed(1)} ms (tope ${tope})`);
+    const sinCardan = { ...cien, piezas: cien.piezas.filter((p) => p.tipo !== 'cardan') };
+    const c = cien.piezas.find((p) => p.tipo === 'cardan').uid;
+    sinCardan.uniones = cien.uniones.filter((u) => ![u.a.pieza, u.b.pieza].includes(c));
+    sinCardan.giros = cien.giros.filter((u) => ![u.a.pieza, u.b.pieza].includes(c));
+    await abrir(sinCardan);
+    afirmar((await grafo()).piezas.length === 99 && (await ve('.bl-camino[data-falta="cardan"]')), 'ritmo: 99 piezas y el cardán por poner');
+    await ficha('cardan');
+    // Un toque en el suelo la suelta de la guía: desde ahí sigue al ratón.
+    await tocarEn(await enMundo([1.2, 0.02, -1.2]));
+    const mover = await page.evaluate(() => {
+      const e = window.__blocky.escena;
+      const [a, b] = [e.aPantalla([1.2, 0, -1.6]), e.aPantalla([-0.4, 0.4, 0.4])];
+      return Array.from({ length: 80 }, (_, i) => {
+        const [x, y] = [a.x + ((b.x - a.x) * i) / 80, a.y + ((b.y - a.y) * i) / 80];
+        const t0 = performance.now();
+        e.lienzo.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', pointerId: 1, clientX: x, clientY: y }));
+        return performance.now() - t0;
+      });
+    });
+    dice('mover una pieza en la mano, p90', p90(mover), TOPE.msCuadro);
+    await soltar();
+    /** Cuánto ocupa la página un cambio: lo que tarda el toque más el cuadro que lo pinta, sin contar el dibujo por software. */
+    const cambio = (s) =>
+      page.evaluate((x) => {
+        const b = [...document.querySelectorAll(x)].find((q) => q.checkVisibility());
+        const t0 = performance.now();
+        b.click();
+        return performance.now() - t0;
+      }, s);
+    dice('poner el cardán, ya hecho', await cambio('[data-camino="poner"]'), TOPE.msCambio);
+    await esperar(400);
+    await ajustar('diferencial');
+    const pasos = [];
+    for (let i = 0; i < 12; i++) {
+      pasos.push(await cambio(`[data-paso="numero:relacionFinal"] [data-mas="${i % 2 ? -1 : 1}"]`));
+      await esperar(60);
+    }
+    dice('un ajuste ya hecho, el peor de 12', Math.max(...pasos), TOPE.msCambio);
+    console.log(`    llamadas de dibujo que suma: ${await page.evaluate(() => window.__blockyTransmision.llamadas())}`);
   }
 
   afirmar(errores.length === 0, `sin errores en la consola ${[...new Set(errores)].slice(0, 3).join(' | ')}`);
