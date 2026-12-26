@@ -13,7 +13,7 @@ describe('muchos cilindros', () => {
   it('todos los tamaños que se ofrecen encienden parejo, y cada cilindro una vez', () => {
     for (const [disposicion, anguloV] of [['linea', 90], ['v', 0], ['boxer', 90], ['radial', 90]] as const)
       for (const n of cilindrosPosibles(disposicion)) {
-        const e = encendidos({ disposicion, cilindros: n, anguloV: anguloV || 720 / n, ciguenal: 'normal', munonesPartidos: true });
+        const e = encendidos({ disposicion, cilindros: n, anguloV: anguloV || 720 / n, ciguenal: 'normal', munonesPartidos: true, ciclo: 'cuatro' });
         expect(new Set(e.map((x) => x.numero)).size, `${disposicion} ${n}`).toBe(n);
         for (const i of intervalos(e)) expect(i, `${disposicion} ${n}`).toBeCloseTo(720 / n, 6);
       }
@@ -56,7 +56,8 @@ describe('modificaciones de un toque', () => {
   it('cada una cambia algo dentro de los topes en el V8, o dice que ya no se puede', () => {
     for (const m of MODIFICACIONES) {
       const cambio = m.hace(motorBase());
-      if (m.id === 'presion') expect(cambio).toBeNull();
+      // Solo una estrella gira entera; sin dos cigüeñales no hay qué poner a la par; sin turbo no hay presión que subir ni turbina que mantener despierta.
+      if (['gira-entera', 'a-la-par', 'presion', 'antilag'].includes(m.id)) expect(cambio).toBeNull();
       else expect(normalizar({ ...motorBase(), ...cambio }), m.id).not.toEqual(motorBase());
     }
   });
