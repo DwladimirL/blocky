@@ -2,11 +2,11 @@
 import { EMBRAGUE_QUEMA_C, caladoRpm, convertidor, diametroConvertidorMm, diametroEmbragueMm, masaEmbragueKg, parEmbragueNm } from './acople';
 import { DIENTES_PAR, dientes, eficienciaCaja, masaCajaKg, parCajaNm } from './caja';
 import { EFICIENCIA_CARDAN, masaCardanKg, parCardanNm, torsionGrados, velocidadCriticaRpm } from './cardan';
-import { APROVECHA_AGARRE, EFICIENCIA_DIFERENCIAL, masaDiferencialKg, parDiferencialNm } from './diferencial';
+import { APROVECHA_AGARRE, EFICIENCIA_DIFERENCIAL, masaDiferencialKg, parDiferencialNm, traspasoMaxNm } from './diferencial';
 import { RANGOS_TRANSMISION, type ConfigTransmision } from './tipos';
 
 export * from './tipos';
-export { APROVECHA_AGARRE, DIENTES_PAR, EFICIENCIA_CARDAN, EFICIENCIA_DIFERENCIAL, EMBRAGUE_QUEMA_C, caladoRpm, convertidor, dientes, diametroConvertidorMm, diametroEmbragueMm, eficienciaCaja, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, torsionGrados, velocidadCriticaRpm };
+export { APROVECHA_AGARRE, DIENTES_PAR, EFICIENCIA_CARDAN, EFICIENCIA_DIFERENCIAL, EMBRAGUE_QUEMA_C, caladoRpm, convertidor, dientes, diametroConvertidorMm, diametroEmbragueMm, eficienciaCaja, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, torsionGrados, traspasoMaxNm, velocidadCriticaRpm };
 
 export type IdEslabon = 'embrague' | 'caja' | 'cardan' | 'latigo' | 'diferencial';
 export interface Eslabon {
