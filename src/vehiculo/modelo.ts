@@ -6,6 +6,7 @@ import type { EtapaKit } from '../contratos/kit';
 import type { BloqueLogica, LogicaVehiculo } from '../contratos/logica';
 import { esSalida, LARGO_MAX_MODO, logicaBienFormada, MAX_MODOS } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
+import { choqueDeGiro, configTransmisionQueVale, girosConSusPiezas, problemaDeGiro, puedeSerViva, type ConfigTransmision, type Giro, type PapelTransmision } from '../contratos/transmision';
 import type { AsignacionControl, Cable, ConfiguracionActuador, ConfiguracionRueda, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { grafoVacio, nombreConjuntoBienFormado } from '../contratos/vehiculo';
 import type { BuscarDef } from './geometria';
@@ -28,7 +29,7 @@ export function piezasSueltas(g: GrafoVehiculo, def: BuscarDef = () => undefined
 }
 
 export function nuevoUid(g: GrafoVehiculo, prefijo: string): Uid {
-  const usados = new Set<string>([...g.piezas.map((p) => p.uid), ...g.uniones.map((u) => u.uid), ...g.cables.map((c) => c.uid)]);
+  const usados = new Set<string>([...g.piezas.map((p) => p.uid), ...g.uniones.map((u) => u.uid), ...g.cables.map((c) => c.uid), ...(g.giros ?? []).map((x) => x.uid)]);
   let n = 1;
   while (usados.has(`${prefijo}${n}`)) n++;
   return `${prefijo}${n}`;
@@ -122,6 +123,11 @@ export class ModeloVehiculo {
       }
       nuevo = clonarGrafo(r.grafo);
     }
+    // F19 (D-173): un giro se va con cualquiera de sus dos piezas, la quite quien la quite.
+    if (nuevo.giros) {
+      nuevo.giros = girosConSusPiezas(nuevo.giros, nuevo.piezas);
+      if (!nuevo.giros.length) delete nuevo.giros;
+    }
     // Un plano o un daño que entran (`conFiltro` false) traen sus conjuntos como vienen.
     if (conFiltro) ordenarConjuntos(this.actual, nuevo, this.mesa);
     if (this.mesa) this.mesa.rehacerAfuera = false;
@@ -213,6 +219,8 @@ export class ModeloVehiculo {
     if (g.logica === undefined) delete actual.logica;
     if (g.conjuntos === undefined) delete actual.conjuntos;
     if (g.kit === undefined) delete actual.kit;
+    if (g.giros === undefined) delete actual.giros;
+    if (g.irrompible === undefined) delete actual.irrompible;
   }
 
   /**
@@ -281,6 +289,93 @@ export class ModeloVehiculo {
       else g.anclaBanco = uid;
     });
     return true;
+  }
+
+  // — F19 (D-173, D-174, D-178, D-180): los giros, los ajustes de la transmisión, lo que se mueve al manejar e «Irrompible». Cada operación es un paso de Deshacer —
+
+  /** Une el giro de dos piezas por sus bridas. Devuelve el giro puesto, o por qué no: una pieza que no está, la misma dos veces o una brida ocupada. */
+  ponerGiro(a: Giro['a'], b: Giro['b']): { ok: true; giro: Giro } | { ok: false; motivo: string } {
+    const giro: Giro = { uid: nuevoUid(this.actual, 'g'), a: { ...a }, b: { ...b } };
+    return this.guardarGiro(giro, this.actual.giros ?? [], 'Unir el giro');
+  }
+
+  /** Cambia un extremo de un giro, o los dos. Con otro extremo deja de estar roto: es otro eje. */
+  cambiarGiro(uid: Uid, cambios: Partial<Pick<Giro, 'a' | 'b'>>): { ok: true; giro: Giro } | { ok: false; motivo: string } {
+    const antes = this.actual.giros?.find((g) => g.uid === uid);
+    if (!antes) return { ok: false, motivo: 'ese giro no está' };
+    const giro: Giro = { uid, a: { ...(cambios.a ?? antes.a) }, b: { ...(cambios.b ?? antes.b) } };
+    if (JSON.stringify([giro.a, giro.b]) === JSON.stringify([antes.a, antes.b])) return { ok: false, motivo: 'ya estaba así' };
+    return this.guardarGiro(giro, this.actual.giros!.filter((g) => g.uid !== uid), 'Cambiar el giro');
+  }
+
+  private guardarGiro(giro: Giro, otros: readonly Giro[], nombre: string): { ok: true; giro: Giro } | { ok: false; motivo: string } {
+    const motivo = problemaDeGiro(giro, (u) => this.actual.piezas.some((p) => p.uid === u)) ?? choqueDeGiro(giro, otros);
+    if (motivo !== null) return { ok: false, motivo };
+    const puesto = this.aplicar(
+      (g) => {
+        const lugar = g.giros?.findIndex((x) => x.uid === giro.uid) ?? -1;
+        if (lugar >= 0) g.giros![lugar] = structuredClone(giro);
+        else (g.giros ??= []).push(structuredClone(giro));
+      },
+      true,
+      nombre,
+    );
+    return puesto ? { ok: true, giro } : { ok: false, motivo: this.ultimoRechazo ?? 'no se pudo' };
+  }
+
+  quitarGiro(uid: Uid): boolean {
+    if (!this.actual.giros?.some((g) => g.uid === uid)) return false;
+    return this.aplicar((g) => (g.giros = g.giros!.filter((x) => x.uid !== uid)), true, 'Quitar el giro');
+  }
+
+  /**
+   * Los ajustes de un acople, una caja, un cardán o un diferencial (`PiezaColocada.transmision`), enteros. null, o ninguno, la deja a la medida y de fábrica. No hace nada, y devuelve
+   * false, si la pieza no está, si no cambia nada o si algún ajuste no vale para ese `papel`.
+   */
+  fijarTransmision(uid: Uid, papel: PapelTransmision, config: ConfigTransmision | null): boolean {
+    const p = this.actual.piezas.find((x) => x.uid === uid);
+    if (!p) return false;
+    const { config: nueva, quitados } = configTransmisionQueVale(config ?? {}, papel);
+    if (quitados || JSON.stringify(nueva ?? undefined) === JSON.stringify(p.transmision)) return false;
+    return this.aplicar(
+      (g) => {
+        const q = g.piezas.find((x) => x.uid === uid)!;
+        if (nueva) q.transmision = structuredClone(nueva);
+        else delete q.transmision;
+      },
+      true,
+      'Ajustar la transmisión',
+    );
+  }
+
+  /** Que estas articulaciones se muevan al manejar, o que queden rígidas («Rígida al manejar», «Soltar los mecanismos»). Las que no son articulaciones se saltan. false si no cambia ninguna. */
+  fijarVivas(uids: readonly Uid[], vivas: boolean): boolean {
+    const cambian = new Set(this.actual.uniones.filter((u) => uids.includes(u.uid) && puedeSerViva(u) && (u.viva === true) !== vivas).map((u) => u.uid));
+    if (!cambian.size) return false;
+    return this.aplicar(
+      (g) => {
+        for (const u of g.uniones) {
+          if (!cambian.has(u.uid)) continue;
+          if (vivas) u.viva = true;
+          else delete u.viva;
+        }
+      },
+      true,
+      vivas ? 'Soltar al manejar' : 'Rígida al manejar',
+    );
+  }
+
+  /** «Irrompible» del vehículo (D-180). false si ya estaba así. */
+  fijarIrrompible(si: boolean): boolean {
+    if ((this.actual.irrompible === true) === si) return false;
+    return this.aplicar(
+      (g) => {
+        if (si) g.irrompible = true;
+        else delete g.irrompible;
+      },
+      true,
+      si ? 'Irrompible' : 'Se puede romper',
+    );
   }
 
   // — Lógica programable (F5, D-38) y nombres de pieza: nadie más cambia `grafo.logica` ni `PiezaColocada.nombre` —

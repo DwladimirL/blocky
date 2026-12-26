@@ -105,6 +105,7 @@ import { mallaAbollada } from './dano';
 import { puntoDeUnion } from '../vehiculo/dano';
 import { SESION_CLIMA_INICIAL, type SesionClima } from '../contratos/clima';
 import { Silueta } from './silueta';
+import { DibujoTransmision } from './transmision';
 import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
@@ -312,6 +313,8 @@ export class Escena {
   private fantasma = new Group();
   /** F18 (D-167): las piezas que faltan de un kit. Vacía si no hay ninguno abierto. */
   readonly silueta = new Silueta();
+  /** F19 (D-174): lo que se dibuja de la transmisión armada, en el marco del vehículo. */
+  readonly transmision = new DibujoTransmision();
   /** F10 (D-92, BL-P8 `Simetria.md`): el plano X = 0 con el espejo encendido y la gemela de lo que se coloca (contorno de puntos al 50 %). */
   private planoEspejo = new Group();
   private fantasmaGemela = new Group();
@@ -494,7 +497,7 @@ export class Escena {
     this.rejillaVista = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejillaVista.visible = false;
     this.armarFlechaFrente();
-    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles, this.silueta.grupo);
+    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles, this.silueta.grupo, this.transmision.grupo);
 
     // BL-VR-19 (`Dano.md` DA2): abrir o cerrar la hoja del daño («Ver») pone o quita las insignias numeradas sobre las piezas.
     if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined')
@@ -910,6 +913,7 @@ export class Escena {
     this.interiorTaller = null;
     this.cerrarCorteTaller = [];
     this.cintas.clear();
+    this.transmision.enTaller(entero, def);
     const soldadas = gruposSoldados(grafo);
     const enSoldadura = new Set([...soldadas.values()].flat());
     // El lado móvil de cada actuador se ve donde lo deja su posición de reposo (D-39); sin la opción, todo como se armó.
@@ -2140,6 +2144,7 @@ export class Escena {
     this.grupoChasis = [...cuenta].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     this.manejoGrafo = { grafo, def };
     this.camaras = listaDeCamaras(grafo, def);
+    this.transmision.enManejo(grafo, def, (uid) => this.piezasManejo.get(uid)?.grupo ?? null);
     // F17: la cámara «Motor», la última del ciclo. Lleva la pieza del motor: con ella la repetición la ofrece entre las de «Pieza».
     const delMotor = this.miraMotor && grafo.piezas.find((p) => p.uid === this.miraMotor!.pieza);
     if (delMotor) this.camaras.push({ id: ID_CAMARA_MOTOR, nombre: 'Motor', campoVisionGrados: CAMPO_CAMARA_MOTOR_GRADOS, pieza: delMotor });
@@ -2907,6 +2912,7 @@ export class Escena {
     this.modo = 'taller';
     this.efectosAgua?.vaciar();
     this.planoEspejo.visible = true;
+    this.transmision.alTaller();
     this.obstaculosMundo.visible = false;
     this.quitarCortes();
     this.vaciar(this.grupoManejo);
@@ -3073,6 +3079,7 @@ export class Escena {
       this.particulas.grupo.visible = this.modo === 'manejo';
       if (this.modo === 'manejo') this.particulas.actualizar(t0 / 1000, this.camaraManejo.position);
     }
+    this.transmision.cuadro(pasaronS);
     this.actualizarInteriores(pasaronS);
     this.motoresArmados?.alDia((uid) => this.interiores.some((m) => m.tapa(uid)));
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);

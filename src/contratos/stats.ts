@@ -1,4 +1,5 @@
 // Contrato del nodo `calculo-stats` (MAPA.md, D-6): hoja de stats y diferencia entre dos grafos.
+import { nombreMarcha } from './transmision';
 
 export const CLAVES_STAT = [
   'masa',
@@ -77,4 +78,35 @@ export interface DiferenciaStats {
   antes: HojaStats;
   despues: HojaStats;
   cambios: CambioStat[];
+}
+
+// — F19 (D-172, BL-T19-CONTRATOS): las cifras de una transmisión armada. Van aparte de `HojaStats`, que siempre trae todas sus claves: un vehículo sin ella no las tiene. —
+
+export interface VelocidadDeMarcha {
+  /** Como en `MarchaPuesta`: −1 la reversa, de 1 en adelante las demás. */
+  marcha: number;
+  cifra: Cifra;
+}
+export interface HojaTransmision {
+  /** Lo más que llega a las ruedas entre todas, en la marcha que más empuja. */
+  parRuedas: Cifra;
+  /** Hasta dónde llega cada marcha con el motor en el corte. Vacía si no hay caja. */
+  velocidades: VelocidadDeMarcha[];
+}
+
+/**
+ * La hoja de una transmisión con las cifras ya calculadas. Un valor null, o que no es finito, sale «—» con `motivo` (la frase de lo que falta, `FaltaGiro.motivo`), nunca 0. Pura.
+ */
+export function hojaTransmision(d: { parRuedasNm: number | null; velocidades: readonly { marcha: number; kmh: number | null }[] }, motivo = 'no se puede calcular con lo que hay'): HojaTransmision {
+  const cifra = (nombre: string, x: number | null, unidad: string, queLaMueve: string): Cifra => {
+    const valor = x !== null && Number.isFinite(x) ? x : null;
+    return { nombre, valor, unidad, estimada: true, queLaMueve, ...(valor === null ? { motivo } : {}), decimales: 0 };
+  };
+  return {
+    parRuedas: cifra('Par en las ruedas', d.parRuedasNm, 'N·m', 'Sube con más par del motor y con relaciones más altas en la caja y en el diferencial; baja con relaciones más bajas.'),
+    velocidades: d.velocidades.map(({ marcha, kmh }) => ({
+      marcha,
+      cifra: cifra(`Velocidad en ${nombreMarcha(marcha)}`, kmh, 'km/h', 'Sube con una relación más baja, ruedas más grandes o un motor que gira más; baja al revés.'),
+    })),
+  };
 }

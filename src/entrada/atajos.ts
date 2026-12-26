@@ -9,6 +9,7 @@ import {
   TECLAS_F16,
   TECLAS_F17,
   TECLAS_F18,
+  TECLAS_F19,
   FRENTE_DE_BOTON_F18,
   TECLAS_REPETICION,
   TITULO_GRUPO_ATAJO,
@@ -17,7 +18,9 @@ import {
   type FrenteF16,
   type FrenteF17,
   type FrenteF18,
+  type FrenteF19,
   type BotonF18,
+  type BotonF19,
   type GrupoAtajo,
   type ModoAyuda,
 } from '../contratos/entrada';
@@ -34,8 +37,8 @@ export interface FilaAtajo {
   contexto?: string;
   /** La acción no tiene tecla: el botón en pantalla que la hace. */
   soloPantalla?: string;
-  /** F16, F17, F18: la fila es de un frente que quizá aún no funciona; la hoja la muestra solo si el frente está listo (`hojaDeAtajos`). */
-  requiere?: FrenteF16 | FrenteF17 | FrenteF18;
+  /** F16 a F19: la fila es de un frente que quizá aún no funciona; la hoja la muestra solo si el frente está listo (`hojaDeAtajos`). */
+  requiere?: FrenteF16 | FrenteF17 | FrenteF18 | FrenteF19;
 }
 
 export interface GrupoHojaAtajos {
@@ -89,7 +92,7 @@ export function etiquetaTecla(clave: string): string {
 class Juntador {
   private filas = new Map<string, FilaAtajo>();
 
-  tecla(accion: BotonEntrada | EjeEntrada, signo: 1 | -1 | 0, clave: string, contexto?: string, requiere?: FrenteF16 | FrenteF17 | FrenteF18): void {
+  tecla(accion: BotonEntrada | EjeEntrada, signo: 1 | -1 | 0, clave: string, contexto?: string, requiere?: FrenteF16 | FrenteF17 | FrenteF18 | FrenteF19): void {
     const d = DESCRIPCION_ACCIONES[accion];
     const texto = signo === -1 ? (d.menos ?? `${d.texto} (−)`) : d.texto;
     const id = `${accion}|${signo}|${contexto ?? ''}`;
@@ -168,7 +171,7 @@ const CONTEXTO_F18: Record<BotonF18, string | undefined> = {
 };
 const FLECHAS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
-/** Las filas de la hoja «?» en un modo, también las de un frente de F16, F17 o F18 que aún no funciona (`requiere`), leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
+/** Las filas de la hoja «?» en un modo, también las de un frente de F16 a F19 que aún no funciona (`requiere`), leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
 export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   const t = tablasDeTeclas();
   const j = new Juntador();
@@ -178,6 +181,9 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const [c, m] of Object.entries(t.manejo)) j.mapeo(c, m);
     for (const c of TECLAS_REPETICION.repeticion) j.tecla('repeticion', 0, c);
     for (const c of TECLAS_REPETICION.seguirPrueba) j.tecla('seguirPrueba', 0, c, 'en pausa, al volver de la repetición');
+    for (const [b, teclas] of Object.entries(TECLAS_F19) as [BotonF19, readonly string[]][]) {
+      for (const c of teclas) j.tecla(b, 0, c, 'con una caja de marchas', 'marchas');
+    }
   } else if (modo === 'via' || modo === 'mundo') {
     for (const [c, m] of Object.entries(t.via)) j.mapeo(c, m, modo === 'mundo' && FLECHAS.has(c) ? SIN_SELECCION : undefined);
     j.tecla('deshacer', 0, 'Ctrl+KeyZ');
@@ -235,8 +241,8 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   return j.todas();
 }
 
-/** La hoja «?» de un modo, agrupada en el orden de `GRUPOS_ATAJO` (los grupos vacíos no salen). `listos`: los frentes de F16, F17 y F18 que ya funcionan; las filas de los demás no salen. */
-export function hojaDeAtajos(modo: ModoAyuda, listos: ReadonlySet<FrenteF16 | FrenteF17 | FrenteF18> = new Set()): GrupoHojaAtajos[] {
+/** La hoja «?» de un modo, agrupada en el orden de `GRUPOS_ATAJO` (los grupos vacíos no salen). `listos`: los frentes de F16 a F19 que ya funcionan; las filas de los demás no salen. */
+export function hojaDeAtajos(modo: ModoAyuda, listos: ReadonlySet<FrenteF16 | FrenteF17 | FrenteF18 | FrenteF19> = new Set()): GrupoHojaAtajos[] {
   const filas = atajosDelModo(modo).filter((f) => !f.requiere || listos.has(f.requiere));
   return GRUPOS_ATAJO.map((g) => ({ grupo: g, titulo: TITULO_GRUPO_ATAJO[g], filas: filas.filter((f) => DESCRIPCION_ACCIONES[f.accion].grupo === g) })).filter(
     (g) => g.filas.length > 0,

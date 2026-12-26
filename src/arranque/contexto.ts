@@ -12,6 +12,7 @@ import type { KitEnJuego } from './kit';
 import type { SepararEnJuego } from './separar';
 import type { PaletaEnJuego } from './paleta';
 import type { InstruccionesEnJuego } from './instrucciones';
+import type { TransmisionEnJuego } from './transmision';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
 import { banderaEncendida, BANDERA_F12, BANDERA_F13 } from '../contratos/banderas';
@@ -156,6 +157,8 @@ export interface Contexto {
   separar: SepararEnJuego | null;
   paleta: PaletaEnJuego | null;
   instrucciones: InstruccionesEnJuego | null;
+  // — transmision-armada y piezas-transmision (`transmision.ts`), F19. null hasta que su frente se engancha. —
+  transmision: TransmisionEnJuego | null;
 
   // — ensambles (`ensambles.ts`) —
   elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void;
@@ -306,6 +309,7 @@ export async function crearContexto(): Promise<Contexto> {
     separar: null,
     paleta: null,
     instrucciones: null,
+    transmision: null,
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,

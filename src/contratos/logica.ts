@@ -6,9 +6,12 @@
 import type { CategoriaPieza, DefinicionPieza } from './catalogo';
 import { unidadActuador } from './catalogo';
 import type { Uid } from './comunes';
+import type { Telemetria } from './fisica';
 import { BOTONES_GRUPO } from './entrada';
 import { nombresDePiezas, normalizarNombre } from './nombres';
 import type { TipoOrden } from './ordenes';
+import type { PedidoMarcha } from './transmision';
+import { pedidoMarchaBienFormado } from './transmision';
 import type { GrafoVehiculo } from './vehiculo';
 
 export const VERSION_LOGICA = 1;
@@ -114,11 +117,24 @@ export const UNIDAD_DE_SENSOR: Record<Exclude<SensorLogica, 'posicion' | 'llego'
   tiempo: 's',
 };
 
+/**
+ * F19 (D-179): el sensor de la marcha puesta: −1 la reversa, 0 el neutro, 1 en adelante las demás; sin unidad. Va aparte de `SENSORES_LOGICA` porque el editor, el texto y el
+ * intérprete recorren esa lista entera y todavía no lo leen: una lógica que lo traiga no se abre. El bloque MANEJO lo suma a la lista y a `UNIDAD_DE_SENSOR` cuando lo lean.
+ */
+export const SENSOR_MARCHA = 'marcha';
+export const UNIDAD_SENSOR_MARCHA: UnidadLogica = '';
+
+/** Lo que lee el sensor `marcha`: la puesta en la primera transmisión, o null con su motivo si no hay ninguna. Pura. */
+export function leerSensorMarcha(t: Pick<Telemetria, 'transmisiones'>): { valor: number; motivo?: undefined } | { valor: null; motivo: string } {
+  const primera = t.transmisiones?.[0];
+  return primera ? { valor: primera.puesta } : { valor: null, motivo: 'sin caja de marchas' };
+}
+
 export const OPERADORES_COMPARAR = ['<', '>', '<=', '>=', '='] as const;
 export type OperadorComparar = (typeof OPERADORES_COMPARAR)[number];
 
 /** Todos los valores de `TipoOrden`; la lógica manda cualquiera de ellos menos `actuador` (para eso está `mover-actuador`). */
-export const ORDENES_LOGICA = ['acelerar', 'frenar', 'girar', 'empujar', 'cabeceo', 'guinada', 'actuador'] as const satisfies readonly TipoOrden[];
+export const ORDENES_LOGICA = ['acelerar', 'frenar', 'girar', 'empujar', 'cabeceo', 'guinada', 'actuador', 'marcha'] as const satisfies readonly TipoOrden[];
 
 interface BloqueBase<T extends TipoBloque, P> {
   /** Identifica al bloque dentro de la lógica (hasta `LARGO_MAX_ID_BLOQUE` caracteres de letras, números, `_`, `-` y `.`); los demás bloques lo citan en `entradas`. */
@@ -185,8 +201,10 @@ export type BloqueMoverActuador = BloqueBase<'mover-actuador', { pieza?: Uid; ob
 /**
  * `mandar-pieza`: manda una orden a una pieza (un motor, una rueda, un propulsor…) con `intensidad` de −1 a 1 (`frenar`, de 0 a 1) mientras `cuándo` esté encendida.
  * Entradas `[cuándo]` con la `intensidad` fija en los parámetros, o `[cuándo, valor]` con la intensidad que dé un número sin unidad; no las dos. `orden` no puede ser `actuador`.
+ * F19 (D-179): con la orden `marcha`, en vez de `intensidad` lleva `marcha` (subir, bajar o cuál poner), o el número de la marcha que dé el valor conectado. Subir y bajar actúan en el
+ * flanco, como `cambiar-modo`: una marcha por cada vez que se enciende.
  */
-export type BloqueMandarPieza = BloqueBase<'mandar-pieza', { pieza?: Uid; orden: TipoOrden; intensidad?: number }>;
+export type BloqueMandarPieza = BloqueBase<'mandar-pieza', { pieza?: Uid; orden: TipoOrden; intensidad?: number; marcha?: PedidoMarcha }>;
 /**
  * `cambiar-modo`: pasa al modo `a`, o al siguiente de `modos` (el último vuelve al primero) si no trae `a`. Actúa en el flanco: el paso en que su entrada `[cuándo]`
  * pasa de apagada a encendida, no mientras siga encendida.
@@ -304,6 +322,8 @@ const ORDENES_POR_CATEGORIA: Partial<Record<CategoriaPieza, TipoOrden[]>> = {
  * Un actuador acepta solo `actuador`, y esa se manda con `mover-actuador`. Una pieza sin acción (un bloque, una batería) no acepta ninguna.
  */
 export function ordenesQueAcepta(d: DefinicionPieza): TipoOrden[] {
+  // F19 (D-179): de la transmisión armada, solo la caja recibe órdenes.
+  if (d.piezaTransmision?.papel === 'caja') return ['marcha'];
   return [...(ORDENES_POR_CATEGORIA[d.categoria] ?? [])];
 }
 
@@ -339,7 +359,7 @@ const PARAMETROS_BIEN_FORMADOS: Record<TipoBloque, (p: Record<string, unknown>) 
   rampa: (p) => esNumero(p.duracionS, 0, MAX_TIEMPO_S),
   elegir: () => true,
   'mover-actuador': (p) => esPiezaOpcional(p.pieza) && (p.objetivo === undefined || esNumero(p.objetivo)),
-  'mandar-pieza': (p) => esPiezaOpcional(p.pieza) && (ORDENES_LOGICA as readonly unknown[]).includes(p.orden) && (p.intensidad === undefined || esNumero(p.intensidad, -1, 1)),
+  'mandar-pieza': (p) => esPiezaOpcional(p.pieza) && (ORDENES_LOGICA as readonly unknown[]).includes(p.orden) && (p.intensidad === undefined || esNumero(p.intensidad, -1, 1)) && (p.marcha === undefined || (p.orden === 'marcha' && pedidoMarchaBienFormado(p.marcha))),
   'cambiar-modo': (p) => p.a === undefined || esModo(p.a),
 };
 
@@ -560,15 +580,19 @@ export function validarLogica(logica: LogicaVehiculo, grafo: GrafoVehiculo, def:
       case 'mandar-pieza': {
         const r = piezaDe(b, b.parametros.pieza);
         const dinamico = b.entradas.length >= 2;
-        if (dinamico && b.parametros.intensidad !== undefined) dic('tiene una intensidad fija y también una que viene de un bloque: deja solo una.', 'intensidad');
-        if (!dinamico && b.parametros.intensidad === undefined) dic('falta la intensidad: escribe una de −1 a 1 o conecta un valor.', 'intensidad');
+        if (b.parametros.orden === 'marcha') {
+          if (dinamico && b.parametros.marcha !== undefined) dic('tiene una marcha fija y también una que viene de un bloque: deja solo una.', 'orden');
+          if (!dinamico && b.parametros.marcha === undefined) dic('falta qué hacer con la marcha: subir, bajar o cuál poner.', 'orden');
+          if (b.parametros.intensidad !== undefined) dic('una marcha no lleva intensidad.', 'intensidad');
+        } else if (dinamico && b.parametros.intensidad !== undefined) dic('tiene una intensidad fija y también una que viene de un bloque: deja solo una.', 'intensidad');
+        if (b.parametros.orden !== 'marcha' && !dinamico && b.parametros.intensidad === undefined) dic('falta la intensidad: escribe una de −1 a 1 o conecta un valor.', 'intensidad');
         if (b.parametros.orden === 'actuador') {
           dic('para mover un actuador a una posición usa «Mover actuador».', 'orden');
           break;
         }
         if (b.parametros.orden === 'frenar' && b.parametros.intensidad !== undefined && b.parametros.intensidad < 0) dic('frenar va de 0 a 1.', 'intensidad');
         const v = num(1);
-        if (dinamico && v && v.unidad !== '') dic(`la intensidad es un número sin unidad y el valor conectado está en ${textoUnidad(v.unidad)}.`, 'intensidad');
+        if (dinamico && v && v.unidad !== '') dic(`${b.parametros.orden === 'marcha' ? 'la marcha' : 'la intensidad'} es un número sin unidad y el valor conectado está en ${textoUnidad(v.unidad)}.`, 'intensidad');
         if (!r) break;
         const aceptadas = ordenesQueAcepta(r.d);
         if (!aceptadas.includes(b.parametros.orden)) {

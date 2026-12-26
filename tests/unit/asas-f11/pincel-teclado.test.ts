@@ -65,7 +65,8 @@ describe('contrato: las teclas del Pincel', () => {
     // BL-T17-CONTRATOS suma los 7 de `BOTONES_F17` (la mesa, las medidas y la guía del motor) en ese mismo hueco: el pincel sigue sin sumar.
     // BL-T17-VISTA suma uno (`verPorDentro`, la tecla X de la prueba) en ese mismo hueco: el pincel sigue sin sumar.
     // BL-T18-CONTRATOS suma los 9 de `BOTONES_F18` (el kit, separar, el buscador y las etapas) en ese mismo hueco: el pincel sigue sin sumar.
-    expect(BOTONES).toHaveLength(136);
+    // BL-T19-CONTRATOS suma los 3 de `BOTONES_F19` (las marchas) en ese mismo hueco: el pincel sigue sin sumar.
+    expect(BOTONES).toHaveLength(139);
     const i = BOTONES.indexOf('subelementoVertice');
     expect(BOTONES.slice(i, i + BOTONES_F11.length)).toEqual([...BOTONES_F11]);
     for (const b of Object.keys(TECLAS_PINCEL_TECLADO)) {

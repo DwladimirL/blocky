@@ -111,6 +111,10 @@ export const BOTONES = [
   'paletaBuscar',
   'etapaSiguiente',
   'etapaAnterior',
+  // F19 (BL-T19-CONTRATOS, D-179): subir y bajar la marcha y pasar de automático a manual, en la prueba. Aditivo. Teclas en `TECLAS_F19`, de contexto.
+  'marchaSubir',
+  'marchaBajar',
+  'marchaModo',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -461,6 +465,25 @@ export const TECLAS_F18 = {
  */
 export const TECLAS_F18_DE_CONTEXTO = ['KeyQ', 'Shift+KeyQ', 'Shift+KeyU'] as const;
 
+// — F19 (BL-T19-CONTRATOS, D-179): las marchas, en la prueba —
+
+/** El frente de F19 con teclas: engancha una consulta (`EstadoEntrada.fijarConsultaF19`) y llama a `mostrarEnAyuda` con su nombre. */
+export type FrenteF19 = 'marchas';
+
+/** Los botones de F19, en el orden de `BOTONES`. Con toque los pulsan los botones en pantalla (`pulsarUnaVez`). */
+export const BOTONES_F19 = ['marchaSubir', 'marchaBajar', 'marchaModo'] as const satisfies readonly BotonEntrada[];
+export type BotonF19 = (typeof BOTONES_F19)[number];
+
+/**
+ * Las teclas de F19, con el formato de `TECLAS_TALLER_F9`. Valen solo en la prueba, donde ninguna tenía uso, y solo si `marchas` dice que sí: con un vehículo sin caja de marchas no
+ * hacen nada. En el taller, «.», «,» y Z siguen siendo del kit, de las etapas y del giro.
+ */
+export const TECLAS_F19 = {
+  marchaSubir: ['Period'],
+  marchaBajar: ['Comma'],
+  marchaModo: ['KeyZ'],
+} as const satisfies Record<BotonF19, readonly string[]>;
+
 /** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía», «Mundo · Objetos» (dentro de la Vía, F12) y la repetición (F15). */
 export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo' | 'repeticion';
 export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo', 'repeticion'] as const satisfies readonly ModoAyuda[];
@@ -639,6 +662,9 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   paletaBuscar: { texto: 'Buscar una pieza', grupo: 'piezas' },
   etapaSiguiente: { texto: 'Pasar la pieza a la etapa siguiente', grupo: 'elegir' },
   etapaAnterior: { texto: 'Pasar la pieza a la etapa anterior', grupo: 'elegir' },
+  marchaSubir: { texto: 'Subir una marcha', grupo: 'manejo' },
+  marchaBajar: { texto: 'Bajar una marcha', grupo: 'manejo' },
+  marchaModo: { texto: 'Cambios automáticos o a mano', grupo: 'manejo' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },

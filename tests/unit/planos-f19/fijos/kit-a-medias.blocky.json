@@ -1,0 +1,622 @@
+{
+  "formato": "blocky.vehiculo",
+  "version": 1,
+  "grafo": {
+    "nombre": "Motor de un cilindro",
+    "piezas": [
+      {
+        "uid": "b1",
+        "tipo": "bloque",
+        "posicion": [
+          0,
+          0.25,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "t1",
+        "tipo": "tanque-combustible",
+        "posicion": [
+          0,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "m1",
+        "tipo": "motor-bloque",
+        "posicion": [
+          0,
+          0.655,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true,
+        "conjunto": "motor-1",
+        "medidas": {
+          "alto": 230,
+          "diametro": 70
+        }
+      },
+      {
+        "uid": "c1",
+        "tipo": "motor-ciguenal",
+        "posicion": [
+          0,
+          0.58,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true,
+        "conjunto": "motor-1",
+        "medidas": {
+          "carrera": 80
+        }
+      },
+      {
+        "uid": "x1",
+        "tipo": "bloque",
+        "posicion": [
+          2,
+          0.25,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      }
+    ],
+    "uniones": [
+      {
+        "uid": "u1",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b1",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "t1",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u2",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b1",
+          "punto": "y+"
+        },
+        "b": {
+          "pieza": "m1",
+          "punto": "base"
+        },
+        "conector": {
+          "a": {
+            "id": "boton-y+:169",
+            "clase": "boton"
+          },
+          "b": {
+            "id": "base-base1",
+            "clase": "boton"
+          }
+        }
+      },
+      {
+        "uid": "u3",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "m1",
+          "punto": "apoyo"
+        },
+        "b": {
+          "pieza": "c1",
+          "punto": "munon"
+        },
+        "conector": {
+          "a": {
+            "id": "apoyo",
+            "clase": "agujero"
+          },
+          "b": {
+            "id": "munon",
+            "clase": "eje"
+          }
+        },
+        "ancla": [
+          0,
+          0.58,
+          0
+        ],
+        "eje": [
+          1,
+          0,
+          0
+        ]
+      }
+    ],
+    "cables": [
+      {
+        "uid": "e1",
+        "desde": "t1",
+        "hasta": "m1"
+      }
+    ],
+    "controles": [
+      {
+        "pieza": "m1",
+        "accion": "acelerar",
+        "invertir": false
+      }
+    ],
+    "anclaBanco": "b1",
+    "conjuntos": [
+      {
+        "id": "motor-1",
+        "nombre": "Motor",
+        "posicion": [
+          0,
+          0.655,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ]
+      }
+    ]
+  },
+  "armando": {
+    "formato": "blocky.vehiculo",
+    "version": 1,
+    "grafo": {
+      "nombre": "Motor de un cilindro",
+      "piezas": [
+        {
+          "uid": "b1",
+          "tipo": "bloque",
+          "posicion": [
+            0,
+            0.25,
+            0
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ],
+          "enGrilla": true
+        },
+        {
+          "uid": "t1",
+          "tipo": "tanque-combustible",
+          "posicion": [
+            0,
+            0.25,
+            -0.5
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ],
+          "enGrilla": true
+        },
+        {
+          "uid": "m1",
+          "tipo": "motor-bloque",
+          "posicion": [
+            0,
+            0.655,
+            0
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ],
+          "enGrilla": true,
+          "conjunto": "motor-1",
+          "medidas": {
+            "alto": 230,
+            "diametro": 70
+          }
+        },
+        {
+          "uid": "c1",
+          "tipo": "motor-ciguenal",
+          "posicion": [
+            0,
+            0.58,
+            0
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ],
+          "enGrilla": true,
+          "conjunto": "motor-1",
+          "medidas": {
+            "carrera": 80
+          }
+        },
+        {
+          "uid": "d1",
+          "tipo": "motor-biela",
+          "posicion": [
+            0,
+            0.695,
+            0
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ],
+          "enGrilla": true,
+          "conjunto": "motor-1",
+          "medidas": {
+            "largo": 150
+          }
+        },
+        {
+          "uid": "p1",
+          "tipo": "motor-piston",
+          "posicion": [
+            0,
+            0.77,
+            0
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ],
+          "enGrilla": true,
+          "conjunto": "motor-1",
+          "medidas": {
+            "diametro": 70
+          }
+        },
+        {
+          "uid": "k1",
+          "tipo": "motor-culata",
+          "posicion": [
+            0,
+            0.83,
+            0
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ],
+          "enGrilla": true,
+          "conjunto": "motor-1",
+          "medidas": {
+            "diametro": 70
+          }
+        },
+        {
+          "uid": "v1",
+          "tipo": "motor-volante",
+          "posicion": [
+            0.0625,
+            0.58,
+            0
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ],
+          "enGrilla": true,
+          "conjunto": "motor-1"
+        }
+      ],
+      "uniones": [
+        {
+          "uid": "u1",
+          "tipo": "fija",
+          "a": {
+            "pieza": "b1",
+            "punto": "z-"
+          },
+          "b": {
+            "pieza": "t1",
+            "punto": "z+"
+          }
+        },
+        {
+          "uid": "u2",
+          "tipo": "fija",
+          "a": {
+            "pieza": "b1",
+            "punto": "y+"
+          },
+          "b": {
+            "pieza": "m1",
+            "punto": "base"
+          },
+          "conector": {
+            "a": {
+              "id": "boton-y+:169",
+              "clase": "boton"
+            },
+            "b": {
+              "id": "base-base1",
+              "clase": "boton"
+            }
+          }
+        },
+        {
+          "uid": "u3",
+          "tipo": "bisagra",
+          "a": {
+            "pieza": "m1",
+            "punto": "apoyo"
+          },
+          "b": {
+            "pieza": "c1",
+            "punto": "munon"
+          },
+          "conector": {
+            "a": {
+              "id": "apoyo",
+              "clase": "agujero"
+            },
+            "b": {
+              "id": "munon",
+              "clase": "eje"
+            }
+          },
+          "ancla": [
+            0,
+            0.58,
+            0
+          ],
+          "eje": [
+            1,
+            0,
+            0
+          ]
+        },
+        {
+          "uid": "u4",
+          "tipo": "bisagra",
+          "a": {
+            "pieza": "c1",
+            "punto": "munequilla"
+          },
+          "b": {
+            "pieza": "d1",
+            "punto": "pie"
+          },
+          "conector": {
+            "a": {
+              "id": "munequilla",
+              "clase": "eje"
+            },
+            "b": {
+              "id": "pie",
+              "clase": "agujero"
+            }
+          },
+          "ancla": [
+            0,
+            0.62,
+            0
+          ],
+          "eje": [
+            1,
+            0,
+            0
+          ]
+        },
+        {
+          "uid": "u5",
+          "tipo": "corredera",
+          "a": {
+            "pieza": "m1",
+            "punto": "cilindro"
+          },
+          "b": {
+            "pieza": "p1",
+            "punto": "costado"
+          },
+          "conector": {
+            "a": {
+              "id": "cilindro",
+              "clase": "camisa"
+            },
+            "b": {
+              "id": "costado",
+              "clase": "embolo"
+            }
+          },
+          "ancla": [
+            0,
+            0.715,
+            0
+          ],
+          "eje": [
+            0,
+            1,
+            0
+          ],
+          "recorrido": [
+            -0.13,
+            0.02
+          ]
+        },
+        {
+          "uid": "u6",
+          "tipo": "bisagra",
+          "a": {
+            "pieza": "d1",
+            "punto": "cabeza"
+          },
+          "b": {
+            "pieza": "p1",
+            "punto": "bulon"
+          },
+          "conector": {
+            "a": {
+              "id": "cabeza",
+              "clase": "agujero"
+            },
+            "b": {
+              "id": "bulon",
+              "clase": "eje"
+            }
+          },
+          "ancla": [
+            0,
+            0.77,
+            0
+          ],
+          "eje": [
+            1,
+            0,
+            0
+          ]
+        },
+        {
+          "uid": "u7",
+          "tipo": "fija",
+          "a": {
+            "pieza": "m1",
+            "punto": "tapa"
+          },
+          "b": {
+            "pieza": "k1",
+            "punto": "base"
+          },
+          "conector": {
+            "a": {
+              "id": "boton-tapa1",
+              "clase": "boton"
+            },
+            "b": {
+              "id": "base-base1",
+              "clase": "boton"
+            }
+          }
+        },
+        {
+          "uid": "u8",
+          "tipo": "fija",
+          "a": {
+            "pieza": "c1",
+            "punto": "punta-2"
+          },
+          "b": {
+            "pieza": "v1",
+            "punto": "cubo"
+          },
+          "conector": {
+            "a": {
+              "id": "boton-punta-27",
+              "clase": "boton"
+            },
+            "b": {
+              "id": "base-cubo17",
+              "clase": "boton"
+            }
+          }
+        }
+      ],
+      "cables": [
+        {
+          "uid": "e1",
+          "desde": "t1",
+          "hasta": "m1"
+        }
+      ],
+      "controles": [
+        {
+          "pieza": "m1",
+          "accion": "acelerar",
+          "invertir": false
+        }
+      ],
+      "anclaBanco": "b1",
+      "conjuntos": [
+        {
+          "id": "motor-1",
+          "nombre": "Motor",
+          "posicion": [
+            0,
+            0.655,
+            0
+          ],
+          "rotacion": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "kit": {
+        "etapas": [
+          {
+            "id": "base",
+            "nombre": "La base y el tanque",
+            "piezas": [
+              "b1",
+              "t1"
+            ]
+          },
+          {
+            "id": "ciguenal",
+            "nombre": "Bloque y cigüeñal",
+            "piezas": [
+              "m1",
+              "c1"
+            ]
+          },
+          {
+            "id": "piston",
+            "nombre": "Biela y pistón",
+            "piezas": [
+              "d1",
+              "p1"
+            ]
+          },
+          {
+            "id": "cierre",
+            "nombre": "Culata y volante",
+            "piezas": [
+              "k1",
+              "v1"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
