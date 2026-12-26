@@ -398,3 +398,12 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
   },
   { id: 'sonido', nombre: 'Sonido', campos: [] },
 ];
+
+/** Los motores de fábrica, por cómo están hechos. Cada uno cae en una sola familia. */
+export const FAMILIAS: readonly { id: string; nombre: string; es: (c: ConfigMotor) => boolean }[] = [
+  { id: 'linea', nombre: 'En línea', es: (c) => llevaValvulas(c) && c.disposicion === 'linea' },
+  { id: 'v', nombre: 'En V y W', es: (c) => llevaValvulas(c) && (c.disposicion === 'v' || c.disposicion === 'w') },
+  { id: 'planos', nombre: 'Bóxer, H y X', es: (c) => llevaValvulas(c) && (c.disposicion === 'boxer' || c.disposicion === 'h' || c.disposicion === 'x') },
+  { id: 'estrella', nombre: 'Estrella', es: (c) => llevaValvulas(c) && c.disposicion === 'radial' },
+  { id: 'sin-valvulas', nombre: 'Sin válvulas', es: (c) => !llevaValvulas(c) },
+];

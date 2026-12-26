@@ -165,20 +165,40 @@ function bolaDeHumo(): THREE.DataTexture {
   return t;
 }
 
-/** Todo lo de adentro en una sola malla, sin el grupo: así se repite barato. */
-function fundir(de: THREE.Object3D): THREE.BufferGeometry {
+/** Todo lo de adentro en una sola malla, sin el grupo: así se repite barato. `solo`: cuáles. */
+function fundir(de: THREE.Object3D, solo: (m: THREE.Mesh) => boolean = () => true): THREE.BufferGeometry {
   de.updateMatrixWorld(true);
   const quita = de.matrixWorld.clone().invert();
-  let l: THREE.BufferGeometry[] = [];
+  const l: THREE.BufferGeometry[] = [];
   de.traverse((o) => {
     const m = o as THREE.Mesh;
-    if (m.isMesh) l.push(m.geometry.clone().applyMatrix4(m.matrixWorld.clone().premultiply(quita)));
+    if (m.isMesh && solo(m)) l.push(m.geometry.clone().applyMatrix4(m.matrixWorld.clone().premultiply(quita)));
   });
   // Unas traen los vértices numerados y otras no: para juntarlas, todas igual.
-  if (l.some((g) => !g.index)) l = l.map((g) => (g.index ? g.toNonIndexed() : g));
+  if (l.some((g) => !g.index)) for (const g of l) if (!g.index) g.setIndex(Array.from({ length: g.attributes.position!.count }, (_, i) => i));
   const junta = mergeGeometries(l);
   for (const g of l) g.dispose();
   return junta;
+}
+
+/** Junta las mallas de un grupo que llevan el mismo material. No se mueven entre sí, así que se ven igual y se dibujan de un golpe. */
+function compactar(g: THREE.Group): void {
+  const son: THREE.Mesh[] = [];
+  g.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) son.push(o as THREE.Mesh);
+  });
+  const juntas = [...new Set(son.map((m) => m.material as THREE.Material))].flatMap((material) =>
+    [true, false].flatMap((sombra) => {
+      const mias = (m: THREE.Mesh) => m.material === material && m.castShadow === sombra;
+      if (!son.some(mias)) return [];
+      const o = new THREE.Mesh(fundir(g, mias), material);
+      o.castShadow = sombra;
+      return [o];
+    }),
+  );
+  for (const m of son) m.geometry.dispose();
+  g.clear();
+  g.add(...juntas);
 }
 
 /** Los que tienen un solo lado de escape lo llevan a la derecha. En una H los lados son arriba (1) y abajo (−1). */
@@ -255,6 +275,8 @@ export class EscenaMotor {
   private lentos = 0;
   private bloque: THREE.Material[] = [];
   private trozos: Trozo[] | null = null;
+  /** El pistón y la biela de este motor, de donde salen todos. */
+  private molde: { piston: THREE.Group; biela: THREE.Group } | null = null;
   private humo: THREE.Points;
   private humoEdad = 9;
   private grados = 0;
@@ -265,6 +287,8 @@ export class EscenaMotor {
   private biela = 1;
   private rpm = 0;
   private tam = 0;
+  /** La parte de la vista que los botones no tapan. */
+  private libre = 1;
   private cerrado = false;
   /** Cámara lenta: el dibujo gira como mucho a algo más de una vuelta por segundo. */
   lento = false;
@@ -307,10 +331,13 @@ export class EscenaMotor {
     return new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15, forceSinglePass: true, ...extra });
   }
 
-  medir(ancho: number, alto: number): void {
+  /** `barra`: lo que tapan arriba los botones, en puntos. El motor se centra en lo que queda libre. */
+  medir(ancho: number, alto: number, barra = 0): void {
     if (ancho < 2 || alto < 2) return;
+    this.libre = 1 - Math.min(0.4, barra / alto);
     this.humoEscape.medir(alto * this.renderer.getPixelRatio() * 0.5);
     this.renderer.setSize(ancho, alto, false);
+    this.camara.setViewOffset(1, 1, 0, (this.libre - 1) / 2, 1, 1);
     this.camara.aspect = ancho / alto;
     this.camara.updateProjectionMatrix();
     if (this.tam) this.encuadrar(false);
@@ -366,6 +393,7 @@ export class EscenaMotor {
     this.soporte.rotation.set(0, 0, 0);
     this.soporte.updateMatrixWorld(true);
     this.trozos = null;
+    this.molde = null;
     this.humoEdad = 9;
     this.valvulas.empezar(c);
     this.giratoria.vaciar();
@@ -488,6 +516,7 @@ export class EscenaMotor {
     const atras = atrasEngranes + (electrico ? electrico.ancho * 1.3 : 0);
     /** Lo que mueve a la caja. Con el cigüeñal quieto, el cárter. */
     const salida = entera ? this.motor : tri ? this.unirTres(h, zEngranes, d, munon) : doble ? this.unirCiguenales(c, h, zEngranes, d, munon) : giros[0]!.g;
+    for (const x of this.giros) compactar(x.g);
     // Una estrella giratoria no lleva volante, solo un plato que la une con la caja.
     const volanteKg = entera ? 4 : c.volanteKg;
     const radioVol = rotor ? rotor.R * (0.7 + 0.008 * volanteKg) : Math.min(arriba * 0.75, r * (dosT || entera ? 1.15 : 1.5) + (dosT ? 0.1 : 0.25) + 0.02 * volanteKg);
@@ -716,23 +745,31 @@ export class EscenaMotor {
     const g = new THREE.Group();
     g.rotation.z = -p.inclinacion * RAD;
     g.position.set(en.x, en.y, z);
-    const piston = new THREE.Group();
-    piston.add(this.malla(new THREE.CylinderGeometry(d * 0.485, d * 0.485, altoP, 32), de.claro));
-    for (let k = 0; k < 2; k++) {
-      const aro = this.malla(new THREE.TorusGeometry(d * 0.486, d * 0.013, 6, 32), de.oscuro, false);
-      aro.rotation.x = Math.PI / 2;
-      aro.position.y = altoP * (0.34 - k * 0.13);
-      piston.add(aro);
+    // Todos los de un motor son iguales: se hacen una vez y los demás los copian.
+    if (!this.molde) {
+      const piston = new THREE.Group();
+      piston.add(this.malla(new THREE.CylinderGeometry(d * 0.485, d * 0.485, altoP, 32), de.claro));
+      for (let k = 0; k < 2; k++) {
+        const aro = this.malla(new THREE.TorusGeometry(d * 0.486, d * 0.013, 6, 32), de.oscuro, false);
+        aro.rotation.x = Math.PI / 2;
+        aro.position.y = altoP * (0.34 - k * 0.13);
+        piston.add(aro);
+      }
+      const biela = new THREE.Group();
+      const vara = this.malla(new THREE.BoxGeometry(radioPin * 0.95, L, d * 0.13 * ancho), de.naranja);
+      vara.position.y = L / 2;
+      const ojo = this.malla(new THREE.CylinderGeometry(radioPin * 1.5, radioPin * 1.5, d * 0.17 * ancho, 20), de.naranja);
+      ojo.rotation.x = Math.PI / 2;
+      const ojo2 = this.malla(new THREE.CylinderGeometry(radioPin * 1, radioPin * 1, d * 0.17 * ancho, 18), de.naranja);
+      ojo2.rotation.x = Math.PI / 2;
+      ojo2.position.y = L;
+      biela.add(vara, ojo, ojo2);
+      compactar(piston);
+      compactar(biela);
+      this.molde = { piston, biela };
     }
-    const biela = new THREE.Group();
-    const vara = this.malla(new THREE.BoxGeometry(radioPin * 0.95, L, d * 0.13 * ancho), de.naranja);
-    vara.position.y = L / 2;
-    const ojo = this.malla(new THREE.CylinderGeometry(radioPin * 1.5, radioPin * 1.5, d * 0.17 * ancho, 20), de.naranja);
-    ojo.rotation.x = Math.PI / 2;
-    const ojo2 = this.malla(new THREE.CylinderGeometry(radioPin * 1, radioPin * 1, d * 0.17 * ancho, 18), de.naranja);
-    ojo2.rotation.x = Math.PI / 2;
-    ojo2.position.y = L;
-    biela.add(vara, ojo, ojo2);
+    const piston = this.molde.piston.clone();
+    const biela = this.molde.biela.clone();
     g.add(piston, biela);
     this.motor.add(g);
     return { grupo: g, piston, biela, enciende: p.enciende, s };
@@ -1302,7 +1339,8 @@ export class EscenaMotor {
       let borde = 0;
       for (let i = 0; i < 8; i++) {
         p.set(i & 1 ? caja.max.x : caja.min.x, i & 2 ? caja.max.y : caja.min.y, i & 4 ? caja.max.z : caja.min.z).project(this.camara);
-        borde = Math.max(borde, Math.abs(p.x) / 0.96, Math.abs(p.y) / 0.84);
+        // La mitad de arriba termina donde empiezan los botones: el centro va más abajo.
+        borde = Math.max(borde, Math.abs(p.x) / 0.96, Math.abs(p.y + 1 - this.libre) / (0.9 * this.libre));
       }
       lejos *= Math.max(0.4, borde);
     }
@@ -1324,7 +1362,6 @@ export class EscenaMotor {
     });
   }
 
-  /** Vuela en pedazos: los pistones y las bielas salen disparados y sale humo. */
   /** Arranca el cilindro que iba subiendo, con lo suyo, y lo deja colgado de su propio centro para que dé vueltas sobre sí mismo. */
   private soltar(): THREE.Object3D {
     const lejos = (q: { e: CilindroEncendido }) => Math.abs(((q.e.inclinacion % 360) + 360) % 360 - 280);
@@ -1339,7 +1376,7 @@ export class EscenaMotor {
     return va;
   }
 
-  /** `suelto`: a una estrella giratoria se le va un cilindro entero, y los demás se quedan. */
+  /** Vuela en pedazos: los pistones y las bielas salen disparados y sale humo. `suelto`: a una estrella giratoria se le va un cilindro entero, y los demás se quedan. */
   reventar(suelto = false): void {
     if (this.trozos) return;
     this.velar(0, 0, true);

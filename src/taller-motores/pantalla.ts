@@ -20,7 +20,7 @@ import { masaTransmisionKg, peorCaso, velocidadCriticaRpm } from './transmision'
 import { Vibracion, sacudidaG } from './vibracion';
 import { Latido } from './latido';
 import { Medidor } from './medidor';
-import { FICHAS, texto, type Campo, type CampoNumero, type IdFicha } from './fichas';
+import { FAMILIAS, FICHAS, texto, type Campo, type CampoNumero, type IdFicha } from './fichas';
 import { conCaja, conMotor, guardarAjustes, guardarCajas, guardarMios, guardarRetos, guardarUltimo, leerAjustes, leerCajas, leerMios, leerRetos, leerUltimo, soloCaja } from './guardados';
 
 const almacen = (() => {
@@ -110,6 +110,8 @@ export class Pantalla {
   private readonly calma = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly ajustes = leerAjustes(almacen);
   private ficha: IdFicha = 'motores';
+  /** Qué motores de fábrica se ven en la lista; vacía, todos. */
+  private familia = '';
   /** Los motores de antes de cada cambio, para deshacer. */
   private pila: ConfigMotor[] = [];
   private mios = leerMios(almacen);
@@ -134,13 +136,15 @@ export class Pantalla {
     const lienzo = $<HTMLCanvasElement>('#tm-lienzo');
     this.escena = new EscenaMotor(lienzo);
     const caja = $('.tm-vista');
+    /** Hasta dónde bajan los botones de encima, con sitio para el renglón de las vueltas. */
+    const tapa = () => Math.max(0, ...[...caja.querySelectorAll<HTMLElement>('.tm-sobre > button')].map((b) => b.offsetTop + b.offsetHeight + 34));
     const mide = new ResizeObserver(() => {
-      this.escena.medir(caja.clientWidth, caja.clientHeight);
+      this.escena.medir(caja.clientWidth, caja.clientHeight, tapa());
       this.pintarCurva();
     });
     mide.observe(caja);
     mide.observe($('#tm-curva'));
-    this.escena.medir(caja.clientWidth, caja.clientHeight);
+    this.escena.medir(caja.clientWidth, caja.clientHeight, tapa());
     this.sonido.ponerVolumen(this.ajustes.volumen);
     this.sonido.ponerLugar(this.ajustes.lugar);
     $<HTMLInputElement>('#tm-nombre').value = this.c.nombre;
@@ -372,7 +376,9 @@ export class Pantalla {
       return tarjeta(c, `${fmt(r.cilindradaCm3 / 1000, 1)} L · ${fmt(r.potenciaKW * HP_POR_KW)} hp`, `data-mio="${i}"`, `<button class="tm-boton tm-quitar" data-quitar="${i}" aria-label="Quitar ${esc(c.nombre)}">✕</button>`);
     });
     return `<h2>Mis motores</h2>${mios.length ? `<ul class="tm-lista">${mios.join('')}</ul>` : '<p class="tm-nota">Cambia lo que quieras, ponle nombre y toca «Guardar».</p>'}
-      <h2>Para empezar</h2><ul class="tm-lista">${DE_FABRICA.map((f, i) => tarjeta(f.config, f.resumen, `data-fabrica="${i}"`)).join('')}</ul>`;
+      <h2>Para empezar</h2>
+      <div class="tm-fila tm-familias">${[{ id: '', nombre: 'Todos', es: () => true }, ...FAMILIAS].map((x) => `<button class="tm-boton" id="familia-${x.id}" data-familia="${x.id}" aria-pressed="${x.id === this.familia}">${x.nombre} <small>${DE_FABRICA.filter((f) => x.es(f.config)).length}</small></button>`).join('')}</div>
+      <ul class="tm-lista">${DE_FABRICA.map((f, i) => (!this.familia || FAMILIAS.find((x) => x.id === this.familia)!.es(f.config) ? tarjeta(f.config, f.resumen, `data-fabrica="${i}"`) : '')).join('')}</ul>`;
   }
 
   private deslizador(id: string, nombre: string, valor: number, r: Rango, unidad: string, dec: number, nota: string): string {
@@ -587,7 +593,10 @@ export class Pantalla {
       if (!b) return;
       const d = b.dataset;
       if (d.ficha) this.abrir(d.ficha as IdFicha);
-      else if (d.fabrica) this.cargar(DE_FABRICA[Number(d.fabrica)]!.config);
+      else if (d.familia !== undefined) {
+        this.familia = d.familia;
+        this.pintarFicha();
+      } else if (d.fabrica) this.cargar(DE_FABRICA[Number(d.fabrica)]!.config);
       else if (d.mio) this.cargar(this.mios[Number(d.mio)]!);
       else if (d.caja) this.ponerCaja(CAJAS[Number(d.caja)]!.config);
       else if (d.cajaMia) this.ponerCaja(this.cajas[Number(d.cajaMia)]!);
