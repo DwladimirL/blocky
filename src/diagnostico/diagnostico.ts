@@ -442,7 +442,10 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   usoDePiezas(grafo, def, t.usoCapacidad ?? [], t.limites, marcas, candidatas);
   usoDeActuadores(grafo, def, t.actuadores ?? [], marcas, candidatas);
   combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
-  energia(e.unido ?? vehiculoUnido(grafo, def), def, hoja, marcas, candidatas, sinCifra);
+  // BL-VR-39: en un convoy, `unido` trae también las piezas de los vagones y la hoja es solo la de esta creación: se cuentan las suyas.
+  const propias = new Set(grafo.piezas.map((p) => p.uid));
+  const unido = e.unido ?? vehiculoUnido(grafo, def);
+  energia({ ...unido, piezas: unido.piezas.filter((p) => propias.has(p.uid)) }, def, hoja, marcas, candidatas, sinCifra);
   soltadas(grafo, def, t.soltadas ?? [], marcas, candidatas);
   const hunde = candidataSeHunde(e.seHunde === undefined ? seHundeDePrueba : e.seHunde);
   candidatas.push(hunde);
