@@ -8,7 +8,7 @@ import { esUnionAcople } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { nombrePieza } from '../contratos/vehiculo';
-import { esBisagraDeRueda } from '../fisica/ruedas';
+import { dondeSeMueve } from './taller/vivos';
 import { agujeroCercano } from '../vehiculo/agujeros';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { acotarRecorrido, desunir, NOMBRE_UNION, ejeMasCercano, PASO_ANCLA_M, PASO_RECORRIDO_M, RECORRIDO_INICIAL_M, unionEntre, unir, type EjeVehiculo, type ResultadoUnir } from './unir';
@@ -124,9 +124,8 @@ export class HerramientaUnir {
     const r = this.probar(grafo, def);
     const accion = !previa ? `Une con ${NOMBRE_TIPO[this.tipo]}.` : previa.tipo === this.tipo ? `Ya están unidas con ${NOMBRE_TIPO[this.tipo]}.` : `Cambia la unión ${NOMBRE_TIPO[previa.tipo]} por ${NOMBRE_TIPO[this.tipo]}.`;
     const extra = r.ok && esUnionAcople(this.tipo) ? ` ${r.notas.join(' ')}` : '';
-    // BL-VR-7: la bisagra de una rueda gira como rueda también al probar el vehículo; los demás mecanismos, solo en el banco o con «Mecanismos en vivo».
-    const dondeSeMueve = r.ok && esBisagraDeRueda(r.union, r.grafo, def) ? 'Gira como rueda también al probar el vehículo.' : 'Se mueve en el banco; en el vehículo, solo con «Mecanismos en vivo».';
-    return { ...base, paso: 'listo', ayuda: r.ok ? `${accion}${extra} ${dondeSeMueve}` : `No se puede: ${r.motivo}.`, puede: r.ok };
+    const donde = r.ok ? dondeSeMueve(r.grafo, def, r.union.uid) : '';
+    return { ...base, paso: 'listo', ayuda: r.ok ? `${accion}${extra} ${donde}` : `No se puede: ${r.motivo}.`, puede: r.ok };
   }
 
   private probar(grafo: GrafoVehiculo, def: BuscarDef): ResultadoUnir {

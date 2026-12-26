@@ -286,10 +286,11 @@ export function htmlStatsVia(v: VistaModoVia): string {
   return (Object.values(v.antes) as Cifra[]).map((c) => htmlCifra(c, { clase: 'bl-stats__fila', conInfo: true })).join('');
 }
 
-/** El texto del aviso de D-78: cuántos mecanismos quedan rígidos en esta prueba y qué hacer. Vacío si ninguno. */
-export function textoAvisoRigidos(n: number): string {
+/** El texto del aviso de D-78 y D-178: cuántos mecanismos quedan rígidos en esta prueba y qué hacer. `porSoltar`: son de un plano de antes. Vacío si ninguno. */
+export function textoAvisoRigidos(n: number, porSoltar = false): string {
   if (n <= 0) return '';
-  return `${n} mecanismo${n === 1 ? '' : 's'} queda${n === 1 ? '' : 'n'} rígido${n === 1 ? '' : 's'} en esta prueba: «Mecanismos en vivo» está apagado. Enciéndelo en Unir para que se muevan.`;
+  const quedan = `${n} mecanismo${n === 1 ? '' : 's'} queda${n === 1 ? '' : 'n'} rígido${n === 1 ? '' : 's'} en esta prueba`;
+  return porSoltar ? `${quedan}: el plano es de antes. En el taller, Más → Soltar los mecanismos.` : `${quedan}. En el taller, toca la pieza para ver por qué.`;
 }
 
 /** Un chip sobre la escena: texto, punto del mundo y clase (no guía, encaja, pendiente). */
@@ -549,8 +550,8 @@ export class ModoViaUI {
   }
 
   /** El aviso de D-78 en el HUD de la prueba: `n` mecanismos rígidos (0 lo esconde). */
-  mostrarAvisoRigidos(n: number): void {
-    const t = textoAvisoRigidos(n);
+  mostrarAvisoRigidos(n: number, porSoltar = false): void {
+    const t = textoAvisoRigidos(n, porSoltar);
     this.avisoRigidos.textContent = t;
     this.avisoRigidos.hidden = !t;
   }

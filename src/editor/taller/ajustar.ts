@@ -20,7 +20,6 @@ import { configuracionDeActuador } from '../../stats/mecanismo';
 import { nombrePieza } from '../../contratos/nombres';
 import { avisoDeActuador } from '../carga-actuador';
 import { reconocerMecanismos } from '../../vehiculo/reconocer-mecanismos';
-import { mecanismosEnVivo } from '../../rendimiento/ajustes';
 import type { PestanaConectar, PestanaModelar } from '../../contratos/seleccion';
 import { TallerModelarConectar } from './modelar-conectar';
 import type { HelicePieza } from '../../contratos/catalogo';
@@ -201,7 +200,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     this.panel.actualizar(estado);
     this.panelUnir.fijarPestanas(this.sel.pestanas('conectar') as PestanaConectar[]);
     this.panelEsc.actualizar(h === 'esculpir' && !hojaF11 ? { ...this.estadoEsculpir(), pestanasModelar } : null);
-    this.panelUnir.actualizar(h === 'unir' ? this.estadoUnir() : null, mecanismosEnVivo(), h === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
+    this.panelUnir.actualizar(h === 'unir' ? this.estadoUnir() : null, h === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
     this.panelBoceto.actualizar(h === 'boceto' ? this.estadoBoceto() : null);
     this.panelMotor.actualizar(this.estadoAjustar());
     // F6 (D-35): los motores que detonan se ven en amarillo o en rojo en la escena, también mientras se arrastra una barra.

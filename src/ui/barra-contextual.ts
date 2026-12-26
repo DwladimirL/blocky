@@ -32,7 +32,7 @@ import {
   type Seleccion,
   type TipoSeleccion,
 } from '../contratos/seleccion';
-import type { IdAccionF18 } from '../contratos/seleccion';
+import type { IdAccionF18, IdAccionF19 } from '../contratos/seleccion';
 import { SOLO_ESTA } from '../editor/separar';
 import { escapar } from './cifras';
 import { nuevoHueco } from './mesa';
@@ -155,6 +155,9 @@ export const ICONO_ACCION_F17: Record<IdAccionF17, string> = { mesa: '⌕' };
 /** F18 (D-164, D-165): los íconos de separar y de lo suelto, y el del interruptor «Solo esta» (encendido lleva ✓). */
 export const ICONO_ACCION_F18: Record<IdAccionF18 | typeof SOLO_ESTA, string> = { separar: '⇱', unirSuelta: '⇲', otraSuelta: '→', convertirEnKit: '▦', soloEsta: '1' };
 
+/** F19 (D-178): el ícono de «Rígida al manejar». Los de las otras acciones de F19 los suma el bloque que las llena. */
+export const ICONO_ACCION_F19: Partial<Record<IdAccionF19, string>> = { rigidaAlManejar: '⊟' };
+
 /**
  * BL-VR-19 (`Dano.md` DA3/DA4): «Reparar» va primero en la barra, antes que Espejo y lo que el editor ordena delante (`ordenarAccionesF10`). Sin «Reparar»,
  * las acciones quedan como llegan. Pura.
@@ -165,9 +168,9 @@ export function repararPrimero(acciones: readonly AccionSeleccion[]): AccionSele
   return [acciones[i]!, ...acciones.slice(0, i), ...acciones.slice(i + 1)];
 }
 
-/** El ícono de cualquier acción de la barra (F9, F10, F11, F16, F17 o F18). */
+/** El ícono de cualquier acción de la barra (F9, F10, F11, F16, F17, F18 o F19). */
 export function iconoAccion(id: string): string {
-  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? (ICONO_ACCION_F17 as Record<string, string>)[id] ?? (ICONO_ACCION_F18 as Record<string, string>)[id] ?? '•';
+  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? (ICONO_ACCION_F17 as Record<string, string>)[id] ?? (ICONO_ACCION_F18 as Record<string, string>)[id] ?? (ICONO_ACCION_F19 as Record<string, string>)[id] ?? '•';
 }
 
 /** Las acciones de F11 que pasan a «Más» en la barra corta (`Malla.md`, iPad vertical): Barrer, Subdividir, Cuchilla, Toda la vuelta, Fusionar y Bucle. */
@@ -191,9 +194,10 @@ const TECLA_DE_BOTON: Partial<Record<string, string>> = { quitar: 'Supr', duplic
  * pasan a «Más»; Espejo y lo demás quedan. Pura.
  */
 export function barraCorta(acciones: readonly AccionSeleccion[], corta: boolean): AccionSeleccion[] {
-  if (!corta) return [...acciones];
-  // F18 (`SepararPiezas.md`): con «Solo esta» a la vista, Dibujar le deja su lugar.
+  // F18 (`SepararPiezas.md`): con «Solo esta» a la vista, Dibujar le deja su lugar. F19: con «Rígida al manejar» además, también en la barra entera (en 1280 px pisaba el panel).
   const conSolo = acciones.some((a) => (a.id as string) === SOLO_ESTA);
+  const conRigida = acciones.some((a) => (a.id as string) === 'rigidaAlManejar');
+  if (!corta) return acciones.map((a) => (conSolo && conRigida && (a.id as string) === 'dibujar' ? { ...a, lugar: 'mas' as const } : a));
   const aMas = (a: AccionSeleccion) => a.lugar === 'barra' && ((conSolo && (a.id as string) === 'dibujar') || a.id === 'copiar' || a.id === 'pegar' || a.id === 'duplicarVolteado' || (a.id === 'elegirMas' && !a.activa) || (F11_A_MAS_EN_BARRA_CORTA as readonly string[]).includes(a.id));
   return acciones.map((a) => (aMas(a) ? { ...a, lugar: 'mas' as const } : a));
 }
@@ -228,10 +232,11 @@ function htmlSoloEsta(encendido: boolean, clase: string): string {
 
 function htmlBoton(a: AccionSeleccion, clase: string): string {
   if ((a.id as string) === SOLO_ESTA) return htmlSoloEsta(a.activa === true, clase);
-  const presionado = a.activa !== undefined || a.herramienta !== null ? ` aria-pressed="${a.activa === true}"` : '';
+  const rigida = (a.id as string) === 'rigidaAlManejar' ? ` role="switch" aria-checked="${a.activa === true}" data-rigida="${a.activa === true}"` : '';
+  const presionado = rigida ? '' : a.activa !== undefined || a.herramienta !== null ? ` aria-pressed="${a.activa === true}"` : '';
   const apagado = a.disponible ? '' : ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}"`;
   const menu = a.id === 'mas' ? ' aria-haspopup="menu" aria-expanded="false"' : '';
-  return `<button type="button" class="${clase}" data-accion="${datoAccion(a.id)}" data-prueba="ctx-${a.id}"${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${iconoAccion(a.id)}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
+  return `<button type="button" class="${clase}" data-accion="${datoAccion(a.id)}" data-prueba="ctx-${a.id}"${rigida}${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${iconoAccion(a.id)}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
 }
 
 /** Los botones de la barra (las acciones con `lugar: 'barra'`, en el orden del contrato). Vacío con «nada». */
@@ -555,7 +560,10 @@ export class BarraContextual {
     const acciones = barraCorta(guardarComoPiezaEnBarra(datos.acciones), clase === 'CV' || (clase === 'M' && hojaAbierta));
     if (datos.todo) this.caja.dataset.todo = '';
     else delete this.caja.dataset.todo;
+    // Un interruptor pulsado con el teclado repinta la barra: el foco sigue en él.
+    const conFoco = this.barra.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.accion : undefined;
     this.barra.innerHTML = htmlBarraContextual(acciones);
+    if (conFoco) this.barra.querySelector<HTMLElement>(`[role="switch"][data-accion="${conFoco}"]`)?.focus({ preventScroll: true });
     this.barra.prepend(this.huecoMedida);
     this.menu.innerHTML = htmlMenuMas(acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
     this.tituloMas.textContent = `Más · ${datos.nombre}`;
@@ -1157,6 +1165,37 @@ export function ponerRepeticionEnMas(doc: ParentNode, alPulsar: () => void): (d:
     fila.setAttribute('aria-disabled', String(!d.ok));
     fila.querySelector('small')!.textContent = detalleRepeticionMas(d, duracionS);
   };
+}
+
+/**
+ * F19 (D-178, `MecanismosVivos.md` B6): «Soltar los mecanismos», la primera fila de «Más» mientras quede alguno por soltar. Devuelve quien la muestra o la esconde. Con las flechas se
+ * recorren las filas del menú.
+ */
+export function ponerSoltarEnMas(doc: ParentNode, alPulsar: () => void): (si: boolean) => void {
+  const menu = doc.querySelector<HTMLElement>('[data-prueba="menu-mas"]');
+  if (!menu) return () => {};
+  const fila = document.createElement('button');
+  fila.type = 'button';
+  fila.className = 'bl-pp-mas__item bl-mas-soltar';
+  fila.setAttribute('role', 'menuitem');
+  fila.dataset.accion = 'soltar';
+  fila.textContent = 'Soltar los mecanismos';
+  fila.hidden = true;
+  fila.addEventListener('click', () => {
+    cerrarMenuMas(menu);
+    alPulsar();
+  });
+  // Tras las que se montan después (Repetición): va primera.
+  queueMicrotask(() => menu.prepend(fila));
+  menu.addEventListener('keydown', (e) => {
+    const sentido = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (!sentido) return;
+    const filas = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((f) => f.checkVisibility());
+    e.preventDefault();
+    e.stopPropagation();
+    filas[(filas.indexOf(document.activeElement as HTMLElement) + sentido + filas.length) % filas.length]?.focus();
+  });
+  return (si) => (fila.hidden = !si);
 }
 
 /**

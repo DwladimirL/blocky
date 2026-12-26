@@ -7,7 +7,9 @@ import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
 import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
 import { CONECTORES_MOTOR, papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
+import { puedeSerViva } from '../../contratos/transmision';
 import { CELDA_M, type AsignacionControl, type GrafoVehiculo, type PiezaColocada, type Union } from '../../contratos/vehiculo';
+import { esUnionDeMecanismo } from '../../fisica/puras';
 import type { Engrane } from '../../vehiculo/engranar';
 import { gradosDe, type BuscarDef } from '../../vehiculo/geometria';
 import { candidataEnSuelo, conQueChoca, controlesDe, type ExtrasPieza } from '../candidata';
@@ -282,8 +284,17 @@ export class ManoEncaje {
 
   /** Vuelve a calcular con lo último que se apuntó o eligió (cambió el giro o el vehículo). */
   recalcular(): ResultadoMano {
-    this.ultimo = this.calcular();
+    this.ultimo = this.conVivas(this.calcular());
     return this.ultimo;
+  }
+
+  /** F19 (D-178): lo que se encaja desde ahora se mueve al manejar. Una pose ya lista (un kit) trae las suyas. */
+  private conVivas(r: ResultadoMano): ResultadoMano {
+    const c = r.candidata;
+    if (!c || this.fijado?.tipo === 'pose' || !c.uniones.some(puedeSerViva)) return r;
+    const g = this.grafo();
+    const con = { ...g, piezas: [...g.piezas, c.pieza] };
+    return { ...r, candidata: { ...c, uniones: c.uniones.map((u) => (puedeSerViva(u) && esUnionDeMecanismo(u, con, this.def) ? { ...u, viva: true as const } : u)) } };
   }
 
   private calcular(): ResultadoMano {

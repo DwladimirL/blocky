@@ -68,8 +68,8 @@ function textoTransmision(v: VistaMano, nombreDe: (uid: string) => string): Text
 const A_DONDE: Record<FormaDeEncajar, string> = { entra: 'a un agujero o a un botón', recibe: 'a una Varilla o a un Eje', botones: 'a los botones de otra pieza', brida: 'a la brida de un motor' };
 const A_DONDE_CHICA: Record<FormaDeEncajar, string> = { ...A_DONDE, entra: 'a un agujero', recibe: 'a un Eje chico' };
 
-/** Lo que dice la placa de la barra: ícono, texto y motivo. `enVivo`: si «Mecanismos en vivo» está encendido (D-47). Pura. */
-export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean; /** F17: con qué cierra la biela o el pistón y qué va a hacer («se une a la Biela · sube y baja 50 mm»). */ lazo?: string | null; /** F17: lo que pesa la pieza con la medida elegida («0,8 kg»). */ peso?: string | null; /** F17: la pieza del motor que tiene que estar antes que esta («el Bloque»); null si no falta. */ antes?: string | null }): TextoPlaca {
+/** Lo que dice la placa de la barra: ícono, texto y motivo. Pura. */
+export function textoPlaca(v: VistaMano, opciones: { hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean; /** F17: con qué cierra la biela o el pistón y qué va a hacer («se une a la Biela · sube y baja 50 mm»). */ lazo?: string | null; /** F17: lo que pesa la pieza con la medida elegida («0,8 kg»). */ peso?: string | null; /** F17: la pieza del motor que tiene que estar antes que esta («el Bloque»); null si no falta. */ antes?: string | null }): TextoPlaca {
   const codigo = v.encaje.noEncaja?.codigo;
   if (opciones.antes && !v.guiada && (v.encaje.estado === 'lejos' || codigo === 'dos-agujeros')) return { icono: 'mueve', texto: `${v.nombre} · primero va ${opciones.antes}: tócalo en la lista`, motivo: null };
   const deTransmision = textoTransmision(v, opciones.nombreDe);
@@ -95,7 +95,7 @@ export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas:
   const gira = e.union === 'bisagra';
   const desliza = e.union === 'corredera';
   const verbo = e.estado === 'cuadricula' ? `en la ${donde}` : /^(agujero|cilindro)/.test(donde) ? `entra en el ${donde}` : `pasa por el ${donde}`;
-  const queda = gira || desliza ? `va a ${gira ? 'girar' : 'deslizar'}${opciones.enVivo || v.tipo.startsWith('motor-') ? '' : ' (al probar, solo con «Mecanismos en vivo»)'}` : `queda ${esFemenino(v.nombre) ? 'fija' : 'fijo'}`;
+  const queda = gira || desliza ? `va a ${gira ? 'girar' : 'deslizar'}` : `queda ${esFemenino(v.nombre) ? 'fija' : 'fijo'}`;
   if (opciones.lazo) return { icono: 'mueve', texto: `${quien} · ${verbo} y ${opciones.lazo}${espejo}`, motivo: null };
   return { icono: gira ? 'gira' : desliza ? 'mueve' : 'fija', texto: `${quien} · ${verbo}${nota} · ${queda}${engrane}${espejo}`, motivo: null };
 }
