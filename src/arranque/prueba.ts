@@ -13,6 +13,7 @@ import { avisoCintaQuieta } from '../render/objetos-mundo';
 import { calcularHojaCarro } from '../stats/carro';
 import { masaGrafoKg, textoPlacaTren } from '../ui/convoy';
 import { crearSeguidorAvisos, crearSeguidorVuelo } from '../ui/hud-vuelo';
+import { ponerMasDePrueba } from './barra';
 import type { Contexto } from './contexto';
 import type { EscenarioMundo } from '../contratos/mundo';
 import type { SesionClima } from '../contratos/clima';
@@ -165,6 +166,7 @@ export function registrarPrueba(ctx: Contexto): void {
     ctx.vuelo ??= crearSeguidorAvisos(g, def);
     ctx.bucle.reiniciarAcumulador();
     ui.fijarModo('manejo');
+    ponerMasDePrueba();
     modoViaUI.fijarModoJuego('manejo');
     modoViaUI.mostrarAvisoRigidos(escenario.banco ? 0 : cuantosQuedanRigidos(g, def), !g.vivasDecididas && porSoltar(g, def).length > 0);
     camaraUI.mostrar(false);

@@ -10,6 +10,10 @@ import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
 import { registrarAudio } from '../audio/registro';
 import { registrarTelemetria } from '../telemetria/registro';
+import { avisoDeTransmision, MarchasUI, type AvisoTransmision, MOTIVO_SIN_CAMINO } from '../ui/marchas';
+import { mostrarEnAyuda } from '../ui/ayuda-teclas';
+import { MOTIVO_REVERSA } from '../manejo/marchas';
+import type { Grabacion } from '../manejo/repeticion/grabadora';
 import { AvisoQuieto, MotorPruebaUI, type EstadoMotorPrueba } from '../ui/motor-prueba';
 import { conjuntoEnBanco } from './prueba';
 
@@ -93,6 +97,67 @@ function estadoDeMotores(ctx: Contexto, prueba: SesionPrueba, quieto: AvisoQuiet
 /** «Ver por dentro» vale en la prueba, con un motor armado con piezas chicas. En el banco ya van siempre en corte. */
 const hayMotorPorVer = (ctx: Contexto): boolean => !!ctx.prueba && !ctx.prueba.enBanco && ctx.escena.vistasDeMotores.some((m) => m.chico);
 
+/**
+ * F19 (D-179, `Marchas.md`): las marchas al manejar. La placa, sus botones, la lista y las teclas `.` `,` y Z piden a `prueba.marchas`; sin una caja de marchas en el vehículo no hay
+ * placa y las teclas hacen lo de siempre. Devuelve lo que el bucle llama: en cada cuadro del HUD (null: fuera de la prueba) y en cada cuadro de la repetición.
+ */
+function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) => void; repeticion: () => void } {
+  const { entrada, ui, def } = ctx;
+  const deCaja = (p: SesionPrueba) => (p.telemetria.transmisiones ?? []).find((t) => t.marchas > 0);
+  const pedir = (f: (p: SesionPrueba) => string | null) => {
+    const p = ctx.prueba;
+    const t = p && !ctx.repeticion?.detenida ? deCaja(p) : undefined;
+    if (!p || !t) return;
+    const motivo = t.falta ? MOTIVO_SIN_CAMINO : f(p);
+    if (motivo) ui.aviso(motivo);
+    pintar(p);
+  };
+  const pulsar = (b: 'marchaSubir' | 'marchaBajar' | 'subirNivel') => () => entrada.pulsarUnaVez(b, ctx.esTactil() ? 'toque' : 'raton');
+  const pantalla = new MarchasUI(ctx.raiz, {
+    subir: pulsar('marchaSubir'),
+    bajar: pulsar('marchaBajar'),
+    poner: (n) => pedir((p) => p.marchas.pedir(n)),
+    modo: (m) => pedir((p) => (p.marchas.fijarModo(m), null)),
+    alTaller: pulsar('subirNivel'),
+    decir: (motivo) => ui.aviso(motivo),
+    motivoReversa: MOTIVO_REVERSA,
+  });
+  entrada.fijarConsultaF19('marchas', () => !!ctx.prueba && !ctx.repeticion?.detenida && !!deCaja(ctx.prueba));
+  entrada.oirBoton('marchaSubir', () => pedir((p) => p.marchas.pedir('subir')));
+  entrada.oirBoton('marchaBajar', () => pedir((p) => p.marchas.pedir('bajar')));
+  entrada.oirBoton('marchaModo', () => pedir((p) => (p.marchas.fijarModo(deCaja(p)!.modo === 'manual' ? 'automatico' : 'manual'), null)));
+  mostrarEnAyuda('marchas');
+
+  let grabacion: Grabacion | null = null;
+  /** El aviso de por romperse que está a la vista y hasta cuándo se queda aunque ya no toque: uno de un instante no se alcanza a leer. */
+  let cerca: { aviso: AvisoTransmision; hastaMs: number } | null = null;
+  function pintar(prueba: SesionPrueba | null): void {
+    const todas = prueba?.telemetria.transmisiones ?? [];
+    let aviso = avisoDeTransmision(todas, (uid) => def(ctx.pruebaGrafo?.piezas.find((p) => p.uid === uid)?.tipo ?? '')?.piezaTransmision?.papel, !!cerca);
+    const ahora = performance.now();
+    if (aviso?.tipo === 'cerca') cerca = { aviso, hastaMs: ahora + 1500 };
+    else if (cerca && !aviso && todas.length && ahora < cerca.hastaMs) aviso = cerca.aviso;
+    else cerca = null;
+    const t = prueba ? deCaja(prueba) : undefined;
+    const pide = t && prueba!.marchas.pedidaDe(t.motor);
+    // Lo pedido se ve ya, sin esperar al paso siguiente de la física.
+    pantalla.mostrar(t ? { t: pide ? { ...t, modo: pide.modo } : t, pedida: t.falta ? t.puesta : (pide?.pedida ?? t.puesta), rpmCorte: prueba!.marchas.rpmCorteDe(t.motor) ?? 0, parado: prueba!.marchas.parado } : null, aviso);
+  }
+  return {
+    hud(prueba) {
+      if (prueba && grabacion !== prueba.grabacion) {
+        grabacion = prueba.grabacion;
+        cerca = null;
+        const piezas = ctx.pruebaGrafo?.piezas ?? [];
+        const deCamino = (prueba.telemetria.transmisiones ?? []).flatMap((t) => (t.falta ? [t.falta.pieza] : []));
+        ui.fijarPiezasTransmision(new Set([...deCamino, ...piezas.filter((p) => def(p.tipo)?.piezaTransmision).map((p) => p.uid)]));
+      }
+      pintar(prueba);
+    },
+    repeticion: () => pantalla.enRepeticion(grabacion?.marchaVista ?? null),
+  };
+}
+
 export function registrarBucle(ctx: Contexto): void {
   const { raiz, escena, entrada, medidor, def, ui, taller, panelBanco, modoVia, pantallaConvoy, gestoGizmo } = ctx;
   let cuadro = 0;
@@ -106,6 +171,8 @@ export function registrarBucle(ctx: Contexto): void {
     verPorDentro: () => entrada.pulsarUnaVez('verPorDentro', ctx.esTactil() ? 'toque' : 'raton'),
     alTaller: () => entrada.pulsarUnaVez('subirNivel', ctx.esTactil() ? 'toque' : 'raton'),
   });
+  // F19: las marchas.
+  const marchas = registrarMarchas(ctx);
   const quieto = new AvisoQuieto();
   let conMotorUI = false;
   let ultimoHud = 0;
@@ -170,6 +237,7 @@ export function registrarBucle(ctx: Contexto): void {
       if (repe?.abierta) {
         // F15: la escena la mueve el reproductor. Ni física, ni telemetría, ni avisos; el sonido calla solo.
         repe.cuadro(dt);
+        marchas.repeticion();
         sonarCuadro(dt, 0);
         escena.dibujar();
         return;
@@ -179,6 +247,7 @@ export function registrarBucle(ctx: Contexto): void {
       if (!prueba && conMotorUI) {
         conMotorUI = false;
         motorUI.mostrar(null);
+        marchas.hud(null);
       }
       const enPausa = !!repe?.enPausa;
       // En pausa se dibuja el último paso, quieto (`alfa` seguiría moviéndose entre los dos últimos).
@@ -186,6 +255,8 @@ export function registrarBucle(ctx: Contexto): void {
       prueba?.dibujar(enPausa ? 1 : alfa, dt);
       // F12: los chevrones de las Cintas del vehículo corren en la prueba (quietas sin `?f12`: `escena.cintasQuietas`).
       if (prueba) escena.avanzarCintas(dt);
+      // F19: el cardán, los semiejes y sus marcas siguen a la física.
+      if (prueba?.telemetria.transmisiones) escena.transmision.poner(prueba.telemetria.transmisiones);
       if (prueba && dibujoEnganches) dibujoEnganches.actualizar(prueba.sim.puntosEnganches());
       ctx.capas?.actualizar(ahora);
       modoVia.cuadro();
@@ -205,6 +276,7 @@ export function registrarBucle(ctx: Contexto): void {
         ui.mostrarHUD(prueba.cifrasHUD(medidor.fps));
         conMotorUI = true;
         motorUI.mostrar(estadoDeMotores(ctx, prueba, quieto, ahora));
+        marchas.hud(prueba);
         // F12: la banda de avisos sigue el borde de abajo del HUD (su alto cambia con sus avisos).
         ctx.bandaAvisos?.colocar();
         ctx.toquePrueba?.refrescar();

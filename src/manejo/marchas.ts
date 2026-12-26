@@ -129,6 +129,15 @@ export class MandoMarchas {
     return c ? { modo: c.modo, pedida: c.pedida } : null;
   }
 
+  /** Las vueltas del corte de ese motor, en rpm; null si no tiene caja. */
+  rpmCorteDe(motor: Uid): number | null {
+    return this.cajas.get(motor)?.motor.rpmCorte ?? null;
+  }
+  /** ¿Va tan despacio que entra la reversa? */
+  get parado(): boolean {
+    return Math.abs(this.avanceMs) <= PARADO_PARA_REVERSA_MS;
+  }
+
   private poner(motor: Uid, c: UnaCaja, modo: ModoMarcha, pedida: number): void {
     [c.modo, c.pedida, c.fijado] = [modo, pedida, false];
     this.fijar({ modo, pedida }, motor);

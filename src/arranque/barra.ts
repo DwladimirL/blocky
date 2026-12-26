@@ -7,6 +7,45 @@ import { CapaSubelementos } from '../render/subelementos';
 import type { DatosBarra } from '../ui/barra-contextual';
 import type { Contexto } from './contexto';
 
+/**
+ * F19 (`Marchas.md`, primer nivel al manejar): «Gráficas» y «Sonido» en el menú «Más» mientras se prueba, para que sus botones no ocupen la pantalla. Cada fila toca el botón de siempre
+ * (`src/ui/telemetria.ts`, `src/audio/registro.ts`), que en la prueba está escondido; en el teléfono siguen los dos a la vista. Repetirla no pone las filas dos veces.
+ */
+export function ponerMasDePrueba(doc: Document | undefined = globalThis.document): void {
+  if (!doc) return;
+  const menu = doc.querySelector<HTMLElement>('[data-prueba="menu-mas"]');
+  const mas = doc.querySelector<HTMLElement>('[data-prueba="primeros-mas"]');
+  if (!menu || !mas || menu.querySelector('.bl-mas-prueba')) return;
+  const filas = [
+    { prueba: 'mas-graficas', boton: '.bl-telemetria__boton', texto: () => 'Gráficas', puesto: (b: HTMLElement) => b.getAttribute('aria-expanded') === 'true' },
+    { prueba: 'mas-silencio', boton: '.bl-sonido__boton', texto: (si: boolean) => (si ? 'Sonido encendido' : 'Sonido apagado'), puesto: (b: HTMLElement) => /encendido/.test(b.getAttribute('aria-label') ?? '') },
+  ].map((f) => {
+    const fila = doc.createElement('button');
+    fila.type = 'button';
+    fila.className = 'bl-pp-mas__item bl-mas-prueba';
+    fila.setAttribute('role', 'menuitemcheckbox');
+    fila.dataset.prueba = f.prueba;
+    const pintar = () => {
+      const b = doc.querySelector<HTMLElement>(f.boton);
+      const si = !!b && f.puesto(b);
+      fila.setAttribute('aria-checked', String(si));
+      fila.textContent = f.texto(si);
+    };
+    fila.addEventListener('click', () => {
+      doc.querySelector<HTMLElement>(f.boton)?.click();
+      menu.hidden = true;
+      mas.setAttribute('aria-expanded', 'false');
+      pintar();
+    });
+    return { fila, pintar };
+  });
+  menu.prepend(...filas.map((f) => f.fila));
+  const pintarTodas = () => filas.forEach((f) => f.pintar());
+  // Antes de que el menú se abra: el sonido también se apaga con Mayús + M.
+  mas.addEventListener('click', pintarTodas, { capture: true });
+  pintarTodas();
+}
+
 export function registrarBarra(ctx: Contexto): void {
   const { escena, entrada, modelo, def, ui, taller, camaraUI } = ctx;
   taller.ponerProyeccionEjes(() => {

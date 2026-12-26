@@ -65,7 +65,7 @@ export class ModoTexto {
     private readonly ganchos: GanchosModoTexto,
     private readonly panel: HTMLElement,
   ) {
-    this.elemento = el('div', 'bl-texto-modo');
+    this.elemento = el('div', 'bl-texto-modo bl-logica-texto');
     const cuerpo = el('div', 'bl-logica__cuerpo bl-texto-modo__cuerpo');
     this.caja = el('div', 'bl-texto code', undefined, { 'data-prueba': 'texto' });
     this.espejo = el('div', 'bl-texto__espejo', undefined, { 'aria-hidden': 'true' });
