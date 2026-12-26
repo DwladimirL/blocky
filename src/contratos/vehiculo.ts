@@ -3,6 +3,8 @@ import type { ConfiguracionMotorCilindros, EscapePieza, HelicePieza, IdMaterial,
 import { esUnionAcople, idMedidaBienFormado, IDS_MATERIAL, MAX_MEDIDAS_POR_PIEZA, problemaDeMedida } from './catalogo';
 import type { Uid, Vec3 } from './comunes';
 import type { DescarteF18, KitVehiculo } from './kit';
+import type { ConfigTransmision, DescarteF19, Giro } from './transmision';
+import { girosConSusPiezas } from './transmision';
 import type { LogicaVehiculo } from './logica';
 import type { MallaPieza } from './malla';
 import type { ParejaUnida } from './conectores';
@@ -171,6 +173,11 @@ export interface PiezaColocada {
   medidas?: MedidasPieza;
   /** F17 (D-148, D-156, campo añadido, opcional): el id del conjunto al que pertenece (`GrafoVehiculo.conjuntos`). Una pieza está en uno o en ninguno. */
   conjunto?: string;
+  /**
+   * F19 (D-174, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): lo que se cambió en un acople, una caja, un cardán o un diferencial. Ausente: a la medida del motor y con lo de
+   * fábrica. Lo que no vale se quita al leer el plano (`descartarF19MalArmado` de `transmision.ts`).
+   */
+  transmision?: ConfigTransmision;
 }
 
 /**
@@ -212,12 +219,15 @@ export function piezasDeConjunto(grafo: Pick<GrafoVehiculo, 'piezas'>, id: strin
 export function vehiculoParcial(grafo: GrafoVehiculo, ver: (p: PiezaColocada) => boolean): GrafoVehiculo {
   const piezas = grafo.piezas.filter(ver);
   const hay = new Set(piezas.map((p) => p.uid));
+  const { giros: todos, ...resto } = grafo;
+  const giros = girosConSusPiezas(todos ?? [], piezas);
   return {
-    ...grafo,
+    ...resto,
     piezas,
     uniones: grafo.uniones.filter((u) => hay.has(u.a.pieza) && hay.has(u.b.pieza)),
     cables: grafo.cables.filter((c) => hay.has(c.desde) && hay.has(c.hasta)),
     controles: grafo.controles.filter((c) => hay.has(c.pieza)),
+    ...(giros.length ? { giros } : {}),
   };
 }
 
@@ -508,6 +518,11 @@ export interface Union {
    * Ausente: una unión como las de siempre. Mal armado, se descarta solo él al leer el plano (`descartarF16MalArmado`).
    */
   conector?: ParejaUnida;
+  /**
+   * F19 (D-178, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): esta articulación se mueve también al manejar. La pone «Unir» desde F19; ausente, queda rígida fuera del
+   * banco, como siempre. Que la lleve no basta: `mecanismos-vivos` puede dejarla rígida igual, y dice por qué (`src/contratos/vivos.ts`).
+   */
+  viva?: true;
 }
 
 /** Tope del recorrido de una corredera que acepta un archivo, en m. */
@@ -634,6 +649,18 @@ export interface GrafoVehiculo {
    * prueba y se comparte igual. Se lee con `etapasDe` (`src/contratos/kit.ts`), que lo ajusta a las piezas de ahora. Mal armado, se descarta al leer (`descartarF18MalArmado`).
    */
   kit?: KitVehiculo;
+  /**
+   * F19 (D-173, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): los giros que no sostienen nada, el extremo lejano de un cardán y los semiejes. Ausente si no hay ninguno. Uno
+   * que no vale se quita al leer el plano (`descartarF19MalArmado`).
+   */
+  giros?: Giro[];
+  /** F19 (D-180, campo añadido, opcional): la transmisión de este vehículo no se rompe por más que se le exija. Ausente: se puede romper. */
+  irrompible?: true;
+  /**
+   * F19 (D-178, campo añadido, opcional): el jugador ya decidió qué articulaciones van rígidas: tocó «Dejar igual» en un plano de antes o «Rígida al manejar». Ausente, y con
+   * articulaciones sin `viva`, el plano es de antes y se ofrece soltarlas.
+   */
+  vivasDecididas?: true;
 }
 
 /** Forma del JSON guardado. `version` sube cuando cambia el grafo; los planos viejos se migran al cargar. */
@@ -671,6 +698,8 @@ export type ResultadoLectura =
       descartesF17?: DescarteF17[];
       /** F18 (D-159): el kit que se quitó por venir roto, o el nombre de una etapa que no valía, con su motivo (`motivoDescartesF18` de `kit.ts`). */
       descartesF18?: DescarteF18[];
+      /** F19: lo que se quitó de los giros, los ajustes de transmisión, `viva` e `irrompible`, con su motivo (`motivoDescartesF19` de `transmision.ts`). */
+      descartesF19?: DescarteF19[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**

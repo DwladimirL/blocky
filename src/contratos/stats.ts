@@ -1,4 +1,5 @@
 // Contrato del nodo `calculo-stats` (MAPA.md, D-6): hoja de stats y diferencia entre dos grafos.
+import { nombreMarcha } from './transmision';
 
 export const CLAVES_STAT = [
   'masa',
@@ -77,4 +78,44 @@ export interface DiferenciaStats {
   antes: HojaStats;
   despues: HojaStats;
   cambios: CambioStat[];
+}
+
+// — F19 (D-172, BL-T19-CONTRATOS): las cifras de una transmisión armada. Van aparte de `HojaStats`, que siempre trae todas sus claves: un vehículo sin ella no las tiene. —
+
+export interface CifrasDeMarcha {
+  /** Como en `MarchaPuesta`: −1 la reversa, de 1 en adelante las demás. */
+  marcha: number;
+  /** Vueltas que entran en la caja por cada vuelta que sale. */
+  relacion: number;
+  /** Lo más que llega a las ruedas entre todas en esa marcha. */
+  parRuedas: Cifra;
+  /** Hasta dónde llega con el motor en el corte. */
+  velocidad: Cifra;
+}
+export interface HojaTransmision {
+  /** Lo más que llega a las ruedas entre todas, en la marcha que más empuja. */
+  parRuedas: Cifra;
+  /** Una por marcha de la caja; vacía si no hay caja. */
+  marchas: CifrasDeMarcha[];
+}
+
+/**
+ * La hoja de una transmisión con las cifras ya calculadas. Un valor null, o que no es finito, sale «—» con `motivo` (la frase de lo que falta, `FaltaGiro.motivo`), nunca 0. Pura.
+ */
+export function hojaTransmision(marchas: readonly { marcha: number; relacion: number; parRuedasNm: number | null; kmh: number | null }[], motivo = 'no se puede calcular con lo que hay'): HojaTransmision {
+  const cifra = (nombre: string, x: number | null, unidad: string, queLaMueve: string): Cifra => {
+    const valor = x !== null && Number.isFinite(x) ? x : null;
+    return { nombre, valor, unidad, estimada: true, queLaMueve, ...(valor === null ? { motivo } : {}), decimales: 0 };
+  };
+  const QUE_MUEVE_EL_PAR = 'Sube con más par del motor y con relaciones más altas en la caja y en el diferencial; baja con relaciones más bajas.';
+  const pares = marchas.flatMap((m) => (m.parRuedasNm !== null && Number.isFinite(m.parRuedasNm) ? [m.parRuedasNm] : []));
+  return {
+    parRuedas: cifra('Par en las ruedas', pares.length ? Math.max(...pares) : null, 'N·m', QUE_MUEVE_EL_PAR),
+    marchas: marchas.map(({ marcha, relacion, parRuedasNm, kmh }) => ({
+      marcha,
+      relacion,
+      parRuedas: cifra(`Par en ${nombreMarcha(marcha)}`, parRuedasNm, 'N·m', QUE_MUEVE_EL_PAR),
+      velocidad: cifra(`Velocidad en ${nombreMarcha(marcha)}`, kmh, 'km/h', 'Sube con una relación más baja, ruedas más grandes o un motor que gira más; baja al revés.'),
+    })),
+  };
 }

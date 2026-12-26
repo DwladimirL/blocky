@@ -1,9 +1,10 @@
 // Serialización JSON versionada del grafo (nodo `modelo-vehiculo`, D-10).
 import { descartarF18MalArmado } from '../contratos/kit';
+import { descartarF19MalArmado, type PapelTransmision } from '../contratos/transmision';
 import type { CintaPieza, MedidaAjustable } from '../contratos/catalogo';
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
 import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas, descartarDanoMalArmado, descartarF16MalArmado, descartarF17MalArmado } from '../contratos/vehiculo';
-import { medidasDeTipo } from '../catalogo';
+import { CATALOGO_F13, medidasDeTipo } from '../catalogo';
 import { cintaDeTipo } from '../catalogo/cinta';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
@@ -19,6 +20,13 @@ export function aTexto(grafo: GrafoVehiculo): string {
 /** Migraciones de versión en versión: `MIGRACIONES[n]` pasa de n a n+1. Vacío mientras solo exista la 1. */
 const MIGRACIONES: Record<number, (g: unknown) => unknown> = {};
 
+let papelPorTipo: Map<string, PapelTransmision | null> | null = null;
+/** F19: el papel en la transmisión de un tipo de pieza; null si no es de ella, `undefined` si el tipo no está en el catálogo. */
+function papelDeTipo(tipo: string): PapelTransmision | null | undefined {
+  papelPorTipo ??= new Map(CATALOGO_F13.piezas.map((d) => [d.id, d.piezaTransmision?.papel ?? null]));
+  return papelPorTipo.get(tipo);
+}
+
 function esGrafo(x: unknown): x is GrafoVehiculo {
   if (!x || typeof x !== 'object') return false;
   const g = x as Record<string, unknown>;
@@ -33,12 +41,15 @@ function esGrafo(x: unknown): x is GrafoVehiculo {
  * definición). Un plano de F10 o F11 no trae cintas y se abre igual.
  * F17 (D-156): los conjuntos y las medidas de cada pieza se comprueban con `descartarF17MalArmado` y las medidas ajustables de su tipo (`medidasDe`, por defecto las del
  * catálogo, `medidasDeTipo`); lo que no vale va a `descartesF17`. Un plano de antes no los trae y se abre igual.
+ * F19 (D-173, D-178): los giros, los ajustes de transmisión, `viva` e `irrompible` se comprueban con `descartarF19MalArmado` y el papel de cada tipo (`papelDe`, por defecto el
+ * del catálogo); lo que no vale va a `descartesF19`.
  */
 export function leerGrafo(
   datos: unknown,
   tipoExiste: (tipo: string) => boolean,
   cintaDe: (tipo: string) => CintaPieza | undefined = cintaDeTipo,
   medidasDe: (tipo: string) => readonly MedidaAjustable[] | undefined = medidasDeTipo,
+  papelDe: (tipo: string) => PapelTransmision | null | undefined = papelDeTipo,
 ): ResultadoLectura {
   let obj: unknown = datos;
   if (typeof datos === 'string') {
@@ -141,7 +152,7 @@ export function leerGrafo(
   // F16 (D-138, D-143, pedido de BL-T16-CONTRATOS): los dibujos que ya no son los de su malla y los conectores mal armados se quitan aquí, a la vista; repetirlo no
   // cambia nada (hoy `descartarDanoMalArmado` también lo llama).
   // F18 (D-159): el kit, al final: sus etapas nombran las piezas que quedaron.
-  return descartarF18MalArmado(descartarF17MalArmado(descartarF16MalArmado(descartarDanoMalArmado(conCintas)), medidasDe));
+  return descartarF19MalArmado(descartarF18MalArmado(descartarF17MalArmado(descartarF16MalArmado(descartarDanoMalArmado(conCintas)), medidasDe)), papelDe);
 }
 
 /** F13: por qué se quitó el daño de un plano, para el aviso al abrirlo: «» si no se quitó nada. Pura. */

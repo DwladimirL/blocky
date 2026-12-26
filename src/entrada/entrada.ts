@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_F17, TECLAS_F18, FRENTE_DE_BOTON_F18, FRENTES_F18, TECLAS_REPETICION, type BotonF18, type EstadoTeclaMesa, type FrenteF18, type ModoAyuda } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_F17, TECLAS_F18, FRENTE_DE_BOTON_F18, FRENTES_F18, TECLAS_F19, FRENTE_DE_BOTON_F19, FRENTES_F19, TECLAS_REPETICION, type BotonF18, type BotonF19, type EstadoTeclaMesa, type FrenteF18, type FrenteF19, type ModoAyuda } from '../contratos/entrada';
 import type { GuiaEncaje } from '../contratos/conectores';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
@@ -251,6 +251,10 @@ const REPITEN_F17 = new Set<BotonEntrada>(['medidaMas', 'medidaMenos']);
 const F18: Record<FrenteF18, Map<string, BotonF18>> = { kit: new Map(), separar: new Map(), paleta: new Map(), instrucciones: new Map() };
 for (const [b, teclas] of Object.entries(TECLAS_F18) as [BotonF18, readonly string[]][]) for (const t of teclas) F18[FRENTE_DE_BOTON_F18[b]].set(t, b);
 
+/** F19 (`TECLAS_F19`): las teclas de cada frente. */
+const F19: Record<FrenteF19, Map<string, BotonF19>> = { marchas: new Map(), caja: new Map(), camino: new Map() };
+for (const [b, teclas] of Object.entries(TECLAS_F19) as [BotonF19, readonly string[]][]) for (const t of teclas) F19[FRENTE_DE_BOTON_F19[b]].set(t, b);
+
 /** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
 export function claveDeTecla(codigo: string, mod: Modificadores): string {
   return `${mod.alt ? 'Alt+' : ''}${mod.shift ? 'Shift+' : ''}${codigo}`;
@@ -290,6 +294,8 @@ export class EstadoEntrada {
   private consultaGuia: (() => boolean) | null = null;
   /** F18: ¿vale ahora la tecla de ese botón? Se pregunta a su frente en cada tecla; sin consulta, nunca. */
   private consultasF18: Partial<Record<FrenteF18, (boton: BotonF18) => boolean>> = {};
+  /** F19: ¿vale ahora la tecla de ese botón? Se pregunta a su frente en cada tecla; sin consulta, nunca. */
+  private consultasF19: Partial<Record<FrenteF19, (boton: BotonF19) => boolean>> = {};
   /** F15: la repetición está abierta (su tabla de teclas es la única que vale) y la prueba quedó en pausa al volver de ella (Espacio la sigue). */
   private repeticion = false;
   private pausa = false;
@@ -405,6 +411,24 @@ export class EstadoEntrada {
     return null;
   }
 
+  /** F19 (`TECLAS_F19`): quién dice si la tecla de cada botón de ese frente vale ahora. Sin consulta, cada tecla hace lo de siempre. null la quita. */
+  fijarConsultaF19(frente: FrenteF19, f: ((boton: BotonF19) => boolean) | null): void {
+    if (f) this.consultasF19[frente] = f;
+    else delete this.consultasF19[frente];
+  }
+
+  /** F19: el botón de una tecla, o null: las marchas en la prueba; el camino y la caja, en el taller fuera del modo «Vía». */
+  private botonF19(codigo: string, mod: Modificadores): BotonF19 | null {
+    if (mod.ctrl || (this.modoVia && this.perfil.modo === 'taller')) return null;
+    const clave = claveDeTecla(codigo, mod);
+    for (const frente of FRENTES_F19) {
+      if (this.perfil.modo !== (frente === 'marchas' ? 'manejo' : 'taller')) continue;
+      const b = F19[frente].get(clave);
+      if (b && this.consultasF19[frente]?.(b)) return b;
+    }
+    return null;
+  }
+
   get modelandoMalla(): boolean {
     return this.modelarMalla;
   }
@@ -485,6 +509,13 @@ export class EstadoEntrada {
     const f17 = bajando ? this.botonF17(codigo, mod) : null;
     if (f17) {
       if (!repetida || REPITEN_F17.has(f17)) this.botonesUnaVez.add(f17);
+      this.fuente = 'teclado';
+      return true;
+    }
+    // F19: las marchas, el camino y la caja. Una vez por pulsación: mantener la tecla no sigue subiendo.
+    const f19 = bajando ? this.botonF19(codigo, mod) : null;
+    if (f19) {
+      if (!repetida) this.botonesUnaVez.add(f19);
       this.fuente = 'teclado';
       return true;
     }

@@ -111,6 +111,15 @@ export const BOTONES = [
   'paletaBuscar',
   'etapaSiguiente',
   'etapaAnterior',
+  // F19 (BL-T19-CONTRATOS, D-179): subir y bajar la marcha y pasar de automático a manual, en la prueba. Aditivo. Teclas en `TECLAS_F19`, de contexto.
+  'marchaSubir',
+  'marchaBajar',
+  'marchaModo',
+  // F19 (diseño de BL-P16): poner lo que le falta al camino de la fuerza en el taller, y la caja que se arma en la mesa.
+  'caminoPoner',
+  'caminoCompletar',
+  'cajaSeguir',
+  'cajaMarcha',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -461,6 +470,40 @@ export const TECLAS_F18 = {
  */
 export const TECLAS_F18_DE_CONTEXTO = ['KeyQ', 'Shift+KeyQ', 'Shift+KeyU'] as const;
 
+// — F19 (BL-T19-CONTRATOS, D-177, D-179): las marchas en la prueba, el camino de la fuerza en el taller y la caja en la mesa —
+
+/** Los frentes de F19 con teclas. Cada uno engancha su consulta (`EstadoEntrada.fijarConsultaF19`) y llama a `mostrarEnAyuda` con su nombre. Si dos quieren la misma tecla, gana el primero. */
+export const FRENTES_F19 = ['marchas', 'caja', 'camino'] as const;
+export type FrenteF19 = (typeof FRENTES_F19)[number];
+
+/** Los botones de F19, en el orden de `BOTONES`. Con toque los pulsan los botones en pantalla (`pulsarUnaVez`). */
+export const BOTONES_F19 = ['marchaSubir', 'marchaBajar', 'marchaModo', 'caminoPoner', 'caminoCompletar', 'cajaSeguir', 'cajaMarcha'] as const satisfies readonly BotonEntrada[];
+export type BotonF19 = (typeof BOTONES_F19)[number];
+export const FRENTE_DE_BOTON_F19 = {
+  marchaSubir: 'marchas',
+  marchaBajar: 'marchas',
+  marchaModo: 'marchas',
+  caminoPoner: 'camino',
+  caminoCompletar: 'camino',
+  cajaSeguir: 'caja',
+  cajaMarcha: 'caja',
+} as const satisfies Record<BotonF19, FrenteF19>;
+
+/**
+ * Las teclas de F19, con el formato de `TECLAS_TALLER_F9`. Cada una vale solo si su frente dice que sí. Las de `marchas`, en la prueba, donde ninguna tenía uso; las demás, en el taller
+ * (fuera del modo «Vía»), después del kit y de la guía del motor: con un kit abierto, Q, Mayús + Q y «.» son suyas. `cajaSeguir` hace lo que ofrece el panel de la caja: arreglarla o
+ * llevarla al carro.
+ */
+export const TECLAS_F19 = {
+  marchaSubir: ['Period'],
+  marchaBajar: ['Comma'],
+  marchaModo: ['KeyZ'],
+  caminoPoner: ['KeyQ'],
+  caminoCompletar: ['Shift+KeyQ'],
+  cajaSeguir: ['KeyQ'],
+  cajaMarcha: ['Period'],
+} as const satisfies Record<BotonF19, readonly string[]>;
+
 /** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía», «Mundo · Objetos» (dentro de la Vía, F12) y la repetición (F15). */
 export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo' | 'repeticion';
 export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo', 'repeticion'] as const satisfies readonly ModoAyuda[];
@@ -639,6 +682,13 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   paletaBuscar: { texto: 'Buscar una pieza', grupo: 'piezas' },
   etapaSiguiente: { texto: 'Pasar la pieza a la etapa siguiente', grupo: 'elegir' },
   etapaAnterior: { texto: 'Pasar la pieza a la etapa anterior', grupo: 'elegir' },
+  marchaSubir: { texto: 'Subir una marcha', grupo: 'manejo' },
+  marchaBajar: { texto: 'Bajar una marcha', grupo: 'manejo' },
+  marchaModo: { texto: 'Cambios automáticos o a mano', grupo: 'manejo' },
+  caminoPoner: { texto: 'Poner la pieza que falta en la transmisión', grupo: 'mecanismos' },
+  caminoCompletar: { texto: 'Poner todo lo que falta en la transmisión', grupo: 'mecanismos' },
+  cajaSeguir: { texto: 'Arreglar la caja o llevarla al carro', grupo: 'mecanismos' },
+  cajaMarcha: { texto: 'Cambiar de marcha en la mesa', grupo: 'mecanismos' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },
