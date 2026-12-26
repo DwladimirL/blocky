@@ -16,6 +16,7 @@ import { engordar, geoBrida, geoColector, geoTubo, haz, juntar, panza, radioHaz,
 import { Camaras, carcasa, geoCarcasa, geoCorona, geoExcentrica, geoPinon, geoPlaca, geoRotor, geoSello, medidasRotor, poseRotor, type MedidasRotor } from './escena-rotor';
 import { TrenEnEscena, engrane, type CuadroTren } from './escena-tren';
 import { ElectricoEnEscena, medidasElectrico } from './escena-electrico';
+import { ValvulasEnEscena } from './escena-valvulas';
 import type { Meneo } from './vibracion';
 
 const RAD = Math.PI / 180;
@@ -138,11 +139,7 @@ export function bajaPiston(a: number, r: number, l: number): number {
   return r + l - (r * Math.cos(a) + Math.sqrt(l * l - (r * Math.sin(a)) ** 2));
 }
 
-/** Cuánto abre una válvula (0 a 1) a `g` grados del ciclo, con su punto más alto en `centro` y `dura` grados abierta. */
-export function abreValvula(g: number, centro: number, dura: number): number {
-  const d = Math.abs((((g - centro) % 720) + 1080) % 720 - 360);
-  return d < dura / 2 ? Math.cos((Math.PI * d) / dura) ** 2 : 0;
-}
+export { abreValvula } from './escena-valvulas';
 
 /** Una bola de bordes suaves para el humo. */
 function bolaDeHumo(): THREE.DataTexture {
@@ -211,7 +208,7 @@ export class EscenaMotor {
   private sentido: 1 | -1 = 1;
   private partes: Parte[] = [];
   private embolos: Embolo[] = [];
-  private levas: THREE.Object3D[] = [];
+  private readonly valvulas = new ValvulasEnEscena();
   private turbinas: THREE.Object3D[] = [];
   private rotores: THREE.Object3D[] = [];
   private poleas: THREE.Object3D[] = [];
@@ -348,7 +345,7 @@ export class EscenaMotor {
     this.soporte.updateMatrixWorld(true);
     this.trozos = null;
     this.humoEdad = 9;
-    this.levas = [];
+    this.valvulas.empezar(c);
     this.turbinas = [];
     this.rotores = [];
     this.poleas = [];
@@ -392,6 +389,7 @@ export class EscenaMotor {
     const oscuro = this.mat('--piece-wheel', { metalness: 0.4 });
     const claro = this.mat('--piece-wing');
     const naranja = this.mat('--piece-motor');
+    const viva = this.mat('--accent');
     const munon = this.mat('--riel', { metalness: 0.6, roughness: 0.35 });
     const brazos = this.mat('--piece-wheel', { metalness: 0.4 });
     this.moviles = [claro, naranja, munon, brazos];
@@ -484,29 +482,10 @@ export class EscenaMotor {
       const fuego = new THREE.Mesh(new THREE.SphereGeometry(d * 0.42, 16, 10), new THREE.MeshBasicMaterial({ color: this.mat('--flujo-combustible').color, transparent: true, opacity: 0, depthWrite: false }));
       fuego.scale.y = 0.55;
       fuego.position.y = techo - d * 0.02;
-      const valvula = (lado: number, m: THREE.Material) => {
-        // De 2 a 5 por cilindro; con las impares, la de más es de admisión.
-        const cuantas = lado === -fuera ? Math.ceil(c.valvulas / 2) : Math.floor(c.valvulas / 2);
-        const rv = rVal * (cuantas === 1 ? 1.15 : cuantas === 2 ? 0.92 : 0.7);
-        const haz = new THREE.Group();
-        for (let q = 0; q < cuantas; q++) {
-          const zv = (q - (cuantas - 1) / 2) * rv * 2.2;
-          const plato = new THREE.Mesh(new THREE.CylinderGeometry(rv * 0.5, rv, d * 0.06, 16));
-          const vastago = new THREE.Mesh(new THREE.CylinderGeometry(rv * 0.17, rv * 0.17, d * 0.62, 8));
-          plato.position.z = zv;
-          vastago.position.set(0, d * 0.31, zv);
-          haz.add(plato, vastago);
-        }
-        const v = this.unaSola(haz, m);
-        v.position.set(lado * d * 0.23, techo, 0);
-        v.userData.y = techo;
-        g.add(v);
-        return v;
-      };
       const fuera = fueraDe(c, e);
       const deAire = this.mat('--aire-1');
       const deGas = this.mat('--forma-herramienta', { color: this.mat('--force-thrust').color });
-      const valvulas: Parte['valvulas'] = dosT ? null : [valvula(-fuera, deAire), valvula(fuera, deGas)];
+      const valvulas: Parte['valvulas'] = dosT ? null : this.valvulas.armar(c, e, g, { d, paso, techo, radio: r, fuera, frente: z(e) >= Math.max(...es.filter((x) => x.bancada === e.bancada && Math.abs(x.inclinacion - e.inclinacion) < 1).map(z)) - 0.01 }, { aire: deAire, gas: deGas, acero, oscuro, viva });
       /** Lo alto que está el puerto de escape de un dos tiempos: el pistón lo empieza a destapar ahí. */
       let salida = techo + d * 0.12;
       if (dosT) {
@@ -526,34 +505,6 @@ export class EscenaMotor {
           bujia.position.set(-d * 0.72, techo, 0);
         } else bujia.position.y = techo + d * 0.62;
         g.add(bujia);
-      } else for (const lado of [-1, 1]) {
-        // Cada válvula con su leva: la punta la empuja cuando abre.
-        const haz = new THREE.Group();
-        const base = this.malla(new THREE.CylinderGeometry(rVal * 0.75, rVal * 0.75, paso * 0.2, 18), acero, false);
-        base.rotation.x = Math.PI / 2;
-        const alza = Math.min(d * 0.25, c.levaAlzadaMm * MM * 1.4);
-        const punta = this.malla(new THREE.CylinderGeometry(rVal * 0.34, rVal * 0.34, paso * 0.2, 12), acero, false);
-        punta.rotation.x = Math.PI / 2;
-        punta.position.y = -(rVal * 0.4 + alza);
-        const lomo = this.malla(new THREE.BoxGeometry(rVal * 0.9, rVal * 0.5 + alza, paso * 0.2), acero, false);
-        lomo.position.y = -(rVal * 0.2 + alza * 0.5);
-        haz.add(base, punta, lomo);
-        if (c.levaDoble) {
-          // La brava va en medio, más angosta y más alta.
-          const altaB = Math.min(d * 0.3, c.levaAltaMm * MM * 1.4);
-          const brava = this.malla(new THREE.CylinderGeometry(rVal * 0.4, rVal * 0.4, paso * 0.09, 12), acero, false);
-          brava.rotation.x = Math.PI / 2;
-          brava.position.set(0, -(rVal * 0.4 + altaB), paso * 0.17);
-          const cuerpoB = this.malla(new THREE.BoxGeometry(rVal * 1.1, rVal * 0.5 + altaB, paso * 0.09), acero, false);
-          cuerpoB.position.set(0, -(rVal * 0.2 + altaB * 0.5), paso * 0.17);
-          haz.add(brava, cuerpoB);
-        }
-        const leva = this.unaSola(haz, acero);
-        leva.position.set(lado * d * 0.23, techo + d * 0.62 + rVal * 0.8, 0);
-        const centro = lado === fuera ? 360 - c.levaSeparacionGrados : 360 + c.levaSeparacionGrados;
-        leva.userData = { enciende: e.enciende, centro };
-        this.levas.push(leva);
-        g.add(leva);
       }
       if (c.toma === 'trompetas' && c.aspiracion === 'natural') {
         const boca = this.malla(new THREE.CylinderGeometry(d * 0.24, d * 0.13, d * 0.75, 20, 1, true), bronce, false);
@@ -572,6 +523,7 @@ export class EscenaMotor {
     });
     this.embolos = this.partes.flatMap((p) => p.embolos);
     this.ponerEstelas(this.embolos[0]!, geoGiros);
+    if (!dosT && !rotor) this.valvulas.terminar(c, this.motor, acero, this.mat('--aire-1', { metalness: 0.4, roughness: 0.3 }));
     // — Cárter —
     if (rotor) {
       // Una placa a cada lado de cada rotor.
@@ -1269,9 +1221,6 @@ export class EscenaMotor {
     const c = this.c!;
     for (const x of this.giros) x.g.rotation.z = -x.s * this.grados * RAD;
     if (this.trozos) return;
-    const brava = c.levaDoble && this.rpm >= c.levaCambioRpm;
-    const alzada = (brava ? c.levaAltaMm : c.levaAlzadaMm) * MM * 1.4;
-    const dura = brava ? c.levaAltaGrados : c.levaDuracionGrados;
     for (const q of this.embolos) {
       if (!q.biela) continue;
       const b = this.brazo(((((this.grados - q.enciende) % 720) + 720) % 720) * RAD);
@@ -1292,19 +1241,8 @@ export class EscenaMotor {
         p.fuego.rotation.z = va;
         continue;
       }
-      if (!p.valvulas) continue;
-      const ciclo = ((g % 720) + 720) % 720;
-      // Al que descansa, sus levas le pasan por encima sin empujar.
-      const quieto = this.duerme(p.e);
-      const esc = quieto ? 0 : abreValvula(ciclo, 360 - c.levaSeparacionGrados, dura);
-      const adm = quieto ? 0 : abreValvula(ciclo, 360 + c.levaSeparacionGrados, dura);
-      p.valvulas[0].position.y = p.valvulas[0].userData.y - adm * alzada;
-      p.valvulas[1].position.y = p.valvulas[1].userData.y - esc * alzada;
     }
-    for (const v of this.levas) {
-      const ciclo = this.grados - v.userData.enciende - v.userData.centro;
-      v.rotation.z = (-ciclo / 2) * RAD;
-    }
+    this.valvulas.posar(c, this.grados, this.rpm, (e) => this.duerme(e));
   }
 
   private readonly m1 = new THREE.Matrix4();

@@ -4,6 +4,7 @@ import { calcular, HP_POR_KW } from './calculo';
 import { anguloIdealX, encendidos, ordenesPosibles, type OrdenPosible } from './encendido';
 import type { Texto } from './fichas';
 import { aLaMedida } from './transmision';
+import { sinLevas } from './valvulas';
 
 export interface Modificacion {
   id: string;
@@ -53,9 +54,14 @@ export const MODIFICACIONES: readonly Modificacion[] = [
     id: 'levas',
     nombre: (c) => (llevaValvulas(c) ? 'Levas bravas' : 'Puertos más grandes'),
     dice: (c) => (llevaValvulas(c) ? 'abren más y por más tiempo: ralentí cojo' : 'más fuerza arriba y menos abajo'),
-    hace: (c) => (c.levaDuracionGrados >= 325 ? null : { ...suma(c, 'levaDuracionGrados', 14), ...(llevaValvulas(c) && suma(c, 'levaAlzadaMm', 1)), ...suma(c, 'levaSeparacionGrados', -2) }),
+    hace: (c) => (c.levaDuracionGrados >= 325 || (llevaValvulas(c) && sinLevas(c)) ? null : { ...suma(c, 'levaDuracionGrados', 14), ...(llevaValvulas(c) && suma(c, 'levaAlzadaMm', 1)), ...suma(c, 'levaSeparacionGrados', -2) }),
   },
-  { id: 'leva-doble', nombre: 'Leva doble', dice: 'mansa abajo; arriba entra otra más brava', hace: (c) => (llevaValvulas(c) && !c.levaDoble ? conDobleLeva(c) : null) },
+  { id: 'leva-doble', nombre: 'Leva doble', dice: 'mansa abajo; arriba entra otra más brava', hace: (c) => (llevaValvulas(c) && !c.levaDoble && !sinLevas(c) ? conDobleLeva(c) : null) },
+  { id: 'leva-variable', nombre: 'Levas variables', dice: 'se adelantan y se atrasan solas: más fuerza abajo', hace: (c) => (llevaValvulas(c) && !sinLevas(c) && c.levaVariable !== 'ambas' ? { levaVariable: 'ambas' } : null) },
+  { id: 'valvulas', nombre: 'Válvulas más grandes', dice: 'más aire arriba y menos fuerza abajo', hace: (c) => (llevaValvulas(c) ? suma(c, 'valvulaPct', 6) : null) },
+  { id: 'resortes', nombre: 'Válvulas de carreras', dice: 'de titanio y con resortes de aire: no flotan', hace: (c) => (llevaValvulas(c) && !sinLevas(c) && !(c.valvulaMaterial === 'titanio' && c.resortes === 'aire') ? { valvulaMaterial: 'titanio', resortes: 'aire' } : null) },
+  { id: 'sin-levas', nombre: 'Quitarle las levas', dice: 'cada válvula abre sola, cuando la computadora quiere', hace: (c) => (llevaValvulas(c) && !sinLevas(c) ? { mando: 'sueltas', levaDoble: false, levaVariable: 'fija', resortes: 'medida' } : null) },
+  { id: 'varillas', nombre: 'A la antigua', dice: 'una leva en el bloque, varillas y dos válvulas: menos fuerza y mucho tic tic', hace: (c) => (llevaValvulas(c) && c.mando !== 'varillas' ? { mando: 'varillas', valvulas: 2 } : null) },
   {
     id: 'orden',
     nombre: 'Otro orden de encendido',
@@ -224,6 +230,7 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
       acople: uno(['embrague', 'embrague', 'convertidor']),
       descansa: azar() > 0.8,
       ...(azar() > 0.75 && { electricoKw: uno([50, 100, 200, 300]), electricoNm: uno([150, 250, 400]), bateriaKwh: uno([1, 2, 5]), ayuda: uno(['rellena', 'empuja'] as const) }),
+      ...(azar() > 0.6 && { mando: uno(['varillas', 'sueltas', 'cabeza'] as const), levaVariable: uno(['fija', 'ambas'] as const), resortes: uno(['medida', 'medida', 'aire', 'sin'] as const) }),
     });
     const ordenes = ordenesPosibles(c);
     if (ordenes.length && azar() > 0.7) c.orden = uno(ordenes).orden;

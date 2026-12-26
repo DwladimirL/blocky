@@ -6,7 +6,8 @@ import { INTERNOS, admiteDescanso, deCarter, despiertos, esOpuesto, esRotativo, 
 import { golpesPorCiclo } from './encendido';
 import { JULIOS_POR_KWH, RINDE, bateriaKg, empujaNm, llevaElectrico, parElectricoNm } from './electrico';
 import { TrenMotriz } from './tren-motriz';
-import { HP_POR_KW, calcular, compresorBar, compresorPuesto, detonacion, empujeBar, parFrenoNm, parNm, presionBar, turboBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
+import { rpmFlota, sinLevas } from './valvulas';
+import { HP_POR_KW, calcular, compresorBar, compresorPuesto, conFlote, detonacion, empujeBar, parFrenoNm, parNm, presionBar, turboBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
 
 export type Suceso = 'arranque' | 'enciende' | 'apaga' | 'cambio-sube' | 'cambio-baja' | 'mete' | 'saca' | 'engrana' | 'holgura' | 'soplo' | 'revienta' | 'no-enciende' | 'rompe-tren';
 export type EstadoMotor = 'apagado' | 'arrancando' | 'encendido' | 'roto';
@@ -26,8 +27,6 @@ const AMBIENTE_C = 25;
 const NITROSO_KGS = 0.06;
 const RAD_S = Math.PI / 30;
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-/** Los resortes de las válvulas van hechos para el corte, con este margen. De ahí en adelante las válvulas flotan. */
-export const FLOTAN = 1.1;
 /** El anti-lag trabaja desde esta parte del corte, guarda esta parte de la presión y la turbina lo aguanta estos segundos seguidos. Valores del juego. */
 const ANTILAG_DESDE = 0.35;
 const ANTILAG_GUARDA = 0.72;
@@ -54,6 +53,8 @@ export class Marcha {
   /** 0 es punto muerto. */
   marcha = 0;
   bar = 0;
+  /** Vueltas desde las que las válvulas ya no siguen a la leva. */
+  flotan = 1e9;
   /** De 0 a 1: a 1 el motor se rompe. */
   dano = 0;
   causa = '';
@@ -206,6 +207,7 @@ export class Marcha {
 
   /** Las curvas ya calculadas cada 1 % del giro: el paso de 1 ms solo interpola. */
   private tabular() {
+    this.flotan = rpmFlota(this.c);
     const n = 100;
     const tope = this.c.rpmCorte * 1.6;
     const paso = tope / n;
@@ -215,12 +217,9 @@ export class Marcha {
       t.bar[i] = presionBar(this.c, rpm);
       t.turbo[i] = turboBar(this.c, rpm);
       t.compresor[i] = compresorBar(this.c, rpm);
-      // Con las válvulas flotando ya casi no entra aire.
-      const flota = 1 - 0.97 * limita((rpm / this.c.rpmCorte - FLOTAN) / 0.09, 0, 1);
-      const freno = parFrenoNm(this.c, rpm);
-      t.par[i] = (parNm(this.c, rpm, t.bar[i]!) + freno) * flota - freno;
-      t.atm[i] = (parNm(this.c, rpm, 0) + freno) * flota - freno;
-      t.freno[i] = freno;
+      t.par[i] = conFlote(this.c, rpm, parNm(this.c, rpm, t.bar[i]!));
+      t.atm[i] = conFlote(this.c, rpm, parNm(this.c, rpm, 0));
+      t.freno[i] = parFrenoNm(this.c, rpm);
     }
     return t;
   }
@@ -671,10 +670,10 @@ export class Marcha {
     const piston = velocidadPistonMs(c, this.rpm) / piezas.pistonMs - 1.02;
     const empuje = empujeBar(c, Math.max(0, this.par), this.r.cilindradaCm3) / piezas.empujeBar - 1.02;
     const de = gas > 0.6 ? detonacion(c, this.bar, c.nitrosoHp * this.chorro) - 2.5 : 0;
-    const flota = this.rpm / c.rpmCorte / FLOTAN - 1;
+    const flota = this.rpm / this.flotan - 1;
     const rotor = esRotativo(c);
     const causas: [number, string][] = [
-      [flota > 0 ? 0.08 + flota * 3 : 0, rotor ? 'Los sellos del rotor saltaron: a esas vueltas ya no se pegan a la carcasa. Sube el corte o vuelve a poner el limitador.' : llevaValvulas(c) ? 'Las válvulas flotaron: a esas vueltas el resorte no alcanza a cerrarlas y un pistón les pegó. Sube el corte o vuelve a poner el limitador.' : 'El pistón se pegó al cilindro: a esas vueltas la mezcla ya no alcanza a aceitarlo. Sube el corte o vuelve a poner el limitador.'],
+      [flota > 0 ? 0.08 + flota * 3 : 0, rotor ? 'Los sellos del rotor saltaron: a esas vueltas ya no se pegan a la carcasa. Sube el corte o vuelve a poner el limitador.' : llevaValvulas(c) ? `Las válvulas flotaron: a esas vueltas ${sinLevas(c) ? 'los actuadores no alcanzan' : 'el resorte no alcanza'} a cerrarlas y un pistón les pegó. ${this.flotan < c.rpmCorte ? (sinLevas(c) ? 'Ponlas de titanio o más chicas.' : 'Resortes más fuertes o válvulas de titanio.') : 'Sube el corte o vuelve a poner el limitador.'}` : 'El pistón se pegó al cilindro: a esas vueltas la mezcla ya no alcanza a aceitarlo. Sube el corte o vuelve a poner el limitador.'],
       [piston > 0 ? 0.15 + piston * 6 : 0, rotor ? 'Un sello del rotor se partió: giró más rápido de lo que aguantan las piezas.' : 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
       [empuje > 0 ? 0.12 + empuje * 2.5 : 0, rotor ? 'La carcasa se rajó: demasiado empuje para estas piezas.' : esOpuesto(c) ? 'El cilindro se rajó por el medio: demasiado empuje para estas piezas.' : 'La culata voló: demasiado empuje para estas piezas.'],
       [this.rojo > 1 ? 0.22 : 0, 'La turbina se deshizo: el anti-lag la tuvo al rojo demasiado tiempo. Dale gas de vez en cuando para que se enfríe.'],

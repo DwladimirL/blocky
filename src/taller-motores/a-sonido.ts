@@ -1,10 +1,11 @@
 // Taller de motores (F21) · del motor (sus piezas) a lo que necesita el sintetizador. Lo que cambia mientras anda sale de `sensacion.ts`. Puro.
-import { dosCiguenales, esOpuesto, llevaCompresor, llevaTurbo, type ConfigMotor, type TipoCompresor } from './modelo';
+import { dosCiguenales, esOpuesto, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor, type TipoCompresor } from './modelo';
 import type { ResultadoMotor } from './calculo';
 import { cojeraDe, encendidos, pulsos, seguidos } from './encendido';
 import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
 import type { ConfigSonido, VozCompresor } from './sintesis';
 import { llevaElectrico } from './electrico';
+import { valvulaMm } from './valvulas';
 
 /** La nota de cada compresor. Los de lóbulos sueltan bocanadas y rugen grave; los tornillos cantan más arriba y más limpio; el centrífugo silba como un turbo atado a las vueltas. A oído, sin medir en uno real. */
 const VOCES: Record<TipoCompresor, VozCompresor> = {
@@ -18,6 +19,15 @@ export const CADENA = { h: { dientes: 19, nivel: 0.09 }, opuestos: { dientes: 36
 
 /** Tirones por vuelta de un motor de ocho polos; los hechos para girar mucho llevan la mitad. Más par, más fuerte. Nivel, medido contra el escape. */
 const vozElectrica = (c: ConfigMotor) => (llevaElectrico(c) ? { porVuelta: c.rpmCorte > 9000 ? 12 : 24, nivel: 0.05 + 0.08 * Math.min(1, c.electricoNm / 500) } : null);
+
+/** Los golpecitos de las válvulas al cerrar. Las varillas y balancines tienen juego y suenan huecos; la leva que cierra a la fuerza, seco y metálico; el actuador, a aire que se suelta. Niveles medidos contra el escape. */
+function vozValvulas(c: ConfigMotor): ConfigSonido['valvulas'] {
+  if (!llevaValvulas(c)) return null;
+  const grande = Math.min(1.6, Math.max(0.6, valvulaMm(c).admision / 40));
+  if (c.mando === 'sueltas') return { nivel: 0.05, hz: 4200, duraS: 0.0035 };
+  if (c.resortes === 'sin') return { nivel: 0.052 * grande, hz: 3100 / grande ** 0.5, duraS: 0.0028 };
+  return c.mando === 'varillas' ? { nivel: 0.055 * grande, hz: 2100 / grande ** 0.5, duraS: 0.0022 } : null;
+}
 
 export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto'): ConfigSonido {
   const es = encendidos(c);
@@ -34,6 +44,7 @@ export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perill
     rectos: c.engranes === 'rectos',
     cadena: !dosCiguenales(c) ? null : esOpuesto(c) ? CADENA.opuestos : CADENA.h,
     electrico: vozElectrica(c),
+    valvulas: vozValvulas(c),
     cambioLento: Math.min(1, Math.max(0, (c.cambioMs - 60) / 240)),
     diesel: c.combustible === 'diesel',
     turbo: llevaTurbo(c),

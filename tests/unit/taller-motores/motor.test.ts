@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { calcular, cilindradaCm3, PS_POR_KW } from '../../../src/taller-motores/calculo';
 import { encendidos, intervalos } from '../../../src/taller-motores/encendido';
 import { conMotor, guardarMios, leerAjustes, leerMios, leerUltimo } from '../../../src/taller-motores/guardados';
-import { FLOTAN, Marcha, type Suceso } from '../../../src/taller-motores/marcha';
+import { Marcha, type Suceso } from '../../../src/taller-motores/marcha';
+import { MARGEN } from '../../../src/taller-motores/valvulas';
 import { cilindrosPosibles, DE_FABRICA, motorBase, normalizar, type ConfigMotor, type Disposicion } from '../../../src/taller-motores/modelo';
 
 const con = (x: Partial<ConfigMotor>) => normalizar({ ...motorBase(), ...x });
@@ -150,7 +151,7 @@ describe('marcha', () => {
     andar(m, 2);
     m.gas = 1;
     andar(m, 1.5);
-    expect(m.rpm).toBeGreaterThan(c.rpmCorte * FLOTAN);
+    expect(m.rpm).toBeGreaterThan(c.rpmCorte * MARGEN);
     expect(m.rpm).toBeLessThan(c.rpmCorte * 1.22);
     m.gas = 0;
     andar(m, 4);

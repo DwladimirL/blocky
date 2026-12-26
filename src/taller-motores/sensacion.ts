@@ -187,6 +187,7 @@ export class Sensacion {
       petardeo: this.petardeo,
       reentrada: this.reentrada,
       estres: vivo && alto > 0.9 ? Math.min(1, (alto - 0.9) / 0.13) * g.estres : 0,
+      flota: vivo ? Math.min(1, Math.max(0, m.rpm / m.flotan - 0.995) / 0.06) : 0,
       soplo: llevaTurbo(c) ? Math.min(1.2, m.turbo / Math.max(0.1, c.presionBar)) : 0,
       compresor: vivo ? m.compresor : 0,
       dientes: m.marcha > 0 ? dientes(c.marchas[(m.cambiando > 0 ? m.haciaMarcha : m.marcha) - 1]!).entra : 0,

@@ -2,6 +2,7 @@
 import { HP_POR_KW, SELLO_POR_PISTON, fmt } from './calculo';
 import { bateriaKg, duraS, llevaElectrico, rpmBase } from './electrico';
 import { MATERIALES_CARDAN } from './transmision';
+import { MANDOS, MATERIALES_VALVULA, RESORTES, VARIABLES, rpmFlota, sinLevas, valvulaG, valvulaMm } from './valvulas';
 import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDescanso, admiteDosTiempos, cilindrosPosibles, deCarter, esDosTiempos, esOpuesto, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
 
 /** Un texto fijo, o el que toca según el motor: en un rotativo no hay pistones que nombrar. */
@@ -38,11 +39,13 @@ const num = (clave: ClaveNumero, nombre: Texto, unidad: string, decimales: numbe
 const conSoplo = (c: ConfigMotor) => c.aspiracion !== 'natural';
 const enDosBancadas = (c: ConfigMotor) => c.disposicion === 'v' || c.disposicion === 'w';
 const conAngulo = (c: ConfigMotor) => enDosBancadas(c) || c.disposicion === 'x';
-const conLevaDoble = (c: ConfigMotor) => llevaValvulas(c) && c.levaDoble;
+const conLevas = (c: ConfigMotor) => llevaValvulas(c) && !sinLevas(c);
+const conLevaDoble = (c: ConfigMotor) => conLevas(c) && c.levaDoble;
 
-export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'encendido' | 'levas' | 'combustible' | 'aire' | 'electrico' | 'escape' | 'caja' | 'ruedas' | 'sonido';
+export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'encendido' | 'levas' | 'valvulas' | 'combustible' | 'aire' | 'electrico' | 'escape' | 'caja' | 'ruedas' | 'sonido';
 
-export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
+/** `vacia`: lo que se lee si a este motor no le toca ningún control de la pestaña. */
+export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Texto }[] = [
   { id: 'motores', nombre: 'Motores', campos: [] },
   { id: 'modificar', nombre: 'Modificar', campos: [] },
   { id: 'retos', nombre: 'Retos', campos: [] },
@@ -129,20 +132,12 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
       },
       {
         tipo: 'opcion',
-        clave: 'valvulas',
-        nombre: 'Válvulas por cilindro',
-        opciones: () => [2, 3, 4, 5].map((n) => ({ valor: n, texto: String(n) })),
-        nota: () => 'Más válvulas: respira mejor a muchas vueltas.',
-        si: llevaValvulas,
-      },
-      {
-        tipo: 'opcion',
         clave: 'material',
         nombre: 'Material del bloque',
         opciones: () => (Object.keys(MATERIALES) as (keyof typeof MATERIALES)[]).map((k) => ({ valor: k, texto: MATERIALES[k].nombre })),
         nota: (c) => MATERIALES[c.material].nota,
       },
-      num('rpmCorte', 'Corte de vueltas', 'rpm', 0, (c) => (llevaValvulas(c) ? 'Dónde termina el rojo. Los resortes de las válvulas van hechos para llegar ahí, con 10 % de margen. Muy alto rompe las bielas.' : `Dónde termina el rojo. Aquí no hay válvulas que floten: pasado ese punto ${esRotativo(c) ? 'se gastan los sellos del rotor' : 'se rompe la biela'}.`)),
+      num('rpmCorte', 'Corte de vueltas', 'rpm', 0, (c) => (llevaValvulas(c) ? 'Dónde termina el rojo. Muy alto rompe las bielas o hace flotar las válvulas.' : `Dónde termina el rojo. Aquí no hay válvulas que floten: pasado ese punto ${esRotativo(c) ? 'se gastan los sellos del rotor' : 'se rompe la biela'}.`)),
       { tipo: 'sino', clave: 'limitador', nombre: 'Limitador de vueltas', nota: 'La computadora quita la chispa en el corte. Sin él, el motor pasa del rojo hasta que las válvulas flotan o algo se rompe.' },
       num('volanteKg', 'Volante', 'kg', 1, 'Ligero: sube y baja de vueltas al instante. Pesado: suave.'),
       { tipo: 'sino', clave: 'irrompible', nombre: 'Irrompible', nota: 'Para probar locuras sin que vuele en pedazos.' },
@@ -157,19 +152,68 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
     id: 'levas',
     nombre: 'Levas',
     campos: [
+      {
+        tipo: 'opcion',
+        clave: 'mando',
+        nombre: 'Dónde van las levas',
+        opciones: () => (Object.keys(MANDOS) as (keyof typeof MANDOS)[]).map((k) => ({ valor: k, texto: MANDOS[k].nombre })),
+        nota: (c) => MANDOS[c.mando].nota,
+        si: llevaValvulas,
+      },
       num(
         'levaDuracionGrados',
         (c) => (llevaValvulas(c) ? 'Duración' : 'Apertura de los puertos'),
         '°',
         0,
         (c) => (llevaValvulas(c) ? 'Más larga: fuerza arriba y ralentí tembloroso. Corta: fuerza abajo.' : esRotativo(c) ? 'Este motor no lleva levas: respira por ventanas en la carcasa. Más grandes: aúlla arriba y en ralentí hace brap, brap.' : esOpuesto(c) ? 'Este motor no lleva levas: el pistón de abajo destapa el escape y el de arriba, la entrada. Más altas: la fuerza sube de vueltas.' : 'Este motor no lleva levas: respira por ventanas que destapa el pistón. Más altas: la banda sube y pega más, pero abajo no hay nada.'),
+        (c) => !sinLevas(c),
       ),
-      num('levaAlzadaMm', 'Alzada', 'mm', 1, 'Cuánto abren las válvulas. Más: respira mejor a muchas vueltas.', llevaValvulas),
-      num('levaSeparacionGrados', 'Separación', '°', 0, 'Más cerrada: admisión y escape se cruzan más, y borbotea en ralentí.', (c) => !esDosTiempos(c)),
-      { tipo: 'sino', clave: 'levaDoble', nombre: 'Leva doble', nota: 'Dos perfiles en el mismo árbol: uno manso para abajo y uno bravo para arriba. Al pasar las vueltas de cambio entra el bravo, y se oye.', si: llevaValvulas },
+      num('levaAlzadaMm', 'Alzada', 'mm', 1, 'Cuánto abren las válvulas. Más: respira mejor a muchas vueltas, pero el resorte tiene que cerrarlas más rápido y flotan antes.', conLevas),
+      num('levaSeparacionGrados', 'Separación', '°', 0, 'Más cerrada: admisión y escape se cruzan más, y borbotea en ralentí.', (c) => !esDosTiempos(c) && !sinLevas(c)),
+      {
+        tipo: 'opcion',
+        clave: 'levaVariable',
+        nombre: 'Levas variables',
+        opciones: () => (Object.keys(VARIABLES) as (keyof typeof VARIABLES)[]).map((k) => ({ valor: k, texto: VARIABLES[k].nombre })),
+        nota: (c) => VARIABLES[c.levaVariable].nota,
+        si: conLevas,
+      },
+      { tipo: 'sino', clave: 'levaDoble', nombre: 'Leva doble', nota: 'Dos perfiles en el mismo árbol: uno manso para abajo y uno bravo para arriba. Al pasar las vueltas de cambio entra el bravo, y se oye.', si: conLevas },
       num('levaCambioRpm', 'Entra la leva brava', 'rpm', 0, 'Muy pronto se ahoga y pierde fuerza; muy tarde casi no la usas. El punto justo es donde se cruzan las dos curvas.', conLevaDoble),
       num('levaAltaGrados', 'Duración de la brava', '°', 0, 'Más larga: más fuerza al final y más salto al entrar.', conLevaDoble),
       num('levaAltaMm', 'Alzada de la brava', 'mm', 1, 'Cuánto abre las válvulas la leva brava. Más: respira mejor arriba.', conLevaDoble),
+    ],
+  },
+  {
+    id: 'valvulas',
+    nombre: 'Válvulas',
+    vacia: (c) => `Este motor no lleva válvulas: respira por ventanas que ${esRotativo(c) ? 'tapa y destapa el rotor' : 'destapa el pistón al bajar'}. Su tamaño está en la pestaña «Levas».`,
+    campos: [
+      {
+        tipo: 'opcion',
+        clave: 'valvulas',
+        nombre: 'Válvulas por cilindro',
+        opciones: () => [2, 3, 4, 5].map((n) => ({ valor: n, texto: String(n) })),
+        nota: () => 'Más y más chicas: respira mejor a muchas vueltas y cada una pesa menos, así que flotan más arriba.',
+        si: llevaValvulas,
+      },
+      num('valvulaPct', 'Tamaño', '%', 0, (c) => `Ahora, ${fmt(valvulaMm(c).admision)} mm las de admisión y ${fmt(valvulaMm(c).escape)} mm las de escape. Más grandes: más aire arriba y menos fuerza abajo; pesan más y flotan antes.`, llevaValvulas),
+      {
+        tipo: 'opcion',
+        clave: 'valvulaMaterial',
+        nombre: 'De qué son',
+        opciones: () => (Object.keys(MATERIALES_VALVULA) as (keyof typeof MATERIALES_VALVULA)[]).map((k) => ({ valor: k, texto: MATERIALES_VALVULA[k].nombre })),
+        nota: (c) => `${MATERIALES_VALVULA[c.valvulaMaterial].nota} Cada una de admisión pesa ${fmt(valvulaG(c))} g.`,
+        si: llevaValvulas,
+      },
+      {
+        tipo: 'opcion',
+        clave: 'resortes',
+        nombre: 'Qué las cierra',
+        opciones: () => (Object.keys(RESORTES) as (keyof typeof RESORTES)[]).map((k) => ({ valor: k, texto: RESORTES[k].nombre })),
+        nota: (c) => `${RESORTES[c.resortes].nota}${c.resortes === 'sin' ? '' : ` Flotan desde ${fmt(Math.round(rpmFlota(c) / 50) * 50)} rpm.`}`,
+        si: conLevas,
+      },
     ],
   },
   {

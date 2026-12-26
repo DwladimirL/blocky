@@ -3,6 +3,7 @@
 import { RANGOS_TRANSMISION, aLaMedida, type ConfigTransmision } from './transmision';
 import { TRANSMISION_BASE } from './transmision/cajas';
 import { parElectricoNm, type Ayuda } from './electrico';
+import type { LevaVariable, Mando, MaterialValvula, Resortes } from './valvulas';
 
 /** `x`: cuatro bancos en un cigüeñal. `h`: dos bóxer, uno sobre otro, con sus cigüeñales unidos por engranes. `opuestos`: dos pistones en cada cilindro, uno contra otro. */
 export type Disposicion = 'linea' | 'v' | 'w' | 'x' | 'h' | 'boxer' | 'radial' | 'opuestos' | 'rotativo';
@@ -48,6 +49,12 @@ export interface ConfigMotor extends ConfigTransmision {
   compresion: number;
   /** Válvulas por cilindro, de 2 a 5. */
   valvulas: number;
+  /** Tamaño de las válvulas: 100 es el normal para este pistón. */
+  valvulaPct: number;
+  valvulaMaterial: MaterialValvula;
+  resortes: Resortes;
+  mando: Mando;
+  levaVariable: LevaVariable;
   material: Material;
   internos: Internos;
   volanteKg: number;
@@ -121,6 +128,7 @@ export const RANGOS: Record<ClaveNumero, Rango> = {
   carreraMm: { min: 20, max: 250, paso: 0.2 },
   compresion: { min: 6, max: 22, paso: 0.1 },
   valvulas: { min: 2, max: 5, paso: 1 },
+  valvulaPct: { min: 75, max: 112, paso: 1 },
   volanteKg: { min: 2, max: 120, paso: 0.5 },
   rpmCorte: { min: 1500, max: 24000, paso: 100 },
   levaDuracionGrados: { min: 200, max: 330, paso: 1 },
@@ -221,6 +229,11 @@ const base: ConfigMotor = {
   carreraMm: 94.6,
   compresion: 11.3,
   valvulas: 4,
+  valvulaPct: 100,
+  valvulaMaterial: 'acero',
+  resortes: 'medida',
+  mando: 'cabeza',
+  levaVariable: 'fija',
   material: 'aluminio',
   internos: 'serie',
   volanteKg: 9,
@@ -314,6 +327,9 @@ export const DE_FABRICA: readonly MotorDeFabrica[] = [
   de('cuatro-electrico', 'Dos litros con un turbo enorme y un motor eléctrico pegado al cigüeñal: el eléctrico empuja mientras el turbo despierta.', { nombre: 'Cuatro turbo eléctrico', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 83, carreraMm: 92, compresion: 9, internos: 'forjados', rpmCorte: 7000, levaDuracionGrados: 248, levaAlzadaMm: 10.5, volanteKg: 6, combustible: 'carrera', aspiracion: 'turbo', presionBar: 2.3, turboTamano: 60, electricoKw: 150, electricoNm: 320, bateriaKwh: 4.8, ayuda: 'empuja', recupera: 45, escapeDiametroMm: 80, escapeLargoM: 2.6, silenciador: 20, cruce: 'junto', petardeo: 80, masaCarroKg: 2020, agarre: 1.35, radioRuedaM: 0.345, marchas: [5.35, 3.24, 2.25, 1.64, 1.21, 1, 0.86, 0.72, 0.6], relacionFinal: 3.06, cambioMs: 100 }),
   de('v6-hibrido', 'Un V6 de 1,6 litros a 12 000 rpm con turbo, y un motor eléctrico que se carga en cada frenada.', { nombre: 'V6 híbrido de carreras', cilindros: 6, anguloV: 90, ciguenal: 'normal', diametroMm: 80, carreraMm: 53, compresion: 9, internos: 'competicion', rpmCorte: 12500, levaDuracionGrados: 285, levaAlzadaMm: 11, volanteKg: 2, combustible: 'carrera', aspiracion: 'turbo', presionBar: 3.6, turboTamano: 50, electricoKw: 120, electricoNm: 200, bateriaKwh: 1.1, ayuda: 'empuja', recupera: 60, escapeDiametroMm: 75, escapeLargoM: 1, silenciador: 0, cruce: 'junto', petardeo: 70, masaCarroKg: 780, agarre: 2, radioRuedaM: 0.36, marchas: [3.2, 2.45, 1.98, 1.65, 1.4, 1.21, 1.06, 0.94], relacionFinal: 4.2, cambioMs: 40, engranes: 'rectos' }),
   de('disfrazado', 'Suena a cortadora de pasto y empuja como un V8: un solo cilindro de 125 y trescientos kilovatios escondidos.', { nombre: 'El disfrazado', disposicion: 'linea', cilindros: 1, ciguenal: 'normal', diametroMm: 54, carreraMm: 54, compresion: 11, internos: 'forjados', rpmCorte: 9000, levaDuracionGrados: 262, levaAlzadaMm: 8, volanteKg: 5, electricoKw: 300, electricoNm: 800, bateriaKwh: 5, ayuda: 'empuja', recupera: 70, escapeDiametroMm: 32, escapeLargoM: 0.8, silenciador: 10, cruce: 'junto', petardeo: 60, masaCarroKg: 1100, agarre: 1.8, marchas: [2.6, 1.7, 1.2, 0.9, 0.7], relacionFinal: 3.4, cambioMs: 100 }),
+  de('v2-sin-resortes', 'Dos pistones enormes a 90° y válvulas que una segunda leva cierra a la fuerza. Truena y castañetea.', { nombre: 'V2 sin resortes', cilindros: 2, anguloV: 90, ciguenal: 'normal', diametroMm: 116, carreraMm: 60.8, compresion: 12.6, internos: 'forjados', rpmCorte: 11000, levaDuracionGrados: 262, levaAlzadaMm: 14.5, valvulaMaterial: 'titanio', resortes: 'sin', volanteKg: 2.5, combustible: 'carrera', toma: 'trompetas', escapeDiametroMm: 80, escapeLargoM: 1.2, silenciador: 10, cruce: 'junto', petardeo: 70, masaCarroKg: 270, agarre: 1.3, radioRuedaM: 0.32, marchas: [2.47, 1.88, 1.52, 1.27, 1.1, 0.98], relacionFinal: 4.6, cambioMs: 60 }),
+  de('v8-ovalo', 'La receta de los abuelos llevada al límite: una sola leva en el bloque, varillas, dos válvulas por cilindro y 9500 rpm.', { nombre: 'V8 de óvalo', diametroMm: 106.3, carreraMm: 82.5, compresion: 12.5, valvulas: 2, valvulaPct: 106, internos: 'competicion', rpmCorte: 9500, toma: 'trompetas', levaDuracionGrados: 298, levaAlzadaMm: 18.5, levaSeparacionGrados: 108, valvulaMaterial: 'titanio', resortes: 'dobles', mando: 'varillas', volanteKg: 5, combustible: 'carrera', escapeDiametroMm: 125, escapeLargoM: 1.6, silenciador: 0, cruce: 'x', petardeo: 60, masaCarroKg: 1560, agarre: 1.5, radioRuedaM: 0.355, marchas: [2.2, 1.64, 1.28, 1], relacionFinal: 3.9, cambioMs: 120, salidaLanzada: true }),
+  de('sin-levas', 'Un 1,6 turbo sin árbol de levas: la computadora abre cada válvula con aire, cuando quiere. Fuerza desde el ralentí.', { nombre: 'Cuatro sin levas', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 79.7, carreraMm: 80, compresion: 8.8, internos: 'forjados', rpmCorte: 6200, mando: 'sueltas', aspiracion: 'turbo', presionBar: 1.2, turboTamano: 25, volanteKg: 5, escapeDiametroMm: 60, escapeLargoM: 2.8, silenciador: 30, cruce: 'junto', petardeo: 40, masaCarroKg: 1350, marchas: [3.6, 2.1, 1.45, 1.1, 0.88, 0.72], relacionFinal: 3.9, cambioMs: 120 }),
   de('dragster', 'Un V8 de nitrometano con un compresor del tamaño de un motor. Salida a fondo y agárrate.', { nombre: 'V8 de arrancones', diametroMm: 106.4, carreraMm: 114.3, compresion: 6.5, valvulas: 2, internos: 'competicion', rpmCorte: 8000, levaDuracionGrados: 285, levaAlzadaMm: 18, combustible: 'nitro', aspiracion: 'compresor', compresorTipo: 'lobulos', presionBar: 3.5, intercooler: false, escapeDiametroMm: 115, escapeLargoM: 0.6, silenciador: 0, cruce: 'separados', petardeo: 100, llamas: true, volanteKg: 14, masaCarroKg: 1050, agarre: 4.5, radioRuedaM: 0.46, marchas: [2.2, 1.45, 1], relacionFinal: 3.2, cambioMs: 60, engranes: 'rectos', salidaLanzada: true }),
   de('locura', 'V16 con cuatro turbos y nitrometano. Algo va a pasar.', { nombre: 'Locura V16', cilindros: 16, anguloV: 45, ciguenal: 'normal', diametroMm: 110, carreraMm: 95, compresion: 7, internos: 'competicion', rpmCorte: 9000, levaDuracionGrados: 295, levaAlzadaMm: 15, combustible: 'nitro', aspiracion: 'turbo', presionBar: 3, turbos: 4, turboTamano: 70, escapeDiametroMm: 120, escapeLargoM: 0.7, silenciador: 0, cruce: 'separados', petardeo: 100, volanteKg: 14, masaCarroKg: 1100, agarre: 4, marchas: [3, 2, 1.5, 1.15, 0.9, 0.7], relacionFinal: 3 }),
 ];
@@ -366,6 +382,8 @@ export function cilindrosPosibles(d: Disposicion, ciclo: Ciclo = 'cuatro'): numb
   return [3, 5, 7, 9, 14, 18];
 }
 
+const VALVULAS_DE_SERIE: Pick<ConfigMotor, 'valvulaPct' | 'valvulaMaterial' | 'resortes' | 'mando' | 'levaVariable'> = { valvulaPct: 100, valvulaMaterial: 'acero', resortes: 'medida', mando: 'cabeza', levaVariable: 'fija' };
+
 const LISTAS = {
   disposicion: ['linea', 'v', 'w', 'x', 'h', 'boxer', 'radial', 'opuestos', 'rotativo'],
   ciclo: ['cuatro', 'dos'],
@@ -377,6 +395,10 @@ const LISTAS = {
   internos: Object.keys(INTERNOS),
   toma: ['serie', 'deportivo', 'trompetas'],
   ayuda: ['rellena', 'empuja'],
+  valvulaMaterial: ['acero', 'sodio', 'titanio'],
+  resortes: ['medida', 'simples', 'dobles', 'aire', 'sin'],
+  mando: ['cabeza', 'varillas', 'sueltas'],
+  levaVariable: ['fija', 'admision', 'ambas'],
   material: ['hierro', 'aluminio', 'titanio'],
   engranes: ['helicoidales', 'rectos'],
   acople: ['embrague', 'convertidor'],
@@ -405,11 +427,13 @@ export function normalizar(entrada: unknown): ConfigMotor {
   }
   if (!admiteDosTiempos(s.disposicion)) s.ciclo = 'cuatro';
   if (!llevaValvulas(s)) {
-    s.levaDoble = false;
+    Object.assign(s, { levaDoble: false, ...VALVULAS_DE_SERIE });
     // Barrido con soplador y sin mezcla en el cárter, el de pistones opuestos sí puede ser diésel.
     if (s.combustible === 'diesel' && !esOpuesto(s)) s.combustible = 'regular';
     if (esRotativo(s) || s.ciguenal === 'cruzado') s.ciguenal = 'normal';
   }
+  // Sin árbol de levas no hay nada que doblar, adelantar ni devolver con un resorte.
+  if (s.mando === 'sueltas') Object.assign(s, { levaDoble: false, levaVariable: 'fija', resortes: 'medida' });
   if (!admiteAntilag(s)) s.antilag = false;
   const posibles = cilindrosPosibles(s.disposicion, s.ciclo);
   s.cilindros = posibles.reduce((a, b) => (Math.abs(b - s.cilindros) < Math.abs(a - s.cilindros) ? b : a));

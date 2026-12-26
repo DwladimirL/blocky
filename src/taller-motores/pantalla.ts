@@ -3,7 +3,8 @@ import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada
 import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, admiteOrden, copiar, despiertos, esOpuesto, esRotativo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
 import { humoDe } from './emisiones';
 import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
-import { FLOTAN, Marcha, type Suceso } from './marcha';
+import { Marcha, type Suceso } from './marcha';
+import { rpmFlota } from './valvulas';
 import { EscenaMotor } from './escena';
 import { SonidoMotor, type Lugar } from './sonido';
 import { configSonido } from './a-sonido';
@@ -344,6 +345,12 @@ export class Pantalla {
     this.elegido = null;
   }
 
+  private htmlCampos(): string {
+    const f = FICHAS.find((x) => x.id === this.ficha)!;
+    const html = f.campos.filter((x) => !x.si || x.si(this.c)).map((x) => this.htmlCampo(x)).join('');
+    return html || (f.vacia ? `<p class="tm-nota">${esc(texto(f.vacia, this.c))}</p>` : '');
+  }
+
   private pintarFicha(): void {
     const caja = $('#tm-ficha');
     const foco = (document.activeElement as HTMLElement | null)?.id;
@@ -351,7 +358,7 @@ export class Pantalla {
     else if (this.ficha === 'modificar') caja.innerHTML = this.htmlModificar();
     else if (this.ficha === 'retos') caja.innerHTML = this.htmlRetos();
     else if (this.ficha === 'sonido') caja.innerHTML = this.htmlSonido();
-    else caja.innerHTML = (this.ficha === 'caja' ? this.htmlCajas() : this.ficha === 'encendido' ? this.htmlEncendido() : this.ficha === 'ruedas' ? '<div id="tm-aguante"></div>' : '') + FICHAS.find((f) => f.id === this.ficha)!.campos.filter((x) => !x.si || x.si(this.c)).map((x) => this.htmlCampo(x)).join('') + (this.ficha === 'caja' ? this.htmlMarchas() : '');
+    else caja.innerHTML = (this.ficha === 'caja' ? this.htmlCajas() : this.ficha === 'encendido' ? this.htmlEncendido() : this.ficha === 'ruedas' ? '<div id="tm-aguante"></div>' : '') + this.htmlCampos() + (this.ficha === 'caja' ? this.htmlMarchas() : '');
     this.pintarAguante();
     if (foco && foco !== 'tm-ficha') document.getElementById(foco)?.focus({ preventScroll: true });
   }
@@ -730,7 +737,7 @@ export class Pantalla {
       this.pintarModos();
       this.pintarReloj();
       if (this.ficha === 'bloque') this.pintarFicha();
-      this.decir(this.c.limitador ? 'Limitador puesto: corta la chispa al final del rojo.' : `Sin limitador: pasa del rojo. Desde ${fmt(this.c.rpmCorte * FLOTAN)} rpm ${llevaValvulas(this.c) ? 'las válvulas flotan y ' : ''}se puede romper.`);
+      this.decir(this.c.limitador ? 'Limitador puesto: corta la chispa al final del rojo.' : `Sin limitador: pasa del rojo. ${rpmFlota(this.c) < 2 * this.c.rpmCorte ? `Desde ${fmt(Math.round(rpmFlota(this.c)))} rpm ${llevaValvulas(this.c) ? 'las válvulas flotan y ' : ''}se puede romper.` : 'Las válvulas no flotan: lo primero que se rompe es una biela.'}`);
     } else if (a === 'lento') {
       this.escena.lento = !this.escena.lento;
       $('[data-a="lento"]').setAttribute('aria-pressed', String(this.escena.lento));
@@ -841,6 +848,7 @@ export class Pantalla {
       (r.juntos ? fila('Con el eléctrico', fmt(r.juntos.potenciaKW * HP_POR_KW), 'hp', `y ${fmt(r.juntos.parMaxNm)} N·m, a ${fmt(r.juntos.rpmParMax)} rpm. Sube con más kW y más par; se acaba con la batería`, cambio(r.juntos.potenciaKW * HP_POR_KW, antes?.juntos ? antes.juntos.potenciaKW * HP_POR_KW : undefined, 0, true)) : '') +
       fila('Cilindrada', fmt(r.cilindradaCm3 / 1000, r.cilindradaCm3 < 1000 ? 2 : 1), 'L', rotor ? 'Sube con el tamaño, el ancho y los rotores' : 'Sube con diámetro, carrera y cilindros', cambio(r.cilindradaCm3 / 1000, antes ? antes.cilindradaCm3 / 1000 : undefined, 1, null)) +
       fila('Aguanta', fmt(r.rpmAguanta), 'rpm', rotor ? 'Baja con el tamaño del rotor; sube con mejores sellos' : 'Baja con la carrera; sube con mejores piezas', cambio(r.rpmAguanta, antes?.rpmAguanta, 0, true)) +
+      (r.rpmFlota === null ? '' : fila('Válvulas', r.rpmFlota > 25000 ? '—' : fmt(Math.round(r.rpmFlota / 50) * 50), 'rpm', r.rpmFlota > 25000 ? 'no flotan a las vueltas que alcanza un motor así' : 'De ahí en adelante flotan. Sube con resortes más fuertes, menos peso y menos alzada', cambio(r.rpmFlota, antes?.rpmFlota ?? undefined, 0, true))) +
       fila('Desbalance', fmt(g, 1), 'g', rotor ? 'los rotores giran, no suben y bajan: el contrapeso lo anula' : esOpuesto(c) ? 'cada pistón compensa al que tiene enfrente. Sube si uno se adelanta más y con las vueltas' : 'lo que los pistones no compensan entre sí, en el corte. Sube con vueltas y pistones grandes; 0 es equilibrado', cambio(g, this.gAntes, 1, false)) +
       fila('Peso', fmt(r.masaKg), 'kg', 'Estimado. Sube con la cilindrada y los turbos', cambio(r.masaKg, antes?.masaKg, 0, false)) +
       fila('En carretera', r.carretera ? fmt(r.carretera.litros, 1) : '—', 'L/100 km', r.carretera ? 'A 100 km/h, estimado. Baja con menos peso, marchas largas y cilindros que descansan' : r.enciende ? 'no llega a sostener 100 km/h' : 'no enciende', r.carretera && antes?.carretera ? cambio(r.carretera.litros, antes.carretera.litros, 1, false) : '') +

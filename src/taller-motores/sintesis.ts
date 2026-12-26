@@ -113,6 +113,8 @@ export interface ConfigSonido {
   cadena: { dientes: number; nivel: number } | null;
   /** El motor eléctrico: tirones de sus imanes en cada vuelta y qué tan fuerte cantan. `null`: no lleva. */
   electrico: { porVuelta: number; nivel: number } | null;
+  /** Lo que se oye de mover las válvulas: qué tan fuerte es cada golpecito al cerrar, su tono y lo que dura. `null`: levas arriba con resorte, que no se oyen aparte. */
+  valvulas: { nivel: number; hz: number; duraS: number } | null;
   /** 0: caja de carreras, seca. 1: caja vieja, con juego. */
   cambioLento: number;
   diesel: boolean;
@@ -144,6 +146,8 @@ export interface EstadoSonido {
   reentrada: number;
   /** Válvulas al límite, de 0 a 1. */
   estres: number;
+  /** Válvulas que ya no siguen a la leva y rebotan en su asiento, de 0 a 1. */
+  flota: number;
   /** Presión del turbo o compresor sobre su tope. */
   soplo: number;
   /** Cuánto trabaja el compresor: 0 si su embrague lo suelta. */
@@ -167,7 +171,7 @@ export interface EstadoSonido {
   detona: number;
 }
 
-export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, descanso: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, compresor: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, electrico: 0, detona: 0 };
+export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, descanso: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, flota: 0, soplo: 0, compresor: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, electrico: 0, detona: 0 };
 
 /**
  * horquilla: la marcha que sale · sincro: los conos que igualan las vueltas · dientes: el engrane que entra y rebota en su juego ·
@@ -315,6 +319,11 @@ export class Sintetizador {
   private faseCadena = 0;
   private faseElectrico = 0;
   private electrico = 0;
+  private faseValvulas = 0;
+  private tic = 0;
+  private flota = 0;
+  private esperaRebote = 0;
+  private readonly fTic: Biquad;
   private faseCorrea = 0;
   private faseArranque = 0;
   private faseEstres = 0;
@@ -373,6 +382,7 @@ export class Sintetizador {
     this.sil2 = b();
     this.cabina = b();
     this.fClac = f('banda', 1700, 2);
+    this.fTic = f('banda', 1700, 2);
     this.fCascabel = f('banda', 6200, 9);
     this.fAire = f('alto', 3800, 0.7);
     this.fBoom = f('bajo', 170, 0.9);
@@ -409,6 +419,7 @@ export class Sintetizador {
     }
     if (!this.bancos[1].length) this.banco[1] = 0;
     this.fClac.fijar('banda', 1700 / c.tamano ** 0.3, 2);
+    this.fTic.fijar('banda', c.valvulas?.hz ?? 2600, 3.2);
   }
 
   fijar(e: EstadoSonido): void {
@@ -874,6 +885,22 @@ export class Sintetizador {
         this.toc *= 0.993;
       }
     }
+    if (c.valvulas || m.flota > 0) this.flota += (m.flota - this.flota) * dt * 25;
+    if (c.valvulas || this.flota > 0.003) {
+      // Cada cilindro cierra dos veces por ciclo, admisión y escape: un tic por vuelta y cilindro, uno fuerte y uno flojo. Flotando, además rebotan en su asiento a destiempo.
+      const v = c.valvulas ?? { nivel: 0, hz: 2600, duraS: 0.0022 };
+      const antes = this.faseValvulas;
+      this.faseValvulas = vuelta(this.faseValvulas, (rpm / 60) * cil * 0.5);
+      if (rpm > 60 && (this.faseValvulas < antes || (antes < Math.PI && this.faseValvulas >= Math.PI))) this.tic = Math.max(this.tic, v.nivel * (this.faseValvulas < antes ? 1 : 0.72) * (0.85 + 0.3 * this.azar()));
+      if (this.flota > 0.003 && --this.esperaRebote <= 0) {
+        this.esperaRebote = (this.fs / Math.max(40, enciendeHz)) * (0.25 + 1.1 * this.azar());
+        this.tic = Math.max(this.tic, 0.55 * this.flota * (0.4 + 0.6 * this.azar()));
+      }
+      if (this.tic > 1e-4) {
+        y += this.fTic.paso(this.ruido() * this.tic) * 2.4;
+        this.tic *= 1 - dt / v.duraS;
+      }
+    }
     if (this.cascabel > 0.002) {
       y += this.fCascabel.paso(this.ruido() * this.cascabel) * 1.1;
       this.cascabel *= 1 - dt / 0.004;
@@ -974,11 +1001,11 @@ export function calentar(fs: number, c: ConfigSonido): void {
   const der = new Float32Array(128);
   const s = new Sintetizador(fs);
   for (let i = 0; i < 360; i++) {
-    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cadena: i < 240 ? { dientes: 28, nivel: 0.03 } : c.cadena, electrico: i < 240 ? { porVuelta: 24, nivel: 0.03 } : c.electrico, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
+    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cadena: i < 240 ? { dientes: 28, nivel: 0.03 } : c.cadena, electrico: i < 240 ? { porVuelta: 24, nivel: 0.03 } : c.electrico, valvulas: i < 240 ? { nivel: 0.03, hz: 2400, duraS: 0.002 } : c.valvulas, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
     const u = (i % 120) / 120;
     const gas = i % 90 < 50 ? 1 : 0;
     if (i % 13 === 0) s.golpe({ tipo: GOLPES[(i / 13) % GOLPES.length]!, fuerza: 0.8 });
-    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, descanso: i % 50 > 40 ? 1 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, soplo: u, compresor: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, despierta: u > 0.6 ? 1 : 0, nitroso: u > 0.6 ? 1 : 0, electrico: gas ? 1 : -0.6, detona: u > 0.5 ? 1 : 0 });
+    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, descanso: i % 50 > 40 ? 1 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, flota: u > 0.9 ? 0.5 : 0, soplo: u, compresor: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, despierta: u > 0.6 ? 1 : 0, nitroso: u > 0.6 ? 1 : 0, electrico: gas ? 1 : -0.6, detona: u > 0.5 ? 1 : 0 });
     s.procesar(izq, der);
   }
 }
