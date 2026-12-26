@@ -282,6 +282,8 @@ export function tieneAjuste(d: DefinicionPieza | undefined): boolean {
   if (d.cinta) return true;
   // F13 (BL-VR-16, aditivo): la Hélice se ajusta (diámetro y paso, `Helice.md` HE3).
   if (d.helice) return true;
+  // F19 (BL-T19-PIEZAS, aditivo): el acople, la caja, el cardán y el diferencial se ajustan (`Transmision.md`).
+  if (d.piezaTransmision) return true;
   return d.acople?.clase === 'engranaje' && !!d.acople.escape;
 }
 
@@ -486,9 +488,10 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
  * F13 (D-121, BL-VR-19): ¿hay daño en lo elegido? Una pieza abollada (`dano`) o una unión rota (`rota: true`) que toca alguna de estas piezas: lo mismo que
  * quita «Reparar» (`reparar` de `src/vehiculo/dano.ts`). Pura.
  */
-export function hayDanoEn(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, uids: readonly Uid[]): boolean {
+export function hayDanoEn(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones' | 'giros'>, uids: readonly Uid[]): boolean {
   const s = new Set(uids);
-  return grafo.piezas.some((p) => s.has(p.uid) && p.dano !== undefined) || grafo.uniones.some((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza)));
+  // F19 (BL-T19-PIEZAS, aditivo): un giro roto (`Giro.rota`) cuenta como una unión rota.
+  return grafo.piezas.some((p) => s.has(p.uid) && p.dano !== undefined) || [...grafo.uniones, ...(grafo.giros ?? [])].some((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza)));
 }
 
 /**

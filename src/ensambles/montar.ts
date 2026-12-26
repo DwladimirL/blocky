@@ -2,6 +2,7 @@
 // (quien llama lo aplica con `ModeloVehiculo.aplicarCambio`, un paso de deshacer). La copia lleva uids nuevos, sus uniones de adentro,
 // su soldadura con un id nuevo, sus cables, sus controles y su lógica con los uids traducidos, y se une al destino por un punto de montaje.
 // Si no encaja (choca, el punto no admite la unión, ya está ocupado), no se aplica nada y el fantasma se muestra en rojo con el motivo.
+import { copiarGiros } from '../catalogo/transmision-armada/giros';
 import { Quaternion, Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { BuscarDefinicion, DondeMontar, EnsambleGuardado, MontarEnsamble, PuntoMontaje } from '../contratos/ensambles';
@@ -105,6 +106,7 @@ function copiarEn(destino: GrafoVehiculo, ensamble: EnsambleGuardado, q: Quatern
     if (u.eje) nu.eje = v3(new Vector3(...u.eje).applyQuaternion(q).normalize()).map(redondear) as Vec3;
     g.uniones.push(nu);
   }
+  copiarGiros(g, c.giros, mapa, (x) => nuevoUid(x, 'g'));
   for (const k of c.cables) {
     const desde = mapa.get(k.desde);
     const hasta = mapa.get(k.hasta);

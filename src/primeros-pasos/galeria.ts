@@ -27,6 +27,7 @@ export const EJEMPLOS_GALERIA: readonly EjemploGaleria[] = [
   { id: 'primer-reloj', nombre: 'Reloj', miniatura: ' ◴ ⚙\n ⚙ ◷', ensena: 'Escape y engranajes: cómo un tren de engranajes reparte el giro.' },
   { id: 'brazo', nombre: 'Brazo', miniatura: '  ╱▀\n ╱\n▀▀▀▀', ensena: 'Un brazo con bisagras y una regla de Lógica: una tecla que lo sube y lo baja.' },
   { id: ID_EJEMPLO_ESCENARIO_CINTA, nombre: 'Escenario con cinta', miniatura: '▭ ⇢⇢⇢\n▀▀▀▀▀▀', ensena: 'Objetos del mundo: una cinta que lleva una caja y un empujador que la mueve.', requiere: 'f12' },
+  { id: 'chasis-escalera', nombre: 'Chasis de escalera', miniatura: '▟▙▬▬▬\n●▀▀▀●', ensena: 'Un motor adelante y ruedas atrás, sin nada en medio: el sitio para ponerle la transmisión.' },
 ];
 
 /** Busca un ejemplo de la galería por id. */

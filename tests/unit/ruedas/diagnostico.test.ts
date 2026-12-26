@@ -106,7 +106,7 @@ describe('un eje débil que ahoga al motor', () => {
     const eje = d.marcadas.find((m) => m.uid === 'eje-tras')!;
     expect(eje.nivel).toBe('rojo');
     expect(eje.uso).toBeGreaterThan(1.5);
-    expect(eje.motivo).toMatch(/Eje pasa lo que aguanta: usa el \d+ %/);
+    expect(eje.motivo).toMatch(/Eje simple pasa lo que aguanta: usa el \d+ %/);
     expect(eje.motivo).toMatch(/N·m de \d+ N·m/);
     expect(d.marcadas.filter((m) => m.nivel === 'rojo').map((m) => m.uid)).toContain('eje-tras');
     expect(diagnosticoBienFormado(d)).toBe(true);

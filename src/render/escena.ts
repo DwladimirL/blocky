@@ -105,7 +105,7 @@ import { mallaAbollada } from './dano';
 import { puntoDeUnion } from '../vehiculo/dano';
 import { SESION_CLIMA_INICIAL, type SesionClima } from '../contratos/clima';
 import { Silueta } from './silueta';
-import { DibujoTransmision } from './transmision';
+import { COLOR_DE_TRANSMISION, DibujoTransmision, geometriaDeTransmision } from './transmision';
 import { ALTO_MINIATURA_PX, ANCHO_MINIATURA_PX, capturarPixeles, pixelesADataUrl } from './captura';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
@@ -244,6 +244,9 @@ function geometriaRueda(radioM: number, anchoM: number, eje: 'x' | 'y' | 'z', ll
 
 /** La malla de una pieza: toda forma nueva sale de una forma base con parámetros (`piezas-parametricas`). */
 function geometriaPieza(def: DefinicionPieza | undefined, p: PiezaColocada): Geo {
+  // F19 (D-174): el acople, la caja, el cardán y el diferencial tienen su dibujo aparte de la definición.
+  const deTransmision = geometriaDeTransmision(def, p);
+  if (deTransmision) return deTransmision;
   // Una rueda con medida elegida se dibuja con ese radio y ese ancho (D-43), los mismos que usa la física.
   const rueda = medidaDeRuedaDibujada(def, p);
   if (rueda) return geometriaRueda(rueda.radioM, rueda.anchoM, rueda.eje, rueda.llantaPct);
@@ -676,6 +679,7 @@ export class Escena {
     if (!def) return this.colores.otro!;
     const papel = papelDeTipo(def.id);
     if (papel) return this.colores[COLOR_DE_PAPEL[papel]]!;
+    if (def.piezaTransmision) return this.colores[COLOR_DE_TRANSMISION[def.piezaTransmision.papel]]!;
     if (def.categoria === 'mecanismo') return this.colores.mecanismo!;
     if (def.categoria === 'camara') return this.colores.camara!;
     return this.colores[def.categoria] ?? this.colores.otro!;
