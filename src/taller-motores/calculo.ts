@@ -3,6 +3,7 @@
 import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteDescanso, deCarter, despiertos, dosCiguenales, esDosTiempos, esOpuesto, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor } from './modelo';
 import { cicloGrados, intervalos, pulsos } from './encendido';
 import { eficienciaTren } from './transmision';
+import { electricoKg, empujaNm, llevaElectrico } from './electrico';
 import { resisteN } from './tren-motriz';
 
 const limitar = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -21,6 +22,16 @@ export interface PuntoCurva {
   presionBar: number;
 }
 
+/** El motor y su ayuda eléctrica, juntos, con la batería cargada. */
+export interface Juntos {
+  /** Par de los dos en cada punto de la curva. */
+  parNm: number[];
+  parMaxNm: number;
+  rpmParMax: number;
+  potenciaKW: number;
+  rpmPotencia: number;
+}
+
 export interface Aviso {
   nivel: 'aviso' | 'peligro';
   texto: string;
@@ -33,6 +44,8 @@ export interface ResultadoMotor {
   rpmParMax: number;
   potenciaKW: number;
   rpmPotencia: number;
+  /** Con la ayuda eléctrica. `null`: no lleva. */
+  juntos: Juntos | null;
   rpmRalenti: number;
   /** Cruce de las levas, en grados: cuánto tiempo están abiertas las dos válvulas. */
   cruceGrados: number;
@@ -257,6 +270,14 @@ function carretera(c: ConfigMotor, rpmRalenti: number): ResultadoMotor['carreter
   return { litros: descansan ? litros(mitad) : sinDescanso, sinDescanso, marcha, rpm };
 }
 
+function juntar(c: ConfigMotor, curva: readonly PuntoCurva[], parMaxNm: number): Juntos | null {
+  if (!llevaElectrico(c)) return null;
+  const parNm = curva.map((p) => p.parNm + empujaNm(c, p.rpm, 1, p.parNm, parMaxNm));
+  const potencia = curva.map((p, i) => (parNm[i]! * p.rpm * Math.PI) / 30000);
+  const [iPar, iPot] = [parNm, potencia].map((v) => v.indexOf(Math.max(...v))) as [number, number];
+  return { parNm, parMaxNm: parNm[iPar]!, rpmParMax: curva[iPar]!.rpm, potenciaKW: potencia[iPot]!, rpmPotencia: curva[iPot]!.rpm };
+}
+
 export function calcular(c: ConfigMotor): ResultadoMotor {
   const f = COMBUSTIBLES[c.combustible];
   const cm3 = cilindradaCm3(c);
@@ -315,10 +336,11 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
     rpmParMax: pPar.rpm,
     potenciaKW: pPot.potenciaKW,
     rpmPotencia: pPot.rpm,
+    juntos: enciende ? juntar(c, curva, pPar.parNm) : null,
     rpmRalenti,
     cruceGrados,
     temblor,
-    masaKg: MATERIALES[c.material].peso * (esRotativo(c) ? 40 + (cm3 / 1000) * 52 : esOpuesto(c) ? 45 + (cm3 / 1000) * 28 + c.cilindros * 10 : esDosTiempos(c) ? 14 + (cm3 / 1000) * 24 + c.cilindros * 3 : 38 + (cm3 / 1000) * 21 + c.cilindros * 4 + (c.disposicion === 'h' ? 24 + (cm3 / 1000) * 4 : 0)) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (llevaTurbo(c) ? 12 * c.turbos : 0) + (llevaCompresor(c) ? 25 : 0),
+    masaKg: MATERIALES[c.material].peso * (esRotativo(c) ? 40 + (cm3 / 1000) * 52 : esOpuesto(c) ? 45 + (cm3 / 1000) * 28 + c.cilindros * 10 : esDosTiempos(c) ? 14 + (cm3 / 1000) * 24 + c.cilindros * 3 : 38 + (cm3 / 1000) * 21 + c.cilindros * 4 + (c.disposicion === 'h' ? 24 + (cm3 / 1000) * 4 : 0)) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (llevaTurbo(c) ? 12 * c.turbos : 0) + (llevaCompresor(c) ? 25 : 0) + electricoKg(c),
     pistonMs,
     rpmAguanta,
     empujeMaxBar,

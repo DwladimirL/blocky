@@ -1,5 +1,6 @@
 // Taller de motores (F21) · qué controles hay en cada pestaña y qué dice cada uno. Solo datos: `pantalla.ts` los dibuja todos igual. Cada nota dice qué sube y qué baja.
-import { SELLO_POR_PISTON } from './calculo';
+import { HP_POR_KW, SELLO_POR_PISTON, fmt } from './calculo';
+import { bateriaKg, duraS, llevaElectrico, rpmBase } from './electrico';
 import { MATERIALES_CARDAN } from './transmision';
 import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDescanso, admiteDosTiempos, cilindrosPosibles, deCarter, esDosTiempos, esOpuesto, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
 
@@ -39,7 +40,7 @@ const enDosBancadas = (c: ConfigMotor) => c.disposicion === 'v' || c.disposicion
 const conAngulo = (c: ConfigMotor) => enDosBancadas(c) || c.disposicion === 'x';
 const conLevaDoble = (c: ConfigMotor) => llevaValvulas(c) && c.levaDoble;
 
-export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'encendido' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'ruedas' | 'sonido';
+export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'encendido' | 'levas' | 'combustible' | 'aire' | 'electrico' | 'escape' | 'caja' | 'ruedas' | 'sonido';
 
 export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
   { id: 'motores', nombre: 'Motores', campos: [] },
@@ -224,6 +225,27 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
       { tipo: 'sino', clave: 'intercooler', nombre: 'Enfriador de aire', nota: 'Enfría el aire comprimido: más fuerza y menos cascabeleo.', si: conSoplo },
       num('nitrosoHp', 'Óxido nitroso', 'hp', 0, 'Lo que suma de golpe mientras aprietas su botón (tecla N) a fondo. 0: sin botella. Mucho rompe piezas.'),
       num('botellaKg', 'Botella', 'kg', 1, 'Más grande: dura más. También pesa.', (c) => c.nitrosoHp > 0),
+    ],
+  },
+  {
+    id: 'electrico',
+    nombre: 'Eléctrico',
+    campos: [
+      num('electricoKw', 'Motor eléctrico', 'kW', 0, (c) => (llevaElectrico(c) ? `Va pegado al cigüeñal. Suma hasta ${fmt(c.electricoKw * HP_POR_KW)} hp. Más: empuja más arriba, y la batería dura menos.` : 'Un motor eléctrico pegado al cigüeñal: ayuda a empujar y, al soltar el gas, frena y recarga. 0: no lleva.')),
+      num('electricoNm', 'Par del eléctrico', 'N·m', 0, (c) => `Lo da entero desde cero hasta ${fmt(Math.round(rpmBase(c) / 10) * 10)} rpm; de ahí baja. Más: sale más fuerte y le pide más a la transmisión.`, llevaElectrico),
+      {
+        tipo: 'opcion',
+        clave: 'ayuda',
+        nombre: 'Cuándo empuja',
+        opciones: () => [
+          { valor: 'empuja', texto: 'Siempre' },
+          { valor: 'rellena', texto: 'Rellena' },
+        ],
+        nota: (c) => ({ empuja: 'Suma todo lo que tiene mientras pises el gas.', rellena: 'Solo pone lo que le falta al motor para llegar a su mejor par: tapa el hueco mientras el turbo despierta, y gasta poca batería.' })[c.ayuda],
+        si: llevaElectrico,
+      },
+      num('bateriaKwh', 'Batería', 'kWh', 1, (c) => `Llena, empuja a todo ${fmt(duraS(c))} s. Más grande: dura más y le pesa más al carro (${fmt(bateriaKg(c))} kg).`, llevaElectrico),
+      num('recupera', 'Freno al soltar el gas', '%', 0, 'Más: al soltar frena más fuerte y recarga más. Con el pedal del freno recupera a todo. Parado, la batería se llena sola: aquí es gratis.', llevaElectrico),
     ],
   },
   {

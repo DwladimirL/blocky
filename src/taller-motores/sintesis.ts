@@ -111,6 +111,8 @@ export interface ConfigSonido {
   rectos: boolean;
   /** Los engranes que unen dos cigüeñales: dientes que pasan en cada vuelta y qué tan fuerte cantan. `null`: hay uno solo. */
   cadena: { dientes: number; nivel: number } | null;
+  /** El motor eléctrico: tirones de sus imanes en cada vuelta y qué tan fuerte cantan. `null`: no lleva. */
+  electrico: { porVuelta: number; nivel: number } | null;
   /** 0: caja de carreras, seca. 1: caja vieja, con juego. */
   cambioLento: number;
   diesel: boolean;
@@ -159,11 +161,13 @@ export interface EstadoSonido {
   despierta: number;
   /** Óxido nitroso que entra, de 0 a 1. */
   nitroso: number;
+  /** Fuerza del motor eléctrico sobre su tope: positiva si empuja, negativa si frena y recarga. */
+  electrico: number;
   /** Puntos de detonación (0: no cascabelea). */
   detona: number;
 }
 
-export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, descanso: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, compresor: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, detona: 0 };
+export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, descanso: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, compresor: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, electrico: 0, detona: 0 };
 
 /**
  * horquilla: la marcha que sale · sincro: los conos que igualan las vueltas · dientes: el engrane que entra y rebota en su juego ·
@@ -309,6 +313,8 @@ export class Sintetizador {
   private nitroso = 0;
   private faseEje = 0;
   private faseCadena = 0;
+  private faseElectrico = 0;
+  private electrico = 0;
   private faseCorrea = 0;
   private faseArranque = 0;
   private faseEstres = 0;
@@ -831,6 +837,15 @@ export class Sintetizador {
       const e = this.faseCadena;
       y += (Math.sin(e) * 0.62 + Math.sin(2 * e) * 0.27 + Math.sin(3 * e + 0.8) * 0.12) * (1 + 0.35 * Math.sin((m.grados * Math.PI) / 180)) * Math.min(1, giro / 0.35) * (0.2 + 0.8 * this.carga) * c.cadena.nivel * (0.6 + p.mecanico);
     }
+    if (c.electrico) {
+      // Los imanes jalan los dientes del estator: un silbido que sube con las vueltas y solo se oye haciendo fuerza, para empujar o para frenar.
+      this.electrico += (Math.abs(m.electrico) - this.electrico) * dt * 40;
+      if (this.electrico > 0.002) {
+        this.faseElectrico = vuelta(this.faseElectrico, Math.min(this.fs * 0.16, (rpm / 60) * c.electrico.porVuelta * 0.5));
+        const e = this.faseElectrico;
+        y += (Math.sin(e) * 0.24 + Math.sin(2 * e) * 0.6 + Math.sin(4 * e + 0.5) * 0.2) * Math.min(1, rpm / 900) * this.electrico ** 0.7 * c.electrico.nivel;
+      }
+    }
     this.latigo += (m.latigo - this.latigo) * dt * 12;
     if (this.latigo > 0.003) {
       this.faseCardan = vuelta(this.faseCardan, m.cardanHz);
@@ -842,7 +857,8 @@ export class Sintetizador {
     if (this.arranca > 0.003) {
       this.faseArranque = vuelta(this.faseArranque, c.arranqueHz * 0.081 + rpm * 0.12);
       this.fArranque.paso(Math.sin(this.faseArranque) * 0.7 + this.ruido() * 0.3, paraEstado(c.arranqueHz, this.fs), 0.28);
-      y += this.fArranque.banda * 0.34 * this.arranca;
+      // El eléctrico lo enciende de un tirón, sin el motor de arranque de siempre.
+      y += this.fArranque.banda * (c.electrico ? 0.05 : 0.34) * this.arranca;
     }
     this.faseCorrea = vuelta(this.faseCorrea, (rpm / 60) * 2.62);
     y += (Math.sin(this.faseCorrea) * 0.55 + Math.sin(this.faseCorrea * 2) * 0.24 + Math.sin(this.faseCorrea * 3) * 0.11) * p.mecanico * 0.03 * (0.3 + 0.7 * alto) * Math.min(1, rpm / 300);
@@ -958,11 +974,11 @@ export function calentar(fs: number, c: ConfigSonido): void {
   const der = new Float32Array(128);
   const s = new Sintetizador(fs);
   for (let i = 0; i < 360; i++) {
-    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cadena: i < 240 ? { dientes: 28, nivel: 0.03 } : c.cadena, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
+    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cadena: i < 240 ? { dientes: 28, nivel: 0.03 } : c.cadena, electrico: i < 240 ? { porVuelta: 24, nivel: 0.03 } : c.electrico, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
     const u = (i % 120) / 120;
     const gas = i % 90 < 50 ? 1 : 0;
     if (i % 13 === 0) s.golpe({ tipo: GOLPES[(i / 13) % GOLPES.length]!, fuerza: 0.8 });
-    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, descanso: i % 50 > 40 ? 1 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, soplo: u, compresor: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, despierta: u > 0.6 ? 1 : 0, nitroso: u > 0.6 ? 1 : 0, detona: u > 0.5 ? 1 : 0 });
+    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, descanso: i % 50 > 40 ? 1 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, soplo: u, compresor: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, despierta: u > 0.6 ? 1 : 0, nitroso: u > 0.6 ? 1 : 0, electrico: gas ? 1 : -0.6, detona: u > 0.5 ? 1 : 0 });
     s.procesar(izq, der);
   }
 }

@@ -103,6 +103,16 @@ export const MODIFICACIONES: readonly Modificacion[] = [
   { id: 'antilag', nombre: 'Anti-lag', dice: 'el turbo no se duerme al soltar: truena y echa fuego', hace: (c) => (admiteAntilag(c) && !c.antilag ? { antilag: true } : null) },
   { id: 'presion', nombre: 'Más presión', dice: '0,3 bar más de aire', hace: (c) => (c.aspiracion === 'natural' ? null : suma(c, 'presionBar', 0.3)) },
   { id: 'nitroso', nombre: 'Óxido nitroso', dice: '150 hp más mientras aprietas su botón', hace: (c) => suma(c, 'nitrosoHp', 150) },
+  {
+    id: 'electrico',
+    nombre: (c) => (c.electricoKw > 0 ? 'Más motor eléctrico' : 'Motor eléctrico'),
+    dice: (c) => (c.electricoKw > 0 ? 'otros 50 kW, con más batería' : 'empuja desde abajo y se recarga al frenar'),
+    hace: (c) => {
+      const tiene = c.electricoKw > 0;
+      if (c.electricoKw >= RANGOS.electricoKw.max) return null;
+      return { electricoKw: Math.min(RANGOS.electricoKw.max, c.electricoKw + 50), electricoNm: Math.min(RANGOS.electricoNm.max, tiene ? c.electricoNm + 100 : 160), bateriaKwh: tiene ? Math.min(RANGOS.bateriaKwh.max, Math.round((c.bateriaKwh + 0.8) * 10) / 10) : 1 };
+    },
+  },
   { id: 'volante', nombre: 'Volante ligero', dice: 'sube y baja de vueltas al instante', hace: (c) => suma(c, 'volanteKg', -c.volanteKg * 0.35) },
   { id: 'peso', nombre: 'Aligerar el carro', dice: '15 % menos de peso', hace: (c) => suma(c, 'masaCarroKg', -Math.round(c.masaCarroKg * 0.015) * 10) },
   { id: 'llantas', nombre: 'Mejores llantas', dice: 'más agarre para salir sin patinar', hace: (c) => suma(c, 'agarre', 0.4) },
@@ -147,10 +157,10 @@ function conDobleLeva(c: ConfigMotor): Partial<ConfigMotor> {
   return mejor!.cambio;
 }
 
-/** Par más alto que puede salir de este motor, con todo el óxido nitroso. */
+/** Par más alto que puede salir de este motor, con todo el óxido nitroso y la ayuda eléctrica. */
 export function parTopeNm(c: ConfigMotor): number {
   const r = calcular(c);
-  return r.parMaxNm + ((c.nitrosoHp / HP_POR_KW) * 30000) / Math.PI / Math.max(1000, r.rpmParMax);
+  return (r.juntos?.parMaxNm ?? r.parMaxNm) + ((c.nitrosoHp / HP_POR_KW) * 30000) / Math.PI / Math.max(1000, r.rpmParMax);
 }
 /** Solo las medidas que cambian para que la transmisión aguante; `null` si ya está a la medida. */
 export function transmisionALaMedida(c: ConfigMotor): Partial<ConfigMotor> | null {
@@ -165,7 +175,7 @@ export function efecto(c: ConfigMotor, m: Modificacion): { hp: number; peligro: 
   const a = calcular(c);
   const b = calcular(normalizar({ ...c, ...cambio }));
   const grave = (r: typeof a) => r.avisos.filter((x) => x.nivel === 'peligro').length;
-  return { hp: (b.potenciaKW - a.potenciaKW) * HP_POR_KW, peligro: grave(b) > grave(a) };
+  return { hp: ((b.juntos?.potenciaKW ?? b.potenciaKW) - (a.juntos?.potenciaKW ?? a.potenciaKW)) * HP_POR_KW, peligro: grave(b) > grave(a) };
 }
 
 /** Un motor inventado que siempre enciende. `azar` da números de 0 a 1. */
@@ -213,6 +223,7 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
       cambioMs: uno([50, 100, 250]),
       acople: uno(['embrague', 'embrague', 'convertidor']),
       descansa: azar() > 0.8,
+      ...(azar() > 0.75 && { electricoKw: uno([50, 100, 200, 300]), electricoNm: uno([150, 250, 400]), bateriaKwh: uno([1, 2, 5]), ayuda: uno(['rellena', 'empuja'] as const) }),
     });
     const ordenes = ordenesPosibles(c);
     if (ordenes.length && azar() > 0.7) c.orden = uno(ordenes).orden;

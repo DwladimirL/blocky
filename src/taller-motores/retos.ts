@@ -4,6 +4,7 @@ import { encendidos, seguidos } from './encendido';
 import { HP_POR_KW, presionBar, type ResultadoMotor } from './calculo';
 import type { Marcha } from './marcha';
 import { sacudidaG } from './vibracion';
+import { llevaElectrico } from './electrico';
 
 export interface Visto {
   c: ConfigMotor;
@@ -29,6 +30,11 @@ function salto({ c, r }: Visto): number {
   const en = (rpm: number) => r.curva.reduce((a, b) => (Math.abs(b.rpm - rpm) < Math.abs(a.rpm - rpm) ? b : a)).parNm;
   return en(c.levaCambioRpm + 150) / Math.max(1, en(c.levaCambioRpm - 150));
 }
+/** Par del motor y su ayuda eléctrica a estas vueltas. */
+function juntosA({ r }: Visto, rpm: number): number {
+  const i = r.curva.findIndex((p) => p.rpm >= rpm);
+  return i < 0 ? 0 : (r.juntos?.parNm[i] ?? r.curva[i]!.parNm);
+}
 /** Una salida a fondo que llegó a 100 km/h con estas piezas y sin trampa. */
 const salio = (v: Visto, s: number) => anda(v) && !v.c.irrompible && v.m.prueba !== null && v.m.prueba.a100 !== null && v.m.prueba.a100 <= s;
 
@@ -45,6 +51,9 @@ export const RETOS: readonly Reto[] = [
   { id: 'despierta', nombre: 'Que despierte de golpe', pide: 'Ponle leva doble a este motor y haz que, al entrar la brava, la fuerza suba 10 % de un salto.', pista: 'Una brava de verdad y que entre más tarde. En la curva, el escalón se ve.', empieza: { fabrica: 'leva-doble', cambios: { levaDoble: false, levaAltaGrados: 262, levaAltaMm: 9, levaCambioRpm: 4000 } }, aguanta: 0.1, cumple: (v) => anda(v) && v.c.levaDoble && v.m.rpm > v.c.levaCambioRpm + 200 && salto(v) >= 1.1 },
   { id: 'sin-espera', nombre: 'Sin esperar al turbo', pide: 'Con cuatro cilindros y turbo, saca 400 hp y que a 2000 rpm ya sople 1 bar.', pista: 'Un turbo chico despierta pronto y se ahoga arriba; uno grande, al revés. ¿Y si algo empuja mientras tanto?', empieza: { fabrica: 'l4-turbo' }, aguanta: 0.2, cumple: (v) => anda(v) && v.c.cilindros <= 4 && llevaTurbo(v.c) && v.r.potenciaKW * HP_POR_KW >= 400 && presionBar(v.c, 2000) >= 1 && v.m.rpm > 2000 },
   { id: 'antilag', nombre: 'El turbo que no duerme', pide: 'Suelta el gas y que pase un segundo y medio sin que la presión baje de la mitad.', pista: 'Está en «Aire». Súbelo de vueltas antes de soltar, y no lo dejes así mucho rato.', empieza: { fabrica: 'l4-turbo' }, aguanta: 1.5, cumple: (v) => anda(v) && !v.c.irrompible && llevaTurbo(v.c) && v.m.gas === 0 && v.m.bar >= 0.5 * v.c.presionBar },
+  { id: 'bache', nombre: 'Tapa el bache', pide: 'Este turbo enorme despierta tarde. Sin achicarlo ni ponerle compresor, que a 2000 rpm ya haya 450 N·m, con una batería de 1 kWh o menos.', pista: 'Está en «Eléctrico». ¿Quién da toda su fuerza desde cero vueltas?', empieza: { fabrica: 'l4-turbo', cambios: { turboTamano: 90 } }, aguanta: 0.3, cumple: (v) => anda(v) && v.c.aspiracion === 'turbo' && v.c.cilindros === 4 && v.c.turboTamano >= 90 && v.c.bateriaKwh <= 1.001 && juntosA(v, 2000) >= 450 },
+  { id: 'cobra', nombre: 'Frenar también paga', pide: 'Recupera 700 Wh de una sola vez, sin detenerte.', pista: 'Ve rápido y suelta el gas. Lo que frena el pedal se va en calor: ¿puede frenar todo el eléctrico?', empieza: { fabrica: 'cuatro-electrico' }, aguanta: 0, cumple: (v) => anda(v) && llevaElectrico(v.c) && v.m.recuperadoWh >= 700 },
+  { id: 'cordero', nombre: 'Lobo con piel de cordero', pide: 'Con un motor de gasolina de 500 cm³ o menos y un carro de 1000 kg o más, haz de 0 a 100 km/h en menos de 3 s.', pista: 'El de gasolina casi no cuenta. Entre el eléctrico y el suelo, ¿quién se queda corto?', empieza: { fabrica: 'uno', cambios: { masaCarroKg: 1000, agarre: 1.4 } }, aguanta: 0, cumple: (v) => v.r.cilindradaCm3 <= 500 && v.c.masaCarroKg >= 1000 && salio(v, 2.999) },
   { id: 'rafagas', nombre: 'A ráfagas', pide: 'Con dos lados y seis cilindros o más, haz que uno dispare todos sus golpes seguidos antes de que empiece el otro.', pista: 'Está en «Encendido»: toca dos cilindros para cambiarlos de lugar. Los de un lado van arriba y los del otro, abajo.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 2, cumple: (v) => anda(v) && v.c.cilindros >= 6 && despiertos(v.c) === v.c.cilindros && new Set(encendidos(v.c).map((e) => e.bancada)).size === 2 && seguidos(encendidos(v.c)) >= v.c.cilindros / 2 },
   { id: 'cinco-de-ocho', nombre: 'Cojo pero rápido', pide: 'Con tres cilindros desconectados o más, haz de 0 a 100 km/h en menos de 4,5 s.', pista: 'Los que quedan tienen que trabajar por todos. Al irse tres, ¿cuáles dejan los golpes mejor repartidos?', empieza: { fabrica: 'v8-cruzado', cambios: { duermen: [2, 5, 7] } }, aguanta: 0, cumple: (v) => v.c.duermen.length >= 3 && salio(v, 4.499) },
   { id: 'ahorro', nombre: 'Fuerte y tacaño', pide: 'Saca 500 hp o más y que en carretera gaste 6 L/100 km o menos. Enciéndelo.', pista: 'El gasto sale en «Encendido». Ayudan los cilindros que descansan, el peso y la última marcha.', empieza: { fabrica: 'v8-cruzado' }, aguanta: 1, cumple: (v) => anda(v) && v.r.potenciaKW * HP_POR_KW >= 500 && v.r.carretera !== null && v.r.carretera.litros <= 6.04 },

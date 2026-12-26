@@ -4,6 +4,7 @@ import type { ResultadoMotor } from './calculo';
 import { cojeraDe, encendidos, pulsos, seguidos } from './encendido';
 import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
 import type { ConfigSonido, VozCompresor } from './sintesis';
+import { llevaElectrico } from './electrico';
 
 /** La nota de cada compresor. Los de lóbulos sueltan bocanadas y rugen grave; los tornillos cantan más arriba y más limpio; el centrífugo silba como un turbo atado a las vueltas. A oído, sin medir en uno real. */
 const VOCES: Record<TipoCompresor, VozCompresor> = {
@@ -14,6 +15,9 @@ const VOCES: Record<TipoCompresor, VozCompresor> = {
 
 /** Los engranes que unen dos cigüeñales. Los de pistones opuestos son más grandes, porque tienen que alcanzar de una punta a la otra; los de una H giran mucho más. Dientes supuestos; nivel, medido contra el escape. */
 export const CADENA = { h: { dientes: 19, nivel: 0.09 }, opuestos: { dientes: 36, nivel: 0.024 } };
+
+/** Tirones por vuelta de un motor de ocho polos; los hechos para girar mucho llevan la mitad. Más par, más fuerte. Nivel, medido contra el escape. */
+const vozElectrica = (c: ConfigMotor) => (llevaElectrico(c) ? { porVuelta: c.rpmCorte > 9000 ? 12 : 24, nivel: 0.05 + 0.08 * Math.min(1, c.electricoNm / 500) } : null);
 
 export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto'): ConfigSonido {
   const es = encendidos(c);
@@ -29,6 +33,7 @@ export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perill
     tamano: tamanoCilindro(c),
     rectos: c.engranes === 'rectos',
     cadena: !dosCiguenales(c) ? null : esOpuesto(c) ? CADENA.opuestos : CADENA.h,
+    electrico: vozElectrica(c),
     cambioLento: Math.min(1, Math.max(0, (c.cambioMs - 60) / 240)),
     diesel: c.combustible === 'diesel',
     turbo: llevaTurbo(c),

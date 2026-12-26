@@ -15,6 +15,7 @@ import { HumoEscape, Llama, MetalCaliente } from './escape-vivo';
 import { engordar, geoBrida, geoColector, geoTubo, haz, juntar, panza, radioHaz, tramo } from './escape-forma';
 import { Camaras, carcasa, geoCarcasa, geoCorona, geoExcentrica, geoPinon, geoPlaca, geoRotor, geoSello, medidasRotor, poseRotor, type MedidasRotor } from './escena-rotor';
 import { TrenEnEscena, engrane, type CuadroTren } from './escena-tren';
+import { ElectricoEnEscena, medidasElectrico } from './escena-electrico';
 import type { Meneo } from './vibracion';
 
 const RAD = Math.PI / 180;
@@ -126,6 +127,9 @@ export interface CuadroEscena {
   humo: Humo;
   /** Óxido nitroso saliendo encendido, de 0 a 1. */
   fuego: number;
+  /** Fuerza del motor eléctrico, de −1 (recarga) a 1 (empuja), y lo que queda en la batería, de 0 a 1. */
+  electrico: number;
+  bateria: number;
   tren: Pick<CuadroTren, 'rpmEntra' | 'rpmSale' | 'marcha' | 'roto' | 'latigo'>;
 }
 
@@ -196,6 +200,7 @@ export class EscenaMotor {
   private readonly patas = new THREE.Group();
   private motor = new THREE.Group();
   private readonly tren = new TrenEnEscena();
+  private readonly electrico = new ElectricoEnEscena();
   private conTren = false;
   private sitioLlama = false;
   private estelas: { piston: THREE.InstancedMesh; biela: THREE.InstancedMesh | null; giros: THREE.InstancedMesh[] } | null = null;
@@ -444,7 +449,10 @@ export class EscenaMotor {
     }
     /** Lo que ocupan, detrás del motor, los engranes que unen dos cigüeñales. */
     const zEngranes = -largo / 2 - d * 0.34;
-    const atras = doble ? d * 0.34 : 0;
+    const electrico = medidasElectrico(c);
+    const atrasEngranes = doble ? d * 0.34 : 0;
+    /** Lo que se corre hacia atrás el volante, con la caja, para que quepan los engranes y el motor eléctrico. */
+    const atras = atrasEngranes + (electrico ? electrico.ancho * 1.3 : 0);
     const salida = doble ? this.unirCiguenales(c, h, zEngranes, d, munon) : giros[0]!.g;
     const radioVol = rotor ? rotor.R * (0.7 + 0.008 * c.volanteKg) : Math.min(arriba * 0.75, r * (dosT ? 1.15 : 1.5) + (dosT ? 0.1 : 0.25) + 0.02 * c.volanteKg);
     const volante = this.malla(new THREE.CylinderGeometry(radioVol, radioVol, 0.08 + 0.012 * c.volanteKg, 40), oscuro);
@@ -453,6 +461,8 @@ export class EscenaMotor {
     const marca = this.malla(new THREE.BoxGeometry(radioVol * 0.16, radioVol * 0.6, 0.02), this.mat('--accent'));
     marca.position.set(0, radioVol * 0.6, volante.position.z - 0.05 - 0.006 * c.volanteKg);
     salida.add(volante, marca);
+    const zElectrico = -largo / 2 - d * 0.42 - atrasEngranes - (electrico ? electrico.ancho * 0.58 : 0);
+    this.electrico.construir(c, zElectrico, this.motor, salida, (t, x) => this.mat(t, x), tapa);
     this.motor.add(...this.giros.map((x) => x.g));
     const geoGiros = this.giros.map((x) => fundir(x.g));
     // — Cilindros —
@@ -612,7 +622,7 @@ export class EscenaMotor {
     this.numeros.armar(es.map((e) => ({ numero: e.numero, p: new THREE.Vector3(altoN * Math.sin(e.inclinacion * RAD), altoN * Math.cos(e.inclinacion * RAD) + (enH(c) ? yEje(e.eje) : 0), z(e)) })), Math.min(d * 0.95, paso * 0.92));
     const tam = caja.getSize(new THREE.Vector3());
     const mide = Math.hypot(tam.x, tam.y, tam.z) / 2;
-    const cambio = !antes || Math.abs(mide / this.tam - 1) > 0.12 || antes.disposicion !== c.disposicion || antes.nitrosoHp > 0 !== c.nitrosoHp > 0;
+    const cambio = !antes || Math.abs(mide / this.tam - 1) > 0.12 || antes.disposicion !== c.disposicion || antes.nitrosoHp > 0 !== c.nitrosoHp > 0 || antes.electricoKw > 0 !== c.electricoKw > 0;
     this.tam = mide;
     this.ponerPatas(esRadial, bajoCarter, rotor ? rotor.R * 0.68 : esX ? 0 : (r + radioPin) * 0.95, largo * 0.38, d, paso);
     this.tren.construir(c, -largo / 2 - d * 0.5 - atras - 0.006 * c.volanteKg, (t, x) => this.mat(t, x));
@@ -620,6 +630,7 @@ export class EscenaMotor {
     this.tren.grupo.position.copy(this.motor.position);
     this.escena.add(this.tren.grupo);
     this.ponerBotella(c, tam.x / 2, tam.z / 2);
+    if (electrico) this.electrico.ponerBateria(c, tam.x / 2, tam.z / 2, new THREE.Vector3(electrico.radio * 0.96, -0.1, zElectrico).add(this.motor.position), this.patas, (t, x) => this.mat(t, x));
     this.verTren(this.conTren, cambio, !antes);
     this.posar();
     this.humoEscape.vaciar();
@@ -1431,6 +1442,7 @@ export class EscenaMotor {
     const sopla = this.c && esOpuesto(this.c) && !llevaCompresor(this.c) ? 1 : e.compresor;
     for (const t of this.rotores) t.rotation.z += giran * sopla * t.userData.vueltas;
     for (const t of this.poleas) t.rotation.z += giran * t.userData.vueltas;
+    this.electrico.cuadro(e.electrico, e.bateria);
     this.tren.cuadro({ dtS, rpmMotor: e.rpm, factor: this.factor, calma: e.calma, ...e.tren });
     this.orbita.update();
     this.afinarNitidez(dtS, e.gas < 0.05);

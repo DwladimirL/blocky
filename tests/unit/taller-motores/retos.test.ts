@@ -8,13 +8,18 @@ import { Juez, RETOS, type Reto } from '../../../src/taller-motores/retos';
 
 const inicio = (r: Reto): ConfigMotor => normalizar({ ...DE_FABRICA.find((f) => f.id === r.empieza.fabrica)!.config, ...r.empieza.cambios });
 
-type Como = 'gas' | 'ralenti' | 'salida' | 'suelta';
+type Como = 'gas' | 'ralenti' | 'salida' | 'suelta' | 'rueda';
 function jugar(r: Reto, c: ConfigMotor, como: Como): boolean {
   const m = new Marcha(c);
   const j = new Juez();
   j.elegir(r);
   m.encender();
-  for (let t = 0; t < 60; t += 0.02) {
+  for (let t = 0; t < (como === 'rueda' ? 90 : 60); t += 0.02) {
+    // Agarra vuelo, suelta el gas y rueda sin tocar el freno.
+    if (como === 'rueda') {
+      if (t > 2.5 && !m.haciaMarcha) m.subir();
+      m.gas = t > 2.5 && t < 28 ? 1 : 0;
+    }
     if (t > 2.5 && como === 'gas') m.gas = 1;
     // A fondo dos segundos, y suelta; así una y otra vez.
     if (t > 2.5 && como === 'suelta') m.gas = (t - 2.5) % 6 < 2 ? 1 : 0;
@@ -48,6 +53,9 @@ const SOLUCION: Record<string, [Partial<ConfigMotor>, Como]> = {
   despierta: [{ levaDoble: true, levaAltaGrados: 296, levaAltaMm: 13, levaCambioRpm: 6300 }, 'gas'],
   'sin-espera': [{ aspiracion: 'doble', compresorTipo: 'lobulos', presionBar: 1.7 }, 'gas'],
   antilag: [{ antilag: true }, 'suelta'],
+  bache: [{ electricoKw: 100, electricoNm: 350, bateriaKwh: 1 }, 'gas'],
+  cobra: [{ recupera: 80 }, 'rueda'],
+  cordero: [{ electricoKw: 250, electricoNm: 600, bateriaKwh: 2, agarre: 2.2 }, 'salida'],
   rafagas: [{ orden: [1, 4, 2, 3, 5, 6, 7, 8] }, 'ralenti'],
   'cinco-de-ocho': [{ ...bruto, presionBar: 0.9, agarre: 1.6 }, 'salida'],
   ahorro: [{ descansa: true, masaCarroKg: 1300, relacionFinal: 2.3 }, 'ralenti'],

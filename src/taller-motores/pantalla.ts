@@ -11,6 +11,7 @@ import { encendidos, ordenesPosibles, seguidos } from './encendido';
 import { MEZCLAS, PERILLAS, PERILLAS_NORMALES, mezclaDe, type ClavePerilla, type IdMezcla } from './caracter';
 import { Sensacion } from './sensacion';
 import { Juez, RETOS } from './retos';
+import { llevaElectrico } from './electrico';
 import { MODIFICACIONES, efecto, motorAlAzar, parTopeNm, transmisionALaMedida } from './modificaciones';
 import { CAJAS } from './transmision/cajas';
 import { masaTransmisionKg, peorCaso, velocidadCriticaRpm } from './transmision';
@@ -56,11 +57,12 @@ const HTML = `
     <p id="tm-reto" class="tm-reto" hidden></p>
   </div>
   <button class="tm-nitro tm-pedal" id="tm-nitro" data-eje="nitroso" hidden aria-label="Óxido nitroso: mantén apretado (tecla N)" aria-pressed="false"><i></i><span>Nitro</span></button>
+  <div class="tm-bateria" id="tm-bateria" hidden><span>Batería <b id="tm-carga">100</b> %</span><meter id="tm-celdas" min="0" max="1" low="0.2" optimum="1" value="1" aria-label="Carga de la batería"></meter><span id="tm-ayuda"></span></div>
   <div class="tm-roto" id="tm-roto" hidden role="alert"><strong id="tm-que">¡Se rompió!</strong><p id="tm-causa"></p><button class="tm-boton tm-fuerte" data-a="reparar">Reparar</button></div>
 </section>
 <section class="tm-cifras" aria-label="Lo que da este motor">
   <ul id="tm-avisos"></ul>
-  <figure class="tm-curva"><figcaption><b class="par">Par</b> y <b class="pot">potencia</b> según las vueltas <span id="tm-antes" hidden>· a rayas, antes del cambio</span></figcaption><svg id="tm-curva" role="img" aria-label="Curva de par y potencia"></svg></figure>
+  <figure class="tm-curva"><figcaption><b class="par">Par</b> y <b class="pot">potencia</b> según las vueltas <span id="tm-solo" hidden>· finas, sin la ayuda eléctrica</span> <span id="tm-antes" hidden>· a rayas, antes del cambio</span></figcaption><svg id="tm-curva" role="img" aria-label="Curva de par y potencia"></svg></figure>
   <dl id="tm-cifras"></dl>
 </section>
 <section class="tm-mandos" aria-label="Mandos">
@@ -836,6 +838,7 @@ export class Pantalla {
     $('#tm-cifras').innerHTML =
       fila('Potencia', no ?? fmt(hp), 'hp', r.enciende ? `a ${fmt(r.rpmPotencia)} rpm. Sube con más vueltas, aire y cilindrada` : 'no enciende', cambio(hp, antes ? antes.potenciaKW * HP_POR_KW : undefined, 0, true)) +
       fila('Par', no ?? fmt(r.parMaxNm), 'N·m', r.enciende ? `a ${fmt(r.rpmParMax)} rpm. Sube con cilindrada, compresión y turbo` : 'no enciende', cambio(r.parMaxNm, antes?.parMaxNm, 0, true)) +
+      (r.juntos ? fila('Con el eléctrico', fmt(r.juntos.potenciaKW * HP_POR_KW), 'hp', `y ${fmt(r.juntos.parMaxNm)} N·m, a ${fmt(r.juntos.rpmParMax)} rpm. Sube con más kW y más par; se acaba con la batería`, cambio(r.juntos.potenciaKW * HP_POR_KW, antes?.juntos ? antes.juntos.potenciaKW * HP_POR_KW : undefined, 0, true)) : '') +
       fila('Cilindrada', fmt(r.cilindradaCm3 / 1000, r.cilindradaCm3 < 1000 ? 2 : 1), 'L', rotor ? 'Sube con el tamaño, el ancho y los rotores' : 'Sube con diámetro, carrera y cilindros', cambio(r.cilindradaCm3 / 1000, antes ? antes.cilindradaCm3 / 1000 : undefined, 1, null)) +
       fila('Aguanta', fmt(r.rpmAguanta), 'rpm', rotor ? 'Baja con el tamaño del rotor; sube con mejores sellos' : 'Baja con la carrera; sube con mejores piezas', cambio(r.rpmAguanta, antes?.rpmAguanta, 0, true)) +
       fila('Desbalance', fmt(g, 1), 'g', rotor ? 'los rotores giran, no suben y bajan: el contrapeso lo anula' : esOpuesto(c) ? 'cada pistón compensa al que tiene enfrente. Sube si uno se adelanta más y con las vueltas' : 'lo que los pistones no compensan entre sí, en el corte. Sube con vueltas y pistones grandes; 0 es equilibrado', cambio(g, this.gAntes, 1, false)) +
@@ -855,23 +858,33 @@ export class Pantalla {
     const { r, antes } = this;
     const m = { i: 36, d: 38, a: 8, b: 20 };
     const rpmMax = Math.max(r.curva.at(-1)!.rpm, antes?.curva.at(-1)!.rpm ?? 0);
-    const parMax = Math.max(r.parMaxNm, antes?.parMaxNm ?? 0, 1) * 1.08;
-    const hpMax = Math.max(r.potenciaKW, antes?.potenciaKW ?? 0, 0.5) * HP_POR_KW * 1.08;
+    // Con ayuda eléctrica, la línea gruesa es lo que dan los dos; la fina, el motor solo.
+    const [de, ante] = [r.juntos ?? r, antes && (antes.juntos ?? antes)];
+    const parMax = Math.max(de.parMaxNm, ante?.parMaxNm ?? 0, 1) * 1.08;
+    const hpMax = Math.max(de.potenciaKW, ante?.potenciaKW ?? 0, 0.5) * HP_POR_KW * 1.08;
     const x = (v: number) => m.i + (v / rpmMax) * (w - m.i - m.d);
     const y = (f: number) => h - m.b - f * (h - m.a - m.b);
     this.escala = { x };
-    const linea = (q: ResultadoMotor, que: 'par' | 'pot') => q.curva.map((p, i) => `${i ? 'L' : 'M'}${x(p.rpm).toFixed(1)} ${y(que === 'par' ? p.parNm / parMax : (p.potenciaKW * HP_POR_KW) / hpMax).toFixed(1)}`).join('');
+    const linea = (q: ResultadoMotor, que: 'par' | 'pot', junto = q.juntos) =>
+      q.curva
+        .map((p, i) => {
+          const par = junto ? junto.parNm[i]! : p.parNm;
+          return `${i ? 'L' : 'M'}${x(p.rpm).toFixed(1)} ${y(que === 'par' ? par / parMax : (((par * p.rpm * Math.PI) / 30000) * HP_POR_KW) / hpMax).toFixed(1)}`;
+        })
+        .join('');
     const paso = rpmMax > 16000 ? 5000 : rpmMax > 9000 ? 3000 : rpmMax > 5000 ? 2000 : rpmMax > 2500 ? 1000 : 500;
     let marcas = '';
     for (let v = paso; v <= rpmMax; v += paso) marcas += `<line x1="${x(v)}" x2="${x(v)}" y1="${m.a}" y2="${h - m.b}"/><text x="${x(v)}" y="${h - 5}" text-anchor="middle">${fmt(v)}</text>`;
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     svg.innerHTML = `<g class="rejilla">${marcas}<line x1="${m.i}" x2="${w - m.d}" y1="${h - m.b}" y2="${h - m.b}"/></g>
       ${antes ? `<path class="vieja" d="${linea(antes, 'par')}"/><path class="vieja" d="${linea(antes, 'pot')}"/>` : ''}
+      ${r.juntos ? `<path class="par sola" d="${linea(r, 'par', null)}"/><path class="pot sola" d="${linea(r, 'pot', null)}"/>` : ''}
       <path class="par" d="${linea(r, 'par')}"/><path class="pot" d="${linea(r, 'pot')}"/>
-      <text class="par" x="${m.i - 4}" y="${y(r.parMaxNm / parMax) + 4}" text-anchor="end">${fmt(r.parMaxNm)}</text><text class="par" x="${m.i - 4}" y="${h - m.b}" text-anchor="end">N·m</text>
-      <text class="pot" x="${w - m.d + 4}" y="${y((r.potenciaKW * HP_POR_KW) / hpMax) + 4}">${fmt(r.potenciaKW * HP_POR_KW)}</text><text class="pot" x="${w - m.d + 4}" y="${h - m.b}">hp</text>
+      <text class="par" x="${m.i - 4}" y="${y(de.parMaxNm / parMax) + 4}" text-anchor="end">${fmt(de.parMaxNm)}</text><text class="par" x="${m.i - 4}" y="${h - m.b}" text-anchor="end">N·m</text>
+      <text class="pot" x="${w - m.d + 4}" y="${y((de.potenciaKW * HP_POR_KW) / hpMax) + 4}">${fmt(de.potenciaKW * HP_POR_KW)}</text><text class="pot" x="${w - m.d + 4}" y="${h - m.b}">hp</text>
       <line class="ahora" id="tm-ahora" y1="${m.a}" y2="${h - m.b}" x1="0" x2="0" visibility="hidden"/>`;
     $('#tm-antes').hidden = !antes;
+    $('#tm-solo').hidden = !r.juntos;
   }
 
   private topeReloj = 8000;
@@ -955,8 +968,8 @@ export class Pantalla {
     const encendido = m.estado === 'encendido';
     const calor = { encendido, giro, carga: Math.max(e.carga, 0.5 * m.antilag), corte: e.corte, petardeo: e.petardeo * (conLlamas ? 1.4 : 1), nitroso: e.nitroso, diesel: this.c.combustible === 'diesel', mezcla: this.c.mezcla };
     const humo = humoDe(this.c, this.r.gastoLh, { encendido, giro, carga: e.carga, gas, bar: m.bar, barPide: llevaTurbo(this.c) ? presionBar(this.c, m.rpm) * gas : 0, dano: m.dano, puntaC: this.escena.calor.puntaC() });
-    const meneo = this.vibracion.avanzar(dt, e, (0.6 * m.par + 0.5 * m.tren.parEjeNm) / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1, m.tren.empujeG);
-    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, descanso: m.descanso === 1, turbo: m.turbo, compresor: m.compresor, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
+    const meneo = this.vibracion.avanzar(dt, e, (0.6 * m.parJunto + 0.5 * m.tren.parEjeNm) / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1, m.tren.empujeG);
+    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, descanso: m.descanso === 1, turbo: m.turbo, compresor: m.compresor, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, electrico: e.electrico, bateria: m.bateria, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
     this.pintarMandos(gas, t);
     this.medir(t, entre, performance.now() - empieza);
   }
@@ -989,6 +1002,14 @@ export class Pantalla {
     nitro.hidden = this.c.nitrosoHp <= 0;
     nitro.style.setProperty('--v', m.botella.toFixed(2));
     nitro.setAttribute('aria-pressed', String(m.chorro > 0.5));
+    const conBateria = llevaElectrico(this.c);
+    $('#tm-bateria').hidden = !conBateria;
+    if (conBateria) {
+      $<HTMLMeterElement>('#tm-celdas').value = m.bateria;
+      pon('tm-carga', fmt(m.bateria * 100));
+      const kw = Math.round((m.electrico * m.rpm * Math.PI) / 30000);
+      pon('tm-ayuda', m.bateria <= 0.001 && gas > 0.05 ? 'vacía: suelta el gas o frena' : kw > 0 ? `empuja ${fmt(kw)} kW` : kw < 0 ? `recarga ${fmt(-kw)} kW` : 'lista');
+    }
     const dano = Math.max(m.dano, m.danoTren);
     $('#tm-ldano').hidden = dano < 0.02;
     $<HTMLMeterElement>('#tm-dano').value = dano;

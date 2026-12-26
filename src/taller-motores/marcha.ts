@@ -4,6 +4,7 @@ import { EMBRAGUE_QUEMA_C, eficienciaTren, masaEmbragueKg, parCajaNm, parCardanN
 import { eficienciaCaja } from './transmision/caja';
 import { INTERNOS, admiteDescanso, deCarter, despiertos, esOpuesto, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
 import { golpesPorCiclo } from './encendido';
+import { JULIOS_POR_KWH, RINDE, bateriaKg, empujaNm, llevaElectrico, parElectricoNm } from './electrico';
 import { TrenMotriz } from './tren-motriz';
 import { HP_POR_KW, calcular, compresorBar, compresorPuesto, detonacion, empujeBar, parFrenoNm, parNm, presionBar, turboBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
 
@@ -31,6 +32,8 @@ export const FLOTAN = 1.1;
 const ANTILAG_DESDE = 0.35;
 const ANTILAG_GUARDA = 0.72;
 const ANTILAG_AGUANTA_S = 12;
+/** Parado, la batería se llena sola en estos segundos: aquí es gratis, como la botella. */
+const ENCHUFADA_S = 12;
 /** Lo que la salida lanzada sostiene el motor antes de soltar, en segundos. */
 const SOSTIENE_S = 1.8;
 
@@ -77,6 +80,10 @@ export class Marcha {
   prueba: { t: number; a100: number | null; a200: number | null; tope: number; activa: boolean } | null = null;
   /** Par que entrega ahora, en N·m. */
   par = 0;
+  /** Lo que pone el motor eléctrico, en N·m: negativo cuando frena y recarga. La batería, de 0 a 1, y lo que se ha recuperado desde la última parada, en Wh. */
+  electrico = 0;
+  bateria = 1;
+  recuperadoWh = 0;
   /** Banco de pruebas: sostiene el motor a estas vueltas, a fondo y con carga, sin mover el carro. `null`: suelto. */
   fijo: number | null = null;
   /** Salida lanzada: lo que falta para soltar, en segundos, y a cuántas vueltas espera. */
@@ -119,7 +126,7 @@ export class Marcha {
     this.r = calcular(c);
     this.tabla = this.tabular();
     this.topes = this.medirTren();
-    this.tren.configurar(c);
+    this.cargarTren();
     this.rpmPatada = this.medirPatada();
     this.rpmSalida = this.medirSalida();
   }
@@ -135,6 +142,11 @@ export class Marcha {
     return this.tren.patina;
   }
 
+  /** Lo que le llega al embrague: el motor y su ayuda. */
+  get parJunto(): number {
+    return this.par + this.electrico;
+  }
+
   get resultado(): ResultadoMotor {
     return this.r;
   }
@@ -147,13 +159,19 @@ export class Marcha {
     this.r = calcular(c);
     this.tabla = this.tabular();
     this.topes = this.medirTren();
-    this.tren.configurar(c);
+    this.cargarTren();
     this.rpmPatada = this.medirPatada();
     this.rpmSalida = this.medirSalida();
     if (this.marcha > c.marchas.length) this.marcha = c.marchas.length;
     if (this.haciaMarcha > c.marchas.length) this.haciaMarcha = c.marchas.length;
     if (!this.r.enciende && this.estado === 'encendido') this.apagar();
     return this.r;
+  }
+
+  /** La batería pesa, y la carga el carro. */
+  private cargarTren(): void {
+    const { c } = this;
+    this.tren.configurar(llevaElectrico(c) ? { ...c, masaCarroKg: c.masaCarroKg + bateriaKg(c) } : c);
   }
 
   /** Desde dónde empuja en serio: en un dos tiempos de cárter, donde llega a siete décimas de su par; en los demás, desde el ralentí. */
@@ -251,6 +269,7 @@ export class Marcha {
   reparar(): void {
     this.repararTren();
     this.botella = 1;
+    this.bateria = 1;
     this.dano = 0;
     this.rojo = 0;
     this.fijo = null;
@@ -313,6 +332,7 @@ export class Marcha {
     this.embrague = 0;
     this.tren.engranar(this.c.marchas[0]! * this.c.relacionFinal);
     this.automatica = true;
+    this.bateria = 1;
     this.prueba = { t: 0, a100: null, a200: null, tope: 0, activa: true };
     this.sostiene = this.c.salidaLanzada ? SOSTIENE_S : 0;
   }
@@ -385,13 +405,17 @@ export class Marcha {
     const vivo = this.estado === 'encendido';
     const J = this.inercia;
     let par = 0;
+    /** Control de tracción de la salida a fondo: qué parte de la fuerza deja pasar. */
+    let deja = 1;
     // — Vueltas propias del motor —
     if (this.estado === 'arrancando') {
       this.tArranque += dt;
       // El motor de arranque se atora en cada compresión y se suelta tras ella.
-      const objetivo = 230 + 55 * Math.sin((this.grados * golpesPorCiclo(this.c) * Math.PI) / 360);
+      const mudo = llevaElectrico(c);
+      const objetivo = mudo ? r.rpmRalenti : 230 + 55 * Math.sin((this.grados * golpesPorCiclo(this.c) * Math.PI) / 360);
       this.rpm += (objetivo - this.rpm) * Math.min(1, dt * 14);
-      if (this.tArranque > 0.75) {
+      // El eléctrico lo lleva de un tirón, y callado, hasta las vueltas de ralentí.
+      if (this.tArranque > (mudo ? 0.3 : 0.75)) {
         if (r.enciende) {
           this.estado = 'encendido';
           this.rpm = Math.max(this.rpm, r.rpmRalenti * 0.7);
@@ -463,7 +487,8 @@ export class Marcha {
         if (falta > 0) par = Math.min(Math.max(par, (falta * J * RAD_S) / (0.22 * this.cambioDura)), conTurbo);
       }
       // La salida a fondo lleva control de tracción: quita gas cuando la llanta corre de más.
-      if (prueba && par > 0) par *= limita(1 - (this.tren.deslizaMs - 0.9 - 0.05 * this.velMs) / 2.2, 0.05, 1);
+      if (prueba) deja = limita(1 - (this.tren.deslizaMs - 0.9 - 0.05 * this.velMs) / 2.2, 0.05, 1);
+      if (par > 0) par *= deja;
     } else if (this.rpm > 0) {
       // Al pararse, cada compresión lo frena a tirones: renquea el último medio giro.
       const renquea = this.rpm < 420 ? 1 + 1.6 * Math.abs(Math.sin((this.grados * golpesPorCiclo(c) * Math.PI) / 1440)) : 1;
@@ -477,6 +502,8 @@ export class Marcha {
     else if (!this.nitroso) this.botella = Math.min(1, this.botella + dt / 6); // Se rellena sola al soltarlo: aquí es gratis.
     if (this.chorro > 0 && this.chispa) par += (this.chorro * (c.nitrosoHp / HP_POR_KW) * 30000) / Math.PI / Math.max(500, this.rpm);
     this.par = par;
+    if (llevaElectrico(c)) par += this.ayudar(dt, vivo && !espera ? gas : -1, deja);
+    else this.electrico = 0;
     // — De la caja al suelo —
     par -= this.mover(dt, par, J, vivo);
     this.embragueC += (AMBIENTE_C - this.embragueC) * (dt / 25);
@@ -487,6 +514,34 @@ export class Marcha {
     if (vivo && this.automatica && this.cambiando === 0 && this.marcha > 0) this.cajaSola(gas, dt);
     if (prueba) this.cronometrar(prueba, dt);
     if (vivo) this.desgastar(dt, gas);
+  }
+
+  /** El motor eléctrico en este milisegundo. `gas` menor que 0: ni empuja ni frena. Devuelve su par. */
+  private ayudar(dt: number, gas: number, deja: number): number {
+    const { c, r } = this;
+    const suelto = this.marcha === 0 || this.trenRoto !== null || (this.cambiando > 0 && c.acople === 'embrague');
+    let meta = 0;
+    if (gas > 0.05 && !this.cortando && (this.fijo !== null || !suelto)) {
+      // Casi vacía, afloja poco a poco.
+      meta = empujaNm(c, this.rpm, gas, this.par, r.parMaxNm) * deja * Math.min(1, this.bateria / 0.03);
+    } else if (gas >= 0 && gas <= 0.05 && !suelto && this.bateria < 1) {
+      // Suelta el gas y frena el carro a través de la caja. Cerca del ralentí se retira para no ahogar el motor.
+      const fuerza = c.recupera / 100;
+      meta = -parElectricoNm(c, this.rpm) * (fuerza + (1 - fuerza) * this.freno) * limita((this.rpm / r.rpmRalenti - 1.25) / 0.5, 0, 1);
+    }
+    this.electrico += (meta - this.electrico) * Math.min(1, dt / 0.03);
+    if (Math.abs(this.electrico) < 0.05) this.electrico = 0;
+    const julios = this.electrico * this.rpm * RAD_S * dt;
+    const parado = this.velMs < 0.5;
+    if (parado) this.recuperadoWh = 0;
+    // En el banco está enchufado: no se gasta.
+    if (this.fijo === null) {
+      if (parado && this.gasReal < 0.05) this.bateria += dt / ENCHUFADA_S;
+      const sale = julios > 0 ? julios / RINDE : julios * RINDE;
+      this.bateria = limita(this.bateria - sale / (c.bateriaKwh * JULIOS_POR_KWH), 0, 1);
+      this.recuperadoWh -= Math.min(0, sale) / 3600;
+    }
+    return this.electrico;
   }
 
   /** El cambio en curso, el embrague y el tren. Devuelve el par que le quitan al motor. */

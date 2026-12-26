@@ -2,6 +2,7 @@
 
 import { RANGOS_TRANSMISION, aLaMedida, type ConfigTransmision } from './transmision';
 import { TRANSMISION_BASE } from './transmision/cajas';
+import { parElectricoNm, type Ayuda } from './electrico';
 
 /** `x`: cuatro bancos en un cigüeñal. `h`: dos bóxer, uno sobre otro, con sus cigüeñales unidos por engranes. `opuestos`: dos pistones en cada cilindro, uno contra otro. */
 export type Disposicion = 'linea' | 'v' | 'w' | 'x' | 'h' | 'boxer' | 'radial' | 'opuestos' | 'rotativo';
@@ -77,6 +78,13 @@ export interface ConfigMotor extends ConfigTransmision {
   /** Óxido nitroso: caballos que suma mientras se aprieta su botón. 0: no lleva. */
   nitrosoHp: number;
   botellaKg: number;
+  /** Motor eléctrico pegado al cigüeñal: su potencia (0: no lleva), su par máximo y su batería. */
+  electricoKw: number;
+  electricoNm: number;
+  bateriaKwh: number;
+  ayuda: Ayuda;
+  /** Con qué parte de su fuerza frena al soltar el gas, en %. Frenando, llega a toda. */
+  recupera: number;
   escapeDiametroMm: number;
   escapeLargoM: number;
   silenciador: number;
@@ -127,6 +135,10 @@ export const RANGOS: Record<ClaveNumero, Rango> = {
   turboTamano: { min: 0, max: 100, paso: 5 },
   nitrosoHp: { min: 0, max: 1500, paso: 25 },
   botellaKg: { min: 1, max: 20, paso: 0.5 },
+  electricoKw: { min: 0, max: 400, paso: 10 },
+  electricoNm: { min: 50, max: 1000, paso: 10 },
+  bateriaKwh: { min: 0.2, max: 10, paso: 0.1 },
+  recupera: { min: 0, max: 100, paso: 5 },
   escapeDiametroMm: { min: 20, max: 300, paso: 1 },
   escapeLargoM: { min: 0.3, max: 6, paso: 0.1 },
   silenciador: { min: 0, max: 100, paso: 5 },
@@ -233,6 +245,11 @@ const base: ConfigMotor = {
   intercooler: true,
   nitrosoHp: 0,
   botellaKg: 4.5,
+  electricoKw: 0,
+  electricoNm: 200,
+  bateriaKwh: 1.5,
+  ayuda: 'empuja',
+  recupera: 40,
   escapeDiametroMm: 70,
   escapeLargoM: 2.6,
   silenciador: 25,
@@ -259,7 +276,7 @@ function parAproximadoNm(c: ConfigMotor): number {
   const cabe = c.disposicion === 'rotativo' ? (2 * 3 * Math.sqrt(3) * (c.diametroMm / 20) ** 2) / 7 : Math.PI * (c.diametroMm / 20) ** 2 * (c.disposicion === 'opuestos' ? 3 : c.ciclo === 'dos' ? 1.7 : 1);
   const litros = (c.cilindros * cabe * c.carreraMm) / 1e4;
   const bravo = { regular: 1, premium: 1, carrera: 1.02, e85: 1.08, metanol: 1.2, nitro: 2.4, diesel: 1 }[c.combustible];
-  return litros * 102 * bravo * (1 + (c.aspiracion === 'natural' ? 0 : 0.95 * c.presionBar)) + (c.nitrosoHp * 7120) / Math.max(1500, c.rpmCorte * 0.5);
+  return litros * 102 * bravo * (1 + (c.aspiracion === 'natural' ? 0 : 0.95 * c.presionBar)) + (c.nitrosoHp * 7120) / Math.max(1500, c.rpmCorte * 0.5) + parElectricoNm(c, 0);
 }
 const conCajaALaMedida = (c: ConfigMotor): ConfigMotor => aLaMedida(c, parAproximadoNm(c), c.rpmCorte);
 
@@ -294,6 +311,9 @@ export const DE_FABRICA: readonly MotorDeFabrica[] = [
   de('leva-doble', 'Un cuatro chico con dos levas en una: a 6200 despierta y grita hasta 9000.', { nombre: 'Cuatro de dos levas', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 87, carreraMm: 84, compresion: 11.7, internos: 'forjados', rpmCorte: 9000, levaDuracionGrados: 222, levaAlzadaMm: 7.4, levaDoble: true, levaCambioRpm: 6200, levaAltaGrados: 296, levaAltaMm: 13, volanteKg: 4, toma: 'deportivo', escapeDiametroMm: 76, escapeLargoM: 1.7, silenciador: 15, cruce: 'junto', petardeo: 50, masaCarroKg: 1270, marchas: [3.13, 2.05, 1.48, 1.16, 0.97, 0.81], relacionFinal: 4.1, cambioMs: 160 }),
   de('doble-soplo', 'Un cuatro de rally: el compresor empuja abajo, el turbo arriba, y al soltar el gas no se calla.', { nombre: 'Cuatro de doble soplado', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 88.5, carreraMm: 71.5, compresion: 7.5, internos: 'competicion', rpmCorte: 8400, levaDuracionGrados: 254, volanteKg: 4, combustible: 'carrera', aspiracion: 'doble', compresorTipo: 'lobulos', presionBar: 2.1, turboTamano: 70, antilag: true, salidaLanzada: true, escapeDiametroMm: 80, escapeLargoM: 1.6, silenciador: 5, cruce: 'junto', petardeo: 100, masaCarroKg: 960, agarre: 1.6, marchas: [3.5, 2.23, 1.6, 1.24, 1], relacionFinal: 4.4, cambioMs: 90 }),
   de('dormilon', 'Un V8 grande de camioneta: suelta el gas y la mitad se duerme. Písalo y despiertan los ocho.', { nombre: 'V8 dormilón', diametroMm: 103.3, carreraMm: 92, compresion: 10.8, valvulas: 2, orden: [1, 3, 7, 2, 6, 5, 4, 8], descansa: true, rpmCorte: 6200, levaDuracionGrados: 252, levaAlzadaMm: 13, levaSeparacionGrados: 114, volanteKg: 14, combustible: 'regular', acople: 'convertidor', escapeDiametroMm: 70, escapeLargoM: 3.2, silenciador: 25, cruce: 'h', petardeo: 25, masaCarroKg: 2300, radioRuedaM: 0.4, marchas: [4.7, 2.99, 2.15, 1.77, 1.52, 1.27, 1, 0.85, 0.69], relacionFinal: 3.23, cambioMs: 200 }),
+  de('cuatro-electrico', 'Dos litros con un turbo enorme y un motor eléctrico pegado al cigüeñal: el eléctrico empuja mientras el turbo despierta.', { nombre: 'Cuatro turbo eléctrico', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 83, carreraMm: 92, compresion: 9, internos: 'forjados', rpmCorte: 7000, levaDuracionGrados: 248, levaAlzadaMm: 10.5, volanteKg: 6, combustible: 'carrera', aspiracion: 'turbo', presionBar: 2.3, turboTamano: 60, electricoKw: 150, electricoNm: 320, bateriaKwh: 4.8, ayuda: 'empuja', recupera: 45, escapeDiametroMm: 80, escapeLargoM: 2.6, silenciador: 20, cruce: 'junto', petardeo: 80, masaCarroKg: 2020, agarre: 1.35, radioRuedaM: 0.345, marchas: [5.35, 3.24, 2.25, 1.64, 1.21, 1, 0.86, 0.72, 0.6], relacionFinal: 3.06, cambioMs: 100 }),
+  de('v6-hibrido', 'Un V6 de 1,6 litros a 12 000 rpm con turbo, y un motor eléctrico que se carga en cada frenada.', { nombre: 'V6 híbrido de carreras', cilindros: 6, anguloV: 90, ciguenal: 'normal', diametroMm: 80, carreraMm: 53, compresion: 9, internos: 'competicion', rpmCorte: 12500, levaDuracionGrados: 285, levaAlzadaMm: 11, volanteKg: 2, combustible: 'carrera', aspiracion: 'turbo', presionBar: 3.6, turboTamano: 50, electricoKw: 120, electricoNm: 200, bateriaKwh: 1.1, ayuda: 'empuja', recupera: 60, escapeDiametroMm: 75, escapeLargoM: 1, silenciador: 0, cruce: 'junto', petardeo: 70, masaCarroKg: 780, agarre: 2, radioRuedaM: 0.36, marchas: [3.2, 2.45, 1.98, 1.65, 1.4, 1.21, 1.06, 0.94], relacionFinal: 4.2, cambioMs: 40, engranes: 'rectos' }),
+  de('disfrazado', 'Suena a cortadora de pasto y empuja como un V8: un solo cilindro de 125 y trescientos kilovatios escondidos.', { nombre: 'El disfrazado', disposicion: 'linea', cilindros: 1, ciguenal: 'normal', diametroMm: 54, carreraMm: 54, compresion: 11, internos: 'forjados', rpmCorte: 9000, levaDuracionGrados: 262, levaAlzadaMm: 8, volanteKg: 5, electricoKw: 300, electricoNm: 800, bateriaKwh: 5, ayuda: 'empuja', recupera: 70, escapeDiametroMm: 32, escapeLargoM: 0.8, silenciador: 10, cruce: 'junto', petardeo: 60, masaCarroKg: 1100, agarre: 1.8, marchas: [2.6, 1.7, 1.2, 0.9, 0.7], relacionFinal: 3.4, cambioMs: 100 }),
   de('dragster', 'Un V8 de nitrometano con un compresor del tamaño de un motor. Salida a fondo y agárrate.', { nombre: 'V8 de arrancones', diametroMm: 106.4, carreraMm: 114.3, compresion: 6.5, valvulas: 2, internos: 'competicion', rpmCorte: 8000, levaDuracionGrados: 285, levaAlzadaMm: 18, combustible: 'nitro', aspiracion: 'compresor', compresorTipo: 'lobulos', presionBar: 3.5, intercooler: false, escapeDiametroMm: 115, escapeLargoM: 0.6, silenciador: 0, cruce: 'separados', petardeo: 100, llamas: true, volanteKg: 14, masaCarroKg: 1050, agarre: 4.5, radioRuedaM: 0.46, marchas: [2.2, 1.45, 1], relacionFinal: 3.2, cambioMs: 60, engranes: 'rectos', salidaLanzada: true }),
   de('locura', 'V16 con cuatro turbos y nitrometano. Algo va a pasar.', { nombre: 'Locura V16', cilindros: 16, anguloV: 45, ciguenal: 'normal', diametroMm: 110, carreraMm: 95, compresion: 7, internos: 'competicion', rpmCorte: 9000, levaDuracionGrados: 295, levaAlzadaMm: 15, combustible: 'nitro', aspiracion: 'turbo', presionBar: 3, turbos: 4, turboTamano: 70, escapeDiametroMm: 120, escapeLargoM: 0.7, silenciador: 0, cruce: 'separados', petardeo: 100, volanteKg: 14, masaCarroKg: 1100, agarre: 4, marchas: [3, 2, 1.5, 1.15, 0.9, 0.7], relacionFinal: 3 }),
 ];
@@ -356,6 +376,7 @@ const LISTAS = {
   cruce: ['separados', 'h', 'x', 'junto'],
   internos: Object.keys(INTERNOS),
   toma: ['serie', 'deportivo', 'trompetas'],
+  ayuda: ['rellena', 'empuja'],
   material: ['hierro', 'aluminio', 'titanio'],
   engranes: ['helicoidales', 'rectos'],
   acople: ['embrague', 'convertidor'],

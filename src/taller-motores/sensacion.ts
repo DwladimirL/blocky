@@ -191,11 +191,12 @@ export class Sensacion {
       compresor: vivo ? m.compresor : 0,
       dientes: m.marcha > 0 ? dientes(c.marchas[(m.cambiando > 0 ? m.haciaMarcha : m.marcha) - 1]!).entra : 0,
       pinionHz: (m.velMs / (2 * Math.PI * c.radioRuedaM)) * c.relacionFinal * DIENTES_PINON,
-      parCaja: m.marcha > 0 ? Math.min(1, Math.abs(m.par) / Math.max(20, r.parMaxNm)) * (m.cambiando > 0 ? 0.25 : 1) : 0,
+      parCaja: m.marcha > 0 ? Math.min(1, Math.abs(m.parJunto) / Math.max(20, r.parMaxNm)) * (m.cambiando > 0 ? 0.25 : 1) : 0,
       cardanHz: m.rpmCardan / 60,
       latigo: m.trenRoto ? 0 : Math.min(1, Math.max(0, (m.rpmCardan / velocidadCriticaRpm(c) - 0.85) / 0.15)),
       despierta: !vivo ? 0 : c.levaDoble ? (m.rpm >= c.levaCambioRpm ? 1 : 0) : deCarter(c) ? Math.min(1, Math.max(0, m.par / Math.max(1, r.parMaxNm) - 0.55) / 0.3) * gas : 0,
       nitroso: m.chorro,
+      electrico: c.electricoKw > 0 ? m.electrico / c.electricoNm : 0,
       detona: vivo ? Math.max(0, detonacion(c, m.bar, c.nitrosoHp * m.chorro)) : 0,
     };
     return salen;
