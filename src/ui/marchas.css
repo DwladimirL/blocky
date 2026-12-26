@@ -1,0 +1,86 @@
+/* Nodo `interfaz-informacion` (F19, `Marchas.md` v2): las marchas al manejar y la pantalla de la prueba sin la barra del taller. Colores y medidas de `tokens.css`; sin tokens nuevos. */
+
+/* — La placa, ▲ y ▼: apiladas sobre Freno con el dedo; en fila, en la esquina, sin él. — */
+.bl-cambio { position: absolute; z-index: var(--z-hud); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+.bl-cambio:not([data-lugar="freno"]) { flex-direction: row-reverse; }
+.bl-cambio[data-lugar="esquina"] { right: max(var(--space-4), var(--sa-r, 0px)); bottom: max(var(--space-5), var(--sa-b, 0px)); }
+.bl-cambio button { font-family: inherit; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.bl-cambio button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.bl-marcha {
+  box-sizing: border-box; width: 96px; height: 88px; padding: 6px var(--space-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: var(--hud-bg); color: var(--hud-ink); border: 2px solid var(--hud-line); border-radius: var(--radius-l);
+}
+.bl-marcha small { font: 600 13px/16px var(--font-body); white-space: nowrap; }
+.bl-marcha b { display: flex; align-items: center; gap: var(--space-1); font: 700 38px/40px var(--font-display); font-variant-numeric: tabular-nums; }
+.bl-marcha s { font-size: 24px; text-decoration-thickness: 2px; }
+.bl-marcha em { font-style: normal; font-size: 18px; }
+.bl-marcha__rpm { box-sizing: border-box; width: 72px; height: 7px; border: 1px solid var(--hud-line); border-radius: 3px; overflow: hidden; }
+.bl-marcha__rpm i { display: block; height: 100%; background: var(--hud-ink); }
+.bl-marcha[data-cambia] { border-style: dashed; border-color: var(--hud-ink); }
+.bl-marcha[data-patina] { border-color: var(--hud-ink); }
+.bl-marcha[aria-expanded="true"] { outline: 3px solid var(--accent); outline-offset: 1px; }
+
+.bl-marcha-boton {
+  box-sizing: border-box; width: 72px; height: 64px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: var(--surface-raised); color: var(--ink); border: 2px solid var(--world-outline); border-radius: var(--radius-l);
+}
+.bl-marcha-boton[hidden] { display: none; }
+.bl-marcha-boton svg { width: 28px; height: 28px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.bl-marcha-boton kbd { box-sizing: border-box; min-width: 22px; height: 20px; border: 1px solid currentColor; border-radius: var(--radius-s); font: 700 20px/14px var(--font-data); }
+.bl-marcha-boton:active { background: var(--accent); color: var(--on-accent); }
+.bl-marcha-boton[aria-disabled="true"] { background: var(--surface-sunken); color: var(--ink-muted); border-style: dashed; }
+.bl-marcha-boton[aria-disabled="true"] svg { fill: none; }
+.bl-cambio:not([data-lugar="esquina"]) kbd { display: none; }
+.bl-cambio[data-lugar="esquina"] :is(.bl-marcha, .bl-marcha-boton) { height: 80px; }
+.bl-cambio[data-lugar="esquina"] .bl-marcha-boton { width: 60px; }
+
+/* — La lista: al lado de la placa con el dedo; encima, sin él y en el teléfono. — */
+.bl-marcha-lista {
+  position: absolute; z-index: 1; right: 0; bottom: calc(100% + var(--space-3)); box-sizing: border-box; width: 268px; padding: 10px; display: flex; flex-direction: column; gap: var(--space-2);
+  background: var(--surface-raised); color: var(--ink); border: 2px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-cambio[data-lugar="freno"] .bl-marcha-lista { right: calc(100% + var(--space-4)); bottom: 0; }
+body[data-clase="CV"] .bl-cambio[data-lugar="freno"] .bl-marcha-lista { right: 0; bottom: calc(100% + var(--space-3)); }
+.bl-marcha-lista > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bl-marcha-lista > .bl-marcha-lista__modos { grid-template-columns: 1fr 1fr; }
+.bl-marcha-lista p { margin: 0; font: 400 13px/18px var(--font-body); }
+.bl-marcha-opcion { min-height: 52px; padding: 0; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-m); font: 700 20px/1 var(--font-display); }
+.bl-marcha-lista__modos .bl-marcha-opcion { min-height: var(--touch-min); font: 600 15px/1 var(--font-body); }
+.bl-marcha-opcion[aria-checked="true"] { background: var(--accent); color: var(--on-accent); border: 2px solid var(--world-outline); }
+.bl-marcha-opcion[aria-disabled="true"] { background: transparent; color: var(--ink-muted); border-style: dashed; }
+
+/* — El aviso, bajo las cifras. Cada uno con su signo: se distinguen sin color. — */
+.bl-aviso-marchas {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: var(--z-hud); box-sizing: border-box; width: max-content; max-width: min(640px, 60vw);
+  display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m);
+  background: var(--surface-raised); border: 2px solid var(--line-strong); color: var(--ink);
+}
+.bl-aviso-marchas[data-aviso-transmision="cerca"] { background: var(--warn-tint); border-color: var(--warn); }
+.bl-aviso-marchas[data-aviso-transmision="rota"] { background: var(--worse-tint); border-color: var(--worse); }
+.bl-aviso-marchas p { margin: 0; font: 400 15px/20px var(--font-body); }
+.bl-aviso-marchas .bl-boton { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-aviso-marchas [hidden] { display: none; }
+.bl-aviso-marchas__icono {
+  flex: none; box-sizing: border-box; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; font: 700 18px/1 var(--font-body);
+  background: var(--ink); color: var(--surface);
+}
+[data-aviso-transmision="cerca"] .bl-aviso-marchas__icono { border-radius: 0; padding-top: 8px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+[data-aviso-transmision="falta"] .bl-aviso-marchas__icono { background: transparent; color: var(--ink); border: 3px dotted var(--ink); }
+/* Cuánto le falta para el límite: rayada, y su marca al 100 %. */
+.bl-uso { flex: none; position: relative; box-sizing: border-box; width: 84px; height: 14px; border: 2px solid var(--world-outline); border-radius: 3px; background: var(--surface); }
+.bl-uso i { display: block; height: 100%; background: repeating-linear-gradient(135deg, var(--world-outline) 0 3px, var(--warn) 3px 7px); }
+.bl-uso u { position: absolute; right: -2px; top: -6px; bottom: -6px; width: 3px; background: var(--world-outline); }
+.bl-hud > .bl-aviso-marchas { position: static; transform: none; width: auto; max-width: none; padding: var(--space-1) var(--space-2); order: 2; }
+.bl-hud > .bl-aviso-marchas p { font-size: 13px; line-height: 16px; }
+.bl-hud > .bl-aviso-marchas .bl-uso { display: none; }
+
+/* — La prueba sin la barra del taller (`Marchas.md`, primer nivel al manejar): deshacer, rehacer y Planos son del taller; Gráficas, Sonido y Vía (o Mundo) están en «Más»
+     (`src/arranque/barra.ts`). En el teléfono la barra entera ya se escondía, con «Más»: ahí Gráficas, Sonido y Vía siguen a la vista. — */
+#bl-app[data-modo="manejo"] .bl-barra :is([data-accion="deshacer"], [data-accion="rehacer"], [data-accion="planos"]) { display: none; }
+/* La fila «Repetición» es la de la última prueba, para el taller: al manejar está su botón. */
+#bl-app:not([data-modo="manejo"]) .bl-mas-prueba, #bl-app[data-modo="manejo"] :is([data-prueba="mas-sonido"], [data-prueba="mas-repeticion"]) { display: none; }
+body:not([data-compacto]) .bl-via-hud { display: none; }
+body:not([data-compacto]) .bl-sonido--prueba { display: none; }
+/* Abierto, el botón se queda para cerrarlo. */
+body:not([data-compacto]) .bl-telemetria--prueba:not(.bl-telemetria--abierto) .bl-telemetria__boton { display: none; }

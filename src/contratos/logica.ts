@@ -103,7 +103,7 @@ export type ModoTecla = (typeof MODOS_TECLA)[number];
  * Un sensor sin dato (`rpm` sin motor, `energia` sin batería ni tanque, un actuador que no está en la física) no tiene valor: la lectura sale «—» con su motivo y lo que
  * depende de ella no se enciende; nunca se lee como 0.
  */
-export const SENSORES_LOGICA = ['velocidad', 'altitud', 'inclinacion', 'aceleracion', 'rpm', 'energia', 'tiempo', 'posicion', 'llego'] as const;
+export const SENSORES_LOGICA = ['velocidad', 'altitud', 'inclinacion', 'aceleracion', 'rpm', 'marcha', 'energia', 'tiempo', 'posicion', 'llego'] as const;
 export type SensorLogica = (typeof SENSORES_LOGICA)[number];
 
 /** Unidad de cada sensor numérico que no depende de una pieza (`posicion` va en ° o en m según el actuador; `llego` es un sí/no). */
@@ -113,13 +113,13 @@ export const UNIDAD_DE_SENSOR: Record<Exclude<SensorLogica, 'posicion' | 'llego'
   inclinacion: '°',
   aceleracion: 'g',
   rpm: 'rpm',
+  marcha: '',
   energia: '%',
   tiempo: 's',
 };
 
 /**
- * F19 (D-179): el sensor de la marcha puesta: −1 la reversa, 0 el neutro, 1 en adelante las demás; sin unidad. Va aparte de `SENSORES_LOGICA` porque el editor, el texto y el
- * intérprete recorren esa lista entera y todavía no lo leen: una lógica que lo traiga no se abre. El bloque MANEJO lo suma a la lista y a `UNIDAD_DE_SENSOR` cuando lo lean.
+ * F19 (D-179): el sensor de la marcha puesta: −1 la reversa, 0 el neutro, 1 en adelante las demás; sin unidad.
  */
 export const SENSOR_MARCHA = 'marcha';
 export const UNIDAD_SENSOR_MARCHA: UnidadLogica = '';

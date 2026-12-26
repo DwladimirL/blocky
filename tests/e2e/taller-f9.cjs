@@ -126,18 +126,18 @@ async function appReal(navegador, t) {
   afirmar(subir === true, '«◀ Taller» escondido en el taller en reposo');
   fs.mkdirSync(CAPTURAS, { recursive: true });
   await page.screenshot({ path: path.join(CAPTURAS, `S1-${t.id}.png`) });
-  // Probar: «◀ Taller» arriba a la izquierda, y vuelve.
+  // Probar: un solo «◀ Taller», el del HUD, arriba (D-179), y vuelve.
   await page.evaluate(() => document.querySelector('[data-prueba="probar"]').click());
   await esperar(1500);
   const enPrueba = await page.evaluate(() => {
-    const b = document.querySelector('[data-accion="subirNivel"]');
-    if (!b || b.hidden) return null;
+    const b = document.querySelector('[data-prueba="volver"]');
+    if (!b?.checkVisibility()) return null;
     const r = b.getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height };
   });
-  afirmar(!!enPrueba && enPrueba.x < 120 && enPrueba.y < 80, `«◀ Taller» arriba a la izquierda en la prueba (${enPrueba ? `${Math.round(enPrueba.x)}, ${Math.round(enPrueba.y)}` : 'no se ve'})`);
+  afirmar(!!enPrueba && enPrueba.y < 160, `«◀ Taller» arriba en la prueba (${enPrueba ? `${Math.round(enPrueba.x)}, ${Math.round(enPrueba.y)}` : 'no se ve'})`);
   if (enPrueba) {
-    await page.evaluate(() => document.querySelector('[data-accion="subirNivel"]').click());
+    await page.evaluate(() => document.querySelector('[data-prueba="volver"]').click());
     await esperar(800);
     const modo = await page.evaluate(() => document.querySelector('#bl-app')?.dataset.modo);
     afirmar(modo === 'taller', `«◀ Taller» vuelve al taller (${modo})`);

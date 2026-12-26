@@ -1,9 +1,10 @@
 // Lenguaje de texto de la lógica (D-37, D-38): `textoABloques` y `bloquesATexto`. Puro: sin pantalla, sin física y sin ejecutar nunca el texto (el analizador está escrito a mano).
 // La guía para el jugador está en `README.md` de esta carpeta.
 import type { BuscarDef, ErrorTexto, LogicaVehiculo, ResultadoTexto, TextoABloques, BloquesATexto } from '../../contratos/logica';
-import { LARGO_MAX_MODO, logicaBienFormada, MAX_BLOQUES_ARCHIVO, MAX_MODOS, validarLogica } from '../../contratos/logica';
+import { LARGO_MAX_MODO, logicaBienFormada, MAX_BLOQUES_ARCHIVO, MAX_MODOS } from '../../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../../contratos/nombres';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import { problemasDeLogica } from './marcha';
 import type { ReglaAst } from './ast';
 import { Bajador, ErrorBajar } from './bajar';
 import { logicaATexto } from './imprimir';
@@ -121,7 +122,8 @@ export const textoABloques: TextoABloques = (texto, grafo, def) => {
       falla(1, 1, 'El texto da una lógica con valores fuera de lo permitido.', 'Revisa los números y los nombres: ninguno puede ser enorme ni llevar caracteres raros.');
     } else {
       // Red de seguridad: lo que `validarLogica` encuentre se señala en la línea de la regla que creó ese bloque.
-      for (const p of validarLogica(logica, grafo, def)) {
+      for (const p of problemasDeLogica(logica, grafo, def)) {
+        if (p.sinCaja) continue;
         const lugar = bajador.lugares.get(p.bloque);
         falla(lugar?.linea ?? 1, lugar?.columna ?? 1, p.motivo);
       }

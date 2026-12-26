@@ -470,9 +470,9 @@ export class ModoViaUI {
     }
   }
 
-  /** En la prueba, el botón «Vía» de la barra no va (está el del HUD); en el taller, sí. */
+  /** El botón «Vía» (o «Mundo») vive en «Más», en el taller y en la prueba (F19). El del HUD queda para el teléfono, que en la prueba esconde la barra con «Más» (`marchas.css`). */
   fijarModoJuego(modo: 'taller' | 'manejo'): void {
-    if (!this.abierto) this.botonEntrar.hidden = modo !== 'taller';
+    if (!this.abierto) this.botonEntrar.hidden = false;
     if (modo !== 'manejo') this.mostrarAvisoRigidos(0);
   }
 

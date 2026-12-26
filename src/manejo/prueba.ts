@@ -29,6 +29,7 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { cifrasBancoHUD, cifrasEstimadasHUD, cifrasRelojHUD } from './cifras-hud';
 import { cifrasCohete } from '../stats/cohete';
 import { MandoActuadores } from './actuadores';
+import { MandoMarchas } from './marchas';
 import { generarOrdenes } from './ordenes';
 import { MandoBanco } from './banco-motor';
 import { calcularMotorCilindros } from '../catalogo/motor';
@@ -47,6 +48,7 @@ import { avisoDeMotores, cifraDeMotores, enteroN, MOTIVO_SIN_CARGA, type AvisoMo
 import { GrabadoraPrueba, type Grabacion } from './repeticion/grabadora';
 export { enteroN, QUE_MUEVE_PLACA_AGUA, QUE_MUEVE_PLACA_HELICE, textoPlacaAgua, textoPlacaHelicePrueba, type LecturaAgua } from './textos-prueba';
 
+const limitar = (x: number) => Math.max(-1, Math.min(1, x));
 const cifraM = (x: number) => x.toFixed(2).replace('.', ',');
 
 /**
@@ -266,6 +268,8 @@ export class SesionPrueba {
   private heliceFueraEnBanda = false;
   /** F13: el ángulo dibujado de cada Hélice, en radianes (se integra con las rpm de la física en cada cuadro). */
   private readonly giroHelices = new Map<Uid, number>();
+  /** F19 (D-179): el modo y la marcha que se pide a cada transmisión armada. */
+  readonly marchas: MandoMarchas;
   /** Los botones de grupo 1 a 9 y el estado de cada actuador (D-39): vive en la sesión, nunca en el grafo (D-11). */
   private readonly actuadores = new MandoActuadores();
   /**
@@ -371,6 +375,7 @@ export class SesionPrueba {
     const dentro = new Set(this.unido.piezas.map((p) => p.uid));
     this.sueltas = new Set(this.grafo.piezas.filter((p) => !dentro.has(p.uid)).map((p) => p.uid));
     this.sim = new SimulacionVehiculo(this.grafo, def, escenario, { ...opciones, ...(creacionDe ? { creacionDe } : {}) });
+    this.marchas = new MandoMarchas(this.grafo, this.unido, def, (m, motor) => this.sim.fijarMarcha(m, motor));
     this.logica = this.grafo.logica && this.grafo.logica.bloques.length > 0 ? new InterpreteLogica(this.grafo.logica, this.grafo, def) : null;
     this.esCohete = datosCohete(this.unido, def) !== null;
     this.cifrasEstimadas = this.esCohete ? this.cifrasDelCohete() : cifrasEstimadasHUD(this.grafo, def);
@@ -479,6 +484,7 @@ export class SesionPrueba {
       this.logica?.reiniciar();
       this.estadoLogica = null;
       this.sim.reaparecer();
+      this.marchas.reiniciar();
       // Un cohete vuelve con las baterías llenas: sin esto, tras un lanzamiento no habría con qué volver a intentarlo.
       if (this.esCohete) this.carga = cargasIniciales(this.unido, this.def);
       // Un vehículo de combustible vuelve con los tanques llenos: sin esto, quedarse sin gasolina no tendría salida.
@@ -512,6 +518,7 @@ export class SesionPrueba {
       const consumo = this.def(this.grafo.piezas.find((p) => p.uid === this.banco!.uid)?.tipo ?? '')?.energia.consumoW ?? 0;
       ordenes = this.banco.ordenes(ordenes, this.telemetria, dt, consumo);
     }
+    if (this.marchas.hay) ordenes = this.manejarMarchas(ordenes, dt);
     if (this.sueltas.size > 0) ordenes = { ...ordenes, ordenes: ordenes.ordenes.filter((o) => !this.sueltas.has(o.pieza)) };
     const r = repartirEnergia(this.unido, this.def, ordenes, this.carga, dt);
     for (const uid of this.sueltas) r.reparto.fracciones[uid] = 0;
@@ -580,6 +587,7 @@ export class SesionPrueba {
       }
       else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
+        this.marchas.reiniciar();
         this.grafoCombustible = this.unido;
         this.sueltaDelMotor = null;
         this.sueltasDelMotor = new Set();
@@ -593,6 +601,25 @@ export class SesionPrueba {
       cortes: this.sim.cortesDelPaso,
       golpes: this.sim.golpesDelPaso,
     });
+  }
+
+  /** F19 (D-179): las marchas de este paso. Una orden de la lógica pasa a Manual como un botón, y ya no sigue a la física: la marcha se pide solo desde `MandoMarchas`. */
+  private manejarMarchas(ordenes: OrdenesPiezas, dtS: number): OrdenesPiezas {
+    for (const o of ordenes.ordenes) if (o.tipo === 'marcha' && o.marcha !== undefined) this.marchas.pedir(o.marcha, o.pieza);
+    this.marchas.paso({
+      dtS,
+      avanceMs: this.avanceMs,
+      mando: (motor) => limitar(ordenes.ordenes.reduce((m, o) => (o.tipo === 'acelerar' && o.pieza === motor ? o.intensidad : m), 0)),
+      transmisiones: this.telemetria.transmisiones ?? [],
+    });
+    return { ...ordenes, ordenes: ordenes.ordenes.filter((o) => o.tipo !== 'marcha') };
+  }
+
+  /** Lo que anda el vehículo hacia adelante en el último paso, en m/s; negativo hacia atrás. */
+  private get avanceMs(): number {
+    const [antes, ahora] = [this.sim.poseInterpolada(this.sim.idChasis, 0), this.sim.poseInterpolada(this.sim.idChasis, 1)];
+    if (!antes || !ahora) return 0;
+    return ahora.posicion.clone().sub(antes.posicion).applyQuaternion(ahora.rotacion.clone().invert()).z / this.pasoS;
   }
 
   /** F15: lo grabado de esta prueba, para la repetición (`ReproductorRepeticion`). Sigue valiendo después de `salir()`. */

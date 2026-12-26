@@ -24,6 +24,7 @@ import { htmlHudVuelo, sinCifrasMuertas, sinRepetirVuelo, type DatosVuelo } from
 import { htmlVistaPrevia } from './vista-previa';
 import type { Diagnostico } from '../contratos/diagnostico';
 import { EVENTO_DIAGNOSTICO, htmlDiagnostico, sinAvisosDeActuador, type DetalleDiagnostico, type DiagnosticoConSinCifra } from './diagnostico-html';
+import { sinLoDeTransmision } from './marchas';
 import { diagnosticoDiceFaltaFuerza, SELECTOR_FALTA_FUERZA_HUD, sinFaltaFuerzaRepetida } from './un-aviso';
 import { EVENTO_LOGICA_ALTERNAR, EVENTO_LOGICA_ESTADO, type DetalleLogicaEstado } from './logica/eventos';
 import { MonitorLogicaPerezoso } from './logica/cargar-logica';
@@ -486,6 +487,8 @@ export class Interfaz {
   mostrarDiagnostico(d: Diagnostico | null): void {
     this.ultimoDiag = d;
     const estimado = this.raiz.dataset.modo !== 'manejo';
+    // F19: lo de la transmisión lo dice su aviso (`marchas.ts`), una sola vez.
+    if (d && !estimado) d = sinLoDeTransmision(d, this.piezasTransmision);
     // En la prueba, el actuador sin fuerza ya sale en el HUD de mecanismos: no se repite aquí (una sola vez).
     const html = htmlDiagnostico(d && !estimado ? sinAvisosDeActuador(d) : d, estimado, this.diagAbierto, !estimado && diagnosticoDiceFaltaFuerza(d) ? this.queMueveFaltaFuerza : '');
     const firma = `${estimado}|${this.diagAbierto}|${html}`;
@@ -495,6 +498,12 @@ export class Interfaz {
     this.diag.innerHTML = html;
     // La banda acaba de decir «Falta fuerza»: el aviso del HUD (el mismo déficit) sale sin esperar al próximo cuadro del HUD.
     if (!estimado && diagnosticoDiceFaltaFuerza(d)) for (const a of this.vuelo.querySelectorAll(SELECTOR_FALTA_FUERZA_HUD)) a.remove();
+  }
+
+  private piezasTransmision: ReadonlySet<string> = new Set();
+  /** F19: las piezas de las que habla el aviso de la transmisión en esta prueba: la banda del diagnóstico no las repite. */
+  fijarPiezasTransmision(uids: ReadonlySet<string>): void {
+    this.piezasTransmision = uids;
   }
 
   /** Un medidor de cuadros por segundo propio (cuenta los cuadros del navegador, también en el taller): se ve siempre en la barra (F4, criterio 12c). */
@@ -553,7 +562,8 @@ export class Interfaz {
 
   private ponerSubirNivel(): void {
     const enPrueba = this.raiz.dataset.modo === 'manejo';
-    this.subir.hidden = !(enPrueba || this.logicaAbierta || this.subirPedido);
+    // F19 (`Marchas.md`): en la prueba está el del HUD; dos «◀ Taller» sobraban.
+    this.subir.hidden = enPrueba || !(this.logicaAbierta || this.subirPedido);
     this.barraCtx.mostrarEnTaller(!enPrueba && !this.logicaAbierta && !this.subirPedido);
   }
 
