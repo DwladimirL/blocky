@@ -1,9 +1,9 @@
-// Nodo `transmision-armada` (F19, D-179, D-185): de lo que pide quien maneja, el gas, el freno y la marcha. **Provisional**: es la regla más simple que anda, para poder probar la fuerza.
-// La definitiva es de `manejo-vehiculo`, que cambia este archivo; la física solo usa `ConductorDeMarchas` y `crearConductor`. Puro.
+// Nodos `transmision-armada` y `manejo-vehiculo` (F19, D-179, D-185): de lo que pide quien maneja, el gas, el freno y la marcha. En una prueba la marcha la decide `src/manejo/marchas.ts`,
+// que usa la misma `ReglaAutomatica` con lo que mide del vehículo, y el conductor obedece lo que le fija. Sin nadie que le fije nada, la regla la corre él. Puro.
 import { ENTRE_CAMBIOS_S, MODO_MARCHA_INICIAL, NEUTRO, REVERSA, marchaTras, type MarchaPedida, type ModoMarcha, type PedidoMarcha } from '../contratos/transmision';
 
-/** Lo que el conductor ve en cada paso. */
-export interface LecturaConductor {
+/** Lo que la regla mira en cada paso. */
+export interface LecturaRegla {
   dtS: number;
   /** De −1 a 1: adelante o atrás, como la orden `acelerar`. */
   mando: number;
@@ -17,7 +17,10 @@ export interface LecturaConductor {
   ralentiRpm: number;
   /** Las vueltas a las que iría el motor en una marcha sin que patine ninguna rueda. */
   rpmEn: (marcha: number) => number;
+  /** ¿Puede esa marcha con lo que el vehículo tiene encima (la cuesta, la carga, el aire)? Ausente, no se sabe y no se mira. */
+  puede?: (marcha: number) => boolean;
 }
+export type LecturaConductor = Omit<LecturaRegla, 'puede'>;
 export interface MandoDeTransmision {
   /** De 0 a 1. */
   gas: number;
@@ -28,21 +31,57 @@ export interface MandoDeTransmision {
 export interface ConductorDeMarchas {
   /** Una orden `marcha`: pasa a Manual. */
   pedir(pedido: PedidoMarcha, marchas: number): void;
-  /** El modo y la marcha que manda la pantalla. En automático, la regla sigue desde ahí. */
+  /** El modo y la marcha que manda `manejo-vehiculo`. Desde ahí también en automático decide él: el conductor ya no corre su regla. */
   fijar(m: MarchaPedida): void;
   decidir(l: LecturaConductor): MandoDeTransmision;
 }
 
 /** Más despacio que esto, en m/s, va parado: ahí se puede pasar de adelante a atrás. */
-const PARADO_MS = 0.5;
+export const PARADO_MS = 0.5;
 /** Tras bajar con gas, lo que espera para volver a subir, en s: en una cuesta no va y viene. */
 const TRAS_BAJAR_S = 2;
 
-class ConductorSimple implements ConductorDeMarchas {
-  private modo: ModoMarcha = MODO_MARCHA_INICIAL;
-  private pedida = NEUTRO;
+/** Cambiar solo (D-179): sube cerca del corte, baja cuando la de abajo aún queda lejos de él o cuando la puesta no puede, y deja pasar `ENTRE_CAMBIOS_S` entre dos cambios. */
+export class ReglaAutomatica {
   private desdeCambioS = Infinity;
   private desdeBajarS = Infinity;
+
+  /** La marcha que toca, si la pedida hasta ahora es `pedida`. */
+  elegir(pedida: number, l: LecturaRegla): number {
+    this.desdeCambioS += l.dtS;
+    this.desdeBajarS += l.dtS;
+    const { avanceMs, mando } = l;
+    if (pedida <= NEUTRO || mando < 0) {
+      if (mando < 0 && avanceMs < PARADO_MS) return REVERSA;
+      if (pedida === REVERSA && (mando === 0 || avanceMs < -PARADO_MS)) return REVERSA;
+      if (pedida <= NEUTRO) pedida = 1;
+    }
+    if (l.cambiando || l.puesta !== pedida || this.desdeCambioS < ENTRE_CAMBIOS_S) return pedida;
+    const gas = Math.max(0, mando);
+    const sube = l.ralentiRpm + (0.4 + 0.52 * gas) * (l.rpmCorte - l.ralentiRpm);
+    const rpm = l.rpmEn(pedida);
+    const puede = (m: number) => l.puede?.(m) ?? true;
+    if (rpm > sube && pedida < l.marchas && (this.desdeBajarS > TRAS_BAJAR_S || rpm > 0.97 * l.rpmCorte) && puede(pedida + 1)) return this.cambiar(pedida, 1);
+    if (pedida > 1) {
+      const abajo = l.rpmEn(pedida - 1);
+      if (abajo < 0.78 * sube || (gas > 0 && abajo < 0.9 * l.rpmCorte && !puede(pedida))) {
+        if (gas > 0) this.desdeBajarS = 0;
+        return this.cambiar(pedida, -1);
+      }
+    }
+    return pedida;
+  }
+  private cambiar(pedida: number, cuantas: 1 | -1): number {
+    this.desdeCambioS = 0;
+    return pedida + cuantas;
+  }
+}
+
+class Conductor implements ConductorDeMarchas {
+  private modo: ModoMarcha = MODO_MARCHA_INICIAL;
+  private pedida = NEUTRO;
+  /** null desde que alguien le fija la marcha. */
+  private regla: ReglaAutomatica | null = new ReglaAutomatica();
 
   pedir(pedido: PedidoMarcha, marchas: number): void {
     this.modo = 'manual';
@@ -51,42 +90,17 @@ class ConductorSimple implements ConductorDeMarchas {
   fijar(m: MarchaPedida): void {
     this.modo = m.modo;
     this.pedida = m.pedida;
+    this.regla = null;
   }
 
   decidir(l: LecturaConductor): MandoDeTransmision {
-    this.desdeCambioS += l.dtS;
-    this.desdeBajarS += l.dtS;
-    if (this.modo === 'automatico') this.elegir(l);
-    const atras = this.pedida === REVERSA;
-    // En una marcha hacia adelante, pedir atrás frena. En reversa y en Manual cualquiera de los dos sentidos es gas; en Automático, pedir adelante frena hasta parar.
-    const frena = atras ? this.modo === 'automatico' && l.mando > 0 : l.mando < 0;
+    if (this.modo === 'automatico' && this.regla) this.pedida = this.regla.elegir(this.pedida, l);
+    // Pedir atrás frena, salvo en la reversa del automático: ahí es el gas, y lo que frena es pedir adelante. En manual, atrás solo frena (D-179).
+    const alReves = this.modo === 'automatico' && this.pedida === REVERSA;
+    const frena = alReves ? l.mando > 0 : l.mando < 0;
     const cuanto = Math.min(1, Math.abs(l.mando));
     return { gas: frena ? 0 : cuanto, freno: frena ? cuanto : 0, marcha: { modo: this.modo, pedida: this.pedida } };
   }
-
-  private elegir(l: LecturaConductor): void {
-    const { avanceMs, mando } = l;
-    if (this.pedida <= NEUTRO || mando < 0) {
-      if (mando < 0 && avanceMs < PARADO_MS) this.pedida = REVERSA;
-      else if (mando >= 0 && this.pedida === REVERSA && (mando === 0 || avanceMs < -PARADO_MS)) return;
-      else if (this.pedida <= NEUTRO) this.pedida = 1;
-      if (this.pedida === REVERSA) return;
-    }
-    if (l.cambiando || l.puesta !== this.pedida || this.desdeCambioS < ENTRE_CAMBIOS_S) return;
-    const gas = Math.max(0, mando);
-    const sube = l.ralentiRpm + (0.4 + 0.52 * gas) * (l.rpmCorte - l.ralentiRpm);
-    const rpm = l.rpmEn(this.pedida);
-    if (rpm > sube && this.pedida < l.marchas && (this.desdeBajarS > TRAS_BAJAR_S || rpm > 0.97 * l.rpmCorte)) this.cambiar(1);
-    // Baja cuando en la de abajo el motor aún queda lejos de donde volvería a subir.
-    else if (this.pedida > 1 && l.rpmEn(this.pedida - 1) < 0.78 * sube) {
-      this.cambiar(-1);
-      if (gas > 0) this.desdeBajarS = 0;
-    }
-  }
-  private cambiar(cuantas: 1 | -1): void {
-    this.pedida += cuantas;
-    this.desdeCambioS = 0;
-  }
 }
 
-export const crearConductor = (): ConductorDeMarchas => new ConductorSimple();
+export const crearConductor = (): ConductorDeMarchas => new Conductor();
