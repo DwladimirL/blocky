@@ -22,6 +22,9 @@ interface Paso {
 /** ¿Une dos bridas? Es la única clase de unión que lleva giro. Pura. */
 export const esUnionDeBridas = (u: GrafoVehiculo['uniones'][number]): boolean => u.conector?.a.clase === 'brida' && u.conector.b.clase === 'brida';
 
+/** El vehículo sin las uniones de bridas: así se reconoce un motor armado, sin tomar su acople y su caja por parte del cigüeñal. Sin ninguna, el mismo. Pura. */
+export const grafoSinBridas = (grafo: GrafoVehiculo): GrafoVehiculo => (grafo.uniones.some(esUnionDeBridas) ? { ...grafo, uniones: grafo.uniones.filter((u) => !esUnionDeBridas(u)) } : grafo);
+
 function pasosDeGiro(grafo: GrafoVehiculo): Map<Uid, Paso[]> {
   const pasos = new Map<Uid, Paso[]>();
   const poner = (de: Uid, p: Paso) => {
@@ -49,7 +52,7 @@ interface Fuente {
 function fuentes(grafo: GrafoVehiculo, def: BuscarDef, llevanGiro: ReadonlyMap<Uid, Paso[]>): Fuente[] {
   const r: Fuente[] = grafo.piezas.filter((p) => ['motor', 'motor-cilindros'].includes(def(p.tipo)?.categoria ?? '') && llevanGiro.has(p.uid)).map((p) => ({ motor: p.uid, salidas: [p.uid] }));
   // Las bridas no cuentan para reconocerlo: con ellas, el cigüeñal quedaría en un solo cuerpo con la caja y con el chasis que la sostiene.
-  for (const m of motoresArmados({ ...grafo, uniones: grafo.uniones.filter((u) => !esUnionDeBridas(u)) }, def)) {
+  for (const m of motoresArmados(grafoSinBridas(grafo), def)) {
     const motor = m.cilindros[0]?.cilindro;
     if (motor && m.ciguenal.some((c) => llevanGiro.has(c))) r.push({ motor, salidas: [...m.ciguenal] });
   }

@@ -83,7 +83,9 @@ import { partesUnidas, vehiculoUnido } from '../vehiculo/unido';
 import type { AvisoActuador, EntradaActuador, EstadoActuadorFisica, FuerzaAplicada } from './actuadores';
 import { datosAletas } from './aletas';
 import type { PlanTren, SalidaTren } from './tren-motriz';
-import { calcularTren, planTren } from './tren-motriz';
+import { calcularTren, esMotorDeCilindros, planTren } from './tren-motriz';
+import type { MarchaPedida } from '../contratos/transmision';
+import { arbolesDeGiro, conMasaDeTransmision, grafoSinBridas, TransmisionesDePrueba, type RuedaEnPrueba } from '../transmision';
 import { Dinamometro, EjeMotorBanco } from './dinamometro';
 import { CombustionArmada, RPM_TOPE_BANCO_ARMADO, type PoseCuerpo } from './combustion';
 import { GiroMotoresArmados, unionesDelMotor, type EstadoMotorArmado } from '../manejo/motor-armado';
@@ -126,6 +128,8 @@ const GRUPO_MUNDO = (0x0001 << 16) | 0xffff;
 const GRUPO_VEHICULO = (0x0002 << 16) | 0x0001;
 
 const VELOCIDAD_EXPLOSION_MS = 150;
+/** F19: con el freno puesto, una rueda motriz que va más despacio que esto se queda quieta, en m/s. */
+const PARADO_CON_FRENO_MS = 0.5;
 // Sin ruedas delanteras que giren, el carro gira como un tanque: par distinto a cada lado y una ayuda de guiñada.
 const AYUDA_GIRO_NM_POR_KG = 2.2;
 const DIFERENCIAL_GIRO = 0.6;
@@ -445,6 +449,8 @@ export class SimulacionVehiculo {
   private readonly armadosConTanque: ReadonlySet<Uid>;
   /** true si el vehículo tiene otro motor que mueva ruedas o hélices además de los armados. */
   private readonly otrosMotores: boolean;
+  /** F19: true si todos sus motores mueven las ruedas por una transmisión armada. */
+  private readonly todoPorTransmision: boolean;
   /** Ruedas que recibieron orden de acelerar en el último paso (las motrices del banco). */
   private motrizPaso = new Set<Uid>();
   /** true si el vehículo tiene algún motor (eléctrico o de cilindros): sin él, el sensor `rpm` de la lógica no tiene dato. Se calcula una vez. */
@@ -536,12 +542,18 @@ export class SimulacionVehiculo {
   /** F18 (D-165): el vehículo sin lo suelto (el mismo grafo si todo está unido). De aquí salen la masa, el aire, el centro de masa y el reparto; lo suelto es su propio cuerpo. */
   private readonly unido: GrafoVehiculo;
   private readonly delVehiculo: ReadonlySet<Uid>;
+  /** F19 (D-172): las transmisiones armadas del vehículo; null sin ninguna, y entonces todo va por el tren motriz de siempre (D-175). */
+  private readonly transmision: TransmisionesDePrueba | null;
+  /** Las ruedas que frenan cuando la marcha pide frenar: las que tienen freno y las motrices. */
+  private readonly frenanConMarcha: ReadonlySet<Uid>;
   /** La copia del grafo que arma la física: sin las uniones `rota` (F13, D-121: una unión rota no une; lo que colgaba de ella va suelto desde el inicio). */
   private readonly grafo: GrafoVehiculo;
 
+  private readonly def: BuscarDef;
+
   constructor(
-    grafoEntrada: GrafoVehiculo,
-    private readonly def: BuscarDef,
+    completo: GrafoVehiculo,
+    deCatalogo: BuscarDef,
     private readonly escenario: EscenarioMundo,
     /**
      * BL-MEC (enmienda a D-47): `mecanismosEnVivo` simula los mecanismos armados a mano también fuera del banco (ajuste de rendimiento para computadoras potentes,
@@ -549,6 +561,11 @@ export class SimulacionVehiculo {
      */
     private readonly opciones: { mecanismosEnVivo?: boolean; creacionDe?: ReadonlyMap<Uid, string>; f12?: boolean; f13?: boolean; clima?: SesionClima } = {},
   ) {
+    // F19: las piezas de una transmisión pesan lo de su medida, que sigue al motor. Sin transmisión, el mismo grafo y el mismo catálogo.
+    const { grafo: grafoEntrada, def } = conMasaDeTransmision(completo, deCatalogo);
+    this.def = def;
+    // Los árboles salen del grafo entero: una unión rota corta el camino, y hay que decirlo.
+    const arboles = arbolesDeGiro(grafoEntrada, def);
     // F13 (D-121): las uniones `rota` no unen. Sin ninguna rota, el mismo grafo (como antes de F13).
     this.grafo = grafoEntrada.uniones.some((u) => u.rota === true) ? { ...grafoEntrada, uniones: unionesSinRomper(grafoEntrada.uniones) } : grafoEntrada;
     const grafo = this.grafo;
@@ -562,14 +579,19 @@ export class SimulacionVehiculo {
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
     this.mundo = new RAPIER.World(new RAPIER.Vector3(0, -g0, 0));
     this.mundo.timestep = PASO_FISICA_S;
+    this.transmision = arboles.length > 0 ? new TransmisionesDePrueba(arboles, grafo, def) : null;
+    this.frenanConMarcha = new Set([...(this.transmision?.ruedas ?? []), ...(this.transmision ? grafo.controles.filter((c) => c.accion === 'frenar').map((c) => c.pieza) : [])]);
     const plan = planTren(grafo, def);
+    // Un motor con transmisión armada no entra al reparto de siempre: su fuerza pasa solo por ella.
+    if (this.transmision) plan.motores = plan.motores.filter((m) => !this.transmision!.motores.has(m.uid));
     this.plan = plan.motores.length > 0 ? plan : null;
     this.mecanismosVivos = !!escenario.banco || !!opciones.mecanismosEnVivo;
-    this.giroArmados = new GiroMotoresArmados(grafo, def, (uid) => !!this.plan?.motores.some((m) => m.uid === uid && m.ramas.length > 0));
+    this.giroArmados = new GiroMotoresArmados(grafoSinBridas(grafo), def, (uid) => !!this.plan?.motores.some((m) => m.uid === uid && m.ramas.length > 0));
     const esTanque = (tipo: string) => (def(tipo)?.combustible?.capacidadL ?? 0) > 0;
     this.armadosConTanque = new Set(
       this.giroArmados.motores.filter((m) => m.motor.cilindros.some((c) => tanquesCableados(grafo, esTanque, c.cilindro).length > 0)).map((m) => m.cinematica.uid),
     );
+    this.todoPorTransmision = !!this.transmision && !this.plan && grafo.piezas.every((p) => def(p.tipo)?.categoria !== 'motor' || this.transmision!.motores.has(p.uid));
     this.otrosMotores = grafo.piezas.some((p) => ['motor', 'motor-cilindros'].includes(def(p.tipo)?.categoria ?? ''));
     if (escenario.banco && this.plan) {
       // Un motor armado que no mueve nada más es, en el banco, un eje como el de un motor de cilindros: sin tope y con dinamómetro (D-150).
@@ -613,6 +635,7 @@ export class SimulacionVehiculo {
       if (this.f13) this.friccionMundo.set(col.handle, col.friction());
     }
     this.armarVehiculo();
+    this.revisarTransmision();
     // F12: los objetos después del suelo y del vehículo (buscan solapes con lo ya creado para subir lo que aparece dentro, BL-T12-OBJETOS).
     if (f12) this.objetos = new ObjetosMundo(this.mundo, escenario.geometria, { limites: escenario.limites, grupoColision: GRUPO_MUNDO });
     const simulados = this.giroArmados.motores.filter((m) => this.mecanismosVivos && m.mueve !== null);
@@ -1553,6 +1576,20 @@ export class SimulacionVehiculo {
     this.fueraAvisado = false;
     this.estadoTren = null;
     this.armarVehiculo();
+    this.transmision?.reiniciar();
+    this.revisarTransmision();
+  }
+
+  /** F19 (D-111): lo que se soltó corta la transmisión, o deja una rueda motriz sin suelo. Al empezar, por lo que ya venía suelto; después, con cada golpe. */
+  private revisarTransmision(): void {
+    if (!this.transmision) return;
+    const sueltas = new Set(this.cortesPrueba.flatMap((c) => c.cuelga));
+    this.transmision.revisarCortes((uid) => this.delVehiculo.has(uid) && !sueltas.has(uid), new Set(this.cortesPrueba.flatMap((c) => c.uniones)));
+  }
+
+  /** F19 (D-179): el modo y la marcha que manda la pantalla de manejo, a la transmisión de un motor o a todas. */
+  fijarMarcha(m: MarchaPedida, motor?: Uid): void {
+    this.transmision?.fijarMarcha(m, motor);
   }
 
   /**
@@ -1607,6 +1644,7 @@ export class SimulacionVehiculo {
     return [
       ...otros.map((m) => ({ uid: m.uid, rpm: deEje.get(m.uid) ?? (m.ramas.length > 0 ? this.rpmDeMotorConRuedas(m) : 0) })),
       ...armados.map((m) => ({ uid: m.uid, rpm: m.rpm })),
+      ...[...(this.transmision?.motores ?? [])].filter((uid) => !armados.some((a) => a.uid === uid) && esMotorDeCilindros(this.grafo, this.def, uid)).map((uid) => ({ uid, rpm: this.transmision!.rpmDe(uid)! })),
     ];
   }
 
@@ -1639,7 +1677,7 @@ export class SimulacionVehiculo {
   /** La rueda motriz que más gira, en rpm: el giro de un motor sin camino a las ruedas. */
   private rpmRuedaMotriz(): number {
     let mayor = 0;
-    for (const r of this.ruedas) if (this.motrizPaso.has(r.uid)) mayor = Math.max(mayor, (Math.abs(r.omega) * 60) / (2 * Math.PI));
+    for (const r of this.ruedas) if (this.motrizPaso.has(r.uid) && !this.transmision?.ruedas.has(r.uid)) mayor = Math.max(mayor, (Math.abs(r.omega) * 60) / (2 * Math.PI));
     return mayor;
   }
 
@@ -1660,12 +1698,66 @@ export class SimulacionVehiculo {
       }
       const eje = this.ejesMotor.find((e) => e.uid === uid);
       const plan = this.plan?.motores.find((x) => x.uid === uid);
+      const deTransmision = this.transmision?.rpmDe(uid) ?? null;
       let rpm = 0;
-      if (eje) rpm = eje.rpm;
+      if (deTransmision !== null) rpm = deTransmision;
+      else if (eje) rpm = eje.rpm;
       else if (plan && plan.ramas.length > 0) rpm = this.rpmDeMotorConRuedas(plan);
       else if (!this.escenario.banco && this.combustibleArmado(uid, reparto) > 0) rpm = this.rpmRuedaMotriz();
       this.giroArmados.girar(m, rpm, PASO_FISICA_S);
     }
+  }
+
+  /**
+   * F19 (D-172): el paso de las transmisiones armadas, con la carga y el suelo que ya se midieron en cada rueda. Deja en cada rueda motriz su giro propio; su par se lee después. Pone en
+   * las que frenan el freno que pide la marcha (atrás en una hacia adelante).
+   */
+  private pasoTransmision(
+    t: TransmisionesDePrueba,
+    ordenes: OrdenesPiezas,
+    ordenesDe: ReadonlyMap<Uid, ReadonlyMap<string, number>>,
+    reparto: RepartoEnergia,
+    enContacto: { r: RuedaFisica; vAdelante: number; carga: number; friccion: number; frenar: number }[],
+    enElAire: { r: RuedaFisica; frenar: number }[],
+    muDe: (r: RuedaFisica) => number,
+    fin: { adelante: boolean; atras: boolean },
+  ): void {
+    for (const o of ordenes.ordenes) if (o.tipo === 'marcha' && o.marcha !== undefined) t.pedirMarcha(o.pieza, o.marcha);
+    const ve = new Map<Uid, RuedaEnPrueba>();
+    const inerciaKgM2 = (r: RuedaFisica) => 0.5 * r.masaPropiaKg * r.radio * r.radio;
+    for (const c of enContacto) {
+      if (!t.ruedas.has(c.r.uid)) continue;
+      ve.set(c.r.uid, { sueloMs: c.vAdelante, radioM: c.r.radio, inerciaKgM2: inerciaKgM2(c.r), cargaN: c.carga, agarreMu: muDe(c.r) * c.friccion, frenoNm: 0 });
+    }
+    for (const { r } of enElAire) ve.set(r.uid, { sueloMs: 0, radioM: r.radio, inerciaKgM2: inerciaKgM2(r), cargaN: 0, agarreMu: 0, frenoNm: 0 });
+    const pide = (motor: Uid) => {
+      let mando = Math.max(-1, Math.min(1, ordenesDe.get(motor)?.get('acelerar') ?? 0));
+      // F8: cerca del final de la vía el tren no acelera hacia allá.
+      if ((mando > 0 && fin.adelante) || (mando < 0 && fin.atras)) mando = 0;
+      return { mando, energia: this.energiaDeMotor(motor, reparto) };
+    };
+    const freno = t.decidir(PASO_FISICA_S, pide, (uid) => ve.get(uid));
+    for (const c of [...enContacto, ...enElAire]) {
+      if (freno > 0 && this.frenanConMarcha.has(c.r.uid)) c.frenar = Math.max(c.frenar, freno);
+      const suya = ve.get(c.r.uid);
+      if (suya) suya.frenoNm = PAR_FRENO_NM * Math.max(0, Math.min(1, c.frenar));
+    }
+    t.paso(PASO_FISICA_S, (uid) => ve.get(uid));
+    for (const c of [...enContacto, ...enElAire]) {
+      const s = t.salidaDe(c.r.uid);
+      if (!s) continue;
+      c.r.giroRad += (s.giro - c.r.omega) * PASO_FISICA_S;
+      c.r.omega = s.giro;
+    }
+  }
+
+  /** F19: qué parte de la energía que pide recibe un motor con transmisión armada, de 0 a 1. */
+  private energiaDeMotor(uid: Uid, reparto: RepartoEnergia): number {
+    const armado = this.giroArmados.de(uid);
+    if (armado) return armado.roto ? 0 : this.combustibleArmado(uid, reparto);
+    const d = this.def(this.grafo.piezas.find((p) => p.uid === uid)?.tipo ?? '');
+    if (d?.categoria === 'motor') return d.energia.consumoW > 0 ? (reparto.fracciones[uid] ?? 0) : 1;
+    return reparto.fraccionesCombustible?.[uid] ?? 1;
   }
 
   private rpmDeMotorConRuedas(m: PlanTren['motores'][number]): number {
@@ -1721,7 +1813,7 @@ export class SimulacionVehiculo {
       if (o.tipo !== 'acelerar') continue;
       const p = this.grafo.piezas.find((x) => x.uid === o.pieza);
       const d = p && this.def(p.tipo);
-      if (!d || d.categoria !== 'motor') continue;
+      if (!d || d.categoria !== 'motor' || this.transmision?.motores.has(o.pieza)) continue;
       const pide = d.energia.consumoW > 0 ? Math.min(1, o.demandaW / d.energia.consumoW) : 0;
       const frac = (reparto.fracciones[o.pieza] ?? 0) * pide;
       if (pide > 0) {
@@ -1814,6 +1906,8 @@ export class SimulacionVehiculo {
       guiaN?: number;
     }
     const enContacto: Contacto1[] = [];
+    /** F19: las ruedas motrices de una transmisión que no tocan el suelo: también frenan y giran. */
+    const enElAire: { r: RuedaFisica; frenar: number }[] = [];
     for (const r of this.ruedas) {
       const cuerpoApoyo = this.cuerpos[r.chasis]?.cuerpo;
       if (!cuerpoApoyo) continue;
@@ -1897,6 +1991,7 @@ export class SimulacionVehiculo {
         }
         // En el aire la rueda gira con el motor y se frena sola; el resorte se estira.
         const inercia = 0.5 * r.masaPropiaKg * r.radio * r.radio;
+        if (this.transmision?.ruedas.has(r.uid)) enElAire.push({ r, frenar });
         const mando = Math.max(-1, Math.min(1, acel));
         const parMotor = mando !== 0 && potencia > 0 && Math.abs(r.omega) < omegaMax ? Math.min(1, Math.abs(mando) * compensarAcelerador) * Math.min(par / n, 1e9) : 0;
         if (parMotor > 0) r.omega += ((Math.sign(mando) * parMotor) / inercia) * dt;
@@ -1910,6 +2005,8 @@ export class SimulacionVehiculo {
       if (contacto) r.parNm = 0;
       r.giroRad += r.omega * dt;
     }
+
+    if (this.transmision) this.pasoTransmision(this.transmision, ordenes, ordenesDe, reparto, enContacto, enElAire, muDe, fin);
 
     // Tracción: lo que pide el motor a cada rueda (par y potencia repartidos en partes iguales)...
     const pedida = new Map<Uid, number>();
@@ -1940,6 +2037,10 @@ export class SimulacionVehiculo {
 
     // Pasada 2: fuerzas del neumático. Con dirección, la tracción total se reparte según la carga de cada rueda (así un carro
     // con el peso descentrado no se va de lado al acelerar); como tanque, cada rueda recibe lo suyo (par distinto a cada lado).
+    // Lo que las fuerzas de todo el paso mueven al vehículo, como parte de lo que lo aceleran: Rapier las suma por partes dentro del paso, y las de las ruedas entran enteras al empezar.
+    const partes = this.mundo.numSolverIterations;
+    const medioPaso = (partes + 1) / (2 * partes);
+    const sostieneMs2 = this.transmision ? enContacto.reduce((s, c) => s + c.carga, 0) / Math.max(1, this.ruedas.reduce((s, r) => s + r.masaRuedaKg, 0)) : 0;
     for (const c of enContacto) {
       const { r, cuerpoApoyo, salida, arriba, punto, adelante, izquierda } = c;
       const propia = pedida.get(r.uid) ?? 0;
@@ -1951,17 +2052,34 @@ export class SimulacionVehiculo {
           ? (pedidaTotal * c.carga) / cargaMotriz
           : propia;
       let traccionPedida = porCable + parTrenDe(r.uid) / r.radio;
+      let frenoPedido = (PAR_FRENO_NM / r.radio) * Math.max(0, Math.min(1, c.frenar));
+      // F19 (D-172): el par de una rueda motriz ya trae descontado su freno (la llanta frena girando). Aquí se separa lo que frena, que nunca echa el vehículo hacia atrás, de lo que
+      // empuja; y con la rueda trabada y casi parado, todo el freno, para que se quede quieto en una cuesta.
+      const motriz = this.transmision?.salidaDe(r.uid);
+      if (motriz) {
+        const f = motriz.parNm / r.radio;
+        const trabada = Math.abs(c.vAdelante) < PARADO_CON_FRENO_MS && Math.abs(motriz.giro * r.radio) < PARADO_CON_FRENO_MS;
+        const frena = c.frenar > 0 && f * c.vAdelante < 0;
+        if (!(c.frenar > 0 && trabada)) frenoPedido = frena ? Math.abs(f) : 0;
+        if (!frena && !(c.frenar > 0 && trabada)) traccionPedida += f;
+      }
+      // F19: parado y frenado en una cuesta, el freno cuenta también lo que el peso y la suspensión (que empuja hacia arriba del chasis, algo cabeceado) lo moverían en este paso. Con solo
+      // la velocidad que trae, bajaría unos 4 cm por segundo.
+      const quieta = this.transmision && c.frenar > 0 && Math.abs(c.vAdelante) < PARADO_CON_FRENO_MS && (!motriz || Math.abs(motriz.giro * r.radio) < PARADO_CON_FRENO_MS);
+      const cae = quieta ? (sostieneMs2 * arriba.dot(adelante) - medioPaso * cond.gravedadMs2 * adelante.y) * dt : 0;
       // F8: tampoco el tren motriz empuja hacia el final de la vía cuando está cerca.
       if (r.tren?.pos && ((traccionPedida > 0 && fin.adelante) || (traccionPedida < 0 && fin.atras))) traccionPedida = 0;
       const f = fuerzasNeumatico({
-        vAdelanteMs: c.vAdelante,
+        vAdelanteMs: c.vAdelante + cae,
         // F8: la rueda de tren guiada no derrapa de lado: la sostiene la pestaña (`guiaN`), no el agarre.
         vLateralMs: c.guiaN !== undefined ? 0 : c.vLateral,
+        // F19: con la corrección entera, un chasis angosto se mece de un lado al otro en cada paso, y un diferencial abierto pierde la fuerza en la rueda que en ese paso carga menos.
+        ...(this.transmision ? { correccionLateral: 0.25 } : {}),
         cargaN: c.carga,
         mu: muDe(r) * c.friccion,
         factorLateral: this.conDireccion && !r.delantera ? FACTOR_AGARRE_LATERAL_TRASERO : 1,
         traccionPedidaN: traccionPedida,
-        frenoPedidoN: (PAR_FRENO_NM / r.radio) * Math.max(0, Math.min(1, c.frenar)),
+        frenoPedidoN: frenoPedido,
         masaRuedaKg: r.masaRuedaKg,
         dt,
         rodadura: COEF_RODADURA,
@@ -1987,7 +2105,8 @@ export class SimulacionVehiculo {
       salida.lateralN = c.guiaN ?? f.lateralN * (this.conDireccion || c.girar === 0 ? 1 : AGARRE_LATERAL_SIN_DIRECCION);
       salida.derrapa = f.derrapa;
       // La rueda patina si el agarre (μ × carga) no deja pasar lo que pide el motor: se publica con su cifra, sin frenar y sin romper (D-17).
-      if (this.plan && c.frenar <= 0 && Math.abs(traccionPedida) > 1 && Math.abs(f.traccionN) < Math.abs(traccionPedida) * 0.999) {
+      if (motriz?.patina && c.frenar <= 0) patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm: Math.abs(motriz.parNm), capacidadNm: Math.abs(f.traccionN) * r.radio });
+      else if (this.plan && c.frenar <= 0 && Math.abs(traccionPedida) > 1 && Math.abs(f.traccionN) < Math.abs(traccionPedida) * 0.999) {
         patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm: Math.abs(traccionPedida) * r.radio, capacidadNm: Math.abs(f.traccionN + f.frenoN + f.rodaduraN) * r.radio });
       }
 
@@ -2022,10 +2141,13 @@ export class SimulacionVehiculo {
       this.fueraAvisado = fuera;
     }
 
+    // F19: cuánto se le exige a cada pieza de la transmisión. El acople no: cuando patina va al 100 % y no le pasa nada.
+    for (const x of this.transmision?.telemetria ?? []) for (const u of x.usos) if (u.papel !== 'acople') sumarUso(u.pieza, u.uso);
+
     // Telemetría del tren: lo que limita y lo que se detuvo. Un aviso sale una vez, cuando el límite empieza.
     this.limitesPaso = [...(tren?.limites ?? []), ...patinan];
     this.usoPaso = uso;
-    this.sinCombustiblePaso = tren?.sinCombustible ?? [];
+    this.sinCombustiblePaso = [...(tren?.sinCombustible ?? []), ...[...(this.transmision?.motores ?? [])].filter((uid) => reparto.fraccionesCombustible?.[uid] === 0)];
     this.sinCaminoPaso = tren?.sinCamino ?? [];
     const claves = new Set(this.limitesPaso.map((l) => `${l.tipo}:${l.uid}`));
     const nuevos = new Set<AvisoFisica>();
@@ -2070,7 +2192,7 @@ export class SimulacionVehiculo {
       potenciaHelices = this.aplicarHelices(dt, ordenes, reparto, parTrenDe, avisos);
     }
     // F13 (pedido de BL-MJ-9): la potencia mecánica de los motores, par × ω de las ruedas motrices y de las hélices.
-    this.potenciaMotorW = potenciaHelices + this.ruedas.reduce((suma, r) => suma + (this.motrizPaso.has(r.uid) || parTrenDe(r.uid) !== 0 ? Math.abs(r.parNm * r.omega) : 0), 0);
+    this.potenciaMotorW = (this.transmision?.potenciaW ?? 0) + potenciaHelices + this.ruedas.reduce((suma, r) => suma + ((this.motrizPaso.has(r.uid) && !this.transmision?.ruedas.has(r.uid)) || parTrenDe(r.uid) !== 0 ? Math.abs(r.parNm * r.omega) : 0), 0);
     const t0 = performance.now();
     // F12: la lona empuja con los contactos del paso anterior y los cinemáticos van a donde deben estar al final de este paso (antes de `step`).
     this.cintas?.antesDelPaso();
@@ -2574,7 +2696,9 @@ export class SimulacionVehiculo {
     // F17: con solo motores armados y ninguno en marcha (sin combustible o con una pieza suelta), las ruedas giran pero ningún motor.
     const sinCamino = this.giroArmados.motores.filter((m) => !this.vaSimulado(m));
     const parados = !this.otrosMotores && sinCamino.length > 0 && sinCamino.every((m) => m.rpm === 0);
-    let mayor = parados ? 0 : this.rpmRuedaMotriz();
+    // F19: con todos los motores en transmisiones armadas, ninguna rueda dice sus vueltas: las dicen ellos.
+    let mayor = parados || this.todoPorTransmision ? 0 : this.rpmRuedaMotriz();
+    for (const uid of this.transmision?.motores ?? []) mayor = Math.max(mayor, this.transmision!.rpmDe(uid)!);
     for (const e of this.ejesMotor) mayor = Math.max(mayor, e.rpm);
     for (const h of this.helices) if (h.parMotorNm !== 0) mayor = Math.max(mayor, aRpm(h.omega));
     // F6 (D-63): el cigüeñal de un motor armado que gira en el banco o con «Mecanismos en vivo».
@@ -2600,7 +2724,7 @@ export class SimulacionVehiculo {
     }
     if (this.limitesPaso.length > 0) tren.limites = this.limitesPaso.map((l) => ({ ...l }));
     if (this.usoPaso.size > 0) tren.usoCapacidad = [...this.usoPaso].map(([uid, uso]) => ({ uid, uso }));
-    if (this.plan) {
+    if (this.plan || this.transmision) {
       tren.sinCombustible = [...this.sinCombustiblePaso];
       tren.sinCamino = [...this.sinCaminoPaso];
     }
@@ -2629,6 +2753,7 @@ export class SimulacionVehiculo {
       ...via,
       ...enganches,
       ...potencia,
+      ...(this.transmision ? { transmisiones: this.transmision.telemetria } : {}),
       ...(this.rigidasF19.length > 0 ? { articulacionesRigidas: this.rigidasF19 as ArticulacionRigida[] } : {}),
       ...(this.cortesPrueba.length > 0
         ? { soltadas: this.cortesPrueba.map((c) => ({ pieza: c.pieza, uniones: [...c.uniones], fuerzaN: c.fuerzaN, capacidadN: c.capacidadN, cuelga: [...c.cuelga] })) }
@@ -2665,7 +2790,10 @@ export class SimulacionVehiculo {
 
   /** Lo que la prueba devuelve al taller (D-121): abolladuras y uniones cortadas en esta prueba; vacío sin `f13`. No toca el grafo (D-11). */
   danoDePrueba(): DanoDePrueba {
-    return this.dano?.danoDePrueba() ?? { abolladuras: [], unionesRotas: [] };
+    const d = this.dano?.danoDePrueba() ?? { abolladuras: [], unionesRotas: [] };
+    // F19 (D-180): lo que se partió en la transmisión. El uid puede ser de una unión o de un giro: `aplicarDano` conoce los dos.
+    const rotos = this.transmision?.tramosRotos ?? [];
+    return rotos.length ? { ...d, unionesRotas: [...new Set([...d.unionesRotas, ...rotos])] } : d;
   }
 
   /** El resumen del daño (piezas sueltas con golpe contra capacidad, abolladas con su %); vacío sin `f13`. */
@@ -2798,6 +2926,7 @@ export class SimulacionVehiculo {
       this.cortesPaso.push(c);
       this.cortesPrueba.push(c);
     }
+    if (r.cortes.length > 0) this.revisarTransmision();
     if (r.cortes.length > 0) this.giroArmados.revisar(new Set(this.cortesPrueba.flatMap((c) => c.uniones)), new Set(this.cortesPrueba.flatMap((c) => c.cuelga)));
     if (r.cortes.length > 0 && !avisos.includes('se-solto')) avisos.push('se-solto');
   }

@@ -317,12 +317,11 @@ describe('lo que limita y las cifras', () => {
   });
 });
 
-describe('los enganches que faltan nacen vacíos: nada cambia hasta que su bloque los llene', () => {
-  it('ningún motor va todavía por la transmisión armada', () => {
+describe('los enganches de F19', () => {
+  it('el motor del ejemplo va por la transmisión armada, y las razones de una articulación rígida se leen', () => {
     const g = CARRO_TRANSMISION_EJEMPLO;
-    // El árbol ya sale (`tests/unit/transmision/arbol.test.ts`); el paso, no.
     expect(arbolesDeGiro(g, def)).toEqual([ARBOL_TRANSMISION_EJEMPLO]);
-    expect(crearTransmision(ARBOL_TRANSMISION_EJEMPLO, g, def, () => ({ parNm: () => 100, inerciaKgM2: 0.1, rpmCorte: 6000, ralentiRpm: 800 }))).toBeNull();
+    expect(crearTransmision(ARBOL_TRANSMISION_EJEMPLO, g, def, () => ({ parNm: () => 100, inerciaKgM2: 0.1, rpmCorte: 6000, ralentiRpm: 800 }))!.arbol).toEqual(ARBOL_TRANSMISION_EJEMPLO);
     expect([razonSinViva({}), razonSinViva({ vivasDecididas: true })]).toEqual(['de-antes', 'elegida']);
     for (const m of Object.values(MOTIVOS_RIGIDA)) expect(m).toMatch(/^[A-ZÁÉÍÓÚ].*\.$/);
   });

@@ -8,6 +8,7 @@ import type { Cifra, MejorSi, Sentido } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { configuracionDeMotor, esMotorCilindros, esTanque, litrosIniciales } from '../energia/combustible';
 import { gruposPorCable } from '../energia/red';
+import { grafoSinBridas } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import { esMejorDe, sentidoDe } from './calculo';
@@ -64,7 +65,7 @@ export interface OpcionesCifrasMotor {
 export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: OpcionesCifrasMotor = {}): HojaMotor {
   const motores = grafo.piezas.filter((p) => esMotorCilindros(p.tipo, def));
   // F6 (D-47, D-63): cada motor armado a mano cuenta como un motor más, con las cifras de su configuración equivalente (uid: su primer cilindro).
-  const armados = motoresArmados(grafo, def).filter((m) => m.cilindros.length > 0);
+  const armados = motoresArmados(grafoSinBridas(grafo), def).filter((m) => m.cilindros.length > 0);
   if (motores.length === 0 && armados.length === 0) return hojaSin('no hay motor de cilindros');
 
   let cilindrada = 0;
