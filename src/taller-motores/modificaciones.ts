@@ -36,7 +36,7 @@ export const MODIFICACIONES: readonly Modificacion[] = [
   {
     id: 'gemelo',
     nombre: 'Ponerle un gemelo',
-    dice: (c) => (c.disposicion === 'linea' ? 'otro pistón enfrente de cada uno, sin culata: explota en cada vuelta' : c.disposicion === 'boxer' ? 'otro bóxer debajo, unido por engranes: queda en H' : 'otra V boca abajo en el mismo cigüeñal: queda en X'),
+    dice: (c) => (c.disposicion === 'linea' ? 'otro pistón enfrente de cada uno, sin culata: explota en cada vuelta' : c.disposicion === 'opuestos' ? 'otras dos filas: las tres cierran un triángulo, con un cigüeñal en cada esquina' : c.disposicion === 'boxer' ? 'otro bóxer debajo, unido por engranes: queda en H' : 'otra V boca abajo en el mismo cigüeñal: queda en X'),
     hace: gemelo,
   },
   { id: 'a-la-par', nombre: 'Explotar a la par', dice: 'los dos cigüeñales a la vez: la mitad de golpes y el doble de fuertes', hace: (c) => (c.disposicion === 'h' && c.ciguenal === 'normal' ? { ciguenal: 'cruzado', orden: [] } : null) },
@@ -133,6 +133,7 @@ const minuscula = (s: string) => s[0]!.toLowerCase() + s.slice(1).replace(/\.$/,
 function gemelo(c: ConfigMotor): Partial<ConfigMotor> | null {
   const nuevo: Partial<ConfigMotor> = { ciguenal: 'normal', orden: [], duermen: [] };
   if (c.disposicion === 'linea') return { ...nuevo, disposicion: 'opuestos' };
+  if (c.disposicion === 'opuestos') return cilindrosPosibles('triangulo').includes(3 * c.cilindros) ? { ...nuevo, disposicion: 'triangulo', cilindros: 3 * c.cilindros } : null;
   const disposicion = c.disposicion === 'v' ? 'x' : c.disposicion === 'boxer' ? 'h' : null;
   const cilindros = 2 * c.cilindros;
   if (!disposicion || !cilindrosPosibles(disposicion).includes(cilindros)) return null;
@@ -189,7 +190,7 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
   const uno = <T>(l: readonly T[]): T => l[Math.min(l.length - 1, Math.floor(azar() * l.length))]!;
   const entre = (a: number, b: number) => a + (b - a) * azar();
   for (let i = 0; i < 40; i++) {
-    const disposicion = uno(['linea', 'v', 'v', 'w', 'x', 'h', 'boxer', 'radial', 'opuestos', 'rotativo'] as const);
+    const disposicion = uno(['linea', 'v', 'v', 'w', 'x', 'h', 'boxer', 'radial', 'opuestos', 'triangulo', 'rotativo'] as const);
     const ciclo = uno(['cuatro', 'cuatro', 'cuatro', 'dos'] as const);
     const rotor = disposicion === 'rotativo';
     const carreraMm = Math.round(entre(35, 190));

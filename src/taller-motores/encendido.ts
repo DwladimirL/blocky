@@ -1,10 +1,11 @@
 // Taller de motores (F21) · cuándo enciende cada cilindro. De la disposición, el ángulo y el cigüeñal salen los grados de encendido (0 a 720: dos vueltas) y la bancada de
 // cada cilindro. De aquí salen el sonido (los pulsos del escape) y el dibujo (dónde va cada muñón). Puro.
-import { admiteDescanso, admiteOrden, deCarter, esDosTiempos, esOpuesto, esRotativo, type ConfigMotor } from './modelo';
+import { adelantoDe, admiteDescanso, admiteOrden, deCarter, esDosTiempos, esOpuesto, esRotativo, esTriangulo, type ConfigMotor } from './modelo';
 
 /** `siempre`: desconectado. `a-ratos`: de los que descansan con poco gas. */
 export type Sueno = 'no' | 'siempre' | 'a-ratos';
 
+export type Eje = 0 | 1 | 2;
 export interface CilindroEncendido {
   /** Número del cilindro, desde 1. */
   numero: number;
@@ -12,8 +13,8 @@ export interface CilindroEncendido {
   bancada: 0 | 1;
   /** Puesto a lo largo del cigüeñal, desde 0. */
   puesto: number;
-  /** Qué cigüeñal lo mueve: 0, o 1 el de abajo cuando hay dos. */
-  eje: 0 | 1;
+  /** Qué cigüeñal lo mueve: 0, o 1 el de abajo cuando hay dos. En un triángulo, 0 arriba a la izquierda, 1 arriba a la derecha y 2 abajo. */
+  eje: Eje;
   /** Hacia dónde apunta el cilindro, en grados desde la vertical. */
   inclinacion: number;
   /** Grados de cigüeñal en que enciende, de 0 a 720 (de 0 a 360 si enciende en cada vuelta). */
@@ -59,6 +60,13 @@ const ORDEN_X12_ANCHO = [8, 3, 7, 2, 9, 1, 12, 4, 11, 6, 10, 5];
 /** El ángulo entre bancos con el que una X enciende pareja: 90°, y con doce cilindros 60° o 120°. */
 export const anguloIdealX = (cilindros: number, anguloV: number): number => (cilindros === 12 ? (anguloV < 90 ? 60 : 120) : 90);
 
+/** Triángulo: cuánto después de la primera fila enciende cada una. La fila 0 es la de arriba; la 1, la de la derecha; la 2, la de la izquierda. */
+const ENTRE_FILAS = [0, -40, 40] as const;
+/** Hacia dónde gira cada cigüeñal: 1, como el motor; −1, al revés. En un triángulo el de abajo va al revés; si no, los pistones de las tres filas no podrían encontrarse. */
+export const giraHacia = (c: Pick<ConfigMotor, 'disposicion'>, eje: Eje): 1 | -1 => (esTriangulo(c) && eje === 2 ? -1 : 1);
+/** En qué fila de un triángulo va un cilindro, de 0 a 2. */
+export const filaTriangulo = (cilindros: number, numero: number): number => Math.floor((numero - 1) / (cilindros / 3));
+
 const mod = (x: number, m: number) => ((x % m) + m) % m;
 
 /** Grados que se corre la segunda bancada cuando el ángulo de la V no es un múltiplo del intervalo de encendido (0 si los muñones van partidos). */
@@ -69,7 +77,7 @@ export function desfaseV(anguloV: number, cilindros: number, partidos: boolean, 
 }
 
 type ParaEncender = Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros' | 'anguloV' | 'ciguenal' | 'munonesPartidos'> & Partial<Pick<ConfigMotor, 'orden' | 'duermen' | 'descansa'>>;
-type Puesto = Omit<CilindroEncendido, 'duerme' | 'eje'> & { eje?: 1 };
+type Puesto = Omit<CilindroEncendido, 'duerme' | 'eje'> & { eje?: Eje };
 
 export function encendidos(c: ParaEncender): CilindroEncendido[] {
   const n = c.cilindros;
@@ -84,6 +92,11 @@ export function encendidos(c: ParaEncender): CilindroEncendido[] {
     // Los rotores van repartidos en el eje, primero los opuestos: con cuatro, 1-3-2-4.
     const orden = n === 4 ? [1, 3, 2, 4] : n === 6 ? [1, 3, 5, 2, 4, 6] : Array.from({ length: n }, (_, i) => i + 1);
     r = orden.map((numero, k) => ({ numero, bancada: 0, puesto: numero - 1, inclinacion: 0, enciende: k * paso }));
+  } else if (esTriangulo(c)) {
+    // Cada puesto lleva tres cilindros, uno por fila, y tres muñones que comparten. De ahí salen sus golpes: a 0, a 40 y a 320°. Con nueve o dieciocho cilindros los huecos se llenan y queda parejo.
+    const m = n / 3;
+    const orden = ORDEN_LINEA[m]!;
+    r = orden.flatMap((p, k) => ENTRE_FILAS.map((g, fila) => ({ numero: p + fila * m, bancada: 0 as const, puesto: p - 1, inclinacion: 90 + 120 * fila, eje: fila as Eje, enciende: (k * ciclo) / m + g })));
   } else if (c.disposicion === 'linea' || esOpuesto(c)) {
     const orden = ORDEN_LINEA[n] ?? Array.from({ length: n }, (_, i) => i + 1);
     const cruzado = c.ciguenal === 'cruzado' && !esOpuesto(c) ? (n === 4 ? [0, 270, 450, 540] : n === 2 ? [0, 270] : null) : null;
@@ -160,10 +173,12 @@ export type Piston = Omit<CilindroEncendido, 'duerme'>;
 export function pistones(c: ParaEncender & Pick<ConfigMotor, 'adelantoGrados'>): Piston[] {
   const es = encendidos(c);
   if (!esOpuesto(c)) return es;
-  const medio = c.adelantoGrados / 2;
+  const medio = adelantoDe(c) / 2;
+  // En un triángulo, el pistón de la entrada cuelga del cigüeñal de la esquina siguiente.
+  const enTres = esTriangulo(c);
   return es.flatMap((e) => [
-    { ...e, eje: 1 as const, enciende: mod(e.enciende - medio, 360) },
-    { ...e, inclinacion: 180, eje: 0 as const, enciende: mod(e.enciende + medio, 360) },
+    { ...e, eje: enTres ? e.eje : (1 as const), enciende: mod(e.enciende - medio, 360) },
+    { ...e, inclinacion: e.inclinacion + 180, eje: enTres ? (((e.eje + 1) % 3) as Eje) : (0 as const), enciende: mod(e.enciende + medio, 360) },
   ]);
 }
 

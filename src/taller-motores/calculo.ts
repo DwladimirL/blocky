@@ -1,6 +1,6 @@
 // Taller de motores (F21) · de las medidas a las cifras: par y potencia en cada giro, turbo, detonación, gasto y lo que aguanta. Cuentas cortas y puras, afinadas para que el
 // V8 de referencia dé sus cifras publicadas (criterio 3); el resto de los motores es una estimación.
-import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteDescanso, deCarter, despiertos, dosCiguenales, esDosTiempos, esOpuesto, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor } from './modelo';
+import { adelantoDe, COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteDescanso, deCarter, despiertos, dosCiguenales, esDosTiempos, esOpuesto, esRotativo, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor } from './modelo';
 import { cicloGrados, intervalos, pulsos } from './encendido';
 import { eficienciaTren } from './transmision';
 import { electricoKg, empujaNm, llevaElectrico } from './electrico';
@@ -130,7 +130,7 @@ export function llenado(de: ConfigMotor, rpm: number): number {
     // Fuera de su banda, la mitad de la mezcla se escapa por el tubo; dentro, la onda la devuelve al cilindro. Puertos más bravos: banda más alta y más angosta.
     const ancho = (x < 1 ? 0.3 : 0.17) - 0.0009 * (c.levaDuracionGrados - 260);
     forma = 0.4 + 0.6 * Math.exp(-(((x - 1) / ancho) ** 2));
-  } else if (esOpuesto(c)) forma = 0.92 * (x < 1 ? 1 - 0.3 * (1 - x) ** 2 : 1 - 1.1 * (x - 1) ** 2) * cierra(c.adelantoGrados);
+  } else if (esOpuesto(c)) forma = 0.92 * (x < 1 ? 1 - 0.3 * (1 - x) ** 2 : 1 - 1.1 * (x - 1) ** 2) * cierra(adelantoDe(c));
   else if (esRotativo(c)) forma = (x < 1 ? 1 - 0.75 * bajo * (1 - x) ** 2 : 1 - 1.3 * (x - 1) ** 2) * (1 + Math.max(0, c.levaDuracionGrados - 290) / 130);
   // El tubo ideal crece con el aire que pasa por cada salida; corto de diámetro ahoga arriba, sobrado pierde algo abajo.
   const salidas = c.cruce === 'junto' ? 1 : 2;
@@ -207,8 +207,8 @@ const factorMezcla = (c: ConfigMotor) => (c.combustible === 'diesel' ? 0.74 / c.
 
 /** Lo que cuesta mover el soplador que barre un motor de pistones opuestos, en bar. Supuesto. */
 const SOPLADOR_BAR = 0.3;
-/** Parte de la fuerza que llega a la salida: los engranes que unen dos cigüeñales se quedan con un poco. Supuesto. */
-const pasa = (c: ConfigMotor) => (dosCiguenales(c) ? 0.975 : 1);
+/** Parte de la fuerza que llega a la salida: los engranes que unen dos cigüeñales se quedan con un poco, y los nueve de un triángulo, con más. Supuesto. */
+const pasa = (c: ConfigMotor) => (esTriangulo(c) ? 0.95 : dosCiguenales(c) ? 0.975 : 1);
 
 /** Roce y bombeo a todo gas, en bar de presión media: crece con la velocidad del pistón. */
 export const roceBar = (c: ConfigMotor, rpm: number) => {
@@ -369,7 +369,7 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
     cruceGrados,
     rpmFlota: flota,
     temblor,
-    masaKg: MATERIALES[c.material].peso * (c.mando === 'varillas' ? 0.93 : 1) * (esRotativo(c) ? 40 + (cm3 / 1000) * 52 : esOpuesto(c) ? 45 + (cm3 / 1000) * 28 + c.cilindros * 10 : esDosTiempos(c) ? 14 + (cm3 / 1000) * 24 + c.cilindros * 3 : 38 + (cm3 / 1000) * 21 + c.cilindros * 4 + (c.disposicion === 'h' ? 24 + (cm3 / 1000) * 4 : 0)) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (llevaTurbo(c) ? 12 * c.turbos : 0) + (llevaCompresor(c) ? 25 : 0) + electricoKg(c),
+    masaKg: MATERIALES[c.material].peso * (c.mando === 'varillas' ? 0.93 : 1) * (esRotativo(c) ? 40 + (cm3 / 1000) * 52 : esTriangulo(c) ? 60 + (cm3 / 1000) * 41 + c.cilindros * 15 : esOpuesto(c) ? 45 + (cm3 / 1000) * 28 + c.cilindros * 10 : esDosTiempos(c) ? 14 + (cm3 / 1000) * 24 + c.cilindros * 3 : 38 + (cm3 / 1000) * 21 + c.cilindros * 4 + (c.disposicion === 'h' ? 24 + (cm3 / 1000) * 4 : 0)) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (llevaTurbo(c) ? 12 * c.turbos : 0) + (llevaCompresor(c) ? 25 : 0) + electricoKg(c),
     pistonMs,
     rpmAguanta,
     empujeMaxBar,

@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CADENA } from './a-sonido';
-import { deCarter, dosCiguenales, esDosTiempos, esOpuesto, esRotativo, llevaCompresor, llevaTurbo, type ConfigMotor } from './modelo';
+import { deCarter, dosCiguenales, esDosTiempos, esOpuesto, esRotativo, esTriangulo, llevaCompresor, llevaTurbo, type ConfigMotor } from './modelo';
 import { geoAbraza, geoRotorLobulado, parRotores } from './compresor-forma';
 import { cilindradaCm3, puertoGrados } from './calculo';
-import { bancoX, cicloGrados, cojeraDe, encendidos, llenaCiclo, pistones, type CilindroEncendido, type Piston } from './encendido';
+import { bancoX, cicloGrados, cojeraDe, encendidos, filaTriangulo, giraHacia, llenaCiclo, pistones, type CilindroEncendido, type Eje, type Piston } from './encendido';
 import { CalorEscape, type EntradaCalor } from './calor';
 import type { Humo } from './emisiones';
 import { Numeros } from './numeros';
@@ -30,6 +30,8 @@ interface Embolo {
   piston: THREE.Object3D;
   biela: THREE.Object3D | null;
   enciende: number;
+  /** Hacia dónde gira su cigüeñal: 1, como el motor. */
+  s: 1 | -1;
 }
 
 /** Algo que da vueltas con el motor: un cigüeñal o uno de los engranes que unen a dos. `s`: hacia dónde. */
@@ -83,7 +85,10 @@ interface Medidas {
   h: number;
   arriba: number;
   largo: number;
-  esRadial: boolean;
+  /** Sin cola de escape: una estrella o un triángulo. */
+  suelto: boolean;
+  /** Su lugar a lo largo del cigüeñal. */
+  z: (e: CilindroEncendido) => number;
 }
 
 /** Por dónde va el escape de un lado: el haz de tubos, el colector y, si lleva, sus turbos. */
@@ -177,15 +182,21 @@ const enH = (c: ConfigMotor) => c.disposicion === 'h';
 const ladoDe = (c: ConfigMotor, e: Pick<CilindroEncendido, 'bancada'>): 1 | -1 => (enH(c) ? (e.bancada ? -1 : 1) : unSoloLado(c) || e.bancada ? 1 : -1);
 const conValle = (c: ConfigMotor) => c.disposicion === 'v' || c.disposicion === 'w' || c.disposicion === 'x';
 const dosBancadas = (c: ConfigMotor) => conValle(c) || c.disposicion === 'boxer' || enH(c);
+/** Los que no llevan cola: cada tubo sopla por su lado. */
+const sinCola = (c: ConfigMotor) => c.disposicion === 'radial' || esTriangulo(c);
 /** Con dos lados, los turbos se turnan. El primero de una H va arriba: abajo quedaría colgando. */
 const ladoTurbo = (c: ConfigMotor, k: number): 1 | -1 => (k % 2 === 0 === enH(c) ? 1 : -1);
 /** Hacia qué costado de su cilindro sale el escape, para que el tubo no pase por encima del motor. */
 function fueraDe(c: ConfigMotor, e: CilindroEncendido): 1 | -1 {
   if (enH(c)) return e.inclinacion > 0 === (e.eje === 1) ? 1 : -1;
+  if (esTriangulo(c)) return -1;
   // En una X, los dos bancos de cada costado echan el gas al valle que queda entre ellos.
   if (c.disposicion === 'x') return e.bancada === 1 === Math.cos(e.inclinacion * RAD) > 0 ? 1 : -1;
   return e.bancada === 0 && c.disposicion !== 'linea' && c.disposicion !== 'radial' && !esOpuesto(c) ? -1 : 1;
 }
+
+/** Hacia dónde queda, visto desde el centro, la fila de un cilindro de un triángulo: arriba, a la derecha abajo y a la izquierda abajo. */
+const afueraTri = (e: Pick<CilindroEncendido, 'eje'>) => new THREE.Vector3(Math.sin(e.eje * 120 * RAD), Math.cos(e.eje * 120 * RAD), 0);
 
 export class EscenaMotor {
   private readonly renderer: THREE.WebGLRenderer;
@@ -363,6 +374,8 @@ export class EscenaMotor {
     const r = rotor ? rotor.e : (c.carreraMm * MM) / 2;
     const l = r * 2 * 1.65;
     const esRadial = c.disposicion === 'radial';
+    const tri = esTriangulo(c);
+    const suelto = sinCola(c);
     const esW = c.disposicion === 'w';
     const esX = c.disposicion === 'x';
     const dosT = esDosTiempos(c);
@@ -379,11 +392,14 @@ export class EscenaMotor {
     const largo = puestos * paso;
     const enPuesto = (p: number) => (p - (puestos - 1) / 2) * paso;
     /** Las bielas que comparten muñón van una al lado de la otra: dos en una V, cuatro en una X. */
-    const z = (e: Piston) => enPuesto(e.puesto) + (esX ? (bancoX(c.cilindros, e.numero) - 1.5) * 0.13 * d : enH(c) ? Math.sign(e.inclinacion) * 0.11 * d : dosBancadas(c) ? (e.bancada ? 0.11 : -0.11) * d : 0);
+    const z = (e: Piston) => enPuesto(e.puesto) + (esX ? (bancoX(c.cilindros, e.numero) - 1.5) * 0.13 * d : tri ? (filaTriangulo(c.cilindros, e.numero) - 1) * 0.13 * d : enH(c) ? Math.sign(e.inclinacion) * 0.11 * d : dosBancadas(c) ? (e.bancada ? 0.11 : -0.11) * d : 0);
     // — Dónde queda cada cigüeñal —
     const doble = dosCiguenales(c);
     const h = opuesto ? r + L + altoP * 0.5 + d * 0.06 : enH(c) ? Math.max(d * 0.74, (r + radioPin) * 1.12) : 0;
-    const yEje = (eje: 0 | 1) => (doble ? (eje ? -h : h) : 0);
+    /** Con tres, las esquinas de un triángulo: arriba a la izquierda, arriba a la derecha y abajo. */
+    const enEje = (eje: Eje) => (tri ? new THREE.Vector2([-h, h, 0][eje], (eje === 2 ? -2 : 1) * (h / Math.sqrt(3))) : new THREE.Vector2(0, doble ? (eje ? -h : h) : 0));
+    /** Lo que baja el cigüeñal de más abajo. */
+    const baja = tri ? (2 * h) / Math.sqrt(3) : h;
     this.sentido = enH(c) ? -1 : 1;
     const acero = this.mat('--riel', { metalness: 0.6, roughness: 0.35 });
     const oscuro = this.mat('--piece-wheel', { metalness: 0.4 });
@@ -399,18 +415,19 @@ export class EscenaMotor {
     const camisa = this.mat('--piece-structure', { transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
     this.bloque.push(tapa, camisa);
     // — Cigüeñal —
-    const s = this.sentido;
-    const giros: Giro[] = (doble ? ([0, 1] as const) : ([0] as const)).map((eje) => {
+    const gira = (eje: Eje) => (this.sentido * giraHacia(c, eje)) as 1 | -1;
+    const giros: Giro[] = (tri ? ([0, 1, 2] as const) : doble ? ([0, 1] as const) : ([0] as const)).map((eje) => {
       const g = new THREE.Group();
-      g.position.y = yEje(eje);
-      return { g, s };
+      g.position.copy(new THREE.Vector3(...enEje(eje).toArray(), 0));
+      return { g, s: gira(eje) };
     });
     this.giros = giros;
     const todos = pistones(c);
     const pines = new Set<string>();
     for (const e of rotor ? [] : todos) {
+      const s = gira(e.eje);
       const a = (e.inclinacion - s * e.enciende) * RAD;
-      const zz = esX ? enPuesto(e.puesto) : z(e);
+      const zz = esX || tri ? enPuesto(e.puesto) : z(e);
       const clave = `${e.eje}:${e.puesto}:${Math.round(e.enciende - s * e.inclinacion + 720) % 360}`;
       if (pines.has(clave)) continue;
       pines.add(clave);
@@ -451,7 +468,7 @@ export class EscenaMotor {
     const atrasEngranes = doble ? d * 0.34 : 0;
     /** Lo que se corre hacia atrás el volante, con la caja, para que quepan los engranes y el motor eléctrico. */
     const atras = atrasEngranes + (electrico ? electrico.ancho * 1.3 : 0);
-    const salida = doble ? this.unirCiguenales(c, h, zEngranes, d, munon) : giros[0]!.g;
+    const salida = tri ? this.unirTres(h, zEngranes, d, munon) : doble ? this.unirCiguenales(c, h, zEngranes, d, munon) : giros[0]!.g;
     const radioVol = rotor ? rotor.R * (0.7 + 0.008 * c.volanteKg) : Math.min(arriba * 0.75, r * (dosT ? 1.15 : 1.5) + (dosT ? 0.1 : 0.25) + 0.02 * c.volanteKg);
     const volante = this.malla(new THREE.CylinderGeometry(radioVol, radioVol, 0.08 + 0.012 * c.volanteKg, 40), oscuro);
     volante.rotation.x = Math.PI / 2;
@@ -467,10 +484,10 @@ export class EscenaMotor {
     const rVal = d * 0.17;
     const bronce = this.mat('--piece-battery', { metalness: 0.5, roughness: 0.3, side: THREE.DoubleSide });
     const altoCamisa = r * 2 + altoP * 1.1;
-    const medidas = { d, r, h, arriba, largo, esRadial };
+    const medidas: Medidas = { d, r, h, arriba, largo, suelto, z };
     if (rotor) this.partes = es.map((e) => this.armarRotor(c, es, e, rotor, z(e), medidas, { claro, oscuro, acero, bronce, tapa, camisa }));
     else this.partes = es.map((e) => {
-      const embolos = todos.filter((p) => p.numero === e.numero).map((p) => this.armarEmbolo(p, yEje(p.eje), z(p), { d, L, altoP, radioPin, ancho: esX ? 0.7 : 1 }, { claro, oscuro, naranja }));
+      const embolos = todos.filter((p) => p.numero === e.numero).map((p) => this.armarEmbolo(p, enEje(p.eje), gira(p.eje), z(p), { d, L, altoP, radioPin, ancho: esX || tri ? 0.7 : 1 }, { claro, oscuro, naranja }));
       // Todo lo demás del cilindro cuelga del de abajo.
       const g = embolos[0]!.grupo;
       const pistonArriba = arriba + altoP * 0.5;
@@ -535,12 +552,23 @@ export class EscenaMotor {
       }
     } else if (!esRadial && !esX) {
       // En una H los dos cigüeñales van en la misma caja; en uno de pistones opuestos, uno en cada punta.
-      for (const y of opuesto ? [h, -h] : [0]) {
+      if (tri)
+        for (const x of this.giros.slice(0, 3)) {
+          const carter = this.vidrio(new THREE.CylinderGeometry((r + radioPin) * 1.32, (r + radioPin) * 1.32, largo + d * 0.25, 40), tapa);
+          carter.rotation.x = Math.PI / 2;
+          carter.position.copy(x.g.position);
+          this.motor.add(carter);
+        }
+      else for (const y of opuesto ? [h, -h] : [0]) {
         const carter = this.vidrio(new THREE.BoxGeometry((r + radioPin) * 2.5, (r + radioPin) * 2.3 + (enH(c) ? 2 * h : 0), largo + d * 0.25), tapa);
         carter.position.y = y;
         this.motor.add(carter);
       }
-      if (doble) {
+      if (tri) {
+        const casa = this.vidrio(new THREE.CylinderGeometry(baja * 1.5, baja * 1.5, d * 0.3, 3).rotateX(Math.PI / 2), tapa);
+        casa.position.z = zEngranes;
+        this.motor.add(casa);
+      } else if (doble) {
         const re = (enH(c) ? h / 2 : h / 4) * 1.15;
         const casa = this.vidrio(new THREE.BoxGeometry(re * 2, 2 * (h + re), d * 0.3), tapa);
         casa.position.z = zEngranes;
@@ -552,8 +580,8 @@ export class EscenaMotor {
       carter.rotation.x = Math.PI / 2;
       this.motor.add(carter);
     }
-    const lados = esRadial ? [] : [...new Set(es.map((e) => ladoDe(c, e)))];
-    this.calor.configurar(es.map((e) => (esRadial ? 9 : lados.indexOf(ladoDe(c, e)))), lados.length, nuevo);
+    const lados = suelto ? [] : [...new Set(es.map((e) => ladoDe(c, e)))];
+    this.calor.configurar(es.map((e) => (suelto ? 9 : lados.indexOf(ladoDe(c, e)))), lados.length, nuevo);
     this.ponerEscape(c, es, lados, medidas);
     this.ponerSoplador(c, es, medidas);
     this.radio = r;
@@ -562,16 +590,16 @@ export class EscenaMotor {
     this.verCerrado(this.cerrado);
     const caja = new THREE.Box3().setFromObject(this.motor);
     // Sobre un banco: el cárter queda en alto aunque el escape no lo levante.
-    const bajoCarter = rotor ? -arriba * 0.8 : esRadial ? -arriba : -h - (r + radioPin) * 1.15;
+    const bajoCarter = rotor ? -arriba * 0.8 : esRadial ? -arriba : -baja - (r + radioPin) * (tri ? 1.28 : 1.15);
     this.motor.position.y = Math.max(-caja.min.y + d * 0.06, d * 0.5 - bajoCarter);
     const centro = caja.getCenter(new THREE.Vector3());
     this.motor.position.z = -centro.z;
     this.motor.position.x = -centro.x;
-    if (esRadial) for (const b of this.bocas) b.p.add(this.motor.position);
+    if (suelto) for (const b of this.bocas) b.p.add(this.motor.position);
     // Los números van aparte, con el motor pero fuera de él: no cuentan para encuadrarlo.
     const altoN = rotor ? arriba + d * 0.45 : opuesto ? h + r + radioPin + d * 0.7 : arriba + altoP * 0.5 + d * (dosT ? 1.25 : enH(c) && c.toma === 'trompetas' ? 1.9 : 1.35);
     this.numeros.grupo.position.copy(this.motor.position);
-    this.numeros.armar(es.map((e) => ({ numero: e.numero, p: new THREE.Vector3(altoN * Math.sin(e.inclinacion * RAD), altoN * Math.cos(e.inclinacion * RAD) + (enH(c) ? yEje(e.eje) : 0), z(e)) })), Math.min(d * 0.95, paso * 0.92));
+    this.numeros.armar(es.map((e) => ({ numero: e.numero, p: tri ? afueraTri(e).multiplyScalar(h / Math.sqrt(3) + d * 1.05).setZ(z(e)) : new THREE.Vector3(altoN * Math.sin(e.inclinacion * RAD), altoN * Math.cos(e.inclinacion * RAD) + (enH(c) ? enEje(e.eje).y : 0), z(e)) })), Math.min(d * 0.95, paso * 0.92));
     const tam = caja.getSize(new THREE.Vector3());
     const mide = Math.hypot(tam.x, tam.y, tam.z) / 2;
     const cambio = !antes || Math.abs(mide / this.tam - 1) > 0.12 || antes.disposicion !== c.disposicion || antes.nitrosoHp > 0 !== c.nitrosoHp > 0 || antes.electricoKw > 0 !== c.electricoKw > 0;
@@ -653,10 +681,10 @@ export class EscenaMotor {
   }
 
   /** Un pistón con sus aros y su biela, listos para moverse. `ancho`: cuánto de la biela normal; con cuatro en un muñón van más angostas. */
-  private armarEmbolo(p: Piston, y: number, z: number, { d, L, altoP, radioPin, ancho }: Record<'d' | 'L' | 'altoP' | 'radioPin' | 'ancho', number>, de: Record<'claro' | 'oscuro' | 'naranja', THREE.Material>): Embolo {
+  private armarEmbolo(p: Piston, en: THREE.Vector2, s: 1 | -1, z: number, { d, L, altoP, radioPin, ancho }: Record<'d' | 'L' | 'altoP' | 'radioPin' | 'ancho', number>, de: Record<'claro' | 'oscuro' | 'naranja', THREE.Material>): Embolo {
     const g = new THREE.Group();
     g.rotation.z = -p.inclinacion * RAD;
-    g.position.set(0, y, z);
+    g.position.set(en.x, en.y, z);
     const piston = new THREE.Group();
     piston.add(this.malla(new THREE.CylinderGeometry(d * 0.485, d * 0.485, altoP, 32), de.claro));
     for (let k = 0; k < 2; k++) {
@@ -676,7 +704,7 @@ export class EscenaMotor {
     biela.add(vara, ojo, ojo2);
     g.add(piston, biela);
     this.motor.add(g);
-    return { grupo: g, piston, biela, enciende: p.enciende };
+    return { grupo: g, piston, biela, enciende: p.enciende, s };
   }
 
   /** La culata de un dos tiempos: una pila de aletas que se enfrían con el aire. */
@@ -733,7 +761,7 @@ export class EscenaMotor {
     const tubo = this.tuboDe(c, es, e, g, sale.p, sale.n, medidas);
     g.add(piston, casa, pinon, camaras.malla, fuego, bujias, boca, tubo);
     this.motor.add(g);
-    return { e, grupo: g, embolos: [{ grupo: g, piston, biela: null, enciende: e.enciende }], fuego, valvulas: null, rotor: { sellos, camaras } };
+    return { e, grupo: g, embolos: [{ grupo: g, piston, biela: null, enciende: e.enciende, s: 1 }], fuego, valvulas: null, rotor: { sellos, camaras } };
   }
 
   /** El tubo de escape de un cilindro o de un rotor: sale en `sale` hacia `eje` (en las medidas de su grupo) y llega a su lugar en el colector. */
@@ -745,7 +773,7 @@ export class EscenaMotor {
     const aqui = (p: THREE.Vector3) => p.sub(g.position).applyAxisAngle(new THREE.Vector3(0, 0, 1), e.inclinacion * RAD);
     const puntos = [sale, medio];
     let gr = Math.max(0.09, Math.min(d * 0.2, c.escapeDiametroMm * MM * 0.28));
-    if (m.esRadial) {
+    if (m.suelto) {
       const local = aqui(this.puntoColector(c, e, m));
       puntos.push(local.clone().lerp(medio, 0.35), local);
     } else {
@@ -803,6 +831,48 @@ export class EscenaMotor {
     return salida.g;
   }
 
+  /** Los nueve engranes de un triángulo, todos iguales: el de cada cigüeñal, los que lo unen con la salida, que va en el centro, y el de ella. Los de arriba llegan con uno en medio; el de abajo, que gira al revés, con dos, haciendo codo. */
+  private unirTres(h: number, zz: number, d: number, m: THREE.Material): THREE.Group {
+    const { dientes } = CADENA.triangulo;
+    const radio = h / Math.sqrt(3) / 2;
+    const diente = (2 * Math.PI) / dientes;
+    const pone = (giro: Giro, fase: number) => {
+      const rueda = this.malla(engrane(dientes, radio, d * 0.18, 0, radio * 0.24), m);
+      rueda.rotation.z = fase;
+      rueda.position.z = zz;
+      giro.g.add(rueda);
+    };
+    /** El que engrana con `de`: gira al revés y mete sus dientes en los huecos del otro. */
+    const fase = (de: THREE.Vector3, suya: number, a: THREE.Vector3) => 2 * Math.atan2(a.y - de.y, a.x - de.x) + Math.PI - suya - diente / 2;
+    const salida: Giro = { g: new THREE.Group(), s: this.sentido };
+    pone(salida, 0);
+    const [izquierda, derecha, abajo] = this.giros as [Giro, Giro, Giro];
+    const cadenas: [Giro, THREE.Vector3[]][] = [izquierda, derecha].map((x) => [x, [x.g.position.clone().multiplyScalar(0.5)]]);
+    // El codo: el primero a 35° del camino derecho, para no tocar a los de arriba; el segundo, a un engrane de distancia de los dos y hacia adentro.
+    const uno = new THREE.Vector3(Math.cos(-55 * RAD), Math.sin(-55 * RAD), 0).multiplyScalar(2 * radio);
+    const medio = uno.clone().add(abajo.g.position).multiplyScalar(0.5);
+    const va = abajo.g.position.clone().sub(uno);
+    const fuera = new THREE.Vector3(-va.y, va.x, 0).normalize().multiplyScalar(Math.sqrt(4 * radio * radio - va.lengthSq() / 4));
+    cadenas.push([abajo, [uno, medio.add(fuera.x < 0 ? fuera : fuera.negate())]]);
+    for (const [ciguenal, l] of cadenas) {
+      let [antes, suya, s] = [new THREE.Vector3(), 0, this.sentido];
+      for (const donde of l) {
+        s = -s as 1 | -1;
+        suya = fase(antes, suya, donde);
+        antes = donde;
+        const x: Giro = { g: new THREE.Group(), s };
+        x.g.position.copy(donde);
+        pone(x, suya);
+        x.g.add(this.malla(new THREE.CylinderGeometry(radio * 0.24, radio * 0.24, d * 0.3, 18).rotateX(Math.PI / 2).translate(0, 0, zz), m));
+        this.giros.push(x);
+      }
+      pone(ciguenal, fase(antes, suya, ciguenal.g.position));
+    }
+    this.giros.push(salida);
+    salida.g.add(this.malla(new THREE.CylinderGeometry(radio * 0.26, radio * 0.26, d * 0.7, 18).rotateX(Math.PI / 2).translate(0, 0, zz - d * 0.18), m));
+    return salida.g;
+  }
+
   /** Las piezas que se mueven, repetidas y casi transparentes: juntas pintan el recorrido de un cuadro. */
   private ponerEstelas(una: Embolo, giros: THREE.BufferGeometry[]): void {
     const [claro, naranja, , brazos] = this.moviles as [THREE.MeshStandardMaterial, THREE.MeshStandardMaterial, THREE.MeshStandardMaterial, THREE.MeshStandardMaterial];
@@ -838,7 +908,15 @@ export class EscenaMotor {
   }
 
   private puntoColector(c: ConfigMotor, e: CilindroEncendido, m: Medidas): THREE.Vector3 {
-    if (m.esRadial) {
+    if (esTriangulo(c)) {
+      // De cada fila, por fuera y cerca de la esquina que la mueve: el tubo sale derecho y mira un poco hacia atrás.
+      const fila = (e.inclinacion * Math.PI) / 180;
+      const enFila = m.h - this.yEntrada(m);
+      const k = e.eje;
+      const p = new THREE.Vector3([-m.h, m.h, 0][k]! + Math.sin(fila) * enFila, (k === 2 ? -2 : 1) * (m.h / Math.sqrt(3)) + Math.cos(fila) * enFila, m.z(e) - m.d * 0.3);
+      return p.addScaledVector(afueraTri(e), m.d * 1.55);
+    }
+    if (m.suelto) {
       const a = (e.inclinacion + 180 / (c.cilindros > 9 ? c.cilindros / 2 : c.cilindros)) * RAD;
       return new THREE.Vector3(Math.sin(a) * m.arriba, Math.cos(a) * m.arriba, -m.d * 0.9);
     }
@@ -876,10 +954,10 @@ export class EscenaMotor {
   }
 
   private ponerEscape(c: ConfigMotor, es: CilindroEncendido[], lados: readonly number[], m: Medidas): void {
-    this.radioBoca = Math.max(0.12, c.escapeDiametroMm * MM * (m.esRadial ? 0.3 : 0.5));
+    this.radioBoca = Math.max(0.12, c.escapeDiametroMm * MM * (m.suelto ? 0.3 : 0.5));
     // En estrella no hay cola: cada tubo sopla solo. Humean unos pocos, repartidos.
-    this.bocas = m.esRadial ? es.filter((_, i) => i % Math.ceil(es.length / 4) === 0).map((e) => ({ p: this.puntoColector(c, e, m), v: new THREE.Vector3(0, 0, -1) })) : lados.map(() => ({ p: new THREE.Vector3(), v: new THREE.Vector3() }));
-    if (m.esRadial) return;
+    this.bocas = m.suelto ? es.filter((_, i) => i % Math.ceil(es.length / 4) === 0).map((e) => ({ p: this.puntoColector(c, e, m), v: esTriangulo(c) ? afueraTri(e) : new THREE.Vector3(0, 0, -1) })) : lados.map(() => ({ p: new THREE.Vector3(), v: new THREE.Vector3() }));
+    if (m.suelto) return;
     const gr = c.escapeDiametroMm * MM * 0.5;
     const dosT = deCarter(c);
     const largo = Math.min(9, dosT ? m.d * 2.2 + c.escapeLargoM * 2.2 : 1 + c.escapeLargoM * 1.6);
@@ -951,8 +1029,16 @@ export class EscenaMotor {
     if (llevaTurbo(c)) this.ponerTurbos(c, es, m);
     if (llevaCompresor(c)) this.ponerCompresor(c, m);
     // Uno de pistones opuestos no respira sin soplador: lleva uno chico aunque no apriete el aire.
-    else if (esOpuesto(c)) this.ponerCompresor({ ...c, compresorTipo: 'tornillo', presionBar: 0.1 }, m);
-    if (esOpuesto(c)) {
+    else if (esOpuesto(c)) this.ponerCompresor({ ...c, compresorTipo: esTriangulo(c) ? 'centrifugo' : 'tornillo', presionBar: 0.1 }, m);
+    if (esTriangulo(c)) {
+      // Las tres galerías van por dentro del triángulo, junto a las ventanas de la entrada.
+      const lata = this.mat('--piece-battery', { metalness: 0.3 });
+      for (const p of this.partes.filter((x) => x.e.puesto === 0)) {
+        const caja = this.malla(new THREE.BoxGeometry(m.d * 0.36, m.d * 0.62, m.largo * 0.98), lata);
+        caja.position.set(m.d * 0.74, m.h + this.yEntrada(m), -p.grupo.position.z);
+        p.grupo.add(caja);
+      }
+    } else if (esOpuesto(c)) {
       // La galería que reparte el aire a las ventanas de arriba.
       const caja = this.malla(new THREE.BoxGeometry(m.d * 0.4, m.d * 0.62, m.largo * 0.98), this.mat('--piece-battery', { metalness: 0.3 }));
       caja.position.set(-m.d * 0.74, this.yEntrada(m), 0);
@@ -992,7 +1078,9 @@ export class EscenaMotor {
       g.add(caracol, boca, turbina, centro, rueda);
       this.turbinas.push(rueda);
       const lado = dosLados ? ladoTurbo(c, k) : 1;
-      if (m.esRadial) g.position.set(0, this.puntoColector(c, es[0]!, m).y + rt * 0.5, -m.d * 1.6);
+      const enFila = (k - (c.turbos - 1) / 2) * rt * 2.7;
+      if (esTriangulo(c)) g.position.set(enFila, m.h / Math.sqrt(3) + m.d * 1.5 + rt, -m.largo * 0.2);
+      else if (m.suelto) g.position.set(enFila, this.puntoColector(c, es[0]!, m).y + rt * 0.5, -m.d * 1.6);
       else {
         const t = this.rutaEscape(c, es, lado, m).turbinas[Math.floor(dosLados ? k / 2 : k)]!;
         g.position.set(t.x, t.y, t.z + rt * 1.15);
@@ -1014,20 +1102,20 @@ export class EscenaMotor {
     const talla = Math.min(1.5, 0.82 + 0.2 * c.presionBar);
     const alto = d * 0.78 * talla;
     const enV = conValle(c);
-    const deLado = c.disposicion === 'linea' || esOpuesto(c);
+    const deLado = c.disposicion === 'linea' || (esOpuesto(c) && !m.suelto);
     /** El cigüeñal que lo mueve: con dos, el de arriba. */
     const yPolea = m.h;
     const encima = enH(c) ? m.h + d * 2.6 : enV ? Math.cos((c.anguloV / 2) * RAD) * m.arriba * 0.95 + (c.anguloV < 70 ? d * 1.1 : d * 0.35) : c.disposicion === 'boxer' ? d * 1.3 : 0;
-    const donde = new THREE.Vector2(deLado ? -d * 1.35 - alto * 0.5 : 0, esOpuesto(c) ? this.yEntrada(m) : c.disposicion === 'linea' ? m.arriba * 0.72 : m.esRadial ? 0 : esRotativo(c) ? m.arriba + alto * 0.62 : encima + alto * 0.12);
+    const donde = new THREE.Vector2(deLado ? -d * 1.35 - alto * 0.5 : 0, m.suelto ? 0 : esOpuesto(c) ? this.yEntrada(m) : c.disposicion === 'linea' ? m.arriba * 0.72 : esRotativo(c) ? m.arriba + alto * 0.62 : encima + alto * 0.12);
     let polea = d * 0.24;
     if (centrifugo) {
       // Un caracol como el del turbo, movido por la correa.
-      const rc = d * 0.5 * talla * (m.esRadial ? 1.5 : 1);
+      const rc = d * 0.5 * talla * (m.suelto ? 1.5 : 1);
       // En una V cabe en el valle; en los demás va a un costado.
       if (enV) donde.set(0, encima + rc * 0.35);
       else if (enH(c)) donde.set(0, encima - d * 0.2);
-      else if (!m.esRadial) donde.set(-d * (deLado ? 1.5 : 1.25), Math.max(donde.y, rc * 1.6));
-      const atras = m.esRadial ? rc * 0.6 : -rc * 1.25;
+      else if (!m.suelto) donde.set(-d * (deLado ? 1.5 : 1.25), Math.max(donde.y, rc * 1.6));
+      const atras = m.suelto ? rc * 0.6 : -rc * 1.25;
       const caracol = new THREE.TorusGeometry(rc * 0.85, rc * 0.36, 14, 36);
       const salida = new THREE.CylinderGeometry(rc * 0.33, rc * 0.36, rc * 1.3, 20).translate(-rc * 0.85, rc * 0.65, 0);
       const cuerpo = this.malla(juntar([caracol, salida]), lata);
@@ -1041,7 +1129,7 @@ export class EscenaMotor {
       g.add(cuerpo, plato, boca, rueda);
       g.position.set(donde.x, donde.y, frente);
       // En la estrella la boca mira hacia adelante, como en los aviones.
-      if (m.esRadial) {
+      if (m.suelto) {
         g.rotation.y = Math.PI;
         g.position.z = m.largo / 2 + d * 0.95;
       }
@@ -1087,7 +1175,7 @@ export class EscenaMotor {
       g.position.set(donde.x, donde.y, 0);
       donde.x += x1;
       polea = Math.min(p.p1 * 0.95, d * 0.3);
-      if (!m.esRadial) g.add(this.malla(new THREE.CylinderGeometry(polea * 0.45, polea * 0.55, frente - largo / 2, 16).rotateX(Math.PI / 2).translate(x1, 0, (frente + largo / 2) / 2), acero));
+      if (!m.suelto) g.add(this.malla(new THREE.CylinderGeometry(polea * 0.45, polea * 0.55, frente - largo / 2, 16).rotateX(Math.PI / 2).translate(x1, 0, (frente + largo / 2) / 2), acero));
       else g.position.z = m.largo / 2 + largo / 2 + d * 0.35;
       if (deLado) {
         // El aire pasa de lado a la culata.
@@ -1098,7 +1186,7 @@ export class EscenaMotor {
       }
     }
     this.motor.add(g);
-    if (m.esRadial) return;
+    if (m.suelto) return;
     // — La correa y sus dos poleas —
     const ancho = d * 0.16 * talla;
     const grande = { x: 0, y: yPolea, r: polea * (centrifugo ? 1.9 : 1.45) };
@@ -1212,8 +1300,8 @@ export class EscenaMotor {
   }
 
   /** Altura del pistón y ángulo de su biela con el cigüeñal a `a` radianes de su cilindro. */
-  private brazo(a: number): { y: number; x: number; m: number; giro: number } {
-    const { radio: r, biela: l, sentido: s } = this;
+  private brazo(a: number, s: 1 | -1): { y: number; x: number; m: number; giro: number } {
+    const { radio: r, biela: l } = this;
     return { y: r + l - bajaPiston(a, r, l), x: s * r * Math.sin(a), m: r * Math.cos(a), giro: s * Math.asin((r * Math.sin(a)) / l) };
   }
 
@@ -1223,7 +1311,7 @@ export class EscenaMotor {
     if (this.trozos) return;
     for (const q of this.embolos) {
       if (!q.biela) continue;
-      const b = this.brazo(((((this.grados - q.enciende) % 720) + 720) % 720) * RAD);
+      const b = this.brazo(((((this.grados - q.enciende) % 720) + 720) % 720) * RAD, q.s);
       q.piston.position.y = b.y;
       q.biela.position.set(b.x, b.m, 0);
       q.biela.rotation.z = b.giro;
@@ -1266,7 +1354,7 @@ export class EscenaMotor {
       const g = (this.lenta - ((k + (calma ? 0.5 : Math.random())) / ESTELA) * Math.min(360, barre)) * RAD;
       v.giros.forEach((o, j) => {
         const x = this.giros[j]!;
-        o.setMatrixAt(k, m1.makeRotationZ(-x.s * g).setPosition(0, x.g.position.y, 0));
+        o.setMatrixAt(k, m1.makeRotationZ(-x.s * g).setPosition(x.g.position.x, x.g.position.y, 0));
       });
       for (const p of this.embolos) {
         if (!p.biela) {
@@ -1274,7 +1362,7 @@ export class EscenaMotor {
           v.piston.setMatrixAt(i++, m2.multiplyMatrices(p.grupo.matrix, m1.makeRotationZ(q.giro).setPosition(q.x, q.y, 0)));
           continue;
         }
-        const b = this.brazo(g - p.enciende * RAD);
+        const b = this.brazo(g - p.enciende * RAD, p.s);
         v.piston.setMatrixAt(i, m2.multiplyMatrices(p.grupo.matrix, m1.makeTranslation(0, b.y, 0)));
         v.biela?.setMatrixAt(i, m2.multiplyMatrices(p.grupo.matrix, m1.makeRotationZ(b.giro).setPosition(b.x, b.m, 0)));
         i++;

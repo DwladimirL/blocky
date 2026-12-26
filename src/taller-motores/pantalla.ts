@@ -1,6 +1,6 @@
 // Taller de motores (F21) · la pantalla: pestañas con los controles, el motor en 3D, las cifras con su curva y los mandos. HTML y CSS sobre el lienzo (D-3).
 import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada/taller-motores';
-import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, admiteOrden, copiar, despiertos, esOpuesto, esRotativo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
+import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, admiteOrden, copiar, despiertos, esOpuesto, esRotativo, esTriangulo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
 import { humoDe } from './emisiones';
 import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
 import { Marcha, type Suceso } from './marcha';
@@ -405,7 +405,7 @@ export class Pantalla {
     const este = posibles.find((o) => (o.orden.length ? o.orden : suyo.map((e) => e.numero)).join() === es.map((e) => e.numero).join());
     const corre = seguidos(es);
     const orden = !admiteOrden(c)
-      ? `<h2>Orden de encendido</h2><p class="tm-nota">${c.ciguenal === 'juntos' ? 'Con el cigüeñal «Todos juntos» no hay orden: explotan a la vez.' : c.disposicion === 'radial' ? 'En una estrella todos cuelgan del mismo muñón: enciende uno sí y uno no, y no se puede cambiar.' : `Con menos de tres ${varios} no hay qué ordenar.`}</p>`
+      ? `<h2>Orden de encendido</h2><p class="tm-nota">${c.ciguenal === 'juntos' ? 'Con el cigüeñal «Todos juntos» no hay orden: explotan a la vez.' : c.disposicion === 'radial' ? 'En una estrella todos cuelgan del mismo muñón: enciende uno sí y uno no, y no se puede cambiar.' : esTriangulo(c) ? 'Cada muñón mueve pistones de dos filas: el orden sale de cómo cierran los tres cigüeñales, y no se puede cambiar.' : `Con menos de tres ${varios} no hay qué ordenar.`}</p>`
       : `<h2>Orden de encendido</h2><p class="tm-nota">Toca dos para cambiarlos de lugar. El cigüeñal se forja otra vez para ese orden, así que también cambia cuánto se sacude.</p>
       <div class="tm-orden" role="group" aria-label="Orden de encendido">${es.map((e, i) => `<button class="tm-boton${e.bancada ? ' der' : ''}${e.duerme === 'siempre' ? ' duerme' : ''}" id="o-${i}" data-lugar="${i}" aria-pressed="${this.elegido === i}" aria-label="Lugar ${i + 1}: ${uno} ${e.numero}${dos ? `, lado ${lado(e.bancada)}` : ''}">${e.numero}</button>`).join('')}</div>
       <p class="tm-nota">${dos ? `${enH ? 'Los del cigüeñal de arriba van arriba; los del otro, abajo.' : 'Arriba, el lado izquierdo; abajo, el derecho.'} ${corre > 1 ? `Hasta ${corre} golpes seguidos por el mismo lado: ${corre > 2 ? 'ráfagas' : 'ronquea'}.` : 'Un golpe por lado: suena parejo.'} ` : ''}Desbalance: <b>${fmt(sacudidaG(c, r.masaKg, c.rpmCorte), 1)} g</b> en el corte.</p>

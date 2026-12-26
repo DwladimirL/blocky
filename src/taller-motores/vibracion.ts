@@ -2,7 +2,7 @@
 // soportes. Sale de los mismos grados y del mismo llenado que el sonido. Puro.
 import { esRotativo, type ConfigMotor } from './modelo';
 import type { ResultadoMotor } from './calculo';
-import { cojeraDe, llenaCiclo, pistones, pulsos, type Cojera, type Piston, type Pulso } from './encendido';
+import { cojeraDe, giraHacia, llenaCiclo, pistones, pulsos, type Cojera, type Piston, type Pulso } from './encendido';
 import type { EstadoSonido, GolpeSonido } from './sintesis';
 
 const RAD = Math.PI / 180;
@@ -23,15 +23,18 @@ const suma = (z: C2, re: number, im: number) => {
  */
 export interface Desbalance {
   unoAtras: C2;
+  /** Lo mismo de un cigüeñal que gira al revés. */
+  unoAdelante: C2;
   dosAdelante: C2;
   dosAtras: C2;
   parUno: number;
   parDos: number;
 }
 
-/** Con dos cigüeñales, los dos giran para el mismo lado (los une un eje en el medio): sus contrapesos se suman igual que en uno. */
-export function desbalance(es: readonly Pick<Piston, 'puesto' | 'inclinacion' | 'enciende'>[]): Desbalance {
+/** Con dos cigüeñales, los dos giran para el mismo lado (los une un eje en el medio): sus contrapesos se suman igual que en uno. `hacia`: para dónde gira el de cada pistón. */
+export function desbalance<P extends Pick<Piston, 'puesto' | 'inclinacion' | 'enciende'>>(es: readonly P[], hacia: (e: P) => 1 | -1 = () => 1): Desbalance {
   const unoAtras: C2 = [0, 0];
+  const unoAdelante: C2 = [0, 0];
   const dosAdelante: C2 = [0, 0];
   const dosAtras: C2 = [0, 0];
   const p1: C2 = [0, 0];
@@ -43,19 +46,20 @@ export function desbalance(es: readonly Pick<Piston, 'puesto' | 'inclinacion' | 
     const g = e.enciende * RAD;
     const z = e.puesto - medio;
     // cos θ sobre el eje del cilindro = medio giro para un lado y medio para el otro. El que gira con el cigüeñal lo anula el contrapeso.
-    suma(unoAtras, 0.5 * Math.cos(d - g), 0.5 * Math.sin(d - g));
+    const s = hacia(e);
+    suma(s > 0 ? unoAtras : unoAdelante, 0.5 * Math.cos(d - s * g), 0.5 * Math.sin(d - s * g));
     suma(dosAdelante, 0.5 * LAMBDA * Math.cos(d - 2 * g), 0.5 * LAMBDA * Math.sin(d - 2 * g));
     suma(dosAtras, 0.5 * LAMBDA * Math.cos(d + 2 * g), 0.5 * LAMBDA * Math.sin(d + 2 * g));
-    suma(p1, z * 0.5 * Math.cos(d - g), z * 0.5 * Math.sin(d - g));
+    suma(p1, z * 0.5 * Math.cos(d - s * g), z * 0.5 * Math.sin(d - s * g));
     suma(p2, z * 0.5 * LAMBDA * Math.cos(d - 2 * g), z * 0.5 * LAMBDA * Math.sin(d - 2 * g));
     suma(p3, z * 0.5 * LAMBDA * Math.cos(d + 2 * g), z * 0.5 * LAMBDA * Math.sin(d + 2 * g));
   }
-  return { unoAtras, dosAdelante, dosAtras, parUno: Math.hypot(...p1), parDos: Math.hypot(...p2) + Math.hypot(...p3) };
+  return { unoAtras, unoAdelante, dosAdelante, dosAtras, parUno: Math.hypot(...p1), parDos: Math.hypot(...p2) + Math.hypot(...p3) };
 }
 
 /** Un rotor gira en círculo y su contrapeso lo anula entero: no queda nada que sacuda. */
-const NADA: Desbalance = { unoAtras: [0, 0], dosAdelante: [0, 0], dosAtras: [0, 0], parUno: 0, parDos: 0 };
-const desbalanceDe = (c: ConfigMotor): Desbalance => (esRotativo(c) ? NADA : desbalance(pistones(c)));
+const NADA: Desbalance = { unoAtras: [0, 0], unoAdelante: [0, 0], dosAdelante: [0, 0], dosAtras: [0, 0], parUno: 0, parDos: 0 };
+const desbalanceDe = (c: ConfigMotor): Desbalance => (esRotativo(c) ? NADA : desbalance(pistones(c), (e) => giraHacia(c, e.eje)));
 
 /** Peso de lo que sube y baja en un cilindro (pistón, bulón y parte de la biela), en kg. Supuesto: 0,75 kg con 102 mm. */
 const vaivenKg = (c: ConfigMotor) => 0.75 * (c.diametroMm / 102) ** 2.6;
@@ -63,7 +67,7 @@ const vaivenKg = (c: ConfigMotor) => 0.75 * (c.diametroMm / 102) ** 2.6;
 /** Cuánto sacude al bloque suelto lo que no se equilibra, en g. */
 export function sacudidaG(c: ConfigMotor, masaKg: number, rpm: number, d: Desbalance = desbalanceDe(c)): number {
   const w = (rpm * Math.PI) / 30;
-  const f = Math.hypot(...d.unoAtras) + Math.hypot(...d.dosAdelante) + Math.hypot(...d.dosAtras) + 0.5 * (d.parUno + d.parDos);
+  const f = Math.hypot(...d.unoAtras) + Math.hypot(...d.unoAdelante) + Math.hypot(...d.dosAdelante) + Math.hypot(...d.dosAtras) + 0.5 * (d.parUno + d.parDos);
   return (vaivenKg(c) * (c.carreraMm / 2000) * w * w * f) / masaKg / 9.81;
 }
 
@@ -163,11 +167,11 @@ export class Vibracion {
     const w = s.grados * RAD - Math.random() * Math.min(2 * Math.PI, porSeg * RAD * dt);
     const alto = Math.min(1.15, s.rpm / c.rpmCorte);
     const gs = (vaivenKg(c) * (c.carreraMm / 2000) * ((s.rpm * Math.PI) / 30) ** 2) / this.masa / 9.81;
-    const { unoAtras: a, dosAdelante: b, dosAtras: e } = this.d;
+    const { unoAtras: a, unoAdelante: f, dosAdelante: b, dosAtras: e } = this.d;
     const [c1, s1, c2, s2] = [Math.cos(w), Math.sin(w), Math.cos(2 * w), Math.sin(2 * w)];
-    const fx = a[0] * c1 - a[1] * s1 + (b[0] * c2 - b[1] * s2) + (e[0] * c2 + e[1] * s2);
-    const fy = a[0] * s1 + a[1] * c1 + (b[0] * s2 + b[1] * c2) + (e[1] * c2 - e[0] * s2);
-    const total = gs * (Math.hypot(...a) + Math.hypot(...b) + Math.hypot(...e)) || 1e-9;
+    const fx = a[0] * c1 - a[1] * s1 + (f[0] * c1 + f[1] * s1) + (b[0] * c2 - b[1] * s2) + (e[0] * c2 + e[1] * s2);
+    const fy = a[0] * s1 + a[1] * c1 + (f[1] * c1 - f[0] * s1) + (b[0] * s2 + b[1] * c2) + (e[1] * c2 - e[0] * s2);
+    const total = gs * (Math.hypot(...a) + Math.hypot(...f) + Math.hypot(...b) + Math.hypot(...e)) || 1e-9;
     // De g a lo que se ve: crece rápido al principio y se frena, para que nada salga volando.
     const ve = (0.0075 * total) / (total + 5) / total;
     // Ningún motor es perfecto: todos zumban, y más con vueltas y con carga.

@@ -3,7 +3,7 @@ import { HP_POR_KW, SELLO_POR_PISTON, fmt } from './calculo';
 import { bateriaKg, duraS, llevaElectrico, rpmBase } from './electrico';
 import { MATERIALES_CARDAN } from './transmision';
 import { MANDOS, MATERIALES_VALVULA, RESORTES, VARIABLES, rpmFlota, sinLevas, valvulaG, valvulaMm } from './valvulas';
-import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDescanso, admiteDosTiempos, cilindrosPosibles, deCarter, esDosTiempos, esOpuesto, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
+import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDescanso, admiteDosTiempos, cilindrosPosibles, deCarter, esDosTiempos, esOpuesto, esRotativo, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
 
 /** Un texto fijo, o el que toca según el motor: en un rotativo no hay pistones que nombrar. */
 export type Texto = string | ((c: ConfigMotor) => string);
@@ -66,6 +66,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
           { valor: 'boxer', texto: 'Bóxer' },
           { valor: 'radial', texto: 'Estrella' },
           { valor: 'opuestos', texto: 'Opuestos' },
+          { valor: 'triangulo', texto: 'En triángulo' },
           { valor: 'rotativo', texto: 'Rotativo' },
         ],
         nota: (c) =>
@@ -78,6 +79,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
             boxer: 'Acostados, frente a frente: bajo y ancho.',
             radial: 'En círculo, como un avión viejo. Con 14 y 18, dos estrellas.',
             opuestos: 'Dos pistones en cada cilindro, uno contra otro, y la explosión en medio. Sin culata ni válvulas, y explota en cada vuelta.',
+            triangulo: 'Tres filas de pistones opuestos y un cigüeñal en cada esquina. El de abajo gira al revés: si no, no cerraría. Con 9 y 18 los golpes salen parejos; con los demás, a tandas.',
             rotativo: 'Sin pistones: un rotor de tres puntas gira en una carcasa con forma de ocho. Casi no vibra y sube muchísimo de vueltas.',
           })[c.disposicion],
       },
@@ -107,7 +109,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
         nota: 'Con él, el encendido queda parejo con cualquier ángulo.',
         si: conAngulo,
       },
-      num('adelantoGrados', 'Adelanto del pistón del escape', '°', 0, 'El de abajo va un poco antes que el de arriba. Unos 12°: cierra el escape a tiempo y entra más aire. 0°: los dos a la par, sin temblor pero con menos fuerza. Muy adelantado: tiembla y flojea.', esOpuesto),
+      num('adelantoGrados', 'Adelanto del pistón del escape', '°', 0, 'El de abajo va un poco antes que el de arriba. Unos 12°: cierra el escape a tiempo y entra más aire. 0°: los dos a la par, sin temblor pero con menos fuerza. Muy adelantado: tiembla y flojea.', (c) => esOpuesto(c) && !esTriangulo(c)),
       {
         tipo: 'opcion',
         clave: 'ciguenal',
@@ -118,7 +120,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
           { valor: 'juntos', texto: 'Todos juntos' },
         ],
         nota: (c) => ({ normal: 'Golpes parejos: suena agudo y limpio.', cruzado: c.disposicion === 'h' ? 'Explotan de dos en dos: la mitad de golpes y el doble de fuertes. Suena a la mitad de cilindros.' : 'Golpes disparejos en cada tubo: el borboteo ronco.', juntos: 'Todos explotan casi a la vez. Una locura.' })[c.ciguenal],
-        si: (c) => !esRotativo(c),
+        si: (c) => !esRotativo(c) && !esTriangulo(c),
       },
       num('diametroMm', (c) => (esRotativo(c) ? 'Tamaño del rotor' : 'Diámetro del pistón'), 'mm', 1, (c) => (esRotativo(c) ? 'Más grande: más cilindrada y más fuerza, pero sus puntas rozan más rápido y los sellos aguantan menos vueltas.' : esOpuesto(c) ? 'Más ancho: más cilindrada (cuentan los dos pistones), más fuerza y más gasto.' : 'Más ancho: más cilindrada, más fuerza y más gasto.')),
       num('carreraMm', (c) => (esRotativo(c) ? 'Ancho del rotor' : 'Carrera del pistón'), 'mm', 1, (c) => (esRotativo(c) ? 'Más ancho: más cilindrada sin perder vueltas.' : esOpuesto(c) ? 'Lo que recorre cada uno de los dos. Más larga: más fuerza abajo, pero aguanta menos vueltas.' : 'Más larga: más fuerza abajo, pero aguanta menos vueltas.')),

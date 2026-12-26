@@ -1,9 +1,9 @@
-// Taller de motores (F21): motores en X, en H y de pistones opuestos. Cómo encienden, qué muñones comparten, qué los sacude y las cifras publicadas de uno de cada tipo.
+// Taller de motores (F21): motores en X, en H, de pistones opuestos y en triángulo. Cómo encienden, qué muñones comparten, qué los sacude y las cifras publicadas de uno de cada tipo.
 import { describe, expect, it } from 'vitest';
 import { calcular, cilindradaCm3, HP_POR_KW, llenado } from '../../../src/taller-motores/calculo';
 import { mezclaDe, PERILLAS_NORMALES } from '../../../src/taller-motores/caracter';
-import { anguloIdealX, bancoX, cojeraDe, encendidos, intervalos, ordenesPosibles, pistones, pulsos, seguidos, type Piston } from '../../../src/taller-motores/encendido';
-import { DE_FABRICA, cilindrosPosibles, dosCiguenales, llevaValvulas, motorBase, normalizar, type ConfigMotor, type Disposicion } from '../../../src/taller-motores/modelo';
+import { anguloIdealX, bancoX, cojeraDe, encendidos, giraHacia, intervalos, ordenesPosibles, pistones, pulsos, seguidos, type Piston } from '../../../src/taller-motores/encendido';
+import { DE_FABRICA, admiteOrden, cilindrosPosibles, dosCiguenales, llevaValvulas, motorBase, normalizar, type ConfigMotor, type Disposicion } from '../../../src/taller-motores/modelo';
 import { MODIFICACIONES } from '../../../src/taller-motores/modificaciones';
 import { desbalance, sacudidaG } from '../../../src/taller-motores/vibracion';
 import { configSonido } from '../../../src/taller-motores/a-sonido';
@@ -114,12 +114,55 @@ describe('pistones opuestos', () => {
   });
 });
 
+describe('triángulo de tres cigüeñales', () => {
+  const tri = (cilindros: number) => con({ disposicion: 'triangulo', cilindros });
+  for (const cilindros of cilindrosPosibles('triangulo'))
+    it(`con ${cilindros}: cada muñón mueve un pistón de escape y uno de entrada, y los tres cigüeñales cierran`, () => {
+      const c = tri(cilindros);
+      const l = pistones(c);
+      expect(l).toHaveLength(2 * cilindros);
+      const pines = new Map<string, number[]>();
+      for (const p of l) {
+        // Hacia dónde apunta el muñón a los 0°: tiene que ser el mismo para los dos pistones que cuelgan de él.
+        const a = Math.round(p.inclinacion - giraHacia(c, p.eje) * p.enciende + 1440) % 360;
+        pines.set(`${p.eje}:${p.puesto}`, [...(pines.get(`${p.eje}:${p.puesto}`) ?? []), a]);
+      }
+      expect(pines.size).toBe(cilindros);
+      for (const [cual, a] of pines) expect(a.length === 2 && a[0] === a[1], `${cual}: ${a}`).toBe(true);
+      // Los dos de un cilindro se miran de frente, y el del escape va 20° antes.
+      for (const e of encendidos(c)) {
+        const [escape, entrada] = l.filter((p) => p.numero === e.numero);
+        expect(entrada!.inclinacion - escape!.inclinacion).toBe(180);
+        expect((entrada!.enciende - escape!.enciende + 360) % 360).toBeCloseTo(20, 6);
+      }
+    });
+  it('solo el cigüeñal de abajo gira al revés', () => expect(([0, 1, 2] as const).map((eje) => giraHacia(tri(9), eje))).toEqual([1, 1, -1]));
+  it('con nueve explota parejo cada 40° y con dieciocho cada 20°, como los de verdad; con tres, a tandas', () => {
+    const cada = (n: number) => [...new Set(intervalos(pulsos(tri(n))).map((x) => Math.round(x)))].sort((a, b) => a - b);
+    expect(cada(9)).toEqual([40]);
+    expect(cada(18)).toEqual([20]);
+    expect(cada(3)).toEqual([40, 280]);
+    expect(calcular(tri(18)).parejo).toBe(true);
+    expect(calcular(tri(12)).parejo).toBe(false);
+  });
+  it('el orden, el cigüeñal y el adelanto no se escogen', () => {
+    const c = normalizar({ ...tri(9), ciguenal: 'juntos', orden: [9, 8, 7, 6, 5, 4, 3, 2, 1], adelantoGrados: 3 });
+    expect([c.ciguenal, c.orden, admiteOrden(c)]).toEqual(['normal', [], false]);
+    expect(llenado(c, 1800)).toBe(llenado({ ...c, adelantoGrados: 25 }, 1800));
+  });
+  it('se sacude mucho menos que un cilindro solo', () => {
+    const uno = sacudidaG(con({ disposicion: 'linea', cilindros: 1 }), 100, 3000);
+    for (const n of [9, 18]) expect(sacudidaG(tri(n), 100, 3000) / n, `${n}`).toBeLessThan(0.15 * uno);
+  });
+});
+
 describe('cifras de fábrica', () => {
   // Publicadas de un motor de cada tipo: potencia, y peso. El nuestro es una estimación: se le pide andar cerca.
   it.each([
     ['h16', 400, 200, 2996],
     ['x24', 2660, 1080, 46400],
     ['opuestos', 690, 570, 16620],
+    ['triangulo', 2730, 4018, 88200],
   ])('%s anda cerca de las publicadas', (id, potencia, peso, cm3) => {
     const c = de(id);
     const r = calcular(c);
@@ -153,13 +196,13 @@ describe('se oyen y se arman', () => {
     expect(configSonido(de('x24'), calcular(de('x24')), PERILLAS_NORMALES).cadena).toBeNull();
   });
   it('el de pistones opuestos no suena a dos tiempos de moto', () => expect(mezclaDe(de('opuestos'))).toBe('clasico'));
-  it('«Ponerle un gemelo»: V a X, bóxer a H, en línea a pistones opuestos; los demás no', () => {
+  it('«Ponerle un gemelo»: V a X, bóxer a H, en línea a pistones opuestos y esos a triángulo; los demás no', () => {
     const { hace } = MODIFICACIONES.find((m) => m.id === 'gemelo')!;
     const queda = (c: ConfigMotor) => {
       const cambio = hace(c);
       return cambio && (({ disposicion, cilindros }) => `${disposicion} ${cilindros}`)(normalizar({ ...c, ...cambio }));
     };
-    const pasa: [Disposicion, number, string | null][] = [['v', 6, 'x 12'], ['v', 8, 'x 16'], ['v', 12, 'x 24'], ['v', 10, null], ['boxer', 4, 'h 8'], ['boxer', 12, 'h 24'], ['linea', 4, 'opuestos 4'], ['radial', 9, null], ['h', 16, null]];
+    const pasa: [Disposicion, number, string | null][] = [['v', 6, 'x 12'], ['v', 8, 'x 16'], ['v', 12, 'x 24'], ['v', 10, null], ['boxer', 4, 'h 8'], ['boxer', 12, 'h 24'], ['linea', 4, 'opuestos 4'], ['opuestos', 6, 'triangulo 18'], ['opuestos', 5, null], ['radial', 9, null], ['h', 16, null]];
     for (const [disposicion, cilindros, sale] of pasa) expect(queda(con({ disposicion, cilindros, anguloV: 60 })), `${disposicion} ${cilindros}`).toBe(sale);
     // El doble de motor empuja casi el doble, y la X queda pareja.
     const v = de('v8-plano');

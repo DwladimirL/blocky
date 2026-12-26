@@ -1,5 +1,5 @@
 // Taller de motores (F21) · del motor (sus piezas) a lo que necesita el sintetizador. Lo que cambia mientras anda sale de `sensacion.ts`. Puro.
-import { dosCiguenales, esOpuesto, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor, type TipoCompresor } from './modelo';
+import { dosCiguenales, esOpuesto, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor, type TipoCompresor } from './modelo';
 import type { ResultadoMotor } from './calculo';
 import { cojeraDe, encendidos, pulsos, seguidos } from './encendido';
 import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
@@ -14,8 +14,8 @@ const VOCES: Record<TipoCompresor, VozCompresor> = {
   centrifugo: { porVuelta: 31, peso: [0.42, 0.1, 0, 0], crece: 1, aire: 0.05, late: 0 },
 };
 
-/** Los engranes que unen dos cigüeñales. Los de pistones opuestos son más grandes, porque tienen que alcanzar de una punta a la otra; los de una H giran mucho más. Dientes supuestos; nivel, medido contra el escape. */
-export const CADENA = { h: { dientes: 19, nivel: 0.09 }, opuestos: { dientes: 36, nivel: 0.024 } };
+/** Los engranes que unen dos cigüeñales. Los de pistones opuestos son más grandes, porque tienen que alcanzar de una punta a la otra; los de una H giran mucho más; los de un triángulo son nueve. Dientes supuestos; nivel, medido contra el escape. */
+export const CADENA = { h: { dientes: 19, nivel: 0.09 }, opuestos: { dientes: 36, nivel: 0.024 }, triangulo: { dientes: 41, nivel: 0.03 } };
 
 /** Tirones por vuelta de un motor de ocho polos; los hechos para girar mucho llevan la mitad. Más par, más fuerte. Nivel, medido contra el escape. */
 const vozElectrica = (c: ConfigMotor) => (llevaElectrico(c) ? { porVuelta: c.rpmCorte > 9000 ? 12 : 24, nivel: 0.05 + 0.08 * Math.min(1, c.electricoNm / 500) } : null);
@@ -42,7 +42,7 @@ export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perill
     cercania: es.some((e) => e.bancada) ? Math.min(0.4, 0.12 * Math.max(0, seguidos(es) - 2)) : 0,
     tamano: tamanoCilindro(c),
     rectos: c.engranes === 'rectos',
-    cadena: !dosCiguenales(c) ? null : esOpuesto(c) ? CADENA.opuestos : CADENA.h,
+    cadena: !dosCiguenales(c) ? null : esTriangulo(c) ? CADENA.triangulo : esOpuesto(c) ? CADENA.opuestos : CADENA.h,
     electrico: vozElectrica(c),
     valvulas: vozValvulas(c),
     cambioLento: Math.min(1, Math.max(0, (c.cambioMs - 60) / 240)),
