@@ -2,32 +2,33 @@
 // cambia el de entrada. Lo aplica `ModeloVehiculo` (`aplicarDanoDePrueba`, `reparar`) como un paso del historial que se deshace; la prueba nunca escribe el grafo.
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { DanoDePrueba } from '../contratos/dano';
+import type { Giro } from '../contratos/transmision';
 import type { GrafoVehiculo, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE, danoPiezaBienFormado } from '../contratos/vehiculo';
 import { puntosEnVehiculo, type BuscarDef } from './geometria';
 
-/** Lo que hay de daño en un grafo: piezas abolladas y uniones rotas, por uid. */
+/** Lo que hay de daño en un grafo: piezas abolladas y uniones rotas, por uid. Entre las rotas van también los giros de la transmisión (F19, D-180): sus uids nunca repiten el de una unión. */
 export interface DanoEnGrafo {
   abolladas: Uid[];
   rotas: Uid[];
 }
 
 /** El daño que trae un grafo (de una prueba anterior o de un plano guardado con daño). Puro. */
-export function danoEnGrafo(g: Pick<GrafoVehiculo, 'piezas' | 'uniones'>): DanoEnGrafo {
+export function danoEnGrafo(g: Pick<GrafoVehiculo, 'piezas' | 'uniones' | 'giros'>): DanoEnGrafo {
   return {
     abolladas: g.piezas.filter((p) => p.dano !== undefined).map((p) => p.uid),
-    rotas: g.uniones.filter((u) => u.rota === true).map((u) => u.uid),
+    rotas: [...g.uniones, ...(g.giros ?? [])].filter((u) => u.rota === true).map((u) => u.uid),
   };
 }
 
 /** ¿Tiene el grafo algún daño? Puro. */
-export function grafoConDano(g: Pick<GrafoVehiculo, 'piezas' | 'uniones'>): boolean {
-  return g.piezas.some((p) => p.dano !== undefined) || g.uniones.some((u) => u.rota === true);
+export function grafoConDano(g: Pick<GrafoVehiculo, 'piezas' | 'uniones' | 'giros'>): boolean {
+  return g.piezas.some((p) => p.dano !== undefined) || g.uniones.some((u) => u.rota === true) || (g.giros ?? []).some((x) => x.rota === true);
 }
 
 /**
  * Escribe el daño de una prueba en una copia del grafo (D-121): `dano` en cada pieza abollada (si ya traía una abolladura, queda la mayor, con su punto) y
- * `rota: true` en cada unión cortada. Lo que nombra un uid que el grafo no tiene, o una abolladura mal armada, se ignora. Devuelve el mismo grafo si no cambia nada.
+ * `rota: true` en cada unión cortada y en cada giro partido (F19). Lo que nombra un uid que el grafo no tiene, o una abolladura mal armada, se ignora. Devuelve el mismo grafo si no cambia nada.
  */
 export function aplicarDano(g: GrafoVehiculo, dano: DanoDePrueba): GrafoVehiculo {
   const abolladas = new Map(dano.abolladuras.filter((a) => danoPiezaBienFormado(a)).map((a) => [a.pieza, a]));
@@ -39,21 +40,23 @@ export function aplicarDano(g: GrafoVehiculo, dano: DanoDePrueba): GrafoVehiculo
     cambia = true;
     return { ...p, dano: { abolladura: a.abolladura, punto: [...a.punto] as Vec3 } };
   });
-  const uniones = g.uniones.map((u) => {
-    if (!rotas.has(u.uid) || u.rota === true) return u;
+  const romper = <T extends { uid: Uid; rota?: true }>(x: T): T => {
+    if (!rotas.has(x.uid) || x.rota === true) return x;
     cambia = true;
-    return { ...u, rota: true as const };
-  });
-  return cambia ? { ...g, piezas, uniones } : g;
+    return { ...x, rota: true as const };
+  };
+  const uniones = g.uniones.map(romper);
+  const giros = g.giros?.map(romper);
+  return cambia ? { ...g, piezas, uniones, ...(giros ? { giros } : {}) } : g;
 }
 
-/** Las uniones rotas que tocan alguna de estas piezas. Puro. */
-export function rotasDePiezas(g: Pick<GrafoVehiculo, 'uniones'>, piezas: readonly Uid[]): Uid[] {
+/** Las uniones y los giros rotos que tocan alguna de estas piezas. Puro. */
+export function rotasDePiezas(g: Pick<GrafoVehiculo, 'uniones' | 'giros'>, piezas: readonly Uid[]): Uid[] {
   const s = new Set(piezas);
-  return g.uniones.filter((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza))).map((u) => u.uid);
+  return [...g.uniones, ...(g.giros ?? [])].filter((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza))).map((u) => u.uid);
 }
 
-/** Lo que «Reparar» quitó: cuántas uniones volvieron a unir y cuántas piezas dejaron de estar abolladas. */
+/** Lo que «Reparar» quitó: cuántas uniones (y giros de la transmisión) volvieron a unir y cuántas piezas dejaron de estar abolladas. */
 export interface Reparacion {
   grafo: GrafoVehiculo;
   uniones: number;
@@ -61,7 +64,7 @@ export interface Reparacion {
 }
 
 /**
- * «Reparar» (D-121): quita la abolladura de las piezas nombradas y el `rota` de toda unión que toca alguna de ellas. `piezas` null = todo el vehículo.
+ * «Reparar» (D-121): quita la abolladura de las piezas nombradas y el `rota` de toda unión y todo giro que toca alguna de ellas. `piezas` null = todo el vehículo.
  * Sin nada que reparar devuelve el mismo grafo y ceros. Puro.
  */
 export function reparar(g: GrafoVehiculo, piezas: readonly Uid[] | null): Reparacion {
@@ -76,15 +79,17 @@ export function reparar(g: GrafoVehiculo, piezas: readonly Uid[] | null): Repara
     void _quitado;
     return resto;
   });
-  const us = g.uniones.map((u): Union => {
+  const arreglar = <T extends Union | Giro>(u: T): T => {
     if (u.rota !== true || !(toca(u.a.pieza) || toca(u.b.pieza))) return u;
     nUniones++;
     const { rota: _quitada, ...resto } = u;
     void _quitada;
-    return resto;
-  });
+    return resto as T;
+  };
+  const us = g.uniones.map(arreglar);
+  const giros = g.giros?.map(arreglar);
   if (nPiezas === 0 && nUniones === 0) return { grafo: g, uniones: 0, piezas: 0 };
-  return { grafo: { ...g, piezas: ps, uniones: us }, uniones: nUniones, piezas: nPiezas };
+  return { grafo: { ...g, piezas: ps, uniones: us, ...(giros ? { giros } : {}) }, uniones: nUniones, piezas: nPiezas };
 }
 
 /** El nombre del paso en el historial: «Reparar todo», «Reparar» (una pieza) o «Reparar lo elegido». Puro. */
