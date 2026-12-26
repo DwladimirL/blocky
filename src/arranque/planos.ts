@@ -7,6 +7,7 @@
 // F18 (D-160): con un kit a medio armar se guarda también su referencia (`armando`), en el plano y en el autoguardado; al abrirlo el kit sigue donde iba.
 import { etapasDe, motivoDescartesF18 } from '../contratos/kit';
 import { leerArmandoDePlano, type PlanoGuardado } from '../contratos/planos';
+import { motivoDescartesF19 } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { ResultadoAccion } from '../editor/seleccion';
 import { convertirEnKit, kitDeConjunto, resumenDeKit } from '../kits';
@@ -214,7 +215,7 @@ export function registrarPlanos(ctx: Contexto): void {
     abrirGrafo(serializarGrafo({ ...r.lectura.grafo, nombre }), nombre, `«${nombre}» abierto desde un enlace. Para quedártelo, guárdalo en Planos.`);
     if (r.lectura.mallasDescartadas?.length) ui.aviso(`${r.lectura.mallasDescartadas.length} pieza(s) traían una forma moldeada que no se puede leer: se abren con la de fábrica.`, 'mal');
     // F16: el enlace se abre ya limpio (`serializarGrafo`), así que lo que se quitó se dice desde su propia lectura.
-    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura), motivoDescartesF18(r.lectura)]) if (t) ui.aviso(t, 'mal');
+    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura), motivoDescartesF18(r.lectura), motivoDescartesF19(r.lectura)]) if (t) ui.aviso(t, 'mal');
     ctx.instrucciones?.ofrecerArmar();
     if (conservados.length) ui.aviso(`Lo que tenías de la última vez quedó en Planos como ${conservados.map((n) => `«${n}»`).join(' y ')}.`);
     return true;
@@ -446,8 +447,8 @@ export function registrarPlanos(ctx: Contexto): void {
 
 /**
  * BL-VR-16: los avisos de lo que `leerGrafo` quitó por venir mal armado, en el orden en que salen al abrir un plano: la velocidad de las cintas (F12) y el daño
- * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`), y el kit o los nombres de etapa que no valían (F18, `motivoDescartesF18`). Vacío si no se quitó nada. Pura.
+ * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`), y el kit o los nombres de etapa que no valían (F18, `motivoDescartesF18`), y los giros, ajustes o interruptores de la transmisión (F19, `motivoDescartesF19`). Vacío si no se quitó nada. Pura.
  */
 export function avisosDescartadosAlAbrir(r: ResultadoLectura): string[] {
-  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r), motivoDescartesF18(r)].filter((t) => t !== '');
+  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r), motivoDescartesF18(r), motivoDescartesF19(r)].filter((t) => t !== '');
 }
