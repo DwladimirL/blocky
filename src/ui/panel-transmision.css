@@ -41,6 +41,14 @@ button.bl-camino-fila { cursor: pointer; touch-action: manipulation; }
 .bl-camino .bl-camino-teclas { font-size: 13px; line-height: 17px; color: var(--ink-muted); }
 body[data-tactil="si"] :is(.bl-camino kbd, .bl-camino-teclas), body[data-compacto] :is(.bl-camino kbd, .bl-camino-teclas) { display: none; }
 
+.bl-camino-marcas { position: fixed; inset: 0; z-index: var(--z-hud); overflow: hidden; pointer-events: none; }
+[data-modo="manejo"] .bl-camino-marcas { display: none; }
+.bl-camino-marcas > span { position: absolute; left: 0; top: 0; }
+.bl-camino-marcas i { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; font-style: normal; font-size: 16px; color: var(--ink); }
+/* Los grados del cardán en la mano: arriba de su aro, para no taparlo. */
+.bl-camino-marcas > :has(b) i { top: -58px; left: -34px; }
+.bl-camino-marcas b { position: absolute; left: 0; top: -58px; height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-pill); display: grid; place-items: center; background: var(--surface-raised); border: 1.5px solid var(--line-strong); color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+
 /* — Marchas — */
 .bl-marchas-tabla { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .bl-marchas-tabla :is(th, td) { padding: var(--space-1) 0; border-bottom: 1px solid var(--line); text-align: right; font-weight: 500; }
@@ -74,9 +82,9 @@ body[data-tactil="si"] :is(.bl-camino kbd, .bl-camino-teclas), body[data-compact
 .bl-marcha-fila, .bl-boton.bl-marcha-fila { flex: 1; display: grid; grid-template-columns: 32px 1fr 1fr; align-items: center; gap: var(--space-2); min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-2); font-size: 14px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
 .bl-marcha-fila b { text-align: left; }
 .bl-marchas-lista [data-elegida] .bl-marcha-fila { border: 2.5px solid var(--accent-edge); border-radius: var(--radius-m); background: var(--surface-raised); }
-.bl-medida { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-m); background: var(--better-tint); border: 1px solid var(--better); }
-.bl-medida[data-mano] { background: var(--surface-raised); border: 1.5px dashed var(--line-strong); }
-.bl-medida h4 { margin: 0; font-size: 15px; line-height: 19px; }
-.bl-medida .bl-medida-aviso { padding: var(--space-2); border-radius: var(--radius-s); background: var(--warn-tint); border: 1.5px solid var(--warn); }
-.bl-medida-aviso span { font-weight: 700; }
+.bl-ajustar .bl-medida { position: static; white-space: normal; color: var(--ink); font: inherit; font-weight: 400; box-shadow: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-m); background: var(--better-tint); border: 1px solid var(--better); }
+.bl-ajustar .bl-medida[data-mano] { background: var(--surface-raised); border: 1.5px dashed var(--line-strong); }
+.bl-ajustar .bl-medida h4 { margin: 0; font-size: 15px; line-height: 19px; }
+.bl-ajustar .bl-medida .bl-medida-aviso { padding: var(--space-2); border-radius: var(--radius-s); background: var(--warn-tint); border: 1.5px solid var(--warn); }
+.bl-ajustar .bl-medida-aviso span { font-weight: 700; }
 :is(.bl-datos-pestanas, .bl-datos, .bl-ajustar) button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

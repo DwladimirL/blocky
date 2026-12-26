@@ -206,9 +206,15 @@ export class DibujoTransmision {
   }
 
   /** Estas piezas se ven también a través de lo que las tapa: la elegida, la de la mano o todo el camino. Vacío: ninguna. */
-  verAtraves(piezas: readonly PiezaColocada[], def: BuscarDef): void {
+  verAtraves(grafo: GrafoVehiculo, piezas: readonly Uid[], def: BuscarDef): void {
     vaciar(this.atraves);
-    const formas = piezas.flatMap((p) => geometriaDeTransmision(def(p.tipo), p)?.applyQuaternion(cuaternionDe(p.rotacion)).translate(...p.posicion) ?? []);
+    const formas = grafo.piezas
+      .filter((p) => piezas.includes(p.uid))
+      .flatMap((p) => {
+        const g = geometriaDeTransmision(def(p.tipo), p)?.applyQuaternion(cuaternionDe(p.rotacion)).translate(...p.posicion);
+        const ejes = def(p.tipo)?.piezaTransmision?.papel === 'diferencial' ? semiejesDe(grafo, def, p.uid).map((e) => barra(e.de, e.a, RADIO_SEMIEJE_M)) : [];
+        return g ? [g, ...ejes] : [];
+      });
     if (!formas.length) return;
     const g = mergeGeometries(formas)!;
     for (const f of formas) f.dispose();

@@ -167,6 +167,16 @@ export abstract class TallerMano extends TallerSeleccion {
     this.publicarMano();
   }
 
+  /** F19: el vehículo como queda si se suelta la pieza de la transmisión que va en la mano, y cuál es; null sin una. */
+  get transmisionEnMano(): { grafo: GrafoVehiculo; pieza: Uid; dice: EnManoTransmision | null } | null {
+    const c = this.conMano ? this.candidata : null;
+    if (!c || !papelDeTransmision(c.pieza.tipo)) return (this.comoQuedaTransmision = null);
+    // Se pregunta en cada cuadro: con la mano quieta, la candidata es la misma.
+    if (this.comoQuedaTransmision?.de !== c) this.comoQuedaTransmision = { de: c, grafo: grafoConMano(this.modelo.vista as GrafoVehiculo, c), pieza: c.pieza.uid, dice: this.mano?.resultado?.transmision ?? null };
+    return this.comoQuedaTransmision;
+  }
+  private comoQuedaTransmision: { de: Candidata; grafo: GrafoVehiculo; pieza: Uid; dice: EnManoTransmision | null } | null = null;
+
   /** F19: qué hacer cuando una pieza de la transmisión queda puesta. Lo engancha `src/arranque/transmision.ts`. */
   private alUnirTransmision: ((pieza: Uid, donde: Vec3) => void) | null = null;
   fijarAlUnirTransmision(f: ((pieza: Uid, donde: Vec3) => void) | null): void {

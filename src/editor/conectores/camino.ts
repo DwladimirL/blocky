@@ -73,6 +73,8 @@ export interface VistaCamino {
   /** Cuál camino es, de cuántos. */
   cual: number;
   de: number;
+  /** El motor del camino que sigue; null si hay uno solo. */
+  otro: Uid | null;
   filas: FilaCamino[];
   completo: boolean;
   /** Lo primero que falta, o null. */
@@ -166,7 +168,7 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
       ...PAPELES_TRANSMISION.filter((p) => puestas[p]).map((papel): FilaCamino => ({ papel, uid: puestas[papel]!, e: 'sin', nombre: NOMBRE_PAPEL[papel], detalle: 'sin fuerza' })),
     ];
     const ahora: AhoraCamino = { tono: 'falta', titulo: 'Falta un motor', texto: 'De él sale la fuerza. Ponlo, y el acople va pegado a su brida.', boton: null, todas: false, aLaMedida: null, pieza: null };
-    return { motor: null, cual: 1, de: 1, filas, completo: false, falta: 'motor', faltan: [], ahora, irrompible, relaciones: [], marchas: null, limita: null, sinCifras: 'Sin cifras: falta un motor' };
+    return { motor: null, cual: 1, de: 1, otro: null, filas, completo: false, falta: 'motor', faltan: [], ahora, irrompible, relaciones: [], marchas: null, limita: null, sinCifras: 'Sin cifras: falta un motor' };
   }
 
   const { puestas, unidas, motor } = cadena;
@@ -207,7 +209,7 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
     }
   }
   const nombreRuedas = ruedas.length ? `Ruedas ${deDonde(g, def, ruedas)}` : 'Ruedas';
-  filas.push({ papel: 'ruedas', uid: ruedas[0] ?? null, e: completo ? 'ok' : ruedas.length ? 'sin' : 'falta', nombre: nombreRuedas, detalle: marchas ? `${formatear(marchas[0]!.parRuedasNm, 0)} N·m en 1.ª` : completo ? '—' : '— N·m' });
+  filas.push({ papel: 'ruedas', uid: ruedas[0] ?? null, e: completo ? 'ok' : g.piezas.some((p) => def(p.tipo)?.categoria === 'rueda') ? 'sin' : 'falta', nombre: nombreRuedas, detalle: marchas ? `${formatear(marchas[0]!.parRuedasNm, 0)} N·m en 1.ª` : completo ? '—' : '— N·m' });
 
   const ahora = completo ? null : queHacer();
   const falta = completo ? null : (faltan[0] ?? (papelRota ? null : arbol?.falta?.codigo === 'falta-rueda' ? 'rueda' : null));
@@ -217,6 +219,7 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
     motor: motor.pieza,
     cual: Math.max(0, conPiezas.indexOf(cadena)) + 1,
     de: Math.max(1, conPiezas.length),
+    otro: conPiezas.length > 1 ? conPiezas[(conPiezas.indexOf(cadena) + 1) % conPiezas.length]!.motor.pieza : null,
     filas,
     completo,
     falta,

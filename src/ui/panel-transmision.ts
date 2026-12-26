@@ -1,6 +1,6 @@
 // Nodo `piezas-transmision` (F19, `Transmision.md`): la transmisión en pantalla. En el panel de los datos, las pestañas Vehículo · Camino · Marchas, solo si el vehículo tiene piezas de
 // transmisión; y en la hoja Ajustar, la sección de cada pieza. Solo dibuja lo que calculan `camino.ts` y `ajustes-transmision.ts` y avisa de cada toque: no guarda nada del vehículo.
-import type { Uid } from '../contratos/comunes';
+import type { Uid, Vec3 } from '../contratos/comunes';
 import type { CampoALaMedida } from '../contratos/transmision';
 import { NUMEROS_TRANSMISION, OPCIONES_TRANSMISION, SALTO_MARCHA, type AjusteTransmision, type CambioTransmision, type CampoNumero, type CampoOpcion, type OpcionAjuste } from '../editor/conectores/ajustes-transmision';
 import type { EstadoFila, VistaCamino } from '../editor/conectores/camino';
@@ -31,6 +31,8 @@ const interruptor = (texto: string, si: boolean, datos: string) =>
 export interface ExtrasCamino {
   /** Con un kit abierto, Q es del kit: el camino no ofrece su botón. */
   conKit: boolean;
+  /** Por qué no se puede poner la que falta donde está todo ahora («Falta 1,25 m…»), o null. */
+  freno: string | null;
 }
 
 /** La pestaña Camino. Pura. */
@@ -46,11 +48,12 @@ export function htmlCamino(v: VistaCamino, x: ExtrasCamino): string {
   let ahora: string;
   if (a) {
     const poner = a.boton?.hace === 'poner';
-    const conBoton = a.boton && !(poner && x.conKit);
-    ahora = `<section class="bl-camino-ahora" data-tono="${a.tono}" aria-live="polite">
-      <h3>${escapar(a.titulo)}</h3><p>${escapar(a.texto)}</p>
+    const freno = poner ? x.freno : null;
+    const conBoton = a.boton && !(poner && (x.conKit || freno));
+    ahora = `<section class="bl-camino-ahora" data-tono="${freno ? 'mal' : a.tono}"${freno ? ' data-freno' : ''} aria-live="polite">
+      <h3>${escapar(a.titulo)}</h3><p>${escapar(freno ? `No cabe todavía. ${freno}.` : a.texto)}</p>
       ${conBoton ? boton(a.boton!.hace, a.boton!.texto, poner ? 'Q' : '', true) : ''}
-      ${a.todas && !x.conKit ? boton('completar', 'Poner todo lo que falta', 'Mayús + Q') : ''}
+      ${a.todas && !x.conKit && !freno ? boton('completar', 'Poner todo lo que falta', 'Mayús + Q') : ''}
       ${a.aLaMedida ? boton('a-la-medida', a.aLaMedida) : ''}
       ${poner && conBoton ? '<p class="bl-camino-teclas" data-camino-teclas>Q pone la pieza que falta · Mayús + Q las pone todas · P prueba</p>' : ''}
     </section>`;
@@ -106,7 +109,7 @@ export class PanelCamino {
   private readonly cuerpo = document.createElement('div');
   private readonly enRuedas = document.createElement('div');
   private vista: VistaCamino | null = null;
-  private x: ExtrasCamino = { conKit: false };
+  private x: ExtrasCamino = { conKit: false, freno: null };
   private firma = '';
   private _pestana: PestanaDatos = 'vehiculo';
 
@@ -207,6 +210,36 @@ export class PanelCamino {
     // Quien va con el teclado sigue en el botón que manda, aunque haya cambiado de pieza.
     if (camino) (this.cuerpo.querySelector<HTMLElement>(`[data-camino="${camino}"]`) ?? this.cuerpo.querySelector<HTMLElement>('[data-camino]'))?.focus({ preventScroll: true });
     else if (uid) this.cuerpo.querySelector<HTMLElement>(`[data-uid="${CSS.escape(uid)}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+/** Los discos sobre la escena: + donde falta una, ! en la que va al límite y ✕ en la rota. Con forma propia cada uno, no solo color. */
+export interface MarcaEscena {
+  e: 'falta' | 'avisa' | 'rota';
+  punto: Vec3;
+  /** Lo que se dice junto al disco: «22°» en el cardán que va en la mano. */
+  cifra?: string;
+}
+export class MarcasCamino {
+  private readonly capa = document.createElement('div');
+  private marcas: readonly MarcaEscena[] = [];
+
+  constructor(raiz: HTMLElement) {
+    this.capa.className = 'bl-camino-marcas';
+    this.capa.setAttribute('aria-hidden', 'true');
+    raiz.append(this.capa);
+  }
+
+  poner(marcas: readonly MarcaEscena[]): void {
+    this.marcas = marcas;
+    this.capa.innerHTML = marcas.map((m) => `<span data-e="${m.e}"><i class="bl-camino-marca">${MARCA[m.e]}</i>${m.cifra ? `<b>${m.cifra}</b>` : ''}</span>`).join('');
+  }
+
+  seguir(aPantalla: (p: Vec3) => { x: number; y: number }): void {
+    this.marcas.forEach((m, i) => {
+      const { x, y } = aPantalla(m.punto);
+      (this.capa.children[i] as HTMLElement).style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    });
   }
 }
 
