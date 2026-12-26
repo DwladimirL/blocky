@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ConfigMotor } from './modelo';
+import { ACERO, HIERRO } from './escena-luz';
 import { DIENTES_PAR, dientes, type IdEslabon } from './transmision';
 
 const MM = 0.01;
@@ -92,8 +93,8 @@ export class TrenEnEscena {
     this.de.clear();
     this.roto = null;
     this.final = c.relacionFinal;
-    const acero = pinta('--riel', { metalness: 0.6, roughness: 0.35 });
-    const oscuro = pinta('--piece-wheel', { metalness: 0.4 });
+    const acero = pinta('--riel', ACERO);
+    const oscuro = pinta('--piece-wheel', HIERRO);
     const goma = pinta('--piece-wheel', { roughness: 0.9, side: THREE.DoubleSide });
     const aceite = pinta('--piece-battery', { transparent: true, opacity: 0.35, depthWrite: false });
     this.quieto = pinta('--piece-structure', { metalness: 0.35, roughness: 0.4 });

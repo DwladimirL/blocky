@@ -2,6 +2,7 @@
 // culata, y la estela de los cilindros, que a la velocidad de verdad se ven como un disco. 1 unidad = 100 mm.
 import * as THREE from 'three';
 import type { ConfigMotor } from './modelo';
+import { ACERO, HIERRO } from './escena-luz';
 import type { CilindroEncendido } from './encendido';
 import { geoTubo, juntar } from './escape-forma';
 
@@ -47,12 +48,12 @@ export class GiratoriaEnEscena {
   /** El agarre del cigüeñal y la boca por la que traga: quietos. Devuelve a qué distancia va el poste. */
   agarrar(c: ConfigMotor, s: SitioGiratoria, ciguenal: THREE.Group, pin: number, mat: Pinta): number {
     const { d, largo } = s;
-    const acero = mat('--riel', { metalness: 0.6, roughness: 0.35 });
+    const acero = mat('--riel', ACERO);
     const donde = largo / 2 + d * 0.85;
     const eje = (r1: number, r2: number, l: number, z: number) => new THREE.CylinderGeometry(r2, r1, l, 24).rotateX(Math.PI / 2).translate(0, 0, z);
     const barra = new THREE.Mesh(eje(pin * 1.1, pin * 1.1, d * 0.95, largo / 2 + d * 0.72), acero);
     const abraza = new THREE.Mesh(juntar([eje(pin * 1.9, pin * 1.9, d * 0.3, donde), new THREE.BoxGeometry(pin * 4.6, pin * 0.7, d * 0.3).translate(0, 0, donde)]), mat('--accent'));
-    const tornillos = new THREE.Mesh(juntar([-1, 1].map((k) => new THREE.CylinderGeometry(pin * 0.28, pin * 0.28, pin * 1.3, 6).translate(k * pin * 2, 0, donde))), mat('--piece-wheel', { metalness: 0.4 }));
+    const tornillos = new THREE.Mesh(juntar([-1, 1].map((k) => new THREE.CylinderGeometry(pin * 0.28, pin * 0.28, pin * 1.3, 6).translate(k * pin * 2, 0, donde))), mat('--piece-wheel', HIERRO));
     const trompeta = c.toma === 'trompetas';
     const zb = largo / 2 + d * (trompeta ? 1.5 : 1.38);
     const boca = new THREE.Mesh(

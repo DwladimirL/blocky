@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CADENA } from './a-sonido';
+import { ACERO, ALUMINIO, HIERRO, TUBO, LuzDeTaller } from './escena-luz';
 import { deCarter, dosCiguenales, esDosTiempos, esGiratoria, esOpuesto, esRotativo, esTriangulo, llevaCompresor, llevaTurbo, type ConfigMotor } from './modelo';
 import { geoAbraza, geoRotorLobulado, parRotores } from './compresor-forma';
 import { cilindradaCm3, puertoGrados } from './calculo';
@@ -181,6 +182,8 @@ function fundir(de: THREE.Object3D, solo: (m: THREE.Mesh) => boolean = () => tru
   return junta;
 }
 
+const BLANCO = new THREE.Color(1, 1, 1);
+
 /** Junta las mallas de un grupo que llevan el mismo material. No se mueven entre sí, así que se ven igual y se dibujan de un golpe. */
 function compactar(g: THREE.Group): void {
   const son: THREE.Mesh[] = [];
@@ -230,6 +233,7 @@ export class EscenaMotor {
   private readonly escena = new THREE.Scene();
   private readonly camara = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
   private readonly orbita: OrbitControls;
+  private readonly luz: LuzDeTaller;
   /** Lo que se sacude: gira alrededor del cigüeñal sobre sus soportes de goma. */
   private readonly soporte = new THREE.Group();
   private readonly patas = new THREE.Group();
@@ -298,14 +302,7 @@ export class EscenaMotor {
   constructor(lienzo: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    this.renderer.shadowMap.enabled = true;
-    this.escena.add(new THREE.HemisphereLight(0xffffff, 0x77808a, 1.7));
-    const sol = new THREE.DirectionalLight(0xffffff, 2.4);
-    sol.position.set(14, 22, 16);
-    sol.castShadow = true;
-    sol.shadow.mapSize.set(1024, 1024);
-    Object.assign(sol.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, far: 80 });
-    this.escena.add(sol);
+    this.luz = new LuzDeTaller(this.renderer, this.escena);
     const piso = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.ShadowMaterial({ opacity: 0.18 }));
     piso.rotation.x = -Math.PI / 2;
     piso.name = 'piso';
@@ -328,7 +325,10 @@ export class EscenaMotor {
   private mat(token: string, extra: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
     const color = getComputedStyle(document.documentElement).getPropertyValue(token).trim() || 'gray';
     // Lo transparente de dos caras se dibuja en una sola pasada: en dos, el navegador rehace el material dos veces por cuadro.
-    return new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15, forceSinglePass: true, ...extra });
+    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0, forceSinglePass: true, ...extra });
+    // El color de un metal es lo que refleja: el acero pulido devuelve más de la mitad de la luz.
+    if (m.metalness > 0.8) m.color.lerp(BLANCO, 0.3);
+    return m;
   }
 
   /** `barra`: lo que tapan arriba los botones, en puntos. El motor se centra en lo que queda libre. */
@@ -443,13 +443,13 @@ export class EscenaMotor {
     const baja = tri ? (2 * h) / Math.sqrt(3) : h;
     // Si gira la estrella, visto desde ella el cigüeñal va al revés: así, desde fuera, queda quieto.
     this.sentido = enH(c) || entera ? -1 : 1;
-    const acero = this.mat('--riel', { metalness: 0.6, roughness: 0.35 });
-    const oscuro = this.mat('--piece-wheel', { metalness: 0.4 });
-    const claro = this.mat('--piece-wing');
+    const acero = this.mat('--riel', ACERO);
+    const oscuro = this.mat('--piece-wheel', HIERRO);
+    const claro = this.mat('--piece-wing', ALUMINIO);
     const naranja = this.mat('--piece-motor');
     const viva = this.mat('--accent');
-    const munon = this.mat('--riel', { metalness: 0.6, roughness: 0.35 });
-    const brazos = this.mat('--piece-wheel', { metalness: 0.4 });
+    const munon = this.mat('--riel', ACERO);
+    const brazos = this.mat('--piece-wheel', HIERRO);
     this.moviles = entera ? [claro, naranja] : [claro, naranja, munon, brazos];
     // Siempre «transparentes», aunque se vean macizas: pasar de una cosa a la otra al subir de vueltas obligaba a compilar y el dibujo se trababa.
     for (const m of this.moviles) m.transparent = true;
@@ -459,7 +459,7 @@ export class EscenaMotor {
     /** Lo del cárter, que siendo redondo no deja estela aunque gire. */
     const tapaCarter = entera ? this.mat('--piece-motor', { transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }) : tapa;
     if (entera) this.bloque.push(tapaCarter);
-    const aceroEje = entera ? this.mat('--riel', { metalness: 0.6, roughness: 0.35 }) : acero;
+    const aceroEje = entera ? this.mat('--riel', ACERO) : acero;
     // — Cigüeñal —
     const gira = (eje: Eje) => (this.sentido * giraHacia(c, eje)) as 1 | -1;
     const giros: Giro[] = (tri ? ([0, 1, 2] as const) : doble ? ([0, 1] as const) : ([0] as const)).map((eje) => {
@@ -520,7 +520,7 @@ export class EscenaMotor {
     // Una estrella giratoria no lleva volante, solo un plato que la une con la caja.
     const volanteKg = entera ? 4 : c.volanteKg;
     const radioVol = rotor ? rotor.R * (0.7 + 0.008 * volanteKg) : Math.min(arriba * 0.75, r * (dosT || entera ? 1.15 : 1.5) + (dosT ? 0.1 : 0.25) + 0.02 * volanteKg);
-    const volante = this.malla(new THREE.CylinderGeometry(radioVol, radioVol, 0.08 + 0.012 * volanteKg, 40), entera ? this.mat('--piece-wheel', { metalness: 0.4 }) : oscuro);
+    const volante = this.malla(new THREE.CylinderGeometry(radioVol, radioVol, 0.08 + 0.012 * volanteKg, 40), entera ? this.mat('--piece-wheel', HIERRO) : oscuro);
     volante.rotation.x = Math.PI / 2;
     volante.position.z = -largo / 2 - d * 0.42 - atras;
     const marca = this.malla(new THREE.BoxGeometry(radioVol * 0.16, radioVol * 0.6, 0.02), this.mat('--accent'));
@@ -835,7 +835,7 @@ export class EscenaMotor {
   /** El tubo de escape de un cilindro o de un rotor: sale en `sale` hacia `eje` (en las medidas de su grupo) y llega a su lugar en el colector. */
   private tuboDe(c: ConfigMotor, es: readonly CilindroEncendido[], e: CilindroEncendido, g: THREE.Group, sale: THREE.Vector3, eje: THREE.Vector3, m: Medidas): THREE.Mesh {
     const { d } = m;
-    const metal = new MetalCaliente(this.mat('--riel', { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide }));
+    const metal = new MetalCaliente(this.mat('--riel', TUBO));
     this.metalTubos.push(metal);
     const medio = sale.clone().addScaledVector(eje, d * (0.5 + (c.tubosParejos ? 0 : 0.12 * (e.puesto % 3)))).add(new THREE.Vector3(0, d * 0.03, 0));
     const aqui = (p: THREE.Vector3) => p.sub(g.position).applyAxisAngle(new THREE.Vector3(0, 0, 1), e.inclinacion * RAD);
@@ -963,13 +963,13 @@ export class EscenaMotor {
   private ponerPoste(z: number, d: number, pin: number): void {
     const m = this.motor.position;
     const alto = m.y - pin * 1.5;
-    const pie = this.malla(juntar([new THREE.BoxGeometry(d * 0.3, alto, d * 0.24).translate(0, alto / 2, 0), new THREE.BoxGeometry(d * 1.7, d * 0.14, d * 0.7).translate(0, d * 0.07, 0)]), this.mat('--piece-wheel', { metalness: 0.4 }));
+    const pie = this.malla(juntar([new THREE.BoxGeometry(d * 0.3, alto, d * 0.24).translate(0, alto / 2, 0), new THREE.BoxGeometry(d * 1.7, d * 0.14, d * 0.7).translate(0, d * 0.07, 0)]), this.mat('--piece-wheel', HIERRO));
     pie.position.set(m.x, 0, m.z + z);
     this.patas.add(pie);
   }
 
   private ponerPatas(esRadial: boolean, bajo: number, x: number, z: number, d: number, paso: number): void {
-    const pata = this.mat('--piece-wheel', { metalness: 0.4 });
+    const pata = this.mat('--piece-wheel', HIERRO);
     const goma = this.mat('--accent');
     const m = this.motor.position;
     const pone = (px: number, pz: number, tope: number) => {
@@ -1052,7 +1052,7 @@ export class EscenaMotor {
         const zt = turbinas[0]!.z - boca.z;
         piezas.push(tramo(geoTubo([new THREE.Vector3(0, 0, -cono), new THREE.Vector3(0, sale * 0.25, (zt - cono) / 2 - sale * 0.3), new THREE.Vector3(0, sale * 1.6, zt), new THREE.Vector3(0, sube * 0.6, zt), new THREE.Vector3(0, sube, zt)], sale), 0.5, 1));
       }
-      const caliente = new MetalCaliente(this.mat('--riel', { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide }));
+      const caliente = new MetalCaliente(this.mat('--riel', TUBO));
       const colector = this.malla(juntar(piezas), caliente.material);
       colector.position.copy(boca);
       this.motor.add(colector);
@@ -1060,7 +1060,7 @@ export class EscenaMotor {
       // — La cola —
       const p = ruta.cola;
       const bajo = corre(boca) - p.y;
-      const metal = new MetalCaliente(this.mat('--riel', { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide }));
+      const metal = new MetalCaliente(this.mat('--riel', TUBO));
       // Todo cuelga de la boca del colector: de ahí se mece.
       const g = new THREE.Group();
       g.position.copy(p);
@@ -1075,7 +1075,7 @@ export class EscenaMotor {
       g.add(this.malla(juntar(tubos), metal.material));
       let lata: MetalCaliente | null = null;
       if (c.silenciador > 0) {
-        lata = new MetalCaliente(this.mat('--piece-wheel', { metalness: 0.4 }));
+        lata = new MetalCaliente(this.mat('--piece-wheel', HIERRO));
         const rs = gr * ((dosT ? 1.05 : 1.4) + c.silenciador / 90);
         const s = this.malla(new THREE.CylinderGeometry(rs, rs, largo * (0.12 + c.silenciador / 400), 24), lata.material);
         s.rotation.x = Math.PI / 2;
@@ -1087,7 +1087,7 @@ export class EscenaMotor {
       g.add(llama.grupo);
       this.patas.add(llama.suelo);
       if (k === 1 && c.cruce !== 'separados') {
-        const cruza = new MetalCaliente(this.mat('--riel', { metalness: 0.45, roughness: 0.36, side: THREE.DoubleSide }));
+        const cruza = new MetalCaliente(this.mat('--riel', TUBO));
         this.calientes.push({ m: cruza, lado: k, donde: 0.42, turbo: false });
         const zc = -largo * 0.42;
         // Los dos lados pueden no ser iguales: con un solo turbo, una cola empieza en otra parte.
@@ -1110,7 +1110,7 @@ export class EscenaMotor {
     else if (esOpuesto(c)) this.ponerCompresor({ ...c, compresorTipo: esTriangulo(c) ? 'centrifugo' : 'tornillo', presionBar: 0.1 }, m);
     if (esTriangulo(c)) {
       // Las tres galerías van por dentro del triángulo, junto a las ventanas de la entrada.
-      const lata = this.mat('--piece-battery', { metalness: 0.3 });
+      const lata = this.mat('--piece-battery', HIERRO);
       for (const p of this.partes.filter((x) => x.e.puesto === 0)) {
         const caja = this.malla(new THREE.BoxGeometry(m.d * 0.36, m.d * 0.62, m.largo * 0.98), lata);
         caja.position.set(m.d * 0.74, m.h + this.yEntrada(m), -p.grupo.position.z);
@@ -1118,15 +1118,15 @@ export class EscenaMotor {
       }
     } else if (esOpuesto(c)) {
       // La galería que reparte el aire a las ventanas de arriba.
-      const caja = this.malla(new THREE.BoxGeometry(m.d * 0.4, m.d * 0.62, m.largo * 0.98), this.mat('--piece-battery', { metalness: 0.3 }));
+      const caja = this.malla(new THREE.BoxGeometry(m.d * 0.4, m.d * 0.62, m.largo * 0.98), this.mat('--piece-battery', HIERRO));
       caja.position.set(-m.d * 0.74, this.yEntrada(m), 0);
       this.motor.add(caja);
     }
   }
 
   private ponerTurbos(c: ConfigMotor, es: readonly CilindroEncendido[], m: Medidas): void {
-    const lata = this.mat('--piece-battery', { metalness: 0.3 });
-    const acero = this.mat('--riel', { metalness: 0.6, roughness: 0.3 });
+    const lata = this.mat('--piece-battery', HIERRO);
+    const acero = this.mat('--riel', ACERO);
     const { rt } = this.rutaEscape(c, es, 1, m);
     const dosLados = dosBancadas(c);
     for (let k = 0; k < c.turbos; k++) {
@@ -1135,7 +1135,7 @@ export class EscenaMotor {
       const boca = this.malla(new THREE.CylinderGeometry(rt * 0.62, rt * 0.55, rt * 0.9, 24, 1, true), acero);
       boca.rotation.x = Math.PI / 2;
       boca.position.z = rt * 0.5;
-      const caliente = new MetalCaliente(this.mat('--riel', { metalness: 0.4 }));
+      const caliente = new MetalCaliente(this.mat('--riel', ACERO));
       this.calientes.push({ m: caliente, lado: dosLados ? k % 2 : 0, donde: 0, turbo: true });
       this.turbos.push({ g, r: new Resorte(17 + 3 * k, 0.07) });
       const turbina = this.malla(new THREE.TorusGeometry(rt * 0.75, rt * 0.34, 14, 32), caliente.material);
@@ -1170,9 +1170,9 @@ export class EscenaMotor {
   /** El compresor va atado al cigüeñal con una correa: encima de una V, al costado de uno en línea y en la nariz de una estrella, movido por engranes. */
   private ponerCompresor(c: ConfigMotor, m: Medidas): void {
     const { d } = m;
-    const lata = this.mat('--piece-battery', { metalness: 0.3 });
-    const acero = this.mat('--riel', { metalness: 0.6, roughness: 0.3 });
-    const oscuro = this.mat('--piece-wheel', { metalness: 0.4 });
+    const lata = this.mat('--piece-battery', HIERRO);
+    const acero = this.mat('--riel', ACERO);
+    const oscuro = this.mat('--piece-wheel', HIERRO);
     const centrifugo = c.compresorTipo === 'centrifugo';
     const g = new THREE.Group();
     const frente = m.largo / 2 + d * 0.36;
@@ -1295,7 +1295,10 @@ export class EscenaMotor {
     this.tren.grupo.visible = si;
     for (const o of this.colas) o.g.visible = !si;
     if (!this.tam) return;
-    const centro = this.cajaVista().getCenter(new THREE.Vector3());
+    const caja = this.cajaVista();
+    const centro = caja.getCenter(new THREE.Vector3());
+    this.luz.recibir(this.motor, this.patas, this.tren.grupo);
+    this.luz.ajustar(caja, [this.patas, this.soporte, this.tren.grupo]);
     this.orbita.target.set(si ? centro.x : 0, centro.y, si || this.sitioLlama ? centro.z : 0);
     if (acomoda) this.encuadrar(primera);
   }
