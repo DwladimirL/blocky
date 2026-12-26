@@ -352,7 +352,10 @@ function unionesRotas(grafo: GrafoVehiculo, def: BuscarDef, golpes: ReadonlyMap<
   const rotas = unionesRotasDelGrafo(grafo, def, golpes);
   for (const r of rotas) {
     const nombre = nombreParaAviso(grafo, def, r.pieza);
-    const cifra = cifraUnionRota(r);
+    // Sin golpe, una pieza de la transmisión se rompió por torsión: los N que aguanta su unión no son la causa. La cifra buena, en N·m, la da su panel.
+    const u = grafo.uniones.find((x) => x.uid === r.union)!;
+    const porTorsion = r.golpeN === null && [u.a.pieza, u.b.pieza].some((uid) => def(grafo.piezas.find((p) => p.uid === uid)?.tipo ?? '')?.piezaTransmision);
+    const cifra = porTorsion ? null : cifraUnionRota(r);
     const uso = r.golpeN !== null && r.capacidadN !== null && r.capacidadN > 0 ? Math.max(1, r.golpeN / r.capacidadN) : 1;
     const motivo = `${nombre}: unión rota${cifra ? ` · ${cifra}` : ''}. ${PISTA_UNION_ROTA}.`;
     marcas.poner(r.pieza, uso, motivo);
