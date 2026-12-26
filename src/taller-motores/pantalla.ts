@@ -4,7 +4,7 @@ import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, admiteOrden, copiar, des
 import { trompoNm } from './giratoria';
 import { humoDe } from './emisiones';
 import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
-import { Marcha, type Suceso } from './marcha';
+import { Marcha, SE_SOLTO, type Suceso } from './marcha';
 import { rpmFlota } from './valvulas';
 import { EscenaMotor } from './escena';
 import { SonidoMotor, type Lugar } from './sonido';
@@ -948,7 +948,7 @@ export class Pantalla {
     for (const s of sucesos) {
       if (AL_MEDIR[s]) this.medidor.marcar(t, AL_MEDIR[s]);
       if (s === 'revienta') {
-        this.escena.reventar();
+        this.escena.reventar(m.causa === SE_SOLTO);
         this.avisarRoto('¡Se rompió!');
       } else if (s === 'rompe-tren') {
         this.avisarRoto('¡Tronó la transmisión!');
@@ -1044,7 +1044,7 @@ export class Pantalla {
     const ds = p?.activa ? 'Parar la prueba' : 'Salida a fondo';
     if (salida.textContent !== ds) salida.textContent = ds;
     const f = this.escena.factor;
-    pon('tm-lento', m.rpm < 30 ? '' : f > 0.99 ? `${fmt(m.rpm / 60)} vueltas por segundo, a velocidad real. Escape a ${fmt(Math.round(this.escena.calor.peorC / 10) * 10)} °C` : `Dibujo ${fmt(1 / f)} veces más lento`);
+    pon('tm-lento', m.rpm < 30 || m.estado === 'roto' ? '' : f > 0.99 ? `${fmt(m.rpm / 60)} vueltas por segundo, a velocidad real. Escape a ${fmt(Math.round(this.escena.calor.peorC / 10) * 10)} °C` : `Dibujo ${fmt(1 / f)} veces más lento`);
     const l = document.getElementById('tm-ahora');
     if (l) {
       const x = String(this.escala.x(Math.min(m.rpm, this.r.curva.at(-1)!.rpm)));

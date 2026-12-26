@@ -233,6 +233,13 @@ export class ValvulasEnEscena {
     this.malla = malla;
   }
 
+  /** Quita de la vista los resortes de un cilindro que ya no está. */
+  quitar(e: CilindroEncendido): void {
+    if (!this.malla) return;
+    for (const x of this.mueven) if (x.e === e) for (let i = x.resortes[0]; i < x.resortes[1]; i++) this.malla.setMatrixAt(i, this.m.makeScale(0, 0, 0));
+    this.malla.instanceMatrix.needsUpdate = true;
+  }
+
   /** `quieto`: a ese cilindro sus levas le pasan por encima sin empujar. */
   posar(c: ConfigMotor, grados: number, rpm: number, quieto: (e: CilindroEncendido) => boolean): void {
     if (!this.mueven.length) return;

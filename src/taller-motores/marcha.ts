@@ -37,6 +37,9 @@ const ENCHUFADA_S = 12;
 /** Lo que la salida lanzada sostiene el motor antes de soltar, en segundos. */
 const SOSTIENE_S = 1.8;
 
+/** La rotura propia de una estrella giratoria: la escena suelta un cilindro entero. */
+export const SE_SOLTO = 'Un cilindro se soltó y salió volando: giraba más rápido de lo que aguantan sus tornillos.';
+
 export class Marcha {
   estado: EstadoMotor = 'apagado';
   rpm = 0;
@@ -697,7 +700,7 @@ export class Marcha {
       [flota > 0 ? 0.08 + flota * 3 : 0, rotor ? 'Los sellos del rotor saltaron: a esas vueltas ya no se pegan a la carcasa. Sube el corte o vuelve a poner el limitador.' : llevaValvulas(c) ? `Las válvulas flotaron: a esas vueltas ${sinLevas(c) ? 'los actuadores no alcanzan' : 'el resorte no alcanza'} a cerrarlas y un pistón les pegó. ${this.flotan < c.rpmCorte ? (sinLevas(c) ? 'Ponlas de titanio o más chicas.' : 'Resortes más fuertes o válvulas de titanio.') : 'Sube el corte o vuelve a poner el limitador.'}` : 'El pistón se pegó al cilindro: a esas vueltas la mezcla ya no alcanza a aceitarlo. Sube el corte o vuelve a poner el limitador.'],
       [piston > 0 ? 0.15 + piston * 6 : 0, rotor ? 'Un sello del rotor se partió: giró más rápido de lo que aguantan las piezas.' : 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
       [empuje > 0 ? 0.12 + empuje * 2.5 : 0, rotor ? 'La carcasa se rajó: demasiado empuje para estas piezas.' : esOpuesto(c) ? 'El cilindro se rajó por el medio: demasiado empuje para estas piezas.' : 'La culata voló: demasiado empuje para estas piezas.'],
-      [punta > 0 ? 0.2 + punta * 6 : 0, 'Un cilindro se soltó y salió volando: giraba más rápido de lo que aguantan sus tornillos.'],
+      [punta > 0 ? 0.2 + punta * 6 : 0, SE_SOLTO],
       [this.rojo > 1 ? 0.22 : 0, 'La turbina se deshizo: el anti-lag la tuvo al rojo demasiado tiempo. Dale gas de vez en cuando para que se enfríe.'],
       [de > 0 ? 0.05 + de * 0.06 : 0, rotor ? 'El combustible detonaba y arrancó los sellos del rotor.' : 'Un pistón se fundió: el combustible detonaba.'],
     ];

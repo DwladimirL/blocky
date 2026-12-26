@@ -114,6 +114,8 @@ interface Trozo {
   o: THREE.Object3D;
   v: THREE.Vector3;
   w: THREE.Vector3;
+  /** Lo que su centro queda sobre el piso, ya caído. */
+  alto?: number;
 }
 
 export interface CuadroEscena {
@@ -1323,7 +1325,22 @@ export class EscenaMotor {
   }
 
   /** Vuela en pedazos: los pistones y las bielas salen disparados y sale humo. */
-  reventar(): void {
+  /** Arranca el cilindro que iba subiendo, con lo suyo, y lo deja colgado de su propio centro para que dé vueltas sobre sí mismo. */
+  private soltar(): THREE.Object3D {
+    const lejos = (q: { e: CilindroEncendido }) => Math.abs(((q.e.inclinacion % 360) + 360) % 360 - 280);
+    const p = this.partes.reduce((a, b) => (lejos(b) < lejos(a) ? b : a));
+    const va = new THREE.Group();
+    new THREE.Box3().setFromObject(p.grupo).getCenter(va.position);
+    this.motor.worldToLocal(va.position);
+    this.motor.add(va);
+    va.updateWorldMatrix(true, false);
+    for (const o of [p.grupo, ...p.embolos.flatMap((q) => (q.biela ? [q.piston, q.biela] : [q.piston])), ...(p.valvulas ?? [])]) va.attach(o);
+    this.valvulas.quitar(p.e);
+    return va;
+  }
+
+  /** `suelto`: a una estrella giratoria se le va un cilindro entero, y los demás se quedan. */
+  reventar(suelto = false): void {
     if (this.trozos) return;
     this.velar(0, 0, true);
     if (this.alcance) {
@@ -1333,7 +1350,8 @@ export class EscenaMotor {
       this.motor.updateWorldMatrix(true, true);
     }
     const cosas: THREE.Object3D[] = [];
-    for (const p of this.partes) {
+    const uno = suelto && this.alcance ? this.soltar() : null;
+    for (const p of uno ? [] : this.partes) {
       cosas.push(...(p.rotor?.sellos ?? []), ...p.embolos.flatMap((q) => (q.biela ? [q.piston, q.biela] : [q.piston])), ...(p.valvulas ?? []));
       if (p.rotor) p.rotor.camaras.malla.visible = false;
     }
@@ -1343,6 +1361,8 @@ export class EscenaMotor {
       const f = this.tam * (0.9 + 0.5 * Math.sin(i * 7.3));
       return { o, v: new THREE.Vector3(Math.cos(a) * f * 0.7, f * (1.3 + 0.4 * Math.sin(i * 3.1)), Math.sin(a) * f * 0.7), w: new THREE.Vector3(Math.sin(i) * 7, Math.cos(i * 2) * 7, Math.sin(i * 3) * 7) };
     });
+    // Sale por donde iba: a la izquierda, que es por donde subía.
+    if (uno) this.trozos.push({ o: uno, v: new THREE.Vector3(-this.tam * 0.22, this.tam * 1.9, this.tam * 0.12), w: new THREE.Vector3(1.5, 0.8, -6), alto: (this.c?.diametroMm ?? 0) / 170 });
     this.humoEdad = 0;
     const p = this.humo.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) p.setXYZ(i, Math.sin(i * 12.9) * this.tam * 0.25, this.tam * 0.4 + Math.sin(i * 4.1) * this.tam * 0.2, Math.sin(i * 7.7) * this.tam * 0.3);
@@ -1499,8 +1519,8 @@ export class EscenaMotor {
         p.rotor?.camaras.pintar(this.grados - p.e.enciende, !quieto && e.chispa && e.rpm > 300, 1 - 0.72 * estela);
       });
     } else {
-      const piso = -this.motor.position.y;
       for (const t of this.trozos) {
+        const piso = (t.alto ?? 0) - this.motor.position.y;
         t.v.y -= this.tam * 3.2 * dtS;
         t.o.position.addScaledVector(t.v, dtS);
         if (t.o.position.y < piso) {
