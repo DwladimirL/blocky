@@ -78,6 +78,10 @@ export interface Caracter {
   dbFilo: number;
   dbAgudo: number;
   compensa: number;
+  /** Dónde resuena cada parte, como el tamaño de una garganta: menos de 1, más grande y grave; más de 1, más chica y aguda. */
+  vozGolpe: number;
+  vozTubo: number;
+  vozFilo: number;
 }
 
 /** Cómo canta un compresor. */
@@ -537,12 +541,12 @@ export class Sintetizador {
     const opaca = -p.opacidad * 14 * Math.min(1, Math.max(0, (regimen - 0.35) / 0.55));
     for (const e of this.eq) {
       e[0]!.fijar('repisa-graves', 90, Math.SQRT1_2, p.dbGrave - mu * 3);
-      e[1]!.fijar('campana', 205, 1.05, p.dbGolpe);
-      e[2]!.fijar('campana', 440, 0.9, p.dbMedio);
-      e[3]!.fijar('campana', 780, 1.15, p.dbTrompeta);
-      e[4]!.fijar('campana', p.rasgadoHz, 0.8, p.dbRasgado);
+      e[1]!.fijar('campana', 205 * p.vozGolpe, 1.05, p.dbGolpe);
+      e[2]!.fijar('campana', 440 * p.vozTubo, 0.9, p.dbMedio);
+      e[3]!.fijar('campana', 780 * p.vozTubo, 1.15, p.dbTrompeta);
+      e[4]!.fijar('campana', p.rasgadoHz * p.vozFilo, 0.8, p.dbRasgado);
       e[5]!.fijar('alto', p.corteGraves, 0.707);
-      e[6]!.fijar('campana', 3200, 1, p.dbFilo + mu * 5.5);
+      e[6]!.fijar('campana', 3200 * Math.sqrt(p.vozFilo), 1, p.dbFilo + mu * 5.5);
       e[7]!.fijar('repisa-agudos', 5200, Math.SQRT1_2, p.dbAgudo);
       e[8]!.fijar('campana', orden * p.ordenA, 4.5, p.ordenADb);
       e[9]!.fijar('campana', orden * p.ordenB, 4.5, p.ordenBDb);
