@@ -13,19 +13,18 @@ import { FuenteFalsa, ContextoFalso, OscFalso } from '../audio/falso-contexto';
 import { Banco, con, def, pz } from './ayudas';
 
 /** La placa tal como sale de lo que apunta el banco. */
-function placa(b: Banco, tipo: string, mas: Partial<VistaMano> = {}, enVivo = false) {
+function placa(b: Banco, tipo: string, mas: Partial<VistaMano> = {}) {
   const r = b.mano.resultado!;
   const nombre = nombreCortoDe({ ...b.grafo, piezas: [pz('x', tipo, [0, 0, 0])] }, def, 'x');
   const v: VistaMano = { tipo, nombre, pegando: false, encaje: r.encaje, valida: !!r.candidata?.valida, motivo: r.candidata?.motivo ?? null, nota: null, luces: r.luces, suelto: false, eje: null, espejo: false, gemela: false, ...mas };
-  return textoPlaca(v, { enVivo, hayPiezas: b.grafo.piezas.length > 0, forma: b.mano.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(b.grafo, def, uid), nombrePropio: (uid) => !!b.grafo.piezas.find((p) => p.uid === uid)?.nombre });
+  return textoPlaca(v, { hayPiezas: b.grafo.piezas.length > 0, forma: b.mano.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(b.grafo, def, uid), nombrePropio: (uid) => !!b.grafo.piezas.find((p) => p.uid === uid)?.nombre });
 }
 
 describe('la placa de la barra', () => {
-  it('dice dónde entra y si va a girar; fuera del banco, que solo gira con «Mecanismos en vivo» (D-47)', () => {
+  it('dice dónde entra y si va a girar (F19: también al manejar, sin ajuste)', () => {
     const b = new Banco(pz('v', 'viga', [0, 1, 0]));
     b.apuntar('varilla', [0.43, 1.04, 0.05]);
-    expect(placa(b, 'varilla')).toMatchObject({ icono: 'gira', motivo: null, texto: 'Varilla · entra en el agujero 5 de la Viga · va a girar (al probar, solo con «Mecanismos en vivo»)' });
-    expect(placa(b, 'varilla', {}, true).texto).toMatch(/va a girar$/);
+    expect(placa(b, 'varilla')).toMatchObject({ icono: 'gira', motivo: null, texto: 'Varilla · entra en el agujero 5 de la Viga · va a girar' });
     expect(placa(b, 'varilla', { gemela: true }).texto).toMatch(/y su gemelo del otro lado$/);
   });
   it('en la cuadrícula queda fijo, y dice en qué cara', () => {
