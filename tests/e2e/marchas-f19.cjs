@@ -216,6 +216,7 @@ async function probar(nav, t, peor) {
   afirmar((await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /◀ Taller/.test(b.textContent) && b.checkVisibility()).length)) === 1, 'un solo «Taller»');
   await tocar('[data-prueba="primeros-mas"]');
   afirmar((await ve('[data-prueba="mas-graficas"]')) && (await ve('[data-prueba="mas-silencio"]')) && (await ve('[data-prueba="menu-mas"] [data-prueba="boton-via"]')), '«Más» lleva Gráficas, Sonido y Vía (o Mundo)');
+  afirmar(await page.evaluate(() => document.activeElement?.dataset.prueba === 'mas-graficas'), 'y al abrir, el foco va a su primera fila');
   afirmar(await page.evaluate(() => { const r = document.querySelector('[data-prueba="menu-mas"]').getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }), 'el menú cabe en la pantalla');
   await foto('mas');
   const sonido = await leer('[data-prueba="mas-silencio"]');

@@ -15,7 +15,8 @@ export function ponerMasDePrueba(doc: Document | undefined = globalThis.document
   if (!doc) return;
   const menu = doc.querySelector<HTMLElement>('[data-prueba="menu-mas"]');
   const mas = doc.querySelector<HTMLElement>('[data-prueba="primeros-mas"]');
-  if (!menu || !mas || menu.querySelector('.bl-mas-prueba')) return;
+  if (!menu || !mas || 'filasDePrueba' in menu.dataset) return;
+  menu.dataset.filasDePrueba = '';
   const filas = [
     { prueba: 'mas-graficas', boton: '.bl-telemetria__boton', texto: () => 'Gráficas', puesto: (b: HTMLElement) => b.getAttribute('aria-expanded') === 'true' },
     { prueba: 'mas-silencio', boton: '.bl-sonido__boton', texto: (si: boolean) => (si ? 'Sonido encendido' : 'Sonido apagado'), puesto: (b: HTMLElement) => /encendido/.test(b.getAttribute('aria-label') ?? '') },
@@ -39,8 +40,12 @@ export function ponerMasDePrueba(doc: Document | undefined = globalThis.document
     });
     return { fila, pintar };
   });
-  menu.prepend(...filas.map((f) => f.fila));
-  const pintarTodas = () => filas.forEach((f) => f.pintar());
+  // Solo están en la prueba, y de primeras: el menú, al abrir, pone el foco en su primer botón, que debe verse.
+  const pintarTodas = () => {
+    if (doc.querySelector<HTMLElement>('#bl-app')?.dataset.modo === 'manejo') menu.prepend(...filas.map((f) => f.fila));
+    else filas.forEach((f) => f.fila.remove());
+    filas.forEach((f) => f.pintar());
+  };
   // Antes de que el menú se abra: el sonido también se apaga con Mayús + M.
   mas.addEventListener('click', pintarTodas, { capture: true });
   pintarTodas();
