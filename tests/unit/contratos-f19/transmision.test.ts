@@ -58,7 +58,7 @@ import { MOTIVOS_RIGIDA, razonSinViva } from '../../../src/contratos/vivos';
 import { arbolesDeGiro, crearTransmision } from '../../../src/transmision';
 import { vecTransformado } from './ayudas';
 
-const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas, ...PIEZAS_TRANSMISION_EJEMPLO, ...PIEZAS_CAJA_ARMADA_EJEMPLO] }).obtener;
+const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas.filter((d) => !d.piezaTransmision), ...PIEZAS_TRANSMISION_EJEMPLO, ...PIEZAS_CAJA_ARMADA_EJEMPLO] }).obtener;
 const porPapel = (papel: string): DefinicionPieza => PIEZAS_TRANSMISION_EJEMPLO.find((d) => d.piezaTransmision?.papel === papel)!;
 
 describe('las piezas de la transmisión (D-174)', () => {

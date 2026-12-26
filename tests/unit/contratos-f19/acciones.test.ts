@@ -129,7 +129,7 @@ describe('las acciones de lo elegido', () => {
 });
 
 describe('la marcha en la lógica (D-179)', () => {
-  const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas, ...PIEZAS_TRANSMISION_EJEMPLO] }).obtener;
+  const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas.filter((d) => !d.piezaTransmision), ...PIEZAS_TRANSMISION_EJEMPLO] }).obtener;
   const con = (parametros: object, entradas = ['k']): LogicaVehiculo =>
     ({ modos: [], bloques: [{ id: 'k', tipo: 'tecla', parametros: { grupo: 1, modo: 'mantener' }, entradas: [] }, { id: 'n', tipo: 'numero', parametros: { valor: 2, unidad: '' }, entradas: [] }, { id: 's', tipo: 'mandar-pieza', parametros, entradas }] }) as unknown as LogicaVehiculo;
   const errores = (parametros: object, entradas?: string[]) => validarLogica(con(parametros, entradas), CARRO_TRANSMISION_EJEMPLO, def).filter((e) => e.bloque === 's').map((e) => e.motivo).join(' ');
