@@ -56,10 +56,10 @@ async function probar(nav, t, peor) {
   const errores = [];
   page.on('pageerror', (e) => errores.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errores.push(m.text()));
-  // Las piezas de prueba del contrato entran al catálogo del juego: así la prueba no depende de cómo se colocan las de la paleta.
+  // El motor de los vehículos de ejemplo del contrato no está en el catálogo del juego: entra aquí. Las cuatro piezas de la transmisión son las de verdad.
   await page.route('**/src/catalogo/motor-chico/index.ts*', async (r) => {
     const res = await r.fetch();
-    await r.fulfill({ response: res, body: `${await res.text()}\nimport { PIEZAS_TRANSMISION_EJEMPLO } from '/src/contratos/ejemplos/transmision.ts';\nPIEZAS_F17.push(...PIEZAS_TRANSMISION_EJEMPLO);\n` });
+    await r.fulfill({ response: res, body: `${await res.text()}\nimport { PIEZAS_TRANSMISION_EJEMPLO } from '/src/contratos/ejemplos/transmision.ts';\nPIEZAS_F17.push(PIEZAS_TRANSMISION_EJEMPLO.find((p) => p.id === 'motor-con-brida'));\n` });
   });
 
   const ve = (s) => page.evaluate((x) => [...document.querySelectorAll(x)].some((e) => e.checkVisibility({ visibilityProperty: true })), s);
@@ -348,6 +348,63 @@ async function probar(nav, t, peor) {
   afirmar((await ve('[data-prueba="ver-dentro"]')) && (await ve('[data-marcha-subir]')), 'peor caso: están «Ver por dentro» y ▲ ▼');
   await contar('en el peor caso');
   await foto('peor');
+
+  // — La tarea W, del chasis con motor a cambiar de marcha (los pasos 1 a 9 los mira también `transmision-f19.cjs`) —
+  const chasis = async () => {
+    await page.goto(`http://127.0.0.1:${PUERTO}/favicon.svg`);
+    await page.evaluate(async () => {
+      localStorage.clear();
+      for (const { name } of await indexedDB.databases()) indexedDB.deleteDatabase(name);
+    });
+    await page.goto(`http://127.0.0.1:${PUERTO}/?ejemplo=chasis-escalera`);
+    await page.waitForFunction(() => !!window.__blockyTransmision && !!window.__blocky?.autoguardado, null, { timeout: 90000 });
+    await esperar(1200);
+  };
+  const subeUna = async (f) => {
+    const n = (await caja()).puesta;
+    await f();
+    return hasta((x) => window.__blocky.estado().telemetria.transmisiones[0].puesta === x, 6000, n + 1);
+  };
+  const enPrueba = () => hasta(() => window.__blocky.estado().modo === 'manejo', 30000);
+  await chasis();
+  let pasos = 0;
+  const paso = (f) => (pasos++, f());
+  for (const tipo of ['acople', 'caja-marchas', 'diferencial', 'cardan']) {
+    await paso(() => tocar(`.bl-paleta [data-pieza="${tipo}"]`));
+    const donde = await page.evaluate(() => {
+      const m = window.__blocky.estado().candidata;
+      return m && window.__blocky.escena.aPantalla(m.pieza?.posicion ?? m.posicion);
+    });
+    await paso(() => (t.tactil ? page.touchscreen.tap(donde.x, donde.y) : page.mouse.click(donde.x, donde.y)));
+    await esperar(300);
+  }
+  await paso(() => tocar('[data-accion="probar"]'));
+  await enPrueba();
+  await paso(() => mando(1));
+  const anda = await hasta(() => window.__blocky.estado().telemetria.velocidadKmh > 3, 15000);
+  await paso(() => tocar('.bl-marcha'));
+  await paso(() => tocar('[data-modo-marcha=manual]'));
+  const subio = await subeUna(() => paso(() => tocar('[data-marcha-subir]')));
+  afirmar(anda && subio && pasos <= 14, `tarea W, del chasis a cambiar de marcha: ${pasos} pasos ${t.tactil ? 'con el dedo' : 'con ratón'} (tope 14; anda ${anda}, sube ${subio})`);
+  await foto('W');
+  await mando(0);
+  if (!t.tactil) {
+    await chasis();
+    pasos = 0;
+    const tecla = (k) => paso(async () => (await page.keyboard.press(k), esperar(250)));
+    await tecla('Control+KeyF');
+    await paso(() => page.keyboard.type('aco'));
+    await esperar(300);
+    for (const k of ['Enter', 'Enter', 'KeyQ', 'KeyQ', 'KeyQ', 'KeyP']) await tecla(k);
+    await enPrueba();
+    await esperar(400);
+    await paso(() => page.keyboard.down('KeyW'));
+    const va = await hasta(() => window.__blocky.estado().telemetria.velocidadKmh > 3, 15000);
+    await tecla('KeyZ');
+    const cambia = await subeUna(() => tecla('Period'));
+    await page.keyboard.up('KeyW');
+    afirmar(va && cambia && pasos <= 14, `tarea W con teclado: ${pasos} pasos (tope 14; anda ${va}, sube ${cambia})`);
+  }
 
   // — V12: sin caja —
   await page.goto(`http://127.0.0.1:${PUERTO}/?ejemplo=chasis-esculpido`);

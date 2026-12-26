@@ -255,8 +255,6 @@ export function registrarBucle(ctx: Contexto): void {
       prueba?.dibujar(enPausa ? 1 : alfa, dt);
       // F12: los chevrones de las Cintas del vehículo corren en la prueba (quietas sin `?f12`: `escena.cintasQuietas`).
       if (prueba) escena.avanzarCintas(dt);
-      // F19: el cardán, los semiejes y sus marcas siguen a la física.
-      if (prueba?.telemetria.transmisiones) escena.transmision.poner(prueba.telemetria.transmisiones);
       if (prueba && dibujoEnganches) dibujoEnganches.actualizar(prueba.sim.puntosEnganches());
       ctx.capas?.actualizar(ahora);
       modoVia.cuadro();
