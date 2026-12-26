@@ -1,7 +1,7 @@
 // Taller de motores (F21) · qué controles hay en cada pestaña y qué dice cada uno. Solo datos: `pantalla.ts` los dibuja todos igual. Cada nota dice qué sube y qué baja.
 import { SELLO_POR_PISTON } from './calculo';
 import { MATERIALES_CARDAN } from './transmision';
-import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDosTiempos, cilindrosPosibles, esDosTiempos, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
+import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDescanso, admiteDosTiempos, cilindrosPosibles, esDosTiempos, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
 
 /** Un texto fijo, o el que toca según el motor: en un rotativo no hay pistones que nombrar. */
 export type Texto = string | ((c: ConfigMotor) => string);
@@ -26,7 +26,7 @@ export interface CampoOpcion {
 }
 export interface CampoSiNo {
   tipo: 'sino';
-  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador' | 'levaDoble' | 'antilag' | 'salidaLanzada';
+  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador' | 'levaDoble' | 'antilag' | 'salidaLanzada' | 'descansa';
   nombre: string;
   nota: string;
   si?: (c: ConfigMotor) => boolean;
@@ -38,7 +38,7 @@ const conSoplo = (c: ConfigMotor) => c.aspiracion !== 'natural';
 const enDosBancadas = (c: ConfigMotor) => c.disposicion === 'v' || c.disposicion === 'w';
 const conLevaDoble = (c: ConfigMotor) => llevaValvulas(c) && c.levaDoble;
 
-export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'ruedas' | 'sonido';
+export type IdFicha = 'motores' | 'modificar' | 'retos' | 'bloque' | 'encendido' | 'levas' | 'combustible' | 'aire' | 'escape' | 'caja' | 'ruedas' | 'sonido';
 
 export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
   { id: 'motores', nombre: 'Motores', campos: [] },
@@ -138,6 +138,11 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[] }[] = [
       num('volanteKg', 'Volante', 'kg', 1, 'Ligero: sube y baja de vueltas al instante. Pesado: suave.'),
       { tipo: 'sino', clave: 'irrompible', nombre: 'Irrompible', nota: 'Para probar locuras sin que vuele en pedazos.' },
     ],
+  },
+  {
+    id: 'encendido',
+    nombre: 'Encendido',
+    campos: [{ tipo: 'sino', clave: 'descansa', nombre: 'La mitad descansa con poco gas', nota: 'Uno sí y uno no cierran sus válvulas cuando vas suave; los demás trabajan el doble y el motor gasta menos. Al pisarlo despiertan todos. Óyelo: súbelo de vueltas, suelta el gas y a media bajada cambia de nota.', si: admiteDescanso }],
   },
   {
     id: 'levas',

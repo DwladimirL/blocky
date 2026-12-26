@@ -29,6 +29,12 @@ export interface ConfigMotor extends ConfigTransmision {
   /** Ángulo entre las dos bancadas de un motor en V, en grados. */
   anguloV: number;
   ciguenal: Ciguenal;
+  /** Orden de encendido puesto a mano: los números de los cilindros, del primero al último que explota. Vacío: el de fábrica. */
+  orden: number[];
+  /** Cilindros desconectados: no queman, pero suben y bajan igual. */
+  duermen: number[];
+  /** Con poco gas, la mitad cierra sus válvulas y descansa. */
+  descansa: boolean;
   /** Muñones partidos: el encendido queda parejo aunque el ángulo de la V no sea el ideal. */
   munonesPartidos: boolean;
   /** En un rotativo: de lado a lado del rotor, de punta a punta por el centro. */
@@ -190,6 +196,9 @@ const base: ConfigMotor = {
   cilindros: 8,
   anguloV: 90,
   ciguenal: 'cruzado',
+  orden: [],
+  duermen: [],
+  descansa: false,
   munonesPartidos: false,
   diametroMm: 102.2,
   carreraMm: 94.6,
@@ -276,12 +285,13 @@ export const DE_FABRICA: readonly MotorDeFabrica[] = [
   de('w16', 'Dos V angostas en el mismo cigüeñal, y cuatro turbos.', { nombre: 'W16 de cuatro turbos', disposicion: 'w', cilindros: 16, anguloV: 90, ciguenal: 'normal', diametroMm: 86, carreraMm: 86, compresion: 9, internos: 'forjados', rpmCorte: 6800, levaDuracionGrados: 246, levaAlzadaMm: 10, volanteKg: 14, combustible: 'carrera', aspiracion: 'turbo', presionBar: 1.3, turbos: 4, turboTamano: 35, escapeDiametroMm: 95, escapeLargoM: 2.4, silenciador: 25, cruce: 'x', petardeo: 60, masaCarroKg: 1990, agarre: 1.8, marchas: [3.2, 2.1, 1.55, 1.18, 0.95, 0.78, 0.64], relacionFinal: 3.3, cambioMs: 90, radioRuedaM: 0.355 }),
   de('leva-doble', 'Un cuatro chico con dos levas en una: a 6200 despierta y grita hasta 9000.', { nombre: 'Cuatro de dos levas', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 87, carreraMm: 84, compresion: 11.7, internos: 'forjados', rpmCorte: 9000, levaDuracionGrados: 222, levaAlzadaMm: 7.4, levaDoble: true, levaCambioRpm: 6200, levaAltaGrados: 296, levaAltaMm: 13, volanteKg: 4, toma: 'deportivo', escapeDiametroMm: 76, escapeLargoM: 1.7, silenciador: 15, cruce: 'junto', petardeo: 50, masaCarroKg: 1270, marchas: [3.13, 2.05, 1.48, 1.16, 0.97, 0.81], relacionFinal: 4.1, cambioMs: 160 }),
   de('doble-soplo', 'Un cuatro de rally: el compresor empuja abajo, el turbo arriba, y al soltar el gas no se calla.', { nombre: 'Cuatro de doble soplado', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 88.5, carreraMm: 71.5, compresion: 7.5, internos: 'competicion', rpmCorte: 8400, levaDuracionGrados: 254, volanteKg: 4, combustible: 'carrera', aspiracion: 'doble', compresorTipo: 'lobulos', presionBar: 2.1, turboTamano: 70, antilag: true, salidaLanzada: true, escapeDiametroMm: 80, escapeLargoM: 1.6, silenciador: 5, cruce: 'junto', petardeo: 100, masaCarroKg: 960, agarre: 1.6, marchas: [3.5, 2.23, 1.6, 1.24, 1], relacionFinal: 4.4, cambioMs: 90 }),
+  de('dormilon', 'Un V8 grande de camioneta: suelta el gas y la mitad se duerme. Písalo y despiertan los ocho.', { nombre: 'V8 dormilón', diametroMm: 103.3, carreraMm: 92, compresion: 10.8, valvulas: 2, orden: [1, 3, 7, 2, 6, 5, 4, 8], descansa: true, rpmCorte: 6200, levaDuracionGrados: 252, levaAlzadaMm: 13, levaSeparacionGrados: 114, volanteKg: 14, combustible: 'regular', acople: 'convertidor', escapeDiametroMm: 70, escapeLargoM: 3.2, silenciador: 25, cruce: 'h', petardeo: 25, masaCarroKg: 2300, radioRuedaM: 0.4, marchas: [4.7, 2.99, 2.15, 1.77, 1.52, 1.27, 1, 0.85, 0.69], relacionFinal: 3.23, cambioMs: 200 }),
   de('dragster', 'Un V8 de nitrometano con un compresor del tamaño de un motor. Salida a fondo y agárrate.', { nombre: 'V8 de arrancones', diametroMm: 106.4, carreraMm: 114.3, compresion: 6.5, valvulas: 2, internos: 'competicion', rpmCorte: 8000, levaDuracionGrados: 285, levaAlzadaMm: 18, combustible: 'nitro', aspiracion: 'compresor', compresorTipo: 'lobulos', presionBar: 3.5, intercooler: false, escapeDiametroMm: 115, escapeLargoM: 0.6, silenciador: 0, cruce: 'separados', petardeo: 100, llamas: true, volanteKg: 14, masaCarroKg: 1050, agarre: 4.5, radioRuedaM: 0.46, marchas: [2.2, 1.45, 1], relacionFinal: 3.2, cambioMs: 60, engranes: 'rectos', salidaLanzada: true }),
   de('locura', 'V16 con cuatro turbos y nitrometano. Algo va a pasar.', { nombre: 'Locura V16', cilindros: 16, anguloV: 45, ciguenal: 'normal', diametroMm: 110, carreraMm: 95, compresion: 7, internos: 'competicion', rpmCorte: 9000, levaDuracionGrados: 295, levaAlzadaMm: 15, combustible: 'nitro', aspiracion: 'turbo', presionBar: 3, turbos: 4, turboTamano: 70, escapeDiametroMm: 120, escapeLargoM: 0.7, silenciador: 0, cruce: 'separados', petardeo: 100, volanteKg: 14, masaCarroKg: 1100, agarre: 4, marchas: [3, 2, 1.5, 1.15, 0.9, 0.7], relacionFinal: 3 }),
 ];
 
 export const motorBase = (): ConfigMotor => copiar(DE_FABRICA[0]!.config);
-export const copiar = (c: ConfigMotor): ConfigMotor => ({ ...c, marchas: [...c.marchas] });
+export const copiar = (c: ConfigMotor): ConfigMotor => ({ ...c, marchas: [...c.marchas], orden: [...c.orden], duermen: [...c.duermen] });
 
 const acotar = (v: number, r: Rango) => Math.min(r.max, Math.max(r.min, v));
 
@@ -300,6 +310,13 @@ export const llevaTurbo = (c: Pick<ConfigMotor, 'aspiracion'>): boolean => c.asp
 export const llevaCompresor = (c: Pick<ConfigMotor, 'aspiracion'>): boolean => c.aspiracion === 'compresor' || c.aspiracion === 'doble';
 /** El anti-lag atrasa la chispa: un diésel no tiene. */
 export const admiteAntilag = (c: Pick<ConfigMotor, 'aspiracion' | 'combustible'>): boolean => llevaTurbo(c) && c.combustible !== 'diesel';
+
+/** Con dos cilindros no hay qué ordenar; en estrella todos cuelgan del mismo muñón y el orden sale solo. */
+export const admiteOrden = (c: Pick<ConfigMotor, 'disposicion' | 'cilindros' | 'ciguenal'>): boolean => c.cilindros >= 3 && c.disposicion !== 'radial' && c.ciguenal !== 'juntos';
+/** Para descansar, un cilindro tiene que cerrar sus válvulas; y con menos de cuatro no queda quien empuje. */
+export const admiteDescanso = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros'>): boolean => llevaValvulas(c) && c.cilindros >= 4;
+/** Cilindros que sí queman. */
+export const despiertos = (c: Pick<ConfigMotor, 'cilindros' | 'duermen'>): number => c.cilindros - c.duermen.length;
 
 /** El número de cilindros más cercano que admite la disposición: par en V y bóxer, impar de 3 a 9 en estrella, y 14 o 18 con dos estrellas. */
 export function cilindrosPosibles(d: Disposicion, ciclo: Ciclo = 'cuatro'): number[] {
@@ -342,7 +359,7 @@ export function normalizar(entrada: unknown): ConfigMotor {
   for (const k of Object.keys(LISTAS) as (keyof typeof LISTAS)[]) {
     if ((LISTAS[k] as readonly unknown[]).includes(e[k])) r[k] = e[k];
   }
-  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas', 'limitador', 'levaDoble', 'antilag', 'salidaLanzada'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
+  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas', 'limitador', 'levaDoble', 'antilag', 'salidaLanzada', 'descansa'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
   if (typeof e.nombre === 'string' && e.nombre.trim()) s.nombre = e.nombre.trim().slice(0, 40);
   if (typeof e.nombreCaja === 'string' && e.nombreCaja.trim()) s.nombreCaja = e.nombreCaja.trim().slice(0, 40);
   if (Array.isArray(e.marchas)) {
@@ -362,6 +379,12 @@ export function normalizar(entrada: unknown): ConfigMotor {
   s.valvulas = Math.round(s.valvulas);
   s.embragueDiscos = Math.round(s.embragueDiscos);
   if (s.ciguenal === 'cruzado' && !admiteCruzado(s)) s.ciguenal = 'normal';
+  const enteros = (v: unknown) => [...new Set(Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x) && x >= 1 && x <= s.cilindros) : [])];
+  const orden = enteros(e.orden);
+  s.orden = admiteOrden(s) && orden.length === s.cilindros ? orden : [];
+  // Uno, por lo menos, tiene que empujar.
+  s.duermen = enteros(e.duermen).sort((a, b) => a - b).slice(0, s.cilindros - 1);
+  if (!admiteDescanso(s)) s.descansa = false;
   // Una sola fila de cilindros tiene un solo colector: no hay nada que cruzar.
   if (s.disposicion === 'linea' || s.disposicion === 'radial' || esRotativo(s)) s.cruce = 'junto';
   // Un motor guardado antes de que la transmisión fuera una pieza: se le pone una que lo aguante.

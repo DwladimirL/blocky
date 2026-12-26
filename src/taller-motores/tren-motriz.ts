@@ -16,6 +16,9 @@ const HOLGURA = 0.035;
 /** Qué tan rápido se apaga el vaivén: 1 no deja ni uno. */
 const AMORTIGUA = 0.16;
 
+/** Lo que el suelo y el aire frenan a un carro que va suelto, en N. */
+export const resisteN = (masaKg: number, v: number): number => masaKg * GRAVEDAD * RODADURA + ARRASTRE * v ** 2;
+
 export interface AgarreMotor {
   /** Vueltas de entrada de la caja por cada una de las ruedas. */
   relacion: number;
@@ -136,7 +139,7 @@ export class TrenMotriz {
     const f = Math.min(tope, Math.max(-tope, pide));
     this.patina = pide > tope && s > agarra * (this.patina ? 1 : 1.6);
     this.llanta += ((par - f * r) / this.jRuedas) * dt;
-    const resiste = masa * GRAVEDAD * RODADURA + ARRASTRE * this.velMs ** 2 + freno * masa * GRAVEDAD;
+    const resiste = resisteN(masa, this.velMs) + freno * masa * GRAVEDAD;
     const antes = this.velMs;
     this.velMs = Math.max(0, antes + ((f - resiste) / (masa * 1.02)) * dt);
     this.empujeG += ((this.velMs - antes) / dt / GRAVEDAD - this.empujeG) * Math.min(1, dt / 0.02);

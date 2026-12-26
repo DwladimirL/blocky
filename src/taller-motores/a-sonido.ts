@@ -1,7 +1,7 @@
 // Taller de motores (F21) · del motor (sus piezas) a lo que necesita el sintetizador. Lo que cambia mientras anda sale de `sensacion.ts`. Puro.
 import { llevaCompresor, llevaTurbo, type ConfigMotor, type TipoCompresor } from './modelo';
 import type { ResultadoMotor } from './calculo';
-import { cojeraDe, pulsos } from './encendido';
+import { cojeraDe, encendidos, pulsos, seguidos } from './encendido';
 import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
 import type { ConfigSonido, VozCompresor } from './sintesis';
 
@@ -13,13 +13,16 @@ const VOCES: Record<TipoCompresor, VozCompresor> = {
 };
 
 export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto'): ConfigSonido {
+  const es = encendidos(c);
   return {
-    cilindros: pulsos(c).map((e) => ({ enciende: e.enciende, bancada: e.bancada })),
+    cilindros: pulsos(c).map((e) => ({ enciende: e.enciende, bancada: e.bancada, duerme: e.duerme })),
     rpmCorte: c.rpmCorte,
     caracter: conPerillas(caracterDe(c, mezcla === 'auto' ? mezclaDe(c) : mezcla), perillas),
     temblor: r.temblor,
     cojera: cojeraDe(c),
     tubosParejos: c.tubosParejos,
+    // Con uno o dos golpes seguidos por lado (todos los de fábrica) queda como se afinó.
+    cercania: es.some((e) => e.bancada) ? Math.min(0.4, 0.12 * Math.max(0, seguidos(es) - 2)) : 0,
     tamano: tamanoCilindro(c),
     rectos: c.engranes === 'rectos',
     cambioLento: Math.min(1, Math.max(0, (c.cambioMs - 60) / 240)),

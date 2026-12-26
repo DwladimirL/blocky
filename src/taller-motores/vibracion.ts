@@ -29,7 +29,7 @@ export interface Desbalance {
   parDos: number;
 }
 
-export function desbalance(es: readonly CilindroEncendido[]): Desbalance {
+export function desbalance(es: readonly Omit<CilindroEncendido, 'duerme'>[]): Desbalance {
   const unoAtras: C2 = [0, 0];
   const dosAdelante: C2 = [0, 0];
   const dosAtras: C2 = [0, 0];
@@ -135,8 +135,15 @@ export class Vibracion {
             a += 720;
             k--;
           }
+          const { duerme } = es[i]!;
+          // Un cilindro dormido es un resorte de aire: devuelve al bajar lo que costó apretarlo.
+          if (duerme === 'siempre' || (duerme === 'a-ratos' && s.descanso > 0.5)) {
+            if (a < 120) golpe += Math.sin(((a + 120) * Math.PI) / 120) ** 2 * 0.3;
+            else if (a > 600) golpe -= Math.sin(((a - 600) * Math.PI) / 120) ** 2 * 0.3;
+            continue;
+          }
           // Empuja media vuelta; antes, la compresión lo frena.
-          if (a < 180) golpe += Math.sin((a * Math.PI) / 180) ** 2 * (s.encendido ? (0.28 + 0.72 * Math.max(s.gas * 0.6, s.carga)) * (1 - s.corte) * llenaCiclo(k, i, this.temblor, s.gas, this.cojera) : 0);
+          if (a < 180) golpe += Math.sin((a * Math.PI) / 180) ** 2 * (s.encendido ? (0.28 + 0.72 * Math.max(s.gas * 0.6, s.carga)) * (1 - s.corte) * (1 + 0.6 * s.descanso) * llenaCiclo(k, i, this.temblor, s.gas, this.cojera) : 0);
           else if (a > 600) golpe -= Math.sin(((a - 600) * Math.PI) / 120) ** 2 * 0.3;
         }
       }

@@ -52,28 +52,32 @@ export class CalorEscape {
     this.lado = [...lados];
   }
 
-  /** En pasos cortos: con pocos cuadros por segundo calienta igual de rápido que con muchos. */
-  avanzar(dtS: number, e: EntradaCalor): void {
+  /** En pasos cortos: con pocos cuadros por segundo calienta igual de rápido que con muchos. `duerme` dice qué cilindros no queman: su tubo se enfría. */
+  avanzar(dtS: number, e: EntradaCalor, duerme: (tubo: number) => boolean = () => false): void {
     const pasos = Math.max(1, Math.ceil(dtS / 0.05 - 1e-9));
-    for (let i = 0; i < pasos; i++) this.paso(dtS / pasos, e);
+    for (let i = 0; i < pasos; i++) this.paso(dtS / pasos, e, duerme);
   }
 
-  private paso(dt: number, e: EntradaCalor): void {
+  private paso(dt: number, e: EntradaCalor, duerme: (tubo: number) => boolean): void {
     const gas = gasC(e);
     const flujo = flujoDe(e);
     const llega = this.colas.map(() => 0);
     const cuantos = this.colas.map(() => 0);
+    const queman = this.colas.map(() => 0);
     this.tubos.forEach((x, i) => {
       // Ningún cilindro calienta igual que otro: unos pocos grados que se notan en el color.
-      const sale = this.pasa(x, dt, gas * (1 + 0.035 * Math.sin(i * 2.4 + 1)), flujo, 0.36, 0.075);
+      const quema = !duerme(i);
+      const sale = this.pasa(x, dt, quema ? gas * (1 + 0.035 * Math.sin(i * 2.4 + 1)) : AMBIENTE_C, flujo, 0.36, 0.075);
       const k = this.lado[i]!;
       if (k < llega.length) {
-        llega[k]! += sale;
         cuantos[k]!++;
+        if (!quema) return;
+        llega[k]! += sale;
+        queman[k]!++;
       }
     });
     // Lo que arde en el escape calienta sobre todo la cola.
-    this.colas.forEach((x, k) => this.pasa(x, dt, cuantos[k] ? llega[k]! / cuantos[k]! + (e.encendido ? 140 * e.petardeo : 0) : AMBIENTE_C, flujo, 0.32, 0.25));
+    this.colas.forEach((x, k) => this.pasa(x, dt, queman[k] ? llega[k]! / queman[k]! + (e.encendido ? 140 * e.petardeo : 0) : AMBIENTE_C, flujo, 0.32, 0.25));
     // Los tubos y la cola se tocan: en la unión, el calor pasa de metal a metal.
     this.tubos.forEach((x, i) => {
       const cola = this.colas[this.lado[i]!];

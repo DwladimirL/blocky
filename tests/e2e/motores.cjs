@@ -209,6 +209,43 @@ async function nueva(navegador, viewport, mas = {}) {
     afirmar(visto.espera > 0 && visto.bar > 1 && visto.kmhEspera === 0 && visto.kmh >= 40, `la salida lanzada espera quieta con ${visto.bar} bar y luego sale (${visto.kmh} km/h)`);
     await p.keyboard.press('KeyT');
 
+    // Orden de encendido: con el dedo, con el teclado y con un nombre; y los cilindros que duermen
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    await p.click('[data-ficha=encendido]');
+    const orden = () => p.locator('[data-lugar]').allTextContents().then((l) => l.join('-'));
+    const deFabrica = await orden();
+    await p.click('[data-lugar="0"]');
+    await p.click('[data-lugar="1"]');
+    const conRaton = await orden();
+    await p.focus('[data-lugar="0"]');
+    await p.keyboard.press('Enter');
+    const marcado = await p.getAttribute('[data-lugar="0"]', 'aria-pressed');
+    await p.focus('[data-lugar="1"]');
+    await p.keyboard.press('Enter');
+    afirmar(conRaton !== deFabrica && marcado === 'true' && (await orden()) === deFabrica, `dos cilindros cambian de lugar al tocarlos (${deFabrica} → ${conRaton}) y vuelven con el teclado`);
+    await p.click('#orden-lados');
+    afirmar(/Hasta 4 golpes seguidos/.test(await p.textContent('#tm-ficha')) && !/^0,0/.test(await p.textContent('#tm-cifras div:nth-child(5) b')), 'por lados: cuatro golpes seguidos, y el motor ya no va equilibrado');
+    await p.click('[data-dormir="3"]');
+    await p.click('[data-dormir="6"]');
+    afirmar(/6 de 8/.test(await p.textContent('#tm-ficha')) && /no queman/.test(await p.textContent('#tm-avisos')), 'dos cilindros desconectados: lo dicen la ficha y el aviso');
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-encendido.png') });
+    await p.click('[data-a=despertar]');
+    await p.click('[data-ficha=motores]');
+    await p.locator('[data-fabrica]', { hasText: 'V8 dormilón' }).first().click();
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    await p.waitForTimeout(1500);
+    await p.keyboard.down('ArrowUp');
+    await p.waitForTimeout(500);
+    const aFondo = await p.textContent('#tm-prueba');
+    await p.keyboard.up('ArrowUp');
+    let suave = '';
+    for (let i = 0; i < 60 && !/queman/.test(suave); i++) {
+      await p.waitForTimeout(50);
+      suave = await p.textContent('#tm-prueba');
+    }
+    afirmar(!/queman/.test(aFondo) && /queman 4 de 8/.test(suave), `al soltar el gas la mitad descansa: «${suave}»`);
+
     // Modo llamas: el escape se calienta, y al soltar el gas salen llamas de color fuego por la punta
     await p.click('[data-ficha=motores]');
     await p.click('[data-fabrica="0"]');

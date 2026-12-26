@@ -9,6 +9,7 @@ import { cilindradaCm3, puertoGrados } from './calculo';
 import { cicloGrados, cojeraDe, encendidos, llenaCiclo, type CilindroEncendido } from './encendido';
 import { CalorEscape, type EntradaCalor } from './calor';
 import type { Humo } from './emisiones';
+import { Numeros } from './numeros';
 import { HumoEscape, Llama, MetalCaliente } from './escape-vivo';
 import { engordar, geoBrida, geoColector, geoTubo, haz, juntar, panza, radioHaz, tramo } from './escape-forma';
 import { Camaras, carcasa, geoCarcasa, geoCorona, geoExcentrica, geoPinon, geoPlaca, geoRotor, geoSello, medidasRotor, poseRotor, type MedidasRotor } from './escena-rotor';
@@ -98,6 +99,8 @@ export interface CuadroEscena {
   calma: boolean;
   gas: number;
   chispa: boolean;
+  /** ¿Descansa la mitad de los cilindros? */
+  descanso: boolean;
   /** Presión del turbo, en bar, y cuánto agarra el embrague del compresor, de 0 a 1. */
   turbo: number;
   compresor: number;
@@ -185,6 +188,9 @@ export class EscenaMotor {
   private gomas: { o: THREE.Mesh; x: number; alto: number }[] = [];
   private readonly humoEscape = new HumoEscape();
   readonly calor = new CalorEscape();
+  private readonly numeros = new Numeros();
+  private conNumeros = false;
+  private descanso = false;
   private bocas: { p: THREE.Vector3; v: THREE.Vector3 }[] = [];
   private radioBoca = 0.3;
   private tocaLado = 0;
@@ -225,7 +231,7 @@ export class EscenaMotor {
     piso.rotation.x = -Math.PI / 2;
     piso.name = 'piso';
     piso.receiveShadow = true;
-    this.soporte.add(this.motor);
+    this.soporte.add(this.motor, this.numeros.grupo);
     this.escena.add(piso, this.patas, this.soporte, this.humoEscape.puntos);
     // Las sombras van un cuadro sí y uno no: cuestan casi como dibujar el motor otra vez.
     this.renderer.shadowMap.autoUpdate = false;
@@ -261,6 +267,15 @@ export class EscenaMotor {
       m.opacity = si ? 1 : 0.16;
       m.depthWrite = si;
     }
+  }
+
+  /** Los números de los cilindros, sobre el motor. */
+  verNumeros(si: boolean): void {
+    this.conNumeros = si;
+  }
+
+  private duerme(e: CilindroEncendido): boolean {
+    return e.duerme === 'siempre' || (e.duerme === 'a-ratos' && this.descanso);
   }
 
   /** Lo que deja ver adentro: se pinta después de lo de adentro. */
@@ -532,6 +547,10 @@ export class EscenaMotor {
     this.motor.position.z = -centro.z;
     this.motor.position.x = -centro.x;
     if (esRadial) for (const b of this.bocas) b.p.add(this.motor.position);
+    // Los números van aparte, con el motor pero fuera de él: no cuentan para encuadrarlo.
+    const altoN = rotor ? arriba + d * 0.45 : arriba + altoP * 0.5 + d * (dosT ? 1.25 : 1.35);
+    this.numeros.grupo.position.copy(this.motor.position);
+    this.numeros.armar(es.map((e) => ({ numero: e.numero, p: new THREE.Vector3(altoN * Math.sin(e.inclinacion * RAD), altoN * Math.cos(e.inclinacion * RAD), z(e.puesto, e.bancada)) })), Math.min(d * 0.95, paso * 0.92));
     const tam = caja.getSize(new THREE.Vector3());
     const mide = Math.hypot(tam.x, tam.y, tam.z) / 2;
     const cambio = !antes || Math.abs(mide / this.tam - 1) > 0.12 || antes.disposicion !== c.disposicion || antes.nitrosoHp > 0 !== c.nitrosoHp > 0;
@@ -1115,8 +1134,10 @@ export class EscenaMotor {
         p.biela.rotation.z = b.giro;
       }
       if (!p.valvulas) continue;
-      const esc = abreValvula(ciclo, 360 - c.levaSeparacionGrados, dura);
-      const adm = abreValvula(ciclo, 360 + c.levaSeparacionGrados, dura);
+      // Al que descansa, sus levas le pasan por encima sin empujar.
+      const quieto = this.duerme(p.e);
+      const esc = quieto ? 0 : abreValvula(ciclo, 360 - c.levaSeparacionGrados, dura);
+      const adm = quieto ? 0 : abreValvula(ciclo, 360 + c.levaSeparacionGrados, dura);
       p.valvulas[0].position.y = p.valvulas[0].userData.y - adm * alzada;
       p.valvulas[1].position.y = p.valvulas[1].userData.y - esc * alzada;
     }
@@ -1199,6 +1220,8 @@ export class EscenaMotor {
     else this.lenta = e.grados;
     const barre = Math.min(720, avance);
     // Un punto al azar del recorrido: si fuera siempre el mismo, a 3 600 rpm y 60 cuadros por segundo los pistones se verían quietos (efecto rueda de carreta).
+    this.descanso = e.descanso;
+    this.numeros.grupo.visible = this.conNumeros && !this.trozos;
     if (!e.roto) this.grados = this.lenta - (e.calma ? 0.5 : Math.random()) * barre * estela ** 2;
     this.posar();
     this.velar(estela, barre, e.calma);
@@ -1215,10 +1238,12 @@ export class EscenaMotor {
         // El mismo golpe que se oye: con un encendido por vuelta, la segunda del par es otro golpe de la lista.
         const llena = dura === 720 ? llenaCiclo(vuelta, i, e.temblor, e.gas) : llenaCiclo(vuelta >> 1, vuelta & 1 ? i + son : i, e.temblor, e.gas, cojera);
         const destello = ciclo < 110 && llena > 0.3 ? (1 - ciclo / 110) * (0.35 + 0.65 * e.gas) : 0;
-        const o = e.chispa && e.rpm > 300 ? destello * (1 - estela) + seguido * estela * (e.calma ? 1 : 0.7 + 0.6 * Math.random()) : 0;
+        const quieto = this.duerme(p.e);
+        const o = !quieto && e.chispa && e.rpm > 300 ? destello * (1 - estela) + seguido * estela * (e.calma ? 1 : 0.7 + 0.6 * Math.random()) : 0;
         p.fuego.material.opacity = o;
         p.fuego.visible = o > 0.01;
-        p.rotor?.camaras.pintar(this.grados - p.e.enciende, e.chispa && e.rpm > 300, 1 - 0.72 * estela);
+        this.numeros.pintar(i, quieto || e.calma || !e.chispa || llena < 0.3 || ciclo > 150 ? 0 : Math.min(1, 2.4 * (1 - ciclo / 150)) * (1 - estela), quieto);
+        p.rotor?.camaras.pintar(this.grados - p.e.enciende, !quieto && e.chispa && e.rpm > 300, 1 - 0.72 * estela);
       });
     } else {
       const piso = -this.motor.position.y;
@@ -1262,7 +1287,7 @@ export class EscenaMotor {
   /** El calor corre por los tubos, y por la punta salen el humo y las llamas. */
   private escapar(dtS: number, e: CuadroEscena): void {
     const { calor } = this;
-    calor.avanzar(dtS, e.calor);
+    calor.avanzar(dtS, e.calor, (i) => this.partes[i] !== undefined && this.duerme(this.partes[i].e));
     this.metalTubos.forEach((m, i) => m.poner(calor.tubos[i]!));
     for (const k of this.colectores) k.m.ponerEntre(calor.tubos[k.tubo]!, calor.colas[k.lado]!);
     this.colas.forEach((k, i) => {

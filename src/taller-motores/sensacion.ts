@@ -181,6 +181,7 @@ export class Sensacion {
       gas,
       carga: vivo ? Math.min(1 + 0.25 * m.chorro, Math.max(0, m.par / Math.max(1, r.parMaxNm))) : 0,
       corte: Math.max(sube ? CORTE_CAMBIO : 0, this.corte),
+      descanso: vivo ? m.descanso : 0,
       encendido: vivo,
       arrancando: m.estado === 'arrancando',
       petardeo: this.petardeo,

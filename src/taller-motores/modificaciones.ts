@@ -1,6 +1,7 @@
 // Taller de motores (F21) · modificaciones de un toque: cada una cambia dos o tres piezas a la vez, con nombre de lo que se busca y no de la medida. Puro.
-import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, admiteAntilag, cilindrosPosibles, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
+import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, admiteAntilag, admiteDescanso, despiertos, cilindrosPosibles, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
 import { calcular, HP_POR_KW } from './calculo';
+import { encendidos, ordenesPosibles, type OrdenPosible } from './encendido';
 import type { Texto } from './fichas';
 import { aLaMedida } from './transmision';
 
@@ -49,6 +50,26 @@ export const MODIFICACIONES: readonly Modificacion[] = [
   },
   { id: 'leva-doble', nombre: 'Leva doble', dice: 'mansa abajo; arriba entra otra más brava', hace: (c) => (llevaValvulas(c) && !c.levaDoble ? conDobleLeva(c) : null) },
   {
+    id: 'orden',
+    nombre: 'Otro orden de encendido',
+    dice: (c) => {
+      const o = otroOrden(c);
+      return o ? `${o.nombre.toLowerCase()}: ${minuscula(o.nota)}` : 'los golpes salen en otro orden';
+    },
+    hace: (c) => {
+      const o = otroOrden(c);
+      return o && { orden: o.orden };
+    },
+  },
+  {
+    id: 'desconectar',
+    nombre: (c) => (esRotativo(c) ? 'Desconectar un rotor' : 'Desconectar un cilindro'),
+    dice: 'uno menos que quema: cojea y pierde fuerza',
+    // Cae el último de los que quedan en el orden en que encienden.
+    hace: (c) => (despiertos(c) < 2 ? null : { duermen: [...c.duermen, encendidos(c).filter((e) => e.duerme !== 'siempre').at(-1)!.numero] }),
+  },
+  { id: 'descansa', nombre: 'Que descanse la mitad', dice: 'con poco gas: gasta menos y cambia de voz', hace: (c) => (admiteDescanso(c) && !c.descansa ? { descansa: true } : null) },
+  {
     id: 'gasolina',
     nombre: 'Mejor combustible',
     dice: 'el siguiente más bravo',
@@ -83,6 +104,15 @@ export const MODIFICACIONES: readonly Modificacion[] = [
   { id: 'convertidor', nombre: 'Convertidor de par', dice: 'aceite en vez de embrague: multiplica la fuerza al salir', hace: (c) => (c.acople === 'convertidor' ? null : { acople: 'convertidor' }) },
   { id: 'engranes', nombre: 'Engranes rectos', dice: 'caja de carreras: aúlla y cambia en seco', hace: (c) => (c.engranes === 'rectos' ? null : { engranes: 'rectos', cambioMs: Math.min(c.cambioMs, 60) }) },
 ];
+
+const minuscula = (s: string) => s[0]!.toLowerCase() + s.slice(1).replace(/\.$/, '');
+/** El orden con nombre que sigue al que lleva; tras el último, el de fábrica. `null` si no se puede ordenar. */
+function otroOrden(c: ConfigMotor): OrdenPosible | null {
+  const l = ordenesPosibles(c);
+  if (l.length < 2) return null;
+  const va = l.findIndex((o) => o.orden.join() === c.orden.join());
+  return l[(va + 1) % l.length]!;
+}
 
 /** Dos levas donde había una: la mansa, más corta que la de antes, para abajo; la brava, la que más potencia dé, entra donde ya empuja más que la mansa. */
 function conDobleLeva(c: ConfigMotor): Partial<ConfigMotor> {
@@ -165,7 +195,10 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
       engranes: uno(['helicoidales', 'rectos']),
       cambioMs: uno([50, 100, 250]),
       acople: uno(['embrague', 'embrague', 'convertidor']),
+      descansa: azar() > 0.8,
     });
+    const ordenes = ordenesPosibles(c);
+    if (ordenes.length && azar() > 0.7) c.orden = uno(ordenes).orden;
     if (calcular(c).enciende) return { ...c, ...transmisionALaMedida(c), nombreCaja: 'La de este invento' };
   }
   return DE_FABRICA[0]!.config;

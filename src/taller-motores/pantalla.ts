@@ -1,12 +1,13 @@
 // Taller de motores (F21) · la pantalla: pestañas con los controles, el motor en 3D, las cifras con su curva y los mandos. HTML y CSS sobre el lienzo (D-3).
 import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada/taller-motores';
-import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, copiar, esRotativo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
+import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, admiteOrden, copiar, despiertos, esRotativo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
 import { humoDe } from './emisiones';
 import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
 import { FLOTAN, Marcha, type Suceso } from './marcha';
 import { EscenaMotor } from './escena';
 import { SonidoMotor, type Lugar } from './sonido';
 import { configSonido } from './a-sonido';
+import { encendidos, ordenesPosibles, seguidos } from './encendido';
 import { MEZCLAS, PERILLAS, PERILLAS_NORMALES, mezclaDe, type ClavePerilla, type IdMezcla } from './caracter';
 import { Sensacion } from './sensacion';
 import { Juez, RETOS } from './retos';
@@ -162,7 +163,9 @@ export class Pantalla {
     this.recordar();
     // Tocar una pieza mientras suena el A empieza una versión nueva desde ahí.
     this.tuyo = null;
-    this.c = normalizar({ ...this.c, ...cambio });
+    // Otro bloque u otro cigüeñal trae su propio orden.
+    const otro = !cambio.orden && (['disposicion', 'cilindros', 'ciclo', 'ciguenal'] as const).some((k) => cambio[k] !== undefined && cambio[k] !== this.c[k]);
+    this.c = normalizar({ ...this.c, ...(otro ? { orden: [] } : null), ...cambio });
     this.aplicar(false);
     this.pintarComparar();
     if (repintar) this.pintarFicha();
@@ -185,6 +188,9 @@ export class Pantalla {
     this.m.fijar(null);
     this.pintarFijo();
     this.m.pedirMarcha(0);
+    // El tiempo de la salida era del motor de antes.
+    this.m.terminarPrueba();
+    this.m.prueba = null;
     this.aplicar(true);
   }
 
@@ -332,6 +338,8 @@ export class Pantalla {
     $('#tm-ficha').scrollTop = 0;
     this.pintarFicha();
     this.escena.verTren(id === 'caja' || id === 'ruedas');
+    this.escena.verNumeros(id === 'encendido');
+    this.elegido = null;
   }
 
   private pintarFicha(): void {
@@ -341,7 +349,7 @@ export class Pantalla {
     else if (this.ficha === 'modificar') caja.innerHTML = this.htmlModificar();
     else if (this.ficha === 'retos') caja.innerHTML = this.htmlRetos();
     else if (this.ficha === 'sonido') caja.innerHTML = this.htmlSonido();
-    else caja.innerHTML = (this.ficha === 'caja' ? this.htmlCajas() : this.ficha === 'ruedas' ? '<div id="tm-aguante"></div>' : '') + FICHAS.find((f) => f.id === this.ficha)!.campos.filter((x) => !x.si || x.si(this.c)).map((x) => this.htmlCampo(x)).join('') + (this.ficha === 'caja' ? this.htmlMarchas() : '');
+    else caja.innerHTML = (this.ficha === 'caja' ? this.htmlCajas() : this.ficha === 'encendido' ? this.htmlEncendido() : this.ficha === 'ruedas' ? '<div id="tm-aguante"></div>' : '') + FICHAS.find((f) => f.id === this.ficha)!.campos.filter((x) => !x.si || x.si(this.c)).map((x) => this.htmlCampo(x)).join('') + (this.ficha === 'caja' ? this.htmlMarchas() : '');
     this.pintarAguante();
     if (foco && foco !== 'tm-ficha') document.getElementById(foco)?.focus({ preventScroll: true });
   }
@@ -368,6 +376,70 @@ export class Pantalla {
     if (x.tipo === 'sino') return `<div class="tm-campo"><label class="tm-sino"><input type="checkbox" id="c-${x.clave}" ${this.c[x.clave] ? 'checked' : ''}><span>${x.nombre}</span></label><p class="tm-nota">${x.nota}</p></div>`;
     const v = this.c[x.clave];
     return `<fieldset class="tm-campo"><legend>${texto(x.nombre, this.c)}</legend><div class="tm-opciones">${x.opciones(this.c).map((o) => `<label><input type="radio" name="c-${x.clave}" id="c-${x.clave}-${o.valor}" value="${o.valor}" ${o.valor === v ? 'checked' : ''}><span>${o.texto}</span></label>`).join('')}</div><p class="tm-nota">${x.nota(this.c)}</p></fieldset>`;
+  }
+
+  // — En qué orden encienden y cuáles duermen —
+  /** El lugar tocado del orden: el siguiente que se toque cambia con él. */
+  private elegido: number | null = null;
+
+  private htmlEncendido(): string {
+    const { c, r } = this;
+    const es = encendidos(c);
+    const rotor = esRotativo(c);
+    const [uno, varios] = rotor ? ['rotor', 'rotores'] : ['cilindro', 'cilindros'];
+    const dos = es.some((e) => e.bancada);
+    const lado = (b: 0 | 1) => (b ? 'derecho' : 'izquierdo');
+    const van = despiertos(c);
+    const posibles = ordenesPosibles(c);
+    const suyo = encendidos({ ...c, orden: [] });
+    const este = posibles.find((o) => (o.orden.length ? o.orden : suyo.map((e) => e.numero)).join() === es.map((e) => e.numero).join());
+    const corre = seguidos(es);
+    const orden = !admiteOrden(c)
+      ? `<h2>Orden de encendido</h2><p class="tm-nota">${c.ciguenal === 'juntos' ? 'Con el cigüeñal «Todos juntos» no hay orden: explotan a la vez.' : c.disposicion === 'radial' ? 'En una estrella todos cuelgan del mismo muñón: enciende uno sí y uno no, y no se puede cambiar.' : `Con menos de tres ${varios} no hay qué ordenar.`}</p>`
+      : `<h2>Orden de encendido</h2><p class="tm-nota">Toca dos para cambiarlos de lugar. El cigüeñal se forja otra vez para ese orden, así que también cambia cuánto se sacude.</p>
+      <div class="tm-orden" role="group" aria-label="Orden de encendido">${es.map((e, i) => `<button class="tm-boton${e.bancada ? ' der' : ''}${e.duerme === 'siempre' ? ' duerme' : ''}" id="o-${i}" data-lugar="${i}" aria-pressed="${this.elegido === i}" aria-label="Lugar ${i + 1}: ${uno} ${e.numero}${dos ? `, lado ${lado(e.bancada)}` : ''}">${e.numero}</button>`).join('')}</div>
+      <p class="tm-nota">${dos ? `Arriba, el lado izquierdo; abajo, el derecho. ${corre > 1 ? `Hasta ${corre} golpes seguidos por el mismo lado: ${corre > 2 ? 'ráfagas' : 'ronquea'}.` : 'Un golpe por lado: suena parejo.'} ` : ''}Desbalance: <b>${fmt(sacudidaG(c, r.masaKg, c.rpmCorte), 1)} g</b> en el corte.</p>
+      <div class="tm-fila" role="group" aria-label="Órdenes con nombre">${posibles.map((o) => `<button class="tm-boton" id="orden-${o.id}" data-orden="${o.id}" aria-pressed="${este === o}">${o.nombre}</button>`).join('')}<button class="tm-boton" id="orden-azar" data-orden="azar">Al azar</button></div>
+      <p class="tm-nota">${este ? este.nota : 'Orden tuyo.'}</p>`;
+    const quien = [...es].sort((a, b) => a.numero - b.numero);
+    const carretera = r.carretera;
+    return `${orden}
+      <h2>${rotor ? 'Rotores' : 'Cilindros'} despiertos: ${van} de ${c.cilindros}</h2><p class="tm-nota">Toca uno para desconectarlo: deja de quemar, pero sube y baja igual. Pierde fuerza y cojea.</p>
+      <div class="tm-orden parejo" role="group" aria-label="Despiertos">${quien.map((e) => `<button class="tm-boton${e.duerme === 'siempre' ? ' duerme' : ''}" id="d-${e.numero}" data-dormir="${e.numero}" aria-pressed="${e.duerme !== 'siempre'}" aria-label="${uno} ${e.numero}: ${e.duerme === 'siempre' ? 'desconectado' : 'despierto'}" ${van === 1 && e.duerme !== 'siempre' ? 'disabled' : ''}>${e.numero}</button>`).join('')}</div>
+      ${c.duermen.length ? '<button class="tm-boton" data-a="despertar">Despertar a todos</button>' : ''}
+      <h2>En carretera</h2><p class="tm-nota">${carretera ? `A 100 km/h, en ${carretera.marcha}.ª y a ${fmt(carretera.rpm)} rpm: <b>${fmt(carretera.litros, 1)} L/100 km</b>${carretera.litros < carretera.sinDescanso - 0.05 ? `. Sin descanso serían ${fmt(carretera.sinDescanso, 1)}` : ''}. Estimado. Baja con menos cilindrada, menos peso y una última marcha más larga.` : 'No llega a sostener 100 km/h.'}</p>`;
+  }
+
+  private tocarLugar(i: number): void {
+    if (this.elegido === null || this.elegido === i) {
+      this.elegido = this.elegido === i ? null : i;
+      return this.pintarFicha();
+    }
+    const orden = encendidos(this.c).map((e) => e.numero);
+    [orden[i], orden[this.elegido]] = [orden[this.elegido]!, orden[i]!];
+    this.elegido = null;
+    this.antesHasta = 0;
+    this.cambiar({ orden }, true);
+  }
+
+  private ponerOrden(id: string): void {
+    this.elegido = null;
+    this.antesHasta = 0;
+    if (id === 'azar') {
+      const orden = encendidos(this.c).map((e) => e.numero);
+      for (let i = orden.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [orden[i], orden[j]] = [orden[j]!, orden[i]!];
+      }
+      return this.cambiar({ orden }, true);
+    }
+    this.cambiar({ orden: ordenesPosibles(this.c).find((o) => o.id === id)!.orden }, true);
+  }
+
+  private dormir(n: number): void {
+    const { duermen } = this.c;
+    this.antesHasta = 0;
+    this.cambiar({ duermen: duermen.includes(n) ? duermen.filter((x) => x !== n) : [...duermen, n] }, true);
   }
 
   // — La caja, pieza aparte —
@@ -456,7 +528,7 @@ export class Pantalla {
       this.cambiar({ [k]: k === 'cilindros' || k === 'valvulas' ? v : t.value }, true);
       return;
     }
-    if (t.type === 'checkbox') return this.cambiar({ [clave]: t.checked });
+    if (t.type === 'checkbox') return this.cambiar({ [clave]: t.checked }, clave === 'descansa');
     const dice = document.getElementById(`${t.id}-v`);
     if (grupo === 'c') {
       this.cambiar({ [clave]: v });
@@ -512,6 +584,9 @@ export class Pantalla {
       else if (d.mod) this.modificar(d.mod);
       else if (d.reto) this.elegirReto(d.reto);
       else if (d.quitar) this.quitar(Number(d.quitar));
+      else if (d.lugar) this.tocarLugar(Number(d.lugar));
+      else if (d.orden) this.ponerOrden(d.orden);
+      else if (d.dormir) this.dormir(Number(d.dormir));
       else if (d.paso) {
         const t = document.getElementById(d.de!) as HTMLInputElement;
         if (d.paso === '1') t.stepUp();
@@ -636,6 +711,7 @@ export class Pantalla {
       this.decir('Midiendo: enciende, mete primera, acelera y suelta.');
     } else if (a === 'copiar-medida') void this.copiar();
     else if (a === 'reparar') this.reparar();
+    else if (a === 'despertar') this.cambiar({ duermen: [] }, true);
     else if (a === 'llamas') {
       if (this.c.combustible === 'diesel') return this.decir('El diésel no echa llamas: su gas sale con aire de sobra y más frío.');
       // Solo cambia lo que arde en el escape: no hay que armar el motor otra vez.
@@ -763,6 +839,7 @@ export class Pantalla {
       fila('Aguanta', fmt(r.rpmAguanta), 'rpm', rotor ? 'Baja con el tamaño del rotor; sube con mejores sellos' : 'Baja con la carrera; sube con mejores piezas', cambio(r.rpmAguanta, antes?.rpmAguanta, 0, true)) +
       fila('Desbalance', fmt(g, 1), 'g', rotor ? 'los rotores giran, no suben y bajan: el contrapeso lo anula' : 'lo que los pistones no compensan entre sí, en el corte. Sube con vueltas y pistones grandes; 0 es equilibrado', cambio(g, this.gAntes, 1, false)) +
       fila('Peso', fmt(r.masaKg), 'kg', 'Estimado. Sube con la cilindrada y los turbos', cambio(r.masaKg, antes?.masaKg, 0, false)) +
+      fila('En carretera', r.carretera ? fmt(r.carretera.litros, 1) : '—', 'L/100 km', r.carretera ? 'A 100 km/h, estimado. Baja con menos peso, marchas largas y cilindros que descansan' : r.enciende ? 'no llega a sostener 100 km/h' : 'no enciende', r.carretera && antes?.carretera ? cambio(r.carretera.litros, antes.carretera.litros, 1, false) : '') +
       fila('Gasto a fondo', no ?? fmt(r.gastoLh), 'L/h', `Baja con mezcla pobre. Ralentí a ${fmt(r.rpmRalenti)} rpm`, cambio(r.gastoLh, antes?.gastoLh, 0, false));
     const avisos = [...r.avisos];
     if (!r.parejo && c.ciguenal !== 'juntos') avisos.push({ nivel: 'aviso', texto: 'Enciende disparejo: los golpes no llegan a compás.' });
@@ -878,7 +955,7 @@ export class Pantalla {
     const calor = { encendido, giro, carga: Math.max(e.carga, 0.5 * m.antilag), corte: e.corte, petardeo: e.petardeo * (conLlamas ? 1.4 : 1), nitroso: e.nitroso, diesel: this.c.combustible === 'diesel', mezcla: this.c.mezcla };
     const humo = humoDe(this.c, this.r.gastoLh, { encendido, giro, carga: e.carga, gas, bar: m.bar, barPide: llevaTurbo(this.c) ? presionBar(this.c, m.rpm) * gas : 0, dano: m.dano, puntaC: this.escena.calor.puntaC() });
     const meneo = this.vibracion.avanzar(dt, e, (0.6 * m.par + 0.5 * m.tren.parEjeNm) / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1, m.tren.empujeG);
-    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, turbo: m.turbo, compresor: m.compresor, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
+    this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, descanso: m.descanso === 1, turbo: m.turbo, compresor: m.compresor, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
     this.pintarMandos(gas, t);
     this.medir(t, entre, performance.now() - empieza);
   }
@@ -929,7 +1006,7 @@ export class Pantalla {
       p.setAttribute('aria-valuenow', String(Math.round(v * 100)));
     }
     const p = m.prueba;
-    pon('tm-prueba', m.fijo !== null ? `Fijo a ${fmt(Math.min(m.fijo, this.c.rpmCorte * 0.985))} rpm y a fondo. − y + lo mueven de 500 en 500.` : m.sostiene > 0 ? `Espera a ${fmt(m.rpmSalida)} rpm… suelta en ${fmt(m.sostiene, 1)} s` : p ? `${p.a100 !== null ? `0 a 100 km/h en ${fmt(p.a100, 1)} s` : `${fmt(p.t, 1)} s`}${p.a200 !== null ? ` · a 200 en ${fmt(p.a200, 1)} s` : ''}${m.patina ? ' · patina' : ''}` : m.marcha === 0 && m.estado === 'encendido' ? 'En punto muerto: solo suena. Sube una marcha para rodar.' : m.trenRoto ? 'Sin transmisión: el motor gira pero no empuja.' : m.patina ? 'Patinan las ruedas' : m.resbala && m.marcha ? (this.c.acople === 'convertidor' ? 'El convertidor patina: multiplica la fuerza' : m.embragueC > 150 ? `Patina el embrague: ${fmt(m.embragueC)} °C` : '') : '');
+    pon('tm-prueba', m.fijo !== null ? `Fijo a ${fmt(Math.min(m.fijo, this.c.rpmCorte * 0.985))} rpm y a fondo. − y + lo mueven de 500 en 500.` : m.sostiene > 0 ? `Espera a ${fmt(m.rpmSalida)} rpm… suelta en ${fmt(m.sostiene, 1)} s` : m.descanso && !p?.activa ? `Vas suave: queman ${Math.ceil(despiertos(this.c) / 2)} de ${this.c.cilindros} cilindros` : p?.activa || p?.a100 ? `${p.a100 !== null ? `0 a 100 km/h en ${fmt(p.a100, 1)} s` : `${fmt(p.t, 1)} s`}${p.a200 !== null ? ` · a 200 en ${fmt(p.a200, 1)} s` : ''}${m.patina ? ' · patina' : ''}` : m.marcha === 0 && m.estado === 'encendido' ? 'En punto muerto: solo suena. Sube una marcha para rodar.' : m.trenRoto ? 'Sin transmisión: el motor gira pero no empuja.' : m.patina ? 'Patinan las ruedas' : m.resbala && m.marcha ? (this.c.acople === 'convertidor' ? 'El convertidor patina: multiplica la fuerza' : m.embragueC > 150 ? `Patina el embrague: ${fmt(m.embragueC)} °C` : '') : '');
     const salida = $('[data-a="salida"]');
     const ds = p?.activa ? 'Parar la prueba' : 'Salida a fondo';
     if (salida.textContent !== ds) salida.textContent = ds;

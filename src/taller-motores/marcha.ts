@@ -2,7 +2,7 @@
 // Un paso fijo de 1 ms. Sin DOM ni audio: devuelve su estado y los sucesos que oye el sonido.
 import { EMBRAGUE_QUEMA_C, eficienciaTren, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, velocidadCriticaRpm, type IdEslabon } from './transmision';
 import { eficienciaCaja } from './transmision/caja';
-import { INTERNOS, esDosTiempos, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
+import { INTERNOS, admiteDescanso, despiertos, esDosTiempos, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
 import { golpesPorCiclo } from './encendido';
 import { TrenMotriz } from './tren-motriz';
 import { HP_POR_KW, calcular, compresorBar, compresorPuesto, detonacion, empujeBar, parFrenoNm, parNm, presionBar, turboBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
@@ -70,6 +70,9 @@ export class Marcha {
   automatica = true;
   cortando = false;
   cambiando = 0;
+  /** 1 mientras la mitad de los cilindros descansa: pide que vaya suave un momento, y despiertan todos al pisarlo. */
+  descanso: 0 | 1 = 0;
+  private suave = 0;
   /** Prueba de arranque: tiempo en curso y lo que tardó en llegar a 100 y a 200 km/h. */
   prueba: { t: number; a100: number | null; a200: number | null; tope: number; activa: boolean } | null = null;
   /** Par que entrega ahora, en N·m. */
@@ -431,12 +434,16 @@ export class Marcha {
     this.bar = Math.max(this.turbo, this.sopla);
     if (this.bar < 0.002) this.bar = this.turbo = this.sopla = 0;
     this.compresor = compresorPuesto(this.en(this.tabla.compresor, this.rpm), this.turbo);
+    // Una vez dormidos aguantan un poco más de gas: si no, irían y vendrían a cada rato.
+    const suave = vivo && c.descansa && admiteDescanso(c) && despiertos(c) > 1 && gas < (this.descanso ? 0.4 : 0.3) && this.cambiando === 0 && !espera && this.rpm > r.rpmRalenti * 1.35 && this.rpm < 0.62 * c.rpmCorte;
+    this.suave = suave ? this.suave + dt : 0;
+    this.descanso = this.suave > 0.35 ? 1 : 0;
     if (vivo) {
       const lleno = this.en(this.tabla.bar, this.rpm);
       const atm = this.en(this.tabla.atm, this.rpm);
       const conTurbo = lleno > 0.01 ? atm + (this.en(this.tabla.par, this.rpm) - atm) * Math.min(1, this.bar / lleno) : atm;
-      // El anti-lag deja la mariposa entreabierta: el motor frena menos.
-      const freno = this.en(this.tabla.freno, this.rpm) * (1 - 0.35 * this.antilag);
+      // El anti-lag deja la mariposa entreabierta y los que descansan no bombean aire: el motor frena menos.
+      const freno = this.en(this.tabla.freno, this.rpm) * (1 - 0.35 * this.antilag) * (1 - 0.25 * this.descanso);
       // En ralentí, el control mete justo el gas que hace falta; al encender, un poco de más (el salto de vueltas del arranque).
       this.espera = Math.max(0, this.espera - dt);
       // Al volver de arriba se queda un momento alto y se asienta.
