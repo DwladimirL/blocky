@@ -2,21 +2,26 @@
 // que eligió el jugador: su giro, el conector de «Siguiente» y lo que corrió con las flechas. No toca la pantalla ni el modelo; se prueba en Node.
 import { Quaternion, Vector3 } from 'three';
 import { botonDeCara } from '../../catalogo/conectores';
+import { papelDeTransmision } from '../../catalogo/transmision-armada/piezas';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
 import { GIRO_MANO_GRADOS, PASO_CUADRICULA_FINO_M, PASO_CUADRICULA_M, type CandidatoEncaje, type EncajeEnMano } from '../../contratos/conectores';
 import { CONECTORES_MOTOR, papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
+import { puedeSerViva } from '../../contratos/transmision';
 import { CELDA_M, type AsignacionControl, type GrafoVehiculo, type PiezaColocada, type Union } from '../../contratos/vehiculo';
+import { esUnionDeMecanismo } from '../../fisica/puras';
 import type { Engrane } from '../../vehiculo/engranar';
 import { gradosDe, type BuscarDef } from '../../vehiculo/geometria';
 import { candidataEnSuelo, conQueChoca, controlesDe, type ExtrasPieza } from '../candidata';
 import { encajar, superficieBajoRayo, type CandidataEncaje, type RayoVehiculo } from '../encaje-superficie';
 import type { EjeGiro } from '../giro';
-import { candidataEnCelda, candidataEnConector, caraDeLaMano, conEngranes, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
+import { candidataEnCelda, candidataEnConector, caraDeLaMano, conEngranes, grafoConMano, piezaEnLaMano, recorridoM, type CandidataMano, type PiezaEnLaMano } from './candidatas';
 import { celdaEnCara, conMismoPaso, giroSobreCara, caraMasChica, caraTocada, quedaLugar, tapasDe, type Celda } from './cuadricula';
 import { claveDeSitio, elegirSitio, radiosParaMano, sitiosCerca, type RadiosIman, type SitioConector } from './iman';
 import { conectoresPuestos, recibe, type CaraPuesta } from './puestos';
-import { nombreDeCara, nombreDeConector } from './nombres';
+import { conArticulo, nombreCortoDe, nombreDeCara, nombreDeConector } from './nombres';
+import { enSuperficie, sitiosDeTransmision, type EnManoTransmision, type SitioTransmision } from './sitios-transmision';
+import { deDonde, medidaDe } from './textos-transmision';
 
 /** Dónde apunta el dedo o el ratón: el rayo de la cámara y cuánto mide un píxel a cada fondo. */
 export interface PunteroMano {
@@ -33,8 +38,8 @@ export interface LuzConector {
   indice: number;
 }
 
-/** `entra`: un eje o un pasador; `recibe`: solo tiene agujeros; `botones`: sus caras agarran las de otra pieza. */
-export type FormaDeEncajar = 'entra' | 'recibe' | 'botones';
+/** `entra`: un eje o un pasador; `recibe`: solo tiene agujeros; `botones`: sus caras agarran las de otra pieza; `brida` (F19): una pieza de la transmisión. */
+export type FormaDeEncajar = 'entra' | 'recibe' | 'botones' | 'brida';
 
 export interface ResultadoMano {
   encaje: EncajeEnMano;
@@ -50,6 +55,8 @@ export interface ResultadoMano {
   luces: LuzConector[];
   /** F18 (D-165): no hay nada cerca y se ofrece el suelo: ahí queda suelta. */
   enSuelo?: boolean;
+  /** F19 (D-174): lo de una pieza de la transmisión: a qué da, su aviso y sus cifras. */
+  transmision?: EnManoTransmision;
 }
 
 /**
@@ -74,6 +81,12 @@ export interface SitioPose {
 /** F17 (BL-T17-GUIA): un sitio exacto donde poner la pieza de la mano, sin apuntar: uno de sus conectores en uno puesto, su cara contra otra o (F18) una pose ya lista. */
 export type SitioDeMano = { tipo: 'conector'; mano: string; pieza: string; conector: string } | { tipo: 'cara'; pieza: string; punto: string } | SitioPose;
 
+/** F19 (D-174): uno de los sitios de una pieza de la transmisión (`sitiosDeTransmision`); sin clave, el mejor. */
+export interface SitioDeTransmision {
+  tipo: 'transmision';
+  clave: string | null;
+}
+
 /** F18 (D-165): en el suelo, o en el piso de la mesa, sin unirse a nada. */
 export interface SitioSuelo {
   tipo: 'suelo';
@@ -81,7 +94,11 @@ export interface SitioSuelo {
   z: number;
 }
 
-type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null } | SitioSuelo | SitioPose;
+type Fijado = { tipo: 'conector'; clave: string; deslizM: number | null } | { tipo: 'cara'; pieza: string; punto: string; celda: Celda | null } | SitioSuelo | SitioPose | SitioDeTransmision;
+
+/** F19: a esta distancia de uno de sus sitios, una pieza de la transmisión salta a él, en m y en px. */
+const CERCA_SITIO_M = 0.35;
+const CERCA_SITIO_PX = 48;
 
 /** «Pon antes una varilla» solo sale con el dedo casi encima del agujero: más lejos, la pieza todavía puede ir por la superficie. En m y en px. Con una pieza chica, en el
  * alcance de su imán. */
@@ -178,11 +195,11 @@ export class ManoEncaje {
   }
 
   /** F17: pone la pieza en ese sitio sin que nadie lo toque. Se queda ahí hasta que el dedo, «Siguiente» o las flechas la lleven a otro. */
-  ponerEn(s: SitioDeMano | SitioSuelo, puntero: PunteroMano): ResultadoMano {
+  ponerEn(s: SitioDeMano | SitioSuelo | SitioDeTransmision, puntero: PunteroMano): ResultadoMano {
     this.soltarSitio();
     this.puntero = puntero;
     this.guiado = this.todos = s.tipo !== 'suelo';
-    if (s.tipo === 'pose' || s.tipo === 'suelo') this.fijado = s;
+    if (s.tipo === 'pose' || s.tipo === 'suelo' || s.tipo === 'transmision') this.fijado = s;
     else this.fijado = s.tipo === 'cara' ? { tipo: 'cara', pieza: s.pieza, punto: s.punto, celda: null } : { tipo: 'conector', clave: `${s.mano}>${s.pieza}/${s.conector}`, deslizM: null };
     return this.recalcular();
   }
@@ -235,10 +252,16 @@ export class ManoEncaje {
 
   /** ¿Tiene esta pieza algún conector o cara con botones? Sin nada de eso, siempre va por la superficie. */
   get tieneConectores(): boolean {
-    return !!this.mano && (this.mano.pasantes.length > 0 || this.mano.caras.length > 0);
+    return !!this.mano && (this.mano.pasantes.length > 0 || this.mano.caras.length > 0 || this.esDeTransmision);
+  }
+
+  /** F19: ¿es una de las cuatro piezas de la transmisión? Va en sus propios sitios (`sitiosDeTransmision`). */
+  get esDeTransmision(): boolean {
+    return !!this.mano && papelDeTransmision(this.mano.tipo) !== null;
   }
 
   get formaDeEncajar(): FormaDeEncajar | null {
+    if (this.esDeTransmision) return 'brida';
     const p = this.mano?.pasantes ?? [];
     if (p.some((c) => c.sexo === 'macho')) return 'entra';
     if (p.length) return this.mano!.caras.length ? 'botones' : 'recibe';
@@ -261,8 +284,17 @@ export class ManoEncaje {
 
   /** Vuelve a calcular con lo último que se apuntó o eligió (cambió el giro o el vehículo). */
   recalcular(): ResultadoMano {
-    this.ultimo = this.calcular();
+    this.ultimo = this.conVivas(this.calcular());
     return this.ultimo;
+  }
+
+  /** F19 (D-178): lo que se encaja desde ahora se mueve al manejar. Una pose ya lista (un kit) trae las suyas. */
+  private conVivas(r: ResultadoMano): ResultadoMano {
+    const c = r.candidata;
+    if (!c || this.fijado?.tipo === 'pose' || !c.uniones.some(puedeSerViva)) return r;
+    const g = this.grafo();
+    const con = { ...g, piezas: [...g.piezas, c.pieza] };
+    return { ...r, candidata: { ...c, uniones: c.uniones.map((u) => (puedeSerViva(u) && esUnionDeMecanismo(u, con, this.def) ? { ...u, viva: true as const } : u)) } };
   }
 
   private calcular(): ResultadoMano {
@@ -277,6 +309,8 @@ export class ManoEncaje {
       return r ?? nada;
     }
     if (this.fijado?.tipo === 'suelo') return this.enElSuelo(g, mano, this.fijado) ?? nada;
+    const deTransmision = this.esDeTransmision && !this.sueltoAhora ? this.enTransmision(g, mano, puntero) : null;
+    if (deTransmision) return deTransmision;
     const visible = papelDeTipo(mano.tipo) === 'bloque' ? sinLoDeAdentro(g) : g;
     const sup = superficieBajoRayo(visible, this.def, puntero.rayo);
     const fondo = sup ? new Vector3(...sup.punto).distanceTo(new Vector3(...puntero.rayo.origen)) : null;
@@ -295,7 +329,57 @@ export class ManoEncaje {
     // Donde la cuadrícula choca y la superficie no (un motor de lado impar entre dos ruedas, que solo cabe centrado), manda la superficie: el dedo pide ese sitio.
     if (enCuadricula && !c?.valida) return enCuadricula;
     this.celda = null;
+    const t = c && this.esDeTransmision ? enSuperficie(g, this.def, { ...c, noEncaja: null, agarrados: [] }, sup.pieza) : null;
+    if (t) return { ...nada, superficie: sup, candidata: t.candidata, encaje: { ...lejos(), estado: 'superficie', union: t.candidata.valida ? 'fija' : null }, transmision: t.enMano };
     return { ...nada, superficie: sup, candidata: c, engrane: c?.engrane ?? null, encaje: { ...lejos(), estado: 'superficie', union: c?.valida ? (c.uniones[0]?.tipo === 'bisagra' ? 'bisagra' : 'fija') : null } };
+  }
+
+  // ——— F19: los sitios de una pieza de la transmisión ———
+
+  private guardados: { grafo: GrafoVehiculo; mano: PiezaEnLaMano; sitios: SitioTransmision[] } | null = null;
+
+  /** Los sitios de la pieza en la mano. Se guardan: no dependen del dedo, y con cien piezas calcularlos en cada movimiento costaría de más. */
+  private sitiosSuyos(g: GrafoVehiculo, mano: PiezaEnLaMano): SitioTransmision[] {
+    if (this.guardados?.grafo !== g || this.guardados.mano !== mano) this.guardados = { grafo: g, mano, sitios: sitiosDeTransmision(g, this.def, mano.tipo, mano.extras) };
+    return this.guardados.sitios;
+  }
+
+  /** El sitio elegido o, sin elegir, el que queda cerca del dedo; null si ninguno. */
+  private enTransmision(g: GrafoVehiculo, mano: PiezaEnLaMano, p: PunteroMano): ResultadoMano | null {
+    const sitios = this.sitiosSuyos(g, mano);
+    const f = this.fijado?.tipo === 'transmision' ? this.fijado : null;
+    let i = f ? Math.max(0, f.clave === null ? 0 : sitios.findIndex((s) => s.clave === f.clave)) : -1;
+    if (!f) {
+      const [o, dir] = [new Vector3(...p.rayo.origen), new Vector3(...p.rayo.dir).normalize()];
+      let cerca = Infinity;
+      sitios.forEach((s, k) => {
+        const va = s.centro.clone().sub(o);
+        const fondo = Math.max(0, va.dot(dir));
+        const d = va.addScaledVector(dir, -fondo).length();
+        if (d < cerca && d <= Math.max(CERCA_SITIO_M, CERCA_SITIO_PX * p.metrosPorPx(fondo))) [cerca, i] = [d, k];
+      });
+    }
+    const s = sitios[i];
+    if (!s) return null;
+    const c = s.candidata;
+    const candidatos: CandidatoEncaje[] = sitios.map((x) => ({
+      mano: 'z+',
+      puesta: { pieza: x.pieza ?? '', conector: x.brida },
+      nombre: x.enMano.papel === 'diferencial' ? `entre las ruedas ${deDonde(g, this.def, x.clave.split('+'))}` : `en la brida ${conArticulo(nombreCortoDe(g, this.def, x.pieza!), true)}`,
+      distanciaM: 0,
+      resultado: x.candidata.noEncaja ?? { encaja: true, union: 'fija' },
+    }));
+    const medida = c.valida ? medidaDe(grafoConMano(g, c), this.def, c.pieza.uid) : null;
+    return {
+      encaje: { estado: 'conector', candidatos, elegido: i, union: c.valida ? 'fija' : null, noEncaja: c.noEncaja },
+      candidata: c,
+      superficie: null,
+      agarrados: [],
+      pasoM: PASO_CUADRICULA_M,
+      engrane: null,
+      luces: sitios.map((x, indice) => ({ indice, posicion: x.centro })),
+      transmision: { ...s.enMano, medida },
+    };
   }
 
   /** F18 (D-165): la pieza apoyada en el suelo, sin uniones, en la cuadrícula de 0,5 m (de 25 mm si es chica). Con el vehículo vacío no se ofrece: la primera cae como siempre. */
@@ -473,6 +557,14 @@ export class ManoEncaje {
     this.puntero ??= puntero;
     if (this.fijado?.tipo === 'pose') this.soltarPose();
     this.guiado = false;
+    if (this.esDeTransmision) {
+      const sitios = this.sitiosSuyos(this.grafo(), mano);
+      if (!sitios.length) return false;
+      const de = this.ultimo?.transmision && this.ultimo.encaje.estado === 'conector' ? this.ultimo.encaje.elegido! : -1;
+      this.fijado = { tipo: 'transmision', clave: sitios[de < 0 ? (paso > 0 ? 0 : sitios.length - 1) : (de + paso + sitios.length) % sitios.length]!.clave };
+      this.recalcular();
+      return true;
+    }
     if (mano.pasantes.length) {
       const antes = this.ultimo?.encaje;
       const conUno = antes?.estado === 'conector' && !antes.noEncaja;
@@ -508,7 +600,8 @@ export class ManoEncaje {
   elegir(indice: number): boolean {
     const c = this.ultimo?.encaje.candidatos[indice];
     if (!c || this.ultimo!.encaje.estado !== 'conector') return false;
-    this.fijado = { tipo: 'conector', clave: `${c.mano}>${c.puesta.pieza}/${c.puesta.conector}`, deslizM: null };
+    if (this.ultimo!.transmision) this.fijado = { tipo: 'transmision', clave: this.sitiosSuyos(this.grafo(), this.mano!)[indice]!.clave };
+    else this.fijado = { tipo: 'conector', clave: `${c.mano}>${c.puesta.pieza}/${c.puesta.conector}`, deslizM: null };
     this.recalcular();
     return true;
   }
@@ -520,7 +613,7 @@ export class ManoEncaje {
 
   /** Gira la pieza en la mano: sobre la normal o el eje del conector, o sobre el eje elegido en «Más». En la superficie, siempre sobre la normal de la cara. */
   girar(grados: number, eje: EjeGiro | null = this.ejeElegido): void {
-    if (this.fijado?.tipo === 'pose') return;
+    if (this.fijado?.tipo === 'pose' || (this.ultimo?.transmision && this.ultimo.encaje.estado === 'conector')) return;
     if (!eje || this.ultimo?.encaje.estado === 'superficie') this.giro = (((this.giro + grados) % 360) + 360) % 360;
     else {
       const v = new Vector3(eje === 'x' ? 1 : 0, eje === 'y' ? 1 : 0, eje === 'z' ? 1 : 0);

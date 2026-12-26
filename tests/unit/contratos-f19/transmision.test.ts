@@ -58,14 +58,14 @@ import { MOTIVOS_RIGIDA, razonSinViva } from '../../../src/contratos/vivos';
 import { arbolesDeGiro, crearTransmision } from '../../../src/transmision';
 import { vecTransformado } from './ayudas';
 
-const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas, ...PIEZAS_TRANSMISION_EJEMPLO, ...PIEZAS_CAJA_ARMADA_EJEMPLO] }).obtener;
+const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas.filter((d) => !d.piezaTransmision), ...PIEZAS_TRANSMISION_EJEMPLO, ...PIEZAS_CAJA_ARMADA_EJEMPLO] }).obtener;
 const porPapel = (papel: string): DefinicionPieza => PIEZAS_TRANSMISION_EJEMPLO.find((d) => d.piezaTransmision?.papel === papel)!;
 
 describe('las piezas de la transmisión (D-174)', () => {
-  it('las cuatro, el motor con brida, el collarín y la brida chica cumplen el contrato, y no están en el juego', () => {
+  it('las cuatro, el motor con brida, el collarín y la brida chica cumplen el contrato, y las del juego son las cuatro y las de motor con brida', () => {
     expect(PIEZAS_TRANSMISION_EJEMPLO.flatMap((d) => d.piezaTransmision?.papel ?? [])).toEqual([...PAPELES_TRANSMISION]);
     for (const d of [...PIEZAS_TRANSMISION_EJEMPLO, ...PIEZAS_CAJA_ARMADA_EJEMPLO]) expect(erroresDePieza(d), d.id).toEqual([]);
-    expect(CATALOGO_F13.piezas.filter((d) => d.piezaTransmision || d.collarin || d.categoria === 'transmision-armada' || d.conectores?.some((c) => c.clase === 'brida'))).toEqual([]);
+    expect(CATALOGO_F13.piezas.filter((d) => d.piezaTransmision || d.collarin || d.categoria === 'transmision-armada' || d.conectores?.some((c) => c.clase === 'brida')).map((d) => d.id)).toEqual(['motor-electrico', 'motor-cilindros', 'acople', 'caja-marchas', 'cardan', 'diferencial', 'motor-ciguenal', 'motor-volante']);
   });
   it('una mal hecha dice qué tiene', () => {
     const caja = porPapel('caja');
@@ -317,11 +317,11 @@ describe('lo que limita y las cifras', () => {
   });
 });
 
-describe('los enganches nacen vacíos: nada cambia hasta que su bloque los llene', () => {
-  it('ningún motor va por la transmisión armada', () => {
+describe('los enganches de F19', () => {
+  it('el motor del ejemplo va por la transmisión armada, y las razones de una articulación rígida se leen', () => {
     const g = CARRO_TRANSMISION_EJEMPLO;
-    expect(arbolesDeGiro(g, def)).toEqual([]);
-    expect(crearTransmision(ARBOL_TRANSMISION_EJEMPLO, g, def, () => ({ parNm: () => 100, inerciaKgM2: 0.1, rpmCorte: 6000, ralentiRpm: 800 }))).toBeNull();
+    expect(arbolesDeGiro(g, def)).toEqual([ARBOL_TRANSMISION_EJEMPLO]);
+    expect(crearTransmision(ARBOL_TRANSMISION_EJEMPLO, g, def, () => ({ parNm: () => 100, inerciaKgM2: 0.1, rpmCorte: 6000, ralentiRpm: 800 }))!.arbol).toEqual(ARBOL_TRANSMISION_EJEMPLO);
     expect([razonSinViva({}), razonSinViva({ vivasDecididas: true })]).toEqual(['de-antes', 'elegida']);
     for (const m of Object.values(MOTIVOS_RIGIDA)) expect(m).toMatch(/^[A-ZÁÉÍÓÚ].*\.$/);
   });

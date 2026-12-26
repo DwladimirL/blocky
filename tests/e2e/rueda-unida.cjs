@@ -1,5 +1,5 @@
 // BL-VR-7 de punta a punta en Chromium (Playwright), 1280 × 800 con teclado: un carro con sus 4 ruedas unidas con «Unir» y bisagra se prueba fuera del banco,
-// sin «Mecanismos en vivo», y anda: las ruedas giran (el carro avanza a fondo con la tecla W) y no se sueltan (el chasis queda a su altura sobre las ruedas).
+// y anda: las ruedas giran (el carro avanza a fondo con la tecla W) y no se sueltan (el chasis queda a su altura sobre las ruedas).
 // Antes de BL-VR-7 esas bisagras quedaban rígidas y el carro se quedaba quieto.
 // Uso: node tests/e2e/rueda-unida.cjs   (levanta Vite en modo desarrollo). Capturas en tests/capturas/rueda-unida/.
 const { chromium } = require('playwright');
@@ -59,7 +59,7 @@ async function main() {
     // «Probar» con un clic, como las demás pruebas de teclado (Enter sobre el botón lo toma la entrada del taller); el manejo va con el teclado.
     await page.click('[data-prueba="probar"]');
     await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 });
-    afirmar(true, 'modo manejo (fuera del banco, sin «Mecanismos en vivo»)');
+    afirmar(true, 'modo manejo (fuera del banco)');
     await esperar(1200);
     const alturaQuietoM = (await estado()).telemetria.altitudM;
     await captura('quieto');

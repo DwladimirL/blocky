@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { calcularMotorCilindros } from '../../../src/catalogo/motor';
 import { primerMotor } from '../../../src/contratos/ejemplos';
+import type { GrafoVehiculo, Union } from '../../../src/contratos/vehiculo';
 import { motoresArmados, reconocerMecanismos } from '../../../src/vehiculo/reconocer-mecanismos';
 import { bielaManivela } from '../mecanismos/ayudas';
 import { def, dosCilindros, transformado } from './ayudas';
@@ -43,6 +44,20 @@ describe('reconocer el motor armado', () => {
     const [m] = motoresArmados(primerMotor({ radioM: 0.06, largoBielaM: 0.22 }), def);
     expect(m!.cilindros[0]!.carreraMm).toBe(120);
     expect(m!.cilindros[0]!.largoBielaMm).toBe(220);
+  });
+
+  it('la transmisión embridada al cigüeñal no lo traba ni entra a su cigüeñal, aunque el chasis sostenga a los dos', () => {
+    const g = primerMotor();
+    const [solo] = motoresArmados(g, def);
+    const base = g.piezas.find((p) => p.uid !== 'c1' && g.uniones.some((u) => [u.a.pieza, u.b.pieza].includes('c1') && [u.a.pieza, u.b.pieza].includes(p.uid)) && !solo!.cilindros.some((c) => c.biela.includes(p.uid)))!;
+    const caja = { ...structuredClone(base), uid: 'caja' };
+    const fija = (uid: string, otra: string): Union => ({ uid, tipo: 'fija', a: { pieza: 'caja', punto: 'a' }, b: { pieza: otra, punto: 'b' } });
+    const conCaja = (conector?: Union['conector']): GrafoVehiculo => ({ ...g, piezas: [...g.piezas, caja], uniones: [...g.uniones, fija('soporte', base.uid), { ...fija('bridas', 'c1'), ...(conector ? { conector } : {}) }] });
+    const brida = { a: { id: 'entrada', clase: 'brida' }, b: { id: 'salida', clase: 'brida' } } as Union['conector'];
+    const [conBridas] = motoresArmados(conCaja(brida), def);
+    expect(conBridas).toMatchObject({ ciguenal: solo!.ciguenal, cilindros: solo!.cilindros, configuracion: solo!.configuracion });
+    // Sin bridas es una soldadura de verdad: traba el cigüeñal con su soporte y deja de ser motor.
+    expect(motoresArmados(conCaja(), def)).toEqual([]);
   });
 
   it('varios cilindros sobre el mismo cigüeñal son un solo motor y suman cilindrada y par', () => {

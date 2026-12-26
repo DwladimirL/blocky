@@ -11,6 +11,9 @@ import { medidasAjustablesDe } from '../../../src/contratos/catalogo';
 import { aTexto, leerGrafo, serializarGrafo } from '../../../src/vehiculo/serializacion';
 import { def, existe, marcha } from '../planos-f16/simular';
 
+/** F19 (D-178): lo que se une desde ahora lleva `viva`; lo demás se arma igual. */
+const sinVivas = (texto: string): string => texto.replace(/,\s*"viva":\s*true/g, '');
+
 const fijo = (nombre: string): string => readFileSync(new URL(`./fijos/${nombre}`, import.meta.url), 'utf8');
 const EJEMPLOS = JSON.parse(fijo('ejemplos.json')) as Record<string, GrafoSerializado>;
 const EXPORTADO = JSON.parse(fijo('exportado.blocky.json')) as GrafoSerializado;
@@ -55,7 +58,7 @@ describe('los planos de antes de F17 abren iguales y andan igual', () => {
   it('están todos los ejemplos del juego, y el código de ahora los arma igual', () => {
     const ahora = ejemplosDelTaller(def);
     expect(Object.keys(EJEMPLOS).length).toBeGreaterThan(0);
-    for (const [id, s] of Object.entries(EJEMPLOS)) expect(JSON.parse(aTexto(ahora[id]!())), id).toEqual(s);
+    for (const [id, s] of Object.entries(EJEMPLOS)) expect(JSON.parse(sinVivas(aTexto(ahora[id]!()))), id).toEqual(s);
   });
   it.each(Object.keys(EJEMPLOS))('ejemplo %s', (id) => {
     const r = abrir(EJEMPLOS[id]!);

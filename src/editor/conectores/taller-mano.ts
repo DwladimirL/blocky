@@ -1,7 +1,8 @@
 // Nodo `encaje-conectores` (F16, D-138 a D-140): la capa del taller que lleva la pieza en la mano. Une `ManoEncaje` (que decide dónde cae la pieza) con el dedo, el
 // ratón y los mandos de la barra. Sin una pantalla enganchada (`ponerPantallaMano`) no hace nada y el taller coloca como en F10.
-import { Vector3 } from 'three';
+import { Ray, Vector3 } from 'three';
 import { esChica } from '../../catalogo/chicas/comunes';
+import { papelDeTransmision } from '../../catalogo/transmision-armada/piezas';
 import { acotarMedida, medidasAjustablesDe, type MedidasPieza } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import { papelDeTipo } from '../../contratos/motor-chico';
@@ -12,6 +13,7 @@ import type { DiferenciaStats } from '../../contratos/stats';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { diferenciaGrafos } from '../../stats/calculo';
 import type { Engrane } from '../../vehiculo/engranar';
+import { cajaPieza } from '../../vehiculo/geometria';
 import type { Candidata } from '../candidata';
 import { arregloEnMano } from '../motor-chico/lugar';
 import { grafoConMano } from './candidatas';
@@ -25,6 +27,8 @@ import type { FormaDeEncajar, LuzConector, PunteroMano, ResultadoMano, SitioDeMa
 import { ManoEncaje } from './mano';
 import { esFemenino, nombreCortoDe, nombreCortoDeTipo } from './nombres';
 import { conectoresPuestos, type CaraPuesta } from './puestos';
+import type { EnManoTransmision } from './sitios-transmision';
+import { vaAntesDe } from './textos-transmision';
 
 /** A esta distancia de la pieza que se lleva, el dedo la toma aunque no toque ninguna otra, en px. */
 const RADIO_TOMAR_PX = 48;
@@ -59,6 +63,8 @@ export interface VistaMano {
   suelto: boolean;
   eje: EjeGiro | null;
   espejo: boolean;
+  /** F19 (D-174): lo de una pieza de la transmisión; `antes`, qué le hace falta si no tiene ni un sitio. */
+  transmision?: (EnManoTransmision & { antes: string | null }) | null;
   /** Con el espejo, ¿sale su gemela del otro lado? (no si la pieza cruza el plano). */
   gemela: boolean;
 }
@@ -152,7 +158,29 @@ export abstract class TallerMano extends TallerSeleccion {
     this.mano.ponerSuelto(this.sueltoAlt);
     this.escena.ocultarPuntos(!!p && this.mano.tieneConectores);
     if (lugar && this.conEncaje) return this.mostrarMano(this.mano.ponerEn(lugar.sitio, this.punteroAhora()));
+    if (this.mano.esDeTransmision && !p!.copia && this.conEncaje) {
+      // F19 (D-174): sale ya en su mejor sitio; falta tocarla.
+      const r = this.mano.ponerEn({ tipo: 'transmision', clave: null }, this.punteroAhora());
+      if (r.candidata && r.transmision && r.encaje.estado === 'conector') return this.mostrarMano(r);
+      this.mano.alejar();
+    }
     this.publicarMano();
+  }
+
+  /** F19: el vehículo como queda si se suelta la pieza de la transmisión que va en la mano, y cuál es; null sin una. */
+  get transmisionEnMano(): { grafo: GrafoVehiculo; pieza: Uid; dice: EnManoTransmision | null } | null {
+    const c = this.conMano ? this.candidata : null;
+    if (!c || !papelDeTransmision(c.pieza.tipo)) return (this.comoQuedaTransmision = null);
+    // Se pregunta en cada cuadro: con la mano quieta, la candidata es la misma.
+    if (this.comoQuedaTransmision?.de !== c) this.comoQuedaTransmision = { de: c, grafo: grafoConMano(this.modelo.vista as GrafoVehiculo, c), pieza: c.pieza.uid, dice: this.mano?.resultado?.transmision ?? null };
+    return this.comoQuedaTransmision;
+  }
+  private comoQuedaTransmision: { de: Candidata; grafo: GrafoVehiculo; pieza: Uid; dice: EnManoTransmision | null } | null = null;
+
+  /** F19: qué hacer cuando una pieza de la transmisión queda puesta. Lo engancha `src/arranque/transmision.ts`. */
+  private alUnirTransmision: ((pieza: Uid, donde: Vec3) => void) | null = null;
+  fijarAlUnirTransmision(f: ((pieza: Uid, donde: Vec3) => void) | null): void {
+    this.alUnirTransmision = f;
   }
 
   // ——— F17: la pieza que falta sale ya en su lugar (D-152) y se le cambian las medidas en la mano (D-149) ———
@@ -193,8 +221,17 @@ export abstract class TallerMano extends TallerSeleccion {
     const c = this.candidata!.pieza;
     const p = this.escena.aPantalla(c.posicion);
     if (Math.hypot(p.x - x, p.y - y) <= RADIO_TOMAR_PX) return true;
+    if (papelDeTransmision(c.tipo)) return this.tocaSuVolumen(x, y);
     const toca = this.escena.raycastPiezas(x, y);
     return !!toca && papelDeTipo(c.tipo) !== null && papelDeTipo(this.modelo.vista.piezas.find((q) => q.uid === toca.pieza)?.tipo ?? '') !== null;
+  }
+
+  /** ¿Pasa el rayo por la caja de la pieza en la mano? Un cardán es largo: se toca en cualquier punto. */
+  private tocaSuVolumen(x: number, y: number): boolean {
+    const c = this.candidata!.pieza;
+    const d = this.def(c.tipo);
+    const { origen, dir } = this.escena.rayoPantalla(x, y);
+    return !!d && new Ray(new Vector3(...origen), new Vector3(...dir).normalize()).intersectsBox(cajaPieza(d, c).expandByScalar(0.04));
   }
 
   /** La pieza en la mano con sus medidas, como si ya estuviera puesta; null con la mano vacía. */
@@ -272,11 +309,19 @@ export abstract class TallerMano extends TallerSeleccion {
       luces: r?.luces ?? [],
       chica: !!d && esChica(d),
       engrane: r?.engrane ?? null,
+      transmision: this.deTransmision(r),
       suelto: this.mano!.suelto,
       eje: this.mano!.eje,
       espejo: this.espejo,
       gemela: this.espejo && !this.llevaPuestas && !!c && !!fantasmaGemelo(this.modelo.vista as GrafoVehiculo, this.def, c.pieza),
     });
+  }
+
+  private deTransmision(r: ResultadoMano | null): VistaMano['transmision'] {
+    const papel = this.mano!.esDeTransmision ? papelDeTransmision((this.herramienta as { id: string }).id) : null;
+    if (!papel) return null;
+    if (r?.transmision) return { ...r.transmision, antes: null };
+    return { papel, aviso: null, semiejes: 0, largoM: null, grados: null, antes: vaAntesDe(this.modelo.vista as GrafoVehiculo, this.def, papel) };
   }
 
   /** F18 (D-165): qué pasa si se deja en el suelo. */
@@ -430,6 +475,7 @@ export abstract class TallerMano extends TallerSeleccion {
   }
 
   protected avisarEncaje(c: Candidata, guia: GuiaEncaje): void {
+    if (papelDeTransmision(c.pieza.tipo) && this.alUnirTransmision) return this.alUnirTransmision(c.pieza.uid, c.pieza.posicion);
     const u = c.uniones[0];
     const agarre = this.caraDe(c.objetivo!.pieza, c.objetivo!.punto);
     const cara = agarre as CaraPuesta | null;

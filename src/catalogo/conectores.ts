@@ -220,12 +220,14 @@ function fueraDeBocas(bocas: readonly Conector[], centro: Vector3, n: Vector3): 
 
 /**
  * Las caras planas de una pieza donde van botones: las que tienen un punto de unión fijo con nombre y al menos 0,125 m por lado (0,025 en una pieza chica, F17). No llevan una cara curva, una
- * con agujeros (ahí entra un eje, no un botón) ni las ruedas, hélices y cintas, que no se arman por sus caras. Marco local, sin el reflejo de `espejada`.
+ * con agujeros (ahí entra un eje, no un botón) ni las ruedas, hélices, cintas y piezas de la transmisión, que no se arman por sus caras. Marco local, sin el reflejo de `espejada`.
  */
 export function carasDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): CaraPlana[] {
   const d = defAjustada(deFabrica, p);
-  if (d.categoria === 'rueda' || d.categoria === 'rueda-tren' || d.helice || d.cinta) return [];
-  const puntos = puntosLocales(d, p).filter((x) => x.tipos.includes('fija') && !x.id.startsWith('agujero-'));
+  if (d.categoria === 'rueda' || d.categoria === 'rueda-tren' || d.categoria === 'transmision-armada' || d.helice || d.cinta) return [];
+  // Un punto que es solo el de una brida no lleva botones: ahí se atornilla otra brida.
+  const deBrida = new Set(d.conectores?.filter((c) => c.clase === 'brida' && c.id === c.punto).map((c) => c.punto));
+  const puntos = puntosLocales(d, p).filter((x) => x.tipos.includes('fija') && !x.id.startsWith('agujero-') && !deBrida.has(x.id));
   const col = colliderEscalado(d, p);
   const tallada = triangulosTallados(d, p);
   const ahusada = !tallada && !!p.parametros?.ahusado;
@@ -300,10 +302,19 @@ function declarados(d: DefinicionPieza, p: PiezaColocada): Conector[] {
   });
 }
 
-/** Los conectores por los que pasa algo (eje, pasador y agujero), sin los botones. Marco local. */
+/** F19 (D-173): las bridas de una pieza, por donde le pasa el giro a otra. Marco local. */
+export function bridasDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Conector[] {
+  const d = defAjustada(deFabrica, p);
+  return d.conectores?.some((c) => c.clase === 'brida') ? declarados(d, p).filter((c) => c.clase === 'brida') : [];
+}
+
+/** ¿Declara la definición sus conectores a mano? Una brida no cuenta: se suma a los que la pieza ya tenía. */
+const conPropios = (d: DefinicionPieza): boolean => !!d.conectores?.some((c) => c.clase !== 'brida');
+
+/** Los conectores por los que pasa algo (eje, pasador y agujero), sin los botones ni las bridas (`bridasDePieza`). Marco local. */
 export function pasantesDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Conector[] {
   const d = defAjustada(deFabrica, p);
-  if (d.conectores) return declarados(d, p).filter((c) => c.clase !== 'boton');
+  if (conPropios(d)) return declarados(d, p).filter((c) => c.clase !== 'boton' && c.clase !== 'brida');
   return [...agujerosDe(d, p), ...ejeDe(d, p)];
 }
 
@@ -315,6 +326,6 @@ export function botonDeCara(c: CaraPlana, lugar: number): Conector {
 /** Todos los conectores de una pieza (D-137): los pasantes y los botones de sus caras. Con `conectores` en la definición, son esos y no los calculados. */
 export function conectoresDePieza(deFabrica: DefinicionPieza, p: PiezaColocada): Conector[] {
   const d = defAjustada(deFabrica, p);
-  if (d.conectores) return declarados(d, p);
-  return [...pasantesDePieza(d, p), ...carasDePieza(d, p).flatMap((c) => c.lugares.map((i) => botonDeCara(c, i)))];
+  if (conPropios(d)) return declarados(d, p);
+  return [...pasantesDePieza(d, p), ...carasDePieza(d, p).flatMap((c) => c.lugares.map((i) => botonDeCara(c, i))), ...bridasDePieza(d, p)];
 }

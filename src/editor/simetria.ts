@@ -13,6 +13,8 @@
 //   una rótula o un acople es un eje de giro (pseudovector: −M·e), así el mismo ángulo, las mismas rpm, el reposo y el activo dan el movimiento en espejo.
 // - Las piezas con sentido de giro (`reflejoPorDefecto` = `giro`) no cambian sus datos: su giro en espejo lo da la pose reflejada (la física de
 //   ruedas mide su eje con el sentido que empuja hacia +Z) y, en las que giran sobre un eje propio, la regla de la marca para la física (pedida al cierre).
+import { girosConSusPiezas, type ExtremoGiro } from '../contratos/transmision';
+import { bridaDe, bridasPuestas } from './conectores/cadena';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import { reflejoPorDefecto } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
@@ -206,6 +208,28 @@ function reflejarUniones(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: B
   return { nuevas, sinOtroLado };
 }
 
+/** F19 (D-173): los giros de las originales, entre las copias: cada punta va a la brida que quedó en su reflejo. Uno hacia una pieza sin otro lado no se refleja. */
+function reflejarGiros(gOrigen: GrafoVehiculo, g: GrafoVehiculo, def: BuscarDef, mapa: ReadonlyMap<Uid, Uid>): void {
+  const punta = (e: ExtremoGiro): ExtremoGiro | null => {
+    const pieza = mapa.get(e.pieza) ?? parejaDe(gOrigen, def, e.pieza);
+    const suya = bridaDe(def, gOrigen.piezas.find((p) => p.uid === e.pieza), e.brida);
+    if (!pieza) return null;
+    // Una rueda solo tiene su eje.
+    if (!suya) return { pieza, brida: e.brida };
+    const buscado = suya.posicion.clone().setX(-suya.posicion.x);
+    const p = g.piezas.find((x) => x.uid === pieza);
+    const otra = p && bridasPuestas(def, p).find((b) => b.posicion.distanceTo(buscado) <= TOLERANCIA_PUNTO_M);
+    return otra ? { pieza, brida: otra.brida } : null;
+  };
+  const usadas = new Set((g.giros ?? []).flatMap((x) => [x.a, x.b]).map((e) => `${e.pieza}/${e.brida}`));
+  for (const x of gOrigen.giros ?? []) {
+    if (!mapa.has(x.a.pieza) && !mapa.has(x.b.pieza)) continue;
+    const [a, b] = [punta(x.a), punta(x.b)];
+    if (!a || !b || [a, b].some((e) => usadas.has(`${e.pieza}/${e.brida}`))) continue;
+    g.giros = [...(g.giros ?? []), { ...x, uid: nuevoUid(g, 'g'), a, b }];
+  }
+}
+
 /** Cables y controles de las originales, para las copias (un cable a una pieza sin copia va a su pareja, si la tiene). */
 function reflejarCablesYControles(gOrigen: GrafoVehiculo, g: GrafoVehiculo, def: BuscarDef, mapa: ReadonlyMap<Uid, Uid>): void {
   const otroLado = (uid: Uid) => mapa.get(uid) ?? parejaDe(gOrigen, def, uid);
@@ -354,6 +378,7 @@ function reflejarConjunto(base: GrafoVehiculo, gOrigen: GrafoVehiculo, def: Busc
   const tocan = gOrigen.uniones.filter((u) => mapa.has(u.a.pieza) || mapa.has(u.b.pieza));
   const { nuevas: reflejadas, sinOtroLado } = reflejarUniones(gOrigen, g, def, tocan, mapa);
   const nuevas = [...reflejadas, ...unirPorContacto(g, def, copias)];
+  reflejarGiros(gOrigen, g, def, mapa);
   reflejarCablesYControles(gOrigen, g, def, mapa);
   const avisos: string[] = [];
   if (sinOtroLado) avisos.push(sinOtroLado === 1 ? '1 unión va a una pieza sin otro lado: la copia no la lleva.' : `${sinOtroLado} uniones van a piezas sin otro lado: la copia no las lleva.`);
@@ -365,7 +390,7 @@ function reflejarConjunto(base: GrafoVehiculo, gOrigen: GrafoVehiculo, def: Busc
 // — Espejo en vivo —
 
 /** Los campos que, si cambian, se repiten en la gemela. */
-const CAMPOS_ESPEJO = ['posicion', 'rotacion', 'enGrilla', 'parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda', 'escape'] as const;
+const CAMPOS_ESPEJO = ['posicion', 'rotacion', 'enGrilla', 'parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda', 'escape', 'transmision'] as const;
 
 function cambio(a: PiezaColocada, b: PiezaColocada): boolean {
   return CAMPOS_ESPEJO.some((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
@@ -499,6 +524,10 @@ function quitarDeGrafo(grafo: GrafoVehiculo, uids: readonly Uid[]): GrafoVehicul
   g.uniones = g.uniones.filter((u) => !fuera.has(u.a.pieza) && !fuera.has(u.b.pieza));
   g.cables = g.cables.filter((c) => !fuera.has(c.desde) && !fuera.has(c.hasta));
   g.controles = g.controles.filter((c) => !fuera.has(c.pieza));
+  if (g.giros) {
+    g.giros = girosConSusPiezas(g.giros, g.piezas);
+    if (!g.giros.length) delete g.giros;
+  }
   if (g.anclaBanco && fuera.has(g.anclaBanco)) delete g.anclaBanco;
   return limpiarGemelas(g);
 }

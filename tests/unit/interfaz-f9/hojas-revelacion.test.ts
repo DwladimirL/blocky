@@ -135,11 +135,11 @@ describe('Conectar · Unir: 10 a la vista con Unir y Soldar, «Unir» siempre a 
     expect(h).not.toContain('data-unir-eje');
   });
 
-  it('plegado: «Lo que armaste», Quitar unión, De nuevo, Mecanismos en vivo y la guía', () => {
+  it('plegado: «Lo que armaste», Quitar unión, De nuevo y la guía', () => {
     const h = htmlUnir(UNIR, { abierto: false });
     const n = contarControles(h) - plegado(h);
-    expect(n).toBe(5);
-    expect(h).toMatch(/Más \(5\) ▾/);
+    expect(n).toBe(4);
+    expect(h).toMatch(/Más \(4\) ▾/);
   });
 });
 

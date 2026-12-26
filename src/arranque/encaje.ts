@@ -8,7 +8,6 @@ import { nombreCortoDe } from '../editor/conectores/nombres';
 import type { VistaMano } from '../editor/conectores/taller-mano';
 import { masaDePiezasKg } from '../ensambles/guardar';
 import { FPS_BAJAR, FPS_SUBIR } from '../rendimiento/calidad';
-import { mecanismosEnVivo } from '../rendimiento/ajustes';
 import { formatear } from '../ui/cifras';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
 import { BarraMano, CifrasDeMano, textoEncajada, textoPlaca } from '../ui/mano-encaje';
@@ -81,7 +80,7 @@ export function registrarEncaje(ctx: Contexto): void {
       const no = conjunto ? taller.motivoDeMontaje : null;
       const g = modelo.vista as GrafoVehiculo;
       const puesta = v && ((v.conectores ?? 0) > 1 || (v.tipo === TIPO_DE_PAPEL.piston && v.encaje.estado === 'conector')) ? v.encaje.candidatos[v.encaje.elegido ?? 0]?.puesta.pieza : undefined;
-      barra.mostrar(v, v && no ? { icono: 'no', texto: no.texto, motivo: no.motivo as 'choca' } : v && textoPlaca(v, { enVivo: mecanismosEnVivo(), hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(g, def, uid), peso: v.chica && !conjunto && taller.piezaDeMano ? `${formatear(masaDePiezasKg([{ ...taller.piezaDeMano, uid: '', posicion: [0, 0, 0], rotacion: [0, 0, 0], enGrilla: false }], def), 1)} kg` : null, antes: vaAntes(v.tipo), lazo: puesta === undefined ? null : textoLazo(g, def, v.tipo, puesta), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
+      barra.mostrar(v, v && no ? { icono: 'no', texto: no.texto, motivo: no.motivo as 'choca' } : v && textoPlaca(v, { hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(g, def, uid), peso: v.chica && !conjunto && taller.piezaDeMano ? `${formatear(masaDePiezasKg([{ ...taller.piezaDeMano, uid: '', posicion: [0, 0, 0], rotacion: [0, 0, 0], enGrilla: false }], def), 1)} kg` : null, antes: vaAntes(v.tipo), lazo: puesta === undefined ? null : textoLazo(g, def, v.tipo, puesta), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
       if (v) barra.tomarFoco();
       pedirCifras();
       ctx.alCambiarCandidata();

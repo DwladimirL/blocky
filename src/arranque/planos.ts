@@ -4,12 +4,14 @@
 // Sin IndexedDB todo cae a la memoria de la pestaña y se avisa una vez («no se guarda al cerrar»).
 // BL-T15-ENLACE (D-13): «Copiar enlace» (el plano comprimido en la dirección, `planos/enlace.ts` + `ui/compartir.ts`) y abrir uno al llegar o al pegarlo.
 // BL-MJ-15: «Plano con cotas…» en el panel de Planos (hoja A4 con vistas y cotas, `planos/dibujo/` + `ui/dibujo-tecnico.ts`), e importar guarda en «Planos».
+// F19 (D-178): un plano de antes pregunta si se sueltan sus mecanismos; «Dejar igual» queda en él. Aquí se engancha su pantalla (`editor/taller/vivos-pantalla.ts`).
 // F18 (D-160): con un kit a medio armar se guarda también su referencia (`armando`), en el plano y en el autoguardado; al abrirlo el kit sigue donde iba.
 import { etapasDe, motivoDescartesF18 } from '../contratos/kit';
 import { leerArmandoDePlano, type PlanoGuardado } from '../contratos/planos';
 import { motivoDescartesF19 } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { ResultadoAccion } from '../editor/seleccion';
+import { PantallaVivos } from '../editor/taller/vivos-pantalla';
 import { convertirEnKit, kitDeConjunto, resumenDeKit } from '../kits';
 import { recortarMecanicaDeGrafo } from '../editor/motor';
 import { dibujarHoja, nombreArchivoSvg } from '../planos/dibujo/hoja';
@@ -50,6 +52,29 @@ function borrarCopiaRescate(): void {
 
 export function registrarPlanos(ctx: Contexto): void {
   const { escena, modelo, def, almacen, ui, taller } = ctx;
+  const vivos = new PantallaVivos({
+    raiz: ctx.raiz,
+    escena,
+    modelo,
+    def,
+    taller,
+    enTaller: () => !ctx.prueba && !ctx.modoViaAbierto(),
+    prueba: () => (ctx.prueba && ctx.pruebaGrafo ? { sesion: ctx.prueba, grafo: ctx.pruebaGrafo, rigidas: ctx.prueba.telemetria.articulacionesRigidas ?? [] } : null),
+    volverAlTaller: () => ctx.volverAlTaller(),
+    deshacer: () => modelo.deshacer(),
+    alDejarIgual: () => void recordarDejarIgual().catch(() => undefined),
+  });
+  const mostrarSeleccion = ui.mostrarSeleccion.bind(ui);
+  ui.mostrarSeleccion = (datos) => mostrarSeleccion(vivos.conRigidez(datos));
+  ctx.pintarSeleccion();
+  /** El plano guardado del vehículo por el que se pregunta; null si no está en Planos. */
+  let planoAbierto: string | null = null;
+  /** «Dejar igual» se recuerda en el plano guardado: solo se le suma la marca. */
+  async function recordarDejarIgual(): Promise<void> {
+    const p = planoAbierto ? await almacen?.cargar(planoAbierto) : null;
+    if (p) await almacen!.guardar({ ...p, vehiculo: { ...p.vehiculo, grafo: { ...p.vehiculo.grafo, vivasDecididas: true } } });
+  }
+
   async function abrirPlanos(): Promise<void> {
     if (!almacen) return ui.aviso('Este navegador no deja guardar planos (IndexedDB).', 'mal');
     // F18: de las instrucciones se sale con el kit ya guardado; su foto y su lista son las del vehículo entero.
@@ -80,6 +105,7 @@ export function registrarPlanos(ctx: Contexto): void {
     const previo = await almacen.porNombre(nombre);
     const plano = crearPlano(modelo.grafo, nombre, foto(), previo?.id, previo?.creado, ctx.kit?.armando);
     await almacen.guardar(plano);
+    planoAbierto = plano.id;
     ui.mostrarPlanos(await almacen.listar());
     if (await almacen.listo()) ui.aviso(`Plano «${nombre}» guardado en este navegador. Exportar deja una copia en archivo.`);
     else ui.aviso(`Plano «${nombre}» guardado solo en esta pestaña: no se guarda al cerrar (el navegador no deja guardar). Exportar deja una copia en archivo.`, 'mal');
@@ -90,7 +116,7 @@ export function registrarPlanos(ctx: Contexto): void {
     const p = await almacen.cargar(id);
     if (!p) return ui.aviso('No encontré ese plano.', 'mal');
     soltarHoja();
-    if (abrirGrafo(p.vehiculo, p.nombre, undefined, p.armando) && !p.miniatura) fotoQueFalta(p.id);
+    if (abrirGrafo(p.vehiculo, p.nombre, undefined, p.armando, p.id) && !p.miniatura) fotoQueFalta(p.id);
   }
 
   /**
@@ -115,7 +141,7 @@ export function registrarPlanos(ctx: Contexto): void {
   }
 
   /** Abre el vehículo, y el kit que se armaba sobre él si viene; true si se abrió. */
-  function abrirGrafo(datos: unknown, nombre: string, avisoBien: string | null = `Plano «${nombre}» cargado.`, armando?: PlanoGuardado['armando']): boolean {
+  function abrirGrafo(datos: unknown, nombre: string, avisoBien: string | null = `Plano «${nombre}» cargado.`, armando?: PlanoGuardado['armando'], id?: string): boolean {
     const r = leerGrafo(datos, (t) => !!def(t));
     if (!r.ok) {
       ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
@@ -138,6 +164,8 @@ export function registrarPlanos(ctx: Contexto): void {
     if (r.soloLectura) ui.aviso(`Abierto en solo lectura: ${r.motivo}.`, 'mal');
     else if (avisoBien !== null) ui.aviso(avisoBien);
     if (armando) seguirKit(armando);
+    planoAbierto = id ?? null;
+    vivos.alAbrir();
     return true;
   }
 
@@ -237,6 +265,7 @@ export function registrarPlanos(ctx: Contexto): void {
     if (!almacen) return ctx.instrucciones?.ofrecerArmar();
     try {
       const { plano, copia } = await guardarImportado(almacen, modelo.grafo, nombre, archivo.id, null, ctx.kit?.armando ?? null);
+      planoAbierto = plano.id;
       if (plano.nombre !== modelo.grafo.nombre) modelo.renombrar(plano.nombre);
       ui.aviso(copia ? `Guardado en Planos como «${plano.nombre}» (ya había uno igual).` : `Guardado en Planos como «${plano.nombre}».`);
       ui.mostrarPlanos(await almacen.listar());

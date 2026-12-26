@@ -6,6 +6,7 @@ import { carasDePieza, pasantesDePieza, type CaraPlana } from '../../catalogo/co
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import { PASO_CUADRICULA_FINO_M, parejaDeConectores, recorridoEnCamisa, type Conector, type NoEncaja } from '../../contratos/conectores';
+import type { Giro } from '../../contratos/transmision';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { engranesDe, unionesDeEngrane, type Engrane } from '../../vehiculo/engranar';
@@ -62,13 +63,19 @@ export interface CandidataMano extends Candidata {
 export interface LoQueSeMueve {
   piezas: PiezaColocada[];
   uniones: Union[];
+  /** F19 (D-173): las uniones de antes que deja la pieza nueva (la del motor con la caja, al poner el acople en medio). */
+  sinUniones?: readonly Uid[];
+  /** F19: los giros como quedan, todos. Ausente, los de antes. */
+  giros?: Giro[];
 }
 
 /** El vehículo con lo que se corre ya en su sitio nuevo; el mismo si no se corre nada. Pura. */
 export function conLoMovido(grafo: GrafoVehiculo, m: LoQueSeMueve | undefined): GrafoVehiculo {
   if (!m) return grafo;
   const cambia = <T extends { uid: Uid }>(todas: T[], nuevas: T[]) => todas.map((x) => nuevas.find((n) => n.uid === x.uid) ?? x);
-  return { ...grafo, piezas: cambia(grafo.piezas, m.piezas), uniones: cambia(grafo.uniones, m.uniones) };
+  const { giros: antes, ...resto } = grafo;
+  const giros = m.giros ?? antes;
+  return { ...resto, ...(giros?.length ? { giros } : {}), piezas: cambia(grafo.piezas, m.piezas), uniones: cambia(grafo.uniones, m.uniones).filter((u) => !m.sinUniones?.includes(u.uid)) };
 }
 
 /** El vehículo con la pieza de la mano puesta y lo que se corrió para que encajara. Pura. */

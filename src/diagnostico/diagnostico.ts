@@ -15,9 +15,12 @@ import type { Uid } from '../contratos/comunes';
 import type { EstadoActuador, SoltadaPrueba, Telemetria } from '../contratos/fisica';
 import type { HojaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { calcularTren, planTren } from '../fisica/tren-motriz';
+import { calcularTren, esMotorDeCilindros, planTren } from '../fisica/tren-motriz';
 import { esCategoriaRueda, parametrosDeRueda } from '../fisica/ruedas';
+import { causaDeUso, type FaltaGiro, type UsoPieza } from '../contratos/transmision';
+import { cifrasTransmision } from '../stats/transmision';
 import { motoresConCombustible } from '../stats/tren';
+import { arbolesDeGiro, grafoSinBridas } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { vehiculoUnido } from '../vehiculo/unido';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
@@ -123,7 +126,7 @@ export function elegirCausantes(candidatas: readonly (Candidata | null)[]): Caus
 /** El motor (de cilindros o eléctrico) que da el par que la cuesta pide: sus uids, para marcarlos. */
 function motoresDelPar(grafo: GrafoVehiculo, def: BuscarDef): Uid[] {
   // Uno armado a mano cuenta con el uid de su primer cilindro, como en el tren motriz.
-  const armados = motoresArmados(grafo, def).map((m) => m.cilindros[0]!.cilindro);
+  const armados = motoresArmados(grafoSinBridas(grafo), def).map((m) => m.cilindros[0]!.cilindro);
   return grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' || def(p.tipo)?.categoria === 'motor-cilindros' || armados.includes(p.uid)).map((p) => p.uid);
 }
 
@@ -133,7 +136,9 @@ const QUE_HACER_POR_CABLE = '. El motor va por cable, sin reducción: ponle más
 /** El par que los motores eléctricos con energía dan a las ruedas, en N·m (el stat `par` de cada uno). */
 function parElectricoNm(hoja: Pick<HojaStats, 'potencia'>, grafo: GrafoVehiculo, def: BuscarDef): number | null {
   if (hoja.potencia.valor === null) return null;
-  const par = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor').reduce((s, p) => s + (def(p.tipo)?.stats.find((x) => x.clave === 'par')?.valor ?? 0), 0);
+  // F19: el de una transmisión armada no mueve nada por cable; si llega a las ruedas, su par ya está en `parRueda`.
+  const conTransmision = new Set(arbolesDeGiro(grafo, def).map((a) => a.motor));
+  const par = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' && !conTransmision.has(p.uid)).reduce((s, p) => s + (def(p.tipo)?.stats.find((x) => x.clave === 'par')?.valor ?? 0), 0);
   return par > 0 ? par : null;
 }
 
@@ -153,7 +158,7 @@ export function datosDeCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaSt
     radioM: base.radioM ?? (radios.length ? Math.min(...radios) : null),
     parRuedaNm: par,
     ruedasMotrices: base.ruedasMotrices || (par !== null ? ruedas.length : 0),
-    ...(par === null ? { motivoPar: hoja.potencia.motivo ?? hoja.parRueda.motivo ?? 'no hay motor con energía' } : {}),
+    ...(par === null ? { motivoPar: base.porMarcha ? (base.motivoPar ?? 'la transmisión no llega a las ruedas') : hoja.potencia.motivo ?? hoja.parRueda.motivo ?? 'no hay motor con energía' } : {}),
   };
 }
 
@@ -255,6 +260,25 @@ function usoDePiezas(grafo: GrafoVehiculo, def: BuscarDef, uso: readonly { uid: 
   }
 }
 
+/** F19 (D-180): lo que se le exige a cada pieza de una transmisión, con su cifra. Un cardán puede fallar por girar de más: se dice en rpm. El embrague que no alcanza patina, y también se dice. */
+function usoDeTransmision(grafo: GrafoVehiculo, def: BuscarDef, usos: readonly UsoPieza[], marcas: Marcas, candidatas: (Candidata | null)[]): void {
+  for (const u of usos) {
+    const nombre = nombreParaAviso(grafo, def, u.pieza);
+    const cifra = `${formato(Math.round(u.llega))} ${u.unidad} de ${formato(Math.round(u.aguanta))} ${u.unidad}`;
+    const pasado = u.papel === 'acople' ? 'patina: no pasa todo el par del motor' : causaDeUso(u) === 'gira' ? 'gira más rápido de lo que aguanta' : 'pasa lo que aguanta';
+    const motivo = u.uso > 1 ? `${nombre} ${pasado}: usa el ${porcentaje(u.uso)} (${cifra})` : `${nombre} usa el ${porcentaje(u.uso)} de lo que aguanta (${cifra})`;
+    marcas.poner(u.pieza, u.uso, motivo);
+    candidatas.push(candidataDePieza(u.pieza, u.uso, motivo));
+  }
+}
+
+/** F19: la transmisión no llega a las ruedas: no pasa nada de lo pedido, y se nombra la pieza y lo que falta. */
+function faltaEnTransmision(grafo: GrafoVehiculo, def: BuscarDef, falta: FaltaGiro, marcas: Marcas, candidatas: (Candidata | null)[]): void {
+  const motivo = `${nombreParaAviso(grafo, def, falta.pieza)}: ${falta.motivo}`;
+  marcas.poner(falta.pieza, 99, motivo);
+  candidatas.push({ puntaje: 1, causante: { uid: falta.pieza, motivo } });
+}
+
 /** Un actuador que no levanta su carga: `fuerza-actuador`, con lo que pide la carga y lo que da el actuador. */
 function usoDeActuadores(grafo: GrafoVehiculo, def: BuscarDef, actuadores: readonly EstadoActuador[], marcas: Marcas, candidatas: (Candidata | null)[]): void {
   for (const a of actuadores) {
@@ -289,6 +313,8 @@ export function diagnosticarTaller(completo: GrafoVehiculo, def: BuscarDef, hoja
 
   // Piezas del camino de fuerza: el par que les toca a pleno acelerador, de arranque (las ruedas aún no giran).
   const plan = planTren(grafo, def);
+  const transmisiones = cifrasTransmision(completo, def);
+  if (transmisiones.length > 0) plan.motores = plan.motores.filter((m) => !transmisiones.some((t) => t.motor === m.uid));
   if (plan.motores.length > 0) {
     const conComb = motoresConCombustible(grafo, def);
     const acelerador: Record<Uid, number> = {};
@@ -300,6 +326,15 @@ export function diagnosticarTaller(completo: GrafoVehiculo, def: BuscarDef, hoja
     const salida = calcularTren(plan, { acelerador, combustible: combustibleMotor });
     usoDePiezas(grafo, def, salida.usoCapacidad, salida.limites.map((l) => ({ uid: l.uid, tipo: 'motor-ahogado' as const, pedidoNm: l.pedidoNm, capacidadNm: l.capacidadNm })), marcas, candidatas);
     combustible(grafo, def, hoja, salida.sinCombustible, marcas, candidatas, sinCifra);
+  }
+  // F19 (D-180): la transmisión armada: lo que le falta para llegar a las ruedas, o cuánto se le exige a cada pieza en lo peor que le toca.
+  const quema = transmisiones.length > 0 ? motoresConCombustible(grafo, def) : null;
+  for (const t of transmisiones) {
+    // Una unión rota ya quedó dicha arriba, con su cifra.
+    if (t.falta && rotas.some((r) => r.pieza === t.falta!.pieza)) continue;
+    if (t.falta) faltaEnTransmision(completo, def, t.falta, marcas, candidatas);
+    else usoDeTransmision(grafo, def, t.usos, marcas, candidatas);
+    if (esMotorDeCilindros(grafo, def, t.motor) && !quema!.has(t.motor)) combustible(grafo, def, hoja, [t.motor], marcas, candidatas, sinCifra);
   }
 
   parDeCuesta(grafo, def, hoja, CUESTA_REFERENCIA_GRADOS, marcas, candidatas, sinCifra);
@@ -317,7 +352,10 @@ function unionesRotas(grafo: GrafoVehiculo, def: BuscarDef, golpes: ReadonlyMap<
   const rotas = unionesRotasDelGrafo(grafo, def, golpes);
   for (const r of rotas) {
     const nombre = nombreParaAviso(grafo, def, r.pieza);
-    const cifra = cifraUnionRota(r);
+    // Sin golpe, una pieza de la transmisión se rompió por torsión: los N que aguanta su unión no son la causa. La cifra buena, en N·m, la da su panel.
+    const u = grafo.uniones.find((x) => x.uid === r.union)!;
+    const porTorsion = r.golpeN === null && [u.a.pieza, u.b.pieza].some((uid) => def(grafo.piezas.find((p) => p.uid === uid)?.tipo ?? '')?.piezaTransmision);
+    const cifra = porTorsion ? null : cifraUnionRota(r);
     const uso = r.golpeN !== null && r.capacidadN !== null && r.capacidadN > 0 ? Math.max(1, r.golpeN / r.capacidadN) : 1;
     const motivo = `${nombre}: unión rota${cifra ? ` · ${cifra}` : ''}. ${PISTA_UNION_ROTA}.`;
     marcas.poner(r.pieza, uso, motivo);
@@ -439,7 +477,19 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   const candidatas: (Candidata | null)[] = [];
   const sinCifra: SinCifra[] = [];
 
-  usoDePiezas(grafo, def, t.usoCapacidad ?? [], t.limites, marcas, candidatas);
+  // F19: las piezas de una transmisión armada van aparte, con su cifra; si algo cortó el camino, manda eso.
+  const deTransmision = new Set((t.transmisiones ?? []).flatMap((x) => x.usos.map((u) => u.pieza)));
+  usoDePiezas(grafo, def, (t.usoCapacidad ?? []).filter((u) => !deTransmision.has(u.uid)), t.limites, marcas, candidatas);
+  for (const x of t.transmisiones ?? []) {
+    // En la prueba el embrague patina en cada arranque: es lo suyo, y no se marca.
+    usoDeTransmision(grafo, def, x.usos.filter((u) => u.papel !== 'acople'), marcas, candidatas);
+    for (const r of x.rotas) {
+      const motivo = `${nombreParaAviso(grafo, def, r.pieza)} se rompió: le llegaron ${formato(Math.round(r.llega))} ${r.unidad} y aguanta ${formato(Math.round(r.aguanta))} ${r.unidad}`;
+      marcas.poner(r.pieza, 99, motivo);
+      candidatas.push({ puntaje: 1, causante: { uid: r.pieza, motivo } });
+    }
+    if (x.falta && !x.rotas.length) faltaEnTransmision(grafo, def, x.falta, marcas, candidatas);
+  }
   usoDeActuadores(grafo, def, t.actuadores ?? [], marcas, candidatas);
   combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
   // BL-VR-39: en un convoy, `unido` trae también las piezas de los vagones y la hoja es solo la de esta creación: se cuentan las suyas.
@@ -454,7 +504,7 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   const hundido = hunde !== null && (e.sumergida ?? sumergidaDePrueba) > SUMERGIDA_SIN_CUESTA;
 
   const m = memoriaDePrueba(grafo, def, hoja, t, e.tiempoMs);
-  const aviso = m.detector.leer({ acelerador: hundido ? 0 : e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}) });
+  const aviso = m.detector.leer({ acelerador: hundido ? 0 : e.acelerador, inclinacionGrados: t.inclinacionGrados, velocidadKmh: t.velocidadKmh, velocidadVerticalMs: m.velocidadVerticalMs, ahoraMs: e.tiempoMs, ...(t.tren ? { masaKg: t.tren.masaTotalKg } : {}), ...(t.transmisiones ? { transmisiones: t.transmisiones } : {}) });
   if (aviso) {
     // BL-T9-CIERRE (respuesta 1a de la revisión de F9): a medio acelerador, con cuánto y si a fondo sube.
     const extra =
