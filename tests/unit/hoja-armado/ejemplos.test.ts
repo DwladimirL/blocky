@@ -30,7 +30,8 @@ function todoUnido(g: ReturnType<typeof carroSinMotor>) {
 
 describe('sin motor armado, nada cambia', () => {
   it('están todos los ejemplos menos los de motor armado', () => {
-    const sin = Object.keys(AHORA).filter((id) => motoresArmados(AHORA[id]!(), def).length === 0);
+    // El chasis de escalera llegó con F19: no tiene un «antes».
+    const sin = Object.keys(AHORA).filter((id) => id !== 'chasis-escalera' && motoresArmados(AHORA[id]!(), def).length === 0);
     expect(Object.keys(ANTES).sort()).toEqual(sin.sort());
   });
   it('los demás no traen piezas sueltas (`z1`, en los `capas-carro`, es de un tipo que el catálogo no tiene)', () => {

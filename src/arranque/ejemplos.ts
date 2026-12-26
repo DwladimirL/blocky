@@ -1,5 +1,6 @@
 // Arranque · los ejemplos: el taller abre con un vehículo o mecanismo de ejemplo, por la dirección (`?ejemplo=…`) o desde la galería «Ejemplos» de
 // primeros-pasos (BL-MJ-4, `abrirEjemplo`), y las capas con sus datos de ejemplo.
+import { chasisDeEscalera, ID_EJEMPLO_ESCALERA } from '../catalogo/transmision-armada/ejemplo';
 import { CARRO_EJEMPLO } from '../contratos/ejemplos/vehiculo';
 import { CARRO_CHASIS_ESCULPIDO_F10 } from '../contratos/ejemplos/f10';
 import { CAJA_SUELTA_EJEMPLO, CINTA_MUNDO_EJEMPLO, EMPUJADOR_EJEMPLO } from '../contratos/ejemplos/f12';
@@ -36,6 +37,8 @@ export function ejemplosDelTaller(def: BuscarDef): Record<string, () => GrafoVeh
     tren: () => structuredClone(TREN_ROTULA_EJEMPLO),
     // BL-MJ-4 (galería «Ejemplos»): el carro de la rebanada, el cohete de referencia y el brazo con su regla de Lógica.
     carro: () => structuredClone(CARRO_EJEMPLO),
+    // F19: `?ejemplo=chasis-escalera` abre un chasis de 3 m con motor y ruedas, sin transmisión, para ponérsela.
+    [ID_EJEMPLO_ESCALERA]: () => chasisDeEscalera(),
     cohete: () => coheteGaleria(),
     brazo: () => structuredClone({ ...BRAZO_EJEMPLO, logica: LOGICA_BRAZO_EJEMPLO }),
     // El escenario con cinta abre el carro en el taller; el escenario armado lo pone `abrirEjemplo` (necesita `?f12`).

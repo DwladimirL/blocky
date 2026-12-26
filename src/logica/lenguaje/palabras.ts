@@ -1,6 +1,6 @@
 // Palabras del lenguaje de texto de la lógica (D-37): las palabras reservadas, los sensores y las unidades, con y sin tilde.
 // Ninguna palabra nombra un objeto concreto: las piezas se citan por el nombre que les da el jugador.
-import type { SensorLogica, UnidadLogica } from '../../contratos/logica';
+import { PALABRAS_MARCHA, type SensorLogica, type UnidadLogica } from '../../contratos/logica';
 
 /** Minúsculas y sin tilde: así se comparan las palabras («Energía» = «energia»). */
 export function sinAcentos(s: string): string {
@@ -17,6 +17,7 @@ export const SENSOR_POR_PALABRA: Record<string, Exclude<SensorLogica, 'llego' | 
   inclinacion: 'inclinacion',
   aceleracion: 'aceleracion',
   rpm: 'rpm',
+  marcha: 'marcha',
   energia: 'energia',
   tiempo: 'tiempo',
 });
@@ -26,6 +27,7 @@ export const PALABRA_DE_SENSOR: Record<Exclude<SensorLogica, 'llego' | 'posicion
   inclinacion: 'inclinación',
   aceleracion: 'aceleración',
   rpm: 'rpm',
+  marcha: PALABRAS_MARCHA.nombre,
   energia: 'energía',
   tiempo: 'tiempo',
 };

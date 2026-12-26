@@ -83,6 +83,8 @@ export function cuerposDelGrafo(grafo: GrafoVehiculo, def: BuscarDef): { cuerpos
   for (const u of grafo.uniones) {
     if (u.tipo !== 'fija' || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
     if (movil(u.a.pieza, u.a.punto) || movil(u.b.pieza, u.b.punto)) continue;
+    // Dos bridas se pasan el giro, no hacen un solo cuerpo (D-173): si no, el cigüeñal quedaría soldado a la caja y al chasis que la sostiene. La condición es la de `esUnionDeBridas`, que no se importa porque `transmision` ya lee de aquí.
+    if (u.conector?.a.clase === 'brida' && u.conector.b.clase === 'brida') continue;
     padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
   }
   const soldadas = new Map<string, Uid>();

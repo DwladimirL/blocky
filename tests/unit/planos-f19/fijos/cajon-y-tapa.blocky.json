@@ -1,0 +1,519 @@
+{
+  "formato": "blocky.vehiculo",
+  "version": 1,
+  "grafo": {
+    "nombre": "Carro con cajón y tapa",
+    "piezas": [
+      {
+        "uid": "b1",
+        "tipo": "bloque",
+        "posicion": [
+          0.25,
+          0.25,
+          0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b2",
+        "tipo": "bloque",
+        "posicion": [
+          -0.25,
+          0.25,
+          0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b3",
+        "tipo": "bloque",
+        "posicion": [
+          0.25,
+          0.25,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b4",
+        "tipo": "bloque",
+        "posicion": [
+          -0.25,
+          0.25,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b5",
+        "tipo": "bloque",
+        "posicion": [
+          0.25,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "b6",
+        "tipo": "bloque",
+        "posicion": [
+          -0.25,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "r1",
+        "tipo": "rueda",
+        "posicion": [
+          0.625,
+          0.25,
+          0.5
+        ],
+        "rotacion": [
+          0,
+          180,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "r2",
+        "tipo": "rueda",
+        "posicion": [
+          -0.625,
+          0.25,
+          0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "r3",
+        "tipo": "rueda",
+        "posicion": [
+          0.625,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          180,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "r4",
+        "tipo": "rueda",
+        "posicion": [
+          -0.625,
+          0.25,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "m1",
+        "tipo": "motor-electrico",
+        "posicion": [
+          -0.25,
+          0.65,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "e1",
+        "tipo": "bateria",
+        "posicion": [
+          0.25,
+          0.625,
+          0
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": true
+      },
+      {
+        "uid": "q1",
+        "tipo": "bloque",
+        "nombre": "Cajón",
+        "posicion": [
+          0.25,
+          0.65,
+          -0.55
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": false,
+        "parametros": {
+          "escala": [
+            0.8,
+            0.4,
+            0.8
+          ],
+          "ahusado": 0,
+          "densidadKgM3": 400
+        }
+      },
+      {
+        "uid": "q2",
+        "tipo": "bloque",
+        "nombre": "Tapa",
+        "posicion": [
+          -0.25,
+          0.55,
+          -0.5
+        ],
+        "rotacion": [
+          0,
+          0,
+          0
+        ],
+        "enGrilla": false,
+        "parametros": {
+          "escala": [
+            0.8,
+            0.1,
+            1
+          ],
+          "ahusado": 0,
+          "densidadKgM3": 400
+        }
+      }
+    ],
+    "uniones": [
+      {
+        "uid": "u1",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b1",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "b2",
+          "punto": "x+"
+        }
+      },
+      {
+        "uid": "u2",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b3",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "b4",
+          "punto": "x+"
+        }
+      },
+      {
+        "uid": "u3",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b5",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "b6",
+          "punto": "x+"
+        }
+      },
+      {
+        "uid": "u4",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b1",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "b3",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u5",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b3",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "b5",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u6",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b2",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "b4",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u7",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b4",
+          "punto": "z-"
+        },
+        "b": {
+          "pieza": "b6",
+          "punto": "z+"
+        }
+      },
+      {
+        "uid": "u8",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b1",
+          "punto": "x+"
+        },
+        "b": {
+          "pieza": "r1",
+          "punto": "eje"
+        }
+      },
+      {
+        "uid": "u9",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b2",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "r2",
+          "punto": "eje"
+        }
+      },
+      {
+        "uid": "u10",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b5",
+          "punto": "x+"
+        },
+        "b": {
+          "pieza": "r3",
+          "punto": "eje"
+        }
+      },
+      {
+        "uid": "u11",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b6",
+          "punto": "x-"
+        },
+        "b": {
+          "pieza": "r4",
+          "punto": "eje"
+        }
+      },
+      {
+        "uid": "u12",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b4",
+          "punto": "y+"
+        },
+        "b": {
+          "pieza": "m1",
+          "punto": "base"
+        }
+      },
+      {
+        "uid": "u13",
+        "tipo": "fija",
+        "a": {
+          "pieza": "b3",
+          "punto": "y+"
+        },
+        "b": {
+          "pieza": "e1",
+          "punto": "base"
+        }
+      },
+      {
+        "uid": "u14",
+        "tipo": "corredera",
+        "a": {
+          "pieza": "b5",
+          "punto": "y+"
+        },
+        "b": {
+          "pieza": "q1",
+          "punto": "y-"
+        },
+        "ancla": [
+          0.25,
+          0.55,
+          -0.55
+        ],
+        "eje": [
+          0,
+          0,
+          1
+        ],
+        "recorrido": [
+          -0.3,
+          0
+        ]
+      },
+      {
+        "uid": "u15",
+        "tipo": "bisagra",
+        "a": {
+          "pieza": "b6",
+          "punto": "y+"
+        },
+        "b": {
+          "pieza": "q2",
+          "punto": "z+"
+        },
+        "ancla": [
+          -0.25,
+          0.5,
+          -0.25
+        ],
+        "eje": [
+          1,
+          0,
+          0
+        ]
+      }
+    ],
+    "cables": [
+      {
+        "uid": "c1",
+        "desde": "e1",
+        "hasta": "m1"
+      }
+    ],
+    "controles": [
+      {
+        "pieza": "m1",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r1",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r1",
+        "accion": "girar",
+        "invertir": false
+      },
+      {
+        "pieza": "r1",
+        "accion": "frenar",
+        "invertir": false
+      },
+      {
+        "pieza": "r2",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r2",
+        "accion": "girar",
+        "invertir": false
+      },
+      {
+        "pieza": "r2",
+        "accion": "frenar",
+        "invertir": false
+      },
+      {
+        "pieza": "r3",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r3",
+        "accion": "girar",
+        "invertir": false
+      },
+      {
+        "pieza": "r3",
+        "accion": "frenar",
+        "invertir": false
+      },
+      {
+        "pieza": "r4",
+        "accion": "acelerar",
+        "invertir": false
+      },
+      {
+        "pieza": "r4",
+        "accion": "girar",
+        "invertir": false
+      },
+      {
+        "pieza": "r4",
+        "accion": "frenar",
+        "invertir": false
+      }
+    ]
+  }
+}

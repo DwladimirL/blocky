@@ -6,6 +6,8 @@ import type { ActuadorPieza } from '../../contratos/catalogo';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { OperadorComparar, UnidadLogica } from '../../contratos/logica';
 import type { TipoOrden } from '../../contratos/ordenes';
+import { REVERSA, type PedidoMarcha } from '../../contratos/transmision';
+import { cajasDeCambios } from '../../logica/lenguaje/marcha';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { configuracionDeActuador } from '../../stats/mecanismo';
 import { decimalesDeActuador, pasoDeActuador, unidadPosicion } from '../actuador';
@@ -18,6 +20,8 @@ import { MAX_DESPUES_S, RANGO_SENSOR } from './regla';
 export interface ContextoCambios {
   piezas: PiezaCitable[];
   modos: string[];
+  /** F19: las cajas de cambios del vehículo, con sus marchas. */
+  cajas: { uid: Uid; marchas: number }[];
   /** La barra de un actuador (su recorrido, paso y unidad) y su configuración (reposo y activo), o null si no es un actuador. */
   actuador(uid: Uid): (RangoBarra & { reposo: number; activo: number }) | null;
 }
@@ -26,6 +30,7 @@ export function contextoCambios(grafo: GrafoVehiculo, def: BuscarDef, modos: rea
   return {
     piezas: piezasCitables(grafo, def),
     modos: [...modos],
+    cajas: cajasDeCambios(grafo, def),
     actuador: (uid) => {
       const p = grafo.piezas.find((x) => x.uid === uid);
       const a = p && def(p.tipo)?.actuador;
@@ -130,6 +135,12 @@ export function cambiarTermino(r: ReglaSencilla, i: number, campo: string, valor
         const s = valor as SensorNumerico;
         const rango = RANGO_SENSOR[s];
         e.sensor = s;
+        if (s === 'marcha') {
+          // Un umbral en km/h no dice nada de una marcha: empieza en la reversa, que es lo que más se pregunta.
+          [e.op, e.valor] = ['=', REVERSA];
+          delete e.apaga;
+          break;
+        }
         e.valor = acotar(rango, e.valor);
         if (e.apaga !== undefined) e.apaga = acotar(rango, e.apaga);
       }
@@ -217,8 +228,9 @@ export function fijarDespuesDe(r: ReglaSencilla, s: number): ReglaSencilla {
 
 // — ENTONCES —
 
-export type TipoEntonces = 'mover' | 'potencia' | 'modo';
+export type TipoEntonces = 'mover' | 'potencia' | 'marcha' | 'modo';
 
+const esCaja = (p: PiezaCitable): boolean => p.ordenes.includes('marcha');
 const ORDEN_POR_DEFECTO: TipoOrden = 'acelerar';
 
 export function cambiarTipoEntonces(r: ReglaSencilla, tipo: TipoEntonces, c: ContextoCambios): ReglaSencilla {
@@ -234,8 +246,13 @@ export function cambiarTipoEntonces(r: ReglaSencilla, tipo: TipoEntonces, c: Con
       break;
     }
     case 'potencia': {
-      const uid = citada && citada.ordenes.length ? citada.uid : undefined;
-      n.entonces = { tipo: 'potencia', ...(uid ? { pieza: uid } : {}), orden: citada?.ordenes[0] ?? ORDEN_POR_DEFECTO, intensidad: 1, rampaS: 0 };
+      const uid = citada && citada.ordenes.length && !esCaja(citada) ? citada.uid : undefined;
+      n.entonces = { tipo: 'potencia', ...(uid ? { pieza: uid } : {}), orden: (uid && citada?.ordenes[0]) || ORDEN_POR_DEFECTO, intensidad: 1, rampaS: 0 };
+      break;
+    }
+    case 'marcha': {
+      const uid = citada && esCaja(citada) ? citada.uid : c.cajas[0]?.uid;
+      n.entonces = { tipo: 'marcha', ...(uid ? { pieza: uid } : {}), marcha: 'subir' };
       break;
     }
     case 'modo':
@@ -250,7 +267,8 @@ export function elegirPiezaEntonces(r: ReglaSencilla, uid: Uid, c: ContextoCambi
   const p = c.piezas.find((x) => x.uid === uid);
   let n = copia(r);
   if (!p) return n;
-  if (n.entonces.tipo === 'modo') n = cambiarTipoEntonces(n, p.actuador ? 'mover' : 'potencia', c);
+  if (esCaja(p)) n = cambiarTipoEntonces(n, 'marcha', c);
+  else if (n.entonces.tipo === 'modo' || n.entonces.tipo === 'marcha') n = cambiarTipoEntonces(n, p.actuador ? 'mover' : 'potencia', c);
   else if (n.entonces.tipo === 'mover' && !p.actuador) n = cambiarTipoEntonces(n, 'potencia', c);
   else if (n.entonces.tipo === 'potencia' && p.ordenes.length === 0) n = cambiarTipoEntonces(n, 'mover', c);
   const e = n.entonces;
@@ -258,11 +276,20 @@ export function elegirPiezaEntonces(r: ReglaSencilla, uid: Uid, c: ContextoCambi
     const a = c.actuador(uid);
     e.pieza = uid;
     if (a) e.objetivo = e.objetivo >= a.min && e.objetivo <= a.max ? acotar(a, e.objetivo) : a.activo;
+  } else if (e.tipo === 'marcha') {
+    e.pieza = uid;
   } else if (e.tipo === 'potencia') {
     e.pieza = uid;
     if (!p.ordenes.includes(e.orden)) e.orden = p.ordenes[0] ?? ORDEN_POR_DEFECTO;
     if (e.orden === 'frenar') e.intensidad = Math.max(0, e.intensidad);
   }
+  return n;
+}
+
+/** Subir una, bajar una o poner esa. */
+export function elegirMarcha(r: ReglaSencilla, marcha: PedidoMarcha): ReglaSencilla {
+  const n = copia(r);
+  if (n.entonces.tipo === 'marcha') n.entonces.marcha = marcha;
   return n;
 }
 

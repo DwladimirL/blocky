@@ -87,7 +87,8 @@ describe('un solo estado', () => {
     const i = l.findIndex((x) => x[0] === 'horquilla');
     const d = l.findIndex((x, j) => j > i && x[0] === 'dientes');
     expect(i).toBeGreaterThanOrEqual(0);
-    expect(l[d]![1] - l[i]![1]).toBeGreaterThan(0.08);
+    // El cambio dura 0,1 s: los dientes entran pasada la mitad.
+    expect(l[d]![1] - l[i]![1]).toBeGreaterThan(0.045);
     const siguiente = l.findIndex((x, j) => j > i && x[0] === 'horquilla');
     expect(l.slice(i, siguiente < 0 ? undefined : siguiente).filter((x) => x[0] === 'petardo').length).toBeLessThanOrEqual(4);
   });

@@ -3,8 +3,9 @@
 import type { Uid } from '../../contratos/comunes';
 import type { EstadoLogica, LogicaVehiculo, UnidadLogica } from '../../contratos/logica';
 import { TOPE_BLOQUES_POR_PASO, UNIDAD_DE_SENSOR } from '../../contratos/logica';
+import { nombreMarcha } from '../../contratos/transmision';
 import type { ContextoFrase } from '../../editor/logica/frases';
-import { fichasAvanzada, fichasRegla, textoValor } from '../../editor/logica/frases';
+import { fichasAvanzada, fichasRegla, textoLeido, textoValor } from '../../editor/logica/frases';
 import { bloquesDeRegla, listarReglas, NOMBRE_SENSOR } from '../../editor/logica/regla';
 import type { SensorNumerico } from '../../editor/logica/regla';
 
@@ -51,7 +52,7 @@ function textoLectura(logica: LogicaVehiculo, id: string, estado: EstadoLogica, 
   if (l.valor === null) return `${nombre} —${l.motivo ? ` (${l.motivo})` : ''}`;
   if (s === 'llego') return `${nombre}: ${l.valor >= 0.5 ? 'sí' : 'no'}`;
   const unidad: UnidadLogica = s === 'posicion' ? l.unidad : UNIDAD_DE_SENSOR[s as SensorNumerico];
-  return `${nombre} ${textoValor(l.valor, unidad)}`;
+  return `${nombre} ${textoLeido(s, l.valor, unidad)}`;
 }
 
 /** Lo que llevan dentro el temporizador y la rampa de una regla (`EstadoLogica.internos`): «esperando · faltan 0,4 s», «rampa 12 ° → 30 °». Un umbral no añade nada: ya se ve en encendida o apagada. */
@@ -106,7 +107,9 @@ export function resumenMonitor(logica: LogicaVehiculo | null, estado: EstadoLogi
     const salida = estado!.salidas.find((x) => x.bloque === m0.gana);
     const valor = salida?.valor;
     const u = c.unidad(m0.pieza);
-    pie = `«${nombrePieza(m0.pieza, c)}»: manda la regla ${numeroDe.get(m0.gana) ?? '?'}${valor !== undefined ? ` (${u ? textoValor(valor, u) : `${textoValor(Math.round(valor * 100), '%')}`})` : ''}.`;
+    const b = logica.bloques.find((x) => x.id === m0.gana);
+    const comoSeLee = (v: number) => (b?.tipo === 'mandar-pieza' && b.parametros.orden === 'marcha' ? `marcha ${nombreMarcha(v)}` : u ? textoValor(v, u) : textoValor(Math.round(v * 100), '%'));
+    pie = `«${nombrePieza(m0.pieza, c)}»: manda la regla ${numeroDe.get(m0.gana) ?? '?'}${valor !== undefined ? ` (${comoSeLee(valor)})` : ''}.`;
   } else if (estado && filas.length > 0 && encendidas === 0) pie = 'Ninguna regla está encendida: manda la acción directa.';
   const avisoCorte = estado?.cortada
     ? `Lógica cortada en este paso: pasó el tope de ${TOPE_BLOQUES_POR_PASO} bloques (${Math.min(estado.bloquesEvaluados, TOPE_BLOQUES_POR_PASO)} de ${TOPE_BLOQUES_POR_PASO}). El vehículo sigue; simplifica las reglas.`

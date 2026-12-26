@@ -152,6 +152,8 @@ export interface EntradaNeumatico {
   dt: number;
   /** Coeficiente de rodadura (adimensional). */
   rodadura: number;
+  /** Qué parte de lo que se corre de lado puede quitar en un paso, de 0 a 1; sin ella, toda. */
+  correccionLateral?: number;
 }
 
 export interface SalidaNeumatico {
@@ -184,7 +186,7 @@ export function fuerzasNeumatico(e: EntradaNeumatico): SalidaNeumatico {
   const desl = e.vLateralMs / Math.max(Math.abs(e.vAdelanteMs), VELOCIDAD_MIN_DESLIZAMIENTO_MS);
   const relacion = desl / DESLIZAMIENTO_PICO;
   let lateral = -topeLateral * acotar(relacion, -1, 1);
-  const maxLat = (e.masaRuedaKg * Math.abs(e.vLateralMs)) / e.dt;
+  const maxLat = ((e.correccionLateral ?? 1) * e.masaRuedaKg * Math.abs(e.vLateralMs)) / e.dt;
   lateral = acotar(lateral, -maxLat, maxLat);
 
   // Longitudinal.

@@ -4,6 +4,7 @@ import { calcular, cilindradaCm3, PS_POR_KW } from '../../../src/taller-motores/
 import { encendidos, intervalos } from '../../../src/taller-motores/encendido';
 import { conMotor, guardarMios, leerAjustes, leerMios, leerUltimo } from '../../../src/taller-motores/guardados';
 import { Marcha, type Suceso } from '../../../src/taller-motores/marcha';
+import { MARGEN } from '../../../src/taller-motores/valvulas';
 import { cilindrosPosibles, DE_FABRICA, motorBase, normalizar, type ConfigMotor, type Disposicion } from '../../../src/taller-motores/modelo';
 
 const con = (x: Partial<ConfigMotor>) => normalizar({ ...motorBase(), ...x });
@@ -94,7 +95,7 @@ describe('marcha', () => {
     expect(m.rpm).toBe(0);
   });
 
-  it('en neutro y a fondo rebota en el corte sin romperse', () => {
+  it('en neutro y a fondo llega al final del rojo y rebota ahí, sin salirse ni romperse', () => {
     const c = motorBase();
     const m = new Marcha(c);
     m.encender();
@@ -107,9 +108,10 @@ describe('marcha', () => {
       menos = Math.min(menos, m.rpm);
       mas = Math.max(mas, m.rpm);
     }
-    // Con 60 % de petardeo corta y no suelta hasta un 78 % de las vueltas: rebota.
-    cerca(mas, c.rpmCorte, 0.03);
-    cerca(menos, c.rpmCorte * 0.78, 0.03);
+    cerca(mas, c.rpmCorte, 0.015);
+    // El rojo del cuentavueltas empieza en 0,93 del corte.
+    expect(menos).toBeGreaterThan(c.rpmCorte * 0.94);
+    expect(menos).toBeLessThan(c.rpmCorte * 0.97);
     expect(m.estado).toBe('encendido');
   });
 
@@ -140,6 +142,36 @@ describe('marcha', () => {
     f.gas = 1;
     andar(f, 10);
     expect(f.estado).toBe('encendido');
+  });
+
+  it('sin limitador pasa del rojo hasta que las válvulas flotan, y si no lo sueltas se rompe', () => {
+    const c = con({ limitador: false, internos: 'competicion' });
+    const m = new Marcha(c);
+    m.encender();
+    andar(m, 2);
+    m.gas = 1;
+    andar(m, 1.5);
+    expect(m.rpm).toBeGreaterThan(c.rpmCorte * MARGEN);
+    expect(m.rpm).toBeLessThan(c.rpmCorte * 1.22);
+    m.gas = 0;
+    andar(m, 4);
+    expect(m.estado).toBe('encendido');
+    m.gas = 1;
+    andar(m, 12);
+    expect(m.estado).toBe('roto');
+    expect(m.causa).toContain('válvulas');
+  });
+
+  it('cambiar un motor que va gritando por uno lento no lo rompe', () => {
+    const m = new Marcha(DE_FABRICA.find((f) => f.id === 'v24')!.config);
+    m.encender();
+    andar(m, 2);
+    m.gas = 1;
+    andar(m, 2);
+    m.configurar(DE_FABRICA.find((f) => f.id === 'canon')!.config);
+    andar(m, 3);
+    expect(m.estado).toBe('encendido');
+    expect(m.dano).toBeLessThan(0.05);
   });
 
   it('no deja bajar a una marcha que pase el motor de vueltas', () => {
