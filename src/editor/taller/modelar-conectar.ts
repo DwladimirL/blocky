@@ -21,7 +21,7 @@ import { conUnionesDeContacto } from '../grupo';
 import { mecanismosEnVivo } from '../../rendimiento/ajustes';
 import { girarFrente, textoFrente, type SentidoFrente } from '../frente';
 import type { VistaPrevia } from './tipos';
-import { TallerMesa } from './mesa';
+import { TallerSeparar } from './separar';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import type { ClaseSubelemento, PestanaModelar, PestanaModelarF11 } from '../../contratos/seleccion';
 import type { ResultadoAccion } from '../seleccion';
@@ -31,7 +31,7 @@ import { extrasDeHoja, ID_PIEZA_BOCETO } from './tipos';
 import { esMoldeable, type PestanaModelarF16 } from '../../contratos/seleccion';
 import type { Uid } from '../../contratos/comunes';
 
-export abstract class TallerModelarConectar extends TallerMesa {
+export abstract class TallerModelarConectar extends TallerSeparar {
   // ——— Boceto y extruir (BL-MOD parte 8) ———
 
   /** La normal de la vista exacta puesta (hacia la cámara), o null en la vista libre. */

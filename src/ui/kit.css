@@ -1,0 +1,62 @@
+/* Nodo `kit-etapas` (F18, `KitEtapas.md` v2): el panel de un kit por etapas, su pista y su pregunta, la parte de los kits en «Kits y ejemplos» y la marca de un kit en Planos. La
+   caja de «lo que toca» y los botones son los de la guía del motor (`guia-motor.css`). Colores y medidas, de src/estilo/tokens.css. */
+.bl-kit-cabeza { display: flex; align-items: center; gap: var(--space-2); }
+.bl-kit-cabeza h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 20px; overflow-wrap: anywhere; }
+.bl-kit-salir { font: inherit; flex: none; min-width: var(--touch-min); min-height: var(--touch-min); margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0; border: 0; border-radius: var(--radius-m); background: transparent; color: inherit; cursor: pointer; touch-action: manipulation; }
+.bl-kit-etapa { margin: 0; font-size: 14px; line-height: 19px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.bl-kit-etapa b { color: var(--ink); }
+
+/* Una casilla por pieza: llena, hueca o rayada. */
+.bl-kit-barra { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.bl-kit-barra span { display: flex; flex: 1 1 auto; gap: 2px; }
+.bl-kit-barra i { flex: 1 1 0; min-width: 5px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--line-strong); border-radius: var(--radius-s); }
+.bl-kit-barra [data-ahora] i { height: 14px; }
+.bl-kit-barra i[data-estado="hecha"] { background: var(--ink); border-color: var(--ink); }
+.bl-kit-barra i[data-estado="mal"] { background: repeating-linear-gradient(45deg, var(--worse) 0 3px, transparent 3px 6px); border-color: var(--worse); }
+
+.bl-kit-filas { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; }
+.bl-kit-fila { font: inherit; font-size: 14px; text-align: left; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-2); border: 1.5px solid transparent; border-radius: var(--radius-m); background: transparent; color: var(--ink); }
+/* Con el dedo se arrastra desde aquí: el panel se desplaza por lo demás. */
+button.bl-kit-fila { background: var(--surface-raised); border-color: var(--line-strong); cursor: grab; touch-action: none; }
+.bl-kit-fila[data-sigue] { border: 2.5px solid var(--accent-edge); font-weight: 600; }
+.bl-kit-fila[data-estado="mal"] { border: 2px solid var(--worse); }
+.bl-kit-fila__nombre { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 17px; }
+.bl-kit-fila small { flex: none; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
+.bl-kit-fila[data-estado="hecha"] small { color: var(--better); font-weight: 600; }
+.bl-kit-fila[data-estado="mal"] small { color: var(--worse); font-weight: 600; }
+.bl-kit-fila[data-estado="hecha"] .bl-guia-marca { background: var(--better); border-color: var(--better); color: var(--surface-raised); }
+.bl-kit-fila[data-estado="mal"] .bl-guia-marca { background: var(--worse); border-color: var(--worse); color: var(--surface-raised); }
+.bl-kit-fila[data-sigue]:not([data-estado="mal"]) .bl-guia-marca { background: var(--accent); border-color: var(--on-accent); color: var(--on-accent); }
+.bl-kit :is(button):focus-visible, .bl-kits button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.bl-kit-nota { margin: 0; padding: var(--space-2) var(--space-3); font-size: 14px; line-height: 18px; background: var(--surface-sunken); color: var(--ink); border-radius: var(--radius-m); }
+
+/* El panel del kit ocupa el de los datos: ni su título ni sus cifras; y sin Lógica mientras se arma («Mis piezas» la esconde el buscador: `esconderMias`). */
+.bl-hojas .bl-stats:has(.bl-kit) > :not(.bl-hueco--guia) { display: none; }
+.bl-hojas .bl-stats:has(.bl-kit) .bl-hueco--guia { overflow-y: auto; }
+#bl-app[data-kit] .bl-boton--logica { display: none; }
+body[data-clase="M"] .bl-hojas .bl-stats:has(.bl-kit) { max-height: 60%; }
+
+/* Una sola línea abajo: la del kit. */
+#bl-app[data-kit] .bl-pista:not(.bl-kit-pista) { display: none; }
+#bl-app[data-kit][data-kit]:not([data-mano]):not([data-mesa-aviso]) .bl-kit-pista:not([hidden]) { display: block; }
+.bl-kit-pista { left: var(--mesa-centro, 50%); max-width: var(--mesa-ancho, 100%); box-sizing: border-box; white-space: normal; text-align: center; border-radius: var(--radius-l); }
+.bl-kit-pista[hidden], .bl-kit-pregunta[hidden] { display: none; }
+#bl-app[data-kit][data-kit]:has(.bl-kit-pregunta:not([hidden])) :is(.bl-kit-pista:not([hidden]), .bl-mesa-aviso:not(.bl-kit-pregunta)) { display: none; }
+.bl-lugar-texto:empty { display: none; }
+
+/* — «Kits y ejemplos» — */
+.bl-pp-ejemplos .bl-modal__caja:has(.bl-kits) { width: min(720px, 100%); }
+.bl-kits h3 { margin: var(--space-3) 0 var(--space-2); font-size: 14px; line-height: 18px; color: var(--ink-muted); }
+.bl-kits-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.bl-kits-caja { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-3); padding: var(--space-3); box-sizing: border-box; border: 1.5px solid var(--line-strong); border-radius: var(--radius-l); background: var(--surface-raised); color: var(--ink); }
+.bl-kits-caja pre { margin: 0; }
+.bl-kits-caja b { font-size: 17px; line-height: 21px; }
+.bl-kits-caja small { display: block; margin-top: var(--space-1); font-size: 14px; line-height: 19px; color: var(--ink-muted); }
+.bl-kits-botones { grid-column: 1 / -1; display: flex; gap: var(--space-2); }
+.bl-kits-botones .bl-boton { min-height: var(--touch-min); }
+.bl-kits-botones .bl-boton--primario { flex: 1; }
+.bl-pp-mas__item kbd { float: right; margin-left: var(--space-3); padding: 0 var(--space-1); border: 1px solid currentColor; border-radius: var(--radius-s); font: 600 12px/16px var(--font-data); }
+body[data-tactil="si"] .bl-pp-mas__item kbd { display: none; }
+
+/* — En Planos — */
+.bl-plano-kit { display: inline-block; margin-top: var(--space-1); padding: 2px var(--space-2); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); font-size: 12px; line-height: 16px; font-weight: 600; }

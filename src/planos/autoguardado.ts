@@ -18,6 +18,8 @@ export interface Autoguardado {
   /** ISO 8601. */
   guardado: string;
   vehiculo: ReturnType<typeof serializarGrafo>;
+  /** F18 (D-160): la referencia del kit que se estaba armando, como en un plano (`PlanoGuardado.armando`). */
+  armando?: ReturnType<typeof serializarGrafo>;
   /** Piezas del vehículo guardado (para la hoja «Seguir con lo de la última vez»). */
   piezas: number;
 }
@@ -27,8 +29,12 @@ export function huellaGrafo(grafo: GrafoVehiculo): string {
   return JSON.stringify(serializarGrafo(grafo));
 }
 
-/** true si lo guardado merece la hoja: existe, trae piezas y no es el vehículo con que arrancó la app. Pura. */
+/** Lo mismo con el kit que se arma sobre él: abrir o cerrar un kit también es un cambio que guardar, aunque el vehículo sea igual. */
+const huellaDe = (grafo: GrafoVehiculo, armando: GrafoVehiculo | null): string => (armando ? `${huellaGrafo(grafo)}\n${huellaGrafo(armando)}` : huellaGrafo(grafo));
+
+/** true si lo guardado merece la hoja: existe, trae un kit a medio armar (aunque aún sin piezas) o trae piezas y no es el vehículo con que arrancó la app. Pura. */
 export function hayQueOfrecer(guardado: Autoguardado | undefined, inicio: GrafoVehiculo): guardado is Autoguardado {
+  if (guardado?.armando) return true;
   if (!guardado || guardado.piezas === 0) return false;
   return JSON.stringify(guardado.vehiculo) !== huellaGrafo(inicio);
 }
@@ -52,8 +58,8 @@ export class AlmacenAutoguardado {
     return this.tienda.listo();
   }
 
-  async guardar(grafo: GrafoVehiculo): Promise<Autoguardado> {
-    const a: Autoguardado = { id: RANURA_AUTOGUARDADO, guardado: this.ahora(), vehiculo: serializarGrafo(grafo), piezas: grafo.piezas.length };
+  async guardar(grafo: GrafoVehiculo, armando: GrafoVehiculo | null = null): Promise<Autoguardado> {
+    const a: Autoguardado = { id: RANURA_AUTOGUARDADO, guardado: this.ahora(), vehiculo: serializarGrafo(grafo), piezas: grafo.piezas.length, ...(armando ? { armando: serializarGrafo(armando) } : {}) };
     await this.tienda.poner(a);
     return a;
   }
@@ -88,7 +94,7 @@ export class Autoguardador {
   constructor(
     private readonly almacen: AlmacenAutoguardado,
     private readonly grafo: () => GrafoVehiculo,
-    private readonly opciones: { esperaMs?: number; reloj?: Reloj; alFallar?: (e: unknown) => void } = {},
+    private readonly opciones: { esperaMs?: number; reloj?: Reloj; alFallar?: (e: unknown) => void; armando?: () => GrafoVehiculo | null } = {},
   ) {}
 
   /** Hubo un cambio: escribe en `esperaMs` si no llega otro antes. */
@@ -112,10 +118,11 @@ export class Autoguardador {
     }
     this.pendiente = false;
     const g = this.grafo();
-    const huella = huellaGrafo(g);
+    const armando = this.opciones.armando?.() ?? null;
+    const huella = huellaDe(g, armando);
     if (huella === this.ultimaHuella) return;
     try {
-      await this.almacen.guardar(g);
+      await this.almacen.guardar(g, armando);
       this.ultimaHuella = huella;
     } catch (e) {
       this.opciones.alFallar?.(e);
@@ -160,11 +167,13 @@ export interface Rescate {
   guardado: string;
   vehiculo: ReturnType<typeof serializarGrafo>;
   piezas: number;
+  /** F18 (D-160): la referencia del kit que se estaba armando. */
+  armando?: ReturnType<typeof serializarGrafo>;
 }
 
 /** El texto que se escribe en `localStorage`: el grafo serializado (lo lee `leerGrafo` tal cual) más `guardado`. Pura. */
-export function textoRescate(grafo: GrafoVehiculo, guardado: string): string {
-  return JSON.stringify({ ...serializarGrafo(grafo), guardado });
+export function textoRescate(grafo: GrafoVehiculo, guardado: string, armando: GrafoVehiculo | null = null): string {
+  return JSON.stringify({ ...serializarGrafo(grafo), guardado, ...(armando ? { armando: serializarGrafo(armando) } : {}) });
 }
 
 /**
@@ -180,11 +189,11 @@ export function leerRescate(texto: string | null | undefined): Rescate | null | 
     return 'rota';
   }
   if (!obj || typeof obj !== 'object') return 'rota';
-  const { guardado, ...vehiculo } = obj as { guardado?: unknown; formato?: unknown; grafo?: { piezas?: unknown } };
+  const { guardado, armando, ...vehiculo } = obj as { guardado?: unknown; armando?: Rescate['armando']; formato?: unknown; grafo?: { piezas?: unknown } };
   if (typeof guardado !== 'string' || !Number.isFinite(Date.parse(guardado))) return 'rota';
   const piezas = vehiculo.grafo?.piezas;
   if (vehiculo.formato !== FORMATO_GRAFO || !Array.isArray(piezas)) return 'rota';
-  return { guardado, vehiculo: vehiculo as ReturnType<typeof serializarGrafo>, piezas: piezas.length };
+  return { guardado, vehiculo: vehiculo as ReturnType<typeof serializarGrafo>, piezas: piezas.length, ...(armando ? { armando } : {}) };
 }
 
 /**

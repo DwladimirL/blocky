@@ -19,6 +19,11 @@ const MARCHA = JSON.parse(fijo('marcha.json')) as Record<string, { cuerpos: numb
 const TOLERANCIA_M = 0.02;
 /** D-150 (F17): los cuerpos de `marcha.json` que ya no existen. Son el cigüeñal, la biela y el pistón de «Mi primer motor», que en el banco se mueven por fórmula. */
 const POR_FORMULA: Record<string, readonly number[]> = { 'primer-motor': [1, 2, 3], enlace: [1, 2, 3] };
+/**
+ * D-165 (F18, BL-T18-SEPARAR): el enlace trae un grupo suelto con la pieza más pesada (la varilla, 28,3 kg). Antes ese grupo era el núcleo del daño; ahora lo es el bloque del
+ * vehículo (26,5 kg), y a los 3 s lo que cae quedó en otro sitio (el cuerpo 1, a 3,3 m de donde quedaba). El vehículo, que es el cuerpo 0, no se movió.
+ */
+const OTRO_NUCLEO: Record<string, Record<number, number[]>> = { enlace: { 1: [0.0757, -1.6, 0.1523], 2: [-1.828, -0.705, 0.37], 3: [1.253, -1.302, 0.015] } };
 
 type Leido = Extract<ResultadoLectura, { ok: true }>;
 function abrir(s: GrafoSerializado): Leido {
@@ -36,7 +41,7 @@ function igual(leido: GrafoVehiculo, fijado: GrafoVehiculo): void {
 }
 function andaIgual(grafo: GrafoVehiculo, id: string): void {
   const ahora = marcha(grafo);
-  const antes = MARCHA[id]!.posiciones.filter((_, i) => !POR_FORMULA[id]?.includes(i));
+  const antes = MARCHA[id]!.posiciones.filter((_, i) => !POR_FORMULA[id]?.includes(i)).map((p, i) => OTRO_NUCLEO[id]?.[i] ?? p);
   expect(ahora.cuerpos).toBe(antes.length);
   ahora.posiciones.forEach((p, i) => p.forEach((x, k) => expect(Math.abs(x - antes[i]![k]!), `cuerpo ${i}, eje ${k}`).toBeLessThan(TOLERANCIA_M)));
 }

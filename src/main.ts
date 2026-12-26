@@ -18,6 +18,10 @@ import { registrarDibujo } from './arranque/dibujo';
 import { registrarMesa } from './arranque/mesa';
 import { registrarMedidas } from './arranque/medidas';
 import { registrarGuiaMotor } from './arranque/guia-motor';
+import { registrarKit } from './arranque/kit';
+import { registrarSeparar } from './arranque/separar';
+import { registrarPaleta } from './arranque/paleta';
+import { registrarInstrucciones } from './arranque/instrucciones';
 import { registrarVia } from './arranque/via';
 import { registrarConvoy } from './arranque/convoy';
 import { registrarEscenario } from './arranque/escenario';
@@ -89,6 +93,11 @@ async function arrancar(): Promise<void> {
   registrarMesa(ctx);
   registrarMedidas(ctx);
   registrarGuiaMotor(ctx);
+  // — kit-etapas, separar-piezas y paleta-piezas — (F18): el kit tras la guía del motor, que calla con uno abierto; las instrucciones al final, porque abren el kit para probarlo
+  registrarKit(ctx);
+  registrarSeparar(ctx);
+  registrarPaleta(ctx);
+  registrarInstrucciones(ctx);
   // — rieles — (F8): modo «Vía» y convoy
   const via = registrarVia(ctx);
   registrarConvoy(ctx);

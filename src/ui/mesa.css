@@ -6,7 +6,7 @@
 .bl-mesa-volver { white-space: nowrap; font-weight: 600; }
 
 .bl-mesa-nombre { position: relative; min-width: 0; }
-.bl-mesa-nombre > button, .bl-mesa-nombre form {
+.bl-mesa-nombre > button, .bl-mesa-nombre__fijo, .bl-mesa-nombre form {
   font: inherit; display: flex; align-items: center; gap: var(--space-2); min-height: var(--touch-min); max-width: 100%; box-sizing: border-box; padding: 0 var(--space-3);
   background: var(--hud-bg); color: var(--hud-ink); border: 0; border-radius: var(--radius-pill);
 }
@@ -20,14 +20,10 @@
 .bl-mesa-nombre form .bl-boton { min-height: var(--touch-min); }
 .bl-mesa-nombre__ayuda { position: absolute; left: 0; top: calc(100% + var(--space-1)); z-index: var(--z-sheet); margin: 0; padding: var(--space-1) var(--space-3); width: max-content; max-width: 320px; font-size: 13px; line-height: 18px; background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-m); }
 
-/* La paleta: la misma, con dos rótulos. */
-.bl-mesa-rotulo { flex: none; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-muted); }
+/* La paleta: la misma que la del taller (`paleta.css`), con sus dos grupos. En el iPad vertical las 11 caben a la vez. */
 .bl-herramienta svg { display: block; }
-.bl-mesa-paleta { gap: var(--space-1); }
-body[data-clase="M"] .bl-mesa-paleta { justify-content: center; }
-body[data-clase="M"] .bl-mesa-paleta .bl-herramienta { width: 78px; min-width: 78px; }
-body[data-clase="M"] .bl-mesa-rotulo, body[data-compacto] .bl-mesa-rotulo { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; }
-body[data-clase="CH"] .bl-mesa-rotulo { writing-mode: initial; transform: none; }
+body[data-clase="M"] .bl-mesa-paleta { justify-content: safe center; }
+body[data-clase="M"] .bl-mesa-paleta .bl-paleta-piezas > .bl-herramienta { width: 70px; min-width: 70px; }
 body[data-clase="M"] .bl-herramienta svg, body[data-compacto] .bl-herramienta svg { margin: 0 auto; }
 
 /* El panel del conjunto. */

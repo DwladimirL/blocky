@@ -12,15 +12,16 @@ import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import type { Escena } from '../../render/escena';
 import type { IdVista } from '../../render/vistas-taller';
 import { diferenciaGrafos } from '../../stats/calculo';
-import { nuevoUid, piezasSueltas, type MesaDelModelo, type ModeloVehiculo } from '../../vehiculo/modelo';
-import { conQueChoca, controlesDe, puntosLibres, type Candidata } from '../candidata';
+import { nuevoUid, type MesaDelModelo, type ModeloVehiculo } from '../../vehiculo/modelo';
+import { candidataEnSuelo, conQueChoca, controlesDe, puntosLibres, type Candidata } from '../candidata';
 import { conEngranes } from '../conectores/candidatas';
-import { ManoEncaje, type PunteroMano } from '../conectores/mano';
+import { ManoEncaje, sueloBajoRayo, type PunteroMano } from '../conectores/mano';
 import { esFemenino, nombreCortoDe } from '../conectores/nombres';
 import type { PantallaMano } from '../conectores/taller-mano';
 import { candidataEnSuperficie, deslizarSobreCara } from '../encaje-superficie';
 import { nombreNuevoConjunto, nuevoIdConjunto, unidoA } from '../mesa/conjuntos';
-import { basesDeConjunto, defEnLaMano, lugarDeMesa, montarConjunto, primeraEnMesa, textoNoVaAhi, TIPO_CONJUNTO, vaEnLaMesa, type MontajeConjunto } from '../mesa/montar';
+import { basesDeConjunto, defEnLaMano, lugarDeMesa, deConjunto, montarConjunto, montarPieza, primeraEnMesa, textoNoVaAhi, TIPO_CONJUNTO, vaEnLaMesa, type MontajeConjunto } from '../mesa/montar';
+import type { PiezaCopiada } from '../copiar';
 import { seleccionDePiezas, type ResultadoAccion } from '../seleccion';
 import type { PuntoEnVehiculo } from '../../vehiculo/geometria';
 import { TallerCamaraGrupo } from './camara-grupo';
@@ -73,11 +74,23 @@ const AL_LADO_M = 0.05;
 const CHICO_M = 0.2;
 const ACERCAR_LO_CHICO = 0.68;
 
-interface EnMano {
-  id: string;
+/** Piezas ya puestas que van en la mano: un conjunto que se monta (F17) o lo que se separa (F18, capa `separar`). */
+export interface EnMano {
+  /** El conjunto que se monta; null si se separa. */
+  id: string | null;
   nombre: string;
+  uids: ReadonlySet<Uid>;
   base: Uid;
-  montaje: MontajeConjunto | null;
+  /** F18: es una sola pieza y va con su tipo, no como un grupo. */
+  sola: boolean;
+  /** Lo que lleva la hoja de la mano: así se sabe si sigue siendo la misma. */
+  copia: PiezaCopiada;
+  montaje: (MontajeConjunto & { /** Está justo donde estaba. */ enSitio?: boolean; /** Apoyado en el suelo, sin unirse. */ enSuelo?: boolean }) | null;
+}
+
+/** Gira la mano hasta dejarla como estaba la pieza: `girar` suma por delante, así que Z, Y y X dan su giro. */
+export function girarComo(mano: ManoEncaje | null, rotacion: Vec3): void {
+  for (const [eje, i] of [['z', 2], ['y', 1], ['x', 0]] as const) if (rotacion[i]) mano?.girar(rotacion[i]!, eje);
 }
 
 /** ¿Cae sola en la mesa? La primera pieza, que no tiene a qué unirse; y el bloque de un motor que se empezó por otra pieza, que tampoco. Pura. */
@@ -95,9 +108,9 @@ export function aEncuadrar(piezas: readonly PiezaColocada[], def: BuscarDef): Pi
 export abstract class TallerMesa extends TallerCamaraGrupo {
   private pantallaMesa: PantallaMesa | null = null;
   /** La definición del conjunto que va en la mano; la lee el buscador que recibe toda la cadena. */
-  private readonly alias: { def: DefinicionPieza | null };
-  private enMano: EnMano | null = null;
-  private lugar: Vec3 = [0, 0, 0];
+  protected readonly alias: { def: DefinicionPieza | null };
+  protected enMano: EnMano | null = null;
+  protected lugar: Vec3 = [0, 0, 0];
   /** La mesa que se cerró sin avisar, por si se vuelve a ella. */
   private enPausa: { mesa: MesaDeTaller; delModelo: MesaDelModelo; grafo: GrafoVehiculo } | null = null;
   /** El conjunto no existía al abrir la mesa. */
@@ -140,7 +153,7 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     const m = this.enMano?.montaje;
     if (!m?.motivo) return null;
     const g = this.modelo.vista as GrafoVehiculo;
-    return m.motivo === 'base' ? { motivo: 'base', texto: textoNoVaAhi(g, this.enMano!.id) } : { motivo: 'choca', texto: `No cabe aquí: chocaría con ${m.con ? nombreCortoDe(g, this.def, m.con) : 'otra pieza'}. Muévelo o gíralo` };
+    return m.motivo === 'base' ? { motivo: 'base', texto: this.enMano!.id === null ? 'Aquí no: no toca ningún botón ni agujero. Gíralo, o déjalo en el suelo' : textoNoVaAhi(g, this.enMano!.id) } : { motivo: 'choca', texto: `No cabe aquí: chocaría con ${m.con ? nombreCortoDe(g, this.def, m.con) : 'otra pieza'}. Muévelo o gíralo` };
   }
 
   /** Dónde está el dedo que lleva la pieza en la mesa, para dibujar la guía hasta ella; null con ratón o sin pieza. */
@@ -154,6 +167,7 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
   get teclaMesa(): 'abrir' | 'salir' | null {
     if (!this.activo) return null;
     if (this.mesa) return 'salir';
+    if (this.enMano && this.enMano.id === null) return null;
     return this.enMano || this.sel.conjunto || this.sel.seleccion.tipo === 'nada' ? 'abrir' : null;
   }
 
@@ -268,7 +282,8 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
 
   private alCambiarModeloEnMesa(): void {
     const g = this.modelo.vista;
-    if (this.enMano && !g.piezas.some((p) => p.conjunto === this.enMano!.id)) return this.elegir(null);
+    // Con lo que se separa en la mano, cualquier cambio (Deshacer) lo deja sin piso: vuelve a su sitio.
+    if (this.enMano && (this.enMano.id === null || !g.piezas.some((p) => p.conjunto === this.enMano!.id))) return this.elegir(null);
     if (!this.mesa) return;
     const v = this.vistaMesa()!;
     if (v.piezas.length) this.tuvoPiezas = true;
@@ -279,33 +294,37 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
 
   /** Hace algo (la foto del plano) con el vehículo entero a la vista, aunque la mesa esté abierta o lleve un conjunto en la mano, y lo deja como estaba. */
   conTodoALaVista<T>(hacer: () => T): T {
-    const id = this.mesa?.conjunto ?? this.enMano?.id;
-    if (!id) return hacer();
+    if (!this.quienSeVe()) return hacer();
     this.escena.aislarPiezas(null);
     try {
       return hacer();
     } finally {
-      const adentro = !!this.mesa;
-      this.escena.aislarPiezas((p) => (p.conjunto === id) === adentro);
+      this.escena.aislarPiezas(this.quienSeVe());
     }
   }
 
   // ——— Lo de afuera no se ve ni se toca ———
 
+  /** Qué piezas se ven y se tocan: las de la mesa, y nunca las que van en la mano. Null si son todas. */
+  protected quienSeVe(): ((p: PiezaColocada) => boolean) | null {
+    const mesa = this.mesa?.conjunto;
+    const llevo = this.enMano?.uids;
+    if (mesa === undefined && !llevo) return null;
+    return (p) => (mesa === undefined || p.conjunto === mesa) && !llevo?.has(p.uid);
+  }
+
   protected override grafoALaVista(): GrafoVehiculo {
     const g = this.modelo.vista as GrafoVehiculo;
-    const clave = this.mesa ? `mesa:${this.mesa.conjunto}` : this.enMano ? `mano:${this.enMano.id}` : '';
+    const clave = `${this.mesa ? `mesa:${this.mesa.conjunto}` : ''}${this.enMano ? `mano:${[...this.enMano.uids].join()}` : ''}`;
     if (!clave) return g;
     // El mismo objeto mientras no cambie el vehículo: el encaje recuerda lo que midió de cada uno.
     if (this.vistaDeMano?.de !== g || this.vistaDeMano.clave !== clave) {
-      const piezas = this.mesa ? g.piezas.filter((p) => p.conjunto === this.mesa!.conjunto) : g.piezas.filter((p) => p.conjunto !== this.enMano!.id);
-      this.vistaDeMano = { de: g, clave, grafo: { ...g, piezas } };
+      const piezas = g.piezas.filter(this.quienSeVe()!);
+      // Lo que va en la mano ya no ocupa sus puntos.
+      const uniones = this.enMano ? g.uniones.filter((u) => !this.enMano!.uids.has(u.a.pieza) && !this.enMano!.uids.has(u.b.pieza)) : g.uniones;
+      this.vistaDeMano = { de: g, clave, grafo: { ...g, piezas, uniones } };
     }
     return this.vistaDeMano.grafo;
-  }
-
-  protected override sueltasALaVista(): Uid[] {
-    return this.mesa ? piezasSueltas(this.grafoALaVista()) : super.sueltasALaVista();
   }
 
   /** Lo que se encuadra: el conjunto (`aEncuadrar`) o, vacía, el centro de la mesa. */
@@ -393,7 +412,40 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
 
   override ponerPantallaMano(p: PantallaMano): void {
     super.ponerPantallaMano(p);
-    this.mano = new ManoEncaje(() => this.grafoALaVista(), this.def);
+    this.mano = this.nuevaMano();
+  }
+
+  protected nuevaMano(): ManoEncaje {
+    return new ManoEncaje(() => this.grafoALaVista(), this.def, () => this.alturaDelSuelo, () => !!this.mesa);
+  }
+
+  protected override get llevaPuestas(): boolean {
+    return this.enMano !== null;
+  }
+
+  /** La altura donde se apoya lo que queda suelto: el suelo del taller o el piso de la mesa, en m. */
+  protected override get alturaDelSuelo(): number {
+    return this.mesa ? this.lugar[1] : 0;
+  }
+
+  /**
+   * F18 (D-165, `KitEtapas.md`): dónde queda una pieza que se suelta en ese punto de la pantalla sin unirse a nada: en el suelo o en el piso de la mesa, con su giro y
+   * sus medidas. Null si ahí no hay suelo o si todavía no hay ninguna puesta (la primera va a su lugar).
+   */
+  sueltaEn(pieza: PiezaColocada, x: number, y: number): Candidata | null {
+    const { origen, dir } = this.escena.rayoPantalla(x, y);
+    const donde = sueloBajoRayo({ origen, dir }, this.alturaDelSuelo);
+    const d = this.def(pieza.tipo);
+    if (!donde || !d || !this.piezasALaVista || (this.mesa && !vaEnLaMesa(d))) return null;
+    const { uid: _u, tipo, posicion: _p, rotacion, enGrilla: _g, conjunto: _c, gemela: _m, ...extras } = pieza;
+    const fino = this.mesa !== null || vaEnLaMesa(d);
+    return candidataEnSuelo(this.grafoALaVista(), this.def, tipo, new Vector3(donde.x, 0, donde.z), rotacion, extras, { alturaM: this.alturaDelSuelo, ...(fino ? { pasoM: PASO_MOVER_MESA_M } : {}) });
+  }
+
+  /** Deja esa candidata suelta, en un paso de Deshacer. */
+  dejarSuelta(c: Candidata): void {
+    const uid = nuevoUid(this.modelo.vista as GrafoVehiculo, c.pieza.uid.replace(/\d+$/, ''));
+    this.modelo.colocar({ ...c.pieza, uid }, [], c.controles.map((k) => ({ ...k, pieza: uid })));
   }
 
   protected override get conEncaje(): boolean {
@@ -409,7 +461,8 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
   }
 
   protected override punteroEn(x: number, y: number): PunteroMano {
-    if (!this.mesa || this.ultimoTipoPuntero !== 'touch') {
+    // F18: lo que se jala con el dedo también va por encima de la yema.
+    if ((!this.mesa && this.enMano?.id !== null) || this.ultimoTipoPuntero !== 'touch') {
       this.dedo = null;
       return super.punteroEn(x, y);
     }
@@ -420,7 +473,8 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
   }
 
   protected override elegir(h: HojaDeAntes): void {
-    if (this.mesa && h?.tipo === 'pieza') {
+    const esLaMisma = !!this.enMano && h?.tipo === 'pieza' && h.copia === this.enMano.copia;
+    if (this.mesa && h?.tipo === 'pieza' && !esLaMisma) {
       const d = this.def(h.id);
       if (!vaEnLaMesa(d)) {
         this.oyentes.alAviso('Esa pieza va en el vehículo: sal de la mesa para ponerla.');
@@ -429,13 +483,14 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
       if (caeSola(h.id, this.grafoALaVista().piezas)) return this.ponerPrimera(h.id, extrasDeHoja(h));
     }
     const tenia = this.enMano;
-    if (tenia && !(h?.tipo === 'pieza' && h.id === TIPO_CONJUNTO)) {
+    if (tenia && !esLaMisma) {
       this.enMano = null;
       super.elegir(h);
       this.alias.def = null;
       this.escena.mostrarFantasmaGrupo(null, this.def, true);
-      this.escena.aislarPiezas(null);
-      if (this.activo && h === null && this.modelo.vista.piezas.some((p) => p.conjunto === tenia.id) && !unidoA(this.modelo.vista as GrafoVehiculo, tenia.id).length) {
+      this.escena.aislarPiezas(this.quienSeVe());
+      if (tenia.id === null) return this.alDevolver();
+      if (this.activo && h === null && this.modelo.vista.piezas.some((p) => p.conjunto === tenia.id) && !unidoA(this.modelo.vista as GrafoVehiculo, tenia.id!).length) {
         // Queda al lado: que se vea dónde.
         this.escena.enfocar(cajaVehiculo(this.modelo.vista as GrafoVehiculo, this.def), true);
         this.pantallaMesa?.alSalir({ tipo: 'suelto', conjunto: tenia.id, nombre: tenia.nombre });
@@ -444,6 +499,9 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     }
     super.elegir(h);
   }
+
+  /** Lo que se separaba volvió a su sitio (lo cierra la capa `separar`). */
+  protected alDevolver(): void {}
 
   /** La primera pieza cae sola en el centro: no tiene a qué unirse. Con otras en la mesa, al lado de ellas. */
   private ponerPrimera(tipo: string, extras: Parameters<typeof primeraEnMesa>[4]): void {
@@ -497,42 +555,61 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     this.elegir(null);
     this.sel.elegir({ tipo: 'nada' });
     this.alias.def = d.def;
-    this.enMano = { id, nombre, base, montaje: null };
-    this.escena.aislarPiezas((p) => p.conjunto !== id);
     const p = g.piezas.find((x) => x.uid === base)!;
-    this.elegir({ tipo: 'pieza', id: TIPO_CONJUNTO, copia: { tipo: TIPO_CONJUNTO, nombre, extras: d.extras, rotacion: [...p.rotacion] } });
-    // Empieza girado como está: `girar` suma por delante, así que Z, Y y X dan el giro de la pieza.
-    for (const [eje, i] of [['z', 2], ['y', 1], ['x', 0]] as const) if (p.rotacion[i]) this.mano?.girar(p.rotacion[i]!, eje);
+    this.ponerEnMano({ id, nombre, uids: deConjunto(g, id), base, sola: false, copia: { tipo: TIPO_CONJUNTO, nombre, extras: d.extras, rotacion: [...p.rotacion] }, montaje: null });
     if (this.ultimoCursor && this.ultimoTipoPuntero === 'mouse') this.apuntar(this.ultimoCursor.x, this.ultimoCursor.y);
     return true;
   }
 
-  private fijarMontaje(c: Candidata): void {
+  /** Pasa a la mano piezas ya puestas: se esconden de donde están y van con su giro. */
+  protected ponerEnMano(e: EnMano): void {
+    this.enMano = e;
+    this.escena.aislarPiezas(this.quienSeVe());
+    this.elegir({ tipo: 'pieza', id: e.copia.tipo, copia: e.copia });
+    girarComo(this.mano, e.copia.rotacion);
+  }
+
+  /** Cómo quedaría el vehículo con lo que va en la mano en esa candidata. */
+  protected montajeCon(e: EnMano, c: Candidata, enSuelo: boolean): NonNullable<EnMano['montaje']> {
+    const g = this.modelo.vista as GrafoVehiculo;
+    const m = e.sola
+      ? montarPieza(g, this.def, e.base, c, this.mesa ? g.piezas.filter((p) => p.conjunto !== this.mesa!.conjunto) : [])
+      : montarConjunto(g, this.def, e.uids, e.base, c, { suelto: e.id === null || !!this.mano?.suelto, sueloM: enSuelo ? this.alturaDelSuelo : null });
+    return { ...m, enSuelo };
+  }
+
+  protected fijarMontaje(c: Candidata): void {
     const e = this.enMano!;
-    const m = montarConjunto(this.modelo.vista as GrafoVehiculo, this.def, e.id, e.base, c, { suelto: !!this.mano?.suelto });
+    const m = this.montajeCon(e, c, !!this.mano?.resultado?.enSuelo);
     e.montaje = m;
-    this.candidata = { ...c, valida: m.ok, ...(m.ok ? { motivo: undefined } : { motivo: this.motivoDeMontaje!.texto }) } as Candidata;
+    const motivo = m.ok ? undefined : !e.sola ? this.motivoDeMontaje!.texto : c.valida ? `no cabe aquí: en el vehículo hay ${m.con ? nombreCortoDe(this.modelo.vista as GrafoVehiculo, this.def, m.con) : 'otra pieza'}` : c.motivo;
+    this.candidata = { ...c, valida: m.ok, motivo } as Candidata;
     this.destinoCable = null;
-    this.escena.mostrarFantasmaGrupo(m.piezas, this.def, m.ok);
+    this.pintarMontaje(m);
     this.oyentes.alVistaPrevia(null);
     this.publicarMano();
     this.refrescar();
   }
 
+  protected pintarMontaje(m: NonNullable<EnMano['montaje']>): void {
+    this.escena.mostrarFantasmaGrupo(m.piezas, this.def, m.ok);
+  }
+
   override aplicar(fuente: 'raton' | 'toque' | 'teclado' | 'arrastre' = 'raton'): void {
     const e = this.enMano;
-    if (!e || this.herramienta?.tipo !== 'pieza') return super.aplicar(fuente);
+    if (!e || e.id === null || this.herramienta?.tipo !== 'pieza') return super.aplicar(fuente);
     const c = this.candidata;
     if (!c?.valida || !e.montaje?.ok) return;
     const guia = this.guiaMano;
     const g = e.montaje.grafo;
     this.escena.mostrarFantasmaGrupo(null, this.def, true);
-    if (!this.modelo.aplicarConNombre(g, `Montar ${e.nombre}`)) return;
+    const { enSuelo } = e.montaje;
+    if (!this.modelo.aplicarConNombre(g, enSuelo ? `Dejar ${e.nombre} en el suelo` : `Montar ${e.nombre}`)) return;
     this.elegir(null);
-    const uids = g.piezas.filter((p) => p.conjunto === e.id).map((p) => p.uid);
-    this.sel.elegir(seleccionDePiezas(uids));
+    this.sel.elegir(seleccionDePiezas([...e.uids]));
     if (guia && guia !== 'superficie' && c.objetivo) this.avisarEncaje(c, guia);
-    this.pantallaMesa?.alSalir({ tipo: 'montado', conjunto: e.id, nombre: e.nombre });
+    // En el suelo ya avisó `elegir`: quedó al lado, sin unir.
+    if (!enSuelo) this.pantallaMesa?.alSalir({ tipo: 'montado', conjunto: e.id!, nombre: e.nombre });
   }
 
   override get diferenciaDeMano(): DiferenciaStats | null {

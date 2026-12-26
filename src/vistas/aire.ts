@@ -15,6 +15,7 @@ import { datosAletas } from '../fisica/aletas';
 import { cdACuerpoM2, cdAAletaM2, cdAConoM2, datosCohete } from '../fisica/cohete';
 import { cdACuerpoVehiculoM2, CN_CUERPO, DENSIDAD_AIRE_NIVEL_MAR, PASO_FISICA_S } from '../fisica/constantes';
 import { centroDeMasa, masaPiezaKg } from '../fisica/ruedas';
+import { vehiculoUnido } from '../vehiculo/unido';
 import { cajaPieza, cajaVehiculo } from '../vehiculo/geometria';
 import type { FuenteDesvio } from './lineas';
 import { trazarLineas } from './lineas';
@@ -53,7 +54,9 @@ function piezaDelCuerpo(grafo: GrafoVehiculo, def: BuscarDefinicion): Uid {
  * - Sin propulsor: cada aleta, normal −½·ρ·CN·A·|v|·(v·n)·n y de canto −½·ρ·Cd·A·|v|·v; el vehículo, −½·ρ·CdA·|v|·v en su centro de masa (CdA = 0,9 × área de frente del cuerpo, sin aletas ni alas: `areaFrontalCuerpoM2`).
  * - Con propulsor (cohete): el cuerpo (de frente en el centro de masa y de lado en su centro de presión), cada cono y cada aleta, como `aplicarCohete`.
  */
-export function fuerzasAireTaller(grafo: GrafoVehiculo, def: BuscarDefinicion, vel: Vector3, rho: number): FuerzaAire[] {
+export function fuerzasAireTaller(completo: GrafoVehiculo, def: BuscarDefinicion, vel: Vector3, rho: number): FuerzaAire[] {
+  // F18 (D-165): el aire del vehículo no cuenta lo suelto, como la física y la hoja.
+  const grafo = vehiculoUnido(completo, def);
   const rapidez = vel.length();
   if (!(rapidez >= 0.01) || !(rho > 0)) return [];
   const out: FuerzaAire[] = [];
@@ -183,7 +186,9 @@ function porPieza(fuerzas: readonly FuerzaAire[], velocidad: Vec3): NonNullable<
  * Capa de aire (contrato `CalcularAire`). `velocidadKmh`: la del túnel en el taller o la real en la prueba (la dirección sale del cuerpo principal; si
  * está quieto, de frente). `lineasPedidas`: se dibujan hasta `LINEAS_AIRE_POR_DEFECTO`; por debajo de `LINEAS_AIRE_MIN`, ninguna, y lo dice.
  */
-export const calcularAire: CalcularAire = (grafo, def, estado, velocidadKmh, lineasPedidas, densidadAireKgM3 = DENSIDAD_AIRE_NIVEL_MAR) => {
+export const calcularAire: CalcularAire = (completo, def, estado, velocidadKmh, lineasPedidas, densidadAireKgM3 = DENSIDAD_AIRE_NIVEL_MAR) => {
+  // F18 (D-165): sin lo suelto, como la física.
+  const grafo = vehiculoUnido(completo, def);
   const pedidas = Number.isFinite(lineasPedidas) ? Math.max(0, Math.round(lineasPedidas)) : 0;
   const rapidez = Number.isFinite(velocidadKmh) ? Math.max(0, velocidadKmh) / 3.6 : 0;
   const rho = Number.isFinite(densidadAireKgM3) ? densidadAireKgM3 : DENSIDAD_AIRE_NIVEL_MAR;

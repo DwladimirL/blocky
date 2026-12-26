@@ -599,7 +599,7 @@ export class EditorGizmo {
     const r = a.resultado;
     this.op.alCambiar?.();
     if (!r) return { ok: true };
-    if (!r.ok) return { ok: false, motivo: `${r.motivo ?? 'No cabe ahí'}: vuelve a donde estaba.` };
+    if (!r.ok) return { ok: false, motivo: `${(r.motivo ?? 'No cabe ahí').replace(/\.$/, '')}: vuelve a donde estaba.` };
     if (a.seleccion.tipo === 'subelemento') {
       const sub = a.seleccion;
       const t = this.transformacion(a.asa, a.cantidad);

@@ -127,7 +127,7 @@ async function probar(nav, t) {
 
   // — M1: la paleta del taller —
   const enTaller = await page.evaluate(() => [...document.querySelectorAll('.bl-paleta:not([hidden]) [data-pieza]')].map((b) => b.dataset.pieza));
-  afirmar(enTaller[0] === 'boceto' && enTaller[1] === 'piezas-chicas', `M1: «Piezas chicas» es la segunda, tras Boceto (${enTaller.slice(0, 3).join(', ')})`);
+  afirmar(enTaller[0] === 'boceto' && enTaller.at(-1) === 'piezas-chicas', `M1: «Piezas chicas» es la última (F18, D-166) y Boceto la primera (${enTaller[0]} … ${enTaller.at(-1)})`);
   afirmar(!CHICAS.some((c) => enTaller.includes(c)), 'M1: las 11 chicas no están en la paleta del taller');
   const n1 = await page.evaluate(primerNivel);
   afirmar(n1.length <= TOPE.taller, `primer nivel del taller: ${n1.length} (tope ${TOPE.taller})`);

@@ -141,7 +141,8 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-boton--freno:active, .bl-boton--presionado { background: var(--bl-color-acento); color: var(--bl-color-acento-texto); border-color: transparent; }
 .bl-boton--freno { position: absolute; right: max(24px, env(safe-area-inset-right)); bottom: max(40px, env(safe-area-inset-bottom)); width: 96px; height: 96px; border-radius: 50%; font-weight: 700; touch-action: none; }
 
-.bl-modal { position: absolute; inset: 0; background: var(--velo-dialogo); display: grid; place-items: center; padding: var(--bl-espacio-4); }
+/* BL-VR-37: por encima de lo que flota sobre la escena (barra de lo elegido, anillo de la guía), que quedaba encima de la hoja y tapaba sus botones. */
+.bl-modal { position: absolute; inset: 0; z-index: var(--z-sheet); background: var(--velo-dialogo); display: grid; place-items: center; padding: var(--bl-espacio-4); }
 .bl-modal__caja { background: var(--bl-color-panel-solido); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra); width: min(520px, 100%); max-height: 100%; overflow-y: auto; padding: var(--bl-espacio-4); user-select: text; }
 .bl-modal__cabeza { display: flex; justify-content: space-between; align-items: center; }
 .bl-modal__cabeza h2 { margin: 0; }

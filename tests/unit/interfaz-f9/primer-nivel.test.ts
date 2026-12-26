@@ -5,7 +5,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { contarControles } from '../../../src/ui/barra-contextual';
 import { botonEncuadrar } from '../../../src/ui/camara-taller';
+import { CATALOGO_F13 } from '../../../src/catalogo';
+import { entradasDePaleta } from '../../../src/catalogo/paleta';
 import { ID_PIEZA_BOCETO } from '../../../src/ui/interfaz';
+import { htmlPaleta } from '../../../src/ui/paleta';
 
 const leer = (f: string) => readFileSync(f, 'utf8');
 const INTERFAZ = leer('src/ui/interfaz.ts');
@@ -38,7 +41,10 @@ describe('primer nivel: 12 (antes 23)', () => {
     const paleta = entre(INTERFAZ, '<nav class="bl-paleta"', '</nav>');
     expect(paleta).not.toMatch(/data-herramienta=/);
     expect(paleta).not.toMatch(/data-accion="(?:deshacer|rehacer)"/);
-    expect(paleta.indexOf(`data-pieza="\${ID_PIEZA_BOCETO}"`)).toBeLessThan(paleta.indexOf('${piezas'));
+    // F18 (D-166): la lista la arma `htmlPaleta`, con el catálogo por grupos.
+    const lista = htmlPaleta(entradasDePaleta(CATALOGO_F13.piezas), { enMesa: false, icono: () => '' });
+    expect(lista).not.toMatch(/data-(?:herramienta|accion)=/);
+    expect(lista.match(/data-pieza="([^"]+)"/)![1]).toBe(ID_PIEZA_BOCETO);
     expect(ID_PIEZA_BOCETO).toBe('boceto');
   });
 
@@ -55,10 +61,11 @@ describe('primer nivel: 12 (antes 23)', () => {
     expect(botonEncuadrar(null)).toBe('verTodo');
   });
 
-  it('la suma da 12: barra 4 + historial 2 + pestañas 2 + columna 3 + stats 1', () => {
+  it('la suma da 12: barra 4 + historial 2 + Buscar y Mis piezas 2 + columna 3 + stats 1', () => {
     const barra = contarControles(BARRA) - 2 + 1; // sin ↶ ↷, con Vía
     const historial = 2;
-    const pestanas = (leer('src/ui/biblioteca-ensambles.ts').match(/id="bl-pestana-(?:piezas|ensambles)"/g) ?? []).length;
+    // F18 (D-166): el campo «Buscar» ocupa el sitio de la pestaña «Piezas».
+    const pestanas = (leer('src/ui/paleta.ts').match(/<input /g) ?? []).length + (leer('src/ui/biblioteca-ensambles.ts').match(/id="bl-pestana-ensambles"/g) ?? []).length;
     const columna = contarControles(COLUMNA) + 1; // + Capas
     const stats = (INTERFAZ.match(/class="bl-stats__titulo"/g) ?? []).length;
     expect({ barra, historial, pestanas, columna, stats }).toEqual({ barra: 4, historial: 2, pestanas: 2, columna: 3, stats: 1 });

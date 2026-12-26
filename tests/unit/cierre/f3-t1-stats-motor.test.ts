@@ -17,7 +17,7 @@ const pieza = (uid: string, tipo: string, x: number, extra: Partial<PiezaColocad
 const conMotor = (motor?: ConfiguracionMotorCilindros): GrafoVehiculo => ({
   nombre: 'motor',
   piezas: [pieza('m1', 'motor-cilindros', 0, motor ? { motor } : {}), pieza('t1', 'tanque-combustible', 3)],
-  uniones: [],
+  uniones: [{ uid: 'u1', tipo: 'fija', a: { pieza: 'm1', punto: 'base' }, b: { pieza: 't1', punto: 'x-' } }],
   cables: [{ uid: 'c1', desde: 't1', hasta: 'm1' }],
   controles: [],
 });

@@ -8,13 +8,14 @@ import type { PiezaEnMano, VistaPrevia } from '../editor/taller';
 import { htmlCifra, htmlMotivoComun, motivosComunes } from './cifras';
 import { clavesDelPanel } from './claves-panel';
 import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano';
-import { EVENTO_ABRIR_MESA, htmlPiezasChicas, ID_PIEZAS_CHICAS, nuevoHueco, sinChicas } from './mesa';
-import { vigilarPaleta } from './paleta-mas';
+import { dibujoDeChica, EVENTO_ABRIR_MESA, htmlPiezasChicas, ID_PIEZAS_CHICAS, nuevoHueco } from './mesa';
+import { almacenDelNavegador, EVENTO_MIS_PIEZAS, GustosPaleta, htmlPaleta, type IconoDePieza, type MiaEnPaleta, PaletaConBuscador, PREFIJO_MIA } from './paleta';
+import { type EntradaPaleta, entradasDePaleta, ID_BOCETO } from '../catalogo/paleta';
 import { EVENTO_ZONA_LIBRE, vigilarZonaLibre, type Reserva } from './zona-libre';
 import { BarraContextual, type DatosBarra } from './barra-contextual';
 import type { BotonEntrada } from '../contratos/entrada';
 import type { Uid } from '../contratos/comunes';
-import type { IdAccionSeleccion } from '../contratos/seleccion';
+import type { AbrirMesaCon, IdAccionSeleccion } from '../contratos/seleccion';
 import { ayudaDeResumen, resumenDeHoja } from './resumen-hoja';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_MODO_LOGICA, EVENTO_RESALTAR_PIEZAS, type DetalleCamaraActiva, type DetalleModoLogica, type DetalleResaltar } from '../vehiculo/mecanismos';
 import { MedidorFps } from '../rendimiento/medidor';
@@ -46,6 +47,10 @@ export function claveDeAviso(texto: string): string {
 export interface AccionesInterfaz {
   /** La paleta toma una pieza para colocar (`boceto` abre la hoja de Boceto) o la suelta (null). */
   tomarPieza(id: string | null): void;
+  /** F18 (D-166): la paleta toma una de «Mis piezas», por el id de su ensamble. */
+  tomarMia?(id: string): void;
+  /** F18 (D-166): una pieza chica elegida en el taller abre la mesa con ella en la mano. */
+  abrirMesaCon?: AbrirMesaCon;
   probar(): void;
   volver(): void;
   reiniciar(): void;
@@ -78,7 +83,7 @@ export interface AccionesInterfaz {
 }
 
 /** La pieza «Boceto» de la paleta (F9: Boceto deja de ser herramienta y es la primera pieza del catálogo; abre su hoja como hasta ahora). */
-export const ID_PIEZA_BOCETO = 'boceto';
+export const ID_PIEZA_BOCETO = ID_BOCETO;
 
 /** El ícono de cada categoría de la paleta. El tanque y la transmisión (ejes y cajas) llevan su ícono en forma de texto (`\uFE0E`): sin ella algunos sistemas lo pintan como emoji de color. */
 export const ICONOS: Record<string, string> = { estructura: '▣', rueda: '◎', motor: '⚙', bateria: '▮', tanque: '⛽\uFE0E', 'motor-cilindros': '⛭', transmision: '⛓\uFE0E', mecanismo: '⇅', camara: '◉', helice: '✢' };
@@ -102,7 +107,8 @@ export function htmlTarjetaPlano(p: ResumenPlano): string {
           ${foto}
           <div class="bl-plano__datos"><strong>${p.nombre.replace(/</g, '&lt;')}</strong><small>${new Date(p.actualizado).toLocaleString('es-ES')} · ${p.piezas} pieza(s)</small></div>
           <div class="bl-plano__botones">
-            <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano" aria-label="Cargar ${nombre}">Cargar</button>
+            <button type="button" class="bl-boton" data-accion="cargar" data-id="${p.id}" data-prueba="cargar-plano" aria-label="Cargar ${nombre}">Cargar</button>${p.piezas ? `
+            <button type="button" class="bl-boton" data-accion="convertirEnKit" data-id="${p.id}" data-prueba="convertir-plano" title="Repartir sus piezas en etapas, para armarlo paso a paso" aria-label="Convertir en kit ${nombre}">Convertir en kit</button>` : ''}
             <button type="button" class="bl-boton" data-accion="exportar" data-id="${p.id}" aria-label="Exportar ${nombre}">Exportar</button>
             <button type="button" class="bl-boton" data-accion="enlace" data-id="${p.id}" data-prueba="enlace-plano" aria-label="Copiar enlace de ${nombre}">Copiar enlace</button>
             <button type="button" class="bl-boton" data-accion="borrar" data-id="${p.id}" aria-label="Borrar ${nombre}">Borrar</button>
@@ -119,6 +125,15 @@ export class Interfaz {
   private barraModo: HTMLElement;
   private botonProbar: HTMLButtonElement;
   private paleta: HTMLElement;
+  /** F18: las favoritas y recientes, también de la mesa. */
+  readonly gustos = new GustosPaleta(almacenDelNavegador());
+  /** F18: Boceto y todo el catálogo a la vista, con su grupo y sus palabras. */
+  readonly entradasPaleta: readonly EntradaPaleta[];
+  readonly iconoDePieza: IconoDePieza;
+  /** F18: el buscador, las favoritas y las recientes de la paleta del taller. */
+  readonly buscador: PaletaConBuscador;
+  private piezaEnMano: string | null = null;
+  private readonly oyentesMano: ((id: string | null) => void)[] = [];
   private stats: HTMLElement;
   private cuerpoStats: HTMLElement;
   private vista: HTMLElement;
@@ -164,7 +179,11 @@ export class Interfaz {
     private readonly acciones: AccionesInterfaz,
   ) {
     iniciarClaseTamano();
-    const piezas = sinChicas(catalogo);
+    const porId = new Map(catalogo.map((p) => [p.id, p]));
+    const icono: IconoDePieza = (id) => (id === ID_PIEZA_BOCETO ? '✎' : (dibujoDeChica(id) ?? ICONOS[porId.get(id)?.categoria ?? ''] ?? '◆'));
+    const entradas = entradasDePaleta(catalogo);
+    this.entradasPaleta = entradas;
+    this.iconoDePieza = icono;
     raiz.insertAdjacentHTML(
       'beforeend',
       `
@@ -180,17 +199,7 @@ export class Interfaz {
         <button type="button" class="bl-boton bl-boton--planos" data-accion="planos" data-prueba="planos" aria-label="Planos"><span class="bl-boton__icono" aria-hidden="true">▤</span><span class="bl-boton__texto">Planos</span></button>
         <button type="button" class="bl-boton bl-boton--primario" data-accion="probar" data-prueba="probar" aria-label="Probar el vehículo">Probar <span aria-hidden="true">▶</span></button>
       </header>
-      <nav class="bl-paleta" aria-label="Piezas">
-        <button type="button" class="bl-herramienta bl-herramienta--boceto" data-pieza="${ID_PIEZA_BOCETO}" data-prueba="pieza-${ID_PIEZA_BOCETO}" title="Boceto: dibuja un contorno en una vista exacta (Frente, Izquierda, Arriba) y extrúyelo: una pieza nueva a tu medida"><span aria-hidden="true">✎</span>Boceto</button>
-        ${htmlPiezasChicas()}
-        ${piezas
-          .map(
-            (p) =>
-              `<button type="button" class="bl-herramienta" data-pieza="${p.id}" data-prueba="pieza-${p.id}" title="${p.descripcion}"><span aria-hidden="true">${ICONOS[p.categoria] ?? '◆'}</span>${p.nombre}</button>`,
-          )
-          .join('')}
-        <span class="bl-paleta__mas" data-prueba="paleta-mas" aria-hidden="true" hidden><span class="bl-paleta__placa"></span></span>
-      </nav>
+      <nav class="bl-paleta" aria-label="Piezas">${htmlPaleta(entradas, { enMesa: false, icono, alFinal: htmlPiezasChicas() })}</nav>
       <div class="bl-hojas" data-prueba="hojas">
         <section class="bl-vista" data-prueba="vista-previa" hidden aria-live="polite" aria-label="Vista previa del cambio"></section>
         <aside class="bl-stats" data-prueba="panel-stats" aria-label="Stats del vehículo">
@@ -295,7 +304,8 @@ export class Interfaz {
 
     // En pantallas chicas, el panel de stats empieza plegado para no tapar el vehículo.
     if (esTelefonoClase(claseTamano())) this.plegarStats(true);
-    vigilarPaleta(this.paleta);
+    this.buscador = new PaletaConBuscador(this.paleta, { entradas, enMesa: false, icono, gustos: this.gustos, tomar: (id) => this.tomarDePaleta(id), aviso: (t) => this.aviso(t) });
+    document.addEventListener(EVENTO_MIS_PIEZAS, (e) => this.buscador.fijarMias((e as CustomEvent<MiaEnPaleta[]>).detail));
     vigilarZonaLibre(raiz);
 
     raiz.addEventListener('click', (e) => this.alClic(e));
@@ -397,7 +407,25 @@ export class Interfaz {
     // F17 (D-148): «Piezas chicas» no se toma: abre la mesa.
     if (pieza === ID_PIEZAS_CHICAS) return void document.dispatchEvent(new CustomEvent(EVENTO_ABRIR_MESA));
     const activa = boton.classList.contains('bl-herramienta--activa');
-    this.acciones.tomarPieza(activa ? null : pieza);
+    if (activa) return this.acciones.tomarPieza(null);
+    // Tocar una ficha no la cambia de sitio bajo el dedo.
+    this.tomarDePaleta(pieza, { recordar: !boton.classList.contains('bl-paleta-ficha') });
+  }
+
+  /** F18 (D-166): pone en la mano lo elegido en una paleta. Una de «Mis piezas» se monta; una chica, desde el taller, abre la mesa con ella. */
+  tomarDePaleta(id: string, op: { recordar: boolean } = { recordar: true }): void {
+    if (op.recordar) this.gustos.usar(id);
+    if (id.startsWith(PREFIJO_MIA)) return this.acciones.tomarMia?.(id.slice(PREFIJO_MIA.length));
+    const chica = this.entradasPaleta.some((e) => e.id === id && e.mesa);
+    if (!chica || this.raiz.classList.contains('bl-mesa')) return this.acciones.tomarPieza(id);
+    const r = this.acciones.abrirMesaCon?.(id);
+    if (r && !r.ok) this.aviso(r.motivo, 'mal');
+  }
+
+  /** F18: avisa cada vez que cambia la pieza en la mano (null: vacía). */
+  oirPiezaEnMano(f: (id: string | null) => void): void {
+    this.oyentesMano.push(f);
+    f(this.piezaEnMano);
   }
 
   marcarHerramienta(h: PiezaEnMano): void {
@@ -409,6 +437,9 @@ export class Interfaz {
       b.classList.toggle('bl-herramienta--activa', activa);
       b.setAttribute('aria-pressed', String(activa));
     }
+    this.piezaEnMano = h?.id ?? null;
+    this.buscador.marcarEnMano(this.piezaEnMano);
+    for (const f of this.oyentesMano) f(this.piezaEnMano);
   }
 
   fijarModo(modo: 'taller' | 'manejo'): void {
@@ -419,6 +450,7 @@ export class Interfaz {
     this.monitorLogica.reiniciar(modo === 'manejo');
     this.ultimoModoLogica = undefined;
     this.paleta.hidden = modo !== 'taller';
+    if (modo !== 'taller') this.buscador.cerrar();
     this.stats.hidden = modo !== 'taller';
     this.ponerSubirNivel();
     this.hud.hidden = modo !== 'manejo';
@@ -532,11 +564,10 @@ export class Interfaz {
     if (this.logicaAbierta) document.dispatchEvent(new CustomEvent(EVENTO_LOGICA_ALTERNAR));
   }
 
-  /** Panel fijo de stats. */
-  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas: number; conPropulsor?: boolean; conMotor?: boolean }): void {
+  /** Panel fijo de stats. `sueltas` ya no se dice aquí: lo suelto tiene su línea (`src/ui/sueltas.ts`). */
+  mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas?: number; conPropulsor?: boolean; conMotor?: boolean }): void {
     const avisos: string[] = [];
     if (extra.sinEnergia > 0) avisos.push(`<p class="bl-aviso-linea bl-aviso-linea--mal">${extra.sinEnergia} pieza(s) sin energía: cablea una batería.</p>`);
-    if (extra.sueltas > 0) avisos.push(`<p class="bl-aviso-linea">${extra.sueltas} pieza(s) suelta(s), sin unión con el resto.</p>`);
     const resumen = el<HTMLElement>(this.stats, '.bl-stats__resumen');
     resumen.textContent = resumenDeHoja(hoja);
     resumen.title = ayudaDeResumen(hoja);

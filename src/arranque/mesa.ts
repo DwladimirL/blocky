@@ -1,6 +1,8 @@
 // Arranque · F17 (nodo `mesa-detalle`, D-148): engancha la mesa donde se arma un conjunto por dentro. El taller abre, cierra y monta (`src/editor/taller/mesa.ts`); aquí se une
 // con la entrada (K), la pantalla (`src/ui/mesa.ts`) y el tablero (`src/render/aislar.ts`).
+import type { AbrirMesaCon } from '../contratos/seleccion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { esChica } from '../catalogo/chicas/comunes';
 import { conArticulo, nombreCortoDe } from '../editor/conectores/nombres';
 import { unidoA } from '../editor/mesa/conjuntos';
 import type { SalidaMesa, VistaMesa } from '../editor/taller/mesa';
@@ -8,6 +10,7 @@ import { masaDePiezasKg } from '../ensambles/guardar';
 import { TableroMesa } from '../render/aislar';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
 import { type AvisoMesa, detalleDeConjunto, EVENTO_ABRIR_MESA, PantallaDeMesa } from '../ui/mesa';
+import type { PaletaConBuscador } from '../ui/paleta';
 import type { Contexto } from './contexto';
 import { conjuntoEnBanco } from './prueba';
 import { diagnosticarEnTaller, masaDelVehiculoKg } from './taller';
@@ -18,6 +21,12 @@ export interface MesaEnJuego {
   readonly conjunto: string | null;
   /** Dice algo abajo de la escena, con un botón; null lo quita. */
   avisar(a: AvisoMesa | null): void;
+  /** F18 (D-166): abre la mesa con una pieza chica en la mano; ya abierta, la toma ahí. */
+  abrirCon: AbrirMesaCon;
+  /** Con un kit abierto (F18), el nombre de la mesa se lee y no se cambia. */
+  fijarNombre(si: boolean): void;
+  /** El buscador de su paleta. */
+  readonly buscador: PaletaConBuscador;
 }
 
 /** Cuánto queda a la vista lo que dice la mesa al cerrarse, en ms. */
@@ -28,10 +37,12 @@ export function registrarMesa(ctx: Contexto): void {
   const { raiz, escena, entrada, modelo, def, taller, ui } = ctx;
   const grafo = () => modelo.vista as GrafoVehiculo;
   const tablero = new TableroMesa(escena);
-  const pantalla = new PantallaDeMesa(raiz, ctx.catalogo.datos.piezas, {
-    salir: () => taller.cerrarMesa(),
-    nombrar: (n) => taller.nombrarConjuntoAbierto(n),
-  });
+  const pantalla: PantallaDeMesa = new PantallaDeMesa(
+    raiz,
+    ctx.catalogo.datos.piezas,
+    { salir: () => taller.cerrarMesa(), nombrar: (n) => taller.nombrarConjuntoAbierto(n) },
+    { entradas: ui.entradasPaleta, icono: ui.iconoDePieza, gustos: ui.gustos, tomar: (id) => ui.tomarDePaleta(id), volverYTomar: (id) => volverYTomar(id), aviso: (t) => ui.aviso(t) },
+  );
   /** El conjunto del aviso «quedó suelto»: se va solo cuando deja de estarlo. */
   let suelto: string | null = null;
   /** El último que se montó: si Deshacer lo baja, se dice igual que al dejarlo suelto. */
@@ -53,6 +64,23 @@ export function registrarMesa(ctx: Contexto): void {
     } else if (s.tipo === 'deshizo') {
       pantalla.mostrarAviso({ tipo: 'deshizo', titulo: 'La mesa se cerró', texto: `Deshacer quitó ${s.nombre} entero.`, boton: 'Rehacer', alTocar: () => taller.rehacerMesa(s.conjunto), duraMs: AVISO_DESHIZO_MS });
     } else pantalla.quitarAviso();
+  };
+
+  /** De la mesa al vehículo con una pieza grande en la mano. Un conjunto nuevo, que saldría en la mano, se queda al lado. */
+  const volverYTomar = (id: string) => {
+    const s = taller.cerrarMesa();
+    ui.tomarDePaleta(id);
+    if (s?.tipo === 'mano') alSalir({ ...s, tipo: 'suelto' });
+  };
+  const abrirCon: AbrirMesaCon = (tipo) => {
+    const d = def(tipo);
+    if (!d || !esChica(d)) return { ok: false, motivo: 'Esa pieza no va en la mesa.' };
+    if (!taller.mesaAbierta) {
+      const r = taller.abrirMesa(null);
+      if (!r.ok) return r;
+    }
+    taller.tomarPieza(tipo);
+    return { ok: true };
   };
 
   const alCambiar = (v: VistaMesa | null) => {
@@ -136,5 +164,8 @@ export function registrarMesa(ctx: Contexto): void {
       return taller.mesaAbierta;
     },
     avisar: (a) => (a ? pantalla.mostrarAviso(a) : pantalla.quitarAviso()),
+    abrirCon,
+    fijarNombre: (si) => pantalla.fijarNombre(si),
+    buscador: pantalla.buscador,
   };
 }

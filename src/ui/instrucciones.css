@@ -1,0 +1,82 @@
+/* Nodo `kit-etapas` (F18, `Instrucciones.md` v2): las etapas de lo propio. El panel ocupa el de los datos (`.bl-stats`), los botones de la pieza son los de la barra contextual y las
+   placas, las de la mesa. Colores y medidas, de src/estilo/tokens.css. */
+.bl-instr-arriba { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.bl-instr-arriba[hidden], .bl-instr[hidden], .bl-instr-pie[hidden], .bl-instr-oferta[hidden], .bl-instr-llevada[hidden] { display: none; }
+/* Aquí no se agregan piezas ni se prueba: queda el historial, y lo demás de la barra del taller se aparta. */
+#bl-app[data-instr] .bl-barra > :is(.bl-marca, .bl-modo, .bl-subir, .bl-boton--planos, .bl-pp-mas, .bl-boton--ayuda, .bl-boton--primario),
+#bl-app[data-instr] :is(.bl-pista, .bl-ctx-caja, .bl-mesa-aviso) { display: none; }
+/* Sin la paleta al lado, la columna de la cámara quedaba pegada a «◀ Taller». */
+body[data-clase="A"] #bl-app[data-instr] .bl-camara-taller { margin-top: var(--space-4); }
+.bl-instr-arriba .bl-boton { white-space: nowrap; font-weight: 600; }
+.bl-instr-que { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--touch-min); box-sizing: border-box; margin: 0; padding: 0 var(--space-3); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-pill); }
+.bl-instr-que span { font-size: 13px; }
+.bl-instr-que b { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bl-instr-mas .bl-pp-mas__item:disabled { color: var(--ink-muted); cursor: default; }
+
+/* — El panel — */
+.bl-instr { display: flex; flex-direction: column; overflow: hidden; }
+#bl-app .bl-instr { padding: var(--space-3) 0 0; }
+body[data-clase="M"] #bl-app .bl-instr { max-height: 60%; }
+.bl-instr > * { flex: none; }
+.bl-instr-encabezado { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); padding: 0 var(--space-3); }
+.bl-instr-encabezado h2 { margin: 0; font-size: 16px; line-height: 20px; }
+.bl-instr-intro { margin: var(--space-2) 0; padding: 0 var(--space-3); font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.bl-instr-lista { contain: content; flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-3) var(--space-3); }
+.bl-instr-etapa { flex: none; box-sizing: border-box; padding: 2px; border: 1.5px solid var(--line); border-radius: var(--radius-m); background: var(--surface-raised); color: var(--ink); }
+.bl-instr-etapa[data-abierta] { border-color: var(--ink); }
+.bl-instr-etapa[data-instr-cae] { border: 2.5px dashed var(--accent-edge); padding: 1px; }
+.bl-instr-cabeza { display: flex; align-items: stretch; }
+.bl-instr-titulo { font: inherit; flex: 1; min-width: 0; min-height: var(--touch-min); display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-m); background: transparent; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.bl-instr-numero { flex: none; display: grid; place-items: center; min-width: 24px; height: 24px; box-sizing: border-box; padding: 0 var(--space-1); border-radius: var(--radius-pill); background: var(--ink); color: var(--surface-raised); font-size: 13px; font-weight: 700; }
+.bl-instr-textos { min-width: 0; }
+.bl-instr-textos b { display: block; font-size: 14px; line-height: 18px; overflow-wrap: anywhere; }
+.bl-instr-textos small { display: block; font-size: 13px; line-height: 16px; color: var(--ink-muted); }
+.bl-instr-lapiz { font: inherit; font-size: 16px; flex: none; min-width: var(--touch-min); min-height: var(--touch-min); border: 0; border-radius: var(--radius-m); background: transparent; color: inherit; cursor: pointer; touch-action: manipulation; }
+.bl-instr-nombrar { display: flex; gap: var(--space-1); padding: var(--space-1); }
+.bl-instr-nombrar input { font: inherit; font-size: 16px; flex: 1; min-width: 0; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-2); background: var(--surface-raised); color: var(--ink); border: 2px solid var(--accent-edge); border-radius: var(--radius-s); }
+.bl-instr-nombrar .bl-boton { min-height: var(--touch-min); }
+
+.bl-instr-filas { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: var(--space-1); }
+.bl-instr-fila { font: inherit; font-size: 14px; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch-min); box-sizing: border-box; padding: 0 0 0 var(--space-2); border: 1.5px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface-raised); color: var(--ink); text-align: left; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.bl-instr-fila__icono { flex: none; width: 20px; text-align: center; }
+.bl-instr-fila__icono svg, .bl-instr-llevada svg { display: block; }
+.bl-instr-fila__nombre { flex: 1; min-width: 0; line-height: 17px; overflow-wrap: anywhere; }
+.bl-instr-asa { flex: none; display: grid; place-items: center; width: var(--touch-min); align-self: stretch; font-size: 18px; color: var(--ink-muted); cursor: grab; touch-action: none; }
+.bl-instr-fila[aria-pressed="true"] { background: var(--accent); border-color: var(--on-accent); color: var(--on-accent); font-weight: 600; }
+.bl-instr-fila[aria-pressed="true"] .bl-instr-asa { color: inherit; }
+.bl-instr-fila[data-llevada] { opacity: 0.5; }
+.bl-instr button:focus-visible, .bl-instr-pie button:focus-visible, .bl-instr-arriba button:focus-visible, .bl-instr-oferta button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.bl-instr-pie .bl-instr-aviso button:focus-visible, .bl-instr-placa button:focus-visible { outline-color: var(--hud-ink); }
+
+/* La que se arrastra, encima de la yema. */
+.bl-instr-llevada { position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); display: grid; place-items: center; width: 52px; height: 52px; box-sizing: border-box; border: 2px solid var(--world-outline); border-radius: var(--radius-m); background: var(--surface-raised); color: var(--ink); font-size: 24px; box-shadow: var(--shadow-panel); pointer-events: none; }
+#bl-app[data-instr-lleva] { cursor: grabbing; }
+
+/* — Al pie de la escena — */
+.bl-instr-pie { position: absolute; left: var(--mesa-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); z-index: var(--z-hud); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: max-content; max-width: var(--mesa-ancho, 100%); pointer-events: none; }
+.bl-instr-pie > * { pointer-events: auto; max-width: 100%; box-sizing: border-box; }
+.bl-instr-pista { margin: 0; padding: var(--space-2) var(--space-4); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-l); font-size: 14px; line-height: 18px; text-align: center; pointer-events: none; }
+.bl-instr-aviso { display: flex; align-items: center; gap: var(--space-2); padding-left: var(--space-3); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-l); font-size: 14px; line-height: 18px; }
+.bl-instr-aviso .bl-boton { flex: none; min-height: var(--touch-min); }
+.bl-instr-barra { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); }
+.bl-instr-placa { display: flex; align-items: center; max-width: 100%; padding-left: var(--space-3); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-l); }
+.bl-instr-placa__texto { min-width: 0; padding: var(--space-1) 0; }
+.bl-instr-placa :is(b, small) { display: block; font-size: 14px; line-height: 18px; overflow-wrap: anywhere; }
+.bl-instr-placa small { font-size: 13px; }
+/* La pieza elegida lleva su halo entero: está elegida, no falta. */
+#bl-app[data-instr] .bl-lugar-aro { border-style: solid; animation: none; }
+/* En el teléfono (solo se comprueba) los botones van en el sitio de la tira de piezas, y la fila marcada ya dice cuál es la pieza. */
+body[data-compacto] #bl-app[data-instr] :is(.bl-instr-que, .bl-fps, .bl-instr-placa) { display: none; }
+body[data-clase="CV"] .bl-instr-pie { left: 0; right: 0; bottom: calc(var(--sa-b) + 2px); transform: none; width: auto; max-width: none; padding: 0 var(--space-2); }
+body[data-clase="CV"] .bl-instr-barra { align-self: stretch; align-items: stretch; }
+body[data-clase="CV"] .bl-instr-pie .bl-ctx__accion { flex: 1; min-width: 0; padding: 0 2px; }
+/* Los avisos, al lado de los botones de la cámara: abajo tapaban la lista. */
+body[data-clase="CV"] .bl-instr-aviso { position: fixed; top: calc(var(--sa-t) + var(--touch-min) + var(--space-4)); bottom: auto; left: calc(var(--touch-min) + var(--space-5)); right: var(--space-2); width: auto; max-width: none; transform: none; }
+body[data-clase="CV"] .bl-instr-aviso { flex-wrap: wrap; justify-content: flex-end; }
+body[data-clase="CV"] .bl-instr-aviso .bl-mesa-aviso__texto { flex: 1 1 60%; }
+body[data-clase="CV"] .bl-instr-pista[data-instr-teclas] { display: none; }
+
+#bl-app[data-instr-oferta-abierta] .bl-pista { display: none; }
+
+/* — En Planos, un kit ya lo es — */
+.bl-plano[data-kit] [data-accion="convertirEnKit"] { display: none; }

@@ -235,10 +235,10 @@ function carroDeAcero() {
   return g;
 }
 
-/** El carro anfibio sin la bisagra hélice ↔ motor: la hélice no gira (A12). */
+/** El carro anfibio con la hélice fija al chasis y no al motor: no gira (A12). Suelta no sirve: desde F18 lo suelto no cuenta para el vehículo. */
 function carroSinMotorEnHelice() {
   const g = carroAnfibio();
-  g.uniones = g.uniones.filter((u) => u.uid !== 'u14');
+  g.uniones = [...g.uniones.filter((u) => u.uid !== 'u14'), fija('u14', 'b5', 'z-', 'h1', 'eje')];
   return g;
 }
 

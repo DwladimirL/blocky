@@ -4,7 +4,7 @@ import { BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Ma
 import { ALTO_BOTON_M, CANTO_BOTON_M, escalaDeBoton, MEDIO_LADO_BOTON_M } from '../catalogo/conectores';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { lugaresLibres } from '../editor/conectores/cuadricula';
+import { lugaresLibres, tapasDe } from '../editor/conectores/cuadricula';
 import { botonPuesto, conectoresPuestos } from '../editor/conectores/puestos';
 import type { BuscarDef } from '../vehiculo/geometria';
 
@@ -33,11 +33,12 @@ function giroEnCara(c: { u: Vector3; normal: Vector3 }): Quaternion {
 /** Los botones a la vista de un vehículo: los de las caras planas que ninguna otra pieza tapa. Una pieza abollada no lleva (su cara ya no es plana). Pura. */
 export function botonesVisibles(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef): BotonVisible[] {
   const r: BotonVisible[] = [];
+  const tapas = tapasDe(grafo, def);
   for (const p of grafo.piezas) {
     const d = def(p.tipo);
     if (!d || p.dano) continue;
     for (const c of conectoresPuestos(d, p).caras) {
-      const libres = lugaresLibres(grafo, def, c);
+      const libres = lugaresLibres(grafo, def, c, tapas);
       if (!libres.length) continue;
       const giro = giroEnCara(c);
       for (const i of libres) r.push({ pieza: p.uid, posicion: botonPuesto(c, i), giro, escala: escalaDeBoton(c.cara.pasoM) });

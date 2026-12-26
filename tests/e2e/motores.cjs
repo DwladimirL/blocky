@@ -1,0 +1,204 @@
+// Prueba de punta a punta del taller de motores (F21) en Chromium (Playwright), sobre dist/ servido con `vite preview`:
+//   1) abre sin errores ni desborde en laptop, iPad acostado, iPad parado y teléfono;
+//   2) enciende y suena de verdad por el hilo de audio (se mide la señal que sale), y con el dedo en «Gas» sube de vueltas; al soltar, baja;
+//   3) perder el foco con la tecla puesta suelta el gas; 4) la salida a fondo llega a 100 km/h; 5) un motor abusado se rompe y se repara;
+//   6) lo guardado sigue tras recargar; 7) sin AudioWorklet suena por el respaldo; 8) sin red abre motores.html y no el taller de vehículos.
+// Uso: npx vite build && node tests/e2e/motores.cjs   (o `npm run motores`)
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const RAIZ = path.resolve(__dirname, '..', '..');
+const PUERTO = 4297;
+const URL = `http://127.0.0.1:${PUERTO}/motores.html`;
+const CAPTURAS = path.join(RAIZ, 'tests', 'capturas');
+const fallas = [];
+const errores = [];
+function afirmar(cond, msg) {
+  console.log((cond ? '  ✓ ' : '  ✗ ') + msg);
+  if (!cond) fallas.push(msg);
+}
+
+/** Pincha lo que va a los parlantes para medirlo, sin tocar la app. */
+function pinchar() {
+  const conectar = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (destino, ...mas) {
+    if (destino instanceof AudioDestinationNode) {
+      const a = this.context.createAnalyser();
+      a.fftSize = 8192;
+      conectar.call(this, a);
+      window.__pico = () => {
+        const x = new Float32Array(a.fftSize);
+        a.getFloatTimeDomainData(x);
+        return x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      };
+    }
+    return conectar.call(this, destino, ...mas);
+  };
+  const Nodo = window.AudioWorkletNode;
+  if (Nodo)
+    window.AudioWorkletNode = class extends Nodo {
+      constructor(...a) {
+        super(...a);
+        window.__hilo = true;
+      }
+    };
+}
+const rpm = async (p) => Number((await p.textContent('#tm-rpm')).replace(/\D/g, ''));
+const pico = (p) => p.evaluate(() => (window.__pico ? window.__pico() : 0));
+
+async function nueva(navegador, viewport, mas = {}) {
+  const ctx = await navegador.newContext({ viewport, hasTouch: true, ...mas });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(8000);
+  p.on('pageerror', (e) => errores.push(e.message));
+  await p.addInitScript(pinchar);
+  return { ctx, p };
+}
+
+(async () => {
+  fs.mkdirSync(CAPTURAS, { recursive: true });
+  const { preview } = await import('vite');
+  const servidor = await preview({ root: RAIZ, logLevel: 'error', preview: { port: PUERTO, strictPort: true, host: '127.0.0.1' } });
+  const navegador = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
+  try {
+    for (const [nombre, width, height] of [['laptop', 1280, 800], ['ipad', 1366, 1024], ['ipad-parado', 1024, 1366], ['telefono', 390, 844]]) {
+      const { ctx, p } = await nueva(navegador, { width, height }, { serviceWorkers: 'block' });
+      await p.goto(URL);
+      await p.waitForSelector('.tm-vista canvas');
+      const sobra = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      afirmar(sobra <= 0, `${nombre} (${width} × ${height}): abre sin desborde a lo ancho (${sobra} px)`);
+      const chicos = await p.$$eval('button', (l) => l.filter((b) => b.offsetParent && b.getBoundingClientRect().height < 43.5).map((b) => b.textContent.trim()));
+      afirmar(chicos.length === 0, `${nombre}: los botones miden al menos 44 px de alto${chicos.length ? `; no: ${chicos.join(', ')}` : ''}`);
+      await p.screenshot({ path: path.join(CAPTURAS, `motores-${nombre}.png`) });
+      await ctx.close();
+    }
+
+    const { ctx, p } = await nueva(navegador, { width: 1366, height: 1024 });
+    await p.goto(URL);
+    await p.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await p.keyboard.press('KeyR');
+    await p.waitForTimeout(3500);
+    const ralenti = await rpm(p);
+    afirmar(ralenti > 500 && ralenti < 1100, `enciende y queda en ralentí (${ralenti} rpm)`);
+    afirmar(await p.evaluate(() => window.__hilo === true), 'suena por el hilo de audio');
+    const quieto = await pico(p);
+    afirmar(quieto > 0.01, `sale sonido en ralentí (pico ${quieto.toFixed(3)})`);
+
+    const gas = await p.locator('[data-eje=gas]').boundingBox();
+    await p.mouse.move(gas.x + gas.width / 2, gas.y + 20);
+    await p.mouse.down();
+    await p.waitForTimeout(1200);
+    const arriba = await rpm(p);
+    const fuerte = await pico(p);
+    await p.mouse.up();
+    await p.waitForTimeout(3500);
+    afirmar(arriba > 4000, `con «Gas» puesto sube de vueltas (${arriba} rpm)`);
+    afirmar(fuerte > quieto && fuerte < 1, `y suena más fuerte sin saturar (pico ${fuerte.toFixed(3)})`);
+    afirmar((await rpm(p)) < 1500, 'al soltarlo, baja');
+
+    await p.keyboard.down('ArrowUp');
+    await p.waitForTimeout(700);
+    await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await p.waitForTimeout(2500);
+    afirmar((await rpm(p)) < 1500, 'perder el foco con la tecla puesta suelta el gas');
+    await p.keyboard.up('ArrowUp');
+
+    await p.keyboard.press('KeyT');
+    await p.waitForTimeout(6500);
+    const prueba = await p.textContent('#tm-prueba');
+    afirmar(/\d,\d s/.test(prueba) && !(await p.isVisible('#tm-roto')), `salida a fondo: «${prueba}»`);
+
+    await p.click('[data-ficha=bloque]');
+    await p.fill('#c-rpmCorte', '12000');
+    await p.keyboard.press('KeyT'); // la prueba anterior sigue hasta 200 km/h: esta la para y la otra empieza de nuevo
+    await p.keyboard.press('KeyT');
+    await p.waitForSelector('#tm-roto', { state: 'visible', timeout: 15000 });
+    afirmar(true, 'con el corte a 12 000 rpm y piezas de serie, se rompe');
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-roto.png') });
+    await p.keyboard.press('KeyR');
+    await p.waitForTimeout(300);
+    afirmar(!(await p.isVisible('#tm-roto')), '«Reparar» lo deja como nuevo');
+
+    // Comparar A y B a las mismas vueltas, y un reto
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    await p.keyboard.press('KeyR');
+    await p.waitForTimeout(2500);
+    await p.click('[data-ficha=escape]');
+    await p.fill('#c-silenciador', '0');
+    await p.keyboard.press('KeyF');
+    await p.waitForTimeout(1500);
+    const b = await rpm(p);
+    await p.keyboard.press('KeyC');
+    await p.waitForTimeout(1500);
+    const a = await rpm(p);
+    afirmar(a === b && a > 3000 && (await p.inputValue('#c-silenciador')) === '25', `A/B: el de antes suena a las mismas vueltas (${a} y ${b} rpm)`);
+    await p.keyboard.press('KeyC');
+    afirmar((await p.inputValue('#c-silenciador')) === '0', 'y de vuelta, con tus cambios');
+    await p.keyboard.press('KeyF');
+    await p.click('[data-ficha=retos]');
+    await p.click('[data-reto=grito]');
+    await p.click('[data-ficha=bloque]');
+    await p.click('#c-ciguenal-normal');
+    await p.keyboard.down('ArrowUp');
+    await p.waitForFunction(() => document.querySelector('#tm-dicho').textContent.includes('Reto logrado'), null, { timeout: 15000 });
+    await p.keyboard.up('ArrowUp');
+    await p.click('[data-ficha=retos]');
+    await p.click('[data-reto=cascabel]');
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-retos.png') });
+    afirmar((await p.textContent('[data-reto=grito]')).includes('✓'), 'un reto se logra y queda marcado');
+
+    // Modificar de un toque, óxido nitroso y las piezas más locas
+    await p.click('[data-ficha=modificar]');
+    const antesMod = await p.textContent('#tm-cifras');
+    await p.click('[data-mod=pistones]');
+    afirmar((await p.textContent('#tm-cifras')) !== antesMod, 'una modificación de un toque cambia las cifras');
+    await p.click('[data-a=deshacer]');
+    afirmar((await p.textContent('#tm-cifras')) === antesMod, '«Deshacer» la quita');
+    await p.click('[data-mod=nitroso]');
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-modificar.png') });
+    afirmar(await p.isVisible('#tm-nitro'), 'con óxido nitroso sale su botón');
+    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella']]) {
+      await p.click('[data-ficha=motores]');
+      await p.locator('[data-fabrica]', { hasText: nombre }).first().click();
+      if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+      await p.keyboard.down('ArrowUp');
+      await p.waitForTimeout(3500);
+      afirmar((await rpm(p)) > 1000, `${nombre}: enciende y sube de vueltas`);
+      await p.screenshot({ path: path.join(CAPTURAS, `motores-${archivo}.png`) });
+      await p.keyboard.up('ArrowUp');
+    }
+
+    await p.fill('#tm-nombre', 'Prueba guardada');
+    await p.click('text=Guardar >> nth=0');
+    await p.reload();
+    await p.click('[data-ficha=motores]');
+    afirmar((await p.getByText('Prueba guardada').count()) > 0, 'lo guardado sigue tras recargar');
+
+    await ctx.setOffline(true);
+    await p.reload();
+    await p.waitForSelector('.tm-vista canvas');
+    await p.keyboard.press('KeyR');
+    await p.waitForTimeout(2500);
+    afirmar((await rpm(p)) > 400 && (await pico(p)) > 0.005 && (await p.title()).startsWith('Taller de motores'), 'sin red: abre el taller de motores, enciende y suena');
+    await ctx.close();
+
+    const sin = await nueva(navegador, { width: 1366, height: 1024 }, { serviceWorkers: 'block' });
+    await sin.p.addInitScript(() => Object.defineProperty(BaseAudioContext.prototype, 'audioWorklet', { get: () => undefined }));
+    await sin.p.goto(URL);
+    await sin.p.keyboard.press('KeyR');
+    await sin.p.waitForTimeout(3000);
+    afirmar((await pico(sin.p)) > 0.005 && !(await sin.p.evaluate(() => window.__hilo)), 'sin hilo de audio, suena por el respaldo');
+    await sin.ctx.close();
+  } finally {
+    await navegador.close();
+    await new Promise((r) => servidor.httpServer.close(r));
+  }
+  afirmar(errores.length === 0, `sin errores de página${errores.length ? ': ' + errores.join(' | ') : ''}`);
+  console.log(fallas.length ? `\n${fallas.length} fallas` : '\nTodo pasa');
+  process.exit(fallas.length ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

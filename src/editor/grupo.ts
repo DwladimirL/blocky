@@ -11,6 +11,7 @@ import { nuevoUid } from '../vehiculo/modelo';
 import { ampliarConGrupos } from '../vehiculo/soldadura';
 import { parametrosEfectivos, rangosDe } from '../catalogo/parametricas/forma';
 import { esChica } from '../catalogo/chicas/comunes';
+import { papelDeTipo, type PapelMotor } from '../contratos/motor-chico';
 import { chocaConAlguna, tipoUnionPara } from './candidata';
 import { PASO_CUADRICULA_FINO_M } from '../contratos/conectores';
 import type { EjeGiro } from './giro';
@@ -236,10 +237,13 @@ function cerrar(grafo: GrafoVehiculo, def: BuscarDef, g: GrafoVehiculo, grupo: S
   // El banco y los controles siguen igual; la lógica cita piezas por uid y no cambia.
   const avisos: string[] = [];
   const quedanFuera = g.piezas.length > grupo.size;
-  if (quedanFuera && nuevas.length === 0) avisos.push('El grupo quedó suelto: no se apoya en ninguna cara del resto. Al probar, cae por su cuenta; muévelo hasta que toque.');
+  if (quedanFuera && nuevas.length === 0) avisos.push('El grupo quedó suelto: no se apoya en ninguna cara del resto y no cuenta para el vehículo. Muévelo hasta que toque.');
   else if (externasAntes && nuevas.length !== externasAntes) avisos.push(`Uniones con el resto: ${externasAntes} antes, ${nuevas.length} ahora (por las caras que se tocan).`);
   return { ok: true, grafo: g, avisos, piezas };
 }
+
+/** Lo que gira o desliza dentro de un motor chico. Por contacto solo se une a otra igual: la punta de un cigüeñal queda a ras del bloque, y pegada al de al lado traba el motor. */
+const GIRA_EN_EL_MOTOR: ReadonlySet<PapelMotor | null> = new Set<PapelMotor | null>(['ciguenal', 'biela', 'piston']);
 
 const parDe = (u: Union) => [u.a.pieza, u.b.pieza].sort().join('|');
 
@@ -271,11 +275,12 @@ function unionesHaciaAfuera(g: GrafoVehiculo, def: BuscarDef, grupo: ReadonlySet
   // Un eje en su agujero ya salió de sus conectores; lo que gira o desliza sin ellos (una rueda) sigue como estaba.
   for (const u of moviles) if (!ya.has(parDe(u)) && !(u.conector && chicaDe(g, u, chica))) nuevas.push(u);
   for (const u of nuevas) ya.add(parDe(u));
+  const giraAdentro = new Set(g.piezas.filter((p) => GIRA_EN_EL_MOTOR.has(papelDeTipo(p.tipo))).map((p) => p.uid));
   const contacto = (mias: PiezaColocada[], otras: PiezaColocada[]) => {
     if (!mias.length || !otras.length) return;
     const quedan = new Set([...mias, ...otras]);
     const vista: GrafoVehiculo = { ...g, piezas: g.piezas.filter((p) => quedan.has(p)), uniones: [...g.uniones, ...nuevas] };
-    for (const u of unionesPorContacto(vista, def, new Set(mias.map((p) => p.uid)))) if (!ya.has(parDe(u))) (ya.add(parDe(u)), nuevas.push(u));
+    for (const u of unionesPorContacto(vista, def, new Set(mias.map((p) => p.uid)))) if (!ya.has(parDe(u)) && giraAdentro.has(u.a.pieza) === giraAdentro.has(u.b.pieza)) (ya.add(parDe(u)), nuevas.push(u));
   };
   const cerca = [...cercanas];
   contacto(suyas.filter(chica), cerca.filter((q) => !chica(q)));

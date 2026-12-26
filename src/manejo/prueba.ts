@@ -40,6 +40,7 @@ import type { DanoDePrueba, ResumenDano } from '../contratos/dano';
 import { cerrarResumenDano, mostrarResumenDano } from '../ui/resumen-dano';
 import type { AvisoBandaF13 } from '../ui/modo-escenario';
 import { cifrasEnElAgua, masaVehiculoKg, rpmQueLaMueve } from '../stats/agua';
+import { vehiculoUnido } from '../vehiculo/unido';
 import { sentidoDeHelice, signoGiroHelice } from '../catalogo/helice';
 // D-125 (BL-T14-CARGA): los textos que el arranque lee viven en `textos-prueba.ts` (sin la física); se vuelven a exportar aquí.
 import { avisoDeMotores, cifraDeMotores, enteroN, MOTIVO_SIN_CARGA, type AvisoMotor, type FaltaCombustible, type LecturaAgua } from './textos-prueba';
@@ -289,6 +290,9 @@ export class SesionPrueba {
   private readonly armados: readonly Uid[];
   /** F17: el grafo sin los motores que se pararon porque se soltó una pieza: esos ya no gastan combustible. */
   private grafoCombustible: GrafoVehiculo;
+  /** F18 (D-165): el vehículo sin lo suelto (el mismo grafo si todo está unido): lo suelto cae y se empuja, pero no recibe ni da energía. */
+  readonly unido: GrafoVehiculo;
+  private readonly sueltas: ReadonlySet<Uid>;
   /** F17: con qué se mide cada motor armado (sus partes y sus bloques), para saber cuál perdió una pieza. */
   private readonly cinematicas: readonly CinematicaMotor[];
   /** F17: los motores armados sin tanque cableado, y por qué. */
@@ -363,24 +367,27 @@ export class SesionPrueba {
       }
     }
     escenario = this.escenario;
+    this.unido = escenario.banco ? this.grafo : vehiculoUnido(this.grafo, def, creacionDe);
+    const dentro = new Set(this.unido.piezas.map((p) => p.uid));
+    this.sueltas = new Set(this.grafo.piezas.filter((p) => !dentro.has(p.uid)).map((p) => p.uid));
     this.sim = new SimulacionVehiculo(this.grafo, def, escenario, { ...opciones, ...(creacionDe ? { creacionDe } : {}) });
     this.logica = this.grafo.logica && this.grafo.logica.bloques.length > 0 ? new InterpreteLogica(this.grafo.logica, this.grafo, def) : null;
-    this.esCohete = datosCohete(this.grafo, def) !== null;
+    this.esCohete = datosCohete(this.unido, def) !== null;
     this.cifrasEstimadas = this.esCohete ? this.cifrasDelCohete() : cifrasEstimadasHUD(this.grafo, def);
-    this.carga = cargasIniciales(this.grafo, def);
+    this.carga = cargasIniciales(this.unido, def);
     const total = Object.values(this.carga).reduce((s, x) => s + x, 0);
     this.balance = { produccionW: 0, consumoW: 0, faltanteW: 0, cargaWh: { ...this.carga }, cargaTotalWh: total, capacidadTotalWh: total };
-    this.litros = litrosIniciales(this.grafo, def);
+    this.litros = litrosIniciales(this.unido, def);
     const litrosTotal = Object.values(this.litros).reduce((s, x) => s + x, 0);
     this.balanceCombustible = { consumoLh: 0, faltanteLh: 0, litros: { ...this.litros }, litrosTotal, capacidadTotalL: litrosTotal, sinCombustible: [] };
-    this.grafoCombustible = this.grafo;
+    this.grafoCombustible = this.unido;
     this.armados = [...this.sim.uidsArmados];
     this.cinematicas = this.sim.motoresArmados().length > 0 ? cinematicasDeMotores(this.grafo, def) : [];
     const hayTanque = this.grafo.piezas.some((p) => esTanque(p.tipo, def));
     for (const c of this.cinematicas) {
       if (!c.bloques.some((uid) => tanquesCableados(this.grafo, (tipo) => esTanque(tipo, def), uid).length > 0)) this.sinTanque.set(c.uid, hayTanque ? 'sin-cable' : 'sin-tanque');
     }
-    this.queman = motoresQueQueman(this.grafo, def).map((m) => m.uid);
+    this.queman = motoresQueQueman(this.unido, def).map((m) => m.uid);
     this.conMotorCilindros = escenario.banco ? this.grafo.piezas.some((p) => esMotorCilindros(p.tipo, def)) : this.queman.length > 0;
     if (escenario.banco) {
       const deArmado = new Map(motoresArmados(this.grafo, def).map((m) => [m.cilindros[0]!.cilindro, m.configuracion]));
@@ -473,10 +480,10 @@ export class SesionPrueba {
       this.estadoLogica = null;
       this.sim.reaparecer();
       // Un cohete vuelve con las baterías llenas: sin esto, tras un lanzamiento no habría con qué volver a intentarlo.
-      if (this.esCohete) this.carga = cargasIniciales(this.grafo, this.def);
+      if (this.esCohete) this.carga = cargasIniciales(this.unido, this.def);
       // Un vehículo de combustible vuelve con los tanques llenos: sin esto, quedarse sin gasolina no tendría salida.
-      this.litros = litrosIniciales(this.grafo, this.def);
-      this.grafoCombustible = this.grafo;
+      this.litros = litrosIniciales(this.unido, this.def);
+      this.grafoCombustible = this.unido;
       this.sueltaDelMotor = null;
       this.sueltasDelMotor = new Set();
       this.altitudMaxM = 0;
@@ -505,7 +512,9 @@ export class SesionPrueba {
       const consumo = this.def(this.grafo.piezas.find((p) => p.uid === this.banco!.uid)?.tipo ?? '')?.energia.consumoW ?? 0;
       ordenes = this.banco.ordenes(ordenes, this.telemetria, dt, consumo);
     }
-    const r = repartirEnergia(this.grafo, this.def, ordenes, this.carga, dt);
+    if (this.sueltas.size > 0) ordenes = { ...ordenes, ordenes: ordenes.ordenes.filter((o) => !this.sueltas.has(o.pieza)) };
+    const r = repartirEnergia(this.unido, this.def, ordenes, this.carga, dt);
+    for (const uid of this.sueltas) r.reparto.fracciones[uid] = 0;
     this.carga = r.cargaWh;
     this.balance = r.balance;
     // Combustible (D-32, D-154): cada motor de cilindros, de catálogo o armado a mano, pide según su acelerador; sin combustible recibe 0 y se detiene.
@@ -555,8 +564,8 @@ export class SesionPrueba {
       } else if (a === 'se-hunde') {
         // A3 de BL-T13-BANDERA (criterio 13 de F13): el diagnóstico también lo dice, con masa contra empuje.
         const faltan = this.sim.faltaEmpujeKg;
-        anotarSeHunde(faltan === null ? null : { masaKg: masaVehiculoKg(this.grafo, this.def), faltanKg: faltan });
-        if (banda) banda(avisoSeHunde(this.sim.faltaEmpujeKg, masaVehiculoKg(this.grafo, this.def)));
+        anotarSeHunde(faltan === null ? null : { masaKg: masaVehiculoKg(this.unido, this.def), faltanKg: faltan });
+        if (banda) banda(avisoSeHunde(this.sim.faltaEmpujeKg, masaVehiculoKg(this.unido, this.def)));
         else this.avisar(textoSeHunde(this.sim.faltaEmpujeKg));
       } else if (a === 'se-solto' && this.sim.cortesDelPaso.length > 0) {
         for (const c of this.sim.cortesDelPaso) {
@@ -571,7 +580,7 @@ export class SesionPrueba {
       }
       else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
-        this.grafoCombustible = this.grafo;
+        this.grafoCombustible = this.unido;
         this.sueltaDelMotor = null;
         this.sueltasDelMotor = new Set();
         this.escena.entrarManejo(this.grafo, this.def, (uid) => this.sim.cuerpoDe(uid));
@@ -794,9 +803,9 @@ export class SesionPrueba {
   /** El grafo sin las uniones que hacen girar a los motores que se pararon: `repartirCombustible` ya no los cuenta. */
   private sinMotoresRotos(): GrafoVehiculo {
     const rotos = new Set(this.sim.motoresArmados().filter((m) => m.roto).map((m) => m.uid));
-    if (rotos.size === 0) return this.grafo;
+    if (rotos.size === 0) return this.unido;
     const pistones = new Set(motoresArmados(this.grafo, this.def).filter((m) => rotos.has(m.cilindros[0]!.cilindro)).flatMap((m) => m.cilindros.flatMap((c) => c.piston)));
-    return { ...this.grafo, uniones: this.grafo.uniones.filter((u) => u.tipo === 'fija' || (!pistones.has(u.a.pieza) && !pistones.has(u.b.pieza))) };
+    return { ...this.unido, uniones: this.unido.uniones.filter((u) => u.tipo === 'fija' || (!pistones.has(u.a.pieza) && !pistones.has(u.b.pieza))) };
   }
 
   /** F6: giro (rpm) y ángulo del cigüeñal del motor medido del banco, o null. */
@@ -821,7 +830,7 @@ export class SesionPrueba {
 
   /** Tiempo de empuje y altitud máxima del cohete, estimados sobre el grafo de la prueba (no cambian mientras se vuela). */
   private cifrasDelCohete(): Cifra[] {
-    const c = cifrasCohete(this.grafo, this.def, this.escenario.franjasAltitud);
+    const c = cifrasCohete(this.unido, this.def, this.escenario.franjasAltitud);
     return [c.tiempoEmpuje, c.altitudMax];
   }
 

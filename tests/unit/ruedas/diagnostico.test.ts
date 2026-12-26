@@ -249,11 +249,22 @@ describe('combustible, energía y lo que no se puede calcular', () => {
     const car = structuredClone(CARRO_EJEMPLO);
     car.piezas.push({ uid: 'm9', tipo: 'motor-electrico', posicion: [3, 3, 3], rotacion: [0, 0, 0], enGrilla: true });
     car.piezas.push({ uid: 'm8', tipo: 'motor-electrico', posicion: [4, 3, 3], rotacion: [0, 0, 0], enGrilla: true });
+    // Unidos al carro: lo suelto no pide energía (F18, D-165).
+    for (const m of ['m9', 'm8']) car.uniones.push({ uid: `u-${m}`, tipo: 'fija', a: { pieza: 'b1', punto: 'y+' }, b: { pieza: m, punto: 'base' } });
     const d = diagnosticarTaller(car, def, calcularHoja(car, def));
     expect(d.causantes).toHaveLength(1);
     expect(d.causantes[0]!.deficit).toEqual({ recurso: 'energia', pedido: 24000, disponible: 10000, unidad: 'W' });
     expect(d.causantes[0]!.uid).toBe('e1');
     expect(d.marcadas.find((m) => m.uid === 'e1')!.nivel).toBe('rojo');
+  });
+
+  it('la batería suelta no da energía: el aviso dice lo mismo que la hoja, y en la prueba también (F18, D-165)', () => {
+    const car = structuredClone(CARRO_EJEMPLO);
+    car.uniones = car.uniones.filter((u) => u.a.pieza !== 'e1' && u.b.pieza !== 'e1');
+    const hoja = calcularHoja(car, def);
+    const d = diagnosticarTaller(car, def, hoja);
+    expect(d.marcadas.map((m) => m.uid)).not.toContain('e1');
+    expect(d.causantes.map((c) => c.motivo).join()).not.toMatch(/Va justo|10[. ]?000 W/);
   });
 
   it('el carro de ejemplo: la batería al 80 % va amarilla y no hay causante; sin cuesta medible en una prueba plana no se inventa nada', () => {

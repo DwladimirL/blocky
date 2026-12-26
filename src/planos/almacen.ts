@@ -12,9 +12,10 @@ export function nuevoId(): string {
   return c && 'randomUUID' in c ? c.randomUUID() : `p-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function crearPlano(grafo: GrafoVehiculo, nombre: string, miniatura: string | null, id = nuevoId(), creado?: string): PlanoGuardado {
+/** `armando`: la referencia del kit que se está armando (F18, D-160), para seguirlo al abrir el plano. */
+export function crearPlano(grafo: GrafoVehiculo, nombre: string, miniatura: string | null, id = nuevoId(), creado?: string, armando: GrafoVehiculo | null = null): PlanoGuardado {
   const ahora = new Date().toISOString();
-  return { id, nombre, creado: creado ?? ahora, actualizado: ahora, miniatura, vehiculo: serializarGrafo({ ...grafo, nombre }) };
+  return { id, nombre, creado: creado ?? ahora, actualizado: ahora, miniatura, vehiculo: serializarGrafo({ ...grafo, nombre }), ...(armando ? { armando: serializarGrafo(armando) } : {}) };
 }
 
 /**
@@ -59,6 +60,11 @@ export class AlmacenPlanos {
       .sort((a, b) => b.actualizado.localeCompare(a.actualizado));
   }
 
+  /** F18: los planos que traen un kit, entero o a medio armar, para marcarlos en la lista. */
+  async conKit(): Promise<PlanoGuardado[]> {
+    return (await this.tienda.todos()).filter((p) => p.armando !== undefined || p.vehiculo.grafo.kit !== undefined);
+  }
+
   /**
    * BL-MJ-13: pone la foto de un plano sin tocar nada más (ni `actualizado`: la lista no cambia de orden por ganar la foto).
    * true si la guardó; false si el plano ya no está.
@@ -93,9 +99,12 @@ export async function completarMiniatura(almacen: Pick<AlmacenPlanos, 'cargar' |
   }
 }
 
+/** El texto del archivo de un plano: el vehículo y, si es un kit a medio armar, la referencia del kit (`armando`), para seguirlo donde se abra. Pura. */
+export const textoArchivo = (plano: Pick<PlanoGuardado, 'vehiculo' | 'armando'>): string => JSON.stringify({ ...plano.vehiculo, ...(plano.armando ? { armando: plano.armando } : {}) }, null, 2);
+
 /** Descarga el plano como archivo .json (la copia que no se pierde). */
 export function exportarArchivo(plano: PlanoGuardado): void {
-  const blob = new Blob([JSON.stringify(plano.vehiculo, null, 2)], { type: 'application/json' });
+  const blob = new Blob([textoArchivo(plano)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `${plano.nombre.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'vehiculo'}.blocky.json`;

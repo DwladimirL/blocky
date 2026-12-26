@@ -2,6 +2,7 @@
 // Solo cambia por las operaciones de esta clase. Cada paso lleva nombre («Mover 2 piezas», «Borrar pieza»).
 import type { ConfiguracionMotorCilindros, IdMaterial } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
+import type { EtapaKit } from '../contratos/kit';
 import type { BloqueLogica, LogicaVehiculo } from '../contratos/logica';
 import { esSalida, LARGO_MAX_MODO, logicaBienFormada, MAX_MODOS } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
@@ -15,28 +16,15 @@ import { registrarHistorial } from '../historial/registro';
 import type { DanoDePrueba } from '../contratos/dano';
 import { ordenarConjuntos, type ConjuntoAbierto } from '../editor/mesa/conjuntos';
 import { aplicarDano, nombrePasoReparar, reparar as repararDano } from './dano';
+import { piezasSinUnir } from './unido';
 
 export function clonarGrafo(g: GrafoVehiculo): GrafoVehiculo {
   return structuredClone(g);
 }
 
-/** Piezas sin unión con la primera pieza (marcadas como sueltas, nunca borradas). */
-export function piezasSueltas(g: GrafoVehiculo): Uid[] {
-  if (g.piezas.length === 0) return [];
-  const vecinos = new Map<Uid, Uid[]>();
-  for (const p of g.piezas) vecinos.set(p.uid, []);
-  for (const u of g.uniones) {
-    vecinos.get(u.a.pieza)?.push(u.b.pieza);
-    vecinos.get(u.b.pieza)?.push(u.a.pieza);
-  }
-  const raiz = g.piezas[0]!.uid;
-  const vistos = new Set<Uid>([raiz]);
-  const cola = [raiz];
-  while (cola.length) {
-    const x = cola.pop()!;
-    for (const y of vecinos.get(x) ?? []) if (!vistos.has(y)) (vistos.add(y), cola.push(y));
-  }
-  return g.piezas.filter((p) => !vistos.has(p.uid)).map((p) => p.uid);
+/** Las piezas sueltas, en el orden del grafo: las que no tienen camino de uniones hasta el núcleo (D-165). Sin `def` no hay masas y el núcleo es la primera parte. */
+export function piezasSueltas(g: GrafoVehiculo, def: BuscarDef = () => undefined): Uid[] {
+  return [...piezasSinUnir(g, def)];
 }
 
 export function nuevoUid(g: GrafoVehiculo, prefijo: string): Uid {
@@ -44,6 +32,12 @@ export function nuevoUid(g: GrafoVehiculo, prefijo: string): Uid {
   let n = 1;
   while (usados.has(`${prefijo}${n}`)) n++;
   return `${prefijo}${n}`;
+}
+
+/** ¿Es el mismo vehículo, con otras etapas? Lo es si todo lo demás es el mismo objeto (`fijarEtapas` lo comparte entre un estado y el siguiente). */
+function soloCambianEtapas(a: GrafoVehiculo, b: GrafoVehiculo): boolean {
+  const campos = (g: GrafoVehiculo) => Object.keys(g).filter((k) => k !== 'kit') as (keyof GrafoVehiculo)[];
+  return a !== b && a.kit !== b.kit && campos(a).length === campos(b).length && campos(a).every((k) => a[k] === b[k]);
 }
 
 export type OyenteModelo = (g: GrafoVehiculo) => void;
@@ -63,6 +57,7 @@ export class ModeloVehiculo {
   /** El historial común (BL-MJ-22): guarda los grafos de antes, como la pila de siempre, con el nombre de cada paso. Tope 200 pasos. */
   readonly historial: Historial<GrafoVehiculo>;
   private oyentes: OyenteModelo[] = [];
+  private oyentesEtapas: OyenteModelo[] = [];
   private filtro: FiltroCambio | null = null;
   private alRechazo: ((motivo: string) => void) | null = null;
   /**
@@ -90,6 +85,15 @@ export class ModeloVehiculo {
   alCambiar(f: OyenteModelo): () => void {
     this.oyentes.push(f);
     return () => (this.oyentes = this.oyentes.filter((o) => o !== f));
+  }
+
+  /**
+   * F18 (D-159): cambiaron solo las etapas del kit (`fijarEtapas`, o al deshacerlo). Las piezas son las mismas, así que esos cambios no llegan a `alCambiar`: con ellos no hay que volver
+   * a dibujar el taller ni a calcular la hoja. Quien guarda el vehículo oye los dos.
+   */
+  alCambiarEtapas(f: OyenteModelo): () => void {
+    this.oyentesEtapas.push(f);
+    return () => (this.oyentesEtapas = this.oyentesEtapas.filter((o) => o !== f));
   }
 
   /**
@@ -128,8 +132,8 @@ export class ModeloVehiculo {
     return true;
   }
 
-  private avisar(): void {
-    for (const o of this.oyentes) o(this.actual);
+  private avisar(antes?: GrafoVehiculo): void {
+    for (const o of antes && soloCambianEtapas(antes, this.actual) ? this.oyentesEtapas : this.oyentes) o(this.actual);
   }
 
   colocar(pieza: PiezaColocada, uniones: Union[] = [], controles: AsignacionControl[] = []): void {
@@ -184,6 +188,19 @@ export class ModeloVehiculo {
     this.aplicar((g) => (g.nombre = nombre), true, 'Renombrar vehículo');
   }
 
+  /**
+   * F18 (D-159): las etapas del kit, como UN paso de Deshacer. Quien llama las trae ya ajustadas al vehículo (`src/kits/orden.ts`). No hace nada, ni deja paso, si son las que
+   * había. Lo demás del grafo es el mismo objeto de antes, y no pasa por el filtro del espejo: ninguna pieza cambia.
+   */
+  fijarEtapas(etapas: readonly EtapaKit[], nombre: string): boolean {
+    if (JSON.stringify(etapas) === JSON.stringify(this.actual.kit?.etapas)) return false;
+    const antes = this.actual;
+    this.actual = { ...antes, kit: { etapas: structuredClone(etapas) as EtapaKit[] } };
+    this.historial.registrar(this.actual, nombre);
+    this.avisar(antes);
+    return true;
+  }
+
   /** Reemplaza todo (al cargar un plano). Se puede deshacer. */
   reemplazar(g: GrafoVehiculo): void {
     this.aplicar((actual) => this.copiarEn(actual, g), false, 'Abrir plano');
@@ -195,6 +212,7 @@ export class ModeloVehiculo {
     if (g.anclaBanco === undefined) delete actual.anclaBanco;
     if (g.logica === undefined) delete actual.logica;
     if (g.conjuntos === undefined) delete actual.conjuntos;
+    if (g.kit === undefined) delete actual.kit;
   }
 
   /**
@@ -481,8 +499,9 @@ export class ModeloVehiculo {
 
   private poner(g: GrafoVehiculo | null): boolean {
     if (!g) return false;
+    const antes = this.actual;
     this.actual = g;
-    this.avisar();
+    this.avisar(antes);
     return true;
   }
 
@@ -496,7 +515,7 @@ export class ModeloVehiculo {
     return this.poner(g);
   }
 
-  sueltas(): Uid[] {
-    return piezasSueltas(this.actual);
+  sueltas(def?: BuscarDef): Uid[] {
+    return piezasSueltas(this.actual, def);
   }
 }

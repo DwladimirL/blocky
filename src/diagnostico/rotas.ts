@@ -1,12 +1,12 @@
 // Nodo `diagnostico-fallas` (F13, D-121, `Dano.md` DA1, BL-VR-19): las uniones rotas que trae el grafo de una prueba anterior y lo que cuelga de ellas.
-// Una unión rota no une en la próxima prueba: lo que estaba del otro lado del núcleo (la pieza más pesada, como en `src/fisica/dano.ts`) va suelto.
+// Una unión rota no une en la próxima prueba: lo que estaba del otro lado del núcleo (el mismo de `src/fisica/dano.ts`) va suelto.
 // Puro: no toca el grafo. Lo usan `diagnosticarTaller` (marca en rojo y nombra el causante), la escena (contorno discontinuo de lo suelto) y la prueba (A10).
 import type { TipoUnion } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { capacidadDeUnion } from '../catalogo/capacidad-union';
 import type { BuscarDef } from '../vehiculo/geometria';
-import { masaKg } from '../vehiculo/geometria';
+import { nucleoUnido } from '../vehiculo/unido';
 
 /** La pista del taller con una unión rota (`Dano.md` DA1). */
 export const PISTA_UNION_ROTA = 'Lo rojo es una unión rota: no une en la próxima prueba';
@@ -27,19 +27,9 @@ export interface UnionRotaDiagnostico {
   golpeN: number | null;
 }
 
-/** La pieza más pesada del vehículo: el núcleo, como en la prueba (`DanoEnPrueba.nucleo`). null sin piezas. */
-export function nucleoDelVehiculo(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef): Uid | null {
-  let nucleo: Uid | null = null;
-  let mayor = -Infinity;
-  for (const p of grafo.piezas) {
-    const d = def(p.tipo);
-    const m = d ? masaKg(d, p) : 0;
-    if (m > mayor) {
-      mayor = m;
-      nucleo = p.uid;
-    }
-  }
-  return nucleo;
+/** El núcleo del vehículo, como en la prueba (`DanoEnPrueba.nucleo`): la pieza más pesada de lo unido, no un bloque suelto que pese más (D-165). null sin piezas. */
+export function nucleoDelVehiculo(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, def: BuscarDef): Uid | null {
+  return nucleoUnido(grafo, def);
 }
 
 type Vecinos = Map<Uid, { union: Uid; otra: Uid }[]>;

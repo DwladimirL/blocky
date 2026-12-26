@@ -8,6 +8,10 @@ import type { DibujoEnJuego } from './dibujo';
 import type { MesaEnJuego } from './mesa';
 import type { MedidasEnJuego } from './medidas';
 import type { GuiaMotorEnJuego } from './guia-motor';
+import type { KitEnJuego } from './kit';
+import type { SepararEnJuego } from './separar';
+import type { PaletaEnJuego } from './paleta';
+import type { InstruccionesEnJuego } from './instrucciones';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
 import { banderaEncendida, BANDERA_F12, BANDERA_F13 } from '../contratos/banderas';
@@ -147,6 +151,11 @@ export interface Contexto {
   mesa: MesaEnJuego | null;
   medidas: MedidasEnJuego | null;
   guiaMotor: GuiaMotorEnJuego | null;
+  // — kit-etapas (`kit.ts`, `instrucciones.ts`), separar-piezas (`separar.ts`) y paleta-piezas (`paleta.ts`), F18. null hasta que su frente se engancha. —
+  kit: KitEnJuego | null;
+  separar: SepararEnJuego | null;
+  paleta: PaletaEnJuego | null;
+  instrucciones: InstruccionesEnJuego | null;
 
   // — ensambles (`ensambles.ts`) —
   elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void;
@@ -293,6 +302,10 @@ export async function crearContexto(): Promise<Contexto> {
     mesa: null,
     medidas: null,
     guiaMotor: null,
+    kit: null,
+    separar: null,
+    paleta: null,
+    instrucciones: null,
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,

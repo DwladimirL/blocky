@@ -4,3 +4,12 @@ dist/
 .DS_Store
 .vite/
 coverage/
+
+# Capturas de guiones de F16 y F17: se vuelven a hacer con cada corrida.
+tests/capturas/arreglos-f17/
+tests/capturas/dibujar-f16/
+tests/capturas/encajar-f16/
+tests/capturas/guia-f17/
+tests/capturas/mesa-f17/
+tests/capturas/motor-dentro/
+tests/capturas/repeticion/
