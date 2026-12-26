@@ -11,6 +11,9 @@ import { KITS_DE_FABRICA } from '../../../src/primeros-pasos/kits';
 import { aTexto, serializarGrafo } from '../../../src/vehiculo/serializacion';
 import { def, existe, medir, type Medida } from './simular';
 
+/** F19 (D-178): lo que se une desde ahora lleva `viva`; lo demás se arma igual. */
+const sinVivas = (texto: string): string => texto.replace(/,\s*"viva":\s*true/g, '');
+
 const fijo = (nombre: string): string => readFileSync(new URL(`./fijos/${nombre}`, import.meta.url), 'utf8');
 /** «Exportar» escribe el vehículo serializado y, si hay un kit a medias, `armando`. */
 const plano = (nombre: string) => JSON.parse(fijo(nombre)) as GrafoSerializado & { armando?: GrafoSerializado };
@@ -61,7 +64,7 @@ describe('los planos de antes de F19 abren iguales, con sus cifras y su recorrid
     const ahora: Record<string, () => GrafoVehiculo> = { ...ejemplosDelTaller(def), ...Object.fromEntries(KITS_DE_FABRICA.map((k) => [`kit:${k.id}`, k.crear])) };
     expect(Object.keys(EJEMPLOS).sort()).toEqual(Object.keys(EJEMPLOS).filter((id) => ahora[id]).sort());
     expect(Object.keys(EJEMPLOS).length).toBeGreaterThanOrEqual(20);
-    for (const [id, s] of Object.entries(EJEMPLOS)) expect(JSON.parse(aTexto(ahora[id]!())), id).toEqual(s);
+    for (const [id, s] of Object.entries(EJEMPLOS)) expect(JSON.parse(sinVivas(aTexto(ahora[id]!()))), id).toEqual(s);
   });
   it.each(Object.keys(EJEMPLOS))('%s', (id) => {
     const r = abrir(EJEMPLOS[id]!);
