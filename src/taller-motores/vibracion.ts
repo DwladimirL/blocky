@@ -2,7 +2,7 @@
 // soportes. Sale de los mismos grados y del mismo llenado que el sonido. Puro.
 import { esRotativo, type ConfigMotor } from './modelo';
 import type { ResultadoMotor } from './calculo';
-import { cojeraDe, encendidos, llenaCiclo, pulsos, type CilindroEncendido, type Cojera, type Pulso } from './encendido';
+import { cojeraDe, llenaCiclo, pistones, pulsos, type Cojera, type Piston, type Pulso } from './encendido';
 import type { EstadoSonido, GolpeSonido } from './sintesis';
 
 const RAD = Math.PI / 180;
@@ -29,7 +29,8 @@ export interface Desbalance {
   parDos: number;
 }
 
-export function desbalance(es: readonly Omit<CilindroEncendido, 'duerme'>[]): Desbalance {
+/** Con dos cigüeñales, los dos giran para el mismo lado (los une un eje en el medio): sus contrapesos se suman igual que en uno. */
+export function desbalance(es: readonly Pick<Piston, 'puesto' | 'inclinacion' | 'enciende'>[]): Desbalance {
   const unoAtras: C2 = [0, 0];
   const dosAdelante: C2 = [0, 0];
   const dosAtras: C2 = [0, 0];
@@ -54,7 +55,7 @@ export function desbalance(es: readonly Omit<CilindroEncendido, 'duerme'>[]): De
 
 /** Un rotor gira en círculo y su contrapeso lo anula entero: no queda nada que sacuda. */
 const NADA: Desbalance = { unoAtras: [0, 0], dosAdelante: [0, 0], dosAtras: [0, 0], parUno: 0, parDos: 0 };
-const desbalanceDe = (c: ConfigMotor): Desbalance => (esRotativo(c) ? NADA : desbalance(encendidos(c)));
+const desbalanceDe = (c: ConfigMotor): Desbalance => (esRotativo(c) ? NADA : desbalance(pistones(c)));
 
 /** Peso de lo que sube y baja en un cilindro (pistón, bulón y parte de la biela), en kg. Supuesto: 0,75 kg con 102 mm. */
 const vaivenKg = (c: ConfigMotor) => 0.75 * (c.diametroMm / 102) ** 2.6;
@@ -77,7 +78,7 @@ export interface Meneo {
 export class Vibracion {
   meneo: Meneo = { ladeo: 0, cabeceo: 0, x: 0, y: 0 };
   private es: Pulso[] = [];
-  private d: Desbalance = desbalance([{ numero: 1, bancada: 0, puesto: 0, inclinacion: 0, enciende: 0 }]);
+  private d: Desbalance = desbalance([{ puesto: 0, inclinacion: 0, enciende: 0 }]);
   private c: ConfigMotor | null = null;
   private masa = 100;
   private temblor = 0;

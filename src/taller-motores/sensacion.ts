@@ -1,6 +1,6 @@
 // Taller de motores (F21) · lo que el motor hace sentir. De la marcha (vueltas, gas, par, cambios) saca las variables que mueven a la vez el sonido, el temblor del bloque y las
 // llamas, y suelta los golpes a su tiempo. Un solo estado para todo: si las vueltas suben, suben para los tres. Puro.
-import { esDosTiempos, llevaTurbo, type ConfigMotor } from './modelo';
+import { deCarter, llevaTurbo, type ConfigMotor } from './modelo';
 import { dientes, velocidadCriticaRpm } from './transmision';
 import { detonacion, type ResultadoMotor } from './calculo';
 import type { Marcha, Suceso } from './marcha';
@@ -194,7 +194,7 @@ export class Sensacion {
       parCaja: m.marcha > 0 ? Math.min(1, Math.abs(m.par) / Math.max(20, r.parMaxNm)) * (m.cambiando > 0 ? 0.25 : 1) : 0,
       cardanHz: m.rpmCardan / 60,
       latigo: m.trenRoto ? 0 : Math.min(1, Math.max(0, (m.rpmCardan / velocidadCriticaRpm(c) - 0.85) / 0.15)),
-      despierta: !vivo ? 0 : c.levaDoble ? (m.rpm >= c.levaCambioRpm ? 1 : 0) : esDosTiempos(c) ? Math.min(1, Math.max(0, m.par / Math.max(1, r.parMaxNm) - 0.55) / 0.3) * gas : 0,
+      despierta: !vivo ? 0 : c.levaDoble ? (m.rpm >= c.levaCambioRpm ? 1 : 0) : deCarter(c) ? Math.min(1, Math.max(0, m.par / Math.max(1, r.parMaxNm) - 0.55) / 0.3) * gas : 0,
       nitroso: m.chorro,
       detona: vivo ? Math.max(0, detonacion(c, m.bar, c.nitrosoHp * m.chorro)) : 0,
     };

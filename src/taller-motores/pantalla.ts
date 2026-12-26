@@ -1,6 +1,6 @@
 // Taller de motores (F21) · la pantalla: pestañas con los controles, el motor en 3D, las cifras con su curva y los mandos. HTML y CSS sobre el lienzo (D-3).
 import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada/taller-motores';
-import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, admiteOrden, copiar, despiertos, esRotativo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
+import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, admiteOrden, copiar, despiertos, esOpuesto, esRotativo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
 import { humoDe } from './emisiones';
 import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
 import { FLOTAN, Marcha, type Suceso } from './marcha';
@@ -388,7 +388,8 @@ export class Pantalla {
     const rotor = esRotativo(c);
     const [uno, varios] = rotor ? ['rotor', 'rotores'] : ['cilindro', 'cilindros'];
     const dos = es.some((e) => e.bancada);
-    const lado = (b: 0 | 1) => (b ? 'derecho' : 'izquierdo');
+    const enH = c.disposicion === 'h';
+    const lado = (b: 0 | 1) => (enH ? (b ? 'de abajo' : 'de arriba') : b ? 'derecho' : 'izquierdo');
     const van = despiertos(c);
     const posibles = ordenesPosibles(c);
     const suyo = encendidos({ ...c, orden: [] });
@@ -398,7 +399,7 @@ export class Pantalla {
       ? `<h2>Orden de encendido</h2><p class="tm-nota">${c.ciguenal === 'juntos' ? 'Con el cigüeñal «Todos juntos» no hay orden: explotan a la vez.' : c.disposicion === 'radial' ? 'En una estrella todos cuelgan del mismo muñón: enciende uno sí y uno no, y no se puede cambiar.' : `Con menos de tres ${varios} no hay qué ordenar.`}</p>`
       : `<h2>Orden de encendido</h2><p class="tm-nota">Toca dos para cambiarlos de lugar. El cigüeñal se forja otra vez para ese orden, así que también cambia cuánto se sacude.</p>
       <div class="tm-orden" role="group" aria-label="Orden de encendido">${es.map((e, i) => `<button class="tm-boton${e.bancada ? ' der' : ''}${e.duerme === 'siempre' ? ' duerme' : ''}" id="o-${i}" data-lugar="${i}" aria-pressed="${this.elegido === i}" aria-label="Lugar ${i + 1}: ${uno} ${e.numero}${dos ? `, lado ${lado(e.bancada)}` : ''}">${e.numero}</button>`).join('')}</div>
-      <p class="tm-nota">${dos ? `Arriba, el lado izquierdo; abajo, el derecho. ${corre > 1 ? `Hasta ${corre} golpes seguidos por el mismo lado: ${corre > 2 ? 'ráfagas' : 'ronquea'}.` : 'Un golpe por lado: suena parejo.'} ` : ''}Desbalance: <b>${fmt(sacudidaG(c, r.masaKg, c.rpmCorte), 1)} g</b> en el corte.</p>
+      <p class="tm-nota">${dos ? `${enH ? 'Los del cigüeñal de arriba van arriba; los del otro, abajo.' : 'Arriba, el lado izquierdo; abajo, el derecho.'} ${corre > 1 ? `Hasta ${corre} golpes seguidos por el mismo lado: ${corre > 2 ? 'ráfagas' : 'ronquea'}.` : 'Un golpe por lado: suena parejo.'} ` : ''}Desbalance: <b>${fmt(sacudidaG(c, r.masaKg, c.rpmCorte), 1)} g</b> en el corte.</p>
       <div class="tm-fila" role="group" aria-label="Órdenes con nombre">${posibles.map((o) => `<button class="tm-boton" id="orden-${o.id}" data-orden="${o.id}" aria-pressed="${este === o}">${o.nombre}</button>`).join('')}<button class="tm-boton" id="orden-azar" data-orden="azar">Al azar</button></div>
       <p class="tm-nota">${este ? este.nota : 'Orden tuyo.'}</p>`;
     const quien = [...es].sort((a, b) => a.numero - b.numero);
@@ -837,7 +838,7 @@ export class Pantalla {
       fila('Par', no ?? fmt(r.parMaxNm), 'N·m', r.enciende ? `a ${fmt(r.rpmParMax)} rpm. Sube con cilindrada, compresión y turbo` : 'no enciende', cambio(r.parMaxNm, antes?.parMaxNm, 0, true)) +
       fila('Cilindrada', fmt(r.cilindradaCm3 / 1000, r.cilindradaCm3 < 1000 ? 2 : 1), 'L', rotor ? 'Sube con el tamaño, el ancho y los rotores' : 'Sube con diámetro, carrera y cilindros', cambio(r.cilindradaCm3 / 1000, antes ? antes.cilindradaCm3 / 1000 : undefined, 1, null)) +
       fila('Aguanta', fmt(r.rpmAguanta), 'rpm', rotor ? 'Baja con el tamaño del rotor; sube con mejores sellos' : 'Baja con la carrera; sube con mejores piezas', cambio(r.rpmAguanta, antes?.rpmAguanta, 0, true)) +
-      fila('Desbalance', fmt(g, 1), 'g', rotor ? 'los rotores giran, no suben y bajan: el contrapeso lo anula' : 'lo que los pistones no compensan entre sí, en el corte. Sube con vueltas y pistones grandes; 0 es equilibrado', cambio(g, this.gAntes, 1, false)) +
+      fila('Desbalance', fmt(g, 1), 'g', rotor ? 'los rotores giran, no suben y bajan: el contrapeso lo anula' : esOpuesto(c) ? 'cada pistón compensa al que tiene enfrente. Sube si uno se adelanta más y con las vueltas' : 'lo que los pistones no compensan entre sí, en el corte. Sube con vueltas y pistones grandes; 0 es equilibrado', cambio(g, this.gAntes, 1, false)) +
       fila('Peso', fmt(r.masaKg), 'kg', 'Estimado. Sube con la cilindrada y los turbos', cambio(r.masaKg, antes?.masaKg, 0, false)) +
       fila('En carretera', r.carretera ? fmt(r.carretera.litros, 1) : '—', 'L/100 km', r.carretera ? 'A 100 km/h, estimado. Baja con menos peso, marchas largas y cilindros que descansan' : r.enciende ? 'no llega a sostener 100 km/h' : 'no enciende', r.carretera && antes?.carretera ? cambio(r.carretera.litros, antes.carretera.litros, 1, false) : '') +
       fila('Gasto a fondo', no ?? fmt(r.gastoLh), 'L/h', `Baja con mezcla pobre. Ralentí a ${fmt(r.rpmRalenti)} rpm`, cambio(r.gastoLh, antes?.gastoLh, 0, false));

@@ -41,6 +41,10 @@ const SOLUCION: Record<string, [Partial<ConfigMotor>, Como]> = {
   suave: [{ cilindros: 6 }, 'ralenti'],
   'sin-pistones': [{ disposicion: 'rotativo', cilindros: 2, diametroMm: 210, carreraMm: 80, aspiracion: 'natural', rpmCorte: 9600, levaDuracionGrados: 300, internos: 'competicion' }, 'gas'],
   patada: [{ compresion: 12, combustible: 'carrera' }, 'gas'],
+  // Enfrente de cada uno, el que explota una vuelta después; los de abajo, en medio.
+  domar: [{ orden: [1, 9, 7, 15, 4, 12, 6, 14, 5, 13, 3, 11, 8, 16, 2, 10] }, 'gas'],
+  'x-pareja': [{ anguloV: 60 }, 'gas'],
+  'sin-culata': [{ aspiracion: 'turbo', presionBar: 0.8 }, 'gas'],
   despierta: [{ levaDoble: true, levaAltaGrados: 296, levaAltaMm: 13, levaCambioRpm: 6300 }, 'gas'],
   'sin-espera': [{ aspiracion: 'doble', compresorTipo: 'lobulos', presionBar: 1.7 }, 'gas'],
   antilag: [{ antilag: true }, 'suelta'],

@@ -1,7 +1,7 @@
 // Taller de motores (F21) · modificaciones de un toque: cada una cambia dos o tres piezas a la vez, con nombre de lo que se busca y no de la medida. Puro.
 import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, admiteAntilag, admiteDescanso, despiertos, cilindrosPosibles, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
 import { calcular, HP_POR_KW } from './calculo';
-import { encendidos, ordenesPosibles, type OrdenPosible } from './encendido';
+import { anguloIdealX, encendidos, ordenesPosibles, type OrdenPosible } from './encendido';
 import type { Texto } from './fichas';
 import { aLaMedida } from './transmision';
 
@@ -32,6 +32,13 @@ export const MODIFICACIONES: readonly Modificacion[] = [
       return n ? { cilindros: n } : null;
     },
   },
+  {
+    id: 'gemelo',
+    nombre: 'Ponerle un gemelo',
+    dice: (c) => (c.disposicion === 'linea' ? 'otro pistón enfrente de cada uno, sin culata: explota en cada vuelta' : c.disposicion === 'boxer' ? 'otro bóxer debajo, unido por engranes: queda en H' : 'otra V boca abajo en el mismo cigüeñal: queda en X'),
+    hace: gemelo,
+  },
+  { id: 'a-la-par', nombre: 'Explotar a la par', dice: 'los dos cigüeñales a la vez: la mitad de golpes y el doble de fuertes', hace: (c) => (c.disposicion === 'h' && c.ciguenal === 'normal' ? { ciguenal: 'cruzado', orden: [] } : null) },
   { id: 'vueltas', nombre: 'Que gire más', dice: '1000 rpm más antes del corte', hace: (c) => suma(c, 'rpmCorte', 1000) },
   {
     id: 'piezas',
@@ -106,6 +113,16 @@ export const MODIFICACIONES: readonly Modificacion[] = [
 ];
 
 const minuscula = (s: string) => s[0]!.toLowerCase() + s.slice(1).replace(/\.$/, '');
+/** El doble de motor con las mismas medidas: la V se vuelve X; el bóxer, H; y a cada cilindro de uno en línea le sale otro pistón enfrente. */
+function gemelo(c: ConfigMotor): Partial<ConfigMotor> | null {
+  const nuevo: Partial<ConfigMotor> = { ciguenal: 'normal', orden: [], duermen: [] };
+  if (c.disposicion === 'linea') return { ...nuevo, disposicion: 'opuestos' };
+  const disposicion = c.disposicion === 'v' ? 'x' : c.disposicion === 'boxer' ? 'h' : null;
+  const cilindros = 2 * c.cilindros;
+  if (!disposicion || !cilindrosPosibles(disposicion).includes(cilindros)) return null;
+  return { ...nuevo, ciclo: 'cuatro', disposicion, cilindros, ...(disposicion === 'x' && { anguloV: anguloIdealX(cilindros, c.anguloV) }) };
+}
+
 /** El orden con nombre que sigue al que lleva; tras el último, el de fábrica. `null` si no se puede ordenar. */
 function otroOrden(c: ConfigMotor): OrdenPosible | null {
   const l = ordenesPosibles(c);
@@ -156,7 +173,7 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
   const uno = <T>(l: readonly T[]): T => l[Math.min(l.length - 1, Math.floor(azar() * l.length))]!;
   const entre = (a: number, b: number) => a + (b - a) * azar();
   for (let i = 0; i < 40; i++) {
-    const disposicion = uno(['linea', 'v', 'v', 'w', 'boxer', 'radial', 'rotativo'] as const);
+    const disposicion = uno(['linea', 'v', 'v', 'w', 'x', 'h', 'boxer', 'radial', 'opuestos', 'rotativo'] as const);
     const ciclo = uno(['cuatro', 'cuatro', 'cuatro', 'dos'] as const);
     const rotor = disposicion === 'rotativo';
     const carreraMm = Math.round(entre(35, 190));

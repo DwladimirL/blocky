@@ -1,5 +1,5 @@
 // Taller de motores (F21) · del motor (sus piezas) a lo que necesita el sintetizador. Lo que cambia mientras anda sale de `sensacion.ts`. Puro.
-import { llevaCompresor, llevaTurbo, type ConfigMotor, type TipoCompresor } from './modelo';
+import { dosCiguenales, esOpuesto, llevaCompresor, llevaTurbo, type ConfigMotor, type TipoCompresor } from './modelo';
 import type { ResultadoMotor } from './calculo';
 import { cojeraDe, encendidos, pulsos, seguidos } from './encendido';
 import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
@@ -11,6 +11,9 @@ const VOCES: Record<TipoCompresor, VozCompresor> = {
   tornillo: { porVuelta: 9.2, peso: [0.6, 0.35, 0.15, 0], crece: 0, aire: 0, late: 0 },
   centrifugo: { porVuelta: 31, peso: [0.42, 0.1, 0, 0], crece: 1, aire: 0.05, late: 0 },
 };
+
+/** Los engranes que unen dos cigüeñales. Los de pistones opuestos son más grandes, porque tienen que alcanzar de una punta a la otra; los de una H giran mucho más. Dientes supuestos; nivel, medido contra el escape. */
+export const CADENA = { h: { dientes: 19, nivel: 0.09 }, opuestos: { dientes: 36, nivel: 0.024 } };
 
 export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto'): ConfigSonido {
   const es = encendidos(c);
@@ -25,6 +28,7 @@ export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perill
     cercania: es.some((e) => e.bancada) ? Math.min(0.4, 0.12 * Math.max(0, seguidos(es) - 2)) : 0,
     tamano: tamanoCilindro(c),
     rectos: c.engranes === 'rectos',
+    cadena: !dosCiguenales(c) ? null : esOpuesto(c) ? CADENA.opuestos : CADENA.h,
     cambioLento: Math.min(1, Math.max(0, (c.cambioMs - 60) / 240)),
     diesel: c.combustible === 'diesel',
     turbo: llevaTurbo(c),

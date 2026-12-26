@@ -109,6 +109,8 @@ export interface ConfigSonido {
   tamano: number;
   /** Engranes rectos: aúllan. Los helicoidales apenas cantan. */
   rectos: boolean;
+  /** Los engranes que unen dos cigüeñales: dientes que pasan en cada vuelta y qué tan fuerte cantan. `null`: hay uno solo. */
+  cadena: { dientes: number; nivel: number } | null;
   /** 0: caja de carreras, seca. 1: caja vieja, con juego. */
   cambioLento: number;
   diesel: boolean;
@@ -306,6 +308,7 @@ export class Sintetizador {
   private readonly fNitroso: Biquad;
   private nitroso = 0;
   private faseEje = 0;
+  private faseCadena = 0;
   private faseCorrea = 0;
   private faseArranque = 0;
   private faseEstres = 0;
@@ -822,6 +825,12 @@ export class Sintetizador {
       const nivel = c.rectos ? 0.075 : 0.017;
       y += (nota * (1 + 0.3 * Math.sin(this.faseEje)) * Math.min(1, giro / 0.3) + Math.sin(this.fasePinon) * 0.4 * Math.min(1, this.pinionHz / 300)) * nivel * this.canta * (0.6 + p.mecanico);
     }
+    if (c.cadena) {
+      // Los que unen dos cigüeñales nunca descansan: rectos, siempre con carga, y un poco descentrados.
+      this.faseCadena = vuelta(this.faseCadena, Math.min(this.fs * 0.2, (rpm / 60) * c.cadena.dientes));
+      const e = this.faseCadena;
+      y += (Math.sin(e) * 0.62 + Math.sin(2 * e) * 0.27 + Math.sin(3 * e + 0.8) * 0.12) * (1 + 0.35 * Math.sin((m.grados * Math.PI) / 180)) * Math.min(1, giro / 0.35) * (0.2 + 0.8 * this.carga) * c.cadena.nivel * (0.6 + p.mecanico);
+    }
     this.latigo += (m.latigo - this.latigo) * dt * 12;
     if (this.latigo > 0.003) {
       this.faseCardan = vuelta(this.faseCardan, m.cardanHz);
@@ -949,7 +958,7 @@ export function calentar(fs: number, c: ConfigSonido): void {
   const der = new Float32Array(128);
   const s = new Sintetizador(fs);
   for (let i = 0; i < 360; i++) {
-    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
+    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cadena: i < 240 ? { dientes: 28, nivel: 0.03 } : c.cadena, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
     const u = (i % 120) / 120;
     const gas = i % 90 < 50 ? 1 : 0;
     if (i % 13 === 0) s.golpe({ tipo: GOLPES[(i / 13) % GOLPES.length]!, fuerza: 0.8 });

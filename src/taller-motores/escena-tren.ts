@@ -13,7 +13,7 @@ const ACORTA = 0.45;
 type Pinta = (token: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial;
 
 /** Una rueda dentada a lo largo de Z. `tuerce`: cuánto gira el diente de una cara a la otra (inclinados). */
-function engrane(n: number, radio: number, ancho: number, tuerce: number, hueco: number): THREE.BufferGeometry {
+export function engrane(n: number, radio: number, ancho: number, tuerce: number, hueco: number): THREE.BufferGeometry {
   const alto = (radio * 2.1) / n;
   const f = new THREE.Shape();
   for (let i = 0; i < n; i++) {

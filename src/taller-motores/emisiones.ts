@@ -1,6 +1,6 @@
 // Taller de motores (F21) · lo que sale por el escape: vapor con el tubo frío, hollín cuando sobra combustible y aceite quemado cuando el motor sufre. Un motor de gasolina
 // sano y caliente casi no echa nada. Puro. Las proporciones son reglas de taller llevadas a escala de 0 a 1, no una medida de gases.
-import { esDosTiempos, esRotativo, type ConfigMotor } from './modelo';
+import { deCarter, esOpuesto, esRotativo, type ConfigMotor } from './modelo';
 
 export interface EntradaHumo {
   encendido: boolean;
@@ -27,11 +27,11 @@ export interface Humo {
 
 const tope = (x: number) => Math.min(1, Math.max(0, x));
 
-/** El que cada motor quema aunque esté sano: el dos tiempos lo lleva mezclado en la gasolina, al rotativo se lo inyectan para los sellos y en los de estrella se cuela en los cilindros de abajo. */
+/** El que cada motor quema aunque esté sano: el dos tiempos lo lleva mezclado en la gasolina, al rotativo se lo inyectan para los sellos y en los de estrella, y en los pistones de arriba de uno de pistones opuestos, se cuela. */
 function aceitePropio(c: ConfigMotor, giro: number, carga: number): number {
-  if (esDosTiempos(c)) return 0.3 + 0.12 * carga * giro;
+  if (deCarter(c)) return 0.3 + 0.12 * carga * giro;
   if (esRotativo(c)) return 0.1 + 0.05 * (1 - giro);
-  return c.disposicion === 'radial' ? 0.1 * (1 - 0.5 * giro) : 0;
+  return c.disposicion === 'radial' || esOpuesto(c) ? 0.1 * (1 - 0.5 * giro) : 0;
 }
 
 export function humoDe(c: ConfigMotor, gastoLh: number, e: EntradaHumo): Humo {

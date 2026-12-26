@@ -2,7 +2,7 @@
 // Un paso fijo de 1 ms. Sin DOM ni audio: devuelve su estado y los sucesos que oye el sonido.
 import { EMBRAGUE_QUEMA_C, eficienciaTren, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, velocidadCriticaRpm, type IdEslabon } from './transmision';
 import { eficienciaCaja } from './transmision/caja';
-import { INTERNOS, admiteDescanso, despiertos, esDosTiempos, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
+import { INTERNOS, admiteDescanso, deCarter, despiertos, esOpuesto, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
 import { golpesPorCiclo } from './encendido';
 import { TrenMotriz } from './tren-motriz';
 import { HP_POR_KW, calcular, compresorBar, compresorPuesto, detonacion, empujeBar, parFrenoNm, parNm, presionBar, turboBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
@@ -156,10 +156,10 @@ export class Marcha {
     return this.r;
   }
 
-  /** Desde dónde empuja en serio: en un dos tiempos, donde llega a siete décimas de su par; en los demás, desde el ralentí. */
+  /** Desde dónde empuja en serio: en un dos tiempos de cárter, donde llega a siete décimas de su par; en los demás, desde el ralentí. */
   private medirPatada(): number {
     const { r } = this;
-    if (!esDosTiempos(this.c)) return r.rpmRalenti * 1.15;
+    if (!deCarter(this.c)) return r.rpmRalenti * 1.15;
     return Math.max(r.rpmRalenti * 1.15, 0.94 * (r.curva.find((p) => p.parNm >= 0.7 * r.parMaxNm)?.rpm ?? 0));
   }
 
@@ -621,7 +621,7 @@ export class Marcha {
     const causas: [number, string][] = [
       [flota > 0 ? 0.08 + flota * 3 : 0, rotor ? 'Los sellos del rotor saltaron: a esas vueltas ya no se pegan a la carcasa. Sube el corte o vuelve a poner el limitador.' : llevaValvulas(c) ? 'Las válvulas flotaron: a esas vueltas el resorte no alcanza a cerrarlas y un pistón les pegó. Sube el corte o vuelve a poner el limitador.' : 'El pistón se pegó al cilindro: a esas vueltas la mezcla ya no alcanza a aceitarlo. Sube el corte o vuelve a poner el limitador.'],
       [piston > 0 ? 0.15 + piston * 6 : 0, rotor ? 'Un sello del rotor se partió: giró más rápido de lo que aguantan las piezas.' : 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
-      [empuje > 0 ? 0.12 + empuje * 2.5 : 0, rotor ? 'La carcasa se rajó: demasiado empuje para estas piezas.' : 'La culata voló: demasiado empuje para estas piezas.'],
+      [empuje > 0 ? 0.12 + empuje * 2.5 : 0, rotor ? 'La carcasa se rajó: demasiado empuje para estas piezas.' : esOpuesto(c) ? 'El cilindro se rajó por el medio: demasiado empuje para estas piezas.' : 'La culata voló: demasiado empuje para estas piezas.'],
       [this.rojo > 1 ? 0.22 : 0, 'La turbina se deshizo: el anti-lag la tuvo al rojo demasiado tiempo. Dale gas de vez en cuando para que se enfríe.'],
       [de > 0 ? 0.05 + de * 0.06 : 0, rotor ? 'El combustible detonaba y arrancó los sellos del rotor.' : 'Un pistón se fundió: el combustible detonaba.'],
     ];

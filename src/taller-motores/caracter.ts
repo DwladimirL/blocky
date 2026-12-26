@@ -1,5 +1,5 @@
 // Taller de motores (F21) · el carácter del sonido: mezclas afinadas en un banco de sonido propio, y cómo las mueven las piezas de cada motor. Puro.
-import { MATERIALES, TOMAS, esDosTiempos, esRotativo, llevaTurbo, type ConfigMotor } from './modelo';
+import { MATERIALES, TOMAS, deCarter, esOpuesto, esRotativo, llevaTurbo, type ConfigMotor } from './modelo';
 import { cilindradaCm3 } from './calculo';
 import { golpesPorCiclo } from './encendido';
 import type { Caracter } from './sintesis';
@@ -76,7 +76,7 @@ const AFINADA = { escapeLargoM: 2.6, silenciador: 25, escapeDiametroMm: 70, peta
 /** Qué mezcla le toca a este motor si nadie elige otra. */
 export function mezclaDe(c: ConfigMotor): IdMezcla {
   if (esRotativo(c)) return 'rotor';
-  if (esDosTiempos(c)) return 'avispa';
+  if (deCarter(c)) return 'avispa';
   if (llevaTurbo(c)) return 'biturbo';
   if (c.rpmCorte >= 8000) return 'agudo';
   if (c.combustible === 'diesel' || c.disposicion === 'radial' || c.levaDuracionGrados - 2 * c.levaSeparacionGrados > 60) return 'clasico';
@@ -124,7 +124,7 @@ export function caracterDe(c: ConfigMotor, id: IdMezcla = mezclaDe(c)): Caracter
 /** Deja todos los motores más o menos al mismo volumen. Medido, no a oído: pocos cilindros por tubo dan picos altos y muchos se reparten. */
 function parejo(c: ConfigMotor, id: IdMezcla): number {
   const n = golpesPorCiclo(c);
-  const porTubo = c.disposicion === 'linea' || c.disposicion === 'radial' || esRotativo(c) ? n : n / 2;
+  const porTubo = c.disposicion === 'linea' || c.disposicion === 'radial' || esOpuesto(c) || esRotativo(c) ? n : n / 2;
   return ((porTubo + 1) / 5) ** (porTubo < 4 ? 0.85 : 0.6) * (id === 'agudo' ? 0.75 : 1);
 }
 

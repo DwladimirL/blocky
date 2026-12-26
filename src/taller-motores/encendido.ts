@@ -1,6 +1,6 @@
 // Taller de motores (F21) · cuándo enciende cada cilindro. De la disposición, el ángulo y el cigüeñal salen los grados de encendido (0 a 720: dos vueltas) y la bancada de
 // cada cilindro. De aquí salen el sonido (los pulsos del escape) y el dibujo (dónde va cada muñón). Puro.
-import { admiteDescanso, admiteOrden, esDosTiempos, esRotativo, type ConfigMotor } from './modelo';
+import { admiteDescanso, admiteOrden, deCarter, esDosTiempos, esOpuesto, esRotativo, type ConfigMotor } from './modelo';
 
 /** `siempre`: desconectado. `a-ratos`: de los que descansan con poco gas. */
 export type Sueno = 'no' | 'siempre' | 'a-ratos';
@@ -8,10 +8,12 @@ export type Sueno = 'no' | 'siempre' | 'a-ratos';
 export interface CilindroEncendido {
   /** Número del cilindro, desde 1. */
   numero: number;
-  /** Bancada: 0 o 1 (en línea y en estrella, siempre 0). Decide a qué tubo de escape va. */
+  /** Lado: 0 o 1 (en línea y en estrella, siempre 0; en una H, 0 arriba y 1 abajo). Decide a qué tubo de escape va. */
   bancada: 0 | 1;
   /** Puesto a lo largo del cigüeñal, desde 0. */
   puesto: number;
+  /** Qué cigüeñal lo mueve: 0, o 1 el de abajo cuando hay dos. */
+  eje: 0 | 1;
   /** Hacia dónde apunta el cilindro, en grados desde la vertical. */
   inclinacion: number;
   /** Grados de cigüeñal en que enciende, de 0 a 720 (de 0 a 360 si enciende en cada vuelta). */
@@ -42,6 +44,21 @@ const ABRE_W = 10.5;
 const ORDEN_V8_CRUZADO = [1, 5, 4, 2, 6, 3, 7, 8];
 const ORDEN_BOXER: Record<number, number[]> = { 2: [1, 2], 4: [1, 3, 2, 4], 6: [1, 6, 2, 4, 3, 5] };
 
+/** Un motor en X son cuatro bancos en un cigüeñal: arriba a la izquierda, arriba a la derecha, abajo a la derecha y abajo a la izquierda. Los cuatro cilindros de un puesto comparten muñón. */
+const LADOS_X = [0, 1, 1, 0] as const;
+/** Hacia dónde apunta cada muñón, por cilindros en cada banco. El de seis puestos es simétrico: no cabecea. */
+const MUNONES_X: Record<number, number[]> = { 2: [0, 180], 3: [0, 120, 240], 4: [0, 180, 45, 225], 6: [0, 120, 240, 240, 120, 0] };
+/** Entre todos los órdenes parejos que permiten esos muñones, el que más turna los lados. */
+const ORDEN_X: Record<number, number[]> = {
+  8: [3, 2, 4, 1, 8, 5, 7, 6],
+  12: [4, 11, 6, 10, 5, 1, 8, 3, 7, 2, 9, 12],
+  16: [7, 14, 11, 2, 8, 13, 12, 1, 16, 5, 4, 9, 15, 6, 3, 10],
+  24: [14, 7, 3, 20, 13, 9, 2, 19, 15, 8, 1, 21, 17, 12, 4, 23, 18, 10, 5, 24, 16, 11, 6, 22],
+};
+const ORDEN_X12_ANCHO = [8, 3, 7, 2, 9, 1, 12, 4, 11, 6, 10, 5];
+/** El ángulo entre bancos con el que una X enciende pareja: 90°, y con doce cilindros 60° o 120°. */
+export const anguloIdealX = (cilindros: number, anguloV: number): number => (cilindros === 12 ? (anguloV < 90 ? 60 : 120) : 90);
+
 const mod = (x: number, m: number) => ((x % m) + m) % m;
 
 /** Grados que se corre la segunda bancada cuando el ángulo de la V no es un múltiplo del intervalo de encendido (0 si los muñones van partidos). */
@@ -52,22 +69,24 @@ export function desfaseV(anguloV: number, cilindros: number, partidos: boolean, 
 }
 
 type ParaEncender = Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros' | 'anguloV' | 'ciguenal' | 'munonesPartidos'> & Partial<Pick<ConfigMotor, 'orden' | 'duermen' | 'descansa'>>;
-type Puesto = Omit<CilindroEncendido, 'duerme'>;
+type Puesto = Omit<CilindroEncendido, 'duerme' | 'eje'> & { eje?: 1 };
 
 export function encendidos(c: ParaEncender): CilindroEncendido[] {
   const n = c.cilindros;
   const ciclo = cicloGrados(c);
   const paso = ciclo / n;
-  /** Lo que se corre la segunda bancada por un ángulo que no es el ideal. */
-  const corre = c.disposicion === 'v' || c.disposicion === 'w' ? desfaseV(c.anguloV, n, c.munonesPartidos, ciclo) : 0;
+  const enX = c.disposicion === 'x';
+  /** Lo que se corre la segunda bancada por un ángulo que no es el ideal; en una X, los bancos 2 y 4. */
+  const corre = c.disposicion === 'v' || c.disposicion === 'w' ? desfaseV(c.anguloV, n, c.munonesPartidos, ciclo) : enX && !c.munonesPartidos ? c.anguloV - anguloIdealX(n, c.anguloV) : 0;
+  const correDe = (x: Pick<Puesto, 'numero' | 'bancada'>) => ((enX ? bancoX(n, x.numero) % 2 : x.bancada) ? corre : 0);
   let r: Puesto[] = [];
   if (c.disposicion === 'rotativo') {
     // Los rotores van repartidos en el eje, primero los opuestos: con cuatro, 1-3-2-4.
     const orden = n === 4 ? [1, 3, 2, 4] : n === 6 ? [1, 3, 5, 2, 4, 6] : Array.from({ length: n }, (_, i) => i + 1);
     r = orden.map((numero, k) => ({ numero, bancada: 0, puesto: numero - 1, inclinacion: 0, enciende: k * paso }));
-  } else if (c.disposicion === 'linea') {
+  } else if (c.disposicion === 'linea' || esOpuesto(c)) {
     const orden = ORDEN_LINEA[n] ?? Array.from({ length: n }, (_, i) => i + 1);
-    const cruzado = c.ciguenal === 'cruzado' ? (n === 4 ? [0, 270, 450, 540] : n === 2 ? [0, 270] : null) : null;
+    const cruzado = c.ciguenal === 'cruzado' && !esOpuesto(c) ? (n === 4 ? [0, 270, 450, 540] : n === 2 ? [0, 270] : null) : null;
     r = orden.map((numero, k) => ({ numero, bancada: 0, puesto: numero - 1, inclinacion: 0, enciende: cruzado?.[k] ?? k * paso }));
   } else if (c.disposicion === 'radial') {
     // Un solo muñón para todos: se enciende uno sí y uno no, dos vueltas a la estrella.
@@ -90,6 +109,22 @@ export function encendidos(c: ParaEncender): CilindroEncendido[] {
         return { numero, bancada: b, puesto, inclinacion: b ? 90 : -90, enciende: k * paso };
       });
     } else r = enV(n, 0, 180, ciclo);
+  } else if (enX) {
+    const m = n / 4;
+    const ideal = anguloIdealX(n, c.anguloV);
+    const apunta = (banco: number, a: number) => [-a / 2, a / 2, 180 - a / 2, 180 + a / 2][banco]!;
+    const orden = n === 12 && ideal === 120 ? ORDEN_X12_ANCHO : ORDEN_X[n]!;
+    const banco = (numero: number) => bancoX(n, numero);
+    const primero = apunta(banco(orden[0]!), ideal) - MUNONES_X[m]![(orden[0]! - 1) % m]!;
+    r = orden.map((numero, k) => {
+      const x = { numero, bancada: LADOS_X[banco(numero)]!, puesto: (numero - 1) % m, inclinacion: apunta(banco(numero), c.anguloV) };
+      return { ...x, enciende: primero + k * paso + correDe(x) };
+    });
+  } else if (c.disposicion === 'h') {
+    // Dos bóxer. El de abajo cae en los huecos del de arriba, o explota con él si van a la par; va una vuelta corrido, para que los de un mismo costado no vayan seguidos.
+    const m = n / 2;
+    const plano = encendidos({ disposicion: 'boxer', ciclo: 'cuatro', cilindros: m, anguloV: 180, ciguenal: 'normal', munonesPartidos: false });
+    r = ([undefined, 1] as const).flatMap((eje) => plano.map(({ numero, puesto, inclinacion, enciende }) => ({ numero: numero + (eje ? m : 0), bancada: eje ?? 0, puesto, inclinacion, eje, enciende: enciende + (eje ? 360 + (c.ciguenal === 'cruzado' ? 0 : paso) : 0) })));
   } else if (n === 8 && c.ciguenal === 'cruzado') {
     r = ORDEN_V8_CRUZADO.map((numero, k) => {
       const b = (numero <= 4 ? 0 : 1) as 0 | 1;
@@ -102,10 +137,10 @@ export function encendidos(c: ParaEncender): CilindroEncendido[] {
   }
   if (c.orden?.length === n && admiteOrden(c)) {
     // Los golpes caen en los mismos huecos; lo que cambia es a quién le toca cada uno. El cigüeñal se forja para ese orden: el dibujo pone cada muñón donde haga falta.
-    const huecos = r.map((x) => x.enciende - (x.bancada ? corre : 0)).sort((a, b) => a - b);
+    const huecos = r.map((x) => mod(x.enciende - correDe(x), ciclo)).sort((a, b) => a - b);
     r = c.orden.map((numero, k) => {
       const x = r.find((y) => y.numero === numero)!;
-      return { ...x, enciende: huecos[k]! + (x.bancada ? corre : 0) };
+      return { ...x, enciende: huecos[k]! + correDe(x) };
     });
   }
   if (c.ciguenal === 'juntos') r = r.map((x, k) => ({ ...x, enciende: k * Math.min(12, 90 / n) }));
@@ -116,7 +151,20 @@ export function encendidos(c: ParaEncender): CilindroEncendido[] {
     .map((x) => ({ ...x, enciende: mod(x.enciende, ciclo) }))
     .sort((a, b) => a.enciende - b.enciende)
     // Descansan uno sí y uno no, en el orden en que encienden: los que quedan siguen llevando el compás.
-    .map((x) => ({ ...x, duerme: fuera.has(x.numero) ? 'siempre' : turno++ % 2 && ratos ? 'a-ratos' : 'no' }));
+    .map((x) => ({ ...x, eje: x.eje ?? 0, duerme: fuera.has(x.numero) ? 'siempre' : turno++ % 2 && ratos ? 'a-ratos' : 'no' }));
+}
+
+/** Un pistón con el cigüeñal que lo mueve: hacia dónde apunta y a qué grados llega a su punto más alto. */
+export type Piston = Omit<CilindroEncendido, 'duerme'>;
+/** Todos los pistones que suben y bajan. En uno de pistones opuestos son dos por cilindro: el de abajo, que destapa el escape, va adelantado; el de arriba destapa la entrada. */
+export function pistones(c: ParaEncender & Pick<ConfigMotor, 'adelantoGrados'>): Piston[] {
+  const es = encendidos(c);
+  if (!esOpuesto(c)) return es;
+  const medio = c.adelantoGrados / 2;
+  return es.flatMap((e) => [
+    { ...e, eje: 1 as const, enciende: mod(e.enciende - medio, 360) },
+    { ...e, inclinacion: 180, eje: 0 as const, enciende: mod(e.enciende + medio, 360) },
+  ]);
 }
 
 /** Una V corriente: cada bancada es un motor en línea y la segunda enciende justo después de su pareja. */
@@ -149,13 +197,16 @@ export function pulsos(c: ParaEncender): Pulso[] {
   return cicloGrados(c) === 720 ? es : [...es, ...es.map((e) => ({ ...e, enciende: e.enciende + 360 }))];
 }
 
-/** Los que encienden en cada vuelta no fallan al azar: el gas quemado que se queda adentro los hace encender a tandas. */
+/** En qué banco de una X va un cilindro, de 0 a 3. */
+export const bancoX = (cilindros: number, numero: number): number => Math.floor((numero - 1) / (cilindros / 4));
+
+/** Los que encienden en cada vuelta no fallan al azar: el gas quemado que se queda adentro los hace encender a tandas. Al de pistones opuestos el soplador lo deja limpio. */
 export interface Cojera {
   tipo: 'rotor' | 'dos-tiempos';
   /** Cilindros o rotores: con cuántos golpes se completa una vuelta. */
   de: number;
 }
-export const cojeraDe = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros'>): Cojera | null => (esRotativo(c) ? { tipo: 'rotor', de: c.cilindros } : esDosTiempos(c) ? { tipo: 'dos-tiempos', de: c.cilindros } : null);
+export const cojeraDe = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros'>): Cojera | null => (esRotativo(c) ? { tipo: 'rotor', de: c.cilindros } : deCarter(c) ? { tipo: 'dos-tiempos', de: c.cilindros } : null);
 
 /** Un rotor da dos golpes buenos, uno flojo y falla: «brap». Un dos tiempos enciende fuerte una vuelta de cada dos o tres: «rin, din, din». */
 const TANDAS = { rotor: [1.8, 1.25, 0.3, 0.05], 'dos-tiempos': [1.4, 0.18, 0.95, 0.15, 0.9, 0.2] };
@@ -186,7 +237,7 @@ export function llenaCiclo(ciclo: number, i: number, temblor: number, gas: numbe
 }
 
 export interface OrdenPosible {
-  id: 'fabrica' | 'cruzado' | 'turnados' | 'pares' | 'lados' | 'fila';
+  id: 'fabrica' | 'cruzado' | 'espejo' | 'turnados' | 'pares' | 'lados' | 'fila';
   nombre: string;
   nota: string;
   orden: number[];
@@ -205,12 +256,22 @@ export function ordenesPosibles(c: ParaEncender): OrdenPosible[] {
   };
   if (b.length) {
     if (c.disposicion === 'v' && c.cilindros === 8) pon('cruzado', 'El otro V8', 'La otra manera de los V8 de cigüeñal cruzado: ronca distinto.', [1, 3, 7, 2, 6, 5, 4, 8]);
+    const planos = c.disposicion === 'boxer' ? 1 : c.disposicion === 'h' ? 2 : 0;
+    if (planos && c.cilindros / planos >= 8) pon('espejo', 'En espejo', 'Cada pistón sube a la vez que el que tiene enfrente: se compensan y casi no tiembla.', enEspejo(c.cilindros / planos, planos));
     pon('turnados', 'Turnados', 'Un golpe por lado, siempre: parejo y agudo.', a.flatMap((x, i) => [x, b[i]!]));
     if (a.length % 2 === 0) pon('pares', 'De dos en dos', 'Dos golpes por lado: galopa.', a.flatMap((x, i) => (i % 2 ? [] : [x, a[i + 1]!, b[i]!, b[i + 1]!])));
     pon('lados', 'Por lados', 'Primero un lado entero y luego el otro: suena a ráfagas.', [...a, ...b]);
   }
   pon('fila', 'En fila', 'Uno tras otro a lo largo del motor: cabecea.', suyo.map((x) => x.numero).sort((x, y) => x - y));
   return l;
+}
+
+/** En un motor plano, el que está enfrente enciende una vuelta después; de un puesto al siguiente se cambia de lado. Con dos planos, los de abajo caen en medio. */
+function enEspejo(m: number, planos: number): number[] {
+  const mitad = m / 2;
+  const orden = ORDEN_LINEA[mitad]!;
+  const plano = Array.from({ length: m }, (_, k) => orden[k % mitad]! + ((k % mitad) % 2 === (k < mitad ? 0 : 1) ? 0 : mitad));
+  return plano.flatMap((x) => Array.from({ length: planos }, (_, p) => x + p * m));
 }
 
 /** Cuántos golpes seguidos, como mucho, salen por el mismo lado, contando que el ciclo se repite. */
