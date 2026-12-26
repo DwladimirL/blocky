@@ -18,10 +18,10 @@ import { type EstadoPanelBoceto } from '../../ui/panel-boceto';
 import { ejeDeVista, extruirBoceto, problemaDeBoceto } from '../boceto';
 import { vistaPorId } from '../../render/vistas-taller';
 import { conUnionesDeContacto } from '../grupo';
-import { mecanismosEnVivo } from '../../rendimiento/ajustes';
 import { girarFrente, textoFrente, type SentidoFrente } from '../frente';
 import type { VistaPrevia } from './tipos';
 import { TallerSeparar } from './separar';
+import { dondeSeMueve } from './vivos';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import type { ClaseSubelemento, PestanaModelar, PestanaModelarF11 } from '../../contratos/seleccion';
 import type { ResultadoAccion } from '../seleccion';
@@ -216,7 +216,7 @@ export abstract class TallerModelarConectar extends TallerSeparar {
   protected sincronizarUnir(): void {
     this.seleccion = this.unirH.elegidas;
     this.refrescar();
-    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.estadoUnir() : null, mecanismosEnVivo(), this.herramienta?.tipo === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
+    this.panelUnir.actualizar(this.herramienta?.tipo === 'unir' ? this.estadoUnir() : null, this.herramienta?.tipo === 'unir' ? reconocerMecanismos(this.modelo.grafo, this.def) : []);
   }
 
   /** El estado de la hoja Unir. BL-T9-CIERRE (BL-F9-VIVO 5): con Conectar abierto desde una pieza elegida, esa pieza ya es la base: la ayuda pide la segunda. */
@@ -236,7 +236,7 @@ export abstract class TallerModelarConectar extends TallerSeparar {
     }
     const nombre = NOMBRE_UNION[tipo];
     this.modelo.aplicarConNombre(r.grafo, `${r.cambiada ? 'Cambiar unión a' : 'Unir con'} ${nombre.toLowerCase()}`);
-    this.oyentes.alAviso(`${r.cambiada ? 'Unión cambiada a' : 'Unidas con'} ${nombre}. Se mueve en el banco${mecanismosEnVivo() ? ' y en el vehículo (mecanismos en vivo)' : ''}.${r.notas.length ? ` ${r.notas.join(' ')}` : ''}`);
+    this.oyentes.alAviso(`${r.cambiada ? 'Unión cambiada a' : 'Unidas con'} ${nombre}. ${dondeSeMueve(this.modelo.vista, this.def, r.union.uid)}${r.notas.length ? ` ${r.notas.join(' ')}` : ''}`);
     this.sincronizarUnir();
   }
 

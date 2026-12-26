@@ -1,7 +1,7 @@
 // Nodo `interfaz-informacion` (BL-MEC; F9: Conectar · Unir, `Herramientas.md`): el panel de «Unir». Usa la tarjeta y los estilos del panel de forma (`forma.css`):
 // no trae colores ni medidas propias. Dice qué tocar (Base y Brazo), deja elegir el tipo de unión (Bisagra, Corredera, Fija a la vista; Rótula, Engranaje,
-// Correa y Leva en «Otra ▾»), el eje y, en la corredera, su recorrido; «Unir» siempre a la vista. Lo avanzado («Lo que armaste», Quitar unión, De nuevo,
-// Mecanismos en vivo y la guía) tras «Más (N) ▾». Todo con ratón, teclado y toque.
+// Correa y Leva en «Otra ▾»), el eje y, en la corredera, su recorrido; «Unir» siempre a la vista. Lo avanzado («Lo que armaste», Quitar unión, De nuevo
+// y la guía) tras «Más (N) ▾». Todo con ratón, teclado y toque.
 import type { TipoUnion } from '../contratos/catalogo';
 import type { EstadoHerramientaUnir } from '../editor/herramienta-unir';
 import type { EjeVehiculo } from '../editor/unir';
@@ -20,8 +20,6 @@ export interface AccionesPanelUnir {
   unir(): void;
   quitar(): void;
   deNuevo(): void;
-  /** BL-MEC: enciende o apaga «Mecanismos en vivo» (ajuste de rendimiento). */
-  fijarEnVivo(si: boolean): void;
   /** BL-MEC parte 3: pone el ejemplo «Mi primera biela» en el taller (se deshace con Deshacer). */
   cargarEjemplo(): void;
 }
@@ -43,7 +41,6 @@ const SIN_EJE: readonly TipoUnion[] = ['rotula', 'fija', 'engranaje', 'correa', 
 
 /** Opciones con que se dibuja la hoja de Conectar · Unir. */
 export interface OpcionesHojaUnir {
-  enVivo?: boolean;
   reconocidos?: readonly MecanismoReconocido[];
   /** Las pestañas de Conectar que aplican (`pestanasConectar`); sin el dato, Unir y Soldar. */
   pestanas?: readonly PestanaConectar[];
@@ -83,11 +80,6 @@ export function htmlUnir(e: EstadoHerramientaUnir, o: OpcionesHojaUnir = {}): st
         <button type="button" class="bl-boton" data-prueba="unir-quitar" data-accion-unir="quitar"${e.existente === null ? ' disabled' : ''}>Quitar unión</button>
         <button type="button" class="bl-boton" data-prueba="unir-de-nuevo" data-accion-unir="de-nuevo">De nuevo</button>
       </div>
-      <section class="bl-forma__seccion" data-seccion="en-vivo">
-        <button type="button" class="bl-boton bl-forma__libre" data-prueba="mecanismos-en-vivo" aria-pressed="${!!o.enVivo}" title="Apagado: lo que unes se mueve solo en el banco (?escenario=banco) y en el vehículo cuenta rígido, para que el teléfono vaya fluido. Encendido: también se mueve al probar el vehículo; pide una computadora potente (baja los FPS con muchos mecanismos).">
-          <span aria-hidden="true">⚙</span> <span class="bl-forma__libre-texto">Mecanismos en vivo al probar</span> <span class="bl-forma__estado" data-campo="en-vivo-estado">${o.enVivo ? 'también en el vehículo' : 'solo banco'}</span>
-        </button>
-      </section>
       <details class="bl-forma__seccion bl-unir__guia" data-prueba="guia-biela">
         <summary class="bl-forma__nombre">Guía: Mi primera biela</summary>
         <ol class="bl-unir__pasos">
@@ -121,7 +113,7 @@ export function htmlUnir(e: EstadoHerramientaUnir, o: OpcionesHojaUnir = {}): st
 export class PanelUnir {
   private readonly caja: HTMLElement;
   private ultimoToqueEscenaMs = -1e9;
-  private ultimo: { e: EstadoHerramientaUnir; enVivo: boolean; reconocidos: readonly MecanismoReconocido[] } | null = null;
+  private ultimo: { e: EstadoHerramientaUnir; reconocidos: readonly MecanismoReconocido[] } | null = null;
   private firma = '';
   /** Las pestañas de Conectar que aplican a lo elegido (las pone el cierre con `fijarPestanas`). */
   private pestanas: readonly PestanaConectar[] = ['unir', 'soldar'];
@@ -148,7 +140,6 @@ export class PanelUnir {
       if (t.dataset.accionUnir === 'quitar') return this.acciones.quitar();
       if (t.dataset.accionUnir === 'de-nuevo') return this.acciones.deNuevo();
       if (t.dataset.accionUnir === 'ejemplo') return this.acciones.cargarEjemplo();
-      if (t.dataset.prueba === 'mecanismos-en-vivo') return this.acciones.fijarEnVivo(t.getAttribute('aria-pressed') !== 'true');
     });
     this.caja.addEventListener('change', (e) => {
       const t = e.target as HTMLSelectElement;
@@ -169,27 +160,27 @@ export class PanelUnir {
 
   private repintar(): void {
     this.firma = '';
-    if (this.ultimo) this.actualizar(this.ultimo.e, this.ultimo.enVivo, this.ultimo.reconocidos);
+    if (this.ultimo) this.actualizar(this.ultimo.e, this.ultimo.reconocidos);
   }
 
   /** null cierra el panel (otra herramienta). */
-  actualizar(e: EstadoHerramientaUnir | null, enVivo = false, reconocidos: readonly MecanismoReconocido[] = []): void {
+  actualizar(e: EstadoHerramientaUnir | null, reconocidos: readonly MecanismoReconocido[] = []): void {
     this.caja.hidden = e === null;
     if (!e) {
       this.ultimo = null;
       this.firma = '';
       return;
     }
-    this.ultimo = { e, enVivo, reconocidos };
+    this.ultimo = { e, reconocidos };
     // Como el panel de forma: en el teléfono esconde la hoja de stats y deja la vista previa encima (distribucion.css y forma.css). Al cambiar de herramienta lo apaga el panel de forma.
     this.raiz.classList.add('bl-con-forma');
     const abierto = masAbierto('conectar');
-    const firma = JSON.stringify([e, enVivo, reconocidos, this.pestanas, abierto]);
+    const firma = JSON.stringify([e, reconocidos, this.pestanas, abierto]);
     if (firma === this.firma) return;
     this.firma = firma;
     const enfocado = (document.activeElement as HTMLElement | null)?.dataset?.prueba;
     const guiaAbierta = this.caja.querySelector<HTMLDetailsElement>('[data-prueba="guia-biela"]')?.open ?? false;
-    this.caja.innerHTML = htmlUnir(e, { enVivo, reconocidos, pestanas: this.pestanas, abierto });
+    this.caja.innerHTML = htmlUnir(e, { reconocidos, pestanas: this.pestanas, abierto });
     if (guiaAbierta) this.caja.querySelector<HTMLDetailsElement>('[data-prueba="guia-biela"]')!.open = true;
     aplicarMas(this.caja, 'conectar');
     if (enfocado && !this.caja.contains(document.activeElement)) this.caja.querySelector<HTMLElement>(`[data-prueba="${enfocado}"]`)?.focus({ preventScroll: true });

@@ -76,7 +76,7 @@ describe('BL-VR-7 · rueda unida con «Unir» y bisagra', () => {
     expect(b.posicion.y).toBeLessThan(0.6);
   });
 
-  it('la ayuda de «Unir» dice que la rueda gira al probar; la de otra bisagra sigue diciendo «Mecanismos en vivo»', () => {
+  it('la ayuda de «Unir» dice que la rueda gira al probar; la de otra bisagra, dónde se mueve', () => {
     const g = structuredClone(CARRO_EJEMPLO);
     g.uniones = g.uniones.filter((u) => u.b.pieza !== 'r1');
     const h = new HerramientaUnir();
@@ -88,6 +88,6 @@ describe('BL-VR-7 · rueda unida con «Unir» y bisagra', () => {
     const h2 = new HerramientaUnir();
     h2.tocar(g, def, { pieza: 'b1', punto: new Vector3(0.25, 0.5, 0.5), normal: new Vector3(0, 1, 0) });
     h2.tocar(g, def, { pieza: 'b3', punto: new Vector3(0.25, 0.5, 0), normal: new Vector3(0, 1, 0) });
-    expect(h2.estado(g, def).ayuda).toContain('solo con «Mecanismos en vivo»');
+    expect(h2.estado(g, def).ayuda).toMatch(/Se mueve en el banco( y al manejar\.|\. Va rígida)/);
   });
 });
