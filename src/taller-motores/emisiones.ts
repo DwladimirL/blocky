@@ -1,6 +1,6 @@
 // Taller de motores (F21) · lo que sale por el escape: vapor con el tubo frío, hollín cuando sobra combustible y aceite quemado cuando el motor sufre. Un motor de gasolina
 // sano y caliente casi no echa nada. Puro. Las proporciones son reglas de taller llevadas a escala de 0 a 1, no una medida de gases.
-import { deCarter, esOpuesto, esRotativo, type ConfigMotor } from './modelo';
+import { deCarter, esGiratoria, esOpuesto, esRotativo, type ConfigMotor } from './modelo';
 
 export interface EntradaHumo {
   encendido: boolean;
@@ -31,6 +31,8 @@ const tope = (x: number) => Math.min(1, Math.max(0, x));
 function aceitePropio(c: ConfigMotor, giro: number, carga: number): number {
   if (deCarter(c)) return 0.3 + 0.12 * carga * giro;
   if (esRotativo(c)) return 0.1 + 0.05 * (1 - giro);
+  // El aceite de ricino entra con la mezcla, da una pasada y sale entero por el escape: no hay cárter donde juntarlo.
+  if (esGiratoria(c)) return 0.34 + 0.1 * giro;
   return c.disposicion === 'radial' || esOpuesto(c) ? 0.1 * (1 - 0.5 * giro) : 0;
 }
 

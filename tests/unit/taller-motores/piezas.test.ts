@@ -56,8 +56,8 @@ describe('modificaciones de un toque', () => {
   it('cada una cambia algo dentro de los topes en el V8, o dice que ya no se puede', () => {
     for (const m of MODIFICACIONES) {
       const cambio = m.hace(motorBase());
-      // Sin dos cigüeñales no hay qué poner a la par; sin turbo no hay presión que subir ni turbina que mantener despierta.
-      if (['a-la-par', 'presion', 'antilag'].includes(m.id)) expect(cambio).toBeNull();
+      // Solo una estrella gira entera; sin dos cigüeñales no hay qué poner a la par; sin turbo no hay presión que subir ni turbina que mantener despierta.
+      if (['gira-entera', 'a-la-par', 'presion', 'antilag'].includes(m.id)) expect(cambio).toBeNull();
       else expect(normalizar({ ...motorBase(), ...cambio }), m.id).not.toEqual(motorBase());
     }
   });

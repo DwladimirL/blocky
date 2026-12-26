@@ -1,6 +1,6 @@
 // Taller de motores (F21) · cuándo enciende cada cilindro. De la disposición, el ángulo y el cigüeñal salen los grados de encendido (0 a 720: dos vueltas) y la bancada de
 // cada cilindro. De aquí salen el sonido (los pulsos del escape) y el dibujo (dónde va cada muñón). Puro.
-import { adelantoDe, admiteDescanso, admiteOrden, deCarter, esDosTiempos, esOpuesto, esRotativo, esTriangulo, type ConfigMotor } from './modelo';
+import { adelantoDe, admiteDescanso, admiteOrden, deCarter, esDosTiempos, esGiratoria, esOpuesto, esRotativo, esTriangulo, type ConfigMotor } from './modelo';
 
 /** `siempre`: desconectado. `a-ratos`: de los que descansan con poco gas. */
 export type Sueno = 'no' | 'siempre' | 'a-ratos';
@@ -76,7 +76,7 @@ export function desfaseV(anguloV: number, cilindros: number, partidos: boolean, 
   return anguloV - Math.round(anguloV / intervalo) * intervalo;
 }
 
-type ParaEncender = Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros' | 'anguloV' | 'ciguenal' | 'munonesPartidos'> & Partial<Pick<ConfigMotor, 'orden' | 'duermen' | 'descansa'>>;
+type ParaEncender = Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros' | 'anguloV' | 'ciguenal' | 'munonesPartidos'> & Partial<Pick<ConfigMotor, 'orden' | 'duermen' | 'descansa' | 'giraEntera'>>;
 type Puesto = Omit<CilindroEncendido, 'duerme' | 'eje'> & { eje?: Eje };
 
 export function encendidos(c: ParaEncender): CilindroEncendido[] {
@@ -106,11 +106,13 @@ export function encendidos(c: ParaEncender): CilindroEncendido[] {
     // Con dos estrellas, la de atrás va volteada, en el muñón opuesto y a media fase: cada cilindro cae en el hueco de los de adelante.
     const filas = n % 2 ? 1 : 2;
     const m = n / filas;
+    // Si la que gira es la estrella, sus cilindros pasan por el muñón en el otro sentido.
+    const va = esGiratoria(c) ? -1 : 1;
     r = Array.from({ length: n }, (_, j) => {
       const atras = j >= m ? 1 : 0;
       const k = j % m;
       const i = (2 * k) % m;
-      return { numero: i + 1 + atras * m, bancada: 0 as const, puesto: atras, inclinacion: (i * 360) / m + atras * 180, enciende: k * paso * filas + atras * 360 };
+      return { numero: i + 1 + atras * m, bancada: 0 as const, puesto: atras, inclinacion: (va * i * 360) / m + atras * 180, enciende: k * paso * filas + atras * 360 };
     });
   } else if (c.disposicion === 'boxer') {
     const orden = ORDEN_BOXER[n];

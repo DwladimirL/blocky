@@ -61,6 +61,7 @@ export class Sensacion {
   /** El escape tarda unos 12 s en calentarse; frío, la gasolina no prende. */
   private calor = 0;
   private esperaPetardo = 0;
+  private callaba = false;
 
   private azar(): number {
     this.semilla = (Math.imul(this.semilla, 1103515245) + 12345) & 0x7fffffff;
@@ -159,6 +160,12 @@ export class Sensacion {
     this.calor += (pide - this.calor) * Math.min(1, dt / (pide > this.calor ? 12.3 : 45));
     this.crepitar(dt, this.petardeo * Math.min(1, Math.max(c.llamas || c.antilag ? 0.35 : 0, (this.calor - 0.3) / 0.3)), g.petardos);
     this.reentrada = Math.max(0, this.reentrada - dt * 7);
+    if (this.callaba && !m.callada && vivo) {
+      // Vuelve la chispa a una estrella giratoria: la mezcla que siguió pasando sin quemarse prende con el primer golpe.
+      this.reentrada = 0.8;
+      if (this.azar() < 0.6) this.petardos(1, 0.02, 0, 0.35);
+    }
+    this.callaba = m.callada;
     this.sinHolgura -= dt;
     // — El último giro al apagarse —
     if (this.giraba && m.rpm === 0 && m.estado === 'apagado') {
@@ -180,7 +187,7 @@ export class Sensacion {
       grados: m.grados,
       gas,
       carga: vivo ? Math.min(1 + 0.25 * m.chorro, Math.max(0, m.par / Math.max(1, r.parMaxNm))) : 0,
-      corte: Math.max(sube ? CORTE_CAMBIO : 0, this.corte),
+      corte: Math.max(sube ? CORTE_CAMBIO : 0, this.corte, vivo && m.callada ? 1 : 0),
       descanso: vivo ? m.descanso : 0,
       encendido: vivo,
       arrancando: m.estado === 'arrancando',

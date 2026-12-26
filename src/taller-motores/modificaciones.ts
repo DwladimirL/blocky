@@ -1,9 +1,10 @@
 // Taller de motores (F21) · modificaciones de un toque: cada una cambia dos o tres piezas a la vez, con nombre de lo que se busca y no de la medida. Puro.
-import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, admiteAntilag, admiteDescanso, despiertos, cilindrosPosibles, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
+import { COMBUSTIBLES, DE_FABRICA, INTERNOS, RANGOS, admiteAntilag, admiteDescanso, despiertos, cilindrosPosibles, esGiratoria, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, normalizar, type ClaveNumero, type Combustible, type ConfigMotor, type Internos } from './modelo';
 import { calcular, HP_POR_KW } from './calculo';
 import { anguloIdealX, encendidos, ordenesPosibles, type OrdenPosible } from './encendido';
 import type { Texto } from './fichas';
 import { aLaMedida } from './transmision';
+import { rpmSuelta } from './giratoria';
 import { sinLevas } from './valvulas';
 
 export interface Modificacion {
@@ -38,6 +39,13 @@ export const MODIFICACIONES: readonly Modificacion[] = [
     nombre: 'Ponerle un gemelo',
     dice: (c) => (c.disposicion === 'linea' ? 'otro pistón enfrente de cada uno, sin culata: explota en cada vuelta' : c.disposicion === 'opuestos' ? 'otras dos filas: las tres cierran un triángulo, con un cigüeñal en cada esquina' : c.disposicion === 'boxer' ? 'otro bóxer debajo, unido por engranes: queda en H' : 'otra V boca abajo en el mismo cigüeñal: queda en X'),
     hace: gemelo,
+  },
+  {
+    id: 'gira-entera',
+    nombre: 'Que gire entera',
+    dice: 'el cigüeñal se atornilla y los cilindros dan vueltas, como en los primeros aviones',
+    // Cerca de donde los cilindros se soltarían, y no más: batir el aire se come la fuerza muy pronto.
+    hace: (c) => (c.disposicion === 'radial' && !c.giraEntera ? { giraEntera: true, aspiracion: 'natural', rpmCorte: Math.max(RANGOS.rpmCorte.min, Math.min(c.rpmCorte, Math.floor((rpmSuelta(c) * 0.8) / 100) * 100)) } : null),
   },
   { id: 'a-la-par', nombre: 'Explotar a la par', dice: 'los dos cigüeñales a la vez: la mitad de golpes y el doble de fuertes', hace: (c) => (c.disposicion === 'h' && c.ciguenal === 'normal' ? { ciguenal: 'cruzado', orden: [] } : null) },
   { id: 'vueltas', nombre: 'Que gire más', dice: '1000 rpm más antes del corte', hace: (c) => suma(c, 'rpmCorte', 1000) },
@@ -91,20 +99,20 @@ export const MODIFICACIONES: readonly Modificacion[] = [
       return c.combustible !== 'diesel' && f ? { combustible: f } : null;
     },
   },
-  { id: 'escape', nombre: 'Escape libre', dice: 'sin silenciador y tubo más ancho', hace: (c) => (c.silenciador === 0 ? null : { silenciador: 0, ...suma(c, 'escapeDiametroMm', 10) }) },
-  { id: 'borboteo', nombre: 'Que borbotee', dice: 'tubos de largos distintos', hace: (c) => (c.tubosParejos ? { tubosParejos: false } : null) },
-  { id: 'trompetas', nombre: 'Trompetas', dice: 'una boca de aire por cilindro', hace: (c) => (c.toma === 'trompetas' ? null : { toma: 'trompetas' }) },
+  { id: 'escape', nombre: 'Escape libre', dice: 'sin silenciador y tubo más ancho', hace: (c) => (c.silenciador === 0 || esGiratoria(c) ? null : { silenciador: 0, ...suma(c, 'escapeDiametroMm', 10) }) },
+  { id: 'borboteo', nombre: 'Que borbotee', dice: 'tubos de largos distintos', hace: (c) => (c.tubosParejos && !esGiratoria(c) ? { tubosParejos: false } : null) },
+  { id: 'trompetas', nombre: 'Trompetas', dice: (c) => (esGiratoria(c) ? 'una boca de aire en la punta del cigüeñal hueco' : 'una boca de aire por cilindro'), hace: (c) => (c.toma === 'trompetas' ? null : { toma: 'trompetas' }) },
   {
     id: 'turbo',
     nombre: 'Un turbo más',
     dice: (c) => (c.aspiracion === 'compresor' ? 'el compresor empuja abajo y el turbo, arriba' : 'silba, sopla y empuja'),
-    hace: (c) => (llevaTurbo(c) ? suma(c, 'turbos', 1) : c.aspiracion === 'compresor' ? { aspiracion: 'doble', turbos: 1 } : { aspiracion: 'turbo', turbos: 1, presionBar: 0.8 }),
+    hace: (c) => (esGiratoria(c) ? null : llevaTurbo(c) ? suma(c, 'turbos', 1) : c.aspiracion === 'compresor' ? { aspiracion: 'doble', turbos: 1 } : { aspiracion: 'turbo', turbos: 1, presionBar: 0.8 }),
   },
   {
     id: 'compresor',
     nombre: 'Compresor',
     dice: (c) => (llevaTurbo(c) ? 'empuja abajo mientras el turbo despierta' : 'aúlla y empuja desde abajo'),
-    hace: (c) => (llevaCompresor(c) ? null : c.aspiracion === 'turbo' ? { aspiracion: 'doble' } : { aspiracion: 'compresor', presionBar: 0.7 }),
+    hace: (c) => (llevaCompresor(c) || esGiratoria(c) ? null : c.aspiracion === 'turbo' ? { aspiracion: 'doble' } : { aspiracion: 'compresor', presionBar: 0.7 }),
   },
   { id: 'antilag', nombre: 'Anti-lag', dice: 'el turbo no se duerme al soltar: truena y echa fuego', hace: (c) => (admiteAntilag(c) && !c.antilag ? { antilag: true } : null) },
   { id: 'presion', nombre: 'Más presión', dice: '0,3 bar más de aire', hace: (c) => (c.aspiracion === 'natural' ? null : suma(c, 'presionBar', 0.3)) },
@@ -119,7 +127,7 @@ export const MODIFICACIONES: readonly Modificacion[] = [
       return { electricoKw: Math.min(RANGOS.electricoKw.max, c.electricoKw + 50), electricoNm: Math.min(RANGOS.electricoNm.max, tiene ? c.electricoNm + 100 : 160), bateriaKwh: tiene ? Math.min(RANGOS.bateriaKwh.max, Math.round((c.bateriaKwh + 0.8) * 10) / 10) : 1 };
     },
   },
-  { id: 'volante', nombre: 'Volante ligero', dice: 'sube y baja de vueltas al instante', hace: (c) => suma(c, 'volanteKg', -c.volanteKg * 0.35) },
+  { id: 'volante', nombre: 'Volante ligero', dice: 'sube y baja de vueltas al instante', hace: (c) => (esGiratoria(c) ? null : suma(c, 'volanteKg', -c.volanteKg * 0.35)) },
   { id: 'peso', nombre: 'Aligerar el carro', dice: '15 % menos de peso', hace: (c) => suma(c, 'masaCarroKg', -Math.round(c.masaCarroKg * 0.015) * 10) },
   { id: 'llantas', nombre: 'Mejores llantas', dice: 'más agarre para salir sin patinar', hace: (c) => suma(c, 'agarre', 0.4) },
   { id: 'medida', nombre: 'Transmisión a la medida', dice: 'embrague, engranes, cardán y diferencial que aguanten este motor', hace: (c) => transmisionALaMedida(c) },
@@ -205,6 +213,7 @@ export function motorAlAzar(azar: () => number = Math.random): ConfigMotor {
       ciguenal: uno(['normal', 'normal', 'cruzado', 'juntos']),
       diametroMm: Math.round(rotor ? entre(150, 250) : entre(50, 210)),
       carreraMm,
+      giraEntera: azar() > 0.6,
       internos,
       compresion: Math.round(entre(8, 12) * 10) / 10,
       // Casi siempre dentro de lo que aguantan sus piezas; a veces, un poco de más.

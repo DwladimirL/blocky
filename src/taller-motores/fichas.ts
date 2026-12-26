@@ -1,9 +1,10 @@
 // Taller de motores (F21) · qué controles hay en cada pestaña y qué dice cada uno. Solo datos: `pantalla.ts` los dibuja todos igual. Cada nota dice qué sube y qué baja.
 import { HP_POR_KW, SELLO_POR_PISTON, fmt } from './calculo';
 import { bateriaKg, duraS, llevaElectrico, rpmBase } from './electrico';
+import { rpmSuelta } from './giratoria';
 import { MATERIALES_CARDAN } from './transmision';
 import { MANDOS, MATERIALES_VALVULA, RESORTES, VARIABLES, rpmFlota, sinLevas, valvulaG, valvulaMm } from './valvulas';
-import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDescanso, admiteDosTiempos, cilindrosPosibles, deCarter, esDosTiempos, esOpuesto, esRotativo, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
+import { COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteAntilag, admiteCruzado, admiteDescanso, admiteDosTiempos, cilindrosPosibles, deCarter, esDosTiempos, esGiratoria, esOpuesto, esRotativo, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ClaveNumero, type ConfigMotor } from './modelo';
 
 /** Un texto fijo, o el que toca según el motor: en un rotativo no hay pistones que nombrar. */
 export type Texto = string | ((c: ConfigMotor) => string);
@@ -28,14 +29,16 @@ export interface CampoOpcion {
 }
 export interface CampoSiNo {
   tipo: 'sino';
-  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador' | 'levaDoble' | 'antilag' | 'salidaLanzada' | 'descansa';
+  clave: 'munonesPartidos' | 'intercooler' | 'tubosParejos' | 'irrompible' | 'convertidorBloqueo' | 'llamas' | 'limitador' | 'levaDoble' | 'antilag' | 'salidaLanzada' | 'descansa' | 'giraEntera';
   nombre: string;
-  nota: string;
+  nota: Texto;
   si?: (c: ConfigMotor) => boolean;
 }
 export type Campo = CampoNumero | CampoOpcion | CampoSiNo;
 
 const num = (clave: ClaveNumero, nombre: Texto, unidad: string, decimales: number, nota: Texto, si?: CampoNumero['si']): CampoNumero => ({ tipo: 'numero', clave, nombre, unidad, decimales, nota, si });
+/** Una estrella giratoria no lleva escape: sus cilindros dan vueltas. */
+const conTubos = (c: ConfigMotor) => !esGiratoria(c);
 const conSoplo = (c: ConfigMotor) => c.aspiracion !== 'natural';
 const enDosBancadas = (c: ConfigMotor) => c.disposicion === 'v' || c.disposicion === 'w';
 const conAngulo = (c: ConfigMotor) => enDosBancadas(c) || c.disposicion === 'x';
@@ -101,6 +104,13 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
         opciones: (c) => cilindrosPosibles(c.disposicion, c.ciclo).map((n) => ({ valor: n, texto: String(n) })),
         nota: (c) => (esRotativo(c) ? 'Más rotores: más cilindrada y un aullido más seguido.' : 'Más cilindros: más cilindrada y un sonido más seguido.'),
       },
+      {
+        tipo: 'sino',
+        clave: 'giraEntera',
+        nombre: 'Que gire el motor entero',
+        nota: (c) => (c.giraEntera ? `El cigüeñal va atornillado y todo lo demás da vueltas: se enfría solo y él mismo es el volante. No tiene acelerador, se le quita y se le pone la chispa. Los cilindros se sueltan a las ${fmt(rpmSuelta(c))} rpm: baja con el tamaño y sube con mejores piezas.` : 'Como los primeros aviones: el cigüeñal quieto y los cilindros dando vueltas. Pide pocas vueltas y no admite turbo ni compresor.'),
+        si: (c) => c.disposicion === 'radial',
+      },
       num('anguloV', (c) => (c.disposicion === 'w' ? 'Inclinación entre las dos V' : c.disposicion === 'x' ? 'Inclinación entre los bancos de arriba' : 'Inclinación de la V'), '°', 0, (c) => (c.disposicion === 'x' ? `La pareja es ${c.cilindros === 12 ? '60° o 120°' : '90°'}: con otra, los golpes salen disparejos y suena cojo. Pruébalo.` : 'Si no es la ideal, los golpes salen disparejos y suena cojo. Pruébalo.'), conAngulo),
       {
         tipo: 'sino',
@@ -141,7 +151,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
       },
       num('rpmCorte', 'Corte de vueltas', 'rpm', 0, (c) => (llevaValvulas(c) ? 'Dónde termina el rojo. Muy alto rompe las bielas o hace flotar las válvulas.' : `Dónde termina el rojo. Aquí no hay válvulas que floten: pasado ese punto ${esRotativo(c) ? 'se gastan los sellos del rotor' : 'se rompe la biela'}.`)),
       { tipo: 'sino', clave: 'limitador', nombre: 'Limitador de vueltas', nota: 'La computadora quita la chispa en el corte. Sin él, el motor pasa del rojo hasta que las válvulas flotan o algo se rompe.' },
-      num('volanteKg', 'Volante', 'kg', 1, 'Ligero: sube y baja de vueltas al instante. Pesado: suave.'),
+      num('volanteKg', 'Volante', 'kg', 1, 'Ligero: sube y baja de vueltas al instante. Pesado: suave.', (c) => !esGiratoria(c)),
       { tipo: 'sino', clave: 'irrompible', nombre: 'Irrompible', nota: 'Para probar locuras sin que vuele en pedazos.' },
     ],
   },
@@ -242,7 +252,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
         clave: 'toma',
         nombre: 'Toma de aire',
         opciones: () => (Object.keys(TOMAS) as (keyof typeof TOMAS)[]).map((k) => ({ valor: k, texto: TOMAS[k].nombre })),
-        nota: (c) => TOMAS[c.toma].nota,
+        nota: (c) => (esGiratoria(c) && c.toma === 'trompetas' ? 'Una sola boca en la punta del cigüeñal, que es hueco: por ahí traga todo el motor.' : TOMAS[c.toma].nota),
       },
       {
         tipo: 'opcion',
@@ -255,6 +265,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
           { valor: 'doble', texto: 'Los dos' },
         ],
         nota: (c) => ({ natural: esOpuesto(c) ? 'Lleva un soplador que barre el cilindro de punta a punta, casi sin presión: sin él no respira.' : 'Traga el aire solo: responde al instante.', turbo: 'El escape mueve una turbina que mete aire a presión. Silba y tarda en cargar.', compresor: 'Lo mueve el motor con una correa: empuja desde abajo y aúlla.', doble: 'El compresor empuja abajo mientras el turbo despierta; cuando el turbo ya sopla más, el compresor se suelta.' })[c.aspiracion],
+        si: (c) => !esGiratoria(c),
       },
       {
         tipo: 'opcion',
@@ -298,10 +309,10 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
     id: 'escape',
     nombre: 'Escape',
     campos: [
-      num('silenciador', 'Silenciador', '%', 0, '0 % es escape libre. Más: más callado, más grave y algo menos de fuerza.'),
+      num('silenciador', 'Silenciador', '%', 0, '0 % es escape libre. Más: más callado, más grave y algo menos de fuerza.', conTubos),
       num('escapeDiametroMm', 'Diámetro del tubo', 'mm', 0, 'Muy fino ahoga arriba; muy ancho pierde algo abajo.'),
-      num('escapeLargoM', 'Largo del tubo', 'm', 1, (c) => (deCarter(c) ? 'En un dos tiempos manda: la onda rebota en la panza del escape y vuelve a meter la mezcla. Largo: la banda baja. Corto: sube.' : 'Largo suena grave; corto, agudo y crudo.')),
-      { tipo: 'sino', clave: 'tubosParejos', nombre: 'Tubos parejos', nota: 'Apagado, cada golpe llega a su tiempo: borboteo de rally.' },
+      num('escapeLargoM', 'Largo del tubo', 'm', 1, (c) => (deCarter(c) ? 'En un dos tiempos manda: la onda rebota en la panza del escape y vuelve a meter la mezcla. Largo: la banda baja. Corto: sube.' : 'Largo suena grave; corto, agudo y crudo.'), conTubos),
+      { tipo: 'sino', clave: 'tubosParejos', nombre: 'Tubos parejos', nota: 'Apagado, cada golpe llega a su tiempo: borboteo de rally.', si: conTubos },
       {
         tipo: 'opcion',
         clave: 'cruce',

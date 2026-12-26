@@ -2,11 +2,12 @@
 // Un paso fijo de 1 ms. Sin DOM ni audio: devuelve su estado y los sucesos que oye el sonido.
 import { EMBRAGUE_QUEMA_C, eficienciaTren, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, velocidadCriticaRpm, type IdEslabon } from './transmision';
 import { eficienciaCaja } from './transmision/caja';
-import { INTERNOS, admiteDescanso, deCarter, despiertos, esOpuesto, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
+import { INTERNOS, admiteDescanso, deCarter, despiertos, esGiratoria, esOpuesto, esRotativo, llevaValvulas, type ConfigMotor } from './modelo';
 import { golpesPorCiclo } from './encendido';
 import { JULIOS_POR_KWH, RINDE, bateriaKg, empujaNm, llevaElectrico, parElectricoNm } from './electrico';
 import { TrenMotriz } from './tren-motriz';
 import { rpmFlota, sinLevas } from './valvulas';
+import { TURNO_S, aguantaPuntaMs, inerciaKgM2, puntaMs } from './giratoria';
 import { HP_POR_KW, calcular, compresorBar, compresorPuesto, conFlote, detonacion, empujeBar, parFrenoNm, parNm, presionBar, turboBar, velocidadPistonMs, type ResultadoMotor } from './calculo';
 
 export type Suceso = 'arranque' | 'enciende' | 'apaga' | 'cambio-sube' | 'cambio-baja' | 'mete' | 'saca' | 'engrana' | 'holgura' | 'soplo' | 'revienta' | 'no-enciende' | 'rompe-tren';
@@ -74,6 +75,9 @@ export class Marcha {
   automatica = true;
   cortando = false;
   cambiando = 0;
+  /** Una estrella giratoria, con la chispa quitada por el interruptor. */
+  callada = false;
+  private turno = 0;
   /** 1 mientras la mitad de los cilindros descansa: pide que vaya suave un momento, y despiertan todos al pisarlo. */
   descanso: 0 | 1 = 0;
   private suave = 0;
@@ -347,7 +351,7 @@ export class Marcha {
 
   /** ¿Hay chispa ahora? No la hay apagado, en el corte ni en medio de un cambio hacia arriba. */
   get chispa(): boolean {
-    return this.estado === 'encendido' && !this.cortando && !(this.c.acople === 'embrague' && this.subiendo);
+    return this.estado === 'encendido' && !this.cortando && !(this.c.acople === 'embrague' && this.subiendo) && !this.callada;
   }
 
   /** ¿El cambio en curso es hacia una marcha más larga? */
@@ -374,6 +378,7 @@ export class Marcha {
   }
 
   get inercia(): number {
+    if (esGiratoria(this.c)) return inerciaKgM2(this.c, this.r.masaKg);
     return 0.02 * this.c.volanteKg + 0.032 * (this.r.cilindradaCm3 / 1000) ** 1.2 + 0.006;
   }
 
@@ -398,9 +403,14 @@ export class Marcha {
     const fijo = this.fijo !== null && this.estado === 'encendido';
     const pedal = prueba || fijo ? 1 : this.gas;
     // La mariposa abre en unas décimas y al soltar cierra un poco más despacio: por eso el par no se corta de golpe.
-    this.aire += (pedal - this.aire) * Math.min(1, dt / (pedal > this.aire ? 0.035 : 0.06));
-    if (Math.abs(pedal - this.aire) < 0.002) this.aire = pedal;
+    const giratoria = esGiratoria(c);
+    if (giratoria) this.interruptor(dt, pedal);
+    const traga = giratoria ? (this.estado === 'encendido' && !this.callada ? 1 : 0) : pedal;
+    this.aire += (traga - this.aire) * Math.min(1, dt / (giratoria ? 0.015 : traga > this.aire ? 0.035 : 0.06));
+    if (Math.abs(traga - this.aire) < 0.002) this.aire = traga;
     const gas = this.aire;
+    /** Lo que pide el pie: con el interruptor no es lo mismo que lo que traga. */
+    const pide = giratoria ? pedal : gas;
     const vivo = this.estado === 'encendido';
     const J = this.inercia;
     let par = 0;
@@ -501,7 +511,7 @@ export class Marcha {
     else if (!this.nitroso) this.botella = Math.min(1, this.botella + dt / 6); // Se rellena sola al soltarlo: aquí es gratis.
     if (this.chorro > 0 && this.chispa) par += (this.chorro * (c.nitrosoHp / HP_POR_KW) * 30000) / Math.PI / Math.max(500, this.rpm);
     this.par = par;
-    if (llevaElectrico(c)) par += this.ayudar(dt, vivo && !espera ? gas : -1, deja);
+    if (llevaElectrico(c)) par += this.ayudar(dt, vivo && !espera ? pide : -1, deja);
     else this.electrico = 0;
     // — De la caja al suelo —
     par -= this.mover(dt, par, J, vivo);
@@ -510,9 +520,19 @@ export class Marcha {
     if (fijo) this.rpm += (Math.min(this.fijo!, c.rpmCorte * 0.985) - this.rpm) * Math.min(1, dt * 7);
     else this.rpm = Math.max(0, this.rpm + ((par / J) * dt * 30) / Math.PI);
     if (!vivo && this.rpm < 8) this.rpm = 0;
-    if (vivo && this.automatica && this.cambiando === 0 && this.marcha > 0) this.cajaSola(gas, dt);
+    if (vivo && this.automatica && this.cambiando === 0 && this.marcha > 0) this.cajaSola(pide, dt);
     if (prueba) this.cronometrar(prueba, dt);
     if (vivo) this.desgastar(dt, gas);
+  }
+
+  /** Una estrella giratoria siempre traga igual: va a fondo o sin chispa. El pedal dice qué parte del tiempo la lleva; suelto, la quita y la pone para sostener el ralentí. */
+  private interruptor(dt: number, pedal: number): void {
+    const { rpm } = this;
+    const { rpmRalenti } = this.r;
+    this.turno = (this.turno + dt / TURNO_S) % 1;
+    if (this.estado !== 'encendido' || pedal > 0.97) this.callada = false;
+    else if (pedal < 0.04) this.callada = rpm > rpmRalenti * (this.callada ? 0.95 : 1.4);
+    else this.callada = this.turno > 0.15 + 0.85 * pedal && rpm > rpmRalenti;
   }
 
   /** El motor eléctrico en este milisegundo. `gas` menor que 0: ni empuja ni frena. Devuelve su par. */
@@ -671,11 +691,13 @@ export class Marcha {
     const empuje = empujeBar(c, Math.max(0, this.par), this.r.cilindradaCm3) / piezas.empujeBar - 1.02;
     const de = gas > 0.6 ? detonacion(c, this.bar, c.nitrosoHp * this.chorro) - 2.5 : 0;
     const flota = this.rpm / this.flotan - 1;
+    const punta = esGiratoria(c) ? puntaMs(c, this.rpm) / aguantaPuntaMs(c) - 1.02 : 0;
     const rotor = esRotativo(c);
     const causas: [number, string][] = [
       [flota > 0 ? 0.08 + flota * 3 : 0, rotor ? 'Los sellos del rotor saltaron: a esas vueltas ya no se pegan a la carcasa. Sube el corte o vuelve a poner el limitador.' : llevaValvulas(c) ? `Las válvulas flotaron: a esas vueltas ${sinLevas(c) ? 'los actuadores no alcanzan' : 'el resorte no alcanza'} a cerrarlas y un pistón les pegó. ${this.flotan < c.rpmCorte ? (sinLevas(c) ? 'Ponlas de titanio o más chicas.' : 'Resortes más fuertes o válvulas de titanio.') : 'Sube el corte o vuelve a poner el limitador.'}` : 'El pistón se pegó al cilindro: a esas vueltas la mezcla ya no alcanza a aceitarlo. Sube el corte o vuelve a poner el limitador.'],
       [piston > 0 ? 0.15 + piston * 6 : 0, rotor ? 'Un sello del rotor se partió: giró más rápido de lo que aguantan las piezas.' : 'Una biela se partió: giró más rápido de lo que aguantan las piezas.'],
       [empuje > 0 ? 0.12 + empuje * 2.5 : 0, rotor ? 'La carcasa se rajó: demasiado empuje para estas piezas.' : esOpuesto(c) ? 'El cilindro se rajó por el medio: demasiado empuje para estas piezas.' : 'La culata voló: demasiado empuje para estas piezas.'],
+      [punta > 0 ? 0.2 + punta * 6 : 0, 'Un cilindro se soltó y salió volando: giraba más rápido de lo que aguantan sus tornillos.'],
       [this.rojo > 1 ? 0.22 : 0, 'La turbina se deshizo: el anti-lag la tuvo al rojo demasiado tiempo. Dale gas de vez en cuando para que se enfríe.'],
       [de > 0 ? 0.05 + de * 0.06 : 0, rotor ? 'El combustible detonaba y arrancó los sellos del rotor.' : 'Un pistón se fundió: el combustible detonaba.'],
     ];

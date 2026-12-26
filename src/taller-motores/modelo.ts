@@ -36,6 +36,8 @@ export interface ConfigMotor extends ConfigTransmision {
   orden: number[];
   /** Cilindros desconectados: no queman, pero suben y bajan igual. */
   duermen: number[];
+  /** Solo en estrella: el cigüeñal va atornillado y el que gira es el motor entero, con sus cilindros. */
+  giraEntera: boolean;
   /** Con poco gas, la mitad cierra sus válvulas y descansa. */
   descansa: boolean;
   /** Muñones partidos: el encendido queda parejo aunque el ángulo de la V no sea el ideal. */
@@ -126,11 +128,11 @@ export const RANGOS: Record<ClaveNumero, Rango> = {
   adelantoGrados: { min: 0, max: 30, paso: 1 },
   diametroMm: { min: 20, max: 250, paso: 0.2 },
   carreraMm: { min: 20, max: 250, paso: 0.2 },
-  compresion: { min: 6, max: 22, paso: 0.1 },
+  compresion: { min: 5, max: 22, paso: 0.1 },
   valvulas: { min: 2, max: 5, paso: 1 },
   valvulaPct: { min: 75, max: 112, paso: 1 },
   volanteKg: { min: 2, max: 120, paso: 0.5 },
-  rpmCorte: { min: 1500, max: 24000, paso: 100 },
+  rpmCorte: { min: 1200, max: 24000, paso: 100 },
   levaDuracionGrados: { min: 200, max: 330, paso: 1 },
   levaAlzadaMm: { min: 2, max: 30, paso: 0.1 },
   levaSeparacionGrados: { min: 98, max: 120, paso: 1 },
@@ -222,6 +224,7 @@ const base: ConfigMotor = {
   ciguenal: 'cruzado',
   orden: [],
   duermen: [],
+  giraEntera: false,
   descansa: false,
   munonesPartidos: false,
   adelantoGrados: 11,
@@ -323,6 +326,7 @@ export const DE_FABRICA: readonly MotorDeFabrica[] = [
   de('opuestos', 'Doce pistones en seis cilindros, unos contra otros, sin culata ni válvulas. Un diésel que explota en cada vuelta.', { nombre: 'Pistones opuestos', disposicion: 'opuestos', ciclo: 'cuatro', cilindros: 6, ciguenal: 'normal', diametroMm: 105, carreraMm: 160, compresion: 17, internos: 'forjados', rpmCorte: 2500, levaDuracionGrados: 242, volanteKg: 40, combustible: 'diesel', mezcla: 1.2, escapeDiametroMm: 120, escapeLargoM: 1.6, silenciador: 10, cruce: 'junto', petardeo: 0, masaCarroKg: 3000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
   de('triangulo', 'Treinta y seis pistones en dieciocho cilindros, y tres cigüeñales en las esquinas de un triángulo. De locomotoras y lanchas rápidas: no ruge, zumba.', { nombre: 'Triángulo de locomotora', disposicion: 'triangulo', cilindros: 18, ciguenal: 'normal', diametroMm: 130.2, carreraMm: 184.2, compresion: 17.5, internos: 'forjados', rpmCorte: 2000, levaDuracionGrados: 224, volanteKg: 80, combustible: 'diesel', mezcla: 1.2, escapeDiametroMm: 180, escapeLargoM: 1, silenciador: 0, cruce: 'junto', petardeo: 0, masaCarroKg: 5000, radioRuedaM: 0.5, marchas: [6, 3.6, 2.2, 1.4, 1], relacionFinal: 2.4, cambioMs: 400 }),
   de('triangulo-chico', 'El mismo triángulo, del tamaño de un carro: nueve cilindros que explotan en cada vuelta. A 9000 rpm son 1350 golpes por segundo.', { nombre: 'Triángulo de bolsillo', disposicion: 'triangulo', cilindros: 9, ciguenal: 'normal', diametroMm: 54, carreraMm: 46, compresion: 10.5, internos: 'competicion', rpmCorte: 9000, levaDuracionGrados: 262, volanteKg: 4, combustible: 'carrera', aspiracion: 'compresor', compresorTipo: 'centrifugo', presionBar: 0.6, escapeDiametroMm: 90, escapeLargoM: 0.9, silenciador: 0, cruce: 'junto', petardeo: 70, masaCarroKg: 950, agarre: 1.7, marchas: [2.9, 2.1, 1.65, 1.35, 1.14, 0.98], relacionFinal: 4.1, cambioMs: 60 }),
+  de('giratoria', 'El motor de los primeros aviones: el cigüeñal va atornillado y lo que da vueltas es todo lo demás. Sin acelerador: va a fondo, o se le quita la chispa.', { nombre: 'Estrella giratoria', disposicion: 'radial', giraEntera: true, cilindros: 9, ciguenal: 'normal', diametroMm: 112, carreraMm: 170, compresion: 5, valvulas: 2, mando: 'varillas', resortes: 'simples', material: 'hierro', rpmCorte: 1400, levaDuracionGrados: 236, levaAlzadaMm: 9, combustible: 'regular', escapeDiametroMm: 100, escapeLargoM: 0.3, silenciador: 0, cruce: 'junto', petardeo: 20, masaCarroKg: 700, radioRuedaM: 0.38, agarre: 0.9, marchas: [3.2, 1.9, 1.3, 1], relacionFinal: 1.9, cambioMs: 350, diferencial: 'abierto' }),
   de('leva-doble', 'Un cuatro chico con dos levas en una: a 6200 despierta y grita hasta 9000.', { nombre: 'Cuatro de dos levas', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 87, carreraMm: 84, compresion: 11.7, internos: 'forjados', rpmCorte: 9000, levaDuracionGrados: 222, levaAlzadaMm: 7.4, levaDoble: true, levaCambioRpm: 6200, levaAltaGrados: 296, levaAltaMm: 13, volanteKg: 4, toma: 'deportivo', escapeDiametroMm: 76, escapeLargoM: 1.7, silenciador: 15, cruce: 'junto', petardeo: 50, masaCarroKg: 1270, marchas: [3.13, 2.05, 1.48, 1.16, 0.97, 0.81], relacionFinal: 4.1, cambioMs: 160 }),
   de('doble-soplo', 'Un cuatro de rally: el compresor empuja abajo, el turbo arriba, y al soltar el gas no se calla.', { nombre: 'Cuatro de doble soplado', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 88.5, carreraMm: 71.5, compresion: 7.5, internos: 'competicion', rpmCorte: 8400, levaDuracionGrados: 254, volanteKg: 4, combustible: 'carrera', aspiracion: 'doble', compresorTipo: 'lobulos', presionBar: 2.1, turboTamano: 70, antilag: true, salidaLanzada: true, escapeDiametroMm: 80, escapeLargoM: 1.6, silenciador: 5, cruce: 'junto', petardeo: 100, masaCarroKg: 960, agarre: 1.6, marchas: [3.5, 2.23, 1.6, 1.24, 1], relacionFinal: 4.4, cambioMs: 90 }),
   de('dormilon', 'Un V8 grande de camioneta: suelta el gas y la mitad se duerme. Písalo y despiertan los ocho.', { nombre: 'V8 dormilón', diametroMm: 103.3, carreraMm: 92, compresion: 10.8, valvulas: 2, orden: [1, 3, 7, 2, 6, 5, 4, 8], descansa: true, rpmCorte: 6200, levaDuracionGrados: 252, levaAlzadaMm: 13, levaSeparacionGrados: 114, volanteKg: 14, combustible: 'regular', acople: 'convertidor', escapeDiametroMm: 70, escapeLargoM: 3.2, silenciador: 25, cruce: 'h', petardeo: 25, masaCarroKg: 2300, radioRuedaM: 0.4, marchas: [4.7, 2.99, 2.15, 1.77, 1.52, 1.27, 1, 0.85, 0.69], relacionFinal: 3.23, cambioMs: 200 }),
@@ -346,6 +350,8 @@ export function admiteCruzado(c: Pick<ConfigMotor, 'disposicion' | 'cilindros'>)
   return c.disposicion === 'h' || (c.disposicion === 'v' && c.cilindros === 8) || (c.disposicion === 'linea' && (c.cilindros === 2 || c.cilindros === 4));
 }
 
+/** La estrella de los primeros aviones: da vueltas ella y el cigüeñal queda quieto. Traga por el cigüeñal hueco, no lleva volante (es el volante) y se maneja quitando y poniendo la chispa. */
+export const esGiratoria = (c: Pick<ConfigMotor, 'disposicion'> & Partial<Pick<ConfigMotor, 'giraEntera'>>): boolean => c.disposicion === 'radial' && c.giraEntera === true;
 export const esRotativo = (c: Pick<ConfigMotor, 'disposicion'>): boolean => c.disposicion === 'rotativo';
 /** Tres filas de cilindros de pistones opuestos que cierran un triángulo, con un cigüeñal en cada esquina: cada uno mueve pistones de las dos filas que se juntan ahí. */
 export const esTriangulo = (c: Pick<ConfigMotor, 'disposicion'>): boolean => c.disposicion === 'triangulo';
@@ -369,8 +375,8 @@ export const admiteAntilag = (c: Pick<ConfigMotor, 'aspiracion' | 'combustible'>
 
 /** Con dos cilindros no hay qué ordenar; en estrella todos cuelgan del mismo muñón y en triángulo cada muñón es de dos filas: el orden sale solo. */
 export const admiteOrden = (c: Pick<ConfigMotor, 'disposicion' | 'cilindros' | 'ciguenal'>): boolean => c.cilindros >= 3 && c.disposicion !== 'radial' && !esTriangulo(c) && c.ciguenal !== 'juntos';
-/** Para descansar, un cilindro tiene que cerrar sus válvulas; y con menos de cuatro no queda quien empuje. */
-export const admiteDescanso = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros'>): boolean => llevaValvulas(c) && c.cilindros >= 4;
+/** Para descansar, un cilindro tiene que cerrar sus válvulas; y con menos de cuatro no queda quien empuje. Una estrella giratoria va a fondo o sin chispa: no hay «poco gas» en que descansar. */
+export const admiteDescanso = (c: Pick<ConfigMotor, 'disposicion' | 'ciclo' | 'cilindros'> & Partial<Pick<ConfigMotor, 'giraEntera'>>): boolean => llevaValvulas(c) && c.cilindros >= 4 && !esGiratoria(c);
 /** Cilindros que sí queman. */
 export const despiertos = (c: Pick<ConfigMotor, 'cilindros' | 'duermen'>): number => c.cilindros - c.duermen.length;
 
@@ -425,7 +431,7 @@ export function normalizar(entrada: unknown): ConfigMotor {
   for (const k of Object.keys(LISTAS) as (keyof typeof LISTAS)[]) {
     if ((LISTAS[k] as readonly unknown[]).includes(e[k])) r[k] = e[k];
   }
-  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas', 'limitador', 'levaDoble', 'antilag', 'salidaLanzada', 'descansa'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
+  for (const k of ['munonesPartidos', 'intercooler', 'tubosParejos', 'irrompible', 'convertidorBloqueo', 'llamas', 'limitador', 'levaDoble', 'antilag', 'salidaLanzada', 'descansa', 'giraEntera'] as const) if (typeof e[k] === 'boolean') r[k] = e[k];
   if (typeof e.nombre === 'string' && e.nombre.trim()) s.nombre = e.nombre.trim().slice(0, 40);
   if (typeof e.nombreCaja === 'string' && e.nombreCaja.trim()) s.nombreCaja = e.nombreCaja.trim().slice(0, 40);
   if (Array.isArray(e.marchas)) {
@@ -433,6 +439,10 @@ export function normalizar(entrada: unknown): ConfigMotor {
     if (m.length) s.marchas = m.map((x) => acotar(x, RANGO_MARCHA));
   }
   if (!admiteDosTiempos(s.disposicion)) s.ciclo = 'cuatro';
+  if (s.disposicion !== 'radial') s.giraEntera = false;
+  // La mezcla le entra por el cigüeñal hueco: no hay dónde ponerle un turbo ni un compresor.
+  // Ni un escape: cada cilindro sopla por su boca, dando vueltas.
+  if (esGiratoria(s)) Object.assign(s, { aspiracion: 'natural', silenciador: 0, escapeLargoM: RANGOS.escapeLargoM.min, tubosParejos: true });
   if (!llevaValvulas(s)) {
     Object.assign(s, { levaDoble: false, ...VALVULAS_DE_SERIE });
     // Barrido con soplador y sin mezcla en el cárter, el de pistones opuestos sí puede ser diésel.

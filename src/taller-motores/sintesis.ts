@@ -115,6 +115,8 @@ export interface ConfigSonido {
   electrico: { porVuelta: number; nivel: number } | null;
   /** Lo que se oye de mover las válvulas: qué tan fuerte es cada golpecito al cerrar, su tono y lo que dura. `null`: levas arriba con resorte, que no se oyen aparte. */
   valvulas: { nivel: number; hz: number; duraS: number } | null;
+  /** Los cilindros de una estrella giratoria, que baten el aire: cuántos pasan por vuelta y qué tan fuerte se oyen en el corte. `null`: el motor está quieto. */
+  aspas: { cuantas: number; nivel: number } | null;
   /** 0: caja de carreras, seca. 1: caja vieja, con juego. */
   cambioLento: number;
   diesel: boolean;
@@ -323,6 +325,8 @@ export class Sintetizador {
   private tic = 0;
   private flota = 0;
   private esperaRebote = 0;
+  private faseAspas = 0;
+  private readonly fAspas: Biquad;
   private readonly fTic: Biquad;
   private faseCorrea = 0;
   private faseArranque = 0;
@@ -382,6 +386,7 @@ export class Sintetizador {
     this.sil2 = b();
     this.cabina = b();
     this.fClac = f('banda', 1700, 2);
+    this.fAspas = f('banda', 620, 0.6);
     this.fTic = f('banda', 1700, 2);
     this.fCascabel = f('banda', 6200, 9);
     this.fAire = f('alto', 3800, 0.7);
@@ -857,6 +862,12 @@ export class Sintetizador {
         y += (Math.sin(e) * 0.24 + Math.sin(2 * e) * 0.6 + Math.sin(4 * e + 0.5) * 0.2) * Math.min(1, rpm / 900) * this.electrico ** 0.7 * c.electrico.nivel;
       }
     }
+    if (c.aspas && rpm > 30) {
+      // Cada cilindro empuja el aire al pasar: un tono al ritmo de los que pasan y, encima, el soplo que late con él.
+      this.faseAspas = vuelta(this.faseAspas, (rpm / 60) * c.aspas.cuantas);
+      const pasa = 0.5 + 0.5 * Math.sin(this.faseAspas);
+      y += (this.fAspas.paso(this.ruido()) * (0.35 + 1.5 * pasa * pasa) + 0.3 * Math.sin(this.faseAspas) + 0.12 * Math.sin(2 * this.faseAspas)) * c.aspas.nivel * Math.min(1.6, giro) ** 2.5;
+    }
     this.latigo += (m.latigo - this.latigo) * dt * 12;
     if (this.latigo > 0.003) {
       this.faseCardan = vuelta(this.faseCardan, m.cardanHz);
@@ -986,7 +997,7 @@ export class Sintetizador {
 
   /** Si un número roto se cuela, vacía todo: si no, el motor quedaría mudo para siempre. */
   private limpiar(): void {
-    for (const x of [...this.tubos, ...this.colas, ...this.camaras, ...this.sala, this.retraso, ...this.modos, ...this.eq[0], ...this.eq[1], ...this.aires[0], ...this.aires[1], this.sil1, this.sil2, this.cabina, this.fTurbulencia, this.fTurbulencia2, this.fTurbina, this.fRasgado, this.fCaja, this.fSub, this.fAdmision, this.fModos, this.fPetardo, this.fPetardo2, this.fBufido, this.fSoplo, this.fSincro, this.fNitroso, ...this.modosCaja, this.fAcople, this.fToc, this.fArranque, this.fClac, this.fCascabel, this.fAire, this.fBoom]) x.vacia();
+    for (const x of [...this.tubos, ...this.colas, ...this.camaras, ...this.sala, this.retraso, ...this.modos, ...this.eq[0], ...this.eq[1], ...this.aires[0], ...this.aires[1], this.sil1, this.sil2, this.fAspas, this.cabina, this.fTurbulencia, this.fTurbulencia2, this.fTurbina, this.fRasgado, this.fCaja, this.fSub, this.fAdmision, this.fModos, this.fPetardo, this.fPetardo2, this.fBufido, this.fSoplo, this.fSincro, this.fNitroso, ...this.modosCaja, this.fAcople, this.fToc, this.fArranque, this.fClac, this.fCascabel, this.fAire, this.fBoom]) x.vacia();
     for (const v of [this.lpTubo, this.vuelve, this.envA, this.envD, this.envE, this.banco, this.lpCola, this.lpCamara, this.radia]) v.fill(0);
     this.continua = this.fondo = this.energia = this.ecoCamaras = 0;
   }
@@ -1001,7 +1012,7 @@ export function calentar(fs: number, c: ConfigSonido): void {
   const der = new Float32Array(128);
   const s = new Sintetizador(fs);
   for (let i = 0; i < 360; i++) {
-    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cadena: i < 240 ? { dientes: 28, nivel: 0.03 } : c.cadena, electrico: i < 240 ? { porVuelta: 24, nivel: 0.03 } : c.electrico, valvulas: i < 240 ? { nivel: 0.03, hz: 2400, duraS: 0.002 } : c.valvulas, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
+    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cadena: i < 240 ? { dientes: 28, nivel: 0.03 } : c.cadena, electrico: i < 240 ? { porVuelta: 24, nivel: 0.03 } : c.electrico, valvulas: i < 240 ? { nivel: 0.03, hz: 2400, duraS: 0.002 } : c.valvulas, aspas: i < 240 ? { cuantas: 9, nivel: 0.03 } : c.aspas, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
     const u = (i % 120) / 120;
     const gas = i % 90 < 50 ? 1 : 0;
     if (i % 13 === 0) s.golpe({ tipo: GOLPES[(i / 13) % GOLPES.length]!, fuerza: 0.8 });

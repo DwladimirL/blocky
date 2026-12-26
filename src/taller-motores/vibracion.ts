@@ -1,6 +1,6 @@
 // Taller de motores (F21) · cómo se sacude el bloque: los pistones que frenan y arrancan en cada media vuelta, el tirón de cada explosión y el par que lo tuerce sobre sus
 // soportes. Sale de los mismos grados y del mismo llenado que el sonido. Puro.
-import { esRotativo, type ConfigMotor } from './modelo';
+import { esGiratoria, esRotativo, type ConfigMotor } from './modelo';
 import type { ResultadoMotor } from './calculo';
 import { cojeraDe, giraHacia, llenaCiclo, pistones, pulsos, type Cojera, type Piston, type Pulso } from './encendido';
 import type { EstadoSonido, GolpeSonido } from './sintesis';
@@ -57,9 +57,9 @@ export function desbalance<P extends Pick<Piston, 'puesto' | 'inclinacion' | 'en
   return { unoAtras, unoAdelante, dosAdelante, dosAtras, parUno: Math.hypot(...p1), parDos: Math.hypot(...p2) + Math.hypot(...p3) };
 }
 
-/** Un rotor gira en círculo y su contrapeso lo anula entero: no queda nada que sacuda. */
+/** Un rotor gira en círculo y su contrapeso lo anula entero: no queda nada que sacuda. En una estrella giratoria nada sube y baja: vistos desde fuera, los pistones también dan vueltas en círculo, alrededor del muñón. */
 const NADA: Desbalance = { unoAtras: [0, 0], unoAdelante: [0, 0], dosAdelante: [0, 0], dosAtras: [0, 0], parUno: 0, parDos: 0 };
-const desbalanceDe = (c: ConfigMotor): Desbalance => (esRotativo(c) ? NADA : desbalance(pistones(c), (e) => giraHacia(c, e.eje)));
+const desbalanceDe = (c: ConfigMotor): Desbalance => (esRotativo(c) || esGiratoria(c) ? NADA : desbalance(pistones(c), (e) => giraHacia(c, e.eje)));
 
 /** Peso de lo que sube y baja en un cilindro (pistón, bulón y parte de la biela), en kg. Supuesto: 0,75 kg con 102 mm. */
 const vaivenKg = (c: ConfigMotor) => 0.75 * (c.diametroMm / 102) ** 2.6;

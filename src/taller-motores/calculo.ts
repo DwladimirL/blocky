@@ -1,9 +1,10 @@
 // Taller de motores (F21) · de las medidas a las cifras: par y potencia en cada giro, turbo, detonación, gasto y lo que aguanta. Cuentas cortas y puras, afinadas para que el
 // V8 de referencia dé sus cifras publicadas (criterio 3); el resto de los motores es una estimación.
-import { adelantoDe, COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteDescanso, deCarter, despiertos, dosCiguenales, esDosTiempos, esOpuesto, esRotativo, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor } from './modelo';
+import { adelantoDe, COMBUSTIBLES, COMPRESORES, INTERNOS, MATERIALES, TOMAS, admiteDescanso, deCarter, despiertos, dosCiguenales, esDosTiempos, esGiratoria, esOpuesto, esRotativo, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor } from './modelo';
 import { cicloGrados, intervalos, pulsos } from './encendido';
 import { eficienciaTren } from './transmision';
 import { electricoKg, empujaNm, llevaElectrico } from './electrico';
+import { aguantaPuntaMs, bateNm, puntaMs, rpmSuelta } from './giratoria';
 import { resisteN } from './tren-motriz';
 import { MATERIALES_VALVULA, VARIABLES, persigue, respiraValvulas, roceValvulasBar, rpmFlota, sigue, sinLevas } from './valvulas';
 
@@ -141,8 +142,11 @@ export function llenado(de: ConfigMotor, rpm: number): number {
   const escape = (1 / (1 + 0.5 * falta ** 1.5)) * (1 - 0.03 * Math.min(sobra, 3)) * (1 - 0.07 * (c.silenciador / 100));
   // La onda que vuelve del tubo ayuda en un giro y estorba en otros.
   const onda = 1 + (esDosTiempos(c) ? 0 : c.tubosParejos ? 0.03 : 0.012) * Math.cos(2 * Math.PI * ((rpm * c.escapeLargoM) / 13500 - 1));
-  return Math.max(0.15, 1.05 * TOMAS[c.toma].llena * Math.max(0.12, forma) * escape * onda);
+  return Math.max(0.15, 1.05 * TOMAS[c.toma].llena * Math.max(0.12, forma) * escape * onda * (esGiratoria(c) ? PASEO : 1));
 }
+
+/** Lo que le llega a una estrella giratoria tras pasar por el cigüeñal hueco, el cárter caliente y un tubo largo. Afinado con la de 112 × 170 mm, que daba entre 113 y 135 hp a 1350 rpm. */
+const PASEO = 0.7;
 
 const presionPedida = (c: ConfigMotor) => (c.aspiracion === 'natural' ? 0 : c.presionBar);
 
@@ -210,11 +214,14 @@ const SOPLADOR_BAR = 0.3;
 /** Parte de la fuerza que llega a la salida: los engranes que unen dos cigüeñales se quedan con un poco, y los nueve de un triángulo, con más. Supuesto. */
 const pasa = (c: ConfigMotor) => (esTriangulo(c) ? 0.95 : dosCiguenales(c) ? 0.975 : 1);
 
+/** Un par, llevado a presión media en los cilindros. */
+const enBar = (c: ConfigMotor, par: number) => (par * 4 * Math.PI) / golpes(c) / (cilindradaCm3(c) / 1e6) / 1e5;
+
 /** Roce y bombeo a todo gas, en bar de presión media: crece con la velocidad del pistón. */
 export const roceBar = (c: ConfigMotor, rpm: number) => {
   const v = velocidadPistonMs(c, rpm);
   // Sin válvulas que mover ni aire que bombear en vueltas vacías, el dos tiempos roza la mitad.
-  return (0.5 + 0.055 * v + 0.0022 * v * v) * (esDosTiempos(c) ? 0.5 : 1) + (esOpuesto(c) ? SOPLADOR_BAR : 0) + roceValvulasBar(c, cilindradaCm3(c) / c.cilindros);
+  return (0.5 + 0.055 * v + 0.0022 * v * v) * (esDosTiempos(c) ? 0.5 : 1) + (esOpuesto(c) ? SOPLADOR_BAR : 0) + roceValvulasBar(c, cilindradaCm3(c) / c.cilindros) + (esGiratoria(c) ? enBar(c, bateNm(c, rpm, AIRE_KGM3)) : 0);
 };
 
 /** Parte de la energía que saca del rendimiento ideal. La cámara larga y angosta del rotativo pierde más calor; el dos tiempos expulsa antes de terminar de empujar. Sin culata, a los pistones opuestos se les va menos calor. */
@@ -327,7 +334,8 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
   const pPot = curva.reduce((a, b) => (b.potenciaKW > a.potenciaKW ? b : a));
   const piezas = INTERNOS[c.internos];
   const pistonMs = velocidadPistonMs(c, c.rpmCorte);
-  const rpmAguanta = (piezas.pistonMs * c.rpmCorte) / pistonMs;
+  const gira = esGiratoria(c);
+  const rpmAguanta = Math.min((piezas.pistonMs * c.rpmCorte) / pistonMs, gira ? rpmSuelta(c) : Infinity);
   const enciende = pPar.parNm > 0;
   // Los que explotan a la par, dos a dos, cuentan como un solo golpe.
   const its = intervalos(pulsos(c).filter((p) => p.duerme !== 'siempre')).filter((x) => x > 0.01);
@@ -338,6 +346,7 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
   if (detonaMax > 0.3)
     avisos.push({ nivel: detonaMax > 2.5 ? 'peligro' : 'aviso', texto: `Cascabelea: ${fmt(detonaMax, 1)} puntos de compresión de más para ${f.nombre}. Baja la compresión o la presión, o ponle mejor combustible.` });
   if (pistonMs > piezas.pistonMs) avisos.push({ nivel: 'peligro', texto: esRotativo(c) ? `Se rompe por encima de ${fmt(rpmAguanta, 0)} rpm: los sellos del rotor no aguantan más. Baja el corte o el tamaño del rotor, o pon piezas más fuertes.` : `Se rompe por encima de ${fmt(rpmAguanta, 0)} rpm: los pistones irían a ${fmt(pistonMs, 1)} m/s y aguantan ${piezas.pistonMs}. Baja el corte o la carrera, o pon piezas más fuertes.` });
+  if (gira && puntaMs(c, c.rpmCorte) > aguantaPuntaMs(c)) avisos.push({ nivel: 'peligro', texto: `Los cilindros salen volando desde ${fmt(rpmSuelta(c))} rpm: sus puntas irían a ${fmt(puntaMs(c, c.rpmCorte))} m/s y aguantan ${fmt(aguantaPuntaMs(c))}. Baja el corte o la carrera, o pon piezas más fuertes.` });
   if (empujeMaxBar > piezas.empujeBar) avisos.push({ nivel: 'peligro', texto: `Demasiado empuje: ${fmt(empujeMaxBar, 0)} bar y las piezas aguantan ${piezas.empujeBar}. Baja la presión o pon piezas más fuertes.` });
   if (c.nitrosoHp > 0 && enciende) {
     const con = detonacion(c, pPot.presionBar, c.nitrosoHp);
@@ -369,7 +378,7 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
     cruceGrados,
     rpmFlota: flota,
     temblor,
-    masaKg: MATERIALES[c.material].peso * (c.mando === 'varillas' ? 0.93 : 1) * (esRotativo(c) ? 40 + (cm3 / 1000) * 52 : esTriangulo(c) ? 60 + (cm3 / 1000) * 41 + c.cilindros * 15 : esOpuesto(c) ? 45 + (cm3 / 1000) * 28 + c.cilindros * 10 : esDosTiempos(c) ? 14 + (cm3 / 1000) * 24 + c.cilindros * 3 : 38 + (cm3 / 1000) * 21 + c.cilindros * 4 + (c.disposicion === 'h' ? 24 + (cm3 / 1000) * 4 : 0)) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (llevaTurbo(c) ? 12 * c.turbos : 0) + (llevaCompresor(c) ? 25 : 0) + electricoKg(c),
+    masaKg: MATERIALES[c.material].peso * (c.mando === 'varillas' ? 0.93 : 1) * (esRotativo(c) ? 40 + (cm3 / 1000) * 52 : gira ? 12 + (cm3 / 1000) * 5.2 + c.cilindros * 2.9 : esTriangulo(c) ? 60 + (cm3 / 1000) * 41 + c.cilindros * 15 : esOpuesto(c) ? 45 + (cm3 / 1000) * 28 + c.cilindros * 10 : esDosTiempos(c) ? 14 + (cm3 / 1000) * 24 + c.cilindros * 3 : 38 + (cm3 / 1000) * 21 + c.cilindros * 4 + (c.disposicion === 'h' ? 24 + (cm3 / 1000) * 4 : 0)) + (c.nitrosoHp > 0 ? c.botellaKg * 2.4 : 0) + (llevaTurbo(c) ? 12 * c.turbos : 0) + (llevaCompresor(c) ? 25 : 0) + electricoKg(c),
     pistonMs,
     rpmAguanta,
     empujeMaxBar,

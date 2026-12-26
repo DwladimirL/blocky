@@ -1,10 +1,11 @@
 // Taller de motores (F21) · del motor (sus piezas) a lo que necesita el sintetizador. Lo que cambia mientras anda sale de `sensacion.ts`. Puro.
-import { dosCiguenales, esOpuesto, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor, type TipoCompresor } from './modelo';
+import { dosCiguenales, esGiratoria, esOpuesto, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor, type TipoCompresor } from './modelo';
 import type { ResultadoMotor } from './calculo';
 import { cojeraDe, encendidos, pulsos, seguidos } from './encendido';
 import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
 import type { ConfigSonido, VozCompresor } from './sintesis';
 import { llevaElectrico } from './electrico';
+import { puntaMs } from './giratoria';
 import { valvulaMm } from './valvulas';
 
 /** La nota de cada compresor. Los de lóbulos sueltan bocanadas y rugen grave; los tornillos cantan más arriba y más limpio; el centrífugo silba como un turbo atado a las vueltas. A oído, sin medir en uno real. */
@@ -45,6 +46,8 @@ export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perill
     cadena: !dosCiguenales(c) ? null : esTriangulo(c) ? CADENA.triangulo : esOpuesto(c) ? CADENA.opuestos : CADENA.h,
     electrico: vozElectrica(c),
     valvulas: vozValvulas(c),
+    // Una hélice de cilindros: el ruido crece mucho más rápido que las vueltas.
+    aspas: esGiratoria(c) ? { cuantas: c.cilindros, nivel: Math.min(0.5, 0.17 * (puntaMs(c, c.rpmCorte) / 74) ** 2.5) } : null,
     cambioLento: Math.min(1, Math.max(0, (c.cambioMs - 60) / 240)),
     diesel: c.combustible === 'diesel',
     turbo: llevaTurbo(c),
