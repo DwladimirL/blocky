@@ -152,6 +152,6 @@ describe('la marcha en la lógica (D-179)', () => {
   it('el sensor lee la puesta, y sin caja no da 0: dice por qué', () => {
     expect(leerSensorMarcha({ transmisiones: [{ puesta: -1 } as TelemetriaTransmision] })).toEqual({ valor: -1 });
     expect([leerSensorMarcha({}), leerSensorMarcha({ transmisiones: [] })]).toEqual([{ valor: null, motivo: 'sin caja de marchas' }, { valor: null, motivo: 'sin caja de marchas' }]);
-    expect(SENSORES_LOGICA as readonly string[]).not.toContain(SENSOR_MARCHA);
+    expect(SENSORES_LOGICA).toContain(SENSOR_MARCHA);
   });
 });

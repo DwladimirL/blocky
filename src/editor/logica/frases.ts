@@ -1,8 +1,9 @@
 // Nodo `editor-construccion` (F5): cómo se dice una regla. La frase plegada («Cuando ‹tecla 2› o ‹modo sport› → ‹aleta› a ‹30°›»), «Se lee:» en lenguaje llano
 // y el motivo de lo que falta. Puro: se prueba en Node. Toda cifra lleva su unidad.
 import type { Uid } from '../../contratos/comunes';
-import type { LogicaVehiculo, OperadorComparar, ProblemaLogica, UnidadLogica } from '../../contratos/logica';
+import type { LogicaVehiculo, OperadorComparar, ProblemaLogica, SensorLogica, UnidadLogica } from '../../contratos/logica';
 import { UNIDAD_DE_SENSOR } from '../../contratos/logica';
+import { marchaValida, NEUTRO, nombreMarcha, REVERSA, type PedidoMarcha } from '../../contratos/transmision';
 import type { ReglaSencilla, TerminoRegla } from './regla';
 import { bloquesDeRegla, NOMBRE_SENSOR, SUJETO_SENSOR } from './regla';
 
@@ -29,6 +30,9 @@ export function textoValor(valor: number, unidad: UnidadLogica, decimales?: numb
   return unidad === '' ? n : unidad === '°' ? `${n}°` : `${n} ${unidad}`;
 }
 
+/** El valor de un sensor como se lee: una marcha, por su nombre (R, N, 4). */
+export const textoLeido = (sensor: SensorLogica, valor: number, unidad: UnidadLogica): string => (sensor === 'marcha' && marchaValida(valor) ? nombreMarcha(valor) : textoValor(valor, unidad));
+
 const OPERADOR_TEXTO: Record<OperadorComparar, string> = { '<': '<', '>': '>', '<=': '≤', '>=': '≥', '=': '=' };
 export const textoOperador = (op: OperadorComparar): string => OPERADOR_TEXTO[op];
 
@@ -38,6 +42,8 @@ function unidadDeTermino(t: TerminoRegla, c: ContextoFrase): UnidadLogica {
   if (e.tipo === 'pieza-posicion') return e.pieza ? c.unidad(e.pieza) : '';
   return '';
 }
+
+const textoPedido = (p: PedidoMarcha): string => (p === 'subir' ? 'sube' : p === 'bajar' ? 'baja' : `a ${nombreMarcha(p)}`);
 
 const faltaPieza = (campo: string): Ficha => ({ clase: 'falta', texto: '¿pieza?', campo });
 
@@ -52,7 +58,7 @@ function fichasTermino(t: TerminoRegla, c: ContextoFrase, i: number): Ficha[] {
     case 'modo':
       return [...no, { clase: 'modo', texto: `modo ${e.modo}`, campo }];
     case 'sensor':
-      return [...no, { clase: 'texto', texto: NOMBRE_SENSOR[e.sensor].toLowerCase(), campo }, { clase: 'texto', texto: textoOperador(e.op), campo }, { clase: 'cifra', texto: textoValor(e.valor, unidadDeTermino(t, c)), campo }];
+      return [...no, { clase: 'texto', texto: NOMBRE_SENSOR[e.sensor].toLowerCase(), campo }, { clase: 'texto', texto: textoOperador(e.op), campo }, { clase: 'cifra', texto: textoLeido(e.sensor, e.valor, unidadDeTermino(t, c)), campo }];
     case 'pieza-llego':
       return [...no, pieza(e.pieza), { clase: 'texto', texto: 'llegó', campo }];
     case 'pieza-posicion':
@@ -84,6 +90,9 @@ export function fichasRegla(r: ReglaSencilla, c: ContextoFrase): Ficha[] {
       if (e.rampaS > 0) f.push({ clase: 'texto', texto: 'en' }, { clase: 'cifra', texto: textoValor(e.rampaS, 's') });
       return f;
     }
+    case 'marcha':
+      f.push({ clase: 'texto', texto: 'marcha', campo: 'pieza' }, { clase: typeof e.marcha === 'number' ? 'cifra' : 'texto', texto: textoPedido(e.marcha) });
+      return f;
     case 'modo':
       f.push({ clase: 'texto', texto: 'pasa al' }, e.a === null ? { clase: 'texto', texto: 'modo siguiente' } : { clase: 'modo', texto: `modo ${e.a}`, campo: 'modo' });
       return f;
@@ -112,19 +121,21 @@ function frasePieza(uid: Uid | undefined, c: ContextoFrase): string {
 function fraseTermino(t: TerminoRegla, c: ContextoFrase): string {
   const e = t.entrada;
   const u = unidadDeTermino(t, c);
+  const esMarcha = e.tipo === 'sensor' && e.sensor === 'marcha';
   const cuenta = (op: OperadorComparar, valor: number, apaga: number | undefined, sujeto: string): string => {
-    const v = textoValor(valor, u);
+    const cifra = (x: number) => (e.tipo === 'sensor' ? textoLeido(e.sensor, x, u) : textoValor(x, u));
+    const v = cifra(valor);
     switch (op) {
       case '>':
-        return `${sujeto} pasa de ${v}${apaga !== undefined ? ` y vuelve a apagarse cuando baja de ${textoValor(apaga, u)}` : ''}`;
+        return `${sujeto} pasa de ${v}${apaga !== undefined ? ` y vuelve a apagarse cuando baja de ${cifra(apaga)}` : ''}`;
       case '<':
-        return `${sujeto} baja de ${v}${apaga !== undefined ? ` y vuelve a apagarse cuando sube de ${textoValor(apaga, u)}` : ''}`;
+        return `${sujeto} baja de ${v}${apaga !== undefined ? ` y vuelve a apagarse cuando sube de ${cifra(apaga)}` : ''}`;
       case '>=':
-        return `${sujeto} es de ${v} o más`;
+        return `${sujeto} es ${esMarcha ? '' : 'de '}${v} o más`;
       case '<=':
-        return `${sujeto} es de ${v} o menos`;
+        return `${sujeto} es ${esMarcha ? '' : 'de '}${v} o menos`;
       case '=':
-        return `${sujeto} es igual a ${v}`;
+        return `${sujeto} es ${esMarcha ? '' : 'igual a '}${v}`;
     }
   };
   const base = ((): string => {
@@ -156,6 +167,8 @@ export function leerEnFrase(r: ReglaSencilla, c: ContextoFrase): string {
         return `${frasePieza(e.pieza, c)} va a ${textoValor(e.objetivo, e.pieza ? c.unidad(e.pieza) : '')}${e.rampaS > 0 ? `, llegando poco a poco en ${textoValor(e.rampaS, 's')}` : ''}`;
       case 'potencia':
         return `${frasePieza(e.pieza, c)} recibe «${e.orden}» al ${textoValor(Math.round(Math.abs(e.intensidad) * 100), '%')}${e.intensidad < 0 ? ' en sentido contrario' : ''}${e.rampaS > 0 ? `, subiendo poco a poco en ${textoValor(e.rampaS, 's')}` : ''}`;
+      case 'marcha':
+        return `la caja ${e.marcha === 'subir' ? 'sube una marcha' : e.marcha === 'bajar' ? 'baja una marcha' : e.marcha === NEUTRO ? 'pasa a neutro' : e.marcha === REVERSA ? 'pone la reversa' : `pone la ${nombreMarcha(e.marcha)}.ª`} y queda en Manual`;
       case 'modo':
         return e.a === null ? 'pasa al modo siguiente' : `pasa al modo «${e.a}»`;
     }

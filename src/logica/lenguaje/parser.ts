@@ -5,10 +5,11 @@
 //   primario  := «(» condición (, cláusula)* «)» | «tecla» N [«pulsada»] | «mientras tecla» N | «modo» nombre | pieza «llegó» | valor op valor [«±» valor] [, «hasta bajar|subir de» valor]
 //   cláusula  := «después de» tiempo [, «apagar tras» tiempo] | «apagar tras» tiempo
 //   valor     := «si» condición «entonces» término «si no» término | término;  término := base («en» tiempo)*
-//   base      := número [unidad] | sensor | «posición de» pieza | «(» valor «)»
-//   acción    := «modo siguiente» | «modo» nombre | pieza [orden] «a» valor
+//   base      := número [unidad] | «R» | «N» | sensor | «posición de» pieza | «(» valor «)»
+//   acción    := «modo siguiente» | «modo» nombre | pieza [orden] «a» valor | [pieza] «marcha» («sube» | «baja» | «a» valor)
 import type { ModoTecla, OperadorComparar, SensorLogica, UnidadLogica } from '../../contratos/logica';
-import { MAX_ENTRADAS_BLOQUE } from '../../contratos/logica';
+import { MAX_ENTRADAS_BLOQUE, PALABRAS_MARCHA } from '../../contratos/logica';
+import { leerMarcha } from '../../contratos/transmision';
 import type { Accion, Cond, Nom, Pos, ReglaAst, Val } from './ast';
 import { masParecido } from './distancia';
 import type { Tok } from './lexico';
@@ -416,6 +417,11 @@ class Analizador {
       this.esperaSim(')', `Falta cerrar el paréntesis; aquí hay ${this.dice(this.t())}.`);
       return v;
     }
+    const marcha = t.tipo === 'pal' ? leerMarcha(t.n) : null;
+    if (marcha !== null) {
+      this.i++;
+      return { k: 'num', valor: marcha, unidad: '', pos: this.pos(t), fin: { linea: this.linea, columna: t.fin } };
+    }
     const p = t.tipo === 'pal' ? masParecido(t.texto, PALABRAS_SENSOR) : undefined;
     const esNombre = t.tipo === 'str' || (t.tipo === 'pal' && !esReservada(t.n));
     this.falla(
@@ -461,6 +467,7 @@ class Analizador {
       if (sig.tipo === 'fin') this.falla(sig, 'Después de «modo» va «siguiente» o el nombre de un modo.', 'Por ejemplo: modo siguiente');
       return { k: 'modo', a: this.nombre('modo'), pos: this.pos(t) };
     }
+    if (this.esPal(t, PALABRAS_MARCHA.nombre)) return this.marcha(t);
     if (t.tipo === 'pal' && t.n in ORDEN_POR_PALABRA) {
       this.falla(t, `El verbo «${t.crudo}» va después de la pieza: «motor ${t.crudo} a 1».`);
     }
@@ -468,6 +475,7 @@ class Analizador {
       this.falla(t, `Después de «:» va la acción: una pieza y su valor («aleta a 30°») o «modo siguiente»; se encontró ${this.dice(t)}.`, t.tipo === 'pal' && !esReservada(t.n) ? undefined : 'Si el nombre de la pieza es una palabra del lenguaje, va entre comillas.');
     }
     const pieza = this.nombre('pieza');
+    if (this.esPal(this.t(), PALABRAS_MARCHA.nombre)) return { ...this.marcha(t), pieza };
     let orden: Exclude<keyof typeof ORDEN_POR_PALABRA, never> | undefined;
     const v = this.t();
     if (v.tipo === 'pal' && v.n in ORDEN_POR_PALABRA) {
@@ -482,6 +490,16 @@ class Analizador {
     this.i++;
     const valor = this.valor('«a»');
     return orden ? { k: 'pieza', pieza, orden, valor, pos: this.pos(t) } : { k: 'pieza', pieza, valor, pos: this.pos(t) };
+  }
+
+  /** «marcha sube», «marcha baja» o «marcha a 4». `inicio`: donde empieza la acción. */
+  private marcha(inicio: Tok): Extract<Accion, { k: 'marcha' }> {
+    this.i++;
+    const t = this.t();
+    const pedido = this.esPal(t, PALABRAS_MARCHA.subir) ? 'subir' : this.esPal(t, PALABRAS_MARCHA.bajar) ? 'bajar' : null;
+    if (!pedido && !this.esPal(t, PALABRAS_MARCHA.poner)) this.falla(t, `Después de «marcha» va «sube», «baja» o «a» y cuál; aquí hay ${this.dice(t)}.`, 'Por ejemplo: marcha sube, o marcha a 4');
+    this.i++;
+    return { k: 'marcha', pedido: pedido ?? this.valor('«a»'), pos: this.pos(inicio) };
   }
 }
 
