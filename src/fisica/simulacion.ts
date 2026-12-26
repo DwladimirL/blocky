@@ -108,7 +108,9 @@ import { DanoEnPrueba, type ContactoPieza, type CorteUniones } from './dano';
 import type { DanoDePrueba, EventoGolpe, ResumenDano } from '../contratos/dano';
 import { unionesSinRomper } from '../contratos/vehiculo';
 // D-125 (BL-T14-CARGA): lo puro vive en `puras.ts` (sin Rapier) para que el arranque no arrastre este módulo; se vuelve a exportar aquí.
-import { esPuntoMovil, esUnionDeMecanismo, rotulasEntreRuedas } from './puras';
+import { esUnionDeMecanismo, gruposFijos, rotulasEntreRuedas } from './puras';
+import { repartirVivas, vigilarVivas } from './vivos';
+import type { ArticulacionRigida, VigiaVivas } from '../contratos/vivos';
 export { esBisagraDeRueda, esPuntoMovil, esUnionDeMecanismo, rotulasEntreRuedas } from './puras';
 
 let listo: Promise<void> | null = null;
@@ -300,53 +302,6 @@ function aVec(r: { x: number; y: number; z: number }): Vector3 {
 
 
 /**
- * Agrupa piezas por uniones fijas y por soldadura (union-find): cada grupo es un solo cuerpo. La unión fija que sale del lado móvil de un
- * mecanismo no junta: lo que cuelga de ahí es otro cuerpo, unido al primero por el actuador (D-39). Lo que cuelga de varias uniones móviles
- * de un mismo mecanismo va junto.
- */
-function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false, vivas: ReadonlySet<Uid> = new Set(), rigidasExtra: ReadonlySet<Uid> = new Set()): Uid[][] {
-  const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
-  const raiz = (x: Uid): Uid => {
-    while (padre.get(x) !== x) x = padre.get(x)!;
-    return x;
-  };
-  const primeraMovil = new Map<Uid, Uid>();
-  for (const u of grafo.uniones) {
-    // F13: la bisagra de una hélice la deja en el cuerpo de lo que la sostiene (su giro lo lleva `HeliceFisica`, como el de una rueda de rayo).
-    if (rigidasExtra.has(u.uid)) {
-      if (padre.has(u.a.pieza) && padre.has(u.b.pieza)) padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
-      continue;
-    }
-    const rigida = u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u, grafo, def) && !vivas.has(u.uid));
-    if (!rigida || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
-    const movilA = esPuntoMovil(def, grafo, u.a.pieza, u.a.punto);
-    const movilB = esPuntoMovil(def, grafo, u.b.pieza, u.b.punto);
-    if (movilA || movilB) {
-      const [mecanismo, colgada] = movilA ? [u.a.pieza, u.b.pieza] : [u.b.pieza, u.a.pieza];
-      const primera = primeraMovil.get(mecanismo);
-      if (primera === undefined) primeraMovil.set(mecanismo, colgada);
-      else padre.set(raiz(colgada), raiz(primera));
-      continue;
-    }
-    padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
-  }
-  // Las piezas con el mismo `soldadura` van en un solo cuerpo aunque el plano no traiga todas sus uniones fijas (D-25).
-  const primeraDeSoldadura = new Map<string, Uid>();
-  for (const p of grafo.piezas) {
-    if (!p.soldadura) continue;
-    const primera = primeraDeSoldadura.get(p.soldadura);
-    if (primera === undefined) primeraDeSoldadura.set(p.soldadura, p.uid);
-    else padre.set(raiz(p.uid), raiz(primera));
-  }
-  const grupos = new Map<Uid, Uid[]>();
-  for (const p of grafo.piezas) {
-    const r = raiz(p.uid);
-    grupos.set(r, [...(grupos.get(r) ?? []), p.uid]);
-  }
-  return [...grupos.values()];
-}
-
-/**
  * El collider de una pieza con forma de caja. Con ahusado es el casco convexo del tronco (`verticesTronco`), no el cubo que
  * lo envuelve: así una pieza apoyada sobre su punta cae y no queda flotando sobre un cubo invisible (D-25). La escala ya viene
  * en `medidas`. Si el casco no se puede armar, cae al cubo.
@@ -411,6 +366,24 @@ export function convexosDeLaPieza(d: DefinicionPieza, p: PiezaColocada): Convexo
     deMalla = null;
   }
   return deMalla ?? (FISICA_USA_CONVEXOS_ESCULPIDOS ? convexosDePieza(d, p) : null);
+}
+
+/** F19: una articulación que se mueve al manejar, con su ancla en el marco del vehículo y, si es una corredera, su guía. */
+interface ArticulacionViva {
+  union: Uid;
+  ancla: Vector3;
+  guia?: { eje: Vector3; limites: readonly [number, number] };
+}
+
+/** Cuánto está abierta una articulación, en m: lo que se separó su ancla vista desde los dos cuerpos. En una corredera, lo que se salió de su guía o pasó de su recorrido. */
+function aperturaM(viva: ArticulacionViva, a: Pose, b: Pose): number {
+  const enMundo = (p: Pose) => viva.ancla.clone().applyQuaternion(p.rotacion).add(p.posicion);
+  const d = enMundo(b).sub(enMundo(a));
+  if (!viva.guia) return d.length();
+  const eje = viva.guia.eje.clone().applyQuaternion(a.rotacion);
+  const corre = d.dot(eje);
+  const [min, max] = viva.guia.limites;
+  return Math.hypot(d.addScaledVector(eje, -corre).length(), Math.max(min - corre, corre - max, 0));
 }
 
 export class SimulacionVehiculo {
@@ -498,6 +471,12 @@ export class SimulacionVehiculo {
   motivoFin: 'fin-de-via' | 'tramo-sin-guia' = 'fin-de-via';
   /** F8 (D-78): true si al armar quedó rígido algún mecanismo armado a mano (fuera del banco y sin «Mecanismos en vivo»). */
   private rigidosQuedan = false;
+  /** F19 (D-178): las articulaciones que se mueven fuera del banco, con lo que hace falta para medir cuánto se abren, y quien las vigila (null si no hay ninguna). */
+  private vivas: ArticulacionViva[] = [];
+  private vigia: VigiaVivas | null = null;
+  private readonly aperturasMm = new Map<Uid, number>();
+  /** F19: las que van rígidas en esta prueba, con su razón. La lista se cambia por otra al sumar una: quien guardó la de antes no la ve cambiar. */
+  private rigidasF19: readonly ArticulacionRigida[] = [];
   /**
    * F8 (BL-T8-ENGANCHE, PA-18): con un convoy en el escenario, el grafo trae varias creaciones; `creacionDe` dice de cuál es cada pieza (lo arma `armarGrafoConvoy`).
    * Vacío sin convoy: todo es una sola creación, como siempre.
@@ -666,6 +645,11 @@ export class SimulacionVehiculo {
     const mecanismosRigidos = !this.mecanismosVivos;
     // D-78: la rótula entre dos partes con ruedas propias se simula siempre; las demás uniones de mecanismo siguen rígidas.
     const vivas = mecanismosRigidos ? rotulasEntreRuedas(this.grafo, this.def) : new Set<Uid>();
+    // F19 (D-178): y las que llevan `viva`, menos las que no aguantarían. Un motor armado va siempre por fórmula fuera del banco (D-150).
+    const reparto = mecanismosRigidos ? repartirVivas(this.grafo, this.def, new Set(this.giroArmados.motores.flatMap((m) => unionesDelMotor(this.grafo, m.motor)))) : null;
+    for (const uid of reparto?.vivas ?? []) vivas.add(uid);
+    this.rigidasF19 = reparto?.rigidas ?? [];
+    this.vivas = [];
     // F13: las bisagras de las hélices quedan rígidas en el cuerpo de lo que las sostiene (el giro lo lleva `HeliceFisica`).
     const conHelice = this.f13 ? new Set(this.grafo.piezas.filter((p) => !!this.def(p.tipo)?.helice).map((p) => p.uid)) : new Set<Uid>();
     const unionesHelice = new Set(this.grafo.uniones.filter((u) => u.tipo === 'bisagra' && (conHelice.has(u.a.pieza) || conHelice.has(u.b.pieza))).map((u) => u.uid));
@@ -838,7 +822,10 @@ export class SimulacionVehiculo {
         const [min, max] = u.recorrido ?? [0, 0.5];
         (junta as RAPIER.UnitImpulseJoint).setLimits(min, max);
       }
+      if (reparto?.vivas.has(u.uid)) this.vivas.push({ union: u.uid, ancla: ancla.clone(), ...(u.tipo === 'corredera' ? { guia: { eje: eje.clone().normalize(), limites: u.recorrido ?? [0, 0.5] } } : {}) });
     }
+
+    this.vigia = reparto && this.vivas.length > 0 ? vigilarVivas(reparto.vivas, reparto.cuelga) : null;
 
     // Actuadores (D-39): entre el cuerpo de la cara base y el de la cara móvil va una unión revoluta (bisagra con motor) o prismática (pistón).
     const entradas: EntradaActuador[] = [];
@@ -2092,6 +2079,7 @@ export class SimulacionVehiculo {
     this.objetos?.despuesDelPaso();
     // F13 (BL-T13-CIERRE-B): los golpes de este paso; lo que se suelta pasa a su propio cuerpo antes de leer las poses.
     if (this.eventos) this.pasoDano(dt, avisos);
+    if (this.vigia) this.vigilarArticulaciones(this.vigia, dt);
     if (this.cintas && this.noArrastra) this.noArrastra.seguir(this.cintas.lecturas(), PASO_FISICA_S);
     const ms = performance.now() - t0;
     this.paso++;
@@ -2641,6 +2629,7 @@ export class SimulacionVehiculo {
       ...via,
       ...enganches,
       ...potencia,
+      ...(this.rigidasF19.length > 0 ? { articulacionesRigidas: this.rigidasF19 as ArticulacionRigida[] } : {}),
       ...(this.cortesPrueba.length > 0
         ? { soltadas: this.cortesPrueba.map((c) => ({ pieza: c.pieza, uniones: [...c.uniones], fuerzaN: c.fuerzaN, capacidadN: c.capacidadN, cuelga: [...c.cuelga] })) }
         : {}),
@@ -3021,6 +3010,51 @@ export class SimulacionVehiculo {
       velocidadAntesMs: n > 0 ? va.length() / n : 0,
       velocidadDespuesMs: n > 0 ? vd.length() / n : 0,
     };
+  }
+
+  /** F19 (D-178): mide cuánto se abrió cada articulación viva en este paso y deja rígida, donde está, la que el vigía diga. Una que se cortó por un golpe ya no se mide. */
+  private vigilarArticulaciones(vigia: VigiaVivas, dt: number): void {
+    this.aperturasMm.clear();
+    for (const viva of this.vivas) {
+      const m = this.marcosDeUnion(viva.union);
+      if (m) this.aperturasMm.set(viva.union, aperturaM(viva, m.a, m.b) * 1000);
+    }
+    const nuevas = vigia.paso(this.aperturasMm, dt);
+    if (nuevas.length === 0) return;
+    for (const { union } of nuevas) this.dejarRigida(union);
+    const ya = new Set(nuevas.map((n) => n.union));
+    this.vivas = this.vivas.filter((x) => !ya.has(x.union));
+    this.rigidasF19 = [...this.rigidasF19, ...nuevas];
+  }
+
+  /** Dónde está el marco de cada cuerpo de una unión con junta, o null si ya no la tiene. */
+  private marcosDeUnion(union: Uid): { a: Pose; b: Pose } | null {
+    const j = this.juntaDeUnion.get(union);
+    const a = j && this.cuerpos[this.cuerpoDePieza.get(j.a) ?? -1]?.cuerpo;
+    const b = j && this.cuerpos[this.cuerpoDePieza.get(j.b) ?? -1]?.cuerpo;
+    if (!a || !b) return null;
+    const pose = (c: RAPIER.RigidBody): Pose => {
+      const q = c.rotation();
+      return { posicion: aVec(c.translation()), rotacion: new Quaternion(q.x, q.y, q.z, q.w) };
+    };
+    return { a: pose(a), b: pose(b) };
+  }
+
+  /**
+   * F19 (D-178): cambia la junta de una unión por una fija en la pose que tienen ahora sus dos cuerpos: no los mueve, y al igualar sus velocidades solo puede quitar energía. Sigue en
+   * `juntaDeUnion`, así que un golpe la corta y `partir` la rehace igual.
+   */
+  private dejarRigida(union: Uid): void {
+    const j = this.juntaDeUnion.get(union);
+    const m = this.marcosDeUnion(union);
+    if (!j || !m) return;
+    const aLocalB = m.b.rotacion.clone().invert();
+    const origenA = v(m.a.posicion.clone().sub(m.b.posicion).applyQuaternion(aLocalB));
+    const giroA = aLocalB.multiply(m.a.rotacion);
+    j.datos = () => RAPIER.JointData.fixed(v([0, 0, 0]), { x: 0, y: 0, z: 0, w: 1 }, origenA, { x: giroA.x, y: giroA.y, z: giroA.z, w: giroA.w });
+    delete j.limites;
+    this.mundo.removeImpulseJoint(j.junta, true);
+    j.junta = this.mundo.createImpulseJoint(j.datos(), this.cuerpos[this.cuerpoDePieza.get(j.a)!]!.cuerpo, this.cuerpos[this.cuerpoDePieza.get(j.b)!]!.cuerpo, true);
   }
 
   liberar(): void {

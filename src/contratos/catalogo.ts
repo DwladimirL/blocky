@@ -4,6 +4,8 @@ import type { RuedaTrenPieza } from './rieles';
 import { erroresDeRuedaTren } from './rieles';
 import type { Conector } from './conectores';
 import { erroresDeConectores } from './conectores';
+import type { CollarinPieza, PiezaTransmision } from './transmision';
+import { erroresDePiezaTransmision } from './transmision';
 
 export const VERSION_CATALOGO = 1;
 
@@ -27,7 +29,9 @@ export type CategoriaPieza =
   // F6 tanda 3 (D-63, aditivo): el cilindro de combustión del motor armado a mano. No es un motor por sí solo: lo es con su pistón, su biela y su manivela.
   | 'cilindro'
   // F13 (D-122, aditivo, BL-T13-CIERRE-A): la hélice de barco. Recibe par por su bisagra como una rueda y empuja solo en el agua (`src/fisica/helice.ts`).
-  | 'helice';
+  | 'helice'
+  // F19 (D-174, aditivo): el acople, la caja de marchas, el cardán y el diferencial (`DefinicionPieza.piezaTransmision`). `transmision` sigue siendo la de las piezas simples.
+  | 'transmision-armada';
 
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
@@ -765,7 +769,7 @@ export interface DefinicionPieza {
   combustible?: CombustiblePieza;
   /** Solo motores de cilindros: la configuración con la que se coloca. */
   motorCilindros?: ConfiguracionMotorCilindros;
-  /** Solo piezas de transmisión (categoría `transmision`). */
+  /** Solo piezas de transmisión simples (categoría `transmision`). Las de F19 llevan `piezaTransmision`. */
   transmision?: TransmisionPieza;
   /** Solo actuadores (categoría `mecanismo`, D-39). */
   actuador?: ActuadorPieza;
@@ -799,6 +803,10 @@ export interface DefinicionPieza {
   cinta?: CintaPieza;
   /** F13 (D-122, campo añadido, opcional): la pieza es una hélice de barco (`HelicePieza`). Su definición en el catálogo la pone BL-T13-HELICE. */
   helice?: HelicePieza;
+  /** F19 (D-174, campo añadido, opcional): qué pieza de la transmisión es (categoría `transmision-armada`), sus bridas y su configuración de fábrica. */
+  piezaTransmision?: PiezaTransmision;
+  /** F19 (D-177, campo añadido, opcional): la pieza es un collarín de caja armada en la mesa. */
+  collarin?: CollarinPieza;
   /** F17 (D-149, D-151, campo añadido, opcional): las medidas que se cambian con − y +. Las de los dientes salen solas de `acople.dientesAjustables` (`medidasAjustablesDe`). */
   medidas?: MedidaAjustable[];
   /**
@@ -1034,6 +1042,10 @@ export function erroresDePieza(p: DefinicionPieza): string[] {
   if (p.cinta) for (const e of erroresDeCintaPieza(p.cinta)) errores.push(e);
   // F13 (D-122, aditivo): ninguna pieza de antes lleva `helice`.
   if (p.helice) for (const e of erroresDeHelice(p.helice)) errores.push(e);
+  // F19 (D-174, D-177, aditivo): ninguna pieza de antes lleva `piezaTransmision` ni `collarin`.
+  if ((p.categoria === 'transmision-armada') !== (p.piezaTransmision !== undefined)) errores.push('una pieza de categoría `transmision-armada` lleva `piezaTransmision`, y solo ella');
+  if (p.piezaTransmision) errores.push(...erroresDePiezaTransmision(p.piezaTransmision, (p.conectores ?? []).filter((c) => c.clase === 'brida').map((c) => c.id)));
+  if (p.collarin && !(p.collarin.carreraM > 0 && p.collarin.parMaxNm > 0 && Number.isFinite(p.collarin.carreraM + p.collarin.parMaxNm))) errores.push('un collarín necesita su carrera y su par máximo positivos');
   // F17 (D-149, D-151, aditivo): ninguna pieza de antes lleva `medidas`.
   const ajustables = medidasAjustablesDe(p);
   if (ajustables.length) errores.push(...erroresDeMedidas(ajustables));

@@ -99,9 +99,12 @@ export async function completarMiniatura(almacen: Pick<AlmacenPlanos, 'cargar' |
   }
 }
 
+/** El texto del archivo de un plano: el vehículo y, si es un kit a medio armar, la referencia del kit (`armando`), para seguirlo donde se abra. Pura. */
+export const textoArchivo = (plano: Pick<PlanoGuardado, 'vehiculo' | 'armando'>): string => JSON.stringify({ ...plano.vehiculo, ...(plano.armando ? { armando: plano.armando } : {}) }, null, 2);
+
 /** Descarga el plano como archivo .json (la copia que no se pierde). */
 export function exportarArchivo(plano: PlanoGuardado): void {
-  const blob = new Blob([JSON.stringify(plano.vehiculo, null, 2)], { type: 'application/json' });
+  const blob = new Blob([textoArchivo(plano)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `${plano.nombre.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'vehiculo'}.blocky.json`;

@@ -291,7 +291,7 @@ export class SesionPrueba {
   /** F17: el grafo sin los motores que se pararon porque se soltó una pieza: esos ya no gastan combustible. */
   private grafoCombustible: GrafoVehiculo;
   /** F18 (D-165): el vehículo sin lo suelto (el mismo grafo si todo está unido): lo suelto cae y se empuja, pero no recibe ni da energía. */
-  private readonly unido: GrafoVehiculo;
+  readonly unido: GrafoVehiculo;
   private readonly sueltas: ReadonlySet<Uid>;
   /** F17: con qué se mide cada motor armado (sus partes y sus bloques), para saber cuál perdió una pieza. */
   private readonly cinematicas: readonly CinematicaMotor[];

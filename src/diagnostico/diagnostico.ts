@@ -19,6 +19,7 @@ import { calcularTren, planTren } from '../fisica/tren-motriz';
 import { esCategoriaRueda, parametrosDeRueda } from '../fisica/ruedas';
 import { motoresConCombustible } from '../stats/tren';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { vehiculoUnido } from '../vehiculo/unido';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import type { DatosCuesta } from './falta-fuerza';
 import { calcularFaltaFuerza, datosCuesta, DetectorFaltaFuerza } from './falta-fuerza';
@@ -278,11 +279,13 @@ function armar(marcas: Marcas, candidatas: (Candidata | null)[], sinCifra: SinCi
  * piezas del camino de fuerza a pleno acelerador?, ¿alcanza la energía?, ¿hay combustible al motor? Marca las piezas y nombra al causante.
  * No puede estimar un actuador (su carga sale de la física): para eso hay que probar.
  */
-export function diagnosticarTaller(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, golpes?: ReadonlyMap<Uid, number>): DiagnosticoCalculado {
+export function diagnosticarTaller(completo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, golpes?: ReadonlyMap<Uid, number>): DiagnosticoCalculado {
   const marcas = new Marcas();
   const candidatas: (Candidata | null)[] = [];
   const sinCifra: SinCifra[] = [];
-  const rotas = unionesRotas(grafo, def, golpes, marcas, candidatas);
+  // El daño se busca en el grafo entero: lo que cuelga de una unión rota está suelto. Lo demás, como la hoja, sin lo suelto (F18, D-165).
+  const rotas = unionesRotas(completo, def, golpes, marcas, candidatas);
+  const grafo = vehiculoUnido(completo, def);
 
   // Piezas del camino de fuerza: el par que les toca a pleno acelerador, de arranque (las ruedas aún no giran).
   const plan = planTren(grafo, def);
@@ -410,6 +413,8 @@ function candidataSeHunde(c: SeHundeDiagnostico | null | undefined): Candidata |
 
 export interface EntradaDiagnosticoPrueba {
   grafo: GrafoVehiculo;
+  /** F18 (D-165): el vehículo sin lo suelto, como lo ve la prueba (`SesionPrueba.unido`): lo suelto no da ni pide energía. Sin él se calcula aquí. */
+  unido?: GrafoVehiculo;
   def: BuscarDef;
   telemetria: Telemetria;
   hoja: HojaStats;
@@ -437,7 +442,10 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
   usoDePiezas(grafo, def, t.usoCapacidad ?? [], t.limites, marcas, candidatas);
   usoDeActuadores(grafo, def, t.actuadores ?? [], marcas, candidatas);
   combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
-  energia(grafo, def, hoja, marcas, candidatas, sinCifra);
+  // BL-VR-39: en un convoy, `unido` trae también las piezas de los vagones y la hoja es solo la de esta creación: se cuentan las suyas.
+  const propias = new Set(grafo.piezas.map((p) => p.uid));
+  const unido = e.unido ?? vehiculoUnido(grafo, def);
+  energia({ ...unido, piezas: unido.piezas.filter((p) => propias.has(p.uid)) }, def, hoja, marcas, candidatas, sinCifra);
   soltadas(grafo, def, t.soltadas ?? [], marcas, candidatas);
   const hunde = candidataSeHunde(e.seHunde === undefined ? seHundeDePrueba : e.seHunde);
   candidatas.push(hunde);

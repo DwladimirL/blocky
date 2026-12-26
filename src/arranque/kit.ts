@@ -321,7 +321,8 @@ export function registrarKit(ctx: Contexto): void {
         return r && !r.ok ? ui.aviso(r.motivo, 'mal') : undefined;
       }
       case 'probar':
-        return ctx.entrarPrueba();
+        // Como «Probar ▶» de arriba: con piezas sueltas, avisa antes de entrar.
+        return entrada.pulsarUnaVez('probar', 'toque');
       case 'otra-vez': {
         const r = abrir(kit.referencia);
         return r.ok ? undefined : noSePuede(r.motivo);

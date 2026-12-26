@@ -231,7 +231,7 @@ export function registrarBucle(ctx: Contexto): void {
         const pruebaGrafo = ctx.pruebaGrafo;
         const pruebaHoja = ctx.pruebaHoja;
         if (pruebaGrafo && pruebaHoja && !enPausa) {
-          ctx.mostrarDiag(diagnosticarPrueba({ grafo: pruebaGrafo, def, telemetria: prueba.telemetria, hoja: pruebaHoja, acelerador: aceleradorHud, tiempoMs: ahora }));
+          ctx.mostrarDiag(diagnosticarPrueba({ grafo: pruebaGrafo, unido: prueba.unido, def, telemetria: prueba.telemetria, hoja: pruebaHoja, acelerador: aceleradorHud, tiempoMs: ahora }));
         }
       }
     },

@@ -32,11 +32,13 @@ export function sueltasDe(grafo: GrafoVehiculo, def: BuscarDef): Sueltas {
   const grupos = new Map<number, Uid[]>();
   const uids: Uid[] = [];
   for (const p of grafo.piezas) {
-    if (!sin.has(p.uid)) continue;
+    // Una pieza que ya no está en el catálogo no se ve ni pesa: no hay qué elegir ni qué unir.
+    if (!sin.has(p.uid) || !def(p.tipo)) continue;
     uids.push(p.uid);
     const parte = partes.get(p.uid)!;
     grupos.set(parte, [...(grupos.get(parte) ?? []), p.uid]);
   }
+  if (!uids.length) return NINGUNA;
   return { uids, kg: masaKgDe(grafo, def, uids), grupos: [...grupos.values()].map((g) => ({ uids: g, kg: masaKgDe(grafo, def, g), porDano: g.some((u) => rotas.has(u)) })) };
 }
 
