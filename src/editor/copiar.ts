@@ -2,8 +2,10 @@
 // Pegar no suelta la pieza en cualquier lado: la copia queda como candidata (el fantasma), con su forma, escultura, material y ajustes,
 // y se engancha a un punto de unión como cualquier pieza nueva. Así nunca queda una copia suelta ni metida dentro de otra.
 import { Box3, Vector3 } from 'three';
+import { copiarGiros, girosDeAdentro } from '../catalogo/transmision-armada/giros';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import { papelDeTipo, type PapelMotor } from '../contratos/motor-chico';
+import type { Giro } from '../contratos/transmision';
 import type { AsignacionControl, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
@@ -23,8 +25,8 @@ export interface PiezaCopiada {
   rotacion: [number, number, number];
 }
 
-/** `malla` y `rasgos` (F16): la copia de una pieza moldeada o con dibujos sale igual, y sus dibujos se siguen pudiendo cambiar. `medidas` (F17): sale con el largo elegido. Van en `extras` aunque `ExtrasPieza` no los nombra. */
-const CAMPOS: readonly (keyof PiezaColocada)[] = ['parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda', 'medidas'];
+/** `malla` y `rasgos` (F16): la copia de una pieza moldeada o con dibujos sale igual, y sus dibujos se siguen pudiendo cambiar. `medidas` (F17): sale con el largo elegido. `transmision` (F19): con sus ajustes a mano. Van en `extras` aunque `ExtrasPieza` no los nombra. */
+const CAMPOS: readonly (keyof PiezaColocada)[] = ['parametros', 'esculpido', 'malla', 'rasgos', 'material', 'motor', 'actuador', 'rueda', 'medidas', 'transmision'];
 
 /** Lo que se lleva una copia de la pieza: solo los campos que tiene (sin uid, lugar, nombre ni soldadura). */
 export function extrasDe(p: PiezaColocada): ExtrasPieza {
@@ -71,6 +73,8 @@ export interface GrupoCopiado {
   /** Uniones móviles con un extremo afuera; el extremo de afuera es la pieza de entonces (se cambia por la de debajo al pegar). */
   externas: Union[];
   controles: AsignacionControl[];
+  /** F19 (D-173): los giros entre esas piezas: el cardán con su diferencial y los semiejes. */
+  giros?: Giro[];
   centro: Vec3;
   mitad: Vec3;
   /** «Bloque» si son todas del mismo tipo, «Pieza» si no: para «3 Bloque copiadas»… lo arma `textoCopiaGrupo`. */
@@ -118,6 +122,7 @@ export function copiarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly
         .filter((u) => (u.tipo === 'bisagra' || u.tipo === 'corredera' || u.tipo === 'rotula') && dentro.has(u.a.pieza) !== dentro.has(u.b.pieza))
         .map((u) => structuredClone(u)),
       controles: grafo.controles.filter((c) => dentro.has(c.pieza)).map((c) => ({ ...c })),
+      ...girosDeAdentro(grafo.giros, dentro),
       centro,
       mitad,
       nombre,
@@ -211,6 +216,7 @@ export function pegarGrupo(grafo: GrafoVehiculo, def: BuscarDef, copia: GrupoCop
     if (u.ancla) nu.ancla = mover(u.ancla);
     g.uniones.push(nu);
   }
+  copiarGiros(g, copia.giros, mapa, (x) => nuevoUid(x, 'g'));
   for (const c of copia.controles) {
     const pieza = mapa.get(c.pieza);
     if (pieza) g.controles.push({ ...c, pieza });

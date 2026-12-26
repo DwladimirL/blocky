@@ -7,7 +7,7 @@ import { nodosDeGiro, problemasDeArbol } from '../../../src/contratos/transmisio
 import type { GrafoVehiculo, PiezaColocada, Union } from '../../../src/contratos/vehiculo';
 import { arbolesDeGiro } from '../../../src/transmision';
 
-const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas, ...PIEZAS_TRANSMISION_EJEMPLO] }).obtener;
+const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas.filter((d) => !d.piezaTransmision), ...PIEZAS_TRANSMISION_EJEMPLO] }).obtener;
 const G = CARRO_TRANSMISION_EJEMPLO;
 const arboles = (g: GrafoVehiculo) => arbolesDeGiro(g, def);
 const pieza = (uid: string, tipo: string, z: number): PiezaColocada => ({ uid, tipo, posicion: [0, 0.55, z], rotacion: [0, 0, 0], enGrilla: false });

@@ -2,6 +2,7 @@
 // El ensamble lleva las piezas elegidas (con las soldadas a ellas), sus uniones de adentro, su soldadura, los cables entre ellas, sus controles
 // y la lógica que solo las nombra, todo llevado al origen. Los puntos de montaje salen solos: por donde tocaba al resto, por donde sale el giro
 // y por donde le entraba la energía o el combustible. Nada aquí trata un vehículo de ejemplo como caso aparte (criterio 10 de F6).
+import { girosDeAdentro } from '../catalogo/transmision-armada/giros';
 import { Vector3 } from 'three';
 import type { ConfiguracionMotorCilindros, DefinicionPieza } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
@@ -159,6 +160,7 @@ export function subgrafoDe(grafo: GrafoVehiculo, grupo: ReadonlySet<Uid>, nombre
     uniones,
     cables: grafo.cables.filter((k) => grupo.has(k.desde) && grupo.has(k.hasta)).map((k) => ({ ...k })),
     controles: grafo.controles.filter((k) => grupo.has(k.pieza)).map((k) => ({ ...k })),
+    ...girosDeAdentro(grafo.giros, grupo),
   };
   // F17 (D-148): un conjunto que va entero sigue siendo un conjunto; de uno a medias, sus piezas van sueltas de él.
   const enteros = new Set((grafo.conjuntos ?? []).filter((k) => grafo.piezas.every((p) => p.conjunto !== k.id || grupo.has(p.uid))).map((k) => k.id));

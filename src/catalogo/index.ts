@@ -48,7 +48,12 @@ export const PIEZAS_F17: DefinicionPieza[] = Object.keys(CARPETAS_F17)
   .sort()
   .flatMap((carpeta) => CARPETAS_F17[carpeta]!.PIEZAS_F17);
 
-export const CATALOGO_CON_CINTA: CatalogoPiezas = { ...CATALOGO_BASE, piezas: [...conCintaTrasBisagra(), ...PIEZAS_F17] };
+// F19 (D-174): las cuatro piezas de la transmisión, antes de las de F17, y la brida de cada motor. No entran a `CATALOGO_BASE`, como las de F12 y F17.
+import { PIEZAS_TRANSMISION_ARMADA } from './transmision-armada/piezas';
+import { conBridaDeMotor } from './transmision-armada/motores';
+export { PIEZAS_TRANSMISION_ARMADA };
+
+export const CATALOGO_CON_CINTA: CatalogoPiezas = { ...CATALOGO_BASE, piezas: [...conCintaTrasBisagra(), ...PIEZAS_TRANSMISION_ARMADA, ...PIEZAS_F17].map(conBridaDeMotor) };
 
 // F13 (BL-T13-CIERRE-A, D-122): la «Hélice» (`./helice`, BL-T13-HELICE) con su categoría nueva `helice`, tras la Cinta. Solo entra al catálogo con `?f13`
 // (`CATALOGO_F13`, lo elige `contexto.ts`): sin la bandera el catálogo y la paleta son los de siempre.

@@ -6,7 +6,7 @@ import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
 import { arbolesDeGiro, crearConductor, crearTransmision, motorDeTransmision, type TransmisionArmada } from '../../../src/transmision';
 import { convertidor } from '../../../src/taller-motores/transmision';
 
-export const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas, ...PIEZAS_TRANSMISION_EJEMPLO] }).obtener;
+export const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas.filter((d) => !d.piezaTransmision), ...PIEZAS_TRANSMISION_EJEMPLO] }).obtener;
 export const DT = 1 / 60;
 export const U = UIDS_TRANSMISION;
 export { convertidor };

@@ -129,14 +129,14 @@ describe('las acciones de lo elegido', () => {
 });
 
 describe('la marcha en la lógica (D-179)', () => {
-  const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas, ...PIEZAS_TRANSMISION_EJEMPLO] }).obtener;
+  const def = cargarCatalogo({ ...CATALOGO_F13, piezas: [...CATALOGO_F13.piezas.filter((d) => !d.piezaTransmision), ...PIEZAS_TRANSMISION_EJEMPLO] }).obtener;
   const con = (parametros: object, entradas = ['k']): LogicaVehiculo =>
     ({ modos: [], bloques: [{ id: 'k', tipo: 'tecla', parametros: { grupo: 1, modo: 'mantener' }, entradas: [] }, { id: 'n', tipo: 'numero', parametros: { valor: 2, unidad: '' }, entradas: [] }, { id: 's', tipo: 'mandar-pieza', parametros, entradas }] }) as unknown as LogicaVehiculo;
   const errores = (parametros: object, entradas?: string[]) => validarLogica(con(parametros, entradas), CARRO_TRANSMISION_EJEMPLO, def).filter((e) => e.bloque === 's').map((e) => e.motivo).join(' ');
 
   it('solo la caja la acepta, y ninguna pieza de antes cambia sus órdenes', () => {
     expect(PIEZAS_TRANSMISION_EJEMPLO.map((d) => [d.id, ordenesQueAcepta(d).includes('marcha')])).toEqual([['motor-con-brida', false], ['acople', false], ['caja-marchas', true], ['cardan', false], ['diferencial', false]]);
-    expect(CATALOGO_F13.piezas.some((d) => ordenesQueAcepta(d).includes('marcha'))).toBe(false);
+    expect(CATALOGO_F13.piezas.filter((d) => ordenesQueAcepta(d).includes('marcha')).map((d) => d.id)).toEqual(['caja-marchas']);
     expect(ORDENES_LOGICA).toContain('marcha');
   });
   it('subir, bajar, una marcha o la que dé un bloque; nada más', () => {
