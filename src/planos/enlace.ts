@@ -8,6 +8,7 @@ import { leerVehiculoDePlano } from '../contratos/planos';
 import type { AccionControl, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
 import type { TipoUnion } from '../contratos/catalogo';
 import { VERSION_GRAFO } from '../contratos/vehiculo';
+import { MAX_GIROS, type DescarteF19 } from '../contratos/transmision';
 import { aTexto } from '../vehiculo/serializacion';
 
 /** La clave del fragmento: `#plano=…`. */
@@ -124,12 +125,20 @@ export async function leerEnlace(datos: string, tipoExiste: (tipo: string) => bo
     if (!plano) return no('el enlace trae dentro más datos de los que acepta el juego');
     const obj: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plano));
     if (esObjeto(obj) && typeof obj.version === 'number' && obj.version > VERSION_GRAFO) return no('el vehículo es de una versión más nueva del juego: recarga la página');
-    const { vehiculo, motivoKit } = sinKitSucio(obj);
+    const { vehiculo: sinKit, motivoKit } = sinKitSucio(obj);
+    const { vehiculo, descartes } = sinTransmisionSucia(sinKit);
     const problema = problemaDeVehiculo(vehiculo);
     if (problema) return no(problema);
     const r = leerVehiculoDePlano({ vehiculo: vehiculo as never }, tipoExiste);
     if (!r.ok) return no(r.motivo);
-    return { ok: true, lectura: motivoKit ? { ...r, descartesF18: [{ que: 'kit', motivo: motivoKit }] } : r };
+    return {
+      ok: true,
+      lectura: {
+        ...r,
+        ...(motivoKit ? { descartesF18: [{ que: 'kit', motivo: motivoKit }] } : {}),
+        ...(descartes.length ? { descartesF19: [...descartes, ...(r.descartesF19 ?? [])] } : {}),
+      },
+    };
   } catch {
     return no(ROTO);
   }
@@ -169,6 +178,37 @@ export function sinKitSucio(obj: unknown): { vehiculo: unknown; motivoKit: strin
   if (!esObjeto(obj) || !esObjeto(g) || g.kit === undefined || valoresLimpios(g.kit, 'kit', 2)) return { vehiculo: obj, motivoKit: null };
   const { kit: _sucio, ...grafo } = g;
   return { vehiculo: { ...obj, grafo }, motivoKit: 'traen texto o datos que no valen' };
+}
+
+/**
+ * F19 (D-173, D-174): el vehículo sin los giros ni los ajustes de transmisión que traen algo que no pasa `valoresLimpios`, cada uno con su motivo. Quitarlos no quita ninguna pieza ni
+ * unión: el vehículo abre, y los demás giros y ajustes los comprueba `leerVehiculoDePlano`. No cambia la entrada. Pura.
+ */
+export function sinTransmisionSucia(obj: unknown): { vehiculo: unknown; descartes: DescarteF19[] } {
+  const g = esObjeto(obj) ? obj.grafo : undefined;
+  const descartes: DescarteF19[] = [];
+  if (!esObjeto(obj) || !esObjeto(g)) return { vehiculo: obj, descartes };
+  const grafo = { ...g };
+  // Las profundidades son las que tiene cada cosa dentro del vehículo.
+  if (Array.isArray(g.giros)) {
+    const limpios = g.giros.filter((x) => valoresLimpios(x, 'giros', 3));
+    const sucios = g.giros.length - limpios.length;
+    for (let i = 0; i < Math.min(sucios, MAX_GIROS); i++) descartes.push({ que: 'giro', motivo: 'trae texto o datos que no valen' });
+    if (limpios.length) grafo.giros = limpios;
+    else if (sucios) delete grafo.giros;
+  } else if (g.giros !== undefined && !valoresLimpios(g.giros, 'giros', 2)) {
+    delete grafo.giros;
+    descartes.push({ que: 'giro', motivo: 'trae texto o datos que no valen' });
+  }
+  if (Array.isArray(g.piezas)) {
+    grafo.piezas = g.piezas.map((p: unknown) => {
+      if (!esObjeto(p) || p.transmision === undefined || valoresLimpios(p.transmision, 'transmision', 4)) return p;
+      const { transmision: _sucia, ...pieza } = p;
+      descartes.push({ que: 'transmision', ...(esId(p.uid) ? { uid: p.uid } : {}), motivo: 'trae texto o datos que no valen' });
+      return pieza;
+    });
+  }
+  return descartes.length ? { vehiculo: { ...obj, grafo }, descartes } : { vehiculo: obj, descartes };
 }
 
 const esVec3Hasta = (x: unknown, tope: number): boolean => Array.isArray(x) && x.length === 3 && x.every((n) => typeof n === 'number' && Math.abs(n) <= tope);

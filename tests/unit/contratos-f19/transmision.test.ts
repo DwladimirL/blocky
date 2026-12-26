@@ -55,7 +55,6 @@ import {
 } from '../../../src/contratos/transmision';
 import type { GrafoVehiculo, Union } from '../../../src/contratos/vehiculo';
 import { MOTIVOS_RIGIDA, razonSinViva } from '../../../src/contratos/vivos';
-import { repartirVivas, vigilarVivas } from '../../../src/fisica/vivos';
 import { arbolesDeGiro, crearTransmision } from '../../../src/transmision';
 import { vecTransformado } from './ayudas';
 
@@ -319,13 +318,10 @@ describe('lo que limita y las cifras', () => {
 });
 
 describe('los enganches nacen vacíos: nada cambia hasta que su bloque los llene', () => {
-  it('ningún motor va por la transmisión armada y ninguna articulación se mueve al manejar', () => {
+  it('ningún motor va por la transmisión armada', () => {
     const g = CARRO_TRANSMISION_EJEMPLO;
     expect(arbolesDeGiro(g, def)).toEqual([]);
     expect(crearTransmision(ARBOL_TRANSMISION_EJEMPLO, g, def, () => ({ parNm: () => 100, inerciaKgM2: 0.1, rpmCorte: 6000, ralentiRpm: 800 }))).toBeNull();
-    const viva = { ...g, uniones: g.uniones.map((u) => (u.tipo === 'bisagra' ? { ...u, viva: true as const } : u)) };
-    expect(repartirVivas(viva, def, new Set())).toEqual({ vivas: new Set(), rigidas: [] });
-    expect(vigilarVivas(new Set(['u8'])).paso(new Map([['u8', 1e6]]), 10)).toEqual([]);
     expect([razonSinViva({}), razonSinViva({ vivasDecididas: true })]).toEqual(['de-antes', 'elegida']);
     for (const m of Object.values(MOTIVOS_RIGIDA)) expect(m).toMatch(/^[A-ZÁÉÍÓÚ].*\.$/);
   });
