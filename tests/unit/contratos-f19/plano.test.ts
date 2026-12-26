@@ -23,7 +23,7 @@ const leer = (grafo: GrafoVehiculo): Leido => {
   return r;
 };
 const LLENO: GrafoVehiculo = (() => {
-  const g = con({ irrompible: true });
+  const g = con({ irrompible: true, vivasDecididas: true });
   g.giros![0]!.rota = true;
   g.uniones.find((u) => u.uid === 'u8')!.viva = true;
   return g;
@@ -109,9 +109,9 @@ describe('lo de F19 en un plano', () => {
     }
   });
   it('`viva` solo vale true y en una articulación; `irrompible`, solo true', () => {
-    const r = leer(con({ irrompible: 'sí', uniones: BASE.uniones.map((u) => (u.uid === 'u1' ? { ...u, viva: true } : u.uid === 'u8' ? { ...u, viva: 1 } : u)) }));
+    const r = leer(con({ irrompible: 'sí', vivasDecididas: 1, uniones: BASE.uniones.map((u) => (u.uid === 'u1' ? { ...u, viva: true } : u.uid === 'u8' ? { ...u, viva: 1 } : u)) }));
     expect(r.grafo).toEqual(BASE);
-    expect(r.descartesF19!.map((d) => [d.que, d.uid])).toEqual([['viva', 'u1'], ['viva', 'u8'], ['irrompible', undefined]]);
+    expect(r.descartesF19!.map((d) => [d.que, d.uid])).toEqual([['viva', 'u1'], ['viva', 'u8'], ['irrompible', undefined], ['vivasDecididas', undefined]]);
     expect(motivoDescartesF19(r)).toBe('2 uniones quedan rígidas al manejar. El vehículo se puede romper: su interruptor «Irrompible» no se pudo leer.');
   });
   it('un vehículo que no se leyó pasa como está', () => {

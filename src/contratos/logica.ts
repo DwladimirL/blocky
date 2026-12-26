@@ -123,6 +123,8 @@ export const UNIDAD_DE_SENSOR: Record<Exclude<SensorLogica, 'posicion' | 'llego'
  */
 export const SENSOR_MARCHA = 'marcha';
 export const UNIDAD_SENSOR_MARCHA: UnidadLogica = '';
+/** Cómo se escribe en el texto de la lógica: `marcha = R`, `marcha sube`, `marcha baja`, `marcha a 4`. Las marchas se nombran con `nombreMarcha` y se leen con `leerMarcha`. */
+export const PALABRAS_MARCHA = { nombre: 'marcha', subir: 'sube', bajar: 'baja', poner: 'a' } as const;
 
 /** Lo que lee el sensor `marcha`: la puesta en la primera transmisión, o null con su motivo si no hay ninguna. Pura. */
 export function leerSensorMarcha(t: Pick<Telemetria, 'transmisiones'>): { valor: number; motivo?: undefined } | { valor: null; motivo: string } {

@@ -114,7 +114,7 @@ export interface Telemetria {
   soltadas?: SoltadaPrueba[];
   /** F19 (D-172, D-179, D-180, aditivo): marcha, vueltas, patinaje, uso y roturas de cada transmisión armada, una por motor. Ausente sin ninguna. */
   transmisiones?: TelemetriaTransmision[];
-  /** F19 (D-178, aditivo): las articulaciones que quedaron rígidas al empezar o durante esta prueba, con su razón. Ausente sin ninguna. */
+  /** F19 (D-178, aditivo): las articulaciones que quedaron rígidas al empezar o durante esta prueba, con su pieza y su razón. Se suman y no salen: las que llegan con `se-abrio` son las que quedaron rígidas durante ella. Ausente sin ninguna. */
   articulacionesRigidas?: ArticulacionRigida[];
 }
 

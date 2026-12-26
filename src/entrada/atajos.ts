@@ -10,6 +10,7 @@ import {
   TECLAS_F17,
   TECLAS_F18,
   TECLAS_F19,
+  FRENTE_DE_BOTON_F19,
   FRENTE_DE_BOTON_F18,
   TECLAS_REPETICION,
   TITULO_GRUPO_ATAJO,
@@ -169,7 +170,17 @@ const CONTEXTO_F18: Record<BotonF18, string | undefined> = {
   etapaSiguiente: 'con las instrucciones abiertas y una pieza elegida',
   etapaAnterior: 'con las instrucciones abiertas y una pieza elegida',
 };
+/** F19: en qué contexto vale cada tecla de `TECLAS_F19`; su frente sale de `FRENTE_DE_BOTON_F19`. */
+const CONTEXTO_F19: Record<FrenteF19, string> = { marchas: 'con una caja de marchas', camino: 'si a la transmisión le falta una pieza', caja: 'con una caja armada en la mesa' };
 const FLECHAS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+
+/** Las teclas de F19 de la prueba (`marchas`) o las del taller. */
+function ponerF19(j: Juntador, enPrueba: boolean): void {
+  for (const [b, teclas] of Object.entries(TECLAS_F19) as [BotonF19, readonly string[]][]) {
+    const frente = FRENTE_DE_BOTON_F19[b];
+    if ((frente === 'marchas') === enPrueba) for (const c of teclas) j.tecla(b, 0, c, CONTEXTO_F19[frente], frente);
+  }
+}
 
 /** Las filas de la hoja «?» en un modo, también las de un frente de F16 a F19 que aún no funciona (`requiere`), leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
 export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
@@ -181,9 +192,7 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const [c, m] of Object.entries(t.manejo)) j.mapeo(c, m);
     for (const c of TECLAS_REPETICION.repeticion) j.tecla('repeticion', 0, c);
     for (const c of TECLAS_REPETICION.seguirPrueba) j.tecla('seguirPrueba', 0, c, 'en pausa, al volver de la repetición');
-    for (const [b, teclas] of Object.entries(TECLAS_F19) as [BotonF19, readonly string[]][]) {
-      for (const c of teclas) j.tecla(b, 0, c, 'con una caja de marchas', 'marchas');
-    }
+    ponerF19(j, true);
   } else if (modo === 'via' || modo === 'mundo') {
     for (const [c, m] of Object.entries(t.via)) j.mapeo(c, m, modo === 'mundo' && FLECHAS.has(c) ? SIN_SELECCION : undefined);
     j.tecla('deshacer', 0, 'Ctrl+KeyZ');
@@ -225,6 +234,7 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const [b, d] of Object.entries(F17) as [keyof typeof F17, (typeof F17)[keyof typeof F17]][]) {
       for (const c of TECLAS_F17[b]) j.tecla(b, 0, c, d.contexto, d.requiere);
     }
+    ponerF19(j, false);
     for (const [b, teclas] of Object.entries(TECLAS_F18) as [BotonF18, readonly string[]][]) {
       for (const c of teclas) j.tecla(b, 0, c, CONTEXTO_F18[b], FRENTE_DE_BOTON_F18[b]);
     }

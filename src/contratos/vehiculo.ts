@@ -656,6 +656,11 @@ export interface GrafoVehiculo {
   giros?: Giro[];
   /** F19 (D-180, campo añadido, opcional): la transmisión de este vehículo no se rompe por más que se le exija. Ausente: se puede romper. */
   irrompible?: true;
+  /**
+   * F19 (D-178, campo añadido, opcional): el jugador ya decidió qué articulaciones van rígidas: tocó «Dejar igual» en un plano de antes o «Rígida al manejar». Ausente, y con
+   * articulaciones sin `viva`, el plano es de antes y se ofrece soltarlas.
+   */
+  vivasDecididas?: true;
 }
 
 /** Forma del JSON guardado. `version` sube cuando cambia el grafo; los planos viejos se migran al cargar. */

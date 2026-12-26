@@ -221,6 +221,7 @@ export class ModeloVehiculo {
     if (g.kit === undefined) delete actual.kit;
     if (g.giros === undefined) delete actual.giros;
     if (g.irrompible === undefined) delete actual.irrompible;
+    if (g.vivasDecididas === undefined) delete actual.vivasDecididas;
   }
 
   /**
@@ -348,7 +349,8 @@ export class ModeloVehiculo {
     );
   }
 
-  /** Que estas articulaciones se muevan al manejar, o que queden rígidas («Rígida al manejar», «Soltar los mecanismos»). Las que no son articulaciones se saltan. false si no cambia ninguna. */
+  /** Que estas articulaciones se muevan al manejar, o que queden rígidas («Rígida al manejar», «Soltar los mecanismos»). Dejar alguna rígida cuenta como decidir (`vivasDecididas`). Las que no son
+   * articulaciones se saltan. false si no cambia ninguna. */
   fijarVivas(uids: readonly Uid[], vivas: boolean): boolean {
     const cambian = new Set(this.actual.uniones.filter((u) => uids.includes(u.uid) && puedeSerViva(u) && (u.viva === true) !== vivas).map((u) => u.uid));
     if (!cambian.size) return false;
@@ -359,10 +361,17 @@ export class ModeloVehiculo {
           if (vivas) u.viva = true;
           else delete u.viva;
         }
+        if (!vivas) g.vivasDecididas = true;
       },
       true,
       vivas ? 'Soltar al manejar' : 'Rígida al manejar',
     );
+  }
+
+  /** «Dejar igual» en un plano de antes: sus articulaciones siguen rígidas y no se vuelve a preguntar. false si ya estaba decidido. */
+  dejarVivasIgual(): boolean {
+    if (this.actual.vivasDecididas) return false;
+    return this.aplicar((g) => (g.vivasDecididas = true), true, 'Dejar igual los mecanismos');
   }
 
   /** «Irrompible» del vehículo (D-180). false si ya estaba así. */

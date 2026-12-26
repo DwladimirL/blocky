@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { cargarCatalogo, CATALOGO_F13 } from '../../../src/catalogo';
 import { CAJA_ARMADA_EJEMPLO, CARRO_CONVERTIDOR_EJEMPLO, CARRO_TRANSMISION_EJEMPLO, PIEZAS_TRANSMISION_EJEMPLO } from '../../../src/contratos/ejemplos';
-import { BOTONES, BOTONES_F19, DESCRIPCION_ACCIONES, TECLAS_F19, type BotonEntrada, type PerfilEntrada } from '../../../src/contratos/entrada';
+import { BOTONES, BOTONES_F19, DESCRIPCION_ACCIONES, FRENTE_DE_BOTON_F19, FRENTES_F19, TECLAS_F19, type BotonEntrada, type FrenteF19, type PerfilEntrada } from '../../../src/contratos/entrada';
 import { leerSensorMarcha, logicaBienFormada, ORDENES_LOGICA, ordenesQueAcepta, SENSOR_MARCHA, SENSORES_LOGICA, validarLogica, type LogicaVehiculo } from '../../../src/contratos/logica';
 import { ACCIONES_F19, accionesF19Para, ETIQUETAS_F19, unionesConSuEje, type ContextoAcciones } from '../../../src/contratos/seleccion';
 import type { TelemetriaTransmision } from '../../../src/contratos/transmision';
@@ -10,52 +10,73 @@ import { hojaDeAtajos } from '../../../src/entrada/atajos';
 import { EstadoEntrada } from '../../../src/entrada/entrada';
 
 const PRUEBA: PerfilEntrada = { modo: 'manejo', vehiculo: 'tierra' };
-const TECLAS = Object.values(TECLAS_F19).flat() as string[];
-function toque(e: EstadoEntrada, codigo: string, o: { repetida?: boolean; ctrl?: boolean; shift?: boolean } = {}): { usada: boolean[]; botones: BotonEntrada[] } {
-  const mod = { ctrl: !!o.ctrl, shift: !!o.shift };
-  const baja = e.procesarTecla(codigo, true, mod, !!o.repetida);
+const deF19 = (b: string) => (BOTONES_F19 as readonly string[]).includes(b);
+const TECLAS = [...new Set(Object.values(TECLAS_F19).flat() as string[])];
+const suyos = (f: FrenteF19) => BOTONES_F19.filter((b) => FRENTE_DE_BOTON_F19[b] === f);
+function toque(e: EstadoEntrada, t: string, repetida = false): { usada: boolean[]; botones: BotonEntrada[] } {
+  const mod = { ctrl: t.includes('Ctrl+'), shift: t.includes('Shift+') };
+  const codigo = t.split('+').at(-1)!;
+  const baja = e.procesarTecla(codigo, true, mod, repetida);
   const p = e.leer(1).pulsados;
   const sube = e.procesarTecla(codigo, false, mod);
   e.leer(2);
   return { usada: [baja, sube], botones: BOTONES.filter((b) => p[b]) };
 }
-function enPrueba(consulta?: () => boolean): EstadoEntrada {
+interface Armado {
+  prueba?: boolean;
+  via?: boolean;
+  kit?: boolean;
+  guia?: boolean;
+  f19?: readonly FrenteF19[];
+}
+function entrada(o: Armado = {}, vale = true): EstadoEntrada {
   const e = new EstadoEntrada();
-  e.cambiarPerfil(PRUEBA);
-  if (consulta) e.fijarConsultaF19(consulta);
+  if (o.prueba) e.cambiarPerfil(PRUEBA);
+  if (o.via) e.fijarModoVia(true);
+  if (o.kit) e.fijarConsultaF18('kit', () => true);
+  if (o.guia) e.fijarConsultaGuia(() => true);
+  for (const f of o.f19 ?? []) e.fijarConsultaF19(f, () => vale);
   return e;
 }
+const LUGARES: Armado[] = [{}, { via: true }, { kit: true }, { guia: true }, { prueba: true }];
 
-describe('las teclas de las marchas', () => {
-  it('cada botón tiene tecla y descripción', () => {
-    expect(Object.keys(TECLAS_F19)).toEqual([...BOTONES_F19]);
+describe('las teclas de F19', () => {
+  it('cada botón tiene tecla, frente y descripción', () => {
+    for (const tabla of [TECLAS_F19, FRENTE_DE_BOTON_F19]) expect(Object.keys(tabla)).toEqual([...BOTONES_F19]);
     for (const b of BOTONES_F19) expect([BOTONES.includes(b), DESCRIPCION_ACCIONES[b].texto.length > 0]).toEqual([true, true]);
+    expect(new Set(Object.values(FRENTE_DE_BOTON_F19))).toEqual(new Set(FRENTES_F19));
   });
-  it('en la prueba estaban libres; sin enganchar, o sin caja, siguen sin hacer nada', () => {
-    for (const e of [enPrueba(), enPrueba(() => false)]) for (const t of TECLAS) expect(toque(e, t), t).toEqual({ usada: [false, false], botones: [] });
+  it('estaban libres en la prueba y en el taller sin kit ni guía', () => {
+    for (const b of suyos('marchas')) expect(toque(entrada({ prueba: true }), TECLAS_F19[b][0])).toEqual({ usada: [false, false], botones: [] });
+    for (const f of ['camino', 'caja'] as const) for (const b of suyos(f)) expect(toque(entrada(), TECLAS_F19[b][0])).toEqual({ usada: [false, false], botones: [] });
   });
-  it('con una caja, cada una pulsa lo suyo una vez; con Ctrl o Mayús, ninguna', () => {
-    const e = enPrueba(() => true);
-    expect(TECLAS.map((t) => toque(e, t).botones)).toEqual(BOTONES_F19.map((b) => [b]));
-    for (const t of TECLAS) {
-      expect(toque(e, t, { repetida: true }).botones).toEqual([]);
-      for (const m of [{ ctrl: true }, { shift: true }]) expect(toque(e, t, m).botones.filter((b) => (BOTONES_F19 as readonly string[]).includes(b))).toEqual([]);
+  it('enganchadas sin nada que hacer, cada tecla hace lo de antes en todas partes', () => {
+    for (const lugar of LUGARES) for (const t of TECLAS) expect(toque(entrada({ ...lugar, f19: FRENTES_F19 }, false), t), `${t} ${JSON.stringify(lugar)}`).toEqual(toque(entrada(lugar), t));
+  });
+  it('las marchas pulsan lo suyo solo en la prueba; el camino y la caja, solo en el taller', () => {
+    for (const f of FRENTES_F19)
+      for (const b of suyos(f)) {
+        const en = (o: Armado) => toque(entrada({ ...o, f19: [f] }), TECLAS_F19[b][0]).botones;
+        expect([en({ prueba: true }), en({}).filter(deF19)], b).toEqual(f === 'marchas' ? [[b], []] : [[], [b]]);
+        expect(en({ via: true }).filter(deF19), b).toEqual([]);
+      }
+  });
+  it('un kit abierto y la guía del motor mandan sobre el camino y la caja; en la mesa, la caja sobre el camino', () => {
+    const f19 = ['camino', 'caja'] as const;
+    expect(['KeyQ', 'Shift+KeyQ', 'Period'].map((t) => toque(entrada({ kit: true, f19 }), t).botones)).toEqual([['kitTomar'], ['kitCompletar'], ['kitSiguiente']]);
+    expect(['KeyQ', 'Shift+KeyQ'].map((t) => toque(entrada({ guia: true, f19 }), t).botones)).toEqual([['guiaIr'], ['guiaCompletar']]);
+    expect(['KeyQ', 'Shift+KeyQ', 'Period'].map((t) => toque(entrada({ f19 }), t).botones)).toEqual([['cajaSeguir'], ['caminoCompletar'], ['cajaMarcha']]);
+  });
+  it('mantener no repite, con Ctrl no son de nadie, y quitar la consulta las apaga', () => {
+    for (const prueba of [true, false]) {
+      const e = entrada({ prueba, f19: FRENTES_F19 });
+      for (const t of TECLAS) expect([...toque(e, t, true).botones, ...toque(e, `Ctrl+${t}`).botones].filter(deF19), t).toEqual([]);
+      for (const f of FRENTES_F19) e.fijarConsultaF19(f, null);
+      expect(TECLAS.flatMap((t) => toque(e, t).botones).filter(deF19)).toEqual([]);
     }
-    e.fijarConsultaF19(null);
-    expect(TECLAS.flatMap((t) => toque(e, t).botones)).toEqual([]);
-  });
-  it('en el taller, en la Vía y con un kit abierto hacen lo de antes aunque haya caja', () => {
-    const armar = (via: boolean, kit: boolean, f19: boolean) => {
-      const e = new EstadoEntrada();
-      if (f19) e.fijarConsultaF19(() => true);
-      if (kit) e.fijarConsultaF18('kit', () => true);
-      e.fijarModoVia(via);
-      return e;
-    };
-    for (const via of [false, true]) for (const kit of [false, true]) for (const t of TECLAS) expect(toque(armar(via, kit, true), t), `${t} vía ${via} kit ${kit}`).toEqual(toque(armar(via, kit, false), t));
   });
   it('con el dedo, cada una se pulsa desde su botón en pantalla', () => {
-    const e = enPrueba();
+    const e = entrada({ prueba: true });
     for (const b of BOTONES_F19) {
       e.pulsarUnaVez(b);
       const p = e.leer(1).pulsados;
@@ -63,9 +84,16 @@ describe('las teclas de las marchas', () => {
       e.leer(2);
     }
   });
-  it('la hoja «?» no las muestra hasta que funcionen', () => {
-    const filas = (listos: ReadonlySet<'marchas'>, modo: 'prueba' | 'taller') => hojaDeAtajos(modo, listos).flatMap((g) => g.filas).filter((f) => (BOTONES_F19 as readonly string[]).includes(f.accion)).map((f) => f.accion);
-    expect([filas(new Set(), 'prueba'), filas(new Set(['marchas']), 'prueba'), filas(new Set(['marchas']), 'taller')]).toEqual([[], [...BOTONES_F19], []]);
+  it('la hoja «?» no lista ninguna hasta que su frente funcione', () => {
+    const filas = (listos: readonly FrenteF19[], modo: 'prueba' | 'taller') =>
+      hojaDeAtajos(modo, new Set(listos))
+        .flatMap((g) => g.filas)
+        .map((f) => f.accion)
+        .filter(deF19)
+        .sort();
+    expect([filas([], 'prueba'), filas([], 'taller')]).toEqual([[], []]);
+    expect(filas(FRENTES_F19, 'prueba')).toEqual([...suyos('marchas')].sort());
+    expect(filas(FRENTES_F19, 'taller')).toEqual([...suyos('camino'), ...suyos('caja')].sort());
   });
 });
 

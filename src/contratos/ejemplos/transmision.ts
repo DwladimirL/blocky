@@ -4,7 +4,7 @@
 import type { DefinicionPieza } from '../catalogo';
 import type { Uid, Vec3 } from '../comunes';
 import type { Conector } from '../conectores';
-import type { ArbolGiro, ConfigTransmision, FaltaGiro, Giro, NodoGiro, PapelGiro, PiezaTransmision } from '../transmision';
+import type { ArbolGiro, CajaArmada, CasiCaja, ConfigTransmision, FaltaGiro, Giro, NodoGiro, PapelGiro, PiezaTransmision } from '../transmision';
 import { faltaGiro, nodosDeGiro } from '../transmision';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../vehiculo';
 
@@ -225,12 +225,28 @@ export interface CasoTransmision {
  * pieza que se nombra es la que lo cierra.
  */
 export const CASOS_TRANSMISION_EJEMPLO: CasoTransmision[] = [
-  { nombre: 'sin acople', grafo: sinAcople(), arbol: arbol([], [], faltaGiro('falta-acople', U.motor, 'giro')) },
-  { nombre: 'sin caja', grafo: sin([U.caja]), arbol: arbol([P.acople], [], faltaGiro('falta-caja', U.acople, 'z-')) },
-  { nombre: 'sin cardán', grafo: sin([U.cardan]), arbol: arbol([P.acople, P.caja], [], faltaGiro('falta-cardan', U.caja, 'z-')) },
-  { nombre: 'sin diferencial', grafo: sin([U.diferencial]), arbol: arbol([P.acople, P.caja, P.cardan], [], faltaGiro('falta-diferencial', U.cardan, 'z-')) },
+  { nombre: 'sin acople', grafo: sinAcople(), arbol: arbol([], [], faltaGiro('falta-acople', U.motor, { brida: 'giro', porPoner: [{ papel: 'acople', desde: U.motor, hasta: U.caja }] })) },
+  { nombre: 'sin caja', grafo: sin([U.caja]), arbol: arbol([P.acople], [], faltaGiro('falta-caja', U.acople, { brida: 'z-', porPoner: [{ papel: 'caja', desde: U.acople, hasta: U.cardan }] })) },
+  { nombre: 'sin cardán', grafo: sin([U.cardan]), arbol: arbol([P.acople, P.caja], [], faltaGiro('falta-cardan', U.caja, { brida: 'z-', porPoner: [{ papel: 'cardan', desde: U.caja, hasta: U.diferencial }] })) },
+  { nombre: 'sin diferencial', grafo: sin([U.diferencial]), arbol: arbol([P.acople, P.caja, P.cardan], [], faltaGiro('falta-diferencial', U.cardan, { brida: 'z-', porPoner: [{ papel: 'diferencial', desde: U.cardan, hasta: null }] })) },
+  {
+    nombre: 'solo el acople',
+    grafo: sin([U.caja, U.cardan, U.diferencial]),
+    arbol: arbol(
+      [P.acople],
+      [],
+      faltaGiro('falta-caja', U.acople, {
+        brida: 'z-',
+        porPoner: [
+          { papel: 'caja', desde: U.acople, hasta: null },
+          { papel: 'diferencial', desde: null, hasta: null },
+          { papel: 'cardan', desde: null, hasta: null },
+        ],
+      }),
+    ),
+  },
   { nombre: 'sin ruedas', grafo: sin(['g2', 'g3']), arbol: arbol([P.acople, P.caja, P.cardan, P.diferencial], [], faltaGiro('falta-rueda', U.diferencial)) },
-  { nombre: 'en ciclo', grafo: conCiclo(), arbol: arbol([P.acople, P.caja, P.cardan, P.diferencial], [['k2', 'cardan', 'giro', 'g2']], faltaGiro('ciclo', 'k2', 'z-')) },
+  { nombre: 'en ciclo', grafo: conCiclo(), arbol: arbol([P.acople, P.caja, P.cardan, P.diferencial], [['k2', 'cardan', 'giro', 'g2']], faltaGiro('ciclo', 'k2', { brida: 'z-', con: U.diferencial })) },
   { nombre: 'roto', grafo: roto(), arbol: arbol([P.acople, P.caja], [], faltaGiro('rota', U.cardan)) },
 ];
 
@@ -271,8 +287,18 @@ export const UIDS_CAJA_ARMADA = {
   salida: 'f2',
 } as const satisfies Record<string, Uid>;
 
-/** Lo que se tiene que reconocer: 32 dientes movidos por 16 dan 2 a 1, y 24 por 24, 1 a 1. Sin reversa. De la más larga a la más corta, como `ConfigTransmisionCompleta.marchas`. */
-export const CAJA_ARMADA_ESPERADA = { entrada: 'f1', salida: 'f2', collarin: 'o1', marchas: [2, 1], engranajes: ['n2', 'n4'], distanciaEjesMm: 150 } as const;
+/**
+ * Lo que se tiene que reconocer: 32 dientes movidos por 16 dan 2 a 1, y 24 por 24, 1 a 1. Sin reversa y en neutro. Lo que aguantan sus dientes sale null: lo calcula el bloque CAJA.
+ */
+export const CAJA_ARMADA_ESPERADA: CajaArmada = {
+  entrada: 'f1',
+  salida: 'f2',
+  collarin: 'o1',
+  marchas: [
+    { marcha: 1, relacion: 2, engranaje: 'n2', aguantaNm: null, puesta: false },
+    { marcha: 2, relacion: 1, engranaje: 'n4', aguantaNm: null, puesta: false },
+  ],
+};
 
 /**
  * Las 11 piezas: dos vigas, dos ejes de 225 mm a 150 mm uno del otro, cuatro engranajes, un collarín y dos bridas. De adelante hacia atrás, cada 25 mm: brida de entrada, viga, 1.ª, hueco,
@@ -331,3 +357,24 @@ export const CAJA_ARMADA_EJEMPLO: GrafoVehiculo = (() => {
     anclaBanco: C.vigaFrente,
   };
 })();
+
+/** La misma, con un engranaje de la salida fijo a su eje, y sin la brida de salida. */
+export const CASOS_CASI_CAJA_EJEMPLO: { nombre: string; grafo: GrafoVehiculo; casi: CasiCaja }[] = [
+  {
+    nombre: 'un engranaje fijo',
+    grafo: {
+      ...CAJA_ARMADA_EJEMPLO,
+      uniones: CAJA_ARMADA_EJEMPLO.uniones.map((u) => {
+        if (u.uid !== 'u8') return u;
+        const { ancla: _ancla, eje: _eje, ...resto } = u;
+        return { ...resto, tipo: 'fija', conector: { ...u.conector!, fijoAlEje: true } };
+      }),
+    },
+    casi: { codigo: 'engranaje-fijo', pieza: 'n4', arreglo: { que: 'soltar', union: 'u8' } },
+  },
+  {
+    nombre: 'sin la brida de salida',
+    grafo: { ...CAJA_ARMADA_EJEMPLO, piezas: CAJA_ARMADA_EJEMPLO.piezas.filter((p) => p.uid !== 'f2'), uniones: CAJA_ARMADA_EJEMPLO.uniones.filter((u) => u.uid !== 'u11') },
+    casi: { codigo: 'falta-brida-salida', pieza: 'e2', arreglo: { que: 'poner', tipo: 'brida-chica', eje: 'e2' } },
+  },
+];

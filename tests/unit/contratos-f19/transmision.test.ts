@@ -9,6 +9,7 @@ import {
   ARBOL_TRANSMISION_EJEMPLO,
   CAJA_ARMADA_EJEMPLO,
   CAJA_ARMADA_ESPERADA,
+  CASOS_CASI_CAJA_EJEMPLO,
   CARRO_CONVERTIDOR_EJEMPLO,
   CARRO_TRANSMISION_EJEMPLO,
   CASOS_TRANSMISION_EJEMPLO,
@@ -24,7 +25,12 @@ import {
   configALaMedida,
   configCompleta,
   configTransmisionQueVale,
+  avisoDeAngulo,
+  avisoDeLargo,
+  causaDeUso,
+  impideColocar,
   LARGO_CARDAN_M,
+  leerMarcha,
   marchaTras,
   marchaValida,
   MAX_MARCHAS,
@@ -32,19 +38,23 @@ import {
   MOTIVOS_FALTA,
   nodosDeGiro,
   nombreMarcha,
+  ORDEN_DE_PONER,
+  origenDeMedidas,
   PAPELES_TRANSMISION,
   pedidoMarchaBienFormado,
   piezaQueLimita,
+  piezasPorPoner,
   problemasDeArbol,
   RANGOS_CONFIG_TRANSMISION,
   TOLERANCIA_SEMIEJE_M,
   valorTransmisionVale,
   type ArbolGiro,
+  type AvisoAlColocar,
   type CampoTransmision,
   type UsoPieza,
 } from '../../../src/contratos/transmision';
 import type { GrafoVehiculo, Union } from '../../../src/contratos/vehiculo';
-import { MOTIVOS_RIGIDA } from '../../../src/contratos/vivos';
+import { MOTIVOS_RIGIDA, razonSinViva } from '../../../src/contratos/vivos';
 import { repartirVivas, vigilarVivas } from '../../../src/fisica/vivos';
 import { arbolesDeGiro, crearTransmision } from '../../../src/transmision';
 import { vecTransformado } from './ayudas';
@@ -101,7 +111,22 @@ describe('las piezas de la transmisión (D-174)', () => {
     const caja = porPapel('caja').piezaTransmision!;
     if (caja.papel !== 'caja') throw new Error('no es la caja');
     expect(configCompleta<'caja'>(caja.fabrica, { engraneTamanoMm: 120 }, { engraneTamanoMm: 100, engraneAnchoMm: 40, coronaMm: 300 })).toEqual({ ...caja.fabrica, engraneTamanoMm: 120, engraneAnchoMm: 40 });
+    expect(origenDeMedidas('caja', propia)).toEqual([{ campo: 'engraneTamanoMm', origen: 'mano' }, { campo: 'engraneAnchoMm', origen: 'motor' }]);
+    expect(PAPELES_TRANSMISION.flatMap((p) => origenDeMedidas(p, undefined).map((x) => x.campo)).sort()).toEqual([...CAMPOS_A_LA_MEDIDA].sort());
     for (const c of CAMPOS_A_LA_MEDIDA) expect(c in RANGOS_CONFIG_TRANSMISION).toBe(true);
+  });
+});
+
+describe('lo que se dice al colocar', () => {
+  it('el cardán avisa pasados 20° y no se pone pasados 30°, ni fuera de su largo', () => {
+    const angulo = (g: number) => (avisoDeAngulo(g) ? impideColocar(avisoDeAngulo(g)!) : null);
+    expect([0, 20, 20.1, 30, 30.1, NaN].map(angulo)).toEqual([null, null, false, false, true, true]);
+    const largo = (m: number) => (avisoDeLargo(m) ? impideColocar(avisoDeLargo(m)!) : null);
+    expect([0.24, 0.25, 3, 3.1, NaN].map(largo)).toEqual([true, null, null, true, true]);
+  });
+  it('un diferencial sin ruedas se puede poner; cerrar un círculo o usar una pieza simple, no', () => {
+    const avisos: AvisoAlColocar[] = [{ codigo: 'sin-ruedas', faltaM: -0.7 }, { codigo: 'ciclo', piezas: ['c1', 'd1'] }, { codigo: 'brida', pieza: 'x1' }];
+    expect(avisos.map(impideColocar)).toEqual([false, true, true]);
   });
 });
 
@@ -138,6 +163,7 @@ describe('los ejemplos', () => {
     { nombre: 'convertidor', grafo: CARRO_CONVERTIDOR_EJEMPLO, arbol: ARBOL_TRANSMISION_EJEMPLO },
     ...CASOS_TRANSMISION_EJEMPLO,
     { nombre: 'caja armada', grafo: CAJA_ARMADA_EJEMPLO },
+    ...CASOS_CASI_CAJA_EJEMPLO.map(({ nombre, grafo }) => ({ nombre, grafo })),
   ];
   /** Un punto o un conector de una pieza, en el marco del vehículo. */
   const sitio = (g: GrafoVehiculo, uid: string, id: string): { posicion: Vec3; eje: Vec3 } => {
@@ -186,7 +212,7 @@ describe('los ejemplos', () => {
     if (arbol!.falta) expect([hay(arbol!.falta.pieza), arbol!.falta.motivo]).toEqual([true, MOTIVOS_FALTA[arbol!.falta.codigo]]);
   });
   it('hay un caso por cada pieza que falta, el ciclo y la rota', () => {
-    expect(CASOS_TRANSMISION_EJEMPLO.map((c) => c.arbol.falta!.codigo)).toEqual(['falta-acople', 'falta-caja', 'falta-cardan', 'falta-diferencial', 'falta-rueda', 'ciclo', 'rota']);
+    expect(CASOS_TRANSMISION_EJEMPLO.map((c) => c.arbol.falta!.codigo)).toEqual(['falta-acople', 'falta-caja', 'falta-cardan', 'falta-diferencial', 'falta-caja', 'falta-rueda', 'ciclo', 'rota']);
   });
   it('la caja armada son 11 piezas en ejes a 150 mm, y sus dientes dan 2 a 1 y 1 a 1', () => {
     const g = CAJA_ARMADA_EJEMPLO;
@@ -201,8 +227,23 @@ describe('los ejemplos', () => {
       expect(parejaUnidaBienFormada(u.conector, u)).toBe(true);
     }
     const pares = g.uniones.filter((u) => u.tipo === 'engranaje').map((u) => [u.a.pieza, u.b.pieza].map((uid) => g.piezas.find((p) => p.uid === uid)!.medidas!.dientes!));
-    expect(pares.map(([mueve, movido]) => movido! / mueve!)).toEqual([...CAJA_ARMADA_ESPERADA.marchas]);
-    for (const [a, b] of pares) expect(((a! + b!) * 6.25) / 2).toBe(CAJA_ARMADA_ESPERADA.distanciaEjesMm);
+    expect(pares.map(([mueve, movido]) => movido! / mueve!)).toEqual(CAJA_ARMADA_ESPERADA.marchas.map((m) => m.relacion));
+    for (const [a, b] of pares) expect(((a! + b!) * 6.25) / 2).toBe(150);
+  });
+  it('en cada «casi una caja», lo que se marca y lo que lo arregla están en el vehículo', () => {
+    for (const { nombre, grafo, casi } of CASOS_CASI_CAJA_EJEMPLO) {
+      const hay = (uid: string) => [...grafo.piezas, ...grafo.uniones].some((x) => x.uid === uid);
+      const a = casi.arreglo!;
+      expect([hay(casi.pieza), a.que === 'poner' ? hay(a.eje) && def(a.tipo) !== undefined : hay(a.union)], nombre).toEqual([true, true]);
+    }
+  });
+  it('lo que falta en cada caso es lo que no está, en el orden de ponerlo', () => {
+    for (const { nombre, grafo, arbol } of CASOS_TRANSMISION_EJEMPLO.filter((c) => c.arbol.falta!.porPoner)) {
+      const puestas = Object.fromEntries(PAPELES_TRANSMISION.flatMap((papel) => grafo.piezas.filter((p) => def(p.tipo)!.piezaTransmision?.papel === papel).map((p) => [papel, p.uid])));
+      expect(arbol.falta!.porPoner, nombre).toEqual(piezasPorPoner(arbol.motor, puestas));
+    }
+    expect(piezasPorPoner('m', {}).map((x) => x.papel)).toEqual([...ORDEN_DE_PONER]);
+    expect(piezasPorPoner('m', { acople: 'a', caja: 'c', cardan: 'k', diferencial: 'd' })).toEqual([]);
   });
 });
 
@@ -235,6 +276,8 @@ describe('las marchas (D-179)', () => {
     expect([subir, bajar]).toEqual([[0, 1, 2, 3, 3], [-1, -1, 0, 1, 2]]);
     expect([marchaTras(1, 3, 3), marchaTras(1, 4, 3), marchaTras(1, NaN, 3), marchaTras(1, -2, 3)]).toEqual([3, 1, 1, 1]);
     expect([-1, 0, 1, 7].map(nombreMarcha)).toEqual(['R', 'N', '1', '7']);
+    for (let m = -1; m <= MAX_MARCHAS; m++) expect(leerMarcha(nombreMarcha(m))).toBe(m);
+    expect([leerMarcha(' r '), leerMarcha('n'), ...['', '0', '-1', '10', '1.5', 'x', '1e0'].map(leerMarcha)]).toEqual([-1, 0, null, null, null, null, null, null, null]);
   });
   it('el carro empieza en automático (D-185)', () => {
     expect(MODO_MARCHA_INICIAL).toBe('automatico');
@@ -251,17 +294,27 @@ describe('lo que limita y las cifras', () => {
   it('limita la de más uso; empatadas, la de antes; una cifra rota no cuenta', () => {
     expect(piezaQueLimita([uso('a', 0.2), uso('b', 0.9), uso('c', 0.9), uso('d', NaN), uso('e', Infinity)])?.pieza).toBe('b');
     expect(piezaQueLimita([])).toBeNull();
+    expect([causaDeUso({ unidad: 'rpm' }), causaDeUso({ unidad: 'N·m' })]).toEqual(['gira', 'tuerce']);
   });
   it('cada cifra lleva unidad y dice qué la mueve; lo que no se puede calcular sale sin valor y con su motivo', () => {
     const falta = CASOS_TRANSMISION_EJEMPLO[1]!.arbol.falta!.motivo;
-    const h = hojaTransmision({ parRuedasNm: null, velocidades: [{ marcha: -1, kmh: 20 }, { marcha: 1, kmh: Infinity }, { marcha: 2, kmh: 0 }] }, falta);
-    expect(h.parRuedas).toMatchObject({ valor: null, unidad: 'N·m', motivo: falta });
-    expect(h.velocidades.map((v) => [v.marcha, v.cifra.nombre, v.cifra.valor, v.cifra.unidad, v.cifra.motivo])).toEqual([
-      [-1, 'Velocidad en R', 20, 'km/h', undefined],
-      [1, 'Velocidad en 1', null, 'km/h', falta],
-      [2, 'Velocidad en 2', 0, 'km/h', undefined],
+    const h = hojaTransmision(
+      [
+        { marcha: -1, relacion: 3.4, parRuedasNm: null, kmh: 20 },
+        { marcha: 1, relacion: 3.6, parRuedasNm: NaN, kmh: Infinity },
+        { marcha: 2, relacion: 2, parRuedasNm: 0, kmh: 0 },
+      ],
+      falta,
+    );
+    expect(h.marchas.map((m) => [m.marcha, m.relacion, m.velocidad.nombre, m.velocidad.valor, m.velocidad.unidad, m.velocidad.motivo, m.parRuedas.valor, m.parRuedas.motivo])).toEqual([
+      [-1, 3.4, 'Velocidad en R', 20, 'km/h', undefined, null, falta],
+      [1, 3.6, 'Velocidad en 1', null, 'km/h', falta, null, falta],
+      [2, 2, 'Velocidad en 2', 0, 'km/h', undefined, 0, undefined],
     ]);
-    for (const c of [h.parRuedas, ...h.velocidades.map((v) => v.cifra)]) expect(c.queLaMueve).toMatch(/[Ss]ube.*baja/);
+    expect(h.parRuedas).toMatchObject({ valor: 0, unidad: 'N·m' });
+    expect(hojaTransmision([], falta).parRuedas).toMatchObject({ valor: null, motivo: falta });
+    expect(hojaTransmision([1, 2].map((marcha) => ({ marcha, relacion: 1, parRuedasNm: marcha * 100, kmh: 1 }))).parRuedas.valor).toBe(200);
+    for (const c of [h.parRuedas, ...h.marchas.flatMap((m) => [m.parRuedas, m.velocidad])]) expect(c.queLaMueve).toMatch(/[Ss]ube.*baja/);
   });
 });
 
@@ -273,6 +326,7 @@ describe('los enganches nacen vacíos: nada cambia hasta que su bloque los llene
     const viva = { ...g, uniones: g.uniones.map((u) => (u.tipo === 'bisagra' ? { ...u, viva: true as const } : u)) };
     expect(repartirVivas(viva, def, new Set())).toEqual({ vivas: new Set(), rigidas: [] });
     expect(vigilarVivas(new Set(['u8'])).paso(new Map([['u8', 1e6]]), 10)).toEqual([]);
+    expect([razonSinViva({}), razonSinViva({ vivasDecididas: true })]).toEqual(['de-antes', 'elegida']);
     for (const m of Object.values(MOTIVOS_RIGIDA)) expect(m).toMatch(/^[A-ZÁÉÍÓÚ].*\.$/);
   });
 });

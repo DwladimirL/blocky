@@ -15,6 +15,7 @@ describe('cada operación es un paso que se deshace y se rehace', () => {
     ['ajustar una pieza', G, (m) => m.fijarTransmision('d1', 'diferencial', { relacionFinal: 4 }), (g) => g.piezas.find((p) => p.uid === 'd1')!.transmision, { relacionFinal: 4 }],
     ['volver a la fábrica', CARRO_CONVERTIDOR_EJEMPLO, (m) => m.fijarTransmision('c1', 'caja', null), (g) => 'transmision' in g.piezas.find((p) => p.uid === 'c1')!, false],
     ['soltar al manejar', G, (m) => m.fijarVivas(['u8', 'u9', 'u1', 'nada'], true), (g) => g.uniones.filter((u) => u.viva).map((u) => u.uid), ['u8', 'u9']],
+    ['dejar igual', G, (m) => m.dejarVivasIgual(), (g) => [g.vivasDecididas, g.uniones.some((u) => u.viva)], [true, false]],
     ['irrompible', G, (m) => m.fijarIrrompible(true), (g) => g.irrompible, true],
   ])('%s', (_que, inicial, hacer, mirar, espera) => {
     const m = nuevo(inicial);
@@ -38,12 +39,13 @@ describe('cada operación es un paso que se deshace y se rehace', () => {
     m.quitar('r3');
     expect(m.grafo.giros!.map((x) => x.uid)).toEqual(['g1', 'g3']);
   });
-  it('apagar lo encendido borra el campo', () => {
+  it('apagar lo encendido borra el campo; dejar algo rígido cuenta como decidir', () => {
     const m = nuevo();
     m.fijarIrrompible(true);
     m.fijarVivas(['u8'], true);
     expect([m.fijarIrrompible(false), m.fijarVivas(['u8'], false)]).toEqual([true, true]);
-    expect(m.grafo).toEqual(G);
+    expect(m.grafo).toEqual({ ...G, vivasDecididas: true });
+    expect(m.dejarVivasIgual()).toBe(false);
   });
 });
 
@@ -71,7 +73,7 @@ describe('lo que no se puede no deja un paso', () => {
   });
   it('un id nuevo no choca con el de un giro, y cambiar el vehículo entero no deja lo de antes', () => {
     expect(nuevoUid(G, 'g')).toBe('g4');
-    const m = nuevo({ ...structuredClone(G), irrompible: true });
+    const m = nuevo({ ...structuredClone(G), irrompible: true, vivasDecididas: true });
     const { giros: _giros, ...otro } = structuredClone(G);
     m.reemplazar(otro as GrafoVehiculo);
     expect(m.grafo).toEqual(otro);

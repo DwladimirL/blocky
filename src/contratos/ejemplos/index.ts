@@ -203,5 +203,6 @@ export {
   UIDS_CAJA_ARMADA,
   CAJA_ARMADA_EJEMPLO,
   CAJA_ARMADA_ESPERADA,
+  CASOS_CASI_CAJA_EJEMPLO,
   type CasoTransmision,
 } from './transmision';

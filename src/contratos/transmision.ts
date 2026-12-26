@@ -155,6 +155,11 @@ export function erroresDePiezaTransmision(t: PiezaTransmision, bridas: readonly 
 export function camposAMano(config: ConfigTransmision | undefined): CampoALaMedida[] {
   return CAMPOS_A_LA_MEDIDA.filter((c) => config?.[c] !== undefined);
 }
+/** De cada medida de una pieza, quién la decide ahora: el motor, o el jugador, que la cambió a mano. Pura. */
+export function origenDeMedidas(papel: PapelTransmision, config: ConfigTransmision | undefined): { campo: CampoALaMedida; origen: 'motor' | 'mano' }[] {
+  const suyos = CAMPOS_TRANSMISION[papel] as readonly CampoTransmision[];
+  return CAMPOS_A_LA_MEDIDA.filter((c) => suyos.includes(c)).map((campo) => ({ campo, origen: config?.[campo] === undefined ? 'motor' : 'mano' }));
+}
 /** «A la medida»: la misma configuración sin lo puesto a mano, o null si no queda nada. Pura. */
 export function configALaMedida(config: ConfigTransmision | undefined): ConfigTransmision | null {
   const resto = Object.entries(config ?? {}).filter(([c]) => !(CAMPOS_A_LA_MEDIDA as readonly string[]).includes(c));
@@ -174,6 +179,26 @@ export const LARGO_CARDAN_M = { min: 0.25, max: 3 } as const;
 export const ANGULO_CARDAN_GRADOS = { aviso: 20, max: 30 } as const;
 /** Hasta cuánto pueden no estar en línea el diferencial y una rueda, en alto y en largo, para que nazca su semieje, en m. */
 export const TOLERANCIA_SEMIEJE_M = 0.25;
+
+/** Lo que hay que decir de una pieza de la transmisión mientras se coloca, con su dato. Las frases las pone la pantalla. */
+export type AvisoAlColocar =
+  /** Un diferencial sin dos ruedas en línea. `faltaM`: cuánto correrlo hasta las más cercanas, adelante si es positivo; null si no hay ningunas. */
+  | { codigo: 'sin-ruedas'; faltaM: number | null }
+  /** El ángulo mayor de las dos juntas de un cardán, pasado `ANGULO_CARDAN_GRADOS.aviso`. */
+  | { codigo: 'angulo'; grados: number }
+  /** El largo que tendría un cardán, fuera de `LARGO_CARDAN_M`. */
+  | { codigo: 'largo'; largoM: number }
+  /** Las dos piezas que cierran el círculo: la que ya mueve y la que ya es movida. */
+  | { codigo: 'ciclo'; piezas: [mueve: Uid, movida: Uid] }
+  /** Una pieza simple, donde la brida no entra. */
+  | { codigo: 'brida'; pieza: Uid };
+
+/** Lo que dice el ángulo de un cardán, o null si va bien. Uno que no es un número no deja ponerlo. Pura. */
+export const avisoDeAngulo = (grados: number): AvisoAlColocar | null => (grados <= ANGULO_CARDAN_GRADOS.aviso ? null : { codigo: 'angulo', grados });
+/** Lo que dice el largo de un cardán, o null si va bien. Pura. */
+export const avisoDeLargo = (largoM: number): AvisoAlColocar | null => (largoM >= LARGO_CARDAN_M.min && largoM <= LARGO_CARDAN_M.max ? null : { codigo: 'largo', largoM });
+/** ¿Impide ponerla? Un diferencial sin ruedas y un cardán inclinado hasta el máximo se pueden poner igual. Pura. */
+export const impideColocar = (a: AvisoAlColocar): boolean => a.codigo !== 'sin-ruedas' && !(a.codigo === 'angulo' && a.grados <= ANGULO_CARDAN_GRADOS.max);
 
 // — Los giros del grafo (D-173) —
 
@@ -229,7 +254,7 @@ export function girosConSusPiezas(giros: readonly Giro[], piezas: readonly Pick<
 
 /** Algo de F19 que se quitó al leer un plano, y por qué. */
 export interface DescarteF19 {
-  que: 'giro' | 'transmision' | 'viva' | 'irrompible';
+  que: 'giro' | 'transmision' | 'viva' | 'vivasDecididas' | 'irrompible';
   /** La pieza en `transmision`, o la unión en `viva`. */
   uid?: Uid;
   /** En palabras del jugador. No repite texto del plano. */
@@ -242,7 +267,7 @@ export const puedeSerViva = (u: Pick<Union, 'tipo'>): boolean => PUEDE_VIVIR.inc
 
 /**
  * Comprueba los campos de F19 de un vehículo ya leído. Un giro que no vale se quita (gana el primero de dos que chocan), una configuración pierde solo los campos que no valen, y
- * `viva` e `irrompible` solo valen `true`. Nada de esto quita una pieza ni una unión: el vehículo abre. `papelDe` da el papel de un tipo: null si el tipo no es de la transmisión,
+ * `viva`, `vivasDecididas` e `irrompible` solo valen `true`. Nada de esto quita una pieza ni una unión: el vehículo abre. `papelDe` da el papel de un tipo: null si el tipo no es de la transmisión,
  * `undefined` si no está en el catálogo. Sin descartes devuelve el mismo resultado. Pura: no cambia la entrada.
  */
 export function descartarF19MalArmado(r: ResultadoLectura, papelDe: (tipo: string) => PapelTransmision | null | undefined): ResultadoLectura {
@@ -266,9 +291,11 @@ export function descartarF19MalArmado(r: ResultadoLectura, papelDe: (tipo: strin
   });
   const irrompible: unknown = r.grafo.irrompible;
   if (irrompible !== undefined && irrompible !== true) descartesF19.push({ que: 'irrompible', motivo: 'no se entiende si es irrompible' });
+  const decididas: unknown = r.grafo.vivasDecididas;
+  if (decididas !== undefined && decididas !== true) descartesF19.push({ que: 'vivasDecididas', motivo: 'no se entiende si ya se eligió qué va rígido' });
   if (!descartesF19.length) return r;
-  const { giros: _giros, irrompible: _irrompible, ...grafo } = r.grafo;
-  return { ...r, grafo: { ...grafo, piezas, uniones, ...(giros.length ? { giros } : {}), ...(irrompible === true ? { irrompible } : {}) }, descartesF19 };
+  const { giros: _giros, irrompible: _irrompible, vivasDecididas: _decididas, ...grafo } = r.grafo;
+  return { ...r, grafo: { ...grafo, piezas, uniones, ...(decididas === true ? { vivasDecididas: decididas } : {}), ...(giros.length ? { giros } : {}), ...(irrompible === true ? { irrompible } : {}) }, descartesF19 };
 }
 
 function girosQueValen(grafo: GrafoVehiculo, descartes: DescarteF19[]): Giro[] {
@@ -319,6 +346,7 @@ export function motivoDescartesF19(r: ResultadoLectura): string {
   if (piezas.length) frases.push(`${piezas.length === 1 ? 'Una pieza de la transmisión traía' : `${piezas.length} piezas de la transmisión traían`} ajustes que no valen: vuelven a los de fábrica.`);
   if (vivas.length) frases.push(`${vivas.length === 1 ? 'Una unión queda rígida' : `${vivas.length} uniones quedan rígidas`} al manejar.`);
   if (cuantos('irrompible').length) frases.push('El vehículo se puede romper: su interruptor «Irrompible» no se pudo leer.');
+  // Sin `vivasDecididas` no se pierde nada: el juego vuelve a preguntar por los mecanismos.
   return frases.join(' ');
 }
 
@@ -353,6 +381,25 @@ export interface NodoGiro {
 /** Por qué la fuerza no llega. `sigue`: en su lugar hay una pieza que no va ahí. */
 export type CodigoFalta = `falta-${PapelTransmision | 'rueda'}` | 'sigue' | 'rota' | 'ciclo' | 'no-finita';
 
+/** El orden en que se ponen las que faltan: el diferencial antes que el cardán, que se estira entre dos puntas. */
+export const ORDEN_DE_PONER = ['acople', 'caja', 'diferencial', 'cardan'] as const satisfies readonly PapelTransmision[];
+
+/** Una pieza que falta y sus dos vecinas en el camino, del motor a las ruedas; null si esa vecina tampoco está. */
+export interface PiezaPorPoner {
+  papel: PapelTransmision;
+  desde: Uid | null;
+  hasta: Uid | null;
+}
+
+/** Las que faltan con lo que ya hay en el camino de un motor, en el orden de ponerlas. Pura. */
+export function piezasPorPoner(motor: Uid, puestas: Partial<Record<PapelTransmision, Uid>>): PiezaPorPoner[] {
+  const lugar = (i: number): Uid | null => (i < 0 ? motor : (puestas[PAPELES_TRANSMISION[i]!] ?? null));
+  return ORDEN_DE_PONER.filter((p) => puestas[p] === undefined).map((papel) => {
+    const i = PAPELES_TRANSMISION.indexOf(papel);
+    return { papel, desde: lugar(i - 1), hasta: i + 1 < PAPELES_TRANSMISION.length ? lugar(i + 1) : null };
+  });
+}
+
 /** Lo primero que corta el camino. */
 export interface FaltaGiro {
   codigo: CodigoFalta;
@@ -360,6 +407,10 @@ export interface FaltaGiro {
   pieza: Uid;
   /** La brida que quedó libre, si se sabe. */
   brida?: string;
+  /** En un ciclo, la otra pieza que lo cierra: a la que el giro vuelve. */
+  con?: Uid;
+  /** Todas las que faltan, en el orden de ponerlas (`piezasPorPoner`); ausente si el corte no es por una que falta. */
+  porPoner?: PiezaPorPoner[];
   motivo: string;
 }
 
@@ -375,7 +426,7 @@ export const MOTIVOS_FALTA: Record<CodigoFalta, string> = {
   ciclo: 'El giro vuelve a una pieza por la que ya pasó: quita esta.',
   'no-finita': 'Una cifra se salió de cuenta: la transmisión se detuvo.',
 };
-export const faltaGiro = (codigo: CodigoFalta, pieza: Uid, brida?: string): FaltaGiro => ({ codigo, pieza, ...(brida === undefined ? {} : { brida }), motivo: MOTIVOS_FALTA[codigo] });
+export const faltaGiro = (codigo: CodigoFalta, pieza: Uid, mas: Pick<FaltaGiro, 'brida' | 'con' | 'porPoner'> = {}): FaltaGiro => ({ codigo, pieza, ...mas, motivo: MOTIVOS_FALTA[codigo] });
 
 /** El camino de un motor: hasta donde llega el giro, y lo que falta si no llega a las ruedas. Con `falta`, el motor no mueve nada. */
 export interface ArbolGiro {
@@ -436,8 +487,8 @@ export interface MarchaPedida {
 /** Lo que dice `transmision-armada`: la que de verdad está puesta. */
 export interface MarchaPuesta {
   puesta: number;
-  /** Hay un cambio en curso: no pasa fuerza. */
-  cambiando: boolean;
+  /** El cambio en curso, de cuál a cuál; null si no hay. Mientras dura no pasa fuerza, y `puesta` sigue siendo la de antes. */
+  cambio: { de: number; a: number } | null;
 }
 /** Lo que se le puede pedir a la caja desde una tecla, un botón o la lógica: subir, bajar o poner una. */
 export type PedidoMarcha = 'subir' | 'bajar' | number;
@@ -454,8 +505,52 @@ export function marchaTras(ahora: number, pedido: PedidoMarcha, cuantas: number)
   return Math.max(REVERSA, Math.min(cuantas, ahora + (pedido === 'subir' ? 1 : -1)));
 }
 
-/** «R», «N», «1»… como sale en la placa. Pura. */
+/** «R», «N», «1»… como sale en la placa y en la lógica. Pura. */
 export const nombreMarcha = (n: number): string => (n === REVERSA ? 'R' : n === NEUTRO ? 'N' : String(n));
+/** La marcha que nombra ese texto: R, N o un número, con mayúsculas o sin ellas; null si ninguna. Pura. */
+export function leerMarcha(texto: string): number | null {
+  const t = texto.trim().toUpperCase();
+  if (t === 'R') return REVERSA;
+  if (t === 'N') return NEUTRO;
+  return /^[1-9]$/.test(t) && marchaValida(Number(t)) ? Number(t) : null;
+}
+
+// — Una caja armada en la mesa (D-177) —
+
+export interface MarchaDeCaja {
+  /** Como en `MarchaPuesta`: −1 la reversa, de 1 en adelante las demás. */
+  marcha: number;
+  /** Vueltas que entran por cada vuelta que sale; siempre positiva. */
+  relacion: number;
+  /** El engranaje suelto que traba el collarín para ponerla. */
+  engranaje: Uid;
+  /** Lo más que aguantan sus dientes, medido en la salida, en N·m; null si no se sabe. */
+  aguantaNm: number | null;
+  /** El collarín la tiene trabada ahora. */
+  puesta: boolean;
+}
+/** Una caja que se reconoció. Sin ninguna `puesta`, está en neutro. */
+export interface CajaArmada {
+  /** Las bridas chicas. */
+  entrada: Uid;
+  salida: Uid;
+  collarin: Uid;
+  /** De la 1.ª a la última, y al final la reversa si la hay. */
+  marchas: MarchaDeCaja[];
+}
+
+/** Lo que le falta a algo que es casi una caja. `sin-marchas`: hay collarín y bridas, pero ningún engranaje al alcance que llegue a la entrada. */
+export type CodigoCasiCaja = 'engranaje-fijo' | 'collarin-suelto' | 'falta-collarin' | 'falta-brida-entrada' | 'falta-brida-salida' | 'sin-marchas';
+/** Lo que lo arregla de un toque: cambiar una unión entre fija al eje y suelta, o poner una pieza en ese eje. */
+export type ArregloDeCaja = { que: 'soltar' | 'fijar'; union: Uid } | { que: 'poner'; tipo: string; eje: Uid };
+export interface CasiCaja {
+  codigo: CodigoCasiCaja;
+  /** La que se marca: la que está mal, o el eje al que le falta algo. */
+  pieza: Uid;
+  arreglo: ArregloDeCaja | null;
+}
+/** Lo que da mirar un conjunto de la mesa; null si no se parece a una caja. */
+export type LecturaDeCaja = { caja: CajaArmada; casi?: undefined } | { caja?: undefined; casi: CasiCaja } | null;
 
 // — El paso (D-172, D-176, D-181) —
 
@@ -517,6 +612,9 @@ export interface UsoPieza {
   uso: number;
 }
 
+/** Por qué se le exige: `gira` demasiado rápido o se `tuerce` con demasiado par. Pura. */
+export const causaDeUso = (u: Pick<UsoPieza, 'unidad'>): 'gira' | 'tuerce' => (u.unidad === 'rpm' ? 'gira' : 'tuerce');
+
 /** D-180: avisa desde este uso, y se rompe pasado 1 durante `ROMPE_TRAS_S` seguidos. El embrague no se rompe: patina. */
 export const USO_AVISO = 0.85;
 export const ROMPE_TRAS_S = 0.25;
@@ -526,13 +624,9 @@ export function piezaQueLimita(usos: readonly UsoPieza[]): UsoPieza | null {
   return usos.reduce<UsoPieza | null>((m, u) => (Number.isFinite(u.uso) && (!m || u.uso > m.uso) ? u : m), null);
 }
 
-/** Una pieza que se rompió en la prueba. `tramo`: la unión o el giro que se corta; con él entra al taller como daño (`Union.rota`, `Giro.rota`). */
-export interface RoturaTransmision {
-  pieza: Uid;
+/** Una pieza que se rompió en la prueba, con lo que le llegaba y lo que aguantaba en ese momento. `tramo`: la unión o el giro que se corta; con él entra al taller como daño (`Union.rota`, `Giro.rota`). */
+export interface RoturaTransmision extends UsoPieza {
   tramo: TramoGiro;
-  papel: PapelTransmision;
-  /** El uso con que se rompió. */
-  uso: number;
 }
 
 /** Lo que se ve de la transmisión de un motor en cada paso (`Telemetria.transmisiones`). */
@@ -546,6 +640,7 @@ export interface TelemetriaTransmision extends MarchaPuesta {
   rpmCardan: number | null;
   /** Cuánto patina el acople: 0, nada; 1, el motor gira y la caja no. */
   patina: number;
+  /** El de cada pieza del camino, en orden. */
   usos: UsoPieza[];
   rotas: RoturaTransmision[];
   /** Por qué no pasa fuerza ahora, o null. */
