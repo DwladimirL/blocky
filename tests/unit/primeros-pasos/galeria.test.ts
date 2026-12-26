@@ -10,7 +10,7 @@ describe('galería «Ejemplos»', () => {
   const grafos = ejemplosDelTaller(def);
 
   it('tiene los 7 del encargo, cada uno con miniatura de texto y una línea de qué enseña', () => {
-    expect(EJEMPLOS_GALERIA.map((e) => e.nombre)).toEqual(['Carro', 'Cohete', 'Tren', 'Motor armado', 'Reloj', 'Brazo', 'Escenario con cinta']);
+    expect(EJEMPLOS_GALERIA.map((e) => e.nombre)).toEqual(['Carro', 'Cohete', 'Tren', 'Motor armado', 'Reloj', 'Brazo', 'Escenario con cinta', 'Chasis de escalera']);
     for (const e of EJEMPLOS_GALERIA) {
       expect(e.miniatura.trim().length).toBeGreaterThan(0);
       expect(e.ensena.length).toBeGreaterThan(20);

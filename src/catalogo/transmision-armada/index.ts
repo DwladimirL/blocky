@@ -2,3 +2,4 @@
 export * from './piezas';
 export * from './motores';
 export * from './a-la-medida';
+export * from './giros';

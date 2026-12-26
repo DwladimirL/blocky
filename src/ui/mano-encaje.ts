@@ -5,13 +5,14 @@ import type { EjeGiro } from '../editor/giro';
 import { conArticulo, esFemenino } from '../editor/conectores/nombres';
 import type { FormaDeEncajar } from '../editor/conectores/mano';
 import type { VistaMano } from '../editor/conectores/taller-mano';
+import { textoDeAviso, textoDeSitio, type MotivoTransmision } from '../editor/conectores/textos-transmision';
 import { formatear } from './cifras';
 import type { DiferenciaStats } from '../contratos/stats';
 import { nuevoHueco } from './mesa';
 import './mano-encaje.css';
 
-export type IconoPlaca = 'gira' | 'fija' | 'no' | 'mueve';
-export type MotivoPlaca = 'grueso' | 'corta' | 'ocupado' | 'choca' | 'pide-pasador';
+export type IconoPlaca = 'gira' | 'fija' | 'no' | 'mueve' | 'avisa';
+export type MotivoPlaca = 'grueso' | 'corta' | 'ocupado' | 'choca' | 'pide-pasador' | MotivoTransmision;
 
 export interface TextoPlaca {
   icono: IconoPlaca;
@@ -49,13 +50,30 @@ function textoNoEncaja(v: VistaMano, nombreDe: (uid: string) => string, nombrePr
   }
 }
 
-const A_DONDE: Record<FormaDeEncajar, string> = { entra: 'a un agujero o a un botón', recibe: 'a una Varilla o a un Eje', botones: 'a los botones de otra pieza' };
+/** F19 (`Transmision.md`): lo que se dice de una pieza de la transmisión. null: lo de siempre. Pura. */
+function textoTransmision(v: VistaMano, nombreDe: (uid: string) => string): TextoPlaca | null {
+  const t = v.transmision;
+  if (!t) return null;
+  const aviso = textoDeAviso(t, v.valida, nombreDe);
+  if (aviso) {
+    const icono = aviso.impide ? 'no' : aviso.motivo === 'sin-ruedas' ? 'mueve' : 'avisa';
+    return { icono, texto: aviso.motivo === 'espacio' && !aviso.impide ? `${v.nombre} · ${aviso.texto}` : aviso.texto, motivo: aviso.motivo };
+  }
+  if (v.encaje.estado === 'lejos' && t.antes) return { icono: 'mueve', texto: `${v.nombre} · ${t.antes}`, motivo: null };
+  if (v.encaje.estado !== 'conector' || !v.valida) return null;
+  const donde = v.encaje.candidatos[v.encaje.elegido ?? 0]?.nombre ?? '';
+  return { icono: 'fija', texto: `${v.pegando ? 'Pegar · ' : ''}${textoDeSitio(t, v.nombre, donde)}${v.guiada ? `: ${esFemenino(v.nombre) ? 'tócala para dejarla ahí' : 'tócalo para dejarlo ahí'}` : ''}`, motivo: null };
+}
+
+const A_DONDE: Record<FormaDeEncajar, string> = { entra: 'a un agujero o a un botón', recibe: 'a una Varilla o a un Eje', botones: 'a los botones de otra pieza', brida: 'a la brida de un motor' };
 const A_DONDE_CHICA: Record<FormaDeEncajar, string> = { ...A_DONDE, entra: 'a un agujero', recibe: 'a un Eje chico' };
 
 /** Lo que dice la placa de la barra: ícono, texto y motivo. `enVivo`: si «Mecanismos en vivo» está encendido (D-47). Pura. */
 export function textoPlaca(v: VistaMano, opciones: { enVivo: boolean; hayPiezas: boolean; forma: FormaDeEncajar | null; nombreDe: (uid: string) => string; /** ¿Le puso nombre quien arma? Entonces va sin artículo. */ nombrePropio?: (uid: string) => boolean; /** F17: con qué cierra la biela o el pistón y qué va a hacer («se une a la Biela · sube y baja 50 mm»). */ lazo?: string | null; /** F17: lo que pesa la pieza con la medida elegida («0,8 kg»). */ peso?: string | null; /** F17: la pieza del motor que tiene que estar antes que esta («el Bloque»); null si no falta. */ antes?: string | null }): TextoPlaca {
   const codigo = v.encaje.noEncaja?.codigo;
   if (opciones.antes && !v.guiada && (v.encaje.estado === 'lejos' || codigo === 'dos-agujeros')) return { icono: 'mueve', texto: `${v.nombre} · primero va ${opciones.antes}: tócalo en la lista`, motivo: null };
+  const deTransmision = textoTransmision(v, opciones.nombreDe);
+  if (deTransmision) return deTransmision;
   const no = textoNoEncaja(v, opciones.nombreDe, opciones.nombrePropio ?? (() => false));
   if (no) return no;
   const e = v.encaje;
@@ -103,8 +121,9 @@ const ICONOS: Record<IconoPlaca, string> = {
   fija: '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>',
   no: '✕',
   mueve: '✥',
+  avisa: '⚠',
 };
-const QUE_ES: Record<IconoPlaca, string> = { gira: 'Va a girar', fija: 'Queda fija', no: 'No se puede', mueve: 'En la mano' };
+const QUE_ES: Record<IconoPlaca, string> = { gira: 'Va a girar', fija: 'Queda fija', no: 'No se puede', mueve: 'En la mano', avisa: 'Se puede, con un aviso' };
 
 /** Cuánto dura a la vista «Encajó en la Viga» con su Deshacer, en ms. */
 const ENCAJADA_MS = 2500;
@@ -254,15 +273,26 @@ export class BarraMano {
     const e = v?.encaje;
     const cuantos = e?.estado === 'conector' ? e.candidatos.length : 0;
     const lejos = !e || e.estado === 'lejos';
-    const firma = JSON.stringify([estado, p, !!v, cuantos, e?.elegido, v?.suelto, v?.eje, v?.espejo, v?.valida, v?.pegando, v?.conectores, v?.arreglo?.texto, this.masAbierta]);
+    const firma = JSON.stringify([estado, p, !!v, cuantos, e?.elegido, v?.suelto, v?.eje, v?.espejo, v?.valida, v?.pegando, v?.conectores, v?.arreglo?.texto, v?.transmision?.semiejes, this.masAbierta]);
     if (firma === this.firma) return;
     this.firma = firma;
     const d = this.caja.dataset;
     d.estado = estado;
     d.vacia = v ? 'no' : 'si';
     d.espejo = String(!!v?.espejo);
-    if (p?.motivo) d.motivo = p.motivo;
+    // F19 (`Transmision.md`): qué pieza de la transmisión es y con cuántos ejes queda.
+    const t = encajada ? null : v?.transmision;
+    if (t) [d.pieza, d.mano] = [t.papel, estado];
+    else {
+      delete d.pieza;
+      delete d.mano;
+    }
+    if (t?.semiejes) d.semiejes = String(t.semiejes);
+    else delete d.semiejes;
+    if (p?.motivo && !t?.aviso) d.motivo = p.motivo;
     else delete d.motivo;
+    if (p?.motivo && t?.aviso) d.manoMotivo = p.motivo;
+    else delete d.manoMotivo;
     if (p) {
       this.partes.icono.innerHTML = encajada ? '✓' : ICONOS[p.icono];
       this.partes.icono.dataset.icono = p.icono;

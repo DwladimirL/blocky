@@ -3,6 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import type { DefinicionPieza, PuntoUnion, TipoUnion } from '../contratos/catalogo';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { AsignacionControl, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
+import { girosConSusPiezas } from '../contratos/transmision';
 import { CELDA_M } from '../contratos/vehiculo';
 import { controlesPorDefecto } from '../manejo/ordenes';
 import type { BuscarDef, CajaOrientada, PuntoEnVehiculo } from '../vehiculo/geometria';
@@ -27,7 +28,7 @@ const redondear = (x: number) => Math.round(x * 10000) / 10000;
  * Lo que una pieza copiada lleva consigo además de su tipo (BL-VR-4): forma, escultura, material, motor, mecanismo y rueda.
  * No lleva uid, lugar, giro, nombre ni soldadura: la copia es una pieza nueva que se coloca como cualquier otra.
  */
-export type ExtrasPieza = Pick<PiezaColocada, 'parametros' | 'esculpido' | 'material' | 'motor' | 'actuador' | 'rueda' | 'medidas'>;
+export type ExtrasPieza = Pick<PiezaColocada, 'parametros' | 'esculpido' | 'material' | 'motor' | 'actuador' | 'rueda' | 'medidas' | 'transmision'>;
 
 /** Los puntos de unión de una pieza con esos extras, en su propio marco (con su escala y su escultura). Sin extras, los del catálogo. */
 export function puntosUnionCon(d: DefinicionPieza, tipo: string, extras?: ExtrasPieza): PuntoUnion[] {
@@ -86,11 +87,22 @@ function cajasQueEncierran(d: DefinicionPieza, p: PiezaColocada, caja: CajaOrien
 }
 
 /**
+ * F19 (D-174): una pieza de la transmisión atraviesa la estructura, como por el túnel de un chasis: el eje de las ruedas pasa por dentro de los bloques. Y el cardán, inclinado, roza las
+ * cajas de choque de la caja y del diferencial a los que se une. Con todo lo demás, chocan.
+ */
+function pasaComoPorUnTunel(da: DefinicionPieza, db: DefinicionPieza): boolean {
+  const [a, b] = [da.piezaTransmision, db.piezaTransmision];
+  if (a && b) return a.papel === 'cardan' || b.papel === 'cardan';
+  return !!(a && db.categoria === 'estructura') || !!(b && da.categoria === 'estructura');
+}
+
+/**
  * ¿Choca una pieza con otra? La cuenta que comparten colocar, mover, el espejo y los conjuntos. Con cajas orientadas: una pieza girada no choca por la esquina
  * de su caja alineada. F16 (D-138, RD-71): un cilindro choca por su redondo y no por las esquinas de su caja (un engranaje sobre una viga apoyada), y un eje
  * dentro de un agujero donde cabe no choca con la pieza del agujero, solo con las demás.
  */
 export function chocanPiezas(da: DefinicionPieza, a: PiezaColocada, db: DefinicionPieza, b: PiezaColocada, cajaA: CajaOrientada = cajaParaChoque(da, a)): boolean {
+  if (pasaComoPorUnTunel(da, db)) return false;
   const cajaB = cajaParaChoque(db, b);
   if (!cajasOrientadasSolapan(cajaA, cajaB)) return false;
   const deB = cajasQueEncierran(db, b, cajaB);
@@ -304,6 +316,10 @@ export function grafoSin(grafo: GrafoVehiculo, uid: Uid): GrafoVehiculo {
   g.uniones = g.uniones.filter((u) => u.a.pieza !== uid && u.b.pieza !== uid);
   g.cables = g.cables.filter((c) => c.desde !== uid && c.hasta !== uid);
   g.controles = g.controles.filter((c) => c.pieza !== uid);
+  if (g.giros) {
+    g.giros = girosConSusPiezas(g.giros, g.piezas);
+    if (!g.giros.length) delete g.giros;
+  }
   return g;
 }
 
