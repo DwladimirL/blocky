@@ -102,7 +102,8 @@ export class MenuMas {
     if (this.menu.hidden) {
       this.menu.hidden = false;
       this.boton.setAttribute('aria-expanded', 'true');
-      this.menu.querySelector<HTMLElement>('button')?.focus();
+      // La primera fila a la vista: «Soltar los mecanismos» (F19) va antes y casi siempre está escondida.
+      this.menu.querySelector<HTMLElement>('button:not([hidden])')?.focus();
     } else this.cerrar(true);
   }
 
