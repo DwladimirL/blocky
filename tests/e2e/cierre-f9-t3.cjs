@@ -263,7 +263,7 @@ async function recorrido(b, t) {
   if (t.tactil) {
     await p.boton('[data-prueba="probar"]');
     await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 }).catch(() => undefined);
-    await p.boton('[data-prueba="subir-nivel"]');
+    await p.boton('[data-prueba="volver"]');
     await page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 5000 }).catch(() => undefined);
     afirmar((await page.evaluate(() => window.__blocky.estado().modo)) === 'taller', '«◀ Taller» sale de la prueba con un toque');
   }
@@ -515,7 +515,7 @@ async function medirTamano(b, t) {
     await esperar(800);
     const m1 = await page.evaluate(() => window.__blocky.estado().modo);
     if (!t.tactil) await tecla('Escape');
-    else await tocar('[data-prueba="subir-nivel"]', '◀ Taller');
+    else await tocar('[data-prueba="volver"]', '◀ Taller');
     await esperar(300);
     const m2 = await page.evaluate(() => window.__blocky.estado().modo);
     await fin('G-probar-volver', m1 === 'manejo' && m2 === 'taller', { m1, m2 });

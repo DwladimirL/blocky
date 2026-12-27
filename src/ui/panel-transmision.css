@@ -1,0 +1,90 @@
+/* Nodo `piezas-transmision` (F19, `Transmision.md`): las pestañas Vehículo · Camino · Marchas del panel de los datos y la transmisión en Ajustar. Colores y medidas, de src/estilo/tokens.css. */
+.bl-datos-pestanas { display: flex; gap: 2px; padding: 0 var(--space-3) var(--space-2); }
+.bl-datos-pestanas .bl-boton { flex: 1 1 0; min-width: 0; min-height: var(--touch-min); padding: 0 var(--space-1); font-weight: 600; }
+.bl-datos-pestanas [aria-selected="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
+.bl-datos { padding: 0 var(--space-3) var(--space-3); }
+.bl-datos:empty { display: none; }
+.bl-datos-ruedas { padding: 0 var(--space-3) var(--space-3); }
+.bl-en-las-ruedas__motivo { grid-column: 1 / -1; color: var(--ink-muted); font-size: 13px; }
+/* Una pestaña a la vez, también con una pieza en la mano (`mano-encaje.css` abre el cuerpo en el iPad vertical). */
+#bl-app .bl-stats.bl-stats[data-pestana="camino"] > :is(.bl-stats__cuerpo.bl-stats__cuerpo, .bl-datos-ruedas), #bl-app .bl-stats.bl-stats[data-pestana="marchas"] > :is(.bl-stats__cuerpo.bl-stats__cuerpo, .bl-datos-ruedas), body[data-clase="M"] #bl-app[data-mano] .bl-stats[data-pestana]:not([data-pestana="vehiculo"], .bl-stats--plegado) .bl-stats__cuerpo { display: none; }
+.bl-stats--plegado > :is(.bl-datos-pestanas, .bl-datos, .bl-datos-ruedas) { display: none; }
+body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-stats > :is(.bl-datos-pestanas, .bl-datos, .bl-datos-ruedas) { display: none; }
+body[data-clase="M"] .bl-stats[data-pestana="camino"], body[data-clase="M"] .bl-stats[data-pestana="marchas"] { max-height: 60%; }
+
+/* — Camino — */
+.bl-camino, .bl-marchas { display: flex; flex-direction: column; gap: var(--space-3); }
+.bl-camino-lista { list-style: none; margin: 0; padding: 0; }
+.bl-camino-lista li { position: relative; }
+/* La línea que une una pieza con la siguiente. */
+.bl-camino-lista li + li::before { content: ""; position: absolute; left: 19px; top: -10px; height: 20px; border-left: 2px solid var(--line-strong); }
+.bl-camino-lista li:has([data-e="falta"], [data-e="sin"], [data-e="rota"])::before { border-left-style: dotted; }
+.bl-camino-fila { font: inherit; font-size: 14px; line-height: 18px; text-align: left; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch-min); box-sizing: border-box; padding: var(--space-1) var(--space-2); border: 1.5px solid transparent; border-radius: var(--radius-m); background: transparent; color: var(--ink); }
+button.bl-camino-fila { cursor: pointer; touch-action: manipulation; }
+.bl-camino-nombre { flex: 1 1 auto; font-weight: 600; }
+.bl-camino-fila small { flex: 0 1 auto; max-width: 60%; text-align: right; font-size: 13px; color: var(--ink-muted); }
+.bl-camino-marca { position: relative; flex: none; display: grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; border: 2px solid var(--line-strong); border-radius: 50%; background: var(--surface-raised); font-size: 14px; font-weight: 700; line-height: 1; }
+[data-e="ok"] > .bl-camino-marca { background: var(--better); border-color: var(--better); color: var(--surface-raised); }
+[data-e="falta"] > .bl-camino-marca { border-style: dashed; border-color: var(--ink); }
+[data-e="avisa"] > .bl-camino-marca { background: var(--warn-tint); border-color: var(--warn); color: var(--warn); border-radius: var(--radius-s); }
+[data-e="rota"] > .bl-camino-marca { background: var(--worse); border-color: var(--worse); color: var(--surface-raised); }
+.bl-camino-fila[data-e="rota"] { border-color: var(--worse); background: var(--worse-tint); }
+.bl-camino-fila[data-e="falta"] { border: 1.5px dashed var(--line-strong); }
+
+.bl-camino-ahora, .bl-irrompible, .bl-limita { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); box-sizing: border-box; background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius-m); }
+.bl-camino-ahora[data-tono="mal"], .bl-limita[data-e="avisa"] { border-color: var(--worse); background: var(--worse-tint); }
+.bl-irrompible { border-left-color: var(--better); }
+:is(.bl-camino-ahora, .bl-limita) h3 { margin: 0; font-size: 16px; line-height: 20px; }
+:is(.bl-camino-ahora, .bl-irrompible, .bl-limita, .bl-marchas) p { margin: 0; font-size: 14px; line-height: 19px; overflow-wrap: anywhere; }
+.bl-camino .bl-boton { width: 100%; min-height: var(--touch-min); font-weight: 600; white-space: normal; }
+.bl-camino kbd { margin-left: var(--space-1); padding: 0 var(--space-1); border: 1px solid currentColor; border-radius: var(--radius-s); font: 600 12px/16px var(--font-data); white-space: nowrap; }
+.bl-camino .bl-camino-teclas { font-size: 13px; line-height: 17px; color: var(--ink-muted); }
+body[data-tactil="si"] :is(.bl-camino kbd, .bl-camino-teclas), body[data-compacto] :is(.bl-camino kbd, .bl-camino-teclas) { display: none; }
+
+.bl-camino-marcas { position: fixed; inset: 0; z-index: var(--z-hud); overflow: hidden; pointer-events: none; }
+[data-modo="manejo"] .bl-camino-marcas { display: none; }
+.bl-camino-marcas > span { position: absolute; left: 0; top: 0; }
+.bl-camino-marcas i { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; font-style: normal; font-size: 16px; color: var(--ink); }
+/* Los grados del cardán en la mano: arriba de su aro, para no taparlo. */
+.bl-camino-marcas > :has(b) i { top: -58px; left: -34px; }
+.bl-camino-marcas b { position: absolute; left: 0; top: -58px; height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-pill); display: grid; place-items: center; background: var(--surface-raised); border: 1.5px solid var(--line-strong); color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+
+/* — Marchas — */
+.bl-marchas-tabla { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.bl-marchas-tabla :is(th, td) { padding: var(--space-1) 0; border-bottom: 1px solid var(--line); text-align: right; font-weight: 500; }
+.bl-marchas-tabla thead th { font-size: 13px; color: var(--ink-muted); }
+.bl-marchas-tabla :is(th:first-child) { text-align: left; font-weight: 700; }
+.bl-marchas p.bl-marchas-que { font-size: 13px; line-height: 17px; color: var(--ink-muted); }
+.bl-marchas p.bl-marchas-sin { font-weight: 600; }
+.bl-limita-barra { position: relative; height: 20px; box-sizing: border-box; border: 1.5px solid var(--line-strong); border-radius: var(--radius-s); overflow: hidden; background: var(--surface-sunken); }
+.bl-limita-barra i { display: block; height: 100%; background: var(--better-tint); border-right: 3px solid var(--better); box-sizing: border-box; }
+.bl-limita[data-e="avisa"] .bl-limita-barra i { background: repeating-linear-gradient(45deg, var(--worse-tint) 0 5px, transparent 5px 9px); border-right-color: var(--worse); }
+.bl-limita-barra span { position: absolute; inset: 0; display: grid; place-items: center; font: 600 13px/1 var(--font-data); color: var(--ink); }
+
+/* — Ajustar — */
+.bl-ajustar { display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-ajustar p { margin: 0; font-size: 14px; line-height: 19px; }
+.bl-ajustar .bl-boton { min-height: var(--touch-min); }
+.bl-ajustar p.bl-ajustar-nota { font-size: 13px; line-height: 17px; color: var(--ink-muted); }
+.bl-ajustar-opciones { display: flex; flex-direction: column; gap: var(--space-1); }
+.bl-boton.bl-ajustar-opcion { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; height: auto; padding: var(--space-2) var(--space-3); text-align: left; white-space: normal; }
+.bl-ajustar-opcion small { font-size: 13px; line-height: 17px; color: var(--ink-muted); }
+.bl-ajustar-opcion[aria-checked="true"] { border: 2.5px solid var(--accent-edge); background: var(--surface-raised); }
+.bl-ajustar-opcion[aria-checked="true"] b::before { content: "● "; }
+.bl-ajustar-cifra { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-2); }
+.bl-ajustar-cifra small { flex: 1 0 100%; color: var(--ink-muted); }
+.bl-ajustar-paso { display: grid; grid-template-columns: 1fr var(--touch-min) minmax(72px, auto) var(--touch-min); align-items: center; gap: 0 var(--space-1); font-size: 14px; }
+.bl-ajustar-paso .bl-boton, .bl-marchas-lista [data-marcha-mas] { min-width: var(--touch-min); padding: 0; font-size: 18px; font-weight: 700; }
+.bl-ajustar-paso output { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bl-ajustar-paso small { grid-column: 1 / -1; font-size: 13px; line-height: 17px; color: var(--ink-muted); }
+.bl-marchas-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.bl-marchas-lista li { display: flex; gap: var(--space-1); }
+.bl-marcha-fila, .bl-boton.bl-marcha-fila { flex: 1; display: grid; grid-template-columns: 32px 1fr 1fr; align-items: center; gap: var(--space-2); min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-2); font-size: 14px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.bl-marcha-fila b { text-align: left; }
+.bl-marchas-lista [data-elegida] .bl-marcha-fila { border: 2.5px solid var(--accent-edge); border-radius: var(--radius-m); background: var(--surface-raised); }
+.bl-ajustar .bl-medida { position: static; white-space: normal; color: var(--ink); font: inherit; font-weight: 400; box-shadow: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-m); background: var(--better-tint); border: 1px solid var(--better); }
+.bl-ajustar .bl-medida[data-mano] { background: var(--surface-raised); border: 1.5px dashed var(--line-strong); }
+.bl-ajustar .bl-medida h4 { margin: 0; font-size: 15px; line-height: 19px; }
+.bl-ajustar .bl-medida .bl-medida-aviso { padding: var(--space-2); border-radius: var(--radius-s); background: var(--warn-tint); border: 1.5px solid var(--warn); }
+.bl-ajustar .bl-medida-aviso span { font-weight: 700; }
+:is(.bl-datos-pestanas, .bl-datos, .bl-ajustar) button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

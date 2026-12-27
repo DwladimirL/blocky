@@ -304,6 +304,7 @@ export class ReproductorRepeticion {
     this.moverArmados(canal);
     this.pintarEnganches(k, canal);
 
+    g.marchaVista = g.conMarcha ? anillo.canal(k, g.canalMarcha) : null;
     this.lectura = { velocidadKmh: canal(CANAL.velocidadKmh), altitudM: canal(CANAL.altitudM) };
     escena.fijarTiempoRepeticion(canal(CANAL.reloj));
     escena.fijarCielo(condicionesEn(g.escenario, this.lectura.altitudM).colorCielo, salto);

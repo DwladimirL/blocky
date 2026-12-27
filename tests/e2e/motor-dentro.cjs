@@ -66,9 +66,10 @@ async function recorrer(navegador, nombre, { opciones, tactil }, { carro, colgad
     page.evaluate(() => {
       const b = document.querySelector('.bl-ver-dentro');
       const r = b.getBoundingClientRect();
-      const otros = [...document.querySelectorAll('.bl-repeticion-abrir, .bl-telemetria--prueba .bl-telemetria__boton')].map((x) => x.getBoundingClientRect());
+      const otros = [...document.querySelectorAll('.bl-repeticion-abrir, .bl-telemetria--prueba .bl-telemetria__boton')].filter((x) => x.checkVisibility()).map((x) => x.getBoundingClientRect());
       const puntos = [[0.5, 0.5], [0.05, 0.2], [0.95, 0.8]].every(([x, y]) => b.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y)));
-      const debajo = otros.length === 2 && otros[0].top >= r.bottom + 7 && otros[1].top >= otros[0].bottom + 7;
+      // «Gráficas» va en «Más» desde D-179.
+      const debajo = otros.length === 1 && otros[0].top >= r.bottom + 7;
       return { puntos, alto: r.height, debajo, cabe: r.left >= 0 && r.bottom <= innerHeight };
     });
 
@@ -104,7 +105,7 @@ async function recorrer(navegador, nombre, { opciones, tactil }, { carro, colgad
   afirmar(await vista('cerrado'), 'R1 · de lejos, cerrado');
   afirmar((await boton.getAttribute('aria-pressed')) === 'false', 'R1 · «Ver por dentro» apagado');
   const b = await botonLibre();
-  afirmar(b.puntos && b.alto >= 44 && b.debajo && b.cabe, `R1 · nada tapa el botón; «Repetición» y «Gráficas» van debajo ${JSON.stringify(b)}`);
+  afirmar(b.puntos && b.alto >= 44 && b.debajo && b.cabe, `R1 · nada tapa el botón; «Repetición» va debajo y «Gráficas» está en «Más» ${JSON.stringify(b)}`);
   await capturar('R1-lejos');
 
   // R2

@@ -5,6 +5,8 @@ import type { HojaStats } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { COEF_RODADURA } from '../fisica/constantes';
 import { esCategoriaRueda } from '../fisica/ruedas';
+import type { TelemetriaTransmision } from '../contratos/transmision';
+import { parDeLaQueMasEmpuja, parDeMarchasPuestas, paresPorMarcha, type ParesPorMarcha } from '../stats/transmision';
 import { aporteTren } from '../stats/tren';
 import { datosTrenVia } from '../stats/tren-via';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
@@ -69,6 +71,8 @@ export interface DatosCuesta {
   ruedasMotrices: number;
   /** BL-T17-ARREGLOS (H3): el motor mueve las ruedas por cable, sin ejes ni caja. Sin reducción puede no alcanzar ni en llano, y ahí también se avisa. */
   porCable?: boolean;
+  /** F19: el par en las ruedas de cada marcha de sus transmisiones armadas, y el que dan los demás motores. `parRuedaNm` cuenta la marcha que más empuja; al manejar vale la puesta. */
+  porMarcha?: { pares: ParesPorMarcha; restoNm: number };
 }
 
 /** Los datos del vehículo para el cálculo, leídos de lo que exportan `src/stats/` (hoja y tren motriz). */
@@ -76,6 +80,12 @@ export function datosCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: Pick<Hoj
   // F8 (cierre de la tanda 3): un tren sobre ruedas de tren toma masa (con sus vagones), radio y par de `datosTrenVia`, como la hoja del tren:
   // sin esto, un tren eléctrico salía sin radio y «Falta fuerza» sin cifra.
   const via = datosTrenVia(grafo, def);
+  const tren = aporteTren(grafo, def);
+  const porMarcha = (parNm: number | null): Pick<DatosCuesta, 'porMarcha'> => {
+    if (!tren.transmisiones) return {};
+    const deEllas = tren.transmisiones.reduce((s, t) => s + (parDeLaQueMasEmpuja(t) ?? 0), 0);
+    return { porMarcha: { pares: paresPorMarcha(tren.transmisiones), restoNm: Math.max(0, (parNm ?? 0) - deEllas) } };
+  };
   if (via.ruedasTren > 0)
     return {
       masaKg: via.masaKg,
@@ -83,8 +93,8 @@ export function datosCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: Pick<Hoj
       parRuedaNm: via.parRuedaNm,
       ...(via.parRuedaNm === null && via.motivoPar ? { motivoPar: via.motivoPar } : {}),
       ruedasMotrices: via.ruedasMotrices,
+      ...porMarcha(via.parRuedaNm),
     };
-  const tren = aporteTren(grafo, def);
   // Por cable el par lo comparten todas las ruedas: `aporteTren` no cuenta ninguna como motriz.
   const porCable = tren.motores > 0 && tren.ruedasMotrices === 0 && tren.radioM !== null;
   const masa = hoja.masa.valor;
@@ -96,6 +106,7 @@ export function datosCuesta(grafo: GrafoVehiculo, def: BuscarDef, hoja: Pick<Hoj
     ...(par === null && hoja.parRueda.motivo ? { motivoPar: hoja.parRueda.motivo } : {}),
     ruedasMotrices: porCable ? grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria)).length : tren.ruedasMotrices,
     ...(porCable ? { porCable } : {}),
+    ...porMarcha(par),
   };
 }
 
@@ -111,7 +122,7 @@ export function calcularFaltaFuerza(d: DatosCuesta, inclinacionGrados: number | 
   const enLlano = medible && inclinacionGrados <= CUESTA_MIN_GRADOS;
   if (!medible || (enLlano && !(d.porCable && inclinacionGrados >= -CUESTA_MIN_GRADOS)))
     return { tipo: 'sin-cifra', motivo: 'sin pendiente medible' };
-  if (d.ruedasMotrices === 0 || d.radioM === null) return { tipo: 'sin-cifra', motivo: 'no hay ruedas motrices' };
+  if (d.ruedasMotrices === 0 || d.radioM === null) return { tipo: 'sin-cifra', motivo: (d.porMarcha && d.motivoPar) || 'no hay ruedas motrices' };
   if (d.masaKg === null) return { tipo: 'sin-cifra', motivo: 'no se puede calcular la masa' };
   if (d.parRuedaNm === null) return { tipo: 'sin-cifra', motivo: d.motivoPar ?? 'no se puede calcular el par en las ruedas' };
   const deficit: DeficitRecurso = { recurso: 'par', pedido: enLlano ? parPedidoArranqueNm(d.masaKg, d.radioM) : parPedidoCuestaNm(d.masaKg, d.radioM, inclinacionGrados), disponible: d.parRuedaNm, unidad: 'N·m' };
@@ -132,6 +143,16 @@ export interface LecturaFaltaFuerza {
    * (`Telemetria.tren.masaTotalKg`). Si llega, manda sobre la masa de `DatosCuesta` (un vagón que se soltó ya no cuenta). Ausente: la de `DatosCuesta`.
    */
   masaKg?: number;
+  /** F19: `Telemetria.transmisiones`: con ellas cuenta el par de la marcha puesta. Ausente, el de la que más empuja. */
+  transmisiones?: readonly TelemetriaTransmision[];
+}
+
+/** F19: los datos de la cuesta con el par de las marchas puestas. En neutro o con el camino cortado no hay par, y se dice por qué. Pura. */
+export function conMarchasPuestas(d: DatosCuesta, transmisiones: readonly TelemetriaTransmision[] | undefined): DatosCuesta {
+  if (!d.porMarcha || !transmisiones?.length) return d;
+  const { parNm, motivo } = parDeMarchasPuestas(d.porMarcha.pares, transmisiones);
+  const parRuedaNm = parNm + d.porMarcha.restoNm;
+  return parRuedaNm > 0 ? { ...d, parRuedaNm } : { ...d, parRuedaNm: null, ...(motivo ? { motivoPar: motivo } : {}) };
 }
 
 /** F8: los datos de la cuesta con la masa del convoy enganchado (`Telemetria.tren.masaTotalKg`), si se conoce y es válida. */
@@ -183,7 +204,7 @@ export class DetectorFaltaFuerza {
     }
     this.desdeMs ??= l.ahoraMs;
     if (l.ahoraMs - this.desdeMs <= ESPERA_AVISO_MS) return null;
-    const r = calcularFaltaFuerza(conMasaConvoy(this.datos, l.masaKg), l.inclinacionGrados);
+    const r = calcularFaltaFuerza(conMarchasPuestas(conMasaConvoy(this.datos, l.masaKg), l.transmisiones), l.inclinacionGrados);
     if (r.tipo === 'sin-cifra') return { tipo: 'falta-fuerza', titulo: 'Falta fuerza', deficit: null, motivo: r.motivo, queLoMueve: QUE_MUEVE_FALTA_FUERZA };
     if (l.acelerador >= ACELERADOR_A_FONDO) {
       // Si el par alcanza y aun así no avanza, la causa es otra (agarre, capacidad): la dicen «Rueda patina» o «Motor ahogado», no este aviso.

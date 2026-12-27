@@ -7,6 +7,8 @@ import { admiteUnion, esUnionAcople, type TipoAcople } from '../contratos/catalo
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, Union } from '../contratos/vehiculo';
 import { MAX_RECORRIDO_CORREDERA_M } from '../contratos/vehiculo';
+import { puedeSerViva } from '../contratos/transmision';
+import { esUnionDeMecanismo } from '../fisica/puras';
 import { relacionAcople } from '../vehiculo/acoples';
 import { puntosEnVehiculo, type BuscarDef } from '../vehiculo/geometria';
 import { clonarGrafo, nuevoUid } from '../vehiculo/modelo';
@@ -96,6 +98,9 @@ export function unir(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid, op: O
       union.recorrido = r.recorrido;
     }
   }
+  // F19 (D-178): lo que se une desde ahora se mueve al manejar. Cambiar una que el jugador puso rígida la deja rígida.
+  const elegidaRigida = !!previa && puedeSerViva(previa) && !previa.viva && !!g.vivasDecididas;
+  if (puedeSerViva(union) && !elegidaRigida && esUnionDeMecanismo(union, g, def)) union.viva = true;
   if (previa) g.uniones = g.uniones.map((u) => (u.uid === previa.uid ? union : u));
   else g.uniones.push(union);
   return { ok: true, grafo: g, union, cambiada: previa !== undefined, notas };

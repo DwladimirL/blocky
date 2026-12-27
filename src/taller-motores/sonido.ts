@@ -1,4 +1,5 @@
-// Taller de motores (F21) · Web Audio: pone el sintetizador a sonar, con el lugar (al aire, garaje, túnel) y el volumen. Nace dentro de un gesto, como piden Safari y Chrome.
+// Taller de motores (F21) · Web Audio: pone el sintetizador a sonar, con el lugar (al aire, garaje, túnel) y el volumen. Se arma callado al abrir la página y suena desde el primer gesto,
+// como piden Safari y Chrome.
 import urlProcesador from './procesador.worklet.ts?worker&url';
 import { Sintetizador, type ConfigSonido, type EstadoSonido, type GolpeSonido } from './sintesis';
 
@@ -47,10 +48,23 @@ export class SonidoMotor {
   private lugar: Lugar = 'aire';
   private naciendo: Promise<void> | null = null;
 
+  /** Lo arma todo sin sonar. Abrir la salida de audio y calentar el sintetizador toma unas décimas: hecho aquí, no se corta el arranque. */
+  preparar(): void {
+    this.naciendo ??= this.nacer();
+  }
+
   /** Llamar dentro de un toque o una tecla. Se puede llamar las veces que sea. */
   despertar(): Promise<void> {
+    this.preparar();
+    // Ya hay contexto: `nacer` lo crea antes de su primera espera.
     if (this.ac && this.ac.state !== 'running') void this.ac.resume();
-    return (this.naciendo ??= this.nacer());
+    return this.naciendo!;
+  }
+
+  /** Cuántas veces se quedó sin muestras la salida, si el navegador lo cuenta. */
+  get huecos(): number | null {
+    const ac = this.ac as (AudioContext & { playbackStats?: { underrunEvents?: number }; playoutStats?: { fallbackFramesEvents?: number } }) | null;
+    return ac?.playbackStats?.underrunEvents ?? ac?.playoutStats?.fallbackFramesEvents ?? null;
   }
 
   private async nacer(): Promise<void> {
@@ -59,9 +73,9 @@ export class SonidoMotor {
     // En iPad, que suene aunque el interruptor de silencio esté puesto (Safari 16.4 en adelante).
     const sesion = (navigator as { audioSession?: { type: string } }).audioSession;
     if (sesion) sesion.type = 'playback';
-    const ac = new Clase({ latencyHint: 'interactive' });
+    // Con 35 ms de reserva un bloque caro no se oye; con el mínimo, cualquier tropiezo de la máquina cortaba el sonido.
+    const ac = new Clase({ latencyHint: 0.035 });
     this.ac = ac;
-    void ac.resume();
     const entrada = ac.createGain();
     this.volumen = ac.createGain();
     this.volumen.gain.value = this.vol;

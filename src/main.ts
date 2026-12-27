@@ -22,6 +22,7 @@ import { registrarKit } from './arranque/kit';
 import { registrarSeparar } from './arranque/separar';
 import { registrarPaleta } from './arranque/paleta';
 import { registrarInstrucciones } from './arranque/instrucciones';
+import { registrarTransmision } from './arranque/transmision';
 import { registrarVia } from './arranque/via';
 import { registrarConvoy } from './arranque/convoy';
 import { registrarEscenario } from './arranque/escenario';
@@ -98,6 +99,8 @@ async function arrancar(): Promise<void> {
   registrarSeparar(ctx);
   registrarPaleta(ctx);
   registrarInstrucciones(ctx);
+  // — transmision-armada — (F19): tras el encaje, la mesa y el kit, que ya leen lo elegido
+  registrarTransmision(ctx);
   // — rieles — (F8): modo «Vía» y convoy
   const via = registrarVia(ctx);
   registrarConvoy(ctx);

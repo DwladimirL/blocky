@@ -93,3 +93,50 @@ export function rotulasEntreRuedas(grafo: GrafoVehiculo, def: BuscarDef): Set<Ui
   }
   return vivas;
 }
+
+/**
+ * Agrupa piezas por uniones fijas y por soldadura (union-find): cada grupo es un solo cuerpo. La unión fija que sale del lado móvil de un
+ * mecanismo no junta: lo que cuelga de ahí es otro cuerpo, unido al primero por el actuador (D-39). Lo que cuelga de varias uniones móviles
+ * de un mismo mecanismo va junto.
+ */
+export function gruposFijos(grafo: GrafoVehiculo, def: BuscarDef, mecanismosRigidos = false, vivas: ReadonlySet<Uid> = new Set(), rigidasExtra: ReadonlySet<Uid> = new Set()): Uid[][] {
+  const padre = new Map<Uid, Uid>(grafo.piezas.map((p) => [p.uid, p.uid]));
+  const raiz = (x: Uid): Uid => {
+    while (padre.get(x) !== x) x = padre.get(x)!;
+    return x;
+  };
+  const primeraMovil = new Map<Uid, Uid>();
+  for (const u of grafo.uniones) {
+    // F13: la bisagra de una hélice la deja en el cuerpo de lo que la sostiene (su giro lo lleva `HeliceFisica`, como el de una rueda de rayo).
+    if (rigidasExtra.has(u.uid)) {
+      if (padre.has(u.a.pieza) && padre.has(u.b.pieza)) padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
+      continue;
+    }
+    const rigida = u.tipo === 'fija' || (mecanismosRigidos && esUnionDeMecanismo(u, grafo, def) && !vivas.has(u.uid));
+    if (!rigida || !padre.has(u.a.pieza) || !padre.has(u.b.pieza)) continue;
+    const movilA = esPuntoMovil(def, grafo, u.a.pieza, u.a.punto);
+    const movilB = esPuntoMovil(def, grafo, u.b.pieza, u.b.punto);
+    if (movilA || movilB) {
+      const [mecanismo, colgada] = movilA ? [u.a.pieza, u.b.pieza] : [u.b.pieza, u.a.pieza];
+      const primera = primeraMovil.get(mecanismo);
+      if (primera === undefined) primeraMovil.set(mecanismo, colgada);
+      else padre.set(raiz(colgada), raiz(primera));
+      continue;
+    }
+    padre.set(raiz(u.a.pieza), raiz(u.b.pieza));
+  }
+  // Las piezas con el mismo `soldadura` van en un solo cuerpo aunque el plano no traiga todas sus uniones fijas (D-25).
+  const primeraDeSoldadura = new Map<string, Uid>();
+  for (const p of grafo.piezas) {
+    if (!p.soldadura) continue;
+    const primera = primeraDeSoldadura.get(p.soldadura);
+    if (primera === undefined) primeraDeSoldadura.set(p.soldadura, p.uid);
+    else padre.set(raiz(p.uid), raiz(primera));
+  }
+  const grupos = new Map<Uid, Uid[]>();
+  for (const p of grafo.piezas) {
+    const r = raiz(p.uid);
+    grupos.set(r, [...(grupos.get(r) ?? []), p.uid]);
+  }
+  return [...grupos.values()];
+}

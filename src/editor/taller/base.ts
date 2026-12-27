@@ -34,7 +34,6 @@ import { bielaManivela } from '../ejemplos-mecanismos';
 import { PanelUnir } from '../../ui/panel-unir';
 import { PanelBoceto } from '../../ui/panel-boceto';
 import { ALTO_EXTRUIR_M } from '../boceto';
-import { fijarMecanismosEnVivo } from '../../rendimiento/ajustes';
 import { type PiezaCopiada } from '../copiar';
 import { type SentidoFrente } from '../frente';
 import type { IdVista } from '../../render/vistas-taller';
@@ -262,11 +261,6 @@ export abstract class TallerBase {
         this.modelo.aplicarCambio(bielaManivela(this.def));
         this.unirH.reiniciar();
         this.oyentes.alAviso('Ejemplo «Mi primera biela» cargado. Deshacer vuelve a tu vehículo. Pruébalo en el banco y pulsa 1.');
-        this.sincronizarUnir();
-      },
-      fijarEnVivo: (si) => {
-        fijarMecanismosEnVivo(si);
-        this.oyentes.alAviso(si ? 'Mecanismos en vivo: lo que unes también se mueve al probar el vehículo. Pide una computadora potente.' : 'Mecanismos solo en el banco: en el vehículo cuentan rígidos.');
         this.sincronizarUnir();
       },
     });

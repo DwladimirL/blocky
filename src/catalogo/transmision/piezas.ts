@@ -22,10 +22,10 @@ const puntosEje: PuntoUnion[] = [
   { id: 'y-', posicion: [0, -DIAMETRO_EJE_M / 2, 0], normal: [0, -1, 0], tipos: AMBAS },
 ];
 
-/** Eje: lleva el par de un extremo al otro sin cambiarlo (relación 1). Una rueda se une a cada punta con bisagra. */
+/** Eje simple (D-175; «Eje» hasta F19): lleva el par de un extremo al otro sin cambiarlo (relación 1). Una rueda se une a cada punta con bisagra. */
 export const PIEZA_EJE: DefinicionPieza = {
   id: 'eje-transmision',
-  nombre: 'Eje',
+  nombre: 'Eje simple',
   descripcion: 'Lleva el par del motor a las ruedas unidas a sus puntas. Aguanta un par máximo según su material: si le piden más, el motor se ahoga.',
   categoria: 'transmision',
   masa: { modo: 'fija', kg: 12 },
@@ -50,7 +50,7 @@ const puntosCaja: PuntoUnion[] = [
 
 /**
  * Caja de cambios de relación fija: el par entra por `entrada`, sale por `salida` multiplicado por la relación y el giro baja a ese mismo
- * factor. Si el par entra por `salida`, la relación se invierte. Sin marchas que cambian ni embrague (fuera de F3).
+ * factor. Si el par entra por `salida`, la relación se invierte. La que tiene marchas y embrague es la de F19 (`../transmision-armada/`).
  */
 export function crearCajaFija(id: string, nombre: string, relacion: number): DefinicionPieza {
   return {
@@ -70,7 +70,7 @@ export function crearCajaFija(id: string, nombre: string, relacion: number): Def
   };
 }
 
-export const PIEZA_CAJA_CAMBIOS: DefinicionPieza = crearCajaFija('caja-cambios', 'Caja de cambios', 3);
+export const PIEZA_CAJA_CAMBIOS: DefinicionPieza = crearCajaFija('caja-cambios', 'Reductora 3 : 1', 3);
 
 /** Las piezas de transmisión que entran al catálogo del juego. */
 export const PIEZAS_TRANSMISION: DefinicionPieza[] = [PIEZA_EJE, PIEZA_CAJA_CAMBIOS];

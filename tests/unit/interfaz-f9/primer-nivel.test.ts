@@ -79,8 +79,8 @@ describe('salir siempre igual: «◀ Taller»', () => {
     expect(INTERFAZ).toMatch(/this\.acciones\.pulsar\('subirNivel'\)/);
   });
 
-  it('se ve en la prueba y en Lógica; sin quien oiga `subirNivel`, vuelve de la prueba', () => {
-    expect(INTERFAZ).toMatch(/this\.subir\.hidden = !\(enPrueba \|\| this\.logicaAbierta \|\| this\.subirPedido\)/);
+  it('se ve en Lógica (en la prueba está el del HUD, D-179); sin quien oiga `subirNivel`, vuelve de la prueba', () => {
+    expect(INTERFAZ).toMatch(/this\.subir\.hidden = enPrueba \|\| !\(this\.logicaAbierta \|\| this\.subirPedido\)/);
     expect(INTERFAZ).toMatch(/if \(this\.raiz\.dataset\.modo === 'manejo'\) return this\.acciones\.volver\(\)/);
   });
 });

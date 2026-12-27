@@ -5,6 +5,7 @@ import type { BloqueLogica, BuscarDef, LogicaVehiculo, UnidadLogica } from '../.
 import { esSalida, ordenesQueAcepta, unidadLogicaDeActuador, UNIDAD_DE_SENSOR } from '../../contratos/logica';
 import { nombresDePiezas } from '../../contratos/nombres';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import { cajasDeCambios } from './marcha';
 import type { Accion, Cond, Nom, ReglaAst, Val } from './ast';
 
 /** Lo más que se despliega de una regla: una lógica con muchos bloques compartidos puede crecer sin freno al repetirlos. Pasado esto, el resto sale «???». */
@@ -159,6 +160,12 @@ export function subirLogica(logica: LogicaVehiculo, grafo: GrafoVehiculo, def?: 
         cuando = cond(entrada(s, 0));
         const dinamico = entrada(s, 1);
         const v: Val = dinamico ? valor(dinamico) : s.parametros.intensidad !== undefined ? num(s.parametros.intensidad, '') : { k: 'falta' };
+        if (s.parametros.orden === 'marcha') {
+          const { marcha, pieza } = s.parametros;
+          const pedido = dinamico ? valor(dinamico) : typeof marcha === 'number' ? num(marcha, '') : (marcha ?? { k: 'falta' as const });
+          accion = { k: 'marcha', pedido, ...(pieza === undefined || pieza === cajasDeCambios(grafo, buscar)[0]?.uid ? {} : { pieza: nombreDe(pieza) }) };
+          break;
+        }
         const p = s.parametros.pieza !== undefined ? piezas.get(s.parametros.pieza) : undefined;
         const d: DefinicionPieza | undefined = p ? buscar(p.tipo) : undefined;
         // El verbo se omite solo si se sabe que es la primera orden que acepta la pieza (hace falta el catálogo).

@@ -64,6 +64,7 @@ describe('aviso de mecanismos rígidos (D-78)', () => {
     expect(textoAvisoRigidos(0)).toBe('');
     expect(textoAvisoRigidos(1)).toContain('1 mecanismo queda rígido');
     expect(textoAvisoRigidos(3)).toContain('3 mecanismos quedan rígidos');
-    expect(textoAvisoRigidos(2)).toContain('«Mecanismos en vivo» está apagado');
+    expect(textoAvisoRigidos(2)).toContain('toca la pieza para ver por qué');
+    expect(textoAvisoRigidos(2, true)).toContain('Más → Soltar los mecanismos');
   });
 });

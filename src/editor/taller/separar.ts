@@ -23,6 +23,7 @@ import { pasoElUmbral, queSeVa, SOLO_ESTA, soltarGemelas, textoAlJalar, textoKg,
 import type { GrupoSuelto } from '../sueltas';
 import { girarComo, TallerMesa, type EnMano } from './mesa';
 import type { OyentesTaller } from './tipos';
+import { conVivasNuevas } from './vivos';
 
 /** En qué va lo que se separa, como lo muestra la pantalla. */
 export interface VistaSeparar {
@@ -291,7 +292,7 @@ export abstract class TallerSeparar extends TallerMesa {
     this.escena.deUnaVez(() => {
       this.dejar();
       this.enMano = null;
-      this.modelo.aplicarConNombre(m.grafo, `${paso} ${e.nombre}`);
+      this.modelo.aplicarConNombre(conVivasNuevas(this.modelo.vista, m.grafo, this.def), `${paso} ${e.nombre}`);
       this.vaciarMano();
       this.sel.elegir(s.seVa.van.length === s.seVa.juntas.length ? s.eleccion : seleccionDePiezas(s.seVa.van));
     });
@@ -584,7 +585,7 @@ export abstract class TallerSeparar extends TallerMesa {
     if (!mejor) return { ok: false, motivo: `${mayuscula(nombre)} no encuentra dónde encajar: no hay un botón ni un agujero libre donde quepa. Sigue en su sitio` };
     const con = mejor.grafo.uniones.find((u) => p.enMano.uids.has(u.a.pieza) !== p.enMano.uids.has(u.b.pieza))!;
     const otra = p.enMano.uids.has(con.a.pieza) ? con.b.pieza : con.a.pieza;
-    this.modelo.aplicarConNombre(mejor.grafo, `Unir ${nombre}`);
+    this.modelo.aplicarConNombre(conVivasNuevas(this.modelo.vista, mejor.grafo, this.def), `Unir ${nombre}`);
     this.sel.elegir(seleccionDePiezas(e.grupo.uids));
     this.escena.enfocar(this.cajaDe(e.grupo.uids), false);
     this.pantallaSeparar?.alSoltar({ unida: true, texto: `Quedó en ${this.nombreDe(otra)}` });

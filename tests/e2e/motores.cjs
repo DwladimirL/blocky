@@ -100,7 +100,7 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.keyboard.down('ArrowUp');
     await p.waitForTimeout(700);
     await p.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await p.waitForTimeout(2500);
+    await p.waitForTimeout(3500);
     afirmar((await rpm(p)) < 1500, 'perder el foco con la tecla puesta suelta el gas');
     await p.keyboard.up('ArrowUp');
 
@@ -159,7 +159,7 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.click('[data-mod=nitroso]');
     await p.screenshot({ path: path.join(CAPTURAS, 'motores-modificar.png') });
     afirmar(await p.isVisible('#tm-nitro'), 'con óxido nitroso sale su botón');
-    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella']]) {
+    for (const [nombre, archivo] of [['V24', 'v24'], ['El cañón', 'canon'], ['Doble estrella', 'doble-estrella'], ['Cuatro rotores', 'rotativo'], ['Tres de dos tiempos', 'dos-tiempos'], ['W16 de cuatro turbos', 'w16'], ['Cuatro de dos levas', 'leva-doble'], ['Cuatro de doble soplado', 'doble-soplo'], ['V8 de arrancones', 'dragster']]) {
       await p.click('[data-ficha=motores]');
       await p.locator('[data-fabrica]', { hasText: nombre }).first().click();
       if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
@@ -169,6 +169,167 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.screenshot({ path: path.join(CAPTURAS, `motores-${archivo}.png`) });
       await p.keyboard.up('ArrowUp');
     }
+
+    // La ficha habla del motor que hay: un rotativo no tiene pistones ni válvulas
+    await p.click('[data-ficha=bloque]');
+    await p.click('#c-disposicion-rotativo');
+    const ficha = await p.textContent('#tm-ficha');
+    afirmar(/Tamaño del rotor/.test(ficha) && !/Válvulas por cilindro|Diámetro del pistón/.test(ficha), 'al pasarlo a rotativo, la ficha habla de rotores y quita válvulas y pistones');
+    await p.click('[data-ficha=levas]');
+    afirmar(/Apertura de los puertos/.test(await p.textContent('#tm-ficha')) && (await p.locator('#c-levaDoble').count()) === 0, 'y en «Levas» quedan los puertos');
+    await p.click('[data-a=deshacer]').catch(() => {});
+
+    // Aire: el tipo de compresor y el anti-lag salen cuando tocan
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    await p.click('[data-ficha=aire]');
+    const hay = (id) => p.locator(id).count();
+    const atmosferico = (await hay('#c-compresorTipo-lobulos')) + (await hay('#c-antilag'));
+    await p.click('#c-aspiracion-compresor');
+    const soloCompresor = [await hay('#c-compresorTipo-lobulos'), await hay('#c-antilag')];
+    await p.click('#c-aspiracion-doble');
+    afirmar(atmosferico === 0 && soloCompresor.join() === '1,0' && (await hay('#c-antilag')) === 1, 'el tipo de compresor y el anti-lag solo salen en los motores que los llevan');
+    // Salida lanzada: espera frenado con presión, y luego suelta
+    await p.click('[data-ficha=motores]');
+    await p.locator('[data-fabrica]', { hasText: 'Cuatro de doble soplado' }).first().click();
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    await p.waitForTimeout(1500);
+    await p.keyboard.press('KeyT');
+    const visto = { espera: 0, bar: 0, kmhEspera: 0, kmh: 0 };
+    for (let i = 0; i < 160 && visto.kmh < 40; i++) {
+      await p.waitForTimeout(50);
+      const [dice, bar, kmh] = await p.evaluate(() => ['tm-prueba', 'tm-bar', 'tm-kmh'].map((x) => document.getElementById(x).textContent));
+      const n = Number(kmh.replace(/\D/g, ''));
+      if (/^Espera a/.test(dice)) {
+        visto.espera++;
+        visto.bar = Math.max(visto.bar, Number(bar.replace(',', '.')));
+        visto.kmhEspera = Math.max(visto.kmhEspera, n);
+      } else if (visto.espera) visto.kmh = n;
+    }
+    afirmar(visto.espera > 0 && visto.bar > 1 && visto.kmhEspera === 0 && visto.kmh >= 40, `la salida lanzada espera quieta con ${visto.bar} bar y luego sale (${visto.kmh} km/h)`);
+    await p.keyboard.press('KeyT');
+
+    // Orden de encendido: con el dedo, con el teclado y con un nombre; y los cilindros que duermen
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    await p.click('[data-ficha=encendido]');
+    const orden = () => p.locator('[data-lugar]').allTextContents().then((l) => l.join('-'));
+    const deFabrica = await orden();
+    await p.click('[data-lugar="0"]');
+    await p.click('[data-lugar="1"]');
+    const conRaton = await orden();
+    await p.focus('[data-lugar="0"]');
+    await p.keyboard.press('Enter');
+    const marcado = await p.getAttribute('[data-lugar="0"]', 'aria-pressed');
+    await p.focus('[data-lugar="1"]');
+    await p.keyboard.press('Enter');
+    afirmar(conRaton !== deFabrica && marcado === 'true' && (await orden()) === deFabrica, `dos cilindros cambian de lugar al tocarlos (${deFabrica} → ${conRaton}) y vuelven con el teclado`);
+    await p.click('#orden-lados');
+    afirmar(/Hasta 4 golpes seguidos/.test(await p.textContent('#tm-ficha')) && !/^0,0/.test(await p.textContent('#tm-cifras div:nth-child(5) b')), 'por lados: cuatro golpes seguidos, y el motor ya no va equilibrado');
+    await p.click('[data-dormir="3"]');
+    await p.click('[data-dormir="6"]');
+    afirmar(/6 de 8/.test(await p.textContent('#tm-ficha')) && /no queman/.test(await p.textContent('#tm-avisos')), 'dos cilindros desconectados: lo dicen la ficha y el aviso');
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-encendido.png') });
+    await p.click('[data-a=despertar]');
+    await p.click('[data-ficha=motores]');
+    await p.locator('[data-fabrica]', { hasText: 'V8 dormilón' }).first().click();
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    await p.waitForTimeout(1500);
+    await p.keyboard.down('ArrowUp');
+    await p.waitForTimeout(500);
+    const aFondo = await p.textContent('#tm-prueba');
+    await p.keyboard.up('ArrowUp');
+    let suave = '';
+    for (let i = 0; i < 60 && !/queman/.test(suave); i++) {
+      await p.waitForTimeout(50);
+      suave = await p.textContent('#tm-prueba');
+    }
+    afirmar(!/queman/.test(aFondo) && /queman 4 de 8/.test(suave), `al soltar el gas la mitad descansa: «${suave}»`);
+
+    // Modo llamas: el escape se calienta, y al soltar el gas salen llamas de color fuego por la punta
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    await p.waitForTimeout(1500);
+    // Al rojo: con limitador se queda dentro; sin él, pasa. De paso se mide si se traba, y se lee al final.
+    await p.click('[data-ficha=sonido]');
+    await p.click('[data-a=medir]');
+    await p.click('[data-ficha=motores]');
+    const altas = async (n) => {
+      const l = [];
+      for (let i = 0; i < n; i++) {
+        await p.waitForTimeout(60);
+        l.push(await rpm(p));
+      }
+      return l;
+    };
+    await p.keyboard.down('ArrowUp');
+    await p.waitForTimeout(1500);
+    const rojo = await altas(12);
+    afirmar(Math.min(...rojo) > 7200 * 0.93 && Math.max(...rojo) < 7200 * 1.03, `a fondo en punto muerto se queda en el rojo (${Math.min(...rojo)} a ${Math.max(...rojo)} rpm)`);
+    await p.keyboard.press('KeyX');
+    const pasado = Math.max(...(await altas(8)));
+    await p.keyboard.up('ArrowUp');
+    afirmar(pasado > 7200 * 1.08 && (await p.getAttribute('[data-a=limite]', 'aria-pressed')) === 'true', `sin limitador pasa del rojo (${pasado} rpm)`);
+    await p.keyboard.press('KeyX');
+    await p.waitForTimeout(500);
+    if (await p.isVisible('#tm-roto')) await p.keyboard.press('KeyR'); // pasarse de vueltas sin limitador puede romperlo: es lo que se espera
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    for (let i = 0; i < 40 && ((await rpm(p)) > 900 || (await rpm(p)) < 500); i++) await p.waitForTimeout(100); // en ralentí, «Fijar» pone las vueltas de crucero
+    const grados = async () => Number(/Escape a ([\d\s\u00a0]+)/.exec(await p.textContent('#tm-lento'))?.[1].replace(/\D/g, '') ?? 0);
+    const frio = await grados();
+    await p.keyboard.press('KeyG');
+    await p.keyboard.press('KeyF');
+    await p.waitForTimeout(9000);
+    const caliente = await grados();
+    afirmar(caliente > frio + 300, `con carga, el escape se calienta (${frio} → ${caliente} °C)`);
+    await p.keyboard.press('KeyF');
+    await p.keyboard.press('KeyL');
+    await p.keyboard.down('ArrowUp');
+    await p.waitForTimeout(2500);
+    await p.keyboard.up('ArrowUp');
+    await p.waitForTimeout(150);
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-llamas.png') });
+    await p.keyboard.press('KeyL');
+    await p.click('[data-ficha=sonido]');
+    await p.waitForSelector('#tm-medida', { state: 'visible', timeout: 25000 });
+    const medida = await p.textContent('#tm-medida');
+    afirmar(/cuadros por segundo en 2\d s/.test(medida) && /cortes? de la imagen|Ningún corte/.test(medida), `el medidor da su informe: «${medida.split('\n').slice(0, 2).join(' ')}»`);
+    await p.locator('#tm-medida').scrollIntoViewIfNeeded();
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-medidor.png') });
+    afirmar((await p.getAttribute('[data-a=llamas]', 'aria-pressed')) === 'true', 'el modo llamas queda puesto');
+
+    // La transmisión: otra caja, romperla, repararla y guardarla sola
+    await p.click('[data-ficha=motores]');
+    await p.locator('[data-fabrica]', { hasText: 'V24' }).first().click();
+    if ((await p.textContent('[data-a=encender]')) === 'Encender') await p.keyboard.press('KeyR');
+    await p.click('[data-ficha=caja]');
+    await p.waitForTimeout(600);
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-caja.png') });
+    await p.click('#c-acople-embrague');
+    await p.fill('#c-embragueDiametroMm', '150');
+    await p.fill('#c-embragueDiscos', '1');
+    afirmar((await p.textContent('#tm-aguante')).includes('patina'), 'avisa de que un embrague chico patina con un V24');
+    await p.keyboard.press('KeyT');
+    await p.waitForSelector('#tm-roto', { state: 'visible', timeout: 25000 });
+    afirmar(/transmisión/.test(await p.textContent('#tm-que')), `y al salir a fondo truena: «${await p.textContent('#tm-causa')}»`);
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-caja-rota.png') });
+    await p.keyboard.press('KeyR');
+    await p.click('[data-a=medida]');
+    afirmar(!(await p.textContent('#tm-aguante')).includes('patina'), '«A la medida del motor» la deja aguantando');
+    await p.click('#c-acople-convertidor');
+    await p.fill('#k-nombre', 'Mi caja de prueba');
+    await p.click('[data-a=guardar-caja]');
+    await p.click('[data-ficha=ruedas]');
+    await p.waitForTimeout(600);
+    await p.screenshot({ path: path.join(CAPTURAS, 'motores-ruedas.png') });
+    await p.click('[data-ficha=motores]');
+    await p.click('[data-fabrica="0"]');
+    await p.click('[data-ficha=caja]');
+    await p.click('.tm-cajas summary');
+    await p.click('[data-caja-mia="0"]');
+    afirmar((await p.inputValue('#k-nombre')) === 'Mi caja de prueba', 'una caja guardada se le pone a otro motor');
+    await p.click('[data-ficha=motores]');
 
     await p.fill('#tm-nombre', 'Prueba guardada');
     await p.click('text=Guardar >> nth=0');

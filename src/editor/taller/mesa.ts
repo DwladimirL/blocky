@@ -27,6 +27,7 @@ import type { PuntoEnVehiculo } from '../../vehiculo/geometria';
 import { TallerCamaraGrupo } from './camara-grupo';
 import type { HojaDeAntes, OyentesTaller } from './tipos';
 import { DURACION_TOQUE_MS, extrasDeHoja, MOVIMIENTO_TOQUE_PX } from './tipos';
+import { conVivasNuevas } from './vivos';
 
 /** Cómo se salió de la mesa, para lo que dice la pantalla. */
 export type SalidaMesa =
@@ -601,7 +602,7 @@ export abstract class TallerMesa extends TallerCamaraGrupo {
     const c = this.candidata;
     if (!c?.valida || !e.montaje?.ok) return;
     const guia = this.guiaMano;
-    const g = e.montaje.grafo;
+    const g = conVivasNuevas(this.modelo.vista, e.montaje.grafo, this.def);
     this.escena.mostrarFantasmaGrupo(null, this.def, true);
     const { enSuelo } = e.montaje;
     if (!this.modelo.aplicarConNombre(g, enSuelo ? `Dejar ${e.nombre} en el suelo` : `Montar ${e.nombre}`)) return;

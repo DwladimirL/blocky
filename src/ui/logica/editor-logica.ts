@@ -3,7 +3,8 @@
 // Todo se maneja con teclado, ratón y toque (zonas de `--touch-min` o más); cada cifra lleva su unidad.
 import type { Uid } from '../../contratos/comunes';
 import type { LogicaVehiculo, ProblemaLogica } from '../../contratos/logica';
-import { MAX_MODOS, validarLogica } from '../../contratos/logica';
+import { MAX_MODOS } from '../../contratos/logica';
+import { NEUTRO, nombreMarcha, REVERSA } from '../../contratos/transmision';
 import { nombresDePiezas } from '../../contratos/nombres';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { ContextoCambios, TipoEntonces, TipoTermino } from '../../editor/logica/cambios';
@@ -15,6 +16,7 @@ import {
   cambiarTipoTermino,
   cambiarUnion,
   contextoCambios,
+  elegirMarcha,
   elegirModoDeSalida,
   elegirOrden,
   elegirPiezaEntonces,
@@ -38,6 +40,7 @@ import { unidadLogicaDeActuador } from '../../contratos/logica';
 import { escapar } from '../cifras';
 import { ModoTexto } from './texto-logica';
 import { PanelPlantillas } from './plantillas-logica';
+import { problemasDeLogica, SIN_CAJA } from '../../logica/lenguaje/marcha';
 import type { IdPlantilla } from '../../logica/plantillas';
 import { plantillaLogica, sumarALogica, textoDePlantilla } from '../../logica/plantillas';
 import './logica.css';
@@ -58,7 +61,14 @@ export interface GanchosEditorLogica {
 const TIPOS_TERMINO: [TipoTermino, string][] = [['tecla', 'Tecla'], ['modo', 'Modo'], ['sensor', 'Sensor'], ['pieza', 'Pieza']];
 const OPERADORES = ['<', '>', '<=', '>=', '='] as const;
 const MODOS_TECLA: [string, string][] = [['pulsada', 'Pulsada'], ['mantenida', 'Mantenida'], ['alternada', 'Alternada']];
-const TIPOS_ENTONCES: [TipoEntonces, string][] = [['mover', 'Mover pieza'], ['potencia', 'Potencia'], ['modo', 'Modo']];
+const TIPOS_ENTONCES: [TipoEntonces, string][] = [['mover', 'Mover pieza'], ['potencia', 'Potencia'], ['marcha', 'Marcha'], ['modo', 'Modo']];
+
+/** Las marchas de una caja en chips: R, N, 1… Si la regla pide una que esta caja no tiene, también sale. */
+const chipsMarcha = (nombre: string, a: string, cuantas: number, actual: number | null): string =>
+  chips(nombre, a, Array.from({ length: Math.max(cuantas, actual ?? 0) + 2 }, (_, i) => ({ v: String(i + REVERSA), t: nombreMarcha(i + REVERSA) })), actual === null ? null : String(actual));
+/** Las que se ofrecen cuando el vehículo aún no tiene caja. */
+const MARCHAS_SIN_CAJA = 6;
+const avisoSinCaja = `<p class="bl-motor__nota"><strong>Marcha: —</strong> ${SIN_CAJA}</p>`;
 
 const segmento = (nombre: string, a: string, opciones: [string, string][], actual: string, extra = ''): string =>
   `<div class="bl-segmento" role="radiogroup" aria-label="${escapar(nombre)}">${opciones
@@ -191,7 +201,7 @@ export class EditorLogica {
 
   private hayProblemas(): boolean {
     const l = this.modelo.logica;
-    return !!l && validarLogica(l, this.modelo.vista as GrafoVehiculo, this.def).length > 0;
+    return !!l && problemasDeLogica(l, this.modelo.vista as GrafoVehiculo, this.def).length > 0;
   }
 
   private alCambiarModelo(): void {
@@ -339,6 +349,10 @@ export class EditorLogica {
         return this.cambiar((r, c) => cambiarTipoEntonces(r, v as TipoEntonces, c));
       case 'pieza-ent':
         return this.cambiar((r, c) => elegirPiezaEntonces(r, v, c));
+      case 'marcha-term':
+        return this.cambiar((r, c) => cambiarTermino(r, t, 'valor', Number(v), c));
+      case 'marcha-ent':
+        return this.cambiar((r) => elegirMarcha(r, v === 'subir' || v === 'bajar' ? v : Number(v)));
       case 'orden':
         return this.cambiar((r) => elegirOrden(r, v as 'acelerar'));
       case 'rampa':
@@ -686,7 +700,7 @@ export class EditorLogica {
     const l = this.modelo.logica;
     const c = this.contextoCambios();
     const items = listarReglas(l);
-    const problemas = l ? validarLogica(l, g, this.def) : [];
+    const problemas = l ? problemasDeLogica(l, g, this.def) : [];
     const frase = this.contextoFrase();
     const malas = items.filter((i) => problemasDeRegla(l!, i.id, problemas).length > 0).length;
     const modos = l?.modos ?? [];
@@ -839,7 +853,8 @@ export class EditorLogica {
     const tipo = tipoDeTermino(t);
     const modosOpciones = TIPOS_TERMINO.map(([v, n]) => [v, n] as [string, string]);
     let cuerpo = '';
-    const op = (actual: string) => segmento('Comparación', 'op', OPERADORES.map((o) => [o, textoOperador(o)] as [string, string]), actual);
+    const deMarcha = e.tipo === 'sensor' && e.sensor === 'marcha';
+    const op = (actual: string) => segmento('Comparación', 'op', OPERADORES.filter((o) => !deMarcha || !o.endsWith('=') || o === '=' || o === actual).map((o) => [o, textoOperador(o)] as [string, string]), actual);
     switch (e.tipo) {
       case 'tecla':
         cuerpo = `<div class="bl-teclas" role="radiogroup" aria-label="Tecla">${Array.from({ length: 9 }, (_, n) => `<button type="button" class="bl-chip bl-chip--tecla" role="radio" aria-checked="${e.grupo === n + 1}" data-a="grupo" data-v="${n + 1}" aria-label="Tecla ${n + 1}">${n + 1}</button>`).join('')}</div>
@@ -852,6 +867,7 @@ export class EditorLogica {
         break;
       case 'sensor':
         cuerpo = `${chips('Sensor', 'sensor', SENSORES_NUMERICOS.map((s) => ({ v: s, t: NOMBRE_SENSOR[s], sub: RANGO_SENSOR[s].unidad })), e.sensor)}${op(e.op)}`;
+        if (deMarcha) cuerpo += `${chipsMarcha('Marcha', 'marcha-term', c.cajas[0]?.marchas ?? MARCHAS_SIN_CAJA, e.valor)}${c.cajas.length ? '' : avisoSinCaja}`;
         break;
       case 'pieza-llego':
       case 'pieza-posicion':
@@ -863,7 +879,7 @@ export class EditorLogica {
     }
     const rango = barraDeTermino(t, c);
     let barras = '';
-    if (rango && (e.tipo === 'sensor' || e.tipo === 'pieza-posicion')) {
+    if (rango && !deMarcha && (e.tipo === 'sensor' || e.tipo === 'pieza-posicion')) {
       barras = barra(`t${k}.valor`, 'Umbral', e.valor, rango);
       if (e.op === '>' || e.op === '<') {
         const apaga = e.apaga ?? e.valor;
@@ -871,7 +887,7 @@ export class EditorLogica {
       }
     }
     void frase;
-    return `<div class="bl-term" data-t="${k}">
+    return `<div class="bl-term" data-t="${k}"${e.tipo === 'sensor' ? ` data-sensor="${e.sensor}"${deMarcha && !c.cajas.length ? ' data-sin' : ''}` : ''}>
       <div class="bl-term__cab">
         <button type="button" class="bl-chip bl-chip--no" data-a="no-term" role="switch" aria-checked="${t.negado}" title="«No»: la condición se cumple cuando esto NO pasa">no</button>
         ${segmento('Qué condición', 'tipo-term', modosOpciones, tipo)}
@@ -899,8 +915,15 @@ export class EditorLogica {
       void barraDeObjetivo;
       return `${tipos}${piezas}${objetivo}${rampas(e.rampaS)}`;
     }
+    if (e.tipo === 'marcha') {
+      const caja = c.cajas.find((x) => x.uid === e.pieza) ?? c.cajas[0];
+      const cual = typeof e.marcha === 'number' ? e.marcha : null;
+      const cajas = c.cajas.length > 1 ? `<div class="bl-fila-pieza">${chips('Caja', 'pieza-ent', c.cajas.map((x) => ({ v: x.uid, t: frase.nombre(x.uid) ?? x.uid })), caja!.uid)}${tocar}</div>` : '';
+      const poner = chips('Marcha', 'marcha-ent', [{ v: 'subir', t: 'Subir una' }, { v: 'bajar', t: 'Bajar una' }, { v: String(cual ?? NEUTRO), t: 'Poner…' }], cual === null ? String(e.marcha) : String(cual));
+      return `${tipos}<div data-orden="marcha"${caja ? '' : ' data-sin'}>${cajas}${poner}${cual === null ? '' : chipsMarcha('Cuál poner', 'marcha-ent', caja?.marchas ?? MARCHAS_SIN_CAJA, cual)}${caja ? '<p class="bl-motor__nota bl-motor__nota--suave">La caja queda en Manual, como al tocar la placa de la marcha.</p>' : avisoSinCaja}</div>`;
+    }
     const citable = c.piezas.find((p) => p.uid === e.pieza);
-    const conOrdenes = c.piezas.filter((p) => p.ordenes.length > 0);
+    const conOrdenes = c.piezas.filter((p) => p.ordenes.some((o) => o !== 'marcha'));
     const piezas = conOrdenes.length
       ? `<div class="bl-fila-pieza">${chips('Pieza', 'pieza-ent', conOrdenes.map((p) => ({ v: p.uid, t: p.nombre, sub: p.tipo })), e.pieza ?? null)}${tocar}</div>`
       : '<p class="bl-motor__nota">El vehículo no tiene piezas que reciban órdenes: coloca un motor, una rueda o un propulsor.</p>';

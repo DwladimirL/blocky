@@ -2,12 +2,13 @@
 // versión propia: el gas que suelta cada cilindro entra a su tubo, los tubos se juntan en el colector y se empujan entre sí, pasan por las cámaras, la cola y el silenciador,
 // y aparte llegan el hierro del bloque, la caja y la correa. No usa nada del navegador: corre en el hilo de audio, en el principal (respaldo) y en Node (pruebas).
 import { Biquad, Estado, Limitador, Linea, PasaTodo, paraEstado } from './filtros';
-import { llenaCiclo } from './encendido';
+import { llenaCiclo, type Cojera, type Sueno } from './encendido';
 import { CILINDROS_MAX } from './modelo';
 
 export interface PulsoCilindro {
   enciende: number;
   bancada: 0 | 1;
+  duerme?: Sueno;
 }
 
 /** El carácter del motor: lo que no cambia mientras anda. Sale de las piezas (`caracter.ts`) y de las perillas. */
@@ -77,6 +78,23 @@ export interface Caracter {
   dbFilo: number;
   dbAgudo: number;
   compensa: number;
+  /** Dónde resuena cada parte, como el tamaño de una garganta: menos de 1, más grande y grave; más de 1, más chica y aguda. */
+  vozGolpe: number;
+  vozTubo: number;
+  vozFilo: number;
+}
+
+/** Cómo canta un compresor. */
+export interface VozCompresor {
+  /** Veces que su nota se repite en cada vuelta del motor. */
+  porVuelta: number;
+  /** Cuánto pesan la nota y sus tres armónicos. */
+  peso: readonly [number, number, number, number];
+  /** 0: suena desde abajo. 1: crece con el cuadrado del giro. */
+  crece: number;
+  /** Aire que se oye, y cuánto late al paso de los lóbulos, de 0 a 1. */
+  aire: number;
+  late: number;
 }
 
 /** Lo que cambia al cambiar piezas o mover perillas. */
@@ -86,16 +104,28 @@ export interface ConfigSonido {
   caracter: Caracter;
   /** Levas bravas: cuánto cojea en ralentí, de 0 a 1. */
   temblor: number;
+  /** Cómo cojea uno que enciende en cada vuelta; `null` en los de cuatro tiempos. */
+  cojera: Cojera | null;
   tubosParejos: boolean;
+  /** Cuánto más cerca del oído está una bancada que la otra, de 0 a 1: si los lados se turnan casi no se nota; si disparan a ráfagas, se oye cuál truena. */
+  cercania: number;
   /** 1: cilindros de 776 cm³. Menos: golpes más cortos y agudos. */
   tamano: number;
   /** Engranes rectos: aúllan. Los helicoidales apenas cantan. */
   rectos: boolean;
+  /** Los engranes que unen dos cigüeñales: dientes que pasan en cada vuelta y qué tan fuerte cantan. `null`: hay uno solo. */
+  cadena: { dientes: number; nivel: number } | null;
+  /** El motor eléctrico: tirones de sus imanes en cada vuelta y qué tan fuerte cantan. `null`: no lleva. */
+  electrico: { porVuelta: number; nivel: number } | null;
+  /** Lo que se oye de mover las válvulas: qué tan fuerte es cada golpecito al cerrar, su tono y lo que dura. `null`: levas arriba con resorte, que no se oyen aparte. */
+  valvulas: { nivel: number; hz: number; duraS: number } | null;
+  /** Los cilindros de una estrella giratoria, que baten el aire: cuántos pasan por vuelta y qué tan fuerte se oyen en el corte. `null`: el motor está quieto. */
+  aspas: { cuantas: number; nivel: number } | null;
   /** 0: caja de carreras, seca. 1: caja vieja, con juego. */
   cambioLento: number;
   diesel: boolean;
-  /** 0 nada, 1 turbo, 2 compresor. */
-  soplador: 0 | 1 | 2;
+  turbo: boolean;
+  compresor: VozCompresor | null;
   nivelSoplador: number;
   turboTamano: number;
   /** Tono del motor de arranque. */
@@ -112,6 +142,8 @@ export interface EstadoSonido {
   carga: number;
   /** Fracción de cilindros sin chispa: corte de vueltas y cambios. */
   corte: number;
+  /** 1 mientras la mitad de los cilindros descansa. */
+  descanso: number;
   encendido: boolean;
   arrancando: boolean;
   /** Gasolina que se quema en el escape, de 0 a 1. */
@@ -120,21 +152,32 @@ export interface EstadoSonido {
   reentrada: number;
   /** Válvulas al límite, de 0 a 1. */
   estres: number;
+  /** Válvulas que ya no siguen a la leva y rebotan en su asiento, de 0 a 1. */
+  flota: number;
   /** Presión del turbo o compresor sobre su tope. */
   soplo: number;
+  /** Cuánto trabaja el compresor: 0 si su embrague lo suelta. */
+  compresor: number;
   /** Dientes que pasan por cada vuelta del motor en la marcha puesta; 0 en punto muerto. */
   dientes: number;
   /** Dientes por segundo del piñón del diferencial: sigue a las ruedas, no al motor. */
   pinionHz: number;
   /** Fuerza que pasa por los engranes, de 0 a 1. */
   parCaja: number;
+  /** Vueltas del cardán por segundo, y cuánto latiguea, de 0 a 1. */
+  cardanHz: number;
+  latigo: number;
+  /** La leva brava ya entró, o el dos tiempos ya está en su banda, de 0 a 1. */
+  despierta: number;
   /** Óxido nitroso que entra, de 0 a 1. */
   nitroso: number;
+  /** Fuerza del motor eléctrico sobre su tope: positiva si empuja, negativa si frena y recarga. */
+  electrico: number;
   /** Puntos de detonación (0: no cascabelea). */
   detona: number;
 }
 
-export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, soplo: 0, dientes: 0, pinionHz: 0, parCaja: 0, nitroso: 0, detona: 0 };
+export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, descanso: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, flota: 0, soplo: 0, compresor: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, electrico: 0, detona: 0 };
 
 /**
  * horquilla: la marcha que sale · sincro: los conos que igualan las vueltas · dientes: el engrane que entra y rebota en su juego ·
@@ -143,6 +186,8 @@ export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, 
  */
 export type TipoGolpe = 'ladrido' | 'bufido' | 'soplo' | 'horquilla' | 'sincro' | 'dientes' | 'holgura' | 'acople' | 'petardo' | 'revienta';
 export interface GolpeSonido {
+  /** Dentro de cuánto, en segundos. Solo los petardos. */
+  en?: number;
   tipo: TipoGolpe;
   fuerza: number;
 }
@@ -155,6 +200,12 @@ const TRAMO = 128;
 const MARGEN = 0.41;
 /** Energía media (los dos canales) desde la que actúa el nivelador. */
 const TECHO_FONDO = 0.05;
+/** Lo que se oye del motor en una bocina chica: entre estos dos. Un ralentí es casi todo más grave; y más arriba queda el soplo, que subido tapa el tic de las válvulas. */
+const CERCA_HZ = 300;
+const CERCA_HASTA_HZ = 1100;
+/** Nivel de esa parte desde el que ya no hace falta acercarse, y cuánto se acerca como mucho (14 dB). */
+const CERCA_DESDE = 0.045;
+const CERCA_MAX = 5;
 /** Modos propios de un bloque de fundición: [veces la frecuencia base, Q, peso]. */
 const MODOS: readonly (readonly [number, number, number])[] = [
   [1, 22, 1],
@@ -203,7 +254,7 @@ export class Sintetizador {
   readonly tope: Limitador;
   private readonly fs: number;
   private cfg: ConfigSonido | null = null;
-  private meta: EstadoSonido = EN_SILENCIO;
+  private readonly meta: EstadoSonido = { ...EN_SILENCIO };
   private semilla = 22222;
   // — Cigüeñal —
   private grados = 0;
@@ -212,11 +263,15 @@ export class Sintetizador {
   private rpm = 0;
   private gas = 0;
   private carga = 0;
+  private despierta = 0;
   // — Cilindros —
   private n = 0;
   private readonly bancos: [number[], number[]] = [[], []];
   private readonly angulo = new Float64Array(CILINDROS_MAX);
   private readonly fuerza = new Float64Array(CILINDROS_MAX);
+  /** 0: trabaja. 1: desconectado. 2: de los que descansan. */
+  private readonly sueno = new Uint8Array(CILINDROS_MAX);
+  private vivos = 1;
   private readonly anchura = new Float64Array(CILINDROS_MAX);
   private readonly largo = new Float64Array(CILINDROS_MAX);
   private readonly tubos = Array.from({ length: CILINDROS_MAX }, () => new Linea(4096));
@@ -264,6 +319,8 @@ export class Sintetizador {
   private dientes = 0;
   private canta = 0;
   private pinionHz = 0;
+  private faseCardan = 0;
+  private latigo = 0;
   private readonly horquilla = suelto();
   private readonly dientesGolpe = suelto();
   private readonly sincro = suelto();
@@ -271,10 +328,22 @@ export class Sintetizador {
   private readonly fNitroso: Biquad;
   private nitroso = 0;
   private faseEje = 0;
+  private faseCadena = 0;
+  private faseElectrico = 0;
+  private electrico = 0;
+  private faseValvulas = 0;
+  private tic = 0;
+  private flota = 0;
+  private esperaRebote = 0;
+  private faseAspas = 0;
+  private readonly fAspas: Biquad;
+  private readonly fTic: Biquad;
   private faseCorrea = 0;
   private faseArranque = 0;
   private faseEstres = 0;
   private faseSoplador = 0;
+  private faseCompresor = 0;
+  private compresor = 0;
   private toc = 0;
   private esperaToc = 0;
   private cascabel = 0;
@@ -286,9 +355,10 @@ export class Sintetizador {
   private readonly fCascabel: Biquad;
   private readonly fAire: Biquad;
   // — Golpes —
-  private readonly petardo = suelto();
-  private petardoGrande = 0;
-  private esperaPetardo = 0;
+  /** Hasta cuatro petardos a la vez: uno nuevo ya no corta la cola del anterior. */
+  private readonly petardos = [0, 1, 2, 3].map(() => ({ f: 0, t: 0, g: 0 }));
+  private tocaPetardo = 0;
+  private revientan = 0;
   private readonly fPetardo = new Estado();
   private readonly fPetardo2 = new Estado();
   private readonly ladrido = suelto();
@@ -312,6 +382,11 @@ export class Sintetizador {
   ] as const;
   private continua = 0;
   private fondo = 0;
+  private bajoCerca = 0;
+  private bajoCerca2 = 0;
+  private medios = 0;
+  private oye = 0;
+  private acerca = 0;
 
   constructor(fs: number) {
     this.fs = fs;
@@ -326,6 +401,8 @@ export class Sintetizador {
     this.sil2 = b();
     this.cabina = b();
     this.fClac = f('banda', 1700, 2);
+    this.fAspas = f('banda', 620, 0.6);
+    this.fTic = f('banda', 1700, 2);
     this.fCascabel = f('banda', 6200, 9);
     this.fAire = f('alto', 3800, 0.7);
     this.fBoom = f('bajo', 170, 0.9);
@@ -342,6 +419,7 @@ export class Sintetizador {
     let s = 20260812;
     const azar = () => (s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff;
     const puesto = [0, 0];
+    this.vivos = Math.max(1, c.cilindros.filter((x) => x.duerme !== 'siempre').length);
     for (let i = 0; i < CILINDROS_MAX; i++) {
       const [g, d, w, l] = [azar(), azar(), azar(), azar()];
       const x = c.cilindros[i];
@@ -351,6 +429,7 @@ export class Sintetizador {
         continue;
       }
       this.bancos[x.bancada].push(i);
+      this.sueno[i] = x.duerme === 'siempre' ? 1 : x.duerme === 'a-ratos' ? 2 : 0;
       this.angulo[i] = (x.enciende + (d - 0.5) * 2.6 + 720) % 720;
       this.fuerza[i] = 0.88 + 0.24 * g;
       this.anchura[i] = 0.84 + 0.32 * w;
@@ -360,10 +439,12 @@ export class Sintetizador {
     }
     if (!this.bancos[1].length) this.banco[1] = 0;
     this.fClac.fijar('banda', 1700 / c.tamano ** 0.3, 2);
+    this.fTic.fijar('banda', c.valvulas?.hz ?? 2600, 3.2);
   }
 
   fijar(e: EstadoSonido): void {
-    this.meta = e;
+    // Se copia en el mismo objeto: recibir uno distinto cada vez obliga al navegador a recompilar el bucle del audio.
+    Object.assign(this.meta, e);
     // El dibujo y el sonido giran con las mismas vueltas; aquí se pone además la misma fase, despacio para que no se oiga.
     const falta = e.grados - (this.ciclo * 720 + this.grados);
     const ciclos = Math.round(falta / 720);
@@ -379,11 +460,23 @@ export class Sintetizador {
       this.boom = this.chatarra = 1;
       return;
     }
-    if (tipo === 'petardo') this.petardoGrande = Math.min(1, fuerza * 0.7);
+    if (tipo === 'petardo') {
+      this.prender(fuerza, Math.min(1, fuerza * 0.7), g.en ?? 0);
+      return;
+    }
     if (tipo === 'horquilla' || tipo === 'sincro' || tipo === 'dientes' || tipo === 'holgura') this.cajaViva = 1;
     const s = tipo === 'dientes' ? this.dientesGolpe : this[tipo];
     s.f = fuerza;
     s.t = 0;
+  }
+
+  private prender(f: number, g: number, en: number): void {
+    const p = this.petardos[this.tocaPetardo]!;
+    this.tocaPetardo = (this.tocaPetardo + 1) % this.petardos.length;
+    p.f = f;
+    p.g = g;
+    p.t = -Math.round(en * this.fs);
+    this.revientan = 1;
   }
 
   /** De −1 a 1. xorshift: barato y siempre igual, así las pruebas dan lo mismo cada vez. */
@@ -419,7 +512,8 @@ export class Sintetizador {
     // Con pocas vueltas manda el grave; al subir le cede el sitio al filo.
     const mu = p.mutacion * Math.min(1, Math.max(0, (regimen - 0.32) / 0.56));
     const grave = p.grave * (1 - mu * 0.58);
-    const rasga = p.rasgado * (1 + mu * 0.85);
+    this.despierta += (m.despierta - this.despierta) * Math.min(1, paso / 0.03);
+    const rasga = p.rasgado * (1 + mu * 0.85) * (1 + 0.35 * this.despierta);
     // El escape tarda unos 12 s en calentarse y 45 en enfriarse; caliente, el sonido corre más por el tubo y los petardos prenden.
     const metaCalor = m.encendido ? Math.min(1, (0.18 + 0.52 * m.gas + 0.34 * m.carga) * (0.35 + 0.65 * Math.min(1, regimen / 0.78))) : 0;
     this.calor += (metaCalor - this.calor) * (paso / (metaCalor > this.calor ? 12.3 : 45));
@@ -433,7 +527,7 @@ export class Sintetizador {
     const vuelveC = 0.46 + 0.44 * p.resonancia;
     const apagaP = 0.4 - 0.22 * p.resonancia;
     const apagaC = 0.3 - 0.2 * p.resonancia;
-    const abre = Math.min(0.98, p.apertura + p.valvula * (0.95 - p.apertura) * Math.min(1, (0.55 * m.gas + 0.45 * m.carga) * (0.22 + 0.88 * Math.min(1, regimen))));
+    const abre = Math.min(0.98, p.apertura + 0.14 * this.despierta + p.valvula * (0.95 - p.apertura) * Math.min(1, (0.55 * m.gas + 0.45 * m.carga) * (0.22 + 0.88 * Math.min(1, regimen))));
     const silHz = 240 * 38 ** abre;
     const compensa = compensaSilenciador(abre) * 1.22;
     this.sil1.fijar('bajo', silHz, 0.72);
@@ -447,12 +541,12 @@ export class Sintetizador {
     const opaca = -p.opacidad * 14 * Math.min(1, Math.max(0, (regimen - 0.35) / 0.55));
     for (const e of this.eq) {
       e[0]!.fijar('repisa-graves', 90, Math.SQRT1_2, p.dbGrave - mu * 3);
-      e[1]!.fijar('campana', 205, 1.05, p.dbGolpe);
-      e[2]!.fijar('campana', 440, 0.9, p.dbMedio);
-      e[3]!.fijar('campana', 780, 1.15, p.dbTrompeta);
-      e[4]!.fijar('campana', p.rasgadoHz, 0.8, p.dbRasgado);
+      e[1]!.fijar('campana', 205 * p.vozGolpe, 1.05, p.dbGolpe);
+      e[2]!.fijar('campana', 440 * p.vozTubo, 0.9, p.dbMedio);
+      e[3]!.fijar('campana', 780 * p.vozTubo, 1.15, p.dbTrompeta);
+      e[4]!.fijar('campana', p.rasgadoHz * p.vozFilo, 0.8, p.dbRasgado);
       e[5]!.fijar('alto', p.corteGraves, 0.707);
-      e[6]!.fijar('campana', 3200, 1, p.dbFilo + mu * 5.5);
+      e[6]!.fijar('campana', 3200 * Math.sqrt(p.vozFilo), 1, p.dbFilo + mu * 5.5);
       e[7]!.fijar('repisa-agudos', 5200, Math.SQRT1_2, p.dbAgudo);
       e[8]!.fijar('campana', orden * p.ordenA, 4.5, p.ordenADb);
       e[9]!.fijar('campana', orden * p.ordenB, 4.5, p.ordenBDb);
@@ -465,15 +559,18 @@ export class Sintetizador {
     const micGrave = 1.6 - 0.8 * p.microfono;
     const razon = 0.16 - p.rasgado * 0.1;
     const norma = 0.72 / Math.max(0.05, razon ** (razon / (1 - razon)) - razon ** (1 / (1 - razon)));
-    const prende = Math.max(0, Math.min(1, (this.calor - 0.3) / 0.3));
     const fPet = ff(p.petardoHz);
     const fPet2 = ff(p.petardoHz * 0.48);
     const seco = p.petardoSeco;
     const cruza = p.tuboH * 0.5;
-    const cil = Math.max(1, n);
+    const cil = this.vivos * (1 - 0.5 * m.descanso);
     // En ralentí el micrófono se acerca: si no, en una tablet no se oiría al lado de un motor a fondo.
     const nivel = 0.52 * 1.95 * MARGEN * p.compensa * (1 + 0.8 * Math.max(0, 1 - this.gas - regimen * 1.4));
     const kFondo = 1 - Math.exp(-dt / 0.25);
+    const kCerca = 1 - Math.exp(-2 * Math.PI * CERCA_HZ * dt);
+    const kMedios = 1 - Math.exp(-2 * Math.PI * CERCA_HASTA_HZ * dt);
+    const kOyeSube = 1 - Math.exp(-dt / 0.015);
+    const kOyeBaja = 1 - Math.exp(-dt / 0.45);
     const kRpm = 1 - Math.exp(-dt / 0.02);
     const kGas = 1 - Math.exp(-dt / 0.006);
     const gAire = 0.45 + 0.25 * p.difusion;
@@ -494,6 +591,9 @@ export class Sintetizador {
       const { rpm, gas } = this;
       const giro = rpm / c.rpmCorte;
       if ((k - desde) % CONTROL === 0) {
+        // Cubre la mitad de lo que le falta: un ralentí flojo sigue siendo más flojo, pero se oye.
+        const va = rpm > 60 ? Math.min(CERCA_MAX, Math.max(1, Math.sqrt(CERCA_DESDE / Math.max(1e-5, Math.sqrt(this.oye) * nivel)))) - 1 : 0;
+        this.acerca += (va - this.acerca) * 0.05;
         const tau = Math.max(8, (55 * fs * c.tamano ** 0.25) / (Math.max(1, rpm) * 6));
         for (let i = 0; i < n; i++) {
           const t = tau * this.anchura[i]!;
@@ -512,7 +612,9 @@ export class Sintetizador {
           hz = 250 + 400 * e1 + 540 * e2;
           nivelAdm = 0.42 + 0.58 * e1 + 0.8 * e2;
         }
-        fAdm = ff(hz / c.tamano ** 0.3);
+        // Al entrar la leva brava, la admisión se abre de golpe: ese es el grito.
+        nivelAdm *= 1 + 1.3 * this.despierta;
+        fAdm = ff((hz * (1 + 0.22 * this.despierta)) / c.tamano ** 0.3);
       }
       this.dP += (dP - this.dP) * 0.0009;
       this.dC += (dC - this.dC) * 0.0009;
@@ -562,25 +664,26 @@ export class Sintetizador {
       }
       // — Petardos y golpe del cambio: entran al tubo, así que resuenan —
       let pop = 0;
-      if (m.petardeo * prende > 0.008) {
-        if (--this.esperaPetardo <= 0) {
-          const f = m.petardeo;
-          this.esperaPetardo = Math.max(90, (fs / (4 + 42 * f * prende)) * (0.2 + 1.7 * this.azar()));
-          if (this.azar() < 0.55 + 0.4 * f) {
-            this.petardoGrande = this.azar() ** 2.3;
-            this.petardo.f = (0.3 + 1.45 * this.petardoGrande) * f * p.petardos ** 0.5;
-            this.petardo.t = 0;
-          }
+      if (this.revientan) {
+        this.revientan = 0;
+        let chispa = 0;
+        let hondo = 0;
+        for (let q = 0; q < 4; q++) {
+          const e = this.petardos[q]!;
+          if (e.f <= 1e-4) continue;
+          this.revientan = 1;
+          if (e.t++ < 0) continue;
+          const tau = fs * (0.0016 + 0.003 * e.g);
+          const x = e.f * Math.exp(-e.t / tau);
+          // El estallido empuja y luego chupa: una sola onda, más larga cuanto más grande. Encima, el chasquido.
+          const w = e.t / (fs * (0.0011 + 0.0026 * e.g));
+          chispa += x * this.ruido() + (w < 2 ? e.f * Math.sin(Math.PI * w) * (1 - 0.35 * w) * (0.35 + 0.75 * e.g) : 0);
+          hondo += x * e.g;
+          if (e.t > tau * 22) e.f = 0;
         }
-      } else this.esperaPetardo = 0;
-      if (this.petardo.f > 1e-4) {
-        const g = this.petardoGrande;
-        const tau = fs * (0.0016 + 0.003 * g);
-        const x = this.petardo.f * Math.exp(-this.petardo.t / tau) * this.ruido();
-        this.fPetardo.paso(x, fPet, 0.13);
-        this.fPetardo2.paso(x, fPet2, 0.1);
-        pop = (x * (0.22 + 1.05 * seco) + this.fPetardo.banda * (2.5 - 1.3 * seco) + this.fPetardo2.banda * (2.2 - 1.4 * seco) * g) * 1.35;
-        if (++this.petardo.t > tau * 22) this.petardo.f = 0;
+        this.fPetardo.paso(chispa, fPet, 0.13);
+        this.fPetardo2.paso(chispa * Math.min(1, hondo * 4 + 0.2), fPet2, 0.1);
+        pop = (chispa * (0.22 + 1.05 * seco) + this.fPetardo.banda * (2.5 - 1.3 * seco) + this.fPetardo2.banda * (2.2 - 1.4 * seco)) * 1.1;
       }
       let ladra = 0;
       if (this.ladrido.f > 1e-4) {
@@ -593,8 +696,8 @@ export class Sintetizador {
       const solo = this.bancos[1].length ? 1 : 0;
       const eA = banco[0]! * 0.5 + dentro * 0.5 + ladra * 0.5;
       const eB = solo ? banco[1]! * 0.5 + dentro * 0.45 + ladra * 0.5 : eA;
-      const mA = eA * (1 - cruza) + eB * cruza;
-      const mB = eB * (1 - cruza) + eA * cruza;
+      const mA = (eA * (1 - cruza) + eB * cruza) * (1 + c.cercania);
+      const mB = (eB * (1 - cruza) + eA * cruza) * (1 - c.cercania);
       const sA = this.cola(0, mA, 1, apagaC, vuelveC, p);
       const sB = solo ? this.cola(1, mB, p.asimetria, apagaC, vuelveC, p) : sA;
       const junto = (mA + mB) * 0.5;
@@ -624,7 +727,7 @@ export class Sintetizador {
       const cig = 2 * fase;
       const vivo = Math.min(1, rpm / 300);
       const osc = (Math.sin(cig * p.oscA) * p.oscANivel + Math.sin(cig * p.oscB) * p.oscBNivel) * (0.25 + 0.75 * Math.max(gas, this.carga)) * 0.42 * vivo * (m.encendido ? 1 : 0.2);
-      const tubo = this.sil2.paso(this.sil1.paso(esc + ras + osc)) * compensa + pop * (1 - p.petardoDentro) * 1.15;
+      const tubo = this.sil2.paso(this.sil1.paso(esc + ras + osc)) * compensa;
       const ae = Math.abs(esc);
       this.energia += (ae - this.energia) * (ae > this.energia ? 0.006 : 0.00035);
       this.fCaja.paso(junto * 1.35 + this.ruido() * this.energia * 0.45, fCaja, qCaja);
@@ -658,7 +761,17 @@ export class Sintetizador {
         if (this.chatarra > 0.05 && this.azar() < dt * 15) this.golpe({ tipo: 'holgura', fuerza: 1.4 * this.chatarra });
         this.chatarra *= 1 - dt / 0.7;
       }
-      let s = tubo * micEscape + cuerpo + traga + mec + golpes * (0.85 - 0.28 * p.microfono);
+      // Solo el escape y el bloque: los petardos, los golpes de la caja y el tic de las válvulas ya se oyen a cualquier volumen.
+      let motor = tubo * micEscape + cuerpo;
+      // De un polo, para que al sumarse no se cancele con los graves; el segundo es solo para medir.
+      this.bajoCerca += (motor - this.bajoCerca) * kCerca;
+      const medios = motor - this.bajoCerca;
+      this.bajoCerca2 += (medios - this.bajoCerca2) * kCerca;
+      const oye = (medios - this.bajoCerca2) ** 2;
+      this.oye += (oye - this.oye) * (oye > this.oye ? kOyeSube : kOyeBaja);
+      this.medios += (medios - this.medios) * kMedios;
+      motor += this.medios * this.acerca;
+      let s = motor + pop * (1 - p.petardoDentro) * 1.15 * micEscape + traga + mec + golpes * (0.85 - 0.28 * p.microfono);
       s = this.cabina.paso(s) * (1.1 - 0.3 * p.microfono) + s * (0.05 + 0.32 * p.microfono);
       let l = s + costado * p.ancho;
       let r = s - costado * p.ancho;
@@ -716,16 +829,18 @@ export class Sintetizador {
   /** Se abre la válvula de escape del cilindro `i`: con cuánta fuerza sale el gas. */
   private explota(c: ConfigSonido, m: EstadoSonido, i: number, giro: number, fase: number): number {
     const p = c.caracter;
+    const sueno = this.sueno[i]!;
+    // Con las válvulas cerradas o sin chispa, por ese tubo no sale nada.
+    if (sueno === 1 || (sueno === 2 && m.descanso > 0.5)) return 0;
     const apagado = !m.encendido || (m.corte > 0.005 && this.azar() < m.corte);
     let f = 0.135;
     if (!apagado) {
-      f = (0.26 + 0.74 * this.gas) * (0.72 + 0.48 * Math.min(1, giro / 0.76)) * (1 + m.reentrada * 0.85) * (0.8 + 0.34 * this.carga);
+      f = (0.26 + 0.74 * this.gas) * (0.72 + 0.48 * Math.min(1, giro / 0.76)) * (1 + m.reentrada * 0.85) * (0.8 + 0.34 * this.carga) * (1 + 0.1 * m.descanso);
       // El mismo llenado que sacude el bloque en el dibujo.
-      f *= llenaCiclo(this.ciclo, i, c.temblor, this.gas);
-    } else if (m.encendido && this.petardo.f < 0.05 && this.azar() < 0.16 * p.petardos) {
-      this.petardoGrande = 0.45 + 0.55 * this.azar();
-      this.petardo.f = 0.55 + 0.9 * this.petardoGrande;
-      this.petardo.t = 0;
+      f *= llenaCiclo(this.ciclo, i, c.temblor, this.gas, c.cojera);
+    } else if (m.encendido && !this.revientan && this.azar() < 0.16 * p.petardos) {
+      const g = 0.45 + 0.55 * this.azar();
+      this.prender(0.55 + 0.9 * g, g, 0);
     }
     if (c.diesel) this.toc = apagado ? 0 : 0.75 + 0.25 * this.ruido();
     else if (this.esperaToc <= 0 && this.azar() < 0.4) {
@@ -764,13 +879,40 @@ export class Sintetizador {
       const nivel = c.rectos ? 0.075 : 0.017;
       y += (nota * (1 + 0.3 * Math.sin(this.faseEje)) * Math.min(1, giro / 0.3) + Math.sin(this.fasePinon) * 0.4 * Math.min(1, this.pinionHz / 300)) * nivel * this.canta * (0.6 + p.mecanico);
     }
+    if (c.cadena) {
+      // Los que unen dos cigüeñales nunca descansan: rectos, siempre con carga, y un poco descentrados.
+      this.faseCadena = vuelta(this.faseCadena, Math.min(this.fs * 0.2, (rpm / 60) * c.cadena.dientes));
+      const e = this.faseCadena;
+      y += (Math.sin(e) * 0.62 + Math.sin(2 * e) * 0.27 + Math.sin(3 * e + 0.8) * 0.12) * (1 + 0.35 * Math.sin((m.grados * Math.PI) / 180)) * Math.min(1, giro / 0.35) * (0.2 + 0.8 * this.carga) * c.cadena.nivel * (0.6 + p.mecanico);
+    }
+    if (c.electrico) {
+      // Los imanes jalan los dientes del estator: un silbido que sube con las vueltas y solo se oye haciendo fuerza, para empujar o para frenar.
+      this.electrico += (Math.abs(m.electrico) - this.electrico) * dt * 40;
+      if (this.electrico > 0.002) {
+        this.faseElectrico = vuelta(this.faseElectrico, Math.min(this.fs * 0.16, (rpm / 60) * c.electrico.porVuelta * 0.5));
+        const e = this.faseElectrico;
+        y += (Math.sin(e) * 0.24 + Math.sin(2 * e) * 0.6 + Math.sin(4 * e + 0.5) * 0.2) * Math.min(1, rpm / 900) * this.electrico ** 0.7 * c.electrico.nivel;
+      }
+    }
+    if (c.aspas && rpm > 30) {
+      // Cada cilindro empuja el aire al pasar: un tono al ritmo de los que pasan y, encima, el soplo que late con él.
+      this.faseAspas = vuelta(this.faseAspas, (rpm / 60) * c.aspas.cuantas);
+      const pasa = 0.5 + 0.5 * Math.sin(this.faseAspas);
+      y += (this.fAspas.paso(this.ruido()) * (0.35 + 1.5 * pasa * pasa) + 0.3 * Math.sin(this.faseAspas) + 0.12 * Math.sin(2 * this.faseAspas)) * c.aspas.nivel * Math.min(1.6, giro) ** 2.5;
+    }
+    this.latigo += (m.latigo - this.latigo) * dt * 12;
+    if (this.latigo > 0.003) {
+      this.faseCardan = vuelta(this.faseCardan, m.cardanHz);
+      y += (Math.sin(this.faseCardan) + 0.5 * Math.sin(2 * this.faseCardan) + 0.25 * Math.sin(3 * this.faseCardan)) * 0.16 * this.latigo;
+    }
     this.nitroso += (m.nitroso - this.nitroso) * dt * 60;
     if (this.nitroso > 0.003) y += this.fNitroso.paso(this.ruido()) * 0.16 * this.nitroso;
     this.arranca += ((m.arrancando ? 1 : 0) - this.arranca) * dt * 40;
     if (this.arranca > 0.003) {
       this.faseArranque = vuelta(this.faseArranque, c.arranqueHz * 0.081 + rpm * 0.12);
       this.fArranque.paso(Math.sin(this.faseArranque) * 0.7 + this.ruido() * 0.3, paraEstado(c.arranqueHz, this.fs), 0.28);
-      y += this.fArranque.banda * 0.34 * this.arranca;
+      // El eléctrico lo enciende de un tirón, sin el motor de arranque de siempre.
+      y += this.fArranque.banda * (c.electrico ? 0.05 : 0.34) * this.arranca;
     }
     this.faseCorrea = vuelta(this.faseCorrea, (rpm / 60) * 2.62);
     y += (Math.sin(this.faseCorrea) * 0.55 + Math.sin(this.faseCorrea * 2) * 0.24 + Math.sin(this.faseCorrea * 3) * 0.11) * p.mecanico * 0.03 * (0.3 + 0.7 * alto) * Math.min(1, rpm / 300);
@@ -786,6 +928,22 @@ export class Sintetizador {
         this.toc *= 0.993;
       }
     }
+    if (c.valvulas || m.flota > 0) this.flota += (m.flota - this.flota) * dt * 25;
+    if (c.valvulas || this.flota > 0.003) {
+      // Cada cilindro cierra dos veces por ciclo, admisión y escape: un tic por vuelta y cilindro, uno fuerte y uno flojo. Flotando, además rebotan en su asiento a destiempo.
+      const v = c.valvulas ?? { nivel: 0, hz: 2600, duraS: 0.0022 };
+      const antes = this.faseValvulas;
+      this.faseValvulas = vuelta(this.faseValvulas, (rpm / 60) * cil * 0.5);
+      if (rpm > 60 && (this.faseValvulas < antes || (antes < Math.PI && this.faseValvulas >= Math.PI))) this.tic = Math.max(this.tic, v.nivel * (this.faseValvulas < antes ? 1 : 0.72) * (0.85 + 0.3 * this.azar()));
+      if (this.flota > 0.003 && --this.esperaRebote <= 0) {
+        this.esperaRebote = (this.fs / Math.max(40, enciendeHz)) * (0.25 + 1.1 * this.azar());
+        this.tic = Math.max(this.tic, 0.55 * this.flota * (0.4 + 0.6 * this.azar()));
+      }
+      if (this.tic > 1e-4) {
+        y += this.fTic.paso(this.ruido() * this.tic) * 2.4;
+        this.tic *= 1 - dt / v.duraS;
+      }
+    }
     if (this.cascabel > 0.002) {
       y += this.fCascabel.paso(this.ruido() * this.cascabel) * 1.1;
       this.cascabel *= 1 - dt / 0.004;
@@ -794,12 +952,14 @@ export class Sintetizador {
       this.faseEstres = vuelta(this.faseEstres, enciendeHz * 2.5);
       y += Math.sin(this.faseEstres) * (0.55 + 0.45 * Math.sin(this.faseEstres * 3)) * m.estres * 0.11;
     }
-    if (c.soplador === 1) {
+    let aire = 0;
+    if (c.turbo) {
       const t = c.turboTamano / 100;
       this.giroTurbo += (m.soplo - this.giroTurbo) * dt * 7;
       const g = this.giroTurbo;
       this.faseSoplador = vuelta(this.faseSoplador, 3200 - 1200 * t + (8200 - 3200 * t) * g);
-      y += ((Math.sin(this.faseSoplador) * 0.72 + Math.sin(this.faseSoplador * 2) * 0.2) * 0.04 * g + this.fAire.paso(this.ruido()) * 0.03 * g * (0.3 + this.gas)) * c.nivelSoplador;
+      y += (Math.sin(this.faseSoplador) * 0.72 + Math.sin(this.faseSoplador * 2) * 0.2) * 0.04 * g * c.nivelSoplador;
+      aire = 0.03 * g * (0.3 + this.gas);
       if (this.soplo.f > 1e-4) {
         const tb = this.fs * 0.045;
         const x = this.soplo.t / tb;
@@ -807,11 +967,18 @@ export class Sintetizador {
         y += this.fSoplo.banda * this.soplo.f * Math.exp(-x * 1.7) * 2 * c.nivelSoplador;
         if (++this.soplo.t > tb * 5) this.soplo.f = 0;
       }
-    } else if (c.soplador === 2) {
-      this.faseSoplador = vuelta(this.faseSoplador, (rpm / 60) * 9.2);
-      const w = this.faseSoplador;
-      y += (Math.sin(w) * 0.6 + Math.sin(2 * w) * 0.35 + Math.sin(3 * w) * 0.15) * 0.1 * Math.min(1, giro) * (0.25 + 0.75 * this.gas) * c.nivelSoplador;
     }
+    const v = c.compresor;
+    if (v) {
+      this.compresor += (m.compresor - this.compresor) * dt * 18;
+      this.faseCompresor = vuelta(this.faseCompresor, Math.min(this.fs * 0.12, (rpm / 60) * v.porVuelta));
+      const w = this.faseCompresor;
+      const g = Math.min(1, giro);
+      const cuanto = g * (1 - v.crece + v.crece * g) * (0.25 + 0.75 * this.gas) * this.compresor;
+      y += (Math.sin(w) * v.peso[0] + Math.sin(2 * w) * v.peso[1] + Math.sin(3 * w) * v.peso[2] + Math.sin(4 * w) * v.peso[3]) * 0.1 * cuanto * c.nivelSoplador;
+      aire += v.aire * cuanto * (1 - v.late * (0.5 + 0.5 * Math.sin(w)));
+    }
+    if (aire > 1e-4) y += this.fAire.paso(this.ruido()) * aire * c.nivelSoplador;
     return y;
   }
 
@@ -862,11 +1029,30 @@ export class Sintetizador {
 
   /** Si un número roto se cuela, vacía todo: si no, el motor quedaría mudo para siempre. */
   private limpiar(): void {
-    for (const x of [...this.tubos, ...this.colas, ...this.camaras, ...this.sala, this.retraso, ...this.modos, ...this.eq[0], ...this.eq[1], ...this.aires[0], ...this.aires[1], this.sil1, this.sil2, this.cabina, this.fTurbulencia, this.fTurbulencia2, this.fTurbina, this.fRasgado, this.fCaja, this.fSub, this.fAdmision, this.fModos, this.fPetardo, this.fPetardo2, this.fBufido, this.fSoplo, this.fSincro, this.fNitroso, ...this.modosCaja, this.fAcople, this.fToc, this.fArranque, this.fClac, this.fCascabel, this.fAire, this.fBoom]) x.vacia();
+    for (const x of [...this.tubos, ...this.colas, ...this.camaras, ...this.sala, this.retraso, ...this.modos, ...this.eq[0], ...this.eq[1], ...this.aires[0], ...this.aires[1], this.sil1, this.sil2, this.fAspas, this.cabina, this.fTurbulencia, this.fTurbulencia2, this.fTurbina, this.fRasgado, this.fCaja, this.fSub, this.fAdmision, this.fModos, this.fPetardo, this.fPetardo2, this.fBufido, this.fSoplo, this.fSincro, this.fNitroso, ...this.modosCaja, this.fAcople, this.fToc, this.fArranque, this.fClac, this.fCascabel, this.fAire, this.fBoom]) x.vacia();
     for (const v of [this.lpTubo, this.vuelve, this.envA, this.envD, this.envE, this.banco, this.lpCola, this.lpCamara, this.radia]) v.fill(0);
-    this.continua = this.fondo = this.energia = this.ecoCamaras = 0;
+    this.continua = this.fondo = this.energia = this.ecoCamaras = this.oye = this.acerca = this.bajoCerca = this.bajoCerca2 = this.medios = 0;
   }
 }
+
+/**
+ * Pasa una vez por todo lo que puede sonar (arranque, cambios, petardos, corte, turbo, compresor, rotura) sin que se oiga. El navegador compila cada parte la primera vez que la usa,
+ * y eso tardaba más que un bloque de audio: el sonido se cortaba justo al meter primera o al soltar el gas.
+ */
+export function calentar(fs: number, c: ConfigSonido): void {
+  const izq = new Float32Array(128);
+  const der = new Float32Array(128);
+  const s = new Sintetizador(fs);
+  for (let i = 0; i < 360; i++) {
+    if (i % 120 === 0) s.configurar({ ...c, turbo: i < 240 || c.turbo, compresor: i < 240 ? { porVuelta: 6.5, peso: [0.5, 0.4, 0.2, 0.1], crece: 0.5, aire: 0.05, late: 0.5 } : c.compresor, rectos: i === 120, cadena: i < 240 ? { dientes: 28, nivel: 0.03 } : c.cadena, electrico: i < 240 ? { porVuelta: 24, nivel: 0.03 } : c.electrico, valvulas: i < 240 ? { nivel: 0.03, hz: 2400, duraS: 0.002 } : c.valvulas, aspas: i < 240 ? { cuantas: 9, nivel: 0.03 } : c.aspas, cojera: i === 0 ? { tipo: 'rotor', de: 2 } : c.cojera });
+    const u = (i % 120) / 120;
+    const gas = i % 90 < 50 ? 1 : 0;
+    if (i % 13 === 0) s.golpe({ tipo: GOLPES[(i / 13) % GOLPES.length]!, fuerza: 0.8 });
+    s.fijar({ ...EN_SILENCIO, rpm: c.rpmCorte * (0.1 + 0.9 * u), grados: i * 97.3, gas, carga: gas * 0.9, corte: i % 60 > 50 ? 0.6 : 0, descanso: i % 50 > 40 ? 1 : 0, encendido: u > 0.1, arrancando: u <= 0.1, petardeo: gas ? 0 : 0.9, reentrada: i % 40 === 0 ? 1 : 0, estres: u > 0.8 ? 0.5 : 0, flota: u > 0.9 ? 0.5 : 0, soplo: u, compresor: u, dientes: u > 0.2 ? 13 + 0.5 * (i % 3) : 0, pinionHz: 300 * u, parCaja: gas, cardanHz: 60 * u, latigo: u > 0.7 ? 0.4 : 0, despierta: u > 0.6 ? 1 : 0, nitroso: u > 0.6 ? 1 : 0, electrico: gas ? 1 : -0.6, detona: u > 0.5 ? 1 : 0 });
+    s.procesar(izq, der);
+  }
+}
+const GOLPES: readonly TipoGolpe[] = ['ladrido', 'horquilla', 'sincro', 'dientes', 'acople', 'bufido', 'petardo', 'holgura', 'soplo', 'dientes', 'petardo', 'sincro', 'revienta'];
 
 const ff380 = (fs: number) => (2 * Math.PI * 380) / fs;
 const ff430 = (fs: number) => (2 * Math.PI * 430) / fs;

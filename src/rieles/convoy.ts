@@ -42,6 +42,11 @@ export function grafoConPrefijo(grafo: GrafoVehiculo, prefijo: string): GrafoVeh
     u.a.pieza = p(u.a.pieza);
     u.b.pieza = p(u.b.pieza);
   }
+  for (const x of g.giros ?? []) {
+    x.uid = p(x.uid);
+    x.a.pieza = p(x.a.pieza);
+    x.b.pieza = p(x.b.pieza);
+  }
   for (const c of g.cables) {
     c.uid = p(c.uid);
     c.desde = p(c.desde);
@@ -85,6 +90,9 @@ export function armarGrafoConvoy(convoy: ConvoyEnVia, taller: GrafoVehiculo, pla
     cables: partes.flatMap((g) => g.cables),
     controles: partes.flatMap((g) => g.controles),
   };
+  const giros = partes.flatMap((g) => g.giros ?? []);
+  if (giros.length) grafo.giros = giros;
+  if (primera.irrompible) grafo.irrompible = true;
   if (primera.logica) grafo.logica = primera.logica;
   return { grafo, creacionDe, piezasDe };
 }

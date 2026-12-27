@@ -146,8 +146,8 @@ describe('entradas', () => {
     expect(activa(b, 'cierra')).toBe(false);
   });
 
-  it('el contrato tiene 9 sensores y la lógica de estas pruebas los cubre todos', () => {
-    expect(SENSORES_LOGICA).toHaveLength(9);
+  it('el contrato tiene 10 sensores: 9 los cubren estas pruebas, y `marcha`, `tests/unit/marchas/logica.test.ts`', () => {
+    expect(SENSORES_LOGICA).toHaveLength(10);
   });
 });
 

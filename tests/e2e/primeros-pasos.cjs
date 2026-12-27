@@ -195,7 +195,7 @@ async function abrirEjemplo(page, k, tactil, id, respuesta) {
   await accion('[data-prueba="primeros-mas"]');
   await accion('[data-prueba="abrir-ejemplos"]');
   const tarjetas = await page.locator('[data-prueba="hoja-ejemplos"] [data-ejemplo]').count();
-  afirmar(tarjetas === 7, `la hoja «Ejemplos» muestra ${tarjetas} ejemplos con su línea de qué enseña`);
+  afirmar(tarjetas === 8, `la hoja «Ejemplos» muestra ${tarjetas} ejemplos con su línea de qué enseña`);
   const piezasAntes = await k.piezas();
   await accion(`[data-prueba="ejemplo-${id}"]`);
   if (piezasAntes > 0) {

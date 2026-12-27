@@ -1,8 +1,9 @@
 // Contrato del nodo `manejo-vehiculo` (MAPA.md): órdenes por pieza activa en cada paso.
 import type { Uid } from './comunes';
+import type { PedidoMarcha } from './transmision';
 
-/** `actuador` (F4, D-39): lleva una bisagra con motor o un pistón a `objetivo`. */
-export type TipoOrden = 'acelerar' | 'frenar' | 'girar' | 'empujar' | 'cabeceo' | 'guinada' | 'actuador';
+/** `actuador` (F4, D-39): lleva una bisagra con motor o un pistón a `objetivo`. `marcha` (F19, D-179): cambia la marcha de una caja (`OrdenPieza.marcha`). */
+export type TipoOrden = 'acelerar' | 'frenar' | 'girar' | 'empujar' | 'cabeceo' | 'guinada' | 'actuador' | 'marcha';
 
 export interface OrdenPieza {
   pieza: Uid;
@@ -27,6 +28,8 @@ export interface OrdenPieza {
    * Ausente: el banco frena como antes de F6.
    */
   cargaNm?: number;
+  /** Solo en órdenes `marcha` (F19, D-179): subir, bajar o la marcha que se pone. Cuenta una vez, en el paso en que llega. La `intensidad` no cuenta. */
+  marcha?: PedidoMarcha;
 }
 
 export interface OrdenesPiezas {

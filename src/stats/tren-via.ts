@@ -7,6 +7,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { ANCHO_VIA_M, PENDIENTE_MAX_PCT, TOLERANCIA_ANCHO_M } from '../contratos/rieles';
 import { COEF_RODADURA } from '../fisica/constantes';
 import { masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
+import { arbolesDeGiro, conMasaDeTransmision } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import { planTren } from '../fisica/tren-motriz';
@@ -34,11 +35,14 @@ function ruedasDeTren(grafo: GrafoVehiculo, def: BuscarDef): { todas: Uid[]; mot
   const todas = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'rueda-tren' && bis.has(p.uid)).map((p) => p.uid);
   const conAcelerar = new Set(grafo.controles.filter((c) => c.accion === 'acelerar').map((c) => c.pieza));
   const porCamino = new Set(planTren(grafo, def).motores.flatMap((m) => m.ramas.map((r) => r.rueda)));
-  return { todas, motrices: todas.filter((u) => conAcelerar.has(u) || porCamino.has(u)) };
+  const porTransmision = new Set(arbolesDeGiro(grafo, def).flatMap((a) => a.ruedas));
+  return { todas, motrices: todas.filter((u) => conAcelerar.has(u) || porCamino.has(u) || porTransmision.has(u)) };
 }
 
 /** Los datos del tren para estimar sus cifras y para «Falta fuerza» (D-36) con la masa de todo el tren. */
-export function datosTrenVia(grafo: GrafoVehiculo, def: BuscarDef): DatosTrenVia {
+export function datosTrenVia(completo: GrafoVehiculo, deCatalogo: BuscarDef): DatosTrenVia {
+  // F19: con la masa de su transmisión armada, si tiene.
+  const { grafo, def } = conMasaDeTransmision(completo, deCatalogo);
   const { todas, motrices } = ruedasDeTren(grafo, def);
   const masa = grafo.piezas.reduce((s, p) => s + (def(p.tipo) ? masaPiezaKg(def(p.tipo)!, p) : 0), 0);
   const par = cifrasTren(grafo, def).parRueda;

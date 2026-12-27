@@ -1,5 +1,5 @@
 // Taller de motores (F21) · el sintetizador en el hilo de audio (AudioWorklet).
-import { Sintetizador, type ConfigSonido, type EstadoSonido, type GolpeSonido } from './sintesis';
+import { Sintetizador, calentar, type ConfigSonido, type EstadoSonido, type GolpeSonido } from './sintesis';
 
 declare const sampleRate: number;
 declare class AudioWorkletProcessor {
@@ -11,12 +11,16 @@ export type MensajeMotor = { config: ConfigSonido } | { estado: EstadoSonido } |
 
 class ProcesadorMotor extends AudioWorkletProcessor {
   private readonly s = new Sintetizador(sampleRate);
+  private frio = true;
   constructor() {
     super();
     this.port.onmessage = (e: MessageEvent<MensajeMotor>) => {
       const m = e.data;
-      if ('config' in m) this.s.configurar(m.config);
-      else if ('estado' in m) this.s.fijar(m.estado);
+      if ('config' in m) {
+        if (this.frio) calentar(sampleRate, m.config);
+        this.frio = false;
+        this.s.configurar(m.config);
+      } else if ('estado' in m) this.s.fijar(m.estado);
       else this.s.golpe(m.golpe);
     };
   }

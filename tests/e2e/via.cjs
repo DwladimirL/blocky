@@ -190,7 +190,9 @@ async function laptop(browser) {
   afirmar(true, '«Probar en la vía» arranca la prueba');
   await esperar(500);
   await foto(page, 'laptop-prueba-con-via');
-  afirmar(await page.isVisible('[data-prueba="hud-via"]'), 'en la prueba, el HUD tiene el botón Vía');
+  await page.click('[data-prueba="primeros-mas"]');
+  afirmar(await page.isVisible('[data-prueba="menu-mas"] [data-prueba="boton-via"]'), 'en la prueba, «Más» tiene el botón Vía (D-179)');
+  await page.keyboard.press('Escape');
   await page.focus('#bl-lienzo');
   await page.keyboard.press('KeyV');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'via', null, { timeout: 5000 });

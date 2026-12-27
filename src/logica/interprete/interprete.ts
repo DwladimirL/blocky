@@ -8,13 +8,15 @@ import type { AccionesEntrada, BotonEntrada } from '../../contratos/entrada';
 import { BOTONES_GRUPO } from '../../contratos/entrada';
 import type { Telemetria } from '../../contratos/fisica';
 import type { BloqueLogica, BuscarDef, EstadoLogica, InternoEstado, LecturaEstado, LogicaVehiculo, MandoEstado, ProblemaLogica, SalidaEstado, UnidadLogica } from '../../contratos/logica';
-import { esSalida, salidasEjecutables, TOLERANCIA_IGUAL, TOPE_BLOQUES_POR_PASO, UNIDAD_DE_SENSOR, unidadLogicaDeActuador, validarLogica } from '../../contratos/logica';
+import { esSalida, leerSensorMarcha, salidasEjecutables, TOLERANCIA_IGUAL, TOPE_BLOQUES_POR_PASO, UNIDAD_DE_SENSOR, unidadLogicaDeActuador } from '../../contratos/logica';
 import { normalizarNombre } from '../../contratos/nombres';
 import type { OrdenPieza } from '../../contratos/ordenes';
+import { MAX_MARCHAS, REVERSA } from '../../contratos/transmision';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { PASO_FISICA_S } from '../../fisica/constantes';
 import { TOLERANCIA_GRADOS, TOLERANCIA_M } from '../../fisica/puras';
 import { configuracionDeActuador } from '../../stats/mecanismo';
+import { conCajaPuesta, problemasDeLogica } from '../lenguaje/marcha';
 
 /** Cuántas veces, como mucho, se vuelve a evaluar un paso para que `llego` no mienta justo cuando la lógica cambia el objetivo de un actuador (ver `avanzar`). */
 const PASADAS_MAX = 3;
@@ -42,6 +44,7 @@ export interface ResultadoLogica {
 export class InterpreteLogica {
   /** Los problemas de `validarLogica` sobre este vehículo: las salidas con un problema (o con un bloque con problema detrás) no corren; las demás sí. */
   readonly problemas: ProblemaLogica[];
+  private readonly logica: LogicaVehiculo;
   private readonly bloques: Compilado[];
   private readonly indice = new Map<string, number>();
   /** Posiciones de las salidas que corren, en el orden de `bloques` (su prioridad). */
@@ -76,11 +79,12 @@ export class InterpreteLogica {
   private ultimo: EstadoLogica;
 
   constructor(
-    private readonly logica: LogicaVehiculo,
+    logica: LogicaVehiculo,
     private readonly grafo: GrafoVehiculo,
     private readonly def: BuscarDef,
   ) {
-    this.problemas = validarLogica(logica, grafo, def);
+    this.logica = logica = conCajaPuesta(logica, grafo, def);
+    this.problemas = problemasDeLogica(logica, grafo, def);
     for (const p of grafo.piezas) this.piezas.set(p.uid, p);
     for (const c of grafo.controles) this.invertir.set(`${c.pieza}|${c.accion}`, c.invertir);
     logica.bloques.forEach((b, i) => this.indice.set(b.id, i));
@@ -386,6 +390,14 @@ export class InterpreteLogica {
       case 'mandar-pieza': {
         const cuando = x(0);
         const dinamico = ent.length >= 2 && ent[1]! >= 0;
+        if (b.tipo === 'mandar-pieza' && b.parametros.orden === 'marcha') {
+          const { marcha } = b.parametros;
+          const cual = dinamico ? Math.max(REVERSA, Math.min(MAX_MARCHAS, Math.round(x(1)))) : typeof marcha === 'number' ? marcha : NaN;
+          this.valorSalida[i] = cual;
+          v[i] = cuando === 1 && (typeof marcha === 'string' || !Number.isNaN(cual)) ? 1 : 0;
+          this.sig[o] = v[i]!;
+          break;
+        }
         const fijo = b.tipo === 'mover-actuador' ? b.parametros.objetivo : b.parametros.intensidad;
         let valor = dinamico ? x(1) : (fijo ?? NaN);
         if (b.tipo === 'mandar-pieza' && !Number.isNaN(valor)) valor = Math.max(b.parametros.orden === 'frenar' ? 0 : -1, Math.min(1, valor));
@@ -428,6 +440,14 @@ export class InterpreteLogica {
           return NaN;
         }
         return tel.rpmMotor;
+      case 'marcha': {
+        const l = leerSensorMarcha({ transmisiones: tel.transmisiones?.filter((t) => t.marchas > 0) });
+        if (l.valor === null) {
+          this.motivos[i] = l.motivo;
+          return NaN;
+        }
+        return l.valor;
+      }
       case 'energia':
         if (tel.energiaFraccion === undefined) {
           this.motivos[i] = 'el vehículo no tiene batería ni tanque';
@@ -512,6 +532,12 @@ export class InterpreteLogica {
     }
     if (b.tipo !== 'mandar-pieza') throw new Error('una salida ganadora solo puede ser mover-actuador o mandar-pieza');
     const uid = b.parametros.pieza!;
+    if (b.parametros.orden === 'marcha') {
+      // F19 (D-179): subir y bajar cuentan una vez, al encenderse; mientras sigue encendida la orden sale sin marcha y no pide nada. `sig` guarda lo del paso anterior: ya se cambió con `est`.
+      const recien = this.sig[g.salida * LUGARES] !== 1;
+      const marcha = typeof b.parametros.marcha === 'string' ? (recien ? b.parametros.marcha : undefined) : valor;
+      return { pieza: uid, tipo: 'marcha', intensidad: 0, demandaW: 0, origen: 'logica', ...(marcha === undefined ? {} : { marcha }) };
+    }
     const consumo = this.def(this.piezas.get(uid)?.tipo ?? '')?.energia.consumoW ?? 0;
     const orden = b.parametros.orden;
     // Una pieza montada invertida para esta acción (`AsignacionControl.invertir`) también lo está para la lógica: «acelerar» siempre es hacia adelante.

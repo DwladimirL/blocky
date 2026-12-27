@@ -374,7 +374,7 @@ export class SeguidorVuelo {
    * aviso «Falta fuerza», que solo sale a fondo.
    */
   leer(
-    telemetria: Pick<Telemetria, 'altitudM'> & Partial<Pick<Telemetria, 'inclinacionGrados' | 'velocidadKmh' | 'actuadores' | 'ejesBanco'>>,
+    telemetria: Pick<Telemetria, 'altitudM'> & Partial<Pick<Telemetria, 'inclinacionGrados' | 'velocidadKmh' | 'actuadores' | 'ejesBanco' | 'transmisiones'>>,
     balance: Pick<BalanceEnergia, 'cargaTotalWh' | 'capacidadTotalWh'>,
     ahoraMs: number,
     acelerador = 0,
@@ -389,7 +389,7 @@ export class SeguidorVuelo {
       this.mecanismos?.reiniciar();
     }
     const faltaFuerza =
-      this.faltaFuerza?.leer({ acelerador, inclinacionGrados: telemetria.inclinacionGrados ?? NaN, velocidadKmh: telemetria.velocidadKmh ?? NaN, velocidadVerticalMs: v, ahoraMs }) ?? null;
+      this.faltaFuerza?.leer({ acelerador, inclinacionGrados: telemetria.inclinacionGrados ?? NaN, velocidadKmh: telemetria.velocidadKmh ?? NaN, velocidadVerticalMs: v, ahoraMs, ...(telemetria.transmisiones ? { transmisiones: telemetria.transmisiones } : {}) }) ?? null;
     const datos = datosVuelo({ telemetria, velocidadVerticalMs: v, altitudMaxM: this.altitudMaxM, balance, hoja: this.hoja, conVuelo: this.conVuelo, faltaFuerza });
     if (this.mecanismos) datos.mecanismos = this.mecanismos.leer(telemetria, ahoraMs);
     return datos;

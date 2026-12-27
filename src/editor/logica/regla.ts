@@ -10,6 +10,7 @@ import type { Uid } from '../../contratos/comunes';
 import type { BloqueLogica, LogicaVehiculo, ModoTecla, OperadorComparar, SensorLogica, UnidadLogica } from '../../contratos/logica';
 import { esSalida, UNIDAD_DE_SENSOR } from '../../contratos/logica';
 import type { TipoOrden } from '../../contratos/ordenes';
+import { MAX_MARCHAS, REVERSA, type PedidoMarcha } from '../../contratos/transmision';
 
 export type SensorNumerico = Exclude<SensorLogica, 'posicion' | 'llego'>;
 
@@ -37,6 +38,8 @@ export interface CuandoRegla {
 export type EntoncesRegla =
   | { tipo: 'mover'; pieza?: Uid; objetivo: number; rampaS: number }
   | { tipo: 'potencia'; pieza?: Uid; orden: TipoOrden; intensidad: number; rampaS: number }
+  /** F19 (D-179): subir o bajar una marcha, o poner una. Sin `pieza`, la primera caja del vehículo. */
+  | { tipo: 'marcha'; pieza?: Uid; marcha: PedidoMarcha }
   | { tipo: 'modo'; a: string | null };
 
 export interface ReglaSencilla {
@@ -70,6 +73,7 @@ export const RANGO_SENSOR: Record<SensorNumerico, RangoBarra> = {
   inclinacion: { min: -90, max: 90, paso: 5, unidad: '°', decimales: 0 },
   aceleracion: { min: -5, max: 5, paso: 0.1, unidad: 'g', decimales: 1 },
   rpm: { min: 0, max: 10000, paso: 100, unidad: 'rpm', decimales: 0 },
+  marcha: { min: REVERSA, max: MAX_MARCHAS, paso: 1, unidad: '', decimales: 0 },
   energia: { min: 0, max: 100, paso: 5, unidad: '%', decimales: 0 },
   tiempo: { min: 0, max: 600, paso: 0.1, unidad: 's', decimales: 1 },
 };
@@ -82,6 +86,7 @@ export const NOMBRE_SENSOR: Record<SensorNumerico, string> = {
   inclinacion: 'Inclinación',
   aceleracion: 'Aceleración',
   rpm: 'rpm del motor',
+  marcha: 'Marcha',
   energia: 'Energía',
   tiempo: 'Tiempo',
 };
@@ -93,6 +98,7 @@ export const SUJETO_SENSOR: Record<SensorNumerico, string> = {
   inclinacion: 'la inclinación',
   aceleracion: 'la aceleración',
   rpm: 'las rpm del motor',
+  marcha: 'la marcha',
   energia: 'la energía',
   tiempo: 'el tiempo desde que empezó la prueba',
 };
@@ -236,6 +242,10 @@ export function leerRegla(logica: LogicaVehiculo, idSalida: string): ReglaSencil
       return r ? { cuando, entonces: { tipo: 'mover', ...(s.parametros.pieza ? { pieza: s.parametros.pieza } : {}), objetivo: r.valor, rampaS: r.rampaS }, ...nota } : null;
     }
     case 'mandar-pieza': {
+      if (s.parametros.orden === 'marcha') {
+        const { pieza, marcha } = s.parametros;
+        return s.entradas.length === 1 && marcha !== undefined ? { cuando, entonces: { tipo: 'marcha', ...(pieza ? { pieza } : {}), marcha }, ...nota } : null;
+      }
       if (s.entradas.length === 1 && s.parametros.intensidad !== undefined) {
         return { cuando, entonces: { tipo: 'potencia', ...(s.parametros.pieza ? { pieza: s.parametros.pieza } : {}), orden: s.parametros.orden, intensidad: s.parametros.intensidad, rampaS: 0 }, ...nota };
       }
@@ -309,7 +319,8 @@ const slug = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/
 function ponerTermino(c: Constructor, t: TerminoRegla, o: OpcionesConstruir): string {
   const e = t.entrada;
   const numerico = (sensorId: string, op: OperadorComparar, valor: number, apaga: number | undefined, unidad: UnidadLogica): string => {
-    const conHisteresis = op === '>' || (op === '<' && apaga !== undefined && apaga !== valor);
+    // Una marcha es un número entero: sin otro valor donde apagarse, compara y ya («más de 3» se apaga en 3).
+    const conHisteresis = (op === '>' && (t.entrada.tipo !== 'sensor' || t.entrada.sensor !== 'marcha' || (apaga !== undefined && apaga !== valor))) || (op === '<' && apaga !== undefined && apaga !== valor);
     if (conHisteresis) {
       const otro = apaga ?? valor;
       // Con `>` se apaga bajo el umbral o en él; con `<`, sobre él: `validar` de la forma (enciende >= apaga sube, enciende < apaga baja) hace el resto.
@@ -376,6 +387,8 @@ function ponerRegla(c: Constructor, regla: ReglaSencilla, idSalida: string, o: O
       }
       return { id: idSalida, tipo: 'mandar-pieza', parametros: { ...base, intensidad: e.intensidad }, entradas: [cond], ...nota };
     }
+    case 'marcha':
+      return { id: idSalida, tipo: 'mandar-pieza', parametros: { ...(e.pieza ? { pieza: e.pieza } : {}), orden: 'marcha', marcha: e.marcha }, entradas: [cond], ...nota };
     case 'modo':
       return { id: idSalida, tipo: 'cambiar-modo', parametros: e.a !== null ? { a: e.a } : {}, entradas: [cond], ...nota };
   }

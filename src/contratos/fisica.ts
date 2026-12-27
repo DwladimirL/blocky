@@ -2,6 +2,8 @@
 import type { PuntoCurvaMotor } from './catalogo';
 import type { Quat, Uid, Vec3 } from './comunes';
 import type { EstadoEnganche, EstadoTren, GuiaRuedaTren } from './rieles';
+import type { TelemetriaTransmision } from './transmision';
+import type { ArticulacionRigida } from './vivos';
 
 export interface EstadoCuerpo {
   id: number;
@@ -110,6 +112,10 @@ export interface Telemetria {
    * las que se cortaron), el golpe y lo que aguantaban las uniones, en N, y todas las piezas que quedaron sueltas. Ausente sin `?f13` o sin nada suelto.
    */
   soltadas?: SoltadaPrueba[];
+  /** F19 (D-172, D-179, D-180, aditivo): marcha, vueltas, patinaje, uso y roturas de cada transmisión armada, una por motor. Ausente sin ninguna. */
+  transmisiones?: TelemetriaTransmision[];
+  /** F19 (D-178, aditivo): las articulaciones que quedaron rígidas al empezar o durante esta prueba, con su pieza y su razón. Se suman y no salen: las que llegan con `se-abrio` son las que quedaron rígidas durante ella. Ausente sin ninguna. */
+  articulacionesRigidas?: ArticulacionRigida[];
 }
 
 /** F13 (BL-T13-CIERRE-B): una pieza que se soltó en la prueba por un golpe, con su cifra (golpe contra capacidad). */

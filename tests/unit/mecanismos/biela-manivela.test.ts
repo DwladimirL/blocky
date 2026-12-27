@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BANCO } from '../../../src/mundo/escenarios';
 import { iniciarRapier, Mesa, suelo } from '../actuadores/ayudas';
 import { bielaManivela, desplazamientoTeorico } from './ayudas';
-import { mecanismosEnVivo } from '../../../src/rendimiento/ajustes';
 
 const R = 0.2;
 const L = 0.7;
@@ -52,8 +51,10 @@ describe('biela-manivela armada con «Unir»', () => {
     m.liberar();
   });
 
-  it('fuera del banco el mecanismo queda rígido: el pistón no se mueve respecto de la bancada', () => {
-    const m = new Mesa(bielaManivela(), suelo());
+  it('fuera del banco, sin `viva` (un plano de antes de F19) el mecanismo queda rígido: el pistón no se mueve respecto de la bancada', () => {
+    const g = bielaManivela();
+    for (const u of g.uniones) delete u.viva;
+    const m = new Mesa(g, suelo());
     m.correr(30);
     const y0 = m.cuerpoDe('p1').posicion[1]! - m.cuerpoDe('b1').posicion[1]!;
     m.correr(240, { m1: 0 });
@@ -71,9 +72,5 @@ describe('biela-manivela armada con «Unir»', () => {
     m.correr(240, { m1: 0 });
     expect(Math.abs(m.actuador('m1').posicion - a0)).toBeGreaterThan(180);
     m.liberar();
-  });
-
-  it('el ajuste vale apagado sin navegador (Node)', () => {
-    expect(mecanismosEnVivo()).toBe(false);
   });
 });

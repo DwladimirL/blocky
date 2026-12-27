@@ -65,7 +65,7 @@ export class ModoTexto {
     private readonly ganchos: GanchosModoTexto,
     private readonly panel: HTMLElement,
   ) {
-    this.elemento = el('div', 'bl-texto-modo');
+    this.elemento = el('div', 'bl-texto-modo bl-logica-texto');
     const cuerpo = el('div', 'bl-logica__cuerpo bl-texto-modo__cuerpo');
     this.caja = el('div', 'bl-texto code', undefined, { 'data-prueba': 'texto' });
     this.espejo = el('div', 'bl-texto__espejo', undefined, { 'aria-hidden': 'true' });
@@ -282,10 +282,11 @@ export class ModoTexto {
       ['tecla 2 · mientras tecla 2 · tecla 2 pulsada', 'alternada, mantenida o solo al pulsar'],
       ['modo sport · modos: normal, sport', 'el modo activo; la lista de modos (el primero arranca)'],
       ['base llegó · posición de base', 'un actuador llegó a su objetivo; dónde está'],
-      ['velocidad (km/h) · altitud (m) · inclinación (°) · aceleración (g) · rpm · energía (%) · tiempo (s)', 'sensores, siempre con su unidad'],
+      ['velocidad (km/h) · altitud (m) · inclinación (°) · aceleración (g) · rpm · marcha (R, N, 1…) · energía (%) · tiempo (s)', 'sensores, siempre con su unidad'],
       ['> 200 km/h, hasta bajar de 190 km/h', 'umbral que no parpadea'],
       ['…, después de 1 s · …, apagar tras 2 s', 'esperas'],
       ['aleta a 30° · motor a 0,5 · "Rueda 1" frenar a 1 · modo siguiente', 'acciones'],
+      ['marcha sube · marcha baja · marcha a 4', 'la caja de cambios, que queda en Manual; con varias, primero su nombre'],
     ]) {
       const p = el('p');
       p.append(el('code', 'bl-ayuda-logica__codigo', a), document.createTextNode(` — ${b}`));

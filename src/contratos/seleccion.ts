@@ -8,7 +8,8 @@ import { PASO_CUADRICULA_FINO_M } from './conectores';
 import type { FormaRasgo } from './rasgos';
 import type { IdArista, IdCara, IdVertice, MallaPieza } from './malla';
 import { idArista, leerIdArista } from './malla';
-import type { GrafoVehiculo, PiezaColocada } from './vehiculo';
+import { camposAMano } from './transmision';
+import type { GrafoVehiculo, PiezaColocada, Union } from './vehiculo';
 import { CELDA_M, MAX_PUNTOS_CONTROL } from './vehiculo';
 
 // — La selección —
@@ -281,6 +282,8 @@ export function tieneAjuste(d: DefinicionPieza | undefined): boolean {
   if (d.cinta) return true;
   // F13 (BL-VR-16, aditivo): la Hélice se ajusta (diámetro y paso, `Helice.md` HE3).
   if (d.helice) return true;
+  // F19 (BL-T19-PIEZAS, aditivo): el acople, la caja, el cardán y el diferencial se ajustan (`Transmision.md`).
+  if (d.piezaTransmision) return true;
   return d.acople?.clase === 'engranaje' && !!d.acople.escape;
 }
 
@@ -411,6 +414,14 @@ export interface ContextoAcciones {
     /** Se llegó a la pieza elegida con «Verlas». */
     viendoSueltas?: boolean;
   };
+  /** F19 (D-174, D-177, D-178): las acciones que da `accionesF19Para`. La que no está en `listas` no sale. */
+  f19?: {
+    listas?: readonly IdAccionF19[];
+    /** Las uniones que son articulaciones hechas a mano (no el eje de una rueda): las calcula el bloque VIVOS. */
+    articulaciones?: readonly Uid[];
+    /** ¿Es esta pieza un acople, una caja, un cardán o un diferencial? */
+    esDeTransmision?: (uid: Uid) => boolean;
+  };
 }
 
 const MOTIVO_FALTANTE = 'Su tipo ya no está en el catálogo: solo se puede quitar.';
@@ -477,9 +488,10 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
  * F13 (D-121, BL-VR-19): ¿hay daño en lo elegido? Una pieza abollada (`dano`) o una unión rota (`rota: true`) que toca alguna de estas piezas: lo mismo que
  * quita «Reparar» (`reparar` de `src/vehiculo/dano.ts`). Pura.
  */
-export function hayDanoEn(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones'>, uids: readonly Uid[]): boolean {
+export function hayDanoEn(grafo: Pick<GrafoVehiculo, 'piezas' | 'uniones' | 'giros'>, uids: readonly Uid[]): boolean {
   const s = new Set(uids);
-  return grafo.piezas.some((p) => s.has(p.uid) && p.dano !== undefined) || grafo.uniones.some((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza)));
+  // F19 (BL-T19-PIEZAS, aditivo): un giro roto (`Giro.rota`) cuenta como una unión rota.
+  return grafo.piezas.some((p) => s.has(p.uid) && p.dano !== undefined) || [...grafo.uniones, ...(grafo.giros ?? [])].some((u) => u.rota === true && (s.has(u.a.pieza) || s.has(u.b.pieza)));
 }
 
 /**
@@ -1232,6 +1244,57 @@ export function accionesF18Para(piezas: readonly Uid[], grafo: GrafoVehiculo, co
   const conjunto = elegidas[0]?.conjunto;
   const entero = conjunto !== undefined && elegidas.every((p) => p.conjunto === conjunto) && grafo.piezas.every((p) => p.conjunto !== conjunto || piezas.includes(p.uid));
   if (lista('convertirEnKit') && mesa === null && entero) r.push(accion('convertirEnKit', 'mas'));
+  return r;
+}
+
+// — F19: el eje fijo, lo que queda rígido al manejar y las medidas que siguen al motor (D-174, D-177, D-178, BL-T19-CONTRATOS) —
+
+/**
+ * Las acciones nuevas de F19 en la barra contextual. `fijoAlEje` y `rigidaAlManejar` alternan (`AccionSeleccion.activa`); `aLaMedida` devuelve al motor las medidas cambiadas a mano.
+ */
+export const ACCIONES_F19 = ['fijoAlEje', 'rigidaAlManejar', 'aLaMedida'] as const;
+export type IdAccionF19 = (typeof ACCIONES_F19)[number];
+export const ETIQUETAS_F19: Record<IdAccionF19, string> = { fijoAlEje: 'Fijo al eje', rigidaAlManejar: 'Rígida al manejar', aLaMedida: 'A la medida' };
+/** El nombre del botón cuando ya está fijo: lo que hace al tocarlo. */
+export const ETIQUETA_GIRA_SUELTO = 'Gira suelto';
+
+export interface AccionF19 extends Omit<AccionSeleccion, 'id'> {
+  id: IdAccionF19;
+}
+
+/** Las uniones de una pieza por su agujero con el eje que la atraviesa, sueltas (`bisagra`) o fijas a él (`fija`). Pura. */
+export function unionesConSuEje(pieza: Uid, grafo: Pick<GrafoVehiculo, 'uniones'>): Union[] {
+  return grafo.uniones.filter((u) => {
+    if (!u.conector || (u.tipo !== 'bisagra' && u.tipo !== 'fija')) return false;
+    const [mia, otra] = u.a.pieza === pieza ? [u.conector.a, u.conector.b] : u.b.pieza === pieza ? [u.conector.b, u.conector.a] : [];
+    return mia?.clase === 'agujero' && otra?.clase === 'eje';
+  });
+}
+
+/**
+ * Las de F19 para lo elegido, en el orden de la barra. Solo salen las que están en `contexto.f19.listas`: «Fijo al eje», con una pieza puesta en un eje; «Rígida al manejar», si algo de lo
+ * elegido se une con una articulación hecha a mano; «A la medida», con una pieza de la transmisión, apagada si ya lo está. Pura.
+ */
+export function accionesF19Para(piezas: readonly Uid[], grafo: GrafoVehiculo, contexto: ContextoAcciones = {}): AccionF19[] {
+  const f19 = contexto.f19;
+  const elegidas = grafo.piezas.filter((p) => piezas.includes(p.uid));
+  if (!elegidas.length || !f19) return [];
+  const r: AccionF19[] = [];
+  const poner = (id: IdAccionF19, mas: Partial<AccionF19> = {}) => {
+    if (f19.listas?.includes(id)) r.push({ id, etiqueta: ETIQUETAS_F19[id], herramienta: null, disponible: true, lugar: 'barra', ...mas });
+  };
+  const sola = elegidas.length === 1 ? elegidas[0]! : null;
+  const ejes = sola ? unionesConSuEje(sola.uid, grafo) : [];
+  if (ejes.length) {
+    const activa = ejes.every((u) => u.tipo === 'fija');
+    poner('fijoAlEje', { activa, ...(activa ? { etiqueta: ETIQUETA_GIRA_SUELTO } : {}) });
+  }
+  const suyas = grafo.uniones.filter((u) => f19.articulaciones?.includes(u.uid) && (piezas.includes(u.a.pieza) || piezas.includes(u.b.pieza)));
+  if (suyas.length) poner('rigidaAlManejar', { activa: suyas.every((u) => u.viva !== true) });
+  if (sola && f19.esDeTransmision?.(sola.uid)) {
+    const aMano = camposAMano(sola.transmision).length > 0;
+    poner('aLaMedida', { disponible: aMano, ...(aMano ? {} : { motivo: 'Ya sigue a tu motor.' }) });
+  }
   return r;
 }
 

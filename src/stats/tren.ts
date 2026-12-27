@@ -13,6 +13,9 @@ import { calcularTren, planTren } from '../fisica/tren-motriz';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
+import { arbolesDeGiro, datosDeMotor, estimarTransmision, grafoSinBridas, type TransmisionEstimada } from '../transmision';
+import { REVERSA } from '../contratos/transmision';
+import { parDeLaQueMasEmpuja } from './transmision';
 
 export const CLAVES_TREN = ['parRueda', 'aceleracion'] as const;
 export type ClaveTren = (typeof CLAVES_TREN)[number];
@@ -75,7 +78,7 @@ export function motoresConCombustible(grafo: GrafoVehiculo, def: BuscarDef, litr
   const gruposConCombustible = new Set<number>();
   for (const p of grafo.piezas) if (esTanque(p.tipo, def) && (litros[p.uid] ?? 0) > 0) gruposConCombustible.add(grupo.get(p.uid)!);
   const conCombustible = (uid: Uid) => gruposConCombustible.has(grupo.get(uid)!);
-  return new Set(motoresQueQueman(grafo, def).filter((m) => m.entradas.some(conCombustible)).map((m) => m.uid));
+  return new Set(motoresQueQueman(grafoSinBridas(grafo), def).filter((m) => m.entradas.some(conCombustible)).map((m) => m.uid));
 }
 
 /** Lo que los motores de cilindros dan al vehículo, estimado a pleno acelerador y a 0 de velocidad. */
@@ -96,11 +99,66 @@ export interface AporteTren {
   fraccionPermitida: number;
   /** Por qué no hay aporte, si no hay. */
   motivo?: string;
+  /** F19: lo que dará cada transmisión armada, también las que no llegan a las ruedas; ausente sin ninguna. Sus motores ya cuentan arriba, con la marcha que más empuja. */
+  transmisiones?: TransmisionEstimada[];
 }
 
+const sinAporte = (motivo: string): AporteTren => ({ motores: 0, parNm: 0, potenciaW: 0, omegaRuedaMaxRadS: Infinity, radioM: null, ruedasMotrices: 0, fraccionPermitida: 1, motivo });
+
+/** Lo que dan a las ruedas los motores que no son de cable eléctrico: los de cilindros, y todos los que van por una transmisión armada (F19). */
 export function aporteTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren = {}): AporteTren {
-  const vacio = (motivo: string): AporteTren => ({ motores: 0, parNm: 0, potenciaW: 0, omegaRuedaMaxRadS: Infinity, radioM: null, ruedasMotrices: 0, fraccionPermitida: 1, motivo });
+  const arboles = arbolesDeGiro(grafo, def);
+  if (arboles.length === 0) return aporteDePlan(grafo, def, o);
+  const transmisiones = arboles.map((a) => estimarTransmision(a, grafo, def));
+  const deEllas = aporteDeTransmisiones(transmisiones, grafo, def, o);
+  const resto = aporteDePlan(grafo, def, o, new Set(arboles.map((a) => a.motor)));
+  // Sin ninguna que mueva, manda lo demás; y si tampoco hay, el motivo es el de la transmisión: es la que se está armando.
+  if (deEllas.motores === 0) return { ...(resto.motores > 0 ? resto : deEllas), transmisiones };
+  if (resto.motores === 0) return { ...deEllas, transmisiones };
+  return {
+    motores: deEllas.motores + resto.motores,
+    parNm: deEllas.parNm + resto.parNm,
+    potenciaW: deEllas.potenciaW + resto.potenciaW,
+    omegaRuedaMaxRadS: Math.min(deEllas.omegaRuedaMaxRadS, resto.omegaRuedaMaxRadS),
+    radioM: Math.min(deEllas.radioM ?? Infinity, resto.radioM ?? Infinity),
+    ruedasMotrices: deEllas.ruedasMotrices + resto.ruedasMotrices,
+    fraccionPermitida: resto.fraccionPermitida,
+    transmisiones,
+  };
+}
+
+/** Las transmisiones armadas a fondo: el par de la marcha que más empuja y el giro de rueda de la que más corre. Un motor sin energía no cuenta. */
+function aporteDeTransmisiones(todas: readonly TransmisionEstimada[], grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren): AporteTren {
+  const quema = motoresConCombustible(grafo, def, o.litros);
+  const conFuente = consumidoresConFuente(grafo, def);
+  let motivo: string | undefined;
+  const r = sinAporte('');
+  for (const t of todas) {
+    const { motor, ruedas, falta } = t.arbol;
+    const electrico = def(grafo.piezas.find((p) => p.uid === motor)!.tipo)?.categoria === 'motor';
+    const parNm = parDeLaQueMasEmpuja(t);
+    const porQueNo = parNm === null ? falta?.motivo : (electrico ? conFuente : quema).has(motor) ? undefined : electrico ? 'el motor no tiene cable a una batería' : 'ningún tanque con combustible tiene cable al motor de cilindros';
+    if (parNm === null || porQueNo) {
+      motivo ??= porQueNo;
+      continue;
+    }
+    const radioM = Math.min(...ruedas.map((u) => parametrosDeRueda(def, grafo, u)?.radioM ?? 0.3));
+    r.motores++;
+    r.parNm += parNm;
+    r.potenciaW += t.potenciaW;
+    r.ruedasMotrices += ruedas.length;
+    r.radioM = Math.min(r.radioM ?? Infinity, radioM);
+    r.omegaRuedaMaxRadS = Math.min(r.omegaRuedaMaxRadS, Math.max(...t.marchas.map((m) => (m.marcha === REVERSA ? 0 : (m.velocidadMs ?? 0)))) / radioM);
+  }
+  if (r.motores === 0) return { ...r, ...(motivo ? { motivo } : {}) };
+  delete r.motivo;
+  return r;
+}
+
+function aporteDePlan(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren, menos: ReadonlySet<Uid> = new Set()): AporteTren {
+  const vacio = sinAporte;
   const plan = planTren(grafo, def, o.configs);
+  plan.motores = plan.motores.filter((m) => !menos.has(m.uid));
   if (plan.motores.length === 0) return vacio('no hay motor de cilindros');
   const conCombustible = motoresConCombustible(grafo, def, o.litros);
   const acelerador: Record<Uid, number> = {};
@@ -192,10 +250,17 @@ export function velocidadConParTopeMs(args: { masaKg: number; parNm: number; pot
   return lo;
 }
 
+/** Los motores eléctricos con energía que mueven las ruedas por cable: los de una transmisión armada ya cuentan en su aporte. Puro. */
+export function electricosPorCable(grafo: GrafoVehiculo, def: BuscarDef, a: AporteTren): GrafoVehiculo['piezas'] {
+  const conFuente = consumidoresConFuente(grafo, def);
+  const armados = new Set(a.transmisiones?.map((t) => t.arbol.motor));
+  return grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' && conFuente.has(p.uid) && !armados.has(p.uid));
+}
+
 /** Las dos cifras del tren motriz (par en rueda y tiempo de 0 a 30 km/h). Sin motor de cilindros, o sin camino o combustible, salen «—» con su motivo. */
 export function cifrasTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren = {}): HojaTren {
   const a = o.aporte ?? aporteTren(grafo, def, o);
-  const electricos = grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' && consumidoresConFuente(grafo, def).has(p.uid));
+  const electricos = electricosPorCable(grafo, def, a);
   const parElectrico = electricos.reduce((s, p) => s + (def(p.tipo)?.stats.find((x) => x.clave === 'par')?.valor ?? 0), 0);
   const potenciaElectrica = electricos.reduce((s, p) => s + (def(p.tipo)?.stats.find((x) => x.clave === 'potencia')?.valor ?? 0), 0);
   if (a.motores === 0 && electricos.length === 0) return { parRueda: cifra('parRueda', null, a.motivo), aceleracion: cifra('aceleracion', null, a.motivo) };
@@ -204,7 +269,7 @@ export function cifrasTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren
   const potenciaW = a.potenciaW + potenciaElectrica;
   const ruedas = grafo.piezas.filter((p) => esCategoriaRueda(def(p.tipo)?.categoria));
   // Un motor armado sin nada que mover (en la mesa del banco) no pone par en ninguna rueda (D-154).
-  const sinDonde = ruedas.length === 0 && a.ruedasMotrices === 0 && motoresArmados(grafo, def).length > 0;
+  const sinDonde = ruedas.length === 0 && a.ruedasMotrices === 0 && motoresArmados(grafoSinBridas(grafo), def).length > 0;
   const parRueda = sinDonde ? cifra('parRueda', null, 'no hay ruedas') : cifra('parRueda', parNm);
 
   const masa = grafo.piezas.reduce((s, p) => s + (def(p.tipo) ? masaPiezaKg(def(p.tipo)!, p) : 0), 0);

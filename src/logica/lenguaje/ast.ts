@@ -42,6 +42,8 @@ export type Cond =
 
 export type Accion =
   | { k: 'modo'; a?: Nom; pos?: Pos }
+  /** F19 (D-179): sube o baja una marcha, o pone la de ese valor. Sin `pieza`, la primera caja del vehículo. */
+  | { k: 'marcha'; pieza?: Nom; pedido: 'subir' | 'bajar' | Val; pos?: Pos }
   | { k: 'pieza'; pieza: Nom; orden?: Exclude<TipoOrden, 'actuador'>; valor: Val; pos?: Pos };
 
 export interface ReglaAst {

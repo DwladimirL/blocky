@@ -6,8 +6,10 @@ import type { BloqueLogica, BuscarDef, UnidadLogica } from '../../contratos/logi
 import { LARGO_MAX_NOTA, MAX_TIEMPO_S, ordenesQueAcepta, unidadLogicaDeActuador, UNIDAD_DE_SENSOR } from '../../contratos/logica';
 import { nombresDePiezas, normalizarNombre } from '../../contratos/nombres';
 import type { TipoOrden } from '../../contratos/ordenes';
+import { marchaValida, MAX_MARCHAS } from '../../contratos/transmision';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { Accion, Cond, Nom, Pos, ReglaAst, Val } from './ast';
+import { cajasDeCambios } from './marcha';
 import { masParecido } from './distancia';
 import { nombreATexto, valorConUnidad } from './imprimir';
 import { sinAcentos } from './palabras';
@@ -269,6 +271,12 @@ export class Bajador {
       if (a.a) parametros.a = this.modo(a.a);
       else if (this.modos.length === 0) this.error(a.pos, 'No hay modos a los que pasar: esta lógica no tiene modos.', 'Escribe al principio una línea con los modos, por ejemplo: modos: normal, sport');
       id = this.crear('cambiar-modo', parametros, [cuando]);
+    } else if (a.k === 'marcha') {
+      const caja = a.pieza ? this.pieza(a.pieza) : null;
+      if (caja && !this.esCaja(caja.d)) this.error(a.pieza!.pos, `«${caja.nombre}» no tiene marchas: solo una caja de cambios.`);
+      // Sin caja en el vehículo la regla se guarda igual, y no hace nada hasta que haya una.
+      const uid = caja?.uid ?? cajasDeCambios(this.grafo, this.def)[0]?.uid;
+      id = typeof a.pedido === 'string' ? this.crear('mandar-pieza', { ...(uid ? { pieza: uid } : {}), orden: 'marcha', marcha: a.pedido }, [cuando]) : this.ponerMarcha(cuando, uid, a.pedido);
     } else {
       const p = this.pieza(a.pieza);
       if (p.d?.actuador) {
@@ -309,11 +317,25 @@ export class Bajador {
     return this.crear('mover-actuador', { pieza: p.uid }, [cuando, v.id as string]);
   }
 
+  private esCaja(d: DefinicionPieza | undefined): boolean {
+    return d?.piezaTransmision?.papel === 'caja';
+  }
+
+  private ponerMarcha(cuando: string, uid: Uid | undefined, valor: Val): string {
+    const v = this.val(valor);
+    if (v.unidad !== '' && v.unidad !== null) this.error(v.pos, `Una marcha es R, N o un número sin unidad, no ${textoUnidad(v.unidad)}.`, 'Por ejemplo: marcha a 4');
+    const parametros = { ...(uid ? { pieza: uid } : {}), orden: 'marcha' as const };
+    if (!v.lit) return this.crear('mandar-pieza', parametros, [cuando, v.id as string]);
+    if (!marchaValida(v.lit.valor)) this.error(v.pos, `Las marchas son R, N y de 1 a ${MAX_MARCHAS}.`, 'Por ejemplo: marcha a 4');
+    return this.crear('mandar-pieza', { ...parametros, marcha: v.lit.valor }, [cuando]);
+  }
+
   private mandarPieza(cuando: string, p: { uid: Uid; nombre: string; d: DefinicionPieza | undefined }, ordenEscrita: Exclude<TipoOrden, 'actuador'> | undefined, valor: Val, posPieza: Pos | undefined): string {
     const aceptadas = p.d ? ordenesQueAcepta(p.d) : [];
     if (aceptadas.length === 0) this.error(posPieza, `«${p.nombre}» no recibe órdenes: solo una pieza que se mueve, gira o empuja las recibe.`, 'Un actuador se mueve con «nombre a 30°»; un motor, una rueda o un propulsor, con «nombre a 1».');
     const orden = ordenEscrita ?? (aceptadas[0] as TipoOrden);
     if (!aceptadas.includes(orden)) this.error(posPieza, `«${p.nombre}» no recibe la orden «${orden}»; acepta: ${aceptadas.join(', ')}.`);
+    if (orden === 'marcha') return this.ponerMarcha(cuando, p.uid, valor);
     const v = this.val(valor);
     if (v.lit) {
       const l = v.lit;

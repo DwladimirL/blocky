@@ -64,6 +64,7 @@ Para esperar dentro de una condición más larga, agrúpala: `(tecla 1, después
 | `inclinación` | inclinación del vehículo | ° |
 | `aceleración` | aceleración | g |
 | `rpm` | vueltas por minuto del motor que más gira | rpm |
+| `marcha` | la marcha puesta en la caja de cambios: `R`, `N`, `1`, `2`… (`R` cuenta como −1 y `N` como 0) | — |
 | `energía` | lo que queda de energía | % |
 | `tiempo` | segundos desde que empezó la prueba | s |
 | `posición de base` | dónde está un actuador (en grados o en metros según sea) | ° o m |
@@ -88,6 +89,8 @@ Un valor es un número con unidad (`45°`, `200 km/h`, `0,3 m`, `10 %`, `2 s`), 
 | `motor a 0,5` | mandar a una pieza su orden de siempre con una intensidad de −1 a 1 (motor: acelerar) | `mandar-pieza` |
 | `"Rueda 1" frenar a 1` | otra orden de la pieza, con su verbo después de la pieza: `acelerar`, `frenar` (de 0 a 1), `girar`, `empujar`, `cabeceo`, `guinada` | `mandar-pieza` |
 | `motor a 1 en 2 s` | la intensidad puede ser una rampa, una elección… | |
+| `marcha sube` · `marcha baja` | una marcha más o una menos en la caja de cambios, que queda en Manual; actúa solo cuando la condición **se enciende** | `mandar-pieza` |
+| `marcha a 4` · `marcha a R` | poner esa marcha mientras la condición esté encendida. Con varias cajas se nombra cuál: `"Caja 2" marcha a 1`. Sin caja, la regla se guarda y no hace nada | `mandar-pieza` |
 | `modo siguiente` | pasar al modo siguiente (el último vuelve al primero); actúa solo cuando la condición **se enciende** | `cambiar-modo` |
 | `modo eco` | pasar al modo «eco» | `cambiar-modo` |
 

@@ -54,7 +54,7 @@ describe('buscar', () => {
     ['ala', ['aleta']],
     ['piñón', ['engranaje-8', 'engranaje-16', 'engranaje-24', 'engranaje-40', 'engranaje-chico']],
     ['ventilador', ['helice']],
-    ['marchas', ['caja-cambios']],
+    ['marchas', ['caja-marchas']],
     ['cubo', ['bloque']],
     ['turbina', ['propulsor']],
     ['buje', ['casquillo']],
@@ -88,7 +88,7 @@ describe('buscar', () => {
   it('va de mejor a peor: primero el nombre, después las otras palabras', () => {
     expect(ids('rueda').slice(0, 2)).toEqual(['rueda', 'rueda-tren']);
     expect(ids('eje')[0]).toBe('eje-transmision');
-    expect(ids('caja')[0]).toBe('caja-cambios');
+    expect(ids('caja')[0]).toBe('caja-marchas');
     expect(ids('caja')).toContain('bloque');
   });
   it('con varias palabras tienen que cuadrar todas; «de» no cuenta', () => {

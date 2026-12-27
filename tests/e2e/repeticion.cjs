@@ -112,8 +112,8 @@ async function teclado(navegador) {
   await page.keyboard.press('KeyP');
   await enModo(page, 'manejo');
   await p(page, 'repeticion-abrir').waitFor({ state: 'visible' });
-  const [boton, graficas] = [await p(page, 'repeticion-abrir').boundingBox(), await page.locator('.bl-telemetria--prueba .bl-telemetria__boton').boundingBox()];
-  afirmar(boton.height >= 44 && graficas.y >= boton.y + boton.height && Math.abs(graficas.x - boton.x) < 2, `«Repetición» va encima de «Gráficas» sin pisarla (${Math.round(boton.y)} y ${Math.round(graficas.y)} px)`);
+  const boton = await p(page, 'repeticion-abrir').boundingBox();
+  afirmar(boton.height >= 44 && !(await page.locator('.bl-telemetria--prueba .bl-telemetria__boton').isVisible()), `«Repetición» está a la vista y «Gráficas» va en «Más» (D-179) (${Math.round(boton.y)} px)`);
   await chocar(page);
   const antes = await grafo(page);
   await capturar(page, 'teclado-prueba');

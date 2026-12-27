@@ -1,0 +1,47 @@
+/* Nodo `mecanismos-vivos` (F19, `MecanismosVivos.md`): el candado y el recorrido en la unión, la línea del porqué y sus avisos. Colores y medidas, de src/estilo/tokens.css. */
+:is(.bl-candado, .bl-recorrido, .bl-vivos-motivo, .bl-vivos-aviso, .bl-vivos-prueba)[hidden], .bl-mas-soltar[hidden] { display: none; }
+
+/* El interruptor de la barra lleva el color de lo encendido; apagado con motivo, sigue diciendo que está rígida. */
+.bl-ctx__accion[data-rigida="true"] { background: var(--accent); color: var(--on-accent); }
+
+.bl-candado {
+  position: fixed; left: 0; top: 0; z-index: var(--z-hud); display: grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--hud-ink); color: var(--world-outline); border: 2px solid var(--world-outline); pointer-events: none;
+}
+.bl-candado svg { display: block; width: 14px; height: 14px; }
+.bl-recorrido { position: fixed; inset: 0; z-index: var(--z-hud); width: 100%; height: 100%; pointer-events: none; }
+.bl-recorrido path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.bl-recorrido__borde { stroke: var(--world-outline); stroke-width: 7; }
+.bl-recorrido__linea { stroke: var(--accent); stroke-width: 3.5; }
+
+/* El centro y el ancho libres los pone la mesa (`src/arranque/mesa.ts`). */
+.bl-vivos-motivo, .bl-vivos-aviso {
+  position: absolute; left: var(--mesa-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); box-sizing: border-box; width: max-content;
+  max-width: min(640px, var(--mesa-ancho, calc(100% - 2 * var(--space-3)))); display: flex; align-items: center; gap: var(--space-2); font-size: 14px; line-height: 18px;
+}
+.bl-vivos-motivo { z-index: var(--z-hud); margin: 0; min-height: var(--touch-min); padding: var(--space-1) var(--space-4); background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-l); }
+.bl-vivos-motivo:has(button:not([hidden])) { padding-right: var(--space-1); }
+.bl-vivos-aviso { z-index: var(--z-sheet); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel); }
+.bl-vivos-aviso p { margin: 0; min-width: 0; }
+.bl-vivos-aviso:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+:is(.bl-vivos-motivo, .bl-vivos-aviso) .bl-boton { flex: none; min-height: var(--touch-min); }
+.bl-vivos-aviso [data-accion="soltar"], .bl-vivos-motivo [data-accion="soltar"] { background: var(--accent); color: var(--on-accent); }
+:is(.bl-vivos-motivo, .bl-vivos-aviso, .bl-vivos-prueba) button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+[data-modo="manejo"] :is(.bl-vivos-motivo, .bl-vivos-aviso, .bl-recorrido) { display: none; }
+/* Con el aviso a la vista, lo demás que va en ese sitio espera. */
+#bl-app:has(.bl-vivos-aviso:not([hidden])) :is(.bl-pista, .bl-vivos-motivo) { display: none; }
+
+/* En la prueba: bajo las cifras y los demás avisos (el alto lo pone la pantalla). */
+.bl-vivos-prueba { position: absolute; left: 50%; transform: translateX(-50%); z-index: var(--z-hud); display: grid; gap: var(--space-2); width: max-content; max-width: min(640px, calc(100% - 2 * var(--space-3))); }
+.bl-vivos-prueba > div {
+  display: flex; align-items: center; gap: var(--space-3); box-sizing: border-box; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-m);
+  background: var(--warn-tint); border: 2px solid var(--warn); color: var(--ink);
+}
+.bl-vivos-prueba p { margin: 0; min-width: 0; font: 400 15px/20px var(--font-body); }
+.bl-vivos-prueba .bl-boton { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); }
+
+/* Abajo, sobre la paleta: iPad vertical y teléfono. */
+body[data-clase="M"] :is(.bl-vivos-motivo, .bl-vivos-aviso) { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
+body[data-clase="CV"] :is(.bl-vivos-motivo, .bl-vivos-aviso) { left: var(--space-2); right: var(--space-2); width: auto; max-width: none; transform: none; bottom: calc(var(--d-paleta-tira) + var(--sa-b) + 2 * var(--space-7)); }
+body[data-clase="CV"] .bl-vivos-aviso { flex-wrap: wrap; }
+body[data-clase="CV"] .bl-vivos-aviso p { flex-basis: 100%; }

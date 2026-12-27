@@ -7,7 +7,6 @@ import { consumidoresConFuente, esConsumidor } from '../../energia/red';
 import { diferenciaGrafos } from '../../stats/calculo';
 import { puntosLibres } from '../candidata';
 import { reconocerMecanismos } from '../../vehiculo/reconocer-mecanismos';
-import { mecanismosEnVivo } from '../../rendimiento/ajustes';
 import type { EjeEnPantalla, EjeGizmo, EstadoGizmo, HerramientaTaller, IdAccionSeleccion, IdAsa, PestanaHerramienta } from '../../contratos/seleccion';
 import { BOTONES_TALLER_F9, GIRO_GRUPO_MAX_GRADOS, GIRO_GRUPO_MIN_GRADOS, acotarPasoMoverM, asaPorId } from '../../contratos/seleccion';
 import { type ResultadoAccion } from '../seleccion';
@@ -16,6 +15,7 @@ import { ID_PIEZA_BOCETO, herramientaViejaDe, VIEJAS_DEL_TALLER_F9 } from './tip
 import type { HojaDeAntes, VistaPrevia } from './tipos';
 import { sueltasDe, type Sueltas } from '../sueltas';
 import { TallerBase } from './base';
+import { porSoltar, rigidezDe, textoRigida } from './vivos';
 
 export abstract class TallerSeleccion extends TallerBase {
   // ——— F9: selección única, barra contextual y gizmo ———
@@ -38,7 +38,7 @@ export abstract class TallerSeleccion extends TallerBase {
           } finally {
             this.desdeSeleccion = false;
           }
-          if (vieja === 'unir') this.panelUnir.actualizar(this.unirH.estado(this.modelo.grafo, this.def), mecanismosEnVivo(), reconocerMecanismos(this.modelo.grafo, this.def));
+          if (vieja === 'unir') this.panelUnir.actualizar(this.unirH.estado(this.modelo.grafo, this.def), reconocerMecanismos(this.modelo.grafo, this.def));
         }
       }
       this.refrescar();
@@ -53,10 +53,32 @@ export abstract class TallerSeleccion extends TallerBase {
     // F11 (BL-T11-HOJAS): Combinar y las operaciones de la barra por clase abren la hoja de Modelar.
     const f11 = this.accionModelarF11(id as string);
     if (f11) return f11;
+    if ((id as string) === 'rigidaAlManejar') return this.alternarRigida();
     const r = this.sel.aplicarAccion(id);
     if (!r.ok) this.oyentes.alAviso(r.motivo);
     else if (r.aviso) this.oyentes.alAviso(r.aviso);
     return r;
+  }
+
+  /** F19 (D-178): «Rígida al manejar» de lo elegido; un paso de deshacer. Si no se puede cambiar, dice por qué. */
+  alternarRigida(): ResultadoAccion {
+    const e = rigidezDe(this.modelo.vista, this.def, this.sel.piezas);
+    if (!e) return this.avisarNo('Elige una pieza unida con una bisagra, una corredera o una rótula.');
+    if (!e.cambiables.length) return this.avisarNo(textoRigida(e.razon) ?? 'No se puede ahora.');
+    this.modelo.fijarVivas(e.cambiables, e.rigida);
+    return { ok: true };
+  }
+
+  /** F19: «Soltar los mecanismos» de un plano de antes: las que se pueden mover, en un paso de deshacer. Devuelve cuáles. */
+  soltarMecanismos(): Uid[] {
+    const uids = porSoltar(this.modelo.vista, this.def);
+    this.modelo.fijarVivas(uids, true);
+    return uids;
+  }
+
+  /** F19: «Dejar igual»: el plano recuerda que ya se decidió. */
+  dejarMecanismos(): void {
+    this.modelo.dejarVivasIgual();
   }
 
   /** BL-T9-CIERRE (`Gizmo.md` G2): «Tamaño ×f» de lo unido o de varias, alrededor de su centro; un paso de deshacer. */

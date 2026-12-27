@@ -13,6 +13,7 @@ import type { EnsambleGuardado, PuntoMontaje } from '../../contratos/ensambles';
 import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHojaGuardar, type PuntoHoja } from '../../ui/biblioteca-ensambles';
 import { lugarDeNormal } from './tipos';
 import { TallerEsculpir } from './esculpir';
+import { conVivasNuevas } from './vivos';
 
 export abstract class TallerEnsambles extends TallerEsculpir {
   /** Para las pruebas automáticas. */
@@ -287,7 +288,7 @@ export abstract class TallerEnsambles extends TallerEsculpir {
     this.mostrarMontaje();
     // BL-T6-CIERRE (BL-F6-VIVO hallazgo 12): montado el ensamble, la paleta vuelve a «Piezas» (seguir armando); «Ensambles» está a un toque para montar otro.
     this.paletaEns?.elegirPestana('piezas');
-    this.modelo.aplicarCambio(p.fantasma);
+    this.modelo.aplicarCambio(conVivasNuevas(this.modelo.vista, p.fantasma, this.def));
     this.seleccion = p.piezas.filter((u) => this.modelo.vista.piezas.some((x) => x.uid === u));
     void this.refrescarPaletaEnsambles();
     this.refrescar();

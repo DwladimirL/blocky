@@ -7,6 +7,7 @@ import type { SesionClima } from '../../contratos/clima';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { EscenarioMundo } from '../../contratos/mundo';
 import { DURACION_REPETICION_S, MINIMO_REPETICION_S, TOPE_REPETICION_BYTES, type DisponibilidadRepeticion } from '../../contratos/repeticion';
+import { NEUTRO, type TelemetriaTransmision } from '../../contratos/transmision';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { SeccionCorte } from '../../render/motor-corte';
 import type { BuscarDef } from '../../vehiculo/geometria';
@@ -277,9 +278,11 @@ export class Grabacion {
     private readonly inicio: { cuerpoDe: ReadonlyMap<Uid, number>; clima: SesionClima | null },
     /** F17: los motores armados a mano que se mueven por fórmula: un canal por motor, con su ángulo (8 bytes por muestra). Vacío en una grabación sin ellos. */
     readonly armados: readonly Uid[] = [],
+    /** F19: lleva una caja de marchas: un canal más, con la puesta. */
+    readonly conMarcha = false,
   ) {
     this.sucesos = new Sucesos(inicio.cuerpoDe, inicio.clima);
-    this.anillo = new Anillo({ ...medidas, objetos: objetos.length, canales: CANALES_FIJOS + helices.length + motores.length + enganches.length * CANALES_POR_ENGANCHE + armados.length });
+    this.anillo = new Anillo({ ...medidas, objetos: objetos.length, canales: CANALES_FIJOS + helices.length + motores.length + enganches.length * CANALES_POR_ENGANCHE + armados.length + (conMarcha ? 1 : 0) });
   }
 
   get canalHelices(): number {
@@ -295,6 +298,12 @@ export class Grabacion {
   get canalArmados(): number {
     return this.canalEnganches + this.enganches.length * CANALES_POR_ENGANCHE;
   }
+
+  get canalMarcha(): number {
+    return this.canalArmados + this.armados.length;
+  }
+  /** F19: la marcha del instante que enseña la repetición (`REVERSA`, `NEUTRO`, 1…); null sin una caja, o cerrada. La pone `ReproductorRepeticion`. */
+  marchaVista: number | null = null;
 
   /** En qué cuerpo iba cada pieza al empezar la prueba, con el vehículo entero. */
   cuerpoAlEmpezar(uid: Uid): number | undefined {
@@ -324,6 +333,13 @@ export class Grabacion {
 export function desenrollar(previo: number, esperado: number, ahora: number, vuelta: number): number {
   const pronostico = previo + esperado;
   return pronostico + ((((ahora - pronostico) % vuelta) + 1.5 * vuelta) % vuelta) - vuelta / 2;
+}
+
+/** Lo que se graba de `Telemetria`. */
+export interface LecturaGrabada {
+  velocidadKmh: number;
+  altitudM: number;
+  transmisiones?: readonly Pick<TelemetriaTransmision, 'marchas' | 'puesta'>[];
 }
 
 /** Graba una prueba: `paso` tras cada paso de la física. */
@@ -360,6 +376,7 @@ export class GrabadoraPrueba {
       { cuerpos: sim.cantidadCuerpos, cuerposMax: o.grafo.piezas.length, ...(o.topeBytes !== undefined ? { topeBytes: o.topeBytes } : {}) },
       { cuerpoDe, clima: o.clima ?? null },
       [...(sim.uidsArmados ?? [])],
+      o.grafo.piezas.some((p) => o.def(p.tipo)?.piezaTransmision?.papel === 'caja'),
     );
     this.signos = helices.map((uid) => signoGiroHelice(sentidoDeHelice(o.grafo.piezas.find((p) => p.uid === uid) ?? {})));
     this.giros = new Float64Array(helices.length);
@@ -384,7 +401,7 @@ export class GrabadoraPrueba {
    * soltó y lo que se abolló en él.
    */
   paso(
-    lectura: { velocidadKmh: number; altitudM: number },
+    lectura: LecturaGrabada,
     que: { reaparecio?: boolean; cortes?: readonly { cuelga: readonly Uid[] }[]; golpes?: readonly { pieza: Uid }[] } = {},
   ): void {
     if (!this.encendida) return;
@@ -415,7 +432,7 @@ export class GrabadoraPrueba {
     sucesos.podar(anillo.inicioS);
   }
 
-  private escribirCanales(lectura: { velocidadKmh: number; altitudM: number }): void {
+  private escribirCanales(lectura: LecturaGrabada): void {
     const { sim, grabacion } = this;
     const c = grabacion.anillo.canales;
     const o = grabacion.anillo.desdeCanales;
@@ -438,5 +455,6 @@ export class GrabadoraPrueba {
     }
     if (grabacion.enganches.length > 0) sim.escribirEnganches(c, o + grabacion.canalEnganches);
     if (grabacion.armados.length > 0) sim.escribirAngulosArmados?.(c, o + grabacion.canalArmados);
+    if (grabacion.conMarcha) c[o + grabacion.canalMarcha] = lectura.transmisiones?.find((t) => t.marchas > 0)?.puesta ?? NEUTRO;
   }
 }

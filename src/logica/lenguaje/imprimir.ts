@@ -1,5 +1,6 @@
 // Del árbol al texto, en su forma normalizada: una regla por línea, comentarios encima de su regla, los modos al principio, la coma decimal y las unidades a la vista.
-import type { UnidadLogica } from '../../contratos/logica';
+import { PALABRAS_MARCHA, type UnidadLogica } from '../../contratos/logica';
+import { marchaValida, nombreMarcha } from '../../contratos/transmision';
 import type { Accion, Cond, Nom, ReglaAst, Val } from './ast';
 import { COMILLAS, PALABRA_DE_SENSOR, esReservada, sinAcentos } from './palabras';
 
@@ -49,6 +50,10 @@ function valor(v: Val, ctx: 'libre' | 'termino' | 'operando'): string {
   }
 }
 
+/** La marcha que nombra un número fijo: «R», «N», «4». Lo demás, como cualquier valor. */
+const marcha = (v: Val, ctx: 'libre' | 'operando'): string => (v.k === 'num' && marchaValida(v.valor) ? nombreMarcha(v.valor) : valor(v, ctx));
+const esMarcha = (v: Val): boolean => v.k === 'sensor' && v.sensor === 'marcha';
+
 type Contexto = 'libre' | 'o' | 'y' | 'no';
 
 function cond(c: Cond, ctx: Contexto): string {
@@ -60,11 +65,14 @@ function cond(c: Cond, ctx: Contexto): string {
     case 'llego':
       return `${nom(c.pieza)} llegó`;
     case 'cmp': {
-      const base = `${valor(c.izq, 'operando')} ${c.op} ${valor(c.der, 'operando')}`;
+      const lado = (v: Val, otro: Val) => (esMarcha(otro) ? marcha(v, 'operando') : valor(v, 'operando'));
+      const base = `${lado(c.izq, c.der)} ${c.op} ${lado(c.der, c.izq)}`;
       return c.tol ? `${base} ± ${valor(c.tol, 'operando')}` : base;
     }
-    case 'umbral':
-      return `${valor(c.val, 'operando')} ${c.dir === 'bajar' ? '>' : '<'} ${valor(c.enciende, 'operando')}, hasta ${c.dir} de ${valor(c.apaga, 'operando')}`;
+    case 'umbral': {
+      const limite = (v: Val) => (esMarcha(c.val) ? marcha(v, 'operando') : valor(v, 'operando'));
+      return `${valor(c.val, 'operando')} ${c.dir === 'bajar' ? '>' : '<'} ${limite(c.enciende)}, hasta ${c.dir} de ${limite(c.apaga)}`;
+    }
     case 'y': {
       const s = c.items.map((i) => cond(i, 'y')).join(' y ');
       return ctx === 'no' || ctx === 'y' ? `(${s})` : s;
@@ -96,6 +104,10 @@ function condicionCompleta(c: Cond): string {
 
 function accion(a: Accion): string {
   if (a.k === 'modo') return a.a ? `modo ${nom(a.a)}` : 'modo siguiente';
+  if (a.k === 'marcha') {
+    const pide = a.pedido === 'subir' ? PALABRAS_MARCHA.subir : a.pedido === 'bajar' ? PALABRAS_MARCHA.bajar : `${PALABRAS_MARCHA.poner} ${marcha(a.pedido, 'libre')}`;
+    return `${a.pieza ? `${nom(a.pieza)} ` : ''}${PALABRAS_MARCHA.nombre} ${pide}`;
+  }
   return `${nom(a.pieza)}${a.orden ? ` ${a.orden}` : ''} a ${valor(a.valor, 'libre')}`;
 }
 

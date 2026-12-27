@@ -106,7 +106,7 @@ describe('un eje débil que ahoga al motor', () => {
     const eje = d.marcadas.find((m) => m.uid === 'eje-tras')!;
     expect(eje.nivel).toBe('rojo');
     expect(eje.uso).toBeGreaterThan(1.5);
-    expect(eje.motivo).toMatch(/Eje pasa lo que aguanta: usa el \d+ %/);
+    expect(eje.motivo).toMatch(/Eje simple pasa lo que aguanta: usa el \d+ %/);
     expect(eje.motivo).toMatch(/N·m de \d+ N·m/);
     expect(d.marcadas.filter((m) => m.nivel === 'rojo').map((m) => m.uid)).toContain('eje-tras');
     expect(diagnosticoBienFormado(d)).toBe(true);
@@ -265,6 +265,19 @@ describe('combustible, energía y lo que no se puede calcular', () => {
     const d = diagnosticarTaller(car, def, hoja);
     expect(d.marcadas.map((m) => m.uid)).not.toContain('e1');
     expect(d.causantes.map((c) => c.motivo).join()).not.toMatch(/Va justo|10[. ]?000 W/);
+  });
+
+  it('en un tren, el motor o la batería de un vagón no cambian el aviso de energía de la locomotora (BL-VR-39)', () => {
+    const hojaCarro = calcularHoja(CARRO_EJEMPLO, def);
+    const pieza = (uid: string, tipo: string) => ({ uid, tipo, posicion: [0, 0, 20] as [number, number, number], rotacion: [0, 0, 0] as [number, number, number], enGrilla: true });
+    const conVagon = (...piezas: ReturnType<typeof pieza>[]) => {
+      const unido: GrafoVehiculo = { ...CARRO_EJEMPLO, piezas: [...CARRO_EJEMPLO.piezas, ...piezas] };
+      return diagnosticarPrueba({ grafo: CARRO_EJEMPLO, unido, def, telemetria: base, hoja: hojaCarro, acelerador: 0, tiempoMs: 0 });
+    };
+    const solo = conVagon();
+    expect(solo.marcadas.map((m) => [m.uid, m.nivel])).toEqual([['e1', 'amarillo']]);
+    expect(conVagon(pieza('vagon-1/m1', 'motor-electrico'), pieza('vagon-1/m2', 'motor-electrico'))).toEqual(solo);
+    expect(conVagon(pieza('vagon-1/e1', CARRO_EJEMPLO.piezas.find((p) => p.uid === 'e1')!.tipo))).toEqual(solo);
   });
 
   it('el carro de ejemplo: la batería al 80 % va amarilla y no hay causante; sin cuesta medible en una prueba plana no se inventa nada', () => {
