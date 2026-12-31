@@ -177,7 +177,7 @@ export interface EstadoMotorArmado {
   anguloGrados: number;
   rpm: number;
   gira: boolean;
-  /** true si se mueve por fórmula; false si su mecanismo lo lleva la física (mueve algo más, en el banco o con «Mecanismos en vivo»). */
+  /** true si se mueve por fórmula; false si su mecanismo lo lleva la física (mueve algo más, en el banco). */
   porFormula: boolean;
   /** El tope de giro que le pone la física, en rpm, y qué mueve que lo obliga a ella; null si va por fórmula. */
   tope: { rpm: number; mueve: string } | null;

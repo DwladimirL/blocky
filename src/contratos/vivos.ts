@@ -19,7 +19,7 @@ export const SE_ABRE_S = 0.5;
 export const MOTIVOS_RIGIDA: Record<RazonRigida, string> = {
   elegida: 'Está puesta como rígida al manejar.',
   'de-antes': 'El plano es de antes: suelta los mecanismos para que se mueva.',
-  rueda: 'Lleva una rueda que carga el vehículo y nada la sostiene: ponle un resorte o un actuador.',
+  rueda: 'Lleva una rueda que carga el vehículo y nada la sostiene: ponle un pistón o una bisagra con motor.',
   formula: 'Es de un motor o de una caja que se calculan enteros.',
   banco: 'Lleva engranajes, correas, levas o un escape: su sitio es el banco.',
   tope: `Hay más de ${MAX_VIVAS} que se mueven: esta es de las que menos masa llevan.`,
