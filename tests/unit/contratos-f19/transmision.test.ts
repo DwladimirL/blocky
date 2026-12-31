@@ -65,7 +65,7 @@ describe('las piezas de la transmisión (D-174)', () => {
   it('las cuatro, el motor con brida, el collarín y la brida chica cumplen el contrato, y las del juego son las cuatro y las de motor con brida', () => {
     expect(PIEZAS_TRANSMISION_EJEMPLO.flatMap((d) => d.piezaTransmision?.papel ?? [])).toEqual([...PAPELES_TRANSMISION]);
     for (const d of [...PIEZAS_TRANSMISION_EJEMPLO, ...PIEZAS_CAJA_ARMADA_EJEMPLO]) expect(erroresDePieza(d), d.id).toEqual([]);
-    expect(CATALOGO_F13.piezas.filter((d) => d.piezaTransmision || d.collarin || d.categoria === 'transmision-armada' || d.conectores?.some((c) => c.clase === 'brida')).map((d) => d.id)).toEqual(['motor-electrico', 'motor-cilindros', 'acople', 'caja-marchas', 'cardan', 'diferencial', 'motor-ciguenal', 'motor-volante']);
+    expect(CATALOGO_F13.piezas.filter((d) => d.piezaTransmision || d.collarin || d.categoria === 'transmision-armada' || d.conectores?.some((c) => c.clase === 'brida')).map((d) => d.id)).toEqual(['motor-electrico', 'motor-cilindros', 'acople', 'caja-marchas', 'cardan', 'diferencial', 'collarin', 'brida-chica', 'motor-ciguenal', 'motor-volante']);
   });
   it('una mal hecha dice qué tiene', () => {
     const caja = porPapel('caja');

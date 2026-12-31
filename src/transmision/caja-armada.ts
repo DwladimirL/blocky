@@ -6,8 +6,8 @@
 // Puro: no cambia el grafo que recibe.
 import { Vector3 } from 'three';
 import type { DefinicionPieza } from '../contratos/catalogo';
-import type { Uid } from '../contratos/comunes';
-import { REVERSA, type CajaArmada, type CasiCaja, type ConfigTransmision, type LecturaDeCaja, type MarchaDeCaja } from '../contratos/transmision';
+import type { Uid, Vec3 } from '../contratos/comunes';
+import { NEUTRO, REVERSA, type CajaArmada, type CasiCaja, type ConfigTransmision, type LecturaDeCaja, type MarchaDeCaja } from '../contratos/transmision';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { parCajaNm } from '../taller-motores/transmision/caja';
 import { relacionAcople } from '../vehiculo/acoples';
@@ -259,6 +259,30 @@ function mirar(grafo: GrafoVehiculo, def: BuscarDef, piezas: ReadonlySet<Uid>): 
   if (!collarines.length) return sinCollarin(g);
   const lecturas = collarines.map((c) => leerConCollarin(g, c, collarines.length - 1));
   return lecturas.sort((a, b) => (b?.datos?.caja.marchas.length ?? 0) - (a?.datos?.caja.marchas.length ?? 0) || Number(a?.casi?.codigo === 'sin-marchas') - Number(b?.casi?.codigo === 'sin-marchas'))[0]!;
+}
+
+/** A dónde se puede correr el collarín de una caja: contra cada engranaje que lo espera, y al medio. En m, a lo largo de su eje y desde donde está. */
+export interface TramoDeCollarin {
+  /** Hacia dónde va el eje, unitario. */
+  hacia: Vec3;
+  /** Lo que hay que correrlo para quedar en cada marcha; el neutro es la 0. En el orden en que se leen: la más baja, el neutro y la otra. */
+  sitios: { marcha: number; dz: number }[];
+}
+
+/** Por dónde corre el collarín de esa caja. Pura. */
+export function tramoDelCollarin(grafo: GrafoVehiculo, def: BuscarDef, d: DatosDeCaja): TramoDeCollarin {
+  const g = new Grupo(grafo, def, new Set(d.piezas));
+  const c = g.ejeDe(d.caja.collarin)!;
+  const contra = d.caja.marchas.map((m) => {
+    const x = g.enElEje(d.ejeSalida).find((y) => y.pieza === m.engranaje)!;
+    const lado = Math.sign(x.z - c.z);
+    return { marcha: m.marcha, lado, dz: x.z - lado * (x.medio + c.medio) - c.z };
+  });
+  const [a, b] = contra;
+  const carreraM = def(TIPO_COLLARIN)?.collarin?.carreraM ?? 0.025;
+  const medio = a && b ? (a.dz + b.dz) / 2 : a ? a.dz - a.lado * carreraM : 0;
+  const enOrden = contra.sort((x, y) => (x.marcha === REVERSA ? Infinity : x.marcha) - (y.marcha === REVERSA ? Infinity : y.marcha)).map(({ marcha, dz }) => ({ marcha, dz }));
+  return { hacia: g.direccion(d.ejeSalida).toArray() as Vec3, sitios: [enOrden[0]!, { marcha: NEUTRO, dz: medio }, ...enOrden.slice(1)] };
 }
 
 const SIN_CONJUNTO = '';
