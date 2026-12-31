@@ -7,9 +7,11 @@ const TODAS = 'tests/unit/**/*.test.ts';
  * Las pruebas que miden tiempo (usan `performance.now`) van al final y de una en una: con la máquina repartida entre cientos de archivos, un tope justo falla sin que el código haya cambiado
  * (BL-VR-46). Se reconocen solas: no hay lista que mantener.
  */
-const DE_RITMO = (readdirSync('tests/unit', { recursive: true }) as string[])
-  .map((f) => `tests/unit/${f.replaceAll('\\', '/')}`)
-  .filter((f) => f.endsWith('.test.ts') && readFileSync(f, 'utf8').includes('performance.now'));
+const DE_RITMO = archivos('tests/unit').filter((f) => f.endsWith('.test.ts') && readFileSync(f, 'utf8').includes('performance.now'));
+
+function archivos(carpeta: string): string[] {
+  return readdirSync(carpeta, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? archivos(`${carpeta}/${e.name}`) : [`${carpeta}/${e.name}`]));
+}
 
 const comun = { environment: 'node' as const, testTimeout: 20000 };
 
