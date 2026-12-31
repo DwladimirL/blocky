@@ -791,7 +791,7 @@ export class Sintetizador {
         bufa = this.fBufido.banda * this.bufido.f * Math.exp(-x * 1.8) * 3.4;
         if (++this.bufido.t > tc * 5) this.bufido.f = 0;
       }
-      const traga = this.fAdmision.banda * 0.45 * nivelAdm * p.aspiracion * gas * (0.25 + Math.min(1, giro * 0.8)) * micMotor + bufa * (0.5 + 0.55 * micMotor);
+      const traga = this.fAdmision.banda * 0.45 * nivelAdm * p.aspiracion * gas * (0.25 + Math.min(1, giro * 0.8)) * micMotor + (p.aspiracion > 0 ? bufa * (0.5 + 0.55 * micMotor) : 0);
       const mec = this.mecanica(c, m, p, rpm, giro, cil, dt);
       let golpes = hierro;
       if (this.cajaViva > 1e-3) golpes += this.golpesDeCaja(c, fCajaModos, dt);

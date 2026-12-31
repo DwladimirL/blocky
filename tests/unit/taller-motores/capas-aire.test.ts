@@ -63,6 +63,24 @@ describe('capas de aire', () => {
     }
   });
 
+  it('con la aspiración apagada tampoco se oye el bufido al cerrar el gas', () => {
+    const c = de('v8-cruzado');
+    const al = (bufa: boolean) => {
+      const s = new Sintetizador(FS);
+      s.configurar(conf(c, { admision: false }));
+      const x = new Float32Array(40 * 128);
+      for (let i = 0; i < x.length; i += 128) {
+        if (bufa && i === 1280) s.golpe({ tipo: 'bufido', fuerza: 1 });
+        s.fijar({ ...EN_SILENCIO, rpm: 3000, grados: ((i + 128) * 18000) / FS, encendido: true });
+        s.procesar(x.subarray(i, i + 128), new Float32Array(128));
+      }
+      return x;
+    };
+    // El bufido gasta números al azar, así que se compara la fuerza y no muestra por muestra.
+    const total = (x: Float32Array) => Math.sqrt(x.reduce((a, v) => a + v * v, 0));
+    expect(total(al(true)) / total(al(false))).toBeCloseTo(1, 1);
+  });
+
   it('prender o apagar andando no truena', () => {
     const c = de('v8-cruzado');
     const paso = (x: Float32Array, a: number, b: number) => {
