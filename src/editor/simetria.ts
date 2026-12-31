@@ -26,6 +26,9 @@ import { cajaOrientada, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 import { idDeBoton } from '../catalogo/conectores';
 import type { ExtremoConector } from '../contratos/conectores';
+import type { Referencia, RelacionPosicion } from '../contratos/relaciones';
+import { estadoDeRelaciones } from '../relaciones/resolver';
+import { sumarRelaciones } from '../vehiculo/copiar-relaciones';
 import { conQueChoca, tipoUnionPara } from './candidata';
 import { botonPuesto, conectoresPuestos } from './conectores/puestos';
 import { esculpidoActual } from './esculpir';
@@ -165,8 +168,9 @@ const claveUnion = (u: Pick<Union, 'a' | 'b'>) => [`${u.a.pieza}|${u.a.punto}`, 
  * Refleja las uniones de `origen` (en `gOrigen`) sobre `gDestino`: cada extremo en una pieza de `mapa` pasa a su pareja con el mismo punto; uno en otra
  * pieza pasa a su pareja (`parejaDe`), con el punto que queda en el reflejo. Las que no tienen otro lado no se reflejan (se cuentan).
  */
-function reflejarUniones(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: BuscarDef, uniones: readonly Union[], mapa: ReadonlyMap<Uid, Uid>): { nuevas: Union[]; sinOtroLado: number } {
+function reflejarUniones(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: BuscarDef, uniones: readonly Union[], mapa: ReadonlyMap<Uid, Uid>): { nuevas: Union[]; sinOtroLado: number; copiaDe: Map<Uid, Uid> } {
   const nuevas: Union[] = [];
+  const copiaDe = new Map<Uid, Uid>();
   let sinOtroLado = 0;
   const yaHay = new Set(gDestino.uniones.map(claveUnion));
   const extremo = (e: Union['a']): Union['a'] | null => {
@@ -204,8 +208,27 @@ function reflejarUniones(gOrigen: GrafoVehiculo, gDestino: GrafoVehiculo, def: B
     yaHay.add(k);
     gDestino.uniones.push(nu);
     nuevas.push(nu);
+    copiaDe.set(u.uid, nu.uid);
   }
-  return { nuevas, sinOtroLado };
+  return { nuevas, sinOtroLado, copiaDe };
+}
+
+/**
+ * F22 (D-193): lo tocado, visto en el espejo. Está en el marco de su pieza, y la copia lleva ese marco con la X al revés. El sentido de un eje se guarda siempre igual (su primera coordenada,
+ * positiva): `voltea` dice si al reflejarlo hubo que darle la vuelta.
+ */
+function referenciaReflejada(r: Referencia): { ref: Referencia; voltea: boolean } {
+  const ref: Referencia = { ...structuredClone(r), puntoMm: espejarVec3(r.puntoMm) };
+  if (!r.direccion) return { ref, voltea: false };
+  const d = espejarVec3(r.direccion);
+  const voltea = r.clase !== 'cara' && Math.abs(r.direccion[0]) > 1e-4;
+  ref.direccion = voltea ? (d.map((x) => -x || 0) as Vec3) : d;
+  return { ref, voltea };
+}
+/** La misma relación entre dos copias reflejadas. */
+export function relacionReflejada(r: RelacionPosicion): RelacionPosicion {
+  const [a, b] = [referenciaReflejada(r.a), referenciaReflejada(r.b)];
+  return { ...r, a: a.ref, b: b.ref, sentido: a.voltea === b.voltea ? r.sentido : r.sentido === 1 ? -1 : 1 };
 }
 
 /** F19 (D-173): los giros de las originales, entre las copias: cada punta va a la brida que quedó en su reflejo. Uno hacia una pieza sin otro lado no se refleja. */
@@ -376,12 +399,15 @@ function reflejarConjunto(base: GrafoVehiculo, gOrigen: GrafoVehiculo, def: Busc
     }
   }
   const tocan = gOrigen.uniones.filter((u) => mapa.has(u.a.pieza) || mapa.has(u.b.pieza));
-  const { nuevas: reflejadas, sinOtroLado } = reflejarUniones(gOrigen, g, def, tocan, mapa);
+  const { nuevas: reflejadas, sinOtroLado, copiaDe } = reflejarUniones(gOrigen, g, def, tocan, mapa);
+  const relaciones = sumarRelaciones(g.relaciones, gOrigen.relaciones?.filter((r) => mapa.has(r.a.pieza) && mapa.has(r.b.pieza)).map(relacionReflejada), mapa, copiaDe);
+  if (relaciones.relaciones) g.relaciones = relaciones.relaciones;
   const nuevas = [...reflejadas, ...unirPorContacto(g, def, copias)];
   reflejarGiros(gOrigen, g, def, mapa);
   reflejarCablesYControles(gOrigen, g, def, mapa);
   const avisos: string[] = [];
   if (sinOtroLado) avisos.push(sinOtroLado === 1 ? '1 unión va a una pieza sin otro lado: la copia no la lleva.' : `${sinOtroLado} uniones van a piezas sin otro lado: la copia no las lleva.`);
+  if (relaciones.sobran) avisos.push(`${relaciones.sobran} relación(es) no caben en el vehículo: la copia va sin ellas.`);
   const conAfuera = nuevas.some((u) => copias.has(u.a.pieza) !== copias.has(u.b.pieza));
   if (g.piezas.length > copias.size * 2 && !conAfuera && gOrigen.uniones.some((u) => mapa.has(u.a.pieza) !== mapa.has(u.b.pieza))) avisos.push('La copia quedó suelta: no se une a nada del resto.');
   return { ok: true, grafo: g, avisos, piezas: uids.map((u) => mapa.get(u)!), saltadas: [], conGiro };
@@ -449,6 +475,7 @@ export function puntoGemelo(p: PiezaColocada, idPunto: string): string | null {
  *   uniones son el reflejo de las de la pieza.
  * - Lo que cruza el plano y está centrado en él, al esculpirlo: cada punto movido arrastra a su reflejo.
  * - Lo que se quitó: se quita también su gemela.
+ * - F22 (D-193): si al seguir a su pieza una gemela dejaría de cumplir una relación suya, manda la relación: la gemela se queda donde está y se avisa.
  * Si una gemela chocaría con algo, no se aplica ninguna de las dos (`ok: false`, el motivo dice dónde) y quien llama deja el grafo como estaba.
  */
 export function aplicarEspejo(antes: GrafoVehiculo, despues: GrafoVehiculo, def: BuscarDef): ResultadoSimetria {
@@ -484,6 +511,7 @@ export function aplicarEspejo(antes: GrafoVehiculo, despues: GrafoVehiculo, def:
       if (simetrizarSobreSi(enG, esculpidoActual(antes, def, p.uid))) tocadas.push(p.uid);
     }
   }
+  if (mapa.size && despues.relaciones) avisos.push(...dejarLasRelacionadas(despues, g, def, mapa));
   if (mapa.size) {
     const gemelas = new Set(mapa.values());
     for (const gem of gemelas) {
@@ -514,6 +542,25 @@ export function aplicarEspejo(antes: GrafoVehiculo, despues: GrafoVehiculo, def:
 
   limpiarGemelas(g);
   return { ok: true, grafo: g, avisos, piezas: tocadas, saltadas: [], conGiro };
+}
+
+/** Devuelve a su sitio las gemelas que al reflejarse rompieron una relación que cumplían, y las quita de `mapa`. Cambia `g` y `mapa`; da los avisos. */
+function dejarLasRelacionadas(despues: GrafoVehiculo, g: GrafoVehiculo, def: BuscarDef, mapa: Map<Uid, Uid>): string[] {
+  const avisos: string[] = [];
+  const antes = estadoDeRelaciones(despues, def, despues.relaciones!);
+  for (;;) {
+    const gemelas = new Map([...mapa].map(([p, gem]) => [gem, p]));
+    const suyas = despues.relaciones!.filter((r) => antes.get(r.id) === 'cumple' && (gemelas.has(r.a.pieza) || gemelas.has(r.b.pieza)));
+    const ahora = estadoDeRelaciones(g, def, suyas);
+    const rota = suyas.find((r) => ahora.get(r.id) !== 'cumple');
+    if (!rota) return avisos;
+    for (const uid of new Set([rota.a.pieza, rota.b.pieza])) {
+      if (!gemelas.has(uid)) continue;
+      mapa.delete(gemelas.get(uid)!);
+      g.piezas[g.piezas.findIndex((p) => p.uid === uid)] = structuredClone(despues.piezas.find((p) => p.uid === uid)!);
+      avisos.push(`Espejo: ${nombrePieza(g, uid, def)} se queda donde está. Manda su relación con ${nombrePieza(g, rota.a.pieza === uid ? rota.b.pieza : rota.a.pieza, def)}.`);
+    }
+  }
 }
 
 /** Quita piezas con sus uniones, cables y controles (y el ancla del banco si era una de ellas), y limpia las gemelas que quedaron solas. */
