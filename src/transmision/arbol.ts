@@ -9,6 +9,7 @@ import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { esCategoriaRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
+import { conCajasArmadas } from './caja-armada';
 
 /** Lo que sale de una brida: por dónde, a qué pieza y a cuál de sus bridas. */
 interface Paso {
@@ -63,8 +64,10 @@ function fuentes(grafo: GrafoVehiculo, def: BuscarDef, llevanGiro: ReadonlyMap<U
 type Corte = Omit<FaltaGiro, 'motivo' | 'porPoner'>;
 
 /** El árbol de giro de cada motor cuya brida da a una pieza de la transmisión, completo o con lo primero que le falta. Un motor que no sale aquí usa el camino de siempre (D-175). */
-export function arbolesDeGiro(grafo: GrafoVehiculo, def: BuscarDef): ArbolGiro[] {
-  if (!grafo.giros?.length && !grafo.uniones.some(esUnionDeBridas)) return [];
+export function arbolesDeGiro(entrada: GrafoVehiculo, catalogo: BuscarDef): ArbolGiro[] {
+  if (!entrada.giros?.length && !entrada.uniones.some(esUnionDeBridas)) return [];
+  // Una caja armada en la mesa (D-177) es una caja más: la nombra su brida de entrada.
+  const { grafo, def } = conCajasArmadas(entrada, catalogo);
   const pasos = pasosDeGiro(grafo);
   const piezas = new Map(grafo.piezas.map((p) => [p.uid, p]));
   const defDe = (uid: Uid) => def(piezas.get(uid)?.tipo ?? '');
