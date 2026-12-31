@@ -320,7 +320,7 @@ export class SesionPrueba {
     private readonly escena: Escena,
     private readonly avisar: (texto: string) => void,
     /**
-     * BL-MEC: `mecanismosEnVivo` (ajuste de rendimiento) simula los mecanismos armados también fuera del banco.
+     * BL-MEC: `mecanismosEnVivo` (solo para pruebas: su ajuste se quitó en F19) simula los mecanismos armados también fuera del banco.
      * F8 (BL-T8-VIA): `via`, la vía del jugador (la del almacén de vías, aparte de los planos): se copia a `EscenarioMundo.via` de esta prueba y el tren empieza sobre ella.
      */
     private readonly opciones: {
@@ -702,7 +702,7 @@ export class SesionPrueba {
   }
 
   /**
-   * F8 (D-78): true si algún mecanismo armado a mano quedó rígido en esta prueba por tener «Mecanismos en vivo» apagado (fuera del banco). La pantalla lo avisa;
+   * F8 (D-78): true si algún mecanismo armado a mano quedó rígido en esta prueba fuera del banco (D-178). La pantalla lo avisa;
    * las rótulas entre partes con ruedas propias (los vagones) se simulan siempre y no cuentan.
    */
   get mecanismosQuedanRigidos(): boolean {
