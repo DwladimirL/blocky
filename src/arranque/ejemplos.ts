@@ -1,5 +1,6 @@
 // Arranque · los ejemplos: el taller abre con un vehículo o mecanismo de ejemplo, por la dirección (`?ejemplo=…`) o desde la galería «Ejemplos» de
 // primeros-pasos (BL-MJ-4, `abrirEjemplo`), y las capas con sus datos de ejemplo.
+// F20 (BL-T20-PESO): llega con la hoja «Kits y ejemplos» (`src/perezoso/ejemplos.ts`), o antes de armar el taller si la dirección lo pide (`src/perezoso/ejemplos-enganche.ts`).
 import { chasisDeEscalera, ID_EJEMPLO_ESCALERA } from '../catalogo/transmision-armada/ejemplo';
 import { CARRO_EJEMPLO } from '../contratos/ejemplos/vehiculo';
 import { CARRO_CHASIS_ESCULPIDO_F10 } from '../contratos/ejemplos/f10';
@@ -13,7 +14,6 @@ import { BOTON_CAPA, CAPAS_VISTA, type CapaVista } from '../contratos/vistas';
 import { bielaManivela, ID_EJEMPLO_BIELA, ID_EJEMPLO_RELOJ, primerReloj } from '../editor/ejemplos-mecanismos';
 import { ID_EJEMPLO_MOTOR_BANCO, motorEnBanco } from '../editor/motor';
 import { coheteGaleria, ID_EJEMPLO_ESCENARIO_CINTA } from '../primeros-pasos/galeria';
-import { calcularHojaCarro } from '../stats/carro';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { EJEMPLOS_CAPAS, proveedorDeEjemplo } from '../ui/capas-ejemplos';
 import { kitDeFabrica } from '../primeros-pasos/kits';
@@ -70,7 +70,7 @@ export async function abrirEjemplo(ctx: Contexto, id: string): Promise<boolean> 
   const crear = ejemplosDelTaller(ctx.def)[id];
   if (!crear) return false;
   abrirEnElTaller(ctx, crear());
-  if (id === ID_EJEMPLO_ESCENARIO_CINTA && ctx.modoEscenario) await abrirEscenarioCinta(ctx);
+  if (id === ID_EJEMPLO_ESCENARIO_CINTA && ctx.f12) await abrirEscenarioCinta(ctx);
   return true;
 }
 
@@ -94,6 +94,7 @@ export function abrirKitArmado(ctx: Contexto, id: string): boolean {
 }
 
 async function abrirEscenarioCinta(ctx: Contexto): Promise<void> {
+  await ctx.cargarMundo();
   const modo = ctx.modoEscenario;
   if (!modo) return;
   await modo.importar(JSON.stringify(escenarioCintaDeEjemplo(ctx.escenario.id)));
@@ -101,29 +102,24 @@ async function abrirEscenarioCinta(ctx: Contexto): Promise<void> {
   ctx.entrarVia();
 }
 
-export function registrarEjemplos(ctx: Contexto): void {
-  const { escena, entrada, modelo, def, ui, taller, modoViaUI } = ctx;
-  const capas = ctx.capas!;
-  ui.mostrarHoja(calcularHojaCarro(modelo.grafo, def), { piezas: 0, sinEnergia: 0, sueltas: 0 });
-  const ejemplo = new URLSearchParams(location.search).get('ejemplo');
-  const abrir = ejemplo ? ejemplosDelTaller(def)[ejemplo] : undefined;
+/** El ejemplo de la dirección (`?ejemplo=…`). */
+export function registrarEjemploPedido(ctx: Contexto, ejemplo: string): void {
+  const { escena, entrada, modelo, def, taller } = ctx;
+  const abrir = ejemplosDelTaller(def)[ejemplo];
   if (abrir) {
     modelo.reemplazar(abrir());
     taller.refrescar();
   }
-  if (ejemplo && ejemplo in EJEMPLOS_CAPAS) {
+  if (ejemplo in EJEMPLOS_CAPAS) {
     // `&calculo=real` deja el cálculo de `src/vistas/` con el vehículo de ejemplo (BL-T7-CIERRE: lo que la revisión en vivo hacía importando un plano).
-    if (new URLSearchParams(location.search).get('calculo') !== 'real') capas.ponerProveedor(proveedorDeEjemplo(ejemplo));
+    if (new URLSearchParams(location.search).get('calculo') !== 'real') ctx.capas!.ponerProveedor(proveedorDeEjemplo(ejemplo));
     escena.centrarOrbita(modelo.grafo, def);
     // `&capas=esfuerzo,aire` enciende esas capas al abrir (capturas y pruebas): pasa por la entrada como una tecla.
     for (const c of (new URLSearchParams(location.search).get('capas') ?? '').split(',')) if (CAPAS_VISTA.includes(c as CapaVista)) entrada.pulsarUnaVez(BOTON_CAPA[c as CapaVista], 'ninguna');
   }
-  ui.habilitarDeshacer(false, false);
-  ui.fijarModo('taller');
-  modoViaUI.fijarModoJuego('taller');
   // BL-MJ-4: `?f12&ejemplo=escenario-cinta` (la galería lo pide así sin la bandera) abre además el escenario armado, cuando el modo Escenario está listo.
-  if (ejemplo === ID_EJEMPLO_ESCENARIO_CINTA && ctx.modoEscenario) {
+  if (ejemplo === ID_EJEMPLO_ESCENARIO_CINTA && ctx.f12) {
     escena.centrarOrbita(modelo.grafo, def);
-    void ctx.modoEscenario.listo.then(() => abrirEscenarioCinta(ctx));
+    void abrirEscenarioCinta(ctx);
   }
 }

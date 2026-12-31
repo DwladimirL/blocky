@@ -14,7 +14,9 @@ import { registrarEspejoTecnico } from './arranque/espejo-tecnico';
 import { registrarSeleccionAmplia } from './arranque/seleccion-amplia';
 import { registrarEncaje } from './arranque/encaje';
 import { registrarGizmo } from './arranque/gizmo';
-import { registrarDibujo } from './arranque/dibujo';
+import { precargarTrozos, usarPlaca } from './perezoso/cargador';
+import { registrarModelar } from './perezoso/modelar-enganche';
+import { crearPlacaCarga } from './perezoso/placa';
 import { registrarMesa } from './arranque/mesa';
 import { registrarMedidas } from './arranque/medidas';
 import { registrarGuiaMotor } from './arranque/guia-motor';
@@ -30,12 +32,10 @@ import { registrarRelacionar } from './arranque/relacionar';
 import { registrarMoverMecanismo } from './arranque/mover-mecanismo';
 import { registrarExplotar } from './arranque/explotar';
 import { registrarMedir } from './arranque/medir';
-import { registrarPasos } from './arranque/pasos';
-import { registrarVia } from './arranque/via';
+import { pideMundo, registrarVia, traerMundo } from './arranque/via';
 import { registrarConvoy } from './arranque/convoy';
 import { registrarEscenario } from './arranque/escenario';
-import { registrarToquePrueba } from './arranque/toque-prueba';
-import { registrarEjemplos } from './arranque/ejemplos';
+import { ejemploPedido, registrarEjemplos, trozoEjemplos } from './perezoso/ejemplos-enganche';
 import { registrarPrueba } from './arranque/prueba';
 import { registrarRepeticion } from './arranque/repeticion';
 import { registrarPlanos } from './arranque/planos';
@@ -77,6 +77,8 @@ const temprana = capturaTemprana();
 async function arrancar(): Promise<void> {
   // — catalogo-piezas, modelo-vehiculo, simulacion-fisica, mundo-pruebas, render-escena, entrada-controles, presupuesto-rendimiento, guardado-planos —
   const ctx = await crearContexto();
+  // F20 (BL-T20-PESO): lo que no hace falta para ver el taller llega al usarlo (`src/perezoso/cargador.ts`). Si la dirección ya lo pide, se trae antes de armarlo.
+  await Promise.allSettled([pideMundo(location.search) && traerMundo(), ejemploPedido(location.search) !== null && trozoEjemplos.cargar()]);
 
   // — interfaz-informacion —
   registrarInterfaz(ctx);
@@ -97,7 +99,7 @@ async function arrancar(): Promise<void> {
   registrarEncaje(ctx);
   registrarGizmo(ctx);
   // — dibujo-caras — (F16): tras el gizmo, cuyos gestos usa el asa de hondo
-  registrarDibujo(ctx);
+  const registrarPasos = registrarModelar(ctx);
   // — mesa-detalle, piezas-chicas y guia-motor — (F17): la mesa primero, porque las otras dos leen si está abierta; la guía al final, porque usa las dos
   registrarMesa(ctx);
   registrarMedidas(ctx);
@@ -119,13 +121,12 @@ async function arrancar(): Promise<void> {
   registrarExplotar(ctx);
   registrarMedir(ctx);
   // — pasos-pieza — (F23)
-  registrarPasos(ctx);
+  registrarPasos();
   // — rieles — (F8): modo «Vía» y convoy
   const via = registrarVia(ctx);
   registrarConvoy(ctx);
   // — escenario-armado — (F12, solo con `?f12`): la pestaña Objetos de «Mundo» y la banda de avisos de la prueba
   registrarEscenario(ctx);
-  registrarToquePrueba(ctx);
   // `?ejemplo=…` en la dirección
   registrarEjemplos(ctx);
 
@@ -141,6 +142,9 @@ async function arrancar(): Promise<void> {
   // — repeticion-prueba — (F15): los últimos 10 s de la prueba
   registrarRepeticion(ctx);
 
+  // F20: «Cargando…» y «Reintentar» de lo que llega al usarlo; recargar guarda antes lo pendiente.
+  usarPlaca(crearPlacaCarga(ctx.raiz, () => void ctx.autoguardado.ya().finally(() => location.reload())));
+
   // — bucle —
   registrarBucle(ctx);
 
@@ -151,7 +155,8 @@ async function arrancar(): Promise<void> {
   // Pedido de BL-MJ-7: lo que falló antes de aquí, a la placa «Algo falló».
   temprana.entregar();
   // — simulacion-fisica — (D-124, BL-T14-CARGA): con el taller ya a la vista, la física se precarga en el primer momento libre.
-  void precargarFisicaAlQuedarLibre();
+  // F20: después, uno a uno, lo que llega al usarlo, para que al tocarlo ya esté.
+  void precargarFisicaAlQuedarLibre().then(precargarTrozos);
 }
 
 arrancar().catch((e) => {

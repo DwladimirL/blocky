@@ -1,6 +1,6 @@
 // BL-VR-21: la franja del desafío tras «Intentar» cuando la física todavía carga (D-124) y cuando ya está cargada (igual que antes de F14).
 import { describe, expect, it } from 'vitest';
-import { pintarFranjaTrasEntrar } from '../../../src/arranque/desafios';
+import { pintarFranjaTrasEntrar } from '../../../src/perezoso/desafios';
 import { crearCargadorFisica, type ModuloFisica } from '../../../src/fisica/cargar';
 
 /** Un cargador falso que resuelve cuando la prueba dice, y una «prueba» que entra en el `then` de la carga, como `arranque/prueba.ts`. */

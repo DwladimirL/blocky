@@ -1,16 +1,11 @@
 // Arranque · F8 tanda 4 (BL-T8-ENGANCHE, opción 4b): el convoy. En el modo «Vía», «Vagones» abre la hoja «Poner en la vía» con las creaciones guardadas en Planos;
 // las elegidas van enganchadas detrás de la creación del taller (la que se maneja, siempre la primera y sin prefijo, PA-18). La prueba arma un solo grafo
-// copia (D-11: ni el taller ni los planos cambian). `?convoy=2` (con `&ejemplo=locomotora&via=ovalo`) suma el vagón del contrato dos veces, para la revisión en vivo.
-import { PLANOS_CONVOY_EJEMPLO } from '../contratos/ejemplos/rieles';
-import type { EscenarioMundo } from '../contratos/mundo';
+// copia (D-11: ni el taller ni los planos cambian): eso lo hace `src/perezoso/convoy.ts`, que llega con la vía (F20). `?convoy=2` (con `&ejemplo=locomotora&via=ovalo`) suma el vagón del contrato dos veces, para la revisión en vivo.
 import type { PlanoGuardado } from '../contratos/planos';
-import { prepararVia, type ConvoyEnVia } from '../contratos/rieles';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { SesionPrueba } from '../manejo/prueba';
-import { convoyEnFila, posicionInicial, type CreacionElegida } from '../rieles';
 import { cifrasTrenEnVia } from '../stats/tren-via';
-import { PantallaConvoy, filaDePlano } from '../ui/convoy';
-import { cajaVehiculo } from '../vehiculo/geometria';
+import { PantallaConvoy } from '../ui/convoy';
 import type { Contexto } from './contexto';
 
 export function registrarConvoy(ctx: Contexto): void {
@@ -28,7 +23,7 @@ export function registrarConvoy(ctx: Contexto): void {
   const convoyEjemplo = Number(new URLSearchParams(location.search).get('convoy') ?? 0);
 
   async function cargarPlanosConvoy(): Promise<PlanoGuardado[]> {
-    const lista: PlanoGuardado[] = convoyEjemplo > 0 ? structuredClone(PLANOS_CONVOY_EJEMPLO) : [];
+    const lista: PlanoGuardado[] = convoyEjemplo > 0 ? structuredClone((await import('../contratos/ejemplos/rieles')).PLANOS_CONVOY_EJEMPLO) : [];
     if (almacen) {
       try {
         for (const r of await almacen.listar()) {
@@ -59,27 +54,6 @@ export function registrarConvoy(ctx: Contexto): void {
       refrescarStatsTren();
     });
   }
-
-  /** El convoy de la prueba: la creación del taller adelante y las elegidas detrás, en fila desde la aparición proyectada a la vía. null sin nada elegido. */
-  ctx.convoyDePrueba = (esc: EscenarioMundo, g: GrafoVehiculo): ConvoyEnVia | null => {
-    const elegidas = pantallaConvoy.elegidasAhora.filter((e) => ctx.planosConvoy.has(e.plano));
-    if (!esc.via || elegidas.length === 0) return null;
-    const prep = prepararVia(esc.via);
-    const caja = cajaVehiculo(g, def);
-    const taller: CreacionElegida = { id: 'mi-creacion', plano: null, atrasM: caja.isEmpty() ? 0 : Math.max(0, -caja.min.z), adelanteM: caja.isEmpty() ? 0 : Math.max(0, caja.max.z) };
-    const filas: CreacionElegida[] = [taller];
-    for (const e of elegidas) {
-      const f = filaDePlano(ctx.planosConvoy.get(e.plano)!, def);
-      if (f.motivo) continue;
-      filas.push({ id: e.id, plano: e.plano, atrasM: f.atrasM, adelanteM: f.adelanteM });
-    }
-    if (filas.length < 2) return null;
-    const ap = esc.apariciones[0] ?? { posicion: [0, 0, 0] as [number, number, number], rumboGrados: 0 };
-    // El tren entero tiene que caber detrás de la primera: se pide el inicio con el largo de todo el convoy hacia atrás.
-    const largoAtras = filas.reduce((s, f, i) => s + (i === 0 ? f.atrasM : f.adelanteM + f.atrasM + 0.15), 0);
-    const inicio = posicionInicial(prep, { cerca: ap.posicion, rumboGrados: ap.rumboGrados }, largoAtras, taller.adelanteM);
-    return inicio ? convoyEnFila(prep, inicio, filas) : null;
-  };
 
   /** Cuántos cuerpos con ruedas de tren tiene la creación en la prueba (los que une una rótula se mueven aparte: el tren de 3 cuerpos da 3). */
   ctx.cuerposDeTren = (sesion: SesionPrueba, g: GrafoVehiculo): number => {

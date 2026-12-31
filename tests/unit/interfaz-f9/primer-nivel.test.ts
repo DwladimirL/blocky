@@ -31,7 +31,7 @@ describe('primer nivel: 12 (antes 23)', () => {
   it('barra superior: ↶ · ↷ · Lógica · Planos · Probar ▶ a la vista (Vía la pone modo-via.ts); «◀ Taller» escondido en el taller', () => {
     expect(contarControles(BARRA)).toBe(5);
     expect(BARRA).toMatch(/data-accion="subirNivel"[^>]*hidden/);
-    expect(leer('src/ui/modo-via.ts')).toMatch(/data-prueba="boton-via"/);
+    expect(leer('src/perezoso/botones-mundo.ts')).toMatch(/data-prueba="boton-via"/);
   });
 
   it('↶ ↷ en la barra, a la izquierda de Lógica', () => {
@@ -54,7 +54,7 @@ describe('primer nivel: 12 (antes 23)', () => {
     expect(contarControles(COLUMNA)).toBe(2);
     expect(COLUMNA).toMatch(/data-prueba="encuadrar"/);
     expect(CAMARA).not.toMatch(/data-boton="(?:duplicar|copiar|pegar|verTodo|enfocar)"/);
-    expect(leer('src/ui/capas.ts')).toMatch(/bl-camara-taller__columna/);
+    expect(leer('src/perezoso/capas-boton.ts')).toMatch(/bl-camara-taller__columna/);
   });
 
   it('Encuadrar: lo elegido (F) o todo (Inicio)', () => {

@@ -1,5 +1,6 @@
 // BL-T9-VIA (criterio 5 de F9): `?via=cuesta`, una vía de ejemplo con una cuesta larga bajo el máximo del contrato, para ver «Falta fuerza» en vivo:
 // la locomotora de ejemplo sola la sube; con dos vagones (`?convoy=2`) no, y sale «Falta fuerza: necesitas X N·m».
+import { readFileSync } from 'node:fs';
 import { fuenteDe } from '../partir/fuente';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { LOCOMOTORA_EJEMPLO, PLANOS_CONVOY_EJEMPLO } from '../../../src/contratos/ejemplos';
@@ -78,7 +79,7 @@ describe('la vía de ejemplo con cuesta (`?via=cuesta`)', () => {
   });
 
   it('`?via=cuesta` la abre en la app (main.ts), como `?via=ovalo`', () => {
-    const main = fuenteDe('src/main.ts');
+    const main = fuenteDe('src/main.ts') + readFileSync('src/perezoso/via.ts', 'utf8');
     expect(main).toMatch(/\{ ovalo: OVALO_EJEMPLO, cuesta: CUESTA_EJEMPLO \}/);
   });
 });
