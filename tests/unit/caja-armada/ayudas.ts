@@ -1,7 +1,11 @@
 // Ayudas de las pruebas de la caja armada (BL-T19-CAJA): la caja del contrato con otros dientes, con el collarín corrido o con un engranaje de paso.
 import { CATALOGO_F13 } from '../../../src/catalogo';
 import { CAJA_ARMADA_EJEMPLO, carroConTransmision, PIEZAS_TRANSMISION_EJEMPLO, UIDS_TRANSMISION } from '../../../src/contratos/ejemplos/transmision';
-import type { Uid } from '../../../src/contratos/comunes';
+import { chasisDeEscalera } from '../../../src/catalogo/transmision-armada/ejemplo';
+import { cadenasDe } from '../../../src/editor/conectores/cadena';
+import { ponerLoQueFalta } from '../../../src/editor/conectores/sitios-transmision';
+import { kitDeFabrica } from '../../../src/primeros-pasos/kits';
+import type { Uid, Vec3 } from '../../../src/contratos/comunes';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
 import { leerCajaDe, type DatosDeCaja } from '../../../src/transmision/caja-armada';
 
@@ -71,5 +75,20 @@ export function carroConCaja(caja: GrafoVehiculo = CAJA_ARMADA_EJEMPLO): GrafoVe
     piezas: [...g.piezas.filter((p) => p.uid !== U.caja), ...caja.piezas.map((p) => ({ ...p, conjunto: 'conjunto-1', posicion: [p.posicion[0], p.posicion[1] + 0.05, alMedio(p.posicion[2])] as [number, number, number] }))],
     uniones: [...uniones, ...suyas, { uid: 'u99', tipo: 'fija', a: { pieza: U.chasisMedio, punto: 'y+' }, b: { pieza: 'v1', punto: 'y-' } }],
     conjuntos: [{ id: 'conjunto-1', nombre: 'Mi caja', posicion: [0, 0, 0], rotacion: [0, 0, 0] }],
+  };
+}
+
+/** Un chasis con motor, ruedas y acople, y la caja del kit terminada a su lado, en su conjunto: lo que hay antes de «Llevarla al carro». Sus uids llevan una q delante. */
+export function carroConCajaAlLado(): GrafoVehiculo {
+  const chasis = chasisDeEscalera();
+  const g = ponerLoQueFalta(chasis, def, cadenasDe(chasis, def)[0]!.motor.pieza, false).grafo;
+  const c = kitDeFabrica('kit-caja')!.crear();
+  const mover = (v: Vec3): Vec3 => [v[0] + 2.2, v[1] + 0.3, v[2]];
+  const conjunto = 'conjunto-7';
+  return {
+    ...g,
+    piezas: [...g.piezas, ...c.piezas.map((p) => ({ ...p, uid: `q${p.uid}`, posicion: mover(p.posicion), conjunto }))],
+    uniones: [...g.uniones, ...c.uniones.map((u) => ({ ...u, uid: `q${u.uid}`, a: { ...u.a, pieza: `q${u.a.pieza}` }, b: { ...u.b, pieza: `q${u.b.pieza}` }, ...(u.ancla ? { ancla: mover(u.ancla) } : {}) }))],
+    conjuntos: [...(g.conjuntos ?? []), { ...c.conjuntos![0]!, id: conjunto, posicion: mover(c.conjuntos![0]!.posicion) }],
   };
 }

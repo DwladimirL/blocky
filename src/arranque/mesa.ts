@@ -265,6 +265,8 @@ function registrarCaja(ctx: Contexto): void {
       if (e.target !== escena.lienzo || !e.isPrimary || e.button !== 0 || e.shiftKey || taller.piezaDeMano || taller.hayHojaAbierta || taller.sel.eligiendoMas) return;
       const d = datosDe(abierta());
       if (d && escena.raycastPiezas(e.clientX, e.clientY)?.pieza === d.caja.collarin) lleva = { id: e.pointerId, x: e.clientX, y: e.clientY, d, tramo: tramoDelCollarin(grafo(), def, d), va: false, dz: 0 };
+      // Desde el primer píxel el gesto no es de la cámara.
+      if (lleva) escena.orbita.enabled = false;
     },
     true,
   );
@@ -298,6 +300,7 @@ function registrarCaja(ctx: Contexto): void {
     // El `pointercancel` que se manda al empezar a llevarlo no es un corte.
     if (!era || e.pointerId !== era.id || (corte && !e.isTrusted)) return;
     lleva = null;
+    escena.orbita.enabled = true;
     if (!era.va) return;
     escena.mostrarFantasma(null, undefined, true);
     if (corte) return;

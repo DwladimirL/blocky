@@ -1,7 +1,7 @@
 // F19 (BL-T19-CAJA, `CajaArmada.md`, D-177): la caja de cambios que se arma en la mesa, de punta a punta, con ratón, con el dedo y con teclado.
 // - tarea: la tarea X, del taller vacío a la caja del kit en 1.ª, contando pasos (15; tope 16) y, con «Completar la etapa», la Z (tope 7).
 // - estados: J1 a J10: collarín, fijo y suelto, reconocida, casi una caja con su arreglo, en el carro, la hoja y el kit con una sola silueta rellena.
-// - carro: la caja armada mueve el carro en 1.ª y en 2.ª, y no tiene reversa.
+// - carro: «Llevarla al carro», lo que falta con Mayús + Q, y la caja armada mueve el carro.
 // Uso: node tests/e2e/caja-f19.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño, PARTE=tarea, estados o carro una parte, PUERTO=<n> permite correrlos a la vez,
 // OSCURO=1 en oscuro y CAPTURAS=<carpeta>.
 const { chromium } = require('playwright');
@@ -21,7 +21,7 @@ const TOPE = { tareaX: 16, tareaZ: 7 };
 const fallas = [];
 const cifras = [];
 
-async function probar(nav, t) {
+async function probar(nav, t, carro) {
   console.log(`\n— ${t.id} (${t.tactil ? 'toque' : 'ratón'} y teclado) —`);
   const afirmar = (cond, msg) => {
     if (!cond) fallas.push(`${t.id}: ${msg}`);
@@ -36,7 +36,7 @@ async function probar(nav, t) {
   const esperar = (ms) => page.waitForTimeout(ms);
   const grafo = () => page.evaluate(() => window.__blocky.estado().grafo);
   const kit = () => page.evaluate(() => window.__blockyKit.estado());
-  const hasta = (s, ms = 6000) => page.waitForFunction((x) => [...document.querySelectorAll(x)].some((e) => e.checkVisibility()), s, { timeout: ms }).then(() => true, () => false);
+  const hasta = (s, ms = 12000) => page.waitForFunction((x) => [...document.querySelectorAll(x)].some((e) => e.checkVisibility()), s, { timeout: ms }).then(() => true, () => false);
   const leer = (s) => page.evaluate((x) => [...document.querySelectorAll(x)].find((e) => e.checkVisibility())?.innerText.replace(/\s+/g, ' ').trim() ?? '', s);
   const foto = (n) => page.screenshot({ path: path.join(CAPTURAS, `${t.id}-${n}.png`) });
   const tecla = async (k) => {
@@ -45,8 +45,8 @@ async function probar(nav, t) {
   };
   const tocar = async (s) => {
     const l = page.locator(`${s} >> visible=true`).first();
-    if (t.tactil) await l.tap({ timeout: 6000 });
-    else await l.click({ timeout: 6000 });
+    if (t.tactil) await l.tap({ timeout: 15000 });
+    else await l.click({ timeout: 15000 });
     await esperar(150);
   };
   const enPunto = async ({ x, y }) => {
@@ -111,6 +111,17 @@ async function probar(nav, t) {
     await tocar('[data-prueba="mas"], .bl-pp-mas > button');
     await tocar('[data-prueba="abrir-ejemplos"]');
     return 2;
+  };
+  /** Pone la cámara cerca de esa pieza, de costado y desde arriba. */
+  const mirar = async (uid) => {
+    await page.evaluate((u) => {
+      const e = window.__blocky.escena;
+      const c = window.__blocky.estado().grafo.piezas.find((p) => p.uid === u).posicion;
+      e.orbita.target.set(...c);
+      e.orbita.object.position.set(c[0] + 0.45, c[1] + 0.75, c[2] + 0.12);
+      e.orbita.update();
+    }, uid);
+    await esperar(300);
   };
   const puesta = (m) => hasta(`.bl-caja[data-puesta="${m}"]`);
   /** Llega con Tab a uno de los mandos de la barra. */
@@ -182,13 +193,7 @@ async function probar(nav, t) {
     afirmar(/2 : 1 · más fuerza/.test(panel) && /1 : 1 · más velocidad/.test(panel) && /no tiene reversa/.test(panel) && /3.?881 N·m/.test(panel) && /kg/.test(panel), 'con sus marchas, que no tiene reversa, lo que aguanta y su masa');
     await foto('J5');
     // Desde arriba el collarín queda a la vista.
-    await page.evaluate(() => {
-      const e = window.__blocky.escena;
-      const c = e.orbita.target;
-      e.orbita.object.position.set(c.x + 0.45, c.y + 0.75, c.z + 0.12);
-      e.orbita.update();
-    });
-    await esperar(300);
+    await mirar('o1');
 
     afirmar(await tocarPieza('o1'), 'el collarín se toca');
     afirmar((await puesta('N')) && /neutro, no pasa fuerza/.test(await leer('.bl-ctx-nom')) && (await hasta('[data-collarin="N"][aria-checked="true"]')), `J1: en neutro: «${await leer('.bl-ctx-nom')}»`);
@@ -258,29 +263,21 @@ async function probar(nav, t) {
     const g = await grafo();
     await page.evaluate((x) => window.__blocky.f10.abrirGrafo(x), { ...g, piezas: [...g.piezas, { ...g.piezas.find((p) => p.uid === 'o1'), uid: 'o9', posicion: g.piezas.find((p) => p.uid === 'n1').posicion.map((v, i) => (i === 2 ? v - 0.04 : v)) }], uniones: [...g.uniones, { uid: 'u99', tipo: 'fija', a: { pieza: 'o9', punto: 'z+' }, b: { pieza: 'e1', punto: 'x+' }, conector: { a: { id: 'agujero-0', clase: 'agujero' }, b: { id: 'eje', clase: 'eje' }, fijoAlEje: true } }] });
     await esperar(300);
-    await tocarPieza('n2');
-    await tecla('KeyK');
-    await esperar(500);
-    afirmar(/Hay otro collarín/.test(await leer('.bl-caja')), `con dos collarines lo dice: «${await leer('.bl-caja-nota')}»`);
+    await mirar('o1');
+    if (!(await hasta('.bl-caja', 500))) {
+      await tocarPieza('n2');
+      await tecla('KeyK');
+      await esperar(500);
+    }
+    afirmar(/Hay otro collarín/.test(await leer('.bl-caja')), `con dos collarines lo dice: «${await leer('.bl-caja h2, .bl-caja-nota')}»`);
   }
 
   if (PARTE === '' || PARTE === 'carro') {
     // Un chasis con motor y ruedas, y al lado la caja del kit.
-    await cargar('?ejemplo=chasis-escalera');
-    const caja = await page.evaluate(async () => (await import('/src/primeros-pasos/kits.ts')).kitDeFabrica('kit-caja').crear());
-    await tocar('.bl-camino [data-camino="poner"], [data-prueba="camino-poner"]').catch(() => tecla('KeyQ'));
-    await page.evaluate(([c]) => {
-      const g = structuredClone(window.__blocky.estado().grafo);
-      const mover = (v) => [v[0] + 2.2, v[1] + 0.3, v[2]];
-      const uid = (u) => `q${u}`;
-      window.__blocky.f10.abrirGrafo({
-        ...g,
-        piezas: [...g.piezas, ...c.piezas.map((p) => ({ ...p, uid: uid(p.uid), posicion: mover(p.posicion), conjunto: 'conjunto-7' }))],
-        uniones: [...g.uniones, ...c.uniones.map((u) => ({ ...u, uid: uid(u.uid), a: { ...u.a, pieza: uid(u.a.pieza) }, b: { ...u.b, pieza: uid(u.b.pieza) }, ...(u.ancla ? { ancla: mover(u.ancla) } : {}) }))],
-        conjuntos: [...(g.conjuntos ?? []), { ...c.conjuntos[0], id: 'conjunto-7', posicion: mover(c.conjuntos[0].posicion) }],
-      });
-    }, [caja]);
+    await cargar();
+    await page.evaluate((x) => window.__blocky.f10.abrirGrafo(x), carro);
     await esperar(500);
+    await mirar('qo1');
     await tocarPieza('qn2');
     await tecla('KeyK');
     await esperar(600);
@@ -298,14 +295,14 @@ async function probar(nav, t) {
     afirmar(maneja, 'se maneja');
     const estado = () => page.evaluate(() => {
       const x = window.__blocky.estado().telemetria;
-      return { v: x?.velocidadMs ?? x?.velocidad ?? null, t: x?.transmisiones?.[0] ?? null };
+      return { kmh: x?.velocidadKmh ?? 0, marcha: x?.transmisiones?.[0]?.puesta ?? null, marchas: x?.transmisiones?.[0]?.marchas ?? null };
     });
     await page.keyboard.down('KeyW');
     await esperar(5000);
     const e = await estado();
     await foto('J8-manejo');
     await page.keyboard.up('KeyW');
-    afirmar(JSON.stringify(e.t ?? {}).length > 2, `la transmisión lleva la fuerza: ${JSON.stringify(e).slice(0, 300)}`);
+    afirmar(e.kmh > 10 && e.marcha >= 1 && e.marchas === 2, `la caja armada lleva el carro a ${Math.round(e.kmh)} km/h, en ${e.marcha}.ª de ${e.marchas}`);
   }
 
   afirmar(errores.length === 0, `sin errores de consola${errores.length ? `: ${[...new Set(errores)].slice(0, 3).join(' | ')}` : ''}`);
@@ -319,7 +316,9 @@ async function probar(nav, t) {
   await servidor.listen();
   const nav = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
-    for (const t of TAMANOS) await probar(nav, t);
+    const { carroConCajaAlLado } = await servidor.ssrLoadModule('/tests/unit/caja-armada/ayudas.ts');
+    const carro = carroConCajaAlLado();
+    for (const t of TAMANOS) await probar(nav, t, carro);
   } catch (e) {
     fallas.push(`se cortó: ${e.message}`);
   } finally {

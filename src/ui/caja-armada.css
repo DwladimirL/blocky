@@ -20,3 +20,6 @@
 /* La cuña cuadrada y el centro redondo, como se ven en la pieza. */
 .bl-eje__marca { flex: none; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid currentColor; }
 .bl-eje__marca[data-marca="suelto"] { border-radius: 50%; }
+
+/* Lo que va en un eje de la mesa no se prueba en el banco: ahí manda «Fijo al eje | Gira suelto», y sobra el porqué de «Rígida al manejar». */
+#bl-app:has(.bl-eje) .bl-vivos-motivo { display: none; }
