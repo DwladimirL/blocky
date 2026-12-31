@@ -22,7 +22,14 @@ export const MAX_COPIAS_POR_PASO = 64;
  * Una cara o una arista de la pieza tal como la dejaron los pasos anteriores: su id en esa malla y, por si cambió, dónde estaba y hacia dónde miraba. Primero se busca por id; si no está o ya no
  * se parece, por cercanía. Si no aparece, el paso queda `perdido`.
  */
-export type ReferenciaPaso = Omit<Referencia, 'pieza' | 'conector' | 'clase'> & { clase: 'cara' | 'arista'; aristaMalla?: IdArista };
+export type ReferenciaPaso = Omit<Referencia, 'pieza' | 'conector' | 'clase'> & {
+  clase: 'cara' | 'arista';
+  aristaMalla?: IdArista;
+  /** El id del paso que hizo esa cara o esa arista; ausente, ya estaba en la forma de partida. Sin él apagar un paso correría los ids y el mismo número sería otra cara. Puede nombrar uno que ya no está. */
+  de?: string;
+  /** Solo en una `cara`: la cara plana entera, aunque la malla la tenga partida (dibujar en ella la parte). Ausente: solo esa cara de la malla. */
+  entera?: true;
+};
 
 /** Una fila de copias. */
 export interface TramoRepetido {
@@ -42,7 +49,7 @@ export type PatronRepetir =
 /** Lo que hace cada paso. Medidas en mm y en el marco de la pieza. */
 export type OperacionPaso =
   /** Un dibujo hundido o levantado (F16). El id del paso es el de su rasgo. */
-  | { tipo: 'dibujo'; rasgo: Rasgo; /** La cara donde va, por su id. La pista es `rasgo.plano`. */ caraMalla?: number }
+  | { tipo: 'dibujo'; rasgo: Rasgo; /** La cara donde va, por su id. La pista es `rasgo.plano`. */ caraMalla?: number; /** Como `ReferenciaPaso.de`. */ de?: string }
   /** `distanciaMm`, entero: positivo saca, negativo hunde. */
   | { tipo: 'extruir'; caras: ReferenciaPaso[]; distanciaMm: number; atravesar?: true; margenMm?: number }
   /** `segmentos`: 1 bisela, más redondea. */
@@ -84,7 +91,7 @@ export interface PasosPieza {
  * Cómo quedó un paso al rehacer. No se guarda: de esto, el plano solo lleva `apagado`. `perdido`: lo que usa no está (su cara, o el paso que repite); la pieza se hace sin él y vuelve solo
  * cuando lo que usa vuelva.
  */
-export type EstadoPaso = { id: string; estado: 'bien' | 'apagado' } | { id: string; estado: 'perdido'; /** El paso que hay que encender o revisar, si se sabe cuál. */ por?: string };
+export type EstadoPaso = { id: string; estado: 'bien' | 'apagado' } | { id: string; estado: 'perdido'; /** El paso que hay que encender o revisar, si se sabe cuál. */ por?: string; motivo?: string };
 
 /** Lo que da rehacer una pieza. Si un paso no se puede calcular, `ok: false`: no cambia nada, la pieza conserva su última forma buena y se dice cuál paso es y por qué. */
 export type ResultadoPasos = { ok: true; malla: MallaPieza; estados: EstadoPaso[] } | { ok: false; paso: string; motivo: string };
@@ -98,10 +105,12 @@ const esVec = (x: unknown, n: number): boolean => Array.isArray(x) && x.length =
 const esDireccion = (x: unknown, n: number): boolean => esVec(x, n) && Math.hypot(...(x as number[])) > 1e-9;
 const falta = (x: unknown): x is undefined => x === undefined;
 
+const deBien = (r: unknown): r is Record<string, unknown> => esObjeto(r) && (falta(r.de) || esIdDeRasgo(r.de));
+
 function problemaDeReferencias(x: unknown, clase: 'cara' | 'arista'): string | null {
   if (!Array.isArray(x) || !x.length) return clase === 'cara' ? 'no dice en qué cara va' : 'no dice en qué borde va';
   if (x.length > MAX_REFERENCIAS_POR_PASO) return `usa más de ${MAX_REFERENCIAS_POR_PASO} caras o bordes`;
-  const bien = x.every((r) => referenciaBienFormada(r) && r.clase === clase && (falta((r as ReferenciaPaso).aristaMalla) || (clase === 'arista' && typeof (r as ReferenciaPaso).aristaMalla === 'string' && leerIdArista((r as ReferenciaPaso).aristaMalla!) !== null)));
+  const bien = x.every((r) => deBien(r) && (falta(r.entera) || (r.entera === true && clase === 'cara')) && referenciaBienFormada(r) && r.clase === clase && (falta((r as ReferenciaPaso).aristaMalla) || (clase === 'arista' && typeof (r as ReferenciaPaso).aristaMalla === 'string' && leerIdArista((r as ReferenciaPaso).aristaMalla!) !== null)));
   return bien ? null : clase === 'cara' ? 'no dice bien en qué cara va' : 'no dice bien en qué borde va';
 }
 
@@ -133,7 +142,7 @@ export function problemaDePaso(x: unknown, antes: readonly PasoPieza[]): string 
       const mal = problemaDeRasgo(x.rasgo);
       if (mal) return mal;
       if ((x.rasgo as Rasgo).id !== x.id) return 'no lleva el id de su dibujo';
-      return falta(x.caraMalla) || entero(x.caraMalla, 0, Infinity) ? null : 'no dice bien en qué cara va';
+      return deBien(x) && (falta(x.caraMalla) || entero(x.caraMalla, 0, Infinity)) ? null : 'no dice bien en qué cara va';
     }
     case 'extruir':
       if (!entero(x.distanciaMm, -COORDENADA_MAX_MM, COORDENADA_MAX_MM) || x.distanciaMm === 0) return 'necesita una distancia en mm enteros';
