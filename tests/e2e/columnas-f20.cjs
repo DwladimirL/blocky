@@ -37,8 +37,14 @@ async function probar(nav, t) {
   const el = (s) => page.locator(`${s} >> visible=true`).first();
   const ve = (s) => el(s).isVisible();
   const leer = async (s) => ((await ve(s)) ? (await el(s).innerText()).replace(/\s+/g, ' ').trim() : '');
+  /** Un dedo en el centro, como en la pantalla: lo que esté encima se lleva el toque (`locator.tap` espera a que la página no se mueva y en el iPad de mentira no siempre termina). */
+  const tocarCon = async (l) => {
+    await l.scrollIntoViewIfNeeded({ timeout: 6000 });
+    const c = await l.boundingBox();
+    await page.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2);
+  };
   const tocar = async (s) => {
-    if (t.tactil) await el(s).tap({ timeout: 6000 });
+    if (t.tactil) await tocarCon(el(s));
     else await el(s).click({ timeout: 6000 });
     await esperar(200);
   };

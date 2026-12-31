@@ -256,7 +256,7 @@ async function probar(nav, t, parte) {
     await esperar(400);
     afirmar(JSON.stringify(await modos()) === antesDeProbar && (await ve('.bl-corte')), 'V7: al volver, la vista es la de antes');
 
-    // — Quitar una pieza oculta y traerla con Deshacer —
+    // — Una pieza oculta no se quita; una transparente sí, y vuelve con Deshacer —
     await tocar(P('corte-quitar'));
     await tocar(P('mostrar-todo'));
     await elegir('Tanque de combustible');
@@ -264,7 +264,11 @@ async function probar(nav, t, parte) {
     await tocar(P('ver-oculta'));
     await page.evaluate(() => document.activeElement?.blur());
     await tecla('Delete');
-    afirmar((await modos()).length === 8 && !(await ve('.bl-faltan')), 'quitar una pieza oculta la olvida');
+    afirmar((await cuantas('oculta')) === 1 && (await modos()).length === 9, 'Supr no quita lo que no se ve');
+    await tocar(P('ver-transparente'));
+    await page.evaluate(() => document.activeElement?.blur());
+    await tecla('Delete');
+    afirmar((await modos()).length === 8 && !(await ve('.bl-faltan')), 'quitar una pieza transparente la olvida');
     await tecla('Control+z');
     afirmar((await cuantas('normal')) === 9, 'con Deshacer vuelve maciza');
   }

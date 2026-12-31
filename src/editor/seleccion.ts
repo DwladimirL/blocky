@@ -8,8 +8,9 @@ import type { MallaPieza } from '../contratos/malla';
 import { aristasDeMalla, leerIdArista, MM_POR_M, nombreDeCara, normalDeCara } from '../contratos/malla';
 import type { IdAccionF18, AccionMoldear, AccionSeleccion, CajaSeleccion, ClaseSubelemento, IdSubelemento, ContextoAcciones, HerramientaTaller, IdAccionF10, IdAccionSeleccion, PestanaHerramienta, Seleccion, SeleccionSubelemento, SeleccionTaller } from '../contratos/seleccion';
 import { accionesConjuntoPara, accionesDibujarPara, accionesF18Para, accionesSinSeleccion, accionesTallerPara, alternarEnSeleccion, esAccionF10, idSubelementoBienFormado, NADA, NOMBRE_SUBELEMENTO, nombreDeSeleccion, PESTANAS_HERRAMIENTA, pestanasConectar, pestanasModelar, piezasDe, seleccionLoUnido, seleccionPorCaja, seleccionTodo, seleccionValida } from '../contratos/seleccion';
+import { LARGO_MAX_NOMBRE_PIEZA } from '../contratos/nombres';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { nombrePieza } from '../contratos/vehiculo';
+import { nombreConjuntoBienFormado, nombrePieza } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaPieza, cuaternionDe } from '../vehiculo/geometria';
 import type { ModeloVehiculo } from '../vehiculo/modelo';
@@ -262,6 +263,11 @@ export class EditorSeleccion {
   private herr: HerramientaTaller | null = null;
   private pest: PestanaHerramienta | null = null;
   private mas = false;
+  /**
+   * BL-T20-ARREGLOS (H1): piezas de un conjunto cerrado elegidas en el árbol sin el conjunto entero. Son para mirarlas y pintarlas: mientras haya alguna, `s` es NADA, así que el gizmo, las
+   * teclas, el modo técnico y todo lo que mueve, copia o quita lo elegido no encuentran nada. Se leen con `miradas`.
+   */
+  private partes: readonly Uid[] = [];
   private copia: PiezaCopiada | null = null;
   /** F10: el portapapeles con varias piezas (Copiar con varias, lo unido o todo elegido). Uno u otro: copiar una pieza lo vacía. */
   private copiaGrupo: GrupoCopiado | null = null;
@@ -299,8 +305,11 @@ export class EditorSeleccion {
   }
   /** Con la mesa abierta solo se eligen piezas de su conjunto, de a una; cerrada, un conjunto se elige entero. Suelta lo elegido. */
   fijarMesa(conjunto: string | null): void {
+    const nada = this.miradas.length === 0;
     this.mesa = conjunto;
     this.elegir(NADA);
+    // Aunque no hubiera nada elegido: lo que se ve ya es otra cosa.
+    if (nada) this.avisar();
   }
   /** Lo que de verdad se elige al pedir `s`, según la mesa. */
   private segunMesa(s: Seleccion): Seleccion {
@@ -319,6 +328,8 @@ export class EditorSeleccion {
   }
   /** F11: lo elegido con el caso `subelemento` (D-101): el subelemento si lo hay; si no, lo mismo que `seleccion`. */
   get seleccionTaller(): SeleccionTaller {
+    // La lee el gizmo: de algo que no se ve no se tira.
+    if (this.todoOculto) return NADA;
     return this.sub ?? this.s;
   }
   /** F11: el subelemento elegido, o null. */
@@ -375,9 +386,34 @@ export class EditorSeleccion {
   get portapapeles(): PiezaCopiada | null {
     return this.copia;
   }
-  /** Las piezas que abarca lo elegido (la del punto también). */
+  /** Las piezas que abarca lo elegido (la del punto también): a las que se les hace algo. */
   get piezas(): Uid[] {
     return piezasDe(this.s);
+  }
+  /** Las piezas que se ven elegidas (contorno, árbol, panel, «Ver» y corte): las de `piezas` o, si se eligió parte de un conjunto en el árbol, esas. */
+  get miradas(): Uid[] {
+    return this.partes.length ? [...this.partes] : this.piezas;
+  }
+  /** Lo elegido es parte de un conjunto cerrado: solo se mira y se pinta. `conjunto`: de cuál, o null si son de varios o van con piezas sueltas. null: no es el caso. */
+  get parteDe(): { conjunto: string | null; texto: string } | null {
+    if (!this.partes.length) return null;
+    const g = this.grafo;
+    const son = new Set(this.partes);
+    const de = new Set(g.piezas.filter((p) => son.has(p.uid)).map((p) => p.conjunto));
+    const suyos = (g.conjuntos ?? []).filter((c) => de.has(c.id));
+    if (de.size === 1 && suyos.length === 1) return { conjunto: suyos[0]!.id, texto: `${son.size === 1 ? 'Es' : 'Son'} parte de ${suyos[0]!.nombre}` };
+    return { conjunto: null, texto: `Hay piezas de ${suyos.map((c) => c.nombre).join(' y ')}` };
+  }
+  /** Por qué no se le hace nada a una parte de un conjunto. */
+  private motivoParte(): string {
+    return `${this.parteDe!.texto}: para cambiarla, ábrelo en la mesa.`;
+  }
+  /** ¿Está escondida esa pieza? Lo dice quien lleva la vista (`src/arranque/ver.ts`); sin él, nada lo está. */
+  estaOculta: (uid: Uid) => boolean = () => false;
+  /** Todo lo elegido está escondido: no hay de dónde agarrarlo. */
+  get todoOculto(): boolean {
+    const uids = this.piezas;
+    return uids.length > 0 && uids.every(this.estaOculta);
   }
 
   private get grafo(): GrafoVehiculo {
@@ -402,6 +438,7 @@ export class EditorSeleccion {
 
   /** Revalida contra el grafo de ahora; cierra la herramienta si ya no aplica. Devuelve si algo cambió. */
   validar(): boolean {
+    if (this.partes.length) return this.validarPartes();
     const v = this.segunMesa(seleccionValida(this.s, this.grafo));
     let cambio = v !== this.s;
     this.s = v;
@@ -421,10 +458,38 @@ export class EditorSeleccion {
     return algo;
   }
 
+  /** Tras deshacer o cambiar el vehículo: las que ya no están se sueltan, y si dejaron de ser parte de un conjunto se eligen como siempre. */
+  private validarPartes(): boolean {
+    const hay = new Set(this.grafo.piezas.map((p) => p.uid));
+    const quedan = this.partes.filter((u) => hay.has(u));
+    if (this.sonPartes(quedan) && quedan.length === this.partes.length) return false;
+    this.elegirDelArbol(quedan);
+    return true;
+  }
+  /** ¿Dejan a medias algún conjunto cerrado? */
+  private sonPartes(uids: readonly Uid[]): boolean {
+    return this.mesa === null && !!this.grafo.conjuntos?.length && conConjuntosEnteros(this.grafo, uids).length > uids.length;
+  }
+
+  /** BL-T20-ARREGLOS (H1): lo que se toca en el árbol. Una pieza de un conjunto cerrado se elige sola, para mirarla y pintarla; el conjunto entero y las piezas sueltas, como siempre. */
+  elegirDelArbol(pedidas: readonly Uid[]): void {
+    const hay = new Set(this.grafo.piezas.map((p) => p.uid));
+    const uids = [...new Set(pedidas)].filter((u) => hay.has(u));
+    if (!this.sonPartes(uids)) return this.elegir(seleccionDePiezas(uids));
+    if (uids.length === this.partes.length && uids.every((u, i) => u === this.partes[i])) return;
+    this.s = NADA;
+    this.sub = null;
+    this.partes = uids;
+    this.ajustarHerramienta();
+    this.avisar();
+  }
+
   /** Pone lo elegido (validado contra el grafo). Un punto abre Modelar · Puntos; dejar el punto vuelve a la pestaña Forma si la hay. */
   elegir(s: Seleccion): void {
     const v = this.segunMesa(seleccionValida(s, this.grafo));
-    if (mismaSeleccion(v, this.s)) {
+    const habiaPartes = this.partes.length > 0;
+    this.partes = [];
+    if (!habiaPartes && mismaSeleccion(v, this.s)) {
       // Elegir la pieza del subelemento suelta el subelemento (sube un nivel).
       if (this.sub) ((this.sub = null), this.avisar());
       return;
@@ -509,6 +574,7 @@ export class EditorSeleccion {
       if (!sumar) this.elegir(NADA);
       return;
     }
+    if (sumar && this.partes.length) return this.elegirDelArbol(this.partes.includes(uid) ? this.partes.filter((u) => u !== uid) : [...this.partes, ...conConjuntosEnteros(this.grafo, [uid]).filter((u) => !this.partes.includes(u))]);
     if (sumar) {
       const enteras = this.mesa === null ? conConjuntosEnteros(this.grafo, [uid]) : [uid];
       if (enteras.length === 1) return this.elegir(alternarEnSeleccion(this.s, uid));
@@ -557,7 +623,7 @@ export class EditorSeleccion {
       this.cerrarHerramienta();
       return 'herramienta';
     }
-    if (this.s.tipo !== 'nada') {
+    if (this.s.tipo !== 'nada' || this.partes.length) {
       this.elegir(NADA);
       return 'seleccion';
     }
@@ -651,6 +717,7 @@ export class EditorSeleccion {
 
   /** Las acciones de la barra contextual y de su menú «Más» para lo elegido (con las de F10 si el taller da su contexto). */
   acciones(): AccionSeleccion[] {
+    if (this.partes.length) return this.accionesParte();
     return apagarVolteadoSiNoSe(this.accionesSinPrevia(), () => this.motivoVolteado());
   }
 
@@ -680,6 +747,13 @@ export class EditorSeleccion {
     if (this.conjunto) return this.accionesConjunto(c);
     if (this.mesa !== null) return ordenarAccionesF10(accionesTallerPara(this.s, this.grafoParaSoldar(), this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined }).filter((a) => !FUERA_DE_LA_MESA.has(a.id));
     return this.conDibujar(ordenarAccionesF10(accionesTallerPara(this.s, this.grafoParaSoldar(), this.def, c), { eligiendoMas: this.mas, f10: c.f10 !== undefined }), c);
+  }
+
+  /** De una parte de un conjunto, solo abrirlo en la mesa: ahí se mueve, se copia y se quita. «Ver» lo suma la barra. */
+  private accionesParte(): AccionSeleccion[] {
+    const conjunto = this.parteDe!.conjunto;
+    if (!conjunto || !this.oyentes.abrirMesa) return [];
+    return accionesConjuntoPara({ tipo: 'conjunto', conjunto }, this.grafo, { f17: { listas: ['mesa'] } }).filter((a) => a.id === 'mesa') as unknown as AccionSeleccion[];
   }
 
   /** F17 (D-148): las de un conjunto elegido desde afuera: «Abrir en la mesa» primero, y las que se le hacen a una pieza entera. Lo de adentro se cambia en la mesa. */
@@ -745,7 +819,7 @@ export class EditorSeleccion {
         return placaDeSubelemento(p.malla, sub, p.nombre ?? this.def(p.tipo)?.nombre ?? 'Pieza faltante', aVehiculoMm);
       }
     }
-    return nombreDeSeleccion(this.s, this.grafo, this.def, { seTocan: (a, b) => seTocan(this.grafo, this.def, a, b) });
+    return nombreDeSeleccion(this.partes.length ? seleccionDePiezas(this.partes) : this.s, this.grafo, this.def, { seTocan: (a, b) => seTocan(this.grafo, this.def, a, b) });
   }
 
   /**
@@ -753,6 +827,12 @@ export class EditorSeleccion {
    * nada y devuelve su motivo (el mismo que muestra el botón). Cada cambio del grafo es un solo paso de deshacer.
    */
   aplicarAccion(id: IdAccionSeleccion): ResultadoAccion {
+    const parte = this.parteDe;
+    if (parte) {
+      if ((id as string) === 'mesa' && this.accionesParte().length) return this.oyentes.abrirMesa!(parte.conjunto!);
+      // Lo que no toca lo elegido (el espejo, elegir todo, pegar) sigue como sin nada elegido.
+      if (!this.accionesSinNada().some((x) => x.id === id)) return no(this.motivoParte());
+    }
     const a = (this.s.tipo === 'nada' ? this.accionesSinNada() : this.accionesSinPrevia()).find((x) => x.id === id);
     if (!a) return no(this.s.tipo === 'nada' ? 'No hay nada elegido.' : 'Esa acción no aplica a lo elegido.');
     if (!a.disponible) return no(a.motivo ?? 'No se puede ahora.');
@@ -910,6 +990,9 @@ export class EditorSeleccion {
   private quitar(): ResultadoAccion {
     let g = this.modelo.grafo;
     const uids = this.piezas;
+    // Lo que no se ve no se borra: quien pulsa Supr no sabría qué se fue.
+    const ocultas = uids.filter(this.estaOculta).length;
+    if (ocultas) return no(`${ocultas === uids.length ? 'Lo elegido está oculto' : `${ocultas} de las ${uids.length} elegidas ${ocultas === 1 ? 'está oculta' : 'están ocultas'}`}: muéstralo antes de quitarlo.`);
     const conjunto = this.conjunto && this.nombre();
     for (const u of uids) g = grafoSin(g, u);
     this.modelo.aplicarCambio(g);
@@ -989,7 +1072,13 @@ export class EditorSeleccion {
   elegirTodo(): ResultadoAccion {
     const g = this.grafo;
     if (g.piezas.length === 0) return no('No hay piezas que elegir.');
-    this.elegir(seleccionTodo(g));
+    // Lo oculto se queda fuera; de un conjunto con algo a la vista va entero, como al tocarlo.
+    const visibles = g.piezas.filter((p) => (this.mesa === null || p.conjunto === this.mesa) && !this.estaOculta(p.uid)).map((p) => p.uid);
+    if (!visibles.length) return no('Todo está oculto: toca «Mostrar todo».');
+    const enteras = this.mesa === null ? conConjuntosEnteros(g, visibles) : visibles;
+    const quedanFuera = g.piezas.filter((p) => (this.mesa === null || p.conjunto === this.mesa) && !enteras.includes(p.uid)).length;
+    this.elegir(quedanFuera ? seleccionDePiezas(enteras) : seleccionTodo(g));
+    if (quedanFuera) return ok(`Lo que se ve · ${this.piezas.length} pieza${this.piezas.length === 1 ? '' : 's'}. ${quedanFuera === 1 ? 'La oculta queda' : `Las ${quedanFuera} ocultas quedan`} fuera.`);
     if (this.mesa !== null) return ok(`Todo el conjunto · ${this.piezas.length} pieza${this.piezas.length === 1 ? '' : 's'}.`);
     return ok(`Todo el vehículo · ${g.piezas.length} pieza${g.piezas.length > 1 ? 's' : ''}.`);
   }
@@ -1040,19 +1129,30 @@ export class EditorSeleccion {
     return ok(r.avisos.join(' ') || undefined);
   }
 
-  /** Renombrar desde la placa de lo elegido (decisión del central, F9): B3 dibuja el campo y manda el texto; vacío vuelve al nombre del catálogo. */
+  /** La pieza que se renombra: la elegida o la mirada, si es una sola. */
+  private get unaSola(): Uid | null {
+    if (this.partes.length) return this.partes.length === 1 ? this.partes[0]! : null;
+    return this.s.tipo === 'pieza' ? this.s.pieza : null;
+  }
+
+  /** Renombrar desde la placa de lo elegido (decisión del central, F9): B3 dibuja el campo y manda el texto; vacío vuelve al nombre del catálogo. Un conjunto (H13) siempre tiene nombre. */
   comprobarNombre(texto: string): string | null {
-    if (this.s.tipo !== 'pieza') return 'Se renombra una pieza a la vez.';
-    const r = comprobarNombrePieza(this.grafo, this.s.pieza, texto, this.def);
+    if (this.conjunto) return nombreConjuntoBienFormado(texto.replace(/\s+/g, ' ').trim()) ? null : `El nombre de un conjunto lleva de 1 a ${LARGO_MAX_NOMBRE_PIEZA} letras.`;
+    const pieza = this.unaSola;
+    if (!pieza) return 'Se renombra una pieza a la vez.';
+    const r = comprobarNombrePieza(this.grafo, pieza, texto, this.def);
     return r.ok ? null : r.motivo;
   }
 
   renombrar(texto: string): ResultadoAccion {
-    if (this.s.tipo !== 'pieza') return no('Se renombra una pieza a la vez.');
-    if (texto.trim() === '') return (this.modelo.nombrarPieza(this.s.pieza, null, this.def), ok());
+    const conjunto = this.conjunto;
+    const pieza = this.unaSola;
+    if (!conjunto && !pieza) return no('Se renombra una pieza a la vez.');
+    if (!conjunto && texto.trim() === '') return (this.modelo.nombrarPieza(pieza!, null, this.def), ok());
     const motivo = this.comprobarNombre(texto);
     if (motivo) return no(motivo);
-    this.modelo.nombrarPieza(this.s.pieza, texto, this.def);
+    if (conjunto) this.modelo.nombrarConjunto(conjunto, texto);
+    else this.modelo.nombrarPieza(pieza!, texto, this.def);
     return ok();
   }
 }

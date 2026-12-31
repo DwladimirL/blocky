@@ -600,8 +600,10 @@ export class BarraContextual {
     // BL-T10-CIERRE (BL-F10-VIVO 3): la barra corta de M depende de si hay una hoja abierta (técnica o de herramienta), y esas hojas se abren y cierran
     // después de que se dibuja la barra (el modo técnico abre la suya al elegir). Cuando cambia, se vuelve a dibujar.
     if (typeof MutationObserver !== 'undefined')
-      new MutationObserver(() => {
+      new MutationObserver((cambios) => {
         if (!this.datos) return;
+        // H10: «Vistas» se abre donde están los modos de «Ver»: el último que se abre se queda.
+        if (cambios.some((c) => (c.target as Element).matches('.bl-vistas:not([hidden])'))) this.abrirVer(false);
         if (this.hayHojaAbierta() !== this.hojaAbiertaAntes) this.mostrar(this.datos);
         else this.colocar();
       }).observe(raiz, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
@@ -709,6 +711,7 @@ export class BarraContextual {
   abrirVer(si: boolean): void {
     if (si === this.verAbierto || (si && !this.pintarVer)) return;
     if (si) this.abrirMenu(false);
+    if (si) this.raiz.querySelector<HTMLElement>('[data-abrir="vistas"][aria-expanded="true"]')?.click();
     const teniaElFoco = this.cajaVer.contains(document.activeElement);
     this.cajaVer.hidden = !si;
     if (si) this.refrescarVer();
@@ -764,6 +767,10 @@ export class BarraContextual {
     }
     const r = this.caja.getBoundingClientRect();
     const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: libre, panel: clase === 'M' ? this.cajaPanel() : null });
+    // La hoja «Vistas» va encima de la escena: si cae sobre la barra, la barra espera a que se elija una vista, en vez de quedar tapada a medias.
+    const vistas = this.raiz.querySelector<HTMLElement>('.bl-vistas:not([hidden])')?.getBoundingClientRect();
+    const encima = !!vistas && l.modo === 'flota' && l.x < vistas.right && l.x + r.width > vistas.left && l.y < vistas.bottom && l.y + r.height > vistas.top;
+    this.caja.style.visibility = encima ? 'hidden' : '';
     this.lugar = l;
     this.caja.dataset.lugar = l.modo;
     if (l.modo === 'flota') {
@@ -792,7 +799,10 @@ export class BarraContextual {
     let abajo = this.reserva.abajo;
     const corte = this.raiz.querySelector<HTMLElement>('.bl-corte:not([hidden])');
     if (corte?.checkVisibility()) abajo = Math.max(abajo, window.innerHeight - corte.getBoundingClientRect().top - parseFloat(corte.style.marginBottom || '0'));
-    return { ...this.reserva, derecha, abajo };
+    // H2: la placa de lo que falta por ver va arriba, al centro.
+    const falta = this.raiz.querySelector<HTMLElement>('.bl-faltan:not([hidden])');
+    const arriba = Math.max(this.reserva.arriba, falta?.checkVisibility() ? falta.getBoundingClientRect().bottom : 0);
+    return { ...this.reserva, derecha, abajo, arriba };
   }
 
   private cajaPanel(): Caja | null {

@@ -41,6 +41,8 @@ body[data-clase="CV"] .bl-corte { left: var(--space-2); right: var(--space-2); w
 .bl-faltan > span { min-width: 0; overflow-wrap: anywhere; }
 .bl-faltan > .bl-boton { flex: none; min-height: var(--touch-min); padding: 0 var(--space-3); background: transparent; border-color: transparent; color: var(--hud-ink); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .bl-faltan > .bl-boton:focus-visible { outline: 3px solid var(--accent); outline-offset: -4px; }
+/* La hoja «Vistas» se abre donde va la placa: mientras se elige una vista, la placa espera. */
+body[data-clase="A"] #bl-app:has(.bl-vistas:not([hidden])) .bl-faltan { visibility: hidden; }
 /* En el iPad vertical con el árbol abierto, lo libre es lo que queda a su derecha. */
 body[data-clase="M"] #bl-app:has(> .bl-paleta[data-ve="arbol"]:not([hidden])) :is(.bl-corte, .bl-faltan) { left: calc(var(--panel-lateral) + 2 * var(--space-3)); right: var(--space-3); max-width: calc(100% - var(--panel-lateral) - 3 * var(--space-3)); margin-inline: auto; transform: none; }
 body[data-clase="M"] #bl-app:has(> .bl-paleta[data-ve="arbol"]:not([hidden])) .bl-faltan { left: calc(var(--panel-lateral) + var(--touch-min) + 3 * var(--space-3)); right: calc(var(--panel-lateral) + 2 * var(--space-3)); max-width: none; }

@@ -20,15 +20,18 @@ export function registrarVer(ctx: Contexto): void {
   const enTaller = () => !ctx.prueba && !ctx.modoViaAbierto();
   const grafo = () => modelo.vista as GrafoVehiculo;
   const piezas = () => modelo.vista.piezas;
-  const elegidas = () => taller.sel.piezas;
+  const elegidas = () => taller.sel.miradas;
 
   const estado = new EstadoVer();
   estado.alDia(piezas().map((p) => p.uid));
   const dibujo = new VistaDelTaller(escena, estado, elegidas, getComputedStyle(raiz).getPropertyValue('--bl-pieza-otro').trim() || '#9aa5b1');
 
   // — Lo que se le pide desde fuera: el ojo del árbol, la sección y la barra —
+  /** Con la mesa abierta, lo que hay es lo de la mesa: lo demás ni se ve ni se cuenta. */
+  const aMano = (p: { conjunto?: string }) => taller.mesaAbierta === null || p.conjunto === taller.mesaAbierta;
   const encuadrar = (g: GrafoVehiculo) => g.piezas.length && escena.enfocar(cajaVehiculo(g, def), true);
-  const visibles = () => vehiculoParcial(grafo(), (p) => modoDePieza(estado.vista, p.uid) !== 'oculta');
+  const visibles = () => vehiculoParcial(grafo(), (p) => aMano(p) && modoDePieza(estado.vista, p.uid) !== 'oculta');
+  taller.sel.estaOculta = (uid) => modoDePieza(estado.vista, uid) === 'oculta';
   /** Al volver de «Solo esto», la cámara también vuelve a ver todo. */
   const soltando = (soltar: () => void) => {
     const habia = !!estado.aislado;
@@ -95,7 +98,7 @@ export function registrarVer(ctx: Contexto): void {
     return nodo?.uids.length === uids.length ? nodo.nombre : `${uids.length} piezas`;
   };
   const ponerPlaca = () => {
-    const faltan = ocultasDe(estado.vista, piezas()).length;
+    const faltan = ocultasDe(estado.vista, piezas().filter(aMano)).length;
     placa.poner(faltan, faltan && estado.aislado ? nombreDe([...estado.aislado]) : null);
   };
 
@@ -122,7 +125,10 @@ export function registrarVer(ctx: Contexto): void {
     estado.reiniciar();
     reemplazar(g);
   };
+  // Entrar y salir de la mesa suelta lo elegido: la placa pasa a contar lo de donde se está.
+  let mesa = taller.mesaAbierta;
   taller.sel.escuchar(() => {
+    if (mesa !== taller.mesaAbierta) ((mesa = taller.mesaAbierta), ponerPlaca());
     ponerBarra();
     if (estado.vista.corte?.elegidoEntero) escena.refrescarVista();
   });

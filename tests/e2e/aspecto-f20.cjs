@@ -86,7 +86,7 @@ async function probar(nav, t) {
   const tenida = await dibujada('bloque');
   afirmar(tenida.color !== '#d8cfc0' && !tenida.contorno, 'lo elegido va con el tinte de acento');
   const chicos = await page.evaluate(() => [...document.querySelectorAll('.bl-aspecto button')].map((b) => b.getBoundingClientRect()).filter((r) => r.width < 43.9 || r.height < 43.9).map((r) => `${r.width}×${r.height}`));
-  afirmar(!chicos.length && (await page.locator('.bl-aspecto button').count()) === 16, `16 botones de 44 px o más ${chicos.join()}`);
+  afirmar(!chicos.length && (await page.locator('.bl-aspecto button').count()) === 17, `17 botones de 44 px o más ${chicos.join()}`);
   const antes = await pasos();
   if (t.tactil) await tocar('[data-prueba="color-verde"]');
   else {
