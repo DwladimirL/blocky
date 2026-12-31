@@ -17,8 +17,8 @@
 .bl-insp .bl-stats__titulo { flex: none; width: var(--touch-min); height: var(--touch-min); padding: 0; justify-content: center; align-items: center; border-radius: var(--radius-m); }
 .bl-insp .bl-stats__titulo:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; }
 .bl-insp-cab .bl-stats__nombre { display: none; }
-.bl-insp-soltar { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); padding: 0; background: transparent; border-color: transparent; }
-.bl-insp-soltar[hidden] { display: none; }
+.bl-insp .bl-insp-soltar { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); padding: 0; background: transparent; border-color: transparent; }
+.bl-insp .bl-insp-soltar[hidden] { display: none; }
 
 /* — Las secciones — */
 .bl-insp > .bl-stats__cuerpo { padding: 0; }

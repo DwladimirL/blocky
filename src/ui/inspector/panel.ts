@@ -42,6 +42,9 @@ export const HTML_CABECERA = `<div class="bl-insp-cab">
 /** Lo de mientras se lee un plano (E4) y antes de la primera hoja. */
 export const HTML_CARGA = `<div class="bl-insp-carga" data-prueba="panel-carga" role="status">Calculando las cifras…${'<i aria-hidden="true"></i>'.repeat(5)}</div>`;
 
+/** Dos cifras pueden llamarse igual (la autonomía de la batería y la del tanque): las distingue lo que las mueve. */
+const claveDeFila = (f: HTMLElement): string => `${f.dataset.nombre}|${f.dataset.mueve}`;
+
 export class Inspector {
   /** Lo que se abre o se pliega se recuerda en la sesión. */
   private readonly abiertas = new Map<string, boolean>();
@@ -279,7 +282,8 @@ export class Inspector {
     const boton = t.closest<HTMLElement>('button');
     if (!fila || (boton && boton.dataset.info === undefined)) return;
     e.stopPropagation();
-    this.explicada = this.explicada === fila.dataset.nombre ? null : (fila.dataset.nombre ?? null);
+    const cual = claveDeFila(fila);
+    this.explicada = this.explicada === cual ? null : cual;
     this.explicar();
   }
 
@@ -296,7 +300,7 @@ export class Inspector {
 
   private explicar(): void {
     for (const f of this.panel.querySelectorAll<HTMLElement>('.bl-insp-cifra')) {
-      const si = f.dataset.nombre === this.explicada;
+      const si = claveDeFila(f) === this.explicada;
       f.classList.toggle('bl-cifra--abierta', si);
       f.querySelector('[data-info]')?.setAttribute('aria-expanded', String(si));
     }
