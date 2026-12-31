@@ -38,6 +38,8 @@ export interface CapaVista {
   modoDe(uid: Uid): ModoVista;
   /** «Sin bordes»: las piezas macizas van sin su contorno. */
   sinBordes?: boolean;
+  /** Se aíslan unas piezas: el piso del estudio se esconde. */
+  sinPiso?: boolean;
   /** El corte: se ve lo que queda del lado de la normal del plano. `entera`: las piezas que no se cortan. null: sin corte. */
   corte: { plano: Plane; entera?(uid: Uid): boolean } | null;
   /** Tras aplicarla, para dibujar la tapa sobre estas mallas (en `Escena.scene`). Vacía al empezar la prueba o al quitar la capa: la tapa se va. */

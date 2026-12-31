@@ -60,3 +60,16 @@ export function fijarEscalonAutoGuardado(indice: number): void {
     // Igual que arriba.
   }
 }
+
+// F20 (D-191): el material de estudio del taller y las sombras se apagan cada uno por su lado, además de lo que decida el escalón: `?estudio=0` o `?sombras=0` para esa visita, o la misma clave
+// en este navegador con '0'. Solo apagan: con '1' sigue mandando el escalón.
+const CLAVE_ESTUDIO = 'blocky.estudio';
+const CLAVE_SOMBRAS = 'blocky.sombras';
+
+function permitido(parametro: string, clave: string): boolean {
+  const p = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get(parametro);
+  return (p ?? almacen()?.getItem(clave)) !== '0';
+}
+
+export const materialDeEstudioPedido = (): boolean => permitido('estudio', CLAVE_ESTUDIO);
+export const sombrasPermitidas = (): boolean => permitido('sombras', CLAVE_SOMBRAS);
