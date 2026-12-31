@@ -57,6 +57,8 @@ export interface OpcionesRehacer {
   topeTriangulos?: number;
   /** Qué hacer si un paso no se puede calcular: `parar` (por defecto) no cambia nada y lo nombra; `saltar` lo deja perdido y sigue. */
   alFallar?: 'parar' | 'saltar';
+  /** Solo importa si sale: entre varios dibujos no busca cuál lo impide, que cuesta varias veces rehacerlos. */
+  sinCulpable?: boolean;
 }
 
 export type FallaPasos = { ok: false; /** El id del paso. */ paso: string; motivo: string };
@@ -88,6 +90,7 @@ class Corrida {
     readonly lista: readonly PasoPieza[],
     readonly tope: number,
     readonly saltar: boolean,
+    readonly sinCulpable = false,
   ) {
     this.orden = new Map(lista.map((p, i) => [p.id, i]));
     this.porId = new Map(lista.map((p) => [p.id, p]));
@@ -223,7 +226,7 @@ class Corrida {
         }
       }
       if (!rasgos.length) return { ...est, hechos };
-      const r = rehacerRasgos(est.malla, rasgos, { topeTriangulos: this.tope });
+      const r = rehacerRasgos(est.malla, rasgos, { topeTriangulos: this.tope, sinCulpable: this.sinCulpable && !this.saltar });
       if (r.ok) {
         for (const p of new Set(de.values())) hechos.set(p.id, { estado: { id: p.id, estado: 'bien' }, ...(puestos.has(p.id) ? { puesto: puestos.get(p.id)! } : {}) });
         const pasoDe = (id: string) => de.get(id)!.id;
@@ -379,7 +382,7 @@ export function correr(base: MallaPieza, todos: readonly PasoPieza[], o: Opcione
   if (o.hasta !== undefined && fin === 0) return { ok: false, paso: o.hasta, motivo: 'ese paso no está' };
   const lista = todos.slice(0, fin);
   const tope = o.topeTriangulos ?? TOPE_TRIANGULOS_MALLA;
-  const c = new Corrida(lista, tope, o.alFallar === 'saltar');
+  const c = new Corrida(lista, tope, o.alFallar === 'saltar', o.sinCulpable);
   let est: Estado = { malla: base, origen: SIN_ORIGEN, hechos: new Map() };
   const { cache } = o;
   let clave = cache ? resumen([huellaDeMalla(base), tope, o.alFallar === 'saltar', base.choqueAproximado === true, resumen(JSON.stringify(base.convexos ?? null))].join()) : '';

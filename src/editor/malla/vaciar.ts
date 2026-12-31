@@ -5,6 +5,7 @@ import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { IdCara, MallaPieza } from '../../contratos/malla';
 import { cajaDeMalla } from '../../contratos/malla';
 import type { OperacionPaso } from '../../contratos/pasos';
+import { pasosDePieza } from '../../contratos/pasos';
 import type { PiezaColocada } from '../../contratos/vehiculo';
 import { aMalla } from '../../catalogo/malla';
 import { ESPESOR_MIN_MM, MOTIVOS_VACIAR, convexosDeVaciado, espesorMaximo, vaciar, type PedidoVaciar } from '../../catalogo/malla/operaciones/vaciar';
@@ -38,6 +39,8 @@ export interface EstadoVaciar {
   espesorMm: number;
   /** Lo más gruesa que puede ser la pared con esas caras abiertas. */
   maximoMm: number;
+  /** Ya tiene dibujos: si no se puede, es por el orden. */
+  conDibujos?: true;
 }
 
 /** La cara plana que da a cada lado de la pieza: la más grande de las que miran hacia ahí. Pura. */
@@ -70,10 +73,14 @@ export function empezarVaciar(p: PiezaColocada, def: DefinicionPieza | undefined
   const probar = [...new Set([...(arriba === undefined ? [] : [arriba]), ...caras.slice(0, 6).map((_, i) => i)])];
   for (const i of probar) {
     const maximoMm = espesorMaximo(b.malla, idsDe(caras, [i]));
-    if (maximoMm !== null) return { ok: true, estado: { uid: p.uid, base: b.malla, caras, abiertas: [i], espesorMm: Math.min(maximoMm, paredInicialMm(b.malla)), maximoMm } };
+    if (maximoMm !== null) return { ok: true, estado: { uid: p.uid, base: b.malla, caras, abiertas: [i], espesorMm: Math.min(maximoMm, paredInicialMm(b.malla)), maximoMm, ...(tallada(p) ? { conDibujos: true as const } : {}) } };
   }
-  return { ok: false, motivo: 'Esta pieza es muy fina o tiene una forma que no se puede vaciar.' };
+  return { ok: false, motivo: tallada(p) ? VACIA_PRIMERO : 'Esta pieza es muy fina o tiene una forma que no se puede vaciar.' };
 }
+
+/** Lo que falla no es la pieza sino el orden: maciza y sin dibujos sí se vacía. */
+export const VACIA_PRIMERO = 'Vacía primero y haz los agujeros después: con estos dibujos, la pared no cierra.';
+const tallada = (p: PiezaColocada) => (pasosDePieza(p)?.lista ?? []).some((x) => x.tipo === 'dibujo');
 
 export type ResultadoCara = { ok: true; estado: EstadoVaciar; aviso?: string } | { ok: false; id: 'ultima' | 'abierta' | 'forma'; motivo: string };
 
@@ -84,7 +91,7 @@ export function tocarCara(e: EstadoVaciar, i: number): ResultadoCara {
   if (!abiertas.length) return { ok: false, id: 'abierta', motivo: 'Deja al menos una cara abierta: un hueco cerrado del todo no se puede hacer.' };
   if (abiertas.length >= e.caras.length && sonTodas(e, abiertas)) return { ok: false, id: 'ultima', motivo: 'Deja al menos una cara cerrada.' };
   const maximoMm = espesorMaximo(e.base, idsDe(e.caras, abiertas));
-  if (maximoMm === null) return { ok: false, id: 'forma', motivo: 'Por esas caras no se puede: la pieza quedaría en trozos o sin pared.' };
+  if (maximoMm === null) return { ok: false, id: 'forma', motivo: e.conDibujos ? `Por esas caras no se puede. ${VACIA_PRIMERO}` : 'Por esas caras no se puede: la pieza quedaría en trozos o sin pared.' };
   const espesorMm = Math.min(e.espesorMm, maximoMm);
   return { ok: true, estado: { ...e, abiertas, maximoMm, espesorMm }, ...(espesorMm < e.espesorMm ? { aviso: textoTope(maximoMm) } : {}) };
 }

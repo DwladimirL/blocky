@@ -73,16 +73,16 @@ export interface PiezaDibujada {
 }
 
 /** La pieza con esa lista de dibujos, o por qué no. No cambia la pieza de entrada. Pura. */
-export function piezaConDibujos(p: PiezaColocada, def: DefinicionPieza | undefined, lista: readonly Rasgo[]): PiezaDibujada | FallaRasgos {
+export function piezaConDibujos(p: PiezaColocada, def: DefinicionPieza | undefined, lista: readonly Rasgo[], o: { probar?: boolean } = {}): PiezaDibujada | FallaRasgos {
   const suyos = p.pasos && pasosDePieza(p);
   if (suyos) {
     const l = pasosConDibujos(suyos.lista, lista);
     if (!l.ok) return l;
-    const q = piezaConLista(p, def, l.lista, { conChoque: true });
+    const q = piezaConLista(p, def, l.lista, { conChoque: !o.probar, sinCulpable: o.probar === true });
     if (!q.ok) return { ok: false, motivo: q.motivo, ...(q.paso !== undefined ? { rasgo: q.paso } : {}), ...(q.rechazo ? { rechazo: q.rechazo } : {}) };
     return { ok: true, pieza: q.pieza, pasoAMalla: false, faltaChoque: q.faltaChoque, seSalen: [], volumenMm3: q.volumenMm3, triangulos: q.triangulos };
   }
-  const r = aplicarRasgos(p, def, lista);
+  const r = aplicarRasgos(p, def, lista, { sinCulpable: o.probar === true });
   if (!r.ok) return r;
   const { malla: _m, rasgos: _r, pasos: _p, ...resto } = p;
   const pieza: PiezaColocada = { ...structuredClone(resto), ...(r.malla ? { malla: r.malla } : {}), ...(r.rasgos ? { rasgos: r.rasgos } : {}) };

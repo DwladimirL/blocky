@@ -241,9 +241,9 @@ function aplicarLista(base: MallaPieza, lista: readonly Rasgo[], reparto: Repart
 
 /**
  * La malla que dejan unos rasgos sobre una forma de partida, validada (cerrada, en un trozo, sin cruces y bajo el tope de triángulos), o qué rasgo no cabe y por
- * qué. No cambia sus entradas; la misma lista da siempre la misma malla, con los mismos ids. Pura.
+ * qué (con `sinCulpable` no busca cuál: cuesta varias veces rehacerla). No cambia sus entradas; la misma lista da siempre la misma malla, con los mismos ids. Pura.
  */
-export function rehacerRasgos(base: MallaPieza, lista: readonly Rasgo[], opciones: { topeTriangulos?: number } = {}): ResultadoRasgos {
+export function rehacerRasgos(base: MallaPieza, lista: readonly Rasgo[], opciones: { topeTriangulos?: number; sinCulpable?: boolean } = {}): ResultadoRasgos {
   const tope = opciones.topeTriangulos ?? TOPE_TRIANGULOS_MALLA;
   if (lista.length > MAX_RASGOS_POR_PIEZA) return { ok: false, rasgo: lista[MAX_RASGOS_POR_PIEZA]!.id, motivo: `una pieza lleva hasta ${MAX_RASGOS_POR_PIEZA} dibujos` };
   for (const r of lista) {
@@ -284,7 +284,7 @@ export function rehacerRasgos(base: MallaPieza, lista: readonly Rasgo[], opcione
     return { ok: true, malla: r.malla, volumenMm3: v.volumenMm3, triangulos: v.triangulos, porCsg: r.porCsg };
   };
   const todo = intentar(lista.length);
-  if (todo.ok || lista.length < 2) return todo;
+  if (todo.ok || lista.length < 2 || opciones.sinCulpable) return todo;
   // ¿Cuál es? El primero con el que la lista deja de servir (búsqueda binaria).
   let [bien, mal, falla] = [0, lista.length, todo as FallaRasgos];
   while (mal - bien > 1) {
@@ -343,14 +343,14 @@ export type ResultadoAplicar =
  * Le pone a una pieza otra lista de dibujos (con uno más, uno cambiado o uno menos) y devuelve su `malla` y su `rasgos` nuevos. Sin dibujos, la pieza vuelve a su
  * forma de partida. Si uno no cabe, lo nombra. No cambia la pieza. Pura.
  */
-export function aplicarRasgos(pieza: PiezaColocada, def: DefinicionPieza | undefined, lista: readonly Rasgo[]): ResultadoAplicar {
+export function aplicarRasgos(pieza: PiezaColocada, def: DefinicionPieza | undefined, lista: readonly Rasgo[], opciones: { sinCulpable?: boolean } = {}): ResultadoAplicar {
   const p = formaDePartida(pieza, def);
   if (!p.ok) return p;
   if (lista.length === 0) {
     const comun = { ok: true as const, volumenMm3: volumenMallaMm3(p.base), triangulos: triangulosDeMalla(p.base), porCsg: [], avisos: [] };
     return p.guardar ? { ...comun, malla: structuredClone(p.base), faltaChoque: !p.base.convexos } : { ...comun, faltaChoque: false };
   }
-  const r = rehacerRasgos(p.base, lista);
+  const r = rehacerRasgos(p.base, lista, opciones);
   if (!r.ok) return r.rasgo ? { ...r, motivo: `${nombreDeRasgo(lista, r.rasgo)}: ${r.motivo}` } : r;
   const rasgos: RasgosPieza = { ...(p.guardar ? { base: structuredClone(p.base) } : {}), lista: structuredClone([...lista]), huella: huellaDeMalla(r.malla) };
   const pasa = !pieza.malla;

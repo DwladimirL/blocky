@@ -6,9 +6,10 @@ import { pasosDePieza, type OperacionPaso, type PatronRepetir } from '../../cont
 import type { PuntoCara, Rasgo } from '../../contratos/rasgos';
 import type { PiezaColocada } from '../../contratos/vehiculo';
 import { MAX_COPIAS, copiasDe, repetirRasgo, type Copia } from '../../catalogo/malla/operaciones/repetir';
-import { contornosDeRasgo, puntoDeCara, puntoEnCara } from '../../catalogo/malla/rasgos';
+import { carasPlanas, contornosDeRasgo, puntoDeCara, puntoEnCara } from '../../catalogo/malla/rasgos';
 import { dibujosDe, piezaConDibujos } from '../dibujo/cambio';
 import { caraDePlano, contornoEnPlano, dentroDeVueltas } from '../dibujo/cara';
+import { mismoPlano } from '../dibujo/gestos';
 import type { ResultadoPiezaOperada } from './girar';
 
 export { MAX_COPIAS };
@@ -177,8 +178,12 @@ export function empezarRepetirRasgo(p: PiezaColocada, id: string): { ok: true; e
   const rasgo = dibujosDe(p).find((r) => r.id === id);
   if (!rasgo || !p.malla) return { ok: false, motivo: 'Primero húndelo o levántalo: se repite un dibujo que ya cambió la pieza.' };
   const vueltas = contornosDeRasgo(rasgo);
-  const contorno = vueltas[0]!;
-  const suya = caraDePlano(p.malla, rasgo.plano, rasgo.centroMm);
+  // El de afuera es el más ancho: en una letra puede venir antes el agujero de en medio.
+  const anchoDe = (c: readonly PuntoCara[]) => Math.max(...c.map((q) => q[0])) - Math.min(...c.map((q) => q[0]));
+  const contorno = vueltas.reduce((a, b) => (anchoDe(b) > anchoDe(a) ? b : a));
+  // La que rodea al dibujo entero: en el centro de una A o una O hay una isla suelta de esa misma cara, y ahí no cabría ninguna copia.
+  const rodea = carasPlanas(p.malla).find((c) => mismoPlano(c.plano, rasgo.plano) && contorno.every((q) => dentroDeVueltas(contornoEnPlano(c, rasgo.plano).slice(0, 1), q, 1)));
+  const suya = rodea ?? caraDePlano(p.malla, rasgo.plano, rasgo.centroMm);
   const cara = suya ? contornoEnPlano(suya, rasgo.plano) : [];
   const datos: DatosRasgo = { rasgo, contorno, cara: cara.length ? [cara[0]!] : [] };
   const xs = contorno.map((q) => q[0]);
@@ -204,16 +209,18 @@ export function empezarRepetirRasgo(p: PiezaColocada, id: string): { ok: true; e
     const cantidad = cuantasCaben({ ...base, tipo }, caben, COPIAS_INICIALES);
     if (cantidad >= 2) return { ok: true, datos, estado: { ...base, tipo, cantidad } };
   }
-  return { ok: false, motivo: 'No cabe ninguna copia en esa cara: haz más chico el dibujo o llévalo hacia un borde.' };
+  // Con menos sitio a un lado que su propio ancho, moverlo no lo arregla.
+  const alBorde = caja.length > 0 && Math.min(sitio[0]! - ancho / 2, sitio[1]! - alto / 2, sitio[2]! - ancho / 2, sitio[3]! - alto / 2) < Math.min(ancho, alto) / 2;
+  return { ok: false, motivo: `No cabe ninguna copia en esa cara: ${alBorde ? 'haz más chico el dibujo' : 'haz más chico el dibujo o llévalo hacia un borde'}.` };
 }
 
-/** La pieza con el dibujo repetido en cada copia que no se salta. Pura. */
-export function piezaConRasgoRepetido(p: PiezaColocada, def: DefinicionPieza | undefined, id: string, e: EstadoRepetir): ResultadoPiezaOperada {
+/** La pieza con el dibujo repetido en cada copia que no se salta. `probar`: para verla o saber si sale, sin su choque ni qué copia lo impide. Pura. */
+export function piezaConRasgoRepetido(p: PiezaColocada, def: DefinicionPieza | undefined, id: string, e: EstadoRepetir, probar = false): ResultadoPiezaOperada {
   const copias = copiasPuestas(e);
   if (copias.length < 2) return { ok: false, motivo: 'Todas las copias están saltadas: devuelve al menos una.' };
   const r = repetirRasgo(dibujosDe(p), id, copias);
   if (!r.ok) return { ok: false, motivo: `${r.motivo[0]!.toUpperCase()}${r.motivo.slice(1)}.` };
-  const q = piezaConDibujos(p, def, r.lista);
+  const q = piezaConDibujos(p, def, r.lista, { probar });
   if (!q.ok) return { ok: false, motivo: `${q.motivo[0]!.toUpperCase()}${q.motivo.slice(1)}.` };
   return { ok: true, pieza: q.pieza, pasoAMalla: false, avisos: [] };
 }

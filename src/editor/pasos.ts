@@ -8,7 +8,8 @@ import { pasosDePieza, rasgosDePasos, type OperacionPaso, type PasoPieza, type R
 import type { FormaRasgo, Rasgo, RechazoDibujo } from '../contratos/rasgos';
 import { nombreDeRasgo } from '../contratos/rasgos';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
-import { CachePasos, aplicarPasos, cambiarPaso, convexosDePasos, insertarPaso, partidaDePasos, pasoNuevo, pasosARasgos, referenciasAAristas, referenciasACaras, rehacerPasos, type CambioPaso, type EstadoPasoRehecho } from '../catalogo/malla/pasos';
+import { CachePasos, aplicarPasos, cambiarPaso, choqueDePasos, conChoqueDePasos, huecoSinDetalle, insertarPaso, partidaDePasos, pasoNuevo, pasosARasgos, referenciasAAristas, referenciasACaras, rehacerPasos, type CambioPaso, type EstadoPasoRehecho } from '../catalogo/malla/pasos';
+import { TOPE_CONVEXOS_MALLA } from '../catalogo/malla/nucleo/topes';
 import { correr } from '../catalogo/malla/pasos/rehacer';
 import { medidasDeForma } from '../catalogo/malla/rasgos';
 import { textoHondo, textoMedida } from './dibujo/medida';
@@ -37,10 +38,10 @@ export interface FallaPasosPieza {
 
 /**
  * La pieza con esa lista, o por qué no. Mientras solo haya dibujos encendidos se guarda como `rasgos`, igual que siempre: así un plano de antes no cambia hasta que lleva algo que esa forma no sabe
- * guardar. `conChoque`: con los convexos de una pieza hueca, que el cálculo de siempre tomaría por maciza. No cambia la pieza de entrada.
+ * guardar. `conChoque`: con los convexos de una pieza hueca, que el cálculo de siempre tomaría por maciza. `sinCulpable`: solo importa si sale. No cambia la pieza de entrada.
  */
-export function piezaConLista(p: PiezaColocada, def: DefinicionPieza | undefined, lista: readonly PasoPieza[], o: { conChoque?: boolean } = {}): PiezaConPasos | FallaPasosPieza {
-  const r = aplicarPasos(p, def, lista, { cache: cacheDePasos });
+export function piezaConLista(p: PiezaColocada, def: DefinicionPieza | undefined, lista: readonly PasoPieza[], o: { conChoque?: boolean; sinCulpable?: boolean } = {}): PiezaConPasos | FallaPasosPieza {
+  const r = aplicarPasos(p, def, lista, { cache: cacheDePasos, ...(o.sinCulpable ? { sinCulpable: true } : {}) });
   if (!r.ok) return { ok: false, motivo: r.motivo, ...('paso' in r && r.paso !== undefined ? { paso: r.paso } : {}), ...('rechazo' in r && r.rechazo ? { rechazo: r.rechazo } : {}) };
   const { malla: _m, rasgos: _r, pasos: _p, ...resto } = p;
   const pieza: PiezaColocada = { ...structuredClone(resto) };
@@ -49,8 +50,8 @@ export function piezaConLista(p: PiezaColocada, def: DefinicionPieza | undefined
     pieza.malla = r.malla;
     if (falta && o.conChoque && r.pasos) {
       const base = partidaDePasos(p, def);
-      const c = base.ok ? convexosDePasos(base.base, r.pasos.lista, { cache: cacheDePasos }) : null;
-      if (c?.length) (pieza.malla = { ...r.malla, convexos: c }), (falta = false);
+      const c = base.ok ? choqueDePasos(base.base, r.pasos.lista, { cache: cacheDePasos }) : null;
+      if (c?.convexos.length) (pieza.malla = conChoqueDePasos(r.malla, c)), (falta = false);
     }
   }
   if (r.pasos) {
@@ -59,6 +60,30 @@ export function piezaConLista(p: PiezaColocada, def: DefinicionPieza | undefined
     else pieza.pasos = r.pasos;
   }
   return { ok: true, pieza, pasoAMalla: r.pasoAMalla === true, faltaChoque: falta, estados: r.estados, volumenMm3: r.volumenMm3, triangulos: r.triangulos };
+}
+
+const sinChoque = new WeakMap<MallaPieza, string[]>();
+/** Los dibujos de una pieza hueca (o girada) que no entran en su choque: «Círculo 1 y sus copias». Vacío si todo cuenta, o si no se sabe cuál. */
+export function dibujosSinChoque(p: PiezaColocada, def: DefinicionPieza | undefined): string[] {
+  const m = p.malla;
+  if (!m?.choqueAproximado) return [];
+  let r = sinChoque.get(m);
+  if (!r) {
+    const lista = listaDe(p);
+    const base = lista.length ? partidaDePasos(p, def) : null;
+    const c = base?.ok ? choqueDePasos(base.base, lista, { cache: cacheDePasos }) : null;
+    r = (c?.sinContar ?? []).map((id) => `${nombreDePaso(lista, id)}${lista.some((x) => x.tipo === 'repetir' && x.que === id && !x.apagado) ? ' y sus copias' : ''}`);
+    sinChoque.set(m, r);
+  }
+  return r;
+}
+
+const enLista = (xs: readonly string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)!}`);
+/** Lo que se dice de una pieza a la que algún dibujo no le entra en el choque: guarda su hueco (`hueca`) o choca con su envoltura. Pura. */
+export function textoSinChoque(pieza: string, dibujos: readonly string[], hueca = true): string {
+  const varios = dibujos.length ? dibujos.length > 1 || dibujos[0]!.includes('copias') : !hueca;
+  const cual = dibujos.length ? enLista(dibujos) : hueca ? 'algún agujero' : 'sus huecos';
+  return `${pieza} choca ${hueca ? 'hueca, pero' : 'con su envoltura:'} ${cual} no ${varios ? 'cuentan' : 'cuenta'}, porque ${varios ? 'pasan' : 'pasa'} de ${TOPE_CONVEXOS_MALLA} piezas de choque.`;
 }
 
 /** Los pasos vigentes de una pieza, o ninguno. Pura. */

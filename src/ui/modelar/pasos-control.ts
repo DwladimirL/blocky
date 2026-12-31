@@ -1,19 +1,19 @@
 // Nodo `pasos-pieza` (F23 · BL-T23-PASOS, `PasosPieza.md`): los pasos de la pieza elegida. Cuál está elegido, hasta cuál se ve y qué pasó con el último cambio; cambia, apaga, enciende y quita, cada cosa
 // en un paso de Deshacer. Lo que se ve es de `pasos-pantalla.ts` y quien los une, `src/arranque/pasos.ts`. Sin DOM ni escena.
 import type { Uid } from '../../contratos/comunes';
-import type { IdCara } from '../../contratos/malla';
+import type { IdCara, MallaPieza } from '../../contratos/malla';
 import type { PasoPieza } from '../../contratos/pasos';
 import type { PuntoCara } from '../../contratos/rasgos';
 import { esMoldeable } from '../../contratos/seleccion';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import type { EstadoPasoRehecho } from '../../catalogo/malla/pasos';
 import { copiasDe } from '../../catalogo/malla/operaciones/repetir';
-import { apagarPaso, quitarPaso, type ResultadoLista } from '../../catalogo/malla/pasos';
+import { apagarPaso, huecoSinDetalle, quitarPaso, type ResultadoLista } from '../../catalogo/malla/pasos';
 import { contornosDeRasgo } from '../../catalogo/malla/rasgos';
 import { dentroDeVueltas } from '../../editor/dibujo/cara';
 import { caraBajoRayo, uvDeRayo, type Rayo } from '../../editor/dibujo/marco';
 import { contornosRepetidos } from '../../editor/malla/repetir';
-import { carasDePasos, detalleDePaso, estadosDePasos, listaDe, medidasDePaso, nombreDePaso, piezaConLista, ponerMedidaDePaso, sumarMedida, textoNoCabe, type FallaPasosPieza, type MedidaDePaso, type PiezaConPasos } from '../../editor/pasos';
+import { carasDePasos, detalleDePaso, dibujosSinChoque, estadosDePasos, listaDe, medidasDePaso, nombreDePaso, piezaConLista, ponerMedidaDePaso, sumarMedida, textoNoCabe, textoSinChoque, type FallaPasosPieza, type MedidaDePaso, type PiezaConPasos } from '../../editor/pasos';
 import { conMedida } from '../../historial/nombres';
 import { masaKg, type BuscarDef } from '../../vehiculo/geometria';
 import type { ModeloVehiculo } from '../../vehiculo/modelo';
@@ -28,6 +28,8 @@ export interface AnfitrionPasos {
   readonly def: BuscarDef;
   /** Pone el grafo en un paso de Deshacer; el choque de esas piezas puede calcularse después. */
   aplicar(g: GrafoVehiculo, piezas: Uid[], nombre: string): void;
+  /** La malla con el choque de siempre, calculado ya; null si todavía no se puede (la física no cargó): entonces se calcula después. */
+  conChoque?(m: MallaPieza): MallaPieza | null;
   /** Llama después de que se dibuje lo que hay. */
   despues(f: () => void): void;
 }
@@ -60,10 +62,15 @@ export interface EstadoPasos {
   puedeApagar: boolean;
   esDibujo: boolean;
   aviso: AvisoPasos | null;
+  /** Qué no cuenta al chocar, si algo no cuenta. */
+  choque: string | null;
   /** Hasta qué paso se ve, contado desde 1; null, entera. */
   hasta: number | null;
   rehaciendo: boolean;
 }
+
+/** Con más caras que esto, el choque de una pieza que no se ha medido puede tardar: se dice antes de empezar. */
+const CARAS_CHOQUE_LENTO = 150;
 
 const ahora = () => (typeof performance === 'undefined' ? 0 : performance.now());
 const frase = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
@@ -76,6 +83,8 @@ export class ControlPasos {
   private cambioKg: number | null = null;
   private rehaciendo = false;
   private costoMs = 0;
+  /** Lo que tardó el último choque de siempre (VHACD) de la pieza; null, no se sabe. */
+  private choqueMs: number | null = null;
   private vistos = new WeakMap<PiezaColocada, EstadoPasoRehecho[]>();
   private caras = new WeakMap<PiezaColocada, ReadonlyMap<IdCara, string>>();
   private cortada: { de: PiezaColocada; id: string; pieza: PiezaColocada } | null = null;
@@ -108,6 +117,7 @@ export class ControlPasos {
   }
   private soltarTodo(): void {
     this.id = this.hastaId = this.aviso = this.cambioKg = null;
+    this.choqueMs = null;
     this.cortada = null;
   }
 
@@ -154,6 +164,7 @@ export class ControlPasos {
       puedeApagar: !!paso && !(paso.tipo === 'girar' && paso.como === undefined),
       esDibujo: paso?.tipo === 'dibujo',
       aviso: this.aviso ?? this.avisoDePerdido(lista, estados),
+      choque: p.malla?.choqueAproximado ? textoSinChoque('Esta pieza', dibujosSinChoque(p, d), huecoSinDetalle(p.malla)) : null,
       hasta,
       rehaciendo: this.rehaciendo,
     };
@@ -252,6 +263,9 @@ export class ControlPasos {
   private hacer(f: () => void, veces = 1): void {
     if (this.rehaciendo) return;
     if (this.costoMs * veces <= TOPE_SIN_AVISO_MS) return f();
+    this.trasDecirlo(f);
+  }
+  private trasDecirlo(f: () => void): void {
     this.rehaciendo = true;
     this.alCambiar();
     this.h.despues(() => {
@@ -264,7 +278,17 @@ export class ControlPasos {
     });
   }
 
-  private poner(p: PiezaColocada, r: PiezaConPasos, nombre: string): void {
+  private poner(p: PiezaColocada, nueva: PiezaConPasos, nombre: string): void {
+    let r = nueva;
+    const { malla: suya } = nueva.pieza;
+    if (suya && nueva.faltaChoque && this.h.conChoque) {
+      // El choque que falta se calcula aquí y no después: la pantalla no se congela sin haberlo dicho.
+      if (!this.rehaciendo && (this.choqueMs ?? (suya.caras.length > CARAS_CHOQUE_LENTO ? Infinity : 0)) > TOPE_SIN_AVISO_MS) return this.trasDecirlo(() => this.poner(p, nueva, nombre));
+      const t0 = ahora();
+      const m = this.h.conChoque(suya);
+      this.choqueMs = ahora() - t0;
+      if (m) r = { ...nueva, pieza: { ...nueva.pieza, malla: m }, faltaChoque: false };
+    }
     const d = this.h.def(p.tipo);
     const antes = d ? masaKg(d, p) : null;
     const g: GrafoVehiculo = structuredClone(this.grafo);

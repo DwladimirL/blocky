@@ -355,6 +355,9 @@ export function previaDeOp(p: PiezaColocada, d: DefinicionPieza | undefined, o: 
   }
 }
 
+/** El motivo como se le dice a quien juega: un bisel que topa con otra forma no es «la malla se cruza consigo misma». Pura. */
+export const motivoDeOp = (op: OpEnCurso['op'], motivo: string): string => (op === 'bisel' && /cruza consigo misma/.test(motivo) ? 'no cabe junto a la forma de al lado: hazlo más angosto o aleja esa forma' : motivo);
+
 /** ¿Qué campo está mal según el motivo? (`Malla.md` MH2: Hondo en `worse` si atravesaría; MO4: Ancho si el bisel no cabe). Pura. */
 export function camposMalos(o: Pick<OpEnCurso, 'op' | 'plano'>, motivo: string | null): string[] {
   if (!motivo) return [];
