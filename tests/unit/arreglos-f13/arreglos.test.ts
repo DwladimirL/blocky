@@ -125,7 +125,7 @@ describe('2 · avisos de F13 en la banda (A8, A9, A11 y A12 nuevo)', () => {
   });
 
   it('la banda pinta `data-tono` y el CSS da a worse su color de borde (nunca solo el color: el título lo dice)', () => {
-    expect(leer('src/ui/modo-escenario.ts')).toContain('this.el.dataset.tono = tonoDeAviso(a)');
+    expect(leer('src/perezoso/banda-avisos.ts')).toContain('this.el.dataset.tono = tonoDeAviso(a)');
     expect(leer('src/ui/modo-escenario.css')).toMatch(/\.bl-aviso12\[data-tono="worse"\]\s*\{[^}]*--worse/);
   });
 });

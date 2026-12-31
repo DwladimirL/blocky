@@ -28,7 +28,6 @@ import type { PlanoGuardado } from '../contratos/planos';
 import type { DiagnosticoCalculado } from '../diagnostico/diagnostico';
 import type { Taller } from '../editor/taller';
 import type { EditorTecnico } from '../editor/modo-tecnico';
-import type { ModoVia } from '../editor/modo-via';
 import type { ModoEscenario } from '../editor/modo-escenario';
 import { conectarTeclado, EstadoEntrada, type GestoGizmo } from '../entrada/entrada';
 import { crearControlesTactiles, type ControlesTactiles } from '../entrada/controles-tactiles';
@@ -40,7 +39,6 @@ import type { Autoguardado } from '../planos/autoguardado';
 import { Escena } from '../render/escena';
 import type { DibujoEnganches } from '../render/enganche';
 import { MedidorFps } from '../rendimiento/medidor';
-import type { EditorVia } from '../rieles/editor-via';
 import type { calcularHojaCarro } from '../stats/carro';
 import type { SeguidorVuelo } from '../ui/hud-vuelo';
 import type { Interfaz } from '../ui/interfaz';
@@ -48,9 +46,10 @@ import type { CamaraTallerUI } from '../ui/camara-taller';
 import type { SeleccionEnPantalla } from '../ui/caja-seleccion';
 import type { PanelTecnico } from '../ui/modo-tecnico';
 import type { PanelBanco } from '../ui/panel-banco';
-import type { CapasUI } from '../ui/capas';
-import type { ModoViaUI, PestanaMundo } from '../ui/modo-via';
-import type { BandaAvisos12 } from '../ui/modo-escenario';
+import type { CapasEnJuego } from './capas';
+import type { PestanaMundo } from '../ui/modo-via';
+import type { BandaAvisos12 } from '../perezoso/banda-avisos';
+import type { EditorViaEnJuego, ModoViaEnJuego, ModoViaUIEnJuego } from './via';
 import type { PantallaConvoy } from '../ui/convoy';
 import { ModeloVehiculo } from '../vehiculo/modelo';
 
@@ -189,13 +188,15 @@ export interface Contexto {
   // — banco, cámara y capas (`banco.ts`, `camara.ts`, `capas.ts`) —
   panelBanco: PanelBanco;
   camaraUI: CamaraTallerUI;
-  /** F7 (BL-T7-CAPAS): las capas de análisis se crean después del taller; hasta entonces, nada que avisar. */
-  capas: CapasUI | null;
+  /** F7 (BL-T7-CAPAS): las capas de análisis, estén cargadas o no (F20). Se crean después del taller; hasta entonces, nada que avisar. */
+  capas: CapasEnJuego | null;
 
   // — rieles (`via.ts`, `convoy.ts`) —
-  editorVia: EditorVia;
-  modoVia: ModoVia;
-  modoViaUI: ModoViaUI;
+  editorVia: EditorViaEnJuego;
+  modoVia: ModoViaEnJuego;
+  modoViaUI: ModoViaUIEnJuego;
+  /** F20: trae el mundo sin abrirlo (para lo que necesita `modoEscenario`). Falla si no hay red. */
+  cargarMundo: () => Promise<void>;
   /** La vía de la prueba: la del modo «Vía» si tiene tramos (la física la usa por `EscenarioMundo.via`, BL-T8-VIA). */
   escenarioDePrueba: () => EscenarioMundo;
   modoViaAbierto: () => boolean;
@@ -206,7 +207,7 @@ export interface Contexto {
   elegirPestanaMundo: (p: PestanaMundo) => void;
 
   // — escenario-armado (`escenario.ts`, F12) —
-  /** El modo «Escenario» (pestaña Objetos de «Mundo»): null con `?f12=0`. La prueba suma `elementosParaPrueba()` a su geometría (D-11). */
+  /** El modo «Escenario» (pestaña Objetos de «Mundo»): null con `?f12=0` y mientras nadie lo ha necesitado (F20, `via.ts`). La prueba suma `elementosParaPrueba()` a su geometría (D-11). */
   modoEscenario: ModoEscenario | null;
   /** La banda de avisos de F12 en la prueba (`AvisosInteraccion.md`): null con `?f12=0`. */
   bandaAvisos: BandaAvisos12 | null;

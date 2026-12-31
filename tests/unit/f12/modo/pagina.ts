@@ -10,7 +10,8 @@ import { escenarioPorId } from '../../../../src/mundo/escenarios';
 import { Escena } from '../../../../src/render/escena';
 import { Interfaz } from '../../../../src/ui/interfaz';
 import { ModoViaUI } from '../../../../src/ui/modo-via';
-import { BandaAvisos12 } from '../../../../src/ui/modo-escenario';
+import { BandaAvisos12 } from '../../../../src/perezoso/banda-avisos';
+import { BotonesMundo } from '../../../../src/perezoso/botones-mundo';
 import { avisoDeObjeto } from '../../../../src/render/objetos-mundo';
 import '../../../../src/estilo/tokens.css';
 
@@ -28,11 +29,8 @@ const entrada = new EstadoEntrada();
 conectarTeclado(entrada, window);
 
 let enVia = false;
-const viaUI = new ModoViaUI(
-  raiz,
-  { boton: () => undefined, entrar: () => entrar(), salir: () => salir(), probar: () => undefined, pestana: (p) => pestana(p) },
-  { f12 },
-);
+new BotonesMundo(raiz, f12, { entrar: () => entrar(), salir: () => salir(), probar: () => undefined, tren: () => undefined }, () => enVia);
+const viaUI = new ModoViaUI(raiz, { boton: () => undefined, pestana: (p) => pestana(p) }, { f12 });
 const escenario = montarModoEscenario({
   raiz,
   scene: escena.scene,

@@ -14,12 +14,14 @@ import type { ResultadoAccion } from '../editor/seleccion';
 import { PantallaVivos } from '../editor/taller/vivos-pantalla';
 import { convertirEnKit, kitDeConjunto, resumenDeKit } from '../kits';
 import { recortarMecanicaDeGrafo } from '../editor/motor';
-import { dibujarHoja, nombreArchivoSvg } from '../planos/dibujo/hoja';
 import { guardarImportado, leerArchivoImportado, nombreLibre } from '../planos/dibujo/importar';
 import { crearEnlace, direccionSinPlano, leerEnlace, planoDelFragmento } from '../planos/enlace';
 import { calcularHoja } from '../stats/calculo';
-import { HojaCompartir } from '../ui/compartir';
-import { HojaDibujoTecnico } from '../ui/dibujo-tecnico';
+import { abrirTrozo, crearTrozo } from '../perezoso/cargador';
+import '../ui/compartir.css';
+import '../ui/dibujo-tecnico.css';
+import type { HojaCompartir } from '../ui/compartir';
+import type { HojaDibujoTecnico } from '../ui/dibujo-tecnico';
 import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almacen';
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
@@ -30,6 +32,10 @@ import { aTexto, leerGrafo, motivoCintasDescartadas, motivoDanosDescartados, ser
 /** Lo que da `leerGrafo` (el tipo no se exporta). */
 type ResultadoLectura = ReturnType<typeof leerGrafo>;
 import type { Contexto } from './contexto';
+
+// F20 (BL-T20-PESO): las dos hojas llegan al abrirlas.
+const trozoDibujo = crearTrozo('el plano con cotas', () => import('../perezoso/plano-con-cotas'));
+const trozoCompartir = crearTrozo('la hoja de compartir', () => import('../ui/compartir'));
 
 /** Un vehículo guardado, con el kit que se arma sobre él si lo hay. */
 type Guardado = { vehiculo: unknown; armando?: PlanoGuardado['armando'] };
@@ -89,12 +95,14 @@ export function registrarPlanos(ctx: Contexto): void {
   const masa = () => calcularHoja(modelo.grafo, def).masa;
   let dibujo: HojaDibujoTecnico | null = null;
   function abrirDibujo(): void {
-    dibujo ??= new HojaDibujoTecnico({
-      dibujar: (ocultas) => dibujarHoja(modelo.grafo, def, { ocultas, masa: masa() }),
-      nombreArchivo: () => nombreArchivoSvg(modelo.vista.nombre),
-      masa,
+    abrirTrozo(trozoDibujo, (m) => {
+      dibujo ??= new m.HojaDibujoTecnico({
+        dibujar: (ocultas) => m.dibujarHoja(modelo.grafo, def, { ocultas, masa: masa() }),
+        nombreArchivo: () => m.nombreArchivoSvg(modelo.vista.nombre),
+        masa,
+      });
+      dibujo.abrir();
     });
-    dibujo.abrir();
   }
   // BL-VR-13: el botón «Plano con cotas» viene en el HTML del panel de Planos (`ui/interfaz.ts`, debajo de «Guardar»); aquí solo se conecta.
   ctx.raiz.querySelector('[data-prueba="abrir-dibujo"]')?.addEventListener('click', abrirDibujo);
@@ -181,12 +189,14 @@ export function registrarPlanos(ctx: Contexto): void {
     const guardado = id ? await almacen?.cargar(id) : undefined;
     if (id && !guardado) return ui.aviso('No encontré ese plano.', 'mal');
     const plano: PlanoGuardado = guardado ?? crearPlano(modelo.grafo, modelo.vista.nombre, null);
-    compartir ??= new HojaCompartir();
-    await compartir.abrir({
-      nombre: plano.nombre,
-      etapas: etapasDe(plano.vehiculo.grafo).length,
-      crear: () => crearEnlace({ ...plano.vehiculo.grafo, nombre: plano.nombre }, location.origin + location.pathname, (t) => !!def(t)),
-      exportar: () => exportarArchivo(plano),
+    abrirTrozo(trozoCompartir, (m) => {
+      compartir ??= new m.HojaCompartir();
+      void compartir.abrir({
+        nombre: plano.nombre,
+        etapas: etapasDe(plano.vehiculo.grafo).length,
+        crear: () => crearEnlace({ ...plano.vehiculo.grafo, nombre: plano.nombre }, location.origin + location.pathname, (t) => !!def(t)),
+        exportar: () => exportarArchivo(plano),
+      });
     });
   }
   ctx.raiz.addEventListener('click', (e) => {
