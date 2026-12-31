@@ -83,7 +83,72 @@ export interface Rasgo {
   hondoMm: number;
   /** Pasa de lado a lado: el hondo no cuenta. Solo al hundir. */
   atravesar?: true;
+  /**
+   * F23 (D-200, campo añadido, opcional): las cotas y relaciones de esta forma, consigo misma o con otras del mismo dibujo (`Cota`). Ausente si no tiene. La forma ya las cumple: quien no
+   * sabe de cotas la dibuja igual. Una mal armada se quita sola al leer el plano (`cotasQueValen`) y el rasgo sigue.
+   */
+  cotas?: Cota[];
 }
+
+// — Cotas (F23, D-200, BL-T20-CONTRATOS): las resuelve `src/catalogo/malla/cotas/` —
+
+/**
+ * Una parte de un dibujo, contada en el marco de su forma (antes de su `giroGrados`), antihorario visto desde afuera de la pieza:
+ * - `centro`: `Rasgo.centroMm`, en cualquier forma, o el centro de la cara.
+ * - `lado` y `esquina`: en `rectangulo`, `esquinaRedonda` (la esquina, como si no estuviera redondeada) y `ranura` (el rectángulo que la encierra), el lado 0 es el de abajo (−v), 1 el derecho
+ *   (+u), 2 el de arriba y 3 el izquierdo; la esquina i es donde empieza el lado i. En un `contorno`, la esquina i es su punto i y el lado i va de ahí al siguiente, y el último cierra; en un
+ *   `trazo`, igual, sin cerrar.
+ * - `borde`: un borde curvo. El de un `circulo` es el 0; en una `ranura`, sus puntas son el 1 y el 3; en una `esquinaRedonda`, el i es el de su esquina i.
+ */
+export interface ParteDibujo {
+  /** El id del rasgo. Ausente: la cara misma, tal como está antes de sus dibujos. */
+  rasgo?: string;
+  parte: 'centro' | 'esquina' | 'lado' | 'borde';
+  /** Ausente: 0. En la cara no se usa: sus esquinas cambian de número cuando la pieza cambia. */
+  indice?: number;
+  /** Solo en un lado o una esquina de la cara, y ahí hace falta: la mitad del lado, o la esquina, en mm del plano del rasgo que guarda la cota. Se busca la más cercana. */
+  enMm?: PuntoCara;
+}
+
+/**
+ * `largo` (un lado), `radio` (un borde), `distancia` (dos partes) y `angulo` (dos lados) llevan `valor`; las demás no. `centrado`: el punto `a` en `b` o, con `c`, a medio camino entre `b` y `c`.
+ * `igual`: el mismo largo o el mismo radio. `alineado`: dos puntos a la misma altura, o dos lados en la misma recta. `tangente`: se tocan sin cruzarse. `espejo`: `a` y `b`, dos puntos, a los
+ * dos lados y a la misma distancia de la recta que pasa por `c` (sin él, por el centro de la cara) de través a `eje`.
+ */
+export type TipoCota = 'largo' | 'distancia' | 'radio' | 'angulo' | 'centrado' | 'igual' | 'alineado' | 'tangente' | 'espejo';
+export const TIPOS_COTA = ['largo', 'distancia', 'radio', 'angulo', 'centrado', 'igual', 'alineado', 'tangente', 'espejo'] as const satisfies readonly TipoCota[];
+/** Las que llevan una medida. */
+export const TIPOS_COTA_CON_VALOR = ['largo', 'distancia', 'radio', 'angulo'] as const satisfies readonly TipoCota[];
+export const MAX_COTAS_POR_RASGO = 32;
+
+/**
+ * Una medida o una relación de un dibujo. En pantalla se dice «medida».
+ *
+ * **Dónde se guarda.** Un rasgo es una sola forma, y el dibujo son todos los rasgos de la pieza en el mismo plano (`mismoDibujo`). Una cota se guarda una sola vez, en `Rasgo.cotas` del rasgo
+ * que nombra `a` (`a.rasgo` es siempre su id). `b` y `c` nombran cualquier rasgo del mismo dibujo, o la cara. Quitar un rasgo que nombra quita la cota (`cotasAlDia`).
+ *
+ * Los ids son únicos en la pieza, para poder nombrar la que choca.
+ */
+export interface Cota {
+  id: string;
+  tipo: TipoCota;
+  a: ParteDibujo;
+  b?: ParteDibujo;
+  /** Solo `centrado` y `espejo`. */
+  c?: ParteDibujo;
+  /** En mm, o en grados (0 a 180) en `angulo`. */
+  valor?: number;
+  /** En el plano del rasgo que la guarda. `distancia` y `alineado`, solo entre dos puntos: a lo largo de `u` o de `v`. `espejo`: el eje que se refleja, y hace falta. */
+  eje?: 'u' | 'v';
+  /** Ya sale de las otras: se enseña entre paréntesis y no se resuelve (`DibujoConMedidas.md`). Solo con `valor`, que es el último que se leyó. */
+  soloLee?: true;
+}
+
+/**
+ * Lo que da quien resuelve un dibujo. `ok`: la lista con sus formas al día, los mismos ids y el mismo orden, y cuánto queda libre (0: el dibujo está completo). Si no se puede, no cambia nada
+ * y `choca` es el id de la cota que lo impide.
+ */
+export type ResultadoCotas = { ok: true; rasgos: Rasgo[]; libertad: number } | { ok: false; choca: string; motivo: string };
 
 /**
  * Un dibujo recién soltado: solo el contorno, sin hondo, hasta que se jala el asa, se toca «Hundir» o «Levantar» o se escribe la medida. No cambia la forma ni va al
@@ -135,6 +200,13 @@ const esPuntoCara = (x: unknown): x is PuntoCara => Array.isArray(x) && x.length
 const esVec = (x: unknown, tope: number): x is Vec3 => Array.isArray(x) && x.length === 3 && x.every((n) => esNumero(n) && Math.abs(n) <= tope);
 const esUnitario = (x: unknown): x is Vec3 => esVec(x, 2) && Math.abs(Math.hypot(...x) - 1) < 1e-3;
 const ID_RASGO = /^[\p{L}\p{N}_-]{1,16}$/u;
+/** ¿Sirve de id de un rasgo, de una cota o de un paso? Pura. */
+export const esIdDeRasgo = (x: unknown): x is string => typeof x === 'string' && ID_RASGO.test(x);
+
+/** Pura. */
+export function planoCaraBienFormado(p: unknown): p is PlanoCara {
+  return esObjeto(p) && esVec(p.origenMm, COORDENADA_MAX_MM) && esUnitario(p.normal) && esUnitario(p.ejeU) && Math.abs(p.normal.reduce((s, n, i) => s + n * (p.ejeU as Vec3)[i]!, 0)) <= 1e-3;
+}
 
 const cruz = (a: PuntoCara, b: PuntoCara, c: PuntoCara) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 const enCaja = (a: PuntoCara, b: PuntoCara, p: PuntoCara) =>
@@ -221,16 +293,134 @@ export function problemaDeForma(x: unknown): string | null {
 /** Por qué un rasgo no sirve, o null. Mira la forma del dato; si cabe en la pieza lo dice quien hace la malla. Pura. */
 export function problemaDeRasgo(x: unknown): string | null {
   if (!esObjeto(x) || typeof x.id !== 'string' || !ID_RASGO.test(x.id)) return 'no tiene un id que se pueda guardar';
-  const p = x.plano;
-  if (!esObjeto(p) || !esVec(p.origenMm, COORDENADA_MAX_MM) || !esUnitario(p.normal) || !esUnitario(p.ejeU)) return 'no dice bien en qué cara va';
-  const [n, u] = [p.normal, p.ejeU];
-  if (Math.abs(n[0] * u[0] + n[1] * u[1] + n[2] * u[2]) > 1e-3) return 'no dice bien en qué cara va';
+  if (!planoCaraBienFormado(x.plano)) return 'no dice bien en qué cara va';
   if (!esPuntoCara(x.centroMm)) return 'no dice en qué punto de la cara va';
   if (!esNumero(x.giroGrados) || Math.abs(x.giroGrados) > 180) return 'tiene un giro fuera de −180° a 180°';
   if (!esNumero(x.hondoMm) || !esMedida(Math.abs(x.hondoMm))) return `necesita un hondo de ${MEDIDA_MIN_RASGO_MM} mm o más`;
   if (x.atravesar !== undefined && (x.atravesar !== true || x.hondoMm < 0)) return 'solo se atraviesa al hundir';
   return problemaDeForma(x.forma);
 }
+
+const punto3 = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** ¿Están en el mismo dibujo? El mismo plano, mirando al mismo lado; su `ejeU` y su origen pueden ser otros, y quien resuelve pasa de uno a otro. Pura. */
+export function mismoDibujo(a: Pick<Rasgo, 'plano'>, b: Pick<Rasgo, 'plano'>): boolean {
+  const [p, q] = [a.plano, b.plano];
+  const entre: Vec3 = [q.origenMm[0] - p.origenMm[0], q.origenMm[1] - p.origenMm[1], q.origenMm[2] - p.origenMm[2]];
+  return punto3(p.normal, q.normal) > 1 - 1e-6 && Math.abs(punto3(p.normal, entre)) < 0.5;
+}
+
+/** ¿Tiene esa forma esa parte? (`ParteDibujo` dice cómo se cuentan.) Pura. */
+export function hayParte(f: FormaRasgo, parte: ParteDibujo['parte'], indice = 0): boolean {
+  if (!Number.isInteger(indice) || indice < 0) return false;
+  if (parte === 'centro') return indice === 0;
+  switch (f.tipo) {
+    case 'circulo':
+      return parte === 'borde' && indice === 0;
+    case 'rectangulo':
+      return parte !== 'borde' && indice < 4;
+    case 'esquinaRedonda':
+      return indice < 4;
+    case 'ranura':
+      return indice < 4 && (parte !== 'borde' || indice % 2 === 1);
+    case 'contorno':
+      return parte !== 'borde' && indice < f.puntosMm.length;
+    case 'trazo':
+      return parte !== 'borde' && indice < f.puntosMm.length - (parte === 'lado' ? 1 : 0);
+    case 'sello':
+      return false;
+  }
+}
+
+const conValor = (t: TipoCota): boolean => (TIPOS_COTA_CON_VALOR as readonly TipoCota[]).includes(t);
+const PARTES = ['centro', 'esquina', 'lado', 'borde'];
+
+/**
+ * Por qué una cota leída no vale, o null: su id, su tipo, su medida y que nombre partes que están en el mismo dibujo. Qué partes admite cada tipo lo dice quien resuelve. `suyo`: el rasgo que la
+ * guarda; `porId`: todos, ya buenos. No mira si su id se repite. Pura.
+ */
+export function problemaDeCotaLeida(x: unknown, suyo: Rasgo, porId: ReadonlyMap<string, Rasgo>): string | null {
+  if (!esObjeto(x) || typeof x.id !== 'string' || !ID_RASGO.test(x.id)) return 'no tiene un id que se pueda guardar';
+  if (!(TIPOS_COTA as readonly unknown[]).includes(x.tipo)) return 'es de un tipo que el juego no tiene';
+  const tipo = x.tipo as TipoCota;
+  const una = tipo === 'largo' || tipo === 'radio';
+  if (una ? x.b !== undefined : x.b === undefined) return una ? 'nombra dos partes y es de una sola' : 'le falta su segunda parte';
+  if (x.c !== undefined && tipo !== 'centrado' && tipo !== 'espejo') return 'nombra tres partes y es de dos';
+  const partes = [x.a, x.b, x.c].filter((e) => e !== undefined);
+  if (!esObjeto(x.a) || x.a.rasgo !== suyo.id) return 'no es del dibujo que la guarda';
+  for (const e of partes) {
+    if (!esObjeto(e) || !PARTES.includes(e.parte as string)) return 'no dice bien qué parte del dibujo usa';
+    const parte = e.parte as ParteDibujo['parte'];
+    if (e.rasgo === undefined) {
+      if (parte === 'borde' || e.indice !== undefined || (parte === 'centro' ? e.enMm !== undefined : !esPuntoCara(e.enMm))) return 'no dice bien qué parte de la cara usa';
+      continue;
+    }
+    const r = typeof e.rasgo === 'string' ? porId.get(e.rasgo) : undefined;
+    if (!r) return 'nombra un dibujo que no está';
+    if (!mismoDibujo(r, suyo)) return 'une dibujos de caras distintas';
+    if (e.enMm !== undefined || !hayParte(r.forma, parte, (e.indice === undefined ? 0 : e.indice) as number)) return 'nombra una parte que esa forma no tiene';
+  }
+  const clave = (e: ParteDibujo) => JSON.stringify([e.rasgo ?? null, e.parte, e.indice ?? 0, e.enMm ?? null]);
+  if (new Set((partes as unknown as ParteDibujo[]).map(clave)).size < partes.length) return 'une una parte consigo misma';
+  if (tipo === 'angulo' ? !(esNumero(x.valor) && x.valor >= 0 && x.valor <= 180) : una && !esMedida(x.valor)) return tipo === 'angulo' ? 'necesita un ángulo de 0° a 180°' : `necesita una medida de ${MEDIDA_MIN_RASGO_MM} mm o más`;
+  if (tipo === 'distancia' && !(esNumero(x.valor) && x.valor > 0 && x.valor <= COORDENADA_MAX_MM)) return 'necesita una medida mayor que 0 mm';
+  if (x.valor !== undefined && !conValor(tipo)) return 'trae una medida y no la usa';
+  if (x.eje !== undefined ? !(x.eje === 'u' || x.eje === 'v') || !['distancia', 'alineado', 'espejo'].includes(tipo) : tipo === 'espejo') return 'no dice bien a lo largo de qué va';
+  if (x.soloLee !== undefined && (x.soloLee !== true || !conValor(tipo))) return 'no se entiende si es solo para leer';
+  return null;
+}
+
+/** Una cota buena, solo con sus campos. Pura. */
+function cotaLimpia(c: Cota): Cota {
+  const parte = (e: ParteDibujo): ParteDibujo => ({ ...(e.rasgo !== undefined ? { rasgo: e.rasgo } : {}), parte: e.parte, ...(e.indice !== undefined ? { indice: e.indice } : {}), ...(e.enMm ? { enMm: [...e.enMm] } : {}) });
+  return {
+    id: c.id,
+    tipo: c.tipo,
+    a: parte(c.a),
+    ...(c.b ? { b: parte(c.b) } : {}),
+    ...(c.c ? { c: parte(c.c) } : {}),
+    ...(c.valor !== undefined ? { valor: c.valor } : {}),
+    ...(c.eje !== undefined ? { eje: c.eje } : {}),
+    ...(c.soloLee ? { soloLee: true as const } : {}),
+  };
+}
+
+/** Los rasgos (ya buenos) sin las cotas que no valen, con el motivo de cada una. La misma lista si no se quita ninguna. Un `cotas` vacío se quita sin decirlo. Pura. */
+export function cotasQueValen<R extends Rasgo>(lista: readonly R[]): { lista: readonly R[]; motivos: string[] } {
+  if (lista.every((r) => r.cotas === undefined)) return { lista, motivos: [] };
+  const porId = new Map<string, Rasgo>(lista.map((r) => [r.id, r]));
+  const vistas = new Set<string>();
+  const motivos: string[] = [];
+  let cambio = false;
+  const nueva = lista.map((r) => {
+    if (r.cotas === undefined) return r;
+    const antes = motivos.length;
+    const buenas: Cota[] = [];
+    const leidas: unknown = r.cotas;
+    if (!Array.isArray(leidas)) motivos.push('sus medidas no se pueden leer');
+    for (const x of Array.isArray(leidas) ? leidas : []) {
+      if (buenas.length === MAX_COTAS_POR_RASGO) {
+        motivos.push(`hay más de ${MAX_COTAS_POR_RASGO} en un dibujo`);
+        break;
+      }
+      const mal = problemaDeCotaLeida(x, r, porId) ?? (vistas.has((x as Cota).id) ? 'su id está repetido' : null);
+      if (mal !== null) {
+        motivos.push(mal);
+        continue;
+      }
+      vistas.add((x as Cota).id);
+      buenas.push(cotaLimpia(x as Cota));
+    }
+    if (motivos.length === antes && buenas.length) return r;
+    cambio = true;
+    const { cotas: _quitadas, ...resto } = r;
+    return (buenas.length ? { ...resto, cotas: buenas } : resto) as R;
+  });
+  return { lista: cambio ? nueva : lista, motivos };
+}
+
+/** Los rasgos después de quitar o cambiar formas: sin las cotas que perdieron su otra forma, su cara o la parte que nombraban. La misma lista si no se va ninguna. Pura. */
+export const cotasAlDia = <R extends Rasgo>(lista: readonly R[]): readonly R[] => cotasQueValen(lista).lista;
 
 /**
  * Por qué el campo `rasgos` de una pieza no vale, o null (D-143). `malla` es la de la pieza: sin ella, o si su huella es otra, los rasgos no dicen cómo se hizo.

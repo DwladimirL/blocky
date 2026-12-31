@@ -12,6 +12,9 @@ import type { KitEnJuego } from './kit';
 import type { SepararEnJuego } from './separar';
 import type { PaletaEnJuego } from './paleta';
 import type { InstruccionesEnJuego } from './instrucciones';
+import type { AspectoEnJuego } from './aspecto';
+import { crearRegistro, ordenDeEntradas, ordenDeSecciones, type EntradaVista, type ModoTaller, type Registro, type SeccionInspector } from '../contratos/inspector';
+import type { VerEnJuego } from '../contratos/vista-piezas';
 import type { TransmisionEnJuego } from './transmision';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
@@ -159,6 +162,26 @@ export interface Contexto {
   instrucciones: InstruccionesEnJuego | null;
   // — transmision-armada y piezas-transmision (`transmision.ts`), F19. null hasta que su frente se engancha. —
   transmision: TransmisionEnJuego | null;
+  /** F20: las secciones del panel derecho. Cada nodo da de alta la suya desde su `registrar…`, antes o después de que exista el panel. */
+  secciones: Registro<SeccionInspector>;
+  /** F20: los botones de la hoja «Vistas», igual. */
+  entradasVista: Registro<EntradaVista>;
+  /** F20: El árbol de piezas, en la columna izquierda. null hasta que su enganche lo llene. */
+  arbol: ModoTaller | null;
+  /** F20: Lo que se ve de cada pieza y el corte. null hasta que su enganche lo llene. */
+  ver: VerEnJuego | null;
+  /** F20: El aspecto de estudio. null hasta que su enganche lo llene. */
+  aspecto: AspectoEnJuego | null;
+  /** F22: Relacionar dos cosas tocadas. null hasta que su enganche lo llene. */
+  relacionar: ModoTaller | null;
+  /** F22: El mecanismo movido a mano: `cerrar` lo devuelve a su sitio. null hasta que su enganche lo llene. */
+  moverMecanismo: ModoTaller | null;
+  /** F22: La vista explotada. null hasta que su enganche lo llene. */
+  explotar: ModoTaller | null;
+  /** F22: Medir y revisar choques. null hasta que su enganche lo llene. */
+  medir: ModoTaller | null;
+  /** F23: «Ver hasta» un paso de la pieza. null hasta que su enganche lo llene. */
+  pasos: ModoTaller | null;
 
   // — ensambles (`ensambles.ts`) —
   elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void;
@@ -310,6 +333,16 @@ export async function crearContexto(): Promise<Contexto> {
     paleta: null,
     instrucciones: null,
     transmision: null,
+    secciones: crearRegistro<SeccionInspector>(ordenDeSecciones),
+    entradasVista: crearRegistro<EntradaVista>(ordenDeEntradas),
+    arbol: null,
+    ver: null,
+    aspecto: null,
+    relacionar: null,
+    moverMecanismo: null,
+    explotar: null,
+    medir: null,
+    pasos: null,
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,
