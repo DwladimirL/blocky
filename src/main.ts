@@ -23,6 +23,14 @@ import { registrarSeparar } from './arranque/separar';
 import { registrarPaleta } from './arranque/paleta';
 import { registrarInstrucciones } from './arranque/instrucciones';
 import { registrarTransmision } from './arranque/transmision';
+import { registrarVer } from './arranque/ver';
+import { registrarAspecto } from './arranque/aspecto';
+import { registrarArbol } from './arranque/arbol';
+import { registrarRelacionar } from './arranque/relacionar';
+import { registrarMoverMecanismo } from './arranque/mover-mecanismo';
+import { registrarExplotar } from './arranque/explotar';
+import { registrarMedir } from './arranque/medir';
+import { registrarPasos } from './arranque/pasos';
 import { registrarVia } from './arranque/via';
 import { registrarConvoy } from './arranque/convoy';
 import { registrarEscenario } from './arranque/escenario';
@@ -101,6 +109,17 @@ async function arrancar(): Promise<void> {
   registrarInstrucciones(ctx);
   // — transmision-armada — (F19): tras el encaje, la mesa y el kit, que ya leen lo elegido
   registrarTransmision(ctx);
+  // — vista-piezas, materiales-estudio y arbol-piezas — (F20): ver primero, porque el ojo del árbol lo usa
+  registrarVer(ctx);
+  registrarAspecto(ctx);
+  registrarArbol(ctx);
+  // — relaciones-posicion, mover-mecanismo, vista-explotada y medir-revisar — (F22)
+  registrarRelacionar(ctx);
+  registrarMoverMecanismo(ctx);
+  registrarExplotar(ctx);
+  registrarMedir(ctx);
+  // — pasos-pieza — (F23)
+  registrarPasos(ctx);
   // — rieles — (F8): modo «Vía» y convoy
   const via = registrarVia(ctx);
   registrarConvoy(ctx);

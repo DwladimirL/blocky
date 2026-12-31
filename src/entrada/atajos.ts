@@ -11,6 +11,8 @@ import {
   TECLAS_F18,
   TECLAS_F19,
   FRENTE_DE_BOTON_F19,
+  TECLAS_F20,
+  FRENTE_DE_BOTON_F20,
   FRENTE_DE_BOTON_F18,
   TECLAS_REPETICION,
   TITULO_GRUPO_ATAJO,
@@ -18,10 +20,11 @@ import {
   type EjeEntrada,
   type FrenteF16,
   type FrenteF17,
-  type FrenteF18,
   type FrenteF19,
+  type FrenteConTeclas,
   type BotonF18,
   type BotonF19,
+  type BotonF20,
   type GrupoAtajo,
   type ModoAyuda,
 } from '../contratos/entrada';
@@ -38,8 +41,8 @@ export interface FilaAtajo {
   contexto?: string;
   /** La acción no tiene tecla: el botón en pantalla que la hace. */
   soloPantalla?: string;
-  /** F16 a F19: la fila es de un frente que quizá aún no funciona; la hoja la muestra solo si el frente está listo (`hojaDeAtajos`). */
-  requiere?: FrenteF16 | FrenteF17 | FrenteF18 | FrenteF19;
+  /** F16 a F20: la fila es de un frente que quizá aún no funciona; la hoja la muestra solo si el frente está listo (`hojaDeAtajos`). */
+  requiere?: FrenteConTeclas;
 }
 
 export interface GrupoHojaAtajos {
@@ -71,6 +74,8 @@ const NOMBRE_CODIGO: Record<string, string> = {
   AltLeft: 'Alt',
   AltRight: 'Alt',
   Slash: '/',
+  Comma: ',',
+  Period: '.',
 };
 const NOMBRE_MODIFICADOR: Record<string, string> = { Ctrl: 'Ctrl', Shift: 'Mayús', Alt: 'Alt' };
 
@@ -93,7 +98,7 @@ export function etiquetaTecla(clave: string): string {
 class Juntador {
   private filas = new Map<string, FilaAtajo>();
 
-  tecla(accion: BotonEntrada | EjeEntrada, signo: 1 | -1 | 0, clave: string, contexto?: string, requiere?: FrenteF16 | FrenteF17 | FrenteF18 | FrenteF19): void {
+  tecla(accion: BotonEntrada | EjeEntrada, signo: 1 | -1 | 0, clave: string, contexto?: string, requiere?: FrenteConTeclas): void {
     const d = DESCRIPCION_ACCIONES[accion];
     const texto = signo === -1 ? (d.menos ?? `${d.texto} (−)`) : d.texto;
     const id = `${accion}|${signo}|${contexto ?? ''}`;
@@ -172,6 +177,16 @@ const CONTEXTO_F18: Record<BotonF18, string | undefined> = {
 };
 /** F19: en qué contexto vale cada tecla de `TECLAS_F19`; su frente sale de `FRENTE_DE_BOTON_F19`. */
 const CONTEXTO_F19: Record<FrenteF19, string> = { marchas: 'con una caja de marchas', camino: 'si a la transmisión le falta una pieza', caja: 'con una caja armada en la mesa' };
+/** F20 y F22: en qué contexto vale cada tecla de `TECLAS_F20`; su frente sale de `FRENTE_DE_BOTON_F20`. Sin contexto, vale siempre en el taller. */
+const CONTEXTO_F20: Partial<Record<BotonF20, string>> = {
+  verModo: CON_SELECCION,
+  verSoloEsto: CON_SELECCION,
+  verMostrarTodo: 'con alguna pieza sin mostrar',
+  verVoltearCorte: 'con el corte puesto',
+  relacionar: CON_SELECCION,
+  mecanismoMas: 'con una pieza móvil elegida',
+  mecanismoMenos: 'con una pieza móvil elegida',
+};
 const FLECHAS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
 /** Las teclas de F19 de la prueba (`marchas`) o las del taller. */
@@ -182,7 +197,7 @@ function ponerF19(j: Juntador, enPrueba: boolean): void {
   }
 }
 
-/** Las filas de la hoja «?» en un modo, también las de un frente de F16 a F19 que aún no funciona (`requiere`), leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
+/** Las filas de la hoja «?» en un modo, también las de un frente de F16 a F20 que aún no funciona (`requiere`), leídas de las tablas de teclas de `src/entrada/entrada.ts` y de los contratos (F9, F10, F11, BL-MJ-5). */
 export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   const t = tablasDeTeclas();
   const j = new Juntador();
@@ -238,6 +253,9 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
     for (const [b, teclas] of Object.entries(TECLAS_F18) as [BotonF18, readonly string[]][]) {
       for (const c of teclas) j.tecla(b, 0, c, CONTEXTO_F18[b], FRENTE_DE_BOTON_F18[b]);
     }
+    for (const [b, teclas] of Object.entries(TECLAS_F20) as [BotonF20, readonly string[]][]) {
+      for (const c of teclas) j.tecla(b, 0, c, CONTEXTO_F20[b], FRENTE_DE_BOTON_F20[b]);
+    }
   }
   // Esc, «?» y el silencio valen en todos los modos.
   for (const c of TECLAS_TALLER_F9.subirNivel) j.tecla('subirNivel', 0, c, modo === 'repeticion' ? 'cierra la repetición' : undefined);
@@ -251,8 +269,8 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   return j.todas();
 }
 
-/** La hoja «?» de un modo, agrupada en el orden de `GRUPOS_ATAJO` (los grupos vacíos no salen). `listos`: los frentes de F16 a F19 que ya funcionan; las filas de los demás no salen. */
-export function hojaDeAtajos(modo: ModoAyuda, listos: ReadonlySet<FrenteF16 | FrenteF17 | FrenteF18 | FrenteF19> = new Set()): GrupoHojaAtajos[] {
+/** La hoja «?» de un modo, agrupada en el orden de `GRUPOS_ATAJO` (los grupos vacíos no salen). `listos`: los frentes de F16 a F20 que ya funcionan; las filas de los demás no salen. */
+export function hojaDeAtajos(modo: ModoAyuda, listos: ReadonlySet<FrenteConTeclas> = new Set()): GrupoHojaAtajos[] {
   const filas = atajosDelModo(modo).filter((f) => !f.requiere || listos.has(f.requiere));
   return GRUPOS_ATAJO.map((g) => ({ grupo: g, titulo: TITULO_GRUPO_ATAJO[g], filas: filas.filter((f) => DESCRIPCION_ACCIONES[f.accion].grupo === g) })).filter(
     (g) => g.filas.length > 0,

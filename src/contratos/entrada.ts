@@ -120,6 +120,20 @@ export const BOTONES = [
   'caminoCompletar',
   'cajaSeguir',
   'cajaMarcha',
+  // F20 y F22 (BL-T20-CONTRATOS): el árbol, ver por dentro, relacionar, mover el mecanismo, explotar y medir, en el taller. Aditivo. Teclas en `TECLAS_F20`, de contexto.
+  'arbolAlternar',
+  'renombrar',
+  'verModo',
+  'verSoloEsto',
+  'verMostrarTodo',
+  'verCortar',
+  'verVoltearCorte',
+  'relacionar',
+  'mecanismoMas',
+  'mecanismoMenos',
+  'explotar',
+  'medir',
+  'choques',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -504,6 +518,60 @@ export const TECLAS_F19 = {
   cajaMarcha: ['Period'],
 } as const satisfies Record<BotonF19, readonly string[]>;
 
+// — F20 y F22 (BL-T20-CONTRATOS, D-188 a D-197): el taller técnico —
+
+/** Los frentes de F20 y F22 con teclas. Cada uno engancha su consulta (`EstadoEntrada.fijarConsultaF20`) y llama a `mostrarEnAyuda` con su nombre. Si dos quieren la misma tecla, gana el primero. */
+export const FRENTES_F20 = ['arbol', 'ver', 'relacionar', 'mover', 'explotar', 'medir'] as const;
+export type FrenteF20 = (typeof FRENTES_F20)[number];
+/** Cualquier frente con teclas de contexto: lo que acepta `mostrarEnAyuda`. */
+export type FrenteConTeclas = FrenteF16 | FrenteF17 | FrenteF18 | FrenteF19 | FrenteF20;
+
+/** Los botones de F20 y F22, en el orden de `BOTONES`. Con toque los pulsan los botones en pantalla (`pulsarUnaVez`). */
+export const BOTONES_F20 = ['arbolAlternar', 'renombrar', 'verModo', 'verSoloEsto', 'verMostrarTodo', 'verCortar', 'verVoltearCorte', 'relacionar', 'mecanismoMas', 'mecanismoMenos', 'explotar', 'medir', 'choques'] as const satisfies readonly BotonEntrada[];
+export type BotonF20 = (typeof BOTONES_F20)[number];
+export const FRENTE_DE_BOTON_F20 = {
+  arbolAlternar: 'arbol',
+  renombrar: 'arbol',
+  verModo: 'ver',
+  verSoloEsto: 'ver',
+  verMostrarTodo: 'ver',
+  verCortar: 'ver',
+  verVoltearCorte: 'ver',
+  relacionar: 'relacionar',
+  mecanismoMas: 'mover',
+  mecanismoMenos: 'mover',
+  explotar: 'explotar',
+  medir: 'medir',
+  choques: 'medir',
+} as const satisfies Record<BotonF20, FrenteF20>;
+
+/**
+ * Las teclas de F20 y F22, con el formato de `TECLAS_TALLER_F9`. Cada una vale en el taller (fuera del modo «Vía») y solo si su frente dice que sí, después de las de F16 a F19. El 7, el 8 y
+ * el 9 siguen a las vistas exactas (0 a 6): ver, cortar y el árbol. Las flechas, Mayús + X y Mayús + C
+ * ya hacían algo (`TECLAS_F20_DE_CONTEXTO`).
+ */
+export const TECLAS_F20 = {
+  arbolAlternar: ['Digit9'],
+  renombrar: ['F2'],
+  verModo: ['Digit7'],
+  verSoloEsto: ['Shift+KeyI'],
+  verMostrarTodo: ['Shift+Digit7'],
+  verCortar: ['Digit8'],
+  verVoltearCorte: ['Shift+Digit8'],
+  relacionar: ['Shift+KeyX'],
+  mecanismoMas: ['ArrowRight'],
+  mecanismoMenos: ['ArrowLeft'],
+  explotar: ['Shift+KeyE'],
+  medir: ['Shift+KeyN'],
+  choques: ['Shift+KeyC'],
+} as const satisfies Record<BotonF20, readonly string[]>;
+
+/**
+ * Las de F20 y F22 que sin su frente ya hacían algo: ← y → llevan la cámara o, con algo elegido, el gizmo, y mueven el mecanismo mientras `mover`
+ * diga que sí (`MoverYExplotar.md`); Mayús + X gira en X igual que la X sola, que lo sigue haciendo, y Mayús + C elige caras con Modelar · Malla abierta: ahí `medir` dice que no.
+ */
+export const TECLAS_F20_DE_CONTEXTO = ['ArrowRight', 'ArrowLeft', 'Shift+KeyX', 'Shift+KeyC'] as const;
+
 /** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía», «Mundo · Objetos» (dentro de la Vía, F12) y la repetición (F15). */
 export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo' | 'repeticion';
 export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo', 'repeticion'] as const satisfies readonly ModoAyuda[];
@@ -689,6 +757,20 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   caminoCompletar: { texto: 'Poner todo lo que falta en la transmisión', grupo: 'mecanismos' },
   cajaSeguir: { texto: 'Arreglar la caja o llevarla al carro', grupo: 'mecanismos' },
   cajaMarcha: { texto: 'Cambiar de marcha en la mesa', grupo: 'mecanismos' },
+  // F20 y F22
+  arbolAlternar: { texto: 'Pasar de Piezas a Árbol y de vuelta', grupo: 'piezas' },
+  renombrar: { texto: 'Cambiar el nombre de la pieza elegida', grupo: 'piezas' },
+  verModo: { texto: 'Cambiar cómo se ve lo elegido: maciza, transparente, líneas u oculta', grupo: 'vistas' },
+  verSoloEsto: { texto: 'Ver solo lo elegido', grupo: 'vistas' },
+  verMostrarTodo: { texto: 'Mostrar todas las piezas', grupo: 'vistas' },
+  verCortar: { texto: 'Cortar el vehículo con un plano, o quitar el corte', grupo: 'vistas' },
+  verVoltearCorte: { texto: 'Voltear el corte', grupo: 'vistas' },
+  relacionar: { texto: 'Relacionar: poner una pieza respecto de otra', grupo: 'mecanismos' },
+  mecanismoMas: { texto: 'Mover el mecanismo hacia un lado', grupo: 'mecanismos' },
+  mecanismoMenos: { texto: 'Mover el mecanismo hacia el otro', grupo: 'mecanismos' },
+  explotar: { texto: 'Separar las piezas en orden, o volver a armarlas', grupo: 'vistas' },
+  medir: { texto: 'Medir entre dos cosas', grupo: 'vistas' },
+  choques: { texto: 'Revisar choques entre piezas', grupo: 'vistas' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },
