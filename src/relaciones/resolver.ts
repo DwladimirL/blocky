@@ -7,7 +7,7 @@ import { gradosDelGiro } from '../editor/conectores/cuadricula';
 import { conectadas } from '../editor/grupo';
 import { cuaternionDe, type BuscarDef } from '../vehiculo/geometria';
 import { deTraves, filasDe, type Lado, type Pedido } from './ecuaciones';
-import { errorDe, rangoYLibres, resolverMinimos, type Fila } from './nucleo/minimos';
+import { autovectores, errorDe, rangoYLibres, resolverMinimos, type Fila } from './nucleo/minimos';
 import { ponerReferencia, type ReferenciaPuesta } from './referencia';
 import { anguloMaxGrados, DISTANCIA_MAX_M, relacionesPosibles, type EstadoRelacion, type Libertad, type Pose, type Referencia, type RelacionPosicion, type TipoRelacion } from './tipos';
 
@@ -153,9 +153,17 @@ function avanzado(m: Movimiento, x: readonly number[], centro: Vector3, escalaM:
 export interface OpcionesResolver {
   /** Las piezas que se mueven juntas. Sin esto, la pieza `a` de la última relación y todo lo que va unido a ella. */
   mueve?: readonly Uid[];
-  /** La relación «Mismo eje» que además deja las dos cosas a la misma altura de su largo, si cabe. No la cambia: el largo sigue libre. */
-  centra?: string;
+  /** Las relaciones «Mismo eje» que además dejan las dos cosas a la misma altura de su largo: o todas, o nada. No las cambia: el largo sigue libre. */
+  centra?: readonly string[];
+  /** Cuánto se evita una postura que cumple: 0, nada. Entre dos que cumplen gana la que menos se evita, y después la que menos mueve. */
+  evita?: Evita;
+  /** Las que guardan su `sentido` pase lo que pase: un pistón no entra de cabeza para que quepa otra cosa. */
+  firmes?: readonly string[];
 }
+/** `donde`: a dónde va a parar un punto de una pieza, dado en el marco del vehículo como está ahora. */
+export type Evita = (donde: (pieza: Uid, punto: Vector3) => Vector3) => number;
+/** Lo que se evita pesa más que cualquier recorrido. */
+const PESO_EVITA = 1e3;
 
 /** Lo que pide centrar dos ejes a lo largo: el medio de uno, en el plano de través al otro que pasa por su medio. */
 const pedidoDeCentrar = (p: Pedido): Pedido => ({ tipo: 'coincidente', a: { ...p.a, clase: 'punto', direccion: null }, b: { ...p.b, clase: 'cara' }, sentido: 1, distanciaM: 0, anguloGrados: 0 });
@@ -193,11 +201,13 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
   const centro = piezas.reduce((c, p) => c.add(new Vector3(...p.posicion)), new Vector3()).divideScalar(piezas.length);
   // El tamaño del problema: hasta dónde llegan las referencias de lo que se mueve.
   const escalaM = Math.max(0.01, ...pedidos.map(({ p }) => (p.a.movil ? p.a : p.b).punto.distanceTo(centro)));
-  const centrada = pedidos.find((x) => x.id === op.centra);
-  const hallado = (centrada && buscarVolteando(pedidos, centro, escalaM, [pedidoDeCentrar(centrada.p)])) ?? buscarVolteando(pedidos, centro, escalaM);
+  const centradas = pedidos.filter((x) => op.centra?.includes(x.id)).map((x) => pedidoDeCentrar(x.p));
+  const evita = op.evita && ((m: Movimiento) => op.evita!((u, v) => (mueve.has(u) ? llevar(m, v) : v)));
+  const hallado = buscarVolteando(pedidos, centro, escalaM, centradas, evita, op.firmes);
   if (!hallado) {
+    if (centradas.length) return { ok: false, codigo: 'contradice', motivo: 'no caben centradas', relacion: ultima.id, con: [] };
     const culpable = pedidos[pedidos.length - 1]!;
-    const con = pedidos.slice(0, -1).filter((q) => buscarVolteando(pedidos.filter((x) => x !== q), centro, escalaM)).map((x) => x.id);
+    const con = pedidos.slice(0, -1).filter((q) => buscarVolteando(pedidos.filter((x) => x !== q), centro, escalaM, [], undefined, op.firmes)).map((x) => x.id);
     const motivo = pedidos.length === 1 ? 'no se puede cumplir esa relación' : 'no se puede cumplir junto con las relaciones que ya tiene';
     return { ok: false, codigo: 'contradice', motivo, relacion: culpable.id, con };
   }
@@ -222,9 +232,9 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
 
 /**
  * Lo mismo que `resolverRelaciones` cuando la pieza sola no llega y lo que la espera también se puede mover: el pistón no alcanza una biela inclinada, y la biela gira para recibirlo.
- * `grupos`: lo que se mueve, cada grupo como un cuerpo; el primero es el que se pidió. Todas las relaciones que tocan un grupo cuentan. null si no hay cómo.
+ * `grupos`: lo que se mueve, cada grupo como un cuerpo; el primero es el que se pidió. Todas las relaciones que tocan un grupo cuentan, y la última es la que se pide. null si no hay cómo.
  */
-export function resolverJuntas(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], grupos: readonly (readonly Uid[])[], op: Pick<OpcionesResolver, 'centra'> = {}): { poses: Map<Uid, Pose>; volteadas: string[] } | null {
+export function resolverJuntas(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], grupos: readonly (readonly Uid[])[], op: Pick<OpcionesResolver, 'centra' | 'evita' | 'firmes'> = {}): { poses: Map<Uid, Pose>; volteadas: string[] } | null {
   const grupoDe = new Map(grupos.flatMap((l, i) => l.map((u) => [u, i] as const)));
   const pedidos: { p: Pedido; a: number; b: number }[] = [];
   let ultimo: { id: string; p: Pedido; a: number; b: number } | null = null;
@@ -236,7 +246,7 @@ export function resolverJuntas(grafo: GrafoVehiculo, def: BuscarDef, relaciones:
     const suyo = { id: r.id, p: pedidoDe(r, a, b, true), a: ga, b: gb };
     ultimo = suyo;
     pedidos.push(suyo);
-    if (r.id === op.centra) pedidos.push({ p: pedidoDeCentrar(suyo.p), a: ga, b: gb });
+    if (op.centra?.includes(r.id)) pedidos.push({ p: pedidoDeCentrar(suyo.p), a: ga, b: gb });
   }
   const final = ultimo as { id: string; p: Pedido; a: number; b: number } | null;
   if (!final) return null;
@@ -273,24 +283,54 @@ export function resolverJuntas(grafo: GrafoVehiculo, def: BuscarDef, relaciones:
       salidas.push(grupos.map((_, i) => (i === g ? { q, t: punto.clone().sub(punto.clone().applyQuaternion(q)) } : i ? quieto : primeros[1] ?? quieto)));
     }
   }
-  let mejor: { ms: Movimiento[]; costo: number; alReves: boolean } | null = null;
-  for (const alReves of final.p.tipo === 'concentrica' ? [false, true] : [false]) {
-    for (const inicio of salidas) {
-      const r = resolverMinimos(inicio, n, ecuaciones(alReves), sumar, { tolerancia: TOLERANCIA, iteraciones: 25, pasoMax: Array.from({ length: n }, (_, k) => (k % 6 < 3 ? Infinity : 0.5)) });
-      if (!r.ok) continue;
-      // Lo que ya estaba puesto pesa más que lo que se está poniendo; a igual costo, lo que queda más arriba.
-      const costo = r.estado.reduce((s, m, g) => {
-        const c = llevar(m, centros[g]!);
-        return s + (2 * Math.acos(Math.min(1, Math.abs(m.q.w))) + c.distanceTo(centros[g]!) / escalaM) * (g ? 1 : 0.1) - 1e-2 * (c.y / escalaM);
-      }, 0);
-      if (!mejor || costo < mejor.costo - 1e-6) mejor = { ms: r.estado, costo, alReves };
+  // Y con todo lo que ya iba junto llevado entero hasta el otro lado, girado alrededor de lo que se pide: desde ahí solo falta doblar el mecanismo.
+  const lejanas: Movimiento[][] = [];
+  const { a: ga, b: gb } = final;
+  for (const [suyo, otro, deA] of [[ga, gb, true], [gb, ga, false]] as const) {
+    if (suyo < 0) continue;
+    const van = grupos.map((_, g) => g === suyo);
+    for (let sigue = true; sigue; ) {
+      sigue = false;
+      for (const x of pedidos)
+        for (const [de, al] of [[x.a, x.b], [x.b, x.a]] as const) if (x !== final && x.p !== final.p && de >= 0 && al >= 0 && al !== otro && van[de] && !van[al]) sigue = van[al] = true;
     }
-    if (mejor) break;
+    const [mio, fijo] = deA ? [final.p.a, final.p.b] : [final.p.b, final.p.a];
+    for (const { q } of inicios([{ ...final.p, a: { ...final.p.a, movil: deA }, b: { ...final.p.b, movil: !deA } }]).slice(1)) {
+      for (let k = 0; k < (fijo.direccion ? VUELTAS : 1); k++) {
+        const giro = fijo.direccion ? new Quaternion().setFromAxisAngle(fijo.direccion, (2 * Math.PI * k) / VUELTAS).multiply(q) : q;
+        const m: Movimiento = { q: giro, t: fijo.punto.clone().sub(mio.punto.clone().applyQuaternion(giro)) };
+        lejanas.push(grupos.map((_, g) => (van[g] ? m : quieto)));
+      }
+    }
   }
+  const evitar = (ms: Movimiento[]) => op.evita?.((u, v) => (grupoDe.has(u) ? llevar(ms[grupoDe.get(u)!]!, v) : v)) ?? 0;
+  let mejor: { ms: Movimiento[]; costo: number; evita: number; alReves: boolean } | null = null;
+  const bien = () => mejor !== null && mejor.evita === 0;
+  const probar = (inicio: Movimiento[], alReves: boolean): void => {
+    const r = resolverMinimos(inicio, n, ecuaciones(alReves), sumar, { tolerancia: TOLERANCIA, rendirse: true, iteraciones: 25, amortiguacion: 1e-6, pasoMax: Array.from({ length: n }, (_, k) => (k % 6 < 3 ? Infinity : 0.5)) });
+    if (!r.ok) return;
+    // Lo que ya estaba puesto pesa más que lo que se está poniendo; a igual costo, lo que queda más arriba.
+    const evita = evitar(r.estado);
+    const costo = r.estado.reduce((s, m, g) => {
+      const c = llevar(m, centros[g]!);
+      return s + (2 * Math.acos(Math.min(1, Math.abs(m.q.w))) + c.distanceTo(centros[g]!) / escalaM) * (g ? 1 : 0.1) - 1e-2 * (c.y / escalaM);
+    }, evita * PESO_EVITA);
+    if (!mejor || costo < mejor.costo - 1e-6) mejor = { ms: r.estado, costo, evita, alReves };
+  };
+  const sentidos = final.p.tipo === 'concentrica' && !op.firmes?.includes(final.id) ? [false, true] : [false];
+  for (const alReves of sentidos) {
+    for (const inicio of salidas) probar(inicio, alReves);
+    if (bien()) break;
+  }
+  for (const alReves of sentidos) for (const inicio of lejanas) if (!bien()) probar(inicio, alReves);
+  mejor = mejor as { ms: Movimiento[]; costo: number; evita: number; alReves: boolean } | null;
   if (!mejor) return null;
   const { ms, alReves } = mejor;
   return { poses: new Map(piezas.flatMap((l, g) => l.map((p) => [p.uid, poseEn(ms[g]!, p)] as const))), volteadas: alReves ? [final.id] : [] };
 }
+
+/** Desde cuántos lados se prueba a meter un mecanismo a medio armar. */
+const VUELTAS = 6;
 
 /** Cuánto le queda libre a lo que se mueve, donde está ahora: sin acomodarlo. Con piezas guardadas en décimas de milímetro, dos relaciones cumplidas pueden no caber al micrómetro. */
 export function libertadDondeEsta(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], mueve: readonly Uid[]): Libertad {
@@ -304,6 +344,54 @@ export function libertadDondeEsta(grafo: GrafoVehiculo, def: BuscarDef, relacion
   const escalaM = Math.max(0.01, ...pedidos.map((p) => (p.a.movil ? p.a : p.b).punto.distanceTo(centro)));
   return libertadDe(rangoYLibres(pedidos.flatMap((p) => filasDe(p, centro, escalaM)), 6, CASI_NADA).libres);
 }
+/**
+ * Cuánto se puede mover el primero de `grupos` si los demás también se mueven: el giro de una biela que lleva consigo a su cigüeñal cuenta. Lo que no está en ningún grupo, quieto.
+ */
+export function libertadConLosSuyos(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], grupos: readonly (readonly Uid[])[]): Libertad {
+  const de = (u: Uid) => grupos.findIndex((l) => l.includes(u));
+  const pedidos = relaciones.flatMap((r) => {
+    const [ga, gb] = [de(r.a.pieza), de(r.b.pieza)];
+    const [a, b] = [ponerReferencia(grafo, def, r.a), ponerReferencia(grafo, def, r.b)];
+    return r.apagada || ga === gb || !a || !b ? [] : [{ p: pedidoDe(r, a, b, true), ga, gb }];
+  });
+  const primera = grafo.piezas.find((p) => p.uid === grupos[0]![0])!;
+  // Una sola escala y un solo centro: solo se cuentan direcciones.
+  const centro = new Vector3(...primera.posicion);
+  const escalaM = Math.max(0.01, ...pedidos.flatMap(({ p }) => [p.a.punto.distanceTo(centro), p.b.punto.distanceTo(centro)]));
+  const n = 6 * grupos.length;
+  const quietos: Movimiento[] = grupos.map(() => ({ q: new Quaternion(), t: new Vector3() }));
+  const mover = (l: Lado, m: Movimiento | undefined): Lado => (m ? { ...l, punto: llevar(m, l.punto), direccion: l.direccion ? l.direccion.clone().applyQuaternion(m.q) : null } : l);
+  const filasCon = (ms: readonly Movimiento[]) => pedidos.flatMap(({ p, ga, gb }) => {
+    const suyas: Fila[] = [];
+    const [a, b] = [mover(p.a, ms[ga]), mover(p.b, ms[gb])];
+    for (const [g, deA] of [[ga, true], [gb, false]] as const) {
+      if (g < 0) continue;
+      filasDe({ ...p, a: { ...a, movil: deA }, b: { ...b, movil: !deA } }, centro, escalaM).forEach((f, i) => {
+        const fila = (suyas[i] ??= { r: 0, j: new Array<number>(n).fill(0) });
+        f.j.forEach((v, k) => (fila.j[6 * g + k] = v));
+      });
+    }
+    return suyas;
+  });
+  /** Las direcciones en que se mueve todo, y las que se notan en el primero. */
+  const mirar = (ms: readonly Movimiento[]) => {
+    const { libres } = rangoYLibres(filasCon(ms), n, CASI_NADA);
+    const suyas = autovectores(Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (__, k) => libres.reduce((s, l) => s + l[i]! * l[k]!, 0))));
+    return { libres, suyas: suyas.vectores.filter((_, i) => suyas.valores[i]! > NOTA_MOVERSE) };
+  };
+  const aqui = mirar(quietos);
+  if (aqui.suyas.length) return libertadDe(aqui.suyas);
+  // En su punto muerto (el pistón arriba del todo) por un instante no se mueve aunque los demás giren: se mira un poco más allá.
+  for (const l of aqui.libres) {
+    const alli = mirar(quietos.map((m, g) => avanzado(m, l.slice(6 * g, 6 * g + 6).map((x) => x * POCO_MAS_ALLA), centro, escalaM)));
+    if (alli.suyas.length) return libertadDe(alli.suyas);
+  }
+  return libertadDe([]);
+}
+const POCO_MAS_ALLA = 0.1;
+/** Una pieza que se mueve menos que esto (al cuadrado, contra todo lo que se mueve con ella) está quieta. */
+const NOTA_MOVERSE = 1e-6;
+
 /** Con las piezas en su sitio a medio milímetro o 0,1°, lo que las ecuaciones se apartan entre sí no llega a esto. */
 const CASI_NADA = 2e-2;
 
@@ -347,24 +435,28 @@ interface PedidoDe {
  * `buscar`, y si no caben, otra vez volteando ejes y bordes: su sentido lo eligió la cercanía, no la persona. Primero todos (la pieza entera al revés) y después de a uno. Deja
  * los pedidos como los recibió.
  */
-function buscarVolteando(pedidos: readonly PedidoDe[], centro: Vector3, escalaM: number, ademas: readonly Pedido[] = []): { m: Movimiento; volteadas: string[] } | null {
-  const lineas = pedidos.filter(({ p }) => p.tipo !== 'angulo' && p.a.direccion && p.b.direccion && p.a.clase !== 'cara' && p.b.clase !== 'cara');
+function buscarVolteando(pedidos: readonly PedidoDe[], centro: Vector3, escalaM: number, ademas: readonly Pedido[] = [], evita?: (m: Movimiento) => number, firmes: readonly string[] = []): { m: Movimiento; volteadas: string[] } | null {
+  const lineas = pedidos.filter(({ id, p }) => !firmes.includes(id) && p.tipo !== 'angulo' && p.a.direccion && p.b.direccion && p.a.clase !== 'cara' && p.b.clase !== 'cara');
+  let peor: { m: Movimiento; volteadas: string[]; evita: number } | null = null;
   for (const cuales of [[], ...(lineas.length ? [lineas] : []), ...(lineas.length > 1 ? lineas.map((x) => [x]) : [])]) {
-    const m = buscar([...ademas, ...pedidos.map((x): Pedido => (cuales.includes(x) ? { ...x.p, sentido: x.p.sentido === 1 ? -1 : 1 } : x.p))], centro, escalaM);
-    if (m) return { m, volteadas: cuales.map((x) => x.id) };
+    const m = buscar([...ademas, ...pedidos.map((x): Pedido => (cuales.includes(x) ? { ...x.p, sentido: x.p.sentido === 1 ? -1 : 1 } : x.p))], centro, escalaM, evita);
+    if (!m) continue;
+    const este = { m, volteadas: cuales.map((x) => x.id), evita: evita?.(m) ?? 0 };
+    if (este.evita === 0) return este;
+    if (!peor || este.evita < peor.evita) peor = este;
   }
-  return null;
+  return peor;
 }
 
 /** El movimiento que cumple todos los pedidos, o null. Prueba desde donde está, desde la orientación que pide la última y desde sus medias vueltas, y se queda con el más corto. */
-function buscar(pedidos: readonly Pedido[], centro: Vector3, escalaM: number): Movimiento | null {
+function buscar(pedidos: readonly Pedido[], centro: Vector3, escalaM: number, evita?: (m: Movimiento) => number): Movimiento | null {
   const sumar = (m: Movimiento, x: readonly number[]) => avanzado(m, x, centro, escalaM);
   let mejor: { m: Movimiento; costo: number } | null = null;
   for (const inicio of inicios(pedidos)) {
-    const r = resolverMinimos(inicio, 6, (m) => filasEn(pedidos, m, centro, escalaM), sumar, { tolerancia: TOLERANCIA, iteraciones: 80, pasoMax: [Infinity, Infinity, Infinity, 0.8, 0.8, 0.8] });
+    const r = resolverMinimos(inicio, 6, (m) => filasEn(pedidos, m, centro, escalaM), sumar, { tolerancia: TOLERANCIA, rendirse: true, iteraciones: 80, pasoMax: [Infinity, Infinity, Infinity, 0.8, 0.8, 0.8] });
     if (!r.ok) continue;
     // Una vuelta de 1 rad cuesta como avanzar el tamaño de la pieza.
-    const costo = 2 * Math.acos(Math.min(1, Math.abs(r.estado.q.w))) + llevar(r.estado, centro).distanceTo(centro) / escalaM;
+    const costo = 2 * Math.acos(Math.min(1, Math.abs(r.estado.q.w))) + llevar(r.estado, centro).distanceTo(centro) / escalaM + (evita?.(r.estado) ?? 0) * PESO_EVITA;
     if (!mejor || costo < mejor.costo - 1e-6) mejor = { m: r.estado, costo };
   }
   return mejor?.m ?? null;

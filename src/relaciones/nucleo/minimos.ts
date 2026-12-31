@@ -130,6 +130,10 @@ export interface OpcionesMinimos {
   iteraciones?: number;
   /** Lo más que cambia una incógnita en un paso: igual para todas, o una lista con el de cada una (`Infinity`, sin tope). */
   pasoMax?: number | readonly number[];
+  /** Con esto, cada paso sale de `pasoAmortiguado` (relativo a la diagonal): con muchas incógnitas es varias veces más rápido. */
+  amortiguacion?: number;
+  /** Deja de buscar si en seis pasos el error no bajó ni la décima parte: ahí no hay solución. Hasta en un punto muerto, uno que sí llega lo baja a la mitad en cada paso. */
+  rendirse?: boolean;
 }
 
 /**
@@ -140,8 +144,13 @@ export function resolverMinimos<E>(inicio: E, n: number, ecuaciones: (e: E) => F
   let estado = inicio;
   let filas = ecuaciones(estado);
   let error = errorDe(filas);
+  let deAntes = Infinity;
   for (let i = 0; i < (op.iteraciones ?? 60) && error > op.tolerancia; i++) {
-    const paso = pasoMinimo(filas, n);
+    if (op.rendirse && i % 6 === 0) {
+      if (error > 0.9 * deAntes) break;
+      deAntes = error;
+    }
+    const paso = op.amortiguacion === undefined ? pasoMinimo(filas, n) : pasoAmortiguado(filas, n, op.amortiguacion);
     if (!paso.some((x) => Math.abs(x) > 1e-14)) break;
     const tope = op.pasoMax ?? 0.5;
     let k = paso.reduce((m, x, i) => Math.min(m, (typeof tope === 'number' ? tope : tope[i]!) / Math.max(Math.abs(x), 1e-300)), 1);
