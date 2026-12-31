@@ -30,6 +30,8 @@ export interface EntradaReserva {
   barra: Caja | null;
   /** La paleta: tira abajo (CV, M), riel a la izquierda (CH) o columna a la izquierda (A). */
   paleta: Caja | null;
+  /** El árbol en el iPad vertical (F20): va sobre la escena, a la izquierda. En A ocupa la columna de la paleta y ya cuenta con ella. */
+  arbol?: Caja | null;
   /** El contenedor de hojas: hoja de abajo (CV), panel lateral derecho (CH). Null si no tiene nada a la vista. */
   hojas: Caja | null;
   /** El panel de stats cuando es una columna a la derecha (A). */
@@ -89,7 +91,7 @@ function reservaBase(e: EntradaReserva): Reserva {
     case 'CH':
       return { arriba, abajo: 0, izquierda: e.paleta ? positivo(e.paleta.derecha) : 0, derecha: e.hojas ? positivo(e.ancho - e.hojas.izquierda) : 0 };
     case 'M':
-      return { ...SIN_RESERVA, arriba, abajo: e.paleta ? positivo(e.alto - e.paleta.arriba) : 0 };
+      return { ...SIN_RESERVA, arriba, abajo: e.paleta ? positivo(e.alto - e.paleta.arriba) : 0, izquierda: e.arbol ? positivo(e.arbol.derecha) : 0 };
     default: {
       let izquierda = e.paleta ? e.paleta.derecha : 0;
       let derecha = e.stats ? e.ancho - e.stats.izquierda : 0;
@@ -145,6 +147,7 @@ export function vigilarZonaLibre(raiz: HTMLElement): void {
       barra: cajaDe(raiz.querySelector('.bl-barra')),
       // F8: el modo «Vía» tiene su paleta y sus stats al lado de los del taller (uno de los dos está escondido): se mide el que se ve.
       paleta: cajaDe(raiz.querySelector('.bl-paleta:not([hidden])')),
+      arbol: cajaDe(raiz.querySelector('.bl-paleta[data-ve="arbol"]:not([hidden]) .bl-izq-arbol')),
       hojas: cajaDe(raiz.querySelector('.bl-hojas')),
       stats: cajaDe(raiz.querySelector('.bl-stats:not([hidden])')),
       lateral: cajaDe(raiz.querySelector('.bl-hud .bl-vuelo, .bl-lateral')),
@@ -169,7 +172,7 @@ export function vigilarZonaLibre(raiz: HTMLElement): void {
     new MutationObserver(() => {
       enganchar();
       medir();
-    }).observe(raiz, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'data-modo'] });
+    }).observe(raiz, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'data-modo', 'data-ve'] });
     enganchar();
   }
   medir();
