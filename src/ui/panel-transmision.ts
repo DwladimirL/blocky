@@ -78,7 +78,7 @@ export function htmlMarchas(v: VistaCamino): string {
   const filas = v.relaciones
     .map((r, i) => {
       const m = v.marchas?.[i];
-      return `<tr><th scope="row">${r.nombre}</th><td>${m ? `${formatear(m.parRuedasNm, 0)} N·m` : '—'}</td><td>${m && m.kmh > 0 ? `${formatear(m.kmh, 0)} km/h` : '—'}</td></tr>`;
+      return `<tr><th scope="row">${r.nombre}</th><td>${m ? `${formatear(m.parRuedasNm, 0)} N·m` : '—'}</td><td>${m?.kmh ? `${formatear(m.kmh, 0)} km/h` : '—'}</td></tr>`;
     })
     .join('');
   const l = v.limita;
@@ -90,7 +90,7 @@ export function htmlMarchas(v: VistaCamino): string {
     : '';
   const sin = v.sinCifras ? `<p class="bl-marchas-sin" role="status">${escapar(v.sinCifras)}</p>` : '';
   const tabla = v.relaciones.length
-    ? `<table class="bl-marchas-tabla"${v.marchas ? '' : ' data-sin'}><thead><tr><th scope="col">Marcha</th><th scope="col">En las ruedas</th><th scope="col">Hasta</th></tr></thead><tbody>${filas}</tbody></table>${notasDeMarchas(v.marchas ?? []).map((t) => `<p class="bl-marchas-que" data-topa>${escapar(t)}</p>`).join('')}`
+    ? `<table class="bl-marchas-tabla"${v.marchas ? '' : ' data-sin'}><thead><tr><th scope="col">Marcha</th><th scope="col">En las ruedas</th><th scope="col">Hasta</th></tr></thead><tbody>${filas}</tbody></table>${notasDeMarchas(v.marchas?.filter((m) => m.kmh !== null) ?? []).map((t) => `<p class="bl-marchas-que" data-topa>${escapar(t)}</p>`).join('')}`
     : '';
   return `<div class="bl-marchas">${sin}${tabla}<p class="bl-marchas-que">${TEXTO_MARCHAS}</p>${limita}</div>`;
 }

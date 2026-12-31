@@ -22,10 +22,11 @@ import {
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { esCategoriaRueda } from '../../fisica/ruedas';
 import type { IdEslabon } from '../../taller-motores/transmision';
-import { alcancesDelVehiculo, arbolesDeGiro, estimarTransmision, esUnionDeBridas, loQueFaltaEnCaja, MOTIVO_RUEDA_SUELTA, type AlcanceDeMarcha, type AlcanceDeTransmision, type TransmisionEstimada } from '../../transmision';
+import { alcancesDelVehiculo, arbolesDeGiro, estimarTransmision, esUnionDeBridas, loQueFaltaEnCaja, MOTIVO_RUEDA_SUELTA, MOTIVO_TIRA_DE_UN_LADO, tiraDeUnLado, type AlcanceDeMarcha, type AlcanceDeTransmision, type TransmisionEstimada } from '../../transmision';
 import { bridaSuelta, configDeCaja } from '../../transmision/caja-armada';
 import { formatear } from '../../ui/cifras';
 import type { BuscarDef } from '../../vehiculo/geometria';
+import { vehiculoUnido } from '../../vehiculo/unido';
 import { reparar } from '../../vehiculo/dano';
 import { vistaDeCaja } from '../mesa/vista-caja';
 import { anguloDeCardan, bridaDeCadena, cadenasDe, configDe, type Cadena } from './cadena';
@@ -47,8 +48,8 @@ export interface FilaMarcha {
   nombre: string;
   relacion: number;
   parRuedasNm: number;
-  /** Hasta dónde corre de verdad con ella, en llano. */
-  kmh: number;
+  /** Hasta dónde corre de verdad con ella, en llano; null si el carro se tuerce antes. */
+  kmh: number | null;
   /** Qué la detiene ahí. */
   topa: AlcanceDeMarcha['topa'];
 }
@@ -191,7 +192,9 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
   const ruedaSuelta = arbol?.falta?.motivo === MOTIVO_RUEDA_SUELTA && g.piezas.some((p) => p.uid === arbol.falta!.pieza) ? arbol.falta.pieza : null;
   const conFuerza = new Set(arbol ? nodosDeGiro(arbol.raiz).map((n) => n.pieza) : []);
   const ruedas = completo ? arbol.ruedas : ruedasDe(g, def, puestas.diferencial);
-  const marchas = completo ? marchasDe(estimada, alcancesDelVehiculo(g, def).get(arbol.motor)) : null;
+  // Con una sola rueda, a un lado, la fuerza llega pero el carro se tuerce: hasta dónde corre no se puede decir.
+  const deUnLado = completo && tiraDeUnLado(arbol, vehiculoUnido(g, def), def) !== null;
+  const marchas = completo ? (marchasDe(estimada, alcancesDelVehiculo(g, def).get(arbol.motor))?.map((m) => (deUnLado ? { ...m, kmh: null } : m)) ?? null) : null;
 
   const filas: FilaCamino[] = [{ papel: 'motor', uid: motor.pieza, e: 'ok', nombre: 'Motor', detalle: datos ? `${formatear(datos.parMaxNm, 0)} N·m` : 'sin fuerza todavía' }];
   let cortado = false;
@@ -219,6 +222,7 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
   }
   const nombreRuedas = ruedas.length ? `Ruedas ${deDonde(g, def, ruedas)}` : 'Ruedas';
   if (ruedaSuelta) filas.push({ papel: 'ruedas', uid: ruedaSuelta, e: 'falta', nombre: nombreRuedas, detalle: 'una está suelta: aquí se corta' });
+  else if (deUnLado) filas.push({ papel: 'ruedas', uid: puestas.diferencial ?? ruedas[0]!, e: 'falta', nombre: nombreRuedas, detalle: 'al diferencial le falta una rueda' });
   else filas.push({ papel: 'ruedas', uid: ruedas[0] ?? null, e: completo ? 'ok' : g.piezas.some((p) => esCategoriaRueda(def(p.tipo)?.categoria)) ? 'sin' : 'falta', nombre: nombreRuedas, detalle: marchas ? `${formatear(marchas[0]!.parRuedasNm, 0)} N·m en 1.ª` : completo ? '—' : '— N·m' });
 
   const ahora = completo ? null : queHacer();
@@ -242,7 +246,7 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
     propia: !!armada || !!aMedias,
     marchas,
     limita: marchas ? (piezaQueLimita(usos) as LimiteVisto | null) : null,
-    sinCifras: marchas ? null : completo ? 'Sin cifras: el motor todavía no da fuerza' : `Sin cifras: ${que}`,
+    sinCifras: marchas ? (deUnLado ? `Sin velocidad: ${MOTIVO_TIRA_DE_UN_LADO}` : null) : completo ? 'Sin cifras: el motor todavía no da fuerza' : `Sin cifras: ${que}`,
   };
 
   function queHacer(): AhoraCamino {

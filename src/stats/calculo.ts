@@ -10,7 +10,7 @@ import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR, fuerzaAire
 import { datosAletas } from '../fisica/aletas';
 import { datosCohete } from '../fisica/cohete';
 import { centroDePieza, esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
-import { conMasaDeTransmision, grafoSinBridas, motorSinRuedas } from '../transmision';
+import { conMasaDeTransmision, grafoSinBridas, motorSinRuedas, MOTIVO_TIRA_DE_UN_LADO, tiraDeUnLado } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import { bloquesSinTapa } from '../vehiculo/reconocer-mecanismos';
@@ -225,7 +225,8 @@ export function calcularHoja(completo: GrafoVehiculo, deCatalogo: BuscarDef): Ho
     if (Number.isFinite(rpm)) v = Math.min(v, ((rpm * 2 * Math.PI) / 60) * radio);
     if (Number.isFinite(tren.omegaRuedaMaxRadS)) v = Math.min(v, tren.omegaRuedaMaxRadS * radio);
     // Con una rueda motriz en el aire y el diferencial abierto, la otra tampoco empuja: no anda, y 0 no es una velocidad máxima.
-    hoja.velocidadMax = conTransmision && v < ANDA_MS ? cifra('velocidadMax', null, MOTIVO_NO_AGARRA) : cifra('velocidadMax', v * 3.6);
+    if (conTransmision && v >= ANDA_MS && tren.mueven!.some((t) => tiraDeUnLado(t.arbol, grafo, def))) hoja.velocidadMax = cifra('velocidadMax', null, MOTIVO_TIRA_DE_UN_LADO);
+    else hoja.velocidadMax = conTransmision && v < ANDA_MS ? cifra('velocidadMax', null, MOTIVO_NO_AGARRA) : cifra('velocidadMax', v * 3.6);
   }
 
   const sust = sustentacionRef(grafo, def);
