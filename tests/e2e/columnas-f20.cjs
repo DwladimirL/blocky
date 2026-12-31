@@ -64,7 +64,7 @@ async function probar(nav, t) {
   /** Dónde cae una pieza en la pantalla: si no cambia, la cámara no se movió. */
   const donde = (uid) => page.evaluate((u) => window.__blocky.enPantalla(u), uid);
   const elegidaEnEscena = () => page.evaluate(() => JSON.stringify(window.__blocky.estado().seleccion.seleccion));
-  const elegidas = () => page.evaluate(() => window.__blocky.estado().grafo && [...document.querySelectorAll('.bl-ctx-nom')].filter((e) => e.checkVisibility()).map((e) => e.innerText.replace(/\s+/g, ' ')).join());
+  const elegidas = () => page.evaluate(() => window.__blocky.estado().grafo && [...document.querySelectorAll('.bl-ctx-nom, .bl-insp-nombre')].filter((e) => e.checkVisibility()).map((e) => e.innerText.replace(/\s+/g, ' ')).join());
   const abiertoPanel = () => page.evaluate(() => !document.querySelector('.bl-insp').classList.contains('bl-stats--plegado'));
   const PANEL = '[data-prueba="panel-stats"]';
   /** En el iPad vertical no caben los dos: el árbol y el panel se turnan. */

@@ -220,7 +220,7 @@ async function probar(nav, t) {
   afirmar(await ve('[data-accion="unirSuelta"]'), 'L4: Unir en lugar de Separar');
   await foto('L4');
   // F20 (D-192): el panel habla de lo elegido; la línea de las sueltas está en el del vehículo, sin nada elegido.
-  await tocar('.bl-ctx-nom [data-prueba="ctx-soltar"]');
+  await tocar('[data-prueba="panel-soltar"]');
   afirmar(/1 suelta · 40 kg no cuenta/.test((await leer('.bl-stats-sueltas')) ?? ''), 'L1: la línea del panel');
   await deshacer();
   afirmar(texto(await grafo()) === texto(original), 'un Deshacer lo deja idéntico');
