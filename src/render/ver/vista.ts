@@ -1,5 +1,5 @@
 // Nodo `vista-piezas` (F20, D-189, D-190): pone el estado de la vista en la escena, por la capa que ella deja (`registrarCapaVista`).
-import { type Box3, Color, type Group, type Line, type Material, Plane, Vector3 } from 'three';
+import { type Box3, Color, Plane, Vector3 } from 'three';
 import type { Uid } from '../../contratos/comunes';
 import { modoDePieza, type PlanoCorte } from '../../contratos/vista-piezas';
 import type { CapaVista, Escena, PiezaDibujada } from '../escena';
@@ -61,20 +61,11 @@ export class VistaDelTaller {
   private alAplicar(piezas: readonly PiezaDibujada[]): void {
     this.dibujadas = piezas;
     const corte = this.estado.vista.corte;
-    this.cortarCables(piezas.length && corte ? [this.plano] : null);
+    this.escena.cortarCables(piezas.length && corte ? [this.plano] : null);
     if (!piezas.length || !corte) return this.tapa.quitar();
     this.tapa.medir(piezas);
     this.tapa.poner(piezas, corte.tapa);
     this.alMedir();
-  }
-
-  /** La escena corta las piezas; un cable no es de ninguna y quedaría en el aire. */
-  private cortarCables(planos: Plane[] | null): void {
-    const { cables } = this.escena as unknown as { cables: Group };
-    cables.traverse((o) => {
-      const m = (o as Line).material as Material | undefined;
-      if (m) m.clippingPlanes = planos;
-    });
   }
 
   /** Lo que mide lo que se ve, sin contar el corte: es lo que recorre su barra. Vacía sin corte. */
@@ -92,11 +83,10 @@ export class VistaDelTaller {
     return this.plano.distanceToPoint(new Vector3(n.x > 0 ? max.x : min.x, n.y > 0 ? max.y : min.y, n.z > 0 ? max.z : min.z)) > 0;
   }
 
-  /** «Solo esto» se mira sin piso: del piso se ocupa la escena (`sinPiso`); la flecha del frente no tiene cómo pedirse. Se llama en cada cuadro: la escena la vuelve a encender. */
+  /** «Solo esto» se mira sin piso: del piso se ocupa la escena (`sinPiso`). Se llama en cada cuadro: la escena vuelve a encender la flecha del frente. */
   cuadro(aislado: boolean): void {
-    const { flechaFrente } = this.escena as unknown as { flechaFrente: { visible: boolean } };
-    if (aislado) flechaFrente.visible = false;
-    else if (this.sinFlecha) flechaFrente.visible = this.escena.modoEscena === 'taller';
+    if (aislado) this.escena.mostrarFlechaFrente(false);
+    else if (this.sinFlecha) this.escena.mostrarFlechaFrente(this.escena.modoEscena === 'taller');
     this.sinFlecha = aislado;
   }
 }
