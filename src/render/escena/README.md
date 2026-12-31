@@ -5,7 +5,7 @@
 - Los campos con valor inicial van solo en `base.ts`; un método que una capa anterior llama se declara `abstract` ahí.
 - `materiales.ts`: el único sitio que decide el material de una pieza (`materialDePieza`) y de sus bordes (`materialDeBorde`). Lo del taller se cambia en `donde: 'taller'`; `'prueba'` es el mundo. El motor por dentro y los botones del taller tienen los suyos.
 - `vista-tipos.ts` y `vistas.ts`: las dos entradas de lo que solo se ve, sin tocar el grafo.
-  - `tomarPosesTaller({ id, alCerrar })` da el control de las poses pasajeras (`poner`, `soltar`) o `null` si otro lo tiene. Editar el vehículo o probarlo las cierra y avisa con el motivo.
+  - `tomarPosesTaller({ id, alCerrar })` da el control de las poses pasajeras (`poner`, `soltar`); en la prueba, o sin vehículo, da `null`. Solo hay un dueño: quien las toma se las quita al de antes. Editar el vehículo o probarlo las cierra y avisa con el motivo.
   - `registrarCapaVista(capa)` pone el modo de cada pieza (maciza, transparente, líneas, oculta) y el plano de corte; `refrescarVista()` tras cambiar algo. El toque sigue lo que se ve. Con `null`, el dibujo queda como si no existiera.
   - La foto de un plano (`miniatura`) ignora las dos.
 - El lienzo tiene búfer de plantilla, para tapas de corte.

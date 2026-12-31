@@ -1,7 +1,7 @@
 // `src/render/escena/` · la base: todos los campos de la escena y su constructor. Un campo con valor inicial va solo aquí: en una capa se pondría después del constructor.
 import { AmbientLight, BufferGeometry, CanvasTexture, Color, DirectionalLight, GridHelper, Group, HemisphereLight, LineSegments, Mesh, Points, PCFSoftShadowMap, OrthographicCamera, PerspectiveCamera, Plane, Raycaster, Scene, Vector3, Box3, Quaternion, Sphere, WebGLRenderer, type Intersection, type Material } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { BotonesTaller } from '../botones';
+import { BotonesTaller, type BotonVisible } from '../botones';
 import { CamaraSeguimiento } from '../camara-seguimiento';
 import { CAMPO_PERSECUCION_GRADOS, type CamaraVehiculo } from '../camaras';
 import { EVENTO_CAMARA_SIGUIENTE } from '../../entrada/entrada';
@@ -155,6 +155,8 @@ export abstract class EscenaBase {
   protected cuadrosHastaMarcarSombras = 0;
   /** F16 (D-141): los botones de las caras. null hasta que el encaje se engancha (`verBotones`). */
   protected botones: BotonesTaller | null = null;
+  /** Los botones del vehículo dibujado, para no volver a contarlos en cada cuadro de una pose. */
+  protected botonesContados: BotonVisible[] = [];
   /** F16: con los botones a la vista, los puntos amarillos sobran para una pieza que encaja por ellos. */
   protected sinPuntos = false;
   protected reserva: Reserva = { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 };

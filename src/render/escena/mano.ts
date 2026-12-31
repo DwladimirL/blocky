@@ -49,13 +49,14 @@ export abstract class EscenaMano extends EscenaMarcas {
     return { cuantos: this.botones?.cuantos ?? 0, ritmoBajo: this.botones?.ritmoBajo ?? false, aLaVista: !!this.botones?.grupo.visible };
   }
 
-  /** `corridas`: cuánto se corre cada pieza por una pose de paso. Solo llevan botones las piezas macizas. */
+  /** `corridas`: cuánto se corre cada pieza por una pose de paso; el vehículo es el mismo y no se vuelven a contar. Solo llevan botones las piezas macizas. */
   protected ponerBotones(corridas?: ReadonlyMap<Uid, Matrix4>): void {
     if (!this.botones || !this.ultimoGrafo) return;
     const { grafo, def, marcas } = this.ultimoGrafo;
     const reposo = marcas.reposo ? posesDeReposo(grafo, def) : null;
     const capa = this.capaVista;
-    const todos = botonesVisibles(this.aislar ? vehiculoParcial(grafo, this.aislar) : grafo, def);
+    if (!corridas) this.botonesContados = botonesVisibles(this.aislar ? vehiculoParcial(grafo, this.aislar) : grafo, def);
+    const todos = this.botonesContados;
     this.botones.poner(capa ? todos.filter((b) => capa.modoDe(b.pieza) === 'maciza') : todos, (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => {
       const [corrida, enReposo] = [corridas?.get(uid), reposo?.get(uid)];
       return corrida && enReposo ? corrida.clone().multiply(enReposo) : (corrida ?? enReposo ?? null);

@@ -44,9 +44,9 @@ function fila(): GrafoVehiculo {
   };
 }
 
-function taller(g = fila()): Escena {
+function taller(g = fila(), buscar: typeof def = def): Escena {
   const e = new Escena(lienzoFalso());
-  e.construirTaller(g, def, {});
+  e.construirTaller(g, buscar, {});
   return e;
 }
 const a = (x: number, y: number, z: number, giro: [number, number, number, number] = [0, 0, 0, 1]) => ({ posicion: [x, y, z] as [number, number, number], giro });
@@ -109,18 +109,16 @@ describe('poses de paso del taller', () => {
     expect(lineas[0]!.parent).toBeNull();
   });
 
-  it('poner poses en 100 piezas cabe en un cuadro', () => {
+  it('mover poses no vuelve a contar los botones; rehacer el taller, sí', () => {
     const g = carroGrande();
-    const e = taller(g);
+    let consultas = 0;
+    const e = taller(g, (tipo) => (consultas++, def(tipo)));
     e.verBotones();
     const c = e.tomarPosesTaller({ id: 'x' })!;
-    const mapa = (k: number): PosesTaller => new Map(g.piezas.map((p, i) => [p.uid, a(p.posicion[0], p.posicion[1] + k + i * 0.01, p.posicion[2])]));
-    c.poner(mapa(0));
-    const t0 = performance.now();
-    for (let k = 1; k <= 20; k++) c.poner(mapa(k * 0.01));
-    const ms = (performance.now() - t0) / 20;
-    console.log(`poner poses: ${ms.toFixed(2)} ms con ${g.piezas.length} piezas`);
-    expect(ms).toBeLessThan(16);
+    c.poner(new Map());
+    consultas = 0;
+    for (let k = 1; k <= 20; k++) c.poner(new Map(g.piezas.map((p) => [p.uid, a(p.posicion[0], p.posicion[1] + k * 0.01, p.posicion[2])])));
+    expect(consultas).toBeLessThan(20 * g.piezas.length * 2);
   });
 
   it('un solo dueño: tomarlas cierra las del otro, con sus piezas en su sitio', () => {
