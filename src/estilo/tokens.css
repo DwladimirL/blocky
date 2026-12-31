@@ -83,6 +83,8 @@
   --eje-z: #1f55b8;
   --shadow-panel: 0 1px 0 rgba(26, 32, 38, 0.06), 0 8px 24px rgba(26, 32, 38, 0.14);
   --shadow-block: 0 3px 0 #8f6800;
+  --estudio-alto: #fbfcfd; /* fondo del taller, arriba (F20, BL-P17) */
+  --estudio-bajo: #c9d0d7;
 }
 [data-theme="dark"], :root[data-tema="oscuro"] {
   --bg: #11161b;
@@ -114,6 +116,8 @@
   --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
   --shadow-block: 0 3px 0 #9c7300;
   color-scheme: dark;
+  --estudio-alto: #38434e; /* fondo del taller, arriba (F20, BL-P17) */
+  --estudio-bajo: #12171c;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-tema="claro"]) {
@@ -146,6 +150,8 @@
     --shadow-panel: 0 1px 0 rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.45);
     --shadow-block: 0 3px 0 #9c7300;
     color-scheme: dark;
+    --estudio-alto: #38434e; /* fondo del taller, arriba (F20, BL-P17) */
+    --estudio-bajo: #12171c;
   }
 }
 /*
@@ -318,6 +324,7 @@
   --catalog-w-tableta: 200px;
   --panel-w-tableta: 280px;
   --panel-lateral: 288px;
+  --arbol-w: 256px; /* columna izquierda, Piezas o Árbol (F20, BL-P17) */
   --tarjeta-w: 344px;
   --tarjeta-w-tableta: 360px;
   --escena-min: 55%;
