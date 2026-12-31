@@ -7,6 +7,7 @@ import { Quaternion, Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { BuscarDefinicion, DondeMontar, EnsambleGuardado, MontarEnsamble, PuntoMontaje } from '../contratos/ensambles';
 import { normalizarNombre } from '../contratos/nombres';
+import { MAX_RELACIONES } from '../contratos/relaciones';
 import type { SuperficieBajoPuntero } from '../contratos/seleccion';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
@@ -16,6 +17,7 @@ import { puntoFijoCercano } from '../editor/encaje-superficie';
 import { unionesPorContacto } from '../editor/grupo';
 import { cajaOrientada, cuaternionDe, esculpidaDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { llevarGiro, llevarPunto, nuevoIdConjunto } from '../editor/mesa/conjuntos';
+import { sumarRelaciones } from '../vehiculo/copiar-relaciones';
 import { nuevoUid } from '../vehiculo/modelo';
 import { sumarLogica } from './logica';
 
@@ -97,6 +99,7 @@ function copiarEn(destino: GrafoVehiculo, ensamble: EnsambleGuardado, q: Quatern
     if (!tipoExiste(p.tipo)) faltantes.push(nuevo);
     g.piezas.push(copia);
   }
+  const unionesCopiadas = new Map<Uid, Uid>();
   for (const u of c.uniones) {
     const a = mapa.get(u.a.pieza);
     const b = mapa.get(u.b.pieza);
@@ -105,7 +108,11 @@ function copiarEn(destino: GrafoVehiculo, ensamble: EnsambleGuardado, q: Quatern
     if (u.ancla) nu.ancla = llevar(u.ancla);
     if (u.eje) nu.eje = v3(new Vector3(...u.eje).applyQuaternion(q).normalize()).map(redondear) as Vec3;
     g.uniones.push(nu);
+    unionesCopiadas.set(u.uid, nu.uid);
   }
+  const r = sumarRelaciones(g.relaciones, c.relaciones, mapa, unionesCopiadas);
+  if (r.relaciones) g.relaciones = r.relaciones;
+  if (r.sobran) avisos.push(`${r.sobran === 1 ? '1 relación no se copió' : `${r.sobran} relaciones no se copiaron`}: el vehículo ya tiene ${MAX_RELACIONES}.`);
   copiarGiros(g, c.giros, mapa, (x) => nuevoUid(x, 'g'));
   for (const k of c.cables) {
     const desde = mapa.get(k.desde);
