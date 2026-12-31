@@ -22,11 +22,11 @@ describe('11 · Rueda: Modelar apagado con su motivo', () => {
     expect(a?.disponible).toBe(false);
     expect(a?.motivo).toMatch(/^La Rueda.* no se moldea/);
   });
-  it('con un Bloque no suma nada (Modelar ya viene en la barra)', () => {
+  it('con un Bloque la barra no suma nada (Modelar ya viene en ella); Repetir va en «Más»', () => {
     const { modelo, uids } = conBloques();
     const h = controlador(modelo);
     h.sel.elegir({ tipo: 'pieza', pieza: uids[0]! });
-    expect(h.c.accionesBarraF11()).toEqual([]);
+    expect(h.c.accionesBarraF11().map((a) => [a.id, a.lugar])).toEqual([['repetir', 'mas']]);
   });
 });
 

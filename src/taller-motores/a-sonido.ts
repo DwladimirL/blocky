@@ -2,8 +2,9 @@
 import { dosCiguenales, esGiratoria, esOpuesto, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor, type TipoCompresor } from './modelo';
 import type { ResultadoMotor } from './calculo';
 import { cojeraDe, encendidos, pulsos, seguidos } from './encendido';
-import { AIRES_NORMALES, caracterDe, conAires, conPerillas, mezclaDe, tamanoCilindro, type Aires, type IdMezcla, type Perillas } from './caracter';
+import { AIRES_NORMALES, conAires, conPerillas, conToque, mezclaDe, tamanoCilindro, type Aires, type IdMezcla, type Perillas, type Toque } from './caracter';
 import type { ConfigSonido, VozCompresor } from './sintesis';
+import { MESA_NORMAL, acercaSola, conMicrofono, mezclaCapas, type Mesa } from './capas';
 import { llevaElectrico } from './electrico';
 import { puntaMs } from './giratoria';
 import { valvulaMm } from './valvulas';
@@ -30,12 +31,17 @@ function vozValvulas(c: ConfigMotor): ConfigSonido['valvulas'] {
   return c.mando === 'varillas' ? { nivel: 0.055 * grande, hz: 2100 / grande ** 0.5, duraS: 0.0022 } : null;
 }
 
-export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto', aires: Aires = AIRES_NORMALES): ConfigSonido {
+export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto', aires: Aires = AIRES_NORMALES, mesa: Mesa = MESA_NORMAL, toque: Toque | null = null): ConfigSonido {
   const es = encendidos(c);
+  const suyo = conToque(c, mezcla === 'auto' ? mezclaDe(c) : mezcla, toque);
+  // La que está sola se oye aunque su aire esté apagado.
+  const deAire = mesa.sola === 'viento' ? { ...aires, escape: true } : mesa.sola === 'aspiracion' ? { ...aires, admision: true } : aires;
   return {
     cilindros: pulsos(c).map((e) => ({ enciende: e.enciende, bancada: e.bancada, duerme: e.duerme })),
     rpmCorte: c.rpmCorte,
-    caracter: conAires(conPerillas(caracterDe(c, mezcla === 'auto' ? mezclaDe(c) : mezcla), perillas), aires),
+    caracter: conMicrofono(conAires(conPerillas(suyo, perillas), deAire), mesa.microfono),
+    capas: mezclaCapas(mesa, suyo.aspiracion),
+    sola: acercaSola(mesa),
     temblor: r.temblor,
     cojera: cojeraDe(c),
     tubosParejos: c.tubosParejos,

@@ -1,6 +1,7 @@
 // Taller de motores (F21) · Web Audio: pone el sintetizador a sonar, con el lugar (al aire, garaje, túnel) y el volumen. Se arma callado al abrir la página y suena desde el primer gesto,
 // como piden Safari y Chrome.
 import urlProcesador from './procesador.worklet.ts?worker&url';
+import { CLAVES_CAPA } from './capas';
 import { Sintetizador, type ConfigSonido, type EstadoSonido, type GolpeSonido } from './sintesis';
 
 export type Lugar = 'aire' | 'garaje' | 'tunel';
@@ -10,6 +11,8 @@ interface Motor {
   config(c: ConfigSonido): void;
   estado(e: EstadoSonido): void;
   golpe(g: GolpeSonido): void;
+  /** Pide, o deja de pedir, lo fuerte que suena cada capa. */
+  mide(si: boolean, aqui: (v: Float32Array) => void): void;
 }
 
 const LUGARES: Record<Lugar, { s: number; caida: number; mezcla: number; corte: number }> = {
@@ -46,6 +49,9 @@ export class SonidoMotor {
   private ultima: ConfigSonido | null = null;
   private vol = 0.8;
   private lugar: Lugar = 'aire';
+  private analiza: AnalyserNode | null = null;
+  private db = new Float32Array(0);
+  private onda = new Float32Array(0);
   private naciendo: Promise<void> | null = null;
 
   /** Lo arma todo sin sonar. Abrir la salida de audio y calentar el sintetizador toma unas décimas: hecho aquí, no se corta el arranque. */
@@ -89,6 +95,7 @@ export class SonidoMotor {
     this.ponerLugar(this.lugar);
     this.motor = (await this.enHiloDeAudio(ac, entrada)) ?? this.respaldo(ac, entrada);
     if (this.ultima) this.motor.config(this.ultima);
+    if (this.midiendo) this.medirCapas(true);
   }
 
   private async enHiloDeAudio(ac: AudioContext, destino: AudioNode): Promise<Motor | null> {
@@ -112,6 +119,10 @@ export class SonidoMotor {
           config: (config) => nodo.port.postMessage({ config }),
           estado: (estado) => nodo.port.postMessage({ estado }),
           golpe: (golpe) => nodo.port.postMessage({ golpe }),
+          mide: (mide, aqui) => {
+            nodo.port.onmessage = (e: MessageEvent<Float32Array>) => aqui(e.data);
+            nodo.port.postMessage({ mide });
+          },
         };
       } catch {
         /* se prueba el siguiente */
@@ -126,7 +137,7 @@ export class SonidoMotor {
     nodo.onaudioprocess = (e) => s.procesar(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1));
     nodo.connect(destino);
     this.modo = 'respaldo';
-    return { config: (c) => s.configurar(c), estado: (e) => s.fijar(e), golpe: (g) => s.golpe(g) };
+    return { config: (c) => s.configurar(c), estado: (e) => s.fijar(e), golpe: (g) => s.golpe(g), mide: (si, aqui) => ((s.mide = si), aqui(s.medidas)) };
   }
 
   configurar(c: ConfigSonido): void {
@@ -142,6 +153,14 @@ export class SonidoMotor {
     this.motor?.golpe(g);
   }
 
+  /** Lo fuerte que suena cada capa, en energía y en el orden de `CLAVES_CAPA`. */
+  capas: Float32Array = new Float32Array(CLAVES_CAPA.length);
+  private midiendo = false;
+  medirCapas(si: boolean): void {
+    this.midiendo = si;
+    this.motor?.mide(si, (v) => (this.capas = v));
+  }
+
   ponerVolumen(v: number): void {
     this.vol = Math.min(1, Math.max(0, v));
     if (this.ac && this.volumen) this.volumen.gain.setTargetAtTime(this.vol, this.ac.currentTime, 0.03);
@@ -153,6 +172,22 @@ export class SonidoMotor {
     this.conv.buffer = eco(this.ac, LUGARES[l]);
     this.mojado.gain.value = LUGARES[l].mezcla;
     this.seco.gain.value = 1 - 0.35 * LUGARES[l].mezcla;
+  }
+
+  /** Lo que suena ahora: los decibeles de cada frecuencia y la onda de donde salen; `null` si aún no hay salida. El analizador nace la primera vez que alguien lo pide. */
+  oir(): { db: Float32Array<ArrayBuffer>; onda: Float32Array<ArrayBuffer>; fs: number } | null {
+    if (!this.ac || !this.volumen) return null;
+    if (!this.analiza) {
+      this.analiza = this.ac.createAnalyser();
+      this.analiza.fftSize = 8192;
+      this.analiza.smoothingTimeConstant = 0;
+      this.volumen.connect(this.analiza);
+      this.db = new Float32Array(this.analiza.frequencyBinCount);
+      this.onda = new Float32Array(this.analiza.fftSize);
+    }
+    this.analiza.getFloatFrequencyData(this.db);
+    this.analiza.getFloatTimeDomainData(this.onda);
+    return { db: this.db, onda: this.onda, fs: this.ac.sampleRate };
   }
 
   /** Con la página escondida no suena. */
