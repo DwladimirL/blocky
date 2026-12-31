@@ -21,7 +21,7 @@ export interface MarchaEstimada {
 }
 export interface TransmisionEstimada {
   arbol: ArbolGiro;
-  /** La reversa primero. Vacía si no hay caja. */
+  /** La reversa primero, si la caja la tiene. Vacía si no hay caja. */
   marchas: MarchaEstimada[];
   /** Lo que llega a las ruedas de la potencia más alta del motor, en W; 0 si el camino no llega. */
   potenciaW: number;
@@ -49,7 +49,7 @@ export function estimarTransmision(arbol: ArbolGiro, grafo: GrafoVehiculo, def: 
   const caja = nodos.find((n) => n.papel === 'caja');
   if (!caja) return { arbol, marchas: [], potenciaW: 0, usos: [] };
   const t = medidas.get(caja.pieza)!;
-  const relaciones = [{ marcha: REVERSA, relacion: t.reversa }, ...t.marchas.map((relacion, i) => ({ marcha: i + 1, relacion }))];
+  const relaciones = [{ marcha: REVERSA, relacion: t.reversa }, ...t.marchas.map((relacion, i) => ({ marcha: i + 1, relacion }))].filter((m) => m.relacion > 0);
   if (arbol.falta || !caja.salidas[0]) return { arbol, marchas: relaciones.map((m) => ({ ...m, parRuedasNm: null, velocidadMs: null })), potenciaW: 0, usos: [] };
 
   /** Desde la salida de la caja: el par en las ruedas por cada N·m que entra, los rad/s de entrada por cada m/s del vehículo y la parte de la potencia que llega. */
