@@ -49,13 +49,12 @@
 .bl-operar-asa[data-activa] { cursor: grabbing; }
 .bl-operar-capa[data-jalando] .bl-operar-asa:not([data-activa]) { opacity: 0.35; }
 .bl-copia-num { font-family: var(--font-data); font-size: 14px; font-weight: 700; cursor: pointer; }
-.bl-copia-num::before { inset: 9px; background: var(--forma-herramienta); border: 2px solid var(--world-outline); }
-.bl-copia-num { color: var(--surface-raised); }
+/* El número va en tinta sobre claro con el aro de la herramienta: blanco sobre `forma-herramienta` da 3,7:1. */
+.bl-copia-num::before { inset: 8px; background: var(--surface-raised); border: 3px solid var(--forma-herramienta); }
+.bl-copia-num { color: var(--ink); }
 .bl-copia-num[data-estado="original"] { color: var(--on-accent); cursor: default; }
-.bl-copia-num[data-estado="original"]::before { background: var(--accent); }
-.bl-copia-num[data-estado="saltada"] { color: var(--ink); }
-.bl-copia-num[data-estado="saltada"]::before { background: var(--surface-raised); border-style: dashed; border-color: var(--line-strong); }
-.bl-copia-num[data-estado="choca"] { color: var(--ink); }
+.bl-copia-num[data-estado="original"]::before { background: var(--accent); border: 2px solid var(--world-outline); }
+.bl-copia-num[data-estado="saltada"]::before { background: var(--surface-raised); border: 2px dashed var(--line-strong); }
 .bl-copia-num[data-estado="choca"]::before { background: var(--worse-tint); border-color: var(--worse); }
 .bl-operar-eje { padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink); font-size: 12px; line-height: 18px; font-weight: 600; white-space: nowrap; }
 .bl-operar-etiqueta { z-index: 3; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); font-family: var(--font-data); font-size: 16px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: var(--shadow-panel); }

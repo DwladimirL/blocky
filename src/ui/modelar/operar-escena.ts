@@ -1,7 +1,7 @@
 // Nodo `operaciones-cad` (F23 · BL-T23-OPERAR, `GirarRepetirVaciar.md`): lo que Girar, Repetir y Vaciar ponen en pantalla: la barra de abajo, el panel, las asas, las
 // copias numeradas, los ejes y las líneas. Las asas y los números son botones: con el foco puesto, el teclado los usa. No sabe de operaciones: dibuja lo que le da
 // `operar.ts` y le avisa. Corre por cuadro solo mientras hay algo abierto. Los colores salen de los tokens.
-import { Color, DoubleSide, Float32BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, MeshToonMaterial, type Object3D } from 'three';
+import { Color, DoubleSide, EdgesGeometry, Float32BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, MeshToonMaterial, type LineSegments, type Object3D } from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -83,6 +83,8 @@ const ICONO: Record<AsaOperar['icono'], string> = {
 };
 /** A cuántos px de un eje cuenta el toque: la mitad de una zona de toque. */
 const TOQUE_EJE_PX = 22;
+/** Desde cuántos grados entre dos caras se dibuja su canto. */
+const GRADOS_CANTO = 30;
 
 const token = (nombre: string) => new Color(getComputedStyle(document.documentElement).getPropertyValue(nombre).trim() || 'gray');
 
@@ -359,7 +361,20 @@ export class VistaOperar {
     this.malla = malla;
     this.dibujo.mostrarPrevia(p && malla ? [{ pieza: p, malla }] : null);
     for (const l of this.bordes.splice(0)) l.visible = true;
-    if (p && malla) this.ocultarBordes(p.uid);
+    if (p && malla) (this.ocultarBordes(p.uid), this.soloCantos(p.uid));
+  }
+
+  /** De la vista previa, solo los cantos, como se verá aplicada: las aristas de una cara plana no dicen nada. */
+  private soloCantos(uid: Uid): void {
+    this.escena.scene.traverse((o) => {
+      if (o.userData.previa !== uid) return;
+      for (const l of o.parent?.children ?? []) {
+        if (l.type !== 'LineSegments') continue;
+        const lineas = l as LineSegments;
+        lineas.geometry.dispose();
+        lineas.geometry = new EdgesGeometry((o as Mesh).geometry, GRADOS_CANTO);
+      }
+    });
   }
 
   /** Los bordes de la forma de antes van sueltos, al lado de su pieza: se esconden con ella. */

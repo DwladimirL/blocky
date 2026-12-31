@@ -406,9 +406,9 @@ async function dedo(nav, id, viewport) {
 const horizontal = (nav) => dedo(nav, 'horizontal-1366x1024', { width: 1366, height: 1024 });
 const vertical = (nav) => dedo(nav, 'vertical-1024x1366', { width: 1024, height: 1366 });
 
-/** Solo con teclado: el foco a cada botón y a cada asa, sin puntero. */
+/** Solo con teclado, y con el tema oscuro: el foco a cada botón y a cada asa, sin puntero. */
 async function teclado(nav) {
-  const t = await abrir(nav, 'teclado', { viewport: { width: 1280, height: 800 } });
+  const t = await abrir(nav, 'teclado', { viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
   await dibujar(t, 'rectangulo', [20, -40], [200, 40]);
   const k = t.page.keyboard;
   const pulsar = async (s, tecla = 'Enter') => {
@@ -437,6 +437,7 @@ async function teclado(nav) {
   await pulsar('[data-prueba="forma-vaciar"]');
   await pulsar('[data-prueba="operar-asa-pared"]', 'ArrowRight');
   afirmar((await t.page.locator('[data-prueba="operar-pared"]').inputValue()) === '51', 'las flechas en la pared dan 1 mm');
+  await t.foto('1-va1-oscuro');
   await pulsar('[data-prueba="operar-cara-abajo"]', 'Space');
   afirmar((await t.page.locator('[data-prueba="operar-cara-abajo"]').getAttribute('aria-pressed')) === 'true', 'Espacio abre una cara');
   await pulsar('[data-prueba="operar-listo"]');
@@ -449,6 +450,7 @@ async function teclado(nav) {
   await pulsar('[data-prueba="ctx-repetir"]');
   await pulsar('[data-prueba="copia-3"]', 'Space');
   afirmar((await t.texto('[data-prueba="operar-saltadas"]')) === '1', 'Espacio en un número lo salta');
+  await t.foto('2-re3-oscuro');
   await pulsar('[data-prueba="operar-listo"]');
   await esperar(500);
   afirmar((await t.piezas()).length === 6, `Repetir aplicado con el teclado (${(await t.piezas()).length} piezas)`);
