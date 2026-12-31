@@ -12,4 +12,5 @@
 .bl-aspecto-color > i { box-sizing: border-box; width: 32px; height: 32px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
 .bl-aspecto-color[aria-pressed="true"] > i { outline: 3px solid var(--ink); outline-offset: 2px; }
 .bl-aspecto :is(.bl-aspecto-acabado, .bl-aspecto-color):focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; }
+.bl-aspecto .bl-aspecto-fabrica { min-height: var(--touch-min); font-size: 14px; }
 .bl-aspecto .bl-aspecto-nota { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); }

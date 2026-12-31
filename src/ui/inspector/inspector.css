@@ -70,6 +70,9 @@ body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-i
 #bl-app:is([data-mano], [data-separar]) .bl-insp-sec__cuerpo[hidden]:has(.bl-cifra--mano) { display: block; }
 #bl-app:is([data-mano], [data-separar]) .bl-insp-sec__cuerpo[hidden] > :not(.bl-cifra--mano) { display: none; }
 
+/* H18: «estimado sin simular» lleva la tinta del panel: con la del aviso y su transparencia no llegaba a 4,5 de contraste. */
+.bl-diag .bl-diag__estimado { color: var(--ink); opacity: 1; }
+
 /* — Mientras se lee un plano — */
 .bl-insp-carga { display: none; padding: 0 var(--space-4) var(--space-3); font-size: 14px; color: var(--ink-muted); }
 .bl-insp-carga > i { display: block; height: 28px; margin-top: var(--space-2); border-radius: var(--radius-s); background: var(--surface-sunken); }

@@ -18,7 +18,7 @@ export interface FuenteInspector {
   grafo(): Readonly<GrafoVehiculo>;
   def: BuscarDef;
   secciones: Registro<SeccionInspector>;
-  /** Por qué ese nombre no se puede poner a la pieza elegida; null si se puede. */
+  /** Por qué ese nombre no se puede poner a la pieza o al conjunto elegido; null si se puede. */
   comprobarNombre(texto: string): string | null;
   /** Guarda el nombre de la pieza elegida; vacío, vuelve al de fábrica. */
   renombrar(texto: string): void;
@@ -42,6 +42,9 @@ export const HTML_CABECERA = `<div class="bl-insp-cab">
 /** Lo de mientras se lee un plano (E4) y antes de la primera hoja. */
 export const HTML_CARGA = `<div class="bl-insp-carga" data-prueba="panel-carga" role="status">Calculando las cifras…${'<i aria-hidden="true"></i>'.repeat(5)}</div>`;
 
+/** Las secciones de una parte de un conjunto cerrado. */
+const SOLO_MIRAR: readonly string[] = ['pieza', 'ver', 'aspecto'];
+
 /** Dos cifras pueden llamarse igual (la autonomía de la batería y la del tanque): las distingue lo que las mueve. */
 const claveDeFila = (f: HTMLElement): string => `${f.dataset.nombre}|${f.dataset.mueve}`;
 
@@ -60,7 +63,12 @@ export class Inspector {
   private pintado: { grafo: unknown; elegidas: string } | null = null;
   /** La cifra con su explicación abierta: una a la vez. */
   private explicada: string | null = null;
-  private renombrando: Uid | null = null;
+  /** Lo elegido cuando se abrió el campo del nombre, o null. */
+  private renombrando: string | null = null;
+  /** H13: el nombre de la cabecera es el de un conjunto. */
+  private esConjunto = false;
+  /** H1: lo elegido es parte de un conjunto cerrado. Se mira y se pinta; las secciones que lo cambian de otra manera no salen. */
+  soloMirar = false;
   private htmlCuerpo = '';
   tipo: TipoVehiculo = 'carro';
 
@@ -96,7 +104,7 @@ export class Inspector {
 
   /** Lo elegido de ahora (vacío: el vehículo). `nombre`: el que da la barra, para lo que no tiene fila propia en el árbol («8 piezas»). */
   mirar(elegidas: readonly Uid[], nombre = ''): void {
-    if (this.renombrando && (elegidas.length !== 1 || elegidas[0] !== this.renombrando)) this.renombrando = null;
+    if (this.renombrando && elegidas.join() !== this.renombrando) this.renombrando = null;
     this.elegidas = elegidas;
     this.respaldo = nombre;
     this.panel.dataset.mira = elegidas.length ? 'pieza' : 'vehiculo';
@@ -109,6 +117,7 @@ export class Inspector {
     if (!g || this.renombrando) return;
     const n = this.elegidas.length;
     this.soltar.hidden = !n;
+    this.esConjunto = false;
     const poner = (nombre: string, donde: string, tocable = false) => {
       this.donde.textContent = donde;
       if (this.nombre.textContent === nombre && !!this.nombre.querySelector('button') === tocable) return;
@@ -121,8 +130,10 @@ export class Inspector {
     const arbol = arbolDe(g, this.fuente!.def);
     const nodo = nodoDe(arbol, this.elegidas);
     const suyo = nodo?.uids.length === n ? (nodo.clase === 'raiz' ? 'Todo el vehículo' : nodo.nombre) : this.respaldo || `${n} piezas`;
+    // En la mesa el conjunto se renombra en su cabecera: aquí `comprobarNombre` dice que no.
+    this.esConjunto = nodo?.clase === 'conjunto' && nodo.uids.length === n && this.fuente!.comprobarNombre(nodo.nombre) === null;
     const en = dondeEsta(arbol, this.elegidas);
-    poner(suyo, [en ? `En ${en}` : '', n > 1 || !en ? `${n} ${n === 1 ? 'pieza' : 'piezas'}` : ''].filter(Boolean).join(' · '), n === 1);
+    poner(suyo, [en ? `En ${en}` : '', n > 1 || !en ? `${n} ${n === 1 ? 'pieza' : 'piezas'}` : ''].filter(Boolean).join(' · '), n === 1 || this.esConjunto);
   }
 
   // — Las secciones de lo elegido —
@@ -131,14 +142,14 @@ export class Inspector {
     const f = this.fuente;
     if (!f) return;
     const q: QueSeMira = { grafo: f.grafo(), elegidas: this.elegidas };
-    const elegidas = this.elegidas.join();
+    const elegidas = `${this.soloMirar}|${this.elegidas.join()}`;
     if (this.pintado?.grafo === q.grafo && this.pintado.elegidas === elegidas) return;
     this.pintado = { grafo: q.grafo, elegidas };
     const foco = this.dondeEstaElFoco();
     this.soltarSecciones();
     if (!q.elegidas.length) return this.cosas.replaceChildren();
     const alto = this.panel.scrollTop;
-    this.cosas.replaceChildren(...f.secciones.lista.filter((s) => s.id !== 'resumen').flatMap((s) => this.seccion(s, q) ?? []));
+    this.cosas.replaceChildren(...f.secciones.lista.filter((s) => s.id !== 'resumen' && (!this.soloMirar || SOLO_MIRAR.includes(s.id))).flatMap((s) => this.seccion(s, q) ?? []));
     this.explicar();
     this.panel.scrollTop = alto;
     foco?.();
@@ -313,18 +324,19 @@ export class Inspector {
   // — Renombrar —
 
   get puedeRenombrar(): boolean {
-    return !!this.fuente && this.elegidas.length === 1 && this.nombre.offsetParent !== null;
+    return !!this.fuente && (this.elegidas.length === 1 || this.esConjunto) && this.nombre.offsetParent !== null;
   }
 
-  /** El nombre de la pieza elegida pasa a ser un campo con todo marcado. Intro o tocar fuera guarda; Esc lo deja como estaba. */
+  /** El nombre de la pieza o del conjunto elegido pasa a ser un campo con todo marcado. Intro o tocar fuera guarda; Esc lo deja como estaba. */
   renombrar(): void {
     const f = this.fuente;
     if (!f || !this.puedeRenombrar || this.renombrando) return;
-    this.renombrando = this.elegidas[0]!;
+    this.renombrando = this.elegidas.join();
+    const { esConjunto } = this;
     const de = this.renombrando;
     const campo = document.createElement('input');
     Object.assign(campo, { type: 'text', className: 'bl-insp-campo', maxLength: LARGO_MAX_NOMBRE_PIEZA, value: this.nombre.textContent ?? '', autocomplete: 'off', spellcheck: false, enterKeyHint: 'done' });
-    campo.setAttribute('aria-label', 'Nombre de la pieza');
+    campo.setAttribute('aria-label', esConjunto ? 'Nombre del conjunto' : 'Nombre de la pieza');
     campo.setAttribute('aria-describedby', 'bl-insp-motivo');
     campo.dataset.prueba = 'panel-renombrar';
     const motivo = document.createElement('p');
@@ -336,7 +348,8 @@ export class Inspector {
       if (this.renombrando !== de || !campo.isConnected) return;
       const texto = campo.value.trim();
       if (guardar && texto !== antes) {
-        const no = texto ? f.comprobarNombre(texto) : null;
+        // Una pieza sin nombre vuelve al de fábrica; un conjunto no tiene otro.
+        const no = texto || esConjunto ? f.comprobarNombre(texto) : null;
         motivo.textContent = no ?? '';
         campo.setAttribute('aria-invalid', String(!!no));
         if (no) return;

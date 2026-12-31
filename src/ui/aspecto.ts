@@ -33,16 +33,18 @@ export function aspectoDe(grafo: Readonly<GrafoVehiculo>, def: BuscarDef, elegid
 const nombreDeColor = (c: AspectoElegido['color']): string => (c === 'varios' ? 'Varios' : c === 'fabrica' ? 'De fábrica' : NOMBRE_COLOR[c]);
 const nombreDeAcabado = (a: AspectoElegido['acabado']): string => (a === 'varios' ? 'Varios' : NOMBRE_ACABADO[a]);
 
-const html = (a: AspectoElegido): string => `<div class="bl-aspecto">
+/** `pintada`: alguna lleva un color puesto a mano, y hay de qué volver. */
+const html = (a: AspectoElegido, pintada: boolean): string => `<div class="bl-aspecto">
   <div class="bl-aspecto-rotulo" id="bl-aspecto-acabado">Acabado</div>
   <div class="bl-aspecto-acabados" role="group" aria-labelledby="bl-aspecto-acabado">${ACABADOS_PIEZA.map((id) => `<button type="button" class="bl-aspecto-acabado" data-acabado="${id}" data-prueba="acabado-${id}" aria-pressed="${a.acabado === id}">${NOMBRE_ACABADO[id]}</button>`).join('')}</div>
   <div class="bl-aspecto-rotulo" id="bl-aspecto-color">Color <b data-prueba="aspecto-nombre-color">${nombreDeColor(a.color)}</b></div>
   <div class="bl-aspecto-colores" role="group" aria-labelledby="bl-aspecto-color">${COLORES_PIEZA.map((id) => `<button type="button" class="bl-aspecto-color" data-color="${id}" data-prueba="color-${id}" aria-pressed="${a.color === id}" aria-label="${NOMBRE_COLOR[id]}" title="${NOMBRE_COLOR[id]}"><i style="background:var(${tokenDeColor(id)})"></i></button>`).join('')}</div>
+  <button type="button" class="bl-boton bl-aspecto-fabrica" data-prueba="color-fabrica" title="Quita el color puesto a mano"${pintada ? '' : ' disabled'}>Color de fábrica</button>
   <p class="bl-aspecto-nota">${NOTA_ASPECTO}</p>
 </div>`;
 
-/** `cambiar`: le pone eso a esas piezas, en un paso de Deshacer. */
-export function seccionAspecto(def: BuscarDef, cambiar: (uids: readonly Uid[], cambios: { color?: IdColorPieza; acabado?: IdAcabadoPieza }) => void): SeccionInspector {
+/** `cambiar`: le pone eso a esas piezas, en un paso de Deshacer. `color` null: el de fábrica. */
+export function seccionAspecto(def: BuscarDef, cambiar: (uids: readonly Uid[], cambios: { color?: IdColorPieza | null; acabado?: IdAcabadoPieza }) => void): SeccionInspector {
   return {
     id: 'aspecto',
     titulo: 'Aspecto',
@@ -52,10 +54,11 @@ export function seccionAspecto(def: BuscarDef, cambiar: (uids: readonly Uid[], c
       return a ? { tipo: 'lista', resumen: nombreDeAcabado(a.acabado) } : { tipo: 'no-va' };
     },
     pintar(cuerpo, { grafo, elegidas }) {
-      cuerpo.innerHTML = html(aspectoDe(grafo, def, elegidas)!);
+      cuerpo.innerHTML = html(aspectoDe(grafo, def, elegidas)!, grafo.piezas.some((p) => p.color !== undefined && elegidas.includes(p.uid)));
       cuerpo.querySelector('.bl-aspecto')!.addEventListener('click', (e) => {
-        const { color, acabado } = (e.target as Element).closest<HTMLElement>('button')?.dataset ?? {};
-        if (color) cambiar(elegidas, { color: color as IdColorPieza });
+        const { color, acabado, prueba } = (e.target as Element).closest<HTMLElement>('button')?.dataset ?? {};
+        if (prueba === 'color-fabrica') cambiar(elegidas, { color: null });
+        else if (color) cambiar(elegidas, { color: color as IdColorPieza });
         else if (acabado) cambiar(elegidas, { acabado: acabado as IdAcabadoPieza });
       });
     },

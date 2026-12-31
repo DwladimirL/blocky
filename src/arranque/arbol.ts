@@ -1,6 +1,5 @@
 // Arranque · F20, D-188 (nodo `arbol-piezas`): el árbol de piezas, la lista que comparte la columna izquierda con «Piezas». Elegir en él es elegir en la escena: los dos pasan por
 // `taller.sel`. El ojo es de `ctx.ver` (`vista-piezas`): mientras sea null no sale. También la tecla F2, que renombra desde la cabecera del panel derecho.
-import { seleccionDePiezas } from '../editor/seleccion';
 import { ArbolEnPantalla } from '../ui/arbol';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
 import { claseTamano, esTelefonoClase, EVENTO_CLASE_TAMANO } from '../ui/clase-tamano';
@@ -15,7 +14,9 @@ export function registrarArbol(ctx: Contexto): void {
     elegir: (uids) => {
       // Con una pieza en la mano, elegir en la lista la suelta: como al tocar otra de la escena, manda lo último que se pidió.
       if (taller.piezaDeMano) taller.tomarPieza(null);
-      taller.sel.elegir(seleccionDePiezas(uids));
+      // Elegir algo cierra «Medir», como al tocarlo en la escena.
+      if (ctx.medir?.abierto) ctx.medir.cerrar();
+      taller.sel.elegirDelArbol(uids);
     },
     eligiendoMas: () => taller.sel.eligiendoMas,
     ver: () => ctx.ver,
@@ -72,7 +73,7 @@ export function registrarArbol(ctx: Contexto): void {
     // Abre con el árbol si llega un vehículo ya armado; quien empieza de cero, o desde el teléfono, sigue en «Piezas».
     if (!eligio && !conKit() && !habia && g.piezas.length > 1 && !taller.piezaDeMano && !esTelefonoClase(claseTamano())) ver(true);
     habia = g.piezas.length;
-    arbol.poner(g, taller.sel.piezas);
+    arbol.poner(g, taller.sel.miradas);
   };
   taller.sel.escuchar(poner);
   modelo.alCambiar(poner);

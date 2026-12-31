@@ -1,15 +1,15 @@
 // Arranque · F10 (BL-T10-SELECCION, D-93): elegir todo, por caja, menú del vacío y pegar varias piezas sobre la superficie.
 import { piezasDe, seleccionDeLista, seleccionPorCaja, type CajaSeleccion } from '../contratos/seleccion';
-import type { PiezaColocada } from '../contratos/vehiculo';
+import { vehiculoParcial, type GrafoVehiculo, type PiezaColocada } from '../contratos/vehiculo';
 import { pegarGrupo, type DestinoPegar, type GrupoCopiado, type ResultadoPegar } from '../editor/copiar';
 import { consultaSuperficie } from '../editor/encaje-superficie';
 import { SeleccionEnPantalla, siluetaTocaRect, type RectPantalla } from '../ui/caja-seleccion';
 import { modoDePieza } from '../contratos/vista-piezas';
-import { cajaOrientada } from '../vehiculo/geometria';
+import { cajaOrientada, cajaVehiculo } from '../vehiculo/geometria';
 import type { AccionesLeidas, Contexto } from './contexto';
 
 export function registrarSeleccionAmplia(ctx: Contexto): void {
-  const { raiz, lienzo, escena, modelo, def, ui, taller, esTactil } = ctx;
+  const { raiz, lienzo, escena, entrada, modelo, def, ui, taller, esTactil } = ctx;
   /** La silueta en pantalla de una pieza: las 8 esquinas de su caja orientada, proyectadas. */
   const esquinasEnPantalla = (p: PiezaColocada): [number, number][] | null => {
     const d = def(p.tipo);
@@ -148,12 +148,29 @@ export function registrarSeleccionAmplia(ctx: Contexto): void {
       ui.aviso(r.ok ? (r.aviso ?? '') : r.motivo, r.ok ? 'info' : 'mal');
     } else taller.pegar();
   }
+  /** Con parte de un conjunto elegida (BL-T20-ARREGLOS, H1), estas teclas irían a la pieza que está bajo el cursor: aquí F encuadra lo elegido y las demás dicen por qué no. */
+  function soloMirar(p: AccionesLeidas['pulsados']): void {
+    for (const id of ['quitar', 'copiar', 'duplicar', 'duplicarVolteado'] as const) {
+      if (!p[id]) continue;
+      p[id] = false;
+      void taller.aplicarAccion(id);
+    }
+    if (!p.enfocar) return;
+    p.enfocar = false;
+    escena.enfocar(cajaVehiculo(vehiculoParcial(modelo.vista as GrafoVehiculo, (x) => taller.sel.miradas.includes(x.uid)), def), true);
+  }
+  // K abre el conjunto de lo elegido, también con solo una parte elegida: se elige entero antes de que la mesa lo pregunte (`src/arranque/mesa.ts`).
+  entrada.oirBoton('mesaAbrir', () => {
+    const de = taller.sel.parteDe?.conjunto;
+    if (de) taller.sel.elegir(seleccionDeLista(modelo.vista as GrafoVehiculo, modelo.vista.piezas.filter((x) => x.conjunto === de).map((x) => x.uid)));
+  });
   /**
    * Lo de la selección amplia que llega por la entrada (acciones abstractas): Ctrl + A, B, la tecla Menú; Ctrl + C con varias piezas y Ctrl + V con varias
    * copiadas; Intro y Esc mientras se pega o con la caja armada. Devuelve las acciones sin lo que ya se usó, para el taller.
    */
   ctx.procesarSeleccionAmplia = (a: AccionesLeidas): AccionesLeidas => {
     const p = { ...a.pulsados };
+    if (taller.sel.parteDe && !selPantalla.pegandoAhora) soloMirar(p);
     if (selPantalla.pegandoAhora) {
       if (p.colocar) (colocarPegada(null, null), (p.colocar = false));
       if (p.subirNivel) (selPantalla.cancelarTodo(), (p.subirNivel = false), ui.aviso('Pegar cancelado: nada cambió.'));

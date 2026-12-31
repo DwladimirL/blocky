@@ -4,6 +4,7 @@ import { accionesF20Para, piezasDe, type IdAccionF20, type Seleccion } from '../
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { masaDePiezasKg } from '../ensambles/guardar';
 import { CapaSubelementos } from '../render/subelementos';
+import { seleccionDePiezas } from '../editor/seleccion';
 import { conVerYRelacionar, type DatosBarra } from '../ui/barra-contextual';
 import { pintarVer } from '../ui/ver';
 import type { Contexto } from './contexto';
@@ -97,6 +98,22 @@ export function registrarBarra(ctx: Contexto): void {
     return d ? { x: d.centro.x, y: d.centro.y, radioPx: d.radioPx } : null;
   }
   let firmaAncla = '';
+  // Sin lo que otros nodos le suman después a lo elegido (separar, rígida al manejar, sueltas): a una parte de un conjunto no se le hace nada de eso.
+  const mostrarSola = ui.mostrarSeleccion.bind(ui);
+  let eraParte = false;
+  /** BL-T20-ARREGLOS (H1): parte de un conjunto, elegida en el árbol: se mira («Ver»), se pinta en el panel y se abre su conjunto en la mesa. false: no es el caso. */
+  function pintarParte(): boolean {
+    const parte = taller.sel.parteDe;
+    if (parte && !eraParte) ui.mostrarSeleccion(null);
+    eraParte = parte !== null;
+    ui.inspector.soloMirar = eraParte;
+    if (!parte) return false;
+    const seleccion = seleccionDePiezas(taller.sel.miradas);
+    const listas = listasF20(seleccion.tipo, { parte: false, conjunto: false, enMesa: false, hayVer: ctx.ver !== null, hayRelacionar: false });
+    const acciones = conVerYRelacionar(taller.sel.acciones(), accionesF20Para(taller.sel.miradas, modelo.vista as GrafoVehiculo, { f20: { listas } }));
+    mostrarSola({ seleccion, acciones, nombre: taller.sel.nombre(), detalle: parte.texto, ancla: null });
+    return true;
+  }
   /** Cambió lo elegido, el grafo o la herramienta abierta: la barra, la placa y la entrada (flechas de lo elegido o de la cámara) se ponen al día. */
   function pintarSeleccion(): void {
     const s = taller.sel.seleccion;
@@ -105,6 +122,7 @@ export function registrarBarra(ctx: Contexto): void {
     entrada.fijarHaySeleccion((hay || taller.hayCandidataEnSuperficie) && !ctx.prueba && !ctx.modoViaAbierto());
     ctx.alPintarSeleccion();
     camaraUI.fijarHaySeleccion(hay);
+    if (pintarParte()) return void (firmaAncla = '');
     if (!hay) ui.mostrarSeleccion(null);
     else {
       const parte = !!taller.sel.subelemento;
@@ -145,7 +163,7 @@ export function registrarBarra(ctx: Contexto): void {
 
   // F20 y F22 (D-192): «Ver» abre los modos del panel encima de la barra; «Relacionar», su herramienta.
   ui.barraCtx.fijarAccionPropia('relacionar', () => ctx.relacionar?.abrir());
-  ui.barraCtx.fijarVer((cuerpo) => ctx.ver && pintarVer(cuerpo, ctx.ver, taller.sel.piezas, modelo.vista.piezas));
+  ui.barraCtx.fijarVer((cuerpo) => ctx.ver && pintarVer(cuerpo, ctx.ver, taller.sel.miradas, modelo.vista.piezas));
   // El ✕ suelta lo elegido de una vez aunque «Ver» esté abierto; Esc cierra primero «Ver» (`VerYCorte.md`).
   ctx.raiz.addEventListener('click', (e) => (e.target as Element).closest?.('.bl-insp-soltar, .bl-ctx-nom__soltar') && ui.barraCtx.abrirVer(false), true);
   // Cuando ya están los demás: `ctx.ver` llega después, y este Esc va antes que el de todos.
