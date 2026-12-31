@@ -8,8 +8,8 @@ import type { DatosBarra } from '../ui/barra-contextual';
 import type { Contexto } from './contexto';
 
 /**
- * F19 (`Marchas.md`, primer nivel al manejar): «Gráficas» y «Sonido» en el menú «Más» mientras se prueba, para que sus botones no ocupen la pantalla. Cada fila toca el botón de siempre
- * (`src/ui/telemetria.ts`, `src/audio/registro.ts`), que en la prueba está escondido; en el teléfono siguen los dos a la vista. Repetirla no pone las filas dos veces.
+ * F19 (`Marchas.md`, primer nivel al manejar): «Gráficas», «Sonido» y «Viento» en el menú «Más» mientras se prueba, para que sus botones no ocupen la pantalla. Cada fila toca el botón de siempre
+ * (`src/ui/telemetria.ts`, `src/audio/registro.ts`), que en la prueba está escondido; en el teléfono siguen a la vista. Repetirla no pone las filas dos veces.
  */
 export function ponerMasDePrueba(doc: Document | undefined = globalThis.document): void {
   if (!doc) return;
@@ -20,6 +20,7 @@ export function ponerMasDePrueba(doc: Document | undefined = globalThis.document
   const filas = [
     { prueba: 'mas-graficas', boton: '.bl-telemetria__boton', texto: () => 'Gráficas', puesto: (b: HTMLElement) => b.getAttribute('aria-expanded') === 'true' },
     { prueba: 'mas-silencio', boton: '.bl-sonido__boton', texto: (si: boolean) => (si ? 'Sonido encendido' : 'Sonido apagado'), puesto: (b: HTMLElement) => /encendido/.test(b.getAttribute('aria-label') ?? '') },
+    { prueba: 'mas-viento', boton: '.bl-sonido__viento', texto: (si: boolean) => (si ? 'Viento encendido' : 'Viento apagado'), puesto: (b: HTMLElement) => b.getAttribute('aria-pressed') === 'true' },
   ].map((f) => {
     const fila = doc.createElement('button');
     fila.type = 'button';

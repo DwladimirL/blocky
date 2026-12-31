@@ -51,6 +51,9 @@ export function rotuloSonido(p: PreferenciaSonido): { icono: string; etiqueta: s
     : { icono: '🔊', etiqueta: `Sonido encendido, volumen ${Math.round(p.volumen * 100)} %: tócalo para apagarlo` };
 }
 
+/** Lo que dice el botón del viento. Pura. */
+export const rotuloViento = (p: PreferenciaSonido): string => (p.viento ? 'Viento al manejar encendido: tócalo para apagarlo' : 'Viento al manejar apagado: tócalo para oírlo desde 18 km/h');
+
 /** Aire entre el botón y el borde de la zona libre, en px (`--space-2`). */
 const AIRE_PX = 8;
 
@@ -163,7 +166,7 @@ function colocarSonido(caja: HTMLElement, r: Reserva, enPrueba: boolean): void {
   caja.style.bottom = px(l.abajo);
   caja.style.right = px(l.derecha);
   caja.style.top = px(l.arriba);
-  // En la prueba solo el botón (el volumen se elige en el taller): ocupa lo mínimo sobre la escena.
+  // En la prueba, el sonido y el viento (el volumen se elige en el taller): ocupa lo mínimo sobre la escena.
   caja.classList.toggle('bl-sonido--prueba', enPrueba);
   apartarSonido(caja, enPrueba);
 }
@@ -200,6 +203,10 @@ function crearBoton(sonido: Sonido): HTMLElement {
   vol.max = '100';
   vol.step = '5';
   vol.className = 'bl-sonido__volumen';
+  const viento = document.createElement('button');
+  viento.type = 'button';
+  viento.className = 'bl-sonido__boton bl-sonido__viento';
+  viento.textContent = '💨';
   const pintar = (p: PreferenciaSonido) => {
     const r = rotuloSonido(p);
     boton.textContent = r.icono;
@@ -211,14 +218,18 @@ function crearBoton(sonido: Sonido): HTMLElement {
     const texto = `Volumen ${vol.value} %: sube hacia la derecha, baja hacia la izquierda`;
     vol.setAttribute('aria-label', texto);
     vol.title = texto;
+    viento.title = rotuloViento(p);
+    viento.setAttribute('aria-label', viento.title);
+    viento.setAttribute('aria-pressed', String(p.viento));
   };
   boton.addEventListener('click', () => sonido.alternarSilencio());
   vol.addEventListener('input', () => sonido.fijarVolumen(Number(vol.value) / 100));
-  // Que el botón y el deslizador no se lleven el foco de las teclas del juego después de usarlos con el dedo o el ratón.
-  for (const el of [boton, vol]) el.addEventListener('pointerup', () => el.blur());
+  viento.addEventListener('click', () => sonido.alternarViento());
+  // Que los botones y el deslizador no se lleven el foco de las teclas del juego después de usarlos con el dedo o el ratón.
+  for (const el of [boton, vol, viento]) el.addEventListener('pointerup', () => el.blur());
   sonido.alCambiar(pintar);
   pintar(sonido.preferencia);
-  caja.append(boton, vol);
+  caja.append(boton, viento, vol);
   // Que tocarlo no gire la cámara ni elija piezas debajo.
   caja.addEventListener('pointerdown', (e) => e.stopPropagation());
   return caja;

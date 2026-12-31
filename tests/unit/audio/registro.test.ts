@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cilindrosDelVehiculo, lugarSonido, masaDelVehiculo, rotuloSonido } from '../../../src/audio/registro';
+import { cilindrosDelVehiculo, lugarSonido, masaDelVehiculo, rotuloSonido, rotuloViento } from '../../../src/audio/registro';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
 import type { DefinicionPieza } from '../../../src/contratos/catalogo';
 
@@ -22,8 +22,12 @@ describe('arranque del sonido', () => {
     expect(masaDelVehiculo(grafo([{ uid: 'a', tipo: 'nada' }]), def)).toBe(0);
   });
   it('el botón dice qué hace y el volumen lleva su unidad', () => {
-    expect(rotuloSonido({ volumen: 0.7, silencio: true }).icono).toBe('🔇');
-    expect(rotuloSonido({ volumen: 0.7, silencio: false }).etiqueta).toContain('70 %');
+    expect(rotuloSonido({ volumen: 0.7, silencio: true, viento: false }).icono).toBe('🔇');
+    expect(rotuloSonido({ volumen: 0.7, silencio: false, viento: false }).etiqueta).toContain('70 %');
+  });
+  it('el del viento dice cómo está y desde qué velocidad se oye', () => {
+    expect(rotuloViento({ volumen: 0.7, silencio: false, viento: true })).toContain('encendido');
+    expect(rotuloViento({ volumen: 0.7, silencio: false, viento: false })).toMatch(/apagado.*18 km\/h/);
   });
   it('el botón va abajo a la izquierda de la zona libre en el taller y bajo el HUD, a la derecha, en la prueba', () => {
     const r = { arriba: 60, abajo: 40, izquierda: 244, derecha: 312 };
