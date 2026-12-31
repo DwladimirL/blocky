@@ -284,6 +284,8 @@ async function probar(nav, t, carro) {
     afirmar(await hasta('.bl-caja[data-lista]'), 'la caja, abierta en la mesa');
     await tecla('KeyQ');
     await esperar(600);
+    // En el iPad de pie, los datos llegan plegados.
+    if (await hasta('.bl-stats__titulo[aria-expanded="false"]', 500)) await tocar('.bl-stats__titulo');
     afirmar((await hasta('.bl-camino [data-pieza=caja][data-armada]')) && /Mi caja · 2 marchas, sin reversa/.test(await leer('.bl-camino [data-pieza=caja]')), `J8: en el carro: «${await leer('.bl-camino [data-pieza=caja]')}» · «${await leer('.bl-mesa-aviso')}»`);
     await foto('J8');
     await tecla('Shift+KeyQ');

@@ -98,6 +98,20 @@ export function cargasEnRuedasN(grafo: GrafoVehiculo, def: BuscarDef, masaKg: nu
 
 export const resisteN = (v: VehiculoEnRuta, velMs: number): number => COEF_RODADURA * v.masaKg * GRAVEDAD_REF + 0.5 * DENSIDAD_AIRE_NIVEL_MAR * v.cdA * velMs * velMs;
 
+/** Desde aquí, en m, el empuje de una sola rueda va tan lejos del centro de masa que el carro se tuerce. Una rueda motriz en el medio no llega. */
+const LADEO_M = 0.1;
+/** Por qué no hay velocidad máxima con una sola rueda en el diferencial, puesta a un lado. */
+export const MOTIVO_TIRA_DE_UN_LADO = 'al diferencial le falta una rueda y el carro tira de un lado';
+
+/** El diferencial que mueve una sola rueda, puesta a un lado del carro; null si empuja parejo. La fuerza llega bien, pero el carro gira en vez de correr. `grafo`: sin lo suelto. Pura. */
+export function tiraDeUnLado(arbol: ArbolGiro, grafo: GrafoVehiculo, def: BuscarDef): Uid | null {
+  const cojo = arbol.falta ? undefined : nodosDeGiro(arbol.raiz).find((n) => n.papel === 'diferencial' && n.salidas.length === 1 && n.salidas[0]!.papel === 'rueda');
+  if (!cojo) return null;
+  const xs = grafo.piezas.filter((p) => arbol.ruedas.includes(p.uid)).map((p) => p.posicion[0]);
+  const alLado = xs.reduce((s, x) => s + x, 0) / Math.max(1, xs.length) - centroDeMasa(grafo, def).x;
+  return Math.abs(alLado) > LADEO_M ? cojo.pieza : null;
+}
+
 /** Lo más que las ruedas motrices de un árbol pueden empujar sin patinar, en N. Con un diferencial abierto manda la que menos agarra, que las dos reciben lo mismo. */
 function agarreN(arbol: ArbolGiro, medidas: ReadonlyMap<Uid, ConfigArmada>, topes: ReadonlyMap<Uid, number>): number {
   const de = (n: ArbolGiro['raiz']): number => {

@@ -3,7 +3,7 @@ import type { Uid } from '../contratos/comunes';
 import { hojaTransmision, type HojaTransmision } from '../contratos/stats';
 import { piezaQueLimita, REVERSA, type FaltaGiro, type TelemetriaTransmision, type UsoPieza } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { alcancesDelVehiculo, arbolesDeGiro, estimarTransmision, type TransmisionEstimada } from '../transmision';
+import { alcancesDelVehiculo, arbolesDeGiro, estimarTransmision, MOTIVO_TIRA_DE_UN_LADO, tiraDeUnLado, type TransmisionEstimada } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { vehiculoUnido } from '../vehiculo/unido';
 
@@ -27,8 +27,9 @@ export function cifrasTransmision(completo: GrafoVehiculo, def: BuscarDef): Cifr
     const arbol = entero?.falta ? entero : unido;
     const { marchas, usos } = estimarTransmision(arbol, completo, def);
     const alcance = alcancesDelVehiculo(completo, def).get(arbol.motor);
-    const filas = marchas.map((m) => ({ marcha: m.marcha, relacion: m.relacion, parRuedasNm: m.parRuedasNm, kmh: m.velocidadMs === null ? null : (alcance?.marchas.find((x) => x.marcha === m.marcha)?.velocidadMs ?? m.velocidadMs) * 3.6 }));
-    return { motor: arbol.motor, hoja: hojaTransmision(filas, arbol.falta?.motivo), limita: piezaQueLimita(usos), usos, falta: arbol.falta };
+    const ladeado = tiraDeUnLado(arbol, grafo, def) !== null;
+    const filas = marchas.map((m) => ({ marcha: m.marcha, relacion: m.relacion, parRuedasNm: m.parRuedasNm, kmh: m.velocidadMs === null || ladeado ? null : (alcance?.marchas.find((x) => x.marcha === m.marcha)?.velocidadMs ?? m.velocidadMs) * 3.6 }));
+    return { motor: arbol.motor, hoja: hojaTransmision(filas, arbol.falta?.motivo ?? (ladeado ? MOTIVO_TIRA_DE_UN_LADO : undefined)), limita: piezaQueLimita(usos), usos, falta: arbol.falta };
   });
 }
 
