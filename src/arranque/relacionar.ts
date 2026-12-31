@@ -619,7 +619,7 @@ export function registrarRelacionar(ctx: Contexto): void {
       }));
       pintarSeccionRelaciones(
         cuerpo,
-        { libertad: una ? comoEsta(g, def, una) : null, filas, impedida: impedida(), unir: una !== null && sinUnirConLoSuyo(g, una).length > 0 },
+        { libertad: una ? comoEsta(g, def, una) : null, filas, impedida: impedida(), unir: una !== null && sinUnirConLoSuyo(g, def, una).length > 0 },
         {
           relacionar: () => {
             conTeclado = false;

@@ -47,7 +47,7 @@
 /* Lo que flota sobre la escena se aparta mientras se relaciona, y vuelve al cerrar. */
 /* Después de una prueba, «Última prueba» cae encima de «Guardar relación». */
 body:has(#bl-app[data-relacionar]) .bl-telemetria:not(.bl-telemetria--prueba) { visibility: hidden; }
-#bl-app[data-relacionar] :is(.bl-ctx-caja, .bl-pista, .bl-gizmo, .bl-jala, .bl-vivos-aviso), #bl-app:has(.bl-relacionar-movida:not([hidden])) .bl-vivos-aviso { display: none; }
+#bl-app[data-relacionar] :is(.bl-ctx-caja, .bl-pista, .bl-gizmo, .bl-jala, .bl-vivos-aviso, .bl-mover), #bl-app:has(.bl-relacionar-movida:not([hidden])) .bl-vivos-aviso { display: none; }
 [data-modo="manejo"] :is(.bl-relacionar, .bl-relacionar-movida, .bl-marcas-toque) { display: none; }
 
 /* — Lo tocado — */

@@ -45,7 +45,7 @@ describe('A1 · empezando por dos piezas sueltas', () => {
     g = tocando(u.grafo, P);
     const antes = structuredClone(g);
     const r = pedir(g, V);
-    expect(r).toMatchObject({ ok: false, motivo: expect.stringMatching(/Biela ya está unida.*[Ss]uelta.*enderezarla/) });
+    expect(r).toMatchObject({ ok: false, motivo: expect.stringMatching(/Biela ya está unida.*Suelta esa pieza y prueba otra vez\.$/) });
     expect(g).toEqual(antes);
   });
 });

@@ -182,7 +182,7 @@ describe('mover a mano una pieza relacionada', () => {
 describe('«Unir aquí»', () => {
   it('el pistón queda unido a su cilindro y a su biela, sin moverse, y cada relación nombra su unión', () => {
     const g = pistonRelacionado().grafo;
-    expect(sinUnirConLoSuyo(g, U.piston).sort()).toEqual([U.biela, U.bloque].sort());
+    expect(sinUnirConLoSuyo(g, def, U.piston).sort()).toEqual([U.biela, U.bloque].sort());
     const r = unirAqui(g, def, U.piston);
     if (!r.ok) throw new Error(r.motivo);
     expect(r.con.sort()).toEqual([U.biela, U.bloque].sort());
@@ -190,7 +190,7 @@ describe('«Unir aquí»', () => {
     const nuevas = r.grafo.uniones.slice(g.uniones.length);
     expect(nuevas.map((u) => u.tipo).sort()).toEqual(['bisagra', 'corredera']);
     expect(r.grafo.relaciones!.every((x) => nuevas.some((u) => u.uid === x.union))).toBe(true);
-    expect(sinUnirConLoSuyo(r.grafo, U.piston)).toEqual([]);
+    expect(sinUnirConLoSuyo(r.grafo, def, U.piston)).toEqual([]);
     expect(comoEsta(r.grafo, def, U.piston)).toEqual({ nivel: 'bien', texto: 'Armada: se mueve con lo que la sostiene' });
   });
 
