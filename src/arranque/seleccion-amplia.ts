@@ -4,6 +4,7 @@ import type { PiezaColocada } from '../contratos/vehiculo';
 import { pegarGrupo, type DestinoPegar, type GrupoCopiado, type ResultadoPegar } from '../editor/copiar';
 import { consultaSuperficie } from '../editor/encaje-superficie';
 import { SeleccionEnPantalla, siluetaTocaRect, type RectPantalla } from '../ui/caja-seleccion';
+import { modoDePieza } from '../contratos/vista-piezas';
 import { cajaOrientada } from '../vehiculo/geometria';
 import type { AccionesLeidas, Contexto } from './contexto';
 
@@ -37,6 +38,8 @@ export function registrarSeleccionAmplia(ctx: Contexto): void {
       return [q.x, q.y];
     },
     rectangulo: (p) => {
+      // F20: lo oculto no se elige, así que tampoco se cuenta ni se marca mientras se arrastra la caja.
+      if (ctx.ver && modoDePieza(ctx.ver.vista, p.uid) === 'oculta') return null;
       const e = esquinasEnPantalla(p);
       if (!e || !siluetaTocaRect(e, r)) return null;
       const xs = e.map((q) => q[0]);

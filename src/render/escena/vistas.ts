@@ -368,4 +368,17 @@ export abstract class EscenaVistas extends EscenaTaller {
       this.raycaster.set(origin, direction);
     }
   }
+
+  /** F20: corta los cables como las piezas (un cable no es de ninguna y quedaría en el aire). null los deja enteros. */
+  cortarCables(planos: Plane[] | null): void {
+    this.cables.traverse((o) => {
+      const m = (o as Mesh).material as Material | undefined;
+      if (m) m.clippingPlanes = planos;
+    });
+  }
+
+  /** F20: «Solo esto» se mira sin la flecha del frente. */
+  mostrarFlechaFrente(si: boolean): void {
+    this.flechaFrente.visible = si;
+  }
 }
