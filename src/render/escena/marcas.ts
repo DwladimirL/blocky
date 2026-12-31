@@ -7,6 +7,7 @@ import { type BuscarDef, cajaVehiculo } from '../../vehiculo/geometria';
 import { materialRayado, type PinturaCapa } from '../capa-esfuerzo-material';
 import { ESCALA_CONTORNO_MARCADO, firmaDeMarcas, marcasDeDiagnostico, type MarcaPieza } from '../marcas-diagnostico';
 import type { Diagnostico } from '../../contratos/diagnostico';
+import { type Marcada, marcarMaterial } from '../estudio/materiales';
 import { token, type Marcas, type FilaInsigniaDano } from './comun';
 import { pintada } from './formas';
 import { EscenaMundo } from './mundo';
@@ -342,6 +343,8 @@ export abstract class EscenaMarcas extends EscenaMundo {
     else if (marca) mat.color.copy(marca.nivel === 'rojo' ? this.colores.diagPasado! : this.colores.diagCerca!);
     else if (aviso) mat.color.copy(base).lerp(aviso === 'rojo' ? this.colores.invalido! : this.colores.seleccion!, 0.75);
     else mat.color.copy(base);
+    // Sobre un acabado de estudio la marca va mate: en un metal, el color se perdería en los reflejos.
+    marcarMaterial(mat, capa || suelta || marca || aviso ? 'mate' : ((mat.userData.estudio?.marcada ?? null) as Marcada));
     // Contorno más grueso (casco invertido a 1,10) e insignia: la señal no depende solo del color.
     const quitar = malla.children.filter((h) => h.userData.diagnostico || h.userData.insignia);
     for (const h of quitar) {

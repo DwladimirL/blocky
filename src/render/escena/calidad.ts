@@ -2,9 +2,9 @@
 import { BackSide, Mesh } from 'three';
 import { EVENTO_CALIDAD_CAMBIO, pixelRatioDe, type AjusteCalidad, type CambioCalidad, type DetalleCalidad, type EscalonCalidad } from '../../rendimiento/calidad';
 import { fijarCalidadElegida, fijarEscalonAutoGuardado } from '../../rendimiento/ajustes';
-import { EscenaAsas } from './asas';
+import { EscenaEstudio } from './estudio';
 
-export abstract class EscenaCalidad extends EscenaAsas {
+export abstract class EscenaCalidad extends EscenaEstudio {
   /** Cambia el ajuste de calidad («automatica», «alta», «media», «baja»), lo guarda y lo aplica sin recrear la escena. */
   fijarAjusteCalidad(ajuste: AjusteCalidad): void {
     if (!['automatica', 'alta', 'media', 'baja'].includes(ajuste)) return;
@@ -35,9 +35,10 @@ export abstract class EscenaCalidad extends EscenaAsas {
     const pr = pixelRatioDe(escalon, dpr);
     // `setPixelRatio` vuelve a fijar el tamaño del búfer con el mismo tamaño en CSS: el raycast y la interfaz no cambian.
     if (this.renderer.getPixelRatio() !== pr) this.renderer.setPixelRatio(pr);
-    if (this.renderer.shadowMap.enabled !== escalon.sombras) {
-      this.renderer.shadowMap.enabled = escalon.sombras;
-      this.sol.castShadow = escalon.sombras;
+    const sombras = escalon.sombras && this.permitido.sombras;
+    if (this.renderer.shadowMap.enabled !== sombras) {
+      this.renderer.shadowMap.enabled = sombras;
+      this.sol.castShadow = sombras;
       // Los programas de los materiales llevan las sombras compiladas: se recompilan una vez al cambiar.
       this.scene.traverse((o) => {
         const m = (o as Mesh).material;
@@ -45,6 +46,7 @@ export abstract class EscenaCalidad extends EscenaAsas {
         for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true;
       });
       this.cuadrosHastaMarcarSombras = 0;
+      this.prepararPronto();
     }
     this.efectosAgua?.fijarDensidad(escalon.densidadEfectos);
     this.avisarCalidad(escalon, motivo);
@@ -58,15 +60,18 @@ export abstract class EscenaCalidad extends EscenaAsas {
 
   /** Con sombras: las mallas opacas del vehículo y del mundo dan y reciben sombra (cada 30 cuadros entran las nuevas); el sol sigue a lo que se mira. */
   protected cuidarSombras(): void {
+    this.cuidarEstudio();
     if (!this.renderer.shadowMap.enabled) return;
-    const centro = this.modo === 'taller' ? this.orbita.target : this.camaraManejo.position;
-    this.sol.target.position.set(centro.x, 0, centro.z);
-    this.sol.position.set(centro.x + 6, 12, centro.z - 4);
+    if (this.ambiente.clase !== 'estudio') {
+      const centro = this.modo === 'taller' ? this.orbita.target : this.camaraManejo.position;
+      this.sol.target.position.set(centro.x, 0, centro.z);
+      this.sol.position.set(centro.x + 6, 12, centro.z - 4);
+    }
     if (this.cuadrosHastaMarcarSombras-- > 0) return;
     this.cuadrosHastaMarcarSombras = 30;
     this.scene.traverse((o) => {
       const malla = o as Mesh;
-      if (!malla.isMesh) return;
+      if (!malla.isMesh || malla.userData.recibeSombra || malla.userData.contornoElegida) return;
       const m = Array.isArray(malla.material) ? malla.material[0] : malla.material;
       const opaca = !!m && !m.transparent && m.depthTest !== false && m.visible !== false && m.side !== BackSide; // sin los cascos de contorno
       // Los botones reciben sombra pero no la hacen: sería otra pasada por cada uno (D-141).

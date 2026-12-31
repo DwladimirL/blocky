@@ -31,6 +31,9 @@ import { SESION_CLIMA_INICIAL, type SesionClima } from '../../contratos/clima';
 import { Silueta } from '../silueta';
 import { DibujoTransmision } from '../transmision';
 import { type MiraMotor, token, type Marcas, type RepeticionAbierta, type FilaInsigniaDano, type PosesPuestas, type SoldaduraDibujada, type ToqueEnTapa } from './comun';
+import { AmbienteEstudio } from '../estudio/ambiente';
+import { materialDeEstudioPedido, sombrasPermitidas } from '../../rendimiento/ajustes';
+import type { DondeSeDibuja } from './materiales';
 import type { CapaVista } from './vista-tipos';
 
 /** La base de `Escena`: sus campos y su arranque. Las demás capas se encadenan sobre ella (`README.md`). */
@@ -149,6 +152,18 @@ export abstract class EscenaBase {
   readonly calidad: ControlCalidad;
   /** El sol, que proyecta las sombras en los escalones que las llevan. */
   protected sol!: DirectionalLight;
+  // — F20 (D-191): el aspecto de estudio del taller (`estudio.ts`, `src/render/estudio/`) —
+  protected ambiente!: AmbienteEstudio;
+  /** ¿El taller muestra el mundo (el modo Mundo)? Ahí va con el dibujo de siempre. Lo pone `arranque/aspecto.ts`. */
+  tallerEnElMundo: () => boolean = () => false;
+  /** Lo elegido mientras se le prueba un color: va sin tinte y con contorno. null: con su tinte. */
+  protected eligiendoColor: string | null = null;
+  /** Con qué materiales se armó el taller que se ve. */
+  protected tallerDibujado: DondeSeDibuja | null = null;
+  protected cuadrosHastaPreparar = 0;
+  /** El centro y el radio de lo que se arma, para su sombra, y el vehículo del que salieron. */
+  protected readonly bultoTaller = { de: null as GrafoVehiculo | null, centro: new Vector3(), radio: 1 };
+  protected readonly permitido = { material: materialDeEstudioPedido(), sombras: sombrasPermitidas() };
   /** El antialias con que se creó el lienzo (WebGL no lo cambia en vivo). */
   readonly antialiasDelLienzo: boolean;
   /** Cuadros hasta volver a marcar qué mallas dan y reciben sombra (las piezas nuevas entran solas). */
@@ -311,6 +326,8 @@ export abstract class EscenaBase {
     sol.shadow.bias = -0.0005;
     sol.shadow.normalBias = 0.02;
     this.sol = sol;
+    this.ambiente = new AmbienteEstudio({ renderer: this.renderer, scene: this.scene, sol, cielo: this.cielo.color });
+    this.repintarEstudio();
     this.scene.add(hemi, sol, sol.target, new AmbientLight('#ffffff', 0.25));
 
     this.rejilla = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
@@ -318,7 +335,7 @@ export abstract class EscenaBase {
     this.rejillaVista = new GridHelper(20, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     this.rejillaVista.visible = false;
     this.armarFlechaFrente();
-    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles, this.silueta.grupo, this.transmision.grupo);
+    this.scene.add(this.mundo, this.rejilla, this.rejillaVista, this.flechaFrente, this.grupoTaller, this.grupoManejo, this.fantasma, this.fantasmaGemela, this.apoyo, this.planoEspejo, this.marcadores, this.cables, this.controles, this.silueta.grupo, this.transmision.grupo, this.ambiente.grupo);
 
     // BL-VR-19 (`Dano.md` DA2): abrir o cerrar la hoja del daño («Ver») pone o quita las insignias numeradas sobre las piezas.
     if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined')
@@ -341,6 +358,7 @@ export abstract class EscenaBase {
 
     lienzo.addEventListener('webglcontextlost', (e) => e.preventDefault());
     lienzo.addEventListener('webglcontextrestored', () => {
+      this.ambiente.alRecuperar();
       if (this.ultimoGrafo) this.construirTaller(this.ultimoGrafo.grafo, this.ultimoGrafo.def, this.ultimoGrafo.marcas);
       this.alRecuperarContexto?.();
     });
@@ -356,6 +374,7 @@ export abstract class EscenaBase {
   abstract fijarAjusteCalidad(ajuste: AjusteCalidad): void;
   abstract construirTaller(entero: GrafoVehiculo, def: BuscarDef, marcas?: Marcas): void;
   abstract cerrarRepeticion(): void;
+  abstract repintarEstudio(): void;
   protected abstract aplicarCalidad(escalon: EscalonCalidad, motivo: string): void;
   protected abstract armarFlechaFrente(): void;
   /** El primer toque del rayo ya puesto en `raycaster`, con lo que la capa de vista deja tocar. */

@@ -6,6 +6,7 @@ import { medidasForma, parametrosEfectivos } from '../../catalogo/parametricas/f
 import { bordeHueco, signoHueco } from '../hueco-faltante';
 import { type DefinicionPieza, definicionConMedidas, dientesDeAcople, MODULO_ENGRANAJE_M, moduloDeAcopleM, radioAcopleM } from '../../contratos/catalogo';
 import type { PiezaColocada } from '../../contratos/vehiculo';
+import { bordesDePieza } from '../bordes';
 import { DibujoCinta } from '../cinta';
 import { colliderEscalado, cuaternionDe, esculpidaDe } from '../../vehiculo/geometria';
 import { papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
@@ -13,6 +14,9 @@ import { COLOR_DE_TRANSMISION } from '../transmision';
 import type { Marcas } from './comun';
 import { geometriaPieza, escalaDeDibujo } from './formas';
 import { type DondeSeDibuja, materialDeBorde, materialDePieza, type MaterialDePieza } from './materiales';
+import { colorDePaleta, colorDePiezaEnEstudio, colorElegido } from '../estudio/colores';
+import { contornoGrueso } from '../estudio/contorno';
+import { TINTE_ELEGIDA } from '../estudio/materiales';
 import { EscenaCalidad } from './calidad';
 
 /** F17: de qué color va cada pieza del motor chico (`MotorChico.md`, «Las seis piezas»). */
@@ -32,6 +36,12 @@ export abstract class EscenaPiezas extends EscenaCalidad {
     return this.colores[def.categoria] ?? this.colores.otro!;
   }
 
+  /** De qué color va esta pieza: el que se le eligió; si no, en el taller de estudio el de su material y en lo demás el de siempre. */
+  protected colorDePieza(def: DefinicionPieza | undefined, p: PiezaColocada, donde: DondeSeDibuja): Color {
+    const id = donde === 'taller' ? colorDePiezaEnEstudio(def, p) : colorElegido(p);
+    return id ? new Color().copy(colorDePaleta(id)) : this.colorDe(def).clone();
+  }
+
   protected contorno(m: Mesh, donde: DondeSeDibuja, bordes: BufferGeometry = new EdgesGeometry(m.geometry, 30)): LineSegments {
     const l = new LineSegments(bordes, materialDeBorde(donde, this.colores.contorno!));
     l.position.copy(m.position);
@@ -40,26 +50,30 @@ export abstract class EscenaPiezas extends EscenaCalidad {
     return l;
   }
 
-  protected contornoSoldado(segmentos: number[]): LineSegments {
+  protected contornoSoldado(segmentos: number[], donde: DondeSeDibuja): LineSegments {
     const geo = new BufferGeometry();
     geo.setAttribute('position', new Float32BufferAttribute(segmentos, 3));
-    return new LineSegments(geo, materialDeBorde('taller', this.colores.contorno!));
+    return new LineSegments(geo, materialDeBorde(donde, this.colores.contorno!));
   }
 
   protected mallaPieza(p: PiezaColocada, deFabrica: DefinicionPieza | undefined, marcas: Marcas, donde: DondeSeDibuja): Mesh {
     // F17 (D-149): una pieza de medidas ajustables se dibuja con las suyas; las demás, con su definición de siempre.
     const def = deFabrica && definicionConMedidas(deFabrica, p);
-    let color = this.colorDe(def).clone();
+    let color = this.colorDePieza(def, p, donde);
+    const estudio = donde === 'taller';
     const faltante = !def || (marcas.faltantes?.includes(p.uid) ?? false);
     // Una pieza que ya no existe es un hueco «?» del mismo tamaño (EM4): relleno `warn-tint`, borde `warn` discontinuo.
     if (faltante) color = this.colores.huecoRelleno!.clone();
     if (marcas.sinEnergia?.includes(p.uid)) color.lerp(new Color('#7a7a7a'), 0.45);
     if (marcas.resaltada === p.uid) color.lerp(new Color('#ffffff'), 0.35);
     if (marcas.origenCable === p.uid) color.lerp(this.colores.cable!, 0.6);
-    if (marcas.seleccion?.includes(p.uid)) color.lerp(this.colores.seleccion!, 0.65);
+    // Mientras se le prueba un color, lo elegido va sin tinte y con un contorno grueso: así se ve el de verdad.
+    const elegida = marcas.seleccion?.includes(p.uid) ?? false;
+    const conTinte = elegida && !(estudio && this.eligiendoColor !== null);
+    if (conTinte) color.lerp(this.colores.seleccion!, estudio ? TINTE_ELEGIDA : 0.65);
     if (marcas.aQuitar === p.uid) color = this.colores.invalido!.clone();
     if (marcas.ancla === p.uid) color.lerp(this.colores.seleccion!, 0.35);
-    const mat = materialDePieza({ donde, parte: 'cuerpo', color, pieza: p, def });
+    const mat = materialDePieza({ donde, parte: 'cuerpo', color, pieza: p, def, marcada: faltante || marcas.aQuitar === p.uid ? 'mate' : conTinte ? 'elegida' : null });
     const m = new Mesh(geometriaPieza(def, p), mat);
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
@@ -81,6 +95,7 @@ export abstract class EscenaPiezas extends EscenaCalidad {
       if (d) m.add(d);
     }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
+    if (elegida && !conTinte) m.add(contornoGrueso(bordesDePieza(def, p, m.geometry), this.colores.acento!));
     // F12: una Cinta lleva su lona y sus chevrones sobre la caja (la caja es el bastidor: color, selección y contorno de pieza).
     if (def?.cinta && !faltante && !esculpidaDe(def, p) && !p.malla) {
       const c = colliderEscalado(def, p);
