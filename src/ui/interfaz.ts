@@ -282,10 +282,11 @@ export class Interfaz {
       pasoGiro: (g) => this.acciones.pasoGiroSeleccion?.(g),
     });
     document.addEventListener(EVENTO_ZONA_LIBRE, (e) => {
-      this.zona = (e as CustomEvent<Reserva>).detail;
-      this.apartarBarra();
+      this.barraCtx.colocar((e as CustomEvent<Reserva>).detail);
     });
     document.addEventListener('bl:clase-tamano', () => this.apartarBarra());
+    // F20: con el panel abierto, su cabecera dice el nombre y suelta; plegado o no, cambia el sitio que ocupa.
+    this.oirPanel(() => this.apartarBarra());
 
     // El editor de lógica avisa si se abrió o cerró y si alguna regla no corre: el botón de la barra lo marca (`aria-pressed` y la insignia «!»).
     document.addEventListener(EVENTO_LOGICA_ESTADO, (e) => {
@@ -334,12 +335,9 @@ export class Interfaz {
     });
   }
 
-  private zona: Reserva | null = null;
-  /** F20: en el iPad vertical el árbol va sobre la escena, a la izquierda, y la zona libre (`zona-libre.ts`) no lo cuenta: la barra de lo elegido se pone a su derecha. */
+  /** F20: el árbol se abrió o se cerró: la barra de lo elegido se acomoda en lo que queda. */
   apartarBarra(): void {
-    const arbol = claseTamano() === 'M' ? this.raiz.querySelector('.bl-paleta[data-ve="arbol"] .bl-izq-arbol') : null;
-    const z = this.zona;
-    this.barraCtx.colocar(z && arbol ? { ...z, izquierda: Math.max(z.izquierda, arbol.getBoundingClientRect().right) } : (z ?? undefined));
+    this.barraCtx.colocar();
   }
 
   private readonly oyentesPanel: ((plegado: boolean) => void)[] = [];
@@ -564,11 +562,12 @@ export class Interfaz {
    */
   mostrarSeleccion(datos: DatosBarra | null): void {
     const conjunto = datos ? this.detalleConjunto?.() : null;
+    // Primero el panel: lo que dice su cabecera no lo repite la placa.
+    this.elegido = datos;
+    this.mirar();
     this.barraCtx.mostrar(datos && conjunto ? { ...datos, detalle: conjunto } : datos);
     if (conjunto) this.barraCtx.caja.dataset.seleccion = 'conjunto';
     else delete this.barraCtx.caja.dataset.seleccion;
-    this.elegido = datos;
-    this.mirar();
     this.ponerSubirNivel();
   }
 
