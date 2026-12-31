@@ -191,7 +191,7 @@ export class VistaOperar {
       if (mas) mas.before(caja);
       else hoja.appendChild(caja);
     };
-    if (!VistaOperar.vigia) {
+    if (!VistaOperar.vigia && typeof MutationObserver !== 'undefined') {
       VistaOperar.vigia = new MutationObserver(poner);
       VistaOperar.vigia.observe(hoja, { childList: true, attributes: true, attributeFilter: ['hidden'] });
     }
