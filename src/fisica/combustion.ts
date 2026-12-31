@@ -29,7 +29,7 @@ export const GRADOS_POR_PASO_RESUELTO = 20;
 export const RPM_ARRANQUE = 120;
 export const FRACCION_PAR_ARRANQUE = 0.5;
 /**
- * Tope de giro del motor armado cuyo mecanismo se simula (en el banco o con «Mecanismos en vivo»), en rpm: solo el que mueve algo más con su cigüeñal (engranaje,
+ * Tope de giro del motor armado cuyo mecanismo se simula (en el banco), en rpm: solo el que mueve algo más con su cigüeñal (engranaje,
  * correa, leva…). Uno que no mueve nada más gira por fórmula y no tiene este tope (D-150, `src/manejo/motor-armado.ts`). El lazo de biela, pistón y guía armado con piezas sueltas no se puede seguir con el paso de física de 1/60 s
  * a giros de calle. Desde aquí se corta el encendido (como un limitador). No cambia las cifras: par, potencia y curva salen de las fórmulas.
  */
@@ -160,7 +160,7 @@ interface MotorFisico {
 export const TAU_PAR_LEIDO_S = 0.5;
 
 /**
- * La combustión de los motores armados de un vehículo. `activa` es false fuera del banco sin «Mecanismos en vivo» (D-47): ahí el mecanismo es rígido y el
+ * La combustión de los motores armados de un vehículo. `activa` es false fuera del banco (D-47): ahí el mecanismo es rígido y el
  * motor cuenta solo con sus cifras. Guarda el combustible de los tanques cableados a sus cilindros (empiezan llenos).
  */
 export class CombustionArmada {
