@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Uid } from '../../../src/contratos/comunes';
 import { CARRO_EJEMPLO } from '../../../src/contratos/ejemplos';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
-import { type CapaVista, Escena, type ModoDePieza, type PiezaDibujada, type PosesTaller } from '../../../src/render/escena';
+import { type CapaVista, Escena, type ModoVista, type PiezaDibujada, type PosesTaller } from '../../../src/render/escena';
 import { gruposSoldados } from '../../../src/vehiculo/soldadura';
 import { carroChico, carroGrande, def, lienzoFalso } from '../giro-armado/ayudas';
 import { UIDS } from '../motor-chico/ayudas';
@@ -91,7 +91,7 @@ describe('poses de paso del taller', () => {
     const e = taller();
     expect([...gruposSoldados(fila()).values()].map((x) => [...x].sort())).toEqual([['b', 'c']]);
     const [s] = dentro(e).soldadurasTaller;
-    const c = e.tomarPosesTaller({ id: 'mover' })!;
+    const c = e.tomarPosesTaller({ id: 'mover-mecanismo' })!;
     c.poner(pose(['b', a(0.5, 1.25, 0)], ['c', a(1, 1.25, 0)]));
     expect(s!.linea.visible).toBe(true);
     expect(s!.linea.position.y).toBeCloseTo(1, 6);
@@ -114,7 +114,7 @@ describe('poses de paso del taller', () => {
     let consultas = 0;
     const e = taller(g, (tipo) => (consultas++, def(tipo)));
     e.verBotones();
-    const c = e.tomarPosesTaller({ id: 'x' })!;
+    const c = e.tomarPosesTaller({ id: 'mover-mecanismo' })!;
     c.poner(new Map());
     consultas = 0;
     for (let k = 1; k <= 20; k++) c.poner(new Map(g.piezas.map((p) => [p.uid, a(p.posicion[0], p.posicion[1] + k * 0.01, p.posicion[2])])));
@@ -124,11 +124,11 @@ describe('poses de paso del taller', () => {
   it('un solo dueño: tomarlas cierra las del otro, con sus piezas en su sitio', () => {
     const e = taller();
     const avisos: string[] = [];
-    const uno = e.tomarPosesTaller({ id: 'uno', alCerrar: (m) => avisos.push(`${m} ${en(e, 'a')[1]}`) })!;
+    const uno = e.tomarPosesTaller({ id: 'mover-mecanismo', alCerrar: (m) => avisos.push(`${m} ${en(e, 'a')[1]}`) })!;
     uno.poner(pose(['a', a(0, 3, 0)]));
-    const dos = e.tomarPosesTaller({ id: 'dos' })!;
+    const dos = e.tomarPosesTaller({ id: 'explotar' })!;
     expect(avisos).toEqual(['otro-dueno 0.25']);
-    expect([uno.vigente, dos.vigente, e.duenoDePoses]).toEqual([false, true, 'dos']);
+    expect([uno.vigente, dos.vigente, e.duenoDePoses]).toEqual([false, true, 'explotar']);
     uno.soltar();
     expect(dos.vigente).toBe(true);
   });
@@ -136,7 +136,7 @@ describe('poses de paso del taller', () => {
   it('elegir otra pieza las conserva; cambiar el vehículo o probar las cierra', () => {
     const e = taller();
     const avisos: string[] = [];
-    const tomar = () => e.tomarPosesTaller({ id: 'x', alCerrar: (m) => avisos.push(m) })!;
+    const tomar = () => e.tomarPosesTaller({ id: 'mover-mecanismo', alCerrar: (m) => avisos.push(m) })!;
     let c = tomar();
     c.poner(pose(['a', a(0, 3, 0)]));
     e.construirTaller(fila(), def, { seleccion: ['a'] });
@@ -148,14 +148,14 @@ describe('poses de paso del taller', () => {
     c = tomar();
     c.poner(pose(['a', a(0, 3, 0)]));
     e.entrarManejo(otro, def, () => 0);
-    expect([c.vigente, avisos.at(-1), e.tomarPosesTaller({ id: 'y' })]).toEqual([false, 'prueba', null]);
+    expect([c.vigente, avisos.at(-1), e.tomarPosesTaller({ id: 'explotar' })]).toEqual([false, 'prueba', null]);
     e.salirManejo();
     expect(en(e, 'a')[1]).toBe(0.25);
   });
 
   it('una pose sin números válidos se rechaza entera', () => {
     const e = taller();
-    const c = e.tomarPosesTaller({ id: 'x' })!;
+    const c = e.tomarPosesTaller({ id: 'mover-mecanismo' })!;
     expect(c.poner(pose(['a', a(0, 3, 0)], ['b', a(Number.NaN, 0, 0)]))).toBe(false);
     expect(c.poner(pose(['a', a(0, 3, 0, [0, 0, 0, 0])]))).toBe(false);
     expect(en(e, 'a')).toEqual([0, 0.25, 0]);
@@ -166,7 +166,7 @@ describe('poses de paso del taller', () => {
     e.fijarCorteTaller(true);
     const antes = retrato(e);
     expect(dentro(e).interiorTaller).not.toBeNull();
-    const c = e.tomarPosesTaller({ id: 'x' })!;
+    const c = e.tomarPosesTaller({ id: 'mover-mecanismo' })!;
     c.poner(pose([`a${UIDS.piston}`, a(0, 2, 0)]));
     expect(dentro(e).interiorTaller).not.toBeNull();
     c.poner(pose([`a${UIDS.bloque}`, a(0, 2, 0)]));
@@ -180,7 +180,7 @@ describe('poses de paso del taller', () => {
 });
 
 describe('capa de «Ver»', () => {
-  const capa = (modos: Record<Uid, ModoDePieza>, corte: CapaVista['corte'] = null, alAplicar?: CapaVista['alAplicar']): CapaVista => ({ modoDe: (u) => modos[u] ?? 'maciza', corte, alAplicar });
+  const capa = (modos: Record<Uid, ModoVista>, corte: CapaVista['corte'] = null, alAplicar?: CapaVista['alAplicar']): CapaVista => ({ modoDe: (u) => modos[u] ?? 'normal', corte, alAplicar });
   /** Un toque a lo largo de X, desde afuera, a la altura de los bloques: pasa por a, b, c y d. */
   function tocar(e: Escena, desdeX = -5) {
     const rayo = (e as unknown as { raycaster: { set(o: Vector3, d: Vector3): void; setFromCamera: unknown } }).raycaster;
@@ -203,7 +203,7 @@ describe('capa de «Ver»', () => {
 
   it('cada modo se dibuja como dice VerYCorte.md, también tras elegir y repintar', () => {
     const e = taller();
-    const modos: Record<Uid, ModoDePieza> = { a: 'transparente', b: 'oculta', d: 'lineas' };
+    const modos: Record<Uid, ModoVista> = { a: 'transparente', b: 'oculta', d: 'lineas' };
     e.registrarCapaVista(capa(modos));
     expect(material(e, 'a')).toMatchObject({ transparent: true, opacity: 0.17, depthWrite: false });
     expect((dentro(e).contornosTaller.get('a')!.material as Material).opacity).toBe(0.5);
@@ -215,14 +215,23 @@ describe('capa de «Ver»', () => {
     e.pintarCapa(new Map([['a', { color: (material(e, 'a') as Material & { color: never }).color, grueso: true, insignia: false, rayado: true }]]));
     expect(material(e, 'a')).toMatchObject({ transparent: true, opacity: 0.42 });
     e.pintarCapa(null);
-    modos.a = 'maciza';
+    modos.a = 'normal';
     e.refrescarVista();
     expect(material(e, 'a')).toMatchObject({ transparent: false, opacity: 1, depthWrite: true });
   });
 
+  it('«Sin bordes» quita el contorno de lo macizo, suelto o soldado; lo que va en líneas lo conserva', () => {
+    const e = taller();
+    e.registrarCapaVista({ modoDe: (uid) => (uid === 'd' ? 'lineas' : 'normal'), sinBordes: true, corte: null });
+    const { contornosTaller, soldadurasTaller } = dentro(e);
+    expect([contornosTaller.get('a')!.visible, contornosTaller.get('d')!.visible, soldadurasTaller[0]!.linea.visible]).toEqual([false, true, false]);
+    e.registrarCapaVista(null);
+    expect([contornosTaller.get('a')!.visible, soldadurasTaller[0]!.linea.visible]).toEqual([true, true]);
+  });
+
   it('el toque pasa lo oculto y lo transparente hasta lo macizo; si no hay, es lo transparente', () => {
     const e = taller();
-    const modos: Record<Uid, ModoDePieza> = { a: 'oculta', b: 'transparente' };
+    const modos: Record<Uid, ModoVista> = { a: 'oculta', b: 'transparente' };
     e.registrarCapaVista(capa(modos));
     expect(tocar(e)!.pieza).toBe('c');
     expect(e.piezaBajo(0, 0)).toBe('c');
@@ -256,7 +265,7 @@ describe('capa de «Ver»', () => {
     const dadas: (readonly PiezaDibujada[])[] = [];
     const c = capa({ a: 'oculta' }, { plano: new Plane(new Vector3(1, 0, 0), 0), entera: (u) => u === 'd' }, (p) => dadas.push(p));
     e.registrarCapaVista(c);
-    expect(dadas.at(-1)!.map((p) => [p.uid, p.modo, p.cortada])).toEqual([['a', 'oculta', true], ['b', 'maciza', true], ['c', 'maciza', true], ['d', 'maciza', false]]);
+    expect(dadas.at(-1)!.map((p) => [p.uid, p.modo, p.cortada])).toEqual([['a', 'oculta', true], ['b', 'normal', true], ['c', 'normal', true], ['d', 'normal', false]]);
     e.construirTaller(fila(), def, {});
     expect(dadas.at(-1)![0]!.malla).toBe(dentro(e).mallas.get('a'));
     dentro(e).sinVistas(() => expect(dentro(e).mallas.get('a')!.visible).toBe(true));

@@ -57,7 +57,7 @@ export abstract class EscenaMano extends EscenaMarcas {
     const capa = this.capaVista;
     if (!corridas) this.botonesContados = botonesVisibles(this.aislar ? vehiculoParcial(grafo, this.aislar) : grafo, def);
     const todos = this.botonesContados;
-    this.botones.poner(capa ? todos.filter((b) => capa.modoDe(b.pieza) === 'maciza') : todos, (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => {
+    this.botones.poner(capa ? todos.filter((b) => capa.modoDe(b.pieza) === 'normal') : todos, (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => {
       const [corrida, enReposo] = [corridas?.get(uid), reposo?.get(uid)];
       return corrida && enReposo ? corrida.clone().multiply(enReposo) : (corrida ?? enReposo ?? null);
     });

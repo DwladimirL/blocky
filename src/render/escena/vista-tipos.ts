@@ -1,22 +1,16 @@
 // `src/render/escena/` · lo que un nodo le da a la escena para mirar el taller de otra manera sin tocar el vehículo (D-189, D-190, D-195).
 import type { Mesh, Plane } from 'three';
-import type { Uid, Vec3 } from '../../contratos/comunes';
+import type { Uid } from '../../contratos/comunes';
+import type { DuenoPoses, ModoVista, PosesTaller } from '../../contratos/vista-piezas';
 
-/** Dónde se dibuja una pieza, en el marco del vehículo: `posicion` en m y `giro` como cuaternión unitario x, y, z, w. */
-export interface PoseTaller {
-  posicion: Vec3;
-  giro: readonly [number, number, number, number];
-}
-
-/** Una pose por pieza; la que falta se queda donde se armó. */
-export type PosesTaller = ReadonlyMap<Uid, PoseTaller>;
+export type { ModoVista, PosesTaller, PoseTaller } from '../../contratos/vista-piezas';
 
 /** Por qué la escena cerró las poses: las tomó otro, cambió el vehículo o empezó la prueba. */
 export type MotivoDeCierre = 'otro-dueno' | 'vehiculo' | 'prueba';
 
 /** Quien mueve piezas de paso: arrastrar el mecanismo o la vista explotada. Solo uno a la vez. */
 export interface DuenoDePoses {
-  id: string;
+  id: DuenoPoses;
   /** Las piezas ya volvieron a su sitio cuando se llama. No se llama al soltarlas uno mismo. */
   alCerrar?(motivo: MotivoDeCierre): void;
 }
@@ -30,21 +24,20 @@ export interface ControlDePoses {
   soltar(): void;
 }
 
-/** Cómo se ve una pieza en el taller (`VerYCorte.md`). */
-export type ModoDePieza = 'maciza' | 'transparente' | 'lineas' | 'oculta';
-
 /** Una pieza dibujada en el taller, como quedó. No se guarda: `construirTaller` hace mallas nuevas. */
 export interface PiezaDibujada {
   uid: Uid;
   malla: Mesh;
-  modo: ModoDePieza;
+  modo: ModoVista;
   /** ¿La corta el plano? */
   cortada: boolean;
 }
 
 /** La capa de «Ver»: el modo de cada pieza y el plano de corte. La escena la lee al rehacer el taller y en `refrescarVista()`. */
 export interface CapaVista {
-  modoDe(uid: Uid): ModoDePieza;
+  modoDe(uid: Uid): ModoVista;
+  /** «Sin bordes»: las piezas macizas van sin su contorno. */
+  sinBordes?: boolean;
   /** El corte: se ve lo que queda del lado de la normal del plano. `entera`: las piezas que no se cortan. null: sin corte. */
   corte: { plano: Plane; entera?(uid: Uid): boolean } | null;
   /** Tras aplicarla, para dibujar la tapa sobre estas mallas (en `Escena.scene`). Vacía al empezar la prueba o al quitar la capa: la tapa se va. */

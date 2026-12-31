@@ -7,7 +7,7 @@ import {
   type CapaVista,
   type ControlDePoses,
   type DuenoDePoses,
-  type ModoDePieza,
+  type ModoVista,
   type MotivoDeCierre,
   OPACIDAD_BORDE_TRANSPARENTE,
   OPACIDAD_TRANSPARENTE,
@@ -169,8 +169,8 @@ export abstract class EscenaVistas extends EscenaTaller {
     if (this.modo === 'taller') capa?.alAplicar?.([...this.mallas].map(([uid, malla]) => ({ uid, malla, modo: capa.modoDe(uid), cortada: this.cortada(uid) }) satisfies PiezaDibujada));
   }
 
-  protected modoDe(uid: Uid): ModoDePieza {
-    return this.capaVista?.modoDe(uid) ?? 'maciza';
+  protected modoDe(uid: Uid): ModoVista {
+    return this.capaVista?.modoDe(uid) ?? 'normal';
   }
 
   private cortada(uid: Uid): boolean {
@@ -181,7 +181,7 @@ export abstract class EscenaVistas extends EscenaTaller {
   /** El motor en corte de la mesa sale de sus bloques donde se armaron: si uno se mueve, se transparenta o lo corta el plano, los bloques van enteros mientras tanto. */
   private cuidarCorteDelMotor(corridas: ReadonlyMap<Uid, Matrix4>): void {
     if (!this.corteTaller) return;
-    const tocado = (uid: Uid) => corridas.has(uid) || this.modoDe(uid) !== 'maciza' || this.cortada(uid);
+    const tocado = (uid: Uid) => corridas.has(uid) || this.modoDe(uid) !== 'normal' || this.cortada(uid);
     if (this.interiorTaller?.bloques.some((b) => tocado(b.uid))) {
       this.bloquesDelCorte = this.interiorTaller.bloques.map((b) => b.uid);
       this.soltarCorteTaller();
@@ -222,18 +222,22 @@ export abstract class EscenaVistas extends EscenaTaller {
     });
     const contorno = this.contornosTaller.get(uid);
     if (!contorno) return;
-    contorno.visible = modo !== 'oculta' && !this.fueraDelCorte.has(uid);
+    contorno.visible = this.conBorde(modo) && !this.fueraDelCorte.has(uid);
     this.vestirBorde(contorno, modo, planos);
   }
 
-  private vestirBorde(linea: LineSegments, modo: ModoDePieza, planos: Plane[] | null): void {
+  private conBorde(modo: ModoVista): boolean {
+    return modo !== 'oculta' && !(modo === 'normal' && this.capaVista?.sinBordes);
+  }
+
+  private vestirBorde(linea: LineSegments, modo: ModoVista, planos: Plane[] | null): void {
     vestir(linea.material as LineBasicMaterial, modo === 'transparente' ? OPACIDAD_BORDE_TRANSPARENTE : null, true, planos);
   }
 
   /** Una soldadura lleva un solo contorno mientras sus piezas van juntas y se ven igual; si no, uno por cada parte. */
   private partirSoldaduras(corridas: ReadonlyMap<Uid, Matrix4>): void {
     for (const s of this.soldadurasTaller) {
-      const partes: { uids: Uid[]; corrida: Matrix4; modo: ModoDePieza; cortada: boolean }[] = [];
+      const partes: { uids: Uid[]; corrida: Matrix4; modo: ModoVista; cortada: boolean }[] = [];
       for (const uid of s.uids) {
         if (this.fueraDelCorte.has(uid)) continue;
         const [corrida, modo, cortada] = [corridas.get(uid) ?? QUIETA, this.modoDe(uid), this.cortada(uid)];
@@ -258,7 +262,7 @@ export abstract class EscenaVistas extends EscenaTaller {
       partes.forEach((p, i) => {
         const l = lineas[i]!;
         p.corrida.decompose(l.position, l.quaternion, l.scale);
-        l.visible = p.modo !== 'oculta';
+        l.visible = this.conBorde(p.modo);
         this.vestirBorde(l, p.modo, p.cortada ? [this.capaVista!.corte!.plano] : null);
       });
     }
@@ -324,7 +328,7 @@ export abstract class EscenaVistas extends EscenaTaller {
       if (!uid) continue;
       const modo = this.modoDe(uid);
       if (modo === 'oculta' || (plano && this.cortada(uid) && plano.distanceToPoint(t.point) < 0)) continue;
-      vistos.push({ distance: t.distance, maciza: modo === 'maciza', toque: t });
+      vistos.push({ distance: t.distance, maciza: modo === 'normal', toque: t });
     }
     const tapa = plano ? this.toqueEnTapa(plano, mallas) : null;
     if (tapa) vistos.push({ distance: tapa.distance, maciza: true, toque: tapa });
@@ -343,7 +347,7 @@ export abstract class EscenaVistas extends EscenaTaller {
     try {
       for (const m of mallas) {
         const uid = m.userData.uid as Uid | undefined;
-        if (!uid || this.modoDe(uid) !== 'maciza' || !this.cortada(uid)) continue;
+        if (!uid || this.modoDe(uid) !== 'normal' || !this.cortada(uid)) continue;
         const material = m.material as Material;
         const lado = material.side;
         material.side = DoubleSide;

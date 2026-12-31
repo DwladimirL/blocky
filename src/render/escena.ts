@@ -11,7 +11,7 @@ export type { FilaInsigniaDano, Impacto, Marcas } from './escena/comun';
 export { FRACCION_ENCUADRE_BANCO, ID_CAMARA_MOTOR } from './escena/comun';
 export { escalaDeDibujo } from './escena/formas';
 export { type DondeSeDibuja, materialDeBorde, materialDePieza, type MaterialDePieza, type ParteDePieza, type PedidoDeMaterial } from './escena/materiales';
-export type { CapaVista, ControlDePoses, DuenoDePoses, ModoDePieza, MotivoDeCierre, PiezaDibujada, PosesTaller, PoseTaller } from './escena/vista-tipos';
+export type { CapaVista, ControlDePoses, DuenoDePoses, ModoVista, MotivoDeCierre, PiezaDibujada, PosesTaller, PoseTaller } from './escena/vista-tipos';
 export { filasDeHojaDano } from './escena/marcas';
 export { dibujoPlanoEspejo, MARGEN_PLANO_ESPEJO_M } from './escena/plano-espejo';
 

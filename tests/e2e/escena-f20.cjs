@@ -161,7 +161,7 @@ async function vistas(navegador, errores) {
     const vehiculo = () => JSON.stringify(window.__blocky.estado().grafo);
     const [antes, grafo, mini] = [foto(), vehiculo(), e.miniatura()];
     const uid = g.piezas[0].uid;
-    const c = e.tomarPosesTaller({ id: 'e2e' });
+    const c = e.tomarPosesTaller({ id: 'mover-mecanismo' });
     const p = [g.piezas[0].posicion[0], g.piezas[0].posicion[1] + 1, g.piezas[0].posicion[2]];
     c.poner(new Map([[uid, { posicion: p, giro: [0, 0, 0, 1] }]]));
     const [movida, miniMovida] = [foto(), e.miniatura()];
@@ -169,7 +169,7 @@ async function vistas(navegador, errores) {
     const tocada = e.piezaBajo(donde.x, donde.y);
     c.soltar();
     const suelta = foto();
-    e.registrarCapaVista({ modoDe: () => 'maciza', corte: { plano: new Plano(new V(1, 0, 0), 0) } });
+    e.registrarCapaVista({ modoDe: () => 'normal', corte: { plano: new Plano(new V(1, 0, 0), 0) } });
     const cortada = foto();
     e.registrarCapaVista({ modoDe: () => 'transparente', corte: null });
     const transparente = foto();
