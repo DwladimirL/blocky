@@ -1,15 +1,15 @@
 // BL-VR-19 · punto 3 (`Dano.md` DA1, DA2): lo que la escena del taller dibuja con el daño, en lo que se puede ver sin navegador. Qué piezas llevan el contorno
 // discontinuo `--diag-pasado` (las que cuelgan de una unión rota) y de dónde salen los números de las insignias (las filas de la hoja abierta). El dibujo en
 // sí (contorno y sprites) lo mira `tests/unit/vr19/taller-dano.cjs` en Chromium.
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cargarCatalogo, CATALOGO_F13 } from '../../../src/catalogo';
 import { CARRO_EJEMPLO } from '../../../src/contratos/ejemplos';
 import { piezasSueltasPorRotas } from '../../../src/diagnostico/rotas';
 import { filasDeHojaDano } from '../../../src/render/escena';
+import { fuenteDe } from '../partir/fuente';
 
 const def = cargarCatalogo(CATALOGO_F13).obtener;
-const escena = readFileSync(new URL('../../../src/render/escena.ts', import.meta.url), 'utf8');
+const escena = fuenteDe('src/render/escena.ts');
 
 /** Una hoja falsa con `querySelector`/`querySelectorAll`, como la arma `mostrarResumenDano`. */
 function raizCon(hidden: boolean, filas: { pieza: string; n: string }[]): ParentNode {
