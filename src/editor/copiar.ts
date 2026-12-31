@@ -5,9 +5,11 @@ import { Box3, Vector3 } from 'three';
 import { copiarGiros, girosDeAdentro } from '../catalogo/transmision-armada/giros';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import { papelDeTipo, type PapelMotor } from '../contratos/motor-chico';
+import type { RelacionPosicion } from '../contratos/relaciones';
 import type { Giro } from '../contratos/transmision';
 import type { AsignacionControl, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
+import { relacionesDeAdentro, sumarRelaciones } from '../vehiculo/copiar-relaciones';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaPieza, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
@@ -75,6 +77,8 @@ export interface GrupoCopiado {
   controles: AsignacionControl[];
   /** F19 (D-173): los giros entre esas piezas: el cardán con su diferencial y los semiejes. */
   giros?: Giro[];
+  /** F22 (D-193): las relaciones que quedan enteras dentro. La que va a una pieza de afuera no viaja. */
+  relaciones?: RelacionPosicion[];
   centro: Vec3;
   mitad: Vec3;
   /** «Bloque» si son todas del mismo tipo, «Pieza» si no: para «3 Bloque copiadas»… lo arma `textoCopiaGrupo`. */
@@ -113,16 +117,18 @@ export function copiarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly
   const mitad = v3(caja.getSize(new Vector3()).multiplyScalar(0.5)).map(r4) as Vec3;
   const tipos = new Set(piezas.map((p) => p.tipo));
   const nombre = tipos.size === 1 ? def(piezas[0]!.tipo)!.nombre : 'Pieza';
+  const uniones = grafo.uniones.filter((u) => dentro.has(u.a.pieza) && dentro.has(u.b.pieza)).map((u) => structuredClone(u));
   return {
     ok: true,
     copia: {
       piezas: piezas.map((p) => structuredClone(p)),
-      uniones: grafo.uniones.filter((u) => dentro.has(u.a.pieza) && dentro.has(u.b.pieza)).map((u) => structuredClone(u)),
+      uniones,
       externas: grafo.uniones
         .filter((u) => (u.tipo === 'bisagra' || u.tipo === 'corredera' || u.tipo === 'rotula') && dentro.has(u.a.pieza) !== dentro.has(u.b.pieza))
         .map((u) => structuredClone(u)),
       controles: grafo.controles.filter((c) => dentro.has(c.pieza)).map((c) => ({ ...c })),
       ...girosDeAdentro(grafo.giros, dentro),
+      ...relacionesDeAdentro(grafo.relaciones, dentro, new Set(uniones.map((u) => u.uid))),
       centro,
       mitad,
       nombre,
@@ -208,6 +214,7 @@ export function pegarGrupo(grafo: GrafoVehiculo, def: BuscarDef, copia: GrupoCop
     else delete p.gemela;
   }
   const grupo = new Set(mapa.values());
+  const unionesNuevas = new Map<Uid, Uid>();
   for (const u of copia.uniones) {
     const a = mapa.get(u.a.pieza);
     const b = mapa.get(u.b.pieza);
@@ -215,7 +222,10 @@ export function pegarGrupo(grafo: GrafoVehiculo, def: BuscarDef, copia: GrupoCop
     const nu: Union = { ...structuredClone(u), uid: nuevoUid(g, 'u'), a: { ...u.a, pieza: a }, b: { ...u.b, pieza: b } };
     if (u.ancla) nu.ancla = mover(u.ancla);
     g.uniones.push(nu);
+    unionesNuevas.set(u.uid, nu.uid);
   }
+  const relaciones = sumarRelaciones(g.relaciones, copia.relaciones, mapa, unionesNuevas);
+  if (relaciones.relaciones) g.relaciones = relaciones.relaciones;
   copiarGiros(g, copia.giros, mapa, (x) => nuevoUid(x, 'g'));
   for (const c of copia.controles) {
     const pieza = mapa.get(c.pieza);
@@ -263,7 +273,7 @@ export function pegarGrupo(grafo: GrafoVehiculo, def: BuscarDef, copia: GrupoCop
   const deAdentro = (uid: Uid) => GIRA_EN_EL_MOTOR.has(papelDeTipo(g.piezas.find((p) => p.uid === uid)!.tipo));
   const contacto = unionesPorContacto(g, def, grupo).filter((u) => !paresMoviles.has(par(u)) && deAdentro(u.a.pieza) === deAdentro(u.b.pieza));
   g.uniones.push(...contacto);
-  const avisos: string[] = [];
+  const avisos: string[] = relaciones.sobran ? [`${relaciones.sobran} relación(es) no caben en el vehículo: la copia va sin ellas.`] : [];
   const hayResto = g.piezas.length > grupo.size;
   if (hayResto && moviles.length + contacto.length === 0) avisos.push('La copia quedó suelta: no se apoya en ninguna cara del resto. Al probar, cae por su cuenta.');
   return { ok: true, grafo: g, piezas: nuevas, avisos };

@@ -28,7 +28,7 @@ TypeScript estricto, Vite, Three.js, Rapier (`@dimforge/rapier3d-compat`), Vites
 - **Cada sesión escribe solo en su territorio; lo demás se pide en la entrega.**
 
 ## Cómo se prueba
-- `npm test`: Vitest en Node. Al menos una prueba por contrato en `tests/unit/`.
+- `npm test`: Vitest en Node. Al menos una prueba por contrato en `tests/unit/`. Las que miden tiempo (usan `performance.now`) corren al final y de una en una (`vitest.config.ts`); sus topes no se aflojan.
 - `npm run build`: `tsc --noEmit` y `vite build`. Debe quedar sin errores.
 - `npm run capturas`: la rebanada de punta a punta en Chromium (Playwright ya instalado en la máquina), en 1280 × 800 y en 390 × 844 con toque; capturas en `tests/capturas/`. No corre en el CI.
 - CI (`.github/workflows/ci.yml`): instalar, `tsc --noEmit`, `vitest run`, `vite build` en cada PR y en `develop`.
