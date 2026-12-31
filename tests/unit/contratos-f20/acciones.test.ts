@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CARRO_EJEMPLO } from '../../../src/contratos/ejemplos';
 import { BOTONES, BOTONES_F20, DESCRIPCION_ACCIONES, FRENTE_DE_BOTON_F20, FRENTES_F20, TECLAS_F20, TECLAS_F20_DE_CONTEXTO, type BotonEntrada, type FrenteF20 } from '../../../src/contratos/entrada';
 import { crearRegistro, ordenDeSecciones, type SeccionInspector } from '../../../src/contratos/inspector';
+import { relacionesPosibles } from '../../../src/contratos/relaciones';
 import { ACCIONES_F20, accionesF20Para, MOTIVO_SIN_OTRA_PIEZA } from '../../../src/contratos/seleccion';
 import { modoComun, modoDePieza, ocultasDe, VISTA_INICIAL, type ModoVista } from '../../../src/contratos/vista-piezas';
 import { hojaDeAtajos } from '../../../src/entrada/atajos';
@@ -58,6 +59,12 @@ describe('las teclas de F20 y F22', () => {
 });
 
 describe('la barra, el panel y la vista', () => {
+  it('las relaciones posibles salen con la más natural primero', () => {
+    expect(relacionesPosibles('cara', 'cara')).toEqual(['coincidente', 'distancia', 'paralela', 'angulo']);
+    expect(relacionesPosibles('cara', 'eje')).toEqual(['coincidente', 'paralela', 'angulo', 'distancia']);
+    expect(relacionesPosibles('eje', 'arista')).toEqual(['concentrica', 'paralela', 'distancia', 'angulo']);
+    expect(relacionesPosibles('eje', 'punto')).toEqual(['concentrica', 'distancia']);
+  });
   it('las acciones salen solo si están listas; «Relacionar» pide otra pieza', () => {
     const f20 = { listas: ACCIONES_F20 };
     expect(accionesF20Para(['b1'], CARRO_EJEMPLO)).toEqual([]);
