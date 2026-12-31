@@ -201,6 +201,13 @@ async function abrir(nav, id, o) {
 async function cae(t, foto) {
   const p = await t.pieza();
   await t.ir('?ejemplo=carro');
+  // El taller del mundo se carga al usarlo: se abre y se cierra (V).
+  await t.page.keyboard.press('v');
+  await t.page.waitForFunction(() => !!window.__blockyF12?.modo(), null, { timeout: 15000 });
+  await esperar(500);
+  await t.page.keyboard.press('v');
+  await t.page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 8000 });
+  await esperar(500);
   await t.page.evaluate((x) => {
     const g = window.__blocky.estado().grafo;
     window.__blocky.f10.abrirGrafo({ ...g, piezas: [...g.piezas, x] });
