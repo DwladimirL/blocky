@@ -29,6 +29,8 @@ const DIBUJOS: Record<string, string> = {
   pasador: svg('<rect x="3" y="7.5" width="14" height="5" rx="2.5"/><path d="M10 6v8"/>'),
   casquillo: svg('<circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2.6"/>'),
   'engranaje-chico': svg('<circle cx="10" cy="10" r="4.5"/><circle cx="10" cy="10" r="1.4"/><path d="M10 2.5v3M10 14.5v3M2.5 10h3M14.5 10h3M4.7 4.7l2.1 2.1M13.2 13.2l2.1 2.1M15.3 4.7l-2.1 2.1M6.8 13.2l-2.1 2.1"/>'),
+  collarin: svg('<path d="M6 5h3v3h2V5h3M6 15h3v-3h2v3h3M6 5v10M14 5v10"/><path d="M2 10h4M14 10h4"/>'),
+  'brida-chica': svg('<circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="2"/><path d="M10 5v.01M10 15v.01M5 10v.01M15 10v.01"/>'),
 };
 const DIBUJO_CHICAS = svg('<circle cx="7" cy="12.5" r="4"/><circle cx="7" cy="12.5" r="1.2"/><path d="m11.5 8.5 4-4 2 2-4 4z"/>');
 

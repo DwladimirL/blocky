@@ -82,6 +82,8 @@ export const TABLA_PALETA: Readonly<Record<string, FilaPaleta>> = {
   pasador: chica('armar', 'perno', 'clavija'),
   casquillo: chica('armar', 'buje', 'separador'),
   'engranaje-chico': chica('armar', 'piñón', 'dientes', 'engrane'),
+  collarin: chica('armar', 'sincronizador', 'cambio', 'marcha', 'anillo'),
+  'brida-chica': chica('armar', 'plato', 'tornillos', 'punta', 'salida'),
 };
 
 /** Algo que se puede tomar de la paleta: una pieza del catálogo, Boceto o una de «Mis piezas». */

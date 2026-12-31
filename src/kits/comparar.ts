@@ -72,6 +72,12 @@ const ladoLargo = (d: DefinicionPieza, p: PiezaColocada): number => Math.max(...
 export const toleranciaM = (d: DefinicionPieza, p: PiezaColocada): number => Math.min(TOLERANCIA_KIT.posicionM, TOLERANCIA_KIT.fraccionLadoCorto * ladoCorto(d, p));
 
 const distancia = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+/** La pieza puesta, sin lo que se corrió a lo largo del eje de su silueta, si no pasa de su carrera. */
+function sinCarrera(carreraM: number, silueta: PiezaColocada, puesta: PiezaColocada): PiezaColocada {
+  const eje = new Vector3(0, 0, 1).applyQuaternion(cuaternionDe(silueta.rotacion));
+  const corrida = new Vector3(...puesta.posicion).sub(new Vector3(...silueta.posicion)).dot(eje);
+  return Math.abs(corrida) > carreraM + 1e-3 ? puesta : { ...puesta, posicion: puesta.posicion.map((x, i) => x - eje.getComponent(i) * corrida) as Vec3 };
+}
 /** Cuánto hay que girar una para tener el giro de la otra, en grados. */
 const giroEntre = (a: Vec3, b: Vec3): number => (cuaternionDe(a).angleTo(cuaternionDe(b)) * 180) / Math.PI;
 
@@ -253,8 +259,10 @@ export function crearComparador(referencia: GrafoVehiculo, def: BuscarDef): Comp
           let silueta: PiezaColocada | null = null;
           const donde = llevarPunto(m, pieza.posicion);
           for (const a of suyas) {
-            const lejos = distancia(donde, a.p.posicion);
-            if (lejos <= TOLERANCIA_KIT.posicionM && enSuLugar(d, (silueta ??= llevarPieza(m, pieza)), a.p)) pares.push({ uid, puesta: a.p.uid, d: lejos });
+            // Un collarín se corre para cambiar de marcha: en cualquiera de sus sitios está en su lugar (F19).
+            const p = d.collarin ? sinCarrera(d.collarin.carreraM, (silueta ??= llevarPieza(m, pieza)), a.p) : a.p;
+            const lejos = distancia(donde, p.posicion);
+            if (lejos <= TOLERANCIA_KIT.posicionM && enSuLugar(d, (silueta ??= llevarPieza(m, pieza)), p)) pares.push({ uid, puesta: a.p.uid, d: lejos });
           }
         }
       }

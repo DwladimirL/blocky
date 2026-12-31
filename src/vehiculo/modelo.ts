@@ -7,6 +7,10 @@ import type { BloqueLogica, LogicaVehiculo } from '../contratos/logica';
 import { esSalida, LARGO_MAX_MODO, logicaBienFormada, MAX_MODOS } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
 import { choqueDeGiro, configTransmisionQueVale, girosConSusPiezas, problemaDeGiro, puedeSerViva, type ConfigTransmision, type Giro, type PapelTransmision } from '../contratos/transmision';
+import type { IdAcabadoPieza, IdColorPieza } from '../contratos/aspecto';
+import type { MallaPieza } from '../contratos/malla';
+import type { PasosPieza } from '../contratos/pasos';
+import { MAX_RELACIONES, problemaDeRelacion, relacionesAlDia, relacionLimpia, type RelacionPosicion } from '../contratos/relaciones';
 import type { AsignacionControl, Cable, ConfiguracionActuador, ConfiguracionRueda, GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { grafoVacio, nombreConjuntoBienFormado } from '../contratos/vehiculo';
 import type { BuscarDef } from './geometria';
@@ -49,6 +53,14 @@ export type OyenteModelo = (g: GrafoVehiculo) => void;
  * entonces nada cambia. Cargar un plano (`reemplazar`) no pasa por él.
  */
 export type FiltroCambio = (antes: GrafoVehiculo, despues: GrafoVehiculo) => { ok: true; grafo: GrafoVehiculo } | { ok: false; motivo: string };
+
+/** Lo que se acomodó al resolver una relación, para guardarlo en su mismo paso de Deshacer. */
+export interface MovidoPorRelacion {
+  /** En m y en grados (Euler XYZ), como en `PiezaColocada`. */
+  poses?: ReadonlyMap<Uid, Pick<PiezaColocada, 'posicion' | 'rotacion'>>;
+  /** Las uniones que se movieron con ellas, enteras y con su uid de antes. */
+  uniones?: readonly Union[];
+}
 
 /** La mesa abierta, como la lleva el modelo: el estado al entrar es el piso de Deshacer. */
 export type MesaDelModelo = ConjuntoAbierto & { piso: GrafoVehiculo; rehacerAfuera: boolean };
@@ -127,6 +139,11 @@ export class ModeloVehiculo {
     if (nuevo.giros) {
       nuevo.giros = girosConSusPiezas(nuevo.giros, nuevo.piezas);
       if (!nuevo.giros.length) delete nuevo.giros;
+    }
+    // F22 (D-193): una relación se va con cualquiera de sus dos piezas; si solo se va la unión que nombraba, deja de nombrarla.
+    if (nuevo.relaciones) {
+      nuevo.relaciones = relacionesAlDia(nuevo.relaciones, nuevo.piezas, nuevo.uniones);
+      if (!nuevo.relaciones.length) delete nuevo.relaciones;
     }
     // Un plano o un daño que entran (`conFiltro` false) traen sus conjuntos como vienen.
     if (conFiltro) ordenarConjuntos(this.actual, nuevo, this.mesa);
@@ -222,6 +239,7 @@ export class ModeloVehiculo {
     if (g.giros === undefined) delete actual.giros;
     if (g.irrompible === undefined) delete actual.irrompible;
     if (g.vivasDecididas === undefined) delete actual.vivasDecididas;
+    if (g.relaciones === undefined) delete actual.relaciones;
   }
 
   /**
@@ -385,6 +403,104 @@ export class ModeloVehiculo {
       true,
       si ? 'Irrompible' : 'Se puede romper',
     );
+  }
+
+  // — F20 y F22 (D-189, D-193): el color y el acabado de las piezas y sus relaciones de posición. Cada operación es un paso de Deshacer —
+
+  /** El color o el acabado de unas piezas, o los dos; null los devuelve a los de su material. false, y sin paso, si no cambia ninguna. */
+  fijarAspecto(uids: readonly Uid[], cambios: { color?: IdColorPieza | null; acabado?: IdAcabadoPieza | null }): boolean {
+    const quiere = (p: PiezaColocada, k: 'color' | 'acabado') => cambios[k] !== undefined && (cambios[k] ?? undefined) !== p[k];
+    const cambian = new Set(this.actual.piezas.filter((p) => uids.includes(p.uid) && (quiere(p, 'color') || quiere(p, 'acabado'))).map((p) => p.uid));
+    if (!cambian.size) return false;
+    return this.aplicar(
+      (g) => {
+        for (const p of g.piezas) {
+          if (!cambian.has(p.uid)) continue;
+          if (cambios.color === null) delete p.color;
+          else if (cambios.color !== undefined) p.color = cambios.color;
+          if (cambios.acabado === null) delete p.acabado;
+          else if (cambios.acabado !== undefined) p.acabado = cambios.acabado;
+        }
+      },
+      true,
+      cambios.color !== undefined ? 'Cambiar el color' : 'Cambiar el acabado',
+    );
+  }
+
+  /**
+   * F23 (D-199): deja una pieza con estos pasos y la forma que dieron (rehecha por quien llama, con la huella al día); quita sus `rasgos`, que ya van dentro. Con `pasos` null, solo la forma:
+   * los pasos se juntan. `nombre`, el del paso de Deshacer.
+   */
+  fijarPasos(uid: Uid, malla: MallaPieza, pasos: PasosPieza | null, nombre: string): boolean {
+    if (!this.actual.piezas.some((p) => p.uid === uid)) return false;
+    return this.aplicar(
+      (g) => {
+        const p = g.piezas.find((x) => x.uid === uid)!;
+        delete p.rasgos;
+        delete p.pasos;
+        p.malla = structuredClone(malla);
+        if (pasos) p.pasos = structuredClone(pasos);
+      },
+      true,
+      nombre,
+    );
+  }
+
+  /**
+   * Guarda una relación nueva y, en el mismo paso, deja las piezas donde quedaron al resolverla. Lo que se movió lo trae
+   * `movido`, ya calculado. No crea ninguna unión.
+   */
+  ponerRelacion(r: Omit<RelacionPosicion, 'id'>, movido: MovidoPorRelacion = {}): { ok: true; relacion: RelacionPosicion } | { ok: false; motivo: string } {
+    if ((this.actual.relaciones?.length ?? 0) >= MAX_RELACIONES) return { ok: false, motivo: `hay más de ${MAX_RELACIONES}` };
+    const usados = new Set(this.actual.relaciones?.map((x) => x.id));
+    let n = 1;
+    while (usados.has(`rel${n}`)) n++;
+    return this.guardarRelacion({ ...r, id: `rel${n}` }, movido, 'Relacionar');
+  }
+
+  /** Cambia una relación (su tipo, lo que se tocó, el sentido, la medida, la unión que nombra); `undefined` quita un dato. */
+  cambiarRelacion(id: string, cambios: Partial<Omit<RelacionPosicion, 'id'>>, movido: MovidoPorRelacion = {}, nombre = 'Cambiar la relación'): { ok: true; relacion: RelacionPosicion } | { ok: false; motivo: string } {
+    const antes = this.actual.relaciones?.find((x) => x.id === id);
+    if (!antes) return { ok: false, motivo: 'esa relación no está' };
+    return this.guardarRelacion({ ...antes, ...cambios, id }, movido, nombre);
+  }
+
+  /** Apaga o enciende una relación. Al encenderla, `movido` trae a dónde van las piezas para volver a cumplirla. */
+  apagarRelacion(id: string, si: boolean, movido: MovidoPorRelacion = {}): { ok: true; relacion: RelacionPosicion } | { ok: false; motivo: string } {
+    return this.cambiarRelacion(id, { apagada: si ? true : undefined }, movido, si ? 'Apagar la relación' : 'Encender la relación');
+  }
+
+  private guardarRelacion(cruda: RelacionPosicion, movido: MovidoPorRelacion, nombre: string): { ok: true; relacion: RelacionPosicion } | { ok: false; motivo: string } {
+    const motivo = problemaDeRelacion(cruda, (u) => this.actual.piezas.some((p) => p.uid === u)) ?? (cruda.union !== undefined && !this.actual.uniones.some((u) => u.uid === cruda.union) ? 'la unión que nombra no está' : null);
+    if (motivo !== null) return { ok: false, motivo };
+    const relacion = relacionLimpia(cruda);
+    const antes = this.actual.relaciones?.find((x) => x.id === relacion.id);
+    const mueve = (movido.poses?.size ?? 0) > 0 || (movido.uniones?.length ?? 0) > 0;
+    if (antes && !mueve && JSON.stringify(relacionLimpia(antes)) === JSON.stringify(relacion)) return { ok: false, motivo: 'ya estaba así' };
+    const puesta = this.aplicar(
+      (g) => {
+        const lugar = g.relaciones?.findIndex((x) => x.id === relacion.id) ?? -1;
+        if (lugar >= 0) g.relaciones![lugar] = structuredClone(relacion);
+        else (g.relaciones ??= []).push(structuredClone(relacion));
+        for (const p of g.piezas) {
+          const pose = movido.poses?.get(p.uid);
+          if (pose) Object.assign(p, { posicion: [...pose.posicion], rotacion: [...pose.rotacion], enGrilla: false });
+        }
+        for (const u of movido.uniones ?? []) {
+          const i = g.uniones.findIndex((x) => x.uid === u.uid);
+          if (i >= 0) g.uniones[i] = structuredClone(u);
+        }
+      },
+      true,
+      nombre,
+    );
+    return puesta ? { ok: true, relacion } : { ok: false, motivo: this.ultimoRechazo ?? 'no se pudo' };
+  }
+
+  /** Quita una relación. Las piezas se quedan donde están, y la unión que nombraba, también. */
+  quitarRelacion(id: string): boolean {
+    if (!this.actual.relaciones?.some((r) => r.id === id)) return false;
+    return this.aplicar((g) => (g.relaciones = g.relaciones!.filter((r) => r.id !== id)), true, 'Quitar la relación');
   }
 
   // — Lógica programable (F5, D-38) y nombres de pieza: nadie más cambia `grafo.logica` ni `PiezaColocada.nombre` —

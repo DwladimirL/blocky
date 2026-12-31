@@ -31,6 +31,7 @@ import { TOPE_SILUETA } from '../contratos/kit';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import { cajaOrientada, colliderEscalado, cuaternionDe, esculpidaDe, type CajaOrientada } from '../vehiculo/geometria';
 import { geometriaDeMalla } from './caja-control';
+import { geometriaDeCajaArmada } from './transmision';
 import { detalleDePieza } from './motor-interior';
 import { medidaDeRuedaDibujada } from './rueda-dibujo';
 
@@ -115,6 +116,8 @@ function geometriasDe(def: DefinicionPieza, p: PiezaColocada): { caras: BufferGe
     const r = (rueda.radioM * rueda.llantaPct) / 100;
     return con(cilindro(rueda.radioM, rueda.anchoM, rueda.eje), ...(r > 0 ? [cilindro(r, rueda.anchoM * 1.08, rueda.eje)] : []));
   }
+  const deCaja = geometriaDeCajaArmada(def.id);
+  if (deCaja) return con(deCaja);
   if (p.malla?.vertices.length) return con(geometriaDeMalla(p.malla));
   const esculpida = esculpidaDe(def, p);
   if (esculpida) return con(esculpida.malla());
@@ -158,6 +161,8 @@ interface EnDibujo {
   s: PiezaSilueta;
   forma: FormaSilueta;
   conRelleno: boolean;
+  /** De la etapa de ahora: línea entera. Las de después, con puntos. */
+  deAhora: boolean;
 }
 const triangulosDe = ({ forma, conRelleno }: Pick<EnDibujo, 'forma' | 'conRelleno'>): number => (conRelleno ? forma.caras.length / 9 : 0) + (2 * forma.tramos.length) / POR_TRAMO;
 
@@ -333,9 +338,9 @@ export class Silueta {
     }
   }
 
-  /** Dibuja lo que falta de la etapa y lo que viene después. Se llama solo cuando cambia algo de eso. */
-  dibujar(etapa: readonly PiezaSilueta[], resto: readonly PiezaSilueta[]): void {
-    const enDibujo = (conRelleno: boolean) => (s: PiezaSilueta): EnDibujo => ({ s, conRelleno, forma: this.formaDe(s) });
+  /** Dibuja lo que falta de la etapa y lo que viene después. Se llama solo cuando cambia algo de eso. `sigue`: la única que va rellena (F19, `CajaArmada.md`); sin decirla, todas las de la etapa. */
+  dibujar(etapa: readonly PiezaSilueta[], resto: readonly PiezaSilueta[], sigue?: Uid | null): void {
+    const enDibujo = (deAhora: boolean) => (s: PiezaSilueta): EnDibujo => ({ s, deAhora, conRelleno: deAhora && (sigue === undefined || s.uid === sigue), forma: this.formaDe(s) });
     const van = dentroDelTope([...etapa.map(enDibujo(true)), ...resto.map(enDibujo(false))], triangulosDe, (x) => ({ ...x, forma: cajaDe(x.forma) }), TOPE_SILUETA.triangulos);
     const suyas = van.filter((x) => x.conRelleno);
     const caras = new Float32Array(suyas.reduce((n, x) => n + x.forma.caras.length, 0));
@@ -347,8 +352,8 @@ export class Silueta {
     this.relleno.geometry.dispose();
     this.relleno.geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(caras, 3));
     this.relleno.visible = caras.length > 0;
-    this.lineas.poner(this.tramosDe(suyas));
-    this.puntos.poner(this.tramosDe(van.filter((x) => !x.conRelleno)));
+    this.lineas.poner(this.tramosDe(van.filter((x) => x.deAhora)));
+    this.puntos.poner(this.tramosDe(van.filter((x) => !x.deAhora)));
     this.tocables = etapa.map((s) => ({ uid: s.uid, caja: cajaOrientada(s.def, s.pieza) }));
   }
 

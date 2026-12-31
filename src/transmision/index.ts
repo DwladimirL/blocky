@@ -7,6 +7,7 @@ import type { BuscarDef } from '../vehiculo/geometria';
 import { TransmisionArmada } from './paso';
 
 export { arbolesDeGiro, esUnionDeBridas, grafoSinBridas } from './arbol';
+export { cajaDePieza, cajasArmadas, llevaCaja, unionesDeCajas, type DatosDeCaja } from './caja-armada';
 export { crearConductor, type ConductorDeMarchas, type LecturaConductor, type MandoDeTransmision } from './automatico';
 export { TransmisionesDePrueba, type RuedaEnPrueba } from './en-prueba';
 export { estimarTransmision, type MarchaEstimada, type TransmisionEstimada } from './estimar';
