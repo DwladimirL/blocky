@@ -60,15 +60,25 @@ export function conectarMedidas(raiz: HTMLElement, m: () => MedidasDibujo | null
   });
 }
 
-/** El lugar más cercano a ese que no pisa los puestos. Pura. */
-export function lugarLibre(en: { x: number; y: number }, puestos: readonly { x: number; y: number }[]): { x: number; y: number } {
-  const libre = (q: { x: number; y: number }) => !puestos.some((o) => Math.abs(o.x - q.x) < 52 && Math.abs(o.y - q.y) < 40);
+export interface Tapada {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** El lugar más cercano a ese que no pisa los puestos ni queda bajo la hoja. Pura. */
+export function lugarLibre(en: { x: number; y: number }, puestos: readonly { x: number; y: number }[], hoja: Tapada | null = null): { x: number; y: number } {
+  const bajoHoja = (q: { x: number; y: number }) => !!hoja && q.x > hoja.left - 44 && q.x < hoja.right + 44 && q.y > hoja.top - 24 && q.y < hoja.bottom + 24;
+  const libre = (q: { x: number; y: number }) => !puestos.some((o) => Math.abs(o.x - q.x) < 52 && Math.abs(o.y - q.y) < 40) && !bajoHoja(q);
+  // Bajo la hoja se empieza en su orilla más cercana, la de la izquierda o la de arriba.
+  const de = hoja && bajoHoja(en) ? (en.x - hoja.left <= en.y - hoja.top ? { x: hoja.left - 46, y: en.y } : { x: en.x, y: hoja.top - 26 }) : en;
   for (let k = 0; k <= 6; k++)
     for (const [dx, dy] of k ? [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, -1]] : [[0, 0]]) {
-      const q = { x: en.x + dx! * k * 24, y: en.y + dy! * k * 22 };
+      const q = { x: de.x + dx! * k * 24, y: de.y + dy! * k * 22 };
       if (libre(q)) return q;
     }
-  return { ...en };
+  return { ...de };
 }
 
 export class MedidasEnPantalla {
@@ -81,7 +91,7 @@ export class MedidasEnPantalla {
   private firmaSenales = '';
 
   constructor(
-    raiz: HTMLElement,
+    private readonly raiz: HTMLElement,
     private readonly m: MedidasDibujo,
   ) {
     this.capa = document.createElement('div');
@@ -186,6 +196,8 @@ export class MedidasEnPantalla {
     const quedan = new Set(this.placas.keys());
     // Dos placas no se tapan, y las asas del dibujo elegido tampoco las tapan: se corre a donde quepa.
     const puestas: { x: number; y: number }[] = [...asas];
+    const r = p.marcas.length ? this.raiz.querySelector('.bl-dibujar')?.getBoundingClientRect() : undefined;
+    const hoja = r && r.width > 0 ? r : null;
     for (const m of p.marcas) {
       quedan.delete(m.id);
       let b = this.placas.get(m.id);
@@ -209,7 +221,7 @@ export class MedidasEnPantalla {
       if (b.getAttribute('aria-label') !== nombre) b.setAttribute('aria-label', nombre);
       if (e.cota === m.id) b.setAttribute('aria-current', 'true');
       else b.removeAttribute('aria-current');
-      const q = lugarLibre(m.en, puestas);
+      const q = lugarLibre(m.en, puestas, hoja);
       puestas.push(q);
       b.style.transform = `translate(${n(q.x)}px, ${n(q.y)}px) translate(-50%, -50%)`;
     }

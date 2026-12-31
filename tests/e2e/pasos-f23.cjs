@@ -229,6 +229,11 @@ async function pasos(t) {
   await esperar(300);
   afirmar((await t.hay('[data-prueba="panel-paso-2"][aria-selected="true"]')) === 1, 'PP2: tocar el agujero en la pieza elige su paso');
   afirmar((await t.hay('[data-prueba="pasos-etiqueta"]')) === 1 && (await t.hay('[data-prueba="paso-ancho"]')) === 1, `PP2: su medida sale en la escena y en el panel («${await t.texto('[data-prueba="pasos-etiqueta"]')}»)`);
+  const seVe = await t.page.evaluate(() => {
+    const r = document.querySelector('[data-prueba="panel-paso-2"]').getBoundingClientRect();
+    return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('[data-prueba="panel-paso-2"]');
+  });
+  afirmar(seVe, 'PP2: el panel se desliza hasta el paso elegido');
   await t.revisarZonas('PP2');
   await t.foto('pp2');
   // El primero manda en los cinco.
@@ -355,6 +360,11 @@ async function medidas(t) {
   await t.tocar('[data-prueba="medida-mas"]');
   const v1 = await t.page.inputValue('[data-prueba="medida-valor"]');
   afirmar(Number(v1.replace(',', '.')) % 5 === 0 && Number(v1.replace(',', '.')) > Number(v0.replace(',', '.')), `DM4: ＋ la lleva al múltiplo de 5 que sigue (${v0} → ${v1})`);
+  const placaLibre = await t.page.evaluate(() => {
+    const r = document.querySelector('.bl-cota[aria-current="true"]').getBoundingClientRect();
+    return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.bl-cota');
+  });
+  afirmar(placaLibre, 'DM4: su plaquita se ve y se toca, sin nada encima');
   await t.revisarZonas('DM4');
   await t.foto('dm4');
   // DM6: una imposible no se aplica.

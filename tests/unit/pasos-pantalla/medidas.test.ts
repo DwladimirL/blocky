@@ -156,4 +156,10 @@ describe('lo que se ve', () => {
     const a = lugarLibre({ x: 100, y: 100 }, []);
     expect(lugarLibre({ x: 100, y: 100 }, [a])).not.toEqual(a);
   });
+  it('una plaquita bajo la hoja sale por su orilla', () => {
+    const hoja = { left: 600, top: 500, right: 900, bottom: 900 };
+    expect(lugarLibre({ x: 620, y: 700 }, [], hoja).x).toBeLessThan(600);
+    expect(lugarLibre({ x: 700, y: 520 }, [], hoja).y).toBeLessThan(500);
+    expect(lugarLibre({ x: 100, y: 100 }, [], hoja)).toEqual({ x: 100, y: 100 });
+  });
 });

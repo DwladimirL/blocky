@@ -159,7 +159,15 @@ export class PasosEnPantalla {
     const raiz = caja.firstElementChild as HTMLElement;
     conectar(raiz, this.a, () => e.elegido?.id ?? null, () => (raiz.querySelectorAll('input').forEach((i) => (i.value = i.defaultValue)), (document.activeElement as HTMLElement | null)?.blur()));
     cuerpo.append(raiz);
+    // Recién elegido (en la pieza, en el árbol o aquí), su medida queda a la vista; el panel repone su altura después de pintar.
+    const id = e.elegido?.id ?? null;
+    if (id !== null && id !== this.elegidoVisto)
+      requestAnimationFrame(() => {
+        for (const x of raiz.querySelectorAll('.bl-pasos__elegido > :first-child, .bl-paso[aria-selected="true"]')) x.scrollIntoView({ block: 'nearest' });
+      });
+    this.elegidoVisto = id;
   }
+  private elegidoVisto: string | null = null;
 
   /** La barra «Ver hasta» y la lista del árbol. */
   mostrar(e: EstadoPasos | null): void {
