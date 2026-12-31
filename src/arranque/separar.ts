@@ -28,7 +28,11 @@ export function registrarSeparar(ctx: Contexto): void {
   taller.ponerPantallaSeparar({
     alSeparar: (v) => pantalla.mostrar(v),
     alCancelar: () => pantalla.avisar('cancelada', 'Volvió a su sitio'),
-    alSoltar: ({ unida, texto }) => pantalla.avisar(unida ? 'unida' : 'suelta', texto),
+    alSoltar: ({ unida, texto, apagadas }) => {
+      pantalla.avisar(unida ? 'unida' : 'suelta', texto);
+      // F22 (`MoverYExplotar.md`, MV5).
+      if (apagadas) ui.aviso(apagadas === 1 ? 'Su relación quedó apagada, no borrada. Deshacer la devuelve a su sitio.' : `Sus ${apagadas} relaciones quedaron apagadas, no borradas. Deshacer la devuelve a su sitio.`);
+    },
   });
 
   entrada.fijarConsultaF18('separar', () => enTaller() && !taller.jalando && taller.sel.seleccion.tipo !== 'nada');
