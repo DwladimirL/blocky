@@ -17,7 +17,7 @@
 .bl-paleta-cabeza .bl-paleta-mias { flex: none; padding: 0 var(--space-3); line-height: 16px; text-align: left; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
 .bl-paleta-mias[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
 .bl-paleta[data-buscando] .bl-paleta-mias, .bl-paleta[data-sin-mias] .bl-paleta-mias { display: none; }
-.bl-paleta[data-buscando] .bl-izq-pestana { display: none; }
+.bl-paleta[data-buscando] .bl-izq-pestana, #bl-app[data-kit] .bl-paleta .bl-izq-pestana { display: none; }
 .bl-paleta-borrar { flex: none; min-width: var(--touch-min); padding: 0; }
 /* «Mis piezas»: se ve su lista en vez de los grupos; el campo sigue. */
 .bl-paleta.bl-paleta[data-pestana-paleta="ensambles"] > .bl-paleta-cuerpo.bl-paleta-cuerpo { display: contents !important; }

@@ -436,6 +436,7 @@ async function correr(browser, nombre, opciones, tactil, servidor) {
   const res = resultados[nombre];
   const ctx = await browser.newContext(opciones);
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   page.on('pageerror', (e) => resultados.errores.push(`${nombre}: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error') resultados.errores.push(`${nombre} consola: ${m.text()}`);

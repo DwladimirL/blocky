@@ -318,6 +318,9 @@ export class Sintetizador {
   private deriva = 0;
   private readonly sil1: Biquad;
   private readonly sil2: Biquad;
+  /** El silenciador del viento, aparte para poder oírlo solo. */
+  private readonly sil3: Biquad;
+  private readonly sil4: Biquad;
   private readonly cabina: Biquad;
   private readonly fTurbulencia = new Estado();
   private readonly fTurbulencia2 = new Estado();
@@ -376,6 +379,10 @@ export class Sintetizador {
   /** Cuánto traga el motor en cada grado del ciclo (1 = lo que tragaría parejo). */
   private readonly tragos = new Float32Array(721);
   private readonly oyeCapa: NivelCapas = { ...CAPAS_NORMALES };
+  /** Con `mide`, lo fuerte que suena cada capa, en el orden de `CLAVES_CAPA`. Apagado no cuesta nada. */
+  mide = false;
+  readonly medidas = new Float32Array(CLAVES_CAPA.length);
+  private readonly deMecanica = { metal: 0, caja: 0, soplador: 0 };
   private sube = 1;
   private tragoSoplo = 1;
   private tragoVoz = 0;
@@ -424,6 +431,8 @@ export class Sintetizador {
     };
     this.sil1 = b();
     this.sil2 = b();
+    this.sil3 = b();
+    this.sil4 = b();
     this.cabina = b();
     this.fClac = f('banda', 1700, 2);
     this.fAspas = f('banda', 620, 0.6);
@@ -587,6 +596,8 @@ export class Sintetizador {
     const compensa = compensaSilenciador(abre) * 1.22;
     this.sil1.fijar('bajo', silHz, 0.72);
     this.sil2.fijar('bajo', silHz * 1.35, 0.72);
+    this.sil3.fijar('bajo', silHz, 0.72);
+    this.sil4.fijar('bajo', silHz * 1.35, 0.72);
     this.cabina.fijar('bajo', 480 + 8200 * p.microfono, 0.78);
     const fCaja = ff(p.cajaHz);
     const fSub = ff(p.cajaHz * 0.56);
@@ -627,6 +638,7 @@ export class Sintetizador {
     const kOyeSube = 1 - Math.exp(-dt / 0.015);
     const kOyeBaja = 1 - Math.exp(-dt / 0.45);
     const kRpm = 1 - Math.exp(-dt / 0.02);
+    const kMide = 1 - Math.exp(-dt / 0.06);
     const kGas = 1 - Math.exp(-dt / 0.006);
     const gAire = 0.45 + 0.25 * p.difusion;
     const [ladoA, ladoB] = this.aires;
@@ -779,7 +791,6 @@ export class Sintetizador {
         esc = esc * (1 - p.turbinas * 0.78) + this.fTurbina.bajo * p.turbinas * 1.45;
       }
       this.fTurbulencia2.paso(this.fTurbulencia.banda * turbulencia, ff430(fs), 0.85);
-      esc += this.fTurbulencia2.bajo * 1.7;
       this.fRasgado.paso(esc, fRas, 0.6);
       const ras = Math.tanh(this.fRasgado.banda * 2.2) * rasga * 4.16 * (0.3 + 0.7 * gas) * (0.82 + 0.35 * rg);
       // Dos tonos enganchados al cigüeñal: sostienen el cuerpo sin meter ruido.
@@ -787,6 +798,7 @@ export class Sintetizador {
       const vivo = Math.min(1, rpm / 300);
       const osc = (Math.sin(cig * p.oscA) * p.oscANivel + Math.sin(cig * p.oscB) * p.oscBNivel) * (0.25 + 0.75 * Math.max(gas, this.carga)) * 0.42 * vivo * (m.encendido ? 1 : 0.2);
       const tubo = this.sil2.paso(this.sil1.paso(esc + ras + osc)) * compensa;
+      const viento = p.flujo > 0 ? this.sil4.paso(this.sil3.paso(this.fTurbulencia2.bajo * 1.7)) * compensa * micEscape * g.viento : 0;
       const ae = Math.abs(esc);
       this.energia += (ae - this.energia) * (ae > this.energia ? 0.006 : 0.00035);
       this.fCaja.paso(junto * 1.35 + this.ruido() * this.energia * 0.45, fCaja, qCaja);
@@ -807,12 +819,13 @@ export class Sintetizador {
       const traga = this.fAdmision.banda * 0.45 * nivelAdm * p.aspiracion * gas * (0.25 + Math.min(1, giro * 0.8)) * micMotor + (p.aspiracion > 0 ? bufa * (0.5 + 0.55 * micMotor) : 0);
       const mec = this.mecanica(c, m, p, rpm, giro, cil, dt);
       let golpes = hierro * g.metal;
-      if (this.cajaViva > 1e-3) golpes += this.golpesDeCaja(c, fCajaModos, dt) * g.caja;
+      let engranes = 0;
+      if (this.cajaViva > 1e-3) engranes += this.golpesDeCaja(c, fCajaModos, dt) * g.caja;
       if (this.acople.f > 1e-4) {
         const tt = fs * 0.01;
         const x = this.acople.t / tt;
         this.fAcople.paso(this.ruido(), ff(78 + 34 * p.mecanico), 0.12);
-        golpes += this.fAcople.banda * this.acople.f * Math.exp(-x * 1.15) * 3.4 * g.caja;
+        engranes += this.fAcople.banda * this.acople.f * Math.exp(-x * 1.15) * 3.4 * g.caja;
         if (++this.acople.t > tt * 8) this.acople.f = 0;
       }
       if (this.boom > 0.001) {
@@ -832,7 +845,18 @@ export class Sintetizador {
       this.oye += (oye - this.oye) * (oye > this.oye ? kOyeSube : kOyeBaja);
       this.medios += (medios - this.medios) * kMedios;
       motor += this.medios * this.acerca;
-      let s = motor * g.escape + pop * (1 - p.petardoDentro) * 1.15 * micEscape + traga * g.aspiracion + mec + golpes * (0.85 - 0.28 * p.microfono);
+      const cerca = 0.85 - 0.28 * p.microfono;
+      let s = motor * g.escape + viento + pop * (1 - p.petardoDentro) * 1.15 * micEscape + traga * g.aspiracion + mec + (golpes + engranes) * cerca;
+      if (this.mide) {
+        const { metal, caja, soplador } = this.deMecanica;
+        this.medir(0, motor * g.escape, kMide);
+        this.medir(1, pop * 1.15 * micEscape, kMide);
+        this.medir(2, traga * g.aspiracion, kMide);
+        this.medir(3, viento, kMide);
+        this.medir(4, soplador, kMide);
+        this.medir(5, metal + golpes * cerca, kMide);
+        this.medir(6, caja + engranes * cerca, kMide);
+      }
       s = this.cabina.paso(s) * (1.1 - 0.3 * p.microfono) + s * (0.05 + 0.32 * p.microfono);
       let l = s + costado * p.ancho * g.escape;
       let r = s - costado * p.ancho * g.escape;
@@ -1044,7 +1068,16 @@ export class Sintetizador {
       aire += v.aire * cuanto * (1 - v.late * (0.5 + 0.5 * Math.sin(w)));
     }
     if (aire > 1e-4) sopla += this.fAire.paso(this.ruido()) * aire * c.nivelSoplador * c.siseo;
-    return y * this.oyeCapa.metal + caja * this.oyeCapa.caja + sopla * this.oyeCapa.soplador;
+    const d = this.deMecanica;
+    d.metal = y * this.oyeCapa.metal;
+    d.caja = caja * this.oyeCapa.caja;
+    d.soplador = sopla * this.oyeCapa.soplador;
+    return d.metal + d.caja + d.soplador;
+  }
+
+  /** La energía de una capa, sin su nivel final: sirve para comparar unas con otras. */
+  private medir(i: number, x: number, k: number): void {
+    this.medidas[i] = this.medidas[i]! + (x * x - this.medidas[i]!) * k;
   }
 
   /** Los golpes de la caja: pulsos cortos que hacen timbrar el cárter y los engranes. Es metal que resuena, no ruido filtrado. */
@@ -1094,7 +1127,7 @@ export class Sintetizador {
 
   /** Si un número roto se cuela, vacía todo: si no, el motor quedaría mudo para siempre. */
   private limpiar(): void {
-    for (const x of [...this.tubos, ...this.colas, ...this.camaras, ...this.sala, this.retraso, ...this.modos, ...this.eq[0], ...this.eq[1], ...this.aires[0], ...this.aires[1], this.sil1, this.sil2, this.fAspas, this.cabina, this.fTurbulencia, this.fTurbulencia2, this.fTurbina, this.fRasgado, this.fCaja, this.fSub, this.fAdmision, this.fModos, this.fPetardo, this.fPetardo2, this.fBufido, this.fSoplo, this.fSincro, this.fNitroso, ...this.modosCaja, this.fAcople, this.fToc, this.fArranque, this.fClac, this.fCascabel, this.fAire, this.fBoom]) x.vacia();
+    for (const x of [...this.tubos, ...this.colas, ...this.camaras, ...this.sala, this.retraso, ...this.modos, ...this.eq[0], ...this.eq[1], ...this.aires[0], ...this.aires[1], this.sil1, this.sil2, this.sil3, this.sil4, this.fAspas, this.cabina, this.fTurbulencia, this.fTurbulencia2, this.fTurbina, this.fRasgado, this.fCaja, this.fSub, this.fAdmision, this.fModos, this.fPetardo, this.fPetardo2, this.fBufido, this.fSoplo, this.fSincro, this.fNitroso, ...this.modosCaja, this.fAcople, this.fToc, this.fArranque, this.fClac, this.fCascabel, this.fAire, this.fBoom]) x.vacia();
     for (const v of [this.lpTubo, this.vuelve, this.envA, this.envD, this.envE, this.banco, this.lpCola, this.lpCamara, this.radia]) v.fill(0);
     this.continua = this.fondo = this.energia = this.ecoCamaras = this.oye = this.acerca = this.bajoCerca = this.bajoCerca2 = this.medios = 0;
   }

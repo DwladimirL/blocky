@@ -113,6 +113,10 @@ export abstract class EscenaVistas extends EscenaTaller {
 
   /** Lo que se guarda o se fotografía es el vehículo armado y entero: hace algo sin poses ni capa y las devuelve. */
   protected sinVistas<T>(hacer: () => T): T {
+    return this.conLuzDelTaller(() => this.armadoYEntero(hacer));
+  }
+
+  private armadoYEntero<T>(hacer: () => T): T {
     if (!this.vistasPuestas) return hacer();
     const { posesTaller, capaVista } = this;
     this.posesTaller = null;
@@ -216,6 +220,8 @@ export abstract class EscenaVistas extends EscenaTaller {
     const opacidad = modo === 'transparente' ? (elegida ? OPACIDAD_TRANSPARENTE_ELEGIDA : OPACIDAD_TRANSPARENTE) : null;
     malla.visible = modo !== 'oculta';
     malla.traverse((o) => {
+      // El contorno grueso de lo elegido se ve en todos los modos: solo lo corta el plano.
+      if (o.userData.contornoElegida) return void materialesDe(o).forEach((m) => (m.clippingPlanes = planos));
       const linea = (o as LineSegments).isLine;
       // Solo líneas: quedan las aristas; la insignia de una marca (un sprite) también.
       for (const m of materialesDe(o)) vestir(m, (o as Mesh).isMesh ? opacidad : linea && modo === 'transparente' ? OPACIDAD_BORDE_TRANSPARENTE : null, modo !== 'lineas' || !(o as Mesh).isMesh, planos);

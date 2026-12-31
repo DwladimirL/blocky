@@ -60,6 +60,7 @@ async function probar(nav, t) {
   };
   const ctx = await nav.newContext({ viewport: { width: t.w, height: t.h }, hasTouch: t.tactil, isMobile: t.tactil, deviceScaleFactor: process.env.CAPTURAS ? 2 : 1, colorScheme: process.env.OSCURO ? 'dark' : 'light' });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   const cdp = await ctx.newCDPSession(page);
   const errores = [];
   page.on('pageerror', (e) => errores.push(e.message));
@@ -87,6 +88,12 @@ async function probar(nav, t) {
       window.__blocky.f10.abrirGrafo({ ...structuredClone(window.__blocky.estado().grafo), conjuntos: undefined, ...p });
     }, g);
     await esperar(300);
+    // F20 (D-188): un vehículo armado abre en «Árbol», que en iPad vertical tapa el suelo.
+    if (await ve('[data-izq="piezas"]')) {
+      await tocar('[data-izq="piezas"]');
+      await page.keyboard.press('Escape');
+      await esperar(300);
+    }
     // Sin nada elegido, Encuadrar muestra todo: cada caso empieza con la misma vista.
     await page.evaluate(() => document.querySelector('.bl-ctx-nom [data-prueba="ctx-soltar"], .bl-ctx-nom button[aria-label^="Soltar"]')?.click());
     await tocar('[data-encuadrar]');
@@ -209,9 +216,12 @@ async function probar(nav, t) {
   await subir();
   let g = await grafo();
   afirmar(!uneA(g, 'b1', 'm1') && g.uniones.length === original.uniones.length - 1, 'al soltar queda suelto');
-  afirmar((await app()).sueltas === '1' && /1 suelta · 40 kg no cuenta/.test((await leer('.bl-stats-sueltas')) ?? ''), 'L1: la línea del panel');
+  afirmar((await app()).sueltas === '1' && /suelta: no cuenta para el carro/.test((await leer('.bl-ctx-nom')) ?? ''), 'L1: con ella elegida, lo dice su placa');
   afirmar(await ve('[data-accion="unirSuelta"]'), 'L4: Unir en lugar de Separar');
   await foto('L4');
+  // F20 (D-192): el panel habla de lo elegido; la línea de las sueltas está en el del vehículo, sin nada elegido.
+  await tocar('.bl-ctx-nom [data-prueba="ctx-soltar"]');
+  afirmar(/1 suelta · 40 kg no cuenta/.test((await leer('.bl-stats-sueltas')) ?? ''), 'L1: la línea del panel');
   await deshacer();
   afirmar(texto(await grafo()) === texto(original), 'un Deshacer lo deja idéntico');
 

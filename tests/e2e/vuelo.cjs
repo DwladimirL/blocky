@@ -89,6 +89,7 @@ async function correr(browser, nombre, opciones, tactil, datos) {
   const res = (resultados.corridas[nombre] = {});
   const ctx = await browser.newContext(opciones);
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   // Sin red: las tipografías de Google se contestan vacías para que no cuenten como error del juego.
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   page.on('pageerror', (e) => resultados.errores.push(`${nombre}: ${e.message}`));

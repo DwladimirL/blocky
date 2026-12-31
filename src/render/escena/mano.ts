@@ -41,6 +41,7 @@ export abstract class EscenaMano extends EscenaMarcas {
     this.botones = new BotonesTaller(this.colores.acento!);
     this.scene.add(this.botones.grupo);
     this.botones.grupo.visible = this.modo === 'taller';
+    this.vestirBotones();
     this.ponerBotones();
   }
 
@@ -108,11 +109,11 @@ export abstract class EscenaMano extends EscenaMarcas {
       const suelta = g.index ? g.toNonIndexed() : g;
       const c = new BufferGeometry();
       for (const atributo of ['position', 'normal']) c.setAttribute(atributo, suelta.getAttribute(atributo).clone());
-      cuerpos.push(pintada(c.applyMatrix4(pose), this.colorDe(suya)));
+      cuerpos.push(pintada(c.applyMatrix4(pose), this.colorDePieza(suya, p, this.dondeTaller)));
       if (suelta !== g) suelta.dispose();
       g.dispose();
     }
-    const malla = new Mesh(mergeGeometries(cuerpos)!, materialDePieza({ donde: 'taller', parte: 'llevada' }));
+    const malla = new Mesh(mergeGeometries(cuerpos)!, materialDePieza({ donde: this.dondeTaller, parte: 'llevada' }));
     const contorno = new LineSegments(mergeGeometries(bordes)!, new LineBasicMaterial({ color: this.colores.acento! }));
     contorno.renderOrder = 3;
     const caja = new Box3().setFromBufferAttribute(malla.geometry.getAttribute('position') as Float32BufferAttribute);
@@ -247,7 +248,7 @@ export abstract class EscenaMano extends EscenaMarcas {
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
     m.scale.copy(escalaDeDibujo(p));
-    this.fantasma.add(m, this.contorno(m, 'taller'));
+    this.fantasma.add(m, this.contorno(m, this.dondeTaller));
   }
 
   /**
@@ -263,7 +264,7 @@ export abstract class EscenaMano extends EscenaMarcas {
       m.position.set(...p.posicion);
       m.quaternion.copy(cuaternionDe(p.rotacion));
       m.scale.copy(escalaDeDibujo(p));
-      this.fantasma.add(m, this.contorno(m, 'taller'));
+      this.fantasma.add(m, this.contorno(m, this.dondeTaller));
     }
   }
 

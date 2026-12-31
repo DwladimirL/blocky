@@ -26,6 +26,7 @@ async function abrir(nav, id, o, ejemplo = '') {
   console.log(`\n— ${id} —`);
   const ctx = await nav.newContext({ deviceScaleFactor: 1, ...o });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   const cdp = await ctx.newCDPSession(page);
   const errores = [];
   page.on('pageerror', (e) => errores.push(e.message));

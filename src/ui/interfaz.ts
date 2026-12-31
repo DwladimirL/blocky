@@ -281,8 +281,11 @@ export class Interfaz {
       tamano: (f) => this.acciones.tamanoSeleccion?.(f),
       pasoGiro: (g) => this.acciones.pasoGiroSeleccion?.(g),
     });
-    document.addEventListener(EVENTO_ZONA_LIBRE, (e) => this.barraCtx.colocar((e as CustomEvent<Reserva>).detail));
-    document.addEventListener('bl:clase-tamano', () => this.barraCtx.colocar());
+    document.addEventListener(EVENTO_ZONA_LIBRE, (e) => {
+      this.zona = (e as CustomEvent<Reserva>).detail;
+      this.apartarBarra();
+    });
+    document.addEventListener('bl:clase-tamano', () => this.apartarBarra());
 
     // El editor de lógica avisa si se abrió o cerró y si alguna regla no corre: el botón de la barra lo marca (`aria-pressed` y la insignia «!»).
     document.addEventListener(EVENTO_LOGICA_ESTADO, (e) => {
@@ -329,6 +332,14 @@ export class Interfaz {
       if (f) this.acciones.importarArchivo(f);
       (e.target as HTMLInputElement).value = '';
     });
+  }
+
+  private zona: Reserva | null = null;
+  /** F20: en el iPad vertical el árbol va sobre la escena, a la izquierda, y la zona libre (`zona-libre.ts`) no lo cuenta: la barra de lo elegido se pone a su derecha. */
+  apartarBarra(): void {
+    const arbol = claseTamano() === 'M' ? this.raiz.querySelector('.bl-paleta[data-ve="arbol"] .bl-izq-arbol') : null;
+    const z = this.zona;
+    this.barraCtx.colocar(z && arbol ? { ...z, izquierda: Math.max(z.izquierda, arbol.getBoundingClientRect().right) } : (z ?? undefined));
   }
 
   private readonly oyentesPanel: ((plegado: boolean) => void)[] = [];

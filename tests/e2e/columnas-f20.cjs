@@ -118,6 +118,11 @@ async function probar(nav, t) {
   let f = await filas();
   afirmar(f.find((x) => x.n === 'Ruedas').todo && f[0].parte && !f[0].todo && f.filter((x) => x.todo).length === 1, 'R2: la fila en amarillo y la marca en la raíz');
   afirmar(/^4 piezas|Rueda/.test(await elegidas()), `R2: la escena tiene las cuatro («${await elegidas()}»)`);
+  const tapa = await page.evaluate(() => {
+    const [b, a] = ['.bl-ctx-caja', '.bl-izq-arbol'].map((s) => document.querySelector(s).getBoundingClientRect());
+    return [Math.round(a.right), Math.round(b.left), Math.round(b.right)];
+  });
+  afirmar(tapa[1] >= tapa[0] && tapa[2] <= t.w, `la barra de lo elegido no queda debajo del árbol (el árbol acaba en ${tapa[0]} px y la barra va de ${tapa[1]} a ${tapa[2]})`);
   await foto('R2');
   await verPanel();
   afirmar(/^Ruedas En Carro de ejemplo · 4 piezas/.test(await leer('.bl-insp-quien')) && /Masa.*kg.*Tamaño.*cm/.test(await leer('[data-sec="pieza"]')), `I4: «${await leer('.bl-insp-quien')}», ${await leer('[data-sec="pieza"]')}`);
@@ -204,7 +209,10 @@ async function probar(nav, t) {
   afirmar((await filas()).find((x) => x.n === 'Ruedas').modo === 'oculta', 'R3: el ojo oculta las cuatro');
   afirmar((await filas())[0].modo === 'mezcla', 'R5: la raíz queda en «Mezcla»');
   await foto('R3');
-  await page.evaluate(() => window.__verDePrueba.fijarModo(window.__blocky.estado().grafo.piezas.filter((p) => p.tipo === 'motor-electrico').map((p) => p.uid), 'transparente'));
+  // La tecla 7 (`verModo`) pasa lo elegido de maciza a transparente.
+  if (!(await filas()).find((x) => x.n === 'Motor eléctrico').todo) await tocar(fila('Motor eléctrico'));
+  await page.evaluate(() => document.activeElement?.blur());
+  await tecla('7');
   await esperar(150);
   afirmar((await filas()).find((x) => x.n === 'Motor eléctrico').modo === 'transparente' && /Transparente/.test(await page.getAttribute(fila('Motor eléctrico'), 'aria-label')), 'R4: lo transparente lleva su ícono y lo dice');
   await tocar(`${fila('Ruedas')} [data-ojo]`);

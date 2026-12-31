@@ -1,0 +1,10 @@
+/* Nodo `vista-explotada` (F22, `MoverYExplotar.md`): lo propio de su barra; el marco es el de `mover.css`. */
+.bl-explotar { padding: var(--space-2) var(--space-3); }
+.bl-explotar__textos { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 var(--space-2); text-align: center; }
+.bl-explotar__titulo { font-size: 16px; line-height: 20px; }
+.bl-explotar__nota { font-size: 13px; line-height: 17px; color: var(--ink-muted); }
+.bl-explotar__nota:empty { display: none; }
+.bl-explotar__barra { flex: 1 1 200px; min-width: 120px; height: var(--touch-min); margin: 0; accent-color: var(--accent); cursor: pointer; touch-action: none; }
+.bl-explotar__por-ciento { flex: none; min-width: 5ch; text-align: right; font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.bl-explotar[data-motivo="una"] .bl-explotar__textos { flex-basis: auto; }
+.bl-explotar-guias path { stroke: var(--accent-edge); stroke-width: 2; stroke-dasharray: 2 6; }

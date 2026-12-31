@@ -248,7 +248,8 @@ async function probar(nav, t) {
   // — P10 y P11: en la mesa —
   const chicas = await p.ids('.bl-mesa-paleta [data-pieza]', 'pieza');
   const grupos = await p.page.evaluate(() => [...document.querySelectorAll('.bl-mesa-paleta .bl-paleta-seccion')].filter((e) => e.checkVisibility()).length);
-  afirmar(chicas.length === 11 && grupos === 2 && (await p.ve('.bl-mesa-paleta .bl-paleta-campo')), `P10: el mismo campo, ${chicas.length} piezas en ${grupos} grupos`);
+  // F19 (BL-T19-CAJA) sumó Collarín y Brida chica: de 11 a 13.
+  afirmar(chicas.length === 13 && grupos === 2 && (await p.ve('.bl-mesa-paleta .bl-paleta-campo')), `P10: el mismo campo, ${chicas.length} piezas en ${grupos} grupos`);
   await p.foto('P10');
   await p.tecla('ControlOrMeta+f');
   afirmar(await p.page.evaluate(() => !!document.activeElement?.closest('.bl-mesa-paleta')), 'P10: Ctrl + F lleva al campo de la mesa');

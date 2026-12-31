@@ -1,6 +1,6 @@
 // `src/render/escena/` · el vehículo del taller, el motor en corte de la mesa y qué pieza se toca.
 import { BufferGeometry, EdgesGeometry, Float32BufferAttribute, Matrix4, Line, LineBasicMaterial, LineDashedMaterial, LineSegments, Mesh, MeshToonMaterial, Sprite, SpriteMaterial, Vector3, Box3, type Intersection, type Material, type Object3D } from 'three';
-import { bordesDePieza } from '../bordes';
+import { ANGULO_BORDE_GRADOS, bordesDePieza } from '../bordes';
 import { contornoSoldadura } from '../contorno';
 import { posesDeReposo } from '../../vehiculo/mecanismos';
 import type { Uid, Vec3 } from '../../contratos/comunes';
@@ -61,6 +61,7 @@ export abstract class EscenaTaller extends EscenaMano {
     this.ultimoGrafo = { grafo: entero, def, marcas };
     if (this.juntando) return void (this.porRehacer = true);
     this.vistasAlRehacer();
+    const donde = this.alArmarTaller(marcas);
     const grafo = this.aislar ? vehiculoParcial(entero, this.aislar) : entero;
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
@@ -78,7 +79,7 @@ export abstract class EscenaTaller extends EscenaMano {
     // El lado móvil de cada actuador se ve donde lo deja su posición de reposo (D-39); sin la opción, todo como se armó.
     const reposo = marcas.reposo ? posesDeReposo(entero, def) : new Map<Uid, Matrix4>();
     for (const p of grafo.piezas) {
-      const m = this.mallaPieza(p, def(p.tipo), marcas, 'taller');
+      const m = this.mallaPieza(p, def(p.tipo), marcas, donde);
       const pose = reposo.get(p.uid);
       if (pose) pose.clone().multiply(matrizPieza(p)).decompose(m.position, m.quaternion, new Vector3());
       this.mallas.set(p.uid, m);
@@ -86,7 +87,7 @@ export abstract class EscenaTaller extends EscenaMano {
       // El hueco de una pieza faltante ya trae su borde discontinuo.
       if (enSoldadura.has(p.uid) || m.userData.hueco) this.grupoTaller.add(m);
       else {
-        const contorno = this.contorno(m, 'taller', bordesDePieza(def(p.tipo), p, m.geometry));
+        const contorno = this.contorno(m, donde, bordesDePieza(def(p.tipo), p, m.geometry));
         this.contornosTaller.set(p.uid, contorno);
         this.grupoTaller.add(m, contorno);
       }
@@ -102,7 +103,7 @@ export abstract class EscenaTaller extends EscenaMano {
       for (const { def: d, pieza } of partes) {
         const esculpida = esculpidaDe(d, pieza);
         if (!esculpida) continue;
-        const aristas = new EdgesGeometry(esculpida.malla(), 30);
+        const aristas = new EdgesGeometry(esculpida.malla(), ANGULO_BORDE_GRADOS);
         const pos = aristas.getAttribute('position');
         const q = cuaternionDe(pieza.rotacion);
         const e = escalaDeDibujo(pieza);
@@ -122,7 +123,7 @@ export abstract class EscenaTaller extends EscenaMano {
           segmentos[i + 2] = v.z;
         }
       }
-      return this.contornoSoldado(segmentos);
+      return this.contornoSoldado(segmentos, donde);
     };
     for (const uids of soldadas.values()) {
       const linea = contornoDe(uids);
@@ -243,8 +244,8 @@ export abstract class EscenaTaller extends EscenaMano {
       if (!detalle) continue;
       fuera.add(p.uid);
       const antes = malla.geometry;
-      const puestos: Object3D[] = [new LineSegments(detalle.bordes, materialDeBorde('taller', this.colores.contorno!))];
-      if (detalle.munequilla) puestos.push(new Mesh(detalle.munequilla, materialDePieza({ donde: 'taller', parte: 'detalle', color: this.colores.acento!, pieza: p, def: d })));
+      const puestos: Object3D[] = [new LineSegments(detalle.bordes, materialDeBorde(this.dondeTaller, this.colores.contorno!))];
+      if (detalle.munequilla) puestos.push(new Mesh(detalle.munequilla, materialDePieza({ donde: this.dondeTaller, parte: 'detalle', color: this.colores.acento!, pieza: p, def: d })));
       malla.geometry = detalle.geometria;
       malla.userData.geomOriginal = antes;
       malla.add(...puestos);

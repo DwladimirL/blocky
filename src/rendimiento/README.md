@@ -44,6 +44,7 @@ El paso fijo dura 16,7 ms (1/60 s), así que la física ocupa cerca del 2 % del 
 | 6 | baja | 0,3 | no | no | 0,3 |
 
 - Baja un escalón si la mediana de FPS de 2 s queda bajo 50 (dos si queda bajo 30); sube uno si la mediana de cada uno de los últimos 5 s pasa de 58. Si una subida se deshace en menos de 10 s, la próxima espera el doble (hasta 60 s).
+- El material de estudio del taller (F20) se quita en el nivel «baja» (`materialEstudio` del escalón). Para probar, se apaga aparte de las sombras: `?estudio=0` y `?sombras=0`, o las claves `blocky.estudio` y `blocky.sombras` en «0». La oclusión ambiental (*ambient occlusion*) queda fuera (D-191).
 - Un cuadro de más de 250 ms (pestaña oculta, carga) descarta las muestras: no cuenta como fluidez baja.
 - El antialias lo fija WebGL al crear el lienzo: un cambio rige desde la próxima carga, que arranca en el último escalón automático guardado.
 - Ajuste: `ajustes.ts` (`calidadElegida`, `fijarCalidadElegida`; clave `blocky.calidad`), `?calidad=automatica|alta|media|baja` para una visita, o el evento `bl:fijar-calidad` con el ajuste en `detail`. La escena avisa cada cambio con `bl:calidad-cambio`.
