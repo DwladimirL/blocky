@@ -33,6 +33,8 @@ import {
   type TipoSeleccion,
 } from '../contratos/seleccion';
 import type { IdAccionF18, IdAccionF19 } from '../contratos/seleccion';
+import type { EnSuEje } from '../editor/mesa/vista-caja';
+import { htmlEnSuEje, oirEnSuEje } from './caja-armada';
 import { SOLO_ESTA } from '../editor/separar';
 import { escapar } from './cifras';
 import { nuevoHueco } from './mesa';
@@ -390,6 +392,8 @@ export interface DatosBarra {
   pasoMoverM?: number;
   /** F10 (S13): está elegido todo el vehículo (`data-todo` en la barra). */
   todo?: boolean;
+  /** F19 (`CajaArmada.md`): en la mesa, una pieza que va en un eje: fija a él o suelta; el collarín de una caja, sus marchas. Va lo primero en la barra. */
+  enSuEje?: EnSuEje;
 }
 
 /** Suma las acciones de F11 que aún no están: Combinar justo después de Unir (o al final de lo de la barra). Pura. */
@@ -506,6 +510,7 @@ export class BarraContextual {
       // Tocar la barra o la hoja no gira la cámara ni elige la pieza de abajo.
       el.addEventListener('pointerdown', (e) => e.stopPropagation());
     }
+    oirEnSuEje(this.barra);
     // BL-T10-CIERRE (BL-F10-VIVO 3): la barra corta de M depende de si hay una hoja abierta (técnica o de herramienta), y esas hojas se abren y cierran
     // después de que se dibuja la barra (el modo técnico abre la suya al elegir). Cuando cambia, se vuelve a dibujar.
     if (typeof MutationObserver !== 'undefined')
@@ -562,7 +567,9 @@ export class BarraContextual {
     else delete this.caja.dataset.todo;
     // Un interruptor pulsado con el teclado repinta la barra: el foco sigue en él.
     const conFoco = this.barra.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.accion : undefined;
-    this.barra.innerHTML = htmlBarraContextual(acciones);
+    const enMando = this.barra.contains(document.activeElement) && document.activeElement!.closest('.bl-eje') !== null;
+    this.barra.innerHTML = (datos.enSuEje ? htmlEnSuEje(datos.enSuEje) : '') + htmlBarraContextual(acciones);
+    if (enMando) this.barra.querySelector<HTMLElement>('.bl-eje [aria-checked="true"]')?.focus({ preventScroll: true });
     if (conFoco) this.barra.querySelector<HTMLElement>(`[role="switch"][data-accion="${conFoco}"]`)?.focus({ preventScroll: true });
     this.barra.prepend(this.huecoMedida);
     this.menu.innerHTML = htmlMenuMas(acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
@@ -762,6 +769,8 @@ export class BarraContextual {
   }
 
   private alTecla(e: KeyboardEvent): void {
+    // F19: «Fijo al eje» y «1 | N | 2» usan las flechas; las demás (Q, «.», Deshacer, Esc) siguen siendo del taller.
+    if ((e.target as Element).closest('.bl-eje')) return;
     // Las teclas dentro de la barra no llegan al taller (Supr en el campo de nombre no quita la pieza).
     e.stopPropagation();
     if (this.editando && (e.key === 'Enter' || e.key === 'Escape')) {

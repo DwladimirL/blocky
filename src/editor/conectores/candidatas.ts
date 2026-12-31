@@ -12,6 +12,7 @@ import type { BuscarDef } from '../../vehiculo/geometria';
 import { engranesDe, unionesDeEngrane, type Engrane } from '../../vehiculo/engranar';
 import { colliderEscalado, defAjustada, esculpidaDe, medidasLocales } from '../../vehiculo/geometria';
 import { nuevoUid } from '../../vehiculo/modelo';
+import { TIPO_BRIDA_CHICA } from '../../transmision/caja-armada';
 import { conQueChoca, controlesDe, grafoCon, puntosUnionCon, type Candidata, type ExtrasPieza } from '../candidata';
 import { alinearSobreEje, botonesQueAgarran, giroSobreCara, gradosDelGiro, posicionEnCelda, vecR4, type Celda } from './cuadricula';
 import type { SitioConector } from './iman';
@@ -118,9 +119,11 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
     if (!od || otra.uid === pieza.uid) continue;
     const suyas = conectoresPuestos(od, otra);
     for (const { a: mio, b: suyo } of parejasPasantes(mias, suyas)) {
-      const r = parejaDeConectores(mio, suyo);
+      // F19 (D-177): el collarín y la brida chica giran con su eje.
+      const fijoAlEje = [mio, suyo].some((c) => c.clase === 'eje') && [mio, suyo].some((c) => c.clase === 'agujero' && naceFijaAlEje(def, c === mio ? pieza.tipo : otra.tipo));
+      const r = parejaDeConectores(mio, suyo, { fijoAlEje });
       if (!r.encaja) continue;
-      const base = { a: { pieza: otra.uid, punto: suyo.punto }, b: { pieza: pieza.uid, punto: mio.punto }, conector: { a: { id: suyo.id, clase: suyo.clase }, b: { id: mio.id, clase: mio.clase } } };
+      const base = { a: { pieza: otra.uid, punto: suyo.punto }, b: { pieza: pieza.uid, punto: mio.punto }, conector: { a: { id: suyo.id, clase: suyo.clase }, b: { id: mio.id, clase: mio.clase }, ...(fijoAlEje ? { fijoAlEje: true as const } : {}) } };
       if (r.union === 'fija') nueva({ tipo: 'fija', ...base });
       else if (r.union === 'corredera') {
         // F17 (D-151): el pistón en su cilindro. La pieza de la mano es el extremo `b`: el recorrido es lo que se desliza ella respecto de la puesta.
@@ -133,7 +136,7 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
         nueva({ tipo: 'bisagra', ...base, ancla: vecR4(agujero.posicion), eje: agujero.eje.toArray().map(r6) as Vec3 });
       }
     }
-    if (trabaria.has(otra.uid)) continue;
+    if (trabaria.has(otra.uid) || seRozan(grafo, def, pieza, otra)) continue;
     const comunes = compartenBotones(mias, suyas);
     if (comunes) {
       agarrados.push(...comunes.centros);
@@ -141,6 +144,25 @@ export function unionesDeConectores(grafo: GrafoVehiculo, def: BuscarDef, pieza:
     }
   }
   return { uniones, agarrados };
+}
+
+/** F19 (D-177): las que nacen fijas al eje que las atraviesa: el collarín y la brida de una caja armada. */
+export const naceFijaAlEje = (def: BuscarDef, tipo: string): boolean => !!def(tipo)?.collarin || tipo === TIPO_BRIDA_CHICA;
+
+/**
+ * F19 (D-177): dos vecinas en el mismo eje, y al menos una es un engranaje, un collarín o una brida. Se tocan por la cara, pero cada una gira por su lado: fijas por sus botones trabarían la
+ * caja. Un engranaje se fija a su eje, no a la viga de al lado.
+ */
+function seRozan(grafo: GrafoVehiculo, def: BuscarDef, a: PiezaColocada, b: PiezaColocada): boolean {
+  const deEje = (p: PiezaColocada) => def(p.tipo)?.acople?.clase === 'engranaje' || naceFijaAlEje(def, p.tipo);
+  if (!deEje(a) && !deEje(b)) return false;
+  const [ca, cb] = [conectoresPuestos(def(a.tipo)!, a), conectoresPuestos(def(b.tipo)!, b)];
+  return grafo.piezas.some((e) => {
+    const d = e.uid !== a.uid && e.uid !== b.uid && def(e.tipo)?.conectores?.some((c) => c.clase === 'eje') ? def(e.tipo) : undefined;
+    if (!d) return false;
+    const eje = conectoresPuestos(d, e);
+    return parejasPasantes(ca, eje).length > 0 && parejasPasantes(cb, eje).length > 0;
+  });
 }
 
 const seMueve = (r: ReturnType<typeof parejaDeConectores>): boolean => r.encaja && r.union !== 'fija';
@@ -237,7 +259,10 @@ export function candidataEnConector(grafo: GrafoVehiculo, def: BuscarDef, mano: 
   const q0 = new Quaternion().setFromUnitVectors(mio, eje.clone().multiplyScalar(mio.dot(eje) < 0 ? -1 : 1)).multiply(o.base);
   const q = alinearSobreEje(q0, eje, guiaDe(s.mano.eje).applyQuaternion(q0), s.puesta.guia, o.giroGrados);
   const tope = recorridoM(s);
-  const en = (t: number) => piezaNueva(grafo, mano, s.puesta.posicion.clone().addScaledVector(eje, t).sub(new Vector3(...s.mano.posicion).applyQuaternion(q)), q);
+  // F19 (D-177): una brida chica pone sus tornillos hacia afuera del eje: por ahí se une con lo que sigue.
+  const alReves = q.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI));
+  const girada = (t: number) => (mano.tipo === TIPO_BRIDA_CHICA && t * new Vector3(...s.mano.eje).applyQuaternion(q).dot(eje) < 0 ? alReves : q);
+  const en = (t: number) => piezaNueva(grafo, mano, s.puesta.posicion.clone().addScaledVector(eje, t).sub(new Vector3(...s.mano.posicion).applyQuaternion(girada(t))), girada(t));
   const objetivo = { pieza: s.puesta.pieza, punto: s.puesta.punto };
   if (!s.resultado.encaja) {
     const pieza = en(0);

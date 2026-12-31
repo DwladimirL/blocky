@@ -378,7 +378,7 @@ export class HojaEjemplos {
       .map((k) => {
         const g = k.crear();
         const etapas = g.kit!.etapas.length;
-        return `<li class="bl-kits-caja" data-prueba="${esc(k.id)}"><pre class="bl-pp-ejemplo__mini" aria-hidden="true">${esc(k.miniatura)}</pre>
+        return `<li class="bl-kits-caja" data-prueba="${esc(k.id)}"${k.marca ? ` data-kit="${esc(k.marca)}"` : ''}><pre class="bl-pp-ejemplo__mini" aria-hidden="true">${esc(k.miniatura)}</pre>
           <div><b>${esc(k.nombre)}</b><small>${g.piezas.length} piezas · ${etapas} etapas · se arma ${esc(k.donde.toLowerCase())}. ${esc(k.ensena)}</small></div>
           <div class="bl-kits-botones"><button type="button" class="bl-boton bl-boton--primario" data-kit-armar="${esc(k.id)}" data-prueba="armar-${esc(k.id)}" aria-label="Armar ${esc(k.nombre)} por etapas">Armar</button><button type="button" class="bl-boton" data-kit-abrir="${esc(k.id)}" data-prueba="abrir-${esc(k.id)}" aria-label="Abrir ${esc(k.nombre)} ya armado">Abrir armado</button></div></li>`;
       })
