@@ -23,15 +23,6 @@ export interface Pedido {
 
 const esLinea = (c: ClaseReferencia) => c === 'eje' || c === 'arista';
 
-/** Qué relaciones admiten dos cosas tocadas, con la más natural primero. Vacío si ninguna. */
-export function relacionesPosibles(a: ClaseReferencia, b: ClaseReferencia): TipoRelacion[] {
-  const [x, y] = [a, b].map((c) => (esLinea(c) ? 'linea' : c));
-  if (x === 'punto' && y === 'punto') return ['coincidente', 'distancia'];
-  if (x === 'punto' || y === 'punto') return a === 'eje' || b === 'eje' ? ['concentrica', 'distancia'] : ['coincidente', 'distancia'];
-  if (x === 'linea' && y === 'linea') return [a === 'eje' || b === 'eje' ? 'concentrica' : 'coincidente', 'paralela', 'distancia', 'angulo'];
-  return x === y ? ['coincidente', 'distancia', 'paralela', 'angulo'] : ['coincidente', 'paralela', 'angulo', 'distancia'];
-}
-
 const EJES = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)] as const;
 /** Un unitario cualquiera de través a `v`. */
 export function deTraves(v: Vector3): Vector3 {

@@ -3,10 +3,9 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../../src/contratos/comunes';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
-import { relacionesPosibles } from '../../../src/relaciones/ecuaciones';
 import { referenciasDe, type ReferenciaPuesta } from '../../../src/relaciones/referencia';
 import { crearRelacion, estadoDeRelaciones, piezasEnPoses, resolverRelaciones } from '../../../src/relaciones/resolver';
-import type { ClaseReferencia, RelacionPosicion, TipoRelacion } from '../../../src/relaciones/tipos';
+import { relacionesPosibles, type ClaseReferencia, type RelacionPosicion, type TipoRelacion } from '../../../src/relaciones/tipos';
 import { def, escalado, fija, grafo, movida, pieza, ref, resolver } from './ayudas';
 
 const hacer = (g: GrafoVehiculo, id: string, tipo: TipoRelacion, a: ReferenciaPuesta, b: ReferenciaPuesta, medida = {}): RelacionPosicion => {

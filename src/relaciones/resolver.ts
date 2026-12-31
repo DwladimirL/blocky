@@ -6,10 +6,10 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { gradosDelGiro } from '../editor/conectores/cuadricula';
 import { conectadas } from '../editor/grupo';
 import { cuaternionDe, type BuscarDef } from '../vehiculo/geometria';
-import { deTraves, filasDe, relacionesPosibles, type Lado, type Pedido } from './ecuaciones';
+import { deTraves, filasDe, type Lado, type Pedido } from './ecuaciones';
 import { errorDe, rangoYLibres, resolverMinimos, type Fila } from './nucleo/minimos';
 import { ponerReferencia, type ReferenciaPuesta } from './referencia';
-import { DISTANCIA_MAX_M, type EstadoRelacion, type Libertad, type Pose, type Referencia, type RelacionPosicion, type TipoRelacion } from './tipos';
+import { anguloMaxGrados, DISTANCIA_MAX_M, relacionesPosibles, type EstadoRelacion, type Libertad, type Pose, type Referencia, type RelacionPosicion, type TipoRelacion } from './tipos';
 
 /** Con un error total por debajo de esto (relativo al tamaño de lo que se mueve) una relación se cumple. */
 const TOLERANCIA = 1e-7;
@@ -72,7 +72,7 @@ const esFinito = (x: unknown): x is number => typeof x === 'number' && Number.is
 function problemaDeMedida(r: Pick<RelacionPosicion, 'tipo' | 'a' | 'b' | 'distanciaM' | 'anguloGrados'>): string | null {
   if (r.tipo === 'distancia' && !(esFinito(r.distanciaM) && r.distanciaM >= 0 && r.distanciaM <= DISTANCIA_MAX_M)) return `la distancia va de 0 a ${DISTANCIA_MAX_M} m`;
   if (r.tipo !== 'angulo') return null;
-  const tope = (r.a.clase === 'cara') !== (r.b.clase === 'cara') ? 90 : 180;
+  const tope = anguloMaxGrados(r.a.clase, r.b.clase);
   return esFinito(r.anguloGrados) && r.anguloGrados >= 0 && r.anguloGrados <= tope ? null : `el ángulo va de 0 a ${tope}°`;
 }
 
