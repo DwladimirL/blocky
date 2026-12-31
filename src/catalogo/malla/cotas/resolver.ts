@@ -114,7 +114,7 @@ export function faltanteDe(p: Problema, x: readonly number[], lados = ladosDe(p.
 
 const cumple = (p: Problema, x: readonly number[], lados: readonly Lado[], tol = TOLERANCIA_COTA_MM) => p.cotas.every((c, i) => faltas(p.s, c, lados[i]!, x).every((f) => Math.abs(f) <= tol));
 
-/** Las formas de un estado, o null si alguna no sirve o ya no cumple (la última comprobación es sobre lo que se guarda, ya redondeado). */
+/** Las formas de un estado, o null si alguna no sirve según el contrato. */
 function guardar<R extends DibujoConCotas>(p: Problema<R>, x: readonly number[]): R[] | null {
   const rasgos = p.rasgos.map((r) => (p.s.porId.has(r.id) ? p.s.rasgo(r, x) : r));
   for (const [i, r] of rasgos.entries())
