@@ -1,0 +1,45 @@
+/* Nodo `vista-piezas` (F20, `VerYCorte.md`). Colores y medidas, de src/estilo/tokens.css. El centro y el ancho libres los pone la mesa (`src/arranque/mesa.ts`). */
+.bl-corte[hidden], .bl-faltan[hidden] { display: none; }
+[data-modo="manejo"] :is(.bl-corte, .bl-faltan), body:is([data-modo="via"], [data-modo="mundo"]) :is(.bl-corte, .bl-faltan) { display: none; }
+
+/* — Los modos de lo elegido — */
+.bl-ver { display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-ver-modos, .bl-ver-fila { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.bl-ver .bl-boton { min-width: 0; min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 14px; }
+.bl-ver .bl-ver-modo { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); }
+.bl-ver-modo[aria-pressed="true"], .bl-corte [aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--world-outline); font-weight: 600; }
+/* La muestra de cada modo: el mismo cubo, macizo, a medias, solo su borde o ausente. */
+.bl-ver-modo > i { flex: none; box-sizing: border-box; width: 18px; height: 18px; border: 2px solid currentColor; border-radius: var(--radius-s); background: currentColor; }
+.bl-ver-modo[data-modo-vista="transparente"] > i { background: linear-gradient(135deg, currentColor 0 50%, transparent 50%); }
+.bl-ver-modo[data-modo-vista="lineas"] > i { background: none; }
+.bl-ver-modo[data-modo-vista="oculta"] > i { background: none; border-style: dashed; opacity: 0.6; }
+.bl-ver-nota { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+
+/* — La barra del corte — */
+.bl-corte {
+  position: absolute; left: var(--mesa-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); z-index: var(--z-hud); box-sizing: border-box;
+  width: min(480px, var(--mesa-ancho, calc(100% - 2 * var(--space-3)))); padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-2);
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-corte-fila { display: flex; align-items: center; gap: var(--space-2); }
+.bl-corte-fila + .bl-corte-fila > .bl-boton { flex: 1; }
+.bl-corte-ejes { display: flex; gap: var(--space-1); }
+.bl-corte .bl-boton { min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-2); font-size: 14px; }
+.bl-corte-lugar { flex: 1; min-width: 0; height: var(--touch-min); margin: 0; accent-color: var(--accent-edge); touch-action: none; cursor: grab; }
+.bl-corte-lugar:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; border-radius: var(--radius-m); }
+body[data-clase="M"] .bl-corte { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
+body[data-clase="CV"] .bl-corte { left: var(--space-2); right: var(--space-2); width: auto; transform: none; bottom: calc(var(--d-paleta-tira) + var(--sa-b) + 2 * var(--space-7)); }
+#bl-app:has(.bl-corte:not([hidden])) .bl-pista { display: none; }
+
+/* — Lo que falta por ver — */
+.bl-faltan {
+  position: absolute; left: var(--mesa-centro, 50%); top: calc(var(--d-barra-alto) + var(--sa-t) + var(--space-2)); transform: translateX(-50%); z-index: var(--z-hud); box-sizing: border-box;
+  display: flex; align-items: center; gap: var(--space-2); width: max-content; max-width: calc(var(--mesa-ancho, 100%) - 2 * var(--touch-min) - 2 * var(--space-5)); padding: 0 var(--space-1) 0 var(--space-4);
+  background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-l); font-size: 14px; line-height: 18px;
+}
+.bl-faltan > span { min-width: 0; overflow-wrap: anywhere; }
+.bl-faltan > .bl-boton { flex: none; min-height: var(--touch-min); padding: 0 var(--space-3); background: transparent; border-color: transparent; color: var(--hud-ink); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.bl-faltan > .bl-boton:focus-visible { outline: 3px solid var(--accent); outline-offset: -4px; }
+/* En el iPad vertical con el árbol abierto, lo libre es lo que queda a su derecha. */
+body[data-clase="M"] #bl-app:has(> .bl-paleta[data-ve="arbol"]:not([hidden])) :is(.bl-corte, .bl-faltan) { left: calc(var(--panel-lateral) + 2 * var(--space-3)); right: var(--space-3); max-width: calc(100% - var(--panel-lateral) - 3 * var(--space-3)); margin-inline: auto; transform: none; }
+body[data-clase="M"] #bl-app:has(> .bl-paleta[data-ve="arbol"]:not([hidden])) .bl-faltan { left: calc(var(--panel-lateral) + var(--touch-min) + 3 * var(--space-3)); right: calc(var(--panel-lateral) + 2 * var(--space-3)); max-width: none; }
