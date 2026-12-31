@@ -48,8 +48,8 @@ async function probar(nav, t, carros) {
   };
   /** Abre también «Más cifras» y «No aplican todavía». */
   const todas = async () => {
-    for (let i = 0; i < 3 && (await ve(`${PANEL} button[aria-expanded="false"]`)); i++) await tocar(`${PANEL} button[aria-expanded="false"]`);
-    await page.evaluate((x) => [...document.querySelectorAll(`${x} button[aria-expanded]`)].at(-1)?.scrollIntoView({ block: 'end' }), PANEL);
+    for (let i = 0; i < 3 && (await ve(`${PANEL} .bl-insp-sec__cab[aria-expanded="false"]`)); i++) await tocar(`${PANEL} .bl-insp-sec__cab[aria-expanded="false"]`);
+    await page.evaluate((x) => [...document.querySelectorAll(`${x} .bl-cifra[data-nombre="autonomiaCombustible"], ${x} [data-sec="no-aplican"]`)].at(-1)?.scrollIntoView({ block: 'end' }), PANEL);
   };
   const abrir = async (g) => {
     for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
