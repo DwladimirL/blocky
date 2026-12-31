@@ -134,13 +134,19 @@ async function probar(nav, t) {
         const v = [];
         for (let dx = -210; dx <= 210; dx += 7) for (let dy = -210; dy <= 210; dy += 7) v.push([dx, dy]);
         v.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+        const es = (x, y) => {
+          const h = alli(x, y, con);
+          return h && h.ref.pieza === u && e.nombreDeReferencia(g, def, h.ref, h.hueco).startsWith(n);
+        };
+        let alBorde = null;
         for (const [dx, dy] of v) {
           const [x, y] = [p.x + dx, p.y + dy];
-          if (document.elementFromPoint(x, y) !== escena.lienzo) continue;
-          const h = alli(x, y, con);
-          if (h && h.ref.pieza === u && e.nombreDeReferencia(g, def, h.ref, h.hueco).startsWith(n)) return { x, y };
+          if (document.elementFromPoint(x, y) !== escena.lienzo || !es(x, y)) continue;
+          // Mejor donde también lo es alrededor: al borde de dos cosas, medio píxel cambia lo tocado.
+          if ([[3, 0], [-3, 0], [0, 3], [0, -3]].every(([a, b]) => es(x + a, y + b))) return { x, y };
+          alBorde ??= { x, y };
         }
-        return null;
+        return alBorde;
       },
       [uid, nombre, antes, t.tactil],
     );
