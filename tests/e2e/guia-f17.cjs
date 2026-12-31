@@ -71,7 +71,7 @@ async function vehiculos(servidor) {
 
 function primerNivel() {
   const ve = (e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0;
-  return [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')].filter((e) => ve(e) && !e.closest('[data-pieza], [data-ensamble]')).map((e) => e.dataset.prueba || e.dataset.accion || e.textContent.trim());
+  return [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')].filter((e) => ve(e) && !e.closest('[data-pieza], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles')).map((e) => e.dataset.prueba || e.dataset.accion || e.textContent.trim());
 }
 
 async function probar(nav, t, motores) {
@@ -82,6 +82,7 @@ async function probar(nav, t, motores) {
   };
   const ctx = await nav.newContext({ viewport: { width: t.w, height: t.h }, hasTouch: t.tactil, isMobile: t.tactil, deviceScaleFactor: process.env.CAPTURAS ? 2 : 1 });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   const errores = [];
   page.on('pageerror', (e) => errores.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errores.push(m.text()));

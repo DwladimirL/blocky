@@ -57,13 +57,18 @@
 .bl-insp .bl-insp-cifra.bl-cifra--abierta > .bl-cifra__mueve { display: block; }
 .bl-insp .bl-insp-cifra[data-nombre="Tamaño"] .bl-cifra__estimada { display: none; }
 
-/* — Qué se ve — con algo elegido, sus secciones; las pestañas «Camino» y «Marchas» siguen mandando sobre su sitio. */
-#bl-app .bl-insp.bl-insp[data-mira="pieza"] > :is(.bl-stats__cuerpo.bl-stats__cuerpo, .bl-datos-ruedas) { display: none; }
+/* — Qué se ve — con algo elegido, sus secciones; las pestañas «Camino» y «Marchas» siguen mandando sobre su sitio.
+   Lo suelto se avisa siempre, y al jalar para separar se ven las cifras del vehículo, que son las que cambian. */
+#bl-app:not([data-separar]) .bl-insp[data-mira="pieza"] > .bl-stats__cuerpo > :not(.bl-stats-sueltas) { display: none; }
+#bl-app:not([data-separar]) .bl-insp.bl-insp[data-mira="pieza"] > .bl-datos-ruedas { display: none; }
+#bl-app[data-separar] .bl-insp > .bl-insp-cosas { display: none; }
 .bl-insp:is([data-mira="vehiculo"], [data-pestana="camino"], [data-pestana="marchas"], .bl-stats--plegado) > .bl-insp-cosas { display: none; }
 body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-insp-cosas, body[data-clase="M"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-insp-cosas { display: none; }
-/* Con una pieza en la mano, lo que cambia se ve aunque su sección esté plegada. */
-#bl-app[data-mano] .bl-insp-sec__cuerpo[hidden]:has(.bl-cifra--mano) { display: block; }
-#bl-app[data-mano] .bl-insp-sec__cuerpo[hidden] > :not(.bl-cifra--mano) { display: none; }
+/* El taller vacío explica qué saldrá aquí; con la primera pieza en la mano ya salen sus cifras. */
+#bl-app:not([data-mano]) .bl-insp-vacio, #bl-app[data-mano] [data-prueba="panel-vacio"] { display: none; }
+/* Con una pieza en la mano o al separar, lo que cambia se ve aunque su sección esté plegada. */
+#bl-app:is([data-mano], [data-separar]) .bl-insp-sec__cuerpo[hidden]:has(.bl-cifra--mano) { display: block; }
+#bl-app:is([data-mano], [data-separar]) .bl-insp-sec__cuerpo[hidden] > :not(.bl-cifra--mano) { display: none; }
 
 /* — Mientras se lee un plano — */
 .bl-insp-carga { display: none; padding: 0 var(--space-4) var(--space-3); font-size: 14px; color: var(--ink-muted); }

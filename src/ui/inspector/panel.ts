@@ -218,7 +218,11 @@ export class Inspector {
   }
 
   private htmlHoja(hoja: HojaStats, extra: ExtraHoja): string {
-    if (!extra.piezas) return '<div class="bl-insp-nota" data-prueba="panel-vacio"><b>Sin piezas todavía</b><p>Pon la primera desde «Piezas»: aquí saldrán su masa, su potencia y hasta dónde llega.</p></div>';
+    if (!extra.piezas) return `<div class="bl-insp-nota" data-prueba="panel-vacio"><b>Sin piezas todavía</b><p>Pon la primera desde «Piezas»: aquí saldrán su masa, su potencia y hasta dónde llega.</p></div><div class="bl-insp-vacio">${this.htmlGrupos(hoja, extra)}</div>`;
+    return this.htmlGrupos(hoja, extra);
+  }
+
+  private htmlGrupos(hoja: HojaStats, extra: ExtraHoja): string {
     try {
       const f = this.fuente!;
       const g = gruposDeCifras({ hoja, grafo: f.grafo(), def: f.def, conPropulsor: extra.conPropulsor ?? false, conMotor: extra.conMotor ?? false });

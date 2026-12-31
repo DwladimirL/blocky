@@ -60,6 +60,7 @@ async function recorrido(navegador, t, datos) {
   console.log(`\n— ${t.id} (${t.tactil ? 'dedo' : 'ratón y teclado'}) —`);
   const ctx = await navegador.newContext({ viewport: { width: t.w, height: t.h }, hasTouch: t.tactil, isMobile: t.tactil, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   page.on('pageerror', (e) => errores.push(`${t.id}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errores.push(`${t.id} consola: ${m.text()}`));
   let n = 0;
@@ -183,13 +184,14 @@ async function recorrido(navegador, t, datos) {
   await tecla('Digit5');
   await esperar(1500);
   {
-    const { p, q } = await afuera('r1', t.tactil ? 160 : 120);
+    // F20: las columnas miden más y el vehículo queda centrado entre las dos: a 120 px el arrastre empezaba encima del panel.
+    const { p, q } = await afuera('r1', t.tactil ? 160 : 100);
     await arrastrar(q, p, { mantener: true });
     if (t.tactil) {
       await tocar('[data-prueba="ctx-elegirMas"]');
       await tocar('[data-prueba="ctx-elegirCaja"]');
     }
-    const b = await afuera('r2', t.tactil ? 160 : 120);
+    const b = await afuera('r2', t.tactil ? 160 : 100);
     await arrastrar(b.q, b.p);
     if (t.tactil) await tocar('[data-prueba="ctx-elegirMas"]');
   }
