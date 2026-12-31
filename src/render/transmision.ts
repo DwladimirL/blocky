@@ -10,6 +10,8 @@ import type { PapelTransmision, TelemetriaTransmision } from '../contratos/trans
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { bridasPuestas } from '../editor/conectores/cadena';
 import { arbolesDeGiro, esUnionDeBridas } from '../transmision';
+import { enEje, TIPO_BRIDA_CHICA, TIPO_COLLARIN, TIPO_EJE_CHICO } from '../transmision/caja-armada';
+import { girosDeCaja } from '../editor/mesa/caja';
 import { colliderEscalado, cuaternionDe, type BuscarDef } from '../vehiculo/geometria';
 import { Silueta, type PiezaSilueta } from './silueta';
 
@@ -89,10 +91,21 @@ const juntas = (partes: readonly BufferGeometry[]): BufferGeometry => {
   return r;
 };
 
+/** La forma de las dos piezas que hacen una caja armada (F19, D-177), en su marco; null si es otra. El collarín lleva sus garras a los dos lados y la ranura de la horquilla; la brida, sus tornillos hacia afuera. Pura. */
+export function geometriaDeCajaArmada(tipo: string): BufferGeometry | null {
+  const alrededor = (n: number, f: (i: number) => BufferGeometry) => Array.from({ length: n }, (_, i) => f(i).rotateZ((2 * Math.PI * i) / n));
+  if (tipo === TIPO_COLLARIN) {
+    const garras = (s: 1 | -1) => alrededor(6, () => caja(0.009, 0.009, 0.0045, [0.0195, 0, s * 0.01025]));
+    return juntas([tubo(-0.008, -0.004, 0.025), tubo(-0.004, 0.004, 0.0185), tubo(0.004, 0.008, 0.025), ...garras(1), ...garras(-1)]);
+  }
+  if (tipo === TIPO_BRIDA_CHICA) return juntas([tubo(-0.0125, 0.002, 0.016), tubo(0.002, 0.009, 0.03, 0.03, 28), ...alrededor(4, () => tubo(0.009, 0.0125, 0.004, 0.004, 6).translate(0.022, 0, 0))]);
+  return null;
+}
+
 /** La forma de una pieza de la transmisión en su marco, dentro de su caja de choque; null si la definición no lo es. Una sola malla, así que no suma llamadas de dibujo. Pura. */
 export function geometriaDeTransmision(def: DefinicionPieza | undefined, p: PiezaColocada): BufferGeometry | null {
   const papel = def?.piezaTransmision?.papel;
-  if (!def || !papel) return null;
+  if (!def || !papel) return def ? geometriaDeCajaArmada(def.id) : null;
   const c = colliderEscalado(def, p);
   return c.tipo === 'caja' ? juntas(partesDe(papel, p, ...c.medidas)) : null;
 }
@@ -175,6 +188,43 @@ function conRaya(g: BufferGeometry, base: Color, raya: Color): BufferGeometry {
   return g.setAttribute('color', new BufferAttribute(color, 3));
 }
 
+/** A qué velocidad gira la entrada de una caja en la mesa, en grados por segundo: despacio, para contar vueltas. */
+const GRADOS_POR_S = 45;
+
+interface GiraEnMesa {
+  uid: Uid;
+  grados: number;
+  eje: Vector3;
+  punto: Vector3;
+}
+interface TinteDeCaja {
+  color: 'fijo' | 'suelto' | 'collarin' | 'eje';
+  centro: 'cuna' | 'aro' | null;
+}
+/** Qué color y qué centro lleva cada pieza chica de una caja que se arma: la de un conjunto con un collarín, una brida o un engranaje fijo a su eje. Las demás se quedan como siempre. Pura. */
+export function tintesDeCaja(grafo: GrafoVehiculo): Map<Uid, TinteDeCaja> {
+  const r = new Map<Uid, TinteDeCaja>();
+  const fijas = new Set(grafo.uniones.flatMap((u) => (u.conector?.fijoAlEje ? [enEje(u)?.pieza] : [])));
+  const conCaja = new Set(grafo.piezas.flatMap((p) => (p.tipo === TIPO_COLLARIN || p.tipo === TIPO_BRIDA_CHICA || fijas.has(p.uid) ? [p.conjunto] : [])));
+  if (!conCaja.size) return r;
+  const enUnEje = new Set(grafo.uniones.map((u) => enEje(u)?.pieza));
+  for (const p of grafo.piezas) {
+    if (!conCaja.has(p.conjunto)) continue;
+    if (p.tipo === TIPO_COLLARIN) r.set(p.uid, { color: 'collarin', centro: null });
+    else if (p.tipo === TIPO_BRIDA_CHICA || p.tipo === TIPO_EJE_CHICO) r.set(p.uid, { color: 'eje', centro: null });
+    else if (p.tipo === 'engranaje-chico' && enUnEje.has(p.uid)) r.set(p.uid, fijas.has(p.uid) ? { color: 'fijo', centro: 'cuna' } : { color: 'suelto', centro: 'aro' });
+  }
+  return r;
+}
+
+/** Los vértices que iban de un color pasan a otro: el aro de los agujeros es del color de su pieza. */
+function repintarVertices(g: BufferGeometry, de: Color, a: Color): void {
+  const c = g.getAttribute('color') as BufferAttribute | undefined;
+  if (!c) return;
+  for (let i = 0; i < c.count; i++) if (Math.abs(c.getX(i) - de.r) + Math.abs(c.getY(i) - de.g) + Math.abs(c.getZ(i) - de.b) < 1e-3) c.setXYZ(i, a.r, a.g, a.b);
+  c.needsUpdate = true;
+}
+
 export class DibujoTransmision {
   /** Lo que está en la escena. No se toca con el rayo de las piezas, que solo mira el vehículo. */
   readonly grupo = new Group();
@@ -188,6 +238,14 @@ export class DibujoTransmision {
   private partidas: Uid[] = [];
   private giran: Gira[] = [];
   private rpm = new Map<Uid, number>();
+  /** De qué color va cada pieza de una caja que se arma, y qué lleva en el centro: por pintar en cuanto el taller ponga las mallas. */
+  private porPintar = new Map<Uid, TinteDeCaja>();
+  /** Lo que gira de las cajas de la mesa por cada grado de su entrada, y las mallas de cada una con la pose en que se armaron. */
+  private enMesa: GiraEnMesa[] = [];
+  private mallasDeMesa: { m: Object3D; posicion: Vector3; giro: Quaternion; de: GiraEnMesa }[] | null = null;
+  private entradaGrados = 0;
+  /** La mesa está abierta y nadie lleva una pieza en la mano: las cajas reconocidas giran despacio. */
+  girarEnMesa = false;
 
   constructor() {
     this.grupo.name = 'bl-transmision';
@@ -197,6 +255,9 @@ export class DibujoTransmision {
 
   /** El taller volvió a armar el vehículo con este grafo (entero, también con la mesa abierta). */
   enTaller(grafo: GrafoVehiculo, def: BuscarDef): void {
+    this.porPintar = tintesDeCaja(grafo);
+    this.mallasDeMesa = null;
+    this.enMesa = [...girosDeCaja(grafo, def, 1)].map(([uid, g]) => ({ uid, grados: g.grados, eje: new Vector3(...g.eje), punto: new Vector3(...g.punto) }));
     this.semiejes.geometry.dispose();
     const ejes = grafo.piezas.some((p) => def(p.tipo)?.piezaTransmision?.papel === 'diferencial') ? semiejesDe(grafo, def) : [];
     this.semiejes.visible = ejes.length > 0;
@@ -294,9 +355,71 @@ export class DibujoTransmision {
   /** Antes de dibujar cada cuadro. `pasaronS`: el tiempo desde el anterior, en s. */
   cuadro(pasaronS: number): void {
     if (this.partidas.length) this.partirRotas();
+    if (this.porPintar.size) this.pintarCajas();
+    this.girarCajas(pasaronS);
     for (const g of this.giran) {
       const rad = ((this.rpm.get(g.motor) ?? 0) * g.porCardan * Math.PI * pasaronS) / 30;
       if (rad) g.malla.rotateZ(Math.sign(rad) * Math.min(Math.abs(rad), TOPE_GIRO_RAD));
+    }
+  }
+
+  /** Las mallas de las piezas que acaba de armar el taller, con sus bordes, que van justo detrás de cada una. */
+  private *mallas(): Generator<{ m: Mesh; uid: Uid; bordes: LineSegments | null }> {
+    for (const raiz of this.grupo.parent?.children ?? []) {
+      if (raiz === this.grupo || !(raiz instanceof Group) || !raiz.visible) continue;
+      for (const [i, m] of raiz.children.entries()) {
+        const uid = m.userData.uid as Uid | undefined;
+        const detras = raiz.children[i + 1];
+        if (m instanceof Mesh && uid !== undefined) yield { m, uid, bordes: detras instanceof LineSegments ? detras : null };
+      }
+    }
+  }
+
+  /** Lo fijo a su eje va de un color y con una cuña cuadrada; lo que gira suelto, de otro y con un aro redondo (`CajaArmada.md`). */
+  private pintarCajas(): void {
+    const colores = { fijo: token('--piece-motor', '#e06f2a'), suelto: token('--piece-mechanism', '#5b4fc4'), collarin: token('--accent', '#f2b705'), eje: token('--riel', '#9aa3ab') };
+    const natural = token('--piece-structure', '#d8cfc0');
+    for (const { m, uid } of this.mallas()) {
+      const t = this.porPintar.get(uid);
+      if (!t) continue;
+      const mat = m.material as MeshToonMaterial;
+      const era = mat.color.clone();
+      // Elegida o marcada, sigue viéndose la marca.
+      const marcada = Math.abs(era.r - natural.r) + Math.abs(era.g - natural.g) + Math.abs(era.b - natural.b) > 0.01;
+      mat.color.copy(marcada ? era.clone().lerp(colores[t.color], 0.35) : colores[t.color]);
+      m.userData.colorBase = mat.color.clone();
+      for (const h of m.children) if (h.userData.esAgujero && h instanceof Mesh) repintarVertices(h.geometry as BufferGeometry, era, mat.color);
+      if (!t.centro) continue;
+      m.geometry.computeBoundingBox();
+      const z = m.geometry.boundingBox!.max.z + 0.004;
+      const forma = t.centro === 'cuna' ? new BoxGeometry(0.036, 0.036, 2 * z) : new CylinderGeometry(0.0205, 0.0205, 2 * z, 24).rotateX(Math.PI / 2);
+      const centro = new Mesh(forma, new MeshToonMaterial({ color: t.centro === 'cuna' ? colores.eje : mat.color }));
+      centro.add(new LineSegments(new EdgesGeometry(forma, 30), new LineBasicMaterial({ color: token('--world-outline', '#1a2026') })));
+      // No se toca: se toca su pieza.
+      for (const x of [centro, ...centro.children]) x.raycast = () => {};
+      m.add(centro);
+    }
+    this.porPintar = new Map();
+  }
+
+  /** Las cajas de la mesa giran despacio, cada pieza lo suyo: en neutro la salida se queda quieta. Quien pidió menos movimiento las ve quietas. */
+  private girarCajas(pasaronS: number): void {
+    if (!this.enMesa.length) return;
+    const gira = this.girarEnMesa && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!gira && !this.entradaGrados) return;
+    if (!this.mallasDeMesa) {
+      const de = new Map(this.enMesa.map((x) => [x.uid, x]));
+      this.mallasDeMesa = [...this.mallas()].flatMap(({ m, uid, bordes }) => {
+        const suyo = de.get(uid);
+        return suyo ? [m, ...(bordes ? [bordes] : [])].map((x) => ({ m: x, posicion: x.position.clone(), giro: x.quaternion.clone(), de: suyo })) : [];
+      });
+    }
+    this.entradaGrados = gira ? (this.entradaGrados + GRADOS_POR_S * Math.min(pasaronS, 0.1)) % 36000 : 0;
+    const q = new Quaternion();
+    for (const { m, posicion, giro, de } of this.mallasDeMesa) {
+      q.setFromAxisAngle(de.eje, (this.entradaGrados * de.grados * Math.PI) / 180);
+      m.quaternion.copy(q).multiply(giro);
+      m.position.copy(posicion).sub(de.punto).applyQuaternion(q).add(de.punto);
     }
   }
 

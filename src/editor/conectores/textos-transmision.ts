@@ -36,7 +36,7 @@ export function comoEsLaCaja(d: DatosDeCaja): string {
 export function medidaDe(g: GrafoVehiculo, def: BuscarDef, uid: Uid): string | null {
   const p = g.piezas.find((x) => x.uid === uid);
   const armada = cajasArmadas(g, def).find((c) => c.caja.entrada === uid);
-  if (armada) return comoEsLaCaja(armada);
+  if (armada) return `Mi caja · ${comoEsLaCaja(armada)}`;
   const papel = p && papelDeTransmision(p.tipo);
   if (!papel) return null;
   const cadena = cadenasDe(g, def).find((c) => c.puestas[papel] === uid);

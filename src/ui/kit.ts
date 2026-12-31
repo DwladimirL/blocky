@@ -4,7 +4,9 @@
 import type { Uid, Vec3 } from '../contratos/comunes';
 import { hechasDe, juntarIguales, type EstadoPiezaKit, type PiezaKit } from '../contratos/kit';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { esFemenino, nombreCortoDeTipo } from '../editor/conectores/nombres';
+import { conArticulo, esFemenino, nombreCortoDeTipo } from '../editor/conectores/nombres';
+import { marchasEnTexto, piezasDeCajaEnPalabras } from '../editor/mesa/vista-caja';
+import { leerCajaDe } from '../transmision/caja-armada';
 import { estaMal, llevarPieza, nombreEnFrase, type AvanceKit } from '../kits';
 import { cajaOrientada, type BuscarDef } from '../vehiculo/geometria';
 import { escapar } from './cifras';
@@ -13,7 +15,7 @@ import { huecosDe } from './mesa';
 import './kit.css';
 
 /** Lo que hace cada botón del panel. */
-export type BotonKit = 'poner' | 'arreglar' | 'mesa' | 'girar' | 'probar' | 'otra-vez' | 'cerrar' | 'completar' | 'dejar-asi' | 'salir';
+export type BotonKit = 'poner' | 'arreglar' | 'mesa' | 'girar' | 'probar' | 'otra-vez' | 'cerrar' | 'completar' | 'dejar-asi' | 'salir' | 'marcha';
 
 export interface FilaKit {
   nombre: string;
@@ -52,13 +54,15 @@ export interface VistaKit {
   no: 'sin-unir' | 'otra-medida' | 'fuera' | 'otra' | null;
   atras: boolean;
   mesa: 'ida' | null;
+  /** De qué es, si tiene algo propio que mostrar (`[data-kit]`): una caja de cambios (F19). */
+  de: 'caja' | null;
 }
 
 export interface OpcionesVista {
   /** La etapa es de un conjunto y su mesa no está abierta. */
   faltaMesa: boolean;
   /** Qué ofrece un kit terminado. */
-  alListo: 'girar' | 'probar';
+  alListo: 'girar' | 'probar' | 'marcha';
   /** El kit se acaba de volver a abrir donde se dejó. */
   sigueDeAntes: boolean;
   /** La pieza del kit que va en la mano, por su uid en la referencia. */
@@ -123,6 +127,12 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
   const i = a.etapa ?? etapas.length - 1;
   const e = etapas[i]!;
   const laOcupa = new Set(etapas.flatMap((x) => x.piezas).flatMap((p) => (p.detalle?.tipo === 'ocupado' ? [p.detalle.pieza] : [])));
+  // El kit de una caja de cambios llama a cada pieza por lo que hace en ella, y dice para qué sirve (F19, `CajaArmada.md`).
+  const deCaja = piezasDeCajaEnPalabras(referencia, def);
+  const enFrase = (p: GrafoVehiculo['piezas'][number]): string => {
+    const suyo = deCaja?.get(p.uid)?.nombre;
+    return suyo ? conArticulo(suyo) : nombreEnFrase(def(p.tipo), p);
+  };
   const base: VistaKit = {
     nombre: referencia.nombre || 'Kit',
     hechas: a.hechas,
@@ -143,8 +153,11 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
     no: null,
     atras: false,
     mesa: null,
+    de: deCaja ? 'caja' : null,
   };
   if (a.listo || !a.sigue) {
+    const caja = op.alListo === 'marcha' ? leerCajaDe(armado, def, armado.piezas[0]?.conjunto ?? null)?.datos : null;
+    if (caja) return { ...base, tono: 'listo', titulo: 'Es una caja de cambios', texto: `${marchasEnTexto(caja)}. Cambia de marcha y mira cómo gira la salida.`, principal: { id: 'marcha', texto: 'Cambiar de marcha', tecla: '.' } };
     const gira = op.alListo === 'girar';
     return {
       ...base,
@@ -158,7 +171,8 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
   const cable = new Set(referencia.cables.flatMap((c) => [c.desde, c.hasta]));
   const nombreDe = (uid: Uid) => {
     const p = referencia.piezas.find((x) => x.uid === uid)!;
-    return nombreCortoDeTipo(def(p.tipo)?.nombre ?? p.tipo);
+    const suyo = deCaja?.get(uid)?.nombre;
+    return suyo ? mayuscula(suyo) : nombreCortoDeTipo(def(p.tipo)?.nombre ?? p.tipo);
   };
   // El cable entra con la que tiene la energía: es la que se anuncia con él.
   const conCable = (uid: Uid) => {
@@ -166,7 +180,11 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
     return cable.has(uid) && (!!d?.combustible || d?.categoria === 'bateria') ? ' con cable' : '';
   };
   const sigue = a.sigue;
-  const grupos = juntarIguales(e);
+  // Dos iguales que hacen cosas distintas van cada una en su fila: el eje de entrada y el de salida.
+  const grupos = juntarIguales(e).flatMap((g) => {
+    const nombres = [...new Set(g.piezas.map((p) => deCaja?.get(p.pieza)?.nombre))];
+    return nombres.length < 2 ? [g] : nombres.map((n) => g.piezas.filter((p) => deCaja!.get(p.pieza)!.nombre === n)).map((piezas) => ({ ...g, piezas, sinHacer: piezas.filter((p) => p.estado !== 'hecha').length }));
+  });
   const suGrupo = grupos.find((g) => g.piezas.some((p) => p.pieza === sigue.pieza))!;
   const filas = grupos.map((g): FilaKit => {
     const mal = g.piezas.filter(estaMal);
@@ -192,7 +210,7 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
   }
 
   const pieza = referencia.piezas.find((x) => x.uid === sigue.pieza)!;
-  const la = nombreEnFrase(def(pieza.tipo), pieza);
+  const la = enFrase(pieza);
   const fem = la.startsWith('la ');
   const lo = fem ? 'la' : 'lo';
   const una = `${fem ? 'una' : 'un'} ${la.replace(/^(la|el) /, '')}`;
@@ -201,7 +219,7 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
   const suyo = mal ? problema(a, referencia, armado, def, sigue, suGrupo.piezas.length) : null;
   const que = suGrupo.piezas.length > 1 ? una : la;
   const recien = i > 0 && !hechasDe(e) && !a.volvioAtras;
-  const texto = cuantasFaltan > 1 ? `Toca cualquiera de las ${cuantasFaltan} siluetas y se pone.` : `Toca su silueta y se pone. O arrástra${lo} desde la lista.`;
+  const texto = deCaja ? deCaja.get(sigue.pieza)!.frase : cuantasFaltan > 1 ? `Toca cualquiera de las ${cuantasFaltan} siluetas y se pone.` : `Toca su silueta y se pone. O arrástra${lo} desde la lista.`;
   const v: VistaKit = {
     ...base,
     filas,
@@ -214,7 +232,7 @@ export function vistaDeKit(a: AvanceKit, referencia: GrafoVehiculo, armado: Graf
   };
   if (op.enMano) {
     const m = referencia.piezas.find((x) => x.uid === op.enMano)!;
-    const suNombre = nombreEnFrase(def(m.tipo), m);
+    const suNombre = enFrase(m);
     const f = suNombre.startsWith('la ') ? 'la' : 'lo';
     return { ...v, tono: 'sigue', no: null, titulo: `${mayuscula(suNombre)} ya está en su lugar`, texto: `Colóca${f}, o lléva${f} a otro sitio.`, principal: null };
   }
@@ -375,6 +393,8 @@ export class PantallaKit {
         caja.dataset.etapa = String(v.etapa);
         caja.dataset.hechas = String(v.hechas);
         caja.toggleAttribute('data-listo', v.tono === 'listo');
+        if (v.de) caja.dataset.kit = v.de;
+        else delete caja.dataset.kit;
         if (marca.vuelta) caja.dataset.kitMesa = 'vuelta';
         else delete caja.dataset.kitMesa;
         if (!caja.isConnected) hueco.append(caja);

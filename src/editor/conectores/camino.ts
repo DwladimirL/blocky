@@ -87,7 +87,7 @@ export interface VistaCamino {
   irrompible: boolean;
   /** Las marchas de la caja, o las de fábrica si no está; sin cifras si el camino no llega. */
   relaciones: { nombre: string; relacion: number }[];
-  /** La caja es una armada en la mesa (D-177): `filas` la nombra «Mi caja». Sus piezas, para repararla entera; null con una comprada o sin caja. */
+  /** La caja es una armada en la mesa (D-177): su fila dice «Mi caja». Sus piezas, para repararla entera; null con una comprada o sin caja. */
   armada: readonly Uid[] | null;
   /** null con el camino cortado: entonces `sinCifras` dice por qué. */
   marchas: FilaMarcha[] | null;
@@ -183,7 +183,7 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
   let cortado = false;
   for (const papel of PAPELES_TRANSMISION) {
     const uid = puestas[papel];
-    const nombre = papel === 'caja' && armada ? 'Mi caja' : NOMBRE_PAPEL[papel];
+    const nombre = NOMBRE_PAPEL[papel];
     if (!uid) {
       if (completo) continue;
       filas.push({ papel, uid: null, e: 'falta', nombre, detalle: cortado ? 'falta' : 'falta: aquí se corta' });

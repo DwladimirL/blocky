@@ -15,6 +15,7 @@ import { nombreLibre } from '../planos/dibujo/importar';
 import type { PiezaSilueta } from '../render/silueta';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
 import { centroEn, PantallaKit, textoPista, vistaDeKit, enPlural, type BotonKit, type EscenaKit, type VistaKit } from '../ui/kit';
+import { leerCajaDe } from '../transmision/caja-armada';
 import { cajaPieza } from '../vehiculo/geometria';
 import { conjuntoParaBanco, verGirarConjunto } from './banco';
 import type { Contexto } from './contexto';
@@ -92,6 +93,9 @@ export function registrarKit(ctx: Contexto): void {
     return conjunto !== undefined && g.piezas.every((p) => p.conjunto === conjunto) && conjuntoParaBanco(g, def, conjunto) ? conjunto : null;
   };
 
+  /** Qué se hace con el kit terminado: verlo girar, cambiarle la marcha si es una caja (F19), o probarlo. */
+  const alListo = (a: AvanceKit): 'girar' | 'marcha' | 'probar' => (!a.listo ? 'probar' : queGira() !== null ? 'girar' : leerCajaDe(grafo(), def, taller.mesaAbierta)?.datos ? 'marcha' : 'probar');
+
   const abrirSuMesa = (a: AvanceKit): boolean => {
     if (a.conjunto === null || enSuSitio(a)) return true;
     const suyo = conjuntoArmado(a, a.conjunto);
@@ -113,6 +117,17 @@ export function registrarKit(ctx: Contexto): void {
       if (d) caja.union(cajaPieza(d, llevarPieza(a.marco, p)));
     }
     escena.enfocar(caja, true);
+  };
+
+  /** El kit de una caja de cambios se mira de costado y desde arriba, del lado de la salida (F19): así el collarín no queda detrás de los engranajes. */
+  const mirarLaCaja = (): void => {
+    const d = leerCajaDe(kit!.referencia, def, kit!.referencia.piezas[0]?.conjunto ?? null)?.datos;
+    if (!d || escena.vistaActual !== null) return;
+    const [de, a] = [d.ejeEntrada, d.ejeSalida].map((u) => new Vector3(...definida(u).posicion)) as [Vector3, Vector3];
+    const lado = a.sub(de).setY(0).normalize();
+    const { object, target } = escena.orbita;
+    const lejos = object.position.distanceTo(target);
+    object.position.copy(target).addScaledVector(new Vector3(lado.x, 0.9, lado.z).addScaledVector(new Vector3(-lado.z, 0, lado.x), 0.45).normalize(), lejos);
   };
 
   // — Poner, arreglar y completar —
@@ -320,6 +335,8 @@ export function registrarKit(ctx: Contexto): void {
         const r = conjunto === null ? null : verGirarConjunto(ctx, conjunto);
         return r && !r.ok ? ui.aviso(r.motivo, 'mal') : undefined;
       }
+      case 'marcha':
+        return entrada.pulsarUnaVez('cajaMarcha', 'toque');
       case 'probar':
         // Como «Probar ▶» de arriba: con piezas sueltas, avisa antes de entrar.
         return entrada.pulsarUnaVez('probar', 'toque');
@@ -346,11 +363,11 @@ export function registrarKit(ctx: Contexto): void {
     const luego = van
       ? van.comparacion.etapas.flatMap((e, i) => e.piezas.filter((p) => aqui(p) && (i > van.etapa! ? p.estado === 'falta' : i === van.etapa && p.estado === 'otra-medida')))
       : [];
-    const clave = van ? JSON.stringify([ahora.map((p) => p.pieza), luego.map((p) => p.pieza), van.marco, mesa]) : '';
+    const clave = van ? JSON.stringify([ahora.map((p) => p.pieza), luego.map((p) => p.pieza), van.sigue?.pieza, van.marco, mesa]) : '';
     if (clave === dibujada) return;
     dibujada = clave;
     const una = (p: PiezaKit): PiezaSilueta => ({ uid: p.pieza, pieza: llevarPieza(van!.marco, definida(p.pieza)), def: def(definida(p.pieza).tipo)! });
-    escena.silueta.dibujar(ahora.map(una), luego.map(una));
+    escena.silueta.dibujar(ahora.map(una), luego.map(una), van?.sigue?.pieza ?? null);
   };
 
   const loDeLaEscena = (a: AvanceKit, v: VistaKit): EscenaKit => {
@@ -386,7 +403,7 @@ export function registrarKit(ctx: Contexto): void {
     }
     if (!taller.piezaDeMano || !taller.guiada) enMano = null;
     dibujarSilueta(a);
-    const v = vistaDeKit(a, kit.referencia, grafo(), def, { faltaMesa: !a.listo && !enSuSitio(a) && a.conjunto !== null, alListo: a.listo && queGira() !== null ? 'girar' : 'probar', sigueDeAntes, enMano });
+    const v = vistaDeKit(a, kit.referencia, grafo(), def, { faltaMesa: !a.listo && !enSuSitio(a) && a.conjunto !== null, alListo: alListo(a), sigueDeAntes, enMano });
     pantalla.mostrar(v, taller.mesaAbierta !== null, loDeLaEscena(a, v), { vuelta: volvio });
     marcarLaMala(a);
   };
@@ -478,6 +495,7 @@ export function registrarKit(ctx: Contexto): void {
     hechasAntes = a.hechas;
     terminado = a.listo;
     taller.refrescar();
+    mirarLaCaja();
     if (a.conjunto !== null) abrirSuMesa(a);
     encuadrar(a);
     pintar();
@@ -526,13 +544,15 @@ export function registrarKit(ctx: Contexto): void {
   entrada.fijarConsultaF18('kit', (b) => {
     if (ctx.prueba || ctx.modoViaAbierto()) return false;
     if (b === 'kitAbrir') return true;
+    // Terminada la caja, «.» le cambia la marcha (F19).
+    if (kit && b === 'kitSiguiente' && alListo(avance()!) === 'marcha') return false;
     return !!kit && !taller.piezaDeMano && !pantalla.preguntando;
   });
   entrada.oirBoton('kitAbrir', () => document.dispatchEvent(new Event(EVENTO_ABRIR_KITS)));
   entrada.oirBoton('kitTomar', () => {
     const a = avance();
     if (!a) return;
-    if (a.listo) return hacer(queGira() !== null ? 'girar' : 'probar');
+    if (a.listo) return hacer(alListo(a));
     if (!enSuSitio(a) && a.conjunto !== null) return hacer('mesa');
     hacer(a.sigue && estaMal(a.sigue) ? 'arreglar' : 'poner');
   });

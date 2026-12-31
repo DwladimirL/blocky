@@ -139,7 +139,7 @@ describe('llevarla al carro', () => {
     expect(r.grafo.piezas.some((p) => p.tipo === 'caja-marchas')).toBe(false);
     const v = vistaDelCamino(r.grafo, def)!;
     expect(v.completo, JSON.stringify(v.ahora)).toBe(true);
-    expect(v.filas.find((f) => f.papel === 'caja')).toMatchObject({ nombre: 'Mi caja', detalle: expect.stringContaining('2 marchas, sin reversa'), e: 'ok' });
+    expect(v.filas.find((f) => f.papel === 'caja')).toMatchObject({ nombre: 'Caja', detalle: 'Mi caja · 2 marchas, sin reversa', e: 'ok' });
     expect(v.marchas!.map((m) => m.nombre)).toEqual(['1.ª', '2.ª']);
     expect(v.relaciones.map((m) => m.relacion)).toEqual([2, 1]);
     // Se queda quieta: otro cambio del vehículo no la mueve.
