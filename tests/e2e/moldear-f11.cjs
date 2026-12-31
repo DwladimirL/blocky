@@ -124,6 +124,8 @@ async function tarea(nav, t) {
   const yMax0 = Math.max(...(g.piezas[0]?.malla?.vertices.map((v) => v.p[1]) ?? [0]));
   // 8. La pestaña Caja (la crea alrededor del Bloque).
   await sel('[data-prueba="hoja-pestana-caja"]', 'pestaña Caja');
+  // F23 (PasosPieza.md, PP7): el bisel y el hueco son pasos; esculpir con la caja pide juntarlos antes. Cuenta como un paso más de la tarea.
+  await sel('[data-prueba="juntar-si"]', 'Juntar y esculpir');
   await esperar(400);
   // 9–10. Un punto de arriba de la caja (el del medio de arriba) y arrastrarlo +250 mm por su vertical.
   const punto = await page.evaluate(() => {

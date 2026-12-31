@@ -7,6 +7,7 @@ import { problemaDePaso } from '../../../src/contratos/pasos';
 import type { PlanoCara, Rasgo } from '../../../src/contratos/rasgos';
 import type { DibujoVivo } from '../../../src/editor/dibujo/controlador';
 import { dibujosDe, piezaConDibujos } from '../../../src/editor/dibujo/cambio';
+import { listaDe } from '../../../src/editor/pasos';
 import type { OperacionAplicada } from '../../../src/ui/modelar/operar';
 import { avanceEnRecta, puntoGirado } from '../../../src/ui/modelar/operar';
 import { htmlBarraOperar, htmlPanelOperar, textoPeso } from '../../../src/ui/modelar/operar-panel';
@@ -103,7 +104,9 @@ describe('Repetir', () => {
     expect(t.o.estado()!.motivo?.id).toBe('original');
     t.o.saltarCopia(2);
     expect(t.o.listo().ok).toBe(true);
-    expect(dibujosDe(t.ver())).toHaveLength(5);
+    // Desde BL-T23-PASOS las copias no son dibujos sueltos: es un paso que nombra el dibujo, y guarda las copias.
+    expect(dibujosDe(t.ver())).toHaveLength(1);
+    expect(listaDe(t.ver()).at(-1)).toMatchObject({ tipo: 'repetir', que: 'r1', patron: { clase: 'circulo', cantidad: 5 } });
   });
 
   it('se queda en las que caben y lo dice', async () => {

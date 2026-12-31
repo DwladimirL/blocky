@@ -9,6 +9,7 @@ import { DETALLES_HOJA, FORMAS_HOJA, IMANES_MM, NOMBRE_HERRAMIENTA_DIBUJO, type 
 import { medidasDeForma } from '../../catalogo/malla/rasgos';
 import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja, instalarHoja, masAbierto } from '../barra-contextual';
 import { escapar } from '../cifras';
+import { htmlListaMedidas } from './medidas';
 import { htmlDelta } from './hoja-modelar';
 import { pedirOperar } from './puente-operar';
 import '../forma.css';
@@ -171,7 +172,7 @@ export function htmlHojaDibujar(e: EstadoDibujar, pestanas: readonly PestanaMode
     e.destino === 'nueva'
       ? `<p class="bl-malla__aviso" data-destino="nueva" data-prueba="dib-nueva">Sale una pieza nueva: queda unida a la cara.${d ? '' : ' <button type="button" class="bl-boton" data-dib="vista" data-prueba="dib-vista-exacta">En una vista exacta</button>'}</p>`
       : '';
-  return `${cabeza}${ayuda}${formas}${falla}${nota}${malla}${nueva}${hondo}${medidas}${cifras}<div class="bl-dib__botones">${botones}${htmlBotonMas(contarControles(avanzado), abierto)}</div>${htmlAvanzado(avanzado)}${pie}`;
+  return `${cabeza}${ayuda}${formas}${falla}${nota}${malla}${nueva}${hondo}${medidas}${cifras}<div class="bl-dib__botones">${botones}${htmlBotonMas(contarControles(avanzado), abierto)}</div>${htmlAvanzado(avanzado)}${e.medidas ? `<div class="bl-dib__medidas" data-prueba="dib-medidas"><div class="bl-dib__grupo">Medidas</div>${htmlListaMedidas(e.medidas)}</div>` : ''}${pie}`;
 }
 
 export class HojaDibujar {
