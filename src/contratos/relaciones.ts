@@ -28,7 +28,8 @@ export interface Referencia {
 }
 
 /**
- * `concentrica`: el mismo eje. `coincidente`: pegadas (dos caras en el mismo plano, un punto o un borde sobre una cara, dos puntos juntos). `distancia`: paralelas y a una medida.
+ * `concentrica`: el mismo eje. `coincidente`: pegadas (dos caras en el mismo plano, un punto o un borde sobre una cara, dos puntos juntos); entre una cara y el
+ * eje de un cilindro macizo, el cilindro la toca con su costado, y el de un agujero queda dentro de ella. `distancia`: paralelas y a una medida, que en un eje se cuenta desde su línea de en medio.
  * `paralela`: miran igual, sin fijar dónde. `angulo`: inclinadas una respecto de la otra, sin fijar dónde.
  */
 export type TipoRelacion = 'concentrica' | 'coincidente' | 'distancia' | 'paralela' | 'angulo';
@@ -88,8 +89,8 @@ export function relacionesPosibles(a: ClaseReferencia, b: ClaseReferencia): Tipo
   if (a === 'punto' && b === 'punto') return ['coincidente', 'distancia'];
   const conEje = a === 'eje' || b === 'eje';
   if (a === 'punto' || b === 'punto') return conEje ? ['concentrica', 'distancia'] : ['coincidente', 'distancia'];
-  if (esLinea(a) && esLinea(b)) return [conEje ? 'concentrica' : 'coincidente', 'distancia', 'paralela', 'angulo'];
-  return ['coincidente', 'distancia', 'paralela', 'angulo'];
+  if (esLinea(a) && esLinea(b)) return [conEje ? 'concentrica' : 'coincidente', 'paralela', 'distancia', 'angulo'];
+  return a === b ? ['coincidente', 'distancia', 'paralela', 'angulo'] : ['coincidente', 'paralela', 'angulo', 'distancia'];
 }
 
 /** El ángulo más grande que admite una relación `angulo` entre esas dos cosas, en grados. Pura. */
