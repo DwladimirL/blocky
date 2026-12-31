@@ -6,6 +6,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import type { EstadoRelacion, TipoRelacion } from '../contratos/relaciones';
+import { NOTA_DE_ESTADO } from '../editor/relacionar';
 import type { ReferenciaPuesta } from '../relaciones/referencia';
 import './relacionar.css';
 
@@ -388,7 +389,7 @@ function fila(f: FilaRelacion, acciones: AccionesSeccion): HTMLElement {
   const textos = nuevo('span', 'bl-relacion__textos');
   const nombre = nuevo('b', 'bl-relacion__nombre', f.nombre);
   textos.append(nombre, nuevo('small', 'bl-relacion__tocadas', f.tocadas));
-  const estado = { cumple: '', apagada: 'apagada', perdida: 'perdida', choca: 'movida' }[f.estado];
+  const estado = NOTA_DE_ESTADO[f.estado];
   if (estado) nombre.after(nuevo('span', 'bl-relacion__estado', estado));
   const encendida = f.estado !== 'apagada';
   const interruptor = boton('', 'relacion-interruptor', () => acciones.encender(f.id, !encendida), 'bl-relacion__interruptor');

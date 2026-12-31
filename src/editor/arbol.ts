@@ -4,9 +4,12 @@ import type { Uid } from '../contratos/comunes';
 import { nombresDePiezas } from '../contratos/nombres';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { estadoDeRelaciones } from '../relaciones/resolver';
+import { piezasSinUnir } from '../vehiculo/unido';
 import { nombreCortoDeTipo } from './conectores/nombres';
+import { libertadDe, medidaEnTexto, nombreDeRelacion, NOTA_DE_ESTADO } from './relacionar';
 
-export type ClaseFila = 'raiz' | 'conjunto' | 'iguales' | 'pieza' | 'relaciones';
+export type ClaseFila = 'raiz' | 'conjunto' | 'iguales' | 'pieza' | 'relaciones' | 'relacion';
 
 export interface NodoArbol {
   /** Estable mientras exista: sirve para recordar qué está abierto. */
@@ -16,10 +19,12 @@ export interface NodoArbol {
   nombre: string;
   /** El tipo de la pieza (o de las iguales); null en lo demás. */
   tipo: string | null;
-  /** Todas las piezas de dentro. */
+  /** Todas las piezas de dentro; en una relación, la que se movió para cumplirla. */
   uids: readonly Uid[];
   /** Cuántas piezas; en «Relaciones», cuántas relaciones. */
   cuantas: number;
+  /** Lo que le pasa, en una palabra: «suelta» o «le falta» en una pieza, «apagada», «movida» o «perdida» en una relación. Sin nada, está bien. */
+  nota?: string;
   hijos: readonly NodoArbol[];
   padre: NodoArbol | null;
 }
@@ -68,6 +73,12 @@ export function arbolDe(grafo: Readonly<GrafoVehiculo>, def: BuscarDef): NodoArb
   const nombreDe = (p: PiezaColocada) => (p.nombre ? nombres.get(p.uid)! : porTipo.get(p.tipo) === 1 ? deTipo(p.tipo) : nombreCortoDeTipo(nombres.get(p.uid)!));
 
   const nodo = (clave: string, clase: ClaseFila, nombre: string, tipo: string | null, piezas: readonly PiezaColocada[], padre: NodoArbol | null): NodoArbol => ({ clave, clase, nombre, tipo, uids: piezas.map((p) => p.uid), cuantas: piezas.length, hijos: [], padre });
+  const notas = notasDePiezas(grafo, def);
+  const hoja = (p: PiezaColocada, padre: NodoArbol): NodoArbol => {
+    const n = nodo(`p:${p.uid}`, 'pieza', nombreDe(p), p.tipo, [p], padre);
+    const nota = notas.get(p.uid);
+    return nota ? { ...n, nota } : n;
+  };
   const hojas = (piezas: readonly PiezaColocada[], padre: NodoArbol, donde: string): NodoArbol[] => {
     const grupos = new Map<string, PiezaColocada[]>();
     for (const p of piezas) {
@@ -77,7 +88,7 @@ export function arbolDe(grafo: Readonly<GrafoVehiculo>, def: BuscarDef): NodoArb
       else grupos.set(f, [p]);
     }
     return [...grupos].map(([firma, de]) => {
-      if (de.length === 1) return nodo(`p:${de[0]!.uid}`, 'pieza', nombreDe(de[0]!), de[0]!.tipo, de, padre);
+      if (de.length === 1) return hoja(de[0]!, padre);
       const g = nodo(`i:${donde}:${firma}`, 'iguales', enPlural(deTipo(de[0]!.tipo)), de[0]!.tipo, de, padre);
       return { ...g, get hijos() {
         return hijosDe(this, de);
@@ -88,7 +99,7 @@ export function arbolDe(grafo: Readonly<GrafoVehiculo>, def: BuscarDef): NodoArb
   const armadas = new Map<string, NodoArbol[]>();
   const hijosDe = (g: NodoArbol, de: readonly PiezaColocada[]): NodoArbol[] => {
     let h = armadas.get(g.clave);
-    if (!h) armadas.set(g.clave, (h = de.map((p) => nodo(`p:${p.uid}`, 'pieza', nombreDe(p), p.tipo, [p], g))));
+    if (!h) armadas.set(g.clave, (h = de.map((p) => hoja(p, g))));
     return h;
   };
 
@@ -103,7 +114,32 @@ export function arbolDe(grafo: Readonly<GrafoVehiculo>, def: BuscarDef): NodoArb
     return n;
   });
   raiz.hijos = [...conjuntos, ...hojas(sueltas, raiz, '')];
-  return [raiz, { ...nodo(CLAVE_RELACIONES, 'relaciones', 'Relaciones', null, [], null), cuantas: grafo.relaciones?.length ?? 0 }];
+  return [raiz, nodoRelaciones(grafo, def)];
+}
+
+/** «Relaciones» y sus filas: tocar una elige la pieza que se movió para cumplirla. No va en `uids` del nodo: tocar «Relaciones» no elige nada. */
+function nodoRelaciones(grafo: Readonly<GrafoVehiculo>, def: BuscarDef): NodoArbol {
+  const relaciones = grafo.relaciones ?? [];
+  const n: NodoArbol = { clave: CLAVE_RELACIONES, clase: 'relaciones', nombre: 'Relaciones', tipo: null, uids: [], cuantas: relaciones.length, hijos: [], padre: null };
+  if (!relaciones.length) return n;
+  const estados = estadoDeRelaciones(grafo, def, relaciones);
+  n.hijos = relaciones.map((r): NodoArbol => {
+    const medida = medidaEnTexto(r);
+    const nota = NOTA_DE_ESTADO[estados.get(r.id)!];
+    return { clave: `r:${r.id}`, clase: 'relacion', nombre: `${nombreDeRelacion(grafo, def, r)}${medida ? ` · ${medida}` : ''}`, tipo: null, uids: [r.a.pieza], cuantas: 1, hijos: [], padre: n, ...(nota ? { nota } : {}) };
+  });
+  return n;
+}
+
+/** «suelta» o «le falta», solo en un vehículo con relaciones: sin ellas el árbol es el de siempre. */
+function notasDePiezas(grafo: Readonly<GrafoVehiculo>, def: BuscarDef): Map<Uid, string> {
+  const notas = new Map<Uid, string>();
+  if (!grafo.relaciones?.length) return notas;
+  for (const u of piezasSinUnir(grafo, def)) {
+    const { total } = libertadDe(grafo, def, u);
+    if (total > 0) notas.set(u, total === 6 ? 'suelta' : 'le falta');
+  }
+  return notas;
 }
 
 /** Como se compara al buscar: sin acentos, en minúsculas y con los espacios juntos. */
