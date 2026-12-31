@@ -171,6 +171,26 @@ function caminosDesde(g: Grupo, desde: Uid, salida: Uid): Camino[] {
   return r;
 }
 
+/**
+ * El engranaje suelto que deja a otro sin quien lo mueva: sus dientes llegan hasta uno que gira suelto en otro eje, y con ese fijo ya sería una marcha. Se prefiere el del eje con brida, y si
+ * no el del eje con más engranajes (el de paso va solo en el suyo). null: no engrana con ninguno así.
+ */
+function sueltoQueLoMueve(g: Grupo, desde: Uid, salida: Uid): EnLinea | null {
+  const vistos = new Set([g.deLaPieza.get(desde)!]);
+  const sueltos: EnLinea[] = [];
+  for (const cuerpo of vistos) {
+    for (const { a } of g.engranes.get(cuerpo) ?? []) {
+      if (vistos.has(g.deLaPieza.get(a)!)) continue;
+      const x = g.ejeDe(a);
+      if (!x || x.fijo || x.eje === salida) continue;
+      vistos.add(g.deLaPieza.get(a)!);
+      sueltos.push(x);
+    }
+  }
+  const engranajes = (eje: Uid) => g.enElEje(eje).filter((x) => g.esEngranaje(x.pieza)).length;
+  return sueltos.sort((x, y) => Number(!!bridaDeEje(g, y.eje)) - Number(!!bridaDeEje(g, x.eje)) || engranajes(y.eje) - engranajes(x.eje))[0] ?? null;
+}
+
 const casi = (codigo: CasiCaja['codigo'], pieza: Uid, arreglo: CasiCaja['arreglo'] = null): LecturaConDatos => ({ casi: { codigo, pieza, arreglo } });
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
 
@@ -205,6 +225,11 @@ function leerConCollarin(g: Grupo, collarin: Uid, otrosCollarines: number): Lect
   if (fijo) return casi('engranaje-fijo', fijo.pieza, { que: 'soltar', union: fijo.union.uid });
 
   const caminos = lados.map((x) => ({ x, van: caminosDesde(g, x.pieza, c.eje) }));
+  // Recién armada a mano, los del otro eje quedan sueltos: se dice cuál hay que fijar, también si el otro lado ya es una marcha.
+  for (const { x, van } of caminos) {
+    const suelto = van.length ? null : sueltoQueLoMueve(g, x.pieza, c.eje);
+    if (suelto) return casi('sin-marchas', suelto.pieza, { que: 'fijar', union: suelto.union.uid });
+  }
   // La entrada es el eje con brida al que llegan más marchas; sin brida, el que las mueve a todas, el de menos engranes primero.
   const ejes = new Map<Uid, { marchas: number; engranes: number }>();
   for (const { van } of caminos) for (const v of van) ejes.set(v.eje, { marchas: (ejes.get(v.eje)?.marchas ?? 0) + 1, engranes: (ejes.get(v.eje)?.engranes ?? 0) + v.engranes });

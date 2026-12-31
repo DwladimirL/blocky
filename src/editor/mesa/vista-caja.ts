@@ -86,6 +86,11 @@ export function vistaDeCaja(g: GrafoVehiculo, def: BuscarDef, conjunto: string):
       const seria = queda && leerCajaDe(queda, def, conjunto)?.datos?.caja.marchas.find((m) => m.engranaje === pieza)?.marcha;
       if (seria) dice.texto = `Tiene que girar suelto para ser la ${nombreDeMarcha(seria)}.`;
     }
+    // Sin marchas porque el que mueve al del collarín da vueltas sobre su eje.
+    if (codigo === 'sin-marchas' && arreglo) {
+      const n = dientesDe(g, def, pieza);
+      Object.assign(dice, { titulo: n === null ? 'Un engranaje está suelto' : `El engranaje de ${n} está suelto`, texto: 'Tiene que girar con su eje para mover al del collarín.', boton: 'Fijarlo al eje' });
+    }
     return { estado: 'casi', puesta: null, cabeza: 'Casi una caja', titulo: dice.titulo, texto: dice.texto, principal: arreglo ? { id: 'arreglar', texto: dice.boton } : null, filas: [], cifras: [], notas: [], sobre: pieza };
   }
   const d = l.datos!;
