@@ -1,0 +1,19 @@
+/* Nodo `medir-revisar` (F22, `MedirYChoques.md` CH1–CH4). Lo que comparte con Medir está en medir.css. Colores y medidas, de src/estilo/tokens.css. */
+.bl-choques { flex-direction: column; align-items: stretch; gap: var(--space-2); min-width: min(360px, var(--medir-ancho, 100%)); max-width: min(560px, var(--medir-ancho, calc(100% - 2 * var(--space-3)))); }
+.bl-choques__titulo { margin: 0; font: 700 18px/24px var(--font-display); }
+.bl-choques[data-n="0"] .bl-choques__titulo { padding: var(--space-2) var(--space-3); background: var(--better-tint); color: var(--ink); border-left: 4px solid var(--better); border-radius: var(--radius-m); }
+.bl-choques[data-estado="vieja"] { border-style: dashed; }
+.bl-choques[data-estado="vieja"] :is(.bl-choques__titulo, .bl-choque) { opacity: 0.6; }
+.bl-choques__avance { width: 100%; height: 8px; accent-color: var(--accent-edge); }
+.bl-choques__cuerpo { display: flex; flex-direction: column; gap: var(--space-1); max-height: 176px; overflow-y: auto; overscroll-behavior: contain; }
+.bl-choque {
+  flex: none; font: inherit; text-align: left; padding: var(--space-2) var(--space-3); min-height: var(--touch-min); cursor: pointer;
+  background: var(--surface-sunken); color: var(--ink); border: 1px solid transparent; border-left: 4px solid var(--line-strong); border-radius: var(--radius-m);
+}
+.bl-choque[aria-pressed="true"] { background: var(--worse-tint); border-left-color: var(--worse); font-weight: 600; }
+.bl-choque:disabled { cursor: default; }
+.bl-choques__nota { margin: 0; font-size: 13px; line-height: 17px; color: var(--ink-muted); }
+.bl-choques[data-estado="vieja"] .bl-choques__nota { color: var(--ink); font-weight: 600; }
+.bl-choques__botones { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bl-choques__botones [data-prueba="choques-listo"], .bl-choques__botones [data-prueba="choques-cancelar"] { margin-left: auto; }
+body[data-clase="M"] .bl-choques, body[data-clase="CV"] .bl-choques { flex-wrap: nowrap; }
