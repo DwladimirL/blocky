@@ -217,6 +217,14 @@ async function probar(nav, t) {
   afirmar(g.relaciones.length === 2 && g.uniones.every((u) => u.a.pieza !== 'p1' && u.b.pieza !== 'p1'), 'dos relaciones y ninguna unión nueva');
   afirmar(pasos <= TOPE.pasos, `el pistón quedó armado en ${pasos} pasos (tope ${TOPE.pasos})${t.tactil ? ', con la pieza ya elegida' : ''}${conPanel ? ' y el panel abierto: abrirlo es un toque más hasta que la barra traiga «Relacionar»' : ''}`);
 
+  // — El árbol: una fila por relación, que elige su pieza. En vertical el árbol va detrás de su botón. —
+  if (await ve('.bl-izq-arbol')) {
+    await tocar('.bl-arbol-fila[data-clase-fila="relaciones"] [data-abre]');
+    const filas = await page.evaluate(() => [...document.querySelectorAll('.bl-arbol-fila[data-clase-fila="relacion"]')].map((f) => f.getAttribute('aria-label')));
+    afirmar(filas.join(' | ') === 'Mismo eje · Bloque de motor | Mismo eje · Biela', `árbol: ${filas.join(' | ')}`);
+    await foto('arbol');
+  }
+
   // — RP6 —
   await tocarEn([0.045, 0.7, 0.01]);
   await tocarEn([-0.15, 0.5, 0.18]);
@@ -237,6 +245,7 @@ async function probar(nav, t) {
   afirmar(!malos.length, `panel: lo que se toca mide 44 px ${malos.join(', ')}`);
   await foto('panel');
   await tocar('.bl-relacion [data-prueba="relacion-interruptor"]');
+  if (await ve('.bl-izq-arbol')) afirmar((await leer('.bl-arbol-fila[data-clase-fila="relacion"] small')) === 'apagada', 'RP8: su fila del árbol dice «apagada»');
   afirmar(await hasta('.bl-relacion[data-estado="apagada"]'), `RP8: ${await leer('.bl-relacion[data-estado="apagada"]')} · ${await leer('.bl-libertad')}`);
   await foto('RP8');
   await tocar('.bl-relacion[data-estado="apagada"] [data-prueba="relacion-interruptor"]');

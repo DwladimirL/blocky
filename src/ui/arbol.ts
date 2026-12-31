@@ -191,12 +191,14 @@ export class ArbolEnPantalla {
     const conHijos = n.hijos.length > 0;
     const modo = ver && n.uids.length ? modoComun(ver.vista, n.uids) : 'normal';
     const comoSeVe = modo ? NOMBRE_MODO_VISTA[modo] : 'Mezcla';
-    const cuenta = n.clase === 'pieza' ? '' : n.clase === 'relaciones' ? (n.cuantas ? String(n.cuantas) : 'ninguna') : `${n.clase === 'iguales' ? '×' : ''}${n.cuantas}`;
-    const icono = n.clase === 'relaciones' ? CADENA : n.tipo ? this.hacer.icono(n.tipo) : CARPETA;
+    const cuenta = n.clase === 'pieza' || n.clase === 'relacion' ? '' : n.clase === 'relaciones' ? (n.cuantas ? String(n.cuantas) : 'ninguna') : `${n.clase === 'iguales' ? '×' : ''}${n.cuantas}`;
+    const icono = n.clase === 'relaciones' || n.clase === 'relacion' ? CADENA : n.tipo ? this.hacer.icono(n.tipo) : CARPETA;
+    const chico = cuenta || (n.nota ?? '');
+    const conOjo = ver && n.uids.length > 0 && n.clase !== 'relacion';
     const hermanas = n.padre?.hijos ?? this.arbol;
     const que = modo === 'oculta' ? 'Mostrar' : 'Ocultar';
     const nombre = escapar(n.nombre);
-    return `<div class="bl-arbol-fila" role="treeitem" id="bl-arbol-${i}" data-i="${i}" data-clase-fila="${n.clase}" aria-level="${nivel + 1}" aria-setsize="${hermanas.length}" aria-posinset="${hermanas.indexOf(n) + 1}" aria-selected="${marca === 'todo'}"${conHijos ? ` aria-expanded="${abierta}"` : ''} aria-label="${nombre}${cuenta ? `, ${cuenta}` : ''}${ver && n.uids.length && modo !== 'normal' ? `, ${comoSeVe}` : ''}"${marca === 'parte' ? ' data-parte' : ''}${ver && n.uids.length ? ` data-modo="${modo ?? 'mezcla'}"` : ''}${n.clave === this.activa ? ' data-activa' : ''} title="${nombre}" style="top:${i * this.altoFila}px;--nivel:${nivel}"><span class="bl-arbol-abre"${conHijos ? ` data-abre` : ''}>${conHijos ? FLECHA : ''}</span><span class="bl-arbol-icono" aria-hidden="true">${icono}</span><span class="bl-arbol-nombre">${nombre}</span>${cuenta ? `<small>${cuenta}</small>` : ''}${ver && n.uids.length ? `<button type="button" class="bl-arbol-ojo" tabindex="-1" data-ojo aria-label="${que} ${nombre}" title="${que} (Espacio) · ${comoSeVe}">${OJO[modo ?? 'normal']}</button>` : ''}</div>`;
+    return `<div class="bl-arbol-fila" role="treeitem" id="bl-arbol-${i}" data-i="${i}" data-clase-fila="${n.clase}" aria-level="${nivel + 1}" aria-setsize="${hermanas.length}" aria-posinset="${hermanas.indexOf(n) + 1}" aria-selected="${marca === 'todo'}"${conHijos ? ` aria-expanded="${abierta}"` : ''} aria-label="${nombre}${chico ? `, ${chico}` : ''}${conOjo && modo !== 'normal' ? `, ${comoSeVe}` : ''}"${marca === 'parte' ? ' data-parte' : ''}${conOjo ? ` data-modo="${modo ?? 'mezcla'}"` : ''}${n.clave === this.activa ? ' data-activa' : ''} title="${nombre}" style="top:${i * this.altoFila}px;--nivel:${nivel}"><span class="bl-arbol-abre"${conHijos ? ` data-abre` : ''}>${conHijos ? FLECHA : ''}</span><span class="bl-arbol-icono" aria-hidden="true">${icono}</span><span class="bl-arbol-nombre">${nombre}</span>${chico ? `<small>${chico}</small>` : ''}${conOjo ? `<button type="button" class="bl-arbol-ojo" tabindex="-1" data-ojo aria-label="${que} ${nombre}" title="${que} (Espacio) · ${comoSeVe}">${OJO[modo ?? 'normal']}</button>` : ''}</div>`;
   }
 
   private alTocar(e: MouseEvent): void {
@@ -216,7 +218,7 @@ export class ArbolEnPantalla {
 
   private ojo(n: NodoArbol): void {
     const ver = this.hacer.ver();
-    if (ver && n.uids.length) ver.fijarModo(n.uids, modoComun(ver.vista, n.uids) === 'oculta' ? 'normal' : 'oculta');
+    if (ver && n.uids.length && n.clase !== 'relacion') ver.fijarModo(n.uids, modoComun(ver.vista, n.uids) === 'oculta' ? 'normal' : 'oculta');
     this.pintar();
   }
 
