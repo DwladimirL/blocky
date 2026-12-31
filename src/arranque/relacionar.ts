@@ -11,7 +11,7 @@ import { nombreCortoDe } from '../editor/conectores/nombres';
 import {
   acomodar,
   comoEsta,
-  libertadEnPalabras,
+  cuantoSeCorresponden,
   medidaEnTexto,
   nombreDeReferencia,
   nombreDeRelacion,
@@ -26,7 +26,6 @@ import {
   tocables,
   tocablesALaVista,
   mismaReferencia,
-  seCorresponden,
   unidaEnPalabras,
   unirAqui,
   volverACumplir,
@@ -36,6 +35,7 @@ import {
   type PedidoDeRelacion,
   type Tocable,
 } from '../editor/relacionar';
+import { unirDesdeLaGuia } from '../editor/motor-chico/vista-guia';
 import { DURACION_TOQUE_MS, MOVIMIENTO_TOQUE_PX } from '../editor/taller/tipos';
 import { ponerReferencia } from '../relaciones/referencia';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
@@ -197,7 +197,9 @@ export function registrarRelacionar(ctx: Contexto): void {
         ? null
         : mete.length
           ? { texto: `Se mete en ${mete.slice(0, 2).map((u) => nombreCortoDe(grafo(), def, u)).join(' y ')}${mete.length > 2 ? ` y ${mete.length - 2} más` : ''}`, mal: true }
-          : { texto: previa.noVoltea ? 'Sus otras relaciones no la dejan voltearse' : libertadEnPalabras(previa.libertad), mal: previa.noVoltea },
+          : previa.aviso
+            ? { texto: previa.aviso, mal: true }
+            : { texto: previa.noVoltea ? 'Sus otras relaciones no la dejan voltearse' : comoEsta(previa.grafo, def, previa.relacion.a.pieza).texto, mal: previa.noVoltea },
       motivo,
       hayAtras: !recorrido && (toque?.lista.length ?? 0) > 1,
       puedeGuardar: previa?.ok === true,
@@ -314,7 +316,7 @@ export function registrarRelacionar(ctx: Contexto): void {
   };
   const guardar = (): boolean => {
     if (!previa?.ok) return false;
-    const { grafo: g, relacion, libertad, seMeteEn } = previa;
+    const { grafo: g, relacion, aviso, seMeteEn } = previa;
     const nombre = nombreDeRelacion(grafo(), def, relacion);
     const cambia = pedido?.cambia !== undefined;
     guardando = true;
@@ -327,7 +329,7 @@ export function registrarRelacionar(ctx: Contexto): void {
       return false;
     }
     olvidar();
-    ui.aviso(`Relación guardada: ${nombre}. ${seMeteEn.length ? `Se mete en ${nombreCortoDe(grafo(), def, seMeteEn[0]!)}` : libertadEnPalabras(libertad)}.`);
+    ui.aviso(`Relación guardada: ${nombre}. ${seMeteEn.length ? `Se mete en ${nombreCortoDe(grafo(), def, seMeteEn[0]!)}` : (aviso ?? comoEsta(grafo(), def, relacion.a.pieza).texto)}.`);
     taller.sel.elegir({ tipo: 'pieza', pieza: relacion.a.pieza });
     pintar();
     if (barra.el.contains(document.activeElement)) ctx.lienzo.focus({ preventScroll: true });
@@ -432,7 +434,7 @@ export function registrarRelacionar(ctx: Contexto): void {
       ).filter((t) => t.ref.pieza !== de(primera)?.ref.pieza);
       // Primero lo que le corresponde a lo ya tocado, aunque esté adentro de algo.
       const con = de(primera);
-      if (con) lista.sort((a, b) => Number(seCorresponden(con, b)) - Number(seCorresponden(con, a)));
+      if (con) lista.sort((a, b) => cuantoSeCorresponden(grafo(), con, b) - cuantoSeCorresponden(grafo(), con, a));
       if (!lista.length) return ui.aviso('Aquí no se ve nada que tocar. Mueve la cámara.');
       recorrido = { lista, i: hacia > 0 ? 0 : lista.length - 1 };
     } else recorrido = { lista: recorrido.lista, i: (recorrido.i + hacia + recorrido.lista.length) % recorrido.lista.length };
@@ -533,8 +535,12 @@ export function registrarRelacionar(ctx: Contexto): void {
     placa.mostrar(rs.length === 1 ? `${quien} ya no cumple «${nombreDeRelacion(grafo(), def, rs[0]!)}»` : `${quien} ya no cumple ${rs.length} relaciones`, rs.length > 1);
   };
 
+  /** El vehículo cambió en este mismo instante. */
+  let recienCambio = false;
   let antes = structuredClone(grafo());
   modelo.alCambiar(() => {
+    recienCambio = true;
+    queueMicrotask(() => (recienCambio = false));
     const ahora = grafo();
     const deAntes = antes;
     // El modelo cambia el grafo por otro: guardar el de antes no cuesta una copia.
@@ -574,6 +580,23 @@ export function registrarRelacionar(ctx: Contexto): void {
     const p = ponerReferencia(grafo(), def, r);
     return nombreDeReferencia(grafo(), def, r, p?.hueco);
   };
+  /** Une donde están, en un paso, y dice cómo quedó cada una y cuál quedó fuera. */
+  const guardarUnidas = (r: Pick<Extract<ReturnType<typeof unirAqui>, { ok: true }>, 'grafo' | 'piezas' | 'fuera'>): void => {
+    guardando = true;
+    const listo = modelo.aplicarConNombre(r.grafo, 'Unir aquí');
+    guardando = false;
+    if (listo) ui.aviso(unidaEnPalabras(grafo(), def, r.piezas, r.fuera), r.fuera.length ? 'mal' : undefined);
+  };
+  // «Unir aquí» de la guía del motor: el mismo botón amarillo, con el dedo o con Q.
+  const unirLoDeLaGuia = (): void => {
+    const f = ctx.guiaMotor?.vista?.principal?.id === 'unir-aqui' ? ctx.guiaMotor.diagnostico?.faltas[0] : null;
+    const r = f ? unirDesdeLaGuia(grafo(), def, f) : null;
+    if (r) guardarUnidas(r);
+  };
+  raiz.addEventListener('click', (e) => (e.target as Element).closest?.('[data-guia="unir-aqui"]') && unirLoDeLaGuia());
+  // La guía oye Q antes: si ya hizo lo suyo con esta tecla, lo que muestra ahora es el paso que sigue.
+  entrada.oirBoton('guiaIr', () => !recienCambio && unirLoDeLaGuia());
+
   const seccion: SeccionInspector = {
     id: 'relaciones',
     titulo: 'Relaciones',
@@ -609,10 +632,7 @@ export function registrarRelacionar(ctx: Contexto): void {
           unirAqui: () => {
             const r = unirAqui(grafo(), def, una!);
             if (!r.ok) return avisar(r);
-            guardando = true;
-            const listo = modelo.aplicarConNombre(r.grafo, 'Unir aquí');
-            guardando = false;
-            if (listo) ui.aviso(unidaEnPalabras(grafo(), def, r.piezas));
+            guardarUnidas(r);
           },
         },
       );

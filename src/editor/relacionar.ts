@@ -15,11 +15,12 @@ import {
   type RelacionPosicion,
   type TipoRelacion,
 } from '../contratos/relaciones';
+import { CONECTORES_MOTOR, papelDeTipo, type PapelMotor } from '../contratos/motor-chico';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { choquesDe } from '../medir/choques';
 import { formaDePieza, type FormaPieza } from '../relaciones/forma';
 import { ponerReferencia, referenciasDe, tocar, type ReferenciaPuesta } from '../relaciones/referencia';
-import { crearRelacion, estadoDeRelaciones, libertadDondeEsta, loQueSeAcomoda, piezasEnPoses, resolverJuntas, resolverRelaciones } from '../relaciones/resolver';
+import { crearRelacion, estadoDeRelaciones, libertadConLosSuyos, libertadDondeEsta, loQueSeAcomoda, piezasEnPoses, resolverJuntas, resolverRelaciones, type Evita } from '../relaciones/resolver';
 import { esPuntoMovil, gruposFijos } from '../fisica/puras';
 import { cuaternionDe, v3, type BuscarDef } from '../vehiculo/geometria';
 import { nucleoUnido, partesUnidas, piezasSinUnir } from '../vehiculo/unido';
@@ -61,6 +62,21 @@ const seParecen = (a: ReferenciaPuesta, b: ReferenciaPuesta): boolean =>
 
 /** Un hueco y lo que entra en él, los dos conectores de su pieza: un apoyo y su eje, un agujero y su bulón, un cilindro y su pistón. */
 export const seCorresponden = (a: ReferenciaPuesta, b: ReferenciaPuesta): boolean => a.ref.conector !== undefined && b.ref.conector !== undefined && a.ref.pieza !== b.ref.pieza && seParecen(a, b);
+
+/** Las parejas de un motor: qué va con qué, cuando dos cosas miden lo mismo y solo una es la suya. */
+const K = CONECTORES_MOTOR;
+const PAREJAS_DE_MOTOR: readonly (readonly [PapelMotor, string, PapelMotor, string])[] = [
+  ['ciguenal', K.ciguenal.munon, 'bloque', K.bloque.apoyo],
+  ['biela', K.biela.pie, 'ciguenal', K.ciguenal.munequilla],
+  ['piston', K.piston.bulon, 'biela', K.biela.cabeza],
+  ['piston', K.piston.costado, 'bloque', K.bloque.cilindro],
+];
+/** Cuánto se corresponden dos cosas tocadas: 2, son pareja en un motor (la muñequilla y el agujero de abajo de la biela); 1, una cabe en la otra; 0, nada. */
+export function cuantoSeCorresponden(grafo: Pick<GrafoVehiculo, 'piezas'>, a: ReferenciaPuesta, b: ReferenciaPuesta): 0 | 1 | 2 {
+  if (!seCorresponden(a, b)) return 0;
+  const es = (r: ReferenciaPuesta, papel: PapelMotor, id: string) => r.ref.conector === id && papelDeTipo(grafo.piezas.find((p) => p.uid === r.ref.pieza)?.tipo ?? '') === papel;
+  return PAREJAS_DE_MOTOR.some(([pa, ca, pb, cb]) => (es(a, pa, ca) && es(b, pb, cb)) || (es(b, pa, ca) && es(a, pb, cb))) ? 2 : 1;
+}
 
 /** Los conectores que comparten eje con algo redondo de su pieza, él mismo primero: el cigüeñal suelto se toca por su costado, y lo que entra en el apoyo es su eje. */
 function conectoresEnSuEje(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, r: ReferenciaPuesta): ReferenciaPuesta[] {
@@ -136,6 +152,27 @@ interface Hallado {
  * también los ejes que lleva por dentro (el bulón de un pistón). «Lo de atrás» pasa al siguiente.
  */
 export function tocables(grafo: AMedioArmar, def: BuscarDef, rayoVehiculo: RayoVehiculo, op: OpcionesTocables = {}): Tocable[] {
+  const lista = bajoElDedo(grafo, def, rayoVehiculo, op);
+  return op.conRedondo ? conSuPareja(grafo, def, lista, op.conRedondo, op) : lista;
+}
+/**
+ * Con el agujero de abajo de la biela ya tocado, el cigüeñal se toca donde sea: gana su muñequilla, no el eje que mide lo mismo. Lo demás que podría ir con lo ya tocado sale siempre en «Lo de
+ * atrás».
+ */
+function conSuPareja(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, lista: Tocable[], con: ReferenciaPuesta, op: OpcionesTocables): Tocable[] {
+  const primero = lista[0];
+  if (primero?.clase !== 'eje' || primero.ref.pieza === con.ref.pieza) return lista;
+  const suyos = conectoresEnSuEje(grafo, def, con);
+  const van = referenciasDe(grafo, def, primero.ref.pieza, 'eje')
+    .map((t) => ({ t, n: Math.max(...suyos.map((x) => cuantoSeCorresponden(grafo, x, t))) }))
+    .filter(({ t, n }) => n > 0 && !op.cortado?.(t.punto, t.ref.pieza));
+  // Los agujeros iguales de una viga no son pareja de nadie: ahí manda el dedo.
+  const pareja = van.find(({ t, n }) => n === 2 && (!t.hueco || vacio(grafo, def, t)));
+  if (!pareja) return lista;
+  const orden = [{ ...(lista.find((t) => mismaReferencia(t, pareja.t)) ?? pareja.t), atras: false }, ...lista.filter((t) => !mismaReferencia(t, pareja.t))];
+  return [...orden, ...van.filter(({ t }) => !orden.some((x) => mismaReferencia(x, t))).map(({ t }) => ({ ...t, atras: true }))];
+}
+function bajoElDedo(grafo: AMedioArmar, def: BuscarDef, rayoVehiculo: RayoVehiculo, op: OpcionesTocables): Tocable[] {
   const dir = new Vector3(...rayoVehiculo.dir);
   if (dir.lengthSq() < 1e-12) return [];
   const rayo = new Ray(new Vector3(...rayoVehiculo.origen), dir.normalize());
@@ -204,7 +241,8 @@ function loQueCorresponde(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, 
       const iman = op.imanM ?? 0;
       return c.lejosM <= t.radioM! + iman && Math.abs(c.alturaM) <= t.largoM! / 2 + iman && (!t.hueco || vacio(grafo, def, t)) ? [{ t, lejosM: c.lejosM }] : [];
     });
-  return cerca.sort((a, b) => a.lejosM - b.lejosM)[0]?.t;
+  const pareja = (t: ReferenciaPuesta) => Math.max(...suyos.map((x) => cuantoSeCorresponden(grafo, x, t)));
+  return cerca.sort((a, b) => pareja(b.t) - pareja(a.t) || a.lejosM - b.lejosM)[0]?.t;
 }
 
 /** Por donde pasa el dedo, un conector de una pieza que ya se puso adentro de la que tapa, si le falta otra relación: hay uno que le corresponde en una pieza que todavía no va con ella. */
@@ -285,7 +323,7 @@ function entraPorUnaBoca(def: BuscarDef, p: PiezaColocada, rayo: Ray, s: number)
 
 /** Ya está armada: va unida al vehículo, o sus relaciones no la dejan moverse. */
 export function estaQuieta(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): boolean {
-  return vaConElVehiculo(grafo, def, uid) || libertadDe(grafo, def, uid).total === 0;
+  return vaConElVehiculo(grafo, def, uid) || libertadConLoSuelto(grafo, def, uid).libertad.total === 0;
 }
 function vaConElVehiculo(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): boolean {
   if (piezasSinUnir(grafo, def).has(uid)) return false;
@@ -294,17 +332,49 @@ function vaConElVehiculo(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): boolea
   return grafo.piezas.some((p) => p.uid !== uid && partes.get(p.uid) === partes.get(uid));
 }
 
-/** Cuánto se puede mover todavía una pieza que no está unida, con las relaciones que cumple ahora. */
+const SUELTA: Libertad = { total: 6, giros: 3, avances: 3 };
+/** Cuánto se puede mover todavía una pieza que no está unida, con las relaciones que cumple ahora y las demás piezas donde están. */
 export function libertadDe(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): Libertad {
-  const suelta: Libertad = { total: 6, giros: 3, avances: 3 };
-  if (!grafo.relaciones?.length) return suelta;
+  if (!grafo.relaciones?.length) return SUELTA;
   const mueve = loQueSeAcomoda(grafo, uid);
   const estados = estadoDeRelaciones(grafo, def, grafo.relaciones);
   const suyas = grafo.relaciones.filter((x) => estados.get(x.id) === 'cumple' && mueve.includes(x.a.pieza) !== mueve.includes(x.b.pieza));
-  if (!suyas.length) return suelta;
+  if (!suyas.length) return SUELTA;
   const r = resolverRelaciones(grafo, def, suyas, { mueve });
   // Cumplidas de a una, juntas pueden no cerrar por décimas (otra pieza que se relacionó con esta): sigue tan sujeta como está.
   return r.ok ? r.libertad : libertadDondeEsta(grafo, def, suyas, mueve);
+}
+/** Lo mismo, pero con lo suelto que está relacionado con ella moviéndose también. `sola`: ninguna de esas relaciones llega a algo que las sostenga. */
+function libertadConLoSuelto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { libertad: Libertad; sola: boolean; con: Uid[] } {
+  const estados = estadoDeRelaciones(grafo, def, grafo.relaciones ?? []);
+  const cumplen = (grafo.relaciones ?? []).filter((x) => estados.get(x.id) === 'cumple');
+  const grupos = losQueVanConElla(grafo, def, cumplen, uid);
+  const van = new Set(grupos.flat());
+  const suyas = cumplen.filter((x) => van.has(x.a.pieza) || van.has(x.b.pieza));
+  const mias = grupos[0]!;
+  const con = [...new Set(suyas.flatMap(({ a, b }) => (mias.includes(a.pieza) === mias.includes(b.pieza) ? [] : [mias.includes(a.pieza) ? b.pieza : a.pieza])))];
+  return { libertad: suyas.length ? libertadConLosSuyos(grafo, def, suyas, grupos) : SUELTA, sola: suyas.every((x) => van.has(x.a.pieza) && van.has(x.b.pieza)), con };
+}
+
+/** Cuántos cuerpos se acomodan a la vez, con el que se pidió. Lo que queda más lejos en la cadena no se mueve. */
+const CUERPOS_MAX = 8;
+/**
+ * Los cuerpos sueltos que van con una pieza por sus relaciones, el suyo primero y los demás del más cercano al más lejano, sin importar cuál se tocó antes. Lo que va unido al vehículo y su
+ * pieza más pesada los sostienen: no cuentan, ni se pasa por ellos.
+ */
+function losQueVanConElla(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], pieza: Uid): Uid[][] {
+  const grupos = [loQueSeAcomoda(grafo, pieza)];
+  const nucleo = nucleoUnido(grafo, def);
+  const sostiene = new Map<Uid, boolean>();
+  const seQueda = (u: Uid): boolean => {
+    if (!sostiene.has(u)) sostiene.set(u, u === nucleo || vaConElVehiculo(grafo, def, u));
+    return sostiene.get(u)!;
+  };
+  for (const grupo of grupos)
+    for (const x of relaciones)
+      for (const [de, a] of [[x.a.pieza, x.b.pieza], [x.b.pieza, x.a.pieza]] as const)
+        if (grupos.length < CUERPOS_MAX && grupo.includes(de) && !grupos.some((l) => l.includes(a)) && !seQueda(a)) grupos.push(loQueSeAcomoda(grafo, a));
+  return grupos;
 }
 
 /** Quién se mueve de las dos que se tocaron: la primera, salvo que ya esté armada. */
@@ -353,6 +423,8 @@ export interface Acomodada {
   seMeteEn: Uid[];
   /** Se pidió voltear y las otras relaciones no dejan. */
   noVoltea: boolean;
+  /** Lo que no queda como debe aunque cumpla lo que se pidió: hay que decirlo. */
+  aviso?: string;
 }
 export interface NoSePuede {
   ok: false;
@@ -379,12 +451,15 @@ export function acomodar(grafo: GrafoVehiculo, def: BuscarDef, pedido: PedidoDeR
   if (p.volteada && deTraves) desde = conMediaVuelta(grafo, def, p.a, p.b);
   const [pa, pb] = [ponerReferencia(grafo, def, p.a), ponerReferencia(grafo, def, p.b)];
   const encajan = p.tipo === 'concentrica' && !!pa && !!pb && entraUnoEnOtro(grafo, def, pa, pb);
+  // Un pistón entra con la cabeza hacia la culata, esté como esté al tocarlo.
+  const piston = encajan && pistonEnCilindro(grafo, def, pa, pb) !== null;
+  if (piston) relacion.sentido = 1;
   const otras = previas.filter((x) => x.id !== relacion.id);
-  const llevar = (sentido: 1 | -1) => llevarASuSitio(grafo, def, [...otras, { ...relacion, sentido }], relacion.a.pieza, desde, encajan && seCentran(pa, pb) && !esperaALaVista(grafo, def, pa, pb));
+  const llevar = (sentido: 1 | -1) => llevarASuSitio(grafo, def, [...otras, { ...relacion, sentido }], relacion.a.pieza, desde, !encajan || !seCentran(pa, pb) ? 'no' : esperaALaVista(grafo, def, pa, pb) ? 'si-hace-falta' : 'si');
   const alReves = relacion.sentido === 1 ? -1 : 1;
   let r = llevar(relacion.sentido);
   // De través, un sentido queda tan cerca como el otro: el que deja la pieza al derecho.
-  if (encajan && Math.abs(pa.direccion!.dot(pb.direccion!)) < DE_TRAVES) {
+  if (encajan && !piston && Math.abs(pa.direccion!.dot(pb.direccion!)) < DE_TRAVES) {
     const otra = llevar(alReves);
     if (otra.ok && (!r.ok || alDerecho(otra, relacion.a.pieza) > alDerecho(r, relacion.a.pieza) + 0.1)) r = otra;
   }
@@ -418,7 +493,7 @@ export function volverACumplir(grafo: GrafoVehiculo, def: BuscarDef, id: string)
 type Llevada = Omit<Acomodada, 'relacion' | 'noVoltea'> & { volteadas: string[] };
 
 const DE_TRAVES = 0.02;
-const alDerecho = (r: Llevada, pieza: Uid): number => new Vector3(0, 1, 0).applyQuaternion(new Quaternion(...r.poses.get(pieza)!.giro)).y;
+const alDerecho = (r: Llevada, pieza: Uid): number => new Vector3(0, 1, 0).applyQuaternion(cuaternionDe(r.grafo.piezas.find((p) => p.uid === pieza)!.rotacion)).y;
 
 /** ¿Son un eje y el agujero donde entra, o un pistón y su cilindro? */
 function entraUnoEnOtro(grafo: GrafoVehiculo, def: BuscarDef, a: ReferenciaPuesta, b: ReferenciaPuesta): boolean {
@@ -435,73 +510,177 @@ function seCentran(a: ReferenciaPuesta, b: ReferenciaPuesta): boolean {
   return corto >= 0.4 * largo || Math.abs(a.punto.clone().sub(b.punto).dot(b.direccion!)) >= (corto + largo) / 2 - 1e-3;
 }
 
-/** Cuántos cuerpos se acomodan a la vez, con el que se pidió: cigüeñal, biela y pistón. */
-const CADENA_MAX = 3;
+/** Un pistón y el cilindro donde entra, entre dos cosas que encajan; null si no es esa pareja. */
+function pistonEnCilindro(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, a: ReferenciaPuesta, b: ReferenciaPuesta): { piston: ReferenciaPuesta; cilindro: ReferenciaPuesta; culata: Vector3 } | null {
+  const clase = (r: ReferenciaPuesta) => {
+    const p = grafo.piezas.find((x) => x.uid === r.ref.pieza)!;
+    return conectoresPuestos(def(p.tipo)!, p).pasantes.find((c) => c.id === r.ref.conector)?.clase;
+  };
+  const [ca, cb] = [clase(a), clase(b)];
+  const [piston, cilindro] = ca === 'embolo' && cb === DONDE_ENTRA.embolo ? [a, b] : cb === 'embolo' && ca === DONDE_ENTRA.embolo ? [b, a] : [null, null];
+  if (!piston || !cilindro) return null;
+  const bloque = grafo.piezas.find((x) => x.uid === cilindro.ref.pieza)!;
+  const culata = cilindro.direccion!.clone();
+  if (cilindro.punto.clone().sub(new Vector3(...bloque.posicion)).dot(culata) < 0) culata.negate();
+  return { piston, cilindro, culata };
+}
 /** Un pistón que está del lado de la culata se queda ahí, donde se ve: su altura la da la biela. Del lado del cigüeñal quedaría mal puesto, y entra en su cilindro. */
 function esperaALaVista(grafo: GrafoVehiculo, def: BuscarDef, a: ReferenciaPuesta, b: ReferenciaPuesta): boolean {
-  const conClase = [a, b].map((r) => ({ r, p: grafo.piezas.find((x) => x.uid === r.ref.pieza)! })).map(({ r, p }) => ({ r, p, clase: conectoresPuestos(def(p.tipo)!, p).pasantes.find((c) => c.id === r.ref.conector)?.clase }));
-  const cilindro = conClase.find((x) => x.clase === DONDE_ENTRA.embolo);
-  if (!cilindro) return false;
-  const otro = conClase.find((x) => x !== cilindro)!.r;
-  const { punto, direccion } = cilindro.r;
-  const culata = punto.clone().sub(new Vector3(...cilindro.p.posicion)).dot(direccion!);
-  return culata * otro.punto.clone().sub(punto).dot(direccion!) > 0;
+  const x = pistonEnCilindro(grafo, def, a, b);
+  return !!x && x.piston.punto.clone().sub(x.cilindro.punto).dot(x.culata) > 0;
+}
+/** Lo que no puede pasar aunque las relaciones se cumplan: un pistón que se sale de su cilindro por el lado del cigüeñal, o que se da vuelta solo. undefined si no hay ninguno. */
+function pistonPorDebajo(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[]): { evita: Evita; firmes: string[] } | undefined {
+  const pares = relaciones.flatMap((r) => {
+    if (r.tipo !== 'concentrica' || r.a.conector === undefined || r.b.conector === undefined) return [];
+    const [a, b] = [ponerReferencia(grafo, def, r.a), ponerReferencia(grafo, def, r.b)];
+    const par = a && b && pistonEnCilindro(grafo, def, a, b);
+    return par ? { ...par, id: r.id } : [];
+  });
+  if (!pares.length) return undefined;
+  const evita: Evita = (donde) =>
+    pares.filter(({ piston, cilindro, culata }) => {
+      const centro = donde(cilindro.ref.pieza, cilindro.punto);
+      const hacia = donde(cilindro.ref.pieza, cilindro.punto.clone().add(culata)).clone().sub(centro);
+      return donde(piston.ref.pieza, piston.punto).clone().sub(centro).dot(hacia) < -cilindro.largoM! / 2;
+    }).length;
+  return { evita, firmes: pares.map((x) => x.id) };
 }
 
+/** Con los medios de las dos cosas juntos, a esto: así se guardó al relacionarlas. */
+const CENTRADA_M = 5e-4;
+/** Un eje en su agujero con los medios juntos: al mover una de las dos, siguen juntos. Un pistón no: se desliza en su cilindro. */
+function estaCentrada(grafo: GrafoVehiculo, def: BuscarDef, r: RelacionPosicion): boolean {
+  if (r.tipo !== 'concentrica') return false;
+  const [a, b] = [ponerReferencia(grafo, def, r.a), ponerReferencia(grafo, def, r.b)];
+  return !!a && !!b && a.punto.distanceTo(b.punto) < CENTRADA_M && entraUnoEnOtro(grafo, def, a, b) && !pistonEnCilindro(grafo, def, a, b);
+}
+
+/** Si lo que se pide además se centra: `si-hace-falta`, solo cuando de otro modo un pistón quedaría por debajo de su cilindro. */
+type Centrar = 'si' | 'si-hace-falta' | 'no';
+interface Sitio {
+  poses: Map<Uid, Pose>;
+  volteadas: string[];
+  grupos: Uid[][];
+  /** Un pistón se sale por debajo de su cilindro. */
+  mal: boolean;
+}
 /**
- * Lo que también se puede mover para que un eje y su agujero se encuentren, de lo más cerca a lo más lejos: piezas sin unir que llegaron a su sitio por una relación (nunca lo que las sostiene).
+ * Dónde queda todo para cumplir `relaciones` (la última es la que se pide ahora), o null si no hay cómo. Prueba de lo que menos mueve a lo que más: la pieza sola; con lo suelto que ya va con
+ * ella, entero; doblando ese mecanismo; lo mismo con lo suelto del otro lado; y todo a la vez. Las parejas que estaban centradas siguen centradas mientras se pueda.
  */
-function cadenas(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], pieza: Uid): Uid[][][] {
-  const nucleo = nucleoUnido(grafo, def);
-  const primero = loQueSeAcomoda(grafo, pieza);
-  const grupos = [primero];
-  const colgada = (u: Uid) => u !== nucleo && !vaConElVehiculo(grafo, def, u) && relaciones.slice(0, -1).some((x) => x.a.pieza === u);
-  for (let i = 0; i < grupos.length; i++) {
-    for (const x of [...relaciones].reverse()) {
-      for (const [de, a] of [[x.a.pieza, x.b.pieza], [x.b.pieza, x.a.pieza]] as const) {
-        if (grupos.length >= CADENA_MAX || !grupos[i]!.includes(de) || grupos.some((l) => l.includes(a)) || !colgada(a)) continue;
-        grupos.push(loQueSeAcomoda(grafo, a));
-      }
+function buscarSitio(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], pieza: Uid, desde: GrafoVehiculo, centrar: Centrar): Sitio | null {
+  const pedida = relaciones[relaciones.length - 1]!;
+  const previas = relaciones.slice(0, -1);
+  const suyos = losQueVanConElla(grafo, def, previas, pieza);
+  const otra = pedida.a.pieza === pieza || suyos[0]!.includes(pedida.a.pieza) ? pedida.b.pieza : pedida.a.pieza;
+  const seQueda = otra === nucleoUnido(grafo, def) || vaConElVehiculo(grafo, def, otra) || suyos.some((l) => l.includes(otra));
+  const delOtro = seQueda ? [] : losQueVanConElla(grafo, def, previas, otra).filter((l) => !suyos.some((m) => m.includes(l[0]!)));
+  const pistones = pistonPorDebajo(desde, def, relaciones);
+  type Manera = (rs: readonly RelacionPosicion[], de: GrafoVehiculo, centra: string[]) => Omit<Sitio, 'mal'> | null;
+  const enteros = (grupos: Uid[][]): Manera => (rs, de, centra) => {
+    const r = resolverRelaciones(de, def, rs, { mueve: grupos.flat(), centra, ...pistones });
+    return r.ok ? { poses: r.poses, volteadas: r.volteadas, grupos } : null;
+  };
+  const doblando = (grupos: Uid[][]): Manera => (rs, de, centra) => {
+    const r = resolverJuntas(de, def, rs, grupos, { centra, ...pistones });
+    return r && { ...r, grupos };
+  };
+  const todos = [...suyos, ...delOtro].slice(0, CUERPOS_MAX);
+  const maneras = [enteros([suyos[0]!]), ...(suyos.length > 1 ? [enteros(suyos)] : []), ...(delOtro.length ? [enteros(delOtro)] : [])];
+  if (suyos.length > 1) maneras.push(...suyos.slice(1).map((l) => doblando([suyos[0]!, l])));
+  if (suyos.length > 2) maneras.push(doblando(suyos));
+  if (delOtro.length) maneras.push(doblando(todos));
+
+  const centradas = previas.filter((r) => estaCentrada(grafo, def, r)).map((r) => r.id);
+  const todas = [...centradas, pedida.id];
+  const pedidas = [...(centrar === 'si' ? [todas] : []), ...(centradas.length ? [centradas] : []), [], ...(centrar === 'si-hace-falta' ? [todas, [pedida.id]] : [])];
+  /** Con las posiciones ya redondeadas, como se guardan: o se cumplen todas, o no vale. */
+  const prueba = (manera: Manera, rs: readonly RelacionPosicion[], de: GrafoVehiculo, centra: string[]): (Sitio & { de: GrafoVehiculo; rs: RelacionPosicion[] }) | null => {
+    const r = manera(rs, de, centra);
+    if (!r) return null;
+    const puestas = rs.map((x) => (r.volteadas.includes(x.id) ? alContrario(x) : x));
+    const queda = { ...de, piezas: piezasEnPoses(de, r.poses) };
+    if ([...estadoDeRelaciones(queda, def, puestas).values()].some((e) => e !== 'cumple')) return null;
+    return { ...r, mal: !!pistones && pistones.evita(aDonde(de, r.poses)) > 0, de: queda, rs: puestas };
+  };
+  let peor: Sitio | null = null;
+  for (const centra of pedidas) {
+    for (const manera of maneras) {
+      const r = prueba(manera, relaciones, desde, centra);
+      if (r?.mal) peor ??= r;
+      if (!r || r.mal) continue;
+      // Ya armado, centrar es solo correr cada pieza a lo largo de su eje: si antes no se halló cómo, desde aquí sale.
+      const mejor = centra.length < pedidas[0]!.length ? prueba(doblando(todos), r.rs, r.de, pedidas[0]!) : null;
+      if (!mejor || mejor.mal) return r;
+      const volteadas = relaciones.filter((x, i) => x.sentido !== mejor.rs[i]!.sentido).map((x) => x.id);
+      return { poses: new Map([...r.poses, ...mejor.poses]), volteadas, grupos: [...r.grupos, ...todos.filter((l) => !r.grupos.some((m) => m.includes(l[0]!)))], mal: false };
     }
   }
-  // Primero con cada una sola: lo demás que ya estaba puesto no se toca si no hace falta.
-  const otros = grupos.slice(1);
-  return [...otros.map((l) => [primero, l]), ...(otros.length > 1 ? [grupos] : [])];
+  return peor;
+}
+const alContrario = (x: RelacionPosicion): RelacionPosicion => ({ ...x, sentido: x.sentido === 1 ? -1 : 1 });
+function aDonde(g: GrafoVehiculo, poses: ReadonlyMap<Uid, Pose>): Parameters<Evita>[0] {
+  return (uid, punto) => {
+    const n = poses.get(uid);
+    if (!n) return punto;
+    const p = g.piezas.find((x) => x.uid === uid)!;
+    return punto.clone().sub(new Vector3(...p.posicion)).applyQuaternion(cuaternionDe(p.rotacion).invert()).applyQuaternion(new Quaternion(...n.giro)).add(new Vector3(...n.posicion));
+  };
+}
+
+/** La pieza ya unida que no deja: sin sus uniones, todo cabría. Se busca en las que la pedida y lo suyo tocan por una relación. */
+function unidaQueEstorba(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], pieza: Uid, centrar: Centrar): Uid | null {
+  const nucleo = nucleoUnido(grafo, def);
+  const pedida = relaciones[relaciones.length - 1]!;
+  // Solo si lo pedido tiene sentido: dos cosas que encajan.
+  const [pa, pb] = [ponerReferencia(grafo, def, pedida.a), ponerReferencia(grafo, def, pedida.b)];
+  if (!pa || !pb || !entraUnoEnOtro(grafo, def, pa, pb)) return null;
+  const cerca = [pedida.b.pieza, pedida.a.pieza];
+  for (const u of cerca) for (const { a, b } of relaciones) for (const [x, y] of [[a.pieza, b.pieza], [b.pieza, a.pieza]] as const) if (x === u && !cerca.includes(y)) cerca.push(y);
+  for (const u of cerca) {
+    if (u === nucleo || !grafo.uniones.some((x) => x.a.pieza === u || x.b.pieza === u)) continue;
+    const g = { ...grafo, uniones: grafo.uniones.filter((x) => x.a.pieza !== u && x.b.pieza !== u) };
+    if (loQueSeAcomoda(g, pedida.a.pieza).includes(pedida.b.pieza)) continue;
+    const r = buscarSitio(g, def, relaciones, pieza, g, centrar);
+    if (r && !r.mal) return u;
+  }
+  return null;
 }
 
 /**
  * Resuelve con `relaciones` (la última es la que se pide ahora) y arma el vehículo como queda. `desde`: desde dónde se busca. `centrar`: la última, además, con sus medios juntos si cabe.
- * Si un eje y su agujero no se alcanzan, se acomoda también lo que ya estaba puesto y todavía se mueve.
+ * O quedan en su sitio todas las relacionadas, o no se mueve nada y se dice qué lo impide.
  */
-function llevarASuSitio(grafo: GrafoVehiculo, def: BuscarDef, relaciones: RelacionPosicion[], pieza: Uid, desde: GrafoVehiculo, centrar = false): Llevada | NoSePuede {
+function llevarASuSitio(grafo: GrafoVehiculo, def: BuscarDef, relaciones: RelacionPosicion[], pieza: Uid, desde: GrafoVehiculo, centrar: Centrar = 'no'): Llevada | NoSePuede {
   const mueve = loQueSeAcomoda(grafo, pieza);
   // Una que ya no se cumplía (se movió a mano) no estorba a la nueva: sigue marcada como «choca».
   const estados = estadoDeRelaciones(grafo, def, relaciones.slice(0, -1));
   const cuentan = relaciones.filter((r, i) => i === relaciones.length - 1 || estados.get(r.id) === 'cumple');
-  const pedida = relaciones[relaciones.length - 1]!;
-  const op = centrar ? { centra: pedida.id } : {};
-  const r = resolverRelaciones(desde, def, cuentan, { mueve, ...op });
-  if (!r.ok && r.codigo === 'contradice' && pedida.tipo === 'concentrica') {
-    const [a, b] = [ponerReferencia(grafo, def, pedida.a), ponerReferencia(grafo, def, pedida.b)];
-    if (a && b && seCorresponden(a, b)) {
-      for (const grupos of cadenas(grafo, def, cuentan, pieza)) {
-        const j = resolverJuntas(desde, def, cuentan, grupos, op) ?? (centrar ? resolverJuntas(desde, def, cuentan, grupos) : null);
-        if (!j) continue;
-        const nuevo = conPoses(grafo, relaciones, j, grupos);
-        return { ok: true, grafo: nuevo, poses: j.poses, libertad: libertadDe(nuevo, def, pieza), seMeteEn: dondeSeMete(nuevo, def, j.poses), volteadas: j.volteadas };
-      }
-    }
+  const sitio = buscarSitio(grafo, def, cuentan, pieza, desde, centrar);
+  if (!sitio || sitio.mal) {
+    const estorba = unidaQueEstorba(grafo, def, cuentan, pieza, centrar);
+    if (estorba) return { ok: false, motivo: `No se puede: ${nombreCortoDe(grafo, def, estorba)} ya está unida y así no llega. Suelta esa pieza, o jálala hasta enderezarla, y prueba otra vez.` };
   }
-  if (!r.ok) {
-    if (r.codigo !== 'contradice') return { ok: false, motivo: frase(r.motivo) };
+  if (!sitio) {
+    const r = resolverRelaciones(desde, def, cuentan, { mueve });
+    if (!r.ok && r.codigo !== 'contradice') return { ok: false, motivo: frase(r.motivo) };
     const suyas = cuentan.slice(0, -1).filter((x) => mueve.includes(x.a.pieza) !== mueve.includes(x.b.pieza));
-    const con = r.con?.[0] ?? (suyas.length === 1 ? suyas[0]!.id : undefined);
+    const con = (r.ok ? undefined : r.con?.[0]) ?? (suyas.length === 1 ? suyas[0]!.id : undefined);
     const otra = con === undefined ? undefined : cuentan.find((x) => x.id === con);
     if (!otra) return { ok: false, motivo: suyas.length ? `No se puede: no cumple a la vez con sus otras ${suyas.length} relaciones` : 'No se puede: esas dos no llegan a quedar así' };
     return { ok: false, con: otra.id, motivo: `No se puede: no cumple a la vez con «${nombreDeRelacion(grafo, def, otra, pieza)}»` };
   }
-  const nuevo = conPoses(grafo, relaciones, r, [mueve]);
-  return { ok: true, grafo: nuevo, poses: r.poses, libertad: r.libertad, seMeteEn: dondeSeMete(nuevo, def, r.poses), volteadas: r.volteadas };
+  const nuevo = conPoses(grafo, relaciones, sitio, sitio.grupos);
+  return {
+    ok: true,
+    grafo: nuevo,
+    poses: sitio.poses,
+    libertad: libertadDe(nuevo, def, pieza),
+    seMeteEn: dondeSeMete(nuevo, def, sitio.poses),
+    volteadas: sitio.volteadas,
+    ...(sitio.mal ? { aviso: 'El pistón queda fuera de su cilindro: con estas medidas no llega' } : {}),
+  };
 }
 
 /** El vehículo con cada grupo en su sitio nuevo, sus uniones de adentro llevadas con él y las relaciones puestas. */
@@ -509,7 +688,7 @@ function conPoses(grafo: GrafoVehiculo, relaciones: readonly RelacionPosicion[],
   const nuevo: GrafoVehiculo = {
     ...grafo,
     piezas: piezasEnPoses(grafo, r.poses),
-    relaciones: relaciones.map((x) => (r.volteadas.includes(x.id) ? { ...x, sentido: x.sentido === 1 ? (-1 as const) : (1 as const) } : x)),
+    relaciones: relaciones.map((x) => (r.volteadas.includes(x.id) ? alContrario(x) : x)),
   };
   for (const grupo of grupos) {
     const antes = grafo.piezas.find((p) => p.uid === grupo[0])!;
@@ -616,11 +795,46 @@ function yaPuestas(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): Uid[] {
   return r;
 }
 
+/** Dos piezas relacionadas que «Unir aquí» no unió. */
+export interface SinUnir {
+  uid: Uid;
+  con: Uid;
+  porque: string;
+}
+/** De todo lo que llega hasta esa pieza por relaciones encendidas, las parejas que siguen sin ir juntas, y por qué. */
+function loQueQuedoFuera(g: GrafoVehiculo, def: BuscarDef, uid: Uid): SinUnir[] {
+  const relaciones = (g.relaciones ?? []).filter((r) => !r.apagada);
+  const llegan = [uid];
+  for (const u of llegan) {
+    const juntas = loQueSeAcomoda(g, u);
+    for (const { a, b } of relaciones) for (const [de, al] of [[a.pieza, b.pieza], [b.pieza, a.pieza]] as const) if (juntas.includes(de) && !llegan.includes(al)) llegan.push(al);
+  }
+  const estados = estadoDeRelaciones(g, def, relaciones);
+  const van = new Set(llegan.flatMap((u) => loQueSeAcomoda(g, u)));
+  const grande = loQueSeAcomoda(g, uid);
+  const fuera = new Map<string, SinUnir>();
+  // Primero la que no se cumple: es el porqué de verdad.
+  for (const r of [...relaciones].sort((x, y) => Number(estados.get(x.id) === 'cumple') - Number(estados.get(y.id) === 'cumple'))) {
+    if (!van.has(r.a.pieza) || loQueSeAcomoda(g, r.a.pieza).includes(r.b.pieza)) continue;
+    // La que se quedó atrás es la que no va con la elegida; si ninguna va, la que se tocó para moverla.
+    const [u, con] = grande.includes(r.a.pieza) ? [r.b.pieza, r.a.pieza] : [r.a.pieza, r.b.pieza];
+    const clave = [u, con].sort().join('|');
+    if (fuera.has(clave)) continue;
+    const estado = estados.get(r.id);
+    const [a, b] = [ponerReferencia(g, def, r.a), ponerReferencia(g, def, r.b)];
+    const lejos = a && b ? Math.round(a.punto.distanceTo(b.punto) * 1000) : 0;
+    const porque = estado === 'perdida' ? 'ya no está lo que se tocó' : estado !== 'cumple' ? `no cumple «${nombreDeRelacion(g, def, r, u)}»` : lejos > 0 && r.tipo === 'concentrica' ? `está corrida ${lejos} mm a lo largo de su eje` : 'no se tocan';
+    fuera.set(clave, { uid: u, con, porque });
+  }
+  return [...fuera.values()];
+}
+const fueraEnPalabras = (g: GrafoVehiculo, def: BuscarDef, fuera: readonly SinUnir[]): string => fuera.map((x) => `${nombreCortoDe(g, def, x.uid)}: sin unir a ${nombreCortoDe(g, def, x.con)}, ${x.porque}.`).join(' ');
+
 /**
  * «Unir aquí»: une la pieza donde está con lo que toca, sin moverla, y con ella las demás que ya están en su sitio por una relación y siguen sin unir. Lo que puede girar o deslizar, se mueve
  * también al manejar. Anota en cada relación la unión que la acompaña.
  */
-export function unirAqui(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { ok: true; grafo: GrafoVehiculo; con: Uid[]; piezas: PiezaUnida[] } | { ok: false; motivo: string } {
+export function unirAqui(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { ok: true; grafo: GrafoVehiculo; con: Uid[]; piezas: PiezaUnida[]; fuera: SinUnir[] } | { ok: false; motivo: string } {
   let g = grafo;
   const nuevas: Union[] = [];
   const unidas: Uid[] = [];
@@ -633,7 +847,8 @@ export function unirAqui(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { ok: 
     nuevas.push(...r.nuevas);
     unidas.push(u);
   }
-  if (!nuevas.length) return { ok: false, motivo: 'No toca ninguna pieza: acércala con otra relación para unirla' };
+  const fuera = loQueQuedoFuera(g, def, uid);
+  if (!nuevas.length) return { ok: false, motivo: ['No se unió nada: no toca ninguna pieza. Acércala con otra relación.', fueraEnPalabras(g, def, fuera)].filter(Boolean).join(' ') };
   g = conVivasNuevas(grafo, g, def);
   const relaciones = g.relaciones?.map((r) => {
     const suya = nuevas.find((u) => [u.a.pieza, u.b.pieza].every((x) => x === r.a.pieza || x === r.b.pieza));
@@ -649,12 +864,26 @@ export function unirAqui(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { ok: 
     grafo: g,
     con: [...new Set(nuevas.filter((u) => mias.has(u.a.pieza) !== mias.has(u.b.pieza)).map((u) => (mias.has(u.a.pieza) ? u.b.pieza : u.a.pieza)))],
     piezas: tocadas.map((u) => comoQuedo(g, def, u, nuevas)),
+    fuera,
   };
+}
+
+/** Lo mismo para dos piezas que dice otro (la guía del motor), tengan o no relaciones guardadas: con ellas une de paso todo lo que está en su sitio, salvo que se pidan `solas`. null si no se tocan donde se unen. */
+export function unirLasDosAqui(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, con: Uid, solas = false): { grafo: GrafoVehiculo; piezas: PiezaUnida[]; fuera: SinUnir[] } | null {
+  const van = (g: GrafoVehiculo) => g.uniones.some((u) => (u.a.pieza === uid && u.b.pieza === con) || (u.a.pieza === con && u.b.pieza === uid));
+  if (van(grafo)) return null;
+  const todas = !solas && grafo.relaciones?.length ? unirAqui(grafo, def, uid) : null;
+  if (todas?.ok && van(todas.grafo)) return todas;
+  const todoLoQueToca = unirDondeEsta(grafo, def, [uid], [con]).nuevas;
+  const nuevas = solas ? todoLoQueToca.filter((u) => u.a.pieza === con || u.b.pieza === con) : todoLoQueToca;
+  if (!nuevas.length) return null;
+  const g = conVivasNuevas(grafo, { ...grafo, uniones: [...grafo.uniones, ...nuevas] }, def);
+  return { grafo: g, piezas: [comoQuedo(g, def, uid, nuevas)], fuera: [] };
 }
 
 const COMO_QUEDO: Record<ComoQuedo, string> = { gira: 'gira', desliza: 'se desliza', fija: 'fija' };
 /** «Unida, gira. Con Bloque de motor.» De varias a la vez: «Cigüeñal: unida, gira. Pistón de motor: unida, se desliza.» */
-export function unidaEnPalabras(g: GrafoVehiculo, def: BuscarDef, piezas: readonly PiezaUnida[]): string {
+export function unidaEnPalabras(g: GrafoVehiculo, def: BuscarDef, piezas: readonly PiezaUnida[], fuera: readonly SinUnir[] = []): string {
   const nombre = (u: Uid) => nombreCortoDe(g, def, u);
   const una = piezas.length === 1 ? piezas[0]! : null;
   const dicho = una ? `Unida, ${COMO_QUEDO[una.como]}. Con ${una.con.map(nombre).join(' y ')}.` : piezas.map((x) => `${nombre(x.uid)}: unida, ${COMO_QUEDO[x.como]}.`).join(' ');
@@ -664,7 +893,7 @@ export function unidaEnPalabras(g: GrafoVehiculo, def: BuscarDef, piezas: readon
     const mueve = d.puntosUnion.find((x) => x.id !== 'base')!;
     return `Toca el lado quieto de ${nombre(uid)}: lo que ${d.actuador!.tipo === 'piston' ? 'se desliza' : 'gira'} es su ${caraEnPalabras(p, mueve.normal).toLowerCase()}.`;
   });
-  return [dicho, ...bases].join(' ');
+  return [dicho, ...bases, fueraEnPalabras(g, def, fuera)].filter(Boolean).join(' ');
 }
 
 // — En palabras —
@@ -709,15 +938,24 @@ export function libertadEnPalabras(l: Libertad): string {
   if (l.total >= 6) return 'Suelta: se mueve a cualquier lado';
   return `Todavía ${[AVANCES[Math.min(3, l.avances)], GIROS[Math.min(3, l.giros)]].filter(Boolean).join(' y ')}`;
 }
-/** La placa del panel para una pieza: unida, dice con qué va; si no, lo que sus relaciones dejan libre. */
+/** La placa del panel para una pieza, y lo que dice la barra antes de guardar. «Fija» y «Armada», solo si cumple todo lo suyo y ninguna de sus piezas relacionadas quedó afuera. */
 export function comoEsta(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { nivel: 'bien' | 'falta'; texto: string } {
+  const nombres = (l: Uid[]) => enLista(l.map((u) => nombreCortoDe(grafo, def, u)));
+  const rota = relacionesDePiezas(grafo, def, [uid]).find((x) => x.estado === 'choca' || x.estado === 'perdida');
+  if (rota) return { nivel: 'falta', texto: `Fuera de su sitio: no cumple «${nombreDeRelacion(grafo, def, rota.r, uid)}»` };
   if (vaConElVehiculo(grafo, def, uid)) {
+    const fuera = sinUnirConLoSuyo(grafo, uid);
+    if (fuera.length) return { nivel: 'falta', texto: `Unida, pero no con ${nombres(fuera)}` };
     const movil = grafo.uniones.some((u) => (u.tipo !== 'fija' || ![undefined, uid].includes(cuelgaDe(grafo, def, u))) && (u.a.pieza === uid || u.b.pieza === uid));
     return { nivel: 'bien', texto: movil ? 'Armada: se mueve con lo que la sostiene' : 'Armada: va fija a lo demás' };
   }
-  const l = libertadDe(grafo, def, uid);
-  return { nivel: l.total === 0 ? 'bien' : 'falta', texto: libertadEnPalabras(l) };
+  const { libertad, sola, con } = libertadConLoSuelto(grafo, def, uid);
+  if (sola && con.length) return { nivel: 'falta', texto: `Va con ${nombres(con)}, pero todavía nada las sostiene` };
+  // Entre las otras no le queda por dónde moverse, y todas juntas sí: un mecanismo que gira.
+  if (libertad.total > 0 && libertadDe(grafo, def, uid).total === 0) return { nivel: 'bien', texto: `En su sitio: se mueve con ${nombres(con)}` };
+  return { nivel: libertad.total === 0 ? 'bien' : 'falta', texto: libertadEnPalabras(libertad) };
 }
+const enLista = (l: string[]): string => (l.length < 2 ? (l[0] ?? '') : `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}`);
 
 /** Las relaciones que tocan alguna de esas piezas, con cómo está cada una. */
 export function relacionesDePiezas(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[]): { r: RelacionPosicion; estado: EstadoRelacion }[] {
