@@ -2107,7 +2107,13 @@ export class SimulacionVehiculo {
       salida.lateralN = c.guiaN ?? f.lateralN * (this.conDireccion || c.girar === 0 ? 1 : AGARRE_LATERAL_SIN_DIRECCION);
       salida.derrapa = f.derrapa;
       // La rueda patina si el agarre (μ × carga) no deja pasar lo que pide el motor: se publica con su cifra, sin frenar y sin romper (D-17).
-      if (motriz?.patina && c.frenar <= 0) patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm: Math.abs(motriz.parNm), capacidadNm: Math.abs(f.traccionN) * r.radio });
+      // El par de una rueda motriz ya viene recortado por el suelo: lo que se compara con el agarre es lo que le pide el motor (BL-T19-ARREGLOS, H4).
+      if (motriz?.patina && c.frenar <= 0) {
+        const capacidadNm = Math.abs(f.traccionN) * r.radio;
+        const pedidoNm = Math.max(motriz.pideNm, capacidadNm);
+        patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm, capacidadNm });
+        if (capacidadNm > 0) sumarUso(r.uid, pedidoNm / capacidadNm);
+      }
       else if (this.plan && c.frenar <= 0 && Math.abs(traccionPedida) > 1 && Math.abs(f.traccionN) < Math.abs(traccionPedida) * 0.999) {
         patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm: Math.abs(traccionPedida) * r.radio, capacidadNm: Math.abs(f.traccionN + f.frenoN + f.rodaduraN) * r.radio });
       }

@@ -10,7 +10,7 @@ import { ANGULO_CARDAN_GRADOS, LARGO_CARDAN_M, PAPELES_TRANSMISION, TOLERANCIA_S
 import type { GrafoVehiculo, ParametrosForma, PiezaColocada, Union } from '../../contratos/vehiculo';
 import { esCategoriaRueda } from '../../fisica/ruedas';
 import { esUnionDeBridas } from '../../transmision';
-import { cajasArmadas, configDeCaja, TIPO_BRIDA_CHICA, type DatosDeCaja } from '../../transmision/caja-armada';
+import { cajasAMedias, cajasArmadas, configDeCaja, TIPO_BRIDA_CHICA, type CajaAMedias, type DatosDeCaja } from '../../transmision/caja-armada';
 import { cuaternionDe, escalaDe, gradosDe, medidasLocales, colliderEscalado, puntosEnVehiculo, type BuscarDef } from '../../vehiculo/geometria';
 import { nuevoUid } from '../../vehiculo/modelo';
 import { llevarGiro, llevarPunto, type Rigida } from '../mesa/conjuntos';
@@ -59,6 +59,8 @@ export interface Cadena {
   unidas: PapelTransmision[];
   /** La caja es una armada en la mesa (D-177): `puestas.caja` es su brida de entrada, y va entera. */
   armada?: DatosDeCaja;
+  /** No hay caja, pero sí una propia puesta en el carro a la que le falta algo: se termina en la mesa, y no se tapa con una comprada (BL-T19-ARREGLOS, H6). */
+  aMedias?: CajaAMedias;
 }
 
 /** La entrada (`z+`) o la salida (`z-`) de una pieza de la cadena. Las de una caja armada son sus dos bridas chicas. */
@@ -114,7 +116,45 @@ export function cadenasDe(g: GrafoVehiculo, def: BuscarDef): Cadena[] {
       tomadas.add(p.uid);
     }
   }
+  propiasSinCadena(g, def, r, [...armadas.values()], tomadas);
   return r;
+}
+
+/** Las cadenas sin caja, con la propia que va en el carro: una entera que se soltó de sus bridas es su caja; una a la que le falta algo queda dicha en `aMedias`. */
+function propiasSinCadena(g: GrafoVehiculo, def: BuscarDef, cadenas: Cadena[], armadas: readonly DatosDeCaja[], tomadas: ReadonlySet<Uid>): void {
+  const sin = cadenas.filter((c) => !c.puestas.caja);
+  if (!sin.length || !g.piezas.some((p) => p.tipo === TIPO_BRIDA_CHICA || p.conjunto !== undefined)) return;
+  const parejas = parejasDeBridas(g);
+  const lejos = (c: Cadena, piezas: readonly Uid[]) => Math.min(...g.piezas.filter((p) => piezas.includes(p.uid)).map((p) => vec(p.posicion).distanceTo(c.motor.posicion)));
+  // Primero la que va unida al acople de este motor; si ninguna, la más cercana.
+  const suya = <T extends { piezas: Uid[] }>(c: Cadena, de: readonly T[]): T | undefined => {
+    const tras = c.puestas.acople && parejas.get(`${c.puestas.acople}/z-`)?.pieza;
+    return de.find((x) => tras !== undefined && x.piezas.includes(tras)) ?? [...de].sort((a, b) => lejos(c, a.piezas) - lejos(c, b.piezas))[0];
+  };
+  const enteras = armadas.filter((a) => !tomadas.has(a.caja.entrada) && vaEnElCarro(g, a.piezas));
+  const medias = cajasAMedias(g, def);
+  for (const c of sin) {
+    const entera = suya(c, enteras);
+    if (entera) {
+      c.puestas.caja = entera.caja.entrada;
+      c.armada = entera;
+      enteras.splice(enteras.indexOf(entera), 1);
+      continue;
+    }
+    const media = suya(c, medias);
+    if (!media) continue;
+    c.aMedias = media;
+    medias.splice(medias.indexOf(media), 1);
+  }
+}
+
+/** Dos bridas puestas una contra otra. La del cardán se inclina con él: basta con que se miren. */
+const seTocan = (a: BridaPuesta | null, b: BridaPuesta | null, inclinada: boolean): boolean => !!a && !!b && a.posicion.distanceTo(b.posicion) < 1e-3 && a.normal.dot(b.normal) < (inclinada ? -0.5 : -0.999);
+
+/** ¿Se une o se engancha alguna de esas piezas con otra de afuera? */
+function vaEnElCarro(g: GrafoVehiculo, piezas: readonly Uid[]): boolean {
+  const suyas = new Set(piezas);
+  return [...g.uniones, ...(g.giros ?? [])].some((u) => suyas.has(u.a.pieza) !== suyas.has(u.b.pieza));
 }
 
 // — Los tamaños que cambian (D-174) —
@@ -385,6 +425,7 @@ export function alDiaTransmision(g: GrafoVehiculo, def: BuscarDef): GrafoVehicul
   const c = new Cambio(conBridasJuntas(g, def));
   const vistas = new Set<Uid>();
   for (const cadena of cadenasDe(g, def)) {
+    volverAUnirCaja(c, def, cadena);
     const { puestas, unidas } = cadena;
     const config = configDe(c.grafo, def, cadena.motor.pieza, cadena);
     const cambian = new Set<PapelTransmision>();
@@ -408,6 +449,15 @@ export function alDiaTransmision(g: GrafoVehiculo, def: BuscarDef): GrafoVehicul
   const iguales = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
   const n = c.grafo;
   return iguales(n.piezas, g.piezas) && iguales(n.uniones, g.uniones) && iguales(n.giros!, g.giros ?? []) ? g : c.fin();
+}
+
+/** Una caja propia que volvió a estar entera, con sus bridas donde estaban: se atornillan otra vez a las del acople y el cardán que las tocan (BL-T19-ARREGLOS, H6). */
+function volverAUnirCaja(c: Cambio, def: BuscarDef, cadena: Cadena): void {
+  if (!cadena.armada) return;
+  for (const [antes, despues] of [['acople', 'caja'], ['caja', 'cardan']] as const) {
+    const [a, b] = [bridaDeCadena(c.grafo, def, cadena, antes, 'z-'), bridaDeCadena(c.grafo, def, cadena, despues, 'z+')];
+    if (seTocan(a, b, despues === 'cardan') && !c.juntas(a!, b!)) c.atornillar(a!, b!);
+  }
 }
 
 /** Dos bridas una contra otra que quedaron fijas por tocarse (al mover, al pegar): también se pasan el giro. El mismo grafo si no hay ninguna así. */

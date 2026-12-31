@@ -207,7 +207,7 @@ export function sitiosDeTransmision(g: GrafoVehiculo, def: BuscarDef, tipo: stri
   const suma = (s: SitioTransmision | null, falta: boolean) => {
     if (s && !r.some((x) => x.s.clave === s.clave)) r.push({ s, peor: (falta ? 0 : 4) + (s.candidata.valida ? 0 : 2) + (s.enMano.aviso ? 1 : 0) });
   };
-  if (papel === 'acople' || papel === 'caja') for (const c of cadenas) if (!c.unidas.includes(papel)) suma(sitioEnBrida(g, def, c, papel, tipo, extras), true);
+  if (papel === 'acople' || papel === 'caja') for (const c of cadenas) if (!c.unidas.includes(papel) && !(papel === 'caja' && c.aMedias)) suma(sitioEnBrida(g, def, c, papel, tipo, extras), true);
   if (papel === 'cardan') for (const c of cadenas) suma(sitioDeCardan(g, def, c, tipo, extras), !c.puestas.cardan);
   if (papel === 'diferencial') {
     for (const c of cadenas) {
@@ -253,10 +253,10 @@ export interface PuestaDeTransmision {
   freno: SitioTransmision | null;
 }
 
-/** Qué falta en la cadena de un motor, en el orden de ponerlo. */
+/** Qué falta por poner en la cadena de un motor, en su orden. Con una caja propia a medias no se ofrece una comprada, y lo de detrás espera a que esté (BL-T19-ARREGLOS, H6). */
 export function faltanEn(g: GrafoVehiculo, def: BuscarDef, motor: Uid): PapelTransmision[] {
   const c = cadenasDe(g, def).find((x) => x.motor.pieza === motor);
-  return c ? ORDEN_DE_PONER.filter((papel) => !c.puestas[papel]) : [];
+  return c ? ORDEN_DE_PONER.filter((papel) => !c.puestas[papel] && (!c.aMedias || papel === 'acople')) : [];
 }
 
 /** Pone en su mejor sitio la primera que falta, o todas. Es la misma cuenta que hace la mano, sin tocar nada. Pura. */

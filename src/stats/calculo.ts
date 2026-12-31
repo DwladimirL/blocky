@@ -10,7 +10,7 @@ import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR, fuerzaAire
 import { datosAletas } from '../fisica/aletas';
 import { datosCohete } from '../fisica/cohete';
 import { centroDePieza, esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from '../fisica/ruedas';
-import { conMasaDeTransmision, grafoSinBridas } from '../transmision';
+import { conMasaDeTransmision, grafoSinBridas, motorSinRuedas } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaVehiculo, GRAVEDAD_REF } from '../vehiculo/geometria';
 import { bloquesSinTapa } from '../vehiculo/reconocer-mecanismos';
@@ -23,13 +23,19 @@ import type { ClaveMecanismo } from './mecanismo';
 import { cifrasHojaMecanismo } from './mecanismo';
 import { cifrasTransmision } from './transmision';
 import type { ClaveTren } from './tren';
-import { aporteTren, CLAVES_TREN, cifrasTren, electricosPorCable, velocidadConParTopeMs } from './tren';
+import { alcanceConTransmision, aporteTren, CLAVES_TREN, cifrasTren, electricosPorCable, velocidadConParTopeMs } from './tren';
 import { motivoMallaAbierta, resumenMallas } from './mallas';
 
 /** Motivo de la «Potencia» eléctrica con un motor armado a mano y ninguno eléctrico (D-154): sí hay motor, pero la suya sale en `potenciaMotor`. */
 export const MOTIVO_POTENCIA_ARMADO = 'esta es la de motores eléctricos; la del motor que armaste está en «Potencia del motor»';
+/** Lo mismo con un motor de cilindros del catálogo (BL-T19-ARREGLOS, H5). */
+export const MOTIVO_POTENCIA_CILINDROS = 'esta es la de motores eléctricos; la del motor de cilindros está en «Potencia del motor»';
 /** Motivo de las cifras del motor con uno armado a mano sin su culata en la tapa (D-151, BL-T17-ARREGLOS): no empuja. */
 export const MOTIVO_SIN_CULATA = 'al motor le falta la culata en la tapa del bloque: sin ella no empuja';
+
+/** Más despacio que esto, en m/s, un carro con su transmisión no anda. */
+const ANDA_MS = 0.1;
+export const MOTIVO_NO_AGARRA = 'las ruedas motrices no agarran lo bastante para mover el carro';
 
 /** Velocidad de referencia para la sustentación, en km/h. */
 export const VELOCIDAD_REF_SUSTENTACION_KMH = 100;
@@ -52,7 +58,7 @@ const PLANTILLAS: Record<ClaveConPlantilla, Plantilla> = {
   empuje: { nombre: 'Empuje', unidad: 'N', queLaMueve: 'Sube con propulsores cableados; baja si les falta energía.', mejorSi: 'sube', decimales: 0 },
   empujePeso: { nombre: 'Empuje / peso', unidad: '×', queLaMueve: 'Sube con más empuje; baja con más masa. Más de 1 despega en vertical.', mejorSi: 'sube', decimales: 2 },
   balanceEnergia: { nombre: 'Balance de energía', unidad: 'W', queLaMueve: 'Sube con baterías o generadores; baja con cada consumidor a pleno.', mejorSi: 'sube', decimales: 0 },
-  autonomia: { nombre: 'Autonomía a pleno', unidad: 'min', queLaMueve: 'Sube con capacidad de batería; baja con consumidores más potentes.', mejorSi: 'sube', decimales: 1 },
+  autonomia: { nombre: 'Autonomía de la batería', unidad: 'min', queLaMueve: 'A pleno. Sube con capacidad de batería; baja con consumidores más potentes.', mejorSi: 'sube', decimales: 1 },
   velocidadMax: { nombre: 'Velocidad máxima', unidad: 'km/h', queLaMueve: 'Sube con potencia y ruedas grandes; baja con masa y área frontal (arrastre).', mejorSi: 'sube', decimales: 0 },
   sustentacion: { nombre: `Sustentación a ${VELOCIDAD_REF_SUSTENTACION_KMH} km/h`, unidad: 'N', queLaMueve: 'Sube con alas y aletas más grandes, con el frente inclinado hacia arriba, y con más velocidad; baja con aletas de canto al aire o inclinadas hacia abajo (alerón).', mejorSi: 'sube', decimales: 0 },
 };
@@ -155,7 +161,7 @@ export function calcularHoja(completo: GrafoVehiculo, deCatalogo: BuscarDef): Ho
   const potencia = motoresConEnergia.reduce((s, p) => s + (stat(def, p.tipo, 'potencia') ?? 0), 0);
   hoja.potencia =
     motores.length === 0
-      ? cifra('potencia', null, queman.some((m) => m.armado) ? MOTIVO_POTENCIA_ARMADO : sinCulata ? MOTIVO_SIN_CULATA : 'no hay motor')
+      ? cifra('potencia', null, queman.some((m) => m.armado) ? MOTIVO_POTENCIA_ARMADO : queman.length > 0 ? MOTIVO_POTENCIA_CILINDROS : sinCulata ? MOTIVO_SIN_CULATA : 'no hay motor')
       : motoresConEnergia.length === 0
         ? cifra('potencia', null, 'el motor no tiene cable a una batería')
         : cifra('potencia', potencia);
@@ -195,11 +201,13 @@ export function calcularHoja(completo: GrafoVehiculo, deCatalogo: BuscarDef): Ho
   // Lo que va suelto no está en el grafo unido: si lo que corta el camino es una pieza rota, el motivo es ese y no que falta.
   if (tren.transmisiones && tren.motores === 0) tren.motivo = cifrasTransmision(completo, deCatalogo).find((t) => t.falta)?.falta?.motivo ?? tren.motivo;
   // F19: un eléctrico con transmisión armada mueve las ruedas por ella, con sus marchas; los demás, por cable.
-  const porCable = tren.transmisiones ? electricosPorCable(grafo, def, tren) : motoresConEnergia;
+  // Un motor sin nada que lleve su fuerza y sin ruedas que aceleren por cable no mueve el carro (BL-T19-ARREGLOS, H2).
+  const sinRuedas = motorSinRuedas(grafo, def);
+  const porCable = tren.transmisiones || sinRuedas ? electricosPorCable(grafo, def, tren) : motoresConEnergia;
   const potenciaPorCable = tren.transmisiones ? porCable.reduce((s, p) => s + (stat(def, p.tipo, 'potencia') ?? 0), 0) : potencia;
   if (porCable.length === 0 && tren.motores === 0) {
     const motivoTren = (motores.length === 0 || tren.transmisiones) && tren.motivo !== 'no hay motor de cilindros' ? tren.motivo : undefined;
-    hoja.velocidadMax = cifra('velocidadMax', null, motivoTren ?? hoja.potencia.motivo ?? 'sin motor con energía');
+    hoja.velocidadMax = cifra('velocidadMax', null, motivoTren ?? hoja.potencia.motivo ?? sinRuedas?.motivo ?? 'sin motor con energía');
   } else if (ruedas.length === 0) hoja.velocidadMax = cifra('velocidadMax', null, 'no hay ruedas');
   else {
     const util = (consumo > produccion ? potenciaPorCable * (produccion / consumo) : potenciaPorCable) + tren.potenciaW;
@@ -211,10 +219,13 @@ export function calcularHoja(completo: GrafoVehiculo, deCatalogo: BuscarDef): Ho
       const parElectrico = porCable.reduce((s, p) => s + (stat(def, p.tipo, 'par') ?? 0), 0);
       v = Math.min(v, velocidadConParTopeMs({ masaKg: masa, parNm: tren.parNm + parElectrico, potenciaW: util, radioM: tren.radioM ?? radio, cdA }));
     }
+    const conTransmision = alcanceConTransmision(grafo, def, tren, masa, { parNm: porCable.reduce((s, p) => s + (stat(def, p.tipo, 'par') ?? 0), 0), potenciaW: consumo > produccion ? potenciaPorCable * (produccion / consumo) : potenciaPorCable });
+    if (conTransmision) v = conTransmision.velocidadMs;
     const rpm = Math.min(...porCable.map((m) => stat(def, m.tipo, 'rpmMax') ?? Infinity));
     if (Number.isFinite(rpm)) v = Math.min(v, ((rpm * 2 * Math.PI) / 60) * radio);
     if (Number.isFinite(tren.omegaRuedaMaxRadS)) v = Math.min(v, tren.omegaRuedaMaxRadS * radio);
-    hoja.velocidadMax = cifra('velocidadMax', v * 3.6);
+    // Con una rueda motriz en el aire y el diferencial abierto, la otra tampoco empuja: no anda, y 0 no es una velocidad máxima.
+    hoja.velocidadMax = conTransmision && v < ANDA_MS ? cifra('velocidadMax', null, MOTIVO_NO_AGARRA) : cifra('velocidadMax', v * 3.6);
   }
 
   const sust = sustentacionRef(grafo, def);
@@ -229,7 +240,8 @@ export function calcularHoja(completo: GrafoVehiculo, deCatalogo: BuscarDef): Ho
   Object.assign(hoja, cifrasMotor(grafo, def, { configs }));
   // Las dos cifras del tren motriz (D-34): par en las ruedas y 0 a 30 km/h, con las mismas configuraciones; sin motor de cilindros (de catálogo o armado a mano, D-154) salen «—» con su motivo y el panel las oculta.
   const t = cifrasTren(grafo, def, { aporte: tren });
-  for (const k of CLAVES_TREN) hoja[k] = queman.length > 0 || tren.transmisiones ? t[k] : { ...t[k], valor: null, motivo: 'no hay motor de cilindros' };
+  if (sinRuedas && t.parRueda.valor === null && queman.length === 0 && motoresConEnergia.length > 0) for (const k of CLAVES_TREN) hoja[k] = { ...t[k], motivo: sinRuedas.motivo };
+  else for (const k of CLAVES_TREN) hoja[k] = queman.length > 0 || tren.transmisiones ? t[k] : { ...t[k], valor: null, motivo: 'no hay motor de cilindros' };
   if (sinCulata) for (const k of [...CLAVES_MOTOR, ...CLAVES_TREN]) hoja[k] = { ...hoja[k], valor: null, motivo: MOTIVO_SIN_CULATA };
   // Las cifras de F4 (D-39, D-43): el tiempo de despliegue del mecanismo más lento («—» sin mecanismos) y las dos de la suspensión, «—» hasta la tanda 3.
   Object.assign(hoja, cifrasHojaMecanismo(grafo, def));
