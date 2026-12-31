@@ -37,7 +37,8 @@ const ESTADOS: [string, GrafoVehiculo, string, string][] = [
   ['falta la biela', sin(M(), U.biela, U.piston, U.culata), 'falta-biela', 'Tomar la biela'],
   ['falta el pistón', sin(M(), U.piston, U.culata), 'falta-piston', 'Tomar el pistón'],
   ['falta la culata', sin(M(), U.culata), 'falta-culata', 'Tomar la culata'],
-  ['falta unir', sinUnion(M(), 'u4'), 'unir', 'Juntar'],
+  // Las dos ya están en su sitio, solo sin su unión (BL-VR-53): se unen ahí.
+  ['falta unir', sinUnion(M(), 'u4'), 'unir', 'Unir aquí'],
   ['la biela no da la vuelta', M({ carrera: 80, largo: 100, alto: 230 }), 'biela-no-gira', 'Ponerla de 130 mm'],
   ['el tope corta la carrera', M({ largo: 110, alto: 120 }), 'tope', 'Poner el bloque de 155 mm de alto'],
   ['algo choca con el cigüeñal', cubo(M(), [0.06, 0.58, 0], 0.1), 'choca', 'Elegir el Bloque'],

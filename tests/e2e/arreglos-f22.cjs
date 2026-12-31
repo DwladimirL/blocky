@@ -396,6 +396,40 @@ async function probar(nav, t) {
     await foto('A4-unido');
   });
 
+  // Recorrido 6 de la puerta (BL-VR-53): el cigüeñal unido desde la guía en cuanto se pone, y lo demás al final.
+  await parte('B1', async () => {
+    await ponerKit(GIRADAS);
+    await hacer(C);
+    await tocar('[data-prueba="relacionar-listo"]');
+    await elegir('m1');
+    await hasta('[data-guia="unir-aqui"]');
+    await tocar('[data-guia="unir-aqui"]');
+    afirmar((await grafo()).uniones.length === 1, 'B1: la guía une el cigüeñal');
+    await tecla('Escape');
+    await hacer(P, V, B);
+    afirmar((await ve('.bl-relacionar')) && !(await ve('.bl-mover')), 'B3: con «Relacionar» abierto no sale la barra de jalar encima');
+    await tocar('[data-prueba="relacionar-listo"]');
+    // El pistón ya está dentro del bloque: se mira a través de él.
+    await elegir('m1');
+    if (!(await ve('[data-prueba="seccion-ver"]'))) await tocar('.bl-stats__titulo');
+    if (!(await ve('[data-prueba="ver-transparente"]'))) await tocar('[data-prueba="seccion-ver"]');
+    await tocar('[data-prueba="ver-transparente"]');
+    const falta = await panelDe('m4');
+    afirmar(falta && !/Armada|Fija/.test(falta), `B1: el pistón todavía no dice «Armada» ni «Fija»: ${falta}`);
+    const dicho = await unirAqui('m4');
+    const g = await grafo();
+    afirmar(g.uniones.length === 4 && new Set(g.uniones.map((u) => [u.a.pieza, u.b.pieza].sort().join())).size === 4, `B1: las cuatro uniones, una por pareja (${g.uniones.length}): ${dicho.slice(0, 160)}`);
+    afirmar(/Armada/.test(await panelDe('m4')) && !(await ve('[data-prueba="unir-aqui"]')), 'B1: ahora sí «Armada», y el botón ya no sale');
+    await foto('B1-unido');
+    const p = await elegir('m4');
+    const antes = await Promise.all(['m2', 'm3', 'm4'].map(dibujada));
+    await jalar(p, 0, 45);
+    const luego = await Promise.all(['m2', 'm3', 'm4'].map(dibujada));
+    afirmar(antes.every((x, i) => seMovio(x, luego[i])), 'B1: jalar el pistón gira el cigüeñal');
+    await soltar();
+    await tecla('Escape');
+  });
+
   await parte('A5', async () => {
     // Recorrido 7 de la puerta: la biela ya unida e inclinada, y después el pistón.
     await ponerKit(GIRADAS);
@@ -406,7 +440,7 @@ async function probar(nav, t) {
     const antes = JSON.stringify((await grafo()).piezas);
     await relacionar(...V);
     const dicho = await leer('.bl-relacionar');
-    afirmar(/Biela ya está unida/.test(dicho) && /enderezarla/.test(dicho), `A1: con la biela unida e inclinada dice qué soltar: ${dicho.slice(0, 260)}`);
+    afirmar(/Biela ya está unida.*Suelta esa pieza/.test(dicho) && !/enderezarla/.test(dicho), `A1: con la biela unida e inclinada dice qué soltar: ${dicho.slice(0, 260)}`);
     await foto('A1-biela-inclinada');
     for (let i = 0; i < 3; i++) await tecla('Escape');
     afirmar(JSON.stringify((await grafo()).piezas) === antes, 'A1: y no se movió nada');

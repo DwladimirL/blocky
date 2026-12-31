@@ -29,7 +29,7 @@ import { conectoresPuestos, DONDE_ENTRA } from './conectores/puestos';
 import { conVivasNuevas } from './taller/vivos';
 import { gradosDelGiro } from './conectores/cuadricula';
 import type { RayoVehiculo } from './encaje-superficie';
-import { llevarUniones, unirDondeEsta } from './grupo';
+import { llevarUniones, unionQueCierra, unirDondeEsta } from './grupo';
 
 /** Solo caras y ejes: un borde o una esquina no se ofrecen con el dedo. */
 const CLASES: readonly ClaseReferencia[] = ['cara', 'eje'];
@@ -345,7 +345,7 @@ export function libertadDe(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): Libe
   return r.ok ? r.libertad : libertadDondeEsta(grafo, def, suyas, mueve);
 }
 /** Lo mismo, pero con lo suelto que está relacionado con ella moviéndose también. `sola`: ninguna de esas relaciones llega a algo que las sostenga. */
-function libertadConLoSuelto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { libertad: Libertad; sola: boolean; con: Uid[] } {
+function libertadConLoSuelto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { libertad: Libertad; sola: boolean; con: Uid[]; sostienen: Uid[] } {
   const estados = estadoDeRelaciones(grafo, def, grafo.relaciones ?? []);
   const cumplen = (grafo.relaciones ?? []).filter((x) => estados.get(x.id) === 'cumple');
   const grupos = losQueVanConElla(grafo, def, cumplen, uid);
@@ -353,7 +353,7 @@ function libertadConLoSuelto(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { 
   const suyas = cumplen.filter((x) => van.has(x.a.pieza) || van.has(x.b.pieza));
   const mias = grupos[0]!;
   const con = [...new Set(suyas.flatMap(({ a, b }) => (mias.includes(a.pieza) === mias.includes(b.pieza) ? [] : [mias.includes(a.pieza) ? b.pieza : a.pieza])))];
-  return { libertad: suyas.length ? libertadConLosSuyos(grafo, def, suyas, grupos) : SUELTA, sola: suyas.every((x) => van.has(x.a.pieza) && van.has(x.b.pieza)), con };
+  return { libertad: suyas.length ? libertadConLosSuyos(grafo, def, suyas, grupos) : SUELTA, sola: suyas.every((x) => van.has(x.a.pieza) && van.has(x.b.pieza)), con, sostienen: suyas.flatMap((x) => [x.a.pieza, x.b.pieza]).filter((u) => !van.has(u)) };
 }
 
 /** Cuántos cuerpos se acomodan a la vez, con el que se pidió. Lo que queda más lejos en la cadena no se mueve. */
@@ -660,7 +660,7 @@ function llevarASuSitio(grafo: GrafoVehiculo, def: BuscarDef, relaciones: Relaci
   const sitio = buscarSitio(grafo, def, cuentan, pieza, desde, centrar);
   if (!sitio || sitio.mal) {
     const estorba = unidaQueEstorba(grafo, def, cuentan, pieza, centrar);
-    if (estorba) return { ok: false, motivo: `No se puede: ${nombreCortoDe(grafo, def, estorba)} ya está unida y así no llega. Suelta esa pieza, o jálala hasta enderezarla, y prueba otra vez.` };
+    if (estorba) return { ok: false, motivo: `No se puede: ${nombreCortoDe(grafo, def, estorba)} ya está unida y así no llega. Suelta esa pieza y prueba otra vez.` };
   }
   if (!sitio) {
     const r = resolverRelaciones(desde, def, cuentan, { mueve });
@@ -749,10 +749,24 @@ export function relacionesRotas(antes: GrafoVehiculo, despues: GrafoVehiculo, de
 
 // — Unir aquí —
 
+const seUnen = (g: GrafoVehiculo, a: Uid, b: Uid): boolean => g.uniones.some((u) => (u.a.pieza === a && u.b.pieza === b) || (u.a.pieza === b && u.b.pieza === a));
+/**
+ * Dos piezas relacionadas a las que les falta su unión: no van juntas, o van juntas por otro camino pero una entra en la otra y ahí nada las une (sin esa unión, el pistón no mueve al
+ * cigüeñal). Dos caras que se tocan en algo que ya va junto no necesitan otra, y lo que va fijo entre sí, tampoco.
+ */
+function leFaltaUnion(grafo: GrafoVehiculo, def: BuscarDef, r: RelacionPosicion): boolean {
+  if (r.apagada) return false;
+  const [a, b] = [r.a.pieza, r.b.pieza];
+  if (!loQueSeAcomoda(grafo, a).includes(b)) return true;
+  if (r.tipo !== 'concentrica' || seUnen(grafo, a, b)) return false;
+  const [pa, pb] = [ponerReferencia(grafo, def, r.a), ponerReferencia(grafo, def, r.b)];
+  if (!pa || !pb || !entraUnoEnOtro(grafo, def, pa, pb)) return false;
+  return !gruposFijos(grafo, def).some((l) => l.includes(a) && l.includes(b)) && unionQueCierra(grafo, def, a, b) !== null;
+}
 /** Lo que le falta para no soltarse al probar: sus piezas relacionadas con las que todavía no va unida. Vacío: no hace falta el botón. */
-export function sinUnirConLoSuyo(grafo: GrafoVehiculo, uid: Uid): Uid[] {
-  const juntas = new Set(loQueSeAcomoda(grafo, uid));
-  return [...new Set((grafo.relaciones ?? []).filter((r) => !r.apagada).flatMap((r) => (r.a.pieza === uid ? [r.b.pieza] : r.b.pieza === uid ? [r.a.pieza] : [])))].filter((u) => !juntas.has(u));
+export function sinUnirConLoSuyo(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): Uid[] {
+  const suyas = (grafo.relaciones ?? []).filter((r) => (r.a.pieza === uid || r.b.pieza === uid) && leFaltaUnion(grafo, def, r));
+  return [...new Set(suyas.map((r) => (r.a.pieza === uid ? r.b.pieza : r.a.pieza)))];
 }
 
 /** Cómo quedó una pieza al unirla: `gira` y `desliza`, contra lo que la sostiene. */
@@ -801,7 +815,7 @@ export interface SinUnir {
   con: Uid;
   porque: string;
 }
-/** De todo lo que llega hasta esa pieza por relaciones encendidas, las parejas que siguen sin ir juntas, y por qué. */
+/** De todo lo que llega hasta esa pieza por relaciones encendidas, las parejas que siguen sin su unión, y por qué. */
 function loQueQuedoFuera(g: GrafoVehiculo, def: BuscarDef, uid: Uid): SinUnir[] {
   const relaciones = (g.relaciones ?? []).filter((r) => !r.apagada);
   const llegan = [uid];
@@ -815,7 +829,7 @@ function loQueQuedoFuera(g: GrafoVehiculo, def: BuscarDef, uid: Uid): SinUnir[] 
   const fuera = new Map<string, SinUnir>();
   // Primero la que no se cumple: es el porqué de verdad.
   for (const r of [...relaciones].sort((x, y) => Number(estados.get(x.id) === 'cumple') - Number(estados.get(y.id) === 'cumple'))) {
-    if (!van.has(r.a.pieza) || loQueSeAcomoda(g, r.a.pieza).includes(r.b.pieza)) continue;
+    if (!van.has(r.a.pieza) || !leFaltaUnion(g, def, r)) continue;
     // La que se quedó atrás es la que no va con la elegida; si ninguna va, la que se tocó para moverla.
     const [u, con] = grande.includes(r.a.pieza) ? [r.b.pieza, r.a.pieza] : [r.a.pieza, r.b.pieza];
     const clave = [u, con].sort().join('|');
@@ -839,12 +853,21 @@ export function unirAqui(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { ok: 
   const nuevas: Union[] = [];
   const unidas: Uid[] = [];
   for (const u of yaPuestas(grafo, def, uid)) {
-    const faltan = sinUnirConLoSuyo(g, u);
+    const faltan = sinUnirConLoSuyo(g, def, u);
     if (!faltan.length) continue;
-    const r = unirDondeEsta(g, def, [u], faltan);
-    if (!r.nuevas.length) continue;
+    const juntas = new Set(loQueSeAcomoda(g, u));
+    const r = faltan.every((x) => juntas.has(x)) ? { grafo: g, nuevas: [] } : unirDondeEsta(g, def, [u], faltan);
     g = r.grafo;
-    nuevas.push(...r.nuevas);
+    const suyas = [...r.nuevas];
+    // Lo que ya iba junto por otro camino, o quedó junto ahora: la unión que cierra el lazo.
+    for (const con of sinUnirConLoSuyo(g, def, u)) {
+      if (!loQueSeAcomoda(g, u).includes(con)) continue;
+      const cierra = unionQueCierra(g, def, u, con) ?? [];
+      g = { ...g, uniones: [...g.uniones, ...cierra] };
+      suyas.push(...cierra);
+    }
+    if (!suyas.length) continue;
+    nuevas.push(...suyas);
     unidas.push(u);
   }
   const fuera = loQueQuedoFuera(g, def, uid);
@@ -877,7 +900,7 @@ export function unirLasDosAqui(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid, c
   if (van(grafo)) return null;
   const todas = !solas && grafo.relaciones?.length ? unirAqui(grafo, def, uid) : null;
   if (todas?.ok && van(todas.grafo)) return todas;
-  const todoLoQueToca = unirDondeEsta(grafo, def, [uid], [con]).nuevas;
+  const todoLoQueToca = loQueSeAcomoda(grafo, uid).includes(con) ? (unionQueCierra(grafo, def, uid, con) ?? []) : unirDondeEsta(grafo, def, [uid], [con]).nuevas;
   const nuevas = solas ? todoLoQueToca.filter((u) => u.a.pieza === con || u.b.pieza === con) : todoLoQueToca;
   if (!nuevas.length) return null;
   const g = conVivasNuevas(grafo, { ...grafo, uniones: [...grafo.uniones, ...nuevas] }, def);
@@ -947,15 +970,20 @@ export function comoEsta(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { nive
   const rota = relacionesDePiezas(grafo, def, [uid]).find((x) => x.estado === 'choca' || x.estado === 'perdida');
   if (rota) return { nivel: 'falta', texto: `Fuera de su sitio: no cumple «${nombreDeRelacion(grafo, def, rota.r, uid)}»` };
   if (vaConElVehiculo(grafo, def, uid)) {
-    const fuera = sinUnirConLoSuyo(grafo, uid);
+    const fuera = sinUnirConLoSuyo(grafo, def, uid);
     if (fuera.length) return { nivel: 'falta', texto: `Unida, pero no con ${nombres(fuera)}` };
     const movil = grafo.uniones.some((u) => (u.tipo !== 'fija' || ![undefined, uid].includes(cuelgaDe(grafo, def, u))) && (u.a.pieza === uid || u.b.pieza === uid));
     return { nivel: 'bien', texto: movil ? 'Armada: se mueve con lo que la sostiene' : 'Armada: va fija a lo demás' };
   }
-  const { libertad, sola, con } = libertadConLoSuelto(grafo, def, uid);
+  const { libertad, sola, con, sostienen } = libertadConLoSuelto(grafo, def, uid);
   if (sola && con.length) return { nivel: 'falta', texto: `Va con ${nombres(con)}, pero todavía nada las sostiene` };
   // Entre las otras no le queda por dónde moverse, y todas juntas sí: un mecanismo que gira.
   if (libertad.total > 0 && libertadDe(grafo, def, uid).total === 0) return { nivel: 'bien', texto: `En su sitio: se mueve con ${nombres(con)}` };
+  // Tampoco le queda por dónde moverse, pero lo que la sostiene (un cigüeñal ya unido) sí gira: no está fija.
+  if (libertad.total === 0) {
+    const quieto = gruposFijos(grafo, def).find((l) => l.includes(nucleoUnido(grafo, def)!));
+    if (sostienen.some((u) => !quieto?.includes(u))) return { nivel: 'bien', texto: `En su sitio: se mueve con ${nombres(con)}` };
+  }
   return { nivel: libertad.total === 0 ? 'bien' : 'falta', texto: libertadEnPalabras(libertad) };
 }
 const enLista = (l: string[]): string => (l.length < 2 ? (l[0] ?? '') : `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}`);

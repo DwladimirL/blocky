@@ -210,7 +210,8 @@ async function probar(nav, t) {
   afirmar(/^Bulón/.test((await leer('.bl-relacionar__paso[data-n="1"] .bl-relacionar__texto')) ?? ''), `la punta del bulón: ${await leer('.bl-relacionar__paso[data-n="1"]')}`);
   await paso(() => tocarEn(BOCA));
   afirmar(/^Agujero de arriba/.test((await leer('.bl-relacionar__paso[data-n="2"] .bl-relacionar__texto')) ?? ''), `el hueco vacío de la biela gana al cilindro: ${await leer('.bl-relacionar__paso[data-n="2"]')}`);
-  afirmar((await leer('.bl-relacionar__nota')) === 'Fija: ya no se mueve', `${await leer('.bl-relacionar__nota')}`);
+  // La biela ya está unida al cigüeñal, que gira: el pistón queda en su sitio, no fijo (BL-VR-53).
+  afirmar((await leer('.bl-relacionar__nota')) === 'En su sitio: se mueve con Bloque de motor y Biela', `${await leer('.bl-relacionar__nota')}`);
   await foto('RP3-segunda');
   await paso(() => tocar('[data-prueba="relacionar-guardar"]'));
   g = await grafo();

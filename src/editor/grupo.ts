@@ -17,6 +17,7 @@ import { papelDeTipo, type PapelMotor } from '../contratos/motor-chico';
 import { chocaConAlguna, tipoUnionPara } from './candidata';
 import { PASO_CUADRICULA_FINO_M } from '../contratos/conectores';
 import type { EjeGiro } from './giro';
+import { unionesDeConectores } from './conectores/candidatas';
 import { unirConAfuera } from './mesa/afuera';
 import { conjuntoExacto } from './mesa/conjuntos';
 import type { MallaPieza } from './encaje-superficie';
@@ -319,6 +320,18 @@ export function unirDondeEsta(grafo: GrafoVehiculo, def: BuscarDef, uids: readon
   }
   const unidas = enLaSalida(g, def, nuevas);
   return { grafo: { ...g, uniones: [...g.uniones, ...unidas] }, nuevas: unidas };
+}
+
+/**
+ * BL-VR-53: la unión propia de dos piezas que ya van juntas por otro camino (la biela y el cigüeñal, con el pistón en medio): la que cierra el lazo. Solo por sus conectores y solo si gira o
+ * desliza: una fija ahí trabaría el mecanismo. `null`: van fijas por ahí y no hace falta; vacío: sus conectores no coinciden donde están. Pura.
+ */
+export function unionQueCierra(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): Union[] | null {
+  const [pa, pb] = [a, b].map((u) => grafo.piezas.find((p) => p.uid === u));
+  if (!pa || !pb) return [];
+  const { uniones } = unionesDeConectores({ ...grafo, piezas: [pb] }, def, pa, b);
+  const moviles = uniones.filter((u) => u.tipo !== 'fija');
+  return uniones.length && !moviles.length ? null : moviles;
 }
 
 /**
