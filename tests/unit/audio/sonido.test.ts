@@ -91,6 +91,36 @@ describe('Sonido: autoplay, silencio y volumen', () => {
   });
 });
 
+describe('el viento al manejar', () => {
+  const armar = (guardado: object) => {
+    const x = entorno(guardado);
+    const s = new Sonido(x.e);
+    s.desbloquear();
+    // Lo que oye el oído: la suma de todas las ganancias, con el motor y la cinta callados.
+    const sube = () => {
+      const antes = x.creados[0]!.nodos.map((n) => (n instanceof GainFalso ? n.gain.value : 0));
+      s.viento(40);
+      return x.creados[0]!.nodos.some((n, i) => n instanceof GainFalso && n.gain.value > antes[i]! + 0.01);
+    };
+    return { ...x, s, sube };
+  };
+  it('viene apagado, también para quien ya tenía guardado su volumen', () => {
+    const { s, sube } = armar({ volumen: 0.5, silencio: false });
+    expect(s.preferencia.viento).toBe(false);
+    expect(sube()).toBe(false);
+  });
+  it('al prenderlo se oye y se guarda; al apagarlo calla al momento, sin esperar otro cuadro', () => {
+    const { s, sube, m, creados } = armar({ volumen: 0.5, silencio: false });
+    const callado = creados[0]!.nodos.map((n) => (n instanceof GainFalso ? n.gain.value : 0));
+    s.alternarViento();
+    expect(sube()).toBe(true);
+    expect(JSON.parse(m.get(CLAVE_PREFERENCIA)!)).toEqual({ volumen: 0.5, silencio: false, viento: true });
+    s.alternarViento();
+    expect(creados[0]!.nodos.map((n) => (n instanceof GainFalso ? n.gain.value : 0))).toEqual(callado);
+    expect(JSON.parse(m.get(CLAVE_PREFERENCIA)!).viento).toBe(false);
+  });
+});
+
 describe('SeguidorSonido: de la telemetría a las voces', () => {
   function voces() {
     const llamadas = { motor: [] as unknown[][], golpes: [] as number[], viento: [] as number[], cinta: [] as number[], callar: 0 };

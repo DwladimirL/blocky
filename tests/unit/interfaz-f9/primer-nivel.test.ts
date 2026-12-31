@@ -12,6 +12,8 @@ import { htmlPaleta } from '../../../src/ui/paleta';
 
 const leer = (f: string) => readFileSync(f, 'utf8');
 const INTERFAZ = leer('src/ui/interfaz.ts');
+/** F20 (D-192): la cabecera del panel derecho, con el único control que se ve sin nada elegido. */
+const HTML_CABECERA = entre(leer('src/ui/inspector/panel.ts'), 'export const HTML_CABECERA', '`;');
 const CAMARA = leer('src/ui/camara-taller.ts');
 
 /** Un trozo de plantilla entre dos marcas del fuente. */
@@ -61,13 +63,13 @@ describe('primer nivel: 12 (antes 23)', () => {
     expect(botonEncuadrar(null)).toBe('verTodo');
   });
 
-  it('la suma da 12: barra 4 + historial 2 + Buscar y Mis piezas 2 + columna 3 + stats 1', () => {
+  it('la suma da 12: barra 4 + historial 2 + Buscar y Árbol 2 + columna 3 + stats 1', () => {
     const barra = contarControles(BARRA) - 2 + 1; // sin ↶ ↷, con Vía
     const historial = 2;
-    // F18 (D-166): el campo «Buscar» ocupa el sitio de la pestaña «Piezas».
-    const pestanas = (leer('src/ui/paleta.ts').match(/<input /g) ?? []).length + (leer('src/ui/biblioteca-ensambles.ts').match(/id="bl-pestana-ensambles"/g) ?? []).length;
+    // F20 (D-188, `ArbolPiezas.md`): la pestaña activa es el campo de buscar de su lista y la otra un botón. «Mis piezas» es la primera fila de la lista de Piezas.
+    const pestanas = (leer('src/ui/paleta.ts').match(/<input /g) ?? []).length + (leer('src/ui/paleta.ts').match(/data-izq="arbol"/g) ?? []).length;
     const columna = contarControles(COLUMNA) + 1; // + Capas
-    const stats = (INTERFAZ.match(/class="bl-stats__titulo"/g) ?? []).length;
+    const stats = (HTML_CABECERA.match(/class="bl-stats__titulo"/g) ?? []).length;
     expect({ barra, historial, pestanas, columna, stats }).toEqual({ barra: 4, historial: 2, pestanas: 2, columna: 3, stats: 1 });
     expect(barra + historial + pestanas + columna + stats).toBe(12);
   });

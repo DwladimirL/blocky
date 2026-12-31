@@ -46,6 +46,8 @@ export class SonidoMotor {
   private ultima: ConfigSonido | null = null;
   private vol = 0.8;
   private lugar: Lugar = 'aire';
+  private analiza: AnalyserNode | null = null;
+  private db = new Float32Array(0);
   private naciendo: Promise<void> | null = null;
 
   /** Lo arma todo sin sonar. Abrir la salida de audio y calentar el sintetizador toma unas décimas: hecho aquí, no se corta el arranque. */
@@ -153,6 +155,20 @@ export class SonidoMotor {
     this.conv.buffer = eco(this.ac, LUGARES[l]);
     this.mojado.gain.value = LUGARES[l].mezcla;
     this.seco.gain.value = 1 - 0.35 * LUGARES[l].mezcla;
+  }
+
+  /** Lo que suena ahora, en decibeles por frecuencia; `null` si aún no hay salida. El analizador nace la primera vez que alguien lo pide. */
+  espectro(): { db: Float32Array<ArrayBuffer>; fs: number } | null {
+    if (!this.ac || !this.volumen) return null;
+    if (!this.analiza) {
+      this.analiza = this.ac.createAnalyser();
+      this.analiza.fftSize = 8192;
+      this.analiza.smoothingTimeConstant = 0;
+      this.volumen.connect(this.analiza);
+      this.db = new Float32Array(this.analiza.frequencyBinCount);
+    }
+    this.analiza.getFloatFrequencyData(this.db);
+    return { db: this.db, fs: this.ac.sampleRate };
   }
 
   /** Con la página escondida no suena. */
