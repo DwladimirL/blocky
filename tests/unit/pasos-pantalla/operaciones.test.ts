@@ -146,16 +146,23 @@ describe('Girar, Repetir y Vaciar', () => {
 });
 
 describe('esculpir a mano', () => {
-  it('Pincel y Caja preguntan antes si la pieza tiene pasos; sin decir que sí no se abren', () => {
-    for (const pest of ['pincel', 'caja'] as const) {
-      const t = taller(true);
-      let seguir: (() => void) | null = null;
-      t.c.alJuntar = (u, s) => (expect(u).toEqual([t.uid]), (seguir = s));
-      t.c.elegirPestanaF11(pest);
-      expect(t.c.pestanaF11).not.toBe(pest);
-      seguir!();
-      expect(t.c.pestanaF11).toBe(pest);
-      expect(t.tipos()).toEqual(['dibujo']);
-    }
+  it('el Pincel pregunta antes si la pieza tiene pasos; sin decir que sí no se abre', () => {
+    const t = taller(true);
+    let seguir: (() => void) | null = null;
+    t.c.alJuntar = (u, s) => (expect(u).toEqual([t.uid]), (seguir = s));
+    t.c.elegirPestanaF11('pincel');
+    expect(t.c.pestanaF11).not.toBe('pincel');
+    seguir!();
+    expect(t.c.pestanaF11).toBe('pincel');
+    expect(t.tipos()).toEqual(['dibujo']);
+  });
+  // BL-VR-52 (puerta de F23, criterio 12): abrir la Caja no junta nada; lo avisa su hoja, antes de «Juntar y aplicar».
+  it('la Caja se abre sin preguntar, conserva los pasos y avisa en su hoja', () => {
+    const t = taller(true);
+    t.c.alJuntar = () => expect.unreachable('la Caja no pregunta');
+    t.c.elegirPestanaF11('caja');
+    expect(t.c.pestanaF11).toBe('caja');
+    expect(t.tipos()).toEqual(['dibujo']);
+    expect(t.c.estadoHojaF11()!.caja!.junta!.cuantos).toBe(1);
   });
 });

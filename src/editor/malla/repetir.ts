@@ -85,6 +85,37 @@ export function cuantasCaben(e: EstadoRepetir, caben: Caben, hasta = MAX_COPIAS)
   return si;
 }
 
+/** De un valor que sirve a uno que no, el último que sirve, en enteros. Pura. */
+function hastaDonde(si: number, no: number, sirve: (x: number) => boolean): number {
+  while (Math.abs(no - si) > 1) {
+    const m = Math.trunc((si + no) / 2);
+    if (sirve(m)) si = m;
+    else no = m;
+  }
+  return si;
+}
+
+/** Lo más lejos que se busca una distancia que sirva, en mm. */
+const PASO_MAX_MM = 20000;
+
+/** Con ese paso o ese arco no cabe ni una copia: qué valor sí sirve o, si no hay ninguno hacia ese lado, qué cambiar. Pura. */
+function queSirve(pedido: EstadoRepetir, antes: EstadoRepetir, caben: Caben): string {
+  const fila = pedido.tipo === 'fila';
+  const x = fila ? pedido.pasoMm : pedido.grados;
+  const sirve = (v: number) => caben({ ...pedido, cantidad: 2, ...(fila ? { pasoMm: v } : { grados: v }) });
+  const deAntes = fila ? antes.pasoMm : antes.grados;
+  let bueno = sirve(deAntes) ? deAntes : null;
+  // Desde lo pedido hacia afuera: el primero que sirva.
+  for (let d = 1; bueno === null && d < PASO_MAX_MM; d = Math.ceil(d * 1.1)) {
+    if (x + d <= (fila ? PASO_MAX_MM : 360) && sirve(x + d)) bueno = x + d;
+    else if (x - d >= (fila ? 1 : GRADOS_MIN_CIRCULO) && sirve(x - d)) bueno = x - d;
+  }
+  if (bueno === null) return fila ? 'Hacia ese lado no cabe ninguna copia: elige otro lado o haz más chico lo que repites.' : 'Alrededor de ese eje no cabe ninguna copia: elige otro eje o repite en fila.';
+  const v = hastaDonde(bueno, x, sirve);
+  const cual = `${v > x ? 'desde' : 'hasta'} ${v}${fila ? ' mm' : '°'}`;
+  return `${fila ? `Cada ${x} mm` : `En ${x}°`} no cabe ninguna copia: sirve ${cual}. Quedó como estaba.`;
+}
+
 const deLado = (e: EstadoRepetir): EstadoRepetir => ({ ...e, saltadas: e.saltadas.filter((i) => i < e.cantidad) });
 
 export interface ResultadoRepetir {
@@ -109,7 +140,7 @@ export function cambiarRepetir(e: EstadoRepetir, c: CambioRepetir, caben: Caben)
   const tope: ResultadoRepetir['aviso'] = pedida > MAX_COPIAS ? { id: 'tope', texto: `Son ${MAX_COPIAS} copias como mucho.` } : pedida < 2 ? { id: 'tope', texto: 'Se repite de 2 en adelante.' } : undefined;
   if (caben(n)) return { estado: deLado(n), ...(tope ? { aviso: tope } : {}) };
   const max = cuantasCaben(n, caben, n.cantidad);
-  if (max < 2) return { estado: e, aviso: { id: 'no-caben', texto: 'Ahí no cabe ninguna copia: quedó como estaba.' } };
+  if (max < 2) return { estado: e, aviso: { id: 'no-caben', texto: queSirve(n, e, caben) } };
   const texto = c.cantidad !== undefined ? `No caben ${pedida}: caben ${max}.` : n.tipo === 'circulo' ? `En ${n.grados}° caben ${max}: bajé la cantidad.` : `Cada ${n.pasoMm} mm caben ${max}: bajé la cantidad.`;
   return { estado: deLado({ ...n, cantidad: max }), aviso: { id: 'no-caben', texto } };
 }
