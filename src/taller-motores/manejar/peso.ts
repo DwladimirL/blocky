@@ -1,0 +1,73 @@
+// Taller de motores (F21) · «Manejar»: el peso del carro. Al acelerar se sienta, al frenar se clava y en la curva se ladea; de cuánto carga cada eje sale lo cerca que está cada par de
+// llantas de resbalar, y eso es lo que se oye. Puro.
+
+/** Altura del centro de peso sobre la distancia entre ejes: cuánto peso pasa de un eje al otro por cada g. Lo corriente en un deportivo: 0,5 m sobre 2,7 m. */
+const PASA_POR_G = 0.5 / 2.7;
+export const BATALLA_M = 2.7;
+/** Parado, la mitad del peso va en cada eje. Frenando, el eje de adelante hace esta parte del trabajo. */
+const PESO_ATRAS = 0.5;
+const FRENA_DELANTE = 0.64;
+/** Lo que se inclina la carrocería por cada g, en grados, y lo rápido que se mece un carro de 1500 kg. Valores corrientes de un deportivo. */
+const CABECEO_POR_G = 1.7;
+const LADEO_POR_G = 3;
+const MECE_HZ = { cabeceo: 1.5, ladeo: 1.7 };
+const FRENO_MUELLE = 0.32;
+const RAD = Math.PI / 180;
+
+export interface Empuje {
+  /** Lo que acelera el carro, en g: negativo al frenar. */
+  ejeG: number;
+  /** Lo que lo jala la curva, en g: positivo si dobla a la izquierda. */
+  ladoG: number;
+}
+
+/** Lo que jala una curva de ese radio a esa velocidad, en g. */
+export const curvaG = (velMs: number, radioM: number | null): number => (radioM === null ? 0 : velMs ** 2 / radioM / 9.81);
+
+/** Parte del peso que lleva el eje de atrás. */
+export const cargaAtras = (ejeG: number): number => Math.min(0.97, Math.max(0.03, PESO_ATRAS + ejeG * PASA_POR_G));
+
+/** Cuánto de su agarre usa cada eje: 1 es el tope. `patinaMs`: lo que las llantas que empujan giran de más. */
+export function usoLlantas(e: Empuje, agarre: number, patinaMs = 0): { delante: number; atras: number } {
+  const atras = cargaAtras(e.ejeG);
+  const frena = Math.min(0, e.ejeG);
+  const uso = (largo: number, lado: number, carga: number) => Math.hypot(largo, lado) / (agarre * carga);
+  const giraDeMas = patinaMs > 1 ? 1 + 0.04 * (patinaMs - 1) : 0;
+  return {
+    delante: uso(frena * FRENA_DELANTE, e.ladoG * (1 - PESO_ATRAS), 1 - atras),
+    atras: Math.max(giraDeMas, uso(Math.max(0, e.ejeG) + frena * (1 - FRENA_DELANTE), e.ladoG * PESO_ATRAS, atras)),
+  };
+}
+
+class Muelle {
+  x = 0;
+  private v = 0;
+  paso(dt: number, meta: number, hz: number): void {
+    const w = 2 * Math.PI * hz;
+    for (let q = Math.max(1, Math.ceil(dt / 0.005)), h = dt / q; q > 0; q--) {
+      this.v += (w * w * (meta - this.x) - 2 * FRENO_MUELLE * w * this.v) * h;
+      this.x += this.v * h;
+    }
+  }
+}
+
+/** Cómo se mece la carrocería sobre sus resortes: llega tarde, se pasa un poco y se asienta. */
+export class PesoCarro {
+  private readonly c = new Muelle();
+  private readonly l = new Muelle();
+  /** Más peso, más lento se mece. */
+  constructor(private readonly masaKg = 1500) {}
+  avanzar(dt: number, e: Empuje): void {
+    const k = Math.sqrt(1500 / Math.max(200, this.masaKg));
+    this.c.paso(dt, e.ejeG * CABECEO_POR_G * RAD, MECE_HZ.cabeceo * k);
+    this.l.paso(dt, e.ladoG * LADEO_POR_G * RAD, MECE_HZ.ladeo * k);
+  }
+  /** En radianes: positivo levanta la nariz (se sienta), negativo la clava. */
+  get cabeceo(): number {
+    return this.c.x;
+  }
+  /** En radianes: positivo carga el lado derecho, como en una curva a la izquierda. */
+  get ladeo(): number {
+    return this.l.x;
+  }
+}
