@@ -12,7 +12,7 @@ import { TransmisionArmada } from './paso';
 leerCajasArmadasCon(conCajasArmadas);
 
 export { arbolesDeGiro, esUnionDeBridas, grafoSinBridas, MOTIVO_RUEDA_SUELTA } from './arbol';
-export { alcanceDe, alcancesDelVehiculo, resisteN, type AlcanceDeMarcha, type AlcanceDeTransmision, type VehiculoEnRuta } from './alcance';
+export { alcanceDe, alcancesDelVehiculo, MOTIVO_TIRA_DE_UN_LADO, resisteN, tiraDeUnLado, type AlcanceDeMarcha, type AlcanceDeTransmision, type VehiculoEnRuta } from './alcance';
 export { cajaDePieza, cajasAMedias, cajasArmadas, llevaCaja, loQueFaltaEnCaja, unionesDeCajas, type CajaAMedias, type DatosDeCaja } from './caja-armada';
 export { crearConductor, type ConductorDeMarchas, type LecturaConductor, type MandoDeTransmision } from './automatico';
 export { TransmisionesDePrueba, type RuedaEnPrueba } from './en-prueba';
