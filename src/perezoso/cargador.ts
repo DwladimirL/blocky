@@ -20,6 +20,9 @@ export interface Trozo<M> {
 
 const trozos: Trozo<unknown>[] = [];
 
+/** ¿Ya bajó todo? Las e2e lo esperan para no medir la red en vez del juego. */
+export const todoCargado = (): boolean => trozos.every((t) => t.siEsta() !== null);
+
 export function crearTrozo<M>(nombre: string, importar: () => Promise<M>, pronto = false): Trozo<M> {
   let promesa: Promise<M> | null = null;
   let modulo: M | null = null;

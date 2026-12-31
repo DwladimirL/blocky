@@ -36,6 +36,7 @@ async function abrir(browser, t, consulta) {
   page.on('console', (m) => m.type() === 'error' && fallas.push(`${t.id}: consola ${m.text()}`));
   await page.goto(BASE + consulta);
   await page.waitForFunction(() => window.__blocky && document.querySelector('.bl-capas'), null, { timeout: 120000 });
+  await page.waitForFunction(() => window.__blocky.todoCargado(), null, { timeout: 90000 });
   await esperar(600);
   const tocar = async (sel) => {
     if (t.tactil) await page.tap(sel);

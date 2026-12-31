@@ -284,9 +284,9 @@ export class Interfaz {
     document.addEventListener(EVENTO_ZONA_LIBRE, (e) => {
       this.barraCtx.colocar((e as CustomEvent<Reserva>).detail);
     });
-    document.addEventListener('bl:clase-tamano', () => this.apartarBarra());
+    document.addEventListener('bl:clase-tamano', () => this.barraCtx.colocar());
     // F20: con el panel abierto, su cabecera dice el nombre y suelta; plegado o no, cambia el sitio que ocupa.
-    this.oirPanel(() => this.apartarBarra());
+    this.oirPanel(() => this.barraCtx.colocar());
 
     // El editor de lógica avisa si se abrió o cerró y si alguna regla no corre: el botón de la barra lo marca (`aria-pressed` y la insignia «!»).
     document.addEventListener(EVENTO_LOGICA_ESTADO, (e) => {
@@ -333,11 +333,6 @@ export class Interfaz {
       if (f) this.acciones.importarArchivo(f);
       (e.target as HTMLInputElement).value = '';
     });
-  }
-
-  /** F20: el árbol se abrió o se cerró: la barra de lo elegido se acomoda en lo que queda. */
-  apartarBarra(): void {
-    this.barraCtx.colocar();
   }
 
   private readonly oyentesPanel: ((plegado: boolean) => void)[] = [];

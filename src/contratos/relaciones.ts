@@ -45,11 +45,11 @@ export interface RelacionPosicion {
   a: Referencia;
   b: Referencia;
   /**
-   * Hacia dónde miran una respecto de la otra, si las dos tienen dirección: −1, enfrentadas; 1, hacia el mismo lado. Al crearla, dos caras quedan enfrentadas y dos ejes, como
-   * estén más cerca; cambiarle el signo es «Voltear». No cuenta entre una cara y un eje o una arista, que van de través.
+   * Hacia dónde miran una respecto de la otra, si las dos tienen dirección: −1, enfrentadas; 1, hacia el mismo lado. Al crearla, dos caras «pegadas» quedan enfrentadas
+   * y las demás relaciones conservan el sentido que ya tenían (dos ejes, el más cercano); cambiarle el signo es «Voltear». No cuenta entre una cara y un eje o una arista, que van de través.
    */
   sentido: 1 | -1;
-  /** Solo `distancia`, en m, 0 o más. Desde una cara se mide hacia afuera de ella (de `b` si las dos son caras). */
+  /** Solo `distancia`, en m, 0 o más. Desde una cara (`b`, si las dos lo son) se mide hacia el lado donde ya estaba la otra al crearla. */
   distanciaM?: number;
   /** Solo `angulo`, en grados: 0 es paralelas con su `sentido`. De 0 a 180, o a 90 entre una cara y un eje o una arista. */
   anguloGrados?: number;

@@ -203,7 +203,7 @@ const QUE_MUEVE = {
   masa: 'Baja con huecos y booleanas que restan; sube al extruir, al sumar o al empujar hacia afuera. Masa = volumen × densidad del material.',
   volumen: 'Sube al extruir, sumar o tirar hacia afuera; baja con huecos, restas y biseles.',
   triangulos: 'Sube al subdividir, biselar con tramos, cortar con la cuchilla o afinar; pasar el tope hace que choque aproximado.',
-  choque: 'Sube con huecos y formas cóncavas (más piezas de choque); pasar el tope de triángulos lo vuelve aproximado (choca con su envoltura).',
+  choque: 'Sube con huecos y formas cóncavas (más piezas de choque); pasar el tope de piezas de choque lo vuelve aproximado (algún hueco no cuenta).',
 } as const;
 
 const mm = (m: number) => Math.round(m * 1000);
