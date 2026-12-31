@@ -287,6 +287,13 @@ async function probar(nav, t, parte) {
     await esperar(300);
     afirmar((await tapada('.bl-corte')) === 0, 'V5: la barra del corte no choca con la contextual');
     await foto('V5');
+
+    // Lo que otros nodos dan de alta en la hoja se abre con un toque, y su barra no tapa la del corte.
+    await tocar(P('vistas'));
+    await tocar(P('vista-medir'));
+    await esperar(1200);
+    afirmar((await ve('.bl-medir')) && (await tapada('.bl-corte')) === 0 && (await tapada('.bl-medir')) === 0, '«Medir» se abre desde la hoja, y las dos barras se ven enteras');
+    await foto('con-medir');
   }
 
   // — Lo que cuesta con 108 piezas —

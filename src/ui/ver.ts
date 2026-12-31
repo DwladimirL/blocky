@@ -54,7 +54,7 @@ export interface AccionesCorte {
 }
 
 /** Lo que otros nodos ponen abajo, al centro. */
-const TAPAN = '.bl-ctx-caja > *, .bl-mano, .bl-separar, .bl-aviso-sueltas, .bl-vivos-aviso, .bl-vivos-motivo';
+const TAPAN = '.bl-ctx-caja > *, .bl-mano, .bl-separar, .bl-aviso-sueltas, .bl-vivos-aviso, .bl-vivos-motivo, .bl-medir, .bl-choques, .bl-relacionar, .bl-relacionar-movida, .bl-operar-barra';
 
 /** La barra del corte: abajo, encima de la contextual. */
 export class BarraCorte {

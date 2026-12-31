@@ -182,8 +182,8 @@ export class CamaraTallerUI {
   /** F20: de dónde salen los botones de «Cómo se ve todo» y «Mirar por dentro». */
   ponerEntradas(entradas: Registro<EntradaVista>): void {
     this.entradas = entradas;
-    entradas.alCambiar(() => this.pintarEntradas());
-    this.pintarEntradas();
+    // Solo con la hoja abierta: mientras se arranca, un nodo da de alta lo suyo antes de que exista aquello por lo que `impedida` pregunta.
+    entradas.alCambiar(() => !this.hoja.hidden && this.pintarEntradas());
   }
 
   private pintarEntradas(): void {
