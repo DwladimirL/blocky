@@ -1,6 +1,8 @@
 // BL-T22-ARREGLOS (F22, criterio 2): un motor suelto se arma tocando, en dos órdenes y con las piezas giradas, sin escribir un número ni usar las asas; cada pieza en 7 pasos o menos.
 // Después: hacia dónde mira una pieza (H2), la puerta en la salida de su bisagra (H3), la rueda en un punto cualquiera, también al manejar (H4), la etiqueta de jalar (H5), una pieza bien puesta
 // que no vuelve a «Suelta» (H6), lo que dice «Unir aquí» (H7), el diámetro de un agujero dibujado (H2 de F23) y los avisos de la mesa y de lo fijo (H14, H15, H18).
+// BL-T22-AJUSTES: también empezando por dos piezas sueltas (biela con cigüeñal; pistón con biela, tocado de un lado y del otro), con ratón, dedo y teclado; «Muñequilla» antes que «Eje» (A2);
+// lo que dice el panel sin unir (A3); la guía ofrece «Unir aquí» (A4), y con la biela unida e inclinada el aviso dice qué soltar.
 // Un paso es un toque: abrir (1 con teclado; elegir la pieza, abrir el panel y «Relacionar» en el iPad), cada cosa tocada y «Guardar».
 // Tamaños: 1280 × 800 con ratón y 1024 × 1366 (iPad Air 13") con toque. Capturas en tests/capturas/arreglos-f22/ (o en CAPTURAS). OSCURO=1, en oscuro.
 // Uso: node tests/e2e/arreglos-f22.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño y PUERTO=<n> cambia el puerto.
@@ -26,6 +28,15 @@ const ORDENES = [
   { id: 'desde-el-ciguenal', sueltas: GIRADAS, pasos: [['m2', 'Costado redondo', 'm1', 'Apoyo'], ['m3', 'Agujero de abajo', 'm2', 'Muñequilla'], ['m4', 'Costado', 'm1', 'Cilindro'], ['m4', 'Bulón', 'm3', 'Agujero de arriba']] },
   { id: 'desde-el-piston', sueltas: REVUELTAS, pasos: [['m4', 'Costado', 'm1', 'Cilindro'], ['m3', 'Agujero de arriba', 'm4', 'Bulón'], ['m2', 'Costado redondo', 'm1', 'Apoyo'], ['m3', 'Agujero de abajo', 'm2', 'Muñequilla']] },
 ];
+// El quinto dato, si está, es a cuál de las dos se le cuenta el paso (cada relación se cuenta una vez).
+ORDENES.push(
+  { id: 'biela-con-ciguenal', sueltas: GIRADAS, pasos: [['m3', 'Agujero de abajo', 'm2', 'Muñequilla'], ['m2', 'Costado redondo', 'm1', 'Apoyo'], ['m4', 'Bulón', 'm3', 'Agujero de arriba'], ['m4', 'Costado', 'm1', 'Cilindro']] },
+  { id: 'biela-con-piston', sueltas: REVUELTAS, pasos: [['m3', 'Agujero de arriba', 'm4', 'Bulón'], ['m2', 'Costado redondo', 'm1', 'Apoyo'], ['m3', 'Agujero de abajo', 'm2', 'Muñequilla', 'm2'], ['m4', 'Costado', 'm1', 'Cilindro']] },
+  { id: 'piston-con-biela', sueltas: GIRADAS, pasos: [['m4', 'Bulón', 'm3', 'Agujero de arriba', 'm3'], ['m2', 'Costado redondo', 'm1', 'Apoyo'], ['m3', 'Agujero de abajo', 'm2', 'Muñequilla', 'm2'], ['m4', 'Costado', 'm1', 'Cilindro']] },
+);
+// Los mismos, eligiendo con Tab y guardando con Intro.
+for (const id of ['desde-el-ciguenal', 'biela-con-ciguenal', 'biela-con-piston', 'piston-con-biela']) ORDENES.push({ ...ORDENES.find((o) => o.id === id), id: `${id}-teclado`, teclado: true });
+const LLAMADA = { m1: 'Bloque de motor', m2: 'Cigüeñal', m3: 'Biela', m4: 'Pistón de motor' };
 const NOMBRE = { m2: 'cigüeñal', m3: 'biela', m4: 'pistón' };
 
 async function probar(nav, t) {
@@ -219,6 +230,22 @@ async function probar(nav, t) {
       pasos++;
     }
   };
+  /** Lo mismo con Tab (Mayús + Tab hacia atrás) e Intro: elegir una cosa es un paso, como en la revisión de la puerta. */
+  const conTeclas = async (u, a, v, b) => {
+    for (const [uid, nombre] of [[u, a], [v, b]]) {
+      let esta = false;
+      for (let i = 0; i < 90 && !esta; i++) {
+        await page.keyboard.press('Tab');
+        await esperar(30);
+        const dicho = await leer('.bl-relacionar');
+        esta = dicho.includes(`${nombre} · ${LLAMADA[uid]}`) || (nombre === 'Costado redondo' && dicho.includes(`Eje · ${LLAMADA[uid]}`)) || (nombre === 'Costado' && dicho.includes(`Costado redondo · ${LLAMADA[uid]}`));
+      }
+      if (!esta) throw new Error(`con Tab no sale «${nombre}» de ${uid}: ${await leer('.bl-relacionar')}`);
+      await tecla('Enter');
+      pasos++;
+    }
+    await esperar(500);
+  };
   const guardar = async () => {
     await tocar('[data-prueba="relacionar-guardar"]');
     pasos++;
@@ -250,7 +277,7 @@ async function probar(nav, t) {
   if (await ve('[data-prueba="pp-omitir"]')) await tocar('[data-prueba="pp-omitir"]');
 
   // — H1 y H7: el motor, de sus tres piezas sueltas a moverse —
-  for (const o of ORDENES)
+  for (const o of ORDENES.filter((x) => !x.teclado || !t.tactil))
     await parte(`H1 ${o.id}`, async () => {
       const g = await page.evaluate(async () => (await import('/src/primeros-pasos/kits.ts')).KITS_DE_FABRICA.find((k) => k.id === 'kit-motor').crear());
       const piezas = g.piezas.filter((p) => p.uid === 'm1' || o.sueltas[p.uid]).map(({ conjunto: _, ...p }) => (o.sueltas[p.uid] ? { ...p, posicion: o.sueltas[p.uid][0], rotacion: o.sueltas[p.uid][1] } : p));
@@ -260,18 +287,28 @@ async function probar(nav, t) {
       const cuenta = {};
       pasos = 0;
       await abrirHerramienta(o.pasos[0][0]);
-      for (const [i, [u, a, v, b]] of o.pasos.entries()) {
-        await relacionar(u, a, v, b);
+      // Con el dedo, elegir una pieza lleva la cámara a ella: se vuelve a mirar el motor.
+      if (t.tactil) await mirar([0.35, 0.9, 0.75], [0, 0.4, 0]);
+      for (const [i, [u, a, v, b, cuentaA = u]] of o.pasos.entries()) {
+        await (o.teclado ? conTeclas : relacionar)(u, a, v, b);
         if (i === o.pasos.length - 1) await foto(`H1-${o.id}-2-antes-de-guardar`);
-        await guardar();
-        cuenta[u] = (cuenta[u] ?? 0) + pasos;
+        if (o.teclado) {
+          await tecla('Enter');
+          pasos++;
+        } else await guardar();
+        cuenta[cuentaA] = (cuenta[cuentaA] ?? 0) + pasos;
         pasos = 0;
       }
       for (const [u, n] of Object.entries(cuenta)) afirmar(n <= TOPE_PASOS, `H1 ${o.id}: ${NOMBRE[u]} en ${n} pasos`);
       let ahora = await grafo();
       afirmar(ahora.relaciones?.length === 4 && ahora.relaciones.every((r) => r.tipo === 'concentrica'), `H1 ${o.id}: cuatro «Mismo eje», y nada más`);
       afirmar(ahora.piezas.every((p) => Math.abs(p.posicion[0]) < 1e-3), `H1 ${o.id}: las tres centradas en su eje`);
-      const dicho = await unirAqui('m4');
+      afirmar(ahora.piezas.find((p) => p.uid === 'm4').posicion[1] > 0.44, `H1 ${o.id}: el pistón, dentro de su cilindro`);
+      const sinUnir = await panelDe('m1');
+      afirmar(sinUnir !== '' && !/Armada|Fija/.test(sinUnir), `A3 ${o.id}: sin unir, el panel no dice «Fija» ni «Armada»: ${sinUnir}`);
+      await foto(`H1-${o.id}-2b-sin-unir`);
+      afirmar(!/Fija: ya no|Armada/.test(await avisos()), `A3 ${o.id}: el aviso al guardar tampoco`);
+      const dicho = await unirAqui(o.id.startsWith('desde') ? 'm4' : 'm1');
       afirmar(/Pistón[^.]*: unida, se desliza/.test(dicho) && /Biela: unida, gira/.test(dicho) && /Cigüeñal: unida, gira/.test(dicho), `H7 ${o.id}: un toque las une y dice qué resultó: ${dicho.slice(0, 160)}`);
       ahora = await grafo();
       afirmar(ahora.uniones.length === 4, `H7 ${o.id}: cuatro uniones con un toque (${ahora.uniones.map((u) => u.tipo).join(', ')})`);
@@ -296,6 +333,78 @@ async function probar(nav, t) {
       if ((await grafo()).uniones.length) await tecla('Control+KeyZ');
       afirmar((await grafo()).uniones.length === 0 && (await grafo()).relaciones?.length === 4, `H7 ${o.id}: Deshacer quita las cuatro de una vez`);
     });
+
+  /** El kit con esas piezas sueltas, mirado como en la puerta. */
+  const ponerKit = async (sueltas) => {
+    const g = await page.evaluate(async () => (await import('/src/primeros-pasos/kits.ts')).KITS_DE_FABRICA.find((k) => k.id === 'kit-motor').crear());
+    await poner({ piezas: g.piezas.filter((p) => p.uid === 'm1' || sueltas[p.uid]).map(({ conjunto: _, ...p }) => (sueltas[p.uid] ? { ...p, posicion: sueltas[p.uid][0], rotacion: sueltas[p.uid][1] } : p)) });
+    await mirar([0.35, 0.9, 0.75], [0, 0.4, 0]);
+  };
+  const hacer = async (...pares) => {
+    await abrirHerramienta(pares[0][0]);
+    if (t.tactil) await mirar([0.35, 0.9, 0.75], [0, 0.4, 0]);
+    for (const p of pares) {
+      await relacionar(...p);
+      await guardar();
+    }
+  };
+  const [C, B, P, V] = [['m2', 'Costado redondo', 'm1', 'Apoyo'], ['m3', 'Agujero de abajo', 'm2', 'Muñequilla'], ['m4', 'Costado', 'm1', 'Cilindro'], ['m4', 'Bulón', 'm3', 'Agujero de arriba']];
+
+  await parte('A2', async () => {
+    await ponerKit(GIRADAS);
+    await hacer(C);
+    await tocaCosa('m3', 'Agujero de abajo');
+    // El centro del cigüeñal, donde el dedo va solo.
+    const centro = await page.evaluate(() => window.__blocky.escena.aPantalla(window.__blocky.estado().grafo.piezas.find((p) => p.uid === 'm2').posicion));
+    await en(centro);
+    await esperar(400);
+    const uno = await leer('.bl-relacionar');
+    afirmar(/Muñequilla · Cigüeñal/.test(uno), `A2: en el centro del cigüeñal sale «Muñequilla»: ${uno.slice(0, 110)}`);
+    await foto('A2-munequilla');
+    let atras = '';
+    for (let i = 0; i < 8 && !/Eje · Cigüeñal/.test(atras); i++) {
+      await tocar('[data-prueba="relacionar-atras"]');
+      atras = await leer('.bl-relacionar');
+    }
+    afirmar(/Eje · Cigüeñal/.test(atras), `A2: y «Eje», en «Lo de atrás»`);
+    for (let i = 0; i < 3; i++) await tecla('Escape');
+  });
+
+  await parte('A4', async () => {
+    await ponerKit(REVUELTAS);
+    await hacer(B, C, V, P);
+    await tocar('[data-prueba="relacionar-listo"]');
+    const guardado = await grafo();
+    await poner(guardado);
+    await esperar(300);
+    afirmar(JSON.stringify((await grafo()).piezas) === JSON.stringify(guardado.piezas), 'A4: el plano con relaciones guardadas se abre sin mover ninguna pieza');
+    await elegir('m1');
+    const guia = await leer('.bl-guia');
+    afirmar(/Unir aquí/.test(guia) && !/Quitar/.test(guia), `A4: motor bien puesto y sin unir: ${guia.slice(0, 200)}`);
+    await foto('A4-guia');
+    if (t.tactil) await tocar('[data-guia="unir-aqui"]');
+    else await tecla('KeyQ');
+    const dicho = await avisos();
+    const g = await grafo();
+    afirmar(g.uniones.length === 4 && JSON.stringify(g.piezas.map((p) => p.posicion)) === JSON.stringify(guardado.piezas.map((p) => p.posicion)), `A4: las une donde están, en un toque (${g.uniones.length} uniones): ${dicho.slice(0, 160)}`);
+    await foto('A4-unido');
+  });
+
+  await parte('A5', async () => {
+    // Recorrido 7 de la puerta: la biela ya unida e inclinada, y después el pistón.
+    await ponerKit(GIRADAS);
+    await hacer(C, B);
+    await unirAqui('m2');
+    await tecla('Escape');
+    await hacer(P);
+    const antes = JSON.stringify((await grafo()).piezas);
+    await relacionar(...V);
+    const dicho = await leer('.bl-relacionar');
+    afirmar(/Biela ya está unida/.test(dicho) && /enderezarla/.test(dicho), `A1: con la biela unida e inclinada dice qué soltar: ${dicho.slice(0, 260)}`);
+    await foto('A1-biela-inclinada');
+    for (let i = 0; i < 3; i++) await tecla('Escape');
+    afirmar(JSON.stringify((await grafo()).piezas) === antes, 'A1: y no se movió nada');
+  });
 
   await parte('H2', async () => {
     await poner({ piezas: [PZ('b', 'bloque', [0, 0.25, 0]), PZ('a', 'motor-biela', [0.5, 0.35, 0.2], [0, 0, 0])] });

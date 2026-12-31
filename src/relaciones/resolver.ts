@@ -359,22 +359,36 @@ export function libertadConLosSuyos(grafo: GrafoVehiculo, def: BuscarDef, relaci
   const centro = new Vector3(...primera.posicion);
   const escalaM = Math.max(0.01, ...pedidos.flatMap(({ p }) => [p.a.punto.distanceTo(centro), p.b.punto.distanceTo(centro)]));
   const n = 6 * grupos.length;
-  const filas = pedidos.flatMap(({ p, ga, gb }) => {
+  const quietos: Movimiento[] = grupos.map(() => ({ q: new Quaternion(), t: new Vector3() }));
+  const mover = (l: Lado, m: Movimiento | undefined): Lado => (m ? { ...l, punto: llevar(m, l.punto), direccion: l.direccion ? l.direccion.clone().applyQuaternion(m.q) : null } : l);
+  const filasCon = (ms: readonly Movimiento[]) => pedidos.flatMap(({ p, ga, gb }) => {
     const suyas: Fila[] = [];
+    const [a, b] = [mover(p.a, ms[ga]), mover(p.b, ms[gb])];
     for (const [g, deA] of [[ga, true], [gb, false]] as const) {
       if (g < 0) continue;
-      filasDe({ ...p, a: { ...p.a, movil: deA }, b: { ...p.b, movil: !deA } }, centro, escalaM).forEach((f, i) => {
+      filasDe({ ...p, a: { ...a, movil: deA }, b: { ...b, movil: !deA } }, centro, escalaM).forEach((f, i) => {
         const fila = (suyas[i] ??= { r: 0, j: new Array<number>(n).fill(0) });
         f.j.forEach((v, k) => (fila.j[6 * g + k] = v));
       });
     }
     return suyas;
   });
-  const { libres } = rangoYLibres(filas, n, CASI_NADA);
-  // De esas direcciones, las que se notan en el primero.
-  const suyas = autovectores(Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (__, k) => libres.reduce((s, l) => s + l[i]! * l[k]!, 0))));
-  return libertadDe(suyas.vectores.filter((_, i) => suyas.valores[i]! > NOTA_MOVERSE));
+  /** Las direcciones en que se mueve todo, y las que se notan en el primero. */
+  const mirar = (ms: readonly Movimiento[]) => {
+    const { libres } = rangoYLibres(filasCon(ms), n, CASI_NADA);
+    const suyas = autovectores(Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (__, k) => libres.reduce((s, l) => s + l[i]! * l[k]!, 0))));
+    return { libres, suyas: suyas.vectores.filter((_, i) => suyas.valores[i]! > NOTA_MOVERSE) };
+  };
+  const aqui = mirar(quietos);
+  if (aqui.suyas.length) return libertadDe(aqui.suyas);
+  // En su punto muerto (el pistón arriba del todo) por un instante no se mueve aunque los demás giren: se mira un poco más allá.
+  for (const l of aqui.libres) {
+    const alli = mirar(quietos.map((m, g) => avanzado(m, l.slice(6 * g, 6 * g + 6).map((x) => x * POCO_MAS_ALLA), centro, escalaM)));
+    if (alli.suyas.length) return libertadDe(alli.suyas);
+  }
+  return libertadDe([]);
 }
+const POCO_MAS_ALLA = 0.1;
 /** Una pieza que se mueve menos que esto (al cuadrado, contra todo lo que se mueve con ella) está quieta. */
 const NOTA_MOVERSE = 1e-6;
 

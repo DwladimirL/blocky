@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import type { Uid, Vec3 } from '../../../src/contratos/comunes';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
-import { acomodar, quienSeMueve, unirAqui } from '../../../src/editor/relacionar';
+import { acomodar, comoEsta, quienSeMueve, unirAqui } from '../../../src/editor/relacionar';
 import { cuaternionDe } from '../../../src/vehiculo/geometria';
 import { def, eje, motorSuelto, SUELTAS, type Paso, type Sueltas } from './ayudas';
 
@@ -40,6 +40,8 @@ export function queTieneMal(g: GrafoVehiculo): string[] {
   const mal = ['m2', 'm3', 'm4'].filter((u) => Math.abs(lugar(g, u)[0]) > 1e-3).map((u) => `${u} corrida ${Math.round(lugar(g, u)[0] * 1000)} mm`);
   if (lugar(g, 'm4')[1] <= 0.44) mal.push(`pistón abajo (${lugar(g, 'm4')[1]})`);
   if (eje(g, 'm4', 'costado').direccion!.dot(eje(g, 'm1', 'cilindro').direccion!) < 0.99) mal.push('pistón boca abajo');
+  // Sin unir da la vuelta: ninguna está «Fija» ni «Armada», tampoco con el pistón en su punto muerto.
+  for (const p of g.piezas) if (/Fija|Armada/.test(comoEsta(g, def, p.uid).texto)) mal.push(`${p.uid} dice «${comoEsta(g, def, p.uid).texto}»`);
   const u = unirAqui(g, def, 'm4');
   if (!u.ok) mal.push('no une');
   return mal;

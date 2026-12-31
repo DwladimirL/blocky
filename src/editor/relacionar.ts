@@ -857,7 +857,10 @@ export function unirAqui(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): { ok: 
   g = { ...g, ...(relaciones ? { relaciones } : {}) };
   // Se cuenta de lo que se movió para llegar ahí; de lo que lo esperaba (el bloque), no.
   const llego = (u: Uid) => u === uid || !!grafo.relaciones?.some((r) => !r.apagada && r.a.pieza === u);
-  const tocadas = [...new Set([...unidas, ...nuevas.flatMap((u) => [u.a.pieza, u.b.pieza])])].filter(llego);
+  const llegaron = [...new Set([...unidas, ...nuevas.flatMap((u) => [u.a.pieza, u.b.pieza])])].filter(llego);
+  // Pedido desde el bloque: las que se mueven son las otras.
+  const nucleo = nucleoUnido(g, def);
+  const tocadas = llegaron.length > 1 ? llegaron.filter((u) => u !== nucleo) : llegaron;
   const mias = new Set(loQueSeAcomoda(grafo, uid));
   return {
     ok: true,

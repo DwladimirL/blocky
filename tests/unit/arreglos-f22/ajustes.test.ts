@@ -92,6 +92,11 @@ describe('A3 · el texto dice la verdad', () => {
     expect(dicho).toMatch(/Pistón de motor: sin unir a Biela, está corrida 300 mm a lo largo de su eje\./);
     expect(comoEsta(u.grafo, def, 'm3')).toEqual({ nivel: 'falta', texto: 'Unida, pero no con Pistón de motor' });
   });
+  it('pedido desde el bloque, no dice que el bloque se desliza', () => {
+    const u = unirAqui(armado, def, 'm1');
+    if (!u.ok) throw new Error(u.motivo);
+    expect(u.piezas.map((p) => p.uid).sort()).toEqual(['m2', 'm3', 'm4']);
+  });
   it('todo unido, sí: «Armada»', () => {
     const u = unirAqui(armado, def, 'm4');
     if (!u.ok) throw new Error(u.motivo);
