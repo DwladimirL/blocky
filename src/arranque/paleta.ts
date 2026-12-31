@@ -15,9 +15,14 @@ export interface PaletaEnJuego {
 export function registrarPaleta(ctx: Contexto): void {
   const { raiz, entrada, ui } = ctx;
   const aLaVista = () => [ui.buscador, ctx.mesa?.buscador].find((b) => b?.aLaVista);
-  const buscar = () => aLaVista()?.enfocar();
+  // F20: con el árbol a la vista, buscar una pieza para poner vuelve a «Piezas».
+  const conArbol = () => !!ctx.arbol?.abierto && !raiz.querySelector<HTMLElement>('.bl-paleta')!.hidden;
+  const buscar = () => {
+    if (conArbol()) ctx.arbol!.cerrar();
+    aLaVista()?.enfocar();
+  };
   // Con la paleta escondida, Ctrl + F es del navegador.
-  entrada.fijarConsultaF18('paleta', (boton) => boton === 'paletaBuscar' && !ctx.prueba && !ctx.modoViaAbierto() && !!aLaVista());
+  entrada.fijarConsultaF18('paleta', (boton) => boton === 'paletaBuscar' && !ctx.prueba && !ctx.modoViaAbierto() && (conArbol() || !!aLaVista()));
   entrada.oirBoton('paletaBuscar', buscar);
   mostrarEnAyuda('paleta');
 
