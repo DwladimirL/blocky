@@ -10,6 +10,8 @@ import { EscenaRepeticion } from './escena/repeticion';
 export type { FilaInsigniaDano, Impacto, Marcas } from './escena/comun';
 export { FRACCION_ENCUADRE_BANCO, ID_CAMARA_MOTOR } from './escena/comun';
 export { escalaDeDibujo } from './escena/formas';
+export { type DondeSeDibuja, materialDeBorde, materialDePieza, type MaterialDePieza, type ParteDePieza, type PedidoDeMaterial } from './escena/materiales';
+export type { CapaVista, ControlDePoses, DuenoDePoses, ModoDePieza, MotivoDeCierre, PiezaDibujada, PosesTaller, PoseTaller } from './escena/vista-tipos';
 export { filasDeHojaDano } from './escena/marcas';
 export { dibujoPlanoEspejo, MARGEN_PLANO_ESPEJO_M } from './escena/plano-espejo';
 
@@ -49,7 +51,7 @@ export class Escena extends EscenaRepeticion {
     try {
       const caja = this.ultimoGrafo ? cajaVehiculo(this.ultimoGrafo.grafo, this.ultimoGrafo.def) : new Box3();
       const fondo = new Color(token('--surface', '#f3f5f6'));
-      const foto = capturarPixeles(this.renderer, this.scene, caja, { mostrar: [this.grupoTaller, this.cables], fondo, anchoPx, altoPx });
+      const foto = this.sinVistas(() => capturarPixeles(this.renderer, this.scene, caja, { mostrar: [this.grupoTaller, this.cables], fondo, anchoPx, altoPx }));
       return foto ? pixelesADataUrl(foto) : null;
     } catch {
       return null;

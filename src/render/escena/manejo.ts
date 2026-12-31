@@ -9,6 +9,7 @@ import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { mallaAbollada } from '../dano';
 import { FRACCION_ENCUADRE_BANCO, ID_CAMARA_MOTOR, CAMPO_CAMARA_MOTOR_GRADOS } from './comun';
+import { materialDePieza } from './materiales';
 import { EscenaMotores } from './motores';
 
 const DIRECCION_ENCUADRE_BANCO = new Vector3(-0.55, 0.45, 0.7).normalize();
@@ -21,6 +22,9 @@ export abstract class EscenaManejo extends EscenaMotores {
     // F15: una prueba nueva cierra la repetición que hubiera.
     if (this.repeticion && !this.repeticion.abriendo) this.cerrarRepeticion();
     const yaEnManejo = this.modo === 'manejo';
+    // F20 (D-189, D-195): la prueba empieza con el vehículo armado y entero.
+    this.cerrarPoses('prueba');
+    this.capaVista?.alAplicar?.([]);
     // Al probar se maneja en el mundo: se sale de la vista exacta (que esconde el terreno) y se apaga lo que es solo del taller.
     this.verVistaLibre();
     this.viaje = null;
@@ -55,8 +59,8 @@ export abstract class EscenaManejo extends EscenaMotores {
       const id = cuerpoDe(p.uid);
       if (id === undefined) continue;
       const g = this.grupoDeCuerpo(id);
-      const m = this.mallaPieza(p, def(p.tipo), {});
-      const contorno = this.contorno(m);
+      const m = this.mallaPieza(p, def(p.tipo), {}, 'prueba');
+      const contorno = this.contorno(m, 'prueba');
       g.add(m, contorno);
       this.piezasManejo.set(p.uid, { malla: m, contorno, grupo: g });
     }
@@ -203,7 +207,7 @@ export abstract class EscenaManejo extends EscenaMotores {
         const ancho = caja.max.x - caja.min.x;
         const largo = caja.max.z - caja.min.z;
         const base = (m.material as MeshToonMaterial).color ?? this.colores.helice!;
-        const pala = new Mesh(new BoxGeometry(ancho * 0.96, ancho * 0.1, largo * 1.25), new MeshToonMaterial({ color: base.clone().multiplyScalar(0.6) }));
+        const pala = new Mesh(new BoxGeometry(ancho * 0.96, ancho * 0.1, largo * 1.25), materialDePieza({ donde: 'prueba', parte: 'detalle', color: base.clone().multiplyScalar(0.6) }));
         pala.name = 'pala-helice';
         m.add(pala);
       }
@@ -379,5 +383,6 @@ export abstract class EscenaManejo extends EscenaMotores {
     // Durante la prueba las marcas del diagnóstico se pintan solo en sus mallas: las del taller se ponen al día al volver, aunque el diagnóstico sea el mismo.
     for (const uid of this.mallas.keys()) this.repintar(uid);
     if (this.ultimoGrafo) this.colocarFlechaFrente(this.ultimoGrafo.grafo, this.ultimoGrafo.def);
+    this.aplicarVistas();
   }
 }

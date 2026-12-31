@@ -1,5 +1,5 @@
 // `src/render/escena/` · cómo se dibuja una pieza: color, malla, contorno, dientes, agujeros y objetivo.
-import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, EdgesGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshToonMaterial, type BufferGeometry as Geo } from 'three';
+import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, EdgesGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, type BufferGeometry as Geo } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { agujerosLocales } from '../../vehiculo/agujeros';
 import { medidasForma, parametrosEfectivos } from '../../catalogo/parametricas/forma';
@@ -12,6 +12,7 @@ import { papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
 import { COLOR_DE_TRANSMISION } from '../transmision';
 import type { Marcas } from './comun';
 import { geometriaPieza, escalaDeDibujo } from './formas';
+import { type DondeSeDibuja, materialDeBorde, materialDePieza, type MaterialDePieza } from './materiales';
 import { EscenaCalidad } from './calidad';
 
 /** F17: de qué color va cada pieza del motor chico (`MotorChico.md`, «Las seis piezas»). */
@@ -31,8 +32,8 @@ export abstract class EscenaPiezas extends EscenaCalidad {
     return this.colores[def.categoria] ?? this.colores.otro!;
   }
 
-  protected contorno(m: Mesh, bordes: BufferGeometry = new EdgesGeometry(m.geometry, 30)): LineSegments {
-    const l = new LineSegments(bordes, new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }));
+  protected contorno(m: Mesh, donde: DondeSeDibuja, bordes: BufferGeometry = new EdgesGeometry(m.geometry, 30)): LineSegments {
+    const l = new LineSegments(bordes, materialDeBorde(donde, this.colores.contorno!));
     l.position.copy(m.position);
     l.quaternion.copy(m.quaternion);
     l.scale.copy(m.scale);
@@ -42,10 +43,10 @@ export abstract class EscenaPiezas extends EscenaCalidad {
   protected contornoSoldado(segmentos: number[]): LineSegments {
     const geo = new BufferGeometry();
     geo.setAttribute('position', new Float32BufferAttribute(segmentos, 3));
-    return new LineSegments(geo, new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }));
+    return new LineSegments(geo, materialDeBorde('taller', this.colores.contorno!));
   }
 
-  protected mallaPieza(p: PiezaColocada, deFabrica: DefinicionPieza | undefined, marcas: Marcas): Mesh {
+  protected mallaPieza(p: PiezaColocada, deFabrica: DefinicionPieza | undefined, marcas: Marcas, donde: DondeSeDibuja): Mesh {
     // F17 (D-149): una pieza de medidas ajustables se dibuja con las suyas; las demás, con su definición de siempre.
     const def = deFabrica && definicionConMedidas(deFabrica, p);
     let color = this.colorDe(def).clone();
@@ -58,7 +59,7 @@ export abstract class EscenaPiezas extends EscenaCalidad {
     if (marcas.seleccion?.includes(p.uid)) color.lerp(this.colores.seleccion!, 0.65);
     if (marcas.aQuitar === p.uid) color = this.colores.invalido!.clone();
     if (marcas.ancla === p.uid) color.lerp(this.colores.seleccion!, 0.35);
-    const mat = new MeshToonMaterial({ color });
+    const mat = materialDePieza({ donde, parte: 'cuerpo', color, pieza: p, def });
     const m = new Mesh(geometriaPieza(def, p), mat);
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
@@ -68,15 +69,15 @@ export abstract class EscenaPiezas extends EscenaCalidad {
     m.userData.uid = p.uid;
     m.userData.colorBase = color.clone();
     // Una pieza cámara se dibuja como una cámara pequeña: el cuerpo (su caja) y un objetivo cilíndrico en la cara delantera (+Z), hacia donde mira (D-42).
-    if (def?.camara) m.add(this.lenteDeCamara(def));
+    if (def?.camara) m.add(this.lenteDeCamara(def, p, donde));
     // BL-MEC: una pieza de armar con agujeros muestra sus agujeros (un solo dibujo para todos, para no sumar llamadas en el teléfono).
     if (def?.agujeros) {
-      const a = this.agujerosDibujo(def, p, color);
+      const a = this.agujerosDibujo(def, p, color, donde);
       if (a) m.add(a);
     }
     // BL-MEC parte 2: dientes de engranaje y cremallera, y una marca en la polea, para ver el giro (una sola malla por pieza, del color de la pieza).
     if (def?.acople) {
-      const d = this.dientesDibujo(def, p, mat);
+      const d = this.dientesDibujo(def, p, mat, donde);
       if (d) m.add(d);
     }
     if (marcas.ancla === p.uid) m.add(this.aroDeAncla(m.geometry));
@@ -106,7 +107,7 @@ export abstract class EscenaPiezas extends EscenaCalidad {
   }
 
   /** Dientes (engranaje: alrededor del borde; cremallera: en su cara +Y) o una marca radial (polea), juntos en una sola malla. */
-  protected dientesDibujo(def: DefinicionPieza, p: PiezaColocada, mat: MeshToonMaterial): Mesh | null {
+  protected dientesDibujo(def: DefinicionPieza, p: PiezaColocada, mat: MaterialDePieza, donde: DondeSeDibuja): Mesh | null {
     const a = def.acople!;
     const partes: BufferGeometry[] = [];
     // F17 (D-153): los dientes de un engranaje de otro módulo son a su escala.
@@ -148,13 +149,13 @@ export abstract class EscenaPiezas extends EscenaCalidad {
     const unida = mergeGeometries(partes);
     for (const g of partes) g.dispose();
     if (!unida) return null;
-    const malla = new Mesh(unida, a.clase === 'polea' ? new MeshBasicMaterial({ color: this.colores.lente! }) : mat);
+    const malla = new Mesh(unida, a.clase === 'polea' ? materialDePieza({ donde, parte: 'raya', color: this.colores.lente!, pieza: p, def }) : mat);
     malla.userData.esDiente = true;
     return malla;
   }
 
   /** Los agujeros de una pieza de armar con agujeros (BL-MEC): cilindros oscuros que la atraviesan, juntos en una sola malla. null si no tiene. */
-  protected agujerosDibujo(def: DefinicionPieza, p: PiezaColocada, color: Color): Mesh | null {
+  protected agujerosDibujo(def: DefinicionPieza, p: PiezaColocada, color: Color, donde: DondeSeDibuja): Mesh | null {
     const a = def.agujeros;
     const centros = agujerosLocales(def, p);
     if (!a || centros.length === 0) return null;
@@ -178,20 +179,20 @@ export abstract class EscenaPiezas extends EscenaCalidad {
     const unida = mergeGeometries(partes);
     for (const g of partes) g.dispose();
     if (!unida) return null;
-    const malla = new Mesh(unida, new MeshToonMaterial({ vertexColors: true }));
+    const malla = new Mesh(unida, materialDePieza({ donde, parte: 'agujeros', pieza: p, def }));
     malla.userData.esAgujero = true;
     return malla;
   }
 
   /** El objetivo de una pieza cámara: un cilindro corto sobre la cara +Z de su caja, con un aro más claro alrededor. */
-  protected lenteDeCamara(def: DefinicionPieza): Group {
+  protected lenteDeCamara(def: DefinicionPieza, pieza: PiezaColocada, donde: DondeSeDibuja): Group {
     const c = def.collider;
     const [ancho, alto, largo] = c.tipo === 'caja' ? c.medidas : [0.2, 0.2, 0.3];
     const radio = Math.min(ancho, alto) * 0.34;
     const g = new Group();
-    const tubo = new Mesh(new CylinderGeometry(radio, radio, 0.06, 20).rotateX(Math.PI / 2), new MeshToonMaterial({ color: this.colores.lente! }));
+    const tubo = new Mesh(new CylinderGeometry(radio, radio, 0.06, 20).rotateX(Math.PI / 2), materialDePieza({ donde, parte: 'lente', color: this.colores.lente!, pieza, def }));
     tubo.position.z = largo / 2 + 0.03;
-    const cristal = new Mesh(new CylinderGeometry(radio * 0.62, radio * 0.62, 0.012, 20).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: this.colores.bateria! }));
+    const cristal = new Mesh(new CylinderGeometry(radio * 0.62, radio * 0.62, 0.012, 20).rotateX(Math.PI / 2), materialDePieza({ donde, parte: 'cristal', color: this.colores.bateria!, pieza, def }));
     cristal.position.z = largo / 2 + 0.066;
     g.add(tubo, cristal);
     g.userData.lente = true;

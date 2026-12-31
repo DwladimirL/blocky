@@ -35,8 +35,8 @@ export abstract class EscenaMundo extends EscenaPiezas {
       m.position.set(...e.posicion);
       m.quaternion.copy(cuaternionDe(e.rotacion));
       if (e.tipo === 'suelo') this.mundo.add(m);
-      else if (esc.banco) this.obstaculosMundo.add(m, this.contorno(m));
-      else this.mundo.add(m, this.contorno(m));
+      else if (esc.banco) this.obstaculosMundo.add(m, this.contorno(m, 'prueba'));
+      else this.mundo.add(m, this.contorno(m, 'prueba'));
     }
     // Marcas cada 10 m para que se note la velocidad.
     const lineas = new GridHelper(400, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);

@@ -70,7 +70,7 @@ export abstract class EscenaMarcas extends EscenaMundo {
     const vistas = new Set<Uid>();
     for (const f of lista) {
       const m = this.mallas.get(f.pieza);
-      if (!m || !conDano.has(f.pieza) || vistas.has(f.pieza)) continue;
+      if (!m || !m.visible || !conDano.has(f.pieza) || vistas.has(f.pieza)) continue;
       vistas.add(f.pieza);
       const caja = new Box3().setFromObject(m);
       const s = new Sprite(new SpriteMaterial({ map: this.texturaNumero(f.n), depthTest: false, transparent: true }));
@@ -311,6 +311,11 @@ export abstract class EscenaMarcas extends EscenaMundo {
    * de un aviso de mecanismo (solo en la prueba), y si no, su color de siempre. Funciona en el taller y en la prueba.
    */
   protected repintar(uid: Uid): void {
+    this.pintar(uid);
+    if (this.modo === 'taller') this.vestirPieza(uid);
+  }
+
+  private pintar(uid: Uid): void {
     const malla = this.modo === 'manejo' ? this.piezasManejo.get(uid)?.malla : this.mallas.get(uid);
     if (!malla) return;
     const base = malla.userData.colorBase as Color | undefined;

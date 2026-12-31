@@ -21,8 +21,8 @@ const bloque = () => {
 
 describe('La pieza moldeada se dibuja con su malla (pedido del central)', () => {
   it('geometriaPieza de escena.ts usa la malla de la pieza antes que la esculpida o la paramétrica', () => {
-    const src = readFileSync('src/render/escena.ts', 'utf8');
-    const cuerpo = src.slice(src.indexOf('function geometriaPieza('), src.indexOf('export class Escena'));
+    const src = readFileSync('src/render/escena/formas.ts', 'utf8');
+    const cuerpo = src.slice(src.indexOf('function geometriaPieza('));
     expect(cuerpo).toMatch(/if \(p\.malla && p\.malla\.vertices\.length > 0\) return geometriaDeMalla\(p\.malla\);/);
     expect(cuerpo.indexOf('geometriaDeMalla')).toBeLessThan(cuerpo.indexOf('esculpidaDe'));
   });

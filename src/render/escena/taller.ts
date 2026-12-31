@@ -16,7 +16,21 @@ import { puntoDeUnion } from '../../vehiculo/dano';
 import type { Marcas, Impacto } from './comun';
 import { escalaDeDibujo } from './formas';
 import { LADO_UNION_ROTA_M } from './marcas';
+import { materialDeBorde, materialDePieza } from './materiales';
 import { EscenaMano } from './mano';
+
+/** El cable entre dos puntos: una curva que pasa por arriba. */
+export function curvaDeCable(pa: Vector3, pb: Vector3): number[] {
+  const medio = pa.clone().add(pb).multiplyScalar(0.5);
+  medio.y += 0.35;
+  const puntos: number[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const q = pa.clone().multiplyScalar((1 - t) ** 2).add(medio.clone().multiplyScalar(2 * t * (1 - t))).add(pb.clone().multiplyScalar(t * t));
+    puntos.push(q.x, q.y, q.z);
+  }
+  return puntos;
+}
 
 export abstract class EscenaTaller extends EscenaMano {
   /**
@@ -46,6 +60,7 @@ export abstract class EscenaTaller extends EscenaMano {
   construirTaller(entero: GrafoVehiculo, def: BuscarDef, marcas: Marcas = {}): void {
     this.ultimoGrafo = { grafo: entero, def, marcas };
     if (this.juntando) return void (this.porRehacer = true);
+    this.vistasAlRehacer();
     const grafo = this.aislar ? vehiculoParcial(entero, this.aislar) : entero;
     this.vaciar(this.grupoTaller);
     this.vaciar(this.cables);
@@ -54,6 +69,8 @@ export abstract class EscenaTaller extends EscenaMano {
     this.soldadurasTaller = [];
     this.interiorTaller = null;
     this.cerrarCorteTaller = [];
+    this.fueraDelCorte = new Set();
+    this.bloquesDelCorte = [];
     this.cintas.clear();
     this.transmision.enTaller(entero, def);
     const soldadas = gruposSoldados(grafo);
@@ -61,7 +78,7 @@ export abstract class EscenaTaller extends EscenaMano {
     // El lado móvil de cada actuador se ve donde lo deja su posición de reposo (D-39); sin la opción, todo como se armó.
     const reposo = marcas.reposo ? posesDeReposo(entero, def) : new Map<Uid, Matrix4>();
     for (const p of grafo.piezas) {
-      const m = this.mallaPieza(p, def(p.tipo), marcas);
+      const m = this.mallaPieza(p, def(p.tipo), marcas, 'taller');
       const pose = reposo.get(p.uid);
       if (pose) pose.clone().multiply(matrizPieza(p)).decompose(m.position, m.quaternion, new Vector3());
       this.mallas.set(p.uid, m);
@@ -69,7 +86,7 @@ export abstract class EscenaTaller extends EscenaMano {
       // El hueco de una pieza faltante ya trae su borde discontinuo.
       if (enSoldadura.has(p.uid) || m.userData.hueco) this.grupoTaller.add(m);
       else {
-        const contorno = this.contorno(m, bordesDePieza(def(p.tipo), p, m.geometry));
+        const contorno = this.contorno(m, 'taller', bordesDePieza(def(p.tipo), p, m.geometry));
         this.contornosTaller.set(p.uid, contorno);
         this.grupoTaller.add(m, contorno);
       }
@@ -110,7 +127,7 @@ export abstract class EscenaTaller extends EscenaMano {
     for (const uids of soldadas.values()) {
       const linea = contornoDe(uids);
       this.grupoTaller.add(linea);
-      this.soldadurasTaller.push({ uids, linea, sin: (fuera) => contornoDe(uids.filter((u) => !fuera.has(u))) });
+      this.soldadurasTaller.push({ uids, linea, resto: null, trozos: [], de: contornoDe });
     }
     // F13 (D-121, BL-T13-REPARAR, `Dano.md` DA1): el daño que trae el grafo. Las piezas abolladas se dibujan hundidas (`mallaAbollada`, solo el dibujo) y cada
     // unión rota lleva el disco `--diag-pasado` con ✕ en su punto. Sin daño en el grafo (sin `?f13`, o reparado) no se dibuja nada de esto.
@@ -142,6 +159,7 @@ export abstract class EscenaTaller extends EscenaMano {
       disco.renderOrder = 12;
       disco.name = 'bl-union-rota';
       disco.userData.union = u.uid;
+      disco.userData.pieza = u.a.pieza;
       this.grupoTaller.add(disco);
       this.rotasDibujadas++;
     }
@@ -170,19 +188,10 @@ export abstract class EscenaTaller extends EscenaMano {
       const a = grafo.piezas.find((p) => p.uid === c.desde);
       const b = grafo.piezas.find((p) => p.uid === c.hasta);
       if (!a || !b) continue;
-      const pa = new Vector3(...a.posicion);
-      const pb = new Vector3(...b.posicion);
-      const medio = pa.clone().add(pb).multiplyScalar(0.5);
-      medio.y += 0.35;
-      const puntos: number[] = [];
-      for (let i = 0; i <= 16; i++) {
-        const t = i / 16;
-        const q = pa.clone().multiplyScalar((1 - t) ** 2).add(medio.clone().multiplyScalar(2 * t * (1 - t))).add(pb.clone().multiplyScalar(t * t));
-        puntos.push(q.x, q.y, q.z);
-      }
       const geo = new BufferGeometry();
-      geo.setAttribute('position', new Float32BufferAttribute(puntos, 3));
+      geo.setAttribute('position', new Float32BufferAttribute(curvaDeCable(new Vector3(...a.posicion), new Vector3(...b.posicion)), 3));
       const linea = new Line(geo, new LineBasicMaterial({ color: this.colores.cable! }));
+      linea.userData.extremos = [c.desde, c.hasta];
       this.cables.add(linea);
     }
     // Las marcas del diagnóstico (y la capa de esfuerzo, F7) siguen puestas cuando el taller se reconstruye (cualquier cambio del grafo).
@@ -192,19 +201,25 @@ export abstract class EscenaTaller extends EscenaMano {
     if (this.espejoEncendido) this.armarPlanoEspejo();
     this.ponerInsigniasDano();
     this.ponerBotones();
+    this.vistasTrasRehacer();
   }
 
   /** Con la mesa abierta, los motores chicos del taller van en corte y sus piezas de adentro, con detalle. No rehace el taller: cambia solo las piezas del motor. */
   fijarCorteTaller(si: boolean): void {
     if (si === this.corteTaller) return;
     this.corteTaller = si;
+    this.bloquesDelCorte = [];
     if (!this.ultimoGrafo) return;
     if (si) this.abrirCorteTaller();
-    else {
-      for (const deshacer of this.cerrarCorteTaller) deshacer();
-      this.cerrarCorteTaller = [];
-      this.interiorTaller = null;
-    }
+    else this.soltarCorteTaller();
+    this.aplicarVistas();
+  }
+
+  protected soltarCorteTaller(): void {
+    for (const deshacer of this.cerrarCorteTaller) deshacer();
+    this.cerrarCorteTaller = [];
+    this.fueraDelCorte = new Set();
+    this.interiorTaller = null;
   }
 
   protected abrirCorteTaller(): void {
@@ -228,8 +243,8 @@ export abstract class EscenaTaller extends EscenaMano {
       if (!detalle) continue;
       fuera.add(p.uid);
       const antes = malla.geometry;
-      const puestos: Object3D[] = [new LineSegments(detalle.bordes, new LineBasicMaterial({ color: this.colores.contorno!, transparent: true, opacity: 0.55 }))];
-      if (detalle.munequilla) puestos.push(new Mesh(detalle.munequilla, new MeshToonMaterial({ color: this.colores.acento! })));
+      const puestos: Object3D[] = [new LineSegments(detalle.bordes, materialDeBorde('taller', this.colores.contorno!))];
+      if (detalle.munequilla) puestos.push(new Mesh(detalle.munequilla, materialDePieza({ donde: 'taller', parte: 'detalle', color: this.colores.acento!, pieza: p, def: d })));
       malla.geometry = detalle.geometria;
       malla.userData.geomOriginal = antes;
       malla.add(...puestos);
@@ -244,6 +259,7 @@ export abstract class EscenaTaller extends EscenaMano {
         }
       });
     }
+    this.fueraDelCorte = fuera;
     for (const uid of fuera) {
       const c = this.contornosTaller.get(uid);
       if (!c) continue;
@@ -252,11 +268,13 @@ export abstract class EscenaTaller extends EscenaMano {
     }
     for (const s of this.soldadurasTaller) {
       if (!s.uids.some((u) => fuera.has(u))) continue;
-      const resto = s.sin(fuera);
+      const resto = s.de(s.uids.filter((u) => !fuera.has(u)));
+      s.resto = resto;
       s.linea.visible = false;
       this.grupoTaller.add(resto);
       deshacer.push(() => {
         s.linea.visible = true;
+        s.resto = null;
         this.grupoTaller.remove(resto);
         resto.geometry.dispose();
         (resto.material as Material).dispose();
@@ -300,8 +318,8 @@ export abstract class EscenaTaller extends EscenaMano {
   /** Qué pieza hay bajo el cursor o el dedo (raycast de selección). */
   raycastPiezas(x: number, y: number): Impacto | null {
     this.raycaster.setFromCamera(this.ndc(x, y), this.camaraTaller);
-    const hits = this.raycaster.intersectObjects(this.tocables(), false);
-    const h = hits[0];
+    const h = this.primerToque();
+    if (h && 'enTapa' in h) return { pieza: h.enTapa, punto: h.point, normal: h.normal };
     const pieza = h ? this.piezaTocada(h) : null;
     if (!h || !h.face || !pieza) return null;
     const m = h.object as Mesh;
@@ -333,7 +351,8 @@ export abstract class EscenaTaller extends EscenaMano {
   /** F7: la pieza bajo un punto de la pantalla con la cámara de ahora (taller o prueba), o null. */
   piezaBajo(x: number, y: number): Uid | null {
     this.raycaster.setFromCamera(this.ndc(x, y), this.camaraActual);
-    const h = this.raycaster.intersectObjects(this.tocables(), false)[0];
+    const h = this.primerToque();
+    if (h && 'enTapa' in h) return h.enTapa;
     return h ? this.piezaTocada(h) : null;
   }
 }

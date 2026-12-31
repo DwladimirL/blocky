@@ -11,11 +11,12 @@ import { papelDeTipo, type PapelMotor } from '../../contratos/motor-chico';
 import { esMotorCilindros } from '../../energia/combustible';
 import type { ConfiguracionMotorCilindros } from '../../contratos/catalogo';
 import { CAMPO_CAMARA_MOTOR_GRADOS, type MiraMotor, token } from './comun';
-import { EscenaTaller } from './taller';
+import { materialDePieza } from './materiales';
+import { EscenaVistas } from './vistas';
 
 const FRACCION_CAMARA_MOTOR = 0.55;
 
-export abstract class EscenaMotores extends EscenaTaller {
+export abstract class EscenaMotores extends EscenaVistas {
   /** Cada motor armado a mano de la prueba y cómo se ve ahora; `chico`: armado con las piezas del motor chico. */
   get vistasDeMotores(): { uid: Uid; vista: VistaMotor; fraccion: number; chico: boolean }[] {
     return this.interiores.map((m) => ({ uid: m.uid, vista: m.vista, fraccion: m.fraccion, chico: this.uidsChicos.has(m.uid) }));
@@ -54,7 +55,7 @@ export abstract class EscenaMotores extends EscenaTaller {
         e.malla.geometry = detalle.geometria;
         e.contorno.geometry.dispose();
         e.contorno.geometry = detalle.bordes;
-        if (detalle.munequilla) e.malla.add(new Mesh(detalle.munequilla, new MeshToonMaterial({ color: this.colores.acento! })));
+        if (detalle.munequilla) e.malla.add(new Mesh(detalle.munequilla, materialDePieza({ donde: 'prueba', parte: 'detalle', color: this.colores.acento! })));
       }
       const chico = bloques.some((b) => esDe(b.uid, 'bloque'));
       const cuerpo = cajaDe(bloques.map((b) => b.uid));

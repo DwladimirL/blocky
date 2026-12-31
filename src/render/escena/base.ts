@@ -1,5 +1,5 @@
 // `src/render/escena/` · la base: todos los campos de la escena y su constructor. Un campo con valor inicial va solo aquí: en una capa se pondría después del constructor.
-import { AmbientLight, BufferGeometry, CanvasTexture, Color, DirectionalLight, GridHelper, Group, HemisphereLight, LineSegments, Mesh, Points, PCFSoftShadowMap, OrthographicCamera, PerspectiveCamera, Plane, Raycaster, Scene, Vector3, Box3, Sphere, WebGLRenderer, type Material } from 'three';
+import { AmbientLight, BufferGeometry, CanvasTexture, Color, DirectionalLight, GridHelper, Group, HemisphereLight, LineSegments, Mesh, Points, PCFSoftShadowMap, OrthographicCamera, PerspectiveCamera, Plane, Raycaster, Scene, Vector3, Box3, Quaternion, Sphere, WebGLRenderer, type Intersection, type Material } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BotonesTaller } from '../botones';
 import { CamaraSeguimiento } from '../camara-seguimiento';
@@ -30,7 +30,8 @@ import { EfectosAgua } from '../estela';
 import { SESION_CLIMA_INICIAL, type SesionClima } from '../../contratos/clima';
 import { Silueta } from '../silueta';
 import { DibujoTransmision } from '../transmision';
-import { type MiraMotor, token, type Marcas, type RepeticionAbierta, type FilaInsigniaDano } from './comun';
+import { type MiraMotor, token, type Marcas, type RepeticionAbierta, type FilaInsigniaDano, type PosesPuestas, type SoldaduraDibujada, type ToqueEnTapa } from './comun';
+import type { CapaVista } from './vista-tipos';
 
 /** La base de `Escena`: sus campos y su arranque. Las demás capas se encadenan sobre ella (`README.md`). */
 export abstract class EscenaBase {
@@ -166,7 +167,19 @@ export abstract class EscenaBase {
 
   /** Los contornos del taller, para cambiar solo los del motor al verlo por dentro. */
   protected readonly contornosTaller = new Map<Uid, LineSegments>();
-  protected soldadurasTaller: { uids: readonly Uid[]; linea: LineSegments; sin: (fuera: ReadonlySet<Uid>) => LineSegments }[] = [];
+  protected soldadurasTaller: SoldaduraDibujada[] = [];
+  /** Las piezas que el motor en corte dibuja a su manera: su contorno de siempre está escondido. */
+  protected fueraDelCorte: ReadonlySet<Uid> = new Set();
+  // — F20 (D-189, D-190, D-195): poses de paso y capa de vista del taller (`vistas.ts`) —
+  protected posesTaller: PosesPuestas | null = null;
+  protected capaVista: CapaVista | null = null;
+  /** ¿El taller se dibuja ahora distinto de como se armó? Sin poses ni capa, nada de `vistas.ts` corre. */
+  protected vistasPuestas = false;
+  /** Dónde dejó `construirTaller` cada pieza, para devolverla. */
+  protected readonly sitiosTaller = new Map<Uid, { posicion: Vector3; giro: Quaternion }>();
+  protected porAvisar: (() => void)[] = [];
+  /** Los bloques del motor en corte de la mesa mientras van enteros por una pose o por la capa de vista. */
+  protected bloquesDelCorte: readonly Uid[] = [];
   protected corteTaller = false;
   protected interiorTaller: MotorPorDentro | null = null;
   protected cerrarCorteTaller: (() => void)[] = [];
@@ -211,7 +224,8 @@ export abstract class EscenaBase {
     const ajuste = calidadElegida();
     this.calidad = new ControlCalidad(ajuste, escalonAutoGuardado());
     this.antialiasDelLienzo = this.calidad.escalon.antialias;
-    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: this.antialiasDelLienzo, powerPreference: 'high-performance' });
+    // La plantilla (D-190) pinta la tapa del corte. WebGL la da o no al crear el lienzo: no se puede encender después.
+    this.renderer = new WebGLRenderer({ canvas: lienzo, antialias: this.antialiasDelLienzo, powerPreference: 'high-performance', stencil: true });
     this.renderer.shadowMap.type = PCFSoftShadowMap;
     this.colores = {
       estructura: new Color(token('--bl-pieza-estructura', '#d9d4c7')),
@@ -342,6 +356,12 @@ export abstract class EscenaBase {
   abstract cerrarRepeticion(): void;
   protected abstract aplicarCalidad(escalon: EscalonCalidad, motivo: string): void;
   protected abstract armarFlechaFrente(): void;
+  /** El primer toque del rayo ya puesto en `raycaster`, con lo que la capa de vista deja tocar. */
+  protected abstract primerToque(): Intersection | ToqueEnTapa | null;
+  protected abstract aplicarVistas(): void;
+  protected abstract vestirPieza(uid: Uid): void;
+  protected abstract vistasAlRehacer(): void;
+  protected abstract vistasTrasRehacer(): void;
   protected abstract grupoDeCuerpo(id: number): Group;
 
   protected vaciar(g: Group): void {

@@ -11,6 +11,7 @@ import { type BuscarDef, cajaVehiculo, cuaternionDe } from '../../vehiculo/geome
 import { token } from './comun';
 import { geometriaPieza, escalaDeDibujo, pintada } from './formas';
 import { dibujoPlanoEspejo } from './plano-espejo';
+import { materialDePieza } from './materiales';
 import { EscenaMarcas } from './marcas';
 
 /** Cuánto asoma el contorno de lo que se separa, en m. */
@@ -48,11 +49,17 @@ export abstract class EscenaMano extends EscenaMarcas {
     return { cuantos: this.botones?.cuantos ?? 0, ritmoBajo: this.botones?.ritmoBajo ?? false, aLaVista: !!this.botones?.grupo.visible };
   }
 
-  protected ponerBotones(): void {
+  /** `corridas`: cuánto se corre cada pieza por una pose de paso. Solo llevan botones las piezas macizas. */
+  protected ponerBotones(corridas?: ReadonlyMap<Uid, Matrix4>): void {
     if (!this.botones || !this.ultimoGrafo) return;
     const { grafo, def, marcas } = this.ultimoGrafo;
     const reposo = marcas.reposo ? posesDeReposo(grafo, def) : null;
-    this.botones.poner(botonesVisibles(this.aislar ? vehiculoParcial(grafo, this.aislar) : grafo, def), (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => reposo?.get(uid) ?? null);
+    const capa = this.capaVista;
+    const todos = botonesVisibles(this.aislar ? vehiculoParcial(grafo, this.aislar) : grafo, def);
+    this.botones.poner(capa ? todos.filter((b) => capa.modoDe(b.pieza) === 'maciza') : todos, (uid) => (this.mallas.get(uid)?.userData.colorBase as Color | undefined) ?? null, (uid) => {
+      const [corrida, enReposo] = [corridas?.get(uid), reposo?.get(uid)];
+      return corrida && enReposo ? corrida.clone().multiply(enReposo) : (corrida ?? enReposo ?? null);
+    });
   }
 
   /** La pieza que se dibuja (y su gemela) va sin botones: taparían el contorno. Vacía los devuelve. */
@@ -104,7 +111,7 @@ export abstract class EscenaMano extends EscenaMarcas {
       if (suelta !== g) suelta.dispose();
       g.dispose();
     }
-    const malla = new Mesh(mergeGeometries(cuerpos)!, new MeshToonMaterial({ vertexColors: true, side: DoubleSide }));
+    const malla = new Mesh(mergeGeometries(cuerpos)!, materialDePieza({ donde: 'taller', parte: 'llevada' }));
     const contorno = new LineSegments(mergeGeometries(bordes)!, new LineBasicMaterial({ color: this.colores.acento! }));
     contorno.renderOrder = 3;
     const caja = new Box3().setFromBufferAttribute(malla.geometry.getAttribute('position') as Float32BufferAttribute);
@@ -239,7 +246,7 @@ export abstract class EscenaMano extends EscenaMarcas {
     m.position.set(...p.posicion);
     m.quaternion.copy(cuaternionDe(p.rotacion));
     m.scale.copy(escalaDeDibujo(p));
-    this.fantasma.add(m, this.contorno(m));
+    this.fantasma.add(m, this.contorno(m, 'taller'));
   }
 
   /**
@@ -255,7 +262,7 @@ export abstract class EscenaMano extends EscenaMarcas {
       m.position.set(...p.posicion);
       m.quaternion.copy(cuaternionDe(p.rotacion));
       m.scale.copy(escalaDeDibujo(p));
-      this.fantasma.add(m, this.contorno(m));
+      this.fantasma.add(m, this.contorno(m, 'taller'));
     }
   }
 

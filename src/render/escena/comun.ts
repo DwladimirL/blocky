@@ -1,9 +1,10 @@
 // `src/render/escena/` · lo que comparten las capas de la escena: tipos, tokens y medidas.
-import { Quaternion, Vector3 } from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CamaraSeguimiento } from '../camara-seguimiento';
+import type { LineSegments, Quaternion, Vector3 } from 'three';
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { CamaraSeguimiento } from '../camara-seguimiento';
 import type { Uid } from '../../contratos/comunes';
 import type { SesionClima } from '../../contratos/clima';
+import type { DuenoDePoses, PosesTaller } from './vista-tipos';
 
 /** En el banco, qué fracción del alto libre ocupa lo que se encuadra (el motor en corte o el vehículo), y desde dónde se mira: tres cuartos, adelante y arriba. */
 export const FRACCION_ENCUADRE_BANCO = 0.55;
@@ -82,4 +83,30 @@ export interface RepeticionAbierta {
   camara: 'libre' | number;
   /** Dónde está el vehículo ahora: la cámara libre se mueve con él. */
   ancla: Vector3;
+}
+
+/** Una soldadura del taller: su contorno, el que queda con el motor en corte (sin las piezas de él) y los trozos en que la parten las poses o la capa de vista. */
+export interface SoldaduraDibujada {
+  uids: readonly Uid[];
+  linea: LineSegments;
+  resto: LineSegments | null;
+  trozos: { firma: string; linea: LineSegments }[];
+  /** El contorno de algunas de sus piezas, donde las dejó `construirTaller`. */
+  de: (uids: readonly Uid[]) => LineSegments;
+}
+
+/** Las poses de paso puestas ahora y de quién son. */
+export interface PosesPuestas {
+  dueno: DuenoDePoses;
+  mapa: PosesTaller;
+  /** El vehículo con que se tomaron, para saber si cambió. */
+  vehiculo: string;
+}
+
+/** El rayo dio en la tapa del corte de una pieza. */
+export interface ToqueEnTapa {
+  enTapa: Uid;
+  point: Vector3;
+  normal: Vector3;
+  distance: number;
 }
