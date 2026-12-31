@@ -62,7 +62,8 @@ import { DibujoPlano } from './dibujo-plano';
 import { localAVehiculoMm } from '../../editor/malla/pinceles';
 import { DibujoPincel, reflejoEnX } from '../../render/pincel';
 import type { TipoBooleana, TipoPincel } from '../../contratos/malla';
-import { listaDe } from '../../editor/pasos';
+import { dibujosSinChoque, listaDe, textoSinChoque } from '../../editor/pasos';
+import { huecoSinDetalle } from '../../catalogo/malla/pasos';
 import { conPasoDeOp, juntaria, tienePaso } from './pasos-de-op';
 
 import type { Vec3 } from '../../contratos/comunes';
@@ -94,6 +95,7 @@ import {
   enModoPlano,
   yDeArrastreCaja,
   type OpEnCurso,
+  motivoDeOp,
 } from './operaciones';
 
 // — BL-VR-18: nombres de los pasos de Modelar en el historial, con su medida —
@@ -674,7 +676,7 @@ export class ModelarF11 {
       const r = operarConEspejo(g.piezas, o.uid, (q) => previaDeOp(q, this.h.def(q.tipo), o, q.uid === p.uid ? malla : (this.mallaDe(q, this.h.def(q.tipo)) ?? malla), sub, enSi), this.h.espejo);
       const vista = r.ok ? r.vista : (r.vista ?? null);
       const plano = vista && 'pedido' in vista ? (vista.pedido as PedidoCortePlano | null) : null;
-      m.previa = { grafo: g, piezas: r.ok ? r.piezas : [], antes: vista?.antes ?? null, despues: r.ok ? (vista?.despues ?? null) : null, motivo: r.ok ? null : r.motivo, pasoAMalla: !!vista?.pasoAMalla, plano };
+      m.previa = { grafo: g, piezas: r.ok ? r.piezas : [], antes: vista?.antes ?? null, despues: r.ok ? (vista?.despues ?? null) : null, motivo: r.ok ? null : motivoDeOp(o.op, r.motivo), pasoAMalla: !!vista?.pasoAMalla, plano };
       m.clavePrevia = clave;
       return m.previa;
     }
@@ -1528,6 +1530,7 @@ export class ModelarF11 {
     const nombre = nombrePieza(g, e.p.uid, this.h.def);
     const moldeable = esMoldeable(e.p, d);
     const base = this.estadoHojaBase(nombre, moldeable, cifrasHoja(this.cifrasPieza(e.p, d)));
+    if (base.cifras && huecoSinDetalle(e.p.malla ?? {})) base.cifras.sinDetalle = textoSinChoque(nombre, dibujosSinChoque(e.p, d));
     base.pest = pest;
     base.pestanas = pestanasModelarF16(e.p, d);
     if (!moldeable) return { ...base, motivo: `La ${d?.nombre ?? 'pieza'} no se moldea: ${MOTIVO_NO_MOLDEABLE}` };

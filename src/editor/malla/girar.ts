@@ -118,6 +118,8 @@ export function ejesDeGiro(perfil: readonly PuntoCara[], cara: readonly (readonl
 /** ¿La pieza está como salió de fábrica? Entonces solo servía de hoja para dibujar, y girar la reemplaza. Pura. */
 const deFabrica = (p: PiezaColocada) => !p.malla && !p.rasgos && !p.pasos && !p.esculpido;
 
+const aCentesima = (x: number) => Math.round(x * 100) / 100 || 0;
+
 /** Empieza a girar un dibujo de la pieza, o dice por qué no se puede. `cara`: el contorno de su cara en el plano del dibujo. Pura. */
 export function empezarGirar(
   p: PiezaColocada,
@@ -127,7 +129,8 @@ export function empezarGirar(
 ): { ok: true; estado: EstadoGirar; ejes: EjeDeGiro[] } | { ok: false; motivo: string } {
   const vueltas = contornosDeRasgo(dibujo);
   if (vueltas.length !== 1) return { ok: false, motivo: 'Para girar hace falta un dibujo de una sola línea cerrada, sin agujeros.' };
-  const perfilMm = vueltas[0]!.map(([x, y]): PuntoCara => [Math.round(x) || 0, Math.round(y) || 0]).filter((q, i, v) => q[0] !== v[(i + 1) % v.length]![0] || q[1] !== v[(i + 1) % v.length]![1]);
+  // A la centésima y no al mm: un círculo de 10 mm redondeado al mm ya es un 12 % más grande. La malla se redondea una sola vez, al final.
+  const perfilMm = vueltas[0]!.map(([x, y]): PuntoCara => [aCentesima(x), aCentesima(y)]).filter((q, i, v) => q[0] !== v[(i + 1) % v.length]![0] || q[1] !== v[(i + 1) % v.length]![1]);
   if (perfilMm.length < 3) return { ok: false, motivo: 'El dibujo es demasiado chico para girarlo.' };
   const ejes = ejesDeGiro(perfilMm, cara);
   if (!ejes.length) return { ok: false, motivo: 'No hay ningún borde que deje el dibujo de un solo lado: muévelo hacia un borde de la cara.' };

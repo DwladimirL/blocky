@@ -15,6 +15,8 @@ export interface EstadoPanelOperar {
   pestanas: readonly PestanaModelarF16[];
   calculando: boolean;
   motivo: { id: string; texto: string } | null;
+  /** Por qué no se puede aplicar; «Listo» queda apagado y lo dice. */
+  noVale?: string | null;
   /** «Esta pieza pasa a malla…», la primera vez. */
   avisoMalla: string | null;
   pesoKg: number | null;
@@ -40,8 +42,8 @@ export const textoPeso = (kg: number | null) => (kg === null ? '—' : `${format
 
 const campo = (id: CampoOperar, nombre: string, valor: number, unidad: string, mueve: string) =>
   `<div class="bl-operar__campo" title="${escapar(mueve)}"><span class="bl-operar__nombre" id="bl-operar-${id}">${nombre}</span><button type="button" class="bl-boton" data-operar="menos" data-campo="${id}" data-prueba="operar-${id}-menos" aria-label="${nombre}: menos">−</button><input type="number" inputmode="numeric" value="${valor}" data-operar-campo="${id}" data-prueba="operar-${id}" aria-labelledby="bl-operar-${id}"${unidad ? ` aria-description="${unidad === '°' ? 'grados' : unidad}"` : ''}><span class="bl-forma__unidad">${unidad}</span><button type="button" class="bl-boton" data-operar="mas" data-campo="${id}" data-prueba="operar-${id}-mas" aria-label="${nombre}: más">＋</button></div>`;
-const boton = (accion: string, texto: string, o: { dato?: string; primario?: boolean; puesto?: boolean; titulo?: string } = {}) =>
-  `<button type="button" class="bl-boton${o.primario ? ' bl-boton--primario' : ''}${o.puesto ? ' bl-herramienta--activa' : ''}" data-operar="${accion}"${o.dato ? ` data-dato="${o.dato}"` : ''}${o.puesto === undefined ? '' : ` aria-pressed="${o.puesto}"`} data-prueba="operar-${accion}${o.dato ? `-${o.dato}` : ''}"${o.titulo ? ` title="${escapar(o.titulo)}"` : ''}>${texto}</button>`;
+const boton = (accion: string, texto: string, o: { dato?: string; primario?: boolean; puesto?: boolean; titulo?: string; apagado?: boolean } = {}) =>
+  `<button type="button" class="bl-boton${o.primario ? ' bl-boton--primario' : ''}${o.puesto ? ' bl-herramienta--activa' : ''}" data-operar="${accion}"${o.dato ? ` data-dato="${o.dato}"` : ''}${o.puesto === undefined ? '' : ` aria-pressed="${o.puesto}"`}${o.apagado ? ' aria-disabled="true"' : ''} data-prueba="operar-${accion}${o.dato ? `-${o.dato}` : ''}"${o.titulo ? ` title="${escapar(o.titulo)}"` : ''}>${texto}</button>`;
 const cifra = (nombre: string, valor: string, prueba: string, clase = '') => `<dt>${nombre}</dt><dd data-prueba="${prueba}"${clase ? ` class="${clase}"` : ''}>${valor}</dd>`;
 
 /** El panel: qué se está haciendo y cuánto pesa. */
@@ -94,7 +96,7 @@ export function htmlBarraOperar(e: EstadoPanelOperar): string {
   }
   const mal = e.motivo ? `<p class="bl-mod__alerta bl-operar__mal" role="alert" data-prueba="operar-motivo">${escapar(e.motivo.texto)}</p>` : '';
   const calcula = `<p class="bl-operar__calcula" role="status" data-prueba="operar-calculando"${e.calculando ? '' : ' hidden'}>Calculando…</p>`;
-  const fin = boton('cancelar', 'Cancelar', { titulo: 'Esc' }) + boton('listo', 'Listo', { primario: !e.girar || e.girar.grados === 360, titulo: 'Intro' });
+  const fin = boton('cancelar', 'Cancelar', { titulo: 'Esc' }) + boton('listo', 'Listo', { primario: !e.girar || e.girar.grados === 360, titulo: e.noVale ?? 'Intro', apagado: !!e.noVale });
   // Los botones que eligen la forma del reparto van antes que sus campos.
   const cuerpo = e.repetir ? `<div class="bl-operar__fila">${botones}</div>${campos}` : `${campos}<div class="bl-operar__fila">${botones}</div>`;
   return `${mal}<div class="bl-operar__cuerpo">${cuerpo}<div class="bl-operar__fila bl-operar__fin">${fin}</div></div>${calcula}`;

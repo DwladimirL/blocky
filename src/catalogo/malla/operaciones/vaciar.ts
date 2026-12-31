@@ -5,13 +5,15 @@
 //    de adentro son las de afuera al revés, y un borde plano une las dos en cada abertura.
 // 2. Si así no sale (un bisel más chico que el grueso desaparece por dentro) y la pieza es convexa, el hueco es la intersección de los semiespacios corridos
 //    (*half-space intersection*) y se quita con la booleana de siempre.
+// 3. Y si es convexa salvo por agujeros de contorno convexo (BL-T23-ARREGLOS, H5): el mismo hueco, menos cada agujero crecido en el grueso. Los que quedan pegados llevan una sola pared alrededor;
+//    entre un agujero y una cara cerrada tienen que caber las dos paredes.
 // Una cara abierta que sigue casi derecha hacia su vecina (la tapa de un canto redondeado) deja una boca más chica: la pared se cuenta desde el canto.
 // Antes de dar un resultado se mide que ninguna pared quede más fina que lo pedido. Un hueco cerrado del todo no se admite: la malla es de un solo trozo
 // (`MOTIVO_HUECO_ENCERRADO`). El resultado sale sin convexos, hay que calcularlos de nuevo: `convexosDeVaciado` los da pared por pared. Puro.
 import type { Vec3 } from '../../../contratos/comunes';
-import type { CaraMalla, IdCara, IdVertice, MallaPieza, ResultadoOperacion, VerticeMalla, VerticeMm } from '../../../contratos/malla';
+import type { CaraMalla, CodigoNoAplica, IdCara, IdVertice, MallaPieza, ResultadoOperacion, VerticeMalla, VerticeMm } from '../../../contratos/malla';
 import { MM_POR_M, codigoDeProblema, redondearMm, triangulosDeMalla, validarMalla, volumenMallaMm3 } from '../../../contratos/malla';
-import { poligono, type Poligono } from '../../parametricas/csg';
+import { poligono, restarRevisado, type Poligono } from '../../parametricas/csg';
 import { mallaDeTriangulos } from '../nucleo/convertir';
 import { TOPE_CONVEXOS_MALLA, TOPE_TRIANGULOS_MALLA } from '../nucleo/topes';
 import { Trabajo, cross, dot, regionDe, sub, unitario } from '../rasgos/cara';
@@ -80,22 +82,19 @@ function mayorQueCabe(p: Preparada, hasta: number): number | null {
 
 /**
  * Los convexos de la pieza vaciada, pared por pared, para que el hueco quede abierto en la física. Se le da la malla de antes de vaciar, el mismo pedido y la malla que
- * salió. null si no caben en el tope sin tapar el hueco: entonces, los de siempre (`calcularConvexos`). Pura.
+ * salió. null si no caben en el tope sin tapar el hueco: entonces, `convexosSinAgujeros` o los de siempre (`calcularConvexos`). Pura.
  */
 export function convexosDeVaciado(antes: MallaPieza, pedido: PedidoVaciar, vaciada: MallaPieza, tope = TOPE_CONVEXOS_MALLA): VerticeMm[][] | null {
   const p = preparar(antes, pedido.abiertas);
   if ('ok' in p) return null;
   const t = pedido.espesorMm;
   const porPuntos = porVertices(p, t).ok;
-  const hueco = porPuntos || !esConvexa(p) ? null : huecoConvexo(p, t);
-  if (hueco) {
-    // Pieza convexa: cada pared es lo que queda de la pieza por fuera de una cara del hueco.
-    const solido = antes.caras.map((c) => c.v.map((v) => p.pos.get(v)!));
-    const paredes = planosDistintos(p)
-      .filter(({ n, d, abierta }) => !abierta && hueco.some((c) => c.every((q) => Math.abs(dot(n, q) - d + t) < 1e-3)))
-      .map(({ n, d }) => recortar(solido, [-n[0], -n[1], -n[2]], t - d).flat().map(redondearMm));
-    return juntarConvexos(paredes, tope, volumenMallaMm3(vaciada));
+  if (!porPuntos && esConvexa(p)) {
+    const paredes = paredesDe(antes.caras.map((c) => c.v.map((v) => p.pos.get(v)!)), planosDistintos(p), huecoConvexo(p, t), t);
+    if (paredes) return juntarConvexos(paredes, tope, volumenMallaMm3(vaciada));
   }
+  // Con agujeros que no dejan correr los vértices, una parte por lado de cada agujero son cientos: las da `convexosSinAgujeros`.
+  if (!porPuntos && agujerosDe(p)) return null;
   const partes: VerticeMm[][] = [];
   for (const c of antes.caras) {
     if (p.abiertas.has(c.id)) continue;
@@ -105,6 +104,29 @@ export function convexosDeVaciado(antes: MallaPieza, pedido: PedidoVaciar, vacia
     for (const trozo of esConvexo(ps) ? [ps] : trianguloPlano(ps)) partes.push(trozo.flatMap((q) => [redondearMm(q), redondearMm(adentro(c.v[ps.indexOf(q)]!))]));
   }
   return juntarConvexos(partes, tope, volumenMallaMm3(vaciada));
+}
+
+/** Pieza convexa: cada pared es lo que queda de la pieza por fuera de una cara del hueco. */
+function paredesDe(solido: Vec3[][], planos: readonly PlanoPared[], hueco: Vec3[][] | null, t: number): VerticeMm[][] | null {
+  return (
+    hueco &&
+    planos
+      .filter(({ n, d, abierta }) => !abierta && hueco.some((c) => c.every((q) => Math.abs(dot(n, q) - d + t) < 1e-3)))
+      .map(({ n, d }) => recortar(solido, [-n[0], -n[1], -n[2]], t - d).flat().map(redondearMm))
+  );
+}
+
+/**
+ * Las paredes de una pieza vaciada que ya tenía agujeros, como si no los tuviera: con ellos no caben en el tope, y el hueco importa más. null si sin los agujeros no es convexa. Quien la llama abre
+ * después los que quepan (`convexosConCambios`). Pura.
+ */
+export function convexosSinAgujeros(antes: MallaPieza, pedido: PedidoVaciar, tope = TOPE_CONVEXOS_MALLA): VerticeMm[][] | null {
+  const p = preparar(antes, pedido.abiertas);
+  if ('ok' in p || esConvexa(p)) return null;
+  const a = agujerosDe(p);
+  const maciza = a && huecoConvexo(p, 0, a.fuera.map((x) => ({ ...x, abierta: false })));
+  const paredes = maciza && paredesDe(maciza, a.fuera, huecoConvexo(p, pedido.espesorMm, a.fuera), pedido.espesorMm);
+  return paredes && juntarConvexos(paredes, tope, 0, { tapaMaxMm3: volumenSolido(maciza) * 0.02 });
 }
 
 // — Preparar —
@@ -172,7 +194,12 @@ function borde(p: Preparada): [IdVertice, IdVertice][] {
 
 function conEspesor(p: Preparada, t: number): ResultadoOperacion {
   const r = porVertices(p, t);
-  if (r.ok || !esConvexa(p)) return r;
+  if (r.ok) return r;
+  if (!esConvexa(p)) {
+    const a = agujerosDe(p);
+    const c = a && porFuera(p, a, t);
+    return c?.ok ? c : r;
+  }
   const c = porSemiespacios(p, t);
   return c.ok ? c : r;
 }
@@ -320,16 +347,22 @@ function esConvexa(p: Preparada): boolean {
 /** Cuánto pasa el hueco por fuera de una cara abierta, para que la booleana la corte limpia (mm). */
 const SOBRA_MM = 10;
 
-function planosDistintos(p: Preparada): { n: Vec3; d: number; abierta: boolean }[] {
+interface PlanoPared {
+  n: Vec3;
+  d: number;
+  abierta: boolean;
+}
+
+function planosDistintos(p: Preparada): PlanoPared[] {
   return [...new Map([...p.planos].map(([id, x]) => [x.n.concat(x.d).join(), { ...x, abierta: p.abiertas.has(id) }])).values()];
 }
 
 /** Las caras del hueco de una pieza convexa, en mm con decimales, saliendo por las aberturas; null si no queda hueco. */
-function huecoConvexo(p: Preparada, t: number): Vec3[][] | null {
+function huecoConvexo(p: Preparada, t: number, planos = planosDistintos(p)): Vec3[][] | null {
   const L = 4 * Math.max(...[...p.pos.values()].map((q) => Math.hypot(...q))) + 100;
   const esquina = (i: number): Vec3 => [i & 1 ? L : -L, i & 2 ? L : -L, i & 4 ? L : -L];
   let caras: Vec3[][] = [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]].map((c) => c.map(esquina));
-  for (const { n, d, abierta } of planosDistintos(p)) {
+  for (const { n, d, abierta } of planos) {
     caras = recortar(caras, n, abierta ? d + SOBRA_MM : d - t);
     if (caras.length < 4) return null;
   }
@@ -340,15 +373,186 @@ function porSemiespacios(p: Preparada, t: number): ResultadoOperacion {
   const noCabe: Falla = { ok: false, motivo: MOTIVOS_VACIAR.noCabe };
   const caras = huecoConvexo(p, t);
   if (!caras) return noCabe;
-  const sinRepetir = caras.map((c) => c.filter((q, i) => Math.hypot(...sub(q, c[(i + 1) % c.length]!)) > 1e-3)).filter((c) => c.length >= 3);
-  const solido = sinRepetir.map((c) => poligono(c.map((q) => q.map((x) => x / MM_POR_M) as Vec3))).filter((x): x is Poligono => x !== null);
+  const solido = aPoligonos(caras);
   if (solido.length < 4) return noCabe;
+  return quitarSolido(p, solido);
+}
+
+/** Un sólido convexo en mm como polígonos del CSG (en m). */
+function aPoligonos(caras: readonly Vec3[][]): Poligono[] {
+  const sinRepetir = caras.map((c) => c.filter((q, i) => Math.hypot(...sub(q, c[(i + 1) % c.length]!)) > 1e-3)).filter((c) => c.length >= 3);
+  return sinRepetir.map((c) => poligono(c.map((q) => q.map((x) => x / MM_POR_M) as Vec3))).filter((x): x is Poligono => x !== null);
+}
+
+function quitarSolido(p: Preparada, solido: Poligono[]): ResultadoOperacion {
   const r = booleanaConSolido(p.malla, 'restar', solido);
   return r.ok && triangulosDeMalla(r.malla) > TOPE_TRIANGULOS_MALLA ? { ok: false, motivo: MOTIVOS_VACIAR.forma, codigo: 'no-cabe' } : r;
 }
 
+// — 3. Pieza convexa con agujeros —
+
+/** Lo que se engorda la pared de los agujeros (mm) si la justa deja una lámina de menos de 1 mm entre dos huecos, que el redondeo abre. */
+const PARED_DE_MAS_MM = [0, 2, 5];
+/** Las fallas del cálculo, no de la forma. */
+const DEL_CALCULO: ReadonlySet<CodigoNoAplica> = new Set(['malla-abierta', 'caras-cruzadas']);
+
+interface Agujero {
+  /** Sus planos, con la normal hacia afuera de él. */
+  planos: { n: Vec3; d: number }[];
+  puntos: Vec3[];
+}
+interface ConAgujeros {
+  /** Los planos de afuera, sin los de los agujeros. */
+  fuera: PlanoPared[];
+  agujeros: Agujero[];
+  /** Lo que hay entre un agujero y la cara cerrada más cercana, sin contar la de su boca: ahí tienen que caber dos paredes. */
+  libreMm: number;
+}
+const conAgujeros = new WeakMap<Preparada, ConAgujeros | null>();
+
+/** Los agujeros de una pieza que sin ellos sería convexa, o null si no lo es (relieves, agujeros que se cruzan o de contorno hundido): se comprueba con los volúmenes. */
+function agujerosDe(p: Preparada): ConAgujeros | null {
+  const visto = conAgujeros.get(p);
+  if (visto !== undefined) return visto;
+  const r = buscarAgujeros(p);
+  conAgujeros.set(p, r);
+  return r;
+}
+
+function buscarAgujeros(p: Preparada): ConAgujeros | null {
+  const puntos = [...p.pos.values()];
+  const deFuera = new Map<object, boolean>();
+  for (const x of new Set(p.planos.values())) deFuera.set(x, puntos.every((q) => dot(x.n, q) - x.d <= 1));
+  const dentro = p.malla.caras.filter((c) => !deFuera.get(p.planos.get(c.id)!));
+  if (!dentro.length || dentro.some((c) => p.abiertas.has(c.id))) return null;
+  // Las caras de un mismo agujero se tocan por algún vértice.
+  const de = new Map<IdVertice, IdVertice>();
+  const raiz = (v: IdVertice): IdVertice => {
+    let r = v;
+    while (de.get(r) !== undefined) r = de.get(r)!;
+    return r;
+  };
+  for (const c of dentro)
+    for (const v of c.v) {
+      const [a, b] = [raiz(c.v[0]!), raiz(v)];
+      if (a !== b) de.set(b, a);
+    }
+  const grupos = new Map<IdVertice, Map<string, { n: Vec3; d: number }>>();
+  for (const c of dentro) {
+    const r = raiz(c.v[0]!);
+    const pl = p.planos.get(c.id)!;
+    const g = grupos.get(r) ?? new Map<string, { n: Vec3; d: number }>();
+    grupos.set(r, g.set(pl.n.concat(pl.d).join(), pl));
+  }
+  const suyos = new Set(dentro.map((c) => c.id));
+  const fuera = [...new Map([...p.planos].filter(([id]) => !suyos.has(id)).map(([id, x]) => [x.n.concat(x.d).join(), { ...x, abierta: p.abiertas.has(id) }])).values()];
+  const maciza = huecoConvexo(p, 0, fuera.map((x) => ({ ...x, abierta: false })));
+  if (!maciza) return null;
+  const puntosDe = new Map<IdVertice, Set<IdVertice>>();
+  for (const c of dentro) for (const v of c.v) puntosDe.set(raiz(v), (puntosDe.get(raiz(v)) ?? new Set()).add(v));
+  const agujeros = [...grupos].map(([r, g]): Agujero => ({ planos: [...g.values()].map(({ n, d }) => ({ n: [-n[0], -n[1], -n[2]], d: -d })), puntos: [...puntosDe.get(r)!].map((v) => p.pos.get(v)!) }));
+  const quitado = agujeros.reduce((s, g) => s + volumenSolido(crecido(g, 0, maciza)), 0);
+  const total = volumenSolido(maciza);
+  if (Math.abs(total - quitado - volumenMallaMm3(p.malla)) > total * 0.002) return null;
+  let libreMm = Infinity;
+  for (const { puntos } of agujeros)
+    for (const { n, d, abierta } of fuera) {
+      const lejos = abierta ? 0 : Math.min(...puntos.map((q) => d - dot(n, q)));
+      if (lejos > 1) libreMm = Math.min(libreMm, lejos);
+    }
+  return { fuera, agujeros: agujeros.map(conMenosLados), libreMm };
+}
+
+/** El agujero crecido en `t`, dentro de `en`. */
+const crecido = (a: Agujero, t: number, en: Vec3[][]): Vec3[][] => a.planos.reduce<Vec3[][]>((q, { n, d }) => (q.length ? recortar(q, n, d + t) : q), en);
+
+/** Dos agujeros con una sola pared alrededor: los planos de los dos, cada uno corrido hasta dejar adentro a ambos. */
+function juntos(a: Agujero, b: Agujero): Agujero {
+  const puntos = [...a.puntos, ...b.puntos];
+  const planos: Agujero['planos'] = [];
+  for (const { n } of [...a.planos, ...b.planos]) if (!planos.some((x) => dot(x.n, n) > 0.9999)) planos.push({ n, d: Math.max(...puntos.map((q) => dot(n, q))) });
+  return conMenosLados({ planos, puntos });
+}
+
+/** Entre dos paredes que no se tocan tiene que quedar al menos esto (mm); si no, son una sola: un hueco más fino no sobrevive al redondeo ni sirve. */
+const ENTRE_PAREDES_MM = 4;
+
+/** Los agujeros con sus paredes: los que quedan pegados con ese grueso van en un solo grupo. */
+function enGrupos(agujeros: readonly Agujero[], t: number, en: Vec3[][]): Agujero[] {
+  const out: Agujero[] = [];
+  for (const a of agujeros) {
+    let x = a;
+    for (let i = 0; i < out.length; ) {
+      if (volumenSolido(crecido(out[i]!, t + ENTRE_PAREDES_MM / 2, crecido(x, t + ENTRE_PAREDES_MM / 2, en))) <= 1) i++;
+      else (x = juntos(x, out[i]!)), out.splice(i, 1), (i = 0);
+    }
+    out.push(x);
+  }
+  return out;
+}
+
+/** Un agujero redondo tiene un plano por lado; para su pared basta con unos cuantos: queda un poco más gruesa en las esquinas, y el corte no se llena de láminas. */
+const LADOS_PARED = 12;
+function conMenosLados(a: Agujero): Agujero {
+  const eje = ejeDeCostados(a.planos);
+  if (!eje) return a;
+  // Los que van con el eje del agujero son sus costados; los demás, el fondo.
+  const costados = a.planos.filter((x) => Math.abs(dot(x.n, eje)) < 0.01);
+  if (costados.length <= LADOS_PARED) return a;
+  const e1 = costados[0]!.n;
+  const e2 = cross(eje, e1);
+  const giro = (x: { n: Vec3 }) => Math.atan2(dot(x.n, e2), dot(x.n, e1));
+  const orden = [...costados].sort((x, y) => giro(x) - giro(y));
+  return { ...a, planos: [...a.planos.filter((x) => !costados.includes(x)), ...Array.from({ length: LADOS_PARED }, (_, i) => orden[Math.floor((i * orden.length) / LADOS_PARED)]!)] };
+}
+
+/** La dirección a la que son paralelos casi todos los planos de un agujero. */
+function ejeDeCostados(g: Agujero['planos']): Vec3 | null {
+  for (let i = 0; i + 1 < g.length && i < 4; i++)
+    for (let j = i + 1; j < g.length && j < i + 4; j++) {
+      const c = cross(g[i]!.n, g[j]!.n);
+      const l = Math.hypot(...c);
+      if (l < 0.05) continue;
+      const eje = c.map((x) => x / l) as Vec3;
+      if (g.filter((x) => Math.abs(dot(x.n, eje)) < 0.01).length >= g.length - 2) return eje;
+    }
+  return null;
+}
+
+function volumenSolido(s: readonly Vec3[][]): number {
+  const o = s[0]?.[0];
+  if (!o) return 0;
+  let v = 0;
+  for (const c of s) for (let i = 1; i + 1 < c.length; i++) v += dot(sub(c[0]!, o), cross(sub(c[i]!, o), sub(c[i + 1]!, o)));
+  return Math.abs(v) / 6;
+}
+
+function porFuera(p: Preparada, a: ConAgujeros, t: number): ResultadoOperacion {
+  const hueco = huecoConvexo(p, t, a.fuera);
+  let r: ResultadoOperacion = { ok: false, motivo: MOTIVOS_VACIAR.noCabe };
+  if (!hueco || t * 2 + ENTRE_PAREDES_MM > a.libreMm) return r;
+  for (const mas of PARED_DE_MAS_MM) {
+    r = conPared(p, a, t + mas, hueco);
+    if (r.ok || !r.codigo || !DEL_CALCULO.has(r.codigo)) return r;
+  }
+  return r;
+}
+
+/** El hueco menos cada agujero crecido en `t`, quitado de la pieza. */
+function conPared(p: Preparada, a: ConAgujeros, t: number, hueco: Vec3[][]): ResultadoOperacion {
+  let solido = aPoligonos(hueco);
+  for (const g of enGrupos(a.agujeros, t, hueco)) {
+    const pared = crecido(g, t, hueco);
+    if (volumenSolido(pared) <= 1) continue;
+    const r = restarRevisado(solido, aPoligonos(pared));
+    if (!r.ok) return { ok: false, motivo: MOTIVOS_VACIAR.noCabe, ...(r.codigo ? { codigo: r.codigo } : {}) };
+    solido = r.poligonos;
+  }
+  return solido.length < 4 ? { ok: false, motivo: MOTIVOS_VACIAR.noCabe } : quitarSolido(p, solido);
+}
+
 /** Un sólido convexo recortado a n · p ≤ d, con su tapa. */
-function recortar(caras: readonly Vec3[][], n: Vec3, d: number): Vec3[][] {
+export function recortar(caras: readonly Vec3[][], n: Vec3, d: number): Vec3[][] {
   const EPS = 1e-7;
   const out: Vec3[][] = [];
   const corte: Vec3[] = [];

@@ -41,7 +41,7 @@ export function textosPlaca(e: EstadoDibujar): { nombre: string; detalle: string
 export function htmlTeclas(e: Pick<EstadoDibujar, 'dibujo' | 'error'>): string {
   if (e.error?.motivo === 'funciona') return '';
   const t = (tecla: string, que: string) => `<kbd>${tecla}</kbd> ${que}`;
-  return (e.dibujo ? [t('[ ]', 'hondo'), t('I', 'hunde o levanta'), t('flechas', 'mueven'), t('Alt + flechas', 'tamaño'), t('R', 'gira'), t('Supr', 'borra'), t('Esc', 'termina')] : [t('← →', 'forma'), t('C', 'otra cara'), t('Intro', 'la pone al centro'), t('Esc', 'cierra')]).join(' ');
+  return (e.dibujo ? [t('[ ]', 'hondo'), t('I', 'hunde o levanta'), t('flechas', 'mueven'), t('Alt + flechas', 'tamaño'), t('R', 'gira'), t('Tab', 'asas y hoja: Girar, Repetir'), t('Supr', 'borra'), t('Esc', 'termina')] : [t('← →', 'forma'), t('C', 'otra cara'), t('Intro', 'la pone al centro'), t('Esc', 'cierra')]).join(' ');
 }
 
 export class CapaDibujo {
@@ -129,7 +129,7 @@ export class CapaDibujo {
     const flecha = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[ev.key];
     if (flecha && ev.shiftKey && !ev.altKey) return usar(), this.a.dibujar.flecha(flecha[0]!, flecha[1]!, true);
     if (ev.key === 'Tab') {
-      // Recorre las asas a la vista; al pasar la última, sigue el Tab del navegador.
+      // Recorre las asas a la vista; al pasar la última, sigue a la hoja (`foco-cadena.ts`).
       const vistas = ASAS.map(([id]) => this.asas.get(id)!).filter((x) => !x.hidden);
       const n = vistas[vistas.indexOf(this.asas.get(asa)!) + (ev.shiftKey ? -1 : 1)];
       if (n) usar(), n.focus({ preventScroll: true });

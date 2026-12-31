@@ -43,8 +43,9 @@ export function htmlPasos(e: EstadoPasos): string {
         x.estado === 'apagado' ? boton('encender', 'Encender este paso', 'encender') : e.puedeApagar ? boton('apagar', 'Apagar este paso', 'apagar') : ''
       }${boton('quitar', 'Quitar este paso', 'quitar')}</div></div>`
     : '<p class="bl-pasos__mueve">Toca un paso para cambiarlo. También puedes tocarlo en la pieza.</p>';
+  const choque = e.choque ? `<p class="bl-pasos__mueve" data-prueba="pasos-choque">${escapar(e.choque)}</p>` : '';
   const rehace = e.rehaciendo ? '<p class="bl-pasos__rehace" role="status" data-prueba="pasos-rehaciendo">Rehaciendo…</p>' : '';
-  return `<div class="bl-pasos" data-n="${n}"${e.rehaciendo ? ' data-estado="rehaciendo" aria-busy="true"' : ''} data-prueba="pasos">${peso}${rehace}${lista}${aviso}${suyo}${e.hasta === null ? boton('ver', 'Ver paso a paso', 'ver') : ''}</div>`;
+  return `<div class="bl-pasos" data-n="${n}"${e.rehaciendo ? ' data-estado="rehaciendo" aria-busy="true"' : ''} data-prueba="pasos">${peso}${rehace}${lista}${aviso}${suyo}${choque}${e.hasta === null ? boton('ver', 'Ver paso a paso', 'ver') : ''}</div>`;
 }
 
 /** Lo que dice la barra «Ver hasta». Pura. */
@@ -69,13 +70,25 @@ function conectar(caja: HTMLElement, a: AccionesPasos, elegido: () => string | n
     if (pasoActo === 'dibujar') a.dibujar(id);
   });
   const escribir = (i: HTMLInputElement) => a.escribir(i.dataset.campo!, leerNumero(i.value));
-  caja.addEventListener('change', (ev) => ev.target instanceof HTMLInputElement && escribir(ev.target));
+  caja.addEventListener('change', (ev) => ev.target instanceof HTMLInputElement && ev.target.dataset.hecho === undefined && escribir(ev.target));
   caja.addEventListener('focusin', (ev) => ev.target instanceof HTMLInputElement && ev.target.select());
   caja.addEventListener('keydown', (ev) => {
     const t = ev.target as HTMLElement;
     if (t instanceof HTMLInputElement) {
       ev.stopPropagation();
-      if (ev.key === 'Enter') (ev.preventDefault(), escribir(t));
+      const suPaso = caja.querySelector<HTMLElement>('.bl-paso[aria-selected="true"]');
+      if (ev.key === 'Enter') {
+        // Como en la hoja «Dibujar», el foco sale del campo: con él dentro, Ctrl + Z sería del campo y no del taller. Al irse el foco, el campo no repite el cambio.
+        ev.preventDefault();
+        t.dataset.hecho = '';
+        suPaso?.focus({ preventScroll: true });
+        escribir(t);
+      } else if ((ev.ctrlKey || ev.metaKey) && /^[zy]$/i.test(ev.key) && t.value === t.defaultValue && suPaso) {
+        // Sin nada a medio escribir (se cambió con ↑ ↓), deshacer es del taller.
+        ev.preventDefault();
+        suPaso.focus({ preventScroll: true });
+        suPaso.dispatchEvent(new KeyboardEvent('keydown', { key: ev.key, code: ev.code, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, shiftKey: ev.shiftKey, bubbles: true, cancelable: true }));
+      }
       else if (ev.key === 'Escape') (ev.preventDefault(), repintar());
       else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') (ev.preventDefault(), a.sumar(t.dataset.campo!, ev.key === 'ArrowUp' ? 1 : -1));
       return;

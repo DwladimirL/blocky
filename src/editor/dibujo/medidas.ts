@@ -38,7 +38,7 @@ export interface FilaMedida {
 }
 
 export interface AvisoMedida {
-  motivo: 'no-cumple' | 'solo-lee' | 'fijo';
+  motivo: 'no-cumple' | 'solo-lee' | 'fijo' | 'encima';
   texto: string;
 }
 
@@ -47,6 +47,8 @@ export interface EstadoMedidas {
   ofertas: Oferta[];
   /** Qué decir si no hay ninguna que ofrecer. */
   sinOferta: string | null;
+  /** Por qué falta uno de los que se esperan («Iguales»), o null. */
+  nota: string | null;
   filas: FilaMedida[];
   /** La medida que se está cambiando. */
   cota: string | null;
@@ -209,6 +211,19 @@ export function ofertasDe(d: DibujoDeCara, tocadas: readonly ParteDibujo[]): Ofe
   const distancia = lados < 2 || todas.some((p) => p.tipo === 'distancia') ? medida('distancia', 'Distancia', { tipo: 'distancia', a: x, b: y }) : [];
   if (lados === 1) return distancia;
   return [...distancia, ...relacion('igual', 'igual', 'Iguales'), ...(lados ? [] : [...relacion('alineado', 'alineado', 'Alineados'), ...relacion('espejo', 'espejo', 'En espejo')])];
+}
+
+/** Entre dos círculos que ya tienen cada uno su Ø, «Iguales» no sale: se dice por qué. Pura. */
+export function notaDeOfertas(d: DibujoDeCara, tocadas: readonly ParteDibujo[], ofertas: readonly Oferta[]): string | null {
+  if (tocadas.length < 2 || ofertas.some((o) => o.id === 'igual') || !tocadas.every((p) => p.rasgo !== undefined && esCirculo(d, p))) return null;
+  const conSuyo = tocadas.every((p) => cotasDe(d.rasgos).some((c) => c.tipo === 'radio' && c.a.rasgo === p.rasgo));
+  return conSuyo ? '«Iguales» no sale: los dos ya tienen su Ø. Quita uno para igualarlos.' : null;
+}
+
+/** El primer dibujo que tiene su centro donde el de `id`, si hay. Pura. */
+function encimaDe(rasgos: readonly DibujoVivo[], id: string): DibujoVivo | undefined {
+  const r = rasgos.find((x) => x.id === id);
+  return r && rasgos.find((x) => x.id !== id && Math.hypot(x.centroMm[0] - r.centroMm[0], x.centroMm[1] - r.centroMm[1]) < 1);
 }
 
 // — Cambiar —
@@ -554,6 +569,10 @@ export class MedidasDibujo {
     const r = ponerOferta(d, o);
     const nombre = o.cotas.some((c) => llevaValor(c.tipo)) ? 'Poner medida' : `Poner «${o.texto}»`;
     if (!this.dejar(r, nombre)) return false;
+    // Dos centrados en la cara quedan uno sobre otro: vale (un hueco dentro de otro), pero se dice.
+    const suyo = o.id === 'centrado' ? this.tocadas[0]?.rasgo : undefined;
+    const debajo = suyo !== undefined && r.ok ? encimaDe(r.rasgos, suyo) : undefined;
+    if (debajo && !this.aviso) this.aviso = { motivo: 'encima', texto: `Quedó con el mismo centro que ${nombreDeParte(d, { rasgo: debajo.id, parte: 'centro' })}. Deshacer lo revierte.` };
     this.tocadas = [];
     this.cotaId = r.cota ?? null;
     this.h.avisar();
@@ -617,6 +636,7 @@ export class MedidasDibujo {
       elegidos: this.tocadas.map((parte) => ({ parte, nombre: nombreDeParte(d, parte) })),
       ofertas,
       sinOferta: !this.tocadas.length || ofertas.length ? null : soloCara ? 'Toca también un círculo para medir hasta este borde.' : this.tocadas.length === 1 ? 'Ya tiene su medida. Toca otra cosa para relacionarlas.' : TEXTO_SIN_RELACION,
+      nota: this.h.jalando() ? null : notaDeOfertas(d, this.tocadas, ofertas),
       filas,
       cota: this.cotaId,
       libres: libertad,

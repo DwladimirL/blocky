@@ -303,6 +303,7 @@ export class Operar {
     this.op = op;
     this.origen = origen;
     this.motivo = null;
+    this.noVale = null;
     this.previa = null;
     this.gesto = null;
     this.costoMs = Infinity;
@@ -463,6 +464,9 @@ export class Operar {
 
   // — Vista previa —
 
+  /** Por qué lo que se pide no da una pieza; con esto, «Listo» queda apagado y dice el motivo. */
+  private noVale: string | null = null;
+
   /** Recalcula: ya mismo si cabe en un cuadro; si no, al soltar y después de decir «Calculando…». */
   private pedir(enGesto = false): void {
     this.turno++;
@@ -494,16 +498,55 @@ export class Operar {
       this.pesos.despues = una * (o.e.cantidad - o.e.saltadas.length - o.chocan.size);
     } else {
       const r = this.operada(o, p, false);
+      this.noVale = r.ok ? null : r.motivo;
       if (r.ok) {
         this.previa = r;
         this.pesos.despues = this.peso(r.pieza);
       } else {
         // Se queda la última forma que sirvió.
         if (o.clase === 'repetir' || !this.motivo) this.motivo = { id: 'otro', texto: r.motivo };
+        // Arrastrando no se busca: al soltar.
+        if (o.clase === 'repetir') this.gesto ? (this.pendiente = true) : this.buscarCuantas(o, p, r.motivo);
       }
       this.vista?.mostrarPrevia(this.piezaPrevia(o));
     }
     this.costoMs = ahora() - t0;
+  }
+
+  /**
+   * Las copias no se tocan, pero la pieza no sale (pasa del tope de triángulos, o una rompe el borde): por bisección, cuántas sí. Prueba una cantidad por cuadro, para no trabar la pantalla; un cambio
+   * cualquiera la corta. Se queda con esa cantidad, como cuando no caben por sitio.
+   */
+  private buscarCuantas(o: OpRepetirRasgo, p: PiezaColocada, porQue: string): void {
+    const pedidas = o.e.cantidad;
+    const n = this.turno;
+    const con = (cantidad: number): EstadoRepetir => ({ ...o.e, cantidad, saltadas: o.e.saltadas.filter((i) => i < cantidad) });
+    let [si, no] = [1, pedidas];
+    let mejor: Extract<ReturnType<typeof piezaConRasgoRepetido>, { ok: true }> | null = null;
+    this.calculando = true;
+    const probar = () => {
+      if (n !== this.turno || this.op !== o) return;
+      if (no - si > 1) {
+        const m = (si + no) >> 1;
+        const e = con(m);
+        // Con todas las del tramo saltadas no hay nada que medir: cabe.
+        const r = e.saltadas.length >= m - 1 ? null : piezaConRasgoRepetido(p, this.h.def(p.tipo), o.id, e, true);
+        if (r && !r.ok) no = m;
+        else (si = m), (mejor = r ?? mejor);
+        return trasPintar(probar);
+      }
+      this.calculando = false;
+      if (mejor && si >= 2) {
+        o.e = con(si);
+        this.previa = mejor;
+        this.noVale = null;
+        this.pesos.despues = this.peso(mejor.pieza);
+        this.motivo = { id: 'no-caben', texto: `No caben ${pedidas}: caben ${si}. ${/triángulos/.test(porQue) ? 'Con más, la pieza pasa del tope de triángulos.' : 'Con más, alguna rompe el borde de la cara.'}` };
+        this.vista?.mostrarPrevia(this.piezaPrevia(o));
+      }
+      this.pintar();
+    };
+    trasPintar(probar);
   }
 
   /** La que se dibuja en lugar de la de antes; una pieza nueva va al lado, sin tapar la suya. */
@@ -516,7 +559,7 @@ export class Operar {
     const def = this.h.def(p.tipo);
     if (o.clase === 'girar') return piezaGirada(p, def, o.e, conChoque);
     if (o.clase === 'vaciar') return piezaVaciada(p, def, o.e, conChoque);
-    return piezaConRasgoRepetido(p, def, o.id, o.e);
+    return piezaConRasgoRepetido(p, def, o.id, o.e, !conChoque);
   }
 
   private peso(p: PiezaColocada): number | null {
@@ -596,6 +639,7 @@ export class Operar {
     this.toque = null;
     this.previa = null;
     this.motivo = null;
+    this.noVale = null;
     this.calculando = false;
     this.pendiente = false;
     this.turno++;
@@ -605,6 +649,7 @@ export class Operar {
   /** Listo o Intro: aplica y suelta la herramienta; la pieza queda elegida. */
   listo(): ResultadoAccion {
     if (!this.op) return { ok: false, motivo: 'No hay nada abierto.' };
+    if (this.noVale !== null) return { ok: false, motivo: this.noVale };
     const nombre = this.nombre();
     const r = this.aplicar();
     if (!r.ok) {
@@ -878,6 +923,7 @@ export class Operar {
       pestanas: dePiezas(o) ? [] : this.pestanas(p),
       calculando: this.calculando,
       motivo: this.motivo,
+      noVale: this.noVale,
       avisoMalla: this.previa?.pasoAMalla && !this.h.mallaAvisada(o.uid) && !(o.clase === 'girar' && o.e.queda === 'nueva') ? AVISO_UNA_VEZ_MALLA : null,
       pesoKg: this.pesos.despues,
       pesoAntesKg: this.pesos.antes,
