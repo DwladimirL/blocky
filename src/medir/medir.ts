@@ -1,5 +1,5 @@
 // Nodo `medir` (F22): la distancia y el ángulo entre dos cosas que se tocan (caras, ejes, bordes o esquinas). Puro.
-import { Vector3 } from 'three';
+import { Box3, Vector3 } from 'three';
 import type { Vec3 } from '../contratos/comunes';
 import type { Cifra } from '../contratos/stats';
 import { puntoMasCercanoEnTriangulo } from '../editor/contacto-mallas';
@@ -10,18 +10,21 @@ import type { ReferenciaPuesta } from '../relaciones/referencia';
 /** Dos cosas son paralelas si se apartan menos que esto, en grados. */
 export const PARALELAS_GRADOS = 0.05;
 
+/** `ejes`, `caras`, `eje-cara`: son paralelas y se mide lo que las separa de través (un borde recto cuenta como un eje). `recta`: en línea recta, de un toque al otro. */
+export type ComoSeMide = 'ejes' | 'caras' | 'eje-cara' | 'recta';
+
 export interface Medida {
-  /** Lo más corto entre las dos, en m; 0 si se tocan. Un eje cuenta como una línea sin fin. */
-  minimaM: number;
-  /** Los dos puntos de esa medida, en el marco del vehículo: entre ellos va la cota. */
+  como: ComoSeMide;
+  distanciaM: number;
+  /** Los dos puntos entre los que va la raya, en el marco del vehículo. */
   desde: Vec3;
   hasta: Vec3;
-  /** De `desde` a `hasta` por cada eje del vehículo, en m (X a la izquierda, Y arriba, Z adelante). */
+  /** De `desde` a `hasta` por cada eje del vehículo, en m: ancho (X, a la izquierda), alto (Y, arriba) y fondo (Z, adelante). */
   porEje: Vec3;
   /** El ángulo entre las dos, de 0 a 90°; null si una es un punto. */
   anguloGrados: number | null;
-  /** Solo si son paralelas: lo que las separa de través (entre dos caras, dos ejes, o una cara y un eje), aunque no estén una frente a la otra, en m. */
-  entreParalelasM: number | null;
+  /** Lo más corto entre las dos; 0 si se tocan. Un eje cuenta como una línea sin fin. */
+  masCorta: { distanciaM: number; desde: Vec3; hasta: Vec3 };
 }
 
 /** Un trozo de la forma: triángulos, una línea (con o sin fin) o un punto. */
@@ -93,6 +96,28 @@ function triATri(x: TrianguloVehiculo, y: TrianguloVehiculo): Par {
   return menor([...lados(x).map((l) => lineaATri(l, y)), ...lados(y).map((l) => alReves(lineaATri(l, x)))]);
 }
 
+/** Lo más corto entre dos grupos de triángulos si es menos que `tope`, o null. Mira primero los que tienen sus cajas más cerca y para cuando ninguna puede mejorar. */
+export function entreTriangulos(xs: readonly TrianguloVehiculo[], ys: readonly TrianguloVehiculo[], tope: number): { distanciaM: number; desde: Vector3; hasta: Vector3 } | null {
+  const caja = (t: TrianguloVehiculo) => new Box3().setFromPoints([t.a, t.b, t.c]);
+  const [cx, cy] = [xs.map(caja), ys.map(caja)];
+  const pares: [number, number, number][] = [];
+  cx.forEach((a, i) =>
+    cy.forEach((b, k) => {
+      const hueco = (p: 'x' | 'y' | 'z') => Math.max(0, a.min[p] - b.max[p], b.min[p] - a.max[p]);
+      const d = Math.hypot(hueco('x'), hueco('y'), hueco('z'));
+      if (d < tope) pares.push([d, i, k]);
+    }),
+  );
+  pares.sort((p, q) => p[0] - q[0]);
+  let mejor: Par | null = null;
+  for (const [d, i, k] of pares) {
+    if (d >= (mejor?.d ?? tope)) break;
+    const p = triATri(xs[i]!, ys[k]!);
+    if (p.d < (mejor?.d ?? tope)) mejor = p;
+  }
+  return mejor && { distanciaM: mejor.d, desde: mejor.a, hasta: mejor.b };
+}
+
 function entre(x: Trozo, y: Trozo): Par {
   if (x.tipo === 'tris') {
     if (y.tipo === 'tris') return menor(x.tris.flatMap((a) => y.tris.map((b) => triATri(a, b))));
@@ -105,32 +130,57 @@ function entre(x: Trozo, y: Trozo): Par {
 
 /** Mide entre dos referencias ya puestas (`tocar` o `ponerReferencia` las dan). */
 export function medir(a: ReferenciaPuesta, b: ReferenciaPuesta): Medida {
-  const p = entre(trozoDe(a), trozoDe(b));
+  const corta = entre(trozoDe(a), trozoDe(b));
   let anguloGrados: number | null = null;
-  let entreParalelasM: number | null = null;
+  let como: ComoSeMide = 'recta';
+  const [ca, cb] = [a.clase === 'cara', b.clase === 'cara'];
   if (a.direccion && b.direccion) {
     // Con seno y coseno: cerca de 0° el coseno solo pierde decimales.
     const agudo = (Math.atan2(a.direccion.clone().cross(b.direccion).length(), Math.abs(a.direccion.dot(b.direccion))) * 180) / Math.PI;
-    anguloGrados = (a.clase === 'cara') !== (b.clase === 'cara') ? 90 - agudo : agudo;
-    if (anguloGrados < PARALELAS_GRADOS) {
-      const q = b.punto.clone().sub(a.punto);
-      const cara = a.clase === 'cara' ? a : b.clase === 'cara' ? b : null;
-      entreParalelasM = cara ? Math.abs(q.dot(cara.direccion!)) : q.addScaledVector(a.direccion, -q.dot(a.direccion)).length();
-    }
+    anguloGrados = ca !== cb ? 90 - agudo : agudo;
+    if (anguloGrados < PARALELAS_GRADOS) como = ca && cb ? 'caras' : ca || cb ? 'eje-cara' : 'ejes';
   }
-  return { minimaM: p.d, desde: v3(p.a), hasta: v3(p.b), porEje: [p.b.x - p.a.x, p.b.y - p.a.y, p.b.z - p.a.z], anguloGrados, entreParalelasM };
+  let desde = (a.toque ?? a.punto).clone();
+  let hasta = (b.toque ?? b.punto).clone();
+  // De través: del toque en una, derecho hasta el plano o la línea de la otra.
+  if (como === 'ejes') {
+    desde = sobreLinea(a, desde);
+    hasta = sobreLinea(b, desde);
+  } else if (como !== 'recta' && cb) {
+    if (!ca) desde = sobreLinea(a, desde);
+    hasta = sobrePlano(b, desde);
+  } else if (como !== 'recta') {
+    hasta = sobreLinea(b, hasta);
+    desde = sobrePlano(a, hasta);
+  }
+  return {
+    como,
+    distanciaM: desde.distanceTo(hasta),
+    desde: v3(desde),
+    hasta: v3(hasta),
+    porEje: v3(hasta.clone().sub(desde)),
+    anguloGrados,
+    masCorta: { distanciaM: corta.d, desde: v3(corta.a), hasta: v3(corta.b) },
+  };
+}
+const sobreLinea = (r: ReferenciaPuesta, p: Vector3) => r.punto.clone().addScaledVector(r.direccion!, p.clone().sub(r.punto).dot(r.direccion!));
+const sobrePlano = (r: ReferenciaPuesta, p: Vector3) => p.clone().addScaledVector(r.direccion!, -p.clone().sub(r.punto).dot(r.direccion!));
+
+const enMm = (nombre: string, valorM: number, queLaMueve: string): Cifra => ({ nombre, valor: valorM * 1000, unidad: 'mm', estimada: true, queLaMueve, decimales: 1 });
+
+/** Las cifras de una medida para la pantalla: la distancia, el ángulo, y su ancho, alto y fondo. El ángulo sale «—» con su motivo si una de las dos es un punto. */
+export function cifrasDeMedida(m: Medida): Cifra[] {
+  const nombre = { ejes: 'De eje a eje', caras: 'De cara a cara', 'eje-cara': 'Del eje a la cara', recta: 'En línea recta, entre los dos toques' }[m.como];
+  const r = [enMm(nombre, m.distanciaM, 'Sube al alejar una pieza de la otra y baja al acercarlas.')];
+  r.push({ nombre: 'Ángulo', valor: m.anguloGrados, unidad: '°', estimada: true, queLaMueve: 'Sube al inclinar una pieza respecto de la otra; 0° es paralelas.', ...(m.anguloGrados === null ? { motivo: 'un punto no mira a ningún lado' } : {}), decimales: 1 });
+  ['Ancho', 'Alto', 'Fondo'].forEach((x, i) => r.push(enMm(x, Math.abs(m.porEje[i]!), 'Es la parte de la distancia que va en esa dirección del vehículo.')));
+  return r;
 }
 
-const AL_MOVER = 'Sube al alejar una pieza de la otra y baja al acercarlas.';
-
-/** Las cifras de una medida para la pantalla, la más útil primero. El ángulo sale «—» con su motivo si una de las dos es un punto. */
-export function cifrasDeMedida(m: Medida): Cifra[] {
-  const largo = (nombre: string, valorM: number, queLaMueve = AL_MOVER): Cifra => ({ nombre, valor: valorM * 1000, unidad: 'mm', estimada: true, queLaMueve, decimales: 1 });
-  const r: Cifra[] = [];
-  if (m.entreParalelasM !== null) r.push(largo('Separación', m.entreParalelasM));
-  if (m.entreParalelasM === null || Math.abs(m.entreParalelasM - m.minimaM) > 5e-5) r.push(largo('Distancia más corta', m.minimaM));
-  r.push({ nombre: 'Ángulo', valor: m.anguloGrados, unidad: '°', estimada: true, queLaMueve: 'Sube al inclinar una pieza respecto de la otra; 0° es paralelas.', ...(m.anguloGrados === null ? { motivo: 'un punto no mira a ningún lado' } : {}), decimales: 1 });
-  const ejes = ['A lo ancho', 'A lo alto', 'A lo largo'];
-  m.porEje.forEach((x, i) => r.push(largo(ejes[i]!, Math.abs(x), 'Es la parte de la distancia más corta que va en esa dirección del vehículo.')));
-  return r;
+/** Las cifras de una sola cosa tocada: el diámetro y el largo de algo redondo, el largo de un borde, el área de una cara. Vacío en una esquina. */
+export function cifrasDeReferencia(r: ReferenciaPuesta): Cifra[] {
+  const largo = r.largoM === undefined ? [] : [enMm('Largo', r.largoM, 'Sube al estirar la pieza y baja al encogerla.')];
+  if (r.clase === 'eje') return [enMm('Diámetro', r.radioM! * 2, r.hueco ? 'Sube con un agujero más ancho.' : 'Sube con una pieza más gruesa.'), ...largo];
+  if (r.clase === 'cara') return [{ nombre: 'Área', valor: r.areaM2! * 1e4, unidad: 'cm²', estimada: true, queLaMueve: 'Sube al estirar la pieza y baja al hacerle huecos en esa cara.', decimales: 1 }];
+  return largo;
 }

@@ -16,6 +16,7 @@ export interface Pedido {
   a: Lado;
   b: Lado;
   sentido: 1 | -1;
+  /** En `distancia`, lo que pide; en `coincidente`, el radio si es un eje macizo que toca una cara con su costado. En las demás, 0. */
   distanciaM: number;
   anguloGrados: number;
 }
@@ -27,8 +28,8 @@ export function relacionesPosibles(a: ClaseReferencia, b: ClaseReferencia): Tipo
   const [x, y] = [a, b].map((c) => (esLinea(c) ? 'linea' : c));
   if (x === 'punto' && y === 'punto') return ['coincidente', 'distancia'];
   if (x === 'punto' || y === 'punto') return a === 'eje' || b === 'eje' ? ['concentrica', 'distancia'] : ['coincidente', 'distancia'];
-  if (x === 'linea' && y === 'linea') return [a === 'eje' || b === 'eje' ? 'concentrica' : 'coincidente', 'distancia', 'paralela', 'angulo'];
-  return ['coincidente', 'distancia', 'paralela', 'angulo'];
+  if (x === 'linea' && y === 'linea') return [a === 'eje' || b === 'eje' ? 'concentrica' : 'coincidente', 'paralela', 'distancia', 'angulo'];
+  return x === y ? ['coincidente', 'distancia', 'paralela', 'angulo'] : ['coincidente', 'paralela', 'angulo', 'distancia'];
 }
 
 const EJES = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)] as const;
@@ -62,7 +63,7 @@ export function filasDe(p: Pedido, centro: Vector3, escalaM: number): Fila[] {
     fila(r * k, ...([gpa, gda, gpb, gdb].map((g) => (g ? g.clone().multiplyScalar(k) : null)) as [Vector3 | null, Vector3 | null, Vector3 | null, Vector3 | null]));
   };
   const { a, b, sentido } = p;
-  const dist = p.tipo === 'distancia' ? p.distanciaM : 0;
+  const dist = p.distanciaM;
   const [la, lb] = [esLinea(a.clase), esLinea(b.clase)];
   const [ca, cb] = [a.clase === 'cara', b.clase === 'cara'];
   const deCaraALinea = (ca && lb) || (la && cb);

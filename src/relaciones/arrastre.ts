@@ -45,6 +45,8 @@ interface Articulacion {
   ancla: Vector3;
   /** Los topes de su coordenada (de b respecto de a), en rad o en m. */
   topes?: [number, number];
+  /** Su lugar en `coordenadas`; −1 en una rótula. */
+  coordenada: number;
 }
 /** Cuánto giró o avanzó `b` respecto de `a` desde como se armó: en rad (cuenta las vueltas) o en m. */
 interface Coordenada {
@@ -154,10 +156,11 @@ export class Mecanismo {
 
   private leerArticulaciones(g: GrafoVehiculo): void {
     const pieza = new Map(g.piezas.map((p) => [p.uid, p]));
-    const agregar = (j: Articulacion) => {
+    const agregar = (x: Omit<Articulacion, 'coordenada'>) => {
+      const j: Articulacion = { ...x, coordenada: x.tipo === 'rotula' ? -1 : this.coordenada({ a: x.a, b: x.b, eje: x.eje, ancla: x.ancla, desliza: x.tipo === 'corredera' }) };
       this.articulaciones.push(j);
       // El 0 siempre cabe: así se armó.
-      if (j.topes) this.topes.push({ uid: j.uid, coordenada: this.coordenada({ a: j.a, b: j.b, eje: j.eje, ancla: j.ancla, desliza: j.tipo === 'corredera' }), min: Math.min(0, j.topes[0]), max: Math.max(0, j.topes[1]) });
+      if (j.topes) this.topes.push({ uid: j.uid, coordenada: j.coordenada, min: Math.min(0, j.topes[0]), max: Math.max(0, j.topes[1]) });
     };
     // El ancla, el eje y su signo, como los pone la física al armar la prueba (`simulacion.ts`).
     for (const u of g.uniones) {
@@ -552,6 +555,41 @@ export class Mecanismo {
       [v.x, v.y, v.z, q.x * s, q.y * s, q.z * s].forEach((y, k) => (x[6 * i + k] = y));
     }
     if (Math.max(...x.map(Math.abs)) > 1e-4) this.inercia = { tramo: t, x };
+  }
+
+  /** La bisagra que hace girar al mecanismo de una pieza: la suya si gira sobre lo que está quieto, o la primera que lo haga. */
+  private motriz(uid: Uid): { t: Tramo; j: Articulacion; signo: 1 | -1 } | null {
+    const c = this.cuerpoDe.get(uid);
+    if (c === undefined || this.esFija(uid)) return null;
+    const t = this.tramoDe(c);
+    const giran = t.articulaciones.filter((j) => j.tipo === 'bisagra' && t.lugar.has(j.a) !== t.lugar.has(j.b));
+    const j = giran.find((x) => x.a === c || x.b === c) ?? giran.find((x) => !x.topes) ?? giran[0];
+    return j ? { t, j, signo: t.lugar.has(j.b) ? 1 : -1 } : null;
+  }
+
+  /**
+   * Gira el mecanismo de una pieza unos grados desde donde está, sin el dedo: para «Dar una vuelta» y las flechas. Se para en un tope o si algo no deja seguir. `grados`: lo que
+   * giró de verdad. null si ahí nada gira sobre lo que está quieto.
+   */
+  girar(uid: Uid, grados: number): { poses: Map<Uid, Pose>; grados: number; tope: Uid | null } | null {
+    const m = this.motriz(uid);
+    if (!m) return null;
+    const { t, j, signo } = m;
+    const antes = this.estado;
+    const desde = antes.coordenadas[j.coordenada]!;
+    const total = (signo * grados * Math.PI) / 180;
+    const n = Math.max(1, Math.ceil(Math.abs(total) / 0.1));
+    let tope: Uid | null = null;
+    for (let i = 1; i <= n && !tope; i++) {
+      const valor = desde + (total * i) / n;
+      const e = this.cerrar(t, this.estado, new Map([[{ uid: j.uid, coordenada: j.coordenada, min: valor, max: valor }, valor]]));
+      if (!e) break;
+      const pasado = t.topes.find((y) => e.coordenadas[y.coordenada]! < y.min - 1e-6 || e.coordenadas[y.coordenada]! > y.max + 1e-6);
+      if (pasado) tope = pasado.uid;
+      else this.estado = e;
+    }
+    this.anotarInercia(t, antes, this.estado);
+    return { poses: this.poses(), grados: (signo * (this.estado.coordenadas[j.coordenada]! - desde) * 180) / Math.PI, tope };
   }
 
   soltar(): void {

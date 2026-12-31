@@ -80,6 +80,21 @@ describe('biela y manivela', () => {
     expect(m.arrastrar([p[0], p[1] - 0.05, p[2]])).toMatchObject({ llega: true, tope: null });
   });
 
+  it('dar una vuelta sin el dedo, desde cualquier pieza; con la guía corta se para', () => {
+    const m = new Mecanismo(g, def);
+    for (let i = 1; i <= 24; i++) {
+      const r = m.girar(i % 2 ? 'c1' : 'p1', 15)!;
+      expect(r.grados).toBeCloseTo(15, 6);
+      expect(altura(g, r.poses, 'p1')).toBeCloseTo(desplazamientoTeorico(R, L, (i * Math.PI) / 12), 6);
+    }
+    const corta = bielaManivela(def, { recorrido: [-0.1, 0.05] });
+    const r = new Mecanismo(corta, def).girar('c1', -360)!;
+    expect(r.tope).toBe(corta.uniones.find((u) => u.tipo === 'corredera')!.uid);
+    expect(r.grados).toBeLessThan(-30);
+    expect(r.grados).toBeGreaterThan(-90);
+    expect(m.girar('b1', 10)).toBeNull();
+  });
+
   it('un solo movimiento; cada pieza sabe si gira o avanza, aun armada en el punto muerto', () => {
     const m = new Mecanismo(g, def);
     expect(m.movimientos('d1')).toBe(1);

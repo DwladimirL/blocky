@@ -31,6 +31,8 @@ export interface ReferenciaPuesta {
   hueco?: boolean;
   /** Solo una cara: sus triángulos. */
   tris?: TrianguloVehiculo[];
+  /** Solo si salió de `tocar`: dónde dio el dedo; en un borde o una esquina, sobre ellos. */
+  toque?: Vector3;
 }
 
 const r2 = (x: number) => Math.round(x * 1e5) / 1e5 || 0;
@@ -148,6 +150,10 @@ export function ponerReferencia(grafo: Pick<GrafoVehiculo, 'piezas'>, def: Busca
   if (ref.conector !== undefined) {
     const suyo = candidatos.find((c) => c.conector === ref.conector);
     if (suyo) return poner(p, ref, suyo);
+  } else if (ref.clase === 'eje') {
+    // Salió del costado de un cilindro: el agujero que lleva en medio tiene la misma línea, pero no es él.
+    const sinConector = candidatos.filter((c) => c.conector === undefined);
+    if (sinConector.length) candidatos = sinConector;
   }
   if (ref.caraMalla !== undefined && p.malla) {
     // La misma cara, aunque la hayan inclinado.
@@ -202,7 +208,15 @@ export function tocar(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, rayo
   const m = mejor as { p: PiezaColocada; d: DefinicionPieza; f: FormaPieza; tri: number; punto: Vector3 } | null;
   if (!m) return null;
   const h = queEsAhi(m.d, m.p, m.f, m.tri, m.punto, op);
-  return h && poner(m.p, crear(m.p, h), h);
+  if (!h) return null;
+  const r = poner(m.p, crear(m.p, h), h);
+  const toque = m.punto.applyQuaternion(cuaternionDe(m.p.rotacion)).add(new Vector3(...m.p.posicion));
+  if (r.clase === 'punto') toque.copy(r.punto);
+  if (r.clase === 'arista') {
+    const largo = Math.min(r.largoM! / 2, Math.max(-r.largoM! / 2, toque.sub(r.punto).dot(r.direccion!)));
+    toque.copy(r.punto).addScaledVector(r.direccion!, largo);
+  }
+  return { ...r, toque };
 }
 
 function queEsAhi(d: DefinicionPieza, p: PiezaColocada, f: FormaPieza, tri: number, punto: Vector3, op: OpcionesTocar): Hallado | null {

@@ -23,7 +23,7 @@ export interface Referencia {
 }
 
 /**
- * `concentrica`: el mismo eje. `coincidente`: pegadas (dos caras en el mismo plano, un punto o un borde sobre una cara, dos puntos juntos). `distancia`: paralelas y a una medida.
+ * `concentrica`: el mismo eje. `coincidente`: pegadas (dos caras en el mismo plano, un punto o un borde sobre una cara, un cilindro que toca una cara con su costado, dos puntos juntos). `distancia`: paralelas y a una medida, que en un eje se cuenta desde su línea de en medio.
  * `paralela`: miran igual, sin fijar dónde. `angulo`: inclinadas una respecto de la otra, sin fijar dónde.
  */
 export type TipoRelacion = 'concentrica' | 'coincidente' | 'distancia' | 'paralela' | 'angulo';

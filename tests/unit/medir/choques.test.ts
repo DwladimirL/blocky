@@ -3,34 +3,51 @@ import { describe, expect, it } from 'vitest';
 import { ejemplosDelTaller } from '../../../src/arranque/ejemplos';
 import type { Vec3 } from '../../../src/contratos/comunes';
 import { BLOQUE_MALLA_EJEMPLO } from '../../../src/contratos/ejemplos/malla';
-import type { Union } from '../../../src/contratos/vehiculo';
-import { choquesDe, revisarChoques } from '../../../src/medir/choques';
+import type { GrafoVehiculo, Union } from '../../../src/contratos/vehiculo';
+import { bielaManivela, EJE_Y } from '../../../src/editor/ejemplos-mecanismos';
+import { choquesDe, masJusto, revisarChoques, revisarVuelta } from '../../../src/medir/choques';
 import { KITS_DE_FABRICA } from '../../../src/primeros-pasos/kits';
-import { conVolante, motorAMano } from '../motor-chico/ayudas';
+import { conVolante, motorAMano, UIDS } from '../motor-chico/ayudas';
 import { def, escalado, fija, grafo, pieza } from '../relaciones/ayudas';
 
 const encimados = (d: Vec3, rotacion: Vec3 = [0, 0, 0]) => grafo([pieza('a', 'bloque', [0, 1, 0]), pieza('b', 'bloque', d, { rotacion })]);
 
 describe('choques', () => {
-  it('dos bloques metidos 10 cm: cuánto comparten, su grosor y dónde', () => {
+  it('dos bloques metidos 10 cm: cuánto se meten y dónde', () => {
     const [c, ...mas] = choquesDe(encimados([0.4, 1, 0]), def);
     expect(mas).toEqual([]);
     expect(c).toMatchObject({ a: 'a', b: 'b', aproximado: false });
-    expect(c!.volumenM3).toBeCloseTo(0.1 * 0.5 * 0.5, 9);
+    expect(c!.seMeteM).toBeCloseTo(0.1, 9);
     expect(c!.centro.map((x) => +x.toFixed(6))).toEqual([0.2, 1, 0]);
     expect([c!.min, c!.max].map((v) => v.map((x) => +x.toFixed(6)))).toEqual([[0.15, 0.75, -0.25], [0.25, 1.25, 0.25]]);
-    // 2·V / área de la lámina de 0,1 × 0,5 × 0,5.
-    expect(c!.grosorM).toBeCloseTo((2 * 0.025) / 0.7, 9);
   });
   it('da lo mismo con todo girado', () => {
     // El mismo par, girado 90° y corrido.
     const g = grafo([pieza('a', 'bloque', [3, 0, 0], { rotacion: [0, 0, 90] }), pieza('b', 'bloque', [3, 0.4, 0], { rotacion: [0, 0, 90] })]);
-    expect(choquesDe(g, def)[0]!.volumenM3).toBeCloseTo(0.025, 9);
+    expect(choquesDe(g, def)[0]!.seMeteM).toBeCloseTo(0.1, 9);
   });
   it('pegados cara con cara, o cerca, no chocan', () => {
     expect(choquesDe(encimados([0.5, 1, 0]), def)).toEqual([]);
     expect(choquesDe(encimados([0.52, 1, 0]), def)).toEqual([]);
     expect(choquesDe(encimados([0.72, 1, 0], [0, 45, 0]), def)).toEqual([]);
+  });
+  it('cuenta desde 0,5 mm, también en piezas chicas', () => {
+    expect(choquesDe(encimados([0.4996, 1, 0]), def)).toEqual([]);
+    expect(choquesDe(encimados([0.4993, 1, 0]), def)[0]!.seMeteM).toBeCloseTo(0.0007, 6);
+    const vigas = (y: number) => grafo([pieza('a', 'viga-chica', [0, 0, 0]), pieza('b', 'viga-chica', [0, y, 0])]);
+    expect(choquesDe(vigas(0.0496), def)).toEqual([]);
+    expect(choquesDe(vigas(0.049), def)[0]!.seMeteM).toBeCloseTo(0.001, 6);
+  });
+  it('un eje más grueso que su agujero: dice cuál, cuánto le sobra y las dos medidas', () => {
+    const gordo: typeof def = (t) => {
+      const d = def(t);
+      return d && t === 'eje-chico' ? { ...d, segunMedidas: undefined, conectores: d.conectores!.map((c) => ({ ...c, radioM: 0.011 })) } : d;
+    };
+    const g = grafo([pieza('v', 'viga-chica', [0, 0, 0]), pieza('e', 'eje-chico', [0.025, 0, 0], { rotacion: [0, 90, 0] })]);
+    const [c] = choquesDe(g, gordo);
+    expect(c!.seMeteM).toBeCloseTo(0.001, 9);
+    expect(c!.noCabe).toMatchObject({ entra: 'e', agujero: 'v' });
+    expect([c!.noCabe!.diametroEntraM, c!.noCabe!.diametroAgujeroM].map((x) => +x.toFixed(6))).toEqual([0.022, 0.02]);
   });
   it('mira la forma y no la caja: la punta de una pieza ahusada no choca con lo que está a su lado', () => {
     const g = grafo([pieza('a', 'bloque', [0, 0, 0], { parametros: { escala: [1, 1, 1], ahusado: 0.9, densidadKgM3: 500 } }), pieza('b', 'bloque', [0.28, 0.3, 0], escalado([0.5, 0.5, 0.5]))]);
@@ -55,6 +72,46 @@ describe('choques', () => {
   });
 });
 
+describe('la vuelta completa y lo más justo', () => {
+  const todo = (g: GrafoVehiculo, uid: string | null, paso?: number) => {
+    const it = revisarVuelta(g, def, uid, paso);
+    for (let n = 1; ; n++) {
+      const x = it.next();
+      if (x.done) return { ...x.value, posturas: n - 1 };
+      expect(x.value.hechas).toBe(n);
+    }
+  };
+  it('el hueco entre dos bloques sueltos, y entre qué puntos', () => {
+    const h = masJusto(encimados([0.516, 1, 0]), def)!;
+    expect(h.distanciaM).toBeCloseTo(0.016, 6);
+    expect([h.desde[0], h.hasta[0]].map((x) => +x.toFixed(4))).toEqual([0.25, 0.266]);
+    expect(masJusto(encimados([0.7, 1, 0]), def)).toBeNull();
+    expect(masJusto(encimados([0.5, 1, 0]), def)).toBeNull();
+    // Fijas una a la otra no se mueven entre sí.
+    expect(masJusto({ ...encimados([0.516, 1, 0]), uniones: [fija('u', 'a', 'b')] }, def)).toBeNull();
+  });
+  it('una manivela que solo toca un bloque a media vuelta: dice en qué ángulo', () => {
+    const g = bielaManivela(def);
+    expect(choquesDe(g, def)).toEqual([]);
+    // Derecha llega hasta z = 0,25; inclinada, hasta 0,41: el bloque, desde 0,375, solo estorba de ese lado.
+    const conEstorbo = { ...g, piezas: [...g.piezas, pieza('x', 'bloque', [1.25, EJE_Y + 0.15, 0.5], escalado([0.5, 0.5, 0.5]))] };
+    const r = todo(conEstorbo, 'c1');
+    expect(r.posturas).toBe(24);
+    expect(r.girado).toBeCloseTo(360, 3);
+    const c = r.choques.find((x) => [x.a, x.b].includes('x'))!;
+    expect([c.a, c.b].sort()).toEqual(['d1', 'x']);
+    expect(Math.sin((c.grados * Math.PI) / 180)).toBeGreaterThan(0.7);
+  });
+  it('el motor chico da la vuelta sin choques y con su hueco más angosto', () => {
+    const r = todo(conVolante(motorAMano()), UIDS.ciguenal);
+    expect(r.choques).toEqual([]);
+    expect(r.girado).toBeCloseTo(360, 3);
+  });
+  it('sin nada que gire mira una sola postura', () => {
+    expect(todo(encimados([0.4, 1, 0]), null)).toMatchObject({ posturas: 1, girado: 0, choques: [{ a: 'a', b: 'b', grados: 0 }] });
+  });
+});
+
 describe('sin falsos avisos en los vehículos del juego', () => {
   const ej = ejemplosDelTaller(def);
   const bien = ['primera-biela', 'motor-banco', 'chasis-esculpido', 'locomotora', 'tren', 'carro', 'chasis-escalera', 'cohete', 'brazo'];
@@ -74,7 +131,7 @@ describe('sin falsos avisos en los vehículos del juego', () => {
 });
 
 describe('mallas cargadas', () => {
-  it('dos esferas moldeadas de 1 472 triángulos: el volumen de su lente', () => {
+  it('dos esferas moldeadas de 1 472 triángulos: cuánto se meten', () => {
     const [n, m, r] = [32, 24, 250];
     const vertices = [{ id: 0, p: [0, r, 0] as Vec3 }, { id: 1, p: [0, -r, 0] as Vec3 }];
     const id = (i: number, k: number) => 2 + (i - 1) * n + (k % n);
@@ -90,11 +147,10 @@ describe('mallas cargadas', () => {
     const malla = { ...BLOQUE_MALLA_EJEMPLO, vertices, caras: v.map((x, i) => ({ ...BLOQUE_MALLA_EJEMPLO.caras[0]!, id: i + 1, v: x })) } as typeof BLOQUE_MALLA_EJEMPLO;
     const g = grafo([pieza('a', 'bloque', [0, 0, 0], { malla }), pieza('b', 'bloque', [0.3, 0.1, 0], { malla, rotacion: [10, 20, 30] })]);
     const [c] = choquesDe(g, def);
-    // Lente de dos esferas de radio r a distancia d: π(4r + d)(2r − d)² / 12. Las esferas de facetas dan algo menos.
-    const [R, d] = [0.25, Math.hypot(0.3, 0.1)];
-    const lente = (Math.PI * (4 * R + d) * (2 * R - d) ** 2) / 12;
     expect(c!.aproximado).toBe(false);
-    expect(c!.volumenM3 / lente).toBeGreaterThan(0.93);
-    expect(c!.volumenM3 / lente).toBeLessThan(1.01);
+    // Dos esferas de radio r a distancia d se meten 2r − d; las de facetas, algo menos.
+    const debe = 0.5 - Math.hypot(0.3, 0.1);
+    expect(c!.seMeteM / debe).toBeGreaterThan(0.95);
+    expect(c!.seMeteM / debe).toBeLessThan(1.02);
   });
 });

@@ -92,6 +92,15 @@ describe('una relación', () => {
     expect((Math.asin(Math.min(1, Math.abs(n.direccion!.y))) * 180) / Math.PI).toBeCloseTo(grados, 3);
   });
 
+  it('un cilindro toca una cara con su costado; el eje de un agujero cae en la cara', () => {
+    const g = dos('engranaje-chico', 'bloque');
+    const cara = ref(g, 'f', 'cara', [0, 1, 0]);
+    const ejes = referenciasDe(g, def, 'm', 'eje');
+    const alto = (a: ReferenciaPuesta) => movida(g, a, resolver(g, [hacer(g, 'r', 'coincidente', a, cara)]).poses).punto.y;
+    expect(alto(ejes.find((e) => !e.hueco)!)).toBeCloseTo(0.25 + 0.05, 5);
+    expect(alto(ejes.find((e) => e.hueco)!)).toBeCloseTo(0.25, 6);
+  });
+
   it('todas las parejas de clases y todas las relaciones que ofrecen se cumplen, desde cualquier giro', () => {
     const clases: ClaseReferencia[] = ['cara', 'eje', 'arista', 'punto'];
     let hechas = 0;

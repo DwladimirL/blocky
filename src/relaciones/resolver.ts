@@ -121,6 +121,14 @@ function separacion(a: ReferenciaPuesta, b: ReferenciaPuesta): number {
 
 const ladoDe = (x: ReferenciaPuesta, movil: boolean): Lado => ({ clase: x.clase, punto: x.punto, direccion: x.direccion, movil });
 
+/** La relación con sus dos cosas puestas; se mueve `a` o `b`. */
+function pedidoDe(r: RelacionPosicion, a: ReferenciaPuesta, b: ReferenciaPuesta, mueveA: boolean): Pedido {
+  const eje = a.clase === 'eje' ? a : b;
+  // Un eje macizo toca una cara con su costado, no con su línea de en medio.
+  const toca = r.tipo === 'coincidente' && (a.clase === 'cara') !== (b.clase === 'cara') && eje.clase === 'eje' && !eje.hueco ? eje.radioM! : 0;
+  return { tipo: r.tipo, a: ladoDe(a, mueveA), b: ladoDe(b, !mueveA), sentido: r.sentido, distanciaM: r.tipo === 'distancia' ? r.distanciaM! : toca, anguloGrados: r.anguloGrados ?? 0 };
+}
+
 /** Un movimiento de cuerpo rígido: gira alrededor del origen del vehículo y después avanza. */
 interface Movimiento {
   q: Quaternion;
@@ -158,7 +166,7 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
       perdidas.push(r.id);
       continue;
     }
-    pedidos.push({ id: r.id, p: { tipo: r.tipo, a: ladoDe(a, va), b: ladoDe(b, vb), sentido: r.sentido, distanciaM: r.distanciaM ?? 0, anguloGrados: r.anguloGrados ?? 0 } });
+    pedidos.push({ id: r.id, p: pedidoDe(r, a, b, va) });
   }
   if (!pedidos.length) return { ok: false, codigo: 'nada', motivo: MOTIVOS.nada };
 
@@ -209,9 +217,8 @@ function estadoDe(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, r: Relac
   const [a, b] = [ponerReferencia(grafo, def, r.a), ponerReferencia(grafo, def, r.b)];
   if (!a || !b) return 'perdida';
   if (!relacionesPosibles(a.clase, b.clase).includes(r.tipo) || problemaDeMedida(r)) return 'choca';
-  const p: Pedido = { tipo: r.tipo, a: ladoDe(a, true), b: ladoDe(b, false), sentido: r.sentido, distanciaM: r.distanciaM ?? 0, anguloGrados: r.anguloGrados ?? 0 };
   // Con esta escala, un error de `CUMPLE_M` pesa lo mismo que uno de `CUMPLE_RAD`.
-  return errorDe(filasDe(p, a.punto, CUMPLE_M / CUMPLE_RAD)) <= CUMPLE_RAD ? 'cumple' : 'choca';
+  return errorDe(filasDe(pedidoDe(r, a, b, true), a.punto, CUMPLE_M / CUMPLE_RAD)) <= CUMPLE_RAD ? 'cumple' : 'choca';
 }
 
 /** Cuántos giros y cuántos avances hay en unas direcciones libres `[avance, giro]`. Un giro con su avance (una rosca) cuenta como un giro. */
