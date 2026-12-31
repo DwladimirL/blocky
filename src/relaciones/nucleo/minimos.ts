@@ -128,8 +128,8 @@ export interface OpcionesMinimos {
   /** Con un error total de esto o menos, está resuelto. */
   tolerancia: number;
   iteraciones?: number;
-  /** Lo más que cambia una incógnita en un paso. */
-  pasoMax?: number;
+  /** Lo más que cambia una incógnita en un paso: igual para todas, o una lista con el de cada una (`Infinity`, sin tope). */
+  pasoMax?: number | readonly number[];
 }
 
 /**
@@ -142,9 +142,9 @@ export function resolverMinimos<E>(inicio: E, n: number, ecuaciones: (e: E) => F
   let error = errorDe(filas);
   for (let i = 0; i < (op.iteraciones ?? 60) && error > op.tolerancia; i++) {
     const paso = pasoMinimo(filas, n);
-    const mayor = Math.max(...paso.map(Math.abs));
-    if (!(mayor > 1e-14)) break;
-    let k = Math.min(1, (op.pasoMax ?? 0.5) / mayor);
+    if (!paso.some((x) => Math.abs(x) > 1e-14)) break;
+    const tope = op.pasoMax ?? 0.5;
+    let k = paso.reduce((m, x, i) => Math.min(m, (typeof tope === 'number' ? tope : tope[i]!) / Math.max(Math.abs(x), 1e-300)), 1);
     let mejoro = false;
     for (let intento = 0; intento < 12 && !mejoro; intento++, k /= 2) {
       const e2 = sumar(estado, paso.map((x) => x * k));

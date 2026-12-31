@@ -44,6 +44,8 @@ export interface RelacionesResueltas {
   poses: Map<Uid, Pose>;
   /** Cuánto le queda por mover a lo que se acomodó. */
   libertad: Libertad;
+  /** Relaciones entre dos ejes o bordes que solo caben con las otras si miran al revés: hay que guardarlas con el `sentido` contrario. */
+  volteadas: string[];
   /** Relaciones que no agregan nada: las demás ya obligaban a lo mismo. */
   sobran: string[];
   /** Relaciones apagadas solas porque lo que tocaban ya no está. No se borran. */
@@ -141,7 +143,7 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
   if (!ultima) return { ok: false, codigo: 'nada', motivo: MOTIVOS.nada };
   const mueve = new Set(op.mueve ? grafo.piezas.map((p) => p.uid).filter((u) => op.mueve!.includes(u)) : loQueSeAcomoda(grafo, ultima.a.pieza));
   const perdidas: string[] = [];
-  const pedidos: { id: string; p: Pedido }[] = [];
+  const pedidos: PedidoDe[] = [];
   for (const r of activas) {
     const [va, vb] = [mueve.has(r.a.pieza), mueve.has(r.b.pieza)];
     if (va === vb) {
@@ -164,14 +166,15 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
   const centro = piezas.reduce((c, p) => c.add(new Vector3(...p.posicion)), new Vector3()).divideScalar(piezas.length);
   // El tamaño del problema: hasta dónde llegan las referencias de lo que se mueve.
   const escalaM = Math.max(0.01, ...pedidos.map(({ p }) => (p.a.movil ? p.a : p.b).punto.distanceTo(centro)));
-  const m = buscar(pedidos.map((x) => x.p), centro, escalaM);
-  if (!m) {
+  const hallado = buscarVolteando(pedidos, centro, escalaM);
+  if (!hallado) {
     const culpable = pedidos[pedidos.length - 1]!;
-    const con = pedidos.slice(0, -1).filter((q) => buscar(pedidos.filter((x) => x !== q).map((x) => x.p), centro, escalaM)).map((x) => x.id);
+    const con = pedidos.slice(0, -1).filter((q) => buscarVolteando(pedidos.filter((x) => x !== q), centro, escalaM)).map((x) => x.id);
     const motivo = pedidos.length === 1 ? 'no se puede cumplir esa relación' : 'no se puede cumplir junto con las relaciones que ya tiene';
     return { ok: false, codigo: 'contradice', motivo, relacion: culpable.id, con };
   }
 
+  const { m, volteadas } = hallado;
   const poses = new Map<Uid, Pose>();
   for (const p of piezas) {
     const v = llevar(m, new Vector3(...p.posicion));
@@ -190,7 +193,7 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
       quedan = sin;
     }
   }
-  return { ok: true, poses, libertad: libertadDe(todas.libres), sobran, perdidas };
+  return { ok: true, poses, libertad: libertadDe(todas.libres), volteadas, sobran, perdidas };
 }
 
 /** Hasta aquí una relación se da por cumplida al mirarla: medio milímetro, o 0,1° (la posición de una pieza se guarda redondeada). */
@@ -226,6 +229,23 @@ const filasEn = (pedidos: readonly Pedido[], m: Movimiento, centro: Vector3, esc
   return pedidos.flatMap((p) => filasDe(enMovimiento(p, m), c, escalaM));
 };
 
+interface PedidoDe {
+  id: string;
+  p: Pedido;
+}
+/**
+ * `buscar`, y si no caben, otra vez volteando ejes y bordes: su sentido lo eligió la cercanía, no la persona. Primero todos (la pieza entera al revés) y después de a uno. Deja
+ * los pedidos como los recibió.
+ */
+function buscarVolteando(pedidos: readonly PedidoDe[], centro: Vector3, escalaM: number): { m: Movimiento; volteadas: string[] } | null {
+  const lineas = pedidos.filter(({ p }) => p.tipo !== 'angulo' && p.a.direccion && p.b.direccion && p.a.clase !== 'cara' && p.b.clase !== 'cara');
+  for (const cuales of [[], ...(lineas.length ? [lineas] : []), ...(lineas.length > 1 ? lineas.map((x) => [x]) : [])]) {
+    const m = buscar(pedidos.map((x) => (cuales.includes(x) ? { ...x.p, sentido: x.p.sentido === 1 ? -1 : 1 } : x.p)), centro, escalaM);
+    if (m) return { m, volteadas: cuales.map((x) => x.id) };
+  }
+  return null;
+}
+
 /** El movimiento que cumple todos los pedidos, o null. Prueba desde donde está, desde la orientación que pide la última y desde sus medias vueltas, y se queda con el más corto. */
 function buscar(pedidos: readonly Pedido[], centro: Vector3, escalaM: number): Movimiento | null {
   const sumar = (m: Movimiento, x: readonly number[]): Movimiento => {
@@ -238,7 +258,7 @@ function buscar(pedidos: readonly Pedido[], centro: Vector3, escalaM: number): M
   };
   let mejor: { m: Movimiento; costo: number } | null = null;
   for (const inicio of inicios(pedidos)) {
-    const r = resolverMinimos(inicio, 6, (m) => filasEn(pedidos, m, centro, escalaM), sumar, { tolerancia: TOLERANCIA, iteraciones: 80, pasoMax: 0.8 });
+    const r = resolverMinimos(inicio, 6, (m) => filasEn(pedidos, m, centro, escalaM), sumar, { tolerancia: TOLERANCIA, iteraciones: 80, pasoMax: [Infinity, Infinity, Infinity, 0.8, 0.8, 0.8] });
     if (!r.ok) continue;
     // Una vuelta de 1 rad cuesta como avanzar el tamaño de la pieza.
     const costo = 2 * Math.acos(Math.min(1, Math.abs(r.estado.q.w))) + llevar(r.estado, centro).distanceTo(centro) / escalaM;
@@ -260,6 +280,13 @@ function inicios(pedidos: readonly Pedido[]): Movimiento[] {
     const destino = mismaClase ? suyo.direccion.clone().multiplyScalar(p.sentido) : mio.direccion.clone().addScaledVector(suyo.direccion, -mio.direccion.dot(suyo.direccion));
     if (destino.lengthSq() < 1e-6) destino.copy(deTraves(suyo.direccion));
     destino.normalize();
+    if (p.tipo === 'angulo') {
+      // Inclinada lo que pide, hacia el lado en que ya está.
+      const rad = (p.anguloGrados * Math.PI) / 180;
+      const hacia = mismaClase ? mio.direccion.clone().addScaledVector(destino, -mio.direccion.dot(destino)) : suyo.direccion.clone().multiplyScalar(p.sentido);
+      if (hacia.lengthSq() < 1e-6) hacia.copy(deTraves(destino));
+      destino.multiplyScalar(Math.cos(rad)).addScaledVector(hacia.normalize(), Math.sin(rad)).normalize();
+    }
     const alinear = new Quaternion().setFromUnitVectors(mio.direccion, destino);
     r.push(girar(alinear, destino, mio.punto));
     // Ya alineada, dos medias vueltas: sobre su dirección, y de través (la vuelta entera de la pieza).
