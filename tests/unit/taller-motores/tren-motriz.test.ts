@@ -42,8 +42,9 @@ describe('meter primera', () => {
     m.freno = 0.5;
     expect(graba(m, 2).at(-1)!.kmh).toBe(0);
   });
-  it('con el motor gritando en punto muerto, el embrague agarra de a poco y las llantas patinan', () => {
+  it('con el motor gritando en punto muerto, el embrague agarra de a poco y, en el camino, las llantas patinan', () => {
     const m = andando(motorBase());
+    m.enCamino = true;
     m.gas = 1;
     graba(m, 1.5);
     m.pedirMarcha(1);
@@ -54,6 +55,45 @@ describe('meter primera', () => {
     }
     expect(patina).toBeGreaterThan(20);
     expect(m.trenRoto).toBeNull();
+  });
+});
+
+describe('el motor solo en su banco', () => {
+  it.each(DE_FABRICA.map((f) => [f.id, f.config] as const))('%s: con marcha y a fondo, nada resbala y las vueltas siguen a las ruedas', (_, c) => {
+    const m = andando(c);
+    m.pedirMarcha(1);
+    m.gas = 1;
+    let [patina, seVa, baja] = [0, 0, 0];
+    for (let i = 0; i < 6000; i++) {
+      m.avanzar(0.0010001);
+      patina += m.patina || m.tren.deslizaMs !== 0 ? 1 : 0;
+      baja += m.sacarSucesos().includes('cambio-baja') ? 1 : 0;
+      // Con el embrague cerrado, el motor va a la par de las ruedas.
+      if (c.acople === 'embrague' && m.marcha && !m.cambiando && !m.resbala && m.embrague > 0.99 && Math.abs(m.rpm / Math.max(1, m.rpmRueda(m.marcha)) - 1) > 0.12) seVa++;
+    }
+    expect(patina).toBe(0);
+    expect(baja).toBe(0);
+    expect(seVa).toBeLessThan(400);
+    expect(m.trenRoto).toBeNull();
+  });
+
+  it('la salida a fondo sí pisa el suelo con sus llantas, y al terminar vuelve a los rodillos sin tirón', () => {
+    const m = andando({ ...fabrica('v8-compresor'), agarre: 0.7 });
+    m.salidaAFondo();
+    m.gas = 1;
+    expect(graba(m, 1).length).toBe(1000);
+    expect(m.tren.enRodillos).toBe(false);
+    let patina = 0;
+    for (let i = 0; i < 2000; i++) {
+      m.avanzar(0.0010001);
+      patina += m.tren.deslizaMs > 0.5 ? 1 : 0;
+    }
+    expect(patina).toBeGreaterThan(500);
+    m.gas = 0;
+    m.terminarPrueba();
+    const v = graba(m, 1);
+    expect(m.tren.enRodillos).toBe(true);
+    expect(Math.max(...v.map((x) => Math.abs(x.g)))).toBeLessThan(0.9);
   });
 });
 

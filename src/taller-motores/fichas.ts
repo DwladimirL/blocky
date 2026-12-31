@@ -393,7 +393,7 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
       num('relacionFinal', 'Relación final', ':1', 2, 'Más alta: más empuje y menos velocidad máxima.'),
       num('masaCarroKg', 'Peso del carro', 'kg', 0, 'Más pesado: tarda más en todo.'),
       num('radioRuedaM', 'Radio de la rueda', 'm', 3, 'Más grande: más velocidad por vuelta y menos empuje.'),
-      num('agarre', 'Agarre de las llantas', 'g', 2, 'Con poco, patina al salir. 1,2 calle · 1,7 pista · 4 dragster.'),
+      num('agarre', 'Agarre de las llantas', 'g', 2, 'Cuenta en la salida a fondo: con poco, patina. 1,2 calle · 1,7 pista · 4 dragster.'),
     ],
   },
   { id: 'sonido', nombre: 'Sonido', campos: [] },

@@ -116,6 +116,11 @@ export class Marcha {
   private sucesos: Suceso[] = [];
   private c: ConfigMotor;
   readonly tren = new TrenMotriz();
+  /**
+   * ¿Van las ruedas sobre el camino? En el taller no: el motor está solo en su banco, y al meterle marcha empuja unos rodillos que pesan como el carro y no resbalan. Las llantas, y con ellas
+   * los derrapes, solo cuentan en el camino y mientras dura la salida a fondo.
+   */
+  enCamino = false;
   /** El cambio en curso: hacia dónde va (0 si sale de punto muerto), cuánto dura y si la marcha nueva ya entró. */
   private sentido = 0;
   private cambioDura = 0.1;
@@ -400,6 +405,9 @@ export class Marcha {
   }
 
   private paso(dt: number): void {
+    // De vuelta al banco, cuando las llantas ya no resbalan, para que no dé un tirón.
+    const camino = this.enCamino || this.prueba?.activa === true;
+    if (camino || !this.tren.patina) this.tren.enRodillos = !camino;
     this.grados += this.rpm * 6 * dt;
     const { c, r } = this;
     const prueba = this.prueba?.activa ? this.prueba : null;
