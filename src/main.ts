@@ -14,7 +14,7 @@ import { registrarEspejoTecnico } from './arranque/espejo-tecnico';
 import { registrarSeleccionAmplia } from './arranque/seleccion-amplia';
 import { registrarEncaje } from './arranque/encaje';
 import { registrarGizmo } from './arranque/gizmo';
-import { precargarTrozos, usarPlaca } from './perezoso/cargador';
+import { precargarProntos, precargarTrozos, usarPlaca } from './perezoso/cargador';
 import { registrarModelar } from './perezoso/modelar-enganche';
 import { crearPlacaCarga } from './perezoso/placa';
 import { registrarMesa } from './arranque/mesa';
@@ -155,7 +155,8 @@ async function arrancar(): Promise<void> {
   // Pedido de BL-MJ-7: lo que falló antes de aquí, a la placa «Algo falló».
   temprana.entregar();
   // — simulacion-fisica — (D-124, BL-T14-CARGA): con el taller ya a la vista, la física se precarga en el primer momento libre.
-  // F20: después, uno a uno, lo que llega al usarlo, para que al tocarlo ya esté.
+  // F20: a la vez, capas, medir y los kits (unos 40 kB: se abren con una tecla); después, uno a uno, lo demás que llega al usarlo, para que al tocarlo ya esté.
+  precargarProntos();
   void precargarFisicaAlQuedarLibre().then(precargarTrozos);
 }
 

@@ -11,6 +11,8 @@ export const ESPERA_PLACA_MS = 150;
 export interface Trozo<M> {
   /** Cómo se llama en la placa: «Cargando las capas…», «No se pudo abrir las capas». */
   readonly nombre: string;
+  /** Pesa poco y se abre con una tecla: se trae junto con la física, sin esperar turno. */
+  readonly pronto: boolean;
   cargar(): Promise<M>;
   /** El módulo si ya cargó, sin pedirlo. */
   siEsta(): M | null;
@@ -18,11 +20,12 @@ export interface Trozo<M> {
 
 const trozos: Trozo<unknown>[] = [];
 
-export function crearTrozo<M>(nombre: string, importar: () => Promise<M>): Trozo<M> {
+export function crearTrozo<M>(nombre: string, importar: () => Promise<M>, pronto = false): Trozo<M> {
   let promesa: Promise<M> | null = null;
   let modulo: M | null = null;
   const trozo: Trozo<M> = {
     nombre,
+    pronto,
     cargar() {
       promesa ??= importar().then(
         (m) => (modulo = m),
@@ -113,10 +116,16 @@ const ahorraDatos = (): boolean => !!(globalThis.navigator as (Navigator & { con
 /** El próximo momento libre (Safari no trae `requestIdleCallback`: ahí, una pausa corta). */
 const momentoLibre = (): Promise<void> => new Promise((r) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => r(), { timeout: 2000 }) : setTimeout(r, 200)));
 
+/** Pide enseguida los que se abren con una tecla: pesan poco y no hacen esperar a la física, que baja a la vez. */
+export function precargarProntos(): void {
+  if (ahorraDatos()) return;
+  for (const t of trozos) if (t.pronto) t.cargar().catch(() => undefined);
+}
+
 /** Trae los trozos de a uno, en el orden en que se crearon. Sin red no pasa nada: se piden al tocarlos. */
 export async function precargarTrozos(): Promise<void> {
   if (ahorraDatos()) return;
-  for (const t of [...trozos]) {
+  for (const t of trozos.filter((t) => !t.siEsta())) {
     await momentoLibre();
     try {
       await t.cargar();

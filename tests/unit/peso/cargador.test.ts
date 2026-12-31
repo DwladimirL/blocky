@@ -147,10 +147,20 @@ describe('cargador', () => {
     expect(d.importar).not.toHaveBeenCalled();
   });
 
+  it('los que se abren con una tecla se piden enseguida y a la vez, sin hacer esperar a la física', () => {
+    const [a, b, d] = [porContestar(), porContestar(), porContestar()];
+    c.crearTrozo('x', a.importar, true);
+    c.crearTrozo('y', b.importar);
+    c.crearTrozo('z', d.importar, true);
+    c.precargarProntos();
+    expect([a, b, d].map((x) => x.importar.mock.calls.length)).toEqual([1, 0, 1]);
+  });
+
   it('con el ahorro de datos puesto no precarga nada', async () => {
     vi.stubGlobal('navigator', { connection: { saveData: true } });
     const a = porContestar();
-    c.crearTrozo('x', a.importar);
+    c.crearTrozo('x', a.importar, true);
+    c.precargarProntos();
     await c.precargarTrozos();
     await vi.advanceTimersByTimeAsync(5000);
     expect(a.importar).not.toHaveBeenCalled();

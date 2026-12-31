@@ -68,5 +68,12 @@ export function registrarInstrucciones(ctx: Contexto): void {
     fijarPlanos: (p) => (planos = p),
   };
   // Para las e2e: el trozo pone el suyo al llegar.
-  (window as unknown as { __blockyInstr?: object }).__blockyInstr = { estado: () => null, abrirAqui: () => ctx.instrucciones!.abrir({ plano: null }) };
+  type Pruebas = Record<string, (...a: unknown[]) => unknown>;
+  const ventana = window as unknown as { __blockyInstr: Pruebas };
+  const alLlegar = (nombre: string) => [nombre, (...a: unknown[]) => new Promise((listo) => con(() => listo(ventana.__blockyInstr[nombre]!(...a))))] as const;
+  ventana.__blockyInstr = {
+    estado: () => null,
+    abrirAqui: () => ctx.instrucciones!.abrir({ plano: null }),
+    ...Object.fromEntries(['guardar', 'elegirConjunto', 'medir', 'costoEscena'].map(alLlegar)),
+  };
 }

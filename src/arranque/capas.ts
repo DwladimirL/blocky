@@ -14,7 +14,7 @@ import type { Contexto } from './contexto';
 /** Lo que el juego usa de las capas, estén cargadas o no. */
 export type CapasEnJuego = Pick<CapasUI, 'invalidar' | 'procesar' | 'actualizar' | 'fijarModo' | 'resumen' | 'ponerProveedor'>;
 
-const trozoCapas = crearTrozo('las capas de análisis', () => import('../perezoso/capas'));
+const trozoCapas = crearTrozo('las capas de análisis', () => import('../perezoso/capas'), true);
 
 export function registrarCapas(ctx: Contexto): void {
   const { raiz, escena, entrada, modelo, def, medidor, ui, taller, esTactil } = ctx;

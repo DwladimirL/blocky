@@ -24,6 +24,7 @@ export const htmlMiniatura = (src: string | null, clase = 'bl-ens__mini') => (sr
 
 const trozoBiblioteca = crearTrozo('tus piezas y ensambles', () => import('../perezoso/biblioteca-ensambles'));
 type Modulo = typeof import('../perezoso/biblioteca-ensambles');
+type Biblioteca = import('../perezoso/biblioteca-ensambles').Biblioteca;
 
 /** Un punto de montaje como lo ve el jugador: su tipo, el nombre de su pieza y su lugar («abajo», «atrás», «entrada»). */
 export interface PuntoHoja {
@@ -277,7 +278,7 @@ export interface AccionesBiblioteca {
 /** El sitio de la biblioteca dentro de `contenedor` (la pestaña «Mis piezas» de Planos: `[data-pestana="ensambles"]`); se llena la primera vez que se abre. */
 export class BibliotecaEnsambles {
   readonly raiz: HTMLElement;
-  private real: { cargar(): Promise<void> } | null = null;
+  private real: Biblioteca | null = null;
 
   constructor(
     contenedor: HTMLElement,
@@ -293,11 +294,18 @@ export class BibliotecaEnsambles {
 
   /** Lee la biblioteca y la pinta. */
   async cargar(): Promise<void> {
-    if (this.real) return this.real.cargar();
-    abrirTrozo(trozoBiblioteca, (m) => {
-      this.real ??= new m.Biblioteca(this.raiz, this.almacen, this.acciones);
-      void this.real.cargar();
-    });
+    await (await this.traer())?.cargar();
+  }
+
+  /** Lo de «Importar archivo», con el texto ya leído. */
+  async importarTexto(nombreArchivo: string, texto: string): Promise<void> {
+    await (await this.traer())?.importarTexto(nombreArchivo, texto);
+  }
+
+  /** La biblioteca de verdad; null si se cerró la placa sin que llegara. */
+  private traer(): Promise<Biblioteca | null> {
+    if (this.real) return Promise.resolve(this.real);
+    return new Promise((listo) => abrirTrozo(trozoBiblioteca, (m) => listo((this.real ??= new m.Biblioteca(this.raiz, this.almacen, this.acciones))), () => listo(null)));
   }
 }
 

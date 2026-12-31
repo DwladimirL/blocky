@@ -3,7 +3,7 @@ import type { Contexto } from '../arranque/contexto';
 import { calcularHojaCarro } from '../stats/carro';
 import { crearTrozo } from './cargador';
 
-export const trozoEjemplos = crearTrozo('los kits y ejemplos', () => import('./ejemplos'));
+export const trozoEjemplos = crearTrozo('los kits y ejemplos', () => import('./ejemplos'), true);
 
 export const ejemploPedido = (busqueda: string): string | null => new URLSearchParams(busqueda).get('ejemplo');
 

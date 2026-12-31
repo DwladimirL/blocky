@@ -39,6 +39,7 @@ export function registrarMedir(ctx: Contexto): void {
       if (pieza) secciones.registrar(pieza);
       enSuLugar(() => enSusTurnos(m.registrarMedir));
     }),
+    true,
   );
   /** Al llegar, el botón de verdad ya reemplazó al de aquí. */
   const abrir = (id: Cual) => {
