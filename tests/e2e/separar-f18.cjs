@@ -87,6 +87,12 @@ async function probar(nav, t) {
       window.__blocky.f10.abrirGrafo({ ...structuredClone(window.__blocky.estado().grafo), conjuntos: undefined, ...p });
     }, g);
     await esperar(300);
+    // F20 (D-188): un vehículo armado abre en «Árbol», que en iPad vertical tapa el suelo.
+    if (await ve('[data-izq="piezas"]')) {
+      await tocar('[data-izq="piezas"]');
+      await page.keyboard.press('Escape');
+      await esperar(300);
+    }
     // Sin nada elegido, Encuadrar muestra todo: cada caso empieza con la misma vista.
     await page.evaluate(() => document.querySelector('.bl-ctx-nom [data-prueba="ctx-soltar"], .bl-ctx-nom button[aria-label^="Soltar"]')?.click());
     await tocar('[data-encuadrar]');
@@ -338,12 +344,6 @@ async function probar(nav, t) {
 
   // — L1: una pieza nueva, lejos —
   await abrir(CADENA);
-  // F20 (D-188): un vehículo armado abre en «Árbol».
-  if (await ve('[data-izq="piezas"]')) {
-    await tocar('[data-izq="piezas"]');
-    await page.keyboard.press('Escape');
-    await esperar(300);
-  }
   await tocar('[data-pieza="bloque"]');
   const nueva = await aP([0.25, 0, 1.75]);
   if (t.tactil) {
