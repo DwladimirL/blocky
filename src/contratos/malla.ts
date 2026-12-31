@@ -70,7 +70,10 @@ export interface MallaPieza {
    * la pieza: cada convexo es una nube de puntos en mm enteros, marco de la pieza. Ausente: aún no se calcularon y quien la arma la pide.
    */
   convexos?: VerticeMm[][];
-  /** Los convexos pasaban el tope (`PA-21`) y se usa el casco convexo: el panel dice «choque aproximado». Solo vale `true`. */
+  /**
+   * Los convexos pasaban el tope (`PA-21`): el panel dice «choque aproximado». Con un solo convexo, choca con su envoltura (el casco); con varios, conserva
+   * el hueco de su último vaciado o giro y no cuenta algún dibujo hecho después (F23, BL-T23-ARREGLOS). Solo vale `true`.
+   */
   choqueAproximado?: true;
 }
 

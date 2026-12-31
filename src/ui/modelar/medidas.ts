@@ -41,7 +41,7 @@ export function htmlBarraMedidas(e: EstadoMedidas): string {
   if (!e.elegidos.length) return `${htmlAviso(e.aviso)}<div class="bl-medidas__que"><span>${e.filas.length ? (e.libres ? 'Lo azul todavía se jala. Toca algo para ponerle medida.' : 'Toca una medida para cambiarla.') : 'Jala un círculo, o toca algo para ponerle medida.'}</span>${cuenta}</div>`;
   const quienes = e.elegidos.map((x, i) => `<span class="bl-medidas__cosa" data-n="${i + 1}"><b>${i + 1}</b> ${escapar(x.nombre)}</span>`).join('');
   const botones = e.ofertas.map((o) => acto('poner', o.texto, `poner-${o.id}`, ` data-de="${o.id}"`)).join('');
-  return `${htmlAviso(e.aviso)}<div class="bl-medidas__que">${quienes}${cuenta}</div>${e.sinOferta ? `<p class="bl-medidas__nada" data-prueba="medidas-sin-oferta">${e.sinOferta}</p>` : `<div class="bl-medidas__fila">${botones}</div>`}`;
+  return `${htmlAviso(e.aviso)}<div class="bl-medidas__que">${quienes}${cuenta}</div>${e.sinOferta ? `<p class="bl-medidas__nada" data-prueba="medidas-sin-oferta">${e.sinOferta}</p>` : `<div class="bl-medidas__fila">${botones}</div>`}${e.nota ? `<p class="bl-medidas__nada" data-prueba="medidas-nota">${escapar(e.nota)}</p>` : ''}`;
 }
 
 /** Los toques de la barra y de las listas, vengan de donde vengan; `enPanel`, los de la sección del panel, con «Dibujar» cerrado. */
@@ -174,6 +174,8 @@ export class MedidasEnPantalla {
           x.setAttribute('role', 'button');
           const { parte } = t;
           x.addEventListener('keydown', (ev) => {
+            // No es un `HTMLElement`: la entrada la toma por el fondo y mandaría el Tab al asa. Aquí el Tab es el del navegador.
+            if (ev.key === 'Tab') ev.stopPropagation();
             if (ev.key !== 'Enter' && ev.key !== ' ') return;
             ev.preventDefault();
             ev.stopPropagation();

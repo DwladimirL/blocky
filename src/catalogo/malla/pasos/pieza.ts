@@ -5,15 +5,18 @@ import type { IdArista, IdCara, MallaPieza, VerticeMm } from '../../../contratos
 import { triangulosDeMalla, volumenMallaMm3 } from '../../../contratos/malla';
 import type { PasoPieza, PasosPieza, ReferenciaPaso } from '../../../contratos/pasos';
 import { pasosDePieza, rasgosDePasos } from '../../../contratos/pasos';
-import type { RasgosPieza } from '../../../contratos/rasgos';
+import type { PlanoCara, Rasgo, RasgosPieza } from '../../../contratos/rasgos';
 import { huellaDeMalla } from '../../../contratos/rasgos';
 import type { PiezaColocada } from '../../../contratos/vehiculo';
 import { AVISO_PASO_A_MALLA } from '../nucleo/convertir';
+import { TOPE_CONVEXOS_MALLA } from '../nucleo/topes';
+import { convexosConCambios, type CambioDeChoque, type GrupoDeChoque } from '../operaciones/choque-hueco';
 import { convexosDeGiro } from '../operaciones/girar';
-import { convexosDeVaciado } from '../operaciones/vaciar';
-import { cambiaElChoque, formaDePartida, type FallaRasgos } from '../rasgos/rehacer';
+import { copiasDe, repetirRasgo } from '../operaciones/repetir';
+import { convexosDeVaciado, convexosSinAgujeros, type PedidoVaciar } from '../operaciones/vaciar';
+import { cambiaElChoque, contornosEnPieza, formaDePartida, type FallaRasgos } from '../rasgos/rehacer';
 import { nombrarAristas, nombrarCaras } from './lugares';
-import { correr, rehacerPasos, type EstadoPasoRehecho, type FallaPasos, type OpcionesRehacer } from './rehacer';
+import { correr, rehacerPasos, type Estado, type EstadoPasoRehecho, type FallaPasos, type OpcionesRehacer } from './rehacer';
 
 /** La forma de la que parten los pasos de una pieza. `guardar`: no es la de fábrica, y va en `PasosPieza.base`. Sin pasos vigentes, la malla que tenga. Pura. */
 export function partidaDePasos(pieza: PiezaColocada, def: DefinicionPieza | undefined): { ok: true; base: MallaPieza; guardar: boolean } | FallaRasgos {
@@ -93,26 +96,109 @@ export function referenciasAAristas(base: MallaPieza, lista: readonly PasoPieza[
 
 // — Choque —
 
+/** El choque de una pieza hueca, y los dibujos que no entraron en él (los ids de sus pasos). */
+export interface ChoqueDePasos {
+  convexos: VerticeMm[][];
+  sinContar: string[];
+}
+
+/** El choque de una pieza hueca como va en su malla. Con algo sin contar lleva `choqueAproximado` y varios convexos; con uno solo, choca con su casco entero. Pura. */
+export function conChoqueDePasos(m: MallaPieza, c: ChoqueDePasos): MallaPieza {
+  const { choqueAproximado: _a, ...sola } = m;
+  return { ...sola, convexos: c.convexos, ...(c.sinContar.length ? { choqueAproximado: true as const } : {}) };
+}
+
+/** ¿Conserva su hueco una pieza de choque aproximado? Entonces lo que no cuenta es algún dibujo, no la pieza entera. Pura. */
+export const huecoSinDetalle = (m: Pick<MallaPieza, 'convexos' | 'choqueAproximado'>): boolean => m.choqueAproximado === true && (m.convexos?.length ?? 0) > 1;
+
 /**
- * Los convexos de una pieza que quedó hueca, para que el choque no la tome por maciza: los da el último paso que le cambió la forma, si es un vaciado o el giro que la hizo. null en los demás
- * casos: entonces, los de siempre (`calcularConvexos`). Pura.
+ * El choque de una pieza que quedó hueca, para que no la tome por maciza: el del último vaciado, o del giro que la hizo, con los dibujos de después si caben en el tope. null en los demás casos
+ * (no hay hueco, o después vino otra operación): entonces, el de siempre (`calcularConvexos`). Pura.
  */
-export function convexosDePasos(base: MallaPieza, lista: readonly PasoPieza[], opciones: Omit<OpcionesRehacer, 'hasta'> = {}): VerticeMm[][] | null {
+export function choqueDePasos(base: MallaPieza, lista: readonly PasoPieza[], opciones: Omit<OpcionesRehacer, 'hasta'> = {}): ChoqueDePasos | null {
   const r = correr(base, lista, opciones);
   if (!r.ok) return null;
+  // El panel lo pregunta otra vez para decir qué no cuenta.
+  return structuredClone(unaVez(choques, r.estado.malla, () => choqueDe(base, lista, r.estado, opciones)));
+}
+
+/** Lo ya calculado de cada malla intermedia. Con `CachePasos`, los mismos pasos dan el mismo objeto; sin ella, cada corrida da otro y se calcula de nuevo. */
+const choques = new WeakMap<MallaPieza, ChoqueDePasos | null>();
+const huecos = new WeakMap<MallaPieza, VerticeMm[][] | null>();
+function unaVez<T>(donde: WeakMap<MallaPieza, T>, m: MallaPieza, f: () => T): T {
+  if (!donde.has(m)) donde.set(m, f());
+  return donde.get(m)!;
+}
+
+function choqueDe(base: MallaPieza, lista: readonly PasoPieza[], estado: Estado, opciones: Omit<OpcionesRehacer, 'hasta'>): ChoqueDePasos | null {
+  const { hechos } = estado;
+  const queDe = (p: PasoPieza) => (p.tipo === 'repetir' ? lista.find((x) => x.id === p.que) : p);
   // Lo que no cambia el choque: lo que no se hizo, los cortes de una cara y los grabados.
   const cuenta = (p: PasoPieza): boolean => {
-    const que = p.tipo === 'repetir' ? lista.find((x) => x.id === p.que) : p;
-    return r.estado.hechos.get(p.id)!.estado.estado === 'bien' && p.tipo !== 'bucle' && !(que?.tipo === 'dibujo' && !cambiaElChoque(que.rasgo));
+    const que = queDe(p);
+    return hechos.get(p.id)!.estado.estado === 'bien' && p.tipo !== 'bucle' && !(que?.tipo === 'dibujo' && !cambiaElChoque(que.rasgo));
   };
-  const i = lista.findLastIndex(cuenta);
-  const p = lista[i];
-  if (!p || (p.tipo !== 'vaciar' && !(p.tipo === 'girar' && !p.como))) return null;
+  const i = lista.findLastIndex((p) => cuenta(p) && (p.tipo === 'vaciar' || (p.tipo === 'girar' && !p.como)));
+  const despuesDe = lista.slice(i + 1).filter(cuenta);
+  if (i < 0 || despuesDe.some((p) => queDe(p)?.tipo !== 'dibujo')) return null;
+  let partes = convexosDelHueco(base, lista, i, opciones);
+  if (!partes) {
+    // Los agujeros de antes de vaciar no caben en el tope: las paredes sin ellos, y se abren los que quepan, como los de después.
+    const v = vaciadoEn(base, lista, i, opciones);
+    partes = v && convexosSinAgujeros(v.antes, v.pedido);
+    if (!partes) return null;
+    despuesDe.unshift(...lista.slice(0, i).filter((p) => cuenta(p) && queDe(p)?.tipo === 'dibujo'));
+  }
+  if (!despuesDe.length) return { convexos: partes, sinContar: [] };
+
+  // Un dibujo y sus copias cuentan juntos, o ninguno.
+  const grupos = new Map<string, GrupoDeChoque & { cambios: CambioDeChoque[] }>();
+  const perdidos = new Set<string>();
+  for (const p of despuesDe) {
+    const que = queDe(p) as Extract<PasoPieza, { tipo: 'dibujo' }>;
+    const plano = (hechos.get(que.id)?.puesto as { plano?: PlanoCara } | undefined)?.plano;
+    const original: Rasgo = plano ? { ...que.rasgo, plano } : que.rasgo;
+    let suyos: Rasgo[] = [original];
+    if (p.tipo === 'repetir') {
+      const c = copiasDe(p.patron);
+      const copias = c.ok ? repetirRasgo([original], que.id, c.copias.filter((_, k) => k === 0 || !p.saltadas?.includes(k))) : c;
+      if (copias.ok) suyos = copias.lista.slice(1);
+      else perdidos.add(que.id);
+    }
+    const g = grupos.get(que.id) ?? { id: que.id, cambios: [] };
+    grupos.set(que.id, g);
+    for (const x of suyos) {
+      const vueltas = contornosEnPieza(x);
+      // Uno de varias líneas (una letra, una rejilla) no es un solo agujero.
+      if (vueltas.length !== 1) perdidos.add(que.id);
+      else g.cambios.push({ contornoMm: vueltas[0]!, normal: x.plano.normal, hondoMm: x.atravesar ? Infinity : x.hondoMm });
+    }
+  }
+  const caben = convexosConCambios(partes, [...grupos.values()].filter((g) => !perdidos.has(g.id)), estado.malla, TOPE_CONVEXOS_MALLA);
+  return { convexos: caben.convexos, sinContar: lista.flatMap((p) => (perdidos.has(p.id) || caben.sinContar.includes(p.id) ? [p.id] : [])) };
+}
+
+/** Los convexos de `choqueDePasos`, sin decir qué no entró. Pura. */
+export const convexosDePasos = (base: MallaPieza, lista: readonly PasoPieza[], opciones: Omit<OpcionesRehacer, 'hasta'> = {}): VerticeMm[][] | null => choqueDePasos(base, lista, opciones)?.convexos ?? null;
+
+/** El vaciado del paso `i`: de qué malla partió, qué se le pidió y qué salió. */
+function vaciadoEn(base: MallaPieza, lista: readonly PasoPieza[], i: number, opciones: Omit<OpcionesRehacer, 'hasta'>): { antes: MallaPieza; pedido: PedidoVaciar; despues: MallaPieza } | null {
+  const p = lista[i]!;
+  if (p.tipo !== 'vaciar') return null;
   const despues = correr(base, lista, { ...opciones, hasta: p.id });
-  if (!despues.ok) return null;
-  if (p.tipo === 'girar') return convexosDeGiro(p, despues.estado.malla);
   const antes = i === 0 ? null : correr(base, lista, { ...opciones, hasta: lista[i - 1]!.id });
-  if (antes && !antes.ok) return null;
+  if (!despues.ok || (antes && !antes.ok)) return null;
   const puesto = despues.estado.hechos.get(p.id)!.puesto as { abiertas: ReferenciaPaso[] };
-  return convexosDeVaciado(antes ? antes.estado.malla : base, { abiertas: puesto.abiertas.map((x) => x.caraMalla!), espesorMm: p.espesorMm }, despues.estado.malla);
+  return { antes: antes ? antes.estado.malla : base, pedido: { abiertas: puesto.abiertas.map((x) => x.caraMalla!), espesorMm: p.espesorMm }, despues: despues.estado.malla };
+}
+
+/** Los convexos de la pieza recién vaciada o girada por el paso `i`. */
+function convexosDelHueco(base: MallaPieza, lista: readonly PasoPieza[], i: number, opciones: Omit<OpcionesRehacer, 'hasta'>): VerticeMm[][] | null {
+  const p = lista[i]!;
+  if (p.tipo === 'girar') {
+    const r = correr(base, lista, { ...opciones, hasta: p.id });
+    return r.ok ? unaVez(huecos, r.estado.malla, () => convexosDeGiro(p, r.estado.malla)) : null;
+  }
+  const v = vaciadoEn(base, lista, i, opciones);
+  return v && unaVez(huecos, v.despues, () => convexosDeVaciado(v.antes, v.pedido, v.despues));
 }

@@ -5,8 +5,10 @@ import type { Uid } from '../contratos/comunes';
 import type { ModoTaller } from '../contratos/inspector';
 import { nombrePieza } from '../contratos/nombres';
 import type { PiezaColocada } from '../contratos/vehiculo';
+import { fisicaSiEsta } from '../fisica/cargar';
 import { enVehiculoM, rayoEnPieza } from '../editor/dibujo/marco';
 import { listaDe } from '../editor/pasos';
+import { ASAS_GIZMO } from '../contratos/seleccion';
 import { MOVIMIENTO_TOQUE_PX } from '../editor/taller/tipos';
 import { DibujoCara, MarcaDePaso } from '../render/dibujo-cara';
 import { ControlPasos, type EstadoPasos } from '../ui/modelar/pasos-control';
@@ -15,14 +17,17 @@ import { conectarMedidas, htmlListaMedidas, MedidasEnPantalla } from '../ui/mode
 import { estadoDeDibujo } from '../catalogo/malla/cotas';
 import { filasDeMedidas } from '../editor/dibujo/medidas';
 import { trasPintar } from '../ui/modelar/operar-escena';
+import { alcanzables, saleDelGizmo, vecinoEnCadena } from '../ui/modelar/foco-cadena';
 import type { Contexto } from './contexto';
+
+const ORDEN_ASAS = ASAS_GIZMO.map((a) => a.id);
 
 export function registrarPasos(ctx: Contexto): void {
   const { raiz, escena, modelo, def, taller, lienzo, secciones } = ctx;
   const enTaller = () => !ctx.prueba && !ctx.modoViaAbierto();
   const { dibujar, modelarF11 } = taller;
 
-  const control = new ControlPasos({ modelo, def, aplicar: (g, piezas, nombre) => dibujar.aplicarPiezas(g, piezas, nombre), despues: trasPintar });
+  const control = new ControlPasos({ modelo, def, aplicar: (g, piezas, nombre) => dibujar.aplicarPiezas(g, piezas, nombre), conChoque: (m) => fisicaSiEsta()?.mallaConConvexos(m) ?? null, despues: trasPintar });
   const marca = new MarcaDePaso(escena.scene);
   // La pieza cortada se ve en la de verdad, con su material: solo cambia su geometría mientras tanto.
   const vistas = [new DibujoCara(escena.scene), new DibujoCara(escena.scene)];
@@ -221,6 +226,50 @@ export function registrarPasos(ctx: Contexto): void {
     }
     return deAntes(acciones);
   };
+
+  // — Tab, sin ratón (H4) —
+
+  // Dibujando: asas, hoja y las cosas del dibujo. Con una pieza elegida: asas del gizmo, su barra y sus pasos (o la hoja «Forma»). En la captura: decide antes que el gizmo, que si no daría vueltas por sus asas.
+  const gruposDelDibujo = () => [alcanzables(raiz.querySelector('.bl-dibujar-capa')).filter((x) => x.dataset.asa), alcanzables(raiz.querySelector('.bl-dibujar')), [...raiz.querySelectorAll<HTMLElement>('.bl-medible[tabindex="0"]')]];
+  const gruposDeSiempre = () => [alcanzables(raiz.querySelector('.bl-ctx-caja')), alcanzables(raiz.querySelector('.bl-insp [data-sec="pasos"]'))];
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || !enTaller() || document.querySelector('dialog[open]')) return;
+      const f = document.activeElement as HTMLElement | null;
+      const ir = (x: HTMLElement) => (e.preventDefault(), e.stopImmediatePropagation(), x.focus());
+      if (dibujar.abierta) {
+        const x = f && vecinoEnCadena(gruposDelDibujo(), f, e.shiftKey);
+        return void (x && ir(x));
+      }
+      // Con «Forma» abierta, al terminar las asas sigue su hoja, que tiene «Vaciar». En las otras pestañas el Tab ya tiene dueño: los puntos de la caja y las asas de la malla.
+      const forma = taller.sel.herramienta === 'modelar' ? [...raiz.querySelectorAll('.bl-forma [data-hoja-pestana="forma"][aria-selected="true"]')].map((x) => x.closest<HTMLElement>('.bl-forma')!).find((x) => x.checkVisibility()) : undefined;
+      if ((!libre() && !forma) || deLaSeleccion() === null) return;
+      const gruposDeLaPieza = () => (forma ? [alcanzables(forma)] : gruposDeSiempre());
+      const enEscena = !f || f === document.body || f === lienzo;
+      const asas = taller.gizmo.estado()?.asas ?? [];
+      const orden = ORDEN_ASAS.filter((a) => asas.includes(a));
+      if (enEscena) {
+        // Al abrir «Forma» desde la barra, el foco se queda en la página: de ahí se va derecho a la hoja.
+        if (!(forma && f !== lienzo && !e.shiftKey) && !saleDelGizmo(orden, taller.gizmo.estado()?.foco ?? null, e.shiftKey)) return;
+        const primero = e.shiftKey ? undefined : gruposDeLaPieza().find((g) => g.length)?.[0];
+        taller.gizmo.soltarFoco();
+        if (primero) return ir(primero);
+        // Hacia atrás desde la primera (o sin nada a donde ir), el Tab es el del navegador.
+        return void e.stopImmediatePropagation();
+      }
+      const grupos = gruposDeLaPieza();
+      const x = vecinoEnCadena(grupos, f, e.shiftKey);
+      if (x) return ir(x);
+      if (e.shiftKey && orden.length && f === grupos.find((g) => g.length)?.[0]) {
+        // De vuelta a la última asa.
+        ir(lienzo);
+        taller.gizmo.soltarFoco();
+        taller.gizmo.moverFoco(-1);
+      }
+    },
+    true,
+  );
 
   // — Cada cuadro —
 

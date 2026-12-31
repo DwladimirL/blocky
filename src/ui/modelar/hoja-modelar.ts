@@ -39,6 +39,8 @@ export interface CifrasHoja {
   topeTriangulos: number | null;
   choque: 'exacto' | 'aproximado' | 'sin-dato';
   piezasChoque: number;
+  /** Choca hueca, pero algún dibujo no entró en el tope: la frase que lo dice. */
+  sinDetalle?: string;
   motivo?: string;
 }
 
@@ -201,7 +203,7 @@ const QUE_MUEVE = {
   masa: 'Baja con huecos y booleanas que restan; sube al extruir, al sumar o al empujar hacia afuera. Masa = volumen × densidad del material.',
   volumen: 'Sube al extruir, sumar o tirar hacia afuera; baja con huecos, restas y biseles.',
   triangulos: 'Sube al subdividir, biselar con tramos, cortar con la cuchilla o afinar; pasar el tope hace que choque aproximado.',
-  choque: 'Sube con huecos y formas cóncavas (más piezas de choque); pasar el tope de triángulos lo vuelve aproximado (choca con su envoltura).',
+  choque: 'Sube con huecos y formas cóncavas (más piezas de choque); pasar el tope de piezas de choque lo vuelve aproximado (algún hueco no cuenta).',
 } as const;
 
 const mm = (m: number) => Math.round(m * 1000);
@@ -242,7 +244,7 @@ export function htmlCifrasMalla(c: CifrasHoja | null, despues: CifrasHoja | null
     c.choque === 'exacto'
       ? `${c.piezasChoque || '—'} ${c.piezasChoque === 1 ? 'pieza' : 'piezas'} de choque (convexos). ${QUE_MUEVE.choque}`
       : c.choque === 'aproximado'
-        ? `Pasa el tope: choca con su envoltura (casco convexo). ${QUE_MUEVE.choque}`
+        ? `${c.sinDetalle ?? 'Pasa el tope de piezas de choque: choca con su envoltura, como si fuera maciza.'} ${QUE_MUEVE.choque}`
         : `${c.motivo ?? 'Se calcula al soltar.'} ${QUE_MUEVE.choque}`;
   const choqueDato = c.choque === 'aproximado' ? 'aprox' : c.choque === 'exacto' ? 'exacto' : 'sin';
   const deltas = despues ? htmlDeltasMalla(c, despues) : '';

@@ -185,7 +185,7 @@ export class VistaOperar {
       if (esta) return;
       const caja = document.createElement('div');
       caja.className = 'bl-operar-entrada';
-      caja.innerHTML = '<button type="button" class="bl-boton" data-operar="vaciar" data-prueba="forma-vaciar" title="Deja la pieza hueca, con las caras que elijas abiertas: baja el peso">Vaciar</button>';
+      caja.innerHTML = '<button type="button" class="bl-boton" data-operar="vaciar" data-prueba="forma-vaciar" title="Deja la pieza hueca, con las caras que elijas abiertas: baja el peso">Vaciar</button><p class="bl-esc__ayuda bl-mod__teclas">Tab pasa por las asas y sigue en esta hoja</p>';
       caja.firstElementChild!.addEventListener('click', () => pedirOperar({ op: 'vaciar' }));
       const mas = hoja.querySelector('.bl-hoja__mas');
       if (mas) mas.before(caja);

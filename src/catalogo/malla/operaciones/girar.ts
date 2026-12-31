@@ -65,6 +65,8 @@ interface Giro {
   o: Vec3;
   /** Los puntos del perfil después de `paso` pasos, en mm con decimales. */
   anillo: (paso: number) => Vec3[];
+  /** Los que se prueban si con este la malla no sale. */
+  otros?: Giro[];
 }
 
 /** Revisa el pedido y prepara los puntos. */
@@ -111,21 +113,62 @@ function prepararGiro(pedido: PedidoGirarPerfil): Giro | Extract<ResultadoOperac
   const e1 = enPieza(dv * lado, -du * lado);
   const e2 = cross(a, e1);
   const o = puntoDeCara(plano, eje.puntoMm);
-  const anillo = (paso: number): Vec3[] => {
+  const anilloDe = (radio: readonly number[], altura: readonly number[]) => (paso: number): Vec3[] => {
     const g = entera && paso === pasos ? 0 : (((grados * paso) / pasos) * Math.PI) / 180;
     const [c, s] = [Math.cos(g), Math.sin(g)];
     return radio.map((r, i) => [0, 1, 2].map((e) => o[e]! + a[e]! * altura[i]! + (e1[e]! * c + e2[e]! * s) * r * k) as Vec3);
   };
-  return { radio, entera, lados, ideal, pasos, o, anillo };
+  const giro = { radio, entera, lados, ideal, pasos, o };
+  const tal = { ...giro, anillo: anilloDe(radio, altura) };
+
+  // Al llevar cada vértice al mm entero, un perfil chico engorda o adelgaza (una rosca de 10 mm, hasta un 15 %). Si se aparta de su volumen (*Pappus*: área × lo que recorre su centro), el perfil
+  // crece o se achica unas décimas alrededor de su centro hasta dar con uno que redondea bien. Los que ya quedan bien no se tocan.
+  const [area, cr, ca] = centroide(radio, altura);
+  const pide = (Math.abs(area) * cr * grados * Math.PI) / 180;
+  const falla = (g: Giro) => Math.abs(volumenAlMm(g) / pide - 1);
+  if (!(pide > 0)) return tal;
+  const deEste = falla(tal);
+  if (deEste <= DESVIO_SIN_AJUSTE) return tal;
+  const sirven: { g: Giro; e: number }[] = [];
+  const tam = Math.max(...radio.map((r, i) => Math.hypot(r - cr, altura[i]! - ca)));
+  for (const [dr, da] of AJUSTES_MM) {
+    const [sr, sa] = [1 + dr / tam, 1 + da / tam];
+    // Lo que se apoya en el eje sigue en él, y nada lo cruza.
+    const rs = radio.map((r) => (r === 0 ? 0 : cr + (r - cr) * sr));
+    if (sr <= 0 || sa <= 0 || rs.some((r, i) => radio[i]! > 0 && r < EN_EL_EJE_MM)) continue;
+    const g = { ...giro, radio: rs, anillo: anilloDe(rs, altura.map((h) => ca + (h - ca) * sa)) };
+    const e = falla(g);
+    if (e < deEste) sirven.push({ g, e });
+    if (sirven.filter((x) => x.e <= DESVIO_SIN_AJUSTE).length >= INTENTOS_AJUSTE) break;
+  }
+  const [primero, ...otros] = [...sirven.sort((x, y) => x.e - y.e).slice(0, INTENTOS_AJUSTE).map((x) => x.g), tal];
+  return { ...primero!, otros };
 }
 
-/** Gira un perfil alrededor de un eje y devuelve el sólido como malla nueva, en el marco del plano. Pura. */
-export function girarPerfil(pedido: PedidoGirarPerfil): ResultadoOperacion {
-  const g = prepararGiro(pedido);
-  if ('ok' in g) return g;
-  const { radio, entera, lados, ideal, pasos, o } = g;
+/** Hasta aquí el redondeo al mm se deja como está (parte del volumen). */
+const DESVIO_SIN_AJUSTE = 0.01;
+/** Cuántos perfiles que redondean bien se guardan: en alguno, dos vértices caen juntos y la malla se cruza. */
+const INTENTOS_AJUSTE = 3;
+/** Cuánto crece o se achica el perfil hacia el eje y a lo largo de él, de lo menos a lo más (mm). */
+const AJUSTES_MM = (() => {
+  const de = [0, 0.1, -0.1, 0.2, -0.2, 0.3, -0.3, 0.45, -0.45, 0.6, -0.6];
+  return de.flatMap((r) => de.map((a) => [r, a] as const)).slice(1).sort((x, y) => Math.hypot(...x) - Math.hypot(...y));
+})();
+
+/** El área con signo de un perfil y su centro (distancia al eje y altura). */
+function centroide(radio: readonly number[], altura: readonly number[]): [number, number, number] {
+  let [s, x, y] = [0, 0, 0];
+  radio.forEach((r, i) => {
+    const j = (i + 1) % radio.length;
+    const c = r * altura[j]! - radio[j]! * altura[i]!;
+    (s += c), (x += c * (r + radio[j]!)), (y += c * (altura[i]! + altura[j]!));
+  });
+  return s === 0 ? [0, 0, 0] : [s / 2, x / (3 * s), y / (3 * s)];
+}
+
+/** Los triángulos de la superficie, con el perfil puesto en cada paso. */
+function triangulosDeGiro({ radio, entera, pasos }: Giro, anillos: readonly Vec3[][]): [Vec3, Vec3, Vec3][] {
   const n = radio.length;
-  const anillos = Array.from({ length: pasos + 1 }, (_, p) => g.anillo(p));
   const tris: [Vec3, Vec3, Vec3][] = [];
   for (let p = 0; p < pasos; p++) {
     const [x, y] = [anillos[p]!, anillos[p + 1]!];
@@ -139,9 +182,28 @@ export function girarPerfil(pedido: PedidoGirarPerfil): ResultadoOperacion {
     for (const t of trianguloPlano(anillos[0]!)) tris.push([t[2]!, t[1]!, t[0]!]);
     for (const t of trianguloPlano(anillos[pasos]!)) tris.push([t[0]!, t[1]!, t[2]!]);
   }
+  return tris;
+}
+const anillosDe = (g: Giro) => Array.from({ length: g.pasos + 1 }, (_, p) => g.anillo(p));
+const volumen6 = (tris: readonly (readonly [Vec3, Vec3, Vec3])[], o: Vec3) => tris.reduce((s, [p, q, r]) => s + dot(sub(p, o), cross(sub(q, o), sub(r, o))), 0);
+
+/** El volumen que queda con cada vértice en su mm entero (mm³). */
+const volumenAlMm = (g: Giro) => Math.abs(volumen6(triangulosDeGiro(g, anillosDe(g).map((a) => a.map((q) => redondearMm(q) as Vec3))), g.o)) / 6;
+
+function mallaDeGiro(g: Giro) {
+  const tris = triangulosDeGiro(g, anillosDe(g));
   // El sentido del perfil y el lado del eje deciden hacia dónde miran las caras: el volumen dice si hay que darles la vuelta.
-  const v6 = tris.reduce((s, [p, q, r]) => s + dot(sub(p, o), cross(sub(q, o), sub(r, o))), 0);
-  const r = mallaDeTriangulos(v6 < 0 ? tris.map(([p, q, s]) => [s, q, p] as const) : tris, { topeTriangulos: TOPE_TRIANGULOS_MALLA, escala: 1 });
+  return mallaDeTriangulos(volumen6(tris, g.o) < 0 ? tris.map(([p, q, s]) => [s, q, p] as const) : tris, { topeTriangulos: TOPE_TRIANGULOS_MALLA, escala: 1 });
+}
+
+/** Gira un perfil alrededor de un eje y devuelve el sólido como malla nueva, en el marco del plano. Pura. */
+export function girarPerfil(pedido: PedidoGirarPerfil): ResultadoOperacion {
+  const g = prepararGiro(pedido);
+  if ('ok' in g) return g;
+  const { lados, ideal } = g;
+  let r = mallaDeGiro(g);
+  for (const otro of r.ok ? [] : (g.otros ?? [])) if ((r = mallaDeGiro(otro)).ok) break;
+  if (!r.ok && pedido.perfilMm.some((q) => q.some((x) => !Number.isInteger(x)))) return girarPerfil({ ...pedido, perfilMm: pedido.perfilMm.map(([x, y]): PuntoCara => [Math.round(x), Math.round(y)]) });
   if (!r.ok) {
     const codigo = r.problema ? codigoDeProblema(r.problema) : null;
     return { ...r, ...(codigo ? { codigo } : {}) };

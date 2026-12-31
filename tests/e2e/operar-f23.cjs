@@ -12,6 +12,7 @@ const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'operar-f23');
 const PUERTO = Number(process.env.PUERTO ?? 4277);
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const fallas = [];
+let corridas = 0;
 function afirmar(cond, msg) {
   if (!cond) fallas.push(msg);
   console.log(`  ${cond ? '✓' : '✗'} ${msg}`);
@@ -519,6 +520,7 @@ const PARTES = { raton, horizontal, vertical, teclado, prueba, telefono };
   const nav = await chromium.launch();
   for (const [id, f] of Object.entries(PARTES)) {
     if (process.env.SOLO && process.env.SOLO !== id) continue;
+    corridas++;
     try {
       await f(nav);
     } catch (e) {
@@ -526,6 +528,8 @@ const PARTES = { raton, horizontal, vertical, teclado, prueba, telefono };
       console.log(`  ✗ se cortó: ${e.stack.split('\n').slice(0, 6).join(' | ')}`);
     }
   }
+  // Un SOLO mal escrito no corre nada: eso no es verde.
+  if (!corridas) fallas.push(`SOLO=${process.env.SOLO} no nombra ninguna parte (mira «Uso» arriba)`);
   await nav.close();
   await sv.close();
   console.log(fallas.length ? `\n${fallas.length} fallas` : '\n✓ operar-f23: todo en verde');

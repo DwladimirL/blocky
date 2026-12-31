@@ -18,6 +18,7 @@ import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { calcularTren, esMotorDeCilindros, planTren } from '../fisica/tren-motriz';
 import { esCategoriaRueda, parametrosDeRueda } from '../fisica/ruedas';
 import { causaDeUso, type FaltaGiro, type UsoPieza } from '../contratos/transmision';
+import { SEPARADOR_CREACION } from '../rieles/convoy';
 import { cifrasTransmision } from '../stats/transmision';
 import { motoresConCombustible } from '../stats/tren';
 import { arbolesDeGiro, cajaDePieza, cajasAMedias, grafoSinBridas, MOTIVO_RUEDA_SUELTA, motorSinRuedas } from '../transmision';
@@ -68,7 +69,10 @@ const formato = (n: number, decimales = 0): string => n.toLocaleString('es', { m
 const porcentaje = (uso: number): string => `${formato(Math.round(uso * 100))} %`;
 const nombreDe = (grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): string => {
   const p = grafo.piezas.find((x) => x.uid === uid);
-  return p ? (def(p.tipo)?.nombre ?? p.tipo) : uid;
+  // En un convoy, lo de un vagón lleva delante el código de su creación: nunca se enseña.
+  const deOtra = uid.includes(SEPARADOR_CREACION);
+  const nombre = p ? (def(p.tipo)?.nombre ?? p.tipo) : deOtra ? 'Una pieza' : uid;
+  return deOtra ? `${nombre} de otra creación` : nombre;
 };
 
 /** BL-T13-ARREGLOS (BL-F13-VIVO 3): un entero en N como la banda A9 y el resumen del daño: espacio de miles desde 5 cifras («442 690»), nunca punto. */
@@ -497,30 +501,32 @@ export interface EntradaDiagnosticoPrueba {
  */
 export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalculado {
   const { grafo, def, telemetria: t, hoja } = e;
+  // BL-VR-39: en un convoy, `unido` trae también las piezas de los vagones y la hoja es solo la de esta creación: se cuentan las suyas. Los avisos sí nombran las de todos.
+  const propias = new Set(grafo.piezas.map((p) => p.uid));
+  const unido = e.unido ?? vehiculoUnido(grafo, def);
+  const ajenas = unido.piezas.filter((p) => !propias.has(p.uid));
+  const todos = ajenas.length ? { ...grafo, piezas: [...grafo.piezas, ...ajenas] } : grafo;
   const marcas = new Marcas();
   const candidatas: (Candidata | null)[] = [];
   const sinCifra: SinCifra[] = [];
 
   // F19: las piezas de una transmisión armada van aparte, con su cifra; si algo cortó el camino, manda eso.
   const deTransmision = new Set((t.transmisiones ?? []).flatMap((x) => x.usos.map((u) => u.pieza)));
-  usoDePiezas(grafo, def, (t.usoCapacidad ?? []).filter((u) => !deTransmision.has(u.uid)), t.limites, marcas, candidatas);
+  usoDePiezas(todos, def, (t.usoCapacidad ?? []).filter((u) => !deTransmision.has(u.uid)), t.limites, marcas, candidatas);
   for (const x of t.transmisiones ?? []) {
     // En la prueba el embrague patina en cada arranque: es lo suyo, y no se marca.
-    usoDeTransmision(grafo, def, x.usos.filter((u) => u.papel !== 'acople'), marcas, candidatas);
+    usoDeTransmision(todos, def, x.usos.filter((u) => u.papel !== 'acople'), marcas, candidatas);
     for (const r of x.rotas) {
-      const motivo = `${nombreParaAviso(grafo, def, r.pieza)} se rompió: le llegaron ${formato(Math.round(r.llega))} ${r.unidad} y aguanta ${formato(Math.round(r.aguanta))} ${r.unidad}`;
+      const motivo = `${nombreParaAviso(todos, def, r.pieza)} se rompió: le llegaron ${formato(Math.round(r.llega))} ${r.unidad} y aguanta ${formato(Math.round(r.aguanta))} ${r.unidad}`;
       marcas.poner(r.pieza, 99, motivo);
       candidatas.push({ puntaje: 1, causante: { uid: r.pieza, motivo } });
     }
     if (x.falta && !x.rotas.length) faltaEnTransmision(grafo, def, x.falta, marcas, candidatas);
   }
-  usoDeActuadores(grafo, def, t.actuadores ?? [], marcas, candidatas);
-  combustible(grafo, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
-  // BL-VR-39: en un convoy, `unido` trae también las piezas de los vagones y la hoja es solo la de esta creación: se cuentan las suyas.
-  const propias = new Set(grafo.piezas.map((p) => p.uid));
-  const unido = e.unido ?? vehiculoUnido(grafo, def);
+  usoDeActuadores(todos, def, t.actuadores ?? [], marcas, candidatas);
+  combustible(todos, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
   energia({ ...unido, piezas: unido.piezas.filter((p) => propias.has(p.uid)) }, def, hoja, marcas, candidatas, sinCifra);
-  soltadas(grafo, def, t.soltadas ?? [], marcas, candidatas);
+  soltadas(todos, def, t.soltadas ?? [], marcas, candidatas);
   const hunde = candidataSeHunde(e.seHunde === undefined ? seHundeDePrueba : e.seHunde);
   candidatas.push(hunde);
   // BL-VR-25: hundido, «Falta fuerza» no aplica: su cuenta usa todo el peso sobre las ruedas, sin lo que sostiene el agua, y tapaba «Se hunde» unos 10 s

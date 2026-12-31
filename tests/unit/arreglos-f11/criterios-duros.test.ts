@@ -176,7 +176,7 @@ describe('4 y 5 · malla abierta y «Choque» en los stats (criterios 12 y 18)',
     g.piezas[0]!.malla!.choqueAproximado = true;
     const l = lineaChoque(resumenMallas(g))!;
     expect(l.valor).toBe('aproximado');
-    expect(l.detalle).toMatch(/1 pieza pasa el tope de triángulos y choca con su envoltura/);
+    expect(l.detalle).toMatch(/1 pieza pasa el tope de piezas de choque: algún hueco no cuenta al chocar/);
     expect(htmlChoqueVehiculo(g)).toMatch(/data-choque="aprox"/);
     expect(htmlChoqueVehiculo(vehiculoConMalla(true))).toMatch(/data-choque="sin"[\s\S]*malla abierta/);
   });
