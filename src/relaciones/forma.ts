@@ -5,6 +5,8 @@ import { solidoCilindro, triangulos } from '../catalogo/parametricas/csg';
 import { verticesTronco } from '../catalogo/parametricas/forma';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { Vec3 } from '../contratos/comunes';
+import { pasosDePieza, type PatronRepetir } from '../contratos/pasos';
+import type { PlanoCara, PuntoCara } from '../contratos/rasgos';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import { mallaDePieza, type MallaPieza, type TrianguloVehiculo } from '../editor/encaje-superficie';
 import { colliderEscalado, esculpidaDe, medidaDeRueda } from '../vehiculo/geometria';
@@ -29,6 +31,8 @@ export interface SuperficieCilindrica {
   /** true si es la pared de un agujero: se mira desde adentro. */
   hueco: boolean;
   areaM2: number;
+  /** Su medida sale de una malla redondeada al milímetro, sin el dibujo que la hizo: puede fallar por décimas. */
+  aproximada?: true;
 }
 export type Superficie = SuperficiePlana | SuperficieCilindrica;
 
@@ -163,8 +167,89 @@ function circuloDe(f: Faceta, g: Faceta, eje: Vector3, comun: Vector3): { centro
   return { centro, radio: ajeno(comun, eje).distanceTo(centro) };
 }
 
-/** Busca los cilindros entre las facetas y da a cada una su superficie. */
-function superficiesDe(tris: readonly TrianguloVehiculo[], facetas: Faceta[]): { superficies: Superficie[]; deTriangulo: number[] } {
+/** Un círculo que la pieza sabe exacto, porque lo guarda un paso suyo: su línea y su radio, en m y en el marco de la pieza. */
+interface Redondo {
+  o: Vector3;
+  eje: Vector3;
+  radioM: number;
+}
+
+const enPieza = (p: PlanoCara, [u, v]: PuntoCara): Vector3 => new Vector3(...p.origenMm).addScaledVector(new Vector3(...p.ejeU), u).addScaledVector(new Vector3(...p.normal).cross(new Vector3(...p.ejeU)), v);
+
+/** Lleva algo a cada copia de «Repetir», sin la original (el mismo reparto de `src/catalogo/malla/operaciones/repetir.ts`; aquí, sin su booleana, que pesa). */
+function copiasDe(p: PatronRepetir, saltadas: readonly number[] = []): ((x: Redondo) => Redondo)[] {
+  const r: ((x: Redondo) => Redondo)[] = [];
+  if (p.clase === 'fila') {
+    const dir = (d: Vec3) => new Vector3(...d).normalize();
+    for (let j = 0; j < (p.segunda?.cantidad ?? 1); j++) {
+      for (let i = 0; i < p.cantidad; i++) {
+        const mover = dir(p.direccion).multiplyScalar(p.pasoMm * i);
+        if (p.segunda) mover.addScaledVector(dir(p.segunda.direccion), p.segunda.pasoMm * j);
+        r.push((x) => ({ ...x, o: x.o.clone().add(mover) }));
+      }
+    }
+  } else {
+    const grados = p.grados ?? 360;
+    const paso = ((grados / (Math.abs(grados) === 360 ? p.cantidad : p.cantidad - 1)) * Math.PI) / 180;
+    const [c, eje] = [new Vector3(...p.centroMm), new Vector3(...p.eje).normalize()];
+    for (let i = 0; i < p.cantidad; i++) {
+      const girar = (v: Vector3) => v.clone().sub(c).applyAxisAngle(eje, paso * i).add(c);
+      const d = p.sinGirarDesdeMm && new Vector3(...p.sinGirarDesdeMm);
+      if (d) r.push((x) => ({ ...x, o: x.o.clone().add(girar(d)).sub(d) }));
+      else r.push((x) => ({ ...x, o: girar(x.o), eje: x.eje.clone().applyAxisAngle(eje, paso * i) }));
+    }
+  }
+  return r.filter((_, k) => k > 0 && !saltadas.includes(k));
+}
+
+/** Los círculos dibujados y los perfiles girados de una pieza moldeada. La malla los guarda en mm enteros; el paso, con su medida. Los que ya no están en la malla no estorban: nadie los encuentra. */
+function redondosDe(p: PiezaColocada): Redondo[] {
+  const pasos = pasosDePieza(p);
+  if (!pasos) return [];
+  const de = new Map<string, Redondo[]>();
+  for (const x of pasos.lista) {
+    if (x.apagado) continue;
+    if (x.tipo === 'dibujo') {
+      const { plano, forma, centroMm } = x.rasgo;
+      if (forma.tipo === 'circulo') de.set(x.id, [{ o: enPieza(plano, centroMm), eje: new Vector3(...plano.normal), radioM: forma.radioMm }]);
+    } else if (x.tipo === 'girar') {
+      const o = enPieza(x.plano, x.eje.puntoMm);
+      const eje = enPieza(x.plano, [x.eje.puntoMm[0] + x.eje.direccion[0], x.eje.puntoMm[1] + x.eje.direccion[1]]).sub(o).normalize();
+      const radios = x.perfilMm.map((q) => ajeno(enPieza(x.plano, q).sub(o), eje).length()).filter((r) => r > 0.5);
+      de.set(x.id, [...new Set(radios.map((r) => Math.round(r * 1e4) / 1e4))].map((radioM) => ({ o, eje, radioM })));
+    } else if (x.tipo === 'repetir') {
+      const que = x.que === undefined ? [...de.values()].flat() : (de.get(x.que) ?? []);
+      de.set(x.id, copiasDe(x.patron, x.saltadas).flatMap((lleva) => que.map(lleva)));
+    }
+  }
+  const alReves = (v: Vector3) => (p.espejada ? new Vector3(-v.x, v.y, v.z) : v);
+  return [...de.values()].flat().map((r) => ({ o: alReves(r.o.clone().divideScalar(1000)), eje: alReves(r.eje).normalize(), radioM: r.radioM / 1000 }));
+}
+
+/** Lo que el redondeo al milímetro aparta un vértice de su círculo, y lo que sobresalen las esquinas del prisma de su misma área (16 lados). */
+const REDONDEO_M = 1e-3;
+const ESQUINAS = 1.014;
+
+/** El círculo que mejor pasa por unos puntos (mínimos cuadrados), visto a lo largo de `eje`; null si van en línea. */
+function circuloPor(vs: readonly Vector3[], eje: Vector3): { centro: Vector3; radio: number } | null {
+  const u = (Math.abs(eje.x) < 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)).cross(eje).normalize();
+  const w = eje.clone().cross(u);
+  const o = vs.reduce((s, v) => s.add(v), new Vector3()).divideScalar(vs.length);
+  let [xx, xy, yy, xz, yz, zz] = [0, 0, 0, 0, 0, 0];
+  for (const v of vs) {
+    const d = v.clone().sub(o);
+    const [x, y] = [d.dot(u), d.dot(w)];
+    const z = x * x + y * y;
+    (xx += x * x), (xy += x * y), (yy += y * y), (xz += x * z), (yz += y * z), (zz += z);
+  }
+  const det = xx * yy - xy * xy;
+  if (det <= 1e-6 * (xx + yy) ** 2) return null;
+  const [cx, cy] = [(xz * yy - yz * xy) / (2 * det), (yz * xx - xz * xy) / (2 * det)];
+  return { centro: ajeno(o, eje).addScaledVector(u, cx).addScaledVector(w, cy), radio: Math.sqrt(zz / vs.length + cx * cx + cy * cy) };
+}
+
+/** Busca los cilindros entre las facetas y da a cada una su superficie. `redondos`: los que la pieza sabe exactos. `redondeada`: la malla va en mm enteros. */
+function superficiesDe(tris: readonly TrianguloVehiculo[], facetas: Faceta[], redondos: readonly Redondo[] = [], redondeada = false): { superficies: Superficie[]; deTriangulo: number[] } {
   const enVertice = new Map<string, number[]>();
   facetas.forEach((f, i) => {
     for (const k of f.vertices.keys()) {
@@ -182,6 +267,36 @@ function superficiesDe(tris: readonly TrianguloVehiculo[], facetas: Faceta[]): {
   const seDobla = (x: Vector3, y: Vector3) => x.dot(y) > COS_DOBLEZ[0] && x.dot(y) < COS_DOBLEZ[1];
   const de = new Array<number>(facetas.length).fill(-1);
   const superficies: Superficie[] = [];
+  const trisDe = (suyas: readonly number[]) => suyas.flatMap((x) => facetas[x]!.tris.map((t) => tris[t]!));
+  const verticesDe = (suyas: readonly number[]) => suyas.flatMap((x) => [...facetas[x]!.vertices.values()]);
+  const alturas = (vs: readonly Vector3[], eje: Vector3): [number, number] => vs.reduce<[number, number]>(([a, b], v) => [Math.min(a, v.dot(eje)), Math.max(b, v.dot(eje))], [Infinity, -Infinity]);
+  for (const c of redondos) {
+    const centro = ajeno(c.o, c.eje);
+    const hacia = (v: Vector3) => ajeno(v, c.eje).sub(centro);
+    const suya = (f: Faceta) => {
+      if (Math.abs(f.normal.dot(c.eje)) > 0.2) return false;
+      const medio = new Vector3();
+      for (const v of f.vertices.values()) {
+        const r = hacia(v);
+        if (r.length() < c.radioM - REDONDEO_M || r.length() > c.radioM * ESQUINAS + REDONDEO_M) return false;
+        medio.add(r);
+      }
+      return Math.abs(medio.normalize().dot(f.normal)) > 0.8;
+    };
+    const quedan = new Set(facetas.flatMap((f, i) => (de[i] === -1 && suya(f) ? [i] : [])));
+    for (const semilla of [...quedan]) {
+      if (!quedan.delete(semilla)) continue;
+      const suyas = [semilla];
+      for (const x of suyas) for (const y of vecinas[x]!.keys()) if (quedan.delete(y)) suyas.push(y);
+      if (suyas.length < 3) continue;
+      const vs = verticesDe(suyas);
+      const [min, max] = alturas(vs, c.eje);
+      const f0 = facetas[semilla]!;
+      const deEsta = trisDe(suyas);
+      for (const x of suyas) de[x] = superficies.length;
+      superficies.push({ tipo: 'cilindrica', tris: deEsta, centro: centro.clone().addScaledVector(c.eje, (min + max) / 2), eje: c.eje.clone(), radioM: c.radioM, largoM: max - min, hueco: hacia([...f0.vertices.values()][0]!).dot(f0.normal) < 0, areaM2: centroDe(deEsta).area });
+    }
+  }
   for (let i = 0; i < facetas.length; i++) {
     for (const [o, comunes] of vecinas[i]!) {
       if (de[i] !== -1) break;
@@ -190,32 +305,40 @@ function superficiesDe(tris: readonly TrianguloVehiculo[], facetas: Faceta[]): {
       const [p, q] = [f.vertices.get(comunes[0]!)!, f.vertices.get(comunes[1]!)!];
       const eje = q.clone().sub(p).normalize();
       if (Math.abs(eje.dot(f.normal)) > 0.05 || Math.abs(eje.dot(g.normal)) > 0.05) continue;
-      const c = circuloDe(f, g, eje, p);
+      let c = circuloDe(f, g, eje, p);
       if (!c) continue;
       const tol = Math.max(1.5e-3, c.radio * 0.01);
-      const cabe = (x: Faceta) => Math.abs(x.normal.dot(eje)) < 0.05 && [...x.vertices.values()].every((v) => Math.abs(ajeno(v, eje).distanceTo(c.centro) - c.radio) <= tol);
+      const en = (x: Faceta, k: { centro: Vector3; radio: number }) => Math.abs(x.normal.dot(eje)) < 0.05 && [...x.vertices.values()].every((v) => Math.abs(ajeno(v, eje).distanceTo(k.centro) - k.radio) <= tol);
+      const cabe = (x: Faceta) => en(x, c!);
       if (!cabe(f) || !cabe(g)) continue;
       const suyas = [i];
       const visto = new Set(suyas);
       for (const x of suyas) {
         for (const y of vecinas[x]!.keys()) {
-          if (visto.has(y) || de[y] !== -1 || !seDobla(facetas[x]!.normal, facetas[y]!.normal) || !cabe(facetas[y]!)) continue;
+          if (visto.has(y) || de[y] !== -1 || !seDobla(facetas[x]!.normal, facetas[y]!.normal)) continue;
+          if (redondeada) {
+            // Dos facetas de mm enteros no dan su círculo: se ajusta con todas las que lleva, a cada una que entra.
+            const con = circuloPor(verticesDe([...suyas, y]), eje);
+            if (!con || ![...suyas, y].every((z) => en(facetas[z]!, con))) continue;
+            c = con;
+          } else if (!cabe(facetas[y]!)) continue;
           visto.add(y);
           suyas.push(y);
         }
       }
       if (suyas.length < FACETAS_MIN) continue;
-      const deEsta = suyas.flatMap((x) => facetas[x]!.tris.map((t) => tris[t]!));
-      let [min, max, r2] = [Infinity, -Infinity, 0];
-      const vs = suyas.flatMap((x) => [...facetas[x]!.vertices.values()]);
-      for (const v of vs) (min = Math.min(min, v.dot(eje))), (max = Math.max(max, v.dot(eje))), (r2 += ajeno(v, eje).distanceToSquared(c.centro));
+      const deEsta = trisDe(suyas);
+      const vs = verticesDe(suyas);
+      const [min, max] = alturas(vs, eje);
+      const lejos = vs.map((v) => ajeno(v, eje).distanceTo(c!.centro));
+      const r2 = lejos.reduce((s, x) => s + x * x, 0);
       const f0 = facetas[i]!;
       const hueco = ajeno([...f0.vertices.values()][0]!, eje).sub(c.centro).dot(f0.normal) < 0;
       // El prisma del juego tiene la misma área que su círculo (`radioEquivalente`): de su radio a las esquinas sale el del círculo.
       const doblez = Math.acos(Math.min(1, f.normal.dot(g.normal)));
       const radioM = Math.sqrt(r2 / vs.length) * Math.sqrt(Math.sin(doblez) / doblez);
       for (const x of suyas) de[x] = superficies.length;
-      superficies.push({ tipo: 'cilindrica', tris: deEsta, centro: c.centro.clone().addScaledVector(eje, (min + max) / 2), eje, radioM, largoM: max - min, hueco, areaM2: centroDe(deEsta).area });
+      superficies.push({ tipo: 'cilindrica', tris: deEsta, centro: c.centro.clone().addScaledVector(eje, (min + max) / 2), eje, radioM, largoM: max - min, hueco, areaM2: centroDe(deEsta).area, ...(redondeada && lejos.some((x) => Math.abs(x - c!.radio) > 5e-5) ? { aproximada: true as const } : {}) });
     }
   }
   facetas.forEach((f, i) => {
@@ -284,8 +407,8 @@ function contornoDe(s: SuperficiePlana): Borde[] {
   return bordes;
 }
 
-function analizar(m: MallaPieza): FormaPieza {
-  const { superficies, deTriangulo } = superficiesDe(m.tris, facetasDe(m.tris));
+function analizar(m: MallaPieza, p: PiezaColocada): FormaPieza {
+  const { superficies, deTriangulo } = superficiesDe(m.tris, facetasDe(m.tris), p.malla ? redondosDe(p) : [], !!p.malla);
   const redondas = superficies.filter((s): s is SuperficieCilindrica => s.tipo === 'cilindrica');
   // Un trozo de círculo: sus dos puntas sobre un cilindro, de través a su eje.
   const enCirculo = ({ a, b }: Borde) =>
@@ -325,11 +448,11 @@ export function formaDePieza(d: DefinicionPieza, p: PiezaColocada): FormaPieza {
     if (p.malla) POR_MALLA.set(p.malla, suyas);
     else POR_DEF.set(d, suyas);
   }
-  const k = p.malla ? `${!!p.espejada}` : JSON.stringify([p.parametros ?? 0, p.esculpido ?? 0, !!p.espejada, p.medidas ?? 0, p.helice ?? 0, p.rueda ?? 0]);
+  const k = p.malla ? `${!!p.espejada},${!!(p.pasos ?? p.rasgos)}` : JSON.stringify([p.parametros ?? 0, p.esculpido ?? 0, !!p.espejada, p.medidas ?? 0, p.helice ?? 0, p.rueda ?? 0]);
   let f = suyas.get(k);
   if (!f) {
     if (suyas.size >= MAX_FORMAS) suyas.clear();
-    suyas.set(k, (f = analizar(mallaLocal(d, p))));
+    suyas.set(k, (f = analizar(mallaLocal(d, p), p)));
   }
   return f;
 }

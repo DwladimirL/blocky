@@ -5,6 +5,7 @@ import type { Cifra } from '../contratos/stats';
 import { puntoMasCercanoEnTriangulo } from '../editor/contacto-mallas';
 import type { TrianguloVehiculo } from '../editor/encaje-superficie';
 import { v3 } from '../vehiculo/geometria';
+import type { ClaseReferencia } from '../contratos/relaciones';
 import type { ReferenciaPuesta } from '../relaciones/referencia';
 
 /** Dos cosas son paralelas si se apartan menos que esto, en grados. */
@@ -15,6 +16,10 @@ export type ComoSeMide = 'ejes' | 'caras' | 'eje-cara' | 'recta';
 
 export interface Medida {
   como: ComoSeMide;
+  /** De qué a qué se midió. */
+  entre: [ClaseReferencia, ClaseReferencia];
+  /** Una de las dos es redonda y su eje es aproximado (`ReferenciaPuesta`). */
+  aproximada?: true;
   distanciaM: number;
   /** Los dos puntos entre los que va la raya, en el marco del vehículo. */
   desde: Vec3;
@@ -155,6 +160,8 @@ export function medir(a: ReferenciaPuesta, b: ReferenciaPuesta): Medida {
   }
   return {
     como,
+    entre: [a.clase, b.clase],
+    ...(a.aproximada || b.aproximada ? { aproximada: true as const } : {}),
     distanciaM: desde.distanceTo(hasta),
     desde: v3(desde),
     hasta: v3(hasta),
@@ -170,7 +177,8 @@ const enMm = (nombre: string, valorM: number, queLaMueve: string): Cifra => ({ n
 
 /** Las cifras de una medida para la pantalla: la distancia, el ángulo, y su ancho, alto y fondo. El ángulo sale «—» con su motivo si una de las dos es un punto. */
 export function cifrasDeMedida(m: Medida): Cifra[] {
-  const nombre = { ejes: 'De eje a eje', caras: 'De cara a cara', 'eje-cara': 'Del eje a la cara', recta: 'En línea recta, entre los dos toques' }[m.como];
+  const bordes = m.entre.filter((x) => x === 'arista').length;
+  const nombre = { ejes: ['De eje a eje', 'Del borde al eje', 'De borde a borde'][bordes]!, caras: 'De cara a cara', 'eje-cara': bordes ? 'Del borde a la cara' : 'Del eje a la cara', recta: 'En línea recta, entre los dos toques' }[m.como];
   const r = [enMm(nombre, m.distanciaM, 'Sube al alejar una pieza de la otra y baja al acercarlas.')];
   r.push({ nombre: 'Ángulo', valor: m.anguloGrados, unidad: '°', estimada: true, queLaMueve: 'Sube al inclinar una pieza respecto de la otra; 0° es paralelas.', ...(m.anguloGrados === null ? { motivo: 'un punto no mira a ningún lado' } : {}), decimales: 1 });
   ['Ancho', 'Alto', 'Fondo'].forEach((x, i) => r.push(enMm(x, Math.abs(m.porEje[i]!), 'Es la parte de la distancia que va en esa dirección del vehículo.')));

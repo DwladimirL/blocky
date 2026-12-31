@@ -2,7 +2,7 @@
 // Puro: devuelve poses; no cambia el vehículo ni crea uniones.
 import { Quaternion, Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { gradosDelGiro } from '../editor/conectores/cuadricula';
 import { conectadas } from '../editor/grupo';
 import { cuaternionDe, type BuscarDef } from '../vehiculo/geometria';
@@ -80,8 +80,8 @@ function problemaDeMedida(r: Pick<RelacionPosicion, 'tipo' | 'a' | 'b' | 'distan
 export const loQueSeAcomoda = (grafo: GrafoVehiculo, pieza: Uid): Uid[] => conectadas(grafo, [pieza]);
 
 /**
- * Una relación nueva entre dos cosas tocadas: `a`, de la pieza que se va a acomodar; `b`, de la que se queda. Comprueba que combinen y elige el sentido: dos caras quedan
- * enfrentadas; dos ejes o bordes, como estén más cerca. En `distancia` y `angulo`, sin medida toma la que hay ahora.
+ * Una relación nueva entre dos cosas tocadas: `a`, de la pieza que se va a acomodar; `b`, de la que se queda. Comprueba que combinen y elige el sentido: dos caras pegadas quedan
+ * enfrentadas; en lo demás, como ya miran (dos caras de través, enfrentadas). En `distancia` y `angulo`, sin medida toma la que hay ahora.
  */
 export function crearRelacion(
   grafo: GrafoVehiculo,
@@ -98,7 +98,8 @@ export function crearRelacion(
   if (!pa || !pb) return { ok: false, codigo: 'perdida', motivo: MOTIVOS.perdida };
   const dosCaras = a.clase === 'cara' && b.clase === 'cara';
   const coseno = pa.direccion && pb.direccion ? pa.direccion.dot(pb.direccion) : 0;
-  const sentido: 1 | -1 = dosCaras ? -1 : coseno < -1e-9 ? -1 : 1;
+  const alReves = dosCaras ? tipo === 'coincidente' || coseno < 1e-3 : coseno < -1e-9;
+  const sentido: 1 | -1 = alReves ? -1 : 1;
   const relacion: RelacionPosicion = { id, tipo, a: structuredClone(a), b: structuredClone(b), sentido };
   if (tipo === 'distancia') relacion.distanciaM = medida.distanciaM ?? Math.round(separacion(pa, pb) * 1e4) / 1e4;
   if (tipo === 'angulo') {
@@ -135,11 +136,29 @@ interface Movimiento {
   t: Vector3;
 }
 const llevar = (m: Movimiento, v: Vector3) => v.clone().applyQuaternion(m.q).add(m.t);
+function poseEn(m: Movimiento, p: PiezaColocada): Pose {
+  const v = llevar(m, new Vector3(...p.posicion));
+  const q = m.q.clone().multiply(cuaternionDe(p.rotacion)).normalize();
+  return { posicion: [v.x, v.y, v.z], giro: [q.x, q.y, q.z, q.w] };
+}
+/** El movimiento después de un cambio `[avance / escalaM, giro]`. Gira alrededor del centro de lo que se mueve, donde esté ahora. */
+function avanzado(m: Movimiento, x: readonly number[], centro: Vector3, escalaM: number): Movimiento {
+  const giro = new Vector3(x[3], x[4], x[5]);
+  const angulo = giro.length();
+  const dq = angulo > 1e-15 ? new Quaternion().setFromAxisAngle(giro.divideScalar(angulo), angulo) : new Quaternion();
+  const c = llevar(m, centro);
+  return { q: dq.clone().multiply(m.q).normalize(), t: m.t.clone().sub(c).applyQuaternion(dq).add(c).add(new Vector3(x[0], x[1], x[2]).multiplyScalar(escalaM)) };
+}
 
 export interface OpcionesResolver {
   /** Las piezas que se mueven juntas. Sin esto, la pieza `a` de la última relación y todo lo que va unido a ella. */
   mueve?: readonly Uid[];
+  /** La relación «Mismo eje» que además deja las dos cosas a la misma altura de su largo, si cabe. No la cambia: el largo sigue libre. */
+  centra?: string;
 }
+
+/** Lo que pide centrar dos ejes a lo largo: el medio de uno, en el plano de través al otro que pasa por su medio. */
+const pedidoDeCentrar = (p: Pedido): Pedido => ({ tipo: 'coincidente', a: { ...p.a, clase: 'punto', direccion: null }, b: { ...p.b, clase: 'cara' }, sentido: 1, distanciaM: 0, anguloGrados: 0 });
 
 /**
  * Acomoda lo que se mueve para que cumpla todas las relaciones que lo atan al resto, con el movimiento más corto que encuentra. Las relaciones van en el orden en que se pusieron;
@@ -174,7 +193,8 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
   const centro = piezas.reduce((c, p) => c.add(new Vector3(...p.posicion)), new Vector3()).divideScalar(piezas.length);
   // El tamaño del problema: hasta dónde llegan las referencias de lo que se mueve.
   const escalaM = Math.max(0.01, ...pedidos.map(({ p }) => (p.a.movil ? p.a : p.b).punto.distanceTo(centro)));
-  const hallado = buscarVolteando(pedidos, centro, escalaM);
+  const centrada = pedidos.find((x) => x.id === op.centra);
+  const hallado = (centrada && buscarVolteando(pedidos, centro, escalaM, [pedidoDeCentrar(centrada.p)])) ?? buscarVolteando(pedidos, centro, escalaM);
   if (!hallado) {
     const culpable = pedidos[pedidos.length - 1]!;
     const con = pedidos.slice(0, -1).filter((q) => buscarVolteando(pedidos.filter((x) => x !== q), centro, escalaM)).map((x) => x.id);
@@ -184,11 +204,7 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
 
   const { m, volteadas } = hallado;
   const poses = new Map<Uid, Pose>();
-  for (const p of piezas) {
-    const v = llevar(m, new Vector3(...p.posicion));
-    const q = m.q.clone().multiply(cuaternionDe(p.rotacion)).normalize();
-    poses.set(p.uid, { posicion: [v.x, v.y, v.z], giro: [q.x, q.y, q.z, q.w] });
-  }
+  for (const p of piezas) poses.set(p.uid, poseEn(m, p));
   const filas = (cuales: readonly Pedido[]) => filasEn(cuales, m, centro, escalaM);
   const todas = rangoYLibres(filas(pedidos.map((x) => x.p)), 6);
   // De la más nueva a la más vieja: de dos que obligan a lo mismo, sobra la que llegó después.
@@ -203,6 +219,93 @@ export function resolverRelaciones(grafo: GrafoVehiculo, def: BuscarDef, relacio
   }
   return { ok: true, poses, libertad: libertadDe(todas.libres), volteadas, sobran, perdidas };
 }
+
+/**
+ * Lo mismo que `resolverRelaciones` cuando la pieza sola no llega y lo que la espera también se puede mover: el pistón no alcanza una biela inclinada, y la biela gira para recibirlo.
+ * `grupos`: lo que se mueve, cada grupo como un cuerpo; el primero es el que se pidió. Todas las relaciones que tocan un grupo cuentan. null si no hay cómo.
+ */
+export function resolverJuntas(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], grupos: readonly (readonly Uid[])[], op: Pick<OpcionesResolver, 'centra'> = {}): { poses: Map<Uid, Pose>; volteadas: string[] } | null {
+  const grupoDe = new Map(grupos.flatMap((l, i) => l.map((u) => [u, i] as const)));
+  const pedidos: { p: Pedido; a: number; b: number }[] = [];
+  let ultimo: { id: string; p: Pedido; a: number; b: number } | null = null;
+  for (const r of relaciones) {
+    const [ga, gb] = [grupoDe.get(r.a.pieza) ?? -1, grupoDe.get(r.b.pieza) ?? -1];
+    if (r.apagada || ga === gb) continue;
+    const [a, b] = [ponerReferencia(grafo, def, r.a), ponerReferencia(grafo, def, r.b)];
+    if (!a || !b) continue;
+    const suyo = { id: r.id, p: pedidoDe(r, a, b, true), a: ga, b: gb };
+    ultimo = suyo;
+    pedidos.push(suyo);
+    if (r.id === op.centra) pedidos.push({ p: pedidoDeCentrar(suyo.p), a: ga, b: gb });
+  }
+  const final = ultimo as { id: string; p: Pedido; a: number; b: number } | null;
+  if (!final) return null;
+  const piezas = grupos.map((l) => grafo.piezas.filter((p) => l.includes(p.uid)));
+  const centros = piezas.map((l) => l.reduce((c, p) => c.add(new Vector3(...p.posicion)), new Vector3()).divideScalar(l.length));
+  const escalaM = Math.max(0.01, ...pedidos.flatMap(({ p, a, b }) => [a < 0 ? 0 : p.a.punto.distanceTo(centros[a]!), b < 0 ? 0 : p.b.punto.distanceTo(centros[b]!)]));
+  const n = 6 * grupos.length;
+  const quieto: Movimiento = { q: new Quaternion(), t: new Vector3() };
+  const ecuaciones = (alReves: boolean) => (ms: Movimiento[]): Fila[] =>
+    pedidos.flatMap((x) => {
+      const p = alReves && x.p === final.p ? { ...x.p, sentido: x.p.sentido === 1 ? (-1 as const) : (1 as const) } : x.p;
+      const mover = (l: Lado, g: number): Lado => (g < 0 ? l : { ...l, punto: llevar(ms[g]!, l.punto), direccion: l.direccion ? l.direccion.clone().applyQuaternion(ms[g]!.q) : null });
+      const [a, b] = [mover(p.a, x.a), mover(p.b, x.b)];
+      const filas: Fila[] = [];
+      for (const [g, deA] of [[x.a, true], [x.b, false]] as const) {
+        if (g < 0) continue;
+        filasDe({ ...p, a: { ...a, movil: deA }, b: { ...b, movil: !deA } }, llevar(ms[g]!, centros[g]!), escalaM).forEach((f, i) => {
+          const fila = (filas[i] ??= { r: f.r, j: new Array<number>(n).fill(0) });
+          f.j.forEach((v, k) => (fila.j[6 * g + k] = v));
+        });
+      }
+      return filas;
+    });
+  const sumar = (ms: Movimiento[], x: readonly number[]): Movimiento[] => ms.map((m, g) => avanzado(m, x.slice(6 * g, 6 * g + 6), centros[g]!, escalaM));
+  // Desde donde están; con la primera ya orientada; y con cada una de las otras girada a un lado y al otro de su eje: en su punto muerto no se sabe hacia dónde.
+  const primeros = inicios([{ ...final.p, a: { ...final.p.a, movil: final.a === 0 }, b: { ...final.p.b, movil: final.a !== 0 } }]);
+  const salidas = [...primeros.map((m) => [m, ...grupos.slice(1).map(() => quieto)])];
+  for (let g = 1; g < grupos.length; g++) {
+    const suya = pedidos.find((x) => x !== final && x.p.tipo === 'concentrica' && (x.a === g || x.b === g) && x.a !== 0 && x.b !== 0);
+    if (!suya) continue;
+    for (const lado of [0.7, -0.7]) {
+      const q = new Quaternion().setFromAxisAngle(suya.p.b.direccion!, lado);
+      const punto = suya.p.b.punto;
+      salidas.push(grupos.map((_, i) => (i === g ? { q, t: punto.clone().sub(punto.clone().applyQuaternion(q)) } : i ? quieto : primeros[1] ?? quieto)));
+    }
+  }
+  let mejor: { ms: Movimiento[]; costo: number; alReves: boolean } | null = null;
+  for (const alReves of final.p.tipo === 'concentrica' ? [false, true] : [false]) {
+    for (const inicio of salidas) {
+      const r = resolverMinimos(inicio, n, ecuaciones(alReves), sumar, { tolerancia: TOLERANCIA, iteraciones: 25, pasoMax: Array.from({ length: n }, (_, k) => (k % 6 < 3 ? Infinity : 0.5)) });
+      if (!r.ok) continue;
+      // Lo que ya estaba puesto pesa más que lo que se está poniendo; a igual costo, lo que queda más arriba.
+      const costo = r.estado.reduce((s, m, g) => {
+        const c = llevar(m, centros[g]!);
+        return s + (2 * Math.acos(Math.min(1, Math.abs(m.q.w))) + c.distanceTo(centros[g]!) / escalaM) * (g ? 1 : 0.1) - 1e-2 * (c.y / escalaM);
+      }, 0);
+      if (!mejor || costo < mejor.costo - 1e-6) mejor = { ms: r.estado, costo, alReves };
+    }
+    if (mejor) break;
+  }
+  if (!mejor) return null;
+  const { ms, alReves } = mejor;
+  return { poses: new Map(piezas.flatMap((l, g) => l.map((p) => [p.uid, poseEn(ms[g]!, p)] as const))), volteadas: alReves ? [final.id] : [] };
+}
+
+/** Cuánto le queda libre a lo que se mueve, donde está ahora: sin acomodarlo. Con piezas guardadas en décimas de milímetro, dos relaciones cumplidas pueden no caber al micrómetro. */
+export function libertadDondeEsta(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[], mueve: readonly Uid[]): Libertad {
+  const pedidos = relaciones.flatMap((r) => {
+    const va = mueve.includes(r.a.pieza);
+    const [a, b] = [ponerReferencia(grafo, def, r.a), ponerReferencia(grafo, def, r.b)];
+    return r.apagada || va === mueve.includes(r.b.pieza) || !a || !b ? [] : [pedidoDe(r, a, b, va)];
+  });
+  const piezas = grafo.piezas.filter((p) => mueve.includes(p.uid));
+  const centro = piezas.reduce((c, p) => c.add(new Vector3(...p.posicion)), new Vector3()).divideScalar(Math.max(1, piezas.length));
+  const escalaM = Math.max(0.01, ...pedidos.map((p) => (p.a.movil ? p.a : p.b).punto.distanceTo(centro)));
+  return libertadDe(rangoYLibres(pedidos.flatMap((p) => filasDe(p, centro, escalaM)), 6, CASI_NADA).libres);
+}
+/** Con las piezas en su sitio a medio milímetro o 0,1°, lo que las ecuaciones se apartan entre sí no llega a esto. */
+const CASI_NADA = 2e-2;
 
 /** Hasta aquí una relación se da por cumplida al mirarla: medio milímetro, o 0,1° (la posición de una pieza se guarda redondeada). */
 const CUMPLE_M = 5e-4;
@@ -244,10 +347,10 @@ interface PedidoDe {
  * `buscar`, y si no caben, otra vez volteando ejes y bordes: su sentido lo eligió la cercanía, no la persona. Primero todos (la pieza entera al revés) y después de a uno. Deja
  * los pedidos como los recibió.
  */
-function buscarVolteando(pedidos: readonly PedidoDe[], centro: Vector3, escalaM: number): { m: Movimiento; volteadas: string[] } | null {
+function buscarVolteando(pedidos: readonly PedidoDe[], centro: Vector3, escalaM: number, ademas: readonly Pedido[] = []): { m: Movimiento; volteadas: string[] } | null {
   const lineas = pedidos.filter(({ p }) => p.tipo !== 'angulo' && p.a.direccion && p.b.direccion && p.a.clase !== 'cara' && p.b.clase !== 'cara');
   for (const cuales of [[], ...(lineas.length ? [lineas] : []), ...(lineas.length > 1 ? lineas.map((x) => [x]) : [])]) {
-    const m = buscar(pedidos.map((x) => (cuales.includes(x) ? { ...x.p, sentido: x.p.sentido === 1 ? -1 : 1 } : x.p)), centro, escalaM);
+    const m = buscar([...ademas, ...pedidos.map((x): Pedido => (cuales.includes(x) ? { ...x.p, sentido: x.p.sentido === 1 ? -1 : 1 } : x.p))], centro, escalaM);
     if (m) return { m, volteadas: cuales.map((x) => x.id) };
   }
   return null;
@@ -255,14 +358,7 @@ function buscarVolteando(pedidos: readonly PedidoDe[], centro: Vector3, escalaM:
 
 /** El movimiento que cumple todos los pedidos, o null. Prueba desde donde está, desde la orientación que pide la última y desde sus medias vueltas, y se queda con el más corto. */
 function buscar(pedidos: readonly Pedido[], centro: Vector3, escalaM: number): Movimiento | null {
-  const sumar = (m: Movimiento, x: readonly number[]): Movimiento => {
-    const giro = new Vector3(x[3], x[4], x[5]);
-    const angulo = giro.length();
-    const dq = angulo > 1e-15 ? new Quaternion().setFromAxisAngle(giro.divideScalar(angulo), angulo) : new Quaternion();
-    // Gira alrededor del centro de lo que se mueve, donde esté ahora.
-    const c = llevar(m, centro);
-    return { q: dq.clone().multiply(m.q).normalize(), t: m.t.clone().sub(c).applyQuaternion(dq).add(c).add(new Vector3(x[0], x[1], x[2]).multiplyScalar(escalaM)) };
-  };
+  const sumar = (m: Movimiento, x: readonly number[]) => avanzado(m, x, centro, escalaM);
   let mejor: { m: Movimiento; costo: number } | null = null;
   for (const inicio of inicios(pedidos)) {
     const r = resolverMinimos(inicio, 6, (m) => filasEn(pedidos, m, centro, escalaM), sumar, { tolerancia: TOLERANCIA, iteraciones: 80, pasoMax: [Infinity, Infinity, Infinity, 0.8, 0.8, 0.8] });
@@ -299,7 +395,13 @@ function inicios(pedidos: readonly Pedido[]): Movimiento[] {
     // Ya alineada, dos medias vueltas: sobre su dirección, y de través (la vuelta entera de la pieza).
     for (const eje of [destino, deTraves(destino)]) r.push(girar(media(eje).multiply(alinear), eje, mio.punto));
   }
-  return r;
+  // Varias relaciones con la misma cara piden lo mismo: un arranque basta.
+  const vistos = new Set<string>();
+  return r.filter(({ q, t }) => {
+    const signo = q.w < 0 ? -1 : 1;
+    const clave = [q.x * signo, q.y * signo, q.z * signo, q.w * signo, t.x, t.y, t.z].map((x) => Math.round(x * 1e5)).join();
+    return !vistos.has(clave) && vistos.add(clave);
+  });
 }
 
 /** Las piezas del vehículo donde las dejó `poses`. `rotacion` en grados, con tres decimales. No rehace uniones: eso es de quien guarda el cambio. */

@@ -473,7 +473,7 @@ export class SesionMover {
 
   // ——— Lo que se lee ———
 
-  /** «Pistón 4 · bajó 80 de 80 mm», «Cigüeñal · 124°». */
+  /** «Pistón 4 · bajó 80 de 80 mm», «Cigüeñal · 124°» (hacia atrás, «−34°»). Con más de un movimiento libre, los grados si giró y los mm si solo se corrió. */
   texto(uid: Uid): string {
     const nombre = nombreAlMover(this.parte, this.def, uid);
     const m = this.agarre?.uid === uid ? this.agarre.medido : null;
@@ -489,7 +489,8 @@ export class SesionMover {
       const desdeAlto = vertical === camino.dir.y > 0 ? camino.max - s : s - camino.min;
       return `${nombre} · ${vertical ? 'bajó' : 'corrió'} ${mm(desdeAlto)} de ${total} mm`;
     }
-    if (camino?.tipo === 'circulo') return `${nombre} · ${m!.sigue || m!.cerrado ? ((Math.round(grados) % 360) + 360) % 360 : Math.abs(Math.round(grados))}°`;
+    const giro = Math.round(grados) % 360;
+    if (camino?.tipo === 'circulo' || Math.abs(Math.round(grados)) >= 1) return `${nombre} · ${giro < 0 ? '−' : ''}${Math.abs(giro)}°`;
     const c = this.corrida(uid);
     return `${nombre} · corrió ${mm(c.ahora.distanceTo(c.armada))} mm`;
   }

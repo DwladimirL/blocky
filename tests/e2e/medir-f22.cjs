@@ -49,8 +49,14 @@ async function probar(nav, t) {
   const piezas = () => page.evaluate(() => JSON.stringify(window.__blocky.estado().grafo.piezas));
   const pulsar = async (s) => {
     const l = page.locator(`${s} >> visible=true`).first();
-    if (t.tactil) await l.tap({ timeout: 6000 });
-    else await l.click({ timeout: 6000 });
+    if (t.tactil) {
+      // Sin GPU, `locator.tap` se cansa de esperar a que el botón se quede quieto: se toca en su centro, y que esté a la vista y nada lo tape se comprueba igual.
+      await l.scrollIntoViewIfNeeded({ timeout: 6000 });
+      const c = await l.boundingBox({ timeout: 6000 });
+      const [x, y] = [c.x + c.width / 2, c.y + c.height / 2];
+      if (!(await l.evaluate((e, q) => e.contains(document.elementFromPoint(q[0], q[1])), [x, y]))) throw new Error(`${s}: algo lo tapa`);
+      await page.touchscreen.tap(x, y);
+    } else await l.click({ timeout: 6000 });
     await esperar(150);
   };
   /** Toca un punto del vehículo, en metros. */
