@@ -23,7 +23,7 @@ export const DE_ARMAR = {
 } as const satisfies Partial<DefinicionPieza>;
 
 /** Las del juego chico que no se ajustan. Las demás se reconocen por sus medidas. */
-const DE_UNA_MEDIDA: ReadonlySet<string> = new Set(['pasador', 'casquillo']);
+const DE_UNA_MEDIDA: ReadonlySet<string> = new Set(['pasador', 'casquillo', 'collarin', 'brida-chica']);
 
 /** ¿Es una pieza del juego chico (o de motor)? Encaja con botones cada 25 mm, y el imán y el choque van a su escala (D-149). Las de antes de F17, nunca. Pura. */
 export function esChica(d: Pick<DefinicionPieza, 'id' | 'medidas' | 'segunMedidas' | 'acople'>): boolean {

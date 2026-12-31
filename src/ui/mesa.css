@@ -20,10 +20,14 @@
 .bl-mesa-nombre form .bl-boton { min-height: var(--touch-min); }
 .bl-mesa-nombre__ayuda { position: absolute; left: 0; top: calc(100% + var(--space-1)); z-index: var(--z-sheet); margin: 0; padding: var(--space-1) var(--space-3); width: max-content; max-width: 320px; font-size: 13px; line-height: 18px; background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-m); }
 
-/* La paleta: la misma que la del taller (`paleta.css`), con sus dos grupos. En el iPad vertical las 11 caben a la vez. */
+/* La paleta: la misma que la del taller (`paleta.css`), con sus dos grupos. En el iPad vertical y en una laptop de 800 de alto las 13 caben a la vez. */
 .bl-herramienta svg { display: block; }
 body[data-clase="M"] .bl-mesa-paleta { justify-content: safe center; }
-body[data-clase="M"] .bl-mesa-paleta .bl-paleta-piezas > .bl-herramienta { width: 70px; min-width: 70px; }
+body[data-clase="M"] .bl-mesa-paleta .bl-paleta-piezas > .bl-herramienta { width: 62px; min-width: 62px; padding-inline: 0; }
+@media (max-height: 840px) {
+  body[data-clase="A"] .bl-mesa-paleta:not([data-buscando]) .bl-paleta-piezas { gap: 1px; }
+  body[data-clase="A"] .bl-mesa-paleta:not([data-buscando]) .bl-paleta-grupo { padding: 0; }
+}
 body[data-clase="M"] .bl-herramienta svg, body[data-compacto] .bl-herramienta svg { margin: 0 auto; }
 
 /* El panel del conjunto. */

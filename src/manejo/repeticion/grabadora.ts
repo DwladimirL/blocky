@@ -10,6 +10,7 @@ import { DURACION_REPETICION_S, MINIMO_REPETICION_S, TOPE_REPETICION_BYTES, type
 import { NEUTRO, type TelemetriaTransmision } from '../../contratos/transmision';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { SeccionCorte } from '../../render/motor-corte';
+import { llevaCaja } from '../../transmision';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { Sucesos } from './eventos';
 
@@ -376,7 +377,7 @@ export class GrabadoraPrueba {
       { cuerpos: sim.cantidadCuerpos, cuerposMax: o.grafo.piezas.length, ...(o.topeBytes !== undefined ? { topeBytes: o.topeBytes } : {}) },
       { cuerpoDe, clima: o.clima ?? null },
       [...(sim.uidsArmados ?? [])],
-      o.grafo.piezas.some((p) => o.def(p.tipo)?.piezaTransmision?.papel === 'caja'),
+      llevaCaja(o.grafo, o.def),
     );
     this.signos = helices.map((uid) => signoGiroHelice(sentidoDeHelice(o.grafo.piezas.find((p) => p.uid === uid) ?? {})));
     this.giros = new Float64Array(helices.length);
