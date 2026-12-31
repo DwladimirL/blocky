@@ -209,7 +209,7 @@ function aplicarLista(base: MallaPieza, lista: readonly Rasgo[], reparto: Repart
     const buscar = new Buscador(t);
     const primero = quedan[0]!;
     const region = buscar.de(primero);
-    if (!region) return { ok: false, rasgo: primero.id, motivo: 'ya no está sobre una cara de la pieza' };
+    if (!region) return { ok: false, rasgo: primero.id, motivo: 'ya no está sobre una cara de la pieza', sinCara: true };
     const grupo = quedan.filter((x) => x === primero || (dot(x.plano.normal, region.n) > 0.99 && buscar.de(x) === region));
     quedan = quedan.filter((x) => !grupo.includes(x));
     for (const x of grupo) {
@@ -381,8 +381,8 @@ export function idLibre(lista: readonly Rasgo[]): string {
 
 export type CambioRasgo = Partial<Pick<Rasgo, 'centroMm' | 'giroGrados' | 'forma' | 'hondoMm'>> & { atravesar?: boolean };
 
-/** Los dibujos hechos sobre el piso o la tapa de otro (y los de encima de ellos). */
-function encimaDe(lista: readonly Rasgo[], id: string): Set<string> {
+/** Los dibujos hechos sobre el piso o la tapa de otro (y los de encima de ellos). Pura. */
+export function encimaDe(lista: readonly Rasgo[], id: string): Set<string> {
   const out = new Set<string>();
   const cola = [id];
   while (cola.length) {

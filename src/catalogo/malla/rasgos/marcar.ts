@@ -24,7 +24,7 @@ export interface Marca {
   atravesar: boolean;
 }
 
-export type FallaMarca = { ok: false; rasgo?: string; motivo: string; rechazo?: RechazoDibujo };
+export type FallaMarca = { ok: false; rasgo?: string; motivo: string; rechazo?: RechazoDibujo; /** El dibujo no está sobre ninguna cara: no es que no quepa. */ sinCara?: true };
 
 /** La retícula de una cara: sus dos ejes y cómo volver al plano. */
 class PlanoReticula {
