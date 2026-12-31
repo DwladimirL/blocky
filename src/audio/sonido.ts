@@ -83,10 +83,11 @@ export class Sonido {
   }
 
   private cambiar(p: PreferenciaSonido): void {
-    this.pref = { volumen: acotar(p.volumen, 0, 1), silencio: p.silencio };
+    this.pref = { volumen: acotar(p.volumen, 0, 1), silencio: p.silencio, viento: p.viento };
     guardarPreferencia(this.entorno.almacen, this.pref);
     if (this.voces) {
       this.voces.general.gain.setTargetAtTime(this.pref.silencio ? 0 : this.pref.volumen, this.voces.ac.currentTime, 0.02);
+      if (!this.pref.viento) this.voces.viento.fijar(0);
       if (this.pref.silencio) void this.voces.ac.suspend().catch(() => undefined);
     }
     if (!this.pref.silencio) this.asegurar();
@@ -106,6 +107,11 @@ export class Sonido {
   /** Volumen general, de 0 a 1 (se guarda). */
   fijarVolumen(volumen: number): void {
     this.cambiar({ ...this.pref, volumen });
+  }
+
+  /** Prende o apaga el viento al manejar (se guarda). */
+  alternarViento(): void {
+    this.cambiar({ ...this.pref, viento: !this.pref.viento });
   }
 
   /** El motor a `rpm` con `carga` (0 a 1) y `cilindros` (0 = eléctrico); `rpm` null lo calla (no hay motor). */
@@ -134,9 +140,9 @@ export class Sonido {
     this.voces?.cinta.fijar(velocidadMs);
   }
 
-  /** El viento a `velocidadMs` (por debajo de 5 m/s no suena). */
+  /** El viento a `velocidadMs` (por debajo de 5 m/s, o apagado, no suena). */
   viento(velocidadMs: number): void {
-    this.voces?.viento.fijar(velocidadMs);
+    this.voces?.viento.fijar(this.pref.viento ? velocidadMs : 0);
   }
 
   /** Un clic suave de la interfaz. */

@@ -2,8 +2,9 @@
 import { dosCiguenales, esGiratoria, esOpuesto, esTriangulo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor, type TipoCompresor } from './modelo';
 import type { ResultadoMotor } from './calculo';
 import { cojeraDe, encendidos, pulsos, seguidos } from './encendido';
-import { caracterDe, conPerillas, mezclaDe, tamanoCilindro, type IdMezcla, type Perillas } from './caracter';
+import { AIRES_NORMALES, caracterDe, conAires, conPerillas, mezclaDe, tamanoCilindro, type Aires, type IdMezcla, type Perillas } from './caracter';
 import type { ConfigSonido, VozCompresor } from './sintesis';
+import { MESA_NORMAL, acercaSola, conMicrofono, mezclaCapas, type Mesa } from './capas';
 import { llevaElectrico } from './electrico';
 import { puntaMs } from './giratoria';
 import { valvulaMm } from './valvulas';
@@ -30,12 +31,15 @@ function vozValvulas(c: ConfigMotor): ConfigSonido['valvulas'] {
   return c.mando === 'varillas' ? { nivel: 0.055 * grande, hz: 2100 / grande ** 0.5, duraS: 0.0022 } : null;
 }
 
-export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto'): ConfigSonido {
+export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perillas, mezcla: IdMezcla | 'auto' = 'auto', aires: Aires = AIRES_NORMALES, mesa: Mesa = MESA_NORMAL): ConfigSonido {
   const es = encendidos(c);
+  const suyo = caracterDe(c, mezcla === 'auto' ? mezclaDe(c) : mezcla);
   return {
     cilindros: pulsos(c).map((e) => ({ enciende: e.enciende, bancada: e.bancada, duerme: e.duerme })),
     rpmCorte: c.rpmCorte,
-    caracter: conPerillas(caracterDe(c, mezcla === 'auto' ? mezclaDe(c) : mezcla), perillas),
+    caracter: conMicrofono(conAires(conPerillas(suyo, perillas), aires), mesa.microfono),
+    capas: mezclaCapas(mesa, suyo.aspiracion),
+    sola: acercaSola(mesa),
     temblor: r.temblor,
     cojera: cojeraDe(c),
     tubosParejos: c.tubosParejos,
@@ -47,12 +51,14 @@ export function configSonido(c: ConfigMotor, r: ResultadoMotor, perillas: Perill
     electrico: vozElectrica(c),
     valvulas: vozValvulas(c),
     // Una hélice de cilindros: el ruido crece mucho más rápido que las vueltas.
-    aspas: esGiratoria(c) ? { cuantas: c.cilindros, nivel: Math.min(0.5, 0.17 * (puntaMs(c, c.rpmCorte) / 74) ** 2.5) } : null,
+    aspas: esGiratoria(c) && aires.helice ? { cuantas: c.cilindros, nivel: Math.min(0.5, 0.17 * (puntaMs(c, c.rpmCorte) / 74) ** 2.5) } : null,
     cambioLento: Math.min(1, Math.max(0, (c.cambioMs - 60) / 240)),
     diesel: c.combustible === 'diesel',
     turbo: llevaTurbo(c),
     compresor: llevaCompresor(c) ? VOCES[c.compresorTipo] : null,
     nivelSoplador: perillas.soplador,
+    siseo: aires.soplador ? 1 : 0,
+    soplo: aires.soplo ? 1 : 0,
     turboTamano: c.turboTamano,
     arranqueHz: Math.min(2200, Math.max(700, 1240 / tamanoCilindro(c) ** 0.25)),
   };

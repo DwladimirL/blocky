@@ -17,7 +17,7 @@ const TAMANOS = [
 ].filter((t) => !process.env.SOLO || t.id.includes(process.env.SOLO));
 /** Lo que pide el encargo. */
 const TOPE = { taller: 12, mesa: 11, escenaLibre: 0.6, previaMs: 8, sobreElDedoPx: 64 };
-const CHICAS = ['motor-bloque', 'motor-ciguenal', 'motor-biela', 'motor-piston', 'motor-culata', 'motor-volante', 'viga-chica', 'eje-chico', 'pasador', 'casquillo', 'engranaje-chico'];
+const CHICAS = ['motor-bloque', 'motor-ciguenal', 'motor-biela', 'motor-piston', 'motor-culata', 'motor-volante', 'viga-chica', 'eje-chico', 'pasador', 'casquillo', 'engranaje-chico', 'collarin', 'brida-chica'];
 const fallas = [];
 const cifras = [];
 
@@ -128,7 +128,7 @@ async function probar(nav, t) {
   // — M1: la paleta del taller —
   const enTaller = await page.evaluate(() => [...document.querySelectorAll('.bl-paleta:not([hidden]) [data-pieza]')].map((b) => b.dataset.pieza));
   afirmar(enTaller[0] === 'boceto' && enTaller.at(-1) === 'piezas-chicas', `M1: «Piezas chicas» es la última (F18, D-166) y Boceto la primera (${enTaller[0]} … ${enTaller.at(-1)})`);
-  afirmar(!CHICAS.some((c) => enTaller.includes(c)), 'M1: las 11 chicas no están en la paleta del taller');
+  afirmar(!CHICAS.some((c) => enTaller.includes(c)), 'M1: las chicas no están en la paleta del taller');
   const n1 = await page.evaluate(primerNivel);
   afirmar(n1.length <= TOPE.taller, `primer nivel del taller: ${n1.length} (tope ${TOPE.taller})`);
   await foto('M1');
@@ -147,7 +147,7 @@ async function probar(nav, t) {
     const r = p.getBoundingClientRect();
     return [...p.querySelectorAll('[data-pieza]')].map((b) => ({ id: b.dataset.pieza, r: b.getBoundingClientRect() })).map(({ id, r: b }) => ({ id, entra: b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1, toca: b.width >= 44 && b.height >= 44 }));
   });
-  afirmar(paleta.length === 11 && paleta.every((b) => b.entra && b.toca && CHICAS.includes(b.id)), `M3: las 11 piezas a la vista sin desplazar (${paleta.filter((b) => !b.entra || !b.toca).map((b) => b.id).join(', ') || 'todas'})`);
+  afirmar(paleta.length === CHICAS.length && paleta.every((b) => b.entra && b.toca && CHICAS.includes(b.id)), `M3: las ${CHICAS.length} piezas a la vista sin desplazar (${paleta.filter((b) => !b.entra || !b.toca).map((b) => b.id).join(', ') || 'todas'})`);
   const libre = await page.evaluate(() => {
     const z = window.__blocky.escena.zonaReservada;
     return ((innerWidth - z.izquierda - z.derecha) * (innerHeight - z.arriba - z.abajo)) / (innerWidth * innerHeight);

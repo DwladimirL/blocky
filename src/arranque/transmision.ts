@@ -94,7 +94,8 @@ export function registrarTransmision(ctx: Contexto): void {
     },
     poner,
     reparar: (uid) => {
-      taller.repararDano([uid]);
+      // Mi caja se repara entera: su fila es de todas sus piezas.
+      taller.repararDano(vista?.armada?.includes(uid) ? [...vista.armada] : [uid]);
     },
     aLaMedida: (uid) => {
       const g = reparar(modelo.grafo, [uid]).grafo;
@@ -174,6 +175,7 @@ export function registrarTransmision(ctx: Contexto): void {
     if (!vista && deAntes) panel.ver('vehiculo');
     const freno = loQueFalta?.de === grafo() && !loQueFalta.puestas.length ? textoDelFreno(loQueFalta) : null;
     panel.mostrar(vista, { conKit: conKit(), freno });
+    raiz.querySelector('.bl-camino [data-pieza="caja"]')?.toggleAttribute('data-armada', !!vista?.armada);
     dibujar();
   };
 

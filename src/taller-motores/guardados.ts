@@ -1,7 +1,7 @@
 // Taller de motores (F21) · «Mis motores» en este navegador. Si no deja guardar (ventana privada), todo sigue y se avisa.
 import { CLAVES_TRANSMISION, type ConfigTransmision } from './transmision';
 import { copiar, motorBase, normalizar, type ConfigMotor } from './modelo';
-import { MEZCLAS, PERILLAS_NORMALES, type ClavePerilla, type IdMezcla, type Perillas } from './caracter';
+import { AIRES_NORMALES, MEZCLAS, PERILLAS_NORMALES, type Aires, type ClaveAire, type ClavePerilla, type IdMezcla, type Perillas } from './caracter';
 import type { Lugar } from './sonido';
 
 export const CLAVE_MIOS = 'blocky.motores';
@@ -73,6 +73,7 @@ export interface AjustesSonido {
   /** El carácter de base: el que le toca al motor o uno elegido. */
   mezcla: IdMezcla | 'auto';
   perillas: Perillas;
+  aires: Aires;
 }
 
 export function leerAjustes(a: Almacen | null): AjustesSonido {
@@ -82,11 +83,14 @@ export function leerAjustes(a: Almacen | null): AjustesSonido {
     const x = v.perillas?.[k];
     if (typeof x === 'number' && Number.isFinite(x)) perillas[k] = Math.min(2, Math.max(0, x));
   }
+  const aires = { ...AIRES_NORMALES };
+  for (const k of Object.keys(aires) as ClaveAire[]) if (typeof v.aires?.[k] === 'boolean') aires[k] = v.aires[k];
   return {
     volumen: typeof v.volumen === 'number' && Number.isFinite(v.volumen) ? Math.min(1, Math.max(0, v.volumen)) : 0.8,
     lugar: v.lugar === 'garaje' || v.lugar === 'tunel' ? v.lugar : 'aire',
     mezcla: typeof v.mezcla === 'string' && v.mezcla in MEZCLAS ? v.mezcla : 'auto',
     perillas,
+    aires,
   };
 }
 export const guardarAjustes = (a: Almacen | null, v: AjustesSonido) => escribir(a, CLAVE_AJUSTES, v);

@@ -33,6 +33,25 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+/* Apagado: tachado, no solo más claro. */
+.bl-sonido__viento {
+  position: relative;
+}
+.bl-sonido__viento[aria-pressed='false']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 28px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--surface-raised);
+  transform: rotate(-45deg);
+}
+.bl-sonido--silencio .bl-sonido__viento {
+  display: none;
+}
 .bl-sonido__volumen {
   width: 96px;
   min-height: var(--touch-min);

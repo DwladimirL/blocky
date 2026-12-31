@@ -129,6 +129,7 @@ describe('detalles del teclado', () => {
   });
   it('ningún sistema fuera de src/entrada/ escucha keydown del teclado del taller para el gizmo (las teclas pasan por la entrada)', async () => {
     const { readFileSync } = await import('node:fs');
-    for (const f of ['src/render/gizmo.ts', 'src/render/escena.ts']) expect(readFileSync(f, 'utf8')).not.toMatch(/keydown|keyup/);
+    const { fuenteDe } = await import('../partir/fuente');
+    for (const texto of [readFileSync('src/render/gizmo.ts', 'utf8'), fuenteDe('src/render/escena.ts')]) expect(texto).not.toMatch(/keydown|keyup/);
   });
 });

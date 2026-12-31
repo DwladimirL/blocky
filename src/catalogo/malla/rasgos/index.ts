@@ -10,6 +10,7 @@ export {
   cambiaElChoque,
   cambiarRasgo,
   contornosEnPieza,
+  encimaDe,
   formaDePartida,
   hondoMaximo,
   idLibre,

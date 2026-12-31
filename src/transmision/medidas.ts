@@ -14,6 +14,7 @@ import { masaDiferencialKg } from '../taller-motores/transmision/diferencial';
 import { aLaMedida, type ConfigTransmision } from '../taller-motores/transmision';
 import { colliderEscalado, medidasLocales, type BuscarDef } from '../vehiculo/geometria';
 import { arbolesDeGiro } from './arbol';
+import { conCajasArmadas } from './caja-armada';
 import { datosDeMotor } from './motores';
 
 /** La de F21 más la reversa, que allá no existe. Los campos de una pieza que falta son los de la transmisión base. */
@@ -23,7 +24,8 @@ export type ConfigArmada = ConfigTransmision & { reversa: number };
 export const A_UNA_SALIDA: Record<TipoDiferencial, number> = { abierto: 0.5, autoblocante: 2.5 / 3.5, bloqueado: 1 };
 
 /** La configuración de cada pieza del camino de un motor: el acople, la caja, los cardanes y los diferenciales. Vale también con el camino incompleto. */
-export function medidasDeTransmision(arbol: ArbolGiro, grafo: GrafoVehiculo, def: BuscarDef): Map<Uid, ConfigArmada> {
+export function medidasDeTransmision(arbol: ArbolGiro, entrada: GrafoVehiculo, catalogo: BuscarDef): Map<Uid, ConfigArmada> {
+  const { grafo, def } = conCajasArmadas(entrada, catalogo);
   const { parMaxNm, rpmCorte } = datosDeMotor(grafo, def, arbol.motor);
   const piezas = new Map(grafo.piezas.map((p) => [p.uid, p]));
   const r = new Map<Uid, ConfigArmada>();
@@ -42,7 +44,8 @@ export function medidasDeTransmision(arbol: ArbolGiro, grafo: GrafoVehiculo, def
       aMano = { ...aMano, ...Object.fromEntries(CAMPOS_A_LA_MEDIDA.flatMap((c) => (p.transmision?.[c] === undefined ? [] : [[c, p.transmision[c]]]))) };
       if (n.papel === 'cardan') t.cardanLargoM = Math.min(LARGO_CARDAN_M.max, Math.max(LARGO_CARDAN_M.min, Math.max(...medidasLocales(colliderEscalado(d, p)))));
     }
-    const entran = marchas ?? [...t.marchas, t.reversa];
+    // Una caja armada puede no tener reversa: va en 0 y no carga a nadie.
+    const entran = marchas ?? [...t.marchas, t.reversa].filter((m) => m > 0);
     const c: ConfigArmada = { ...aLaMedida({ ...t, marchas: [...entran] }, parMaxNm, rpmCorte), marchas: [...t.marchas], ...aMano };
     for (const n of linea) r.set(n.pieza, c);
     const ultimo = linea.at(-1)!;
@@ -72,7 +75,13 @@ function masaDePiezaKg(d: DefinicionPieza, c: ConfigArmada): number {
 export function masasDeTransmisionKg(grafo: GrafoVehiculo, def: BuscarDef): Map<Uid, number> {
   const r = new Map<Uid, number>();
   const tipos = new Map(grafo.piezas.map((p) => [p.uid, p.tipo]));
-  for (const a of arbolesDeGiro(grafo, def)) for (const [uid, c] of medidasDeTransmision(a, grafo, def)) r.set(uid, masaDePiezaKg(def(tipos.get(uid)!)!, c));
+  for (const a of arbolesDeGiro(grafo, def)) {
+    for (const [uid, c] of medidasDeTransmision(a, grafo, def)) {
+      const d = def(tipos.get(uid)!)!;
+      // Una caja armada no sale: ya pesan sus piezas.
+      if (d.piezaTransmision) r.set(uid, masaDePiezaKg(d, c));
+    }
+  }
   return r;
 }
 

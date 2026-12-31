@@ -11,7 +11,7 @@ import { cajaPieza, medidasLocales, colliderEscalado, type BuscarDef } from '../
 import { nuevoUid } from '../../vehiculo/modelo';
 import { conQueChoca, type ExtrasPieza } from '../candidata';
 import { grafoConMano, type CandidataMano } from './candidatas';
-import { alDiaTransmision, anguloDeCardan, bridaDe, cadenasDe, Cambio, conSuTamano, encadenar, paresDeRuedas, parejasDeBridas, ponerSemiejes, ruedasLibres, semiejesDe, type BridaPuesta, type Cadena, type ParDeRuedas } from './cadena';
+import { alDiaTransmision, anguloDeCardan, bridaDe, bridaDeCadena, cadenasDe, Cambio, configDe, conSuTamano, encadenar, paresDeRuedas, parejasDeBridas, ponerSemiejes, ruedasLibres, semiejesDe, type BridaPuesta, type Cadena, type ParDeRuedas } from './cadena';
 
 /** Lo que se dice de la pieza en la mano. Además de lo del contrato: `espacio`, no hay largo entre el motor y las ruedas. */
 export type AvisoTransmision = AvisoAlColocar | { codigo: 'espacio'; faltaM: number; /** Cuáles ruedas y hacia dónde mover el motor. */ ruedas: 'atrás' | 'adelante'; mover: 'adelanta' | 'atrasa' };
@@ -79,7 +79,7 @@ function candidata(g: GrafoVehiculo, nuevo: GrafoVehiculo, def: BuscarDef, uid: 
 /** A lo largo del giro del motor, cuánto hay de su brida al eje de unas ruedas y cuánto piden las piezas, en m. */
 function sitioHasta(g: GrafoVehiculo, def: BuscarDef, cadena: Cadena, par: ParDeRuedas): { hayM: number; pideM: number } {
   const medio = par.a.posicion.clone().add(par.b.posicion).multiplyScalar(0.5);
-  const config = configDeCadena(g, def, cadena.motor.pieza, cadena.puestas);
+  const config = configDe(g, def, cadena.motor.pieza, cadena);
   return { hayM: medio.sub(cadena.motor.posicion).dot(cadena.motor.normal), pideM: LARGO_ACOPLE_M + largoDeCajaM(config.marchas.length) + LARGO_CARDAN_M.min + LADO_TRANSMISION_M / 2 };
 }
 
@@ -110,7 +110,7 @@ function sitioEnBrida(g: GrafoVehiculo, def: BuscarDef, cadena: Cadena, papel: '
   const c = new Cambio(g);
   const p = suelto(g, tipo, extras);
   c.poner(p);
-  encadenar(c, def, { motor: cadena.motor, puestas: { ...cadena.puestas, [papel]: p.uid } }, new Set(papel === 'acople' ? ['acople', 'caja', 'cardan'] : ['caja', 'cardan']));
+  encadenar(c, def, { ...cadena, puestas: { ...cadena.puestas, [papel]: p.uid } }, new Set(papel === 'acople' ? ['acople', 'caja', 'cardan'] : ['caja', 'cardan']));
   const aviso = faltaEspacio(g, def, cadena);
   const cand = candidata(g, c.fin(), def, p.uid, antes, aviso);
   return { clave: `${antes.pieza}/${antes.brida}`, pieza: antes.pieza, brida: antes.brida, candidata: cand, enMano: { papel, aviso, semiejes: 0, largoM: null, grados: null }, centro: new Vector3(...cand.pieza.posicion) };
@@ -123,9 +123,9 @@ function sitioEntreRuedas(g: GrafoVehiculo, def: BuscarDef, cadena: Cadena | nul
   const puestas = { ...cadena?.puestas, diferencial: uid };
   let p: PiezaColocada = { ...suelto(g, tipo, extras), uid };
   c.poner(p);
-  p = conSuTamano(def, p, configDeCadena(c.grafo, def, cadena?.motor.pieza ?? null, puestas));
+  p = conSuTamano(def, p, configDe(c.grafo, def, cadena?.motor.pieza ?? null, { ...cadena, puestas }));
   const medio = par.a.posicion.clone().add(par.b.posicion).multiplyScalar(0.5);
-  const desde = cadena && (bridaDe(def, g.piezas.find((x) => x.uid === cadena.puestas.caja), 'z-') ?? bridaDe(def, g.piezas.find((x) => x.uid === cadena.puestas.acople), 'z-') ?? cadena.motor);
+  const desde = cadena && (bridaDeCadena(g, def, cadena, 'caja', 'z-') ?? bridaDeCadena(g, def, cadena, 'acople', 'z-') ?? cadena.motor);
   // Hacia el motor, en llano y atravesado a las ruedas.
   const lado = new Vector3(0, 1, 0).cross(par.eje);
   if (lado.lengthSq() < 0.5) return null;
@@ -149,7 +149,7 @@ function sitioEntreRuedas(g: GrafoVehiculo, def: BuscarDef, cadena: Cadena | nul
   const sosten = quienSostiene(g, def, par, p);
   if (sosten) c.grafo.uniones.push({ ...sosten, uid: nuevoUid(c.grafo, 'u') });
   const semiejes = ponerSemiejes(c, def, uid);
-  if (cadena) encadenar(c, def, { motor: cadena.motor, puestas }, new Set(['cardan']));
+  if (cadena) encadenar(c, def, { ...cadena, puestas }, new Set(['cardan']));
   const espacio = cadena && faltaEspacio(g, def, cadena);
   const aviso: AvisoTransmision | null = semiejes < 2 ? { codigo: 'sin-ruedas', faltaM: null } : espacio;
   return {
@@ -178,13 +178,12 @@ function quienSostiene(g: GrafoVehiculo, def: BuscarDef, par: ParDeRuedas, p: Pi
 
 /** Un cardán de la caja al diferencial. Sin diferencial todavía, sale recto de la caja. */
 function sitioDeCardan(g: GrafoVehiculo, def: BuscarDef, cadena: Cadena, tipo: string, extras?: ExtrasPieza): SitioTransmision | null {
-  const de = (papel: PapelTransmision, brida: string) => bridaDe(def, g.piezas.find((p) => p.uid === cadena.puestas[papel]), brida);
-  const [desde, hasta] = [de('caja', 'z-'), de('diferencial', 'z+')];
+  const [desde, hasta] = [bridaDeCadena(g, def, cadena, 'caja', 'z-'), bridaDeCadena(g, def, cadena, 'diferencial', 'z+')];
   if (!desde) return null;
   const c = new Cambio(g);
   const p = suelto(g, tipo, extras);
   c.poner(p);
-  encadenar(c, def, { motor: cadena.motor, puestas: { ...cadena.puestas, cardan: p.uid } }, new Set(['cardan']), true);
+  encadenar(c, def, { ...cadena, puestas: { ...cadena.puestas, cardan: p.uid } }, new Set(['cardan']), true);
   const largoM = hasta ? desde.posicion.distanceTo(hasta.posicion) : null;
   const grados = hasta ? anguloDeCardan(desde, hasta) : null;
   const parejas = parejasDeBridas(g);

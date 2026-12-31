@@ -4,6 +4,7 @@ import type { DefinicionPieza, FormaSegunMedidas } from '../../contratos/catalog
 import type { Conector } from '../../contratos/conectores';
 import type { Vec3 } from '../../contratos/comunes';
 import { ACERO_KG_M3, alGramo, ALUMINIO_KG_M3, AMBAS, DE_ARMAR, GRUESO_CHICO_M, RADIO_EJE_CHICO_M } from './comunes';
+import { bridaChica, collarin } from './caja';
 import { engranajeChico } from './engranaje';
 
 export { esChica } from './comunes';
@@ -110,4 +111,4 @@ const casquillo: DefinicionPieza = {
   ],
 };
 
-export const PIEZAS_F17: DefinicionPieza[] = [viga, eje, pasador, casquillo, engranajeChico];
+export const PIEZAS_F17: DefinicionPieza[] = [viga, eje, pasador, casquillo, engranajeChico, collarin, bridaChica];

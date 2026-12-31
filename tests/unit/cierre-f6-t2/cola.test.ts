@@ -11,6 +11,7 @@ import { puedeManejarse } from '../../../src/manejo/ordenes';
 import { BANCO } from '../../../src/mundo/escenarios';
 import { bordeHueco, geometriaHueco, signoHueco } from '../../../src/render/hueco-faltante';
 import { def, iniciarRapier, Mesa } from '../actuadores/ayudas';
+import { fuenteDe } from '../partir/fuente';
 import { simulacionArmaEscapes } from '../reloj/ayudas';
 
 const leer = (ruta: string) => readFileSync(new URL(`../../../${ruta}`, import.meta.url), 'utf8');
@@ -87,7 +88,7 @@ describe('2 · hueco «?» de la pieza faltante (render-escena, EM4)', () => {
   });
 
   it('la escena pinta el faltante con `--warn-tint` y su borde con `--warn` (no en magenta)', () => {
-    const escena = leer('src/render/escena.ts');
+    const escena = fuenteDe('src/render/escena.ts');
     expect(escena).toContain("token('--warn-tint'");
     expect(escena).toContain("token('--warn'");
     expect(escena).not.toContain("'#ff00aa'");

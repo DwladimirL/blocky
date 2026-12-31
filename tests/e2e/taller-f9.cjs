@@ -45,6 +45,8 @@ function listarPrimerNivel() {
     if (el.closest('.bl-paleta [data-pieza]') || el.matches('[data-pieza]')) continue;
     // Las piezas de la pestaña «Ensambles» tampoco (no se ven en reposo, por si acaso).
     if (el.closest('.bl-paleta [data-ensamble]')) continue;
+    // F20 (D-188, D-192): ni las filas del árbol, ni la fila «Mis piezas» de la lista de Piezas, ni las secciones y cifras de dentro del panel derecho.
+    if (el.closest('.bl-arbol, .bl-insp-sec') || el.id === 'bl-pestana-ensambles') continue;
     const r = el.getBoundingClientRect();
     out.push({ txt: (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40), prueba: el.dataset.prueba || el.dataset.accion || '', w: Math.round(r.width), h: Math.round(r.height) });
   }

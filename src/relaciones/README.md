@@ -4,10 +4,10 @@ Cálculo puro: dónde queda una pieza cuando se le pide que una cara, un eje, un
 
 | Archivo | Qué hace |
 |---|---|
-| `tipos.ts` | `Referencia`, `RelacionPosicion`, `EstadoRelacion`, `Pose` y `Libertad`. |
+| `tipos.ts` | Reexporta el contrato (`src/contratos/relaciones.ts`): `Referencia`, `RelacionPosicion`, `EstadoRelacion`, `Pose`, `Libertad` y `relacionesPosibles`. |
 | `forma.ts` | `formaDePieza`: las caras planas, los cilindros y las aristas de una pieza, sacados de su forma. |
 | `referencia.ts` | `tocar`: qué cara, eje, arista o punto toca un rayo, listo para guardarse. `ponerReferencia`: encuentra lo guardado en la pieza de ahora, o null si ya no está. |
-| `ecuaciones.ts` | `relacionesPosibles` entre dos referencias, la más probable primero, y las ecuaciones de cada relación. Un eje macizo «pegado» a una cara queda tocándola; el de un agujero queda en ella. |
+| `ecuaciones.ts` | Las ecuaciones de cada relación. Un eje macizo «pegado» a una cara queda tocándola; el de un agujero queda en ella. |
 | `resolver.ts` | `crearRelacion`, `resolverRelaciones` (todo o nada: si algo choca, dice cuáles y no mueve nada), `estadoDeRelaciones`, `libertadDe`, `loQueSeAcomoda` y `piezasEnPoses`. Lo unido con fijas o soldado se mueve entero. |
 | `arrastre.ts` | `Mecanismo`: `agarrar` y `arrastrar` mueven lo que está unido con bisagras, correderas, engranajes, correas, cremalleras y levas, con sus topes; `girar` lo mueve sin el dedo («Dar una vuelta» y las flechas); `volver` lo deja como estaba. |
 | `nucleo/minimos.ts` | Mínimos cuadrados con amortiguación. No sabe de piezas. |

@@ -24,12 +24,12 @@ describe('el tablero', () => {
 });
 
 describe('la paleta', () => {
-  it('las 11 chicas están solo en la mesa', () => {
+  it('las 13 chicas están solo en la mesa', () => {
     const idsEn = (html: string) => [...html.matchAll(/data-pieza="([^"]+)"/g)].map((m) => m[1]!);
     const enMesa = idsEn(htmlPaletaMesa(piezas));
-    expect(enMesa).toHaveLength(11);
+    expect(enMesa).toHaveLength(13);
     const afuera = idsEn(htmlPaleta(entradasDePaleta(piezas), { enMesa: false, icono: () => '' })).filter((id) => id !== ID_BOCETO);
-    expect(afuera).toHaveLength(piezas.length - 11);
+    expect(afuera).toHaveLength(piezas.length - 13);
     expect(afuera.filter((id) => enMesa.includes(id))).toEqual([]);
   });
 });
