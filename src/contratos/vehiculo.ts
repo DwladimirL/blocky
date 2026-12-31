@@ -11,7 +11,13 @@ import type { ParejaUnida } from './conectores';
 import { idConectorBienFormado, parejaUnidaBienFormada } from './conectores';
 import { nombrePiezaBienFormado } from './nombres';
 import type { RasgosPieza } from './rasgos';
-import { problemaDeRasgos } from './rasgos';
+import { cotasQueValen, problemaDeRasgos } from './rasgos';
+import type { IdAcabadoPieza, IdColorPieza } from './aspecto';
+import { acabadoBienFormado, colorBienFormado } from './aspecto';
+import type { PasosPieza } from './pasos';
+import { pasosConCotasQueValen, problemaDePasos } from './pasos';
+import type { RelacionPosicion } from './relaciones';
+import { relacionesAlDia, relacionesQueValen } from './relaciones';
 
 // F5 (D-38): el nombre de una pieza y el validador de la lógica viven en sus archivos y se reexportan aquí, que es donde se busca todo lo del grafo.
 export { nombrePieza, nombresDePiezas, nombrePiezaBienFormado, normalizarNombre, uidDePiezaPorNombre, LARGO_MAX_NOMBRE_PIEZA } from './nombres';
@@ -178,6 +184,17 @@ export interface PiezaColocada {
    * fábrica. Lo que no vale se quita al leer el plano (`descartarF19MalArmado` de `transmision.ts`).
    */
   transmision?: ConfigTransmision;
+  /**
+   * F20 (D-189, campos añadidos, opcionales; `VERSION_GRAFO` sigue en 1): el color y el acabado que se le pusieron, por su id (`src/contratos/aspecto.ts`). Ausentes: los de su material. No
+   * cambian el peso. Uno que no vale se quita al leer el plano (`descartarF20MalArmado`).
+   */
+  color?: IdColorPieza;
+  acabado?: IdAcabadoPieza;
+  /**
+   * F23 (D-199, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): lo que se le hizo, en orden, para cambiarlo después (`src/contratos/pasos.ts`). La forma que produjo va en `malla`. Una
+   * pieza lleva `rasgos` o `pasos`, nunca los dos. Uno mal armado se quita al leer el plano (`descartarF20MalArmado`) y la pieza conserva su malla.
+   */
+  pasos?: PasosPieza;
 }
 
 /**
@@ -219,15 +236,18 @@ export function piezasDeConjunto(grafo: Pick<GrafoVehiculo, 'piezas'>, id: strin
 export function vehiculoParcial(grafo: GrafoVehiculo, ver: (p: PiezaColocada) => boolean): GrafoVehiculo {
   const piezas = grafo.piezas.filter(ver);
   const hay = new Set(piezas.map((p) => p.uid));
-  const { giros: todos, ...resto } = grafo;
+  const { giros: todos, relaciones: todas, ...resto } = grafo;
   const giros = girosConSusPiezas(todos ?? [], piezas);
+  const uniones = grafo.uniones.filter((u) => hay.has(u.a.pieza) && hay.has(u.b.pieza));
+  const relaciones = relacionesAlDia(todas ?? [], piezas, uniones);
   return {
     ...resto,
     piezas,
-    uniones: grafo.uniones.filter((u) => hay.has(u.a.pieza) && hay.has(u.b.pieza)),
+    uniones,
     cables: grafo.cables.filter((c) => hay.has(c.desde) && hay.has(c.hasta)),
     controles: grafo.controles.filter((c) => hay.has(c.pieza)),
     ...(giros.length ? { giros } : {}),
+    ...(relaciones.length ? { relaciones } : {}),
   };
 }
 
@@ -414,6 +434,82 @@ export function motivoRasgosDescartados(r: ResultadoLectura): string {
   return mas.length === 0
     ? `Los dibujos de una pieza ya no se pueden cambiar (${primero!.motivo}): la pieza conserva su forma.`
     : `Los dibujos de ${mas.length + 1} piezas ya no se pueden cambiar: las piezas conservan su forma.`;
+}
+
+/** F20, F22 y F23 (BL-T20-CONTRATOS): algo que se quitó al leer un plano, y por qué. */
+export interface DescarteF20 {
+  /** `relacion`: la relación entera. `en-relacion`: solo un dato suyo, y ella sigue. */
+  que: 'relacion' | 'en-relacion' | 'color' | 'acabado' | 'cota' | 'pasos';
+  /** La pieza, en lo que es de una. */
+  pieza?: Uid;
+  /** En palabras del jugador. No repite texto del plano. */
+  motivo: string;
+}
+
+/**
+ * Comprueba lo de F20, F22 y F23 de un vehículo ya leído, después de `descartarF16MalArmado`. Una relación que no vale se quita (gana la primera de dos con el mismo id); un color o un acabado
+ * que el juego no tiene vuelven a los del material; una cota que no vale se quita y su dibujo sigue; los pasos que ya no son los de su malla se quitan enteros y la pieza conserva su forma. Nada
+ * de esto quita una pieza ni una unión. Sin descartes, devuelve el mismo resultado. Pura: no cambia la entrada.
+ */
+export function descartarF20MalArmado(r: ResultadoLectura): ResultadoLectura {
+  if (!r.ok) return r;
+  const descartesF20: DescarteF20[] = [];
+  const relaciones = relacionesQueValen(r.grafo, (motivo, entera) => descartesF20.push({ que: entera ? 'relacion' : 'en-relacion', motivo }));
+  const piezas = r.grafo.piezas.map((p) => {
+    let q = p;
+    if (p.color !== undefined && !colorBienFormado(p.color)) {
+      descartesF20.push({ que: 'color', pieza: p.uid, motivo: 'es un color que el juego no tiene' });
+      const { color: _quitado, ...resto } = q;
+      q = resto;
+    }
+    if (p.acabado !== undefined && !acabadoBienFormado(p.acabado)) {
+      descartesF20.push({ que: 'acabado', pieza: p.uid, motivo: 'es un acabado que el juego no tiene' });
+      const { acabado: _quitado, ...resto } = q;
+      q = resto;
+    }
+    if (p.pasos !== undefined) {
+      const motivo = problemaDePasos(p.pasos, p.malla);
+      if (motivo !== null) {
+        descartesF20.push({ que: 'pasos', pieza: p.uid, motivo });
+        const { pasos: _quitados, ...resto } = q;
+        q = resto;
+      } else {
+        const { lista, motivos } = pasosConCotasQueValen(p.pasos.lista);
+        for (const m of motivos) descartesF20.push({ que: 'cota', pieza: p.uid, motivo: m });
+        const { rasgos: _viejos, ...resto } = q;
+        if (lista !== p.pasos.lista || p.rasgos !== undefined) q = { ...resto, pasos: { ...p.pasos, lista: [...lista] } };
+      }
+    }
+    if (q.rasgos !== undefined && p.rasgos !== undefined) {
+      const { lista, motivos } = cotasQueValen(p.rasgos.lista);
+      for (const motivo of motivos) descartesF20.push({ que: 'cota', pieza: p.uid, motivo });
+      if (lista !== p.rasgos.lista) q = { ...q, rasgos: { ...p.rasgos, lista: [...lista] } };
+    }
+    return q;
+  });
+  if (!descartesF20.length && piezas.every((p, i) => p === r.grafo.piezas[i])) return r;
+  const { relaciones: _antes, ...grafo } = r.grafo;
+  return { ...r, grafo: { ...grafo, piezas, ...(relaciones.length ? { relaciones } : {}) }, ...(descartesF20.length ? { descartesF20 } : {}) };
+}
+
+/** El aviso al abrir un plano que perdió algo de F20, F22 o F23: «» si no perdió nada que se note. Pura. */
+export function motivoDescartesF20(r: ResultadoLectura): string {
+  if (!r.ok || !r.descartesF20?.length) return '';
+  const cuantos = (que: DescarteF20['que']) => r.descartesF20!.filter((d) => d.que === que);
+  const piezasCon = (...que: DescarteF20['que'][]) => new Set(que.flatMap(cuantos).map((d) => d.pieza)).size;
+  const frases: string[] = [];
+  const relaciones = cuantos('relacion');
+  if (relaciones.length === 1) frases.push(`Una relación no se pudo leer (${relaciones[0]!.motivo}): sus piezas siguen en su sitio.`);
+  if (relaciones.length > 1) frases.push(`${relaciones.length} relaciones no se pudieron leer: sus piezas siguen en su sitio.`);
+  const aspecto = piezasCon('color', 'acabado');
+  if (aspecto) frases.push(`${aspecto === 1 ? 'Una pieza traía un color o un acabado' : `${aspecto} piezas traían colores o acabados`} que el juego no tiene: ${aspecto === 1 ? 'vuelve al' : 'vuelven al'} de su material.`);
+  const pasos = cuantos('pasos');
+  if (pasos.length === 1) frases.push(`Los pasos de una pieza ya no se pueden cambiar (${pasos[0]!.motivo}): la pieza conserva su forma.`);
+  if (pasos.length > 1) frases.push(`Los pasos de ${pasos.length} piezas ya no se pueden cambiar: las piezas conservan su forma.`);
+  const cotas = cuantos('cota').length;
+  if (cotas) frases.push(`${cotas === 1 ? 'Una medida de un dibujo no se pudo leer' : `${cotas} medidas de los dibujos no se pudieron leer`}: el dibujo conserva su forma.`);
+  // `en-relacion` no se dice: la relación es la misma.
+  return frases.join(' ');
 }
 
 function descartarDano(r: ResultadoLectura): ResultadoLectura {
@@ -661,6 +757,11 @@ export interface GrafoVehiculo {
    * articulaciones sin `viva`, el plano es de antes y se ofrece soltarlas.
    */
   vivasDecididas?: true;
+  /**
+   * F22 (D-193, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): dónde queda cada pieza respecto de otra (`src/contratos/relaciones.ts`). No unen nada: la física no las ve. Ausente si no hay
+   * ninguna. Una que no vale se quita al leer el plano (`descartarF20MalArmado`).
+   */
+  relaciones?: RelacionPosicion[];
 }
 
 /** Forma del JSON guardado. `version` sube cuando cambia el grafo; los planos viejos se migran al cargar. */
@@ -700,6 +801,8 @@ export type ResultadoLectura =
       descartesF18?: DescarteF18[];
       /** F19: lo que se quitó de los giros, los ajustes de transmisión, `viva` e `irrompible`, con su motivo (`motivoDescartesF19` de `transmision.ts`). */
       descartesF19?: DescarteF19[];
+      /** F20, F22 y F23: lo que se quitó de las relaciones, el color, el acabado, los pasos y las cotas, con su motivo (`motivoDescartesF20`). */
+      descartesF20?: DescarteF20[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**
