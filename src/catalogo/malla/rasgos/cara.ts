@@ -268,6 +268,12 @@ function conMemoria(t: Trabajo): (c: IdCara) => Region {
   };
 }
 
+/** Todas las regiones planas de una malla, curvas también: cada faceta es la suya. Una astilla puede estar en dos. Pura. */
+export function regionesPlanas(m: MallaPieza): Region[] {
+  const de = conMemoria(new Trabajo(m));
+  return [...new Set(m.caras.map((c) => de(c.id)))];
+}
+
 export type ResultadoCara = { ok: true; cara: CaraDePieza } | { ok: false; motivo: string; rechazo?: Extract<RechazoDibujo, { codigo: 'cara-curva' }> };
 
 /** La cara de la pieza donde está la cara `id` de su malla, o por qué no se dibuja ahí (`cara-curva`). Pura. */
