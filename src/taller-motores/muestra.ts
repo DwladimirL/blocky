@@ -57,7 +57,7 @@ export class Muestra {
     if (this.espera !== null && (this.espera -= dt) <= 0) this.empezar();
     if (this.t === null) return;
     const { m, ralenti, corte } = this.motor();
-    if (m.estado === 'roto') return this.parar();
+    if (m.estado === 'roto' || m.estado === 'apagado') return this.parar();
     // Mientras arranca no corre el tiempo: el ralentí se oye completo.
     if (m.estado !== 'encendido') return;
     const antes = this.donde?.tramo;

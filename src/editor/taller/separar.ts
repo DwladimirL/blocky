@@ -45,7 +45,19 @@ export interface PantallaSeparar {
   /** Volvió a su sitio sin cambiar nada. */
   alCancelar(): void;
   /** Quedó suelto o unido, en un solo paso de Deshacer. */
-  alSoltar(d: { unida: boolean; texto: string }): void;
+  alSoltar(d: { unida: boolean; texto: string; /** Las relaciones que se apagaron al sacarla. */ apagadas?: number }): void;
+}
+
+/** F22 (D-201): quien mueve el mecanismo sin tocar el vehículo. Lo pone `src/arranque/mover-mecanismo.ts`; sin él, jalar separa siempre. */
+export interface MoverAlJalar {
+  /** Jalan `pieza`, una de lo elegido. true: se queda con el gesto (la mueve, o dice por qué no se mueve); false: se separa. */
+  alJalar(pieza: Uid, e: PointerEvent): boolean;
+  /** Qué dice la placa de lo elegido, si jalarla no la separa. */
+  nota(): string | null;
+  /** Esc: true si había algo que cancelar o devolver a su sitio. */
+  subirNivel(): boolean;
+  /** Todo vuelve a su sitio. */
+  cerrar(): void;
 }
 
 /** Lo que se está separando. */
@@ -84,6 +96,7 @@ const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 export abstract class TallerSeparar extends TallerMesa {
   private pantallaSeparar: PantallaSeparar | null = null;
+  private mover: MoverAlJalar | null = null;
   private separando: Separacion | null = null;
   private jalon: Jalon | null = null;
   private soloEsta = false;
@@ -118,6 +131,28 @@ export abstract class TallerSeparar extends TallerMesa {
     this.pantallaSeparar = p;
   }
 
+  ponerMover(m: MoverAlJalar): void {
+    this.mover = m;
+  }
+
+  /**
+   * Lo elegido, si jalarlo puede llevarlo por su movimiento: una pieza, lo soldado o un conjunto entero. Varias elegidas a mano o «lo unido» se separan, como siempre.
+   */
+  get elegidoParaMover(): readonly Uid[] {
+    if (!this.activo || this.herramienta || this.enMano || this.sel.herramienta || this.sel.eligiendoMas || this.sel.dibujando || this.sel.subelemento || this.jalon) return [];
+    const uids = this.seleccion;
+    if (this.sel.seleccion.tipo === 'pieza') return uids;
+    if (this.sel.seleccion.tipo !== 'grupo') return [];
+    const primera = this.modelo.vista.piezas.find((p) => p.uid === uids[0]);
+    const junto = this.loQueSeIria()?.conjunto != null || (primera?.soldadura && uids.every((u) => this.modelo.vista.piezas.find((p) => p.uid === u)?.soldadura === primera.soldadura));
+    return junto ? uids : [];
+  }
+
+  /** ¿Hay una pieza en la mano o una herramienta abierta? */
+  get conHerramienta(): boolean {
+    return !!this.herramienta || !!this.sel.herramienta || !!this.sel.dibujando;
+  }
+
   /** ¿Se está jalando algo ahora? */
   get jalando(): boolean {
     return this.jalon !== null;
@@ -146,13 +181,15 @@ export abstract class TallerSeparar extends TallerMesa {
 
   /** «25 kg · al jalar se van 3 piezas», para la placa de lo elegido; vacío si no está unido a nada. */
   get notaDeElegida(): string {
+    const otra = this.mover?.nota();
+    if (otra) return otra;
     const v = this.loQueSeIria();
     return v ? textoAlJalar(v, new Set(v.conjunto !== null ? v.juntas : this.seleccion).size) : '';
   }
 
   /** Dónde va la flecha que dice que lo elegido se puede jalar (encima de él), o null si ahora no se puede. */
   get dondeJalar(): Vec3 | null {
-    if (!this.activo || this.herramienta || this.sel.herramienta || this.sel.subelemento || this.jalon) return null;
+    if (!this.activo || this.herramienta || this.sel.herramienta || this.sel.subelemento || this.jalon || this.escena.duenoDePoses) return null;
     const v = this.loQueSeIria();
     if (!v?.unida) return null;
     if (this.flecha?.de !== v) {
@@ -212,6 +249,8 @@ export abstract class TallerSeparar extends TallerMesa {
   }
 
   private tomar(s: Separacion): boolean {
+    // Lo movido a mano vuelve a su sitio: se separa del vehículo armado.
+    this.mover?.cerrar();
     const p = this.preparar(s.seVa, s.tocada);
     if (!p) return false;
     this.separando = s;
@@ -255,9 +294,9 @@ export abstract class TallerSeparar extends TallerMesa {
     this.contar();
   }
 
-  /** Mientras se jala mandan el puntero y la placa: los aros de girar taparían la pieza. */
+  /** Mientras se jala mandan el puntero y la placa: los aros de girar taparían la pieza. Con piezas fuera de su sitio (F22) el gizmo no va: cambiaría el vehículo armado. */
   override estadoGizmo(): EstadoGizmo | null {
-    return this.jalon?.va ? null : super.estadoGizmo();
+    return this.jalon?.va || this.escena.duenoDePoses ? null : super.estadoGizmo();
   }
 
   protected override limpiarCandidata(): void {
@@ -289,15 +328,19 @@ export abstract class TallerSeparar extends TallerMesa {
     const guia = this.guiaMano;
     const une = m.grafo.uniones.some((u) => e.uids.has(u.a.pieza) !== e.uids.has(u.b.pieza));
     const paso = une && !s.seVa.unida ? 'Unir' : s.seVa.unida ? 'Separar' : 'Mover';
+    // D-201: lo que la relacionaba con lo que se queda se apaga, no se borra: Deshacer o encenderla la vuelve a valer.
+    const parte = (r: { a: { pieza: Uid }; b: { pieza: Uid }; apagada?: true }) => s.seVa.unida && !r.apagada && e.uids.has(r.a.pieza) !== e.uids.has(r.b.pieza);
+    const apagadas = m.grafo.relaciones?.filter(parte).length ?? 0;
+    const grafo = apagadas ? { ...m.grafo, relaciones: m.grafo.relaciones!.map((r) => (parte(r) ? { ...r, apagada: true as const } : r)) } : m.grafo;
     this.escena.deUnaVez(() => {
       this.dejar();
       this.enMano = null;
-      this.modelo.aplicarConNombre(conVivasNuevas(this.modelo.vista, m.grafo, this.def), `${paso} ${e.nombre}`);
+      this.modelo.aplicarConNombre(conVivasNuevas(this.modelo.vista, grafo, this.def), `${paso} ${e.nombre}`);
       this.vaciarMano();
       this.sel.elegir(s.seVa.van.length === s.seVa.juntas.length ? s.eleccion : seleccionDePiezas(s.seVa.van));
     });
     if (une && guia && guia !== 'superficie' && c.objetivo) this.avisarEncaje({ ...c, pieza: m.grafo.piezas.find((p) => p.uid === e.base)! }, guia);
-    this.pantallaSeparar?.alSoltar({ unida: une, texto: une ? `Quedó en ${c.objetivo ? this.nombreDe(c.objetivo.pieza) : 'su sitio nuevo'}` : this.textoEnElSuelo(s.seVa, e) });
+    this.pantallaSeparar?.alSoltar({ unida: une, texto: une ? `Quedó en ${c.objetivo ? this.nombreDe(c.objetivo.pieza) : 'su sitio nuevo'}` : this.textoEnElSuelo(s.seVa, e), apagadas });
   }
 
   /** El carro es la parte que pesa más (D-165): si lo separado pesa más que lo que se quedó, lo suelto es lo otro, y se dice. */
@@ -351,11 +394,14 @@ export abstract class TallerSeparar extends TallerMesa {
   }
 
   override subirNivel(): boolean {
-    return this.cancelarSeparar() || super.subirNivel();
+    return this.cancelarSeparar() || !!this.mover?.subirNivel() || super.subirNivel();
   }
 
   override activar(si: boolean): void {
-    if (!si) this.cancelarSeparar();
+    if (!si) {
+      this.cancelarSeparar();
+      this.mover?.cerrar();
+    }
     super.activar(si);
   }
 
@@ -381,6 +427,9 @@ export abstract class TallerSeparar extends TallerMesa {
     if (pieza === null) return;
     const elegidas = conLoSoldado(this.seleccion, this.modelo.vista as GrafoVehiculo, this.mesa?.conjunto ?? null);
     if (!puedeJalar({ pieza, asa: this.escena.asaBajo(e.clientX, e.clientY), elegidas, mayus: e.shiftKey })) return;
+    // Con la vista explotada, arrastrar sigue girando la cámara.
+    if (this.escena.duenoDePoses === 'explotar') return;
+    if (this.elegidoParaMover.length && this.mover?.alJalar(pieza, e)) return;
     const s = this.ahora(pieza);
     if (!s || !this.preparar(s.seVa, pieza)) return;
     this.jalon = { ...s, id: e.pointerId, x: e.clientX, y: e.clientY, dedo: e.pointerType !== 'mouse', va: false, falta: null };
@@ -551,7 +600,8 @@ export abstract class TallerSeparar extends TallerMesa {
     return true;
   }
 
-  private soltarMano(): void {
+  /** Deja la mano vacía y cierra la herramienta. */
+  soltarMano(): void {
     if (this.herramienta) this.elegir(null);
     if (this.sel.herramienta) this.sel.cerrarHerramienta();
   }

@@ -97,6 +97,21 @@ function orden(o: number, cil: number): number {
   return o !== 4 && x === cil / 2 ? Math.max(0.5, x - 0.5) : x;
 }
 
+/** Un toque de otra mezcla sobre la que manda: 0, nada; 1, solo la otra. */
+export interface Toque {
+  voz: IdMezcla;
+  cuanto: number;
+}
+/** Lo que se cuenta y no se puede partir en dos: va el de la mezcla que pesa más. */
+const ENTEROS: readonly (keyof Caracter)[] = ['oscA', 'oscB', 'ordenA', 'ordenB', 'etapas'];
+/** Un carácter entre otros dos (preset morphing): cada valor va de uno al otro, sin saltos. */
+export function entreCaracteres(a: Caracter, b: Caracter, x: number): Caracter {
+  const r = { ...(x < 0.5 ? a : b) };
+  for (const k of Object.keys(r) as (keyof Caracter)[]) if (!ENTEROS.includes(k)) r[k] = a[k] + (b[k] - a[k]) * x;
+  return r;
+}
+export const conToque = (c: ConfigMotor, id: IdMezcla, t: Toque | null): Caracter => (t && t.cuanto > 0 && t.voz !== id ? entreCaracteres(caracterDe(c, id), caracterDe(c, t.voz), t.cuanto) : caracterDe(c, id));
+
 /** La mezcla movida por las piezas: el largo y el diámetro del escape, el silenciador, la unión, el tamaño de los cilindros y el petardeo. */
 export function caracterDe(c: ConfigMotor, id: IdMezcla = mezclaDe(c)): Caracter {
   const p: Caracter = { ...MEZCLAS[id].caracter, vozGolpe: 1, vozTubo: 1, vozFilo: 1 };

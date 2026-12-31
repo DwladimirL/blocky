@@ -23,6 +23,8 @@ export interface EscalonCalidad {
   factorResolucion: number;
   /** Sombras del sol sobre el suelo y las piezas. */
   sombras: boolean;
+  /** F20 (D-191): los materiales de estudio del taller. Sin ellos, el sombreado de siempre, que cuesta menos por pixel. */
+  materialEstudio: boolean;
   /** Antialias del lienzo. WebGL lo fija al crear el contexto: un cambio rige desde la próxima carga. */
   antialias: boolean;
   /** Densidad de efectos (partículas de las capas, gotas, chispas), de 0 a 1: quien los dibuja multiplica su cantidad por esto. */
@@ -31,13 +33,13 @@ export interface EscalonCalidad {
 
 /** La escalera, de mejor a peor. Cada nivel abre en su primer escalón; los siguientes solo bajan la resolución. */
 export const ESCALONES_CALIDAD: readonly EscalonCalidad[] = [
-  { indice: 0, nivel: 'alta', factorResolucion: 1, sombras: true, antialias: true, densidadEfectos: 1 },
-  { indice: 1, nivel: 'alta', factorResolucion: 0.85, sombras: true, antialias: true, densidadEfectos: 1 },
-  { indice: 2, nivel: 'media', factorResolucion: 0.75, sombras: false, antialias: true, densidadEfectos: 0.6 },
-  { indice: 3, nivel: 'media', factorResolucion: 0.6, sombras: false, antialias: true, densidadEfectos: 0.6 },
-  { indice: 4, nivel: 'baja', factorResolucion: 0.5, sombras: false, antialias: false, densidadEfectos: 0.3 },
-  { indice: 5, nivel: 'baja', factorResolucion: 0.4, sombras: false, antialias: false, densidadEfectos: 0.3 },
-  { indice: 6, nivel: 'baja', factorResolucion: 0.3, sombras: false, antialias: false, densidadEfectos: 0.3 },
+  { indice: 0, nivel: 'alta', factorResolucion: 1, sombras: true, materialEstudio: true, antialias: true, densidadEfectos: 1 },
+  { indice: 1, nivel: 'alta', factorResolucion: 0.85, sombras: true, materialEstudio: true, antialias: true, densidadEfectos: 1 },
+  { indice: 2, nivel: 'media', factorResolucion: 0.75, sombras: false, materialEstudio: true, antialias: true, densidadEfectos: 0.6 },
+  { indice: 3, nivel: 'media', factorResolucion: 0.6, sombras: false, materialEstudio: true, antialias: true, densidadEfectos: 0.6 },
+  { indice: 4, nivel: 'baja', factorResolucion: 0.5, sombras: false, materialEstudio: false, antialias: false, densidadEfectos: 0.3 },
+  { indice: 5, nivel: 'baja', factorResolucion: 0.4, sombras: false, materialEstudio: false, antialias: false, densidadEfectos: 0.3 },
+  { indice: 6, nivel: 'baja', factorResolucion: 0.3, sombras: false, materialEstudio: false, antialias: false, densidadEfectos: 0.3 },
 ];
 
 /** El pixel ratio más bajo con que se dibuja (BL-MJ-6): por debajo el taller ya no se lee. */

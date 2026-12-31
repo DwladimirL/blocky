@@ -31,6 +31,11 @@ describe('teclas del taller de motores', () => {
     t.v.document.dispatchEvent(new Event('visibilitychange'));
     expect(t.ejes.gas).toBe(0);
   });
+  it('las de «Crear sonido»: muestra, gráfica y salir', () => {
+    const t = montar();
+    for (const k of ['KeyP', 'KeyH', 'Escape']) t.tecla('keydown', k);
+    expect(t.acciones).toEqual(['muestra', 'grafica', 'salir']);
+  });
   it('una acción por pulsación, y nada con Ctrl ni tras desconectar', () => {
     const t = montar();
     t.tecla('keydown', 'KeyE');

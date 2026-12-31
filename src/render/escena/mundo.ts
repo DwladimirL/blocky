@@ -42,6 +42,7 @@ export abstract class EscenaMundo extends EscenaPiezas {
     const lineas = new GridHelper(400, 40, this.colores.sueloLinea!, this.colores.sueloLinea!);
     lineas.position.y = 0.001;
     this.mundo.add(lineas);
+    this.prepararPronto();
   }
 
   /**

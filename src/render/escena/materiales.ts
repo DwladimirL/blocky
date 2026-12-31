@@ -1,10 +1,11 @@
-// `src/render/escena/` · el único lugar que da los materiales de una pieza (D-191). Hoy todas llevan el sombreado de siempre, igual en el taller y en la prueba.
-// El aspecto de estudio del taller cambia lo que se devuelve aquí con `donde: 'taller'`; las marcas y los tintes cambian solo `color`.
+// `src/render/escena/` · el único lugar que da los materiales de una pieza (D-191): los de estudio en el taller (`src/render/estudio/`), el sombreado de siempre en la prueba y el mundo.
 import { type Color, DoubleSide, LineBasicMaterial, type Material, MeshBasicMaterial, MeshToonMaterial } from 'three';
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { PiezaColocada } from '../../contratos/vehiculo';
+import { type AcabadoDibujado, acabadoDePieza } from '../estudio/colores';
+import { bordeDeEstudio, type Marcada, materialDeEstudio } from '../estudio/materiales';
 
-/** Dónde se dibuja la pieza: el aspecto técnico es solo del taller (D-186). */
+/** Dónde se dibuja la pieza: el aspecto técnico es solo del taller (D-186). El taller pide `'prueba'` cuando va con el dibujo de siempre (el modo Mundo, la calidad baja). */
 export type DondeSeDibuja = 'taller' | 'prueba';
 
 /**
@@ -21,13 +22,23 @@ export interface PedidoDeMaterial {
   /** La pieza y su definición, si se saben: de qué está hecha. Lo que se separa junta varias y no las lleva. */
   pieza?: PiezaColocada;
   def?: DefinicionPieza;
+  /** En el taller: si `color` es un tinte o una marca, para que se lea sobre cualquier acabado. */
+  marcada?: Marcada;
 }
 
 /** Lo que la escena necesita de un material de pieza: poder cambiarle el color. */
 export type MaterialDePieza = Material & { color: Color };
 
+/** Las partes que no llevan el acabado de su pieza. */
+const ACABADO_DE_PARTE: Partial<Record<ParteDePieza, AcabadoDibujado>> = { raya: 'plastico', lente: 'plastico', cristal: 'vidrio', detalle: 'metal', llevada: 'plastico' };
+
 /** Un material nuevo para esa parte; quien lo pide lo libera. */
-export function materialDePieza({ parte, color }: PedidoDeMaterial): MaterialDePieza {
+export function materialDePieza({ donde, parte, color, pieza, def, marcada }: PedidoDeMaterial): MaterialDePieza {
+  if (donde === 'taller') {
+    const acabado = ACABADO_DE_PARTE[parte] ?? acabadoDePieza(def, pieza ?? {});
+    const porVertice = parte === 'agujeros' || parte === 'llevada';
+    return materialDeEstudio({ acabado, color: porVertice ? undefined : color, marcada, ...(parte === 'llevada' ? { side: DoubleSide } : {}) });
+  }
   if (parte === 'agujeros') return new MeshToonMaterial({ vertexColors: true });
   if (parte === 'llevada') return new MeshToonMaterial({ vertexColors: true, side: DoubleSide });
   if (parte === 'raya' || parte === 'cristal') return new MeshBasicMaterial({ color });
@@ -35,6 +46,6 @@ export function materialDePieza({ parte, color }: PedidoDeMaterial): MaterialDeP
 }
 
 /** Un material nuevo para las aristas de una pieza o de una soldadura. */
-export function materialDeBorde(_donde: DondeSeDibuja, color: Color): LineBasicMaterial {
-  return new LineBasicMaterial({ color, transparent: true, opacity: 0.55 });
+export function materialDeBorde(donde: DondeSeDibuja, color: Color): LineBasicMaterial {
+  return donde === 'taller' ? bordeDeEstudio(color) : new LineBasicMaterial({ color, transparent: true, opacity: 0.55 });
 }
