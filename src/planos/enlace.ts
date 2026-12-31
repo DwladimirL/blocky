@@ -5,9 +5,11 @@
 // Un enlace lo escribe otra persona: es un dato sin confianza. `leerEnlace` lo limita antes de abrirlo (largo del texto, bytes al descomprimir, número de
 // piezas), comprueba la forma de cada campo y rechaza ids con caracteres que no son de un id. Nunca lanza: devuelve el motivo.
 import { leerVehiculoDePlano } from '../contratos/planos';
-import type { AccionControl, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
+import type { AccionControl, DescarteF20, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
 import type { TipoUnion } from '../contratos/catalogo';
 import { VERSION_GRAFO } from '../contratos/vehiculo';
+import { MAX_RASGOS_POR_PIEZA } from '../contratos/rasgos';
+import { MAX_RELACIONES } from '../contratos/relaciones';
 import { MAX_GIROS, type DescarteF19 } from '../contratos/transmision';
 import { aTexto } from '../vehiculo/serializacion';
 
@@ -126,7 +128,8 @@ export async function leerEnlace(datos: string, tipoExiste: (tipo: string) => bo
     const obj: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plano));
     if (esObjeto(obj) && typeof obj.version === 'number' && obj.version > VERSION_GRAFO) return no('el vehículo es de una versión más nueva del juego: recarga la página');
     const { vehiculo: sinKit, motivoKit } = sinKitSucio(obj);
-    const { vehiculo, descartes } = sinTransmisionSucia(sinKit);
+    const { vehiculo: sinF19, descartes } = sinTransmisionSucia(sinKit);
+    const { vehiculo, descartes: deF20 } = sinTallerTecnicoSucio(sinF19);
     const problema = problemaDeVehiculo(vehiculo);
     if (problema) return no(problema);
     const r = leerVehiculoDePlano({ vehiculo: vehiculo as never }, tipoExiste);
@@ -137,6 +140,7 @@ export async function leerEnlace(datos: string, tipoExiste: (tipo: string) => bo
         ...r,
         ...(motivoKit ? { descartesF18: [{ que: 'kit', motivo: motivoKit }] } : {}),
         ...(descartes.length ? { descartesF19: [...descartes, ...(r.descartesF19 ?? [])] } : {}),
+        ...(deF20.length ? { descartesF20: [...deF20, ...(r.descartesF20 ?? [])] } : {}),
       },
     };
   } catch {
@@ -206,6 +210,54 @@ export function sinTransmisionSucia(obj: unknown): { vehiculo: unknown; descarte
       const { transmision: _sucia, ...pieza } = p;
       descartes.push({ que: 'transmision', ...(esId(p.uid) ? { uid: p.uid } : {}), motivo: 'trae texto o datos que no valen' });
       return pieza;
+    });
+  }
+  return descartes.length ? { vehiculo: { ...obj, grafo }, descartes } : { vehiculo: obj, descartes };
+}
+
+/**
+ * F20, F22 y F23 (D-189, D-193, D-199, D-200): el vehículo sin las relaciones, los colores, los acabados, los pasos y las cotas que traen algo que no pasa `valoresLimpios`, cada uno con su
+ * motivo. Nada de eso quita una pieza ni una unión, y el resto lo comprueba `leerVehiculoDePlano`. No cambia la entrada. Pura.
+ */
+export function sinTallerTecnicoSucio(obj: unknown): { vehiculo: unknown; descartes: DescarteF20[] } {
+  const g = esObjeto(obj) ? obj.grafo : undefined;
+  const descartes: DescarteF20[] = [];
+  if (!esObjeto(obj) || !esObjeto(g)) return { vehiculo: obj, descartes };
+  const motivo = 'trae texto o datos que no valen';
+  const grafo = { ...g };
+  // Las profundidades son las que tiene cada cosa dentro del vehículo.
+  if (Array.isArray(g.relaciones)) {
+    const limpias = g.relaciones.filter((x) => valoresLimpios(x, 'relaciones', 3));
+    const sucias = g.relaciones.length - limpias.length;
+    for (let i = 0; i < Math.min(sucias, MAX_RELACIONES); i++) descartes.push({ que: 'relacion', motivo });
+    if (limpias.length) grafo.relaciones = limpias;
+    else if (sucias) delete grafo.relaciones;
+  } else if (g.relaciones !== undefined && !valoresLimpios(g.relaciones, 'relaciones', 2)) {
+    delete grafo.relaciones;
+    descartes.push({ que: 'relacion', motivo });
+  }
+  if (Array.isArray(g.piezas)) {
+    grafo.piezas = g.piezas.map((p: unknown) => {
+      if (!esObjeto(p)) return p;
+      const de = esId(p.uid) ? { pieza: p.uid } : {};
+      const q = { ...p };
+      for (const que of ['color', 'acabado', 'pasos'] as const) {
+        if (p[que] === undefined || valoresLimpios(p[que], que, 4)) continue;
+        delete q[que];
+        descartes.push({ que, ...de, motivo });
+      }
+      const rasgos = p.rasgos;
+      if (esObjeto(rasgos) && Array.isArray(rasgos.lista) && rasgos.lista.length <= MAX_RASGOS_POR_PIEZA) {
+        const lista = rasgos.lista.map((r: unknown) => {
+          if (!esObjeto(r) || r.cotas === undefined || valoresLimpios(r.cotas, 'cotas', 7)) return r;
+          const { cotas, ...resto } = r;
+          const limpias = Array.isArray(cotas) ? cotas.filter((c) => valoresLimpios(c, 'cotas', 8)) : [];
+          descartes.push({ que: 'cota', ...de, motivo });
+          return limpias.length ? { ...resto, cotas: limpias } : resto;
+        });
+        q.rasgos = { ...rasgos, lista };
+      }
+      return q;
     });
   }
   return descartes.length ? { vehiculo: { ...obj, grafo }, descartes } : { vehiculo: obj, descartes };
