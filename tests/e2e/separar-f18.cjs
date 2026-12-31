@@ -209,9 +209,12 @@ async function probar(nav, t) {
   await subir();
   let g = await grafo();
   afirmar(!uneA(g, 'b1', 'm1') && g.uniones.length === original.uniones.length - 1, 'al soltar queda suelto');
-  afirmar((await app()).sueltas === '1' && /1 suelta · 40 kg no cuenta/.test((await leer('.bl-stats-sueltas')) ?? ''), 'L1: la línea del panel');
+  afirmar((await app()).sueltas === '1' && /suelta: no cuenta para el carro/.test((await leer('.bl-ctx-nom')) ?? ''), 'L1: con ella elegida, lo dice su placa');
   afirmar(await ve('[data-accion="unirSuelta"]'), 'L4: Unir en lugar de Separar');
   await foto('L4');
+  // F20 (D-192): el panel habla de lo elegido; la línea de las sueltas está en el del vehículo, sin nada elegido.
+  await tocar('.bl-ctx-nom [data-prueba="ctx-soltar"]');
+  afirmar(/1 suelta · 40 kg no cuenta/.test((await leer('.bl-stats-sueltas')) ?? ''), 'L1: la línea del panel');
   await deshacer();
   afirmar(texto(await grafo()) === texto(original), 'un Deshacer lo deja idéntico');
 
@@ -335,6 +338,12 @@ async function probar(nav, t) {
 
   // — L1: una pieza nueva, lejos —
   await abrir(CADENA);
+  // F20 (D-188): un vehículo armado abre en «Árbol».
+  if (await ve('[data-izq="piezas"]')) {
+    await tocar('[data-izq="piezas"]');
+    await page.keyboard.press('Escape');
+    await esperar(300);
+  }
   await tocar('[data-pieza="bloque"]');
   const nueva = await aP([0.25, 0, 1.75]);
   if (t.tactil) {
