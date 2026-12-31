@@ -69,20 +69,26 @@ function trozo(out: number[], a: ReturnType<typeof muestras>[number], b: ReturnT
 /** ¿El trozo con punto medio en `medioM` cae en el hueco de una raya? */
 const enHuecoDeRaya = (medioM: number, raya: { on: number; off: number }) => medioM % (raya.on + raya.off) > raya.on;
 
-/** Una cinta a `lado` m del eje (positivo a la izquierda), de `ancho` m, a `alto` m sobre la vía, con costados si `costados`. Con `raya`, solo los tramos de raya. */
-function cinta(out: number[], ms: ReturnType<typeof muestras>, lado: number, ancho: number, alto: number, costados: boolean, raya?: { on: number; off: number }): void {
-  for (let i = 0; i + 1 < ms.length; i++) {
-    const a = ms[i]!;
-    const b = ms[i + 1]!;
-    if (raya && enHuecoDeRaya((a.s + b.s) / 2, raya)) continue;
-    trozo(out, a, b, lado, ancho, alto, costados);
-  }
+/** Una cinta a `lado` m del eje (positivo a la izquierda), de `ancho` m, a `alto` m sobre la vía, con costados si `costados`. */
+function cinta(out: number[], ms: ReturnType<typeof muestras>, lado: number, ancho: number, alto: number, costados: boolean): void {
+  for (let i = 0; i + 1 < ms.length; i++) trozo(out, ms[i]!, ms[i + 1]!, lado, ancho, alto, costados);
 }
 
 /** ¿La distancia `s` (m desde el inicio del tramo) cae dentro de alguno de los rangos que guían? */
 function dentroDeRangos(rangos: readonly (readonly [number, number])[], s: number): boolean {
   for (const [a, b] of rangos) if (s >= a && s <= b) return true;
   return false;
+}
+
+/** En un tramo que no guía entero, a qué capa va cada trozo de riel: continuo si cae en un rango que guía, discontinuo si no, y null en el hueco de una raya. */
+function destinosDe(ms: ReturnType<typeof muestras>, g: GeometriaVia, rangos?: readonly (readonly [number, number])[]): (number[] | null)[] {
+  const raya = { on: DIBUJO_VIA.rayaM, off: DIBUJO_VIA.huecoM };
+  const r: (number[] | null)[] = [];
+  for (let i = 0; i + 1 < ms.length; i++) {
+    const medio = (ms[i]!.s + ms[i + 1]!.s) / 2;
+    r.push(rangos && dentroDeRangos(rangos, medio) ? g.rieles : enHuecoDeRaya(medio, raya) ? null : g.noGuia);
+  }
+  return r;
 }
 
 /**
@@ -108,19 +114,12 @@ export function armarGeometriaVia(tramos: readonly TramoVia[], noGuian: Readonly
     }
     const noGuia = noGuian.has(t.id);
     const rangos = noGuia ? rangosGuia?.get(t.id) : undefined;
-    const raya = { on: d.rayaM, off: d.huecoM };
+    // El destino de cada trozo se decide una sola vez por tramo, no por riel; todos los tramos se arman en el mismo bucle, guíen o no.
+    const destinos = noGuia ? destinosDe(ms, g, rangos) : null;
     for (const lado of [ANCHO_VIA_M / 2, -ANCHO_VIA_M / 2]) {
-      if (rangos) {
-        // Una sola pasada: cada trozo va continuo si cae en un rango que guía y discontinuo si cae en el hueco.
-        for (let i = 0; i + 1 < ms.length; i++) {
-          const a = ms[i]!;
-          const b = ms[i + 1]!;
-          const medio = (a.s + b.s) / 2;
-          if (dentroDeRangos(rangos, medio)) trozo(g.rieles, a, b, lado, d.anchoRielM, d.altoRielM, true);
-          else if (!enHuecoDeRaya(medio, raya)) trozo(g.noGuia, a, b, lado, d.anchoRielM, d.altoRielM, true);
-        }
-      } else {
-        cinta(noGuia ? g.noGuia : g.rieles, ms, lado, d.anchoRielM, d.altoRielM, true, noGuia ? raya : undefined);
+      for (let i = 0; i + 1 < ms.length; i++) {
+        const out = destinos ? destinos[i] : g.rieles;
+        if (out) trozo(out, ms[i]!, ms[i + 1]!, lado, d.anchoRielM, d.altoRielM, true);
       }
     }
   }
