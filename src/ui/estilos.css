@@ -44,7 +44,7 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-paleta__sep { height: 1px; background: var(--bl-color-borde); margin: var(--bl-espacio-1) 0; }
 
 .bl-stats {
-  position: absolute; right: var(--bl-espacio-3); top: 64px; width: 300px; max-height: calc(100% - 80px); overflow-y: auto;
+  position: absolute; right: var(--bl-espacio-3); top: 64px; width: var(--panel-lateral); max-height: calc(100% - 80px); overflow-y: auto;
   background: var(--bl-color-panel); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra);
 }
 .bl-stats__titulo { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; gap: var(--bl-espacio-2); width: 100%; padding: var(--bl-espacio-3); font-weight: 700; cursor: pointer; min-height: var(--bl-toque-min); }
@@ -64,7 +64,7 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-aviso-linea--mal { color: var(--bl-color-peor); }
 
 .bl-vista {
-  position: absolute; right: calc(300px + 2 * var(--bl-espacio-3)); bottom: var(--bl-espacio-3); width: 330px;
+  position: absolute; right: calc(var(--panel-lateral) + 2 * var(--bl-espacio-3)); bottom: var(--bl-espacio-3); width: 330px;
   background: var(--bl-color-panel-solido); border-radius: var(--bl-radio); box-shadow: var(--bl-sombra); padding: var(--bl-espacio-3);
   border: 2px solid var(--bl-fantasma-valido);
 }
@@ -196,8 +196,7 @@ body[data-clase="CH"] .bl-modal__caja--planos .bl-planos__lista, body[data-clase
   body[data-compacto] .bl-vuelo__medidor { min-width: 48px; }
   body[data-compacto] .bl-avisos { bottom: 170px; }
 /* Tableta vertical (M): ver clase-tamano.ts. */
-  body[data-clase="M"] .bl-stats { width: 260px; }
-  body[data-clase="M"] .bl-vista { right: calc(260px + 2 * var(--bl-espacio-3)); width: 300px; }
+  body[data-clase="M"] .bl-vista { right: calc(var(--panel-lateral) + 2 * var(--bl-espacio-3)); width: 300px; }
 
 .bl-error { position: fixed; inset: auto 16px 16px 16px; padding: var(--bl-espacio-3); background: var(--bl-color-peor); color: #fff; border-radius: var(--bl-radio); font-weight: 600; }
 

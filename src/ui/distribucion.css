@@ -8,8 +8,6 @@
   --d-paleta-tira: var(--paleta-tira, 64px);
   --d-paleta-tira-tableta: var(--paleta-tira-tableta, 84px);
   --d-paleta-riel: var(--paleta-riel, 80px);
-  --d-catalogo-tableta: var(--catalog-w-tableta, 200px);
-  --d-panel-tableta: var(--panel-w-tableta, 280px);
   --d-panel-lateral: var(--panel-lateral, 288px);
   --d-tarjeta-tableta: var(--tarjeta-w-tableta, 360px);
   --d-toque-grupo: var(--touch-grupo, 52px);
@@ -41,10 +39,8 @@
 .bl-paleta::-webkit-scrollbar { display: none; }
 .bl-modal { padding: max(var(--space-4), var(--sa-t)) max(var(--space-4), var(--sa-r)) max(var(--space-4), var(--sa-b)) max(var(--space-4), var(--sa-l)); }
 
-/* ——— A con toque (iPad horizontal): las columnas se angostan ——— */
-body[data-clase="A"][data-tactil="si"] { --catalog-w: var(--d-catalogo-tableta); }
-body[data-clase="A"][data-tactil="si"] .bl-stats { width: var(--d-panel-tableta); }
-body[data-clase="A"][data-tactil="si"] .bl-vista { right: calc(var(--d-panel-tableta) + 2 * var(--space-3)); }
+/* ——— A: la columna izquierda mide igual en Piezas y en Árbol, con dedo o con ratón (F20, `ArbolPiezas.md` § Tokens) ——— */
+body[data-clase="A"] { --catalog-w: var(--arbol-w); }
 body[data-clase="A"] .bl-paleta__mas, body[data-clase="M"] .bl-paleta__mas, body[data-compacto] .bl-paleta__mas { display: block; position: sticky; flex: none; overflow: visible; pointer-events: none; }
 body[data-clase="A"] .bl-paleta__mas { bottom: 0; height: 0; width: 100%; }
 body[data-clase="A"] .bl-paleta__placa { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; background: linear-gradient(to bottom, transparent, var(--surface) 70%); font-family: var(--font-data); font-weight: 700; font-size: 12px; color: var(--ink); }
@@ -56,7 +52,7 @@ body[data-clase="M"] .bl-paleta {
 }
 body[data-clase="M"] .bl-herramienta { flex: none; flex-direction: column; justify-content: center; align-items: center; gap: 2px; width: 84px; min-width: 84px; max-width: 84px; height: 62px; padding: 2px; font-size: 12px; line-height: 1.1; text-align: center; white-space: normal; }
 body[data-clase="M"] .bl-paleta__sep { width: 1px; height: auto; margin: 0 var(--space-1); flex: none; }
-body[data-clase="M"] .bl-stats { top: calc(var(--d-barra-alto) + var(--space-3)); right: max(var(--space-3), var(--sa-r)); width: 300px; max-height: 40%; }
+body[data-clase="M"] .bl-stats { top: calc(var(--d-barra-alto) + var(--space-3)); right: max(var(--space-3), var(--sa-r)); width: var(--d-panel-lateral); max-height: 52%; }
 body[data-clase="M"] .bl-vista { left: max(var(--space-3), var(--sa-l)); right: auto; bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); width: var(--d-tarjeta-tableta); max-height: 40%; overflow-y: auto; }
 body[data-clase="M"] .bl-forma { left: auto; right: max(var(--space-3), var(--sa-r)); top: auto; bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); width: var(--d-tarjeta-tableta); max-height: 40%; }
 body[data-clase="M"] .bl-con-forma .bl-vista { left: max(var(--space-3), var(--sa-l)); right: auto; bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); max-height: 40%; }
