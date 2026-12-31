@@ -9,6 +9,9 @@
 .bl-dibujar-hondo { display: grid; grid-template-columns: 1fr 92px; gap: var(--space-1); margin-top: var(--space-2); }
 .bl-dib__lados { display: flex; gap: 2px; }
 .bl-dib__lados .bl-boton { flex: 1 1 0; min-width: 0; min-height: var(--touch-min); padding: 0 var(--space-1); display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 13px; }
+/* Con Girar son tres: el dibujito va encima del nombre para que quepan (F23). */
+.bl-dib__lados .bl-dib__lado { flex-direction: column; gap: 0; font-size: 12px; line-height: 14px; }
+.bl-dibujar .bl-dib__botones [aria-disabled="true"] { border-style: dashed; opacity: 0.7; }
 .bl-dib__campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--space-1); margin-top: var(--space-1); }
 .bl-dib__campo { display: flex; flex-direction: column; justify-content: center; min-height: var(--touch-min); padding: 2px var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--surface-sunken); }
 .bl-dib__campo:focus-within { outline: 3px solid var(--accent-edge); outline-offset: 1px; }

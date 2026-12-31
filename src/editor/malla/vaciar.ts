@@ -84,7 +84,7 @@ export function tocarCara(e: EstadoVaciar, i: number): ResultadoCara {
   if (!abiertas.length) return { ok: false, id: 'abierta', motivo: 'Deja al menos una cara abierta: un hueco cerrado del todo no se puede hacer.' };
   if (abiertas.length >= e.caras.length && sonTodas(e, abiertas)) return { ok: false, id: 'ultima', motivo: 'Deja al menos una cara cerrada.' };
   const maximoMm = espesorMaximo(e.base, idsDe(e.caras, abiertas));
-  if (maximoMm === null) return { ok: false, id: 'forma', motivo: 'Esta pieza no se puede vaciar por esas caras.' };
+  if (maximoMm === null) return { ok: false, id: 'forma', motivo: 'Por esas caras no se puede: la pieza quedaría en trozos o sin pared.' };
   const espesorMm = Math.min(e.espesorMm, maximoMm);
   return { ok: true, estado: { ...e, abiertas, maximoMm, espesorMm }, ...(espesorMm < e.espesorMm ? { aviso: textoTope(maximoMm) } : {}) };
 }

@@ -67,6 +67,9 @@ import type { Vec3 } from '../../contratos/comunes';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import type { PestanaHerramienta } from '../../contratos/seleccion';
 import { nombrePieza } from '../../contratos/nombres';
+import { Operar } from './operar';
+import { EVENTO_OPERAR, type DetalleOperar } from './puente-operar';
+import { EVENTO_PESTANA_HOJA, type DetallePestanaHoja } from '../barra-contextual';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import type { ModeloVehiculo } from '../../vehiculo/modelo';
 import { conMedida } from '../../historial/nombres';
@@ -261,7 +264,62 @@ function cajaMovida(e: EstadoCaja): boolean {
 
 
 export class ModelarF11 {
-  constructor(private readonly h: AnfitrionModelarF11) {}
+  constructor(private readonly h: AnfitrionModelarF11) {
+    if (typeof document !== 'undefined') document.addEventListener(EVENTO_OPERAR, (e) => this.pedidoOperar((e as CustomEvent<DetalleOperar>).detail));
+  }
+
+  // — F23 (BL-T23-OPERAR): Girar, Repetir y Vaciar; la lógica vive en `operar.ts` —
+
+  private operarF23?: Operar;
+  /** Girar, Repetir y Vaciar (lo usan las pruebas y la lista de pasos). */
+  get operar(): Operar {
+    if (!this.operarF23) {
+      const h = this.h;
+      this.operarF23 = new Operar({
+        sel: h.sel,
+        def: h.def,
+        modelo: h.modelo,
+        escena: h.escena,
+        get espejo() {
+          return h.espejo;
+        },
+        sincronizarPanel: () => h.sincronizarPanel(),
+        avisarNo: (m) => h.avisarNo(m),
+        aviso: (t) => h.aviso(t),
+        elegirPestana: (p) => h.elegirPestana(p),
+        abrirHerramienta: (x) => h.abrirHerramienta(x),
+        ponerOperada: (p, nombre, pasoAMalla) => this.ponerOperada(p, nombre, pasoAMalla),
+        pestanasDe: (p) => pestanasModelarF16(p, h.def(p.tipo)),
+        mallaAvisada: (uid) => this.m11.avisados.has(uid),
+      });
+    }
+    return this.operarF23;
+  }
+
+  private cediendo = false;
+  /** Lo que piden la hoja «Dibujar» y el botón de Forma. «Dibujar» se cierra solo si la operación abre. */
+  private pedidoOperar(d: DetalleOperar): void {
+    const o = this.operar;
+    if (d.op === 'vaciar') return void (this.cerrarTransitoriosF11(), (this.m11.pest = null), o.abrirVaciar());
+    const r = d.op === 'girar' ? o.abrirGirar(d.dibujo, d.destino) : o.abrirRepetirDibujo(d.dibujo);
+    if (!r.ok) return;
+    // Elegir Forma cierra «Dibujar»; no es dejar la operación.
+    this.cediendo = true;
+    document.dispatchEvent(new CustomEvent<DetallePestanaHoja>(EVENTO_PESTANA_HOJA, { detail: { herramienta: 'modelar', pestana: 'forma' } }));
+  }
+
+  /** La pieza operada, con su choque (el hueco ya viene puesto), y su gemela igual, en un solo paso. */
+  private ponerOperada(p: PiezaColocada, nombre: string, pasoAMalla: boolean): void {
+    const lista = p.malla && !p.malla.convexos?.length ? conConvexos(p) : p;
+    const g: GrafoVehiculo = structuredClone(this.h.modelo.grafo);
+    const poner = (q: PiezaColocada): PiezaColocada => {
+      const { malla: _m, rasgos: _r, ...resto } = q;
+      return { ...resto, ...(lista.malla ? { malla: structuredClone(lista.malla) } : {}), ...(lista.rasgos ? { rasgos: structuredClone(lista.rasgos) } : {}) };
+    };
+    g.piezas = g.piezas.map((q) => (q.uid === p.uid ? lista : q.uid === p.gemela && q.gemela === p.uid ? poner(q) : q));
+    if (pasoAMalla) this.m11.avisados.add(p.uid);
+    this.h.modelo.aplicarConNombre(sinDibujosFundidos(g), nombre);
+  }
 
   private readonly m11: EstadoModelarF11 = {
     pest: null,
@@ -360,6 +418,7 @@ export class ModelarF11 {
 
   /** F16: «Dibujar» toma la hoja: se suelta lo que haya abierto en Malla, Pincel o Caja. */
   dejarPestana(): void {
+    this.operarF23?.dejar();
     this.cerrarTransitoriosF11();
     this.m11.pest = null;
   }
@@ -367,6 +426,8 @@ export class ModelarF11 {
   /** Abre una pestaña de Modelar: Forma vuelve a la hoja de F9; Malla, Pincel y Caja abren la de F11 (con la Caja se crea la caja). */
   elegirPestanaF11(p: PestanaModelarF11): ResultadoAccion {
     const m = this.m11;
+    if (this.cediendo) this.cediendo = false;
+    else this.operarF23?.dejar();
     this.cerrarTransitoriosF11();
     if (p === 'forma') {
       m.pest = null;
@@ -674,17 +735,18 @@ export class ModelarF11 {
       // de no salir.
       const p = this.h.modelo.grafo.piezas.find((x) => x.uid === s.pieza);
       const d = p ? this.h.def(p.tipo) : undefined;
-      if (!p || !d || esMoldeable(p, d) || pestanasModelarF11(p, d).length > 0) return [];
+      const repetir = this.operar.accionesBarra();
+      if (!p || !d || esMoldeable(p, d) || pestanasModelarF11(p, d).length > 0) return repetir;
       const nombre = nombrePieza(this.h.modelo.grafo, p.uid, this.h.def);
       const a = { id: 'modelar', etiqueta: 'Modelar', herramienta: 'modelar', disponible: false, lugar: 'barra' } as unknown as AccionSeleccion;
       a.motivo = `${articuloDe(nombre) === 'la' ? 'La' : 'El'} ${nombre} no se moldea. ${MOTIVO_NO_MOLDEABLE}`;
-      return [a];
+      return [a, ...repetir];
     }
-    if (s.tipo !== 'varias') return [];
+    if (s.tipo !== 'varias') return this.operar.accionesBarra();
     const par = this.parCombinar();
     const a = { id: 'combinar', etiqueta: ETIQUETAS_F11.combinar, herramienta: null, disponible: !('motivo' in par), lugar: 'barra' } as unknown as AccionSeleccion;
     if ('motivo' in par) a.motivo = par.motivo;
-    return [a];
+    return [a, ...this.operar.accionesBarra()];
   }
 
   abrirCombinarF11(): ResultadoAccion {
@@ -982,6 +1044,7 @@ export class ModelarF11 {
    * punto lo elige y arrastrarlo lo mueve en el plano de la pantalla. true si lo usó (quien llama lo para ahí).
    */
   punteroF11(tipo: 'bajar' | 'mover' | 'subir' | 'cancelar', x: number, y: number, principal = true): boolean {
+    if (this.operarF23?.abierta) return this.operarF23.puntero(tipo, x, y, principal);
     const pest = this.pestanaF11;
     const m = this.m11;
     if (tipo === 'subir' || tipo === 'cancelar') {
@@ -1044,6 +1107,7 @@ export class ModelarF11 {
   // — Teclado y Esc (los llama la capa `seleccion`) —
 
   teclas(a: AccionesEntrada): boolean {
+    if (this.operarF23?.abierta) return this.operarF23.teclas(a);
     const m = this.m11;
     const pest = this.pestanaF11;
     if (pest === 'caja' && m.caja) {
@@ -1099,6 +1163,7 @@ export class ModelarF11 {
   }
 
   subirNivel(): boolean {
+    if (this.operarF23?.subirNivel()) return true;
     const m = this.m11;
     if (m.trazo) return (this.soltarTrazoF11(), true);
     // BL-T11-ASAS: Esc suelta un nivel: el arrastre del asa (vuelve al valor de antes), después su foco, después la operación.
@@ -1112,6 +1177,7 @@ export class ModelarF11 {
 
   accion(id: string): ResultadoAccion | null {
     if (id === 'combinar') return this.abrirCombinarF11();
+    if (id === 'repetir') return this.operar.abrirRepetirPiezas();
     const op = id === 'quitarSubelemento' ? null : (OPERACIONES_HOJA as readonly string[]).includes(id) ? (id as IdOperacionHoja) : null;
     if (op) return this.abrirOperacionF11(op);
     if (id === 'quitarSubelemento') {
@@ -1348,7 +1414,7 @@ export class ModelarF11 {
   gizmoTapado(): boolean {
     const m = this.m11;
     // BL-VR-9: con la Cuchilla en Plano, el gizmo no tapa el plano y su flecha, ni los toques de la línea.
-    return !!(m.trazo || m.combinar || this.pestanaF11 === 'pincel' || this.pestanaF11 === 'caja' || (m.op && enModoPlano(m.op) && this.pestanaF11 === 'malla'));
+    return !!(this.operarF23?.abierta || m.trazo || m.combinar || this.pestanaF11 === 'pincel' || this.pestanaF11 === 'caja' || (m.op && enModoPlano(m.op) && this.pestanaF11 === 'malla'));
   }
 
   // — Lo que se ve —
@@ -1595,6 +1661,12 @@ export class ModelarF11 {
   /** Pone al día la hoja de F11 y lo que se dibuja; la llama `sincronizarPanel`. true si la hoja de F11 está abierta (tapa a Forma y a Puntos). */
   sincronizar(): boolean {
     const m = this.m11;
+    this.operar.sincronizar();
+    if (this.operar.enModelar) {
+      m.hoja?.actualizar(null);
+      m.cursor?.mostrar(null);
+      return true;
+    }
     const e = this.estadoHojaF11();
     // D-126 (BL-T14-CARGA): con la hoja de Modelar de F11 abierta se pide la física, para que los convexos al soltar ya la tengan (una sola carga).
     if (e && !fisicaSiEsta()) void cargarFisica().catch(() => {});
