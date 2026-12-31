@@ -17,6 +17,7 @@ const PUERTO = Number(process.env.PUERTO ?? 4263);
 const TOPE_N = 4;
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const fallas = [];
+let corridas = 0;
 function afirmar(cond, msg) {
   if (!cond) fallas.push(msg);
   console.log(`  ${cond ? '✓' : '✗'} ${msg}`);
@@ -44,6 +45,7 @@ async function abrir(nav, id, o, ejemplo = '') {
   });
   await page.goto(`http://127.0.0.1:${PUERTO}/${ejemplo}`);
   await page.waitForFunction(() => !!window.__blocky?.f10, null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__blocky.todoCargado(), null, { timeout: 90000 });
   await esperar(1000);
   if (!ejemplo) await page.evaluate(() => {
     const g = structuredClone(window.__blocky.estado().grafo);
@@ -672,6 +674,7 @@ async function teclado(nav) {
     'primer-vertical': (n) => primerJalon(n, '1024x1366', { viewport: { width: 1024, height: 1366 }, hasTouch: true, isMobile: true }),
   })) {
     if (process.env.SOLO && process.env.SOLO !== id) continue;
+    corridas++;
     try {
       r[id] = await f(nav);
     } catch (e) {
@@ -679,6 +682,8 @@ async function teclado(nav) {
       console.log(`  ✗ se cortó: ${e.stack.split('\n').slice(0, 4).join(' | ')}`);
     }
   }
+  // Un SOLO mal escrito no corre nada: eso no es verde.
+  if (!corridas) fallas.push(`SOLO=${process.env.SOLO} no nombra ninguna parte (mira «Uso» arriba)`);
   await nav.close();
   await sv.close();
   console.log(`\nTarea N: ${Object.entries(r).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(' · ')}`);

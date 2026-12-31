@@ -93,6 +93,7 @@ async function probar(nav, t) {
 
   await page.goto(`http://127.0.0.1:${PUERTO}/`);
   await page.waitForFunction(() => !!window.__blocky?.f10, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__blocky.todoCargado(), null, { timeout: 90000 });
   await page.evaluate(() => localStorage.clear());
   for (const s of ['[data-prueba="pp-omitir"]', '.bl-pp [aria-label^="Cerrar"]']) if (await visible(s)) await pulsar(s);
 

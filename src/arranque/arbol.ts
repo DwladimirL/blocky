@@ -44,7 +44,6 @@ export function registrarArbol(ctx: Contexto): void {
     nav.scrollTo(0, 0);
     arbol.mostrar(si);
     hacerSitio();
-    ui.apartarBarra();
   };
   const abrir = () => ((eligio = true), ver(true));
   const cerrar = () => ((eligio = true), ver(false));

@@ -66,10 +66,10 @@ export function resumenMallas(grafo: GrafoVehiculo): ResumenMallas {
 /** La línea «Choque» de los stats del vehículo (MC4): valor, detalle y el dato para `[data-choque]`. null sin piezas con malla. Pura. */
 export function lineaChoque(r: ResumenMallas): { valor: string; detalle: string; dato: 'exacto' | 'aprox' | 'sin' } | null {
   if (r.conMalla === 0) return null;
-  const sube = 'Sube con huecos y formas cóncavas; con más del tope de triángulos la pieza choca con su envoltura.';
+  const sube = 'Sube con huecos y formas cóncavas; si pasa del tope de piezas de choque, algún hueco no cuenta o la pieza choca con su envoltura.';
   if (r.aproximadas > 0) {
     const n = r.aproximadas;
-    return { valor: 'aproximado', detalle: `${n === 1 ? '1 pieza pasa' : `${n} piezas pasan`} el tope de triángulos y ${n === 1 ? 'choca' : 'chocan'} con su envoltura. ${sube}`, dato: 'aprox' };
+    return { valor: 'aproximado', detalle: `${n === 1 ? '1 pieza pasa' : `${n} piezas pasan`} el tope de piezas de choque: algún hueco no cuenta al chocar. ${sube}`, dato: 'aprox' };
   }
   if (r.sinDato > 0) {
     const detalle = r.abiertas > 0 ? `${motivoMallaAbierta(r.abiertas)}.` : `${r.sinDato === 1 ? '1 pieza' : `${r.sinDato} piezas`} sin calcular: se calcula al soltar.`;
