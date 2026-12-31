@@ -4,6 +4,7 @@
 import { Biquad, Estado, Limitador, Linea, PasaTodo, paraEstado } from './filtros';
 import { llenaCiclo, type Cojera, type Sueno } from './encendido';
 import { CILINDROS_MAX } from './modelo';
+import { CAPAS_NORMALES, CLAVES_CAPA, type NivelCapas } from './capas';
 
 export interface PulsoCilindro {
   enciende: number;
@@ -102,6 +103,10 @@ export interface ConfigSonido {
   cilindros: PulsoCilindro[];
   rpmCorte: number;
   caracter: Caracter;
+  /** Cuánto se oye cada capa (1 = tal cual). */
+  capas: NivelCapas;
+  /** Cuántas veces se puede acercar como mucho lo que suena, para oír bien una capa sola. 1: nada. */
+  sola: number;
   /** Levas bravas: cuánto cojea en ralentí, de 0 a 1. */
   temblor: number;
   /** Cómo cojea uno que enciende en cada vuelta; `null` en los de cuatro tiempos. */
@@ -218,6 +223,8 @@ const CERCA_HASTA_HZ = 1100;
 /** Nivel de esa parte desde el que ya no hace falta acercarse, y cuánto se acerca como mucho (14 dB). */
 const CERCA_DESDE = 0.045;
 const CERCA_MAX = 5;
+/** Energía hasta la que se acerca una capa sola. */
+const SOLA_HASTA = 0.012;
 /** Modos propios de un bloque de fundición: [veces la frecuencia base, Q, peso]. */
 const MODOS: readonly (readonly [number, number, number])[] = [
   [1, 22, 1],
@@ -368,6 +375,8 @@ export class Sintetizador {
   private readonly fAire: Biquad;
   /** Cuánto traga el motor en cada grado del ciclo (1 = lo que tragaría parejo). */
   private readonly tragos = new Float32Array(721);
+  private readonly oyeCapa: NivelCapas = { ...CAPAS_NORMALES };
+  private sube = 1;
   private tragoSoplo = 1;
   private tragoVoz = 0;
   // — Golpes —
@@ -630,6 +639,7 @@ export class Sintetizador {
     let fAdm = 0;
     let nivelAdm = 1;
     let turbulencia = 0;
+    const g = this.oyeCapa;
     for (let k = desde; k < hasta; k++) {
       this.rpm += (m.rpm - this.rpm) * kRpm;
       this.gas += (m.gas - this.gas) * kGas;
@@ -637,6 +647,8 @@ export class Sintetizador {
       const { rpm, gas } = this;
       const giro = rpm / c.rpmCorte;
       if ((k - desde) % CONTROL === 0) {
+        // Se abren y se cierran en unas centésimas, para que no truenen.
+        for (const x of CLAVES_CAPA) g[x] += (c.capas[x] - g[x]) * 0.06;
         // Cubre la mitad de lo que le falta: un ralentí flojo sigue siendo más flojo, pero se oye.
         const va = rpm > 60 ? Math.min(CERCA_MAX, Math.max(1, Math.sqrt(CERCA_DESDE / Math.max(1e-5, Math.sqrt(this.oye) * nivel)))) - 1 : 0;
         this.acerca += (va - this.acerca) * 0.05;
@@ -738,6 +750,7 @@ export class Sintetizador {
         if (++this.ladrido.t > tb * 7) this.ladrido.f = 0;
       }
       this.fTurbulencia.paso(this.ruido(), fTurb, 0.34);
+      pop *= g.petardos;
       const dentro = pop * p.petardoDentro;
       const solo = this.bancos[1].length ? 1 : 0;
       const eA = banco[0]! * 0.5 + dentro * 0.5 + ladra * 0.5;
@@ -793,13 +806,13 @@ export class Sintetizador {
       }
       const traga = this.fAdmision.banda * 0.45 * nivelAdm * p.aspiracion * gas * (0.25 + Math.min(1, giro * 0.8)) * micMotor + (p.aspiracion > 0 ? bufa * (0.5 + 0.55 * micMotor) : 0);
       const mec = this.mecanica(c, m, p, rpm, giro, cil, dt);
-      let golpes = hierro;
-      if (this.cajaViva > 1e-3) golpes += this.golpesDeCaja(c, fCajaModos, dt);
+      let golpes = hierro * g.metal;
+      if (this.cajaViva > 1e-3) golpes += this.golpesDeCaja(c, fCajaModos, dt) * g.caja;
       if (this.acople.f > 1e-4) {
         const tt = fs * 0.01;
         const x = this.acople.t / tt;
         this.fAcople.paso(this.ruido(), ff(78 + 34 * p.mecanico), 0.12);
-        golpes += this.fAcople.banda * this.acople.f * Math.exp(-x * 1.15) * 3.4;
+        golpes += this.fAcople.banda * this.acople.f * Math.exp(-x * 1.15) * 3.4 * g.caja;
         if (++this.acople.t > tt * 8) this.acople.f = 0;
       }
       if (this.boom > 0.001) {
@@ -819,10 +832,10 @@ export class Sintetizador {
       this.oye += (oye - this.oye) * (oye > this.oye ? kOyeSube : kOyeBaja);
       this.medios += (medios - this.medios) * kMedios;
       motor += this.medios * this.acerca;
-      let s = motor + pop * (1 - p.petardoDentro) * 1.15 * micEscape + traga + mec + golpes * (0.85 - 0.28 * p.microfono);
+      let s = motor * g.escape + pop * (1 - p.petardoDentro) * 1.15 * micEscape + traga * g.aspiracion + mec + golpes * (0.85 - 0.28 * p.microfono);
       s = this.cabina.paso(s) * (1.1 - 0.3 * p.microfono) + s * (0.05 + 0.32 * p.microfono);
-      let l = s + costado * p.ancho;
-      let r = s - costado * p.ancho;
+      let l = s + costado * p.ancho * g.escape;
+      let r = s - costado * p.ancho * g.escape;
       if (p.espacio > 0.01) {
         let a = this.sala[0].lee(331);
         let b = this.sala[1].lee(419);
@@ -854,8 +867,10 @@ export class Sintetizador {
       // Un motor inventado puede dar justo la nota de su escape y retumbar de más: el nivelador lo baja despacio (un cuarto de segundo), sin tocar la forma de la onda.
       this.fondo += (l * l + r * r - this.fondo) * kFondo;
       const baja = this.fondo > TECHO_FONDO ? (TECHO_FONDO / this.fondo) ** 0.35 : 1;
-      izq[k] = l * baja;
-      der[k] = r * baja;
+      const sube = c.sola > 1 ? Math.min(c.sola, Math.max(1, Math.sqrt(SOLA_HASTA / Math.max(1e-7, this.fondo)))) : 1;
+      this.sube += (sube - this.sube) * kFondo;
+      izq[k] = l * baja * this.sube;
+      der[k] = r * baja * this.sube;
       this.tope.paso(izq, der, k);
     }
   }
@@ -913,6 +928,8 @@ export class Sintetizador {
     const enciendeHz = (rpm / 120) * cil;
     this.faseAdm = vuelta(this.faseAdm, enciendeHz * 1.5);
     let y = Math.sin(this.faseAdm) * 0.018 * alto;
+    let caja = 0;
+    let sopla = 0;
     // — Los engranes cantan: dientes × vueltas. Cada marcha tiene su nota, y al cambiar se desliza a la siguiente —
     if (m.dientes > 0) this.dientes = this.dientes > 0 ? this.dientes + (m.dientes - this.dientes) * dt * 45 : m.dientes;
     this.canta += ((m.dientes > 0 ? 0.3 + 0.7 * m.parCaja : 0) - this.canta) * dt * 30;
@@ -925,7 +942,7 @@ export class Sintetizador {
       // Los rectos chocan diente a diente: más fuertes y con más armónicos. El eje un poco descentrado los hace latir.
       const nota = c.rectos ? Math.sin(e) * 0.6 + Math.sin(2 * e) * 0.34 + Math.sin(3 * e) * 0.2 : Math.sin(e) * 0.85 + Math.sin(2 * e) * 0.15;
       const nivel = c.rectos ? 0.075 : 0.017;
-      y += (nota * (1 + 0.3 * Math.sin(this.faseEje)) * Math.min(1, giro / 0.3) + Math.sin(this.fasePinon) * 0.4 * Math.min(1, this.pinionHz / 300)) * nivel * this.canta * (0.6 + p.mecanico);
+      caja += (nota * (1 + 0.3 * Math.sin(this.faseEje)) * Math.min(1, giro / 0.3) + Math.sin(this.fasePinon) * 0.4 * Math.min(1, this.pinionHz / 300)) * nivel * this.canta * (0.6 + p.mecanico);
     }
     if (c.cadena) {
       // Los que unen dos cigüeñales nunca descansan: rectos, siempre con carga, y un poco descentrados.
@@ -951,7 +968,7 @@ export class Sintetizador {
     this.latigo += (m.latigo - this.latigo) * dt * 12;
     if (this.latigo > 0.003) {
       this.faseCardan = vuelta(this.faseCardan, m.cardanHz);
-      y += (Math.sin(this.faseCardan) + 0.5 * Math.sin(2 * this.faseCardan) + 0.25 * Math.sin(3 * this.faseCardan)) * 0.16 * this.latigo;
+      caja += (Math.sin(this.faseCardan) + 0.5 * Math.sin(2 * this.faseCardan) + 0.25 * Math.sin(3 * this.faseCardan)) * 0.16 * this.latigo;
     }
     this.nitroso += (m.nitroso - this.nitroso) * dt * 60;
     if (this.nitroso > 0.003) y += this.fNitroso.paso(this.ruido()) * 0.16 * this.nitroso;
@@ -1006,13 +1023,13 @@ export class Sintetizador {
       this.giroTurbo += (m.soplo - this.giroTurbo) * dt * 7;
       const g = this.giroTurbo;
       this.faseSoplador = vuelta(this.faseSoplador, 3200 - 1200 * t + (8200 - 3200 * t) * g);
-      y += (Math.sin(this.faseSoplador) * 0.72 + Math.sin(this.faseSoplador * 2) * 0.2) * 0.04 * g * c.nivelSoplador;
+      sopla += (Math.sin(this.faseSoplador) * 0.72 + Math.sin(this.faseSoplador * 2) * 0.2) * 0.04 * g * c.nivelSoplador;
       aire = 0.03 * g * (0.3 + this.gas);
       if (this.soplo.f > 1e-4) {
         const tb = this.fs * 0.045;
         const x = this.soplo.t / tb;
         this.fSoplo.paso(this.ruido(), paraEstado(1900 + 2600 * Math.exp(-x * 2.2), this.fs), 0.5);
-        y += this.fSoplo.banda * this.soplo.f * Math.exp(-x * 1.7) * 2 * c.nivelSoplador * c.soplo;
+        sopla += this.fSoplo.banda * this.soplo.f * Math.exp(-x * 1.7) * 2 * c.nivelSoplador * c.soplo;
         if (++this.soplo.t > tb * 5) this.soplo.f = 0;
       }
     }
@@ -1023,11 +1040,11 @@ export class Sintetizador {
       const w = this.faseCompresor;
       const g = Math.min(1, giro);
       const cuanto = g * (1 - v.crece + v.crece * g) * (0.25 + 0.75 * this.gas) * this.compresor;
-      y += (Math.sin(w) * v.peso[0] + Math.sin(2 * w) * v.peso[1] + Math.sin(3 * w) * v.peso[2] + Math.sin(4 * w) * v.peso[3]) * 0.1 * cuanto * c.nivelSoplador;
+      sopla += (Math.sin(w) * v.peso[0] + Math.sin(2 * w) * v.peso[1] + Math.sin(3 * w) * v.peso[2] + Math.sin(4 * w) * v.peso[3]) * 0.1 * cuanto * c.nivelSoplador;
       aire += v.aire * cuanto * (1 - v.late * (0.5 + 0.5 * Math.sin(w)));
     }
-    if (aire > 1e-4) y += this.fAire.paso(this.ruido()) * aire * c.nivelSoplador * c.siseo;
-    return y;
+    if (aire > 1e-4) sopla += this.fAire.paso(this.ruido()) * aire * c.nivelSoplador * c.siseo;
+    return y * this.oyeCapa.metal + caja * this.oyeCapa.caja + sopla * this.oyeCapa.soplador;
   }
 
   /** Los golpes de la caja: pulsos cortos que hacen timbrar el cárter y los engranes. Es metal que resuena, no ruido filtrado. */

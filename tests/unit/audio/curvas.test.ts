@@ -100,21 +100,21 @@ describe('preferencia guardada', () => {
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
   };
   it('por defecto: en silencio, volumen 70 %', () => {
-    expect(leerPreferencia(null)).toEqual({ volumen: 0.7, silencio: true });
-    expect(leerPreferencia(almacen())).toEqual({ volumen: 0.7, silencio: true });
+    expect(leerPreferencia(null)).toEqual({ volumen: 0.7, silencio: true, viento: false });
+    expect(leerPreferencia(almacen())).toEqual({ volumen: 0.7, silencio: true, viento: false });
   });
   it('guarda y lee volumen y silencio, acotando el volumen', () => {
     const a = almacen();
-    guardarPreferencia(a, { volumen: 1.7, silencio: false });
-    expect(JSON.parse(a.m.get(CLAVE_PREFERENCIA)!)).toEqual({ volumen: 1, silencio: false });
-    expect(leerPreferencia(a)).toEqual({ volumen: 1, silencio: false });
+    guardarPreferencia(a, { volumen: 1.7, silencio: false, viento: true });
+    expect(JSON.parse(a.m.get(CLAVE_PREFERENCIA)!)).toEqual({ volumen: 1, silencio: false, viento: true });
+    expect(leerPreferencia(a)).toEqual({ volumen: 1, silencio: false, viento: true });
   });
   it('un valor mal escrito o un almacén que falla vuelven al defecto sin romper', () => {
     const a = almacen();
     a.m.set(CLAVE_PREFERENCIA, '{no es json');
-    expect(leerPreferencia(a)).toEqual({ volumen: 0.7, silencio: true });
+    expect(leerPreferencia(a)).toEqual({ volumen: 0.7, silencio: true, viento: false });
     const roto = { getItem: () => { throw new Error('bloqueado'); }, setItem: () => { throw new Error('lleno'); } };
-    expect(leerPreferencia(roto)).toEqual({ volumen: 0.7, silencio: true });
-    expect(() => guardarPreferencia(roto, { volumen: 0.5, silencio: false })).not.toThrow();
+    expect(leerPreferencia(roto)).toEqual({ volumen: 0.7, silencio: true, viento: false });
+    expect(() => guardarPreferencia(roto, { volumen: 0.5, silencio: false, viento: false })).not.toThrow();
   });
 });
