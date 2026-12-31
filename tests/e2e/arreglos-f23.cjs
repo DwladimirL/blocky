@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const CAPTURAS = path.resolve(process.env.CAPTURAS ?? path.join(RAIZ, 'tests', 'capturas', 'pasos-f23', 'arreglos'));
-const PUERTO = Number(process.env.PUERTO ?? 4293);
+const PUERTO = Number(process.env.PUERTO ?? 4297);
 const URL = `http://127.0.0.1:${PUERTO}/`;
 const TAMANOS = { laptop: { viewport: { width: 1280, height: 800 } }, vertical: { viewport: { width: 1024, height: 1366 }, hasTouch: true } };
 /** Lo más que puede quedar tomado el hilo principal sin haberlo dicho (ms). */
