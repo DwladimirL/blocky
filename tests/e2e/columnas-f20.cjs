@@ -28,20 +28,6 @@ async function probar(nav, t) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errores.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errores.push(m.text()));
-  // Mientras `ctx.ver` no lo llene su nodo (BL-T20-VER), uno de prueba: guarda los modos y avisa, sin tocar la escena.
-  await page.route('**/src/arranque/ver.ts*', async (ruta) => {
-    const real = await (await ruta.fetch()).text();
-    if (!/registrarVer\(_ctx\)\s*\{\s*\}/.test(real)) return ruta.continue();
-    await ruta.fulfill({
-      contentType: 'text/javascript',
-      body: `export function registrarVer(ctx) {
-        const oyen = new Set(); let vista = { todo: 'normal', bordes: true, modos: new Map(), corte: null };
-        const poner = (modos) => { vista = { ...vista, modos }; for (const f of oyen) f(vista); };
-        window.__verDePrueba = ctx.ver = { get vista() { return vista; }, soloEsto() {}, mostrarTodo: () => poner(new Map()), fijarCorte() {}, alCambiar: (f) => (oyen.add(f), () => oyen.delete(f)),
-          fijarModo: (uids, modo) => { const m = new Map(vista.modos); for (const u of uids) m.set(u, modo); poner(m); } };
-      }`,
-    });
-  });
   const abrir = async (q) => {
     await page.goto(`http://127.0.0.1:${PUERTO}/${q}`);
     await page.waitForFunction(() => !!window.__blocky?.f10, null, { timeout: 90000 });

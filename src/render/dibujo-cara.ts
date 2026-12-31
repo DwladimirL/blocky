@@ -6,7 +6,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import type { Uid, Vec3 } from '../contratos/comunes';
-import { MM_POR_M } from '../contratos/malla';
+import { MM_POR_M, type IdCara, type MallaPieza } from '../contratos/malla';
 import type { ContornoPendiente, PlanoCara, PuntoCara } from '../contratos/rasgos';
 import type { PiezaColocada } from '../contratos/vehiculo';
 import { areaDeContorno, contornosDeRasgo, correDelMolde, puntoDeCara, type CaraDePieza } from '../catalogo/malla/rasgos';
@@ -295,6 +295,70 @@ export class DibujoCara {
       if (!r && o instanceof Mesh && o.userData.uid === uid) r = o;
     });
     return r;
+  }
+
+  private limpiar(): void {
+    for (const g of [...this.grupo.children]) {
+      for (const o of g.children) {
+        const x = o as unknown as { geometry: { dispose(): void }; material: { dispose(): void } };
+        x.geometry.dispose();
+        x.material.dispose();
+      }
+      this.grupo.remove(g);
+    }
+  }
+}
+
+/** Los lados que separan unas caras de las demás, como pares de puntos en m (marco de la pieza). Pura. */
+export function bordeDeCarasEnM(m: Pick<MallaPieza, 'vertices' | 'caras'>, caras: ReadonlySet<IdCara>): number[] {
+  const pos = new Map(m.vertices.map((v) => [v.id, v.p]));
+  const lados = new Map<string, [number, number]>();
+  for (const c of m.caras) {
+    if (!caras.has(c.id)) continue;
+    c.v.forEach((a, i) => {
+      const b = c.v[(i + 1) % c.v.length]!;
+      const k = a < b ? `${a}-${b}` : `${b}-${a}`;
+      if (!lados.delete(k)) lados.set(k, [a, b]);
+    });
+  }
+  return [...lados.values()].flatMap(([a, b]) => [...pos.get(a)!, ...pos.get(b)!].map((x) => x / MM_POR_M));
+}
+
+/** F23 (`PasosPieza.md`): lo que hizo un paso, teñido y con su borde, sobre la pieza y su gemela. */
+export class MarcaDePaso {
+  readonly grupo = new Group();
+  constructor(scene: Scene) {
+    this.grupo.name = 'bl-marca-paso';
+    scene.add(this.grupo);
+  }
+
+  mostrar(piezas: readonly PiezaColocada[], caras: ReadonlySet<IdCara>): void {
+    this.limpiar();
+    const accent = token('--accent', '#f2b705');
+    const contorno = token('--world-outline', '#1a2026');
+    for (const p of caras.size ? piezas : []) {
+      if (!p.malla) continue;
+      const g = new Group();
+      g.position.set(...p.posicion);
+      g.quaternion.copy(cuaternionDe(p.rotacion));
+      if (p.espejada) g.scale.x = -1;
+      const m = new Mesh(
+        geometriaDeMalla({ vertices: p.malla.vertices, caras: p.malla.caras.filter((c) => caras.has(c.id)) }),
+        new MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.45, side: DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      );
+      m.renderOrder = 38;
+      g.add(m);
+      const puntos = bordeDeCarasEnM(p.malla, caras);
+      for (const [color, ancho, orden] of puntos.length ? ([[contorno, 5.5, 39], [accent, 3, 40]] as const) : []) {
+        const geo = new LineSegmentsGeometry();
+        geo.setPositions(puntos);
+        // Se ve también por detrás: un agujero del otro lado sigue señalado.
+        const l = new LineSegments2(geo, new LineMaterial({ color: color.getHex(), linewidth: ancho, worldUnits: false, depthTest: false, depthWrite: false, transparent: true }));
+        l.renderOrder = orden;
+        g.add(l);
+      }
+      this.grupo.add(g);
+    }
   }
 
   private limpiar(): void {

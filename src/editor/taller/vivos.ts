@@ -8,6 +8,7 @@ import { esUnionDeMecanismo } from '../../fisica/puras';
 import { esBisagraDeRueda } from '../../fisica/ruedas';
 import { repartirVivas, type RepartoConPiezas } from '../../fisica/vivos';
 import { unionesDelMotor } from '../../manejo/motor-armado';
+import { unionesDeCajas } from '../../transmision/caja-armada';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { motoresArmados } from '../../vehiculo/reconocer-mecanismos';
 import { conArticulo, esFemenino, nombreCortoDe } from '../conectores/nombres';
@@ -25,7 +26,7 @@ const memoReparto = new WeakMap<object, RepartoConPiezas>();
 export function repartoDe(g: Vista, def: BuscarDef): RepartoConPiezas {
   let r = memoReparto.get(g);
   if (!r) {
-    r = repartirVivas(g, def, new Set(motoresArmados(g, def).flatMap((m) => unionesDelMotor(g, m))));
+    r = repartirVivas(g, def, new Set([...motoresArmados(g, def).flatMap((m) => unionesDelMotor(g, m)), ...unionesDeCajas(g as GrafoVehiculo, def)]));
     memoReparto.set(g, r);
   }
   return r;
@@ -82,7 +83,7 @@ export function rigidezDe(g: Vista, def: BuscarDef, piezas: readonly Uid[]): Est
 /** Por qué va rígida, en palabras del jugador (`MecanismosVivos.md`, «Elegir»). `elegida` no necesita más que su línea. */
 export const TEXTO_RIGIDA: Record<RazonDeForma | 'de-antes', string> = {
   rueda: 'Va rígida al manejar: carga el carro sin resorte. Ponle un pistón o una bisagra con motor.',
-  formula: 'Va rígida: el motor armado se mueve por cálculo.',
+  formula: 'Va rígida: el motor o la caja que armaste se mueve por cálculo.',
   banco: 'Va rígida: los engranajes se prueban en el banco.',
   tope: `Va rígida: ya hay ${MAX_VIVAS} que se mueven.`,
   'de-antes': 'Va rígida: el plano es de antes.',

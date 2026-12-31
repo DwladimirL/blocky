@@ -3,37 +3,74 @@
     "laptop-claro": {
       "motivosPrimerBloque": [
         {
-          "de": "masa",
-          "texto": "antes: no hay piezas"
+          "de": "Masa",
+          "texto": "no hay piezas"
         },
         {
-          "de": "centroMasaAltura",
-          "texto": "antes: no hay piezas"
-        },
-        {
-          "de": "potencia",
+          "de": "Potencia",
           "texto": "no hay motor"
         },
         {
-          "de": "balanceEnergia",
+          "de": "Velocidad máxima",
+          "texto": "no hay motor"
+        },
+        {
+          "de": "Tiempo de 0 a 30 km/h",
+          "texto": "no hay motor de cilindros"
+        },
+        {
+          "de": "Centro de masa (altura)",
+          "texto": "no hay piezas"
+        },
+        {
+          "de": "Empuje",
+          "texto": "no hay propulsores con energía"
+        },
+        {
+          "de": "Empuje / peso",
+          "texto": "no hay empuje"
+        },
+        {
+          "de": "Balance de energía",
           "texto": "no hay piezas de energía"
         },
         {
-          "de": "velocidadMax",
-          "texto": "no hay motor"
+          "de": "Autonomía de la batería",
+          "texto": "no hay batería"
+        },
+        {
+          "de": "Sustentación a 100 km/h",
+          "texto": "no hay alas ni aletas"
+        },
+        {
+          "de": "Distancia de frenado desde 60 km/h",
+          "texto": "ninguna rueda tiene freno"
+        },
+        {
+          "de": "Radio de giro con el volante a tope a 10 km/h",
+          "texto": "ninguna rueda delantera gira: el carro giraría sobre su eje"
+        },
+        {
+          "de": "Peso atrás",
+          "texto": "no hay ruedas"
         }
       ],
       "filasVistaBateria": [
-        "masa: 380 ▲ 410 kg rojo",
-        "centroMasaAltura: 0,42 ▲ 0,44 m rojo",
-        "potencia: 8.000 ＝ 8.000 W ",
-        "balanceEnergia: 2.000 ▲ 12.000 W verde",
-        "autonomia: 3,8 ▲ 7,5 min verde",
-        "velocidadMax: 75 ＝ 75 km/h ",
-        "distanciaFrenado: 12,4 ＝ 12,4 m ",
-        "radioGiro: 4,0 ＝ 4,0 m ",
-        "frecuenciaSuspension: 2,83 ▼ 2,72 Hz ",
-        "hundimientoSuspension: 3,1 ▲ 3,4 cm rojo"
+        "Masa: 380 ▲ ≈410 kg rojo",
+        "Potencia: 8.000 ＝ ≈8.000 W ",
+        "Velocidad máxima: 75 ＝ ≈75 km/h ",
+        "Centro de masa (altura): 0,42 ▲ ≈0,44 m rojo",
+        "Balance de energía: 2.000 ▲ ≈12.000 W verde",
+        "Autonomía de la batería: 3,8 ▲ ≈7,5 min verde",
+        "Distancia de frenado desde 60 km/h: 12,4 ＝ ≈12,4 m ",
+        "Radio de giro con el volante a tope a 10 km/h: 4,0 ＝ ≈4,0 m ",
+        "Frecuencia de la suspensión: 2,83 ▼ ≈2,72 Hz ",
+        "Hundimiento en reposo: 3,1 ▲ ≈3,4 cm rojo",
+        "Peso atrás: 50 ＝ ≈50 % ",
+        "Tiempo de 0 a 30 km/h: — ＝ — s ",
+        "Empuje: — ＝ — N ",
+        "Empuje / peso: — ＝ — × ",
+        "Sustentación a 100 km/h: — ＝ — N "
       ],
       "hudCarro": {
         "cortas": [],
@@ -55,33 +92,33 @@
         "tocaCifras": [
           {
             "l": 202,
-            "r": 271.078125,
-            "sw": 71,
-            "cw": 69
+            "r": 252.609375,
+            "sw": 62,
+            "cw": 51
           },
           {
-            "l": 287.078125,
-            "r": 376.296875,
-            "sw": 89,
-            "cw": 89
+            "l": 268.609375,
+            "r": 333.96875,
+            "sw": 69,
+            "cw": 65
           },
           {
-            "l": 392.296875,
-            "r": 461.359375,
-            "sw": 71,
-            "cw": 69
+            "l": 349.96875,
+            "r": 400.5625,
+            "sw": 62,
+            "cw": 51
           },
           {
-            "l": 477.359375,
-            "r": 673.546875,
-            "sw": 196,
-            "cw": 196
+            "l": 416.5625,
+            "r": 560.296875,
+            "sw": 144,
+            "cw": 144
           },
           {
-            "l": 689.546875,
-            "r": 931.140625,
-            "sw": 242,
-            "cw": 242
+            "l": 576.296875,
+            "r": 753.296875,
+            "sw": 177,
+            "cw": 177
           }
         ],
         "vuelo": false
@@ -100,8 +137,8 @@
         "texto": "Altitud 1.234 m Velocidad vertical 48,3 m/s Inclinación — ° sin lectura de inclinación Empuje / peso ≈1,80 × Alcanzada 1.234 m Si vuela recto — sin estimación Energía restante 380 Wh · 76 %",
         "manejo": "Velocidad 312 km/h Tiempo de empuje ≈41 s Fluidez 58 FPS",
         "rect": {
-          "l": 326.125,
-          "r": 953.875,
+          "l": 314.8359375,
+          "r": 965.1640625,
           "t": 60,
           "b": 298
         },
@@ -123,48 +160,85 @@
     "telefono-claro": {
       "motivosPrimerBloque": [
         {
-          "de": "masa",
-          "texto": "antes: no hay piezas"
+          "de": "Masa",
+          "texto": "no hay piezas"
         },
         {
-          "de": "centroMasaAltura",
-          "texto": "antes: no hay piezas"
-        },
-        {
-          "de": "potencia",
+          "de": "Potencia",
           "texto": "no hay motor"
         },
         {
-          "de": "balanceEnergia",
+          "de": "Velocidad máxima",
+          "texto": "no hay motor"
+        },
+        {
+          "de": "Tiempo de 0 a 30 km/h",
+          "texto": "no hay motor de cilindros"
+        },
+        {
+          "de": "Centro de masa (altura)",
+          "texto": "no hay piezas"
+        },
+        {
+          "de": "Empuje",
+          "texto": "no hay propulsores con energía"
+        },
+        {
+          "de": "Empuje / peso",
+          "texto": "no hay empuje"
+        },
+        {
+          "de": "Balance de energía",
           "texto": "no hay piezas de energía"
         },
         {
-          "de": "velocidadMax",
-          "texto": "no hay motor"
+          "de": "Autonomía de la batería",
+          "texto": "no hay batería"
+        },
+        {
+          "de": "Sustentación a 100 km/h",
+          "texto": "no hay alas ni aletas"
+        },
+        {
+          "de": "Distancia de frenado desde 60 km/h",
+          "texto": "ninguna rueda tiene freno"
+        },
+        {
+          "de": "Radio de giro con el volante a tope a 10 km/h",
+          "texto": "ninguna rueda delantera gira: el carro giraría sobre su eje"
+        },
+        {
+          "de": "Peso atrás",
+          "texto": "no hay ruedas"
         }
       ],
       "filasVistaBateria": [
-        "masa: 380 ▲ 410 kg rojo",
-        "centroMasaAltura: 0,42 ▲ 0,44 m rojo",
-        "potencia: 8.000 ＝ 8.000 W ",
-        "balanceEnergia: 2.000 ▲ 12.000 W verde",
-        "autonomia: 3,8 ▲ 7,5 min verde",
-        "velocidadMax: 75 ＝ 75 km/h ",
-        "distanciaFrenado: 12,4 ＝ 12,4 m ",
-        "radioGiro: 4,0 ＝ 4,0 m ",
-        "frecuenciaSuspension: 2,83 ▼ 2,72 Hz ",
-        "hundimientoSuspension: 3,1 ▲ 3,4 cm rojo"
+        "Masa: 380 ▲ ≈410 kg rojo",
+        "Potencia: 8.000 ＝ ≈8.000 W ",
+        "Velocidad máxima: 75 ＝ ≈75 km/h ",
+        "Centro de masa (altura): 0,42 ▲ ≈0,44 m rojo",
+        "Balance de energía: 2.000 ▲ ≈12.000 W verde",
+        "Autonomía de la batería: 3,8 ▲ ≈7,5 min verde",
+        "Distancia de frenado desde 60 km/h: 12,4 ＝ ≈12,4 m ",
+        "Radio de giro con el volante a tope a 10 km/h: 4,0 ＝ ≈4,0 m ",
+        "Frecuencia de la suspensión: 2,83 ▼ ≈2,72 Hz ",
+        "Hundimiento en reposo: 3,1 ▲ ≈3,4 cm rojo",
+        "Peso atrás: 50 ＝ ≈50 % ",
+        "Tiempo de 0 a 30 km/h: — ＝ — s ",
+        "Empuje: — ＝ — N ",
+        "Empuje / peso: — ＝ — × ",
+        "Sustentación a 100 km/h: — ＝ — N "
       ],
       "telefono": {
         "vista": {
-          "x": 8,
-          "y": 628,
-          "w": 374,
-          "h": 148,
-          "l": 8,
-          "r": 382,
-          "t": 628,
-          "b": 776
+          "x": 0,
+          "y": 730,
+          "w": 390,
+          "h": 114,
+          "l": 0,
+          "r": 390,
+          "t": 730,
+          "b": 844
         },
         "paleta": {
           "x": 0,
@@ -178,7 +252,7 @@
         },
         "candidata": {
           "x": 60.08544692867976,
-          "y": 262.07380441929325
+          "y": 338.07380441929325
         }
       },
       "hudCarro": {
@@ -200,32 +274,32 @@
         },
         "tocaCifras": [
           {
-            "l": 22.9375,
-            "r": 74.25,
+            "l": 32.09375,
+            "r": 83.40625,
             "sw": 51,
             "cw": 51
           },
           {
-            "l": 88.984375,
-            "r": 154.59375,
+            "l": 116.4375,
+            "r": 182.046875,
             "sw": 66,
             "cw": 66
           },
           {
-            "l": 171.0625,
-            "r": 218.921875,
-            "sw": 48,
-            "cw": 48
+            "l": 0,
+            "r": 0,
+            "sw": 0,
+            "cw": 0
           },
           {
-            "l": 239.109375,
-            "r": 297.265625,
+            "l": 211.671875,
+            "r": 269.828125,
             "sw": 58,
             "cw": 58
           },
           {
-            "l": 316.84375,
-            "r": 365.9375,
+            "l": 307.703125,
+            "r": 356.796875,
             "sw": 49,
             "cw": 49
           }
@@ -236,20 +310,20 @@
         "x": 8,
         "y": 8,
         "w": 374,
-        "h": 138.1875,
+        "h": 190.1875,
         "l": 8,
         "r": 382,
         "t": 8,
-        "b": 146.1875
+        "b": 198.1875
       },
       "hudVuelo": {
         "texto": "Altitud 1.234 m Vel. vertical 48,3 m/s Inclinación — ° sin lectura de inclinación Empuje/peso ≈1,80 × Alcanzada 1.234 m Si vuela recto — sin estimación Energía 380 Wh · 76 %",
-        "manejo": "Velocidad 312 km/h T. empuje ≈41 s Fluidez 58 FPS",
+        "manejo": "Velocidad 312 km/h T. empuje ≈41 s",
         "rect": {
           "l": 8,
           "r": 382,
           "t": 8,
-          "b": 255.375
+          "b": 286.515625
         },
         "barra": "76%",
         "titulos": [
@@ -269,37 +343,74 @@
     "laptop-oscuro": {
       "motivosPrimerBloque": [
         {
-          "de": "masa",
-          "texto": "antes: no hay piezas"
+          "de": "Masa",
+          "texto": "no hay piezas"
         },
         {
-          "de": "centroMasaAltura",
-          "texto": "antes: no hay piezas"
-        },
-        {
-          "de": "potencia",
+          "de": "Potencia",
           "texto": "no hay motor"
         },
         {
-          "de": "balanceEnergia",
+          "de": "Velocidad máxima",
+          "texto": "no hay motor"
+        },
+        {
+          "de": "Tiempo de 0 a 30 km/h",
+          "texto": "no hay motor de cilindros"
+        },
+        {
+          "de": "Centro de masa (altura)",
+          "texto": "no hay piezas"
+        },
+        {
+          "de": "Empuje",
+          "texto": "no hay propulsores con energía"
+        },
+        {
+          "de": "Empuje / peso",
+          "texto": "no hay empuje"
+        },
+        {
+          "de": "Balance de energía",
           "texto": "no hay piezas de energía"
         },
         {
-          "de": "velocidadMax",
-          "texto": "no hay motor"
+          "de": "Autonomía de la batería",
+          "texto": "no hay batería"
+        },
+        {
+          "de": "Sustentación a 100 km/h",
+          "texto": "no hay alas ni aletas"
+        },
+        {
+          "de": "Distancia de frenado desde 60 km/h",
+          "texto": "ninguna rueda tiene freno"
+        },
+        {
+          "de": "Radio de giro con el volante a tope a 10 km/h",
+          "texto": "ninguna rueda delantera gira: el carro giraría sobre su eje"
+        },
+        {
+          "de": "Peso atrás",
+          "texto": "no hay ruedas"
         }
       ],
       "filasVistaBateria": [
-        "masa: 380 ▲ 410 kg rojo",
-        "centroMasaAltura: 0,42 ▲ 0,44 m rojo",
-        "potencia: 8.000 ＝ 8.000 W ",
-        "balanceEnergia: 2.000 ▲ 12.000 W verde",
-        "autonomia: 3,8 ▲ 7,5 min verde",
-        "velocidadMax: 75 ＝ 75 km/h ",
-        "distanciaFrenado: 12,4 ＝ 12,4 m ",
-        "radioGiro: 4,0 ＝ 4,0 m ",
-        "frecuenciaSuspension: 2,83 ▼ 2,72 Hz ",
-        "hundimientoSuspension: 3,1 ▲ 3,4 cm rojo"
+        "Masa: 380 ▲ ≈410 kg rojo",
+        "Potencia: 8.000 ＝ ≈8.000 W ",
+        "Velocidad máxima: 75 ＝ ≈75 km/h ",
+        "Centro de masa (altura): 0,42 ▲ ≈0,44 m rojo",
+        "Balance de energía: 2.000 ▲ ≈12.000 W verde",
+        "Autonomía de la batería: 3,8 ▲ ≈7,5 min verde",
+        "Distancia de frenado desde 60 km/h: 12,4 ＝ ≈12,4 m ",
+        "Radio de giro con el volante a tope a 10 km/h: 4,0 ＝ ≈4,0 m ",
+        "Frecuencia de la suspensión: 2,83 ▼ ≈2,72 Hz ",
+        "Hundimiento en reposo: 3,1 ▲ ≈3,4 cm rojo",
+        "Peso atrás: 50 ＝ ≈50 % ",
+        "Tiempo de 0 a 30 km/h: — ＝ — s ",
+        "Empuje: — ＝ — N ",
+        "Empuje / peso: — ＝ — × ",
+        "Sustentación a 100 km/h: — ＝ — N "
       ],
       "hudCarro": {
         "cortas": [],
@@ -321,33 +432,33 @@
         "tocaCifras": [
           {
             "l": 202,
-            "r": 271.078125,
-            "sw": 71,
-            "cw": 69
+            "r": 252.609375,
+            "sw": 62,
+            "cw": 51
           },
           {
-            "l": 287.078125,
-            "r": 376.296875,
-            "sw": 89,
-            "cw": 89
+            "l": 268.609375,
+            "r": 333.96875,
+            "sw": 69,
+            "cw": 65
           },
           {
-            "l": 392.296875,
-            "r": 461.359375,
-            "sw": 71,
-            "cw": 69
+            "l": 349.96875,
+            "r": 400.5625,
+            "sw": 62,
+            "cw": 51
           },
           {
-            "l": 477.359375,
-            "r": 673.546875,
-            "sw": 196,
-            "cw": 196
+            "l": 416.5625,
+            "r": 560.296875,
+            "sw": 144,
+            "cw": 144
           },
           {
-            "l": 689.546875,
-            "r": 931.140625,
-            "sw": 242,
-            "cw": 242
+            "l": 576.296875,
+            "r": 753.296875,
+            "sw": 177,
+            "cw": 177
           }
         ],
         "vuelo": false
@@ -366,8 +477,8 @@
         "texto": "Altitud 1.234 m Velocidad vertical 48,3 m/s Inclinación — ° sin lectura de inclinación Empuje / peso ≈1,80 × Alcanzada 1.234 m Si vuela recto — sin estimación Energía restante 380 Wh · 76 %",
         "manejo": "Velocidad 312 km/h Tiempo de empuje ≈41 s Fluidez 58 FPS",
         "rect": {
-          "l": 326.125,
-          "r": 953.875,
+          "l": 314.8359375,
+          "r": 965.1640625,
           "t": 60,
           "b": 298
         },
@@ -389,48 +500,85 @@
     "telefono-oscuro": {
       "motivosPrimerBloque": [
         {
-          "de": "masa",
-          "texto": "antes: no hay piezas"
+          "de": "Masa",
+          "texto": "no hay piezas"
         },
         {
-          "de": "centroMasaAltura",
-          "texto": "antes: no hay piezas"
-        },
-        {
-          "de": "potencia",
+          "de": "Potencia",
           "texto": "no hay motor"
         },
         {
-          "de": "balanceEnergia",
+          "de": "Velocidad máxima",
+          "texto": "no hay motor"
+        },
+        {
+          "de": "Tiempo de 0 a 30 km/h",
+          "texto": "no hay motor de cilindros"
+        },
+        {
+          "de": "Centro de masa (altura)",
+          "texto": "no hay piezas"
+        },
+        {
+          "de": "Empuje",
+          "texto": "no hay propulsores con energía"
+        },
+        {
+          "de": "Empuje / peso",
+          "texto": "no hay empuje"
+        },
+        {
+          "de": "Balance de energía",
           "texto": "no hay piezas de energía"
         },
         {
-          "de": "velocidadMax",
-          "texto": "no hay motor"
+          "de": "Autonomía de la batería",
+          "texto": "no hay batería"
+        },
+        {
+          "de": "Sustentación a 100 km/h",
+          "texto": "no hay alas ni aletas"
+        },
+        {
+          "de": "Distancia de frenado desde 60 km/h",
+          "texto": "ninguna rueda tiene freno"
+        },
+        {
+          "de": "Radio de giro con el volante a tope a 10 km/h",
+          "texto": "ninguna rueda delantera gira: el carro giraría sobre su eje"
+        },
+        {
+          "de": "Peso atrás",
+          "texto": "no hay ruedas"
         }
       ],
       "filasVistaBateria": [
-        "masa: 380 ▲ 410 kg rojo",
-        "centroMasaAltura: 0,42 ▲ 0,44 m rojo",
-        "potencia: 8.000 ＝ 8.000 W ",
-        "balanceEnergia: 2.000 ▲ 12.000 W verde",
-        "autonomia: 3,8 ▲ 7,5 min verde",
-        "velocidadMax: 75 ＝ 75 km/h ",
-        "distanciaFrenado: 12,4 ＝ 12,4 m ",
-        "radioGiro: 4,0 ＝ 4,0 m ",
-        "frecuenciaSuspension: 2,83 ▼ 2,72 Hz ",
-        "hundimientoSuspension: 3,1 ▲ 3,4 cm rojo"
+        "Masa: 380 ▲ ≈410 kg rojo",
+        "Potencia: 8.000 ＝ ≈8.000 W ",
+        "Velocidad máxima: 75 ＝ ≈75 km/h ",
+        "Centro de masa (altura): 0,42 ▲ ≈0,44 m rojo",
+        "Balance de energía: 2.000 ▲ ≈12.000 W verde",
+        "Autonomía de la batería: 3,8 ▲ ≈7,5 min verde",
+        "Distancia de frenado desde 60 km/h: 12,4 ＝ ≈12,4 m ",
+        "Radio de giro con el volante a tope a 10 km/h: 4,0 ＝ ≈4,0 m ",
+        "Frecuencia de la suspensión: 2,83 ▼ ≈2,72 Hz ",
+        "Hundimiento en reposo: 3,1 ▲ ≈3,4 cm rojo",
+        "Peso atrás: 50 ＝ ≈50 % ",
+        "Tiempo de 0 a 30 km/h: — ＝ — s ",
+        "Empuje: — ＝ — N ",
+        "Empuje / peso: — ＝ — × ",
+        "Sustentación a 100 km/h: — ＝ — N "
       ],
       "telefono": {
         "vista": {
-          "x": 8,
-          "y": 628,
-          "w": 374,
-          "h": 148,
-          "l": 8,
-          "r": 382,
-          "t": 628,
-          "b": 776
+          "x": 0,
+          "y": 730,
+          "w": 390,
+          "h": 114,
+          "l": 0,
+          "r": 390,
+          "t": 730,
+          "b": 844
         },
         "paleta": {
           "x": 0,
@@ -444,7 +592,7 @@
         },
         "candidata": {
           "x": 60.08544692867976,
-          "y": 262.07380441929325
+          "y": 338.07380441929325
         }
       },
       "hudCarro": {
@@ -466,32 +614,32 @@
         },
         "tocaCifras": [
           {
-            "l": 22.9375,
-            "r": 74.25,
+            "l": 32.09375,
+            "r": 83.40625,
             "sw": 51,
             "cw": 51
           },
           {
-            "l": 88.984375,
-            "r": 154.59375,
+            "l": 116.4375,
+            "r": 182.046875,
             "sw": 66,
             "cw": 66
           },
           {
-            "l": 171.0625,
-            "r": 218.921875,
-            "sw": 48,
-            "cw": 48
+            "l": 0,
+            "r": 0,
+            "sw": 0,
+            "cw": 0
           },
           {
-            "l": 239.109375,
-            "r": 297.265625,
+            "l": 211.671875,
+            "r": 269.828125,
             "sw": 58,
             "cw": 58
           },
           {
-            "l": 316.84375,
-            "r": 365.9375,
+            "l": 307.703125,
+            "r": 356.796875,
             "sw": 49,
             "cw": 49
           }
@@ -502,20 +650,20 @@
         "x": 8,
         "y": 8,
         "w": 374,
-        "h": 138.1875,
+        "h": 190.1875,
         "l": 8,
         "r": 382,
         "t": 8,
-        "b": 146.1875
+        "b": 198.1875
       },
       "hudVuelo": {
         "texto": "Altitud 1.234 m Vel. vertical 48,3 m/s Inclinación — ° sin lectura de inclinación Empuje/peso ≈1,80 × Alcanzada 1.234 m Si vuela recto — sin estimación Energía 380 Wh · 76 %",
-        "manejo": "Velocidad 312 km/h T. empuje ≈41 s Fluidez 58 FPS",
+        "manejo": "Velocidad 312 km/h T. empuje ≈41 s",
         "rect": {
           "l": 8,
           "r": 382,
           "t": 8,
-          "b": 255.375
+          "b": 286.515625
         },
         "barra": "76%",
         "titulos": [

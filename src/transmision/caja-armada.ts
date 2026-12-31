@@ -345,6 +345,53 @@ export const cajasArmadas = (grafo: GrafoVehiculo, def: BuscarDef): DatosDeCaja[
 /** La caja armada de la que es esa pieza, o null. */
 export const cajaDePieza = (grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): DatosDeCaja | null => cajasArmadas(grafo, def).find((c) => c.piezas.includes(uid)) ?? null;
 
+// — La que va en el carro y aún no es una caja (BL-T19-ARREGLOS, H6) —
+
+/** Una caja propia puesta en el carro a la que le falta algo: ni se olvida ni se tapa con una comprada. */
+export interface CajaAMedias {
+  /** Su conjunto en la mesa; null si sus piezas no son de ninguno. */
+  conjunto: string | null;
+  piezas: Uid[];
+  casi: CasiCaja;
+}
+
+/** Las cajas a medias que ya van en el carro: algo de afuera de su conjunto está unido a una de sus piezas. Pura. */
+export function cajasAMedias(grafo: GrafoVehiculo, def: BuscarDef): CajaAMedias[] {
+  return [...lecturasDeCajas(grafo, def)].flatMap(([id, l]) => {
+    if (l?.datos) return [];
+    const suyas = grafo.piezas.filter((p) => (p.conjunto ?? SIN_CONJUNTO) === id);
+    const uids = new Set(suyas.map((p) => p.uid));
+    const cruza = (a: Uid, b: Uid) => uids.has(a) !== uids.has(b);
+    const chica = suyas.find((p) => p.tipo === TIPO_BRIDA_CHICA);
+    const enElCarro =
+      id === SIN_CONJUNTO
+        ? // Las piezas sin conjunto son el carro entero: vale que una brida chica lleve algo de la transmisión.
+          grafo.uniones.some((u) => {
+            const [a, b] = [u.a, u.b].map((e) => grafo.piezas.find((p) => p.uid === e.pieza)?.tipo ?? '') as [string, string];
+            return (a === TIPO_BRIDA_CHICA && !!def(b)?.piezaTransmision) || (b === TIPO_BRIDA_CHICA && !!def(a)?.piezaTransmision);
+          })
+        : grafo.uniones.some((u) => cruza(u.a.pieza, u.b.pieza)) || (grafo.giros ?? []).some((g) => cruza(g.a.pieza, g.b.pieza));
+    if (!enElCarro) return [];
+    const collarin = suyas.find((p) => p.tipo === TIPO_COLLARIN);
+    // Tan desarmada que ya no se parece a una: se dice por dónde empezar.
+    const casi: CasiCaja = l?.casi ?? (collarin ? { codigo: 'sin-marchas', pieza: collarin.uid, arreglo: null } : { codigo: 'falta-collarin', pieza: chica!.uid, arreglo: null });
+    return [{ conjunto: id === SIN_CONJUNTO ? null : id, piezas: suyas.map((p) => p.uid), casi }];
+  });
+}
+
+const FALTA_EN_CAJA: Record<CasiCaja['codigo'], string> = {
+  'engranaje-fijo': 'Un engranaje de tu caja está fijo',
+  'collarin-suelto': 'El collarín de tu caja está suelto',
+  'falta-collarin': 'A tu caja le falta el collarín',
+  'falta-brida-entrada': 'A tu caja le falta la brida de entrada',
+  'falta-brida-salida': 'A tu caja le falta la brida de salida',
+  'sin-marchas': 'Tu caja aún no tiene marchas',
+};
+/** ¿Está puesta la brida que se echa de menos, pero sin fijar a su eje? Pura. */
+export const bridaSuelta = (c: CasiCaja): boolean => c.codigo.startsWith('falta-brida') && c.arreglo?.que === 'fijar';
+/** Qué le falta, en una frase sin punto. Pura. */
+export const loQueFaltaEnCaja = (c: CasiCaja): string => (bridaSuelta(c) ? 'Una brida de tu caja está suelta' : FALTA_EN_CAJA[c.codigo]);
+
 /** Lo que pondría en sus ajustes una caja comprada igual. Sin reversa armada, 0. Pura. */
 export function configDeCaja(d: DatosDeCaja): ConfigTransmision {
   const { marchas } = d.caja;
@@ -421,9 +468,9 @@ export function llevaCaja(entrada: GrafoVehiculo, catalogo: BuscarDef): boolean 
   return grafo.piezas.some((p) => def(p.tipo)?.piezaTransmision?.papel === 'caja');
 }
 
-/** Las uniones de dentro de las cajas armadas: van por fórmula, y al manejar ninguna se simula (D-172). */
+/** Las uniones de dentro de las cajas armadas, también las que van a medias: van por fórmula, y al manejar ninguna se simula (D-172). */
 export function unionesDeCajas(grafo: GrafoVehiculo, def: BuscarDef): Uid[] {
-  if (!grafo.piezas.some((p) => p.tipo === TIPO_COLLARIN)) return [];
-  const suyas = new Set(cajasArmadas(grafo, def).flatMap((c) => c.piezas));
+  if (!grafo.piezas.some((p) => p.tipo === TIPO_COLLARIN || p.tipo === TIPO_BRIDA_CHICA)) return [];
+  const suyas = new Set([...cajasArmadas(grafo, def), ...cajasAMedias(grafo, def).filter((c) => c.conjunto !== null)].flatMap((c) => c.piezas));
   return grafo.uniones.filter((u) => suyas.has(u.a.pieza) && suyas.has(u.b.pieza)).map((u) => u.uid);
 }

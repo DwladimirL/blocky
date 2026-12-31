@@ -55,6 +55,7 @@ import { masaKg } from '../../vehiculo/geometria';
 import { ladosEnM, rellenoEnM } from '../../render/dibujo-cara';
 import type { AnfitrionModelarF11 } from './controlador';
 import { AVISO_UNA_VEZ_MALLA } from './operaciones';
+import { conPasoDeGiradaNueva, conPasoDeGirar, conPasoDeRepetir, conPasoDeVaciar, juntaria } from './pasos-de-op';
 import { PASO_CAMPO, type CampoOperar, type EstadoPanelOperar } from './operar-panel';
 import { VistaOperar, trasPintar, type AccionPanel, type AsaOperar, type CopiaOperar, type EjeOperar, type EscenaOperar, type LineaOperar } from './operar-escena';
 
@@ -64,6 +65,8 @@ export const TOPE_PREVIA_MS = 8;
 const GRADOS_POR_PX = 0.5;
 const POSE_CERO: PosePieza = { posicion: [0, 0, 0], rotacion: [0, 0, 0] };
 const VACIO = 0.5;
+/** Por qué no se aplica todavía: la pregunta de juntar los pasos está abierta. */
+const MOTIVO_JUNTAR = 'Primero di si se juntan los pasos de la pieza.';
 
 export interface AnfitrionOperar extends AnfitrionModelarF11 {
   /** Pone la pieza ya operada (y su gemela), con su choque, en un paso de Deshacer. */
@@ -72,6 +75,8 @@ export interface AnfitrionOperar extends AnfitrionModelarF11 {
   pestanasDe(p: PiezaColocada): EstadoPanelOperar['pestanas'];
   /** ¿Ya se avisó de que esa pieza pasó a malla? */
   mallaAvisada(uid: Uid): boolean;
+  /** ¿Se pueden juntar los pasos de esa pieza? false si primero hay que preguntarlo: la pregunta sale sola y `seguir` se llama si la persona dice que sí. */
+  puedeJuntar(uid: Uid, seguir: () => void): boolean;
 }
 
 type OpGirar = { clase: 'girar'; uid: Uid; e: EstadoGirar; ejes: EjeDeGiro[]; quedas: QuedaGirar[]; bajoMm: number };
@@ -84,6 +89,8 @@ const dePiezas = (o: Op): o is OpRepetirPiezas => o.clase === 'repetir' && 'uids
 /** Lo último que se aplicó, con los parámetros como los pide `src/contratos/pasos.ts`: los guarda la lista de pasos (BL-T23-PASOS). */
 export interface OperacionAplicada {
   uid: Uid;
+  /** La pieza del dibujo, cuando lo girado quedó en una nueva. */
+  desde?: Uid;
   paso: OperacionPaso;
   nombre: string;
   /** El dibujo que se giró o se repitió. */
@@ -525,7 +532,7 @@ export class Operar {
   // — Terminar —
 
   /** Aplica en un paso. Si no se puede, dice por qué y no cambia nada. */
-  private aplicar(): { ok: true; aviso: string | null } | { ok: false; motivo: string } {
+  private aplicar(alDejar = false): { ok: true; aviso: string | null } | { ok: false; motivo: string } {
     const o = this.op;
     const p = o && this.pieza(o.uid);
     if (!o || !p) return { ok: false, motivo: 'Esa pieza ya no está.' };
@@ -542,24 +549,39 @@ export class Operar {
       const r = grafoConGiradaNueva(this.grafo, this.h.def, o.e);
       if (!r.ok) return r;
       const nombre = nombrePasoGirar(o.e);
+      const grafo = { ...r.grafo, piezas: r.grafo.piezas.map((q) => (q.uid === r.uid ? conPasoDeGiradaNueva(q, this.h.def(q.tipo), r.paso) : q)) };
       this.terminarOp();
-      this.h.modelo.aplicarConNombre(r.grafo, nombre);
-      this.anotar({ uid: r.uid, nombre, paso: r.paso, dibujo: o.e.dibujo });
+      this.h.modelo.aplicarConNombre(grafo, nombre);
+      this.anotar({ uid: r.uid, desde: p.uid, nombre, paso: r.paso, dibujo: o.e.dibujo });
       return { ok: true, aviso: null };
     }
     const r = this.operada(o, p, true);
     if (!r.ok) return r;
+    const pieza = this.conPaso(o, p, r.pieza) ?? r.pieza;
+    if ((o.clase !== 'girar' || o.e.queda !== 'sola') && juntaria(p, pieza)) {
+      // Al irse a otra cosa no hay a quién preguntarle: no se aplica, y se dice.
+      if (alDejar) return { ok: false, motivo: 'se juntarían los pasos de la pieza. Ábrelo otra vez y toca Listo.' };
+      if (!this.h.puedeJuntar(p.uid, () => void this.listo())) return { ok: false, motivo: MOTIVO_JUNTAR };
+    }
     const hecho: OperacionAplicada =
       o.clase === 'girar'
         ? { uid: p.uid, nombre: nombrePasoGirar(o.e), paso: pasoDeGirar(o.e), dibujo: o.e.dibujo }
         : o.clase === 'vaciar'
           ? { uid: p.uid, nombre: nombrePasoVaciar(o.e), paso: pasoDeVaciar(o.e) }
-          : { uid: p.uid, nombre: nombrePasoRepetir(o.e, o.e.cantidad - o.e.saltadas.length), paso: pasoDeRepetir(o.e), dibujo: o.id };
+          : { uid: p.uid, nombre: nombrePasoRepetir(o.e, o.e.cantidad - o.e.saltadas.length), paso: pasoDeRepetir(o.e, o.id), dibujo: o.id };
     this.terminarOp();
-    this.h.ponerOperada(r.pieza, hecho.nombre, r.pasoAMalla);
+    this.h.ponerOperada(pieza, hecho.nombre, r.pasoAMalla);
     if (o.clase === 'vaciar') this.huecas.set(p.uid, { firma: firmaForma(this.pieza(p.uid)!), maciza: o.maciza, e: o.e });
     this.anotar(hecho);
     return { ok: true, aviso: null };
+  }
+
+  /** La pieza operada con su paso en la lista, o null si el paso no da la misma forma. */
+  private conPaso(o: Exclude<Op, OpRepetirPiezas>, p: PiezaColocada, vista: PiezaColocada): PiezaColocada | null {
+    const def = this.h.def(p.tipo);
+    if (o.clase === 'girar') return conPasoDeGirar(p, def, vista, o.e);
+    if (o.clase === 'vaciar') return conPasoDeVaciar(p, def, vista, o.maciza, o.e);
+    return conPasoDeRepetir(p, def, vista, o.id, o.e);
   }
 
   private anotar(o: OperacionAplicada): void {
@@ -613,7 +635,7 @@ export class Operar {
   dejar(): void {
     if (!this.op) return;
     const nombre = this.nombre();
-    const r = this.aplicar();
+    const r = this.aplicar(true);
     this.terminarOp();
     this.h.aviso(r.ok ? (r.aviso ?? `${nombre}. Deshacer lo revierte.`) : `No se aplicó «${nombre}»: ${r.motivo}`);
   }
@@ -623,11 +645,11 @@ export class Operar {
     if (o?.clase !== 'vaciar') return;
     const p = this.pieza(o.uid);
     if (!o.yaHueca || !p) return this.cancelar();
-    const { malla, rasgos } = o.maciza;
-    const { malla: _m, rasgos: _r, ...resto } = structuredClone(p) as PiezaColocada;
+    const { malla, rasgos, pasos } = o.maciza;
+    const { malla: _m, rasgos: _r, pasos: _p, ...resto } = structuredClone(p) as PiezaColocada;
     this.huecas.delete(o.uid);
     this.terminarOp();
-    this.h.ponerOperada({ ...resto, ...(malla ? { malla: structuredClone(malla) } : {}), ...(rasgos ? { rasgos: structuredClone(rasgos) } : {}) }, 'Volver a maciza', false);
+    this.h.ponerOperada({ ...resto, ...(malla ? { malla: structuredClone(malla) } : {}), ...(rasgos ? { rasgos: structuredClone(rasgos) } : {}), ...(pasos ? { pasos: structuredClone(pasos) } : {}) }, 'Volver a maciza', false);
     this.h.sincronizarPanel();
     this.h.aviso('La pieza vuelve a ser maciza. Deshacer lo revierte.');
   }

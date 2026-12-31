@@ -8,6 +8,7 @@ import { alDiaTransmision } from '../editor/conectores/cadena';
 import { vistaDelCamino, type VistaCamino } from '../editor/conectores/camino';
 import { EVENTO_ENCAJE, type DetalleEncaje } from '../editor/conectores/evento';
 import { nombreCortoDe } from '../editor/conectores/nombres';
+import { unirRuedaSuelta } from '../editor/conectores/rueda-suelta';
 import { ponerLoQueFalta, type PuestaDeTransmision } from '../editor/conectores/sitios-transmision';
 import { EL_PAPEL, textoAlUnir, textoDeAviso } from '../editor/conectores/textos-transmision';
 import { DURACION_TOQUE_MS, MOVIMIENTO_TOQUE_PX } from '../editor/taller/tipos';
@@ -87,6 +88,27 @@ export function registrarTransmision(ctx: Contexto): void {
     if (freno) ui.aviso(`Lo demás no cabe todavía. ${freno}.`, 'mal');
   };
 
+  /** Lo que el camino pide y no es poner una pieza de la transmisión. */
+  const remediar = (que: 'mesa' | 'rueda' | 'motor'): void => {
+    if (que === 'motor') return taller.tomarPieza('motor-cilindros');
+    if (que === 'mesa') {
+      const r = vista?.mesa ? taller.abrirMesa(vista.mesa) : null;
+      if (r && !r.ok) ui.aviso(r.motivo, 'mal');
+      return;
+    }
+    const rueda = vista?.ahora?.pieza;
+    const g = rueda ? unirRuedaSuelta(grafo(), def, rueda) : null;
+    if (!g) return ui.aviso('No hay dónde unirla cerca. Arrástrala hasta el chasis.', 'mal');
+    if (modelo.aplicarConNombre(g, 'Unir la rueda')) ui.aviso('Rueda unida: la fuerza ya llega');
+  };
+  /** Q: lo único que hay por hacer. */
+  const seguir = (): void => {
+    const hace = vista?.ahora?.boton?.hace;
+    if (hace === 'mesa' || hace === 'rueda' || hace === 'motor') {
+      if (!conKit()) remediar(hace);
+    } else poner(false);
+  };
+
   // — El panel —
   const panel = new PanelCamino(raiz.querySelector<HTMLElement>('[data-prueba="panel-stats"]')!, {
     elegir: (uid) => {
@@ -107,6 +129,7 @@ export function registrarTransmision(ctx: Contexto): void {
       });
       if (modelo.aplicarConNombre({ ...g, piezas }, 'Reparar y a la medida')) ui.aviso(textoAlUnir(grafo(), def, uid) ?? 'Reparada, a la medida del motor');
     },
+    remediar,
     irrompible: (si) => {
       modelo.fijarIrrompible(si);
     },
@@ -175,7 +198,6 @@ export function registrarTransmision(ctx: Contexto): void {
     if (!vista && deAntes) panel.ver('vehiculo');
     const freno = loQueFalta?.de === grafo() && !loQueFalta.puestas.length ? textoDelFreno(loQueFalta) : null;
     panel.mostrar(vista, { conKit: conKit(), freno });
-    raiz.querySelector('.bl-camino [data-pieza="caja"]')?.toggleAttribute('data-armada', !!vista?.armada);
     dibujar();
   };
 
@@ -205,8 +227,8 @@ export function registrarTransmision(ctx: Contexto): void {
   );
 
   // — Las teclas: con un kit abierto, Q es del kit —
-  entrada.fijarConsultaF19('camino', () => enTaller() && !conKit() && !!vista?.motor && vista.faltan.length > 0);
-  entrada.oirBoton('caminoPoner', () => poner(false));
+  entrada.fijarConsultaF19('camino', (boton) => enTaller() && !conKit() && !!vista && (vista.faltan.length > 0 || (boton === 'caminoPoner' && !!vista.ahora?.boton && vista.ahora.boton.hace !== 'reparar')));
+  entrada.oirBoton('caminoPoner', seguir);
   entrada.oirBoton('caminoCompletar', () => poner(true));
   mostrarEnAyuda('camino');
 

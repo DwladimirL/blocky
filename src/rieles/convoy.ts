@@ -36,7 +36,10 @@ export function grafoConPrefijo(grafo: GrafoVehiculo, prefijo: string): GrafoVeh
     x.uid = p(x.uid);
     if (x.soldadura) x.soldadura = p(x.soldadura);
     if (x.nombre) x.nombre = `${prefijo}${x.nombre}`;
+    // Una caja armada se reconoce por su conjunto (D-177): con el mismo id en dos creaciones, sus piezas se mezclarían.
+    if (x.conjunto) x.conjunto = p(x.conjunto);
   }
+  for (const c of g.conjuntos ?? []) c.id = p(c.id);
   for (const u of g.uniones) {
     u.uid = p(u.uid);
     u.a.pieza = p(u.a.pieza);
@@ -94,6 +97,8 @@ export function armarGrafoConvoy(convoy: ConvoyEnVia, taller: GrafoVehiculo, pla
   };
   const giros = partes.flatMap((g) => g.giros ?? []);
   if (giros.length) grafo.giros = giros;
+  const conjuntos = partes.flatMap((g) => g.conjuntos ?? []);
+  if (conjuntos.length) grafo.conjuntos = conjuntos;
   if (primera.irrompible) grafo.irrompible = true;
   if (primera.logica) grafo.logica = primera.logica;
   return { grafo, creacionDe, piezasDe };

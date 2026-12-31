@@ -144,11 +144,11 @@ export class TransmisionesDePrueba {
     }
   }
 
-  /** El par con que esa rueda empuja el suelo y su giro, en rad/s; null si no es motriz. */
-  salidaDe(rueda: Uid): { parNm: number; giro: number; patina: boolean } | null {
+  /** El par con que esa rueda empuja el suelo, el que le pide el motor, y su giro, en rad/s; null si no es motriz. */
+  salidaDe(rueda: Uid): { parNm: number; giro: number; patina: boolean; pideNm: number } | null {
     for (const { t, arbol, salida } of this.todas) {
       const s = salida.get(rueda);
-      if (s && t) return { parNm: s.parNm, giro: s.rpm / A_RPM, patina: t.patinaRueda(arbol.ruedas.indexOf(rueda)) };
+      if (s && t) return { parNm: s.parNm, giro: s.rpm / A_RPM, patina: t.patinaRueda(arbol.ruedas.indexOf(rueda)), pideNm: t.pideEnRuedaNm(arbol.ruedas.indexOf(rueda)) };
     }
     return null;
   }

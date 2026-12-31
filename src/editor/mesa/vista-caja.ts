@@ -86,6 +86,8 @@ export function vistaDeCaja(g: GrafoVehiculo, def: BuscarDef, conjunto: string):
       const seria = queda && leerCajaDe(queda, def, conjunto)?.datos?.caja.marchas.find((m) => m.engranaje === pieza)?.marcha;
       if (seria) dice.texto = `Tiene que girar suelto para ser la ${nombreDeMarcha(seria)}.`;
     }
+    // La brida está puesta, pero no gira con su eje: se fija, no se pone otra.
+    if (codigo.startsWith('falta-brida') && arreglo?.que === 'fijar') Object.assign(dice, { titulo: 'La brida está suelta', texto: 'Fíjala a su eje para que pase la fuerza.', boton: 'Fijarla al eje' });
     // Sin marchas porque el que mueve al del collarín da vueltas sobre su eje.
     if (codigo === 'sin-marchas' && arreglo) {
       const n = dientesDe(g, def, pieza);

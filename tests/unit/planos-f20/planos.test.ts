@@ -16,6 +16,11 @@ const plano = (nombre: string) => JSON.parse(fijo(nombre)) as GrafoSerializado;
 const EJEMPLOS = JSON.parse(fijo('ejemplos.json')) as Record<string, GrafoSerializado>;
 const MEDIDAS = JSON.parse(fijo('medidas.json')) as Record<string, Medida>;
 const PARTE = 0.01;
+/** Las cifras que BL-T19-ARREGLOS corrigió porque el carro no las alcanzaba: sin transmisión no anda (H2), y con ella la hoja cuenta el patinazo y las pérdidas (H8). */
+const CORREGIDAS: Record<string, Medida['hoja']> = {
+  'chasis-escalera': { velocidadMax: null, parRueda: null, aceleracion: null },
+  transmision: { velocidadMax: 182.48, aceleracion: 2.45 },
+};
 /** Lo que no se mueve no tiene un 1 % que comparar: hasta 2 mm es quieto. */
 const QUIETO_M = 0.002;
 
@@ -38,7 +43,7 @@ const cerca = (ahora: number, antes: number, minimo: number, que: string) => exp
 function mideIgual(grafo: GrafoVehiculo, id: string, enVivo = false): void {
   const [ahora, antes] = [medir(grafo, enVivo), MEDIDAS[id]!];
   expect(Object.keys(ahora.hoja)).toEqual(Object.keys(antes.hoja));
-  for (const [clave, x] of Object.entries(antes.hoja)) {
+  for (const [clave, x] of Object.entries({ ...antes.hoja, ...CORREGIDAS[id] })) {
     if (x === null || ahora.hoja[clave] === null) expect(ahora.hoja[clave], clave).toBe(x);
     else cerca(ahora.hoja[clave]!, x, 1e-9, clave);
   }

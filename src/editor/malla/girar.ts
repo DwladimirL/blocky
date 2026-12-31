@@ -116,7 +116,7 @@ export function ejesDeGiro(perfil: readonly PuntoCara[], cara: readonly (readonl
 }
 
 /** ¿La pieza está como salió de fábrica? Entonces solo servía de hoja para dibujar, y girar la reemplaza. Pura. */
-const deFabrica = (p: PiezaColocada) => !p.malla && !p.rasgos && !p.esculpido;
+const deFabrica = (p: PiezaColocada) => !p.malla && !p.rasgos && !p.pasos && !p.esculpido;
 
 /** Empieza a girar un dibujo de la pieza, o dice por qué no se puede. `cara`: el contorno de su cara en el plano del dibujo. Pura. */
 export function empezarGirar(

@@ -273,7 +273,7 @@ export class Bajador {
       id = this.crear('cambiar-modo', parametros, [cuando]);
     } else if (a.k === 'marcha') {
       const caja = a.pieza ? this.pieza(a.pieza) : null;
-      if (caja && !this.esCaja(caja.d)) this.error(a.pieza!.pos, `«${caja.nombre}» no tiene marchas: solo una caja de cambios.`);
+      if (caja && !this.esCaja(caja.uid, caja.d)) this.error(a.pieza!.pos, `«${caja.nombre}» no tiene marchas: solo una caja de cambios.`);
       // Sin caja en el vehículo la regla se guarda igual, y no hace nada hasta que haya una.
       const uid = caja?.uid ?? cajasDeCambios(this.grafo, this.def)[0]?.uid;
       id = typeof a.pedido === 'string' ? this.crear('mandar-pieza', { ...(uid ? { pieza: uid } : {}), orden: 'marcha', marcha: a.pedido }, [cuando]) : this.ponerMarcha(cuando, uid, a.pedido);
@@ -317,8 +317,9 @@ export class Bajador {
     return this.crear('mover-actuador', { pieza: p.uid }, [cuando, v.id as string]);
   }
 
-  private esCaja(d: DefinicionPieza | undefined): boolean {
-    return d?.piezaTransmision?.papel === 'caja';
+  /** Una comprada, o la armada en la mesa, por su brida de entrada. */
+  private esCaja(uid: Uid, d: DefinicionPieza | undefined): boolean {
+    return d?.piezaTransmision?.papel === 'caja' || cajasDeCambios(this.grafo, this.def).some((c) => c.uid === uid);
   }
 
   private ponerMarcha(cuando: string, uid: Uid | undefined, valor: Val): string {

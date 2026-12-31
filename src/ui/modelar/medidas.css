@@ -1,0 +1,47 @@
+/* Nodo `cotas-dibujo` (F23 · BL-T23-PASOS, `DibujoConMedidas.md`): las medidas sobre el dibujo, su barra y su lista. Todo sale de src/estilo/tokens.css. */
+.bl-medidas-capa { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: var(--z-hud); }
+.bl-medidas-capa[hidden], .bl-medidas[hidden] { display: none !important; }
+.bl-medidas-capa svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bl-medible { fill: none; stroke: var(--world-outline); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; outline: none; }
+.bl-medible[data-que="cara"] { stroke: transparent; }
+.bl-medible[data-que="suelto"] { stroke: var(--energy); }
+.bl-medible[data-tocada="1"] { stroke: var(--accent-edge); stroke-width: 6; }
+.bl-medible[data-tocada="2"] { stroke: var(--forma-herramienta); stroke-width: 6; }
+.bl-medible:focus-visible { stroke: var(--focus); stroke-width: 7; }
+.bl-medidas-capa__lineas line { stroke: var(--world-outline); stroke-width: 1.5; }
+
+.bl-cota { position: absolute; left: 0; top: 0; display: grid; place-items: center; min-width: var(--touch-min); height: var(--touch-min); padding: 0; border: 0; background: none; color: var(--ink); pointer-events: auto; cursor: pointer; touch-action: manipulation; }
+.bl-cota > span { padding: 0 var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--surface-raised); font-family: var(--font-data); font-size: 15px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bl-cota[aria-current="true"] > span { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
+.bl-cota[data-lee] > span { border-style: dashed; }
+.bl-cota:focus-visible { outline: 3px solid var(--focus); outline-offset: -4px; border-radius: var(--radius-s); }
+.bl-senal-rel { position: absolute; left: 0; top: 0; min-width: 22px; border-radius: var(--radius-s); background: var(--hud-bg); color: var(--hud-ink); font-size: 14px; line-height: 22px; font-weight: 700; text-align: center; }
+
+.bl-medible-num { position: absolute; left: 0; top: 0; width: 22px; border-radius: var(--radius-pill); border: 2px solid var(--accent-edge); background: var(--surface-raised); color: var(--ink); font-size: 13px; line-height: 20px; font-weight: 700; text-align: center; box-sizing: border-box; }
+.bl-medible-num[data-n="2"] { border-color: var(--forma-herramienta); }
+
+.bl-medidas { pointer-events: auto; box-sizing: border-box; width: max-content; max-width: min(92%, 520px); padding: var(--space-2) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-l); background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-panel); font-size: 14px; line-height: 19px; }
+.bl-medidas p { margin: 0; }
+.bl-medidas__que { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); }
+.bl-medidas__libres { margin-left: auto; color: var(--ink); font-size: 13px; line-height: 18px; font-weight: 600; }
+.bl-medidas__cosa b { display: inline-block; min-width: 20px; border-radius: var(--radius-pill); text-align: center; background: var(--accent); color: var(--on-accent); }
+.bl-medidas__cosa[data-n="2"] b { background: none; color: var(--ink); box-shadow: inset 0 0 0 2px var(--forma-herramienta); }
+.bl-medidas__fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: var(--space-1); }
+.bl-medidas .bl-boton { min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-3); }
+.bl-medidas input { width: 84px; min-height: var(--touch-min); box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--surface-sunken); color: var(--ink); font-family: var(--font-data); font-size: 16px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.bl-medidas input:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 1px; }
+.bl-medidas__leida { font-family: var(--font-data); padding: 0 var(--space-2); }
+.bl-medidas__nada { padding: var(--space-1) 0; }
+.bl-medidas__aviso { margin-bottom: var(--space-2) !important; padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); background: var(--warn-tint); }
+.bl-medidas__aviso[data-motivo="no-cumple"] { background: var(--worse-tint); }
+
+.bl-medidas-libres { margin: var(--space-2) 0 0; font-size: 14px; line-height: 19px; font-weight: 600; }
+.bl-medidas-lista { list-style: none; margin: var(--space-1) 0 0; padding: 0; }
+.bl-medidas-fila { display: grid; grid-template-columns: minmax(0, 1fr) var(--touch-min); border-top: 1px solid var(--line); border-radius: var(--radius-s); }
+.bl-medidas-fila button { all: unset; box-sizing: border-box; min-height: var(--touch-min); cursor: pointer; touch-action: manipulation; }
+.bl-medidas-fila .bl-medidas-fila__cual { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); padding-left: var(--space-1); font-size: 14px; line-height: 18px; overflow-wrap: anywhere; }
+.bl-medidas-fila__cual b { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.bl-medidas-fila__signo { text-align: center; font-weight: 700; }
+.bl-medidas-fila .bl-medidas-fila__quitar { text-align: center; }
+.bl-medidas-fila[aria-current="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-medidas-fila button:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; border-radius: var(--radius-s); }

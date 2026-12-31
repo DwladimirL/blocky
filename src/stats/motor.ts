@@ -37,7 +37,7 @@ const PLANTILLAS: Record<ClaveMotor, Plantilla> = {
   rpmMotor: { nombre: 'Giro máximo del motor', unidad: 'rpm', queLaMueve: 'Sube con carreras cortas y biela corta; baja con carreras largas y biela larga.', mejorSi: 'sube', decimales: 0 },
   consumoMotor: { nombre: 'Consumo a pleno', unidad: 'L/h', queLaMueve: 'Sube con más cilindrada, más rpm o mezcla rica (λ < 1); baja con menos cilindros o mezcla pobre.', mejorSi: 'baja', decimales: 1 },
   combustibleRestante: { nombre: 'Combustible restante', unidad: 'L', queLaMueve: 'Sube con tanques más grandes o más tanques cableados al motor; baja al gastar.', mejorSi: 'sube', decimales: 0 },
-  autonomiaCombustible: { nombre: 'Autonomía a pleno', unidad: 'min', queLaMueve: 'Sube con más combustible; baja con un motor que consume más.', mejorSi: 'sube', decimales: 0 },
+  autonomiaCombustible: { nombre: 'Autonomía del combustible', unidad: 'min', queLaMueve: 'A pleno. Sube con más combustible; baja con un motor que consume más.', mejorSi: 'sube', decimales: 0 },
 };
 
 function cifra(clave: ClaveMotor, valor: number | null, motivo?: string): CifraMotor {

@@ -177,7 +177,10 @@ async function raton(nav) {
   await t.tocar('[data-prueba="dib-cerrar"]');
   afirmar((await t.botones()) > 0, 'H1: al cerrar «Dibujar» los botones vuelven');
   await t.tocarEn(await t.en(0, 0));
-  afirmar((await t.hay('.bl-dibujar[data-rasgo]')) === 1, 'DC21: tocar un dibujo hecho lo abre con sus asas');
+  // F23 (PasosPieza.md): el primer toque elige su paso, con su diámetro ya a mano en el panel; el segundo abre el dibujo.
+  afirmar((await t.page.locator('.bl-pasos .bl-paso[aria-selected="true"]').count()) === 1 && (await t.page.locator('[data-prueba="paso-ancho"]').count()) === 1, 'F23: tocar un dibujo hecho elige su paso, con su diámetro en el panel');
+  await t.tocarEn(await t.en(0, 0));
+  afirmar((await t.hay('.bl-dibujar[data-rasgo]')) === 1, 'DC21: tocarlo otra vez lo abre con sus asas');
   await page.fill('[data-prueba="dib-campo-ancho"]', '150');
   await page.keyboard.press('Enter');
   await esperar(400);
@@ -338,24 +341,9 @@ async function arreglos(nav, id, o) {
   const mediana = l[Math.floor(l.length / 2)];
   afirmar(mediana <= 8, `H4: vista previa del gesto grande: mediana ${mediana?.toFixed(1)} ms, p90 ${l[Math.floor(l.length * 0.9)]?.toFixed(1)} ms, máximo ${l.at(-1)?.toFixed(1)} ms, ${l.length} medidas (tope 8 ms; Chromium sin GPU)`);
 
-  // H5: esculpir encima funde el dibujo; el aviso, con su Deshacer entero, no tapa ni la hoja del pincel ni, al cerrarla, la barra de lo elegido.
-  const aviso = () =>
-    page.evaluate(() => {
-      const a = document.querySelector('.bl-aviso-fundir');
-      const b = a?.querySelector('button');
-      if (!b || !a.checkVisibility()) return null;
-      const r = a.getBoundingClientRect();
-      const q = b.getBoundingClientRect();
-      const cruza = (x) => {
-        const c = x.getBoundingClientRect();
-        return c.width > 0 && c.left < r.right - 1 && c.right > r.left + 1 && c.top < r.bottom - 1 && c.bottom > r.top + 1;
-      };
-      return {
-        barra: !!document.querySelector('.bl-ctx-caja')?.checkVisibility(),
-        entero: b.scrollWidth <= b.clientWidth + 1 && q.right <= r.right && q.left >= r.left && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
-        tapa: [...document.querySelectorAll('.bl-ctx-caja > *, .bl-paleta, .bl-hojas > :not([hidden])')].filter((x) => x.checkVisibility() && cruza(x)).map((x) => x.className),
-      };
-    });
+  // H5: esculpir encima junta los dibujos. Desde F23 (PasosPieza.md, PP7) se avisa antes, no después: los dos botones se leen enteros, seguir no cambia nada y,
+  // al juntar, el pincel pinta y Deshacer devuelve los dibujos.
+  const pasosDe = async () => JSON.stringify((({ pasos, rasgos }) => (pasos ?? rasgos)?.lista ?? [])((await t.piezas())[0]));
   await nuevo();
   await t.tocar('[data-prueba="ctx-dibujar"]');
   for (const x of [-100, 100]) {
@@ -364,18 +352,31 @@ async function arreglos(nav, id, o) {
     await t.tocar('[data-prueba="dib-hundir"]');
   }
   await listo();
+  const antesDeJuntar = await pasosDe();
   await t.tocar('.bl-dibujar [data-hoja-pestana="pincel"]');
+  await page.waitForFunction(() => document.querySelector('.bl-juntar[open]')?.checkVisibility(), null, { timeout: 5000 });
+  const enteros = await page.evaluate(() =>
+    [...document.querySelectorAll('.bl-juntar[open] button')].map((b) => {
+      const q = b.getBoundingClientRect();
+      return b.scrollWidth <= b.clientWidth + 1 && q.left >= 0 && q.top >= 0 && q.right <= innerWidth && q.bottom <= innerHeight;
+    }));
+  await t.foto('2-juntar');
+  afirmar(enteros.length === 2 && enteros.every(Boolean), 'H5: el aviso de juntar sale antes y sus dos botones se leen enteros');
+  await t.tocar('[data-prueba="juntar-no"]');
+  afirmar((await pasosDe()) === antesDeJuntar && JSON.parse(antesDeJuntar).length === 2, 'H5: «Seguir con los pasos» deja los dos dibujos');
+  await t.tocar('[data-hoja-pestana="pincel"]:visible');
+  await t.tocar('[data-prueba="juntar-si"]');
+  await esperar(500);
   await t.arrastrar([await t.en(-150, 150), await t.en(-50, 170), await t.en(60, 150)]);
-  await page.waitForFunction(() => document.querySelector('.bl-aviso-fundir')?.checkVisibility(), null, { timeout: 5000 });
-  const conHoja = await aviso();
-  await t.foto('2-fundir');
+  await esperar(400);
+  afirmar((await pasosDe()) === '[]' && !(await t.hay('.bl-juntar[open]')), 'H5: tras juntar, el pincel pinta sin volver a preguntar');
   await page.keyboard.press('Escape');
   await esperar(400);
-  const sinHoja = await aviso();
-  await t.foto('3-fundir-barra');
-  afirmar(conHoja?.entero && sinHoja?.entero, 'H5: «Deshacer» se lee entero en el aviso de fundir');
-  afirmar(conHoja?.tapa.length === 0, `H5: con el pincel abierto, el aviso no tapa su hoja (${conHoja?.tapa.join(' | ') || 'nada'})`);
-  afirmar(sinHoja?.barra && sinHoja.tapa.length === 0, `H5: al cerrarla, el aviso no tapa la barra (${sinHoja?.barra ? sinHoja.tapa.join(' | ') || 'nada' : 'sin barra'})`);
+  await t.foto('3-juntado');
+  // La junta va con el trazo: un solo Deshacer.
+  await page.keyboard.press('Control+z');
+  await esperar(400);
+  afirmar((await pasosDe()) === antesDeJuntar, 'H5: Deshacer devuelve los dos dibujos');
 
   // H6: E sobre una pieza que no se moldea.
   if (!t.tactil) {
