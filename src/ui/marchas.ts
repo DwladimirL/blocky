@@ -2,10 +2,11 @@
 // transmisión (rota, por romperse, falta) bajo las cifras. Solo están si el vehículo lleva una caja de marchas. Los textos salen de funciones puras; la clase los pone en el DOM. La marcha
 // la decide `MandoMarchas` (`src/manejo/marchas.ts`): aquí solo se muestra y se pide.
 import {
-  causaDeUso, NEUTRO, nombreMarcha, piezaQueLimita, REVERSA, USO_AVISO, type CodigoFalta, type ModoMarcha, type PapelTransmision, type TelemetriaTransmision, type UsoPieza,
+  causaDeUso, MOTIVOS_FALTA, NEUTRO, nombreMarcha, piezaQueLimita, REVERSA, USO_AVISO, type CodigoFalta, type ModoMarcha, type PapelTransmision, type TelemetriaTransmision, type UsoPieza,
 } from '../contratos/transmision';
 import type { Uid } from '../contratos/comunes';
 import type { Diagnostico } from '../contratos/diagnostico';
+import { MOTIVO_RUEDA_SUELTA, type MotorSinRuedas } from '../transmision';
 import { escapar } from './cifras';
 import './marchas.css';
 
@@ -38,14 +39,29 @@ const TEXTO_FALTA: Record<Exclude<CodigoFalta, 'rota'>, [titulo: string, detalle
   'no-finita': ['La transmisión se detuvo.', 'Una cifra se salió de cuenta. Reinicia la prueba.'],
 };
 
+const TEXTO_SIN_TRANSMISION: Record<MotorSinRuedas['falta'], [titulo: string, detalle: string]> = {
+  transmision: ['Falta la transmisión.', 'El motor gira, pero nada lleva su fuerza a las ruedas.'],
+  acople: TEXTO_FALTA['falta-acople'],
+  suelto: ['El acople está suelto.', seCorta('al salir del motor')],
+};
+/** El aviso de un carro que no anda porque nada lleva la fuerza de su motor a las ruedas (BL-T19-ARREGLOS, H2). Pura. */
+export function avisoSinTransmision(s: MotorSinRuedas | null): AvisoTransmision | null {
+  if (!s) return null;
+  const [titulo, detalle] = TEXTO_SIN_TRANSMISION[s.falta];
+  return { tipo: 'falta', titulo, detalle };
+}
+
+/** Hay transmisión y nada que la mueva. */
+export const AVISO_SIN_MOTOR: AvisoTransmision = { tipo: 'falta', titulo: 'Falta un motor.', detalle: 'De él sale la fuerza que la transmisión lleva a las ruedas.' };
+
 /** Un aviso ya puesto se queda hasta que el uso baja de aquí: al borde de `USO_AVISO` no parpadea. */
 const USO_YA_NO = USO_AVISO - 0.05;
 
 /**
  * El aviso de ahora, uno solo: gana una rota, luego una por romperse, luego lo que falta. El acople no se rompe, patina: eso lo dice la placa. `papelDe`: qué pieza es; `yaCerca`: el
- * aviso de por romperse ya está a la vista. Pura.
+ * aviso de por romperse ya está a la vista. `irrompible`: nada se rompe, así que tampoco va a romperse. Pura.
  */
-export function avisoDeTransmision(transmisiones: readonly TelemetriaTransmision[], papelDe: (uid: Uid) => PapelTransmision | undefined, yaCerca = false): AvisoTransmision | null {
+export function avisoDeTransmision(transmisiones: readonly TelemetriaTransmision[], papelDe: (uid: Uid) => PapelTransmision | undefined, yaCerca = false, irrompible = false): AvisoTransmision | null {
   for (const t of transmisiones) {
     const r = t.rotas[0];
     if (r) {
@@ -59,15 +75,17 @@ export function avisoDeTransmision(transmisiones: readonly TelemetriaTransmision
   }
   const usos = transmisiones.flatMap((t): UsoPieza[] => (t.falta ? [] : t.usos.filter((u) => u.papel !== 'acople')));
   const mas = piezaQueLimita(usos);
-  if (mas && mas.uso >= (yaCerca ? USO_YA_NO : USO_AVISO)) {
+  if (mas && !irrompible && mas.uso >= (yaCerca ? USO_YA_NO : USO_AVISO)) {
     const usoPct = Math.round(mas.uso * 100);
     const haz = causaDeUso(mas) === 'gira' ? 'baja la velocidad' : 'pon una marcha más larga';
     return { tipo: 'cerca', titulo: `${PIEZA[mas.papel].nombre} al ${usoPct} %.`, detalle: `Suelta el acelerador o ${haz}: está por romperse.`, usoPct };
   }
   const falta = transmisiones.find((t) => t.falta)?.falta;
   if (falta && falta.codigo !== 'rota') {
+    if (falta.motivo === MOTIVO_RUEDA_SUELTA) return { tipo: 'falta', titulo: `${MOTIVO_RUEDA_SUELTA}.`, detalle: 'El diferencial la gira, pero no está unida al carro.' };
     const [titulo, detalle] = TEXTO_FALTA[falta.codigo];
-    return { tipo: 'falta', titulo, detalle };
+    // Con un motivo propio (una caja armada a la que le falta algo), se dice ese y no el de la pieza comprada.
+    return { tipo: 'falta', titulo: falta.motivo === MOTIVOS_FALTA[falta.codigo] ? titulo : `${falta.motivo}.`, detalle };
   }
   if (transmisiones.some((t) => t.marchas > 0 && t.modo === 'manual' && t.puesta === NEUTRO && !t.cambio)) {
     return { tipo: 'neutro', titulo: 'En neutro.', detalle: 'El motor gira y las ruedas no reciben fuerza.' };
@@ -93,6 +111,8 @@ export interface EstadoMarchas {
   rpmCorte: number;
   /** ¿Entraría la reversa ahora? (`MOTIVO_REVERSA`). */
   parado: boolean;
+  /** La caja no tiene reversa: una armada en la mesa puede no llevarla. */
+  sinReversa?: boolean;
 }
 
 export const MOTIVO_SIN_CAMINO = 'La fuerza no llega a las ruedas: la marcha no cambia nada.';
@@ -128,6 +148,7 @@ export interface MandosMarchas {
   /** Dice por qué no se puede. */
   decir(motivo: string): void;
   motivoReversa: string;
+  motivoSinReversa: string;
 }
 
 /**
@@ -164,6 +185,8 @@ export class MarchasUI {
   private readonly aviso = document.createElement('div');
   private lista: HTMLElement | null = null;
   private estado: EstadoMarchas | null = null;
+  /** Por qué ▼ no pone la reversa ahora, o null. */
+  private porQueNoBaja: string | null = null;
   private firma = '';
   private firmaAviso = '';
   private firmaLista = '';
@@ -180,7 +203,7 @@ export class MarchasUI {
     this.placa = caja.querySelector('.bl-marcha')!;
     alTocar(this.placa, () => this.alternarLista());
     alTocar(this.boton('subir'), () => this.mandos.subir());
-    alTocar(this.boton('bajar'), () => (this.boton('bajar').title === this.mandos.motivoReversa ? this.mandos.decir(this.mandos.motivoReversa) : this.mandos.bajar()));
+    alTocar(this.boton('bajar'), () => (this.porQueNoBaja ? this.mandos.decir(this.porQueNoBaja) : this.mandos.bajar()));
     // Un gesto que empieza aquí no mueve la cámara, e Intro o Espacio sobre un botón es suyo, no del vehículo.
     caja.addEventListener('pointerdown', (e) => e.stopPropagation());
     caja.addEventListener('keydown', (e) => this.tecla(e));
@@ -220,11 +243,17 @@ export class MarchasUI {
     return this.caja.querySelector(`[data-marcha-${que}]`)!;
   }
 
+  /** Por qué no entra la reversa: esta caja no la tiene, o el carro va andando. null si entra. */
+  private porQueNoReversa(e: EstadoMarchas): string | null {
+    return e.sinReversa ? this.mandos.motivoSinReversa : e.parado ? null : this.mandos.motivoReversa;
+  }
+
   private pintar(e: EstadoMarchas): void {
     const { t } = e;
     const x = textoPlaca(e);
     const manual = t.modo === 'manual';
-    const sinReversa = e.pedida === NEUTRO && !e.parado;
+    this.porQueNoBaja = e.pedida === NEUTRO ? this.porQueNoReversa(e) : null;
+    const sinReversa = this.porQueNoBaja;
     const firma = JSON.stringify([x, t.modo, t.marchas, e.pedida, sinReversa]);
     if (firma === this.firma) return;
     this.firma = firma;
@@ -240,7 +269,7 @@ export class MarchasUI {
     p.querySelector<HTMLElement>('i')!.style.width = `${x.rpmPct}%`;
     for (const [que, no, motivo] of [
       ['subir', e.pedida >= t.marchas, 'Ya está la última'],
-      ['bajar', e.pedida <= REVERSA || sinReversa, sinReversa ? this.mandos.motivoReversa : 'Ya está la reversa'],
+      ['bajar', e.pedida <= REVERSA || sinReversa !== null, sinReversa ?? 'Ya está la reversa'],
     ] as const) {
       const b = this.boton(que);
       b.hidden = !manual;
@@ -291,12 +320,13 @@ export class MarchasUI {
   /** Se rehace solo al cambiar el número de marchas: un botón bajo el dedo no se reemplaza. */
   private pintarLista(): void {
     const [l, e] = [this.lista!, this.estado!];
-    if (this.firmaLista !== String(e.t.marchas)) {
-      this.firmaLista = String(e.t.marchas);
+    const firma = `${e.t.marchas}${e.sinReversa ? ' sin R' : ''}`;
+    if (this.firmaLista !== firma) {
+      this.firmaLista = firma;
       const op = (atributo: string, texto: string) => `<button type="button" role="radio" class="bl-marcha-opcion" ${atributo} aria-checked="false">${texto}</button>`;
       l.innerHTML = `<div class="bl-marcha-lista__modos" role="radiogroup" aria-label="Modo">${op('data-modo-marcha="automatico"', 'Automático')}${op('data-modo-marcha="manual"', 'Manual')}</div>
         <div class="bl-marcha-lista__marchas" role="radiogroup" aria-label="Poner marcha">${marchasDeLista(e.t.marchas).map((n) => op(`data-poner="${n}"`, nombreMarcha(n))).join('')}</div>
-        <p>Tocar una marcha pasa a Manual. ${escapar(this.mandos.motivoReversa)}.</p>`;
+        <p>Tocar una marcha pasa a Manual. ${escapar(e.sinReversa ? this.mandos.motivoSinReversa : this.mandos.motivoReversa)}.</p>`;
       for (const b of l.querySelectorAll<HTMLElement>('button')) alTocar(b, () => this.elegir(b));
     }
     for (const b of l.querySelectorAll<HTMLElement>('button')) {
@@ -304,14 +334,14 @@ export class MarchasUI {
       const si = n === undefined ? b.dataset.modoMarcha === e.t.modo : Number(n) === e.pedida;
       b.setAttribute('aria-checked', String(si));
       if (Number(n) !== REVERSA) continue;
-      const no = !e.parado && !si;
-      poner(b, 'aria-disabled', no, 'true');
-      b.title = no ? this.mandos.motivoReversa : 'Reversa';
+      const no = si ? null : this.porQueNoReversa(e);
+      poner(b, 'aria-disabled', no !== null, 'true');
+      b.title = no ?? 'Reversa';
     }
   }
 
   private elegir(b: HTMLElement): void {
-    if (b.getAttribute('aria-disabled')) return this.mandos.decir(this.mandos.motivoReversa);
+    if (b.getAttribute('aria-disabled')) return this.mandos.decir(b.title);
     const modo = b.dataset.modoMarcha as ModoMarcha | undefined;
     if (modo) this.mandos.modo(modo);
     else this.mandos.poner(Number(b.dataset.poner));

@@ -22,11 +22,12 @@ import {
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { esCategoriaRueda } from '../../fisica/ruedas';
 import type { IdEslabon } from '../../taller-motores/transmision';
-import { arbolesDeGiro, estimarTransmision, esUnionDeBridas, type TransmisionEstimada } from '../../transmision';
-import { configDeCaja } from '../../transmision/caja-armada';
+import { alcancesDelVehiculo, arbolesDeGiro, estimarTransmision, esUnionDeBridas, loQueFaltaEnCaja, MOTIVO_RUEDA_SUELTA, type AlcanceDeMarcha, type AlcanceDeTransmision, type TransmisionEstimada } from '../../transmision';
+import { bridaSuelta, configDeCaja } from '../../transmision/caja-armada';
 import { formatear } from '../../ui/cifras';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { reparar } from '../../vehiculo/dano';
+import { vistaDeCaja } from '../mesa/vista-caja';
 import { anguloDeCardan, bridaDeCadena, cadenasDe, configDe, type Cadena } from './cadena';
 import { deDonde, EL_PAPEL, medidaDe, NOMBRE_PAPEL, textoDeAviso } from './textos-transmision';
 
@@ -46,7 +47,10 @@ export interface FilaMarcha {
   nombre: string;
   relacion: number;
   parRuedasNm: number;
+  /** Hasta dónde corre de verdad con ella, en llano. */
   kmh: number;
+  /** Qué la detiene ahí. */
+  topa: AlcanceDeMarcha['topa'];
 }
 
 /** Cuánto se le exige a una parte en lo peor, y qué la sube. */
@@ -61,8 +65,8 @@ export interface AhoraCamino {
   tono: 'falta' | 'mal';
   titulo: string;
   texto: string;
-  /** `poner`: la primera que falta. `reparar` y `medida`: la pieza rota. */
-  boton: { hace: 'poner' | 'reparar'; texto: string } | null;
+  /** `poner`: la primera que falta. `reparar`: la pieza rota. `mesa`: la caja propia a medias. `rueda`: la que se soltó del carro. `motor`: no hay ninguno. */
+  boton: { hace: 'poner' | 'reparar' | 'mesa' | 'rueda' | 'motor'; texto: string } | null;
   /** Dos o más por poner: «Poner todo lo que falta». */
   todas: boolean;
   /** La pieza rota tiene medidas a mano: se le ofrece «Hacerlo a la medida». */
@@ -89,6 +93,10 @@ export interface VistaCamino {
   relaciones: { nombre: string; relacion: number }[];
   /** La caja es una armada en la mesa (D-177): su fila dice «Mi caja». Sus piezas, para repararla entera; null con una comprada o sin caja. */
   armada: readonly Uid[] | null;
+  /** El conjunto de la caja propia a la que le falta algo; null si no hay ninguna a medias, o si sus piezas no son de ningún conjunto. */
+  mesa: string | null;
+  /** La caja de la fila es propia: entera, o a medias. */
+  propia: boolean;
   /** null con el camino cortado: entonces `sinCifras` dice por qué. */
   marchas: FilaMarcha[] | null;
   limita: LimiteVisto | null;
@@ -104,6 +112,7 @@ const PARTE: Record<IdEslabon, { papel: PapelTransmision; parte: string; queSube
 };
 
 export const nombreDeMarcha = (n: number): string => (n < 0 ? 'R' : `${n}.ª`);
+const minuscula = (t: string) => t[0]!.toLowerCase() + t.slice(1);
 const conMayuscula = (t: string) => t[0]!.toUpperCase() + t.slice(1);
 const rotaDe = (papel: PapelTransmision) => (papel === 'caja' ? 'rota' : 'roto');
 
@@ -113,8 +122,12 @@ const PARTE_DE = (u: UsoPieza) => PARTE[u.papel === 'acople' ? 'embrague' : u.pa
 export const usosDe = (e: TransmisionEstimada | null): LimiteVisto[] => (e?.usos ?? []).map((u) => ({ ...u, ...PARTE_DE(u) }));
 
 /** Las marchas con lo que llega a las ruedas a fondo y hasta dónde corre, de la 1.ª a la última y la reversa; null si el camino no llega. Pura. */
-export function marchasDe(e: TransmisionEstimada | null): FilaMarcha[] | null {
-  const filas = (e?.marchas ?? []).flatMap((m) => (m.parRuedasNm === null || m.velocidadMs === null || !(m.parRuedasNm > 0) ? [] : [{ nombre: nombreDeMarcha(m.marcha), relacion: m.relacion, parRuedasNm: m.parRuedasNm, kmh: m.velocidadMs * 3.6 }]));
+export function marchasDe(e: TransmisionEstimada | null, alcance?: AlcanceDeTransmision): FilaMarcha[] | null {
+  const filas = (e?.marchas ?? []).flatMap((m): FilaMarcha[] => {
+    if (m.parRuedasNm === null || m.velocidadMs === null || !(m.parRuedasNm > 0)) return [];
+    const llega = alcance?.marchas.find((x) => x.marcha === m.marcha);
+    return [{ nombre: nombreDeMarcha(m.marcha), relacion: m.relacion, parRuedasNm: m.parRuedasNm, kmh: (llega?.velocidadMs ?? m.velocidadMs) * 3.6, topa: llega?.topa ?? 'vueltas' }];
+  });
   // Vienen con la reversa primero, si la hay: una caja armada puede no tenerla.
   const reversa = filas.filter((f) => f.nombre === nombreDeMarcha(REVERSA));
   return filas.length ? [...filas.filter((f) => !reversa.includes(f)), ...reversa] : null;
@@ -149,7 +162,7 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
   const irrompible = g.irrompible === true;
   const cadenas = cadenasDe(g, def);
   const conPiezas = cadenas.filter((c) => Object.keys(c.puestas).length);
-  const suya = (c: Cadena) => c.motor.pieza === elegida || !!c.armada?.piezas.includes(elegida!) || Object.values(c.puestas).includes(elegida!);
+  const suya = (c: Cadena) => c.motor.pieza === elegida || !!(c.armada ?? c.aMedias)?.piezas.includes(elegida!) || Object.values(c.puestas).includes(elegida!);
   const cadena = (elegida && cadenas.find(suya)) || conPiezas[0];
   if (!cadena) {
     const puestas = Object.fromEntries(sueltas.map((p) => [papelDeTransmision(p.tipo)!, p.uid])) as Cadena['puestas'];
@@ -157,11 +170,11 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
       { papel: 'motor', uid: null, e: 'falta', nombre: 'Motor', detalle: 'falta: de él sale la fuerza' },
       ...PAPELES_TRANSMISION.filter((p) => puestas[p]).map((papel): FilaCamino => ({ papel, uid: puestas[papel]!, e: 'sin', nombre: NOMBRE_PAPEL[papel], detalle: 'sin fuerza' })),
     ];
-    const ahora: AhoraCamino = { tono: 'falta', titulo: 'Falta un motor', texto: 'De él sale la fuerza. Ponlo, y el acople va pegado a su brida.', boton: null, todas: false, aLaMedida: null, pieza: null };
-    return { motor: null, cual: 1, de: 1, otro: null, filas, completo: false, falta: 'motor', faltan: [], ahora, irrompible, relaciones: [], armada: null, marchas: null, limita: null, sinCifras: 'Sin cifras: falta un motor' };
+    const ahora: AhoraCamino = { tono: 'falta', titulo: 'Falta un motor', texto: 'De él sale la fuerza. Ponlo, y el acople va pegado a su brida.', boton: { hace: 'motor', texto: 'Poner un motor' }, todas: false, aLaMedida: null, pieza: null };
+    return { motor: null, cual: 1, de: 1, otro: null, filas, completo: false, falta: 'motor', faltan: [], ahora, irrompible, relaciones: [], armada: null, mesa: null, propia: false, marchas: null, limita: null, sinCifras: 'Sin cifras: falta un motor' };
   }
 
-  const { puestas, unidas, motor, armada } = cadena;
+  const { puestas, unidas, motor, armada, aMedias } = cadena;
   const arbol = arbolDe(arbolesDeGiro(g, def), cadena);
   const completo = !!arbol && !arbol.falta && arbol.ruedas.length > 0;
   const config = configDe(g, def, motor.pieza, cadena);
@@ -174,17 +187,21 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
   const usos = usosDe(estimada);
   const papelRota = rota ? (rota === armada?.caja.entrada ? 'caja' : papelDeTransmision(g.piezas.find((p) => p.uid === rota)?.tipo ?? '')) : null;
   // Una caja puede ir directa al diferencial: entonces el cardán no hace falta y no sale.
-  const faltan = completo ? [] : ORDEN_DE_PONER.filter((p) => !puestas[p]);
+  const faltan = completo ? [] : ORDEN_DE_PONER.filter((p) => !puestas[p] && (!aMedias || p === 'acople'));
+  const ruedaSuelta = arbol?.falta?.motivo === MOTIVO_RUEDA_SUELTA && g.piezas.some((p) => p.uid === arbol.falta!.pieza) ? arbol.falta.pieza : null;
   const conFuerza = new Set(arbol ? nodosDeGiro(arbol.raiz).map((n) => n.pieza) : []);
   const ruedas = completo ? arbol.ruedas : ruedasDe(g, def, puestas.diferencial);
-  const marchas = completo ? marchasDe(estimada) : null;
+  const marchas = completo ? marchasDe(estimada, alcancesDelVehiculo(g, def).get(arbol.motor)) : null;
 
   const filas: FilaCamino[] = [{ papel: 'motor', uid: motor.pieza, e: 'ok', nombre: 'Motor', detalle: datos ? `${formatear(datos.parMaxNm, 0)} N·m` : 'sin fuerza todavía' }];
   let cortado = false;
   for (const papel of PAPELES_TRANSMISION) {
     const uid = puestas[papel];
     const nombre = NOMBRE_PAPEL[papel];
-    if (!uid) {
+    if (!uid && papel === 'caja' && aMedias) {
+      filas.push({ papel, uid: aMedias.casi.pieza, e: 'sin', nombre, detalle: cortado ? 'casi una caja' : 'casi una caja: aquí se corta' });
+      cortado = true;
+    } else if (!uid) {
       if (completo) continue;
       filas.push({ papel, uid: null, e: 'falta', nombre, detalle: cortado ? 'falta' : 'falta: aquí se corta' });
       cortado = true;
@@ -201,12 +218,13 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
     }
   }
   const nombreRuedas = ruedas.length ? `Ruedas ${deDonde(g, def, ruedas)}` : 'Ruedas';
-  filas.push({ papel: 'ruedas', uid: ruedas[0] ?? null, e: completo ? 'ok' : g.piezas.some((p) => esCategoriaRueda(def(p.tipo)?.categoria)) ? 'sin' : 'falta', nombre: nombreRuedas, detalle: marchas ? `${formatear(marchas[0]!.parRuedasNm, 0)} N·m en 1.ª` : completo ? '—' : '— N·m' });
+  if (ruedaSuelta) filas.push({ papel: 'ruedas', uid: ruedaSuelta, e: 'falta', nombre: nombreRuedas, detalle: 'una está suelta: aquí se corta' });
+  else filas.push({ papel: 'ruedas', uid: ruedas[0] ?? null, e: completo ? 'ok' : g.piezas.some((p) => esCategoriaRueda(def(p.tipo)?.categoria)) ? 'sin' : 'falta', nombre: nombreRuedas, detalle: marchas ? `${formatear(marchas[0]!.parRuedasNm, 0)} N·m en 1.ª` : completo ? '—' : '— N·m' });
 
   const ahora = completo ? null : queHacer();
   const falta = completo ? null : (faltan[0] ?? (papelRota ? null : arbol?.falta?.codigo === 'falta-rueda' ? 'rueda' : null));
   const relaciones = [...config.marchas.map((relacion, i) => ({ nombre: nombreDeMarcha(i + 1), relacion })), ...(armada && !configDeCaja(armada).reversa ? [] : [{ nombre: 'R', relacion: config.reversa }])];
-  const que = papelRota ? `${EL_PAPEL[papelRota]} está ${rotaDe(papelRota)}` : faltan[0] ? `falta ${EL_PAPEL[faltan[0]]}` : 'la fuerza no llega a las ruedas';
+  const que = papelRota ? `${EL_PAPEL[papelRota]} está ${rotaDe(papelRota)}` : faltan[0] ? `falta ${EL_PAPEL[faltan[0]]}` : aMedias ? minuscula(loQueFaltaEnCaja(aMedias.casi)) : ruedaSuelta ? minuscula(MOTIVO_RUEDA_SUELTA) : 'la fuerza no llega a las ruedas';
   return {
     motor: motor.pieza,
     cual: Math.max(0, conPiezas.indexOf(cadena)) + 1,
@@ -220,6 +238,8 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
     irrompible,
     relaciones,
     armada: armada?.piezas ?? null,
+    mesa: aMedias?.conjunto ?? null,
+    propia: !!armada || !!aMedias,
     marchas,
     limita: marchas ? (piezaQueLimita(usos) as LimiteVisto | null) : null,
     sinCifras: marchas ? null : completo ? 'Sin cifras: el motor todavía no da fuerza' : `Sin cifras: ${que}`,
@@ -247,6 +267,13 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
       const dos = primera === 'diferencial' && faltan.includes('cardan') ? 'Primero el diferencial: el cardán se estira hasta él.' : ENTRE[primera];
       return { ...nada, tono: 'falta', titulo: `Falta ${EL_PAPEL[primera]}`, texto: `${dos} Las ruedas no reciben fuerza.`, boton: { hace: 'poner', texto: `Poner ${EL_PAPEL[primera]}` }, todas: faltan.length > 1 };
     }
+    if (aMedias) {
+      const v = aMedias.conjunto === null ? null : vistaDeCaja(g, def, aMedias.conjunto);
+      const titulo = bridaSuelta(aMedias.casi) ? 'La brida está suelta' : (v?.titulo ?? loQueFaltaEnCaja(aMedias.casi));
+      const texto = bridaSuelta(aMedias.casi) ? 'Fíjala a su eje para que pase la fuerza.' : (v?.texto ?? 'Así todavía no es una caja de cambios.');
+      return { ...nada, tono: 'falta', titulo, texto: `${texto} Las ruedas no reciben fuerza.`, boton: aMedias.conjunto === null ? null : { hace: 'mesa', texto: 'Abrir en la mesa' }, pieza: aMedias.casi.pieza };
+    }
+    if (ruedaSuelta) return { ...nada, tono: 'falta', titulo: MOTIVO_RUEDA_SUELTA, texto: 'El diferencial la gira, pero no está unida al carro: el carro no avanza.', boton: { hace: 'rueda', texto: 'Unir la rueda' }, pieza: ruedaSuelta };
     if (arbol?.falta?.codigo === 'falta-rueda') return { ...nada, tono: 'falta', titulo: 'El diferencial no mueve ruedas', texto: 'Llévalo entre dos ruedas en línea: sus dos ejes salen solos.', pieza: puestas.diferencial ?? null };
     // Están todas y alguna no llega: se dice cuál y por qué.
     const suelta = PAPELES_TRANSMISION.find((papel) => puestas[papel] && !conFuerza.has(puestas[papel]!)) ?? 'cardan';

@@ -3,7 +3,7 @@
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { CampoALaMedida } from '../contratos/transmision';
 import { NUMEROS_TRANSMISION, OPCIONES_TRANSMISION, SALTO_MARCHA, type AjusteTransmision, type CambioTransmision, type CampoNumero, type CampoOpcion, type OpcionAjuste } from '../editor/conectores/ajustes-transmision';
-import type { EstadoFila, VistaCamino } from '../editor/conectores/camino';
+import type { AhoraCamino, EstadoFila, FilaMarcha, VistaCamino } from '../editor/conectores/camino';
 import { NOMBRE_PAPEL, numero } from '../editor/conectores/textos-transmision';
 import { escapar, formatear } from './cifras';
 import './panel-transmision.css';
@@ -40,7 +40,7 @@ export function htmlCamino(v: VistaCamino, x: ExtrasCamino): string {
   const filas = v.filas
     .map((f) => {
       const dentro = `<span class="bl-camino-marca" aria-hidden="true">${MARCA[f.e]}</span><span class="bl-camino-nombre">${escapar(f.nombre)}<span class="bl-solo-lector">: ${DICE[f.e]}.</span></span><small>${escapar(f.detalle)}</small>`;
-      const datos = `class="bl-camino-fila" data-pieza="${f.papel}" data-e="${f.e}"`;
+      const datos = `class="bl-camino-fila" data-pieza="${f.papel}" data-e="${f.e}"${f.papel === 'caja' && v.propia ? ' data-armada' : ''}`;
       return `<li>${f.uid ? `<button type="button" ${datos} data-uid="${escapar(f.uid)}" title="Elegir esta pieza">${dentro}</button>` : `<div ${datos}>${dentro}</div>`}</li>`;
     })
     .join('');
@@ -50,9 +50,11 @@ export function htmlCamino(v: VistaCamino, x: ExtrasCamino): string {
     const poner = a.boton?.hace === 'poner';
     const freno = poner ? x.freno : null;
     const conBoton = a.boton && !(poner && (x.conKit || freno));
+    // Q hace lo que pide el camino, salvo reparar. Con un kit abierto, Q es del kit.
+    const conQ = a.boton && a.boton.hace !== 'reparar' && !x.conKit;
     ahora = `<section class="bl-camino-ahora" data-tono="${freno ? 'mal' : a.tono}"${freno ? ' data-freno' : ''} aria-live="polite">
       <h3>${escapar(a.titulo)}</h3><p>${escapar(freno ? `No cabe todavía. ${freno}.` : a.texto)}</p>
-      ${conBoton ? boton(a.boton!.hace, a.boton!.texto, poner ? 'Q' : '', true) : ''}
+      ${conBoton ? boton(a.boton!.hace, a.boton!.texto, conQ ? 'Q' : '', true) : ''}
       ${a.todas && !x.conKit && !freno ? boton('completar', 'Poner todo lo que falta', 'Mayús + Q') : ''}
       ${a.aLaMedida ? boton('a-la-medida', a.aLaMedida) : ''}
       ${poner && conBoton ? '<p class="bl-camino-teclas" data-camino-teclas>Q pone la pieza que falta · Mayús + Q las pone todas · P prueba</p>' : ''}
@@ -64,12 +66,19 @@ export function htmlCamino(v: VistaCamino, x: ExtrasCamino): string {
   return `<div class="bl-camino"${v.falta ? ` data-falta="${v.falta}"` : ''}${v.completo ? ' data-completo' : ''}><ol class="bl-camino-lista" aria-label="El camino de la fuerza, del motor a las ruedas">${filas}</ol>${ahora}${otro}</div>`;
 }
 
+/** Por qué unas marchas no llegan a las vueltas de su motor: «En 4.ª y 5.ª, el aire no la deja llegar a las vueltas del motor». Pura. */
+export function notasDeMarchas(marchas: readonly FilaMarcha[]): string[] {
+  const cuales = (topa: FilaMarcha['topa']) => marchas.filter((m) => m.topa === topa).map((m) => (m.nombre === 'R' ? 'reversa' : m.nombre));
+  const frase = (n: string[], porque: string) => (n.length ? [`En ${n.length > 1 ? `${n.slice(0, -1).join(', ')} y ${n.at(-1)}` : n[0]}, ${porque} antes de llegar a las vueltas del motor.`] : []);
+  return [...frase(cuales('agarre'), 'las ruedas patinan'), ...frase(cuales('aire'), 'la frena el aire')];
+}
+
 /** La pestaña Marchas. Pura. */
 export function htmlMarchas(v: VistaCamino): string {
   const filas = v.relaciones
     .map((r, i) => {
       const m = v.marchas?.[i];
-      return `<tr><th scope="row">${r.nombre}</th><td>${m ? `${formatear(m.parRuedasNm, 0)} N·m` : '—'}</td><td>${m ? `${formatear(m.kmh, 0)} km/h` : '—'}</td></tr>`;
+      return `<tr><th scope="row">${r.nombre}</th><td>${m ? `${formatear(m.parRuedasNm, 0)} N·m` : '—'}</td><td>${m && m.kmh > 0 ? `${formatear(m.kmh, 0)} km/h` : '—'}</td></tr>`;
     })
     .join('');
   const l = v.limita;
@@ -81,7 +90,7 @@ export function htmlMarchas(v: VistaCamino): string {
     : '';
   const sin = v.sinCifras ? `<p class="bl-marchas-sin" role="status">${escapar(v.sinCifras)}</p>` : '';
   const tabla = v.relaciones.length
-    ? `<table class="bl-marchas-tabla"${v.marchas ? '' : ' data-sin'}><thead><tr><th scope="col">Marcha</th><th scope="col">En las ruedas</th><th scope="col">Hasta</th></tr></thead><tbody>${filas}</tbody></table>`
+    ? `<table class="bl-marchas-tabla"${v.marchas ? '' : ' data-sin'}><thead><tr><th scope="col">Marcha</th><th scope="col">En las ruedas</th><th scope="col">Hasta</th></tr></thead><tbody>${filas}</tbody></table>${notasDeMarchas(v.marchas ?? []).map((t) => `<p class="bl-marchas-que" data-topa>${escapar(t)}</p>`).join('')}`
     : '';
   return `<div class="bl-marchas">${sin}${tabla}<p class="bl-marchas-que">${TEXTO_MARCHAS}</p>${limita}</div>`;
 }
@@ -99,6 +108,8 @@ export interface AccionesCamino {
   /** «Hacerlo a la medida» en la pieza rota: la repara y le quita lo puesto a mano. */
   aLaMedida(uid: Uid): void;
   irrompible(si: boolean): void;
+  /** Abrir en la mesa la caja propia a medias, volver a unir la rueda suelta o tomar un motor. */
+  remediar(que: Exclude<NonNullable<AhoraCamino['boton']>['hace'], 'poner' | 'reparar'>): void;
   /** El camino del motor que sigue. */
   otro(): void;
 }
@@ -154,6 +165,10 @@ export class PanelCamino {
           return this.hacer.poner(true);
         case 'reparar':
           return pieza ? this.hacer.reparar(pieza) : undefined;
+        case 'mesa':
+        case 'rueda':
+        case 'motor':
+          return this.hacer.remediar(t.dataset.camino);
         case 'a-la-medida':
           return pieza ? this.hacer.aLaMedida(pieza) : undefined;
         case 'irrompible':

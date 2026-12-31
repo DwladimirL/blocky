@@ -82,7 +82,7 @@ describe('«Rígida al manejar»', () => {
     m.fijarVivas(porSoltar(m.vista, def), true);
     const razones = new Set(g.piezas.map((p) => rigidezDe(m.vista, def, [p.uid])).filter((e) => e && !e.cambiables.length).map((e) => e!.razon));
     expect(razones.has('banco')).toBe(true);
-    expect(textoRigida('formula')).toBe('Va rígida: el motor armado se mueve por cálculo.');
+    expect(textoRigida('formula')).toBe('Va rígida: el motor o la caja que armaste se mueve por cálculo.');
   });
   it('con 41, la de menos masa va rígida y lo dice', () => {
     const n = MAX_VIVAS + 1;

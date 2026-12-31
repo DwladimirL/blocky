@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ejemplosDelTaller } from '../../../src/arranque/ejemplos';
 import { iniciarRapier } from '../../../src/fisica/simulacion';
+import { MOTIVO_POTENCIA_CILINDROS } from '../../../src/stats/calculo';
 import { motoresArmados } from '../../../src/vehiculo/reconocer-mecanismos';
 import { piezasSinUnir } from '../../../src/vehiculo/unido';
 import { conMotorDeCatalogo, carroSinMotor, def, retrato } from './ayudas';
@@ -48,7 +49,8 @@ describe('sin motor armado, nada cambia', () => {
     }
     for (const [k, v] of Object.entries(antes.hoja)) {
       if (typeof v === 'number') expect(ahora.hoja[k], k).toBeCloseTo(v, 6);
-      else expect(ahora.hoja[k], k).toBe(v);
+      // Con un motor de cilindros ya no dice «no hay motor»: manda a la suya (BL-T19-ARREGLOS, H5).
+      else expect(ahora.hoja[k], k).toBe(k === 'potencia' && antes.hoja.potenciaMotor !== undefined && typeof antes.hoja.potenciaMotor === 'number' ? MOTIVO_POTENCIA_CILINDROS : v);
     }
     // La física, con la tolerancia de los planos fijos de F16 (2 cm): puede cambiar en la última cifra de una máquina a otra.
     ahora.posicion.forEach((x, i) => expect(Math.abs(x - antes.posicion[i]!), `eje ${i}`).toBeLessThan(0.02));

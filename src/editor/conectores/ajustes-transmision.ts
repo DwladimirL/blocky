@@ -24,7 +24,7 @@ import { formatear } from '../../ui/cifras';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { anguloDeCardan, bridaDeCadena, cadenasDe, configDe } from './cadena';
 import { marchasDe, nombreDeMarcha, usosDe } from './camino';
-import { arbolesDeGiro, estimarTransmision } from '../../transmision';
+import { alcancesDelVehiculo, arbolesDeGiro, estimarTransmision } from '../../transmision';
 import { numero } from './textos-transmision';
 
 export interface OpcionAjuste {
@@ -126,7 +126,7 @@ export function ajusteDeTransmision(g: GrafoVehiculo, def: BuscarDef, uid: Uid):
 
   let marchas: AjusteTransmision['marchas'] = [];
   if (papel === 'caja') {
-    const conCifras = marchasDe(estimada);
+    const conCifras = marchasDe(estimada, arbol ? alcancesDelVehiculo(g, def).get(arbol.motor) : undefined);
     marchas = [...config.marchas, config.reversa].map((relacion, i) => ({ nombre: nombreDeMarcha(i < config.marchas.length ? i + 1 : -1), relacion, kmh: conCifras?.[i]!.kmh ?? null }));
   }
 

@@ -71,6 +71,10 @@ export class TransmisionArmada implements TransmisionEnPrueba {
   private readonly camino: NodoGiro[];
   private readonly irrompible: boolean;
   private readonly conCardan: boolean;
+  /** Qué parte del par de la primera corona le toca a cada rueda, con lo que multiplican los diferenciales de más abajo. */
+  private readonly parteDeRueda: number[];
+  private gas = 0;
+  private parEjeMedioNm = 0;
   private puesta = NEUTRO;
   private cambio: { de: number; a: number } | null = null;
   private restaCambioS = 0;
@@ -96,6 +100,14 @@ export class TransmisionArmada implements TransmisionEnPrueba {
     const deUid = new Map(arbol.ruedas.map((u) => [u, new RuedaMotriz()]));
     this.ruedas = [...deUid.values()];
     this.tren = new DiferencialEnGiro(sigue, this.t, medidas, (u) => deUid.get(u)!, this.cargas);
+    const partes = new Map<Uid, number>();
+    const partir = (n: NodoGiro, parte: number, primero: boolean): void => {
+      if (n.papel === 'rueda') partes.set(n.pieza, parte);
+      else if (n.papel === 'diferencial') for (const s of n.salidas) partir(s, (parte * (primero ? 1 : medidas.get(n.pieza)!.relacionFinal * EFICIENCIA_DIFERENCIAL)) / n.salidas.length, false);
+      else for (const s of n.salidas) partir(s, parte * (primero ? 1 : EFICIENCIA_CARDAN), primero);
+    };
+    partir(sigue, 1, true);
+    this.parteDeRueda = arbol.ruedas.map((u) => partes.get(u) ?? 0);
     const masa = grafo.piezas.reduce((s, p) => s + (def(p.tipo) ? masaKg(def(p.tipo)!, p) : 0), 0);
     // Sin cardán, la caja va pegada al diferencial: el eje que se tuerce es el más corto que admite F21.
     this.ejes.configurar(this.conCardan ? this.t : { ...this.t, cardanLargoM: 0.2 }, semiejesNmRad(masa, this.ruedas[0]!.llanta.radioM));
@@ -121,6 +133,18 @@ export class TransmisionArmada implements TransmisionEnPrueba {
   /** ¿Gira esa rueda más rápido de lo que agarra? En el orden de `arbol.ruedas`. */
   patinaRueda(i: number): boolean {
     return this.ruedas[i]!.llanta.patina;
+  }
+
+  /**
+   * El par que el motor le pide a esa rueda con la marcha puesta, en N·m, agarre o no: el de su curva a estas vueltas (en el corte, el que da justo antes), o el que ya pasa por el eje si es
+   * más (un convertidor lo multiplica). Con la rueda patinando es más que el que llega al suelo. Solo para decirlo: no mueve nada.
+   */
+  pideEnRuedaNm(i: number): number {
+    if (!this.entera || this.cambio) return 0;
+    const { motor, rpm } = this.giro;
+    const delMotor = motor.parNm(Math.min(rpm, 0.97 * motor.rpmCorte), this.gas);
+    const enEje = Math.max(this.parEjeMedioNm, this.t.acople === 'embrague' ? Math.min(delMotor, parEmbragueNm(this.t)) : delMotor);
+    return enEje * Math.abs(this.relacion(this.puesta)) * eficienciaCaja(this.t) * EFICIENCIA_DIFERENCIAL * (this.conCardan ? EFICIENCIA_CARDAN : 1) * this.parteDeRueda[i]!;
   }
 
   /** Algo de afuera cortó el camino en esa pieza (un golpe la soltó): no pasa más fuerza. */
@@ -156,7 +180,7 @@ export class TransmisionArmada implements TransmisionEnPrueba {
       this.restaCambioS = this.t.cambioMs / 1000;
     }
 
-    const gas = entre01(e.gas);
+    const gas = (this.gas = entre01(e.gas));
     let sumaMotor = 0;
     let sumaAcople = 0;
     let sumaEje = 0;
@@ -185,6 +209,7 @@ export class TransmisionArmada implements TransmisionEnPrueba {
     }
     this.tren.anotarGiros();
     this.parMotorNm = sumaMotor / PASOS_TRANSMISION;
+    this.parEjeMedioNm = sumaEje / PASOS_TRANSMISION;
     if (!this.finita()) this.detener();
 
     const usos = this.usos(sumaAcople / PASOS_TRANSMISION, sumaEje / PASOS_TRANSMISION);
