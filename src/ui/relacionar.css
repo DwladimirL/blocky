@@ -22,7 +22,7 @@
   flex: none; display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border: 1.5px solid var(--world-outline); border-radius: 50%;
   background: var(--accent); color: var(--on-accent); font: 700 14px/1 var(--font-data);
 }
-.bl-relacionar__paso[data-n="2"] .bl-relacionar__n, .bl-marca-toque[data-n="2"] { background: var(--forma-herramienta); }
+.bl-relacionar__paso[data-n="2"] .bl-relacionar__n, .bl-marca-toque[data-n="2"] { background: var(--surface-raised); color: var(--ink); border: 3px solid var(--forma-herramienta); }
 .bl-relacionar__motivo { padding: var(--space-2) var(--space-3); background: var(--worse-tint); border: 1px solid var(--worse); border-radius: var(--radius-m); font-weight: 600; }
 .bl-relacionar__nota { color: var(--ink-muted); }
 .bl-relacionar__nota[data-mal] { padding: var(--space-2) var(--space-3); background: var(--warn-tint); color: var(--ink); border: 1px solid var(--warn); border-radius: var(--radius-m); font-weight: 600; }
@@ -45,6 +45,8 @@
 :is(.bl-relacionar, .bl-relacionar-movida, .bl-relaciones, .bl-al-probar) :is(button, input):focus-visible, .bl-relaciones__abrir:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
 
 /* Lo que flota sobre la escena se aparta mientras se relaciona, y vuelve al cerrar. */
+/* Después de una prueba, «Última prueba» cae encima de «Guardar relación». */
+body:has(#bl-app[data-relacionar]) .bl-telemetria:not(.bl-telemetria--prueba) { visibility: hidden; }
 #bl-app[data-relacionar] :is(.bl-ctx-caja, .bl-pista, .bl-gizmo, .bl-jala, .bl-vivos-aviso), #bl-app:has(.bl-relacionar-movida:not([hidden])) .bl-vivos-aviso { display: none; }
 [data-modo="manejo"] :is(.bl-relacionar, .bl-relacionar-movida, .bl-marcas-toque) { display: none; }
 

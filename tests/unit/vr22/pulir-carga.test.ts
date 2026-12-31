@@ -1,6 +1,6 @@
 // BL-VR-22: detalles de la revisión en vivo de F14 (desvíos 2, 3 y 5; el 1, el foco de la placa, lo comprueba `tests/e2e/humo.cjs`).
 import { describe, expect, it } from 'vitest';
-import { pintarFranjaTrasEntrar } from '../../../src/arranque/desafios';
+import { pintarFranjaTrasEntrar } from '../../../src/perezoso/desafios';
 import { ayudaFranja, TEXTO_FRANJA_CARGANDO } from '../../../src/ui/desafios';
 import { lugarColumna } from '../../../src/ui/camara-taller';
 import { esCaraLatina } from '../../../src/pwa/fuentes';

@@ -9,7 +9,8 @@ const lineas = (f: string) => readFileSync(f, 'utf8').split('\n').length;
 describe('partir main.ts y taller.ts', () => {
   it('main.ts queda bajo 200 líneas y llama al `registrar…` de cada archivo de src/arranque/', () => {
     expect(lineas('src/main.ts')).toBeLessThan(200);
-    const main = readFileSync('src/main.ts', 'utf8');
+    // F20 (BL-T20-PESO): los que llegan al usarlos los llama su enganche de `src/perezoso/`, que `main.ts` llama en su lugar.
+    const main = ['src/main.ts', 'src/perezoso/modelar-enganche.ts', 'src/perezoso/mundo.ts', 'src/perezoso/ejemplos-enganche.ts'].map((f) => readFileSync(f, 'utf8')).join('\n');
     for (const f of archivosTs('src/arranque').filter((x) => x !== 'contexto.ts')) {
       const fuente = readFileSync(`src/arranque/${f}`, 'utf8');
       const nombre = /export function (registrar\w+)\(/.exec(fuente)?.[1];

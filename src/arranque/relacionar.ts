@@ -25,6 +25,9 @@ import {
   tiposQueSeOfrecen,
   tocables,
   tocablesALaVista,
+  mismaReferencia,
+  seCorresponden,
+  unidaEnPalabras,
   unirAqui,
   volverACumplir,
   type Acomodada,
@@ -66,6 +69,9 @@ export function registrarRelacionar(ctx: Contexto): void {
   let segunda: Toque | null = null;
   /** Lo que Tab tiene pintado sin elegir. */
   let recorrido: Toque | null = null;
+  /** Lo que se tocaría donde está el ratón. */
+  let senalado: Tocable | null = null;
+  let raton: { x: number; y: number } | null = null;
   let pedido: PedidoDeRelacion | null = null;
   let previa: Acomodada | NoSePuede | null = null;
   let motivo: VistaRelacionar['motivo'] = null;
@@ -130,10 +136,11 @@ export function registrarRelacionar(ctx: Contexto): void {
   const marcas = new MarcasToque(escena.scene, raiz);
   let pintadas: (Tocable | null)[] = [null, null];
   const pintarMarcas = (): void => {
-    const ahora = [de(primera) ?? (!primera ? de(recorrido) : null), de(segunda) ?? (primera ? de(recorrido) : null)];
+    const tentativo = de(recorrido) ?? senalado;
+    const ahora = [de(primera) ?? tentativo, de(segunda) ?? (primera ? tentativo : null)];
     ahora.forEach((t, i) => {
       if (pintadas[i] === t) return;
-      marcas.poner((i + 1) as 1 | 2, t, t !== null && t === de(recorrido));
+      marcas.poner((i + 1) as 1 | 2, t, t !== null && t === tentativo);
     });
     pintadas = ahora;
     llevarMarcas();
@@ -218,9 +225,17 @@ export function registrarRelacionar(ctx: Contexto): void {
     return tocables(grafo(), def, rayo, { ...comoSeVe(), imanM: punta(rayo).distanceTo(punta(alLado)), conRedondo: segunda ? null : de(primera) });
   };
 
+  /** Pinta lo que se tocaría ahí: también lo que está adentro de algo macizo. */
+  const senalar = (t: Tocable | null): void => {
+    if (t && senalado && mismaReferencia(t, senalado)) return;
+    if (!t && !senalado) return;
+    senalado = t;
+    pintarMarcas();
+  };
   const elegir = (t: Toque): void => {
     motivo = null;
     recorrido = null;
+    senalado = null;
     if (!de(t)) return;
     // Con otra pareja ya a la vista, este toque empieza la siguiente: lo que cabe se guarda.
     if (segunda) {
@@ -284,6 +299,7 @@ export function registrarRelacionar(ctx: Contexto): void {
 
   const olvidar = (): void => {
     primera = segunda = recorrido = null;
+    senalado = raton = null;
     pedido = null;
     previa = null;
     motivo = null;
@@ -360,6 +376,16 @@ export function registrarRelacionar(ctx: Contexto): void {
 
   let abajo: { id: number; x: number; y: number; t: number } | null = null;
   window.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!abierto || e.pointerType !== 'mouse') return;
+      // Arrastrando se mueve la cámara; fuera de la escena no se señala nada.
+      raton = e.buttons === 0 && e.target === escena.lienzo ? { x: e.clientX, y: e.clientY } : null;
+      if (!raton) senalar(null);
+    },
+    true,
+  );
+  window.addEventListener(
     'pointerdown',
     (e) => {
       abajo = null;
@@ -391,6 +417,7 @@ export function registrarRelacionar(ctx: Contexto): void {
 
   const recorrer = (hacia: 1 | -1): void => {
     motivo = null;
+    senalado = raton = null;
     if (!recorrido) {
       const r = escena.lienzo.getBoundingClientRect();
       const lista = tocablesALaVista(
@@ -403,6 +430,9 @@ export function registrarRelacionar(ctx: Contexto): void {
         },
         comoSeVe(),
       ).filter((t) => t.ref.pieza !== de(primera)?.ref.pieza);
+      // Primero lo que le corresponde a lo ya tocado, aunque esté adentro de algo.
+      const con = de(primera);
+      if (con) lista.sort((a, b) => Number(seCorresponden(con, b)) - Number(seCorresponden(con, a)));
       if (!lista.length) return ui.aviso('Aquí no se ve nada que tocar. Mueve la cámara.');
       recorrido = { lista, i: hacia > 0 ? 0 : lista.length - 1 };
     } else recorrido = { lista: recorrido.lista, i: (recorrido.i + hacia + recorrido.lista.length) % recorrido.lista.length };
@@ -582,7 +612,7 @@ export function registrarRelacionar(ctx: Contexto): void {
             guardando = true;
             const listo = modelo.aplicarConNombre(r.grafo, 'Unir aquí');
             guardando = false;
-            if (listo) ui.aviso(`Unida a ${r.con.map((u) => nombreCortoDe(grafo(), def, u)).join(' y ')}`);
+            if (listo) ui.aviso(unidaEnPalabras(grafo(), def, r.piezas));
           },
         },
       );
@@ -605,6 +635,11 @@ export function registrarRelacionar(ctx: Contexto): void {
     if (viaje) {
       avanzar();
       llevarMarcas();
+    }
+    if (raton) {
+      const { x, y } = raton;
+      raton = null;
+      if (!segunda && !recorrido) senalar(debajo(x, y, false)[0] ?? null);
     }
     if (abierto) marcas.cuadro((p) => escena.aPantalla(p));
   };

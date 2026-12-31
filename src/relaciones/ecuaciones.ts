@@ -77,8 +77,10 @@ export function filasDe(p: Pedido, centro: Vector3, escalaM: number): Fila[] {
     const n = cara.direccion!;
     const q = otro.punto.clone().sub(cara.punto);
     const menosN = n.clone().negate();
-    if (deB) largo(q.dot(n) - dist, n, null, menosN, q);
-    else largo(q.dot(n) - dist, menosN, q, n, null);
+    // Dos caras que miran al mismo lado no tienen un «afuera» común: la distancia va del lado en que ya está. Lo demás, hacia afuera de la cara.
+    const pide = p.tipo === 'distancia' && ca && cb && sentido === 1 && q.dot(n) < -1e-6 ? -dist : dist;
+    if (deB) largo(q.dot(n) - pide, n, null, menosN, q);
+    else largo(q.dot(n) - pide, menosN, q, n, null);
     return filas;
   }
   if (la || lb) {

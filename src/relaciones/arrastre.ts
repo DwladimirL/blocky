@@ -170,8 +170,10 @@ export class Mecanismo {
       const pa = pieza.get(u.a.pieza)!;
       const da = this.def(pa.tipo);
       const punto = da && puntosEnVehiculo(da, pa).find((x) => x.id === u.a.punto);
-      if (!punto && (!u.ancla || (!u.eje && u.tipo !== 'rotula'))) continue;
-      const eje = u.eje ? new Vector3(...u.eje) : (punto?.normal.clone() ?? new Vector3(0, 1, 0));
+      // La bisagra de una rueda en un punto cualquiera de una cara (D-90) no guarda su eje: es el de la rueda, de través a esa cara.
+      const normal = punto?.normal ?? (u.a.normal ? new Vector3(...u.a.normal) : undefined);
+      if (!punto && (!u.ancla || (!u.eje && !normal && u.tipo !== 'rotula'))) continue;
+      const eje = u.eje ? new Vector3(...u.eje) : (normal?.clone() ?? new Vector3(0, 1, 0));
       if (!u.eje && pa.espejada && u.tipo !== 'corredera') eje.negate();
       agregar({ uid: u.uid, tipo: u.tipo, a, b, eje: eje.normalize(), ancla: u.ancla ? new Vector3(...u.ancla) : punto!.posicion.clone(), ...(u.tipo === 'corredera' ? { topes: u.recorrido ?? [0, 0.5] } : {}) });
     }

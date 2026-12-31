@@ -58,7 +58,7 @@ export function dichoDeUna(r: ReferenciaPuesta): LoQueDice {
   const [primera, ...otras] = cifrasDeReferencia(r);
   if (!primera) return { grande: '', detalle: 'Una esquina no mide nada sola. Toca otra cosa.', queLaMueve: '' };
   const nombre = primera.nombre === 'Diámetro' ? '' : `${primera.nombre}. `;
-  return { grande: textoCifra(primera), detalle: `${nombre}${otras.map((c) => `${c.nombre} ${textoCifra(c)}. `).join('')}Toca otra cosa para medir entre las dos.`, queLaMueve: primera.queLaMueve };
+  return { grande: textoCifra(primera), detalle: `${r.aproximada ? 'Aproximado. ' : ''}${nombre}${otras.map((c) => `${c.nombre} ${textoCifra(c)}. `).join('')}Toca otra cosa para medir entre las dos.`, queLaMueve: primera.queLaMueve };
 }
 
 /** Entre dos: la distancia con su ángulo y, abajo, cómo se midió y sus tres partes. */
@@ -68,7 +68,7 @@ export function dichoDeDos(m: Medida): LoQueDice {
   const sinAngulo = angulo.valor === null ? ` Sin ángulo: ${angulo.motivo}.` : '';
   return {
     grande: angulo.valor === null ? textoCifra(distancia) : `${textoCifra(distancia)} · ${textoCifra(angulo)}`,
-    detalle: `${distancia.nombre}. Ancho ${ancho}, alto ${alto}, fondo ${fondo} mm.${sinAngulo}`,
+    detalle: `${m.aproximada ? 'Aproximado. ' : ''}${distancia.nombre}. Ancho ${ancho}, alto ${alto}, fondo ${fondo} mm.${sinAngulo}`,
     queLaMueve: distancia.queLaMueve,
   };
 }

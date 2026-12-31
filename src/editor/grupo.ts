@@ -7,6 +7,7 @@ import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo'
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
 import { sumarRelaciones } from '../vehiculo/copiar-relaciones';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { gruposFijos } from '../fisica/puras';
 import { cajaOrientada, cuaternionDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 import { ampliarConGrupos } from '../vehiculo/soldadura';
@@ -316,7 +317,42 @@ export function unirDondeEsta(grafo: GrafoVehiculo, def: BuscarDef, uids: readon
       }
     }
   }
-  return { grafo: { ...g, uniones: [...g.uniones, ...nuevas] }, nuevas };
+  const unidas = enLaSalida(g, def, nuevas);
+  return { grafo: { ...g, uniones: [...g.uniones, ...unidas] }, nuevas: unidas };
+}
+
+/**
+ * Lo que toca una bisagra con motor o un pistón se une a su lado que se mueve (`salida`, `punta`) o a su base, según qué cara toca: en cualquier otro punto la física no sabe de cuál de los
+ * dos cuelga. Una sola unión por pareja, y lo que cuelga de la salida no se ata además a lo que sostiene la base, salvo que la persona las haya relacionado.
+ */
+function enLaSalida(g: GrafoVehiculo, def: BuscarDef, nuevas: readonly Union[]): Union[] {
+  const pieza = (uid: Uid) => g.piezas.find((p) => p.uid === uid)!;
+  const parejas = new Map<string, { mecanismo: Uid; otra: Uid; punto: string; u: Union }>();
+  const quedan: Union[] = [];
+  for (const u of nuevas) {
+    const lado = u.tipo !== 'fija' ? undefined : ([['a', 'b'], ['b', 'a']] as const).find(([e]) => def(pieza(u[e].pieza).tipo)?.actuador);
+    if (!lado) {
+      quedan.push(u);
+      continue;
+    }
+    const [suyo, ajeno] = [u[lado[0]], u[lado[1]]];
+    const p = pieza(suyo.pieza);
+    const puntos = puntosEnVehiculo(def(p.tipo)!, p);
+    const mueve = puntos.find((x) => x.id !== 'base')!;
+    const normal = puntos.find((x) => x.id === suyo.punto)?.normal ?? (suyo.normal && new Vector3(...suyo.normal));
+    const punto = normal && normal.dot(mueve.normal) > 0.7 ? mueve.id : 'base';
+    const previa = parejas.get(parDe(u));
+    if (previa && (previa.punto !== 'base' || punto === 'base')) continue;
+    const { ancla, ...resto } = u;
+    // El ancla solo hace falta si el otro extremo es un punto cualquiera de su cara.
+    parejas.set(parDe(u), { mecanismo: suyo.pieza, otra: ajeno.pieza, punto, u: { ...resto, [lado[0]]: { pieza: suyo.pieza, punto }, ...(ajeno.punto === PUNTO_LIBRE && ancla ? { ancla } : {}) } });
+  }
+  if (!parejas.size) return quedan;
+  const relacionadas = (x: Uid, y: Uid) => !!g.relaciones?.some((r) => !r.apagada && ((r.a.pieza === x && r.b.pieza === y) || (r.a.pieza === y && r.b.pieza === x)));
+  const cuerpo = (uid: Uid) => gruposFijos(g, def).find((l) => l.includes(uid)) ?? [uid];
+  const trabas = [...parejas.values()].filter((x) => x.punto !== 'base').map((x) => ({ ...x, base: cuerpo(x.mecanismo), cuelga: cuerpo(x.otra) }));
+  const traba = (u: Union) => u.tipo === 'fija' && !relacionadas(u.a.pieza, u.b.pieza) && trabas.some((t) => [[u.a.pieza, u.b.pieza], [u.b.pieza, u.a.pieza]].some(([x, y]) => x !== t.mecanismo && t.base.includes(x!) && t.cuelga.includes(y!)));
+  return [...quedan.filter((u) => !traba(u)), ...[...parejas.values()].map((x) => x.u)];
 }
 
 /** La bisagra de una rueda con lo que tiene al lado de su eje, como al colocarla. null si no es de las que se unen girando o no toca. */

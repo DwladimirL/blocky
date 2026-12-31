@@ -186,12 +186,12 @@ function estadoDeEjemplo(grafo, modo) {
 // ——— Recorrido a mano ———
 
 async function nombrarPieza(page, kit, uid, texto) {
-  // F9: el nombre se cambia en la placa de la barra contextual (toca el nombre ✎), no en «Ajustar»; Intro guarda.
+  // F20 (BL-T20-BARRA): el nombre se cambia en la cabecera del panel (toca el nombre); la placa de la barra ya no lo repite. Intro guarda.
   await cerrarHoja(page, kit.tactil);
   await elegirPieza(page, kit.tactil, uid);
-  await kit.tocar('[data-prueba="ctx-nombre"]');
-  await page.fill('[data-prueba="ctx-nombre-campo"]', texto);
-  await page.press('[data-prueba="ctx-nombre-campo"]', 'Enter');
+  await kit.tocar('[data-prueba="panel-nombre"] button');
+  await page.fill('[data-prueba="panel-renombrar"]', texto);
+  await page.press('[data-prueba="panel-renombrar"]', 'Enter');
   await esperar(200);
 }
 
@@ -205,10 +205,11 @@ async function recorridoAMano(browser, nombre, opciones, tactil, datos) {
     await nombrarPieza(page, kit, 'a1', 'aleta');
     afirmar((await kit.grafo()).piezas.find((p) => p.uid === 'a1').nombre === 'aleta', 'la bisagra a1 se llama «aleta»');
     await nombrarPieza(page, kit, 'f1', 'aleta');
-    const dup = await page.evaluate(() => [...document.querySelectorAll('.bl-aviso')].map((e) => e.textContent).join(' · '));
+    const dup = await page.evaluate(() => [...document.querySelectorAll('.bl-insp-motivo')].map((e) => e.textContent).join(' · '));
+    await page.press('[data-prueba="panel-renombrar"]', 'Escape');
     afirmar(/Ya hay una pieza llamada «aleta»/.test(dup ?? ''), `un nombre repetido se rechaza con su motivo («${dup}»)`);
     afirmar(!(await kit.grafo()).piezas.find((p) => p.uid === 'f1').nombre, 'con el nombre repetido la aleta f1 no cambia de nombre');
-    afirmar(!/aleta/.test((await page.textContent('[data-prueba="ctx-nombre"]')) ?? ''), 'y la placa sigue con su nombre de antes');
+    afirmar(!/aleta/.test((await page.textContent('[data-prueba="panel-nombre"]')) ?? ''), 'y la cabecera sigue con su nombre de antes');
     await captura(page, nombre, '01-nombre-repetido');
     res.nombreRepetido = dup;
     // F9 (BL-T9-EDITOR): el nombre vacío ya no se rechaza, vuelve al nombre del catálogo.

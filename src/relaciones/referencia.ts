@@ -29,6 +29,8 @@ export interface ReferenciaPuesta {
   areaM2?: number;
   /** Solo un eje: es de un agujero. */
   hueco?: boolean;
+  /** Solo un eje: su medida es aproximada (`SuperficieCilindrica`). */
+  aproximada?: true;
   /** Solo una cara: sus triángulos. */
   tris?: TrianguloVehiculo[];
   /** Solo si salió de `tocar`: dónde dio el dedo; en un borde o una esquina, sobre ellos. */
@@ -55,6 +57,7 @@ interface Hallado {
   largoM?: number;
   areaM2?: number;
   hueco?: boolean;
+  aproximada?: true;
   tris?: TrianguloVehiculo[];
   conector?: string;
 }
@@ -62,7 +65,7 @@ interface Hallado {
 const deSuperficie = (s: Superficie): Hallado =>
   s.tipo === 'plana'
     ? { clase: 'cara', punto: s.centro, direccion: s.normal, areaM2: s.areaM2, tris: s.tris }
-    : { clase: 'eje', punto: s.centro, direccion: conSentidoFijo(s.eje), radioM: s.radioM, largoM: s.largoM, hueco: s.hueco };
+    : { clase: 'eje', punto: s.centro, direccion: conSentidoFijo(s.eje), radioM: s.radioM, largoM: s.largoM, hueco: s.hueco, ...(s.aproximada ? { aproximada: true as const } : {}) };
 const deBorde = (b: Borde): Hallado => ({ clase: 'arista', punto: b.a.clone().add(b.b).multiplyScalar(0.5), direccion: conSentidoFijo(b.b.clone().sub(b.a)), largoM: b.a.distanceTo(b.b) });
 const dePasante = (c: PasantePuesto): Hallado => ({ clase: 'eje', punto: c.posicion, direccion: conSentidoFijo(c.eje), radioM: c.radioM, largoM: c.largoM, hueco: c.clase === 'agujero' || c.clase === 'camisa', conector: c.id });
 
@@ -115,6 +118,7 @@ function poner(p: PiezaColocada, ref: Referencia, h: Hallado): ReferenciaPuesta 
     ...(h.largoM !== undefined ? { largoM: h.largoM } : {}),
     ...(h.areaM2 !== undefined ? { areaM2: h.areaM2 } : {}),
     ...(h.hueco !== undefined ? { hueco: h.hueco } : {}),
+    ...(h.aproximada ? { aproximada: true as const } : {}),
     ...(h.tris ? { tris: h.tris.map((t) => ({ a: en(t.a), b: en(t.b), c: en(t.c), normal: t.normal.clone().applyQuaternion(q) })) } : {}),
   };
 }
