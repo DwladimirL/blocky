@@ -29,7 +29,8 @@
 .bl-corte-lugar:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; border-radius: var(--radius-m); }
 body[data-clase="M"] .bl-corte { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
 body[data-clase="CV"] .bl-corte { left: var(--space-2); right: var(--space-2); width: auto; transform: none; bottom: calc(var(--d-paleta-tira) + var(--sa-b) + 2 * var(--space-7)); }
-#bl-app:has(.bl-corte:not([hidden])) .bl-pista { display: none; }
+/* La pista y el porqué sin botón esperan: subir la barra por ellos taparía el corte. */
+#bl-app:has(.bl-corte:not([hidden])) :is(.bl-pista, .bl-vivos-motivo:not(:has(button:not([hidden])))) { display: none; }
 
 /* — Lo que falta por ver — */
 .bl-faltan {

@@ -285,7 +285,7 @@ async function probar(nav, t, parte) {
     await tocar(P('corte-entero'));
     afirmar((await lienzo()) !== cortado && (await page.getAttribute(P('corte-entero'), 'aria-pressed')) === 'true', 'V5: el cigüeñal sale entero dentro del motor cortado');
     await esperar(300);
-    afirmar((await tapada('.bl-corte')) === 0, 'V5: la barra del corte no choca con la contextual');
+    afirmar((await tapada('.bl-corte')) === 0 && (await page.evaluate(() => document.querySelector('.bl-corte').getBoundingClientRect().top > innerHeight * 0.6)), 'V5: la barra del corte no choca con la contextual y sigue abajo');
     await foto('V5');
 
     // Lo que otros nodos dan de alta en la hoja se abre con un toque, y su barra no tapa la del corte.
