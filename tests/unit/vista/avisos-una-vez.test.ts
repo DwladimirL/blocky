@@ -80,8 +80,10 @@ describe('el aviso emergente de la física no repite al del HUD', () => {
 
 describe('el panel de stats recibe la hoja (pedido del cierre de la tanda 2)', () => {
   it('`mostrarHoja` pasa la hoja a clavesDelPanel', () => {
-    const fuente = readFileSync('src/ui/interfaz.ts', 'utf8');
-    expect(fuente).toMatch(/clavesDelPanel\(extra\.conPropulsor \?\? false, extra\.conMotor \?\? false, hoja\)/);
+    // F20 (D-192): el cuerpo lo arma el panel por contexto, con las mismas claves.
+    expect(readFileSync('src/ui/interfaz.ts', 'utf8')).toMatch(/this\.inspector\.mostrarHoja\(hoja, extra\)/);
+    expect(readFileSync('src/ui/inspector/panel.ts', 'utf8')).toMatch(/conPropulsor: extra\.conPropulsor \?\? false, conMotor: extra\.conMotor \?\? false/);
+    expect(readFileSync('src/ui/inspector/resumen.ts', 'utf8')).toMatch(/clavesDelPanel\(conPropulsor, conMotor, hoja\)/);
   });
 
   it('con la hoja del carro, la frecuencia y el hundimiento de la suspensión salen en el panel; sin hoja, no', () => {
