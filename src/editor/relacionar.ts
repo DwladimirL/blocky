@@ -441,6 +441,9 @@ export const medidaEnTexto = (r: Pick<RelacionPosicion, 'tipo' | 'distanciaM' | 
   r.tipo === 'distancia' ? `${numero(r.distanciaM! * 1000)} mm` : r.tipo === 'angulo' ? `${numero(r.anguloGrados!)}°` : '';
 const numero = (x: number): string => String(Math.round(x * 10) / 10).replace('.', ',');
 
+/** Cómo está una relación, en una palabra; vacío si cumple. */
+export const NOTA_DE_ESTADO: Record<EstadoRelacion, string> = { cumple: '', apagada: 'apagada', perdida: 'perdida', choca: 'movida' };
+
 /** «Mismo eje · Bloque del motor»: la relación vista desde `pieza`, o desde la que se movió. */
 export function nombreDeRelacion(grafo: GrafoVehiculo, def: BuscarDef, r: RelacionPosicion, pieza?: Uid): string {
   return `${nombreDeTipo(r.tipo, r.a.clase, r.b.clase)} · ${nombreCortoDe(grafo, def, r.b.pieza === pieza ? r.a.pieza : r.b.pieza)}`;
