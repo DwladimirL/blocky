@@ -127,6 +127,9 @@ export interface ConfigSonido {
   turbo: boolean;
   compresor: VozCompresor | null;
   nivelSoplador: number;
+  /** El aire del turbo o del compresor y el de su válvula: 1 se oye, 0 apagado. El silbido va aparte. */
+  siseo: number;
+  soplo: number;
   turboTamano: number;
   /** Tono del motor de arranque. */
   arranqueHz: number;
@@ -200,6 +203,15 @@ const TRAMO = 128;
 const MARGEN = 0.41;
 /** Energía media (los dos canales) desde la que actúa el nivelador. */
 const TECHO_FONDO = 0.05;
+/** El trago de cada cilindro: a cuántos grados de su explosión es más fuerte, cuánto dura para cada lado, lo que sopla entre uno y otro y cuánto destaca el más cercano. */
+const TRAGO_A = 440;
+const TRAGO_MEDIO = 120;
+const TRAGO_FILO = 14;
+const TRAGO_PISO = 0.12;
+const CERCANO = 0.3;
+/** Del aire que entra, cuánto es soplo y cuánto es la nota de los tragos. Medido: la aspiración suena igual de fuerte que antes, pero late con el motor. */
+const SOPLO_ADMISION = 0.85;
+const VOZ_ADMISION = 0.48;
 /** Lo que se oye del motor en una bocina chica: entre estos dos. Un ralentí es casi todo más grave; y más arriba queda el soplo, que subido tapa el tic de las válvulas. */
 const CERCA_HZ = 300;
 const CERCA_HASTA_HZ = 1100;
@@ -354,6 +366,10 @@ export class Sintetizador {
   private readonly fClac: Biquad;
   private readonly fCascabel: Biquad;
   private readonly fAire: Biquad;
+  /** Cuánto traga el motor en cada grado del ciclo (1 = lo que tragaría parejo). */
+  private readonly tragos = new Float32Array(721);
+  private tragoSoplo = 1;
+  private tragoVoz = 0;
   // — Golpes —
   /** Hasta cuatro petardos a la vez: uno nuevo ya no corta la cola del anterior. */
   private readonly petardos = [0, 1, 2, 3].map(() => ({ f: 0, t: 0, g: 0 }));
@@ -438,8 +454,38 @@ export class Sintetizador {
       puesto[x.bancada]!++;
     }
     if (!this.bancos[1].length) this.banco[1] = 0;
+    this.ponerTragos(c);
     this.fClac.fijar('banda', 1700 / c.tamano ** 0.3, 2);
     this.fTic.fijar('banda', c.valvulas?.hz ?? 2600, 3.2);
+  }
+
+  /** El aire no entra parejo: cada cilindro da su trago al bajar, una vuelta después de explotar, y el ruido crece mucho más rápido que la velocidad del aire. */
+  private ponerTragos(c: ConfigSonido): void {
+    const t = this.tragos.fill(0);
+    // Con muchos cilindros los tragos se encimarían hasta quedar parejos: cada uno se oye más corto.
+    const cuantos = c.cilindros.length;
+    const filo = TRAGO_FILO * Math.max(1, cuantos / 8) ** 2;
+    c.cilindros.forEach((x, i) => {
+      if (x.duerme === 'siempre') return;
+      // El más cercano a la boca se oye un poco más: es lo que lo hace ronco.
+      const cerca = 1 + CERCANO * Math.cos((2 * Math.PI * i) / cuantos);
+      for (let g = 0; g < 720; g++) {
+        const d = ((g - x.enciende - TRAGO_A + 1080 + 1440) % 720) - 360;
+        if (Math.abs(d) < TRAGO_MEDIO) t[g]! += cerca * Math.cos((Math.PI * d) / (2 * TRAGO_MEDIO)) ** filo;
+      }
+    });
+    const media = t.reduce((a, b) => a + b, 0) / 720 || 1;
+    for (let g = 0; g < 720; g++) t[g]! /= media;
+    t[720] = t[0]!;
+    // El soplo de un trago lleva la misma fuerza que si entrara parejo.
+    let [suma, late] = [0, 0];
+    for (let g = 0; g < 720; g++) {
+      suma += (TRAGO_PISO + (1 - TRAGO_PISO) * t[g]!) ** 2;
+      late += (t[g]! - 1) ** 2;
+    }
+    this.tragoSoplo = SOPLO_ADMISION / Math.sqrt(suma / 720);
+    // Y su nota cae justo donde resuena la caja de aire: sin bajarla, silbaría como una sirena.
+    this.tragoVoz = (VOZ_ADMISION * Math.min(1, (7 / cuantos) ** 2)) / Math.max(0.3, Math.sqrt(late / 720));
   }
 
   fijar(e: EstadoSonido): void {
@@ -734,7 +780,9 @@ export class Sintetizador {
       this.fSub.paso(junto * 1.25 + this.ruido() * this.energia * 0.35, fSub, qCaja * 1.3);
       const cuerpo = this.fCaja.banda * grave * 1.19 * micGrave * (0.45 + qCaja * 2.2) + this.fSub.banda * (0.3 + grave * 1.5) * 0.35 * micGrave * (0.5 + qCaja * 2.6);
       // — Admisión —
-      this.fAdmision.paso(this.ruido(), fAdm, 0.4);
+      const g0 = this.grados | 0;
+      const trago = this.tragos[g0]! + (this.tragos[g0 + 1]! - this.tragos[g0]!) * (this.grados - g0);
+      this.fAdmision.paso(this.ruido() * (TRAGO_PISO + (1 - TRAGO_PISO) * trago) * this.tragoSoplo + (trago - 1) * this.tragoVoz, fAdm, 0.4);
       let bufa = 0;
       if (this.bufido.f > 1e-4) {
         const tc = fs * 0.013;
@@ -743,7 +791,7 @@ export class Sintetizador {
         bufa = this.fBufido.banda * this.bufido.f * Math.exp(-x * 1.8) * 3.4;
         if (++this.bufido.t > tc * 5) this.bufido.f = 0;
       }
-      const traga = this.fAdmision.banda * 0.45 * nivelAdm * p.aspiracion * gas * (0.25 + Math.min(1, giro * 0.8)) * micMotor + bufa * (0.5 + 0.55 * micMotor);
+      const traga = this.fAdmision.banda * 0.45 * nivelAdm * p.aspiracion * gas * (0.25 + Math.min(1, giro * 0.8)) * micMotor + (p.aspiracion > 0 ? bufa * (0.5 + 0.55 * micMotor) : 0);
       const mec = this.mecanica(c, m, p, rpm, giro, cil, dt);
       let golpes = hierro;
       if (this.cajaViva > 1e-3) golpes += this.golpesDeCaja(c, fCajaModos, dt);
@@ -964,7 +1012,7 @@ export class Sintetizador {
         const tb = this.fs * 0.045;
         const x = this.soplo.t / tb;
         this.fSoplo.paso(this.ruido(), paraEstado(1900 + 2600 * Math.exp(-x * 2.2), this.fs), 0.5);
-        y += this.fSoplo.banda * this.soplo.f * Math.exp(-x * 1.7) * 2 * c.nivelSoplador;
+        y += this.fSoplo.banda * this.soplo.f * Math.exp(-x * 1.7) * 2 * c.nivelSoplador * c.soplo;
         if (++this.soplo.t > tb * 5) this.soplo.f = 0;
       }
     }
@@ -978,7 +1026,7 @@ export class Sintetizador {
       y += (Math.sin(w) * v.peso[0] + Math.sin(2 * w) * v.peso[1] + Math.sin(3 * w) * v.peso[2] + Math.sin(4 * w) * v.peso[3]) * 0.1 * cuanto * c.nivelSoplador;
       aire += v.aire * cuanto * (1 - v.late * (0.5 + 0.5 * Math.sin(w)));
     }
-    if (aire > 1e-4) y += this.fAire.paso(this.ruido()) * aire * c.nivelSoplador;
+    if (aire > 1e-4) y += this.fAire.paso(this.ruido()) * aire * c.nivelSoplador * c.siseo;
     return y;
   }
 
