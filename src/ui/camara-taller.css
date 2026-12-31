@@ -25,3 +25,11 @@
 .bl-camara-taller__nombre--amplio { display: none; }
 body[data-clase="A"] .bl-camara-taller__vistas { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 var(--space-1); }
 body[data-clase="A"] .bl-camara-taller__nombre--amplio { display: block; font-weight: 600; }
+/* F20 (`VerYCorte.md`): los botones que da de alta cada nodo. En el modo «Vía» no hay vehículo que mirar. */
+.bl-vistas-grupos > .bl-camara-taller__titulo { margin-top: var(--space-2); }
+.bl-vistas-grupo { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); }
+.bl-vistas-entrada { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); min-width: 0; min-height: var(--touch-min); padding: 0 var(--space-2); font-size: var(--bl-texto-chico); text-align: left; }
+.bl-vistas-entrada > span:first-child { flex: none; font-size: var(--bl-texto-grande); line-height: 1; }
+.bl-vistas-entrada small { display: block; font-size: 13px; line-height: 16px; color: var(--ink-muted); }
+.bl-vistas-entrada[aria-disabled="true"] { cursor: default; }
+body:is([data-modo="via"], [data-modo="mundo"]) .bl-vistas-grupos { display: none; }
