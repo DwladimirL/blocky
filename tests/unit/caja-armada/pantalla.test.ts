@@ -117,3 +117,12 @@ describe('«Llevarla al carro» desde la mesa', () => {
     if (r.ok) expect(relaciones(r.grafo)).toEqual(relaciones(g));
   });
 });
+
+describe('BL-VR-49: la brida puesta pero suelta', () => {
+  it('dice que está suelta y ofrece fijarla; si no está, dice que falta', () => {
+    const g = kit();
+    const suelta = vistaDeCaja(soltar(g, 'f1'), def, suyo(g))!;
+    expect(suelta).toMatchObject({ estado: 'casi', titulo: 'La brida está suelta', principal: { id: 'arreglar', texto: 'Fijarla al eje' } });
+    expect(vistaDeCaja(sin(g, 'f1'), def, suyo(g))).toMatchObject({ titulo: expect.stringMatching(/^Falta la brida/), principal: { texto: 'Poner la brida' } });
+  });
+});

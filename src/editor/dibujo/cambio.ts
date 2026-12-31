@@ -24,6 +24,17 @@ export function dibujosDe(p: ConDibujos | null | undefined): Rasgo[] {
   return (p && rasgosVigentes(p)?.lista) ?? [];
 }
 
+const vistos = new WeakMap<object, { malla: unknown; rasgos: unknown; pasos: unknown; lista: Rasgo[] }>();
+/** Como `dibujosDe`, para una pieza del vehículo, que nunca se cambia por dentro: se pregunta en cada cuadro y comprobar la huella de su malla cuesta. */
+export function dibujosALaVista(p: ConDibujos | null | undefined): Rasgo[] {
+  if (!p) return [];
+  const v = vistos.get(p);
+  if (v && v.malla === p.malla && v.rasgos === p.rasgos && v.pasos === p.pasos) return v.lista;
+  const lista = dibujosDe(p);
+  vistos.set(p, { malla: p.malla, rasgos: p.rasgos, pasos: p.pasos, lista });
+  return lista;
+}
+
 /** Los pasos con esa lista de dibujos: los que cambiaron, los que ya no están y los nuevos, al final. Los apagados siguen ahí. Pura. */
 export function pasosConDibujos(lista: readonly PasoPieza[], dibujos: readonly Rasgo[]): { ok: true; lista: PasoPieza[] } | FallaRasgos {
   const quedan = new Set(dibujos.map((r) => r.id));

@@ -6,7 +6,7 @@ import type { ContornoPendiente, Rasgo } from '../../contratos/rasgos';
 import { pasosDePieza } from '../../contratos/pasos';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { idLibre } from '../../catalogo/malla/rasgos';
-import { conHondo, dibujosDe, type ConDibujos } from './cambio';
+import { conHondo, dibujosALaVista, type ConDibujos } from './cambio';
 
 interface Guardado {
   pieza: Uid;
@@ -24,7 +24,7 @@ export class ContornosPendientes {
   de(p: ConDibujos & Pick<PiezaColocada, 'uid'>): ContornoPendiente[] {
     const suyos = this.lista.filter((x) => x.pieza === p.uid);
     if (!suyos.length) return [];
-    const hechos = new Set(dibujosDe(p).map((r) => r.id));
+    const hechos = new Set(dibujosALaVista(p).map((r) => r.id));
     return suyos.filter((x) => !hechos.has(x.contorno.id)).map((x) => x.contorno);
   }
 
