@@ -82,7 +82,7 @@ body[data-tactil="si"] :is(.bl-camino kbd, .bl-camino-teclas), body[data-compact
 .bl-marcha-fila, .bl-boton.bl-marcha-fila { flex: 1; display: grid; grid-template-columns: 32px 1fr 1fr; align-items: center; gap: var(--space-2); min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-2); font-size: 14px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
 .bl-marcha-fila b { text-align: left; }
 .bl-marchas-lista [data-elegida] .bl-marcha-fila { border: 2.5px solid var(--accent-edge); border-radius: var(--radius-m); background: var(--surface-raised); }
-.bl-ajustar .bl-medida { position: static; white-space: normal; color: var(--ink); font: inherit; font-weight: 400; box-shadow: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-m); background: var(--better-tint); border: 1px solid var(--better); }
+.bl-ajustar .bl-medida { position: static; margin: 0; translate: none; pointer-events: auto; white-space: normal; color: var(--ink); font: inherit; font-weight: 400; box-shadow: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-m); background: var(--better-tint); border: 1px solid var(--better); }
 .bl-ajustar .bl-medida[data-mano] { background: var(--surface-raised); border: 1.5px dashed var(--line-strong); }
 .bl-ajustar .bl-medida h4 { margin: 0; font-size: 15px; line-height: 19px; }
 .bl-ajustar .bl-medida .bl-medida-aviso { padding: var(--space-2); border-radius: var(--radius-s); background: var(--warn-tint); border: 1.5px solid var(--warn); }

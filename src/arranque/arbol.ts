@@ -44,6 +44,7 @@ export function registrarArbol(ctx: Contexto): void {
     nav.scrollTo(0, 0);
     arbol.mostrar(si);
     hacerSitio();
+    ui.apartarBarra();
   };
   const abrir = () => ((eligio = true), ver(true));
   const cerrar = () => ((eligio = true), ver(false));
@@ -59,12 +60,17 @@ export function registrarArbol(ctx: Contexto): void {
     if ((e as MouseEvent).detail === 0) arbol.enfocar();
   });
 
+  // Un kit trae su propia lista de lo que falta y va de «Piezas» a la escena: sin árbol, y con el que había cerrado.
+  const app = document.querySelector<HTMLElement>('#bl-app')!;
+  const conKit = () => app.dataset.kit !== undefined;
+  new MutationObserver(() => conKit() && ver(false)).observe(app, { attributeFilter: ['data-kit'] });
+
   // — Al día con el vehículo y con lo elegido —
   let habia = 0;
   const poner = (): void => {
     const g = modelo.vista;
     // Abre con el árbol si llega un vehículo ya armado; quien empieza de cero, o desde el teléfono, sigue en «Piezas».
-    if (!eligio && !habia && g.piezas.length > 1 && !taller.piezaDeMano && !esTelefonoClase(claseTamano())) ver(true);
+    if (!eligio && !conKit() && !habia && g.piezas.length > 1 && !taller.piezaDeMano && !esTelefonoClase(claseTamano())) ver(true);
     habia = g.piezas.length;
     arbol.poner(g, taller.sel.piezas);
   };
@@ -73,7 +79,7 @@ export function registrarArbol(ctx: Contexto): void {
   // `registrarVer` va antes: si `ctx.ver` está, ya está.
   ctx.ver?.alCambiar(() => arbol.repintar());
 
-  entrada.fijarConsultaF20('arbol', (boton) => enTaller() && (boton !== 'renombrar' || ui.puedeRenombrar));
+  entrada.fijarConsultaF20('arbol', (boton) => enTaller() && (boton === 'renombrar' || !conKit()) && (boton !== 'renombrar' || ui.puedeRenombrar));
   entrada.oirBoton('arbolAlternar', () => {
     if (arbol.visible) return cerrar();
     abrir();

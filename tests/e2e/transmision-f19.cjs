@@ -1,5 +1,5 @@
 // F19 (BL-T19-PIEZAS, `Transmision.md`, D-173 a D-175): las piezas de la transmisión en el taller, de punta a punta, con ratón, con el dedo y con teclado.
-// Recorre los estados T1 a T21 sobre el chasis de escalera de la galería y cuenta los pasos 1 a 9 de la tarea W (del chasis con motor a probar): tope 9; con teclado, 8.
+// Recorre los estados T1 a T21 sobre el chasis de escalera de la galería y cuenta los pasos 1 a 9 de la tarea W (del chasis con motor a probar): tope 10 desde F20, que abre en «Árbol» (la tarea entera sigue en 14; `marchas-f19.cjs`); con teclado, 8.
 // T20 (rota) usa una unión marcada como rota y una causa de ejemplo: quien la escribe al volver de la prueba es el bloque FUERZA.
 // Tamaños: 1280 × 800 con ratón y teclado; 1024 × 1366 y 1366 × 1024 (iPad Air 13") con toque. Capturas en tests/capturas/transmision-f19/ (o en CAPTURAS). OSCURO=1, en oscuro.
 // Uso: node tests/e2e/transmision-f19.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop deja un tamaño, PARTE=estados, tarea, rota o ritmo una parte y PUERTO=<n> permite correrlos a la vez.
@@ -16,7 +16,7 @@ const TAMANOS = [
   { id: 'ipad-1024x1366', w: 1024, h: 1366, tactil: true },
   { id: 'ipad-1366x1024', w: 1366, h: 1024, tactil: true },
 ].filter((t) => !process.env.SOLO || t.id.includes(process.env.SOLO));
-const TOPE = { tareaW: 9, tareaWTeclado: 8, msCuadro: 8, msCambio: 100, toque: 44 };
+const TOPE = { tareaW: 10, tareaWTeclado: 8, msCuadro: 8, msCambio: 100, toque: 44 };
 const fallas = [];
 
 async function probar(nav, t) {
@@ -55,7 +55,10 @@ async function probar(nav, t) {
   };
   const enMundo = (p) => page.evaluate((q) => window.__blocky.escena.aPantalla(q), p);
   /** La ficha de la paleta, llevada a la vista. */
-  const ficha = (tipo) => tocar(`.bl-paleta [data-pieza="${tipo}"]`);
+  const ficha = async (tipo) => {
+    if (await ve('[data-izq="piezas"]')) await tocar('[data-izq="piezas"]'); // F20: el chasis abre en «Árbol»
+    await tocar(`.bl-paleta [data-pieza="${tipo}"]`);
+  };
   const silueta = async () => {
     await page.waitForFunction(() => window.__blockyTransmision.silueta(), null, { timeout: 6000 });
     await tocarEn(await page.evaluate(() => window.__blockyTransmision.silueta()));
@@ -101,6 +104,8 @@ async function probar(nav, t) {
       pasos++;
       await f();
     };
+    // F20 (D-188): el chasis abre en «Árbol»; ir a «Piezas» es un paso y se cuenta.
+    await paso(() => tocar('[data-izq="piezas"]'));
     for (const tipo of ['acople', 'caja-marchas', 'diferencial', 'cardan']) {
       await paso(() => ficha(tipo));
       const donde = await page.evaluate(() => {
