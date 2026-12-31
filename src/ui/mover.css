@@ -21,7 +21,7 @@
 #bl-app:is([data-mover], [data-explotar]) :is(.bl-ctx-caja, .bl-pista, .bl-jala, .bl-candado, .bl-vivos-motivo, .bl-recorrido:not(.bl-recorrido--mover)) { display: none !important; }
 #bl-app[data-explotar] .bl-mover { display: none; }
 /* «Va rígida al manejar» se lee en el mismo sitio: la barra le deja su renglón. */
-#bl-app:has(.bl-vivos-motivo:not([hidden])) .bl-mover[data-estado="elegida"] { margin-bottom: calc(var(--touch-min) + var(--space-2)); }
+#bl-app:has(.bl-vivos-motivo:not([hidden])) .bl-mover:is([data-estado="elegida"], [data-estado="fija"]) { margin-bottom: calc(var(--touch-min) + var(--space-2)); }
 
 .bl-recorrido--mover, .bl-explotar-guias { position: fixed; inset: 0; width: 100%; height: 100%; z-index: var(--z-hud); pointer-events: none; }
 .bl-recorrido--mover path, .bl-explotar-guias path { fill: none; stroke-linecap: round; stroke-linejoin: round; }

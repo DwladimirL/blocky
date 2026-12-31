@@ -183,7 +183,7 @@ export function registrarMoverMecanismo(ctx: Contexto): void {
       prueba: () => (deMotor ? TEXTO_PRUEBA_MOTOR : TEXTO_PRUEBA),
       fija: () => fija!.texto,
     }[estado]();
-    pantalla.mostrar({ estado, texto, vuelta: !!sesion?.s.dandoVuelta, conPieza: uid !== null || (estado === 'prueba' && ultima !== null), conRelacionar: ctx.relacionar !== null });
+    pantalla.mostrar({ estado, texto, vuelta: !!sesion?.s.dandoVuelta, conPieza: uid !== null || (estado === 'prueba' && ultima !== null), conRelacionar: ctx.relacionar !== null && taller.mesaAbierta === null });
   }
 
   // ——— El dedo ———
