@@ -4,7 +4,7 @@
 import type { DefinicionPieza } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import type { MallaPieza, ResultadoOperacion, TipoBooleana } from '../../contratos/malla';
-import { MM_POR_M, cajaDeMalla } from '../../contratos/malla';
+import { MM_POR_M, MOTIVOS_MALLA, cajaDeMalla } from '../../contratos/malla';
 import type { OperacionPaso } from '../../contratos/pasos';
 import type { PlanoCara, PuntoCara, Rasgo } from '../../contratos/rasgos';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../../contratos/vehiculo';
@@ -204,8 +204,14 @@ export function piezaGirada(p: PiezaColocada, def: DefinicionPieza | undefined, 
     base = r.pieza;
   }
   const { queda } = e;
-  const r = moldearPieza(base, def, (m): ResultadoOperacion => (queda === 'unir' || queda === 'restar' ? girarEnPieza(m, { ...pedido, tipo: queda }) : girarPerfil(pedido)));
-  if (!r.ok) return { ok: false, motivo: textoMotivoGirar(r.motivo).texto };
+  const gira = (con: PedidoGirarPerfil) => moldearPieza(base, def, (m): ResultadoOperacion => (queda === 'unir' || queda === 'restar' ? girarEnPieza(m, { ...con, tipo: queda }) : girarPerfil(con)));
+  const r = gira(pedido);
+  if (!r.ok) {
+    if (r.motivo !== MOTIVOS_MALLA.cruzada) return { ok: false, motivo: textoMotivoGirar(r.motivo).texto };
+    // Al redondear al mm, una vuelta justa puede cruzarse y la de al lado no: se dice cuál sale.
+    const cerca = Array.from({ length: 18 }, (_, i) => e.grados + PASO_VUELTA_GRADOS * (i % 2 ? -1 : 1) * (1 + (i >> 1))).find((g) => g >= PASO_VUELTA_GRADOS && g <= 360 && gira({ ...pedido, grados: g }).ok);
+    return { ok: false, motivo: `Con esa vuelta la forma se cruza consigo misma: ${cerca ? `prueba con ${cerca}°` : 'aleja el dibujo del eje'}.` };
+  }
   if (conChoque && (queda === 'sola' || queda === 'nueva')) r.pieza.malla = conConvexosPuestos(r.pieza.malla!, convexosDeGiro(pedido, r.pieza.malla!));
   return { ok: true, pieza: r.pieza, pasoAMalla: r.pasoAMalla, avisos: r.avisos };
 }

@@ -345,6 +345,14 @@ export class ModelarF11 {
     return false;
   }
 
+  /** Lo que dice la hoja de la Caja si al aplicar se juntan pasos: con ese aviso a la vista, «Juntar y aplicar» ya es el sí. */
+  private avisoDeJuntar(uids: readonly Uid[]): { junta?: { cuantos: number; de: string } } {
+    const conPasos = this.h.modelo.grafo.piezas.filter((p) => uids.includes(p.uid) && listaDe(p).length > 0);
+    if (!conPasos.length) return {};
+    const de = conPasos.length === 1 ? `«${nombrePieza(this.h.modelo.grafo, conPasos[0]!.uid, this.h.def)}»` : `${conPasos.length} piezas`;
+    return { junta: { cuantos: conPasos.reduce((s, p) => s + listaDe(p).length, 0), de } };
+  }
+
   private readonly m11: EstadoModelarF11 = {
     pest: null,
     clase: 'cara',
@@ -464,8 +472,8 @@ export class ModelarF11 {
     const e = this.piezaF11();
     if (this.h.sel.herramienta !== 'modelar' || !e) return this.h.avisarNo('Elige una pieza y abre Modelar.');
     if (!pestanasModelarF11(e.p, e.d).includes(p)) return this.h.avisarNo(`La ${e.d?.nombre ?? 'pieza'} no se moldea: ${MOTIVO_NO_MOLDEABLE}`);
-    // Pincel y Caja esculpen a mano: los pasos de la pieza se juntarían. Se pregunta antes de abrirlas.
-    if ((p === 'pincel' || p === 'caja') && !this.puedeJuntar([e.p.uid], () => void this.elegirPestanaF11(p))) return { ok: true };
+    // El Pincel esculpe desde el primer trazo y juntaría los pasos: se pregunta antes de abrirlo. La Caja solo los junta al aplicar, y lo avisa en su hoja (`avisoDeJuntar`).
+    if (p === 'pincel' && !this.puedeJuntar([e.p.uid], () => void this.elegirPestanaF11(p))) return { ok: true };
     m.pest = p;
     m.error = null;
     if (this.h.sel.pestana !== 'forma' && this.h.sel.pestanas('modelar').includes('forma')) this.h.sel.elegirPestana('forma');
@@ -894,7 +902,6 @@ export class ModelarF11 {
     const m = this.m11;
     const c = m.caja;
     if (!c) return { ok: false, motivo: 'No hay caja.' };
-    if (!this.puedeJuntar(piezasDe(this.h.sel.seleccion as SeleccionTaller), () => void this.aplicarCajaF11())) return { ok: false, motivo: 'Primero di si se juntan los pasos de la pieza.' };
     const r = aplicarCaja(c.estado, this.h.modelo.grafo, { convexos: conConvexosMalla });
     if (!r.ok) {
       m.error = `No se aplicó la caja: ${r.motivo}.`;
@@ -1599,6 +1606,7 @@ export class ModelarF11 {
           ...(c.cifras.motivoSinDato && cajaMovida(c.estado) ? { motivo: c.cifras.motivoSinDato } : {}),
           ...(c.ayuda ? { ayuda: c.ayuda } : {}),
           ...(c.afinada ? { afinada: c.afinada } : {}),
+          ...this.avisoDeJuntar(c.estado.piezas.map((x) => x.pieza.uid)),
         };
         // BL-T11-ARREGLOS (BL-F11-VIVO 16): con la pieza afinada para la caja, Triángulos dice los de la malla afinada (12 → 48), no los de antes.
         const enCaja = c.estado.piezas.find((x) => x.pieza.uid === e.p.uid)?.enCaja.malla;

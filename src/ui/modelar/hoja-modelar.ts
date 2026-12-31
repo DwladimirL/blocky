@@ -113,6 +113,8 @@ export interface EstadoCajaHoja {
   ayuda?: string;
   /** Al abrir, la pieza se afinó una vez (`Subdividir`) para que la caja deforme suave. */
   afinada?: string;
+  /** Los pasos que se juntan al aplicar, y de qué pieza; ausente si no hay ninguno. */
+  junta?: { cuantos: number; de: string };
   movida: boolean;
 }
 
@@ -399,6 +401,10 @@ export function htmlMalla(e: EstadoHojaModelar, abierto: boolean): string {
   return `${htmlCifrasMalla(e.cifras)}${clases}${ayuda}${ops}${htmlBotonMas(contarControles(avanzado), abierto)}${htmlAvanzado(avanzado)}`;
 }
 
+/** «Al aplicar se juntan los 2 pasos de «Bloque 1»…»: lo que se pierde, antes de perderlo (`PasosPieza.md`, 7). Pura. */
+const textoJuntar = (j: { cuantos: number; de: string }): string =>
+  `Al aplicar ${j.cuantos === 1 ? 'se junta el paso' : `se juntan los ${j.cuantos} pasos`} de ${j.de}: las medidas de antes ya no se cambian. Puedes volver con Deshacer.`;
+
 /** La pestaña Caja (`CajaControl.md` CC1–CC5). Pura. */
 export function htmlCaja(c: EstadoCajaHoja | null, motivo?: string | null): string {
   if (!c) return `<section class="bl-caja" data-prueba="mod-caja">${htmlAlerta(motivo ?? 'Elige una pieza para usar la caja.', 'mod-caja-motivo')}</section>`;
@@ -431,9 +437,10 @@ export function htmlCaja(c: EstadoCajaHoja | null, motivo?: string | null): stri
     <div class="bl-mod__pie">
       ${htmlAlerta(c.plegada ? 'No se puede: la forma se cruza consigo misma. El punto pasó al otro lado de su vecino. Vuelve el punto o usa más puntos.' : c.motivo ? `No se puede: ${c.motivo}.` : null, 'mod-caja-motivo')}
       <div class="bl-mod__deltas">${htmlDelta(c.masaAntesKg, c.masaDespuesKg, 1, 'kg', true, 'mod-delta-masa')}${htmlDelta(c.volumenAntesM3, c.volumenDespuesM3, 3, 'm³', null, 'mod-delta-volumen')}</div>
+      ${c.junta ? `<p class="bl-malla__aviso" role="status" data-prueba="mod-caja-junta">${escapar(textoJuntar(c.junta))}</p>` : ''}
       <div class="bl-forma__botones">
         <button type="button" class="bl-boton" data-mod="caja-cancelar" data-prueba="mod-cancelar">Cancelar</button>
-        <button type="button" class="bl-boton bl-boton--primario" data-mod="caja-aplicar" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'}>Aplicar</button>
+        <button type="button" class="bl-boton bl-boton--primario" data-mod="caja-aplicar" data-prueba="mod-aplicar" ${puede ? '' : 'aria-disabled="true"'}>${c.junta ? 'Juntar y aplicar' : 'Aplicar'}</button>
       </div>
     </div>
   </section>`;

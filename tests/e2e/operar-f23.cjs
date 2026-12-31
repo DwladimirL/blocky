@@ -467,6 +467,12 @@ async function prueba(nav) {
   // así), de modo que lo que cae adentro es un objeto suelto del mundo.
   await t.page.goto(`http://127.0.0.1:${PUERTO}/?ejemplo=carro`);
   await t.page.waitForFunction(() => window.__blocky?.f10 && window.__blocky.estado().grafo.piezas.length > 3, null, { timeout: 60000 });
+  // El taller del mundo se carga al usarlo: se abre y se cierra (V).
+  await t.page.keyboard.press('v');
+  await t.page.waitForFunction(() => !!window.__blockyF12?.modo(), null, { timeout: 15000 });
+  await esperar(500);
+  await t.page.keyboard.press('v');
+  await t.page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 8000 });
   const carro = await t.grafo();
   const alto = async (malla) => {
     const { malla: suya, ...maciza } = { ...hueca, posicion: [3, 0.25, 0] };
