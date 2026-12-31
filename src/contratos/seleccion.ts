@@ -422,6 +422,10 @@ export interface ContextoAcciones {
     /** ¿Es esta pieza un acople, una caja, un cardán o un diferencial? */
     esDeTransmision?: (uid: Uid) => boolean;
   };
+  /** F20 y F22 (D-192): las acciones que da `accionesF20Para`. La que no está en `listas` no sale. */
+  f20?: {
+    listas?: readonly IdAccionF20[];
+  };
 }
 
 const MOTIVO_FALTANTE = 'Su tipo ya no está en el catálogo: solo se puede quitar.';
@@ -1296,6 +1300,33 @@ export function accionesF19Para(piezas: readonly Uid[], grafo: GrafoVehiculo, co
     poner('aLaMedida', { disponible: aMano, ...(aMano ? {} : { motivo: 'Ya sigue a tu motor.' }) });
   }
   return r;
+}
+
+// — F20 y F22: ver por dentro y relacionar (D-192, BL-T20-CONTRATOS) —
+
+/** Las acciones nuevas de la barra contextual: `ver` abre los modos de la pieza encima de ella; `relacionar` pide la otra cosa. */
+export const ACCIONES_F20 = ['ver', 'relacionar'] as const;
+export type IdAccionF20 = (typeof ACCIONES_F20)[number];
+export const ETIQUETAS_F20: Record<IdAccionF20, string> = { ver: 'Ver', relacionar: 'Relacionar' };
+export const MOTIVO_SIN_OTRA_PIEZA = 'Hace falta otra pieza con la que relacionarla.';
+
+export interface AccionF20 extends Omit<AccionSeleccion, 'id'> {
+  id: IdAccionF20;
+}
+
+/** Las de F20 y F22 para lo elegido, en el orden de la barra. Solo salen las que están en `contexto.f20.listas`. «Relacionar» sale apagada si no queda otra pieza en el vehículo. Pura. */
+export function accionesF20Para(piezas: readonly Uid[], grafo: Pick<GrafoVehiculo, 'piezas'>, contexto: ContextoAcciones = {}): AccionF20[] {
+  const elegidas = new Set(piezas);
+  const van = grafo.piezas.filter((p) => elegidas.has(p.uid)).length;
+  if (!van) return [];
+  const sinOtra = van === grafo.piezas.length;
+  return ACCIONES_F20.filter((id) => contexto.f20?.listas?.includes(id)).map((id) => ({
+    id,
+    etiqueta: ETIQUETAS_F20[id],
+    herramienta: null,
+    lugar: 'barra',
+    ...(id === 'relacionar' && sinOtra ? { disponible: false, motivo: MOTIVO_SIN_OTRA_PIEZA } : { disponible: true }),
+  }));
 }
 
 /** D-164: cuánto hay que jalar para que una pieza elegida se desprenda, en px de la pantalla. */
