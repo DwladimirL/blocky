@@ -14,7 +14,7 @@ export class VistaDelTaller {
   private readonly capa: CapaVista;
   private puesta = false;
   private antes: { corte: PlanoCorte | null; modos: unknown; todo: string; bordes: boolean } | null = null;
-  private sinPiso = false;
+  private sinFlecha = false;
   private dibujadas: readonly PiezaDibujada[] = [];
   /** Las piezas se volvieron a dibujar y la caja puede ser otra. */
   alMedir: () => void = () => {};
@@ -33,6 +33,9 @@ export class VistaDelTaller {
       modoDe: (uid) => modoDePieza(vista(), uid),
       get sinBordes() {
         return !vista().bordes;
+      },
+      get sinPiso() {
+        return !!estado.aislado;
       },
       get corte() {
         return vista().corte ? corte : null;
@@ -89,18 +92,12 @@ export class VistaDelTaller {
     return this.plano.distanceToPoint(new Vector3(n.x > 0 ? max.x : min.x, n.y > 0 ? max.y : min.y, n.z > 0 ? max.z : min.z)) > 0;
   }
 
-  /** «Solo esto» se mira sin piso. Se llama en cada cuadro: la escena lo vuelve a encender al cambiar de vista. */
-  cuadro(sinPiso: boolean): void {
-    // La escena no tiene cómo pedirlo; se entra por sus campos, sin cambiarla.
-    const { mundo, rejilla, flechaFrente } = this.escena as unknown as Record<'mundo' | 'rejilla' | 'flechaFrente', { visible: boolean }>;
-    if (sinPiso) mundo.visible = rejilla.visible = flechaFrente.visible = false;
-    else if (this.sinPiso) {
-      const enTaller = this.escena.modoEscena === 'taller';
-      mundo.visible = !this.escena.vistaActual;
-      rejilla.visible = enTaller;
-      flechaFrente.visible = enTaller;
-    }
-    this.sinPiso = sinPiso;
+  /** «Solo esto» se mira sin piso: del piso se ocupa la escena (`sinPiso`); la flecha del frente no tiene cómo pedirse. Se llama en cada cuadro: la escena la vuelve a encender. */
+  cuadro(aislado: boolean): void {
+    const { flechaFrente } = this.escena as unknown as { flechaFrente: { visible: boolean } };
+    if (aislado) flechaFrente.visible = false;
+    else if (this.sinFlecha) flechaFrente.visible = this.escena.modoEscena === 'taller';
+    this.sinFlecha = aislado;
   }
 }
 

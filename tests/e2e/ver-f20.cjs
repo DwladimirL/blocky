@@ -158,11 +158,11 @@ async function probar(nav, t, parte) {
     await esperar(500);
     const placa = await el('.bl-faltan').innerText();
     afirmar(/^Solo Motor de cilindros · 8 sin mostrar\s+Mostrar todo$/.test(placa.replace(/\n/g, ' ')), `V2: «${placa.replace(/\s+/g, ' ')}»`);
-    afirmar(await page.evaluate(() => !window.__blocky.escena.mundo.visible && !window.__blocky.escena.rejilla.visible), 'V2: sin piso');
+    afirmar(await page.evaluate(() => !((e) => e.mundo.visible || e.ambiente.grupo.visible)(window.__blocky.escena)), 'V2: sin piso');
     afirmar((await chicos('.bl-faltan button')).length === 0 && (await tapada('.bl-faltan')) === 0, 'V2: la placa se ve entera y su botón mide 44 px');
     await foto('V2');
     await tocar(P('mostrar-todo'));
-    afirmar((await cuantas('normal')) === 9 && !(await ve('.bl-faltan')) && (await page.evaluate(() => window.__blocky.escena.mundo.visible && window.__blocky.escena.rejilla.visible)), '«Mostrar todo»: todo macizo, con su piso y sin placa');
+    afirmar((await cuantas('normal')) === 9 && !(await ve('.bl-faltan')) && (await page.evaluate(() => ((e) => e.mundo.visible || e.ambiente.grupo.visible)(window.__blocky.escena))), '«Mostrar todo»: todo macizo, con su piso y sin placa');
 
     // — V4: el corte —
     await tocar(P('panel-soltar'));
@@ -294,6 +294,13 @@ async function probar(nav, t, parte) {
     await esperar(1200);
     afirmar((await ve('.bl-medir')) && (await tapada('.bl-corte')) === 0 && (await tapada('.bl-medir')) === 0, '«Medir» se abre desde la hoja, y las dos barras se ven enteras');
     await foto('con-medir');
+
+    // Explotar con el corte puesto: las tapas siguen a las piezas y las dos barras caben.
+    await tocar(P('vistas'));
+    await tocar(P('vista-explotar'));
+    await esperar(2500);
+    afirmar((await ve('.bl-explotar')) && (await ve('.bl-corte')) && (await tapada('.bl-corte')) === 0 && (await tapada('.bl-explotar')) === 0, '«Explotar» con el corte puesto: las dos barras se ven enteras');
+    await foto('con-explotar');
   }
 
   // — Lo que cuesta con 108 piezas —
