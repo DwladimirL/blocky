@@ -5,7 +5,7 @@ import { cargarCatalogo } from '../../../src/catalogo';
 import { volumenMallaMm3 } from '../../../src/contratos/malla';
 import type { PasoPieza } from '../../../src/contratos/pasos';
 import type { Rasgo } from '../../../src/contratos/rasgos';
-import { piezaConDibujos } from '../../../src/editor/dibujo/cambio';
+import { dibujosALaVista, dibujosDe, piezaConDibujos } from '../../../src/editor/dibujo/cambio';
 import { listaDe, piezaConLista } from '../../../src/editor/pasos';
 import { crearEnlace, leerEnlace, planoDelFragmento } from '../../../src/planos/enlace';
 import { ControlPasos } from '../../../src/ui/modelar/pasos-control';
@@ -132,6 +132,18 @@ describe('la lista', () => {
     expect(t.c.estado()).toBeNull();
     t.c.mirar(t.uid);
     expect(t.c.estado()).toMatchObject({ elegido: null, hasta: null });
+  });
+});
+
+describe('los dibujos a la vista', () => {
+  it('se leen una vez por pieza, no en cada cuadro, y al cambiarla se leen de nuevo', () => {
+    const t = montar();
+    const p = t.ver();
+    expect(dibujosALaVista(p)).toEqual(dibujosDe(p));
+    expect(dibujosALaVista(p)).toBe(dibujosALaVista(p));
+    expect(dibujosALaVista({ ...p, rasgos: undefined })).toEqual([]);
+    p.rasgos = undefined;
+    expect(dibujosALaVista(p)).toEqual([]);
   });
 });
 
