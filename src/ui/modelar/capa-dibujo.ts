@@ -113,7 +113,7 @@ export class CapaDibujo {
       if (!t || t.id !== ev.pointerId) return;
       this.arrastre = null;
       if (t.movida) d.soltarAsa();
-      else d.cancelarAsa();
+      else (d.cancelarAsa(), d.tocarAsa(asa));
     });
     b.addEventListener('pointercancel', () => this.cancelar());
     b.addEventListener('lostpointercapture', () => this.cancelar());

@@ -62,6 +62,8 @@ import { DibujoPlano } from './dibujo-plano';
 import { localAVehiculoMm } from '../../editor/malla/pinceles';
 import { DibujoPincel, reflejoEnX } from '../../render/pincel';
 import type { TipoBooleana, TipoPincel } from '../../contratos/malla';
+import { listaDe } from '../../editor/pasos';
+import { conPasoDeOp, juntaria, tienePaso } from './pasos-de-op';
 
 import type { Vec3 } from '../../contratos/comunes';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
@@ -291,6 +293,7 @@ export class ModelarF11 {
         ponerOperada: (p, nombre, pasoAMalla) => this.ponerOperada(p, nombre, pasoAMalla),
         pestanasDe: (p) => pestanasModelarF16(p, h.def(p.tipo)),
         mallaAvisada: (uid) => this.m11.avisados.has(uid),
+        puedeJuntar: (uid, seguir) => this.puedeJuntar([uid], seguir),
       });
     }
     return this.operarF23;
@@ -313,12 +316,31 @@ export class ModelarF11 {
     const lista = p.malla && !p.malla.convexos?.length ? conConvexos(p) : p;
     const g: GrafoVehiculo = structuredClone(this.h.modelo.grafo);
     const poner = (q: PiezaColocada): PiezaColocada => {
-      const { malla: _m, rasgos: _r, ...resto } = q;
-      return { ...resto, ...(lista.malla ? { malla: structuredClone(lista.malla) } : {}), ...(lista.rasgos ? { rasgos: structuredClone(lista.rasgos) } : {}) };
+      const { malla: _m, rasgos: _r, pasos: _p, ...resto } = q;
+      return { ...resto, ...(lista.malla ? { malla: structuredClone(lista.malla) } : {}), ...(lista.rasgos ? { rasgos: structuredClone(lista.rasgos) } : {}), ...(lista.pasos ? { pasos: structuredClone(lista.pasos) } : {}) };
     };
     g.piezas = g.piezas.map((q) => (q.uid === p.uid ? lista : q.uid === p.gemela && q.gemela === p.uid ? poner(q) : q));
     if (pasoAMalla) this.m11.avisados.add(p.uid);
     this.h.modelo.aplicarConNombre(sinDibujosFundidos(g), nombre);
+  }
+
+  /** Las piezas en que la persona ya dijo «Juntar y esculpir». */
+  private readonly permitidas = new Set<Uid>();
+  /** Pregunta antes de juntar los pasos (lo pone `src/arranque/pasos.ts`); sin él, en las pruebas de Node, se juntan. */
+  alJuntar: ((uids: readonly Uid[], seguir: () => void) => void) | null = null;
+
+  /** ¿Se pueden juntar los pasos de esas piezas? Si alguna tiene y no se ha dicho que sí, sale la pregunta, y con el sí se llama a `seguir`. */
+  puedeJuntar(uids: readonly Uid[], seguir: () => void): boolean {
+    const conPasos = this.h.modelo.grafo.piezas.filter((p) => uids.includes(p.uid) && listaDe(p).length > 0).map((p) => p.uid);
+    for (const u of [...this.permitidas]) if (!uids.includes(u)) this.permitidas.delete(u);
+    if (!this.alJuntar || conPasos.every((u) => this.permitidas.has(u))) return true;
+    this.alJuntar(conPasos, () => {
+      for (const u of conPasos) this.permitidas.add(u);
+      seguir();
+      // En Pincel y Caja el sí vale mientras siga abierta la pestaña; lo demás es una sola vez.
+      if (this.m11.pest !== 'pincel' && this.m11.pest !== 'caja') this.permitidas.clear();
+    });
+    return false;
   }
 
   private readonly m11: EstadoModelarF11 = {
@@ -418,6 +440,7 @@ export class ModelarF11 {
 
   /** F16: «Dibujar» toma la hoja: se suelta lo que haya abierto en Malla, Pincel o Caja. */
   dejarPestana(): void {
+    this.permitidas.clear();
     this.operarF23?.dejar();
     this.cerrarTransitoriosF11();
     this.m11.pest = null;
@@ -429,6 +452,7 @@ export class ModelarF11 {
     if (this.cediendo) this.cediendo = false;
     else this.operarF23?.dejar();
     this.cerrarTransitoriosF11();
+    if (p !== 'pincel' && p !== 'caja') this.permitidas.clear();
     if (p === 'forma') {
       m.pest = null;
       if (this.h.sel.herramienta === 'modelar' && this.h.sel.pestana !== 'forma') return this.h.elegirPestana('forma');
@@ -438,6 +462,8 @@ export class ModelarF11 {
     const e = this.piezaF11();
     if (this.h.sel.herramienta !== 'modelar' || !e) return this.h.avisarNo('Elige una pieza y abre Modelar.');
     if (!pestanasModelarF11(e.p, e.d).includes(p)) return this.h.avisarNo(`La ${e.d?.nombre ?? 'pieza'} no se moldea: ${MOTIVO_NO_MOLDEABLE}`);
+    // Pincel y Caja esculpen a mano: los pasos de la pieza se juntarían. Se pregunta antes de abrirlas.
+    if ((p === 'pincel' || p === 'caja') && !this.puedeJuntar([e.p.uid], () => void this.elegirPestanaF11(p))) return { ok: true };
     m.pest = p;
     m.error = null;
     if (this.h.sel.pestana !== 'forma' && this.h.sel.pestanas('modelar').includes('forma')) this.h.sel.elegirPestana('forma');
@@ -671,7 +697,8 @@ export class ModelarF11 {
   private aplicarPiezasF11(piezas: readonly PiezaColocada[], quitar: Uid | null, pasoAMalla: boolean, uidAviso: Uid, lectura: string, nombre: string = lectura): void {
     const m = this.m11;
     let g: GrafoVehiculo = structuredClone(this.h.modelo.grafo);
-    const nuevas = new Map(piezas.map((p) => [p.uid, conConvexos(p)]));
+    // Una pieza hueca ya trae los suyos: calcularlos de nuevo la haría maciza.
+    const nuevas = new Map(piezas.map((p) => [p.uid, p.pasos && p.malla?.convexos?.length ? p : conConvexos(p)]));
     g.piezas = g.piezas.map((p) => nuevas.get(p.uid) ?? p);
     if (quitar) g = quitarConGemela(g, quitar, false).grafo;
     // BL-VR-18: el paso dice la operación y su medida en el historial («Extruir 140 mm»), no «Moldear pieza».
@@ -696,11 +723,21 @@ export class ModelarF11 {
       this.h.sincronizarPanel();
       return { ok: false, motivo: v.motivo ?? 'no cambió nada' };
     }
+    const antes = new Map(this.h.modelo.grafo.piezas.map((x) => [x.uid, x]));
+    const sub = this.subelementoF11();
+    const piezas = v.piezas.map((q) => {
+      const p = antes.get(q.uid)!;
+      const d = this.h.def(p.tipo);
+      const enSi = this.h.espejo && !p.gemela && !!q.malla && mallaCruzaPlanoCentral(this.mallaDe(p, d)!, p);
+      return (tienePaso(o) && conPasoDeOp(p, d, q, o, sub, v.plano ?? null, enSi)) || q;
+    });
+    const juntan = piezas.filter((q) => juntaria(antes.get(q.uid)!, q)).map((q) => q.uid);
+    if (juntan.length && !this.puedeJuntar(juntan, () => void this.aplicarOperacionF11())) return { ok: false, motivo: 'Primero di si se juntan los pasos de la pieza.' };
     const lectura = `${NOMBRE_OPERACION[o.op]} · ${lecturaDeOp(o)}`;
     m.cursorLinea = null;
     m.op = null;
     m.previa = null;
-    this.aplicarPiezasF11(v.piezas, null, v.pasoAMalla, o.uid, lectura, nombrePasoOperacion(o));
+    this.aplicarPiezasF11(piezas, null, v.pasoAMalla, o.uid, lectura, nombrePasoOperacion(o));
     this.h.sincronizarPanel();
     return { ok: true };
   }
@@ -775,6 +812,7 @@ export class ModelarF11 {
       this.h.sincronizarPanel();
       return { ok: false, motivo: v.motivo ?? 'no cambió nada' };
     }
+    if (!this.puedeJuntar([c.base], () => void this.aplicarCombinarF11())) return { ok: false, motivo: 'Primero di si se juntan los pasos de la pieza.' };
     const nombre = { restar: 'Restar', unir: 'Sumar', intersecar: 'Intersecar' }[c.tipo];
     m.combinar = null;
     m.previa = null;
@@ -854,6 +892,7 @@ export class ModelarF11 {
     const m = this.m11;
     const c = m.caja;
     if (!c) return { ok: false, motivo: 'No hay caja.' };
+    if (!this.puedeJuntar(piezasDe(this.h.sel.seleccion as SeleccionTaller), () => void this.aplicarCajaF11())) return { ok: false, motivo: 'Primero di si se juntan los pasos de la pieza.' };
     const r = aplicarCaja(c.estado, this.h.modelo.grafo, { convexos: conConvexosMalla });
     if (!r.ok) {
       m.error = `No se aplicó la caja: ${r.motivo}.`;
@@ -937,6 +976,7 @@ export class ModelarF11 {
     const s = this.superficiePincel(x, y);
     const e = this.piezaF11();
     if (!s || !e || s.pieza !== e.p.uid) return false;
+    if (!this.puedeJuntar([s.pieza], () => this.h.sincronizarPanel())) return true;
     const r = empezarTrazo(this.h.modelo.grafo, this.h.def, s.pieza, this.ajusteF11(), m.numeroTrazo + 1);
     if (!r.ok) {
       m.error = `El pincel no pinta aquí: ${r.motivo}.`;
@@ -1214,6 +1254,7 @@ export class ModelarF11 {
     const sub = this.subelementoF11();
     const p = sub ? this.h.modelo.grafo.piezas.find((x) => x.uid === sub.pieza) : undefined;
     if (!sub || sub.clase !== 'vertice' || !p?.malla) return this.h.avisarNo('Elige 2 o más vértices para fusionarlos.');
+    if (!this.puedeJuntar([p.uid], () => void this.fusionarF11())) return { ok: false, motivo: 'Primero di si se juntan los pasos de la pieza.' };
     const ids = sub.ids as IdVertice[];
     const r = fusionarVertices(p.malla, { vertices: ids });
     if (!r.ok) return this.h.avisarNo(`No se fusionaron: ${r.motivo}.`);
@@ -1395,6 +1436,7 @@ export class ModelarF11 {
     const e = this.piezaF11();
     if (!e) return this.h.avisarNo('Elige una pieza para pintarla.');
     if (m.trazo) this.soltarTrazoF11();
+    if (!this.puedeJuntar([e.p.uid], () => void this.toquePincelF11())) return { ok: true };
     const c = this.cursorPincelF11();
     if (!c) return this.h.avisarNo('Esta pieza no pasa a malla: el pincel no la pinta.');
     const r = empezarTrazo(this.h.modelo.grafo, this.h.def, e.p.uid, this.ajusteF11(), m.numeroTrazo + 1);

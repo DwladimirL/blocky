@@ -153,7 +153,8 @@ function reflejoVertice(m: MallaPieza, v: IdVertice): IdVertice | null {
   return m.vertices.find((x) => clavePos(x.p) === k)?.id ?? null;
 }
 
-function reflejoArista(m: MallaPieza, a: IdArista): IdArista | null {
+/** La arista del otro lado de X = 0, si la malla la tiene. Pura. */
+export function reflejoArista(m: MallaPieza, a: IdArista): IdArista | null {
   const ab = leerIdArista(a);
   if (!ab) return null;
   const x = reflejoVertice(m, ab[0]);

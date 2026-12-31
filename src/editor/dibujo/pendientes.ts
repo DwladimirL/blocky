@@ -3,9 +3,10 @@
 // el contorno vuelve solo. Puro: el controlador le da el grafo y el lugar en el historial.
 import type { Uid } from '../../contratos/comunes';
 import type { ContornoPendiente, Rasgo } from '../../contratos/rasgos';
+import { pasosDePieza } from '../../contratos/pasos';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { idLibre } from '../../catalogo/malla/rasgos';
-import { conHondo, dibujosDe } from './cambio';
+import { conHondo, dibujosDe, type ConDibujos } from './cambio';
 
 interface Guardado {
   pieza: Uid;
@@ -20,7 +21,7 @@ export class ContornosPendientes {
   private readonly usados = new Map<Uid, Set<string>>();
 
   /** Los que se ven en una pieza: los que no son ya un dibujo de ella. */
-  de(p: Pick<PiezaColocada, 'uid' | 'malla' | 'rasgos'>): ContornoPendiente[] {
+  de(p: ConDibujos & Pick<PiezaColocada, 'uid'>): ContornoPendiente[] {
     const suyos = this.lista.filter((x) => x.pieza === p.uid);
     if (!suyos.length) return [];
     const hechos = new Set(dibujosDe(p).map((r) => r.id));
@@ -28,9 +29,11 @@ export class ContornosPendientes {
   }
 
   /** Un id que no usa ningún dibujo ni contorno de la pieza, de ahora o de antes. */
-  idNuevo(p: Pick<PiezaColocada, 'uid' | 'malla' | 'rasgos'>): string {
+  idNuevo(p: ConDibujos & Pick<PiezaColocada, 'uid'>): string {
     const usados = [...(this.usados.get(p.uid) ?? [])].map((id) => ({ id }) as Rasgo);
-    return idLibre([...dibujosDe(p), ...usados]);
+    // También los de sus pasos, apagados o de otra clase (F23): el número no se repite.
+    const pasos = (pasosDePieza(p)?.lista ?? []).map(({ id }) => ({ id }) as Rasgo);
+    return idLibre([...pasos, ...usados]);
   }
 
   poner(pieza: Uid, contorno: ContornoPendiente, indice: number): void {
