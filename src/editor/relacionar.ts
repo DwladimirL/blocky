@@ -97,6 +97,9 @@ function pasaCerca(rayo: Ray, r: ReferenciaPuesta): { lejosM: number; alturaM: n
   return { lejosM: rayo.at(t, new Vector3()).distanceTo(r.punto.clone().addScaledVector(e, altura)), alturaM: altura };
 }
 
+/** Cuánto puede quedar adentro la punta de un perno y tocarse igual, en radios del costado: el bulón mide 1,6 radios de los 2 que cruza. */
+const HUNDIDO = 0.25;
+
 interface Hallado {
   t: ReferenciaPuesta;
   s: number;
@@ -120,7 +123,8 @@ export function tocables(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, r
     if (!golpes.length) continue;
     const solo = { piezas: [p] };
     const transparente = op.transparente?.(p.uid) ?? false;
-    const ejes = referenciasDe(solo, def, p.uid, 'eje').filter((e) => {
+    const todos = referenciasDe(solo, def, p.uid, 'eje');
+    const ejes = todos.filter((e) => {
       const c = pasaCerca(rayo, e);
       return c.lejosM <= e.radioM! && Math.abs(c.alturaM) <= e.largoM! / 2;
     });
@@ -129,8 +133,10 @@ export function tocables(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, r
       const t = tocar(solo, def, { origen: v3(desde) as Vec3, dir: v3(rayo.direction) as Vec3 }, { clases: CLASES, ...(op.imanM ? { imanM: op.imanM } : {}) });
       if (!t) continue;
       const boca = t.clase === 'eje' && t.hueco === true && Math.abs(t.direccion!.dot(rayo.direction)) > 0.3;
-      // La punta de un perno que asoma por un costado redondo: se quiso tocar el perno.
-      const punta = t.clase === 'eje' && !t.hueco ? ejes.find((e) => !e.hueco && Math.abs(e.direccion!.dot(t.direccion!)) < 0.1 && aSuLinea(rayo.at(s, new Vector3()), e) <= e.radioM!) : undefined;
+      // La punta de un perno que asoma por un costado redondo, o que queda un poco hundida en él: se quiso tocar el perno.
+      const golpe = rayo.at(s, new Vector3());
+      const enLaPunta = (e: ReferenciaPuesta): boolean => aSuLinea(golpe, e) <= e.radioM! && Math.abs(golpe.clone().sub(e.punto).dot(e.direccion!)) <= e.largoM! / 2 + t.radioM! * HUNDIDO;
+      const punta = t.clase === 'eje' && !t.hueco ? todos.find((e) => !e.hueco && Math.abs(e.direccion!.dot(t.direccion!)) < 0.1 && enLaPunta(e)) : undefined;
       if (punta) hallados.push({ t: punta, s: s - 1e-6, transparente, tapa: false });
       hallados.push({ t, s, transparente, tapa: !transparente && !boca });
       if (i === 0) for (const e of ejes) hallados.push({ t: e, s: s + 1e-6, transparente, tapa: false });
@@ -143,8 +149,14 @@ export function tocables(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, r
   const tapa = r.find((h) => h.tapa);
   const seVe = (h: Hallado) => !tapa || h.s <= tapa.s || h.t.ref.pieza === tapa.t.ref.pieza;
   if (op.conRedondo?.radioM !== undefined) {
-    const i = r.findIndex((h) => seVe(h) && h.t.clase === 'eje' && h.t.ref.pieza !== op.conRedondo!.ref.pieza && seParecen(op.conRedondo!, h.t) && (!h.t.hueco || vacio(grafo, def, h.t)));
+    const con = op.conRedondo;
+    const va = (t: ReferenciaPuesta): boolean => t.clase === 'eje' && t.ref.pieza !== con.ref.pieza && seParecen(con, t) && (!t.hueco || vacio(grafo, def, t));
+    const i = r.findIndex((h) => seVe(h) && va(h.t));
     if (i > 0) r.unshift(...r.splice(i, 1));
+    // Mirando de lado, el dedo entra por la boca de un cilindro sin llegar al hueco que hay adentro: se quiso decir ese, y el cilindro queda en «Lo de atrás».
+    const boca = i < 0 ? r.find((h) => seVe(h) && h.t.clase === 'eje' && h.t.hueco && h.t.ref.pieza !== con.ref.pieza) : undefined;
+    const dentro = boca && grafo.piezas.filter((p) => p.uid !== boca.t.ref.pieza && !op.oculta?.(p.uid)).flatMap((p) => referenciasDe({ piezas: [p] }, def, p.uid, 'eje')).filter((t) => t.hueco && estaDentro(t, boca.t) && va(t));
+    if (dentro?.length === 1) r.unshift({ t: dentro[0]!, s: boca!.s, transparente: false, tapa: false });
   }
   return r.map((h, i) => ({ ...h.t, atras: i > 0 && !seVe(h) }));
 }
@@ -153,6 +165,9 @@ const aSuLinea = (p: Vector3, e: ReferenciaPuesta): number => {
   const w = p.clone().sub(e.punto);
   return w.addScaledVector(e.direccion!, -w.dot(e.direccion!)).length();
 };
+
+/** ¿El centro de una referencia cae dentro de un hueco? */
+const estaDentro = (t: ReferenciaPuesta, hueco: ReferenciaPuesta): boolean => aSuLinea(t.punto, hueco) < hueco.radioM! && Math.abs(t.punto.clone().sub(hueco.punto).dot(hueco.direccion!)) <= hueco.largoM! / 2;
 
 /** ¿Un agujero sin nada adentro? */
 function vacio(grafo: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, hueco: ReferenciaPuesta): boolean {

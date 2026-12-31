@@ -39,6 +39,8 @@ describe('lo que se toca en cada pieza', () => {
     // Parado: el bulón va a lo largo de X.
     const g = conPistonSuelto([0.3, 0.6, 0.1], [0, 0, 0]);
     expect(tocables(g, def, rayo([2, 0.6, 0.1], [0.3, 0.6, 0.1]))[0]!.ref.conector).toBe('bulon');
+    // En diagonal también, aunque la punta queda 5 mm hundida.
+    expect(tocables(g, def, rayo([0.6, 1.06, 0.4], [0.325, 0.6, 0.1]))[0]!.ref.conector).toBe('bulon');
     expect(tocables(g, def, rayo([0.3, 0.6, 2], [0.3, 0.6, 0.1])).map((t) => t.ref.conector).slice(0, 2)).toEqual(['costado', 'bulon']);
   });
 
@@ -74,6 +76,9 @@ describe('qué gana bajo el dedo', () => {
     const r = rayo([0.002, 3, 0.002], [0.002, 0, 0.002]);
     expect(tocables(g, def, r)[0]!.ref.conector).toBe('cilindro');
     expect(tocables(g, def, r, { conRedondo: eje(g, U.piston, 'bulon') })[0]!.ref).toMatchObject({ pieza: U.biela, conector: 'cabeza' });
+    // De lado, por la boca del cilindro, sin que el rayo llegue al agujero.
+    const deLado = tocables(g, def, rayo([0.31, 1.26, 0.29], [0, 0.7, 0]), { conRedondo: eje(g, U.piston, 'bulon') });
+    expect(deLado.slice(0, 2).map((t) => t.ref.conector)).toEqual(['cabeza', 'cilindro']);
     expect(tocables(g, def, r, { conRedondo: eje(g, U.piston, 'costado') })[0]!.ref.conector).toBe('cilindro');
   });
 

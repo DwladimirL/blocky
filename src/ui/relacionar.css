@@ -44,8 +44,8 @@
 .bl-relacionar__guardar { margin-left: auto; }
 :is(.bl-relacionar, .bl-relacionar-movida, .bl-relaciones, .bl-al-probar) :is(button, input):focus-visible, .bl-relaciones__abrir:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
 
-/* Mientras se relaciona, la barra de la pieza, su gizmo y las pistas dejan el sitio. */
-#bl-app[data-relacionar] :is(.bl-ctx, .bl-pista, .bl-gizmo, .bl-jala) { display: none; }
+/* Lo que flota sobre la escena se aparta mientras se relaciona, y vuelve al cerrar. */
+#bl-app[data-relacionar] :is(.bl-ctx-caja, .bl-pista, .bl-gizmo, .bl-jala, .bl-vivos-aviso), #bl-app:has(.bl-relacionar-movida:not([hidden])) .bl-vivos-aviso { display: none; }
 [data-modo="manejo"] :is(.bl-relacionar, .bl-relacionar-movida, .bl-marcas-toque) { display: none; }
 
 /* — Lo tocado — */
