@@ -37,7 +37,7 @@ async function servir() {
 /**
  * BL-MJ-16: en el teléfono vertical (clase CV) la paleta se esconde mientras hay algo elegido (barra-contextual.css), y desde
  * BL-T11-DEUDA (ES3) la pieza recién colocada queda elegida. Antes de tocar un botón de la paleta se suelta lo elegido como lo haría el
- * jugador: con la placa «✕» (ctx-soltar) cuando se ve. Devuelve true si ya no hace falta tocar el botón. Con la hoja «Colocar pieza» abierta en CV la placa no se ve y no hay otro control
+ * jugador: con la «✕» de la placa o del panel (F20: sale una sola vez) cuando se ve. Devuelve true si ya no hace falta tocar el botón. Con la hoja «Colocar pieza» abierta en CV la placa no se ve y no hay otro control
  * táctil para soltar (defecto anotado en la entrega de BL-MJ-16): ahí se usa Esc para que el resto del recorrido siga comprobando lo suyo.
  */
 let avisoSinSoltar = false;
@@ -47,7 +47,7 @@ async function paletaALaVista(page, sel) {
   if (!enPaleta) return false;
   const enLaMano = (await boton.getAttribute('aria-pressed', { timeout: 500 }).catch(() => null)) === 'true';
   for (let i = 0; i < 4 && !(await boton.isVisible()); i++) {
-    if (await page.isVisible('[data-prueba="ctx-soltar"]').catch(() => false)) await page.tap('[data-prueba="ctx-soltar"]');
+    if (await page.isVisible(':is([data-prueba="ctx-soltar"], [data-prueba="panel-soltar"]):visible').catch(() => false)) await page.tap(':is([data-prueba="ctx-soltar"], [data-prueba="panel-soltar"]):visible');
     else {
       if (!avisoSinSoltar) console.log('  ⚠ defecto (teléfono vertical): con la hoja «Colocar pieza» abierta no hay control táctil para soltar lo elegido; se usa Esc');
       avisoSinSoltar = true;
@@ -246,7 +246,7 @@ async function construir(kit, page, tactil) {
   afirmar(e.hoja.potencia.valor === 8000, 'potencia 8000 W tras cablear');
   afirmar(e.hoja.velocidadMax.valor > 30, `velocidad máxima estimada ${Math.round(e.hoja.velocidadMax.valor)} km/h`);
   // El ✕ de la placa suelta lo elegido y la hoja de Conectar se cierra con ella.
-  await kit.tocar('[data-prueba="ctx-soltar"]');
+  await kit.tocar(':is([data-prueba="ctx-soltar"], [data-prueba="panel-soltar"]):visible');
   if (tactil) {
     await page.locator('.bl-stats__titulo >> visible=true').first().dispatchEvent('click');
   }

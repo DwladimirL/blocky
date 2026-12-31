@@ -237,15 +237,15 @@ async function recorrido(b, t) {
   await foto('5-unidas');
   await soltar(page, p, t.tactil);
 
-  // 6. Renombrar desde la placa.
+  // 6. Renombrar desde la cabecera del panel (F20: el nombre sale una sola vez).
   await elegirPieza(page, p, 'c1');
-  await p.boton('[data-prueba="ctx-nombre"]');
-  await page.fill('[data-prueba="ctx-nombre-campo"]', 'Manivela grande');
-  await page.press('[data-prueba="ctx-nombre-campo"]', 'Enter');
+  await p.boton('[data-prueba="panel-nombre"] button');
+  await page.fill('[data-prueba="panel-renombrar"]', 'Manivela grande');
+  await page.press('[data-prueba="panel-renombrar"]', 'Enter');
   await esperar(250);
   const c1 = await pieza(page, 'c1');
-  const placa = await page.evaluate(() => document.querySelector('[data-prueba="ctx-nombre"]')?.textContent ?? '');
-  afirmar(c1?.nombre === 'Manivela grande' && placa.includes('Manivela grande'), `la placa renombra la pieza (${c1?.nombre ?? '—'})`);
+  const placa = await page.evaluate(() => document.querySelector('[data-prueba="panel-nombre"]')?.textContent ?? '');
+  afirmar(c1?.nombre === 'Manivela grande' && placa.includes('Manivela grande'), `la cabecera renombra la pieza (${c1?.nombre ?? '—'})`);
   await foto('6-renombrada');
   await soltar(page, p, t.tactil);
 
@@ -491,7 +491,7 @@ async function medirTamano(b, t) {
       await tocar('[data-prueba="ctx-elegirMas"]', 'Elegir más');
       await tocarPieza('d1', 'tocar la pieza 2');
     }
-    const nombre = await page.locator('[data-prueba="ctx-nombre"]').innerText().catch(() => '');
+    const nombre = await page.locator('[data-prueba="panel-nombre"]').innerText().catch(() => '');
     const tipo = await page.evaluate(() => document.querySelector('[data-prueba="barra-contextual"]')?.dataset.tipo);
     await fin('E-grupo', tipo === 'varias' && /2/.test(nombre), { placa: nombre });
   });
