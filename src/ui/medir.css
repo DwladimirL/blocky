@@ -1,0 +1,49 @@
+/* Nodo `medir-revisar` (F22, `MedirYChoques.md`): la barra de Medir y la de los choques, y las etiquetas en la escena. Colores y medidas, de src/estilo/tokens.css. El centro y el
+   ancho libres los pone `src/arranque/medir.ts`. */
+:is(.bl-medir, .bl-choques)[hidden], :is(.bl-medir, .bl-choques) [hidden], .bl-medida[hidden], .bl-medida-punto[hidden] { display: none; }
+
+.bl-medir, .bl-choques {
+  position: absolute; left: var(--medir-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); z-index: var(--z-sheet);
+  display: flex; align-items: center; gap: var(--space-4); box-sizing: border-box; width: max-content; max-width: min(720px, var(--medir-ancho, calc(100% - 2 * var(--space-3)))); padding: var(--space-3) var(--space-4);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel); font-size: 14px; line-height: 18px;
+}
+.bl-medir__dice { min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.bl-medir__fichas { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bl-medir__ficha { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1); background: var(--surface-sunken); border-radius: var(--radius-pill); font-weight: 600; }
+.bl-medir__ficha[data-puesta="no"] { background: transparent; border: 1px dashed var(--line-strong); }
+.bl-medir__n { flex: none; display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--accent); font: 700 13px/1 var(--font-data); }
+.bl-medir__ficha[data-n="1"][data-puesta="si"] .bl-medir__n { background: var(--accent); color: var(--on-accent); }
+.bl-medir__ficha[data-n="2"] .bl-medir__n { border-color: var(--forma-herramienta); }
+.bl-medir__grande { font: 700 24px/28px var(--font-data); font-variant-numeric: tabular-nums; }
+.bl-medir__detalle { margin: 0; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.bl-medir__tecla { color: var(--ink); }
+.bl-medir__botones { flex: none; display: flex; gap: var(--space-2); }
+:is(.bl-medir, .bl-choques) button { min-width: var(--touch-min); min-height: var(--touch-min); touch-action: manipulation; }
+:is(.bl-medir, .bl-choques) button:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+
+/* Donde se toca para medir: tapa el lienzo, así nada del taller se mueve ni se elige. */
+.bl-medir-toque { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
+.bl-medir-toque[hidden] { display: none; }
+
+.bl-medida-rayas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: var(--z-hud); pointer-events: none; }
+.bl-medida-rayas line { stroke-width: 3; stroke-linecap: round; }
+.bl-medida-rayas .borde { stroke: var(--world-outline); stroke-width: 6; opacity: 0.6; }
+.bl-medida-rayas :is(.raya, .candidata) { stroke: var(--hud-ink); }
+.bl-medida-rayas .uno { stroke: var(--accent); }
+.bl-medida-rayas .dos { stroke: var(--forma-herramienta); }
+.bl-medida-rayas .candidata { stroke-dasharray: 6 6; }
+
+.bl-medida, .bl-medida-punto { position: fixed; left: 0; top: 0; z-index: var(--z-hud); pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bl-medida { margin: -20px 0 0; padding: var(--space-1) var(--space-3); translate: -50% -100%; background: var(--hud-bg); color: var(--hud-ink); border-radius: var(--radius-pill); font: 700 16px/22px var(--font-data); }
+.bl-medida[data-clase="choque"] { background: var(--worse-tint); color: var(--ink); border: 1px solid var(--worse); }
+.bl-medida-punto { display: grid; place-items: center; width: 22px; height: 22px; box-sizing: border-box; translate: -50% -50%; border-radius: 50%; border: 2px solid var(--accent); background: var(--accent); color: var(--on-accent); font: 700 12px/1 var(--font-data); }
+.bl-medida-punto[data-clase="dos"] { background: var(--surface-raised); color: var(--ink); border-color: var(--forma-herramienta); }
+
+/* La línea de abajo del taller y la barra de la mano van en el mismo sitio: una cosa a la vez. */
+#bl-app:is([data-medir], [data-choques]) .bl-pista { display: none; }
+#bl-app:is([data-mano], [data-separar]) .bl-choques { display: none; }
+[data-modo="manejo"] :is(.bl-medir, .bl-choques, .bl-medir-toque, .bl-medida, .bl-medida-punto, .bl-medida-rayas) { display: none; }
+
+/* Abajo, sobre la paleta: iPad vertical y teléfono. */
+body[data-clase="M"] :is(.bl-medir, .bl-choques) { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); flex-wrap: wrap; }
+body[data-clase="CV"] :is(.bl-medir, .bl-choques) { left: var(--space-2); right: var(--space-2); width: auto; max-width: none; transform: none; bottom: calc(var(--d-paleta-tira) + var(--sa-b) + var(--space-3)); flex-wrap: wrap; padding: var(--space-2) var(--space-3); }
