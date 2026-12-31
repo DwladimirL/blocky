@@ -10,7 +10,7 @@ import { EscenaMotor } from './escena';
 import { SonidoMotor, type Lugar } from './sonido';
 import { configSonido } from './a-sonido';
 import { encendidos, ordenesPosibles, seguidos } from './encendido';
-import { MEZCLAS, PERILLAS, PERILLAS_NORMALES, mezclaDe, type ClavePerilla, type IdMezcla } from './caracter';
+import { AIRES, AIRES_NORMALES, MEZCLAS, PERILLAS, PERILLAS_NORMALES, mezclaDe, type ClaveAire, type ClavePerilla, type IdMezcla } from './caracter';
 import { Sensacion } from './sensacion';
 import { Juez, RETOS } from './retos';
 import { llevaElectrico } from './electrico';
@@ -331,7 +331,7 @@ export class Pantalla {
   }
 
   private sonar(): void {
-    this.sonido.configurar(configSonido(this.c, this.r, this.ajustes.perillas, this.ajustes.mezcla));
+    this.sonido.configurar(configSonido(this.c, this.r, this.ajustes.perillas, this.ajustes.mezcla, this.ajustes.aires));
   }
 
   // — Fichas —
@@ -517,6 +517,7 @@ export class Pantalla {
       <fieldset class="tm-campo"><legend>Dónde suena</legend><div class="tm-opciones">${l.map(([v, t]) => `<label><input type="radio" name="s-lugar" id="s-lugar-${v}" value="${v}" ${v === this.ajustes.lugar ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
       <fieldset class="tm-campo"><legend>Carácter</legend><div class="tm-opciones">${m.map(([v, t]) => `<label><input type="radio" name="s-mezcla" id="s-mezcla-${v}" value="${v}" ${v === this.ajustes.mezcla ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
         <p class="tm-nota">${this.ajustes.mezcla === 'auto' ? `A este motor le toca «${MEZCLAS[mezclaDe(this.c)].nombre}». ` : ''}${MEZCLAS[this.ajustes.mezcla === 'auto' ? mezclaDe(this.c) : this.ajustes.mezcla].nota} Las piezas lo mueven desde ahí.</p></fieldset>
+      <h2>Capas de aire</h2><p class="tm-nota">Prende y apaga cada una, también con el motor andando.</p>${AIRES.filter((x) => x.lleva(this.c)).map((x) => `<div class="tm-campo"><label class="tm-sino"><input type="checkbox" id="a-${x.clave}" ${this.ajustes.aires[x.clave] ? 'checked' : ''}><span>${x.nombre}</span></label><p class="tm-nota">${x.nota}</p></div>`).join('')}
       <h2>Afínalo a tu oído</h2><p class="tm-nota">100 % es lo que dan las piezas de este motor.</p>${PERILLAS.map((x) => this.deslizador(`m-${x.clave}`, x.nombre, Math.round(this.ajustes.perillas[x.clave] * 100), r, '%', 0, x.nota)).join('')}
       <button class="tm-boton" data-a="mezcla-normal">Volver al sonido normal</button>
       <h2>¿Se traba?</h2><p class="tm-nota">Toca «Medir» y juega 20 segundos: enciende, mete primera, acelera y suelta. Al final dice cuántos cortes hubo y de dónde salen.</p>
@@ -544,6 +545,11 @@ export class Pantalla {
       const k = t.name.slice(2);
       this.cambiar({ [k]: k === 'cilindros' || k === 'valvulas' ? v : t.value }, true);
       return;
+    }
+    if (t.type === 'checkbox' && grupo === 'a') {
+      this.ajustes.aires[clave as ClaveAire] = t.checked;
+      this.sonar();
+      return void guardarAjustes(almacen, this.ajustes);
     }
     if (t.type === 'checkbox') return this.cambiar({ [clave]: t.checked }, clave === 'descansa' || clave === 'giraEntera');
     const dice = document.getElementById(`${t.id}-v`);
@@ -767,6 +773,7 @@ export class Pantalla {
     else if (a === 'mezcla-normal') {
       this.ajustes.mezcla = 'auto';
       this.ajustes.perillas = { ...PERILLAS_NORMALES };
+      this.ajustes.aires = { ...AIRES_NORMALES };
       guardarAjustes(almacen, this.ajustes);
       this.sonar();
       this.pintarFicha();
