@@ -78,7 +78,7 @@ body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-i
 
 /* — En el teléfono la cabecera es la línea de siempre («Vehículo · 173 kg · …»); con algo elegido, su nombre. — */
 body[data-compacto] .bl-insp[data-mira="vehiculo"] .bl-insp-quien { display: none; }
-body[data-compacto] .bl-insp[data-mira="vehiculo"] .bl-stats__titulo { flex: 1; width: auto; min-width: 0; justify-content: space-between; }
+body[data-compacto] .bl-insp[data-mira="vehiculo"] .bl-stats__titulo { flex: 1; width: auto; min-width: 0; justify-content: space-between; padding-inline: var(--space-3); }
 body[data-compacto] .bl-insp[data-mira="vehiculo"] .bl-insp-cab { padding: 0; }
 body[data-compacto] .bl-insp[data-mira="pieza"] :is(.bl-stats__corto, .bl-stats__resumen) { display: none; }
 @media (prefers-reduced-motion: reduce) { .bl-insp-flecha { transition: none; } }
