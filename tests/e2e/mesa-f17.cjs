@@ -249,8 +249,9 @@ async function probar(nav, t) {
   await tomar('engranaje-chico');
   let faltan = null;
   if (t.tactil) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...(await aP([0, 0.025, 0])), id: 1 }] });
-  for (let i = 0; i < 60 && !faltan; i++) {
-    const q = await aP([i * 0.002, 0.025, -0.0125]);
+  // F20: con la columna más ancha la mesa se encuadra un poco más lejos y el dedo (que va 64 px por debajo) barre otra fila de agujeros: si en la primera no sale, se prueban las de al lado.
+  for (let i = 0; i < 180 && !faltan; i++) {
+    const q = await aP([(i % 60) * 0.002, [0.025, 0.035, 0.015][Math.floor(i / 60)], -0.0125]);
     if (t.tactil) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: q.x, y: q.y + TOPE.sobreElDedoPx, id: 1 }] });
     else await page.mouse.move(q.x, q.y);
     await esperar(40);

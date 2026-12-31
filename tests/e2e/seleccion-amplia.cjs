@@ -152,7 +152,8 @@ async function recorrido(navegador, t) {
       await captura('elegir-mas');
       await tocarSel('[data-prueba="ctx-elegirCaja"]');
     }
-    const { p, q } = await afuera('r2', t.tactil ? 160 : 120);
+    // F20: el panel derecho mide más; a 120 px el arrastre empezaba encima de él y no en la escena.
+    const { p, q } = await afuera('r2', t.tactil ? 160 : 100);
     await arrastrar(q, p, { sumar: !t.tactil });
     if (t.tactil) await tocarSel('[data-prueba="ctx-elegirMas"]');
     const e = await elegidas();
