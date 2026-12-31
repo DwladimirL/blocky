@@ -10,7 +10,9 @@ import { EscenaMotor } from './escena';
 import { SonidoMotor, type Lugar } from './sonido';
 import { configSonido } from './a-sonido';
 import { encendidos, ordenesPosibles, seguidos } from './encendido';
-import { AIRES, AIRES_NORMALES, MEZCLAS, PERILLAS, PERILLAS_NORMALES, mezclaDe, type ClaveAire, type ClavePerilla, type IdMezcla } from './caracter';
+import { AIRES, MEZCLAS, PERILLAS, mezclaDe, type ClaveAire, type ClavePerilla, type IdMezcla } from './caracter';
+import { CrearSonido } from './crear-sonido';
+import { TONO_NORMAL, copiarTono, type Receta, type Tono } from './receta';
 import { Sensacion } from './sensacion';
 import { Juez, RETOS } from './retos';
 import { llevaElectrico } from './electrico';
@@ -21,7 +23,7 @@ import { Vibracion, sacudidaG } from './vibracion';
 import { Latido } from './latido';
 import { Medidor } from './medidor';
 import { FAMILIAS, FICHAS, texto, type Campo, type CampoNumero, type IdFicha } from './fichas';
-import { conCaja, conMotor, guardarAjustes, guardarCajas, guardarMios, guardarRetos, guardarUltimo, leerAjustes, leerCajas, leerMios, leerRetos, leerUltimo, soloCaja } from './guardados';
+import { conCaja, conMotor, guardarAjustes, guardarCajas, guardarMios, guardarRetos, guardarTono, guardarUltimo, leerAjustes, leerCajas, leerMios, leerRetos, leerTonos, leerUltimo, soloCaja } from './guardados';
 
 const almacen = (() => {
   try {
@@ -38,10 +40,11 @@ const HTML = `
 <header class="tm-cab">
   <a class="tm-boton" href="./index.html" aria-label="Volver al taller de Blocky">← Blocky</a>
   <h1 class="tm-titulo">Taller de motores</h1>
+  <button class="tm-boton tm-fuerte" data-cs="entrar">Crear sonido</button>
   <label class="tm-nombre"><span>Nombre</span><input id="tm-nombre" maxlength="40" autocomplete="off"></label>
   <button class="tm-boton" data-a="guardar">Guardar</button>
-  <span class="tm-dicho" role="status" id="tm-dicho"></span>
 </header>
+<span class="tm-dicho" role="status" id="tm-dicho"></span>
 <section class="tm-panel" aria-label="Piezas del motor">
   <div class="tm-tabs" role="tablist" aria-label="Partes del motor">${FICHAS.map((f) => `<button role="tab" id="tab-${f.id}" aria-controls="tm-ficha" data-ficha="${f.id}">${f.nombre}</button>`).join('')}</div>
   <div class="tm-ficha" id="tm-ficha" role="tabpanel" tabindex="-1"></div>
@@ -127,17 +130,19 @@ export class Pantalla {
   private cuadroPrevio = 0;
   private marchaPintada = '';
   private readonly raiz: HTMLElement;
+  private readonly crear: CrearSonido;
 
   constructor(raiz: HTMLElement) {
     this.raiz = raiz;
     raiz.innerHTML = HTML;
     this.r = calcular(this.c);
     this.m = new Marcha(this.c);
+    this.crear = this.armarCrear();
     const lienzo = $<HTMLCanvasElement>('#tm-lienzo');
     this.escena = new EscenaMotor(lienzo);
     const caja = $('.tm-vista');
-    /** Hasta dónde bajan los botones de encima, con sitio para el renglón de las vueltas. */
-    const tapa = () => Math.max(0, ...[...caja.querySelectorAll<HTMLElement>('.tm-sobre > button')].map((b) => b.offsetTop + b.offsetHeight + 34));
+    /** Hasta dónde bajan los botones de encima, con sitio para el renglón de las vueltas. En «Crear sonido» van en las esquinas, donde el motor no llega. */
+    const tapa = () => Math.max(0, ...[...caja.querySelectorAll<HTMLElement>('.tm-sobre > button, .cs-mic > button')].map((b) => (!b.offsetHeight ? 0 : b.closest('.cs-mic') ? b.offsetTop : b.offsetTop + b.offsetHeight + 34)));
     const mide = new ResizeObserver(() => {
       this.escena.medir(caja.clientWidth, caja.clientHeight, tapa());
       this.pintarCurva();
@@ -154,6 +159,46 @@ export class Pantalla {
     requestAnimationFrame((t) => this.cuadro(t));
     // El sonido se arma cuando la pantalla ya se ve, antes de que haga falta.
     window.setTimeout(() => this.sonido.preparar(), 250);
+  }
+
+  /** «Crear sonido» usa este mismo motor, su sonido y su dibujo. */
+  private armarCrear(): CrearSonido {
+    return new CrearSonido({
+      raiz: this.raiz,
+      m: this.m,
+      sonido: this.sonido,
+      ajustes: this.ajustes,
+      almacen,
+      c: () => this.c,
+      r: () => this.r,
+      cambiar: (cambio, repintar) => this.cambiar(cambio, repintar),
+      poner: (r) => this.ponerReceta(r),
+      sonar: () => this.sonar(),
+      campo: (x) => this.htmlCampo(x),
+      deslizador: (...x) => this.deslizador(...x),
+      alCambiar: (abierto) => {
+        // Las fichas repiten los mismos controles: mientras tanto se quitan.
+        if (abierto) $('#tm-ficha').innerHTML = '';
+        this.m.fijar(null);
+        this.pintarFijo();
+        this.escena.verTren(false);
+        this.escena.verNumeros(false);
+        this.aplicar(false);
+        if (abierto) return;
+        $<HTMLInputElement>('#tm-nombre').value = this.c.nombre;
+        this.pintarComparar();
+        this.abrir(this.ficha);
+      },
+    });
+  }
+
+  private ponerReceta({ c, tono }: Receta): void {
+    const igual = JSON.stringify(c) === JSON.stringify(this.c);
+    Object.assign(this.ajustes, copiarTono(tono));
+    if (igual) return this.sonar();
+    this.tuyo = null;
+    this.c = copiar(c);
+    this.aplicar(false);
   }
 
   // — Cambios del motor —
@@ -179,7 +224,15 @@ export class Pantalla {
     if (repintar) this.pintarFicha();
   }
 
-  private cargar(c: ConfigMotor): void {
+  private cargar(c: ConfigMotor, tono?: Tono): void {
+    // Uno guardado con su sonido lo trae puesto; con los demás vuelve el de siempre.
+    if (tono) this.ajustes.general ??= copiarTono(this.ajustes);
+    const pon = tono ?? this.ajustes.general;
+    if (!tono) this.ajustes.general = null;
+    if (pon) {
+      Object.assign(this.ajustes, copiarTono(pon));
+      guardarAjustes(almacen, this.ajustes);
+    }
     this.otroMotor = true;
     this.antes = null;
     this.gAntes = undefined;
@@ -318,9 +371,10 @@ export class Pantalla {
   private aplicar(todo: boolean): void {
     this.criticaRpm = velocidadCriticaRpm(this.c);
     this.pintarModos();
-    this.r = this.m.configurar(this.c);
+    // Afinando el sonido no se rompe nada.
+    this.r = this.m.configurar(this.crear.abierto ? { ...this.c, irrompible: true } : this.c);
     this.vibracion.configurar(this.c, this.r);
-    this.sonar();
+    this.sonar(true);
     this.rehacer = true;
     guardarUltimo(almacen, this.c);
     this.pintarCifras();
@@ -330,8 +384,11 @@ export class Pantalla {
     if (todo) this.pintarFicha();
   }
 
-  private sonar(): void {
-    this.sonido.configurar(configSonido(this.c, this.r, this.ajustes.perillas, this.ajustes.mezcla, this.ajustes.aires));
+  /** `pieza`: cambió el motor, no solo cómo se oye. */
+  private sonar(pieza = false): void {
+    const a = this.ajustes;
+    this.sonido.configurar(configSonido(this.c, this.r, a.perillas, a.mezcla, a.aires, this.crear.mesa, a.toque));
+    this.crear.hubo(pieza);
   }
 
   // — Fichas —
@@ -357,6 +414,7 @@ export class Pantalla {
   }
 
   private pintarFicha(): void {
+    if (this.crear.abierto) return this.crear.pintar();
     const caja = $('#tm-ficha');
     const foco = (document.activeElement as HTMLElement | null)?.id;
     if (this.ficha === 'motores') caja.innerHTML = this.htmlMotores();
@@ -371,9 +429,10 @@ export class Pantalla {
   private htmlMotores(): string {
     const tarjeta = (c: ConfigMotor, resumen: string, dato: string, borrar = '') =>
       `<li><button class="tm-motor" ${dato} aria-pressed="${c.nombre === this.c.nombre}"><b>${esc(c.nombre)}</b><small>${esc(resumen)}</small></button>${borrar}</li>`;
+    const tonos = leerTonos(almacen);
     const mios = this.mios.map((c, i) => {
       const r = calcular(c);
-      return tarjeta(c, `${fmt(r.cilindradaCm3 / 1000, 1)} L · ${fmt(r.potenciaKW * HP_POR_KW)} hp`, `data-mio="${i}"`, `<button class="tm-boton tm-quitar" data-quitar="${i}" aria-label="Quitar ${esc(c.nombre)}">✕</button>`);
+      return tarjeta(c, `${fmt(r.cilindradaCm3 / 1000, 1)} L · ${fmt(r.potenciaKW * HP_POR_KW)} hp${c.nombre in tonos ? ' · con su sonido' : ''}`, `data-mio="${i}"`, `<button class="tm-boton tm-quitar" data-quitar="${i}" aria-label="Quitar ${esc(c.nombre)}">✕</button>`);
     });
     return `<h2>Mis motores</h2>${mios.length ? `<ul class="tm-lista">${mios.join('')}</ul>` : '<p class="tm-nota">Cambia lo que quieras, ponle nombre y toca «Guardar».</p>'}
       <h2>Para empezar</h2>
@@ -513,7 +572,8 @@ export class Pantalla {
     const l: [Lugar, string][] = [['aire', 'Al aire libre'], ['garaje', 'Garaje'], ['tunel', 'Túnel']];
     const r = { min: 0, max: 200, paso: 5 };
     const m: [IdMezcla | 'auto', string][] = [['auto', 'El de este motor'], ...(Object.keys(MEZCLAS) as IdMezcla[]).map((k): [IdMezcla, string] => [k, MEZCLAS[k].nombre])];
-    return `${this.deslizador('s-volumen', 'Volumen', Math.round(this.ajustes.volumen * 100), { min: 0, max: 100, paso: 5 }, '%', 0, '')}
+    return `<button class="tm-boton tm-fuerte" data-cs="entrar">Crear sonido: afínalo capa por capa</button>
+      ${this.deslizador('s-volumen', 'Volumen', Math.round(this.ajustes.volumen * 100), { min: 0, max: 100, paso: 5 }, '%', 0, '')}
       <fieldset class="tm-campo"><legend>Dónde suena</legend><div class="tm-opciones">${l.map(([v, t]) => `<label><input type="radio" name="s-lugar" id="s-lugar-${v}" value="${v}" ${v === this.ajustes.lugar ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
       <fieldset class="tm-campo"><legend>Carácter</legend><div class="tm-opciones">${m.map(([v, t]) => `<label><input type="radio" name="s-mezcla" id="s-mezcla-${v}" value="${v}" ${v === this.ajustes.mezcla ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
         <p class="tm-nota">${this.ajustes.mezcla === 'auto' ? `A este motor le toca «${MEZCLAS[mezclaDe(this.c)].nombre}». ` : ''}${MEZCLAS[this.ajustes.mezcla === 'auto' ? mezclaDe(this.c) : this.ajustes.mezcla].nota} Las piezas lo mueven desde ahí.</p></fieldset>
@@ -525,7 +585,12 @@ export class Pantalla {
       <pre class="tm-medida" id="tm-medida" ${this.medida ? '' : 'hidden'}>${esc(this.medida)}</pre>`;
   }
 
+  private cargarMio(c: ConfigMotor): void {
+    this.cargar(c, leerTonos(almacen)[c.nombre]);
+  }
+
   private entradaFicha(t: HTMLInputElement): void {
+    if (/^x-/.test(t.id)) return this.crear.entrada(t);
     const v = Number(t.value);
     const [grupo, ...resto] = t.id.split('-');
     const clave = resto.join('-');
@@ -586,24 +651,25 @@ export class Pantalla {
     const { raiz } = this;
     raiz.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
-      if (t.id === 'tm-nombre') {
+      if (t.id === 'tm-nombre' || t.id === 'cs-nombre') {
         this.c.nombre = t.value.trim() || 'Mi motor';
         guardarUltimo(almacen, this.c);
       } else if (t.id === 'k-nombre') {
         this.c.nombreCaja = t.value.trim() || 'Mi caja';
         guardarUltimo(almacen, this.c);
-      } else if (t.closest('#tm-ficha')) this.entradaFicha(t);
+      } else if (t.closest('#tm-ficha, #cs')) this.entradaFicha(t);
     });
     raiz.addEventListener('click', (e) => {
       const b = (e.target as Element).closest<HTMLElement>('button');
       if (!b) return;
       const d = b.dataset;
-      if (d.ficha) this.abrir(d.ficha as IdFicha);
+      if (d.cs) this.crear.toca(d.cs, b);
+      else if (d.ficha) this.abrir(d.ficha as IdFicha);
       else if (d.familia !== undefined) {
         this.familia = d.familia;
         this.pintarFicha();
       } else if (d.fabrica) this.cargar(DE_FABRICA[Number(d.fabrica)]!.config);
-      else if (d.mio) this.cargar(this.mios[Number(d.mio)]!);
+      else if (d.mio) this.cargarMio(this.mios[Number(d.mio)]!);
       else if (d.caja) this.ponerCaja(CAJAS[Number(d.caja)]!.config);
       else if (d.cajaMia) this.ponerCaja(this.cajas[Number(d.cajaMia)]!);
       else if (d.quitarCaja) this.quitarCaja(Number(d.quitarCaja));
@@ -669,6 +735,10 @@ export class Pantalla {
   }
 
   private eje(cual: EjeMotor, v: number): void {
+    if (this.crear.abierto) {
+      if (cual !== 'gas') return;
+      this.crear.pisa(v);
+    }
     if (cual === 'nitroso') {
       this.m.nitroso = v > 0;
       if (v > 0 && this.c.nitrosoHp <= 0) this.decir('Este motor no lleva óxido nitroso: ponlo en «Aire» o en «Modificar».');
@@ -686,8 +756,19 @@ export class Pantalla {
   }
 
   private accion(a: AccionMotor): void {
+    if (this.crear.abierto) return this.accionCrear(a);
+    if (a === 'muestra' || a === 'grafica' || a === 'salir') return;
     if (a === 'camara-lenta') this.boton('lento');
     else this.boton(a);
+  }
+
+  /** En «Crear sonido» no hay marchas ni pruebas: solo lo que sirve para oír. */
+  private accionCrear(a: AccionMotor): void {
+    if (a === 'comparar') this.crear.alternar();
+    else if (a === 'grafica') this.crear.verGrafica();
+    else if (a === 'salir' || a === 'muestra') this.crear.toca(a, this.raiz);
+    else if (a === 'camara-lenta') this.boton('lento');
+    else if (a === 'encender') this.boton(a);
   }
 
   private boton(a: string, b?: HTMLElement): void {
@@ -766,14 +847,14 @@ export class Pantalla {
       this.original = copiar(this.c);
       this.tuyo = null;
       this.pintarComparar();
-      this.decir(guardarMios(almacen, this.mios) ? `«${this.c.nombre}» guardado en Mis motores.` : 'Este navegador no deja guardar.');
+      this.crear.guardado();
+      const listo = guardarMios(almacen, this.mios) && guardarTono(almacen, this.c.nombre, copiarTono(this.ajustes));
+      this.decir(listo ? `«${this.c.nombre}» guardado en Mis motores${this.crear.abierto ? ', con su sonido' : ''}.` : 'Este navegador no deja guardar.');
       if (this.ficha === 'motores') this.pintarFicha();
     } else if (a === 'mas-marcha') this.cambiar({ marchas: [...this.c.marchas, Math.max(RANGO_MARCHA.min, this.c.marchas.at(-1)! * 0.82)] }, true);
     else if (a === 'menos-marcha') this.cambiar({ marchas: this.c.marchas.slice(0, -1) }, true);
     else if (a === 'mezcla-normal') {
-      this.ajustes.mezcla = 'auto';
-      this.ajustes.perillas = { ...PERILLAS_NORMALES };
-      this.ajustes.aires = { ...AIRES_NORMALES };
+      Object.assign(this.ajustes, copiarTono(TONO_NORMAL));
       guardarAjustes(almacen, this.ajustes);
       this.sonar();
       this.pintarFicha();
@@ -959,8 +1040,9 @@ export class Pantalla {
       this.saleEn -= dt;
       if (this.saleEn <= 0 && m.estado === 'encendido') m.salidaAFondo();
     }
+    const extra = this.crear.antes(dt);
     m.avanzar(dt);
-    const sucesos = m.sacarSucesos();
+    const sucesos = [...m.sacarSucesos(), ...extra];
     for (const s of sucesos) {
       if (AL_MEDIR[s]) this.medidor.marcar(t, AL_MEDIR[s]);
       if (s === 'revienta') {
@@ -981,13 +1063,13 @@ export class Pantalla {
       // Sin el modo llamas, solo asoma una punta en los más fuertes; lo demás es humo.
       if (g.tipo === 'petardo' || (g.tipo === 'ladrido' && conLlamas)) this.escena.petardo(g.fuerza, calma ? 0 : conLlamas ? 0.25 + 0.6 * g.fuerza : g.fuerza > 0.75 ? 0.28 * g.fuerza : 0);
     }
-    this.sonido.fijar(e);
+    this.sonido.fijar(this.crear.engrana(e));
     if (this.rehacer) {
       this.rehacer = false;
       this.escena.construir(this.c, this.otroMotor);
       this.otroMotor = false;
     }
-    const logrado = this.tuyo ? null : this.juez.mirar(dt, { c: this.c, r: this.r, m });
+    const logrado = this.tuyo || this.crear.abierto ? null : this.juez.mirar(dt, { c: this.c, r: this.r, m });
     if (logrado) this.lograr(logrado.id);
     if (sucesos.includes('revienta')) this.pintarFijo();
     const gas = m.gasReal;
@@ -998,6 +1080,7 @@ export class Pantalla {
     const meneo = this.vibracion.avanzar(dt, e, (0.6 * m.parJunto + 0.5 * m.tren.parEjeNm) / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1, m.tren.empujeG);
     this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, descanso: m.descanso === 1, turbo: m.turbo, compresor: m.compresor, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, electrico: e.electrico, bateria: m.bateria, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
     this.pintarMandos(gas, t);
+    this.crear.cuadro(dt, gas);
     this.medir(t, entre, performance.now() - empieza);
   }
 

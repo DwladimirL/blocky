@@ -13,9 +13,8 @@ const FS = 24000;
 const de = (id: string) => normalizar(DE_FABRICA.find((f) => f.id === id)!.config);
 
 /** Un segundo al 80 % de sus vueltas, con un cambio y un petardo en medio. */
-function suena(c: ConfigMotor, mesa: Partial<Mesa> = {}): Float32Array {
-  const s = new Sintetizador(FS);
-  s.configurar(configSonido(c, calcular(c), PERILLAS_NORMALES, 'auto', AIRES_NORMALES, { ...MESA_NORMAL, ...mesa }));
+function suena(c: ConfigMotor, mesa: Partial<Mesa> = {}, escape = false, s = new Sintetizador(FS)): Float32Array {
+  s.configurar(configSonido(c, calcular(c), PERILLAS_NORMALES, 'auto', { ...AIRES_NORMALES, escape }, { ...MESA_NORMAL, ...mesa }));
   const rpm = c.rpmCorte * 0.8;
   const [x, y] = [new Float32Array(190 * 128), new Float32Array(128)];
   for (let i = 0; i < x.length; i += 128) {
@@ -37,18 +36,35 @@ describe('la mesa de capas', () => {
   it('la sola gana, la apagada calla y el nivel multiplica', () => {
     const nivel = { ...CAPAS_NORMALES, metal: 1.5 };
     expect(mezclaCapas({ ...MESA_NORMAL, nivel, apagadas: ['escape'] })).toEqual({ ...CAPAS_NORMALES, metal: 1.5, escape: 0 });
-    expect(mezclaCapas({ nivel, apagadas: ['metal'], sola: 'metal', microfono: 'cabina' })).toEqual({ escape: 0, petardos: 0, aspiracion: 0, soplador: 0, metal: 1.5, caja: 0 });
+    expect(mezclaCapas({ nivel, apagadas: ['metal'], sola: 'metal', microfono: 'cabina' })).toEqual({ escape: 0, petardos: 0, aspiracion: 0, soplador: 0, metal: 1.5, viento: 0, caja: 0 });
   });
 
   it('cada capa se oye sola y apagarla cambia el sonido', () => {
     const c = de('l4-turbo');
-    const todo = suena(c);
+    // Con el viento del escape prendido, que de fábrica viene apagado.
+    const todo = suena(c, {}, true);
     for (const k of CLAVES_CAPA) {
       expect(fuerza(suena(c, { sola: k })), `${k} sola`).toBeGreaterThan(0.004);
-      const sin = suena(c, { apagadas: [k] });
+      const sin = suena(c, { apagadas: [k] }, true);
       expect(fuerza(todo.map((v, i) => v - sin[i]!)), `sin ${k}`).toBeGreaterThan(1e-4);
     }
     expect(fuerza(suena(c, { apagadas: CLAVES_CAPA }))).toBeLessThan(1e-3);
+  });
+
+  it('el medidor de cada capa sube con la suya y no toca el sonido', () => {
+    const c = de('l4-turbo');
+    const mide = (mesa: Partial<Mesa>) => {
+      const s = new Sintetizador(FS);
+      s.mide = true;
+      return { x: suena(c, mesa, true, s), v: [...s.medidas] };
+    };
+    const todo = mide({});
+    expect(todo.x).toEqual(suena(c, {}, true));
+    CLAVES_CAPA.forEach((k, i) => {
+      // El petardo ya pasó cuando se mira: su medidor vuelve a cero.
+      if (k !== 'petardos') expect(todo.v[i], k).toBeGreaterThan(1e-7);
+      expect(mide({ apagadas: [k] }).v[i], `${k} apagada`).toBeLessThan(1e-9);
+    });
   });
 
   it('lo que el motor no lleva, solo, no suena', () => {
