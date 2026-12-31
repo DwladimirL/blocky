@@ -4,9 +4,9 @@
 import type { PuntoCara } from '../../../contratos/rasgos';
 import { COORDENADA_MAX_MM } from '../../../contratos/malla';
 import { MEDIDA_MIN_RASGO_MM, hayParte, mismoDibujo, problemaDeForma } from '../../../contratos/rasgos';
-import { errorDe, pasoAmortiguado, resolverMinimos, type Fila } from '../../../relaciones/nucleo/minimos';
+import { pasoAmortiguado, resolverMinimos, type Fila } from '../../../relaciones/nucleo/minimos';
 import { libertadDe, repiteA } from './analizar';
-import { cotasDe, faltas, filasDe, formasDeCota, ladosDe, llevaValor, medir, orienta, problemaDeCota, type Lado } from './ecuaciones';
+import { cotasDe, faltas, filasDe, ladosDe, llevaValor, medir, orienta, problemaDeCota, type Lado } from './ecuaciones';
 import { plantear, porGrupos, vigentes, type Problema } from './grupos';
 import { partesDeCota, type ClaseIncognita, type Dibujo, type FormaSuelta, type Sistema } from './sistema';
 import type { Cota, DibujoConCotas, ParteDibujo } from './tipos';
@@ -104,7 +104,7 @@ function topesDe(s: FormaSuelta, inicio: readonly number[]): Tope[] {
 const pasados = (topes: readonly Tope[], x: readonly number[]) => topes.filter((t) => t.f(x) < -1e-6);
 
 function filasDeCotas(p: Problema, lados: readonly Lado[], x: number[], libres: readonly number[], peso: number): Fila[] {
-  return p.cotas.flatMap((c, i) => filasDe(p.s, x, libres, formasDeCota(c), (y) => faltas(p.s, c, lados[i]!, y), peso));
+  return p.cotas.flatMap((c, i) => filasDe(p.s, x, libres, p.formas[i]!, (y) => faltas(p.s, c, lados[i]!, y), peso));
 }
 
 /** Lo que le falta a cada cota en un estado, con los lados de ese estado. */
@@ -223,14 +223,26 @@ function sueltas(s: Sistema, jalada: FormaSuelta, parte: ParteDibujo, nivel: num
 
 function tramo(p: Problema, jalada: FormaSuelta, parte: ParteDibujo, meta: (x: readonly number[]) => number[], desde: readonly number[]): number[] | null {
   const falto = (x: readonly number[]) => Math.hypot(...meta(x));
+  // Soltar algo más solo vale la pena si acerca de verdad.
+  const vale = (nuevo: number, antes: number) => nuevo < 0.98 * antes - TOLERANCIA_COTA_MM;
   let mejor: number[] | null = null;
   for (let nivel = 0; nivel < (p.cotas.length ? 3 : 1); nivel++) {
     const x = acercar(p, sueltas(p.s, jalada, parte, nivel), parte, meta, desde);
-    // Soltar algo más solo vale la pena si acerca de verdad.
-    if (x && (!mejor || falto(x) < 0.98 * falto(mejor) - TOLERANCIA_COTA_MM)) mejor = x;
+    if (x && (!mejor || vale(falto(x), falto(mejor)))) mejor = x;
     if (mejor && falto(mejor) <= TOLERANCIA_COTA_MM) break;
+    // Un dedo que las cotas no dejan seguir es lo más común: si ni con todo suelto se acercaría, no se prueban los otros niveles.
+    if (nivel === 0 && mejor && p.cotas.length && !vale(alcance(p, sueltas(p.s, jalada, parte, 2), jalada, meta, mejor), falto(mejor))) break;
   }
   return mejor;
+}
+
+/** Lo que faltaría para la meta con un paso desde `x`, sin contar los topes (que solo pueden alejarla). */
+function alcance(p: Problema, mueve: ReadonlySet<number>, jalada: FormaSuelta, meta: (x: readonly number[]) => number[], x: readonly number[]): number {
+  const libres = [...mueve].sort((a, b) => a - b);
+  const y = [...x];
+  const dedo = filasDe(p.s, y, libres, new Set([jalada.rasgo.id]), meta);
+  const paso = pasoAmortiguado([...filasDeCotas(p, ladosDe(p.s, p.cotas, x), y, libres, PESO_COTA), ...dedo], libres.length, 1e-4);
+  return Math.hypot(...dedo.map((f) => f.j.reduce((r, j, i) => r + j * paso[i]!, f.r)));
 }
 
 /** Lleva la parte lo más cerca de la meta que dejan las cotas y los topes. null si las cotas quedan sin cumplir. */
@@ -255,9 +267,10 @@ function acercar(p: Problema, mueve: ReadonlySet<number>, parte: ParteDibujo, me
       return Math.max(0, ...paso.map(Math.abs));
     };
     for (let i = 0; i < VUELTAS_ARRASTRE; i++) if (correr([...cotas(PESO_COTA), ...filasDe(s, x, libres, suya, ir)], 1e-4) < 1e-3) break;
-    let filas = cotas(1);
-    for (let i = 0; i < VUELTAS_ARRASTRE && errorDe(filas) > TOLERANCIA_DENTRO_MM / 10; i++) correr(filas, 1e-6), (filas = cotas(1));
-    if (!x.every(Number.isFinite) || errorDe(filas) > TOLERANCIA_DENTRO_MM) return null;
+    // Para saber si ya se cumplen basta lo que falta; las derivadas, que son lo caro, solo si hay que corregir.
+    const error = () => Math.hypot(...p.cotas.flatMap((c, i) => faltas(s, c, lados[i]!, x)), ...puestos.map((t) => t.f(x)));
+    for (let i = 0; i < VUELTAS_ARRASTRE && error() > TOLERANCIA_DENTRO_MM / 10; i++) correr(cotas(1), 1e-6);
+    if (!x.every(Number.isFinite) || error() > TOLERANCIA_DENTRO_MM) return null;
     const nuevos = pasados(topes, x).filter((t) => !puestos.includes(t));
     if (!nuevos.length) return x;
     puestos.push(...nuevos);

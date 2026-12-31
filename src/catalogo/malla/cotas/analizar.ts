@@ -1,7 +1,7 @@
 // Nodo `cotas-dibujo` (D-200, F23 · BL-T23-COTAS-LOGICA): qué le falta y qué le sobra a un dibujo: cuántas medidas siguen libres, qué partes todavía se pueden
 // jalar y qué cota repite lo que ya dicen otras (*degrees of freedom*, *redundant constraints*). El giro no cuenta: una forma derecha se da por derecha. Puro.
 import { CORTE_RANGO, rangoYLibres, type Fila } from '../../../relaciones/nucleo/minimos';
-import { faltas, filasDe, formasDeCota, ladosDe, orienta } from './ecuaciones';
+import { faltas, filasDe, ladosDe, orienta } from './ecuaciones';
 import type { Problema } from './grupos';
 import type { Sistema } from './sistema';
 
@@ -9,7 +9,7 @@ const incognitas = (s: Sistema, conGiro: boolean) => s.clases.flatMap((c, k) => 
 
 function filasPorCota(p: Problema, x: number[], libres: readonly number[]): Fila[][] {
   const lados = ladosDe(p.s, p.cotas, x);
-  return p.cotas.map((c, i) => filasDe(p.s, x, libres, formasDeCota(c), (y) => faltas(p.s, c, lados[i]!, y)));
+  return p.cotas.map((c, i) => filasDe(p.s, x, libres, p.formas[i]!, (y) => faltas(p.s, c, lados[i]!, y)));
 }
 
 const por = (a: readonly number[], b: readonly number[]) => a.reduce((s, y, i) => s + y * b[i]!, 0);

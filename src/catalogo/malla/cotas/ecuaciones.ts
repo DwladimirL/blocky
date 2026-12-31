@@ -211,20 +211,33 @@ function brazoDe(s: Sistema, p: ParteDibujo): number {
 /** Paso de la derivada (mm): las ecuaciones son casi cuadráticas, y centrada sale exacta hasta donde importa. */
 const PASO_DERIVADA = 1e-3;
 
-/** Las filas de una función de las incógnitas que solo depende de unas formas. `libres`: qué incógnitas se mueven. */
+/** Dónde empieza, en una lista en orden, lo que vale `k` o más. */
+function primeraDesde(lista: readonly number[], k: number): number {
+  let [a, b] = [0, lista.length];
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if (lista[m]! < k) a = m + 1;
+    else b = m;
+  }
+  return a;
+}
+
+/** Las filas de una función de las incógnitas que solo depende de unas formas. `libres`: qué incógnitas se mueven, de menor a mayor. */
 export function filasDe(s: Sistema, x: number[], libres: readonly number[], formas: ReadonlySet<string>, f: (x: readonly number[]) => number[], peso = 1): Fila[] {
   const filas = f(x).map((r): Fila => ({ r: r * peso, j: new Array<number>(libres.length).fill(0) }));
-  const tramos = [...formas].map((id) => s.porId.get(id)!);
-  for (let i = 0; i < libres.length; i++) {
-    const k = libres[i]!;
-    if (!tramos.some((t) => k >= t.desde && k < t.hasta)) continue;
-    const antes = x[k]!;
-    x[k] = antes + PASO_DERIVADA;
-    const mas = f(x);
-    x[k] = antes - PASO_DERIVADA;
-    const menos = f(x);
-    x[k] = antes;
-    for (let m = 0; m < filas.length; m++) filas[m]!.j[i] = ((mas[m]! - menos[m]!) / (2 * PASO_DERIVADA)) * peso;
+  for (const id of formas) {
+    const { desde, hasta } = s.porId.get(id)!;
+    // `libres` va en orden: las de una forma están seguidas.
+    for (let i = primeraDesde(libres, desde); i < libres.length && libres[i]! < hasta; i++) {
+      const k = libres[i]!;
+      const antes = x[k]!;
+      x[k] = antes + PASO_DERIVADA;
+      const mas = f(x);
+      x[k] = antes - PASO_DERIVADA;
+      const menos = f(x);
+      x[k] = antes;
+      for (let m = 0; m < filas.length; m++) filas[m]!.j[i] = ((mas[m]! - menos[m]!) / (2 * PASO_DERIVADA)) * peso;
+    }
   }
   return filas;
 }

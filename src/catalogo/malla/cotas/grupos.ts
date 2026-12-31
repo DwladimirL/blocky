@@ -23,6 +23,8 @@ export const vigentes = (d: Dibujo): Cota[] => cotasDe(d.rasgos).filter((c) => !
 export interface Problema<R extends DibujoConCotas = DibujoConCotas> {
   s: Sistema;
   cotas: Cota[];
+  /** Las formas que nombra cada una de `cotas`. */
+  formas: ReadonlySet<string>[];
   rasgos: readonly R[];
 }
 
@@ -30,7 +32,7 @@ export interface Problema<R extends DibujoConCotas = DibujoConCotas> {
 export function plantear<R extends DibujoConCotas>(d: Dibujo<R>, cotas: readonly Cota[], desde: Iterable<string>, tomada?: ParteDibujo): Problema<R> {
   const cuales = unidas(cotas, desde);
   const suyas = cotas.filter((c) => cuales.has(c.a.rasgo!));
-  return { s: new Sistema(d.rasgos.filter((r) => cuales.has(r.id)), d.cara, suyas, tomada), cotas: suyas, rasgos: d.rasgos };
+  return { s: new Sistema(d.rasgos.filter((r) => cuales.has(r.id)), d.cara, suyas, tomada), cotas: suyas, formas: suyas.map(formasDeCota), rasgos: d.rasgos };
 }
 
 /** Un sistema por cada grupo de formas unidas: lo que no se toca se resuelve aparte. */
