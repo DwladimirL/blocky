@@ -526,8 +526,9 @@ export function escalarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonl
         return { ok: false, grafo, motivo: `la malla de ${d.nombre} no se puede ${factor < 1 ? 'achicar' : 'agrandar'} así: ${por}`, avisos: [], piezas: [...grupo] };
       }
       p.malla = malla;
-      // F16 (D-143): la receta de los dibujos es de la malla de antes: con otro tamaño ya son parte de la forma.
+      // F16 (D-143): la receta de los dibujos (y la de los pasos, F23) es de la malla de antes: con otro tamaño ya son parte de la forma.
       delete p.rasgos;
+      delete p.pasos;
     } else if (p.esculpido) {
       for (const q of p.esculpido.puntos) q.posicion = q.posicion.map(f) as Vec3;
       for (const h of p.esculpido.huecos) {

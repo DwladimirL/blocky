@@ -56,6 +56,8 @@ export function grafoConPrefijo(grafo: GrafoVehiculo, prefijo: string): GrafoVeh
   if (g.anclaBanco) g.anclaBanco = p(g.anclaBanco);
   // La lógica del jugador corre solo en la creación que se maneja (la primera, sin prefijo): las demás van sin ella.
   delete g.logica;
+  // Las relaciones (F22) son de armar: la prueba no las usa.
+  delete g.relaciones;
   return g;
 }
 
