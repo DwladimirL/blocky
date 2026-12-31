@@ -166,6 +166,7 @@ const cerrar = async (t) => {
 async function dibujar(t, forma, a, b) {
   if (!(await t.hay('.bl-dibujar'))) {
     if (!(await t.hay('[data-prueba="ctx-dibujar"]'))) await t.tocarEn(await t.en(0, 0));
+    if (!(await t.hay('[data-prueba="ctx-dibujar"]'))) await t.tocar('[data-prueba="ctx-mas"]'); // En el teléfono, con «Ver» en la barra, «Dibujar» va en «Más».
     await t.tocar('[data-prueba="ctx-dibujar"]');
   }
   await t.tocar(`[data-prueba="dib-forma-${forma}"]`);
