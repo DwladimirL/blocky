@@ -2,6 +2,7 @@
 // quedan lejos o a la espalda no se dibujan.
 import * as THREE from 'three';
 import { PIANO_M } from '../carro';
+import { META_M } from '../cronometro';
 import type { Pista, PuntoPista } from '../pista';
 import { BARRANCO_M, ORILLA_M, Terreno, enPista } from './terreno';
 import * as X from './texturas';
@@ -118,6 +119,7 @@ export class Mundo {
     await respira(0.92);
     this.puente(m);
     this.tunel(m);
+    this.meta(m);
     this.bosque(arboles, largo);
     await respira(0.97);
     escena.traverse((o) => {
@@ -177,6 +179,33 @@ export class Mundo {
         .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix( 0.4, 1.0, smoothstep( 0.05, 0.75, vMapUv.y ) );');
     };
     return m;
+  }
+
+  /** La raya de salida y llegada, con su marco: se ve desde lejos dónde empieza a contar el tiempo. */
+  private meta(m: ReturnType<Mundo['materiales']>): void {
+    const g = new THREE.Group();
+    const t = this.guarda(X.cuadros());
+    const pinta = this.guarda(new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    const medio = this.pista.anchoM / 2;
+    const va = [-1, -0.5, 0, 0.5, 1];
+    this.cinta(g, pinta, META_M - 0.5, META_M + 0.5, (s) => ({ p: va.map((l) => this.sobre(s, l * medio, 0.007)), uv: va.map((l) => [0.5 - l / 2, s - META_M + 0.5]) }));
+    const { rumbo } = this.pista.punto(META_M, this.q);
+    const fuera = this.pista.paredM(META_M) + 0.9;
+    const alto = 5.6;
+    const marco = new THREE.Group();
+    marco.position.set(...this.sobre(META_M, 0));
+    marco.rotation.y = rumbo;
+    const caja = (w: number, h: number, d: number, x: number, y: number, mat: THREE.Material) => {
+      const o = new THREE.Mesh(this.guarda(new THREE.BoxGeometry(w, h, d)), mat);
+      o.position.set(x, y, 0);
+      o.castShadow = o.receiveShadow = true;
+      marco.add(o);
+    };
+    for (const l of [1, -1]) caja(0.28, alto + 2, 0.28, l * fuera, alto / 2 - 1, m.fierro);
+    caja(2 * fuera + 0.28, 0.24, 0.24, 0, alto, m.fierro);
+    caja(2 * medio, 1, 0.1, 0, alto + 0.62, this.guarda(new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 })));
+    g.add(marco);
+    this.escena.add(g);
   }
 
   // — Lo que va pegado a la pista —

@@ -225,6 +225,63 @@ describe('el carro en la pista', () => {
     expect(frena(8, 1.25)).toBeGreaterThan(frena(0, 1.25) * 1.3);
   });
 
+  it('la reversa entra solo con el carro quieto, retrocede hacia donde se dobla y saca el carro de la baranda', () => {
+    const { k, m } = carro();
+    const pasan = (s: number) => {
+      for (let i = 0; i < s * 60; i++) k.avanzar(1 / 60);
+      m.sacarSucesos();
+    };
+    k.poner(150, 0, 12);
+    expect(m.pedirMarcha(-1)).toBe(false);
+    k.freno = 1;
+    pasan(2.5);
+    k.freno = 0;
+    // De frente contra la baranda, apuntando afuera.
+    k.poner(150, pista.paredM(150) - 1, 0);
+    k.desvia = 0.9;
+    expect(m.pedirMarcha(-1)).toBe(true);
+    pasan(0.6);
+    const [s0, x0] = [k.sM, k.xM];
+    k.gas = 0.35;
+    pasan(2);
+    expect(m.atras).toBe(true);
+    expect(k.vMs).toBeLessThan(-1);
+    expect(k.sM).toBeLessThan(s0 - 0.5);
+    expect(k.xM).toBeLessThan(x0 - 1);
+    // Yendo para atrás no entra primera; parado, sí, y sale hacia adelante.
+    expect(m.pedirMarcha(1)).toBe(false);
+    [k.gas, k.freno] = [0, 1];
+    pasan(2);
+    expect(m.pedirMarcha(1)).toBe(true);
+    [k.gas, k.freno] = [0.35, 0];
+    pasan(2);
+    expect(m.atras).toBe(false);
+    expect(k.vMs).toBeGreaterThan(1);
+  });
+
+  it('de reversa va despacio, dobla para donde apuntan las ruedas y no da números raros', () => {
+    const { k, m } = carro('v8-cruzado', 'apagado', undefined, patio);
+    k.poner(200);
+    m.pedirMarcha(-1);
+    k.gas = 1;
+    for (let i = 0; i < 360; i++) {
+      k.pideVolante = i > 180 ? 1 : 0;
+      k.avanzar(1 / 60);
+      expect(Number.isFinite(k.sM + k.xM + k.desvia + k.ladoMs + k.usoAtras + m.rpm)).toBe(true);
+    }
+    expect(k.vMs).toBeLessThan(-5);
+    expect(k.vMs).toBeGreaterThan(-25);
+    // Volante a la izquierda y para atrás: la trompa se va a la derecha.
+    expect(k.desvia).toBeLessThan(-0.3);
+  });
+
+  it('en el banco del taller no hay reversa', () => {
+    const m = new Marcha(de('v8-cruzado'));
+    m.encender();
+    for (let i = 0; i < 1500; i++) m.avanzar(0.001);
+    expect(m.pedirMarcha(-1)).toBe(false);
+  });
+
   it('la baranda lo para: no la cruza, un roce lo frena poco y de frente lo deja casi parado', () => {
     const choca = (desvia: number) => {
       const { k, m } = carro();

@@ -47,7 +47,7 @@ describe('controles de «Manejar»', () => {
   });
   it('cada cosa se puede hacer con teclado, y una tecla sostenida es una sola acción', () => {
     const hace = new Set(Object.values(TECLAS_MANEJAR));
-    for (const a of ['gas', 'freno', 'izquierda', 'derecha', 'subir', 'bajar', 'carroceria', 'vista', 'ayuda', 'volver', 'encender', 'ajustes'] as const) expect(hace.has(a), a).toBe(true);
+    for (const a of ['gas', 'freno', 'izquierda', 'derecha', 'subir', 'bajar', 'carroceria', 'vista', 'ayuda', 'volver', 'encender', 'ajustes', 'nitro'] as const) expect(hace.has(a), a).toBe(true);
     const t = montar();
     t.tecla('keydown', 'KeyE');
     t.tecla('keydown', 'KeyE', { repeat: true });
@@ -93,6 +93,23 @@ describe('controles de «Manejar»', () => {
     expect(t.e.gas).toBe(0.5);
     expect(t.e.volante).toBeCloseTo(-1);
     expect(t.acciones).toEqual(['subir']);
+  });
+  it('el nitro dura lo que se aprieta, con la tecla, el dedo o el botón de abajo del mando, y se suelta al perder el foco', () => {
+    const t = montar();
+    const va = () => (t.e.leer(1 / 60), t.e.nitro);
+    t.tecla('keydown', 'KeyN');
+    expect(va()).toBe(true);
+    t.tecla('keyup', 'KeyN');
+    expect(va()).toBe(false);
+    t.e.tocarNitro(true);
+    expect(va()).toBe(true);
+    t.v.dispatchEvent(new Event('blur'));
+    expect(va()).toBe(false);
+    t.conMando();
+    t.mando.buttons[7]!.value = 1;
+    t.mando.buttons[0]!.pressed = true;
+    expect(va()).toBe(true);
+    expect(t.acciones).toEqual([]);
   });
   it('desconectado no oye nada', () => {
     const t = montar();
