@@ -10,6 +10,8 @@ import { carbono, cuero, lienzo, tex } from './texturas';
 export const VOLANTE = { x: 0.36, y: 0.857, z: 0.405, r: 0.181, inclina: 0.42 } as const;
 export const OJO = V3(0.36, 1.15, -0.02);
 const CUADRO = { y: 0.846, z: 0.735, inclina: 0.33, ancho: 0.338, alto: 0.169 } as const;
+/** El centro de los relojes, en el carro. */
+export const EN_RELOJES = V3(VOLANTE.x, CUADRO.y, CUADRO.z);
 
 /** Color de la carrocería y del hilo de las costuras, según el carácter del motor. */
 const TRAJE: Record<EstiloReloj, { pintura: string; hilo: string }> = {

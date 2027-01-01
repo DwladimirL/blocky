@@ -443,7 +443,7 @@ export class Manejar {
     const a = { ...this.ajustes, manejo: this.manejo, vibra: this.puesto('vibra'), gatillos: this.puesto('gatillos') };
     const grupo = (clave: keyof AjustesManejar, titulo: string, nota: string, l: readonly (readonly [string, string])[], no = '') =>
       `<fieldset><legend>${titulo}</legend><div class="mj-op">${l.map(([v, t]) => `<label><input type="radio" name="mj-${clave}" value="${v}" ${String(a[clave]) === v ? 'checked' : ''}${v === no ? ' disabled' : ''}><span>${t}</span></label>`).join('')}</div><p data-nota="${clave}">${nota}</p></fieldset>`;
-    const desliza = (id: 'volumen' | 'raton' | keyof typeof DEL_MANDO | Ruidos, titulo: string, v: number, nota: string, de = 0, a = 200) => `<fieldset${id === 'raton' ? ' class="mj-solo-manual"' : ''}><legend>${titulo}</legend><div class="mj-de"><input type="range" name="mj-${id}" min="${de}" max="${a}" step="5" value="${Math.round(v * 100)}" aria-label="${titulo}"><output>${Math.round(v * 100)} %</output></div>${id in DEL_MANDO ? `<div class="mj-viva" data-viva="${id}" aria-hidden="true"><i></i><b></b></div>` : ''}<p>${nota}</p></fieldset>`;
+    const desliza = (id: 'volumen' | 'raton' | keyof typeof DEL_MANDO | Ruidos | 'enfoque', titulo: string, v: number, nota: string, de = 0, a = 200) => `<fieldset${id === 'raton' ? ' class="mj-solo-manual"' : ''}><legend>${titulo}</legend><div class="mj-de"><input type="range" name="mj-${id}" min="${de}" max="${a}" step="5" value="${Math.round(v * 100)}" aria-label="${titulo}"><output>${Math.round(v * 100)} %</output></div>${id in DEL_MANDO ? `<div class="mj-viva" data-viva="${id}" aria-hidden="true"><i></i><b></b></div>` : ''}<p>${nota}</p></fieldset>`;
     const hayMando = this.entrada.tiembla !== null;
     return `<header><h2>Ajustes</h2><button class="mj-b" data-mj="ajustes">Seguir</button></header>
       ${grupo('manejo', 'Modo de manejo', this.nota('manejo'), ORDEN_MANEJOS.map((k) => [k, MANEJOS[k].nombre] as const), hayRaton() ? '' : 'manual')}
@@ -466,6 +466,7 @@ export class Manejar {
       ${desliza('carroceria', 'Ruido de la carrocería', a.carroceria, 'Retumbos del piso, crujidos en los golpes, los frenos, el empujón de cada cambio y el vidrio que vibra. 0 % lo apaga.')}
       ${desliza('cabina', 'Rebote de la cabina', a.cabina, 'Lo que el sonido rebota en los vidrios y el techo. Con las ventanas abajo, más de la mitad se sale. 0 % lo apaga.')}
       ${grupo('movimiento', 'Movimiento de la cabeza', this.nota('movimiento'), [['todo', 'Normal'], ['poco', 'Poco'], ['nada', 'Quieta']])}
+      ${desliza('enfoque', 'Enfoque de la vista', a.enfoque, 'Nítido y quieto donde miras; hacia las orillas se pierde detalle y se nota más lo que tiembla el carro. Crece con la velocidad. 0 % deja todo nítido.')}
       ${grupo('calidad', 'Calidad del dibujo', this.nota('calidad'), [['auto', 'Automática'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']])}
       ${this.htmlVueltas()}
       <div class="mj-pie"><button class="mj-b" data-mj="otra">Empezar en la recta</button><button class="mj-b" data-mj="salir">Volver al motor</button></div>`;
@@ -515,7 +516,7 @@ export class Manejar {
     if (i.type === 'range') {
       const v = Number(i.value) / 100;
       if (k === 'volumen') this.casa.volumen(v);
-      else a[k as Ruidos | 'raton' | keyof typeof DEL_MANDO] = v;
+      else a[k as Ruidos | 'raton' | 'enfoque' | keyof typeof DEL_MANDO] = v;
       i.nextElementSibling!.textContent = `${i.value} %`;
     } else Object.assign(a, { [k]: k === 'automatica' || k === 'vibra' || k === 'gatillos' ? i.value === 'true' : i.value });
     if (k === 'calidad') this.escogerNivel();
@@ -580,7 +581,7 @@ export class Manejar {
     const { calidad } = this.ajustes;
     const tarda = (n: number) => {
       d.ponerNivel(n);
-      return d.tarda({ carro: this.carro!, lectura: this.lectura(), modo: this.modo, lado: this.lado, movimiento: 1, corrido: true });
+      return d.tarda({ carro: this.carro!, lectura: this.lectura(), modo: this.modo, lado: this.lado, movimiento: 1, corrido: true, enfoque: 1 });
     };
     if (calidad !== 'auto') d.ponerNivel(nivelDe(calidad));
     else {
@@ -724,7 +725,7 @@ export class Manejar {
     if (!d || !carro || this.cargando) return;
     const mueve = this.casa.calma() ? 0 : CUANTO_MUEVE[this.ajustes.movimiento];
     const lectura = this.lectura();
-    d.cuadro(this.pausa ? 0 : dt, { carro, lectura, modo: this.modo, lado: this.lado, movimiento: mueve, corrido: mueve > 0 && !this.pausa });
+    d.cuadro(this.pausa ? 0 : dt, { carro, lectura, modo: this.modo, lado: this.lado, movimiento: mueve, corrido: mueve > 0 && !this.pausa, enfoque: this.ajustes.enfoque });
     if (this.pausa) return;
     this.vigilar(dt);
     if (carro.marcha.velMs > 4) this.andando += dt;
