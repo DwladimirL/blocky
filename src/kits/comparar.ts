@@ -55,7 +55,7 @@ export function firmaDePieza(d: DefinicionPieza | undefined, p: PiezaColocada): 
     forma,
     p.malla ? resumen(p.malla) : null,
     p.esculpido ?? null,
-    rueda && [r4(rueda.radioM), r4(rueda.anchoM), p.rueda?.llantaPct ?? null],
+    rueda && [r4(rueda.radioM), r4(rueda.anchoM), p.rueda?.llantaPct ?? null, ...(p.rueda?.goma === 'deportiva' ? ['deportiva'] : [])],
     motor,
     p.helice ?? null,
     p.escape ?? null,

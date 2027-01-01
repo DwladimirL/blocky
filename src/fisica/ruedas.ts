@@ -18,6 +18,7 @@ import {
   DESLIZAMIENTO_PICO,
   factorAgarrePorAncho,
   FACTOR_GIRO_AGARRE,
+  FACTOR_GOMA_DEPORTIVA,
   FACTOR_TOPE,
   PISO_LONGITUDINAL,
   RECORRIDO_DEFECTO_M,
@@ -34,8 +35,10 @@ export interface ParametrosRueda {
   anchoM: number;
   rigidezNm: number;
   recorridoM: number;
-  /** μ del neumático: el del catálogo por el factor de su ancho (`factorAgarrePorAncho`). */
+  /** μ del neumático: el del catálogo por el factor de su ancho (`factorAgarrePorAncho`) y el de su goma. */
   agarreMu: number;
+  /** Cuánto de ese agarre vale de lado, de 0 a 1: la goma deportiva agarra más solo a lo largo, porque con más de lado un carro alto se vuelca al girar. */
+  deLado: number;
   /** Masa de la rueda con su medida, en kg (`masaRuedaPorMedidaKg`). */
   masaKg: number;
 }
@@ -85,14 +88,22 @@ export function parametrosDeRueda(def: BuscarDef, grafo: GrafoVehiculo, uid: Uid
   const stat = (clave: string) => d.stats.find((s) => s.clave === clave)?.valor;
   const base = medidaBaseDeRueda(d, p);
   const medida = medidaDeRueda(d, p);
+  const goma = d.rangosRueda && p.rueda?.goma === 'deportiva' ? FACTOR_GOMA_DEPORTIVA : 1;
   return {
     radioM: medida.radioM,
     anchoM: medida.anchoM,
     rigidezNm: stat('rigidez') ?? RIGIDEZ_DEFECTO_NM,
     recorridoM: stat('recorrido') ?? RECORRIDO_DEFECTO_M,
-    agarreMu: (stat('agarre') ?? (d.categoria === 'rueda-tren' ? AGARRE_RIEL_MU : AGARRE_DEFECTO)) * factorAgarrePorAncho(medida.anchoM, base.anchoM),
+    agarreMu: (stat('agarre') ?? (d.categoria === 'rueda-tren' ? AGARRE_RIEL_MU : AGARRE_DEFECTO)) * factorAgarrePorAncho(medida.anchoM, base.anchoM) * goma,
+    deLado: 1 / goma,
     masaKg: masaPiezaKg(d, p),
   };
+}
+
+/** El agarre (μ) de esa rueda de lado: el que limita el volante y el giro. Sin rueda, 1. */
+export function agarreDeLado(def: BuscarDef, grafo: GrafoVehiculo, uid: Uid): number {
+  const r = parametrosDeRueda(def, grafo, uid);
+  return r ? r.agarreMu * r.deLado : 1;
 }
 
 /** Lo de una rueda de tren (F8): lo de toda rueda más el alto de su pestaña, en m. undefined si la pieza no es rueda de tren. */

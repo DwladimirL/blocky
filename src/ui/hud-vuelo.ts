@@ -109,7 +109,7 @@ export interface AvisoCapacidad {
 const TITULO_CAPACIDAD: Record<LimiteCapacidad['tipo'], string> = { 'motor-ahogado': 'Motor ahogado', 'rueda-patina': 'Rueda patina' };
 const QUE_MUEVE_CAPACIDAD: Record<LimiteCapacidad['tipo'], string> = {
   'motor-ahogado': 'Sube cuando el motor pide más par del que aguanta la pieza más débil del camino; baja con un material más fuerte, más sección o menos cilindrada. Nada se rompe.',
-  'rueda-patina': 'Sube cuando llega más par a la rueda del que su agarre sostiene; baja con más peso sobre la rueda, más agarre o menos par. Nada se rompe.',
+  'rueda-patina': 'Sube cuando llega más par a la rueda del que su agarre sostiene; baja con más peso sobre la rueda, más agarre (llanta deportiva o rueda más ancha) o menos par. Nada se rompe.',
 };
 
 const esLimite = (x: unknown): x is LimiteCapacidad => {
