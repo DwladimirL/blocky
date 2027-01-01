@@ -291,8 +291,12 @@ async function nueva(navegador, viewport, mas = {}) {
     const frio = await grados();
     await p.keyboard.press('KeyG');
     await p.keyboard.press('KeyF');
-    await p.waitForTimeout(9000);
-    const caliente = await grados();
+    // Se espera al calor y no al reloj: sin tarjeta gráfica el motor va a menos de la mitad de su tiempo.
+    let caliente = frio;
+    for (let i = 0; i < 60 && caliente <= frio + 300; i++) {
+      await p.waitForTimeout(500);
+      caliente = await grados();
+    }
     afirmar(caliente > frio + 300, `con carga, el escape se calienta (${frio} → ${caliente} °C)`);
     await p.keyboard.press('KeyF');
     await p.keyboard.press('KeyL');
