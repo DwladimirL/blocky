@@ -48,6 +48,11 @@ export class Muelle {
   quieto(): void {
     this.x = this.v = 0;
   }
+  /** Un empujón de golpe: se va hasta ahí, más o menos, y vuelve (impulse response). */
+  empuja(hasta: number, hz: number, freno = FRENO_MUELLE): void {
+    const k = Math.sqrt(1 - freno * freno);
+    this.v += 2 * Math.PI * hz * hasta * Math.exp((freno / k) * Math.acos(freno));
+  }
   paso(dt: number, meta: number, hz: number, freno = FRENO_MUELLE): void {
     const w = 2 * Math.PI * hz;
     for (let q = Math.max(1, Math.ceil(dt / 0.005)), h = dt / q; q > 0; q--) {

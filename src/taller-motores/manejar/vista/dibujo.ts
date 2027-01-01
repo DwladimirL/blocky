@@ -1,17 +1,21 @@
 // Taller de motores (F21) · «Manejar»: cómo se dibuja cada cuadro. Primero el mundo, aparte y con su profundidad; luego pasa al lienzo corrido por el movimiento (motion blur), y encima va la
-// cabina, que viaja con quien maneja y queda nítida. La cabina se dibuja en su propio marco: ahí el que da vueltas es el sol, y las sombras no tiemblan lejos del origen.
+// cabina, que viaja con quien maneja. Al final, el ojo: nítido donde mira, y hacia las orillas se pierde detalle y tiembla más (`vistazo.ts`). La cabina se dibuja en su propio marco: ahí el que da vueltas es el sol, y las sombras no tiemblan lejos del origen.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Prestamo } from '../../escena';
 import type { CarroEnPista } from '../carro';
+import type { Vista } from '../desmayo';
 import type { Pista } from '../pista';
+import { Volante } from '../volante';
 import { Cabeza } from './cabeza';
-import { Cabina, OJO, materiales, type Materiales } from './cabina';
+import { Cabina, EN_RELOJES, OJO, materiales, type Materiales } from './cabina';
 import { Chasis } from './chasis';
 import { CAPA_CERCA, GIRA_CIELO, HACIA_EL_SOL, type Mundo } from './mundo';
+import { Parpados } from './parpados';
 import { Rastro } from './rastro';
 import type { Escala, Lectura } from './relojes';
 import { ORILLA_M } from './terreno';
+import { LEJOS_DEL_FOCO, Vistazo } from './vistazo';
 
 export type Modo = 'completa' | 'desnuda' | 'motor';
 export type Lado = 'adentro' | 'cofre';
@@ -23,6 +27,8 @@ interface Nivel {
   /** Muestras por punto en los bordes, y copias del corrido por movimiento. */
   bordes: number;
   corrido: number;
+  /** Copias con que se borran las orillas de la vista; 0: quedan nítidas. */
+  orilla: number;
   /** Se dibuja un espejo cada tantos cuadros. */
   espejos: number;
   sombra: number;
@@ -35,10 +41,10 @@ interface Nivel {
 const PUNTOS_MAX = 4.6e6;
 /** De más a menos. Si la máquina no alcanza, se baja de uno en uno. */
 export const NIVELES: readonly Nivel[] = [
-  { puntos: 2, mundo: 1, bordes: 4, corrido: 10, espejos: 2, sombra: 2048, sombraCabina: 2048, matas: true, nubes: 240 },
-  { puntos: 1.5, mundo: 1, bordes: 4, corrido: 8, espejos: 3, sombra: 2048, sombraCabina: 2048, matas: true, nubes: 200 },
-  { puntos: 1.25, mundo: 0.85, bordes: 4, corrido: 6, espejos: 4, sombra: 2048, sombraCabina: 1024, matas: true, nubes: 120 },
-  { puntos: 1, mundo: 0.8, bordes: 2, corrido: 0, espejos: 8, sombra: 1024, sombraCabina: 1024, matas: false, nubes: 60 },
+  { puntos: 2, mundo: 1, bordes: 4, corrido: 10, orilla: 12, espejos: 2, sombra: 2048, sombraCabina: 2048, matas: true, nubes: 240 },
+  { puntos: 1.5, mundo: 1, bordes: 4, corrido: 8, orilla: 10, espejos: 3, sombra: 2048, sombraCabina: 2048, matas: true, nubes: 200 },
+  { puntos: 1.25, mundo: 0.85, bordes: 4, corrido: 6, orilla: 7, espejos: 4, sombra: 2048, sombraCabina: 1024, matas: true, nubes: 120 },
+  { puntos: 1, mundo: 0.8, bordes: 2, corrido: 0, orilla: 0, espejos: 8, sombra: 1024, sombraCabina: 1024, matas: false, nubes: 60 },
 ];
 export type Calidad = 'auto' | 'alta' | 'media' | 'baja';
 const DE_CALIDAD: Record<Exclude<Calidad, 'auto'>, number> = { alta: 0, media: 2, baja: 3 };
@@ -55,13 +61,17 @@ const MOTOR = { z: 1.43, bajo: 0.2, ancho: 0.84, alto: 0.72, largo: 0.92, escala
 const FINAL_V = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
 const FINAL_F = `
 uniform sampler2D color; uniform sampler2D hondo; uniform mat4 antes; uniform float cuanto; varying vec2 vUv;
+${LEJOS_DEL_FOCO}
 vec3 saca( vec2 p ){ return min( texture2D( color, p ).rgb, vec3( 14.0 ) ); }
 void main(){
   vec3 c = saca( vUv );
   #if CORRIDO > 0
   vec4 p = antes * vec4( vUv * 2.0 - 1.0, texture2D( hondo, vUv ).r * 2.0 - 1.0, 1.0 );
   vec2 v = ( vUv - ( p.xy / p.w * 0.5 + 0.5 ) ) * cuanto;
-  v *= min( 1.0, 0.045 / max( length( v ), 1e-5 ) );
+  // Lo que se mira se sigue con los ojos y queda quieto; lo de las orillas pasa de largo (radial motion blur).
+  float m = lejosDelFoco( vUv );
+  v *= mix( 1.0, mix( 0.35, 1.8, m ), min( enfoque, 1.0 ) );
+  v *= min( 1.0, mix( 0.045, mix( 0.02, 0.07, m ), min( enfoque, 1.0 ) ) / max( length( v ), 1e-5 ) );
   float az = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
   c = vec3( 0.0 );
   for ( int i = 0; i < CORRIDO; i ++ ) c += saca( clamp( vUv + v * ( ( float( i ) + az ) / float( CORRIDO ) - 0.5 ), 0.001, 0.999 ) );
@@ -88,11 +98,16 @@ export interface CuadroManejo {
   /** Lo que se mueve la cabeza, de 0 a 1, y si se corre la imagen con la velocidad. */
   movimiento: number;
   corrido: boolean;
+  /** Cuánto se pierden el detalle y la quietud hacia las orillas: 0 nada, 1 lo normal, 2 el doble. */
+  enfoque: number;
+  /** «Moriste»: lo que se le va la vista; `null` si está despierto. */
+  desmayo?: Vista | null;
 }
 
 export class Dibujo {
   readonly cabina: Cabina;
   readonly cabeza: Cabeza;
+  private readonly volante = new Volante();
   private readonly M: Materiales;
   private readonly chasis: Chasis;
   private readonly rastro: Rastro;
@@ -111,8 +126,10 @@ export class Dibujo {
     return { t, c, local };
   });
   private rt: THREE.WebGLRenderTarget | null = null;
+  private readonly vistazo = new Vistazo();
+  private readonly parpados = new Parpados();
   private readonly final = new THREE.ShaderMaterial({
-    uniforms: { color: { value: null }, hondo: { value: null }, antes: { value: new THREE.Matrix4() }, cuanto: { value: 0 } },
+    uniforms: { color: { value: null }, hondo: { value: null }, antes: { value: new THREE.Matrix4() }, cuanto: { value: 0 }, ...this.vistazo.foco },
     vertexShader: FINAL_V,
     fragmentShader: FINAL_F,
     defines: { CORRIDO: 0 },
@@ -123,6 +140,8 @@ export class Dibujo {
   /** El marco del carro en la pista. */
   private readonly marco = new THREE.Matrix4();
   private readonly ojo = new THREE.Object3D();
+  /** El mismo, sacudido: así se ve la cabina. */
+  private readonly ojoCabina = new THREE.Object3D();
   private readonly previa = new THREE.Matrix4();
   private hayPrevia = false;
   private readonly medida = new THREE.Vector2(2, 2);
@@ -153,7 +172,7 @@ export class Dibujo {
     escena.add(sol, sol.target, this.cielo, foco, this.cabina.grupo, this.chasis.grupo, this.sitioMotor);
     this.camara.matrixAutoUpdate = false;
     this.camara.layers.enable(CAPA_CERCA);
-    this.ojo.rotation.order = 'YXZ';
+    this.ojo.rotation.order = this.ojoCabina.rotation.order = 'YXZ';
     this.sitioMotor.add(p.motor);
     this.acomodarMotor();
   }
@@ -203,6 +222,7 @@ export class Dibujo {
       this.final.defines.CORRIDO = q.corrido;
       this.final.needsUpdate = true;
     }
+    this.vistazo.medir(Math.floor(w * puntos), Math.floor(h * puntos), q.orilla);
     this.mundo.ponerSombra(q.sombra, q.sombra > 1024 ? 78 : 52);
     const s = this.sol.shadow;
     if (s.mapSize.x !== q.sombraCabina) {
@@ -250,6 +270,27 @@ export class Dibujo {
       ojo.rotation.set((sin ? -0.17 : -0.1) - c.baja, Math.PI + c.mira, c.ladea);
     }
     ojo.updateMatrix();
+    // El que tiembla es el carro, no el camino: la cabina se sacude alrededor de unos ojos que siguen clavados en la pista.
+    const { ojoCabina: o } = this;
+    const s = c.tiembla;
+    o.position.set(ojo.position.x + s.x, ojo.position.y + s.y, ojo.position.z);
+    o.rotation.set(ojo.rotation.x - s.baja, ojo.rotation.y, ojo.rotation.z + s.ladea);
+    o.updateMatrix();
+  }
+
+  /** A dónde mira: la pista de un segundo más adelante, o el motor si es lo que se ve. Y dónde caen los relojes, que se leen de reojo y no se borran. */
+  private mirar(dt: number, d: CuadroManejo): void {
+    const { vistazo, camara, dentro, cabeza: c } = this;
+    const v = d.carro.vMs;
+    if (d.modo === 'motor') V.set(0, -0.35, 0);
+    else {
+      V.set(...this.mundo.sobre(d.carro.sM + Math.min(60, Math.max(14, 1.1 * v)), d.carro.xM * 0.5, 0.3)).project(camara);
+      if (v < -0.5 || V.z > 1) V.set(0, 0.12, 0);
+    }
+    V2.copy(EN_RELOJES).project(dentro);
+    vistazo.mirar(dt, V, d.lado === 'cofre' || d.modo === 'motor' ? null : V2);
+    // Con la vista quieta, la secuencia es solo el fundido: nada de ver doble.
+    vistazo.cuanto(d.enfoque * d.movimiento * (d.modo === 'motor' ? 0.5 : 1), Math.abs(v), c.tiembla, d.movimiento > 0 ? (d.desmayo?.borra ?? 0) : 0);
   }
 
   cuadro(dt: number, d: CuadroManejo): void {
@@ -270,16 +311,16 @@ export class Dibujo {
       this.hayPrevia = false;
     }
     cabina.ver(d.modo, d.lado === 'cofre');
-    const ejeG = (k.marcha.atras ? -1 : 1) * k.marcha.tren.empujeG;
+    const { ejeG } = k;
     const arrastraMs = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);
     const sucio = k.raspa ? 1 : k.piso === 'pasto' ? 0.9 : k.piso === 'piano' ? 0.5 : 0;
-    this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, giraRadS: k.giraRadS, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1, gastado: k.punto.gastado }, d.movimiento);
+    this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, giraRadS: k.giraRadS, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1, gastado: k.punto.gastado, cuesta: k.punto.cuesta, choque: dt > 0 ? k.choque : null }, d.movimiento);
     this.ponerCarro(k);
     this.rastro.cuadro(dt, k);
     this.ponerOjo(d);
 
     // — Las piezas que se mueven —
-    cabina.cuadro(dt, k.ruedasRad * VUELTA_VOLANTE, d.lectura);
+    cabina.cuadro(dt, this.volante.avanzar(dt, { giro: k.ruedasRad * VUELTA_VOLANTE, flojo: k.flojo, velMs: v }, d.movimiento), d.lectura);
     if ((this.escribe -= dt) <= 0) {
       this.escribe = 0.09;
       const q = this.pista.punto(k.sM);
@@ -305,9 +346,10 @@ export class Dibujo {
     camara.matrix.multiplyMatrices(marco, this.ojo.matrix);
     camara.updateMatrixWorld(true);
     dentro.matrixAutoUpdate = false;
-    dentro.matrix.copy(this.ojo.matrix);
+    dentro.matrix.copy(this.ojoCabina.matrix);
     dentro.updateMatrixWorld(true);
     carroV.setFromMatrixPosition(marco);
+    this.mirar(dt, d);
 
     // — El mundo —
     r.autoClear = true;
@@ -355,6 +397,8 @@ export class Dibujo {
     r.autoClear = false;
     r.clearDepth();
     r.render(this.escena, dentro);
+    this.vistazo.dibujar(r);
+    this.parpados.dibujar(r, d.desmayo ?? null, aspecto);
     r.autoClear = true;
     this.van++;
   }
@@ -376,6 +420,8 @@ export class Dibujo {
   /** Empieza de nuevo desde otro sitio: lo de antes no cuenta para el corrido. */
   saltar(): void {
     this.hayPrevia = false;
+    this.vistazo.saltar();
+    this.volante.quieto();
     this.cabeza.calmar();
     this.rastro.saltar();
   }
@@ -386,6 +432,8 @@ export class Dibujo {
     this.chasis.soltar();
     this.rastro.soltar();
     this.final.dispose();
+    this.vistazo.soltar();
+    this.parpados.soltar();
     this.cuadroEntero.dispose();
     this.rt?.depthTexture?.dispose();
     this.rt?.dispose();

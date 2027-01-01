@@ -208,7 +208,7 @@ describe('el mando', () => {
 });
 
 describe('la vibración', () => {
-  const liso: LoQuePasa = { resbala: 0.3, arrastraMs: 0, abs: false, golpe: 0, patada: 0, piso: 'asfalto', baranda: false, kmh: 120 };
+  const liso: LoQuePasa = { resbala: 0.3, arrastraMs: 0, pesa: 0, flojo: 0, abs: false, golpe: 0, patada: 0, piso: 'asfalto', baranda: false, kmh: 120 };
   /** Las órdenes de tantos segundos así. */
   const van = (v: Vibra, s: number, e: Partial<LoQuePasa>) => Array.from({ length: Math.round(s * 60) }, () => v.avanzar(1 / 60, { ...liso, ...e })).filter((q) => q !== null);
 

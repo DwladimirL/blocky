@@ -8,7 +8,7 @@ const suave = (x: number): number => {
 };
 
 /** Ruido de −1 a 1 que se puede repetir. */
-class Ruido {
+export class Ruido {
   constructor(private s: number) {}
   da(): number {
     this.s = (Math.imul(this.s, 1664525) + 1013904223) | 0;
