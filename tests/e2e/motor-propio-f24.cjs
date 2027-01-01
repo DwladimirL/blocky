@@ -217,15 +217,11 @@ async function probar(nav, t) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await esperar(200);
     }
-    if (conTeclado) await tecla('z');
-    else {
-      await paso(() => tocar('.bl-marcha'));
-      await paso(() => tocar('[data-modo-marcha=manual]'));
-    }
     const de = await puesta();
     if (conTeclado) await tecla('.');
     else await paso(() => tocar('[data-marcha-subir]'));
     afirmar(await hasta((n) => window.__blocky.estado().telemetria.transmisiones[0].puesta === n, 8000, de + 1), `M27 (${modo}): ▲ sube de ${de}.ª a ${de + 1}.ª`);
+    afirmar(await page.evaluate(() => window.__blocky.estado().telemetria.transmisiones[0].modo === 'manual'), `M27 (${modo}): y pasa sola a Manual`);
     await page.keyboard.up('w');
     await foto(`8d-cambie-${modo}`);
     afirmar(pasos <= TOPE_PASOS, `criterio 2 (${modo}): ${pasos} pasos sin escribir un número (tope ${TOPE_PASOS})`);

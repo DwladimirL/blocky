@@ -41,7 +41,7 @@ button.bl-camino-fila { cursor: pointer; touch-action: manipulation; }
 .bl-camino .bl-camino-teclas { font-size: 13px; line-height: 17px; color: var(--ink-muted); }
 body[data-tactil="si"] :is(.bl-camino kbd, .bl-camino-teclas), body[data-compacto] :is(.bl-camino kbd, .bl-camino-teclas) { display: none; }
 
-.bl-camino-marcas { position: fixed; inset: 0; z-index: calc(var(--z-hud) - 1); overflow: hidden; pointer-events: none; }
+.bl-camino-marcas { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 [data-modo="manejo"] .bl-camino-marcas { display: none; }
 .bl-camino-marcas > span { position: absolute; left: 0; top: 0; }
 .bl-camino-marcas i { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; font-style: normal; font-size: 16px; color: var(--ink); }

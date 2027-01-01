@@ -1,4 +1,4 @@
-// Nodo `interfaz-informacion` (F19, `Marchas.md` v2, D-179, D-180): las marchas al manejar. La placa con la marcha y las vueltas del motor, su lista, ▲ y ▼ en Manual, y el aviso de la
+// Nodo `interfaz-informacion` (F19, `Marchas.md` v2, D-179, D-180): las marchas al manejar. La placa con la marcha y las vueltas del motor, su lista, ▲ y ▼ (en Automático, tocarlas pasa a Manual), y el aviso de la
 // transmisión (rota, por romperse, falta) bajo las cifras. Solo están si el vehículo lleva una caja de marchas. Los textos salen de funciones puras; la clase los pone en el DOM. La marcha
 // la decide `MandoMarchas` (`src/manejo/marchas.ts`): aquí solo se muestra y se pide.
 import {
@@ -271,7 +271,6 @@ export class MarchasUI {
       ['bajar', e.pedida <= REVERSA || sinReversa !== null, sinReversa ?? 'Ya está la reversa'],
     ] as const) {
       const b = this.boton(que);
-      b.hidden = !manual;
       poner(b, 'aria-disabled', no, 'true');
       b.title = no ? motivo : b.getAttribute('aria-label')!;
     }
