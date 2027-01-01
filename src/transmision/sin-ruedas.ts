@@ -50,18 +50,36 @@ export function motorSinRuedas(grafo: GrafoVehiculo, def: BuscarDef): MotorSinRu
 function mirar(grafo: GrafoVehiculo, def: BuscarDef): MotorSinRuedas | null {
   const categoria = new Map(grafo.piezas.map((p) => [p.uid, def(p.tipo)?.categoria]));
   const ruedas = new Set(grafo.piezas.filter((p) => esCategoriaRueda(categoria.get(p.uid))).map((p) => p.uid));
+  // F24 (D-205): un motor del taller de motores nunca mueve por cable. Si es el único que hay, no importa que las ruedas tengan la orden ni que haya hélice: sin transmisión no anda.
+  if (ruedas.size && ![...categoria.values()].some((c) => c === 'motor' || c === 'motor-cilindros' || c === 'cilindro')) {
+    const propio = propiosSinCamino(grafo, def)[0];
+    if (propio) return propio;
+  }
   if (!ruedas.size || [...categoria.values()].includes('helice') || algunaAcelera(grafo, ruedas)) return null;
   const conArbol = new Set(arbolesDeGiro(grafo, def).map((a) => a.motor));
   const porCable = [...grafo.piezas.filter((p) => categoria.get(p.uid) === 'motor').map((p) => p.uid), ...planTren(grafo, def).motores.filter((m) => m.modo === 'implicito').map((m) => m.uid)];
   const motor = porCable.find((m) => !conArbol.has(m));
   if (motor === undefined) return null;
+  return conFalta(grafo, def, motor);
+}
+
+/** La primera pieza que le falta a un motor sin árbol de giro. */
+function conFalta(grafo: GrafoVehiculo, def: BuscarDef, motor: Uid): MotorSinRuedas {
   const hay = new Set(grafo.piezas.flatMap((p): PapelTransmision[] => [def(p.tipo)?.piezaTransmision?.papel ?? []].flat()));
   const falta = hay.has('acople') ? 'suelto' : hay.size ? 'acople' : 'transmision';
   return { motor, falta, motivo: MOTIVO[falta] };
 }
 
+/** F24 (D-205): los motores del taller de motores que no dan a ninguna transmisión. Encienden y suenan, pero no mueven nada. Pura. */
+export function propiosSinCamino(grafo: GrafoVehiculo, def: BuscarDef): MotorSinRuedas[] {
+  const propios = grafo.piezas.filter((p) => p.motorPropio && def(p.tipo)?.categoria === 'motor-propio');
+  if (!propios.length) return [];
+  const conArbol = new Set(arbolesDeGiro(grafo, def).map((a) => a.motor));
+  return propios.filter((p) => !conArbol.has(p.uid)).map((p) => conFalta(grafo, def, p.uid));
+}
+
 /** ¿Hay piezas de transmisión y ningún motor que las mueva? (BL-T19-ARREGLOS, criterio 3). Pura. */
 export function faltaMotor(grafo: GrafoVehiculo, def: BuscarDef): boolean {
   const defs = grafo.piezas.map((p) => def(p.tipo));
-  return defs.some((d) => d?.piezaTransmision) && !defs.some((d) => d?.categoria === 'motor' || d?.categoria === 'motor-cilindros') && !motoresArmados(grafoSinBridas(grafo), def).length;
+  return defs.some((d) => d?.piezaTransmision) && !defs.some((d) => d?.categoria === 'motor' || d?.categoria === 'motor-cilindros' || d?.categoria === 'motor-propio') && !motoresArmados(grafoSinBridas(grafo), def).length;
 }

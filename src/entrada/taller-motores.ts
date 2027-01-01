@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` · taller de motores (F21): teclas → acciones abstractas. La pantalla no lee teclas: recibe estas acciones y ejes de gas, freno y óxido nitroso de 0 a 1.
 // Al perder el foco, todos vuelven a 0.
 
-export type AccionMotor = 'encender' | 'subir' | 'bajar' | 'salida' | 'camara-lenta' | 'comparar' | 'fijar' | 'llamas' | 'limite' | 'muestra' | 'grafica' | 'salir';
+export type AccionMotor = 'encender' | 'subir' | 'bajar' | 'salida' | 'camara-lenta' | 'comparar' | 'fijar' | 'llamas' | 'limite' | 'carro' | 'muestra' | 'grafica' | 'salir';
 
 export type EjeMotor = 'gas' | 'freno' | 'nitroso';
 
@@ -23,6 +23,7 @@ export const TECLAS_MOTOR: Readonly<Record<string, AccionMotor | EjeMotor>> = {
   KeyG: 'llamas',
   KeyX: 'limite',
   KeyN: 'nitroso',
+  KeyV: 'carro',
   // En «Crear sonido».
   KeyP: 'muestra',
   KeyH: 'grafica',
@@ -32,6 +33,8 @@ export const TECLAS_MOTOR: Readonly<Record<string, AccionMotor | EjeMotor>> = {
 export interface OyenteMotor {
   accion(a: AccionMotor): void;
   eje(eje: EjeMotor, valor: number): void;
+  /** Pegaron un texto fuera de un cuadro de escribir. */
+  pegar?(texto: string): void;
 }
 
 const esEje = (a: AccionMotor | EjeMotor): a is EjeMotor => a === 'gas' || a === 'freno' || a === 'nitroso';
@@ -68,12 +71,20 @@ export function conectarTeclasMotor(oyente: OyenteMotor, ventana: Window = windo
     oyente.eje('freno', 0);
     oyente.eje('nitroso', 0);
   };
+  const pega = (e: ClipboardEvent) => {
+    const t = e.target as Element | null;
+    const texto = e.clipboardData?.getData('text/plain');
+    if (!texto || t?.closest?.('input, textarea, [contenteditable]')) return;
+    oyente.pegar?.(texto);
+  };
   ventana.addEventListener('keydown', baja);
+  ventana.addEventListener('paste', pega);
   ventana.addEventListener('keyup', sube);
   ventana.addEventListener('blur', suelta);
   ventana.document.addEventListener('visibilitychange', suelta);
   return () => {
     ventana.removeEventListener('keydown', baja);
+    ventana.removeEventListener('paste', pega);
     ventana.removeEventListener('keyup', sube);
     ventana.removeEventListener('blur', suelta);
     ventana.document.removeEventListener('visibilitychange', suelta);

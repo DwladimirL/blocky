@@ -217,6 +217,8 @@ export class TapaCorte {
 
   /** La malla de la pieza y lo que lleva puesto encima, si cada cuerpo se cierra. null: la pieza está abierta. Un adorno abierto (el aro de un agujero) no cuenta. */
   private cuerposDe(malla: Mesh): Cuerpo[] | null {
+    // Un motor propio se corta sin tapa: su malla es la caja que lo rodea, que no se ve, y adentro hay cien piezas.
+    if (malla.userData.conMotorPropio) return null;
     const r: Cuerpo[] = [];
     malla.updateMatrixWorld(true);
     let abierta = false;

@@ -39,28 +39,47 @@ export function usoLlantas(e: Empuje, agarre: number, patinaMs = 0): { delante: 
   };
 }
 
-class Muelle {
+/** Algo que llega tarde a donde lo mandan, se pasa un poco y se asienta. */
+export class Muelle {
   x = 0;
   private v = 0;
-  paso(dt: number, meta: number, hz: number): void {
+  quieto(): void {
+    this.x = this.v = 0;
+  }
+  paso(dt: number, meta: number, hz: number, freno = FRENO_MUELLE): void {
     const w = 2 * Math.PI * hz;
     for (let q = Math.max(1, Math.ceil(dt / 0.005)), h = dt / q; q > 0; q--) {
-      this.v += (w * w * (meta - this.x) - 2 * FRENO_MUELLE * w * this.v) * h;
+      this.v += (w * w * (meta - this.x) - 2 * freno * w * this.v) * h;
       this.x += this.v * h;
     }
   }
 }
 
+/** Lo que hace falta saber de un carro para mecerlo. */
+export interface Mece {
+  cabeceo: number;
+  ladeo: number;
+  meceHz: { cabeceo: number; ladeo: number };
+  amortigua: number;
+}
+/** Un deportivo corriente de 1500 kg: más peso, más lento se mece. */
+const meceCorriente = (masaKg: number): Mece => {
+  const k = Math.sqrt(1500 / Math.max(200, masaKg));
+  return { cabeceo: CABECEO_POR_G, ladeo: LADEO_POR_G, meceHz: { cabeceo: MECE_HZ.cabeceo * k, ladeo: MECE_HZ.ladeo * k }, amortigua: FRENO_MUELLE };
+};
+
 /** Cómo se mece la carrocería sobre sus resortes: llega tarde, se pasa un poco y se asienta. */
 export class PesoCarro {
   private readonly c = new Muelle();
   private readonly l = new Muelle();
-  /** Más peso, más lento se mece. */
-  constructor(private readonly masaKg = 1500) {}
+  private readonly m: Mece;
+  constructor(como: number | Mece = 1500) {
+    this.m = typeof como === 'number' ? meceCorriente(como) : como;
+  }
   avanzar(dt: number, e: Empuje): void {
-    const k = Math.sqrt(1500 / Math.max(200, this.masaKg));
-    this.c.paso(dt, e.ejeG * CABECEO_POR_G * RAD, MECE_HZ.cabeceo * k);
-    this.l.paso(dt, e.ladoG * LADEO_POR_G * RAD, MECE_HZ.ladeo * k);
+    const { m } = this;
+    this.c.paso(dt, e.ejeG * m.cabeceo * RAD, m.meceHz.cabeceo, m.amortigua);
+    this.l.paso(dt, e.ladoG * m.ladeo * RAD, m.meceHz.ladeo, m.amortigua);
   }
   /** En radianes: positivo levanta la nariz (se sienta), negativo la clava. */
   get cabeceo(): number {

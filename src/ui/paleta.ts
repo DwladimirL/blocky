@@ -32,6 +32,15 @@ export interface MiaEnPaleta {
   descripcion: string;
 }
 export const PREFIJO_MIA = 'ensamble:';
+/** F24: un motor guardado o de fábrica (`motor:mio:<nombre>`). */
+export const PREFIJO_MOTOR = 'motor:';
+
+/** F24: quien usa el campo para buscar en lo suyo («Todos los motores»). Mientras lo tiene, lo escrito y las teclas son suyas. */
+export interface InquilinoDelCampo {
+  buscar(texto: string): void;
+  tecla(e: KeyboardEvent): void;
+  cerrar(): void;
+}
 
 /** El almacenamiento del navegador, o null si no deja usarlo (modo privado). */
 export function almacenDelNavegador(): Pick<Storage, 'getItem' | 'setItem'> | null {
@@ -173,6 +182,7 @@ export function resultadosEn(indice: IndicePaleta, texto: string, enMesa: boolea
 /** La segunda línea de un resultado: que abre la mesa, por qué palabra salió o su grupo. Pura. */
 export function detalleDeResultado(r: ResultadoPaleta, enMesa: boolean): string {
   if (r.entrada.mesa && !enMesa) return 'Pieza chica · abre la mesa';
+  if (r.entrada.detalle) return r.entrada.detalle;
   if (r.por) return `también «${r.por}»`;
   return r.entrada.mesa ? GRUPOS_MESA[r.entrada.mesa] : GRUPOS_PALETA[r.entrada.grupo].nombre;
 }
@@ -207,6 +217,8 @@ export class PaletaConBuscador {
   private readonly medirMas: () => void;
   private readonly prefijo = `bl-res${++serie}`;
   private mias: EntradaPaleta[] = [];
+  private motores: readonly EntradaPaleta[] = [];
+  private inquilino: InquilinoDelCampo | null = null;
   private miasLeidas = false;
   private sinMias = false;
   private indice!: IndicePaleta;
@@ -249,7 +261,12 @@ export class PaletaConBuscador {
       if (this.abierta && e.target !== this.campo) e.preventDefault();
     });
     nav.addEventListener('focusout', (e) => {
-      if (this.abierta && !this.campo.value && !nav.contains(e.relatedTarget as Node | null)) this.cerrar();
+      if (!this.abierta || this.campo.value || nav.contains(e.relatedTarget as Node | null)) return;
+      if (!this.inquilino) return this.cerrar();
+      if (document.body.dataset.clase !== 'A') return;
+      delete this.nav.dataset.buscando;
+      this.borrar.hidden = true;
+      this.medirMas();
     });
     const medir = () => this.medirTeclado();
     window.visualViewport?.addEventListener('resize', medir);
@@ -272,6 +289,7 @@ export class PaletaConBuscador {
 
   /** Borra lo escrito, suelta el campo y vuelve a la lista de siempre. */
   cerrar(): void {
+    if (this.inquilino) return this.inquilino.cerrar();
     if (!this.abierta) return;
     delete this.nav.dataset.buscando;
     this.campo.value = '';
@@ -290,6 +308,28 @@ export class PaletaConBuscador {
     this.rehacerIndice();
     this.pintarFichas();
     if (this.campo.value) this.buscar();
+  }
+
+  /** F24: los motores guardados, para que salgan al buscar. Van primero: a igual parecido, gana el del jugador. */
+  fijarMotores(motores: readonly EntradaPaleta[]): void {
+    this.motores = motores;
+    this.rehacerIndice();
+    if (this.campo.value && !this.inquilino) this.buscar();
+  }
+
+  /** F24: presta el campo, o lo devuelve (null) y cierra el buscador. El rótulo del campo lo cambia y lo repone quien lo toma. */
+  prestar(a: InquilinoDelCampo | null): void {
+    this.inquilino = null;
+    this.cerrar();
+    this.inquilino = a;
+    this.lista.hidden = a !== null;
+    // En la columna ancha, la lista cabe tal cual; en la tira de abajo, sube a la columna del buscador.
+    if (a && document.body.dataset.clase !== 'A') this.abrir();
+    this.medirMas();
+  }
+  /** Lo que hay en la lista cambió desde afuera: la cuenta «+N» se mide otra vez. */
+  medir(): void {
+    this.medirMas();
   }
 
   /** Con un kit abierto, «Mis piezas» no se ve ni sale al buscar. */
@@ -311,13 +351,13 @@ export class PaletaConBuscador {
   }
 
   private rehacerIndice(): void {
-    const todas = this.sinMias ? this.op.entradas : [...this.op.entradas, ...this.mias];
+    const todas = this.sinMias ? this.op.entradas : [...this.motores, ...this.op.entradas, ...this.mias];
     this.indice = indiceDePaleta(todas);
     this.porId = new Map(todas.map((e) => [e.id, e]));
   }
 
   private icono(e: EntradaPaleta): string {
-    return e.grupo === 'mias' ? ICONO_MIA : this.op.icono(e.id);
+    return e.icono ?? (e.grupo === 'mias' ? ICONO_MIA : this.op.icono(e.id));
   }
 
   // — Favoritas y recientes —
@@ -388,6 +428,7 @@ export class PaletaConBuscador {
 
   private buscar(): void {
     const texto = this.campo.value.trim();
+    if (this.inquilino) return this.inquilino.buscar(texto);
     this.lista.hidden = texto !== '';
     this.resultados.hidden = texto === '';
     this.campo.setAttribute('aria-expanded', String(texto !== ''));
@@ -417,7 +458,7 @@ export class PaletaConBuscador {
 
   private htmlResultado(r: ResultadoPaleta, i: number): string {
     const { id, nombre } = r.entrada;
-    return `<div class="bl-paleta-res" role="presentation"><button type="button" role="option" class="bl-paleta-res__pieza" id="${this.prefijo}-${i}" data-tomar="${escapar(id)}" data-prueba="res-${escapar(id)}" aria-selected="false" tabindex="-1"><span class="bl-paleta-res__icono" aria-hidden="true">${this.icono(r.entrada)}</span><span class="bl-paleta-res__texto"><b>${escapar(nombre)}</b><small>${escapar(detalleDeResultado(r, this.op.enMesa))}</small></span></button><button type="button" class="bl-paleta-estrella" data-estrella="${escapar(id)}" tabindex="-1">${ESTRELLA}</button></div>`;
+    return `<div class="bl-paleta-res" role="presentation"><button type="button" role="option" class="bl-paleta-res__pieza" id="${this.prefijo}-${i}" data-tomar="${escapar(id)}" data-prueba="res-${escapar(id)}" aria-selected="false" tabindex="-1"><span class="bl-paleta-res__icono" aria-hidden="true">${this.icono(r.entrada)}</span><span class="bl-paleta-res__texto"><b>${escapar(nombre)}</b><small>${escapar(detalleDeResultado(r, this.op.enMesa))}</small></span></button>${id.startsWith(PREFIJO_MOTOR) ? '' : `<button type="button" class="bl-paleta-estrella" data-estrella="${escapar(id)}" tabindex="-1">${ESTRELLA}</button>`}</div>`;
   }
 
   private htmlNada(texto: string, afuera: EntradaPaleta | null): string {
@@ -474,6 +515,10 @@ export class PaletaConBuscador {
 
   private alTeclear(e: KeyboardEvent): void {
     const t = e.target as HTMLElement;
+    if (this.inquilino && !t.matches('.bl-izq-pestana')) {
+      if (t === this.campo) e.stopPropagation();
+      return e.isComposing ? undefined : this.inquilino.tecla(e);
+    }
     const enLista = t.matches('.bl-herramienta');
     // En la lista de siempre las teclas siguen siendo del taller. En lo del buscador, nunca le llegan.
     if (enLista && !this.abierta) return;

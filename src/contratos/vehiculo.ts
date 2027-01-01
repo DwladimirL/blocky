@@ -18,6 +18,7 @@ import type { PasosPieza } from './pasos';
 import { pasosConCotasQueValen, problemaDePasos } from './pasos';
 import type { RelacionPosicion } from './relaciones';
 import { relacionesAlDia, relacionesQueValen } from './relaciones';
+import type { DescarteF24, MotorPropio, MotorPropioRoto } from './motor-propio';
 
 // F5 (D-38): el nombre de una pieza y el validador de la lógica viven en sus archivos y se reexportan aquí, que es donde se busca todo lo del grafo.
 export { nombrePieza, nombresDePiezas, nombrePiezaBienFormado, normalizarNombre, uidDePiezaPorNombre, LARGO_MAX_NOMBRE_PIEZA } from './nombres';
@@ -195,6 +196,13 @@ export interface PiezaColocada {
    * pieza lleva `rasgos` o `pasos`, nunca los dos. Uno mal armado se quita al leer el plano (`descartarF20MalArmado`) y la pieza conserva su malla.
    */
   pasos?: PasosPieza;
+  /**
+   * F24 (D-202, campo añadido, opcional; `VERSION_GRAFO` sigue en 1): el motor que se armó en el taller de motores, copiado entero. Solo en la pieza `motor-propio`; ausente, la pieza está
+   * sin motor: no empuja ni suena. Uno que no vale se quita al leer el plano (`descartarF24MalArmado` de `src/motor-propio/limpiar.ts`) y la pieza queda.
+   */
+  motorPropio?: MotorPropio;
+  /** F24 (D-207): el motor se rompió en una prueba. Lo escribe `ModeloVehiculo` con el daño de la prueba y lo quita «Reparar»; la copia de `motorPropio` no cambia. */
+  motorPropioRoto?: MotorPropioRoto;
 }
 
 /**
@@ -803,6 +811,8 @@ export type ResultadoLectura =
       descartesF19?: DescarteF19[];
       /** F20, F22 y F23: lo que se quitó de las relaciones, el color, el acabado, los pasos y las cotas, con su motivo (`motivoDescartesF20`). */
       descartesF20?: DescarteF20[];
+      /** F24 (D-202): lo que se quitó de los motores propios, con su motivo (`motivoDescartesF24` de `motor-propio.ts`). */
+      descartesF24?: DescarteF24[];
       /** true si el plano traía una lógica mal armada: se abrió sin ella (`grafo.logica` ausente). Va junto a `UID_LOGICA_DESCARTADA` en `camposDescartados`. */
       logicaDescartada?: boolean;
       /**

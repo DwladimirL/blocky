@@ -77,7 +77,7 @@ async function probar(nav, t) {
 
   const primero = await page.evaluate(() =>
     [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')]
-      .filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], .bl-arbol, .bl-insp-sec, .bl-diag'))
+      .filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-mot], [data-motor], .bl-arbol, .bl-insp-sec, .bl-diag'))
       .map((e) => e.dataset.prueba ?? e.dataset.accion ?? e.textContent.trim())
       .filter((n) => !n.startsWith('≈')),
   );

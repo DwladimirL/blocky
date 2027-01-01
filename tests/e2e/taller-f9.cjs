@@ -42,7 +42,7 @@ function listarPrimerNivel() {
   for (const el of document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')) {
     if (!vis(el)) continue;
     // Las piezas del catálogo son contenido, no puntos de entrada (Boceto es una pieza más: `data-pieza="boceto"`).
-    if (el.closest('.bl-paleta [data-pieza]') || el.matches('[data-pieza]')) continue;
+    if (el.closest('.bl-paleta [data-pieza], .bl-paleta [data-mot], .bl-paleta [data-motor]') || el.matches('[data-pieza]')) continue;
     // Las piezas de la pestaña «Ensambles» tampoco (no se ven en reposo, por si acaso).
     if (el.closest('.bl-paleta [data-ensamble]')) continue;
     // F20 (D-188, D-192): ni las filas del árbol, ni la fila «Mis piezas» de la lista de Piezas, ni las secciones y cifras de dentro del panel derecho.

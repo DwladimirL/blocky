@@ -23,6 +23,12 @@ export function entornoNavegador(): EntornoSonido {
   return { crearContexto: () => (Ctor ? new Ctor() : null), almacen };
 }
 
+/** Por dónde suena lo que arma sus propios nodos (F24, los motores propios): el contexto del juego y su volumen general. */
+export interface SalidaSonido {
+  ac: BaseAudioContext;
+  destino: AudioNode;
+}
+
 interface Voces {
   ac: AudioContext;
   general: GainNode;
@@ -51,6 +57,12 @@ export class Sonido {
   /** true si el `AudioContext` ya existe (hubo gesto y no está en silencio). */
   get activo(): boolean {
     return this.voces !== null;
+  }
+
+  /** Por dónde sonar ahora; null si no se oiría nada: en silencio, antes del primer gesto o con el audio suspendido por el navegador. */
+  get salida(): SalidaSonido | null {
+    const v = this.voces;
+    return v && !this.pref.silencio && v.ac.state === 'running' ? { ac: v.ac, destino: v.general } : null;
   }
 
   /** Avisa cada cambio de volumen o silencio (el botón se pone al día). Devuelve cómo dejar de oír. */

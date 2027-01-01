@@ -25,6 +25,7 @@ import { fantasmaGemelo } from '../simetria';
 import type { EjeGiro } from '../giro';
 import { EJES_GIRO, girarPieza, sumarGiro } from '../giro';
 import { candidataLibre } from '../libre';
+import { sinSitioParaMotores } from '../motor-propio';
 import { configuracionInicial } from '../actuador';
 import { nombrePieza } from '../../contratos/nombres';
 import { BOTONES_VISTA } from '../../contratos/entrada';
@@ -374,6 +375,8 @@ export abstract class TallerColocar extends TallerMano {
         if (!this.conMano) this.oyentes.alAviso(`No se puede colocar: ${c.motivo ?? 'posición inválida'}.`);
         return;
       }
+      const lleno = sinSitioParaMotores(this.modelo.vista, [c.pieza]);
+      if (lleno) return this.oyentes.alAviso(lleno);
       const guia = this.conEncaje ? this.guiaMano : null;
       const guiada = this.guiada;
       this.candidata = null;
@@ -385,6 +388,7 @@ export abstract class TallerColocar extends TallerMano {
       const pieza = inicial ? { ...c.pieza, actuador: inicial } : c.pieza;
       // F17: la biela que llega a un pistón ya puesto lo corre por su cilindro; las dos cosas son un solo paso.
       if ((c as CandidataMano).mueve) this.modelo.aplicarConNombre(grafoConMano(this.modelo.vista as GrafoVehiculo, { ...c, pieza }), 'Colocar pieza');
+      else if (pieza.motorPropio && this.alPonerMotor) this.modelo.aplicarConNombre(this.alPonerMotor(grafoConMano(this.modelo.vista as GrafoVehiculo, { ...c, pieza }), pieza.uid, this.def), 'Colocar motor');
       else this.modelo.colocar(pieza, c.uniones, c.controles);
       // BL-T11-DEUDA (`EncajeSuperficie.md` ES3): la pieza recién puesta queda elegida y la barra muestra sus acciones (en la grilla, con encaje y con
       // espejo: se elige la que se puso, no su gemela). La pieza sigue en la mano para poner otra; Esc la suelta y deja lo elegido. Elegir no es un paso
@@ -392,10 +396,10 @@ export abstract class TallerColocar extends TallerMano {
       const elegida = eleccionTrasColocar(this.modelo.grafo, c.pieza.uid);
       // F16 (`Encajar.md`): encajada en un conector, o soltada tras arrastrarla, la mano queda vacía. Puesta con «Colocar», Intro o un clic en la cuadrícula o
       // en la superficie sigue en la mano para poner otra, como desde F11.
-      if (elegida && (guia === 'conector' || fuente === 'arrastre' || guiada)) this.elegir(null);
+      if (elegida && (guia === 'conector' || fuente === 'arrastre' || guiada || pieza.motorPropio)) this.elegir(null);
       else if (this.conMano) this.volverALaMano();
       // La que puso la guía no queda elegida: su barra y sus asas taparían el lugar de la que sigue.
-      if (elegida) this.sel.elegir(guiada ? { tipo: 'nada' } : elegida);
+      if (elegida) this.sel.elegir(guiada || pieza.motorPropio ? { tipo: 'nada' } : elegida);
       if (elegida && guia && guia !== 'superficie' && c.objetivo) this.avisarEncaje(c, guia);
       return;
     }

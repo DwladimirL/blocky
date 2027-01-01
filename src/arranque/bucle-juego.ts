@@ -12,10 +12,12 @@ import { registrarAudio } from '../audio/registro';
 import { registrarTelemetria } from '../telemetria/registro';
 import { AVISO_SIN_MOTOR, avisoDeTransmision, avisoSinTransmision, MarchasUI, type AvisoTransmision, MOTIVO_SIN_CAMINO } from '../ui/marchas';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
-import { faltaMotor, motorSinRuedas } from '../transmision';
+import { faltaMotor, motorSinRuedas, propiosSinCamino } from '../transmision';
 import { MOTIVO_REVERSA, MOTIVO_SIN_REVERSA } from '../manejo/marchas';
 import type { Grabacion } from '../manejo/repeticion/grabadora';
 import { AvisoQuieto, MotorPruebaUI, type EstadoMotorPrueba } from '../ui/motor-prueba';
+import type { EstadosDeCuadro } from './motor-propio';
+import { gancho } from '../ui/motor-propio/gancho';
 import { conjuntoEnBanco } from './prueba';
 
 /** F12: el aviso de banda A1 de un evento de la cinta (misma forma que los de los objetos). Pura. */
@@ -113,13 +115,12 @@ function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) =
     if (motivo) ui.aviso(motivo);
     pintar(p);
   };
-  const pulsar = (b: 'marchaSubir' | 'marchaBajar' | 'subirNivel') => () => entrada.pulsarUnaVez(b, ctx.esTactil() ? 'toque' : 'raton');
+  const pulsar = (b: 'marchaSubir' | 'marchaBajar') => () => entrada.pulsarUnaVez(b, ctx.esTactil() ? 'toque' : 'raton');
   const pantalla = new MarchasUI(ctx.raiz, {
     subir: pulsar('marchaSubir'),
     bajar: pulsar('marchaBajar'),
     poner: (n) => pedir((p) => p.marchas.pedir(n)),
     modo: (m) => pedir((p) => (p.marchas.fijarModo(m), null)),
-    alTaller: pulsar('subirNivel'),
     decir: (motivo) => ui.aviso(motivo),
     motivoReversa: MOTIVO_REVERSA,
     motivoSinReversa: MOTIVO_SIN_REVERSA,
@@ -147,6 +148,7 @@ function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) =
     const t = prueba ? deCaja(prueba) : undefined;
     const pide = t && prueba!.marchas.pedidaDe(t.motor);
     // Lo pedido se ve ya, sin esperar al paso siguiente de la física.
+    if (prueba) aviso = gancho.de?.aviso(prueba, ctx.motorPropio?.estados ?? [], aviso) ?? aviso;
     pantalla.mostrar(t ? { t: pide ? { ...t, modo: pide.modo } : t, pedida: t.falta ? t.puesta : (pide?.pedida ?? t.puesta), rpmCorte: prueba!.marchas.rpmCorteDe(t.motor) ?? 0, parado: prueba!.marchas.parado, sinReversa: prueba!.marchas.sinReversaDe(t.motor) } : null, aviso);
   }
   return {
@@ -156,7 +158,8 @@ function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) =
         cerca = null;
         const piezas = ctx.pruebaGrafo?.piezas ?? [];
         const deCamino = (prueba.telemetria.transmisiones ?? []).flatMap((t) => (t.falta ? [t.falta.pieza] : []));
-        const sinRuedas = motorSinRuedas(prueba.unido, def);
+        // F24 (D-205): junto a otro que sí anda, un motor propio sin transmisión también dice lo que le falta.
+        const sinRuedas = motorSinRuedas(prueba.unido, def) ?? propiosSinCamino(prueba.unido, def)[0] ?? null;
         sinTransmision = avisoSinTransmision(sinRuedas) ?? (faltaMotor(prueba.unido, def) ? AVISO_SIN_MOTOR : null);
         if (sinRuedas) deCamino.push(sinRuedas.motor);
         ui.fijarPiezasTransmision(new Set([...deCamino, ...piezas.filter((p) => def(p.tipo)?.piezaTransmision).map((p) => p.uid)]));
@@ -171,6 +174,8 @@ export function registrarBucle(ctx: Contexto): void {
   const { raiz, escena, entrada, medidor, def, ui, taller, panelBanco, modoVia, pantallaConvoy, gestoGizmo } = ctx;
   let cuadro = 0;
   const baseFps = new BaseFps();
+  // Lo puso `registrarMotorPropio`, que va antes en `main.ts`.
+  const propios = ctx.motorPropio as EstadosDeCuadro;
   // BL-MJ-3: el sonido sigue a la telemetría en cada cuadro de dibujo (motor, viento, cinta y golpes).
   const sonarCuadro = registrarAudio(ctx);
   // BL-MJ-9: la telemetría muestrea la prueba cada 100 ms (búfer de 5 min) y pone al día su panel de gráficas.
@@ -226,7 +231,7 @@ export function registrarBucle(ctx: Contexto): void {
         return;
       }
       ctx.capas?.procesar(a);
-      if (a.pulsados.verPorDentro && hayMotorPorVer(ctx)) escena.verPorDentro = !escena.verPorDentro;
+      if (a.pulsados.verPorDentro && hayMotorPorVer(ctx)) escena.alternarVerPorDentro();
       if (ctx.prueba) {
         // F15: en pausa al volver de la repetición, el vehículo no recibe mandos.
         if (!ctx.repeticion?.enPausa) ctx.prueba.fijarAcciones(a);
@@ -243,6 +248,8 @@ export function registrarBucle(ctx: Contexto): void {
       const ahora = performance.now();
       medidor.marcar(ahora);
       const repe = ctx.repeticion;
+      // F24 (D-204): los motores propios de este cuadro, antes de que los lean el dibujo y el sonido. La repetición y la pausa no los mueven.
+      propios.poner(prueba, !!repe?.detenida);
       if (repe?.abierta) {
         // F15: la escena la mueve el reproductor. Ni física, ni telemetría, ni avisos; el sonido calla solo.
         repe.cuadro(dt);
@@ -257,6 +264,7 @@ export function registrarBucle(ctx: Contexto): void {
         conMotorUI = false;
         motorUI.mostrar(null);
         marchas.hud(null);
+        gancho.de?.hud(null, []);
       }
       const enPausa = !!repe?.enPausa;
       // En pausa se dibuja el último paso, quieto (`alfa` seguiría moviéndose entre los dos últimos).
@@ -275,6 +283,7 @@ export function registrarBucle(ctx: Contexto): void {
       else if (prueba) cuadroF12(ctx, prueba, dt, baseFps);
       else if (ctx.f12) baseFps.taller(medidor.fps);
       ctx.cuadroGizmo();
+      escena.moverMotoresPropios(propios.estados);
       escena.dibujar();
       ctx.seguirGizmo();
       if (prueba && ahora - ultimoHud > 100) {
@@ -284,6 +293,7 @@ export function registrarBucle(ctx: Contexto): void {
         conMotorUI = true;
         motorUI.mostrar(estadoDeMotores(ctx, prueba, quieto, ahora));
         marchas.hud(prueba);
+        gancho.de?.hud(prueba, propios.estados);
         // F12: la banda de avisos sigue el borde de abajo del HUD (su alto cambia con sus avisos).
         ctx.bandaAvisos?.colocar();
         ctx.toquePrueba?.refrescar();

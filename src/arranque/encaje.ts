@@ -10,6 +10,7 @@ import { masaDePiezasKg } from '../ensambles/guardar';
 import { FPS_BAJAR, FPS_SUBIR } from '../rendimiento/calidad';
 import { formatear } from '../ui/cifras';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
+import { gancho } from '../ui/motor-propio/gancho';
 import { BarraMano, CifrasDeMano, textoEncajada, textoPlaca } from '../ui/mano-encaje';
 import { textoLazo } from '../editor/motor-chico/lugar';
 import { TIPO_CONJUNTO } from '../editor/mesa/montar';
@@ -54,7 +55,10 @@ export function registrarEncaje(ctx: Contexto): void {
     libre: () => taller.fijarLibre(true),
     unirAMano: () => taller.unirAMano(),
     elegirConector: (i) => taller.elegirEncaje(i),
-    arreglar: () => vista?.arreglo && taller.medirEnMano(vista.arreglo.medida, vista.arreglo.valor),
+    arreglar: () => {
+      if (taller.motorEnMano) gancho.de?.arreglar();
+      else if (vista?.arreglo) taller.medirEnMano(vista.arreglo.medida, vista.arreglo.valor);
+    },
   });
   const cifras = new CifrasDeMano(() => raiz.querySelector('[data-prueba="panel-stats"]'));
   let relojCifras = 0;
@@ -75,12 +79,14 @@ export function registrarEncaje(ctx: Contexto): void {
     alMano: (mano) => {
       // F17 (D-148): un conjunto entero en la mano no viene del portapapeles, y su «no» lo dice quien lo monta.
       const conjunto = mano?.tipo === TIPO_CONJUNTO;
-      const v = mano && conjunto ? { ...mano, pegando: false } : mano;
+      // F24 (M9, M10): un motor propio dice si cabe, hacia dónde va la caja y cuánto hay que subirlo.
+      const motor = mano && (gancho.de?.placa(mano) ?? null);
+      const v = mano && conjunto ? { ...mano, pegando: false } : mano && motor ? { ...mano, arreglo: motor.arreglo === null ? null : { medida: '', valor: 0, texto: motor.arreglo } } : mano;
       vista = v;
       const no = conjunto ? taller.motivoDeMontaje : null;
       const g = modelo.vista as GrafoVehiculo;
       const puesta = v && ((v.conectores ?? 0) > 1 || (v.tipo === TIPO_DE_PAPEL.piston && v.encaje.estado === 'conector')) ? v.encaje.candidatos[v.encaje.elegido ?? 0]?.puesta.pieza : undefined;
-      barra.mostrar(v, v && no ? { icono: 'no', texto: no.texto, motivo: no.motivo as 'choca' } : v && textoPlaca(v, { hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(g, def, uid), peso: v.chica && !conjunto && taller.piezaDeMano ? `${formatear(masaDePiezasKg([{ ...taller.piezaDeMano, uid: '', posicion: [0, 0, 0], rotacion: [0, 0, 0], enGrilla: false }], def), 1)} kg` : null, antes: vaAntes(v.tipo), lazo: puesta === undefined ? null : textoLazo(g, def, v.tipo, puesta), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
+      barra.mostrar(v, v && no ? { icono: 'no', texto: no.texto, motivo: no.motivo as 'choca' } : motor ? motor.placa : v && textoPlaca(v, { hayPiezas: modelo.vista.piezas.length > 0, forma: taller.formaDeEncajar, nombreDe: (uid) => nombreCortoDe(g, def, uid), peso: v.chica && !conjunto && taller.piezaDeMano ? `${formatear(masaDePiezasKg([{ ...taller.piezaDeMano, uid: '', posicion: [0, 0, 0], rotacion: [0, 0, 0], enGrilla: false }], def), 1)} kg` : null, antes: vaAntes(v.tipo), lazo: puesta === undefined ? null : textoLazo(g, def, v.tipo, puesta), nombrePropio: (uid) => !!modelo.vista.piezas.find((p) => p.uid === uid)?.nombre }));
       if (v) barra.tomarFoco();
       pedirCifras();
       ctx.alCambiarCandidata();

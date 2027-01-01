@@ -156,6 +156,25 @@ describe('cargador', () => {
     expect([a, b, d].map((x) => x.importar.mock.calls.length)).toEqual([1, 0, 1]);
   });
 
+  it('F24 (D-210): uno a pedido no baja por adelantado ni hace esperar a `todoCargado`; al pedirlo, abre como los demás', async () => {
+    const [a, b] = [porContestar(), porContestar()];
+    const motor = c.crearTrozoAPedido('el motor', a.importar);
+    c.crearTrozo('x', b.importar);
+    c.precargarProntos();
+    void c.precargarTrozos();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(c.todoCargado()).toBe(false);
+    b.pedidos[0]!.llega('x');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(a.importar).not.toHaveBeenCalled();
+    expect(c.todoCargado()).toBe(true);
+    const abrir = vi.fn();
+    c.abrirTrozo(motor, abrir);
+    a.pedidos[0]!.llega('motor');
+    await turno();
+    expect(abrir).toHaveBeenCalledWith('motor');
+  });
+
   it('con el ahorro de datos puesto no precarga nada', async () => {
     vi.stubGlobal('navigator', { connection: { saveData: true } });
     const a = porContestar();

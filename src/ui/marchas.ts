@@ -13,7 +13,8 @@ import './marchas.css';
 // — Los avisos —
 
 export interface AvisoTransmision {
-  tipo: 'rota' | 'cerca' | 'falta' | 'neutro';
+  /** F24: `corte`, en el corte; `gas`, sin combustible; `no`, no enciende o se apagó. */
+  tipo: 'rota' | 'cerca' | 'falta' | 'neutro' | 'corte' | 'gas' | 'no';
   titulo: string;
   detalle: string;
   /** Lo que se le exige, en %: solo por romperse. */
@@ -144,7 +145,6 @@ export interface MandosMarchas {
   /** Poner una de la lista. */
   poner(marcha: number): void;
   modo(modo: ModoMarcha): void;
-  alTaller(): void;
   /** Dice por qué no se puede. */
   decir(motivo: string): void;
   motivoReversa: string;
@@ -172,7 +172,7 @@ const FLECHA = { subir: 'M12 5l8 13H4z', bajar: 'M12 19L4 6h16z' };
 const htmlFlecha = (que: 'subir' | 'bajar', tecla: string) =>
   `<button type="button" class="bl-marcha-boton" data-marcha-${que} aria-label="${que === 'subir' ? 'Subir' : 'Bajar'} marcha (${tecla})" title="${que === 'subir' ? 'Subir' : 'Bajar'} marcha (${tecla})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${FLECHA[que]}"/></svg><kbd aria-hidden="true">${tecla}</kbd></button>`;
 
-const ICONO_AVISO: Record<AvisoTransmision['tipo'], string> = { rota: '✕', cerca: '!', falta: '+', neutro: 'N' };
+const ICONO_AVISO: Record<AvisoTransmision['tipo'], string> = { rota: '✕', cerca: '!', falta: '+', neutro: 'N', corte: '▲', gas: '⛽\uFE0E', no: '✕' };
 
 const poner = (e: HTMLElement, atributo: string, si: boolean, valor = '') => {
   if (si) e.setAttribute(atributo, valor);
@@ -212,9 +212,8 @@ export class MarchasUI {
     }, { capture: true });
 
     aviso.className = 'bl-aviso-marchas';
-    aviso.innerHTML = `<span class="bl-aviso-marchas__icono" aria-hidden="true"></span><p></p><span class="bl-uso" role="img" hidden><i></i><u></u></span><button type="button" class="bl-boton" data-prueba="aviso-marchas-taller" title="Volver al taller (Esc)">Taller</button>`;
+    aviso.innerHTML = `<span class="bl-aviso-marchas__icono" aria-hidden="true"></span><p></p><span class="bl-uso" role="img" hidden><i></i><u></u></span>`;
     aviso.addEventListener('pointerdown', (e) => e.stopPropagation());
-    aviso.querySelector('button')!.addEventListener('click', () => this.mandos.alTaller());
   }
 
   /** ¿La placa está a la vista? */
@@ -393,7 +392,6 @@ export class MarchasUI {
       uso.hidden = a.usoPct === undefined;
       uso.setAttribute('aria-label', `Al ${a.usoPct ?? 0} % de lo que aguanta`);
       uso.querySelector('i')!.style.width = `${Math.min(100, a.usoPct ?? 0)}%`;
-      aviso.querySelector('button')!.hidden = a.tipo !== 'rota' && a.tipo !== 'falta';
     }
     if (a) this.colocarAviso();
   }

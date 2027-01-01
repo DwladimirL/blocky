@@ -38,6 +38,7 @@ export class Escena extends EscenaRepeticion {
     this.actualizarInteriores(pasaronS);
     this.motoresArmados?.alDia((uid) => this.interiores.some((m) => m.tapa(uid)));
     this.renderer.render(this.scene, this.modo === 'taller' ? this.camaraTaller : this.camaraManejo);
+    this.motoresPropios?.barrer();
     this.dibujarGizmo();
     this.tiempoCuadroMs = performance.now() - t0;
   }

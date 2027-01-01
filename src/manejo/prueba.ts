@@ -1,6 +1,7 @@
 // Nodo `manejo-vehiculo`: la sesión de prueba. Arma la física desde una copia del grafo (D-11), traduce
 // la entrada en órdenes, reparte energía y avanza la simulación. Al salir se descarta todo: el grafo queda intacto.
-import { anotarSeHunde, anotarSumergida } from '../diagnostico/diagnostico';
+import type { EstadoMotorPropio } from '../contratos/motor-propio';
+import { anotarMotoresPropios, anotarSeHunde, anotarSumergida } from '../diagnostico/diagnostico';
 import { unionesRotasDelGrafo } from '../diagnostico/rotas';
 import type { Uid } from '../contratos/comunes';
 import type { AccionesEntrada } from '../contratos/entrada';
@@ -17,6 +18,7 @@ import { ANCHO_VIA_M, erroresConvoy, prepararVia, TOLERANCIA_ANCHO_M } from '../
 import { armarGrafoConvoy, nombreEnganche } from '../rieles/convoy';
 import { masaPiezaKg } from '../fisica/ruedas';
 import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
+import { grafoAlDia } from '../motor-propio/puerto';
 import { esMotorCilindros, esTanque, litrosIniciales, motoresQueQueman, repartirCombustible } from '../energia/combustible';
 import { tanquesCableados } from '../catalogo/motor/armado';
 import { cargasIniciales, repartirEnergia } from '../energia/red';
@@ -343,10 +345,12 @@ export class SesionPrueba {
       alLeerAgua?: (l: LecturaAgua | null) => void;
     } = {},
   ) {
-    this.grafo = structuredClone(grafo);
+    // F24 (D-204): los motores propios entran limpios y con lo que miden y pesan ahora.
+    this.grafo = structuredClone(grafoAlDia(grafo));
     // A3 de BL-T13-BANDERA: lo que se hundía en la prueba anterior no sigue en el diagnóstico de esta.
     anotarSeHunde(null);
     anotarSumergida(0);
+    anotarMotoresPropios(null);
     // F13: el resumen del daño de la prueba anterior se va al empezar otra.
     if (typeof document !== 'undefined') cerrarResumenDano();
     // La vía es una copia: probar no cambia la vía guardada, como no cambia el grafo (D-11).
@@ -360,7 +364,7 @@ export class SesionPrueba {
       const errores = erroresConvoy(prepararVia(this.escenario.via), convoy, (id) => plano(id) !== null);
       if (errores.length === 0) {
         const armado = armarGrafoConvoy(convoy, grafo, plano);
-        this.grafo = armado.grafo;
+        this.grafo = grafoAlDia(armado.grafo);
         creacionDe = armado.creacionDe;
         this.convoy = this.infoConvoy(convoy, armado.piezasDe, grafo, plano);
       } else {
@@ -393,7 +397,7 @@ export class SesionPrueba {
       if (!c.bloques.some((uid) => tanquesCableados(this.grafo, (tipo) => esTanque(tipo, def), uid).length > 0)) this.sinTanque.set(c.uid, hayTanque ? 'sin-cable' : 'sin-tanque');
     }
     this.queman = motoresQueQueman(this.unido, def).map((m) => m.uid);
-    this.conMotorCilindros = escenario.banco ? this.grafo.piezas.some((p) => esMotorCilindros(p.tipo, def)) : this.queman.length > 0;
+    this.conMotorCilindros = escenario.banco ? this.grafo.piezas.some((p) => esMotorCilindros(p.tipo, def) || p.motorPropio !== undefined) : this.queman.length > 0;
     if (escenario.banco) {
       const deArmado = new Map(motoresArmados(this.grafo, def).map((m) => [m.cilindros[0]!.cilindro, m.configuracion]));
       for (const m of this.sim.motoresBanco()) {
@@ -527,12 +531,13 @@ export class SesionPrueba {
     // Combustible (D-32, D-154): cada motor de cilindros, de catálogo o armado a mano, pide según su acelerador; sin combustible recibe 0 y se detiene.
     const cargas: Record<Uid, number> = {};
     for (const uid of this.queman) cargas[uid] = Math.min(1, Math.abs(ordenes.ordenes.find((o) => o.pieza === uid && o.tipo === 'acelerar')?.intensidad ?? 0));
-    const comb = this.queman.length > 0 ? repartirCombustible(this.grafoCombustible, this.def, this.litros, dt, { cargas }) : null;
+    const comb = this.queman.length > 0 ? repartirCombustible(this.grafoCombustible, this.def, this.litros, dt, { cargas, gastosLh: this.sim.gastosPropiosLh }) : null;
     if (comb) {
       this.litros = comb.litros;
       this.balanceCombustible = comb.balance;
     }
     const reparto = comb ? { ...r.reparto, fraccionesCombustible: comb.fracciones } : r.reparto;
+    this.sim.nitroso = this.acciones.botones.nitroso;
     const res = this.sim.avanzar(ordenes, reparto);
     // F13 (BL-T13-CIERRE-B, D-116): lo que se soltó cuelga de su propio cuerpo; lo abollado se redibuja hundido (solo el dibujo, D-11).
     if (this.sim.cortesDelPaso.length > 0) {
@@ -587,7 +592,7 @@ export class SesionPrueba {
       }
       else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
-        this.marchas.reiniciar();
+        this.marchas.reaparecer();
         this.grafoCombustible = this.unido;
         this.sueltaDelMotor = null;
         this.sueltasDelMotor = new Set();
@@ -621,6 +626,19 @@ export class SesionPrueba {
     if (!antes || !ahora) return 0;
     return ahora.posicion.clone().sub(antes.posicion).applyQuaternion(ahora.rotacion.clone().invert()).z / this.pasoS;
   }
+
+  /** F24 (D-204): cómo está cada motor propio en este cuadro, para el sonido y el dibujo. Se pide una vez por cuadro: cada suceso sale una sola vez. */
+  tomarMotoresPropios(quieto = false): readonly EstadoMotorPropio[] {
+    if (!quieto) {
+      this.motoresPropios = this.sim.tomarMotoresPropios();
+      if (this.motoresPropios.length) anotarMotoresPropios(this.motoresPropios);
+    } else if (this.motoresPropios.some((e) => e.sucesos.length > 0)) {
+      // En pausa o en la repetición siguen como estaban, y lo que pasó ya se oyó.
+      this.motoresPropios = this.motoresPropios.map((e) => ({ ...e, sucesos: [] }));
+    }
+    return this.motoresPropios;
+  }
+  private motoresPropios: readonly EstadoMotorPropio[] = [];
 
   /** F15: lo grabado de esta prueba, para la repetición (`ReproductorRepeticion`). Sigue valiendo después de `salir()`. */
   get grabacion(): Grabacion {

@@ -60,7 +60,7 @@ const REFRESCO_MS = 100;
 /** Cuánto se deja mover la cámara tras reaparecer en pausa, en s. */
 const ASENTAR_CAMARA_S = 1.5;
 /** Lo de arriba en la prueba y en el taller: las placas van debajo. */
-const DE_ARRIBA = '.bl-barra, .bl-hud, [data-prueba="aviso12"], [data-prueba="lectura-objeto"]';
+const DE_ARRIBA = '.bl-barra, .bl-hud, [data-prueba="aviso12"], [data-prueba="lectura-objeto"], .bl-aviso-marchas';
 
 function bajoLoDeArriba(raiz: HTMLElement): number {
   let abajo = 0;

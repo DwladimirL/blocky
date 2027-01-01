@@ -32,14 +32,13 @@ function porPartes(orden: string, postura: string): GrafoVehiculo | string {
 }
 
 describe('unir por partes', () => {
-  it.each(['rectas', 'giradas', 'revueltas', 'torcidas'])('24 órdenes desde el cigüeñal, la biela o el pistón (%s): las cuatro uniones, o por qué no', (postura) => {
+  it.each(['rectas', 'giradas', 'revueltas', 'torcidas'])('24 órdenes desde el cigüeñal, la biela o el pistón (%s): las cuatro uniones', (postura) => {
     const mal: string[] = [];
     let bien = 0;
     for (const orden of ORDENES_24) {
       const g = porPartes(orden, postura);
       if (typeof g === 'string') {
-        // Con algo ya unido, la que falta no llega: lo dice y no mueve nada.
-        if (!/ya está unida|ya están armadas/.test(g)) mal.push(`${orden}: ${g}`);
+        mal.push(`${orden}: ${g}`);
         continue;
       }
       for (const desde of ['m2', 'm3', 'm4']) {
@@ -52,7 +51,7 @@ describe('unir por partes', () => {
       }
     }
     expect(mal).toEqual([]);
-    expect(bien).toBe(66);
+    expect(bien).toBe(72);
   });
 
   // Un motor guardado antes del arreglo: tres uniones, y ninguna pieza lo decía.

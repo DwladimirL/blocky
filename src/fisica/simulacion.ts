@@ -107,6 +107,8 @@ import { inerciaHeliceKgM2 } from '../catalogo/helice';
 import { estimarFlotacion } from '../stats/flotacion';
 // F13 (BL-T13-CIERRE-B, D-116): golpes, uniones que se cortan y lo que cuelga como cuerpo propio, solo con `opciones.f13`.
 import { DanoEnPrueba, type ContactoPieza, type CorteUniones } from './dano';
+import type { EstadoMotorPropio } from '../contratos/motor-propio';
+import { MotoresPropiosEnPrueba } from '../motor-propio/en-prueba';
 import type { DanoDePrueba, EventoGolpe, ResumenDano } from '../contratos/dano';
 import { unionesSinRomper } from '../contratos/vehiculo';
 // D-125 (BL-T14-CARGA): lo puro vive en `puras.ts` (sin Rapier) para que el arranque no arrastre este módulo; se vuelve a exportar aquí.
@@ -450,6 +452,8 @@ export class SimulacionVehiculo {
   /** true si el vehículo tiene otro motor que mueva ruedas o hélices además de los armados. */
   private readonly otrosMotores: boolean;
   /** F19: true si todos sus motores mueven las ruedas por una transmisión armada. */
+  /** F24: el freno que pidió la marcha en el paso anterior (atrás en una hacia adelante), de 0 a 1. */
+  private frenoDeMarcha = 0;
   private readonly todoPorTransmision: boolean;
   /** Ruedas que recibieron orden de acelerar en el último paso (las motrices del banco). */
   private motrizPaso = new Set<Uid>();
@@ -544,6 +548,10 @@ export class SimulacionVehiculo {
   private readonly delVehiculo: ReadonlySet<Uid>;
   /** F19 (D-172): las transmisiones armadas del vehículo; null sin ninguna, y entonces todo va por el tren motriz de siempre (D-175). */
   private readonly transmision: TransmisionesDePrueba | null;
+  /** F24 (D-204): los motores del taller de motores, vivos. Vacío sin ninguno. */
+  private readonly propios: MotoresPropiosEnPrueba;
+  /** F24: ¿está apretado el óxido nitroso? Lo pone quien maneja, antes de `avanzar`. */
+  nitroso = false;
   /** Las ruedas que frenan cuando la marcha pide frenar: las que tienen freno y las motrices. */
   private readonly frenanConMarcha: ReadonlySet<Uid>;
   /** La copia del grafo que arma la física: sin las uniones `rota` (F13, D-121: una unión rota no une; lo que colgaba de ella va suelto desde el inicio). */
@@ -579,7 +587,8 @@ export class SimulacionVehiculo {
     const g0 = escenario.franjasAltitud[0]?.gravedadMs2 ?? GRAVEDAD_REF;
     this.mundo = new RAPIER.World(new RAPIER.Vector3(0, -g0, 0));
     this.mundo.timestep = PASO_FISICA_S;
-    this.transmision = arboles.length > 0 ? new TransmisionesDePrueba(arboles, grafo, def) : null;
+    this.propios = new MotoresPropiosEnPrueba(grafo, def, new Set(arboles.map((a) => a.motor)));
+    this.transmision = arboles.length > 0 ? new TransmisionesDePrueba(arboles, grafo, def, (uid) => this.propios.motor(uid)) : null;
     this.frenanConMarcha = new Set([...(this.transmision?.ruedas ?? []), ...(this.transmision ? grafo.controles.filter((c) => c.accion === 'frenar').map((c) => c.pieza) : [])]);
     const plan = planTren(grafo, def);
     // Un motor con transmisión armada no entra al reparto de siempre: su fuerza pasa solo por ella.
@@ -591,8 +600,8 @@ export class SimulacionVehiculo {
     this.armadosConTanque = new Set(
       this.giroArmados.motores.filter((m) => m.motor.cilindros.some((c) => tanquesCableados(grafo, esTanque, c.cilindro).length > 0)).map((m) => m.cinematica.uid),
     );
-    this.todoPorTransmision = !!this.transmision && !this.plan && grafo.piezas.every((p) => def(p.tipo)?.categoria !== 'motor' || this.transmision!.motores.has(p.uid));
-    this.otrosMotores = grafo.piezas.some((p) => ['motor', 'motor-cilindros'].includes(def(p.tipo)?.categoria ?? ''));
+    this.todoPorTransmision = (!!this.transmision || this.propios.hay) && !this.plan && grafo.piezas.every((p) => def(p.tipo)?.categoria !== 'motor' || !!this.transmision?.motores.has(p.uid));
+    this.otrosMotores = grafo.piezas.some((p) => ['motor', 'motor-cilindros', 'motor-propio'].includes(def(p.tipo)?.categoria ?? ''));
     if (escenario.banco && this.plan) {
       // Un motor armado que no mueve nada más es, en el banco, un eje como el de un motor de cilindros: sin tope y con dinamómetro (D-150).
       const conEje = (m: PlanTren['motores'][number]) => !m.armado || this.giroArmados.de(m.uid)?.mueve === null;
@@ -604,7 +613,7 @@ export class SimulacionVehiculo {
     this.haciaSinGuia = this.via ? extremosHaciaSinGuia(this.via) : new Set();
     this.conMotor = grafo.piezas.some((p) => {
       const c = def(p.tipo)?.categoria;
-      return c === 'motor' || c === 'motor-cilindros' || c === 'cilindro';
+      return c === 'motor' || c === 'motor-cilindros' || c === 'motor-propio' || c === 'cilindro';
     });
     const f12 = !!opciones.f12;
     if (f12) {
@@ -1578,6 +1587,7 @@ export class SimulacionVehiculo {
     this.fueraAvisado = false;
     this.estadoTren = null;
     this.armarVehiculo();
+    this.propios.reiniciar();
     this.transmision?.reiniciar();
     this.revisarTransmision();
   }
@@ -1638,7 +1648,24 @@ export class SimulacionVehiculo {
     });
   }
 
-  /** F17: las rpm de cada motor de cilindros de la prueba, de catálogo o armado a mano. Vacío sin ninguno. */
+  /** F24 (D-204): cómo está cada motor propio, con lo que le pasó desde la última vez. Cada suceso sale una sola vez: se pide una vez por cuadro. */
+  tomarMotoresPropios(): EstadoMotorPropio[] {
+    if (!this.propios.hay) return [];
+    return this.propios.tomarEstados((uid) => {
+      const rpm = this.transmision?.rpmDe(uid) ?? null;
+      return rpm === null ? null : { rpm, lectura: this.transmision!.lecturaDe(uid) };
+    }, this.velocidadMs);
+  }
+  /** F24 (D-208): lo que gasta cada motor propio, en L/h, para pedirle al tanque en el paso siguiente. */
+  get gastosPropiosLh(): Record<Uid, number> {
+    return this.propios.gastosLh;
+  }
+  private get velocidadMs(): number {
+    const v = this.cuerpos[this.chasis]?.cuerpo.linvel();
+    return v ? Math.hypot(v.x, v.y, v.z) : 0;
+  }
+
+  /** F17: las rpm de cada motor de cilindros de la prueba: de catálogo, armado a mano o del taller de motores. Vacío sin ninguno. */
   girosDeMotores(): { uid: Uid; rpm: number }[] {
     const armados = this.motoresArmados();
     const deEje = new Map(this.ejesMotor.map((e) => [e.uid, e.rpm]));
@@ -1646,7 +1673,8 @@ export class SimulacionVehiculo {
     return [
       ...otros.map((m) => ({ uid: m.uid, rpm: deEje.get(m.uid) ?? (m.ramas.length > 0 ? this.rpmDeMotorConRuedas(m) : 0) })),
       ...armados.map((m) => ({ uid: m.uid, rpm: m.rpm })),
-      ...[...(this.transmision?.motores ?? [])].filter((uid) => !armados.some((a) => a.uid === uid) && esMotorDeCilindros(this.grafo, this.def, uid)).map((uid) => ({ uid, rpm: this.transmision!.rpmDe(uid)! })),
+      ...[...(this.transmision?.motores ?? [])].filter((uid) => !armados.some((a) => a.uid === uid) && (this.propios.motor(uid) || esMotorDeCilindros(this.grafo, this.def, uid))).map((uid) => ({ uid, rpm: this.transmision!.rpmDe(uid)! })),
+      ...this.propios.sueltos,
     ];
   }
 
@@ -1666,6 +1694,16 @@ export class SimulacionVehiculo {
     let i = desde;
     for (const m of this.giroArmados.motores) if (!this.vaSimulado(m)) salida[i++] = m.anguloGrados;
   }
+
+  /** F24: los motores propios, en el orden de `escribirMotoresPropios`. */
+  get uidsPropios(): readonly Uid[] {
+    return this.propios.uids;
+  }
+  /** F24: lo que la repetición guarda de cada uno en cada paso. */
+  escribirMotoresPropios(salida: Float64Array, desde: number): void {
+    this.propios.escribir(salida, desde, this.rpmPorTransmision);
+  }
+  private readonly rpmPorTransmision = (uid: Uid): number | null | undefined => this.transmision?.rpmDe(uid);
 
   private vaSimulado(m: { mueve: string | null }): boolean {
     return this.mecanismosVivos && m.mueve !== null;
@@ -1738,7 +1776,7 @@ export class SimulacionVehiculo {
       if ((mando > 0 && fin.adelante) || (mando < 0 && fin.atras)) mando = 0;
       return { mando, energia: this.energiaDeMotor(motor, reparto) };
     };
-    const freno = t.decidir(PASO_FISICA_S, pide, (uid) => ve.get(uid));
+    const freno = (this.frenoDeMarcha = t.decidir(PASO_FISICA_S, pide, (uid) => ve.get(uid)));
     for (const c of [...enContacto, ...enElAire]) {
       if (freno > 0 && this.frenanConMarcha.has(c.r.uid)) c.frenar = Math.max(c.frenar, freno);
       const suya = ve.get(c.r.uid);
@@ -1751,6 +1789,15 @@ export class SimulacionVehiculo {
       c.r.giroRad += (s.giro - c.r.omega) * PASO_FISICA_S;
       c.r.omega = s.giro;
     }
+  }
+
+  /** F24 (D-204, D-208): lo que los motores propios necesitan saber antes de este paso: si les llega combustible, el óxido nitroso y cuánto se frena. */
+  private empezarPropios(ordenesDe: ReadonlyMap<Uid, ReadonlyMap<string, number>>, reparto: RepartoEnergia): void {
+    if (!this.propios.hay) return;
+    let freno = this.frenoDeMarcha;
+    for (const o of ordenesDe.values()) freno = Math.max(freno, o.get('frenar') ?? 0);
+    const suelto = (uid: Uid) => !this.delVehiculo.has(uid) || this.cortesPrueba.some((c) => c.cuelga.includes(uid));
+    this.propios.empezarPaso((uid) => (suelto(uid) ? 'suelto' : (reparto.fraccionesCombustible?.[uid] ?? 1)), this.nitroso, freno);
   }
 
   /** F19: qué parte de la energía que pide recibe un motor con transmisión armada, de 0 a 1. */
@@ -2008,7 +2055,9 @@ export class SimulacionVehiculo {
       r.giroRad += r.omega * dt;
     }
 
+    this.empezarPropios(ordenesDe, reparto);
     if (this.transmision) this.pasoTransmision(this.transmision, ordenes, ordenesDe, reparto, enContacto, enElAire, muDe, fin);
+    if (this.propios.hay) this.propios.terminarPaso(dt, (uid) => ordenesDe.get(uid)?.get('acelerar') ?? 0, this.velocidadMs);
 
     // Tracción: lo que pide el motor a cada rueda (par y potencia repartidos en partes iguales)...
     const pedida = new Map<Uid, number>();
@@ -2155,7 +2204,7 @@ export class SimulacionVehiculo {
     // Telemetría del tren: lo que limita y lo que se detuvo. Un aviso sale una vez, cuando el límite empieza.
     this.limitesPaso = [...(tren?.limites ?? []), ...patinan];
     this.usoPaso = uso;
-    this.sinCombustiblePaso = [...(tren?.sinCombustible ?? []), ...[...(this.transmision?.motores ?? [])].filter((uid) => reparto.fraccionesCombustible?.[uid] === 0)];
+    this.sinCombustiblePaso = [...(tren?.sinCombustible ?? []), ...[...(this.transmision?.motores ?? []), ...this.propios.sueltos.map((m) => m.uid)].filter((uid) => reparto.fraccionesCombustible?.[uid] === 0)];
     this.sinCaminoPaso = tren?.sinCamino ?? [];
     const claves = new Set(this.limitesPaso.map((l) => `${l.tipo}:${l.uid}`));
     const nuevos = new Set<AvisoFisica>();
@@ -2707,6 +2756,7 @@ export class SimulacionVehiculo {
     // F19: con todos los motores en transmisiones armadas, ninguna rueda dice sus vueltas: las dicen ellos.
     let mayor = parados || this.todoPorTransmision ? 0 : this.rpmRuedaMotriz();
     for (const uid of this.transmision?.motores ?? []) mayor = Math.max(mayor, this.transmision!.rpmDe(uid)!);
+    for (const m of this.propios.sueltos) mayor = Math.max(mayor, m.rpm);
     for (const e of this.ejesMotor) mayor = Math.max(mayor, e.rpm);
     for (const h of this.helices) if (h.parMotorNm !== 0) mayor = Math.max(mayor, aRpm(h.omega));
     // F6 (D-63): el cigüeñal de un motor armado que gira en el banco o con «Mecanismos en vivo».
@@ -2732,7 +2782,7 @@ export class SimulacionVehiculo {
     }
     if (this.limitesPaso.length > 0) tren.limites = this.limitesPaso.map((l) => ({ ...l }));
     if (this.usoPaso.size > 0) tren.usoCapacidad = [...this.usoPaso].map(([uid, uso]) => ({ uid, uso }));
-    if (this.plan || this.transmision) {
+    if (this.plan || this.transmision || this.propios.hay) {
       tren.sinCombustible = [...this.sinCombustiblePaso];
       tren.sinCamino = [...this.sinCaminoPaso];
     }
@@ -2798,7 +2848,10 @@ export class SimulacionVehiculo {
 
   /** Lo que la prueba devuelve al taller (D-121): abolladuras y uniones cortadas en esta prueba; vacío sin `f13`. No toca el grafo (D-11). */
   danoDePrueba(): DanoDePrueba {
-    const d = this.dano?.danoDePrueba() ?? { abolladuras: [], unionesRotas: [] };
+    const deGolpes = this.dano?.danoDePrueba() ?? { abolladuras: [], unionesRotas: [] };
+    // F24 (D-207): los motores propios que se rompieron, con su causa.
+    const motoresRotos = this.propios.rotos;
+    const d = motoresRotos.length ? { ...deGolpes, motoresRotos } : deGolpes;
     // F19 (D-180): lo que se partió en la transmisión. El uid puede ser de una unión o de un giro: `aplicarDano` conoce los dos.
     const rotos = this.transmision?.tramosRotos ?? [];
     return rotos.length ? { ...d, unionesRotas: [...new Set([...d.unionesRotas, ...rotos])] } : d;

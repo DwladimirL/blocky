@@ -2,7 +2,8 @@
 //   1) abre sin errores ni desborde en laptop, iPad acostado, iPad parado y teléfono;
 //   2) enciende y suena de verdad por el hilo de audio (se mide la señal que sale), y con el dedo en «Gas» sube de vueltas; al soltar, baja;
 //   3) perder el foco con la tecla puesta suelta el gas; 4) la salida a fondo llega a 100 km/h; 5) un motor abusado se rompe y se repara;
-//   6) lo guardado sigue tras recargar; 7) sin AudioWorklet suena por el respaldo; 8) sin red abre motores.html y no el taller de vehículos.
+//   6) lo guardado sigue tras recargar; 7) sin AudioWorklet suena por el respaldo; 8) sin red abre motores.html y no el taller de vehículos;
+//   9) «Manejar» arma la pista, el motor mueve el carro y suena, con teclas y con el dedo, y al salir todo vuelve a su sitio.
 // Uso: npx vite build && node tests/e2e/motores.cjs   (o `npm run motores`)
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -290,8 +291,12 @@ async function nueva(navegador, viewport, mas = {}) {
     const frio = await grados();
     await p.keyboard.press('KeyG');
     await p.keyboard.press('KeyF');
-    await p.waitForTimeout(9000);
-    const caliente = await grados();
+    // Se espera al calor y no al reloj: sin tarjeta gráfica el motor va a menos de la mitad de su tiempo.
+    let caliente = frio;
+    for (let i = 0; i < 60 && caliente <= frio + 300; i++) {
+      await p.waitForTimeout(500);
+      caliente = await grados();
+    }
     afirmar(caliente > frio + 300, `con carga, el escape se calienta (${frio} → ${caliente} °C)`);
     await p.keyboard.press('KeyF');
     await p.keyboard.press('KeyL');
@@ -321,7 +326,8 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.fill('#c-embragueDiscos', '1');
     afirmar((await p.textContent('#tm-aguante')).includes('patina'), 'avisa de que un embrague chico patina con un V24');
     await p.keyboard.press('KeyT');
-    await p.waitForSelector('#tm-roto', { state: 'visible', timeout: 25000 });
+    // Son unos 9 s del motor, 100 cuadros: sin tarjeta gráfica el V24 va a 3 o 4 por segundo y tarda cerca de medio minuto.
+    await p.waitForSelector('#tm-roto', { state: 'visible', timeout: 60000 });
     afirmar(/transmisión/.test(await p.textContent('#tm-que')), `y al salir a fondo truena: «${await p.textContent('#tm-causa')}»`);
     await p.screenshot({ path: path.join(CAPTURAS, 'motores-caja-rota.png') });
     await p.keyboard.press('KeyR');
@@ -354,6 +360,163 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.waitForTimeout(2500);
     afirmar((await rpm(p)) > 400 && (await pico(p)) > 0.005 && (await p.title()).startsWith('Taller de motores'), 'sin red: abre el taller de motores, enciende y suena');
     await ctx.close();
+
+    // Copiar, pegar y llevar el motor al carro; y de vuelta con «Editar motor», que no toca «Mis motores»
+    {
+      const { ctx, p } = await nueva(navegador, { width: 1280, height: 800 }, { serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
+      const RECADO = 'blocky.motores.recado';
+      const recado = () => p.evaluate((k) => JSON.parse(sessionStorage.getItem(k)), RECADO);
+      const enBlocky = () => p.waitForURL('**/index.html', { waitUntil: 'commit' });
+      await p.goto(URL);
+      await p.click('[data-a=copiar-motor]');
+      await p.waitForFunction(() => /copiado/.test(document.querySelector('#tm-dicho').textContent));
+      const otro = JSON.parse(await p.evaluate(() => navigator.clipboard.readText()));
+      otro.motor.config.nombre = 'Motor pegado';
+      await p.click('[data-a=pegar-motor]');
+      await p.fill('#tm-hoja-x', 'esto no es');
+      afirmar(/no es un motor/.test(await p.textContent('#tm-hoja-e')) && (await p.isDisabled('#tm-hoja-si')), 'pegar otra cosa lo dice y no deja seguir');
+      await p.fill('#tm-hoja-x', JSON.stringify(otro));
+      await p.click('#tm-hoja-si');
+      afirmar((await p.inputValue('#tm-nombre')) === 'Motor pegado' && (await p.locator('.tm-motor', { hasText: 'Motor pegado' }).count()) > 0, 'un motor copiado y pegado queda en «Mis motores»');
+      await p.evaluate(() => document.activeElement.blur());
+      await p.keyboard.press('KeyV');
+      await enBlocky();
+      const ida = await recado();
+      afirmar(ida.para === 'carro' && ida.pieza === null && ida.motor.config.nombre === 'Motor pegado', '«Ponlo en un carro» (V) abre Blocky con el motor en la mano');
+
+      await p.evaluate(([k, r]) => sessionStorage.setItem(k, JSON.stringify(r)), [RECADO, { ...ida, para: 'taller', pieza: 'p7', vehiculo: 'Carro de prueba' }]);
+      await p.goto(`${URL}#editar`);
+      await p.waitForSelector('#tm-banda', { state: 'visible' });
+      await p.click('[data-ficha=bloque]');
+      await p.fill('#c-compresion', '9');
+      await p.click('.tm-cab [data-a=carro]');
+      await enBlocky();
+      const vuelta = await recado();
+      const mios = await p.evaluate(() => JSON.parse(localStorage.getItem('blocky.motores')).map((m) => m.compresion));
+      afirmar(vuelta.para === 'carro' && vuelta.pieza === 'p7' && vuelta.motor.config.compresion === 9 && !mios.includes(9), '«Editar motor» devuelve lo cambiado a su pieza y el de «Mis motores» queda igual');
+      await ctx.close();
+    }
+
+    // «Manejar»: la pista se arma, el motor la mueve y suena, con teclas y con el dedo, y todo vuelve a su sitio al salir. Sin tarjeta gráfica va a pocos cuadros: se espera al resultado.
+    {
+      const { ctx, p } = await nueva(navegador, { width: 900, height: 600 }, { serviceWorkers: 'block' });
+      await p.goto(URL);
+      const entra = async () => {
+        await p.click('[data-a=manejar]');
+        await p.waitForFunction(() => document.querySelector('#mj-carga')?.hidden, null, { timeout: 90000 });
+      };
+      const lee = () => p.evaluate(() => (document.querySelector('#mj-lee').textContent.match(/\d+/g) ?? []).map(Number).slice(-2));
+      const kmh = async () => (await lee())[1];
+      const pasa = (que, ms = 25000) => p.waitForFunction(que, null, { timeout: ms }).then(() => true, () => false);
+      const anda = () => pasa(() => /^Marcha [1-9]/.test(document.querySelector('#mj-lee').textContent) && Number(document.querySelector('#mj-lee').textContent.match(/(\d+) km/)[1]) >= 15);
+      await entra();
+      await p.keyboard.down('KeyW');
+      afirmar(await anda(), `Manejar: con W el motor enciende, mete primera y mueve el carro (${await kmh()} km/h)`);
+      afirmar((await pico(p)) > 0.01, 'y suena');
+      await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await p.keyboard.up('KeyW');
+      afirmar(await pasa(() => document.querySelector('#mj-gas').textContent === '0 %', 5000), 'perder el foco suelta el gas');
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar.png') });
+      await p.keyboard.down('KeyA');
+      const tapado = await pasa(() => !document.querySelector('#mj-tapado').hidden && /^[\dNR] *\d+ km\/h$/.test(document.querySelector('#mj-tapado').textContent), 10000);
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-girado.png') });
+      await p.keyboard.up('KeyA');
+      // Al soltar, la ayuda endereza el carro hacia el otro lado antes de dejar quieto el volante: son unos veinticinco cuadros.
+      afirmar(tapado && (await pasa(() => document.querySelector('#mj-tapado').hidden, 45000)), 'con el volante muy girado, la marcha y la velocidad salen aparte, y se van al enderezarlo');
+      await p.keyboard.press('KeyB');
+      await p.keyboard.press('KeyB');
+      afirmar(await pasa(() => !document.querySelector('#mj-mini').hidden && document.querySelector('[data-k=motor]').getAttribute('aria-pressed') === 'true', 5000), 'B pasa por «Sin carrocería» hasta «Motor», con sus relojes aparte');
+      await p.waitForTimeout(1200);
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-motor.png') });
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('#mj-ajustes', { state: 'visible' });
+      const antes = await p.textContent('#mj-lee');
+      await p.waitForTimeout(800);
+      afirmar((await p.textContent('#mj-lee')) === antes, 'con los ajustes abiertos, el carro espera');
+      await p.click('[name=mj-guia][value=nada]');
+      await p.keyboard.press('Escape');
+      const pisa = async (tecla) => {
+        await p.keyboard.down(tecla);
+        await p.waitForTimeout(1200);
+        const va = parseInt(await p.textContent('#mj-freno'), 10);
+        await p.keyboard.up(tecla);
+        return va;
+      };
+      const [s, duro] = [await pisa('KeyS'), await pisa('Space')];
+      afirmar(s > 20 && s < 85 && duro > 95, `S reduce con control (${s} % del freno) y el espacio frena a fondo (${duro} %)`);
+      await p.keyboard.press('KeyM');
+      afirmar((await p.textContent('#mj-manejo')) === 'Directo' && /^Directo/.test(await p.textContent('#mj-dice')), 'M cambia de «Piloto» a «Directo» y lo dice');
+      await p.keyboard.press('Escape');
+      afirmar(await p.isChecked('[name=mj-manejo][value=directo]'), 'y en los ajustes queda escogido');
+      afirmar((await p.isDisabled('[name=mj-manejo][value=manual]')) && /pide un ratón/.test(await p.textContent('[data-nota=manejo]')), 'sin ratón, «Manual» sale apagado y dice por qué');
+      await p.keyboard.press('Escape');
+
+      // Con el dedo salen los pedales y el volante; en ningún tamaño se enciman ni quedan chicos.
+      await p.touchscreen.tap(450, 300);
+      await p.waitForSelector('#mj-pg', { state: 'visible' });
+      for (const [nombre, width, height] of [['ipad', 1366, 1024], ['ipad-parado', 1024, 1366], ['telefono', 390, 844], ['telefono-acostado', 844, 390]]) {
+        await p.setViewportSize({ width, height });
+        await p.waitForTimeout(400);
+        const mal = await p.evaluate(() => {
+          const l = [...document.querySelectorAll('.mj-cab .mj-b, .mj-quien, .mj-c, .mj-p, .mj-volante, .mj-mini')].filter((e) => e.offsetParent && !e.hidden).map((e) => [e.id || e.textContent.trim(), e.getBoundingClientRect()]);
+          const sale = [];
+          l.forEach(([a, r], i) => {
+            if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) sale.push(`${a} se sale`);
+            if (r.height < 43.5) sale.push(`${a} mide ${r.height}`);
+            for (const [b, q] of l.slice(i + 1)) if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) sale.push(`${a} sobre ${b}`);
+          });
+          return sale;
+        });
+        afirmar(mal.length === 0, `Manejar en ${nombre} (${width} × ${height}): nada se encima ni se sale${mal.length ? `; no: ${mal.join(', ')}` : ''}`);
+      }
+      const pedal = await p.locator('#mj-pg').boundingBox();
+      const cdp = await ctx.newCDPSession(p);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pedal.x + pedal.width / 2, y: pedal.y + 20 }] });
+      afirmar(await pasa(() => Number(document.querySelector('#mj-pg').getAttribute('aria-valuenow')) > 90, 8000), 'el pedal de tocar acelera a fondo');
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      afirmar(await pasa(() => document.querySelector('#mj-pg').getAttribute('aria-valuenow') === '0', 8000), 'y al levantar el dedo vuelve a 0');
+
+      await p.setViewportSize({ width: 900, height: 600 });
+      // Con el teclado: con un clic el foco se suelta, para que las flechas vuelvan a ser gas y freno.
+      await p.focus('[data-mj=salir]');
+      await p.keyboard.press('Enter');
+      await p.waitForTimeout(700);
+      const fuera = await p.evaluate(() => [!document.querySelector('#mj'), document.activeElement?.dataset?.a, document.querySelector('#tm-marcha').textContent, document.querySelector('#tm-kmh').textContent]);
+      afirmar(fuera.join() === 'true,manejar,N,0', `«← Motor» deja el motor en su banco, suelto y parado (${fuera.join(', ')})`);
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-tras-manejar.png') });
+      const t = Date.now();
+      await entra();
+      await p.keyboard.press('Escape');
+      afirmar(await p.isChecked('[name=mj-guia][value=nada]'), `la segunda vez la pista ya está armada (${((Date.now() - t) / 1000).toFixed(1)} s) y recuerda los ajustes`);
+      await ctx.close();
+    }
+
+    // «Manual»: un clic en la pista le da el ratón al volante; soltarlo pone todo en 0. Sin toque: el navegador de pruebas, con toque, dice que no hay ratón.
+    {
+      const { ctx, p } = await nueva(navegador, { width: 900, height: 600 }, { serviceWorkers: 'block', hasTouch: false });
+      await p.addInitScript(() => localStorage.setItem('blocky.motores.manejar', JSON.stringify({ manejo: 'manual' })));
+      await p.goto(URL);
+      await p.click('[data-a=manejar]');
+      await p.waitForFunction(() => document.querySelector('#mj-carga')?.hidden, null, { timeout: 90000 });
+      const pasa = (que, ms = 5000) => p.waitForFunction(que, null, { timeout: ms }).then(() => true, () => false);
+      await p.mouse.click(450, 260);
+      afirmar(await pasa(() => document.querySelector('#mj-manejo').textContent === 'Manual' && !!document.pointerLockElement, 5000), 'en «Manual», un clic en la pista toma el ratón');
+      const timon = () => p.evaluate(() => parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0);
+      await p.mouse.move(250, 260, { steps: 4 });
+      afirmar(await pasa(() => (parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0) < -1, 5000), `y a la izquierda gira a la izquierda (${await timon()} %)`);
+      await p.evaluate(() => document.exitPointerLock());
+      afirmar(await pasa(() => /Ratón suelto/.test(document.querySelector('#mj-toma').textContent) && Math.abs(parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, ''))) < 0.1, 5000), 'al soltarlo, el volante vuelve al centro');
+      // El navegador de pruebas no trae mando: uno de mentira, con el gatillo derecho a fondo, y luego su botón de ajustes.
+      await p.evaluate(() => {
+        const g = (window.__mando = { connected: true, mapping: 'standard', index: 0, id: 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })), vibrationActuator: { playEffect: () => Promise.resolve('complete') } });
+        navigator.getGamepads = () => [g, null, null, null];
+        g.buttons[7] = { pressed: true, value: 1 };
+      });
+      afirmar(await pasa(() => document.querySelector('#mj-gas').textContent === '100 %' && /R2.*Acelerar.*Opciones/.test(document.querySelector('#mj-teclas').textContent), 8000), 'un mando acelera con su gatillo y la ayuda dice sus botones');
+      await p.evaluate(() => (window.__mando.buttons[9] = { pressed: true, value: 1 }));
+      afirmar(await pasa(() => !document.querySelector('#mj-ajustes').hidden && document.querySelector('[name=mj-vibra][value=true]')?.checked && document.querySelector('[name=mj-gatillos][value=false]')?.checked, 8000), 'su botón abre los ajustes, con la vibración puesta y los gatillos sin permiso todavía');
+      await ctx.close();
+    }
 
     const sin = await nueva(navegador, { width: 1366, height: 1024 }, { serviceWorkers: 'block' });
     await sin.p.addInitScript(() => Object.defineProperty(BaseAudioContext.prototype, 'audioWorklet', { get: () => undefined }));

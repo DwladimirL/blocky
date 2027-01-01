@@ -94,6 +94,7 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
 .bl-hud__cifras { display: flex; gap: var(--bl-espacio-4); min-width: 0; }
 .bl-hud__cifra { border: 0; display: flex; flex-direction: column; align-items: center; padding: 0; min-width: 0; }
 .bl-hud__cifra .bl-cifra__nombre { font-size: var(--bl-texto-chico); }
+.bl-hud__cifra .bl-cifra__motivo { max-width: 18ch; text-align: center; white-space: normal; line-height: 1.2; }
 .bl-hud__cifra .bl-cifra__valor { font-size: var(--bl-texto-grande); min-width: 5.5ch; }
 /* El número reserva el ancho de su valor más largo (`anchoNumero` en `htmlCifra`) y usa cifras de ancho fijo: la placa no cambia de tamaño cuando la velocidad pasa de 99 a 100. */
 .bl-hud__cifra .bl-cifra__numero { display: inline-block; text-align: right; font-variant-numeric: tabular-nums; }

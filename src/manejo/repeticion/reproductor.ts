@@ -18,7 +18,7 @@ import type { PoseObjeto } from '../../fisica/objetos';
 import { condicionesEn } from '../../mundo/escenarios';
 import type { Escena } from '../../render/escena';
 import { CursorSucesos } from './eventos';
-import { CANAL, CANALES_POR_ENGANCHE, ESTADOS_ENGANCHE, type Grabacion } from './grabadora';
+import { CANAL, CANALES_POR_ENGANCHE, CANALES_POR_MOTOR_PROPIO, ESTADOS_ENGANCHE, type Grabacion } from './grabadora';
 
 /** Lo que se usa de la escena (`src/render/escena.ts`). */
 export type EscenaRepeticion = Pick<
@@ -40,7 +40,7 @@ export type EscenaRepeticion = Pick<
   | 'fijarCielo'
   | 'fijarClimaEscena'
 > &
-  Partial<Pick<Escena, 'mostrarMotoresArmados' | 'moverMotorArmado'>>;
+  Partial<Pick<Escena, 'mostrarMotoresArmados' | 'moverMotorArmado' | 'moverMotoresPropios'>>;
 
 /** Dónde se dibuja: la escena y, si la prueba los tenía, los objetos del escenario (`DibujoObjetosMundo`) y los enganches (`DibujoEnganches`). */
 export interface DestinoRepeticion {
@@ -303,6 +303,15 @@ export class ReproductorRepeticion {
     );
     this.moverArmados(canal);
     this.pintarEnganches(k, canal);
+    if (g.propios.length > 0) {
+      escena.moverMotoresPropios?.(
+        g.propios.map((pieza, i) => {
+          const c = g.canalPropios + i * CANALES_POR_MOTOR_PROPIO;
+          // Roto no se interpola: vale el de la muestra.
+          return { pieza, grados: canal(c), rpm: canal(c + 1), estado: anillo.canal(k, c + 2) === 1 ? 'roto' : 'encendido' };
+        }),
+      );
+    }
 
     g.marchaVista = g.conMarcha ? anillo.canal(k, g.canalMarcha) : null;
     this.lectura = { velocidadKmh: canal(CANAL.velocidadKmh), altitudM: canal(CANAL.altitudM) };

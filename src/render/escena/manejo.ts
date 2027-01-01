@@ -77,6 +77,7 @@ export abstract class EscenaManejo extends EscenaMotores {
     this.grupoChasis = [...cuenta].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     this.manejoGrafo = { grafo, def };
     this.camaras = listaDeCamaras(grafo, def);
+    this.ponerMotoresPropios(grafo.piezas, 'prueba', true);
     this.transmision.enManejo(grafo, def, (uid) => this.piezasManejo.get(uid)?.grupo ?? null);
     // F17: la cámara «Motor», la última del ciclo. Lleva la pieza del motor: con ella la repetición la ofrece entre las de «Pieza».
     const delMotor = this.miraMotor && grafo.piezas.find((p) => p.uid === this.miraMotor!.pieza);
@@ -96,10 +97,25 @@ export abstract class EscenaManejo extends EscenaMotores {
     return this.camaras;
   }
 
+  /** F24: la cámara que había al tocar «Ver por dentro», para volver a ella; null si no la cambió. */
+  private antesDelMotor: number | null = null;
+
+  /** «Ver por dentro» (X). Con un motor propio además se acerca a él con la cámara «Motor», y al volver a tocar deja la que había, salvo que entretanto se eligiera otra. */
+  alternarVerPorDentro(): void {
+    this.verPorDentro = !this.verPorDentro;
+    const motor = this.camaras.findIndex((c) => c.id === ID_CAMARA_MOTOR && c.pieza?.motorPropio);
+    const destino = this.verPorDentro ? (motor > 0 && motor !== this.camaraActiva ? motor : null) : this.camaraActiva === motor ? this.antesDelMotor : null;
+    this.antesDelMotor = this.verPorDentro && destino !== null ? this.camaraActiva : null;
+    if (destino === null || this.repeticion) return;
+    this.camaraActiva = destino;
+    this.aplicarCamara();
+  }
+
   /** «Cámara siguiente» (tecla C o botón): pasa a la próxima cámara de la lista y da la vuelta. */
   siguienteCamara(): void {
     // F15: en la repetición la cámara la eligen sus mandos.
     if (this.modo !== 'manejo' || this.repeticion || this.camaras.length <= 1) return;
+    this.antesDelMotor = null;
     this.camaraActiva = camaraSiguiente(this.camaraActiva, this.camaras.length);
     this.aplicarCamara();
   }
@@ -150,6 +166,7 @@ export abstract class EscenaManejo extends EscenaMotores {
     mat.needsUpdate = true;
     const lin = e.contorno.material as LineBasicMaterial;
     lin.opacity = si ? 0.12 : 0.55;
+    this.motoresPropios?.transparentar(e.malla, si);
   }
 
   protected grupoDeCuerpo(id: number): Group {
@@ -360,6 +377,7 @@ export abstract class EscenaManejo extends EscenaMotores {
     this.motoresArmados = null;
     this.soltarInteriores();
     this.verPorDentro = false;
+    this.antesDelMotor = null;
     this.motoresEnCorte = false;
     this.gruposCuerpo.clear();
     this.piezasManejo.clear();

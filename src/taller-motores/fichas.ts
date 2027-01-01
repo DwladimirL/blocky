@@ -393,6 +393,16 @@ export const FICHAS: { id: IdFicha; nombre: string; campos: Campo[]; vacia?: Tex
       num('relacionFinal', 'Relación final', ':1', 2, 'Más alta: más empuje y menos velocidad máxima.'),
       num('masaCarroKg', 'Peso del carro', 'kg', 0, 'Más pesado: tarda más en todo.'),
       num('radioRuedaM', 'Radio de la rueda', 'm', 3, 'Más grande: más velocidad por vuelta y menos empuje.'),
+      {
+        tipo: 'opcion',
+        clave: 'traccion',
+        nombre: 'Ruedas que empujan',
+        opciones: () => [
+          { valor: 'atras', texto: 'Las de atrás' },
+          { valor: 'cuatro', texto: 'Las cuatro' },
+        ],
+        nota: (c) => ({ atras: 'Al salir a fondo, agarra solo el peso que cae atrás.', cuatro: 'Agarra con todo el peso: patina menos al salir.' })[c.traccion],
+      },
       num('agarre', 'Agarre de las llantas', 'g', 2, 'Cuenta en la salida a fondo: con poco, patina. 1,2 calle · 1,7 pista · 4 dragster.'),
     ],
   },

@@ -4,12 +4,6 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { HorizontalBlurShader } from 'three/examples/jsm/shaders/HorizontalBlurShader.js';
 import { VerticalBlurShader } from 'three/examples/jsm/shaders/VerticalBlurShader.js';
 
-/** Los acabados. El color lo pone cada pieza; esto dice cuánto refleja y qué tan pulida está. */
-export const ACERO = { metalness: 0.92, roughness: 0.26 } as const;
-export const HIERRO = { metalness: 0.65, roughness: 0.42 } as const;
-export const ALUMINIO = { metalness: 0.7, roughness: 0.36 } as const;
-export const TUBO = { metalness: 0.9, roughness: 0.28, side: THREE.DoubleSide } as const;
-
 /** El cuarto que se refleja: paredes grises y pantallas de luz blanca, como las que usan para fotografiar carros. Se dibuja una vez y se guarda ya borroso para cada pulido. */
 function estudio(r: THREE.WebGLRenderer): THREE.Texture {
   const cuarto = new THREE.Scene();

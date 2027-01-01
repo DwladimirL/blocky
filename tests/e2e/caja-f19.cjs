@@ -106,10 +106,12 @@ async function probar(nav, t, carro) {
   const abrirHoja = async (teclado) => {
     if (teclado) {
       await tecla('Shift+KeyK');
+      await hasta('.bl-kits-caja');
       return 1;
     }
     await tocar('[data-prueba="mas"], .bl-pp-mas > button');
     await tocar('[data-prueba="abrir-ejemplos"]');
+    await hasta('.bl-kits-caja');
     return 2;
   };
   /** Pone la cámara cerca de esa pieza, de costado y desde arriba. */

@@ -21,7 +21,7 @@ const fallas = [];
 /** Los puntos de entrada de primer nivel a la vista (la regla de `mesa-f17.cjs` y `taller-f9.cjs`). El joystick no cuenta: es el mando de conducir. */
 function primerNivel() {
   return [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')]
-    .filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles'))
+    .filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-mot], [data-motor], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles'))
     .map((e) => ({ que: e.dataset.prueba || e.dataset.accion || e.getAttribute('aria-label') || e.textContent.trim(), ...(({ width, height }) => ({ w: Math.round(width), h: Math.round(height) }))(e.getBoundingClientRect()) }));
 }
 
@@ -280,8 +280,9 @@ async function probar(nav, t, peor) {
   afirmar((await page.evaluate(() => document.querySelectorAll('[data-aviso-transmision]').length)) === 1, 'un aviso a la vez');
   await foto('V10');
   await mando(0);
-  await tocar('[data-aviso-transmision=rota] button');
-  afirmar(await hasta(() => window.__blocky.estado().modo === 'taller', 5000), 'V10: su «Taller» vuelve');
+  afirmar((await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /Taller/.test(b.textContent) && b.checkVisibility()).length)) === 1 && !(await ve('[data-aviso-transmision] button')), 'V10: un solo «Taller», el de arriba');
+  await tocar('[data-prueba="subir-nivel"]:visible, [data-prueba="volver"]:visible');
+  afirmar(await hasta(() => window.__blocky.estado().modo === 'taller', 5000), 'V10: «◀ Taller» vuelve');
 
   // — V11: falta —
   await abrir({ caso: 'sin cardán' });
@@ -290,8 +291,9 @@ async function probar(nav, t, peor) {
   await esperar(800);
   afirmar((await leer('[data-aviso-transmision=falta] p')) === 'Falta el cardán. El motor gira, pero la fuerza se corta después de la caja.', `V11: ${await leer('[data-aviso-transmision=falta] p')}`);
   await foto('V11');
-  await tocar('[data-aviso-transmision=falta] button');
-  afirmar(await hasta(() => window.__blocky.estado().modo === 'taller', 5000), 'V11: su «Taller» vuelve');
+  afirmar((await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /Taller/.test(b.textContent) && b.checkVisibility()).length)) === 1 && !(await ve('[data-aviso-transmision] button')), 'V11: un solo «Taller», el de arriba');
+  await tocar('[data-prueba="subir-nivel"]:visible, [data-prueba="volver"]:visible');
+  afirmar(await hasta(() => window.__blocky.estado().modo === 'taller', 5000), 'V11: «◀ Taller» vuelve');
 
   // — L1 a L4: la marcha en la lógica —
   // «Listo» va fijo al pie: lo que se toca se lleva antes al medio del panel, como quien desliza.

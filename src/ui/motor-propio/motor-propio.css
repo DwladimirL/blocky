@@ -1,0 +1,73 @@
+/* F24 · «Tu motor en el carro» (`BL/diseno/contratos/MotorPropio.md`). Baja con la pantalla del motor (`enganche.ts`), no al abrir. */
+
+/* — La paleta (M1 a M5) — */
+.bl-mot-res .bl-paleta-res__pieza { min-height: 56px; }
+.bl-mot-res .bl-paleta-res__icono { width: 28px; }
+.bl-paleta .bl-mot-todos { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--touch-min); text-align: left; font-weight: 600; }
+.bl-mot-todos small { font-size: 13px; font-weight: 500; color: var(--ink-muted); }
+.bl-mot-vista { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; outline: none; }
+.bl-mot-vista[hidden] { display: none; }
+.bl-mot-cab { display: flex; align-items: center; gap: var(--space-2); }
+.bl-mot-cab h2 { margin: 0; font: 600 17px/22px var(--font-display); color: var(--ink); }
+.bl-mot-cab .bl-boton { min-width: var(--touch-min); min-height: var(--touch-min); }
+.bl-mot-vista .bl-paleta-filtro { min-height: var(--touch-min); }
+body[data-clase="M"] .bl-paleta:not([data-buscando]) .bl-mot-res { width: 148px; flex: none; }
+body[data-clase="M"] .bl-paleta:not([data-buscando]) .bl-mot-res .bl-paleta-res__pieza { min-height: 52px; padding-inline: 6px; }
+body[data-clase="M"] .bl-paleta:not([data-buscando]) .bl-mot-res b { font-size: 14px; line-height: 16px; white-space: nowrap; }
+body[data-clase="M"] .bl-paleta:not([data-buscando]) .bl-mot-todos { width: auto; flex: none; flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; white-space: nowrap; }
+body[data-clase="M"] .bl-paleta:not([data-buscando]) [data-grupo="mis-motores"] :is(.bl-paleta-piezas, .bl-paleta-nada) { display: flex; flex-direction: row; align-items: center; gap: var(--space-2); flex-wrap: nowrap; }
+body[data-clase="M"] .bl-paleta:not([data-buscando]) .bl-paleta-nada > p { white-space: nowrap; }
+body[data-tactil="si"] [data-tecla] { display: none; }
+
+/* — La mano (M9) — */
+.bl-mot-flecha { position: fixed; left: 0; top: 0; z-index: var(--z-hud); padding: 6px 12px; border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink); border: 2px solid var(--world-outline); font: 600 14px/18px var(--font-body); white-space: nowrap; pointer-events: none; }
+
+/* — Las hojas (M4, M7) — */
+.bl-mot-velo { position: fixed; inset: 0; z-index: var(--z-toast); background: var(--velo-dialogo); display: flex; align-items: center; justify-content: center; padding: var(--space-4); box-sizing: border-box; }
+.bl-mot-hoja { box-sizing: border-box; width: min(520px, 100%); max-height: 100%; overflow: auto; padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel); font-family: var(--font-body); }
+.bl-mot-hoja h2 { margin: 0; font: 600 20px/26px var(--font-display); overflow-wrap: anywhere; }
+.bl-mot-hoja p { margin: 0; font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
+.bl-mot-opcion { display: flex; gap: var(--space-3); align-items: center; width: 100%; min-height: 64px; padding: var(--space-2) var(--space-3); text-align: left; background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-m); font: 400 14px/19px var(--font-body); cursor: pointer; }
+.bl-mot-opcion b { display: block; font-size: 16px; line-height: 21px; }
+.bl-mot-opcion[data-primera] { border: 2px solid var(--accent-edge); background: var(--warn-tint); }
+.bl-mot-opcion svg { flex: none; }
+.bl-mot-hoja textarea { box-sizing: border-box; width: 100%; height: 88px; padding: var(--space-2); font: 500 14px/19px var(--font-data); color: var(--ink); background: var(--surface-raised); border: 2px solid var(--line-strong); border-radius: var(--radius-m); resize: none; }
+.bl-mot-hoja textarea[aria-invalid="true"] { border-color: var(--worse); }
+.bl-mot-mal { color: var(--worse); font-weight: 600; }
+.bl-mot-fila { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
+.bl-mot-fila > * { min-height: var(--touch-min); }
+
+/* — El panel (M11 a M15) — */
+.bl-mot-dos { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.bl-mot-dos .bl-boton { flex: 1 1 auto; min-height: var(--touch-min); font-weight: 600; }
+.bl-mot-cambio { display: flex; flex-direction: column; gap: var(--space-2); margin: 0 0 var(--space-3); padding: var(--space-3); background: var(--warn-tint); color: var(--ink); border: 1px solid var(--warn); border-left-width: 4px; border-radius: var(--radius-m); font-size: 14px; line-height: 19px; overflow-wrap: anywhere; }
+.bl-mot-cambio p { margin: 0; }
+.bl-mot-cambio h3 { margin: 0; font-size: 16px; line-height: 20px; }
+.bl-mot-cambio[data-roto] { background: var(--worse-tint); border-color: var(--worse); }
+.bl-mot-editar { width: 100%; min-height: var(--touch-min); font-weight: 600; margin: var(--space-2) 0; }
+.bl-mot-editar kbd { margin-left: var(--space-1); padding: 0 var(--space-1); border: 1px solid currentColor; border-radius: var(--radius-s); font: 600 12px/16px var(--font-data); }
+.bl-mot-nota { margin: 0 0 var(--space-2); font-size: 14px; line-height: 19px; color: var(--ink-muted); }
+.bl-mot-irr { margin: var(--space-2) 0; }
+.bl-mot-irr .bl-boton { min-height: var(--touch-min); width: 100%; font-weight: 600; }
+
+/* — Al manejar (M18 a M24, M27) — */
+.bl-hud__cifra[data-nombre^="Motor"] { padding-inline: 6px; }
+.bl-hud__cifra:has(.bl-mot-barra) { flex-shrink: 0; }
+.bl-hud__cifra[data-mal] { background: var(--worse-tint); border-radius: var(--radius-s); outline: 2px solid var(--worse); }
+.bl-mot-corte { display: block; font-size: 12px; line-height: 14px; color: var(--ink-muted); white-space: nowrap; font-weight: 500; }
+.bl-mot-barra { position: relative; display: block; box-sizing: border-box; width: 100%; min-width: 76px; height: 9px; border: 1.5px solid var(--world-outline); border-radius: 3px; background: var(--surface-raised); margin: 2px auto 0; }
+[data-tema="oscuro"] .bl-mot-barra { border-color: var(--line-strong); }
+.bl-mot-barra i { display: block; height: 100%; background: var(--ink); }
+.bl-mot-barra u { position: absolute; top: -4px; bottom: -4px; width: 3px; background: var(--worse); }
+.bl-mot-barra[data-pasa] i { background: repeating-linear-gradient(135deg, var(--ink) 0 3px, var(--warn) 3px 7px); }
+.bl-aviso-marchas:is([data-aviso-transmision="gas"], [data-aviso-transmision="no"]) { background: var(--worse-tint); border-color: var(--worse); }
+.bl-mot-nitro { position: absolute; z-index: var(--z-hud); box-sizing: border-box; width: 72px; height: 72px; padding: 0; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 2px solid var(--world-outline); background: var(--surface-raised); color: var(--ink); touch-action: none; user-select: none; -webkit-user-select: none; }
+.bl-mot-nitro[hidden] { display: none; }
+.bl-mot-nitro small { font: 600 13px/16px var(--font-data); }
+.bl-mot-nitro[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-mot-nitro[data-vacio] { opacity: 0.6; }
+#bl-app[data-nitro] .bl-boton--camara { display: none; }
+/* Con el aviso del motor a la vista, lo demás del HUD no lo repite con otras palabras (M19 a M23: una cosa a la vez). */
+[data-modo="manejo"][data-aviso-motor] :is(.bl-vuelo__alertas [data-tipo="rueda-patina"], .bl-diag-caja) { display: none; }
+/* «Encajó en…» y la pista de abajo comparten sitio: mientras está una, la otra espera. */
+#bl-app:has(.bl-mano:not([hidden]) > .bl-mano-placa) .bl-pista { visibility: hidden; }

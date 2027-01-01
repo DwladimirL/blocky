@@ -5,6 +5,7 @@ import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { Cifra, MejorSi } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { MOTIVO_SIN_TANQUE, motivoSinFuerza } from '../motor-propio/puerto';
 import { esTanque, litrosIniciales, motoresQueQueman } from '../energia/combustible';
 import { consumidoresConFuente, gruposPorCable } from '../energia/red';
 import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
@@ -13,7 +14,7 @@ import { calcularTren, planTren } from '../fisica/tren-motriz';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
-import { alcanceDe, arbolesDeGiro, motorSinRuedas, estimarTransmision, grafoSinBridas, resisteN, type AlcanceDeTransmision, type TransmisionEstimada } from '../transmision';
+import { alcanceDe, arbolesDeGiro, motorSinRuedas, propiosSinCamino, estimarTransmision, grafoSinBridas, resisteN, type AlcanceDeTransmision, type TransmisionEstimada } from '../transmision';
 import { REVERSA } from '../contratos/transmision';
 import { parDeLaQueMasEmpuja } from './transmision';
 
@@ -141,9 +142,11 @@ function aporteDeTransmisiones(todas: readonly TransmisionEstimada[], grafo: Gra
   const r = sinAporte('');
   for (const t of todas) {
     const { motor, ruedas, falta } = t.arbol;
-    const electrico = def(grafo.piezas.find((p) => p.uid === motor)!.tipo)?.categoria === 'motor';
+    const pieza = grafo.piezas.find((p) => p.uid === motor)!;
+    const electrico = def(pieza.tipo)?.categoria === 'motor';
+    const propio = def(pieza.tipo)?.categoria === 'motor-propio';
     const parNm = parDeLaQueMasEmpuja(t);
-    const porQueNo = parNm === null ? falta?.motivo : (electrico ? conFuente : quema).has(motor) ? undefined : electrico ? 'el motor no tiene cable a una batería' : 'ningún tanque con combustible tiene cable al motor de cilindros';
+    const porQueNo = parNm === null ? falta?.motivo : (propio && motivoSinFuerza(pieza)) || ((electrico ? conFuente : quema).has(motor) ? undefined : electrico ? 'el motor no tiene cable a una batería' : propio ? MOTIVO_SIN_TANQUE : 'ningún tanque con combustible tiene cable al motor de cilindros');
     if (parNm === null || porQueNo) {
       motivo ??= porQueNo;
       continue;
@@ -166,7 +169,8 @@ function aporteDePlan(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren, men
   const vacio = sinAporte;
   const plan = planTren(grafo, def, o.configs);
   plan.motores = plan.motores.filter((m) => !menos.has(m.uid));
-  if (plan.motores.length === 0) return vacio('no hay motor de cilindros');
+  // F24 (D-205): un motor del taller de motores sin transmisión no mueve ninguna rueda: se dice qué le falta.
+  if (plan.motores.length === 0) return vacio(propiosSinCamino(grafo, def)[0]?.motivo ?? 'no hay motor de cilindros');
   const conCombustible = motoresConCombustible(grafo, def, o.litros);
   const acelerador: Record<Uid, number> = {};
   const combustible: Record<Uid, number> = {};

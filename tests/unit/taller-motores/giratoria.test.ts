@@ -155,3 +155,17 @@ describe('estrella giratoria', () => {
     expect(x.hace(de('v8-cruzado'))).toBeNull();
   });
 });
+
+describe('cambiar de motor con el motor en marcha', () => {
+  it('el que entra sigue andando aunque salga la estrella giratoria, que va despacio y corta con el interruptor', () => {
+    for (const f of DE_FABRICA.filter((x) => x.id !== 'giratoria')) {
+      const m = new Marcha(normalizar(DE_FABRICA.find((x) => x.id === 'giratoria')!.config));
+      m.encender();
+      for (let i = 0; i < 2000; i++) m.avanzar(0.001);
+      const r = m.configurar(normalizar(f.config));
+      for (let i = 0; i < 1500; i++) m.avanzar(0.001);
+      expect(m.estado, f.id).toBe('encendido');
+      expect(m.rpm, f.id).toBeGreaterThan(r.rpmRalenti * 0.6);
+    }
+  });
+});

@@ -1,10 +1,13 @@
 // Taller de motores (F21) · lo que el motor hace sentir. De la marcha (vueltas, gas, par, cambios) saca las variables que mueven a la vez el sonido, el temblor del bloque y las
 // llamas, y suelta los golpes a su tiempo. Un solo estado para todo: si las vueltas suben, suben para los tres. Puro.
-import { deCarter, llevaTurbo, type ConfigMotor } from './modelo';
+import { deCarter, llevaTurbo, relacionDe, type ConfigMotor } from './modelo';
 import { dientes, velocidadCriticaRpm } from './transmision';
 import { detonacion, type ResultadoMotor } from './calculo';
-import type { Marcha, Suceso } from './marcha';
+import type { LecturaMotor, Suceso } from './motor-vivo';
 import { EN_SILENCIO, type EstadoSonido, type GolpeSonido, type TipoGolpe } from './sintesis';
+
+/** Lo que canta la reversa sin carga, de 0 a 1. Supuesto: a oído de muchos carros, que chilla al ir hacia atrás aunque apenas se acelere. */
+const REVERSA_CANTA = 0.55;
 
 /** Las manías de este motor, sacadas de sus piezas. */
 export interface Rasgos {
@@ -95,8 +98,8 @@ export class Sensacion {
     }
   }
 
-  /** Llamar tras `marcha.avanzar`. Devuelve los golpes que tocan ahora. */
-  avanzar(dt: number, m: Marcha, c: ConfigMotor, r: ResultadoMotor, sucesos: readonly Suceso[]): GolpeSonido[] {
+  /** Llamar tras cada paso del motor. Devuelve los golpes que tocan ahora. */
+  avanzar(dt: number, m: LecturaMotor, c: ConfigMotor, r: ResultadoMotor, sucesos: readonly Suceso[]): GolpeSonido[] {
     const g = rasgosDe(c);
     const vivo = m.estado === 'encendido';
     const gas = vivo ? m.aire : 0;
@@ -197,9 +200,10 @@ export class Sensacion {
       flota: vivo ? Math.min(1, Math.max(0, m.rpm / m.flotan - 0.995) / 0.06) : 0,
       soplo: llevaTurbo(c) ? Math.min(1.2, m.turbo / Math.max(0.1, c.presionBar)) : 0,
       compresor: vivo ? m.compresor : 0,
-      dientes: m.marcha > 0 ? dientes(c.marchas[(m.cambiando > 0 ? m.haciaMarcha : m.marcha) - 1]!).entra : 0,
+      dientes: m.marcha !== 0 ? dientes(relacionDe(c, (m.cambiando > 0 ? m.haciaMarcha : m.marcha) || m.marcha)).entra : 0,
       pinionHz: (m.velMs / (2 * Math.PI * c.radioRuedaM)) * c.relacionFinal * DIENTES_PINON,
-      parCaja: m.marcha > 0 ? Math.min(1, Math.abs(m.parJunto) / Math.max(20, r.parMaxNm)) * (m.cambiando > 0 ? 0.25 : 1) : 0,
+      // La reversa lleva dientes rectos en todas las cajas, aun en las que los demás van inclinados: por eso chilla.
+      parCaja: m.marcha !== 0 ? Math.max(m.marcha < 0 ? REVERSA_CANTA * Math.min(1, m.velMs / 2) : 0, Math.min(1, Math.abs(m.parJunto) / Math.max(20, r.parMaxNm))) * (m.cambiando > 0 ? 0.25 : 1) : 0,
       cardanHz: m.rpmCardan / 60,
       latigo: m.trenRoto ? 0 : Math.min(1, Math.max(0, (m.rpmCardan / velocidadCriticaRpm(c) - 0.85) / 0.15)),
       despierta: !vivo ? 0 : c.levaDoble ? (m.rpm >= c.levaCambioRpm ? 1 : 0) : deCarter(c) ? Math.min(1, Math.max(0, m.par / Math.max(1, r.parMaxNm) - 0.55) / 0.3) * gas : 0,

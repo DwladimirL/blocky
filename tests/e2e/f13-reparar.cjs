@@ -179,6 +179,7 @@ async function teclado(navegador) {
   afirmar((await fila.getAttribute('data-reparada')) !== null, 'la fila queda marcada como reparada');
   await capturar(page, 'teclado-reparado');
   await page.keyboard.press('Escape');
+  afirmar(await page.locator('.bl-placa-dano').isVisible(), 'la placa «Reparado» sigue a la vista');
   await ctrlZ(page);
   const vuelta = await grafo(page);
   afirmar(vuelta.rotas.length === g.rotas.length && vuelta.abolladas.length === g.abolladas.length, 'Ctrl + Z deshace «Reparar»: el daño vuelve');
@@ -200,6 +201,9 @@ async function teclado(navegador) {
   // La prueba siguiente no une lo roto: el frente cuelga suelto desde el inicio.
   await page.locator('#bl-lienzo').focus();
   await page.keyboard.press('KeyP');
+  // BL-VR-33: con una pieza suelta se avisa antes de probar, con el foco en «Probar igual».
+  await page.waitForFunction(() => document.activeElement?.matches('[data-prueba="aviso-probar-igual"]'), null, { timeout: 5000 }).catch(() => {});
+  await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.__blocky.estado().modo === 'manejo', null, { timeout: 10000 }).catch(() => {});
   afirmar((await modo(page)) === 'manejo', 'se puede probar con la unión rota');
   await page.keyboard.press('Escape');

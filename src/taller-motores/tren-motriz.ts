@@ -232,6 +232,8 @@ export interface CarroRecto extends ConfigTransmision {
   radioRuedaM: number;
   /** Cuánto agarran las llantas: 1 aguanta de lado su propio peso. */
   agarre: number;
+  /** Con las cuatro ruedas empujando, agarra todo el peso y no solo el de atrás. */
+  traccion?: 'atras' | 'cuatro';
 }
 
 /** El carro del taller: va recto, así que sus dos ruedas motrices son una sola llanta, y el diferencial solo cambia cuánto agarre se aprovecha. */
@@ -239,10 +241,17 @@ export class TrenMotriz {
   velMs = 0;
   /** Empujón que siente el carro, en g. */
   empujeG = 0;
+  /** Parte del peso del carro que aprovechan ahora las ruedas que empujan: cambia en lomas, frenadas y curvas. `null` es lo de una recta plana. */
+  pisa: number | null = null;
+  /** Lo que lo frenan la cuesta y la curva, en N: negativa de bajada. */
+  jalaN = 0;
+  /** Lo que de verdad llega a las ruedas, encima de lo que se come cada diferencial: lo pone quien conoce el carro. 1 es no perder nada más. */
+  rinde = 1;
   private readonly ejes = new EjesTren();
   private readonly rueda = new LlantaMotriz();
   private masa = 1600;
-  private topeSueloN = 1;
+  private agarraN = 1;
+  private pisaPlano = PESO_ATRAS;
   private eficiencia = 0.95;
   private rodillos = false;
 
@@ -264,6 +273,10 @@ export class TrenMotriz {
   }
   get patina(): boolean {
     return this.rueda.patina;
+  }
+  /** Con cuánta fuerza empujan las llantas al carro, en N. */
+  get empujaN(): number {
+    return this.rueda.fuerzaN;
   }
   /** Las ruedas van sujetas a los rodillos de un banco, que pesan lo que el carro: giran a la par y nunca resbalan. */
   get enRodillos(): boolean {
@@ -289,7 +302,8 @@ export class TrenMotriz {
     this.rueda.configurar({ radioM: c.radioRuedaM, inerciaKgM2: 0.018 * this.masa * c.radioRuedaM ** 2 });
     this.eficiencia = eficienciaTren(c);
     this.ejes.configurar(c, semiejesNmRad(this.masa, c.radioRuedaM));
-    this.topeSueloN = APROVECHA_AGARRE[c.diferencial] * c.agarre * PESO_ATRAS * this.masa * GRAVEDAD;
+    this.agarraN = APROVECHA_AGARRE[c.diferencial] * c.agarre * this.masa * GRAVEDAD;
+    this.pisaPlano = c.traccion === 'cuatro' ? 1 : PESO_ATRAS;
   }
 
   /** Pone el carro a rodar a esa velocidad, con las ruedas a la par. */
@@ -314,14 +328,14 @@ export class TrenMotriz {
   paso(dt: number, wMotor: number, par: number, inercia: number, a: AgarreMotor, freno: number): number {
     const quita = this.ejes.paso(dt, wMotor, par, inercia, a, this.rueda.giro);
     // Empujando se pierde algo en los dientes; al frenar con el motor, las ruedas ponen de más.
-    this.mueve(dt, this.parEjeNm * a.relacion * (this.parEjeNm > 0 ? this.eficiencia : 1 / this.eficiencia), freno);
+    this.mueve(dt, this.parEjeNm * a.relacion * (this.parEjeNm > 0 ? this.eficiencia * this.rinde : 1 / this.eficiencia), freno);
     return quita;
   }
 
   /** El carro: lo empuja la llanta y lo frenan el aire, la rodadura y el freno. No va hacia atrás. */
   private mueve(dt: number, par: number, freno: number): void {
     const { masa } = this;
-    const resiste = resisteN(masa, this.velMs) + freno * masa * GRAVEDAD;
+    const resiste = resisteN(masa, this.velMs) + freno * masa * GRAVEDAD + this.jalaN;
     const antes = this.velMs;
     if (this.rodillos) {
       const { radioM: r, inerciaKgM2: j } = this.rueda;
@@ -332,7 +346,7 @@ export class TrenMotriz {
       this.empujeG += ((this.velMs - antes) / dt / GRAVEDAD - this.empujeG) * Math.min(1, dt / 0.02);
       return;
     }
-    this.rueda.paso(dt, par, this.velMs, this.topeSueloN);
+    this.rueda.paso(dt, par, this.velMs, this.agarraN * (this.pisa ?? this.pisaPlano));
     this.velMs = Math.max(0, antes + ((this.rueda.fuerzaN - resiste) / (masa * 1.02)) * dt);
     this.empujeG += ((this.velMs - antes) / dt / GRAVEDAD - this.empujeG) * Math.min(1, dt / 0.02);
   }

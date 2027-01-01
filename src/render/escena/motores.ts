@@ -12,14 +12,14 @@ import { esMotorCilindros } from '../../energia/combustible';
 import type { ConfiguracionMotorCilindros } from '../../contratos/catalogo';
 import { CAMPO_CAMARA_MOTOR_GRADOS, type MiraMotor, token } from './comun';
 import { materialDePieza } from './materiales';
-import { EscenaVistas } from './vistas';
+import { EscenaMotorPropio } from './motor-propio';
 
 const FRACCION_CAMARA_MOTOR = 0.55;
 
-export abstract class EscenaMotores extends EscenaVistas {
-  /** Cada motor armado a mano de la prueba y cómo se ve ahora; `chico`: armado con las piezas del motor chico. */
+export abstract class EscenaMotores extends EscenaMotorPropio {
+  /** Cada motor armado a mano y cada motor propio de la prueba, y cómo se ve ahora; `chico`: se puede ver por dentro (armado con las piezas del motor chico, o propio). */
   get vistasDeMotores(): { uid: Uid; vista: VistaMotor; fraccion: number; chico: boolean }[] {
-    return this.interiores.map((m) => ({ uid: m.uid, vista: m.vista, fraccion: m.fraccion, chico: this.uidsChicos.has(m.uid) }));
+    return [...this.interiores.map((m) => ({ uid: m.uid, vista: m.vista, fraccion: m.fraccion, chico: this.uidsChicos.has(m.uid) })), ...(this.motoresPropios?.vistas ?? [])];
   }
 
   /** La caja de una pieza de la prueba, en el marco del vehículo. */
@@ -69,9 +69,13 @@ export abstract class EscenaMotores extends EscenaVistas {
       mira ??= { bloque: c.uid, caja: cuerpo, normal: m.normal, eje: c.eje, suyas: new Set([...c.bloques, ...c.partes.flatMap((p) => p.piezas), ...c.bancada.filter((uid) => esDe(uid, 'culata'))]) };
     }
     if (!mira) {
-      // Sin ninguno armado a mano, la cámara «Motor» mira el primer motor de cilindros de catálogo.
+      // Sin ninguno armado a mano, la cámara «Motor» mira el primer motor propio; si no hay, el primer motor de cilindros de catálogo.
+      const propio = grafo.piezas.find((x) => x.motorPropio && this.piezasManejo.has(x.uid));
       const p = grafo.piezas.find((x) => esMotorCilindros(x.tipo, def) && !def(x.tipo)?.cilindro && this.piezasManejo.has(x.uid));
-      if (p) mira = { bloque: p.uid, caja: this.cajaDePieza(p.uid, caja).clone(), normal: new Vector3(0, 0, 1), eje: new Vector3(1, 0, 0), suyas: new Set([p.uid]) };
+      if (propio) {
+        const giro = this.piezasManejo.get(propio.uid)!.malla.quaternion;
+        mira = { bloque: propio.uid, caja: this.cajaDePieza(propio.uid, caja).clone(), normal: new Vector3(1, 0, 0).applyQuaternion(giro), eje: new Vector3(0, 0, 1).applyQuaternion(giro), suyas: new Set([propio.uid]) };
+      } else if (p) mira = { bloque: p.uid, caja: this.cajaDePieza(p.uid, caja).clone(), normal: new Vector3(0, 0, 1), eje: new Vector3(1, 0, 0), suyas: new Set([p.uid]) };
     }
     if (mira) this.miraMotor = this.elegirMira(mira.bloque, mira.caja, mira.normal, mira.eje, mira.suyas);
   }
@@ -146,8 +150,8 @@ export abstract class EscenaMotores extends EscenaVistas {
       this.interiorTaller?.actualizar(this.camaraTaller, true, 0, true);
       return;
     }
-    if (this.interiores.length === 0) return;
     const deGolpe = this.sinTransiciones || this.motoresEnCorte || !!this.menosMovimiento?.matches;
+    this.motoresPropios?.cuadro({ camara: this.camaraManejo, dtS, abiertos: this.verPorDentro || this.motoresEnCorte, deGolpe });
     for (const m of this.interiores) {
       m.actualizar(this.camaraManejo, this.verPorDentro || this.motoresEnCorte, dtS, deGolpe);
       // Los bloques que no van en una malla junta (el motor que mueve la física, uno pintado) se esconden aquí.

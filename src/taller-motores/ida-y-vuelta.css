@@ -1,0 +1,23 @@
+/* Taller de motores (F21) · copiar, pegar y llevar el motor al carro. Colores y medidas: src/estilo/tokens.css. */
+.tm-banda { flex: 1 0 100%; order: -1; margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4)) 0; padding: var(--space-2) var(--space-4); background: var(--warn-tint); border-bottom: 2px solid var(--accent-edge); overflow-wrap: anywhere; }
+.tm-cab:has(.tm-banda:not([hidden])) { flex-wrap: wrap; }
+#tm-app:has(.tm-banda:not([hidden])) .tm-dicho { top: calc(112px + env(safe-area-inset-top)); }
+.tm-banda::before { content: '✎'; margin-right: var(--space-3); }
+.tm-mot-dos { margin-top: var(--space-2); }
+.tm-hoja { width: min(520px, calc(100vw - 2 * var(--space-4))); max-height: calc(100dvh - 2 * var(--space-4)); padding: var(--space-5); border: 0; border-radius: var(--radius-l); background: var(--surface); color: var(--ink); }
+.tm-hoja::backdrop { background: color-mix(in srgb, var(--world-outline) 55%, transparent); }
+.tm-hoja h2 { margin: 0 0 var(--space-2); font: 600 20px/26px var(--font-display); }
+.tm-hoja p { margin: 0 0 var(--space-3); }
+.tm-hoja textarea { display: block; width: 100%; padding: var(--space-3); font: 400 16px/1.4 var(--font-body); color: var(--ink); background: var(--surface-raised); border: 2px solid var(--line-strong); border-radius: var(--radius-m); resize: vertical; overflow-wrap: anywhere; }
+.tm-hoja textarea.mal { border-color: var(--worse); }
+.tm-hoja .tm-mal { min-height: 24px; margin: var(--space-2) 0; font-weight: 600; color: var(--worse); }
+.tm-hoja .tm-fila { justify-content: flex-end; }
+.tm-cab .tm-boton { flex: none; white-space: nowrap; }
+.tm-cab .corto { display: none; }
+@media (max-width: 1199px) { .tm-cab { gap: var(--space-2); } .tm-nombre span, .tm-banda:not([hidden]) ~ .tm-titulo { display: none; } }
+@media (max-width: 760px) {
+  .tm-cab { flex-wrap: wrap; }
+  .tm-cab .tm-nombre { flex: 1 1 40%; order: 1; } .tm-cab :is([data-a='guardar'], [data-a='carro']) { order: 1; }
+  .tm-cab .largo { display: none; } .tm-cab .corto { display: inline; }
+  .tm-banda { margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); }
+}

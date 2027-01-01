@@ -6,11 +6,13 @@ import { papelDeTransmision } from '../../catalogo/transmision-armada/piezas';
 import { acotarMedida, medidasAjustablesDe, type MedidasPieza } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import { papelDeTipo } from '../../contratos/motor-chico';
+import { ID_PIEZA_MOTOR_PROPIO, type MotorPropio } from '../../contratos/motor-propio';
 import type { EncajeEnMano, GuiaEncaje } from '../../contratos/conectores';
 import { GIRO_MANO_GRADOS } from '../../contratos/conectores';
 import type { SuperficieBajoPuntero } from '../../contratos/seleccion';
 import type { DiferenciaStats } from '../../contratos/stats';
-import type { GrafoVehiculo } from '../../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
+import type { BuscarDef } from '../../vehiculo/geometria';
 import { diferenciaGrafos } from '../../stats/calculo';
 import type { Engrane } from '../../vehiculo/engranar';
 import { cajaPieza } from '../../vehiculo/geometria';
@@ -23,7 +25,7 @@ import { fantasmaGemelo } from '../simetria';
 import { TallerSeleccion } from '../taller/seleccion';
 import type { HojaDeAntes } from '../taller/tipos';
 import { extrasDeHoja, MOVIMIENTO_TOQUE_PX } from '../taller/tipos';
-import type { FormaDeEncajar, LuzConector, PunteroMano, ResultadoMano, SitioDeMano } from './mano';
+import type { FormaDeEncajar, LuzConector, PunteroMano, ResultadoMano, SitioDeMano, SitioPose } from './mano';
 import { ManoEncaje } from './mano';
 import { esFemenino, nombreCortoDe, nombreCortoDeTipo } from './nombres';
 import { conectoresPuestos, type CaraPuesta } from './puestos';
@@ -192,6 +194,31 @@ export abstract class TallerMano extends TallerSeleccion {
     this.buscarLugar = f;
   }
 
+  // ——— F24: un motor propio en la mano (D-209) ———
+
+  /** Lo que se le suma a un motor propio al ponerlo (`src/editor/motor-al-poner.ts`); lo da la pantalla del motor cuando baja. */
+  alPonerMotor: ((g: GrafoVehiculo, motor: Uid, def: BuscarDef) => GrafoVehiculo) | null = null;
+
+  /** El motor sale ya en ese sitio (`src/ui/motor-propio/lugar.ts`) y espera ahí; con null, el jugador lo lleva como cualquier pieza. */
+  tomarMotor(motor: MotorPropio, sitio: SitioPose | null): void {
+    this.elegir({ tipo: 'pieza', id: ID_PIEZA_MOTOR_PROPIO, nueva: true, copia: { tipo: ID_PIEZA_MOTOR_PROPIO, extras: { motorPropio: motor }, nombre: motor.config.nombre, rotacion: [0, 0, 0] } });
+    if (sitio) this.ponerPose(sitio);
+  }
+
+  /** La pieza en la mano, en esa pose exacta. */
+  ponerPose(sitio: SitioPose): void {
+    if (this.conEncaje) this.mostrarMano(this.mano!.ponerEn(sitio, this.punteroAhora()));
+  }
+
+  /** El motor propio de la mano, donde está ahora y con qué se une; null con otra cosa o sin sitio. */
+  get motorEnMano(): { motor: MotorPropio; puesta: { pieza: PiezaColocada; con: Uid | null; choca: Uid | null } | null } | null {
+    const h = this.herramienta;
+    const motor = this.conMano && h?.tipo === 'pieza' ? h.copia?.extras.motorPropio : undefined;
+    if (!motor) return null;
+    const c = this.candidata;
+    return { motor, puesta: c ? { pieza: c.pieza, con: c.objetivo?.pieza ?? null, choca: this.mano!.resultado?.encaje.noEncaja?.con ?? null } : null };
+  }
+
   /** ¿Habrá encaje al tomar esa pieza? */
   private conEncajeCon(h: HojaDeAntes): boolean {
     return !!this.pantallaMano && this.activo && h?.tipo === 'pieza' && !this.libre && this.piezasALaVista > 0;
@@ -297,7 +324,7 @@ export abstract class TallerMano extends TallerSeleccion {
     this.pantallaMano.alMano({
       tipo: h.id,
       nombre: h.copia?.nombre ?? nombreCortoDeTipo(d?.nombre ?? h.id),
-      pegando: !!h.copia && !this.llevaPuestas,
+      pegando: !!h.copia && !h.nueva && !this.llevaPuestas,
       guiada: this.guiada,
       conectores: r?.luces.filter((l) => l.indice === r.encaje.elegido).length ?? 0,
       arreglo: r ? arregloEnMano(this.modelo.vista as GrafoVehiculo, this.def, h.id, r.encaje.noEncaja, r.encaje.candidatos[r.encaje.elegido ?? 0]?.puesta.pieza ?? null) : null,

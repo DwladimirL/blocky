@@ -82,8 +82,8 @@ export interface AjustesSonido extends Tono {
   solita: boolean;
 }
 
-/** Un sonido guardado, con lo que falte o venga mal puesto en normal. */
-function tonoDe(x: unknown): Tono {
+/** Un sonido guardado, con lo que falte o venga mal puesto en normal. También lo usa quien lee el sonido de un motor puesto en un vehículo. */
+export function tonoDe(x: unknown): Tono {
   const v = (x && typeof x === 'object' ? x : {}) as Partial<Tono>;
   const mezcla = (m: unknown): m is IdMezcla => typeof m === 'string' && m in MEZCLAS;
   const perillas = { ...PERILLAS_NORMALES };

@@ -26,6 +26,10 @@ import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almac
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
 import { HojaRecuperar } from '../ui/recuperar';
+import { motivoDescartesF24 } from '../contratos/motor-propio';
+import { sinOrigenDeMotores } from '../motor-propio/limpiar';
+import { sesionDelNavegador, seVuelve } from '../ui/motor-propio/vuelta';
+import { recibirMotor } from './motor-propio';
 import { motivoDescartesF17, motivoRasgosDescartados } from '../contratos/vehiculo';
 import { aTexto, leerGrafo, motivoCintasDescartadas, motivoDanosDescartados, serializarGrafo } from '../vehiculo/serializacion';
 
@@ -148,9 +152,11 @@ export function registrarPlanos(ctx: Contexto): void {
     if (!abierto.ok) ui.aviso(`El kit no se puede seguir (${abierto.motivo.replace(/\.$/, '')}): lo armado queda como un vehículo normal.`, 'mal');
   }
 
-  /** Abre el vehículo, y el kit que se armaba sobre él si viene; true si se abrió. */
-  function abrirGrafo(datos: unknown, nombre: string, avisoBien: string | null = `Plano «${nombre}» cargado.`, armando?: PlanoGuardado['armando'], id?: string): boolean {
+  /** Abre el vehículo, y el kit que se armaba sobre él si viene; true si se abrió. `ajeno`: viene de un archivo. */
+  function abrirGrafo(datos: unknown, nombre: string, avisoBien: string | null = `Plano «${nombre}» cargado.`, armando?: PlanoGuardado['armando'], id?: string, ajeno = false): boolean {
     const r = leerGrafo(datos, (t) => !!def(t));
+    // F24 (D-203): el «guardado» de un motor que viene en un archivo no es el de este navegador.
+    if (r.ok && ajeno) r.grafo = sinOrigenDeMotores(r.grafo);
     if (!r.ok) {
       ui.aviso(`No se pudo abrir: ${r.motivo}.`, 'mal');
       return false;
@@ -253,7 +259,7 @@ export function registrarPlanos(ctx: Contexto): void {
     abrirGrafo(serializarGrafo({ ...r.lectura.grafo, nombre }), nombre, `«${nombre}» abierto desde un enlace. Para quedártelo, guárdalo en Planos.`);
     if (r.lectura.mallasDescartadas?.length) ui.aviso(`${r.lectura.mallasDescartadas.length} pieza(s) traían una forma moldeada que no se puede leer: se abren con la de fábrica.`, 'mal');
     // F16: el enlace se abre ya limpio (`serializarGrafo`), así que lo que se quitó se dice desde su propia lectura.
-    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura), motivoDescartesF18(r.lectura), motivoDescartesF19(r.lectura), motivoDescartesF20(r.lectura)]) if (t) ui.aviso(t, 'mal');
+    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura), motivoDescartesF18(r.lectura), motivoDescartesF19(r.lectura), motivoDescartesF20(r.lectura), motivoDescartesF24(r.lectura)]) if (t) ui.aviso(t, 'mal');
     ctx.instrucciones?.ofrecerArmar();
     if (conservados.length) ui.aviso(`Lo que tenías de la última vez quedó en Planos como ${conservados.map((n) => `«${n}»`).join(' y ')}.`);
     return true;
@@ -268,7 +274,7 @@ export function registrarPlanos(ctx: Contexto): void {
     const archivo = leerArchivoImportado(await f.text());
     const delGrafo = (archivo.vehiculo as { grafo?: { nombre?: unknown } } | null)?.grafo?.nombre;
     const nombre = archivo.nombre ?? (typeof delGrafo === 'string' && delGrafo ? delGrafo : f.name.replace(/\.blocky\.json$|\.json$/, ''));
-    const abierto = abrirGrafo(archivo.vehiculo, nombre, undefined, archivo.armando);
+    const abierto = abrirGrafo(archivo.vehiculo, nombre, undefined, archivo.armando, undefined, true);
     ui.cerrarPlanos();
     if (!abierto) return;
     // El nombre definitivo llega al guardarlo: la oferta de armarlo sale después.
@@ -439,6 +445,7 @@ export function registrarPlanos(ctx: Contexto): void {
     const rescate = hayQueOfrecerRescate(rescateLeido, guardado, inicio) ? rescateLeido : null;
     if (!rescate && rescateLeido) borrarCopiaRescate();
     const seguir = hayQueOfrecer(guardado, inicio);
+    const vuelve = seVuelve(sesionDelNavegador());
     ofrecidos = [...(seguir && guardado ? [guardado] : []), ...(rescate ? [rescate] : [])];
     if (enlace !== null && (await abrirEnlace(enlace, ofrecidos))) {
       // Sin dónde guardar de verdad, la copia de rescate se queda para la próxima vez.
@@ -446,9 +453,15 @@ export function registrarPlanos(ctx: Contexto): void {
       guardador.reanudar();
       return;
     }
-    if (!seguir && !rescate) {
+    if (!seguir && !rescate && !vuelve) {
       guardador.reanudar();
       return;
+    }
+    // F24 (M7, M16): se vuelve del taller de motores. El carro se abre como estaba, sin preguntar, y toma el motor que venga.
+    if (vuelve) {
+      if (guardado && seguir) abrirGrafo(guardado.vehiculo, guardado.vehiculo.grafo.nombre, null, guardado.armando);
+      guardador.reanudar();
+      return recibirMotor(ctx);
     }
     const nombre = guardado?.vehiculo.grafo.nombre;
     const nombreRescate = rescate?.vehiculo.grafo.nombre;
@@ -486,8 +499,8 @@ export function registrarPlanos(ctx: Contexto): void {
 
 /**
  * BL-VR-16: los avisos de lo que `leerGrafo` quitó por venir mal armado, en el orden en que salen al abrir un plano: la velocidad de las cintas (F12) y el daño
- * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`), y el kit o los nombres de etapa que no valían (F18, `motivoDescartesF18`), y los giros, ajustes o interruptores de la transmisión (F19, `motivoDescartesF19`), y las relaciones, el aspecto y los pasos (F20, F22 y F23, `motivoDescartesF20`). Vacío si no se quitó nada. Pura.
+ * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`), y el kit o los nombres de etapa que no valían (F18, `motivoDescartesF18`), y los giros, ajustes o interruptores de la transmisión (F19, `motivoDescartesF19`), las relaciones, el aspecto y los pasos (F20, F22 y F23, `motivoDescartesF20`), y los motores propios (F24, `motivoDescartesF24`). Vacío si no se quitó nada. Pura.
  */
 export function avisosDescartadosAlAbrir(r: ResultadoLectura): string[] {
-  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r), motivoDescartesF18(r), motivoDescartesF19(r), motivoDescartesF20(r)].filter((t) => t !== '');
+  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r), motivoDescartesF18(r), motivoDescartesF19(r), motivoDescartesF20(r), motivoDescartesF24(r)].filter((t) => t !== '');
 }

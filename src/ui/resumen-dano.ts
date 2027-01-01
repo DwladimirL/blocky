@@ -34,12 +34,15 @@ export function textoPlacaDano(dano: DanoDePrueba, resumen: ResumenDano): string
   const rotas = dano.unionesRotas.length;
   const sueltas = resumen.lineas.filter((l) => l.tipo === 'suelta').length;
   const abolladas = resumen.lineas.filter((l) => l.tipo === 'abollada').length;
-  if (rotas === 0 && sueltas === 0 && abolladas === 0) return null;
-  return cuentaDano(rotas, abolladas);
+  const motores = dano.motoresRotos?.length ?? 0;
+  if (rotas === 0 && sueltas === 0 && abolladas === 0 && motores === 0) return null;
+  return cuentaDano(rotas, abolladas, motores);
 }
 
-function cuentaDano(rotas: number, abolladas: number): string {
+function cuentaDano(rotas: number, abolladas: number, motores = 0): string {
   const partes: string[] = [];
+  // F24: primero lo que no deja andar.
+  if (motores > 0) partes.push(motores === 1 ? '1 motor roto' : `${motores} motores rotos`);
   if (rotas > 0) partes.push(rotas === 1 ? '1 unión rota' : `${rotas} uniones rotas`);
   if (abolladas > 0) partes.push(abolladas === 1 ? '1 abollada' : `${abolladas} abolladas`);
   return `Daño de la prueba · ${partes.join(' · ')}`;
@@ -95,6 +98,8 @@ export function ponerElegidasConDano(uids: readonly Uid[]): void {
 export function mostrarReparado(texto: string, piezas: readonly Uid[] | null, quedaDano: boolean, cuentaTras = 0): void {
   if (!actual) return;
   actual.placa.dataset.cuentaTras = String(cuentaTras);
+  // BL-VR-57: al reparar todo, el cambio del grafo llega antes que este aviso y `alCambiarDano` ya escondió la placa: sin esto no se ve «Reparado» ni su «Deshacer».
+  actual.placa.hidden = false;
   actual.texto.textContent = texto;
   actual.placa.dataset.estado = 'reparado';
   actual.deshacer.hidden = false;
@@ -117,10 +122,10 @@ export function mostrarReparado(texto: string, piezas: readonly Uid[] | null, qu
  * historial), vuelve a contarlo y a ofrecer «Reparar». Si se arregló de otra forma («Juntarlos» en la guía del motor), la placa baja su cuenta y sin daño se va; con Deshacer
  * vuelve.
  */
-export function alCambiarDano(dano: { rotas: number; abolladas: number }): void {
+export function alCambiarDano(dano: { rotas: number; abolladas: number; motores?: number }): void {
   if (!actual) return;
   const { placa, hoja, texto } = actual;
-  const cuenta = dano.rotas + dano.abolladas;
+  const cuenta = dano.rotas + dano.abolladas + (dano.motores ?? 0);
   if (placa.dataset.estado === 'reparado') {
     if (cuenta > Number(placa.dataset.cuentaTras ?? 0)) restaurarPlacaDano();
     return;
@@ -136,10 +141,10 @@ export function alCambiarDano(dano: { rotas: number; abolladas: number }): void 
 }
 
 /** Lo que dice la placa con el daño que queda en el grafo: null si ya no queda nada, y el texto de la prueba si sigue entero. Pura. */
-export function textoDanoQueQueda(dano: { rotas: number; abolladas: number }, deLaPrueba: number, textoDano: string): string | null {
-  const cuenta = dano.rotas + dano.abolladas;
+export function textoDanoQueQueda(dano: { rotas: number; abolladas: number; motores?: number }, deLaPrueba: number, textoDano: string): string | null {
+  const cuenta = dano.rotas + dano.abolladas + (dano.motores ?? 0);
   if (cuenta === 0) return null;
-  return cuenta >= deLaPrueba ? textoDano : cuentaDano(dano.rotas, dano.abolladas);
+  return cuenta >= deLaPrueba ? textoDano : cuentaDano(dano.rotas, dano.abolladas, dano.motores);
 }
 
 /** BL-T13-REPARAR: el texto de la placa ahora (para las pruebas), o null sin placa. */
@@ -230,14 +235,18 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
   cabeza.append(titulo, cerrarHoja, sub);
   const lista = document.createElement('ol');
   lista.className = 'bl-hoja-dano__lista';
-  resumen.lineas.forEach((l, i) => {
-    const f = textoFilaDano(l, nombreDe(l.pieza));
+  const filas = [
+    // F24: los motores rotos primero, con su causa en vez de una cifra.
+    ...(dano.motoresRotos ?? []).map((m) => ({ tipo: 'rota', pieza: m.pieza, titulo: `${nombreDe(m.pieza)} · motor roto`, cifra: m.causa, que: 'Con «Irrompible» en el panel del motor, no se rompe.' })),
+    ...resumen.lineas.map((l) => ({ tipo: l.tipo === 'suelta' ? 'rota' : 'abolla', pieza: l.pieza, ...textoFilaDano(l, nombreDe(l.pieza)), que: l.cifra.queLaMueve })),
+  ];
+  filas.forEach((f, i) => {
     const li = document.createElement('li');
     li.className = 'bl-dano-fila';
-    li.dataset.tipo = l.tipo === 'suelta' ? 'rota' : 'abolla';
-    li.dataset.pieza = l.pieza;
+    li.dataset.tipo = f.tipo;
+    li.dataset.pieza = f.pieza;
     li.tabIndex = 0;
-    li.title = l.cifra.queLaMueve;
+    li.title = f.que;
     const num = document.createElement('span');
     num.className = 'bl-dano-n';
     num.textContent = String(i + 1);
@@ -250,11 +259,11 @@ export function mostrarResumenDano(dano: DanoDePrueba, resumen: ResumenDano, nom
     c.textContent = f.cifra;
     const q = document.createElement('span');
     q.className = 'bl-dano-fila__que';
-    q.textContent = l.cifra.queLaMueve;
+    q.textContent = f.que;
     cuerpo.append(t, c, q);
-    const rep = boton('bl-dano-fila__reparar', 'Reparar', 'reparar', `Reparar ${nombreDe(l.pieza)}`);
+    const rep = boton('bl-dano-fila__reparar', 'Reparar', 'reparar', `Reparar ${nombreDe(f.pieza)}`);
     rep.tabIndex = -1;
-    rep.addEventListener('click', () => pedirReparar([l.pieza]));
+    rep.addEventListener('click', () => pedirReparar([f.pieza]));
     li.append(num, cuerpo, rep);
     lista.appendChild(li);
   });

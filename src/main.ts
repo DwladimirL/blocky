@@ -25,6 +25,7 @@ import { registrarSeparar } from './arranque/separar';
 import { registrarPaleta } from './arranque/paleta';
 import { registrarInstrucciones } from './arranque/instrucciones';
 import { registrarTransmision } from './arranque/transmision';
+import { registrarMotorPropio } from './arranque/motor-propio';
 import { registrarVer } from './arranque/ver';
 import { registrarAspecto } from './arranque/aspecto';
 import { registrarArbol } from './arranque/arbol';
@@ -111,6 +112,8 @@ async function arrancar(): Promise<void> {
   registrarInstrucciones(ctx);
   // — transmision-armada — (F19): tras el encaje, la mesa y el kit, que ya leen lo elegido
   registrarTransmision(ctx);
+  // — motor-propio — (F24): tras la transmisión, que dice lo que le falta a su camino
+  registrarMotorPropio(ctx);
   // — vista-piezas, materiales-estudio y arbol-piezas — (F20): ver primero, porque el ojo del árbol lo usa
   registrarVer(ctx);
   registrarAspecto(ctx);

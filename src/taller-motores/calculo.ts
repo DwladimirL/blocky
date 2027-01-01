@@ -392,6 +392,9 @@ export function calcular(c: ConfigMotor): ResultadoMotor {
   };
 }
 
+/** Los caballos del motor con todo lo que lleva: el eléctrico también empuja. Es la cifra de las listas. */
+export const hpDe = (r: Pick<ResultadoMotor, 'potenciaKW' | 'juntos'>): number => (r.juntos ?? r).potenciaKW * HP_POR_KW;
+
 /** Un número como se escribe en español: miles con espacio y decimales con coma. */
 export function fmt(x: number, decimales = 0): string {
   const s = Math.abs(x).toFixed(decimales);

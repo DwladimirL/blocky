@@ -150,7 +150,7 @@ async function probar(nav, t) {
   afirmar(fichas[0].join() === GUARDADO.favoritas.join() && fichas[1].join() === 'bateria,motor-biela,varilla', `P2: ${fichas[0].length} favoritas y ${fichas[1].length} recientes; el id que ya no existe no sale`);
   // La regla es la de `taller-f9.cjs`. El «≈» es el aviso de batería justa del carro de ejemplo, no una entrada: ahí se cuenta con una biela, sin avisos.
   const primerNivel = await p.page.evaluate(
-    () => [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles')).map((e) => e.dataset.prueba ?? e.dataset.accion ?? e.textContent.trim()).filter((n) => !n.startsWith('≈')),
+    () => [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-mot], [data-motor], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles')).map((e) => e.dataset.prueba ?? e.dataset.accion ?? e.textContent.trim()).filter((n) => !n.startsWith('≈')),
   );
   afirmar(primerNivel.length <= TOPE.entradas, `P2: primer nivel del taller: ${primerNivel.length}, ${primerNivel.join(', ')} (tope ${TOPE.entradas})`);
   await comprobarMedidas(p, 'P2');

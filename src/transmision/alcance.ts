@@ -9,6 +9,7 @@ import { centroDeMasa, esCategoriaRueda, masaPiezaKg, parametrosDeRueda } from '
 import { convertidor, EFICIENCIA_CARDAN, EFICIENCIA_DIFERENCIAL, eficienciaCaja, parEmbragueNm } from '../taller-motores/transmision';
 import type { MotorDeTransmision } from '../contratos/transmision';
 import { nodosDeGiro } from '../contratos/transmision';
+import { esperaMotorPropio } from '../motor-propio/puerto';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import { vehiculoUnido } from '../vehiculo/unido';
@@ -125,7 +126,7 @@ function agarreN(arbol: ArbolGiro, medidas: ReadonlyMap<Uid, ConfigArmada>, tope
 /** El par que sale del acople con el eje de la caja a esas vueltas. Más despacio que el ralentí el embrague patina: vale lo que el motor da ahí. */
 function parDelAcopleNm(t: ConfigArmada, motor: MotorDeTransmision, rpmEje: number): number {
   const par = (rpm: number) => motor.parNm(rpm, 1);
-  if (t.acople === 'embrague') return Math.min(parEmbragueNm(t), par(Math.max(rpmEje, 1.1 * motor.ralentiRpm)));
+  if (t.acople === 'embrague') return Math.min(parEmbragueNm(t), par(Math.max(rpmEje, motor.rpmAgarre ?? 1.1 * motor.ralentiRpm)));
   if (t.convertidorBloqueo && rpmEje > 1.5 * motor.ralentiRpm) return Math.min(parEmbragueNm(t), par(rpmEje));
   // Sin trabar, el motor gira donde el aceite le quita todo lo que da.
   let [lo, hi] = [rpmEje, motor.rpmCorte];
@@ -211,7 +212,7 @@ export function alcanceDe(estimada: TransmisionEstimada, grafo: GrafoVehiculo, d
   // Correrla cuesta unos milisegundos, y la hoja se vuelve a pedir con cada pieza que se pone lejos de la transmisión: con lo mismo, el mismo tiempo.
   const tiempoS = (metaMs: number): number | null => {
     const curva = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1].map((x) => motor.parNm(x * motor.rpmCorte, 1));
-    const clave = JSON.stringify([metaMs, ruta.masaKg, ruta.cdA, [0, metaMs / 2, metaMs].map(otros), motor.rpmCorte, motor.ralentiRpm, motor.inerciaKgM2, curva, nodos.map((n) => [n.papel, n.salidas.length, medidas.get(n.pieza)]), arbol.ruedas.map((u) => [cargas.get(u), rueda.get(u)])]);
+    const clave = JSON.stringify([metaMs, ruta.masaKg, ruta.cdA, [0, metaMs / 2, metaMs].map(otros), motor.rpmCorte, motor.ralentiRpm, motor.rpmAgarre, motor.inerciaKgM2, curva, nodos.map((n) => [n.papel, n.salidas.length, medidas.get(n.pieza)]), arbol.ruedas.map((u) => [cargas.get(u), rueda.get(u)])]);
     let s = tiempos.get(clave);
     if (s === undefined) {
       s = correr(metaMs);
@@ -228,7 +229,11 @@ const memo = new WeakMap<object, WeakMap<BuscarDef, ReadonlyMap<Uid, AlcanceDeTr
 /** El alcance de cada transmisión del vehículo que llega a las ruedas, por su motor, cada una sola. Lo suelto no pesa. Una vez por grafo. Pura. */
 export function alcancesDelVehiculo(completo: GrafoVehiculo, deCatalogo: BuscarDef): ReadonlyMap<Uid, AlcanceDeTransmision> {
   let porDef = memo.get(completo);
-  if (!porDef) memo.set(completo, (porDef = new WeakMap()));
+  if (!porDef) {
+    porDef = new WeakMap();
+    // F24: sin el código de un motor propio todavía no hay cifras; al bajar, se calcula de nuevo.
+    if (!esperaMotorPropio(completo)) memo.set(completo, porDef);
+  }
   let r = porDef.get(deCatalogo);
   if (!r) {
     const { grafo, def } = conMasaDeTransmision(vehiculoUnido(completo, deCatalogo), deCatalogo);

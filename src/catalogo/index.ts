@@ -3,6 +3,7 @@ import type { CatalogoPiezas, DefinicionPieza, MedidaAjustable } from '../contra
 import { medidasAjustablesDe, validarCatalogo } from '../contratos/catalogo';
 import { CATALOGO_BASE, PIEZAS_F4 } from './piezas-base';
 import { PIEZAS_F12 } from './cinta';
+import { PIEZA_MOTOR_PROPIO } from './motor-propio';
 
 export interface Catalogo {
   datos: CatalogoPiezas;
@@ -10,13 +11,17 @@ export interface Catalogo {
   obtener(id: string): DefinicionPieza | undefined;
 }
 
+/** F24 (D-209): piezas que el juego conoce y la paleta todavía no ofrece. El motor propio sale de aquí y entra al catálogo cuando se pueda poner (BL-T24-PIEZA). */
+export const PIEZAS_SIN_PALETA: readonly DefinicionPieza[] = [PIEZA_MOTOR_PROPIO];
+
 /** Carga y valida. Si el catálogo es inválido, lanza con la lista de piezas rechazadas: no entra a medias. */
 export function cargarCatalogo(datos: CatalogoPiezas = CATALOGO_BASE): Catalogo {
   const r = validarCatalogo(datos);
   if (!r.ok) {
     throw new Error('Catálogo rechazado: ' + r.errores.map((e) => `${e.piezaId}: ${e.motivo}`).join('; '));
   }
-  const porId = r.porId;
+  // F24: las que no se ofrecen se encuentran igual, para abrir un vehículo que las traiga.
+  const porId = new Map([...PIEZAS_SIN_PALETA.map((p) => [p.id, p] as const), ...r.porId]);
   return { datos, porId, obtener: (id) => porId.get(id) };
 }
 
@@ -75,6 +80,6 @@ export const CATALOGO_F13: CatalogoPiezas = { ...CATALOGO_CON_CINTA, piezas: con
 let medidasPorTipo: Map<string, MedidaAjustable[]> | null = null;
 /** F17 (D-156): las medidas ajustables de un tipo de pieza, para comprobar las de un plano; vacío si no se ajusta, `undefined` si el tipo no está en el catálogo. */
 export function medidasDeTipo(tipo: string): readonly MedidaAjustable[] | undefined {
-  medidasPorTipo ??= new Map(CATALOGO_F13.piezas.map((d) => [d.id, medidasAjustablesDe(d)]));
+  medidasPorTipo ??= new Map([...CATALOGO_F13.piezas, ...PIEZAS_SIN_PALETA].map((d) => [d.id, medidasAjustablesDe(d)]));
   return medidasPorTipo.get(tipo);
 }
