@@ -628,11 +628,17 @@ export class SesionPrueba {
   }
 
   /** F24 (D-204): cómo está cada motor propio en este cuadro, para el sonido y el dibujo. Se pide una vez por cuadro: cada suceso sale una sola vez. */
-  tomarMotoresPropios(): readonly EstadoMotorPropio[] {
-    const estados = this.sim.tomarMotoresPropios();
-    if (estados.length) anotarMotoresPropios(estados);
-    return estados;
+  tomarMotoresPropios(quieto = false): readonly EstadoMotorPropio[] {
+    if (!quieto) {
+      this.motoresPropios = this.sim.tomarMotoresPropios();
+      if (this.motoresPropios.length) anotarMotoresPropios(this.motoresPropios);
+    } else if (this.motoresPropios.some((e) => e.sucesos.length > 0)) {
+      // En pausa o en la repetición siguen como estaban, y lo que pasó ya se oyó.
+      this.motoresPropios = this.motoresPropios.map((e) => ({ ...e, sucesos: [] }));
+    }
+    return this.motoresPropios;
   }
+  private motoresPropios: readonly EstadoMotorPropio[] = [];
 
   /** F15: lo grabado de esta prueba, para la repetición (`ReproductorRepeticion`). Sigue valiendo después de `salir()`. */
   get grabacion(): Grabacion {

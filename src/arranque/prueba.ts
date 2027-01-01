@@ -266,19 +266,12 @@ function registrarEsperaDeMotor(ctx: Contexto): void {
   let esperando = false;
   ctx.entrarPrueba = () => {
     const planos = ctx.pantallaConvoy.elegidasAhora.map((e) => ctx.planosConvoy.get(e.plano)?.vehiculo.grafo);
-    if (![pedidoDeBanco?.grafo ?? ctx.modelo.grafo, ...planos].some((g) => g && esperaMotorPropio(g))) return entrar();
-    esperando = true;
-    abrirTrozo(
-      trozoMotorPropio,
-      () => {
-        esperando = false;
-        if (!ctx.prueba) ctx.entrarPrueba();
-      },
-      () => {
-        esperando = false;
-        pedidoDeBanco = null;
-      },
-    );
+    esperando = [pedidoDeBanco?.grafo ?? ctx.modelo.grafo, ...planos].some((g) => g && esperaMotorPropio(g));
+    if (!esperando) return entrar();
+    abrirTrozo(trozoMotorPropio, () => ctx.prueba || ctx.entrarPrueba(), () => {
+      esperando = false;
+      pedidoDeBanco = null;
+    });
   };
   const cancelarFisica = ctx.cancelarCargaFisica;
   ctx.cancelarCargaFisica = () => {

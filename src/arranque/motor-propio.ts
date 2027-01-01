@@ -14,14 +14,12 @@ export interface MotorPropioEnJuego {
 
 const NINGUNO: readonly EstadoMotorPropio[] = [];
 
-/** Los estados de cada cuadro. Quietos (en pausa o con la repetición abierta) siguen como estaban y sin sucesos: lo que pasó ya se oyó. Pura salvo su estado. */
+/** Los estados de cada cuadro. `quieto`: en pausa o con la repetición abierta. */
 export class EstadosDeCuadro implements MotorPropioEnJuego {
   estados: readonly EstadoMotorPropio[] = NINGUNO;
 
   poner(prueba: Pick<SesionPrueba, 'tomarMotoresPropios'> | null, quieto: boolean): void {
-    if (!prueba) this.estados = NINGUNO;
-    else if (!quieto) this.estados = prueba.tomarMotoresPropios();
-    else if (this.estados.some((e) => e.sucesos.length > 0)) this.estados = this.estados.map((e) => (e.sucesos.length ? { ...e, sucesos: [] } : e));
+    this.estados = prueba?.tomarMotoresPropios(quieto) ?? NINGUNO;
   }
 }
 

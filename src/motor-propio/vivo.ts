@@ -4,12 +4,24 @@ import type { Uid } from '../contratos/comunes';
 import type { EstadoMotorPropio, MotorPropioRoto, SucesoMotorPropio } from '../contratos/motor-propio';
 import type { EntradaDeMotorVivo } from '../contratos/transmision';
 import { SIN_CARGA, type MotorVivo } from '../taller-motores/motor-vivo';
-import { enCurva, type CifrasMotorPropio, type LecturaDeTransmision, type MotorVivoPropio, type PasoMotorPropio } from './puerto';
+import { enCurva } from './curva';
+import type { CifrasMotorPropio, LecturaDeTransmision, MotorVivoPropio, PasoMotorPropio } from './puerto';
 
 const RAD_S = Math.PI / 30;
 /** Sin nadie que los lea, los sucesos no se acumulan para siempre. */
 const SUCESOS_MAX = 64;
-const SIN_TRANSMISION: LecturaDeTransmision = { marcha: 0, haciaMarcha: 0, cambiando: 0, subiendo: false, tiron: 0, golpeHolgura: 0, rpmCardan: 0, trenRoto: null };
+const SIN_TRANSMISION: LecturaDeTransmision = { marcha: 0, haciaMarcha: 0, cambiando: 0, subiendo: false, rpmCardan: 0, porVueltas: false };
+/** La holgura que se recorre más rápido que esto, en rad/s, da un golpe entero; menos de esta parte de él no se oye. Las del taller de motores. */
+const GOLPE_ENTERO_RADS = 45;
+const GOLPE_SE_OYE = 0.08;
+/** La diferencia de vueltas que da un tirón entero al entrar una marcha, como parte del corte. La del taller de motores. */
+const TIRON_ENTERO = 0.35;
+
+function trenRoto({ rota, porVueltas }: LecturaDeTransmision): EstadoMotorPropio['trenRoto'] {
+  if (rota === 'acople') return 'embrague';
+  if (rota === 'cardan') return porVueltas ? 'latigo' : 'cardan';
+  return rota === 'caja' || rota === 'diferencial' ? rota : null;
+}
 
 export class MotorPropioVivo implements MotorVivoPropio {
   readonly inerciaKgM2: number;
@@ -25,6 +37,8 @@ export class MotorPropioVivo implements MotorVivoPropio {
   private sinCombustible = '';
   /** Uno que no enciende lo intenta una vez al empezar, y no se queda dando marcha. */
   private probado = false;
+  private tiron = 0;
+  private golpeHolgura = 0;
   private sucesos: SucesoMotorPropio[] = [];
 
   constructor(
@@ -55,7 +69,7 @@ export class MotorPropioVivo implements MotorVivoPropio {
   reiniciar(): void {
     this.m.repararMotor();
     this.rotura = null;
-    this.gastoLh = this.gastado = this.llevadoS = 0;
+    this.gastoLh = this.gastado = this.llevadoS = this.tiron = this.golpeHolgura = 0;
     this.probado = false;
     this.sinCombustible = '';
     if (!this.yaRoto) return;
@@ -116,8 +130,19 @@ export class MotorPropioVivo implements MotorVivoPropio {
     if (this.sucesos.length > SUCESOS_MAX) this.sucesos.splice(0, this.sucesos.length - SUCESOS_MAX);
   }
 
+  alEngranar(rpm: number): void {
+    this.tiron = Math.min(1, rpm / this.rpmCorte / TIRON_ENTERO);
+    if (this.anda) this.anotar('engrana');
+  }
+
+  alChocar(radS: number): void {
+    this.golpeHolgura = Math.min(1, radS / GOLPE_ENTERO_RADS);
+    if (this.golpeHolgura > GOLPE_SE_OYE) this.anotar('holgura');
+  }
+
   estado(t: LecturaDeTransmision | null, rpm: number, velMs: number): EstadoMotorPropio {
     const { m } = this;
+    const { marcha, haciaMarcha, cambiando, subiendo, rpmCardan } = t ?? SIN_TRANSMISION;
     this.anotar();
     const { sucesos } = this;
     this.sucesos = [];
@@ -151,7 +176,14 @@ export class MotorPropioVivo implements MotorVivoPropio {
       dano: m.dano,
       esfuerzo: m.esfuerzo,
       gastoLh: this.gastoLh,
-      ...(t ?? SIN_TRANSMISION),
+      marcha,
+      haciaMarcha,
+      cambiando,
+      subiendo,
+      rpmCardan,
+      tiron: this.tiron,
+      golpeHolgura: this.golpeHolgura,
+      trenRoto: trenRoto(t ?? SIN_TRANSMISION),
       velMs,
       sostiene: 0,
       sucesos,

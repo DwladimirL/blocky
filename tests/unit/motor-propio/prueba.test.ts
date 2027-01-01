@@ -1,5 +1,6 @@
 // F24: el motor propio en la prueba de verdad, con Rapier: mueve el carro, gasta, usa su óxido nitroso, se rompe y lo cuenta.
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { EstadosDeCuadro } from '../../../src/arranque/motor-propio';
 import { accionesVacias } from '../../../src/contratos/entrada';
 import type { EstadoMotorPropio } from '../../../src/contratos/motor-propio';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
@@ -99,6 +100,25 @@ describe('con su transmisión', () => {
     expect(r.s.telemetria.rpmMotor).toBe(r.m.rpm);
     expect(r.s.cifrasHUD(60).map((c) => c.nombre)).toEqual(expect.arrayContaining(['Motor', 'Combustible']));
     expect(r.diagnostico().join()).not.toContain('Tu motor');
+  });
+
+  it('en pausa o en la repetición sigue igual, sin repetir sucesos; fuera de la prueba, vacío', () => {
+    const r = probar(carroCon(V8)).correr(0.5);
+    r.s.tomarMotoresPropios();
+    for (let i = 0; i < 90; i++) r.s.avanzar(DT);
+    const c = new EstadosDeCuadro();
+    c.poner(r.s, false);
+    const [antes] = c.estados;
+    expect(antes!.sucesos).toContain('enciende');
+    c.poner(r.s, true);
+    expect(c.estados).toEqual([{ ...antes, sucesos: [] }]);
+    const quietos = c.estados;
+    c.poner(r.s, true);
+    expect(c.estados).toBe(quietos);
+    c.poner(r.s, false);
+    expect(c.estados[0]!.sucesos).toEqual([]);
+    c.poner(null, false);
+    expect(c.estados).toEqual([]);
   });
 
   it('los mismos sucesos con un cuadro por paso o cada diez', () => {

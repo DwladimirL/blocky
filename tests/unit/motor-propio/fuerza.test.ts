@@ -1,6 +1,7 @@
 // F24 (D-204): con la transmisión armada, un motor propio empuja como en el taller de motores, y la hoja dice las cifras de allá.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { codigoMotorPropio, enCurva } from '../../../src/motor-propio/puerto';
+import { enCurva } from '../../../src/motor-propio/curva';
+import { codigoMotorPropio } from '../../../src/motor-propio/puerto';
 import { calcularHoja } from '../../../src/stats/calculo';
 import { calcular } from '../../../src/taller-motores/calculo';
 import { DE_FABRICA, normalizar } from '../../../src/taller-motores/modelo';

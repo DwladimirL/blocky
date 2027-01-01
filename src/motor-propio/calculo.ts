@@ -6,8 +6,10 @@ import { tonoDe } from '../taller-motores/guardados';
 import { medidasMotorM } from '../taller-motores/medidas';
 import { normalizar, type ConfigMotor } from '../taller-motores/modelo';
 import { MotorVivo } from '../taller-motores/motor-vivo';
+import { FRANJA_CORTE } from '../transmision/motores';
+import { enCurva } from './curva';
 import { configPropia } from './limpiar';
-import type { CifrasMotorPropio, CodigoMotorPropio } from './puerto';
+import { motivoSinFuerza, type CifrasMotorPropio, type CodigoMotorPropio } from './puerto';
 import { MotorPropioVivo } from './vivo';
 
 const RAD_S = Math.PI / 30;
@@ -17,6 +19,9 @@ const DERROCHE_EN_RALENTI = 3;
 const limpia = (m: MotorPropio): ConfigMotor => normalizar(m.config);
 /** La primera frase de peligro dice por qué no enciende. */
 const SIN_ENCENDER = 'No enciende con esa mezcla de piezas: cámbialo en el taller de motores.';
+
+/** Qué hacer con uno sin combustible, antes de probarlo. */
+const SIN_COMBUSTIBLE = 'No le llega combustible. Pon un tanque con combustible y únelo a tu motor con un cable.';
 
 function medir(c: ConfigMotor): CifrasMotorPropio {
   const r = calcular(c);
@@ -81,11 +86,46 @@ const arreglo = recordando(
   (m) => m,
 );
 
+const entre01 = (x: number): number => Math.min(1, Math.max(0, x));
+
 export const CODIGO_MOTOR_PROPIO: CodigoMotorPropio = {
   cifras,
   alDia(m) {
     const cambio = arreglo(m);
     return cambio ? { ...m, ...cambio } : m;
+  },
+  resultado(m, motivoSinPar) {
+    const c = cifras(m);
+    return {
+      // Los demás solo miran si hay alguno: los suyos viven en el taller de motores.
+      cilindros: motivoSinPar === null ? [{ volumenCm3: c.cilindradaCm3 } as never] : [],
+      avisos: [],
+      cilindradaCm3: c.cilindradaCm3,
+      parMaxNm: c.parMaxNm,
+      potenciaKW: c.potenciaKW,
+      rpmMax: c.rpmCorte,
+      consumoLh: c.gastoLh,
+      consumoRalentiLh: c.ralentiLh,
+      masaKg: m.masaKg,
+      ...(motivoSinPar === null ? {} : { motivoSinPar }),
+    };
+  },
+  noAnda(p, m, conTanque) {
+    if (m ? m.estado === 'roto' : p.motorPropioRoto) return ['está roto.', m?.causa || p.motorPropioRoto?.causa, 'En el taller, toca «Reparar».'].filter(Boolean).join(' ');
+    return m ? m.causa : (motivoSinFuerza(p) ?? (conTanque ? '' : SIN_COMBUSTIBLE));
+  },
+  deCurva(m, energia) {
+    const c = cifras(m);
+    return {
+      parNm: (rpm, gas) => {
+        const g = entre01(gas) * entre01(energia());
+        return g * enCurva(c.curva, rpm, 'parNm') * entre01((c.rpmCorte - rpm) / (FRANJA_CORTE * c.rpmCorte)) - (1 - g) * enCurva(c.curva, rpm, 'frenoNm') * entre01(rpm / 50);
+      },
+      inerciaKgM2: c.inerciaKgM2,
+      rpmCorte: c.rpmCorte,
+      ralentiRpm: c.rpmRalenti,
+      rpmAgarre: c.rpmAgarre,
+    };
   },
   crear: (pieza, m, roto, irrompible) => new MotorPropioVivo(pieza, new MotorVivo(limpia(m)), cifras(m), roto, irrompible),
 };

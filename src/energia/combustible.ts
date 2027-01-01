@@ -8,7 +8,7 @@ import type { BalanceCombustible } from '../contratos/energia';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
-import { cifrasDePieza, motivoSinFuerza } from '../motor-propio/puerto';
+import { codigoMotorPropio, motivoSinFuerza } from '../motor-propio/puerto';
 import { gruposPorCable } from './red';
 
 export function esTanque(tipo: string, def: BuscarDef): boolean {
@@ -50,23 +50,10 @@ export interface MotorQueQuema {
 /** Las cifras de cada motor armado ya calculadas: su configuración vive lo que vive el reconocimiento de su grafo (`motoresArmados`). */
 const CIFRAS_ARMADO = new WeakMap<ConfiguracionMotorCilindros, ResultadoMotorCilindros>();
 
-/** F24 (D-208): las cifras de un motor propio en la forma de las demás. El que no da fuerza (roto, sin encender o con su código sin bajar) no lleva cilindros: así no gasta. */
-function resultadoPropio(p: PiezaColocada): ResultadoMotorCilindros {
-  const c = cifrasDePieza(p);
-  const motivoSinPar = motivoSinFuerza(p);
-  return {
-    // Los demás solo miran si hay alguno: los suyos viven en el taller de motores.
-    cilindros: motivoSinPar === null ? [{ volumenCm3: c?.cilindradaCm3 } as never] : [],
-    avisos: [],
-    cilindradaCm3: c?.cilindradaCm3 ?? 0,
-    parMaxNm: c?.parMaxNm ?? 0,
-    potenciaKW: c?.potenciaKW ?? 0,
-    rpmMax: c?.rpmCorte ?? 0,
-    consumoLh: c?.gastoLh ?? 0,
-    consumoRalentiLh: c?.ralentiLh ?? 0,
-    masaKg: p.motorPropio?.masaKg ?? 0,
-    ...(motivoSinPar === null ? {} : { motivoSinPar }),
-  };
+/** F24 (D-208): las cifras de un motor propio en la forma de las demás; ceros mientras baja su código. */
+export function resultadoPropio({ motorPropio }: PiezaColocada, motivoSinPar: string | null): ResultadoMotorCilindros {
+  const c = codigoMotorPropio();
+  return c ? c.resultado(motorPropio!, motivoSinPar) : { cilindros: [], avisos: [], cilindradaCm3: 0, parMaxNm: 0, potenciaKW: 0, rpmMax: 0, consumoLh: 0, consumoRalentiLh: 0, masaKg: motorPropio!.masaKg, motivoSinPar: motivoSinPar! };
 }
 
 /** Todos los motores del vehículo que queman combustible: los de catálogo, los armados a mano y los del taller de motores, en ese orden. La hoja, el diagnóstico, el reparto y la prueba preguntan aquí. */
@@ -80,7 +67,7 @@ export function motoresQueQueman(grafo: GrafoVehiculo, def: BuscarDef, configs?:
     if (!resultado) CIFRAS_ARMADO.set(m.configuracion, (resultado = calcularMotorCilindros(m.configuracion)));
     motores.push({ uid: m.cilindros[0]!.cilindro, entradas: m.cilindros.map((c) => c.cilindro), resultado, armado: true });
   }
-  for (const p of grafo.piezas) if (p.motorPropio && def(p.tipo)?.categoria === 'motor-propio') motores.push({ uid: p.uid, entradas: [p.uid], resultado: resultadoPropio(p), armado: false });
+  for (const p of grafo.piezas) if (p.motorPropio && def(p.tipo)?.categoria === 'motor-propio') motores.push({ uid: p.uid, entradas: [p.uid], resultado: resultadoPropio(p, motivoSinFuerza(p)), armado: false });
   return motores;
 }
 

@@ -2,13 +2,13 @@
 // Salen como `Cifra` con su clave propia y no como claves de `HojaStats`: agregar claves a ese contrato es un cambio de contrato (ver la entrega).
 // Varios motores suman su par y su potencia (RD-18); las rpm son las del más lento; el consumo se suma.
 import { calcularMotorCilindros } from '../catalogo/motor/calculo';
-import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
+import type { ConfiguracionMotorCilindros, ResultadoMotorCilindros } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { Cifra, MejorSi, Sentido } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { configuracionDeMotor, esMotorCilindros, esTanque, litrosIniciales } from '../energia/combustible';
+import { configuracionDeMotor, esMotorCilindros, esTanque, litrosIniciales, resultadoPropio } from '../energia/combustible';
 import { gruposPorCable } from '../energia/red';
-import { cifrasDePieza, MOTIVO_CARGANDO, motivoSinFuerza } from '../motor-propio/puerto';
+import { MOTIVO_CARGANDO, MOTIVO_SIN_TANQUE, motivoSinFuerza } from '../motor-propio/puerto';
 import { grafoSinBridas } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
@@ -78,39 +78,19 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
   let consumo = 0;
   let hayCilindros = false;
   const porMotor = new Map<Uid, number>();
-  for (const m of motores) {
-    const r = calcularMotorCilindros(configuracionDeMotor(m.tipo, def, opciones.configs, m.uid, grafo));
-    if (r.cilindros.length === 0) continue;
+  const sumar = (uid: Uid, r: ResultadoMotorCilindros) => {
+    if (r.cilindros.length === 0) return;
     hayCilindros = true;
     cilindrada += r.cilindradaCm3;
     par += r.parMaxNm;
     potencia += r.potenciaKW;
     rpm = Math.min(rpm, r.rpmMax);
     consumo += r.consumoLh;
-    porMotor.set(m.uid, r.consumoLh);
-  }
-  for (const m of armados) {
-    const r = calcularMotorCilindros(m.configuracion);
-    if (r.cilindros.length === 0) continue;
-    hayCilindros = true;
-    cilindrada += r.cilindradaCm3;
-    par += r.parMaxNm;
-    potencia += r.potenciaKW;
-    rpm = Math.min(rpm, r.rpmMax);
-    consumo += r.consumoLh;
-    porMotor.set(m.cilindros[0]!.cilindro, r.consumoLh);
-  }
-  for (const p of propios) {
-    const c = cifrasDePieza(p);
-    if (!c || motivoSinFuerza(p) !== null) continue;
-    hayCilindros = true;
-    cilindrada += c.cilindradaCm3;
-    par += c.parMaxNm;
-    potencia += c.potenciaKW;
-    rpm = Math.min(rpm, c.rpmCorte);
-    consumo += c.gastoLh;
-    porMotor.set(p.uid, c.gastoLh);
-  }
+    porMotor.set(uid, r.consumoLh);
+  };
+  for (const m of motores) sumar(m.uid, calcularMotorCilindros(configuracionDeMotor(m.tipo, def, opciones.configs, m.uid, grafo)));
+  for (const m of armados) sumar(m.cilindros[0]!.cilindro, calcularMotorCilindros(m.configuracion));
+  for (const p of propios) sumar(p.uid, resultadoPropio(p, motivoSinFuerza(p)));
   // Una suma a la que le falta un motor sería otra cifra: mientras su código baja, no hay ninguna.
   if (propios.some((p) => motivoSinFuerza(p) === MOTIVO_CARGANDO)) return hojaSin(MOTIVO_CARGANDO);
   if (!hayCilindros) return hojaSin(propios.length ? motivoSinFuerza(propios[0]!)! : 'el motor no tiene cilindros');
@@ -132,7 +112,7 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
   const sinTanque = [...gruposConMotor].some((g) => !grafo.piezas.some((p) => esTanque(p.tipo, def) && grupo.get(p.uid) === g));
 
   const soloPropios = motores.length === 0 && armados.length === 0;
-  const motivoCombustible = soloPropios ? 'ningún tanque tiene cable a tu motor: sin combustible no enciende' : 'ningún tanque tiene cable a un motor de cilindros: sin combustible el motor da 0';
+  const motivoCombustible = soloPropios ? MOTIVO_SIN_TANQUE : 'ningún tanque tiene cable a un motor de cilindros: sin combustible el motor da 0';
   const restante = hayTanque ? [...litrosPorGrupo.values()].reduce((s, l) => s + l, 0) : null;
   let autonomia: number | null = null;
   let motivoAutonomia = motivoCombustible;

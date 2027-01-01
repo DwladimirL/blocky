@@ -24,12 +24,6 @@ const PARADO_MS = 1;
 const FRENO_SIN_TRABAR = 0.95;
 /** Con menos gas que esto, el pedal va suelto. */
 const SIN_GAS = 0.02;
-/** F24: la holgura que se recorre más rápido que esto, en rad/s, da un golpe entero; menos de esta parte de él no se oye. Las del taller de motores. */
-const GOLPE_ENTERO_RADS = 45;
-const GOLPE_SE_OYE = 0.08;
-/** F24: la diferencia de vueltas que da un tirón entero al entrar una marcha, como parte del corte. La del taller de motores. */
-const TIRON_ENTERO = 0.35;
-
 /** F24: el motor propio que lleva la cuenta de lo suyo, o null si es uno de los de siempre. */
 const propioDe = (m: MotorDeTransmision): MotorVivoPropio | null => ('anotar' in m ? (m as MotorVivoPropio) : null);
 
@@ -98,8 +92,6 @@ export class TransmisionArmada implements TransmisionEnPrueba {
   private rotas: RoturaTransmision[] = [];
   private falta: FaltaGiro | null = null;
   private readonly propio: MotorVivoPropio | null;
-  private tiron = 0;
-  private golpeHolgura = 0;
 
   constructor(readonly arbol: ArbolGiro, grafo: GrafoVehiculo, def: BuscarDef, motor: MotorDeTransmision) {
     const medidas = medidasDeTransmision(arbol, grafo, def);
@@ -174,18 +166,14 @@ export class TransmisionArmada implements TransmisionEnPrueba {
   /** F24: lo que el motor propio cuenta de su transmisión, para el sonido y el dibujo. */
   get lectura(): LecturaDeTransmision {
     const cardan = this.cargas.find((c) => c.papel === 'cardan');
-    const rota = this.rotas[0];
-    const papel = this.falta?.codigo === 'rota' ? this.camino.find((n) => n.pieza === this.falta!.pieza)?.papel : undefined;
-    const roto = papel === 'acople' ? 'embrague' : papel === 'cardan' ? (rota?.unidad === 'rpm' ? 'latigo' : 'cardan') : papel === 'caja' || papel === 'diferencial' ? papel : null;
     return {
       marcha: this.puesta,
       haciaMarcha: this.cambio ? this.cambio.a : this.puesta,
       cambiando: this.cambio ? Math.max(0, this.restaCambioS) : 0,
       subiendo: this.sube,
-      tiron: this.tiron,
-      golpeHolgura: this.golpeHolgura,
       rpmCardan: Math.abs(cardan ? cardan.giro : this.tren.corona * this.t.relacionFinal) * A_RPM,
-      trenRoto: roto,
+      rota: this.falta?.codigo === 'rota' ? this.camino.find((n) => n.pieza === this.falta!.pieza)?.papel : undefined,
+      porVueltas: this.rotas[0]?.unidad === 'rpm',
     };
   }
   /** ¿Va el cambio en curso hacia una marcha más larga? */
@@ -251,10 +239,7 @@ export class TransmisionArmada implements TransmisionEnPrueba {
       sumaAcople += Math.abs(quita);
       sumaEje += Math.abs(parEjeNm);
     }
-    if (this.ejes.choque > 0) {
-      this.golpeHolgura = Math.min(1, this.ejes.choque / GOLPE_ENTERO_RADS);
-      if (this.golpeHolgura > GOLPE_SE_OYE) this.propio?.anotar('holgura');
-    }
+    if (this.ejes.choque > 0) this.propio?.alChocar(this.ejes.choque);
     this.ejes.choque = 0;
     this.tren.anotarGiros();
     this.parMotorNm = sumaMotor / PASOS_TRANSMISION;
@@ -299,10 +284,7 @@ export class TransmisionArmada implements TransmisionEnPrueba {
     this.puesta = this.cambio!.a;
     this.cambio = null;
     this.aprieta = this.traba = 0;
-    if (this.propio && this.puesta !== NEUTRO) {
-      this.tiron = entre01(Math.abs(this.giro.rpm - Math.abs(this.rpmRodando(this.puesta))) / motor.rpmCorte / TIRON_ENTERO);
-      if (this.propio.anda) this.propio.anotar('engrana');
-    }
+    if (this.puesta !== NEUTRO) this.propio?.alEngranar(Math.abs(this.giro.rpm - Math.abs(this.rpmRodando(this.puesta))));
     return par;
   }
 

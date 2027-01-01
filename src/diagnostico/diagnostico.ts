@@ -19,7 +19,7 @@ import { calcularTren, esMotorDeCilindros, planTren } from '../fisica/tren-motri
 import { esCategoriaRueda, parametrosDeRueda } from '../fisica/ruedas';
 import { causaDeUso, type FaltaGiro, type UsoPieza } from '../contratos/transmision';
 import { SEPARADOR_CREACION } from '../rieles/convoy';
-import { MOTIVO_CARGANDO, motivoSinFuerza } from '../motor-propio/puerto';
+import { codigoMotorPropio, llevaMotorPropio } from '../motor-propio/puerto';
 import type { EstadoMotorPropio } from '../contratos/motor-propio';
 import { cifrasTransmision } from '../stats/transmision';
 import { motoresConCombustible } from '../stats/tren';
@@ -248,8 +248,7 @@ function combustible(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, sin:
       continue;
     }
     const deficit: DeficitRecurso = { recurso: 'combustible', pedido: consumo.valor, disponible: 0, unidad: consumo.unidad };
-    const propio = grafo.piezas.some((p) => p.uid === uid && p.motorPropio);
-    const motivo = `${nombre}: sin combustible, pide ${formato(consumo.valor, 1)} ${consumo.unidad} y no le llega nada${propio ? `. ${QUE_HACER_SIN_TANQUE}` : ''}`;
+    const motivo = `${nombre}: sin combustible, pide ${formato(consumo.valor, 1)} ${consumo.unidad} y no le llega nada`;
     marcas.poner(uid, 99, motivo);
     candidatas.push(candidataDeDeficit(deficit, motivo, uid));
   }
@@ -303,26 +302,21 @@ function motorSinCamino(grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas, ca
   return true;
 }
 
-/** Qué hacer con un motor propio sin combustible. */
-const QUE_HACER_SIN_TANQUE = 'Pon un tanque con combustible y únelo a tu motor con un cable.';
-
 /** F24 (D-205, D-207): los motores del taller de motores que no andan, con qué hacer: el roto, el que no enciende y el que no da a ninguna transmisión. Devuelve los que no encienden, que ya no piden combustible. */
-function motoresPropios(grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas, candidatas: (Candidata | null)[], dePrueba: readonly MotorPropioDePrueba[] | null): Set<Uid> {
+function motoresPropios(grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas, candidatas: (Candidata | null)[], dePrueba: readonly EstadoMotorPropio[] | null): Set<Uid> {
   const dichos = new Set<Uid>();
   const decir = (uid: Uid, motivo: string) => {
     const texto = `${nombreParaAviso(grafo, def, uid)}: ${motivo}`;
     marcas.poner(uid, 99, texto);
     candidatas.push({ puntaje: 1, causante: { uid, motivo: texto } });
   };
+  if (!llevaMotorPropio(grafo)) return dichos;
+  const codigo = codigoMotorPropio();
+  const conTanque = motoresConCombustible(grafo, def);
   for (const p of grafo.piezas) {
-    if (!p.motorPropio) continue;
-    const m = dePrueba?.find((x) => x.pieza === p.uid);
-    const sin = motivoSinFuerza(p);
-    const roto = m ? m.roto : p.motorPropioRoto !== undefined;
-    if (roto) decir(p.uid, `está roto. ${m?.causa || p.motorPropioRoto?.causa || ''} En el taller, toca «Reparar».`.replace(/ {2,}/g, ' '));
-    else if (m?.causa) decir(p.uid, m.causa);
-    else if (!m && sin && sin !== MOTIVO_CARGANDO) decir(p.uid, sin);
-    else continue;
+    const motivo = p.motorPropio && codigo && codigo.noAnda(p, dePrueba?.find((x) => x.pieza === p.uid), conTanque.has(p.uid));
+    if (!motivo) continue;
+    decir(p.uid, motivo);
     dichos.add(p.uid);
   }
   const principal = motorSinRuedas(grafo, def)?.motor;
@@ -395,12 +389,7 @@ export function diagnosticarTaller(completo: GrafoVehiculo, def: BuscarDef, hoja
     if (esMotorDeCilindros(grafo, def, t.motor) && !quema!.has(t.motor)) combustible(grafo, def, hoja, [t.motor], marcas, candidatas, sinCifra);
   }
 
-  const noAndan = motoresPropios(grafo, def, marcas, candidatas, null);
-  const propios = grafo.piezas.filter((p) => p.motorPropio && !noAndan.has(p.uid));
-  if (propios.length) {
-    const conComb = motoresConCombustible(grafo, def);
-    combustible(grafo, def, hoja, propios.flatMap((p) => (conComb.has(p.uid) ? [] : [p.uid])), marcas, candidatas, sinCifra);
-  }
+  motoresPropios(grafo, def, marcas, candidatas, null);
   if (!motorSinCamino(grafo, def, marcas, candidatas)) parDeCuesta(grafo, def, hoja, CUESTA_REFERENCIA_GRADOS, marcas, candidatas, sinCifra);
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
   const d = armar(marcas, candidatas, sinCifra);
@@ -469,17 +458,11 @@ export function reiniciarDiagnosticoDePrueba(grafo: GrafoVehiculo): void {
   propiosDePrueba = null;
 }
 
-/** F24: un motor propio de la prueba en curso: por qué no anda («» si anda) y si es porque se rompió. */
-interface MotorPropioDePrueba {
-  pieza: Uid;
-  causa: string;
-  roto: boolean;
-}
-let propiosDePrueba: readonly MotorPropioDePrueba[] | null = null;
+let propiosDePrueba: readonly EstadoMotorPropio[] | null = null;
 
 /** F24: cómo están los motores propios de la prueba en curso (lo llama `src/manejo/prueba.ts`); null al empezar otra. Como `anotarSeHunde`. */
 export function anotarMotoresPropios(estados: readonly EstadoMotorPropio[] | null): void {
-  propiosDePrueba = estados && estados.map(({ pieza, causa, estado }) => ({ pieza, causa, roto: estado === 'roto' }));
+  propiosDePrueba = estados;
 }
 
 // — Se hunde (F13, A3 de la puerta de F13, criterio 13) —

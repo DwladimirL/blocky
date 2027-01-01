@@ -2,7 +2,8 @@
 // pone `calculo.ts` cuando baja (`src/perezoso/motor-propio.ts`). Mientras no está, no hay cifras ni motor vivo, y cada quien dice «—» con su motivo.
 import type { Uid } from '../contratos/comunes';
 import type { EstadoMotorPropio, MotorPropio, MotorPropioRoto, SucesoMotorPropio } from '../contratos/motor-propio';
-import type { MotorDeTransmision } from '../contratos/transmision';
+import type { ResultadoMotorCilindros } from '../contratos/catalogo';
+import type { MotorDeTransmision, PapelGiro } from '../contratos/transmision';
 import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 
 /** Un punto de la curva a fondo: con la parte eléctrica, si la lleva, y lo que retiene sin gas. */
@@ -36,15 +37,6 @@ export interface CifrasMotorPropio {
   noEnciende: string;
 }
 
-/** Par a esas vueltas en una curva de puntos a pasos iguales; fuera de ella, el del extremo. */
-export function enCurva(curva: CifrasMotorPropio['curva'], rpm: number, que: 'parNm' | 'frenoNm'): number {
-  const n = curva.length;
-  if (!n) return 0;
-  const x = n > 1 ? Math.min(n - 1, Math.max(0, ((rpm - curva[0]!.rpm) / (curva[n - 1]!.rpm - curva[0]!.rpm)) * (n - 1))) : 0;
-  const i = Math.floor(x);
-  return curva[i]![que] + (curva[Math.min(n - 1, i + 1)]![que] - curva[i]![que]) * (x - i);
-}
-
 /** Lo que el motor vivo no sabe y se le dice antes de cada paso de la física. */
 export interface PasoMotorPropio {
   /** ¿Le llega combustible? Si no, por qué, en palabras del jugador; «» si le llega. */
@@ -55,7 +47,11 @@ export interface PasoMotorPropio {
 }
 
 /** Lo que la transmisión del vehículo le cuenta al sonido y al dibujo. */
-export type LecturaDeTransmision = Pick<EstadoMotorPropio, 'marcha' | 'haciaMarcha' | 'cambiando' | 'subiendo' | 'tiron' | 'golpeHolgura' | 'rpmCardan' | 'trenRoto'>;
+export interface LecturaDeTransmision extends Pick<EstadoMotorPropio, 'marcha' | 'haciaMarcha' | 'cambiando' | 'subiendo' | 'rpmCardan'> {
+  /** La pieza del camino que se rompió, y si fue por dar demasiadas vueltas. */
+  rota?: PapelGiro;
+  porVueltas: boolean;
+}
 
 /** El motor de una pieza corriendo en la prueba. Para la transmisión es un `MotorDeTransmision` con `llevar`. */
 export interface MotorVivoPropio extends MotorDeTransmision {
@@ -74,6 +70,10 @@ export interface MotorVivoPropio extends MotorDeTransmision {
   terminarPaso(): void;
   /** Un suceso de la caja o del tren, en su sitio entre los del motor. */
   anotar(s: SucesoMotorPropio): void;
+  /** Entró una marcha con esta diferencia de vueltas. */
+  alEngranar(rpm: number): void;
+  /** La holgura del tren se recorrió de golpe, a estos rad/s. */
+  alChocar(radS: number): void;
   /** Como al empezar la prueba. Los grados siguen contando. */
   reiniciar(): void;
   /** Cómo está ahora. Se lleva los sucesos: cada uno sale una sola vez. */
@@ -84,6 +84,12 @@ export interface CodigoMotorPropio {
   cifras(m: MotorPropio): CifrasMotorPropio;
   /** La copia limpia, con lo que mide y pesa recalculado; la misma si ya estaba al día. */
   alDia(m: MotorPropio): MotorPropio;
+  /** Sus cifras en la forma de los demás motores. Sin fuerza, por `motivo`, no lleva cilindros: así no gasta. */
+  resultado(m: MotorPropio, motivo: string | null): ResultadoMotorCilindros;
+  /** Por qué no anda el motor de esta pieza y qué hacer, para el diagnóstico; «» si anda. `m` es cómo va en la prueba; en el taller no hay. */
+  noAnda(p: PiezaColocada, m: Pick<EstadoMotorPropio, 'estado' | 'causa'> | undefined, conTanque: boolean): string;
+  /** El motor de la curva a fondo, para estimar la transmisión en la hoja. `energia` da de 0 a 1 cuánto recibe de lo que pide. */
+  deCurva(m: MotorPropio, energia: () => number): MotorDeTransmision;
   crear(pieza: Uid, m: MotorPropio, roto: MotorPropioRoto | undefined, irrompible: boolean): MotorVivoPropio;
 }
 
@@ -97,11 +103,9 @@ export const llevaMotorPropio = (g: Pick<GrafoVehiculo, 'piezas'>): boolean => g
 /** ¿Falta bajar el código para este vehículo? */
 export const esperaMotorPropio = (g: Pick<GrafoVehiculo, 'piezas'>): boolean => codigo === null && llevaMotorPropio(g);
 
-/** Las cifras del motor de una pieza, o null si no lleva o si su código no ha bajado. */
-export const cifrasDePieza = (p: PiezaColocada | undefined): CifrasMotorPropio | null => (p?.motorPropio && codigo ? codigo.cifras(p.motorPropio) : null);
-
 export const MOTIVO_CARGANDO = 'tu motor todavía se está cargando';
 export const MOTIVO_SIN_MOTOR = 'la pieza no tiene un motor puesto';
+export const MOTIVO_SIN_TANQUE = 'ningún tanque con combustible tiene cable a tu motor';
 export const MOTIVO_ROTO = 'tu motor está roto: toca «Reparar»';
 
 /** Por qué el motor de esta pieza no da fuerza, sin contar el combustible; null si la da. */

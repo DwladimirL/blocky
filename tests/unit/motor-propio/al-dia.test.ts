@@ -1,29 +1,9 @@
-// F24: lo que leen el sonido y el dibujo en cada cuadro, y el grafo que se pone al día sin tocar el guardado.
+// F24: el grafo que se pone al día sin tocar el guardado.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { EstadosDeCuadro } from '../../../src/arranque/motor-propio';
-import type { EstadoMotorPropio } from '../../../src/contratos/motor-propio';
 import { grafoAlDia, usarCodigoMotorPropio } from '../../../src/motor-propio/puerto';
 import { carroCon, conCodigo, copiaDe, fabrica, UID } from './ayuda';
 
 beforeEach(conCodigo);
-
-describe('EstadosDeCuadro', () => {
-  const e = { pieza: UID, rpm: 3000, sucesos: ['cambio-sube'] } as unknown as EstadoMotorPropio;
-  const prueba = { tomarMotoresPropios: () => [e] };
-
-  it('en pausa o en la repetición sigue igual, sin repetir sucesos; fuera de la prueba, vacío', () => {
-    const c = new EstadosDeCuadro();
-    c.poner(prueba, false);
-    expect(c.estados).toEqual([e]);
-    c.poner(prueba, true);
-    expect(c.estados).toEqual([{ ...e, sucesos: [] }]);
-    const quietos = c.estados;
-    c.poner(prueba, true);
-    expect(c.estados).toBe(quietos);
-    c.poner(null, false);
-    expect(c.estados).toEqual([]);
-  });
-});
 
 describe('grafoAlDia', () => {
   it('no escribe el grafo que recibe y devuelve siempre el mismo', () => {

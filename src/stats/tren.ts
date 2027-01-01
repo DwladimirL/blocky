@@ -5,7 +5,7 @@ import type { ConfiguracionMotorCilindros } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { Cifra, MejorSi } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
-import { motivoSinFuerza } from '../motor-propio/puerto';
+import { MOTIVO_SIN_TANQUE, motivoSinFuerza } from '../motor-propio/puerto';
 import { esTanque, litrosIniciales, motoresQueQueman } from '../energia/combustible';
 import { consumidoresConFuente, gruposPorCable } from '../energia/red';
 import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR } from '../fisica/constantes';
@@ -146,7 +146,7 @@ function aporteDeTransmisiones(todas: readonly TransmisionEstimada[], grafo: Gra
     const electrico = def(pieza.tipo)?.categoria === 'motor';
     const propio = def(pieza.tipo)?.categoria === 'motor-propio';
     const parNm = parDeLaQueMasEmpuja(t);
-    const porQueNo = parNm === null ? falta?.motivo : propio && motivoSinFuerza(pieza) ? motivoSinFuerza(pieza)! : (electrico ? conFuente : quema).has(motor) ? undefined : electrico ? 'el motor no tiene cable a una batería' : propio ? 'ningún tanque con combustible tiene cable a tu motor' : 'ningún tanque con combustible tiene cable al motor de cilindros';
+    const porQueNo = parNm === null ? falta?.motivo : propio && motivoSinFuerza(pieza) ? motivoSinFuerza(pieza)! : (electrico ? conFuente : quema).has(motor) ? undefined : electrico ? 'el motor no tiene cable a una batería' : propio ? MOTIVO_SIN_TANQUE : 'ningún tanque con combustible tiene cable al motor de cilindros';
     if (parNm === null || porQueNo) {
       motivo ??= porQueNo;
       continue;
