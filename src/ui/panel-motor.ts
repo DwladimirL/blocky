@@ -8,7 +8,8 @@ import type { CambioStat } from '../contratos/stats';
 import type { CampoPosicion } from '../editor/actuador';
 import type { AvisoPanelActuador } from '../editor/carga-actuador';
 import type { CampoRueda, RangoMedida } from '../editor/rueda';
-import { CAMPOS_RUEDA, TEXTOS_RUEDA } from '../editor/rueda';
+import type { GomaRueda } from '../contratos/vehiculo';
+import { CAMPOS_RUEDA, GOMAS_RUEDA, TEXTOS_RUEDA } from '../editor/rueda';
 import type { CampoCilindro, OpcionMaterial } from '../editor/motor';
 import { CAMPOS_CILINDRO, rangoDeCampo, TEXTOS_CAMPO } from '../editor/motor';
 import { escapar, formatear } from './cifras';
@@ -74,6 +75,9 @@ export interface EstadoPanelMotor {
     anchoM: number;
     /** La llanta, en % del radio (BL-MOD parte 7). */
     llantaPct: number;
+    /** F24, H12: la goma elegida y cuántas otras ruedas del vehículo llevan la otra. */
+    goma: GomaRueda;
+    otrasConOtraGoma: number;
     radio: RangoMedida;
     ancho: RangoMedida;
     llanta: RangoMedida;
@@ -123,6 +127,7 @@ export interface AccionesPanelMotor {
   /** Rueda (D-43): mover el deslizador de radio o de ancho (vista previa) y soltarlo o pulsar − y + (aplicar). */
   previsualizarRueda(campo: CampoRueda, valor: number): void;
   aplicarRueda(campo: CampoRueda, valor: number): void;
+  ponerGoma(goma: GomaRueda, todas: boolean): void;
   /** Nombre de la pieza (F5): por qué un texto no se puede usar (`null` si se puede), y guardarlo (`null` devuelve el nombre por defecto). */
   comprobarNombre?(texto: string): string | null;
   /** F6: pasar entre «Cilindros» y «Por dentro», y mover una barra de la mecánica (vista previa al arrastrar, aplicar al soltar o con − y +). */
@@ -258,6 +263,10 @@ export class PanelMotor {
         </div>
       </section>
       <section class="bl-forma__seccion bl-rueda" data-seccion="rueda" data-prueba="seccion-rueda">
+        <div class="bl-forma__linea"><span class="bl-forma__nombre" id="bl-goma-nombre">Goma</span></div>
+        <div class="bl-motor__chips bl-motor__chips--modo" role="radiogroup" aria-labelledby="bl-goma-nombre">${GOMAS_RUEDA.map((g) => `<button type="button" class="bl-boton bl-motor__chip" role="radio" aria-checked="false" data-goma="${g.id}" data-prueba="goma-${g.id}" title="${escapar(g.queHace)}">${g.nombre}</button>`).join('')}</div>
+        <small class="bl-forma__mueve-activo" data-campo="goma-hace" data-prueba="goma-hace"></small>
+        <button type="button" class="bl-boton" data-prueba="goma-todas" hidden>Ponerla en todas las ruedas</button>
         ${filasRueda}
         <p class="bl-rueda__aviso bl-aviso-linea" data-campo="rueda-aviso" data-prueba="rueda-aviso" role="status" hidden></p>
         <small class="bl-forma__mueve-activo" data-campo="mueve-rueda" data-prueba="rueda-mueve"></small>
@@ -489,6 +498,8 @@ export class PanelMotor {
       const f = this.estado.ajustes.filas.find((x) => x.campo === campo);
       if (f) return this.acciones.aplicarAjuste?.(campo, f.valor + Number(t.dataset.ajustePaso) * f.paso);
     }
+    if (t.dataset.goma) return this.acciones.ponerGoma(t.dataset.goma as GomaRueda, false);
+    if (t.dataset.prueba === 'goma-todas' && this.estado.rueda) return this.acciones.ponerGoma(this.estado.rueda.goma, true);
     if (t.dataset.ruedaPaso && this.estado.rueda) {
       const campo = t.closest<HTMLElement>('[data-rueda]')!.dataset.rueda as CampoRueda;
       const w = this.estado.rueda;
@@ -733,6 +744,12 @@ export class PanelMotor {
   }
 
   private pintarRueda(w: NonNullable<EstadoPanelMotor['rueda']>): void {
+    for (const b of this.caja.querySelectorAll<HTMLElement>('[data-goma]')) {
+      b.setAttribute('aria-checked', String(b.dataset.goma === w.goma));
+      b.classList.toggle('bl-herramienta--activa', b.dataset.goma === w.goma);
+    }
+    el(this.caja, '[data-campo="goma-hace"]').textContent = GOMAS_RUEDA.find((g) => g.id === w.goma)!.queHace;
+    el(this.caja, '[data-prueba="goma-todas"]').hidden = w.otrasConOtraGoma === 0;
     let aviso = '';
     for (const fila of this.caja.querySelectorAll<HTMLElement>('[data-rueda]')) {
       const campo = fila.dataset.rueda as CampoRueda;

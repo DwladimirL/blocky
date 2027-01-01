@@ -105,6 +105,12 @@ export function factorAgarrePorAncho(anchoM: number, anchoRefM: number): number 
 }
 
 /**
+ * Cuánto más agarra la goma deportiva que la de serie al acelerar y al frenar (F24, H12). Regla del juego, no cifra medida de una llanta: con el V8 6.2 y
+ * 1.710 kg, el 0 a 100 km/h baja de 8,0 a 5,2 s. De lado no suma: con más agarre de lado, ese mismo carro se volcaba al girar a fondo.
+ */
+export const FACTOR_GOMA_DEPORTIVA = 1.7;
+
+/**
  * Masa de una rueda con su medida, en kg: la de referencia por (radio ÷ radio de referencia) × (ancho ÷ ancho de referencia). Es la masa de un
  * neumático hueco (cáscara cuya superficie crece con el radio y con el ancho), no la de un disco macizo, que crecería con el cuadrado del radio.
  */

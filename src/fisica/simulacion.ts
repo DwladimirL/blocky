@@ -74,6 +74,7 @@ import {
   masaPiezaKg,
   parametrosDeRueda,
   parametrosDeRuedaTren,
+  agarreDeLado,
   ruedasDelanteras,
 } from './ruedas';
 import { Actuadores } from './actuadores';
@@ -198,6 +199,8 @@ interface RuedaFisica {
   recorrido: number;
   amort: number;
   mu: number;
+  /** Parte de ese agarre que vale de lado (la goma deportiva agarra más solo a lo largo). */
+  deLado: number;
   masaRuedaKg: number;
   /** Masa de la propia rueda (con su medida), en kg: su inercia al girar en el aire. */
   masaPropiaKg: number;
@@ -918,7 +921,7 @@ export class SimulacionVehiculo {
     const delanteras = new Set(ruedasDelanteras(this.unido, this.def));
     this.conDireccion = delanteras.size > 0;
     this.distanciaEjesM = distanciaEntreEjesM(this.unido, this.def);
-    this.agarreMinimo = Math.min(1e9, ...[...ruedaDeRayo].filter((u) => this.delVehiculo.has(u)).map((u) => parametrosDeRueda(this.def, this.grafo, u)?.agarreMu ?? 1));
+    this.agarreMinimo = Math.min(1e9, ...[...ruedaDeRayo].filter((u) => this.delVehiculo.has(u)).map((u) => agarreDeLado(this.def, this.grafo, u)));
     const nRuedas = Math.max(1, [...ruedaDeRayo].filter((u) => this.delVehiculo.has(u)).length);
     // F8: en un convoy, cada rueda sostiene la masa de su creación (una locomotora pesada y un vagón liviano no se reparten el peso entre sí).
     const ruedasDe = new Map<string, number>();
@@ -957,6 +960,7 @@ export class SimulacionVehiculo {
         recorrido: par.recorridoM,
         amort: amortiguamientoNsm(par.rigidezNm, masaPorRueda, AMORTIGUAMIENTO_RELATIVO),
         mu: par.agarreMu,
+        deLado: par.deLado,
         masaRuedaKg: masaPorRueda,
         masaPropiaKg: par.masaKg,
         compresionReposo: reposo,
@@ -2128,7 +2132,7 @@ export class SimulacionVehiculo {
         ...(this.transmision ? { correccionLateral: 0.25 } : {}),
         cargaN: c.carga,
         mu: muDe(r) * c.friccion,
-        factorLateral: this.conDireccion && !r.delantera ? FACTOR_AGARRE_LATERAL_TRASERO : 1,
+        factorLateral: r.deLado * (this.conDireccion && !r.delantera ? FACTOR_AGARRE_LATERAL_TRASERO : 1),
         traccionPedidaN: traccionPedida,
         frenoPedidoN: frenoPedido,
         masaRuedaKg: r.masaRuedaKg,

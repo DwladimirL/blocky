@@ -94,7 +94,11 @@ export interface ConfiguracionRueda {
   anchoM: number;
   /** BL-MOD parte 7 (aditivo): el radio de la llanta (el aro del centro), en % del radio de la rueda, de 0 a 85. Solo se ve: no cambia la física. Ausente: 60 %. */
   llantaPct?: number;
+  /** F24, H12 (aditivo): la goma deportiva agarra más (`FACTOR_GOMA_DEPORTIVA`). Ausente: la de serie, como todos los vehículos de antes. */
+  goma?: GomaRueda;
 }
+
+export type GomaRueda = 'serie' | 'deportiva';
 
 export interface PiezaColocada {
   uid: Uid;
@@ -968,6 +972,7 @@ export function ruedaBienFormada(x: unknown, rangos?: RangosRueda): x is Configu
   const r = x as Partial<ConfiguracionRueda>;
   const radio = rangos?.radioM ?? [Number.MIN_VALUE, MAX_MEDIDA_RUEDA_ARCHIVO];
   const ancho = rangos?.anchoM ?? [Number.MIN_VALUE, MAX_MEDIDA_RUEDA_ARCHIVO];
+  if (r.goma !== undefined && r.goma !== 'serie' && r.goma !== 'deportiva') return false;
   if (r.llantaPct !== undefined && !esNumeroEn(r.llantaPct, 0, LLANTA_MAX_PCT)) return false;
   return esNumeroEn(r.radioM, radio[0], radio[1]) && esNumeroEn(r.anchoM, ancho[0], ancho[1]);
 }

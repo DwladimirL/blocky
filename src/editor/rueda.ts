@@ -4,7 +4,7 @@
 import type { DefinicionPieza, RangosRueda } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { CambioStat, Cifra, MejorSi } from '../contratos/stats';
-import type { ConfiguracionRueda, GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
+import type { ConfiguracionRueda, GomaRueda, GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { LLANTA_DEFECTO_PCT, LLANTA_MAX_PCT } from '../contratos/vehiculo';
 import { datosDeCuesta } from '../diagnostico/diagnostico';
 import { medidaDeRueda } from '../fisica/ruedas';
@@ -15,8 +15,8 @@ import { filaDeCambio } from './motor';
 export type CampoRueda = 'radioM' | 'anchoM' | 'llantaPct';
 export const CAMPOS_RUEDA: readonly CampoRueda[] = ['radioM', 'anchoM', 'llantaPct'];
 
-/** Medida completa de una rueda: radio, ancho y llanta. */
-export type MedidaRueda = Required<ConfiguracionRueda>;
+/** Medida completa de una rueda: radio, ancho y llanta; la goma, solo si es la deportiva (ausente: de serie). */
+export type MedidaRueda = Required<Omit<ConfiguracionRueda, 'goma'>> & Pick<ConfiguracionRueda, 'goma'>;
 
 /** De cuánto en cuánto se mueven el radio y el ancho con − y +, en m (BL-MOD parte 7: de a 1 cm, para ruedas chicas). */
 export const PASO_RUEDA_M = 0.01;
@@ -39,7 +39,7 @@ export const TEXTOS_RUEDA: Record<CampoRueda, TextoCampoRueda> = {
   anchoM: {
     nombre: 'Ancho',
     unidad: 'm',
-    queLaMueve: 'Sube el agarre (frena y gira mejor) y la masa de la rueda; baja la frecuencia de la suspensión y sube el hundimiento por el peso extra.',
+    queLaMueve: 'Sube el agarre (acelera, frena y gira mejor) y la masa de la rueda; baja la frecuencia de la suspensión y sube el hundimiento por el peso extra.',
   },
   llantaPct: {
     nombre: 'Llanta',
@@ -71,7 +71,11 @@ const aCm = (x: number) => Math.round(x * 100) / 100;
 /** La medida con que está esa rueda ahora: la elegida (recortada a sus rangos) o la de su collider. */
 export function medidaActualDeRueda(def: DefinicionPieza, p: PiezaColocada): MedidaRueda {
   const l = p.rueda?.llantaPct;
-  return { ...medidaDeRueda(def, p), llantaPct: typeof l === 'number' && Number.isFinite(l) ? Math.min(LLANTA_MAX_PCT, Math.max(0, l)) : LLANTA_DEFECTO_PCT };
+  return {
+    ...medidaDeRueda(def, p),
+    llantaPct: typeof l === 'number' && Number.isFinite(l) ? Math.min(LLANTA_MAX_PCT, Math.max(0, l)) : LLANTA_DEFECTO_PCT,
+    ...(p.rueda?.goma === 'deportiva' ? { goma: 'deportiva' as const } : {}),
+  };
 }
 
 export interface CambioRueda {
@@ -97,9 +101,21 @@ export function cambiarRueda(def: DefinicionPieza & { rangosRueda: RangosRueda }
   };
 }
 
-/** ¿Es la misma medida? (a 1 mm). */
+/** Las gomas que se eligen en el panel (F24, H12), con qué hace cada una. */
+export const GOMAS_RUEDA: readonly { id: GomaRueda; nombre: string; queHace: string }[] = [
+  { id: 'serie', nombre: 'De serie', queHace: 'La de siempre: con un motor fuerte patina al salir.' },
+  { id: 'deportiva', nombre: 'Deportiva', queHace: 'Llanta deportiva: agarra un 70 % más al acelerar y al frenar, así que un motor fuerte patina menos y sale más rápido. En las curvas agarra igual.' },
+];
+
+/** La misma medida con esa goma. La de serie no se escribe: así la rueda queda como las de antes. */
+export function conGoma(m: MedidaRueda, goma: GomaRueda): MedidaRueda {
+  const { goma: _antes, ...sin } = m;
+  return goma === 'deportiva' ? { ...sin, goma } : sin;
+}
+
+/** ¿Es la misma medida (a 1 mm) con la misma goma? */
 export function mismaMedida(a: ConfiguracionRueda, b: ConfiguracionRueda): boolean {
-  return Math.abs(a.radioM - b.radioM) < 1e-3 && Math.abs(a.anchoM - b.anchoM) < 1e-3 && (a.llantaPct ?? LLANTA_DEFECTO_PCT) === (b.llantaPct ?? LLANTA_DEFECTO_PCT);
+  return Math.abs(a.radioM - b.radioM) < 1e-3 && Math.abs(a.anchoM - b.anchoM) < 1e-3 && (a.llantaPct ?? LLANTA_DEFECTO_PCT) === (b.llantaPct ?? LLANTA_DEFECTO_PCT) && (a.goma ?? 'serie') === (b.goma ?? 'serie');
 }
 
 /** El grafo con esa medida en esa rueda (`null` la devuelve a la de su collider). No toca el original. */
@@ -108,7 +124,7 @@ export function grafoConRueda(grafo: GrafoVehiculo, uid: Uid, config: Configurac
   const p = g.piezas.find((x) => x.uid === uid);
   if (!p) return g;
   if (config === null) delete p.rueda;
-  else p.rueda = { radioM: config.radioM, anchoM: config.anchoM, ...(config.llantaPct !== undefined ? { llantaPct: config.llantaPct } : {}) };
+  else p.rueda = { radioM: config.radioM, anchoM: config.anchoM, ...(config.llantaPct !== undefined ? { llantaPct: config.llantaPct } : {}), ...(config.goma === 'deportiva' ? { goma: config.goma } : {}) };
   return g;
 }
 

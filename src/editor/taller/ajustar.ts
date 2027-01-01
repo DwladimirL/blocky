@@ -1,7 +1,7 @@
 // Taller (editor-construccion), capa `ajustar`: el panel de Ajustar: motor, material, mecanismo, rueda, cilindro y escape, y lógica.
 // El taller es una cadena de clases, una por archivo de `src/editor/taller/`; `src/editor/taller.ts` cierra la cadena con `Taller`.
 import { esParametrica, parametrosEfectivos, parametrosPorDefecto, rangosDe } from '../../catalogo/parametricas/forma';
-import type { GrafoVehiculo, PiezaColocada, SentidoHelice } from '../../contratos/vehiculo';
+import type { GomaRueda, GrafoVehiculo, PiezaColocada, SentidoHelice } from '../../contratos/vehiculo';
 import { colliderEscalado, medidasLocales, masaKg, volumenM3 } from '../../vehiculo/geometria';
 import { estaSoldada, evaluarSoldadura, miembrosDe, resumenDe } from '../../vehiculo/soldadura';
 import type { EstadoPanel } from '../../ui/panel-forma';
@@ -12,7 +12,7 @@ import { material as materialDe } from '../../catalogo/materiales';
 const SUELO_DE_PRUEBA = { nombre: 'el suelo', friccion: 1, rebote: 0 } as const;
 import type { BarraMecanica, CambioConfig, CampoCilindro } from '../motor';
 import { BARRAS_MECANICA, cambiarMecanica, datosPorDentro, detonacionesDeGrafo, rangoDeBarra, tieneTanqueCableado } from '../motor';
-import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, rangoDeRueda, type CampoRueda } from '../rueda';
+import { cambiarRueda, esRuedaAjustable, filasDeRueda, medidaActualDeRueda, mismaMedida, rangoDeRueda, type CampoRueda, conGoma, grafoConRueda } from '../rueda';
 import { cambiarAjustePieza, filasAjustePieza, filasDeAjustePieza, grafoConPieza, marchaDePieza, tipoDeAjustePieza, type CampoAjustePieza } from '../ajuste-pieza';
 import { ajusteDe, cambiarCilindro, configuracionDe, evaluarMotor, filasDeMaterial, filasDeMotor, fijarNumeroDeCilindros, grafoConMaterial, grafoConMotor, opcionesDeMaterial, puedeElegirMaterial, tipoDeAjuste } from '../motor';
 import { cambiarActuador, decimalesDeActuador, filasDeActuador, grafoConActuador, mismaConfiguracion, pasoDeActuador, rpmMaxDeActuador, tambienMueve, unidadPosicion, type CambioActuador, type CampoPosicion } from '../actuador';
@@ -475,7 +475,9 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     if (tipo === 'rueda' && esRuedaAjustable(d)) {
       const m = this.previaRueda ?? medidaActualDeRueda(d, e.p);
       const llantaPct = this.previaRueda?.llantaPct ?? medidaActualDeRueda(d, e.p).llantaPct;
-      estado.rueda = { radioM: m.radioM, anchoM: m.anchoM, llantaPct, radio: rangoDeRueda(d, 'radioM'), ancho: rangoDeRueda(d, 'anchoM'), llanta: rangoDeRueda(d, 'llantaPct') };
+      const todas = this.modelo.grafo.piezas.flatMap((p) => { const dp = this.def(p.tipo); return esRuedaAjustable(dp) ? [medidaActualDeRueda(dp, p).goma ?? 'serie'] : []; });
+      const goma = m.goma ?? 'serie';
+      estado.rueda = { goma, otrasConOtraGoma: todas.filter((g) => g !== goma).length, radioM: m.radioM, anchoM: m.anchoM, llantaPct, radio: rangoDeRueda(d, 'radioM'), ancho: rangoDeRueda(d, 'anchoM'), llanta: rangoDeRueda(d, 'llantaPct') };
     }
     if (tipo === 'cilindro' || tipo === 'escape' || tipo === 'cinta') {
       const marcha = tipo === 'escape' ? marchaDePieza(d, this.previaAjuste?.uid === e.p.uid ? this.previaAjuste : e.p) : null;
@@ -550,6 +552,21 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     if (r.aviso) this.oyentes.alAviso(r.aviso);
     if (mismaMedida(r.config, medidaActualDeRueda(e.d, e.p))) return this.sincronizarPanel();
     if (!this.modelo.fijarRueda(e.p.uid, r.config)) this.sincronizarPanel();
+  }
+
+  /** F24, H12: la goma de la rueda elegida o, con `todas`, de todas las ruedas del vehículo. UN paso de deshacer. */
+  protected ponerGoma(goma: GomaRueda, todas: boolean): void {
+    const e = this.piezaElegida();
+    this.previaRueda = null;
+    if (!e?.d || !esRuedaAjustable(e.d)) return this.sincronizarPanel();
+    let g = this.modelo.grafo;
+    for (const p of this.modelo.grafo.piezas) {
+      const d = this.def(p.tipo);
+      if (!esRuedaAjustable(d) || (!todas && p.uid !== e.p.uid)) continue;
+      const antes = medidaActualDeRueda(d, p);
+      if ((antes.goma ?? 'serie') !== goma) g = grafoConRueda(g, p.uid, conGoma(antes, goma));
+    }
+    if (g === this.modelo.grafo || !this.modelo.aplicarConNombre(g, goma === 'deportiva' ? 'Llanta deportiva' : 'Llanta de serie')) this.sincronizarPanel();
   }
 
   /** F6: mientras se arrastra un deslizador del cilindro o del escape: las cifras de antes y después, sin aplicar. */
