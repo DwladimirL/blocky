@@ -60,6 +60,9 @@ export interface MotorVivoPropio extends MotorDeTransmision {
   readonly rpmAgarre: number;
   /** ¿Está encendido? Apagado, arrancando o roto no empuja, y su acople va suelto. */
   readonly anda: boolean;
+  readonly roto: boolean;
+  /** Lo girado desde que empezó la prueba, sin volver a 0. */
+  readonly grados: number;
   /** Lo que gastó en el último paso, en L/h. */
   readonly gastoLh: number;
   /** Por qué no anda; «» si anda o si está arrancando. */

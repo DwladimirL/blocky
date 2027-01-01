@@ -130,6 +130,16 @@ describe('con su transmisión', () => {
     expect(seguido(10)).toEqual(seguido(1));
   });
 
+  it('la repetición guarda en cada paso sus grados, sus vueltas y si está roto', () => {
+    const p = new Prueba(carroCon(V8)).correr(2, { acelerar: 1 });
+    const { grabacion: g } = p.s;
+    const canales = (k: number) => [0, 1, 2].map((i) => g.anillo.canal(k, g.canalPropios + i));
+    expect(g.propios).toEqual([UID]);
+    const [grados, rpm, roto] = canales(g.anillo.cuantas - 1);
+    expect([grados, rpm, roto]).toEqual([p.m.grados, p.m.rpm, 0]);
+    expect(grados).toBeGreaterThan(canales(60)[0]!);
+  });
+
   it('reaparecer lo deja como nuevo y no le devuelve los grados', () => {
     const r = probar(carroCon(V8)).correr(4, { acelerar: 1 });
     const { grados } = r.m;

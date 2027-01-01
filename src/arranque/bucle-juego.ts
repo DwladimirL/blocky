@@ -229,7 +229,7 @@ export function registrarBucle(ctx: Contexto): void {
         return;
       }
       ctx.capas?.procesar(a);
-      if (a.pulsados.verPorDentro && hayMotorPorVer(ctx)) escena.verPorDentro = !escena.verPorDentro;
+      if (a.pulsados.verPorDentro && hayMotorPorVer(ctx)) escena.alternarVerPorDentro();
       if (ctx.prueba) {
         // F15: en pausa al volver de la repetición, el vehículo no recibe mandos.
         if (!ctx.repeticion?.enPausa) ctx.prueba.fijarAcciones(a);
