@@ -275,12 +275,22 @@ export class EntradaManejar {
     return nombreBoton(this.idMando, b);
   }
 
-  /** El mando tiembla, si sabe: `fuerza` de 0 a 1. */
-  temblar(fuerza: number, ms: number): void {
-    if (this.medio !== 'mando') return;
-    const p = mandoDe(this.mandos()) as (Gamepad & { vibrationActuator?: { playEffect?(t: string, o: object): Promise<unknown> } }) | null;
-    void p?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: limita(fuerza, 0, 1), weakMagnitude: limita(fuerza * 0.6, 0, 1) })?.catch(() => {});
+  /** El mando conectado, si sabe temblar. En iPad y en Firefox, ninguno. */
+  private get motores(): Tembloroso | null {
+    const v = (mandoDe(this.mandos()) as (Gamepad & { vibrationActuator?: Tembloroso | null }) | null)?.vibrationActuator;
+    return v?.playEffect ? v : null;
   }
+  /** `true` si el mando conectado puede temblar aquí, `false` si no, y `null` sin mando. */
+  get tiembla(): boolean | null {
+    return mandoDe(this.mandos()) ? !!this.motores : null;
+  }
+  /** El motor grave y el agudo del mando, de 0 a 1, por tantos milisegundos. Una orden nueva reemplaza a la de antes. */
+  temblar(fuerte: number, suave: number, ms: number): void {
+    if (this.medio === 'mando') void this.motores?.playEffect('dual-rumble', { duration: ms, strongMagnitude: limita(fuerte, 0, 1), weakMagnitude: limita(suave, 0, 1) })?.catch(() => {});
+  }
+}
+interface Tembloroso {
+  playEffect(tipo: 'dual-rumble', o: { duration: number; strongMagnitude: number; weakMagnitude: number }): Promise<unknown> | undefined;
 }
 
 /** Sigue un solo dedo sobre un elemento hasta que se levanta, aunque se salga de él. */

@@ -17,6 +17,7 @@ import { CARROS, carroDe, type Carro, type ClaveCarro } from './carros';
 import { Cronometro, META_M, contra, enOrden, enReloj, guardarVuelta, leerVueltas, type Vuelta } from './cronometro';
 import { GUIAS, conGuia, guiaVolante, type ClaveGuia } from './guia';
 import { AgarreATiempo } from './mezcla';
+import { Vibra } from './vibra';
 import { MANEJOS, ORDEN_MANEJOS, acomodar, siente, type ModoManejo } from './modos';
 import { seOyeDesde } from './oye';
 import { Pista } from './pista';
@@ -135,6 +136,7 @@ export class Manejar {
   private reloj: Cronometro | null = null;
   private aviso = 0;
   private readonly agarre = new AgarreATiempo();
+  private readonly vibra = new Vibra();
   private lentos = 0;
   /** Lo que pasa entre un cuadro y otro, en promedio, y cuánto se lleva mirando. */
   private entre = 1 / 60;
@@ -437,6 +439,7 @@ export class Manejar {
       ${grupo('cola', 'Cola', this.nota('cola'), (Object.keys(COLAS) as ClaveCola[]).map((k) => [k, COLAS[k].nombre] as const))}
       ${grupo('guia', 'Ayuda del volante', this.nota('guia'), (Object.keys(GUIAS) as ClaveGuia[]).map((k) => [k, GUIAS[k].nombre] as const))}
       ${grupo('automatica', 'Cambios', this.nota('automatica'), [['true', 'Automáticos'], ['false', 'Los metes tú']])}
+      ${this.entrada.tiembla === null ? '' : grupo('vibra', 'Vibración del mando', this.nota('vibra'), [['true', 'Sí'], ['false', 'No']], this.entrada.tiembla ? '' : 'true')}
       ${grupo('ventanas', 'Ventanas', this.nota('ventanas'), [['abajo', 'Abajo'], ['arriba', 'Arriba']])}
       ${desliza('volumen', 'Volumen', this.casa.volumen(), 'El de todo.', 0, 100)}
       ${desliza('llantas', 'Ruido de las llantas', a.llantas, 'Lo que ruedan, crujen y chillan, contra el motor. 100 % es lo normal.')}
@@ -469,6 +472,7 @@ export class Manejar {
     if (k === 'guia') return GUIAS[a.guia].nota;
     if (k === 'automatica') return a.automatica ? 'La caja cambia sola.' : this.entrada.medio === 'mando' ? `Con ${this.entrada.boton('bajar')} y ${this.entrada.boton('subir')}.` : 'Con Q y E, o los botones − y +.';
     if (k === 'ventanas') return a.ventanas === 'abajo' ? 'Entra entero el sonido del escape.' : 'Los vidrios se comen los agudos: suena más grave y encerrado.';
+    if (k === 'vibra') return this.entrada.tiembla ? 'Golpes, piano y cambios por un lado; por el otro, un cosquilleo que avisa antes de que la llanta se suelte.' : 'Este navegador no hace temblar el mando: en iPad y en Firefox no se puede. En una computadora, con Chrome, Edge o Safari, sí.';
     if (k === 'movimiento') return a.movimiento === 'nada' ? 'Para quien se marea: ni se mece ni corre la imagen con la velocidad.' : 'Se va para atrás al acelerar y hacia afuera en la curva.';
     const va = this.segundos > 2 ? ` Venía a ${Math.round(1 / this.entre)} cuadros por segundo.` : '';
     return (a.calidad === 'auto' ? `Baja sola si la máquina no alcanza. Ahora: ${this.dibujo!.nivel + 1} de ${NIVELES.length}, donde 1 es la más alta.` : 'Fija: si va a tirones, baja un escalón.') + va;
@@ -482,7 +486,7 @@ export class Manejar {
       if (k === 'volumen') this.casa.volumen(v);
       else a[k as Ruidos | 'raton'] = v;
       i.nextElementSibling!.textContent = `${i.value} %`;
-    } else Object.assign(a, { [k]: k === 'automatica' ? i.value === 'true' : i.value });
+    } else Object.assign(a, { [k]: k === 'automatica' || k === 'vibra' ? i.value === 'true' : i.value });
     if (k === 'calidad') this.escogerNivel();
     if (k === 'manejo') this.decir('');
     this.guardar();
@@ -597,7 +601,7 @@ export class Manejar {
   }
 
   /** Lleva el sonido a la pista: dónde va el carro, qué hacen las llantas y desde dónde se oye. */
-  oir(): void {
+  oir(dt: number): void {
     const { carro: k, casa, ajustes: a } = this;
     if (!k || this.pausa || this.cargando) return;
     const { m } = casa;
@@ -627,8 +631,10 @@ export class Manejar {
       cabina: a.cabina,
       lugar: 1,
     });
-    if (k.golpe > 0.35) this.entrada.temblar(k.golpe, 120);
-    else if (k.raspa || k.piso === 'piano') this.entrada.temblar(0.35, 60);
+    if (a.vibra) {
+      const q = this.vibra.avanzar(dt, { resbala: Math.max(k.resbalaDelante, k.resbalaAtras), arrastraMs: Math.max(k.arrastraDelanteMs, k.arrastraAtrasMs), abs: k.abs, golpe: k.golpe, patada: k.patada, piso: k.piso, baranda: k.raspa !== 0, kmh: 3.6 * k.rapidezMs });
+      if (q) this.entrada.temblar(q.fuerte, q.suave, q.ms);
+    }
     k.golpe = k.patada = 0;
   }
 

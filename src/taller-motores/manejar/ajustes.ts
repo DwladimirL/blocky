@@ -25,6 +25,8 @@ export interface AjustesManejar {
   calidad: Calidad;
   /** Lo que se mueve la cabeza. */
   movimiento: 'todo' | 'poco' | 'nada';
+  /** El mando tiembla con los golpes, los frenos y el agarre. */
+  vibra: boolean;
   /** Con las ventanas abajo manda el escape; arriba, los vidrios se comen los agudos. */
   ventanas: 'arriba' | 'abajo';
   /** Lo fuerte que suenan las llantas, de 0 a 2: 1 es lo normal. */
@@ -36,7 +38,7 @@ export interface AjustesManejar {
   cabina: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', vibra: true, ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -63,6 +65,7 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
     guia: uno(v.guia, Object.keys(GUIAS) as ClaveGuia[], n.guia),
     calidad: uno(v.calidad, CALIDADES, n.calidad),
     movimiento: uno(v.movimiento, ['todo', 'poco', 'nada'], n.movimiento),
+    vibra: v.vibra !== false,
     ventanas: uno(v.ventanas, ['arriba', 'abajo'], n.ventanas),
     llantas: fuerte(v.llantas, n.llantas),
     viento: fuerte(v.viento, n.viento),

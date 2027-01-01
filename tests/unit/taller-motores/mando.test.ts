@@ -8,6 +8,8 @@ import { CarroEnPista } from '../../../src/taller-motores/manejar/carro';
 import { GUIAS, conGuia, guiaVolante } from '../../../src/taller-motores/manejar/guia';
 import { acomodar, siente } from '../../../src/taller-motores/manejar/modos';
 import { Pista } from '../../../src/taller-motores/manejar/pista';
+import { Vibra, type LoQuePasa } from '../../../src/taller-motores/manejar/vibra';
+import { AJUSTES_NORMALES, leerManejar } from '../../../src/taller-motores/manejar/ajustes';
 
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 function montar(modo: ModoManejo = 'piloto', medio: Medio = 'teclas') {
@@ -180,5 +182,61 @@ describe('el mando', () => {
     }
     expect(fuera).toBe(0);
     expect(t).toBeLessThan(140);
+  });
+});
+
+describe('la vibración', () => {
+  const liso: LoQuePasa = { resbala: 0.3, arrastraMs: 0, abs: false, golpe: 0, patada: 0, piso: 'asfalto', baranda: false, kmh: 120 };
+  /** Las órdenes de tantos segundos así. */
+  const van = (v: Vibra, s: number, e: Partial<LoQuePasa>) => Array.from({ length: Math.round(s * 60) }, () => v.avanzar(1 / 60, { ...liso, ...e })).filter((q) => q !== null);
+
+  it('rodando tranquilo no tiembla, y al dejar de temblar lo dice una sola vez', () => {
+    const v = new Vibra();
+    expect(van(v, 1, {})).toEqual([]);
+    expect(van(v, 0.5, { piso: 'piano' }).length).toBeGreaterThan(3);
+    expect(van(v, 1, {}).filter((q) => !q.fuerte && !q.suave)).toHaveLength(1);
+  });
+  it('el motor suave avisa antes de que la llanta se suelte y crece cuando ya se fue; el fuerte se queda quieto', () => {
+    const suave = (e: Partial<LoQuePasa>) => van(new Vibra(), 0.5, e).at(-1)?.suave ?? 0;
+    const [avisa, limite, suelta] = [suave({ resbala: 0.92 }), suave({ resbala: 1.05 }), suave({ resbala: 2, arrastraMs: 9 })];
+    expect(avisa).toBeGreaterThan(0.1);
+    expect(limite).toBeGreaterThan(avisa);
+    expect(suelta).toBeGreaterThan(limite + 0.3);
+    expect(van(new Vibra(), 0.5, { resbala: 2, arrastraMs: 9 }).every((q) => q.fuerte === 0)).toBe(true);
+  });
+  it('un golpe o un cambio llegan en el mismo cuadro, y se apagan en un par de décimas', () => {
+    for (const e of [{ golpe: 0.8 }, { patada: 1 }]) {
+      const v = new Vibra();
+      van(v, 0.05, { piso: 'piano' });
+      expect(v.avanzar(1 / 60, { ...liso, ...e })!.fuerte).toBeGreaterThan(0.55);
+      expect(van(v, 0.4, {}).at(-1)).toMatchObject({ fuerte: 0, suave: 0 });
+    }
+  });
+  it('el antibloqueo pulsa once veces por segundo', () => {
+    const l = van(new Vibra(), 1, { abs: true }).map((q) => q.fuerte > 0.3);
+    const sube = l.filter((x, i) => x && !l[i - 1]).length;
+    expect(sube).toBeGreaterThanOrEqual(9);
+    expect(sube).toBeLessThanOrEqual(12);
+  });
+
+  it('le habla al mando solo si sabe y se está usando, y dice si aquí no se puede', () => {
+    const t = montar();
+    expect(t.e.tiembla).toBe(false);
+    const ordenes: unknown[] = [];
+    Object.assign(t.pad, { vibrationActuator: { playEffect: (...o: unknown[]) => (ordenes.push(o), Promise.reject(new Error('se fue'))) } });
+    t.e.temblar(1, 1, 50);
+    expect(ordenes).toEqual([]);
+    t.pad.buttons[7]!.value = 1;
+    t.e.leer(1 / 60);
+    t.e.temblar(2, 0.4, 50);
+    expect(t.e.tiembla).toBe(true);
+    expect(ordenes).toEqual([['dual-rumble', { duration: 50, strongMagnitude: 1, weakMagnitude: 0.4 }]]);
+    t.pad.connected = false;
+    expect(t.e.tiembla).toBeNull();
+  });
+  it('se apaga en los ajustes y se queda apagada', () => {
+    expect(AJUSTES_NORMALES.vibra).toBe(true);
+    expect(leerManejar({ getItem: () => JSON.stringify({ vibra: false }), setItem() {} }).vibra).toBe(false);
+    expect(leerManejar({ getItem: () => '{}', setItem() {} }).vibra).toBe(true);
   });
 });
