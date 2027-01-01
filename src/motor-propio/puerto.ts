@@ -103,8 +103,8 @@ export const llevaMotorPropio = (g: Pick<GrafoVehiculo, 'piezas'>): boolean => g
 /** ¿Falta bajar el código para este vehículo? */
 export const esperaMotorPropio = (g: Pick<GrafoVehiculo, 'piezas'>): boolean => codigo === null && llevaMotorPropio(g);
 
-export const MOTIVO_CARGANDO = 'tu motor todavía se está cargando';
-export const MOTIVO_SIN_MOTOR = 'la pieza no tiene un motor puesto';
+export const MOTIVO_CARGANDO = 'tu motor se está cargando';
+export const MOTIVO_SIN_MOTOR = 'no hay motor';
 export const MOTIVO_SIN_TANQUE = 'ningún tanque con combustible tiene cable a tu motor';
 export const MOTIVO_ROTO = 'tu motor está roto: toca «Reparar»';
 

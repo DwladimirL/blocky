@@ -5,7 +5,7 @@ import { CLAVES_STAT } from '../contratos/stats';
 import { descomponerAire } from '../contratos/vistas';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { motoresQueQueman } from '../energia/combustible';
-import { grafoAlDia } from '../motor-propio/puerto';
+import { grafoAlDia, llevaMotorPropio } from '../motor-propio/puerto';
 import { consumidoresConFuente } from '../energia/red';
 import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR, fuerzaAireAletaN } from '../fisica/constantes';
 import { datosAletas } from '../fisica/aletas';
@@ -166,7 +166,7 @@ export function calcularHoja(recibido: GrafoVehiculo, deCatalogo: BuscarDef): Ho
   const potencia = motoresConEnergia.reduce((s, p) => s + (stat(def, p.tipo, 'potencia') ?? 0), 0);
   hoja.potencia =
     motores.length === 0
-      ? cifra('potencia', null, queman.some((m) => m.armado) ? MOTIVO_POTENCIA_ARMADO : queman.length > 0 && queman.every((m) => grafo.piezas.some((p) => p.uid === m.uid && p.motorPropio)) ? MOTIVO_POTENCIA_PROPIO : queman.length > 0 ? MOTIVO_POTENCIA_CILINDROS : sinCulata ? MOTIVO_SIN_CULATA : 'no hay motor')
+      ? cifra('potencia', null, queman.some((m) => m.armado) ? MOTIVO_POTENCIA_ARMADO : queman.length > 0 && llevaMotorPropio(grafo) ? MOTIVO_POTENCIA_PROPIO : queman.length > 0 ? MOTIVO_POTENCIA_CILINDROS : sinCulata ? MOTIVO_SIN_CULATA : 'no hay motor')
       : motoresConEnergia.length === 0
         ? cifra('potencia', null, 'el motor no tiene cable a una batería')
         : cifra('potencia', potencia);

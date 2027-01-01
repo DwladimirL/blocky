@@ -51,8 +51,7 @@ function mirar(grafo: GrafoVehiculo, def: BuscarDef): MotorSinRuedas | null {
   const categoria = new Map(grafo.piezas.map((p) => [p.uid, def(p.tipo)?.categoria]));
   const ruedas = new Set(grafo.piezas.filter((p) => esCategoriaRueda(categoria.get(p.uid))).map((p) => p.uid));
   // F24 (D-205): un motor del taller de motores nunca mueve por cable. Si es el único que hay, no importa que las ruedas tengan la orden ni que haya hélice: sin transmisión no anda.
-  const cable = ['motor', 'motor-cilindros', 'cilindro'];
-  if (ruedas.size && ![...categoria.values()].some((c) => cable.includes(c ?? ''))) {
+  if (ruedas.size && ![...categoria.values()].some((c) => c === 'motor' || c === 'motor-cilindros' || c === 'cilindro')) {
     const propio = propiosSinCamino(grafo, def)[0];
     if (propio) return propio;
   }

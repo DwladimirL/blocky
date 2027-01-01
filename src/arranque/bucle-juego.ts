@@ -16,7 +16,7 @@ import { faltaMotor, motorSinRuedas, propiosSinCamino } from '../transmision';
 import { MOTIVO_REVERSA, MOTIVO_SIN_REVERSA } from '../manejo/marchas';
 import type { Grabacion } from '../manejo/repeticion/grabadora';
 import { AvisoQuieto, MotorPruebaUI, type EstadoMotorPrueba } from '../ui/motor-prueba';
-import { EstadosDeCuadro } from './motor-propio';
+import type { EstadosDeCuadro } from './motor-propio';
 import { conjuntoEnBanco } from './prueba';
 
 /** F12: el aviso de banda A1 de un evento de la cinta (misma forma que los de los objetos). Pura. */
@@ -172,7 +172,8 @@ export function registrarBucle(ctx: Contexto): void {
   const { raiz, escena, entrada, medidor, def, ui, taller, panelBanco, modoVia, pantallaConvoy, gestoGizmo } = ctx;
   let cuadro = 0;
   const baseFps = new BaseFps();
-  const propios = ctx.motorPropio instanceof EstadosDeCuadro ? ctx.motorPropio : new EstadosDeCuadro();
+  // Lo puso `registrarMotorPropio`, que va antes en `main.ts`.
+  const propios = ctx.motorPropio as EstadosDeCuadro;
   // BL-MJ-3: el sonido sigue a la telemetría en cada cuadro de dibujo (motor, viento, cinta y golpes).
   const sonarCuadro = registrarAudio(ctx);
   // BL-MJ-9: la telemetría muestrea la prueba cada 100 ms (búfer de 5 min) y pone al día su panel de gráficas.
@@ -279,6 +280,7 @@ export function registrarBucle(ctx: Contexto): void {
       else if (prueba) cuadroF12(ctx, prueba, dt, baseFps);
       else if (ctx.f12) baseFps.taller(medidor.fps);
       ctx.cuadroGizmo();
+      escena.moverMotoresPropios(propios.estados);
       escena.dibujar();
       ctx.seguirGizmo();
       if (prueba && ahora - ultimoHud > 100) {

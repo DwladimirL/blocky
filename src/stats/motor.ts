@@ -8,7 +8,7 @@ import type { Cifra, MejorSi, Sentido } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { configuracionDeMotor, esMotorCilindros, esTanque, litrosIniciales, resultadoPropio } from '../energia/combustible';
 import { gruposPorCable } from '../energia/red';
-import { MOTIVO_CARGANDO, MOTIVO_SIN_TANQUE, motivoSinFuerza } from '../motor-propio/puerto';
+import { esperaMotorPropio, MOTIVO_CARGANDO, MOTIVO_SIN_TANQUE, motivoSinFuerza } from '../motor-propio/puerto';
 import { grafoSinBridas } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
@@ -92,7 +92,7 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
   for (const m of armados) sumar(m.cilindros[0]!.cilindro, calcularMotorCilindros(m.configuracion));
   for (const p of propios) sumar(p.uid, resultadoPropio(p, motivoSinFuerza(p)));
   // Una suma a la que le falta un motor sería otra cifra: mientras su código baja, no hay ninguna.
-  if (propios.some((p) => motivoSinFuerza(p) === MOTIVO_CARGANDO)) return hojaSin(MOTIVO_CARGANDO);
+  if (esperaMotorPropio(grafo)) return hojaSin(MOTIVO_CARGANDO);
   if (!hayCilindros) return hojaSin(propios.length ? motivoSinFuerza(propios[0]!)! : 'el motor no tiene cilindros');
 
   const litros = opciones.litros ?? litrosIniciales(grafo, def);

@@ -53,7 +53,7 @@ const CIFRAS_ARMADO = new WeakMap<ConfiguracionMotorCilindros, ResultadoMotorCil
 /** F24 (D-208): las cifras de un motor propio en la forma de las demás; ceros mientras baja su código. */
 export function resultadoPropio({ motorPropio }: PiezaColocada, motivoSinPar: string | null): ResultadoMotorCilindros {
   const c = codigoMotorPropio();
-  return c ? c.resultado(motorPropio!, motivoSinPar) : { cilindros: [], avisos: [], cilindradaCm3: 0, parMaxNm: 0, potenciaKW: 0, rpmMax: 0, consumoLh: 0, consumoRalentiLh: 0, masaKg: motorPropio!.masaKg, motivoSinPar: motivoSinPar! };
+  return c ? c.resultado(motorPropio!, motivoSinPar) : { ...calcularMotorCilindros({ cilindros: [] }), masaKg: motorPropio!.masaKg, motivoSinPar: motivoSinPar! };
 }
 
 /** Todos los motores del vehículo que queman combustible: los de catálogo, los armados a mano y los del taller de motores, en ese orden. La hoja, el diagnóstico, el reparto y la prueba preguntan aquí. */
