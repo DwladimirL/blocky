@@ -148,6 +148,8 @@ export interface EstadoSonido {
   gas: number;
   /** Par que da ahora sobre el que puede dar, de 0 a 1. */
   carga: number;
+  /** La misma, como se oye: contra el limitador, la que llevaba al tocarlo. Solo para el sonido: el calor, el humo y el temblor van con `carga`. Sin ella, `carga`. */
+  cargaOida?: number;
   /** Fracción de cilindros sin chispa: corte de vueltas y cambios. */
   corte: number;
   /** Rebotes por segundo contra el limitador; 0 si no lo toca. */
@@ -590,7 +592,8 @@ export class Sintetizador {
     this.despierta += (m.despierta - this.despierta) * Math.min(1, paso / 0.03);
     const rasga = p.rasgado * (1 + mu * 0.85) * (1 + 0.35 * this.despierta);
     // El escape tarda unos 12 s en calentarse y 45 en enfriarse; caliente, el sonido corre más por el tubo y los petardos prenden.
-    const metaCalor = m.encendido ? Math.min(1, (0.18 + 0.52 * m.gas + 0.34 * m.carga) * (0.35 + 0.65 * Math.min(1, regimen / 0.78))) : 0;
+    const empuja = m.cargaOida ?? m.carga;
+    const metaCalor = m.encendido ? Math.min(1, (0.18 + 0.52 * m.gas + 0.34 * empuja) * (0.35 + 0.65 * Math.min(1, regimen / 0.78))) : 0;
     this.calor += (metaCalor - this.calor) * (paso / (metaCalor > this.calor ? 12.3 : 45));
     this.deriva = Math.max(-1, Math.min(1, (this.deriva + this.ruido() * 0.0009) * 0.9992));
     const vel = (508 + 192 * this.calor) * (1 + this.deriva * 0.022);
@@ -602,7 +605,7 @@ export class Sintetizador {
     const vuelveC = 0.46 + 0.44 * p.resonancia;
     const apagaP = 0.4 - 0.22 * p.resonancia;
     const apagaC = 0.3 - 0.2 * p.resonancia;
-    const abre = Math.min(0.98, p.apertura + 0.14 * this.despierta + p.valvula * (0.95 - p.apertura) * Math.min(1, (0.55 * m.gas + 0.45 * m.carga) * (0.22 + 0.88 * Math.min(1, regimen))));
+    const abre = Math.min(0.98, p.apertura + 0.14 * this.despierta + p.valvula * (0.95 - p.apertura) * Math.min(1, (0.55 * m.gas + 0.45 * empuja) * (0.22 + 0.88 * Math.min(1, regimen))));
     const silHz = 240 * 38 ** abre;
     const compensa = compensaSilenciador(abre) * 1.22;
     this.sil1.fijar('bajo', silHz, 0.72);
@@ -666,7 +669,7 @@ export class Sintetizador {
     for (let k = desde; k < hasta; k++) {
       this.rpm += (m.rpm - this.rpm) * kRpm;
       this.gas += (m.gas - this.gas) * kGas;
-      this.carga += (m.carga - this.carga) * kGas;
+      this.carga += (empuja - this.carga) * kGas;
       const { rpm, gas } = this;
       const giro = rpm / c.rpmCorte;
       if ((k - desde) % CONTROL === 0) {

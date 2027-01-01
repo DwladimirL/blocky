@@ -35,6 +35,7 @@ function alTope(id: string) {
   const y = new Float32Array(4 * FS);
   const r = new Float32Array(CUADRO);
   const limites: number[] = [];
+  const cargas: { de: number; oida: number; real: number }[] = [];
   let toca = -1;
   for (let n = 0; n + CUADRO <= y.length; n += CUADRO) {
     m.gas = n < FS / 2 ? 0 : 1;
@@ -44,9 +45,12 @@ function alTope(id: string) {
     voz.procesar(y.subarray(n, n + CUADRO), r);
     if (m.cortando && toca < 0) toca = n;
     if (toca < 0) expect(s.estado.limite).toBe(0);
-    else limites.push(s.estado.limite);
+    else {
+      limites.push(s.estado.limite);
+      cargas.push({ de: s.estado.carga, oida: s.estado.cargaOida!, real: Math.min(1 + 0.25 * m.chorro, Math.max(0, m.par / m.resultado.parMaxNm)) });
+    }
   }
-  return { antes: y.subarray(toca - FS / 4, toca), en: y.subarray(toca + FS / 4, toca + FS * 1.25), limites, y, m, s, c };
+  return { antes: y.subarray(toca - FS / 4, toca), en: y.subarray(toca + FS / 4, toca + FS * 1.25), limites, cargas, y, m, s, c };
 }
 
 describe('en el tope de vueltas', () => {
@@ -61,6 +65,12 @@ describe('en el tope de vueltas', () => {
     expect(y.reduce((a, v) => Math.max(a, Math.abs(v)), 0)).toBeLessThanOrEqual(1);
   });
 
+  it('el grito es solo del sonido: lo que calienta el escape, echa humo y sacude el motor es lo que empuja de verdad', () => {
+    const { cargas } = alTope('v8-cruzado');
+    for (const { de, real } of cargas) expect(de).toBeCloseTo(real, 9);
+    const media = (de: 'de' | 'oida') => cargas.reduce((a, q) => a + q[de], 0) / cargas.length;
+    expect(media('de')).toBeLessThan(0.8 * media('oida'));
+  });
   it('al soltar el gas deja el tope enseguida', () => {
     const { m, s, c } = alTope('v8-cruzado');
     m.gas = 0;

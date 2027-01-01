@@ -200,8 +200,9 @@ export class Sensacion {
       rpm: m.rpm,
       grados: m.grados,
       gas,
-      // El escape no alcanza a cerrarse entre un rebote y otro: la nota sigue abierta.
-      carga: this.cargaTope,
+      carga,
+      // El escape no alcanza a cerrarse entre un rebote y otro: la nota sigue abierta. Solo lo que se oye: el que no quema, no calienta.
+      cargaOida: this.cargaTope,
       corte: Math.max(sube ? CORTE_CAMBIO : 0, this.corte, vivo && m.callada ? 1 : 0),
       limite: tope ? (m.marcha === 0 ? REBOTE_HZ.suelto : REBOTE_HZ.conMarcha) : 0,
       descanso: vivo ? m.descanso : 0,
