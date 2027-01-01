@@ -1695,6 +1695,16 @@ export class SimulacionVehiculo {
     for (const m of this.giroArmados.motores) if (!this.vaSimulado(m)) salida[i++] = m.anguloGrados;
   }
 
+  /** F24: los motores propios, en el orden de `escribirMotoresPropios`. */
+  get uidsPropios(): readonly Uid[] {
+    return this.propios.uids;
+  }
+  /** F24: lo que la repetición guarda de cada uno en cada paso. */
+  escribirMotoresPropios(salida: Float64Array, desde: number): void {
+    this.propios.escribir(salida, desde, this.rpmPorTransmision);
+  }
+  private readonly rpmPorTransmision = (uid: Uid): number | null | undefined => this.transmision?.rpmDe(uid);
+
   private vaSimulado(m: { mueve: string | null }): boolean {
     return this.mecanismosVivos && m.mueve !== null;
   }

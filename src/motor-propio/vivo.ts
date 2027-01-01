@@ -57,6 +57,12 @@ export class MotorPropioVivo implements MotorVivoPropio {
   get anda(): boolean {
     return this.m.estado === 'encendido';
   }
+  get roto(): boolean {
+    return this.m.estado === 'roto';
+  }
+  get grados(): number {
+    return this.m.grados;
+  }
   get rpmAgarre(): number {
     return this.m.rpmAgarre;
   }

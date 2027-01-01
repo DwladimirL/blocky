@@ -51,6 +51,18 @@ export class MotoresPropiosEnPrueba {
   motor(uid: Uid): MotorVivoPropio | undefined {
     return this.todos.get(uid)?.motor;
   }
+  get uids(): Uid[] {
+    return [...this.todos.keys()];
+  }
+  /** Para la repetición (`CANALES_POR_MOTOR_PROPIO`): grados, vueltas y si está roto, uno tras otro en el orden de `uids`, sin crear objetos. `rpmDe`: las de la transmisión, si va por ella. */
+  escribir(salida: Float64Array, desde: number, rpmDe: (uid: Uid) => number | null | undefined): void {
+    let i = desde;
+    for (const [uid, { motor, giro }] of this.todos) {
+      salida[i++] = motor.grados;
+      salida[i++] = rpmDe(uid) ?? giro?.rpm ?? 0;
+      salida[i++] = motor.roto ? 1 : 0;
+    }
+  }
   /** Las vueltas de los que giran sueltos. */
   get sueltos(): { uid: Uid; rpm: number }[] {
     return [...this.todos].flatMap(([uid, { giro }]) => (giro ? [{ uid, rpm: giro.rpm }] : []));

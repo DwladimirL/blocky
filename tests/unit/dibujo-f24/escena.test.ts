@@ -233,6 +233,21 @@ describe('al manejar', () => {
     expect(e.listaCamaras.map((c) => c.nombre)).toContain('Motor');
   });
 
+  it('«Ver por dentro» se acerca con la cámara «Motor» y al cerrarlo vuelve a la de antes; una elegida a mano se queda', async () => {
+    const { e } = await manejando();
+    const camara = () => e.listaCamaras[e.indiceCamara]!.nombre;
+    const antes = camara();
+    expect(antes).not.toBe('Motor');
+    e.alternarVerPorDentro();
+    expect([e.verPorDentro, camara()]).toEqual([true, 'Motor']);
+    e.alternarVerPorDentro();
+    expect([e.verPorDentro, camara()]).toEqual([false, antes]);
+    while (camara() !== 'Motor') e.siguienteCamara();
+    e.alternarVerPorDentro();
+    e.alternarVerPorDentro();
+    expect(camara()).toBe('Motor');
+  });
+
   it('roto: en pedazos, quieto y con humo; sano otra vez, entero', async () => {
     const { e, d } = await manejando();
     e.moverMotoresPropios(gira(90));
