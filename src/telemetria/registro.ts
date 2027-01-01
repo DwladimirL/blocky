@@ -2,13 +2,16 @@
 // `registrar…` de esa carpeta, y `main.ts` queda fuera de este bloque (mismo desvío que BL-MJ-3 con el sonido). `bucle-juego.ts` lo llama al registrar el bucle.
 // Crea el registro y el panel, lo coloca en la zona libre y devuelve lo que el bucle llama en cada cuadro de dibujo.
 import { RegistroTelemetria, type FuenteTelemetria } from './muestras';
-import { csvDeCorrida, nombreCsv } from './csv';
-import { PanelTelemetria, limitesPanel, lugarTelemetria, type Rect } from '../ui/telemetria';
+import { crearTrozo } from '../perezoso/cargador';
+import type { PanelTelemetria, Rect } from '../ui/telemetria';
 import { EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import type { Contexto } from '../arranque/contexto';
 
 /** Cada cuánto se redibuja el panel abierto y se recoloca, en ms (el registro muestrea en cada cuadro). */
 const REFRESCO_PANEL_MS = 250;
+
+/** El panel y el CSV bajan junto con la física (sin ella no hay corrida que mostrar), no en la carga inicial. Mientras, el registro ya muestrea. */
+const trozoPanel = crearTrozo('las gráficas', () => import('../perezoso/telemetria'), true);
 
 /** Lo que el bucle llama en cada cuadro de dibujo, con `performance.now()`. */
 export type CuadroTelemetria = (ahoraMs: number) => void;
@@ -51,8 +54,11 @@ function descargar(texto: string, nombre: string): void {
 /** Registra la telemetría: sin DOM (Node) solo muestrea. `registro` permite pasar uno propio (pruebas). */
 export function registrarTelemetria(ctx: Contexto, registro = new RegistroTelemetria()): CuadroTelemetria {
   if (typeof document === 'undefined') return () => registro.cuadro((ctx.prueba as FuenteTelemetria | null) ?? null);
-  const panel = new PanelTelemetria({ bufer: registro.bufer, exportar: () => descargar(csvDeCorrida(registro.bufer, { bom: true }), nombreCsv(new Date())) });
-  document.body.append(panel.caja);
+  let panel: PanelTelemetria | null = null;
+  let pidiendo = false;
+  // Su lugar en la página, para que quede en el mismo orden aunque llegue después.
+  const sitio = document.createComment('telemetria');
+  document.body.append(sitio);
   let reserva: Reserva | null = null;
   const ya = document.querySelector<HTMLElement>('[data-zona-libre]')?.dataset.zonaLibre?.split(',').map(Number);
   if (ya && ya.length === 4 && ya.every(Number.isFinite)) reserva = { arriba: ya[0]!, abajo: ya[1]!, izquierda: ya[2]!, derecha: ya[3]! };
@@ -66,20 +72,33 @@ export function registrarTelemetria(ctx: Contexto, registro = new RegistroTeleme
     registro.cuadro(prueba);
     if (registro.corridas !== corridas) {
       corridas = registro.corridas;
-      panel.corridaNueva();
+      panel?.corridaNueva();
     }
     if (ahoraMs - ultimoRefresco < REFRESCO_PANEL_MS) return;
     ultimoRefresco = ahoraMs;
     // En la prueba, siempre; en el taller, si quedó una corrida para verla o exportarla; nunca en los modos Vía y Escenario (tienen sus propios paneles).
     const enPrueba = !!prueba;
     const visible = !ctx.modoViaAbierto() && !ctx.modoEscenario?.abierto && (enPrueba || registro.bufer.largo > 0);
+    const m = trozoPanel.siEsta();
+    if (!m) {
+      if (visible && !pidiendo) {
+        pidiendo = true;
+        trozoPanel.cargar().catch(() => undefined).finally(() => (pidiendo = false));
+      }
+      return;
+    }
+    if (!panel) {
+      if (!visible) return;
+      panel = new m.PanelTelemetria({ bufer: registro.bufer, exportar: () => descargar(m.csvDeCorrida(registro.bufer, { bom: true }), m.nombreCsv(new Date())) });
+      sitio.replaceWith(panel.caja);
+    }
     panel.mostrar(visible, enPrueba);
     if (!visible) return;
-    const lugar = lugarTelemetria(reserva ?? { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 }, enPrueba, enPrueba ? bajoDelHud() : 0);
+    const lugar = m.lugarTelemetria(reserva ?? { arriba: 0, abajo: 0, izquierda: 0, derecha: 0 }, enPrueba, enPrueba ? bajoDelHud() : 0);
     // En la prueba el panel se abre hacia abajo: que no tape los controles ni el sonido. En el taller se abre hacia arriba, sobre la zona libre.
     const limites =
       enPrueba && panel.estaAbierto
-        ? limitesPanel({ izquierda: lugar.izquierda ?? 0, arriba: (lugar.arriba ?? 0) + 48 }, obstaculos(), { ancho: innerWidth, alto: innerHeight })
+        ? m.limitesPanel({ izquierda: lugar.izquierda ?? 0, arriba: (lugar.arriba ?? 0) + 48 }, obstaculos(), { ancho: innerWidth, alto: innerHeight })
         : undefined;
     panel.colocar(lugar, limites);
     panel.refrescar(false, registro.version);

@@ -502,7 +502,8 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.mouse.click(450, 260);
       afirmar(await pasa(() => document.querySelector('#mj-manejo').textContent === 'Manual' && !!document.pointerLockElement, 5000), 'en «Manual», un clic en la pista toma el ratón');
       const timon = () => p.evaluate(() => parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0);
-      await p.mouse.move(250, 260, { steps: 4 });
+      // El ratón del navegador de pruebas, ya tomado, vuelve solo al centro tras cada paso (+400 y −400) y la suma da 0: se manda el aviso que da un ratón de verdad.
+      await p.evaluate(() => { for (let i = 0; i < 4; i++) document.pointerLockElement.dispatchEvent(new MouseEvent('mousemove', { movementX: -50, bubbles: true })); });
       afirmar(await pasa(() => (parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0) < -1, 5000), `y a la izquierda gira a la izquierda (${await timon()} %)`);
       await p.evaluate(() => document.exitPointerLock());
       afirmar(await pasa(() => /Ratón suelto/.test(document.querySelector('#mj-toma').textContent) && Math.abs(parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, ''))) < 0.1, 5000), 'al soltarlo, el volante vuelve al centro');

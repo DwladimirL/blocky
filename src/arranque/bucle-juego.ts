@@ -2,7 +2,6 @@
 // dibuja la escena y, cada 100 ms en la prueba, pone al día el HUD, el banco, el monitor de la lógica y el diagnóstico en vivo.
 import { Bucle } from '../bucle';
 import { diagnosticarPrueba, reiniciarDiagnosticoDePrueba } from '../diagnostico/diagnostico';
-import { estadoPanelBanco } from '../ui/estado-banco';
 import { avisoDeEvento, avisoDeObjeto, type AvisoBanda } from '../render/objetos-mundo';
 import type { EventoCinta } from '../fisica/cinta';
 import { SUELTOS_AVISO_FPS } from '../fisica/puras';
@@ -302,18 +301,16 @@ export function registrarBucle(ctx: Contexto): void {
           const b = prueba.banco;
           const mb = prueba.motorBanco;
           const tope = prueba.motorConTope;
-          panelBanco.actualizar(
-            estadoPanelBanco({
-              telemetria: prueba.telemetria,
-              tiempoS: prueba.tiempoS,
-              motor:
-                b && mb
-                  ? { uid: b.uid, config: prueba.configMotorBanco!, resultado: b.resultado, vista: b.vista, freno: b.estadoFreno, cargaMaxNm: b.cargaMaxNm, bancadas: b.bancadas, rpm: mb.rpm, acelerador: aceleradorBanco, armado: prueba.bancoArmado, sinCarga: prueba.giraSinCarga }
-                  : null,
-              conTope: tope ? { rpm: tope.rpm, topeRpm: tope.tope!.rpm, mueve: tope.tope!.mueve, acelerador: aceleradorBanco } : null,
-              deConjunto: conjuntoEnBanco() !== null,
-            }),
-          );
+          panelBanco.actualizar({
+            telemetria: prueba.telemetria,
+            tiempoS: prueba.tiempoS,
+            motor:
+              b && mb
+                ? { uid: b.uid, config: prueba.configMotorBanco!, resultado: b.resultado, vista: b.vista, freno: b.estadoFreno, cargaMaxNm: b.cargaMaxNm, bancadas: b.bancadas, rpm: mb.rpm, acelerador: aceleradorBanco, armado: prueba.bancoArmado, sinCarga: prueba.giraSinCarga }
+                : null,
+            conTope: tope ? { rpm: tope.rpm, topeRpm: tope.tope!.rpm, mueve: tope.tope!.mueve, acelerador: aceleradorBanco } : null,
+            deConjunto: conjuntoEnBanco() !== null,
+          });
         }
         // Monitor de reglas, modo activo y «la regla manda» (D-38): `null` si el vehículo no tiene lógica.
         ui.mostrarEstadoLogica(prueba.estadoLogica);

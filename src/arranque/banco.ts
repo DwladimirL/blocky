@@ -8,9 +8,54 @@ import { puedeManejarse } from '../manejo/ordenes';
 import { BANCO } from '../mundo/escenarios';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
-import { PanelBanco } from '../ui/panel-banco';
+import { crearTrozo } from '../perezoso/cargador';
+import type { DatosBanco } from '../ui/estado-banco';
+import type { AccionesPanelBanco, PanelBanco, PestanaBanco } from '../ui/panel-banco';
 import type { Contexto } from './contexto';
 import { probarEnBanco } from './prueba';
+
+/** La hoja del banco baja junto con la física (sin ella no hay banco), no en la carga inicial. */
+const trozoBanco = crearTrozo('la hoja del banco', () => import('../perezoso/banco'), true);
+
+/** La hoja del banco, haya llegado su código o no: guarda la pestaña pedida y muestra los datos en cuanto llega. */
+export class HojaBanco {
+  private panel: PanelBanco | null = null;
+  private pestana: PestanaBanco | null = null;
+  private pidiendo = false;
+  /** Su lugar en la interfaz, para que quede en el mismo orden aunque llegue después. */
+  private readonly sitio = document.createComment('banco');
+
+  constructor(
+    private readonly raiz: HTMLElement,
+    private readonly acciones: AccionesPanelBanco,
+  ) {
+    raiz.append(this.sitio);
+  }
+
+  elegirPestana(p: PestanaBanco): void {
+    this.pestana = p;
+    this.panel?.elegirPestana(p);
+  }
+
+  /** `null` la esconde. Con datos y sin su código, lo pide; si la red falla, lo vuelve a pedir el cuadro siguiente. */
+  actualizar(d: DatosBanco | null): void {
+    const m = trozoBanco.siEsta();
+    if (!m) {
+      if (d && !this.pidiendo) {
+        this.pidiendo = true;
+        trozoBanco.cargar().catch(() => undefined).finally(() => (this.pidiendo = false));
+      }
+      return;
+    }
+    if (!this.panel) {
+      if (!d) return;
+      this.panel = new m.PanelBanco(this.raiz, this.acciones);
+      this.sitio.replaceWith(this.panel.caja);
+      if (this.pestana) this.panel.elegirPestana(this.pestana);
+    }
+    this.panel.actualizar(d && m.estadoPanelBanco(d));
+  }
+}
 
 export function registrarBanco(ctx: Contexto): void {
   const { raiz, entrada, ui, esTactil } = ctx;
@@ -18,7 +63,7 @@ export function registrarBanco(ctx: Contexto): void {
   if (typeof window !== 'undefined') {
     (window as unknown as { __blockyMotor?: object }).__blockyMotor = { verGirar: (conjunto: string) => verGirarConjunto(ctx, conjunto), vistas: () => ctx.escena.vistasDeMotores };
   }
-  ctx.panelBanco = new PanelBanco(raiz, {
+  ctx.panelBanco = new HojaBanco(raiz, {
     fijarAcelerador: (v, fuente) => entrada.fijarEje('aceleradorBanco', v, fuente),
     fijarVista: (v) => ctx.prueba?.banco?.fijarVista(v),
     fijarSeccion: (sec) => ctx.prueba?.banco?.fijarSeccion(sec),
