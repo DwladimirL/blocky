@@ -23,6 +23,8 @@ const RAD_S = Math.PI / 30;
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 /** Lo que la salida lanzada sostiene el motor antes de soltar, en segundos. */
 const SOSTIENE_S = 1.8;
+/** Con este freno, en g, la caja sola ya baja de marcha como si fueras a fondo. */
+const FRENAN_G = 0.5;
 /** Más rápido que esto no entra la reversa, ni se sale de ella hacia adelante. */
 export const QUIETO_MS = 1.2;
 
@@ -395,14 +397,16 @@ export class Marcha extends MotorVivo implements LecturaMotor {
     this.animo = gas > this.animo ? gas : Math.max(gas, this.animo - dt / 3.5);
     if (this.pausa > 0) return;
     const g = this.animo;
-    const sube = Math.min(c.rpmCorte * 0.985, r.rpmRalenti * 2 + (c.rpmCorte * 0.985 - r.rpmRalenti * 2) * Math.min(1, 0.12 + g * 0.95));
+    // Frenando no sube aunque le hayan soltado el gas: baja, y el motor ayuda a frenar.
+    const frenan = Math.min(1, this.freno / FRENAN_G);
+    const sube = Math.min(c.rpmCorte * 0.985, r.rpmRalenti * 2 + (c.rpmCorte * 0.985 - r.rpmRalenti * 2) * Math.min(1, 0.12 + g * 0.95 + (frenan > 0.1 ? 1 : 0)));
     // La caja mira su eje de salida: si las ruedas patinan, también sube.
     const wR = this.rpmRueda(this.marcha);
     if (this.rpm > sube && this.marcha < c.marchas.length && this.rpmRueda(this.marcha, this.tren.llanta * c.radioRuedaM) > sube * 0.9) {
       if (this.subir()) this.pausa = 0.35 + c.cambioMs / 1000;
     } else if (this.marcha > 1) {
       const abajo = this.rpmRueda(this.marcha - 1);
-      if (wR < r.rpmRalenti * 1.7 + Math.max(gas, 0.7 * g) * c.rpmCorte * 0.3 && abajo < sube * 0.86 && this.bajar()) this.pausa = 0.35 + c.cambioMs / 1000;
+      if (wR < r.rpmRalenti * 1.7 + Math.max(gas, 0.7 * g, 0.9 * frenan) * c.rpmCorte * 0.3 && abajo < sube * 0.86 && this.bajar()) this.pausa = 0.35 + c.cambioMs / 1000;
     }
   }
 

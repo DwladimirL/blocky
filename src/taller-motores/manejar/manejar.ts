@@ -10,7 +10,7 @@ import { QUIETO_MS, type Marcha, type Suceso } from '../marcha';
 import type { ConfigMotor } from '../modelo';
 import type { GolpeSonido } from '../sintesis';
 import type { SonidoMotor } from '../sonido';
-import { AYUDAS, CarroEnPista, LLANTAS, type ClaveAyuda, type ClaveLlanta } from './carro';
+import { AYUDAS, COLAS, CarroEnPista, LLANTAS, type ClaveAyuda, type ClaveCola, type ClaveLlanta } from './carro';
 import { CUANTO_MUEVE, guardarManejar, leerManejar, type AjustesManejar, type Almacen } from './ajustes';
 import { CARROS, carroDe, type Carro, type ClaveCarro } from './carros';
 import { Cronometro, META_M, contra, enOrden, enReloj, guardarVuelta, leerVueltas, type Vuelta } from './cronometro';
@@ -238,6 +238,7 @@ export class Manejar {
       m.enCamino = false;
       m.tren.pisa = null;
       m.tren.jalaN = 0;
+      m.tren.rinde = 1;
       m.velMs = 0;
       m.automatica = this.delBanco;
     }
@@ -274,6 +275,7 @@ export class Manejar {
     const { ajustes: a, casa, carro } = this;
     if (!carro) return;
     carro.ayuda = a.ayuda;
+    carro.cola = a.cola;
     const { manejo } = this;
     this.entrada.modo = manejo;
     this.entrada.raton = a.raton;
@@ -405,6 +407,7 @@ export class Manejar {
       ${grupo('llanta', 'Llantas', this.nota('llanta'), [['suya', 'La suya'], ...(Object.keys(LLANTAS) as ClaveLlanta[]).map((k) => [k, LLANTAS[k].nombre] as const)])}
       ${grupo('carro', 'Carro', this.nota('carro'), [['suyo', 'El suyo'], ...(Object.keys(CARROS) as ClaveCarro[]).map((k) => [k, CARROS[k].nombre] as const)])}
       ${grupo('ayuda', 'Control de empuje', this.nota('ayuda'), (Object.keys(AYUDAS) as ClaveAyuda[]).map((k) => [k, AYUDAS[k].nombre] as const))}
+      ${grupo('cola', 'Cola', this.nota('cola'), (Object.keys(COLAS) as ClaveCola[]).map((k) => [k, COLAS[k].nombre] as const))}
       ${grupo('guia', 'Ayuda del volante', this.nota('guia'), (Object.keys(GUIAS) as ClaveGuia[]).map((k) => [k, GUIAS[k].nombre] as const))}
       ${grupo('automatica', 'Cambios', this.nota('automatica'), [['true', 'Automáticos'], ['false', 'Los metes tú']])}
       ${grupo('ventanas', 'Ventanas', this.nota('ventanas'), [['abajo', 'Abajo'], ['arriba', 'Arriba']])}
@@ -435,6 +438,7 @@ export class Manejar {
     if (k === 'llanta') return a.llanta === 'suya' ? `La que lleva este motor en «Ruedas»: agarra hasta ${g(this.casa.c().agarre)}.` : `${LLANTAS[a.llanta].nota} Agarra hasta ${g(LLANTAS[a.llanta].agarre)}.`;
     if (k === 'carro') return a.carro === 'suyo' ? `${this.suCarro.nombre}. ${this.suCarro.nota}` : CARROS[a.carro].nota;
     if (k === 'ayuda') return AYUDAS[a.ayuda].nota;
+    if (k === 'cola') return COLAS[a.cola].nota;
     if (k === 'guia') return GUIAS[a.guia].nota;
     if (k === 'automatica') return a.automatica ? 'La caja cambia sola.' : 'Con Q y E, las levas del mando o los botones − y +.';
     if (k === 'ventanas') return a.ventanas === 'abajo' ? 'Entra entero el sonido del escape.' : 'Los vidrios se comen los agudos: suena más grave y encerrado.';

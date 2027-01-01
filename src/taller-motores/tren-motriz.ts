@@ -245,6 +245,8 @@ export class TrenMotriz {
   pisa: number | null = null;
   /** Lo que lo frenan la cuesta y la curva, en N: negativa de bajada. */
   jalaN = 0;
+  /** Lo que de verdad llega a las ruedas, encima de lo que se come cada diferencial: lo pone quien conoce el carro. 1 es no perder nada más. */
+  rinde = 1;
   private readonly ejes = new EjesTren();
   private readonly rueda = new LlantaMotriz();
   private masa = 1600;
@@ -326,7 +328,7 @@ export class TrenMotriz {
   paso(dt: number, wMotor: number, par: number, inercia: number, a: AgarreMotor, freno: number): number {
     const quita = this.ejes.paso(dt, wMotor, par, inercia, a, this.rueda.giro);
     // Empujando se pierde algo en los dientes; al frenar con el motor, las ruedas ponen de más.
-    this.mueve(dt, this.parEjeNm * a.relacion * (this.parEjeNm > 0 ? this.eficiencia : 1 / this.eficiencia), freno);
+    this.mueve(dt, this.parEjeNm * a.relacion * (this.parEjeNm > 0 ? this.eficiencia * this.rinde : 1 / this.eficiencia), freno);
     return quita;
   }
 

@@ -1,5 +1,5 @@
 // Taller de motores (F21) · «Manejar»: lo que elige quien maneja, guardado en este navegador. Puro: recibe el almacén.
-import { AYUDAS, LLANTAS, type ClaveAyuda, type ClaveLlanta } from './carro';
+import { AYUDAS, COLAS, LLANTAS, type ClaveAyuda, type ClaveCola, type ClaveLlanta } from './carro';
 import { CARROS, type ClaveCarro } from './carros';
 import { GUIAS, type ClaveGuia } from './guia';
 import { ORDEN_MANEJOS, type ModoManejo } from './modos';
@@ -18,6 +18,8 @@ export interface AjustesManejar {
   /** En qué carro va el motor; `suyo`: el que le toca por su peso y sus ruedas. */
   carro: 'suyo' | ClaveCarro;
   ayuda: ClaveAyuda;
+  /** Al límite de la curva: se abre de trompa, o suelta la de atrás. */
+  cola: ClaveCola;
   automatica: boolean;
   guia: ClaveGuia;
   calidad: Calidad;
@@ -34,7 +36,7 @@ export interface AjustesManejar {
   cabina: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', raton: 1, llanta: 'suya', carro: 'suyo', ayuda: 'normal', cola: 'firme', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1, cabina: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -56,6 +58,7 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
     llanta: uno(v.llanta, ['suya', ...(Object.keys(LLANTAS) as ClaveLlanta[])], n.llanta),
     carro: uno(v.carro, ['suyo', ...(Object.keys(CARROS) as ClaveCarro[])], n.carro),
     ayuda: uno(v.ayuda, Object.keys(AYUDAS) as ClaveAyuda[], n.ayuda),
+    cola: uno(v.cola, Object.keys(COLAS) as ClaveCola[], n.cola),
     automatica: v.automatica !== false,
     guia: uno(v.guia, Object.keys(GUIAS) as ClaveGuia[], n.guia),
     calidad: uno(v.calidad, CALIDADES, n.calidad),

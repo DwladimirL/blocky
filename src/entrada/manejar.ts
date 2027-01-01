@@ -58,6 +58,8 @@ const HOLGURA = 0.09;
 
 /** Lo rápido que llega cada cosa a donde la piden las teclas, en recorridos por segundo: al apretar y al soltar. */
 const PRISA = { gas: [6, 12], freno: [5, 14], volante: [3.4, 6.5] } as const;
+/** El espacio es un pisotón: llega a fondo en menos de una décima. */
+const PISOTON = 14;
 /**
  * Lo mismo en «Piloto». El volante arranca despacio y se apura según gira, y va más lento cuanto más corre el carro y más lo jala la curva: un toque a 200 km/h es un toque y no un volantazo.
  * Para corregir hacia el otro lado, siempre rápido. El gas entra de golpe en la recta y de a poco en la curva, donde soltaría la cola.
@@ -226,7 +228,8 @@ export class EntradaManejar {
     // El espacio pisa a fondo; la S llega a lo suyo y de a poco.
     const reduce = limita(REDUCE.g / carro.frenaG, 0.3, REDUCE.tope);
     if (!this.mano && hay('freno') && (this.dedos.freno ?? m?.freno ?? null) === null) this.freno += limita(reduce - this.freno, -PRISA.freno[1] * dt, (reduce / REDUCE.entraS) * dt);
-    else va('freno', this.mano, this.dedoMano ? null : (this.dedos.freno ?? m?.freno ?? null));
+    else if (this.mano) this.freno = Math.min(1, this.freno + PISOTON * dt);
+    else va('freno', 0, this.dedos.freno ?? m?.freno ?? null);
     this.nitro = hay('nitro') > 0 || this.dedoNitro || (m?.nitro ?? false);
     const lado = hay('izquierda') - hay('derecha');
     if (lado) this.conTeclas = true;
