@@ -71,7 +71,7 @@ export abstract class EscenaCalidad extends EscenaEstudio {
     this.cuadrosHastaMarcarSombras = 30;
     this.scene.traverse((o) => {
       const malla = o as Mesh;
-      if (!malla.isMesh || malla.userData.recibeSombra || malla.userData.contornoElegida) return;
+      if (!malla.isMesh || malla.userData.recibeSombra || malla.userData.sombraPropia || malla.userData.contornoElegida) return;
       const m = Array.isArray(malla.material) ? malla.material[0] : malla.material;
       const opaca = !!m && !m.transparent && m.depthTest !== false && m.visible !== false && m.side !== BackSide; // sin los cascos de contorno
       // Los botones reciben sombra pero no la hacen: sería otra pasada por cada uno (D-141).

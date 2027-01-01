@@ -36,7 +36,8 @@ export function botonesVisibles(grafo: Pick<GrafoVehiculo, 'piezas'>, def: Busca
   const tapas = tapasDe(grafo, def);
   for (const p of grafo.piezas) {
     const d = def(p.tipo);
-    if (!d || p.dano) continue;
+    // Un motor propio (F24) no es una caja lisa: sus botones quedarían en el aire, alrededor del motor.
+    if (!d || p.dano || p.motorPropio) continue;
     for (const c of conectoresPuestos(d, p).caras) {
       const libres = lugaresLibres(grafo, def, c, tapas);
       if (!libres.length) continue;

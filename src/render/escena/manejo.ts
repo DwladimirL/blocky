@@ -77,6 +77,7 @@ export abstract class EscenaManejo extends EscenaMotores {
     this.grupoChasis = [...cuenta].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
     this.manejoGrafo = { grafo, def };
     this.camaras = listaDeCamaras(grafo, def);
+    this.ponerMotoresPropios(grafo.piezas, 'prueba', true);
     this.transmision.enManejo(grafo, def, (uid) => this.piezasManejo.get(uid)?.grupo ?? null);
     // F17: la cámara «Motor», la última del ciclo. Lleva la pieza del motor: con ella la repetición la ofrece entre las de «Pieza».
     const delMotor = this.miraMotor && grafo.piezas.find((p) => p.uid === this.miraMotor!.pieza);
@@ -150,6 +151,7 @@ export abstract class EscenaManejo extends EscenaMotores {
     mat.needsUpdate = true;
     const lin = e.contorno.material as LineBasicMaterial;
     lin.opacity = si ? 0.12 : 0.55;
+    this.motoresPropios?.transparentar(e.malla, si);
   }
 
   protected grupoDeCuerpo(id: number): Group {

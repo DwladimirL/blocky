@@ -21,6 +21,7 @@ import { EVENTO_DIAGNOSTICO, type DetalleDiagnostico } from '../../ui/diagnostic
 import { MotorCorte } from '../motor-corte';
 import { DibujoMotoresArmados } from '../motor-armado';
 import { MotorPorDentro } from '../motor-interior';
+import type { MotoresPropiosEnEscena } from '../motor-propio/en-escena';
 import type { EstadoGizmo } from '../../contratos/seleccion';
 import { CapaGizmo, radiosDeTokens, type DibujoGizmo } from '../gizmo';
 import type { IdVista } from '../vistas-taller';
@@ -112,6 +113,8 @@ export abstract class EscenaBase {
   protected piezasManejo = new Map<Uid, { malla: Mesh; contorno: LineSegments; grupo: Group }>();
   /** F17 (D-150): los motores armados a mano que se mueven por fórmula en la prueba, dibujados por partes. null si no hay. */
   protected motoresArmados: DibujoMotoresArmados | null = null;
+  /** F24 (D-209): los motores propios, dibujados. null hasta que el vehículo lleva uno y baja su código. */
+  protected motoresPropios: MotoresPropiosEnEscena | null = null;
   /** F6: el motor dibujado en corte en el banco, por uid del motor (solo en la prueba del banco). */
   protected cortes = new Map<Uid, MotorCorte>();
   /** F6 (D-35): los motores que detonan, para pintarlos aunque el diagnóstico no los marque (leve = amarillo, fuerte = rojo con «!»). */

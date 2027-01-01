@@ -10,9 +10,10 @@ export type DondeSeDibuja = 'taller' | 'prueba';
 
 /**
  * Qué parte se pinta: `cuerpo`, la pieza; `agujeros`, los aros y los fondos (color por vértice); `raya`, la marca de una polea; `lente` y `cristal`, el objetivo de una cámara;
- * `detalle`, la muñequilla del cigüeñal y la pala de la hélice; `llevada`, lo que se está separando (color por vértice).
+ * `detalle`, la muñequilla del cigüeñal y la pala de la hélice; `llevada`, lo que se está separando (color por vértice); `motor`, un motor propio (color por
+ * vértice y dos caras: los tubos van abiertos).
  */
-export type ParteDePieza = 'cuerpo' | 'agujeros' | 'raya' | 'lente' | 'cristal' | 'detalle' | 'llevada';
+export type ParteDePieza = 'cuerpo' | 'agujeros' | 'raya' | 'lente' | 'cristal' | 'detalle' | 'llevada' | 'motor';
 
 export interface PedidoDeMaterial {
   donde: DondeSeDibuja;
@@ -30,17 +31,17 @@ export interface PedidoDeMaterial {
 export type MaterialDePieza = Material & { color: Color };
 
 /** Las partes que no llevan el acabado de su pieza. */
-const ACABADO_DE_PARTE: Partial<Record<ParteDePieza, AcabadoDibujado>> = { raya: 'plastico', lente: 'plastico', cristal: 'vidrio', detalle: 'metal', llevada: 'plastico' };
+const ACABADO_DE_PARTE: Partial<Record<ParteDePieza, AcabadoDibujado>> = { raya: 'plastico', lente: 'plastico', cristal: 'vidrio', detalle: 'metal', llevada: 'plastico', motor: 'pintura' };
 
 /** Un material nuevo para esa parte; quien lo pide lo libera. */
 export function materialDePieza({ donde, parte, color, pieza, def, marcada }: PedidoDeMaterial): MaterialDePieza {
   if (donde === 'taller') {
     const acabado = ACABADO_DE_PARTE[parte] ?? acabadoDePieza(def, pieza ?? {});
-    const porVertice = parte === 'agujeros' || parte === 'llevada';
-    return materialDeEstudio({ acabado, color: porVertice ? undefined : color, marcada, ...(parte === 'llevada' ? { side: DoubleSide } : {}) });
+    const porVertice = parte === 'agujeros' || parte === 'llevada' || parte === 'motor';
+    return materialDeEstudio({ acabado, color: porVertice ? undefined : color, marcada, ...(parte === 'llevada' || parte === 'motor' ? { side: DoubleSide } : {}) });
   }
   if (parte === 'agujeros') return new MeshToonMaterial({ vertexColors: true });
-  if (parte === 'llevada') return new MeshToonMaterial({ vertexColors: true, side: DoubleSide });
+  if (parte === 'llevada' || parte === 'motor') return new MeshToonMaterial({ vertexColors: true, side: DoubleSide });
   if (parte === 'raya' || parte === 'cristal') return new MeshBasicMaterial({ color });
   return new MeshToonMaterial({ color });
 }
