@@ -20,7 +20,7 @@ import { Desmayo, mata, vaDerechoA } from './desmayo';
 import { Cronometro, META_M, contra, enOrden, enReloj, guardarVuelta, leerVueltas, type Vuelta } from './cronometro';
 import { GUIAS, conGuia, guiaVolante, type ClaveGuia } from './guia';
 import { AgarreATiempo } from './mezcla';
-import { Vibra } from './vibra';
+import { AL_MORIR, Vibra } from './vibra';
 import { MANEJOS, ORDEN_MANEJOS, acomodar, siente, type ModoManejo } from './modos';
 import { seOyeDesde } from './oye';
 import { Pista } from './pista';
@@ -783,7 +783,8 @@ export class Manejar {
     if (this.entrada.medio !== 'mando') this.directo.aflojar();
     else {
       if (a.vibra) {
-        const q = this.vibra.avanzar(dt, { resbala: Math.max(k.resbalaDelante, k.resbalaAtras), arrastraMs: Math.max(k.arrastraDelanteMs, k.arrastraAtrasMs), abs: k.abs, golpe: k.golpe, patada: k.patada, piso: k.piso, baranda: k.raspa !== 0, kmh: 3.6 * k.rapidezMs });
+        // Al morir, un golpe y ya: nada más le tiembla en las manos hasta despertar.
+        const q = ido.activo ? (k.choque && ido.recien ? AL_MORIR : null) : this.vibra.avanzar(dt, { resbala: k.resbalaAtras, arrastraMs: k.arrastraAtrasMs, pesa: k.pesa, flojo: k.flojo, abs: k.abs, golpe: k.golpe, patada: k.patada, piso: k.piso, baranda: k.raspa !== 0, kmh: 3.6 * k.rapidezMs });
         if (q) (this.tiemblaPor === 'directo' ? this.directo : this.entrada).temblar(q.fuerte, q.suave, q.ms);
       }
       const resbala = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);

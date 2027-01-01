@@ -50,6 +50,10 @@ export class Desmayo {
   get activo(): boolean {
     return this.t !== null;
   }
+  /** ¿Es el cuadro del golpe? */
+  get recien(): boolean {
+    return this.t === 0;
+  }
   /** ¿Le responde el carro a quien juega? */
   get maneja(): boolean {
     return this.t === null || this.t >= TIEMPOS.maneja;
@@ -73,7 +77,7 @@ export class Desmayo {
   }
   /** Una tecla, un toque o un botón: con el título ya a la vista, despierta. */
   salta(): boolean {
-    if (this.t === null || this.t < TIEMPOS.sePuedeSaltar || this.t >= TIEMPOS.despierta) return false;
+    if (this.t === null || this.t < TIEMPOS.sePuedeSaltar || this.t > TIEMPOS.despierta - 1e-3) return false;
     this.t = TIEMPOS.despierta - 1e-6;
     return true;
   }

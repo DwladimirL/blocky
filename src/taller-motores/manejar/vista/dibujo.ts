@@ -6,6 +6,7 @@ import type { Prestamo } from '../../escena';
 import type { CarroEnPista } from '../carro';
 import type { Vista } from '../desmayo';
 import type { Pista } from '../pista';
+import { Volante } from '../volante';
 import { Cabeza } from './cabeza';
 import { Cabina, EN_RELOJES, OJO, materiales, type Materiales } from './cabina';
 import { Chasis } from './chasis';
@@ -106,6 +107,7 @@ export interface CuadroManejo {
 export class Dibujo {
   readonly cabina: Cabina;
   readonly cabeza: Cabeza;
+  private readonly volante = new Volante();
   private readonly M: Materiales;
   private readonly chasis: Chasis;
   private readonly rastro: Rastro;
@@ -287,7 +289,8 @@ export class Dibujo {
     }
     V2.copy(EN_RELOJES).project(dentro);
     vistazo.mirar(dt, V, d.lado === 'cofre' || d.modo === 'motor' ? null : V2);
-    vistazo.cuanto(d.enfoque * d.movimiento * (d.modo === 'motor' ? 0.5 : 1), Math.abs(v), c.tiembla, d.desmayo?.borra ?? 0);
+    // Con la vista quieta, la secuencia es solo el fundido: nada de ver doble.
+    vistazo.cuanto(d.enfoque * d.movimiento * (d.modo === 'motor' ? 0.5 : 1), Math.abs(v), c.tiembla, d.movimiento > 0 ? (d.desmayo?.borra ?? 0) : 0);
   }
 
   cuadro(dt: number, d: CuadroManejo): void {
@@ -317,7 +320,7 @@ export class Dibujo {
     this.ponerOjo(d);
 
     // — Las piezas que se mueven —
-    cabina.cuadro(dt, k.ruedasRad * VUELTA_VOLANTE, d.lectura);
+    cabina.cuadro(dt, this.volante.avanzar(dt, { giro: k.ruedasRad * VUELTA_VOLANTE, flojo: k.flojo, velMs: v }, d.movimiento), d.lectura);
     if ((this.escribe -= dt) <= 0) {
       this.escribe = 0.09;
       const q = this.pista.punto(k.sM);
@@ -418,6 +421,7 @@ export class Dibujo {
   saltar(): void {
     this.hayPrevia = false;
     this.vistazo.saltar();
+    this.volante.quieto();
     this.cabeza.calmar();
     this.rastro.saltar();
   }
