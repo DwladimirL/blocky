@@ -508,11 +508,12 @@ export class CarroEnPista {
   private rebota = 0;
   /** Las cuatro esquinas sobre sus resortes, cada una con el asfalto que pisa. */
   private resortes(dt: number, v: number, p: PuntoPista): void {
-    const { resorteHz, amortigua, batallaM, viaM } = this.carro;
+    const { resorteHz, amortigua, batallaM, viaM, delante } = this.carro;
     const w = 2 * Math.PI * resorteHz;
     let [suma, alto] = [0, 0];
     for (let i = 0; i < 4; i++) {
-      const s = this.sM + (i < 2 ? batallaM : 0);
+      // `sM` es donde va el peso: cada eje pisa lo suyo, adelante o atrás de ahí.
+      const s = this.sM + batallaM * (i < 2 ? 1 - delante : -delante);
       const x = this.xM + (i % 2 ? -viaM : viaM) / 2;
       let piso = this.pista.bacheM(s, x, p.gastado);
       if (this.piso === 'pasto') piso += 0.02 * Math.sin(s * 1.9 + i) + 0.012 * Math.sin(s * 4.3 + 2 * i);
