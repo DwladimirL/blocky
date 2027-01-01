@@ -27,7 +27,7 @@
 .mj-tiempo { position: absolute; top: 68px; left: 12px; padding: 6px 14px 8px; display: grid; font-variant-numeric: tabular-nums; }
 .mj-tiempo b { font: 600 26px/30px var(--font-data); } .mj-tiempo span { font: 600 15px/20px var(--font-data); color: var(--hud-muted); }
 .mj-tiempo span.gana { color: var(--accent); }
-#mj:not(.con-nitro) .mj-solo-nitro { display: none !important; }
+#mj:not(.con-nitro) .mj-solo-nitro, #mj:not(.manual) .mj-solo-manual { display: none !important; }
 .mj-dice { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(520px, 92%); padding: 8px 8px 8px 16px; display: flex; gap: 12px; align-items: center; font-weight: 600; }
 .mj-dice span { padding: 4px 8px 4px 0; }
 .mj-dice .mj-b { flex: none; background: var(--accent); border-color: var(--accent-edge); color: var(--on-accent); }
@@ -45,6 +45,15 @@
 .mj-m { grid-column: 1 / -1; height: 7px; border-radius: 4px; background: var(--tenue); overflow: hidden; }
 .mj-m i { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
 .mj-m i.r { background: var(--piece-thruster); }
+
+/* «Manual»: dónde está el volante del ratón y cuánto pisa la W. */
+.mj-timon { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: 260px; padding: 8px 14px 10px; display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; font: 600 14px/18px var(--font-body); }
+.mj-timon p { grid-column: 1 / -1; margin: 0; text-align: center; }
+/* La rayita de en medio es el volante derecho, o media fuerza. */
+.mj-eje { position: relative; height: 12px; border-radius: 4px; background: linear-gradient(var(--hud-ink), var(--hud-ink)) center / 2px 100% no-repeat, var(--tenue); }
+.mj-eje i { position: absolute; inset: 0; }
+.mj-eje i.lleno { border-radius: 4px; background: color-mix(in srgb, var(--accent) 80%, transparent); transform: scaleX(0); transform-origin: left; }
+.mj-eje i:not(.lleno)::before { content: ''; position: absolute; left: 50%; top: -2px; width: 8px; height: 16px; margin-left: -4px; border-radius: 3px; background: var(--accent); }
 
 /* Tocar: volante a la izquierda, pedales a la derecha y los cambios arriba de cada pulgar. */
 .mj-volante { position: absolute; left: var(--orilla); bottom: var(--orilla); width: var(--vol-w); height: var(--vol-h); touch-action: none; }
@@ -101,6 +110,7 @@
 /* iPad vertical y ventanas angostas: los modos van en su propio renglón. */
 @media (max-width: 1020px) {
   .mj-cab { grid-template-columns: 1fr auto; } .mj-cab .mj-seg { grid-row: 2; grid-column: 1 / -1; justify-self: center; } .mj-dice { top: 134px; } .mj-tiempo { top: 126px; }
+  .mj-timon { inset: 60px 12px auto auto; transform: none; width: 236px; }
 }
 /* Teléfono. */
 @media (max-height: 520px), (max-width: 760px) {
