@@ -8,12 +8,17 @@ const POR_G = { lado: 0.034, largo: 0.042, alto: 0.026 };
 /** Lo que cabecea el cuello por cada g, en radianes: al frenar la barba se va al pecho; en la curva la cabeza se cuelga hacia afuera. */
 const CUELLO = { baja: 0.045, ladea: 0.028 };
 const HZ = { lado: 1.9, largo: 2.1, alto: 3.2, cuello: 2.7 };
+/** El cuello ayuda: la cabeza llega a donde la empujan, se pasa apenas y se queda, sin mecerse de lado a lado. Los baches sí la dejan rebotar. */
+const SOSTIENE = { lado: 0.72, largo: 0.6, alto: 0.45, cuello: 0.65 };
 /** Lo que no alcanza a sentirse con el peso sino con el golpe: el empuje que se corta o entra de repente sacude la cabeza, aunque los g sean los mismos (onset cue). Por cada g de salto; `lavaS`, lo que tarda en dejar de ser novedad. */
 const GOLPE = { largo: 0.04, baja: 0.028, lavaS: 0.1, hz: 5, freno: 0.42 };
 /** Lo que tiembla la vista, en metros y en radianes, a 100 km/h en un carro de resortes corrientes y pavimento nuevo; y lo que suman las llantas que se arrastran y el antibloqueo. */
 const TIEMBLA = { m: 0.0006, rad: 0.0011, arrastra: 0.6, abs: 1.6, raspa: 2 };
-/** Lo más que gira para buscar la curva, en radianes. */
-const MIRA_MAX = 0.42;
+/**
+ * A dónde mira. Despacio, hacia donde va doblando el carro: lo que girará en `antesS` segundos, sin pasar de `dobla`, en radianes. Más rápido, hacia la pista que viene (`pista`: cuánto de ese ángulo;
+ * `max`, lo más que gira). De `desdeMs` a `hastaMs` pasa de lo uno a lo otro. `tardaS`: lo que le toma girar, arrancando y llegando de a poco.
+ */
+const MIRA = { antesS: 0.35, dobla: 0.15, pista: 0.62, max: 0.42, desdeMs: 7, hastaMs: 20, tardaS: 0.15 };
 
 export interface Siente {
   ejeG: number;
@@ -27,6 +32,8 @@ export interface Siente {
   sM: number;
   xM: number;
   desvia: number;
+  /** Lo que gira el carro, en radianes por segundo: positivo a la izquierda. */
+  giraRadS?: number;
   /** Lo rápido que se arrastran las llantas, en m/s; cuánto pulsa el antibloqueo y cuánto sacude el piso o la baranda, de 0 a 1; y lo duros que son los resortes: 1 es lo corriente. */
   arrastraMs?: number;
   abs?: number;
@@ -53,6 +60,7 @@ export class Cabeza {
   private readonly cabecea = new Muelle();
   private readonly cuelga = new Muelle();
   private readonly golpe = new Muelle();
+  private miraba = 0;
   private sabido = 0;
   private t = 0;
   private nervio = 0;
@@ -72,11 +80,11 @@ export class Cabeza {
   /** `cuanto`: de 0 (quieta, para quien se marea) a 1. */
   avanzar(dt: number, e: Siente, cuanto = 1): void {
     const g = (x: number) => limita(x, -1.6, 1.6) * cuanto;
-    this.lado.paso(dt, -g(e.ladoG) * POR_G.lado, HZ.lado);
-    this.largo.paso(dt, -g(e.ejeG) * POR_G.largo, HZ.largo);
-    this.alto.paso(dt, -g(e.carga - 1) * POR_G.alto, HZ.alto);
-    this.cabecea.paso(dt, -g(e.ejeG) * CUELLO.baja * (e.ejeG > 0 ? 0.6 : 1), HZ.cuello);
-    this.cuelga.paso(dt, -g(e.ladoG) * CUELLO.ladea, HZ.cuello);
+    this.lado.paso(dt, -g(e.ladoG) * POR_G.lado, HZ.lado, SOSTIENE.lado);
+    this.largo.paso(dt, -g(e.ejeG) * POR_G.largo, HZ.largo, SOSTIENE.largo);
+    this.alto.paso(dt, -g(e.carga - 1) * POR_G.alto, HZ.alto, SOSTIENE.alto);
+    this.cabecea.paso(dt, -g(e.ejeG) * CUELLO.baja * (e.ejeG > 0 ? 0.6 : 1), HZ.cuello, SOSTIENE.cuello);
+    this.cuelga.paso(dt, -g(e.ladoG) * CUELLO.ladea, HZ.cuello, SOSTIENE.cuello);
     this.sabido += ((e.ejeG - this.sabido) * Math.min(1, dt / GOLPE.lavaS));
     this.golpe.paso(dt, -g(e.ejeG - this.sabido), GOLPE.hz, GOLPE.freno);
     // El piso que pasa, la goma que se arrastra y el antibloqueo llegan al asiento: cuanto más duro el carro, más.
@@ -92,14 +100,19 @@ export class Cabeza {
     const quieta = 1 - 0.7 * cuanto;
     this.ladea = e.ladeo * quieta + this.cuelga.x + 0.5 * b * temblor(this.t, 3);
     this.baja = e.cabeceo * quieta + this.cabecea.x + GOLPE.baja * this.golpe.x + b * temblor(this.t, 4);
-    const meta = limita(this.busca(e) * 0.62 * limita(e.velMs / 6, 0, 1), -MIRA_MAX, MIRA_MAX) * (0.5 + 0.5 * cuanto);
-    this.mira += (meta - this.mira) * Math.min(1, dt / 0.22);
+    const aprisa = limita((e.velMs - MIRA.desdeMs) / (MIRA.hastaMs - MIRA.desdeMs), 0, 1);
+    const dobla = e.velMs > 0 ? limita((e.giraRadS ?? 0) * MIRA.antesS, -MIRA.dobla, MIRA.dobla) : 0;
+    const pista = limita(this.busca(e) * MIRA.pista, -MIRA.max, MIRA.max);
+    const meta = (dobla + (pista - dobla) * aprisa * aprisa * (3 - 2 * aprisa)) * (0.5 + 0.5 * cuanto);
+    const paso = Math.min(1, dt / MIRA.tardaS);
+    this.miraba += (meta - this.miraba) * paso;
+    this.mira += (this.miraba - this.mira) * paso;
   }
 
   /** De vuelta a su sitio de golpe: al volver a la pista. */
   calmar(): void {
     for (const m of [this.lado, this.largo, this.alto, this.cabecea, this.cuelga, this.golpe]) m.quieto();
-    this.nervio = this.sabido = 0;
+    this.nervio = this.sabido = this.miraba = 0;
     this.x = this.y = this.z = this.mira = this.baja = this.ladea = 0;
   }
 }

@@ -28,6 +28,20 @@ const FRENAN_G = 0.5;
 /** Más rápido que esto no entra la reversa, ni se sale de ella hacia adelante. */
 export const QUIETO_MS = 1.2;
 
+/**
+ * En el camino, la computadora cuida cada cambio como en un carro de verdad: abre el embrague y el empuje se pierde un momento; sin chispa, lo cierra apenas un poco más fuerte de lo que pide el pie
+ * (`mas`), sin pasar de lo que agarran las llantas (`agarra`), hasta que las vueltas bajan a las de la marcha nueva (`cerca`); y ahí vuelve la fuerza. Con poco gas todo va más despacio: el cambio
+ * dura más: de `base` a `base` + `calma` veces lo que dice la caja. `roza`: lo que el motor gasta en moverse, contra su par mayor. `cierraS`: lo que tarda en cerrar, a fondo y sin gas. `minimo`: lo menos que aprieta, contra el par mayor del motor. `saleS`: al salir, lo que tarda en cerrar el último resbalón, a fondo y sin gas. `convertidor`: lo que dura de más con convertidor, y cuánta fuerza deja mientras (`afloja`). Supuestos: nadie publica los suyos.
+ */
+const CUIDA = { base: 1.2, calma: 1.5, roza: 0.14, mas: 1.1, agarra: 0.9, cerca: 0.04, cierraS: [0.05, 0.16], minimo: 0.1, esperaS: 0.8, saleS: [0.1, 0.35], convertidor: 1.6, afloja: 0.45 } as const;
+
+/**
+ * La caja automática en el camino (shift map). Con poco gas cambia temprano y a fondo casi en el corte (`techo`); `curva`: qué tan pronto deja de ir tranquila. Al pisar a fondo baja de un salto a la
+ * marcha más corta que le dure `vale` segundos antes de tener que subir otra vez (kickdown), y espera a que el pie termine de bajar (`pieS`). Con poco gas baja cuando la de abajo quedaría a menos
+ * de `baja` de donde subiría. Frenando no sube, y baja antes: hasta `frena`; la primera, hasta `primera`. En una curva fuerte (`curvaG`) se queda quieta; solo a fondo baja una, si queda debajo de `doblando`. Con las ruedas patinando (`patina`) no baja. `lugar`: nunca más abajo de tantos ralentís.
+ */
+const MAPA = { techo: 0.985, curva: 1.4, vale: 0.75, pieS: 0.08, baja: 0.55, frena: 0.72, primera: 0.4, curvaG: 0.55, doblando: 0.62, patina: 1.15, lugar: 1.6 } as const;
+
 export class Marcha extends MotorVivo implements LecturaMotor {
   /** Pedal, de 0 a 1. */
   gas = 0;
@@ -73,6 +87,11 @@ export class Marcha extends MotorVivo implements LecturaMotor {
   /** El cambio en curso: hacia dónde va (0 si sale de punto muerto), cuánto dura y si la marcha nueva ya entró. */
   private sentido = 0;
   private cambioDura = 0.1;
+  /** La marcha ya entró y el embrague patina hasta igualar las vueltas: 1 si subió, −1 si bajó, 0 si no. Y cuánto lleva. */
+  private iguala = 0;
+  private igualaS = 0;
+  /** Saliendo de parado, con el embrague todavía patinando. */
+  private sale = false;
   private metida = true;
   private bloqueo = 0;
   /** Lo fuerte que se viene manejando: sube con el gas y baja en unos segundos. */
@@ -183,10 +202,21 @@ export class Marcha extends MotorVivo implements LecturaMotor {
     this.sentido = antes === 0 ? 0 : Math.sign(m - antes);
     // Desde punto muerto hay que parar los engranes que venían girando con el motor.
     this.cambioDura = antes === 0 ? limita((0.9 * this.c.cambioMs) / 1000, 0.16, 0.32) : Math.max(0.02, this.c.cambioMs / 1000);
+    if (this.manejado && antes > 0) {
+      const sobra = this.c.acople === 'convertidor' ? CUIDA.convertidor : 1;
+      this.cambioDura *= sobra * (CUIDA.base + CUIDA.calma * (1 - limita(this.gas, 0, 1)));
+      this.iguala = this.c.acople === 'embrague' ? this.sentido : 0;
+    } else this.iguala = 0;
+    this.igualaS = 0;
     this.cambiando = this.cambioDura;
     this.metida = false;
     if (vivo) this.sucesos.push(antes === 0 ? 'mete' : m > antes ? 'cambio-sube' : 'cambio-baja');
     return true;
+  }
+
+  /** En el camino y con alguien al volante: el banco y la salida a fondo cambian como máquina de pruebas. */
+  private get manejado(): boolean {
+    return this.enCamino && this.prueba?.activa !== true;
   }
 
   /** Vueltas a las que entra la fuerza a la caja. */
@@ -232,7 +262,7 @@ export class Marcha extends MotorVivo implements LecturaMotor {
 
   /** ¿Hay chispa ahora? No la hay apagado, en el corte ni en medio de un cambio hacia arriba. */
   override get chispa(): boolean {
-    return this.estado === 'encendido' && !this.cortando && !(this.c.acople === 'embrague' && this.subiendo) && !this.callada;
+    return this.estado === 'encendido' && !this.cortando && !(this.c.acople === 'embrague' && (this.subiendo || this.iguala > 0)) && !this.callada;
   }
 
   /** ¿El cambio en curso es hacia una marcha más larga? */
@@ -272,15 +302,17 @@ export class Marcha extends MotorVivo implements LecturaMotor {
     e.nitroso = this.nitroso;
     e.marcha = this.marcha;
     e.cambiando = this.cambiando > 0;
-    e.cortaChispa = c.acople === 'embrague' && this.subiendo;
+    e.cortaChispa = c.acople === 'embrague' && (this.subiendo || this.iguala > 0);
     // Bajar de marcha (o meterla rodando): golpe de gas hasta las vueltas de la marcha nueva.
-    e.rpmCambio = e.cambiando && !this.subiendo && this.velMs > 1 ? this.rpmRueda(this.haciaMarcha) : null;
+    e.rpmCambio = (e.cambiando || this.iguala < 0) && !this.subiendo && this.velMs > 1 ? this.rpmRueda(this.haciaMarcha) : null;
     e.cambioS = this.cambioDura;
     e.suelto = this.marcha === 0 || this.trenRoto !== null || (e.cambiando && c.acople === 'embrague');
     e.velMs = this.velMs;
     e.topeRpm = this.sostiene > 0 ? this.rpmSalida : null;
     // La salida a fondo lleva control de tracción: quita gas cuando la llanta corre de más.
     e.deja = prueba ? limita(1 - (this.tren.deslizaMs - 0.9 - 0.05 * this.velMs) / 2.2, 0.05, 1) : 1;
+    // Con convertidor no se corta la fuerza: la computadora la baja mientras cambia, para que el giro del motor no dé el jalón.
+    if (this.manejado && c.acople === 'convertidor' && this.subiendo) e.deja = CUIDA.afloja;
     e.enBanco = this.fijo !== null;
     e.irrompible = c.irrompible;
     let par = this.empujar(dt, e);
@@ -293,7 +325,7 @@ export class Marcha extends MotorVivo implements LecturaMotor {
     if (fijo) this.rpm += (Math.min(this.fijo!, c.rpmCorte * 0.985) - this.rpm) * Math.min(1, dt * 7);
     else this.girar(dt, par);
     if (!vivo && this.rpm < 8) this.rpm = 0;
-    if (vivo && this.automatica && this.cambiando === 0 && this.marcha > 0) this.cajaSola(esGiratoria(c) ? e.gas : this.aire, dt);
+    if (vivo && this.automatica && this.cambiando === 0 && this.iguala === 0 && this.marcha > 0) this.cajaSola(esGiratoria(c) ? e.gas : this.aire, dt);
     if (prueba) this.cronometrar(prueba, dt);
     if (this.desgastar(dt, e.irrompible)) {
       this.marcha = this.haciaMarcha = 0;
@@ -320,6 +352,7 @@ export class Marcha extends MotorVivo implements LecturaMotor {
     }
     if (this.marcha === 0 || this.trenRoto || this.sostiene > 0) {
       this.embrague = this.cambiando > 0 || this.sostiene > 0 ? 0 : 1;
+      this.iguala = 0;
       this.resbala = false;
       this.bloqueo = 0;
       tren.suelto(dt, w, this.sostiene > 0 ? 1 : this.freno);
@@ -346,11 +379,24 @@ export class Marcha extends MotorVivo implements LecturaMotor {
     } else {
       // Rodando, cerrado del todo; saliendo, agarra según las vueltas que le des; sin gas y casi parado, suelto.
       const muerde = !vivo ? (wRueda > 50 ? 1 : 0) : wRueda > abre ? 1 : limita((this.rpm - abre) / Math.max(500, c.rpmCorte * 0.2), 0, 1);
-      const objetivo = this.metida ? muerde : 0;
+      // Al bajar, el motor sube solo a las vueltas de la marcha nueva y hasta entonces no se cierra: las ruedas no tienen que arrastrarlo.
+      const objetivo = this.metida && this.iguala >= 0 ? muerde : 0;
       const cambioS = c.cambioMs / 1000;
-      const cierraS = wRueda > abre ? limita(0.5 * cambioS, 0.03, 0.25) : 0.22;
+      const pie = limita(this.gas, 0, 1);
+      const cierraS = this.iguala !== 0 ? CUIDA.cierraS[1] + (CUIDA.cierraS[0] - CUIDA.cierraS[1]) * pie : wRueda > abre ? limita(0.5 * cambioS, 0.03, 0.25) : 0.22;
       this.embrague += limita(objetivo - this.embrague, -dt / Math.max(0.012, 0.12 * cambioS), dt / cierraS);
       capacidadNm = this.topes.embrague * this.embrague;
+      // Al salir, el último resbalón se cierra de a poco: de golpe, daría un jalón justo al empezar a rodar.
+      const sobra = w - tren.eje;
+      if (!this.manejado || this.iguala !== 0 || sobra < CUIDA.cerca * w) this.sale = false;
+      else if (!(wRueda > abre)) this.sale = true;
+      if (this.sale && wRueda > abre) capacidadNm = Math.min(capacidadNm, Math.max(0, par) + (this.inercia * sobra) / (CUIDA.saleS[1] + (CUIDA.saleS[0] - CUIDA.saleS[1]) * pie));
+      if (this.iguala !== 0 && this.metida) {
+        this.igualaS += dt;
+        const falta = (this.iguala * (this.rpm - wRueda)) / Math.max(1, wRueda);
+        if (falta < CUIDA.cerca || this.igualaS > CUIDA.esperaS) this.iguala = 0;
+        else capacidadNm = Math.min(capacidadNm, this.embrague * Math.max(CUIDA.minimo * r.parMaxNm, Math.min(CUIDA.mas * r.parMaxNm * ((1 + CUIDA.roza) * pie ** 0.85 - CUIDA.roza), CUIDA.agarra * tren.parQueAgarraNm(relacion))));
+      }
       // La caja automática deja el embrague apenas rozando: sin gas, el carro camina solo hasta que pisas el freno.
       if (this.automatica && vivo && this.metida && this.freno < 0.05 && wRueda < r.rpmRalenti * 0.97 && this.rpm > r.rpmRalenti * 0.9) capacidadNm = Math.max(capacidadNm, tren.parArrastreNm(relacion));
     }
@@ -390,7 +436,54 @@ export class Marcha extends MotorVivo implements LecturaMotor {
     }
   }
 
+  /** Cuántos g jala la curva, sin signo: lo dice el carro. */
+  curvaG = 0;
+  /** Lo que de verdad pisa quien maneja, de 0 a 1, si la computadora del carro recorta el gas; lo dice el carro. `null`: el mismo `gas`. */
+  pisa: number | null = null;
+  /** El pie, con un poco de retraso: mientras va bajando, la caja no decide. */
+  private pie = 0;
+  private cajaCamino(dt: number): void {
+    const { c, r, marcha } = this;
+    const gas = this.pisa ?? this.gas;
+    this.pausa = Math.max(0, this.pausa - dt);
+    this.pie += (gas - this.pie) * Math.min(1, dt / MAPA.pieS);
+    this.animo = gas > this.animo ? gas : Math.max(gas, this.animo - dt / 3.5);
+    if (this.pausa > 0) return;
+    const frenan = Math.min(1, this.freno / FRENAN_G);
+    const frena = frenan > 0.1;
+    const techo = c.rpmCorte * MAPA.techo;
+    const piso = Math.min(0.8 * techo, Math.max(r.rpmRalenti * 2.2, 1.25 * this.rpmAgarre));
+    const sube = frena ? techo : piso + (techo - piso) * this.animo ** MAPA.curva;
+    const quieta = this.curvaG > MAPA.curvaG;
+    const cambia = (m: number) => {
+      if (this.pedirMarcha(m)) this.pausa = 0.35 + this.cambioDura;
+    };
+    // La caja mira su eje de salida: si las ruedas patinan, también sube.
+    if (this.rpm > (quieta ? techo : sube) && marcha < c.marchas.length && this.rpmRueda(marcha, this.tren.llanta * c.radioRuedaM) > sube * 0.9) return cambia(marcha + 1);
+    const patina = this.tren.llanta * c.radioRuedaM > MAPA.patina * Math.max(3, this.velMs);
+    if (marcha < 2 || patina || gas - this.pie > 0.08) return;
+    if (quieta && !frena) {
+      if (this.pie > 0.85 && this.rpmRueda(marcha - 1) < MAPA.doblando * techo) cambia(marcha - 1);
+      return;
+    }
+    /** Hasta qué vueltas vale la pena meter esa marcha. */
+    const cabe = (m: number): number => {
+      const ms2 = Math.min(0.7 * 9.81, (r.parMaxNm * c.marchas[m - 1]! * c.relacionFinal) / c.radioRuedaM / c.masaCarroKg);
+      const aFondo = techo - this.rpmRueda(m, MAPA.vale * ms2);
+      const tranquila = MAPA.baja * sube;
+      if (frena) return m === 1 ? MAPA.primera * techo : (MAPA.baja + (MAPA.frena - MAPA.baja) * frenan) * techo;
+      const hasta = tranquila + (aFondo - tranquila) * this.animo ** 2;
+      return m === 1 ? Math.min(hasta, MAPA.primera * techo) : hasta;
+    };
+    let m = marcha;
+    // Frenando, de una en una: cada bajada ayuda a frenar. De golpe, hasta dos, para no llegar despacio en una marcha larga.
+    while (m > (frena ? marcha - (frenan > 0.6 ? 2 : 1) : 1) && m > 1 && this.rpmRueda(m - 1) < cabe(m - 1)) m--;
+    if (m === marcha && this.rpmRueda(m) < r.rpmRalenti * MAPA.lugar && this.rpmRueda(m - 1) < 0.9 * sube) m--;
+    if (m < marcha) cambia(m);
+  }
+
   private cajaSola(gas: number, dt: number): void {
+    if (this.manejado) return this.cajaCamino(dt);
     this.pausa = Math.max(0, this.pausa - dt);
     const { c, r } = this;
     // A fondo cambia cerca del corte; con poco gas, mucho antes. Al soltar de golpe se queda en la marcha y el motor frena, como en modo deportivo.

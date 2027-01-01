@@ -269,8 +269,8 @@ describe('el carro en la pista', () => {
       k.avanzar(1 / 60);
       expect(Number.isFinite(k.sM + k.xM + k.desvia + k.ladoMs + k.usoAtras + m.rpm)).toBe(true);
       if (i === 180) expect(k.vMs).toBeLessThan(-5);
-      // Volante a la izquierda y para atrás: la trompa se va a la derecha.
-      if (i === 200) expect(k.desvia).toBeLessThan(-0.05);
+      // Volante a la izquierda y para atrás: la trompa se va a la derecha, medio segundo después de empezar a girarlo.
+      if (i === 210) expect(k.desvia).toBeLessThan(-0.05);
     }
     expect(k.rapidezMs).toBeLessThan(25);
   });
