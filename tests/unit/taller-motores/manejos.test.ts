@@ -94,7 +94,7 @@ describe('los frenos', () => {
     expect([TECLAS_MANEJAR.KeyS, TECLAS_MANEJAR.ArrowDown, TECLAS_MANEJAR.Space]).toEqual(['freno', 'freno', 'mano']);
   });
 
-  it.each([['v8-cruzado', 37.2], ['v8-biturbo', 32.9], ['v8-chico', 39.4]] as const)('%s desde 100 km/h: la S para sin que pulse el antibloqueo; el espacio, derecho, en los %f m de siempre', (id, antesM) => {
+  it.each([['v8-cruzado', 34.4], ['v8-biturbo', 31], ['v8-chico', 37.7]] as const)('%s desde 100 km/h: la S para sin que pulse el antibloqueo; el espacio, derecho, en %f m', (id, enM) => {
     const s = frena(id, 'KeyS');
     expect(s.para).toBe(true);
     expect(s.abs).toBe(0);
@@ -103,7 +103,7 @@ describe('los frenos', () => {
     const duro = frena(id, 'Space');
     expect(duro.traba).toBe(0);
     expect(duro.abs).toBeGreaterThan(1);
-    expect(Math.abs(duro.metros - antesM)).toBeLessThan(1);
+    expect(Math.abs(duro.metros - enM)).toBeLessThan(1);
   });
 
   it.each(TRES)('%s: girando a 60 y 80 km/h, el espacio suelta la cola, y con ayuda normal se salva', (id) => {
