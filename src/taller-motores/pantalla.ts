@@ -1191,7 +1191,7 @@ export class Pantalla {
     const encendido = m.estado === 'encendido';
     const calor = { encendido, giro, carga: Math.max(e.carga, 0.5 * m.antilag), corte: e.corte, petardeo: e.petardeo * (conLlamas ? 1.4 : 1), nitroso: e.nitroso, diesel: this.c.combustible === 'diesel', mezcla: this.c.mezcla };
     const humo = humoDe(this.c, this.r.gastoLh, { encendido, giro, carga: e.carga, gas, bar: m.bar, barPide: llevaTurbo(this.c) ? presionBar(this.c, m.rpm) * gas : 0, dano: m.dano, puntaC: this.escena.calor.puntaC() });
-    const meneo = this.vibracion.avanzar(dt, e, (0.6 * m.parJunto + 0.5 * m.tren.parEjeNm) / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1, m.tren.empujeG);
+    const meneo = this.vibracion.avanzar(dt, e, (0.6 * m.parJunto + 0.5 * m.tren.parEjeNm) / Math.max(1, this.r.parMaxNm), golpes, calma ? 0 : 1, manejar ? manejar.ejeG : m.tren.empujeG);
     this.escena.cuadro(dt, { rpm: m.rpm, grados: m.grados, temblor: this.r.temblor, meneo, calma, gas, chispa: m.chispa, descanso: m.descanso === 1, turbo: m.turbo, compresor: m.compresor, roto: m.estado === 'roto', calor, humo, fuego: conLlamas && !calma ? e.nitroso : 0, electrico: e.electrico, bateria: m.bateria, tren: { rpmEntra: m.rpmCaja, rpmSale: m.rpmCardan, marcha: m.haciaMarcha, roto: m.trenRoto, latigo: Math.max(0, (m.rpmCardan / this.criticaRpm - 0.8) * 3) } });
     if (manejar) manejar.cuadro(dt);
     else this.pintarMandos(gas, t);

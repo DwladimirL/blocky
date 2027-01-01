@@ -60,8 +60,10 @@ export type ClaveCola = 'firme' | 'suelta';
 /** Cómo se porta la cola, aparte de quien la cuida. `amarra`: lo rápido, por segundo, que el carro deja de girar más de lo que dobla. Supuesto: con 0, a alta velocidad se mece hasta irse. */
 export const COLAS: Record<ClaveCola, { nombre: string; nota: string; amarra: number }> = {
   firme: { nombre: 'Firme', nota: 'Al límite se abre de trompa y avisa. La cola sale con gas o con el freno de mano.', amarra: 2 },
-  suelta: { nombre: 'Suelta', nota: 'Más difícil: la cola sale sola al límite, y a alta velocidad puede acabar en trompo.', amarra: 0 },
+  suelta: { nombre: 'Suelta', nota: 'Más difícil: la cola sale sola al límite, y a alta velocidad el carro se cruza sin avisar.', amarra: 0 },
 };
+/** Hasta cuántas veces el ángulo en que la llanta más agarra ayuda `amarra`: entera hasta 1, y ahí ya nada. */
+const AMARRA_HASTA = 2.5;
 
 /** Lo más que gira el volante las ruedas, en radianes, y lo rápido que lo mueven las manos: en recorridos completos por segundo, al doblar y al enderezar. */
 const GIRO_MAX = 0.6;
@@ -87,7 +89,7 @@ const BARANDA = { rebota: 0.22, raspa: 0.35 };
 /** Lo que tarda el peso en pasarse de un eje al otro, y de un lado al otro, en segundos. */
 const PASA_S = { largo: 0.07, lado: 0.05 };
 /** Lo que se frena un trompo por cada (rad/s)², en rad/s². Supuesto: a fondo da una vuelta en unos dos segundos. */
-const RASPAN = 0.1;
+const RASPAN = 0.06;
 /** Cuánto más se ladea la carrocería por el par del motor que por la curva: lo aguantan solo los resortes. */
 const MOTOR_LADEA = 6;
 /** Lo que la computadora deja resbalar las ruedas al salir derecho y a fondo, hasta qué velocidad, y desde cuánto gas: con menos, sale sin chillar. */
@@ -132,6 +134,9 @@ export class CarroEnPista {
   usoDelante = 0;
   usoAtras = 0;
   ladoG = 0;
+  /** Lo que se siente a lo largo, en g: positivo, empuja hacia la trompa. Girando de lado, parte de la velocidad solo cambia de eje sin que nadie empuje: eso no se siente y va descontado. */
+  ejeG = 0;
+  private cambiaDeEjeG = 0;
   carga = 1;
   /** Con cuánto gas se queda el control de tracción, y si está frenando la cola. */
   deja = 1;
@@ -242,7 +247,7 @@ export class CarroEnPista {
     this.sM = sM;
     this.xM = xM;
     this.desvia = this.ladoMs = this.giraRadS = this.volante = this.vaVolante = this.ruedasRad = this.colaAntes = this.seVa = this.raspa = 0;
-    this.ejeSiente = this.ladoSiente = this.gomaD = this.gomaA = this.muerde = this.pulso = this.traba = 0;
+    this.ejeG = this.cambiaDeEjeG = this.ejeSiente = this.ladoSiente = this.gomaD = this.gomaA = this.muerde = this.pulso = this.traba = 0;
     this.trompo = this.abs = false;
     this.marcha.atras = false;
     this.marcha.velMs = velMs;
@@ -275,7 +280,8 @@ export class CarroEnPista {
     this.resortes(dt, v, p);
     this.carga = Math.max(0, (G * Math.cos(p.peralte) + v * v * p.valle + jalaCurva * Math.sin(p.peralte)) / G + this.rebota);
     const pesoN = masaKg * G * (this.carga + this.aire(v));
-    const ejeG = va * tren.empujeG + p.cuesta;
+    // Lo que le llega a los resortes: lo que se siente y lo que jala la cuesta.
+    const ejeG = this.ejeG + p.cuesta;
     // Frenando se carga la trompa y acelerando la cola, pero no de golpe: primero se comprime el resorte.
     this.ejeSiente += (ejeG - this.ejeSiente) * Math.min(1, dt / PASA_S.largo);
     this.ladoSiente += (this.ladoG - this.ladoSiente) * Math.min(1, dt / PASA_S.lado);
@@ -368,8 +374,8 @@ export class CarroEnPista {
     const cae = -G * Math.sin(p.peralte);
     const seAbreMs2 = ladoN / masaKg - v * this.giraRadS - cae;
     this.ladoMs += seAbreMs2 * dt;
-    // Parejo en la curva esto vale cero: solo frena el vaivén, y no cambia cuánto dobla.
-    if (Math.abs(v) > 8) this.giraRadS += (COLAS[this.cola].amarra * (1 - this.traba) * seAbreMs2 * dt) / v;
+    // Parejo en la curva esto vale cero: solo frena el vaivén, y no cambia cuánto dobla. Con la cola ya ida no ayuda: de ahí lo saca quien maneja.
+    if (Math.abs(v) > 8) this.giraRadS += (COLAS[this.cola].amarra * limita((AMARRA_HASTA - Math.abs(cola) / pico) / (AMARRA_HASTA - 1), 0, 1) * (1 - this.traba) * seAbreMs2 * dt) / v;
     // Girando sobre sí mismo, las cuatro ruedas raspan de lado.
     const raspan = RASPAN * this.giraRadS * Math.abs(this.giraRadS);
     this.giraRadS += ((fD * cosD * lD - fA * lA + enderezaNm) / (masaKg * lD * lA * carro.gira) - raspan) * dt;
@@ -421,14 +427,16 @@ export class CarroEnPista {
       m.freno = adelante + deAtras;
       this.frenaAtras = deAtras / Math.max(0.01, m.freno);
     }
+    // Con la misma suavidad que `empujeG`, para que se descuente a la vez.
+    this.cambiaDeEjeG += ((this.ladoMs * this.giraRadS) / G - this.cambiaDeEjeG) * Math.min(1, dt / 0.02);
     m.avanzar(dt);
-    this.sentirEmpuje(dt);
+    this.ejeG = va * tren.empujeG - this.cambiaDeEjeG;
+    this.sentirEmpuje(dt, va * this.ejeG);
     this.girarse(va);
   }
 
   /** El cuerpo no siente el empuje, sino que entre de golpe (onset cue): pisar poco a poco no patea. */
-  private sentirEmpuje(dt: number): void {
-    const e = this.marcha.tren.empujeG;
+  private sentirEmpuje(dt: number, e: number): void {
     this.empujeLento += ((e - this.empujeLento) * dt) / PATADA.lentoS;
     this.empujeCerca += ((e - this.empujeCerca) * dt) / PATADA.cercaS;
     const salto = e - this.empujeLento;

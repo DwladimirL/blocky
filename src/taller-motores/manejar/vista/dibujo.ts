@@ -303,7 +303,7 @@ export class Dibujo {
       this.hayPrevia = false;
     }
     cabina.ver(d.modo, d.lado === 'cofre');
-    const ejeG = (k.marcha.atras ? -1 : 1) * k.marcha.tren.empujeG;
+    const { ejeG } = k;
     const arrastraMs = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);
     const sucio = k.raspa ? 1 : k.piso === 'pasto' ? 0.9 : k.piso === 'piano' ? 0.5 : 0;
     this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, giraRadS: k.giraRadS, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1, gastado: k.punto.gastado }, d.movimiento);

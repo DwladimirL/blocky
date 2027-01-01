@@ -87,8 +87,66 @@ describe('la cola', () => {
     expect(dobla('v8-cruzado', 60, 0.5, 'apagado', 'firme', 1).fuera).toBeGreaterThan(30);
   });
 
-  it('suelta, sin ayudas, a 160 km/h se va sola, como antes', () => {
-    expect(dobla('v8-cruzado', 160, 0.5, 'apagado', 'suelta').trompo).toBe(true);
+  it('suelta, sin ayudas, a 160 km/h se cruza sola; con la ayuda normal, no', () => {
+    expect(dobla('v8-cruzado', 160, 0.5, 'apagado', 'suelta').fuera).toBeGreaterThan(30);
+    expect(dobla('v8-cruzado', 160, 0.5, 'normal', 'suelta').fuera).toBeLessThan(8);
+  });
+
+  it('sin ayudas, un derrape a fondo se salva aflojando y con el volante para el otro lado', () => {
+    const { k, m } = carro('v8-cruzado', 60, 'apagado');
+    k.manos = 3;
+    let ida = 0;
+    for (let t = 0; t < 4; t += DT) {
+      const ya = ida > 25;
+      if (!ya) ida = Math.abs(k.derrape * GRADOS);
+      k.pideVolante = ya ? Math.max(-1, Math.min(1, -Math.sign(k.giraRadS) * Math.abs(k.derrape) * 3)) : 0.5;
+      k.gas = ya ? 0.15 : 1;
+      k.avanzar(DT);
+      m.sacarSucesos();
+    }
+    expect(ida).toBeGreaterThan(25);
+    expect(k.trompo).toBe(false);
+    expect(Math.abs(k.derrape * GRADOS)).toBeLessThan(8);
+  });
+});
+
+describe('lo que se siente a lo largo', () => {
+  /** La aceleración de verdad, sin mirar cómo la calcula el carro: cuánto cambia la velocidad vista desde el piso, medida sobre hacia dónde apunta. */
+  function compara(k: CarroEnPista, m: Marcha, pasos: number, maneja: () => void) {
+    let [rumbo, vx, vz, suave] = [0, NaN, NaN, 0];
+    let [peor, mayor, crudo] = [0, 0, 0];
+    for (let i = 0; i < pasos; i++) {
+      maneja();
+      k.avanzar(1 / 240);
+      m.sacarSucesos();
+      rumbo += k.giraRadS / 240;
+      const [s, c] = [Math.sin(rumbo), Math.cos(rumbo)];
+      const [nx, nz] = [k.vMs * s + k.ladoMs * c, k.vMs * c - k.ladoMs * s];
+      if (i) suave += ((((nx - vx) * s + (nz - vz) * c) * 240) / 9.81 - suave) * Math.min(1, 1 / 240 / 0.02);
+      [vx, vz] = [nx, nz];
+      if (i < 60) continue;
+      peor = Math.max(peor, Math.abs(suave - k.ejeG));
+      mayor = Math.max(mayor, Math.abs(k.ejeG));
+      crudo = Math.max(crudo, Math.abs(suave - m.tren.empujeG));
+    }
+    return { peor, mayor, crudo };
+  }
+  it('derrapando sin ayudas es la fuerza de las llantas, no lo que cambia la velocidad de eje', () => {
+    const { k, m } = carro('v8-cruzado', 60, 'apagado');
+    const r = compara(k, m, 600, () => Object.assign(k, { pideVolante: 0.5, gas: 1 }));
+    expect(Math.abs(k.derrape * GRADOS)).toBeGreaterThan(25);
+    expect(r.peor).toBeLessThan(0.12);
+    expect(r.mayor).toBeLessThan(1);
+    // Lo que cambia la velocidad sobre su propio eje se aleja mucho más: por eso no sirve para esto.
+    expect(r.crudo).toBeGreaterThan(3 * r.peor);
+  });
+  it('en reversa y doblando, también', () => {
+    const { k, m } = carro('v8-cruzado', 0, 'apagado');
+    m.atras = true;
+    m.pedirMarcha(1);
+    const r = compara(k, m, 480, () => Object.assign(k, { pideVolante: 1, gas: 0.4 }));
+    expect(k.vMs).toBeLessThan(-2);
+    expect(r.peor).toBeLessThan(0.12);
   });
 });
 

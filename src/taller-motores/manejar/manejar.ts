@@ -715,6 +715,11 @@ export class Manejar {
     k.golpe = k.patada = 0;
   }
 
+  /** Lo que se siente a lo largo, en g: echa el motor contra sus soportes. */
+  get ejeG(): number {
+    return this.carro?.ejeG ?? 0;
+  }
+
   /** Los golpes del motor, con el del embrague a la vez que el empujón. */
   aTiempo(golpes: GolpeSonido[], dt: number): GolpeSonido[] {
     return this.agarre.pasa(golpes, this.carro?.patada ?? 0, this.casa.m.velMs, dt);
