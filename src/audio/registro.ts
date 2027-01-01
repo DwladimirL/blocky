@@ -2,12 +2,16 @@
 // clics de la interfaz, y devuelve lo que el bucle llama cada cuadro para que el motor, el viento, la cinta y los golpes sigan a la telemetría.
 import './sonido.css';
 import { SeguidorSonido, Sonido, type PreferenciaSonido } from './index';
+import { SonidoDeMotores } from './motores';
 import { masaPiezaKg } from '../fisica/ruedas';
+import type { Uid } from '../contratos/comunes';
+import type { EstadoMotorPropio } from '../contratos/motor-propio';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { Contexto } from '../arranque/contexto';
 import { EVENTO_ZONA_LIBRE, type Reserva } from '../ui/zona-libre';
 import { EVENTO_ALTERNAR_SILENCIO } from '../entrada/entrada';
+import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 
 /**
  * BL-MJ-5: Mayús + M (la acción `silencio` de la entrada) llega como `EVENTO_ALTERNAR_SILENCIO`; el audio lo atiende y lo marca con `preventDefault()`
@@ -32,6 +36,20 @@ export function cilindrosDelVehiculo(grafo: GrafoVehiculo, def: (tipo: string) =
     n = Math.max(n, p.motor?.cilindros.length ?? 0);
   }
   return hay ? n || 4 : 0;
+}
+
+/** ¿Lleva algún motor que no sea propio (de catálogo o armado a mano)? Ese sigue con la voz de siempre. Pura. */
+export function llevaOtroMotor(grafo: GrafoVehiculo, def: (tipo: string) => DefinicionPieza | undefined): boolean {
+  return grafo.piezas.some((p) => ['motor', 'motor-cilindros'].includes(def(p.tipo)?.categoria ?? '')) || motoresArmados(grafo, def).length > 0;
+}
+
+/**
+ * Las vueltas de la voz de siempre. Sin motores propios, las de la telemetría, tal cual. Con ellos, ninguna si no hay otro motor; si lo hay, las de la telemetría, salvo que sean las de un
+ * motor propio, que ya suena aparte. Pura.
+ */
+export function rpmDeSiempre(rpmMotor: number | undefined, propios: readonly Pick<EstadoMotorPropio, 'rpm'>[], hayOtro: boolean): number | undefined {
+  if (!propios.length || rpmMotor === undefined) return rpmMotor;
+  return hayOtro && !propios.some((e) => Math.abs(e.rpm - rpmMotor) < 1) ? rpmMotor : undefined;
 }
 
 /** Masa del vehículo en kg (suma de sus piezas). Pura. */
@@ -241,6 +259,7 @@ export type CuadroAudio = (dtS: number, acelerador: number) => void;
 export function registrarAudio(ctx: Contexto): CuadroAudio {
   const sonido = new Sonido();
   const seguidor = new SeguidorSonido(sonido);
+  const motores = new SonidoDeMotores();
   let colocarAhora = () => {};
   if (typeof document !== 'undefined') {
     // Política de autoplay (Safari, iOS, Chrome): el contexto solo puede nacer o reanudarse dentro de un gesto.
@@ -257,6 +276,8 @@ export function registrarAudio(ctx: Contexto): CuadroAudio {
       { capture: true },
     );
     oirAtajoSilencio(document, sonido);
+    // F24: con la pestaña oculta no hay cuadros que muevan el motor propio, y se quedaría sonando fijo.
+    document.addEventListener('visibilitychange', () => document.hidden && motores.callar());
     const caja = crearBoton(sonido);
     document.body.append(caja);
     // Se coloca en la zona libre (no tapa paleta, hojas, stats, HUD ni controles) cada vez que cambia y al entrar o salir de la prueba.
@@ -280,6 +301,11 @@ export function registrarAudio(ctx: Contexto): CuadroAudio {
   let masaKg = 0;
   let cilindros = 0;
   let prueba: unknown = null;
+  // F24: los motores propios sobreviven a la pausa de la repetición, así que llevan su propia cuenta de qué prueba es.
+  let pruebaMotores: unknown = null;
+  let otroMotor = false;
+  let cortes = 0;
+  let sueltas: ReadonlySet<Uid> = new Set();
   return (dtS, acelerador) => {
     const p = ctx.prueba;
     if (!!p !== estabaEnPrueba) {
@@ -296,6 +322,11 @@ export function registrarAudio(ctx: Contexto): CuadroAudio {
     // F15: la repetición no suena, y tampoco la prueba en pausa al volver de ella.
     if (!p || ctx.repeticion?.detenida) {
       prueba = null;
+      if (p) motores.callar();
+      else if (pruebaMotores) {
+        pruebaMotores = null;
+        motores.salir();
+      }
       return seguidor.fuera();
     }
     if (p !== prueba) {
@@ -307,8 +338,26 @@ export function registrarAudio(ctx: Contexto): CuadroAudio {
       masaKg = masaDelVehiculo(grafo, ctx.def);
       cilindros = cilindrosDelVehiculo(grafo, ctx.def);
     }
+    const propios = ctx.motorPropio?.estados ?? [];
+    if (propios.length) {
+      if (p !== pruebaMotores && grafo) {
+        pruebaMotores = p;
+        motores.empezar({ grafo, def: ctx.def });
+        otroMotor = llevaOtroMotor(grafo, ctx.def);
+        cortes = -1;
+      }
+      const lista = p.sim.cortesDeLaPrueba;
+      if (lista.length !== cortes) {
+        cortes = lista.length;
+        sueltas = new Set(lista.flatMap((c) => c.cuelga));
+      }
+      motores.cuadro(dtS, propios, sonido.salida, sueltas);
+    } else if (pruebaMotores) {
+      pruebaMotores = null;
+      motores.salir();
+    }
     let cintaMs = 0;
     for (const l of p.sim.cintas?.lecturas() ?? []) cintaMs = Math.max(cintaMs, Math.abs(l.velocidadMs));
-    seguidor.cuadro({ rpmMotor: p.telemetria.rpmMotor, acelerador, velocidadMs: Math.abs(p.telemetria.velocidadKmh) / 3.6, cintaMs, masaKg, cilindros, dtS });
+    seguidor.cuadro({ rpmMotor: rpmDeSiempre(p.telemetria.rpmMotor, propios, otroMotor), acelerador, velocidadMs: Math.abs(p.telemetria.velocidadKmh) / 3.6, cintaMs, masaKg, cilindros, dtS });
   };
 }
