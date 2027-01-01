@@ -4,6 +4,7 @@ import type { Uid } from '../contratos/comunes';
 import type { ArbolGiro, MarchaPedida, PedidoMarcha, SalidaRueda, TelemetriaTransmision } from '../contratos/transmision';
 import { MODO_MARCHA_INICIAL, NEUTRO, nodosDeGiro, PASOS_TRANSMISION, REVERSA } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { LecturaDeTransmision, MotorVivoPropio } from '../motor-propio/puerto';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { cajaDePieza, cajasArmadas, conCajasArmadas } from './caja-armada';
 import { crearConductor, type ConductorDeMarchas, type MandoDeTransmision } from './automatico';
@@ -48,7 +49,8 @@ export class TransmisionesDePrueba {
   /** Las piezas de las cajas armadas engranaje por engranaje. */
   private readonly deArmada: ReadonlySet<Uid>;
 
-  constructor(private readonly arboles: readonly ArbolGiro[], private readonly grafo: GrafoVehiculo, private readonly def: BuscarDef) {
+  /** `propio` (F24): el motor vivo de una pieza, si lleva uno del taller de motores. Es el mismo toda la prueba: aquí no se reinicia. */
+  constructor(private readonly arboles: readonly ArbolGiro[], private readonly grafo: GrafoVehiculo, private readonly def: BuscarDef, private readonly propio: (uid: Uid) => MotorVivoPropio | undefined = () => undefined) {
     this.motores = new Set(arboles.map((a) => a.motor));
     this.ruedas = new Set(arboles.flatMap((a) => a.ruedas));
     this.deArmada = new Set(cajasArmadas(grafo, def).flatMap((c) => c.piezas));
@@ -58,7 +60,7 @@ export class TransmisionesDePrueba {
   /** Todo entero, parado y en neutro, como al empezar. */
   reiniciar(): void {
     this.todas = this.arboles.map((arbol) => {
-      const motor = motorDeTransmision(this.grafo, this.def, arbol.motor, () => una.energia);
+      const motor = this.propio(arbol.motor) ?? motorDeTransmision(this.grafo, this.def, arbol.motor, () => una.energia);
       const t = arbol.falta ? null : new TransmisionArmada(arbol, this.grafo, this.def, motor);
       const giro = t?.giro ?? new GiroMotor(motor);
       const nodos = nodosDeGiro(arbol.raiz);
@@ -159,6 +161,10 @@ export class TransmisionesDePrueba {
   /** Las vueltas de un motor, o null si no va por aquí. */
   rpmDe(motor: Uid): number | null {
     return this.todas.find((x) => x.arbol.motor === motor)?.giro.rpm ?? null;
+  }
+  /** F24: lo que el motor propio cuenta de su transmisión; null si no llega a las ruedas o si no va por aquí. */
+  lecturaDe(motor: Uid): LecturaDeTransmision | null {
+    return this.todas.find((x) => x.arbol.motor === motor)?.t?.lectura ?? null;
   }
   /** Lo que dan todos los motores, en W. */
   get potenciaW(): number {

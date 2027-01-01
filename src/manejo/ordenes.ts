@@ -9,7 +9,7 @@ import { configuracionDeActuador } from '../stats/mecanismo';
 import type { MandoActuadores } from './actuadores';
 
 // F6 (D-63): el cilindro armado a mano, con su control de acelerar, también mueve el vehículo.
-const MOTRICES = new Set(['motor', 'motor-cilindros', 'propulsor', 'cilindro']);
+const MOTRICES = new Set(['motor', 'motor-cilindros', 'motor-propio', 'propulsor', 'cilindro']);
 
 /** El motivo con que el banco de pruebas (D-44) no deja empezar sin la pieza que se ancla a la mesa. */
 export const MOTIVO_SIN_ANCLA_BANCO = 'Elige la pieza que se ancla a la mesa.';
@@ -33,7 +33,7 @@ export function puedeManejarse(grafo: GrafoVehiculo, def: BuscarDef, escenario?:
 }
 
 /** Las categorías que el joystick y el freno mandan (acelerar, girar, frenar, empujar). */
-const MANDADAS_POR_JOYSTICK = new Set(['motor', 'motor-cilindros', 'cilindro', 'propulsor', 'rueda', 'rueda-tren']);
+const MANDADAS_POR_JOYSTICK = new Set(['motor', 'motor-cilindros', 'motor-propio', 'cilindro', 'propulsor', 'rueda', 'rueda-tren']);
 
 /**
  * ¿Hay algo que el joystick o el freno muevan? Un mecanismo sin ruedas ni motores (una biela con su bisagra con motor) solo se manda con los botones
@@ -50,7 +50,7 @@ export function tipoVehiculoDe(grafo: GrafoVehiculo, def: BuscarDef): TipoVehicu
 
 /** Controles que el editor asigna por defecto al colocar una pieza de esta categoría. */
 export function controlesPorDefecto(categoria: string): AccionControl[] {
-  if (categoria === 'motor' || categoria === 'motor-cilindros' || categoria === 'cilindro') return ['acelerar'];
+  if (categoria === 'motor' || categoria === 'motor-cilindros' || categoria === 'motor-propio' || categoria === 'cilindro') return ['acelerar'];
   if (categoria === 'rueda' || categoria === 'rueda-tren') return ['acelerar', 'girar', 'frenar'];
   if (categoria === 'propulsor') return ['empujar', 'cabeceo', 'guinada'];
   return [];

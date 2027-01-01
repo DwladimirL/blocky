@@ -5,6 +5,7 @@ import { RPM_RALENTI, type ResultadoMotorCilindros } from '../contratos/catalogo
 import type { Uid } from '../contratos/comunes';
 import type { MotorDeTransmision } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { cifrasDePieza, enCurva, motivoSinFuerza, type CifrasMotorPropio } from '../motor-propio/puerto';
 import { inerciaMotorKgM2 } from '../fisica/dinamometro';
 import { configuracionDeMotorPieza, type BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
@@ -43,10 +44,19 @@ function electrico(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): DatosMotor |
   return { parMaxNm: stat('par'), rpmCorte: stat('rpmMax'), potenciaMaxW: stat('potencia') };
 }
 
+/** F24: las cifras del motor propio de esa pieza si da fuerza; null si no lleva, si está roto, si no enciende o si su código no ha bajado. */
+function propio(grafo: GrafoVehiculo, uid: Uid): CifrasMotorPropio | null {
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  return p && motivoSinFuerza(p) === null ? cifrasDePieza(p) : null;
+}
+
 /** El par más alto, el corte y la potencia de un motor; ceros si no da par. */
 export function datosDeMotor(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): DatosMotor {
   const e = electrico(grafo, def, uid);
   if (e) return e;
+  // Uno roto mide lo mismo: su transmisión no cambia de tamaño por eso.
+  const c = cifrasDePieza(grafo.piezas.find((x) => x.uid === uid));
+  if (c) return { parMaxNm: c.parMaxNm, rpmCorte: c.rpmCorte, potenciaMaxW: c.potenciaKW * 1000 };
   const r = resultadoDeMotor(grafo, def, uid);
   return { parMaxNm: r?.parMaxNm ?? 0, rpmCorte: r?.rpmMax ?? 0, potenciaMaxW: (r?.potenciaKW ?? 0) * 1000 };
 }
@@ -66,6 +76,19 @@ export function motorDeTransmision(grafo: GrafoVehiculo, def: BuscarDef, uid: Ui
       inerciaKgM2: 0.02 + 4e-4 * parMaxNm,
       rpmCorte,
       ralentiRpm: 0,
+    };
+  }
+  const c = propio(grafo, uid);
+  if (c) {
+    return {
+      parNm: (rpm, gas) => {
+        const g = entre01(gas) * entre01(energia());
+        return g * enCurva(c.curva, rpm, 'parNm') * entre01((c.rpmCorte - rpm) / (FRANJA_CORTE * c.rpmCorte)) - (1 - g) * enCurva(c.curva, rpm, 'frenoNm') * entre01(rpm / 50);
+      },
+      inerciaKgM2: c.inerciaKgM2,
+      rpmCorte: c.rpmCorte,
+      ralentiRpm: c.rpmRalenti,
+      rpmAgarre: c.rpmAgarre,
     };
   }
   const r = resultadoDeMotor(grafo, def, uid);

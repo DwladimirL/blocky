@@ -19,9 +19,11 @@ import { calcularTren, esMotorDeCilindros, planTren } from '../fisica/tren-motri
 import { esCategoriaRueda, parametrosDeRueda } from '../fisica/ruedas';
 import { causaDeUso, type FaltaGiro, type UsoPieza } from '../contratos/transmision';
 import { SEPARADOR_CREACION } from '../rieles/convoy';
+import { MOTIVO_CARGANDO, motivoSinFuerza } from '../motor-propio/puerto';
+import type { EstadoMotorPropio } from '../contratos/motor-propio';
 import { cifrasTransmision } from '../stats/transmision';
 import { motoresConCombustible } from '../stats/tren';
-import { arbolesDeGiro, cajaDePieza, cajasAMedias, grafoSinBridas, MOTIVO_RUEDA_SUELTA, motorSinRuedas } from '../transmision';
+import { arbolesDeGiro, cajaDePieza, cajasAMedias, grafoSinBridas, MOTIVO_RUEDA_SUELTA, motorSinRuedas, propiosSinCamino } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { vehiculoUnido } from '../vehiculo/unido';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
@@ -131,7 +133,7 @@ export function elegirCausantes(candidatas: readonly (Candidata | null)[]): Caus
 function motoresDelPar(grafo: GrafoVehiculo, def: BuscarDef): Uid[] {
   // Uno armado a mano cuenta con el uid de su primer cilindro, como en el tren motriz.
   const armados = motoresArmados(grafoSinBridas(grafo), def).map((m) => m.cilindros[0]!.cilindro);
-  return grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' || def(p.tipo)?.categoria === 'motor-cilindros' || armados.includes(p.uid)).map((p) => p.uid);
+  return grafo.piezas.filter((p) => ['motor', 'motor-cilindros', 'motor-propio'].includes(def(p.tipo)?.categoria ?? '') || armados.includes(p.uid)).map((p) => p.uid);
 }
 
 /** Qué hacer si el motor que no alcanza va por cable: así no hay reducción que multiplique su par. */
@@ -246,7 +248,8 @@ function combustible(grafo: GrafoVehiculo, def: BuscarDef, hoja: HojaStats, sin:
       continue;
     }
     const deficit: DeficitRecurso = { recurso: 'combustible', pedido: consumo.valor, disponible: 0, unidad: consumo.unidad };
-    const motivo = `${nombre}: sin combustible, pide ${formato(consumo.valor, 1)} ${consumo.unidad} y no le llega nada`;
+    const propio = grafo.piezas.some((p) => p.uid === uid && p.motorPropio);
+    const motivo = `${nombre}: sin combustible, pide ${formato(consumo.valor, 1)} ${consumo.unidad} y no le llega nada${propio ? `. ${QUE_HACER_SIN_TANQUE}` : ''}`;
     marcas.poner(uid, 99, motivo);
     candidatas.push(candidataDeDeficit(deficit, motivo, uid));
   }
@@ -298,6 +301,33 @@ function motorSinCamino(grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas, ca
   marcas.poner(s.motor, 99, motivo);
   candidatas.push({ puntaje: 1, causante: { uid: s.motor, motivo } });
   return true;
+}
+
+/** Qué hacer con un motor propio sin combustible. */
+const QUE_HACER_SIN_TANQUE = 'Pon un tanque con combustible y únelo a tu motor con un cable.';
+
+/** F24 (D-205, D-207): los motores del taller de motores que no andan, con qué hacer: el roto, el que no enciende y el que no da a ninguna transmisión. Devuelve los que no encienden, que ya no piden combustible. */
+function motoresPropios(grafo: GrafoVehiculo, def: BuscarDef, marcas: Marcas, candidatas: (Candidata | null)[], dePrueba: readonly MotorPropioDePrueba[] | null): Set<Uid> {
+  const dichos = new Set<Uid>();
+  const decir = (uid: Uid, motivo: string) => {
+    const texto = `${nombreParaAviso(grafo, def, uid)}: ${motivo}`;
+    marcas.poner(uid, 99, texto);
+    candidatas.push({ puntaje: 1, causante: { uid, motivo: texto } });
+  };
+  for (const p of grafo.piezas) {
+    if (!p.motorPropio) continue;
+    const m = dePrueba?.find((x) => x.pieza === p.uid);
+    const sin = motivoSinFuerza(p);
+    const roto = m ? m.roto : p.motorPropioRoto !== undefined;
+    if (roto) decir(p.uid, `está roto. ${m?.causa || p.motorPropioRoto?.causa || ''} En el taller, toca «Reparar».`.replace(/ {2,}/g, ' '));
+    else if (m?.causa) decir(p.uid, m.causa);
+    else if (!m && sin && sin !== MOTIVO_CARGANDO) decir(p.uid, sin);
+    else continue;
+    dichos.add(p.uid);
+  }
+  const principal = motorSinRuedas(grafo, def)?.motor;
+  for (const s of propiosSinCamino(grafo, def)) if (s.motor !== principal && !dichos.has(s.motor)) decir(s.motor, s.motivo);
+  return dichos;
 }
 
 /** F19: la transmisión no llega a las ruedas: no pasa nada de lo pedido, y se nombra la pieza y lo que falta. */
@@ -365,6 +395,12 @@ export function diagnosticarTaller(completo: GrafoVehiculo, def: BuscarDef, hoja
     if (esMotorDeCilindros(grafo, def, t.motor) && !quema!.has(t.motor)) combustible(grafo, def, hoja, [t.motor], marcas, candidatas, sinCifra);
   }
 
+  const noAndan = motoresPropios(grafo, def, marcas, candidatas, null);
+  const propios = grafo.piezas.filter((p) => p.motorPropio && !noAndan.has(p.uid));
+  if (propios.length) {
+    const conComb = motoresConCombustible(grafo, def);
+    combustible(grafo, def, hoja, propios.flatMap((p) => (conComb.has(p.uid) ? [] : [p.uid])), marcas, candidatas, sinCifra);
+  }
   if (!motorSinCamino(grafo, def, marcas, candidatas)) parDeCuesta(grafo, def, hoja, CUESTA_REFERENCIA_GRADOS, marcas, candidatas, sinCifra);
   energia(grafo, def, hoja, marcas, candidatas, sinCifra);
   const d = armar(marcas, candidatas, sinCifra);
@@ -430,6 +466,20 @@ export function reiniciarDiagnosticoDePrueba(grafo: GrafoVehiculo): void {
   memorias.delete(grafo);
   seHundeDePrueba = null;
   sumergidaDePrueba = 0;
+  propiosDePrueba = null;
+}
+
+/** F24: un motor propio de la prueba en curso: por qué no anda («» si anda) y si es porque se rompió. */
+interface MotorPropioDePrueba {
+  pieza: Uid;
+  causa: string;
+  roto: boolean;
+}
+let propiosDePrueba: readonly MotorPropioDePrueba[] | null = null;
+
+/** F24: cómo están los motores propios de la prueba en curso (lo llama `src/manejo/prueba.ts`); null al empezar otra. Como `anotarSeHunde`. */
+export function anotarMotoresPropios(estados: readonly EstadoMotorPropio[] | null): void {
+  propiosDePrueba = estados && estados.map(({ pieza, causa, estado }) => ({ pieza, causa, roto: estado === 'roto' }));
 }
 
 // — Se hunde (F13, A3 de la puerta de F13, criterio 13) —
@@ -524,7 +574,8 @@ export function diagnosticarPrueba(e: EntradaDiagnosticoPrueba): DiagnosticoCalc
     if (x.falta && !x.rotas.length) faltaEnTransmision(grafo, def, x.falta, marcas, candidatas);
   }
   usoDeActuadores(todos, def, t.actuadores ?? [], marcas, candidatas);
-  combustible(todos, def, hoja, t.sinCombustible ?? [], marcas, candidatas, sinCifra);
+  const noAndan = motoresPropios(todos, def, marcas, candidatas, propiosDePrueba);
+  combustible(todos, def, hoja, (t.sinCombustible ?? []).filter((uid) => !noAndan.has(uid)), marcas, candidatas, sinCifra);
   energia({ ...unido, piezas: unido.piezas.filter((p) => propias.has(p.uid)) }, def, hoja, marcas, candidatas, sinCifra);
   soltadas(todos, def, t.soltadas ?? [], marcas, candidatas);
   const hunde = candidataSeHunde(e.seHunde === undefined ? seHundeDePrueba : e.seHunde);

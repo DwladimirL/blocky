@@ -8,6 +8,7 @@ import type { Cifra, MejorSi, Sentido } from '../contratos/stats';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { configuracionDeMotor, esMotorCilindros, esTanque, litrosIniciales } from '../energia/combustible';
 import { gruposPorCable } from '../energia/red';
+import { cifrasDePieza, MOTIVO_CARGANDO, motivoSinFuerza } from '../motor-propio/puerto';
 import { grafoSinBridas } from '../transmision';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
@@ -66,7 +67,9 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
   const motores = grafo.piezas.filter((p) => esMotorCilindros(p.tipo, def));
   // F6 (D-47, D-63): cada motor armado a mano cuenta como un motor más, con las cifras de su configuración equivalente (uid: su primer cilindro).
   const armados = motoresArmados(grafoSinBridas(grafo), def).filter((m) => m.cilindros.length > 0);
-  if (motores.length === 0 && armados.length === 0) return hojaSin('no hay motor de cilindros');
+  // F24: el del taller de motores, con las cifras de allá; con ayuda eléctrica, las de los dos juntos.
+  const propios = grafo.piezas.filter((p) => p.motorPropio && def(p.tipo)?.categoria === 'motor-propio');
+  if (motores.length === 0 && armados.length === 0 && propios.length === 0) return hojaSin('no hay motor de cilindros');
 
   let cilindrada = 0;
   let par = 0;
@@ -97,7 +100,20 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
     consumo += r.consumoLh;
     porMotor.set(m.cilindros[0]!.cilindro, r.consumoLh);
   }
-  if (!hayCilindros) return hojaSin('el motor no tiene cilindros');
+  for (const p of propios) {
+    const c = cifrasDePieza(p);
+    if (!c || motivoSinFuerza(p) !== null) continue;
+    hayCilindros = true;
+    cilindrada += c.cilindradaCm3;
+    par += c.parMaxNm;
+    potencia += c.potenciaKW;
+    rpm = Math.min(rpm, c.rpmCorte);
+    consumo += c.gastoLh;
+    porMotor.set(p.uid, c.gastoLh);
+  }
+  // Una suma a la que le falta un motor sería otra cifra: mientras su código baja, no hay ninguna.
+  if (propios.some((p) => motivoSinFuerza(p) === MOTIVO_CARGANDO)) return hojaSin(MOTIVO_CARGANDO);
+  if (!hayCilindros) return hojaSin(propios.length ? motivoSinFuerza(propios[0]!)! : 'el motor no tiene cilindros');
 
   const litros = opciones.litros ?? litrosIniciales(grafo, def);
   const grupo = gruposPorCable(grafo);
@@ -115,7 +131,8 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
   const hayTanque = grafo.piezas.some((p) => esTanque(p.tipo, def) && gruposConMotor.has(grupo.get(p.uid)!));
   const sinTanque = [...gruposConMotor].some((g) => !grafo.piezas.some((p) => esTanque(p.tipo, def) && grupo.get(p.uid) === g));
 
-  const motivoCombustible = 'ningún tanque tiene cable a un motor de cilindros: sin combustible el motor da 0';
+  const soloPropios = motores.length === 0 && armados.length === 0;
+  const motivoCombustible = soloPropios ? 'ningún tanque tiene cable a tu motor: sin combustible no enciende' : 'ningún tanque tiene cable a un motor de cilindros: sin combustible el motor da 0';
   const restante = hayTanque ? [...litrosPorGrupo.values()].reduce((s, l) => s + l, 0) : null;
   let autonomia: number | null = null;
   let motivoAutonomia = motivoCombustible;
@@ -126,7 +143,7 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
     }
   }
 
-  return {
+  const hoja: HojaMotor = {
     cilindrada: cifra('cilindrada', cilindrada),
     parMotor: cifra('parMotor', par),
     potenciaMotor: cifra('potenciaMotor', potencia),
@@ -135,6 +152,8 @@ export function cifrasMotor(grafo: GrafoVehiculo, def: BuscarDef, opciones: Opci
     combustibleRestante: restante === null ? cifra('combustibleRestante', null, motivoCombustible) : cifra('combustibleRestante', restante),
     autonomiaCombustible: autonomia === null ? cifra('autonomiaCombustible', null, motivoAutonomia) : cifra('autonomiaCombustible', autonomia),
   };
+  if (soloPropios) for (const k of ['cilindrada', 'parMotor', 'potenciaMotor', 'rpmMotor', 'consumoMotor'] as const) hoja[k].queLaMueve += ' Tu motor se cambia en el taller de motores.';
+  return hoja;
 }
 
 /** Un cambio entre dos hojas del motor, para la vista previa ▲▼ (misma forma que `CambioStat`). */

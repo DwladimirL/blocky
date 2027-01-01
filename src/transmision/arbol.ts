@@ -52,7 +52,7 @@ interface Fuente {
   salidas: Uid[];
 }
 function fuentes(grafo: GrafoVehiculo, def: BuscarDef, llevanGiro: ReadonlyMap<Uid, Paso[]>): Fuente[] {
-  const r: Fuente[] = grafo.piezas.filter((p) => ['motor', 'motor-cilindros'].includes(def(p.tipo)?.categoria ?? '') && llevanGiro.has(p.uid)).map((p) => ({ motor: p.uid, salidas: [p.uid] }));
+  const r: Fuente[] = grafo.piezas.filter((p) => ['motor', 'motor-cilindros', 'motor-propio'].includes(def(p.tipo)?.categoria ?? '') && llevanGiro.has(p.uid)).map((p) => ({ motor: p.uid, salidas: [p.uid] }));
   // Las bridas no cuentan para reconocerlo: con ellas, el cigüeñal quedaría en un solo cuerpo con la caja y con el chasis que la sostiene.
   for (const m of motoresArmados(grafoSinBridas(grafo), def)) {
     const motor = m.cilindros[0]?.cilindro;
