@@ -12,3 +12,5 @@
 .bl-recuperar__botones .bl-boton { flex: 1 1 auto; min-height: var(--touch-min); }
 /* En teléfono la hoja va abajo, sobre la barra de herramientas, para no tapar el vehículo. */
 body[data-compacto] .bl-recuperar { top: auto; bottom: 84px; }
+/* Probar no es elegir: la hoja espera en el taller y no tapa el tablero. */
+[data-modo="manejo"] > .bl-recuperar { display: none; }

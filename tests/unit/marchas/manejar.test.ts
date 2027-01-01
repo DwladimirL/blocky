@@ -26,6 +26,26 @@ function camino(pct: number): EscenarioMundo {
   return { ...SUELO_CON_RAMPA, geometria: pct ? [suelo, cuesta] : [suelo] };
 }
 
+it('al salirse del mapa vuelve al inicio sin pasar de Manual a Automático (H11 de F24)', () => {
+  const corto = camino(0);
+  corto.geometria = [{ ...corto.geometria[0]!, medidas: [60, corto.geometria[0]!.medidas[1]!, 60] }];
+  const p = new Prueba(carroPesado(), corto);
+  p.s.marchas.pedir(1);
+  p.s.marchas.fijarModo('manual');
+  p.correr(1, 1);
+  const lejos = p.kmh;
+  expect(lejos).toBeGreaterThan(1);
+  let volvio = false;
+  for (let i = 0; i < 60 && !volvio; i++) {
+    const antes = p.kmh;
+    p.correr(0.5, 1);
+    volvio = p.kmh < antes - 10;
+  }
+  expect(volvio).toBe(true);
+  p.correr(0.5, 1);
+  expect(p.t).toMatchObject({ modo: 'manual', puesta: 1 });
+});
+
 class Prueba {
   readonly s: SesionPrueba;
   readonly cambios: { s: number; de: number; a: number; kmh: number }[] = [];

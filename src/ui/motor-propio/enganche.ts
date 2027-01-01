@@ -19,6 +19,7 @@ import type { GanchoMotor } from './gancho';
 import { hojaDonde, hojaPegar } from './hojas';
 import { conQue, cuantoSubir, mejorLugar, salidaDe, subido, zDeEmpuje } from './lugar';
 import { MandosDeMotor } from './manejo';
+import { MarcaJuntoAlMotor } from './marca';
 import { claseTamano } from '../clase-tamano';
 import { entero } from './numero';
 import { type EstadoMios, PaletaDeMotores } from './paleta';
@@ -109,7 +110,15 @@ export function engancharMotor(ctx: Contexto): GanchoMotor {
 
   // — La mano —
 
-  taller.alPonerMotor = alPonerMotor;
+  taller.alPonerMotor = (g, motor, d) => {
+    // M25: con el motor puesto, «Camino» y «Poner todo lo que falta» están a la vista; en el iPad de pie el panel podía estar plegado por el árbol o por la lista.
+    queueMicrotask(() => {
+      if (claseTamano() === 'M') ctx.arbol?.cerrar();
+      plegado = false;
+      ui.plegarPanel(false);
+    });
+    return alPonerMotor(g, motor, d);
+  };
   const enMano = (motor: MotorPropio): void => {
     const lleno = sinSitioParaMotores(grafo(), [{ motorPropio: motor }]);
     if (lleno) return ui.aviso(lleno, 'mal');
@@ -308,6 +317,7 @@ export function engancharMotor(ctx: Contexto): GanchoMotor {
   traerDatosSiHacen();
 
   return {
+    marca: new MarcaJuntoAlMotor(grafo, def, escena),
     tomar,
     placa,
     arreglar,

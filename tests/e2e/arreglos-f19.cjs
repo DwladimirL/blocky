@@ -108,12 +108,11 @@ async function probar(nav, t, carros) {
   await acelerar(1);
   afirmar(await hasta(AVISO), 'H2: al probar sale un aviso');
   const h2 = await leer(AVISO);
-  afirmar(/transmisión/.test(h2) && /Taller/.test(h2), `H2: «${h2}»`);
+  afirmar(/transmisión/.test(h2), `H2: «${h2}»`);
+  // El aviso ya no lleva su «Taller»: el de la barra es el único (BL-VR-55).
+  afirmar(!(await page.locator(`${AVISO} button >> visible=true`).count()), 'H2: el aviso no repite el botón «Taller»');
   await esperar(600);
   await foto('H2-prueba');
-  await tocar(`${AVISO} button`);
-  await page.waitForFunction(() => window.__blocky.estado().modo === 'taller', null, { timeout: 5000 }).catch(() => {});
-  afirmar((await modo()) === 'taller', 'H2: «Taller» del aviso vuelve al taller');
   await alTaller();
 
   // — H8 y H5: el carro completo —

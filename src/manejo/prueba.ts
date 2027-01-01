@@ -40,7 +40,7 @@ import { NOMBRE_DE_PAPEL, papelDeTipo } from '../contratos/motor-chico';
 import { cinematicasDeMotores, type CinematicaMotor, type EstadoMotorArmado } from './motor-armado';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
 import type { DanoDePrueba, ResumenDano } from '../contratos/dano';
-import { cerrarResumenDano, EVENTO_DANO_DE_PRUEBA, mostrarResumenDano } from '../ui/resumen-dano';
+import { cerrarResumenDano, mostrarResumenDano } from '../ui/resumen-dano';
 import type { AvisoBandaF13 } from '../ui/modo-escenario';
 import { cifrasEnElAgua, masaVehiculoKg, rpmQueLaMueve } from '../stats/agua';
 import { vehiculoUnido } from '../vehiculo/unido';
@@ -592,7 +592,7 @@ export class SesionPrueba {
       }
       else if (TEXTO_AVISO[a]) this.avisar(TEXTO_AVISO[a]);
       if (a === 'reaparicion-explosion' || a === 'reaparicion-borde') {
-        this.marchas.reiniciar();
+        this.marchas.reaparecer();
         this.grafoCombustible = this.unido;
         this.sueltaDelMotor = null;
         this.sueltasDelMotor = new Set();
@@ -1017,9 +1017,7 @@ export class SesionPrueba {
     // F13: al volver al taller con daño, su resumen (`Dano.md`); sin `?f13` no hay daño y no sale nada.
     if (this.opciones.f13 && typeof document !== 'undefined') {
       const { dano, resumen } = this.danoFinal;
-      const placa = mostrarResumenDano(dano, resumen, (uid) => this.nombrePieza(uid));
-      // F24 (D-207): con solo un motor roto no sale esa placa, que es la que le manda el daño al taller: se manda aquí.
-      if (!placa && dano.motoresRotos?.length) window.dispatchEvent(new CustomEvent(EVENTO_DANO_DE_PRUEBA, { detail: dano }));
+      mostrarResumenDano(dano, resumen, (uid) => this.nombrePieza(uid));
     }
     this.sim.liberar();
     this.escena.salirManejo();

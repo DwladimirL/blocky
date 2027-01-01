@@ -69,7 +69,7 @@ it('un motor que no se pudo leer se quita de su pieza, el resto abre igual y se 
   const r = leerVehiculoDePlano({ vehiculo: s }, existe);
   if (!r.ok) throw new Error(r.motivo);
   expect(r.grafo.piezas.length).toBe(antes);
-  expect(avisosDescartadosAlAbrir(r)).toEqual([expect.stringMatching(/^Un motor no se pudo leer/)]);
+  expect(avisosDescartadosAlAbrir(r)).toEqual([expect.stringMatching(/^Un motor de este carro no se pudo leer/)]);
 });
 
 describe('las teclas', () => {

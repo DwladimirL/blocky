@@ -67,3 +67,7 @@ body[data-tactil="si"] [data-tecla] { display: none; }
 .bl-mot-nitro[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .bl-mot-nitro[data-vacio] { opacity: 0.6; }
 #bl-app[data-nitro] .bl-boton--camara { display: none; }
+/* Con el aviso del motor a la vista, lo demás del HUD no lo repite con otras palabras (M19 a M23: una cosa a la vez). */
+[data-modo="manejo"][data-aviso-motor] :is(.bl-vuelo__alertas [data-tipo="rueda-patina"], .bl-diag-caja) { display: none; }
+/* «Encajó en…» y la pista de abajo comparten sitio: mientras está una, la otra espera. */
+#bl-app:has(.bl-mano:not([hidden]) > .bl-mano-placa) .bl-pista { visibility: hidden; }

@@ -175,6 +175,17 @@ async function probar(nav, t) {
     afirmar(/Falta el acople/.test(await page.evaluate(() => document.body.innerText)) && (await ve('[data-prueba*="camino"], .bl-camino')), `M25 (${modo}): el Camino se abre solo: falta el acople`);
     afirmar(await hasta(() => /512 hp · 611 N·m/.test(document.body.innerText) && /Enciende y suena, pero las ruedas no reciben fuerza/.test(document.body.innerText), 15000), `M25 (${modo}): con sus cifras, y qué pasa sin la transmisión`);
     if (!conTeclado) await foto('8a-falta-todo');
+    if (!conTeclado) {
+      // H5 de la revisión en vivo: el toque en el medio del motor recién puesto es del motor, no del acople que le sigue.
+      const cuantas = (await piezas()).length;
+      await elegirMotor();
+      afirmar((await piezas()).length === cuantas, `H5: tocar el motor en su centro no pone el acople (${cuantas} piezas)`);
+      await foto('8a-tocado');
+      // Elegido enseña sus cifras; soltarlo y volver a «Camino» es para seguir con la prueba, no un paso más de poner el motor.
+      await page.keyboard.press('Escape');
+      await esperar(300);
+      if (!(await boton(/^Poner todo lo que falta/).count())) await tocar(boton(/^Camino$/));
+    }
     if (conTeclado) await tecla('Shift+Q');
     else await paso(() => tocar(boton(/^Poner todo lo que falta/)));
     await esperar(600);
@@ -417,10 +428,25 @@ async function probar(nav, t) {
     afirmar(await hastaAviso('^Motor roto\\.'), `M21: ${await aviso()}`);
     await esperar(400);
     await foto('6d-roto');
+    afirmar(!(await ve('.bl-vuelo__alertas [data-tipo="rueda-patina"]')) && !(await ve('.bl-diag-caja')), 'H4: con el aviso del motor, el HUD no dice además que la rueda patina');
     const vistos = await page.evaluate(() => { cancelAnimationFrame(window.__mira); return window.__vistos; });
     const cerca = vistos.find((x) => /^Por romperse\./.test(x));
     afirmar(/^Por romperse\. \d+ de 7\d\d\d rpm: suelta el gas o sube la marcha\.$/.test(cerca ?? ''), `M20: antes avisó (${cerca ?? vistos.join(' | ')})`);
     await acelerar(0);
+    // H3: al volver de ver la repetición de la rotura, «Seguir» se puede tocar.
+    await page.keyboard.press('Shift+P');
+    if (!(await hasta(() => window.__blocky.repeticion?.abierta ?? !!document.querySelector('[data-prueba="repeticion-salir"]')?.checkVisibility(), 8000))) throw new Error('no abrió la repetición');
+    await esperar(400);
+    await tocar('[data-prueba="repeticion-salir"]');
+    await esperar(500);
+    const seguir = await page.evaluate(() => {
+      const b = [...document.querySelectorAll('button')].find((e) => e.checkVisibility() && /Seguir/.test(e.textContent));
+      const q = b?.getBoundingClientRect();
+      return q ? b.contains(document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)) : null;
+    });
+    await foto('6d-pausa');
+    afirmar(seguir === true, `H3: con «Motor roto» a la vista, «Seguir» queda al alcance del dedo (${seguir})`);
+    await tocar(boton(/Seguir/));
     await salir();
     afirmar(/1 motor roto/.test(await page.evaluate(() => document.body.innerText)), 'al volver, el daño cuenta «1 motor roto»');
     await elegirMotor();

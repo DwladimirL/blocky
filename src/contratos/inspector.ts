@@ -3,8 +3,8 @@
 import type { Uid } from './comunes';
 import type { GrafoVehiculo } from './vehiculo';
 
-/** Las secciones, en el orden en que salen. `resumen`: las cifras del vehículo, sin nada elegido. */
-export const SECCIONES_INSPECTOR = ['resumen', 'pieza', 'ver', 'aspecto', 'cifras', 'relaciones', 'medidas', 'pasos'] as const;
+/** Las secciones, en el orden en que salen. `motor`: el motor propio elegido (F24). `resumen`: las cifras del vehículo, sin nada elegido. */
+export const SECCIONES_INSPECTOR = ['motor', 'resumen', 'pieza', 'ver', 'aspecto', 'cifras', 'relaciones', 'medidas', 'pasos'] as const;
 export type IdSeccionInspector = (typeof SECCIONES_INSPECTOR)[number];
 
 /** Lo que el panel tiene delante. */

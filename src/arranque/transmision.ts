@@ -3,7 +3,7 @@
 // botones y la silueta ponen lo que falta. Las teclas y la placa de las marchas las engancha el bloque MANEJO donde vive la prueba (`entrada.fijarConsultaF19`, `mostrarEnAyuda('marchas')`).
 import type { Uid } from '../contratos/comunes';
 import { configALaMedida, impideColocar, type ArbolGiro } from '../contratos/transmision';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { alDiaTransmision } from '../editor/conectores/cadena';
 import { vistaDelCamino, type VistaCamino } from '../editor/conectores/camino';
 import { codigoMotorPropio } from '../motor-propio/puerto';
@@ -15,6 +15,7 @@ import { EL_PAPEL, textoAlUnir, textoDeAviso } from '../editor/conectores/textos
 import { DURACION_TOQUE_MS, MOVIMIENTO_TOQUE_PX } from '../editor/taller/tipos';
 import { arbolesDeGiro } from '../transmision';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
+import { gancho } from '../ui/motor-propio/gancho';
 import { MarcasCamino, PanelCamino, type MarcaEscena } from '../ui/panel-transmision';
 import { reparar } from '../vehiculo/dano';
 import type { FiltroCambio } from '../vehiculo/modelo';
@@ -161,11 +162,13 @@ export function registrarTransmision(ctx: Contexto): void {
   };
 
   let firmaDibujo = '';
+  let porPoner: readonly PiezaColocada[] = [];
   const dibujar = (): void => {
     const g = grafo();
     const enMano = enTaller() ? taller.transmisionEnMano : null;
     const hay = new Set(g.piezas.map((p) => p.uid));
     const nuevas = vista && !enMano && !conKit() && enTaller() && loQueFalta?.de === g ? loQueFalta.grafo.piezas.filter((p) => !hay.has(p.uid)) : [];
+    porPoner = nuevas;
     const suya = elegida();
     const atraves = enMano ? [enMano.pieza] : suya && vista?.filas.some((f) => f.uid === suya && f.papel !== 'motor' && f.papel !== 'ruedas') ? [suya] : [];
     const puestas = atraves.map((u) => (enMano?.grafo ?? g).piezas.find((p) => p.uid === u));
@@ -179,7 +182,7 @@ export function registrarTransmision(ctx: Contexto): void {
     const aviso = enMano?.dice?.aviso;
     const enEscena: MarcaEscena[] = enTaller()
       ? [
-          ...nuevas.map((p) => ({ e: 'falta' as const, punto: p.posicion })),
+          ...nuevas.map((p) => ({ e: 'falta' as const, punto: p.posicion, falta: p })),
           ...(aviso?.codigo === 'angulo' ? puestas.flatMap((p) => (p ? [{ e: impideColocar(aviso) ? ('rota' as const) : ('avisa' as const), punto: p.posicion, cifra: `${Math.round(aviso.grados)}°` }] : [])) : []),
           ...(vista?.filas ?? []).flatMap((f) => {
             const p = f.e === 'avisa' || f.e === 'rota' ? g.piezas.find((x) => x.uid === f.uid) : undefined;
@@ -220,6 +223,8 @@ export function registrarTransmision(ctx: Contexto): void {
       abajo = null;
       if (!de || e.pointerId !== de.id || Math.hypot(e.clientX - de.x, e.clientY - de.y) > MOVIMIENTO_TOQUE_PX || performance.now() - de.t > DURACION_TOQUE_MS) return;
       if (!escena.transmision.silueta.tocar(e.clientX, e.clientY, escena.rayoPantalla(e.clientX, e.clientY), (p) => escena.aPantalla(p), null)?.directa) return;
+      // Sobre el motor, el toque es suyo y lo elige: para poner lo que falta, ahí está el «+».
+      if (vista?.motor && gancho.de?.marca.toca(vista.motor, porPoner, e.clientX, e.clientY)) return;
       e.stopPropagation();
       escena.lienzo.dispatchEvent(new PointerEvent('pointercancel', { pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true, bubbles: true, clientX: e.clientX, clientY: e.clientY }));
       poner(false);
@@ -260,7 +265,8 @@ export function registrarTransmision(ctx: Contexto): void {
       mano = firma;
       dibujar();
     }
-    marcas.seguir((p) => escena.aPantalla(p), raiz.clientWidth - escena.zonaReservada.derecha);
+    const [motor, marca] = [vista?.motor, gancho.de?.marca];
+    marcas.seguir((p) => escena.aPantalla(p), raiz.clientWidth - escena.zonaReservada.derecha, motor && marca ? (p) => marca.lugar(motor, p) : undefined);
   };
   requestAnimationFrame(cuadro);
   const repintar = () => {

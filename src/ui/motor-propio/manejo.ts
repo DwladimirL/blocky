@@ -3,6 +3,7 @@
 import type { Contexto } from '../../arranque/contexto';
 import type { EstadoMotorPropio, MotorPropio } from '../../contratos/motor-propio';
 import type { Uid } from '../../contratos/comunes';
+import type { TelemetriaTransmision } from '../../contratos/transmision';
 import { enlazarBotonMantenido } from '../../entrada/controles-tactiles';
 import type { SesionPrueba } from '../../manejo/prueba';
 import type { CifrasMotorPropio } from '../../motor-propio/puerto';
@@ -22,6 +23,11 @@ export function barraDeVueltas(rpm: number, corte: number, aguanta: number | nul
   const tope = Math.max(corte, aguanta ?? corte) * 1.08;
   const pct = (n: number) => Math.round(Math.min(1, Math.max(0, n / tope)) * 1000) / 10;
   return { llena: pct(rpm), marca: pct(corte), pasa: rpm >= corte };
+}
+
+/** En Auto la caja sube sola: «En el corte» solo tiene algo que decir si ya no le queda marcha, o en reversa. Pura. */
+export function subeSola(t: Pick<TelemetriaTransmision, 'falta' | 'modo' | 'puesta' | 'marchas'> | undefined): boolean {
+  return !!t && !t.falta && t.modo === 'automatico' && t.puesta >= 0 && t.puesta < t.marchas;
 }
 
 export class MandosDeMotor {
@@ -76,11 +82,18 @@ export class MandosDeMotor {
     this.puesto = null;
   }
 
+  /** El aviso de ahora. Mientras dice algo del motor, lo de la rueda que patina no sale además en el HUD ni en su banda (`motor-propio.css`): una cosa a la vez. */
   aviso(prueba: SesionPrueba, motores: readonly EstadoMotorPropio[], deTransmision: AvisoTransmision | null): AvisoTransmision | null {
+    const a = this.elMasUrgente(prueba, motores, deTransmision);
+    this.ctx.raiz.toggleAttribute('data-aviso-motor', motores.length > 0 && a !== null);
+    return a;
+  }
+
+  private elMasUrgente(prueba: SesionPrueba, motores: readonly EstadoMotorPropio[], deTransmision: AvisoTransmision | null): AvisoTransmision | null {
     this.otraPrueba(prueba);
     if (!motores.length) return deTransmision;
     const t = (prueba.telemetria.transmisiones ?? []).find((x) => x.marchas > 0);
-    const corta = motores.some((e) => e.estado === 'encendido' && (e.cortando || e.rpm >= (this.deMotor(e.pieza).cifras?.rpmCorte ?? Infinity)));
+    const corta = !subeSola(t) && motores.some((e) => e.estado === 'encendido' && (e.cortando || e.rpm >= (this.deMotor(e.pieza).cifras?.rpmCorte ?? Infinity)));
     this.enCorte = corta ? this.enCorte + 1 : 0;
     const irrompible = this.ctx.pruebaGrafo?.irrompible === true;
     const avisos = motores.flatMap((e) => {
