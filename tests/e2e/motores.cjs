@@ -437,17 +437,8 @@ async function nueva(navegador, viewport, mas = {}) {
       afirmar((await p.textContent('#mj-manejo')) === 'Directo' && /^Directo/.test(await p.textContent('#mj-dice')), 'M cambia de «Piloto» a «Directo» y lo dice');
       await p.keyboard.press('Escape');
       afirmar(await p.isChecked('[name=mj-manejo][value=directo]'), 'y en los ajustes queda escogido');
+      afirmar((await p.isDisabled('[name=mj-manejo][value=manual]')) && /pide un ratón/.test(await p.textContent('[data-nota=manejo]')), 'sin ratón, «Manual» sale apagado y dice por qué');
       await p.keyboard.press('Escape');
-
-      // «Manual»: un clic en la pista le da el ratón al volante; soltarlo pone todo en 0.
-      await p.keyboard.press('KeyM');
-      await p.mouse.click(450, 260);
-      afirmar(await pasa(() => document.querySelector('#mj-manejo').textContent === 'Manual' && !!document.pointerLockElement, 5000), 'en «Manual», un clic en la pista toma el ratón');
-      const timon = () => p.evaluate(() => parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0);
-      await p.mouse.move(250, 260, { steps: 4 });
-      afirmar(await pasa(() => (parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0) < -1, 5000), `y a la izquierda gira a la izquierda (${await timon()} %)`);
-      await p.evaluate(() => document.exitPointerLock());
-      afirmar(await pasa(() => /Ratón suelto/.test(document.querySelector('#mj-toma').textContent) && Math.abs(parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, ''))) < 0.1, 5000), 'al soltarlo, el volante vuelve al centro');
 
       // Con el dedo salen los pedales y el volante; en ningún tamaño se enciman ni quedan chicos.
       await p.touchscreen.tap(450, 300);
@@ -486,6 +477,24 @@ async function nueva(navegador, viewport, mas = {}) {
       await entra();
       await p.keyboard.press('Escape');
       afirmar(await p.isChecked('[name=mj-guia][value=nada]'), `la segunda vez la pista ya está armada (${((Date.now() - t) / 1000).toFixed(1)} s) y recuerda los ajustes`);
+      await ctx.close();
+    }
+
+    // «Manual»: un clic en la pista le da el ratón al volante; soltarlo pone todo en 0. Sin toque: el navegador de pruebas, con toque, dice que no hay ratón.
+    {
+      const { ctx, p } = await nueva(navegador, { width: 900, height: 600 }, { serviceWorkers: 'block', hasTouch: false });
+      await p.addInitScript(() => localStorage.setItem('blocky.motores.manejar', JSON.stringify({ manejo: 'manual' })));
+      await p.goto(URL);
+      await p.click('[data-a=manejar]');
+      await p.waitForFunction(() => document.querySelector('#mj-carga')?.hidden, null, { timeout: 90000 });
+      const pasa = (que, ms = 5000) => p.waitForFunction(que, null, { timeout: ms }).then(() => true, () => false);
+      await p.mouse.click(450, 260);
+      afirmar(await pasa(() => document.querySelector('#mj-manejo').textContent === 'Manual' && !!document.pointerLockElement, 5000), 'en «Manual», un clic en la pista toma el ratón');
+      const timon = () => p.evaluate(() => parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0);
+      await p.mouse.move(250, 260, { steps: 4 });
+      afirmar(await pasa(() => (parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0) < -1, 5000), `y a la izquierda gira a la izquierda (${await timon()} %)`);
+      await p.evaluate(() => document.exitPointerLock());
+      afirmar(await pasa(() => /Ratón suelto/.test(document.querySelector('#mj-toma').textContent) && Math.abs(parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, ''))) < 0.1, 5000), 'al soltarlo, el volante vuelve al centro');
       await ctx.close();
     }
 
