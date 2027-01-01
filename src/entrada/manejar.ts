@@ -1,6 +1,6 @@
 // Nodo `entrada-controles` · «Manejar» (F21): teclado, mando y dedos → las mismas acciones y los mismos tres ejes: gas y freno de 0 a 1, y volante de −1 (derecha) a 1 (izquierda).
 // Una tecla solo sabe estar o no estar: aquí se vuelve un pie que aprieta y unas manos que giran poco a poco. Al perder el foco o levantar el dedo, todo vuelve a 0.
-import { BOTON, PALANCA, gatillo, mandoDe, marcasDe, nombreBoton, palanca, type BotonMando } from './manejar-mando';
+import { BOTON, PALANCA, SENSIBLE_NORMAL, gatillo, mandoDe, marcasDe, nombreBoton, palanca, type Apretado, type BotonMando, type Sensible } from './manejar-mando';
 
 export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'manejo' | 'ajustes';
 export type EjeManejar = 'gas' | 'freno' | 'volante';
@@ -115,12 +115,15 @@ export class EntradaManejar {
   /** Por dónde va el volante de la palanca, y cómo dice el navegador que se llama el mando. */
   private timonMando = 0;
   private idMando = '';
+  /** Cuánto responden la palanca y los gatillos; y lo que marcan crudos, para enseñarlo en Ajustes. */
+  sensible: Sensible = SENSIBLE_NORMAL;
+  readonly crudo: Sensible = { palanca: 0, gas: 0, freno: 0 };
   /** Con qué se manejaba antes de tomar el mando. */
   private sinMando: Exclude<Medio, 'mando'> = 'teclas';
   private quita: (() => void) | null = null;
 
   /** `alCambiar`: se pasó de teclas a dedos, por ejemplo, y los controles de la pantalla son otros. */
-  constructor(private readonly accion: (a: AccionManejar) => void, private readonly alCambiar: (m: Medio) => void = () => {}, medio: Medio = 'teclas', private readonly mandos: () => readonly (Gamepad | null)[] = () => navigator.getGamepads?.() ?? []) {
+  constructor(private readonly accion: (a: AccionManejar) => void, private readonly alCambiar: (m: Medio) => void = () => {}, medio: Medio = 'teclas', private readonly mandos: () => readonly (Apretado | null)[] = () => navigator.getGamepads?.() ?? []) {
     this.medio = medio;
   }
 
@@ -248,13 +251,16 @@ export class EntradaManejar {
     }
     const puesto = (b: BotonMando) => p.buttons[BOTON[b]]?.pressed ?? false;
     if (p.id !== this.idMando) {
+      const otro = !this.idMando || marcasDe(p.id) !== marcasDe(this.idMando);
       this.idMando = p.id;
-      if (this.medio === 'mando') this.alCambiar('mando');
+      if (otro && this.medio === 'mando') this.alCambiar('mando');
     }
-    const [gas, freno] = [gatillo(p.buttons[BOTON.gas]!.value), gatillo(p.buttons[BOTON.freno]!.value)];
-    const x = p.axes[0] ?? 0;
+    const { crudo, sensible } = this;
+    const x = (crudo.palanca = p.axes[0] ?? 0);
+    const gas = gatillo((crudo.gas = p.buttons[BOTON.gas]!.value), 'gas', sensible.gas);
+    const freno = gatillo((crudo.freno = p.buttons[BOTON.freno]!.value), 'freno', sensible.freno);
     // Conectado pero quieto no le quita el carro al teclado.
-    if (Math.abs(x) > PALANCA.toma || gas > 0.1 || freno > 0.1 || puesto('mano') || puesto('nitro')) this.usa('mando');
+    if (Math.abs(x) > PALANCA.toma || crudo.gas > 0.12 || crudo.freno > 0.12 || puesto('mano') || puesto('nitro')) this.usa('mando');
     for (const b of DE_UNA) {
       const si = puesto(b);
       if (si && !this.apretados.has(b)) {
@@ -267,7 +273,7 @@ export class EntradaManejar {
       this.timonMando = 0;
       return null;
     }
-    this.timonMando += (palanca(x, this.modo, kmh) - this.timonMando) * (this.modo === 'directo' ? 1 : 1 - Math.exp(-dt / PALANCA.calmaS));
+    this.timonMando += (palanca(x, this.modo, kmh, sensible.palanca) - this.timonMando) * (this.modo === 'directo' ? 1 : 1 - Math.exp(-dt / PALANCA.calmaS));
     return { gas, freno, volante: this.timonMando, nitro: puesto('nitro'), mano: puesto('mano') };
   }
   /** Cómo se llama ese botón en el mando que se está usando. */
@@ -275,7 +281,7 @@ export class EntradaManejar {
     return nombreBoton(this.idMando, b);
   }
 
-  /** Si el mando conectado trae gatillos con resistencia. */
+  /** Si el mando conectado es el de los gatillos con resistencia: ese, con permiso, se maneja directo. */
   get gatillosDuros(): boolean {
     const p = mandoDe(this.mandos());
     return !!p && marcasDe(p.id) === 'figuras-nuevo';
@@ -283,7 +289,7 @@ export class EntradaManejar {
 
   /** El mando conectado, si sabe temblar. En iPad y en Firefox, ninguno. */
   private get motores(): Tembloroso | null {
-    const v = (mandoDe(this.mandos()) as (Gamepad & { vibrationActuator?: Tembloroso | null }) | null)?.vibrationActuator;
+    const v = (mandoDe(this.mandos()) as (Apretado & { vibrationActuator?: Tembloroso | null }) | null)?.vibrationActuator;
     return v?.playEffect ? v : null;
   }
   /** `true` si el mando conectado puede temblar aquí, `false` si no, y `null` sin mando. */
