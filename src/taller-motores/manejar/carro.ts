@@ -53,6 +53,9 @@ const PASTO = { agarra: 0.45, frenaG: 0.12 };
 /** Ancho del piano, por fuera de la raya. */
 export const PIANO_M = 0.9;
 const VIA_M = 1.6;
+/** De su centro a su costado, y lo que le hace la baranda: cuánto rebota y cuánto frena al rasparla. */
+const COSTADO_M = 0.95;
+const BARANDA = { rebota: 0.22, raspa: 0.35 };
 /** Cada esquina del carro sobre su resorte: las veces que rebota por segundo y qué parte del vaivén se come en cada una. */
 const RESORTE_HZ = 2.1;
 const AMORTIGUA = 0.32;
@@ -87,6 +90,8 @@ export class CarroEnPista {
   piso: Piso = 'asfalto';
   /** El golpe de la suspensión que falta oír, de 0 a 1: quien lo lee lo pone en 0. */
   golpe = 0;
+  /** ¿Va raspando la baranda? Positivo por la izquierda, negativo por la derecha, 0 si no. */
+  raspa = 0;
   /** Lo que sube la carrocería sobre sus resortes, en metros. */
   altoM = 0;
   readonly peso: PesoCarro;
@@ -116,7 +121,7 @@ export class CarroEnPista {
   poner(sM: number, xM = 0, velMs = 0): void {
     this.sM = sM;
     this.xM = xM;
-    this.desvia = this.ladoMs = this.giraRadS = this.volante = this.ruedasRad = this.colaAntes = this.seVa = 0;
+    this.desvia = this.ladoMs = this.giraRadS = this.volante = this.ruedasRad = this.colaAntes = this.seVa = this.raspa = 0;
     this.marcha.velMs = velMs;
     this.pista.punto(sM, this.punto);
   }
@@ -209,12 +214,13 @@ export class CarroEnPista {
     this.xM += (v * Math.sin(this.desvia) + this.ladoMs * Math.cos(this.desvia)) * dt;
     this.desvia += (this.giraRadS - p.curva * avanza) * dt;
     this.sM += avanza * dt;
+    this.baranda(v);
     this.peso.avanzar(dt, { ejeG, ladoG: this.ladoG });
 
     // — Lo que le toca al tren: cuánto pesan las ruedas que empujan, descontado lo que gastan en doblar, y cuánto frenan la cuesta y la curva —
     const gastan = Math.max(0.15, Math.sqrt(Math.max(0, 1 - (0.95 * parteA) ** 2)));
     tren.pisa = (this.carga * (cuatro ? 1 : atras) * gastan * mu) / this.c.agarre;
-    tren.jalaN = masaKg * G * p.cuesta + fD * Math.sin(this.ruedasRad) - masaKg * this.ladoMs * this.giraRadS + (this.piso === 'pasto' && v > 0.5 ? PASTO.frenaG * pesoN : 0) + (pasa > 0 ? 0.2 * mu * pesoN * Math.min(1, pasa / 0.1) : 0);
+    tren.jalaN = masaKg * G * p.cuesta + fD * Math.sin(this.ruedasRad) - masaKg * this.ladoMs * this.giraRadS + (this.piso === 'pasto' && v > 0.5 ? PASTO.frenaG * pesoN : 0) + (pasa > 0 ? 0.2 * mu * pesoN * Math.min(1, pasa / 0.1) : 0) + (this.raspa && v > 0.5 ? BARANDA.raspa * pesoN : 0);
 
     // — Los pedales, con quien los cuida —
     const libre = a.patinaMs === null ? Infinity : a.patinaMs + a.patinaPorMs * v;
@@ -224,6 +230,28 @@ export class CarroEnPista {
     // El antibloqueo frena hasta donde agarran las llantas, y en curva guarda para doblar.
     m.freno = Math.min(1, this.freno * mu * this.carga * 0.95 * Math.max(0.35, Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(parteD)) ** 2 * 0.8))));
     m.avanzar(dt);
+  }
+
+  /** La baranda no lo deja pasar: le quita lo que llevaba hacia ella, lo empareja con la pista y lo frena. */
+  private baranda(v: number): void {
+    const tope = this.pista.paredM(this.sM) - COSTADO_M;
+    const lado = Math.sign(this.xM);
+    this.raspa = 0;
+    if (Math.abs(this.xM) < tope) return;
+    this.xM = lado * tope;
+    const [c, s] = [Math.cos(this.desvia), Math.sin(this.desvia)];
+    const hacia = lado * (v * s + this.ladoMs * c);
+    if (hacia <= 0) return;
+    this.raspa = lado;
+    this.golpe = Math.max(this.golpe, limita((hacia - 0.4) / 5, 0, 1));
+    // Un roce sigue de largo; de frente, se queda casi parado.
+    const sigue = Math.max(0, v * c - this.ladoMs * s - 0.5 * hacia);
+    this.desvia *= hacia > 1 ? 0.35 : 0.98;
+    this.giraRadS *= hacia > 1 ? 0.3 : 0.9;
+    const [c2, s2] = [Math.cos(this.desvia), Math.sin(this.desvia)];
+    const vuelve = -lado * BARANDA.rebota * hacia;
+    this.ladoMs = vuelve * c2 - sigue * s2;
+    if (hacia > 1) this.marcha.velMs = Math.max(0, sigue * c2 + vuelve * s2);
   }
 
   private rebota = 0;

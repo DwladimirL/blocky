@@ -178,6 +178,9 @@ export class Marcha {
     if (this.marcha > c.marchas.length) this.marcha = c.marchas.length;
     if (this.haciaMarcha > c.marchas.length) this.haciaMarcha = c.marchas.length;
     if (!this.r.enciende && this.estado === 'encendido') this.apagar();
+    // Y al revés: uno rápido puesto en lugar de uno lento no se ahoga porque el otro giraba despacio, ni hereda su interruptor apretado.
+    if (!esGiratoria(c)) this.callada = false;
+    if (this.estado === 'encendido') this.rpm = Math.max(this.rpm, this.r.rpmRalenti * 0.7);
     return this.r;
   }
 

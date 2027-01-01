@@ -2,6 +2,8 @@
 // como piden Safari y Chrome.
 import urlProcesador from './procesador.worklet.ts?worker&url';
 import { CLAVES_CAPA } from './capas';
+import { Pista } from './manejar/pista';
+import { SonidoCamino, type EstadoCamino } from './manejar/sonido-camino';
 import { Sintetizador, type ConfigSonido, type EstadoSonido, type GolpeSonido } from './sintesis';
 
 export type Lugar = 'aire' | 'garaje' | 'tunel';
@@ -11,6 +13,7 @@ interface Motor {
   config(c: ConfigSonido): void;
   estado(e: EstadoSonido): void;
   golpe(g: GolpeSonido): void;
+  camino(e: EstadoCamino | null): void;
   /** Pide, o deja de pedir, lo fuerte que suena cada capa. */
   mide(si: boolean, aqui: (v: Float32Array) => void): void;
 }
@@ -119,6 +122,7 @@ export class SonidoMotor {
           config: (config) => nodo.port.postMessage({ config }),
           estado: (estado) => nodo.port.postMessage({ estado }),
           golpe: (golpe) => nodo.port.postMessage({ golpe }),
+          camino: (camino) => nodo.port.postMessage({ camino }),
           mide: (mide, aqui) => {
             nodo.port.onmessage = (e: MessageEvent<Float32Array>) => aqui(e.data);
             nodo.port.postMessage({ mide });
@@ -134,10 +138,20 @@ export class SonidoMotor {
   private respaldo(ac: AudioContext, destino: AudioNode): Motor {
     const s = new Sintetizador(ac.sampleRate);
     const nodo = ac.createScriptProcessor(1024, 0, 2);
-    nodo.onaudioprocess = (e) => s.procesar(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1));
+    let camino: SonidoCamino | null = null;
+    let manejando = false;
+    nodo.onaudioprocess = (e) => {
+      const [l, r] = [e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)];
+      s.procesar(l, r);
+      if (manejando) camino!.procesar(l, r);
+    };
+    const poner = (e: EstadoCamino | null) => {
+      manejando = e !== null;
+      if (e) (camino ??= new SonidoCamino(ac.sampleRate, new Pista())).fijar(e);
+    };
     nodo.connect(destino);
     this.modo = 'respaldo';
-    return { config: (c) => s.configurar(c), estado: (e) => s.fijar(e), golpe: (g) => s.golpe(g), mide: (si, aqui) => ((s.mide = si), aqui(s.medidas)) };
+    return { config: (c) => s.configurar(c), estado: (e) => s.fijar(e), golpe: (g) => s.golpe(g), camino: poner, mide: (si, aqui) => ((s.mide = si), aqui(s.medidas)) };
   }
 
   configurar(c: ConfigSonido): void {
@@ -151,6 +165,15 @@ export class SonidoMotor {
 
   golpe(g: GolpeSonido): void {
     this.motor?.golpe(g);
+  }
+
+  private enPista = false;
+  /** En la pista el eco lo pone cada lugar por donde pasa: el del taller se quita. `null`: de vuelta al banco. */
+  manejar(e: EstadoCamino | null): void {
+    this.motor?.camino(e);
+    if (this.enPista === (e !== null)) return;
+    this.enPista = e !== null;
+    this.ponerLugar(this.lugar);
   }
 
   /** Lo fuerte que suena cada capa, en energía y en el orden de `CLAVES_CAPA`. */
@@ -170,8 +193,9 @@ export class SonidoMotor {
     this.lugar = l;
     if (!this.ac || !this.conv || !this.mojado || !this.seco) return;
     this.conv.buffer = eco(this.ac, LUGARES[l]);
-    this.mojado.gain.value = LUGARES[l].mezcla;
-    this.seco.gain.value = 1 - 0.35 * LUGARES[l].mezcla;
+    const mezcla = this.enPista ? 0 : LUGARES[l].mezcla;
+    this.mojado.gain.value = mezcla;
+    this.seco.gain.value = 1 - 0.35 * mezcla;
   }
 
   /** Lo que suena ahora: los decibeles de cada frecuencia y la onda de donde salen; `null` si aún no hay salida. El analizador nace la primera vez que alguien lo pide. */

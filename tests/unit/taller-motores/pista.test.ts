@@ -12,6 +12,7 @@ const pista = new Pista();
 /** Un patio de asfalto tan ancho que nadie llega a la orilla, para probar derrapes. */
 class Patio extends Pista {
   override readonly anchoM = 2000;
+  override paredM = () => Infinity;
 }
 const patio = new Patio();
 const metros = Array.from({ length: Math.floor(pista.largoM) }, (_, s) => s);
@@ -222,5 +223,36 @@ describe('el carro en la pista', () => {
     expect(frena(0, 1.25)).toBeCloseTo(29 / (1.25 * 0.95 * 9.81), 0);
     expect(frena(0, 0.75)).toBeGreaterThan(frena(0, 1.25) * 1.3);
     expect(frena(8, 1.25)).toBeGreaterThan(frena(0, 1.25) * 1.3);
+  });
+
+  it('la baranda lo para: no la cruza, un roce lo frena poco y de frente lo deja casi parado', () => {
+    const choca = (desvia: number) => {
+      const { k, m } = carro();
+      k.poner(150, 4, 40);
+      k.desvia = desvia;
+      let golpe = 0;
+      let lejos = 0;
+      for (let i = 0; i < 60; i++) {
+        k.avanzar(1 / 60);
+        golpe = Math.max(golpe, k.golpe);
+        k.golpe = 0;
+        lejos = Math.max(lejos, Math.abs(k.xM));
+      }
+      expect(lejos).toBeLessThanOrEqual(pista.paredM(k.sM) - 0.9);
+      expect(Number.isFinite(m.velMs + k.desvia + k.ladoMs)).toBe(true);
+      return { v: m.velMs, golpe };
+    };
+    const [roce, frente] = [choca(0.06), choca(1.2)];
+    expect(roce.v).toBeGreaterThan(28);
+    expect(frente.v).toBeLessThan(15);
+    expect(frente.golpe).toBeGreaterThan(roce.golpe);
+  });
+
+  it('en el puente y en el túnel la orilla queda más cerca', () => {
+    const en = (lugar: string) => metros.filter((s) => pista.en(s).lugar === lugar).map((s) => pista.paredM(s));
+    expect(Math.max(...en('puente'))).toBeLessThan(6);
+    expect(Math.max(...en('tunel'))).toBeLessThan(6.3);
+    expect(Math.min(...en('losas'))).toBeCloseTo(6.9, 1);
+    expect(Math.min(...metros.map((s) => pista.paredM(s)))).toBeGreaterThan(pista.anchoM / 2 + 0.9);
   });
 });

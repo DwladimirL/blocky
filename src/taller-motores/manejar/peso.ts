@@ -39,9 +39,13 @@ export function usoLlantas(e: Empuje, agarre: number, patinaMs = 0): { delante: 
   };
 }
 
-class Muelle {
+/** Algo que llega tarde a donde lo mandan, se pasa un poco y se asienta. */
+export class Muelle {
   x = 0;
   private v = 0;
+  quieto(): void {
+    this.x = this.v = 0;
+  }
   paso(dt: number, meta: number, hz: number): void {
     const w = 2 * Math.PI * hz;
     for (let q = Math.max(1, Math.ceil(dt / 0.005)), h = dt / q; q > 0; q--) {
