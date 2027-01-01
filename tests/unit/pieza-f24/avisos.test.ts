@@ -79,3 +79,11 @@ it('H4 de la revisión en vivo: en Auto no pide soltar el gas mientras quede mar
   expect([t(0), t(1), t(6)]).toEqual([true, true, true]);
   expect([t(7), t(-1), t(3, 'manual'), subeSola(undefined)]).toEqual([false, false, false, false]);
 });
+
+it('H9: rebotando en el corte (ruedas patinando con mucho nitroso), un golpe de empuje no es «Por romperse» hasta que el daño se acumula', () => {
+  const golpe = (dano: number) => con({ rpm: 7150, dano, esfuerzo: { uso: 27 / 22, cifras: { que: 'empuje en los pistones', valor: 27, limite: 22, unidad: 'bar' } } as EstadoMotorPropio['esfuerzo'] });
+  expect(dice(golpe(0.1), { enCorte: true })).toBe('corte | En el corte. A 7200 rpm no sube más: suelta el gas.');
+  expect(dice(golpe(0.3), { enCorte: true })).toMatch(/^cerca \| Por romperse/);
+  expect(avisoDelMotor(golpe(0.1), nada)).toBeNull();
+  expect(dice({ ...golpe(0.1), rpm: 4000 })).toMatch(/^cerca \| Por romperse/);
+});
