@@ -7,8 +7,9 @@ import type { AccionesEntrada } from '../../contratos/entrada';
 import { PASO_HONDO_MM } from '../../contratos/entrada';
 import type { IdCara, MallaPieza } from '../../contratos/malla';
 import { MM_POR_M, volumenMallaMm3 } from '../../contratos/malla';
-import type { ContornoPendiente, FormaRasgo, PlanoCara, PuntoCara, Rasgo } from '../../contratos/rasgos';
-import { CIERRE_CONTORNO_PX, HONDO_INICIAL_MM, MAX_BARRAS_REJILLA, MAX_RASGOS_POR_PIEZA, MEDIDA_MIN_RASGO_MM, huellaDeMalla, nombreDeRasgo } from '../../contratos/rasgos';
+import { pasosDePieza, type PasoPieza } from '../../contratos/pasos';
+import type { ContornoPendiente, FormaRasgo, ParteDibujo, PlanoCara, PuntoCara, Rasgo } from '../../contratos/rasgos';
+import { CIERRE_CONTORNO_PX, HONDO_INICIAL_MM, MAX_BARRAS_REJILLA, MAX_RASGOS_POR_PIEZA, MEDIDA_MIN_RASGO_MM, huellaDeMalla, mismoDibujo, nombreDeRasgo } from '../../contratos/rasgos';
 import type { IdAsaRasgo } from '../../contratos/seleccion';
 import { asasDeRasgo, esMoldeable } from '../../contratos/seleccion';
 import type { DefinicionPieza } from '../../contratos/catalogo';
@@ -40,7 +41,8 @@ import { masaKg, volumenM3 } from '../../vehiculo/geometria';
 import type { ModeloVehiculo } from '../../vehiculo/modelo';
 import type { Escena } from '../../render/escena';
 import type { EditorSeleccion, ResultadoAccion } from '../seleccion';
-import { conHondo, dibujosDe, dibujosFundidos, grafoConDibujos, nombrePasoDibujo, piezaConDibujos, textoHondo, textoMedida, type ClaseCambio } from './cambio';
+import { carasDePasos, listaDe, mallaHasta } from '../pasos';
+import { conHondo, dibujosALaVista, dibujosFundidos, grafoConDibujos, nombrePasoDibujo, pasosConDibujos, piezaConDibujos, textoHondo, textoMedida, type ClaseCambio } from './cambio';
 import { caraDePlano, carasDeFrente, carasParaRecorrer, centroDeContorno, contornoEnPlano, dentroDeVueltas, ladoDeCara, seSaleDeCara } from './cara';
 import {
   AJUSTES_INICIALES,
@@ -62,6 +64,7 @@ import {
 } from './gestos';
 import { lugarDeAsas, type Px } from './asas';
 import { alturaDeRayo, caraBajoRayo, deLadoGrados, direccionEnVehiculo, enVehiculoM, rayoEnPieza, uvDeRayo, type Rayo } from './marco';
+import { cambiarConCotas, cotaDeTamano, jalarConCotas, juntarDibujos, MedidasDibujo, repartirCotas, seJala, sinMedida, type EstadoMedidas, type DibujoDeCara } from './medidas';
 import { ContornosPendientes, listaParaNombrar } from './pendientes';
 import { piezaNuevaDeDibujo } from './pieza-nueva';
 import type { MallaDibujada } from '../../render/malla-dibujada';
@@ -108,6 +111,7 @@ interface GestoTrazo {
   puntos: PuntoCara[];
   px: [number, number];
   movido: boolean;
+  dedo: boolean;
   /** La cara no sirve: por qué, con el lugar. */
   falla: FallaRasgos | null;
 }
@@ -138,6 +142,8 @@ interface GestoAsa {
   vista: number;
   /** Lo que se ve salió del molde de un dibujo tallado con el CSG: con el dedo quieto se rehace entera, por si ahí no cabe. */
   porRepasar: boolean;
+  /** Con medidas en la cara (F23), todos sus dibujos como van quedando: jalar uno puede mover otros. */
+  grupo: DibujoDeCara | null;
 }
 interface GestoToque {
   tipo: 'toque';
@@ -171,6 +177,9 @@ export interface PreviaDibujo {
 
 const MOVIMIENTO_PX = 5;
 const TOQUE_PX = 8;
+/** A menos de esto de un borde, el toque es del borde. */
+const LADO_RATON_PX = 10;
+const LADO_DEDO_PX = 20;
 const TOQUE_MS = 350;
 /** Desde este ángulo la cara se ve tan de lado que se ofrece mirarla de frente (`DibujarEnCara.md`, 7). */
 export const DE_LADO_GRADOS = 65;
@@ -187,6 +196,10 @@ const medir = (nombre: 'bl:dibujar-previa' | 'bl:dibujar-rehacer' | 'bl:dibujar-
     performance.measure(nombre, { start: Math.max(0, performance.now() - ms), duration: ms, detail });
   }
   return ms;
+};
+const conCotas = (r: Rasgo, cotas: Rasgo['cotas']): Rasgo => {
+  const { cotas: _c, ...resto } = r;
+  return cotas?.length ? { ...resto, cotas } : resto;
 };
 const igual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const sinHondo = (d: DibujoVivo): ContornoPendiente => {
@@ -245,6 +258,30 @@ export class Dibujar {
   /** Lo que tardó la última malla de la vista previa y el último rehacer al soltar, en ms (para medirlo). */
   ultimaPreviaMs: number | null = null;
   ultimoRehacerMs: number | null = null;
+  /** Las medidas y relaciones de los dibujos de la cara (F23, `DibujoConMedidas.md`). */
+  readonly medidas = new MedidasDibujo({
+    dibujo: () => {
+      const p = this.abierta ? this.piezaElegida() : null;
+      return p && this.dibujoDeCara(p);
+    },
+    guardar: (rasgos, nombre) => {
+      const p = this.piezaElegida();
+      if (!p) return 'Esa pieza ya no está.';
+      const ok = this.guardarTodos(p, rasgos, nombre);
+      const falla = ok ? null : (this.error?.texto ?? 'No se aplicó.');
+      this.error = null;
+      this.h.sincronizarPanel();
+      return falla;
+    },
+    enPantalla: (uv) => {
+      const p = this.piezaElegida();
+      const plano = p && this.planoDibujado(p);
+      if (!p || !plano || (this.cara && this.deLado(p, this.cara) >= 90)) return null;
+      return this.enPantalla(p, puntoDeCara(plano, uv, 0));
+    },
+    jalando: () => this.gesto?.tipo === 'asa',
+    avisar: () => this.avisar(),
+  });
 
   constructor(private readonly h: AnfitrionDibujar) {
     this.anterior = h.modelo.vista;
@@ -320,6 +357,7 @@ export class Dibujar {
     this.abiertaPedida = false;
     this.h.sel.dibujando = false;
     this.elegidoId = null;
+    this.medidas.soltar();
     this.limpiarMensajes();
     this.avisoMalla = null;
     this.dest = 'esta';
@@ -334,7 +372,7 @@ export class Dibujar {
   }
 
   private entrarEn(p: PiezaColocada): void {
-    if (this.uid !== p.uid) this.elegidoId = null;
+    if (this.uid !== p.uid) (this.elegidoId = null), this.medidas.soltar();
     this.uid = p.uid;
     this.limpiarMensajes();
     this.referencia = null;
@@ -406,7 +444,7 @@ export class Dibujar {
     if (!this.abierta || !p) return false;
     const clave = (g: GrafoVehiculo) => {
       const q = g.piezas.find((x) => x.uid === p.uid);
-      return JSON.stringify(q ? [q.posicion, q.rotacion, q.parametros, q.rasgos?.huella, q.rasgos?.lista] : null);
+      return JSON.stringify(q ? [q.posicion, q.rotacion, q.parametros, q.rasgos?.huella, q.rasgos?.lista, q.pasos?.huella, q.pasos?.lista] : null);
     };
     if (this.guardado) {
       if (this.guardado.clave !== clave(this.h.modelo.vista as GrafoVehiculo)) return false;
@@ -451,7 +489,7 @@ export class Dibujar {
   }
 
   private vivo(p: PiezaColocada, id: string): DibujoVivo | null {
-    const r = dibujosDe(p).find((x) => x.id === id);
+    const r = dibujosALaVista(p).find((x) => x.id === id);
     if (r) return r;
     const c = this.pend.de(p).find((x) => x.id === id);
     return c ? { ...c, hondoMm: 0 } : null;
@@ -463,12 +501,14 @@ export class Dibujar {
     return p && d ? { p, d } : null;
   }
   private nombreDe(p: PiezaColocada, id: string): string {
-    return nombreDeRasgo(listaParaNombrar(dibujosDe(p), this.pend.de(p)), id);
+    return nombreDeRasgo(listaParaNombrar(dibujosALaVista(p), this.pend.de(p)), id);
   }
   /** La malla de la pieza sin ese dibujo: contra ella se mide hasta dónde llega. */
   private mallaSin(p: PiezaColocada, id: string): MallaPieza | null {
-    const lista = dibujosDe(p);
+    const lista = dibujosALaVista(p);
     if (!lista.some((r) => r.id === id)) return this.mallaDe(p);
+    // Con pasos, contra la forma que había al llegar a él: los de después no cuentan.
+    if (p.pasos) return mallaHasta(p, this.defDe(p), id, true);
     const otros = borrarRasgo(lista, id);
     // Mover o cambiar este dibujo no la cambia: se guarda para no rehacerla al empezar cada gesto.
     const { malla: _m, rasgos, posicion: _p, rotacion: _r, ...forma } = p;
@@ -479,10 +519,13 @@ export class Dibujar {
     }
     return this.memoSin.malla;
   }
+  /** La cara de la malla donde se tocó por última vez. */
+  private ultimaCara: { puntoMm: Vec3; id: IdCara } | null = null;
   private memoSin: { clave: string; malla: MallaPieza | null } | null = null;
 
-  private elegir(id: string | null): void {
+  private elegir(id: string | null, conMedidas = false): void {
     const p = this.piezaElegida();
+    if (!conMedidas) this.medidas.soltar();
     this.limpiarMensajes();
     this.referencia = null;
     this.elegidoId = p && id && this.vivo(p, id) ? id : null;
@@ -527,7 +570,7 @@ export class Dibujar {
       const imp = this.h.escena.raycastPiezas(e.x, e.y);
       const p = this.piezaElegida();
       if (this.abierta && p && imp?.pieza === p.uid && this.error?.motivo !== 'funciona') {
-        const t = this.empezarTrazo(p, e.x, e.y, e.id);
+        const t = this.empezarTrazo(p, e.x, e.y, e.id, e.dedo);
         if (t) return ((this.gesto = t), 'si');
       }
       this.gesto = { tipo: 'toque', x: e.x, y: e.y, t: ahoraMs() };
@@ -537,7 +580,7 @@ export class Dibujar {
       if (tipo === 'mover') return 'no';
       this.gesto = null;
       if (Math.hypot(e.x - g.x, e.y - g.y) > TOQUE_PX || ahoraMs() - g.t > TOQUE_MS) return 'no';
-      return this.toqueSuelto(e.x, e.y) ? 'toque' : 'no';
+      return this.toqueSuelto(e.x, e.y, e.dedo) ? 'toque' : 'no';
     }
     if (g?.tipo !== 'trazo' || g.puntero !== e.id) return 'no';
     if (tipo === 'mover') {
@@ -551,13 +594,14 @@ export class Dibujar {
     return 'si';
   }
 
-  private empezarTrazo(p: PiezaColocada, x: number, y: number, puntero: number): GestoTrazo | null {
+  private empezarTrazo(p: PiezaColocada, x: number, y: number, puntero: number, dedo: boolean): GestoTrazo | null {
     const m = this.mallaDe(p);
     const r = this.rayo(p, x, y);
     const t = m && caraBajoRayo(m, r);
     if (!m || !t) return null;
+    this.ultimaCara = t;
     const c = caraTocada(m, t.id);
-    const base = { tipo: 'trazo' as const, puntero, x, y, puntoMm: t.puntoMm, px: [x, y] as [number, number], movido: false };
+    const base = { tipo: 'trazo' as const, puntero, x, y, puntoMm: t.puntoMm, px: [x, y] as [number, number], movido: false, dedo };
     if (!c.ok) return { ...base, cara: this.cara ?? ({ plano: { origenMm: [0, 0, 0], normal: [0, 1, 0], ejeU: [1, 0, 0] }, contornoMm: [], areaMm2: 0, caras: [] } as CaraDePieza), desde: [0, 0], hasta: [0, 0], puntos: [], falla: c };
     const uv = uvDeRayo(c.cara.plano, r) ?? puntoEnCara(c.cara.plano, t.puntoMm).uv;
     return { ...base, cara: c.cara, desde: uv, hasta: uv, puntos: [uv], falla: null };
@@ -568,6 +612,7 @@ export class Dibujar {
     if (!g.movido) {
       g.movido = true;
       this.elegidoId = null;
+      this.medidas.soltar();
       this.limpiarMensajes();
       this.referencia = null;
       this.avisoMalla = null;
@@ -596,11 +641,29 @@ export class Dibujar {
     const p = this.piezaElegida();
     if (!p) return;
     const id = this.dibujoEn(p, g.puntoMm);
-    if (id) return this.elegir(id);
+    const sello = this.herr === 'rejilla' || this.herr === 'tornillo' || this.herr === 'letra';
+    // Un lado de la forma tocada, o uno cualquiera si no se tocó ninguna; con un sello, tocar la cara lo pone.
+    const lado = id || !sello ? this.medidas.ladoCerca(g.x, g.y, g.dedo ? LADO_DEDO_PX : LADO_RATON_PX) : null;
+    if (lado && (id ? lado.rasgo === id : true)) return this.tocarLado(lado);
+    if (id) {
+      this.elegir(id, true);
+      return this.medidas.tocar({ rasgo: id, parte: 'centro' });
+    }
     if (g.falla) return this.fallaDeCara(g);
     this.elegir(null);
     this.cara = g.cara;
-    if (this.herr === 'rejilla' || this.herr === 'tornillo' || this.herr === 'letra') this.poner(p, g.cara, dibujoDeArrastre(this.herr, g.desde, g.desde, this.opcionesDe(g.cara)));
+    if (sello) this.poner(p, g.cara, dibujoDeArrastre(this.herr, g.desde, g.desde, this.opcionesDe(g.cara)));
+  }
+
+  private tocarLado(lado: ParteDibujo): void {
+    if (lado.rasgo !== undefined) this.elegir(lado.rasgo, true);
+    else this.limpiarMensajes();
+    this.medidas.tocar(lado);
+  }
+  /** Tocar el asa de un dibujo sin jalarla es tocar el dibujo: las asas lo tapan. */
+  tocarAsa(asa: IdAsaRasgo): void {
+    const e = this.elegido();
+    if (e && asa !== 'hondo' && asa !== 'giro') this.medidas.tocar({ rasgo: e.d.id, parte: 'centro' });
   }
 
   /** El dibujo (con hondo o solo contorno) que hay en ese punto de la pieza, o null. */
@@ -609,27 +672,45 @@ export class Dibujar {
       const { uv, alturaMm } = puntoEnCara(c.plano, puntoMm);
       if (Math.abs(alturaMm) <= 1.5 && dentroDeVueltas([contornosDeRasgo(c)[0]!], uv, 6)) return c.id;
     }
-    return rasgoEnPunto(dibujosDe(p), puntoMm);
+    const suyo = rasgoEnPunto(dibujosALaVista(p), puntoMm);
+    return suyo ?? this.dibujoRepetidoEn(p, puntoMm);
   }
 
+  /** Tocar una copia de «Repetir» elige el dibujo que repite: cambiarlo las cambia todas (F23). */
+  private dibujoRepetidoEn(p: PiezaColocada, puntoMm: Vec3): string | null {
+    const lista = p.pasos ? listaDe(p) : [];
+    if (!p.malla || !lista.some((x) => x.tipo === 'repetir' && !x.apagado)) return null;
+    const cara = this.ultimaCara?.puntoMm === puntoMm ? this.ultimaCara.id : null;
+    const paso = lista.find((x) => cara !== null && x.id === carasDePasos(p, this.defDe(p)).get(cara));
+    const que = paso?.tipo === 'repetir' ? paso.que : undefined;
+    return que !== undefined && dibujosALaVista(p).some((r) => r.id === que) ? que : null;
+  }
+
+  /** Con «Dibujar» cerrado se tocó un dibujo hecho: false, todavía no se abre (F23: el primer toque elige su paso y el segundo lo abre). */
+  alTocarHecho?: (id: string) => boolean;
+
   /** Un toque que no empezó en la pieza de ahora: fuera suelta el dibujo; con «Dibujar» cerrado, tocar un dibujo lo abre. true si lo usó. */
-  private toqueSuelto(x: number, y: number): boolean {
+  private toqueSuelto(x: number, y: number, dedo = false): boolean {
     const imp = this.h.escena.raycastPiezas(x, y);
     if (this.abierta) {
-      if (imp) return false;
-      this.elegir(null);
+      const lado = this.medidas.ladoCerca(x, y, dedo ? LADO_DEDO_PX : LADO_RATON_PX);
+      if (lado) this.tocarLado(lado);
+      else if (imp) return false;
+      else this.elegir(null);
       this.h.sincronizarPanel();
       return true;
     }
     if (!imp || !this.h.manosLibres || this.h.escena.asaBajo(x, y)) return false;
     const p = (this.h.modelo.vista as GrafoVehiculo).piezas.find((q) => q.uid === imp.pieza) as PiezaColocada | undefined;
     const m = p && this.mallaDe(p);
-    const t = m && (dibujosDe(p!).length || this.pend.de(p!).length) ? caraBajoRayo(m, this.rayo(p!, x, y)) : null;
+    const t = m && (dibujosALaVista(p!).length || this.pend.de(p!).length) ? caraBajoRayo(m, this.rayo(p!, x, y)) : null;
+    if (t) this.ultimaCara = t;
     const id = t && this.dibujoEn(p!, t.puntoMm);
     if (!id) return false;
     // En una pieza sin elegir, el primer toque la elige, como siempre; solo un contorno sin hondo se retoma de una vez.
     const yaElegida = this.piezaElegida()?.uid === p!.uid;
-    if (!yaElegida && dibujosDe(p!).some((r) => r.id === id)) return false;
+    if (!yaElegida && dibujosALaVista(p!).some((r) => r.id === id)) return false;
+    if (this.alTocarHecho && dibujosALaVista(p!).some((r) => r.id === id) && !this.alTocarHecho(id)) return false;
     if (!yaElegida) this.h.sel.elegir({ tipo: 'pieza', pieza: p!.uid });
     return this.abrir({ id }).ok;
   }
@@ -686,7 +767,7 @@ export class Dibujar {
   /** Deja el contorno en la cara, elegido y con su asa lista. Todavía no cambia la pieza. */
   private poner(p: PiezaColocada, cara: CaraDePieza, t: Trazado | null): string | null {
     if (!t) return null;
-    if (dibujosDe(p).length + this.pend.de(p).length >= MAX_RASGOS_POR_PIEZA) {
+    if (dibujosALaVista(p).length + this.pend.de(p).length >= MAX_RASGOS_POR_PIEZA) {
       this.h.aviso(`Una pieza lleva hasta ${MAX_RASGOS_POR_PIEZA} dibujos. Borra uno para hacer otro.`);
       return null;
     }
@@ -728,7 +809,9 @@ export class Dibujar {
     const corre: [number, number] = asa === 'hondo' ? [base.x - x, base.y - y] : [0, 0];
     const r = this.rayo(e.p, x + corre[0], y + corre[1]);
     const sin = asa === 'hondo' ? this.mallaSin(e.p, e.d.id) : null;
+    const grupo = asa === 'hondo' ? null : this.dibujoDeCara(e.p);
     this.limpiarMensajes();
+    this.medidas.soltar();
     this.referencia = this.cifrasDe(e.p);
     this.calculo?.preparar();
     this.porSumarMs = 0;
@@ -747,12 +830,13 @@ export class Dibujar {
       pared: null,
       sin,
       // Un dibujo que ya tiene hondo trae su molde: la malla de la pieza.
-      molde: sin && e.p.malla && e.d.hondoMm !== 0 ? moldeDeHondo(e.p.malla, sin, dibujosDe(e.p), e.d.id) : null,
+      molde: sin && e.p.malla && !e.p.pasos && e.d.hondoMm !== 0 ? moldeDeHondo(e.p.malla, sin, dibujosALaVista(e.p), e.d.id) : null,
       dibujada: null,
       base: this.baseDe(e.p),
       version: 0,
       vista: 0,
       porRepasar: false,
+      grupo: grupo?.rasgos.some((r) => r.cotas?.length) ? grupo : null,
     };
     this.avisar();
     return true;
@@ -760,7 +844,9 @@ export class Dibujar {
 
   /** La forma de partida sin sus convexos: la vista previa no los usa y así viaja menos al worker. */
   private baseDe(p: PiezaColocada): MallaPieza | null {
-    const f = formaDePartida(p, this.defDe(p));
+    const suyos = p.pasos && pasosDePieza(p);
+    const { pasos: _p, ...sola } = p;
+    const f = formaDePartida(suyos ? { ...sola, rasgos: { ...(suyos.base ? { base: suyos.base } : {}), lista: [], huella: suyos.huella } } : p, this.defDe(p));
     if (!f.ok) return null;
     const { convexos: _c, choqueAproximado: _a, ...base } = f.base;
     return base;
@@ -801,6 +887,7 @@ export class Dibujar {
         n = mm === Math.round(de) ? a : { ...a, forma: conTamano(a.forma, g.asa, mm) };
       }
     }
+    if (g.grupo && !igual(n, a)) n = this.jalarGrupo(g, g.grupo, n, r);
     if (igual(n, g.ahora)) return void this.avisar();
     g.ahora = n;
     g.version++;
@@ -808,6 +895,28 @@ export class Dibujar {
     this.ultimoCambioMs = this.ultimoMovMs;
     this.revisarBorde(n);
     this.avisar();
+  }
+
+  /** El dibujo jalado hasta donde dejan sus medidas; los demás van con él (F23). */
+  private jalarGrupo(g: GestoAsa, grupo: DibujoDeCara, n: DibujoVivo, r: Rayo): DibujoVivo {
+    const { asa, antes } = g;
+    let rasgos: DibujoVivo[] | null;
+    if (asa === 'mover') rasgos = jalarConCotas(grupo, n.id, 'mover', n.centroMm);
+    else if ((asa === 'ancho' || asa === 'alto') && seJala(antes)) {
+      const uv = uvDeRayo(antes.plano, r);
+      // El borde va con el dedo, con el imán de siempre: lo que creció del lado del asa.
+      const ejes = ejesDelDibujo(antes.giroGrados);
+      const eje = asa === 'ancho' ? ejes.u : ejes.v;
+      const k = asa === 'ancho' ? 'anchoMm' : 'altoMm';
+      const [de, a] = [medidasDeForma(antes.forma)[k], medidasDeForma(n.forma)[k]];
+      const lejos = antes.forma.tipo === 'circulo' ? a / 2 : de / 2 + (a - de) / 2;
+      rasgos = uv && jalarConCotas(grupo, n.id, asa, [antes.centroMm[0] + eje[0] * lejos, antes.centroMm[1] + eje[1] * lejos]);
+    } else {
+      const c = cambiarConCotas(grupo, n, false);
+      rasgos = c.ok ? c.rasgos : null;
+    }
+    if (rasgos) g.grupo = { ...grupo, rasgos };
+    return g.grupo!.rasgos.find((x) => x.id === n.id)!;
   }
 
   private conHondoJalado(g: GestoAsa, crudo: number): DibujoVivo {
@@ -832,7 +941,7 @@ export class Dibujar {
     if (g?.tipo !== 'asa') return;
     this.cancelarGesto();
     if (e && !igual(g.ahora, g.antes)) {
-      this.cambiar(e.p, g.antes, g.ahora, g.asa === 'hondo' ? 'hondo' : g.asa === 'mover' ? 'mover' : g.asa === 'giro' ? 'giro' : 'tamano');
+      this.cambiar(e.p, g.antes, g.ahora, g.asa === 'hondo' ? 'hondo' : g.asa === 'mover' ? 'mover' : g.asa === 'giro' ? 'giro' : 'tamano', g.grupo?.rasgos);
     }
     // También si ya estaba en el tope y se jaló otra vez.
     if (e && g.pared && !this.error) this.nota = { motivo: 'pared', texto: g.pared };
@@ -902,9 +1011,17 @@ export class Dibujar {
     const repaso = !this.previaSucia && g.porRepasar && ahoraMs() - this.ultimoMovMs >= REPASO_MS;
     if (!(this.previaSucia || repaso) || !g.base || !this.calculo?.disponible || this.calculo.ocupado) return;
     const marca: MarcaPrevia = { gesto: g, version: g.version, hondoMm: g.ahora.hondoMm, movMs: this.ultimoCambioMs, repaso };
-    if (!this.calculo.pedir({ base: g.base, sin: g.sin, lista: this.listaCon(p, g.ahora), id: g.ahora.id }, marca)) return;
+    const lista = this.listaCon(p, g.ahora, g.grupo?.rasgos);
+    if (!this.calculo.pedir({ base: g.base, sin: g.sin, lista, id: g.ahora.id, ...this.pasosPara(p, lista) }, marca)) return;
     this.previaSucia = false;
     g.porRepasar = false;
+  }
+
+  /** Con pasos (F23), la lista entera como quedaría: el worker rehace la pieza con todos. */
+  private pasosPara(p: PiezaColocada, lista: readonly Rasgo[]): { pasos?: PasoPieza[] } {
+    if (!p.pasos) return {};
+    const l = pasosConDibujos(listaDe(p), lista);
+    return l.ok ? { pasos: l.lista } : {};
   }
 
   /** Un resultado de este gesto. true si cambió lo que se ve. */
@@ -929,7 +1046,7 @@ export class Dibujar {
   }
 
   private previaCon(p: PiezaColocada, malla: MallaPieza, volumenMm3: number, triangulos: number, molde: MoldeHondo | null, hondoMm: number, dibujada: MallaDibujada | null): PreviaDibujo {
-    const { rasgos: _r, ...resto } = p;
+    const { rasgos: _r, pasos: _p, ...resto } = p;
     return { pieza: { ...resto, malla }, volumenMm3, triangulos, molde, hondoMm, dibujada };
   }
 
@@ -947,34 +1064,132 @@ export class Dibujar {
 
   // — Cambiar —
 
-  private listaCon(p: PiezaColocada, d: DibujoVivo): Rasgo[] {
-    const lista = dibujosDe(p);
-    if (!lista.some((r) => r.id === d.id)) return [...lista, conHondo(sinHondo(d), d.hondoMm, d.atravesar)];
-    const c: CambioRasgo = { centroMm: d.centroMm, giroGrados: d.giroGrados, forma: d.forma, hondoMm: d.hondoMm, atravesar: d.atravesar === true };
-    return cambiarRasgo(lista, d.id, c);
+  /** Los dibujos de la pieza con ese cambiado y, con medidas en la cara, los demás que se movieron con él. */
+  private listaCon(p: PiezaColocada, d: DibujoVivo, grupo: readonly DibujoVivo[] = [d]): Rasgo[] {
+    let lista = dibujosALaVista(p);
+    const suya = lista.some((r) => r.id === d.id);
+    for (const x of repartirCotas(grupo)) {
+      const era = lista.find((r) => r.id === x.id);
+      if (!era) continue;
+      const c: CambioRasgo = { centroMm: x.centroMm, giroGrados: x.giroGrados, forma: x.forma, hondoMm: x.hondoMm, atravesar: x.atravesar === true };
+      const otra = !igual([era.centroMm, era.giroGrados, era.forma, era.hondoMm, era.atravesar === true], [c.centroMm, c.giroGrados, c.forma, c.hondoMm, c.atravesar]);
+      if (otra) lista = cambiarRasgo(lista, x.id, c);
+      if (!igual(era.cotas, x.cotas)) lista = lista.map((r) => (r.id === x.id ? conCotas(r, x.cotas) : r));
+    }
+    const nuevo = suya || d.hondoMm === 0 ? undefined : repartirCotas(grupo).find((x) => x.id === d.id);
+    return nuevo ? [...lista, conHondo(sinHondo(nuevo), d.hondoMm, d.atravesar)] : [...lista];
   }
 
-  /** Aplica un cambio del dibujo: sin hondo es solo el contorno; con hondo, un paso de deshacer. Si no se puede, el motivo y todo queda igual. */
-  private cambiar(p: PiezaColocada, antes: DibujoVivo, despues: DibujoVivo, clase: ClaseCambio): boolean {
+  /** El plano donde se mide: el del dibujo elegido o el de la cara. */
+  private planoDibujado(p: PiezaColocada): PlanoCara | null {
+    if (this.gesto?.tipo === 'asa' && this.gesto.grupo) return this.gesto.grupo.plano;
+    return (this.elegidoId ? this.vivo(p, this.elegidoId)?.plano : undefined) ?? this.cara?.plano ?? null;
+  }
+  /** Todo lo que está dibujado en la cara de ahora, con lo que se esté jalando, y la cara como estaba antes de ellos: es donde se miden (F23). */
+  private dibujoDeCara(p: PiezaColocada): DibujoDeCara | null {
+    const g = this.gesto?.tipo === 'asa' ? this.gesto : null;
+    if (g?.grupo) return g.grupo;
+    const hechos = dibujosALaVista(p);
+    const plano = this.planoDibujado(p);
+    if (!plano) return null;
+    const sueltos = this.pend.de(p);
+    if (!hechos.length && !sueltos.length) return null;
+    const todos: DibujoVivo[] = [...hechos, ...sueltos.map((c) => ({ ...c, hondoMm: 0 }))].map((r) => (g && r.id === g.ahora.id ? g.ahora : r));
+    const rasgos = juntarDibujos(todos.filter((r) => mismoDibujo(r, { plano })));
+    const cara = this.caraSinDibujos(p, plano);
+    return { plano, rasgos, todos: listaParaNombrar(hechos, sueltos), ...(cara ? { cara } : {}) };
+  }
+
+  /** Los dibujos de una pieza que llevan medidas, cara por cara: la sección «Medidas» del panel, con «Dibujar» cerrado. */
+  dibujosConMedidas(p: PiezaColocada): DibujoDeCara[] {
+    const hechos = dibujosALaVista(p);
+    const sueltos = this.pend.de(p);
+    const todos: DibujoVivo[] = juntarDibujos([...hechos, ...sueltos.map((c) => ({ ...c, hondoMm: 0 }))]);
+    const nombres = listaParaNombrar(hechos, sueltos);
+    const out: DibujoDeCara[] = [];
+    for (const r of todos) {
+      if (!r.cotas?.length || out.some((d) => mismoDibujo(r, d))) continue;
+      const cara = this.caraSinDibujos(p, r.plano);
+      out.push({ plano: r.plano, rasgos: todos.filter((x) => mismoDibujo(x, r)), todos: nombres, ...(cara ? { cara } : {}) });
+    }
+    return out;
+  }
+  /** Desde el panel: quita una medida de la pieza elegida, o abre su dibujo con ella elegida. */
+  medidaDesdePanel(acto: 'elegir' | 'quitar', id: string): void {
+    const p = this.piezaElegida();
+    const d = p && this.dibujosConMedidas(p).find((x) => x.rasgos.some((r) => r.cotas?.some((c) => c.id === id)));
+    if (!p || !d) return;
+    if (acto === 'elegir') {
+      if (this.abrir({ id: d.rasgos.find((r) => r.cotas?.some((c) => c.id === id))!.id }).ok) this.medidas.elegirCota(id);
+    } else this.guardarTodos(p, sinMedida(d, id), 'Quitar medida');
+    this.h.sincronizarPanel();
+  }
+
+  private memoCara: { clave: string; cara: CaraDePieza | null } | null = null;
+  /** La cara de ese plano antes de lo que se dibujó en ella. */
+  private caraSinDibujos(p: PiezaColocada, plano: PlanoCara): CaraDePieza | null {
+    const clave = JSON.stringify([p.uid, p.rasgos?.huella ?? p.pasos?.huella ?? p.parametros ?? null, p.malla?.caras.length ?? 0, plano]);
+    if (this.memoCara?.clave !== clave) {
+      const primero = dibujosALaVista(p).find((r) => mismoDibujo(r, { plano }));
+      const m = !primero ? this.mallaDe(p) : p.pasos ? mallaHasta(p, this.defDe(p), primero.id, true) : this.baseDe(p);
+      this.memoCara = { clave, cara: m && caraDePlano(m, plano, primero?.centroMm ?? [0, 0]) };
+    }
+    return this.memoCara!.cara;
+  }
+
+  /** Guarda los dibujos de la cara tras poner, cambiar o quitar una medida: un paso de Deshacer si alguno ya tiene su hondo; los contornos sueltos son de la sesión. */
+  private guardarTodos(p: PiezaColocada, rasgos: readonly DibujoVivo[], nombre: string): boolean {
+    const todos = repartirCotas(rasgos);
+    const antes = dibujosALaVista(p);
+    const lista = this.listaCon(p, { ...todos[0]!, hondoMm: 0 }, todos);
+    if (!igual(lista, antes)) {
+      const r = grafoConDibujos(this.h.modelo.grafo, this.h.def, p.uid, lista);
+      if (!r.ok) return this.rechazar(r, p, r.rasgo ?? '');
+      if (!this.aplicarGrafo(r.grafo, [p.uid, ...(p.gemela ? [p.gemela] : [])], nombre)) return false;
+    }
+    this.dejarSueltos(p, todos);
+    return true;
+  }
+  /** Los contornos sin hondo que cambiaron con los demás. */
+  private dejarSueltos(p: PiezaColocada, rasgos: readonly DibujoVivo[]): void {
+    const eran = this.pend.de(p);
+    for (const x of rasgos) {
+      const era = x.hondoMm === 0 ? eran.find((c) => c.id === x.id) : undefined;
+      if (era && !igual(era, sinHondo(x))) this.pend.poner(p.uid, sinHondo(x), this.h.modelo.historial.indice);
+    }
+  }
+
+  /** Aplica un cambio del dibujo: sin hondo es solo el contorno; con hondo, un paso de deshacer. Si no se puede, el motivo y todo queda igual. `grupo`: los de su cara, ya acomodados al jalar. */
+  private cambiar(p: PiezaColocada, antes: DibujoVivo, pedido: DibujoVivo, clase: ClaseCambio, grupo?: readonly DibujoVivo[]): boolean {
     this.limpiarMensajes();
-    if (igual(antes, despues)) return true;
-    if (despues.hondoMm === 0) {
-      this.pend.poner(p.uid, sinHondo(despues), this.h.modelo.historial.indice);
+    this.medidas.soltar();
+    if (igual(antes, pedido)) return true;
+    let todos: readonly DibujoVivo[] = grupo ?? [pedido];
+    const cara = grupo ? null : this.dibujoDeCara(p);
+    if (cara?.rasgos.some((r) => r.cotas?.length)) {
+      const c = clase === 'hondo' || clase === 'atravesar' ? { ok: true as const, rasgos: cara.rasgos.map((r) => (r.id === pedido.id ? { ...pedido, ...(r.cotas ? { cotas: r.cotas } : {}) } : r)) } : cambiarConCotas(cara, pedido, clase === 'mover');
+      if (!c.ok) return (this.medidas.avisarDe(c.aviso), false);
+      todos = c.rasgos;
+    }
+    const despues = todos.find((r) => r.id === pedido.id) ?? pedido;
+    if (despues.hondoMm === 0 && todos.every((r) => r.hondoMm === 0)) {
+      for (const r of todos) this.pend.poner(p.uid, sinHondo(r), this.h.modelo.historial.indice);
       this.elegidoId = despues.id;
       this.revisarBorde(despues);
       return true;
     }
-    if (antes.hondoMm === 0 && this.dest === 'nueva') return this.hacerPiezaNueva(p, despues);
+    if (antes.hondoMm === 0 && despues.hondoMm !== 0 && this.dest === 'nueva') return this.hacerPiezaNueva(p, despues);
     const t0 = ahoraMs();
-    const lista = this.listaCon(p, despues);
+    const lista = this.listaCon(p, despues, todos);
     const g = this.h.modelo.grafo;
     const r = grafoConDibujos(g, this.h.def, p.uid, lista);
     if (!r.ok) return this.rechazar(r, p, despues.id);
-    const hecho = lista.find((x) => x.id === despues.id)!;
-    const nombres = listaParaNombrar(lista, this.pend.de(p).filter((c) => c.id !== despues.id));
+    const nombres = listaParaNombrar(lista, this.pend.de(p).filter((c) => !lista.some((x) => x.id === c.id)));
+    const hecho = nombres.find((x) => x.id === despues.id)!;
     this.referencia = this.cifrasDe(p);
-    const nombre = nombrePasoDibujo(clase, nombres, antes.hondoMm === 0 ? null : (antes as Rasgo), hecho, medidasDeForma);
+    const nombre = nombrePasoDibujo(clase, nombres, antes.hondoMm === 0 && despues.hondoMm !== 0 ? null : (antes as Rasgo), despues.hondoMm === 0 ? { ...hecho, ...despues } : hecho, medidasDeForma);
     if (!this.aplicarGrafo(r.grafo, [p.uid, ...(p.gemela ? [p.gemela] : [])], nombre)) return false;
+    this.dejarSueltos(p, repartirCotas(todos));
     this.ultimoRehacerMs = medir('bl:dibujar-rehacer', ahoraMs() - t0);
     this.elegidoId = despues.id;
     if (r.pasoAMalla && !this.avisados.has(p.uid)) (this.avisados.add(p.uid), (this.avisoMalla = AVISO_A_MALLA));
@@ -1006,7 +1221,8 @@ export class Dibujar {
 
   private hacerPiezaNueva(p: PiezaColocada, d: DibujoVivo): boolean {
     const alto = Math.abs(d.hondoMm);
-    const r = piezaNuevaDeDibujo(this.h.modelo.grafo, this.h.def, p, sinHondo(d), alto);
+    const { cotas: _deLaCara, ...solo } = sinHondo(d);
+    const r = piezaNuevaDeDibujo(this.h.modelo.grafo, this.h.def, p, solo, alto);
     if (!r.ok) {
       this.error = { motivo: 'otro', texto: `No se hizo la pieza nueva: ${r.motivo}. El contorno sigue en la cara.` };
       return false;
@@ -1094,6 +1310,13 @@ export class Dibujar {
     if (id === 'esquina') return this.conElegido('tamano', (d) => (d.forma.tipo === 'esquinaRedonda' ? { ...d, forma: { ...d.forma, radioMm: Math.min(Math.max(1, n), Math.min(d.forma.anchoMm, d.forma.altoMm) / 2) } } : null));
     const d = this.elegido()?.d;
     if (!d) return false;
+    // Si ya tiene su medida, escribir aquí es cambiarla (F23).
+    const cota = id === 'ancho' || id === 'alto' ? cotaDeTamano(d, id) : null;
+    if (cota) {
+      const ok = this.medidas.escribir(n, cota.id);
+      this.h.sincronizarPanel();
+      return ok;
+    }
     // `conTamano` acerca lo que no se puede (un diámetro de 0 a 2 mm): al jalar está bien; lo escrito se rechaza y se dice.
     const forma = conTamano(d.forma, id, n);
     const queda = d.forma.tipo === 'sello' && 'altoMm' in forma && id === 'alto' ? forma.altoMm : medidasDeForma(forma)[id === 'ancho' ? 'anchoMm' : 'altoMm'];
@@ -1126,7 +1349,7 @@ export class Dibujar {
     this.limpiarMensajes();
     if (e.d.hondoMm === 0) this.pend.quitar(e.p.uid, e.d.id);
     else {
-      const lista = dibujosDe(e.p);
+      const lista = dibujosALaVista(e.p);
       const r = grafoConDibujos(this.h.modelo.grafo, this.h.def, e.p.uid, borrarRasgo(lista, e.d.id));
       if (!r.ok) return void (this.rechazar(r, e.p, e.d.id), this.avisar());
       this.referencia = this.cifrasDe(e.p);
@@ -1138,6 +1361,18 @@ export class Dibujar {
     const p = this.piezaElegida();
     if (p) this.refrescarCara(p);
     this.h.sincronizarPanel();
+  }
+
+  /** Pone piezas ya hechas en un paso de Deshacer; el choque de las que no lo traen se calcula después, fuera del cuadro. */
+  aplicarPiezas(g: GrafoVehiculo, piezas: Uid[], nombre: string): void {
+    this.h.aplicar(g, piezas, nombre);
+  }
+
+  /** Un contorno que ya se usó en otra cosa (girarlo) deja de esperar su hondo. */
+  quitarContorno(pieza: Uid, id: string): void {
+    this.pend.quitar(pieza, id);
+    if (this.elegidoId === id) this.elegidoId = null;
+    this.avisar();
   }
 
   unirPuntas(): void {
@@ -1197,7 +1432,7 @@ export class Dibujar {
         return n < 1 ? null : { ...d, hondoMm: s * n };
       });
     if (p.dibujarInvertir) this.elegido()?.d.hondoMm ? (this.elegido()!.d.hondoMm > 0 ? this.levantar() : this.hundir()) : this.dest === 'nueva' ? this.levantar() : this.hundir();
-    if (p.quitar) this.borrar();
+    if (p.quitar) this.medidas.cota !== null ? this.medidas.quitar() : this.borrar();
     const giro = signo(p.rotar, p.rotarInverso);
     if (giro) this.conElegido('giro', (d) => ({ ...d, giroGrados: giroNormal(d.giroGrados + giro * PASO_GIRO_GRADOS) }));
     if (p.asaSiguiente || p.asaAnterior) this.alEnfocar?.('asa');
@@ -1271,6 +1506,7 @@ export class Dibujar {
     if (this.enGesto) return (this.soltarPunteros(), true);
     if (!this.abierta) return false;
     if (this.trazoMalo) return (this.descartar(), true);
+    if (this.medidas.subirNivel()) return true;
     this.terminar();
     return true;
   }
@@ -1289,7 +1525,7 @@ export class Dibujar {
     const g = this.gesto;
     const e = this.elegido();
     const vivo = g?.tipo === 'asa' ? g.ahora : (this.trazando() ?? e?.d ?? null);
-    const lista = listaParaNombrar(dibujosDe(p), this.pend.de(p));
+    const lista = listaParaNombrar(dibujosALaVista(p), this.pend.de(p));
     const i = e ? lista.findIndex((r) => r.id === e.d.id) : -1;
     const ahora = this.cifrasDe(this.previa?.pieza ?? p);
     const base = g?.tipo === 'asa' ? this.cifrasDe(p) : this.referencia;
@@ -1322,6 +1558,7 @@ export class Dibujar {
       avisoMalla: this.avisoMalla,
       choque: this.h.esperandoChoque ? 'calculando' : 'listo',
       conGemela: !!p.gemela,
+      medidas: this.medidas.estado(),
     };
   }
 
@@ -1372,7 +1609,7 @@ export class Dibujar {
   private memoFondo: { clave: string; mm: number | null } | null = null;
   /** Lo que mide la pieza debajo del dibujo: por ahí sale si la atraviesa. */
   private fondoDe(p: PiezaColocada, d: DibujoVivo): number | null {
-    const clave = JSON.stringify([p.uid, p.rasgos?.huella, sinHondo(d)]);
+    const clave = JSON.stringify([p.uid, p.rasgos?.huella ?? p.pasos?.huella, sinHondo(d)]);
     if (this.memoFondo?.clave !== clave) {
       const m = this.mallaSin(p, d.id);
       const h = m && hondoMaximo(m, sinHondo(d));
@@ -1388,6 +1625,7 @@ export class Dibujar {
     const p = st ? this.piezaElegida() : null;
     const gemela = p?.gemela ? (g.piezas.find((x) => x.uid === p.gemela) as PiezaColocada | undefined) : undefined;
     const trazo = this.gesto?.tipo === 'trazo' && this.gesto.movido && this.herr === 'mano' && !this.gesto.falla ? { plano: this.gesto.cara.plano, puntos: this.gesto.puntos } : this.trazoMalo ? { plano: this.trazoMalo.cara.plano, puntos: this.trazoMalo.puntos } : null;
+    const jalados = this.gesto?.tipo === 'asa' ? this.gesto.grupo?.rasgos : undefined;
     const m = p && st?.error?.motivo === 'curva' ? this.mallaDe(p) : null;
     return {
       pieza: p,
@@ -1402,7 +1640,7 @@ export class Dibujar {
       trazoMalo: this.trazoMalo !== null,
       marca: this.trazoMalo?.cruce ? puntoDeCara(this.trazoMalo.cara.plano, this.trazoMalo.cruce, 0) : this.lugarMalo,
       fondoMm: p && st?.vivo?.atravesar && st.dibujo ? this.fondoDe(p, st.vivo) : null,
-      contornos: this.pend.piezas(g).map((x) => ({ pieza: x.pieza, contornos: x.contornos.filter((c) => x.pieza.uid !== p?.uid || c.id !== this.elegidoId) })),
+      contornos: this.pend.piezas(g).map((x) => ({ pieza: x.pieza, contornos: x.contornos.filter((c) => x.pieza.uid !== p?.uid || c.id !== this.elegidoId).map((c) => (x.pieza.uid === p?.uid && jalados?.find((r) => r.id === c.id)) || c) })),
     };
   }
 }
@@ -1464,4 +1702,6 @@ export interface EstadoDibujar {
   avisoMalla: string | null;
   choque: 'calculando' | 'listo';
   conGemela: boolean;
+  /** Las medidas de los dibujos de la cara (F23); null si no hay ninguno. */
+  medidas: EstadoMedidas | null;
 }

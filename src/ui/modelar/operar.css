@@ -1,0 +1,69 @@
+/* Nodo `operaciones-cad` (F23 · BL-T23-OPERAR, `GirarRepetirVaciar.md`): la barra, el panel y las asas de Girar, Repetir y Vaciar. Todo sale de src/estilo/tokens.css. */
+.bl-operar .bl-hoja__pestana { min-height: var(--touch-min); min-width: 0; flex: 1 1 auto; padding: 0 var(--space-1); }
+.bl-operar .bl-hoja__pestanas { flex-wrap: nowrap; }
+.bl-operar__cifras { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--space-3); margin: var(--space-2) 0; }
+.bl-operar__cifras dt { color: var(--ink-muted); font-size: 13px; line-height: 20px; }
+.bl-operar__cifras dd { margin: 0; text-align: right; font-family: var(--font-data); font-size: 14px; line-height: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bl-operar__cifras .bl-mejor { color: var(--better); }
+.bl-operar__titulo { margin: 0 0 var(--space-1); font-size: 13px; line-height: 18px; font-weight: 600; }
+.bl-operar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.bl-operar .bl-boton, .bl-operar-barra .bl-boton { min-height: var(--touch-min); min-width: var(--touch-min); }
+.bl-operar .bl-operar__fila .bl-boton { flex: 1 1 calc(50% - var(--space-1)); padding: 0 var(--space-1); font-size: 13px; }
+.bl-operar .bl-operar__caras .bl-boton { flex-basis: calc(33% - var(--space-1)); }
+.bl-operar [aria-disabled="true"] { border-style: dashed; opacity: 0.7; cursor: not-allowed; }
+.bl-operar-entrada { margin-top: var(--space-2); }
+.bl-operar-entrada .bl-boton { width: 100%; min-height: var(--touch-min); }
+
+.bl-operar-barra {
+  position: absolute; z-index: var(--z-hud); bottom: calc(var(--op-abajo, 0px) + var(--space-3)); left: calc((100% + var(--op-izq, 0px) - var(--op-der, 0px)) / 2); transform: translateX(-50%);
+  max-width: calc(100% - var(--op-izq, 0px) - var(--op-der, 0px) - 2 * var(--space-3)); width: max-content; box-sizing: border-box; padding: var(--space-2);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-operar-barra[hidden], .bl-operar-capa[hidden], .bl-operar-capa [hidden], .bl-operar__calcula[hidden] { display: none; }
+.bl-operar__cuerpo { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2) var(--space-3); }
+.bl-operar-barra .bl-boton { padding: 0 var(--space-3); white-space: nowrap; }
+/* La vuelta que ya está puesta se marca con el borde: el amarillo es de lo que sigue. */
+.bl-operar-barra [data-operar="vuelta"][aria-pressed="true"] { border-color: var(--accent-edge); box-shadow: inset 0 0 0 2px var(--accent-edge); font-weight: 700; }
+.bl-operar__campo { display: flex; align-items: center; gap: var(--space-1); }
+.bl-operar__campo .bl-boton { padding: 0; }
+.bl-operar__nombre { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.bl-operar__campo input { width: 56px; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-1); border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--surface-sunken); color: var(--ink); font-family: var(--font-data); font-size: 16px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; }
+.bl-operar__campo input::-webkit-inner-spin-button { display: none; }
+.bl-operar__campo input:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 1px; }
+.bl-operar__campo .bl-forma__unidad:empty { display: none; }
+.bl-operar__mal { margin: 0 0 var(--space-2); text-align: center; }
+/* Flota sobre la barra: que entre y salga no la mueve. */
+.bl-operar__calcula { position: absolute; left: 50%; bottom: calc(100% + var(--space-2)); transform: translateX(-50%); margin: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); font-size: 13px; line-height: 18px; white-space: nowrap; }
+
+.bl-operar-capa { position: absolute; inset: 0; z-index: var(--z-hud); pointer-events: none; overflow: hidden; }
+.bl-operar-asa, .bl-copia-num, .bl-operar-etiqueta, .bl-operar-eje { position: absolute; left: 0; top: 0; }
+.bl-operar-asa, .bl-copia-num { isolation: isolate; pointer-events: auto; width: var(--touch-min); height: var(--touch-min); display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--ink); }
+.bl-operar-asa { touch-action: none; cursor: grab; }
+.bl-operar-asa::before, .bl-copia-num::before { content: ''; position: absolute; z-index: -1; border-radius: var(--radius-pill); }
+.bl-operar-asa--principal { z-index: 2; color: var(--on-accent); }
+.bl-operar-asa--principal::before { inset: 2px; background: var(--accent); border: 2px solid var(--world-outline); }
+.bl-operar-asa--punto::before { inset: 12px; background: var(--surface-raised); border: 2px solid var(--world-outline); }
+.bl-operar-asa svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bl-operar-asa__punto { fill: currentColor; stroke: none; }
+.bl-operar-asa:focus-visible, .bl-copia-num:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-pill); }
+.bl-operar-asa[data-activa] { cursor: grabbing; }
+.bl-operar-capa[data-jalando] .bl-operar-asa:not([data-activa]) { opacity: 0.35; }
+.bl-copia-num { font-family: var(--font-data); font-size: 14px; font-weight: 700; cursor: pointer; }
+/* El número va en tinta sobre claro con el aro de la herramienta: blanco sobre `forma-herramienta` da 3,7:1. */
+.bl-copia-num::before { inset: 8px; background: var(--surface-raised); border: 3px solid var(--forma-herramienta); }
+.bl-copia-num { color: var(--ink); }
+.bl-copia-num[data-estado="original"] { color: var(--on-accent); cursor: default; }
+.bl-copia-num[data-estado="original"]::before { background: var(--accent); border: 2px solid var(--world-outline); }
+.bl-copia-num[data-estado="saltada"]::before { background: var(--surface-raised); border: 2px dashed var(--line-strong); }
+.bl-copia-num[data-estado="choca"]::before { background: var(--worse-tint); border-color: var(--worse); }
+.bl-operar-eje { padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--ink); font-size: 12px; line-height: 18px; font-weight: 600; white-space: nowrap; }
+.bl-operar-etiqueta { z-index: 3; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); font-family: var(--font-data); font-size: 16px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: var(--shadow-panel); }
+
+/* Con una operación abierta mandan su barra y su panel. */
+[data-operando] .bl-ctx-caja, [data-modo="manejo"] :is(.bl-operar-barra, .bl-operar-capa, .bl-operar) { display: none !important; }
+/* A (laptop e iPad acostado): el panel a la derecha, en el sitio de los stats, que vuelven al terminar. */
+body[data-clase="A"] [data-operando] .bl-stats, body:not([data-clase]) [data-operando] .bl-stats { visibility: hidden; }
+body[data-clase="A"] .bl-forma.bl-operar, body:not([data-clase]) .bl-forma.bl-operar { left: auto; right: max(var(--space-3), var(--sa-r, 0px)); }
+/* M (iPad de pie): el panel abajo a la derecha, como las demás hojas, y la barra abajo a la izquierda. */
+body[data-clase="M"] .bl-operar-barra { left: max(var(--space-3), var(--sa-l, 0px)); transform: none; }
+body[data-compacto] .bl-operar__mueve, body[data-compacto] .bl-operar .bl-hoja__pestanas { display: none; }

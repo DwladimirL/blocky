@@ -4,14 +4,16 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { bridasDePieza } from '../../catalogo/conectores';
 import { configDeCadena } from '../../catalogo/transmision-armada/a-la-medida';
-import { DIAMETRO_GRANDE_MM, LADO_GRANDE_M, LADO_TRANSMISION_M, largoDeCajaM, papelDeTransmision } from '../../catalogo/transmision-armada/piezas';
+import { DIAMETRO_GRANDE_MM, LADO_GRANDE_M, LADO_TRANSMISION_M, largoDeCajaM, papelDeTransmision, type ConfigConLargo } from '../../catalogo/transmision-armada/piezas';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import { ANGULO_CARDAN_GRADOS, LARGO_CARDAN_M, PAPELES_TRANSMISION, TOLERANCIA_SEMIEJE_M, type ConfigTransmisionCompleta, type ExtremoGiro, type Giro, type PapelTransmision } from '../../contratos/transmision';
 import type { GrafoVehiculo, ParametrosForma, PiezaColocada, Union } from '../../contratos/vehiculo';
 import { esCategoriaRueda } from '../../fisica/ruedas';
 import { esUnionDeBridas } from '../../transmision';
+import { cajasAMedias, cajasArmadas, configDeCaja, TIPO_BRIDA_CHICA, type CajaAMedias, type DatosDeCaja } from '../../transmision/caja-armada';
 import { cuaternionDe, escalaDe, gradosDe, medidasLocales, colliderEscalado, puntosEnVehiculo, type BuscarDef } from '../../vehiculo/geometria';
 import { nuevoUid } from '../../vehiculo/modelo';
+import { llevarGiro, llevarPunto, type Rigida } from '../mesa/conjuntos';
 
 /** Una brida puesta, en el marco del vehículo. `normal`: hacia afuera de su pieza. */
 export interface BridaPuesta extends ExtremoGiro {
@@ -19,6 +21,9 @@ export interface BridaPuesta extends ExtremoGiro {
   posicion: Vector3;
   normal: Vector3;
 }
+
+/** El conector de la brida chica por donde se une con lo de afuera. */
+const BRIDA_CHICA = 'brida';
 
 const UNO: ParametrosForma = { escala: [1, 1, 1], ahusado: 0, densidadKgM3: 7850 };
 const r4 = (x: number) => Math.round(x * 1e4) / 1e4 || 0;
@@ -52,6 +57,26 @@ export interface Cadena {
   puestas: Partial<Record<PapelTransmision, Uid>>;
   /** Las que de verdad están unidas, en orden. */
   unidas: PapelTransmision[];
+  /** La caja es una armada en la mesa (D-177): `puestas.caja` es su brida de entrada, y va entera. */
+  armada?: DatosDeCaja;
+  /** No hay caja, pero sí una propia puesta en el carro a la que le falta algo: se termina en la mesa, y no se tapa con una comprada (BL-T19-ARREGLOS, H6). */
+  aMedias?: CajaAMedias;
+}
+
+/** La entrada (`z+`) o la salida (`z-`) de una pieza de la cadena. Las de una caja armada son sus dos bridas chicas. */
+export function bridaDeCadena(g: Pick<GrafoVehiculo, 'piezas'>, def: BuscarDef, c: Pick<Cadena, 'puestas' | 'armada'>, papel: PapelTransmision, lado: 'z+' | 'z-'): BridaPuesta | null {
+  const de = (uid: Uid | undefined, id: string) => bridaDe(def, g.piezas.find((p) => p.uid === uid), id);
+  if (papel !== 'caja' || !c.armada) return de(c.puestas[papel], lado);
+  return de(lado === 'z+' ? c.armada.caja.entrada : c.armada.caja.salida, BRIDA_CHICA);
+}
+
+/** Las medidas de una cadena; con una caja armada, sus relaciones son las que dan sus dientes. */
+export function configDe(g: GrafoVehiculo, def: BuscarDef, motor: Uid | null, c: Pick<Cadena, 'puestas' | 'armada'>): ConfigConLargo {
+  if (!c.armada) return configDeCadena(g, def, motor, c.puestas);
+  const suya = configDeCaja(c.armada);
+  // Sin reversa, la 1.ª ocupa su lugar en la cuenta: ya es la que más carga.
+  const transmision = { ...suya, reversa: suya.reversa || suya.marchas![0]! };
+  return configDeCadena({ ...g, piezas: g.piezas.map((p) => (p.uid === c.puestas.caja ? { ...p, transmision } : p)) }, def, motor, c.puestas);
 }
 
 /** Las cadenas del vehículo, una por brida de motor libre o en uso. Una brida tapada (la punta de un cigüeñal con su volante) no cuenta. */
@@ -61,20 +86,23 @@ export function cadenasDe(g: GrafoVehiculo, def: BuscarDef): Cadena[] {
   const usados = new Set(g.uniones.flatMap((u) => [`${u.a.pieza}/${u.a.punto}`, `${u.b.pieza}/${u.b.punto}`]));
   const r: Cadena[] = [];
   const tomadas = new Set<Uid>();
+  const armadas = new Map(cajasArmadas(g, def).map((c) => [c.caja.entrada, c]));
   for (const p of g.piezas) {
-    if (papelDeTransmision(p.tipo)) continue;
+    if (papelDeTransmision(p.tipo) || p.tipo === TIPO_BRIDA_CHICA) continue;
     for (const motor of bridasPuestas(def, p)) {
-      if (def(p.tipo)?.collarin || (usados.has(`${p.uid}/${motor.punto}`) && !parejas.has(clave(motor)))) continue;
+      if ((usados.has(`${p.uid}/${motor.punto}`) && !parejas.has(clave(motor)))) continue;
       const cadena: Cadena = { motor, puestas: {}, unidas: [] };
       for (let e: ExtremoGiro | undefined = parejas.get(clave(motor)); e; ) {
         const q = porUid.get(e.pieza);
-        const papel = q && papelDeTransmision(q.tipo);
+        const armada = armadas.get(e.pieza);
+        const papel = armada ? 'caja' : q && papelDeTransmision(q.tipo);
         if (!papel || cadena.puestas[papel]) break;
         cadena.puestas[papel] = e.pieza;
         cadena.unidas.push(papel);
         tomadas.add(e.pieza);
         if (papel === 'diferencial') break;
-        e = parejas.get(`${e.pieza}/${e.brida === 'z+' ? 'z-' : 'z+'}`);
+        if (armada) cadena.armada = armada;
+        e = parejas.get(armada ? `${armada.caja.salida}/${BRIDA_CHICA}` : `${e.pieza}/${e.brida === 'z+' ? 'z-' : 'z+'}`);
       }
       r.push(cadena);
     }
@@ -88,7 +116,45 @@ export function cadenasDe(g: GrafoVehiculo, def: BuscarDef): Cadena[] {
       tomadas.add(p.uid);
     }
   }
+  propiasSinCadena(g, def, r, [...armadas.values()], tomadas);
   return r;
+}
+
+/** Las cadenas sin caja, con la propia que va en el carro: una entera que se soltó de sus bridas es su caja; una a la que le falta algo queda dicha en `aMedias`. */
+function propiasSinCadena(g: GrafoVehiculo, def: BuscarDef, cadenas: Cadena[], armadas: readonly DatosDeCaja[], tomadas: ReadonlySet<Uid>): void {
+  const sin = cadenas.filter((c) => !c.puestas.caja);
+  if (!sin.length || !g.piezas.some((p) => p.tipo === TIPO_BRIDA_CHICA || p.conjunto !== undefined)) return;
+  const parejas = parejasDeBridas(g);
+  const lejos = (c: Cadena, piezas: readonly Uid[]) => Math.min(...g.piezas.filter((p) => piezas.includes(p.uid)).map((p) => vec(p.posicion).distanceTo(c.motor.posicion)));
+  // Primero la que va unida al acople de este motor; si ninguna, la más cercana.
+  const suya = <T extends { piezas: Uid[] }>(c: Cadena, de: readonly T[]): T | undefined => {
+    const tras = c.puestas.acople && parejas.get(`${c.puestas.acople}/z-`)?.pieza;
+    return de.find((x) => tras !== undefined && x.piezas.includes(tras)) ?? [...de].sort((a, b) => lejos(c, a.piezas) - lejos(c, b.piezas))[0];
+  };
+  const enteras = armadas.filter((a) => !tomadas.has(a.caja.entrada) && vaEnElCarro(g, a.piezas));
+  const medias = cajasAMedias(g, def);
+  for (const c of sin) {
+    const entera = suya(c, enteras);
+    if (entera) {
+      c.puestas.caja = entera.caja.entrada;
+      c.armada = entera;
+      enteras.splice(enteras.indexOf(entera), 1);
+      continue;
+    }
+    const media = suya(c, medias);
+    if (!media) continue;
+    c.aMedias = media;
+    medias.splice(medias.indexOf(media), 1);
+  }
+}
+
+/** Dos bridas puestas una contra otra. La del cardán se inclina con él: basta con que se miren. */
+const seTocan = (a: BridaPuesta | null, b: BridaPuesta | null, inclinada: boolean): boolean => !!a && !!b && a.posicion.distanceTo(b.posicion) < 1e-3 && a.normal.dot(b.normal) < (inclinada ? -0.5 : -0.999);
+
+/** ¿Se une o se engancha alguna de esas piezas con otra de afuera? */
+function vaEnElCarro(g: GrafoVehiculo, piezas: readonly Uid[]): boolean {
+  const suyas = new Set(piezas);
+  return [...g.uniones, ...(g.giros ?? [])].some((u) => suyas.has(u.a.pieza) !== suyas.has(u.b.pieza));
 }
 
 // — Los tamaños que cambian (D-174) —
@@ -291,11 +357,27 @@ export function ponerSemiejes(c: Cambio, def: BuscarDef, uid: Uid): number {
 /** ¿Se puede estirar un cardán así? El ángulo y el largo, en sus límites (D-174). */
 export const cardanCabe = (largoM: number, grados: number): boolean => largoM >= LARGO_CARDAN_M.min - 1e-4 && largoM <= LARGO_CARDAN_M.max + 1e-4 && grados <= ANGULO_CARDAN_GRADOS.max + 1e-4;
 
+/** Lleva una caja armada entera, sin moverle nada por dentro, hasta que su brida de entrada quede contra esa. `giroGrados`: lo que gira además sobre el eje de la brida. */
+export function cajaContra(c: Cambio, entrada: BridaPuesta, desde: BridaPuesta, giroGrados = 0): void {
+  const contra = desde.normal.clone().negate();
+  const q = new Quaternion().setFromAxisAngle(contra, (giroGrados * Math.PI) / 180).multiply(new Quaternion().setFromUnitVectors(entrada.normal, contra));
+  const m: Rigida = { q, t: desde.posicion.clone().sub(entrada.posicion.clone().applyQuaternion(q)) };
+  if (m.t.length() < 1e-5 && 1 - Math.abs(q.w) < 1e-9) return;
+  const g = c.grafo;
+  const conjunto = c.pieza(entrada.pieza)!.conjunto;
+  const suyas = new Set(g.piezas.filter((p) => p.uid === entrada.pieza || (conjunto !== undefined && p.conjunto === conjunto)).map((p) => p.uid));
+  const girar = (v: Vec3) => vec(v).applyQuaternion(q).toArray().map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3;
+  g.piezas = g.piezas.map((p) => (suyas.has(p.uid) ? { ...p, posicion: llevarPunto(m, p.posicion), rotacion: llevarGiro(m, p.rotacion), enGrilla: false } : p));
+  g.uniones = g.uniones.map((u) =>
+    suyas.has(u.a.pieza) && suyas.has(u.b.pieza) ? { ...u, ...(u.ancla ? { ancla: llevarPunto(m, u.ancla) } : {}), ...(u.eje ? { eje: girar(u.eje) } : {}), a: u.a.normal ? { ...u.a, normal: girar(u.a.normal) } : u.a, b: u.b.normal ? { ...u.b, normal: girar(u.b.normal) } : u.b } : u,
+  );
+}
+
 /** Vuelve a poner en su sitio las piezas `cuales` de una cadena, en orden: el acople contra el motor, la caja contra el acople y el cardán entre la caja y el diferencial. `aunqueNoQuepa`: para enseñar un cardán que no se puede poner. */
-export function encadenar(c: Cambio, def: BuscarDef, cadena: Pick<Cadena, 'motor' | 'puestas'>, cuales: ReadonlySet<PapelTransmision>, aunqueNoQuepa = false): void {
+export function encadenar(c: Cambio, def: BuscarDef, cadena: Pick<Cadena, 'motor' | 'puestas' | 'armada'>, cuales: ReadonlySet<PapelTransmision>, aunqueNoQuepa = false): void {
   const { puestas } = cadena;
-  const config = () => configDeCadena(c.grafo, def, cadena.motor.pieza, puestas);
-  const lado = (papel: PapelTransmision, brida: string) => bridaDe(def, c.pieza(puestas[papel]), brida);
+  const config = () => configDe(c.grafo, def, cadena.motor.pieza, cadena);
+  const lado = (papel: PapelTransmision, brida: 'z+' | 'z-') => bridaDeCadena(c.grafo, def, cadena, papel, brida);
   let desde: BridaPuesta | null = bridaDe(def, c.pieza(cadena.motor.pieza), cadena.motor.brida);
   for (const papel of ['acople', 'caja'] as const) {
     const p = c.pieza(puestas[papel]);
@@ -304,7 +386,8 @@ export function encadenar(c: Cambio, def: BuscarDef, cadena: Pick<Cadena, 'motor
       continue;
     }
     if (cuales.has(papel) && desde) {
-      c.poner(contraBrida(def, conSuTamano(def, p, config()), desde));
+      if (papel === 'caja' && cadena.armada) cajaContra(c, lado('caja', 'z+')!, desde);
+      else c.poner(contraBrida(def, conSuTamano(def, p, config()), desde));
       c.atornillar(desde, lado(papel, 'z+')!);
     }
     desde = lado(papel, 'z-');
@@ -342,8 +425,9 @@ export function alDiaTransmision(g: GrafoVehiculo, def: BuscarDef): GrafoVehicul
   const c = new Cambio(conBridasJuntas(g, def));
   const vistas = new Set<Uid>();
   for (const cadena of cadenasDe(g, def)) {
+    volverAUnirCaja(c, def, cadena);
     const { puestas, unidas } = cadena;
-    const config = configDeCadena(c.grafo, def, cadena.motor.pieza, puestas);
+    const config = configDe(c.grafo, def, cadena.motor.pieza, cadena);
     const cambian = new Set<PapelTransmision>();
     for (const papel of unidas) {
       const p = c.pieza(puestas[papel])!;
@@ -353,7 +437,7 @@ export function alDiaTransmision(g: GrafoVehiculo, def: BuscarDef): GrafoVehicul
     // Con otro largo, lo que va detrás se corre.
     if (cambian.has('acople') && unidas.includes('caja')) cambian.add('caja');
     const cardan = c.pieza(puestas.cardan);
-    if (cardan && unidas.includes('cardan') && (cambian.size || !cardanEnSuSitio(c.grafo, def, cardan) || puedeLlegar(c.grafo, def, puestas))) cambian.add('cardan');
+    if (cardan && unidas.includes('cardan') && (cambian.size || !cardanEnSuSitio(c.grafo, def, cardan) || puedeLlegar(c.grafo, def, cadena))) cambian.add('cardan');
     if (cambian.size) encadenar(c, def, cadena, cambian);
   }
   for (const p of c.grafo.piezas) {
@@ -365,6 +449,15 @@ export function alDiaTransmision(g: GrafoVehiculo, def: BuscarDef): GrafoVehicul
   const iguales = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
   const n = c.grafo;
   return iguales(n.piezas, g.piezas) && iguales(n.uniones, g.uniones) && iguales(n.giros!, g.giros ?? []) ? g : c.fin();
+}
+
+/** Una caja propia que volvió a estar entera, con sus bridas donde estaban: se atornillan otra vez a las del acople y el cardán que las tocan (BL-T19-ARREGLOS, H6). */
+function volverAUnirCaja(c: Cambio, def: BuscarDef, cadena: Cadena): void {
+  if (!cadena.armada) return;
+  for (const [antes, despues] of [['acople', 'caja'], ['caja', 'cardan']] as const) {
+    const [a, b] = [bridaDeCadena(c.grafo, def, cadena, antes, 'z-'), bridaDeCadena(c.grafo, def, cadena, despues, 'z+')];
+    if (seTocan(a, b, despues === 'cardan') && !c.juntas(a!, b!)) c.atornillar(a!, b!);
+  }
 }
 
 /** Dos bridas una contra otra que quedaron fijas por tocarse (al mover, al pegar): también se pasan el giro. El mismo grafo si no hay ninguna así. */
@@ -397,9 +490,8 @@ function cardanEnSuSitio(g: GrafoVehiculo, def: BuscarDef, cardan: PiezaColocada
 }
 
 /** ¿Hay un diferencial sin mover al alcance de un cardán con su otra punta suelta? */
-function puedeLlegar(g: GrafoVehiculo, def: BuscarDef, puestas: Cadena['puestas']): boolean {
-  const de = (uid: Uid | undefined, brida: string) => bridaDe(def, g.piezas.find((p) => p.uid === uid), brida);
-  const [desde, punta, hasta] = [de(puestas.caja, 'z-'), de(puestas.cardan, 'z-'), de(puestas.diferencial, 'z+')];
+function puedeLlegar(g: GrafoVehiculo, def: BuscarDef, c: Cadena): boolean {
+  const [desde, punta, hasta] = [bridaDeCadena(g, def, c, 'caja', 'z-'), bridaDeCadena(g, def, c, 'cardan', 'z-'), bridaDeCadena(g, def, c, 'diferencial', 'z+')];
   if (!desde || !punta || !hasta) return false;
   const parejas = parejasDeBridas(g);
   return !parejas.has(clave(punta)) && !parejas.has(clave(hasta)) && llega(desde, hasta);

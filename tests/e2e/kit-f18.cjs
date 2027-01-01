@@ -131,8 +131,11 @@ async function probar(nav, t, grande) {
       await f();
     };
     const teclado = modo === 'teclado';
-    if (teclado) await paso(() => tecla('Shift+KeyK'));
-    else {
+    if (teclado) {
+      await paso(() => tecla('Shift+KeyK'));
+      // La hoja se carga al usarla: Intro espera a que esté.
+      await hasta('[data-prueba="armar-kit-motor"]');
+    } else {
       await paso(() => tocar('[data-prueba="mas"], .bl-pp-mas > button'));
       await paso(() => tocar('[data-prueba="abrir-ejemplos"]'));
     }

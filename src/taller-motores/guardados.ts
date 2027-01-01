@@ -1,7 +1,9 @@
 // Taller de motores (F21) · «Mis motores» en este navegador. Si no deja guardar (ventana privada), todo sigue y se avisa.
 import { CLAVES_TRANSMISION, type ConfigTransmision } from './transmision';
 import { copiar, motorBase, normalizar, type ConfigMotor } from './modelo';
-import { MEZCLAS, PERILLAS_NORMALES, type ClavePerilla, type IdMezcla, type Perillas } from './caracter';
+import { AIRES_NORMALES, MEZCLAS, PERILLAS_NORMALES, type ClaveAire, type ClavePerilla, type IdMezcla } from './caracter';
+import { CAPAS_NORMALES, CLAVES_CAPA } from './capas';
+import { esPropio, type Tono } from './receta';
 import type { Lugar } from './sonido';
 
 export const CLAVE_MIOS = 'blocky.motores';
@@ -11,6 +13,9 @@ export const CLAVE_AJUSTES = 'blocky.motores.ajustes';
 export const CLAVE_RETOS = 'blocky.motores.retos';
 
 export const CLAVE_CAJAS = 'blocky.motores.cajas';
+
+/** El sonido que se le armó a cada motor guardado, por su nombre. */
+export const CLAVE_TONOS = 'blocky.motores.sonidos';
 
 type Almacen = Pick<Storage, 'getItem' | 'setItem'>;
 
@@ -67,26 +72,62 @@ export function conMotor(l: readonly ConfigMotor[], c: ConfigMotor): ConfigMotor
   return i < 0 ? [...l, copiar(c)] : l.map((x, j) => (j === i ? copiar(c) : x));
 }
 
-export interface AjustesSonido {
+export interface AjustesSonido extends Tono {
   volumen: number;
   lugar: Lugar;
-  /** El carácter de base: el que le toca al motor o uno elegido. */
-  mezcla: IdMezcla | 'auto';
-  perillas: Perillas;
+  /** El de siempre, mientras suena uno guardado con su motor. */
+  general: Tono | null;
+  /** «Crear sonido»: ¿se ve la gráfica?, ¿suena la muestra sola con cada cambio? */
+  grafica: boolean;
+  solita: boolean;
 }
 
-export function leerAjustes(a: Almacen | null): AjustesSonido {
-  const v = (leer(a, CLAVE_AJUSTES) ?? {}) as Partial<AjustesSonido>;
+/** Un sonido guardado, con lo que falte o venga mal puesto en normal. */
+function tonoDe(x: unknown): Tono {
+  const v = (x && typeof x === 'object' ? x : {}) as Partial<Tono>;
+  const mezcla = (m: unknown): m is IdMezcla => typeof m === 'string' && m in MEZCLAS;
   const perillas = { ...PERILLAS_NORMALES };
   for (const k of Object.keys(perillas) as ClavePerilla[]) {
     const x = v.perillas?.[k];
     if (typeof x === 'number' && Number.isFinite(x)) perillas[k] = Math.min(2, Math.max(0, x));
   }
+  const aires = { ...AIRES_NORMALES };
+  for (const k of Object.keys(aires) as ClaveAire[]) if (typeof v.aires?.[k] === 'boolean') aires[k] = v.aires[k];
+  const capas = { ...CAPAS_NORMALES };
+  for (const k of CLAVES_CAPA) {
+    const n = v.capas?.[k];
+    if (typeof n === 'number' && Number.isFinite(n)) capas[k] = Math.min(2, Math.max(0, n));
+  }
+  const t = v.toque;
   return {
+    mezcla: mezcla(v.mezcla) ? v.mezcla : 'auto',
+    toque: t && mezcla(t.voz) && Number.isFinite(t.cuanto) ? { voz: t.voz, cuanto: Math.min(1, Math.max(0, t.cuanto)) } : null,
+    perillas,
+    aires,
+    capas,
+    apagadas: Array.isArray(v.apagadas) ? CLAVES_CAPA.filter((k) => v.apagadas!.includes(k)) : [],
+  };
+}
+
+export function leerAjustes(a: Almacen | null): AjustesSonido {
+  const v = (leer(a, CLAVE_AJUSTES) ?? {}) as Partial<AjustesSonido>;
+  return {
+    ...tonoDe(v),
     volumen: typeof v.volumen === 'number' && Number.isFinite(v.volumen) ? Math.min(1, Math.max(0, v.volumen)) : 0.8,
     lugar: v.lugar === 'garaje' || v.lugar === 'tunel' ? v.lugar : 'aire',
-    mezcla: typeof v.mezcla === 'string' && v.mezcla in MEZCLAS ? v.mezcla : 'auto',
-    perillas,
+    general: v.general ? tonoDe(v.general) : null,
+    grafica: v.grafica !== false,
+    solita: v.solita !== false,
   };
 }
 export const guardarAjustes = (a: Almacen | null, v: AjustesSonido) => escribir(a, CLAVE_AJUSTES, v);
+
+export function leerTonos(a: Almacen | null): Record<string, Tono> {
+  const v = leer(a, CLAVE_TONOS);
+  return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, tonoDe(x)])) : {};
+}
+/** Guarda el sonido con el nombre de su motor. El normal no se guarda: ese le toca solo. */
+export function guardarTono(a: Almacen | null, nombre: string, t: Tono): boolean {
+  const { [nombre]: _, ...otros } = leerTonos(a);
+  return escribir(a, CLAVE_TONOS, esPropio(t) ? { ...otros, [nombre]: t } : otros);
+}

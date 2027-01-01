@@ -356,6 +356,7 @@ export abstract class TallerSeleccion extends TallerBase {
     this.superficie = null;
     if (!this.desdeSeleccion) {
       this.seleccion = [];
+      if (this.sel.parteDe) this.sel.elegir({ tipo: 'nada' });
       this.unirH.reiniciar();
     }
     this.reiniciarEsculpir();
@@ -398,7 +399,7 @@ export abstract class TallerSeleccion extends TallerBase {
     const tipoHerramienta = this.herramienta?.tipo;
     const verReposo = !tipoHerramienta || tipoHerramienta === 'ajustar' || tipoHerramienta === 'forma';
     // F16: al dibujar en sus caras, la pieza se ve de su color, sin el tinte de lo elegido: así se distinguen el contorno y el fondo del hoyo.
-    const seleccion = this.sel.dibujando ? [] : this.seleccion;
+    const seleccion = this.sel.dibujando ? [] : this.sel.miradas;
     const firma = [this.versionGrafo, this.origenCable, this.destinoCable, seleccion.join(','), verReposo, g.anclaBanco ?? ''].join('|');
     if (firma !== this.firmaEscena) {
       this.firmaEscena = firma;

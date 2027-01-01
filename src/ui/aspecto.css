@@ -1,0 +1,16 @@
+/* Nodo `materiales-estudio` (F20, `AspectoEstudio.md`): la sección «Aspecto». Colores y medidas, de src/estilo/tokens.css. */
+.bl-aspecto { display: flex; flex-direction: column; gap: var(--space-2); }
+.bl-aspecto-rotulo { display: flex; justify-content: space-between; gap: var(--space-2); font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.bl-aspecto-rotulo > b { font-weight: 600; color: var(--ink); }
+.bl-aspecto-acabados { display: flex; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--radius-m); background: var(--surface-raised); }
+.bl-aspecto-acabado { all: unset; box-sizing: border-box; flex: 1 1 auto; min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-1); display: grid; place-items: center; text-align: center; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; touch-action: manipulation; }
+.bl-aspecto-acabado + .bl-aspecto-acabado { border-left: 1px solid var(--line); }
+.bl-aspecto-acabado[aria-pressed="true"] { background: var(--ink); color: var(--surface-raised); }
+.bl-aspecto-colores { margin-inline: calc(-1 * var(--space-2)); display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); justify-items: center; }
+.bl-aspecto-color { all: unset; box-sizing: border-box; width: 100%; max-width: 52px; min-width: 0; height: var(--touch-min); display: grid; place-items: center; border-radius: var(--radius-m); cursor: pointer; touch-action: manipulation; }
+/* El borde separa el color del panel aunque sean casi iguales; el puesto lleva un aro aparte, y su nombre arriba. */
+.bl-aspecto-color > i { box-sizing: border-box; width: 32px; height: 32px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
+.bl-aspecto-color[aria-pressed="true"] > i { outline: 3px solid var(--ink); outline-offset: 2px; }
+.bl-aspecto :is(.bl-aspecto-acabado, .bl-aspecto-color):focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; }
+.bl-aspecto .bl-aspecto-fabrica { min-height: var(--touch-min); font-size: 14px; }
+.bl-aspecto .bl-aspecto-nota { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); }

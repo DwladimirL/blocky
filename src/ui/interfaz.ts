@@ -1,12 +1,11 @@
 // Nodo `interfaz-informacion` (D-3, D-20): paneles HTML sobre el lienzo 3D. Panel fijo de stats, vista previa
 // del cambio en verde o rojo, HUD de manejo, avisos y la pantalla de planos. Se adapta a teléfono, tablet y laptop.
-import { htmlEnElAgua } from './clima';
 import type { DefinicionPieza } from '../contratos/catalogo';
 import type { ResumenPlano } from '../contratos/planos';
 import type { Cifra, HojaStats } from '../contratos/stats';
 import type { PiezaEnMano, VistaPrevia } from '../editor/taller';
 import { htmlCifra, htmlMotivoComun, motivosComunes } from './cifras';
-import { clavesDelPanel } from './claves-panel';
+import { type FuenteInspector, HTML_CABECERA, HTML_CARGA, Inspector } from './inspector/panel';
 import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano';
 import { dibujoDeChica, EVENTO_ABRIR_MESA, htmlPiezasChicas, ID_PIEZAS_CHICAS, nuevoHueco } from './mesa';
 import { almacenDelNavegador, EVENTO_MIS_PIEZAS, GustosPaleta, htmlPaleta, type IconoDePieza, type MiaEnPaleta, PaletaConBuscador, PREFIJO_MIA } from './paleta';
@@ -15,7 +14,7 @@ import { EVENTO_ZONA_LIBRE, vigilarZonaLibre, type Reserva } from './zona-libre'
 import { BarraContextual, type DatosBarra } from './barra-contextual';
 import type { BotonEntrada } from '../contratos/entrada';
 import type { Uid } from '../contratos/comunes';
-import type { AbrirMesaCon, IdAccionSeleccion } from '../contratos/seleccion';
+import { type AbrirMesaCon, type IdAccionSeleccion, piezasDe } from '../contratos/seleccion';
 import { ayudaDeResumen, resumenDeHoja } from './resumen-hoja';
 import { EVENTO_CAMARA_ACTIVA, EVENTO_MODO_LOGICA, EVENTO_RESALTAR_PIEZAS, type DetalleCamaraActiva, type DetalleModoLogica, type DetalleResaltar } from '../vehiculo/mecanismos';
 import { MedidorFps } from '../rendimiento/medidor';
@@ -137,6 +136,8 @@ export class Interfaz {
   private readonly oyentesMano: ((id: string | null) => void)[] = [];
   private stats: HTMLElement;
   private cuerpoStats: HTMLElement;
+  /** F20 (D-192): el panel derecho: las cifras del vehículo o lo de lo elegido. */
+  readonly inspector: Inspector;
   private vista: HTMLElement;
   private hud: HTMLElement;
   /** El monitor de la prueba, que llega con el trozo del editor de lógica al probar con reglas (F14, D-127). */
@@ -203,9 +204,10 @@ export class Interfaz {
       <nav class="bl-paleta" aria-label="Piezas">${htmlPaleta(entradas, { enMesa: false, icono, alFinal: htmlPiezasChicas() })}</nav>
       <div class="bl-hojas" data-prueba="hojas">
         <section class="bl-vista" data-prueba="vista-previa" hidden aria-live="polite" aria-label="Vista previa del cambio"></section>
-        <aside class="bl-stats" data-prueba="panel-stats" aria-label="Stats del vehículo">
-          <button type="button" class="bl-stats__titulo" aria-expanded="true"><span class="bl-stats__nombre">Stats del vehículo</span><span class="bl-stats__corto">Vehículo</span> <span class="bl-stats__resumen" data-prueba="resumen-stats"></span> <span class="bl-stats__flecha">▾</span></button>
+        <aside class="bl-stats bl-insp" data-prueba="panel-stats" aria-label="Datos del vehículo o de lo elegido" aria-busy="true">
+          ${HTML_CABECERA}
           <div class="bl-stats__cuerpo"></div>
+          ${HTML_CARGA}
         </aside>
       </div>
       <section class="bl-hud" data-prueba="hud" hidden aria-label="Prueba del vehículo">
@@ -240,6 +242,7 @@ export class Interfaz {
     this.paleta = el(raiz, '.bl-paleta');
     this.stats = el(raiz, '.bl-stats');
     this.cuerpoStats = el(raiz, '.bl-stats__cuerpo');
+    this.inspector = new Inspector(this.stats);
     // F17: el sitio de la guía del motor en el panel del vehículo (el de la mesa trae el suyo).
     this.cuerpoStats.before(nuevoHueco('guia'));
     this.vista = el(raiz, '.bl-vista');
@@ -278,8 +281,12 @@ export class Interfaz {
       tamano: (f) => this.acciones.tamanoSeleccion?.(f),
       pasoGiro: (g) => this.acciones.pasoGiroSeleccion?.(g),
     });
-    document.addEventListener(EVENTO_ZONA_LIBRE, (e) => this.barraCtx.colocar((e as CustomEvent<Reserva>).detail));
+    document.addEventListener(EVENTO_ZONA_LIBRE, (e) => {
+      this.barraCtx.colocar((e as CustomEvent<Reserva>).detail);
+    });
     document.addEventListener('bl:clase-tamano', () => this.barraCtx.colocar());
+    // F20: con el panel abierto, su cabecera dice el nombre y suelta; plegado o no, cambia el sitio que ocupa.
+    this.oirPanel(() => this.barraCtx.colocar());
 
     // El editor de lógica avisa si se abrió o cerró y si alguna regla no corre: el botón de la barra lo marca (`aria-pressed` y la insignia «!»).
     document.addEventListener(EVENTO_LOGICA_ESTADO, (e) => {
@@ -304,7 +311,7 @@ export class Interfaz {
     });
 
     // En pantallas chicas, el panel de stats empieza plegado para no tapar el vehículo.
-    if (esTelefonoClase(claseTamano())) this.plegarStats(true);
+    if (esTelefonoClase(claseTamano())) this.plegarPanel(true);
     this.buscador = new PaletaConBuscador(this.paleta, { entradas, enMesa: false, icono, gustos: this.gustos, tomar: (id) => this.tomarDePaleta(id), aviso: (t) => this.aviso(t) });
     document.addEventListener(EVENTO_MIS_PIEZAS, (e) => this.buscador.fijarMias((e as CustomEvent<MiaEnPaleta[]>).detail));
     vigilarZonaLibre(raiz);
@@ -313,7 +320,10 @@ export class Interfaz {
     // BL-MJ-11: Intro y Espacio sobre un botón de estos paneles son del botón (lo activan), no del juego: sin esto Intro = «colocar» cancelaba el clic
     // y con teclado no se abría Lógica, Planos, «?» ni «Vista». Lo corta la entrada (`conectarTeclasTecnico`, la misma trampa de F8); estos paneles no tienen campos.
     for (const panel of [el(raiz, '.bl-barra'), this.paleta, this.stats, this.hud]) conectarTeclasTecnico(panel, () => {});
-    el<HTMLButtonElement>(raiz, '.bl-stats__titulo').addEventListener('click', () => this.plegarStats(!this.stats.classList.contains('bl-stats--plegado')));
+    el<HTMLButtonElement>(raiz, '.bl-stats__titulo').addEventListener('click', () => {
+      this.plegarPanel(!this.panelPlegado);
+      for (const f of this.oyentesPanel) f(this.panelPlegado);
+    });
     el<HTMLFormElement>(raiz, '.bl-planos__guardar').addEventListener('submit', (e) => {
       e.preventDefault();
       this.acciones.guardarPlano(this.nombrePlano.value.trim() || 'Vehículo sin nombre');
@@ -325,7 +335,16 @@ export class Interfaz {
     });
   }
 
-  private plegarStats(plegar: boolean): void {
+  private readonly oyentesPanel: ((plegado: boolean) => void)[] = [];
+  /** F20: avisa cuando alguien pliega o abre el panel derecho con su botón. */
+  oirPanel(f: (plegado: boolean) => void): void {
+    this.oyentesPanel.push(f);
+  }
+  get panelPlegado(): boolean {
+    return this.stats.classList.contains('bl-stats--plegado');
+  }
+
+  plegarPanel(plegar: boolean): void {
     this.stats.classList.toggle('bl-stats--plegado', plegar);
     el(this.stats, '.bl-stats__titulo').setAttribute('aria-expanded', String(!plegar));
   }
@@ -439,6 +458,7 @@ export class Interfaz {
       b.setAttribute('aria-pressed', String(activa));
     }
     this.piezaEnMano = h?.id ?? null;
+    this.mirar();
     this.buscador.marcarEnMano(this.piezaEnMano);
     for (const f of this.oyentesMano) f(this.piezaEnMano);
   }
@@ -537,10 +557,31 @@ export class Interfaz {
    */
   mostrarSeleccion(datos: DatosBarra | null): void {
     const conjunto = datos ? this.detalleConjunto?.() : null;
+    // Primero el panel: lo que dice su cabecera no lo repite la placa.
+    this.elegido = datos;
+    this.mirar();
     this.barraCtx.mostrar(datos && conjunto ? { ...datos, detalle: conjunto } : datos);
     if (conjunto) this.barraCtx.caja.dataset.seleccion = 'conjunto';
     else delete this.barraCtx.caja.dataset.seleccion;
     this.ponerSubirNivel();
+  }
+
+  private elegido: DatosBarra | null = null;
+  /** F20 (D-192): el panel mira lo elegido; con una pieza en la mano, el vehículo, para ver cómo cambian sus cifras. */
+  private mirar(): void {
+    const d = this.piezaEnMano === null ? this.elegido : null;
+    this.inspector.mirar(d ? piezasDe(d.seleccion) : [], d?.nombre);
+  }
+  /** F20: de dónde salen el vehículo, las secciones y los nombres del panel derecho. */
+  usarInspector(fuente: FuenteInspector): void {
+    this.inspector.usar(fuente);
+  }
+  /** F20: F2 y tocar el nombre en la cabecera del panel. */
+  get puedeRenombrar(): boolean {
+    return this.inspector.puedeRenombrar;
+  }
+  renombrarElegida(): void {
+    this.inspector.renombrar();
   }
 
   private detalleConjunto: (() => string | null) | null = null;
@@ -574,19 +615,17 @@ export class Interfaz {
     if (this.logicaAbierta) document.dispatchEvent(new CustomEvent(EVENTO_LOGICA_ALTERNAR));
   }
 
-  /** Panel fijo de stats. `sueltas` ya no se dice aquí: lo suelto tiene su línea (`src/ui/sueltas.ts`). */
+  /** Las cifras del vehículo en el panel derecho. `sueltas` ya no se dice aquí: lo suelto tiene su línea (`src/ui/sueltas.ts`). */
   mostrarHoja(hoja: HojaStats, extra: { piezas: number; sinEnergia: number; sueltas?: number; conPropulsor?: boolean; conMotor?: boolean }): void {
-    const avisos: string[] = [];
-    if (extra.sinEnergia > 0) avisos.push(`<p class="bl-aviso-linea bl-aviso-linea--mal">${extra.sinEnergia} pieza(s) sin energía: cablea una batería.</p>`);
     const resumen = el<HTMLElement>(this.stats, '.bl-stats__resumen');
     resumen.textContent = resumenDeHoja(hoja);
     resumen.title = ayudaDeResumen(hoja);
-    this.cuerpoStats.innerHTML =
-      `<p class="bl-stats__piezas">${extra.piezas} pieza(s) · ≈ estimado sin simular</p>` +
-      avisos.join('') +
-      clavesDelPanel(extra.conPropulsor ?? false, extra.conMotor ?? false, hoja)
-        .map((k) => htmlCifra(hoja[k], { clase: 'bl-stats__fila', conInfo: true }))
-        .join('');
+    this.inspector.mostrarHoja(hoja, extra);
+  }
+
+  /** F20 (`PanelStats.md` E4): las filas grises mientras se abre un plano. */
+  cargandoHoja(si: boolean): void {
+    this.inspector.cargando(si);
   }
 
   /**
@@ -594,8 +633,7 @@ export class Interfaz {
    * null la quita (sin piezas no hay vehículo que flote).
    */
   mostrarEnElAgua(a: { flota: boolean | null; cifras: readonly Cifra[]; motivo?: string } | null): void {
-    this.cuerpoStats.querySelector('.bl-en-agua')?.remove();
-    if (a) this.cuerpoStats.insertAdjacentHTML('beforeend', htmlEnElAgua(a.flota, a.cifras, a.motivo));
+    this.inspector.mostrarEnElAgua(a);
   }
 
   /** Vista previa del cambio: antes y después, en verde si mejora y en rojo si empeora (sin color si se ven iguales). */

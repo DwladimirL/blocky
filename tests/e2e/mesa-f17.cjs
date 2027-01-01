@@ -17,7 +17,7 @@ const TAMANOS = [
 ].filter((t) => !process.env.SOLO || t.id.includes(process.env.SOLO));
 /** Lo que pide el encargo. */
 const TOPE = { taller: 12, mesa: 11, escenaLibre: 0.6, previaMs: 8, sobreElDedoPx: 64 };
-const CHICAS = ['motor-bloque', 'motor-ciguenal', 'motor-biela', 'motor-piston', 'motor-culata', 'motor-volante', 'viga-chica', 'eje-chico', 'pasador', 'casquillo', 'engranaje-chico'];
+const CHICAS = ['motor-bloque', 'motor-ciguenal', 'motor-biela', 'motor-piston', 'motor-culata', 'motor-volante', 'viga-chica', 'eje-chico', 'pasador', 'casquillo', 'engranaje-chico', 'collarin', 'brida-chica'];
 const fallas = [];
 const cifras = [];
 
@@ -51,7 +51,7 @@ function primerNivel() {
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.closest('[hidden]');
   };
   return [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')]
-    .filter((e) => ve(e) && !e.closest('[data-pieza], [data-ensamble]'))
+    .filter((e) => ve(e) && !e.closest('[data-pieza], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles'))
     .map((e) => ({ que: e.dataset.prueba || e.dataset.accion || e.getAttribute('aria-label') || e.textContent.trim(), w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }));
 }
 
@@ -63,6 +63,7 @@ async function probar(nav, t) {
   };
   const ctx = await nav.newContext({ viewport: { width: t.w, height: t.h }, hasTouch: t.tactil, isMobile: t.tactil, deviceScaleFactor: process.env.CAPTURAS ? 2 : 1 });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   const cdp = await ctx.newCDPSession(page);
   const errores = [];
   page.on('pageerror', (e) => errores.push(e.message));
@@ -128,7 +129,7 @@ async function probar(nav, t) {
   // — M1: la paleta del taller —
   const enTaller = await page.evaluate(() => [...document.querySelectorAll('.bl-paleta:not([hidden]) [data-pieza]')].map((b) => b.dataset.pieza));
   afirmar(enTaller[0] === 'boceto' && enTaller.at(-1) === 'piezas-chicas', `M1: «Piezas chicas» es la última (F18, D-166) y Boceto la primera (${enTaller[0]} … ${enTaller.at(-1)})`);
-  afirmar(!CHICAS.some((c) => enTaller.includes(c)), 'M1: las 11 chicas no están en la paleta del taller');
+  afirmar(!CHICAS.some((c) => enTaller.includes(c)), 'M1: las chicas no están en la paleta del taller');
   const n1 = await page.evaluate(primerNivel);
   afirmar(n1.length <= TOPE.taller, `primer nivel del taller: ${n1.length} (tope ${TOPE.taller})`);
   await foto('M1');
@@ -147,7 +148,7 @@ async function probar(nav, t) {
     const r = p.getBoundingClientRect();
     return [...p.querySelectorAll('[data-pieza]')].map((b) => ({ id: b.dataset.pieza, r: b.getBoundingClientRect() })).map(({ id, r: b }) => ({ id, entra: b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1, toca: b.width >= 44 && b.height >= 44 }));
   });
-  afirmar(paleta.length === 11 && paleta.every((b) => b.entra && b.toca && CHICAS.includes(b.id)), `M3: las 11 piezas a la vista sin desplazar (${paleta.filter((b) => !b.entra || !b.toca).map((b) => b.id).join(', ') || 'todas'})`);
+  afirmar(paleta.length === CHICAS.length && paleta.every((b) => b.entra && b.toca && CHICAS.includes(b.id)), `M3: las ${CHICAS.length} piezas a la vista sin desplazar (${paleta.filter((b) => !b.entra || !b.toca).map((b) => b.id).join(', ') || 'todas'})`);
   const libre = await page.evaluate(() => {
     const z = window.__blocky.escena.zonaReservada;
     return ((innerWidth - z.izquierda - z.derecha) * (innerHeight - z.arriba - z.abajo)) / (innerWidth * innerHeight);
@@ -248,8 +249,9 @@ async function probar(nav, t) {
   await tomar('engranaje-chico');
   let faltan = null;
   if (t.tactil) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...(await aP([0, 0.025, 0])), id: 1 }] });
-  for (let i = 0; i < 60 && !faltan; i++) {
-    const q = await aP([i * 0.002, 0.025, -0.0125]);
+  // F20: con la columna más ancha la mesa se encuadra un poco más lejos y el dedo (que va 64 px por debajo) barre otra fila de agujeros: si en la primera no sale, se prueban las de al lado.
+  for (let i = 0; i < 180 && !faltan; i++) {
+    const q = await aP([(i % 60) * 0.002, [0.025, 0.035, 0.015][Math.floor(i / 60)], -0.0125]);
     if (t.tactil) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: q.x, y: q.y + TOPE.sobreElDedoPx, id: 1 }] });
     else await page.mouse.move(q.x, q.y);
     await esperar(40);

@@ -1,6 +1,6 @@
 // Nodo `piezas-transmision` (F19, D-174, `Transmision.md` «Ajustar»): lo que se ajusta en cada pieza de la transmisión. Arriba, lo que elige el jugador; aparte, las medidas que salen solas
 // a la medida del motor, o a mano si las cambió. Aquí se calcula lo que se ve y la configuración que queda tras cada cambio; el grafo lo escribe el taller. Puro.
-import { configDeCadena, datosDeMotor, largoDeCardanM } from '../../catalogo/transmision-armada/a-la-medida';
+import { datosDeMotor, largoDeCardanM } from '../../catalogo/transmision-armada/a-la-medida';
 import { papelDeTransmision, TRANSMISION_DE_FABRICA, type ConfigConLargo } from '../../catalogo/transmision-armada/piezas';
 import type { Uid } from '../../contratos/comunes';
 import {
@@ -22,9 +22,9 @@ import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { convertidor, MATERIALES_CARDAN } from '../../taller-motores/transmision';
 import { formatear } from '../../ui/cifras';
 import type { BuscarDef } from '../../vehiculo/geometria';
-import { anguloDeCardan, bridaDe, cadenasDe } from './cadena';
+import { anguloDeCardan, bridaDeCadena, cadenasDe, configDe } from './cadena';
 import { marchasDe, nombreDeMarcha, usosDe } from './camino';
-import { arbolesDeGiro, estimarTransmision } from '../../transmision';
+import { alcancesDelVehiculo, arbolesDeGiro, estimarTransmision } from '../../transmision';
 import { numero } from './textos-transmision';
 
 export interface OpcionAjuste {
@@ -115,7 +115,7 @@ export function ajusteDeTransmision(g: GrafoVehiculo, def: BuscarDef, uid: Uid):
   if (!papel) return null;
   const cadena = cadenasDe(g, def).find((c) => c.puestas[papel] === uid) ?? null;
   const puestas = cadena?.puestas ?? { [papel]: uid };
-  const config = configDeCadena(g, def, cadena?.motor.pieza ?? null, puestas);
+  const config = configDe(g, def, cadena?.motor.pieza ?? null, { ...cadena, puestas });
   const datos = cadena && datosDeMotor(g, def, cadena.motor.pieza);
   const propia = p.transmision ?? {};
   const cuentan = medidasDe(papel, config);
@@ -126,14 +126,14 @@ export function ajusteDeTransmision(g: GrafoVehiculo, def: BuscarDef, uid: Uid):
 
   let marchas: AjusteTransmision['marchas'] = [];
   if (papel === 'caja') {
-    const conCifras = marchasDe(estimada);
+    const conCifras = marchasDe(estimada, arbol ? alcancesDelVehiculo(g, def).get(arbol.motor) : undefined);
     marchas = [...config.marchas, config.reversa].map((relacion, i) => ({ nombre: nombreDeMarcha(i < config.marchas.length ? i + 1 : -1), relacion, kmh: conCifras?.[i]!.kmh ?? null }));
   }
 
   let siempreSolas: string | null = null;
   if (papel === 'cardan') {
-    const de = (x: Uid | undefined, brida: string) => bridaDe(def, g.piezas.find((q) => q.uid === x), brida);
-    const [desde, hasta] = [de(cadena?.unidas.includes('caja') ? puestas.caja : undefined, 'z-'), de(cadena?.unidas.includes('diferencial') ? puestas.diferencial : undefined, 'z+')];
+    const de = (otra: PapelTransmision, brida: 'z+' | 'z-') => (cadena?.unidas.includes(otra) ? bridaDeCadena(g, def, cadena, otra, brida) : null);
+    const [desde, hasta] = [de('caja', 'z-'), de('diferencial', 'z+')];
     const grados = desde && hasta ? `, ${numero(anguloDeCardan(desde, hasta), 0)}°` : '';
     siempreSolas = `Su largo y su ángulo salen solos: ${numero(largoDeCardanM(def, p))} m${grados}.`;
   } else if (papel === 'caja') siempreSolas = `Mide ${numero(largoDeCardanM(def, p))} m de largo: con más marchas, crece.`;

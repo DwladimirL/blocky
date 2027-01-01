@@ -85,7 +85,7 @@ import { datosAletas } from './aletas';
 import type { PlanTren, SalidaTren } from './tren-motriz';
 import { calcularTren, esMotorDeCilindros, planTren } from './tren-motriz';
 import type { MarchaPedida } from '../contratos/transmision';
-import { arbolesDeGiro, conMasaDeTransmision, grafoSinBridas, TransmisionesDePrueba, type RuedaEnPrueba } from '../transmision';
+import { arbolesDeGiro, conMasaDeTransmision, grafoSinBridas, TransmisionesDePrueba, unionesDeCajas, type RuedaEnPrueba } from '../transmision';
 import { Dinamometro, EjeMotorBanco } from './dinamometro';
 import { CombustionArmada, RPM_TOPE_BANCO_ARMADO, type PoseCuerpo } from './combustion';
 import { GiroMotoresArmados, unionesDelMotor, type EstadoMotorArmado } from '../manejo/motor-armado';
@@ -669,7 +669,9 @@ export class SimulacionVehiculo {
     // D-78: la rótula entre dos partes con ruedas propias se simula siempre; las demás uniones de mecanismo siguen rígidas.
     const vivas = mecanismosRigidos ? rotulasEntreRuedas(this.grafo, this.def) : new Set<Uid>();
     // F19 (D-178): y las que llevan `viva`, menos las que no aguantarían. Un motor armado va siempre por fórmula fuera del banco (D-150).
-    const reparto = mecanismosRigidos ? repartirVivas(this.grafo, this.def, new Set(this.giroArmados.motores.flatMap((m) => unionesDelMotor(this.grafo, m.motor)))) : null;
+    // Una caja armada también (D-177): su fuerza la calcula la transmisión, y no suma cuerpos.
+    const deCajas = this.escenario.banco ? [] : unionesDeCajas(this.grafo, this.def);
+    const reparto = mecanismosRigidos ? repartirVivas(this.grafo, this.def, new Set([...this.giroArmados.motores.flatMap((m) => unionesDelMotor(this.grafo, m.motor)), ...deCajas])) : null;
     for (const uid of reparto?.vivas ?? []) vivas.add(uid);
     this.rigidasF19 = reparto?.rigidas ?? [];
     this.vivas = [];
@@ -680,7 +682,7 @@ export class SimulacionVehiculo {
     const rigidaDeMecanismo = (u: Union) => mecanismosRigidos && esUnionDeMecanismo(u, this.grafo, this.def) && !vivas.has(u.uid);
     // F17 (D-150): las uniones de un motor armado que va por fórmula tampoco se simulan, ni en el banco: sus piezas son un cuerpo con la bancada.
     this.giroArmados.reiniciar();
-    const rigidas = new Set(unionesHelice);
+    const rigidas = new Set([...unionesHelice, ...deCajas]);
     for (const m of this.giroArmados.motores) if (m.mueve === null) for (const u of unionesDelMotor(this.grafo, m.motor)) rigidas.add(u);
     const grupos = gruposFijos(this.grafo, this.def, mecanismosRigidos, vivas, rigidas);
     const grupoDe = new Map<Uid, number>();
@@ -2105,7 +2107,13 @@ export class SimulacionVehiculo {
       salida.lateralN = c.guiaN ?? f.lateralN * (this.conDireccion || c.girar === 0 ? 1 : AGARRE_LATERAL_SIN_DIRECCION);
       salida.derrapa = f.derrapa;
       // La rueda patina si el agarre (μ × carga) no deja pasar lo que pide el motor: se publica con su cifra, sin frenar y sin romper (D-17).
-      if (motriz?.patina && c.frenar <= 0) patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm: Math.abs(motriz.parNm), capacidadNm: Math.abs(f.traccionN) * r.radio });
+      // El par de una rueda motriz ya viene recortado por el suelo: lo que se compara con el agarre es lo que le pide el motor (BL-T19-ARREGLOS, H4).
+      if (motriz?.patina && c.frenar <= 0) {
+        const capacidadNm = Math.abs(f.traccionN) * r.radio;
+        const pedidoNm = Math.max(motriz.pideNm, capacidadNm);
+        patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm, capacidadNm });
+        if (capacidadNm > 0) sumarUso(r.uid, pedidoNm / capacidadNm);
+      }
       else if (this.plan && c.frenar <= 0 && Math.abs(traccionPedida) > 1 && Math.abs(f.traccionN) < Math.abs(traccionPedida) * 0.999) {
         patinan.push({ uid: r.uid, tipo: 'rueda-patina', pedidoNm: Math.abs(traccionPedida) * r.radio, capacidadNm: Math.abs(f.traccionN + f.frenoN + f.rodaduraN) * r.radio });
       }

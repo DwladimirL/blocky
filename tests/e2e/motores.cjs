@@ -45,6 +45,19 @@ function pinchar() {
     };
 }
 const rpm = async (p) => Number((await p.textContent('#tm-rpm')).replace(/\D/g, ''));
+/** Espera a que baje de 1500 vueltas. Sin tarjeta gráfica el dibujo va lento y el motor también: por eso se espera al resultado y no un tiempo fijo. */
+const seCalma = (p) => p.waitForFunction(() => Number(document.querySelector('#tm-rpm').textContent.replace(/\D/g, '')) < 1500, null, { timeout: 15000 }).then(() => true, () => false);
+/** Espera a que las vueltas se queden quietas (tres lecturas iguales) y las devuelve. */
+async function asienta(p) {
+  let antes = -1;
+  for (let i = 0, iguales = 0; i < 40 && iguales < 2; i++) {
+    await p.waitForTimeout(400);
+    const v = await rpm(p);
+    iguales = v === antes ? iguales + 1 : 0;
+    antes = v;
+  }
+  return antes;
+}
 const pico = (p) => p.evaluate(() => (window.__pico ? window.__pico() : 0));
 
 async function nueva(navegador, viewport, mas = {}) {
@@ -85,23 +98,22 @@ async function nueva(navegador, viewport, mas = {}) {
     const quieto = await pico(p);
     afirmar(quieto > 0.01, `sale sonido en ralentí (pico ${quieto.toFixed(3)})`);
 
-    const gas = await p.locator('[data-eje=gas]').boundingBox();
+    const gas = await p.locator('.tm-pedales [data-eje=gas]').boundingBox();
     await p.mouse.move(gas.x + gas.width / 2, gas.y + 20);
     await p.mouse.down();
     await p.waitForTimeout(1200);
     const arriba = await rpm(p);
     const fuerte = await pico(p);
     await p.mouse.up();
-    await p.waitForTimeout(3500);
+    const calma = await seCalma(p);
     afirmar(arriba > 4000, `con «Gas» puesto sube de vueltas (${arriba} rpm)`);
     afirmar(fuerte > quieto && fuerte < 1, `y suena más fuerte sin saturar (pico ${fuerte.toFixed(3)})`);
-    afirmar((await rpm(p)) < 1500, 'al soltarlo, baja');
+    afirmar(calma, 'al soltarlo, baja');
 
     await p.keyboard.down('ArrowUp');
     await p.waitForTimeout(700);
     await p.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await p.waitForTimeout(3500);
-    afirmar((await rpm(p)) < 1500, 'perder el foco con la tecla puesta suelta el gas');
+    afirmar(await seCalma(p), 'perder el foco con la tecla puesta suelta el gas');
     await p.keyboard.up('ArrowUp');
 
     await p.keyboard.press('KeyT');
@@ -128,11 +140,9 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.click('[data-ficha=escape]');
     await p.fill('#c-silenciador', '0');
     await p.keyboard.press('KeyF');
-    await p.waitForTimeout(1500);
-    const b = await rpm(p);
+    const b = await asienta(p);
     await p.keyboard.press('KeyC');
-    await p.waitForTimeout(1500);
-    const a = await rpm(p);
+    const a = await asienta(p);
     afirmar(a === b && a > 3000 && (await p.inputValue('#c-silenciador')) === '25', `A/B: el de antes suena a las mismas vueltas (${a} y ${b} rpm)`);
     await p.keyboard.press('KeyC');
     afirmar((await p.inputValue('#c-silenciador')) === '0', 'y de vuelta, con tus cambios');

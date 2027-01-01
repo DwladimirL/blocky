@@ -96,7 +96,7 @@ export class GustosPaleta {
 }
 
 const trazo = (dentro: string, clase = '') => `<svg class="${clase}" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${dentro}</svg>`;
-const LUPA = trazo('<circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.5 4.5"/>');
+export const LUPA = trazo('<circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.5 4.5"/>');
 const ESTRELLA = trazo('<path d="m10 2.5 2.3 4.9 5.2.7-3.8 3.7.9 5.3-4.6-2.6-4.6 2.6.9-5.3-3.8-3.7 5.2-.7z"/>', 'bl-paleta-estrella__dibujo');
 
 /** La estrella de una pieza: en los resultados y en la placa de la mano. */
@@ -140,10 +140,13 @@ export function htmlPaleta(entradas: readonly EntradaPaleta[], op: { enMesa: boo
     ? (Object.keys(GRUPOS_MESA) as GrupoMesa[]).map((g) => [g, GRUPOS_MESA[g], entradas.filter((e) => e.mesa === g)] as const)
     : (Object.keys(GRUPOS_PALETA) as GrupoPaleta[]).filter((g) => g !== 'chicas').map((g) => [g, GRUPOS_PALETA[g].nombre, entradas.filter((e) => e.grupo === g)] as const);
   const id = op.enMesa ? 'bl-resultados-mesa' : 'bl-resultados-paleta';
+  // F20 (`Paleta.md` v4): el campo es la pestaña «Piezas»; la otra, «Árbol», es un botón a su lado. `PaletaEnsambles` pone «Mis piezas» tras `.bl-paleta-buscar`: queda como la primera
+  // fila de la lista, que se desliza con ella.
   return `<div class="bl-paleta-cuerpo">
     <div class="bl-paleta-cabeza">
-      <div class="bl-paleta-buscar">${LUPA}<input type="text" class="bl-paleta-campo" role="combobox" aria-label="Buscar pieza (Ctrl + F)" aria-expanded="false" aria-autocomplete="list" aria-controls="${id}" placeholder="Buscar" title="Busca una pieza por su nombre o por como la llames (Ctrl + F)" inputmode="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40" data-prueba="${op.enMesa ? 'mesa-buscar' : 'paleta-buscar'}"/></div>
-      <button type="button" class="bl-boton bl-paleta-borrar" data-paleta-accion="borrar" data-prueba="paleta-borrar" aria-label="Borrar y volver a la lista" title="Borrar y volver a la lista (Esc)" hidden>✕</button>
+      <div class="bl-paleta-buscar"><div class="bl-paleta-caja">${LUPA}<input type="text" class="bl-paleta-campo" role="combobox" aria-label="Buscar pieza (Ctrl + F)" aria-expanded="false" aria-autocomplete="list" aria-controls="${id}" placeholder="${op.enMesa ? 'Buscar' : 'Piezas'}" title="Busca una pieza por su nombre o por como la llames (Ctrl + F)" inputmode="search" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="40" data-prueba="${op.enMesa ? 'mesa-buscar' : 'paleta-buscar'}"/></div>
+      <button type="button" class="bl-boton bl-paleta-borrar" data-paleta-accion="borrar" data-prueba="paleta-borrar" aria-label="Borrar y volver a la lista" title="Borrar y volver a la lista (Esc)" hidden>✕</button>${op.enMesa ? '' : `
+      <button type="button" class="bl-boton bl-izq-pestana" data-izq="arbol" data-prueba="izq-arbol" title="Lo que ya está armado (9)">Árbol</button>`}</div>
     </div>
     <div class="bl-paleta-lista">
       <div class="bl-paleta-fichas-caja"></div>

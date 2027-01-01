@@ -19,6 +19,7 @@ import {
   accionesPara,
   piezasDe,
   nombreDeSeleccion,
+  type AccionF20,
   type AccionSeleccion,
   type ContextoAcciones,
   type FuenteCatalogo,
@@ -32,13 +33,15 @@ import {
   type Seleccion,
   type TipoSeleccion,
 } from '../contratos/seleccion';
-import type { IdAccionF18, IdAccionF19 } from '../contratos/seleccion';
+import type { IdAccionF18, IdAccionF19, IdAccionF20 } from '../contratos/seleccion';
+import type { EnSuEje } from '../editor/mesa/vista-caja';
+import { htmlEnSuEje, oirEnSuEje } from './caja-armada';
 import { SOLO_ESTA } from '../editor/separar';
 import { escapar } from './cifras';
 import { nuevoHueco } from './mesa';
 import { pedirReparar } from './resumen-dano';
 import type { ClaseTamano } from './clase-tamano';
-import type { Reserva } from './zona-libre';
+import type { Caja, Reserva } from './zona-libre';
 import './barra-contextual.css';
 
 // ——— Eventos que emite (los oye `main.ts` en el cierre) ———
@@ -158,6 +161,15 @@ export const ICONO_ACCION_F18: Record<IdAccionF18 | typeof SOLO_ESTA, string> = 
 /** F19 (D-178): el ícono de «Rígida al manejar». Los de las otras acciones de F19 los suma el bloque que las llena. */
 export const ICONO_ACCION_F19: Partial<Record<IdAccionF19, string>> = { rigidaAlManejar: '⊟' };
 
+const trazo = (d: string): string => `<svg viewBox="0 0 20 20" aria-hidden="true">${d}</svg>`;
+/** F20 y F22 (D-192): el ojo de «Ver» y el eslabón de «Relacionar». */
+export const ICONO_ACCION_F20: Record<IdAccionF20, string> = {
+  ver: trazo('<path d="M1.5 10S5 4.5 10 4.5 18.5 10 18.5 10 15 15.5 10 15.5 1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/>'),
+  relacionar: trazo('<path d="M8 12 12 8M7 9l-2 2a2.8 2.8 0 0 0 4 4l2-2M13 11l2-2a2.8 2.8 0 0 0-4-4L9 7"/>'),
+};
+/** F23: «Repetir», en «Más»: la pieza y sus copias. */
+export const ICONO_REPETIR = trazo('<path d="M1.5 7h5v6h-5z" fill="currentColor"/><path d="M8.5 7h4v6h-4zM15 7h3.5v6H15z"/>');
+
 /**
  * BL-VR-19 (`Dano.md` DA3/DA4): «Reparar» va primero en la barra, antes que Espejo y lo que el editor ordena delante (`ordenarAccionesF10`). Sin «Reparar»,
  * las acciones quedan como llegan. Pura.
@@ -168,9 +180,9 @@ export function repararPrimero(acciones: readonly AccionSeleccion[]): AccionSele
   return [acciones[i]!, ...acciones.slice(0, i), ...acciones.slice(i + 1)];
 }
 
-/** El ícono de cualquier acción de la barra (F9, F10, F11, F16, F17, F18 o F19). */
+/** El ícono de cualquier acción de la barra. */
 export function iconoAccion(id: string): string {
-  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? (ICONO_ACCION_F17 as Record<string, string>)[id] ?? (ICONO_ACCION_F18 as Record<string, string>)[id] ?? (ICONO_ACCION_F19 as Record<string, string>)[id] ?? '•';
+  return (ICONO_ACCION as Record<string, string>)[id] ?? (ICONO_ACCION_F11 as Record<string, string>)[id] ?? (ICONO_ACCION_F16 as Record<string, string>)[id] ?? (ICONO_ACCION_F17 as Record<string, string>)[id] ?? (ICONO_ACCION_F18 as Record<string, string>)[id] ?? (ICONO_ACCION_F19 as Record<string, string>)[id] ?? (ICONO_ACCION_F20 as Record<string, string>)[id] ?? (id === 'repetir' ? ICONO_REPETIR : '•');
 }
 
 /** Las acciones de F11 que pasan a «Más» en la barra corta (`Malla.md`, iPad vertical): Barrer, Subdividir, Cuchilla, Toda la vuelta, Fusionar y Bucle. */
@@ -218,9 +230,44 @@ export function guardarComoPiezaEnBarra(acciones: readonly AccionSeleccion[]): A
   return r;
 }
 
+/** Las que van delante de «Ver» y «Relacionar»: reparar, abrir el conjunto y sacar o unir la pieza (`Seleccion.md` v7 y v8). */
+const DELANTE_DE_VER: readonly string[] = ['reparar', 'mesa', SOLO_ESTA, 'separar', 'unirSuelta', 'otraSuelta'];
+
+/** F20 y F22 (`Seleccion.md` v9 y v10): suma «Ver» y «Relacionar» tras Separar y antes de lo que cambia la pieza. Pura. */
+export function conVerYRelacionar(acciones: readonly AccionSeleccion[], suyas: readonly AccionF20[]): AccionSeleccion[] {
+  const i = acciones.reduce((n, a, j) => (DELANTE_DE_VER.includes(a.id) ? j + 1 : n), 0);
+  return [...acciones.slice(0, i), ...(suyas as unknown as AccionSeleccion[]), ...acciones.slice(i)];
+}
+
+/**
+ * Lo que baja a «Más» si la barra no cabe, en orden: lo de la barra corta (`Seleccion.md` v3 y v4) y después Espejo, Dibujar y lo que tiene otra entrada en el panel o en el teclado.
+ * Lo que no está aquí (Reparar, Separar, Solo esta, Ver, Quitar, Más) no se esconde nunca.
+ */
+export const A_MAS_SI_NO_CABE: readonly string[] = ['copiar', 'pegar', 'duplicarVolteado', 'elegirMas', ...F11_A_MAS_EN_BARRA_CORTA, 'guardar', 'guardarComoPieza', 'duplicar', 'espejo', 'dibujar', 'combinar', 'rigidaAlManejar', 'relacionar', 'soldar', 'conectar', 'modelar', 'ajustar', 'unir'];
+
+/** Separación entre botones de la barra, en px (la de `.bl-ctx`). */
+export const HUECO_BOTON_PX = 2;
+
+/** Las acciones con lo que no cabe en `disponiblePx` pasado a «Más». `anchos`: lo que mide cada botón, por id. Pura. */
+export function loQueCabe(acciones: readonly AccionSeleccion[], anchos: ReadonlyMap<string, number>, disponiblePx: number): AccionSeleccion[] {
+  const r = [...acciones];
+  let falta = r.reduce((n, a) => n + (a.lugar === 'barra' ? (anchos.get(a.id) ?? 0) + HUECO_BOTON_PX : 0), 0) - disponiblePx;
+  for (const id of A_MAS_SI_NO_CABE) {
+    if (falta <= 0) break;
+    const i = r.findIndex((a) => a.id === id && a.lugar === 'barra' && !(id === 'elegirMas' && a.activa));
+    if (i < 0) continue;
+    falta -= (anchos.get(id) ?? 0) + HUECO_BOTON_PX;
+    r[i] = { ...r[i]!, lugar: 'mas' };
+  }
+  return r;
+}
+
+/** Lo que hace y su tecla, de las que no llevan `boton`. */
+const PISTA_F20: Partial<Record<string, string>> = { ver: 'Ver: maciza, transparente, en líneas u oculta (7)', relacionar: 'Relacionar (Mayús+X)' };
+
 function pista(a: AccionSeleccion): string {
   const tecla = a.boton ? TECLA_DE_BOTON[a.boton] : undefined;
-  const base = tecla ? `${a.etiqueta} (${tecla})` : a.etiqueta;
+  const base = PISTA_F20[a.id] ?? (tecla ? `${a.etiqueta} (${tecla})` : a.etiqueta);
   return a.disponible ? base : `${base}: ${a.motivo ?? 'no se puede ahora'}`;
 }
 
@@ -235,7 +282,7 @@ function htmlBoton(a: AccionSeleccion, clase: string): string {
   const rigida = (a.id as string) === 'rigidaAlManejar' ? ` role="switch" aria-checked="${a.activa === true}" data-rigida="${a.activa === true}"` : '';
   const presionado = rigida ? '' : a.activa !== undefined || a.herramienta !== null ? ` aria-pressed="${a.activa === true}"` : '';
   const apagado = a.disponible ? '' : ` aria-disabled="true" data-motivo="${escapar(a.motivo ?? '')}"`;
-  const menu = a.id === 'mas' ? ' aria-haspopup="menu" aria-expanded="false"' : '';
+  const menu = a.id === 'mas' ? ' aria-haspopup="menu" aria-expanded="false"' : (a.id as string) === 'ver' ? ' aria-expanded="false"' : '';
   return `<button type="button" class="${clase}" data-accion="${datoAccion(a.id)}" data-prueba="ctx-${a.id}"${rigida}${presionado}${apagado}${menu} title="${escapar(pista(a))}"><span class="${clase}-icono" aria-hidden="true">${iconoAccion(a.id)}</span><span class="${clase}-nombre">${escapar(a.etiqueta)}</span></button>`;
 }
 
@@ -315,6 +362,16 @@ export function htmlPlaca(nombre: string, detalle: string, renombrable: boolean,
   return `${nombreHtml}${det}<button type="button" class="bl-ctx-nom__soltar" data-ctx="soltar" data-prueba="ctx-soltar" aria-label="Soltar la selección" title="Soltar la selección (Esc)" data-ayuda="Soltar la selección (Esc)">✕</button>`;
 }
 
+/** Lo que la placa calla porque la cabecera del panel ya lo dice: nada, solo el ✕ (el panel no nombra un punto ni una cara), el nombre y el ✕, o todo. */
+export type PlacaCalla = '' | 'soltar' | 'quien' | 'todo';
+
+/** F20 (`Inspector.md`): con la cabecera del panel a la vista, el nombre y el ✕ salen una sola vez. La masa sola también está en el panel, si no está plegado; lo que pasa al jalar o en su eje, no. Pura. */
+export function queCallaLaPlaca(panel: 'no-se-ve' | 'plegado' | 'abierto', d: Pick<DatosBarra, 'seleccion' | 'detalle' | 'parte'>): PlacaCalla {
+  if (panel === 'no-se-ve') return '';
+  if (d.parte || d.seleccion.tipo === 'punto') return 'soltar';
+  return !d.detalle || (panel === 'abierto' && /^[\d.,\s]+ kg$/.test(d.detalle)) ? 'todo' : 'quien';
+}
+
 // ——— Dónde va (`Seleccion.md` § Dónde va la barra) ———
 
 export interface EntradaLugarBarra {
@@ -327,6 +384,8 @@ export interface EntradaLugarBarra {
   /** La ventana y lo que tapan los paneles (`Reserva` de `zona-libre.ts`). */
   ventana: { ancho: number; alto: number };
   reserva: Reserva;
+  /** F20: el panel derecho cuando va sobre la escena (M): no llega abajo, así que no es una columna que reservar, pero la barra tampoco lo tapa. */
+  panel?: Caja | null;
 }
 
 export type LugarBarra =
@@ -353,12 +412,26 @@ export function lugarBarra(e: EntradaLugarBarra): LugarBarra {
   const abajo = e.ventana.alto - e.reserva.abajo - s;
   const centroX = e.ancla ? e.ancla.x : (izq + der) / 2;
   const x = Math.round(Math.max(izq, Math.min(der - e.ancho, centroX - e.ancho / 2)));
-  const pie = { modo: 'flota' as const, lado: 'pie' as const, x, y: Math.round(Math.max(arriba, abajo - e.alto)) };
+  /** La `x` a esa altura sin pisar el panel: a su izquierda si cabe; null si no. */
+  const sinPisar = (y: number): number | null => {
+    const p = e.panel;
+    if (!p || y >= p.abajo + s || y + e.alto <= p.arriba - s || x + e.ancho <= p.izquierda - s) return x;
+    const alLado = Math.floor(p.izquierda - s - e.ancho);
+    return alLado >= izq ? alLado : null;
+  };
+  const yPie = Math.round(Math.max(arriba, abajo - e.alto));
+  const pie = { modo: 'flota' as const, lado: 'pie' as const, x: sinPisar(yPie) ?? x, y: yPie };
   if (!e.ancla) return pie;
-  const debajo = e.ancla.y + e.ancla.radioPx + s;
-  if (debajo >= arriba && debajo + e.alto <= abajo) return { modo: 'flota', lado: 'debajo', x, y: Math.round(debajo) };
-  const encima = e.ancla.y - e.ancla.radioPx - s - e.alto;
-  if (encima >= arriba && encima + e.alto <= abajo) return { modo: 'flota', lado: 'encima', x, y: Math.round(encima) };
+  const cabe = (y: number) => y >= arriba && y + e.alto <= abajo;
+  const debajo = Math.round(e.ancla.y + e.ancla.radioPx + s);
+  // Si a su altura lo tapa el panel, baja hasta pasarlo.
+  for (const y of [debajo, e.panel ? Math.max(debajo, Math.ceil(e.panel.abajo + s)) : debajo]) {
+    const suX = sinPisar(y);
+    if (cabe(y) && suX !== null) return { modo: 'flota', lado: 'debajo', x: suX, y };
+  }
+  const encima = Math.round(e.ancla.y - e.ancla.radioPx - s - e.alto);
+  const suX = sinPisar(encima);
+  if (cabe(encima) && suX !== null) return { modo: 'flota', lado: 'encima', x: suX, y: encima };
   return pie;
 }
 
@@ -390,6 +463,10 @@ export interface DatosBarra {
   pasoMoverM?: number;
   /** F10 (S13): está elegido todo el vehículo (`data-todo` en la barra). */
   todo?: boolean;
+  /** F19 (`CajaArmada.md`): en la mesa, una pieza que va en un eje: fija a él o suelta; el collarín de una caja, sus marchas. Va lo primero en la barra. */
+  enSuEje?: EnSuEje;
+  /** F11: lo elegido es un vértice, una arista o una cara de la pieza, no la pieza. */
+  parte?: boolean;
 }
 
 /** Suma las acciones de F11 que aún no están: Combinar justo después de Unir (o al final de lo de la barra). Pura. */
@@ -435,6 +512,8 @@ export interface OyentesBarra {
   pasoMover?(m: number): void;
 }
 
+const enMasDe = (acciones: readonly AccionSeleccion[]): string => acciones.filter((a) => a.lugar === 'mas').map((a) => a.id).join();
+
 /** El texto de la pista sin nada elegido (`.bl-pista`, S1). */
 export const TEXTO_PISTA = 'Toca una pieza para moverla, modelarla o conectarla';
 
@@ -445,6 +524,15 @@ export const TEXTO_PISTA = 'Toca una pieza para moverla, modelarla o conectarla'
 export class BarraContextual {
   readonly caja: HTMLElement;
   private readonly barra: HTMLElement;
+  /** F20: los modos de «Ver», encima de la barra. */
+  private readonly cajaVer: HTMLElement;
+  private pintarVer: ((cuerpo: HTMLElement) => void) | null = null;
+  /** Las acciones que no son del editor (Relacionar): quién las hace. */
+  private readonly propias = new Map<string, () => void>();
+  /** Las acciones de ahora antes de mirar si caben, lo que mide cada botón (null: sin medir) y lo que quedó dibujado. */
+  private deBarra: AccionSeleccion[] = [];
+  private anchos: { botones: Map<string, number>; fijoPx: number } | null = null;
+  private enMas = '';
   private readonly menu: HTMLElement;
   /** BL-T10-CIERRE (BL-F10-VIVO 2, `Seleccion.md` v3 S8): «Más» es una hoja en el sitio de las hojas de herramienta, no un menú que flota junto a la barra. */
   private readonly hojaMas: HTMLElement;
@@ -472,9 +560,11 @@ export class BarraContextual {
     this.caja.className = 'bl-ctx-caja';
     this.caja.hidden = true;
     this.caja.innerHTML = `
+      <div class="bl-ctx-ver" id="bl-ctx-ver" role="group" aria-label="Ver" data-prueba="ctx-ver-modos" hidden></div>
       <div class="bl-ctx" role="toolbar" aria-label="Acciones de lo elegido" data-prueba="barra-contextual"></div>
       <div class="bl-ctx-nom" data-prueba="ctx-placa"></div>`;
     this.barra = this.caja.querySelector<HTMLElement>('.bl-ctx')!;
+    this.cajaVer = this.caja.querySelector<HTMLElement>('.bl-ctx-ver')!;
     this.placa = this.caja.querySelector<HTMLElement>('.bl-ctx-nom')!;
     this.hojaMas = document.createElement('aside');
     this.hojaMas.className = 'bl-forma bl-hoja--herr bl-mas';
@@ -506,11 +596,14 @@ export class BarraContextual {
       // Tocar la barra o la hoja no gira la cámara ni elige la pieza de abajo.
       el.addEventListener('pointerdown', (e) => e.stopPropagation());
     }
+    oirEnSuEje(this.barra);
     // BL-T10-CIERRE (BL-F10-VIVO 3): la barra corta de M depende de si hay una hoja abierta (técnica o de herramienta), y esas hojas se abren y cierran
     // después de que se dibuja la barra (el modo técnico abre la suya al elegir). Cuando cambia, se vuelve a dibujar.
     if (typeof MutationObserver !== 'undefined')
-      new MutationObserver(() => {
+      new MutationObserver((cambios) => {
         if (!this.datos) return;
+        // H10: «Vistas» se abre donde están los modos de «Ver»: el último que se abre se queda.
+        if (cambios.some((c) => (c.target as Element).matches('.bl-vistas:not([hidden])'))) this.abrirVer(false);
         if (this.hayHojaAbierta() !== this.hojaAbiertaAntes) this.mostrar(this.datos);
         else this.colocar();
       }).observe(raiz, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
@@ -540,6 +633,7 @@ export class BarraContextual {
     if (!datos) {
       this.caja.hidden = true;
       this.abrirMenu(false);
+      this.abrirVer(false);
       this.editando = false;
       return;
     }
@@ -548,28 +642,95 @@ export class BarraContextual {
     if (!misma) {
       this.editando = false;
       this.abrirMenu(false);
+      this.abrirVer(false);
     }
     this.caja.hidden = !this.visible;
     this.barra.dataset.tipo = tipo;
     this.caja.dataset.tipo = tipo;
-    const menuAbierto = !this.menu.hidden;
     // F10 (`Simetria.md`, `Seleccion.md` v3 «Barra corta»): en el teléfono (CV), y en M con una hoja abierta, Copiar, Pegar, Volteado y Elegir más pasan a «Más».
     const clase = document.body.dataset.clase;
     const hojaAbierta = this.hayHojaAbierta();
     this.hojaAbiertaAntes = hojaAbierta;
-    const acciones = barraCorta(guardarComoPiezaEnBarra(datos.acciones), clase === 'CV' || (clase === 'M' && hojaAbierta));
+    this.deBarra = barraCorta(guardarComoPiezaEnBarra(datos.acciones), clase === 'CV' || (clase === 'M' && hojaAbierta));
     if (datos.todo) this.caja.dataset.todo = '';
     else delete this.caja.dataset.todo;
+    this.anchos = null;
+    this.dibujarAcciones(this.deBarra);
+    if (!this.editando) this.placa.innerHTML = htmlPlaca(datos.nombre, datos.detalle, tipo === 'pieza');
+    this.colocar();
+  }
+
+  private dibujarAcciones(acciones: readonly AccionSeleccion[]): void {
+    const datos = this.datos!;
+    const tipo = datos.seleccion.tipo;
+    const menuAbierto = !this.menu.hidden;
     // Un interruptor pulsado con el teclado repinta la barra: el foco sigue en él.
     const conFoco = this.barra.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.accion : undefined;
-    this.barra.innerHTML = htmlBarraContextual(acciones);
-    if (conFoco) this.barra.querySelector<HTMLElement>(`[role="switch"][data-accion="${conFoco}"]`)?.focus({ preventScroll: true });
+    const enMando = this.barra.contains(document.activeElement) && document.activeElement!.closest('.bl-eje') !== null;
+    this.barra.innerHTML = (datos.enSuEje ? htmlEnSuEje(datos.enSuEje) : '') + htmlBarraContextual(acciones);
+    if (enMando) this.barra.querySelector<HTMLElement>('.bl-eje [aria-checked="true"]')?.focus({ preventScroll: true });
+    if (conFoco) this.barra.querySelector<HTMLElement>(`:is([role="switch"], [aria-expanded])[data-accion="${conFoco}"]`)?.focus({ preventScroll: true });
     this.barra.prepend(this.huecoMedida);
     this.menu.innerHTML = htmlMenuMas(acciones) + (tipo === 'grupo' || tipo === 'varias' ? htmlMenuGrupo(datos.pasoGiroGrados ?? 15, datos.pasoMoverM ?? PASO_MOVER_GRUPO_POR_DEFECTO_M, datos.acciones) : '');
     this.tituloMas.textContent = `Más · ${datos.nombre}`;
+    this.enMas = enMasDe(acciones);
     if (menuAbierto) this.abrirMenu(true);
-    if (!this.editando) this.placa.innerHTML = htmlPlaca(datos.nombre, datos.detalle, tipo === 'pieza');
+    this.marcarVer();
+  }
+
+  /** F20: con lo que mide cada botón, deja en la barra lo que cabe en el hueco y pasa lo demás a «Más». Se dibuja de nuevo solo si cambia lo que cabe. */
+  private ajustarAlHueco(clase: ClaseTamano, disponiblePx: number): void {
+    if (!this.anchos) {
+      const botones = new Map<string, number>();
+      let fijoPx = this.barra.offsetWidth - this.barra.clientWidth + 2 * parseFloat(getComputedStyle(this.barra).paddingLeft);
+      for (const h of this.barra.children) {
+        const b = h as HTMLElement;
+        // En el teléfono los botones se reparten el ancho: lo que cuenta es lo que ocupa su nombre.
+        const px = clase === 'CV' && b.dataset.accion ? Math.max(44, (b.lastElementChild as HTMLElement).offsetWidth + 4) : b.getBoundingClientRect().width;
+        if (b.dataset.accion) botones.set(accionDeDato(b.dataset.accion), px);
+        else if (px) fijoPx += px + HUECO_BOTON_PX;
+      }
+      this.anchos = { botones, fijoPx };
+    }
+    const caben = loQueCabe(this.deBarra, this.anchos.botones, disponiblePx - this.anchos.fijoPx);
+    if (enMasDe(caben) !== this.enMas) this.dibujarAcciones(caben);
+  }
+
+  /** F20: quién dibuja los modos de «Ver» de lo elegido. */
+  fijarVer(pintar: ((cuerpo: HTMLElement) => void) | null): void {
+    this.pintarVer = pintar;
+  }
+  /** Quién hace una acción de la barra que no es del editor. */
+  fijarAccionPropia(id: string, hacer: () => void): void {
+    this.propias.set(id, hacer);
+  }
+
+  get verAbierto(): boolean {
+    return !this.cajaVer.hidden;
+  }
+  abrirVer(si: boolean): void {
+    if (si === this.verAbierto || (si && !this.pintarVer)) return;
+    if (si) this.abrirMenu(false);
+    if (si) this.raiz.querySelector<HTMLElement>('[data-abrir="vistas"][aria-expanded="true"]')?.click();
+    const teniaElFoco = this.cajaVer.contains(document.activeElement);
+    this.cajaVer.hidden = !si;
+    if (si) this.refrescarVer();
+    else this.cajaVer.replaceChildren();
+    this.marcarVer();
     this.colocar();
+    if (teniaElFoco) this.barra.querySelector<HTMLElement>('[data-accion="ver"]')?.focus({ preventScroll: true });
+  }
+  /** Cambió cómo se ve algo (también con el ojo del árbol o con 7): los modos se ponen al día, sin perder el foco. */
+  refrescarVer(): void {
+    if (!this.verAbierto) return;
+    const foco = this.cajaVer.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.prueba : undefined;
+    this.pintarVer?.(this.cajaVer);
+    if (foco) this.cajaVer.querySelector<HTMLElement>(`[data-prueba="${foco}"]`)?.focus({ preventScroll: true });
+  }
+  private marcarVer(): void {
+    const b = this.barra.querySelector('[data-accion="ver"]');
+    b?.setAttribute('aria-expanded', String(this.verAbierto));
+    b?.setAttribute('aria-controls', 'bl-ctx-ver');
   }
 
   /** Solo en el taller: en la prueba, en Lógica y en Vía se esconde (sin perder lo elegido). */
@@ -577,7 +738,9 @@ export class BarraContextual {
     this.visible = si;
     this.caja.hidden = !si || this.datos === null;
     this.pistaEl.hidden = !si || this.datos !== null;
-    if (!si) this.abrirMenu(false);
+    if (si) return;
+    this.abrirMenu(false);
+    this.abrirVer(false);
   }
 
   /** Recoloca con lo que tapan los paneles (`EVENTO_ZONA_LIBRE`) o con un ancla nueva (al mover la cámara). */
@@ -591,8 +754,23 @@ export class BarraContextual {
     const abajo = abajoPlacaSobreHoja(clase, conHoja, window.innerHeight, conHoja ? this.arribaHojaAbajo() : null);
     this.caja.classList.toggle('bl-ctx-caja--sobre-hoja', abajo !== null);
     this.caja.style.bottom = abajo === null ? '' : `${abajo}px`;
+    const seVe = (s: string) => this.raiz.querySelector<HTMLElement>(s)?.checkVisibility() === true;
+    if (!this.editando) this.placa.dataset.calla = queCallaLaPlaca(!seVe('.bl-insp-soltar') ? 'no-se-ve' : seVe('.bl-insp-cosas') ? 'abierto' : 'plegado', this.datos);
+    const libre = this.reservaConHojas();
+    const flota = clase === 'M' || clase === 'A';
+    const disponible = window.innerWidth - 2 * SEPARACION_BARRA_PX - (flota ? libre.izquierda + libre.derecha : 0);
+    if (clase !== 'CH' && abajo === null) this.ajustarAlHueco(clase, disponible);
+    this.caja.style.maxWidth = flota ? `${disponible}px` : '';
+    if (this.verAbierto) {
+      const boton = this.barra.querySelector<HTMLElement>('[data-accion="ver"]');
+      this.cajaVer.style.marginLeft = `${Math.max(0, Math.min(boton?.offsetLeft ?? 0, this.barra.offsetWidth - this.cajaVer.offsetWidth))}px`;
+    }
     const r = this.caja.getBoundingClientRect();
-    const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: this.reservaConHojas() });
+    const l = lugarBarra({ clase, ancla: this.datos.ancla, ancho: r.width, alto: r.height, ventana: { ancho: window.innerWidth, alto: window.innerHeight }, reserva: libre, panel: clase === 'M' ? this.cajaPanel() : null });
+    // La hoja «Vistas» va encima de la escena: si cae sobre la barra, la barra espera a que se elija una vista, en vez de quedar tapada a medias.
+    const vistas = this.raiz.querySelector<HTMLElement>('.bl-vistas:not([hidden])')?.getBoundingClientRect();
+    const encima = !!vistas && l.modo === 'flota' && l.x < vistas.right && l.x + r.width > vistas.left && l.y < vistas.bottom && l.y + r.height > vistas.top;
+    this.caja.style.visibility = encima ? 'hidden' : '';
     this.lugar = l;
     this.caja.dataset.lugar = l.modo;
     if (l.modo === 'flota') {
@@ -617,7 +795,21 @@ export class BarraContextual {
       if (r.width === 0 || r.left < window.innerWidth / 2) continue;
       derecha = Math.max(derecha, window.innerWidth - r.left);
     }
-    return { ...this.reserva, derecha };
+    // F20: la barra del corte se queda abajo y la contextual, por encima. Se cuenta sin lo que ya subió por otras.
+    let abajo = this.reserva.abajo;
+    const corte = this.raiz.querySelector<HTMLElement>('.bl-corte:not([hidden])');
+    if (corte?.checkVisibility()) abajo = Math.max(abajo, window.innerHeight - corte.getBoundingClientRect().top - parseFloat(corte.style.marginBottom || '0'));
+    // H2: la placa de lo que falta por ver va arriba, al centro.
+    const falta = this.raiz.querySelector<HTMLElement>('.bl-faltan:not([hidden])');
+    const arriba = Math.max(this.reserva.arriba, falta?.checkVisibility() ? falta.getBoundingClientRect().bottom : 0);
+    return { ...this.reserva, derecha, abajo, arriba };
+  }
+
+  private cajaPanel(): Caja | null {
+    const p = this.raiz.querySelector<HTMLElement>('.bl-stats:not([hidden])');
+    if (!p?.checkVisibility()) return null;
+    const r = p.getBoundingClientRect();
+    return { izquierda: r.left, arriba: r.top, derecha: r.right, abajo: r.bottom };
   }
 
   /** BL-VR-14: el borde de arriba de la hoja de abajo del teléfono (lo más alto de lo que se ve en `.bl-hojas`), o null si no hay nada a la vista. */
@@ -648,6 +840,7 @@ export class BarraContextual {
    */
   abrirMenu(si: boolean): void {
     if (si === !this.hojaMas.hidden && si === !this.menu.hidden) return;
+    if (si) this.abrirVer(false);
     this.menu.hidden = !si;
     this.hojaMas.hidden = !si;
     this.barra.querySelector('[data-accion="mas"]')?.setAttribute('aria-expanded', String(si));
@@ -692,6 +885,12 @@ export class BarraContextual {
     const id = t.dataset.accion ? accionDeDato(t.dataset.accion) : undefined;
     if (!id) return;
     if (id === 'mas') return this.abrirMenu(this.menu.hidden === true);
+    if ((id as string) === 'ver') {
+      this.abrirVer(!this.verAbierto);
+      // Con el teclado, se sigue en los modos.
+      if (this.verAbierto && (e as MouseEvent).detail === 0) this.cajaVer.querySelector<HTMLElement>('[aria-pressed="true"], button')?.focus({ preventScroll: true });
+      return;
+    }
     const accion = guardarComoPiezaEnBarra(this.datos.acciones).find((a) => a.id === id);
     if (!accion) return;
     if (!accion.disponible) {
@@ -699,7 +898,9 @@ export class BarraContextual {
       this.decirMotivo(t, accion.motivo ?? '');
       return;
     }
-    if (accion.lugar === 'mas') this.abrirMenu(false);
+    if (this.menu.contains(t)) this.abrirMenu(false);
+    const propia = this.propias.get(id);
+    if (propia) return propia();
     // F13 (BL-VR-19, `Dano.md` DA3/DA4): «Reparar» hace lo mismo que «Reparar lo elegido» de la placa del daño: pide `bl:reparar` con lo elegido.
     if (id === 'reparar') pedirReparar(piezasDe(this.datos.seleccion));
     this.oyentes.accion?.(id);
@@ -762,6 +963,8 @@ export class BarraContextual {
   }
 
   private alTecla(e: KeyboardEvent): void {
+    // F19: «Fijo al eje» y «1 | N | 2» usan las flechas; las demás (Q, «.», Deshacer, Esc) siguen siendo del taller.
+    if ((e.target as Element).closest('.bl-eje')) return;
     // Las teclas dentro de la barra no llegan al taller (Supr en el campo de nombre no quita la pieza).
     e.stopPropagation();
     if (this.editando && (e.key === 'Enter' || e.key === 'Escape')) {
@@ -774,6 +977,12 @@ export class BarraContextual {
     if (e.key === 'Enter' && campo.dataset?.ctx === 'paso-mover-libre') {
       e.preventDefault();
       this.elegirPasoMover((campo as HTMLInputElement).value, null);
+      return;
+    }
+    if (e.key === 'Escape' && this.verAbierto) {
+      e.preventDefault();
+      this.abrirVer(false);
+      this.barra.querySelector<HTMLElement>('[data-accion="ver"]')?.focus({ preventScroll: true });
       return;
     }
     if (e.key === 'Escape' && !this.hojaMas.hidden) {

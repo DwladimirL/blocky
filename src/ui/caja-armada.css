@@ -1,0 +1,25 @@
+/* Nodo `caja-armada` (F19, `CajaArmada.md`): el panel de la caja que se arma en la mesa y sus dos mandos en la barra contextual. La caja de «lo que toca», los botones y las cifras son los de
+   la guía del motor (`guia-motor.css`). Colores y medidas, de src/estilo/tokens.css. */
+.bl-caja-marchas { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; }
+.bl-caja-marcha { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border: 1.5px solid var(--line); border-radius: var(--radius-m); font-size: 14px; line-height: 18px; }
+.bl-caja-marcha[data-ahora] { border: 2.5px solid var(--accent-edge); background: var(--surface-raised); }
+.bl-caja-marcha__letra { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; border: 1.5px solid var(--line-strong); border-radius: var(--radius-s); font-family: var(--font-data); }
+.bl-caja-marcha[data-ahora] .bl-caja-marcha__letra { background: var(--accent); border-color: var(--on-accent); color: var(--on-accent); }
+.bl-caja-marcha span { min-width: 0; }
+.bl-caja-marcha span b { font-weight: 600; }
+.bl-caja-marcha small { display: block; font-size: 13px; color: var(--ink-muted); }
+.bl-caja-nota { margin: 0; padding: var(--space-2) var(--space-3); font-size: 14px; line-height: 18px; background: var(--warn-tint, var(--surface-sunken)); color: var(--ink); border-radius: var(--radius-m); }
+.bl-kit + .bl-caja, .bl-caja + .bl-kit { border-top: 1px solid var(--line); margin-top: var(--space-2); }
+
+/* En la barra: dos o tres opciones pegadas, la puesta en amarillo. */
+.bl-eje { flex: none; display: flex; align-self: center; margin: 0 var(--space-1); padding: 2px; gap: 2px; background: var(--surface-sunken); border-radius: var(--radius-m); }
+.bl-eje__opcion { font: inherit; font-size: 13px; line-height: 16px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-width: var(--touch-min); min-height: var(--touch-min); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-s); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+.bl-eje__opcion[aria-checked="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-eje__opcion:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.bl-eje[data-eje="collarin"] .bl-eje__opcion { font: 700 16px/20px var(--font-data); }
+/* La cuña cuadrada y el centro redondo, como se ven en la pieza. */
+.bl-eje__marca { flex: none; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid currentColor; }
+.bl-eje__marca[data-marca="suelto"] { border-radius: 50%; }
+
+/* Lo que va en un eje de la mesa no se prueba en el banco: ahí manda «Fijo al eje | Gira suelto», y sobra el porqué de «Rígida al manejar». */
+#bl-app:has(.bl-eje) .bl-vivos-motivo { display: none; }

@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_F17, TECLAS_F18, FRENTE_DE_BOTON_F18, FRENTES_F18, TECLAS_F19, FRENTE_DE_BOTON_F19, FRENTES_F19, TECLAS_REPETICION, type BotonF18, type BotonF19, type EstadoTeclaMesa, type FrenteF18, type FrenteF19, type ModoAyuda } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_F17, TECLAS_F18, FRENTE_DE_BOTON_F18, FRENTES_F18, TECLAS_F19, FRENTE_DE_BOTON_F19, FRENTES_F19, TECLAS_F20, FRENTE_DE_BOTON_F20, FRENTES_F20, TECLAS_REPETICION, type BotonF18, type BotonF19, type BotonF20, type EstadoTeclaMesa, type FrenteF18, type FrenteF19, type FrenteF20, type ModoAyuda } from '../contratos/entrada';
 import type { GuiaEncaje } from '../contratos/conectores';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
@@ -255,6 +255,12 @@ for (const [b, teclas] of Object.entries(TECLAS_F18) as [BotonF18, readonly stri
 const F19: Record<FrenteF19, Map<string, BotonF19>> = { marchas: new Map(), caja: new Map(), camino: new Map() };
 for (const [b, teclas] of Object.entries(TECLAS_F19) as [BotonF19, readonly string[]][]) for (const t of teclas) F19[FRENTE_DE_BOTON_F19[b]].set(t, b);
 
+/** F20 y F22 (`TECLAS_F20`): las teclas de cada frente. */
+const F20: Record<FrenteF20, Map<string, BotonF20>> = { arbol: new Map(), ver: new Map(), relacionar: new Map(), mover: new Map(), explotar: new Map(), medir: new Map() };
+for (const [b, teclas] of Object.entries(TECLAS_F20) as [BotonF20, readonly string[]][]) for (const t of teclas) F20[FRENTE_DE_BOTON_F20[b]].set(t, b);
+/** Mantener la flecha sigue moviendo el mecanismo; las demás de F20 cuentan una vez. */
+const REPITEN_F20 = new Set<BotonF20>(['mecanismoMas', 'mecanismoMenos']);
+
 /** La clave de `TECLAS_TALLER_F9` para un `code` con sus modificadores: «ArrowUp», «Shift+ArrowUp», «Alt+Shift+ArrowUp». */
 export function claveDeTecla(codigo: string, mod: Modificadores): string {
   return `${mod.alt ? 'Alt+' : ''}${mod.shift ? 'Shift+' : ''}${codigo}`;
@@ -296,6 +302,8 @@ export class EstadoEntrada {
   private consultasF18: Partial<Record<FrenteF18, (boton: BotonF18) => boolean>> = {};
   /** F19: ¿vale ahora la tecla de ese botón? Se pregunta a su frente en cada tecla; sin consulta, nunca. */
   private consultasF19: Partial<Record<FrenteF19, (boton: BotonF19) => boolean>> = {};
+  /** F20 y F22: ¿vale ahora la tecla de ese botón? Se pregunta a su frente en cada tecla; sin consulta, nunca. */
+  private consultasF20: Partial<Record<FrenteF20, (boton: BotonF20) => boolean>> = {};
   /** F15: la repetición está abierta (su tabla de teclas es la única que vale) y la prueba quedó en pausa al volver de ella (Espacio la sigue). */
   private repeticion = false;
   private pausa = false;
@@ -429,6 +437,23 @@ export class EstadoEntrada {
     return null;
   }
 
+  /** F20 y F22 (`TECLAS_F20`): quién dice si la tecla de cada botón de ese frente vale ahora. Sin consulta, cada tecla hace lo de siempre. null la quita. */
+  fijarConsultaF20(frente: FrenteF20, f: ((boton: BotonF20) => boolean) | null): void {
+    if (f) this.consultasF20[frente] = f;
+    else delete this.consultasF20[frente];
+  }
+
+  /** F20 y F22: el botón de una tecla en el taller (fuera del modo «Vía»), o null si la tecla sigue su uso de siempre. */
+  private botonF20(codigo: string, mod: Modificadores): BotonF20 | null {
+    if (mod.ctrl || this.perfil.modo !== 'taller' || this.modoVia) return null;
+    const clave = claveDeTecla(codigo, mod);
+    for (const frente of FRENTES_F20) {
+      const b = F20[frente].get(clave);
+      if (b && this.consultasF20[frente]?.(b)) return b;
+    }
+    return null;
+  }
+
   get modelandoMalla(): boolean {
     return this.modelarMalla;
   }
@@ -516,6 +541,13 @@ export class EstadoEntrada {
     const f19 = bajando ? this.botonF19(codigo, mod) : null;
     if (f19) {
       if (!repetida) this.botonesUnaVez.add(f19);
+      this.fuente = 'teclado';
+      return true;
+    }
+    // F20 y F22: el árbol, ver por dentro, relacionar, mover el mecanismo, explotar y medir.
+    const f20 = bajando ? this.botonF20(codigo, mod) : null;
+    if (f20) {
+      if (!repetida || REPITEN_F20.has(f20)) this.botonesUnaVez.add(f20);
       this.fuente = 'teclado';
       return true;
     }

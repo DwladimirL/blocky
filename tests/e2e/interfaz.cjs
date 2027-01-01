@@ -222,6 +222,7 @@ async function correrTamano(browser, servido, t, modoNav) {
   const alto = modoNav === 'app' ? t.h : t.safari;
   const ctx = await browser.newContext({ viewport: { width: t.w, height: alto }, isMobile: t.tactil, hasTouch: t.tactil, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   page.on('pageerror', (e) => errores.push(`${etiqueta}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errores.push(`${etiqueta} consola: ${m.text()}`));
   await page.goto(BASE);
@@ -353,6 +354,7 @@ async function correrPuerta(browser, servido, t) {
   console.log(`\n== ${etiqueta}: vehículo con actuador y banco ==`);
   const ctx = await browser.newContext({ viewport: { width: t.w, height: t.h }, isMobile: t.tactil, hasTouch: t.tactil, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   page.on('pageerror', (e) => errores.push(`${etiqueta}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errores.push(`${etiqueta} consola: ${m.text()}`));
   await page.goto(BASE + '?escenario=banco');
@@ -398,6 +400,7 @@ async function correrFaltaFuerza(browser, servido, t) {
   console.log(`\n== ${etiqueta}: banda «Falta fuerza» sin cortar la cifra ==`);
   const ctx = await browser.newContext({ viewport: { width: t.w, height: t.h }, isMobile: t.tactil, hasTouch: t.tactil, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   page.on('pageerror', (e) => errores.push(`${etiqueta}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errores.push(`${etiqueta} consola: ${m.text()}`));
   await page.goto(BASE + '?escenario=carga');

@@ -3,7 +3,6 @@
 // cada botón pasa por las acciones abstractas de `entrada-controles` (`alternarCapa…`, `vientoSubir/Bajar`), como las teclas G, H, J, − y +.
 // Solo lee: los datos llegan de un proveedor con las firmas del contrato (`src/contratos/vistas.ts`); ver no cambia el grafo (D-11, criterio 8).
 // Enganche para el cierre de la tanda (una línea en `src/main.ts`): `capas.ponerProveedor({ esfuerzo: calcularEsfuerzo, aire: calcularAire, flujo: calcularFlujo })`.
-import './capas.css';
 import { Color, Matrix4, Vector3 } from 'three';
 import { META_FPS } from '../rendimiento/medidor';
 import { EVENTO_VISTA_CAMBIO, movimientoReducido, type DetalleVista } from './vista';
@@ -35,6 +34,9 @@ import { lineasSegunFluidez, RAMPA_ESFUERZO, tramoEsfuerzo } from '../render/cap
 import type { Escena } from '../render/escena';
 import { escapar } from './cifras';
 import { engancharAyuda, textoAyuda } from './barra-contextual';
+import { colocarBotonCapas } from '../perezoso/capas-boton';
+/** El botón es del arranque (F20): estos nombres se siguen dando desde aquí. */
+export { AYUDA_BOTON_CAPAS, HTML_BOTON_CAPAS } from '../perezoso/capas-boton';
 import { claseTamano, EVENTO_CLASE_TAMANO, type ClaseTamano } from './clase-tamano';
 import { avisoEsfuerzoTaller } from '../vistas/esfuerzo';
 import { PROVEEDOR_SIN_CALCULO, type CapaAireConExtras, type EsfuerzoConExtras, type ProveedorCapas } from './capas-ejemplos';
@@ -90,6 +92,9 @@ export interface ContextoCapas {
 }
 
 export interface OpcionesCapasUI {
+  /** El botón «Capas» y su fila del teléfono, que ya están en la pantalla (`src/perezoso/capas-boton.ts`). */
+  boton: HTMLButtonElement;
+  fila: HTMLElement;
   /** Pasa un botón por la entrada (como una tecla): las capas cambian en el siguiente cuadro, por `procesar`. */
   pulsar(b: BotonEntrada, fuente: FuenteEntrada): void;
   contexto(): ContextoCapas;
@@ -108,12 +113,6 @@ export const CADA_MS = 100;
 export const CADA_MS_FLUIDEZ_BAJA = 500;
 /** Cada cuánto se rearma el dibujo del aire en la prueba (las líneas son lo más caro de rearmar). */
 export const CADA_MS_AIRE = 250;
-
-/** BL-MJ-10: lo que dice la ayuda del botón «Capas» (mantener el dedo o Tab), con sus teclas. */
-export const AYUDA_BOTON_CAPAS = textoAyuda('Capas de análisis', 'G, H, J');
-const ICONO_CAPAS = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 21 8 12 13 3 8Z"/><path d="M3 12 12 17 21 12"/><path d="M3 16 12 21 21 16"/></g></svg>`;
-/** BL-MJ-10: qué lleva por dentro el botón «Capas»: el ícono, su nombre (a la vista solo en la clase amplia) y la insignia. */
-export const HTML_BOTON_CAPAS = `${ICONO_CAPAS}<span class="bl-capas__nombre-boton" aria-hidden="true">Capas</span><span class="bl-capas__insignia" hidden></span>`;
 
 /** BL-MJ-10: el ⓘ de la leyenda («Cómo se calcula»), con su ayuda. Puro. */
 export function htmlBotonInfoLeyenda(abierta: boolean): string {
@@ -170,16 +169,7 @@ export class CapasUI {
       document.addEventListener(EVENTO_VISTA_CAMBIO, (e) => {
         this.movimientoReducido = (e as CustomEvent<DetalleVista>).detail?.movimientoReducido ?? movimientoReducido();
       });
-    this.boton = document.createElement('button');
-    this.boton.type = 'button';
-    this.boton.className = 'bl-boton bl-capas';
-    this.boton.dataset.prueba = 'capas';
-    this.boton.setAttribute('aria-pressed', 'false');
-    this.boton.setAttribute('aria-expanded', 'false');
-    this.boton.setAttribute('aria-label', 'Capas de análisis');
-    this.boton.title = 'Capas de análisis: esfuerzo (G), aire (H) y flujo (J)';
-    this.boton.dataset.ayuda = AYUDA_BOTON_CAPAS;
-    this.boton.innerHTML = HTML_BOTON_CAPAS;
+    this.boton = op.boton;
 
     this.menu = document.createElement('div');
     this.menu.className = 'bl-capas__menu';
@@ -212,14 +202,12 @@ export class CapasUI {
     this.etiquetas.dataset.prueba = 'etiquetas-capas';
     this.etiquetas.setAttribute('aria-hidden', 'false');
 
-    this.fila = document.createElement('div');
-    this.fila.className = 'bl-capas-fila';
+    this.fila = op.fila;
 
     raiz.append(this.etiquetas, this.menu);
 
     // Botones: todos pasan por la entrada como acciones abstractas (los mismos de las teclas).
     const fuente = (): FuenteEntrada => (this.op.esTactil() ? 'toque' : 'raton');
-    this.boton.addEventListener('click', () => this.abrirMenu(this.menu.hidden !== false));
     this.menu.addEventListener('click', (e) => {
       const f = (e.target as HTMLElement).closest<HTMLElement>('[data-capa]');
       if (f) this.op.pulsar(BOTON_CAPA[f.dataset.capa as CapaVista], fuente());
@@ -244,9 +232,9 @@ export class CapasUI {
       if ((e.target as HTMLElement).closest('[data-cerrar]')) this.cerrarDetalle();
     });
     // Que tocar la interfaz de las capas no gire la cámara ni coloque piezas debajo.
-    for (const el of [this.boton, this.menu, this.leyenda, this.hojaDetalle, this.etiquetas]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    for (const el of [this.menu, this.leyenda, this.hojaDetalle, this.etiquetas]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
     // BL-MJ-10: cada botón dice qué hace y su tecla al mantener el dedo o al llegar con Tab (el ratón usa el `title`).
-    for (const el of [this.boton, this.menu, this.leyenda, this.hojaDetalle]) engancharAyuda(el);
+    for (const el of [this.menu, this.leyenda, this.hojaDetalle]) engancharAyuda(el);
     // El menú se cierra al tocar fuera o con Esc (es lo único que puede tapar la creación, y solo mientras está abierto).
     document.addEventListener(
       'pointerdown',
@@ -339,6 +327,11 @@ export class CapasUI {
     else delete document.body.dataset.capas;
     this.colocar();
     this.invalidar();
+  }
+
+  /** El botón «Capas» abre y cierra el menú. */
+  alternarMenu(): void {
+    this.abrirMenu(this.menu.hidden !== false);
   }
 
   private abrirMenu(si: boolean): void {
@@ -757,29 +750,9 @@ export class CapasUI {
   private colocar(): void {
     const clase: ClaseTamano = claseTamano();
     const enPrueba = this.estado.origen === 'prueba';
-    const hud = this.raiz.querySelector<HTMLElement>('.bl-hud');
     const hojas = this.raiz.querySelector<HTMLElement>('.bl-hojas');
-    let lugar: 'hoja' | 'franja' | 'lado' | 'tarjeta' | 'fila';
-    if (!enPrueba) {
-      if (clase === 'CH') {
-        const barra = this.raiz.querySelector<HTMLElement>('.bl-barra');
-        const logica = barra?.querySelector('[data-accion="logica"]');
-        if (barra) barra.insertBefore(this.boton, logica ?? null);
-      } else {
-        const columna = this.raiz.querySelector<HTMLElement>('.bl-camara-taller__columna');
-        if (columna) columna.appendChild(this.boton);
-      }
-      lugar = clase === 'CV' || clase === 'CH' ? 'hoja' : 'franja';
-    } else if (clase === 'CV') {
-      if (hud) hud.appendChild(this.fila);
-      this.fila.appendChild(this.boton);
-      lugar = 'fila';
-    } else {
-      const filaHud = hud?.querySelector<HTMLElement>('.bl-hud__fila');
-      const reiniciar = filaHud?.querySelector('[data-accion="reiniciar"]');
-      if (filaHud) filaHud.insertBefore(this.boton, reiniciar ?? null);
-      lugar = clase === 'CH' ? 'lado' : 'tarjeta';
-    }
+    colocarBotonCapas(this.raiz, this.boton, this.fila, enPrueba);
+    const lugar = enPrueba ? (clase === 'CV' ? 'fila' : clase === 'CH' ? 'lado' : 'tarjeta') : clase === 'CV' || clase === 'CH' ? 'hoja' : 'franja';
     this.leyenda.dataset.lugar = lugar;
     this.hojaDetalle.dataset.lugar = lugar;
     if (lugar === 'hoja' && hojas) {
@@ -792,7 +765,6 @@ export class CapasUI {
       this.raiz.appendChild(this.leyenda);
       this.raiz.appendChild(this.hojaDetalle);
     }
-    if (this.fila.parentElement && lugar !== 'fila') this.fila.remove();
     this.firmaLeyenda = '';
     if (this.estado.encendidas.length) this.pintarLeyenda(true);
     if (!this.menu.hidden) this.colocarMenu();

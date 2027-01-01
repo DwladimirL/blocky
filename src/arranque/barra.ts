@@ -1,15 +1,17 @@
 // Arranque · F9 (cierre de la tanda 3): el taller unificado. La selección única vive en el editor (`taller.sel`); la barra contextual y su placa la leen,
 // el gizmo se dibuja en la escena con el `EstadoGizmo` del editor y su gesto pasa por la entrada (`gizmo.ts`). Esc y «◀ Taller» son `subirNivel`.
-import { piezasDe } from '../contratos/seleccion';
+import { accionesF20Para, piezasDe, type IdAccionF20, type Seleccion } from '../contratos/seleccion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { masaDePiezasKg } from '../ensambles/guardar';
 import { CapaSubelementos } from '../render/subelementos';
-import type { DatosBarra } from '../ui/barra-contextual';
+import { seleccionDePiezas } from '../editor/seleccion';
+import { conVerYRelacionar, type DatosBarra } from '../ui/barra-contextual';
+import { pintarVer } from '../ui/ver';
 import type { Contexto } from './contexto';
 
 /**
- * F19 (`Marchas.md`, primer nivel al manejar): «Gráficas» y «Sonido» en el menú «Más» mientras se prueba, para que sus botones no ocupen la pantalla. Cada fila toca el botón de siempre
- * (`src/ui/telemetria.ts`, `src/audio/registro.ts`), que en la prueba está escondido; en el teléfono siguen los dos a la vista. Repetirla no pone las filas dos veces.
+ * F19 (`Marchas.md`, primer nivel al manejar): «Gráficas», «Sonido» y «Viento» en el menú «Más» mientras se prueba, para que sus botones no ocupen la pantalla. Cada fila toca el botón de siempre
+ * (`src/ui/telemetria.ts`, `src/audio/registro.ts`), que en la prueba está escondido; en el teléfono siguen a la vista. Repetirla no pone las filas dos veces.
  */
 export function ponerMasDePrueba(doc: Document | undefined = globalThis.document): void {
   if (!doc) return;
@@ -20,6 +22,7 @@ export function ponerMasDePrueba(doc: Document | undefined = globalThis.document
   const filas = [
     { prueba: 'mas-graficas', boton: '.bl-telemetria__boton', texto: () => 'Gráficas', puesto: (b: HTMLElement) => b.getAttribute('aria-expanded') === 'true' },
     { prueba: 'mas-silencio', boton: '.bl-sonido__boton', texto: (si: boolean) => (si ? 'Sonido encendido' : 'Sonido apagado'), puesto: (b: HTMLElement) => /encendido/.test(b.getAttribute('aria-label') ?? '') },
+    { prueba: 'mas-viento', boton: '.bl-sonido__viento', texto: (si: boolean) => (si ? 'Viento encendido' : 'Viento apagado'), puesto: (b: HTMLElement) => b.getAttribute('aria-pressed') === 'true' },
   ].map((f) => {
     const fila = doc.createElement('button');
     fila.type = 'button';
@@ -49,6 +52,17 @@ export function ponerMasDePrueba(doc: Document | undefined = globalThis.document
   // Antes de que el menú se abra: el sonido también se apaga con Mayús + M.
   mas.addEventListener('click', pintarTodas, { capture: true });
   pintarTodas();
+}
+
+/**
+ * F20 y F22 (`Seleccion.md` v9 y v10): cuáles de las dos salen. «Ver», con piezas elegidas; «Relacionar», con una pieza o lo unido (un conjunto también se mueve entero), fuera de la mesa.
+ * Con un punto o una cara elegidos no sale ninguna: ahí se moldea. Pura.
+ */
+export function listasF20(tipo: Seleccion['tipo'], o: { parte: boolean; conjunto: boolean; enMesa: boolean; hayVer: boolean; hayRelacionar: boolean }): IdAccionF20[] {
+  if (tipo === 'nada' || tipo === 'punto' || o.parte) return [];
+  const r: IdAccionF20[] = o.hayVer ? ['ver'] : [];
+  if (o.hayRelacionar && !o.enMesa && (tipo !== 'varias' || o.conjunto)) r.push('relacionar');
+  return r;
 }
 
 export function registrarBarra(ctx: Contexto): void {
@@ -84,6 +98,22 @@ export function registrarBarra(ctx: Contexto): void {
     return d ? { x: d.centro.x, y: d.centro.y, radioPx: d.radioPx } : null;
   }
   let firmaAncla = '';
+  // Sin lo que otros nodos le suman después a lo elegido (separar, rígida al manejar, sueltas): a una parte de un conjunto no se le hace nada de eso.
+  const mostrarSola = ui.mostrarSeleccion.bind(ui);
+  let eraParte = false;
+  /** BL-T20-ARREGLOS (H1): parte de un conjunto, elegida en el árbol: se mira («Ver»), se pinta en el panel y se abre su conjunto en la mesa. false: no es el caso. */
+  function pintarParte(): boolean {
+    const parte = taller.sel.parteDe;
+    if (parte && !eraParte) ui.mostrarSeleccion(null);
+    eraParte = parte !== null;
+    ui.inspector.soloMirar = eraParte;
+    if (!parte) return false;
+    const seleccion = seleccionDePiezas(taller.sel.miradas);
+    const listas = listasF20(seleccion.tipo, { parte: false, conjunto: false, enMesa: false, hayVer: ctx.ver !== null, hayRelacionar: false });
+    const acciones = conVerYRelacionar(taller.sel.acciones(), accionesF20Para(taller.sel.miradas, modelo.vista as GrafoVehiculo, { f20: { listas } }));
+    mostrarSola({ seleccion, acciones, nombre: taller.sel.nombre(), detalle: parte.texto, ancla: null });
+    return true;
+  }
   /** Cambió lo elegido, el grafo o la herramienta abierta: la barra, la placa y la entrada (flechas de lo elegido o de la cámara) se ponen al día. */
   function pintarSeleccion(): void {
     const s = taller.sel.seleccion;
@@ -92,7 +122,16 @@ export function registrarBarra(ctx: Contexto): void {
     entrada.fijarHaySeleccion((hay || taller.hayCandidataEnSuperficie) && !ctx.prueba && !ctx.modoViaAbierto());
     ctx.alPintarSeleccion();
     camaraUI.fijarHaySeleccion(hay);
-    ui.mostrarSeleccion(hay ? { seleccion: s, /* F11 (BL-T11-HOJAS): con un subelemento, las acciones de su clase */ acciones: (taller.sel.subelemento ? taller.sel.accionesMoldear({ listas: taller.modelarF11.listasF11() }) : taller.sel.acciones()) as ReturnType<typeof taller.sel.acciones>, nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM, todo: taller.sel.esTodo } : null);
+    if (pintarParte()) return void (firmaAncla = '');
+    if (!hay) ui.mostrarSeleccion(null);
+    else {
+      const parte = !!taller.sel.subelemento;
+      // F11 (BL-T11-HOJAS): con un subelemento, las acciones de su clase.
+      const suyas = (parte ? taller.sel.accionesMoldear({ listas: taller.modelarF11.listasF11() }) : taller.sel.acciones()) as ReturnType<typeof taller.sel.acciones>;
+      const listas = listasF20(s.tipo, { parte, conjunto: taller.sel.conjunto !== null, enMesa: taller.mesaAbierta !== null, hayVer: ctx.ver !== null, hayRelacionar: ctx.relacionar !== null });
+      const acciones = conVerYRelacionar(suyas, accionesF20Para(taller.sel.piezas, modelo.vista as GrafoVehiculo, { f20: { listas } }));
+      ui.mostrarSeleccion({ seleccion: s, acciones, parte, nombre: taller.sel.nombre(), detalle: detalleSeleccion(), ancla: anclaBarra(), pasoGiroGrados: taller.pasoGiroGrupoGrados, pasoMoverM: taller.pasoMoverGrupoM, todo: taller.sel.esTodo });
+    }
     firmaAncla = '';
   }
   ctx.pintarSeleccion = pintarSeleccion;
@@ -121,6 +160,22 @@ export function registrarBarra(ctx: Contexto): void {
 
   taller.sel.escuchar(pintarSeleccion);
   modelo.alCambiar(() => pintarSeleccion());
+
+  // F20 y F22 (D-192): «Ver» abre los modos del panel encima de la barra; «Relacionar», su herramienta.
+  ui.barraCtx.fijarAccionPropia('relacionar', () => ctx.relacionar?.abrir());
+  ui.barraCtx.fijarVer((cuerpo) => ctx.ver && pintarVer(cuerpo, ctx.ver, taller.sel.miradas, modelo.vista.piezas));
+  // El ✕ suelta lo elegido de una vez aunque «Ver» esté abierto; Esc cierra primero «Ver» (`VerYCorte.md`).
+  ctx.raiz.addEventListener('click', (e) => (e.target as Element).closest?.('.bl-insp-soltar, .bl-ctx-nom__soltar') && ui.barraCtx.abrirVer(false), true);
+  // Cuando ya están los demás: `ctx.ver` llega después, y este Esc va antes que el de todos.
+  queueMicrotask(() => {
+    ctx.ver?.alCambiar(() => ui.barraCtx.refrescarVer());
+    const deAntes = ctx.procesarSeleccionAmplia;
+    ctx.procesarSeleccionAmplia = (acciones) => {
+      if (!acciones.pulsados.subirNivel || !ui.barraCtx.verAbierto) return deAntes(acciones);
+      ui.barraCtx.abrirVer(false);
+      return deAntes({ ...acciones, pulsados: { ...acciones.pulsados, subirNivel: false } });
+    };
+  });
 
   /** Cada cuadro del taller: el gizmo que pide el editor y, si se movió (cámara o arrastre), la barra junto a él. */
   ctx.cuadroGizmo = () => {

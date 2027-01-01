@@ -1,0 +1,41 @@
+/* Nodo `mover-mecanismo` (F22, `MoverYExplotar.md`). Colores y medidas, de src/estilo/tokens.css. El centro y el ancho libres los pone la mesa (`src/arranque/mesa.ts`). */
+:is(.bl-mover, .bl-explotar, .bl-recorrido--mover)[hidden], :is(.bl-mover, .bl-explotar, .bl-mover-etiqueta) [hidden] { display: none; }
+
+.bl-mover, .bl-explotar {
+  position: absolute; left: var(--mesa-centro, 50%); bottom: calc(var(--space-4) + var(--sa-b)); transform: translateX(-50%); z-index: var(--z-sheet);
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); box-sizing: border-box; min-height: var(--barra-ctx);
+  width: max-content; max-width: min(720px, var(--mesa-ancho, calc(100% - 2 * var(--space-3)))); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+  font-size: 14px; line-height: 18px;
+}
+:is(.bl-mover, .bl-explotar) .bl-boton { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); }
+:is(.bl-mover, .bl-explotar) :focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 2px; }
+.bl-mover__texto { flex: 0 1 auto; min-width: 0; }
+.bl-mover[data-estado="prueba"] .bl-mover__texto { flex: 1 1 230px; max-width: 340px; }
+.bl-mover__cerrar { padding: 0; }
+/* Mientras se jala, el dedo puede pasar por encima. */
+.bl-mover[data-estado="jalando"] { pointer-events: none; }
+.bl-mover[data-estado="jalando"] .bl-mover__cerrar { display: none; }
+
+/* Con piezas fuera de su sitio, lo que cambia el vehículo armado se aparta. */
+#bl-app:is([data-mover], [data-explotar]) :is(.bl-ctx-caja, .bl-pista, .bl-jala, .bl-candado, .bl-vivos-motivo, .bl-recorrido:not(.bl-recorrido--mover)) { display: none !important; }
+#bl-app[data-explotar] .bl-mover { display: none; }
+/* «Va rígida al manejar» se lee en el mismo sitio: la barra le deja su renglón. */
+#bl-app:has(.bl-vivos-motivo:not([hidden])) .bl-mover:is([data-estado="elegida"], [data-estado="fija"]) { margin-bottom: calc(var(--touch-min) + var(--space-2)); }
+
+.bl-recorrido--mover, .bl-explotar-guias { position: fixed; inset: 0; width: 100%; height: 100%; z-index: var(--z-hud); pointer-events: none; }
+.bl-recorrido--mover path, .bl-explotar-guias path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.bl-recorrido__camino { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 1 9; filter: drop-shadow(0 0 1px var(--accent-edge)) drop-shadow(0 0 1px var(--accent-edge)); }
+.bl-recorrido__raya { stroke: var(--accent-edge); stroke-width: 2.5; stroke-dasharray: 8 6; }
+.bl-mover-etiqueta { position: fixed; inset: 0; z-index: var(--z-hud); pointer-events: none; }
+.bl-mover-etiqueta .bl-medida {
+  position: absolute; left: 0; top: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink);
+  font: 600 16px/20px var(--font-data); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+[data-modo="manejo"] :is(.bl-mover, .bl-explotar, .bl-recorrido--mover, .bl-explotar-guias, .bl-mover-etiqueta) { display: none; }
+
+/* Abajo, sobre la paleta: iPad vertical y teléfono. */
+body[data-clase="M"] :is(.bl-mover, .bl-explotar) { bottom: calc(var(--d-paleta-tira-tableta) + var(--sa-b) + var(--space-3)); }
+body[data-clase="CV"] :is(.bl-mover, .bl-explotar) { left: var(--space-2); right: var(--space-2); width: auto; max-width: none; transform: none; bottom: calc(var(--d-paleta-tira) + var(--sa-b) + 2 * var(--space-7)); }
+/* En el teléfono la barra de lo elegido ya está abajo y trae «Separar». */
+body:is([data-clase="CV"], [data-clase="CH"]) .bl-mover[data-estado="elegida"] { display: none; }

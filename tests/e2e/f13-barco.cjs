@@ -57,6 +57,7 @@ function casco() {
 
 async function abrir(ctx, ruta, etiqueta) {
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   page.on('console', (m) => m.type() === 'error' && errores.push(`${etiqueta} · consola: ${m.text()}`));
   page.on('pageerror', (e) => errores.push(`${etiqueta} · página: ${e.message}`));
   await page.goto(BASE + ruta);

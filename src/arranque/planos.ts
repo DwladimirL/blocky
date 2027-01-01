@@ -9,17 +9,19 @@
 import { etapasDe, motivoDescartesF18 } from '../contratos/kit';
 import { leerArmandoDePlano, type PlanoGuardado } from '../contratos/planos';
 import { motivoDescartesF19 } from '../contratos/transmision';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { motivoDescartesF20, type GrafoVehiculo } from '../contratos/vehiculo';
 import type { ResultadoAccion } from '../editor/seleccion';
 import { PantallaVivos } from '../editor/taller/vivos-pantalla';
 import { convertirEnKit, kitDeConjunto, resumenDeKit } from '../kits';
 import { recortarMecanicaDeGrafo } from '../editor/motor';
-import { dibujarHoja, nombreArchivoSvg } from '../planos/dibujo/hoja';
 import { guardarImportado, leerArchivoImportado, nombreLibre } from '../planos/dibujo/importar';
 import { crearEnlace, direccionSinPlano, leerEnlace, planoDelFragmento } from '../planos/enlace';
 import { calcularHoja } from '../stats/calculo';
-import { HojaCompartir } from '../ui/compartir';
-import { HojaDibujoTecnico } from '../ui/dibujo-tecnico';
+import { abrirTrozo, crearTrozo } from '../perezoso/cargador';
+import '../ui/compartir.css';
+import '../ui/dibujo-tecnico.css';
+import type { HojaCompartir } from '../ui/compartir';
+import type { HojaDibujoTecnico } from '../ui/dibujo-tecnico';
 import { completarMiniatura, crearPlano, exportarArchivo } from '../planos/almacen';
 import { AlmacenAutoguardado, Autoguardador, CLAVE_RESCATE, hayQueOfrecer, hayQueOfrecerRescate, leerRescate } from '../planos/autoguardado';
 import { AVISO_SIN_GUARDAR } from '../planos/tienda';
@@ -30,6 +32,10 @@ import { aTexto, leerGrafo, motivoCintasDescartadas, motivoDanosDescartados, ser
 /** Lo que da `leerGrafo` (el tipo no se exporta). */
 type ResultadoLectura = ReturnType<typeof leerGrafo>;
 import type { Contexto } from './contexto';
+
+// F20 (BL-T20-PESO): las dos hojas llegan al abrirlas.
+const trozoDibujo = crearTrozo('el plano con cotas', () => import('../perezoso/plano-con-cotas'));
+const trozoCompartir = crearTrozo('la hoja de compartir', () => import('../ui/compartir'));
 
 /** Un vehículo guardado, con el kit que se arma sobre él si lo hay. */
 type Guardado = { vehiculo: unknown; armando?: PlanoGuardado['armando'] };
@@ -89,12 +95,14 @@ export function registrarPlanos(ctx: Contexto): void {
   const masa = () => calcularHoja(modelo.grafo, def).masa;
   let dibujo: HojaDibujoTecnico | null = null;
   function abrirDibujo(): void {
-    dibujo ??= new HojaDibujoTecnico({
-      dibujar: (ocultas) => dibujarHoja(modelo.grafo, def, { ocultas, masa: masa() }),
-      nombreArchivo: () => nombreArchivoSvg(modelo.vista.nombre),
-      masa,
+    abrirTrozo(trozoDibujo, (m) => {
+      dibujo ??= new m.HojaDibujoTecnico({
+        dibujar: (ocultas) => m.dibujarHoja(modelo.grafo, def, { ocultas, masa: masa() }),
+        nombreArchivo: () => m.nombreArchivoSvg(modelo.vista.nombre),
+        masa,
+      });
+      dibujo.abrir();
     });
-    dibujo.abrir();
   }
   // BL-VR-13: el botón «Plano con cotas» viene en el HTML del panel de Planos (`ui/interfaz.ts`, debajo de «Guardar»); aquí solo se conecta.
   ctx.raiz.querySelector('[data-prueba="abrir-dibujo"]')?.addEventListener('click', abrirDibujo);
@@ -181,12 +189,14 @@ export function registrarPlanos(ctx: Contexto): void {
     const guardado = id ? await almacen?.cargar(id) : undefined;
     if (id && !guardado) return ui.aviso('No encontré ese plano.', 'mal');
     const plano: PlanoGuardado = guardado ?? crearPlano(modelo.grafo, modelo.vista.nombre, null);
-    compartir ??= new HojaCompartir();
-    await compartir.abrir({
-      nombre: plano.nombre,
-      etapas: etapasDe(plano.vehiculo.grafo).length,
-      crear: () => crearEnlace({ ...plano.vehiculo.grafo, nombre: plano.nombre }, location.origin + location.pathname, (t) => !!def(t)),
-      exportar: () => exportarArchivo(plano),
+    abrirTrozo(trozoCompartir, (m) => {
+      compartir ??= new m.HojaCompartir();
+      void compartir.abrir({
+        nombre: plano.nombre,
+        etapas: etapasDe(plano.vehiculo.grafo).length,
+        crear: () => crearEnlace({ ...plano.vehiculo.grafo, nombre: plano.nombre }, location.origin + location.pathname, (t) => !!def(t)),
+        exportar: () => exportarArchivo(plano),
+      });
     });
   }
   ctx.raiz.addEventListener('click', (e) => {
@@ -243,7 +253,7 @@ export function registrarPlanos(ctx: Contexto): void {
     abrirGrafo(serializarGrafo({ ...r.lectura.grafo, nombre }), nombre, `«${nombre}» abierto desde un enlace. Para quedártelo, guárdalo en Planos.`);
     if (r.lectura.mallasDescartadas?.length) ui.aviso(`${r.lectura.mallasDescartadas.length} pieza(s) traían una forma moldeada que no se puede leer: se abren con la de fábrica.`, 'mal');
     // F16: el enlace se abre ya limpio (`serializarGrafo`), así que lo que se quitó se dice desde su propia lectura.
-    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura), motivoDescartesF18(r.lectura), motivoDescartesF19(r.lectura)]) if (t) ui.aviso(t, 'mal');
+    for (const t of [motivoRasgosDescartados(r.lectura), motivoDescartesF17(r.lectura), motivoDescartesF18(r.lectura), motivoDescartesF19(r.lectura), motivoDescartesF20(r.lectura)]) if (t) ui.aviso(t, 'mal');
     ctx.instrucciones?.ofrecerArmar();
     if (conservados.length) ui.aviso(`Lo que tenías de la última vez quedó en Planos como ${conservados.map((n) => `«${n}»`).join(' y ')}.`);
     return true;
@@ -476,8 +486,8 @@ export function registrarPlanos(ctx: Contexto): void {
 
 /**
  * BL-VR-16: los avisos de lo que `leerGrafo` quitó por venir mal armado, en el orden en que salen al abrir un plano: la velocidad de las cintas (F12) y el daño
- * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`), y el kit o los nombres de etapa que no valían (F18, `motivoDescartesF18`), y los giros, ajustes o interruptores de la transmisión (F19, `motivoDescartesF19`). Vacío si no se quitó nada. Pura.
+ * (F13, `motivoDanosDescartados`); y los dibujos que ya no eran los de su pieza (F16, `motivoRasgosDescartados`), los conjuntos y medidas de las piezas chicas (F17, `motivoDescartesF17`), y el kit o los nombres de etapa que no valían (F18, `motivoDescartesF18`), y los giros, ajustes o interruptores de la transmisión (F19, `motivoDescartesF19`), y las relaciones, el aspecto y los pasos (F20, F22 y F23, `motivoDescartesF20`). Vacío si no se quitó nada. Pura.
  */
 export function avisosDescartadosAlAbrir(r: ResultadoLectura): string[] {
-  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r), motivoDescartesF18(r), motivoDescartesF19(r)].filter((t) => t !== '');
+  return [motivoCintasDescartadas(r), motivoDanosDescartados(r), motivoRasgosDescartados(r), motivoDescartesF17(r), motivoDescartesF18(r), motivoDescartesF19(r), motivoDescartesF20(r)].filter((t) => t !== '');
 }

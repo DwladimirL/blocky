@@ -9,7 +9,9 @@ import { DETALLES_HOJA, FORMAS_HOJA, IMANES_MM, NOMBRE_HERRAMIENTA_DIBUJO, type 
 import { medidasDeForma } from '../../catalogo/malla/rasgos';
 import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja, instalarHoja, masAbierto } from '../barra-contextual';
 import { escapar } from '../cifras';
+import { htmlListaMedidas } from './medidas';
 import { htmlDelta } from './hoja-modelar';
+import { pedirOperar } from './puente-operar';
 import '../forma.css';
 import '../esculpir.css';
 import './modelar.css';
@@ -98,6 +100,10 @@ function htmlFormas(titulo: string, lista: readonly HerramientaDibujo[], elegida
     .join('')}</div>`;
 }
 
+const REPETIR_SIN_HONDO = 'Primero húndelo o levántalo: se repite lo que ya cambió la pieza.';
+/** ¿Se puede girar? Una sola línea cerrada; un sello lleva varias. Pura. */
+export const seGira = (f: FormaRasgo) => f.tipo !== 'sello';
+
 /** Con qué herramienta se hace una forma ya dibujada. Pura. */
 export function herramientaDe(f: FormaRasgo): HerramientaDibujo {
   if (f.tipo === 'sello') return f.sello;
@@ -145,7 +151,7 @@ export function htmlHojaDibujar(e: EstadoDibujar, pestanas: readonly PestanaMode
     const nombre = signo < 0 || soloSube ? 'Alto' : 'Hondo';
     const lado = (id: 'hundir' | 'levantar', texto: string, si: boolean, icono: string) =>
       `<button type="button" role="radio" class="bl-boton bl-dib__lado${si ? ' bl-herramienta--activa' : ''}" aria-checked="${si}" data-dib="${id}" data-prueba="dib-${id}"><svg viewBox="0 0 24 24" aria-hidden="true">${icono}</svg>${texto}</button>`;
-    hondo = `<div class="bl-dibujar-hondo"><div class="bl-dib__lados" role="radiogroup" aria-label="Hundir o levantar (tecla I)">${soloSube ? '' : lado('hundir', 'Hundir', signo > 0, '<path d="M3 7h5v9h8V7h5M12 4v8m-3-3 3 3 3-3"/>')}${lado('levantar', 'Levantar', signo < 0, '<path d="M3 18h5V9h8v9h5M12 15V3m-3 3 3-3 3 3"/>')}</div>
+    hondo = `<div class="bl-dibujar-hondo"><div class="bl-dib__lados" role="radiogroup" aria-label="Hundir o levantar (tecla I)">${soloSube ? '' : lado('hundir', 'Hundir', signo > 0, '<path d="M3 7h5v9h8V7h5M12 4v8m-3-3 3 3 3-3"/>')}${lado('levantar', 'Levantar', signo < 0, '<path d="M3 18h5V9h8v9h5M12 15V3m-3 3 3-3 3 3"/>')}${seGira(d.forma) ? '<button type="button" class="bl-boton bl-dib__lado" data-dib="girar" data-prueba="dib-girar" title="Da la vuelta al dibujo alrededor de un borde: sale una forma redonda"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M16 6c3 1 5 3 5 6s-4 6-9 6-9-3-9-6 2-5 5-6M8 3v4H4"/></svg>Girar</button>' : ''}</div>
       <label class="bl-dib__campo${malo === 'hondo' && e.error ? ' bl-dib__campo--malo' : ''}" title="Más hondo quita más material y baja la masa; más alto la sube. Cada tecla ] suma 10 mm y [ los resta.">
         <span class="bl-dib__campo-nombre" data-prueba="dib-nombre-hondo">${nombre}</span>
         <span class="bl-dib__campo-valor"><input type="number" inputmode="numeric" step="5" value="${numero(Math.abs(d.hondoMm))}" data-dib-campo="hondo" data-prueba="dib-campo-hondo" aria-label="${nombre} en mm"${malo === 'hondo' && e.error ? ' aria-invalid="true"' : ''}><span class="bl-forma__unidad">mm</span></span></label></div>`;
@@ -154,7 +160,7 @@ export function htmlHojaDibujar(e: EstadoDibujar, pestanas: readonly PestanaMode
     if (c)
       cifras = `<div class="bl-dib__cifras" data-choque="${e.choque}">${uno('Masa', 'Baja al hundir y sube al levantar. Masa = volumen × densidad del material.', htmlDelta(c.antes?.masaKg ?? c.masaKg, c.masaKg, 1, 'kg', true, 'dib-masa'))}${uno('Volumen', 'Baja al hundir y sube al levantar.', htmlDelta(c.antes?.volumenM3 ?? c.volumenM3, c.volumenM3, 3, 'm³', null, 'dib-volumen'))}${e.choque === 'calculando' ? '<span class="bl-dib__cifra" role="status" data-prueba="dib-choque">Choque · calculando…</span>' : ''}</div>`;
     const atravesar = d.hondoMm > 0 ? `<button type="button" role="switch" class="bl-boton${d.atravesar ? ' bl-herramienta--activa' : ''}" aria-checked="${d.atravesar === true}" data-dib="atravesar" data-atraviesa="${d.atravesar === true}" data-prueba="dib-atravesar" title="Pasa la pieza de lado a lado">Atravesar${d.atravesar ? ' ✓' : ''}</button>` : '';
-    botones = `${atravesar}<button type="button" class="bl-boton" data-dib="centrar" data-prueba="dib-centrar" title="Al centro de la cara">Centrar</button>`;
+    botones = `${atravesar}<button type="button" class="bl-boton" data-dib="centrar" data-prueba="dib-centrar" title="Al centro de la cara">Centrar</button><button type="button" class="bl-boton" data-dib="repetir" data-prueba="dib-repetir"${d.hondoMm === 0 ? ` aria-disabled="true" title="${REPETIR_SIN_HONDO}"` : ' title="Lo mismo varias veces, en círculo o en fila"'}>Repetir</button>`;
     pie = `<div class="bl-dib__pie"><button type="button" class="bl-boton" data-dib="borrar" data-prueba="dib-borrar" title="Supr">Borrar dibujo</button><button type="button" class="bl-boton bl-boton--primario" data-dib="listo" data-prueba="dib-listo" title="Esc">Listo</button></div>`;
   }
   const radios = (nombre: string, mueve: string, id: string, ops: readonly (readonly [string, string])[], elegido: string) =>
@@ -166,7 +172,7 @@ export function htmlHojaDibujar(e: EstadoDibujar, pestanas: readonly PestanaMode
     e.destino === 'nueva'
       ? `<p class="bl-malla__aviso" data-destino="nueva" data-prueba="dib-nueva">Sale una pieza nueva: queda unida a la cara.${d ? '' : ' <button type="button" class="bl-boton" data-dib="vista" data-prueba="dib-vista-exacta">En una vista exacta</button>'}</p>`
       : '';
-  return `${cabeza}${ayuda}${formas}${falla}${nota}${malla}${nueva}${hondo}${medidas}${cifras}<div class="bl-dib__botones">${botones}${htmlBotonMas(contarControles(avanzado), abierto)}</div>${htmlAvanzado(avanzado)}${pie}`;
+  return `${cabeza}${ayuda}${formas}${falla}${nota}${malla}${nueva}${hondo}${medidas}${cifras}<div class="bl-dib__botones">${botones}${htmlBotonMas(contarControles(avanzado), abierto)}</div>${htmlAvanzado(avanzado)}${e.medidas ? `<div class="bl-dib__medidas" data-prueba="dib-medidas"><div class="bl-dib__grupo">Medidas</div>${htmlListaMedidas(e.medidas)}</div>` : ''}${pie}`;
 }
 
 export class HojaDibujar {
@@ -266,6 +272,12 @@ export class HojaDibujar {
         return a.levantar();
       case 'atravesar':
         return a.atravesar(t.getAttribute('aria-checked') !== 'true');
+      case 'girar': {
+        const e = this.estado;
+        return e?.dibujo ? pedirOperar({ op: 'girar', dibujo: e.dibujo, destino: e.destino }) : undefined;
+      }
+      case 'repetir':
+        return this.estado?.dibujo ? pedirOperar({ op: 'repetir', dibujo: this.estado.dibujo }) : undefined;
       case 'centrar':
         return a.centrar();
       case 'borrar':

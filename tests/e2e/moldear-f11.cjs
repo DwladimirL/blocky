@@ -1,7 +1,7 @@
 // Tarea I (criterio 20 de F11, fijada por BL-P9): en un Bloque ya colocado, un bisel de 50 mm en sus 4 aristas de arriba, un hueco ciego de 100 mm en
 // la cara de arriba y un punto de arriba de la caja +250 mm. Un toque, clic, tecla o arrastre = 1 paso (regla de BL-P7). Comprueba el resultado en el
 // grafo: la pieza es malla, perdió volumen (bisel + hueco), su punto más alto subió y no hubo errores de la página.
-// Tamaños: 1280 × 800 ratón y teclado (meta ≤ 13); 1024 × 1366 (iPad Air 13") con toque (meta ≤ 14). Capturas en tests/capturas/moldear-f11/.
+// Tamaños: 1280 × 800 ratón y teclado (meta ≤ 11); 1024 × 1366 (iPad Air 13") con toque (meta ≤ 11). Capturas en tests/capturas/moldear-f11/.
 // Uso: node tests/e2e/moldear-f11.cjs   (levanta Vite en modo dev; no corre en el CI). SOLO=laptop o SOLO=ipad para un tamaño.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -12,8 +12,8 @@ const CAPTURAS = path.join(RAIZ, 'tests', 'capturas', 'moldear-f11');
 const PUERTO = 4251;
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const TAMANOS_TODOS = [
-  { id: 'laptop-1280x800', w: 1280, h: 800, tactil: false, meta: 13 },
-  { id: 'ipad-1024x1366', w: 1024, h: 1366, tactil: true, meta: 14 },
+  { id: 'laptop-1280x800', w: 1280, h: 800, tactil: false, meta: 11 },
+  { id: 'ipad-1024x1366', w: 1024, h: 1366, tactil: true, meta: 11 },
 ];
 const TAMANOS = process.env.SOLO ? TAMANOS_TODOS.filter((t) => t.id.startsWith(process.env.SOLO)) : TAMANOS_TODOS;
 const fallas = [];
@@ -124,7 +124,10 @@ async function tarea(nav, t) {
   const yMax0 = Math.max(...(g.piezas[0]?.malla?.vertices.map((v) => v.p[1]) ?? [0]));
   // 8. La pestaña Caja (la crea alrededor del Bloque).
   await sel('[data-prueba="hoja-pestana-caja"]', 'pestaña Caja');
+  // F23 (PasosPieza.md, PP7): el bisel y el hueco son pasos, y la caja los junta al aplicar: su hoja lo dice antes y no suma un toque (11, como en F11).
   await esperar(400);
+  const avisoJunta = await page.locator('[data-prueba="mod-caja-junta"]').first().textContent({ timeout: 3000 }).catch(() => '');
+  afirmar(/se juntan los 2 pasos/.test(avisoJunta), `la hoja de la Caja avisa que se juntan los pasos («${avisoJunta}»)`);
   // 9–10. Un punto de arriba de la caja (el del medio de arriba) y arrastrarlo +250 mm por su vertical.
   const punto = await page.evaluate(() => {
     const b = window.__blocky;

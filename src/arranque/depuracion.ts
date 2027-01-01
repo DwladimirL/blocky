@@ -11,6 +11,7 @@ import { instalarCaptura } from '../estabilidad/captura';
 import { banderasDeDireccion } from '../estabilidad/informe';
 import { crearVigia } from '../estabilidad/vigia';
 import { mostrarPlacaFallo, type PlacaFallo } from '../ui/fallo';
+import { todoCargado } from '../perezoso/cargador';
 import paquete from '../../package.json';
 
 /** Clave de `localStorage` donde queda el vehículo al fallar (copia síncrona: se escribe aunque la página no aguante mucho más). Vive en `autoguardado.ts` (BL-VR-10), que la lee al abrir. */
@@ -143,6 +144,8 @@ export function registrarDepuracion(ctx: Contexto, via: ViaParaPruebas): void {
     capas: () => ctx.capas?.resumen() ?? null,
     /** F10 (cierre de la tanda 5): el modo técnico (hoja y editor), el espejo y el encaje, para las pruebas de punta a punta. */
     tecnico: { panel: panelTecnico, editor: editorTecnico },
+    /** F20 (BL-T20-PESO): si ya bajó lo que se carga al usarlo. */
+    todoCargado,
     f10: {
       espejo: () => ctx.espejo,
       ponerEspejo: ctx.ponerEspejo,

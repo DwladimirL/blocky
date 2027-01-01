@@ -118,7 +118,7 @@ describe('Combinar (2 piezas, criterio 13)', () => {
     const { modelo, uids } = conBloques();
     const h = controlador(modelo);
     h.sel.elegir({ tipo: 'pieza', pieza: uids[0]! });
-    expect(h.c.accionesBarraF11()).toEqual([]);
+    expect(h.c.accionesBarraF11().filter((a) => a.lugar === 'barra')).toEqual([]);
   });
 });
 

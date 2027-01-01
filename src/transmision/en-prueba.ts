@@ -2,9 +2,10 @@
 // de cada rueda motriz, lo que se rompe y lo que se ve. Guarda también los motores cuyo camino no llega a las ruedas: giran solos. Puro.
 import type { Uid } from '../contratos/comunes';
 import type { ArbolGiro, MarchaPedida, PedidoMarcha, SalidaRueda, TelemetriaTransmision } from '../contratos/transmision';
-import { MODO_MARCHA_INICIAL, NEUTRO, nodosDeGiro, PASOS_TRANSMISION } from '../contratos/transmision';
+import { MODO_MARCHA_INICIAL, NEUTRO, nodosDeGiro, PASOS_TRANSMISION, REVERSA } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { cajaDePieza, cajasArmadas, conCajasArmadas } from './caja-armada';
 import { crearConductor, type ConductorDeMarchas, type MandoDeTransmision } from './automatico';
 import { motorDeTransmision } from './motores';
 import { GiroMotor, telemetriaSinCamino, TransmisionArmada } from './paso';
@@ -44,10 +45,13 @@ export class TransmisionesDePrueba {
   /** Las ruedas motrices de todas. */
   readonly ruedas: ReadonlySet<Uid>;
   private todas: UnaTransmision[] = [];
+  /** Las piezas de las cajas armadas engranaje por engranaje. */
+  private readonly deArmada: ReadonlySet<Uid>;
 
   constructor(private readonly arboles: readonly ArbolGiro[], private readonly grafo: GrafoVehiculo, private readonly def: BuscarDef) {
     this.motores = new Set(arboles.map((a) => a.motor));
     this.ruedas = new Set(arboles.flatMap((a) => a.ruedas));
+    this.deArmada = new Set(cajasArmadas(grafo, def).flatMap((c) => c.piezas));
     this.reiniciar();
   }
 
@@ -58,12 +62,14 @@ export class TransmisionesDePrueba {
       const t = arbol.falta ? null : new TransmisionArmada(arbol, this.grafo, this.def, motor);
       const giro = t?.giro ?? new GiroMotor(motor);
       const nodos = nodosDeGiro(arbol.raiz);
-      const caja = this.grafo.piezas.find((p) => p.uid === nodos.find((n) => n.papel === 'caja')?.pieza);
-      const fabrica = this.def(caja?.tipo ?? '')?.piezaTransmision;
+      const cuentas = conCajasArmadas(this.grafo, this.def);
+      const caja = cuentas.grafo.piezas.find((p) => p.uid === nodos.find((n) => n.papel === 'caja')?.pieza);
+      const fabrica = cuentas.def(caja?.tipo ?? '')?.piezaTransmision;
       const marchas = t?.marchas.length ?? (caja?.transmision?.marchas ?? (fabrica?.papel === 'caja' ? fabrica.fabrica.marchas : [])).length;
       const una: UnaTransmision = {
         arbol, t, giro, energia: 1, avanceMs: 0, parMotorNm: 0, manda: { gas: 0, freno: 0, marcha: { modo: MODO_MARCHA_INICIAL, pedida: NEUTRO } },
-        piezas: new Set(nodos.map((n) => n.pieza)),
+        // De una caja armada, todas las suyas: si se va una, no pasa fuerza, y se le puede pedir la marcha a cualquiera.
+        piezas: new Set(nodos.flatMap((n) => [n.pieza, ...(n.papel === 'caja' ? (cajaDePieza(this.grafo, this.def, n.pieza)?.piezas ?? []) : [])])),
         conductor: crearConductor(),
         salida: new Map(),
         telemetria: telemetriaSinCamino(arbol, giro.rpm, marchas),
@@ -86,10 +92,10 @@ export class TransmisionesDePrueba {
    * que pasa el giro, ya no pasa fuerza.
    */
   revisarCortes(queda: (pieza: Uid) => boolean, cortadas: ReadonlySet<Uid>): void {
-    for (const { t, arbol } of this.todas) {
+    for (const { t, arbol, piezas } of this.todas) {
       if (!t?.entera) continue;
       const conMotor = queda(arbol.motor);
-      const cortado = nodosDeGiro(arbol.raiz).find((n) => n.papel !== 'rueda' && (queda(n.pieza) !== conMotor || (n.llega !== null && cortadas.has(n.llega.uid))));
+      const cortado = nodosDeGiro(arbol.raiz).find((n) => n.papel !== 'rueda' && (queda(n.pieza) !== conMotor || (n.papel === 'caja' && [...piezas].some((p) => this.deArmada.has(p) && queda(p) !== conMotor)) || (n.llega !== null && cortadas.has(n.llega.uid))));
       if (cortado) t.cortar(cortado.pieza);
     }
   }
@@ -113,6 +119,8 @@ export class TransmisionesDePrueba {
       if (enSuelo.length) x.avanceMs = enSuelo.reduce((s, r) => s + r.sueloMs, 0) / enSuelo.length;
       const { rpmCorte, ralentiRpm } = t.giro.motor;
       x.manda = x.conductor.decidir({ dtS, mando, avanceMs: x.avanceMs, puesta: t.marchaPuesta, cambiando: t.cambiando, marchas: t.marchas.length, rpmCorte, ralentiRpm, rpmEn: (m) => t.rpmRodando(m) });
+      // Sin reversa armada no hay con qué ir hacia atrás: pedirlo frena, y la caja queda en neutro.
+      if (!t.relacionReversa && x.manda.marcha.pedida === REVERSA) x.manda = { gas: 0, freno: Math.max(x.manda.gas, x.manda.freno), marcha: { ...x.manda.marcha, pedida: NEUTRO } };
       freno = Math.max(freno, x.manda.freno);
     }
     return freno;
@@ -136,11 +144,11 @@ export class TransmisionesDePrueba {
     }
   }
 
-  /** El par con que esa rueda empuja el suelo y su giro, en rad/s; null si no es motriz. */
-  salidaDe(rueda: Uid): { parNm: number; giro: number; patina: boolean } | null {
+  /** El par con que esa rueda empuja el suelo, el que le pide el motor, y su giro, en rad/s; null si no es motriz. */
+  salidaDe(rueda: Uid): { parNm: number; giro: number; patina: boolean; pideNm: number } | null {
     for (const { t, arbol, salida } of this.todas) {
       const s = salida.get(rueda);
-      if (s && t) return { parNm: s.parNm, giro: s.rpm / A_RPM, patina: t.patinaRueda(arbol.ruedas.indexOf(rueda)) };
+      if (s && t) return { parNm: s.parNm, giro: s.rpm / A_RPM, patina: t.patinaRueda(arbol.ruedas.indexOf(rueda)), pideNm: t.pideEnRuedaNm(arbol.ruedas.indexOf(rueda)) };
     }
     return null;
   }

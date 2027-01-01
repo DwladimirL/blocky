@@ -6,6 +6,7 @@ import { medidaDe } from '../../contratos/catalogo';
 import type { Uid, Vec3 } from '../../contratos/comunes';
 import {
   CLASE_DE_FALTA,
+  CONECTORES_MOTOR,
   MEDIDAS_MOTOR,
   NOMBRE_DE_PAPEL,
   PAPEL_QUE_FALTA,
@@ -18,9 +19,10 @@ import {
 } from '../../contratos/motor-chico';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import type { BuscarDef } from '../../vehiculo/geometria';
-import { diagnosticarMotor, motoresDe, tramoDe, type PiezasDelTramo } from '../../vehiculo/guia-motor';
+import { conectorEn, diagnosticarMotor, motoresDe, tramoConPieza, tramoDe, type PiezasDelTramo } from '../../vehiculo/guia-motor';
 import { motoresArmados } from '../../vehiculo/reconocer-mecanismos';
 import { conArticulo, nombreCortoDe } from '../conectores/nombres';
+import { unirLasDosAqui } from '../relacionar';
 import { estorboDeLaQueFalta, hacerAccion, TIPO_TANQUE, volanteSuelto } from './acciones';
 
 /** El código de cada estado en la página (`MotorChico.md` v2, «Selector de listo»). */
@@ -42,6 +44,8 @@ export const CODIGO_EN_PANTALLA: Record<CodigoFalta, string> = {
 export type BotonGuia =
   /** Lo que arregla la falta (`AccionDeFalta`), o poner el bloque con la mesa vacía. */
   | 'arreglar'
+  /** Unir donde están dos piezas que ya están en su sitio, sin mover ninguna. */
+  | 'unir-aqui'
   | 'completar'
   /** Tomar la pieza que falta cuando lo primero es quitar la que estorba. */
   | 'tomar'
@@ -172,6 +176,30 @@ export const GUIA_SIN_BLOQUE: VistaGuia = {
   texto: 'Todo lo demás va dentro de él o encima. Lo que ya pusiste se queda y se usa: la guía dice dónde va.',
 };
 
+/** Lejos del eje del cilindro, en m, desde donde la biela ya cuenta como inclinada: el pistón no entra derecho. */
+const INCLINADA_M = 1e-3;
+/** ¿La cabeza de la biela queda fuera del eje del cilindro? */
+function bielaInclinada(def: BuscarDef, t: PiezasDelTramo | null): boolean {
+  if (!t?.biela) return false;
+  const cabeza = conectorEn(def(t.biela.tipo), t.biela, CONECTORES_MOTOR.biela.cabeza);
+  const cilindro = conectorEn(def(t.bloque.tipo), t.bloque, CONECTORES_MOTOR.bloque.cilindro);
+  return !!cabeza && !!cilindro && cabeza.posicion.clone().sub(cilindro.posicion).cross(cilindro.eje).length() > INCLINADA_M;
+}
+const mismoSitio = (a: PiezaColocada, b: PiezaColocada | undefined): boolean => !!b && a.posicion.every((x, i) => Math.abs(x - b.posicion[i]!) < INCLINADA_M) && a.rotacion.every((x, i) => Math.abs(x - b.rotacion[i]!) < 0.1);
+
+/**
+ * «Unir aquí» de la guía: las dos piezas de la falta ya están en su sitio y se unen ahí, sin mover ninguna. null si no lo están, o si una biela suelta e inclinada se puede
+ * juntar derecha: unida así, el pistón ya no entraría. Pura.
+ */
+export function unirDesdeLaGuia(grafo: GrafoVehiculo, def: BuscarDef, f: FaltaMotor): ReturnType<typeof unirLasDosAqui> {
+  if (f.accion?.tipo !== 'juntar' || f.con === null) return null;
+  const inclinada = bielaInclinada(def, tramoConPieza(grafo, def, f.pieza));
+  if (inclinada && papelDeTipo(grafo.piezas.find((p) => p.uid === f.con)?.tipo ?? '') === 'biela' && hacerAccion(grafo, def, f).ok) return null;
+  const r = unirLasDosAqui(grafo, def, f.con, f.pieza, inclinada);
+  // Tocarse por otro lado no cuenta: unidas ahí, seguiría faltando lo mismo.
+  return r && !diagnosticarMotor(r.grafo, def, { cerca: f.pieza })?.faltas.some((x) => x.codigo === f.codigo && x.pieza === f.pieza && x.con === f.con) ? r : null;
+}
+
 /** Lo que se ve de un motor a medio armar o listo. Pura. */
 export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: DiagnosticoMotor, op: OpcionesGuia): VistaGuia {
   const motores = motoresDe(grafo, def);
@@ -251,6 +279,16 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
   };
   const marcar = (texto: string, punto = f.punto, estorba = false) => v.marcas.push({ punto, texto, estorba });
 
+  /** Lo que no deja es la biela, que ya está unida e inclinada: se arregla ella, no se quita el pistón. */
+  const porLaBiela = (): void => {
+    const b = tramo?.munequilla ? tramo.biela!.uid : null;
+    if (b === null || tramo!.bulon || !bielaInclinada(def, tramo)) return;
+    v.texto = `${porque(f)} ${mayuscula(nombre(b))} ya está unida y quedó inclinada, y así el pistón no llega a su sitio: enderézala, o suéltala y vuelve a ponerla.${op.elegida === b ? ' Ya está elegida: gírala.' : ''}`;
+    v.marcas = [];
+    marcar('Inclinada', donde(b), true);
+    v.principal = op.elegida === b ? null : ((v.sobre = b), { id: 'estorbo', texto: `Elegir ${nombre(b)}` });
+  };
+
   switch (a?.tipo) {
     case 'tomar': {
       v.principal = { id: 'arreglar', texto: tomar(a.papel) };
@@ -275,6 +313,7 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
       if (choca && piezaDe(choca) && choca !== d.bloque) {
         v.texto = `${v.texto} Así no entra: no deja ${nombre(choca)}.`;
         v.principal = papelDeTipo(piezaDe(choca)!.tipo) === null ? elegirO(choca) : quitar(choca);
+        if (choca === tramo?.piston?.uid) porLaBiela();
       }
       break;
     }
@@ -283,7 +322,15 @@ export function vistaDeGuia(grafo: GrafoVehiculo, def: BuscarDef, d: Diagnostico
       const masc = !LA.has(papelDeTipo(con.tipo)!) || !LA.has(papelDeTipo(piezaDe(f.pieza)!.tipo)!);
       v.principal = { id: 'arreglar', texto: masc ? 'Juntarlos' : 'Juntarlas' };
       marcar(`Aquí va ${NOMBRE_DE_PAPEL[papelDeTipo(con.tipo)!]}`);
+      const papelCon = papelDeTipo(con.tipo);
+      const r = hacerAccion(grafo, def, f);
+      if (unirDesdeLaGuia(grafo, def, f)) {
+        const quietas = r.ok && !grafo.relaciones?.length && grafo.piezas.every((p) => mismoSitio(p, r.grafo.piezas.find((x) => x.uid === p.uid)));
+        v.principal = { id: quietas ? 'arreglar' : 'unir-aqui', texto: 'Unir aquí' };
+        break;
+      }
       siNoSePuede(con.uid);
+      if (papelCon === 'piston' && v.principal?.id === 'quitar') porLaBiela();
       break;
     }
     case 'ajustar': {

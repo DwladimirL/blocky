@@ -13,6 +13,7 @@ import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { esMotorCilindros, esTanque } from '../energia/combustible';
 import { cifrasMotor } from '../stats/motor';
 import { masaKg, puntosEnVehiculo } from '../vehiculo/geometria';
+import { relacionesDeAdentro } from '../vehiculo/copiar-relaciones';
 import { serializarGrafo } from '../vehiculo/serializacion';
 import { centroDe, grupoDe } from '../editor/grupo';
 import { logicaDeEnsamble } from './logica';
@@ -161,6 +162,7 @@ export function subgrafoDe(grafo: GrafoVehiculo, grupo: ReadonlySet<Uid>, nombre
     cables: grafo.cables.filter((k) => grupo.has(k.desde) && grupo.has(k.hasta)).map((k) => ({ ...k })),
     controles: grafo.controles.filter((k) => grupo.has(k.pieza)).map((k) => ({ ...k })),
     ...girosDeAdentro(grafo.giros, grupo),
+    ...relacionesDeAdentro(grafo.relaciones, grupo, new Set(uniones.map((u) => u.uid))),
   };
   // F17 (D-148): un conjunto que va entero sigue siendo un conjunto; de uno a medias, sus piezas van sueltas de él.
   const enteros = new Set((grafo.conjuntos ?? []).filter((k) => grafo.piezas.every((p) => p.conjunto !== k.id || grupo.has(p.uid))).map((k) => k.id));

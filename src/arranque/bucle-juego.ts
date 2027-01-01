@@ -10,9 +10,10 @@ import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
 import { registrarAudio } from '../audio/registro';
 import { registrarTelemetria } from '../telemetria/registro';
-import { avisoDeTransmision, MarchasUI, type AvisoTransmision, MOTIVO_SIN_CAMINO } from '../ui/marchas';
+import { AVISO_SIN_MOTOR, avisoDeTransmision, avisoSinTransmision, MarchasUI, type AvisoTransmision, MOTIVO_SIN_CAMINO } from '../ui/marchas';
 import { mostrarEnAyuda } from '../ui/ayuda-teclas';
-import { MOTIVO_REVERSA } from '../manejo/marchas';
+import { faltaMotor, motorSinRuedas } from '../transmision';
+import { MOTIVO_REVERSA, MOTIVO_SIN_REVERSA } from '../manejo/marchas';
 import type { Grabacion } from '../manejo/repeticion/grabadora';
 import { AvisoQuieto, MotorPruebaUI, type EstadoMotorPrueba } from '../ui/motor-prueba';
 import { conjuntoEnBanco } from './prueba';
@@ -121,6 +122,7 @@ function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) =
     alTaller: pulsar('subirNivel'),
     decir: (motivo) => ui.aviso(motivo),
     motivoReversa: MOTIVO_REVERSA,
+    motivoSinReversa: MOTIVO_SIN_REVERSA,
   });
   entrada.fijarConsultaF19('marchas', () => !!ctx.prueba && !ctx.repeticion?.detenida && !!deCaja(ctx.prueba));
   entrada.oirBoton('marchaSubir', () => pedir((p) => p.marchas.pedir('subir')));
@@ -129,11 +131,15 @@ function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) =
   mostrarEnAyuda('marchas');
 
   let grabacion: Grabacion | null = null;
+  /** Lo que le falta a este carro para andar, si no tiene una transmisión que lo diga: no cambia durante la prueba. */
+  let sinTransmision: AvisoTransmision | null = null;
   /** El aviso de por romperse que está a la vista y hasta cuándo se queda aunque ya no toque: uno de un instante no se alcanza a leer. */
   let cerca: { aviso: AvisoTransmision; hastaMs: number } | null = null;
   function pintar(prueba: SesionPrueba | null): void {
     const todas = prueba?.telemetria.transmisiones ?? [];
-    let aviso = avisoDeTransmision(todas, (uid) => def(ctx.pruebaGrafo?.piezas.find((p) => p.uid === uid)?.tipo ?? '')?.piezaTransmision?.papel, !!cerca);
+    let aviso = avisoDeTransmision(todas, (uid) => def(ctx.pruebaGrafo?.piezas.find((p) => p.uid === uid)?.tipo ?? '')?.piezaTransmision?.papel, !!cerca, ctx.pruebaGrafo?.irrompible === true);
+    // Un motor al que nada le lleva la fuerza a las ruedas no tiene transmisión que lo diga. En el banco no hace falta: ahí se prueba quieto.
+    if (!aviso && prueba && !prueba.enBanco) aviso = sinTransmision;
     const ahora = performance.now();
     if (aviso?.tipo === 'cerca') cerca = { aviso, hastaMs: ahora + 1500 };
     else if (cerca && !aviso && todas.length && ahora < cerca.hastaMs) aviso = cerca.aviso;
@@ -141,7 +147,7 @@ function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) =
     const t = prueba ? deCaja(prueba) : undefined;
     const pide = t && prueba!.marchas.pedidaDe(t.motor);
     // Lo pedido se ve ya, sin esperar al paso siguiente de la física.
-    pantalla.mostrar(t ? { t: pide ? { ...t, modo: pide.modo } : t, pedida: t.falta ? t.puesta : (pide?.pedida ?? t.puesta), rpmCorte: prueba!.marchas.rpmCorteDe(t.motor) ?? 0, parado: prueba!.marchas.parado } : null, aviso);
+    pantalla.mostrar(t ? { t: pide ? { ...t, modo: pide.modo } : t, pedida: t.falta ? t.puesta : (pide?.pedida ?? t.puesta), rpmCorte: prueba!.marchas.rpmCorteDe(t.motor) ?? 0, parado: prueba!.marchas.parado, sinReversa: prueba!.marchas.sinReversaDe(t.motor) } : null, aviso);
   }
   return {
     hud(prueba) {
@@ -150,6 +156,9 @@ function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) =
         cerca = null;
         const piezas = ctx.pruebaGrafo?.piezas ?? [];
         const deCamino = (prueba.telemetria.transmisiones ?? []).flatMap((t) => (t.falta ? [t.falta.pieza] : []));
+        const sinRuedas = motorSinRuedas(prueba.unido, def);
+        sinTransmision = avisoSinTransmision(sinRuedas) ?? (faltaMotor(prueba.unido, def) ? AVISO_SIN_MOTOR : null);
+        if (sinRuedas) deCamino.push(sinRuedas.motor);
         ui.fijarPiezasTransmision(new Set([...deCamino, ...piezas.filter((p) => def(p.tipo)?.piezaTransmision).map((p) => p.uid)]));
       }
       pintar(prueba);

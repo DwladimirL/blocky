@@ -1,13 +1,12 @@
 // Nodo `piezas-transmision` (F19, `Transmision.md`): lo que se dice de una pieza de la transmisión en la mano y al unirla, en palabras del jugador y con sus cifras. Puro.
-import { configDeCadena } from '../../catalogo/transmision-armada/a-la-medida';
 import { papelDeTransmision, TIPO_DE_TRANSMISION } from '../../catalogo/transmision-armada/piezas';
 import type { Uid } from '../../contratos/comunes';
-import { ANGULO_CARDAN_GRADOS, LARGO_CARDAN_M, type PapelTransmision } from '../../contratos/transmision';
+import { ANGULO_CARDAN_GRADOS, LARGO_CARDAN_M, REVERSA, type PapelTransmision } from '../../contratos/transmision';
 import type { GrafoVehiculo } from '../../contratos/vehiculo';
 import { esCategoriaRueda } from '../../fisica/ruedas';
-import { arbolesDeGiro } from '../../transmision';
+import { arbolesDeGiro, cajasArmadas, type DatosDeCaja } from '../../transmision';
 import type { BuscarDef } from '../../vehiculo/geometria';
-import { cadenasDe, parejasDeBridas } from './cadena';
+import { cadenasDe, configDe, parejasDeBridas } from './cadena';
 import { conArticulo, nombreCortoDe } from './nombres';
 import type { EnManoTransmision } from './sitios-transmision';
 
@@ -27,13 +26,21 @@ export function deDonde(g: GrafoVehiculo, def: BuscarDef, ruedas: readonly Uid[]
   return media < min + (max - min) * 0.34 ? 'de atrás' : media > max - (max - min) * 0.34 ? 'de adelante' : 'del medio';
 }
 
+/** Una caja armada en una línea: «2 marchas, sin reversa». Pura. */
+export function comoEsLaCaja(d: DatosDeCaja): string {
+  const n = d.caja.marchas.filter((m) => m.marcha !== REVERSA).length;
+  return `${n} ${n === 1 ? 'marcha' : 'marchas'}, ${n < d.caja.marchas.length ? 'con' : 'sin'} reversa`;
+}
+
 /** La medida que le toca a una pieza puesta: «240 mm, 1 disco», «dientes de 24 mm», «0,51 m de largo», «corona de 200 mm». Pura. */
 export function medidaDe(g: GrafoVehiculo, def: BuscarDef, uid: Uid): string | null {
   const p = g.piezas.find((x) => x.uid === uid);
+  const armada = cajasArmadas(g, def).find((c) => c.caja.entrada === uid);
+  if (armada) return `Mi caja · ${comoEsLaCaja(armada)}`;
   const papel = p && papelDeTransmision(p.tipo);
   if (!papel) return null;
   const cadena = cadenasDe(g, def).find((c) => c.puestas[papel] === uid);
-  const c = configDeCadena(g, def, cadena?.motor.pieza ?? null, cadena?.puestas ?? { [papel]: uid });
+  const c = configDe(g, def, cadena?.motor.pieza ?? null, cadena ?? { puestas: { [papel]: uid } });
   if (papel === 'acople') return c.acople === 'convertidor' ? `${numero(c.convertidorDiametroMm, 0)} mm` : `${numero(c.embragueDiametroMm, 0)} mm, ${c.embragueDiscos} ${c.embragueDiscos === 1 ? 'disco' : 'discos'}`;
   if (papel === 'caja') return `dientes de ${numero(c.engraneAnchoMm, 0)} mm`;
   if (papel === 'diferencial') return `corona de ${numero(c.coronaMm, 0)} mm`;
@@ -121,7 +128,7 @@ export function textoAlUnir(g: GrafoVehiculo, def: BuscarDef, uid: Uid): string 
 
 function configLargo(g: GrafoVehiculo, def: BuscarDef, uid: Uid): number {
   const cadena = cadenasDe(g, def).find((c) => c.puestas.cardan === uid);
-  return configDeCadena(g, def, cadena?.motor.pieza ?? null, cadena?.puestas ?? { cardan: uid }).cardanLargoM;
+  return configDe(g, def, cadena?.motor.pieza ?? null, cadena ?? { puestas: { cardan: uid } }).cardanLargoM;
 }
 
 export const tipoDePapel = (papel: PapelTransmision): string => TIPO_DE_TRANSMISION[papel];

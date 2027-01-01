@@ -89,6 +89,7 @@ async function correr(browser, nombre, opciones, tactil, datos) {
   const res = (resultados.corridas[nombre] = {});
   const ctx = await browser.newContext(opciones);
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   // Sin red: las tipografías de Google se contestan vacías para que no cuenten como error del juego.
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   page.on('pageerror', (e) => resultados.errores.push(`${nombre}: ${e.message}`));
@@ -278,7 +279,7 @@ async function correr(browser, nombre, opciones, tactil, datos) {
     const hud = document.querySelector('[data-prueba="hud-cohete"]');
     const cont = hud.querySelector('.bl-vuelo');
     const rh = hud.getBoundingClientRect();
-    const fuera = [...hud.querySelectorAll('.bl-cifra, .bl-boton')].filter((e) => {
+    const fuera = [...hud.querySelectorAll('.bl-cifra, .bl-boton')].filter((e) => e.checkVisibility()).filter((e) => {
       const r = e.getBoundingClientRect();
       return r.left < rh.left - 1 || r.right > rh.right + 1 || r.left < 0 || r.right > window.innerWidth;
     }).map((e) => e.textContent.trim().slice(0, 20));

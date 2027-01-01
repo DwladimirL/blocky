@@ -1,0 +1,87 @@
+/* Nodo `inspector-contexto` (F20, contrato visual `Inspector.md`): el panel derecho. Colores y medidas, de src/estilo/tokens.css. */
+/* — La cabecera: se queda arriba al bajar — */
+.bl-insp-cab { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-1) var(--space-2) var(--space-4); background: var(--surface); color: var(--ink); }
+.bl-insp-quien { flex: 1; min-width: 0; }
+.bl-insp-nombre > :is(h2, button) { all: unset; display: block; max-width: 100%; box-sizing: border-box; font-family: var(--font-display); font-size: 18px; line-height: 22px; font-weight: 600; overflow-wrap: anywhere; }
+/* El nombre se toca en 44 px de alto, sin separarlo de su línea de abajo. */
+.bl-insp-nombre > button { position: relative; cursor: text; touch-action: manipulation; border-radius: var(--radius-s); }
+.bl-insp-nombre > button::after { content: ""; position: absolute; inset: calc((22px - var(--touch-min)) / 2) 0; min-width: var(--touch-min); }
+.bl-insp-nombre > button:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+.bl-insp-nombre > button:focus-visible, .bl-insp-sec__cab:focus-visible, .bl-insp .bl-cifra__info:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; }
+.bl-insp-donde { font-size: 13px; line-height: 18px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.bl-insp-campo { font: inherit; font-size: 16px; width: 100%; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-2); color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
+.bl-insp-campo:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: -1px; }
+.bl-insp-campo[aria-invalid="true"] { border-color: var(--worse); }
+.bl-insp-motivo { margin: var(--space-1) 0; font-size: 13px; line-height: 18px; color: var(--worse); }
+.bl-insp-motivo:empty { display: none; }
+.bl-insp .bl-stats__titulo { flex: none; width: var(--touch-min); height: var(--touch-min); padding: 0; justify-content: center; align-items: center; border-radius: var(--radius-m); }
+.bl-insp .bl-stats__titulo:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; }
+.bl-insp-cab .bl-stats__nombre { display: none; }
+.bl-insp .bl-insp-soltar { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); padding: 0; background: transparent; border-color: transparent; }
+.bl-insp .bl-insp-soltar[hidden] { display: none; }
+
+/* — Las secciones — */
+.bl-insp > .bl-stats__cuerpo { padding: 0; }
+.bl-insp > .bl-stats__cuerpo > :not(.bl-insp-sec) { margin-inline: var(--space-4); }
+.bl-insp-sec { border-top: 1px solid var(--line); }
+.bl-insp-sec__cab { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch-min); padding: 0 var(--space-4); font-size: 15px; font-weight: 600; color: var(--ink); cursor: pointer; touch-action: manipulation; }
+.bl-insp-sec__cab > span { flex: 1; min-width: 0; }
+.bl-insp-sec__cab > small { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--ink-muted); }
+.bl-insp-flecha { flex: none; transition: transform 0.12s; }
+.bl-insp-sec__cab[aria-expanded="true"] > .bl-insp-flecha { transform: rotate(90deg); }
+.bl-insp-sec__cuerpo { padding: 0 var(--space-4) var(--space-2); }
+.bl-insp-sec__cuerpo[hidden] { display: none; }
+.bl-insp-nota { padding: var(--space-2) var(--space-4) var(--space-4); margin: 0; font-size: 14px; line-height: 19px; color: var(--ink-muted); }
+.bl-insp-sec__cuerpo > .bl-insp-nota { padding-inline: 0; }
+.bl-insp > .bl-stats__cuerpo > .bl-insp-nota { margin: 0; }
+.bl-insp-nota > b { display: block; color: var(--ink); }
+.bl-insp-nota > p { margin: var(--space-1) 0 0; }
+.bl-insp-fallo { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: var(--space-2) 0; padding: var(--space-3); font-size: 14px; line-height: 19px; color: var(--ink); background: var(--worse-tint); border-radius: var(--radius-m); }
+.bl-insp-fallo > p { margin: 0; overflow-wrap: anywhere; }
+
+/* — La cifra: 44 px, y debajo lo que la mueve al tocarla — */
+.bl-insp .bl-insp-cifra { display: grid; grid-template-columns: minmax(min-content, 1fr) fit-content(70%) 26px; column-gap: var(--space-2); align-items: center; padding: 0; border-top: 0; cursor: pointer; touch-action: manipulation; }
+.bl-insp .bl-insp-cifra + .bl-cifra { border-top: 1px solid var(--line); }
+.bl-insp .bl-insp-cifra > .bl-cifra__rotulo { display: contents; }
+.bl-insp .bl-insp-cifra .bl-cifra__nombre { grid-column: 1; grid-row: 1; padding: var(--space-1) 0; font-size: 15px; line-height: 18px; color: var(--ink); }
+.bl-insp .bl-insp-cifra .bl-cifra__valor { grid-column: 2; grid-row: 1; min-height: var(--touch-min); display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); min-width: 0; }
+.bl-insp .bl-insp-cifra .bl-cifra__numero { min-width: 0; padding: var(--space-1) 0; line-height: 22px; text-align: right; font-size: 18px; font-variant-numeric: tabular-nums; }
+.bl-insp .bl-insp-cifra .bl-cifra__unidad { font-family: var(--font-data); font-size: 14px; font-weight: 500; }
+.bl-insp .bl-insp-cifra .bl-cifra__info { all: unset; grid-column: 3; grid-row: 1; box-sizing: border-box; align-self: stretch; min-height: var(--touch-min); width: 26px; display: grid; place-items: center; font: 600 12px/1 var(--font-body); color: var(--ink-muted); position: relative; z-index: 0; cursor: pointer; }
+.bl-insp .bl-insp-cifra .bl-cifra__info::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 18px; height: 18px; box-sizing: border-box; transform: translate(-50%, -50%); border: 1.5px solid var(--line-strong); border-radius: 50%; }
+.bl-insp .bl-insp-cifra .bl-cifra__info[aria-expanded="true"] { color: var(--surface); }
+.bl-insp .bl-insp-cifra .bl-cifra__info[aria-expanded="true"]::before { background: var(--ink); border-color: var(--ink); }
+.bl-insp .bl-insp-cifra > :is(.bl-cifra__motivo, .bl-cifra__mueve, .bl-cifra__antes) { grid-column: 1 / -1; padding-bottom: var(--space-2); font-size: 13px; line-height: 18px; }
+.bl-insp .bl-insp-cifra > .bl-cifra__motivo { color: var(--ink-muted); }
+.bl-insp .bl-insp-cifra > .bl-cifra__mueve { display: none; }
+.bl-insp .bl-insp-cifra.bl-cifra--abierta > .bl-cifra__mueve { display: block; }
+.bl-insp .bl-insp-cifra[data-nombre="Tamaño"] .bl-cifra__estimada { display: none; }
+
+/* — Qué se ve — con algo elegido, sus secciones; las pestañas «Camino» y «Marchas» siguen mandando sobre su sitio.
+   Lo suelto se avisa siempre, y al jalar para separar se ven las cifras del vehículo, que son las que cambian. */
+#bl-app:not([data-separar]) .bl-insp[data-mira="pieza"] > .bl-stats__cuerpo > :not(.bl-stats-sueltas) { display: none; }
+#bl-app:not([data-separar]) .bl-insp.bl-insp[data-mira="pieza"] > .bl-datos-ruedas { display: none; }
+#bl-app[data-separar] .bl-insp > .bl-insp-cosas { display: none; }
+.bl-insp:is([data-mira="vehiculo"], [data-pestana="camino"], [data-pestana="marchas"], .bl-stats--plegado) > .bl-insp-cosas { display: none; }
+body[data-clase="M"] .bl-taller:has(.bl-forma.bl-hoja--herr:not([hidden])) .bl-insp-cosas, body[data-clase="M"] .bl-taller:has(.bl-guardar:not([hidden])) .bl-insp-cosas { display: none; }
+/* El taller vacío explica qué saldrá aquí; con la primera pieza en la mano ya salen sus cifras. */
+#bl-app:not([data-mano]) .bl-insp-vacio, #bl-app[data-mano] [data-prueba="panel-vacio"] { display: none; }
+/* Con una pieza en la mano o al separar, lo que cambia se ve aunque su sección esté plegada. */
+#bl-app:is([data-mano], [data-separar]) .bl-insp-sec__cuerpo[hidden]:has(.bl-cifra--mano) { display: block; }
+#bl-app:is([data-mano], [data-separar]) .bl-insp-sec__cuerpo[hidden] > :not(.bl-cifra--mano) { display: none; }
+
+/* H18: «estimado sin simular» lleva la tinta del panel: con la del aviso y su transparencia no llegaba a 4,5 de contraste. */
+.bl-diag .bl-diag__estimado { color: var(--ink); opacity: 1; }
+
+/* — Mientras se lee un plano — */
+.bl-insp-carga { display: none; padding: 0 var(--space-4) var(--space-3); font-size: 14px; color: var(--ink-muted); }
+.bl-insp-carga > i { display: block; height: 28px; margin-top: var(--space-2); border-radius: var(--radius-s); background: var(--surface-sunken); }
+.bl-insp[aria-busy="true"]:not(.bl-stats--plegado) > .bl-insp-carga { display: block; }
+#bl-app .bl-insp.bl-insp[aria-busy="true"] > :is(.bl-stats__cuerpo.bl-stats__cuerpo, .bl-insp-cosas) { display: none; }
+
+/* — En el teléfono la cabecera es la línea de siempre («Vehículo · 173 kg · …»); con algo elegido, su nombre. — */
+body[data-compacto] .bl-insp[data-mira="vehiculo"] .bl-insp-quien { display: none; }
+body[data-compacto] .bl-insp[data-mira="vehiculo"] .bl-stats__titulo { flex: 1; width: auto; min-width: 0; justify-content: space-between; padding-inline: var(--space-3); }
+body[data-compacto] .bl-insp[data-mira="vehiculo"] .bl-insp-cab { padding: 0; }
+body[data-compacto] .bl-insp[data-mira="pieza"] :is(.bl-stats__corto, .bl-stats__resumen) { display: none; }
+@media (prefers-reduced-motion: reduce) { .bl-insp-flecha { transition: none; } }

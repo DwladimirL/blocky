@@ -5,6 +5,7 @@ import { HojaAyudaTeclas } from '../ui/ayuda-teclas';
 import { EVENTO_LOGICA_ALTERNAR } from '../ui/logica/eventos';
 import { EVENTO_ALTERNAR_SILENCIO } from '../entrada/entrada';
 import type { Contexto } from './contexto';
+import { seccionPieza } from '../ui/inspector/pieza';
 import type { FuenteEntrada } from '../contratos/entrada';
 import type { EstadoEntrada } from '../entrada/entrada';
 
@@ -39,7 +40,10 @@ export function registrarInterfaz(ctx: Contexto): void {
     // Planos abre en su pestaña «Planos»; «Biblioteca ›» de la paleta la abre en «Ensambles».
     abrirPlanos: () => void ctx.abrirPlanos().then(() => ctx.elegirPestanaPlanos('planos')),
     guardarPlano: (nombre) => void ctx.guardarPlano(nombre),
-    cargarPlano: (id) => void ctx.cargarPlano(id),
+    cargarPlano: (id) => {
+      ctx.ui.cargandoHoja(true);
+      void ctx.cargarPlano(id).finally(() => ctx.ui.cargandoHoja(false));
+    },
     exportarPlano: (id) => void ctx.exportarPlano(id),
     importarArchivo: (f) => void ctx.importar(f),
     borrarPlano: (id) => void ctx.borrarPlano(id),
@@ -52,6 +56,17 @@ export function registrarInterfaz(ctx: Contexto): void {
     // BL-VR-15: el ✕ de la placa (`ctx-soltar`) es Esc: suelta un nivel por pulsación por la acción abstracta `subirNivel`, el mismo camino que la tecla.
     soltarSeleccion: () => soltarUnNivel(entrada, esTactil() ? 'toque' : 'raton'),
   });
+
+  // F20 (D-192): el panel derecho. El taller llega después: se le pregunta al usarlo.
+  ctx.ui.usarInspector({
+    grafo: () => modelo.vista,
+    def: ctx.def,
+    secciones: ctx.secciones,
+    comprobarNombre: (texto) => ctx.taller.sel.comprobarNombre(texto),
+    renombrar: (texto) => void ctx.taller.renombrarElegida(texto),
+    soltar: () => soltarUnNivel(entrada, esTactil() ? 'toque' : 'raton'),
+  });
+  ctx.secciones.registrar(seccionPieza(ctx.def, () => ctx.ui.inspector.delVehiculo));
 
   registrarAtajos(ctx);
 }

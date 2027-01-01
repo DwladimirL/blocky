@@ -1,0 +1,65 @@
+/* Nodo `pasos-pieza` (F23 · BL-T23-PASOS, `PasosPieza.md`): la lista de pasos, sus medidas, «Ver hasta» y la pregunta de juntar. Todo sale de src/estilo/tokens.css. */
+.bl-pasos { padding-bottom: var(--space-2); }
+.bl-pasos p { margin: 0; }
+.bl-pasos[data-n="0"] .bl-insp-nota { padding-inline: 0; }
+.bl-pasos__peso { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); font-size: 15px; line-height: 22px; }
+.bl-pasos__peso b, .bl-pasos__peso span + span, .bl-pasos__peso b + span { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-weight: 600; }
+.bl-pasos__peso .bl-mejor { color: var(--better); }
+.bl-pasos__sube { color: var(--ink); }
+.bl-pasos__mueve { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.bl-pasos__lista { margin: var(--space-2) 0; }
+.bl-pasos .bl-boton { min-height: var(--touch-min); min-width: var(--touch-min); }
+.bl-pasos__rehace { width: max-content; margin: var(--space-2) 0 0 !important; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); font-size: 13px; line-height: 18px; }
+.bl-pasos[data-estado="rehaciendo"] :is(.bl-pasos__lista, .bl-pasos__elegido) { opacity: 0.6; pointer-events: none; }
+
+.bl-paso { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); width: 100%; min-height: var(--touch-min); padding: var(--space-1) var(--space-2); border-radius: var(--radius-s); color: var(--ink); cursor: pointer; touch-action: manipulation; }
+.bl-paso__nombre { font-size: 15px; line-height: 19px; overflow-wrap: anywhere; }
+.bl-paso > small { max-width: 14ch; text-align: right; font-size: 13px; line-height: 16px; color: var(--ink-muted); }
+.bl-paso__estado { padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--ink); font-size: 13px; line-height: 20px; font-weight: 600; }
+.bl-paso[data-estado="apagado"] > .bl-paso__nombre { text-decoration: line-through; }
+.bl-paso[data-estado="perdido"] > .bl-paso__estado { background: var(--warn-tint); }
+.bl-paso[data-tenue] > .bl-paso__nombre { color: var(--ink-muted); font-style: italic; }
+.bl-paso[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.bl-paso[aria-selected="true"] > :is(small, .bl-paso__nombre) { color: var(--on-accent); }
+.bl-paso:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+
+.bl-paso-campo { display: grid; grid-template-columns: minmax(0, 1fr) var(--touch-min) 64px max-content var(--touch-min); align-items: center; gap: 0 var(--space-1); padding: var(--space-1) 0; border-top: 1px solid var(--line); }
+.bl-paso-campo__nombre { font-size: 15px; line-height: 19px; font-weight: 600; }
+.bl-paso-campo .bl-boton { padding: 0; }
+.bl-paso-campo input { width: 100%; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-1); border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--surface-sunken); color: var(--ink); font-family: var(--font-data); font-size: 16px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.bl-paso-campo input:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: 1px; }
+.bl-paso-campo > small { grid-column: 1 / -1; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.bl-pasos__actos { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) 0; }
+.bl-pasos__actos .bl-boton { flex: 1 1 auto; padding: 0 var(--space-2); }
+.bl-pasos > .bl-boton { width: 100%; }
+.bl-pasos__aviso { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: var(--space-2) 0; padding: var(--space-3); border-radius: var(--radius-m); background: var(--worse-tint); color: var(--ink); font-size: 14px; line-height: 19px; overflow-wrap: anywhere; }
+.bl-pasos__aviso[data-motivo="perdido"] { background: var(--warn-tint); }
+
+/* — Bajo su pieza en el árbol: cinco y media a la vista; con más, se desliza. — */
+.bl-arbol { position: relative; }
+.bl-pasos-arbol { position: absolute; left: 0; right: 0; box-sizing: border-box; max-height: calc(5.5 * var(--touch-min)); overflow-y: auto; overscroll-behavior: contain; padding-left: calc(var(--space-1) + (var(--nivel, 1) + 1) * 14px + 26px); }
+.bl-pasos-arbol[hidden] { display: none; }
+.bl-pasos-arbol .bl-paso { min-height: var(--touch-min); border-radius: 0; border-left: 2px solid var(--line-strong); }
+
+/* — Sobre la escena — */
+.bl-pasos-etiqueta { position: absolute; left: 0; top: 0; z-index: var(--z-hud); pointer-events: none; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: var(--hud-bg); color: var(--hud-ink); font-family: var(--font-data); font-size: 14px; line-height: 20px; font-weight: 600; white-space: nowrap; box-shadow: var(--shadow-panel); }
+.bl-pasos-etiqueta[hidden], .bl-pasos-hasta[hidden] { display: none; }
+.bl-pasos-hasta {
+  position: absolute; z-index: var(--z-hud); bottom: calc(var(--ps-abajo, 0px) + var(--space-3) + var(--sa-b, 0px)); left: calc((100% + var(--ps-izq, 0px) - var(--ps-der, 0px)) / 2); transform: translateX(-50%);
+  width: min(460px, calc(100% - var(--ps-izq, 0px) - var(--ps-der, 0px) - 2 * var(--space-3))); box-sizing: border-box; padding: var(--space-3); background: var(--surface-raised); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--radius-l); box-shadow: var(--shadow-panel);
+}
+.bl-pasos-hasta h3 { margin: 0 0 var(--space-1); font-size: 15px; line-height: 20px; }
+.bl-pasos-hasta p { margin: var(--space-1) 0 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.bl-pasos-hasta__fila { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.bl-pasos-hasta .bl-boton { min-height: var(--touch-min); min-width: var(--touch-min); }
+.bl-pasos-hasta input { flex: 1 1 120px; min-width: 0; height: var(--touch-min); margin: 0; accent-color: var(--accent-edge); }
+/* Viendo hasta un paso manda su barra: lo que se cambia va por el panel. */
+#bl-app[data-ver-hasta] .bl-ctx-caja, [data-modo="manejo"] :is(.bl-pasos-hasta, .bl-pasos-etiqueta) { display: none !important; }
+body[data-clase="M"] .bl-pasos-hasta { left: max(var(--space-3), var(--sa-l, 0px)); transform: none; }
+
+.bl-juntar { width: min(440px, calc(100vw - 2 * var(--space-4))); box-sizing: border-box; padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-l); background: var(--surface-raised); color: var(--ink); box-shadow: var(--shadow-panel); }
+.bl-juntar::backdrop { background: var(--velo-dialogo); }
+.bl-juntar h2 { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: 20px; line-height: 25px; }
+.bl-juntar p { margin: 0 0 var(--space-4); font-size: 15px; line-height: 21px; }
+.bl-juntar__fila { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bl-juntar .bl-boton { flex: 1 1 auto; min-height: var(--touch-min); padding: 0 var(--space-3); }

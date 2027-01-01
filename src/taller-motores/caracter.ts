@@ -1,5 +1,5 @@
 // Taller de motores (F21) · el carácter del sonido: mezclas afinadas en un banco de sonido propio, y cómo las mueven las piezas de cada motor. Puro.
-import { MATERIALES, TOMAS, deCarter, esOpuesto, esRotativo, llevaTurbo, llevaValvulas, type ConfigMotor } from './modelo';
+import { MATERIALES, TOMAS, deCarter, esGiratoria, esOpuesto, esRotativo, llevaCompresor, llevaTurbo, llevaValvulas, type ConfigMotor } from './modelo';
 import { cilindradaCm3 } from './calculo';
 import { golpesPorCiclo } from './encendido';
 import type { Caracter } from './sintesis';
@@ -97,6 +97,21 @@ function orden(o: number, cil: number): number {
   return o !== 4 && x === cil / 2 ? Math.max(0.5, x - 0.5) : x;
 }
 
+/** Un toque de otra mezcla sobre la que manda: 0, nada; 1, solo la otra. */
+export interface Toque {
+  voz: IdMezcla;
+  cuanto: number;
+}
+/** Lo que se cuenta y no se puede partir en dos: va el de la mezcla que pesa más. */
+const ENTEROS: readonly (keyof Caracter)[] = ['oscA', 'oscB', 'ordenA', 'ordenB', 'etapas'];
+/** Un carácter entre otros dos (preset morphing): cada valor va de uno al otro, sin saltos. */
+export function entreCaracteres(a: Caracter, b: Caracter, x: number): Caracter {
+  const r = { ...(x < 0.5 ? a : b) };
+  for (const k of Object.keys(r) as (keyof Caracter)[]) if (!ENTEROS.includes(k)) r[k] = a[k] + (b[k] - a[k]) * x;
+  return r;
+}
+export const conToque = (c: ConfigMotor, id: IdMezcla, t: Toque | null): Caracter => (t && t.cuanto > 0 && t.voz !== id ? entreCaracteres(caracterDe(c, id), caracterDe(c, t.voz), t.cuanto) : caracterDe(c, id));
+
 /** La mezcla movida por las piezas: el largo y el diámetro del escape, el silenciador, la unión, el tamaño de los cilindros y el petardeo. */
 export function caracterDe(c: ConfigMotor, id: IdMezcla = mezclaDe(c)): Caracter {
   const p: Caracter = { ...MEZCLAS[id].caracter, vozGolpe: 1, vozTubo: 1, vozFilo: 1 };
@@ -139,12 +154,12 @@ function distingue(p: Caracter, c: ConfigMotor, id: IdMezcla, t: number): void {
   const largo = AFINADA.escapeLargoM / c.escapeLargoM;
   const boca = AFINADA.escapeDiametroMm / c.escapeDiametroMm;
   // Todo lo que resuena baja de nota cuanto más grande es: el cilindro manda en el golpe, el largo del tubo en la garganta y la boca en el filo.
-  p.vozGolpe = entre(t ** -0.33 * boca ** 0.2, 0.45, 1.9);
+  p.vozGolpe = entre(t ** -0.33 * boca ** 0.35, 0.45, 1.9);
   p.vozTubo = entre(t ** -0.12 * largo ** 0.5, 0.45, 2);
-  p.vozFilo = entre(boca ** 0.5 * t ** -0.1, 0.55, 1.7);
+  p.vozFilo = entre(boca ** 0.7 * t ** -0.1, 0.55, 1.7);
   const ancha = -log(boca, 1);
-  p.dbGrave += 2 * ancha;
-  p.dbAgudo -= 1.5 * ancha;
+  p.dbGrave += 3 * ancha;
+  p.dbAgudo -= 2.5 * ancha;
   // Los tubos de cada cilindro se cortan a la medida de las vueltas: un motor lento los lleva largos.
   p.primarios = entre(p.primarios * (RPM_AFINADA[id] / c.rpmCorte) ** 0.6, 0.15, 1.8);
   // El aire que sopla por la punta: litros por segundo repartidos en la boca del tubo.
@@ -205,7 +220,9 @@ function distingue(p: Caracter, c: ConfigMotor, id: IdMezcla, t: number): void {
 /** Deja todos los motores más o menos al mismo volumen. Medido, no a oído: pocos cilindros por tubo dan picos altos y muchos se reparten. */
 function parejo(c: ConfigMotor, id: IdMezcla): number {
   const n = porTubo(c);
-  return ((n + 1) / 5) ** (n < 4 ? 0.85 : 0.6) * (id === 'agudo' ? 0.75 : 1);
+  // Los lentos cantan tan grave que se oyen menos; antes los rellenaba el viento del escape.
+  const lento = entre((5500 / c.rpmCorte) ** 0.6, 1, 1.35);
+  return lento * ((n + 1) / 5) ** (n < 4 ? 0.85 : 0.6) * (id === 'agudo' ? 0.75 : 1);
 }
 
 /** Las perillas de «Sonido»: cada una multiplica lo que dan las piezas (1 = tal cual). */
@@ -221,12 +238,29 @@ export const PERILLAS: readonly { clave: ClavePerilla; nombre: string; nota: str
   { clave: 'mutacion', nombre: 'Mutación', nota: 'Cuánto pasa de ronco a metálico al subir de vueltas.' },
   { clave: 'metal', nombre: 'Metal del bloque', nota: 'El hierro que timbra con cada explosión.' },
   { clave: 'petardos', nombre: 'Petardos', nota: 'Más y más fuertes al soltar el gas, en el corte y al cambiar.' },
-  { clave: 'aspiracion', nombre: 'Aspiración', nota: 'El motor tragando aire.' },
+  { clave: 'aspiracion', nombre: 'Aspiración', nota: 'Cuánto se oye el motor tomando aire.' },
   { clave: 'mecanico', nombre: 'Mecánica', nota: 'Válvulas, correa y engranes de la caja.' },
   { clave: 'soplador', nombre: 'Turbo o compresor', nota: 'El silbido y el soplido.' },
   { clave: 'microfono', nombre: 'Micrófono', nota: 'Menos: desde adentro, oscuro. Más: pegado al tubo, brillante.' },
   { clave: 'espacio', nombre: 'Espacio', nota: 'El aire alrededor del carro.' },
 ];
+
+/** Las capas de aire: cada una se prende y se apaga sola, sin mover las demás. */
+export type ClaveAire = 'admision' | 'escape' | 'soplador' | 'soplo' | 'helice';
+export type Aires = Record<ClaveAire, boolean>;
+/** El viento del escape viene apagado: a fondo tapaba la voz del motor y se oía como ir a gran velocidad. */
+export const AIRES_NORMALES: Aires = { admision: true, escape: false, soplador: true, soplo: true, helice: true };
+
+export const AIRES: readonly { clave: ClaveAire; nombre: string; nota: string; lleva(c: ConfigMotor): boolean }[] = [
+  { clave: 'admision', nombre: 'Aspiración', nota: 'Cada cilindro tomando su trago de aire.', lleva: () => true },
+  { clave: 'escape', nombre: 'Viento del escape', nota: 'El soplido parejo del gas por el tubo. A fondo parece viento de carretera: por eso viene apagado.', lleva: () => true },
+  { clave: 'soplador', nombre: 'Siseo del turbo o compresor', nota: 'El aire que se escapa entre las aspas. El silbido no se apaga.', lleva: (c) => llevaTurbo(c) || llevaCompresor(c) },
+  { clave: 'soplo', nombre: 'Soplo al soltar', nota: 'El «pssh» de la válvula del turbo.', lleva: llevaTurbo },
+  { clave: 'helice', nombre: 'Aire de la estrella', nota: 'Los cilindros batiendo el aire al girar.', lleva: esGiratoria },
+];
+
+/** Quita del carácter las capas de aire apagadas. */
+export const conAires = (p: Caracter, a: Aires): Caracter => ({ ...p, flujo: a.escape ? p.flujo : 0, aspiracion: a.admision ? p.aspiracion : 0 });
 
 const TOPES: Partial<Record<ClavePerilla, number>> = { rasgado: 1, resonancia: 0.98, restallido: 1, mutacion: 1.4, grave: 1.6, metal: 1.2, mecanico: 1.5, aspiracion: 1, espacio: 1, microfono: 1, petardos: 5 };
 

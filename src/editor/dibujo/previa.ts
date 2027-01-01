@@ -2,8 +2,10 @@
 // (el CSG, cuando el dibujo toca el borde de su cara): el cuadro solo pide, recoge y pone el resultado. Va un cálculo a la vez y sin cola: mientras uno corre, lo
 // que se mueva el dedo se pide junto al terminar. Lo que queda en la pieza al soltar no pasa por aquí. Sin DOM: el worker lo crea `src/arranque/dibujo.ts`.
 import type { MallaPieza } from '../../contratos/malla';
+import type { PasoPieza } from '../../contratos/pasos';
 import type { Rasgo } from '../../contratos/rasgos';
 import type { MallaDibujada } from '../../render/malla-dibujada';
+import { CachePasos, rehacerPasos } from '../../catalogo/malla/pasos';
 import { moldeDeHondo, rehacerRasgos, type MoldeHondo } from '../../catalogo/malla/rasgos';
 
 export interface PedidoPrevia {
@@ -14,7 +16,12 @@ export interface PedidoPrevia {
   lista: Rasgo[];
   /** El dibujo que se jala. */
   id: string;
+  /** F23: los pasos de la pieza como quedarían, si tiene más que dibujos. Entonces la rehacen ellos, y no hay molde. */
+  pasos?: PasoPieza[];
 }
+
+/** La del worker: lo de antes del dibujo que se jala no se rehace en cada cuadro. */
+const cache = new CachePasos();
 
 export type RespuestaPrevia =
   | { ok: true; malla: MallaPieza; volumenMm3: number; triangulos: number; /** El dibujo que se jala se sale de su cara. */ seSale: boolean; molde: MoldeHondo | null; /** La malla lista para la escena: armarla cuesta más que un cuadro. */ dibujada: MallaDibujada | null }
@@ -22,7 +29,11 @@ export type RespuestaPrevia =
   | { ok: false };
 
 /** La misma malla que queda al soltar (`aplicarRasgos` llama a lo mismo), y su molde. Pura. */
-export function calcularPrevia({ base, sin, lista, id }: PedidoPrevia): RespuestaPrevia {
+export function calcularPrevia({ base, sin, lista, id, pasos }: PedidoPrevia): RespuestaPrevia {
+  if (pasos) {
+    const r = rehacerPasos(base, pasos, { cache });
+    return r.ok ? { ok: true, malla: r.malla, volumenMm3: r.volumenMm3, triangulos: r.triangulos, seSale: false, molde: null, dibujada: null } : { ok: false };
+  }
   const r = rehacerRasgos(base, lista);
   if (!r.ok) return { ok: false };
   return { ok: true, malla: r.malla, volumenMm3: r.volumenMm3, triangulos: r.triangulos, seSale: r.porCsg.includes(id), molde: sin && moldeDeHondo(r.malla, sin, lista, id), dibujada: null };
@@ -34,6 +45,7 @@ export interface MensajePrevia {
   mallas?: Pick<PedidoPrevia, 'base' | 'sin'>;
   lista: Rasgo[];
   id: string;
+  pasos?: PasoPieza[];
 }
 /** Lo que vuelve: primero «listo», al cargar; después, una respuesta por pedido. */
 export type AvisoPrevia = { listo: true } | { n: number; r: RespuestaPrevia };
@@ -41,11 +53,11 @@ export type AvisoPrevia = { listo: true } | { n: number; r: RespuestaPrevia };
 /** El lado del worker: atiende un mensaje, recordando las mallas del último gesto. `dibujar` arma lo que la escena necesita (este archivo no usa three). */
 export function atenderPrevia(dibujar?: (malla: MallaPieza, molde: MoldeHondo | null) => MallaDibujada): (m: MensajePrevia) => AvisoPrevia {
   let mallas: MensajePrevia['mallas'];
-  return ({ n, mallas: nuevas, lista, id }) => {
+  return ({ n, mallas: nuevas, lista, id, pasos }) => {
     mallas = nuevas ?? mallas;
     let r: RespuestaPrevia = { ok: false };
     try {
-      if (mallas) r = calcularPrevia({ ...mallas, lista, id });
+      if (mallas) r = calcularPrevia({ ...mallas, lista, id, ...(pasos ? { pasos } : {}) });
       if (r.ok && dibujar) r = { ...r, dibujada: dibujar(r.malla, r.molde) };
     } catch {
       // Un dibujo que hace fallar el cálculo cuenta como uno que no cabe: al soltar, el camino de siempre dice por qué.
@@ -117,7 +129,7 @@ export class CalculoPrevia<T> {
     const n = ++this.n;
     this.enCurso = { n, de, desdeMs: this.reloj() };
     try {
-      this.obrero.postMessage({ n, ...(nuevas ? { mallas: { base: p.base, sin: p.sin } } : {}), lista: p.lista, id: p.id });
+      this.obrero.postMessage({ n, ...(nuevas ? { mallas: { base: p.base, sin: p.sin } } : {}), lista: p.lista, id: p.id, ...(p.pasos ? { pasos: p.pasos } : {}) });
     } catch {
       this.caer();
       return false;

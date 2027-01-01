@@ -5,7 +5,7 @@ dist/
 .vite/
 coverage/
 
-# Capturas de guiones de F16 y F17: se vuelven a hacer con cada corrida.
+# Capturas de guiones de F16 en adelante: se vuelven a hacer con cada corrida.
 tests/capturas/arreglos-f17/
 tests/capturas/dibujar-f16/
 tests/capturas/encajar-f16/
@@ -13,3 +13,18 @@ tests/capturas/guia-f17/
 tests/capturas/mesa-f17/
 tests/capturas/motor-dentro/
 tests/capturas/repeticion/
+tests/capturas/aspecto-f20/
+tests/capturas/barra-f20/
+tests/capturas/columnas-f20/
+tests/capturas/medir-f22/
+tests/capturas/mover-f22/
+tests/capturas/operar-f23/
+tests/capturas/pasos-f23/
+tests/capturas/peso-f20/
+tests/capturas/relacionar-f22/
+tests/capturas/ver-f20/
+tests/capturas/arreglos-f19/
+tests/capturas/vivos-f19/
+tests/capturas/transmision-f19/
+tests/capturas/marchas-f19/
+tests/capturas/caja-f19/

@@ -30,6 +30,13 @@ async function probar(nav, t) {
   };
   const errores = [];
   const opciones = { viewport: { width: t.w, height: t.h }, hasTouch: t.tactil, isMobile: t.tactil, deviceScaleFactor: process.env.CAPTURAS ? 2 : 1 };
+  /** F20 (D-188): un vehículo armado abre en «Árbol»; las pruebas de la paleta van a «Piezas». */
+  const aPiezas = async (page) => {
+    const boton = page.locator('[data-izq="piezas"]');
+    if (await boton.isVisible()) await (t.tactil ? boton.tap() : boton.click());
+    await page.evaluate(() => document.activeElement?.blur());
+    await esperar(150);
+  };
   /** Una visita nueva, con lo guardado que se pida (o sin almacenamiento: `null`). */
   const abrir = async (guardado) => {
     const ctx = await nav.newContext(opciones);
@@ -43,6 +50,7 @@ async function probar(nav, t) {
     await page.goto(`http://127.0.0.1:${PUERTO}/?ejemplo=carro`);
     await page.waitForFunction(() => !!window.__blocky?.f10, null, { timeout: 90000 });
     await esperar(700);
+    await aPiezas(page);
     const visible = (s) => page.locator(`${s} >> visible=true`).first();
     const p = {
       ctx,
@@ -104,7 +112,9 @@ async function probar(nav, t) {
   // — Tarea U: tomar una rueda buscándola. Dos pasos más lo escrito —
   let pasos = 0;
   const paso = async (f) => (pasos++, await f());
-  await paso(() => p.tocar('.bl-paleta-campo'));
+  // F20: se cuenta desde como abre el taller con un vehículo, en «Árbol»: tocar «Piezas» cambia de lista y deja el cursor en su campo, así que siguen siendo dos.
+  await p.tocar('[data-izq="arbol"]');
+  await paso(() => p.tocar('[data-izq="piezas"]'));
   await p.escribir('llan');
   await p.foto('P3');
   const llan = await p.ids('[data-tomar]', 'tomar');
@@ -130,6 +140,7 @@ async function probar(nav, t) {
   await p.page.reload();
   await p.page.waitForFunction(() => !!window.__blocky?.f10, null, { timeout: 90000 });
   await esperar(500);
+  await aPiezas(p.page);
   afirmar((await p.ids('[data-grupo="favoritas"] [data-pieza]', 'pieza')).join() === 'helice', 'al volver a entrar, la favorita sigue');
   await p.ctx.close();
 
@@ -139,7 +150,7 @@ async function probar(nav, t) {
   afirmar(fichas[0].join() === GUARDADO.favoritas.join() && fichas[1].join() === 'bateria,motor-biela,varilla', `P2: ${fichas[0].length} favoritas y ${fichas[1].length} recientes; el id que ya no existe no sale`);
   // La regla es la de `taller-f9.cjs`. El «≈» es el aviso de batería justa del carro de ejemplo, no una entrada: ahí se cuenta con una biela, sin avisos.
   const primerNivel = await p.page.evaluate(
-    () => [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-ensamble]')).map((e) => e.dataset.prueba ?? e.dataset.accion ?? e.textContent.trim()).filter((n) => !n.startsWith('≈')),
+    () => [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles')).map((e) => e.dataset.prueba ?? e.dataset.accion ?? e.textContent.trim()).filter((n) => !n.startsWith('≈')),
   );
   afirmar(primerNivel.length <= TOPE.entradas, `P2: primer nivel del taller: ${primerNivel.length}, ${primerNivel.join(', ')} (tope ${TOPE.entradas})`);
   await comprobarMedidas(p, 'P2');
@@ -237,7 +248,8 @@ async function probar(nav, t) {
   // — P10 y P11: en la mesa —
   const chicas = await p.ids('.bl-mesa-paleta [data-pieza]', 'pieza');
   const grupos = await p.page.evaluate(() => [...document.querySelectorAll('.bl-mesa-paleta .bl-paleta-seccion')].filter((e) => e.checkVisibility()).length);
-  afirmar(chicas.length === 11 && grupos === 2 && (await p.ve('.bl-mesa-paleta .bl-paleta-campo')), `P10: el mismo campo, ${chicas.length} piezas en ${grupos} grupos`);
+  // F19 (BL-T19-CAJA) sumó Collarín y Brida chica: de 11 a 13.
+  afirmar(chicas.length === 13 && grupos === 2 && (await p.ve('.bl-mesa-paleta .bl-paleta-campo')), `P10: el mismo campo, ${chicas.length} piezas en ${grupos} grupos`);
   await p.foto('P10');
   await p.tecla('ControlOrMeta+f');
   afirmar(await p.page.evaluate(() => !!document.activeElement?.closest('.bl-mesa-paleta')), 'P10: Ctrl + F lleva al campo de la mesa');

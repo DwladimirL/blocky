@@ -1,6 +1,7 @@
 // BL-T15-REPETICION (D-132): cada tecla da su orden, ninguna llega al vehículo con la repetición abierta, y lo grabado se suelta cuando ya no vale.
 import { describe, expect, it } from 'vitest';
-import { GuardaRepeticion, ordenDeBoton } from '../../../src/arranque/repeticion';
+import { GuardaRepeticion } from '../../../src/arranque/repeticion';
+import { ordenDeBoton } from '../../../src/perezoso/repeticion';
 import { BOTONES, BOTONES_REPETICION, EJES, type BotonEntrada } from '../../../src/contratos/entrada';
 import { ordenRepeticionBienFormada, SIN_PRUEBA_QUE_REPETIR, type EstadoRepeticion } from '../../../src/contratos/repeticion';
 import { hojaDeAtajos } from '../../../src/entrada/atajos';

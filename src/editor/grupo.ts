@@ -5,7 +5,9 @@ import { Quaternion, Vector3 } from 'three';
 import type { Uid, Vec3 } from '../contratos/comunes';
 import type { GrafoVehiculo, PiezaColocada, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE } from '../contratos/vehiculo';
+import { sumarRelaciones } from '../vehiculo/copiar-relaciones';
 import type { BuscarDef } from '../vehiculo/geometria';
+import { gruposFijos } from '../fisica/puras';
 import { cajaOrientada, cuaternionDe, gradosDe, normalizarGrados, puntosEnVehiculo, v3 } from '../vehiculo/geometria';
 import { nuevoUid } from '../vehiculo/modelo';
 import { ampliarConGrupos } from '../vehiculo/soldadura';
@@ -15,6 +17,7 @@ import { papelDeTipo, type PapelMotor } from '../contratos/motor-chico';
 import { chocaConAlguna, tipoUnionPara } from './candidata';
 import { PASO_CUADRICULA_FINO_M } from '../contratos/conectores';
 import type { EjeGiro } from './giro';
+import { unionesDeConectores } from './conectores/candidatas';
 import { unirConAfuera } from './mesa/afuera';
 import { conjuntoExacto } from './mesa/conjuntos';
 import type { MallaPieza } from './encaje-superficie';
@@ -297,8 +300,88 @@ export function conUnionesRehechas(antes: GrafoVehiculo, g: GrafoVehiculo, def: 
   return { ...adentro, uniones: [...adentro.uniones, ...unionesHaciaAfuera(adentro, def, grupo, unionesMovilesQueSiguen(antes, g, def, grupo))] };
 }
 
+/**
+ * F22 (D-193, «Unir aquí»): une lo que se elige con el resto justo donde está, sin moverlo. Un eje en su agujero o un pistón en su cilindro, por sus conectores; dos caras que se tocan,
+ * fijas; y si solo se rozan, en el punto de contacto (`junto`: con quiénes probar eso, las piezas con las que se relacionó). `nuevas` vacío: no toca nada. Pura.
+ */
+export function unirDondeEsta(grafo: GrafoVehiculo, def: BuscarDef, uids: readonly Uid[], junto: readonly Uid[] = []): { grafo: GrafoVehiculo; nuevas: Union[] } {
+  const grupo = new Set(conectadas(grafo, uids));
+  const g: GrafoVehiculo = { ...grafo, uniones: [...grafo.uniones] };
+  const nuevas = unionesHaciaAfuera(g, def, grupo, []);
+  if (!nuevas.length) {
+    for (const a of uids) {
+      for (const b of junto) {
+        if (grupo.has(b)) continue;
+        const vista = { ...g, uniones: [...g.uniones, ...nuevas] };
+        const u = unionPorCercania(vista, def, a, b) ?? bisagraDondeEsta(vista, def, a, b) ?? bisagraDondeEsta(vista, def, b, a);
+        if (u) nuevas.push(u);
+      }
+    }
+  }
+  const unidas = enLaSalida(g, def, nuevas);
+  return { grafo: { ...g, uniones: [...g.uniones, ...unidas] }, nuevas: unidas };
+}
+
+/**
+ * BL-VR-53: la unión propia de dos piezas que ya van juntas por otro camino (la biela y el cigüeñal, con el pistón en medio): la que cierra el lazo. Solo por sus conectores y solo si gira o
+ * desliza: una fija ahí trabaría el mecanismo. `null`: van fijas por ahí y no hace falta; vacío: sus conectores no coinciden donde están. Pura.
+ */
+export function unionQueCierra(grafo: GrafoVehiculo, def: BuscarDef, a: Uid, b: Uid): Union[] | null {
+  const [pa, pb] = [a, b].map((u) => grafo.piezas.find((p) => p.uid === u));
+  if (!pa || !pb) return [];
+  const { uniones } = unionesDeConectores({ ...grafo, piezas: [pb] }, def, pa, b);
+  const moviles = uniones.filter((u) => u.tipo !== 'fija');
+  return uniones.length && !moviles.length ? null : moviles;
+}
+
+/**
+ * Lo que toca una bisagra con motor o un pistón se une a su lado que se mueve (`salida`, `punta`) o a su base, según qué cara toca: en cualquier otro punto la física no sabe de cuál de los
+ * dos cuelga. Una sola unión por pareja, y lo que cuelga de la salida no se ata además a lo que sostiene la base, salvo que la persona las haya relacionado.
+ */
+function enLaSalida(g: GrafoVehiculo, def: BuscarDef, nuevas: readonly Union[]): Union[] {
+  const pieza = (uid: Uid) => g.piezas.find((p) => p.uid === uid)!;
+  const parejas = new Map<string, { mecanismo: Uid; otra: Uid; punto: string; u: Union }>();
+  const quedan: Union[] = [];
+  for (const u of nuevas) {
+    const lado = u.tipo !== 'fija' ? undefined : ([['a', 'b'], ['b', 'a']] as const).find(([e]) => def(pieza(u[e].pieza).tipo)?.actuador);
+    if (!lado) {
+      quedan.push(u);
+      continue;
+    }
+    const [suyo, ajeno] = [u[lado[0]], u[lado[1]]];
+    const p = pieza(suyo.pieza);
+    const puntos = puntosEnVehiculo(def(p.tipo)!, p);
+    const mueve = puntos.find((x) => x.id !== 'base')!;
+    const normal = puntos.find((x) => x.id === suyo.punto)?.normal ?? (suyo.normal && new Vector3(...suyo.normal));
+    const punto = normal && normal.dot(mueve.normal) > 0.7 ? mueve.id : 'base';
+    const previa = parejas.get(parDe(u));
+    if (previa && (previa.punto !== 'base' || punto === 'base')) continue;
+    const { ancla, ...resto } = u;
+    // El ancla solo hace falta si el otro extremo es un punto cualquiera de su cara.
+    parejas.set(parDe(u), { mecanismo: suyo.pieza, otra: ajeno.pieza, punto, u: { ...resto, [lado[0]]: { pieza: suyo.pieza, punto }, ...(ajeno.punto === PUNTO_LIBRE && ancla ? { ancla } : {}) } });
+  }
+  if (!parejas.size) return quedan;
+  const relacionadas = (x: Uid, y: Uid) => !!g.relaciones?.some((r) => !r.apagada && ((r.a.pieza === x && r.b.pieza === y) || (r.a.pieza === y && r.b.pieza === x)));
+  const cuerpo = (uid: Uid) => gruposFijos(g, def).find((l) => l.includes(uid)) ?? [uid];
+  const trabas = [...parejas.values()].filter((x) => x.punto !== 'base').map((x) => ({ ...x, base: cuerpo(x.mecanismo), cuelga: cuerpo(x.otra) }));
+  const traba = (u: Union) => u.tipo === 'fija' && !relacionadas(u.a.pieza, u.b.pieza) && trabas.some((t) => [[u.a.pieza, u.b.pieza], [u.b.pieza, u.a.pieza]].some(([x, y]) => x !== t.mecanismo && t.base.includes(x!) && t.cuelga.includes(y!)));
+  return [...quedan.filter((u) => !traba(u)), ...[...parejas.values()].map((x) => x.u)];
+}
+
+/** La bisagra de una rueda con lo que tiene al lado de su eje, como al colocarla. null si no es de las que se unen girando o no toca. */
+function bisagraDondeEsta(g: GrafoVehiculo, def: BuscarDef, uid: Uid, otra: Uid): Union | null {
+  const [p, q] = [g.piezas.find((x) => x.uid === uid), g.piezas.find((x) => x.uid === otra)];
+  const [d, dq] = [p && def(p.tipo), q && def(q.tipo)];
+  if (!p || !q || !d || !dq || tipoUnionPara(d.categoria) !== 'bisagra') return null;
+  const caja = cajaOrientada(dq, q);
+  const punto = puntosEnVehiculo(d, p).find((x) => x.tipos.includes('bisagra') && distanciaACaja(caja, x.posicion) <= TOLERANCIA_UNION_MOVIL_M);
+  if (!punto) return null;
+  const normal = v3(punto.normal.clone().negate()).map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3;
+  return { uid: nuevoUid(g, 'u'), tipo: 'bisagra', a: { pieza: otra, punto: PUNTO_LIBRE, normal }, b: { pieza: uid, punto: punto.id }, ancla: v3(punto.posicion).map(redondear) as Vec3 };
+}
+
 /** Lleva con el grupo el ancla, el eje y la normal de sus uniones de adentro: están en el marco del vehículo. */
-function llevarUniones(g: GrafoVehiculo, grupo: ReadonlySet<Uid>, punto: (v: Vec3) => Vec3, q: Quaternion | null = null): void {
+export function llevarUniones(g: GrafoVehiculo, grupo: ReadonlySet<Uid>, punto: (v: Vec3) => Vec3, q: Quaternion | null = null): void {
   const girar = (v: Vec3) => (q ? (v3(new Vector3(...v).applyQuaternion(q)).map((x) => Math.round(x * 1e6) / 1e6 || 0) as Vec3) : v);
   g.uniones = g.uniones.map((u) => {
     if (!grupo.has(u.a.pieza) || !grupo.has(u.b.pieza) || !(u.ancla || u.eje || u.a.normal || u.b.normal)) return u;
@@ -477,6 +560,7 @@ export function duplicarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readon
     }
     g.piezas.push(copia);
   }
+  const unionesNuevas = new Map<Uid, Uid>();
   for (const u of grafo.uniones) {
     const a = mapa.get(u.a.pieza);
     const b = mapa.get(u.b.pieza);
@@ -484,13 +568,18 @@ export function duplicarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readon
     const nu: Union = { ...structuredClone(u), uid: nuevoUid(g, 'u'), a: { ...u.a, pieza: a }, b: { ...u.b, pieza: b } };
     if (u.ancla) nu.ancla = u.ancla.map((x, i) => redondear(x + d![i]!)) as Vec3;
     g.uniones.push(nu);
+    unionesNuevas.set(u.uid, nu.uid);
   }
+  // F22 (D-193): las relaciones enteras dentro del grupo; las que van a una pieza de afuera se quedan con la original.
+  const relaciones = sumarRelaciones(g.relaciones, grafo.relaciones, mapa, unionesNuevas);
+  if (relaciones.relaciones) g.relaciones = relaciones.relaciones;
   // Los controles de cada pieza copiada (acelerar, girar…) van con ella.
   for (const c of grafo.controles) {
     const n = mapa.get(c.pieza);
     if (n) g.controles.push({ ...c, pieza: n });
   }
   const r = cerrar(grafo, def, g, new Set(mapa.values()), 'al duplicarlo');
+  if (relaciones.sobran) r.avisos.push(`${relaciones.sobran} relación(es) no caben en el vehículo: la copia va sin ellas.`);
   return { ...r, piezas: [...mapa.values()] };
 }
 
@@ -526,8 +615,9 @@ export function escalarGrupo(grafo: GrafoVehiculo, def: BuscarDef, uids: readonl
         return { ok: false, grafo, motivo: `la malla de ${d.nombre} no se puede ${factor < 1 ? 'achicar' : 'agrandar'} así: ${por}`, avisos: [], piezas: [...grupo] };
       }
       p.malla = malla;
-      // F16 (D-143): la receta de los dibujos es de la malla de antes: con otro tamaño ya son parte de la forma.
+      // F16 (D-143): la receta de los dibujos (y la de los pasos, F23) es de la malla de antes: con otro tamaño ya son parte de la forma.
       delete p.rasgos;
+      delete p.pasos;
     } else if (p.esculpido) {
       for (const q of p.esculpido.puntos) q.posicion = q.posicion.map(f) as Vec3;
       for (const h of p.esculpido.huecos) {

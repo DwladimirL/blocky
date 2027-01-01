@@ -25,8 +25,11 @@ import { dondeSeMueve } from './vivos';
 import type { AccionesEntrada } from '../../contratos/entrada';
 import type { ClaseSubelemento, PestanaModelar, PestanaModelarF11 } from '../../contratos/seleccion';
 import type { ResultadoAccion } from '../seleccion';
-import { ModelarF11 } from '../../ui/modelar/controlador';
-import { Dibujar } from '../dibujo/controlador';
+import type { ModelarF11 } from '../../ui/modelar/controlador';
+import type { Dibujar } from '../dibujo/controlador';
+import { abrirTrozo } from '../../perezoso/cargador';
+import { dibujarQuieto, modelarQuieto } from '../../perezoso/modelar-quieto';
+import { modelarSiEsta, trozoModelar } from '../../perezoso/modelar-trozo';
 import { extrasDeHoja, ID_PIEZA_BOCETO } from './tipos';
 import { esMoldeable, type PestanaModelarF16 } from '../../contratos/seleccion';
 import type { Uid } from '../../contratos/comunes';
@@ -281,12 +284,16 @@ export abstract class TallerModelarConectar extends TallerSeparar {
   // Sin campos con inicializador (regla de `src/editor/taller/`): el controlador se crea la primera vez que se lee.
 
   declare private f11?: ModelarF11;
+  declare private f11Quieto?: ModelarF11;
+  declare private f16Quieto?: Dibujar;
 
-  /** El controlador de las pestañas de Modelar de F11 (lo usan `src/arranque/gizmo.ts`, la selección de subelementos y las pruebas). */
+  /** El controlador de las pestañas de Modelar de F11 (lo usan `src/arranque/gizmo.ts`, la selección de subelementos y las pruebas). F20: hasta que llega su trozo, uno quieto que lo pide. */
   get modelarF11(): ModelarF11 {
     if (!this.f11) {
       const t = this;
-      this.f11 = new ModelarF11({
+      const modulo = modelarSiEsta();
+      if (!modulo) return (this.f11Quieto ??= modelarQuieto(this.anfitrionQuieto(), (hacer) => this.conModelar(() => hacer(this.modelarF11))));
+      this.f11 = new modulo.ModelarF11({
         get sel() {
           return t.sel;
         },
@@ -310,6 +317,18 @@ export abstract class TallerModelarConectar extends TallerSeparar {
       });
     }
     return this.f11;
+  }
+
+  private anfitrionQuieto(): Parameters<typeof modelarQuieto>[0] {
+    return { sel: this.sel, def: this.def, modelo: this.modelo, sincronizarPanel: () => this.sincronizarPanel(), elegirPestana: (p) => this.elegirPestana(p) };
+  }
+
+  /** Hace algo cuando esté el trozo de Modelar, con su «Cargando…» y su «Reintentar», y pone la hoja al día. */
+  private conModelar(hacer: () => void): void {
+    abrirTrozo(trozoModelar, () => {
+      hacer();
+      this.sincronizarPanel();
+    });
   }
 
   /** Abre una pestaña de Modelar (Dibujar · Forma · Malla · Pincel · Caja). */
@@ -371,7 +390,9 @@ export abstract class TallerModelarConectar extends TallerSeparar {
   get dibujar(): Dibujar {
     if (!this.f16) {
       const t = this;
-      this.f16 = new Dibujar({
+      const modulo = modelarSiEsta();
+      if (!modulo) return (this.f16Quieto ??= dibujarQuieto(this.anfitrionQuieto(), (hacer) => this.conModelar(() => hacer(this.dibujar))));
+      this.f16 = new modulo.Dibujar({
         sel: this.sel,
         def: this.def,
         modelo: this.modelo,
@@ -393,6 +414,7 @@ export abstract class TallerModelarConectar extends TallerSeparar {
 
   /** Abre «Dibujar» sobre la pieza elegida (la barra, la tecla E, la pestaña de Modelar). */
   abrirDibujar(destino: 'esta' | 'nueva' = 'esta'): ResultadoAccion {
+    if (!modelarSiEsta() && this.dibujar.hayPieza) return this.conModelar(() => void this.abrirDibujar(destino)), { ok: true };
     this.modelarF11.dejarPestana();
     const r = this.dibujar.abrir({ destino });
     return r.ok ? r : this.avisarNo(r.motivo);

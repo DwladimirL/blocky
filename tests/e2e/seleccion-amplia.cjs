@@ -131,7 +131,8 @@ async function recorrido(navegador, t) {
 
   // 1. Por caja la rueda delantera izquierda (r1): la caja empieza en vacío y llega hasta el centro de la rueda (la toca, no la encierra).
   {
-    const { p, q } = await afuera('r1', t.tactil ? 160 : 120);
+    // En el iPad vertical el árbol cubre la izquierda (F20) y el carro se encuadra en lo que queda: la caja empieza entre el árbol y la rueda.
+    const { p, q } = await afuera('r1', t.tactil ? 90 : 120);
     afirmar(await vacio(q.x, q.y), `la caja empieza en vacío (${Math.round(q.x)}, ${Math.round(q.y)})`);
     if (t.tactil) {
       // Con el dedo: mantener 0,4 s en vacío y arrastrar.
@@ -152,7 +153,8 @@ async function recorrido(navegador, t) {
       await captura('elegir-mas');
       await tocarSel('[data-prueba="ctx-elegirCaja"]');
     }
-    const { p, q } = await afuera('r2', t.tactil ? 160 : 120);
+    // F20: el panel derecho mide más; a 120 px el arrastre empezaba encima de él y no en la escena.
+    const { p, q } = await afuera('r2', t.tactil ? 90 : 100);
     await arrastrar(q, p, { sumar: !t.tactil });
     if (t.tactil) await tocarSel('[data-prueba="ctx-elegirMas"]');
     const e = await elegidas();
@@ -197,10 +199,10 @@ async function recorrido(navegador, t) {
   {
     const total = (await estado()).grafo.piezas.length;
     if (t.tactil) {
-      if (await page.locator('[data-prueba="ctx-soltar"] >> visible=true').count()) await tocarSel('[data-prueba="ctx-soltar"]');
+      if (await page.locator('[data-prueba="panel-soltar"] >> visible=true').count()) await tocarSel('[data-prueba="panel-soltar"]'); // F20: la ✕ sale una sola vez, en el panel
       const c = await centro();
       let punto = { x: 120, y: t.h - 260 };
-      for (const cand of [{ x: c.x, y: 220 }, { x: 120, y: t.h - 260 }, { x: c.x - 380, y: c.y + 300 }]) if (await vacio(cand.x, cand.y)) (punto = cand);
+      for (const cand of [{ x: c.x, y: 220 }, { x: 120, y: t.h - 260 }, { x: c.x - 380, y: c.y + 300 }, { x: c.x, y: t.h - 200 }]) if ((await vacio(cand.x, cand.y)) && (await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id === 'bl-lienzo', cand))) (punto = cand);
       await menuVacio(punto.x, punto.y);
       afirmar(await page.locator('[data-prueba="menu-vacio"]').isVisible(), 'mantener el dedo en vacío abre el menú del vacío (S14)');
       afirmar(await page.locator('[data-prueba="aro-vacio"]').isVisible(), 'un aro marca dónde se mantuvo el dedo');
@@ -210,8 +212,9 @@ async function recorrido(navegador, t) {
     } else await tecla('Control+KeyA');
     const e = await elegidas();
     afirmar(e.length === total, `elegir todo: ${e.length} de ${total} piezas`);
-    const placa = await page.locator('[data-prueba="ctx-placa"]').innerText();
-    afirmar(/Todo el vehículo/.test(placa), `la placa dice «Todo el vehículo» (${placa.split('\n')[0]})`);
+    const placa = await page.locator('[data-prueba="panel-nombre"]').innerText();
+    // F20: lo dice la cabecera del panel; la placa no lo repite.
+    afirmar(/Todo el vehículo/.test(placa), `la cabecera dice «Todo el vehículo» (${placa.split('\n')[0]})`);
     afirmar(await page.locator('[data-prueba="barra-contextual"]').evaluate((b) => b.closest('.bl-ctx-caja').hasAttribute('data-todo')), 'la barra lleva data-todo (S13)');
     await captura('todo');
     if (t.tactil) await tocarSel('[data-prueba="ctx-duplicar"]');

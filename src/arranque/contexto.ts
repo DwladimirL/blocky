@@ -12,6 +12,9 @@ import type { KitEnJuego } from './kit';
 import type { SepararEnJuego } from './separar';
 import type { PaletaEnJuego } from './paleta';
 import type { InstruccionesEnJuego } from './instrucciones';
+import type { AspectoEnJuego } from './aspecto';
+import { crearRegistro, ordenDeEntradas, ordenDeSecciones, type EntradaVista, type ModoTaller, type Registro, type SeccionInspector } from '../contratos/inspector';
+import type { VerEnJuego } from '../contratos/vista-piezas';
 import type { TransmisionEnJuego } from './transmision';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
@@ -25,7 +28,6 @@ import type { PlanoGuardado } from '../contratos/planos';
 import type { DiagnosticoCalculado } from '../diagnostico/diagnostico';
 import type { Taller } from '../editor/taller';
 import type { EditorTecnico } from '../editor/modo-tecnico';
-import type { ModoVia } from '../editor/modo-via';
 import type { ModoEscenario } from '../editor/modo-escenario';
 import { conectarTeclado, EstadoEntrada, type GestoGizmo } from '../entrada/entrada';
 import { crearControlesTactiles, type ControlesTactiles } from '../entrada/controles-tactiles';
@@ -37,7 +39,6 @@ import type { Autoguardado } from '../planos/autoguardado';
 import { Escena } from '../render/escena';
 import type { DibujoEnganches } from '../render/enganche';
 import { MedidorFps } from '../rendimiento/medidor';
-import type { EditorVia } from '../rieles/editor-via';
 import type { calcularHojaCarro } from '../stats/carro';
 import type { SeguidorVuelo } from '../ui/hud-vuelo';
 import type { Interfaz } from '../ui/interfaz';
@@ -45,9 +46,10 @@ import type { CamaraTallerUI } from '../ui/camara-taller';
 import type { SeleccionEnPantalla } from '../ui/caja-seleccion';
 import type { PanelTecnico } from '../ui/modo-tecnico';
 import type { PanelBanco } from '../ui/panel-banco';
-import type { CapasUI } from '../ui/capas';
-import type { ModoViaUI, PestanaMundo } from '../ui/modo-via';
-import type { BandaAvisos12 } from '../ui/modo-escenario';
+import type { CapasEnJuego } from './capas';
+import type { PestanaMundo } from '../ui/modo-via';
+import type { BandaAvisos12 } from '../perezoso/banda-avisos';
+import type { EditorViaEnJuego, ModoViaEnJuego, ModoViaUIEnJuego } from './via';
 import type { PantallaConvoy } from '../ui/convoy';
 import { ModeloVehiculo } from '../vehiculo/modelo';
 
@@ -159,6 +161,26 @@ export interface Contexto {
   instrucciones: InstruccionesEnJuego | null;
   // — transmision-armada y piezas-transmision (`transmision.ts`), F19. null hasta que su frente se engancha. —
   transmision: TransmisionEnJuego | null;
+  /** F20: las secciones del panel derecho. Cada nodo da de alta la suya desde su `registrar…`, antes o después de que exista el panel. */
+  secciones: Registro<SeccionInspector>;
+  /** F20: los botones de la hoja «Vistas», igual. */
+  entradasVista: Registro<EntradaVista>;
+  /** F20: El árbol de piezas, en la columna izquierda. null hasta que su enganche lo llene. */
+  arbol: ModoTaller | null;
+  /** F20: Lo que se ve de cada pieza y el corte. null hasta que su enganche lo llene. */
+  ver: VerEnJuego | null;
+  /** F20: El aspecto de estudio. null hasta que su enganche lo llene. */
+  aspecto: AspectoEnJuego | null;
+  /** F22: Relacionar dos cosas tocadas. null hasta que su enganche lo llene. */
+  relacionar: ModoTaller | null;
+  /** F22: El mecanismo movido a mano: `cerrar` lo devuelve a su sitio. null hasta que su enganche lo llene. */
+  moverMecanismo: ModoTaller | null;
+  /** F22: La vista explotada. null hasta que su enganche lo llene. */
+  explotar: ModoTaller | null;
+  /** F22: Medir y revisar choques. null hasta que su enganche lo llene. */
+  medir: ModoTaller | null;
+  /** F23: «Ver hasta» un paso de la pieza. null hasta que su enganche lo llene. */
+  pasos: ModoTaller | null;
 
   // — ensambles (`ensambles.ts`) —
   elegirPestanaPlanos: (p: 'planos' | 'ensambles') => void;
@@ -166,13 +188,15 @@ export interface Contexto {
   // — banco, cámara y capas (`banco.ts`, `camara.ts`, `capas.ts`) —
   panelBanco: PanelBanco;
   camaraUI: CamaraTallerUI;
-  /** F7 (BL-T7-CAPAS): las capas de análisis se crean después del taller; hasta entonces, nada que avisar. */
-  capas: CapasUI | null;
+  /** F7 (BL-T7-CAPAS): las capas de análisis, estén cargadas o no (F20). Se crean después del taller; hasta entonces, nada que avisar. */
+  capas: CapasEnJuego | null;
 
   // — rieles (`via.ts`, `convoy.ts`) —
-  editorVia: EditorVia;
-  modoVia: ModoVia;
-  modoViaUI: ModoViaUI;
+  editorVia: EditorViaEnJuego;
+  modoVia: ModoViaEnJuego;
+  modoViaUI: ModoViaUIEnJuego;
+  /** F20: trae el mundo sin abrirlo (para lo que necesita `modoEscenario`). Falla si no hay red. */
+  cargarMundo: () => Promise<void>;
   /** La vía de la prueba: la del modo «Vía» si tiene tramos (la física la usa por `EscenarioMundo.via`, BL-T8-VIA). */
   escenarioDePrueba: () => EscenarioMundo;
   modoViaAbierto: () => boolean;
@@ -183,7 +207,7 @@ export interface Contexto {
   elegirPestanaMundo: (p: PestanaMundo) => void;
 
   // — escenario-armado (`escenario.ts`, F12) —
-  /** El modo «Escenario» (pestaña Objetos de «Mundo»): null con `?f12=0`. La prueba suma `elementosParaPrueba()` a su geometría (D-11). */
+  /** El modo «Escenario» (pestaña Objetos de «Mundo»): null con `?f12=0` y mientras nadie lo ha necesitado (F20, `via.ts`). La prueba suma `elementosParaPrueba()` a su geometría (D-11). */
   modoEscenario: ModoEscenario | null;
   /** La banda de avisos de F12 en la prueba (`AvisosInteraccion.md`): null con `?f12=0`. */
   bandaAvisos: BandaAvisos12 | null;
@@ -310,6 +334,16 @@ export async function crearContexto(): Promise<Contexto> {
     paleta: null,
     instrucciones: null,
     transmision: null,
+    secciones: crearRegistro<SeccionInspector>(ordenDeSecciones),
+    entradasVista: crearRegistro<EntradaVista>(ordenDeEntradas),
+    arbol: null,
+    ver: null,
+    aspecto: null,
+    relacionar: null,
+    moverMecanismo: null,
+    explotar: null,
+    medir: null,
+    pasos: null,
     vuelo: null,
     pruebaGrafo: null,
     pruebaHoja: null,

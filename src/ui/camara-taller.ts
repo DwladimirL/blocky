@@ -1,12 +1,15 @@
 // Nodo `interfaz-informacion` (BL-VR-4): los botones de la cámara del taller, para toque y ratón (las teclas hacen lo mismo).
 // Una columna en la esquina de arriba a la izquierda de la zona libre (F9, `Seleccion.md` § Cuenta de primer nivel): Encuadrar (junta Enfocar y Ver todo:
 // lo elegido, o todo si no hay nada; teclas F e Inicio), Vistas y, al final, Capas (la pone `capas.ts`). Duplicar, Copiar y Pegar pasan a la barra contextual.
-// «Vistas» abre una hoja chica con las seis vistas exactas, la vista libre y el frente del vehículo.
+// «Vistas» abre una hoja (F20, `VerYCorte.md`): desde dónde mirar, cómo se ve todo, qué mirar por dentro y el frente del vehículo. Los botones de los dos grupos del medio los da de alta
+// cada nodo en `ctx.entradasVista`.
 // Cada botón pasa por las acciones abstractas de `entrada-controles` (`pulsar`): ningún botón mueve la cámara por su cuenta.
 import './camara-taller.css';
 import type { BotonEntrada } from '../contratos/entrada';
+import { GRUPOS_VISTA, TITULO_GRUPO_VISTA, type EntradaVista, type Registro } from '../contratos/inspector';
 import { EVENTO_VISTA_TALLER, VISTAS, type DetalleVistaTaller, type IdVista } from '../render/vistas-taller';
 import { engancharAyuda, textoAyuda } from './barra-contextual';
+import { escapar } from './cifras';
 import { claseTamano, esTelefonoClase } from './clase-tamano';
 import { EVENTO_ZONA_LIBRE, type Caja, type Reserva } from './zona-libre';
 
@@ -75,10 +78,11 @@ export function htmlCamaraTaller(): string {
         <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__encuadrar" data-encuadrar data-prueba="encuadrar" data-ayuda="${textoAyuda('Encuadrar', 'F, Inicio')}" title="Encuadrar: centra la cámara en lo elegido, o en todo el vehículo si no hay nada elegido (F, Inicio)" aria-label="Encuadrar"><span aria-hidden="true">⌖</span><span class="bl-camara-taller__nombre">Encuadrar</span></button>
         <button type="button" class="bl-boton bl-camara-taller__boton bl-camara-taller__vistas" data-abrir="vistas" data-prueba="vistas" aria-expanded="false" data-ayuda="${textoAyuda('Vistas exactas', TECLAS_VISTAS)}" title="Vistas exactas y frente del vehículo (${TECLAS_VISTAS})" aria-label="Vistas: 3D"><span class="bl-camara-taller__rotulo">3D</span><span class="bl-camara-taller__nombre bl-camara-taller__nombre--amplio" aria-hidden="true">Vistas</span></button>
       </div>
-      <section class="bl-camara-taller__hoja" data-prueba="hoja-vistas" hidden aria-label="Vistas y frente">
-        <h3 class="bl-camara-taller__titulo">Vistas exactas</h3>
+      <section class="bl-camara-taller__hoja bl-vistas" data-prueba="hoja-vistas" hidden aria-label="Vistas">
+        <h3 class="bl-camara-taller__titulo">Mirar desde</h3>
         <div class="bl-camara-taller__cubo">${vistas}</div>
         <button type="button" class="bl-boton bl-camara-taller__ancho" data-boton="vistaLibre" data-prueba="vista-libre" data-vista="libre" aria-pressed="true" data-ayuda="${textoAyuda('Vista 3D libre', '0')}" title="Volver a la vista libre en perspectiva (tecla 0)">3D libre <kbd>0</kbd></button>
+        <div class="bl-vistas-grupos"></div>
         <h3 class="bl-camara-taller__titulo">Frente del vehículo</h3>
         <p class="bl-camara-taller__nota">El frente es hacia donde apunta la flecha del suelo. Si armaste mirando a otro lado, gira el vehículo:</p>
         <div class="bl-camara-taller__fila">
@@ -86,6 +90,21 @@ export function htmlCamaraTaller(): string {
           <button type="button" class="bl-boton" data-boton="frenteDerecha" data-prueba="frente-derecha" data-ayuda="Derecha al frente: gira 90° (Ctrl+Z deshace)" title="Gira el vehículo 90°: su lado derecho pasa a ser el frente (se deshace con Ctrl+Z)">Derecha al frente <span aria-hidden="true">⟳</span></button>
         </div>
       </section>`;
+}
+
+/** Los grupos con los botones que dio de alta cada nodo. Uno impedido dice por qué. Pura. */
+export function htmlEntradasVista(entradas: readonly EntradaVista[]): string {
+  return GRUPOS_VISTA.map((grupo) => {
+    const suyas = entradas.filter((e) => e.grupo === grupo);
+    if (!suyas.length) return '';
+    const botones = suyas.map((e) => {
+      const no = e.impedida();
+      return `<button type="button" class="bl-boton bl-vistas-entrada" data-entrada="${escapar(e.id)}" data-prueba="vista-${escapar(e.id)}" aria-pressed="${e.encendida()}"${no ? ' aria-disabled="true"' : ''}><span aria-hidden="true">${escapar(e.icono)}</span><span>${escapar(e.titulo)}${no ? `<small>${escapar(no)}</small>` : ''}</span></button>`;
+    });
+    // «Mirar desde» ya tiene su título, sobre las seis vistas.
+    const titulo = grupo === 'mirar-desde' ? '' : `<h3 class="bl-camara-taller__titulo">${TITULO_GRUPO_VISTA[grupo]}</h3>`;
+    return `${titulo}<div class="bl-vistas-grupo" role="group" aria-label="${TITULO_GRUPO_VISTA[grupo]}">${botones.join('')}</div>`;
+  }).join('');
 }
 
 export class CamaraTallerUI {
@@ -121,6 +140,12 @@ export class CamaraTallerUI {
         this.pulsar(botonEncuadrar(this.haySeleccion));
         return;
       }
+      if (b.dataset.entrada) {
+        const entrada = this.entradas?.lista.find((x) => x.id === b.dataset.entrada);
+        if (!entrada || entrada.impedida()) return;
+        entrada.tocar();
+        return this.abrirHoja(false);
+      }
       const accion = b.dataset.boton as BotonEntrada | undefined;
       if (accion) this.pulsar(accion);
       // BL-T11-ARREGLOS (BL-F11-VIVO 7): elegir una vista cierra la hoja en todos los tamaños (en laptop e iPad también tapaba la escena); girar el frente
@@ -152,7 +177,25 @@ export class CamaraTallerUI {
     document.addEventListener(EVENTO_VISTA_TALLER, (e) => this.marcar((e as CustomEvent<DetalleVistaTaller>).detail.vista));
   }
 
+  private entradas: Registro<EntradaVista> | null = null;
+
+  /** F20: de dónde salen los botones de «Cómo se ve todo» y «Mirar por dentro». */
+  ponerEntradas(entradas: Registro<EntradaVista>): void {
+    this.entradas = entradas;
+    // Solo con la hoja abierta: mientras se arranca, un nodo da de alta lo suyo antes de que exista aquello por lo que `impedida` pregunta.
+    entradas.alCambiar(() => !this.hoja.hidden && this.pintarEntradas());
+  }
+
+  private pintarEntradas(): void {
+    const caja = this.raiz.querySelector<HTMLElement>('.bl-vistas-grupos')!;
+    const foco = caja.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.entrada : undefined;
+    caja.innerHTML = htmlEntradasVista(this.entradas?.lista ?? []);
+    if (foco) [...caja.querySelectorAll<HTMLElement>('[data-entrada]')].find((b) => b.dataset.entrada === foco)?.focus({ preventScroll: true });
+  }
+
   private abrirHoja(si: boolean): void {
+    // Lo impedido pudo cambiar sin que nadie avisara.
+    if (si) this.pintarEntradas();
     this.hoja.hidden = !si;
     this.botonVistas.setAttribute('aria-expanded', String(si));
   }

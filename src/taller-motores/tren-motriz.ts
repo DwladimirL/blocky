@@ -21,6 +21,8 @@ const RESORTE = 25000;
 const HOLGURA = 0.035;
 /** Qué tan rápido se apaga el vaivén: 1 no deja ni uno. */
 const AMORTIGUA = 0.16;
+/** El acople de goma de un banco lo apaga casi en el primero. */
+const AMORTIGUA_BANCO = 0.75;
 
 /** Lo que el suelo y el aire frenan a un carro que va suelto, en N. */
 export const resisteN = (masaKg: number, v: number): number => masaKg * GRAVEDAD * RODADURA + ARRASTRE * v ** 2;
@@ -48,6 +50,7 @@ export class EjesTren {
   resbala = false;
   /** Velocidad del último choque de dientes al recorrer la holgura, en rad/s; quien lo lee lo pone en 0. */
   choque = 0;
+  amortigua = AMORTIGUA;
   private lado = 0;
   private resorte = RESORTE;
   /** La última relación que se puso; 0 si viene de punto muerto. */
@@ -100,7 +103,7 @@ export class EjesTren {
       this.choque = Math.max(this.choque, Math.abs(vuelta));
       this.lado = lado;
     }
-    const roza = Math.min(2 * AMORTIGUA * Math.sqrt(k * (inercia + jEje)), (0.4 * jEje) / dt, (0.4 * jSalida) / (a.relacion ** 2 * dt));
+    const roza = Math.min(2 * this.amortigua * Math.sqrt(k * (inercia + jEje)), (0.4 * jEje) / dt, (0.4 * jSalida) / (a.relacion ** 2 * dt));
     this.parEjeNm = lado === 0 ? 0 : k * (this.torsion - lado * HOLGURA) + roza * vuelta;
     // — El acople: lo que haría falta para que motor y eje giren iguales, hasta donde aguante —
     const dw = wMotor - this.eje;
@@ -241,6 +244,7 @@ export class TrenMotriz {
   private masa = 1600;
   private topeSueloN = 1;
   private eficiencia = 0.95;
+  private rodillos = false;
 
   /** Giro del eje de entrada de la caja y de las ruedas que empujan, en rad/s. */
   get eje(): number {
@@ -260,6 +264,14 @@ export class TrenMotriz {
   }
   get patina(): boolean {
     return this.rueda.patina;
+  }
+  /** Las ruedas van sujetas a los rodillos de un banco, que pesan lo que el carro: giran a la par y nunca resbalan. */
+  get enRodillos(): boolean {
+    return this.rodillos;
+  }
+  set enRodillos(si: boolean) {
+    this.rodillos = si;
+    this.ejes.amortigua = si ? AMORTIGUA_BANCO : AMORTIGUA;
   }
   get resbala(): boolean {
     return this.ejes.resbala;
@@ -309,9 +321,18 @@ export class TrenMotriz {
   /** El carro: lo empuja la llanta y lo frenan el aire, la rodadura y el freno. No va hacia atrás. */
   private mueve(dt: number, par: number, freno: number): void {
     const { masa } = this;
-    this.rueda.paso(dt, par, this.velMs, this.topeSueloN);
     const resiste = resisteN(masa, this.velMs) + freno * masa * GRAVEDAD;
     const antes = this.velMs;
+    if (this.rodillos) {
+      const { radioM: r, inerciaKgM2: j } = this.rueda;
+      this.velMs = Math.max(0, antes + ((par / r - resiste) / (masa * 1.02 + j / r ** 2)) * dt);
+      this.rueda.rodar(this.velMs);
+      this.rueda.deslizaMs = 0;
+      this.rueda.patina = false;
+      this.empujeG += ((this.velMs - antes) / dt / GRAVEDAD - this.empujeG) * Math.min(1, dt / 0.02);
+      return;
+    }
+    this.rueda.paso(dt, par, this.velMs, this.topeSueloN);
     this.velMs = Math.max(0, antes + ((this.rueda.fuerzaN - resiste) / (masa * 1.02)) * dt);
     this.empujeG += ((this.velMs - antes) / dt / GRAVEDAD - this.empujeG) * Math.min(1, dt / 0.02);
   }

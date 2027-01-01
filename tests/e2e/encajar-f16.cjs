@@ -41,6 +41,7 @@ async function probar(nav, t) {
   };
   const ctx = await nav.newContext({ viewport: { width: t.w, height: t.h }, hasTouch: t.tactil, isMobile: t.tactil, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
+  await require('./en-piezas.cjs')(page); // F20: la paleta a la vista
   const cdp = await ctx.newCDPSession(page);
   const errores = [];
   page.on('pageerror', (e) => errores.push(e.message));

@@ -9,6 +9,8 @@ import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import { esCategoriaRueda } from '../fisica/ruedas';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
+import { partesUnidas } from '../vehiculo/unido';
+import { cajasAMedias, conCajasArmadas, loQueFaltaEnCaja } from './caja-armada';
 
 /** Lo que sale de una brida: por dónde, a qué pieza y a cuál de sus bridas. */
 interface Paso {
@@ -59,15 +61,22 @@ function fuentes(grafo: GrafoVehiculo, def: BuscarDef, llevanGiro: ReadonlyMap<U
   return r;
 }
 
+/** Una rueda motriz que no está unida al carro: el semieje la mueve, y ella no mueve a nadie (BL-T19-ARREGLOS, H3). */
+export const MOTIVO_RUEDA_SUELTA = 'La rueda está suelta';
+
 /** Un corte, antes de saber qué piezas sueltas hay por ahí. */
 type Corte = Omit<FaltaGiro, 'motivo' | 'porPoner'>;
 
 /** El árbol de giro de cada motor cuya brida da a una pieza de la transmisión, completo o con lo primero que le falta. Un motor que no sale aquí usa el camino de siempre (D-175). */
-export function arbolesDeGiro(grafo: GrafoVehiculo, def: BuscarDef): ArbolGiro[] {
-  if (!grafo.giros?.length && !grafo.uniones.some(esUnionDeBridas)) return [];
+export function arbolesDeGiro(entrada: GrafoVehiculo, catalogo: BuscarDef): ArbolGiro[] {
+  if (!entrada.giros?.length && !entrada.uniones.some(esUnionDeBridas)) return [];
+  // Una caja armada en la mesa (D-177) es una caja más: la nombra su brida de entrada.
+  const { grafo, def } = conCajasArmadas(entrada, catalogo);
   const pasos = pasosDeGiro(grafo);
   const piezas = new Map(grafo.piezas.map((p) => [p.uid, p]));
   const defDe = (uid: Uid) => def(piezas.get(uid)?.tipo ?? '');
+  let partes: Map<Uid, number> | null = null;
+  const parteDe = () => (partes ??= partesUnidas(entrada));
   const papelDe = (uid: Uid): PapelTransmision | 'rueda' | null => defDe(uid)?.piezaTransmision?.papel ?? (esCategoriaRueda(defDe(uid)?.categoria) ? 'rueda' : null);
 
   const armados = fuentes(grafo, def, pasos).flatMap(({ motor, salidas }) => {
@@ -89,6 +98,10 @@ export function arbolesDeGiro(grafo: GrafoVehiculo, def: BuscarDef): ArbolGiro[]
       }
       const papel = papelDe(p.otra);
       const sigue = SIGUE_A[nodo.papel];
+      if (!piezas.has(p.otra) && nodo.papel === 'diferencial') {
+        corte = { codigo: 'falta-rueda', pieza: p.otra };
+        return;
+      }
       if (!papel || !sigue.includes(papel)) {
         // Si lo que hay va más adelante en el camino, falta lo de en medio; si no, sobra ahí.
         const orden: readonly PapelGiro[] = PAPELES_TRANSMISION;
@@ -121,6 +134,10 @@ export function arbolesDeGiro(grafo: GrafoVehiculo, def: BuscarDef): ArbolGiro[]
     };
 
     cruzar(raiz, salida.pieza, salida.paso);
+    if (!corte) {
+      const suelta = enOrden(raiz).find((n) => n.papel === 'rueda' && parteDe().get(n.pieza) !== parteDe().get(motor));
+      if (suelta) corte = { codigo: 'falta-rueda', pieza: suelta.pieza };
+    }
     return [{ raiz, vistas, salida: salida.pieza, corte: corte as Corte | null }];
   });
 
@@ -134,6 +151,13 @@ export function arbolesDeGiro(grafo: GrafoVehiculo, def: BuscarDef): ArbolGiro[]
   /** Suma las piezas por poner. Cuentan las del camino y, de las que no están en ninguno, la más cercana al corte. */
   function conLoQueFalta({ codigo, pieza, brida, con }: Corte, salida: Uid, nodos: readonly NodoGiro[]): FaltaGiro {
     const mas = { ...(brida !== undefined ? { brida } : {}), ...(con !== undefined ? { con } : {}) };
+    if (codigo === 'falta-rueda' && papelDe(pieza) !== 'diferencial') return { ...faltaGiro(codigo, pieza, mas), motivo: MOTIVO_RUEDA_SUELTA };
+    // Donde va la caja hay una propia a la que le falta algo: eso es lo que falta, y no una comprada.
+    if (codigo === 'sigue' || codigo === 'falta-caja') {
+      const medias = cajasAMedias(entrada, catalogo);
+      const suya = medias.find((c) => c.piezas.includes(pieza)) ?? (codigo === 'falta-caja' ? medias[0] : undefined);
+      if (suya) return { ...faltaGiro('falta-caja', pieza, mas), motivo: loQueFaltaEnCaja(suya.casi) };
+    }
     if (!codigo.startsWith('falta-') || codigo === 'falta-rueda') return faltaGiro(codigo, pieza, mas);
     const desde = piezas.get(pieza)!.posicion;
     const lejos = (p: PiezaColocada) => Math.hypot(...p.posicion.map((x, i) => x - desde[i]!));

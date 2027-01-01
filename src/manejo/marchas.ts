@@ -6,13 +6,15 @@ import {
 } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { masaVehiculoKg } from '../stats/agua';
-import { arbolesDeGiro, estimarTransmision, motorDeTransmision, type MarchaEstimada } from '../transmision';
+import { arbolesDeGiro, cajaDePieza, estimarTransmision, llevaCaja, motorDeTransmision, type MarchaEstimada } from '../transmision';
 import { ReglaAutomatica } from '../transmision/automatico';
 import type { BuscarDef } from '../vehiculo/geometria';
 
 /** Más rápido que esto, en m/s, la reversa no entra (la caja tampoco la deja: `TransmisionArmada`). */
 export const PARADO_PARA_REVERSA_MS = 1;
 export const MOTIVO_REVERSA = 'R pide estar parado';
+/** Una caja armada en la mesa puede no tener engranaje de paso. */
+export const MOTIVO_SIN_REVERSA = 'Tu caja no tiene reversa: se suma con un engranaje de paso';
 
 /** Lo que se pierde entre la caja y las ruedas, redondeado: solo sirve para comparar una marcha con otra. */
 const LLEGA = 0.9;
@@ -29,6 +31,8 @@ interface UnaCaja extends MarchaPedida {
   motor: MotorDeTransmision;
   /** De la 1.ª en adelante. */
   marchas: MarchaEstimada[];
+  /** Una caja armada sin engranaje de paso: no va hacia atrás. */
+  sinReversa: boolean;
   piezas: ReadonlySet<Uid>;
   /** Lo que frena al vehículo ahora (cuesta, aire, carga), en N. */
   resisteN: number;
@@ -61,21 +65,23 @@ export class MandoMarchas {
   reiniciar(): void {
     this.avanceMs = 0;
     // Sin una caja en el vehículo no se arma nada: todo sigue como antes de F19 (D-175).
-    if (!this.grafo.piezas.some((p) => this.def(p.tipo)?.piezaTransmision?.papel === 'caja')) return;
+    if (!llevaCaja(this.grafo, this.def)) return;
     this.cajas = new Map(
-      arbolesDeGiro(this.grafo, this.def).map((a) => [
-        a.motor,
-        {
+      arbolesDeGiro(this.grafo, this.def).map((a) => {
+        const { marchas } = estimarTransmision(a, this.grafo, this.def);
+        const una: UnaCaja = {
           modo: MODO_MARCHA_INICIAL,
           pedida: NEUTRO,
           regla: new ReglaAutomatica(),
           motor: motorDeTransmision(this.grafo, this.def, a.motor),
-          marchas: estimarTransmision(a, this.grafo, this.def).marchas.filter((m) => m.marcha > NEUTRO),
-          piezas: new Set(nodosDeGiro(a.raiz).map((n) => n.pieza)),
+          marchas: marchas.filter((m) => m.marcha > NEUTRO),
+          sinReversa: marchas.length > 0 && !marchas.some((m) => m.marcha === REVERSA),
+          piezas: new Set(nodosDeGiro(a.raiz).flatMap((n) => [n.pieza, ...(n.papel === 'caja' ? (cajaDePieza(this.grafo, this.def, n.pieza)?.piezas ?? []) : [])])),
           resisteN: 0,
           fijado: false,
-        },
-      ]),
+        };
+        return [a.motor, una];
+      }),
     );
   }
 
@@ -98,7 +104,8 @@ export class MandoMarchas {
         return this.fuerzaN(c, m, c.motor.parNm(rpmEn(m), mando)) >= c.resisteN * (m > t.puesta ? SOBRA_PARA_SUBIR : FALTA_PARA_BAJAR);
       };
       const { rpmCorte, ralentiRpm } = c.motor;
-      const pedida = c.regla.elegir(c.pedida, { dtS: p.dtS, mando, avanceMs: p.avanceMs, puesta: t.puesta, cambiando: t.cambio !== null, marchas: t.marchas, rpmCorte, ralentiRpm, rpmEn, puede });
+      const elegida = c.regla.elegir(c.pedida, { dtS: p.dtS, mando, avanceMs: p.avanceMs, puesta: t.puesta, cambiando: t.cambio !== null, marchas: t.marchas, rpmCorte, ralentiRpm, rpmEn, puede });
+      const pedida = elegida === REVERSA && c.sinReversa ? NEUTRO : elegida;
       if (pedida !== c.pedida) this.poner(t.motor, c, 'automatico', pedida);
     }
   }
@@ -109,7 +116,8 @@ export class MandoMarchas {
     for (const [uid, c] of this.cajas) {
       if (pieza !== undefined && !c.piezas.has(pieza)) continue;
       const pedida = marchaTras(c.pedida, pedido, c.marchas.length);
-      if (pedida === REVERSA && c.pedida !== REVERSA && Math.abs(this.avanceMs) > PARADO_PARA_REVERSA_MS) motivo = MOTIVO_REVERSA;
+      if (pedida === REVERSA && c.sinReversa) motivo = MOTIVO_SIN_REVERSA;
+      else if (pedida === REVERSA && c.pedida !== REVERSA && Math.abs(this.avanceMs) > PARADO_PARA_REVERSA_MS) motivo = MOTIVO_REVERSA;
       else this.poner(uid, c, 'manual', pedida);
     }
     return motivo;
@@ -127,6 +135,11 @@ export class MandoMarchas {
   pedidaDe(motor: Uid): MarchaPedida | null {
     const c = this.cajas.get(motor);
     return c ? { modo: c.modo, pedida: c.pedida } : null;
+  }
+
+  /** ¿Va sin reversa la caja de ese motor? */
+  sinReversaDe(motor: Uid): boolean {
+    return this.cajas.get(motor)?.sinReversa === true;
   }
 
   /** Las vueltas del corte de ese motor, en rpm; null si no tiene caja. */

@@ -106,18 +106,20 @@ export function impulsoDeFrenazo(masaKg: number, velAntesMs: number, velDespuesM
 /** Volumen general por defecto (fracción) la primera vez, antes de que se elija uno. */
 export const VOLUMEN_POR_DEFECTO = 0.7;
 
-/** Preferencia de sonido guardada: volumen de 0 a 1 y si está en silencio. */
+/** Preferencia de sonido guardada: volumen de 0 a 1, si está en silencio y si se oye el viento al manejar. */
 export interface PreferenciaSonido {
   volumen: number;
   silencio: boolean;
+  /** Apagado de fábrica: tapaba el motor. */
+  viento: boolean;
 }
 
 /** Clave de `localStorage` de la preferencia. */
 export const CLAVE_PREFERENCIA = 'blocky.sonido';
 
-/** La preferencia guardada, o la de por defecto (silencio, volumen 70 %) si no hay o está mal escrita. Pura salvo el `getItem`. */
+/** La preferencia guardada, o la de por defecto (silencio, volumen 70 %, sin viento) si no hay o está mal escrita. Pura salvo el `getItem`. */
 export function leerPreferencia(almacen: Pick<Storage, 'getItem'> | null): PreferenciaSonido {
-  const porDefecto: PreferenciaSonido = { volumen: VOLUMEN_POR_DEFECTO, silencio: true };
+  const porDefecto: PreferenciaSonido = { volumen: VOLUMEN_POR_DEFECTO, silencio: true, viento: false };
   let texto: string | null = null;
   try {
     texto = almacen?.getItem(CLAVE_PREFERENCIA) ?? null;
@@ -130,6 +132,7 @@ export function leerPreferencia(almacen: Pick<Storage, 'getItem'> | null): Prefe
     return {
       volumen: typeof d.volumen === 'number' && Number.isFinite(d.volumen) ? acotar(d.volumen, 0, 1) : VOLUMEN_POR_DEFECTO,
       silencio: typeof d.silencio === 'boolean' ? d.silencio : true,
+      viento: d.viento === true,
     };
   } catch {
     return porDefecto;
@@ -139,7 +142,7 @@ export function leerPreferencia(almacen: Pick<Storage, 'getItem'> | null): Prefe
 /** Guarda la preferencia; si el navegador no deja (modo privado, cuota), no pasa nada. */
 export function guardarPreferencia(almacen: Pick<Storage, 'setItem'> | null, p: PreferenciaSonido): void {
   try {
-    almacen?.setItem(CLAVE_PREFERENCIA, JSON.stringify({ volumen: acotar(p.volumen, 0, 1), silencio: p.silencio }));
+    almacen?.setItem(CLAVE_PREFERENCIA, JSON.stringify({ volumen: acotar(p.volumen, 0, 1), silencio: p.silencio, viento: p.viento }));
   } catch {
     /* sin almacenamiento: la preferencia dura lo que la pestaña */
   }

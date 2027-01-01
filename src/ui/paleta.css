@@ -5,17 +5,19 @@
 .bl-paleta-cuerpo, .bl-paleta-lista, .bl-paleta-fichas-caja { display: contents; }
 .bl-paleta-cuerpo [hidden], .bl-mano .bl-paleta-estrella[hidden] { display: none; }
 
-/* — El campo — */
-.bl-paleta-cabeza { display: flex; align-items: stretch; gap: var(--space-1); flex: none; position: sticky; top: calc(-1 * var(--space-2)); z-index: 2; margin: calc(-1 * var(--space-2)) 0 0; padding: var(--space-2) 0 var(--space-1); background: var(--surface); }
-.bl-paleta-buscar { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; color: var(--ink); }
-.bl-paleta-buscar > svg { position: absolute; left: var(--space-2); pointer-events: none; }
+/* — El campo — con «Árbol» a su lado; se quedan arriba al bajar. «Mis piezas», debajo, baja con la lista. */
+.bl-paleta-cabeza { display: contents; }
+.bl-paleta-buscar { display: flex; align-items: stretch; gap: var(--space-2); flex: none; position: sticky; top: calc(-1 * var(--space-2)); z-index: 2; margin: calc(-1 * var(--space-2)) 0 0; padding: var(--space-2) 0 var(--space-1); background: var(--surface); }
+.bl-paleta-caja { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; color: var(--ink); }
+.bl-paleta-caja > svg { position: absolute; left: var(--space-2); pointer-events: none; }
 /* 16 px: con menos, el iPad agranda la página al tocar el campo. */
 .bl-paleta-campo { font: inherit; font-size: 16px; width: 100%; min-width: 0; min-height: var(--touch-min); box-sizing: border-box; padding: 0 var(--space-1) 0 calc(var(--space-2) + 24px); color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
 .bl-paleta-campo::placeholder { color: var(--ink-muted); opacity: 1; }
 .bl-paleta-campo:focus-visible { outline: 3px solid var(--accent-edge); outline-offset: -1px; }
-.bl-paleta-cabeza .bl-paleta-mias { flex: 0 1 auto; max-width: 84px; padding: 0 var(--space-2); line-height: 16px; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
+.bl-paleta-cabeza .bl-paleta-mias { flex: none; padding: 0 var(--space-3); line-height: 16px; text-align: left; color: var(--ink); background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: var(--radius-m); }
 .bl-paleta-mias[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent-edge); }
 .bl-paleta[data-buscando] .bl-paleta-mias, .bl-paleta[data-sin-mias] .bl-paleta-mias { display: none; }
+.bl-paleta[data-buscando] .bl-izq-pestana, #bl-app[data-kit] .bl-paleta .bl-izq-pestana { display: none; }
 .bl-paleta-borrar { flex: none; min-width: var(--touch-min); padding: 0; }
 /* «Mis piezas»: se ve su lista en vez de los grupos; el campo sigue. */
 .bl-paleta.bl-paleta[data-pestana-paleta="ensambles"] > .bl-paleta-cuerpo.bl-paleta-cuerpo { display: contents !important; }
@@ -60,16 +62,17 @@ body[data-clase="A"] .bl-paleta[data-buscando], .bl-paleta[data-buscando] { widt
 body[data-clase="A"] .bl-paleta[data-buscando] { box-sizing: border-box; top: max(64px, var(--paleta-arriba)); max-height: calc(100% - max(64px, var(--paleta-arriba)) - max(var(--space-4), var(--paleta-abajo))); }
 
 /* La tira de abajo (iPad y teléfono verticales): el rótulo va encima de cada grupo. */
-body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta-cabeza { position: sticky; top: auto; left: calc(-1 * var(--space-3)); align-self: stretch; align-items: center; margin: 0 0 0 calc(-1 * var(--space-3)); padding: 0 var(--space-2) 0 var(--space-3); }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta-buscar { position: sticky; top: auto; left: calc(-1 * var(--space-3)); align-self: stretch; align-items: center; margin: 0 0 0 calc(-1 * var(--space-3)); padding: 0 var(--space-2) 0 var(--space-3); }
 body[data-clase="M"] .bl-paleta:has(> .bl-paleta-cuerpo) { padding-block: var(--space-1) calc(var(--space-1) + var(--sa-b)); }
-body[data-clase="M"] .bl-paleta-buscar { flex: none; width: 116px; }
+body[data-clase="M"] .bl-paleta-caja { flex: none; width: 116px; }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta-cabeza .bl-paleta-mias { align-self: center; height: var(--touch-min); }
 body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta-grupo { position: static; padding: 0; white-space: nowrap; }
 body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta-piezas { display: flex; flex-direction: row; }
 body[data-clase="M"] .bl-paleta-seccion { justify-content: center; }
 body[data-clase="M"] .bl-paleta-piezas > .bl-herramienta { height: 52px; gap: 0; line-height: 12px; }
 body[data-clase="M"] .bl-paleta-piezas > .bl-herramienta > span { font-size: 16px; line-height: 18px; }
 body[data-clase="M"] .bl-paleta-piezas > .bl-herramienta svg { width: 18px; height: 18px; }
-body[data-clase="CV"] .bl-paleta-buscar { flex: none; width: 100px; }
+body[data-clase="CV"] .bl-paleta-caja { flex: none; width: 100px; }
 body[data-clase="CV"] .bl-paleta-seccion { justify-content: center; }
 body[data-clase="CV"] .bl-paleta-grupo { display: none; }
 body[data-clase="M"] .bl-paleta { scroll-padding: 0 72px 0 216px; }
@@ -80,16 +83,16 @@ body[data-clase="CV"] .bl-paleta[data-pestana-paleta="ensambles"] > .bl-paleta__
 
 /* El riel (teléfono horizontal). */
 body[data-clase="CH"] .bl-paleta { scroll-padding: calc(2 * var(--touch-min) + var(--space-4)) 0 40px; }
-body[data-clase="CH"] .bl-paleta-cabeza { flex-direction: column; top: calc(-1 * var(--space-1)); margin-top: calc(-1 * var(--space-1)); padding-top: var(--space-1); }
-body[data-clase="CH"] .bl-paleta-buscar { flex: none; }
-body[data-clase="CH"] .bl-paleta:not([data-buscando]) .bl-paleta-buscar > svg { display: none; }
+body[data-clase="CH"] .bl-paleta-buscar { flex-direction: column; top: calc(-1 * var(--space-1)); margin-top: calc(-1 * var(--space-1)); padding-top: var(--space-1); }
+body[data-clase="CH"] .bl-paleta-caja { flex: none; }
+body[data-clase="CH"] .bl-paleta:not([data-buscando]) .bl-paleta-caja > svg { display: none; }
 body[data-clase="CH"] .bl-paleta:not([data-buscando]) .bl-paleta-campo { padding: 0; text-align: center; font-size: 16px; }
 body[data-clase="CH"] .bl-paleta-cabeza .bl-paleta-mias { max-width: none; min-height: var(--touch-min); }
 body[data-clase="CH"] .bl-paleta-grupo { position: static; font-size: 11px; line-height: 13px; }
 body[data-clase="CH"] .bl-paleta:not([data-buscando]) .bl-paleta-fichas { grid-template-columns: minmax(0, 1fr); }
 body[data-clase="CH"] .bl-paleta[data-buscando] { width: calc(var(--paleta-buscando) + var(--sa-l)); bottom: var(--paleta-abajo); }
-body[data-clase="CH"] .bl-paleta[data-buscando] .bl-paleta-cabeza { flex-direction: row; }
-body[data-clase="CH"] .bl-paleta[data-buscando] .bl-paleta-buscar { flex: 1; }
+body[data-clase="CH"] .bl-paleta[data-buscando] .bl-paleta-buscar { flex-direction: row; }
+body[data-clase="CH"] .bl-paleta[data-buscando] .bl-paleta-caja { flex: 1; }
 
 /* En la tira no hay sitio para los resultados: lo de adentro sube a una columna, entre la barra de arriba y el teclado, y la tira se queda donde está. */
 body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] > .bl-paleta-cuerpo {
@@ -97,8 +100,8 @@ body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] > .bl-pal
   top: max(calc(var(--d-barra-alto) + var(--sa-t) + var(--space-3)), var(--paleta-arriba)); bottom: var(--paleta-abajo); padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--sa-b)); background: var(--surface); border-radius: 0 var(--radius-l) 0 0; box-shadow: var(--shadow-panel);
 }
 body[data-clase="CV"] .bl-paleta[data-buscando] > .bl-paleta-cuerpo { width: 100%; top: max(50% - var(--paleta-abajo) / 2, var(--paleta-arriba)); }
-body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-cabeza { top: calc(-1 * var(--space-2)); left: auto; align-items: stretch; margin: calc(-1 * var(--space-2)) 0 0; padding: var(--space-2) 0 var(--space-1); }
-body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-buscar { flex: 1; width: auto; }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-buscar { top: calc(-1 * var(--space-2)); left: auto; align-items: stretch; margin: calc(-1 * var(--space-2)) 0 0; padding: var(--space-2) 0 var(--space-1); }
+body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-caja { flex: 1; width: auto; }
 body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-piezas:not(.bl-paleta-fichas) { flex-direction: column; }
 body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-fichas { display: grid; }
 body:is([data-clase="M"], [data-clase="CV"]) .bl-paleta[data-buscando] .bl-paleta-grupo { display: block; }

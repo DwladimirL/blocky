@@ -14,7 +14,9 @@ import { registrarEspejoTecnico } from './arranque/espejo-tecnico';
 import { registrarSeleccionAmplia } from './arranque/seleccion-amplia';
 import { registrarEncaje } from './arranque/encaje';
 import { registrarGizmo } from './arranque/gizmo';
-import { registrarDibujo } from './arranque/dibujo';
+import { precargarProntos, precargarTrozos, usarPlaca } from './perezoso/cargador';
+import { registrarModelar } from './perezoso/modelar-enganche';
+import { crearPlacaCarga } from './perezoso/placa';
 import { registrarMesa } from './arranque/mesa';
 import { registrarMedidas } from './arranque/medidas';
 import { registrarGuiaMotor } from './arranque/guia-motor';
@@ -23,11 +25,17 @@ import { registrarSeparar } from './arranque/separar';
 import { registrarPaleta } from './arranque/paleta';
 import { registrarInstrucciones } from './arranque/instrucciones';
 import { registrarTransmision } from './arranque/transmision';
-import { registrarVia } from './arranque/via';
+import { registrarVer } from './arranque/ver';
+import { registrarAspecto } from './arranque/aspecto';
+import { registrarArbol } from './arranque/arbol';
+import { registrarRelacionar } from './arranque/relacionar';
+import { registrarMoverMecanismo } from './arranque/mover-mecanismo';
+import { registrarExplotar } from './arranque/explotar';
+import { registrarMedir } from './arranque/medir';
+import { pideMundo, registrarVia, traerMundo } from './arranque/via';
 import { registrarConvoy } from './arranque/convoy';
 import { registrarEscenario } from './arranque/escenario';
-import { registrarToquePrueba } from './arranque/toque-prueba';
-import { registrarEjemplos } from './arranque/ejemplos';
+import { ejemploPedido, registrarEjemplos, trozoEjemplos } from './perezoso/ejemplos-enganche';
 import { registrarPrueba } from './arranque/prueba';
 import { registrarRepeticion } from './arranque/repeticion';
 import { registrarPlanos } from './arranque/planos';
@@ -69,6 +77,8 @@ const temprana = capturaTemprana();
 async function arrancar(): Promise<void> {
   // — catalogo-piezas, modelo-vehiculo, simulacion-fisica, mundo-pruebas, render-escena, entrada-controles, presupuesto-rendimiento, guardado-planos —
   const ctx = await crearContexto();
+  // F20 (BL-T20-PESO): lo que no hace falta para ver el taller llega al usarlo (`src/perezoso/cargador.ts`). Si la dirección ya lo pide, se trae antes de armarlo.
+  await Promise.allSettled([pideMundo(location.search) && traerMundo(), ejemploPedido(location.search) !== null && trozoEjemplos.cargar()]);
 
   // — interfaz-informacion —
   registrarInterfaz(ctx);
@@ -89,7 +99,7 @@ async function arrancar(): Promise<void> {
   registrarEncaje(ctx);
   registrarGizmo(ctx);
   // — dibujo-caras — (F16): tras el gizmo, cuyos gestos usa el asa de hondo
-  registrarDibujo(ctx);
+  const registrarPasos = registrarModelar(ctx);
   // — mesa-detalle, piezas-chicas y guia-motor — (F17): la mesa primero, porque las otras dos leen si está abierta; la guía al final, porque usa las dos
   registrarMesa(ctx);
   registrarMedidas(ctx);
@@ -101,12 +111,22 @@ async function arrancar(): Promise<void> {
   registrarInstrucciones(ctx);
   // — transmision-armada — (F19): tras el encaje, la mesa y el kit, que ya leen lo elegido
   registrarTransmision(ctx);
+  // — vista-piezas, materiales-estudio y arbol-piezas — (F20): ver primero, porque el ojo del árbol lo usa
+  registrarVer(ctx);
+  registrarAspecto(ctx);
+  registrarArbol(ctx);
+  // — relaciones-posicion, mover-mecanismo, vista-explotada y medir-revisar — (F22)
+  registrarRelacionar(ctx);
+  registrarMoverMecanismo(ctx);
+  registrarExplotar(ctx);
+  registrarMedir(ctx);
+  // — pasos-pieza — (F23)
+  registrarPasos();
   // — rieles — (F8): modo «Vía» y convoy
   const via = registrarVia(ctx);
   registrarConvoy(ctx);
   // — escenario-armado — (F12, solo con `?f12`): la pestaña Objetos de «Mundo» y la banda de avisos de la prueba
   registrarEscenario(ctx);
-  registrarToquePrueba(ctx);
   // `?ejemplo=…` en la dirección
   registrarEjemplos(ctx);
 
@@ -122,6 +142,9 @@ async function arrancar(): Promise<void> {
   // — repeticion-prueba — (F15): los últimos 10 s de la prueba
   registrarRepeticion(ctx);
 
+  // F20: «Cargando…» y «Reintentar» de lo que llega al usarlo; recargar guarda antes lo pendiente.
+  usarPlaca(crearPlacaCarga(ctx.raiz, () => void ctx.autoguardado.ya().finally(() => location.reload())));
+
   // — bucle —
   registrarBucle(ctx);
 
@@ -132,7 +155,9 @@ async function arrancar(): Promise<void> {
   // Pedido de BL-MJ-7: lo que falló antes de aquí, a la placa «Algo falló».
   temprana.entregar();
   // — simulacion-fisica — (D-124, BL-T14-CARGA): con el taller ya a la vista, la física se precarga en el primer momento libre.
-  void precargarFisicaAlQuedarLibre();
+  // F20: a la vez, capas, medir y los kits (unos 40 kB: se abren con una tecla); después, uno a uno, lo demás que llega al usarlo, para que al tocarlo ya esté.
+  precargarProntos();
+  void precargarFisicaAlQuedarLibre().then(precargarTrozos);
 }
 
 arrancar().catch((e) => {

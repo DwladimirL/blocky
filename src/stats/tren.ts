@@ -13,7 +13,7 @@ import { calcularTren, planTren } from '../fisica/tren-motriz';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { GRAVEDAD_REF } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
-import { arbolesDeGiro, datosDeMotor, estimarTransmision, grafoSinBridas, type TransmisionEstimada } from '../transmision';
+import { alcanceDe, arbolesDeGiro, motorSinRuedas, estimarTransmision, grafoSinBridas, resisteN, type AlcanceDeTransmision, type TransmisionEstimada } from '../transmision';
 import { REVERSA } from '../contratos/transmision';
 import { parDeLaQueMasEmpuja } from './transmision';
 
@@ -101,6 +101,9 @@ export interface AporteTren {
   motivo?: string;
   /** F19: lo que dará cada transmisión armada, también las que no llegan a las ruedas; ausente sin ninguna. Sus motores ya cuentan arriba, con la marcha que más empuja. */
   transmisiones?: TransmisionEstimada[];
+  /** De ellas, las que mueven; y lo que ponen aparte los motores que van por cable, con el radio de sus ruedas. Ausentes si no mueve ninguna. */
+  mueven?: TransmisionEstimada[];
+  aparte?: { parNm: number; potenciaW: number };
 }
 
 const sinAporte = (motivo: string): AporteTren => ({ motores: 0, parNm: 0, potenciaW: 0, omegaRuedaMaxRadS: Infinity, radioM: null, ruedasMotrices: 0, fraccionPermitida: 1, motivo });
@@ -114,7 +117,8 @@ export function aporteTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren
   const resto = aporteDePlan(grafo, def, o, new Set(arboles.map((a) => a.motor)));
   // Sin ninguna que mueva, manda lo demás; y si tampoco hay, el motivo es el de la transmisión: es la que se está armando.
   if (deEllas.motores === 0) return { ...(resto.motores > 0 ? resto : deEllas), transmisiones };
-  if (resto.motores === 0) return { ...deEllas, transmisiones };
+  const aparte = { parNm: resto.parNm, potenciaW: resto.potenciaW };
+  if (resto.motores === 0) return { ...deEllas, transmisiones, aparte };
   return {
     motores: deEllas.motores + resto.motores,
     parNm: deEllas.parNm + resto.parNm,
@@ -124,6 +128,8 @@ export function aporteTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren
     ruedasMotrices: deEllas.ruedasMotrices + resto.ruedasMotrices,
     fraccionPermitida: resto.fraccionPermitida,
     transmisiones,
+    mueven: deEllas.mueven,
+    aparte,
   };
 }
 
@@ -144,6 +150,7 @@ function aporteDeTransmisiones(todas: readonly TransmisionEstimada[], grafo: Gra
     }
     const radioM = Math.min(...ruedas.map((u) => parametrosDeRueda(def, grafo, u)?.radioM ?? 0.3));
     r.motores++;
+    (r.mueven ??= []).push(t);
     r.parNm += parNm;
     r.potenciaW += t.potenciaW;
     r.ruedasMotrices += ruedas.length;
@@ -168,6 +175,10 @@ function aporteDePlan(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren, men
     combustible[m.uid] = conCombustible.has(m.uid) ? 1 : 0;
   }
   const s = calcularTren(plan, { acelerador, combustible });
+
+  // Un motor sin transmisión mueve por cable a las ruedas con la orden de acelerar: si ninguna la tiene, el carro no anda (BL-T19-ARREGLOS, H2).
+  const sinRuedas = motorSinRuedas(grafo, def);
+  if (sinRuedas && plan.motores.every((m) => m.modo === 'implicito') && plan.motores.some((m) => conCombustible.has(m.uid) && m.resultado.cilindros.length > 0)) return vacio(sinRuedas.motivo);
 
   let parNm = s.implicito.parNm;
   let potenciaW = s.implicito.potenciaW;
@@ -252,9 +263,43 @@ export function velocidadConParTopeMs(args: { masaKg: number; parNm: number; pot
 
 /** Los motores eléctricos con energía que mueven las ruedas por cable: los de una transmisión armada ya cuentan en su aporte. Puro. */
 export function electricosPorCable(grafo: GrafoVehiculo, def: BuscarDef, a: AporteTren): GrafoVehiculo['piezas'] {
+  if (motorSinRuedas(grafo, def)) return [];
   const conFuente = consumidoresConFuente(grafo, def);
   const armados = new Set(a.transmisiones?.map((t) => t.arbol.motor));
   return grafo.piezas.filter((p) => def(p.tipo)?.categoria === 'motor' && conFuente.has(p.uid) && !armados.has(p.uid));
+}
+
+/**
+ * Lo que alcanzan las transmisiones que mueven el vehículo, con lo que ayudan sus motores por cable (BL-T19-ARREGLOS, H8): la fuerza de cada una sale de `alcanceDe`, con sus marchas, sus
+ * pérdidas y su patinazo. null si no mueve ninguna. Pura.
+ */
+export function alcanceConTransmision(grafo: GrafoVehiculo, def: BuscarDef, a: AporteTren, masaKg: number, electricos: { parNm: number; potenciaW: number }): { velocidadMs: number; tiempoS: AlcanceDeTransmision['tiempoS'] } | null {
+  if (!a.mueven?.length) return null;
+  const radioM = a.radioM ?? 0.3;
+  const par = (a.aparte?.parNm ?? 0) + electricos.parNm;
+  const potencia = (a.aparte?.potenciaW ?? 0) + electricos.potenciaW;
+  const porCable = (v: number) => Math.min(par / radioM, potencia / Math.max(v, 0.5));
+  const ruta = { masaKg, cdA: cdACuerpoVehiculoM2(grafo, def) };
+  const otras = a.mueven.slice(1).map((t) => alcanceDe(t, grafo, def, ruta));
+  const ayuda = (v: number) => porCable(v) + otras.reduce((s, x) => s + x.empujaN(v), 0);
+  const primera = alcanceDe(a.mueven[0]!, grafo, def, { ...ruta, otrosN: ayuda });
+  const sobra = (v: number) => primera.empujaN(v) + ayuda(v) - resisteN(ruta, v);
+  // La más alta que se sostiene, sin pasar de lo que giran los motores.
+  const tope = a.omegaRuedaMaxRadS * radioM;
+  const salto = tope / 200;
+  let hi = tope;
+  if (sobra(tope) < 0) {
+    let lo = tope;
+    while (lo > 0 && sobra(lo) < 0) [hi, lo] = [lo, lo - salto];
+    lo = Math.max(0, lo);
+    for (let i = 0; i < 24; i++) {
+      const m = (lo + hi) / 2;
+      if (sobra(m) < 0) hi = m;
+      else lo = m;
+    }
+    hi = lo;
+  }
+  return { velocidadMs: hi, tiempoS: primera.tiempoS };
 }
 
 /** Las dos cifras del tren motriz (par en rueda y tiempo de 0 a 30 km/h). Sin motor de cilindros, o sin camino o combustible, salen «—» con su motivo. */
@@ -278,6 +323,7 @@ export function cifrasTren(grafo: GrafoVehiculo, def: BuscarDef, o: OpcionesTren
   const mu = Math.min(...ruedas.map((r) => parametrosDeRueda(def, grafo, r.uid)?.agarreMu ?? 1));
   // Agarre: con camino propio, solo cuentan las ruedas que reciben el par; por cable, todas.
   const fraccionAgarre = a.ruedasMotrices > 0 ? a.ruedasMotrices / ruedas.length : 1;
-  const t = tiempoHastaKmh({ masaKg: masa, parNm, potenciaW, radioM: radio, agarreN: mu * masa * GRAVEDAD_REF * fraccionAgarre, cdA: cdACuerpoVehiculoM2(grafo, def) });
+  const conTransmision = alcanceConTransmision(grafo, def, a, masa, { parNm: parElectrico, potenciaW: potenciaElectrica });
+  const t = conTransmision ? conTransmision.tiempoS(VELOCIDAD_ACELERACION_KMH / 3.6) : tiempoHastaKmh({ masaKg: masa, parNm, potenciaW, radioM: radio, agarreN: mu * masa * GRAVEDAD_REF * fraccionAgarre, cdA: cdACuerpoVehiculoM2(grafo, def) });
   return { parRueda, aceleracion: t === null ? cifra('aceleracion', null, `el vehículo no llega a ${VELOCIDAD_ACELERACION_KMH} km/h: el par o el agarre no vencen a la resistencia`) : cifra('aceleracion', t) };
 }

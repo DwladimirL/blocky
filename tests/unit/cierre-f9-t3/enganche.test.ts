@@ -1,4 +1,5 @@
 // F9 · BL-T9-T3-CIERRE: lo que el cierre de la tanda 3 cambió fuera de `main.ts` y que se puede probar sin pantalla.
+import { readFileSync } from 'node:fs';
 import { fuenteDe } from '../partir/fuente';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -29,7 +30,7 @@ describe('cierre de la tanda 3 de F9', () => {
   });
 
   it('main.ts engancha la barra, el gizmo, su gesto y `subirNivel`', () => {
-    const main = fuenteDe('src/main.ts');
+    const main = fuenteDe('src/main.ts') + readFileSync('src/perezoso/via.ts', 'utf8');
     for (const f of ['taller.aplicarAccion(id)', 'taller.renombrarElegida(nombre)', 'ui.mostrarSeleccion(', 'ui.colocarBarra(', 'escena.mostrarGizmo(', 'entrada.fijarHaySeleccion(', 'conectarGestoGizmo(', 'taller.ponerProyeccionEjes(', 'a.pulsados.subirNivel', 'ui.mostrarSubirNivel(true)', 'EVENTO_PESTANA_HOJA', 'EVENTO_CERRAR_HOJA']) {
       expect(main, f).toContain(f);
     }
