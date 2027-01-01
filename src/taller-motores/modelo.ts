@@ -351,6 +351,10 @@ export const DE_FABRICA: readonly MotorDeFabrica[] = [
   de('locura', 'V16 con cuatro turbos y nitrometano. Algo va a pasar.', { nombre: 'Locura V16', cilindros: 16, anguloV: 45, ciguenal: 'normal', diametroMm: 110, carreraMm: 95, compresion: 7, internos: 'competicion', rpmCorte: 9000, levaDuracionGrados: 295, levaAlzadaMm: 15, combustible: 'nitro', aspiracion: 'turbo', presionBar: 3, turbos: 4, turboTamano: 70, escapeDiametroMm: 120, escapeLargoM: 0.7, silenciador: 0, cruce: 'separados', petardeo: 100, volanteKg: 14, masaCarroKg: 1100, agarre: 4, marchas: [3, 2, 1.5, 1.15, 0.9, 0.7], relacionFinal: 3 }),
 ];
 
+/** La reversa, contra la primera: casi igual de corta. */
+const REVERSA = 0.95;
+/** Lo que reduce una marcha de la caja; −1 es la reversa, que llevan todas. */
+export const relacionDe = (c: Pick<ConfigMotor, 'marchas'>, marcha: number): number => (marcha < 0 ? c.marchas[0]! * REVERSA : c.marchas[marcha - 1]!);
 export const motorBase = (): ConfigMotor => copiar(DE_FABRICA[0]!.config);
 export const copiar = (c: ConfigMotor): ConfigMotor => ({ ...c, marchas: [...c.marchas], orden: [...c.orden], duermen: [...c.duermen] });
 

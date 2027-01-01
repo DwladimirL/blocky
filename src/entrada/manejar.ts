@@ -3,7 +3,7 @@
 
 export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'ajustes';
 export type EjeManejar = 'gas' | 'freno' | 'volante';
-type Tecla = 'gas' | 'freno' | 'izquierda' | 'derecha';
+type Tecla = 'gas' | 'freno' | 'izquierda' | 'derecha' | 'nitro';
 export type Medio = 'teclas' | 'mando' | 'dedos';
 
 export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
@@ -23,14 +23,17 @@ export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyH: 'ayuda',
   KeyR: 'volver',
   KeyT: 'encender',
+  KeyN: 'nitro',
   Escape: 'ajustes',
 };
-const MANTIENE: ReadonlySet<string> = new Set<Tecla>(['gas', 'freno', 'izquierda', 'derecha']);
+const MANTIENE: ReadonlySet<string> = new Set<Tecla>(['gas', 'freno', 'izquierda', 'derecha', 'nitro']);
 const esTecla = (a: AccionManejar | Tecla): a is Tecla => MANTIENE.has(a);
 
 /** Los botones de un mando corriente (la disposición «standard» del navegador). */
-const BOTONES: Readonly<Record<number, AccionManejar>> = { 5: 'subir', 4: 'bajar', 0: 'subir', 2: 'bajar', 3: 'vista', 1: 'carroceria', 8: 'volver', 9: 'ajustes' };
+const BOTONES: Readonly<Record<number, AccionManejar>> = { 5: 'subir', 4: 'bajar', 3: 'vista', 1: 'carroceria', 8: 'volver', 9: 'ajustes' };
 const [GATILLO_FRENO, GATILLO_GAS] = [6, 7];
+/** El de abajo, el del pulgar: se mantiene apretado. */
+const BOTON_NITRO = 0;
 /** La palanca quieta nunca marca 0 justo: esto no cuenta. */
 const HOLGURA = 0.09;
 
@@ -54,6 +57,9 @@ export class EntradaManejar {
   gas = 0;
   freno = 0;
   volante = 0;
+  /** Óxido nitroso: solo mientras se mantiene apretado. */
+  nitro = false;
+  private dedoNitro = false;
   /** Con qué se está manejando: lo último que se tocó. */
   medio: Medio;
   private readonly puestas = new Set<string>();
@@ -102,6 +108,7 @@ export class EntradaManejar {
     this.puestas.clear();
     this.dedos.gas = this.dedos.freno = this.dedos.volante = null;
     this.gas = this.freno = this.volante = 0;
+    this.nitro = this.dedoNitro = false;
   }
 
   private usa(m: Medio): void {
@@ -116,7 +123,12 @@ export class EntradaManejar {
     this.dedos[eje] = v === null ? null : limita(v, eje === 'volante' ? -1 : 0, 1);
   }
 
-  /** Una vez por cuadro: junta todo en los tres ejes. */
+  tocarNitro(si: boolean): void {
+    if (si) this.usa('dedos');
+    this.dedoNitro = si;
+  }
+
+  /** Una vez por cuadro: junta todo en los tres ejes y el nitro. */
   leer(dt: number): void {
     const hay = (t: Tecla) => ([...this.puestas].some((k) => TECLAS_MANEJAR[k] === t) ? 1 : 0);
     const m = this.leerMando();
@@ -128,10 +140,11 @@ export class EntradaManejar {
     };
     va('gas', hay('gas'), this.dedos.gas ?? m?.gas ?? null);
     va('freno', hay('freno'), this.dedos.freno ?? m?.freno ?? null);
+    this.nitro = hay('nitro') > 0 || this.dedoNitro || (m?.nitro ?? false);
     va('volante', hay('izquierda') - hay('derecha'), this.dedos.volante === null ? (m?.volante ?? null) : fino(this.dedos.volante));
   }
 
-  private leerMando(): { gas: number; freno: number; volante: number } | null {
+  private leerMando(): { gas: number; freno: number; volante: number; nitro: boolean } | null {
     const p = [...this.mandos()].find((x) => x?.connected && x.buttons.length > 7);
     if (!p) return null;
     for (const [k, a] of Object.entries(BOTONES)) {
@@ -148,7 +161,8 @@ export class EntradaManejar {
     const [gas, freno] = [p.buttons[GATILLO_GAS]!.value, p.buttons[GATILLO_FRENO]!.value];
     // Conectado pero quieto no le quita el carro al teclado.
     if (volante || gas > 0.02 || freno > 0.02) this.usa('mando');
-    return this.medio === 'mando' ? { gas, freno, volante } : null;
+    const nitro = p.buttons[BOTON_NITRO]!.pressed;
+    return this.medio === 'mando' ? { gas, freno, volante, nitro } : null;
   }
 
   /** El mando tiembla, si sabe: `fuerza` de 0 a 1. */
@@ -190,6 +204,11 @@ export function conectarPedal(el: HTMLElement, entrada: EntradaManejar, eje: 'ga
     },
     () => entrada.tocar(eje, null),
   );
+}
+
+/** El nitro: mientras el dedo esté encima. */
+export function conectarNitro(el: HTMLElement, entrada: EntradaManejar): void {
+  seguir(el, () => entrada.tocarNitro(true), () => entrada.tocarNitro(false));
 }
 
 /** El volante: cuenta lo que el dedo se corre desde donde tocó, así no importa dónde se pone el pulgar. Girar entero pide un tercio del ancho. */

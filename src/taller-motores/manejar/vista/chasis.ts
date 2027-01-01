@@ -149,7 +149,7 @@ export class Chasis {
   /** `dobla`: el ángulo de las ruedas; `hunde`: lo que se aprieta cada lado de la suspensión, en metros, de izquierda a derecha; `frena`: de 0 a 1. */
   cuadro(dtS: number, e: { velMs: number; dobla: number; hunde: readonly [number, number]; frena: number; rpm: number }): void {
     // El disco se pone rojo al frenar fuerte y rápido, y tarda en enfriarse.
-    const pide = Math.min(1, e.frena * (e.velMs / 45) ** 1.5 * 1.6);
+    const pide = Math.min(1, e.frena * (Math.abs(e.velMs) / 45) ** 1.5 * 1.6);
     this.calor += (pide - this.calor) * Math.min(1, dtS / (pide > this.calor ? 1.4 : 5));
     this.disco.emissiveIntensity = 1.7 * this.calor ** 1.6;
     for (const [i, r] of this.ruedas.entries()) {
