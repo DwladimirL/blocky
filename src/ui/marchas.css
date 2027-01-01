@@ -59,8 +59,6 @@ body[data-clase="CV"] .bl-cambio[data-lugar="freno"] .bl-marcha-lista { right: 0
 .bl-aviso-marchas[data-aviso-transmision="cerca"] { background: var(--warn-tint); border-color: var(--warn); }
 .bl-aviso-marchas[data-aviso-transmision="rota"] { background: var(--worse-tint); border-color: var(--worse); }
 .bl-aviso-marchas p { margin: 0; font: 400 15px/20px var(--font-body); }
-.bl-aviso-marchas .bl-boton { flex: none; min-width: var(--touch-min); min-height: var(--touch-min); }
-.bl-aviso-marchas [hidden] { display: none; }
 .bl-aviso-marchas__icono {
   flex: none; box-sizing: border-box; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; font: 700 18px/1 var(--font-body);
   background: var(--ink); color: var(--surface);
