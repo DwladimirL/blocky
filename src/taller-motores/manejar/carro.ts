@@ -63,6 +63,8 @@ const FRENO_MAX = 3;
 const MANOS = { dobla: 3.2, endereza: 5.5 };
 /** Fuera del asfalto agarra esta parte y las ruedas se hunden: frena como esta parte de su peso. */
 const PASTO = { agarra: 0.45, frenaG: 0.12 };
+/** Cuándo patea el empuje: lo que tiene que saltar, en g, contra el de hace un momento, y a cuántos g por segundo patea entero. Medido en los cambios de los tres V8. */
+const PATADA = { desdeG: 0.13, lentoS: 0.025, cercaS: 0.008, enteraGs: 18 };
 /** Ancho del piano, por fuera de la raya. */
 export const PIANO_M = 0.9;
 /** De su centro a su costado, y lo que le hace la baranda: cuánto rebota y cuánto frena al rasparla. */
@@ -130,6 +132,8 @@ export class CarroEnPista {
   piso: Piso = 'asfalto';
   /** El golpe de la suspensión que falta oír, de 0 a 1: quien lo lee lo pone en 0. */
   golpe = 0;
+  /** El empujón que acaba de entrar de golpe, de 0 a 1, al agarrar la marcha: quien lo lee lo pone en 0. */
+  patada = 0;
   /** ¿Va raspando la baranda? Positivo por la izquierda, negativo por la derecha, 0 si no. */
   raspa = 0;
   /** Lo que sube la carrocería sobre sus resortes, en metros. */
@@ -158,6 +162,10 @@ export class CarroEnPista {
   private frenaAtras = 0;
   /** La marcha que traía al dar el trompo: 0 si iba en punto muerto. */
   private traia = 0;
+  /** El empuje, seguido de lejos y de cerca: de su diferencia sale si entró de golpe, y qué tan de golpe. */
+  private empujeLento = 0;
+  private empujeCerca = 0;
+  private pateo = false;
 
   constructor(readonly marcha: Marcha, readonly pista: Pista, private readonly c: Pick<ConfigMotor, 'agarre' | 'masaCarroKg' | 'traccion' | 'marchas' | 'rpmCorte'>, public agarre = c.agarre, carro: Carro = CARROS[carroDe(c)]) {
     this.masaKg = c.masaCarroKg;
@@ -367,7 +375,21 @@ export class CarroEnPista {
       this.frenaAtras = deAtras / Math.max(0.01, m.freno);
     }
     m.avanzar(dt);
+    this.sentirEmpuje(dt);
     this.girarse(va);
+  }
+
+  /** El cuerpo no siente el empuje, sino que entre de golpe (onset cue): pisar poco a poco no patea. */
+  private sentirEmpuje(dt: number): void {
+    const e = this.marcha.tren.empujeG;
+    this.empujeLento += ((e - this.empujeLento) * dt) / PATADA.lentoS;
+    this.empujeCerca += ((e - this.empujeCerca) * dt) / PATADA.cercaS;
+    const salto = e - this.empujeLento;
+    if (salto < PATADA.desdeG / 3) this.pateo = false;
+    else if (!this.pateo && salto > PATADA.desdeG) {
+      this.pateo = true;
+      this.patada = Math.max(this.patada, Math.min(1, (e - this.empujeCerca) / PATADA.cercaS / PATADA.enteraGs));
+    }
   }
 
   /** Traba las de atrás, o las suelta. Una vez que la cola se fue, siguen trabadas aunque se enderece el volante para corregir. */

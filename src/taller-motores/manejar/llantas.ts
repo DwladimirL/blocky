@@ -60,16 +60,30 @@ export interface EstadoLlantas {
   pisoLado?: number;
 }
 
-/** El par de llantas de un eje: la goma en diente de sierra redondeado, con el tono temblando. Las dos no cantan la misma nota, así que entre ellas baten. */
+/** Lo que tarda en callarse su ecualizador, en segundos. */
+const CALLA_S = 0.2;
+/** Un ciclo de la goma: se pega despacio y se suelta de golpe. Escrito una vez, cantar cuesta una lectura y no tres senos por muestra. */
+const CICLO = Float64Array.from({ length: 1025 }, (_, i) => {
+  const w = (2 * Math.PI * i) / 1024;
+  return Math.sin(w) + 0.42 * Math.sin(2 * w + 0.6) + 0.2 * Math.sin(3 * w + 1.3);
+});
+/** Las cuatro: qué eje y qué lado (1 el izquierdo, −1 el derecho), y cuánto se aparta su nota. Ninguna canta la misma, así que entre ellas baten. */
+const RUEDAS = [[0, 1, 1], [0, -1, 1.041], [1, 1, 0.87], [1, -1, 0.906]] as const;
+/** Lo que oye de cada llanta el oído de su lado y el del otro. */
+const CERCA = 1.7;
+const LEJOS = 0.52;
+/** Lo que canta la llanta de un lado, según lo que carga: en la curva la de afuera lleva casi todo el peso y la de adentro apenas roza. Parejas, 1 cada una. `carga`: de −1 a 1; positiva, a la derecha. */
+export const cantaLado = (lado: 1 | -1, carga: number): number => Math.sqrt(1 - 0.9 * lado * Math.min(1, Math.max(-1, carga)));
+
+/** Una llanta: la goma en diente de sierra redondeado, con el tono temblando. */
 class Goma {
   private fase = 0;
-  private fase2 = 0;
   private hz = 900;
   /** Lo que se va del tono: rápido, el áspero de la goma; lento, el vaivén de quien corrige el volante. */
   private vaga = 0;
   private lento = 0;
   private sorteo = 0;
-  private nivel = 0;
+  nivel = 0;
   private meta = 0;
   private hzMeta = 900;
   private readonly kVaga: number;
@@ -84,18 +98,20 @@ class Goma {
   paso(r: number, pulso: number): number {
     const meta = this.meta * pulso;
     this.nivel += ((meta - this.nivel) * (meta > this.nivel ? 11 : 9)) / this.fs;
-    if (this.nivel < 1e-4) return 0;
+    if (this.nivel < 1e-4) {
+      if (meta === 0) this.nivel = 0;
+      return 0;
+    }
     this.vaga += (r - this.vaga) * this.kVaga;
     if (Math.abs(r) < 5 / this.fs) this.sorteo = this.vaga > 0 ? 1 : -1;
     this.lento += ((this.sorteo - this.lento) * 5) / this.fs;
     this.hz += ((this.hzMeta - this.hz) * 14) / this.fs;
     const paso = (this.hz * (1 + 1.1 * this.vaga + 0.035 * this.lento)) / this.fs;
     this.fase = (this.fase + paso) % 1;
-    this.fase2 = (this.fase2 + paso * (1.041 + 0.02 * this.lento)) % 1;
-    const w = 2 * Math.PI * this.fase;
-    const w2 = 2 * Math.PI * this.fase2;
-    const onda = Math.sin(w) + 0.42 * Math.sin(2 * w + 0.6) + 0.2 * Math.sin(3 * w + 1.3) + 0.6 * Math.sin(w2) + 0.25 * Math.sin(2 * w2 + 1.1);
-    return onda * this.nivel * (0.72 + 4 * this.vaga + 0.2 * this.lento) + r * 0.2 * this.nivel;
+    const x = this.fase * 1024;
+    const i = x | 0;
+    const onda = CICLO[i]! + (CICLO[i + 1]! - CICLO[i]!) * (x - i);
+    return onda * this.nivel * (0.72 + 4 * this.vaga + 0.2 * this.lento) + r * 0.15 * this.nivel;
   }
 }
 
@@ -104,11 +120,16 @@ export class VozLlantas {
   izq = 0;
   der = 0;
   private semilla = 4711;
-  private readonly delante: Goma;
-  private readonly atras: Goma;
+  /** Lo que grita la más apurada, de 0 a 1. */
+  grita = 0;
+  private readonly gomas: readonly Goma[];
+  /** Lo que canta cada lado según lo que carga, ahora y hacia dónde va. */
+  private readonly canta = [1, 1];
+  private readonly cantaMeta = [1, 1];
+  private queda = 0;
   private readonly medio = [new Estado(), new Estado()];
   private readonly grave = new Estado();
-  private readonly eq: Record<keyof typeof ECUALIZA, Ecualizador>;
+  private readonly eq: Record<keyof typeof ECUALIZA | 'chillaDer', Ecualizador>;
   private readonly fMedio: number;
   private readonly fGrave: number;
   private readonly fHueco: number;
@@ -137,9 +158,8 @@ export class VozLlantas {
   private readonly fTerron: number;
 
   constructor(private readonly fs: number) {
-    this.delante = new Goma(fs, 1);
-    this.atras = new Goma(fs, 0.87);
-    this.eq = { chilla: new Ecualizador(fs, ECUALIZA.chilla), cruje: new Ecualizador(fs, ECUALIZA.cruje), arrastra: new Ecualizador(fs, ECUALIZA.arrastra) };
+    this.gomas = RUEDAS.map(([, , desafina]) => new Goma(fs, desafina));
+    this.eq = { chilla: new Ecualizador(fs, ECUALIZA.chilla), chillaDer: new Ecualizador(fs, ECUALIZA.chilla), cruje: new Ecualizador(fs, ECUALIZA.cruje), arrastra: new Ecualizador(fs, ECUALIZA.arrastra) };
     this.fMedio = paraEstado(1000, fs);
     this.fGrave = paraEstado(85, fs);
     this.fHueco = paraEstado(190, fs);
@@ -150,8 +170,9 @@ export class VozLlantas {
     this.e = e;
     // En el pasto la goma no chilla: escarba.
     const deja = e.piso === 'pasto' ? 0.04 : 1;
-    this.delante.fijar(e.resbalaDelante, e.arrastraDelanteMs, deja);
-    this.atras.fijar(e.resbalaAtras, e.arrastraAtrasMs, deja);
+    this.cantaMeta[0] = cantaLado(1, e.carga);
+    this.cantaMeta[1] = cantaLado(-1, e.carga);
+    this.gomas.forEach((g, i) => (RUEDAS[i]![0] ? g.fijar(e.resbalaAtras, e.arrastraAtrasMs, deja) : g.fijar(e.resbalaDelante, e.arrastraDelanteMs, deja)));
   }
 
   /** Las de adelante pisan una junta; las de atrás la pisan al recorrer lo que hay entre ejes: más rápido, más juntos los dos golpes. */
@@ -181,6 +202,8 @@ export class VozLlantas {
     this.rodar += (rueda(e.velMs) - this.rodar) * k;
     this.hueco += (e.hueco - this.hueco) * k;
     this.lado += (e.carga - this.lado) * k;
+    this.canta[0]! += (this.cantaMeta[0]! - this.canta[0]!) * k;
+    this.canta[1]! += (this.cantaMeta[1]! - this.canta[1]!) * k;
     if (this.esperaAtras >= 0 && --this.esperaAtras < 0) this.pega(this.fuerzaAtras);
     // Rodar: la goma suena sobre todo cerca de 1 kHz, con un fondo grave que un piso hueco levanta.
     const [a, b] = this.medio as [Estado, Estado];
@@ -221,14 +244,31 @@ export class VozLlantas {
     this.arrastra += ((seco * Math.max(arrastre(e.arrastraDelanteMs), arrastre(e.arrastraAtrasMs)) - this.arrastra) * 9) / fs;
     this.pulso = e.abs ? (this.pulso + 11 / fs) % 1 : 0;
     const pulso = e.abs ? (this.pulso < 0.55 ? 1 : 0.15) : 1;
-    let c = this.eq.chilla.paso(NIVEL.chilla * (this.delante.paso(r, pulso) + this.atras.paso(r2, pulso)) + SUSURRO * r);
+    let ci = 0;
+    let cd = 0;
+    this.grita = 0;
+    for (let i = 0; i < 4; i++) {
+      const g = this.gomas[i]!;
+      const x = g.paso(i & 1 ? r2 : r, pulso) * NIVEL.chilla * (i & 1 ? this.canta[1]! : this.canta[0]!);
+      ci += x * (i & 1 ? LEJOS : CERCA);
+      cd += x * (i & 1 ? CERCA : LEJOS);
+      if (g.nivel > this.grita) this.grita = g.nivel;
+    }
+    // Calladas, su ecualizador descansa en cuanto termina de sonar.
+    if (this.grita > 0) this.queda = CALLA_S * fs;
+    if (this.queda > 0) {
+      this.queda--;
+      ci = this.eq.chilla.paso(ci + SUSURRO * r);
+      cd = this.eq.chillaDer.paso(cd + SUSURRO * r2);
+    }
+    let c = 0;
     if (this.cruje + this.arrastra > 1e-3) {
       this.asperoFase = (this.asperoFase + (34 + 9 * this.aspero) / fs) % 1;
       this.aspero += ((r2 - this.aspero) * 60) / fs;
       const raspa = 0.72 + 0.28 * Math.sin(2 * Math.PI * this.asperoFase) + 1.5 * this.aspero;
       c += NIVEL.cruje * this.cruje * this.eq.cruje.paso(r) * raspa + NIVEL.arrastra * this.arrastra * this.eq.arrastra.paso(r2) * raspa;
     }
-    this.izq = n * (a.banda + fondo) + t + sucio * (1 - porAhi) + c * (1 - 0.6 * this.lado);
-    this.der = n * (b.banda + fondo) + t + sucio * (1 + porAhi) + c * (1 + 0.6 * this.lado);
+    this.izq = n * (a.banda + fondo) + t + sucio * (1 - porAhi) + c * (1 - 0.6 * this.lado) + ci;
+    this.der = n * (b.banda + fondo) + t + sucio * (1 + porAhi) + c * (1 + 0.6 * this.lado) + cd;
   }
 }

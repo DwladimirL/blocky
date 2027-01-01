@@ -32,7 +32,7 @@ class Rosa {
 }
 
 /** Contra el motor a fondo. */
-const NIVEL = { aire: 0.075, pilar: 0.03, sello: 0.012, ventana: 0.16, retumba: 0.15, cruje: 0.16, disco: 0.03, pastilla: 0.022, abs: 0.1, vidrio: 0.35 };
+const NIVEL = { aire: 0.075, pilar: 0.03, sello: 0.012, ventana: 0.16, retumba: 0.255, patada: 0.42, cruje: 0.16, disco: 0.03, pastilla: 0.022, abs: 0.1, vidrio: 0.35 };
 /** A 200 km/h, casi 1. Lo que suena el aire sube unos 55 dB por cada diez veces más de velocidad: por eso a 60 casi no se oye y a 250 compite con el motor. */
 export function sopla(velMs: number): number {
   const x = (Math.abs(velMs) / 55.6) ** 2.75;
@@ -45,7 +45,8 @@ const ECUALIZA: Record<'aire' | 'arriba' | 'ventana' | 'retumba' | 'pastilla', r
   // Con los vidrios arriba queda el soplo grave, y un filo fino que se cuela por el sello.
   arriba: [['campana', 62, 1.4, 5], ['campana', 118, 2, 4], ['repisa-agudos', 900, 0.6, -15]],
   ventana: [['alto', 55, 0.7], ['campana', 130, 0.9, 6], ['campana', 480, 1, 2], ['repisa-agudos', 1900, 0.6, -10]],
-  retumba: [['alto', 32, 0.7], ['campana', 62, 1.6, 7], ['campana', 118, 2.2, 5], ['bajo', 240, 0.7]],
+  // Rodar por dentro: lo que sube del piso por los resortes y la lámina (structure-borne road noise). La nota de 215 Hz es la del aire encerrado en la llanta.
+  retumba: [['alto', 38, 0.7], ['campana', 64, 1.5, 6], ['campana', 118, 2, 6], ['campana', 215, 4, 7], ['bajo', 300, 0.7], ['bajo', 420, 0.7]],
   pastilla: [['alto', 900, 0.7], ['campana', 2100, 1.2, 5], ['bajo', 5200, 0.7]],
 };
 /** Lo que el vidrio le hace a todo lo de afuera: se come los agudos, menos cerca de 3 kHz, donde él mismo vibra, y encierra las dos notas de la cabina. */
@@ -60,7 +61,12 @@ export interface EstadoAdentro {
   /** Lo que aprieta el freno, de 0 a 1, y si pulsa el antibloqueo. */
   freno: number;
   abs: boolean;
+  /** Lo áspero del asfalto que pisa ahora: 1 es lo corriente. */
+  aspero?: number;
 }
+
+/** Lo que retumba el piso, según la velocidad y lo áspero del asfalto. Crece más despacio que el viento, así que a media velocidad se oye más que él. */
+export const retumbo = (velMs: number, aspero = 1): number => Math.min(2, (Math.abs(velMs) / 45) ** 1.25 * aspero);
 
 export class Viento {
   izq = 0;
@@ -140,6 +146,8 @@ export class Viento {
 /** Tres piezas sueltas de plástico y lámina que suenan al golpearlas: su nota y lo que duran. */
 const PLASTICOS = [[610, 46], [1130, 62], [1870, 80]] as const;
 const DISCO_M = 0.33;
+/** Lo que avanza una vuelta de llanta. */
+const VUELTA_M = 2.1;
 /** Filas de agujeros del disco de freno: al pasar por la pastilla cantan. */
 const AGUJEROS = 24;
 
@@ -161,6 +169,12 @@ export class Carroceria {
   private suena = 0;
   private cual = 0;
   private f1 = 0;
+  /** La vuelta de la llanta: el retumbo late con ella, y así no suena a viento. */
+  private vuelta = 0;
+  private cabecea = 0;
+  /** El empujón que entra de golpe: cuánto queda y por dónde va su onda. */
+  private patea = 0;
+  private pateaFase = 0;
   private disco = 0;
   private valvula = 0;
   private tope = 0;
@@ -190,15 +204,32 @@ export class Carroceria {
     this.espera = 0;
     this.porLado = this.r.da();
   }
+  /** El empuje entra de golpe, de 0 a 1: el cardán se tuerce y la patada sube por el asiento. */
+  patada(fuerza: number): void {
+    if (fuerza < 0.05 || fuerza < this.patea) return;
+    this.patea = Math.min(1, fuerza);
+    this.pateaFase = 0;
+  }
   /** `motor`: lo que suena el motor en este instante. */
   paso(motor: number): void {
     const { fs, e } = this;
     const r = this.r.da();
     const v = Math.abs(e.velMs);
     this.cierra += ((e.cierra - this.cierra) * 8) / fs;
-    this.rueda += ((Math.min(1.8, (v / 45) ** 1.25) - this.rueda) * 8) / fs;
+    this.rueda += ((retumbo(v, e.aspero) - this.rueda) * 8) / fs;
     this.freno += ((e.freno * suave(v / 6) - this.freno) * 18) / fs;
-    let s = this.rueda > 1e-3 ? NIVEL.retumba * this.rueda * (1 + 0.5 * this.cierra) * this.retumba.paso(r) : 0;
+    let s = 0;
+    if (this.rueda > 1e-3) {
+      this.vuelta = (this.vuelta + v / VUELTA_M / fs) % 1;
+      this.cabecea += ((r - this.cabecea) * 9) / fs;
+      s = NIVEL.retumba * this.rueda * (1 + 0.5 * this.cierra) * (1 + 0.16 * Math.sin(2 * Math.PI * this.vuelta) + 20 * this.cabecea) * this.retumba.paso(r);
+    }
+    if (this.patea > 1e-3) {
+      // Un golpe sordo que cae de nota, con el resorte de las gomas que sostienen la transmisión.
+      this.pateaFase += (2 * Math.PI * (44 + 34 * this.patea)) / fs;
+      s += NIVEL.patada * this.patea * (Math.sin(this.pateaFase) + 0.12 * r);
+      this.patea *= 1 - 19 / fs;
+    }
     // — Crujidos: golpecitos secos que hacen sonar una pieza y luego otra —
     if (this.faltan > 0 && --this.espera <= 0) {
       this.faltan--;
