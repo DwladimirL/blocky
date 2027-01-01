@@ -162,6 +162,20 @@ describe('en el taller', () => {
     expect(vivos.size).toBe(0);
   });
 
+  it('H1 de la revisión en vivo: sin ratos libres, al vencer la espera trabaja un rato y no da un solo paso', async () => {
+    const e = escena();
+    const espera: IdleRequestCallback[] = [];
+    vi.stubGlobal('requestIdleCallback', (f: IdleRequestCallback) => espera.push(f));
+    e.construirTaller(con([M1, v8]), def, {});
+    await vi.waitFor(() => expect(espera.length).toBe(1), { timeout: 15000 });
+    const quedan: number[] = [];
+    vi.spyOn(dentro(e).motoresPropios!, 'avanzar').mockImplementation((quedaMs) => quedan.push(quedaMs()) < 2);
+    espera.shift()!({ didTimeout: true, timeRemaining: () => 0 });
+    espera.shift()!({ didTimeout: false, timeRemaining: () => 40 });
+    expect(quedan[0]).toBeGreaterThan(1);
+    expect(quedan[1]).toBe(40);
+  });
+
   it('quitarlo a medio armar lo deshace', async () => {
     const e = escena();
     e.construirTaller(con(['a', rotativo]), def, {});

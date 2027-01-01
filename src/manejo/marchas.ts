@@ -85,6 +85,16 @@ export class MandoMarchas {
     );
   }
 
+  /** El carro volvió solo al inicio (se salió del mapa): la caja arranca de cero, y quien iba en Manual sigue en Manual, en 1.ª. */
+  reaparecer(): void {
+    const enManual = [...this.cajas].flatMap(([uid, c]) => (c.modo === 'manual' ? [uid] : []));
+    this.reiniciar();
+    for (const uid of enManual) {
+      const c = this.cajas.get(uid);
+      if (c) this.poner(uid, c, 'manual', Math.min(1, c.marchas.length));
+    }
+  }
+
   /** Antes del paso de la física: elige la marcha de las que van en automático. */
   paso(p: PasoDeMarchas): void {
     const aceleraMs2 = (p.avanceMs - this.avanceMs) / p.dtS;

@@ -90,8 +90,8 @@ export function motivoDescartesF24(r: { ok: boolean; descartesF24?: readonly Des
   const de = (que: DescarteF24['que']) => (r.ok && r.descartesF24 ? r.descartesF24.filter((d) => d.que === que) : []);
   const [motores, tonos] = [de('motor'), de('tono')];
   const frases: string[] = [];
-  if (motores.length === 1) frases.push(`Un motor no se pudo leer (${motores[0]!.motivo}): su pieza queda sin motor.`);
-  if (motores.length > 1) frases.push(`${motores.length} motores no se pudieron leer: sus piezas quedan sin motor.`);
+  if (motores.length === 1) frases.push('Un motor de este carro no se pudo leer y se quitó. Pon otro desde «Mis motores».');
+  if (motores.length > 1) frases.push(`${motores.length} motores de este carro no se pudieron leer y se quitaron. Pon otros desde «Mis motores».`);
   if (tonos.length) frases.push(tonos.length === 1 ? 'El sonido de un motor no se pudo leer: suena con el suyo de fábrica.' : `El sonido de ${tonos.length} motores no se pudo leer: suenan con el suyo de fábrica.`);
   return frases.join(' ');
 }

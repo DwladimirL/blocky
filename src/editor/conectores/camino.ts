@@ -205,11 +205,15 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
   const marchas = completo ? (marchasDe(estimada, alcancesDelVehiculo(g, def).get(arbol.motor))?.map((m) => (deUnLado ? { ...m, kmh: null } : m)) ?? null) : null;
 
   const propio = g.piezas.find((p) => p.uid === motor.pieza)?.motorPropio;
+  // La pieza de un motor propio que se quedó sin su motor (no se pudo leer): no hay de dónde salga la fuerza.
+  const vacio = !propio && def(g.piezas.find((p) => p.uid === motor.pieza)?.tipo ?? '')?.categoria === 'motor-propio';
   // Sus hp, solo si da fuerza; mientras baja su código, no hay cifra.
   const suyas = propio && datos ? codigoMotorPropio()?.cifras(propio) : undefined;
   const hp = suyas && !suyas.noEnciende ? `${formatear(suyas.potenciaKW * HP_POR_KW, 0)} hp · ` : '';
   const filas: FilaCamino[] = [
-    { papel: 'motor', uid: motor.pieza, e: 'ok', nombre: propio ? nombreCortoDe(g, def, motor.pieza) : 'Motor', detalle: datos ? `${hp}${formatear(datos.parMaxNm, 0)} N·m` : 'sin fuerza todavía' },
+    vacio
+      ? { papel: 'motor', uid: motor.pieza, e: 'falta', nombre: 'Motor', detalle: 'falta: pon uno de «Mis motores»' }
+      : { papel: 'motor', uid: motor.pieza, e: 'ok', nombre: propio ? nombreCortoDe(g, def, motor.pieza) : 'Motor', detalle: datos ? `${hp}${formatear(datos.parMaxNm, 0)} N·m` : 'sin fuerza todavía' },
   ];
   let cortado = false;
   for (const papel of PAPELES_TRANSMISION) {

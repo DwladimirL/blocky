@@ -1,6 +1,6 @@
 // F24 (`MotorPropio.md`, M11 a M15) · la sección «Motor» del panel derecho: las cifras del motor de este carro, «Editar motor», «Irrompible», y las cajas de «El guardado cambió» y «Motor roto».
 import type { Uid } from '../../contratos/comunes';
-import type { IdSeccionInspector, QueSeMira, SeccionInspector } from '../../contratos/inspector';
+import type { QueSeMira, SeccionInspector } from '../../contratos/inspector';
 import type { MotorPropio } from '../../contratos/motor-propio';
 import type { Cifra } from '../../contratos/stats';
 import type { PiezaColocada } from '../../contratos/vehiculo';
@@ -86,8 +86,7 @@ function htmlCajas(p: PiezaColocada, f: FuentePanel): string {
 
 export function seccionMotor(f: FuentePanel): SeccionInspector {
   return {
-    // Pedido al contrato: sumar `motor` a `SECCIONES_INSPECTOR`, de primera. Sin estar en la lista también sale de primera (`ordenDeSecciones`).
-    id: 'motor' as IdSeccionInspector,
+    id: 'motor',
     titulo: 'Motor',
     abierta: true,
     estado(q) {

@@ -1,6 +1,7 @@
 // Nodo `piezas-transmision` (F19, `Transmision.md`): la transmisión en pantalla. En el panel de los datos, las pestañas Vehículo · Camino · Marchas, solo si el vehículo tiene piezas de
 // transmisión; y en la hoja Ajustar, la sección de cada pieza. Solo dibuja lo que calculan `camino.ts` y `ajustes-transmision.ts` y avisa de cada toque: no guarda nada del vehículo.
 import type { Uid, Vec3 } from '../contratos/comunes';
+import type { PiezaColocada } from '../contratos/vehiculo';
 import type { CampoALaMedida } from '../contratos/transmision';
 import { NUMEROS_TRANSMISION, OPCIONES_TRANSMISION, SALTO_MARCHA, type AjusteTransmision, type CambioTransmision, type CampoNumero, type CampoOpcion, type OpcionAjuste } from '../editor/conectores/ajustes-transmision';
 import type { AhoraCamino, EstadoFila, FilaMarcha, VistaCamino } from '../editor/conectores/camino';
@@ -232,6 +233,8 @@ export class PanelCamino {
 export interface MarcaEscena {
   e: 'falta' | 'avisa' | 'rota';
   punto: Vec3;
+  /** F24: la pieza que falta; su marca se corre si el motor la tapa (`seguir`). */
+  falta?: PiezaColocada;
   /** Lo que se dice junto al disco: «22°» en el cardán que va en la mano. */
   cifra?: string;
 }
@@ -252,12 +255,13 @@ export class MarcasCamino {
     this.capa.innerHTML = marcas.map((m) => `<span data-e="${m.e}"><i class="bl-camino-marca">${MARCA[m.e]}</i>${m.cifra ? `<b>${m.cifra}</b>` : ''}</span>`).join('');
   }
 
-  /** `hasta`: dónde empieza el panel derecho, en px: una marca que cae debajo no se dibuja encima de él (F24). */
-  seguir(aPantalla: (p: Vec3) => { x: number; y: number }, hasta = Infinity): void {
+  /** `lugar`: dónde va la marca de una pieza que falta; null: no sale. `hasta`: dónde empieza el panel derecho, en px: una marca que cae debajo no se dibuja encima de él (F24). */
+  seguir(aPantalla: (p: Vec3) => { x: number; y: number }, hasta = Infinity, lugar?: (p: PiezaColocada) => Vec3 | null): void {
     this.marcas.forEach((m, i) => {
-      const { x, y } = aPantalla(m.punto);
+      const punto = m.falta && lugar ? lugar(m.falta) : m.punto;
+      const { x, y } = aPantalla(punto ?? m.punto);
       const e = this.capa.children[i] as HTMLElement;
-      e.hidden = x > hasta - RADIO_MARCA_PX;
+      e.hidden = !punto || x > hasta - RADIO_MARCA_PX;
       e.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     });
   }

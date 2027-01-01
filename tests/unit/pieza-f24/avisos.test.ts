@@ -4,7 +4,7 @@ import { ESTADO_EN_MARCHA_EJEMPLO, ESTADO_ROTO_EJEMPLO } from '../../../src/cont
 import type { EstadoMotorPropio } from '../../../src/contratos/motor-propio';
 import type { AvisoTransmision } from '../../../src/ui/marchas';
 import { avisoDelMotor, type LoDemas } from '../../../src/ui/motor-propio/avisos';
-import { barraDeVueltas } from '../../../src/ui/motor-propio/manejo';
+import { barraDeVueltas, subeSola } from '../../../src/ui/motor-propio/manejo';
 import { entero } from '../../../src/ui/motor-propio/numero';
 
 const nada: LoDemas = { noEnciende: '', rpmCorte: 7200, enCorte: false, siguiente: null, irrompible: false, deTransmision: null, yaCerca: false };
@@ -72,4 +72,10 @@ describe('la barra de vueltas', () => {
   it('las rpm van sin punto de miles hasta 9999, como en el contrato', () => {
     expect([entero(7200.4), entero(10160)]).toEqual(['7200', '10.160']);
   });
+});
+
+it('H4 de la revisión en vivo: en Auto no pide soltar el gas mientras quede marcha; en la última, en reversa y en Manual sí', () => {
+  const t = (puesta: number, modo: 'automatico' | 'manual' = 'automatico') => subeSola({ falta: null, modo, puesta, marchas: 7 });
+  expect([t(0), t(1), t(6)]).toEqual([true, true, true]);
+  expect([t(7), t(-1), t(3, 'manual'), subeSola(undefined)]).toEqual([false, false, false, false]);
 });

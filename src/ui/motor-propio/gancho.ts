@@ -5,8 +5,11 @@ import type { EstadoMotorPropio } from '../../contratos/motor-propio';
 import type { SesionPrueba } from '../../manejo/prueba';
 import type { TextoPlaca } from '../mano-encaje';
 import type { AvisoTransmision } from '../marchas';
+import type { MarcaJuntoAlMotor } from './marca';
 
 export interface GanchoMotor {
+  /** El «+» de lo que falta, sin taparle el motor al dedo. */
+  marca: MarcaJuntoAlMotor;
   /** Pone en la mano un motor de la lista (`mio:…` o `fabrica:…`). */
   tomar(id: string): void;
   /** La placa de la mano con un motor en ella, y lo que dice el botón que lo arregla; null si la mano lleva otra cosa. */

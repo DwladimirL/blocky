@@ -398,7 +398,7 @@ export class Silueta {
 }
 
 /** A qué distancia entra el rayo en la caja, en m, o null. Pura. */
-function entraEn(c: CajaOrientada, origen: Vector3, dir: Vector3): number | null {
+export function entraEn(c: CajaOrientada, origen: Vector3, dir: Vector3): number | null {
   const d = c.centro.clone().sub(origen);
   let [desde, hasta] = [0, Infinity];
   for (let i = 0; i < 3; i++) {

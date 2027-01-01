@@ -18,6 +18,8 @@ const OPACIDAD_ABIERTO = 0.16;
 /** Sin `requestIdleCallback` (Safari): cada cuánto se trabaja y cuánto, en ms. */
 const PAUSA_MS = 16;
 const TRABAJO_MS = 6;
+/** Con `requestIdleCallback`, lo más que se espera un rato libre. */
+const ESPERA_LIBRE_MS = 100;
 
 /** Un motor que hay que dibujar en lugar de la caja de su pieza. */
 /** Lo que el dibujo usa de un motor en marcha: lo da la prueba y también la repetición. */
@@ -157,12 +159,13 @@ export class MotoresPropiosEnEscena {
       this.agendado = false;
       if (this.avanzar(quedaMs)) this.agendar();
     };
-    if (typeof requestIdleCallback === 'function') requestIdleCallback((d) => seguir(() => d.timeRemaining()), { timeout: 500 });
-    else
-      setTimeout(() => {
-        const hasta = performance.now() + TRABAJO_MS;
-        seguir(() => hasta - performance.now());
-      }, PAUSA_MS);
+    const unRato = (): void => {
+      const hasta = performance.now() + TRABAJO_MS;
+      seguir(() => hasta - performance.now());
+    };
+    // Con el equipo ocupado no hay ratos libres y `timeRemaining` da 0: un paso cada medio segundo dejaba un W16 minutos como una caja.
+    if (typeof requestIdleCallback === 'function') requestIdleCallback((d) => (d.didTimeout ? unRato() : seguir(() => d.timeRemaining())), { timeout: ESPERA_LIBRE_MS });
+    else setTimeout(unRato, PAUSA_MS);
   }
 
   /** Da al menos un paso y sigue mientras quede tiempo. ¿Falta algo? */

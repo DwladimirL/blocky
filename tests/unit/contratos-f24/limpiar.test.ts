@@ -78,7 +78,7 @@ describe('una copia que no vale', () => {
     for (const lectura of [leer(conMotor(malo)), await porEnlace(conMotor(malo))]) {
       expect(lectura.ok && lectura.grafo).toEqual(sinMotor());
       expect(lectura.ok && lectura.descartesF24).toHaveLength(1);
-      expect(motivoDescartesF24(lectura)).toMatch(/^Un motor no se pudo leer \(.+\): su pieza queda sin motor\.$/);
+      expect(motivoDescartesF24(lectura)).toMatch(/^Un motor de este carro no se pudo leer y se quitó\./);
     }
   });
   it.each(Object.entries(TONOS_A_MALA_FE))('un sonido con %s se quita y el motor queda', async (_que, tono) => {
@@ -101,7 +101,7 @@ describe('una copia que no vale', () => {
     const r = leer(g);
     expect(r.grafo.piezas).toHaveLength(10);
     expect(r.grafo.piezas.filter((p) => p.motorPropio)).toHaveLength(MAX_MOTORES_PROPIOS);
-    expect(motivoDescartesF24(r)).toBe('2 motores no se pudieron leer: sus piezas quedan sin motor.');
+    expect(motivoDescartesF24(r)).toBe('2 motores de este carro no se pudieron leer y se quitaron. Pon otros desde «Mis motores».');
     expect([cabenMotores(r.grafo), cabenMotores(CARRO, 7), cabenMotores(CARRO, 8)]).toEqual([false, true, false]);
   });
   it('la causa de una rotura queda corta y limpia; sin causa no hay marca', async () => {

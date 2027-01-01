@@ -57,6 +57,9 @@ describe('dónde va el motor', () => {
     const r = ponerLoQueFalta(puesto, def, uid, true);
     expect(r.freno).toBeNull();
     expect(vistaDelCamino(r.grafo, def)!.completo).toBe(true);
+    // H7 de la revisión en vivo: la pieza que perdió su motor no lleva ✓.
+    const sin = { ...r.grafo, piezas: r.grafo.piezas.map(({ motorPropio, ...p }) => p) };
+    expect(vistaDelCamino(sin, def)!.filas.find((f) => f.papel === 'motor')).toMatchObject({ e: 'falta' });
   });
 
   it('otro igual lleva número, y el nombre largo se recorta', () => {
