@@ -51,11 +51,17 @@ const DIENTES_PINON = 11;
 
 /** Parte de los cilindros que calla un cambio hacia arriba: los demás siguen bombeando, y eso es el grito del cambio. */
 const CORTE_CAMBIO = 0.72;
+/** Rebotes por segundo contra el limitador, los mismos que da el motor de `motor-vivo.ts`; y lo que se espera sin corte antes de darlo por dejado. */
+const REBOTE_HZ = { suelto: 9, conMarcha: 16 };
+const TOPE_DURA_S = 0.14;
 
 export class Sensacion {
   estado: EstadoSonido = { ...EN_SILENCIO };
   private cola: { en: number; golpe: GolpeSonido | 'reentra' }[] = [];
   private corte = 0;
+  /** Lo que falta para dar por dejado el limitador, en segundos, y la fuerza que llevaba el motor al tocarlo. */
+  private enTope = 0;
+  private cargaTope = 0;
   private petardeo = 0;
   private reentrada = 0;
   private sinHolgura = 0;
@@ -154,6 +160,11 @@ export class Sensacion {
     if (m.cortando && vivo) this.corte = Math.min(g.corteMax, this.corte + dt * g.corteRapidez);
     else this.corte = Math.max(0, this.corte - dt * g.corteRapidez * 0.7);
     const sube = vivo && c.acople === 'embrague' && m.subiendo;
+    // — Contra el limitador: el motor rebota muchas veces por segundo, más seguido con marcha puesta que suelto —
+    this.enTope = m.cortando && vivo && gas > 0.2 ? TOPE_DURA_S : Math.max(0, this.enTope - dt);
+    const tope = vivo && !sube && this.enTope > 0;
+    const carga = vivo ? Math.min(1 + 0.25 * m.chorro, Math.max(0, m.par / Math.max(1, r.parMaxNm))) : 0;
+    this.cargaTope = tope ? Math.max(this.cargaTope, carga) : carga;
     // — Gasolina que se quema en el escape al soltar el gas —
     const alto = m.rpm / c.rpmCorte;
     const suelta = vivo && gas < 0.05 && alto > 0.5 ? Math.min(1, (alto - 0.5) / 0.42) : 0;
@@ -189,8 +200,11 @@ export class Sensacion {
       rpm: m.rpm,
       grados: m.grados,
       gas,
-      carga: vivo ? Math.min(1 + 0.25 * m.chorro, Math.max(0, m.par / Math.max(1, r.parMaxNm))) : 0,
+      carga,
+      // El escape no alcanza a cerrarse entre un rebote y otro: la nota sigue abierta. Solo lo que se oye: el que no quema, no calienta.
+      cargaOida: this.cargaTope,
       corte: Math.max(sube ? CORTE_CAMBIO : 0, this.corte, vivo && m.callada ? 1 : 0),
+      limite: tope ? (m.marcha === 0 ? REBOTE_HZ.suelto : REBOTE_HZ.conMarcha) : 0,
       descanso: vivo ? m.descanso : 0,
       encendido: vivo,
       arrancando: m.estado === 'arrancando',

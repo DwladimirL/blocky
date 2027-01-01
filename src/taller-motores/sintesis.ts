@@ -148,8 +148,12 @@ export interface EstadoSonido {
   gas: number;
   /** Par que da ahora sobre el que puede dar, de 0 a 1. */
   carga: number;
+  /** La misma, como se oye: contra el limitador, la que llevaba al tocarlo. Solo para el sonido: el calor, el humo y el temblor van con `carga`. Sin ella, `carga`. */
+  cargaOida?: number;
   /** Fracción de cilindros sin chispa: corte de vueltas y cambios. */
   corte: number;
+  /** Rebotes por segundo contra el limitador; 0 si no lo toca. */
+  limite: number;
   /** 1 mientras la mitad de los cilindros descansa. */
   descanso: number;
   encendido: boolean;
@@ -185,7 +189,7 @@ export interface EstadoSonido {
   detona: number;
 }
 
-export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, descanso: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, flota: 0, soplo: 0, compresor: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, electrico: 0, detona: 0 };
+export const EN_SILENCIO: EstadoSonido = { rpm: 0, grados: 0, gas: 0, carga: 0, corte: 0, limite: 0, descanso: 0, encendido: false, arrancando: false, petardeo: 0, reentrada: 0, estres: 0, flota: 0, soplo: 0, compresor: 0, dientes: 0, pinionHz: 0, parCaja: 0, cardanHz: 0, latigo: 0, despierta: 0, nitroso: 0, electrico: 0, detona: 0 };
 
 /**
  * horquilla: la marcha que sale · sincro: los conos que igualan las vueltas · dientes: el engrane que entra y rebota en su juego ·
@@ -204,6 +208,11 @@ const DOSPI = 2 * Math.PI;
 /** Cada cuántas muestras se recalcula lo que depende de las vueltas. */
 const CONTROL = 32;
 const TRAMO = 128;
+/**
+ * El motor contra su limitador: en cada rebote prende esta parte del tiempo (`prende`) y el resto solo sopla (`sopla`). Al volver, las primeras explosiones llevan `fuerza` de más, que se va en
+ * `fuerzaS`, y `truena` es la probabilidad de que estalle además lo que quedó en el escape (`estallido`, corto: `hondo`). `varia`: cuánto cambia de un rebote a otro. Afinado por espectro.
+ */
+const TOPE = { prende: 0.56, sopla: 0.28, fuerza: 0.55, fuerzaS: 0.03, truena: 0.7, estallido: 0.36, hondo: 0.08, varia: 0.3 } as const;
 /** Deja lo sostenido por debajo del limitador. */
 const MARGEN = 0.41;
 /** Energía media (los dos canales) desde la que actúa el nivelador. */
@@ -368,6 +377,10 @@ export class Sintetizador {
   private compresor = 0;
   private toc = 0;
   private esperaToc = 0;
+  /** Por dónde va el rebote contra el limitador, de 0 a 1, lo que dura este, y la fuerza de más con que vuelve la chispa. */
+  private rebote = 0;
+  private reboteDura = 1;
+  private vuelve1 = 0;
   private cascabel = 0;
   private arranca = 0;
   private giroTurbo = 0;
@@ -579,7 +592,8 @@ export class Sintetizador {
     this.despierta += (m.despierta - this.despierta) * Math.min(1, paso / 0.03);
     const rasga = p.rasgado * (1 + mu * 0.85) * (1 + 0.35 * this.despierta);
     // El escape tarda unos 12 s en calentarse y 45 en enfriarse; caliente, el sonido corre más por el tubo y los petardos prenden.
-    const metaCalor = m.encendido ? Math.min(1, (0.18 + 0.52 * m.gas + 0.34 * m.carga) * (0.35 + 0.65 * Math.min(1, regimen / 0.78))) : 0;
+    const empuja = m.cargaOida ?? m.carga;
+    const metaCalor = m.encendido ? Math.min(1, (0.18 + 0.52 * m.gas + 0.34 * empuja) * (0.35 + 0.65 * Math.min(1, regimen / 0.78))) : 0;
     this.calor += (metaCalor - this.calor) * (paso / (metaCalor > this.calor ? 12.3 : 45));
     this.deriva = Math.max(-1, Math.min(1, (this.deriva + this.ruido() * 0.0009) * 0.9992));
     const vel = (508 + 192 * this.calor) * (1 + this.deriva * 0.022);
@@ -591,7 +605,7 @@ export class Sintetizador {
     const vuelveC = 0.46 + 0.44 * p.resonancia;
     const apagaP = 0.4 - 0.22 * p.resonancia;
     const apagaC = 0.3 - 0.2 * p.resonancia;
-    const abre = Math.min(0.98, p.apertura + 0.14 * this.despierta + p.valvula * (0.95 - p.apertura) * Math.min(1, (0.55 * m.gas + 0.45 * m.carga) * (0.22 + 0.88 * Math.min(1, regimen))));
+    const abre = Math.min(0.98, p.apertura + 0.14 * this.despierta + p.valvula * (0.95 - p.apertura) * Math.min(1, (0.55 * m.gas + 0.45 * empuja) * (0.22 + 0.88 * Math.min(1, regimen))));
     const silHz = 240 * 38 ** abre;
     const compensa = compensaSilenciador(abre) * 1.22;
     this.sil1.fijar('bajo', silHz, 0.72);
@@ -655,7 +669,7 @@ export class Sintetizador {
     for (let k = desde; k < hasta; k++) {
       this.rpm += (m.rpm - this.rpm) * kRpm;
       this.gas += (m.gas - this.gas) * kGas;
-      this.carga += (m.carga - this.carga) * kGas;
+      this.carga += (empuja - this.carga) * kGas;
       const { rpm, gas } = this;
       const giro = rpm / c.rpmCorte;
       if ((k - desde) % CONTROL === 0) {
@@ -689,6 +703,17 @@ export class Sintetizador {
       this.dP += (dP - this.dP) * 0.0009;
       this.dC += (dC - this.dC) * 0.0009;
       this.dK += (dK - this.dK) * 0.0009;
+      // — El rebote contra el limitador: cada vez que vuelve la chispa, la mezcla fresca y la que quedó en el escape prenden juntas —
+      if (m.limite > 0) {
+        this.rebote += (m.limite * dt) / this.reboteDura;
+        this.vuelve1 *= 1 - dt / TOPE.fuerzaS;
+        if (this.rebote >= 1) {
+          this.rebote -= 1;
+          this.reboteDura = 1 + TOPE.varia * (this.azar() - 0.5);
+          this.vuelve1 = 1;
+          if (this.azar() < TOPE.truena) this.prender(TOPE.estallido * Math.min(1.3, p.petardos) * (0.6 + 0.6 * this.azar()), TOPE.hondo, 0);
+        }
+      } else this.rebote = this.vuelve1 = 0;
       // — Cada cilindro, cuando le toca —
       const antes = this.grados;
       this.grados += rpm * 6 * dt * (1 + alcanza);
@@ -919,13 +944,16 @@ export class Sintetizador {
     const sueno = this.sueno[i]!;
     // Con las válvulas cerradas o sin chispa, por ese tubo no sale nada.
     if (sueno === 1 || (sueno === 2 && m.descanso > 0.5)) return 0;
-    const apagado = !m.encendido || (m.corte > 0.005 && this.azar() < m.corte);
-    let f = 0.135;
+    // En el tope callan todos a la vez y vuelven todos a la vez: así cada ráfaga trae la nota entera. En un cambio calla una parte, sin orden.
+    const enTope = m.limite > 0;
+    const apagado = !m.encendido || (enTope ? this.rebote > TOPE.prende : m.corte > 0.005 && this.azar() < m.corte);
+    // Sin chispa pero con el acelerador abierto y a muchas vueltas, el cilindro sigue soplando aire por el escape.
+    let f = 0.135 + (enTope ? TOPE.sopla * this.gas * Math.min(1, giro) : 0);
     if (!apagado) {
-      f = (0.26 + 0.74 * this.gas) * (0.72 + 0.48 * Math.min(1, giro / 0.76)) * (1 + m.reentrada * 0.85) * (0.8 + 0.34 * this.carga) * (1 + 0.1 * m.descanso);
+      f = (0.26 + 0.74 * this.gas) * (0.72 + 0.48 * Math.min(1, giro / 0.76)) * (1 + m.reentrada * 0.85 + TOPE.fuerza * this.vuelve1) * (0.8 + 0.34 * this.carga) * (1 + 0.1 * m.descanso);
       // El mismo llenado que sacude el bloque en el dibujo.
       f *= llenaCiclo(this.ciclo, i, c.temblor, this.gas, c.cojera);
-    } else if (m.encendido && !this.revientan && this.azar() < 0.16 * p.petardos) {
+    } else if (m.encendido && !enTope && !this.revientan && this.azar() < 0.16 * p.petardos) {
       const g = 0.45 + 0.55 * this.azar();
       this.prender(0.55 + 0.9 * g, g, 0);
     }

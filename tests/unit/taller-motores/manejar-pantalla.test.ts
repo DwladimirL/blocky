@@ -248,13 +248,29 @@ describe('la cabeza de quien maneja', () => {
     c.avanzar(1 / 60, { ...quieto, ...doblando, velMs: 3 });
     expect(Math.abs(c.mira - antes)).toBeLessThan(0.003);
   });
+  it('el que brinca es el carro: los ojos no sueltan la pista', () => {
+    // Un brinco de la carrocería, ocho veces por segundo. Lo que ve del mundo es lo que se mece el carro menos lo que deshacen los ojos.
+    const c = tras({ velMs: 60 });
+    let [mundo, cabina, antes] = [0, 0, 0];
+    for (let i = 0; i < 240; i++) {
+      const e = { cabeceo: 0.006 * Math.sin(i * 0.84), ladeo: 0.004 * Math.cos(i * 0.84) };
+      c.avanzar(1 / 60, { ...quieto, velMs: 60, ...e });
+      mundo += (e.cabeceo - c.baja) ** 2 + (e.ladeo - c.ladea) ** 2;
+      cabina += (c.baja + c.tiembla.baja) ** 2 + (c.ladea + c.tiembla.ladea) ** 2;
+      antes += e.cabeceo ** 2 + e.ladeo ** 2;
+    }
+    expect(Math.sqrt(mundo / antes)).toBeLessThan(0.15);
+    expect(Math.sqrt(cabina / antes)).toBeGreaterThan(0.9);
+    // Con la cabeza quieta no tiembla nada.
+    expect(Object.values(tras({ velMs: 60 }, 0).tiembla).every((x) => Math.abs(x) < 1e-9)).toBe(true);
+  });
   it('tiembla más cuanto más corre, y más en pavimento gastado', () => {
     const tiembla = (e: Partial<Siente>) => {
       const c = tras(e);
       let suma = 0;
       for (let i = 0; i < 240; i++) {
         c.avanzar(1 / 60, { ...quieto, ...e });
-        suma += c.baja ** 2;
+        suma += c.tiembla.baja ** 2;
       }
       return Math.sqrt(suma / 240);
     };
