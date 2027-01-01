@@ -17,6 +17,7 @@ export type TipoCompresor = 'lobulos' | 'tornillo' | 'centrifugo';
 export type Cruce = 'separados' | 'h' | 'x' | 'junto';
 export type Internos = 'serie' | 'forjados' | 'competicion';
 export type Toma = 'serie' | 'deportivo' | 'trompetas';
+export type Traccion = 'atras' | 'cuatro';
 export type Material = 'hierro' | 'aluminio' | 'titanio';
 
 /** El motor más grande que caben el sonido y el dibujo. */
@@ -106,6 +107,8 @@ export interface ConfigMotor extends ConfigTransmision {
   radioRuedaM: number;
   /** Agarre de las llantas: 1,1 de calle, 1,6 de pista, 4 de dragster. */
   agarre: number;
+  /** Qué ruedas empujan. Con las cuatro, todo el peso ayuda a agarrar al salir. */
+  traccion: Traccion;
   /** En la salida a fondo: sostiene el motor alto, con el carro frenado, y lo suelta de golpe. */
   salidaLanzada: boolean;
   /** Con él, el motor nunca se rompe por más que se le pida. */
@@ -277,6 +280,7 @@ const base: ConfigMotor = {
   masaCarroKg: 1710,
   radioRuedaM: 0.327,
   agarre: 1.2,
+  traccion: 'atras',
   salidaLanzada: false,
   irrompible: false,
 };
@@ -304,6 +308,8 @@ const de = (id: string, resumen: string, cambios: Partial<ConfigMotor>): MotorDe
  */
 export const DE_FABRICA: readonly MotorDeFabrica[] = [
   de('v8-cruzado', 'V8 atmosférico de cigüeñal cruzado, 7 marchas de 100 ms. Ronco abajo, rabioso arriba.', { nombre: 'V8 6.2 atmosférico' }),
+  de('v8-biturbo', 'V8 de cigüeñal cruzado con dos turbos: unos 1000 caballos. Con etanol y 1,8 bar pasa de 1300.', { nombre: 'V8 5.2 biturbo', diametroMm: 94, carreraMm: 93, compresion: 10.5, internos: 'forjados', rpmCorte: 7500, levaDuracionGrados: 254, levaAlzadaMm: 11.5, levaSeparacionGrados: 114, volanteKg: 9, aspiracion: 'turbo', presionBar: 1.3, turbos: 2, turboTamano: 60, combustible: 'carrera', toma: 'deportivo', escapeDiametroMm: 82, escapeLargoM: 2.2, silenciador: 10, cruce: 'x', petardeo: 75, masaCarroKg: 1900, radioRuedaM: 0.36, agarre: 1.5, nombreCaja: 'Doble embrague de siete', marchas: [3.14, 2.05, 1.43, 1.1, 0.86, 0.68, 0.56], cambioMs: 80, relacionFinal: 3.73 }),
+  de('v8-chico', 'Un V8 chico y apretado que sube limpio hasta 8250. Empuja con las cuatro ruedas.', { nombre: 'V8 4.2 atmosférico', diametroMm: 84.5, carreraMm: 92.8, compresion: 12.5, rpmCorte: 8250, internos: 'forjados', levaDuracionGrados: 262, levaAlzadaMm: 11, levaSeparacionGrados: 112, levaVariable: 'admision', valvulaMaterial: 'sodio', volanteKg: 6, toma: 'deportivo', escapeDiametroMm: 63, escapeLargoM: 1.9, silenciador: 20, cruce: 'x', petardeo: 40, masaCarroKg: 1640, radioRuedaM: 0.33, agarre: 1.3, traccion: 'cuatro', nombreCaja: 'Robotizada de seis', marchas: [4.37, 2.71, 1.88, 1.41, 1.15, 0.97], cambioMs: 160, relacionFinal: 3.36 }),
   de('v8-plano', 'Las explosiones se turnan de lado a lado: chilla en vez de roncar.', { nombre: 'V8 de cigüeñal plano', ciguenal: 'normal', diametroMm: 94, carreraMm: 81, compresion: 12, rpmCorte: 9000, levaDuracionGrados: 285, levaAlzadaMm: 12, volanteKg: 5, silenciador: 15, escapeLargoM: 1.8, cruce: 'x', masaCarroKg: 1470, marchas: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84, 0.69], relacionFinal: 4.4, internos: 'forjados', cambioMs: 60 }),
   de('l4-turbo', 'Cuatro en línea con un turbo grande. Silba y sopla.', { nombre: 'Cuatro turbo', disposicion: 'linea', cilindros: 4, ciguenal: 'normal', diametroMm: 86, carreraMm: 86, compresion: 9, rpmCorte: 7600, aspiracion: 'turbo', presionBar: 1.5, turboTamano: 55, internos: 'forjados', volanteKg: 6, escapeDiametroMm: 76, escapeLargoM: 3, silenciador: 20, cruce: 'junto', petardeo: 80, combustible: 'carrera', masaCarroKg: 1350, marchas: [3.6, 2.2, 1.5, 1.15, 0.92, 0.76], relacionFinal: 4.1, cambioMs: 180 }),
   de('boxer', 'Cuatro cilindros acostados con tubos disparejos: el borboteo de los rallies.', { nombre: 'Bóxer de rally', disposicion: 'boxer', cilindros: 4, ciguenal: 'normal', diametroMm: 99.5, carreraMm: 79, compresion: 8.4, rpmCorte: 7000, aspiracion: 'turbo', presionBar: 1.2, turboTamano: 35, internos: 'forjados', tubosParejos: false, cruce: 'junto', escapeDiametroMm: 74, escapeLargoM: 2.8, silenciador: 20, petardeo: 85, masaCarroKg: 1450, marchas: [3.64, 2.24, 1.59, 1.14, 0.89, 0.71], relacionFinal: 3.9, cambioMs: 200 }),
@@ -417,6 +423,7 @@ const LISTAS = {
   acople: ['embrague', 'convertidor'],
   cardanMaterial: ['acero', 'aluminio', 'carbono'],
   diferencial: ['abierto', 'autoblocante', 'bloqueado'],
+  traccion: ['atras', 'cuatro'],
 } as const;
 
 /** Deja un motor (o lo que venga de un archivo) dentro de sus topes; lo que falta o está mal escrito toma el valor del motor base. */

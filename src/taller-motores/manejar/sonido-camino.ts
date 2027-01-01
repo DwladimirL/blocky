@@ -2,7 +2,7 @@
 // (de ahí sale solo el agudo al venir y grave al irse, el efecto Doppler), los rebotes y el eco. Trabaja por bloques, sin nada del navegador. Puro.
 import { Limitador, Linea } from '../filtros';
 import { LUGARES_CAMINO, SONIDO_MS, ecoDe, type Camino, type ClaveLugar } from './lugares';
-import { VozLlantas } from './llantas';
+import { VozLlantas, type EstadoLlantas } from './llantas';
 import { carroEn, directo, frenteAViga, orejaDe, rebotes, type ClaveCamara, type Llegada } from './oido';
 
 export interface EstadoCamino {
@@ -16,6 +16,9 @@ export interface EstadoCamino {
   patinaMs: number;
   /** Lo que lo jala la curva, en g, positivo a la izquierda: chillan más las llantas de afuera. */
   ladoG: number;
+  /** Lo que pisan las ruedas de la orilla, y el golpe de la suspensión que llega en este aviso, de 0 a 1. */
+  piso?: EstadoLlantas['piso'];
+  golpe?: number;
   /** Lo fuerte de cada parte: 1 es lo normal y 0 la apaga. */
   motor: number;
   llantas: number;
@@ -167,8 +170,9 @@ export class SonidoCamino {
       [this.s, this.x, this.v, this.motor, this.rueda] = [e.sM, e.xM, e.velMs, e.motor, e.llantas * OYE[e.camara].llantas];
     }
     this.meta = e;
-    const l = LUGARES_CAMINO[this.camino.en(e.sM).lugar];
-    this.llantas.fijar({ velMs: e.velMs, usoDelante: e.usoDelante, usoAtras: e.usoAtras, patinaMs: e.patinaMs, carga: Math.min(1, Math.max(-1, e.ladoG)), hueco: l.juntaCadaM === null ? 0 : 1 });
+    const sitio = this.camino.en(e.sM).lugar;
+    this.llantas.fijar({ velMs: e.velMs, usoDelante: e.usoDelante, usoAtras: e.usoAtras, patinaMs: e.patinaMs, carga: Math.min(1, Math.max(-1, e.ladoG)), hueco: sitio === 'puente' ? 1 : 0, piso: e.piso, pisoLado: -Math.sign(e.xM) });
+    if (e.golpe) this.llantas.bache(e.golpe * Math.min(1, e.velMs / 15));
   }
 
   /** Entra el motor y sale lo que se oye, sobre las mismas muestras. */
