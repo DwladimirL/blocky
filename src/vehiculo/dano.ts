@@ -5,40 +5,48 @@ import type { DanoDePrueba } from '../contratos/dano';
 import type { Giro } from '../contratos/transmision';
 import type { GrafoVehiculo, Union } from '../contratos/vehiculo';
 import { PUNTO_LIBRE, danoPiezaBienFormado } from '../contratos/vehiculo';
+import { rotoLimpio } from '../motor-propio/limpiar';
 import { puntosEnVehiculo, type BuscarDef } from './geometria';
 
 /** Lo que hay de daño en un grafo: piezas abolladas y uniones rotas, por uid. Entre las rotas van también los giros de la transmisión (F19, D-180): sus uids nunca repiten el de una unión. */
 export interface DanoEnGrafo {
   abolladas: Uid[];
   rotas: Uid[];
+  /** F24 (D-207): las piezas con su motor propio roto. Ausente si no hay. */
+  motores?: Uid[];
 }
 
 /** El daño que trae un grafo (de una prueba anterior o de un plano guardado con daño). Puro. */
 export function danoEnGrafo(g: Pick<GrafoVehiculo, 'piezas' | 'uniones' | 'giros'>): DanoEnGrafo {
+  const motores = g.piezas.filter((p) => p.motorPropioRoto !== undefined).map((p) => p.uid);
   return {
     abolladas: g.piezas.filter((p) => p.dano !== undefined).map((p) => p.uid),
     rotas: [...g.uniones, ...(g.giros ?? [])].filter((u) => u.rota === true).map((u) => u.uid),
+    ...(motores.length ? { motores } : {}),
   };
 }
 
 /** ¿Tiene el grafo algún daño? Puro. */
 export function grafoConDano(g: Pick<GrafoVehiculo, 'piezas' | 'uniones' | 'giros'>): boolean {
-  return g.piezas.some((p) => p.dano !== undefined) || g.uniones.some((u) => u.rota === true) || (g.giros ?? []).some((x) => x.rota === true);
+  return g.piezas.some((p) => p.dano !== undefined || p.motorPropioRoto !== undefined) || g.uniones.some((u) => u.rota === true) || (g.giros ?? []).some((x) => x.rota === true);
 }
 
 /**
  * Escribe el daño de una prueba en una copia del grafo (D-121): `dano` en cada pieza abollada (si ya traía una abolladura, queda la mayor, con su punto) y
- * `rota: true` en cada unión cortada y en cada giro partido (F19). Lo que nombra un uid que el grafo no tiene, o una abolladura mal armada, se ignora. Devuelve el mismo grafo si no cambia nada.
+ * `rota: true` en cada unión cortada y en cada giro partido (F19); `motorPropioRoto`, con su causa, en la pieza de cada motor roto que no lo estaba (F24). Lo que nombra un uid que el grafo no tiene, o una abolladura mal armada, se ignora. Devuelve el mismo grafo si no cambia nada.
  */
 export function aplicarDano(g: GrafoVehiculo, dano: DanoDePrueba): GrafoVehiculo {
   const abolladas = new Map(dano.abolladuras.filter((a) => danoPiezaBienFormado(a)).map((a) => [a.pieza, a]));
   const rotas = new Set(dano.unionesRotas);
   let cambia = false;
+  const motores = new Map((dano.motoresRotos ?? []).map((m) => [m.pieza, rotoLimpio(m)]));
   const piezas = g.piezas.map((p) => {
     const a = abolladas.get(p.uid);
-    if (!a || (p.dano && p.dano.abolladura >= a.abolladura)) return p;
+    const abolla = a && !(p.dano && p.dano.abolladura >= a.abolladura);
+    const roto = p.motorPropio && !p.motorPropioRoto ? motores.get(p.uid) : null;
+    if (!abolla && !roto) return p;
     cambia = true;
-    return { ...p, dano: { abolladura: a.abolladura, punto: [...a.punto] as Vec3 } };
+    return { ...p, ...(abolla ? { dano: { abolladura: a.abolladura, punto: [...a.punto] as Vec3 } } : {}), ...(roto ? { motorPropioRoto: roto } : {}) };
   });
   const romper = <T extends { uid: Uid; rota?: true }>(x: T): T => {
     if (!rotas.has(x.uid) || x.rota === true) return x;
@@ -61,10 +69,12 @@ export interface Reparacion {
   grafo: GrafoVehiculo;
   uniones: number;
   piezas: number;
+  /** F24 (D-207): cuántos motores propios dejaron de estar rotos. Ausente si ninguno. */
+  motores?: number;
 }
 
 /**
- * «Reparar» (D-121): quita la abolladura de las piezas nombradas y el `rota` de toda unión y todo giro que toca alguna de ellas. `piezas` null = todo el vehículo.
+ * «Reparar» (D-121): quita la abolladura y la rotura del motor de las piezas nombradas, y el `rota` de toda unión y todo giro que toca alguna de ellas. `piezas` null = todo el vehículo.
  * Sin nada que reparar devuelve el mismo grafo y ceros. Puro.
  */
 export function reparar(g: GrafoVehiculo, piezas: readonly Uid[] | null): Reparacion {
@@ -72,11 +82,14 @@ export function reparar(g: GrafoVehiculo, piezas: readonly Uid[] | null): Repara
   const toca = (uid: Uid) => s === null || s.has(uid);
   let nPiezas = 0;
   let nUniones = 0;
+  let nMotores = 0;
   const ps = g.piezas.map((p) => {
-    if (p.dano === undefined || !toca(p.uid)) return p;
-    nPiezas++;
-    const { dano: _quitado, ...resto } = p;
+    if ((p.dano === undefined && p.motorPropioRoto === undefined) || !toca(p.uid)) return p;
+    if (p.dano !== undefined) nPiezas++;
+    if (p.motorPropioRoto !== undefined) nMotores++;
+    const { dano: _quitado, motorPropioRoto: _andando, ...resto } = p;
     void _quitado;
+    void _andando;
     return resto;
   });
   const arreglar = <T extends Union | Giro>(u: T): T => {
@@ -88,8 +101,8 @@ export function reparar(g: GrafoVehiculo, piezas: readonly Uid[] | null): Repara
   };
   const us = g.uniones.map(arreglar);
   const giros = g.giros?.map(arreglar);
-  if (nPiezas === 0 && nUniones === 0) return { grafo: g, uniones: 0, piezas: 0 };
-  return { grafo: { ...g, piezas: ps, uniones: us, ...(giros ? { giros } : {}) }, uniones: nUniones, piezas: nPiezas };
+  if (nPiezas === 0 && nUniones === 0 && nMotores === 0) return { grafo: g, uniones: 0, piezas: 0 };
+  return { grafo: { ...g, piezas: ps, uniones: us, ...(giros ? { giros } : {}) }, uniones: nUniones, piezas: nPiezas, ...(nMotores ? { motores: nMotores } : {}) };
 }
 
 /** El nombre del paso en el historial: «Reparar todo», «Reparar» (una pieza) o «Reparar lo elegido». Puro. */
@@ -99,11 +112,13 @@ export function nombrePasoReparar(piezas: readonly Uid[] | null): string {
 }
 
 /** Lo que dice la placa después de reparar (`Dano.md` DA5): «Reparado: 1 unión y 2 piezas». Puro. */
-export function textoReparado(r: Pick<Reparacion, 'uniones' | 'piezas'>): string {
+export function textoReparado(r: Pick<Reparacion, 'uniones' | 'piezas' | 'motores'>): string {
   const partes: string[] = [];
   if (r.uniones > 0) partes.push(r.uniones === 1 ? '1 unión' : `${r.uniones} uniones`);
   if (r.piezas > 0) partes.push(r.piezas === 1 ? '1 pieza' : `${r.piezas} piezas`);
-  return partes.length ? `Reparado: ${partes.join(' y ')}` : 'Nada que reparar';
+  if (r.motores) partes.push(r.motores === 1 ? '1 motor' : `${r.motores} motores`);
+  const ultima = partes.pop();
+  return ultima ? `Reparado: ${partes.length ? `${partes.join(', ')} y ` : ''}${ultima}` : 'Nada que reparar';
 }
 
 /**

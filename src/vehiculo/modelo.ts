@@ -20,6 +20,8 @@ import { nombreCambioGrafo } from '../historial/nombres';
 import { registrarHistorial } from '../historial/registro';
 import type { DanoDePrueba } from '../contratos/dano';
 import { ordenarConjuntos, type ConjuntoAbierto } from '../editor/mesa/conjuntos';
+import { ID_PIEZA_MOTOR_PROPIO, MAX_MOTORES_PROPIOS, type MotorPropio } from '../contratos/motor-propio';
+import { cabenMotores, limpiarMotorPropio } from '../motor-propio/limpiar';
 import { aplicarDano, nombrePasoReparar, reparar as repararDano } from './dano';
 import { piezasSinUnir } from './unido';
 
@@ -367,6 +369,42 @@ export class ModeloVehiculo {
     );
   }
 
+  /**
+   * F24 (D-202, D-203): pone un motor del taller de motores en una pieza `motor-propio`, o cambia el que lleva, como UN paso de Deshacer («Poner motor», «Cambiar motor»). Pasa por la misma
+   * limpieza que uno de un enlace; el motor nuevo llega entero, aunque el de antes estuviera roto. `cambio` false: ya era ese, sin paso. `sinTono`: llegó sin su sonido, y por qué. Si no se
+   * puede, el motivo, y el vehículo no cambia.
+   */
+  fijarMotorPropio(uid: Uid, motor: MotorPropio): { ok: true; cambio: boolean; sinTono?: string } | { ok: false; motivo: string } {
+    const p = this.actual.piezas.find((x) => x.uid === uid);
+    if (!p) return { ok: false, motivo: 'esa pieza ya no está' };
+    if (p.tipo !== ID_PIEZA_MOTOR_PROPIO) return { ok: false, motivo: 'esa pieza no lleva un motor propio' };
+    if (!p.motorPropio && !cabenMotores(this.actual)) return { ok: false, motivo: `un vehículo lleva hasta ${MAX_MOTORES_PROPIOS} motores propios` };
+    const r = limpiarMotorPropio(motor);
+    if (!r.ok) return r;
+    const aviso = r.sinTono ? { sinTono: r.sinTono } : {};
+    if (!p.motorPropioRoto && JSON.stringify(r.motor) === JSON.stringify(p.motorPropio)) return { ok: true, cambio: false, ...aviso };
+    const puesto = this.aplicar(
+      (g) => {
+        const q = g.piezas.find((x) => x.uid === uid)!;
+        q.motorPropio = r.motor;
+        delete q.motorPropioRoto;
+      },
+      true,
+      p.motorPropio ? 'Cambiar motor' : 'Poner motor',
+    );
+    return puesto ? { ok: true, cambio: true, ...aviso } : { ok: false, motivo: this.ultimoRechazo ?? 'no se puede poner ahí' };
+  }
+
+  /**
+   * F24: «Dejarlo así»: no vuelve a avisar de este cambio del guardado del que salió el motor (`OrigenMotor.dejado`). `huella`: la del guardado de ahora (`huellaDeMotor`). Un paso de Deshacer;
+   * el motor no cambia, tampoco si está roto. false si el motor no salió de un guardado o ya estaba dejado.
+   */
+  dejarMotorAsi(uid: Uid, huella: string): boolean {
+    const origen = this.actual.piezas.find((x) => x.uid === uid)?.motorPropio?.origen;
+    if (!origen || origen.dejado === huella) return false;
+    return this.aplicar((g) => void (g.piezas.find((x) => x.uid === uid)!.motorPropio!.origen!.dejado = huella), true, 'Dejar el motor así');
+  }
+
   /** Que estas articulaciones se muevan al manejar, o que queden rígidas («Rígida al manejar», «Soltar los mecanismos»). Dejar alguna rígida cuenta como decidir (`vivasDecididas`). Las que no son
    * articulaciones se saltan. false si no cambia ninguna. */
   fijarVivas(uids: readonly Uid[], vivas: boolean): boolean {
@@ -655,14 +693,14 @@ export class ModeloVehiculo {
   }
 
   /**
-   * F13 (D-121): «Reparar» las piezas nombradas (su abolladura y las uniones rotas que las tocan) o, con `null`, todo; UN paso del historial
+   * F13 (D-121): «Reparar» las piezas nombradas (su abolladura, su motor propio roto y las uniones rotas que las tocan) o, con `null`, todo; UN paso del historial
    * («Reparar», «Reparar lo elegido» o «Reparar todo»). Devuelve cuánto reparó, o null si no había nada (sin paso).
    */
-  reparar(piezas: readonly Uid[] | null = null): { uniones: number; piezas: number } | null {
+  reparar(piezas: readonly Uid[] | null = null): { uniones: number; piezas: number; motores?: number } | null {
     const r = repararDano(this.actual, piezas);
     if (r.grafo === this.actual) return null;
     this.aplicar((actual) => this.copiarEn(actual, r.grafo), false, nombrePasoReparar(piezas));
-    return { uniones: r.uniones, piezas: r.piezas };
+    return { uniones: r.uniones, piezas: r.piezas, ...(r.motores ? { motores: r.motores } : {}) };
   }
 
   /** F17 (D-148): abre la mesa con ese conjunto (existe o no) y fija ahí el piso de Deshacer. No cambia el vehículo. */

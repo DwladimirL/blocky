@@ -566,6 +566,30 @@ export interface MotorDeTransmision {
   rpmCorte: number;
   /** Las vueltas a las que se sostiene solo; 0 en uno eléctrico. */
   ralentiRpm: number;
+  // F24 (D-204, campos añadidos, opcionales): un motor vivo, con su turbo, su parte eléctrica y su desgaste. Sin ellos, todo sigue igual.
+  /**
+   * Lleva el motor `dtS` segundos a las vueltas `rpm` que ya trae la transmisión y da el par medio de ese rato en el cigüeñal, en N·m, con la parte eléctrica; negativo si retiene. Con él, cada
+   * paso del cálculo (`PASOS_TRANSMISION`) lo llama una vez en vez de `parNm`. `parNm` sigue dando el par de la curva, para la hoja y las estimaciones, y no lo adelanta.
+   */
+  llevar?: (dtS: number, rpm: number, e: EntradaDeMotorVivo) => number;
+  /** Las vueltas desde las que conviene que agarre el acople al salir, en rpm. Ausente: las de siempre, cerca de la marcha lenta. Cambia con el gas y las vueltas: se lee en cada paso. */
+  readonly rpmAgarre?: number;
+}
+
+/** F24 (D-204): lo que un motor vivo necesita saber en cada paso. Sin importarla del taller de motores: quien arma el motor la traduce a la suya. */
+export interface EntradaDeMotorVivo {
+  /** El acelerador, de 0 a 1. */
+  gas: number;
+  /** ¿Está apretado el botón del óxido nitroso? */
+  nitroso: boolean;
+  /** La marcha puesta: 0 es punto muerto y −1 la reversa. */
+  marcha: number;
+  /** El corte entre cambios: true mientras dura un cambio hacia una marcha más larga con embrague. El motor se queda sin chispa y solo retiene. */
+  cortaChispa: boolean;
+  /** Con un cambio en curso, las vueltas que tendrá el motor en la marcha nueva; null sin cambio. */
+  rpmCambio: number | null;
+  /** Lo que avanza el vehículo, en m/s. */
+  velMs: number;
 }
 
 /** Una rueda motriz en este paso, como la ve la física. */

@@ -6,6 +6,7 @@ import type { Conector } from './conectores';
 import { erroresDeConectores } from './conectores';
 import type { CollarinPieza, PiezaTransmision } from './transmision';
 import { erroresDePiezaTransmision } from './transmision';
+import type { MedidasMotorPropio } from './motor-propio';
 
 export const VERSION_CATALOGO = 1;
 
@@ -31,7 +32,9 @@ export type CategoriaPieza =
   // F13 (D-122, aditivo, BL-T13-CIERRE-A): la hélice de barco. Recibe par por su bisagra como una rueda y empuja solo en el agua (`src/fisica/helice.ts`).
   | 'helice'
   // F19 (D-174, aditivo): el acople, la caja de marchas, el cardán y el diferencial (`DefinicionPieza.piezaTransmision`). `transmision` sigue siendo la de las piezas simples.
-  | 'transmision-armada';
+  | 'transmision-armada'
+  // F24 (D-202, D-209, aditivo): el motor que se armó en el taller de motores (`PiezaColocada.motorPropio`). Aparte de `motor-cilindros`, cuyos caminos no lo conocen (D-205).
+  | 'motor-propio';
 
 /** La acción que acepta la pieza (lo que `manejo-vehiculo` le puede ordenar). */
 export type AccionPieza = 'girar' | 'empujar' | 'frenar' | 'ninguna';
@@ -814,10 +817,15 @@ export interface DefinicionPieza {
    * faltan y siempre dentro de sus límites. Pura y con el mismo resultado para las mismas medidas. Se lee con `definicionConMedidas`, nunca directo.
    */
   segunMedidas?: (medidas: Readonly<MedidasPieza>) => FormaSegunMedidas;
+  /**
+   * F24 (D-209, campo añadido, opcional): la forma, los puntos, la brida y la masa que da el motor propio de la pieza. Solo mira lo que mide y pesa. Pura. Como `segunMedidas`, se lee con
+   * `definicionConMedidas`, nunca directo; no cuenta como medida ajustable.
+   */
+  segunMotor?: (motor: Readonly<MedidasMotorPropio>) => FormaSegunMedidas;
 }
 
 /** Lo que las funciones de medidas leen de una pieza colocada. */
-type ConMedidas = { medidas?: MedidasPieza };
+type ConMedidas = { medidas?: MedidasPieza; motorPropio?: MedidasMotorPropio };
 
 /** Todas las medidas ajustables de una pieza, en su orden: las de su definición y, en un engranaje con `dientesAjustables`, sus dientes. Vacío si no se ajusta. Pura. */
 export function medidasAjustablesDe(d: Pick<DefinicionPieza, 'medidas' | 'acople'> | undefined): MedidaAjustable[] {
@@ -881,6 +889,7 @@ export function pasoDeMedida(m: MedidaAjustable, p: ConMedidas | undefined, sent
  * puntos, los conectores y la masa de una pieza ajustable se leen de aquí. Pura.
  */
 export function definicionConMedidas(d: DefinicionPieza, p: ConMedidas | undefined): DefinicionPieza {
+  if (d.segunMotor && p?.motorPropio) return { ...d, ...d.segunMotor(p.motorPropio) };
   return d.segunMedidas ? { ...d, ...d.segunMedidas(medidasDe(d, p)) } : d;
 }
 
@@ -925,6 +934,7 @@ export function reflejoPorDefecto(d: Pick<DefinicionPieza, 'categoria' | 'reflej
     case 'propulsor':
     case 'mecanismo':
     case 'helice':
+    case 'motor-propio':
       return 'giro';
     case 'ala':
       return 'lado';

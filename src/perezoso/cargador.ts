@@ -13,6 +13,8 @@ export interface Trozo<M> {
   readonly nombre: string;
   /** Pesa poco y se abre con una tecla: se trae junto con la física, sin esperar turno. */
   readonly pronto: boolean;
+  /** F24 (D-210): baja solo cuando algo lo pide, nunca por adelantado: el código del motor, si el vehículo lleva uno. */
+  readonly aPedido: boolean;
   cargar(): Promise<M>;
   /** El módulo si ya cargó, sin pedirlo. */
   siEsta(): M | null;
@@ -20,15 +22,19 @@ export interface Trozo<M> {
 
 const trozos: Trozo<unknown>[] = [];
 
-/** ¿Ya bajó todo? Las e2e lo esperan para no medir la red en vez del juego. */
-export const todoCargado = (): boolean => trozos.every((t) => t.siEsta() !== null);
+/** ¿Ya bajó todo lo que baja por adelantado? Las e2e lo esperan para no medir la red en vez del juego. */
+export const todoCargado = (): boolean => trozos.every((t) => t.aPedido || t.siEsta() !== null);
 
-export function crearTrozo<M>(nombre: string, importar: () => Promise<M>, pronto = false): Trozo<M> {
+/** Un trozo que `precargarProntos` y `precargarTrozos` no traen. Lo demás, igual que uno cualquiera. */
+export const crearTrozoAPedido = <M>(nombre: string, importar: () => Promise<M>): Trozo<M> => crearTrozo(nombre, importar, false, true);
+
+export function crearTrozo<M>(nombre: string, importar: () => Promise<M>, pronto = false, aPedido = false): Trozo<M> {
   let promesa: Promise<M> | null = null;
   let modulo: M | null = null;
   const trozo: Trozo<M> = {
     nombre,
     pronto,
+    aPedido,
     cargar() {
       promesa ??= importar().then(
         (m) => (modulo = m),
@@ -128,7 +134,7 @@ export function precargarProntos(): void {
 /** Trae los trozos de a uno, en el orden en que se crearon. Sin red no pasa nada: se piden al tocarlos. */
 export async function precargarTrozos(): Promise<void> {
   if (ahorraDatos()) return;
-  for (const t of trozos.filter((t) => !t.siEsta())) {
+  for (const t of trozos.filter((t) => !t.aPedido && !t.siEsta())) {
     await momentoLibre();
     try {
       await t.cargar();

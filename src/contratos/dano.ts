@@ -6,6 +6,7 @@
 import type { IdMaterial } from './catalogo';
 import type { ResultadoValidacion } from './clima';
 import type { Uid, Vec3 } from './comunes';
+import type { RoturaMotorPropio } from './motor-propio';
 import type { Cifra } from './stats';
 
 /** Desde qué fracción de la capacidad de su unión un golpe abolla la pieza (D-116; sin medir, lo mide BL-T13-DANO). */
@@ -123,6 +124,8 @@ export interface AbolladuraPieza {
 export interface DanoDePrueba {
   abolladuras: AbolladuraPieza[];
   unionesRotas: Uid[];
+  /** F24 (D-207, campo añadido, opcional): los motores propios que se rompieron, cada uno con su causa. Ausente: ninguno. */
+  motoresRotos?: RoturaMotorPropio[];
 }
 
 export const DANO_VACIO: DanoDePrueba = { abolladuras: [], unionesRotas: [] };
@@ -143,12 +146,16 @@ export function danoDePruebaBienFormado(x: unknown): ResultadoValidacion {
   }
   if (!d.unionesRotas.every(esTexto)) return { ok: false, motivo: 'unión rota que no es un uid' };
   if (new Set(d.unionesRotas).size !== d.unionesRotas.length) return { ok: false, motivo: 'unión rota repetida' };
+  if (d.motoresRotos !== undefined) {
+    if (!Array.isArray(d.motoresRotos) || !d.motoresRotos.every((m) => m && esTexto(m.pieza) && esTexto(m.causa))) return { ok: false, motivo: 'motor roto sin su pieza o sin su causa' };
+    if (new Set(d.motoresRotos.map((m) => m.pieza)).size !== d.motoresRotos.length) return { ok: false, motivo: 'motor roto repetido' };
+  }
   return { ok: true };
 }
 
 /** ¿Hay algo de daño? Pura. */
 export function hayDano(d: DanoDePrueba): boolean {
-  return d.abolladuras.length > 0 || d.unionesRotas.length > 0;
+  return d.abolladuras.length > 0 || d.unionesRotas.length > 0 || !!d.motoresRotos?.length;
 }
 
 /**
