@@ -144,7 +144,6 @@ export interface MandosMarchas {
   /** Poner una de la lista. */
   poner(marcha: number): void;
   modo(modo: ModoMarcha): void;
-  alTaller(): void;
   /** Dice por qué no se puede. */
   decir(motivo: string): void;
   motivoReversa: string;
@@ -212,9 +211,8 @@ export class MarchasUI {
     }, { capture: true });
 
     aviso.className = 'bl-aviso-marchas';
-    aviso.innerHTML = `<span class="bl-aviso-marchas__icono" aria-hidden="true"></span><p></p><span class="bl-uso" role="img" hidden><i></i><u></u></span><button type="button" class="bl-boton" data-prueba="aviso-marchas-taller" title="Volver al taller (Esc)">Taller</button>`;
+    aviso.innerHTML = `<span class="bl-aviso-marchas__icono" aria-hidden="true"></span><p></p><span class="bl-uso" role="img" hidden><i></i><u></u></span>`;
     aviso.addEventListener('pointerdown', (e) => e.stopPropagation());
-    aviso.querySelector('button')!.addEventListener('click', () => this.mandos.alTaller());
   }
 
   /** ¿La placa está a la vista? */
@@ -393,7 +391,6 @@ export class MarchasUI {
       uso.hidden = a.usoPct === undefined;
       uso.setAttribute('aria-label', `Al ${a.usoPct ?? 0} % de lo que aguanta`);
       uso.querySelector('i')!.style.width = `${Math.min(100, a.usoPct ?? 0)}%`;
-      aviso.querySelector('button')!.hidden = a.tipo !== 'rota' && a.tipo !== 'falta';
     }
     if (a) this.colocarAviso();
   }

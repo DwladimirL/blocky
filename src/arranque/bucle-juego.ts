@@ -113,13 +113,12 @@ function registrarMarchas(ctx: Contexto): { hud: (prueba: SesionPrueba | null) =
     if (motivo) ui.aviso(motivo);
     pintar(p);
   };
-  const pulsar = (b: 'marchaSubir' | 'marchaBajar' | 'subirNivel') => () => entrada.pulsarUnaVez(b, ctx.esTactil() ? 'toque' : 'raton');
+  const pulsar = (b: 'marchaSubir' | 'marchaBajar') => () => entrada.pulsarUnaVez(b, ctx.esTactil() ? 'toque' : 'raton');
   const pantalla = new MarchasUI(ctx.raiz, {
     subir: pulsar('marchaSubir'),
     bajar: pulsar('marchaBajar'),
     poner: (n) => pedir((p) => p.marchas.pedir(n)),
     modo: (m) => pedir((p) => (p.marchas.fijarModo(m), null)),
-    alTaller: pulsar('subirNivel'),
     decir: (motivo) => ui.aviso(motivo),
     motivoReversa: MOTIVO_REVERSA,
     motivoSinReversa: MOTIVO_SIN_REVERSA,
