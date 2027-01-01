@@ -3,7 +3,7 @@ import { conectarTeclasMotor, type AccionMotor, type EjeMotor } from '../entrada
 import { DE_FABRICA, MARCHAS_MAX, RANGOS, RANGO_MARCHA, admiteOrden, copiar, despiertos, esGiratoria, esOpuesto, esRotativo, esTriangulo, llevaTurbo, llevaValvulas, normalizar, type ConfigMotor, type Rango } from './modelo';
 import { trompoNm } from './giratoria';
 import { humoDe } from './emisiones';
-import { HP_POR_KW, calcular, fmt, presionBar, type ResultadoMotor } from './calculo';
+import { HP_POR_KW, calcular, hpDe, fmt, presionBar, type ResultadoMotor } from './calculo';
 import { Marcha, SE_SOLTO, type Suceso } from './marcha';
 import { rpmFlota } from './valvulas';
 import { EscenaMotor } from './escena';
@@ -490,7 +490,7 @@ export class Pantalla {
     const tonos = leerTonos(almacen);
     const mios = this.mios.map((c, i) => {
       const r = calcular(c);
-      return tarjeta(c, `${fmt(r.cilindradaCm3 / 1000, 1)} L · ${fmt(r.potenciaKW * HP_POR_KW)} hp${c.nombre in tonos ? ' · con su sonido' : ''}`, `data-mio="${i}"`, `<button class="tm-boton tm-quitar" data-quitar="${i}" aria-label="Quitar ${esc(c.nombre)}">✕</button>`);
+      return tarjeta(c, `${fmt(r.cilindradaCm3 / 1000, 1)} L · ${fmt(hpDe(r))} hp${c.nombre in tonos ? ' · con su sonido' : ''}`, `data-mio="${i}"`, `<button class="tm-boton tm-quitar" data-quitar="${i}" aria-label="Quitar ${esc(c.nombre)}">✕</button>`);
     });
     return `<h2>Mis motores</h2>${mios.length ? `<ul class="tm-lista">${mios.join('')}</ul>` : '<p class="tm-nota">Cambia lo que quieras, ponle nombre y toca «Guardar».</p>'}
       <h2>Para empezar</h2>
