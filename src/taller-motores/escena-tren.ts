@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { ConfigMotor } from './modelo';
-import { ACERO, HIERRO } from './escena-luz';
+import { ACERO, HIERRO } from './metales';
 import { DIENTES_PAR, dientes, type IdEslabon } from './transmision';
 
 const MM = 0.01;

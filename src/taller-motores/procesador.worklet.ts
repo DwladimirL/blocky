@@ -9,7 +9,7 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(nombre: string, clase: new () => AudioWorkletProcessor): void;
 
-export type MensajeMotor = { config: ConfigSonido } | { estado: EstadoSonido } | { golpe: GolpeSonido } | { mide: boolean } | { camino: EstadoCamino | null };
+export type MensajeMotor = { config: ConfigSonido } | { estado: EstadoSonido } | { golpe: GolpeSonido } | { mide: boolean } | { camino: EstadoCamino | null } | { fin: true };
 /** Cada cuántos bloques de 128 muestras se manda lo que suena cada capa: unas 23 veces por segundo. */
 const CADA = 16;
 
@@ -20,6 +20,7 @@ class ProcesadorMotor extends AudioWorkletProcessor {
   private manejando = false;
   private frio = true;
   private van = 0;
+  private vive = true;
   constructor() {
     super();
     this.port.onmessage = (e: MessageEvent<MensajeMotor>) => {
@@ -34,6 +35,7 @@ class ProcesadorMotor extends AudioWorkletProcessor {
         if (m.camino) (this.camino ??= new SonidoCamino(sampleRate, new Pista())).fijar(m.camino);
       }
       else if ('mide' in m) this.s.mide = m.mide;
+      else if ('fin' in m) this.vive = false;
       else this.s.golpe(m.golpe);
     };
   }
@@ -44,7 +46,7 @@ class ProcesadorMotor extends AudioWorkletProcessor {
       if (this.manejando && r) this.camino!.procesar(l, r);
     }
     if (this.s.mide && ++this.van % CADA === 0) this.port.postMessage(this.s.medidas);
-    return true;
+    return this.vive;
   }
 }
 registerProcessor('motor-blocky', ProcesadorMotor);

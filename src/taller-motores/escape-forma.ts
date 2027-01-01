@@ -5,24 +5,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const VUELTA = 64;
 
-/** Dónde entra cada tubo en la boca del colector: en rueda; con siete o más, unos van por dentro. De arriba a abajo. */
-export function haz(n: number, r: number): { x: number; y: number }[] {
-  const dentro = n < 7 ? 0 : n < 9 ? 1 : n < 11 ? 2 : 3;
-  const rueda = (k: number, minimo: number) => {
-    const R = k < 2 ? minimo : Math.max(minimo, (r * 1.04) / Math.sin(Math.PI / k));
-    return Array.from({ length: k }, (_, i) => {
-      const a = (2 * Math.PI * (i + 0.5)) / k;
-      return { x: R * Math.sin(a), y: R * Math.cos(a) };
-    });
-  };
-  const l = rueda(dentro, 0);
-  const R = dentro === 0 ? 0 : Math.hypot(l[0]!.x, l[0]!.y) + 2.08 * r;
-  return [...l, ...rueda(n - dentro, n - dentro === 1 ? 0 : R)].sort((a, b) => b.y - a.y || a.x - b.x);
-}
-
-/** Lo que mide el haz por fuera, del centro al borde. */
-export const radioHaz = (tubos: readonly { x: number; y: number }[], r: number): number => Math.max(...tubos.map((t) => Math.hypot(t.x, t.y))) + r;
-
 /** El borde de la boca del colector, que abraza el haz: sigue la forma de los tubos sin dejar aire entre ellos. */
 export function bordeHaz(tubos: readonly { x: number; y: number }[], r: number): number[] {
   const g = r * 1.12;

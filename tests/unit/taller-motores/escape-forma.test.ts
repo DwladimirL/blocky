@@ -1,7 +1,8 @@
 // Taller de motores (F21): los tubos de cada cilindro caben en el colector y el colector no deja huecos.
 import { describe, expect, it } from 'vitest';
 import type { BufferAttribute } from 'three';
-import { bordeHaz, geoColector, haz, radioHaz } from '../../../src/taller-motores/escape-forma';
+import { bordeHaz, geoColector } from '../../../src/taller-motores/escape-forma';
+import { haz, radioHaz } from '../../../src/taller-motores/trazo';
 
 const R = 0.2;
 describe('colector del escape', () => {

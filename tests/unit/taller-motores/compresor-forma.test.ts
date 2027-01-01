@@ -1,6 +1,7 @@
 // Taller de motores (F21): los rotores del compresor engranan sin tocarse, y la correa abraza sus dos poleas.
 import { describe, expect, it } from 'vitest';
-import { abraza, geoAbraza, geoRotorLobulado, parRotores, radioRotor } from '../../../src/taller-motores/compresor-forma';
+import { abraza, geoAbraza, geoRotorLobulado, radioRotor } from '../../../src/taller-motores/compresor-forma';
+import { parRotores } from '../../../src/taller-motores/trazo';
 
 describe('rotores', () => {
   for (const tipo of ['lobulos', 'tornillo'] as const)

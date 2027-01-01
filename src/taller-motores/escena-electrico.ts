@@ -2,6 +2,7 @@
 // Las bobinas se encienden con la fuerza que hacen. 1 unidad = 100 mm.
 import * as THREE from 'three';
 import { llevaElectrico } from './electrico';
+import { medidasElectrico } from './trazo';
 import type { ConfigMotor } from './modelo';
 import { geoTubo, juntar } from './escape-forma';
 
@@ -10,12 +11,6 @@ const BOBINAS = 12;
 const CELDAS = 5;
 
 type Pinta = (token: string, extra?: THREE.MeshStandardMaterialParameters) => THREE.MeshStandardMaterial;
-
-/** Radio y ancho del motor: con el doble de par, un cuarto más de radio. */
-export function medidasElectrico(c: ConfigMotor): { radio: number; ancho: number } | null {
-  if (!llevaElectrico(c)) return null;
-  return { radio: 1.32 * Math.cbrt(c.electricoNm / 320), ancho: Math.max(0.35, 0.62 * Math.sqrt(c.electricoKw / 150)) };
-}
 
 /** Un trozo de corona visto de frente, con su ancho a lo largo de Z. */
 function gajo(r1: number, r2: number, desde: number, hasta: number, ancho: number): THREE.BufferGeometry {
