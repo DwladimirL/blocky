@@ -61,7 +61,7 @@ const HTML = `
 <div class="mj-v mj-teclas mj-pc" id="mj-teclas">${[
   [teclas('W', '↑'), 'Acelerar'],
   [teclas('S', '↓'), 'Reducir con control'],
-  [teclas('Espacio'), 'Frenar duro; girando, freno de mano'],
+  [teclas('Espacio'), 'Frenar duro y de mano'],
   [teclas('A', 'D', '←', '→'), 'Volante'],
   [teclas('Q', 'E'), 'Bajar y subir marcha'],
   [teclas('Q'), 'Parado: reversa'],
@@ -624,7 +624,8 @@ export class Manejar {
           barra.style.transform = `scaleX(${Math.min(1, v)})`;
           if (s === 'agarre') barra.classList.toggle('r', v > 1);
         });
-    this.pon('#mj-trabado', String(carro!.traba > 0.2), (b) => (b.textContent = carro!.traba > 0.2 ? 'Freno de mano' : 'Freno'));
+    const deMano = carro!.mano > 0 && carro!.gira > 0.25;
+    this.pon('#mj-trabado', String(deMano), (b) => (b.textContent = deMano ? 'Freno de mano' : 'Freno'));
     this.pon('#mj-empuje', `${this.ajustes.ayuda} ${carro!.sujeta || carro!.deja < 0.7}`, (b) => b.classList.toggle('trabaja', carro!.sujeta || carro!.deja < 0.7));
     const { vaS, mejor, contraS } = this.reloj!;
     this.pon('#mj-va', vaS === null ? (mejor ? enReloj(mejor.s) : '–:––,–') : enReloj(vaS, 1), (b) => (b.textContent = this.antes['#mj-va']!));
