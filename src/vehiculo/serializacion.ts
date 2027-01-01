@@ -4,10 +4,11 @@ import { descartarF19MalArmado, type PapelTransmision } from '../contratos/trans
 import type { CintaPieza, MedidaAjustable } from '../contratos/catalogo';
 import type { GrafoSerializado, GrafoVehiculo, ResultadoLectura } from '../contratos/vehiculo';
 import { actuadorBienFormado, camposUnionBienFormados, esUnionEnPuntoLibre, normalExtremoBienFormada, problemasGemelas, unionLibreBienFormada, escapeBienFormado, esculpidoBienFormado, FORMATO_GRAFO, materialBienFormado, mecanicaBienFormada, motorBienFormado, ruedaBienFormada, UID_LOGICA_DESCARTADA, VERSION_GRAFO, descartarCintasMalArmadas, descartarDanoMalArmado, descartarF16MalArmado, descartarF17MalArmado, descartarF20MalArmado } from '../contratos/vehiculo';
-import { CATALOGO_F13, medidasDeTipo } from '../catalogo';
+import { CATALOGO_F13, medidasDeTipo, PIEZAS_SIN_PALETA } from '../catalogo';
 import { cintaDeTipo } from '../catalogo/cinta';
 import { logicaBienFormada } from '../contratos/logica';
 import { nombrePiezaBienFormado, normalizarNombre } from '../contratos/nombres';
+import { descartarF24MalArmado } from '../motor-propio/limpiar';
 
 export function serializarGrafo(grafo: GrafoVehiculo): GrafoSerializado {
   return { formato: FORMATO_GRAFO, version: VERSION_GRAFO, grafo: structuredClone(grafo) };
@@ -23,7 +24,7 @@ const MIGRACIONES: Record<number, (g: unknown) => unknown> = {};
 let papelPorTipo: Map<string, PapelTransmision | null> | null = null;
 /** F19: el papel en la transmisión de un tipo de pieza; null si no es de ella, `undefined` si el tipo no está en el catálogo. */
 function papelDeTipo(tipo: string): PapelTransmision | null | undefined {
-  papelPorTipo ??= new Map(CATALOGO_F13.piezas.map((d) => [d.id, d.piezaTransmision?.papel ?? null]));
+  papelPorTipo ??= new Map([...CATALOGO_F13.piezas, ...PIEZAS_SIN_PALETA].map((d) => [d.id, d.piezaTransmision?.papel ?? null]));
   return papelPorTipo.get(tipo);
 }
 
@@ -44,6 +45,7 @@ function esGrafo(x: unknown): x is GrafoVehiculo {
  * F19 (D-173, D-178): los giros, los ajustes de transmisión, `viva` e `irrompible` se comprueban con `descartarF19MalArmado` y el papel de cada tipo (`papelDe`, por defecto el
  * del catálogo); lo que no vale va a `descartesF19`.
  * F20, F22 y F23 (D-189, D-193, D-199, D-200): las relaciones, el color, el acabado, los pasos y las cotas, con `descartarF20MalArmado`; lo que no vale va a `descartesF20`.
+ * F24 (D-202): los motores propios, con `descartarF24MalArmado`; lo que no vale va a `descartesF24`.
  */
 export function leerGrafo(
   datos: unknown,
@@ -154,7 +156,7 @@ export function leerGrafo(
   // cambia nada (hoy `descartarDanoMalArmado` también lo llama).
   // F18 (D-159): el kit, al final: sus etapas nombran las piezas que quedaron.
   // F20, F22 y F23: las relaciones, al final también, porque nombran piezas y uniones; las cotas y los pasos, tras los dibujos de F16.
-  return descartarF20MalArmado(descartarF19MalArmado(descartarF18MalArmado(descartarF17MalArmado(descartarF16MalArmado(descartarDanoMalArmado(conCintas)), medidasDe)), papelDe));
+  return descartarF24MalArmado(descartarF20MalArmado(descartarF19MalArmado(descartarF18MalArmado(descartarF17MalArmado(descartarF16MalArmado(descartarDanoMalArmado(conCintas)), medidasDe)), papelDe)));
 }
 
 /** F13: por qué se quitó el daño de un plano, para el aviso al abrirlo: «» si no se quitó nada. Pura. */

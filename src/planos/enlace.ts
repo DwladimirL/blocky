@@ -11,6 +11,8 @@ import { VERSION_GRAFO } from '../contratos/vehiculo';
 import { MAX_RASGOS_POR_PIEZA } from '../contratos/rasgos';
 import { MAX_RELACIONES } from '../contratos/relaciones';
 import { MAX_GIROS, type DescarteF19 } from '../contratos/transmision';
+import type { DescarteF24 } from '../contratos/motor-propio';
+import { motoresQueValen } from '../motor-propio/limpiar';
 import { aTexto } from '../vehiculo/serializacion';
 
 /** La clave del fragmento: `#plano=…`. */
@@ -129,7 +131,8 @@ export async function leerEnlace(datos: string, tipoExiste: (tipo: string) => bo
     if (esObjeto(obj) && typeof obj.version === 'number' && obj.version > VERSION_GRAFO) return no('el vehículo es de una versión más nueva del juego: recarga la página');
     const { vehiculo: sinKit, motivoKit } = sinKitSucio(obj);
     const { vehiculo: sinF19, descartes } = sinTransmisionSucia(sinKit);
-    const { vehiculo, descartes: deF20 } = sinTallerTecnicoSucio(sinF19);
+    const { vehiculo: sinF20, descartes: deF20 } = sinTallerTecnicoSucio(sinF19);
+    const { vehiculo, descartes: deF24 } = sinMotorSucio(sinF20);
     const problema = problemaDeVehiculo(vehiculo);
     if (problema) return no(problema);
     const r = leerVehiculoDePlano({ vehiculo: vehiculo as never }, tipoExiste);
@@ -141,6 +144,7 @@ export async function leerEnlace(datos: string, tipoExiste: (tipo: string) => bo
         ...(motivoKit ? { descartesF18: [{ que: 'kit', motivo: motivoKit }] } : {}),
         ...(descartes.length ? { descartesF19: [...descartes, ...(r.descartesF19 ?? [])] } : {}),
         ...(deF20.length ? { descartesF20: [...deF20, ...(r.descartesF20 ?? [])] } : {}),
+        ...(deF24.length ? { descartesF24: [...deF24, ...(r.descartesF24 ?? [])] } : {}),
       },
     };
   } catch {
@@ -154,8 +158,8 @@ const esObjeto = (x: unknown): x is Record<string, unknown> => !!x && typeof x =
 /** Un id: letras, números y los signos que usa el juego (`y+`, `v0`, `bloque-largo`). Sin `<`, `"`, `&`…: un id se escribe en atributos HTML. */
 const ID = new RegExp(`^[\\p{L}\\p{N} _.:#+-]{0,${LARGO_MAX_ID}}$`, 'u');
 const esId = (x: unknown): x is string => typeof x === 'string' && x !== '' && ID.test(x);
-/** Los campos de texto libre del jugador (la interfaz los escapa) y los signos de la lógica (`<`, `≥`, `%`), que `logicaBienFormada` compara con su lista. */
-const TEXTO_LIBRE = new Set(['nombre', 'nota', 'modo', 'modos', 'a', 'operador', 'unidad']);
+/** Los campos de texto libre del jugador y la causa de un motor roto (la interfaz los escapa) y los signos de la lógica (`<`, `≥`, `%`), que `logicaBienFormada` compara con su lista. */
+const TEXTO_LIBRE = new Set(['nombre', 'nota', 'modo', 'modos', 'a', 'operador', 'unidad', 'causa']);
 const CONTROL = /[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 const CLAVES_PROHIBIDAS = new Set(['__proto__', 'constructor', 'prototype']);
 const TIPOS_UNION: readonly TipoUnion[] = ['fija', 'bisagra', 'corredera', 'rotula', 'engranaje', 'correa', 'leva'];
@@ -261,6 +265,18 @@ export function sinTallerTecnicoSucio(obj: unknown): { vehiculo: unknown; descar
     });
   }
   return descartes.length ? { vehiculo: { ...obj, grafo }, descartes } : { vehiculo: obj, descartes };
+}
+
+/**
+ * F24 (D-202): el vehículo con sus motores propios ya limpios (`motoresQueValen`, la misma limpieza que un archivo o uno pegado); el que no vale se quita con su motivo y su pieza queda. Va
+ * antes de mirar lo demás: un motor sucio no impide abrir el vehículo. Con más piezas de las que abre un enlace no se mira nada: se rechaza después. No cambia la entrada. Pura.
+ */
+export function sinMotorSucio(obj: unknown): { vehiculo: unknown; descartes: DescarteF24[] } {
+  const g = esObjeto(obj) ? obj.grafo : undefined;
+  const descartes: DescarteF24[] = [];
+  if (!esObjeto(obj) || !esObjeto(g) || !Array.isArray(g.piezas) || g.piezas.length > TOPE_PIEZAS_ENLACE) return { vehiculo: obj, descartes };
+  const piezas = motoresQueValen(g.piezas, (d) => descartes.push(d.pieza === undefined || esId(d.pieza) ? d : { que: d.que, motivo: d.motivo }));
+  return { vehiculo: piezas.every((p, i) => p === (g.piezas as unknown[])[i]) ? obj : { ...obj, grafo: { ...g, piezas } }, descartes };
 }
 
 const esVec3Hasta = (x: unknown, tope: number): boolean => Array.isArray(x) && x.length === 3 && x.every((n) => typeof n === 'number' && Math.abs(n) <= tope);

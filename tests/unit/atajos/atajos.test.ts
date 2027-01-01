@@ -4,6 +4,7 @@ import {
   accionesSinDescripcion,
   BOTONES,
   BOTONES_ATAJOS,
+  BOTONES_F24,
   DESCRIPCION_ACCIONES,
   EJES,
   MODOS_AYUDA,
@@ -160,7 +161,8 @@ describe('hoja «?» generada desde el contrato', () => {
   it('cada acción del contrato aparece en la hoja de al menos un modo', () => {
     const vistas = new Set(MODOS_AYUDA.flatMap((m) => atajosDelModo(m).map((f) => f.accion)));
     const faltan = [...EJES, ...BOTONES].filter((a) => !vistas.has(a));
-    expect(faltan).toEqual([]);
+    // F24 (BL-T24-CONTRATOS): el óxido nitroso está declarado y no se ofrece todavía.
+    expect(faltan).toEqual([...BOTONES_F24]);
   });
 
   it('cada fila tiene teclas o el botón en pantalla, y los grupos salen en orden y sin vacíos', () => {

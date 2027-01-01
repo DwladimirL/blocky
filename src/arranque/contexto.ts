@@ -15,6 +15,7 @@ import type { InstruccionesEnJuego } from './instrucciones';
 import type { AspectoEnJuego } from './aspecto';
 import { crearRegistro, ordenDeEntradas, ordenDeSecciones, type EntradaVista, type ModoTaller, type Registro, type SeccionInspector } from '../contratos/inspector';
 import type { VerEnJuego } from '../contratos/vista-piezas';
+import type { MotorPropioEnJuego } from './motor-propio';
 import type { TransmisionEnJuego } from './transmision';
 import type { Bucle } from '../bucle';
 import { cargarCatalogo, CATALOGO_CON_CINTA, CATALOGO_F13, type Catalogo } from '../catalogo';
@@ -161,6 +162,8 @@ export interface Contexto {
   instrucciones: InstruccionesEnJuego | null;
   // — transmision-armada y piezas-transmision (`transmision.ts`), F19. null hasta que su frente se engancha. —
   transmision: TransmisionEnJuego | null;
+  // — motor-propio y motor-en-taller (`motor-propio.ts`), F24. null hasta que su frente se engancha. —
+  motorPropio: MotorPropioEnJuego | null;
   /** F20: las secciones del panel derecho. Cada nodo da de alta la suya desde su `registrar…`, antes o después de que exista el panel. */
   secciones: Registro<SeccionInspector>;
   /** F20: los botones de la hoja «Vistas», igual. */
@@ -334,6 +337,7 @@ export async function crearContexto(): Promise<Contexto> {
     paleta: null,
     instrucciones: null,
     transmision: null,
+    motorPropio: null,
     secciones: crearRegistro<SeccionInspector>(ordenDeSecciones),
     entradasVista: crearRegistro<EntradaVista>(ordenDeEntradas),
     arbol: null,

@@ -134,6 +134,8 @@ export const BOTONES = [
   'explotar',
   'medir',
   'choques',
+  // F24 (BL-T24-CONTRATOS, D-204): óxido nitroso mientras se mantiene, en la prueba y solo con un motor propio que lo lleve. Aditivo, en el mismo hueco. Tecla en `TECLAS_F24`, de contexto.
+  'nitroso',
   'verTodo',
   // BL-MJ-5 (H5 y H12 del inventario de F9): atajos para Probar, Lógica, Planos y cada herramienta, y la hoja «?» que los lista. Aditivo: ningún botón de antes
   // cambia. Van entre «ver todo» y las vistas exactas porque las pruebas de F4 a F11 fijan los demás huecos (el orden no tiene otro efecto: son claves). Teclas en `TECLAS_ATAJOS`.
@@ -572,6 +574,17 @@ export const TECLAS_F20 = {
  */
 export const TECLAS_F20_DE_CONTEXTO = ['ArrowRight', 'ArrowLeft', 'Shift+KeyX', 'Shift+KeyC'] as const;
 
+// — F24 (BL-T24-CONTRATOS, PA-33 a): el óxido nitroso —
+
+/** Entra mientras se mantiene apretado, no una vez por pulsación: se lee de `AccionesEntrada.botones`. Con toque, su botón en pantalla lo aprieta y lo suelta. */
+export const BOTONES_F24 = ['nitroso'] as const satisfies readonly BotonEntrada[];
+export type BotonF24 = (typeof BOTONES_F24)[number];
+/**
+ * La F, junto a la D, se aprieta sin soltar el volante; en la prueba no hacía nada (la N, la del taller de motores, aquí abre el clima). Vale solo si el vehículo lleva un motor propio con
+ * óxido nitroso (`config.nitrosoHp` mayor que 0). Nadie la ofrece todavía: ni `src/entrada/entrada.ts` la escucha ni la hoja «?» la lista.
+ */
+export const TECLAS_F24 = { nitroso: ['KeyF'] } as const satisfies Record<BotonF24, readonly string[]>;
+
 /** Los modos que distingue la hoja «?»: el taller, la prueba (perfil `manejo`), el modo «Vía», «Mundo · Objetos» (dentro de la Vía, F12) y la repetición (F15). */
 export type ModoAyuda = 'taller' | 'prueba' | 'via' | 'mundo' | 'repeticion';
 export const MODOS_AYUDA = ['taller', 'prueba', 'via', 'mundo', 'repeticion'] as const satisfies readonly ModoAyuda[];
@@ -771,6 +784,7 @@ export const DESCRIPCION_ACCIONES: Record<BotonEntrada | EjeEntrada, Descripcion
   explotar: { texto: 'Separar las piezas en orden, o volver a armarlas', grupo: 'vistas' },
   medir: { texto: 'Medir entre dos cosas', grupo: 'vistas' },
   choques: { texto: 'Revisar choques entre piezas', grupo: 'vistas' },
+  nitroso: { texto: 'Óxido nitroso, mientras lo mantienes', grupo: 'manejo' },
   viaColocarTramo: { texto: 'Colocar el tramo', grupo: 'via' },
   viaGirar: { texto: 'Girar el tramo 15°', grupo: 'via' },
   viaQuitar: { texto: 'Quitar el tramo', grupo: 'via' },

@@ -26,11 +26,13 @@ const AJUSTADAS = new WeakMap<DefinicionPieza, Map<string, DefinicionPieza>>();
  * F17 (D-149): la definición de una pieza colocada con sus medidas elegidas. Una pieza que no se ajusta (todas las de antes) recibe la suya, la misma. Con memoria:
  * las mismas medidas dan siempre el mismo objeto, y el encaje la pide en cada movimiento del dedo. Todo lo que mide una pieza pasa por aquí.
  */
-export function defAjustada(def: DefinicionPieza, p: Pick<PiezaColocada, 'medidas'>): DefinicionPieza {
-  if (!def.segunMedidas) return def;
+export function defAjustada(def: DefinicionPieza, p: Pick<PiezaColocada, 'medidas' | 'motorPropio'>): DefinicionPieza {
+  // F24 (D-209): un motor propio mide y pesa lo que dice su copia.
+  const motor = def.segunMotor && p.motorPropio;
+  if (!motor && !def.segunMedidas) return def;
   let deEsta = AJUSTADAS.get(def);
   if (!deEsta) AJUSTADAS.set(def, (deEsta = new Map()));
-  const clave = Object.values(medidasDe(def, p)).join();
+  const clave = motor ? [...motor.cajaM, motor.ciguenalM, motor.masaKg].join() : Object.values(medidasDe(def, p)).join();
   let r = deEsta.get(clave);
   if (!r) {
     if (deEsta.size >= MAX_AJUSTADAS) deEsta.clear();
