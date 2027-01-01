@@ -2,6 +2,7 @@
 // maneja va a la izquierda. Inventada: no copia la de ningún carro.
 import * as THREE from 'three';
 import { V3, armador, bulto, costura, extruir, fundirPorMaterial, loft, rango, redondo, soltarGrupo, suave, tubo, type P3 } from './formas';
+import { Guantes } from './guantes';
 import { CENTRAL, CENTRO, COLOR_LUZ, LUCES, anguloAguja, colorAguja, cuadroFijo, cuadroVivo, lucesDe, luzEn, mapaDe, pintarCentro, type Escala, type EstiloReloj, type Lectura, type Mapa } from './relojes';
 import { carbono, cuero, lienzo, tex } from './texturas';
 
@@ -34,6 +35,9 @@ export function materiales(estilo: EstiloReloj) {
     aluOscuro: std({ color: '#5b6064', roughness: 0.38, metalness: 1, envMapIntensity: 0.6 }),
     carbono: new THREE.MeshPhysicalMaterial({ map: cb, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.07, envMapIntensity: 0.42, side: THREE.DoubleSide }),
     hilo: std({ color: hilo, roughness: 0.8 }),
+    guante: std({ color: '#62666d', envMapIntensity: 0.5, roughness: 0.72, bumpMap: gr, bumpScale: 0.7 }),
+    placa: std({ color: new THREE.Color(hilo).lerp(new THREE.Color('#6a6e74'), 0.55), envMapIntensity: 0.4, roughness: 0.6 }),
+    tela: std({ color: '#2a2d33', roughness: 0.95 }),
     rojo: std({ color: '#c8261c', roughness: 0.6 }),
     fondo: std({ color: '#050506', roughness: 1, envMapIntensity: 0.05 }),
     marca: std({ color: '#cfd4d8', roughness: 0.7 }),
@@ -49,17 +53,20 @@ const suelto = <T extends THREE.Object3D>(o: T): T => {
 /** Lo que se ve tal cual, sin que la luz lo cambie: pantallas y espejos. */
 const pantalla = (t: THREE.Texture, mas: THREE.MeshBasicMaterialParameters = {}) => new THREE.MeshBasicMaterial({ map: t, toneMapped: false, ...mas });
 
+/** Por dónde pasa el aro, achatado abajo, a cada ángulo del volante. */
+function aro(a: number): [number, number] {
+  const R = VOLANTE.r;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const PISO = -0.148;
+  const r = s * R < PISO ? (PISO / s) * 0.75 + R * 0.25 : R;
+  return [c * r, s * r];
+}
+
 /** El volante: aro achatado abajo con agarres, tres rayos, botones, levas de cambio y su marca de centro. Devuelve lo que gira y cada leva: la izquierda baja y la derecha sube. */
 function volante(M: Materiales): { eje: THREE.Group; gira: THREE.Group; levas: [THREE.Object3D, THREE.Object3D] } {
   const g = new THREE.Group();
   const { pon } = armador(g);
   const R = VOLANTE.r;
-  const aro = (a: number): [number, number] => {
-    const [c, s] = [Math.cos(a), Math.sin(a)];
-    const PISO = -0.148;
-    const r = s * R < PISO ? (PISO / s) * 0.75 + R * 0.25 : R;
-    return [c * r, s * r];
-  };
   const RAD = Math.PI / 180;
   const parte = (d: number, h: number, m: THREE.Material, extra = 0) => {
     const n = Math.max(6, Math.round((150 * (h - d)) / 360));
@@ -164,6 +171,7 @@ export class Cabina {
   private readonly tablero = new THREE.Group();
   private readonly gira: THREE.Group;
   private readonly levas: [THREE.Object3D, THREE.Object3D];
+  private readonly guantes: Guantes;
   private readonly agujas: THREE.Object3D[] = [];
   private readonly luces: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[] = [];
   private readonly vivo = lienzo(1024, 512);
@@ -186,6 +194,8 @@ export class Cabina {
     this.gira = v.gira;
     this.levas = v.levas;
     grupo.add(v.eje);
+    this.guantes = new Guantes(M, aro, VOLANTE.inclina);
+    v.eje.add(this.guantes.grupo);
     for (const g of [forro, fuera, tablero]) fundirPorMaterial(g);
     for (const t of [this.tVivo, this.tCentral]) {
       t.generateMipmaps = false;
@@ -274,6 +284,21 @@ export class Cabina {
       pon(new THREE.CircleGeometry(r, 36).rotateY(Math.PI), M.fondo, v).position.z = 0.012;
       for (let i = -2; i <= 2; i++) caja(2 * Math.sqrt(r * r - (i * 0.0135) ** 2) - 0.004, 0.0022, 0.016, 0, i * 0.0135, 0.002, M.negro, v);
       pon(new THREE.CylinderGeometry(0.008, 0.008, 0.012, 24).rotateX(Math.PI / 2), M.aluOscuro, v).position.z = -0.006;
+    }
+    // El piso con su alfombra, que sube por delante de los pies y a los lados, y los pedales: con la pantalla parada se alcanzan a ver.
+    pon(loft(rango(0.78, -0.78, 20).map((x): P3[] => {
+      const sube = 0.14 * suave(0.66, 0.78, Math.abs(x));
+      return [[x, 0.56, 1.02], [x, 0.36 + sube, 1.06], [x, 0.25 + sube, 1.0], [x, 0.2 + sube, 0.84], [x, 0.19 + sube, 0.4], [x, 0.19 + sube, -0.7]];
+    }), [6, 8], true), M.tela);
+    for (const s of [1, -1]) pon(loft(rango(1.1, -0.7, 8).map((z): P3[] => [[s * 0.77, 0.52, z], [s * 0.775, 0.3, z]])), M.piel);
+    for (const [x, w, h] of [[0.25, 0.055, 0.15], [0.36, 0.085, 0.075]] as const) {
+      const pie = new THREE.Group();
+      pie.position.set(x, h > 0.1 ? 0.33 : 0.37, 0.9);
+      pie.rotation.x = 0.5;
+      g.add(pie);
+      pon(extruir(redondo(w, h, 0.01), 0.006, 0.002), M.aluOscuro, pie);
+      for (let i = 0; i < 4; i++) caja(w * 0.74, 0.007, 0.004, 0, (i - 1.5) * h * 0.22, -0.006, M.goma, pie);
+      pon(tubo([V3(x, pie.position.y + 0.02, 0.915), V3(x, 0.5, 0.98)], 0.008, 6, 8), M.fondo);
     }
     // La pantalla del centro, sus botones, la consola y la palanca.
     const pc = new THREE.Group();
@@ -376,15 +401,17 @@ export class Cabina {
     this.gira.parent!.visible = !afuera;
   }
 
-  /** Una leva se jala y vuelve sola. */
+  /** Quien maneja jala una leva, y vuelve sola. */
   cambio(sube: boolean): void {
     this.toca[sube ? 1 : 0] = 1;
+    this.guantes.jalar(sube ? 1 : 0);
   }
 
   /** `giro`: lo que va girado el volante, en radianes, positivo a la izquierda. */
   cuadro(dtS: number, giro: number, d: Lectura): void {
     // Quien maneja mira hacia Z: girar a la izquierda es a favor de su Z negativa.
     this.gira.rotation.z = -giro;
+    this.guantes.cuadro(dtS, giro);
     this.levas.forEach((l, i) => {
       this.toca[i] = Math.max(0, this.toca[i]! - dtS * 6);
       l.rotation.y = (i ? 1 : -1) * -0.1 * Math.sin(this.toca[i]! * Math.PI);

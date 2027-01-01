@@ -214,6 +214,33 @@ describe('la cabeza de quien maneja', () => {
       expect(Math.hypot(c.x, c.y, c.z)).toBeLessThan(0.09);
     }
   });
+  it('el hueco de un cambio da un tirón: la cabeza se va adelante y vuelve en menos de medio segundo', () => {
+    const c = tras({ ejeG: 0.7 });
+    const z: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      c.avanzar(1 / 60, { ...quieto, ejeG: i < 7 ? 0.1 : 0.7 });
+      z.push(c.z);
+    }
+    const va = Math.max(...z);
+    expect(va - z[0]!).toBeGreaterThan(0.015);
+    expect(z.indexOf(va)).toBeLessThan(12);
+    expect(Math.abs(z[29]! - tras({ ejeG: 0.7 }).z)).toBeLessThan(0.008);
+  });
+  it('tiembla más cuanto más corre, y más en pavimento gastado', () => {
+    const tiembla = (e: Partial<Siente>) => {
+      const c = tras(e);
+      let suma = 0;
+      for (let i = 0; i < 240; i++) {
+        c.avanzar(1 / 60, { ...quieto, ...e });
+        suma += c.baja ** 2;
+      }
+      return Math.sqrt(suma / 240);
+    };
+    const [lento, medio, rapido] = [14, 42, 75].map((velMs) => tiembla({ velMs }));
+    expect(medio).toBeGreaterThan(1.5 * lento!);
+    expect(rapido).toBeGreaterThan(1.5 * medio!);
+    expect(tiembla({ velMs: 42, gastado: 3 })).toBeGreaterThan(1.2 * medio!);
+  });
   it('quieta para quien se marea, y busca la salida de la curva', () => {
     const c = tras({ ejeG: 1, ladoG: 1, carga: 1.5 }, 0);
     expect(Math.hypot(c.x, c.y, c.z)).toBeLessThan(1e-9);

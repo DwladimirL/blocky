@@ -9,6 +9,7 @@ import { Cabeza } from './cabeza';
 import { Cabina, OJO, materiales, type Materiales } from './cabina';
 import { Chasis } from './chasis';
 import { CAPA_CERCA, GIRA_CIELO, HACIA_EL_SOL, type Mundo } from './mundo';
+import { Rastro } from './rastro';
 import type { Escala, Lectura } from './relojes';
 import { ORILLA_M } from './terreno';
 
@@ -27,23 +28,27 @@ interface Nivel {
   sombra: number;
   sombraCabina: number;
   matas: boolean;
+  /** Nubes de humo y de tierra, como mucho. */
+  nubes: number;
 }
 /** En una pantalla grande y fina, el lienzo con bordes suaves pasaría de lo que una tablet presta de memoria. */
 const PUNTOS_MAX = 4.6e6;
 /** De más a menos. Si la máquina no alcanza, se baja de uno en uno. */
 export const NIVELES: readonly Nivel[] = [
-  { puntos: 2, mundo: 1, bordes: 4, corrido: 10, espejos: 2, sombra: 2048, sombraCabina: 2048, matas: true },
-  { puntos: 1.5, mundo: 1, bordes: 4, corrido: 8, espejos: 3, sombra: 2048, sombraCabina: 2048, matas: true },
-  { puntos: 1.25, mundo: 0.85, bordes: 4, corrido: 6, espejos: 4, sombra: 2048, sombraCabina: 1024, matas: true },
-  { puntos: 1, mundo: 0.8, bordes: 2, corrido: 0, espejos: 8, sombra: 1024, sombraCabina: 1024, matas: false },
+  { puntos: 2, mundo: 1, bordes: 4, corrido: 10, espejos: 2, sombra: 2048, sombraCabina: 2048, matas: true, nubes: 240 },
+  { puntos: 1.5, mundo: 1, bordes: 4, corrido: 8, espejos: 3, sombra: 2048, sombraCabina: 2048, matas: true, nubes: 200 },
+  { puntos: 1.25, mundo: 0.85, bordes: 4, corrido: 6, espejos: 4, sombra: 2048, sombraCabina: 1024, matas: true, nubes: 120 },
+  { puntos: 1, mundo: 0.8, bordes: 2, corrido: 0, espejos: 8, sombra: 1024, sombraCabina: 1024, matas: false, nubes: 60 },
 ];
 export type Calidad = 'auto' | 'alta' | 'media' | 'baja';
 const DE_CALIDAD: Record<Exclude<Calidad, 'auto'>, number> = { alta: 0, media: 2, baja: 3 };
 
+/** Lo que gira el volante por cada vuelta de las ruedas de adelante. */
+export const VUELTA_VOLANTE = 13;
 /** Lo que la cámara tarda en cerrar: de ahí lo corrido que se ve todo. */
 const OBTURADOR_S = 1 / 95;
 const EXPOSICION = 0.87;
-const CAMPO = { quieto: 58, rapido: 69, porG: 3.2 };
+const CAMPO = { quieto: 58, rapido: 69, porG: 1.6 };
 /** Dónde queda el motor en el carro, y lo más que puede ocupar: los muy grandes se encogen para caber. */
 const MOTOR = { z: 1.43, bajo: 0.2, ancho: 0.84, alto: 0.72, largo: 0.92, escala: 0.122 } as const;
 
@@ -90,6 +95,7 @@ export class Dibujo {
   readonly cabeza: Cabeza;
   private readonly M: Materiales;
   private readonly chasis: Chasis;
+  private readonly rastro: Rastro;
   private readonly sitioMotor = new THREE.Group();
   private readonly escena = new THREE.Scene();
   private readonly sol = new THREE.DirectionalLight('#ffe6c2', 4.2);
@@ -133,6 +139,8 @@ export class Dibujo {
     this.cabina = new Cabina(escala, this.M, pista, this.espejos.map((e) => e.t.texture));
     this.chasis = new Chasis(radioRuedaM);
     this.cabeza = new Cabeza(pista);
+    this.rastro = new Rastro(mundo);
+    mundo.escena.add(this.rastro.grupo);
     const { escena, sol, foco } = this;
     escena.environment = mundo.entorno;
     sol.castShadow = true;
@@ -202,6 +210,7 @@ export class Dibujo {
       s.map?.dispose();
       s.map = null;
     }
+    this.rastro.caben = q.nubes;
     if (q.matas) this.camara.layers.enable(CAPA_CERCA);
     else this.camara.layers.disable(CAPA_CERCA);
     this.hayPrevia = false;
@@ -264,12 +273,13 @@ export class Dibujo {
     const ejeG = (k.marcha.atras ? -1 : 1) * k.marcha.tren.empujeG;
     const arrastraMs = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);
     const sucio = k.raspa ? 1 : k.piso === 'pasto' ? 0.9 : k.piso === 'piano' ? 0.5 : 0;
-    this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1 }, d.movimiento);
+    this.cabeza.avanzar(dt, { ejeG, ladoG: k.ladoG, carga: k.carga, velMs: v, cabeceo: k.peso.cabeceo, ladeo: k.peso.ladeo, sM: k.sM, xM: k.xM, desvia: k.desvia, arrastraMs, abs: k.abs ? 1 : 0, sucio: sucio * Math.min(1, k.rapidezMs / 10), duro: k.carro.resorteHz / 2.1, gastado: k.punto.gastado }, d.movimiento);
     this.ponerCarro(k);
+    this.rastro.cuadro(dt, k);
     this.ponerOjo(d);
 
     // — Las piezas que se mueven —
-    cabina.cuadro(dt, k.ruedasRad * 13, d.lectura);
+    cabina.cuadro(dt, k.ruedasRad * VUELTA_VOLANTE, d.lectura);
     if ((this.escribe -= dt) <= 0) {
       this.escribe = 0.09;
       const q = this.pista.punto(k.sM);
@@ -367,12 +377,14 @@ export class Dibujo {
   saltar(): void {
     this.hayPrevia = false;
     this.cabeza.calmar();
+    this.rastro.saltar();
   }
 
   soltar(): void {
     this.p.motor.removeFromParent();
     this.cabina.soltar();
     this.chasis.soltar();
+    this.rastro.soltar();
     this.final.dispose();
     this.cuadroEntero.dispose();
     this.rt?.depthTexture?.dispose();

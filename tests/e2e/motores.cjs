@@ -291,8 +291,12 @@ async function nueva(navegador, viewport, mas = {}) {
     const frio = await grados();
     await p.keyboard.press('KeyG');
     await p.keyboard.press('KeyF');
-    await p.waitForTimeout(9000);
-    const caliente = await grados();
+    // Se espera al calor y no al reloj: sin tarjeta gráfica el motor va a menos de la mitad de su tiempo.
+    let caliente = frio;
+    for (let i = 0; i < 60 && caliente <= frio + 300; i++) {
+      await p.waitForTimeout(500);
+      caliente = await grados();
+    }
     afirmar(caliente > frio + 300, `con carga, el escape se calienta (${frio} → ${caliente} °C)`);
     await p.keyboard.press('KeyF');
     await p.keyboard.press('KeyL');
@@ -322,7 +326,8 @@ async function nueva(navegador, viewport, mas = {}) {
     await p.fill('#c-embragueDiscos', '1');
     afirmar((await p.textContent('#tm-aguante')).includes('patina'), 'avisa de que un embrague chico patina con un V24');
     await p.keyboard.press('KeyT');
-    await p.waitForSelector('#tm-roto', { state: 'visible', timeout: 25000 });
+    // Son unos 9 s del motor, 100 cuadros: sin tarjeta gráfica el V24 va a 3 o 4 por segundo y tarda cerca de medio minuto.
+    await p.waitForSelector('#tm-roto', { state: 'visible', timeout: 60000 });
     afirmar(/transmisión/.test(await p.textContent('#tm-que')), `y al salir a fondo truena: «${await p.textContent('#tm-causa')}»`);
     await p.screenshot({ path: path.join(CAPTURAS, 'motores-caja-rota.png') });
     await p.keyboard.press('KeyR');
@@ -412,6 +417,12 @@ async function nueva(navegador, viewport, mas = {}) {
       await p.keyboard.up('KeyW');
       afirmar(await pasa(() => document.querySelector('#mj-gas').textContent === '0 %', 5000), 'perder el foco suelta el gas');
       await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar.png') });
+      await p.keyboard.down('KeyA');
+      const tapado = await pasa(() => !document.querySelector('#mj-tapado').hidden && /^[\dNR] *\d+ km\/h$/.test(document.querySelector('#mj-tapado').textContent), 10000);
+      await p.screenshot({ path: path.join(CAPTURAS, 'motores-manejar-girado.png') });
+      await p.keyboard.up('KeyA');
+      // Al soltar, la ayuda endereza el carro hacia el otro lado antes de dejar quieto el volante: son unos veinticinco cuadros.
+      afirmar(tapado && (await pasa(() => document.querySelector('#mj-tapado').hidden, 45000)), 'con el volante muy girado, la marcha y la velocidad salen aparte, y se van al enderezarlo');
       await p.keyboard.press('KeyB');
       await p.keyboard.press('KeyB');
       afirmar(await pasa(() => !document.querySelector('#mj-mini').hidden && document.querySelector('[data-k=motor]').getAttribute('aria-pressed') === 'true', 5000), 'B pasa por «Sin carrocería» hasta «Motor», con sus relojes aparte');
