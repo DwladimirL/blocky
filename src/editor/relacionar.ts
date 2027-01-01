@@ -377,10 +377,18 @@ function losQueVanConElla(grafo: GrafoVehiculo, def: BuscarDef, relaciones: read
   return grupos;
 }
 
-/** Quién se mueve de las dos que se tocaron: la primera, salvo que ya esté armada. */
-export function quienSeMueve(grafo: GrafoVehiculo, def: BuscarDef, primera: Referencia, segunda: Referencia): { ok: true; a: Referencia; b: Referencia } | { ok: false; codigo: 'quietas' | 'misma-pieza'; motivo: string } {
+type QuienSeMueve = { ok: true; a: Referencia; b: Referencia } | { ok: false; codigo: 'quietas' | 'misma-pieza'; motivo: string };
+/** Quién se mueve de las dos que se tocaron: la primera, salvo que ya esté armada. Dos ya unidas a un mecanismo que se mueve se pueden acercar moviéndolo entero. */
+export function quienSeMueve(grafo: GrafoVehiculo, def: BuscarDef, primera: Referencia, segunda: Referencia): QuienSeMueve {
+  const r = cualDeLasDos(grafo, def, primera, segunda);
+  if (r.ok || primera.pieza === segunda.pieza) return r;
+  const flojo = aflojar(grafo, def, grafo.relaciones ?? [])?.grafo;
+  const otra = flojo && cualDeLasDos(flojo, def, primera, segunda, nucleoUnido(grafo, def));
+  return otra?.ok ? otra : r;
+}
+function cualDeLasDos(grafo: GrafoVehiculo, def: BuscarDef, primera: Referencia, segunda: Referencia, nucleo: Uid | null = null): QuienSeMueve {
   if (primera.pieza === segunda.pieza) return { ok: false, codigo: 'misma-pieza', motivo: 'Las dos son de la misma pieza. Toca algo de otra.' };
-  const quietas = [primera, segunda].map((r) => estaQuieta(grafo, def, r.pieza));
+  const quietas = [primera, segunda].map((r) => (nucleo !== null && loQueSeAcomoda(grafo, r.pieza).includes(nucleo)) || estaQuieta(grafo, def, r.pieza));
   if (quietas[0] && quietas[1]) return { ok: false, codigo: 'quietas', motivo: 'Las dos ya están armadas. Toca primero la pieza que quieres mover.' };
   if (loQueSeAcomoda(grafo, primera.pieza).includes(segunda.pieza)) return { ok: false, codigo: 'misma-pieza', motivo: 'Esas dos ya van unidas. Sepáralas para acomodar una con la otra.' };
   return quietas[0] ? { ok: true, a: segunda, b: primera } : { ok: true, a: primera, b: segunda };
@@ -648,11 +656,57 @@ function unidaQueEstorba(grafo: GrafoVehiculo, def: BuscarDef, relaciones: reado
   return null;
 }
 
+// — El mecanismo ya unido —
+
 /**
- * Resuelve con `relaciones` (la última es la que se pide ahora) y arma el vehículo como queda. `desde`: desde dónde se busca. `centrar`: la última, además, con sus medios juntos si cabe.
- * O quedan en su sitio todas las relacionadas, o no se mueve nada y se dice qué lo impide.
+ * El vehículo sin las uniones que giran o deslizan y que acompañan a un «Mismo eje» que se cumple: la relación sujeta lo mismo que la unión, así que se puede acomodar todo sin ella y volver a
+ * ponerla donde quedó. null si no hay ninguna.
+ */
+function aflojar(grafo: GrafoVehiculo, def: BuscarDef, relaciones: readonly RelacionPosicion[]): { grafo: GrafoVehiculo; quitadas: Union[] } | null {
+  const movil = (u: Union) => u.tipo !== 'fija' && u.conector !== undefined && !u.rota;
+  if (!relaciones.length || !grafo.uniones.some(movil)) return null;
+  const estados = estadoDeRelaciones(grafo, def, relaciones);
+  const pareja = (u: Union | RelacionPosicion) => [u.a.pieza, u.b.pieza].sort().join('|');
+  const sujetas = new Set(relaciones.filter((r) => r.tipo === 'concentrica' && estados.get(r.id) === 'cumple').map(pareja));
+  const quitadas = grafo.uniones.filter((u) => movil(u) && sujetas.has(pareja(u)));
+  return quitadas.length ? { grafo: { ...grafo, uniones: grafo.uniones.filter((u) => !quitadas.includes(u)) }, quitadas } : null;
+}
+/** Vuelve a poner las uniones aflojadas, en el mismo orden y con su nombre, donde quedaron sus piezas. null si alguna ya no coincide: entonces no vale. */
+function apretar(antes: GrafoVehiculo, flojo: GrafoVehiculo, def: BuscarDef, quitadas: readonly Union[], movidas: ReadonlyMap<Uid, Pose>): GrafoVehiculo | null {
+  const puestas = new Map(flojo.uniones.map((u) => [u.uid, u]));
+  for (const u of quitadas) {
+    if (!movidas.has(u.a.pieza) && !movidas.has(u.b.pieza)) {
+      puestas.set(u.uid, u);
+      continue;
+    }
+    const nueva = unionQueCierra(flojo, def, u.b.pieza, u.a.pieza)?.find((x) => x.tipo === u.tipo);
+    if (!nueva) return null;
+    puestas.set(u.uid, { ...nueva, uid: u.uid, ...(u.viva ? { viva: true as const } : {}) });
+  }
+  return { ...flojo, uniones: antes.uniones.map((u) => puestas.get(u.uid)!) };
+}
+
+/**
+ * Resuelve con `relaciones` (la última es la que se pide ahora) y arma el vehículo como queda. Si con las uniones puestas no llega, prueba moviendo el mecanismo ya unido: gira el cigüeñal y
+ * la biela hasta recibir el pistón, y siguen unidos.
  */
 function llevarASuSitio(grafo: GrafoVehiculo, def: BuscarDef, relaciones: RelacionPosicion[], pieza: Uid, desde: GrafoVehiculo, centrar: Centrar = 'no'): Llevada | NoSePuede {
+  const r = llevarTalCual(grafo, def, relaciones, pieza, desde, centrar);
+  if (r.ok && !r.aviso) return r;
+  const flojo = aflojar(grafo, def, relaciones.slice(0, -1));
+  if (!flojo) return r;
+  const s = llevarTalCual(flojo.grafo, def, relaciones, pieza, { ...desde, uniones: flojo.grafo.uniones }, centrar);
+  // Lo que sostiene al vehículo no se mueve por esto.
+  if (!s.ok || s.aviso || s.poses.has(nucleoUnido(grafo, def)!)) return r;
+  const g = apretar(grafo, s.grafo, def, flojo.quitadas, s.poses);
+  return g ? { ...s, grafo: g, libertad: libertadDe(g, def, pieza) } : r;
+}
+
+/**
+ * Lo mismo con las uniones como están. `desde`: desde dónde se busca. `centrar`: la última, además, con sus medios juntos si cabe. O quedan en su sitio todas las relacionadas, o no se mueve
+ * nada y se dice qué lo impide.
+ */
+function llevarTalCual(grafo: GrafoVehiculo, def: BuscarDef, relaciones: RelacionPosicion[], pieza: Uid, desde: GrafoVehiculo, centrar: Centrar): Llevada | NoSePuede {
   const mueve = loQueSeAcomoda(grafo, pieza);
   // Una que ya no se cumplía (se movió a mano) no estorba a la nueva: sigue marcada como «choca».
   const estados = estadoDeRelaciones(grafo, def, relaciones.slice(0, -1));

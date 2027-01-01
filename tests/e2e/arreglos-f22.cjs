@@ -437,13 +437,33 @@ async function probar(nav, t) {
     await unirAqui('m2');
     await tecla('Escape');
     await hacer(P);
-    const antes = JSON.stringify((await grafo()).piezas);
+    // BL-VR-54: el cigüeñal y la biela, ya unidos, giran hasta recibir el pistón, y el bloque no se mueve.
+    const antes = await grafo();
     await relacionar(...V);
     const dicho = await leer('.bl-relacionar');
-    afirmar(/Biela ya está unida.*Suelta esa pieza/.test(dicho) && !/enderezarla/.test(dicho), `A1: con la biela unida e inclinada dice qué soltar: ${dicho.slice(0, 260)}`);
+    afirmar(!/No se puede|ya está unida/.test(dicho), `A1: con la biela unida e inclinada también se puede: ${dicho.slice(0, 200)}`);
     await foto('A1-biela-inclinada');
-    for (let i = 0; i < 3; i++) await tecla('Escape');
-    afirmar(JSON.stringify((await grafo()).piezas) === antes, 'A1: y no se movió nada');
+    await guardar();
+    await tocar('[data-prueba="relacionar-listo"]');
+    const luego = await grafo();
+    const de = (g, uid) => JSON.stringify(g.piezas.find((p) => p.uid === uid));
+    afirmar(de(antes, 'm1') === de(luego, 'm1') && de(antes, 'm2') !== de(luego, 'm2') && luego.uniones.length === antes.uniones.length, 'A1: gira el cigüeñal unido, sigue unido y el bloque queda quieto');
+    await elegir('m1');
+    const pide = await leer('.bl-guia');
+    afirmar(/Unir aquí/.test(pide) && !/Falta la culata/.test(pide), `D3: la guía pide unir antes que la culata: ${pide.slice(0, 160)}`);
+    // El pistón ya está dentro del bloque: se mira a través de él.
+    if (!(await ve('[data-prueba="seccion-ver"]'))) await tocar('.bl-stats__titulo');
+    if (!(await ve('[data-prueba="ver-transparente"]'))) await tocar('[data-prueba="seccion-ver"]');
+    await tocar('[data-prueba="ver-transparente"]');
+    await panelDe('m4');
+    const aLaVista = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-prueba="unir-aqui"], [data-guia="unir-aqui"]')].some((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }),
+    );
+    afirmar(aLaVista, 'D3: con el pistón elegido, un «Unir aquí» se ve sin deslizar');
+    await foto('D3-panel');
   });
 
   await parte('H2', async () => {
