@@ -499,3 +499,65 @@ export function carbono(): THREE.Texture {
     }),
   );
 }
+
+/** Dónde va cada parte del guante en su lámina: desde dónde y cuánto mide, a lo ancho y a lo alto. */
+export const GUANTE = { dorso: [0, 0, 0.5, 0.5], dedo: [0.5, 0, 0.5, 0.5], pulgar: [0, 0.5, 0.5, 0.5], puno: [0.5, 0.5, 0.25, 0.5], liso: [0.75, 0.5, 0.25, 0.5] } as const;
+/** El guante: el lomo de tela clara, la palma de ante oscuro, sus costuras, los pliegues de cada nudillo y la sombra donde dos dedos se juntan. `hilo`: el color de las puntadas. */
+export function guante(hilo: string): { mapa: THREE.Texture; normal: THREE.Texture } {
+  const W = 512;
+  const mota = ruido(W, W, 64, semilla(29), 2);
+  const alto = new Float32Array(W * W);
+  const c = new THREE.Color(hilo).lerp(new THREE.Color('#9aa0a8'), 0.35);
+  const PUNTADA = [c.r, c.g, c.b].map((v) => 255 * v ** (1 / 2.2));
+  const loma = (x: number, en: number, w: number) => Math.max(0, 1 - ((x - en) / w) ** 2);
+  const entre = (a: number, b: number, x: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+  /** Una costura a `d` del centro, a lo largo de `l`: se hunde, y encima lleva sus puntadas. */
+  const cose = (d: number, l: number, cada: number): [number, number] => [-0.9 * loma(d, 0, 0.022), Math.abs(d) < 0.012 && (l * cada) % 1 < 0.58 ? 1 : 0];
+  const mapa = puntos(W, W, (i, d, k) => {
+    const u = ((i % W) + 0.5) / W;
+    const v = 1 - (Math.floor(i / W) + 0.5) / W;
+    const parte = v < 0.5 ? (u < 0.5 ? 'dorso' : 'dedo') : u < 0.5 ? 'pulgar' : u < 0.75 ? 'puno' : 'liso';
+    const [x0, y0, w, h] = GUANTE[parte];
+    const [a, b] = [(u - x0) / w, (v - y0) / h];
+    // De 0, en medio del lomo, a 1, en medio de la palma.
+    const palma = 2 * Math.abs(((a - { dorso: 0, dedo: 0.5, pulgar: 0.75, puno: 0, liso: 0 }[parte] + 1.5) % 1) - 0.5);
+    const tejido = 0.16 * Math.sin(u * W * 0.9) * Math.sin(v * W * 0.9) + 0.35 * (mota[i]! - 0.5);
+    let [z, hila, claro, sombra] = [tejido, 0, 1 - entre(0.5, 0.52, palma), 1];
+    const suma = ([s, t]: [number, number]) => {
+      z += s;
+      hila = Math.max(hila, t);
+    };
+    if (parte === 'dedo' || parte === 'pulgar') {
+      suma(cose(palma - 0.5, b, parte === 'dedo' ? 34 : 26));
+      // Los pliegues de los dos nudillos, solo en el lomo; y la yema, reforzada.
+      for (const en of parte === 'dedo' ? [0.36, 0.66] : [0.56]) for (const s of [-0.028, 0, 0.028]) z -= 0.9 * loma(b, en + s, 0.011) * (1 - entre(0.3, 0.46, palma));
+      const yema = parte === 'dedo' ? 0.84 : 0.8;
+      if (claro) suma(cose((b - yema - 0.05 * palma) * 1.4, a, 22));
+      claro *= 1 - entre(yema, yema + 0.01, b - 0.05 * palma);
+      // Pegado a la palma y donde un dedo toca al otro entra menos luz.
+      sombra = (0.5 + 0.5 * entre(0, parte === 'dedo' ? 0.14 : 0.25, b)) * (parte === 'dedo' ? 1 - 0.45 * loma(palma, 0.5, 0.24) : 1 - 0.3 * entre(0.35, 0.8, palma));
+    } else if (parte === 'dorso') {
+      suma(cose(palma - 0.56, b, 30));
+      claro = 1 - entre(0.56, 0.58, palma);
+      // Tres costuras que bajan de entre los dedos y se juntan hacia la muñeca; el lomo, acolchado entre ellas.
+      const ancho = Math.sin(a * 2 * Math.PI);
+      if (palma < 0.5) for (const s of [-0.5, 0, 0.5]) if (b > 0.3) suma(cose((ancho - s * (1.15 - 0.55 * b)) * 0.5, b, 30));
+      z += 0.5 * claro * Math.cos(ancho * (1 + 0.9 * b) * 2 * Math.PI) ** 2;
+      // Los pliegues de la muñeca.
+      for (const en of [0.86, 0.91, 0.96]) z -= 0.8 * loma(b, en + 0.012 * Math.sin(a * 19), 0.016);
+      sombra = (1 - 0.35 * entre(0.4, 0.9, palma)) * (1 - 0.25 * entre(0.8, 1, b));
+    } else if (parte === 'puno') {
+      // El resorte del puño, en canales; y su dobladillo.
+      z += b < 0.82 ? 0.7 * Math.abs(Math.sin(a * 46 * Math.PI)) : 0;
+      if (b > 0.8) suma(cose(b - 0.84, a, 60));
+      claro = b < 0.82 ? 0.45 : 0.8;
+      sombra = 0.7 + 0.3 * entre(0, 0.25, b);
+    } else claro = 1;
+    alto[i] = z;
+    const t = (1 + 0.22 * (mota[i]! - 0.5) + 0.2 * Math.min(0, z)) * sombra;
+    const suyo = [50 + 74 * claro, 52 + 77 * claro, 57 + 80 * claro];
+    for (let q = 0; q < 3; q++) d[k + q] = hila ? PUNTADA[q]! * sombra : suyo[q]! * t;
+    d[k + 3] = 255;
+  });
+  return { mapa: tex(mapa, true, false), normal: tex(relieve(alto, W, W, 0.9), false, false) };
+}

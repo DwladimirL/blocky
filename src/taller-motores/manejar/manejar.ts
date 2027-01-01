@@ -565,6 +565,7 @@ export class Manejar {
       ${grupo('movimiento', 'Movimiento de la cabeza', this.nota('movimiento'), [['todo', 'Normal'], ['poco', 'Poco'], ['nada', 'Quieta']])}
       ${grupo('moriste', 'Choque muy fuerte', this.nota('moriste'), [['true', '«Moriste»'], ['false', 'Solo la sacudida']])}
       ${grupo('fantasma', 'Vuelta fantasma', this.nota('fantasma'), [['true', 'Sí'], ['false', 'No']])}
+      ${grupo('colgante', 'Colgante del espejo', this.nota('colgante'), [['true', 'Sí'], ['false', 'No']])}
       ${grupo('cuenta', 'Cuenta regresiva', this.nota('cuenta'), [['true', 'Sí'], ['false', 'No']])}
       ${desliza('enfoque', 'Enfoque de la vista', a.enfoque, 'Nítido y quieto donde miras; hacia las orillas se pierde detalle y se nota más lo que tiembla el carro. Crece con la velocidad. 0 % deja todo nítido.')}
       ${grupo('calidad', 'Calidad del dibujo', this.nota('calidad'), [['auto', 'Automática'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']])}
@@ -607,6 +608,7 @@ export class Manejar {
     }
     if (k === 'moriste') return a.moriste ? 'De frente o durísimo te desmayas, y despiertas en la pista. El carro no se daña y el tiempo de la vuelta sigue corriendo.' : 'La baranda solo te para, por fuerte que pegues.';
     if (k === 'fantasma') return a.fantasma ? 'El carro de tu mejor vuelta con este motor corre contigo, transparente. Sale desde la segunda vuelta.' : 'Corres solo; el tiempo contra tu mejor vuelta sigue arriba.';
+    if (k === 'colgante') return a.colgante ? 'Un pistón chico que se mece con lo que jala el carro: se ven las g sin leerlas.' : 'El espejo, solo.';
     if (k === 'cuenta') return a.cuenta ? 'Antes de salir: tres, dos, uno. El motor se puede acelerar en neutral. Con R, o tocando el número, sales ya.' : 'Sales en cuanto enciende.';
     if (k === 'movimiento') return a.movimiento === 'nada' ? 'Para quien se marea: ni se mece ni corre la imagen con la velocidad.' : 'Se va para atrás al acelerar y hacia afuera en la curva.';
     const va = this.segundos > 2 ? ` Venía a ${Math.round(1 / this.entre)} cuadros por segundo.` : '';
@@ -621,7 +623,7 @@ export class Manejar {
       if (k === 'volumen') this.casa.volumen(v);
       else a[k as Ruidos | 'raton' | 'enfoque' | keyof typeof DEL_MANDO] = v;
       i.nextElementSibling!.textContent = `${i.value} %`;
-    } else Object.assign(a, { [k]: k === 'automatica' || k === 'moriste' || k === 'fantasma' || k === 'cuenta' || k === 'vibra' || k === 'gatillos' ? i.value === 'true' : i.value });
+    } else Object.assign(a, { [k]: k === 'automatica' || k === 'moriste' || k === 'fantasma' || k === 'cuenta' || k === 'colgante' || k === 'vibra' || k === 'gatillos' ? i.value === 'true' : i.value });
     if (k === 'calidad') this.escogerNivel();
     if (k === 'manejo') this.decir('');
     if (k === 'vibra' || k === 'gatillos') void this.conMando(k);
@@ -684,7 +686,7 @@ export class Manejar {
     const { calidad } = this.ajustes;
     const tarda = (n: number) => {
       d.ponerNivel(n);
-      return d.tarda({ carro: this.carro!, lectura: this.lectura(), modo: this.modo, lado: this.lado, movimiento: 1, corrido: true, enfoque: 1 });
+      return d.tarda({ carro: this.carro!, lectura: this.lectura(), modo: this.modo, lado: this.lado, movimiento: 1, corrido: true, colgante: true, enfoque: 1 });
     };
     let cuesta: number | undefined;
     d.ponerParte(1);
@@ -873,7 +875,7 @@ export class Manejar {
     if (!d || !carro || this.cargando) return;
     const mueve = this.casa.calma() ? 0 : CUANTO_MUEVE[this.ajustes.movimiento];
     const lectura = this.lectura();
-    d.cuadro(this.pausa ? 0 : dt, { carro, lectura, modo: this.modo, lado: this.lado, movimiento: mueve, corrido: mueve > 0 && !this.pausa, enfoque: this.ajustes.enfoque, desmayo: this.ido.activo ? this.ido.ve() : null, fantasma: this.iba && { ...this.iba, raya: META_M } });
+    d.cuadro(this.pausa ? 0 : dt, { carro, lectura, modo: this.modo, lado: this.lado, movimiento: mueve, corrido: mueve > 0 && !this.pausa, enfoque: this.ajustes.enfoque, colgante: this.ajustes.colgante, desmayo: this.ido.activo ? this.ido.ve() : null, fantasma: this.iba && { ...this.iba, raya: META_M } });
     if (this.pausa) return;
     this.vigilar(dt);
     this.parcial.s -= dt;

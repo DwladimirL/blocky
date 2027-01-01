@@ -115,6 +115,8 @@ export interface CuadroManejo {
   corrido: boolean;
   /** Cuánto se pierden el detalle y la quietud hacia las orillas: 0 nada, 1 lo normal, 2 el doble. */
   enfoque: number;
+  /** Si del espejo cuelga algo. */
+  colgante: boolean;
   /** «Moriste»: lo que se le va la vista; `null` si está despierto. */
   desmayo?: Vista | null;
   /** Por dónde va el carro de la mejor vuelta, y a cuántos metros está la raya; `null`, no se ve. */
@@ -350,7 +352,7 @@ export class Dibujo {
     this.ponerOjo(d);
 
     // — Las piezas que se mueven —
-    cabina.cuadro(dt, this.volante.avanzar(dt, { giro: k.ruedasRad * VUELTA_VOLANTE, flojo: k.flojo, velMs: v }, d.movimiento), d.lectura);
+    cabina.cuadro(dt, this.volante.avanzar(dt, { giro: k.ruedasRad * VUELTA_VOLANTE, flojo: k.flojo, velMs: v }, d.movimiento), d.lectura, { ladoG: k.ladoG, ejeG, brincoG: k.carga - 1, cuesta: this.pista.punto(k.sM).cuesta, giraRadS: k.giraRadS, cuanto: d.movimiento, cuelga: d.colgante });
     if ((this.escribe -= dt) <= 0) {
       this.escribe = 0.09;
       const q = this.pista.punto(k.sM);
@@ -388,6 +390,7 @@ export class Dibujo {
     const pega = mundo.luz[((Math.round((k.sM + 0.6) / this.pista.cadaM) % n) + n) % n]!;
     this.luz += (pega - this.luz) * Math.min(1, dt * Math.max(6, v * 1.1));
     r.toneMappingExposure = this.pupila.avanzar(dt, this.luz);
+    if (d.movimiento > 0) mundo.hora.value += dt;
     r.shadowMap.needsUpdate = mundo.acercar(carroV, this.T);
     const q = NIVELES[this.nivel]!;
     // Al empezar, los tres de una vez: un espejo negro se nota.
