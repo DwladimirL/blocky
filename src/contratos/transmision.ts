@@ -572,8 +572,8 @@ export interface MotorDeTransmision {
    * paso del cálculo (`PASOS_TRANSMISION`) lo llama una vez en vez de `parNm`. `parNm` sigue dando el par de la curva, para la hoja y las estimaciones, y no lo adelanta.
    */
   llevar?: (dtS: number, rpm: number, e: EntradaDeMotorVivo) => number;
-  /** Las vueltas desde las que conviene que agarre el acople al salir, en rpm. Ausente: las de siempre, cerca de la marcha lenta. */
-  rpmAgarre?: number;
+  /** Las vueltas desde las que conviene que agarre el acople al salir, en rpm. Ausente: las de siempre, cerca de la marcha lenta. Cambia con el gas y las vueltas: se lee en cada paso. */
+  readonly rpmAgarre?: number;
 }
 
 /** F24 (D-204): lo que un motor vivo necesita saber en cada paso. Sin importarla del taller de motores: quien arma el motor la traduce a la suya. */
