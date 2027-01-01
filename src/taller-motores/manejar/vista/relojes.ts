@@ -3,6 +3,7 @@
 import { llevaCompresor, llevaTurbo, type ConfigMotor } from '../../modelo';
 import { HP_POR_KW, type ResultadoMotor } from '../../calculo';
 import { resisteN } from '../../tren-motriz';
+import { diceAgarre } from '../despeja';
 import { lienzo } from './texturas';
 
 export type EstiloReloj = 'clasico' | 'americano' | 'aluminio';
@@ -222,14 +223,15 @@ export function cuadroVivo(x: Lapiz, H: number, e: Escala, d: Lectura): void {
   x.textAlign = 'center';
   x.textBaseline = 'middle';
   dice(d.marcha, H * CENTRO.izq, y + R * 0.56, F('600', R * 0.46), d.rpm > e.potenciaRpm ? '#ff5a48' : undefined);
-  dice(String(Math.round(d.kmh)), H * CENTRO.der, y + R * 0.5, F('600', R * 0.33));
-  dice('km/h', H * CENTRO.der, y + R * 0.68, F('500', R * 0.095), undefined, 0.65);
+  dice(String(Math.round(d.kmh)), H * CENTRO.der, y + R * 0.47, F('600', R * 0.45));
+  dice('km/h', H * CENTRO.der, y + R * 0.74, F('500', R * 0.095), undefined, 0.65);
   x.textBaseline = 'alphabetic';
   const g = H * 0.105;
   if (e.bar) chico(x, H, H * 0.345, g, { v: Math.max(0, d.bar), max: e.bar * 1.2, rotulo: `bar de ${e.soplador === 'turbo' ? 'turbo' : 'soplo'}`, texto: coma(Math.max(0, d.bar), 1), color: '#5fc4ff', caliente: e.bar * 1.02 });
   else {
     dice('Agarre', H, H * 0.28, F('500', H * 0.05), undefined, 0.7);
-    dice(`${Math.round(d.agarre)} %`, H, H * 0.385, F('600', H * 0.1));
+    const como = diceAgarre(d.agarre);
+    dice(como, H, H * 0.37, F('600', H * (como === 'bien' ? 0.07 : 0.085)), { bien: undefined, 'al límite': '#ffb11f', derrapa: '#ff5a48' }[como], como === 'bien' ? 0.75 : 1);
   }
   chico(x, H, H * 0.66, g, { v: d.aceiteC - 50, max: 100, rotulo: 'aceite', texto: `${Math.round(d.aceiteC)}°`, color: '#ffb11f', caliente: 80 });
   dice(`Agua ${Math.round(d.aguaC)} °C`, H, H * 0.9, F('500', H * 0.045), undefined, 0.65);
