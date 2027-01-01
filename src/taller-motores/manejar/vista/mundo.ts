@@ -3,7 +3,9 @@
 import * as THREE from 'three';
 import { PIANO_M } from '../carro';
 import { META_M } from '../cronometro';
-import type { Pista, PuntoPista } from '../pista';
+import { ANCHO_M, type Pista, type PuntoPista } from '../pista';
+import { marcas } from '../orilla';
+import { Senales } from './senales';
 import { BARRANCO_M, ORILLA_M, Terreno, enPista } from './terreno';
 import * as X from './texturas';
 
@@ -34,6 +36,34 @@ interface Tramo {
   centro: THREE.Vector3;
 }
 
+/**
+ * Lo que el asfalto lleva pintado y pegado, y que pasa rápido debajo del carro: la raya del centro, cortada y gastada; las juntas de brea de lado a lado; y las marcas de las frenadas, en pares, más y más
+ * negras hacia la curva. De lejos cada una se desvanece en vez de titilar: cuenta lo que cubre del punto.
+ */
+const DE_CERCA = `
+            { float l = ( 0.5 - vLargo.x ) * ${ANCHO_M.toFixed(1)}; float s = vLargo.y * ${X.MANCHAS_M.toFixed(1)};
+              float wl = max( fwidth( l ), 1e-4 ); float ws = max( fwidth( s ), 1e-4 );
+              float raya = clamp( ( 0.06 - abs( l ) ) / wl + 0.5, 0.0, 1.0 ) * min( 1.0, 0.12 / wl );
+              float corte = fract( s / 9.0 ) * 9.0;
+              raya *= smoothstep( 0.0, max( ws, 0.05 ), corte ) * ( 1.0 - smoothstep( 3.0, 3.0 + max( ws, 0.05 ), corte ) );
+              diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.61, 0.58 ), raya * clamp( 0.25 + 0.75 * mancha, 0.0, 0.9 ) );
+              float c = floor( s / 12.0 );
+              float donde = ( c + 0.15 + 0.7 * alAzar( vec2( c, 3.0 ) ) ) * 12.0;
+              float junta = clamp( ( 0.025 - abs( s - donde - 0.02 * sin( l * 2.3 + c ) ) ) / ws + 0.5, 0.0, 1.0 ) * min( 1.0, 0.05 / ws ) * step( 0.4, alAzar( vec2( c, 11.0 ) ) );
+              mancha *= 1.0 - 0.6 * junta; diffuseColor.rgb *= 1.0 - 0.6 * junta;
+              if ( vLargo.z > 0.01 ) {
+                float negro = 0.0;
+                for ( int i = 0; i < 3; i ++ ) {
+                  float k = float( i ); float celda = floor( s / 17.0 + k * 0.37 ); float az = alAzar( vec2( celda, 31.0 + 17.0 * k ) );
+                  float en = mix( -2.4, 2.4, alAzar( vec2( celda + 5.0, 7.0 + 13.0 * k ) ) ) + 0.01 * ( s - celda * 17.0 ) * ( az - 0.5 );
+                  float f = fract( s / 17.0 + k * 0.37 );
+                  float par = abs( abs( l - en ) - 0.79 );
+                  negro += step( az, vLargo.z * 1.3 ) * ( 1.0 - smoothstep( 0.09, 0.125 + wl, par ) ) * smoothstep( 0.0, 0.25, f ) * ( 1.0 - smoothstep( 0.82, 0.86, f ) );
+                }
+                negro = min( negro, 1.3 ) * ( 0.35 + 0.65 * vLargo.z ) * 0.85;
+                diffuseColor.rgb *= 1.0 - min( 0.72, negro ); mancha *= 1.0 - 0.5 * min( 1.0, negro );
+              } }`;
+
 /** Hacia dónde está el sol: la misma dirección que en la imagen del cielo. */
 export const GIRA_CIELO = 1.99;
 const SOL_RUMBO = 0.42;
@@ -46,6 +76,8 @@ export class Mundo {
   entorno: THREE.Texture | null = null;
   /** Cuánto sol llega a cada metro de la pista a la altura de los ojos: 1 a pleno sol, 0 bajo un árbol o en el túnel. */
   readonly luz: Float32Array;
+  /** Lo que se frena en cada metro: de ahí salen las marcas de goma que crecen hacia la curva. */
+  private readonly goma: Float32Array;
   private readonly tramos: Tramo[] = [];
   private readonly suelta: { dispose(): void }[] = [];
   private readonly q = {} as PuntoPista;
@@ -54,6 +86,7 @@ export class Mundo {
   constructor(readonly pista: Pista) {
     this.terreno = new Terreno(pista);
     this.luz = new Float32Array(pista.puntos).fill(1);
+    this.goma = marcas(pista);
   }
 
   private guarda<T extends { dispose(): void }>(x: T): T {
@@ -120,6 +153,9 @@ export class Mundo {
     this.puente(m);
     this.tunel(m);
     this.meta(m);
+    const senales = new Senales(this.pista, this.terreno, (s, l) => this.sobre(s, l));
+    this.suelta.push({ dispose: () => senales.soltar() });
+    escena.add(senales.grupo);
     this.bosque(arboles, largo);
     await respira(0.97);
     escena.traverse((o) => {
@@ -135,15 +171,15 @@ export class Mundo {
     const conManchas = (mat: THREE.MeshStandardMaterial, fuerza: number) => {
       mat.onBeforeCompile = (s) => {
         s.uniforms.manchas = { value: manchas };
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 largo;\nvarying vec2 vLargo;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvLargo = largo;');
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 largo;\nvarying vec3 vLargo;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvLargo = largo;');
         s.fragmentShader = s.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform sampler2D manchas;\nvarying vec2 vLargo;\nfloat mancha;')
+          .replace('#include <common>', '#include <common>\nuniform sampler2D manchas;\nvarying vec3 vLargo;\nfloat mancha;\nfloat alAzar( vec2 p ){ return fract( 52.9829189 * fract( dot( p, vec2( 0.06711056, 0.00583715 ) ) ) ); }')
           .replace(
             '#include <map_fragment>',
             `#include <map_fragment>
-            { float a = texture2D( manchas, vLargo ).r; float b = texture2D( manchas, vec2( 1.0 - vLargo.x, vLargo.y * 0.6137 + 0.37 ) ).r;
+            { float a = texture2D( manchas, vLargo.xy ).r; float b = texture2D( manchas, vec2( 1.0 - vLargo.x, vLargo.y * 0.6137 + 0.37 ) ).r;
               mancha = mix( 1.0, ( a * 2.0 ) * mix( 1.0, b * 2.0, 0.55 ), ${fuerza.toFixed(2)} );
-              diffuseColor.rgb *= mancha; }`,
+              diffuseColor.rgb *= mancha; }${fuerza < 1 ? '' : DE_CERCA}`,
           )
           // La brea y la goma son más lisas que la piedra: brillan un poco más.
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp( roughnessFactor - 0.34 * ( 1.0 - clamp( mancha, 0.3, 1.0 ) ), 0.3, 1.0 );');
@@ -210,7 +246,7 @@ export class Mundo {
 
   // — Lo que va pegado a la pista —
   /** Una cinta a lo largo: cada fila son los puntos que dé `fila`, de derecha a izquierda para que mire hacia arriba; `si` deja huecos. */
-  private cinta(g: THREE.Group, m: THREE.Material, a: number, b: number, fila: (s: number) => { p: [number, number, number][]; uv: [number, number][]; c?: [number, number, number][]; largo?: [number, number][] }, si: (s: number) => boolean = () => true, sombra = false): THREE.Mesh | null {
+  private cinta(g: THREE.Group, m: THREE.Material, a: number, b: number, fila: (s: number) => { p: [number, number, number][]; uv: [number, number][]; c?: [number, number, number][]; largo?: [number, number, number][] }, si: (s: number) => boolean = () => true, sombra = false): THREE.Mesh | null {
     const [P, U, C, L, I]: number[][] = [[], [], [], [], []];
     const filas = Math.max(1, Math.round((b - a) / FILA_M));
     let antes = false;
@@ -235,7 +271,7 @@ export class Mundo {
     q.setAttribute('position', new THREE.Float32BufferAttribute(P!, 3));
     q.setAttribute('uv', new THREE.Float32BufferAttribute(U!, 2));
     if (C!.length) q.setAttribute('color', new THREE.Float32BufferAttribute(C!, 3));
-    if (L!.length) q.setAttribute('largo', new THREE.Float32BufferAttribute(L!, 2));
+    if (L!.length) q.setAttribute('largo', new THREE.Float32BufferAttribute(L!, 3));
     q.setIndex(I!);
     q.computeVertexNormals();
     const o = new THREE.Mesh(q, m);
@@ -269,7 +305,8 @@ export class Mundo {
       const p: [number, number, number][] = [];
       const uv: [number, number][] = [];
       const c: [number, number, number][] = [];
-      const largo: [number, number][] = [];
+      const largo: [number, number, number][] = [];
+      const frena = this.goma[((Math.round(s) % this.goma.length) + this.goma.length) % this.goma.length]!;
       const sitio = pista.en(s);
       const bajoTecho = sitio.lugar === 'tunel';
       const oscuro = bajoTecho ? 0.62 + 0.18 * Math.cos((s * 2 * Math.PI) / 12) : 1;
@@ -283,7 +320,7 @@ export class Mundo {
         const v = (1.02 - goma + 0.1 * suave(3.7, 4.5, Math.abs(l)) + 0.06 * Math.sin(s * 0.043) + 0.05 * Math.sin(s * 0.13 + l)) * oscuro;
         p.push(this.sobre(s, l));
         uv.push([(0.5 - l / pista.anchoM) * ancho, s / vM]);
-        largo.push([0.5 - l / pista.anchoM, s / X.MANCHAS_M]);
+        largo.push([0.5 - l / pista.anchoM, s / X.MANCHAS_M, frena]);
         c.push([v * rojo, v * 0.997, v * azul]);
       }
       return { p, uv, c, largo };

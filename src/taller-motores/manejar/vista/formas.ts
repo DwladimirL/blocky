@@ -63,7 +63,8 @@ export const tubo = (pts: readonly THREE.Vector3[], r: number, n = 40, lados = 1
 export function costura(pts: readonly THREE.Vector3[], paso = 0.0085, r = 0.0011): THREE.BufferGeometry {
   const c = new THREE.CatmullRomCurve3([...pts]);
   const n = Math.floor(c.getLength() / paso);
-  const una = new THREE.CapsuleGeometry(r, paso * 0.55, 2, 5);
+  // Un palito de cuatro caras sin tapas: a medio metro de los ojos mide tres puntos de ancho y no se distingue de uno redondo.
+  const una = new THREE.CylinderGeometry(r, r, paso * 0.55 + 1.5 * r, 4, 1, true);
   const q = new THREE.Quaternion();
   const M = new THREE.Matrix4();
   const arriba = V3(0, 1, 0);

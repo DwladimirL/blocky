@@ -3,6 +3,19 @@
 import { Biquad, SUSURRO } from '../filtros';
 import type { GolpeSonido } from '../sintesis';
 
+/** Lo que sube o baja el motor según sus vueltas, contra su tope, en dB. Sin esto, a fondo sonaba igual de fuerte a media vuelta que arriba: el grito no llegaba. */
+const SUBE_DB = [[0.3, 0], [0.5, -2.2], [0.62, -1.4], [0.75, 0.6], [0.9, 2.8], [1, 3.8]] as const;
+/** Sin gas solo retiene: sube la mitad. */
+const SIN_GAS = 0.45;
+/** Cuántas veces más fuerte va el motor. `vueltas`: contra las de su tope; `gas`, de 0 a 1. */
+export function subeConVueltas(vueltas: number, gas: number): number {
+  let i = 1;
+  while (i < SUBE_DB.length - 1 && vueltas > SUBE_DB[i]![0]) i++;
+  const [[a, x], [b, y]] = [SUBE_DB[i - 1]!, SUBE_DB[i]!];
+  const db = x + (y - x) * Math.min(1, Math.max(0, (vueltas - a) / (b - a)));
+  return 10 ** ((db * (SIN_GAS + (1 - SIN_GAS) * gas)) / 20);
+}
+
 /** Lo más que cede el motor en esas notas, en dB, y en qué notas: donde cantan las llantas de adelante y las de atrás. */
 export const CEDE_DB = 7;
 const CEDE_HZ = [[760, 1.15], [1480, 1.25]] as const;

@@ -19,7 +19,10 @@ import { CARROS, carroDe, type Carro, type ClaveCarro } from './carros';
 import { Desmayo, mata, vaDerechoA } from './desmayo';
 import { Cronometro, META_M, contra, enOrden, enReloj, guardarVuelta, leerVueltas, type Vuelta } from './cronometro';
 import { GUIAS, conGuia, guiaVolante, type ClaveGuia } from './guia';
-import { AgarreATiempo } from './mezcla';
+import { AgarreATiempo, subeConVueltas } from './mezcla';
+import { orilla } from './orilla';
+import { Vecindad } from './pasa';
+import { Ritmo } from './ritmo';
 import { AL_MORIR, Vibra } from './vibra';
 import { MANEJOS, ORDEN_MANEJOS, acomodar, siente, type ModoManejo } from './modos';
 import { seOyeDesde } from './oye';
@@ -150,11 +153,11 @@ export class Manejar {
   private readonly ido = new Desmayo();
   private suena: 'hueso' | 'titulo' | null = null;
   private pisaba = true;
-  private lentos = 0;
   /** Lo que pasa entre un cuadro y otro, en promedio, y cuánto se lleva mirando. */
   private entre = 1 / 60;
   private segundos = 0;
-  private espera = 0;
+  private readonly ritmo = new Ritmo();
+  private vecindad: Vecindad | null = null;
   private pinta = 0;
   private antes: Record<string, string> = {};
   private fija: HTMLCanvasElement | null = null;
@@ -243,6 +246,7 @@ export class Manejar {
     if (m.estado === 'roto' || m.trenRoto) casa.reparar();
     const escala = escalaDe(c, casa.r());
     this.carro = new CarroEnPista(m, hecho.pista, c);
+    this.vecindad = new Vecindad(orilla(hecho.pista), hecho.pista.largoM);
     this.dibujo = new Dibujo(this.prestamo, hecho.mundo, hecho.pista, escala, c.radioRuedaM);
     this.fija = cuadroFijo(260, escala);
     this.reloj = new Cronometro(hecho.pista.largoM, leerVueltas(casa.almacen).get(c.nombre) ?? null);
@@ -641,31 +645,34 @@ export class Manejar {
       d.ponerNivel(n);
       return d.tarda({ carro: this.carro!, lectura: this.lectura(), modo: this.modo, lado: this.lado, movimiento: 1, corrido: true, enfoque: 1 });
     };
+    let cuesta: number | undefined;
+    d.ponerParte(1);
     if (calidad !== 'auto') d.ponerNivel(nivelDe(calidad));
     else {
       // De la más baja hacia arriba: así una máquina lenta no paga por probar la más cara. A 60 cuadros por segundo hay 16,7 ms para todo, y el dibujo debe dejar sitio a lo demás.
       let n = NIVELES.length - 1;
-      for (let ms = tarda(n); n > 0 && ms < 8; n--) {
+      let ms = tarda(n);
+      cuesta = ms;
+      for (; n > 0 && ms < 8; n--) {
         ms = tarda(n - 1);
         if (ms > 11) break;
+        cuesta = ms;
       }
       d.ponerNivel(n);
     }
     d.saltar();
-    this.lentos = 0;
-    this.espera = 2;
+    this.ritmo.empieza(2, cuesta ?? Infinity);
+    d.ponerParte(this.ritmo.parte);
   }
 
   private vigilar(dt: number): void {
     this.segundos += dt;
     this.entre += (dt - this.entre) * Math.min(1, dt / 1.5);
-    if (this.ajustes.calidad !== 'auto' || (this.espera -= dt) > 0) return;
-    this.lentos = dt > 0.0215 ? this.lentos + 1 : Math.max(0, this.lentos - 1.5);
+    if (this.ajustes.calidad !== 'auto') return;
     const d = this.dibujo!;
-    if (this.lentos < 45 || d.nivel >= NIVELES.length - 1) return;
-    d.ponerNivel(d.nivel + 1);
-    this.lentos = 0;
-    this.espera = 3;
+    const cambio = this.ritmo.avanzar(dt, d.nivel < NIVELES.length - 1, d.nivel > 0);
+    if (cambio) d.ponerNivel(d.nivel + (cambio === 'baja-nivel' ? 1 : -1));
+    d.ponerParte(this.ritmo.parte);
   }
 
   /** La primera; rodando, la que no pasa el motor de vueltas. */
@@ -714,7 +721,7 @@ export class Manejar {
     this.aceiteC += (pide - this.aceiteC) * Math.min(1, dt / 35);
     this.aguaC += ((m.estado === 'encendido' ? 91 : 40) - this.aguaC) * Math.min(1, dt / 20);
     // Parado contra la baranda, de lado o de espaldas: se dice cómo salir.
-    const mal = !this.ido.activo && (Math.abs(k.desvia) > 1.3 && !m.atras) || (k.gas > 0.4 && m.velMs < 1.2 && m.estado === 'encendido' && !this.porSalir);
+    const mal = !this.ido.activo && ((Math.abs(k.desvia) > 1.3 && !m.atras) || (k.gas > 0.4 && m.velMs < 1.2 && m.estado === 'encendido' && !this.porSalir));
     this.atorado = mal ? this.atorado + dt : 0;
     if (this.atorado > 1.6 && m.estado !== 'roto' && !m.trenRoto) this.decir(m.atras ? '¿Atorado? Con + vuelves a primera.' : '¿Atorado? Suelta el gas y baja marcha: es la reversa.', 'Volver a la pista');
   }
@@ -765,9 +772,10 @@ export class Manejar {
       ladoG: k.ladoG,
       piso: k.piso,
       golpe: k.golpe > 0.02 ? k.golpe : 0,
+      pasan: ido.activo || m.atras ? [] : this.vecindad!.mira(k.sM, k.xM, m.velMs),
       patada: k.patada,
       gastado: k.punto.gastado,
-      motor: 1,
+      motor: subeConVueltas(m.rpm / casa.c().rpmCorte, m.gasReal),
       llantas: a.llantas,
       viento: a.viento,
       carroceria: a.carroceria,
