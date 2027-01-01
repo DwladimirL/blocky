@@ -2,7 +2,7 @@
 // culata, y la estela de los cilindros, que a la velocidad de verdad se ven como un disco. 1 unidad = 100 mm.
 import * as THREE from 'three';
 import type { ConfigMotor } from './modelo';
-import { ACERO, HIERRO } from './escena-luz';
+import { ACERO, HIERRO } from './metales';
 import type { CilindroEncendido } from './encendido';
 import { geoTubo, juntar } from './escape-forma';
 

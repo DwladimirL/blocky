@@ -1,25 +1,6 @@
 // Taller de motores (F21) · las piezas de los compresores: rotores de lóbulos y de tornillo que engranan sin tocarse, su caja, la correa que los mueve y la rueda del centrífugo.
 import * as THREE from 'three';
 
-/** Un par de rotores. `p1` y `p2`: radio donde uno rueda sobre el otro. `sube`: cuánto asoman los lóbulos. */
-export interface ParRotores {
-  n1: number;
-  n2: number;
-  p1: number;
-  p2: number;
-  sube: number;
-  /** Grados que se retuerce el primero de punta a punta. */
-  tuerce: number;
-}
-
-/** Los de lóbulos son iguales y casi rectos; en los de tornillo, uno de cuatro filos entra en otro de seis. `ancho`: de lado a lado de los dos juntos. */
-export function parRotores(tipo: 'lobulos' | 'tornillo', ancho: number): ParRotores {
-  const [n1, n2, tuerce, k] = tipo === 'lobulos' ? [3, 3, 50, 0.46] : [4, 6, 210, 0.26];
-  // ancho = 2·p1 + 2·p2 + 2·sube, con los radios en la proporción de los lóbulos.
-  const p1 = ancho / 2 / (1 + n2 / n1 + k);
-  return { n1, n2, p1, p2: (p1 * n2) / n1, sube: k * p1, tuerce };
-}
-
 /** Radio del rotor en el ángulo `a`: donde uno sube el otro baja lo mismo, y por eso nunca se tocan. */
 export const radioRotor = (n: number, p: number, sube: number, a: number): number => p + sube * Math.cos(n * a);
 

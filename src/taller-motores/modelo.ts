@@ -23,7 +23,12 @@ export type Material = 'hierro' | 'aluminio' | 'titanio';
 /** El motor más grande que caben el sonido y el dibujo. */
 export const CILINDROS_MAX = 24;
 
-/** El motor con la transmisión y el carro que mueve. La transmisión es una pieza aparte: se guarda sola y se le pone a cualquier motor. */
+/**
+ * El motor con la transmisión y el carro que mueve. La transmisión es una pieza aparte: se guarda sola y se le pone a cualquier motor.
+ *
+ * Ojo: hay vehículos guardados que llevan una copia de esto. Añadir un campo no los rompe (`normalizar` pone el que falta), pero cambiar lo que significa uno, su unidad o sus límites sí cambia
+ * vehículos que ya existen: antes de hacerlo hay que avisar a quien lleva `src/motor-propio/` y subir la versión de la copia.
+ */
 export interface ConfigMotor extends ConfigTransmision {
   nombre: string;
   disposicion: Disposicion;

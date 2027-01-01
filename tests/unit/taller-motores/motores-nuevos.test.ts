@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { calcular, cilindradaCm3, rpmRespira } from '../../../src/taller-motores/calculo';
 import { cojeraDe, encendidos, intervalos, llenaCiclo, pulsos } from '../../../src/taller-motores/encendido';
-import { carcasa, lado, medidasRotor, poseRotor } from '../../../src/taller-motores/escena-rotor';
+import { carcasa, lado, poseRotor } from '../../../src/taller-motores/escena-rotor';
+import { medidasRotor } from '../../../src/taller-motores/trazo';
 import { Marcha } from '../../../src/taller-motores/marcha';
 import { DE_FABRICA, cilindrosPosibles, llevaValvulas, normalizar, type ConfigMotor } from '../../../src/taller-motores/modelo';
 import { MODIFICACIONES, motorAlAzar } from '../../../src/taller-motores/modificaciones';

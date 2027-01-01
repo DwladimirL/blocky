@@ -2,27 +2,10 @@
 // se achican. Las formas salen de las medidas: con la excentricidad y el radio, las tres puntas tocan la carcasa siempre. Visto de frente, todo gira como las agujas del reloj: las
 // bujías van a la izquierda y los puertos a la derecha, el de escape arriba.
 import * as THREE from 'three';
-import { ROTOR_K } from './calculo';
+import type { MedidasRotor } from './trazo';
 import { juntar } from './escape-forma';
 
 const RAD = Math.PI / 180;
-
-export interface MedidasRotor {
-  /** Del centro del rotor a una punta. */
-  R: number;
-  /** Lo que se aparta el centro del rotor del eje. */
-  e: number;
-  /** Ancho del rotor. */
-  b: number;
-  pared: number;
-  /** La placa entre dos rotores. */
-  placa: number;
-}
-
-export function medidasRotor(diametro: number, ancho: number): MedidasRotor {
-  const R = diametro / 2;
-  return { R, e: R / ROTOR_K, b: ancho, pared: R * 0.17, placa: R * 0.4 };
-}
 
 /** Dónde está el rotor `g` grados después de encender: su centro da la vuelta con el eje y él gira a un tercio. */
 export function poseRotor(g: number, e: number): { x: number; y: number; giro: number } {

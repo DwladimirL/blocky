@@ -3,7 +3,7 @@
 import { deCarter, llevaTurbo, type ConfigMotor } from './modelo';
 import { dientes, velocidadCriticaRpm } from './transmision';
 import { detonacion, type ResultadoMotor } from './calculo';
-import type { Marcha, Suceso } from './marcha';
+import type { LecturaMotor, Suceso } from './motor-vivo';
 import { EN_SILENCIO, type EstadoSonido, type GolpeSonido, type TipoGolpe } from './sintesis';
 
 /** Las manías de este motor, sacadas de sus piezas. */
@@ -95,8 +95,8 @@ export class Sensacion {
     }
   }
 
-  /** Llamar tras `marcha.avanzar`. Devuelve los golpes que tocan ahora. */
-  avanzar(dt: number, m: Marcha, c: ConfigMotor, r: ResultadoMotor, sucesos: readonly Suceso[]): GolpeSonido[] {
+  /** Llamar tras cada paso del motor. Devuelve los golpes que tocan ahora. */
+  avanzar(dt: number, m: LecturaMotor, c: ConfigMotor, r: ResultadoMotor, sucesos: readonly Suceso[]): GolpeSonido[] {
     const g = rasgosDe(c);
     const vivo = m.estado === 'encendido';
     const gas = vivo ? m.aire : 0;
