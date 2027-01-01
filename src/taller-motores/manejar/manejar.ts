@@ -1,7 +1,7 @@
 // Taller de motores (F21) · «Manejar»: el motor que se está armando, puesto en un carro y en una pista, visto por quien maneja. Se carga aparte, la primera vez que se pide. Aquí se juntan la
 // física, los controles, el dibujo y lo que se escribe encima; no hay motor ni sonido propios: todo pasa por la `Casa`, que es la pantalla del taller.
 import './manejar.css';
-import { EntradaManejar, conectarNitro, conectarPedal, conectarVolante, type AccionManejar, type Medio } from '../../entrada/manejar';
+import { EntradaManejar, conectarMano, conectarNitro, conectarPedal, conectarVolante, type AccionManejar, type Medio } from '../../entrada/manejar';
 import type { ResultadoMotor } from '../calculo';
 import type { ClaveMicrofono } from '../capas';
 import type { EscenaMotor, Prestamo } from '../escena';
@@ -60,7 +60,8 @@ const HTML = `
 <div class="mj-v mj-dice" id="mj-dice" role="status" hidden><span></span><button class="mj-b" data-mj="volver" hidden></button></div>
 <div class="mj-v mj-teclas mj-pc" id="mj-teclas">${[
   [teclas('W', '↑'), 'Acelerar'],
-  [teclas('S', '↓'), 'Frenar'],
+  [teclas('S', '↓'), 'Reducir con control'],
+  [teclas('Espacio'), 'Frenar duro; girando, freno de mano'],
   [teclas('A', 'D', '←', '→'), 'Volante'],
   [teclas('Q', 'E'), 'Bajar y subir marcha'],
   [teclas('Q'), 'Parado: reversa'],
@@ -71,10 +72,11 @@ const HTML = `
 ].map(([k, d, solo = '']) => `<div class="${solo}">${k}<span>${d}</span></div>`).join('')}<p>Se esconde sola. <kbd>H</kbd> la trae.</p></div>
 <p class="mj-lee" id="mj-lee"></p>
 <canvas class="mj-mini" id="mj-mini" width="520" height="260" aria-hidden="true" hidden></canvas>
-<div class="mj-v mj-pies mj-pc" id="mj-pies">${medidor('gas', 'Gas')}${medidor('freno', 'Freno', 'r')}${medidor('agarre', 'Agarre que usas')}<div class="mj-solo-nitro">${medidor('oxido', 'Nitro')}</div><div class="mj-f"><span>Modo de manejo</span><b id="mj-manejo"></b></div><div class="mj-f"><span>Control de empuje</span><b id="mj-empuje"></b></div></div>
+<div class="mj-v mj-pies mj-pc" id="mj-pies">${medidor('gas', 'Gas')}${medidor('freno', '<span id="mj-trabado">Freno</span>', 'r')}${medidor('agarre', 'Agarre que usas')}<div class="mj-solo-nitro">${medidor('oxido', 'Nitro')}</div><div class="mj-f"><span>Modo de manejo</span><b id="mj-manejo"></b></div><div class="mj-f"><span>Control de empuje</span><b id="mj-empuje"></b></div></div>
 <div class="mj-volante mj-to" id="mj-volante" role="slider" aria-label="Volante: desliza el dedo a los lados" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 300 190" fill="none" aria-hidden="true"><path class="pista" d="M28 168A122 122 0 0 1 272 168"/><path class="orilla" d="M28 168A122 122 0 0 1 272 168"/><path class="arco" id="mj-arco"/><path class="medio" d="M150 34v24"/><g id="mj-perilla"><circle r="31"/><path d="M-13 0h26M-7-6l-7 6 7 6M7-6l7 6-7 6"/></g><text x="150" y="150" text-anchor="middle">Volante</text></svg></div>
 <button class="mj-c mj-to" id="mj-baja" data-mj="bajar" aria-label="Bajar marcha">−<small>marcha</small></button><button class="mj-c mj-to" id="mj-sube" data-mj="subir" aria-label="Subir marcha">+<small>marcha</small></button>
 <button class="mj-c mj-to mj-solo-nitro" id="mj-nitro" aria-label="Nitro: a fondo mientras lo aprietas"><i></i><span>Nitro</span><small id="mj-nitro-s"></small></button>
+<button class="mj-c mj-to" id="mj-mano" aria-label="Freno de mano: mantenlo y gira para soltar la cola">Freno<br>de mano</button>
 <div class="mj-pedales mj-to"><div class="mj-p fr" id="mj-pf" role="slider" aria-label="Freno" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><b>0 %</b><span>Freno</span></div><div class="mj-p gas" id="mj-pg" role="slider" aria-label="Gas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><b>0 %</b><span>Gas</span></div></div>
 <section class="mj-v mj-ajustes" id="mj-ajustes" aria-label="Ajustes de Manejar" hidden></section>
 <div class="mj-carga" id="mj-carga" role="status"><div><p>Armando la pista… <b>0 %</b></p><div class="mj-m"><i></i></div></div></div>`;
@@ -130,6 +132,7 @@ export class Manejar {
     conectarPedal(this.$('#mj-pf'), this.entrada, 'freno');
     conectarVolante(this.$('#mj-volante'), this.entrada);
     conectarNitro(this.$('#mj-nitro'), this.entrada);
+    conectarMano(this.$('#mj-mano'), this.entrada);
     // Un dedo en cualquier parte trae los controles de tocar.
     this.caja.addEventListener('pointerdown', (e) => e.pointerType === 'touch' && this.conMedio('dedos'));
     this.mide = new ResizeObserver(() => this.medir());
@@ -621,6 +624,7 @@ export class Manejar {
           barra.style.transform = `scaleX(${Math.min(1, v)})`;
           if (s === 'agarre') barra.classList.toggle('r', v > 1);
         });
+    this.pon('#mj-trabado', String(carro!.traba > 0.2), (b) => (b.textContent = carro!.traba > 0.2 ? 'Freno de mano' : 'Freno'));
     this.pon('#mj-empuje', `${this.ajustes.ayuda} ${carro!.sujeta || carro!.deja < 0.7}`, (b) => b.classList.toggle('trabaja', carro!.sujeta || carro!.deja < 0.7));
     const { vaS, mejor, contraS } = this.reloj!;
     this.pon('#mj-va', vaS === null ? (mejor ? enReloj(mejor.s) : '–:––,–') : enReloj(vaS, 1), (b) => (b.textContent = this.antes['#mj-va']!));

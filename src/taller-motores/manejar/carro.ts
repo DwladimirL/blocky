@@ -47,11 +47,13 @@ export interface Ayuda {
   contravolante: number;
   /** Hasta dónde deja doblar las ruedas de adelante: 1 es donde agarran más; pasadas de ahí, se van de trompa. */
   dobla: number;
+  /** Con el freno de mano jalado, el ángulo de la cola en que la computadora lo afloja para que no acabe en trompo, en radianes; `null`: nunca. */
+  mano: number | null;
 }
 export const AYUDAS: Record<ClaveAyuda, Ayuda> = {
-  normal: { nombre: 'Normal', nota: 'La computadora quita gas y frena la cola en cuanto algo resbala.', patinaMs: 0.8, patinaPorMs: 0.03, cola: 0.9, contravolante: 0.7, dobla: 1.05 },
-  deportivo: { nombre: 'Deportivo', nota: 'Deja que la cola salga un poco y la sujeta antes del trompo.', patinaMs: 2.5, patinaPorMs: 0.12, cola: 2.6, contravolante: 0.6, dobla: 1.25 },
-  apagado: { nombre: 'Apagado', nota: 'Nadie te cuida: mucho gas en la curva y la cola se va.', patinaMs: null, patinaPorMs: 0, cola: null, contravolante: 0.4, dobla: 1.45 },
+  normal: { nombre: 'Normal', nota: 'La computadora quita gas y frena la cola en cuanto algo resbala.', patinaMs: 0.8, patinaPorMs: 0.03, cola: 0.9, contravolante: 0.7, dobla: 1.05, mano: 0.45 },
+  deportivo: { nombre: 'Deportivo', nota: 'Deja que la cola salga un poco y la sujeta antes del trompo.', patinaMs: 2.5, patinaPorMs: 0.12, cola: 2.6, contravolante: 0.6, dobla: 1.25, mano: 0.6 },
+  apagado: { nombre: 'Apagado', nota: 'Nadie te cuida: mucho gas en la curva y la cola se va.', patinaMs: null, patinaPorMs: 0, cola: null, contravolante: 0.4, dobla: 1.45, mano: null },
 };
 
 /** Lo más que gira el volante las ruedas, en radianes, y lo rápido que lo mueven las manos: en recorridos completos por segundo, al doblar y al enderezar. */
@@ -75,6 +77,12 @@ const TUERCE = 6;
 /** El antibloqueo suelta y aprieta el freno estas veces por segundo, y suelta esta parte. */
 const ABS = { hz: 11, suelta: 0.14 };
 
+/**
+ * El freno de mano: traba las de atrás cuando quien maneja, además, gira. `desde` y `hasta`, cuánto volante hace falta; `agarra` y `suelta`, lo que tarda, en segundos: al soltarlo la cola vuelve a
+ * agarrar de a poco. `ve`, con cuántos segundos de anticipo mira la computadora la cola; `aMs`, desde qué velocidad la deja salir cada vez menos. Trabado, las de adelante frenan esta parte de lo suyo, para que puedan doblar. Con ayudas, arriba de cierta velocidad (en m/s) la computadora no deja trabar. Supuestos.
+ */
+const MANO = { desde: 0.25, hasta: 0.55, agarra: 0.07, suelta: 0.3, delante: 0.45, ve: 0.3, aMs: 20, dejaMs: [28, 36] } as const;
+
 export type Piso = 'asfalto' | 'piano' | 'pasto';
 
 export class CarroEnPista {
@@ -90,6 +98,9 @@ export class CarroEnPista {
   pideVolante = 0;
   gas = 0;
   freno = 0;
+  /** El freno de mano, de 0 a 1, y cuánto volante pone quien maneja, sin la guía: derecho, solo frena. */
+  mano = 0;
+  gira = 0;
   volante = 0;
   /** El ángulo de las ruedas de adelante, en radianes. */
   ruedasRad = 0;
@@ -107,6 +118,8 @@ export class CarroEnPista {
   sujeta = false;
   /** ¿Va pulsando el antibloqueo? */
   abs = false;
+  /** Cuánto van trabadas las ruedas de atrás, de 0 a 1. */
+  traba = 0;
   /** Cuánto resbala cada eje contra donde agarra más (1 es el tope de la llanta; más, ya patina), y a cuántos m/s se arrastra su goma. */
   resbalaDelante = 0;
   resbalaAtras = 0;
@@ -141,6 +154,8 @@ export class CarroEnPista {
   /** Cuánto muerde ya el freno, y por dónde va el pulso del antibloqueo. */
   private muerde = 0;
   private pulso = 0;
+  /** Con las de atrás trabadas, la parte de la frenada que ponen ellas. */
+  private frenaAtras = 0;
   /** La marcha que traía al dar el trompo: 0 si iba en punto muerto. */
   private traia = 0;
 
@@ -190,7 +205,7 @@ export class CarroEnPista {
     this.sM = sM;
     this.xM = xM;
     this.desvia = this.ladoMs = this.giraRadS = this.volante = this.ruedasRad = this.colaAntes = this.seVa = this.raspa = 0;
-    this.ejeSiente = this.ladoSiente = this.muerde = this.pulso = 0;
+    this.ejeSiente = this.ladoSiente = this.muerde = this.pulso = this.traba = 0;
     this.trompo = this.abs = false;
     this.marcha.atras = false;
     this.marcha.velMs = velMs;
@@ -258,7 +273,7 @@ export class CarroEnPista {
     const frenaN = m.freno * masaKg * G;
     const cuatro = this.c.traccion === 'cuatro';
     // Los frenos de atrás aprietan menos de lo que su peso aguanta, para que la cola no se suelte al frenar.
-    const frenaA = 0.85 * atras;
+    const frenaA = this.traba > 0 ? this.frenaAtras : 0.85 * atras;
     const largoD = (cuatro ? empujaN * (1 - atras) : 0) - va * frenaN * (1 - frenaA);
     const largoA = empujaN * (cuatro ? atras : 1) - va * frenaN * frenaA;
     // Una llanta que patina se va para donde gira: de lado le queda lo que su arrastre tenga de lado, y derecho lo demás.
@@ -275,16 +290,20 @@ export class CarroEnPista {
     const D = eje(angD, cruzaD, ruedaD, topeD, largoD, cuatro ? corre : 0);
     const A = eje(angA, ladoA, ruedaA, topeA, largoA, corre);
     const fD = D.n;
-    const fA = A.n;
+    // — El freno de mano: una rueda trabada no sabe de lado ni de derecho, solo raspa contra donde va. Por eso la cola se suelta —
+    this.jalar(dt, v, cola, pico);
+    const raspaMs = Math.hypot(v, ladoA);
+    const raspaN = (topeA / carro.lado) * (1 - ARRASTRA.pierde * (1 - Math.exp(-raspaMs / ARRASTRA.aMs))) * Math.min(1, raspaMs);
+    const fA = A.n + this.traba * ((-raspaN * ladoA) / Math.max(raspaMs, 0.1) - A.n);
     const rapidez = Math.hypot(v, this.ladoMs);
     const rodando = Math.min(1, rapidez / 2);
     // Frenando a fondo, el antibloqueo las deja girar un poco más lento que el piso: también resbalan, y más las de adelante.
     const pega = this.abs ? 1.16 : 0.85 * this.muerde;
     const jala = this.abs ? 0.07 * Math.abs(v) : 0;
     this.resbalaDelante = Math.hypot(D.resbala, pega) * rodando;
-    this.resbalaAtras = Math.hypot(A.resbala, 0.8 * pega) * Math.max(rodando, Math.min(1, corre));
+    this.resbalaAtras = Math.max(Math.hypot(A.resbala, 0.8 * pega) * Math.max(rodando, Math.min(1, corre)), 2.5 * this.traba * rodando);
     this.arrastraDelanteMs = Math.hypot(D.arrastra, jala);
-    this.arrastraAtrasMs = Math.hypot(A.arrastra, 0.5 * jala);
+    this.arrastraAtrasMs = Math.max(Math.hypot(A.arrastra, 0.5 * jala), this.traba * raspaMs);
     const uso = (ang: number, parte: number, largo: number, tope: number) => Math.hypot(Math.abs(ang) > pico ? Math.abs(ang) / pico : parte, limita((largo * carro.lado) / Math.max(1, tope), -1, 1));
     this.usoDelante = uso(angD, D.parte, largoD, topeD);
     this.usoAtras = uso(angA, A.parte, largoA, topeA);
@@ -293,7 +312,8 @@ export class CarroEnPista {
     // Mira también lo rápido que se está yendo: así llega antes del trompo y no después.
     this.seVa += ((Math.abs(cola) - this.colaAntes) / dt - this.seVa) * Math.min(1, dt / 0.03);
     this.colaAntes = Math.abs(cola);
-    const pasa = a.cola === null || v < 5 ? 0 : Math.max(0, Math.abs(cola) + 0.12 * Math.max(0, this.seVa) - a.cola * pico);
+    // Con el freno de mano puesto no se mete: la cola se va porque la pidieron.
+    const pasa = a.cola === null || v < 5 ? 0 : (1 - this.traba) * Math.max(0, Math.abs(cola) + 0.12 * Math.max(0, this.seVa) - a.cola * pico);
     this.sujeta = pasa > 0;
     const enderezaNm = -Math.sign(this.giraRadS - v * p.curva) * Math.min(1, pasa / 0.07) * 0.5 * mu * pesoN * (carro.viaM / 2);
 
@@ -334,15 +354,31 @@ export class CarroEnPista {
     const libre = a.patinaMs === null ? Infinity : a.patinaMs + a.patinaPorMs * Math.abs(v);
     const meta = Math.min(1 - Math.min(1, pasa / 0.04), limita(1 - (tren.deslizaMs - libre) / 2.5, 0.45, 1));
     this.deja += (meta - this.deja) * Math.min(1, dt / (meta < this.deja ? 0.03 : 0.09));
-    m.gas = this.gas * this.deja;
+    m.gas = this.gas * this.deja * (1 - this.traba);
     // El antibloqueo frena hasta donde agarran las llantas, y en curva guarda para doblar. Al tope, suelta y aprieta: se siente en el pedal y se oye.
     this.muerde += (this.freno - this.muerde) * Math.min(1, dt / carro.muerdeS);
     const tope = mu * carro.frena * (this.carga + this.aire(v)) * Math.max(0.35, Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(D.parte)) ** 2 * 0.8)));
     this.abs = this.muerde > 0.9 && Math.abs(v) > 3;
     this.pulso = this.abs ? (this.pulso + dt * ABS.hz) % 1 : 0;
     m.freno = Math.min(FRENO_MAX, this.muerde * tope * (this.abs && this.pulso > 0.6 ? 1 - ABS.suelta : 1));
+    if (this.traba > 0) {
+      const [adelante, deAtras] = [m.freno * (1 - 0.85 * atras) * (1 - (1 - MANO.delante) * this.traba), m.freno * 0.85 * atras * (1 - this.traba) + (this.traba * raspaN * Math.abs(v)) / Math.max(raspaMs, 0.1) / (masaKg * G)];
+      m.freno = adelante + deAtras;
+      this.frenaAtras = deAtras / Math.max(0.01, m.freno);
+    }
     m.avanzar(dt);
     this.girarse(va);
+  }
+
+  /** Traba las de atrás, o las suelta. Una vez que la cola se fue, siguen trabadas aunque se enderece el volante para corregir. */
+  private jalar(dt: number, v: number, cola: number, pico: number): void {
+    const [desde, hasta] = MANO.dejaMs;
+    const deja = this.ayuda === 'apagado' ? 1 : limita((hasta - Math.abs(v)) / (hasta - desde), 0, 1);
+    const pide = Math.max(limita((this.gira - MANO.desde) / (MANO.hasta - MANO.desde), 0, 1), this.traba > 0.5 && Math.abs(cola) > pico ? 1 : 0);
+    const falta = AYUDAS[this.ayuda].mano;
+    const cabe = falta === null ? 1 : limita((falta * Math.min(1, MANO.aMs / Math.max(1, Math.abs(v))) - Math.abs(cola) - MANO.ve * Math.max(0, this.seVa)) / 0.15, 0, 1);
+    const meta = this.mano * deja * pide * cabe;
+    this.traba += limita(meta - this.traba, -dt / MANO.suelta, dt / MANO.agarra);
   }
 
   /** Lo que agarra un eje con ese peso cuando la curva le pasa esto de una rueda a la otra, en N. */

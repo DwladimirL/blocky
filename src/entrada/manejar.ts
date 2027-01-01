@@ -3,7 +3,7 @@
 
 export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'manejo' | 'ajustes';
 export type EjeManejar = 'gas' | 'freno' | 'volante';
-type Tecla = 'gas' | 'freno' | 'izquierda' | 'derecha' | 'nitro';
+type Tecla = 'gas' | 'freno' | 'mano' | 'izquierda' | 'derecha' | 'nitro';
 export type Medio = 'teclas' | 'mando' | 'dedos';
 /** Cómo llegan las teclas al carro: derecho, siempre igual de rápido; o filtradas según lo que hace el carro. */
 export type ModoManejo = 'directo' | 'piloto';
@@ -12,15 +12,19 @@ export interface Siente {
   kmh: number;
   ladoG: number;
   direccion: number;
+  /** Lo más que frena en seco, en g. */
+  frenaG: number;
 }
-const PARADO: Siente = { kmh: 0, ladoG: 0, direccion: 1 };
+const PARADO: Siente = { kmh: 0, ladoG: 0, direccion: 1, frenaG: 1 };
+/** La S reduce con control: esto frena, en g, sin llegar nunca a donde pulsa el antibloqueo; y lo que tarda en llegar, en segundos. Para frenar con todo está el espacio. */
+const REDUCE = { g: 0.55, tope: 0.8, entraS: 0.35 };
 
 export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyW: 'gas',
   ArrowUp: 'gas',
   KeyS: 'freno',
   ArrowDown: 'freno',
-  Space: 'freno',
+  Space: 'mano',
   KeyA: 'izquierda',
   ArrowLeft: 'izquierda',
   KeyD: 'derecha',
@@ -38,7 +42,7 @@ export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyN: 'nitro',
   Escape: 'ajustes',
 };
-const MANTIENE: ReadonlySet<string> = new Set<Tecla>(['gas', 'freno', 'izquierda', 'derecha', 'nitro']);
+const MANTIENE: ReadonlySet<string> = new Set<Tecla>(['gas', 'freno', 'mano', 'izquierda', 'derecha', 'nitro']);
 const esTecla = (a: AccionManejar | Tecla): a is Tecla => MANTIENE.has(a);
 
 /** Los botones de un mando corriente (la disposición «standard» del navegador). */
@@ -82,6 +86,9 @@ export class EntradaManejar {
   gas = 0;
   freno = 0;
   volante = 0;
+  /** El freno de mano, de 0 a 1: el espacio, o su botón en la pantalla. También frena a fondo. */
+  mano = 0;
+  private dedoMano = false;
   /** Óxido nitroso: solo mientras se mantiene apretado. */
   nitro = false;
   private dedoNitro = false;
@@ -134,8 +141,8 @@ export class EntradaManejar {
   calmar(): void {
     this.puestas.clear();
     this.dedos.gas = this.dedos.freno = this.dedos.volante = null;
-    this.gas = this.freno = this.volante = 0;
-    this.nitro = this.dedoNitro = false;
+    this.gas = this.freno = this.volante = this.mano = 0;
+    this.nitro = this.dedoNitro = this.dedoMano = false;
   }
 
   private usa(m: Medio): void {
@@ -155,7 +162,12 @@ export class EntradaManejar {
     this.dedoNitro = si;
   }
 
-  /** Una vez por cuadro: junta todo en los tres ejes y el nitro. */
+  tocarMano(si: boolean): void {
+    if (si) this.usa('dedos');
+    this.dedoMano = si;
+  }
+
+  /** Una vez por cuadro: junta todo en los tres ejes, el nitro y el freno de mano. */
   leer(dt: number, carro: Siente = PARADO): void {
     const hay = (t: Tecla) => ([...this.puestas].some((k) => TECLAS_MANEJAR[k] === t) ? 1 : 0);
     const m = this.leerMando();
@@ -166,7 +178,11 @@ export class EntradaManejar {
       return (this[eje] += limita(tecla - this[eje], -paso, paso));
     };
     va('gas', hay('gas'), this.dedos.gas ?? m?.gas ?? null);
-    va('freno', hay('freno'), this.dedos.freno ?? m?.freno ?? null);
+    this.mano = this.dedoMano ? 1 : hay('mano');
+    // El espacio pisa a fondo; la S llega a lo suyo y de a poco.
+    const reduce = limita(REDUCE.g / carro.frenaG, 0.3, REDUCE.tope);
+    if (!this.mano && hay('freno') && (this.dedos.freno ?? m?.freno ?? null) === null) this.freno += limita(reduce - this.freno, -PRISA.freno[1] * dt, (reduce / REDUCE.entraS) * dt);
+    else va('freno', this.mano, this.dedoMano ? null : (this.dedos.freno ?? m?.freno ?? null));
     this.nitro = hay('nitro') > 0 || this.dedoNitro || (m?.nitro ?? false);
     va('volante', hay('izquierda') - hay('derecha'), this.dedos.volante === null ? (m?.volante ?? null) : fino(this.dedos.volante));
   }
@@ -233,9 +249,12 @@ export function conectarPedal(el: HTMLElement, entrada: EntradaManejar, eje: 'ga
   );
 }
 
-/** El nitro: mientras el dedo esté encima. */
+/** El nitro y el freno de mano: mientras el dedo esté encima. */
 export function conectarNitro(el: HTMLElement, entrada: EntradaManejar): void {
   seguir(el, () => entrada.tocarNitro(true), () => entrada.tocarNitro(false));
+}
+export function conectarMano(el: HTMLElement, entrada: EntradaManejar): void {
+  seguir(el, () => entrada.tocarMano(true), () => entrada.tocarMano(false));
 }
 
 /** El volante: cuenta lo que el dedo se corre desde donde tocó, así no importa dónde se pone el pulgar. Girar entero pide un tercio del ancho. */

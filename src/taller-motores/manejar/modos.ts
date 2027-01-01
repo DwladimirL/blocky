@@ -14,7 +14,9 @@ export const ORDEN_MANEJOS = Object.keys(MANEJOS) as readonly ModoManejo[];
 const DOBLA_PILOTO = 0.7;
 
 /** Lo que el modo le pide al carro. Con los dedos o un mando no hay nada que suavizar: todos van como «Directo». */
-export function acomodar(k: CarroEnPista, { modo, medio }: Pick<EntradaManejar, 'modo' | 'medio'>): void {
+export function acomodar(k: CarroEnPista, { modo, medio, mano, volante }: Pick<EntradaManejar, 'modo' | 'medio' | 'mano' | 'volante'>): void {
+  k.mano = mano;
+  k.gira = Math.abs(volante);
   const fino = modo === 'piloto' && medio === 'teclas';
   k.dobla = fino && k.ayuda === 'normal' ? DOBLA_PILOTO : null;
   // Las teclas ya traen su ritmo: que las manos del carro no lo retrasen otra vez.
@@ -22,4 +24,4 @@ export function acomodar(k: CarroEnPista, { modo, medio }: Pick<EntradaManejar, 
 }
 
 /** Lo que necesita el filtro de las teclas para saber cuánto apurarse. */
-export const siente = (k: CarroEnPista): Siente => ({ kmh: k.rapidezMs * 3.6, ladoG: k.ladoG, direccion: k.carro.direccion });
+export const siente = (k: CarroEnPista): Siente => ({ kmh: k.rapidezMs * 3.6, ladoG: k.ladoG, direccion: k.carro.direccion, frenaG: k.agarre * k.carro.frena });

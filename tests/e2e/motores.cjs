@@ -424,6 +424,15 @@ async function nueva(navegador, viewport, mas = {}) {
       afirmar((await p.textContent('#mj-lee')) === antes, 'con los ajustes abiertos, el carro espera');
       await p.click('[name=mj-guia][value=nada]');
       await p.keyboard.press('Escape');
+      const pisa = async (tecla) => {
+        await p.keyboard.down(tecla);
+        await p.waitForTimeout(1200);
+        const va = parseInt(await p.textContent('#mj-freno'), 10);
+        await p.keyboard.up(tecla);
+        return va;
+      };
+      const [s, duro] = [await pisa('KeyS'), await pisa('Space')];
+      afirmar(s > 20 && s < 85 && duro > 95, `S reduce con control (${s} % del freno) y el espacio frena a fondo (${duro} %)`);
       await p.keyboard.press('KeyM');
       afirmar((await p.textContent('#mj-manejo')) === 'Directo' && /^Directo/.test(await p.textContent('#mj-dice')), 'M cambia de «Piloto» a «Directo» y lo dice');
       await p.keyboard.press('Escape');
