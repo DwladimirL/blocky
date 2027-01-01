@@ -55,6 +55,9 @@ export interface CasaManejar {
 }
 
 const MODOS: Record<Modo, string> = { completa: 'Completa', desnuda: 'Sin carrocería', motor: 'Motor' };
+/** Cómo se llama cada vista, y a cuál pasa la V. */
+const LADOS: Record<Lado, string> = { adentro: 'adentro', cofre: 'cofre', atras: 'detrás' };
+const SIGUE: Record<Lado, Lado> = { adentro: 'cofre', cofre: 'atras', atras: 'adentro' };
 const ORDEN: readonly Modo[] = ['completa', 'desnuda', 'motor'];
 /** Lo que tiene su propio control de volumen en los ajustes. */
 /** Lo que se ajusta de un mando, y a qué le toca en la entrada. */
@@ -276,6 +279,8 @@ export class Manejar {
     this.ver('completa');
     this.medir();
     this.mide.observe(this.caja);
+    // El carro por fuera se arma de una vez, mientras carga: así la primera vez que se pide esa vista no hay tirón.
+    this.dibujo!.cuadro(0, { carro: this.carro!, lectura: this.lectura(), modo: 'completa', lado: 'atras', movimiento: 1, corrido: true, colgante: true, enfoque: 1 });
     this.escogerNivel();
     carga(1);
     this.$('#mj-carga').hidden = true;
@@ -377,13 +382,13 @@ export class Manejar {
     this.modo = modo;
     this.lado = lado;
     for (const b of this.caja.querySelectorAll<HTMLElement>('[data-mj="modo"]')) b.setAttribute('aria-pressed', String(b.dataset.k === modo));
-    this.$('#mj-lado').textContent = lado;
+    this.$('#mj-lado').textContent = LADOS[lado];
     this.$('#mj-mini').hidden = !this.conMini;
     this.casa.sonar();
   }
   /** Sin el tablero a la vista, los relojes van en un recuadro. */
   private get conMini(): boolean {
-    return this.modo === 'motor' || (this.modo === 'completa' && this.lado === 'cofre');
+    return this.modo === 'motor' || (this.modo === 'completa' && this.lado !== 'adentro');
   }
 
   private conMedio(m: Medio): void {
@@ -445,7 +450,7 @@ export class Manejar {
       if (a === 'subir' ? m.subir() : m.marcha > 1 && m.bajar()) this.dibujo!.cabina.cambio(a === 'subir');
       else if (a === 'bajar' && m.marcha > 1) this.decir('Esa marcha pasaría el motor de vueltas.');
     } else if (a === 'carroceria') this.ver(ORDEN[(ORDEN.indexOf(this.modo) + 1) % ORDEN.length]!);
-    else if (a === 'vista') this.ver('completa', this.modo === 'completa' && this.lado === 'adentro' ? 'cofre' : 'adentro');
+    else if (a === 'vista') this.ver('completa', this.modo === 'completa' ? SIGUE[this.lado] : 'adentro');
     else if (a === 'ayuda') {
       const t = this.$('#mj-teclas');
       // Si ya se había escondido con lo demás, la tecla la trae; no la quita.
@@ -867,7 +872,12 @@ export class Manejar {
 
   /** Los golpes del motor, con el del embrague a la vez que el empujón. */
   aTiempo(golpes: GolpeSonido[], dt: number): GolpeSonido[] {
-    return this.agarre.pasa(golpes, this.carro?.patada ?? 0, this.casa.m.velMs, dt);
+    const suenan = this.agarre.pasa(golpes, this.carro?.patada ?? 0, this.casa.m.velMs, dt);
+    // La llama sale con el mismo petardo que se oye: sin el modo llamas, solo la de los más fuertes.
+    const { c, m, calma } = this.casa;
+    const arden = (c().llamas && c().combustible !== 'diesel') || m.antilag > 0.1;
+    for (const g of suenan) if (!calma() && (g.tipo === 'petardo' || (g.tipo === 'ladrido' && arden))) this.dibujo?.llamarada(arden ? 0.45 + 0.55 * g.fuerza : g.fuerza > 0.6 ? 0.55 * g.fuerza : 0);
+    return suenan;
   }
 
   cuadro(dt: number): void {

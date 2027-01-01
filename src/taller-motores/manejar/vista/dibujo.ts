@@ -6,9 +6,11 @@ import type { Prestamo } from '../../escena';
 import type { CarroEnPista } from '../carro';
 import type { Vista } from '../desmayo';
 import type { EnFantasma } from '../fantasma';
+import { Persigue, type SitioM } from '../persigue';
 import type { Pista } from '../pista';
 import { Pupila } from '../pupila';
 import { Volante } from '../volante';
+import { Afuera } from './afuera';
 import { Cabeza } from './cabeza';
 import { Cabina, EN_RELOJES, OJO, materiales, type Materiales } from './cabina';
 import { Chasis } from './chasis';
@@ -23,7 +25,8 @@ import { ORILLA_M } from './terreno';
 import { LEJOS_DEL_FOCO, Vistazo } from './vistazo';
 
 export type Modo = 'completa' | 'desnuda' | 'motor';
-export type Lado = 'adentro' | 'cofre';
+/** Desde dónde se ve: el asiento, el cofre, o una cámara que lo persigue. */
+export type Lado = 'adentro' | 'cofre' | 'atras';
 
 interface Nivel {
   /** Puntos por cada punto de la pantalla, como mucho, y qué parte de ellos lleva el mundo. */
@@ -75,6 +78,10 @@ ${LEJOS_DEL_FOCO}
 ${PARABRISAS}
 #endif
 vec3 saca( vec2 p ){ return min( texture2D( color, clamp( p, 0.001, 0.999 ) * parte ).rgb, vec3( 14.0 ) ); }
+#ifdef AFUERA
+// El carro va con la cámara: su alfa es cero, y ni se corre ni mancha lo de atrás.
+vec4 sacaA( vec2 p ){ vec4 q = texture2D( color, clamp( p, 0.001, 0.999 ) * parte ); float a = smoothstep( 0.0, 0.9, q.a ); return vec4( min( q.rgb, vec3( 14.0 ) ) * a, a ); }
+#endif
 void main(){
   vec3 c = saca( vUv );
   #if CORRIDO > 0
@@ -85,9 +92,15 @@ void main(){
   v *= mix( 1.0, mix( 0.35, 1.8, m ), min( enfoque, 1.0 ) );
   v *= min( 1.0, mix( 0.045, mix( 0.02, 0.07, m ), min( enfoque, 1.0 ) ) / max( length( v ), 1e-5 ) );
   float az = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+  #ifdef AFUERA
+  vec4 junto = vec4( 0.0 );
+  for ( int i = 0; i < CORRIDO; i ++ ) junto += sacaA( vUv + v * ( ( float( i ) + az ) / float( CORRIDO ) - 0.5 ) );
+  c = mix( c, junto.rgb / max( junto.a, 0.01 ), sacaA( vUv ).a * step( 0.01, junto.a ) );
+  #else
   c = vec3( 0.0 );
   for ( int i = 0; i < CORRIDO; i ++ ) c += saca( vUv + v * ( ( float( i ) + az ) / float( CORRIDO ) - 0.5 ) );
   c /= float( CORRIDO );
+  #endif
   #endif
   #ifdef VIDRIO
   c = c * 0.97 + parabrisas( vUv );
@@ -175,6 +188,12 @@ export class Dibujo {
   private luz = 1;
   private readonly solVe = new THREE.Vector3();
   private hayVidrio = false;
+  private porFuera: Afuera | null = null;
+  private readonly persigue = new Persigue();
+  private lado: Lado | null = null;
+  private fuera = false;
+  /** El suelo bajo el carro: su marco sin lo que se ladea ni lo que se hunde. */
+  private readonly piso = new THREE.Matrix4();
   private campo: number = CAMPO.quieto;
   private modo: Modo | null = null;
 
@@ -282,6 +301,7 @@ export class Dibujo {
     U.crossVectors(T, L).normalize();
     L.crossVectors(U, T);
     const [x, y, z] = Math.abs(k.xM) > 4.45 && Math.abs(k.xM) < ORILLA_M ? this.mundo.terreno.orilla(k.sM, k.xM) : this.mundo.sobre(k.sM, k.xM);
+    this.piso.makeBasis(L, U, T).setPosition(x, y, z).multiply(this.gira.makeRotationY(k.desvia));
     marco.makeBasis(L, U, T).setPosition(x, y + k.altoM, z);
     marco.multiply(this.gira.makeRotationFromEuler(E.set(-k.peso.cabeceo, k.desvia, k.peso.ladeo, 'YXZ')));
   }
@@ -310,6 +330,42 @@ export class Dibujo {
     o.updateMatrix();
   }
 
+  /** Detrás del carro, en la pista: la cámara no cuelga de él, así que se le ve ladearse, hundirse y derrapar. */
+  private ponerPersigue(dt: number, d: CuadroManejo): void {
+    const { carro: k } = d;
+    const { en, mira } = this.persigue.avanzar(dt, { sM: k.sM, xM: k.xM, desvia: k.desvia, ladoMs: k.ladoMs, vMs: k.vMs, ejeG: k.ejeG }, d.movimiento, this.pista.paredM(k.sM));
+    const a = this.enElAire(V, en);
+    const b = this.enElAire(V2, mira);
+    // Se ladea con el peralte, pero menos: el horizonte manda.
+    V3.set(0, 1, 0).lerp(this.U, 0.45).normalize();
+    this.camara.matrix.lookAt(a, b, V3).setPosition(a);
+  }
+  /** Un petardo que sale ardiendo por el escape: solo se ve desde afuera. */
+  llamarada(cuanto: number): void {
+    if (this.fuera) this.porFuera?.llamarada(cuanto);
+  }
+  private enElAire(v: THREE.Vector3, q: SitioM): THREE.Vector3 {
+    v.set(...(Math.abs(q.xM) > 4.45 && Math.abs(q.xM) < ORILLA_M ? this.mundo.terreno.orilla(q.sM, q.xM) : this.mundo.sobre(q.sM, q.xM)));
+    v.y += q.altoM;
+    return v;
+  }
+  /** El carro por fuera, y lo que hacen sus ruedas. */
+  private ponerAfuera(dt: number, k: CarroEnPista, cielo: number): void {
+    const v = k.vMs;
+    const traba = k.traba > 0.02;
+    this.porFuera!.cuadro(dt, {
+      marco: this.marco,
+      piso: this.piso,
+      bache: [1.38, 1.38, -1.38, -1.38].map((z, i) => this.pista.bacheM(k.sM + z, k.xM + (i % 2 ? -0.79 : 0.79))),
+      dobla: k.ruedasRad,
+      rueda: [v, traba ? v * (1 - k.traba) : v + (k.gas > k.freno && k.resbalaAtras > 1 ? Math.sign(v || 1) * k.arrastraAtrasMs : 0)],
+      frenaMs: v,
+      freno: Math.max(k.marcha.freno, k.mano),
+      luz: this.luz,
+      cielo,
+    });
+  }
+
   /** A dónde mira: la pista de un segundo más adelante, o el motor si es lo que se ve. Y dónde caen los relojes, que se leen de reojo y no se borran. */
   private mirar(dt: number, d: CuadroManejo): void {
     const { vistazo, camara, dentro, cabeza: c } = this;
@@ -320,9 +376,9 @@ export class Dibujo {
       if (v < -0.5 || V.z > 1) V.set(0, 0.12, 0);
     }
     V2.copy(EN_RELOJES).project(dentro);
-    vistazo.mirar(dt, V, d.lado === 'cofre' || d.modo === 'motor' ? null : V2);
+    vistazo.mirar(dt, V, d.lado !== 'adentro' || d.modo === 'motor' ? null : V2);
     // Con la vista quieta, la secuencia es solo el fundido: nada de ver doble.
-    vistazo.cuanto(d.enfoque * d.movimiento * (d.modo === 'motor' ? 0.5 : 1), Math.abs(v), c.tiembla, d.movimiento > 0 ? (d.desmayo?.borra ?? 0) : 0);
+    vistazo.cuanto(d.enfoque * d.movimiento * (d.modo === 'motor' || this.fuera ? 0.5 : 1), Math.abs(v), this.fuera ? QUIETA : c.tiembla, d.movimiento > 0 ? (d.desmayo?.borra ?? 0) : 0);
   }
 
   cuadro(dt: number, d: CuadroManejo): void {
@@ -342,6 +398,15 @@ export class Dibujo {
       cabina.grupo.position.y = d.modo === 'desnuda' ? 0.05 : 0;
       this.hayPrevia = false;
     }
+    if (d.lado !== this.lado) {
+      // De una vista a otra no se corre la imagen.
+      this.lado = d.lado;
+      this.hayPrevia = false;
+      this.persigue.saltar();
+    }
+    const fuera = (this.fuera = d.lado === 'atras' && d.modo === 'completa');
+    if (fuera) this.porFuera ??= new Afuera(mundo, this.M.pintura.color);
+    this.porFuera?.ver(fuera);
     cabina.ver(d.modo, d.lado === 'cofre');
     const { ejeG } = k;
     const arrastraMs = Math.max(k.resbalaDelante > 1 ? k.arrastraDelanteMs : 0, k.resbalaAtras > 1 ? k.arrastraAtrasMs : 0);
@@ -353,7 +418,7 @@ export class Dibujo {
 
     // — Las piezas que se mueven —
     cabina.cuadro(dt, this.volante.avanzar(dt, { giro: k.ruedasRad * VUELTA_VOLANTE, flojo: k.flojo, velMs: v }, d.movimiento), d.lectura, { ladoG: k.ladoG, ejeG, brincoG: k.carga - 1, cuesta: this.pista.punto(k.sM).cuesta, giraRadS: k.giraRadS, cuanto: d.movimiento, cuelga: d.colgante });
-    if ((this.escribe -= dt) <= 0) {
+    if (!fuera && (this.escribe -= dt) <= 0) {
       this.escribe = 0.09;
       const q = this.pista.punto(k.sM);
       cabina.escribir(d.lectura, { x: q.x, z: q.z, ladoG: k.ladoG, ejeG });
@@ -375,7 +440,8 @@ export class Dibujo {
       c.aspect = aspecto;
       c.updateProjectionMatrix();
     }
-    camara.matrix.multiplyMatrices(marco, this.ojo.matrix);
+    if (fuera) this.ponerPersigue(dt, d);
+    else camara.matrix.multiplyMatrices(marco, this.ojo.matrix);
     camara.updateMatrixWorld(true);
     dentro.matrixAutoUpdate = false;
     dentro.matrix.copy(this.ojoCabina.matrix);
@@ -392,9 +458,12 @@ export class Dibujo {
     r.toneMappingExposure = this.pupila.avanzar(dt, this.luz);
     if (d.movimiento > 0) mundo.hora.value += dt;
     r.shadowMap.needsUpdate = mundo.acercar(carroV, this.T);
+    const cubierto = this.pista.en(k.sM).lugar === 'tunel' ? 0.3 : 1;
+    this.escena.environmentIntensity += (cubierto - this.escena.environmentIntensity) * Math.min(1, dt * 5);
+    if (fuera) this.ponerAfuera(dt, k, this.escena.environmentIntensity);
     const q = NIVELES[this.nivel]!;
     // Al empezar, los tres de una vez: un espejo negro se nota.
-    for (let i = this.van ? 2 : 0; d.modo === 'completa' && this.van % q.espejos === 0 && i < 3; i++) {
+    for (let i = this.van ? 2 : 0; d.modo === 'completa' && !fuera && this.van % q.espejos === 0 && i < 3; i++) {
       // Uno a la vez: en un espejo no se nota que va un poco atrasado. Desde el cofre no se ve el del centro.
       this.cualEspejo = (this.cualEspejo + (d.lado === 'cofre' ? 2 : 1)) % 3;
       if (d.lado === 'cofre' && this.cualEspejo === 1) this.cualEspejo = 0;
@@ -421,6 +490,11 @@ export class Dibujo {
       else delete this.final.defines.VIDRIO;
       this.final.needsUpdate = true;
     }
+    if (this.final.defines.AFUERA !== (fuera ? 1 : undefined)) {
+      if (fuera) this.final.defines.AFUERA = 1;
+      else delete this.final.defines.AFUERA;
+      this.final.needsUpdate = true;
+    }
     if (this.hayVidrio) this.parabrisas.cuadro(dentro, solVe, this.luz);
     const u = this.final.uniforms;
     (u.antes!.value as THREE.Matrix4).copy(this.previa).multiply(M2.copy(ahora).invert());
@@ -430,17 +504,17 @@ export class Dibujo {
     r.setRenderTarget(null);
     this.cuadroEntero.render(r);
 
-    // — La cabina, encima, con el sol y el cielo vistos desde el carro —
+    // — La cabina, encima, con el sol y el cielo vistos desde el carro; desde afuera, nada —
     this.sol.intensity = 4.2 * this.luz;
-    const cubierto = this.pista.en(k.sM).lugar === 'tunel' ? 0.3 : 1;
-    this.escena.environmentIntensity += (cubierto - this.escena.environmentIntensity) * Math.min(1, dt * 5);
     this.cielo.intensity = 0.5 * this.escena.environmentIntensity;
     this.sol.position.copy(this.sol.target.position).addScaledVector(solVe, 6);
     this.escena.environmentRotation.setFromRotationMatrix(M2.extractRotation(marco).transpose().multiply(M3.makeRotationY(GIRA_CIELO)));
-    r.shadowMap.needsUpdate = this.van % (this.nivel > 1 ? 3 : 2) === 0 && this.cambiaSombra(solVe, d.modo);
     r.autoClear = false;
-    r.clearDepth();
-    r.render(this.escena, dentro);
+    if (!fuera) {
+      r.shadowMap.needsUpdate = this.van % (this.nivel > 1 ? 3 : 2) === 0 && this.cambiaSombra(solVe, d.modo);
+      r.clearDepth();
+      r.render(this.escena, dentro);
+    }
     this.vistazo.dibujar(r);
     this.parpados.dibujar(r, d.desmayo ?? null, aspecto);
     r.autoClear = true;
@@ -483,6 +557,7 @@ export class Dibujo {
   /** Empieza de nuevo desde otro sitio: lo de antes no cuenta para el corrido. */
   saltar(): void {
     this.hayPrevia = false;
+    this.persigue.saltar();
     this.vistazo.saltar();
     this.pupila.saltar();
     this.volante.quieto();
@@ -494,6 +569,7 @@ export class Dibujo {
     this.p.motor.removeFromParent();
     this.cabina.soltar();
     this.chasis.soltar();
+    this.porFuera?.soltar();
     this.rastro.soltar();
     this.fantasma.soltar();
     this.final.dispose();
@@ -511,6 +587,8 @@ export class Dibujo {
 const E = new THREE.Euler();
 const V = new THREE.Vector3();
 const V2 = new THREE.Vector3();
+const V3 = new THREE.Vector3();
+const QUIETA = { y: 0, ladea: 0 } as const;
 const M1 = new THREE.Matrix4();
 const M2 = new THREE.Matrix4();
 const M3 = new THREE.Matrix4();
