@@ -6,7 +6,7 @@ import type { TipoUnion } from '../contratos/catalogo';
 import type { EstadoHerramientaUnir } from '../editor/herramienta-unir';
 import type { EjeVehiculo } from '../editor/unir';
 import { escapar, formatear } from './cifras';
-import { ID_EJEMPLO_BIELA } from '../editor/ejemplos-mecanismos';
+import { ID_EJEMPLO_BIELA } from '../editor/ejemplo-biela';
 import type { MecanismoReconocido } from '../vehiculo/reconocer-mecanismos';
 import type { PestanaConectar } from '../contratos/seleccion';
 import { aplicarMas, contarControles, htmlAvanzado, htmlBotonMas, htmlCabezaHoja, instalarHoja, masAbierto } from './barra-contextual';

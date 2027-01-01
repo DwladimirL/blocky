@@ -9,6 +9,17 @@ import { conVerYRelacionar, type DatosBarra } from '../ui/barra-contextual';
 import { pintarVer } from '../ui/ver';
 import type { Contexto } from './contexto';
 
+interface FilaDePrueba {
+  prueba: string;
+  /** El botón que la hace. */
+  boton: string;
+  texto: (puesto: boolean) => string;
+  puesto: (b: HTMLElement) => boolean;
+  /** Cuándo sale; sin esto, siempre. */
+  va?: () => boolean;
+  hacer?: (b: HTMLElement) => void;
+}
+
 /**
  * F19 (`Marchas.md`, primer nivel al manejar): «Gráficas», «Sonido» y «Viento» en el menú «Más» mientras se prueba, para que sus botones no ocupen la pantalla. Cada fila toca el botón de siempre
  * (`src/ui/telemetria.ts`, `src/audio/registro.ts`), que en la prueba está escondido; en el teléfono siguen a la vista. Repetirla no pone las filas dos veces.
@@ -23,7 +34,9 @@ export function ponerMasDePrueba(doc: Document | undefined = globalThis.document
     { prueba: 'mas-graficas', boton: '.bl-telemetria__boton', texto: () => 'Gráficas', puesto: (b: HTMLElement) => b.getAttribute('aria-expanded') === 'true' },
     { prueba: 'mas-silencio', boton: '.bl-sonido__boton', texto: (si: boolean) => (si ? 'Sonido encendido' : 'Sonido apagado'), puesto: (b: HTMLElement) => /encendido/.test(b.getAttribute('aria-label') ?? '') },
     { prueba: 'mas-viento', boton: '.bl-sonido__viento', texto: (si: boolean) => (si ? 'Viento encendido' : 'Viento apagado'), puesto: (b: HTMLElement) => b.getAttribute('aria-pressed') === 'true' },
-  ].map((f) => {
+    // F24 (M20): con «Nitro» a la vista, la cámara de las piezas cámara se cambia desde aquí. Su botón se aprieta con una tecla: escondido no recibe el dedo.
+    { prueba: 'mas-camara', boton: '.bl-boton--camara', texto: () => 'Cámara siguiente', puesto: () => false, va: () => doc.querySelector('#bl-app')?.hasAttribute('data-nitro') === true, hacer: (b: HTMLElement) => b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) },
+  ].map((f: FilaDePrueba) => {
     const fila = doc.createElement('button');
     fila.type = 'button';
     fila.className = 'bl-pp-mas__item bl-mas-prueba';
@@ -32,11 +45,14 @@ export function ponerMasDePrueba(doc: Document | undefined = globalThis.document
     const pintar = () => {
       const b = doc.querySelector<HTMLElement>(f.boton);
       const si = !!b && f.puesto(b);
+      fila.hidden = !!f.va && !(b && f.va());
       fila.setAttribute('aria-checked', String(si));
       fila.textContent = f.texto(si);
     };
     fila.addEventListener('click', () => {
-      doc.querySelector<HTMLElement>(f.boton)?.click();
+      const b = doc.querySelector<HTMLElement>(f.boton);
+      if (b && f.hacer) f.hacer(b);
+      else b?.click();
       menu.hidden = true;
       mas.setAttribute('aria-expanded', 'false');
       pintar();

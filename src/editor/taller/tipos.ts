@@ -28,7 +28,7 @@ export const VIEJAS_DEL_TALLER_F9 = new Set(['forma', 'esculpir', 'unir', 'solda
  * `HerramientaTaller` (selección, `src/contratos/seleccion.ts`) y la pieza en la mano (`PiezaEnMano`). Quitar y Mover dejaron de ser herramientas:
  * Quitar es una acción de la barra y Mover es el gizmo. `copia`: la pieza viene del portapapeles (BL-VR-4) con su forma, escultura, material y ajustes. `medidas`: las que se eligieron con la pieza en la mano (F17), sin las de fábrica.
  */
-export type HojaDeAntes = { tipo: 'pieza'; id: string; copia?: PiezaCopiada; medidas?: MedidasPieza } | { tipo: 'cable' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'boceto' } | null;
+export type HojaDeAntes = { tipo: 'pieza'; id: string; copia?: PiezaCopiada; medidas?: MedidasPieza; /** F24: lo de `copia` no viene del portapapeles: es una pieza nueva que ya trae lo suyo (un motor de «Mis motores»). */ nueva?: true } | { tipo: 'cable' } | { tipo: 'forma' } | { tipo: 'soldar' } | { tipo: 'esculpir' } | { tipo: 'ajustar' } | { tipo: 'unir' } | { tipo: 'boceto' } | null;
 
 /** Lo que trae la pieza de la mano además de su tipo: lo de la copia y, encima, las medidas que se le cambiaron en la mano (F17). Pura. */
 export function extrasDeHoja(h: HojaDeAntes): PiezaCopiada['extras'] | undefined {

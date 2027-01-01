@@ -30,7 +30,7 @@ import { fijarContextoLogica } from '../../ui/logica/contexto-logica';
 import { unidadLogicaDeActuador } from '../../contratos/logica';
 import { nombresDePiezas } from '../../contratos/nombres';
 import { HerramientaUnir } from '../herramienta-unir';
-import { bielaManivela } from '../ejemplos-mecanismos';
+import { bielaManivela } from '../ejemplo-biela';
 import { PanelUnir } from '../../ui/panel-unir';
 import { PanelBoceto } from '../../ui/panel-boceto';
 import { ALTO_EXTRUIR_M } from '../boceto';

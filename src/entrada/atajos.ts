@@ -204,7 +204,7 @@ export function atajosDelModo(modo: ModoAyuda): FilaAtajo[] {
   if (modo === 'repeticion') {
     for (const [c, m] of Object.entries(t.repeticion)) j.mapeo(c, m);
   } else if (modo === 'prueba') {
-    for (const [c, m] of Object.entries(t.manejo)) j.mapeo(c, m);
+    for (const [c, m] of Object.entries(t.manejo)) j.mapeo(c, m, 'boton' in m && m.boton === 'nitroso' ? 'con un motor tuyo que lo lleve; mantén la tecla' : undefined);
     for (const c of TECLAS_REPETICION.repeticion) j.tecla('repeticion', 0, c);
     for (const c of TECLAS_REPETICION.seguirPrueba) j.tecla('seguirPrueba', 0, c, 'en pausa, al volver de la repetición');
     ponerF19(j, true);

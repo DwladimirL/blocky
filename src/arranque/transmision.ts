@@ -6,6 +6,7 @@ import { configALaMedida, impideColocar, type ArbolGiro } from '../contratos/tra
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { alDiaTransmision } from '../editor/conectores/cadena';
 import { vistaDelCamino, type VistaCamino } from '../editor/conectores/camino';
+import { codigoMotorPropio } from '../motor-propio/puerto';
 import { EVENTO_ENCAJE, type DetalleEncaje } from '../editor/conectores/evento';
 import { nombreCortoDe } from '../editor/conectores/nombres';
 import { unirRuedaSuelta } from '../editor/conectores/rueda-suelta';
@@ -240,9 +241,14 @@ export function registrarTransmision(ctx: Contexto): void {
       escena.transmision.poner(ctx.prueba.telemetria.transmisiones ?? []);
       return void (antes = []);
     }
-    const ahora = [modelo.vista, taller.mesaAbierta, ctx.modoViaAbierto(), conKit(), elegida()];
+    // F24: también cuando baja el código de tu motor, que trae sus cifras.
+    const ahora = [modelo.vista, taller.mesaAbierta, ctx.modoViaAbierto(), conKit(), elegida(), codigoMotorPropio()];
     if (ahora.some((x, i) => x !== antes[i]) || !antes.length) {
-      if (ahora[4] !== antes[4]) mirado = null;
+      if (ahora[4] !== antes[4]) {
+        mirado = null;
+        // F24 (M11): tocar tu motor enseña sus cifras, no el camino.
+        if (antes.length && grafo().piezas.some((p) => p.uid === ahora[4] && p.motorPropio)) panel.ver('vehiculo');
+      }
       antes = ahora;
       pintar();
     }
@@ -254,7 +260,7 @@ export function registrarTransmision(ctx: Contexto): void {
       mano = firma;
       dibujar();
     }
-    marcas.seguir((p) => escena.aPantalla(p));
+    marcas.seguir((p) => escena.aPantalla(p), raiz.clientWidth - escena.zonaReservada.derecha);
   };
   requestAnimationFrame(cuadro);
   const repintar = () => {

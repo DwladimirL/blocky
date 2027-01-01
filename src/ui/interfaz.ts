@@ -8,7 +8,8 @@ import { htmlCifra, htmlMotivoComun, motivosComunes } from './cifras';
 import { type FuenteInspector, HTML_CABECERA, HTML_CARGA, Inspector } from './inspector/panel';
 import { claseTamano, esTelefonoClase, iniciarClaseTamano } from './clase-tamano';
 import { dibujoDeChica, EVENTO_ABRIR_MESA, htmlPiezasChicas, ID_PIEZAS_CHICAS, nuevoHueco } from './mesa';
-import { almacenDelNavegador, EVENTO_MIS_PIEZAS, GustosPaleta, htmlPaleta, type IconoDePieza, type MiaEnPaleta, PaletaConBuscador, PREFIJO_MIA } from './paleta';
+import { almacenDelNavegador, EVENTO_MIS_PIEZAS, GustosPaleta, htmlPaleta, type IconoDePieza, type MiaEnPaleta, PaletaConBuscador, PREFIJO_MIA, PREFIJO_MOTOR } from './paleta';
+import { gancho } from './motor-propio/gancho';
 import { type EntradaPaleta, entradasDePaleta, ID_BOCETO } from '../catalogo/paleta';
 import { EVENTO_ZONA_LIBRE, vigilarZonaLibre, type Reserva } from './zona-libre';
 import { BarraContextual, type DatosBarra } from './barra-contextual';
@@ -182,7 +183,7 @@ export class Interfaz {
   ) {
     iniciarClaseTamano();
     const porId = new Map(catalogo.map((p) => [p.id, p]));
-    const icono: IconoDePieza = (id) => (id === ID_PIEZA_BOCETO ? '✎' : (dibujoDeChica(id) ?? ICONOS[porId.get(id)?.categoria ?? ''] ?? '◆'));
+    const icono: IconoDePieza = (id) => (id === ID_PIEZA_BOCETO ? '✎' : (dibujoDeChica(id) ?? ICONOS[porId.get(id)?.categoria ?? id] ?? '◆'));
     const entradas = entradasDePaleta(catalogo);
     this.entradasPaleta = entradas;
     this.iconoDePieza = icono;
@@ -434,6 +435,7 @@ export class Interfaz {
 
   /** F18 (D-166): pone en la mano lo elegido en una paleta. Una de «Mis piezas» se monta; una chica, desde el taller, abre la mesa con ella. */
   tomarDePaleta(id: string, op: { recordar: boolean } = { recordar: true }): void {
+    if (id.startsWith(PREFIJO_MOTOR)) return gancho.de?.tomar(id.slice(PREFIJO_MOTOR.length));
     if (op.recordar) this.gustos.usar(id);
     if (id.startsWith(PREFIJO_MIA)) return this.acciones.tomarMia?.(id.slice(PREFIJO_MIA.length));
     const chica = this.entradasPaleta.some((e) => e.id === id && e.mesa);

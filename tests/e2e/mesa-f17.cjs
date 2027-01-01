@@ -51,7 +51,7 @@ function primerNivel() {
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.closest('[hidden]');
   };
   return [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')]
-    .filter((e) => ve(e) && !e.closest('[data-pieza], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles'))
+    .filter((e) => ve(e) && !e.closest('[data-pieza], [data-mot], [data-motor], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles'))
     .map((e) => ({ que: e.dataset.prueba || e.dataset.accion || e.getAttribute('aria-label') || e.textContent.trim(), w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }));
 }
 

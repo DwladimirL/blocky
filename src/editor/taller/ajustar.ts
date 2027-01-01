@@ -96,7 +96,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
     const r = this.modelo.reparar(piezas);
     if (!r) return false;
     const d = danoEnGrafo(this.modelo.grafo);
-    mostrarReparado(textoReparado(r), piezas, grafoConDano(this.modelo.grafo), d.abolladas.length + d.rotas.length);
+    mostrarReparado(textoReparado(r), piezas, grafoConDano(this.modelo.grafo), d.abolladas.length + d.rotas.length + (d.motores?.length ?? 0));
     return true;
   }
 
@@ -110,7 +110,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
   protected elegidasConDano(): Uid[] {
     const g = this.modelo.grafo;
     const rotas = new Set(g.uniones.filter((u) => u.rota === true).flatMap((u) => [u.a.pieza, u.b.pieza]));
-    return this.seleccion.filter((uid) => rotas.has(uid) || g.piezas.find((p) => p.uid === uid)?.dano !== undefined);
+    return this.seleccion.filter((uid) => rotas.has(uid) || g.piezas.some((p) => p.uid === uid && (p.dano !== undefined || p.motorPropioRoto !== undefined)));
   }
 
   protected override alCambiarSeleccion(): void {
@@ -122,7 +122,7 @@ export abstract class TallerAjustar extends TallerModelarConectar {
   protected sincronizarPanel(): void {
     ponerElegidasConDano(this.elegidasConDano());
     const dano = danoEnGrafo(this.modelo.grafo);
-    alCambiarDano({ rotas: dano.rotas.length, abolladas: dano.abolladas.length });
+    alCambiarDano({ rotas: dano.rotas.length, abolladas: dano.abolladas.length, motores: dano.motores?.length ?? 0 });
     const h = this.herramienta?.tipo;
     const estado: EstadoPanel = { herramienta: h === 'pieza' || h === 'forma' || h === 'soldar' ? h : null, libre: this.libre, pasoLibreM: this.pasoLibreM, eje: this.eje, giro: null, forma: null, soldar: null, encaje: this.libre ? null : this.modoEncaje };
     const g = this.modelo.vista as GrafoVehiculo;

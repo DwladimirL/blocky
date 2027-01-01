@@ -1,7 +1,7 @@
 // Nodo `entrada-controles` (D-8): teclado, ratón y toque → acciones abstractas por cuadro.
 // El núcleo es puro (se prueba en Node); `conectarTeclado` lo ata al navegador.
 import type { AccionesEntrada, BotonEntrada, EjeEntrada, FuenteEntrada, PerfilEntrada } from '../contratos/entrada';
-import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_F17, TECLAS_F18, FRENTE_DE_BOTON_F18, FRENTES_F18, TECLAS_F19, FRENTE_DE_BOTON_F19, FRENTES_F19, TECLAS_F20, FRENTE_DE_BOTON_F20, FRENTES_F20, TECLAS_REPETICION, type BotonF18, type BotonF19, type BotonF20, type EstadoTeclaMesa, type FrenteF18, type FrenteF19, type FrenteF20, type ModoAyuda } from '../contratos/entrada';
+import { BOTONES, BOTONES_GRUPO, BOTONES_VISTA, botonesSueltos, ejesEnCero, EVENTO_ABRIR_CLIMA, TECLAS_ATAJOS, TECLAS_F16, TECLAS_F17, TECLAS_F18, FRENTE_DE_BOTON_F18, FRENTES_F18, TECLAS_F19, FRENTE_DE_BOTON_F19, FRENTES_F19, TECLAS_F20, FRENTE_DE_BOTON_F20, FRENTES_F20, TECLAS_F24, TECLAS_REPETICION, type BotonF18, type BotonF19, type BotonF20, type EstadoTeclaMesa, type FrenteF18, type FrenteF19, type FrenteF20, type ModoAyuda } from '../contratos/entrada';
 import type { GuiaEncaje } from '../contratos/conectores';
 import { TECLAS_VISTAS } from '../contratos/vistas';
 import { TECLAS_VIA } from '../contratos/rieles';
@@ -27,6 +27,9 @@ const MANEJO: Record<string, Mapeo> = {
   KeyE: { eje: 'guinada', valor: 1 },
   KeyQ: { eje: 'guinada', valor: -1 },
 };
+
+// F24 (D-211): el óxido nitroso de tu motor, mientras se mantiene. En el taller, F sigue siendo enfocar.
+for (const t of TECLAS_F24.nitroso) MANEJO[t] = { boton: 'nitroso' };
 
 // F4 (D-39, D-42): las teclas 1 a 9 (fila de arriba y teclado numérico) son los grupos de acción; C pasa a la cámara siguiente.
 for (let n = 1; n <= 9; n++) {
@@ -309,6 +312,11 @@ export class EstadoEntrada {
   private pausa = false;
   /** BL-MJ-5: quienes oyen un botón (Probar, Lógica, Planos, herramientas, la hoja «?»). Se avisan después del cuadro, fuera de `leer()`. */
   private oyentes = new Map<BotonEntrada, Set<(fuente: FuenteEntrada) => void>>();
+  /** F24: qué hace Mayús + T; false si no había un motor tuyo elegido. Su botón no está en el contrato todavía (pedido en la entrega). */
+  private editarMotor: (() => boolean) | null = null;
+  oirEditarMotor(f: () => boolean): void {
+    this.editarMotor = f;
+  }
   /** Quién se entera de un botón que bajó en este cuadro. Por defecto, solo «cámara siguiente» sale como evento del documento; las pruebas ponen el suyo. */
   alPulsarBoton: ((b: BotonEntrada, fuente: FuenteEntrada) => void) | null = (b, fuente) => {
     if (b === 'camaraSiguiente' && typeof document !== 'undefined') document.dispatchEvent(new CustomEvent(EVENTO_CAMARA_SIGUIENTE, { detail: { fuente } }));
@@ -523,6 +531,8 @@ export class EstadoEntrada {
       this.fuente = 'teclado';
       return true;
     }
+    // F24 (`MotorPropio.md`): Mayús + T lleva tu motor elegido al taller de motores; sin uno elegido, la tecla es de quien la tenía.
+    if (bajando && !repetida && codigo === 'KeyT' && mod.shift && !mod.ctrl && !mod.alt && this.perfil.modo === 'taller' && !this.modoVia && this.editarMotor?.()) return true;
     // F18: el kit, separar, el buscador y las etapas, cada uno solo si su frente lo dice. Antes que F17: con un kit abierto, Q es suya y no de la guía del motor.
     const f18 = bajando ? this.botonF18(codigo, mod) : null;
     if (f18) {

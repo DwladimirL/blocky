@@ -2,7 +2,9 @@
 // el vehículo lleva uno; lo del taller lo pone PIEZA. Nada de este archivo puede traer `src/taller-motores/` a la carga inicial (D-210): su código baja por `src/perezoso/motor-propio.ts`.
 import type { EstadoMotorPropio } from '../contratos/motor-propio';
 import { esperaMotorPropio } from '../motor-propio/puerto';
+import { crearTrozo } from '../perezoso/cargador';
 import { trozoMotorPropio } from '../perezoso/motor-propio';
+import { gancho } from '../ui/motor-propio/gancho';
 import type { SesionPrueba } from '../manejo/prueba';
 import type { Contexto } from './contexto';
 
@@ -23,16 +25,33 @@ export class EstadosDeCuadro implements MotorPropioEnJuego {
   }
 }
 
+/** La pantalla del motor: la lista, el panel y los mandos. Baja junto con la física; mientras, el taller es el de siempre. */
+const trozoPantalla = crearTrozo('Mis motores', () => import('../ui/motor-propio/enganche'), true);
+
+/** El vehículo de la última vez ya está puesto: si el taller de motores dejó un motor, lo toma (F24, M7 y M16). */
+export function recibirMotor(ctx: Contexto): void {
+  trozoPantalla.cargar().then(
+    () => gancho.de?.recibir(),
+    () => ctx.ui.aviso('No se pudo traer tu motor. Recarga la página para volver a intentarlo.', 'mal'),
+  );
+}
+
 export function registrarMotorPropio(ctx: Contexto): void {
   ctx.motorPropio = new EstadosDeCuadro();
   // D-210: el código baja al abrir un vehículo que lo necesita; mientras, la hoja dice «—» y se puede seguir construyendo. Si la red falla, el cambio siguiente o «Probar ▶» lo vuelven a pedir.
   const traer = (): void => {
     if (!esperaMotorPropio(ctx.modelo.grafo)) return;
     trozoMotorPropio.cargar().then(
-      () => ctx.taller.refrescar(),
+      () => {
+        ctx.taller.refrescar();
+        gancho.de?.alTraerCodigo();
+      },
       () => undefined,
     );
   };
   ctx.modelo.alCambiar(traer);
   traer();
+  // Se engancha cuando el arranque terminó: usa lo que ponen los demás. La pide `precargarProntos`; aquí solo se espera.
+  window.setTimeout(() => void trozoPantalla.cargar().then((m) => (gancho.de ??= m.engancharMotor(ctx)), () => undefined));
+  ctx.entrada.oirEditarMotor(() => gancho.de?.editar() ?? false);
 }

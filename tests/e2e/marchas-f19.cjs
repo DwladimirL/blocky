@@ -21,7 +21,7 @@ const fallas = [];
 /** Los puntos de entrada de primer nivel a la vista (la regla de `mesa-f17.cjs` y `taller-f9.cjs`). El joystick no cuenta: es el mando de conducir. */
 function primerNivel() {
   return [...document.querySelectorAll('button, [role=button], [role=tab], input, select, textarea, a[href]')]
-    .filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles'))
+    .filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && !e.closest('[data-pieza], [data-mot], [data-motor], [data-ensamble], .bl-arbol, .bl-insp-sec, #bl-pestana-ensambles'))
     .map((e) => ({ que: e.dataset.prueba || e.dataset.accion || e.getAttribute('aria-label') || e.textContent.trim(), ...(({ width, height }) => ({ w: Math.round(width), h: Math.round(height) }))(e.getBoundingClientRect()) }));
 }
 

@@ -1,4 +1,5 @@
 // Arranque · F10 (cierre de la tanda 5): espejo en X = 0, Duplicar volteado y modo técnico, y las acciones de F10 de la selección.
+import { sinSitioParaMotores } from '../editor/motor-propio';
 import { MOTIVO_LLEGA_EN_F10, seleccionDeLista, type IdAccionF10 } from '../contratos/seleccion';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { EditorTecnico } from '../editor/modo-tecnico';
@@ -65,6 +66,9 @@ export function registrarEspejoTecnico(ctx: Contexto): void {
           ponerEspejo(!ctx.espejo);
           return { ok: true, aviso: ctx.espejo ? 'Espejo en X = 0: lo que hagas de un lado se repite del otro.' : 'Espejo apagado.' };
         case 'duplicarVolteado': {
+          const g = modelo.vista as GrafoVehiculo;
+          const lleno = sinSitioParaMotores(g, g.piezas.filter((p) => uids.includes(p.uid)));
+          if (lleno) return { ok: false, motivo: lleno };
           const r = duplicarVolteado(modelo.grafo, def, uids);
           if (!r.ok) return { ok: false, motivo: r.motivo ?? 'No se puede voltear.' };
           modelo.aplicarCambio(r.grafo);
