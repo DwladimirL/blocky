@@ -94,6 +94,9 @@ export class CarroEnPista {
   /** El ángulo de las ruedas de adelante, en radianes. */
   ruedasRad = 0;
   ayuda: ClaveAyuda = 'normal';
+  /** Hasta dónde deja doblar las ruedas, si el modo de manejo lo cambia; `null`: lo de la ayuda. Y cuánto más rápido que lo suyo van las manos. */
+  dobla: number | null = null;
+  manos = 1;
   /** Cuánto de su agarre usa cada eje, 1 es el tope; lo que la jala la curva, en g; lo que pesa ahora contra parado. */
   usoDelante = 0;
   usoAtras = 0;
@@ -175,7 +178,7 @@ export class CarroEnPista {
   /** Lo más que giran las ruedas de adelante a esa velocidad, en radianes: lo que pide la curva más cerrada que aguantan, y un poco más. */
   alcanzaRad(v = this.vMs): number {
     const agarra = this.agarre * this.carro.lado * 0.88 * (Math.max(0.3, this.carga) + this.aire(v));
-    return Math.min(GIRO_MAX, (this.carro.batallaM * agarra * G) / Math.max(1, v * v) + AYUDAS[this.ayuda].dobla * picoRad(this.agarre));
+    return Math.min(GIRO_MAX, (this.carro.batallaM * agarra * G) / Math.max(1, v * v) + (this.dobla ?? AYUDAS[this.ayuda].dobla) * picoRad(this.agarre));
   }
   /** Lo que el aire lo aprieta contra el piso, contra su peso. */
   private aire(v: number): number {
@@ -234,7 +237,7 @@ export class CarroEnPista {
 
     // — El volante: las manos llegan poco a poco, y a más velocidad cada vuelta mueve menos las ruedas —
     const falta = this.pideVolante - this.volante;
-    const ritmo = (Math.abs(this.pideVolante) < Math.abs(this.volante) ? MANOS.endereza : MANOS.dobla) * carro.direccion;
+    const ritmo = (Math.abs(this.pideVolante) < Math.abs(this.volante) ? MANOS.endereza : MANOS.dobla) * carro.direccion * this.manos;
     this.volante += limita(falta, -ritmo * dt, ritmo * dt);
     const pico = picoRad(mu0);
     const ladoA = this.ladoMs - lA * this.giraRadS;
@@ -329,8 +332,8 @@ export class CarroEnPista {
 
     // — Los pedales, con quien los cuida —
     const libre = a.patinaMs === null ? Infinity : a.patinaMs + a.patinaPorMs * Math.abs(v);
-    const meta = Math.min(1 - Math.min(1, pasa / 0.04), limita(1 - (tren.deslizaMs - libre) / 1.5, 0.05, 1));
-    this.deja += (meta - this.deja) * Math.min(1, dt / (meta < this.deja ? 0.03 : 0.25));
+    const meta = Math.min(1 - Math.min(1, pasa / 0.04), limita(1 - (tren.deslizaMs - libre) / 2.5, 0.45, 1));
+    this.deja += (meta - this.deja) * Math.min(1, dt / (meta < this.deja ? 0.03 : 0.09));
     m.gas = this.gas * this.deja;
     // El antibloqueo frena hasta donde agarran las llantas, y en curva guarda para doblar. Al tope, suelta y aprieta: se siente en el pedal y se oye.
     this.muerde += (this.freno - this.muerde) * Math.min(1, dt / carro.muerdeS);

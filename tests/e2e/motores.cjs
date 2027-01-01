@@ -424,6 +424,11 @@ async function nueva(navegador, viewport, mas = {}) {
       afirmar((await p.textContent('#mj-lee')) === antes, 'con los ajustes abiertos, el carro espera');
       await p.click('[name=mj-guia][value=nada]');
       await p.keyboard.press('Escape');
+      await p.keyboard.press('KeyM');
+      afirmar((await p.textContent('#mj-manejo')) === 'Directo' && /^Directo/.test(await p.textContent('#mj-dice')), 'M cambia de «Piloto» a «Directo» y lo dice');
+      await p.keyboard.press('Escape');
+      afirmar(await p.isChecked('[name=mj-manejo][value=directo]'), 'y en los ajustes queda escogido');
+      await p.keyboard.press('Escape');
 
       // Con el dedo salen los pedales y el volante; en ningún tamaño se enciman ni quedan chicos.
       await p.touchscreen.tap(450, 300);

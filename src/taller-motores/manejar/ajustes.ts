@@ -2,12 +2,15 @@
 import { AYUDAS, LLANTAS, type ClaveAyuda, type ClaveLlanta } from './carro';
 import { CARROS, type ClaveCarro } from './carros';
 import { GUIAS, type ClaveGuia } from './guia';
+import { ORDEN_MANEJOS, type ModoManejo } from './modos';
 import type { Calidad } from './vista/dibujo';
 
 export type Almacen = Pick<Storage, 'getItem' | 'setItem'>;
 export const CLAVE_MANEJAR = 'blocky.motores.manejar';
 
 export interface AjustesManejar {
+  /** Cómo llegan las teclas al carro. */
+  manejo: ModoManejo;
   /** `suya`: la que trae el motor armado en «Ruedas». */
   llanta: 'suya' | ClaveLlanta;
   /** En qué carro va el motor; `suyo`: el que le toca por su peso y sus ruedas. */
@@ -27,7 +30,7 @@ export interface AjustesManejar {
   carroceria: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { llanta: 'suya', carro: 'suyo', ayuda: 'normal', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { manejo: 'piloto', llanta: 'suya', carro: 'suyo', ayuda: 'normal', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -44,6 +47,7 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
   const uno = <T extends string>(x: unknown, de: readonly T[], si: T): T => (de.includes(x as T) ? (x as T) : si);
   const fuerte = (x: unknown, si: number): number => (typeof x === 'number' && Number.isFinite(x) ? Math.min(2, Math.max(0, x)) : si);
   return {
+    manejo: uno(v.manejo, ORDEN_MANEJOS, n.manejo),
     llanta: uno(v.llanta, ['suya', ...(Object.keys(LLANTAS) as ClaveLlanta[])], n.llanta),
     carro: uno(v.carro, ['suyo', ...(Object.keys(CARROS) as ClaveCarro[])], n.carro),
     ayuda: uno(v.ayuda, Object.keys(AYUDAS) as ClaveAyuda[], n.ayuda),

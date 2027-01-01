@@ -1,10 +1,19 @@
 // Nodo `entrada-controles` · «Manejar» (F21): teclado, mando y dedos → las mismas acciones y los mismos tres ejes: gas y freno de 0 a 1, y volante de −1 (derecha) a 1 (izquierda).
 // Una tecla solo sabe estar o no estar: aquí se vuelve un pie que aprieta y unas manos que giran poco a poco. Al perder el foco o levantar el dedo, todo vuelve a 0.
 
-export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'ajustes';
+export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'manejo' | 'ajustes';
 export type EjeManejar = 'gas' | 'freno' | 'volante';
 type Tecla = 'gas' | 'freno' | 'izquierda' | 'derecha' | 'nitro';
 export type Medio = 'teclas' | 'mando' | 'dedos';
+/** Cómo llegan las teclas al carro: derecho, siempre igual de rápido; o filtradas según lo que hace el carro. */
+export type ModoManejo = 'directo' | 'piloto';
+/** Lo que hace el carro, para las teclas de «Piloto»: a cuánto va, cuánto lo jala la curva y qué tan rápida es su dirección. */
+export interface Siente {
+  kmh: number;
+  ladoG: number;
+  direccion: number;
+}
+const PARADO: Siente = { kmh: 0, ladoG: 0, direccion: 1 };
 
 export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyW: 'gas',
@@ -23,6 +32,7 @@ export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyH: 'ayuda',
   KeyR: 'volver',
   KeyT: 'encender',
+  KeyM: 'manejo',
   // F, como al probar en el juego; N, por la palabra.
   KeyF: 'nitro',
   KeyN: 'nitro',
@@ -41,6 +51,19 @@ const HOLGURA = 0.09;
 
 /** Lo rápido que llega cada cosa a donde la piden las teclas, en recorridos por segundo: al apretar y al soltar. */
 const PRISA = { gas: [6, 12], freno: [5, 14], volante: [3.4, 6.5] } as const;
+/**
+ * Lo mismo en «Piloto». El volante arranca despacio y se apura según gira, y va más lento cuanto más corre el carro y más lo jala la curva: un toque a 200 km/h es un toque y no un volantazo.
+ * Para corregir hacia el otro lado, siempre rápido. El gas entra de golpe en la recta y de a poco en la curva, donde soltaría la cola.
+ */
+function prisaPiloto(eje: EjeManejar, pide: number, va: number, { kmh, ladoG, direccion }: Siente): number {
+  const curva = Math.min(1, Math.abs(ladoG));
+  const sube = Math.abs(pide) > Math.abs(va);
+  if (eje !== 'volante') return eje === 'gas' && sube ? PRISA.gas[0] / (1 + 1.4 * curva) : PRISA[eje][sube ? 0 : 1];
+  if (pide * va < 0) return 6.5 * direccion;
+  if (!sube) return 4.2 * direccion;
+  const corre = 1 / (1 + 0.9 * (kmh / 110) ** 1.5);
+  return (1.1 + 3.2 * Math.abs(va)) * (0.35 + 0.65 * corre) * (1 - 0.35 * curva) * direccion;
+}
 
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 /** Cerca del centro, más fino. */
@@ -62,6 +85,8 @@ export class EntradaManejar {
   /** Óxido nitroso: solo mientras se mantiene apretado. */
   nitro = false;
   private dedoNitro = false;
+  /** Solo cambia las teclas: los dedos y el mando ya piden de a poco. */
+  modo: ModoManejo = 'directo';
   /** Con qué se está manejando: lo último que se tocó. */
   medio: Medio;
   private readonly puestas = new Set<string>();
@@ -131,13 +156,13 @@ export class EntradaManejar {
   }
 
   /** Una vez por cuadro: junta todo en los tres ejes y el nitro. */
-  leer(dt: number): void {
+  leer(dt: number, carro: Siente = PARADO): void {
     const hay = (t: Tecla) => ([...this.puestas].some((k) => TECLAS_MANEJAR[k] === t) ? 1 : 0);
     const m = this.leerMando();
     const va = (eje: EjeManejar, tecla: number, otro: number | null) => {
       if (otro !== null) return (this[eje] = otro);
       const [aprieta, suelta] = PRISA[eje];
-      const paso = dt * (Math.abs(tecla) > Math.abs(this[eje]) || tecla * this[eje] < 0 ? aprieta : suelta);
+      const paso = dt * (this.modo === 'piloto' ? prisaPiloto(eje, tecla, this[eje], carro) : Math.abs(tecla) > Math.abs(this[eje]) || tecla * this[eje] < 0 ? aprieta : suelta);
       return (this[eje] += limita(tecla - this[eje], -paso, paso));
     };
     va('gas', hay('gas'), this.dedos.gas ?? m?.gas ?? null);

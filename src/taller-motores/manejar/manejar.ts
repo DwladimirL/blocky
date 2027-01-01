@@ -13,6 +13,7 @@ import { CUANTO_MUEVE, guardarManejar, leerManejar, type AjustesManejar, type Al
 import { CARROS, carroDe, type Carro, type ClaveCarro } from './carros';
 import { Cronometro, META_M, contra, enOrden, enReloj, guardarVuelta, leerVueltas, type Vuelta } from './cronometro';
 import { GUIAS, conGuia, guiaVolante, type ClaveGuia } from './guia';
+import { MANEJOS, ORDEN_MANEJOS, acomodar, siente } from './modos';
 import { seOyeDesde } from './oye';
 import { Pista } from './pista';
 import { Dibujo, NIVELES, nivelDe, type Lado, type Modo } from './vista/dibujo';
@@ -64,12 +65,13 @@ const HTML = `
   [teclas('Q', 'E'), 'Bajar y subir marcha'],
   [teclas('Q'), 'Parado: reversa'],
   [teclas('F', 'N'), 'Nitro: mantén', 'mj-solo-nitro'],
+  [teclas('M'), 'Modo de manejo'],
   [teclas('B'), 'Carrocería'],
   [teclas('R'), 'Volver a la pista'],
 ].map(([k, d, solo = '']) => `<div class="${solo}">${k}<span>${d}</span></div>`).join('')}<p>Se esconde sola. <kbd>H</kbd> la trae.</p></div>
 <p class="mj-lee" id="mj-lee"></p>
 <canvas class="mj-mini" id="mj-mini" width="520" height="260" aria-hidden="true" hidden></canvas>
-<div class="mj-v mj-pies mj-pc" id="mj-pies">${medidor('gas', 'Gas')}${medidor('freno', 'Freno', 'r')}${medidor('agarre', 'Agarre que usas')}<div class="mj-solo-nitro">${medidor('oxido', 'Nitro')}</div><div class="mj-f"><span>Control de empuje</span><b id="mj-empuje"></b></div></div>
+<div class="mj-v mj-pies mj-pc" id="mj-pies">${medidor('gas', 'Gas')}${medidor('freno', 'Freno', 'r')}${medidor('agarre', 'Agarre que usas')}<div class="mj-solo-nitro">${medidor('oxido', 'Nitro')}</div><div class="mj-f"><span>Modo de manejo</span><b id="mj-manejo"></b></div><div class="mj-f"><span>Control de empuje</span><b id="mj-empuje"></b></div></div>
 <div class="mj-volante mj-to" id="mj-volante" role="slider" aria-label="Volante: desliza el dedo a los lados" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 300 190" fill="none" aria-hidden="true"><path class="pista" d="M28 168A122 122 0 0 1 272 168"/><path class="orilla" d="M28 168A122 122 0 0 1 272 168"/><path class="arco" id="mj-arco"/><path class="medio" d="M150 34v24"/><g id="mj-perilla"><circle r="31"/><path d="M-13 0h26M-7-6l-7 6 7 6M7-6l7 6-7 6"/></g><text x="150" y="150" text-anchor="middle">Volante</text></svg></div>
 <button class="mj-c mj-to" id="mj-baja" data-mj="bajar" aria-label="Bajar marcha">−<small>marcha</small></button><button class="mj-c mj-to" id="mj-sube" data-mj="subir" aria-label="Subir marcha">+<small>marcha</small></button>
 <button class="mj-c mj-to mj-solo-nitro" id="mj-nitro" aria-label="Nitro: a fondo mientras lo aprietas"><i></i><span>Nitro</span><small id="mj-nitro-s"></small></button>
@@ -256,10 +258,12 @@ export class Manejar {
     const { ajustes: a, casa, carro } = this;
     if (!carro) return;
     carro.ayuda = a.ayuda;
+    this.entrada.modo = a.manejo;
     carro.ponerCarro(this.suCarro);
     carro.agarre = a.llanta === 'suya' ? casa.c().agarre : LLANTAS[a.llanta].agarre;
     casa.m.automatica = a.automatica;
     this.$('#mj-empuje').textContent = AYUDAS[a.ayuda].nombre;
+    this.$('#mj-manejo').textContent = MANEJOS[a.manejo].nombre;
   }
 
   private ver(modo: Modo, lado = this.lado): void {
@@ -311,7 +315,7 @@ export class Manejar {
       if (m.automatica) {
         m.automatica = this.ajustes.automatica = false;
         this.guardar();
-        this.decir('Cambios manuales: ahora los metes tú. En «Ajustes» vuelven a ser automáticos.');
+        this.decir('Ahora los cambios los metes tú. En «Ajustes» vuelven a ser automáticos.');
       }
       if (a === 'subir' ? m.subir() : m.marcha > 1 && m.bajar()) this.dibujo!.cabina.cambio(a === 'subir');
       else if (a === 'bajar' && m.marcha > 1) this.decir('Esa marcha pasaría el motor de vueltas.');
@@ -325,6 +329,11 @@ export class Manejar {
       if (m.estado === 'roto' || m.trenRoto) this.reparar();
       else this.poner(carro.sM);
       this.decir('');
+    } else if (a === 'manejo') {
+      const k = (this.ajustes.manejo = ORDEN_MANEJOS[(ORDEN_MANEJOS.indexOf(this.ajustes.manejo) + 1) % ORDEN_MANEJOS.length]!);
+      this.guardar();
+      this.aplicar();
+      this.decir(`${MANEJOS[k].nombre}. ${MANEJOS[k].nota}`, '', 'volver', 5);
     } else if (a === 'encender') {
       if (m.estado === 'apagado') {
         m.pedirMarcha(0);
@@ -362,11 +371,12 @@ export class Manejar {
       `<fieldset><legend>${titulo}</legend><div class="mj-op">${l.map(([v, t]) => `<label><input type="radio" name="mj-${clave}" value="${v}" ${String(a[clave]) === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div><p data-nota="${clave}">${nota}</p></fieldset>`;
     const desliza = (id: 'volumen' | Ruidos, titulo: string, v: number, nota: string) => `<fieldset><legend>${titulo}</legend><div class="mj-de"><input type="range" name="mj-${id}" min="0" max="${id === 'volumen' ? 100 : 200}" step="5" value="${Math.round(v * 100)}" aria-label="${titulo}"><output>${Math.round(v * 100)} %</output></div><p>${nota}</p></fieldset>`;
     return `<header><h2>Ajustes</h2><button class="mj-b" data-mj="ajustes">Seguir</button></header>
+      ${grupo('manejo', 'Modo de manejo', this.nota('manejo'), ORDEN_MANEJOS.map((k) => [k, MANEJOS[k].nombre] as const))}
       ${grupo('llanta', 'Llantas', this.nota('llanta'), [['suya', 'La suya'], ...(Object.keys(LLANTAS) as ClaveLlanta[]).map((k) => [k, LLANTAS[k].nombre] as const)])}
       ${grupo('carro', 'Carro', this.nota('carro'), [['suyo', 'El suyo'], ...(Object.keys(CARROS) as ClaveCarro[]).map((k) => [k, CARROS[k].nombre] as const)])}
       ${grupo('ayuda', 'Control de empuje', this.nota('ayuda'), (Object.keys(AYUDAS) as ClaveAyuda[]).map((k) => [k, AYUDAS[k].nombre] as const))}
       ${grupo('guia', 'Ayuda del volante', this.nota('guia'), (Object.keys(GUIAS) as ClaveGuia[]).map((k) => [k, GUIAS[k].nombre] as const))}
-      ${grupo('automatica', 'Cambios', this.nota('automatica'), [['true', 'Automáticos'], ['false', 'Manuales']])}
+      ${grupo('automatica', 'Cambios', this.nota('automatica'), [['true', 'Automáticos'], ['false', 'Los metes tú']])}
       ${grupo('ventanas', 'Ventanas', this.nota('ventanas'), [['abajo', 'Abajo'], ['arriba', 'Arriba']])}
       ${desliza('volumen', 'Volumen', this.casa.volumen(), 'El de todo.')}
       ${desliza('llantas', 'Ruido de las llantas', a.llantas, 'Lo que ruedan, crujen y chillan, contra el motor. 100 % es lo normal.')}
@@ -389,6 +399,7 @@ export class Manejar {
   private nota(k: keyof AjustesManejar): string {
     const a = this.ajustes;
     const g = (x: number) => `${x.toFixed(2).replace('.', ',')} g`;
+    if (k === 'manejo') return MANEJOS[a.manejo].nota + (this.entrada.medio === 'teclas' ? '' : ` Con ${this.entrada.medio === 'dedos' ? 'los dedos' : 'el mando'} los dos se sienten igual: ahí ya pides de a poco.`);
     if (k === 'llanta') return a.llanta === 'suya' ? `La que lleva este motor en «Ruedas»: agarra hasta ${g(this.casa.c().agarre)}.` : `${LLANTAS[a.llanta].nota} Agarra hasta ${g(LLANTAS[a.llanta].agarre)}.`;
     if (k === 'carro') return a.carro === 'suyo' ? `${this.suCarro.nombre}. ${this.suCarro.nota}` : CARROS[a.carro].nota;
     if (k === 'ayuda') return AYUDAS[a.ayuda].nota;
@@ -410,6 +421,7 @@ export class Manejar {
       i.nextElementSibling!.textContent = `${i.value} %`;
     } else Object.assign(a, { [k]: k === 'automatica' ? i.value === 'true' : i.value });
     if (k === 'calidad') this.escogerNivel();
+    if (k === 'manejo') this.decir('');
     this.guardar();
     this.aplicar();
     if (k === 'ventanas') this.casa.sonar();
@@ -477,8 +489,9 @@ export class Manejar {
     const { m } = this.casa;
     if (this.cargando) return m.avanzar(dt);
     // También en pausa: con el botón del mando se sale de ella.
-    e.leer(dt);
+    e.leer(dt, k ? siente(k) : undefined);
     if (this.pausa || !k) return;
+    acomodar(k, e);
     const lleva = this.casa.c().nitrosoHp > 0;
     // El nitro solo entra a fondo: apretarlo también pisa el gas, y así basta un dedo.
     k.gas = lleva && e.nitro && e.freno < 0.1 ? 1 : e.gas;
