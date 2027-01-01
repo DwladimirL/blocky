@@ -10,6 +10,7 @@ import type { ConfigMotor } from '../modelo';
 import type { SonidoMotor } from '../sonido';
 import { AYUDAS, CarroEnPista, LLANTAS, type ClaveAyuda, type ClaveLlanta } from './carro';
 import { CUANTO_MUEVE, guardarManejar, leerManejar, type AjustesManejar, type Almacen } from './ajustes';
+import { CARROS, carroDe, type Carro, type ClaveCarro } from './carros';
 import { Cronometro, META_M, contra, enOrden, enReloj, guardarVuelta, leerVueltas, type Vuelta } from './cronometro';
 import { GUIAS, conGuia, guiaVolante, type ClaveGuia } from './guia';
 import { seOyeDesde } from './oye';
@@ -38,6 +39,8 @@ export interface CasaManejar {
 
 const MODOS: Record<Modo, string> = { completa: 'Completa', desnuda: 'Sin carrocería', motor: 'Motor' };
 const ORDEN: readonly Modo[] = ['completa', 'desnuda', 'motor'];
+/** Lo que tiene su propio control de volumen en los ajustes. */
+type Ruidos = 'llantas' | 'viento' | 'carroceria';
 /** Dónde espera el carro al entrar: unos metros antes de la raya. */
 const SALE_M = META_M - 32;
 /** La ayuda de teclas se va sola a los tantos segundos de ir andando. */
@@ -60,7 +63,7 @@ const HTML = `
   [teclas('A', 'D', '←', '→'), 'Volante'],
   [teclas('Q', 'E'), 'Bajar y subir marcha'],
   [teclas('Q'), 'Parado: reversa'],
-  [teclas('N'), 'Nitro: mantén', 'mj-solo-nitro'],
+  [teclas('F', 'N'), 'Nitro: mantén', 'mj-solo-nitro'],
   [teclas('B'), 'Carrocería'],
   [teclas('R'), 'Volver a la pista'],
 ].map(([k, d, solo = '']) => `<div class="${solo}">${k}<span>${d}</span></div>`).join('')}<p>Se esconde sola. <kbd>H</kbd> la trae.</p></div>
@@ -244,10 +247,16 @@ export class Manejar {
   }
 
   // — Lo que se elige —
+  /** El carro en que va este motor: el escogido, o el que le toca. */
+  private get suCarro(): Carro {
+    const { carro } = this.ajustes;
+    return CARROS[carro === 'suyo' ? carroDe(this.casa.c()) : carro];
+  }
   private aplicar(): void {
     const { ajustes: a, casa, carro } = this;
     if (!carro) return;
     carro.ayuda = a.ayuda;
+    carro.ponerCarro(this.suCarro);
     carro.agarre = a.llanta === 'suya' ? casa.c().agarre : LLANTAS[a.llanta].agarre;
     casa.m.automatica = a.automatica;
     this.$('#mj-empuje').textContent = AYUDAS[a.ayuda].nombre;
@@ -351,15 +360,18 @@ export class Manejar {
     const a = this.ajustes;
     const grupo = (clave: keyof AjustesManejar, titulo: string, nota: string, l: readonly (readonly [string, string])[]) =>
       `<fieldset><legend>${titulo}</legend><div class="mj-op">${l.map(([v, t]) => `<label><input type="radio" name="mj-${clave}" value="${v}" ${String(a[clave]) === v ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div><p data-nota="${clave}">${nota}</p></fieldset>`;
-    const desliza = (id: string, titulo: string, v: number, nota: string) => `<fieldset><legend>${titulo}</legend><div class="mj-de"><input type="range" name="mj-${id}" min="0" max="${id === 'llantas' ? 200 : 100}" step="5" value="${Math.round(v * 100)}" aria-label="${titulo}"><output>${Math.round(v * 100)} %</output></div><p>${nota}</p></fieldset>`;
+    const desliza = (id: 'volumen' | Ruidos, titulo: string, v: number, nota: string) => `<fieldset><legend>${titulo}</legend><div class="mj-de"><input type="range" name="mj-${id}" min="0" max="${id === 'volumen' ? 100 : 200}" step="5" value="${Math.round(v * 100)}" aria-label="${titulo}"><output>${Math.round(v * 100)} %</output></div><p>${nota}</p></fieldset>`;
     return `<header><h2>Ajustes</h2><button class="mj-b" data-mj="ajustes">Seguir</button></header>
       ${grupo('llanta', 'Llantas', this.nota('llanta'), [['suya', 'La suya'], ...(Object.keys(LLANTAS) as ClaveLlanta[]).map((k) => [k, LLANTAS[k].nombre] as const)])}
+      ${grupo('carro', 'Carro', this.nota('carro'), [['suyo', 'El suyo'], ...(Object.keys(CARROS) as ClaveCarro[]).map((k) => [k, CARROS[k].nombre] as const)])}
       ${grupo('ayuda', 'Control de empuje', this.nota('ayuda'), (Object.keys(AYUDAS) as ClaveAyuda[]).map((k) => [k, AYUDAS[k].nombre] as const))}
       ${grupo('guia', 'Ayuda del volante', this.nota('guia'), (Object.keys(GUIAS) as ClaveGuia[]).map((k) => [k, GUIAS[k].nombre] as const))}
       ${grupo('automatica', 'Cambios', this.nota('automatica'), [['true', 'Automáticos'], ['false', 'Manuales']])}
       ${grupo('ventanas', 'Ventanas', this.nota('ventanas'), [['abajo', 'Abajo'], ['arriba', 'Arriba']])}
       ${desliza('volumen', 'Volumen', this.casa.volumen(), 'El de todo.')}
-      ${desliza('llantas', 'Ruido de las llantas', a.llantas, 'Lo que chillan y ruedan, contra el motor. 100 % es lo normal.')}
+      ${desliza('llantas', 'Ruido de las llantas', a.llantas, 'Lo que ruedan, crujen y chillan, contra el motor. 100 % es lo normal.')}
+      ${desliza('viento', 'Ruido del viento', a.viento, 'Crece con la velocidad. Con las ventanas abajo entra de lleno; arriba, queda un soplo. 0 % lo apaga.')}
+      ${desliza('carroceria', 'Ruido de la carrocería', a.carroceria, 'Retumbos del piso, crujidos en los golpes, los frenos y el vidrio que vibra. 0 % lo apaga.')}
       ${grupo('movimiento', 'Movimiento de la cabeza', this.nota('movimiento'), [['todo', 'Normal'], ['poco', 'Poco'], ['nada', 'Quieta']])}
       ${grupo('calidad', 'Calidad del dibujo', this.nota('calidad'), [['auto', 'Automática'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']])}
       ${this.htmlVueltas()}
@@ -378,6 +390,7 @@ export class Manejar {
     const a = this.ajustes;
     const g = (x: number) => `${x.toFixed(2).replace('.', ',')} g`;
     if (k === 'llanta') return a.llanta === 'suya' ? `La que lleva este motor en «Ruedas»: agarra hasta ${g(this.casa.c().agarre)}.` : `${LLANTAS[a.llanta].nota} Agarra hasta ${g(LLANTAS[a.llanta].agarre)}.`;
+    if (k === 'carro') return a.carro === 'suyo' ? `${this.suCarro.nombre}. ${this.suCarro.nota}` : CARROS[a.carro].nota;
     if (k === 'ayuda') return AYUDAS[a.ayuda].nota;
     if (k === 'guia') return GUIAS[a.guia].nota;
     if (k === 'automatica') return a.automatica ? 'La caja cambia sola.' : 'Con Q y E, las levas del mando o los botones − y +.';
@@ -393,7 +406,7 @@ export class Manejar {
     if (i.type === 'range') {
       const v = Number(i.value) / 100;
       if (k === 'volumen') this.casa.volumen(v);
-      else a.llantas = v;
+      else a[k as Ruidos] = v;
       i.nextElementSibling!.textContent = `${i.value} %`;
     } else Object.assign(a, { [k]: k === 'automatica' ? i.value === 'true' : i.value });
     if (k === 'calidad') this.escogerNivel();
@@ -520,14 +533,21 @@ export class Manejar {
       xM: k.xM,
       velMs: m.velMs,
       atras: m.atras,
-      usoDelante: k.usoDelante,
-      usoAtras: k.usoAtras,
-      patinaMs: Math.max(0, m.tren.deslizaMs),
+      resbalaDelante: k.resbalaDelante,
+      resbalaAtras: k.resbalaAtras,
+      arrastraDelanteMs: k.arrastraDelanteMs,
+      arrastraAtrasMs: k.arrastraAtrasMs,
+      rapidezMs: k.rapidezMs,
+      deLado: Math.abs(Math.sin(k.derrape)),
+      freno: k.freno,
+      abs: k.abs,
       ladoG: k.ladoG,
       piso: k.piso,
       golpe: k.golpe > 0.02 ? k.golpe : 0,
       motor: 1,
       llantas: a.llantas,
+      viento: a.viento,
+      carroceria: a.carroceria,
       lugar: 1,
     });
     if (k.golpe > 0.35) this.entrada.temblar(k.golpe, 120);

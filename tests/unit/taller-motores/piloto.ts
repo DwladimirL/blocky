@@ -25,7 +25,7 @@ export function ritmo(pista: Pista, agarre: number, aprieta: number): Float64Arr
 export class Piloto {
   private readonly v: Float64Array;
   constructor(readonly carro: CarroEnPista, private readonly c: ConfigMotor, aprieta = 0.8) {
-    this.v = ritmo(carro.pista, carro.agarre, aprieta);
+    this.v = ritmo(carro.pista, carro.agarre * carro.carro.lado, aprieta);
   }
   /** Pone el volante, los pedales y la marcha para este cuadro. */
   maneja(): void {
@@ -33,9 +33,9 @@ export class Piloto {
     const { marcha: m, pista } = k;
     const v = m.velMs;
     const p = pista.punto(k.sM + 2 + 0.16 * v);
-    const mu = k.agarre * Math.max(0.3, k.carga);
-    const alcanza = Math.min(0.6, (2.7 * mu * G) / Math.max(1, v * v) + 1.25 * picoRad(k.agarre));
-    const quiere = 2.7 * p.curva + ((v * v * p.curva) / (mu * G)) * 0.1 * picoRad(k.agarre) - 1.1 * k.desvia - (0.5 * k.xM) / (4 + 0.5 * v) - 0.12 * (k.giraRadS - v * p.curva);
+    const mu = k.agarre * k.carro.lado * Math.max(0.3, k.carga);
+    const alcanza = k.alcanzaRad(v);
+    const quiere = k.carro.batallaM * p.curva + ((v * v * p.curva) / (mu * G)) * 0.1 * picoRad(k.agarre) - 1.1 * k.desvia - (0.5 * k.xM) / (4 + 0.5 * v) - 0.12 * (k.giraRadS - v * p.curva);
     k.pideVolante = Math.min(1, Math.max(-1, quiere / alcanza));
     const falta = tabla[Math.floor(k.sM + 0.05 * v) % tabla.length]! - v;
     k.gas = Math.min(1, Math.max(0, 0.25 + falta * 0.35));

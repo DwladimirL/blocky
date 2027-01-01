@@ -1,5 +1,6 @@
 // Taller de motores (F21) · «Manejar»: lo que elige quien maneja, guardado en este navegador. Puro: recibe el almacén.
 import { AYUDAS, LLANTAS, type ClaveAyuda, type ClaveLlanta } from './carro';
+import { CARROS, type ClaveCarro } from './carros';
 import { GUIAS, type ClaveGuia } from './guia';
 import type { Calidad } from './vista/dibujo';
 
@@ -9,6 +10,8 @@ export const CLAVE_MANEJAR = 'blocky.motores.manejar';
 export interface AjustesManejar {
   /** `suya`: la que trae el motor armado en «Ruedas». */
   llanta: 'suya' | ClaveLlanta;
+  /** En qué carro va el motor; `suyo`: el que le toca por su peso y sus ruedas. */
+  carro: 'suyo' | ClaveCarro;
   ayuda: ClaveAyuda;
   automatica: boolean;
   guia: ClaveGuia;
@@ -19,9 +22,12 @@ export interface AjustesManejar {
   ventanas: 'arriba' | 'abajo';
   /** Lo fuerte que suenan las llantas, de 0 a 2: 1 es lo normal. */
   llantas: number;
+  /** Igual, el viento y la carrocería: retumbos, crujidos y frenos. */
+  viento: number;
+  carroceria: number;
 }
 
-export const AJUSTES_NORMALES: AjustesManejar = { llanta: 'suya', ayuda: 'normal', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1 };
+export const AJUSTES_NORMALES: AjustesManejar = { llanta: 'suya', carro: 'suyo', ayuda: 'normal', automatica: true, guia: 'poca', calidad: 'auto', movimiento: 'todo', ventanas: 'abajo', llantas: 1, viento: 1, carroceria: 1 };
 export const CUANTO_MUEVE = { todo: 1, poco: 0.4, nada: 0 } as const;
 const CALIDADES: readonly Calidad[] = ['auto', 'alta', 'media', 'baja'];
 
@@ -36,15 +42,19 @@ export function leerManejar(a: Almacen | null): AjustesManejar {
   }
   const n = AJUSTES_NORMALES;
   const uno = <T extends string>(x: unknown, de: readonly T[], si: T): T => (de.includes(x as T) ? (x as T) : si);
+  const fuerte = (x: unknown, si: number): number => (typeof x === 'number' && Number.isFinite(x) ? Math.min(2, Math.max(0, x)) : si);
   return {
     llanta: uno(v.llanta, ['suya', ...(Object.keys(LLANTAS) as ClaveLlanta[])], n.llanta),
+    carro: uno(v.carro, ['suyo', ...(Object.keys(CARROS) as ClaveCarro[])], n.carro),
     ayuda: uno(v.ayuda, Object.keys(AYUDAS) as ClaveAyuda[], n.ayuda),
     automatica: v.automatica !== false,
     guia: uno(v.guia, Object.keys(GUIAS) as ClaveGuia[], n.guia),
     calidad: uno(v.calidad, CALIDADES, n.calidad),
     movimiento: uno(v.movimiento, ['todo', 'poco', 'nada'], n.movimiento),
     ventanas: uno(v.ventanas, ['arriba', 'abajo'], n.ventanas),
-    llantas: typeof v.llantas === 'number' && Number.isFinite(v.llantas) ? Math.min(2, Math.max(0, v.llantas)) : n.llantas,
+    llantas: fuerte(v.llantas, n.llantas),
+    viento: fuerte(v.viento, n.viento),
+    carroceria: fuerte(v.carroceria, n.carroceria),
   };
 }
 

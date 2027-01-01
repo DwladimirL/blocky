@@ -23,6 +23,8 @@ export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyH: 'ayuda',
   KeyR: 'volver',
   KeyT: 'encender',
+  // F, como al probar en el juego; N, por la palabra.
+  KeyF: 'nitro',
   KeyN: 'nitro',
   Escape: 'ajustes',
 };
