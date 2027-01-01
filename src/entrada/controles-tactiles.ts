@@ -110,7 +110,7 @@ function rotularModo(b: HTMLElement, modo: string): void {
   b.setAttribute('aria-label', `Modo siguiente: ahora ${modo} (tecla M)`);
 }
 
-function enlazarBotonMantenido(boton: HTMLElement, estado: EstadoEntrada, accion: BotonEntrada): () => void {
+export function enlazarBotonMantenido(boton: HTMLElement, estado: EstadoEntrada, accion: BotonEntrada): () => void {
   const marcar = (presionado: boolean) => {
     boton.classList.toggle('bl-boton--presionado', presionado);
     boton.setAttribute('aria-pressed', String(presionado));

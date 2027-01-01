@@ -13,7 +13,8 @@ import './marchas.css';
 // — Los avisos —
 
 export interface AvisoTransmision {
-  tipo: 'rota' | 'cerca' | 'falta' | 'neutro';
+  /** F24: `corte`, en el corte; `gas`, sin combustible; `no`, no enciende o se apagó. */
+  tipo: 'rota' | 'cerca' | 'falta' | 'neutro' | 'corte' | 'gas' | 'no';
   titulo: string;
   detalle: string;
   /** Lo que se le exige, en %: solo por romperse. */
@@ -171,7 +172,7 @@ const FLECHA = { subir: 'M12 5l8 13H4z', bajar: 'M12 19L4 6h16z' };
 const htmlFlecha = (que: 'subir' | 'bajar', tecla: string) =>
   `<button type="button" class="bl-marcha-boton" data-marcha-${que} aria-label="${que === 'subir' ? 'Subir' : 'Bajar'} marcha (${tecla})" title="${que === 'subir' ? 'Subir' : 'Bajar'} marcha (${tecla})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${FLECHA[que]}"/></svg><kbd aria-hidden="true">${tecla}</kbd></button>`;
 
-const ICONO_AVISO: Record<AvisoTransmision['tipo'], string> = { rota: '✕', cerca: '!', falta: '+', neutro: 'N' };
+const ICONO_AVISO: Record<AvisoTransmision['tipo'], string> = { rota: '✕', cerca: '!', falta: '+', neutro: 'N', corte: '▲', gas: '⛽\uFE0E', no: '✕' };
 
 const poner = (e: HTMLElement, atributo: string, si: boolean, valor = '') => {
   if (si) e.setAttribute(atributo, valor);

@@ -2,6 +2,8 @@
 // Leer es tolerante (`leerEnsamble`): una pieza que ya no existe queda como «pieza faltante» y nunca tumba la biblioteca.
 import type { ArchivoEnsamble, EnsambleGuardado, MiPieza, ResumenEnsamble } from '../contratos/ensambles';
 import { ensambleBienFormado, FORMATO_ENSAMBLE, leerEnsamble, misPiezas, resumenEnsamble } from '../contratos/ensambles';
+import type { PiezaColocada } from '../contratos/vehiculo';
+import { motoresQueValen, sinOrigenDeMotores } from '../motor-propio/limpiar';
 import { nuevoIdEnsamble } from './guardar';
 
 /** Base propia: así abrir la de planos (versión 1) no cambia, y borrar una no toca la otra (criterio 8 de F6). */
@@ -141,7 +143,9 @@ export class AlmacenEnsambles {
   async importar(texto: string): Promise<{ ok: true; ensamble: EnsambleGuardado; faltantes: string[] } | { ok: false; motivo: string }> {
     const r = leerEnsamble(texto, this.tipoExiste);
     if (!r.ok) return { ok: false, motivo: r.motivo };
-    const e: EnsambleGuardado = { ...r.ensamble, id: nuevoIdEnsamble(), nombre: await this.nombreLibre(r.ensamble.nombre) };
+    // F24 (D-203): un motor ajeno se limpia como el de un archivo, y su «guardado» no es el de este navegador.
+    const { contenido } = r.ensamble;
+    const e: EnsambleGuardado = { ...r.ensamble, contenido: { ...contenido, grafo: sinOrigenDeMotores({ ...contenido.grafo, piezas: motoresQueValen(contenido.grafo.piezas, () => undefined) as PiezaColocada[] }) }, id: nuevoIdEnsamble(), nombre: await this.nombreLibre(r.ensamble.nombre) };
     if (!e.creado) e.creado = new Date().toISOString();
     if (!e.actualizado) e.actualizado = e.creado;
     await this.guardar(e);

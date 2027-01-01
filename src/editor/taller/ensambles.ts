@@ -14,6 +14,7 @@ import { HojaGuardarEnsamble, HojaMontarEnsamble, PaletaEnsambles, type EstadoHo
 import { lugarDeNormal } from './tipos';
 import { TallerEsculpir } from './esculpir';
 import { conVivasNuevas } from './vivos';
+import { sinSitioParaMotores } from '../motor-propio';
 
 export abstract class TallerEnsambles extends TallerEsculpir {
   /** Para las pruebas automáticas. */
@@ -183,6 +184,8 @@ export abstract class TallerEnsambles extends TallerEsculpir {
     if (!this.ensambles) return;
     const c = await this.ensambles.cargar(id);
     if (!c) return this.oyentes.alAviso('No encontré ese ensamble.');
+    const lleno = sinSitioParaMotores(this.modelo.vista, c.ensamble.contenido.grafo.piezas);
+    if (lleno) return this.oyentes.alAviso(lleno);
     if (this.herramienta !== null) this.elegir(null);
     this.cerrarGuardar();
     this.cancelarMontaje(false);

@@ -235,6 +235,8 @@ export interface MarcaEscena {
   /** Lo que se dice junto al disco: «22°» en el cardán que va en la mano. */
   cifra?: string;
 }
+const RADIO_MARCA_PX = 14;
+
 export class MarcasCamino {
   private readonly capa = document.createElement('div');
   private marcas: readonly MarcaEscena[] = [];
@@ -250,10 +252,13 @@ export class MarcasCamino {
     this.capa.innerHTML = marcas.map((m) => `<span data-e="${m.e}"><i class="bl-camino-marca">${MARCA[m.e]}</i>${m.cifra ? `<b>${m.cifra}</b>` : ''}</span>`).join('');
   }
 
-  seguir(aPantalla: (p: Vec3) => { x: number; y: number }): void {
+  /** `hasta`: dónde empieza el panel derecho, en px: una marca que cae debajo no se dibuja encima de él (F24). */
+  seguir(aPantalla: (p: Vec3) => { x: number; y: number }, hasta = Infinity): void {
     this.marcas.forEach((m, i) => {
       const { x, y } = aPantalla(m.punto);
-      (this.capa.children[i] as HTMLElement).style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      const e = this.capa.children[i] as HTMLElement;
+      e.hidden = x > hasta - RADIO_MARCA_PX;
+      e.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     });
   }
 }

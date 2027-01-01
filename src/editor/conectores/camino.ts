@@ -27,9 +27,11 @@ import { bridaSuelta, configDeCaja } from '../../transmision/caja-armada';
 import { formatear } from '../../ui/cifras';
 import type { BuscarDef } from '../../vehiculo/geometria';
 import { vehiculoUnido } from '../../vehiculo/unido';
+import { codigoMotorPropio } from '../../motor-propio/puerto';
 import { reparar } from '../../vehiculo/dano';
 import { vistaDeCaja } from '../mesa/vista-caja';
 import { anguloDeCardan, bridaDeCadena, cadenasDe, configDe, type Cadena } from './cadena';
+import { nombreCortoDe } from './nombres';
 import { deDonde, EL_PAPEL, medidaDe, NOMBRE_PAPEL, textoDeAviso } from './textos-transmision';
 
 /** `ok`: puesta y con fuerza. `falta`: no está. `sin`: puesta, sin fuerza. `avisa`: al 85 % o más de lo que aguanta. `rota`. */
@@ -112,6 +114,9 @@ const PARTE: Record<IdEslabon, { papel: PapelTransmision; parte: string; queSube
   diferencial: { papel: 'diferencial', parte: 'Diferencial', queSube: 'Aguanta más con una corona más grande.' },
 };
 
+/** kW a hp, como en el taller de motores (`HP_POR_KW` de su cálculo, que no va en la carga inicial, D-210). */
+export const HP_POR_KW = 1.34102;
+
 export const nombreDeMarcha = (n: number): string => (n < 0 ? 'R' : `${n}.ª`);
 const minuscula = (t: string) => t[0]!.toLowerCase() + t.slice(1);
 const conMayuscula = (t: string) => t[0]!.toUpperCase() + t.slice(1);
@@ -159,13 +164,16 @@ const ENTRE: Record<PapelTransmision, string> = {
  */
 export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | null = null, rotas: readonly RoturaTransmision[] = []): VistaCamino | null {
   const sueltas = g.piezas.filter((p) => papelDeTransmision(p.tipo));
-  if (!sueltas.length) return null;
+  const propios = new Set(g.piezas.filter((p) => p.motorPropio).map((p) => p.uid));
+  // F24 (M25): un motor propio, aunque esté solo, ya dice qué le falta.
+  if (!sueltas.length && !propios.size) return null;
   const irrompible = g.irrompible === true;
   const cadenas = cadenasDe(g, def);
   const conPiezas = cadenas.filter((c) => Object.keys(c.puestas).length);
   const suya = (c: Cadena) => c.motor.pieza === elegida || !!(c.armada ?? c.aMedias)?.piezas.includes(elegida!) || Object.values(c.puestas).includes(elegida!);
-  const cadena = (elegida && cadenas.find(suya)) || conPiezas[0];
+  const cadena = (elegida && cadenas.find(suya)) || conPiezas[0] || cadenas.find((c) => propios.has(c.motor.pieza));
   if (!cadena) {
+    if (!sueltas.length) return null;
     const puestas = Object.fromEntries(sueltas.map((p) => [papelDeTransmision(p.tipo)!, p.uid])) as Cadena['puestas'];
     const filas: FilaCamino[] = [
       { papel: 'motor', uid: null, e: 'falta', nombre: 'Motor', detalle: 'falta: de él sale la fuerza' },
@@ -196,7 +204,13 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
   const deUnLado = completo && tiraDeUnLado(arbol, vehiculoUnido(g, def), def) !== null;
   const marchas = completo ? (marchasDe(estimada, alcancesDelVehiculo(g, def).get(arbol.motor))?.map((m) => (deUnLado ? { ...m, kmh: null } : m)) ?? null) : null;
 
-  const filas: FilaCamino[] = [{ papel: 'motor', uid: motor.pieza, e: 'ok', nombre: 'Motor', detalle: datos ? `${formatear(datos.parMaxNm, 0)} N·m` : 'sin fuerza todavía' }];
+  const propio = g.piezas.find((p) => p.uid === motor.pieza)?.motorPropio;
+  // Sus hp, solo si da fuerza; mientras baja su código, no hay cifra.
+  const suyas = propio && datos ? codigoMotorPropio()?.cifras(propio) : undefined;
+  const hp = suyas && !suyas.noEnciende ? `${formatear(suyas.potenciaKW * HP_POR_KW, 0)} hp · ` : '';
+  const filas: FilaCamino[] = [
+    { papel: 'motor', uid: motor.pieza, e: 'ok', nombre: propio ? nombreCortoDe(g, def, motor.pieza) : 'Motor', detalle: datos ? `${hp}${formatear(datos.parMaxNm, 0)} N·m` : 'sin fuerza todavía' },
+  ];
   let cortado = false;
   for (const papel of PAPELES_TRANSMISION) {
     const uid = puestas[papel];
@@ -269,7 +283,7 @@ export function vistaDelCamino(g: GrafoVehiculo, def: BuscarDef, elegida: Uid | 
     const primera = faltan[0];
     if (primera) {
       const dos = primera === 'diferencial' && faltan.includes('cardan') ? 'Primero el diferencial: el cardán se estira hasta él.' : ENTRE[primera];
-      return { ...nada, tono: 'falta', titulo: `Falta ${EL_PAPEL[primera]}`, texto: `${dos} Las ruedas no reciben fuerza.`, boton: { hace: 'poner', texto: `Poner ${EL_PAPEL[primera]}` }, todas: faltan.length > 1 };
+      return { ...nada, tono: 'falta', titulo: `Falta ${EL_PAPEL[primera]}`, texto: `${dos} ${propio && primera === 'acople' && datos ? 'Enciende y suena, pero las ruedas' : 'Las ruedas'} no reciben fuerza.`, boton: { hace: 'poner', texto: `Poner ${EL_PAPEL[primera]}` }, todas: faltan.length > 1 };
     }
     if (aMedias) {
       const v = aMedias.conjunto === null ? null : vistaDeCaja(g, def, aMedias.conjunto);

@@ -14,6 +14,8 @@ export const GRUPOS_PALETA = {
   trenes: { nombre: 'Trenes', corto: 'Trenes' },
   chicas: { nombre: 'Piezas chicas', corto: 'Chicas' },
   mias: { nombre: 'Mis piezas', corto: 'Mías' },
+  /** F24: los motores guardados en el taller de motores. Sus filas las pone `src/ui/motor-propio/paleta.ts`. */
+  'mis-motores': { nombre: 'Mis motores', corto: 'Mis motores' },
 } as const;
 export type GrupoPaleta = keyof typeof GRUPOS_PALETA;
 
@@ -91,6 +93,9 @@ export interface EntradaPaleta extends FilaPaleta {
   id: string;
   nombre: string;
   descripcion: string;
+  /** F24: un motor guardado trae su dibujo y su segunda línea («512 hp · 200 kg»). */
+  icono?: string;
+  detalle?: string;
 }
 
 const BOCETO: Pick<DefinicionPieza, 'id' | 'nombre' | 'descripcion'> = {

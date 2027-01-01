@@ -2,6 +2,7 @@
 // varias) la escriben solo estas funciones; la leen la barra contextual, el gizmo y las hojas de herramienta. Tras cada cambio del grafo (deshacer, quitar,
 // cargar un plano) se valida con `seleccionValida`: nunca apunta a una pieza que no existe. Las acciones de la barra (`accionesPara`) se aplican por su `id`.
 // Sin DOM ni escena: se prueba en Node. Lo que vive fuera del editor (encuadrar la cámara, la biblioteca de ensambles, la candidata de pegar) se pide por oyentes.
+import { sinSitioParaMotores } from './motor-propio';
 import { Box3, Vector3 } from 'three';
 import type { Uid } from '../contratos/comunes';
 import type { MallaPieza } from '../contratos/malla';
@@ -965,6 +966,8 @@ export class EditorSeleccion {
    */
   private duplicar(): ResultadoAccion {
     const g = this.modelo.grafo;
+    const lleno = this.sinSitioParaOtra();
+    if (lleno) return no(lleno);
     const caja = new Box3();
     for (const u of grupoDe(g, this.piezas)) {
       const p = g.piezas.find((x) => x.uid === u)!;
@@ -984,6 +987,13 @@ export class EditorSeleccion {
     this.modelo.aplicarCambio(r.grafo);
     this.elegir(seleccionDePiezas(r.piezas));
     return ok(`Duplicada${r.piezas.length > 1 ? 's' : ''} ${r.piezas.length} pieza${r.piezas.length > 1 ? 's' : ''}.${r.avisos.length ? ` ${r.avisos.join(' ')}` : ''}`);
+  }
+
+  /** F24: la copia de lo elegido pasaría del máximo de motores propios. */
+  private sinSitioParaOtra(): string | null {
+    const g = this.grafo;
+    const van = new Set(grupoDe(g, this.piezas));
+    return sinSitioParaMotores(g, g.piezas.filter((p) => van.has(p.uid)));
   }
 
   /** Quitar: lo elegido sale del vehículo en un solo paso de deshacer (sin pedir confirmar: Deshacer está a la vista, S10). */
@@ -1054,6 +1064,8 @@ export class EditorSeleccion {
 
   /** Pegar lo copiado, haya algo elegido o no (Ctrl + V, la barra, el menú del vacío): una pieza como candidata (BL-VR-4), varias con `pegarGrupo`. */
   pegarCopia(): ResultadoAccion {
+    const lleno = sinSitioParaMotores(this.grafo, this.copiaGrupo?.piezas ?? (this.copia ? [this.copia.extras] : []));
+    if (lleno) return no(lleno);
     if (this.copiaGrupo) {
       const faltante = this.copiaGrupo.piezas.find((p) => !this.def(p.tipo));
       if (faltante) return no('Una de las piezas copiadas ya no está en el catálogo.');
