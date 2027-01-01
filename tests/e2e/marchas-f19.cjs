@@ -115,7 +115,7 @@ async function probar(nav, t, peor) {
   await abrir({});
   await entrar();
   afirmar((await ve('.bl-marcha[data-modo=auto]')) && /^Auto/.test((await leer('.bl-marcha')) ?? ''), 'V1: la placa dice «Auto»');
-  afirmar(!(await ve('[data-marcha-subir]')) && !(await ve('[data-marcha-bajar]')), 'V1: sin ▲ ni ▼');
+  afirmar((await ve('[data-marcha-subir]')) && (await ve('[data-marcha-bajar]')), 'V1: ▲ y ▼ a la vista: tocarlas pasa a Manual');
   await contar('en automático');
   await foto('V1');
   await mando(1);
