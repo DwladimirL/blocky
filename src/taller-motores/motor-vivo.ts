@@ -76,6 +76,14 @@ export interface LecturaMotor {
   readonly trenRoto: string | null;
 }
 
+/** Cuánto se le pide a la parte más castigada. */
+export interface Esfuerzo {
+  /** 1 es lo que aguanta: por encima se castiga, y si dura, se rompe. */
+  readonly uso: number;
+  /** Lo que se mide y su límite, en la misma unidad; `null` si no se dice con una cifra (la turbina al rojo, el combustible que detona). */
+  readonly cifras: { readonly que: string; readonly valor: number; readonly limite: number; readonly unidad: string } | null;
+}
+
 /** Óxido nitroso que se va por segundo por cada 100 hp que suma, en kg. Regla de taller redondeada. */
 const NITROSO_KGS = 0.06;
 const RAD_S = Math.PI / 30;
@@ -457,6 +465,38 @@ export class MotorVivo {
     return this.electrico;
   }
 
+  /** Los segundos de óxido nitroso que quedan con el botón apretado; `null` si no lleva. */
+  get nitrosoS(): number | null {
+    const { c } = this;
+    return c.nitrosoHp > 0 ? (this.botella * c.botellaKg * 100) / (NITROSO_KGS * c.nitrosoHp) : null;
+  }
+
+  private rompio: Esfuerzo | null = null;
+  /** Lo que más se le exige ahora; roto, lo que lo rompió; apagado, `null`. */
+  get esfuerzo(): Esfuerzo | null {
+    if (this.estado === 'roto') return this.rompio;
+    return this.estado === 'encendido' ? this.exige() : null;
+  }
+  /** Las mismas partes que castiga `desgastar`, cada una contra su límite. */
+  private exige(): Esfuerzo {
+    const { c, rpm } = this;
+    const piezas = INTERNOS[c.internos];
+    const vueltas = (limite: number): Esfuerzo => ({ uso: rpm / limite, cifras: { que: 'vueltas', valor: rpm, limite, unidad: 'rpm' } });
+    const empuje = empujeBar(c, Math.max(0, this.par), this.r.cilindradaCm3);
+    const aguanta = 1.02 * piezas.empujeBar;
+    const l: Esfuerzo[] = [
+      vueltas(this.flotan),
+      // Todo lo que crece con las vueltas se dice en vueltas.
+      vueltas((1.02 * piezas.pistonMs * 1000) / velocidadPistonMs(c, 1000)),
+      { uso: empuje / aguanta, cifras: { que: 'empuje en los pistones', valor: empuje, limite: aguanta, unidad: 'bar' } },
+      { uso: this.rojo, cifras: null },
+      { uso: this.aire > 0.6 ? Math.max(0, detonacion(c, this.bar, c.nitrosoHp * this.chorro)) / 2.5 : 0, cifras: null },
+    ];
+    // La punta de la estrella crece con las vueltas, así que basta mirarla a 1000.
+    if (esGiratoria(c)) l.push(vueltas((1.02 * aguantaPuntaMs(c) * 1000) / puntaMs(c, 1000)));
+    return l.reduce((a, b) => (b.uso > a.uso ? b : a));
+  }
+
   /** Cada pieza contra lo que aguanta. Pasada de su límite se castiga; si dura, se rompe. Devuelve si acaba de romperse. */
   protected desgastar(dt: number, irrompible: boolean): boolean {
     if (this.estado !== 'encendido') return false;
@@ -480,6 +520,7 @@ export class MotorVivo {
     const pena = penas[peor]!;
     this.dano = Math.max(0, Math.min(irrompible ? 0.99 : 1, this.dano + (pena > 0 ? pena : -0.08) * dt));
     if (this.dano < 1) return false;
+    this.rompio = this.exige();
     this.estado = 'roto';
     this.causa = this.porQue(peor);
     this.sucesos.push('revienta');
