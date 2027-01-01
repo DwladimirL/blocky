@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CHILLA_DESDE, VozLlantas, chillido, rueda, tonoChillidoHz } from '../../../src/taller-motores/manejar/llantas';
+import { sopla } from '../../../src/taller-motores/manejar/adentro';
+import { CHILLA_DESDE, VozLlantas, arrastre, chillido, crujido, rueda, tonoChillidoHz } from '../../../src/taller-motores/manejar/llantas';
 import { Camino, LUGARES_CAMINO, VUELTA, ecoDe, type TramoCamino } from '../../../src/taller-motores/manejar/lugares';
 import { ORILLA_CADA_M, carroEn, frenteAViga, orejaDe, rebotes, tonoDoppler } from '../../../src/taller-motores/manejar/oido';
 import { BATALLA_M, PesoCarro, cargaAtras, curvaG, usoLlantas } from '../../../src/taller-motores/manejar/peso';
@@ -133,19 +134,21 @@ describe('el peso y las llantas', () => {
     expect(p.cabeceo).toBeLessThan(0);
   });
 
-  it('chillan desde el 85 % de su agarre, más graves cuanto más resbalan, y ruedan 30 dB más por cada diez veces', () => {
-    expect(chillido(CHILLA_DESDE, 30)).toBe(0);
-    expect(chillido(0.95, 30)).toBeGreaterThan(0.1);
-    expect(chillido(1.2, 30)).toBe(1);
-    expect(chillido(1.2, 0)).toBe(0);
-    expect(chillido(1.2, 0, 12)).toBe(1);
-    expect(tonoChillidoHz(1.4)).toBeLessThan(tonoChillidoHz(0.9) - 200);
+  it('crujen al acercarse a su límite, chillan al pasarlo y rugen al irse de largo, cada vez más graves; y ruedan 30 dB más por cada diez veces', () => {
+    for (const s of [0, 0.3, 0.6]) expect(crujido(s) + chillido(s, 0) + arrastre(0)).toBe(0);
+    expect(crujido(0.9)).toBeGreaterThan(0.3);
+    expect(chillido(CHILLA_DESDE, 5)).toBe(0);
+    expect(chillido(1.05, 0.5)).toBeLessThan(0.15);
+    expect(chillido(1.5, 4)).toBe(1);
+    expect(arrastre(2)).toBe(0);
+    expect(arrastre(12)).toBe(1);
+    expect(tonoChillidoHz(14)).toBeLessThan(tonoChillidoHz(1) - 300);
     expect(20 * Math.log10(rueda(50) / rueda(5))).toBeCloseTo(30, 5);
   });
 
   it('en la curva chillan más las de afuera', () => {
     const v = new VozLlantas(FS);
-    v.fijar({ velMs: 30, usoDelante: 1.1, usoAtras: 1, patinaMs: 0, carga: 1, hueco: 0 });
+    v.fijar({ velMs: 30, resbalaDelante: 1.4, resbalaAtras: 1.1, arrastraDelanteMs: 2, arrastraAtrasMs: 1, carga: 1, hueco: 0 });
     let [i, d] = [0, 0];
     for (let k = 0; k < FS; k++) {
       v.paso();
@@ -158,7 +161,7 @@ describe('el peso y las llantas', () => {
   it('las de atrás pisan la junta después de las de adelante, según la velocidad', () => {
     const entre = (velMs: number) => {
       const v = new VozLlantas(FS);
-      v.fijar({ velMs, usoDelante: 0, usoAtras: 0, patinaMs: 0, carga: 0, hueco: 1 });
+      v.fijar({ velMs, resbalaDelante: 0, resbalaAtras: 0, arrastraDelanteMs: 0, arrastraAtrasMs: 0, carga: 0, hueco: 1 });
       v.junta();
       const f = Float32Array.from({ length: FS / 2 }, () => (v.paso(), v.izq));
       const golpe = (a: number) => energia(f, a, a + 240);
@@ -207,11 +210,41 @@ describe('lo que llega al oído', () => {
   });
 
   it('cada parte se apaga por su lado', () => {
-    const base = { velMs: 40, sM: 100, usoDelante: 1.2, usoAtras: 1.2 };
+    const base = { velMs: 40, sM: 100, resbalaDelante: 1.5, resbalaAtras: 1.5, arrastraDelanteMs: 3, arrastraAtrasMs: 3 };
     const callado = () => 0;
     expect(energia(anda(solo('abierto'), { ...base, llantas: 1 }, 1, callado).izq)).toBeGreaterThan(0.01);
     expect(energia(anda(solo('abierto'), { ...base, llantas: 0 }, 1, callado).izq)).toBe(0);
     expect(energia(anda(solo('abierto'), { ...base, motor: 0 }, 1).izq, FS / 2)).toBeLessThan(0.002);
+  });
+
+  it('el viento y la carrocería vienen apagados, solo los oye quien va sentado, y crecen con la velocidad', () => {
+    const callado = () => 0;
+    const suena = (e: Partial<EstadoCamino>) => energia(anda(solo('abierto'), { sM: 100, llantas: 0, ...e }, 2, callado).izq, FS);
+    expect(suena({ velMs: 50, resbalaDelante: 2, freno: 1, abs: true })).toBe(0);
+    for (const k of ['viento', 'carroceria'] as const) {
+      expect(suena({ velMs: 50, [k]: 1, camara: 'orilla' })).toBe(0);
+      expect(suena({ velMs: 0, [k]: 1 })).toBeLessThan(1e-4);
+      expect(suena({ velMs: 50, [k]: 1 })).toBeGreaterThan(2 * suena({ velMs: 20, [k]: 1 }));
+    }
+    expect(20 * Math.log10(sopla(30) / sopla(15))).toBeGreaterThan(15);
+    // Un vidrio arriba deja afuera buena parte del viento.
+    expect(suena({ velMs: 30, viento: 1, camara: 'cabina' })).toBeLessThan(0.75 * suena({ velMs: 30, viento: 1, camara: 'atras' }));
+  });
+
+  it('los frenos cantan y bajan de nota al ir parando, y un bache hace crujir la carrocería', () => {
+    const callado = () => 0;
+    const oye = (e: Partial<EstadoCamino>) => anda(solo('abierto'), { sM: 100, llantas: 0, carroceria: 1, ...e }, 1.5, callado).izq;
+    const canta = (velMs: number) => masFuerte(oye({ velMs, freno: 1 }), 120, 700, FS / 2, FS / 2);
+    expect(canta(40) / canta(20)).toBeCloseTo(2, 1);
+    expect(energia(oye({ velMs: 20, freno: 1, abs: true }), FS / 2)).toBeGreaterThan(1.3 * energia(oye({ velMs: 20, freno: 1 }), FS / 2));
+    expect(energia(oye({ velMs: 20, golpe: 0.8 }))).toBeGreaterThan(2 * energia(oye({ velMs: 20 })));
+  });
+
+  it('con todo encima a 300 km/h no da números raros ni se pasa del tope', () => {
+    for (const camara of ['atras', 'cabina', 'motor'] as const) {
+      const { izq, der } = anda(solo('tunel'), { camara, velMs: 83, sM: 100, llantas: 2, viento: 2, carroceria: 2, resbalaDelante: 4, resbalaAtras: 4, arrastraDelanteMs: 20, arrastraAtrasMs: 20, deLado: 1, freno: 1, abs: true, golpe: 1 }, 1.5);
+      expect([...izq, ...der].every((x) => Math.abs(x) <= 1)).toBe(true);
+    }
   });
 
   it('una vuelta entera a 300 km/h, saltando de cámara, no truena ni se pasa del tope', () => {

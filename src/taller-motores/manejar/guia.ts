@@ -1,7 +1,6 @@
 // Taller de motores (F21) · «Manejar»: el volante con guía. Sigue la curva por su cuenta y quien maneja lo acomoda: con teclas o con el dedo, llevar un carro a 200 km/h sin esto pide mucha
 // práctica. No frena ni acelera: entrar rápido a una curva sigue saliendo caro. Puro.
 import { picoRad, type CarroEnPista } from './carro';
-import { BATALLA_M } from './peso';
 
 const G = 9.81;
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
@@ -14,19 +13,18 @@ export const GUIAS: Record<ClaveGuia, { nombre: string; nota: string; cuanto: nu
 };
 /** Desde cuántos metros del eje empieza a regresarlo. */
 const LIBRE_M = 2.4;
-const GIRO_MAX = 0.6;
 
 /** El volante que pediría la curva, de −1 a 1. */
 export function guiaVolante(k: CarroEnPista): number {
   const v = k.vMs;
-  if (v < 2) return 0;
+  if (v < 2 || k.trompo) return 0;
+  const { batallaM, lado } = k.carro;
   const p = k.pista.punto(k.sM + 2 + 0.16 * v);
-  const mu = k.agarre * Math.max(0.3, k.carga);
+  const mu = k.agarre * lado * Math.max(0.3, k.carga);
   const pico = picoRad(k.agarre);
-  const alcanza = Math.min(GIRO_MAX, (BATALLA_M * mu * G) / (v * v) + 1.25 * pico);
   const seSale = Math.sign(k.xM) * Math.max(0, Math.abs(k.xM) - LIBRE_M);
-  const ruedas = BATALLA_M * p.curva + ((v * v * p.curva) / (mu * G)) * 0.1 * pico - 0.9 * k.desvia - (0.6 * seSale) / (4 + 0.5 * v) - 0.1 * (k.giraRadS - v * p.curva);
-  return limita(ruedas / alcanza, -1, 1);
+  const ruedas = batallaM * p.curva + ((v * v * p.curva) / (mu * G)) * 0.1 * pico - 0.9 * k.desvia - (0.6 * seSale) / (4 + 0.5 * v) - 0.1 * (k.giraRadS - v * p.curva);
+  return limita(ruedas / k.alcanzaRad(v), -1, 1);
 }
 
 /** Lo que llega al volante: lo de quien maneja manda, y la guía le deja el sitio cuanto más gira. */

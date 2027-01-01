@@ -87,6 +87,29 @@ export class Biquad {
   }
 }
 
+export type Banda = readonly [tipo: Parameters<Biquad['fijar']>[0], hz: number, q: number, db?: number];
+/** Lo que se le suma a una entrada que puede quedarse en silencio: sin eso, un filtro acaba en números tan chicos que el procesador los hace muy despacio. No se oye. */
+export const SUSURRO = 1e-15;
+/** Un ecualizador paramétrico: sus bandas, una detrás de otra. */
+export class Ecualizador {
+  private readonly l: readonly Biquad[];
+  constructor(fs: number, bandas: readonly Banda[]) {
+    this.l = bandas.map(([tipo, hz, q, db = 0]) => {
+      const b = new Biquad(fs);
+      b.fijar(tipo, hz, q, db);
+      return b;
+    });
+  }
+  paso(x: number): number {
+    let y = x;
+    for (let i = 0; i < this.l.length; i++) y = this.l[i]!.paso(y);
+    return y;
+  }
+  vacia(): void {
+    for (const b of this.l) b.vacia();
+  }
+}
+
 /** Pasa-todo: no cambia el tono, desordena los tiempos. Varios seguidos suenan a aire y no a lata. */
 export class PasaTodo {
   private readonly l = new Linea(1024);

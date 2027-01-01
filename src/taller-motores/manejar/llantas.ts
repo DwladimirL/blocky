@@ -1,47 +1,69 @@
-// Taller de motores (F21) · «Manejar»: lo que suenan las llantas. Ruedan más fuerte con la velocidad, chillan cuando van a resbalar y golpean en cada junta del piso. Puro.
-import { Estado, paraEstado } from '../filtros';
+// Taller de motores (F21) · «Manejar»: lo que suenan las llantas, cada cosa con su ecualizador. Ruedan más fuerte con la velocidad; al acercarse a su límite crujen; pasadas de él, chillan; y si el
+// carro se va de largo, la goma se arrastra con un rugido ancho. También golpean en cada junta del piso. Puro.
+import { Ecualizador, Estado, SUSURRO, paraEstado, type Banda } from '../filtros';
 import { BATALLA_M } from './peso';
 
-/** Desde qué parte de su agarre chilla una llanta, y con cuánto ya grita entera. */
-export const CHILLA_DESDE = 0.85;
-const CHILLA_ENTERO = 1.12;
 const suave = (x: number): number => {
   const y = Math.min(1, Math.max(0, x));
   return y * y * (3 - 2 * y);
 };
+/** Desde cuánto resbala una llanta (1 es donde agarra más) empieza a chillar, y con cuánto ya grita entera. Antes solo cruje. */
+export const CHILLA_DESDE = 0.92;
+const CHILLA_ENTERO = 1.4;
+/** A cuántos metros por segundo se tiene que arrastrar la goma para cantar entera. */
+const CANTA_MS = 3;
 
-/** Lo que chilla una llanta, de 0 a 1. Por debajo del 85 % de su agarre no chilla, y casi parada tampoco. */
-export const chillido = (uso: number, velMs: number, patinaMs = 0): number => suave((uso - CHILLA_DESDE) / (CHILLA_ENTERO - CHILLA_DESDE)) * suave((Math.max(velMs, patinaMs) - 1) / 7);
+/** Lo que chilla una llanta, de 0 a 1: `resbala`, contra donde agarra más; `arrastraMs`, lo rápido que se arrastra su goma. Un volantazo que la llanta aguanta no suena. */
+export const chillido = (resbala: number, arrastraMs: number): number => suave((resbala - CHILLA_DESDE) / (CHILLA_ENTERO - CHILLA_DESDE)) * suave(0.35 + arrastraMs / CANTA_MS);
 
-/** Tono del chillido: la goma se pega y se suelta cientos de veces por segundo; cuanto más resbala, más grave y ronco. Supuesto. */
-export const tonoChillidoHz = (uso: number): number => 980 - 330 * suave((uso - CHILLA_DESDE) / 0.6);
+/** Tono del chillido: la goma se pega y se suelta cientos de veces por segundo; cuanto más rápido se arrastra, más grave y ronco. Supuesto. */
+export const tonoChillidoHz = (arrastraMs: number): number => 1040 - 420 * suave(arrastraMs / 14);
 
 /** Rodar suena unos 30 dB más fuerte por cada diez veces más de velocidad, como en el método europeo de ruido de tránsito (CNOSSOS-EU, 1 kHz). 1 es a 70 km/h. */
 export const rueda = (velMs: number): number => (Math.min(velMs, 90) / (70 / 3.6)) ** 1.5;
 
+/** Lo que cruje una llanta cargada que todavía agarra, de 0 a 1: avisa antes de soltarse. */
+export const crujido = (resbala: number): number => suave((resbala - 0.66) / 0.42);
+/** Lo que ruge la goma cuando el carro se va de largo, de 0 a 1. */
+export const arrastre = (arrastraMs: number): number => suave((arrastraMs - 2.5) / 9);
+
 /** Contra el motor a fondo. El rodar va bajo a propósito: fuerte suena a viento. */
-const NIVEL = { rueda: 0.011, chilla: 0.085, junta: 0.3, piano: 0.2, pasto: 0.16 };
+const NIVEL = { rueda: 0.011, cruje: 0.09, chilla: 0.07, arrastra: 0.11, junta: 0.3, piano: 0.2, pasto: 0.16 };
 /** Lo que hay entre un diente y otro del piano, en metros, y la nota de cada golpe. */
 const DIENTE_M = 0.45;
 const DIENTE_HZ = 125;
+/**
+ * El ecualizador de cada voz. El chillido pierde los graves que no tiene una goma y el filo de arriba, que cansa, y canta donde resuenan el hule y el aire de la llanta; el crujido y el arrastre son
+ * anchos, con cuerpo abajo. Afinado por espectro, no a oído.
+ */
+const ECUALIZA: Record<'chilla' | 'cruje' | 'arrastra', readonly Banda[]> = {
+  chilla: [['alto', 420, 0.7], ['campana', 760, 1.6, 5], ['campana', 1350, 2, -3], ['campana', 2100, 1.2, 5], ['repisa-agudos', 4200, 0.7, -9]],
+  cruje: [['alto', 110, 0.7], ['campana', 270, 1.1, 7], ['campana', 620, 1.2, 3], ['bajo', 1500, 0.6]],
+  arrastra: [['alto', 160, 0.7], ['campana', 430, 0.9, 5], ['campana', 1150, 1, 4], ['repisa-agudos', 2600, 0.7, -9]],
+};
 
 export interface EstadoLlantas {
   velMs: number;
-  usoDelante: number;
-  usoAtras: number;
-  patinaMs: number;
+  /** Cuánto resbala cada eje contra donde agarra más, y a cuántos m/s se arrastra su goma. */
+  resbalaDelante: number;
+  resbalaAtras: number;
+  arrastraDelanteMs: number;
+  arrastraAtrasMs: number;
   /** De −1 a 1: hacia qué lado cargan, y por dónde chillan. Positivo, el derecho. */
   carga: number;
   /** De 0 a 1: el piso hueco de un puente retumba. */
   hueco: number;
+  /** ¿Pulsa el antibloqueo? La llanta chilla a ratitos. */
+  abs?: boolean;
   /** Qué pisan las ruedas de un lado y cuál: −1 las de la izquierda, 1 las de la derecha. */
   piso?: 'asfalto' | 'piano' | 'pasto';
   pisoLado?: number;
 }
 
-/** Un par de llantas que chillan: la goma en diente de sierra redondeado, con el tono temblando. */
+/** El par de llantas de un eje: la goma en diente de sierra redondeado, con el tono temblando. Las dos no cantan la misma nota, así que entre ellas baten. */
 class Goma {
   private fase = 0;
+  private fase2 = 0;
   private hz = 900;
   /** Lo que se va del tono: rápido, el áspero de la goma; lento, el vaivén de quien corrige el volante. */
   private vaga = 0;
@@ -54,23 +76,26 @@ class Goma {
   constructor(private readonly fs: number, private readonly desafina: number) {
     this.kVaga = 190 / fs;
   }
-  fijar(uso: number, velMs: number, patinaMs: number): void {
-    this.meta = chillido(uso, velMs, patinaMs);
-    this.hzMeta = tonoChillidoHz(uso) * this.desafina;
+  fijar(resbala: number, arrastraMs: number, deja: number): void {
+    this.meta = chillido(resbala, arrastraMs) * deja;
+    this.hzMeta = tonoChillidoHz(arrastraMs) * this.desafina;
   }
-  /** `r`: ruido de −1 a 1. */
-  paso(r: number): number {
-    this.nivel += (this.meta - this.nivel) * (this.meta > this.nivel ? 30 : 11) / this.fs;
+  /** `r`: ruido de −1 a 1. Tarda en arrancar: la goma tiene que calentarse y empezar a pegar y soltar, y un toque al volante no le da tiempo. */
+  paso(r: number, pulso: number): number {
+    const meta = this.meta * pulso;
+    this.nivel += ((meta - this.nivel) * (meta > this.nivel ? 11 : 9)) / this.fs;
     if (this.nivel < 1e-4) return 0;
     this.vaga += (r - this.vaga) * this.kVaga;
     if (Math.abs(r) < 5 / this.fs) this.sorteo = this.vaga > 0 ? 1 : -1;
     this.lento += ((this.sorteo - this.lento) * 5) / this.fs;
-    this.hz += (this.hzMeta - this.hz) * 14 / this.fs;
-    this.fase += (this.hz * (1 + 1.1 * this.vaga + 0.035 * this.lento)) / this.fs;
-    this.fase -= Math.floor(this.fase);
+    this.hz += ((this.hzMeta - this.hz) * 14) / this.fs;
+    const paso = (this.hz * (1 + 1.1 * this.vaga + 0.035 * this.lento)) / this.fs;
+    this.fase = (this.fase + paso) % 1;
+    this.fase2 = (this.fase2 + paso * (1.041 + 0.02 * this.lento)) % 1;
     const w = 2 * Math.PI * this.fase;
-    const onda = Math.sin(w) + 0.42 * Math.sin(2 * w + 0.6) + 0.2 * Math.sin(3 * w + 1.3) + 0.09 * Math.sin(4 * w);
-    return onda * this.nivel * (0.8 + 4 * this.vaga + 0.2 * this.lento) + r * 0.16 * this.nivel;
+    const w2 = 2 * Math.PI * this.fase2;
+    const onda = Math.sin(w) + 0.42 * Math.sin(2 * w + 0.6) + 0.2 * Math.sin(3 * w + 1.3) + 0.6 * Math.sin(w2) + 0.25 * Math.sin(2 * w2 + 1.1);
+    return onda * this.nivel * (0.72 + 4 * this.vaga + 0.2 * this.lento) + r * 0.2 * this.nivel;
   }
 }
 
@@ -83,13 +108,21 @@ export class VozLlantas {
   private readonly atras: Goma;
   private readonly medio = [new Estado(), new Estado()];
   private readonly grave = new Estado();
+  private readonly eq: Record<keyof typeof ECUALIZA, Ecualizador>;
   private readonly fMedio: number;
   private readonly fGrave: number;
   private readonly fHueco: number;
-  private e: EstadoLlantas = { velMs: 0, usoDelante: 0, usoAtras: 0, patinaMs: 0, carga: 0, hueco: 0 };
+  private e: EstadoLlantas = { velMs: 0, resbalaDelante: 0, resbalaAtras: 0, arrastraDelanteMs: 0, arrastraAtrasMs: 0, carga: 0, hueco: 0 };
   private rodar = 0;
   private hueco = 0;
   private lado = 0;
+  /** Lo que cruje y lo que se arrastra ahora, y lo áspero de cada uno. */
+  private cruje = 0;
+  private arrastra = 0;
+  private aspero = 0;
+  private asperoFase = 0;
+  /** El pulso del antibloqueo. */
+  private pulso = 0;
   /** El golpe de una junta: cuánto queda y por dónde va su onda. */
   private golpe = 0;
   private fase = 0;
@@ -106,6 +139,7 @@ export class VozLlantas {
   constructor(private readonly fs: number) {
     this.delante = new Goma(fs, 1);
     this.atras = new Goma(fs, 0.87);
+    this.eq = { chilla: new Ecualizador(fs, ECUALIZA.chilla), cruje: new Ecualizador(fs, ECUALIZA.cruje), arrastra: new Ecualizador(fs, ECUALIZA.arrastra) };
     this.fMedio = paraEstado(1000, fs);
     this.fGrave = paraEstado(85, fs);
     this.fHueco = paraEstado(190, fs);
@@ -114,8 +148,10 @@ export class VozLlantas {
 
   fijar(e: EstadoLlantas): void {
     this.e = e;
-    this.delante.fijar(e.usoDelante, e.velMs, 0);
-    this.atras.fijar(e.usoAtras, e.velMs, e.patinaMs);
+    // En el pasto la goma no chilla: escarba.
+    const deja = e.piso === 'pasto' ? 0.04 : 1;
+    this.delante.fijar(e.resbalaDelante, e.arrastraDelanteMs, deja);
+    this.atras.fijar(e.resbalaAtras, e.arrastraAtrasMs, deja);
   }
 
   /** Las de adelante pisan una junta; las de atrás la pisan al recorrer lo que hay entre ejes: más rápido, más juntos los dos golpes. */
@@ -178,7 +214,20 @@ export class VozLlantas {
       sucio += NIVEL.pasto * this.pasto * Math.min(1.2, e.velMs / 22) * (this.terron.banda + 0.6 * this.grave.banda);
     }
     const porAhi = 0.6 * (e.pisoLado ?? 0);
-    const c = NIVEL.chilla * (this.delante.paso(r) + this.atras.paso(r2));
+    // La goma al límite: cruje antes de soltarse, chilla al soltarse y ruge cuando se va de largo.
+    const seco = e.piso === 'pasto' ? 0 : 1;
+    const anda = Math.min(1, e.velMs / 8);
+    this.cruje += ((seco * anda * Math.max(crujido(e.resbalaDelante), crujido(e.resbalaAtras)) - this.cruje) * 14) / fs;
+    this.arrastra += ((seco * Math.max(arrastre(e.arrastraDelanteMs), arrastre(e.arrastraAtrasMs)) - this.arrastra) * 9) / fs;
+    this.pulso = e.abs ? (this.pulso + 11 / fs) % 1 : 0;
+    const pulso = e.abs ? (this.pulso < 0.55 ? 1 : 0.15) : 1;
+    let c = this.eq.chilla.paso(NIVEL.chilla * (this.delante.paso(r, pulso) + this.atras.paso(r2, pulso)) + SUSURRO * r);
+    if (this.cruje + this.arrastra > 1e-3) {
+      this.asperoFase = (this.asperoFase + (34 + 9 * this.aspero) / fs) % 1;
+      this.aspero += ((r2 - this.aspero) * 60) / fs;
+      const raspa = 0.72 + 0.28 * Math.sin(2 * Math.PI * this.asperoFase) + 1.5 * this.aspero;
+      c += NIVEL.cruje * this.cruje * this.eq.cruje.paso(r) * raspa + NIVEL.arrastra * this.arrastra * this.eq.arrastra.paso(r2) * raspa;
+    }
     this.izq = n * (a.banda + fondo) + t + sucio * (1 - porAhi) + c * (1 - 0.6 * this.lado);
     this.der = n * (b.banda + fondo) + t + sucio * (1 + porAhi) + c * (1 + 0.6 * this.lado);
   }
