@@ -98,6 +98,8 @@ export function ponerElegidasConDano(uids: readonly Uid[]): void {
 export function mostrarReparado(texto: string, piezas: readonly Uid[] | null, quedaDano: boolean, cuentaTras = 0): void {
   if (!actual) return;
   actual.placa.dataset.cuentaTras = String(cuentaTras);
+  // BL-VR-57: al reparar todo, el cambio del grafo llega antes que este aviso y `alCambiarDano` ya escondió la placa: sin esto no se ve «Reparado» ni su «Deshacer».
+  actual.placa.hidden = false;
   actual.texto.textContent = texto;
   actual.placa.dataset.estado = 'reparado';
   actual.deshacer.hidden = false;
