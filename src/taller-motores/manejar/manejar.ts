@@ -19,7 +19,7 @@ import { AgarreATiempo } from './mezcla';
 import { MANEJOS, ORDEN_MANEJOS, acomodar, siente, type ModoManejo } from './modos';
 import { seOyeDesde } from './oye';
 import { Pista } from './pista';
-import { Dibujo, NIVELES, nivelDe, type Lado, type Modo } from './vista/dibujo';
+import { Dibujo, NIVELES, VUELTA_VOLANTE, nivelDe, type Lado, type Modo } from './vista/dibujo';
 import { Mundo } from './vista/mundo';
 import { cuadroAgujas, cuadroFijo, cuadroVivo, escalaDe, type Lectura } from './vista/relojes';
 
@@ -76,6 +76,7 @@ const HTML = `
   [teclas('R'), 'Volver a la pista'],
 ].map(([k, d, solo = '']) => `<div class="${solo}">${k}<span>${d}</span></div>`).join('')}<p>Se esconde sola. <kbd>H</kbd> la trae.</p></div>
 <p class="mj-lee" id="mj-lee"></p>
+<div class="mj-v mj-tapado" id="mj-tapado" aria-hidden="true" hidden><b id="mj-tm"></b><span><b id="mj-tk"></b> km/h</span></div>
 <canvas class="mj-mini" id="mj-mini" width="520" height="260" aria-hidden="true" hidden></canvas>
 <div class="mj-v mj-pies mj-pc" id="mj-pies">${medidor('gas', 'Gas')}${medidor('freno', '<span id="mj-trabado">Freno</span>', 'r')}${medidor('agarre', 'Agarre que usas')}<div class="mj-solo-nitro">${medidor('oxido', 'Nitro')}</div><div class="mj-f"><span>Modo de manejo</span><b id="mj-manejo"></b></div><div class="mj-f"><span>Control de empuje</span><b id="mj-empuje"></b></div></div>
 <div class="mj-volante mj-to" id="mj-volante" role="slider" aria-label="Volante: desliza el dedo a los lados" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 300 190" fill="none" aria-hidden="true"><path class="pista" d="M28 168A122 122 0 0 1 272 168"/><path class="orilla" d="M28 168A122 122 0 0 1 272 168"/><path class="arco" id="mj-arco"/><path class="medio" d="M150 34v24"/><g id="mj-perilla"><circle r="31"/><path d="M-13 0h26M-7-6l-7 6 7 6M7-6l7 6-7 6"/></g><text x="150" y="150" text-anchor="middle">Volante</text></svg></div>
@@ -538,11 +539,9 @@ export class Manejar {
       const g = this.marchaBuena();
       this.porSalir = m.haciaMarcha !== g && !m.pedirMarcha(g);
     }
-    const antes = m.marcha;
     k.avanzar(dt);
     const vuelta = this.reloj!.avanzar(dt, k.sM);
     if (vuelta) this.cierra(vuelta);
-    if (m.automatica && antes > 0 && m.haciaMarcha !== antes && m.haciaMarcha > 0) this.dibujo!.cabina.cambio(m.haciaMarcha > antes);
     const pide = m.estado === 'encendido' ? 78 + 46 * m.gasReal * Math.min(1, m.rpm / this.casa.c().rpmCorte) : 40;
     this.aceiteC += (pide - this.aceiteC) * Math.min(1, dt / 35);
     this.aguaC += ((m.estado === 'encendido' ? 91 : 40) - this.aguaC) * Math.min(1, dt / 20);
@@ -642,6 +641,14 @@ export class Manejar {
     const pct = (v: number) => Math.round(100 * v);
     // Los relojes van dibujados: lo mismo, escrito, para quien usa un lector de pantalla.
     this.pon('#mj-lee', `Marcha ${l.marcha}, ${Math.round(l.rpm / 100) * 100} rpm, ${Math.round(l.kmh)} km/h`, (p) => (p.textContent = this.antes['#mj-lee']!));
+    // Con el volante muy girado, sus rayos tapan los relojes: lo que más se mira sale aparte.
+    const gira = Math.abs(carro!.ruedasRad * VUELTA_VOLANTE);
+    const tapa = this.modo !== 'motor' && !this.conMini && gira > (this.antes['#mj-tapado'] === 'true' ? 1.25 : 1.5);
+    this.pon('#mj-tapado', String(tapa), (b) => (b.hidden = !tapa));
+    if (tapa) {
+      this.pon('#mj-tm', l.marcha, (b) => (b.textContent = l.marcha));
+      this.pon('#mj-tk', String(Math.round(l.kmh)), (b) => (b.textContent = this.antes['#mj-tk']!));
+    }
     if (e.medio === 'dedos') {
       for (const [s, v] of [['#mj-pg', this.carro!.gas], ['#mj-pf', e.freno]] as const)
         this.pon(s, String(pct(v)), (p) => {

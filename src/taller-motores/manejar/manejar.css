@@ -32,6 +32,10 @@
 .mj-dice span { padding: 4px 8px 4px 0; }
 .mj-dice .mj-b { flex: none; background: var(--accent); border-color: var(--accent-edge); color: var(--on-accent); }
 
+/* Con el volante muy girado: la marcha y la velocidad, entre el volante y el cofre. */
+.mj-tapado { position: absolute; left: 50%; bottom: 41%; transform: translateX(-50%); padding: 2px 16px 4px; display: flex; gap: 16px; align-items: baseline; font: 600 15px/20px var(--font-data); font-variant-numeric: tabular-nums; pointer-events: none; }
+.mj-tapado[hidden] { display: none; }
+.mj-tapado > b { font-size: 34px; line-height: 38px; color: var(--accent); } .mj-tapado span b { display: inline-block; min-width: 3ch; text-align: right; font-size: 26px; line-height: 30px; }
 .mj-teclas { position: absolute; left: 12px; bottom: 12px; padding: 12px 16px; display: grid; grid-template-columns: auto auto; gap: 7px 14px; align-items: center; }
 .mj-teclas > div { display: contents; }
 .mj-teclas p { grid-column: 1 / -1; margin: 3px 0 0; font-size: 14px; color: var(--hud-muted); }
