@@ -9,6 +9,7 @@ import * as entrada from '../../../src/contratos/entrada';
 import { ID_PIEZA_MOTOR_PROPIO, MAX_MOTORES_PROPIOS, type EstadoMotorPropio, type MotorPropio } from '../../../src/contratos/motor-propio';
 import type { GrafoVehiculo } from '../../../src/contratos/vehiculo';
 import type { Marcha } from '../../../src/taller-motores/marcha';
+import { huellaDeMotor } from '../../../src/motor-propio/limpiar';
 import { danoEnGrafo, grafoConDano, textoReparado } from '../../../src/vehiculo/dano';
 import { masaKg } from '../../../src/vehiculo/geometria';
 import { ModeloVehiculo } from '../../../src/vehiculo/modelo';
@@ -82,6 +83,18 @@ describe('poner y cambiar el motor', () => {
     expect(m.grafo).toEqual(antes);
     expect(m.puedeDeshacer()).toBe(false);
   });
+  it('«Dejarlo así» es un paso, no cambia el motor ni lo repara, y sin guardado no hace nada', () => {
+    const m = taller();
+    expect(m.dejarMotorAsi(M, '0123abcd')).toBe(false);
+    const origen = { nombre: 'El mío', huella: huellaDeMotor(V8) };
+    m.fijarMotorPropio(M, { ...V8, origen });
+    m.aplicarDanoDePrueba({ ...DANO_VACIO, motoresRotos: [ROTURA_EJEMPLO] });
+    expect(m.dejarMotorAsi(M, '0123abcd')).toBe(true);
+    expect(pieza(m)).toMatchObject({ motorPropio: { ...V8, origen: { ...origen, dejado: '0123abcd' } }, motorPropioRoto: { causa: ROTURA_EJEMPLO.causa } });
+    expect(m.dejarMotorAsi(M, '0123abcd')).toBe(false);
+    m.deshacer();
+    expect(pieza(m).motorPropio!.origen).toEqual(origen);
+  });
   it('avisa si llegó sin su sonido', () => {
     expect(taller().fijarMotorPropio(M, { ...OTRO, tono: { ...TONO_EJEMPLO, perillas: null } } as never)).toMatchObject({ ok: true, cambio: true, sinTono: expect.any(String) });
   });
@@ -146,7 +159,7 @@ it('D-211: el óxido nitroso tiene su botón y una tecla que nada más usa al ma
 });
 
 it('el estado de un motor usa los nombres y los tipos del motor vivo del taller de motores', () => {
-  type Propios = 'pieza' | 'carga' | 'parMaxNm' | 'gastoLh' | 'sucesos' | 'velMs';
+  type Propios = 'pieza' | 'carga' | 'parMaxNm' | 'gastoLh' | 'sucesos' | 'velMs' | 'nitrosoS' | 'esfuerzo';
   type Comunes = Exclude<keyof EstadoMotorPropio, Propios>;
   // Lo que `Marcha` tiene con el mismo nombre, sirve tal cual.
   expectTypeOf<Pick<Marcha, Comunes & keyof Marcha>>().toMatchTypeOf<Pick<EstadoMotorPropio, Comunes & keyof Marcha>>();

@@ -395,6 +395,16 @@ export class ModeloVehiculo {
     return puesto ? { ok: true, cambio: true, ...aviso } : { ok: false, motivo: this.ultimoRechazo ?? 'no se puede poner ahí' };
   }
 
+  /**
+   * F24: «Dejarlo así»: no vuelve a avisar de este cambio del guardado del que salió el motor (`OrigenMotor.dejado`). `huella`: la del guardado de ahora (`huellaDeMotor`). Un paso de Deshacer;
+   * el motor no cambia, tampoco si está roto. false si el motor no salió de un guardado o ya estaba dejado.
+   */
+  dejarMotorAsi(uid: Uid, huella: string): boolean {
+    const origen = this.actual.piezas.find((x) => x.uid === uid)?.motorPropio?.origen;
+    if (!origen || origen.dejado === huella) return false;
+    return this.aplicar((g) => void (g.piezas.find((x) => x.uid === uid)!.motorPropio!.origen!.dejado = huella), true, 'Dejar el motor así');
+  }
+
   /** Que estas articulaciones se muevan al manejar, o que queden rígidas («Rígida al manejar», «Soltar los mecanismos»). Dejar alguna rígida cuenta como decidir (`vivasDecididas`). Las que no son
    * articulaciones se saltan. false si no cambia ninguna. */
   fijarVivas(uids: readonly Uid[], vivas: boolean): boolean {

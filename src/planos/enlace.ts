@@ -12,7 +12,7 @@ import { MAX_RASGOS_POR_PIEZA } from '../contratos/rasgos';
 import { MAX_RELACIONES } from '../contratos/relaciones';
 import { MAX_GIROS, type DescarteF19 } from '../contratos/transmision';
 import type { DescarteF24 } from '../contratos/motor-propio';
-import { motoresQueValen } from '../motor-propio/limpiar';
+import { motoresQueValen, sinOrigenDeMotores } from '../motor-propio/limpiar';
 import { aTexto } from '../vehiculo/serializacion';
 
 /** La clave del fragmento: `#plano=…`. */
@@ -103,7 +103,7 @@ const SIN_COMPRESION = 'este navegador no sabe comprimir planos (hace falta Safa
  */
 export async function crearEnlace(grafo: GrafoVehiculo, base: string, tipoExiste: (tipo: string) => boolean): Promise<EnlaceCreado> {
   if (!hayCompresion()) return { ok: false, motivo: SIN_COMPRESION };
-  const bytes = await pasar(new TextEncoder().encode(aTexto(grafo)), new CompressionStream('deflate-raw'));
+  const bytes = await pasar(new TextEncoder().encode(aTexto(sinOrigenDeMotores(grafo))), new CompressionStream('deflate-raw'));
   const datos = `${VERSION_ENLACE}.${aBase64Url(bytes!)}`;
   const enlace = `${base}?guia=0#${CLAVE_ENLACE}=${datos}`;
   const caracteres = enlace.length;
@@ -141,6 +141,7 @@ export async function leerEnlace(datos: string, tipoExiste: (tipo: string) => bo
       ok: true,
       lectura: {
         ...r,
+        grafo: sinOrigenDeMotores(r.grafo),
         ...(motivoKit ? { descartesF18: [{ que: 'kit', motivo: motivoKit }] } : {}),
         ...(descartes.length ? { descartesF19: [...descartes, ...(r.descartesF19 ?? [])] } : {}),
         ...(deF20.length ? { descartesF20: [...deF20, ...(r.descartesF20 ?? [])] } : {}),

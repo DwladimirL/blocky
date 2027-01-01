@@ -99,12 +99,14 @@ export const ESTADO_EN_MARCHA_EJEMPLO: EstadoMotorPropio = {
   antilag: 0,
   chorro: 0,
   botella: 1,
+  nitrosoS: null,
   electrico: 0,
   bateria: 1,
   descanso: 0,
   callada: false,
   flotan: 8100,
   dano: 0.05,
+  esfuerzo: { uso: 0.72, cifras: { que: 'Vueltas', valor: 5200, limite: 7200, unidad: 'rpm' } },
   gastoLh: 96,
   marcha: 3,
   haciaMarcha: 3,
@@ -118,6 +120,8 @@ export const ESTADO_EN_MARCHA_EJEMPLO: EstadoMotorPropio = {
   sostiene: 0,
   sucesos: ['engrana'],
 };
+/** Con el óxido nitroso entrando y media botella: 4,5 kg dan para 30 s a 250 hp. */
+export const ESTADO_CON_NITROSO_EJEMPLO: EstadoMotorPropio = { ...ESTADO_EN_MARCHA_EJEMPLO, chorro: 1, botella: 0.5, nitrosoS: 15, sucesos: [] };
 /** Roto en este mismo cuadro: todavía gira y ya no empuja. */
 export const ESTADO_ROTO_EJEMPLO: EstadoMotorPropio = {
   ...ESTADO_EN_MARCHA_EJEMPLO,
@@ -133,6 +137,7 @@ export const ESTADO_ROTO_EJEMPLO: EstadoMotorPropio = {
   bar: 0,
   turbo: 0,
   dano: 1,
+  esfuerzo: { uso: 1.11, cifras: { que: 'Vueltas', valor: 8000, limite: 7200, unidad: 'rpm' } },
   gastoLh: 0,
   sucesos: ['revienta'],
 };

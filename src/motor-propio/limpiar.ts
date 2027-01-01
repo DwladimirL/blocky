@@ -19,6 +19,7 @@ import {
   type DescarteF24,
   type MotorPropio,
   type MotorPropioRoto,
+  type OrigenMotor,
 } from '../contratos/motor-propio';
 import type { GrafoVehiculo, PiezaColocada, ResultadoLectura } from '../contratos/vehiculo';
 
@@ -84,6 +85,44 @@ function tonoLimpio(x: unknown): MotorPropio['tono'] | null {
   return { mezcla: x.mezcla, toque: t && { voz: (t as Suelto).voz, cuanto: (t as Suelto).cuanto }, perillas, aires, capas, apagadas: [...apagadas] } as unknown as MotorPropio['tono'];
 }
 
+const esHuella = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{8}$/.test(x);
+/** De qué guardado salió, o null si no lo dice bien: entonces no salió de ninguno. */
+function origenLimpio(x: unknown): OrigenMotor | null {
+  if (!esObjeto(x) || !esHuella(x.huella)) return null;
+  const nombre = textoLimpio(x.nombre, LARGO_MAX_NOMBRE_MOTOR);
+  return nombre ? { nombre, huella: x.huella, ...(esHuella(x.dejado) ? { dejado: x.dejado } : {}) } : null;
+}
+
+/** Lo mismo con las claves siempre en el mismo orden. */
+const enOrden = (_k: string, v: unknown): unknown => (esObjeto(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
+/**
+ * Ocho letras que cambian si cambia algo del motor o de su sonido; ni el nombre ni lo que mide y pesa cuentan. De un motor guardado: `{ config: configPropia(c), tono }`, con `tono` solo si es
+ * propio. No es una firma: solo sirve para saber si algo cambió. Pura.
+ */
+export function huellaDeMotor(m: Pick<MotorPropio, 'config' | 'tono'>): string {
+  const texto = JSON.stringify([{ ...m.config, nombre: '' }, m.tono ?? null], enOrden);
+  let h = 0x811c9dc5;
+  for (let i = 0; i < texto.length; i++) h = Math.imul(h ^ texto.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** ¿Cambió el guardado desde que se copió, sin que el jugador haya dicho «Dejarlo así» a ese cambio? `guardado`: el que hoy se llama como `origen.nombre`, o null si ya no está. Pura. */
+export function cambioDelGuardado(motor: MotorPropio, guardado: Pick<MotorPropio, 'config' | 'tono'> | null): boolean {
+  if (!motor.origen || !guardado) return false;
+  const h = huellaDeMotor(guardado);
+  return h !== motor.origen.huella && h !== motor.origen.dejado;
+}
+
+/** El vehículo con sus motores sin `origen`: para el que llega de otra persona o sale hacia ella. El mismo si ninguno lo lleva. Pura. */
+export function sinOrigenDeMotores<G extends Pick<GrafoVehiculo, 'piezas'>>(g: G): G {
+  if (!g.piezas.some((p) => p.motorPropio?.origen)) return g;
+  return { ...g, piezas: g.piezas.map((p) => (p.motorPropio?.origen ? { ...p, motorPropio: sinOrigen(p.motorPropio) } : p)) };
+}
+function sinOrigen(m: MotorPropio): MotorPropio {
+  const { origen: _aqui, ...copia } = m;
+  return copia;
+}
+
 export type MotorLimpio =
   | { ok: true; motor: MotorPropio; /** Por qué se le quitó el sonido propio, si se le quitó. */ sinTono?: string }
   | { ok: false; motivo: string };
@@ -111,6 +150,8 @@ export function limpiarMotorPropio(x: unknown): MotorLimpio {
     ciguenalM: acotar(x.ciguenalM as number, { min: 0, max: cajaM[1] }),
     masaKg: acotar(x.masaKg as number, MASA_MOTOR_KG),
   };
+  const origen = origenLimpio(x.origen);
+  if (origen) motor.origen = origen;
   if (x.tono === undefined) return { ok: true, motor };
   const tono = tonoLimpio(x.tono);
   return tono ? { ok: true, motor: { ...motor, tono } } : { ok: true, motor, sinTono: 'su sonido trae datos que no valen' };
@@ -121,7 +162,10 @@ export function leerTextoDeMotor(texto: string): MotorLimpio {
   if (texto.length > LARGO_MAX_TEXTO_MOTOR) return { ok: false, motivo: 'el texto es más largo que el de un motor' };
   try {
     const x: unknown = JSON.parse(texto);
-    if (esObjeto(x) && x.formato === FORMATO_TEXTO_MOTOR) return limpiarMotorPropio(x.motor);
+    if (esObjeto(x) && x.formato === FORMATO_TEXTO_MOTOR) {
+      const r = limpiarMotorPropio(x.motor);
+      return r.ok ? { ...r, motor: sinOrigen(r.motor) } : r;
+    }
   } catch {
     // Cualquier otro texto del portapapeles: se dice abajo.
   }

@@ -47,6 +47,21 @@ export interface MotorPropio extends MedidasMotorPropio {
   config: ConfigMotorPropio;
   /** Solo si se le armó un sonido; ausente, el que le toca por sus piezas. */
   tono?: Tono;
+  /** De qué motor guardado salió. Ausente: de ninguno de este navegador (de fábrica, pegado o llegado en un enlace). */
+  origen?: OrigenMotor;
+}
+
+/**
+ * De qué motor guardado en este navegador se copió, para decir «El guardado cambió» (`cambioDelGuardado`, `src/motor-propio/limpiar.ts`). Solo vale aquí: un enlace y «Copiar motor» salen y
+ * entran sin él, y quien abre un archivo ajeno lo quita con `sinOrigenDeMotores`; si no, un motor ajeno se creería copia de uno propio que se llama igual.
+ */
+export interface OrigenMotor {
+  /** El nombre del guardado al copiarlo: los guardados se distinguen por su nombre. */
+  nombre: string;
+  /** Cómo estaba al copiarlo: `huellaDeMotor`. */
+  huella: string;
+  /** «Dejarlo así»: la huella del cambio que se dejó pasar. Si el guardado cambia otra vez, se vuelve a avisar. */
+  dejado?: string;
 }
 export const VERSION_MOTOR_PROPIO = 1;
 
@@ -84,7 +99,7 @@ export function motivoDescartesF24(r: { ok: boolean; descartesF24?: readonly Des
 // — «Copiar motor» y «Pegar motor» (D-203) —
 
 export const FORMATO_TEXTO_MOTOR = 'blocky-motor';
-/** El texto del portapapeles: el formato y la misma copia que va en la pieza. */
+/** El texto del portapapeles: el formato y la misma copia que va en la pieza, sin su `origen`. */
 export interface TextoMotor {
   formato: typeof FORMATO_TEXTO_MOTOR;
   motor: MotorPropio;
@@ -92,12 +107,21 @@ export interface TextoMotor {
 
 /** Lo que pone «Copiar motor» en el portapapeles. Lo lee `leerTextoDeMotor` (`src/motor-propio/limpiar.ts`). Pura. */
 export function textoDeMotor(motor: MotorPropio): string {
-  return JSON.stringify({ formato: FORMATO_TEXTO_MOTOR, motor } satisfies TextoMotor);
+  const { origen: _aqui, ...copia } = motor;
+  return JSON.stringify({ formato: FORMATO_TEXTO_MOTOR, motor: copia } satisfies TextoMotor);
 }
 
 // — El motor en la prueba, cuadro a cuadro —
 
 export type SucesoMotorPropio = Suceso;
+
+/** Cuánto se le pide a la parte más castigada, contra lo que aguanta. */
+export interface EsfuerzoMotor {
+  /** 1 es su límite: por encima se castiga, y si dura, se rompe. Puede pasar de 1. */
+  readonly uso: number;
+  /** Lo que se mide y su límite, en la misma unidad, para «7200 de 7000 rpm»; null si el taller de motores no los da. */
+  readonly cifras: { readonly que: string; readonly valor: number; readonly limite: number; readonly unidad: string } | null;
+}
 
 /**
  * Cómo está un motor en este cuadro (D-204, D-206). Lo escribe FUERZA; SONIDO y DIBUJO lo leen y no cambian nada. Los nombres y las unidades son los del motor vivo del taller de motores, así
@@ -132,6 +156,8 @@ export interface EstadoMotorPropio {
   /** Óxido nitroso: lo que entra ahora y lo que queda en la botella, de 0 a 1. */
   readonly chorro: number;
   readonly botella: number;
+  /** Los segundos de óxido nitroso que quedan con el botón apretado a fondo; null si el motor no lleva. */
+  readonly nitrosoS: number | null;
   /** La parte eléctrica, en N·m (negativo cuando recarga), y su batería, de 0 a 1. */
   readonly electrico: number;
   readonly bateria: number;
@@ -140,8 +166,10 @@ export interface EstadoMotorPropio {
   readonly callada: boolean;
   /** Vueltas desde las que las válvulas ya no siguen a la leva. */
   readonly flotan: number;
-  /** Lo cerca que está de romperse, de 0 a 1. */
+  /** El castigo acumulado, de 0 a 1: a 1 se rompe. */
   readonly dano: number;
+  /** Cuánto se le exige ahora; roto, lo que lo rompió. null apagado. */
+  readonly esfuerzo: EsfuerzoMotor | null;
   /** Lo que gasta ahora, en L/h. */
   readonly gastoLh: number;
   // Lo que le llega de la transmisión del vehículo. Sin transmisión: punto muerto y ceros (D-205).
