@@ -6,6 +6,8 @@ import { entero } from './numero';
 /** Desde qué parte de su límite está por romperse, y cuándo un aviso ya puesto se quita: al borde no parpadea. */
 export const USO_CERCA = 0.9;
 const USO_YA_NO = 0.85;
+/** Rebotando en el corte, cada golpe de empuje dura un instante y el motor se repone: se avisa solo si el castigo ya se acumula hasta aquí. */
+const DANO_EN_CORTE = 0.25;
 
 export interface LoDemas {
   /** Por qué no enciende este motor, según sus cifras; «» si enciende. */
@@ -40,7 +42,8 @@ export function avisoDelMotor(e: EstadoMotorPropio, o: LoDemas): AvisoTransmisio
   const { esfuerzo } = e;
   // En su corte, un motor sano pasa del 90 % en vueltas y no se rompe: eso lo dice «En el corte». Por romperse es pasarse de ahí, o cualquier otra carga.
   const deVueltas = esfuerzo?.cifras?.unidad === 'rpm' && o.rpmCorte < esfuerzo.cifras.limite && esfuerzo.cifras.valor <= o.rpmCorte * 1.01;
-  if (esfuerzo && !deVueltas && !o.irrompible && esfuerzo.uso >= (o.yaCerca ? USO_YA_NO : USO_CERCA)) {
+  const rebota = e.rpm > o.rpmCorte * 0.9 && esfuerzo?.cifras?.unidad !== 'rpm' && e.dano < DANO_EN_CORTE;
+  if (esfuerzo && !deVueltas && !rebota && !o.irrompible && esfuerzo.uso >= (o.yaCerca ? USO_YA_NO : USO_CERCA)) {
     const c = esfuerzo.cifras;
     const pct = Math.round(Math.min(1, esfuerzo.uso) * 100);
     const cuanto = c ? `${c.unidad === 'rpm' ? '' : `${c.que}: `}${entero(c.valor)} de ${entero(c.limite)} ${c.unidad}` : `Va al ${pct} % de lo que aguanta`;

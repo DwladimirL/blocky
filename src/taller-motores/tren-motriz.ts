@@ -351,6 +351,11 @@ export class TrenMotriz {
     this.empujeG += ((this.velMs - antes) / dt / GRAVEDAD - this.empujeG) * Math.min(1, dt / 0.02);
   }
 
+  /** Par a la entrada de la caja que aguantan las llantas antes de patinar. */
+  parQueAgarraNm(relacion: number): number {
+    return (this.agarraN * (this.pisa ?? this.pisaPlano) * this.rueda.radioM) / relacion / (this.eficiencia * this.rinde);
+  }
+
   /** Par a la entrada de la caja que vence la rodadura y mueve el carro muy despacio. */
   parArrastreNm(relacion: number): number {
     return (4.5 * this.masa * GRAVEDAD * RODADURA * this.rueda.radioM) / relacion / this.eficiencia;
