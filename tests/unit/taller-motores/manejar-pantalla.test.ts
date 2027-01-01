@@ -21,7 +21,7 @@ function montar(medio: Medio = 'teclas') {
   const v = Object.assign(new EventTarget(), { document: new EventTarget() });
   const acciones: AccionManejar[] = [];
   const medios: Medio[] = [];
-  const mando = { connected: true, axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  const mando = { connected: true, mapping: 'standard', id: 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)', axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
   let hayMando = false;
   const e = new EntradaManejar((a) => acciones.push(a), (m) => medios.push(m), medio, () => (hayMando ? [mando as unknown as Gamepad] : []));
   e.conectar(v as unknown as Window);

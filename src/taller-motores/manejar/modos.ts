@@ -14,13 +14,13 @@ export const ORDEN_MANEJOS = Object.keys(MANEJOS) as readonly ModoManejo[];
 /** Con «Piloto» o «Manual» y la ayuda normal, las ruedas de adelante doblan solo hasta esta parte de donde más agarran: a fondo ya no se arrastran ni menean la trompa. */
 const DOBLA_PILOTO = 0.7;
 
-/** Lo que el modo le pide al carro. Con los dedos o un mando no hay nada que cambiar: todos van como «Directo». */
+/** Lo que el modo le pide al carro. Con los dedos no hay nada que cambiar: todos van como «Directo». */
 export function acomodar(k: CarroEnPista, { modo, medio, mano, volante }: Pick<EntradaManejar, 'modo' | 'medio' | 'mano' | 'volante'>): void {
   k.mano = mano;
   k.gira = Math.abs(volante);
-  const fino = modo !== 'directo' && medio === 'teclas';
+  const fino = modo !== 'directo' && medio !== 'dedos';
   k.dobla = fino && k.ayuda === 'normal' ? DOBLA_PILOTO : null;
-  // Las teclas filtradas y el ratón ya traen su ritmo: que las manos del carro no lo retrasen otra vez.
+  // Las teclas filtradas, el ratón y la palanca ya traen su ritmo: que las manos del carro no lo retrasen otra vez.
   k.manos = fino ? 3 : 1;
 }
 

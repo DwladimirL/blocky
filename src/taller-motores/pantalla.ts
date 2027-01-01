@@ -1176,7 +1176,7 @@ export class Pantalla {
       if (g.tipo === 'petardo' || (g.tipo === 'ladrido' && conLlamas)) this.escena.petardo(g.fuerza, calma ? 0 : conLlamas ? 0.25 + 0.6 * g.fuerza : g.fuerza > 0.75 ? 0.28 * g.fuerza : 0);
     }
     this.sonido.fijar(this.crear.engrana(e));
-    manejar?.oir();
+    manejar?.oir(dt);
     if (this.rehacer) {
       this.rehacer = false;
       this.escena.construir(this.c, this.otroMotor);

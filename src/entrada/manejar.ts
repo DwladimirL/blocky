@@ -1,5 +1,6 @@
 // Nodo `entrada-controles` · «Manejar» (F21): teclado, mando y dedos → las mismas acciones y los mismos tres ejes: gas y freno de 0 a 1, y volante de −1 (derecha) a 1 (izquierda).
 // Una tecla solo sabe estar o no estar: aquí se vuelve un pie que aprieta y unas manos que giran poco a poco. Al perder el foco o levantar el dedo, todo vuelve a 0.
+import { BOTON, PALANCA, gatillo, mandoDe, marcasDe, nombreBoton, palanca, type BotonMando } from './manejar-mando';
 
 export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'manejo' | 'ajustes';
 export type EjeManejar = 'gas' | 'freno' | 'volante';
@@ -48,13 +49,8 @@ export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
 const MANTIENE: ReadonlySet<string> = new Set<Tecla>(['gas', 'fondo', 'freno', 'mano', 'izquierda', 'derecha', 'nitro']);
 const esTecla = (a: AccionManejar | Tecla): a is Tecla => MANTIENE.has(a);
 
-/** Los botones de un mando corriente (la disposición «standard» del navegador). */
-const BOTONES: Readonly<Record<number, AccionManejar>> = { 5: 'subir', 4: 'bajar', 3: 'vista', 1: 'carroceria', 8: 'volver', 9: 'ajustes' };
-const [GATILLO_FRENO, GATILLO_GAS] = [6, 7];
-/** El de abajo, el del pulgar: se mantiene apretado. */
-const BOTON_NITRO = 0;
-/** La palanca quieta nunca marca 0 justo: esto no cuenta. */
-const HOLGURA = 0.09;
+/** Los botones del mando que hacen algo una vez; los demás se mantienen. */
+const DE_UNA: readonly (AccionManejar & BotonMando)[] = ['subir', 'bajar', 'vista', 'carroceria', 'volver', 'ajustes', 'ayuda', 'manejo'];
 
 /** Lo rápido que llega cada cosa a donde la piden las teclas, en recorridos por segundo: al apretar y al soltar. */
 const PRISA = { gas: [6, 12], freno: [5, 14], volante: [3.4, 6.5] } as const;
@@ -115,7 +111,12 @@ export class EntradaManejar {
   medio: Medio;
   private readonly puestas = new Set<string>();
   private readonly dedos: Record<EjeManejar, number | null> = { gas: null, freno: null, volante: null };
-  private readonly apretados = new Set<number>();
+  private readonly apretados = new Set<BotonMando>();
+  /** Por dónde va el volante de la palanca, y cómo dice el navegador que se llama el mando. */
+  private timonMando = 0;
+  private idMando = '';
+  /** Con qué se manejaba antes de tomar el mando. */
+  private sinMando: Exclude<Medio, 'mando'> = 'teclas';
   private quita: (() => void) | null = null;
 
   /** `alCambiar`: se pasó de teclas a dedos, por ejemplo, y los controles de la pantalla son otros. */
@@ -158,12 +159,13 @@ export class EntradaManejar {
   calmar(): void {
     this.puestas.clear();
     this.dedos.gas = this.dedos.freno = this.dedos.volante = null;
-    this.gas = this.freno = this.volante = this.mano = this.timon = 0;
+    this.gas = this.freno = this.volante = this.mano = this.timon = this.timonMando = 0;
     this.nitro = this.dedoNitro = this.dedoMano = false;
   }
 
   private usa(m: Medio): void {
     if (m === this.medio) return;
+    if (m === 'mando') this.sinMando = this.medio as Exclude<Medio, 'mando'>;
     this.medio = m;
     this.alCambiar(m);
   }
@@ -214,7 +216,7 @@ export class EntradaManejar {
   leer(dt: number, carro: Siente = PARADO): void {
     const hay = (t: Tecla) => (this.puesta(t) ? 1 : 0);
     const manual = this.modo === 'manual';
-    const m = this.leerMando();
+    const m = this.leerMando(dt, carro.kmh);
     const va = (eje: EjeManejar, tecla: number, otro: number | null) => {
       if (otro !== null) return (this[eje] = otro);
       const [aprieta, suelta] = PRISA[eje];
@@ -224,7 +226,7 @@ export class EntradaManejar {
     const gas = this.dedos.gas ?? m?.gas ?? null;
     if (manual && gas === null && !hay('fondo')) this.gas += limita(hay('gas') - this.gas, -PEDAL.suelta * dt, PEDAL.pisa * dt);
     else va('gas', Math.max(hay('gas'), manual ? hay('fondo') : 0), gas);
-    this.mano = this.dedoMano ? 1 : hay('mano');
+    this.mano = this.dedoMano || m?.mano ? 1 : hay('mano');
     // El espacio pisa a fondo; la S llega a lo suyo y de a poco.
     const reduce = limita(REDUCE.g / carro.frenaG, 0.3, REDUCE.tope);
     if (!this.mano && hay('freno') && (this.dedos.freno ?? m?.freno ?? null) === null) this.freno += limita(reduce - this.freno, -PRISA.freno[1] * dt, (reduce / REDUCE.entraS) * dt);
@@ -236,33 +238,65 @@ export class EntradaManejar {
     va('volante', lado, this.dedos.volante !== null ? fino(this.dedos.volante) : (m?.volante ?? (manual && !this.conTeclas ? fino(this.timon) : null)));
   }
 
-  private leerMando(): { gas: number; freno: number; volante: number; nitro: boolean } | null {
-    const p = [...this.mandos()].find((x) => x?.connected && x.buttons.length > 7);
-    if (!p) return null;
-    for (const [k, a] of Object.entries(BOTONES)) {
-      const i = Number(k);
-      const si = p.buttons[i]?.pressed ?? false;
-      if (si && !this.apretados.has(i)) {
-        this.apretados.add(i);
-        this.usa('mando');
-        this.accion(a);
-      } else if (!si) this.apretados.delete(i);
+  private leerMando(dt: number, kmh: number): { gas: number; freno: number; volante: number; nitro: boolean; mano: boolean } | null {
+    const p = mandoDe(this.mandos());
+    if (!p) {
+      // Se apagó o se desconectó: el carro vuelve a lo de antes, con todo suelto.
+      if (this.medio === 'mando') this.usa(this.sinMando);
+      this.apretados.clear();
+      return null;
     }
+    const puesto = (b: BotonMando) => p.buttons[BOTON[b]]?.pressed ?? false;
+    if (p.id !== this.idMando) {
+      this.idMando = p.id;
+      if (this.medio === 'mando') this.alCambiar('mando');
+    }
+    const [gas, freno] = [gatillo(p.buttons[BOTON.gas]!.value), gatillo(p.buttons[BOTON.freno]!.value)];
     const x = p.axes[0] ?? 0;
-    const volante = Math.abs(x) < HOLGURA ? 0 : -fino((x - Math.sign(x) * HOLGURA) / (1 - HOLGURA));
-    const [gas, freno] = [p.buttons[GATILLO_GAS]!.value, p.buttons[GATILLO_FRENO]!.value];
     // Conectado pero quieto no le quita el carro al teclado.
-    if (volante || gas > 0.02 || freno > 0.02) this.usa('mando');
-    const nitro = p.buttons[BOTON_NITRO]!.pressed;
-    return this.medio === 'mando' ? { gas, freno, volante, nitro } : null;
+    if (Math.abs(x) > PALANCA.toma || gas > 0.1 || freno > 0.1 || puesto('mano') || puesto('nitro')) this.usa('mando');
+    for (const b of DE_UNA) {
+      const si = puesto(b);
+      if (si && !this.apretados.has(b)) {
+        this.apretados.add(b);
+        this.usa('mando');
+        this.accion(b);
+      } else if (!si) this.apretados.delete(b);
+    }
+    if (this.medio !== 'mando') {
+      this.timonMando = 0;
+      return null;
+    }
+    this.timonMando += (palanca(x, this.modo, kmh) - this.timonMando) * (this.modo === 'directo' ? 1 : 1 - Math.exp(-dt / PALANCA.calmaS));
+    return { gas, freno, volante: this.timonMando, nitro: puesto('nitro'), mano: puesto('mano') };
+  }
+  /** Cómo se llama ese botón en el mando que se está usando. */
+  boton(b: BotonMando): string {
+    return nombreBoton(this.idMando, b);
   }
 
-  /** El mando tiembla, si sabe: `fuerza` de 0 a 1. */
-  temblar(fuerza: number, ms: number): void {
-    if (this.medio !== 'mando') return;
-    const p = [...this.mandos()].find((x) => x?.connected) as (Gamepad & { vibrationActuator?: { playEffect?(t: string, o: object): Promise<unknown> } }) | undefined;
-    void p?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: limita(fuerza, 0, 1), weakMagnitude: limita(fuerza * 0.6, 0, 1) })?.catch(() => {});
+  /** Si el mando conectado trae gatillos con resistencia. */
+  get gatillosDuros(): boolean {
+    const p = mandoDe(this.mandos());
+    return !!p && marcasDe(p.id) === 'figuras-nuevo';
   }
+
+  /** El mando conectado, si sabe temblar. En iPad y en Firefox, ninguno. */
+  private get motores(): Tembloroso | null {
+    const v = (mandoDe(this.mandos()) as (Gamepad & { vibrationActuator?: Tembloroso | null }) | null)?.vibrationActuator;
+    return v?.playEffect ? v : null;
+  }
+  /** `true` si el mando conectado puede temblar aquí, `false` si no, y `null` sin mando. */
+  get tiembla(): boolean | null {
+    return mandoDe(this.mandos()) ? !!this.motores : null;
+  }
+  /** El motor grave y el agudo del mando, de 0 a 1, por tantos milisegundos. Una orden nueva reemplaza a la de antes. */
+  temblar(fuerte: number, suave: number, ms: number): void {
+    if (this.medio === 'mando') void this.motores?.playEffect('dual-rumble', { duration: ms, strongMagnitude: limita(fuerte, 0, 1), weakMagnitude: limita(suave, 0, 1) })?.catch(() => {});
+  }
+}
+interface Tembloroso {
+  playEffect(tipo: 'dual-rumble', o: { duration: number; strongMagnitude: number; weakMagnitude: number }): Promise<unknown> | undefined;
 }
 
 /** Sigue un solo dedo sobre un elemento hasta que se levanta, aunque se salga de él. */
