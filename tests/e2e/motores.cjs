@@ -506,6 +506,15 @@ async function nueva(navegador, viewport, mas = {}) {
       afirmar(await pasa(() => (parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, '')) || 0) < -1, 5000), `y a la izquierda gira a la izquierda (${await timon()} %)`);
       await p.evaluate(() => document.exitPointerLock());
       afirmar(await pasa(() => /Ratón suelto/.test(document.querySelector('#mj-toma').textContent) && Math.abs(parseFloat(document.querySelector('#mj-eje').style.transform.replace(/[^\d.-]/g, ''))) < 0.1, 5000), 'al soltarlo, el volante vuelve al centro');
+      // El navegador de pruebas no trae mando: uno de mentira, con el gatillo derecho a fondo, y luego su botón de ajustes.
+      await p.evaluate(() => {
+        const g = (window.__mando = { connected: true, mapping: 'standard', index: 0, id: 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', axes: [0, 0, 0, 0], buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })), vibrationActuator: { playEffect: () => Promise.resolve('complete') } });
+        navigator.getGamepads = () => [g, null, null, null];
+        g.buttons[7] = { pressed: true, value: 1 };
+      });
+      afirmar(await pasa(() => document.querySelector('#mj-gas').textContent === '100 %' && /R2.*Acelerar.*Opciones/.test(document.querySelector('#mj-teclas').textContent), 8000), 'un mando acelera con su gatillo y la ayuda dice sus botones');
+      await p.evaluate(() => (window.__mando.buttons[9] = { pressed: true, value: 1 }));
+      afirmar(await pasa(() => !document.querySelector('#mj-ajustes').hidden && document.querySelector('[name=mj-vibra][value=true]')?.checked && document.querySelector('[name=mj-gatillos][value=false]')?.checked, 8000), 'su botón abre los ajustes, con la vibración puesta y los gatillos sin permiso todavía');
       await ctx.close();
     }
 
