@@ -6,14 +6,17 @@ import type { Prestamo } from '../../escena';
 import type { CarroEnPista } from '../carro';
 import type { Vista } from '../desmayo';
 import type { Pista } from '../pista';
+import { Pupila } from '../pupila';
 import { Volante } from '../volante';
 import { Cabeza } from './cabeza';
 import { Cabina, EN_RELOJES, OJO, materiales, type Materiales } from './cabina';
 import { Chasis } from './chasis';
 import { CAPA_CERCA, GIRA_CIELO, HACIA_EL_SOL, type Mundo } from './mundo';
+import { PARABRISAS, Parabrisas } from './parabrisas';
 import { Parpados } from './parpados';
 import { Rastro } from './rastro';
 import type { Escala, Lectura } from './relojes';
+import { CAPA_SENALES } from './senales';
 import { ORILLA_M } from './terreno';
 import { LEJOS_DEL_FOCO, Vistazo } from './vistazo';
 
@@ -53,20 +56,24 @@ const DE_CALIDAD: Record<Exclude<Calidad, 'auto'>, number> = { alta: 0, media: 2
 export const VUELTA_VOLANTE = 13;
 /** Lo que la cámara tarda en cerrar: de ahí lo corrido que se ve todo. */
 const OBTURADOR_S = 1 / 95;
-const EXPOSICION = 0.87;
+/** Cuánto se mueve el sol o el volante, en radianes, para volver a dibujar las sombras de adentro; y cada cuántos turnos, aunque nada se mueva. */
+const SOMBRA = { solRad: 0.0035, giroRad: 0.012, cada: 20 } as const;
 const CAMPO = { quieto: 58, rapido: 69, porG: 1.6 };
 /** Dónde queda el motor en el carro, y lo más que puede ocupar: los muy grandes se encogen para caber. */
 const MOTOR = { z: 1.43, bajo: 0.2, ancho: 0.84, alto: 0.72, largo: 0.92, escala: 0.122 } as const;
 
 const FINAL_V = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }';
 const FINAL_F = `
-uniform sampler2D color; uniform sampler2D hondo; uniform mat4 antes; uniform float cuanto; varying vec2 vUv;
+uniform sampler2D color; uniform sampler2D hondo; uniform mat4 antes; uniform float cuanto; uniform vec2 parte; varying vec2 vUv;
 ${LEJOS_DEL_FOCO}
-vec3 saca( vec2 p ){ return min( texture2D( color, p ).rgb, vec3( 14.0 ) ); }
+#ifdef VIDRIO
+${PARABRISAS}
+#endif
+vec3 saca( vec2 p ){ return min( texture2D( color, clamp( p, 0.001, 0.999 ) * parte ).rgb, vec3( 14.0 ) ); }
 void main(){
   vec3 c = saca( vUv );
   #if CORRIDO > 0
-  vec4 p = antes * vec4( vUv * 2.0 - 1.0, texture2D( hondo, vUv ).r * 2.0 - 1.0, 1.0 );
+  vec4 p = antes * vec4( vUv * 2.0 - 1.0, texture2D( hondo, vUv * parte ).r * 2.0 - 1.0, 1.0 );
   vec2 v = ( vUv - ( p.xy / p.w * 0.5 + 0.5 ) ) * cuanto;
   // Lo que se mira se sigue con los ojos y queda quieto; lo de las orillas pasa de largo (radial motion blur).
   float m = lejosDelFoco( vUv );
@@ -74,8 +81,11 @@ void main(){
   v *= min( 1.0, mix( 0.045, mix( 0.02, 0.07, m ), min( enfoque, 1.0 ) ) / max( length( v ), 1e-5 ) );
   float az = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
   c = vec3( 0.0 );
-  for ( int i = 0; i < CORRIDO; i ++ ) c += saca( clamp( vUv + v * ( ( float( i ) + az ) / float( CORRIDO ) - 0.5 ), 0.001, 0.999 ) );
+  for ( int i = 0; i < CORRIDO; i ++ ) c += saca( vUv + v * ( ( float( i ) + az ) / float( CORRIDO ) - 0.5 ) );
   c /= float( CORRIDO );
+  #endif
+  #ifdef VIDRIO
+  c = c * 0.97 + parabrisas( vUv );
   #endif
   vec2 q = vUv - 0.5;
   gl_FragColor = vec4( ( c + vec3( 0.012, 0.014, 0.017 ) ) * ( 1.0 - 0.5 * dot( q, q ) ), 1.0 );
@@ -128,8 +138,10 @@ export class Dibujo {
   private rt: THREE.WebGLRenderTarget | null = null;
   private readonly vistazo = new Vistazo();
   private readonly parpados = new Parpados();
+  private readonly parabrisas = new Parabrisas();
+  private readonly pupila = new Pupila();
   private readonly final = new THREE.ShaderMaterial({
-    uniforms: { color: { value: null }, hondo: { value: null }, antes: { value: new THREE.Matrix4() }, cuanto: { value: 0 }, ...this.vistazo.foco },
+    uniforms: { color: { value: null }, hondo: { value: null }, antes: { value: new THREE.Matrix4() }, cuanto: { value: 0 }, parte: { value: new THREE.Vector2(1, 1) }, ...this.vistazo.foco, ...this.parabrisas.uniforms },
     vertexShader: FINAL_V,
     fragmentShader: FINAL_F,
     defines: { CORRIDO: 0 },
@@ -146,10 +158,13 @@ export class Dibujo {
   private hayPrevia = false;
   private readonly medida = new THREE.Vector2(2, 2);
   nivel = 1;
+  private parte = 1;
   private van = 0;
   private cualEspejo = 0;
   private escribe = 0;
   private luz = 1;
+  private readonly solVe = new THREE.Vector3();
+  private hayVidrio = false;
   private campo: number = CAMPO.quieto;
   private modo: Modo | null = null;
 
@@ -172,6 +187,7 @@ export class Dibujo {
     escena.add(sol, sol.target, this.cielo, foco, this.cabina.grupo, this.chasis.grupo, this.sitioMotor);
     this.camara.matrixAutoUpdate = false;
     this.camara.layers.enable(CAPA_CERCA);
+    this.camara.layers.enable(CAPA_SENALES);
     this.ojo.rotation.order = this.ojoCabina.rotation.order = 'YXZ';
     this.sitioMotor.add(p.motor);
     this.acomodarMotor();
@@ -203,6 +219,11 @@ export class Dibujo {
     if (k === this.nivel && this.rt) return;
     this.nivel = k;
     this.armarLienzos();
+  }
+
+  /** Con qué parte de los puntos de cada lado se dibuja el mundo: en una esquina del mismo lienzo, así que cambiarla no cuesta nada. La cabina y sus relojes van siempre enteros. */
+  ponerParte(x: number): void {
+    this.parte = x;
   }
 
   private armarLienzos(): void {
@@ -353,7 +374,10 @@ export class Dibujo {
 
     // — El mundo —
     r.autoClear = true;
-    r.toneMappingExposure = EXPOSICION;
+    const n = mundo.luz.length;
+    const pega = mundo.luz[((Math.round((k.sM + 0.6) / this.pista.cadaM) % n) + n) % n]!;
+    this.luz += (pega - this.luz) * Math.min(1, dt * Math.max(6, v * 1.1));
+    r.toneMappingExposure = this.pupila.avanzar(dt, this.luz);
     r.shadowMap.needsUpdate = mundo.acercar(carroV, this.T);
     const q = NIVELES[this.nivel]!;
     // Al empezar, los tres de una vez: un espejo negro se nota.
@@ -367,12 +391,24 @@ export class Dibujo {
       r.setRenderTarget(e.t);
       r.render(mundo.escena, e.c);
     }
+    const [w, h] = [this.rt.width, this.rt.height].map((n) => Math.max(2, Math.round(n * this.parte))) as [number, number];
+    this.rt.viewport.set(0, 0, w, h);
+    (this.final.uniforms.parte!.value as THREE.Vector2).set(w / this.rt.width, h / this.rt.height);
     r.setRenderTarget(this.rt);
     r.render(mundo.escena, camara);
 
     // — Al lienzo, corrido por lo que avanzó —
     r.toneMapping = THREE.ACESFilmicToneMapping;
     const ahora = M1.multiplyMatrices(camara.projectionMatrix, camara.matrixWorldInverse);
+    // El sol, visto desde el carro.
+    const solVe = this.solVe.copy(HACIA_EL_SOL).applyMatrix4(M2.extractRotation(marco).transpose());
+    if (this.hayVidrio !== (d.modo === 'completa' && d.lado === 'adentro')) {
+      this.hayVidrio = !this.hayVidrio;
+      if (this.hayVidrio) this.final.defines.VIDRIO = 1;
+      else delete this.final.defines.VIDRIO;
+      this.final.needsUpdate = true;
+    }
+    if (this.hayVidrio) this.parabrisas.cuadro(dentro, solVe, this.luz);
     const u = this.final.uniforms;
     (u.antes!.value as THREE.Matrix4).copy(this.previa).multiply(M2.copy(ahora).invert());
     u.cuanto!.value = this.hayPrevia && d.corrido ? Math.min(1, OBTURADOR_S / Math.max(dt, 0.004)) : 0;
@@ -382,18 +418,13 @@ export class Dibujo {
     this.cuadroEntero.render(r);
 
     // — La cabina, encima, con el sol y el cielo vistos desde el carro —
-    const n = mundo.luz.length;
-    const pega = mundo.luz[((Math.round((k.sM + 0.6) / this.pista.cadaM) % n) + n) % n]!;
-    this.luz += (pega - this.luz) * Math.min(1, dt * Math.max(6, v * 1.1));
     this.sol.intensity = 4.2 * this.luz;
     const cubierto = this.pista.en(k.sM).lugar === 'tunel' ? 0.3 : 1;
     this.escena.environmentIntensity += (cubierto - this.escena.environmentIntensity) * Math.min(1, dt * 5);
     this.cielo.intensity = 0.5 * this.escena.environmentIntensity;
-    M2.extractRotation(marco).transpose();
-    V.copy(HACIA_EL_SOL).applyMatrix4(M2);
-    this.sol.position.copy(this.sol.target.position).addScaledVector(V, 6);
-    this.escena.environmentRotation.setFromRotationMatrix(M2.multiply(M3.makeRotationY(GIRA_CIELO)));
-    r.shadowMap.needsUpdate = this.van % (this.nivel > 1 ? 3 : 2) === 0;
+    this.sol.position.copy(this.sol.target.position).addScaledVector(solVe, 6);
+    this.escena.environmentRotation.setFromRotationMatrix(M2.extractRotation(marco).transpose().multiply(M3.makeRotationY(GIRA_CIELO)));
+    r.shadowMap.needsUpdate = this.van % (this.nivel > 1 ? 3 : 2) === 0 && this.cambiaSombra(solVe, d.modo);
     r.autoClear = false;
     r.clearDepth();
     r.render(this.escena, dentro);
@@ -403,6 +434,25 @@ export class Dibujo {
     this.van++;
   }
   private readonly carroV = new THREE.Vector3();
+
+  private readonly sombraDe = { sol: new THREE.Vector3(), giro: 9, hace: 0 };
+  /** La sombra de adentro solo se vuelve a dibujar si el sol se movió visto desde el carro, o el volante con las manos. En una recta, casi nunca; en el túnel no hay. */
+  private cambiaSombra(sol: THREE.Vector3, modo: Modo): boolean {
+    const q = this.sombraDe;
+    // Recién cambiada la calidad no hay sombra guardada.
+    if (!this.sol.shadow.map) q.giro = 9;
+    // Sin carrocería, el motor no para quieto.
+    if (modo === 'completa') {
+      if (this.luz < 0.02) return false;
+      const giro = this.cabina.giro;
+      const quieta = q.sol.distanceTo(sol) < SOMBRA.solRad && Math.abs(q.giro - giro) < SOMBRA.giroRad && !this.cabina.jala;
+      if (quieta && ++q.hace < SOMBRA.cada) return false;
+      q.giro = giro;
+    }
+    q.hace = 0;
+    q.sol.copy(sol);
+    return true;
+  }
 
   /** Lo que tarda un cuadro entero en la tarjeta, en milisegundos: dibuja unos cuantos y espera a que terminen. */
   tarda(d: CuadroManejo, cuantos = 4): number {
@@ -421,6 +471,7 @@ export class Dibujo {
   saltar(): void {
     this.hayPrevia = false;
     this.vistazo.saltar();
+    this.pupila.saltar();
     this.volante.quieto();
     this.cabeza.calmar();
     this.rastro.saltar();
