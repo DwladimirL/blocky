@@ -38,11 +38,11 @@ describe('A1 · empezando por dos piezas sueltas', () => {
   it('tocando el bloque primero en cada pareja, o en ninguna', () => {
     for (const lados of TODOS_LOS_LADOS) expect(armarCaso('BCVP', 'revueltas', lados)).toMatchObject({ resultado: 'bien' });
   });
-  it('con la biela ya unida e inclinada no se puede: dice cuál suelta y no mueve nada', () => {
+  it('con la biela unida e inclinada, y sin la relación que la sujeta, no se puede: dice cuál suelta y no mueve nada', () => {
     let g = tocando(motorSuelto(POSTURAS.revueltas!), C, B);
     const u = unirAqui(g, def, 'm2');
     if (!u.ok) throw new Error(u.motivo);
-    g = tocando(u.grafo, P);
+    g = tocando({ ...u.grafo, relaciones: [] }, P);
     const antes = structuredClone(g);
     const r = pedir(g, V);
     expect(r).toMatchObject({ ok: false, motivo: expect.stringMatching(/Biela ya está unida.*Suelta esa pieza y prueba otra vez\.$/) });

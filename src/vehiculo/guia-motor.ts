@@ -472,7 +472,7 @@ const marcar = (l: Lectura, p: PiezaColocada, id: string | null): Vec3 => redond
 /** Lo que ofrece «Completar» para una falta; undefined si esa no se completa sola (solo pone biela y pistón, D-152). */
 export type PreguntarCompletar = (grafo: GrafoVehiculo, def: BuscarDef, falta: FaltaMotor, tramo: PiezasDelTramo) => OfertaCompletar | undefined;
 
-type FaltaDeTramo = FaltaMotor & { eslabon: EslabonMotor; tramo: PiezasDelTramo };
+type FaltaDeTramo = FaltaMotor & { eslabon: EslabonMotor; tramo: PiezasDelTramo; /** Las dos ya están donde van: solo falta unirlas. */ enSuSitio?: true };
 
 function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid>, reconocido: boolean): FaltaDeTramo[] {
   const r: FaltaDeTramo[] = [];
@@ -484,6 +484,8 @@ function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid
     const [pa, pb] = [papelDeTipo(a.tipo)!, papelDeTipo(b.tipo)!];
     const [xa, xb] = [conectorEn(l.def(a.tipo), a, ca), conectorEn(l.def(b.tipo), b, cb)];
     const hueco = xa && xb ? mm(xa.posicion.distanceTo(xb.posicion)) : 0;
+    // El pistón se desliza en su cilindro: a cualquier altura está en su sitio.
+    const corrido = xa && xb && (eslabon === 'cilindro' ? mm(xb.posicion.clone().sub(xa.posicion).cross(xa.eje).length()) : hueco);
     const titulo = `Falta unir ${NOMBRE_DE_PAPEL[pa]} ${A_PAPEL[pb]}`;
     const anchoP = elegida('piston', 'diametro', b);
     const anchoC = elegida('bloque', 'diametro', a);
@@ -492,6 +494,8 @@ function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid
     } else if (eslabon === 'culata' && l.cuerpo.get(a.uid) === l.cuerpo.get(b.uid)) {
       di(eslabon, 'sin-unir', a, b, ca, 'La culata no tapa el cilindro', 'La culata no tapa el cilindro: está pegada en otro lado. Va arriba del bloque; sin ella ahí, el gas se escapa y no empuja.', { tipo: 'juntar' });
     } else di(eslabon, 'sin-unir', a, b, ca, titulo, `${titulo}. ${hueco > 0 ? `Están a ${hueco} mm una de la otra.` : 'Están juntas, pero sueltas.'}`, { tipo: 'juntar' });
+    // Sin el bulón, lo del pistón es la biela: esa falta se dice antes.
+    if (corrido === 0 && (eslabon !== 'cilindro' || t.bulon)) r[r.length - 1]!.enSuSitio = true;
   };
 
   // El cigüeñal.
@@ -580,6 +584,8 @@ function faltasDelTramo(l: Lectura, t: PiezasDelTramo, delMotor: ReadonlySet<Uid
       })
       .sort((x, y) => y.mal - x.mal)[0]!.u;
     juntar(...(peor as Parameters<typeof juntar>));
+    // Esta ya está unida: no va antes que una pieza que falta en otro cilindro.
+    delete r[0]!.enSuSitio;
   }
   return r;
 }
@@ -611,8 +617,9 @@ function faltaDeCombustible(l: Lectura, tramos: PiezasDelTramo[], litros: Readon
 }
 
 const orden = new Map<CodigoFalta, number>(CODIGOS_FALTA.map((c, i) => [c, i]));
-/** El orden en que se dicen. Un cigüeñal que está pero no gira en su apoyo va donde iría el que falta: sin él, la biela no tiene dónde ir. */
-const lugarDeFalta = (f: FaltaDeTramo): number => orden.get(f.codigo === 'sin-unir' && f.eslabon === 'apoyo' ? 'sin-ciguenal' : f.codigo)!;
+/** El orden en que se dicen. Un cigüeñal que está pero no gira en su apoyo va donde iría el que falta: sin él, la biela no tiene dónde ir. Y
+ * dos que ya están en su sitio se unen antes de pedir la culata: es un toque, y después quedaría tapado. */
+const lugarDeFalta = (f: FaltaDeTramo): number => (f.codigo !== 'sin-unir' ? orden.get(f.codigo)! : f.eslabon === 'apoyo' ? orden.get('sin-ciguenal')! : f.enSuSitio && f.eslabon !== 'culata' ? orden.get('sin-culata')! - 0.5 : orden.get('sin-unir')!);
 
 /**
  * `diagnosticarMotor` con quién contesta por «Completar». Va por parámetro porque «Completar» vive aparte (`completar-motor.ts`, D-152) y se puede quitar: con null, ninguna
@@ -659,7 +666,7 @@ export function diagnosticadorDeMotor(completar: PreguntarCompletar | null): Dia
     if (!tramo.tapado) pendientes.add('culata');
     if (motor.faltas.some((f) => f.eslabon === 'combustible')) pendientes.add('combustible');
     const cadena: DiagnosticoMotor['cadena'] = ESLABONES_MOTOR.map((eslabon) => ({ eslabon, estado: eslabon === primera?.eslabon ? 'ahora' : pendientes.has(eslabon) ? 'pendiente' : 'hecho' }));
-    const faltas = motor.faltas.map(({ eslabon: _e, tramo: t, ...f }): FaltaMotor => {
+    const faltas = motor.faltas.map(({ eslabon: _e, tramo: t, enSuSitio: _s, ...f }): FaltaMotor => {
       const oferta = completar?.(l.grafo, def, f, t);
       return oferta ? { ...f, completar: oferta } : f;
     });
