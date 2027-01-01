@@ -1,9 +1,9 @@
 // `src/render/escena/` · los motores propios (F24, D-209): qué piezas llevan uno y qué les pasa. El dibujo baja a pedido (D-210); hasta que llega, se ve la caja de la pieza.
 import { Color, type Group, type Mesh, type MeshToonMaterial } from 'three';
 import type { Uid } from '../../contratos/comunes';
-import type { EstadoMotorPropio } from '../../contratos/motor-propio';
 import type { GrafoVehiculo, PiezaColocada } from '../../contratos/vehiculo';
 import { crearTrozoAPedido } from '../../perezoso/cargador';
+import type { MotorEnMarcha } from '../motor-propio/en-escena';
 import type { DondeSeDibuja } from './materiales';
 import { EscenaVistas } from './vistas';
 
@@ -74,7 +74,7 @@ export abstract class EscenaMotorPropio extends EscenaVistas {
    * F24: cómo va cada motor propio de la prueba (`MotorPropioEnJuego.estados`), una vez por cuadro. El dibujo sigue sus grados, no las vueltas por el tiempo; uno roto se ve en pedazos y con
    * humo. Sin motores, o mientras baja su dibujo, no hace nada.
    */
-  moverMotoresPropios(estados: readonly EstadoMotorPropio[]): void {
+  moverMotoresPropios(estados: readonly MotorEnMarcha[]): void {
     this.motoresPropios?.mover(estados);
   }
 }

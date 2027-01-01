@@ -222,6 +222,8 @@ export const CANAL = { reloj: 0, velocidadKmh: 1, altitudM: 2 } as const;
 const CANALES_FIJOS = 3;
 /** Por enganche: sus dos extremos (6), la fuerza, la separación y el estado. */
 export const CANALES_POR_ENGANCHE = 9;
+/** F24: por motor propio: sus grados (no vuelven a 0), sus rpm y si está roto (0 o 1). */
+export const CANALES_POR_MOTOR_PROPIO = 3;
 export const ESTADOS_ENGANCHE = ['esperando', 'enganchado', 'suelto'] as const;
 
 /** Lo que la grabadora le pide a la física (`SimulacionVehiculo`). Las escrituras van a los arreglos que se le pasan, sin crear objetos. */
@@ -242,6 +244,9 @@ export interface FuenteFisica {
   /** F17 (D-150): los motores armados a mano que se mueven por fórmula y el ángulo de cada uno, en grados y sin dar la vuelta, en ese orden. Ausentes: ninguno. */
   readonly uidsArmados?: readonly Uid[];
   escribirAngulosArmados?(salida: Float64Array, desde: number): void;
+  /** F24: los motores propios y, por cada uno, `CANALES_POR_MOTOR_PROPIO` números en ese orden. Ausentes: ninguno. */
+  readonly uidsPropios?: readonly Uid[];
+  escribirMotoresPropios?(salida: Float64Array, desde: number): void;
   estadoDanoDe(pieza: Uid): { abolladura: number; punto?: Vec3 } | null;
   readonly objetos: {
     readonly identidades: readonly { id: string; tipo: 'suelto' | 'cinematico' }[];
@@ -281,9 +286,11 @@ export class Grabacion {
     readonly armados: readonly Uid[] = [],
     /** F19: lleva una caja de marchas: un canal más, con la puesta. */
     readonly conMarcha = false,
+    /** F24: los motores propios. Vacío en una grabación sin ellos. */
+    readonly propios: readonly Uid[] = [],
   ) {
     this.sucesos = new Sucesos(inicio.cuerpoDe, inicio.clima);
-    this.anillo = new Anillo({ ...medidas, objetos: objetos.length, canales: CANALES_FIJOS + helices.length + motores.length + enganches.length * CANALES_POR_ENGANCHE + armados.length + (conMarcha ? 1 : 0) });
+    this.anillo = new Anillo({ ...medidas, objetos: objetos.length, canales: CANALES_FIJOS + helices.length + motores.length + enganches.length * CANALES_POR_ENGANCHE + armados.length + (conMarcha ? 1 : 0) + propios.length * CANALES_POR_MOTOR_PROPIO });
   }
 
   get canalHelices(): number {
@@ -302,6 +309,9 @@ export class Grabacion {
 
   get canalMarcha(): number {
     return this.canalArmados + this.armados.length;
+  }
+  get canalPropios(): number {
+    return this.canalMarcha + (this.conMarcha ? 1 : 0);
   }
   /** F19: la marcha del instante que enseña la repetición (`REVERSA`, `NEUTRO`, 1…); null sin una caja, o cerrada. La pone `ReproductorRepeticion`. */
   marchaVista: number | null = null;
@@ -378,6 +388,7 @@ export class GrabadoraPrueba {
       { cuerpoDe, clima: o.clima ?? null },
       [...(sim.uidsArmados ?? [])],
       llevaCaja(o.grafo, o.def),
+      [...(sim.uidsPropios ?? [])],
     );
     this.signos = helices.map((uid) => signoGiroHelice(sentidoDeHelice(o.grafo.piezas.find((p) => p.uid === uid) ?? {})));
     this.giros = new Float64Array(helices.length);
@@ -457,5 +468,6 @@ export class GrabadoraPrueba {
     if (grabacion.enganches.length > 0) sim.escribirEnganches(c, o + grabacion.canalEnganches);
     if (grabacion.armados.length > 0) sim.escribirAngulosArmados?.(c, o + grabacion.canalArmados);
     if (grabacion.conMarcha) c[o + grabacion.canalMarcha] = lectura.transmisiones?.find((t) => t.marchas > 0)?.puesta ?? NEUTRO;
+    if (grabacion.propios.length > 0) sim.escribirMotoresPropios?.(c, o + grabacion.canalPropios);
   }
 }

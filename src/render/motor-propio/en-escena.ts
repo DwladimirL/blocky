@@ -20,6 +20,9 @@ const PAUSA_MS = 16;
 const TRABAJO_MS = 6;
 
 /** Un motor que hay que dibujar en lugar de la caja de su pieza. */
+/** Lo que el dibujo usa de un motor en marcha: lo da la prueba y también la repetición. */
+export type MotorEnMarcha = Pick<EstadoMotorPropio, 'pieza' | 'estado' | 'grados' | 'rpm'>;
+
 export interface PedidoDeMotor {
   pieza: PiezaColocada & { motorPropio: MotorPropio };
   /** La malla de la pieza: su caja. Se sigue tocando con el dedo aunque no se vea. */
@@ -243,7 +246,7 @@ export class MotoresPropiosEnEscena {
   }
 
   /** Cómo va cada motor de la prueba: su ángulo y si se rompió. */
-  mover(estados: readonly EstadoMotorPropio[]): void {
+  mover(estados: readonly MotorEnMarcha[]): void {
     for (const r of this.registros.values()) {
       const e = r.manejando && estados.find((x) => x.pieza === r.pieza.uid);
       if (!e) continue;
