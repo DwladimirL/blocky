@@ -256,7 +256,7 @@ describe('los modos de manejo', () => {
   it('se escoge en «Ajustes» o con M, y se guarda: quien ya tenía ajustes empieza en «Piloto»', () => {
     const lee = (v: unknown) => leerManejar({ getItem: () => JSON.stringify(v), setItem() {} });
     expect(TECLAS_MANEJAR.KeyM).toBe('manejo');
-    expect(ORDEN_MANEJOS).toEqual(['piloto', 'directo']);
+    expect(ORDEN_MANEJOS).toEqual(['piloto', 'directo', 'manual']);
     expect(AJUSTES_NORMALES.manejo).toBe('piloto');
     expect(lee({ guia: 'nada' })).toMatchObject({ manejo: 'piloto', guia: 'nada' });
     expect(lee({ manejo: 'directo' }).manejo).toBe('directo');

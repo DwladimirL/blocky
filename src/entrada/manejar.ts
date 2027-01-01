@@ -3,10 +3,10 @@
 
 export type AccionManejar = 'subir' | 'bajar' | 'carroceria' | 'vista' | 'ayuda' | 'volver' | 'encender' | 'manejo' | 'ajustes';
 export type EjeManejar = 'gas' | 'freno' | 'volante';
-type Tecla = 'gas' | 'freno' | 'mano' | 'izquierda' | 'derecha' | 'nitro';
+type Tecla = 'gas' | 'fondo' | 'freno' | 'mano' | 'izquierda' | 'derecha' | 'nitro';
 export type Medio = 'teclas' | 'mando' | 'dedos';
-/** Cómo llegan las teclas al carro: derecho, siempre igual de rápido; o filtradas según lo que hace el carro. */
-export type ModoManejo = 'directo' | 'piloto';
+/** Cómo llega al carro lo que se pide: las teclas derecho, siempre igual de rápido; filtradas según lo que hace el carro; o el volante con el ratón y la fuerza con las teclas. */
+export type ModoManejo = 'directo' | 'piloto' | 'manual';
 /** Lo que hace el carro, para las teclas de «Piloto»: a cuánto va, cuánto lo jala la curva y qué tan rápida es su dirección. */
 export interface Siente {
   kmh: number;
@@ -22,6 +22,9 @@ const REDUCE = { g: 0.55, tope: 0.8, entraS: 0.35 };
 export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyW: 'gas',
   ArrowUp: 'gas',
+  // Solo en «Manual»: ahí la W pisa de a poco.
+  ShiftLeft: 'fondo',
+  ShiftRight: 'fondo',
   KeyS: 'freno',
   ArrowDown: 'freno',
   Space: 'mano',
@@ -42,7 +45,7 @@ export const TECLAS_MANEJAR: Readonly<Record<string, AccionManejar | Tecla>> = {
   KeyN: 'nitro',
   Escape: 'ajustes',
 };
-const MANTIENE: ReadonlySet<string> = new Set<Tecla>(['gas', 'freno', 'mano', 'izquierda', 'derecha', 'nitro']);
+const MANTIENE: ReadonlySet<string> = new Set<Tecla>(['gas', 'fondo', 'freno', 'mano', 'izquierda', 'derecha', 'nitro']);
 const esTecla = (a: AccionManejar | Tecla): a is Tecla => MANTIENE.has(a);
 
 /** Los botones de un mando corriente (la disposición «standard» del navegador). */
@@ -69,9 +72,15 @@ function prisaPiloto(eje: EjeManejar, pide: number, va: number, { kmh, ladoG, di
   return (1.1 + 3.2 * Math.abs(va)) * (0.35 + 0.65 * corre) * (1 - 0.35 * curva) * direccion;
 }
 
+/** En «Manual» la W pisa de a poco y el pedal vuelve solo: con toques se sostiene a medias. En recorridos por segundo, al pisar y al soltar. Mayús lo lleva a fondo. */
+const PEDAL = { pisa: 1 / 0.8, suelta: 1 / 0.5 } as const;
+/** Lo que corre el ratón desde el centro hasta girar todo, en puntos. */
+const TIMON_PX = 900;
+
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 /** Cerca del centro, más fino. */
 export const fino = (x: number): number => Math.sign(x) * Math.abs(x) ** 1.45;
+const grueso = (x: number): number => Math.sign(x) * Math.abs(x) ** (1 / 1.45);
 
 /** Los controles de la página que usan estas mismas teclas: ahí mandan ellos. */
 function ocupada(e: KeyboardEvent): boolean {
@@ -92,7 +101,13 @@ export class EntradaManejar {
   /** Óxido nitroso: solo mientras se mantiene apretado. */
   nitro = false;
   private dedoNitro = false;
-  /** Solo cambia las teclas: los dedos y el mando ya piden de a poco. */
+  /** «Manual»: dónde está el volante del ratón, de −1 a 1. No regresa solo. */
+  private timon = 0;
+  /** Cuánto gira el volante con lo mismo de ratón: 1 es lo normal. */
+  raton = 1;
+  /** El volante lo llevan la A y la D, hasta que el ratón se mueva. */
+  private conTeclas = true;
+  /** Solo cambia las teclas y el ratón: los dedos y el mando ya piden de a poco. */
   modo: ModoManejo = 'directo';
   /** Con qué se está manejando: lo último que se tocó. */
   medio: Medio;
@@ -141,7 +156,7 @@ export class EntradaManejar {
   calmar(): void {
     this.puestas.clear();
     this.dedos.gas = this.dedos.freno = this.dedos.volante = null;
-    this.gas = this.freno = this.volante = this.mano = 0;
+    this.gas = this.freno = this.volante = this.mano = this.timon = 0;
     this.nitro = this.dedoNitro = this.dedoMano = false;
   }
 
@@ -167,24 +182,55 @@ export class EntradaManejar {
     this.dedoMano = si;
   }
 
+  /** El ratón corrió tantos puntos: a la derecha, el volante a la derecha. */
+  girar(px: number): void {
+    this.ponerTimon((t) => t - (px * this.raton) / TIMON_PX);
+  }
+  /** Sin poder tomar el ratón: dónde está sobre la pista, de −1, en la orilla derecha, a 1. */
+  apuntar(x: number): void {
+    this.ponerTimon(() => x * 1.25 * this.raton);
+  }
+  private ponerTimon(hace: (t: number) => number): void {
+    if (this.puesta('izquierda') || this.puesta('derecha')) return;
+    this.usa('teclas');
+    // Si lo llevaban las teclas, sigue desde donde quedó: sin brinco.
+    if (this.conTeclas) this.timon = grueso(this.volante);
+    this.conTeclas = false;
+    this.timon = limita(hace(this.timon), -1, 1);
+  }
+  /** La rueda del ratón cambia de marcha. */
+  palanca(sube: boolean): void {
+    this.usa('teclas');
+    this.accion(sube ? 'subir' : 'bajar');
+  }
+
+  private puesta(t: Tecla): boolean {
+    return [...this.puestas].some((k) => TECLAS_MANEJAR[k] === t);
+  }
+
   /** Una vez por cuadro: junta todo en los tres ejes, el nitro y el freno de mano. */
   leer(dt: number, carro: Siente = PARADO): void {
-    const hay = (t: Tecla) => ([...this.puestas].some((k) => TECLAS_MANEJAR[k] === t) ? 1 : 0);
+    const hay = (t: Tecla) => (this.puesta(t) ? 1 : 0);
+    const manual = this.modo === 'manual';
     const m = this.leerMando();
     const va = (eje: EjeManejar, tecla: number, otro: number | null) => {
       if (otro !== null) return (this[eje] = otro);
       const [aprieta, suelta] = PRISA[eje];
-      const paso = dt * (this.modo === 'piloto' ? prisaPiloto(eje, tecla, this[eje], carro) : Math.abs(tecla) > Math.abs(this[eje]) || tecla * this[eje] < 0 ? aprieta : suelta);
+      const paso = dt * (this.modo !== 'directo' ? prisaPiloto(eje, tecla, this[eje], carro) : Math.abs(tecla) > Math.abs(this[eje]) || tecla * this[eje] < 0 ? aprieta : suelta);
       return (this[eje] += limita(tecla - this[eje], -paso, paso));
     };
-    va('gas', hay('gas'), this.dedos.gas ?? m?.gas ?? null);
+    const gas = this.dedos.gas ?? m?.gas ?? null;
+    if (manual && gas === null && !hay('fondo')) this.gas += limita(hay('gas') - this.gas, -PEDAL.suelta * dt, PEDAL.pisa * dt);
+    else va('gas', Math.max(hay('gas'), manual ? hay('fondo') : 0), gas);
     this.mano = this.dedoMano ? 1 : hay('mano');
     // El espacio pisa a fondo; la S llega a lo suyo y de a poco.
     const reduce = limita(REDUCE.g / carro.frenaG, 0.3, REDUCE.tope);
     if (!this.mano && hay('freno') && (this.dedos.freno ?? m?.freno ?? null) === null) this.freno += limita(reduce - this.freno, -PRISA.freno[1] * dt, (reduce / REDUCE.entraS) * dt);
     else va('freno', this.mano, this.dedoMano ? null : (this.dedos.freno ?? m?.freno ?? null));
     this.nitro = hay('nitro') > 0 || this.dedoNitro || (m?.nitro ?? false);
-    va('volante', hay('izquierda') - hay('derecha'), this.dedos.volante === null ? (m?.volante ?? null) : fino(this.dedos.volante));
+    const lado = hay('izquierda') - hay('derecha');
+    if (lado) this.conTeclas = true;
+    va('volante', lado, this.dedos.volante !== null ? fino(this.dedos.volante) : (m?.volante ?? (manual && !this.conTeclas ? fino(this.timon) : null)));
   }
 
   private leerMando(): { gas: number; freno: number; volante: number; nitro: boolean } | null {
