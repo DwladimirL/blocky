@@ -2,7 +2,7 @@
 // Un paso fijo de 1 ms. Sin DOM ni audio: devuelve su estado y los sucesos que oye el sonido.
 import { EMBRAGUE_QUEMA_C, eficienciaTren, masaEmbragueKg, parCajaNm, parCardanNm, parDiferencialNm, parEmbragueNm, velocidadCriticaRpm, type IdEslabon } from './transmision';
 import { eficienciaCaja } from './transmision/caja';
-import { esGiratoria, type ConfigMotor } from './modelo';
+import { esGiratoria, relacionDe, type ConfigMotor } from './modelo';
 import { bateriaKg, llevaElectrico } from './electrico';
 import { TrenMotriz } from './tren-motriz';
 import type { ResultadoMotor } from './calculo';
@@ -23,6 +23,8 @@ const RAD_S = Math.PI / 30;
 const limita = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 /** Lo que la salida lanzada sostiene el motor antes de soltar, en segundos. */
 const SOSTIENE_S = 1.8;
+/** Más rápido que esto no entra la reversa, ni se sale de ella hacia adelante. */
+export const QUIETO_MS = 1.2;
 
 export class Marcha extends MotorVivo implements LecturaMotor {
   /** Pedal, de 0 a 1. */
@@ -30,8 +32,10 @@ export class Marcha extends MotorVivo implements LecturaMotor {
   freno = 0;
   /** ¿Está apretado el botón del óxido nitroso? */
   nitroso = false;
-  /** 0 es punto muerto. */
+  /** 0 es punto muerto; −1, la reversa: solo en el camino. */
   marcha = 0;
+  /** ¿Hacia atrás? El tren cuenta siempre hacia donde empuja su marcha: con esto, `velMs` es lo que retrocede. */
+  atras = false;
   /** Lo que se rompió entre el motor y las ruedas, si algo. El motor sigue girando, pero no empuja. */
   trenRoto: IdEslabon | null = null;
   /** De 0 a 1, lo cerca que está de romperse la parte más castigada, y cuál es. */
@@ -156,9 +160,16 @@ export class Marcha extends MotorVivo implements LecturaMotor {
 
   /** Pide otra marcha (0 = punto muerto). Con limitador, no deja bajar a una que pase el motor de vueltas; sin él, allá tú. */
   pedirMarcha(m: number): boolean {
-    if (this.fijo !== null || m < 0 || m > this.c.marchas.length || m === this.haciaMarcha || this.cambiando > 0) return false;
+    if (this.fijo !== null || m < (this.enCamino ? -1 : 0) || m > this.c.marchas.length || m === this.haciaMarcha || this.cambiando > 0) return false;
+    const voltea = m !== 0 && m < 0 !== this.atras;
+    // Los engranes de la reversa giran al revés: solo entra, y solo sale hacia adelante, con el carro quieto.
+    if (voltea && this.velMs > QUIETO_MS) return false;
     if (m > 0 && this.rpmRueda(m) > this.c.rpmCorte * (this.c.limitador ? 1.05 : 1.6)) return false;
-    const antes = this.marcha;
+    if (voltea) {
+      this.atras = m < 0;
+      this.velMs = 0;
+    }
+    const antes = this.marcha > 0 && m > 0 ? this.marcha : 0;
     this.haciaMarcha = m;
     const vivo = this.estado === 'encendido';
     if (m === 0) {
@@ -214,7 +225,7 @@ export class Marcha extends MotorVivo implements LecturaMotor {
   }
 
   rpmRueda(m: number, v = this.velMs): number {
-    return m > 0 ? ((v / this.c.radioRuedaM) * this.c.marchas[m - 1]! * this.c.relacionFinal * 30) / Math.PI : 0;
+    return m === 0 ? 0 : ((v / this.c.radioRuedaM) * relacionDe(this.c, m) * this.c.relacionFinal * 30) / Math.PI;
   }
 
   /** ¿Hay chispa ahora? No la hay apagado, en el corte ni en medio de un cambio hacia arriba. */
@@ -300,7 +311,7 @@ export class Marcha extends MotorVivo implements LecturaMotor {
         this.marcha = this.haciaMarcha;
         if (!this.trenRoto) {
           this.tiron = Math.min(1, Math.abs(this.rpm - this.rpmRueda(this.marcha)) / c.rpmCorte / 0.35);
-          if (c.acople === 'embrague' || vieja === 0) tren.engranar(c.marchas[this.marcha - 1]! * c.relacionFinal);
+          if (c.acople === 'embrague' || vieja === 0) tren.engranar(relacionDe(c, this.marcha) * c.relacionFinal);
           if (vivo) this.sucesos.push('engrana');
         }
       }
@@ -312,7 +323,7 @@ export class Marcha extends MotorVivo implements LecturaMotor {
       tren.suelto(dt, w, this.sostiene > 0 ? 1 : this.freno);
       return 0;
     }
-    let relacion = c.marchas[this.marcha - 1]! * c.relacionFinal;
+    let relacion = relacionDe(c, this.marcha) * c.relacionFinal;
     // En la salida lanzada el embrague patina lo justo para que el motor no se caiga de sus vueltas.
     const lanzada = c.salidaLanzada && this.prueba?.activa === true;
     const abre = Math.max(this.rpmAgarre, lanzada ? 0.72 * this.rpmSalida : 0);
@@ -358,7 +369,7 @@ export class Marcha extends MotorVivo implements LecturaMotor {
   /** Cada parte de la transmisión contra lo que aguanta. Pasada de su límite, se castiga; si dura, se parte. */
   private desgastarTren(dt: number, pasa: number): void {
     const { c, topes } = this;
-    const k = this.marcha - 1;
+    const k = Math.max(0, this.marcha - 1);
     const usos: [IdEslabon, number][] = [
       ['caja', pasa / topes.caja[k]!],
       ['cardan', pasa / topes.cardan[k]!],
