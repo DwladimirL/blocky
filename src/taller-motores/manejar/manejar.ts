@@ -131,7 +131,7 @@ export class Manejar {
       const b = (e.target as Element).closest<HTMLElement>('[data-mj]');
       if (b) this.toca(b.dataset.mj!, b.dataset.k);
       // Un clic en la pista, o el de «Seguir», le da el ratón al volante.
-      if (!b || b.dataset.mj === 'ajustes') void this.raton.pedir();
+      if ((!b || b.dataset.mj === 'ajustes') && (e as PointerEvent).pointerType !== 'touch') void this.raton.pedir();
     });
     this.caja.addEventListener('input', (e) => this.ajusta(e.target as HTMLInputElement));
     this.entrada = new EntradaManejar((a) => this.accion(a), (m) => this.conMedio(m), window.matchMedia('(pointer: coarse)').matches ? 'dedos' : 'teclas');
@@ -649,7 +649,7 @@ export class Manejar {
           barra.style.transform = `scaleX(${Math.min(1, v)})`;
           if (s === 'agarre') barra.classList.toggle('r', v > 1);
         });
-    if (this.manejo === 'manual') {
+    if (e.modo === 'manual') {
       this.pon('#mj-eje', e.volante.toFixed(2), (b) => (b.style.transform = `translateX(${(-48 * e.volante).toFixed(1)}%)`));
       this.pon('#mj-pisa', e.gas.toFixed(2), (b) => (b.style.transform = `scaleX(${e.gas})`));
     }
