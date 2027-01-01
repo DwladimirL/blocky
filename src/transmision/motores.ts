@@ -5,6 +5,8 @@ import { RPM_RALENTI, type ResultadoMotorCilindros } from '../contratos/catalogo
 import type { Uid } from '../contratos/comunes';
 import type { MotorDeTransmision } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
+import { resultadoPropio } from '../energia/combustible';
+import { codigoMotorPropio, motivoSinFuerza } from '../motor-propio/puerto';
 import { inerciaMotorKgM2 } from '../fisica/dinamometro';
 import { configuracionDeMotorPieza, type BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
@@ -17,7 +19,7 @@ const RETIENE_AL_CORTE = 0.12;
 /** Uno eléctrico casi no retiene: solo el roce de sus rodamientos. Supuesto. */
 const ROCE_ELECTRICO = 0.01;
 /** Justo antes del corte el par baja a cero en esta parte de las vueltas, y no de golpe: así el motor se queda en el corte sin temblar. */
-const FRANJA_CORTE = 0.02;
+export const FRANJA_CORTE = 0.02;
 
 /** Lo que hace falta de un motor para ponerle piezas a su medida. */
 export interface DatosMotor {
@@ -31,6 +33,7 @@ export function resultadoDeMotor(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid)
   const p = grafo.piezas.find((x) => x.uid === uid);
   const d = p && def(p.tipo);
   if (p && d?.categoria === 'motor-cilindros') return calcularMotorCilindros(configuracionDeMotorPieza(d, p));
+  if (p?.motorPropio) return resultadoPropio(p, motivoSinFuerza(p));
   if (!p || d?.categoria === 'motor') return null;
   const armado = motoresArmados(grafoSinBridas(grafo), def).find((m) => m.cilindros[0]?.cilindro === uid);
   return armado ? calcularMotorCilindros(armado.configuracion) : null;
@@ -47,6 +50,7 @@ function electrico(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): DatosMotor |
 export function datosDeMotor(grafo: GrafoVehiculo, def: BuscarDef, uid: Uid): DatosMotor {
   const e = electrico(grafo, def, uid);
   if (e) return e;
+  // Uno propio roto (F24) conserva sus cifras: su transmisión no cambia de tamaño por eso.
   const r = resultadoDeMotor(grafo, def, uid);
   return { parMaxNm: r?.parMaxNm ?? 0, rpmCorte: r?.rpmMax ?? 0, potenciaMaxW: (r?.potenciaKW ?? 0) * 1000 };
 }
@@ -68,8 +72,10 @@ export function motorDeTransmision(grafo: GrafoVehiculo, def: BuscarDef, uid: Ui
       ralentiRpm: 0,
     };
   }
+  const p = grafo.piezas.find((x) => x.uid === uid);
+  if (p?.motorPropio && motivoSinFuerza(p) === null) return codigoMotorPropio()!.deCurva(p.motorPropio, energia);
   const r = resultadoDeMotor(grafo, def, uid);
-  if (!r) return { parNm: () => 0, inerciaKgM2: 0.05, rpmCorte: 1, ralentiRpm: 0 };
+  if (!r || p?.motorPropio) return { parNm: () => 0, inerciaKgM2: 0.05, rpmCorte: 1, ralentiRpm: 0 };
   return {
     parNm: (rpm, gas) => {
       const g = entre01(gas) * entre01(energia());

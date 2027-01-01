@@ -5,9 +5,10 @@ import { calcularMotorCilindros, consumoConCargaLh } from '../catalogo/motor/cal
 import type { ConfiguracionMotorCilindros, ResultadoMotorCilindros } from '../contratos/catalogo';
 import type { Uid } from '../contratos/comunes';
 import type { BalanceCombustible } from '../contratos/energia';
-import type { GrafoVehiculo } from '../contratos/vehiculo';
+import type { GrafoVehiculo, PiezaColocada } from '../contratos/vehiculo';
 import type { BuscarDef } from '../vehiculo/geometria';
 import { motoresArmados } from '../vehiculo/reconocer-mecanismos';
+import { codigoMotorPropio, motivoSinFuerza } from '../motor-propio/puerto';
 import { gruposPorCable } from './red';
 
 export function esTanque(tipo: string, def: BuscarDef): boolean {
@@ -36,7 +37,7 @@ export function configuracionDeMotor(tipo: string, def: BuscarDef, configs: Reco
   return configs?.[uid] ?? grafo?.piezas.find((p) => p.uid === uid)?.motor ?? def(tipo)?.motorCilindros ?? { cilindros: [] };
 }
 
-/** Un motor que quema combustible (D-154): una pieza `motor-cilindros` o un motor armado a mano (D-63). */
+/** Un motor que quema combustible (D-154): una pieza `motor-cilindros`, un motor armado a mano (D-63) o uno del taller de motores (F24, D-208). */
 export interface MotorQueQuema {
   /** El de la pieza; en un armado, el de su primer cilindro (el mismo de `planTren`). */
   uid: Uid;
@@ -49,7 +50,13 @@ export interface MotorQueQuema {
 /** Las cifras de cada motor armado ya calculadas: su configuración vive lo que vive el reconocimiento de su grafo (`motoresArmados`). */
 const CIFRAS_ARMADO = new WeakMap<ConfiguracionMotorCilindros, ResultadoMotorCilindros>();
 
-/** Todos los motores del vehículo que queman combustible: los de catálogo y los armados a mano, en ese orden. La hoja, el diagnóstico, el reparto y la prueba preguntan aquí. */
+/** F24 (D-208): las cifras de un motor propio en la forma de las demás; ceros mientras baja su código. */
+export function resultadoPropio({ motorPropio }: PiezaColocada, motivoSinPar: string | null): ResultadoMotorCilindros {
+  const c = codigoMotorPropio();
+  return c ? c.resultado(motorPropio!, motivoSinPar) : { ...calcularMotorCilindros({ cilindros: [] }), masaKg: motorPropio!.masaKg, motivoSinPar: motivoSinPar! };
+}
+
+/** Todos los motores del vehículo que queman combustible: los de catálogo, los armados a mano y los del taller de motores, en ese orden. La hoja, el diagnóstico, el reparto y la prueba preguntan aquí. */
 export function motoresQueQueman(grafo: GrafoVehiculo, def: BuscarDef, configs?: Record<Uid, ConfiguracionMotorCilindros>): MotorQueQuema[] {
   const motores: MotorQueQuema[] = grafo.piezas
     .filter((p) => esMotorCilindros(p.tipo, def))
@@ -60,12 +67,15 @@ export function motoresQueQueman(grafo: GrafoVehiculo, def: BuscarDef, configs?:
     if (!resultado) CIFRAS_ARMADO.set(m.configuracion, (resultado = calcularMotorCilindros(m.configuracion)));
     motores.push({ uid: m.cilindros[0]!.cilindro, entradas: m.cilindros.map((c) => c.cilindro), resultado, armado: true });
   }
+  for (const p of grafo.piezas) if (p.motorPropio && def(p.tipo)?.categoria === 'motor-propio') motores.push({ uid: p.uid, entradas: [p.uid], resultado: resultadoPropio(p, motivoSinFuerza(p)), armado: false });
   return motores;
 }
 
 export interface PedidoCombustible {
   /** Carga pedida a cada motor de cilindros, de 0 (ralentí) a 1 (a pleno). Si falta un motor, ralentí. */
   cargas?: Record<Uid, number>;
+  /** F24: lo que gasta ahora un motor vivo, en L/h. Manda sobre su carga. */
+  gastosLh?: Record<Uid, number>;
   configs?: Record<Uid, ConfiguracionMotorCilindros>;
 }
 
@@ -92,7 +102,7 @@ export function repartirCombustible(grafo: GrafoVehiculo, def: BuscarDef, litros
   const repartos = new Map<string, { grupos: number[]; motores: Array<{ uid: Uid; consumoLh: number }> }>();
   for (const m of motoresQueQueman(grafo, def, pedido.configs)) {
     const grupos = [...new Set(m.entradas.map((e) => grupo.get(e)!))].sort((a, b) => a - b);
-    const consumoLh = m.resultado.cilindros.length === 0 ? 0 : consumoConCargaLh(m.resultado, pedido.cargas?.[m.uid] ?? 0);
+    const consumoLh = pedido.gastosLh?.[m.uid] ?? (m.resultado.cilindros.length === 0 ? 0 : consumoConCargaLh(m.resultado, pedido.cargas?.[m.uid] ?? 0));
     const clave = grupos.join(',');
     const r = repartos.get(clave) ?? { grupos, motores: [] };
     r.motores.push({ uid: m.uid, consumoLh });
