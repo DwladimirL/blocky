@@ -19,7 +19,7 @@ export { TransmisionesDePrueba, type RuedaEnPrueba } from './en-prueba';
 export { estimarTransmision, type MarchaEstimada, type TransmisionEstimada } from './estimar';
 export { conMasaDeTransmision, masasDeTransmisionKg, medidasDeTransmision, type ConfigArmada } from './medidas';
 export { datosDeMotor, motorDeTransmision, resultadoDeMotor, type DatosMotor } from './motores';
-export { faltaMotor, motorSinRuedas, type MotorSinRuedas } from './sin-ruedas';
+export { faltaMotor, motorSinRuedas, propiosSinCamino, type MotorSinRuedas } from './sin-ruedas';
 export { GiroMotor, TransmisionArmada, telemetriaSinCamino } from './paso';
 
 /** La transmisión de un árbol para una prueba, parada y en neutro, o null si el árbol no mueve nada (`ArbolGiro.falta`). `motorDe` da el motor de un uid. */

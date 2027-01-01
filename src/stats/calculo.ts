@@ -5,6 +5,7 @@ import { CLAVES_STAT } from '../contratos/stats';
 import { descomponerAire } from '../contratos/vistas';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
 import { motoresQueQueman } from '../energia/combustible';
+import { grafoAlDia, llevaMotorPropio } from '../motor-propio/puerto';
 import { consumidoresConFuente } from '../energia/red';
 import { cdACuerpoVehiculoM2, COEF_RODADURA, DENSIDAD_AIRE_NIVEL_MAR, fuerzaAireAletaN } from '../fisica/constantes';
 import { datosAletas } from '../fisica/aletas';
@@ -30,6 +31,8 @@ import { motivoMallaAbierta, resumenMallas } from './mallas';
 export const MOTIVO_POTENCIA_ARMADO = 'esta es la de motores eléctricos; la del motor que armaste está en «Potencia del motor»';
 /** Lo mismo con un motor de cilindros del catálogo (BL-T19-ARREGLOS, H5). */
 export const MOTIVO_POTENCIA_CILINDROS = 'esta es la de motores eléctricos; la del motor de cilindros está en «Potencia del motor»';
+/** Lo mismo con uno del taller de motores (F24). */
+export const MOTIVO_POTENCIA_PROPIO = 'esta es la de motores eléctricos; la de tu motor está en «Potencia del motor»';
 /** Motivo de las cifras del motor con uno armado a mano sin su culata en la tapa (D-151, BL-T17-ARREGLOS): no empuja. */
 export const MOTIVO_SIN_CULATA = 'al motor le falta la culata en la tapa del bloque: sin ella no empuja';
 
@@ -129,7 +132,9 @@ export function velocidadEquilibrio(potenciaW: number, masa: number, cdA: number
 }
 
 /** La hoja del vehículo. Lo suelto (sin camino de uniones hasta el núcleo, D-165) no cuenta en ninguna cifra; la de la masa dice cuánto quedó fuera. */
-export function calcularHoja(completo: GrafoVehiculo, deCatalogo: BuscarDef): HojaStats {
+export function calcularHoja(recibido: GrafoVehiculo, deCatalogo: BuscarDef): HojaStats {
+  // F24: los motores propios, con lo que miden y pesan según el código de hoy.
+  const completo = grafoAlDia(recibido);
   // F19 (D-174): las piezas de una transmisión pesan lo de su medida, como en la prueba.
   const { grafo, def } = conMasaDeTransmision(vehiculoUnido(completo, deCatalogo), deCatalogo);
   let masa = 0;
@@ -161,7 +166,7 @@ export function calcularHoja(completo: GrafoVehiculo, deCatalogo: BuscarDef): Ho
   const potencia = motoresConEnergia.reduce((s, p) => s + (stat(def, p.tipo, 'potencia') ?? 0), 0);
   hoja.potencia =
     motores.length === 0
-      ? cifra('potencia', null, queman.some((m) => m.armado) ? MOTIVO_POTENCIA_ARMADO : queman.length > 0 ? MOTIVO_POTENCIA_CILINDROS : sinCulata ? MOTIVO_SIN_CULATA : 'no hay motor')
+      ? cifra('potencia', null, queman.some((m) => m.armado) ? MOTIVO_POTENCIA_ARMADO : queman.length > 0 && llevaMotorPropio(grafo) ? MOTIVO_POTENCIA_PROPIO : queman.length > 0 ? MOTIVO_POTENCIA_CILINDROS : sinCulata ? MOTIVO_SIN_CULATA : 'no hay motor')
       : motoresConEnergia.length === 0
         ? cifra('potencia', null, 'el motor no tiene cable a una batería')
         : cifra('potencia', potencia);

@@ -356,6 +356,42 @@ async function nueva(navegador, viewport, mas = {}) {
     afirmar((await rpm(p)) > 400 && (await pico(p)) > 0.005 && (await p.title()).startsWith('Taller de motores'), 'sin red: abre el taller de motores, enciende y suena');
     await ctx.close();
 
+    // Copiar, pegar y llevar el motor al carro; y de vuelta con «Editar motor», que no toca «Mis motores»
+    {
+      const { ctx, p } = await nueva(navegador, { width: 1280, height: 800 }, { serviceWorkers: 'block', permissions: ['clipboard-read', 'clipboard-write'] });
+      const RECADO = 'blocky.motores.recado';
+      const recado = () => p.evaluate((k) => JSON.parse(sessionStorage.getItem(k)), RECADO);
+      const enBlocky = () => p.waitForURL('**/index.html', { waitUntil: 'commit' });
+      await p.goto(URL);
+      await p.click('[data-a=copiar-motor]');
+      await p.waitForFunction(() => /copiado/.test(document.querySelector('#tm-dicho').textContent));
+      const otro = JSON.parse(await p.evaluate(() => navigator.clipboard.readText()));
+      otro.motor.config.nombre = 'Motor pegado';
+      await p.click('[data-a=pegar-motor]');
+      await p.fill('#tm-hoja-x', 'esto no es');
+      afirmar(/no es un motor/.test(await p.textContent('#tm-hoja-e')) && (await p.isDisabled('#tm-hoja-si')), 'pegar otra cosa lo dice y no deja seguir');
+      await p.fill('#tm-hoja-x', JSON.stringify(otro));
+      await p.click('#tm-hoja-si');
+      afirmar((await p.inputValue('#tm-nombre')) === 'Motor pegado' && (await p.locator('.tm-motor', { hasText: 'Motor pegado' }).count()) > 0, 'un motor copiado y pegado queda en «Mis motores»');
+      await p.evaluate(() => document.activeElement.blur());
+      await p.keyboard.press('KeyV');
+      await enBlocky();
+      const ida = await recado();
+      afirmar(ida.para === 'carro' && ida.pieza === null && ida.motor.config.nombre === 'Motor pegado', '«Ponlo en un carro» (V) abre Blocky con el motor en la mano');
+
+      await p.evaluate(([k, r]) => sessionStorage.setItem(k, JSON.stringify(r)), [RECADO, { ...ida, para: 'taller', pieza: 'p7', vehiculo: 'Carro de prueba' }]);
+      await p.goto(`${URL}#editar`);
+      await p.waitForSelector('#tm-banda', { state: 'visible' });
+      await p.click('[data-ficha=bloque]');
+      await p.fill('#c-compresion', '9');
+      await p.click('.tm-cab [data-a=carro]');
+      await enBlocky();
+      const vuelta = await recado();
+      const mios = await p.evaluate(() => JSON.parse(localStorage.getItem('blocky.motores')).map((m) => m.compresion));
+      afirmar(vuelta.para === 'carro' && vuelta.pieza === 'p7' && vuelta.motor.config.compresion === 9 && !mios.includes(9), '«Editar motor» devuelve lo cambiado a su pieza y el de «Mis motores» queda igual');
+      await ctx.close();
+    }
+
     // «Manejar»: la pista se arma, el motor la mueve y suena, con teclas y con el dedo, y todo vuelve a su sitio al salir. Sin tarjeta gráfica va a pocos cuadros: se espera al resultado.
     {
       const { ctx, p } = await nueva(navegador, { width: 900, height: 600 }, { serviceWorkers: 'block' });

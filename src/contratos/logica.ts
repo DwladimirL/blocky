@@ -311,6 +311,7 @@ export function esSalida(b: BloqueLogica): boolean {
 const ORDENES_POR_CATEGORIA: Partial<Record<CategoriaPieza, TipoOrden[]>> = {
   motor: ['acelerar'],
   'motor-cilindros': ['acelerar'],
+  'motor-propio': ['acelerar'],
   // F6 (D-63): el cilindro armado a mano recibe el acelerador como un motor.
   cilindro: ['acelerar'],
   rueda: ['acelerar', 'girar', 'frenar'],

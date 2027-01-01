@@ -13,6 +13,9 @@ import { avisoCintaQuieta } from '../render/objetos-mundo';
 import { calcularHojaCarro } from '../stats/carro';
 import { masaGrafoKg, textoPlacaTren } from '../ui/convoy';
 import { crearSeguidorAvisos, crearSeguidorVuelo } from '../ui/hud-vuelo';
+import { esperaMotorPropio } from '../motor-propio/puerto';
+import { abrirTrozo, cancelarPendiente } from '../perezoso/cargador';
+import { trozoMotorPropio } from '../perezoso/motor-propio';
 import { ponerMasDePrueba } from './barra';
 import type { Contexto } from './contexto';
 import type { EscenarioMundo } from '../contratos/mundo';
@@ -249,8 +252,33 @@ export function registrarPrueba(ctx: Contexto): void {
   // F13 (BL-T13-CIERRE-A): el clima, el oleaje y el terreno de la prueba (solo con `?f13`). Va aquí, tras la prueba, porque envuelve `entrarPrueba` y
   // `volverAlTaller` (y `main.ts` no es de este encargo).
   registrarClima(ctx);
+  registrarEsperaDeMotor(ctx);
   // BL-T14-CARGA (D-124): la última envoltura de «Probar ▶», por fuera de la del clima: espera la física si aún no cargó.
   registrarCargaFisica(ctx);
+}
+
+/**
+ * F24 (D-210): «Probar ▶» con un motor propio cuyo código no ha bajado, en el vehículo o en un vagón elegido: sale «Cargando tu motor…» y al llegar entra con lo que haya en el taller en ese
+ * momento. Cerrar la placa, Esc o «◀ Taller» la cancelan, como a la de la física.
+ */
+function registrarEsperaDeMotor(ctx: Contexto): void {
+  const entrar = ctx.entrarPrueba;
+  let esperando = false;
+  ctx.entrarPrueba = () => {
+    const planos = ctx.pantallaConvoy.elegidasAhora.map((e) => ctx.planosConvoy.get(e.plano)?.vehiculo.grafo);
+    esperando = [pedidoDeBanco?.grafo ?? ctx.modelo.grafo, ...planos].some((g) => g && esperaMotorPropio(g));
+    if (!esperando) return entrar();
+    abrirTrozo(trozoMotorPropio, () => ctx.prueba || ctx.entrarPrueba(), () => {
+      esperando = false;
+      pedidoDeBanco = null;
+    });
+  };
+  const cancelarFisica = ctx.cancelarCargaFisica;
+  ctx.cancelarCargaFisica = () => {
+    if (!esperando) return cancelarFisica();
+    cancelarPendiente();
+    return true;
+  };
 }
 
 /**

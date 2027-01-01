@@ -1,6 +1,7 @@
 // Nodo `transmision-armada` (F19, D-172, D-176, D-180, D-181): la fuerza de un motor, por su acople, su caja, su cardán y sus diferenciales, hasta cada rueda. En cada paso de la física
 // hace `PASOS_TRANSMISION` pasos de cerca de 1 ms con las piezas de F21 y devuelve el par promedio. No sabe del vehículo: le dicen a qué velocidad pasa el suelo bajo cada rueda. Puro.
 import type { Uid } from '../contratos/comunes';
+import type { LecturaDeTransmision, MotorVivoPropio } from '../motor-propio/puerto';
 import type { ArbolGiro, EntradaTransmision, FaltaGiro, MotorDeTransmision, NodoGiro, PapelTransmision, PasoTransmision, RoturaTransmision, TelemetriaTransmision, TransmisionEnPrueba, UsoPieza } from '../contratos/transmision';
 import { faltaGiro, marchaValida, MODO_MARCHA_INICIAL, NEUTRO, nodosDeGiro, PASOS_TRANSMISION, REVERSA, ROMPE_TRAS_S } from '../contratos/transmision';
 import type { GrafoVehiculo } from '../contratos/vehiculo';
@@ -23,6 +24,8 @@ const PARADO_MS = 1;
 const FRENO_SIN_TRABAR = 0.95;
 /** Con menos gas que esto, el pedal va suelto. */
 const SIN_GAS = 0.02;
+/** F24: el motor propio que lleva la cuenta de lo suyo, o null si es uno de los de siempre. */
+const propioDe = (m: MotorDeTransmision): MotorVivoPropio | null => ('anotar' in m ? (m as MotorVivoPropio) : null);
 
 const entre01 = (x: number): number => Math.min(1, Math.max(0, x));
 
@@ -30,16 +33,20 @@ const entre01 = (x: number): number => Math.min(1, Math.max(0, x));
 export class GiroMotor {
   /** En rad/s. */
   w: number;
+  /** F24: lo que un motor vivo necesita saber además del gas. Lo pone la transmisión; uno suelto va en punto muerto. */
+  readonly vivo = { marcha: 0, velMs: 0, cortaChispa: false, rpmCambio: null as number | null };
 
+  /** Uno vivo empieza parado: lo sube su arranque. */
   constructor(readonly motor: MotorDeTransmision) {
-    this.w = motor.ralentiRpm / A_RPM;
+    this.w = motor.llevar ? 0 : motor.ralentiRpm / A_RPM;
   }
   get rpm(): number {
     return this.w * A_RPM;
   }
-  /** El par que da con ese gas, más el que mete solo para no apagarse. */
-  parNm(gas: number): number {
+  /** El par que da con ese gas, más el que mete solo para no apagarse. Uno vivo avanza `dt` segundos: se llama una vez por paso. */
+  parNm(dt: number, gas: number): number {
     const { motor, rpm } = this;
+    if (motor.llevar) return motor.llevar(dt, rpm, { gas, nitroso: false, ...this.vivo });
     const sostiene = motor.ralentiRpm > 0 ? entre01(0.09 + (5 * (motor.ralentiRpm - rpm)) / motor.ralentiRpm) : 0;
     const par = motor.parNm(rpm, Math.max(gas, sostiene));
     return rpm >= motor.rpmCorte ? Math.min(0, par) : par;
@@ -49,7 +56,7 @@ export class GiroMotor {
   }
   /** Un paso sin nada conectado. */
   suelto(dt: number, gas: number): number {
-    const par = this.parNm(gas);
+    const par = this.parNm(dt, gas);
     this.girar(dt, par);
     return par;
   }
@@ -84,6 +91,7 @@ export class TransmisionArmada implements TransmisionEnPrueba {
   private pasadaS = new Map<Uid, number>();
   private rotas: RoturaTransmision[] = [];
   private falta: FaltaGiro | null = null;
+  private readonly propio: MotorVivoPropio | null;
 
   constructor(readonly arbol: ArbolGiro, grafo: GrafoVehiculo, def: BuscarDef, motor: MotorDeTransmision) {
     const medidas = medidasDeTransmision(arbol, grafo, def);
@@ -97,6 +105,7 @@ export class TransmisionArmada implements TransmisionEnPrueba {
     this.conCardan = sigue.papel === 'cardan';
     this.irrompible = grafo.irrompible === true;
     this.giro = new GiroMotor(motor);
+    this.propio = propioDe(motor);
     const deUid = new Map(arbol.ruedas.map((u) => [u, new RuedaMotriz()]));
     this.ruedas = [...deUid.values()];
     this.tren = new DiferencialEnGiro(sigue, this.t, medidas, (u) => deUid.get(u)!, this.cargas);
@@ -149,7 +158,27 @@ export class TransmisionArmada implements TransmisionEnPrueba {
 
   /** Algo de afuera cortó el camino en esa pieza (un golpe la soltó): no pasa más fuerza. */
   cortar(pieza: Uid): void {
-    this.falta ??= faltaGiro('rota', pieza);
+    if (this.falta) return;
+    this.falta = faltaGiro('rota', pieza);
+    this.propio?.anotar('rompe-tren');
+  }
+
+  /** F24: lo que el motor propio cuenta de su transmisión, para el sonido y el dibujo. */
+  get lectura(): LecturaDeTransmision {
+    const cardan = this.cargas.find((c) => c.papel === 'cardan');
+    return {
+      marcha: this.puesta,
+      haciaMarcha: this.cambio ? this.cambio.a : this.puesta,
+      cambiando: this.cambio ? Math.max(0, this.restaCambioS) : 0,
+      subiendo: this.sube,
+      rpmCardan: Math.abs(cardan ? cardan.giro : this.tren.corona * this.t.relacionFinal) * A_RPM,
+      rota: this.falta?.codigo === 'rota' ? this.camino.find((n) => n.pieza === this.falta!.pieza)?.papel : undefined,
+      porVueltas: this.rotas[0]?.unidad === 'rpm',
+    };
+  }
+  /** ¿Va el cambio en curso hacia una marcha más larga? */
+  private get sube(): boolean {
+    return this.cambio !== null && this.cambio.de !== NEUTRO && this.cambio.a > this.cambio.de;
   }
 
   /** ¿Se puede meter esa marcha ahora? Ninguna que pase al motor de su corte, y la reversa solo casi parado. */
@@ -178,24 +207,27 @@ export class TransmisionArmada implements TransmisionEnPrueba {
     if (!this.cambio && marchaValida(e.marcha.pedida, this.marchas.length) && e.marcha.pedida !== this.puesta && this.entera && this.entra(e.marcha.pedida)) {
       this.cambio = { de: this.puesta, a: e.marcha.pedida };
       this.restaCambioS = this.t.cambioMs / 1000;
+      if (this.propio?.anda) this.propio.anotar(this.cambio.a === NEUTRO ? 'saca' : this.cambio.de === NEUTRO ? 'mete' : this.sube ? 'cambio-sube' : 'cambio-baja');
     }
+    const avanceMs = e.ruedas.length ? e.ruedas.reduce((s, x) => s + x.sueloMs, 0) / e.ruedas.length : 0;
 
     const gas = (this.gas = entre01(e.gas));
     let sumaMotor = 0;
     let sumaAcople = 0;
     let sumaEje = 0;
     for (let i = 0; i < PASOS_TRANSMISION; i++) {
+      if (this.propio) this.contarAlMotor(avanceMs);
       if (!this.entera) {
         sumaMotor += this.giro.suelto(dt, gas);
         this.tren.repartir(dt, 0);
         continue;
       }
       if (this.cambio) {
-        this.pasoCambiando(dt);
+        sumaMotor += this.pasoCambiando(dt, gas);
         this.tren.repartir(dt, 0);
         continue;
       }
-      const par = this.giro.parNm(gas);
+      const par = this.giro.parNm(dt, gas);
       const agarre = this.acople(dt, gas);
       const quita = this.ejes.paso(dt, this.giro.w, par, this.giro.motor.inerciaKgM2, agarre, this.tren.corona, this.tren.inerciaCorona);
       this.giro.girar(dt, par - quita);
@@ -207,6 +239,8 @@ export class TransmisionArmada implements TransmisionEnPrueba {
       sumaAcople += Math.abs(quita);
       sumaEje += Math.abs(parEjeNm);
     }
+    if (this.ejes.choque > 0) this.propio?.alChocar(this.ejes.choque);
+    this.ejes.choque = 0;
     this.tren.anotarGiros();
     this.parMotorNm = sumaMotor / PASOS_TRANSMISION;
     this.parEjeMedioNm = sumaEje / PASOS_TRANSMISION;
@@ -220,17 +254,38 @@ export class TransmisionArmada implements TransmisionEnPrueba {
     };
   }
 
-  /** Mientras dura el cambio no pasa fuerza: el motor se lleva a las vueltas de la marcha que entra, para que el embrague no dé un golpe. */
-  private pasoCambiando(dt: number): void {
+  /** F24: en qué marcha va, a cuánto y qué se le pide en el cambio, para un motor vivo. */
+  private contarAlMotor(velMs: number): void {
+    const { vivo } = this.giro;
+    vivo.velMs = Math.abs(velMs);
+    vivo.marcha = this.entera && !this.cambio ? this.puesta : NEUTRO;
+    // Al subir quita la chispa; al bajar rodando, un golpe de gas lo lleva a las vueltas de la marcha que entra.
+    vivo.cortaChispa = this.sube;
+    vivo.rpmCambio = this.cambio && !this.sube && this.cambio.a !== NEUTRO && vivo.velMs > PARADO_MS ? Math.abs(this.rpmRodando(this.cambio.a)) : null;
+  }
+
+  /**
+   * Mientras dura el cambio no pasa fuerza: el motor se lleva a las vueltas de la marcha que entra, para que el embrague no dé un golpe. Uno vivo va por su cuenta, con la chispa cortada o con su
+   * golpe de gas. Devuelve el par que dio.
+   */
+  private pasoCambiando(dt: number, gas: number): number {
     const { motor } = this.giro;
-    const meta = Math.min(0.98 * motor.rpmCorte, Math.max(motor.ralentiRpm, this.rpmRodando(this.cambio!.a))) / A_RPM;
-    this.giro.w += (meta - this.giro.w) * Math.min(1, (3.2 * dt) / (this.t.cambioMs / 1000));
+    let par = 0;
+    // Con el acople suelto, el gas solo lo lleva hasta donde hace falta: si no, se iría al corte en medio del cambio.
+    const { rpmCambio, cortaChispa } = this.giro.vivo;
+    if (this.propio) par = this.giro.suelto(dt, cortaChispa || (rpmCambio !== null && this.giro.rpm < rpmCambio) ? gas : 0);
+    else {
+      const meta = Math.min(0.98 * motor.rpmCorte, Math.max(motor.ralentiRpm, this.rpmRodando(this.cambio!.a))) / A_RPM;
+      this.giro.w += (meta - this.giro.w) * Math.min(1, (3.2 * dt) / (this.t.cambioMs / 1000));
+    }
     this.ejes.paso(dt, this.giro.w, 0, motor.inerciaKgM2, { relacion: 0, capacidadNm: 0, convertidorMm: null }, 0);
     this.restaCambioS -= dt;
-    if (this.restaCambioS > 0) return;
+    if (this.restaCambioS > 0) return par;
     this.puesta = this.cambio!.a;
     this.cambio = null;
     this.aprieta = this.traba = 0;
+    if (this.puesta !== NEUTRO) this.propio?.alEngranar(Math.abs(this.giro.rpm - Math.abs(this.rpmRodando(this.puesta))));
+    return par;
   }
 
   /** Cuánto agarra el acople ahora. */
@@ -238,12 +293,20 @@ export class TransmisionArmada implements TransmisionEnPrueba {
     const { t, giro } = this;
     const { ralentiRpm, rpmCorte } = giro.motor;
     const relacion = this.relacion(this.puesta);
-    if (relacion === 0) return { relacion, capacidadNm: 0, convertidorMm: null };
+    // F24: con el motor propio apagado o roto, el acople va suelto y el vehículo rueda libre.
+    if (relacion === 0 || (this.propio && !this.propio.anda)) return { relacion: 0, capacidadNm: 0, convertidorMm: null };
     const rpmEje = this.tren.corona * relacion * A_RPM;
     this.aprieta = Math.min(1, this.aprieta + dt / APRIETA_S);
     const tope = parEmbragueNm(t);
     if (t.acople === 'embrague') {
       // Suelta cerca del ralentí, para que el motor no se apague ni el vehículo se vaya solo; muerde al subir las vueltas. Uno eléctrico arranca desde cero y no lo necesita.
+      const { rpmAgarre } = giro.motor;
+      if (rpmAgarre !== undefined) {
+        // F24: uno que solo jala arriba patina hasta llegar a sus vueltas buenas, como en el taller de motores.
+        // Sin gas y casi parado va suelto: las vueltas de más al encender no mueven el vehículo.
+        const muerde = rpmEje > rpmAgarre ? 1 : gas < SIN_GAS && rpmEje < ralentiRpm ? 0 : entre01((giro.rpm - rpmAgarre) / Math.max(500, 0.2 * rpmCorte));
+        return { relacion, capacidadNm: tope * muerde * this.aprieta, convertidorMm: null };
+      }
       const abre = 1.1 * ralentiRpm;
       const muerde = ralentiRpm > 0 ? entre01((Math.max(giro.rpm, rpmEje) - abre) / Math.max(300, 0.2 * (rpmCorte - ralentiRpm))) : 1;
       return { relacion, capacidadNm: tope * muerde * this.aprieta, convertidorMm: null };
@@ -281,6 +344,7 @@ export class TransmisionArmada implements TransmisionEnPrueba {
       if (lleva < ROMPE_TRAS_S - 1e-6 || !this.entera) continue;
       this.rotas.push({ ...u, tramo: { ...this.camino.find((n) => n.pieza === u.pieza)!.llega! } });
       this.falta = faltaGiro('rota', u.pieza);
+      this.propio?.anotar('rompe-tren');
     }
   }
 

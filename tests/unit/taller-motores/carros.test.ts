@@ -76,6 +76,24 @@ describe('derrapes', () => {
     }
   });
 
+  it.each(TRES)('%s clavado de costado desde 108 km/h resbala lo que un carro de verdad en asfalto seco', (id) => {
+    const { k, m } = carro(id, 'apagado');
+    k.poner(200);
+    const a = (85 * Math.PI) / 180;
+    m.velMs = 30 * Math.cos(a);
+    k.ladoMs = 30 * Math.sin(a);
+    let va = 0;
+    // Hasta que deja de ir de costado: lo que sigue es rodar a 8 km/h, no resbalar.
+    for (let t = 0; Math.abs(k.ladoMs) > m.velMs && t < 15; t += 1 / 240) {
+      k.giraRadS = 0; // sin dejarlo enderezar: si endereza, rueda y llega mucho más lejos
+      va += k.rapidezMs / 240;
+      k.avanzar(1 / 240);
+    }
+    // v² / 2μg con μ de 0,7 a 0,9, lo que se mide en asfalto seco: de 51 a 66 m.
+    expect(va).toBeGreaterThan(48);
+    expect(va).toBeLessThan(66);
+  });
+
   it('un trompo da la vuelta entera sin perder de golpe lo que llevaba, y acaba andando o parado, no en números raros', () => {
     const { k, m } = carro('v8-cruzado', 'apagado');
     k.poner(200, 0, 25);
